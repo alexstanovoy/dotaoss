@@ -4,7 +4,9 @@ use bota_proto::{
     AbilityId as Ab, DamageKind, DraftedKit, EffectId as Ef, Fixed, HeroId, ItemId, SlotId,
     StatusFlags, TalentSlot, Team, Vec2,
 };
-use bota_testkit::{ARENA_WEST, Seat, SeatHandle, TestServer, arena_east, arena_offset, secs};
+use bota_testkit::{
+    ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, arena_offset,
+};
 
 fn dk_duel(lvl: u8, skills: &[(Ab, u8)], foe: HeroId, dx: i32) -> (TestServer, [SeatHandle; 2]) {
     TestServer::arena([
@@ -29,7 +31,7 @@ fn dragon_knight_spawn_stats_and_dragon_blood_innate() {
     let v10 = s.view(dk);
     assert!((v10.armor.to_f32() - (v10.attributes.agility.to_f32() / 6.0 + 7.0)).abs() < 1e-2);
     let armor10 = v10.armor;
-    s.hero(dk).break_passives(secs(2.0));
+    s.hero(dk).break_passives(2.s());
     s.expect_status(dk, StatusFlags::BROKEN);
     assert_eq!(armor10 - s.view(dk).armor, Fixed::from_int(7));
 }
@@ -58,7 +60,7 @@ fn breathe_fire_cone_damage_attack_damage_reduction_and_talent() {
 
     // L20L (+180 Breathe Fire damage) hits Debuff-Immune enemy for Magical damage without debuffing attack damage.
     s.hero(dk).level(20).talent(TalentSlot(4)).refresh();
-    s.hero(bkb_foe).at(arena_east(200)).spell_immune(secs(6.0));
+    s.hero(bkb_foe).at(arena_east(200)).spell_immune(6.s());
     let bkb_dmg_before = s.view(bkb_foe).attack_damage;
     assert!(
         s.hero(dk)
@@ -85,7 +87,7 @@ fn dragon_tail_melee_and_elder_dragon_form_projectile_bkb_and_linkens() {
         Seat::dire(HeroId::LION).offset(400, -150),
     ])
     .build();
-    s.hero(bkb_side).spell_immune(secs(8.0));
+    s.hero(bkb_side).spell_immune(8.s());
 
     // Melee AoE Dragon Tail stuns primary foe and damages BKB secondary foe without stunning it.
     let mark = s.checkpoint();
@@ -123,7 +125,7 @@ fn dragon_tail_melee_and_elder_dragon_form_projectile_bkb_and_linkens() {
     );
     s.expect_status(far_foe, StatusFlags::STUNNED);
 
-    s.hero(bkb_ranged).spell_immune(secs(8.0));
+    s.hero(bkb_ranged).spell_immune(8.s());
     assert!(
         s.hero(dk)
             .refresh()
@@ -178,13 +180,13 @@ fn fireball_shard_unlock_order_cast_ground_zone_lingering_burn_and_zone_cap() {
     s.hero(dk)
         .cast_on(Ab::FIREBALL, arena_east(350))
         .until_effect(foe, Ef::FIREBALL_BURN);
-    s.wait_for_damage_on(dk, foe, secs(1.0));
+    s.wait_for_damage_on(dk, foe, 1.s());
     s.expect_damaged_by(dk, mark, foe, Ab::FIREBALL);
 
     // Move enemy outside zone; burn lingers for 2.0s then expires.
     s.hero(foe).at(arena_east(1200));
     let mark_out = s.checkpoint();
-    s.wait_for_damage_on(dk, foe, secs(1.2));
+    s.wait_for_damage_on(dk, foe, 1.2.s());
     s.expect_damaged_by(dk, mark_out, foe, Ab::FIREBALL);
     s.wait_effect_end(foe, Ef::FIREBALL_BURN);
 
@@ -229,7 +231,7 @@ fn elder_dragon_form_levels_corrosive_on_buildings_splash_frost_and_scepter_blac
 
     // Corrosive Breath DoT ticks over 1s.
     let mark_dot = s.checkpoint();
-    s.wait_for_damage_on(dk, foe, secs(1.2));
+    s.wait_for_damage_on(dk, foe, 1.2.s());
     s.expect_damaged_by(dk, mark_dot, foe, Ab::ELDER_DRAGON_FORM);
 
     // Attacking an enemy tower applies Corrosive Breath DoT without Frost Breath slow.

@@ -6,8 +6,8 @@ use bota_proto::{
     SlotId, TalentSlot, Team, UnitKind, Vec2,
 };
 use bota_testkit::{
-    ARENA_WEST, Seat, SeatHandle, SeatSpec, TestServer, UnitHandle, arena_east, arena_offset,
-    assert_fixed_near, dist_units, east, ms, offset, secs,
+    ARENA_WEST, DurationExt, Seat, SeatHandle, SeatSpec, TestServer, UnitHandle, arena_east,
+    arena_offset, assert_fixed_near, dist_units, east, offset,
 };
 
 use super::support::{duel, fx, land_attack, vs_pudge};
@@ -58,7 +58,7 @@ fn clinkz_spawn_stats_and_infernal_shred_innate() {
 
     let m = s.checkpoint();
     s.hero(c).attack(foe);
-    s.wait_until(secs(3.0), "2 attacks land", |s| {
+    s.wait_until(3.s(), "2 attacks land", |s| {
         s.events_for(c)
             .since(m)
             .damaged(foe)
@@ -106,7 +106,7 @@ fn strafe_grants_attack_speed_range_and_talents() {
     s.hero(c).cast(Ab::STRAFE).until_cast();
     assert_eq!(s.view(c).attack_speed - as0, 280);
     let cd = s.view(c).ability_cooldown_remaining(Ab::STRAFE);
-    assert!(cd > secs(5.5) && cd <= secs(6.0));
+    assert!(cd > 5.5.s() && cd <= 6.s());
 }
 
 #[test]
@@ -114,7 +114,7 @@ fn searing_arrows_manual_orb_and_autocast_deal_bonus_damage() {
     for autocast in [false, true] {
         let (mut s, [c, foe]) = clk(450, 7, &[(Ab::SEARING_ARROWS, 4)]);
         let plain = land_attack(&mut s, c, foe);
-        s.advance(secs(1.2));
+        s.advance(1.2.s());
         let mp0 = s.view(c).mana;
         let orb = if autocast {
             s.hero(c).toggle_auto(Ab::SEARING_ARROWS);
@@ -122,7 +122,7 @@ fn searing_arrows_manual_orb_and_autocast_deal_bonus_damage() {
         } else {
             let m = s.checkpoint();
             s.hero(c).cast_on(Ab::SEARING_ARROWS, foe);
-            s.wait_until(secs(2.0), "Searing Arrow lands", |s| {
+            s.wait_until(2.s(), "Searing Arrow lands", |s| {
                 s.events_for(c)
                     .since(m)
                     .damaged(foe)
@@ -192,9 +192,7 @@ fn skeleton_walk_invis_break_spawns_archers_burning_barrage_army_and_expiry() {
     assert_eq!(s.view(c).move_speed, fx(285));
     s.hero(c).cast(Ab::SKELETON_WALK).until_cast().hold();
     s.expect_effect(c, Ef::CLINKZ_WIND_WALK);
-    s.wait_until(secs(1.0), "Skeleton Walk invis", |s| {
-        s.view(c).is_invisible()
-    });
+    s.wait_until(1.s(), "Skeleton Walk invis", |s| s.view(c).is_invisible());
     assert_fixed_near(
         s.view(c).move_speed,
         Fixed::from_ratio(41325, 100),
@@ -210,7 +208,7 @@ fn skeleton_walk_invis_break_spawns_archers_burning_barrage_army_and_expiry() {
 
     let (fpos, m1) = (s.view(foe).pos, s.checkpoint());
     s.hero(c).cast_on(Ab::BURNING_BARRAGE, fpos).until_cast();
-    s.wait_until(secs(3.0), "Burning Barrage damages foe", |s| {
+    s.wait_until(3.s(), "Burning Barrage damages foe", |s| {
         s.events_for(c).since(m1).damaged(foe).any()
     });
 
@@ -222,7 +220,7 @@ fn skeleton_walk_invis_break_spawns_archers_burning_barrage_army_and_expiry() {
     s.hero(c)
         .cast_vector(Ab::BURNING_ARMY, fpos, offset(fpos, 0, 300))
         .until_cast();
-    s.wait_until(secs(2.0), "10 archers total", |s| {
+    s.wait_until(2.s(), "10 archers total", |s| {
         skeleton_archers(s, c).len() == 10
     });
     assert!(
@@ -237,8 +235,8 @@ fn skeleton_walk_invis_break_spawns_archers_burning_barrage_army_and_expiry() {
     // Natural expiry with Strafe active spawns archers inheriting Strafe & attack range.
     let (mut s2, [c2, _]) = clk(1500, 18, &[(Ab::STRAFE, 4), (Ab::SKELETON_WALK, 1)]);
     s2.hero(c2).cast(Ab::SKELETON_WALK).until_cast();
-    s2.wait_until(secs(1.0), "invis", |s| s.view(c2).is_invisible());
-    s2.advance(secs(32.0));
+    s2.wait_until(1.s(), "invis", |s| s.view(c2).is_invisible());
+    s2.advance(32.s());
     s2.hero(c2).cast(Ab::STRAFE).until_cast();
     assert!(s2.view(c2).is_invisible());
     let range = s2.view(c2).attack_range;
@@ -299,9 +297,7 @@ fn clinkz_abilities_work_on_non_clinkz_body_in_ability_draft() {
         .hold();
     s.expect_effect(sven, Ef::CLINKZ_STRAFE);
     assert_eq!(s.view(sven).attack_speed - as0, 240);
-    s.wait_until(secs(1.0), "drafted SW invis", |s| {
-        s.view(sven).is_invisible()
-    });
+    s.wait_until(1.s(), "drafted SW invis", |s| s.view(sven).is_invisible());
 }
 
 #[test]
@@ -327,7 +323,7 @@ fn infernal_shred_reduces_armor_only_for_its_source_even_during_break() {
     let ally0 = land_attack(&mut s, ally, foe);
     let m = s.checkpoint();
     s.hero(c).attack(foe);
-    s.wait_until(secs(8.0), ">=15 Shred stacks", |s| {
+    s.wait_until(8.s(), ">=15 Shred stacks", |s| {
         s.view(foe).effect_stack_count(Ef::CLINKZ_INFERNAL_SHRED) >= 15
     });
     let c0 = s
@@ -357,7 +353,7 @@ fn death_pact_under_ice_blast_only_increases_max_hp() {
     s.hero(aa).level(6).learn(Ab::ICE_BLAST, 1);
     let creep = s.spawn_demo_melee_creep(c, Team::Dire, arena_east(150));
     s.hero(aa).cast_on(Ab::ICE_BLAST, ARENA_WEST).until_cast();
-    s.advance(ms(400));
+    s.advance(400.ms());
     s.hero(aa).cast(Ab::ICE_BLAST_RELEASE).until_cast();
     s.wait_effect(c, Ef::ICE_BLAST);
 
@@ -383,7 +379,7 @@ fn clinkz_level_1_death_pact_rejected_on_ancient_black_dragon() {
         .build();
     let (_, dpos) = s.spawn_camp_neutral(c, NeutralKind::BlackDragon);
     s.hero(c).at(east(dpos, 200));
-    s.advance(ms(100));
+    s.advance(100.ms());
     let dragon = s
         .find_unit(c, |u| {
             u.neutral_creep == Some(NeutralKind::BlackDragon.id())
@@ -412,7 +408,7 @@ fn clinkz_death_pact_rejects_a_level_six_ancient_within_the_rank_cap() {
     s.hero(c).at(east(dpos, 220)).stop();
     let did = camp_neutral_id(&s, c, NeutralKind::BlackDragon, dpos);
     let _ = s.hero(c).try_cast_on(Ab::DEATH_PACT, did);
-    s.advance(ms(700));
+    s.advance(700.ms());
     assert!(s.view_of(c).unit(did).is_some_and(|u| u.hp > 0));
 }
 
@@ -433,17 +429,17 @@ fn clinkz_death_pact_rejects_a_helm_dominated_harpy_creep_hero() {
     let (_, hpos) = s.spawn_camp_neutral(axe, NeutralKind::HarpyStorm);
     s.hero(axe)
         .at(east(hpos, 180))
-        .root_self(secs(10.0))
-        .disarm_self(secs(10.0));
+        .root_self(10.s())
+        .disarm_self(10.s());
     s.hero(c)
         .at(east(hpos, -180))
-        .root_self(secs(10.0))
-        .disarm_self(secs(10.0));
+        .root_self(10.s())
+        .disarm_self(10.s());
     let h_axe = camp_neutral_id(&s, axe, NeutralKind::HarpyStorm, hpos);
     s.hero(axe)
         .use_item_on(ItemId::HELM_OF_THE_DOMINATOR, h_axe)
         .until_cast();
-    s.advance(ms(350));
+    s.advance(350.ms());
     let h_clk = s
         .view_of(c)
         .units
@@ -452,6 +448,6 @@ fn clinkz_death_pact_rejects_a_helm_dominated_harpy_creep_hero() {
         .unwrap()
         .id;
     let _ = s.hero(c).try_cast_on(Ab::DEATH_PACT, h_clk);
-    s.advance(ms(500));
+    s.advance(500.ms());
     assert!(s.view_of(c).unit(h_clk).is_some_and(|u| u.hp > 0));
 }

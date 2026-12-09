@@ -18,7 +18,7 @@ mod world_mechanics;
 
 use bota_core::{NeutralAbility, spell_effect};
 use bota_proto::{EffectId, HeroId, ItemId, ItemSlot, Order, Target, UnitKind, Vec2};
-use bota_testkit::{IntoTarget, Seat, SeatHandle, TestServer, TryOrder, item, secs};
+use bota_testkit::{DurationExt, IntoTarget, Seat, SeatHandle, TestServer, TryOrder, item};
 
 pub fn pt(x: i32, y: i32) -> Vec2 {
     Vec2::from_ints(x, y)
@@ -107,13 +107,13 @@ pub fn kill_roshan(s: &mut TestServer, killer: SeatHandle) -> Vec2 {
     s.hero(killer).at(pos + pt(80, 0)).stop();
     let rosh_id = s.roshan_id(killer).expect("Roshan visible inside pit");
     s.hero(killer).destroy(Target::Unit(rosh_id));
-    s.wait_until(secs(1.0), "Roshan dies", |s| roshan_pos(s).is_none());
+    s.wait_until(1.s(), "Roshan dies", |s| roshan_pos(s).is_none());
     pos
 }
 
 pub fn respawn_roshan(s: &mut TestServer) -> Vec2 {
     let now = s.clock_secs().max(0) as u32;
     s.set_game_time((now + 700).min(7150));
-    s.wait_until(secs(2.0), "Roshan respawns", |s| roshan_pos(s).is_some());
+    s.wait_until(2.s(), "Roshan respawns", |s| roshan_pos(s).is_some());
     roshan_pos(s).expect("respawned Roshan")
 }

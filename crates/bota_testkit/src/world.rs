@@ -10,7 +10,8 @@ use bota_proto::{
 };
 
 use crate::{
-    ActorRef, IntoActor, SeatHandle, TestServer, UnitHandle, UnitSnap, secs, ticks_to_duration,
+    ActorRef, DurationExt, IntoActor, SeatHandle, TestServer, UnitHandle, UnitSnap,
+    ticks_to_duration,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -411,7 +412,7 @@ impl TestServer {
             .unwrap_or_else(|| panic!("bota_testkit: DemoRune({kind:?}) spawned no visible rune"))
             .id;
         self.hero(seat).take(Target::Unit(rune_id));
-        self.wait_until(secs(3.0), &format!("seat picks up {kind:?} rune"), |s| {
+        self.wait_until(3.s(), &format!("seat picks up {kind:?} rune"), |s| {
             s.view_of(seat).runes.iter().all(|r| r.id != rune_id)
         });
         if self.try_view(seat).is_some_and(|v| v.pos != saved) {
@@ -437,7 +438,7 @@ impl TestServer {
         }
         self.spawn_rune(kind, spot);
         self.wait_until(
-            secs(1.0),
+            1.s(),
             &format!("spawned rune {kind:?} becomes visible"),
             |s| s.view_of(seat).rune_of_kind(kind).is_some(),
         );
@@ -487,7 +488,7 @@ impl TestServer {
         self.hero(viewer)
             .at(bota_core::ROSHAN_LAIR.day + Vec2::from_ints(-80, 0))
             .hold();
-        self.wait_until(secs(1.0), "Roshan visible inside day pit", |s| {
+        self.wait_until(1.s(), "Roshan visible inside day pit", |s| {
             s.find_roshan(viewer).is_some()
         });
         self.find_roshan(viewer)
@@ -551,7 +552,7 @@ impl TestServer {
         convert(self, creep);
         let want_team = seat.team();
         self.wait_until(
-            secs(2.0),
+            2.s(),
             &format!("{verb} {kind:?} joins {want_team:?}"),
             |s| s.try_unit_view(creep).is_some_and(|u| u.team == want_team),
         );
@@ -575,7 +576,7 @@ impl TestServer {
             s.ensure_ready_item(seat, helm);
             s.hero(seat)
                 .use_item_on(helm, creep)
-                .until_cast_within(secs(2.0));
+                .until_cast_within(2.s());
         })
     }
 
@@ -597,7 +598,7 @@ impl TestServer {
             }
             s.hero(seat)
                 .cast_on(AbilityId::HOLY_PERSUASION, creep)
-                .until_cast_within(secs(2.0));
+                .until_cast_within(2.s());
         })
     }
 
@@ -610,7 +611,7 @@ impl TestServer {
                 .refresh_hero(true, true);
             s.hero(seat)
                 .cast_on(AbilityId::ENCHANT, creep)
-                .until_cast_within(secs(2.0));
+                .until_cast_within(2.s());
         })
     }
 

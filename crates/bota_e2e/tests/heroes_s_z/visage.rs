@@ -67,7 +67,7 @@ fn soul_assumption_accumulates_charges_and_applies_talents() {
     let log = s.measure(v, |s| {
         s.hero(v).cast_on(Ab::SOUL_ASSUMPTION, foe).until_cast();
         assert_cd(s, v, Ab::SOUL_ASSUMPTION, 2.7, 3.1);
-        s.wait_for_no_projectiles(v, secs(2.0));
+        s.wait_for_no_projectiles(v, 2.s());
     });
     let raw = 20 + 3 * (70 + 30);
     assert_eq!(log.damaged(foe).by(Ab::SOUL_ASSUMPTION).amounts(), [234]);
@@ -140,7 +140,7 @@ fn soul_assumption_gains_charges_from_roshan_damage() {
     s.hero(foe).at(east(rosh_pos, 350));
     let m_hits = s.checkpoint();
     s.hero(v).attack(roshan).until_hit().hold();
-    s.wait_until(secs(6.0), "Roshan damages Visage >= 110", |s| {
+    s.wait_until(6.s(), "Roshan damages Visage >= 110", |s| {
         s.events_for(v).since(m_hits).damaged(v).total() >= 110
     });
     let dmg = s
@@ -183,10 +183,10 @@ fn gravekeepers_cloak_layers_aura_break_and_recovery_talent() {
     // 3 layers (60% DR): 50 Pure -> 20.
     assert_eq!(probe(&mut s, 50), 20);
     // L25R recovers lost layer in 2s -> 4 layers (80% DR): 50 Pure -> 10.
-    s.advance(secs(2.3));
+    s.advance(2.3.s());
     assert_eq!(probe(&mut s, 50), 10);
     // Break preserves 80% DR of existing 4 layers: 200 Pure -> 40.
-    s.break_passives(v, secs(3.0));
+    s.break_passives(v, 3.s());
     assert_eq!(probe(&mut s, 200), 40);
 }
 
@@ -220,12 +220,12 @@ fn summon_familiars_recast_stone_form_independent_cd_recall_last_hit_and_talents
     assert!(s.try_unit_view(fams1[0]).is_none());
 
     // L20L: Single Familiar attack applies -1 armor stack.
-    s.disarm_all(&[v, foe], secs(60.0));
+    s.disarm_all(&[v, foe], 60.s());
     s.hero(v).hold();
     for &f in &fams2 {
         s.unit(f).at(arena_east(-500)).hold();
     }
-    s.wait_for_effect_end(foe, Ef::VISAGE_ARMOR_REDUCTION, secs(8.0));
+    s.wait_for_effect_end(foe, Ef::VISAGE_ARMOR_REDUCTION, 8.s());
     let foe_p = s.view(foe).pos;
     s.unit(fams2[0]).at(east(foe_p, -120));
     let armor0 = s.view(foe).armor;
@@ -242,7 +242,7 @@ fn summon_familiars_recast_stone_form_independent_cd_recall_last_hit_and_talents
         s.player(v).creep_score.map_or(0, |c| c.last_hits),
     );
     s.unit(fams2[0]).attack(creep);
-    s.wait_for_unit_gone(creep, secs(3.0));
+    s.wait_for_unit_gone(creep, 3.s());
     assert!(s.player(v).gold() > gold0);
     assert_eq!(s.player(v).creep_score.map_or(0, |c| c.last_hits), cs0 + 1);
 
@@ -266,17 +266,17 @@ fn summon_familiars_recast_stone_form_independent_cd_recall_last_hit_and_talents
     assert!(sf_dmg > 0);
 
     // Alt-cast Summon Familiars -> Recall (10s CD) preserves Summon Familiars cooldown.
-    s.advance(secs(6.5));
+    s.advance(6.5.s());
     let cd_before = s.view(v).ability_cooldown_remaining(Ab::SUMMON_FAMILIARS);
     s.hero(v)
         .toggle_auto(Ab::SUMMON_FAMILIARS)
         .cast(Ab::SUMMON_FAMILIARS)
         .until_cast();
-    assert!(s.view(v).ability_cooldown_remaining(Ab::SUMMON_FAMILIARS) <= secs(10.5));
+    assert!(s.view(v).ability_cooldown_remaining(Ab::SUMMON_FAMILIARS) <= 10.5.s());
     s.hero(v).toggle_auto(Ab::SUMMON_FAMILIARS);
     let cd_after = s.view(v).ability_cooldown_remaining(Ab::SUMMON_FAMILIARS);
-    assert!(cd_after <= cd_before && cd_after > secs(50.0));
-    s.wait_until(secs(4.5), "Recalled Familiar arrives", |s| {
+    assert!(cd_after <= cd_before && cd_after > 50.s());
+    s.wait_until(4.5.s(), "Recalled Familiar arrives", |s| {
         s.unit_view(fams2[0])
             .pos
             .within(s.view(v).pos, Fixed::from_int(120))
@@ -302,16 +302,13 @@ fn stone_form_shard_cloak_cast_silent_as_the_grave_and_reset_teardown() {
     let satg_cd = s
         .view(v)
         .ability_cooldown_remaining(Ab::SILENT_AS_THE_GRAVE);
-    assert!(
-        satg_cd >= secs(36.0) && satg_cd <= secs(36.6),
-        "cd={satg_cd:?}"
-    );
+    assert!(satg_cd >= 36.s() && satg_cd <= 36.6.s(), "cd={satg_cd:?}");
     s.expect_effect(v, Ef::SILENT_AS_THE_GRAVE);
     assert!(!s.view(v).is_invisible());
 
     let foe_hp0 = s.view(foe).hp;
     s.hero(v).attack(foe);
-    s.wait_for_effect_end(v, Ef::SILENT_AS_THE_GRAVE, secs(1.5));
+    s.wait_for_effect_end(v, Ef::SILENT_AS_THE_GRAVE, 1.5.s());
     assert_eq!(s.view(foe).hp, foe_hp0);
     s.expect_effect(v, Ef::SILENT_AS_THE_GRAVE_BONUS);
     for &fam in &fams {
@@ -363,7 +360,7 @@ fn visage_scepter_silent_as_the_grave_invisibility_is_independent_for_familiars(
     s.hero(visage).cast(Ab::SUMMON_FAMILIARS).until_cast();
     s.wait_summons(visage, Ab::SUMMON_FAMILIARS, 2);
     s.hero(visage).cast(Ab::SILENT_AS_THE_GRAVE).until_cast();
-    s.wait_for_status(visage, Sf::INVISIBLE, secs(1.5));
+    s.wait_for_status(visage, Sf::INVISIBLE, 1.5.s());
     let fam = s.wait_spawn(visage, "invisible familiar", |u| {
         u.owner == Some(SlotId(0))
             && u.effects.iter().any(|e| e.id == Ef::SILENT_AS_THE_GRAVE)
@@ -372,7 +369,7 @@ fn visage_scepter_silent_as_the_grave_invisibility_is_independent_for_familiars(
     s.expect_status(fam, Sf::INVISIBLE);
     s.hero(axe).at(arena_east(520)).stop();
     s.unit(fam).attack(axe);
-    s.wait_for_status_end(fam, Sf::INVISIBLE, secs(3.0));
+    s.wait_for_status_end(fam, Sf::INVISIBLE, 3.s());
     s.expect_status(visage, Sf::INVISIBLE);
 }
 
@@ -401,12 +398,12 @@ fn visage_soul_assumption_counts_damage_to_illusions() {
         .collect();
     assert!(!vis_illus.is_empty() && !illus.is_empty());
     for &ill in &vis_illus {
-        s.hero(vis).stun(ill, secs(6.0));
+        s.hero(vis).stun(ill, 6.s());
     }
     let shiva_dmg = s
         .measure(vis, |s| {
             s.hero(vis).use_item("item_shivas_guard").until_cast();
-            s.advance(secs(1.2));
+            s.advance(1.2.s());
         })
         .damaged_unit(vis_illus[0])
         .total();
@@ -414,8 +411,8 @@ fn visage_soul_assumption_counts_damage_to_illusions() {
 
     s.hero(sven)
         .at(arena_east(1500))
-        .root_self(secs(10.0))
-        .disarm_self(secs(10.0));
+        .root_self(10.s())
+        .disarm_self(10.s());
     let sven_pos = s.view(sven).pos;
     let sven_for_vis = s
         .view_of(vis)
@@ -428,7 +425,7 @@ fn visage_soul_assumption_counts_damage_to_illusions() {
     s.hero(vis)
         .cast_on(Ab::SOUL_ASSUMPTION, sven_for_vis)
         .until_cast();
-    s.wait_until(secs(2.0), "Soul Assumption hits Sven", |s| {
+    s.wait_until(2.s(), "Soul Assumption hits Sven", |s| {
         s.events_for(sven)
             .since(m_soul)
             .damaged(sven)
@@ -483,7 +480,7 @@ fn visage_break_strips_familiar_natural_flight_and_cloak_reduction() {
     s.expect_status(fam, Sf::FLYING_MOVEMENT);
     s.expect_status(fam, Sf::FLYING_VISION);
     s.hero(sd).cast_on(Ab::DEMONIC_PURGE, vis).until_cast();
-    s.wait_for_status(vis, Sf::BROKEN, secs(1.5));
+    s.wait_for_status(vis, Sf::BROKEN, 1.5.s());
     s.expect_status(fam, Sf::FLYING_MOVEMENT);
     s.expect_status(fam, Sf::FLYING_VISION);
     s.expect_effect(fam, Ef::GRAVEKEEPERS_CLOAK_AURA);
@@ -507,7 +504,7 @@ fn visage_break_preserves_damage_reduction_of_existing_cloak_layers() {
     .build();
 
     // Wait for all 4 Cloak layers to stack, then Break with Scepter Demonic Purge.
-    s.advance(secs(4.0));
+    s.advance(4.s());
     s.hero(sd).cast_on(Ab::DEMONIC_PURGE, visage).until_cast();
     assert!(
         s.view(visage)

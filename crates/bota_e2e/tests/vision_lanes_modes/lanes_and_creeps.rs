@@ -11,7 +11,7 @@ use bota_proto::{
     AbilityId as Ab, CreepSide, CreepTier, DamageKind, EntityId, EventKind, Fixed, HeroId, ItemId,
     ModifierSpec, Team, UnitKind as Uk, Vec2,
 };
-use bota_testkit::{ARENA_EAST, ARENA_WEST, Seat, SeatHandle, TestServer, UnitHandle, ms, secs};
+use bota_testkit::{ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, UnitHandle};
 
 fn offset(p: Vec2, dx: i32, dy: i32) -> Vec2 {
     p + Vec2::from_ints(dx, dy)
@@ -55,7 +55,7 @@ fn find_mid_flagbearer(s: &TestServer, viewer: SeatHandle) -> UnitHandle {
 }
 
 fn wait_aggro(s: &mut TestServer, viewer: SeatHandle, unit: UnitHandle, want: Option<EntityId>) {
-    s.wait_until(secs(1.0), "creep aggro updates", |srv| {
+    s.wait_until(1.s(), "creep aggro updates", |srv| {
         srv.aggro_target(viewer, unit) == want
     });
 }
@@ -112,7 +112,7 @@ fn first_waves_full_map_and_demo_map_flagbearer_at_wave5() {
         .build();
     s.start_game();
     let map = map_of(DOTA_ID);
-    s.wait_for_wave(rad, Team::Radiant, secs(2.0));
+    s.wait_for_wave(rad, Team::Radiant, 2.s());
     let (first_rad, first_dire) = (
         s.lane_creeps(rad, Team::Radiant),
         s.lane_creeps(rad, Team::Dire),
@@ -127,7 +127,7 @@ fn first_waves_full_map_and_demo_map_flagbearer_at_wave5() {
             (c, lane, creep_spawn_pos(map, u.team, lane))
         })
         .collect();
-    s.advance(secs(30.0));
+    s.advance(30.s());
     let meet = Vec2::from_ints(8706, 8838);
     for (c, lane, spawn) in spawns {
         if let Some(u) = s.try_unit_view(c) {
@@ -144,15 +144,15 @@ fn first_waves_full_map_and_demo_map_flagbearer_at_wave5() {
         .seats(sf_pair())
         .build();
     sd.start_game();
-    sd.wait_for_wave(rad, Team::Radiant, secs(2.0));
+    sd.wait_for_wave(rad, Team::Radiant, 2.s());
     assert_eq!(
         sd.lane_creeps(rad, Team::Radiant).len() + sd.lane_creeps(rad, Team::Dire).len(),
         8
     );
-    sd.advance(secs(30.0));
+    sd.advance(30.s());
     sd.kill_creeps(CreepSide::All);
     sd.set_game_time(119);
-    sd.wait_until(secs(3.0), "wave 5 flagbearers spawn", |s| {
+    sd.wait_until(3.s(), "wave 5 flagbearers spawn", |s| {
         s.find_units(rad, |u| u.kind == Uk::CreepFlagbearer).len() == 2
     });
 }
@@ -172,7 +172,7 @@ fn waves_walk_over_fallen_t3_and_mid_creep_marches_toward_enemy_ancient() {
     let t3_pos = s.unit_view(t3).pos;
     s.hero(rad).destroy(t1).destroy(t2).destroy(t3);
     s.start_game();
-    s.wait_until(secs(20.0), "wave walks over fallen T3", |s| {
+    s.wait_until(20.s(), "wave walks over fallen T3", |s| {
         s.lane_creeps(rad, Team::Radiant).into_iter().any(|c| {
             (isqrt64(s.unit_view(c).pos.distance_squared(t3_pos)) >> 16)
                 < i64::from(rules::TOWER_COLLISION)
@@ -185,7 +185,7 @@ fn waves_walk_over_fallen_t3_and_mid_creep_marches_toward_enemy_ancient() {
         .pos;
     let creep = s2.spawn_wave_creeps_at(rad, true, offset(t1_pos, 10, -502))[0];
     let p0 = s2.unit_view(creep).pos;
-    s2.advance(secs(1.0));
+    s2.advance(1.s());
     assert!(
         s2.unit_view(creep)
             .pos
@@ -263,7 +263,7 @@ fn denied_barracks_upgrades_super_and_all_six_announce_mega_once() {
         let rax = s.barracks(rad, Team::Radiant, rules::LANE_MID, ranged);
         let rpos = s.unit_view(rax).pos;
         s.create_creeps(dire, false, offset(rpos, 700, 0));
-        s.advance(ms(100));
+        s.advance(100.ms());
         while s.unit_view(rax).hp > 100 {
             let chunk = (s.unit_view(rax).hp - 80).min(1000) as u16;
             s.hero(dire).damage_on(rax, chunk, DamageKind::Pure);
@@ -271,7 +271,7 @@ fn denied_barracks_upgrades_super_and_all_six_announce_mega_once() {
         s.hero(rad).at(offset(rpos, -250, -250));
         let mark = s.checkpoint();
         s.hero(rad).attack(rax);
-        s.wait_gone_within(rax, secs(3.0));
+        s.wait_gone_within(rax, 3.s());
         assert!(s.events_for(rad).since(mark).find(|ev| matches!(ev, EventKind::Died { unit, denied: true, .. } if *unit == rax.id())).is_some());
         s.kill_creeps(CreepSide::All);
 
@@ -387,9 +387,9 @@ fn early_side_lane_speed_modulation_through_wave15_and_wave16_reset() {
         (422, 422, 211, 211, 325, 325)
     );
 
-    s.advance(secs(2.9));
+    s.advance(2.9.s());
     assert_eq!(lane_speeds(&s, rad)[&(Team::Radiant, rules::LANE_BOT)], 422);
-    s.advance(ms(200));
+    s.advance(200.ms());
     assert!(lane_speeds(&s, rad).into_values().all(|v| v == 325));
 
     for (game_secs, want_bot) in [(420u32, 422), (450, 325)] {
@@ -455,7 +455,7 @@ fn late_wave_spawn_rank_and_out_of_lane_slow_with_safelane_pull_exemption() {
 
     s2.hero(dire).at(offset(off_lane, 140, 0)).hold();
     let mid_c = s2.spawn_wave_creep_at(rad, false, off_lane);
-    s2.advance(secs(11.0));
+    s2.advance(11.s());
     let hundredths = |f: Fixed| i64::from(f.raw) * 100 / i64::from(Fixed::ONE.raw);
     assert_eq!(hundredths(s2.unit_view(mid_c).move_speed), 24_375);
 
@@ -463,7 +463,7 @@ fn late_wave_spawn_rank_and_out_of_lane_slow_with_safelane_pull_exemption() {
         .unit_view(s2.tower(rad, Team::Radiant, rules::LANE_MID, 1))
         .pos;
     s2.hero(dire).at(offset(mid_t1_pos, 200, 200)).hold();
-    s2.wait_until(secs(15.0), "creep restores 325 ms", |s| {
+    s2.wait_until(15.s(), "creep restores 325 ms", |s| {
         s.try_unit_view(mid_c)
             .is_some_and(|u| u.move_speed.to_int() == 325)
     });
@@ -471,7 +471,7 @@ fn late_wave_spawn_rank_and_out_of_lane_slow_with_safelane_pull_exemption() {
 
     s2.hero(dire).at(offset(pull_spot, 120, 0)).hold();
     let bot_c = s2.spawn_wave_creep_at(rad, false, pull_spot);
-    s2.advance(secs(11.0));
+    s2.advance(11.s());
     assert_eq!(s2.unit_view(bot_c).move_speed.to_int(), 325);
 }
 
@@ -491,13 +491,13 @@ fn creep_aggro_500u_hold_cooldown_and_undetected_invis_rules() {
         ..ModifierSpec::NOMINAL
     };
     s.hero(rad)
-        .apply_modifier(ours, big_hp, secs(60.0))
-        .apply_modifier(theirs, big_hp, secs(60.0));
+        .apply_modifier(ours, big_hp, 60.s())
+        .apply_modifier(theirs, big_hp, 60.s());
     let (ours_id, rad_id) = (Some(ours.id()), s.entity_of(rad, rad));
     wait_aggro(&mut s, rad, theirs, ours_id);
 
     s.hero(rad).attack(theirs);
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert_eq!(s.aggro_target(rad, theirs), ours_id);
     s.hero(rad).cast_on(Ab::LAGUNA_BLADE, dire).until_cast();
     assert_eq!(s.aggro_target(rad, theirs), ours_id);
@@ -509,12 +509,12 @@ fn creep_aggro_500u_hold_cooldown_and_undetected_invis_rules() {
     tap_hero(&mut s, rad, dire);
     assert_eq!(s.aggro_target(rad, theirs), ours_id);
 
-    s.advance(secs(3.1));
+    s.advance(3.1.s());
     s.hero(rad).attack(dire);
     wait_aggro(&mut s, rad, theirs, rad_id);
     tap_unit(&mut s, rad, ours);
     assert_eq!(s.aggro_target(rad, theirs), rad_id);
-    s.advance(secs(2.0));
+    s.advance(2.s());
     assert_eq!(s.aggro_target(rad, theirs), rad_id);
     s.hero(rad).at(offset(clash, -340, 0));
     wait_aggro(&mut s, rad, theirs, ours_id);
@@ -537,7 +537,7 @@ fn creep_aggro_500u_hold_cooldown_and_undetected_invis_rules() {
     let ours_d = si.try_unit_view_for(dire, ours).map(|u| u.id);
     wait_aggro(&mut si, dire, theirs, ours_d);
     si.hero(rad).use_item(ItemId::SHADOW_BLADE).until_cast();
-    si.wait_until(secs(1.0), "Radiant invisible", |s| !s.can_see(dire, rad));
+    si.wait_until(1.s(), "Radiant invisible", |s| !s.can_see(dire, rad));
     tap_hero(&mut si, rad, dire);
     assert_eq!(si.aggro_target(dire, theirs), ours_d);
 
@@ -546,7 +546,7 @@ fn creep_aggro_500u_hold_cooldown_and_undetected_invis_rules() {
         .use_item_on(ItemId::SENTRY_WARD, ARENA_WEST)
         .until_cast();
     assert!(si.can_see(dire, rad));
-    si.advance(secs(3.1));
+    si.advance(3.1.s());
     si.hero(rad).attack(dire);
     let rad_d = si.entity_of(dire, rad);
     wait_aggro(&mut si, dire, theirs, rad_d);
@@ -569,13 +569,13 @@ fn creep_chase_1600u_leap_drop_and_neutral_courier_smoke_flee() {
         .at(jump_near)
         .use_item_on(ItemId::OBSERVER_WARD, jump_near)
         .until_cast();
-    s.advance(secs(1.1));
+    s.advance(1.1.s());
     s.hero(rad)
         .at(jump_far)
         .use_item_on(ItemId::OBSERVER_WARD, jump_far)
         .until_cast();
     s.hero(dire).at(jump_near);
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert_eq!(s.aggro_target(rad, creep), dire_id);
     s.hero(dire).at(jump_far);
     wait_aggro(&mut s, rad, creep, None);
@@ -591,7 +591,7 @@ fn creep_chase_1600u_leap_drop_and_neutral_courier_smoke_flee() {
     let (neut, home) = sn.spawn_camp_neutral(rad, NeutralKind::Kobold);
     let courier = sn.courier(rad).expect("courier");
     sn.unit(courier).at(offset(home, 80, 0));
-    sn.advance(secs(0.5));
+    sn.advance(0.5.s());
     assert!(
         sn.full_view()
             .aggro
@@ -605,10 +605,10 @@ fn creep_chase_1600u_leap_drop_and_neutral_courier_smoke_flee() {
         .use_item(ItemId::SMOKE_OF_DECEIT)
         .until_cast()
         .damage_on(neut, 25, DamageKind::Magical);
-    sn.wait_until(secs(1.0), "neutral flees", |s| {
+    sn.wait_until(1.s(), "neutral flees", |s| {
         s.full_view().unit(neut.id()).is_some_and(|u| u.pos != home)
     });
-    sn.wait_until(secs(10.0), "neutral returns home", |s| {
+    sn.wait_until(10.s(), "neutral returns home", |s| {
         s.full_view()
             .unit(neut.id())
             .is_some_and(|u| u.pos.within(home, rules::units(rules::NEUTRAL_RETURN + 60)))
@@ -625,7 +625,7 @@ fn creep_and_siege_target_priority_tiers_and_courier_ranking() {
     let origin = offset(s.unit_view(t1).pos, -220, 0);
     let dire_courier = s.courier(dire).expect("Dire courier");
     s.unit(dire_courier).at(offset(origin, 80, 0)).hold();
-    s.advance(secs(3.2));
+    s.advance(3.2.s());
     s.hero(dire).at(offset(origin, 220, 0)).hold();
     let dire_melee = s.spawn_wave_creep_at(rad, true, offset(origin, 320, 0));
     let rad_melee = s.spawn_wave_creep_at(rad, false, origin);
@@ -664,7 +664,7 @@ fn creep_and_siege_target_priority_tiers_and_courier_ranking() {
         .expect("Mid 5:00 siege");
     keep_only_creep(&mut ss, srad, Team::Radiant, rad_siege);
     ss.kill_creeps(CreepSide::Dire);
-    ss.wait_until(secs(45.0), "siege reaches Dire T1", |s| {
+    ss.wait_until(45.s(), "siege reaches Dire T1", |s| {
         s.try_unit_view(rad_siege)
             .is_some_and(|u| u.pos.within(stpos, rules::units(920)))
     });
@@ -672,7 +672,7 @@ fn creep_and_siege_target_priority_tiers_and_courier_ranking() {
     ss.hero(sdire).at(offset(spos, 120, 0)).hold();
     ss.create_creeps(srad, true, offset(spos, 180, 0));
     let mark = ss.checkpoint();
-    ss.wait_until(secs(4.0), "siege prioritizes Dire T1", |s| {
+    ss.wait_until(4.s(), "siege prioritizes Dire T1", |s| {
         s.events_for(srad).since(mark).find(|ev| matches!(ev, EventKind::AttackLaunched { attacker, target: Some(tgt) } if *attacker == rad_siege.id() && *tgt == st1.id())).is_some()
     });
 }
@@ -713,7 +713,7 @@ fn wave_1_mid_melee_creep_ignores_hero_aggro_call() {
         .seats([Seat::rad(HeroId::AXE), Seat::dire(HeroId::SVEN)])
         .build();
     s.start_game();
-    s.wait_for_wave(axe, Team::Radiant, secs(2.0));
+    s.wait_for_wave(axe, Team::Radiant, 2.s());
     let mid = Vec2::from_ints(8192, 8192);
     let wave1 = s
         .find_units(axe, |u| u.kind == Uk::CreepMelee && u.team == Team::Radiant)
@@ -723,9 +723,9 @@ fn wave_1_mid_melee_creep_ignores_hero_aggro_call() {
     let c_pos = s.unit_view(wave1).pos;
     s.hero(sven).at(offset(c_pos, 180, 0));
     s.hero(axe).at(offset(c_pos, 320, 0));
-    s.advance(ms(100));
+    s.advance(100.ms());
     s.hero(sven).attack(axe);
-    s.advance(ms(250));
+    s.advance(250.ms());
     assert_ne!(s.aggro_target(axe, wave1), s.entity_of(axe, sven));
 }
 
@@ -748,7 +748,7 @@ fn flagbearer_mr_aura_scales_with_game_clock() {
     });
     let mr_early = s.unit_view(ally).magic_resist;
     s.set_game_time(119 + 30 * 60);
-    s.wait_until(secs(1.0), "Flagbearer MR scales", |s| {
+    s.wait_until(1.s(), "Flagbearer MR scales", |s| {
         s.try_unit_view(flag).is_some() && s.unit_view(ally).magic_resist > mr_early
     });
 }
@@ -783,10 +783,10 @@ fn a_pulled_lane_creep_follows_last_seen_position_when_its_hero_target_goes_invi
             .id;
         let creep = s.unit_handle(axe, creep_id);
         s.hero(drow).stop().use_item("item_invis_sword");
-        s.wait_until(secs(0.7), "Drow invisible", |s| !s.can_see(axe, drow));
+        s.wait_until(0.7.s(), "Drow invisible", |s| !s.can_see(axe, drow));
         s.hero(drow).move_to(offset(ARENA_WEST, 0, 450 * turn));
         for _ in 0..8 {
-            s.advance(ms(30));
+            s.advance(30.ms());
             assert!(
                 !s.can_see(axe, drow)
                     && !s

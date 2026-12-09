@@ -6,8 +6,8 @@ use bota_proto::{
     ItemSlot, Order, SlotId, StatusFlags as Sf, TalentSlot, Target, Team, UnitKind, Vec2,
 };
 use bota_testkit::{
-    ARENA_EAST, ARENA_WEST, IntoItem, Seat, SeatHandle, TestServer, TryOrder, UnitHandle,
-    arena_east, assert_duration_approx, east, ms, secs,
+    ARENA_EAST, ARENA_WEST, DurationExt, IntoItem, Seat, SeatHandle, TestServer, TryOrder,
+    UnitHandle, arena_east, assert_duration_approx, east,
 };
 
 use super::{ab_amounts, ad_duel};
@@ -86,7 +86,7 @@ fn bear_backlash(s: &mut TestServer, druid: SeatHandle, foe: SeatHandle, bear: U
     s.measure(druid, |s| {
         s.kill_credited(foe, bear);
         s.wait_gone(bear);
-        s.wait_for_damage_on(druid, druid, secs(1.0));
+        s.wait_for_damage_on(druid, druid, 1.s());
     })
     .damaged(druid)
     .by_ability(Ab::SPIRIT_BEAR)
@@ -120,7 +120,7 @@ fn setup_ld_bear_scepter() -> (TestServer, SeatHandle, SeatHandle, UnitHandle) {
 
 fn cast_true_form(s: &mut TestServer, seat: SeatHandle) {
     s.hero(seat).cast(Ab::LONE_DRUID_TRUE_FORM).until_cast();
-    s.advance(secs(2.2));
+    s.advance(2.2.s());
 }
 
 fn try_learn_talent(s: &mut TestServer, unit: UnitHandle, slot: u8) -> TryOrder {
@@ -278,7 +278,7 @@ fn the_bear_gains_attributes_with_the_druid_level_after_the_first() {
     let (mut s, druid, _foe) = druid_duel(2000);
     let bear = summon_bear(&mut s, druid);
     s.hero(druid).level(11);
-    s.advance(secs(0.1));
+    s.advance(0.1.s());
     let a = s.unit_view(bear).attributes;
     assert_eq!(
         (a.strength, a.agility, a.intelligence),
@@ -332,13 +332,13 @@ fn return_teleports_the_bear_to_the_druid_after_three_seconds() {
         .at(arena_east(2500))
         .hold()
         .cast(Ab::SPIRIT_BEAR_RETURN);
-    s.advance(secs(2.0));
+    s.advance(2.s());
     assert!(
         !s.unit_view(bear)
             .pos
             .within(s.view(druid).pos, Fixed::from_int(500))
     );
-    s.wait_until(secs(1.6), "Return finishes at 3s", |s| {
+    s.wait_until(1.6.s(), "Return finishes at 3s", |s| {
         s.unit_view(bear)
             .pos
             .within(s.view(druid).pos, Fixed::from_int(300))
@@ -352,7 +352,7 @@ fn return_teleports_the_bear_without_restoring_its_health_or_mana() {
     s.unit(bear).at(arena_east(2500)).hold();
     s.hero(foe).damage_on(bear, 1000, DamageKind::Pure);
     s.unit(bear).set_pools(33, 17);
-    s.advance(secs(3.2));
+    s.advance(3.2.s());
 
     s.unit(bear).cast(Ab::SPIRIT_BEAR_RETURN).until_completed();
     s.expect_near(bear, s.view(druid).pos, 300);
@@ -369,11 +369,11 @@ fn return_is_refused_for_three_seconds_after_an_enemy_hero_hurt_the_bear() {
     s.hero(foe).attack(bear).until_hit().hold();
     s.unit(bear).at(arena_east(2500)).hold();
     let _ = s.unit(bear).try_cast(Ab::SPIRIT_BEAR_RETURN);
-    s.advance(secs(0.3));
+    s.advance(0.3.s());
     assert!(!s.unit_view(bear).is_channeling());
-    s.advance(secs(3.0));
+    s.advance(3.s());
     s.unit(bear).cast(Ab::SPIRIT_BEAR_RETURN);
-    s.wait_until(secs(0.4), "Return channels after 3s lockout", |s| {
+    s.wait_until(0.4.s(), "Return channels after 3s lockout", |s| {
         s.unit_view(bear).is_channeling()
     });
 }
@@ -479,7 +479,7 @@ fn entangle_stacks_expire_after_the_rank_duration() {
 
     bear_hits(&mut s, bear, foe, 4);
     s.unit(bear).at(ARENA_WEST).hold();
-    s.advance(secs(6.0));
+    s.advance(6.s());
     place_bear_at_foe(&mut s, bear, foe);
     bear_hits(&mut s, bear, foe, 1);
     s.expect_effect(foe, Ef::LONE_DRUID_ENTANGLED);
@@ -489,7 +489,7 @@ fn entangle_stacks_expire_after_the_rank_duration() {
     place_bear_at_foe(&mut s, bear, foe);
     bear_hits(&mut s, bear, foe, 4);
     s.unit(bear).at(ARENA_WEST).hold();
-    s.advance(secs(7.2));
+    s.advance(7.2.s());
     place_bear_at_foe(&mut s, bear, foe);
     bear_hits(&mut s, bear, foe, 1);
     s.expect_no_effect(foe, Ef::LONE_DRUID_ENTANGLED);
@@ -501,12 +501,12 @@ fn spirit_link_adds_flat_speed_to_both_bodies_while_the_bear_lives() {
     s.hero(druid).learn(Ab::LONE_DRUID_SPIRIT_LINK, 1);
     assert_eq!(s.view(druid).move_speed, Fixed::from_int(300));
     let bear = summon_bear(&mut s, druid);
-    s.advance(secs(0.1));
+    s.advance(0.1.s());
     assert_eq!(s.view(druid).move_speed, Fixed::from_int(315));
     assert_eq!(s.unit_view(bear).move_speed, Fixed::from_int(330));
     s.kill_unit(bear);
     s.wait_gone(bear);
-    s.advance(secs(0.1));
+    s.advance(0.1.s());
     assert_eq!(s.view(druid).move_speed, Fixed::from_int(300));
 }
 
@@ -656,7 +656,7 @@ fn true_form_ends_after_twenty_five_seconds() {
         (Fixed::from_int(150), 500)
     );
 
-    s.wait_for_effect_end(druid, Ef::LONE_DRUID_TRUE_FORM, secs(27.0));
+    s.wait_for_effect_end(druid, Ef::LONE_DRUID_TRUE_FORM, 27.s());
     assert_eq!(
         (s.view(druid).attack_range, s.view(druid).max_hp),
         (base_range, base_max_hp)
@@ -746,8 +746,8 @@ fn diffusal_blade_active_on_the_bear_slows_and_starts_a_fifteen_second_cooldown(
     assert!(s.view(foe).move_speed < speed);
     assert_duration_approx(
         s.unit_view(bear).item_cooldown(ItemId::DIFFUSAL_BLADE),
-        secs(15.0),
-        ms(300),
+        15.s(),
+        300.ms(),
         "Diffusal CD",
     );
 }
@@ -758,7 +758,7 @@ fn radiance_on_the_bear_burns_nearby_enemies_and_toggles_off() {
     let rad = bota_testkit::item("item_radiance");
     give_bear_item(&mut s, druid, bear, rad);
     let burn = s
-        .measure(druid, |s| s.advance(secs(2.1)))
+        .measure(druid, |s| s.advance(2.1.s()))
         .damaged(foe)
         .by_item(rad)
         .amounts();
@@ -768,7 +768,7 @@ fn radiance_on_the_bear_burns_nearby_enemies_and_toggles_off() {
     );
 
     s.unit(bear).use_item(rad).until_completed();
-    s.measure(druid, |s| s.advance(secs(1.5)))
+    s.measure(druid, |s| s.advance(1.5.s()))
         .damaged(foe)
         .by_item(rad)
         .assert_none();
@@ -784,8 +784,8 @@ fn abyssal_blade_active_on_the_bear_stuns_and_starts_a_thirty_five_second_cooldo
     s.expect_status(foe, Sf::STUNNED);
     assert_duration_approx(
         s.unit_view(bear).item_cooldown("item_abyssal_blade"),
-        secs(35.0),
-        ms(300),
+        35.s(),
+        300.ms(),
         "Abyssal CD",
     );
 }
@@ -853,7 +853,7 @@ fn true_form_on_a_drafted_axe_keeps_axes_own_unit_and_returns_his_stats_afterwar
         2000,
         true,
     );
-    s.advance(secs(0.3));
+    s.advance(0.3.s());
     let (b_dmg, b_armor, b_ms, b_rng, b_hp, b_attrs) = {
         let b = s.view(axe);
         (
@@ -876,7 +876,7 @@ fn true_form_on_a_drafted_axe_keeps_axes_own_unit_and_returns_his_stats_afterwar
         (b_ms, b_rng, Some(HeroId::AXE))
     );
 
-    s.wait_for_effect_end(axe, Ef::LONE_DRUID_TRUE_FORM, secs(27.0));
+    s.wait_for_effect_end(axe, Ef::LONE_DRUID_TRUE_FORM, 27.s());
     let a = s.view(axe);
     assert_eq!(
         (
@@ -901,7 +901,7 @@ fn bear_claws_never_root_while_the_druid_has_not_learned_entangle() {
 #[test]
 fn bear_claws_add_no_stacks_while_the_bear_is_broken() {
     let (mut s, _druid, foe, bear) = bear_entangle(1);
-    s.break_passives(bear, secs(4.0));
+    s.break_passives(bear, 4.s());
     s.expect_status(bear, Sf::BROKEN);
     bear_hits(&mut s, bear, foe, 5);
     s.expect_no_effect(foe, Ef::LONE_DRUID_ENTANGLED);
@@ -916,7 +916,7 @@ fn the_druids_savage_roar_puts_the_bears_savage_roar_on_the_same_cooldown() {
     let druid_cd = s
         .view(druid)
         .ability_cooldown_remaining(Ab::LONE_DRUID_SAVAGE_ROAR);
-    assert_duration_approx(druid_cd, secs(29.0), ms(300), "L1 Druid Savage Roar CD 29s");
+    assert_duration_approx(druid_cd, 29.s(), 300.ms(), "L1 Druid Savage Roar CD 29s");
     assert_eq!(
         s.unit_view(bear)
             .ability_cooldown_remaining(Ab::SAVAGE_ROAR_BEAR),
@@ -933,7 +933,7 @@ fn the_bears_savage_roar_puts_the_druids_savage_roar_on_the_same_cooldown() {
     let bear_cd = s
         .unit_view(bear)
         .ability_cooldown_remaining(Ab::SAVAGE_ROAR_BEAR);
-    assert_duration_approx(bear_cd, secs(38.0), ms(300), "L1 Bear Savage Roar CD 38s");
+    assert_duration_approx(bear_cd, 38.s(), 300.ms(), "L1 Bear Savage Roar CD 38s");
     assert_eq!(
         s.view(druid)
             .ability_cooldown_remaining(Ab::LONE_DRUID_SAVAGE_ROAR),
@@ -975,10 +975,10 @@ fn a_return_that_finishes_after_the_druid_died_does_not_move_the_bear() {
     let bear = summon_bear(&mut s, druid);
     let far = arena_east(2500);
     s.unit(bear).at(far).hold().cast(Ab::SPIRIT_BEAR_RETURN);
-    s.advance(secs(1.0));
+    s.advance(1.s());
     s.hero(druid).suicide();
     s.wait_death(druid);
-    s.advance(secs(2.5));
+    s.advance(2.5.s());
     s.expect_near(bear, far, 100);
 }
 
@@ -1123,17 +1123,17 @@ fn the_return_talent_channels_two_and_a_half_seconds_and_recharges_in_a_fifth() 
     assert_duration_approx(
         s.unit_view(bear)
             .ability_cooldown_remaining(Ab::SPIRIT_BEAR_RETURN),
-        secs(0.2),
-        ms(100),
+        0.2.s(),
+        100.ms(),
         "Return talent 0.2s CD",
     );
-    s.advance(secs(2.2));
+    s.advance(2.2.s());
     assert!(
         !s.unit_view(bear)
             .pos
             .within(s.view(druid).pos, Fixed::from_int(500))
     );
-    s.wait_until(secs(0.6), "Return completes at 2.5s", |s| {
+    s.wait_until(0.6.s(), "Return completes at 2.5s", |s| {
         s.unit_view(bear)
             .pos
             .within(s.view(druid).pos, Fixed::from_int(300))
@@ -1258,27 +1258,27 @@ fn stashed_bear_bag_respects_backpack_pause_half_rate_and_bottle_rune_expiry() {
         .until_completed()
         .move_item_to("item_refresher", ItemSlot(6))
         .move_item_to("item_black_king_bar", ItemSlot(7));
-    s.advance(secs(1.5));
+    s.advance(1.5.s());
     let ref_cd_before = s.unit_view(bear).item_cooldown("item_refresher");
     let bkb_cd_before = s.unit_view(bear).item_cooldown("item_black_king_bar");
 
     s.hero(foe).hit(bear, 100_000, DamageKind::Physical);
     s.wait_gone(bear);
-    s.advance(secs(95.0));
+    s.advance(95.s());
     s.hero(druid).refresh_hero(true, true);
     let reborn = summon_bear(&mut s, druid);
     let v = s.unit_view(reborn);
-    assert_eq!(v.item_cooldown(ItemId::DIFFUSAL_BLADE), secs(0.0));
+    assert_eq!(v.item_cooldown(ItemId::DIFFUSAL_BLADE), 0.s());
     assert_duration_approx(
         v.item_cooldown("item_refresher"),
         ref_cd_before,
-        ms(300),
+        300.ms(),
         "Refresher paused",
     );
     assert_duration_approx(
         bkb_cd_before.saturating_sub(v.item_cooldown("item_black_king_bar")),
-        secs(47.5),
-        secs(1.0),
+        47.5.s(),
+        1.s(),
         "BKB half rate in backpack",
     );
 }
@@ -1368,11 +1368,11 @@ fn spirit_bear_neutral_copy_syncs_on_summon_keeps_independent_cd_and_ticks_while
     s.unit(bear).use_neutral().until_completed();
     assert_duration_approx(
         s.unit_view(bear).neutral_cooldown_remaining(),
-        secs(40.0),
-        ms(300),
+        40.s(),
+        300.ms(),
         "Kobold Cup CD",
     );
-    assert_eq!(s.view(druid).neutral_cooldown_remaining(), secs(0.0));
+    assert_eq!(s.view(druid).neutral_cooldown_remaining(), 0.s());
 
     s.set_game_time(15 * 60 + 5);
     s.hero(druid).equip_neutral(2, cup, Some(ench_b), false);
@@ -1382,16 +1382,14 @@ fn spirit_bear_neutral_copy_syncs_on_summon_keeps_independent_cd_and_ticks_while
         (cup, Some(ench_b))
     );
     let cd_at_death = s.unit_view(bear).neutral_cooldown_remaining();
-    assert!(cd_at_death > secs(35.0));
+    assert!(cd_at_death > 35.s());
 
     s.kill_unit(bear);
     s.wait_gone(bear);
-    s.advance(secs(10.0));
+    s.advance(10.s());
     s.hero(druid).refresh_hero(true, true);
     let reborn = summon_bear(&mut s, druid);
-    assert!(
-        s.unit_view(reborn).neutral_cooldown_remaining() <= cd_at_death.saturating_sub(secs(9.0))
-    );
+    assert!(s.unit_view(reborn).neutral_cooldown_remaining() <= cd_at_death.saturating_sub(9.s()));
 }
 
 #[test]
@@ -1399,21 +1397,21 @@ fn spirit_bear_scepter_saves_and_releases_lone_druid() {
     let (mut s, ld, bane, bear) = setup_ld_bear_scepter();
     assert_duration_approx(
         s.unit_view(bear).item_cooldown("item_ultimate_scepter"),
-        secs(6.0),
-        ms(50),
+        6.s(),
+        50.ms(),
         "Scepter 6s CD",
     );
-    s.advance(secs(6.1));
+    s.advance(6.1.s());
     s.hero(ld).set_pools(1, 1);
     let ld_id = s.view(ld).id;
     s.hero(bane).cast_on(Ab::BRAIN_SAP, ld).until_cast();
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert_eq!(s.player(ld).deaths, 0);
     assert!(s.try_seen_hero(bane, ld).is_none());
 
     let bear_mana0 = s.unit_view(bear).mana;
     s.unit(bear).cast(Ab::SPIRIT_BEAR_SUMMON_DRUID).until_cast();
-    s.wait_until(secs(1.0), "Spirit Bear releases LD", |s| {
+    s.wait_until(1.s(), "Spirit Bear releases LD", |s| {
         s.try_view(ld)
             .is_some_and(|u| u.hp == u.max_hp && u.mana == u.max_mana)
     });
@@ -1423,8 +1421,8 @@ fn spirit_bear_scepter_saves_and_releases_lone_druid() {
     assert_duration_approx(
         s.unit_view(bear)
             .ability_cooldown_remaining(Ab::SPIRIT_BEAR_SUMMON_DRUID),
-        secs(120.0),
-        ms(200),
+        120.s(),
+        200.ms(),
         "Summon Lone Druid 120s CD",
     );
 }
@@ -1432,10 +1430,10 @@ fn spirit_bear_scepter_saves_and_releases_lone_druid() {
 #[test]
 fn killing_spirit_bear_storing_lone_druid_credits_death_and_kill() {
     let (mut s, ld, bane, bear) = setup_ld_bear_scepter();
-    s.advance(secs(6.1));
+    s.advance(6.1.s());
     s.hero(ld).set_pools(1, 1);
     s.hero(bane).cast_on(Ab::BRAIN_SAP, ld).until_cast();
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert_eq!(s.player(ld).deaths, 0);
     s.hero(bane).destroy(bear);
     assert_eq!((s.player(ld).deaths, s.player(bane).kills), (1, 1));
@@ -1478,7 +1476,7 @@ fn lone_druid_entangle_roots_all_enemy_lane_creeps_in_radius() {
     s.hero(ld)
         .cast_on(Ab::LONE_DRUID_ENTANGLE, center)
         .until_cast();
-    s.advance(ms(350));
+    s.advance(350.ms());
     let inside: Vec<_> = s
         .view_of(ld)
         .units()
@@ -1538,7 +1536,7 @@ fn spirit_bear_return_stops_when_rod_of_atos_roots_the_bear() {
     let start = s.unit_view(bear).pos;
     s.hero(ld).at(arena_east(1100));
     s.unit(bear).cast(Ab::SPIRIT_BEAR_RETURN);
-    s.advance(secs(0.1));
+    s.advance(0.1.s());
     assert!(
         s.unit_view(bear)
             .channel
@@ -1547,7 +1545,7 @@ fn spirit_bear_return_stops_when_rod_of_atos_roots_the_bear() {
     s.hero(axe).use_item_on("item_rod_of_atos", bear);
     s.wait_status(bear, Sf::ROOTED);
     assert!(s.unit_view(bear).channel.is_none());
-    s.advance(secs(3.2));
+    s.advance(3.2.s());
     assert_eq!(s.unit_view(bear).pos, start);
 }
 
@@ -1569,7 +1567,7 @@ fn lone_druid_savage_roar_shard_dispels_and_buffs_allies() {
         .cast_on(Ab::CORROSIVE_HAZE, ld)
         .until_effect(ld, Ef::SLARDAR_AMPLIFY_DAMAGE);
     s.hero(ld).cast(Ab::LONE_DRUID_SAVAGE_ROAR).until_cast();
-    s.advance(secs(0.15));
+    s.advance(0.15.s());
     let expected_ms = ms_before.mul_ratio(110, 100);
     s.expect_no_effect(ld, Ef::SLARDAR_AMPLIFY_DAMAGE);
     assert_eq!(s.view(sven).attack_speed, as_before + 40);
@@ -1589,7 +1587,7 @@ fn lone_druid_l25_true_form_grants_70_percent_slow_resistance() {
     ])
     .build();
     s.hero(ld).cast(Ab::LONE_DRUID_TRUE_FORM);
-    s.wait_until(secs(3.0), "True Form finishes", |s| {
+    s.wait_until(3.s(), "True Form finishes", |s| {
         let v = s.view(ld);
         v.has_effect(Ef::LONE_DRUID_TRUE_FORM) && !v.has_status(Sf::STUNNED)
     });
@@ -1621,7 +1619,7 @@ fn lone_druid_spirit_bear_demolish_disabled_by_break() {
         hp - s.unit_view(tower).hp
     };
     let unbroken = hit_tower(&mut s);
-    s.break_passives(bear, secs(4.0));
+    s.break_passives(bear, 4.s());
     let broken = hit_tower(&mut s);
     assert!(broken < unbroken && (unbroken - broken * 120 / 100).abs() <= 3);
 }
@@ -1639,14 +1637,14 @@ fn echo_sabre_procs_on_lone_druid_spirit_bear_attacks() {
     .build();
     let bear = summon_bear(&mut s, ld);
     s.hero(ld).put_item("item_echo_sabre", bear);
-    s.wait_until(secs(1.0), "Spirit Bear carries Echo Sabre", |s| {
+    s.wait_until(1.s(), "Spirit Bear carries Echo Sabre", |s| {
         s.unit_view(bear).has_item("item_echo_sabre")
     });
     s.hero(ld).at(arena_east(-500)).hold();
 
     s.unit(bear).attack(axe);
-    s.wait_until(secs(2.5), "Spirit Bear procs Echo Sabre", |s| {
-        s.unit_view(bear).item_cooldown("item_echo_sabre") > secs(0.0)
+    s.wait_until(2.5.s(), "Spirit Bear procs Echo Sabre", |s| {
+        s.unit_view(bear).item_cooldown("item_echo_sabre") > 0.s()
             || s.view(axe).has_effect(Ef::ECHO_SABRE_SLOW)
     });
 }

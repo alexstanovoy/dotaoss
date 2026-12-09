@@ -5,8 +5,8 @@ use bota_proto::{
     TalentSlot, Team, Vec2,
 };
 use bota_testkit::{
-    ARENA_WEST, Seat, SeatHandle, TestServer, UnitHandle, arena_east, arena_offset, dist_units,
-    east, ms, offset, secs,
+    ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, UnitHandle, arena_east, arena_offset,
+    dist_units, east, offset,
 };
 
 use super::support::{ab_dmg, duel, fx, land_attack, vs_pudge, wait_ab_hits};
@@ -33,7 +33,7 @@ fn spawn_one_spiderling(s: &mut TestServer, b: SeatHandle, near: Vec2) -> UnitHa
         .refresh_hero(true, true)
         .cast_on(Ab::SPAWN_SPIDERLINGS, creep)
         .until_cast();
-    s.wait_until(secs(2.0), "Spiderling spawns", |s| {
+    s.wait_until(2.s(), "Spiderling spawns", |s| {
         spiderlings(s, b).iter().any(|h| !before.contains(&h.id()))
     });
     let spawned: Vec<_> = spiderlings(s, b)
@@ -65,7 +65,7 @@ fn broodmother_l1_stats_and_spiders_milk_innate_heal_and_break() {
     s.hero(b).attack(foe);
     s.wait_death(foe);
     s.expect_effect(b, Ef::SPIDERS_MILK_HEAL);
-    s.advance(secs(1.2));
+    s.advance(1.2.s());
     assert!(s.view(b).hp > hp0);
 
     s.wait_effect_end(b, Ef::SPIDERS_MILK_HEAL);
@@ -81,7 +81,7 @@ fn broodmother_l1_stats_and_spiders_milk_innate_heal_and_break() {
 #[test]
 fn broodmother_insatiable_hunger_damage_lifesteal_shard_ramp_and_bat_talent() {
     let (mut s, [b, foe]) = brood(150, 25, &[(Ab::INSATIABLE_HUNGER, 4)]);
-    s.hero(foe).item(ItemId::HEART).disarm_self(secs(30.0));
+    s.hero(foe).item(ItemId::HEART).disarm_self(30.s());
     let (dmg0, at0) = (s.view(b).attack_damage, s.view(b).attack_time);
     s.hero(b).cast(Ab::INSATIABLE_HUNGER).until_cast();
     s.expect_effect(b, Ef::INSATIABLE_HUNGER);
@@ -101,7 +101,7 @@ fn broodmother_insatiable_hunger_damage_lifesteal_shard_ramp_and_bat_talent() {
         .until_cast();
     assert!(s.view(b).attack_time < at0);
     s.hero(b).shard();
-    s.advance(secs(2.2));
+    s.advance(2.2.s());
     assert!((s.view(b).attack_damage - (dmg0 + dmg0 * 78 / 100)).abs() <= 1);
 }
 
@@ -126,7 +126,7 @@ fn broodmother_spin_web_charges_eviction_free_pathing_and_fixed_move_speed() {
     s.expect_effect(b, Ef::SPIN_WEB);
     let ms_full = s.view(b).move_speed;
     s.set_hp(b, 100);
-    s.advance(ms(150));
+    s.advance(150.ms());
     assert_eq!(s.view(b).move_speed, ms_full);
 
     s.unit(w[0]).cast(Ab::DESTROY_SPIN_WEB).until_cast();
@@ -194,7 +194,7 @@ fn broodmother_scepter_sticky_snare_arms_roots_dots_and_cap() {
     let (st, en) = snare_endpoints(fpos);
     s.measure(b, |s| {
         s.hero(b).cast_vector(Ab::STICKY_SNARE, st, en);
-        s.advance(secs(0.4));
+        s.advance(0.4.s());
     })
     .casts()
     .by_seat(b)
@@ -203,21 +203,21 @@ fn broodmother_scepter_sticky_snare_arms_roots_dots_and_cap() {
 
     s.hero(b).cast_on(Ab::SPIN_WEB, ARENA_WEST).until_cast();
     s.all_vision(false);
-    s.hero(b).control(foe, ControlKind::Disarm, secs(30.0));
+    s.hero(b).control(foe, ControlKind::Disarm, 30.s());
     s.hero(foe)
         .item(ItemId::SHADOW_BLADE)
         .use_item(ItemId::SHADOW_BLADE)
         .until_completed()
         .hold();
-    s.wait_until(secs(1.5), "foe invisible", |s| s.view(foe).is_invisible());
+    s.wait_until(1.5.s(), "foe invisible", |s| s.view(foe).is_invisible());
     assert!(s.view_of(b).seat_hero(foe).is_none());
 
     let m = s.checkpoint();
     s.hero(b).cast_vector(Ab::STICKY_SNARE, st, en).until_cast();
-    s.advance(secs(1.0));
+    s.advance(1.s());
     s.expect_no_effect(foe, Ef::STICKY_SNARE_ROOT);
 
-    s.wait_until(secs(2.0), "Snare arms and roots invisible foe", |s| {
+    s.wait_until(2.s(), "Snare arms and roots invisible foe", |s| {
         s.view(foe).is_rooted()
     });
     assert!(
@@ -226,8 +226,8 @@ fn broodmother_scepter_sticky_snare_arms_roots_dots_and_cap() {
             && !s.view(second).is_rooted()
     );
     s.hero(second).at(offset(fpos, 0, 150));
-    s.wait_until(secs(0.5), "2nd hero rooted", |s| s.view(second).is_rooted());
-    s.advance(secs(1.5));
+    s.wait_until(0.5.s(), "2nd hero rooted", |s| s.view(second).is_rooted());
+    s.advance(1.5.s());
     assert!(s.events_for(b).since(m).damaged(foe).any());
 }
 
@@ -248,7 +248,7 @@ fn broodmother_spawn_spiderlings_nuke_summons_spiderites_cap_lotus_bkb_and_reset
 
     let m1 = s.checkpoint();
     s.hero(b).cast_on(Ab::SPAWN_SPIDERLINGS, foe).until_cast();
-    wait_ab_hits(&mut s, b, m1, foe, Ab::SPAWN_SPIDERLINGS, secs(1.5));
+    wait_ab_hits(&mut s, b, m1, foe, Ab::SPAWN_SPIDERLINGS, 1.5.s());
     s.expect_effect(foe, Ef::SPAWN_SPIDERLINGS);
     s.expect_effect(foe, Ef::SPAWN_SPIDERLINGS_SLOW);
 
@@ -257,7 +257,7 @@ fn broodmother_spawn_spiderlings_nuke_summons_spiderites_cap_lotus_bkb_and_reset
     s.activate_lotus(foe);
     let m2 = s.checkpoint();
     s.hero(b).cast_on(Ab::SPAWN_SPIDERLINGS, foe).until_cast();
-    s.wait_until(secs(1.5), "reflected nuke hits Brood", |s| {
+    s.wait_until(1.5.s(), "reflected nuke hits Brood", |s| {
         ab_dmg(s, b, m2, b, Ab::SPAWN_SPIDERLINGS) > 250
     });
 
@@ -331,7 +331,7 @@ fn spiders_milk_matches_controlled_kill_and_pays_each_half_second() {
     s.expect_effect(b, Ef::SPIDERS_MILK_HEAL);
     assert!(s.unit_view(sp).has_effect(Ef::SPIDERS_MILK_HEAL));
     s.expect_no_effect(friend, Ef::SPIDERS_MILK_HEAL);
-    s.advance(secs(1.1));
+    s.advance(1.1.s());
     assert!(
         s.healed_on_by(b, b, Inflictor::Ability(Ab::SPIDERS_MILK), m) >= (vmax * 3 / 100) * 2 - 4
     );
@@ -365,7 +365,7 @@ fn milk_tests_the_controlled_killer_distance_before_the_corpse_heal_radius() {
     s.expect_no_effect(b, Ef::SPIDERS_MILK_HEAL);
 
     // 2. Killer >900, corpse <=900: no trigger.
-    s.wait_until(secs(4.0), "sp_far milk expires", |s| {
+    s.wait_until(4.s(), "sp_far milk expires", |s| {
         !s.unit_view(sp_far).has_effect(Ef::SPIDERS_MILK_HEAL)
     });
     s.unit(sp_far).at(offset(base, 920, 80)).hold();
@@ -418,11 +418,11 @@ fn spinners_snare_catches_meepo_clones_and_tempest_double() {
     let line = arena_east(300);
     let (st, en) = snare_endpoints(line);
     s.hero(b).cast_vector(Ab::STICKY_SNARE, st, en).until_cast();
-    s.advance(secs(2.5));
+    s.advance(2.5.s());
     assert!(!s.unit_view(clone).is_rooted() && !s.unit_view(double).is_rooted());
     s.unit(clone).at(offset(line, 0, -60)).hold();
     s.unit(double).at(offset(line, 0, 60)).hold();
-    s.wait_until(secs(1.0), "clones rooted", |s| {
+    s.wait_until(1.s(), "clones rooted", |s| {
         s.unit_view(clone).is_rooted() && s.unit_view(double).is_rooted()
     });
     assert!(!s.view(meepo).is_rooted());
@@ -451,12 +451,12 @@ fn spinners_snare_ignores_shadow_demons_illusion_copy() {
         .cast_vector(Ab::STICKY_SNARE, st, en)
         .until_cast();
     s.hero(demon).cast_on(Ab::DISRUPTION, tmpl).until_cast();
-    s.wait_until(secs(4.0), "Disruption illusion", |s| {
+    s.wait_until(4.s(), "Disruption illusion", |s| {
         !s.illusions_of(demon).is_empty()
     });
     let copy = s.illusions_of(demon)[0];
     s.unit(copy).at(line).hold();
-    s.advance(secs(0.5));
+    s.advance(0.5.s());
     assert!(!s.unit_view(copy).is_rooted());
 }
 
@@ -474,11 +474,9 @@ fn broodmother_l25_bat_talent_applies_to_spiderlings() {
     s.hero(b)
         .damage_on(creep, 450, DamageKind::Pure)
         .cast_on(Ab::SPAWN_SPIDERLINGS, creep);
-    s.wait_until(secs(2.0), "Spiderlings spawn", |s| {
-        !s.summons_of(b).is_empty()
-    });
+    s.wait_until(2.s(), "Spiderlings spawn", |s| !s.summons_of(b).is_empty());
     s.hero(b).cast(Ab::INSATIABLE_HUNGER);
-    s.wait_until(secs(1.0), "Spiderling gains Hunger", |s| {
+    s.wait_until(1.s(), "Spiderling gains Hunger", |s| {
         s.summons_of(b)
             .iter()
             .any(|&u| s.unit_view(u).has_effect(Ef::INSATIABLE_HUNGER))
@@ -504,7 +502,7 @@ fn broodmother_spiders_milk_stacks_across_kills() {
     s.hero(b).attack(axe).until_effect(b, Ef::SPIDERS_MILK_HEAL);
     s.hero(b).attack(creep);
     s.wait_gone(creep);
-    s.advance(secs(3.5));
+    s.advance(3.5.s());
     let exp = 6 * (amax * 39 / 1000) + 6 * (cmax * 39 * 60 / 100_000);
     assert_eq!(
         s.healed_on_by(b, b, Inflictor::Ability(Ab::SPIDERS_MILK), m),
@@ -531,7 +529,7 @@ fn broodmother_spinners_snare_casts_globally_on_distant_web() {
         arena_offset(0, -150),
         arena_offset(0, 150),
     );
-    s.advance(secs(0.5));
+    s.advance(0.5.s());
     let v = s.view(b);
     assert!(
         dist_units(v.pos, far) <= 50
@@ -556,14 +554,14 @@ fn broodmother_spinners_snare_not_triggered_by_illusions() {
         .until_cast()
         .cast_vector(Ab::STICKY_SNARE, offset(pos, 0, -250), offset(pos, 0, 250))
         .until_cast();
-    s.advance(secs(2.5));
+    s.advance(2.5.s());
     s.hero(axe).use_item(ItemId::MANTA);
-    s.wait_until(secs(1.0), "Manta illusions", |s| {
+    s.wait_until(1.s(), "Manta illusions", |s| {
         !s.illusions_of(axe).is_empty()
     });
     let ill = s.illusions_of(axe)[0];
     s.unit(ill).move_to(ARENA_WEST);
-    s.assert_stays(secs(2.3), "illusion ignores Snare", |s| {
+    s.assert_stays(2.3.s(), "illusion ignores Snare", |s| {
         s.try_unit_view(ill)
             .is_some_and(|u| !u.has_effect(Ef::STICKY_SNARE_ROOT))
     });

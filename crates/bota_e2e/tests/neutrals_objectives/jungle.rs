@@ -11,7 +11,7 @@ use bota_proto::{
     ItemId, MapId, Order, StatusFlags, Target, Team, UnitKind, UnitView, Vec2,
 };
 use bota_testkit::{
-    ARENA_EAST, ARENA_WEST, Seat, SeatHandle, SeatSpec, TestServer, item, ms, secs,
+    ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, SeatSpec, TestServer, item,
 };
 
 use super::{is_lane_creep, pt};
@@ -136,11 +136,11 @@ fn safe_lane_wave_setup(
         .build();
     s.start_game();
     s.set_game_time(59);
-    s.wait_until(secs(3.0), "safe lane small camp fills at 1:00", |s| {
+    s.wait_until(3.s(), "safe lane small camp fills at 1:00", |s| {
         !camp_beasts_full(s, camp).is_empty()
     });
     s.wait_until(
-        secs(35.0),
+        35.s(),
         "Radiant safe lane wave approaches small camp",
         |s| {
             radiant_bot_creeps(s)
@@ -215,10 +215,10 @@ fn camps_fill_on_the_minute_and_stay_full() {
             .count()
     };
     assert_eq!(count(&s), 0, "empty before 1:00");
-    s.wait_until(secs(3.0), "camps fill at 1:00", |s| count(s) > 0);
+    s.wait_until(3.s(), "camps fill at 1:00", |s| count(s) > 0);
     let filled = count(&s);
     s.set_game_time(119);
-    s.advance(secs(2.0));
+    s.advance(2.s());
     assert_eq!(
         count(&s),
         filled,
@@ -237,11 +237,11 @@ fn a_neutral_led_too_far_gives_up_and_walks_home() {
 
     let target = s.camp_neutrals(axe, camp)[0];
     let home = s.view_of(axe).unit(target).expect("neutral").pos;
-    s.hero(axe).attack(target).until_hit_within(secs(2.0));
+    s.hero(axe).attack(target).until_hit_within(2.s());
     s.hero(axe).move_to(camp.pos + pt(0, -1400));
 
     let guard = Fixed::from_int(rules::NEUTRAL_GUARD_DISTANCE);
-    s.wait_until(secs(6.0), "neutral chases past 400u guard distance", |s| {
+    s.wait_until(6.s(), "neutral chases past 400u guard distance", |s| {
         s.full_view().units.iter().any(|u| {
             u.team == Team::Neutral
                 && u.hp > 0
@@ -249,7 +249,7 @@ fn a_neutral_led_too_far_gives_up_and_walks_home() {
                 && u.pos.within(home, Fixed::from_int(1500))
         })
     });
-    s.wait_until(secs(14.0), "neutral leashes and walks back home", |s| {
+    s.wait_until(14.s(), "neutral leashes and walks back home", |s| {
         !camp_beasts_full(s, camp).is_empty() && !s.view(axe).pos.within(home, guard)
     });
 }
@@ -269,7 +269,7 @@ fn observer_and_sentry_wards_block_neutral_camp_spawn() {
             dry_world([Seat::rad(HeroId::AXE).at(inside + pt(0, -300)).item(ward)]);
         s.hero(rad)
             .use_item_on(ward, inside)
-            .until_cast_within(secs(1.0));
+            .until_cast_within(1.s());
         s.hero(rad).at(map_of(DOTA_ID).fountains[0]);
         s.spawn_neutrals();
         assert!(dry_empty(&s), "{ward} blocks camp");
@@ -287,9 +287,7 @@ fn plague_ward_and_healing_ward_block_neutral_camp_spawn() {
             .at(inside + pt(0, y_off))
             .level(3)
             .learn(ability, 1)]);
-        s.hero(h)
-            .cast_on(ability, inside)
-            .until_cast_within(secs(1.0));
+        s.hero(h).cast_on(ability, inside).until_cast_within(1.s());
         s.hero(h).at(map_of(DOTA_ID).fountains[0]);
         s.spawn_neutrals();
         assert!(dry_empty(&s), "{ability:?} blocks camp");
@@ -301,7 +299,7 @@ fn standing_or_rooted_hero_blocks_neutral_camp_spawn() {
     let (mut s, [axe]) = dry_world([Seat::rad(HeroId::AXE).at(dry_camp_center())]);
     s.spawn_neutrals();
     assert!(dry_empty(&s), "hero blocks camp");
-    s.hero(axe).control(axe, ControlKind::Root, secs(3.0));
+    s.hero(axe).control(axe, ControlKind::Root, 3.s());
     s.spawn_neutrals();
     assert!(dry_empty(&s), "rooted hero blocks camp");
 }
@@ -318,7 +316,7 @@ fn lane_creep_blocks_neutral_camp_spawn() {
 fn a_dead_hero_does_not_block_neutral_camp_spawn() {
     let (mut s, [axe]) = dry_world([Seat::rad(HeroId::AXE).at(dry_camp_center())]);
     s.hero(axe).destroy(Target::None);
-    s.wait_for_death(axe, secs(1.0));
+    s.wait_for_death(axe, 1.s());
     s.spawn_neutrals();
     assert!(!dry_empty(&s), "dead hero does not block");
 }
@@ -337,7 +335,7 @@ fn dropped_ground_loot_does_not_block_neutral_camp_spawn() {
     let inside = dry_camp_center();
     let (mut s, [axe]) = dry_world([Seat::rad(HeroId::AXE).at(inside).item(ItemId::IRON_BRANCH)]);
     s.hero(axe).drop_item(ItemId::IRON_BRANCH, inside);
-    s.wait_until(secs(1.0), "Iron Branch lies on ground", |s| {
+    s.wait_until(1.s(), "Iron Branch lies on ground", |s| {
         !s.full_view().loot.is_empty()
     });
     s.hero(axe).at(map_of(DOTA_ID).fountains[0]);
@@ -408,7 +406,7 @@ fn a_ward_blocks_to_the_edge_of_the_box_and_not_past_it() {
                 dry_world([Seat::rad(HeroId::AXE).at(spot).item("item_ward_observer")]);
             s.hero(rad)
                 .use_item_on("item_ward_observer", spot)
-                .until_cast_within(secs(2.0));
+                .until_cast_within(2.s());
             let ward_pos = s
                 .full_view()
                 .units
@@ -451,9 +449,9 @@ fn pulling_a_camp_out_of_its_box_before_the_minute_stacks_it() {
 
     s.hero(axe).at(camp.pos + pt(0, -140));
     let target = s.camp_neutrals(axe, camp)[0];
-    s.hero(axe).attack(target).until_hit_within(secs(2.0));
+    s.hero(axe).attack(target).until_hit_within(2.s());
     s.hero(axe).move_to(pt(5300, 7700));
-    s.wait_until(secs(6.0), "camp exits spawn box", |s| {
+    s.wait_until(6.s(), "camp exits spawn box", |s| {
         camp_beasts_full(s, camp).is_empty() && !camp.spawn_box.contains(s.view(axe).pos)
     });
     s.spawn_neutrals();
@@ -473,7 +471,7 @@ fn a_neutral_sleeps_until_something_comes_right_up_to_it() {
         let (mut s, [axe]) = all_vision_world([Seat::rad(HeroId::AXE).item("item_heart")]);
         s.spawn_neutrals();
         s.hero(axe).at(camp.pos + pt(0, -apart)).hold();
-        let ev = s.measure(axe, |s| s.advance(secs(1.5)));
+        let ev = s.measure(axe, |s| s.advance(1.5.s()));
         assert_eq!(
             ev.damaged(axe).any(),
             wakes,
@@ -491,14 +489,14 @@ fn a_neutral_sleeps_through_the_night_with_an_enemy_at_its_side_and_wakes_at_daw
         [Seat::rad(HeroId::AXE).item("item_heart")],
     );
     s.spawn_neutrals();
-    s.hero(axe).control(axe, ControlKind::Disarm, secs(10.0));
+    s.hero(axe).control(axe, ControlKind::Disarm, 10.s());
     s.hero(axe)
         .at(camp.pos + pt(0, -(rules::NEUTRAL_AGGRO_RANGE - 60)))
         .hold();
     let mark = s.checkpoint();
-    s.advance(secs(1.5));
+    s.advance(1.5.s());
     s.events_for(axe).since(mark).damaged(axe).assert_none();
-    s.wait_until(secs(3.0), "camp wakes at dawn and attacks hero", |s| {
+    s.wait_until(3.s(), "camp wakes at dawn and attacks hero", |s| {
         s.events_for(axe).since(mark).damaged(axe).any()
     });
 }
@@ -518,7 +516,7 @@ fn a_blow_wakes_a_camp_from_further_than_it_can_see() {
             .item("item_ward_observer")]);
         s.hero(sniper)
             .use_item_on("item_ward_observer", ward_spot)
-            .until_cast_within(secs(1.0));
+            .until_cast_within(1.s());
         s.hero(sniper).at(camp.pos + pt(dx, -500));
         s.spawn_neutrals();
         let before: Vec<_> = camp_beasts_full(&s, camp)
@@ -528,9 +526,9 @@ fn a_blow_wakes_a_camp_from_further_than_it_can_see() {
         let victim = s.camp_neutrals(sniper, camp)[0];
         s.hero(sniper)
             .cast_on(AbilityId::ASSASSINATE, victim)
-            .until_hit_within(secs(4.0));
+            .until_hit_within(4.s());
         if wakes {
-            s.wait_until(secs(2.0), "camp wakes toward long-range attacker", |s| {
+            s.wait_until(2.s(), "camp wakes toward long-range attacker", |s| {
                 let now = camp_beasts_full(s, camp);
                 before.iter().any(|&(id, p0)| {
                     now.iter()
@@ -539,7 +537,7 @@ fn a_blow_wakes_a_camp_from_further_than_it_can_see() {
                 })
             });
         } else {
-            s.advance(secs(1.5));
+            s.advance(1.5.s());
             let after = camp_beasts_full(&s, camp);
             for (id, p0) in before {
                 if let Some(u) = after.iter().find(|u| u.id == id) {
@@ -567,7 +565,7 @@ fn a_neutral_slots_only_its_own_abilities_and_grows_with_the_clock_unseen() {
         (b.max_hp, b.attack_damage_min)
     };
 
-    s.wait_for_game_clock(451, secs(3.0));
+    s.wait_for_game_clock(451, 3.s());
     let after = s.unit_view(troll);
     assert_eq!(
         (after.max_hp, after.attack_damage_min),
@@ -589,7 +587,7 @@ fn a_hero_pulls_its_safe_lane_wave_into_the_small_camp() {
     let (mut s, axe, camp, _, front) =
         safe_lane_wave_setup(Seat::rad(HeroId::AXE).level(10).item("item_heart"));
     let target = s.camp_neutrals(axe, camp)[0];
-    s.hero(axe).attack(target).until_hit_within(secs(3.0));
+    s.hero(axe).attack(target).until_hit_within(3.s());
     s.hero(axe).move_to(Vec2 {
         x: camp.pos.x + Fixed::from_int(1500),
         y: front.pos.y,
@@ -598,7 +596,7 @@ fn a_hero_pulls_its_safe_lane_wave_into_the_small_camp() {
     let (fought, dragged) = (RefCell::new(false), RefCell::new(false));
     let mark = s.checkpoint();
     s.wait_until(
-        secs(20.0),
+        20.s(),
         "safe lane wave fights neutrals and enters pull camp",
         |s| {
             let wave = radiant_bot_creeps(s);
@@ -627,7 +625,7 @@ fn a_wave_nobody_pulls_walks_on_past_the_camp() {
         x: camp.pos.x + Fixed::from_int(1500),
         y: front.pos.y,
     });
-    let entered = s.wait_until_opt(secs(15.0), |s| {
+    let entered = s.wait_until_opt(15.s(), |s| {
         radiant_bot_creeps(s)
             .iter()
             .any(|c| camp.spawn_box.contains(c.pos))
@@ -656,11 +654,11 @@ fn a_kited_neutral_gives_up_five_seconds_past_its_guard_distance() {
         .find(|u| u.team == Team::Neutral && u.pos == home)
         .unwrap()
         .id;
-    s.hero(axe).attack(axe_beast).until_hit_within(secs(2.0));
+    s.hero(axe).attack(axe_beast).until_hit_within(2.s());
     s.hero(axe).move_to(home + pt(0, -1600));
 
     let guard = Fixed::from_int(rules::NEUTRAL_GUARD_DISTANCE);
-    s.wait_until(secs(6.0), "beast crosses 400u guard distance", |s| {
+    s.wait_until(6.s(), "beast crosses 400u guard distance", |s| {
         s.full_view()
             .unit(full_id)
             .is_some_and(|u| !u.pos.within(home, guard))
@@ -681,14 +679,14 @@ fn a_kited_neutral_gives_up_five_seconds_past_its_guard_distance() {
             s.hero(axe)
                 .damage_on(Target::Unit(uid), 1, DamageKind::Physical);
         }
-        s.advance(secs(0.1));
+        s.advance(0.1.s());
         let cur_dist = s
             .full_view()
             .unit(full_id)
             .unwrap()
             .pos
             .distance_squared(home);
-        if s.game_time() > crossed_at + secs(4.0) && cur_dist < prev_dist {
+        if s.game_time() > crossed_at + 4.s() && cur_dist < prev_dist {
             turned_back_at = Some(s.game_time());
             break;
         }
@@ -696,7 +694,7 @@ fn a_kited_neutral_gives_up_five_seconds_past_its_guard_distance() {
     }
     let elapsed = turned_back_at.expect("neutral turned home") - crossed_at;
     assert!(
-        (secs(4.5)..=secs(5.8)).contains(&elapsed),
+        (4.5.s()..=5.8.s()).contains(&elapsed),
         "leash elapsed={elapsed:?}"
     );
 }
@@ -713,21 +711,17 @@ fn a_blow_on_a_neutral_led_far_off_leaves_its_stack_at_home() {
 
     s.hero(axe).at(origin + pt(0, -180));
     let pull_id = s.camp_neutrals(axe, camp)[0];
-    s.hero(axe).attack(pull_id).until_hit_within(secs(2.0));
+    s.hero(axe).attack(pull_id).until_hit_within(2.s());
     s.hero(axe).move_to(origin + pt(0, -1100));
-    s.wait_until(
-        secs(6.0),
-        "original wave pulled >700u south outside box",
-        |s| {
-            camp_beasts_full(s, camp).is_empty()
-                && !camp.spawn_box.contains(s.view(axe).pos)
-                && orig_full.iter().any(|&id| {
-                    s.full_view()
-                        .unit(id)
-                        .is_some_and(|u| !u.pos.within(origin, Fixed::from_int(700)))
-                })
-        },
-    );
+    s.wait_until(6.s(), "original wave pulled >700u south outside box", |s| {
+        camp_beasts_full(s, camp).is_empty()
+            && !camp.spawn_box.contains(s.view(axe).pos)
+            && orig_full.iter().any(|&id| {
+                s.full_view()
+                    .unit(id)
+                    .is_some_and(|u| !u.pos.within(origin, Fixed::from_int(700)))
+            })
+    });
 
     s.spawn_neutrals();
     let stack_at_home: Vec<(EntityId, Vec2)> = camp_beasts_full(&s, camp)
@@ -752,8 +746,8 @@ fn a_blow_on_a_neutral_led_far_off_leaves_its_stack_at_home() {
         .expect("far creep visible")
         .id;
     let ev = s.measure(axe, |s| {
-        s.hero(axe).attack(axe_target).until_hit_within(secs(2.0));
-        s.advance(secs(1.0));
+        s.hero(axe).attack(axe_target).until_hit_within(2.s());
+        s.advance(1.s());
     });
     ev.damaged(axe).assert_any();
     for (id, home_pos) in stack_at_home {
@@ -803,7 +797,7 @@ fn banished_hero_does_not_block_neutral_camp_spawn() {
         .learn(AbilityId::ASTRAL_IMPRISONMENT, 4)]);
     s.hero(od)
         .cast_on(AbilityId::ASTRAL_IMPRISONMENT, od)
-        .until_cast_within(secs(1.0));
+        .until_cast_within(1.s());
     s.spawn_neutrals();
     assert!(!dry_empty(&s), "banished hero does not block camp");
 }
@@ -823,7 +817,7 @@ fn cycloned_hero_does_not_block_neutral_camp_spawn() {
         .item("item_cyclone")]);
     s.hero(axe)
         .use_item_on("item_cyclone", axe)
-        .until_cast_within(secs(1.0));
+        .until_cast_within(1.s());
     s.spawn_neutrals();
     assert!(!dry_empty(&s), "cycloned hero does not block camp");
 }
@@ -840,9 +834,9 @@ fn airborne_tossed_hero_does_not_block_neutral_camp_spawn() {
     ]);
     s.hero(tiny)
         .cast_on(AbilityId::TINY_TOSS, ally)
-        .until_cast_within(secs(1.0));
+        .until_cast_within(1.s());
     s.hero(tiny).at(map_of(DOTA_ID).fountains[0]);
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
     s.spawn_neutrals();
     assert!(!dry_empty(&s), "high airborne hero does not block camp");
 }
@@ -877,7 +871,7 @@ fn camp_blocker_matrix_distinguishes_blocking_wards_from_non_blocking_hero_marke
         let (mut s, [h]) = dry_world([spec]);
         s.hero(h)
             .cast_on(ability, inside)
-            .until_cast_within(secs(1.5));
+            .until_cast_within(1.5.s());
         s.hero(h).at(home);
         s.spawn_neutrals();
         assert!(!dry_empty(&s), "{name} must not block camp");
@@ -909,7 +903,7 @@ fn stacked_neutral_camp_splits_bounty_and_xp_with_stacker() {
         ARENA_WEST,
         Fixed::from_int(220),
     ));
-    s.advance(ms(100));
+    s.advance(100.ms());
     let initial = s.find_units(sven, |u| {
         u.kind == UnitKind::CreepNeutral && u.pos.within(camp_pos, Fixed::from_int(500))
     });
@@ -925,9 +919,9 @@ fn stacked_neutral_camp_splits_bounty_and_xp_with_stacker() {
         .map(|u| u.id)
         .collect();
     s.hero(sven).attack(initial[0]);
-    s.advance(ms(250));
+    s.advance(250.ms());
     s.hero(sven).move_to(pull_dir);
-    s.wait_until(secs(6.0), "pulled creeps leave camp spawn box", |s| {
+    s.wait_until(6.s(), "pulled creeps leave camp spawn box", |s| {
         let view = s.full_view();
         initial_spec_ids.iter().all(|&id| {
             view.unit(id)
@@ -937,7 +931,7 @@ fn stacked_neutral_camp_splits_bounty_and_xp_with_stacker() {
     s.spawn_neutrals();
     s.hero(sven).at(pt(2200, 2200));
     s.hero(axe).at(camp_pos + pt(120, 0));
-    s.advance(ms(100));
+    s.advance(100.ms());
     let stacked = s.find_units(axe, |u| {
         u.kind == UnitKind::CreepNeutral
             && u.pos.within(camp_pos, Fixed::from_int(500))
@@ -952,7 +946,7 @@ fn stacked_neutral_camp_splits_bounty_and_xp_with_stacker() {
     let (sven_g0, sven_xp0, axe_xp0) = (s.player(sven).gold(), s.player(sven).xp, s.player(axe).xp);
     let mark = s.checkpoint();
     s.hero(axe).destroy(target);
-    s.advance(ms(100));
+    s.advance(100.ms());
     let paid = s
         .events_for(axe)
         .since(mark)
@@ -979,7 +973,7 @@ fn unstacked_flooded_camp_evolves_at_15_minutes() {
     s.spawn_neutrals();
     let kinds_at = |s: &mut TestServer| -> Vec<_> {
         s.hero(axe).at(flooded.pos + pt(450, 0));
-        s.advance(ms(100));
+        s.advance(100.ms());
         s.view_of(axe)
             .units()
             .filter(|u| {
@@ -991,7 +985,7 @@ fn unstacked_flooded_camp_evolves_at_15_minutes() {
     let before_kinds = kinds_at(&mut s);
     assert!(!before_kinds.is_empty());
     s.hero(axe).at(ARENA_WEST);
-    s.advance(secs(3.0));
+    s.advance(3.s());
     assert_ne!(
         kinds_at(&mut s),
         before_kinds,
@@ -1021,7 +1015,7 @@ fn smoked_attacker_causes_whole_neutral_camp_to_flee() {
         .unwrap();
     s.spawn_neutrals();
     s.hero(riki).at(small.pos + pt(450, 0));
-    s.advance(ms(100));
+    s.advance(100.ms());
     let creeps = s.find_units(riki, |u| {
         u.kind == UnitKind::CreepNeutral && u.pos.within(small.pos, Fixed::from_int(500))
     });
@@ -1031,7 +1025,7 @@ fn smoked_attacker_causes_whole_neutral_camp_to_flee() {
         .use_item(item("item_smoke_of_deceit"))
         .until_effect(riki, EffectId::RUNE_DISGUISE);
     s.hero(riki).use_item_on(item("item_dagon"), creeps[0]);
-    s.advance(secs(1.0));
+    s.advance(1.s());
     let moved = creeps
         .iter()
         .zip(pos0.iter())
@@ -1049,7 +1043,7 @@ fn lane_creeps_attack_non_pullable_camp_neutrals_in_range() {
     let non_pull = map_of(DOTA_ID).camps.iter().find(|c| !c.pullable).unwrap();
     s.spawn_neutrals();
     s.hero(axe).at(non_pull.pos + pt(300, 0));
-    s.advance(ms(100));
+    s.advance(100.ms());
     let neutral = s
         .find_unit(axe, |u| {
             u.kind == UnitKind::CreepNeutral && u.pos.within(non_pull.pos, Fixed::from_int(500))
@@ -1058,7 +1052,7 @@ fn lane_creeps_attack_non_pullable_camp_neutrals_in_range() {
     let (n_pos, n_hp0) = (s.unit_view(neutral).pos, s.unit_view(neutral).hp);
     s.create_creeps(axe, false, n_pos + pt(120, 0));
     s.wait_until(
-        secs(3.0),
+        3.s(),
         "Radiant lane creep attacks non-pullable neutral",
         |s| s.try_unit_view(neutral).is_none_or(|v| v.hp < n_hp0),
     );
@@ -1083,7 +1077,7 @@ fn grounded_invulnerable_hero_blocks_neutral_spawn_box() {
         .cast(AbilityId::SONG_OF_THE_SIREN);
     s.wait_status(axe, StatusFlags::INVULNERABLE);
     s.spawn_neutrals();
-    s.advance(ms(150));
+    s.advance(150.ms());
     let spawned = s.find_units(axe, |u| {
         u.kind == UnitKind::CreepNeutral && u.pos.within(camp.pos, Fixed::from_int(500))
     });
@@ -1108,12 +1102,12 @@ fn helm_of_the_overlord_keeps_a_dominated_black_dragons_fixed_bounty_at_neutral_
     s.hero(axe)
         .use_item_on("item_helm_of_the_overlord", dragon)
         .until_cast();
-    s.wait_until(secs(1.0), "Overlord captures Black Dragon", |s| {
+    s.wait_until(1.s(), "Overlord captures Black Dragon", |s| {
         s.unit_view(dragon).team == Team::Radiant
     });
 
     s.set_game_time(450);
-    s.advance(ms(100));
+    s.advance(100.ms());
     let dragon_for_sven = s.unit_handle(
         sven,
         s.view_of(sven)
@@ -1126,7 +1120,7 @@ fn helm_of_the_overlord_keeps_a_dominated_black_dragons_fixed_bounty_at_neutral_
     );
     let gold0 = s.player(sven).gold();
     s.hero(sven).destroy(dragon_for_sven);
-    s.wait_for_unit_gone(dragon_for_sven, secs(0.5));
+    s.wait_for_unit_gone(dragon_for_sven, 0.5.s());
     let gained = s.player(sven).gold() - gold0;
     assert!(
         (250..=251).contains(&gained),
@@ -1172,9 +1166,9 @@ fn a_camp_stacker_earns_at_least_thirty_percent_gold_when_an_ally_kills_a_stacke
     s.set_game_time(115);
     s.hero(kunkka)
         .cast_on(AbilityId::TORRENT, camp.pos)
-        .until_cast_within(secs(1.7));
+        .until_cast_within(1.7.s());
     s.hero(kunkka).at(outside);
-    s.wait_until(secs(3.0), "Torrent lifts camp", |srv| {
+    s.wait_until(3.s(), "Torrent lifts camp", |srv| {
         let lifted: Vec<bool> = srv
             .view_of(kunkka)
             .units()
@@ -1185,7 +1179,7 @@ fn a_camp_stacker_earns_at_least_thirty_percent_gold_when_an_ally_kills_a_stacke
     });
     s.world_cheat(Cheat::CreepSpawning { on: true });
     s.set_game_time(119);
-    s.advance(secs(1.05));
+    s.advance(1.05.s());
 
     s.hero(lina).at(camp.pos + pt(150, 0));
     let stacked = s

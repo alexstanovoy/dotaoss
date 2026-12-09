@@ -7,7 +7,7 @@ use bota_proto::{
     TalentSlot, Team,
 };
 use bota_testkit::{
-    Seat, SeatHandle, TestServer, arena_east, arena_offset, dist_units, east, ms, secs,
+    DurationExt, Seat, SeatHandle, TestServer, arena_east, arena_offset, dist_units, east,
 };
 
 use super::support::{ab_dmg, ab_hits, duel, fx, vs_pudge, wait_ab_hits};
@@ -19,12 +19,12 @@ fn db(dx: i32, lvl: u8, skills: &[(Ab, u8)]) -> (TestServer, [SeatHandle; 2]) {
 #[test]
 fn break_of_dawn_daytime_decay_solar_day_and_break() {
     let (mut s, [d, _]) = db(400, 10, &[]);
-    s.advance(ms(100));
+    s.advance(100.ms());
     s.expect_no_effect(d, Ef::BREAK_OF_DAWN);
 
     // Sunrise (0s): +18% dmg (100 min), +15% vision (2070); Noon (150s): half (1935); Dusk (298s): decays.
     s.start_game();
-    s.advance(ms(150));
+    s.advance(150.ms());
     s.expect_effect(d, Ef::BREAK_OF_DAWN);
     assert_eq!(
         (
@@ -35,20 +35,20 @@ fn break_of_dawn_daytime_decay_solar_day_and_break() {
     );
 
     s.set_game_time(150);
-    s.advance(ms(150));
+    s.advance(150.ms());
     assert_eq!(s.view(d).vision_radius.map(|v| v.to_int()), Some(1935));
     assert!((86..100).contains(&s.view(d).attack_damage_min));
 
     s.set_game_time(298);
-    s.advance(ms(150));
+    s.advance(150.ms());
     assert!((1800..1935).contains(&s.view(d).vision_radius.unwrap().to_int()));
 
     // Break suppresses Break of Dawn at next sunrise (601s).
     s.set_game_time(601);
-    s.advance(ms(150));
+    s.advance(150.ms());
     assert_eq!(s.view(d).attack_damage_min, 100);
     s.apply_silver_edge_break(d);
-    s.advance(ms(150));
+    s.advance(150.ms());
     s.expect_no_effect(d, Ef::BREAK_OF_DAWN);
     assert_eq!(s.view(d).attack_damage_min, 85);
 }
@@ -77,7 +77,7 @@ fn starbreaker_three_stage_combo_smash_stun_blocks_walk_and_shard_immunity() {
 
     let (p0, fpos, m) = (s.view(d).pos, s.view(foe).pos, s.checkpoint());
     s.hero(d).cast_on(Ab::STARBREAKER, fpos);
-    s.advance(ms(100));
+    s.advance(100.ms());
     s.hero(d).move_to(east(p0, 1500));
     s.wait_effect(foe, Ef::STARBREAKER_SMASH_STUN);
     assert!(s.view(foe).is_stunned());
@@ -109,13 +109,13 @@ fn celestial_hammer_outbound_converge_fire_trail_and_bkb_damage() {
         .cast_on(Ab::CELESTIAL_HAMMER, east(fpos, 300))
         .until_cast();
     assert_eq!(
-        wait_ab_hits(&mut s, d, m1, foe, Ab::CELESTIAL_HAMMER, secs(1.5)),
+        wait_ab_hits(&mut s, d, m1, foe, Ab::CELESTIAL_HAMMER, 1.5.s()),
         [103]
     );
 
     let m2 = s.checkpoint();
     s.hero(d).cast(Ab::CONVERGE).until_cast();
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert!(s.view(d).pos.x > p0.x + fx(100) && s.events_for(d).since(m2).damaged(foe).any());
 
     // BKB: Magical hammer damage (41) still hits.
@@ -127,7 +127,7 @@ fn celestial_hammer_outbound_converge_fire_trail_and_bkb_damage() {
         .cast_on(Ab::CELESTIAL_HAMMER, fpos2)
         .until_cast();
     assert_eq!(
-        wait_ab_hits(&mut s2, d2, m3, f2, Ab::CELESTIAL_HAMMER, secs(1.5)),
+        wait_ab_hits(&mut s2, d2, m3, f2, Ab::CELESTIAL_HAMMER, 1.5.s()),
         [41]
     );
 }
@@ -153,7 +153,7 @@ fn luminosity_crits_and_heals_self_and_allies_and_l20_talent() {
 
     let m1 = s.checkpoint();
     s.hero(d).attack(foe);
-    s.wait_until(secs(8.0), "Luminosity heals ally on 4th attack", |s| {
+    s.wait_until(8.s(), "Luminosity heals ally on 4th attack", |s| {
         s.healed_on_by(d, ally, Inflictor::Ability(Ab::LUMINOSITY), m1) > 0
     });
     s.hero(d).hold();
@@ -163,7 +163,7 @@ fn luminosity_crits_and_heals_self_and_allies_and_l20_talent() {
     s.set_hp(ally, 300);
     let m2 = s.checkpoint();
     s.hero(d).attack(foe);
-    s.wait_until(secs(6.0), "L20 Luminosity procs", |s| {
+    s.wait_until(6.s(), "L20 Luminosity procs", |s| {
         s.healed_on_by(d, ally, Inflictor::Ability(Ab::LUMINOSITY), m2) > 0
     });
     assert!(
@@ -214,10 +214,10 @@ fn solar_guardian_global_channel_pulses_scepter_land_forced_day_and_reset() {
 
     let creep = s.spawn_demo_melee_creep(d, Team::Dire, arena_east(900));
     s.hero(d).destroy(creep);
-    s.advance(ms(100));
+    s.advance(100.ms());
     s.expect_effect(d, Ef::BREAK_OF_DAWN);
     s.hero(d).reset_hero();
-    s.advance(ms(100));
+    s.advance(100.ms());
     s.expect_no_effect(d, Ef::BREAK_OF_DAWN);
 }
 
@@ -232,7 +232,7 @@ fn dawnbreaker_celestial_hammer_leaves_a_fire_trail_on_automatic_return() {
     s.hero(d)
         .cast_on(Ab::CELESTIAL_HAMMER, arena_east(650))
         .until_cast();
-    s.wait_until(secs(5.5), "automatic return fire trail", |s| {
+    s.wait_until(5.5.s(), "automatic return fire trail", |s| {
         s.view_of(d)
             .ground_zones
             .iter()
@@ -255,7 +255,7 @@ fn solar_guardian_recalls_celestial_hammer_before_takeoff() {
     assert!(s.view(d).try_ability(Ab::CONVERGE).is_some());
     let apos = s.view(axe).pos;
     s.hero(d).cast_on(Ab::SOLAR_GUARDIAN, apos);
-    s.wait_until(secs(1.0), "Solar Guardian channeling", |s| {
+    s.wait_until(1.s(), "Solar Guardian channeling", |s| {
         s.view(d)
             .channel
             .is_some_and(|c| c.ability == Ab::SOLAR_GUARDIAN)
@@ -284,9 +284,9 @@ fn dawnbreaker_l10_celestial_hammer_ally_trail_grants_movespeed_not_heal() {
     s.hero(d)
         .cast_on(Ab::CELESTIAL_HAMMER, arena_east(600))
         .until_cast();
-    s.advance(secs(0.5));
+    s.advance(0.5.s());
     s.hero(d).cast(Ab::CONVERGE);
-    let (max_ms, stop) = (Cell::new(ms0), s.game_time() + secs(1.5));
+    let (max_ms, stop) = (Cell::new(ms0), s.game_time() + 1.5.s());
     let _ = s.observe_until(
         "track max ally MS",
         |s| {
@@ -315,12 +315,9 @@ fn dawnbreaker_starbreaker_cannot_be_cast_while_hammer_is_out() {
         .cast_on(Ab::CELESTIAL_HAMMER, arena_east(950))
         .until_cast();
     let _ = s.hero(d).try_cast_on(Ab::STARBREAKER, arena_east(200));
-    s.advance(secs(0.4));
+    s.advance(0.4.s());
     s.expect_no_effect(d, Ef::STARBREAKER_CASTER);
-    assert_eq!(
-        s.view(d).ability_cooldown_remaining(Ab::STARBREAKER),
-        secs(0.0)
-    );
+    assert_eq!(s.view(d).ability_cooldown_remaining(Ab::STARBREAKER), 0.s());
 }
 
 #[test]
@@ -337,10 +334,10 @@ fn dawnbreaker_shard_starbreaker_blocks_celestial_hammer_during_combo() {
         .cast_on(Ab::STARBREAKER, arena_east(200))
         .until_effect(d, Ef::STARBREAKER_CASTER);
     let _ = s.hero(d).try_cast_on(Ab::CELESTIAL_HAMMER, arena_east(500));
-    s.advance(secs(0.3));
+    s.advance(0.3.s());
     assert_eq!(
         s.view(d).ability_cooldown_remaining(Ab::CELESTIAL_HAMMER),
-        secs(0.0)
+        0.s()
     );
 }
 
@@ -374,7 +371,7 @@ fn dawnbreaker_solar_guardian_scepter_aura_follows_dawnbreaker_after_landing() {
     ])
     .build();
     s.hero(d).cast_on(Ab::SOLAR_GUARDIAN, land);
-    s.wait_until(secs(6.5), "Dawnbreaker lands", |s| {
+    s.wait_until(6.5.s(), "Dawnbreaker lands", |s| {
         let v = s.view(d);
         dist_units(v.pos, land) < 120 && !v.has_effect(Ef::SOLAR_GUARDIAN_AIR)
     });
@@ -383,7 +380,7 @@ fn dawnbreaker_solar_guardian_scepter_aura_follows_dawnbreaker_after_landing() {
         .use_item_on(ItemId::BLINK_DAGGER, blink)
         .until_cast();
     assert!(dist_units(s.view(d).pos, lpos) < 300);
-    s.advance(secs(2.0));
+    s.advance(2.s());
     assert!(ab_dmg(&s, lion, m, lion, Ab::SOLAR_GUARDIAN) > 0);
 }
 
@@ -399,10 +396,10 @@ fn dawnbreaker_celestial_hammer_fire_trail_does_not_stack_overlapping_burn() {
     s.hero(d)
         .cast_on(Ab::CELESTIAL_HAMMER, arena_east(700))
         .until_cast();
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
     let m = s.checkpoint();
     s.hero(d).cast(Ab::CONVERGE);
-    s.advance(secs(3.0));
+    s.advance(3.s());
     let q = s
         .events_for(axe)
         .since(m)
@@ -411,7 +408,7 @@ fn dawnbreaker_celestial_hammer_fire_trail_does_not_stack_overlapping_burn() {
     let (total, times) = (q.total(), q.times());
     let ok = times.windows(2).all(|w| {
         let g = w[1].saturating_sub(w[0]);
-        g >= ms(460) && g <= ms(540)
+        g >= 460.ms() && g <= 540.ms()
     });
     assert!(
         !times.is_empty() && total <= 45 && ok,
@@ -431,11 +428,11 @@ fn dawnbreaker_converge_movement_capped_at_celestial_hammer_cast_range() {
     s.hero(d)
         .cast_on(Ab::CELESTIAL_HAMMER, arena_east(700))
         .until_cast();
-    s.advance(secs(0.7));
+    s.advance(0.7.s());
     s.hero(d).at(arena_east(-2400));
     let p0 = s.view(d).pos;
     s.hero(d).cast(Ab::CONVERGE);
-    s.advance(secs(3.0));
+    s.advance(3.s());
     assert!((699..=701).contains(&dist_units(p0, s.view(d).pos)));
 }
 
@@ -454,11 +451,11 @@ fn dawnbreaker_starbreaker_applies_self_stun_recovery_after_final_smash() {
     s.wait_effect_end(d, Ef::STARBREAKER_CASTER);
     let p0 = s.view(d).pos;
     s.hero(d).move_to(east(p0, 600));
-    s.advance(ms(130));
+    s.advance(130.ms());
     assert_eq!(dist_units(p0, s.view(d).pos), 0);
-    s.advance(ms(200));
+    s.advance(200.ms());
     s.hero(d).move_to(east(p0, 600));
-    s.advance(ms(200));
+    s.advance(200.ms());
     assert!(dist_units(p0, s.view(d).pos) > 20);
 }
 
@@ -470,7 +467,7 @@ fn dawnbreaker_starbreaker_smash_stun_does_not_pierce_debuff_immunity() {
     s.activate_bkb(axe);
     let apos = s.view(axe).pos;
     s.hero(d).cast_on(Ab::STARBREAKER, apos).until_cast();
-    let stop = s.game_time() + secs(2.0);
+    let stop = s.game_time() + 2.s();
     let stunned = s.observe_until(
         "Starbreaker under BKB",
         |s| s.view(axe).is_debuff_immune() && s.view(axe).is_stunned(),
@@ -491,11 +488,11 @@ fn dawnbreaker_solar_guardian_casts_around_self_without_ally() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     let hp_before = s.observe(axe).hp;
     let mana_before = s.observe(db).mana.value();
     s.hero(db).cast_on(Ab::SOLAR_GUARDIAN, arena_east(100));
-    s.advance(secs(1.0));
+    s.advance(1.s());
 
     // Solo Dawnbreaker casts Solar Guardian around herself (costs 250 mana, pulses damage onto Axe).
     s.observe(db).mana.assert_le(mana_before - 200);

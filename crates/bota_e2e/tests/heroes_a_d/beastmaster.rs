@@ -6,8 +6,8 @@ use bota_proto::{
     ProjectileModel, SlotId, StatusFlags, TalentSlot, Team, UnitKind, Vec2,
 };
 use bota_testkit::{
-    ARENA_WEST, Seat, SeatHandle, TestServer, UnitHandle, arena_east, dist_units, east, ms, offset,
-    secs,
+    ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, UnitHandle, arena_east, dist_units,
+    east, offset,
 };
 
 use super::support::{
@@ -38,7 +38,7 @@ fn beastmaster_l1_stats_inner_beast_aura_scaling_break_and_talents() {
         Seat::rad(HeroId::LION).offset(125, 40),
     ])
     .build();
-    s.advance(ms(200));
+    s.advance(200.ms());
     let v = s.view(b);
     assert_eq!((v.move_speed, v.attack_range), (fx(305), fx(150)));
     assert!(v.has_effect(Ef::INNER_BEAST));
@@ -47,7 +47,7 @@ fn beastmaster_l1_stats_inner_beast_aura_scaling_break_and_talents() {
 
     // L10: +27 AS from Inner Beast + 20.7 from AGI = +47.7.
     s.hero(b).level(10);
-    s.advance(ms(200));
+    s.advance(200.ms());
     assert!(
         (exact_attack_speed(&s.view(b)) - as1 - Fixed::from_ratio(477, 10))
             .abs()
@@ -55,7 +55,7 @@ fn beastmaster_l1_stats_inner_beast_aura_scaling_break_and_talents() {
             < 128
     );
 
-    s.break_passives(b, secs(4.0));
+    s.break_passives(b, 4.s());
     s.wait_effect_end(b, Ef::INNER_BEAST);
     s.wait_status_end(b, StatusFlags::BROKEN);
 
@@ -96,9 +96,9 @@ fn beastmaster_wild_axes_boomerang_trees_amp_shard_bkb_and_l25_cd() {
         .cast_on(Ab::WILD_AXES, fpos)
         .until_cast();
     assert!(s.view(b).ability_ready(Ab::WILD_AXES));
-    assert_cast_on_refused(&mut s, b, Ab::WILD_AXES, fpos, secs(0.3));
+    assert_cast_on_refused(&mut s, b, Ab::WILD_AXES, fpos, 0.3.s());
 
-    s.advance(secs(2.5));
+    s.advance(2.5.s());
     s.activate_bkb(foe);
     s.hero(b).cast_on(Ab::WILD_AXES, fpos).until_hit_on(foe);
 }
@@ -130,7 +130,7 @@ fn beastmaster_summon_razorback_boar_poison_and_cap() {
 fn beastmaster_summon_raptor_dives_roots_and_cap() {
     let (mut s, [b, foe]) = bm(2500, 10, &[(Ab::SUMMON_RAPTOR, 4)]);
     s.hero(b).cast(Ab::SUMMON_RAPTOR).until_cast();
-    s.wait_until(secs(2.0), "2 Raptors", |s| {
+    s.wait_until(2.s(), "2 Raptors", |s| {
         summons_by(s, b, Ab::SUMMON_RAPTOR).len() == 2
     });
 
@@ -150,7 +150,7 @@ fn beastmaster_summon_raptor_dives_roots_and_cap() {
             .cast(Ab::SUMMON_RAPTOR)
             .until_cast();
     }
-    s.advance(secs(1.5));
+    s.advance(1.5.s());
     assert_eq!(summons_by(&s, b, Ab::SUMMON_RAPTOR).len(), 4);
 }
 
@@ -203,7 +203,7 @@ fn beastmaster_scepter_thunderhide_order_pulses_drum_and_resummon_lock() {
     s.wait_ready(hide, slam);
     let m = s.checkpoint();
     s.unit(hide).cast(slam).until_cast();
-    s.wait_until(secs(1.5), "3 Slam pulses", |s| {
+    s.wait_until(1.5.s(), "3 Slam pulses", |s| {
         ab_hits(s, b, m, foe, slam).len() >= 3
     });
     assert_eq!(ab_hits(&s, b, m, foe, slam), [117, 117, 117]);
@@ -221,12 +221,12 @@ fn beastmaster_scepter_thunderhide_order_pulses_drum_and_resummon_lock() {
     // Hero damage locks resummon for 3.0s.
     s.hero(foe).attack(hide).until_hit_on(hide);
     s.hero(b)
-        .control(foe, ControlKind::Disarm, secs(10.0))
+        .control(foe, ControlKind::Disarm, 10.s())
         .refresh_hero(true, true);
     s.hero(foe).hold();
-    assert_cast_refused(&mut s, b, Ab::SUMMON_THUNDERHIDE, secs(0.3));
+    assert_cast_refused(&mut s, b, Ab::SUMMON_THUNDERHIDE, 0.3.s());
     assert_eq!(find_thunderhide(&s, b).id(), hide.id());
-    s.advance(secs(3.1));
+    s.advance(3.1.s());
     s.hero(b).cast(Ab::SUMMON_THUNDERHIDE).until_cast();
     assert_ne!(find_thunderhide(&s, b).id(), hide.id());
 }
@@ -262,7 +262,7 @@ fn beastmaster_primal_roar_bkb_pierce_knockback_haste_lotus_and_reset() {
     );
     let m = s.checkpoint();
     s.hero(b).cast_on(Ab::PRIMAL_ROAR, foe).until_cast();
-    s.advance(secs(0.3));
+    s.advance(0.3.s());
 
     assert!(s.view(foe).is_stunned());
     assert_eq!(
@@ -336,13 +336,13 @@ fn each_wild_axe_hits_every_victim_once_in_a_crowd() {
                 Team::Dire,
                 offset(target, (i % 5) * 15 - 30, (i / 5) * 15 - 22),
             );
-            s.hero(b).control(c, ControlKind::Disarm, secs(30.0));
+            s.hero(b).control(c, ControlKind::Disarm, 30.s());
             s.unit(c).hold();
             c
         })
         .collect();
     s.hero(b).cast_on(Ab::WILD_AXES, target).until_cast();
-    s.advance(secs(2.0));
+    s.advance(2.s());
     for v in victims {
         assert_eq!(s.unit_view(v).effect_stacks(Ef::WILD_AXES_AMP), Some(2));
     }
@@ -367,7 +367,7 @@ fn thunderhide_keeps_hero_attack_class_and_a_lizard_missile() {
     s.unit(siege).hold();
 
     s.unit(hide).attack(foe);
-    s.wait_until(secs(2.0), "Thunderhide projectile", |s| {
+    s.wait_until(2.s(), "Thunderhide projectile", |s| {
         s.view_of(b)
             .projectiles
             .iter()
@@ -444,8 +444,8 @@ fn beastmaster_damage_talent_respects_break_illusions_and_nonattackers() {
         ],
         [d0[0] + 30, d0[1] + 30, 0, d0[3]]
     );
-    s.break_passives(b, secs(4.0));
-    s.break_passives(boar, secs(4.0));
+    s.break_passives(b, 4.s());
+    s.break_passives(boar, 4.s());
     assert_eq!(
         (s.view(b).attack_damage, s.unit_view(boar).attack_damage),
         (d0[0], d0[1])
@@ -530,11 +530,11 @@ fn thunderhide_is_a_creep_hero_refused_by_holy_persuasion_and_hand_of_midas() {
     .build();
     s.hero(b).cast(Ab::SUMMON_THUNDERHIDE).until_cast();
     let hide = find_thunderhide(&s, b);
-    assert_cast_on_refused(&mut s, chen, Ab::HOLY_PERSUASION, hide, secs(0.3));
+    assert_cast_on_refused(&mut s, chen, Ab::HOLY_PERSUASION, hide, 0.3.s());
     s.hero(chen).use_item_on(ItemId::HAND_OF_MIDAS, hide);
-    s.advance(secs(0.3));
+    s.advance(0.3.s());
     s.hero(chen).use_item_on(ItemId::HELM_OF_THE_OVERLORD, hide);
-    s.advance(secs(0.3));
+    s.advance(0.3.s());
     let hv = s.unit_view(hide);
     assert!(hv.hp > 0 && hv.team == Team::Radiant && hv.owner == Some(SlotId(b.index() as u8)));
 }
@@ -559,9 +559,9 @@ fn raptors_turn_invisible_with_a_shadow_bladed_beastmaster() {
             .filter(|u| u.team == Team::Radiant && u.kind == UnitKind::Summon)
             .count()
     };
-    s.wait_until(secs(2.0), "Lion sees raptors", |s| seen(s) > 0);
+    s.wait_until(2.s(), "Lion sees raptors", |s| seen(s) > 0);
     s.hero(b).use_item(ItemId::SHADOW_BLADE).until_cast();
-    s.wait_until(secs(3.0), "Shadow Blade hides BM + Raptors", |s| {
+    s.wait_until(3.s(), "Shadow Blade hides BM + Raptors", |s| {
         s.entity_of(lion, b).is_none() && seen(s) == 0
     });
 }
@@ -584,7 +584,7 @@ fn beastmaster_primal_roar_shove_pierces_debuff_immunity() {
         .face_toward(axe)
         .cast_on(Ab::PRIMAL_ROAR, axe)
         .until_cast();
-    s.advance(secs(0.65));
+    s.advance(0.65.s());
     let d = dist_units(s.view(lion).pos, p0);
     assert!((295..=305).contains(&d), "got {d}");
 }

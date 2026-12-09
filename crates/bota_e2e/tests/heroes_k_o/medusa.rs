@@ -5,8 +5,8 @@ use bota_proto::{
     TalentSlot, Team, Vec2,
 };
 use bota_testkit::{
-    ARENA_EAST, ARENA_WEST, Seat, SeatHandle, TestServer, arena_east, arena_offset,
-    assert_fixed_near, ms, secs,
+    ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, arena_offset,
+    assert_fixed_near,
 };
 
 use crate::{ab_amounts, arena_facing, dire, hit_dmg, passive_vs_pudge, rad, wait_ab_hit};
@@ -50,7 +50,7 @@ fn medusa_base_stats_and_mana_shield_absorption_unbreakable_and_scaling() {
     assert!((45..=52).contains(&mp_lost_l1));
 
     // Mana Shield is NOT breakable in 7.42.
-    s.break_passives(medusa, secs(4.0));
+    s.break_passives(medusa, 4.s());
     s.hero(medusa).hold();
     let mp_brk = s.view(medusa).mana;
     assert_eq!(pure_dmg(&mut s, 100), [2]);
@@ -80,11 +80,11 @@ fn medusa_split_shot_toggle_secondary_arrows_scepter_talent_and_break() {
     s.hero(medusa)
         .cast(Ab::SPLIT_SHOT)
         .until_effect(medusa, Ef::MEDUSA_SPLIT_SHOT);
-    s.wait_for_no_projectiles(medusa, secs(1.5));
+    s.wait_for_no_projectiles(medusa, 1.5.s());
 
     let (c1_hp, c2_hp) = (s.unit_view(c1).hp, s.unit_view(c2).hp);
     s.hero(medusa).attack(foe).until_hit().hold();
-    s.advance(secs(0.5));
+    s.advance(0.5.s());
     assert!(s.unit_view(c1).hp < c1_hp && s.unit_view(c2).hp < c2_hp);
 
     // Scepter enables attack modifiers on split arrows (Desolator corruption).
@@ -98,11 +98,11 @@ fn medusa_split_shot_toggle_secondary_arrows_scepter_talent_and_break() {
 
     // Break disables secondary Split Shot arrows.
     let c4 = s.spawn_demo_melee_creep(medusa, Team::Dire, arena_offset(250, -100));
-    s.break_passives(medusa, secs(4.0));
+    s.break_passives(medusa, 4.s());
     s.hero(medusa).hold();
     s.measure(medusa, |s| {
         s.hero(medusa).attack(foe).until_hit().hold();
-        s.advance(secs(0.6));
+        s.advance(0.6.s());
     })
     .damaged_unit(c4.id())
     .assert_none();
@@ -121,7 +121,7 @@ fn medusa_mystic_snake_bounces_mana_return_bkb_shard_and_talents() {
 
     s.hero(medusa).cast_on(Ab::MYSTIC_SNAKE, foe).until_cast();
     let mp_after_cast = s.view(medusa).mana;
-    s.advance(secs(2.3));
+    s.advance(2.3.s());
 
     assert_eq!(ab_amounts(&s, medusa, mark, foe, Ab::MYSTIC_SNAKE), [176]);
     assert_eq!(ab_amounts(&s, medusa, mark, creep, Ab::MYSTIC_SNAKE), [300]);
@@ -146,7 +146,7 @@ fn medusa_mystic_snake_bounces_mana_return_bkb_shard_and_talents() {
     s.hero(medusa).cast_on(Ab::MYSTIC_SNAKE, foe).until_cast();
     s.activate_bkb(foe);
     let bkb_mp = s.view(foe).mana;
-    wait_ab_hit(&mut s, medusa, bkb_mark, foe, Ab::MYSTIC_SNAKE, secs(1.5));
+    wait_ab_hit(&mut s, medusa, bkb_mark, foe, Ab::MYSTIC_SNAKE, 1.5.s());
     assert_eq!(
         ab_amounts(&s, medusa, bkb_mark, foe, Ab::MYSTIC_SNAKE),
         [71]
@@ -172,7 +172,7 @@ fn medusa_gorgon_grasp_rings_root_dot_bkb_and_talents() {
     s.expect_status(foe, Sf::ROOTED);
     let facing_rooted = s.view(foe).facing;
     s.hero(foe).move_direction(arena_east(1000));
-    s.advance(secs(0.3));
+    s.advance(0.3.s());
     assert_eq!(s.view(foe).facing, facing_rooted);
 
     // 7.42 BKB: real BKB reduces Magical burst to 71 and suppresses root while active.
@@ -199,9 +199,7 @@ fn medusa_gorgon_grasp_rings_root_dot_bkb_and_talents() {
     s.wait_status_end(foe, Sf::DEBUFF_IMMUNE);
     s.wait_effect_end(foe, Ef::GORGON_GRASP_ROOT);
     s.hero(medusa).refresh_hero(true, true);
-    s.hero(foe)
-        .refresh_hero(false, true)
-        .spell_immune(secs(1.6));
+    s.hero(foe).refresh_hero(false, true).spell_immune(1.6.s());
     let bkb_pos = s.view(foe).pos;
     s.hero(medusa)
         .cast_on(Ab::GORGON_GRASP, bkb_pos)
@@ -219,7 +217,7 @@ fn medusa_gorgon_grasp_rings_root_dot_bkb_and_talents() {
                 .refresh_hero(true, true)
                 .cast_on(Ab::GORGON_GRASP, cpos)
                 .until_effect(creep, Ef::GORGON_GRASP_ROOT);
-            s.advance(secs(1.0));
+            s.advance(1.s());
         })
         .damaged_unit(creep.id())
         .by_ability(Ab::GORGON_GRASP)
@@ -240,7 +238,7 @@ fn medusa_cold_blooded_shard_counter_snake_and_break() {
 
     let mark = s.checkpoint();
     s.hero(lion).cast_on(Ab::HEX, medusa).until_cast();
-    wait_ab_hit(&mut s, medusa, mark, lion, Ab::MYSTIC_SNAKE, secs(1.5));
+    wait_ab_hit(&mut s, medusa, mark, lion, Ab::MYSTIC_SNAKE, 1.5.s());
     assert_eq!(ab_amounts(&s, medusa, mark, lion, Ab::MYSTIC_SNAKE), [170]);
     s.expect_cooldown(medusa, Ab::COLD_BLOODED);
 }
@@ -249,7 +247,7 @@ fn medusa_cold_blooded_shard_counter_snake_and_break() {
 fn medusa_stone_gaze_facing_petrify_bkb_phys_amp_and_teardown() {
     let (mut s, [medusa, foe]) = dusa_p(18, &[(Ab::STONE_GAZE, 3)], 350);
     s.hero(medusa).talent(TalentSlot(0));
-    s.hero(foe).spell_immune(secs(10.0));
+    s.hero(foe).spell_immune(10.s());
 
     let ms_before = s.view(medusa).move_speed;
     s.hero(medusa)
@@ -321,7 +319,7 @@ fn a_lotus_orb_sends_a_mystic_snake_back_while_the_original_bounces_on() {
 
     let evs = s.measure(medusa, |s| {
         s.hero(medusa).cast_on(Ab::MYSTIC_SNAKE, foe).until_cast();
-        s.advance(secs(3.0));
+        s.advance(3.s());
     });
     evs.damaged(foe).by_ability(Ab::MYSTIC_SNAKE).assert_any();
     evs.damaged(creep).by_ability(Ab::MYSTIC_SNAKE).assert_any();
@@ -342,17 +340,17 @@ fn medusa_stone_gaze_slows_facing_enemy_turn_rate() {
     let measure_turn = |s: &mut TestServer| {
         let f0 = s.view(sven).facing.brads;
         s.hero(sven).move_to(sp + Vec2::from_ints(600, 0));
-        s.advance(ms(33));
+        s.advance(33.ms());
         ang_diff(s.view(sven).facing.brads, f0)
     };
     s.hero(sven).face_toward(ARENA_WEST);
-    s.advance(ms(100));
+    s.advance(100.ms());
     let base_turn = measure_turn(&mut s);
 
     s.hero(sven).at(sp).face_toward(ARENA_WEST);
-    s.advance(ms(100));
+    s.advance(100.ms());
     s.hero(medusa).refresh().cast(Ab::STONE_GAZE);
-    s.wait_until(secs(1.5), "Sven slowed by Stone Gaze", |s| {
+    s.wait_until(1.5.s(), "Sven slowed by Stone Gaze", |s| {
         s.view(sven).move_speed < Fixed::from_int(230)
     });
     assert!(measure_turn(&mut s) < base_turn);
@@ -373,14 +371,14 @@ fn medusa_cold_blooded_ignores_unit_target_wrath_beyond_2000u() {
         .build();
         assert_eq!(
             s.view(medusa).ability_cooldown_remaining(Ab::COLD_BLOODED),
-            ms(0)
+            0.ms()
         );
         s.hero(np)
             .cast_on(Ab::WRATH_OF_NATURE, medusa)
             .until_hit_on(medusa);
         s.view(medusa).ability_cooldown_remaining(Ab::COLD_BLOODED)
     };
-    assert!(counter_cd(550) > ms(0) && counter_cd(2800) == ms(0));
+    assert!(counter_cd(550) > 0.ms() && counter_cd(2800) == 0.ms());
 }
 
 #[test]
@@ -397,7 +395,7 @@ fn medusa_gorgons_grasp_hits_an_enemy_only_once_across_volley_overlap() {
     let bursts: Vec<i32> = s
         .measure(dusa, |s| {
             s.hero(dusa).cast_on(Ab::GORGON_GRASP, target).until_cast();
-            s.advance(secs(1.7));
+            s.advance(1.7.s());
         })
         .damaged(axe)
         .by_ability(Ab::GORGON_GRASP)
@@ -416,7 +414,7 @@ fn medusa_split_shot_reduces_primary_target_attack_damage() {
     ])
     .build();
     let off_dmg = hit_dmg(&mut s, lion, medusa, lion);
-    s.advance(secs(0.7));
+    s.advance(0.7.s());
     s.hero(medusa)
         .cast(Ab::SPLIT_SHOT)
         .until_effect(medusa, Ef::MEDUSA_SPLIT_SHOT);
@@ -452,11 +450,11 @@ fn medusa_mystic_snake_projectile_speed_increases_per_jump() {
     ])
     .build();
     for seat in [axe, lion, zeus] {
-        s.hero(seat).stun(seat, secs(6.0));
+        s.hero(seat).stun(seat, 6.s());
     }
     let mark = s.checkpoint();
     s.hero(medusa).cast_on(Ab::MYSTIC_SNAKE, axe);
-    wait_ab_hit(&mut s, zeus, mark, zeus, Ab::MYSTIC_SNAKE, secs(6.0));
+    wait_ab_hit(&mut s, zeus, mark, zeus, Ab::MYSTIC_SNAKE, 6.s());
     let hit_time = |seat| {
         s.events_for(seat)
             .since(mark)
@@ -468,7 +466,9 @@ fn medusa_mystic_snake_projectile_speed_increases_per_jump() {
     let (t0, t1, t2) = (hit_time(axe), hit_time(lion), hit_time(zeus));
     let (leg1, leg2) = (t1.saturating_sub(t0), t2.saturating_sub(t1));
     assert!(
-        leg2 < leg1 && (ms(590)..=ms(750)).contains(&leg1) && (ms(490)..=ms(650)).contains(&leg2)
+        leg2 < leg1
+            && (590.ms()..=750.ms()).contains(&leg1)
+            && (490.ms()..=650.ms()).contains(&leg2)
     );
 }
 
@@ -479,10 +479,10 @@ fn medusa_gorgons_grasp_volleys_advance_forward_by_volley_spread() {
         Seat::dire(HeroId::AXE).east(800),
     ])
     .build();
-    s.hero(axe).stun(axe, secs(4.0));
+    s.hero(axe).stun(axe, 4.s());
     let (mark, t_start) = (s.checkpoint(), s.game_time());
     s.hero(medusa).cast_on(Ab::GORGON_GRASP, arena_east(400));
-    wait_ab_hit(&mut s, axe, mark, axe, Ab::GORGON_GRASP, secs(3.0));
+    wait_ab_hit(&mut s, axe, mark, axe, Ab::GORGON_GRASP, 3.s());
     let hit_time = s
         .events_for(axe)
         .since(mark)
@@ -490,6 +490,6 @@ fn medusa_gorgons_grasp_volleys_advance_forward_by_volley_spread() {
         .by_ability(Ab::GORGON_GRASP)
         .first_time()
         .unwrap();
-    assert!(hit_time.saturating_sub(t_start) >= ms(1150));
+    assert!(hit_time.saturating_sub(t_start) >= 1150.ms());
     s.expect_effect(axe, Ef::GORGON_GRASP_ROOT);
 }

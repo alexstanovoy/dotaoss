@@ -6,7 +6,7 @@ use bota_proto::{
     AbilityId as Ab, ControlKind, DamageKind, EffectId as Ef, HeroId, Inflictor, ItemId,
     ModifierSpec, StatusFlags, TalentSlot, Team,
 };
-use bota_testkit::{ARENA_WEST, Seat, arena_east, assert_duration_approx, ms, secs};
+use bota_testkit::{ARENA_WEST, DurationExt, Seat, arena_east, assert_duration_approx};
 
 use super::{
     RIVER, arena, assert_dmg_by, dmg_amounts_by, fx, passive_arena, pt, solo_mid, solo_mid_passive,
@@ -51,7 +51,7 @@ fn puck_spawn_stats_and_puckish_disjoint_heals_hp_and_mana() {
         .measure(puck, |s| {
             s.hero(sven).cast_on(Ab::STORM_BOLT, puck).until_launched();
             s.hero(puck).cast(Ab::PHASE_SHIFT).until_cast();
-            s.wait_for_no_projectiles(puck, secs(1.0));
+            s.wait_for_no_projectiles(puck, 1.s());
         })
         .heals()
         .on(puck)
@@ -67,7 +67,7 @@ fn puck_spawn_stats_and_puckish_disjoint_heals_hp_and_mana() {
         .at(t_pos + pt(-450, 0))
         .refresh()
         .set_pools(40, 100);
-    s.wait_until(secs(2.0), "Dire tower launches projectile at Puck", |s| {
+    s.wait_until(2.s(), "Dire tower launches projectile at Puck", |s| {
         s.view_of(puck)
             .projectiles
             .iter()
@@ -76,7 +76,7 @@ fn puck_spawn_stats_and_puckish_disjoint_heals_hp_and_mana() {
     let tow_healed = s
         .measure(puck, |s| {
             s.hero(puck).cast(Ab::PHASE_SHIFT).until_cast();
-            s.advance(ms(150));
+            s.advance(150.ms());
         })
         .heals()
         .on(puck)
@@ -99,7 +99,7 @@ fn illusory_orb_vector_bend_alt_cast_straight_root_lock_and_ethereal_jaunt() {
     s.hero(puck)
         .cast_vector(Ab::ILLUSORY_ORB, aim, aim + pt(0, 200))
         .until_cast();
-    s.wait_until(secs(1.5), "Illusory Orb impact + pulse hits foe", |s| {
+    s.wait_until(1.5.s(), "Illusory Orb impact + pulse hits foe", |s| {
         s.events_for(puck)
             .since(m)
             .damaged(foe)
@@ -109,7 +109,7 @@ fn illusory_orb_vector_bend_alt_cast_straight_root_lock_and_ethereal_jaunt() {
     });
 
     // Root blocks Ethereal Jaunt; once Root expires, Jaunt teleports onto curved orb (y > start).
-    s.hero(foe).control(puck, ControlKind::Root, secs(0.4));
+    s.hero(foe).control(puck, ControlKind::Root, 0.4.s());
     s.hero(puck)
         .try_cast(Ab::ETHEREAL_JAUNT)
         .expect_any_rejected();
@@ -126,7 +126,7 @@ fn illusory_orb_vector_bend_alt_cast_straight_root_lock_and_ethereal_jaunt() {
         .toggle_auto(Ab::ILLUSORY_ORB)
         .cast_vector(Ab::ILLUSORY_ORB, aim, aim + pt(0, 200))
         .until_cast();
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
     s.hero(puck).cast(Ab::ETHEREAL_JAUNT).until_cast();
     assert_eq!(s.view(puck).pos.y, ARENA_WEST.y);
 }
@@ -157,8 +157,8 @@ fn waning_rift_blink_damage_silence_bkb_and_talents() {
     log.damaged(immune).by(Ab::WANING_RIFT).assert_any();
     assert_duration_approx(
         s.view(puck).ability_cooldown_remaining(Ab::WANING_RIFT),
-        secs(10.0),
-        ms(150),
+        10.s(),
+        150.ms(),
         "L20R Waning Rift CD",
     );
     s.expect_near(puck, arena_east(500), 80);
@@ -185,7 +185,7 @@ fn phase_shift_banish_cancel_and_shard_instant_and_attack_bonus() {
     s.expect_no_status(puck, StatusFlags::PHASED);
 
     // Rank 4 stays channeling past 1.0s; Move cancels channel.
-    s.advance(secs(1.1));
+    s.advance(1.1.s());
     assert!(s.view(puck).is_channeling());
     let _ = s.hero(puck).move_to(arena_east(100));
     s.wait_effect_end(puck, Ef::PHASE_SHIFT);
@@ -220,8 +220,8 @@ fn dream_coil_leash_break_scepter_rapid_fire_through_disarm_stun_status_resist_a
     });
     assert_duration_approx(
         s.view(puck).ability_cooldown_remaining(Ab::DREAM_COIL),
-        secs(40.0),
-        ms(150),
+        40.s(),
+        150.ms(),
         "L25R Dream Coil CD",
     );
     s.expect_effect(foe, Ef::DREAM_COIL);
@@ -229,8 +229,8 @@ fn dream_coil_leash_break_scepter_rapid_fire_through_disarm_stun_status_resist_a
     s.expect_no_status(foe, StatusFlags::STUNNED);
 
     // Scepter rapid fire continues attacking while Puck is disarmed AND stunned.
-    s.hero(foe).stun(puck, secs(2.0));
-    s.measure(puck, |s| s.wait_for_damage_on(puck, foe, secs(2.0)))
+    s.hero(foe).stun(puck, 2.s());
+    s.measure(puck, |s| s.wait_for_damage_on(puck, foe, 2.s()))
         .damaged(foe)
         .by_attack()
         .assert_any();
@@ -253,15 +253,15 @@ fn dream_coil_leash_break_scepter_rapid_fire_through_disarm_stun_status_resist_a
             status_resist: 5000,
             ..ModifierSpec::NOMINAL
         },
-        secs(10.0),
+        10.s(),
     );
     s2.hero(puck2)
         .cast_on(Ab::DREAM_COIL, arena_east(250))
         .until_cast();
     assert_duration_approx(
         s2.view(foe2).effect_remaining(Ef::DREAM_COIL).unwrap(),
-        secs(2.5),
-        ms(150),
+        2.5.s(),
+        150.ms(),
         "50% status resist halves L1 Dream Coil",
     );
     s2.hero(puck2).reset_hero();
@@ -282,7 +282,7 @@ fn illusory_orb_pulses_around_its_current_position() {
             s.hero(puck)
                 .cast_on(Ab::ILLUSORY_ORB, arena_east(700))
                 .until_cast();
-            s.advance(secs(2.2));
+            s.advance(2.2.s());
         })
     };
     assert_eq!(damage_at(115), vec![230]);
@@ -313,7 +313,7 @@ fn puck_curved_illusory_orb_persists_past_linear_travel_time() {
         .until_launched();
     let launch_time = s.game_time();
     let max_dy = Cell::new(0i32);
-    s.wait_until(secs(6.0), "curved Illusory Orb expires", |s| {
+    s.wait_until(6.s(), "curved Illusory Orb expires", |s| {
         match s
             .view_of(puck)
             .projectiles
@@ -329,7 +329,7 @@ fn puck_curved_illusory_orb_persists_past_linear_travel_time() {
     });
     let flight = s.game_time() - launch_time;
     // Linear orb expires at 2.6s; curved orb persists past 2.6s up to ~5.2s while curving laterally.
-    assert!(flight >= secs(3.0) && flight <= secs(5.6) && max_dy.get() > 50);
+    assert!(flight >= 3.s() && flight <= 5.6.s() && max_dy.get() > 50);
 }
 
 #[test]
@@ -343,12 +343,12 @@ fn puck_scepter_dream_coil_rapid_fire_launches_ranged_projectile_from_coil_cente
         .cast_on(Ab::DREAM_COIL, coil_center)
         .until_effect(axe, Ef::DREAM_COIL);
     s.hero(puck).at(arena_east(-2000)).hold();
-    s.advance(ms(100));
+    s.advance(100.ms());
     let hp0 = s.view(axe).hp;
     let is_coil_atk = |p: &bota_proto::ProjectileView| {
         p.team == Team::Radiant && p.inflictor.is_none() && p.homing
     };
-    s.wait_until(secs(3.0), "Scepter Dream Coil launches projectile", |s| {
+    s.wait_until(3.s(), "Scepter Dream Coil launches projectile", |s| {
         let has_proj = s.view_of(puck).projectiles.iter().any(is_coil_atk);
         assert!(s.view(axe).hp >= hp0 || has_proj);
         has_proj

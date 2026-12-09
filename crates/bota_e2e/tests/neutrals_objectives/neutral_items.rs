@@ -12,8 +12,8 @@ use bota_proto::{
     StatusFlags, Target, Team, UnitKind, Vec2,
 };
 use bota_testkit::{
-    ARENA_EAST, ARENA_WEST, Seat, SeatHandle, TestServer, UnitHandle, arena_east, dist_units, item,
-    ms, secs,
+    ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, UnitHandle, arena_east,
+    dist_units, item,
 };
 
 use crate::{craft_other_neutral, sf_neutral, sf_neutral_at, sf_neutral_with, try_use_neutral};
@@ -44,7 +44,7 @@ fn clear_camp_near(s: &mut TestServer, hero: SeatHandle, camp_pos: Vec2) {
         .min_by_key(|&u| s.unit_view(u).pos.distance_squared(camp_pos))
     {
         s.hero(hero).attack(target);
-        s.wait_gone_within(target, secs(6.0));
+        s.wait_gone_within(target, 6.s());
     }
     s.hero(hero).stop();
 }
@@ -336,7 +336,7 @@ fn wire_hides_opponent_madstone_client_session_derives_legality_and_replay_repro
     s.hero(rad).craft_neutral(0, 0);
     let crafted = s.view(rad).neutral.expect("crafted neutral slot");
     assert_eq!(s.session(rad).my_neutral_slot(), Some(crafted));
-    s.advance(ms(200));
+    s.advance(200.ms());
     s.assert_all_replay_parity_since(mark);
 }
 
@@ -447,7 +447,7 @@ fn revenants_brooch_in_neutral_slot_procs_phantom_crit() {
     s.hero(rad).item("item_hyperstone");
     let mark = s.checkpoint();
     s.hero(rad).attack(dire);
-    s.wait_until(secs(25.0), "Revenant's Brooch procs phantom crit", |s| {
+    s.wait_until(25.s(), "Revenant's Brooch procs phantom crit", |s| {
         s.events_for(rad)
             .since(mark)
             .damaged(dire)
@@ -482,7 +482,7 @@ fn aoe_same_tick_camp_clear_awards_once_per_camp_and_handles_two_camps_in_one_ti
     s.hero(lina)
         .cast_on(AbilityId::LIGHT_STRIKE_ARRAY, small)
         .until_cast();
-    s.wait_until(secs(2.0), "Light Strike Array clears whole camp", |s| {
+    s.wait_until(2.s(), "Light Strike Array clears whole camp", |s| {
         creeps.iter().all(|&c| s.try_unit_view(c).is_none())
     });
     assert_eq!(
@@ -504,7 +504,7 @@ fn negative_hp_regen_from_nimble_floors_at_one_hp_and_never_kills() {
     s.hero(rad).set_pools(1, 100);
     let hp0 = s.view(rad).hp;
     assert!(hp0 >= 1);
-    s.advance(secs(5.0));
+    s.advance(5.s());
     assert!(
         s.view(rad).hp >= 1,
         "negative regen from Nimble never kills"
@@ -577,7 +577,7 @@ fn neutral_crafting_emits_only_on_change() {
     let (mut s, [rad, _dire]) = sf_duel();
     s.start_game();
     s.hero(rad).madstone(6);
-    let ev = s.measure(rad, |s| s.advance(secs(2.0)));
+    let ev = s.measure(rad, |s| s.advance(2.s()));
     ev.assert_never(
         "idle ticks emit zero redundant NeutralCrafting events",
         |e| matches!(e, EventKind::NeutralCrafting(_)),
@@ -589,7 +589,7 @@ fn neutral_crafting_emits_only_on_change() {
 #[test]
 fn neutral_slot_use_order_and_root_disables_follow_inventory_item_rules() {
     let (mut s, [rad, _dire]) = sf_neutral(1, "item_pogo_stick");
-    s.hero(rad).root_self(secs(1.5));
+    s.hero(rad).root_self(1.5.s());
     try_use_neutral(&mut s, rad, Target::None).expect_rejected(RejectReason::Disabled);
     s.wait_status_end(rad, StatusFlags::ROOTED);
     s.hero(rad).use_neutral().until_cast();
@@ -662,7 +662,7 @@ fn unassisted_lane_creep_camp_clear_awards_no_global_madstone() {
     for _ in 0..3 {
         s.create_creeps(rad, false, small + Vec2::from_ints(80, 0));
     }
-    s.wait_until(secs(25.0), "lane creeps clear Small camp unassisted", |s| {
+    s.wait_until(25.s(), "lane creeps clear Small camp unassisted", |s| {
         camp_creeps(s, rad, small).is_empty()
     });
     assert_eq!(
@@ -740,7 +740,7 @@ fn foraged_consumable_is_ready_during_the_harvest_cooldown() {
         .seed(seed)
         .build();
         s.plant_tree(rad, arena_east(50));
-        s.wait_until(secs(3.0), "Forager's Kit completes harvest by tree", |s| {
+        s.wait_until(3.s(), "Forager's Kit completes harvest by tree", |s| {
             s.view(rad).neutral_cooldown_remaining() > Duration::ZERO
         });
         let Some(food) = [
@@ -785,7 +785,7 @@ fn greedy_enchantment_grants_80_gpm_over_60_seconds() {
         250,
     );
     let (rad_g0, dire_g0) = (s.player(rad).gold(), s.player(dire).gold());
-    s.advance(secs(60.0));
+    s.advance(60.s());
     assert_eq!(
         (s.player(rad).gold() - rad_g0) - (s.player(dire).gold() - dire_g0),
         80,
@@ -933,7 +933,7 @@ fn seeds_of_serenity_ground_zone_heals_hurt_hero() {
     s.hero(rad).set_pools(25, 100);
     let (hp0, pos) = (s.view(rad).hp, s.view(rad).pos);
     s.hero(rad).use_neutral_on(pos).until_cast();
-    s.advance(secs(4.0));
+    s.advance(4.s());
     assert!(
         s.view(rad).hp > hp0 + 10,
         "Seeds of Serenity heals hurt hero"
@@ -944,14 +944,14 @@ fn seeds_of_serenity_ground_zone_heals_hurt_hero() {
 fn mana_draught_restores_mana_over_time() {
     let (mut s, [rad, _dire]) = sf_neutral(2, "item_mana_draught");
     s.hero(rad).set_pools(100, 0).use_neutral().until_cast();
-    s.advance(secs(2.5));
+    s.advance(2.5.s());
     assert!(s.view(rad).mana > 20, "Mana Draught restores mana");
 }
 
 #[test]
 fn safety_bubble_soaks_100_pure_damage() {
     let (mut s, [rad, dire]) = sf_neutral(2, "item_safety_bubble");
-    s.wait_until(secs(2.0), "Safety Bubble barrier ready", |s| {
+    s.wait_until(2.s(), "Safety Bubble barrier ready", |s| {
         s.view(rad).barrier_total() >= 100
     });
     let hp0 = s.view(rad).hp;
@@ -973,7 +973,7 @@ fn ceremonial_robe_aura_lowers_nearby_enemy_magic_resist() {
     let (mut s, [_rad, dire]) = sf_neutral_at(3, "item_ceremonial_robe", 2000);
     let dire_mr_far = s.view(dire).magic_resist;
     s.hero(dire).at(arena_east(200)).stop();
-    s.wait_until(secs(2.0), "Ceremonial Robe aura lowers enemy MR", |s| {
+    s.wait_until(2.s(), "Ceremonial Robe aura lowers enemy MR", |s| {
         s.view(dire).magic_resist < dire_mr_far
     });
 }
@@ -1119,7 +1119,7 @@ fn giants_ring_paths_over_obstacles_with_ground_vision() {
     s.plant_tree(rad, arena_east(70));
     let dest = arena_east(220);
     s.hero(rad).move_to(dest);
-    s.wait_within_timeout(rad, dest, 30, secs(3.0));
+    s.wait_within_timeout(rad, dest, 30, 3.s());
 }
 
 #[test]
@@ -1170,7 +1170,7 @@ fn meepo_clone_death_shatters_main_meepos_divine_regalia() {
 #[test]
 fn curio_boosts_only_the_first_replacement_and_clears_on_the_following_craft() {
     let (mut s, [rad, dire]) = sf_neutral_with(2, "item_safety_bubble", None, true, 250);
-    s.wait_until(secs(2.0), "Curio Safety Bubble barrier ready", |s| {
+    s.wait_until(2.s(), "Curio Safety Bubble barrier ready", |s| {
         s.view(rad).barrier_total() >= 150
     });
     let hp0 = s.view(rad).hp;
@@ -1228,7 +1228,7 @@ fn transmute_awards_a_bundle_even_before_camp_clear_and_only_one_when_it_clears(
             .use_item_on("item_hand_of_midas", target)
             .until_cast();
         let expected = if last_member { 4 } else { 2 };
-        s.wait_until(secs(2.0), "Midas awards expected Madstone", |s| {
+        s.wait_until(2.s(), "Midas awards expected Madstone", |s| {
             madstone_of(s, rad) == expected
         });
         assert_eq!(
@@ -1259,7 +1259,7 @@ fn capture_of_the_last_camp_member_awards_one_bundle() {
     s.hero(rad)
         .use_item_on("item_helm_of_the_dominator", target)
         .until_cast();
-    s.wait_until(secs(2.0), "dominating last creep awards bundle", |s| {
+    s.wait_until(2.s(), "dominating last creep awards bundle", |s| {
         madstone_of(s, rad) == 2
     });
     // Killing the already-dominated creep later does NOT double-award.
@@ -1305,10 +1305,10 @@ fn greedy_keeps_paying_80_gpm_past_750_gold_until_replaced() {
         s.advance(dur);
         (s.player(rad).gold() - r0) - (s.player(dire).gold() - d0)
     };
-    assert_eq!(bonus_gold_over(&mut s, secs(600.0)), 800);
-    assert_eq!(bonus_gold_over(&mut s, secs(120.0)), 160);
+    assert_eq!(bonus_gold_over(&mut s, 600.s()), 800);
+    assert_eq!(bonus_gold_over(&mut s, 120.s()), 160);
     s.hero(rad).suicide();
-    assert_eq!(bonus_gold_over(&mut s, secs(60.0)), 80);
+    assert_eq!(bonus_gold_over(&mut s, 60.s()), 80);
     s.hero(rad).respawn();
 
     s.set_game_time(3000);
@@ -1317,7 +1317,7 @@ fn greedy_keeps_paying_80_gpm_past_750_gold_until_replaced() {
     let (_, _, enchs) = s.session(rad).my_neutral_offer().expect("T4 offer");
     let non_greedy = enchs.iter().position(|e| e.item != greedy_id).unwrap();
     s.hero(rad).craft_neutral(0, non_greedy as u8);
-    assert_eq!(bonus_gold_over(&mut s, secs(120.0)), 0);
+    assert_eq!(bonus_gold_over(&mut s, 120.s()), 0);
 }
 
 #[test]
@@ -1350,7 +1350,7 @@ fn serrated_shiv_deals_fixed_200_damage_to_roshan() {
     let mark = s.checkpoint();
     s.hero(rad).attack(rosh);
     s.wait_until(
-        secs(25.0),
+        25.s(),
         "Serrated Shiv procs fixed 200 damage on Roshan",
         |s| {
             s.events_for(rad)
@@ -1389,7 +1389,7 @@ fn neutral_offers_pregenerated_in_pregame_and_contested_clear_drops_madstone() {
     for c in creeps {
         s.hero(axe).destroy(c);
     }
-    s.wait_for_loot(axe, ItemId::MADSTONE_BUNDLE, secs(2.0));
+    s.wait_for_loot(axe, ItemId::MADSTONE_BUNDLE, 2.s());
     assert_eq!(s.session(axe).my_madstone().unwrap_or(0), mad_before);
 }
 
@@ -1421,8 +1421,8 @@ fn madstone_bundle_is_collected_when_a_hero_walks_over_it() {
         .until_cast();
     s.hero(axe)
         .at(pos + Vec2::from_ints(350, 0))
-        .root_self(secs(15.0))
-        .disarm_self(secs(15.0));
+        .root_self(15.s())
+        .disarm_self(15.s());
     s.hero(sven).at(pos + Vec2::from_ints(-220, 0)).stop();
 
     let mark = s.checkpoint();
@@ -1431,14 +1431,14 @@ fn madstone_bundle_is_collected_when_a_hero_walks_over_it() {
     for c in creeps {
         s.hero(sven).destroy(c);
     }
-    let bundle_id = s.wait_for_loot(sven, ItemId::MADSTONE_BUNDLE, secs(2.0));
+    let bundle_id = s.wait_for_loot(sven, ItemId::MADSTONE_BUNDLE, 2.s());
     let bundle_pos = s
         .view_of(sven)
         .loot_of(ItemId::MADSTONE_BUNDLE)
         .unwrap()
         .pos;
     s.hero(sven).move_to(bundle_pos);
-    s.wait_until(secs(3.0), "walking over Madstone Bundle collects it", |s| {
+    s.wait_until(3.s(), "walking over Madstone Bundle collects it", |s| {
         !s.view_of(sven).loot.iter().any(|l| l.id == bundle_id)
     });
     s.expect_near(sven, bundle_pos, 100);
@@ -1620,7 +1620,7 @@ fn item_enhancement_manic_uses_linear_cast_time_reduction() {
     let t0 = s.game_time();
     s.wait_status_end(furion, StatusFlags::CASTING);
     // 3.0s * (1.0 - 0.20) = 2.4s linear (hyperbolic would be 2.5s).
-    assert_eq!(s.game_time() - t0, secs(2.4));
+    assert_eq!(s.game_time() - t0, 2.4.s());
 }
 
 #[test]

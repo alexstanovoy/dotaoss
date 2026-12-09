@@ -9,8 +9,8 @@ use bota_proto::{
     HeroId, ItemId, ModifierSpec, Order, ProjectileModel, Target, Team, UnitKind as Uk, Vec2,
 };
 use bota_testkit::{
-    ARENA_EAST, ARENA_WEST, Checkpoint, Seat, SeatHandle, SeatedBuilder, SpawnModifier,
-    SpawnSelector, TestServer, UnitHandle, ms, secs,
+    ARENA_EAST, ARENA_WEST, Checkpoint, DurationExt, Seat, SeatHandle, SeatedBuilder,
+    SpawnModifier, SpawnSelector, TestServer, UnitHandle,
 };
 
 fn offset(p: Vec2, dx: i32, dy: i32) -> Vec2 {
@@ -30,7 +30,7 @@ fn spawn_dummy_hp(s: &mut TestServer, seat: SeatHandle, max_hp: i32) -> UnitHand
         max_hp,
         ..ModifierSpec::NOMINAL
     };
-    s.hero(seat).apply_modifier(dummy, spec, secs(60.0));
+    s.hero(seat).apply_modifier(dummy, spec, 60.s());
     dummy
 }
 
@@ -58,7 +58,7 @@ fn bounty_trio() -> (TestServer, [SeatHandle; 3]) {
 }
 
 fn wait_aggro(s: &mut TestServer, viewer: SeatHandle, unit: UnitHandle, want: Option<EntityId>) {
-    s.wait_until(secs(2.0), "tower aggro transitions", |srv| {
+    s.wait_until(2.s(), "tower aggro transitions", |srv| {
         srv.aggro_target(viewer, unit) == want
     });
 }
@@ -114,9 +114,9 @@ fn assert_tower_tier_cadence(tier: u8, hp: i32, armor: i32, low: i32, high: i32)
     let (tower_id, dummy_id) = (tower.id(), dummy.id());
     let is_shot = |ev: &EventKind| matches!(ev, EventKind::Damaged { source: Some(src), target, .. } if *src == tower_id && *target == dummy_id);
     let first_t = s
-        .wait_event_within(rad, mark, secs(3.0), "tower first shot", is_shot)
+        .wait_event_within(rad, mark, 3.s(), "tower first shot", is_shot)
         .time;
-    s.advance(secs(30.5));
+    s.advance(30.5.s());
     let shots: Vec<(Duration, i32)> = s
         .events_for(rad)
         .since(mark)
@@ -130,7 +130,7 @@ fn assert_tower_tier_cadence(tier: u8, hp: i32, armor: i32, low: i32, high: i32)
             } if src == tower_id
                 && target == dummy_id
                 && e.time >= first_t
-                && e.time <= first_t + secs(30.0) =>
+                && e.time <= first_t + 30.s() =>
             {
                 Some((e.time, amount))
             }
@@ -182,7 +182,7 @@ fn assert_t1_shots_to_kill(game_secs: u32, upgrades: u8, want_melee_hp: i32, wan
             (want_hp, Fixed::from_int(armor))
         );
         let mark = s.checkpoint();
-        s.wait_gone_within(victim, secs(15.0));
+        s.wait_gone_within(victim, 15.s());
         let shots = s
             .events_for(rad)
             .since(mark)
@@ -273,14 +273,14 @@ fn fountain_omnidirectional_fire_rate_and_missile_model() {
         let mark = s.checkpoint();
         s.unit(dummy).at(offset(rad_fnt, dx, dy));
         if idx == 0 {
-            s.wait_until(secs(1.0), "fountain missile", |s| {
+            s.wait_until(1.s(), "fountain missile", |s| {
                 s.view_of(rad)
                     .projectiles
                     .iter()
                     .any(|p| p.model == Some(ProjectileModel::Fountain) && p.team == Team::Radiant)
             });
         }
-        s.wait_until(secs(1.0), "first fountain hit", |s| {
+        s.wait_until(1.s(), "first fountain hit", |s| {
             s.events_for(rad).since(mark).damaged_unit(dummy.id()).any()
         });
         let first_t = s
@@ -288,18 +288,18 @@ fn fountain_omnidirectional_fire_rate_and_missile_model() {
             .since(mark)
             .damaged_unit(dummy.id())
             .times()[0];
-        s.advance(secs(2.0));
+        s.advance(2.s());
         let hits = s
             .events_for(rad)
             .since(mark)
             .damaged_unit(dummy.id())
             .times()
             .into_iter()
-            .filter(|&t| t >= first_t && t < first_t + secs(2.0))
+            .filter(|&t| t >= first_t && t < first_t + 2.s())
             .count();
         assert_eq!(hits, 14, "angle {idx}: 0.15s BAT yields 14 hits in 2.0s");
         s.unit(dummy).remove_hero();
-        s.advance(secs(0.5));
+        s.advance(0.5.s());
     }
 
     let (mut sd, [rad, _]) = TestServer::arena([
@@ -309,7 +309,7 @@ fn fountain_omnidirectional_fire_rate_and_missile_model() {
     .immortal_heroes(true)
     .build();
     let mark = sd.checkpoint();
-    sd.wait_for_damage_on(rad, rad, secs(1.0));
+    sd.wait_for_damage_on(rad, rad, 1.s());
     assert!(sd.events_for(rad).since(mark).damaged(rad).any());
 }
 
@@ -325,7 +325,7 @@ fn fountain_fury_swipes_stacks_splash_and_twelve_second_expiry() {
     let mark = s.checkpoint();
     s.unit(d0).at(near);
     s.unit(d1).at(offset(near, 0, 200));
-    s.advance(secs(2.0));
+    s.advance(2.s());
 
     let log = s.events_for(dire).since(mark);
     let (d0_hits, d1_hits) = (
@@ -363,7 +363,7 @@ fn fountain_fury_swipes_stacks_splash_and_twelve_second_expiry() {
 
     s.unit(shot_u).at(offset(rad_fnt, 3000, 0));
     s.unit(splash_u).at(offset(rad_fnt, 3000, 200));
-    s.advance(secs(3.0));
+    s.advance(3.s());
     let last_hit_t = s
         .events_for(dire)
         .since(mark)
@@ -372,10 +372,10 @@ fn fountain_fury_swipes_stacks_splash_and_twelve_second_expiry() {
         .into_iter()
         .max()
         .expect("hit");
-    s.wait_for_effect_end(shot_u, Ef::FOUNTAIN_DAMAGE, secs(13.0));
+    s.wait_for_effect_end(shot_u, Ef::FOUNTAIN_DAMAGE, 13.s());
     let elapsed = s.game_time().saturating_sub(last_hit_t);
     assert!(
-        elapsed >= secs(11.9) && elapsed <= secs(12.2),
+        elapsed >= 11.9.s() && elapsed <= 12.2.s(),
         "held {elapsed:?}"
     );
 }
@@ -405,7 +405,7 @@ fn fountain_true_sight_1800u_bounds_and_shoots_near_wards() {
             .use_item_on(ItemId::OBSERVER_WARD, at)
             .until_cast();
         far_spots.push(at);
-        s.advance(secs(1.1));
+        s.advance(1.1.s());
     }
     assert!(
         far_spots[1].within(rad_fnt, rules::units(1808))
@@ -414,7 +414,7 @@ fn fountain_true_sight_1800u_bounds_and_shoots_near_wards() {
 
     s.hero(rad).at(offset(far_spots[2], 120, 0));
     s.hero(dire).at(offset(far_spots[2], 40, 0));
-    s.wait_until(secs(0.5), "plain sight reveals Dire", |s| {
+    s.wait_until(0.5.s(), "plain sight reveals Dire", |s| {
         s.can_see(rad, dire)
     });
 
@@ -436,7 +436,7 @@ fn fountain_true_sight_1800u_bounds_and_shoots_near_wards() {
         .until_cast();
     assert!(seen_near(&s, rad, near_ward, 80));
     s.hero(dire).at(offset(far_spots[2], 40, 0));
-    s.wait_until(secs(4.0), "fountain shoots near ward", |s| {
+    s.wait_until(4.s(), "fountain shoots near ward", |s| {
         !seen_near(s, dire, near_ward, 80)
     });
     assert!(seen_near(&s, dire, far_spots[0], 80));
@@ -470,7 +470,7 @@ fn tower_t1_kill_and_5v5_deny_bounties_match_742a() {
     let before = [striker, ally, enemy].map(|h| s.player(h).gold());
     let mark = s.checkpoint();
     s.hero(striker).attack(t1);
-    s.wait_gone_within(t1, secs(12.0));
+    s.wait_gone_within(t1, 12.s());
     assert_eq!(
         [striker, ally, enemy].map(|h| s.player(h).gold() - before[h.index()]),
         [175, 75, 0]
@@ -495,12 +495,12 @@ fn tower_t1_kill_and_5v5_deny_bounties_match_742a() {
     let (t1, t1_pos) = mid_t1_pos(&s5, denier, Team::Dire);
     s5.hero(rad).at(offset(t1_pos, -300, -300)).attack(t1);
     s5.hero(denier).at(offset(t1_pos, 300, 300));
-    s5.wait_until(secs(12.0), "T1 in deny range", |s| s.unit_view(t1).hp < 180);
+    s5.wait_until(12.s(), "T1 in deny range", |s| s.unit_view(t1).hp < 180);
     s5.hero(rad).stop().at(ARENA_WEST);
     let before: Vec<i32> = seats.iter().map(|&h| s5.player(h).gold()).collect();
     let mark = s5.checkpoint();
     s5.hero(denier).attack(t1);
-    s5.wait_gone_within(t1, secs(5.0));
+    s5.wait_gone_within(t1, 5.s());
     let delta: Vec<i32> = seats
         .iter()
         .enumerate()
@@ -529,13 +529,11 @@ fn barracks_melee_and_ranged_kill_bounties_match_742a() {
         let rpos = s.unit_view(rax).pos;
         s.create_creeps(striker, false, offset(rpos, -250, -250));
         s.hero(striker).at(offset(rpos, -300, -300));
-        s.wait_until(secs(1.0), "backdoor drops", |s| {
-            !has_backdoor(s, striker, rax)
-        });
+        s.wait_until(1.s(), "backdoor drops", |s| !has_backdoor(s, striker, rax));
         let before = [striker, ally, enemy].map(|h| s.player(h).gold());
         let mark = s.checkpoint();
         s.hero(striker).attack(rax);
-        s.wait_gone_within(rax, secs(15.0));
+        s.wait_gone_within(rax, 15.s());
         assert_eq!(
             [striker, ally, enemy].map(|h| s.player(h).gold() - before[h.index()]),
             [team_share + 100, team_share, 0]
@@ -567,7 +565,7 @@ fn tower_aggro_drops_out_of_reach_and_deaggro_cooldown_500u_trigger() {
     let rad_id = s.entity_of(dire, rad);
     wait_aggro(&mut s, dire, t1, rad_id);
     s.hero(rad).move_to(offset(tpos, -1400, -1400));
-    s.wait_until(secs(4.0), "tower drops hero", |s| {
+    s.wait_until(4.s(), "tower drops hero", |s| {
         s.aggro_target(dire, t1).is_none()
     });
     assert!(s.can_see(dire, rad));
@@ -602,25 +600,25 @@ fn tower_aggro_drops_out_of_reach_and_deaggro_cooldown_500u_trigger() {
     tap_siege(&mut s2);
     wait_aggro(&mut s2, dire, t1, siege_id);
 
-    s2.advance(secs(0.3));
+    s2.advance(0.3.s());
     s2.hero(rad).attack(dire);
     wait_aggro(&mut s2, dire, t1, rad_id);
     tap_siege(&mut s2);
-    s2.advance(ms(150));
+    s2.advance(150.ms());
     assert_eq!(s2.aggro_target(dire, t1), rad_id);
 
-    s2.advance(secs(2.6));
+    s2.advance(2.6.s());
     s2.hero(rad).at(offset(tpos, -650, 0));
     assert_eq!(s2.aggro_target(dire, t1), rad_id);
     tap_siege(&mut s2);
     wait_aggro(&mut s2, dire, t1, siege_id);
 
-    s2.advance(secs(3.1));
+    s2.advance(3.1.s());
     s2.hero(rad).attack(dire);
-    s2.advance(ms(200));
+    s2.advance(200.ms());
     assert_eq!(s2.aggro_target(dire, t1), siege_id);
     s2.hero(rad).at(offset(tpos, -450, 0));
-    s2.advance(secs(3.1));
+    s2.advance(3.1.s());
     s2.hero(rad).attack(dire);
     wait_aggro(&mut s2, dire, t1, rad_id);
 }
@@ -652,17 +650,17 @@ fn tower_aggro_same_tick_race_and_shadow_dance_immunity() {
         })
     };
     s.step_seat_orders(&[(hero_a, atk(creep_id)), (hero_b, atk(dire_id))]);
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert_eq!(s.aggro_target(dire, t1), b_id);
 
     s.hero(hero_b).stop();
-    s.advance(secs(3.1));
+    s.advance(3.1.s());
     s.hero(hero_a).attack(dire);
     wait_aggro(&mut s, dire, t1, a_id);
     s.hero(hero_b).cast(Ab::SHADOW_DANCE).until_cast();
     assert!(!s.can_see(dire, hero_b));
     s.hero(hero_b).attack(dire);
-    s.advance(ms(200));
+    s.advance(200.ms());
     assert_eq!(s.aggro_target(dire, t1), a_id);
 }
 
@@ -692,7 +690,7 @@ fn tower_aggro_priority_follows_live_742a_tiers() {
     );
     let p6 = s.courier(dire).expect("Dire courier");
     s.unit(p6).at(ARENA_EAST).hold();
-    s.advance(secs(3.2));
+    s.advance(3.2.s());
 
     s.hero(rad).at(offset(origin, 460, 80)).hold();
     s.unit(ally_creep).at(offset(origin, 380, 80)).hold();
@@ -744,7 +742,7 @@ fn backdoor_protection_tiers_damage_reduction_heal_rate_and_creep_linger() {
         .stop();
     let after_hit = s.unit_view(t2).hp;
     assert!(after_hit < s.unit_view(t2).max_hp);
-    s.advance(secs(1.0));
+    s.advance(1.s());
     let healed = s.unit_view(t2).hp - after_hit;
     assert!((85..=95).contains(&healed) || s.unit_view(t2).hp == s.unit_view(t2).max_hp);
 
@@ -784,7 +782,7 @@ fn backdoor_protection_tiers_damage_reduction_heal_rate_and_creep_linger() {
     };
 
     let (prot_hero, prot_illu) = (hit_rax(&mut s, true), hit_rax(&mut s, false));
-    s.wait_until(secs(6.0), "BD heals rax", |s| {
+    s.wait_until(6.s(), "BD heals rax", |s| {
         s.unit_view(rax).hp == s.unit_view(rax).max_hp
     });
 
@@ -797,7 +795,7 @@ fn backdoor_protection_tiers_damage_reduction_heal_rate_and_creep_linger() {
         .amounts()[0];
 
     s.create_creeps(dire, false, offset(rules::RADIANT_ANCIENT_POS, 600, 0));
-    s.wait_until(secs(1.0), "creep drops BD", |s| !has_backdoor(s, dire, rax));
+    s.wait_until(1.s(), "creep drops BD", |s| !has_backdoor(s, dire, rax));
 
     let (open_hero, open_illu) = (hit_rax(&mut s, true), hit_rax(&mut s, false));
     assert!((open_illu as f64 / open_hero as f64 - 0.132).abs() <= 0.04);
@@ -813,13 +811,13 @@ fn backdoor_protection_tiers_damage_reduction_heal_rate_and_creep_linger() {
         .amounts()[0];
     assert!((open_spell - 2 * held_spell).abs() <= 1);
     let hp_unprot = s.unit_view(rax).hp;
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert!(s.unit_view(rax).hp < s.unit_view(rax).max_hp && s.unit_view(rax).hp <= hp_unprot + 10);
 
     s.kill_creeps(CreepSide::Dire);
-    s.advance(secs(15.0));
+    s.advance(15.s());
     assert!(!has_backdoor(&s, dire, rax));
-    s.wait_until(secs(1.5), "BD re-arms", |s| has_backdoor(s, dire, rax));
+    s.wait_until(1.5.s(), "BD re-arms", |s| has_backdoor(s, dire, rax));
 }
 
 #[test]
@@ -837,7 +835,7 @@ fn t4_tower_armor_scales_with_standing_allied_barracks() {
     assert_eq!(s.unit_view(t4).armor, Fixed::from_int(45));
     let rax = s.require_unit(sven, |u| u.kind == Uk::Barracks && u.team == Team::Radiant);
     s.hero(sven).destroy(rax);
-    s.wait_until(secs(0.5), "T4 armor drops to 41", |s| {
+    s.wait_until(0.5.s(), "T4 armor drops to 41", |s| {
         s.unit_view(t4).armor == Fixed::from_int(41)
     });
 }

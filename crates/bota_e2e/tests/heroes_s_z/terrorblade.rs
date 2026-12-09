@@ -35,7 +35,7 @@ fn terrorblade_l1_stats_and_dark_unity_innate_distance_and_break() {
     // Moving illusion > 1200u away loses Dark Unity after aura linger.
     let tb_pos = s.view(hero).pos;
     s.unit(ill).at(east(tb_pos, 1800));
-    s.wait_for_effect_end(ill, Ef::DARK_UNITY, secs(1.5));
+    s.wait_for_effect_end(ill, Ef::DARK_UNITY, 1.5.s());
     let dmg_far = s.unit_view(ill).attack_damage_min;
     assert_eq!(dmg_near, dmg_far * 160 / 100);
 
@@ -43,7 +43,7 @@ fn terrorblade_l1_stats_and_dark_unity_innate_distance_and_break() {
     s.unit(ill).at(east(tb_pos, 100));
     s.wait_effect(ill, Ef::DARK_UNITY);
     assert_eq!(s.unit_view(ill).attack_damage_min, dmg_near);
-    s.break_passives(hero, secs(2.0));
+    s.break_passives(hero, 2.s());
     assert_eq!(s.unit_view(ill).attack_damage_min, dmg_far);
 }
 
@@ -67,7 +67,7 @@ fn reflection_spawns_invulnerable_illusion_slows_enemy_and_despawns_on_dispel() 
 
     // Basic dispelling Reflection slow on victim despawns the Reflection illusion.
     s.dispel(foe, false, false);
-    s.wait_until(secs(1.0), "Reflection illusion despawns", |s| {
+    s.wait_until(1.s(), "Reflection illusion despawns", |s| {
         s.view(hero).allied_illusions_of(Hero::PUDGE).count() == 0
     });
 }
@@ -126,7 +126,7 @@ fn terror_wave_scepter_expands_ring_fears_damages_and_grants_metamorphosis() {
     s.hero(hero)
         .cast(Ab::TERROR_WAVE)
         .until_effect(hero, Ef::METAMORPHOSIS);
-    s.wait_for_effect(foe, Ef::TERROR_WAVE_FEAR, secs(2.0));
+    s.wait_for_effect(foe, Ef::TERROR_WAVE_FEAR, 2.s());
     assert!(s.view(foe).hp < hp0 && s.view(foe).is_feared());
 }
 
@@ -170,7 +170,7 @@ fn sunder_swaps_health_in_both_directions_under_ice_blast() {
         // Hit hero with real Ice Blast frostbite (prevents normal healing, but NOT Sunder HP set).
         let hero_pos = s.view(hero).pos;
         s.hero(aa).cast_on(Ab::ICE_BLAST, hero_pos).until_cast();
-        s.advance(secs(0.4));
+        s.advance(0.4.s());
         s.hero(aa)
             .cast(Ab::ICE_BLAST_RELEASE)
             .until_effect(hero, Ef::ICE_BLAST);
@@ -208,10 +208,7 @@ fn sunder_refuses_debuff_immune_targets_before_windup() {
             .try_cast_on(Ab::SUNDER, Target::Unit(mark_id))
             .expect_rejected(RejectReason::WrongTargetKind);
         assert!(!s.view(hero).is_casting());
-        assert_eq!(
-            s.view(hero).ability_cooldown_remaining(Ab::SUNDER),
-            secs(0.0)
-        );
+        assert_eq!(s.view(hero).ability_cooldown_remaining(Ab::SUNDER), 0.s());
         assert_eq!(
             (s.view(hero).mana, s.view(hero).hp, s.view(mark).hp),
             (mana, own_hp, mark_hp)
@@ -237,7 +234,7 @@ fn terrorblade_talents_illusion_cap_and_reset_teardown() {
     s.hero(hero).cast(Ab::CONJURE_IMAGE).until_cast();
     assert_eq!(
         s.view(hero).ability_cooldown_remaining(Ab::CONJURE_IMAGE),
-        secs(16.0)
+        16.s()
     );
     s.hero(hero)
         .talent(TalentSlot(0))
@@ -246,23 +243,17 @@ fn terrorblade_talents_illusion_cap_and_reset_teardown() {
         .until_cast();
     assert_eq!(
         s.view(hero).ability_cooldown_remaining(Ab::CONJURE_IMAGE),
-        secs(14.0)
+        14.s()
     );
 
     s.hero(hero).cast_on(Ab::SUNDER, foe).until_cast();
-    assert_eq!(
-        s.view(hero).ability_cooldown_remaining(Ab::SUNDER),
-        secs(40.0)
-    );
+    assert_eq!(s.view(hero).ability_cooldown_remaining(Ab::SUNDER), 40.s());
     s.hero(hero)
         .talent(TalentSlot(7))
         .refresh()
         .cast_on(Ab::SUNDER, foe)
         .until_cast();
-    assert_eq!(
-        s.view(hero).ability_cooldown_remaining(Ab::SUNDER),
-        secs(10.0)
-    );
+    assert_eq!(s.view(hero).ability_cooldown_remaining(Ab::SUNDER), 10.s());
 
     // Conjure Image bounded cap (10): 11th cast evicts the oldest illusion.
     s.hero(hero)
@@ -274,7 +265,7 @@ fn terrorblade_talents_illusion_cap_and_reset_teardown() {
     let mut first_id = None;
     for i in 0..11 {
         s.hero(hero).refresh().cast(Ab::CONJURE_IMAGE).until_cast();
-        s.advance(ms(100));
+        s.advance(100.ms());
         let ids: Vec<_> = s
             .view(hero)
             .allied_illusions_of(Hero::TERRORBLADE)
@@ -358,7 +349,7 @@ fn reflection_has_no_player_authority_or_shared_vision_and_shows_only_its_own_sh
 fn reflection_activates_if_bkb_expires_before_its_own_slow() {
     let (mut s, [hero, foe]) = duel(me().level(7).learn(Ab::REFLECTION, 4), pudge_at(350));
     let speed = s.view(foe).move_speed;
-    s.hero(foe).spell_immune(secs(1.0));
+    s.hero(foe).spell_immune(1.s());
     let foe_pos = s.view(foe).pos;
     s.hero(hero)
         .cast_on(Ab::REFLECTION, foe_pos)
@@ -367,7 +358,7 @@ fn reflection_activates_if_bkb_expires_before_its_own_slow() {
     assert_eq!(s.view(foe).move_speed, speed);
 
     // Once debuff immunity ends, Reflection spawns its illusion and activates the 30% slow.
-    s.wait_until(secs(1.5), "BKB ends and Reflection activates", |s| {
+    s.wait_until(1.5.s(), "BKB ends and Reflection activates", |s| {
         !s.view(foe).is_debuff_immune()
             && s.view(hero).allied_illusions_of(Hero::PUDGE).count() == 1
     });
@@ -379,7 +370,7 @@ fn reflection_activates_if_bkb_expires_before_its_own_slow() {
     );
 
     s.dispel(foe, false, false);
-    s.wait_until(secs(1.0), "Reflection cleared on dispel", |s| {
+    s.wait_until(1.s(), "Reflection cleared on dispel", |s| {
         s.view(hero).allied_illusions_of(Hero::PUDGE).count() == 0
     });
 }
@@ -398,7 +389,7 @@ fn sunder_lotus_reflection_uses_the_original_talent_floor_through_linkens() {
     // Linken's blocked TB's cast while Lotus reflected Sunder with TB's talent floor (~10%).
     assert_eq!(s.view(foe).hp, foe_max);
     assert!((hero_max * 10 / 100..=hero_max * 15 / 100).contains(&s.view(hero).hp));
-    assert!(s.view(foe).item_cooldown(Item::LINKENS_SPHERE) > secs(0.0));
+    assert!(s.view(foe).item_cooldown(Item::LINKENS_SPHERE) > 0.s());
 }
 
 #[test]
@@ -423,7 +414,7 @@ fn metamorphosis_removes_zeal_and_terror_wave_preserves_remaining_form() {
 
     // Terror Wave during Metamorphosis preserves the longer remaining Metamorphosis duration.
     s.hero(hero).cast(Ab::TERROR_WAVE).until_cast();
-    assert!(s.view(hero).effect_remaining(Ef::METAMORPHOSIS).unwrap() > secs(45.0));
+    assert!(s.view(hero).effect_remaining(Ef::METAMORPHOSIS).unwrap() > 45.s());
     assert_eq!(s.view(hero).attack_range, Fixed::from_int(600));
 }
 
@@ -441,7 +432,7 @@ fn terror_wave_damages_a_creep_without_fearing_it() {
 fn conjure_image_is_identified_as_an_illusion_in_enemy_snapshots() {
     let (mut s, [hero, foe]) = duel(me().learn(Ab::CONJURE_IMAGE, 1), pudge_at(400));
     s.hero(hero).cast(Ab::CONJURE_IMAGE).until_cast();
-    s.wait_until(secs(1.0), "Conjure Image visible to Dire", |s| {
+    s.wait_until(1.s(), "Conjure Image visible to Dire", |s| {
         s.view_of(foe)
             .units()
             .any(|u| u.is_illusion && u.has_effect(Ef::ILLUSION))
@@ -460,14 +451,14 @@ fn reflection_keeps_other_casters_link_when_one_slow_is_removed() {
     s.hero(hero)
         .cast_on(Ab::REFLECTION, pos)
         .until_effect(foe, Ef::REFLECTION_SLOW);
-    s.advance(secs(1.0));
+    s.advance(1.s());
     s.hero(other).cast_on(Ab::REFLECTION, pos).until_cast();
-    s.wait_until(secs(1.0), "2 Reflection illusions", |s| {
+    s.wait_until(1.s(), "2 Reflection illusions", |s| {
         s.view(hero).allied_illusions_of(Hero::PUDGE).count() == 2
     });
 
     // When first caster's 5s Reflection expires, second caster's Reflection illusion stays alive.
-    s.advance(secs(4.2));
+    s.advance(4.2.s());
     assert_eq!(s.view(hero).allied_illusions_of(Hero::PUDGE).count(), 1);
     s.expect_effect(foe, Ef::REFLECTION_SLOW);
 }
@@ -480,7 +471,7 @@ fn demon_zeal_reaches_a_conjure_image_made_after_the_cast() {
             .at_game_time(905)
             .build();
     s.hero(tb).buy("item_aghanims_shard");
-    s.wait_until(secs(1.0), "Shard grants Demon Zeal", |s| {
+    s.wait_until(1.s(), "Shard grants Demon Zeal", |s| {
         s.view(tb).try_ability(Ab::DEMON_ZEAL).is_some()
     });
     s.hero(tb)
@@ -503,7 +494,7 @@ fn enemy_terrorblade_seat_hero_handle_with_a_conjure_image_matches_live_and_team
         .face_toward(axe)
         .cast(Ab::CONJURE_IMAGE)
         .until_cast();
-    s.wait_until(secs(1.0), "Axe sees 2 Terrorblades", |s| {
+    s.wait_until(1.s(), "Axe sees 2 Terrorblades", |s| {
         s.view_of(axe).units_of_hero(Hero::TERRORBLADE).count() == 2
     });
     assert!(s.view_of(axe).seat_player(tb).unwrap().unit.is_none());
@@ -523,7 +514,7 @@ fn terrorblade_dark_unity_break_and_spirit_bear_reflection_sunder() {
     s.wait_effect(ill, Ef::DARK_UNITY);
     s.hero(pa).cast(Ab::FAN_OF_KNIVES).until_cast();
     s.wait_status(tb, Sf::BROKEN);
-    s.wait_for_effect_end(ill, Ef::DARK_UNITY, secs(1.5));
+    s.wait_for_effect_end(ill, Ef::DARK_UNITY, 1.5.s());
 
     // 2. Reflection and Sunder affect Lone Druid's Spirit Bear as a hero.
     let (mut s2, [tb2, ld]) = arena_of([
@@ -545,7 +536,7 @@ fn terrorblade_dark_unity_break_and_spirit_bear_reflection_sunder() {
         .set_pools(20, 100)
         .cast_on(Ab::SUNDER, bear)
         .until_cast();
-    s2.wait_until(secs(0.5), "Sunder swaps HP with Spirit Bear", |s| {
+    s2.wait_until(0.5.s(), "Sunder swaps HP with Spirit Bear", |s| {
         s.view(tb2).hp * 100 / s.view(tb2).max_hp > 50
     });
 }

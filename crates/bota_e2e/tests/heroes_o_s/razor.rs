@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use bota_core::NeutralKind;
 use bota_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, StatusFlags, Team};
-use bota_testkit::{Seat, TestServer, assert_fixed_near, ms, secs};
+use bota_testkit::{DurationExt, Seat, TestServer, assert_fixed_near};
 
 use super::{
     HOME, RIVER, arena, assert_dmg_by, assert_no_dmg_by, dmg_by, fx, home_at, home_dx,
@@ -27,7 +27,7 @@ fn razor_base_stats_innate_unstable_current_break_and_generic_talents() {
 
     // Level 20: +20% MS from Unstable Current -> 280 * 1.20 = 336.
     s.hero(razor).level(20).max_abilities();
-    s.advance(ms(50));
+    s.advance(50.ms());
     assert_eq!(s.view(razor).move_speed, fx(336));
 
     // Break suspends Unstable Current -> back to 280 MS, then restores.
@@ -41,7 +41,7 @@ fn razor_base_stats_innate_unstable_current_break_and_generic_talents() {
     s.hero(razor)
         .talent("special_bonus_armor_4")
         .talent("special_bonus_strength_12");
-    s.advance(ms(50));
+    s.advance(50.ms());
     assert_eq!(s.view(razor).armor, armor0 + fx(4));
     assert_eq!(s.view(razor).attributes.strength, str0 + fx(12));
 }
@@ -58,13 +58,13 @@ fn razor_plasma_field_double_hit_distance_scaling_dispel_immunity_and_talents() 
             .learn(Ab::APHOTIC_SHIELD, 1),
     ]);
     for seat in [razor, far, near, ally_dispeller] {
-        s.hero(seat).root_self(secs(15.0));
+        s.hero(seat).root_self(15.s());
     }
     let (near_hp0, far_hp0) = (s.view(near).hp, s.view(far).hp);
 
     // Outward pass (~1.27s): far takes more damage than near; slow is basic dispellable.
     let _ = s.hero(razor).cast(Ab::PLASMA_FIELD);
-    s.wait_until(secs(1.6), "far hit on outward pass", |s| {
+    s.wait_until(1.6.s(), "far hit on outward pass", |s| {
         s.view(far).hp < far_hp0 && s.view(far).has_effect(Ef::PLASMA_FIELD_SLOW)
     });
     let (near_mid, far_mid) = (s.view(near).hp, s.view(far).hp);
@@ -73,21 +73,21 @@ fn razor_plasma_field_double_hit_distance_scaling_dispel_immunity_and_talents() 
     s.hero(ally_dispeller)
         .cast_on(Ab::APHOTIC_SHIELD, far)
         .until_cast();
-    s.advance(ms(50));
+    s.advance(50.ms());
     s.expect_no_effect(far, Ef::PLASMA_FIELD_SLOW);
 
     // Inward pass hits both enemies a second time.
-    assert_dmg_by(&mut s, far, far, Ab::PLASMA_FIELD, |s| s.advance(secs(1.6)));
+    assert_dmg_by(&mut s, far, far, Ab::PLASMA_FIELD, |s| s.advance(1.6.s()));
     assert!(s.view(near).hp < near_mid);
 
     // Under 7.42 Debuff Immunity (BKB): magical damage reduced (+60% MR), slow suppressed.
     s.hero(razor).refresh_hero(true, true);
     s.hero(far).use_item("item_black_king_bar").until_cast();
-    s.advance(ms(50));
+    s.advance(50.ms());
     let (immune_hp, immune_ms) = (s.view(far).hp, s.view(far).move_speed);
     let bkb_hits = dmg_by(&mut s, far, far, Ab::PLASMA_FIELD, |s| {
         let _ = s.hero(razor).cast(Ab::PLASMA_FIELD);
-        s.advance(secs(2.8));
+        s.advance(2.8.s());
     });
     assert!(bkb_hits > 0 && s.view(far).hp < immune_hp && bkb_hits < far_dmg1 * 2);
     assert_eq!(s.view(far).move_speed, immune_ms);
@@ -101,11 +101,11 @@ fn razor_plasma_field_double_hit_distance_scaling_dispel_immunity_and_talents() 
             .talent("special_bonus_unique_razor_plasmafield_second_ring"),
         pudge(650).level(25),
     ]);
-    s2.hero(r2).root_self(secs(10.0));
-    s2.hero(f2).root_self(secs(10.0));
+    s2.hero(r2).root_self(10.s());
+    s2.hero(f2).root_self(10.s());
     let total_two_rings = dmg_by(&mut s2, f2, f2, Ab::PLASMA_FIELD, |s| {
         let _ = s.hero(r2).cast(Ab::PLASMA_FIELD);
-        s.advance(secs(3.5));
+        s.advance(3.5.s());
     });
     assert!(total_two_rings > far_dmg1 * 3);
     s2.expect_effect(f2, Ef::PLASMA_FIELD_SLOW);
@@ -121,14 +121,14 @@ fn razor_plasma_field_ring_width_and_round_trip() {
         pudge(960).level(15),
     ]);
     for seat in [razor, edge, close, oor] {
-        s.hero(seat).root_self(secs(10.0));
+        s.hero(seat).root_self(10.s());
     }
     let (edge_hp0, oor_hp0) = (s.view(edge).hp, s.view(oor).hp);
     let m0 = s.checkpoint();
     let _ = s.hero(razor).cast(Ab::PLASMA_FIELD);
-    s.advance(secs(1.15));
+    s.advance(1.15.s());
     assert!(s.view(edge).hp >= edge_hp0);
-    s.advance(ms(300));
+    s.advance(300.ms());
     assert_eq!(
         s.events_for(edge)
             .since(m0)
@@ -138,9 +138,9 @@ fn razor_plasma_field_ring_width_and_round_trip() {
         2
     );
     assert!(s.view(oor).hp >= oor_hp0);
-    s.advance(ms(700));
+    s.advance(700.ms());
     let close_mid = s.view(close).hp;
-    s.advance(ms(600));
+    s.advance(600.ms());
     assert!(s.view(close).hp < close_mid);
 }
 
@@ -154,7 +154,7 @@ fn razor_eye_of_the_storm_includes_victim_hull_reach() {
     ]);
     let (hp_edge, hp_far) = (s.view(edge).hp, s.view(far).hp);
     let _ = s.hero(razor).cast(Ab::EYE_OF_THE_STORM);
-    s.advance(ms(600));
+    s.advance(600.ms());
     assert!(s.view(edge).hp < hp_edge && s.view(far).hp >= hp_far);
 }
 
@@ -173,7 +173,7 @@ fn razor_static_link_drain_linger_break_immunity_talents_and_move_attack() {
             .learn(Ab::APHOTIC_SHIELD, 1)
             .disarmed(),
     ]);
-    s.hero(foe).root_self(secs(25.0));
+    s.hero(foe).root_self(25.s());
 
     let (r_dmg0, r_as0, f_dmg0) = (
         s.view(razor).attack_damage,
@@ -181,7 +181,7 @@ fn razor_static_link_drain_linger_break_immunity_talents_and_move_attack() {
         s.view(foe).attack_damage,
     );
     s.hero(razor).cast_on(Ab::STATIC_LINK, foe).until_cast();
-    s.advance(secs(2.2));
+    s.advance(2.2.s());
     s.expect_effect(razor, Ef::STATIC_LINK_BUFF);
     s.expect_effect(foe, Ef::STATIC_LINK_DEBUFF);
     assert_eq!(
@@ -197,17 +197,17 @@ fn razor_static_link_drain_linger_break_immunity_talents_and_move_attack() {
     s.hero(abaddon)
         .cast_on(Ab::APHOTIC_SHIELD, foe)
         .until_cast();
-    s.advance(ms(50));
+    s.advance(50.ms());
     s.expect_effect(foe, Ef::STATIC_LINK_DEBUFF);
     s.hero(foe).use_item("item_black_king_bar").until_cast();
-    s.advance(ms(50));
+    s.advance(50.ms());
     s.expect_effect(foe, Ef::STATIC_LINK_DEBUFF);
 
     // Move while attacking linked target.
     let start_pos = s.view(razor).pos;
     s.measure(foe, |s| {
         s.hero(razor).move_to(home_at(0, 400));
-        s.advance(secs(1.0));
+        s.advance(1.s());
     })
     .damaged(foe)
     .assert_any();
@@ -217,11 +217,11 @@ fn razor_static_link_drain_linger_break_immunity_talents_and_move_attack() {
     let stolen = s.view(razor).attack_damage - r_dmg0;
     assert!(stolen >= 60);
     s.hero(foe).at(home_dx(1600));
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert_eq!(s.view(razor).attack_damage, r_dmg0 + stolen);
-    s.advance(secs(16.5));
+    s.advance(16.5.s());
     s.expect_effect(razor, Ef::STATIC_LINK_BUFF);
-    s.advance(secs(2.0));
+    s.advance(2.s());
     s.expect_no_effect(razor, Ef::STATIC_LINK_BUFF);
     assert_eq!(s.view(razor).attack_damage, r_dmg0);
 }
@@ -238,11 +238,11 @@ fn razor_storm_surge_spell_target_attack_proc_break_l20_and_shard_in_storm() {
             .level(10)
             .learn(Ab::STORM_BOLT, 1),
     ]);
-    s.hero(sven).disarm_self(secs(3.0));
+    s.hero(sven).disarm_self(3.s());
     let creeps: Vec<_> = (0..4)
         .map(|i| {
             let c = s.spawn_demo_neutral_at(razor, NeutralKind::Kobold, home_at(200 + i * 40, 80));
-            s.hero(razor).stun(c, secs(30.0));
+            s.hero(razor).stun(c, 30.s());
             c
         })
         .collect();
@@ -261,12 +261,12 @@ fn razor_storm_surge_spell_target_attack_proc_break_l20_and_shard_in_storm() {
     );
 
     // Break disables Storm Surge on enemy attacks.
-    s.advance(secs(3.2));
+    s.advance(3.2.s());
     s.hero(sven).at(home_dx(120));
     s.apply_pure_break(razor);
     assert_no_dmg_by(&mut s, sven, sven, Ab::STORM_SURGE, |s| {
         let _ = s.hero(sven).attack(razor);
-        s.advance(secs(2.0));
+        s.advance(2.s());
     });
 
     // L20 talent + Shard during Eye of the Storm hits ALL enemies inside storm radius.
@@ -278,7 +278,7 @@ fn razor_storm_surge_spell_target_attack_proc_break_l20_and_shard_in_storm() {
         .cast(Ab::EYE_OF_THE_STORM);
     let _ = s.hero(sven).attack(razor);
     s.wait_until(
-        secs(10.0),
+        10.s(),
         "Shard Storm Surge during Eye of the Storm strikes all creeps",
         |s| {
             creeps.iter().all(|&c| {
@@ -298,22 +298,22 @@ fn razor_eye_of_the_storm_timing_armor_and_static_link_priority() {
         pudge(300).level(15),
     ]);
     let low = s.spawn_demo_neutral_at(razor, NeutralKind::Kobold, home_dx(200));
-    s.hero(razor).stun(low, secs(10.0));
+    s.hero(razor).stun(low, 10.s());
     let (arm0, hp0) = (s.unit_view(low).armor, s.unit_view(low).hp);
 
     // 0 damage at t=0, no strike before 0.5s, first strike at 0.5s reduces armor by 1 on lowest-HP unit.
     let _ = s.hero(razor).cast(Ab::EYE_OF_THE_STORM);
     assert_eq!((s.unit_view(low).armor, s.unit_view(low).hp), (arm0, hp0));
-    s.advance(ms(400));
+    s.advance(400.ms());
     assert_eq!(s.unit_view(low).armor, arm0);
-    s.advance(ms(160));
+    s.advance(160.ms());
     assert_eq!(s.unit_view(low).armor, arm0 - fx(1));
     assert!(s.unit_view(low).hp < hp0);
 
     // Static Link prioritizes linked hero over lower-HP creep.
     let hero_arm0 = s.view(foe).armor;
     s.hero(razor).cast_on(Ab::STATIC_LINK, foe).until_cast();
-    s.advance(ms(600));
+    s.advance(600.ms());
     assert!(s.view(foe).armor < hero_arm0);
 }
 
@@ -331,11 +331,11 @@ fn razor_eye_of_the_storm_l20_scepter_buildings_and_stacking() {
     let tpos = s.unit_view(tower).pos;
     s.hero(razor).at(tpos + pt(-250, 0)).invulnerable(true);
     s.hero(foe).at(tpos + pt(-250, 200));
-    s.advance(ms(100));
+    s.advance(100.ms());
     let (t_hp0, h_hp0) = (s.unit_view(tower).hp, s.view(foe).hp);
     let _ = s.hero(razor).cast(Ab::EYE_OF_THE_STORM);
     assert_eq!(s.unit_view(tower).hp, t_hp0);
-    s.advance(ms(450));
+    s.advance(450.ms());
     assert!(s.unit_view(tower).hp < t_hp0 && s.view(foe).hp < h_hp0);
 
     // Stacking a second Eye of the Storm doubles strike rate.
@@ -344,7 +344,7 @@ fn razor_eye_of_the_storm_l20_scepter_buildings_and_stacking() {
         .refresh_hero(true, true)
         .cast(Ab::EYE_OF_THE_STORM);
     let hits = s
-        .measure(foe, |s| s.advance(ms(500)))
+        .measure(foe, |s| s.advance(500.ms()))
         .damaged(foe)
         .by(Ab::EYE_OF_THE_STORM)
         .count();
@@ -363,12 +363,12 @@ fn razor_storm_surge_prioritizes_a_second_hero_over_nearer_creeps() {
     .build();
     let (_, camp_pos) = s.spawn_camp_neutral(razor, NeutralKind::Tadpole);
     let rpos = camp_pos + pt(-290, 0);
-    s.hero(razor).at(rpos).root_self(secs(10.0));
-    s.hero(lion).at(rpos + pt(-525, 0)).root_self(secs(10.0));
-    s.hero(sven).at(rpos + pt(-435, -250)).root_self(secs(10.0));
+    s.hero(razor).at(rpos).root_self(10.s());
+    s.hero(lion).at(rpos + pt(-525, 0)).root_self(10.s());
+    s.hero(sven).at(rpos + pt(-435, -250)).root_self(10.s());
     let mark = s.checkpoint();
     s.hero(lion).cast_on(Ab::HEX, razor).until_cast();
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert!(s.ability_damage_since(lion, mark, Ab::STORM_SURGE, lion) > 0);
     assert!(s.ability_damage_since(sven, mark, Ab::STORM_SURGE, sven) > 0);
 }
@@ -384,17 +384,17 @@ fn refresher_shard_cannot_let_razor_relink_a_hero_he_is_still_draining() {
     s.hero(razor)
         .cast_on(Ab::STATIC_LINK, axe)
         .until_effect(axe, Ef::STATIC_LINK_DEBUFF);
-    s.advance(secs(1.0));
+    s.advance(1.s());
     s.hero(razor)
         .use_item(ItemId::REFRESHER_SHARD)
-        .until_cast_within(secs(1.0));
+        .until_cast_within(1.s());
     assert_eq!(
         s.view(razor).ability_cooldown_remaining(Ab::STATIC_LINK),
         Duration::ZERO
     );
     s.measure(razor, |s| {
         let _ = s.hero(razor).try_cast_on(Ab::STATIC_LINK, axe);
-        s.advance(secs(0.67));
+        s.advance(0.67.s());
     })
     .casts()
     .by_seat(razor)
@@ -420,7 +420,7 @@ fn razor_eye_of_the_storm_armor_reduction_pierces_debuff_immunity() {
     s.hero(axe).use_item("item_black_king_bar").until_cast();
     s.expect_status(axe, StatusFlags::MAGIC_IMMUNE);
     s.hero(razor).cast(Ab::EYE_OF_THE_STORM).until_cast();
-    s.advance(secs(2.0)); // 4 strikes at 0.5s interval while BKB stays active
+    s.advance(2.s()); // 4 strikes at 0.5s interval while BKB stays active
     s.expect_status(axe, StatusFlags::MAGIC_IMMUNE);
     assert_fixed_near(
         armor0 - s.view(axe).armor,

@@ -5,8 +5,8 @@ use bota_proto::{
     StatusFlags, TalentSlot, Team, UnitKind, Vec2,
 };
 use bota_testkit::{
-    ARENA_WEST, Seat, SeatHandle, TestServer, UnitHandle, arena_east, arena_offset,
-    assert_duration_approx, ms, secs,
+    ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, UnitHandle, arena_east, arena_offset,
+    assert_duration_approx,
 };
 
 fn et_duel(lvl: u8, skills: &[(Ab, u8)], foe: HeroId, dx: i32) -> (TestServer, [SeatHandle; 2]) {
@@ -64,7 +64,7 @@ fn elder_titan_l1_stats_momentum_innate_break_and_l25l_as() {
         s.view(et).armor > armor_no_boots,
         "Momentum grants bonus armor from bonus MS"
     );
-    s.hero(et).break_passives(secs(1.0));
+    s.hero(et).break_passives(1.s());
     s.expect_status(et, StatusFlags::BROKEN);
     assert_eq!(s.view(et).armor, armor_no_boots);
     s.wait_status_end(et, StatusFlags::BROKEN);
@@ -121,13 +121,13 @@ fn elder_titan_echo_stomp_dual_damage_sleep_wake_and_shard_teleport() {
     // Shard reduces Echo Stomp L4 CD by 2s (11s -> 9s) & teleports ET to Astral Spirit.
     let cd = s.view(et).ability_cooldown_remaining(Ab::ECHO_STOMP);
     assert!(
-        cd >= secs(7.3) && cd <= secs(9.0),
+        cd >= 7.3.s() && cd <= 9.s(),
         "expected Shard 9s CD, got {cd:?}"
     );
     assert!(s.view(et).pos.x > ARENA_WEST.x + Fixed::from_int(500));
 
     // After initial 0.2s stun, small hero damage (< 460 wake limit) keeps sleep; Dagon 5 wakes.
-    s.advance(ms(350));
+    s.advance(350.ms());
     s.hero(et)
         .item(ItemId::DAGON_5)
         .attack(far_foe)
@@ -239,8 +239,8 @@ fn elder_titan_earth_splitter_delay_pull_slow_bkb_pierce_and_teardown() {
     // L25R -60s CD: 90s -> 30s.
     assert_duration_approx(
         s.view(et).ability_cooldown_remaining(Ab::EARTH_SPLITTER),
-        secs(30.0),
-        ms(150),
+        30.s(),
+        150.ms(),
         "L25R Earth Splitter CD must be 30s",
     );
 
@@ -261,7 +261,7 @@ fn elder_titan_earth_splitter_delay_pull_slow_bkb_pierce_and_teardown() {
         .until_cast()
         .reset_hero();
     let mark_post = s.checkpoint();
-    s.advance(secs(3.5));
+    s.advance(3.5.s());
     s.expect_no_damage(et, mark_post, foe);
 }
 
@@ -278,9 +278,9 @@ fn natural_order_keeps_the_deployed_spirits_aura_during_break() {
         .until_effect(foe, Ef::NATURAL_ORDER_MAGIC_RESIST);
 
     // Break ET: deployed Spirit keeps stripping foe's MR while ET's armor aura is suppressed.
-    s.hero(et).break_passives(secs(2.0));
+    s.hero(et).break_passives(2.s());
     s.expect_status(et, StatusFlags::BROKEN);
-    s.advance(ms(500));
+    s.advance(500.ms());
     s.expect_effect(foe, Ef::NATURAL_ORDER_MAGIC_RESIST);
     assert_eq!(s.view(foe).magic_resist, Fixed::ZERO);
     s.expect_no_effect(foe, Ef::NATURAL_ORDER_ARMOR);
@@ -409,7 +409,7 @@ fn elder_titan_shard_echo_stomp_does_not_swap_while_frostbitten() {
         HeroId::CRYSTAL_MAIDEN,
         250,
     );
-    s.hero(et).shard().disarm_self(secs(20.0));
+    s.hero(et).shard().disarm_self(20.s());
     s.hero(cm).level(7).learn(Ab::FROSTBITE, 4);
 
     s.hero(et)
@@ -435,7 +435,7 @@ fn elder_titan_echo_stomp_spirit_damage_and_sleep_match_742a() {
             s.hero(et)
                 .cast(Ab::ECHO_STOMP)
                 .until_effect(axe, Ef::ECHO_STOMP_SLEEP);
-            s.advance(ms(100));
+            s.advance(100.ms());
         })
         .damaged(axe)
         .by_ability(Ab::ECHO_STOMP)
@@ -443,7 +443,7 @@ fn elder_titan_echo_stomp_spirit_damage_and_sleep_match_742a() {
         .total();
     assert_eq!(
         s.view(axe).effect_duration(Ef::ECHO_STOMP_SLEEP),
-        Some(secs(4.4))
+        Some(4.4.s())
     );
     let expected = 200 * (Fixed::ONE.raw - mr.raw) / Fixed::ONE.raw;
     assert!(

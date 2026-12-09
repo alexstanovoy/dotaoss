@@ -5,7 +5,7 @@ use bota_proto::{
     StatusFlags, Target, Team, UnitKind,
 };
 use bota_testkit::{
-    ARENA_EAST, ARENA_WEST, Seat, TestServer, arena_east, assert_duration_approx, item, ms, secs,
+    ARENA_EAST, ARENA_WEST, DurationExt, Seat, TestServer, arena_east, assert_duration_approx, item,
 };
 
 use crate::{
@@ -69,9 +69,9 @@ fn nether_blast_delay_bkb_structures_talents_and_edda_fifth_rank() {
     s.hero(pugna)
         .cast_on(Ab::NETHER_BLAST, arena_east(350))
         .until_cast();
-    s.advance(ms(300));
+    s.advance(300.ms());
     s.events_for(pugna).since(m1).damaged(foe).assert_none();
-    s.wait_for_damage_on(pugna, foe, secs(1.0));
+    s.wait_for_damage_on(pugna, foe, 1.s());
     let dmg = s
         .events_for(pugna)
         .since(m1)
@@ -88,7 +88,7 @@ fn nether_blast_delay_bkb_structures_talents_and_edda_fifth_rank() {
             s.hero(pugna)
                 .cast_on(Ab::NETHER_BLAST, arena_east(350))
                 .until_cast();
-            s.wait_for_damage_on(pugna, foe, secs(1.2));
+            s.wait_for_damage_on(pugna, foe, 1.2.s());
         }) > 0
     );
 
@@ -100,7 +100,7 @@ fn nether_blast_delay_bkb_structures_talents_and_edda_fifth_rank() {
         .refresh()
         .cast_on(Ab::NETHER_BLAST, t_pos)
         .until_cast();
-    s.advance(secs(1.1));
+    s.advance(1.1.s());
     assert!(t_hp0 - s.unit_view(tower).hp >= 150);
 
     // L10R reduces CD 5s -> 4s; Eldwurm's Edda raises rank 4 -> 5.
@@ -119,11 +119,11 @@ fn nether_blast_delay_bkb_structures_talents_and_edda_fifth_rank() {
             .until_cast();
         assert_duration_approx(
             s.view(pugna).ability_cooldown_remaining(Ab::NETHER_BLAST),
-            secs(4.0),
-            ms(150),
+            4.s(),
+            150.ms(),
             "L10R Nether Blast CD (4s)",
         );
-        s.wait_for_damage_on(pugna, foe, secs(1.2));
+        s.wait_for_damage_on(pugna, foe, 1.2.s());
     });
     assert!(edda_dmg > dmg);
 }
@@ -181,7 +181,7 @@ fn decrepify_enemy_ally_bkb_ward_and_linkens() {
     assert!(s.unit_view(ward).has_effect(Ef::PUGNA_DECREPIFY_ALLY));
 
     // 4. Enemy Decrepify cast during short Debuff Immunity activates when immunity ends.
-    s.hero(foe).spell_immune(ms(400));
+    s.hero(foe).spell_immune(400.ms());
     s.hero(pugna)
         .refresh_hero(true, true)
         .cast_on(Ab::DECREPIFY, foe)
@@ -201,10 +201,10 @@ fn nether_ward_shard_range_zap_and_replacement() {
             .level(7)
             .learn(Ab::EARTH_SPIKE, 4),
     ]);
-    s.hero(pugna).root_self(secs(15.0));
+    s.hero(pugna).root_self(15.s());
 
     let _ = s.hero(pugna).cast_on(Ab::NETHER_WARD, arena_east(300));
-    s.advance(ms(400));
+    s.advance(400.ms());
     assert!(
         s.find_unit(pugna, |u| u.kind == UnitKind::WardCombat
             && u.team == pugna.team())
@@ -286,7 +286,7 @@ fn life_drain_oblivion_savant_shard_refract_scepter_and_reset() {
         .use_item_on(ItemId::CLARITY, pugna)
         .until_cast();
     assert!(s.view(pugna).is_channeling());
-    s.advance(secs(1.5));
+    s.advance(1.5.s());
     assert!(s.view(foe).hp < foe_hp0 - 300 && s.view(pugna).hp > pugna_hp0);
 
     s.hero(pugna)
@@ -306,7 +306,7 @@ fn life_drain_oblivion_savant_shard_refract_scepter_and_reset() {
     assert!(
         dmg_by(&mut s, pugna, foe, Ab::LIFE_DRAIN, |s| {
             s.hero(pugna).cast_on(Ab::LIFE_DRAIN, ward).until_cast();
-            s.advance(secs(1.2));
+            s.advance(1.2.s());
         }) >= 100
     );
 
@@ -317,7 +317,7 @@ fn life_drain_oblivion_savant_shard_refract_scepter_and_reset() {
         .refresh()
         .cast_on(Ab::NETHER_BLAST, arena_east(400))
         .until_cast();
-    s.advance(ms(350));
+    s.advance(350.ms());
     s.hero(pugna)
         .cast_on(Ab::NETHER_BLAST, arena_east(400))
         .until_cast();
@@ -343,13 +343,13 @@ fn pugna_life_drain_on_full_hp_ally_does_not_restore_mana_or_self_damage() {
     let (pugna_hp0, ally_mana0) = (s.view(pugna).hp, s.view(axe).mana);
     assert_no_dmg_by(&mut s, pugna, pugna, Ab::LIFE_DRAIN, |s| {
         s.hero(pugna).cast_on(Ab::LIFE_DRAIN, axe).until_cast();
-        s.advance(secs(1.5));
+        s.advance(1.5.s());
     });
     assert!(s.view(pugna).hp >= pugna_hp0 && s.view(axe).mana - ally_mana0 <= 15);
 
     s.hero(axe).set_pools(40, 0);
     let ally_hp_low = s.view(axe).hp;
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
     assert!(s.view(axe).hp > ally_hp_low + 50);
 }
 
@@ -363,14 +363,14 @@ fn life_drain_drains_strong_illusion_without_popping() {
             .learn(Ab::PHANTASM, 1),
     ]);
     s.hero(ck).cast(Ab::PHANTASM).until_cast();
-    s.advance(secs(0.7));
+    s.advance(0.7.s());
     let ill = s.require_unit(ck, |u| u.is_illusion);
     s.unit(ill).stop();
     s.hero(ck).stop();
     s.hero(pugna).set_pools(50, 100);
     let (p_hp0, ill_hp0) = (s.view(pugna).hp, s.unit_view(ill).hp);
     s.hero(pugna).cast_on(Ab::LIFE_DRAIN, ill).until_cast();
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert!(s.try_unit_view(ill).is_some_and(|u| u.hp < ill_hp0) && s.view(pugna).hp > p_hp0 + 30);
 }
 
@@ -385,7 +385,7 @@ fn pugna_nether_ward_zaps_battery_assault_but_allows_pavise() {
         Seat::dire(HeroId::SVEN).offset(550, 150),
     ]);
     let _ = s.hero(pugna).cast_on(Ab::NETHER_WARD, arena_east(110));
-    s.wait_until(secs(1.0), "Nether Ward stands", |s| {
+    s.wait_until(1.s(), "Nether Ward stands", |s| {
         s.view_of(pugna)
             .units()
             .any(|u| u.has_effect(Ef::PUGNA_NETHER_WARD))
@@ -397,7 +397,7 @@ fn pugna_nether_ward_zaps_battery_assault_but_allows_pavise() {
     });
     let mark = s.checkpoint();
     let _ = s.hero(cw).cast(Ab::BATTERY_ASSAULT);
-    s.wait_until(secs(1.0), "Nether Ward zaps Clockwerk", |s| {
+    s.wait_until(1.s(), "Nether Ward zaps Clockwerk", |s| {
         s.events_for(cw)
             .since(mark)
             .damaged(cw)
@@ -416,7 +416,7 @@ fn pugna_scepter_life_drain_keeps_both_enemy_links_active() {
         Seat::dire(HeroId::SVEN).offset(310, 150),
     ]);
     let _ = s.hero(pugna).cast_on(Ab::LIFE_DRAIN, axe);
-    s.wait_until(secs(1.0), "first Life Drain ticks on Axe", |s| {
+    s.wait_until(1.s(), "first Life Drain ticks on Axe", |s| {
         s.events_for(axe)
             .damaged(axe)
             .by(Ab::LIFE_DRAIN)
@@ -425,7 +425,7 @@ fn pugna_scepter_life_drain_keeps_both_enemy_links_active() {
     });
     let mark = s.checkpoint();
     let _ = s.hero(pugna).cast_on(Ab::LIFE_DRAIN, sven);
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert!(
         s.events_for(axe)
             .since(mark)
@@ -458,7 +458,7 @@ fn pugna_life_drain_does_not_instantly_destroy_enemy_illusion() {
     let ill = s.spawn_manta_illusions(axe)[0];
     let hp_before = s.unit_view(ill).hp;
     s.hero(pugna).cast_on(Ab::LIFE_DRAIN, ill).until_cast();
-    s.advance(secs(1.2));
+    s.advance(1.2.s());
     assert!(
         s.try_unit_view(ill)
             .is_some_and(|u| u.hp > 0 && u.hp < hp_before)
@@ -482,13 +482,13 @@ fn pugna_oblivion_savant_allows_blink_during_town_portal_scroll_without_cancelli
         slot: ItemSlot::TOWN_PORTAL,
         target: Target::Pos(tower_pos),
     });
-    s.wait_until(secs(1.0), "TP active", |s| {
+    s.wait_until(1.s(), "TP active", |s| {
         !s.view_of(pugna).teleports.is_empty()
     });
     s.hero(pugna)
         .use_item_on(ItemId::BLINK_DAGGER, ARENA_WEST + pt(0, 400))
         .until_cast();
-    s.advance(ms(170));
+    s.advance(170.ms());
     assert!(!s.view_of(pugna).teleports.is_empty());
 }
 
@@ -511,7 +511,7 @@ fn pugna_decrepify_on_debuff_immune_ally_does_not_disarm_them() {
         .until_cast();
     s.wait_status(axe, StatusFlags::MAGIC_IMMUNE);
     s.hero(pugna).cast_on(Ab::DECREPIFY, axe).until_cast();
-    s.advance(secs(0.35));
+    s.advance(0.35.s());
     s.expect_no_status(axe, StatusFlags::ETHEREAL);
     assert!(!s.view(axe).is_disarmed());
 }
@@ -540,7 +540,7 @@ fn pugna_nether_ward_kills_caster_before_spell_effect_fires() {
             s.hero(lina)
                 .cast_on(Ab::LAGUNA_BLADE, sven)
                 .until_death_of(lina);
-            s.advance(secs(0.5));
+            s.advance(0.5.s());
         }) > 0
     );
     assert!(!s.is_alive(lina) && s.view(sven).hp == ally_hp_before);

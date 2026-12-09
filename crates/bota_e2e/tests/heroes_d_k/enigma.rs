@@ -4,7 +4,9 @@ use bota_proto::{
     AbilityId as Ab, ControlKind, EffectId as Ef, EventKind, Fixed, HeroId, Inflictor, ItemId,
     ModifierSpec, StatusFlags, TalentSlot, Team, UnitKind, Vec2,
 };
-use bota_testkit::{ARENA_WEST, Seat, SeatHandle, TestServer, arena_east, arena_offset, ms, secs};
+use bota_testkit::{
+    ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, arena_offset,
+};
 
 fn enigma_duel(
     lvl: u8,
@@ -47,12 +49,12 @@ fn enigma_malefice_procs_bkb_shard_and_l25() {
             .amounts()
     };
     assert_eq!(hits(&s, mark), vec![73]);
-    s.advance(secs(4.3));
+    s.advance(4.3.s());
     assert_eq!(hits(&s, mark), vec![73, 73, 73]);
 
     // Shard + L25R + BKB: deals 30 Magical through BKB MR without stunning, spawns Eidolon on proc.
     s.hero(enigma).shard().talent(TalentSlot(7)).refresh();
-    s.hero(foe).spell_immune(secs(8.0));
+    s.hero(foe).spell_immune(8.s());
     let mark_bkb = s.checkpoint();
     s.hero(enigma)
         .cast_on(Ab::MALEFICE, foe)
@@ -68,7 +70,7 @@ fn enigma_malefice_blocked_by_linkens_and_reflected_by_lotus() {
 
     let mark_l = s.checkpoint();
     s.hero(enigma).cast_on(Ab::MALEFICE, foe).until_cast();
-    s.advance(ms(300));
+    s.advance(300.ms());
     s.expect_no_damage(enigma, mark_l, foe);
     s.expect_no_effect(foe, Ef::ENIGMA_MALEFICE);
 
@@ -110,10 +112,10 @@ fn enigma_demonic_conversion_summons_split_cap_talents_and_reset() {
 
     // 6 landed attacks by first Eidolon split it -> 4 Eidolons total.
     for &e in &eidolons[1..] {
-        s.unit(e).at(arena_east(-600)).disarm_self(secs(20.0));
+        s.unit(e).at(arena_east(-600)).disarm_self(20.s());
     }
     s.unit(first).attack(foe);
-    s.wait_until(secs(12.0), "Eidolon splits after 6 attacks", |s| {
+    s.wait_until(12.s(), "Eidolon splits after 6 attacks", |s| {
         s.summons_of(enigma).len() == 4
     });
 
@@ -128,7 +130,7 @@ fn enigma_demonic_conversion_summons_split_cap_talents_and_reset() {
     assert!(s.summons_of(enigma).len() <= 18);
 
     s.hero(enigma).reset_hero();
-    s.wait_until(secs(1.0), "ResetHero clears Eidolons", |s| {
+    s.wait_until(1.s(), "ResetHero clears Eidolons", |s| {
         s.summons_of(enigma).is_empty()
     });
 }
@@ -136,7 +138,7 @@ fn enigma_demonic_conversion_summons_split_cap_talents_and_reset() {
 #[test]
 fn enigma_midnight_pulse_current_hp_dot_bkb_and_l20_radius() {
     let (mut s, [enigma, foe]) = enigma_duel(20, &[(Ab::MIDNIGHT_PULSE, 4)], HeroId::PUDGE, 300);
-    s.hero(foe).spell_immune(secs(10.0));
+    s.hero(foe).spell_immune(10.s());
     let hit = s
         .hero(enigma)
         .cast_on(Ab::MIDNIGHT_PULSE, arena_east(300))
@@ -172,27 +174,27 @@ fn enigma_event_horizon_innate_moving_away_slow_break_and_l15_radius() {
 
     // Facing AWAY from Enigma (+X) -> slowed 20% at L15 (280 -> 224); TOWARD -> 280 after 0.5s linger.
     s.hero(foe).face_toward(dry + Vec2::from_ints(900, 0));
-    s.advance(ms(150));
+    s.advance(150.ms());
     assert_eq!(s.view(foe).move_speed.to_int(), 224);
 
     s.hero(foe).face_toward(dry);
-    s.advance(secs(0.7));
+    s.advance(0.7.s());
     assert_eq!(s.view(foe).move_speed.to_int(), 280);
 
     // L15L (+100 Event Horizon radius -> 700) reaches foe at 660u.
     s.hero(foe)
         .at(dry + Vec2::from_ints(660, 0))
         .face_toward(dry + Vec2::from_ints(1200, 0));
-    s.advance(ms(150));
+    s.advance(150.ms());
     assert_eq!(s.view(foe).move_speed.to_int(), 280);
     s.hero(enigma).talent(TalentSlot(2));
-    s.advance(ms(150));
+    s.advance(150.ms());
     assert_eq!(s.view(foe).move_speed.to_int(), 224);
 
     // Break disables Event Horizon even when facing away.
-    s.hero(enigma).break_passives(secs(5.0));
+    s.hero(enigma).break_passives(5.s());
     s.expect_status(enigma, StatusFlags::BROKEN);
-    s.advance(secs(0.7));
+    s.advance(0.7.s());
     assert_eq!(s.view(foe).move_speed.to_int(), 280);
 }
 
@@ -200,14 +202,14 @@ fn enigma_event_horizon_innate_moving_away_slow_break_and_l15_radius() {
 fn enigma_black_hole_channel_bkb_piercing_pull_pure_dot_scepter_l10_and_cancel() {
     let (mut s, [enigma, foe]) = enigma_duel(25, &[(Ab::BLACK_HOLE, 3)], HeroId::PUDGE, 220);
     s.hero(enigma).talent(TalentSlot(0)).scepter();
-    s.hero(foe).spell_immune(secs(10.0));
+    s.hero(foe).spell_immune(10.s());
 
     let center = arena_east(120);
     let dist0 = s.view(foe).pos.distance_squared(center);
     let dmg = s
         .measure(enigma, |s| {
             s.hero(enigma).cast_on(Ab::BLACK_HOLE, center);
-            s.advance(secs(1.3));
+            s.advance(1.3.s());
         })
         .damaged(foe)
         .total();
@@ -258,7 +260,7 @@ fn enigma_malefice_shard_spawns_eidolons_only_on_enemy_heroes() {
         .refresh()
         .cast_on(Ab::MALEFICE, foe)
         .until_cast();
-    s.wait_until(secs(1.0), "Shard Eidolon spawns", |s| {
+    s.wait_until(1.s(), "Shard Eidolon spawns", |s| {
         s.summons_of(enigma).len() == 1
     });
 }
@@ -276,14 +278,14 @@ fn enigma_black_hole_lands_inner_and_scepter_outer_victims_on_release() {
         s.hero(enigma)
             .cast_on(Ab::BLACK_HOLE, ARENA_WEST)
             .until_cast();
-        s.advance(secs(0.5));
+        s.advance(0.5.s());
         assert!(s.view(foe).pos.x < before.x);
 
         if gains_immunity {
-            s.hero(foe).spell_immune(secs(5.0));
-            s.advance(ms(200));
+            s.hero(foe).spell_immune(5.s());
+            s.advance(200.ms());
             let pos_bkb = s.view(foe).pos;
-            s.assert_stays(ms(400), "Scepter outer pull stops under BKB", |s| {
+            s.assert_stays(400.ms(), "Scepter outer pull stops under BKB", |s| {
                 s.view(foe).pos == pos_bkb
             });
         } else {
@@ -301,7 +303,7 @@ fn enigma_black_hole_level_two_deals_all_135_damage_per_second() {
             s.hero(enigma)
                 .cast_on(Ab::BLACK_HOLE, ARENA_WEST)
                 .until_cast();
-            s.advance(secs(1.0));
+            s.advance(1.s());
         })
         .damaged(foe)
         .by_ability(Ab::BLACK_HOLE)
@@ -315,13 +317,13 @@ fn enigma_midnight_pulse_overlap_deals_damage_once_per_interval() {
     s.hero(enigma)
         .cast_on(Ab::MIDNIGHT_PULSE, ARENA_WEST)
         .until_cast();
-    s.advance(ms(230));
+    s.advance(230.ms());
     s.hero(enigma)
         .refresh()
         .cast_on(Ab::MIDNIGHT_PULSE, ARENA_WEST)
         .until_cast();
     let hits = s
-        .measure(enigma, |s| s.advance(secs(1.05)))
+        .measure(enigma, |s| s.advance(1.05.s()))
         .damaged(foe)
         .by_ability(Ab::MIDNIGHT_PULSE)
         .count();
@@ -341,7 +343,7 @@ fn enigma_event_horizon_uses_an_85_degree_cone() {
 
     // 86 degrees off +X (outside 85-degree cone): no Event Horizon; 84 degrees: slows.
     s.hero(foe).face_toward(fpos + Vec2::from_ints(70, 1000));
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
     s.expect_no_effect(foe, Ef::ENIGMA_EVENT_HORIZON);
     s.hero(foe).face_toward(fpos + Vec2::from_ints(105, 1000));
     s.wait_effect(foe, Ef::ENIGMA_EVENT_HORIZON);
@@ -370,7 +372,7 @@ fn black_hole_damages_roshan_without_pulling_him() {
         .clone();
     let center = roshan.pos - Vec2::from_ints(150, 0);
     s.hero(enigma).at(center).cast_on(Ab::BLACK_HOLE, center);
-    s.advance(secs(1.4));
+    s.advance(1.4.s());
     let after = s.spectator().current().unwrap().unit(roshan.id).unwrap();
     assert!(after.hp < roshan.hp && after.pos == roshan.pos);
 }
@@ -388,15 +390,14 @@ fn eidolons_only_count_landed_attacks_on_eligible_enemies() {
     assert_eq!(eidolons.len(), 3);
     let first = eidolons[0];
     for &e in &eidolons[1..] {
-        s.unit(e).at(ARENA_WEST).disarm_self(secs(30.0));
+        s.unit(e).at(ARENA_WEST).disarm_self(30.s());
     }
     let mark = s.checkpoint();
-    s.hero(enigma)
-        .control(tower, ControlKind::Disarm, secs(20.0));
+    s.hero(enigma).control(tower, ControlKind::Disarm, 20.s());
     s.unit(first)
         .at(tower_pos - Vec2::from_ints(380, 0))
         .attack(tower);
-    s.wait_until(secs(12.0), "Eidolon lands 7 attacks on Dire tower", |s| {
+    s.wait_until(12.s(), "Eidolon lands 7 attacks on Dire tower", |s| {
         s.events_for(enigma)
             .since(mark)
             .damaged_unit(tower.id())
@@ -422,7 +423,7 @@ fn malefice_stun_landing_under_avatar_takes_hold_when_avatar_ends() {
     .build();
 
     // 0.3s Malefice cast point completes before 0.37s Avatar ends.
-    s.hero(foe).spell_immune(ms(370));
+    s.hero(foe).spell_immune(370.ms());
     let hit = s.hero(enigma).cast_on(Ab::MALEFICE, foe).until_hit_on(foe);
     assert_eq!(
         hit.events().damaged(foe).by_ability(Ab::MALEFICE).amounts(),
@@ -430,25 +431,23 @@ fn malefice_stun_landing_under_avatar_takes_hold_when_avatar_ends() {
     );
     assert!(s.view(foe).is_debuff_immune() && !s.view(foe).is_stunned());
 
-    s.wait_until(
-        secs(0.5),
-        "dormant Malefice stun resumes after Avatar",
-        |s| !s.view(foe).is_debuff_immune() && s.view(foe).is_stunned(),
-    );
-    s.wait_for_status_end(foe, StatusFlags::STUNNED, secs(0.5));
+    s.wait_until(0.5.s(), "dormant Malefice stun resumes after Avatar", |s| {
+        !s.view(foe).is_debuff_immune() && s.view(foe).is_stunned()
+    });
+    s.wait_for_status_end(foe, StatusFlags::STUNNED, 0.5.s());
 }
 
 #[test]
 fn enigma_malefice_shard_summons_an_eidolon_when_afflicted_hero_dies() {
     let (mut s, [enigma, axe]) = enigma_duel(1, &[(Ab::MALEFICE, 1)], HeroId::AXE, 250);
     s.hero(enigma).shard().cast_on(Ab::MALEFICE, axe);
-    s.wait_until(secs(1.0), "first Shard Eidolon spawns", |s| {
+    s.wait_until(1.s(), "first Shard Eidolon spawns", |s| {
         !s.summons_of(enigma).is_empty()
     });
     s.expect_effect(axe, Ef::ENIGMA_MALEFICE);
     let before = s.summons_of(enigma).len();
     s.hero(enigma).destroy(axe);
-    s.wait_until(secs(1.0), "death Shard Eidolon spawns", |s| {
+    s.wait_until(1.s(), "death Shard Eidolon spawns", |s| {
         s.summons_of(enigma).len() == before + 1
     });
 }
@@ -467,7 +466,7 @@ fn enigma_eidolon_child_inherits_its_parents_ordered_attack_target() {
         .until_cast();
     let originals = s.wait_summons(enigma, Ab::DEMONIC_CONVERSION, 3);
     for &idle in &originals[1..] {
-        s.unit(idle).disarm_self(secs(10.0));
+        s.unit(idle).disarm_self(10.s());
     }
     let parent = originals[0];
     s.hero(enigma).apply_modifier(
@@ -476,7 +475,7 @@ fn enigma_eidolon_child_inherits_its_parents_ordered_attack_target() {
             attack_speed: 500,
             ..ModifierSpec::NOMINAL
         },
-        secs(10.0),
+        10.s(),
     );
     let at = s.unit_view(parent).pos;
     s.hero(axe).at(at + Vec2::from_ints(100, 130));
@@ -492,7 +491,7 @@ fn enigma_eidolon_child_inherits_its_parents_ordered_attack_target() {
                 .any(|e| e.inflictor == Some(Inflictor::Ability(Ab::DEMONIC_CONVERSION)))
     });
     let mark = s.checkpoint();
-    s.wait_until(secs(3.0), "child Eidolon attacks", |s| {
+    s.wait_until(3.s(), "child Eidolon attacks", |s| {
         s.events_for(enigma)
             .since(mark)
             .damaged_any()
@@ -543,7 +542,7 @@ fn enigma_eidolon_l4_stats_and_splits_while_enigma_dead() {
     s.hero(enigma).suicide();
     s.wait_death(enigma);
     s.unit(eidolons[0]).attack(axe);
-    s.wait_until(secs(12.0), "Eidolon splits while Enigma is dead", |s| {
+    s.wait_until(12.s(), "Eidolon splits while Enigma is dead", |s| {
         !s.is_alive(enigma) && s.summons_of(enigma).len() == 4
     });
 }
@@ -560,14 +559,14 @@ fn enigma_black_hole_deals_damage_at_1s_intervals() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     let hp_before = s.observe(axe).hp;
     s.hero(enigma).cast_on(Ab::BLACK_HOLE, arena_east(220));
     // 0.3s cast point + 0.5s channel (< 1.0s first damage pulse): 0 damage yet.
-    s.advance(secs(0.8));
+    s.advance(0.8.s());
     (hp_before.clone() - s.observe(axe).hp).assert_eq(0);
     // At 1.5s (0.3s cast point + 1.2s channel): exactly 1 pulse of 180 Pure damage minus regen.
-    s.advance(secs(0.7));
+    s.advance(0.7.s());
     (hp_before - s.observe(axe).hp).assert_eq(179);
 }
 
@@ -583,9 +582,9 @@ fn enigma_black_hole_sets_stunned_silenced_phased() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(enigma).cast_on(Ab::BLACK_HOLE, arena_east(220));
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
 
     s.observe(axe).stunned.assert_true();
     s.observe(axe).silenced.assert_true();

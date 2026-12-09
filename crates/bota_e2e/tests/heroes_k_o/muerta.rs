@@ -5,8 +5,8 @@ use bota_proto::{
     Order, StatusFlags as Sf, TalentSlot, Target, Team, UnitKind, Vec2,
 };
 use bota_testkit::{
-    ARENA_WEST, Seat, SeatHandle, TestServer, arena_east, arena_offset, assert_duration_approx, ms,
-    secs,
+    ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, arena_offset,
+    assert_duration_approx,
 };
 
 use crate::{arena_facing, arena_passive, cast_dmg, passive_vs_pudge, rad};
@@ -84,12 +84,12 @@ fn gunslinger_secondary_shot_toggle_and_break() {
             .east(300)
             .items([ItemId::HEART, ItemId::HEART]),
     ]);
-    s.hero(foe).disarm_self(secs(30.0));
+    s.hero(foe).disarm_self(30.s());
 
     let creep = s.spawn_demo_melee_creep(muerta, Team::Dire, arena_offset(350, 100));
     let creep_hp0 = s.unit_view(creep).hp;
     s.hero(muerta).attack(foe);
-    s.wait_until(secs(4.5), "Gunslinger fires secondary shot at creep", |s| {
+    s.wait_until(4.5.s(), "Gunslinger fires secondary shot at creep", |s| {
         s.try_unit_view(creep).is_none_or(|c| c.hp < creep_hp0)
     });
 
@@ -97,7 +97,7 @@ fn gunslinger_secondary_shot_toggle_and_break() {
     let creep2 = s.spawn_demo_melee_creep(muerta, Team::Dire, arena_offset(350, -100));
     s.measure(muerta, |s| {
         s.hero(muerta).attack(foe);
-        s.advance(secs(3.0));
+        s.advance(3.s());
     })
     .damaged(creep2)
     .assert_none();
@@ -124,7 +124,7 @@ fn pierce_the_veil_dispel_ethereal_magical_attacks_and_supernatural_innate() {
             .east(350)
             .item(ItemId::GHOST_SCEPTER),
     ]);
-    s.hero(foe).disarm_self(secs(20.0));
+    s.hero(foe).disarm_self(20.s());
 
     // Supernatural innate: Muerta can attack an Ethereal enemy (Ghost Scepter) for Magical damage.
     s.hero(foe)
@@ -133,7 +133,7 @@ fn pierce_the_veil_dispel_ethereal_magical_attacks_and_supernatural_innate() {
     s.expect_status(foe, Sf::ETHEREAL);
     let mark = s.checkpoint();
     s.hero(muerta).attack(foe);
-    s.wait_until(secs(2.0), "Supernatural hits ethereal foe", |s| {
+    s.wait_until(2.s(), "Supernatural hits ethereal foe", |s| {
         s.events_for(muerta)
             .since(mark)
             .damaged(foe)
@@ -147,13 +147,13 @@ fn pierce_the_veil_dispel_ethereal_magical_attacks_and_supernatural_innate() {
         .refresh_hero(true, true)
         .use_item(ItemId::GHOST_SCEPTER)
         .until_completed();
-    s.break_passives(muerta, secs(4.0));
+    s.break_passives(muerta, 4.s());
     let foe_id = s.view(foe).id;
     s.measure(muerta, |s| {
         let _ = s.hero(muerta).try_order(Order::Attack {
             target: Target::Unit(foe_id),
         });
-        s.advance(secs(1.0));
+        s.advance(1.s());
     })
     .damaged(foe)
     .assert_none();
@@ -191,7 +191,7 @@ fn dead_shot_l10_talent_adds_cast_range() {
 fn dead_shot_slow_stays_dormant_under_debuff_immunity_then_activates() {
     let (mut s, [muerta, foe]) = muerta_p(10, &[(Ab::DEAD_SHOT, 4)], 300);
     let ms_normal = s.view(foe).move_speed.to_int();
-    s.hero(foe).spell_immune(secs(0.5));
+    s.hero(foe).spell_immune(0.5.s());
     s.hero(muerta).cast_on(Ab::DEAD_SHOT, foe).until_hit();
     s.expect_effect(foe, Ef::DEAD_SHOT_SLOW);
     assert_eq!(s.view(foe).move_speed.to_int(), ms_normal);
@@ -230,8 +230,8 @@ fn dead_shot_lotus_reflection_preserves_l4_ricochet_fear_duration() {
         s.view(ally_behind)
             .effect_duration(Ef::DEAD_SHOT_FEAR)
             .expect("fear duration"),
-        ms(1250),
-        ms(80),
+        1250.ms(),
+        80.ms(),
         "Reflected L4 Dead Shot preserves 1.25s fear duration",
     );
 }
@@ -245,7 +245,7 @@ fn supernatural_death_loss_rounds_down_and_aegis_keeps_all_stacks() {
             Seat::dire(HeroId::PUDGE).offset(200, 150),
             Seat::dire(HeroId::PUDGE).offset(200, -150),
         ])
-        .fixed_respawn(secs(0.5))
+        .fixed_respawn(0.5.s())
         .passive()
         .build();
 
@@ -263,7 +263,7 @@ fn supernatural_death_loss_rounds_down_and_aegis_keeps_all_stacks() {
         }
         s.kill_credited(f3, muerta);
         s.wait_death(muerta);
-        s.wait_for_respawn(muerta, secs(6.0));
+        s.wait_for_respawn(muerta, 6.s());
         assert_eq!(
             s.view(muerta).effect_stacks(Ef::SUPERNATURAL_STACKS),
             Some(if aegis { 3 } else { 2 })
@@ -276,7 +276,7 @@ fn supernatural_death_loss_rounds_down_and_aegis_keeps_all_stacks() {
         Seat::dire(HeroId::PUDGE).east(200),
         Seat::dire(HeroId::PUDGE).offset(200, 150),
     ])
-    .fixed_respawn(secs(0.5))
+    .fixed_respawn(0.5.s())
     .passive()
     .build();
     s.kill_credited(muerta, f1);
@@ -310,9 +310,7 @@ fn muerta_physical_lifesteal_ignores_dead_shot_and_pierce_the_veil_converts_sata
     s.hero(muerta).stop();
     let (m_hp0, s_hp0) = (s.view(muerta).hp, s.view(sven).hp);
     s.hero(muerta).cast_on(Ab::DEAD_SHOT, sven);
-    s.wait_until(secs(2.0), "Dead Shot hits Sven", |s| {
-        s.view(sven).hp < s_hp0
-    });
+    s.wait_until(2.s(), "Dead Shot hits Sven", |s| s.view(sven).hp < s_hp0);
     assert!(s.view(muerta).hp - m_hp0 <= 15);
 
     s.hero(muerta)
@@ -320,7 +318,7 @@ fn muerta_physical_lifesteal_ignores_dead_shot_and_pierce_the_veil_converts_sata
         .until_effect(muerta, Ef::PIERCE_THE_VEIL);
     let (m_hp1, s_hp1) = (s.view(muerta).hp, s.view(sven).hp);
     s.hero(muerta).attack(sven);
-    s.wait_until(secs(2.0), "Pierce the Veil magical attack hits Sven", |s| {
+    s.wait_until(2.s(), "Pierce the Veil magical attack hits Sven", |s| {
         s.view(sven).hp < s_hp1
     });
     assert!(s.view(muerta).hp - m_hp1 >= 50);
@@ -355,10 +353,10 @@ fn muerta_gunslinger_toggle_and_secondary_shots_target_nearby_tower() {
                 max_hp: 40_000,
                 ..ModifierSpec::NOMINAL
             },
-            secs(30.0),
+            30.s(),
         )
         .refresh_hero(false, true);
-    s.advance(ms(100));
+    s.advance(100.ms());
     let tower_id_rad = s
         .view_of(muerta)
         .units()
@@ -367,7 +365,7 @@ fn muerta_gunslinger_toggle_and_secondary_shots_target_nearby_tower() {
         .id;
     let muerta_id = s.view(muerta).id;
     s.hero(muerta).attack(axe);
-    s.wait_until(secs(15.0), "Gunslinger shoots Dire tower", |s| {
+    s.wait_until(15.s(), "Gunslinger shoots Dire tower", |s| {
         s.view_of(muerta)
             .projectiles
             .iter()
@@ -416,7 +414,7 @@ fn muerta_pierce_the_veil_prevents_attacks_on_buildings() {
         let _ = s.hero(muerta).try_order(Order::Attack {
             target: Target::Unit(tower.id()),
         });
-        s.advance(secs(1.2));
+        s.advance(1.2.s());
     })
     .attack_launched()
     .by(muerta)
@@ -433,7 +431,7 @@ fn muerta_ethereal_attack_requires_pierce_the_veil_and_works_while_ethereal() {
             .item(ItemId::GHOST_SCEPTER),
     ])
     .build();
-    s.hold_and_disarm_all(&[axe], secs(20.0));
+    s.hold_and_disarm_all(&[axe], 20.s());
     s.hero(muerta).hold();
 
     // Level 1 Muerta (Pierce the Veil unlearned) cannot attack ethereal Axe.
@@ -445,7 +443,7 @@ fn muerta_ethereal_attack_requires_pierce_the_veil_and_works_while_ethereal() {
         let _ = s.hero(muerta).try_order(Order::Attack {
             target: Target::Unit(axe_id),
         });
-        s.advance(secs(2.0));
+        s.advance(2.s());
     })
     .damaged(axe)
     .by_attack()
@@ -463,7 +461,7 @@ fn muerta_ethereal_attack_requires_pierce_the_veil_and_works_while_ethereal() {
     let _ = s.hero(muerta).try_order(Order::Attack {
         target: Target::Unit(axe_id),
     });
-    s.wait_until(secs(2.0), "ethereal Muerta lands magical attack", |s| {
+    s.wait_until(2.s(), "ethereal Muerta lands magical attack", |s| {
         s.events_for(muerta)
             .since(mark)
             .damaged(axe)
@@ -479,7 +477,7 @@ fn muerta_pierce_the_veil_converts_physical_lifesteal_to_spell_lifesteal() {
         Seat::dire(HeroId::AXE).east(300),
     ])
     .build();
-    s.hold_and_disarm_all(&[axe], secs(15.0));
+    s.hold_and_disarm_all(&[axe], 15.s());
     s.hero(muerta)
         .hold()
         .set_pools(40, 100)
@@ -508,7 +506,7 @@ fn muerta_pierce_the_veil_disjoints_incoming_projectiles() {
     .build();
 
     s.hero(sven).cast_on(Ab::STORM_BOLT, muerta).until_cast();
-    s.wait_until(secs(1.0), "Storm Hammer projectile in flight", |s| {
+    s.wait_until(1.s(), "Storm Hammer projectile in flight", |s| {
         s.view_of(muerta)
             .projectiles
             .iter()
@@ -517,7 +515,7 @@ fn muerta_pierce_the_veil_disjoints_incoming_projectiles() {
 
     s.measure(muerta, |s| {
         s.hero(muerta).cast(Ab::PIERCE_THE_VEIL).until_cast();
-        s.advance(secs(2.0));
+        s.advance(2.s());
     })
     .damaged(muerta)
     .by_ability(Ab::STORM_BOLT)
@@ -540,7 +538,7 @@ fn muerta_spectral_slug_knockback_clamps_to_attack_range() {
     s.hero(muerta)
         .cast_on(Ab::SPECTRAL_SLUG, axe)
         .until_effect(axe, Ef::SPECTRAL_SLUG_ETHEREAL);
-    s.advance(secs(0.35));
+    s.advance(0.35.s());
 
     let dist = Fixed {
         raw: bota_core::isqrt64(s.view(axe).pos.distance_squared(muerta_pos)) as i32,

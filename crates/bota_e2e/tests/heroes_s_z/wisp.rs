@@ -91,7 +91,7 @@ fn tether_links_speed_transfers_hp_mana_shard_beam_bkb_and_breaks() {
         .until_cast()
         .use_item("item_arcane_boots")
         .until_cast();
-    s.advance(secs(0.1));
+    s.advance(0.1.s());
     assert!(s.view(ally).hp > ally_hp0 + 500 && s.view(ally).mana > ally_mp0 + 140);
 
     // Shard beam slows & deals Magical/0.5s beat, and heals Io even against BKB (without slowing BKB).
@@ -105,7 +105,7 @@ fn tether_links_speed_transfers_hp_mana_shard_beam_bkb_and_breaks() {
     s.hero(foe).at(mid);
     let beam_dmg = s
         .measure(io, |s| {
-            s.advance(secs(0.65));
+            s.advance(0.65.s());
         })
         .damaged(foe)
         .by(Ab::WISP_TETHER)
@@ -116,7 +116,7 @@ fn tether_links_speed_transfers_hp_mana_shard_beam_bkb_and_breaks() {
     s.activate_bkb(foe);
     let bkb_ms = s.view(foe).move_speed;
     let bkb_log = s.measure(io, |s| {
-        s.advance(secs(0.55));
+        s.advance(0.55.s());
     });
     assert!(bkb_log.damaged(foe).by(Ab::WISP_TETHER).total() > 0);
     assert!(bkb_log.heals().on(io).by(Ab::WISP_TETHER).total() > 0);
@@ -135,9 +135,9 @@ fn spirits_orbit_in_out_and_hero_explosion_damage() {
     s.hero(io).cast(Ab::WISP_SPIRITS).until_cast();
     s.expect_effect(io, Ef::WISP_SPIRITS);
     s.hero(io).cast(Ab::WISP_SPIRITS_IN).until_cast();
-    s.advance(secs(0.5));
+    s.advance(0.5.s());
     s.hero(io).cast(Ab::WISP_SPIRITS_OUT).until_cast();
-    s.wait_until(secs(4.0), "Spirits explode on enemy hero", |s| {
+    s.wait_until(4.s(), "Spirits explode on enemy hero", |s| {
         s.events_for(io)
             .since(mark)
             .damaged(foe)
@@ -160,11 +160,11 @@ fn spirits_scepter_passive_spawn_and_active_detonation() {
         me().level(10).learn(Ab::WISP_SPIRITS, 4).scepter(),
         pudge_at(650),
     );
-    s.advance(secs(5.2));
+    s.advance(5.2.s());
     let dmg = s
         .measure(io, |s| {
             s.hero(io).cast(Ab::WISP_SPIRITS).until_cast();
-            s.advance(secs(0.5));
+            s.advance(0.5.s());
         })
         .damaged(foe)
         .by(Ab::WISP_SPIRITS)
@@ -179,7 +179,7 @@ fn spirits_track_per_creep_touch_cd_independently() {
     let c2 = s.spawn_demo_melee_creep(io, Team::Dire, ARENA_WEST + Vec2::from_ints(425, 35));
     let mc = s.checkpoint();
     s.hero(io).cast(Ab::WISP_SPIRITS).until_cast();
-    s.wait_until(secs(3.5), "both creeps touched by Spirit", |s| {
+    s.wait_until(3.5.s(), "both creeps touched by Spirit", |s| {
         s.events_for(io)
             .since(mc)
             .damaged(c1)
@@ -248,7 +248,7 @@ fn relocate_global_return_and_duel_locked_ally_stays() {
         .until_effect(io, Ef::WISP_RELOCATE_RETURN);
     assert!(s.view(io).pos.within(dest, Fixed::from_int(120)));
     assert!(s.view(ally).pos.within(dest, Fixed::from_int(400)));
-    s.wait_for_effect_end(io, Ef::WISP_RELOCATE_RETURN, secs(13.0));
+    s.wait_for_effect_end(io, Ef::WISP_RELOCATE_RETURN, 13.s());
     assert!(s.view(io).pos.within(origin, Fixed::from_int(120)));
     assert!(s.view(ally).pos.within(origin, Fixed::from_int(400)));
 
@@ -265,7 +265,7 @@ fn relocate_global_return_and_duel_locked_ally_stays() {
         .cast_on(Ab::WISP_RELOCATE, dest)
         .until_cast();
     s.hero(lc).cast_on(Ab::DUEL, ally).until_cast();
-    s.wait_for_effect(io, Ef::WISP_RELOCATE_RETURN, secs(3.0));
+    s.wait_for_effect(io, Ef::WISP_RELOCATE_RETURN, 3.s());
     assert!(s.view(io).pos.within(dest, Fixed::from_int(120)));
     assert!(s.view(ally).pos.within(origin, Fixed::from_int(500)));
 }
@@ -287,13 +287,13 @@ fn relocate_leaves_tethered_lane_creep_behind() {
         .until_effect(creep, Ef::WISP_TETHER_HASTE)
         .cast_on(Ab::WISP_RELOCATE, dest)
         .until_cast();
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
     s.expect_effect(creep, Ef::WISP_TETHER_HASTE);
-    s.wait_for_effect(io, Ef::WISP_RELOCATE_RETURN, secs(3.0));
+    s.wait_for_effect(io, Ef::WISP_RELOCATE_RETURN, 3.s());
     assert!(s.view(io).pos.within(dest, Fixed::from_int(150)));
     assert_eq!(s.unit_view(creep).pos, creep_pos);
     assert!(!s.unit_view(creep).pos.within(dest, Fixed::from_int(650)));
-    s.wait_for_effect_end(io, Ef::WISP_RELOCATE_RETURN, secs(13.0));
+    s.wait_for_effect_end(io, Ef::WISP_RELOCATE_RETURN, 13.s());
 }
 
 #[test]
@@ -302,7 +302,7 @@ fn relocate_self_cast_warns_enemies_at_fountain_without_revealing_origin() {
     let fountain =
         bota_core::fountain_landing_aim(bota_core::map_of(bota_core::DOTA_ID), Team::Radiant);
     s.hero(io).cast_on(Ab::WISP_RELOCATE, io).until_cast();
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     assert!(s.entity_of(foe, io).is_none());
     let warnings = &s.view_of(foe).relocate_warnings;
     assert_eq!(warnings.len(), 1);
@@ -318,16 +318,16 @@ fn relocate_leash_cancels_outbound_and_manta_banish_prevents_return() {
     let orig = s.view(io).pos;
     let dst = orig + Vec2::from_ints(1200, 800);
     s.hero(io).cast_on(Ab::WISP_RELOCATE, dst).until_cast();
-    s.advance(secs(0.5));
+    s.advance(0.5.s());
     s.hero(slark)
         .face_toward(io)
         .cast(Ab::POUNCE)
         .until_effect(io, Ef::POUNCE_LEASH);
-    s.advance(secs(3.8));
+    s.advance(3.8.s());
     assert!(s.view(io).pos.within(orig, Fixed::from_int(350)));
 
     // Clean Relocate then Manta Style right before 12s return expires -> stays at relocated spot.
-    s.wait_for_effect_end(io, Ef::POUNCE_LEASH, secs(4.0));
+    s.wait_for_effect_end(io, Ef::POUNCE_LEASH, 4.s());
     s.hero(io)
         .at(orig)
         .refresh_hero(true, true)
@@ -335,13 +335,13 @@ fn relocate_leash_cancels_outbound_and_manta_banish_prevents_return() {
         .until_effect(io, Ef::WISP_RELOCATE_RETURN);
     let relocated = s.view(io).pos;
     assert_ne!(relocated, orig);
-    s.wait_until(secs(12.5), "Relocate return nearly due", |s| {
+    s.wait_until(12.5.s(), "Relocate return nearly due", |s| {
         s.view(io)
             .effect_remaining(Ef::WISP_RELOCATE_RETURN)
-            .is_some_and(|r| r <= secs(0.08))
+            .is_some_and(|r| r <= 0.08.s())
     });
     s.hero(io).use_item(Item::MANTA).until_cast();
-    s.advance(secs(0.3));
+    s.advance(0.3.s());
     assert!(s.view(io).pos.within(relocated, Fixed::from_int(150)));
 }
 
@@ -437,7 +437,7 @@ fn wisp_mutual_tether_with_tempest_double_does_not_loop() {
 
     let log = s.measure(io, |s| {
         s.hero(io).attack(foe).until_hit().stop();
-        s.advance(secs(0.6));
+        s.advance(0.6.s());
     });
     let io_hits = log.damaged(foe).by_source_seat(io).amounts();
     let double_hits = log.damaged(foe).by_source(double.id()).amounts();
@@ -455,17 +455,17 @@ fn wisp_spirits_retain_selected_orbit_radius_after_expiry_and_recast() {
             arena_of([me().level(19).max_abilities(), axe_at(2000), sven_at(2200)]);
         if narrow_first {
             s.hero(io).cast(Ab::WISP_SPIRITS).until_cast();
-            s.advance(ms(400));
+            s.advance(400.ms());
             s.hero(io).cast(Ab::WISP_SPIRITS_IN).until_cast();
-            s.advance(secs(18.0));
+            s.advance(18.s());
             s.hero(io).refresh_hero(true, true);
         }
         s.hero(io).cast(Ab::WISP_SPIRITS).until_cast();
-        s.advance(secs(2.5));
+        s.advance(2.5.s());
         let log = s.measure(io, |s| {
             s.hero(near).at(ARENA_WEST + Vec2::from_ints(0, 200)).stop();
             s.hero(far).at(ARENA_WEST + Vec2::from_ints(0, -455)).stop();
-            s.advance(secs(3.0));
+            s.advance(3.s());
         });
         (
             log.damaged(near).by(Ab::WISP_SPIRITS).any(),
@@ -500,12 +500,12 @@ fn io_tether_latch_stops_pulling_when_io_is_stunned() {
     ]);
     let origin = s.view(io).pos;
     s.hero(io).cast_on(Ab::WISP_TETHER, axe);
-    s.advance(ms(68));
+    s.advance(68.ms());
     assert_ne!(s.view(io).pos, origin);
     assert!(!s.view(io).pos.within(s.view(axe).pos, Fixed::from_int(500)));
-    s.hero(io).stun(io, secs(2.0));
+    s.hero(io).stun(io, 2.s());
     let stunned_at = s.view(io).pos;
-    s.advance(secs(0.27));
+    s.advance(0.27.s());
     assert!(s.view(io).is_stunned());
     assert!(s.view(io).pos.within(stunned_at, Fixed::from_ratio(1, 100)));
 }
@@ -518,14 +518,14 @@ fn wisp_tether_latch_pulls_out_of_root_and_leash() {
         axe_at(250).item("item_rod_of_atos"),
     ]);
     s.hero(axe)
-        .root_self(secs(10.0))
-        .disarm_self(secs(10.0))
+        .root_self(10.s())
+        .disarm_self(10.s())
         .use_item_on("item_rod_of_atos", io)
         .until_cast();
-    s.wait_for_status(io, Sf::ROOTED, secs(1.0));
+    s.wait_for_status(io, Sf::ROOTED, 1.s());
     let before = s.view(io).pos;
     let _ = s.hero(io).try_cast_on(Ab::WISP_TETHER, sven);
-    s.advance(ms(850));
+    s.advance(850.ms());
     assert_eq!(dist_units(s.view(io).pos, before), 0);
 }
 
@@ -536,20 +536,20 @@ fn wisp_spirits_detonate_on_illusions_and_ignore_creep_heroes() {
         dire(Hero::LONE_DRUID, 500),
     ]);
     s.hero(ld)
-        .root_self(secs(25.0))
-        .disarm_self(secs(25.0))
+        .root_self(25.s())
+        .disarm_self(25.s())
         .cast(Ab::SPIRIT_BEAR)
         .until_cast();
     let bear = s.wait_spawn(ld, "Spirit Bear", |u| u.kind == UnitKind::CreepHero);
     s.hero(ld).at(arena_east(3000));
     s.unit(bear)
         .at(arena_east(425))
-        .root_self(secs(15.0))
-        .disarm_self(secs(15.0));
+        .root_self(15.s())
+        .disarm_self(15.s());
 
     let max_hit = s
         .measure(ld, |s| {
-            s.wait_for_unit_effect(bear, Ef::WISP_SPIRITS_SLOW, secs(5.0));
+            s.wait_for_unit_effect(bear, Ef::WISP_SPIRITS_SLOW, 5.s());
         })
         .damaged(bear)
         .by(Ab::WISP_SPIRITS)
@@ -570,11 +570,11 @@ fn wisp_spirits_detonate_on_illusions_and_ignore_creep_heroes() {
     let illu = s.illusions_on_team(ld, Team::Dire)[0];
     s.unit(illu)
         .at(arena_east(425))
-        .root_self(secs(15.0))
-        .disarm_self(secs(15.0));
+        .root_self(15.s())
+        .disarm_self(15.s());
     let illu_hits = s
         .measure(ld, |s| {
-            s.assert_stays(secs(4.0), "illusion never gets Spirits hero slow", |s| {
+            s.assert_stays(4.s(), "illusion never gets Spirits hero slow", |s| {
                 !s.try_unit_view(illu)
                     .is_some_and(|u| u.has_effect(Ef::WISP_SPIRITS_SLOW))
             });
@@ -591,8 +591,8 @@ fn wisp_relocate_completes_when_brief_silence_expires_before_teleport() {
     let (mut s, [wisp, axe]) = arena_of([me().level(18).max_abilities(), axe_at(250)]);
     let dest = Vec2::from_ints(5000, 5000);
     s.hero(wisp).cast_on(Ab::WISP_RELOCATE, dest).until_cast();
-    s.advance(secs(0.5));
-    s.hero(axe).control(wisp, ControlKind::Silence, secs(0.5));
+    s.advance(0.5.s());
+    s.hero(axe).control(wisp, ControlKind::Silence, 0.5.s());
     s.wait_within(wisp, dest, 10);
     assert_eq!(s.view(wisp).pos, dest);
 }

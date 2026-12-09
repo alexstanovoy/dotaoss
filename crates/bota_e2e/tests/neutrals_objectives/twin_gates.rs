@@ -9,7 +9,7 @@ use bota_proto::{
     Target, Team, UnitKind, Vec2,
 };
 use bota_testkit::{
-    ARENA_EAST, ARENA_WEST, Checkpoint, Seat, SeatHandle, SeatSpec, TestServer, item, ms, secs,
+    ARENA_EAST, ARENA_WEST, Checkpoint, DurationExt, Seat, SeatHandle, SeatSpec, TestServer, item,
 };
 
 use super::pt;
@@ -78,7 +78,7 @@ fn has_warped(s: &TestServer, viewer: SeatHandle, mark: Checkpoint) -> bool {
 }
 
 fn wait_warped(s: &mut TestServer, viewer: SeatHandle, mark: Checkpoint, limit: f64, msg: &str) {
-    s.wait_until(secs(limit), msg, |s| has_warped(s, viewer, mark));
+    s.wait_until(limit.s(), msg, |s| has_warped(s, viewer, mark));
 }
 
 fn gates_match<const N: usize>(specs: [SeatSpec; N]) -> (TestServer, [SeatHandle; N]) {
@@ -102,7 +102,7 @@ fn sf_at_se() -> (TestServer, SeatHandle, EntityId) {
 fn begin_warp(s: &mut TestServer, seat: SeatHandle, gate: EntityId) -> Checkpoint {
     let mark = s.checkpoint();
     s.hero(seat).order(click(gate));
-    s.wait_for_status(seat, StatusFlags::CHANNELLING, secs(1.0));
+    s.wait_for_status(seat, StatusFlags::CHANNELLING, 1.s());
     mark
 }
 
@@ -159,7 +159,7 @@ fn a_warp_channels_four_seconds_and_lands_on_the_other_gates_exit_facing_out_of_
     assert!(gate_glows_full(&s, 1) && gate_glows_full(&s, 0));
 
     wait_warped(&mut s, rad, mark, 5.5, "warp completes");
-    assert!((secs(3.9)..=secs(4.15)).contains(&(s.game_time() - began)));
+    assert!((3.9.s()..=4.15.s()).contains(&(s.game_time() - began)));
     let exit = DOTA_TWIN_GATES[0].exit;
     assert_eq!(s.view(rad).pos, exit);
     assert_eq!(
@@ -213,12 +213,12 @@ fn a_stun_breaks_the_warp_off_and_gives_its_mana_back() {
     let (mut s, rad, se_id) = sf_at_se();
     let (from, mana0) = (s.view(rad).pos, s.view(rad).mana);
     let mark = begin_warp(&mut s, rad, se_id);
-    s.advance(secs(2.0));
-    s.hero(rad).stun(rad, secs(0.4));
-    s.wait_for_status_end(rad, StatusFlags::CHANNELLING, secs(0.5));
+    s.advance(2.s());
+    s.hero(rad).stun(rad, 0.4.s());
+    s.wait_for_status_end(rad, StatusFlags::CHANNELLING, 0.5.s());
 
     assert!(s.view(rad).mana >= mana0 && !gate_glows_full(&s, 0) && !gate_glows_full(&s, 1));
-    s.advance(secs(4.5));
+    s.advance(4.5.s());
     assert!(!has_warped(&s, rad, mark) && s.view(rad).pos == from);
 }
 
@@ -227,15 +227,15 @@ fn a_root_breaks_the_warp_off_and_a_rooted_unit_cannot_begin_one() {
     let (mut s, rad, se_id) = sf_at_se();
     let mana0 = s.view(rad).mana;
     begin_warp(&mut s, rad, se_id);
-    s.hero(rad).control(rad, ControlKind::Root, secs(2.0));
-    s.wait_for_status_end(rad, StatusFlags::CHANNELLING, secs(0.5));
+    s.hero(rad).control(rad, ControlKind::Root, 2.s());
+    s.wait_for_status_end(rad, StatusFlags::CHANNELLING, 0.5.s());
     assert!(s.view(rad).mana >= mana0);
 
     s.hero(rad)
         .try_order(click(se_id))
         .expect_rejected(RejectReason::Disabled);
     let left_mana = s.view(rad).mana;
-    s.advance(secs(1.0));
+    s.advance(1.s());
     s.expect_no_status(rad, StatusFlags::CHANNELLING);
     assert!(s.view(rad).mana >= left_mana);
 }
@@ -246,7 +246,7 @@ fn damage_does_not_break_the_warp() {
     let mark = begin_warp(&mut s, rad, se_id);
     let hp0 = s.view(rad).hp;
     s.hero(rad).damage(150, DamageKind::Physical);
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert!(s.view(rad).hp < hp0);
     s.expect_status(rad, StatusFlags::CHANNELLING);
 
@@ -274,7 +274,7 @@ fn queued_orders_run_on_after_the_warp() {
     s.hero(rad).order(click(se_id)).order_queued(Order::Move {
         target: Target::Pos(onward),
     });
-    s.wait_until(secs(10.0), "hero warps and walks queued move", |s| {
+    s.wait_until(10.s(), "hero warps and walks queued move", |s| {
         s.view(rad).pos.within(onward, rules::units(50))
     });
 }
@@ -287,14 +287,14 @@ fn the_glow_shows_only_to_a_side_that_sees_the_gate_and_the_landing_only_to_who_
     ]);
     let se_id = gate_id(&s, rad, 1);
     begin_warp(&mut s, rad, se_id);
-    s.advance(secs(0.1));
+    s.advance(0.1.s());
 
     assert!(gate_glows_full(&s, 0) && gate_glows_full(&s, 1));
     assert!(gate_glows_for(&s, rad, 1) && !gate_glows_for(&s, rad, 0));
     assert!(!gate_glows_for(&s, dire, 0) && !gate_glows_for(&s, dire, 1));
 
     s.hero(dire).at(DOTA_TWIN_GATES[0].at + pt(300, -300));
-    s.advance(secs(0.1));
+    s.advance(0.1.s());
     assert!(gate_glows_for(&s, dire, 0) && !gate_glows_for(&s, dire, 1));
 
     let mark = s.checkpoint();
@@ -331,7 +331,7 @@ fn a_side_by_the_exit_sees_its_gate_glow_through_the_whole_channel_but_not_who_c
     let mark = begin_warp(&mut s, rad, se_id);
 
     let checked = RefCell::new(0usize);
-    s.wait_until(secs(5.5), "warp lands at exit", |s| {
+    s.wait_until(5.5.s(), "warp lands at exit", |s| {
         let landed = has_warped(s, rad, mark);
         if !landed {
             assert!(gate_glows_for(s, dire, 0) && !gate_glows_for(s, dire, 1));
@@ -350,12 +350,12 @@ fn a_side_by_the_exit_sees_its_gate_glow_through_the_whole_channel_but_not_who_c
 fn a_click_on_a_gate_is_refused_to_a_stunned_or_rooted_hero_and_never_warps_it_later() {
     for disable in [ControlKind::Stun, ControlKind::Root] {
         let (mut s, rad, se_id) = sf_at_se();
-        s.hero(rad).control(rad, disable, secs(0.5));
+        s.hero(rad).control(rad, disable, 0.5.s());
         let mark = s.checkpoint();
         s.hero(rad)
             .try_order(click(se_id))
             .expect_rejected(RejectReason::Disabled);
-        s.advance(secs(5.0));
+        s.advance(5.s());
         assert!(!has_warped(&s, rad, mark), "{disable:?}");
         s.expect_no_status(rad, StatusFlags::CHANNELLING);
     }
@@ -373,7 +373,7 @@ fn a_click_on_a_watcher_is_refused_to_a_stunned_hero() {
         .find(|u| u.kind == UnitKind::Watcher && u.pos == watcher_pos)
         .unwrap()
         .id;
-    s.hero(rad).stun(rad, secs(0.5));
+    s.hero(rad).stun(rad, 0.5.s());
     s.hero(rad)
         .try_order(click(wid))
         .expect_rejected(RejectReason::Disabled);
@@ -405,9 +405,9 @@ fn a_warp_begins_only_within_reach_of_a_standing_gate_for_a_living_caster() {
         gates_match([Seat::rad(HeroId::SHADOW_FIEND).at(DOTA_TWIN_GATES[1].exit + pt(-400, 400))]);
     let se_id = gate_id(&s, rad, 1);
     s.hero(rad).order(click(se_id));
-    s.advance(secs(0.3));
+    s.advance(0.3.s());
     s.expect_no_status(rad, StatusFlags::CHANNELLING);
-    s.wait_for_status(rad, StatusFlags::CHANNELLING, secs(4.0));
+    s.wait_for_status(rad, StatusFlags::CHANNELLING, 4.s());
 }
 
 #[test]
@@ -419,9 +419,9 @@ fn a_caster_dying_mid_channel_puts_the_gates_out_and_lands_nowhere() {
     let se_id = gate_id(&s, rad, 1);
     let mark = begin_warp(&mut s, rad, se_id);
     s.hero(rad).destroy(Target::None);
-    s.wait_for_death(rad, secs(1.0));
+    s.wait_for_death(rad, 1.s());
     assert!(!gate_glows_full(&s, 0) && !gate_glows_full(&s, 1));
-    s.advance(secs(4.5));
+    s.advance(4.5.s());
     assert!(!has_warped(&s, rad, mark));
 }
 
@@ -434,13 +434,13 @@ fn two_warps_through_one_gate_keep_it_lit_until_both_end() {
     let (rad_se, dire_se) = (gate_id(&s, rad, 1), gate_id(&s, dire, 1));
     s.hero(rad).order(click(rad_se));
     s.hero(dire).order(click(dire_se));
-    s.wait_until(secs(1.5), "both heroes channel warp", |s| {
+    s.wait_until(1.5.s(), "both heroes channel warp", |s| {
         s.view(rad).has_status(StatusFlags::CHANNELLING)
             && s.view(dire).has_status(StatusFlags::CHANNELLING)
     });
 
-    s.hero(rad).stun(rad, secs(0.4));
-    s.wait_for_status_end(rad, StatusFlags::CHANNELLING, secs(0.5));
+    s.hero(rad).stun(rad, 0.4.s());
+    s.wait_for_status_end(rad, StatusFlags::CHANNELLING, 0.5.s());
     assert!(gate_glows_full(&s, 1));
 
     let mark = s.checkpoint();
@@ -456,11 +456,11 @@ fn a_caster_dead_before_its_warp_begins_never_begins_it() {
     let se_id = gate_id(&s, rad, 1);
     let mark = s.checkpoint();
     s.hero(rad).order(click(se_id));
-    s.advance(secs(0.1));
+    s.advance(0.1.s());
     s.hero(rad).destroy(Target::None);
-    s.wait_for_death(rad, secs(1.0));
+    s.wait_for_death(rad, 1.s());
     assert!(!gate_glows_full(&s, 0) && !gate_glows_full(&s, 1));
-    s.advance(secs(5.0));
+    s.advance(5.s());
     assert!(!has_warped(&s, rad, mark));
 }
 
@@ -478,10 +478,10 @@ fn a_caster_dead_before_its_lamp_begins_never_lights_the_watcher() {
         .id;
     let ev = s.measure(rad, |s| {
         s.hero(rad).order(click(wid));
-        s.advance(secs(0.1));
+        s.advance(0.1.s());
         s.hero(rad).destroy(Target::None);
-        s.wait_for_death(rad, secs(1.0));
-        s.advance(secs(2.0));
+        s.wait_for_death(rad, 1.s());
+        s.advance(2.s());
     });
     ev.casts().ability(AbilityId::LAMP_USE).assert_none();
 }
@@ -489,11 +489,11 @@ fn a_caster_dead_before_its_lamp_begins_never_lights_the_watcher() {
 #[test]
 fn a_refused_click_is_told_back_and_leaves_nothing_pending() {
     let (mut s, rad, se_id) = sf_at_se();
-    s.hero(rad).stun(rad, secs(0.5));
+    s.hero(rad).stun(rad, 0.5.s());
     s.hero(rad)
         .try_order(click(se_id))
         .expect_rejected(RejectReason::Disabled);
-    s.advance(secs(1.0));
+    s.advance(1.s());
     s.expect_no_status(rad, StatusFlags::CHANNELLING);
 }
 
@@ -502,11 +502,11 @@ fn a_second_click_on_the_gate_leaves_the_warp_running() {
     let (mut s, rad, se_id) = sf_at_se();
     let mark = begin_warp(&mut s, rad, se_id);
     let began = s.game_time();
-    s.advance(secs(2.0));
+    s.advance(2.s());
     s.hero(rad).order(click(se_id));
     s.expect_status(rad, StatusFlags::CHANNELLING);
     wait_warped(&mut s, rad, mark, 3.0, "warp finishes on original timer");
-    assert!(s.game_time() - began <= secs(4.2));
+    assert!(s.game_time() - began <= 4.2.s());
 }
 
 #[test]
@@ -519,7 +519,7 @@ fn objective_channels_charge_no_enemy_magic_stick() {
     ]);
     let se_id = gate_id(&s, rad, 1);
     begin_warp(&mut s, rad, se_id);
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     assert_eq!(s.view(dire).item(ItemId::MAGIC_STICK).charges, Some(0));
 }
 
@@ -529,9 +529,9 @@ fn a_click_taken_before_a_stun_waits_for_it_to_lift() {
         gates_match([Seat::rad(HeroId::SHADOW_FIEND).at(DOTA_TWIN_GATES[1].exit + pt(-400, 400))]);
     let se_id = gate_id(&s, rad, 1);
     let mark = s.checkpoint();
-    s.hero(rad).order(click(se_id)).stun(rad, secs(0.7));
-    s.wait_for_status_end(rad, StatusFlags::STUNNED, secs(1.2));
-    s.wait_for_status(rad, StatusFlags::CHANNELLING, secs(4.0));
+    s.hero(rad).order(click(se_id)).stun(rad, 0.7.s());
+    s.wait_for_status_end(rad, StatusFlags::STUNNED, 1.2.s());
+    s.wait_for_status(rad, StatusFlags::CHANNELLING, 4.s());
     wait_warped(&mut s, rad, mark, 5.5, "warp lands after post-stun walk-in");
 }
 
@@ -573,7 +573,7 @@ fn an_illusion_in_sight_tells_the_other_side_nothing_of_its_heros_warp() {
 
     let se_id = gate_id(&s, rad, 1);
     begin_warp(&mut s, rad, se_id);
-    s.advance(secs(0.1));
+    s.advance(0.1.s());
 
     let dire_view = s.view_of(dire);
     let seen: Vec<_> = dire_view
@@ -604,13 +604,13 @@ fn manta_and_mirror_image_illusions_cannot_channel_twin_gate() {
 
     s.hero(naga)
         .cast(AbilityId::MIRROR_IMAGE)
-        .until_cast_within(secs(1.0));
+        .until_cast_within(1.s());
     let find_mirror = |s: &TestServer| {
         s.find_units(naga, |u| {
             u.kind == UnitKind::Hero && u.id != s.view(naga).id && u.owner == Some(SlotId(1))
         })
     };
-    s.wait_until(secs(1.5), "Mirror Image illusions appear", |s| {
+    s.wait_until(1.5.s(), "Mirror Image illusions appear", |s| {
         !find_mirror(s).is_empty()
     });
     let mirror_ill = find_mirror(&s)[0];
@@ -632,15 +632,15 @@ fn silence_allows_a_gate_channel_and_leash_interrupts_it() {
             .max_abilities(),
     ]);
     let se_id = gate_id(&s, rad, 1);
-    s.hero(rad).control(rad, ControlKind::Silence, secs(6.0));
+    s.hero(rad).control(rad, ControlKind::Silence, 6.s());
     s.expect_status(rad, StatusFlags::SILENCED);
     begin_warp(&mut s, rad, se_id);
 
     s.hero(slark)
         .face_toward(rad)
         .cast(AbilityId::POUNCE)
-        .until_cast_within(secs(1.0));
-    s.wait_for_effect(rad, EffectId::POUNCE_LEASH, secs(1.5));
+        .until_cast_within(1.s());
+    s.wait_for_effect(rad, EffectId::POUNCE_LEASH, 1.5.s());
     s.expect_no_status(rad, StatusFlags::CHANNELLING);
     s.hero(rad)
         .try_order(click(se_id))
@@ -659,10 +659,10 @@ fn twin_gate_preserves_incoming_projectiles_across_warp() {
     s.all_vision(true);
     let se_id = gate_id(&s, rad, 1);
     let mark = begin_warp(&mut s, rad, se_id);
-    s.advance(secs(3.4));
+    s.advance(3.4.s());
     s.hero(sven)
         .cast_on(AbilityId::STORM_BOLT, rad)
-        .until_launched_within(secs(0.5));
+        .until_launched_within(0.5.s());
     wait_warped(
         &mut s,
         rad,
@@ -708,14 +708,14 @@ fn twin_gate_channel_cancels_when_displaced_beyond_500u() {
         .face_toward(gate_pos + pt(0, -600));
     s.hero(cm).at(gate_pos + pt(0, -260));
     s.hero(axe).attack(gate);
-    s.wait_until(secs(1.0), "Axe channels Twin Gate", |s| {
+    s.wait_until(1.s(), "Axe channels Twin Gate", |s| {
         s.view(axe).channel.is_some()
     });
     s.hero(axe).face_toward(gate_pos + pt(0, -1000));
     s.hero(cm).use_item_on(item("item_force_staff"), axe);
-    s.wait_until(secs(1.5), "Axe pushed > 500u from Twin Gate", |s| {
+    s.wait_until(1.5.s(), "Axe pushed > 500u from Twin Gate", |s| {
         !s.view(axe).pos.within(gate_pos, Fixed::from_int(500))
     });
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert!(s.view(axe).channel.is_none());
 }

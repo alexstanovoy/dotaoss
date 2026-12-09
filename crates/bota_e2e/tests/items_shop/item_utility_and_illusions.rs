@@ -11,7 +11,8 @@ use bota_proto::{
     ItemSlot, Order, RejectReason, RulePreset, RuneKind, StatusFlags, Target, Team, UnitKind, Vec2,
 };
 use bota_testkit::{
-    ARENA_EAST, ARENA_WEST, Seat, TestServer, arena_east, east, ms, neutral_tier_of, offset, secs,
+    ARENA_EAST, ARENA_WEST, DurationExt, Seat, TestServer, arena_east, east, neutral_tier_of,
+    offset,
 };
 
 const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
@@ -27,7 +28,7 @@ fn manta_style_and_illusion_rune_spawn_snapshotted_illusions() {
         Seat::dire(HeroId::PUDGE).east(400),
     ])
     .build();
-    s.hero(foe).control(hero, ControlKind::Root, secs(5.0));
+    s.hero(foe).control(hero, ControlKind::Root, 5.s());
     s.hero(hero).use_item("item_manta").until_cast();
     s.expect_no_status(hero, StatusFlags::ROOTED);
     s.expect_status(hero, StatusFlags::INVULNERABLE);
@@ -47,7 +48,7 @@ fn manta_style_and_illusion_rune_spawn_snapshotted_illusions() {
 
     let irune = s.spawn_rune_visible(hero, RuneKind::Illusion, ARENA_WEST);
     s.hero(hero).at(offset(irune.pos, -50, 0)).take(irune.id);
-    s.wait_until(secs(3.0), "Illusion Rune spawns 2 more illusions", |s| {
+    s.wait_until(3.s(), "Illusion Rune spawns 2 more illusions", |s| {
         s.view(hero)
             .allied_illusions_of(HeroId::SHADOW_FIEND)
             .count()
@@ -74,7 +75,7 @@ fn armlet_and_berserkers_sabatons_toggle_ramp_drain_and_backpack() {
     assert_eq!(s.view(sven).armor, arm0 + Fixed::from_int(4));
 
     s.hero(sven).set_pools(1, 100);
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert!(s.is_alive(sven) && s.view(sven).hp >= 1);
     s.hero(sven).use_item("item_armlet").until_cast();
     assert!(s.is_alive(sven) && s.view(sven).max_hp == hp0);
@@ -98,7 +99,7 @@ fn armlet_and_berserkers_sabatons_toggle_ramp_drain_and_backpack() {
     sb.hero(sven_b)
         .use_item("item_berserkers_sabatons")
         .until_cast();
-    sb.advance(secs(0.65));
+    sb.advance(0.65.s());
     assert_eq!(sb.view(sven_b).max_hp, hp_b0 + 30 * rules::HP_PER_STRENGTH);
     sb.expect_status(sven_b, StatusFlags::PHASED);
     assert_eq!(sb.view(sven_b).move_speed, Fixed::from_int(456));
@@ -123,7 +124,7 @@ fn aeon_disk_combo_breaker_ignores_neutrals_clamps_70_pct_and_escalates_cd() {
 
     s.hero(sven).set_pools(75, 100);
     let max_hp = s.view(sven).max_hp;
-    s.hero(foe).stun(sven, secs(4.0));
+    s.hero(foe).stun(sven, 4.s());
     s.expect_status(sven, StatusFlags::STUNNED);
     s.hero(foe)
         .cast_on(AbilityId::FINGER_OF_DEATH, sven)
@@ -132,12 +133,12 @@ fn aeon_disk_combo_breaker_ignores_neutrals_clamps_70_pct_and_escalates_cd() {
     s.expect_no_status(sven, StatusFlags::STUNNED);
     let floor = max_hp * 70 / 100;
     assert!((s.view(sven).hp - floor).abs() <= 4);
-    assert!(s.view(sven).item_cooldown("item_aeon_disk") >= secs(104.0));
+    assert!(s.view(sven).item_cooldown("item_aeon_disk") >= 104.s());
 
     let log = s.measure(sven, |s| {
         s.hero(foe).use_item_on("item_dagon_5", sven).until_cast();
         s.hero(sven).attack(foe);
-        s.advance(secs(1.0));
+        s.advance(1.s());
         s.hero(sven).hold();
         s.hero(foe).hold();
     });
@@ -151,7 +152,7 @@ fn aeon_disk_combo_breaker_ignores_neutrals_clamps_70_pct_and_escalates_cd() {
         .refresh_hero(true, true)
         .cast_on(AbilityId::FINGER_OF_DEATH, sven)
         .until_hit();
-    assert!(s.view(sven).item_cooldown("item_aeon_disk") >= secs(124.0));
+    assert!(s.view(sven).item_cooldown("item_aeon_disk") >= 124.s());
 }
 
 // =============================================================================
@@ -189,18 +190,18 @@ fn midas_and_helm_dominator_overlord_targeting_bounty_and_sale() {
             slot: midas_slot,
             target: Target::Unit(tgt),
         });
-        s.advance(ms(150));
+        s.advance(150.ms());
         s.hero(hero).order(Order::Use {
             slot: dom_slot,
             target: Target::Unit(tgt),
         });
-        s.advance(ms(150));
+        s.advance(150.ms());
     }
     assert!(s.try_unit_view(dragon).is_some() && s.unit_view(dragon).team == Team::Demo);
     assert_eq!(s.view(hero).item_charges("item_hand_of_midas"), 1);
     assert_eq!(
         s.view(hero).item_cooldown("item_helm_of_the_dominator"),
-        secs(0.0)
+        0.s()
     );
 
     let unrel0 = s.player(hero).unreliable_gold().unwrap();
@@ -243,14 +244,14 @@ fn midas_and_helm_dominator_overlord_targeting_bounty_and_sale() {
         slot: foe_dom,
         target: Target::Unit(d_in_foe),
     });
-    s.advance(ms(150));
+    s.advance(150.ms());
     assert_eq!(
         s.view_of(hero).unit(dragon.id()).unwrap().team,
         Team::Radiant
     );
     assert_eq!(
         s.view(foe).item_cooldown("item_helm_of_the_dominator"),
-        secs(0.0)
+        0.s()
     );
     s.hero(foe)
         .cast_on(AbilityId::ENCHANT, d_in_foe)
@@ -302,13 +303,13 @@ fn boots_of_travel_tier_1_and_2_targets_charges_and_channel() {
         .id;
     let tp_chg0 = s.view(tr).item_charges(ItemId::TOWN_PORTAL_SCROLL);
     s.hero(tr).use_item_on(ItemId::TOWN_PORTAL_SCROLL, ally_cr);
-    s.wait_until(secs(4.0), "Travel 1 lands on allied creep", |s| {
+    s.wait_until(4.s(), "Travel 1 lands on allied creep", |s| {
         s.view_of(tr)
             .unit(ally_cr)
             .is_some_and(|cr| s.view(tr).pos.within(cr.pos, Fixed::from_int(300)))
     });
     assert_eq!(s.view(tr).item_charges(ItemId::TOWN_PORTAL_SCROLL), tp_chg0);
-    assert!(s.view(tr).item_cooldown(ItemId::TOWN_PORTAL_SCROLL) <= secs(41.0));
+    assert!(s.view(tr).item_cooldown(ItemId::TOWN_PORTAL_SCROLL) <= 41.s());
 
     // Travel 2 rejects Phase-Shifted ally, accepts Guardian Angel ally in 2.0s.
     s.hero(tr)
@@ -326,7 +327,7 @@ fn boots_of_travel_tier_1_and_2_targets_charges_and_channel() {
     s.hero(omni).cast(AbilityId::GUARDIAN_ANGEL).until_cast();
     s.expect_effect(omni, EffectId::GUARDIAN_ANGEL);
     s.hero(tr).use_item_on(ItemId::TOWN_PORTAL_SCROLL, omni);
-    s.wait_within_timeout(tr, arena_east(1200), 300, secs(2.6));
+    s.wait_within_timeout(tr, arena_east(1200), 300, 2.6.s());
 }
 
 #[test]
@@ -347,7 +348,7 @@ fn meteor_hammer_impact_stuns_hero_and_deals_building_damage() {
         s.hero(mh)
             .use_item_on("item_meteor_hammer", offset(dt_pos, -25, 0))
             .until_cast();
-        s.advance(secs(2.7));
+        s.advance(2.7.s());
     });
     let hero_dmg = log.damaged(foe).by_item("item_meteor_hammer").amounts()[0];
     let tower_dmg = log
@@ -370,14 +371,14 @@ fn starforge_frostfire_burn_triggers_on_stun_expiry_not_raw_damage() {
     ])
     .build();
     s.hero(hero).damage_on(foe, 50, DamageKind::Physical);
-    s.measure(hero, |s| s.advance(secs(0.6)))
+    s.measure(hero, |s| s.advance(0.6.s()))
         .damaged(foe)
         .by_item("item_starforge")
         .assert_none();
 
     s.measure(hero, |s| {
         s.hero(hero).cast_on(AbilityId::STORM_BOLT, foe).until_hit();
-        s.advance(secs(3.5));
+        s.advance(3.5.s());
     })
     .damaged(foe)
     .by_item("item_starforge")
@@ -402,7 +403,7 @@ fn mjollnir_static_charge_procs_225_magic_with_one_second_icd() {
     let expected = (225.0 * (1.0 - mr)).round() as i32;
     let mk = s.checkpoint();
     s.hero(foe).cast(AbilityId::ROT);
-    s.wait_until(secs(10.0), "Mjollnir Static Charge procs twice", |s| {
+    s.wait_until(10.s(), "Mjollnir Static Charge procs twice", |s| {
         s.events_for(hero)
             .since(mk)
             .damaged(foe)
@@ -416,7 +417,7 @@ fn mjollnir_static_charge_procs_225_magic_with_one_second_icd() {
         .damaged(foe)
         .by_item("item_mjollnir");
     assert!((q.amounts()[0] - expected).abs() <= 2);
-    assert!(q.times()[1].saturating_sub(q.times()[0]) >= ms(950));
+    assert!(q.times()[1].saturating_sub(q.times()[0]) >= 950.ms());
 }
 
 // =============================================================================
@@ -436,13 +437,13 @@ fn divine_rapier_modes_death_drop_ownership_and_courier_reject() {
     assert_eq!(s.view(owner).attack_damage, base_dmg + 350);
     s.hero(owner).use_item("item_rapier").until_cast();
     assert_eq!(s.view(owner).attack_damage, base_dmg + 100);
-    assert!(s.view(owner).item_cooldown("item_rapier") >= secs(5.5));
-    s.advance(secs(6.2));
+    assert!(s.view(owner).item_cooldown("item_rapier") >= 5.5.s());
+    s.advance(6.2.s());
     s.hero(owner).use_item("item_rapier").until_cast();
 
     s.hero(enemy).destroy(owner);
-    s.wait_for_death(owner, secs(1.0));
-    let loot1 = s.wait_for_loot(ally, "item_rapier", secs(1.0));
+    s.wait_for_death(owner, 1.s());
+    let loot1 = s.wait_for_loot(ally, "item_rapier", 1.s());
     let cour = s.courier_unit(ally);
     s.unit(cour).at(ARENA_WEST);
     s.unit(cour)
@@ -453,14 +454,14 @@ fn divine_rapier_modes_death_drop_ownership_and_courier_reject() {
 
     let ally_dmg0 = s.view(ally).attack_damage;
     s.hero(ally).take(loot1);
-    s.wait_for_item(ally, "item_rapier", secs(2.0));
+    s.wait_for_item(ally, "item_rapier", 2.s());
     assert_eq!(s.view(ally).attack_damage, ally_dmg0);
 
     s.hero(ally).drop_item("item_rapier", arena_east(40));
-    let loot2 = s.wait_for_loot(enemy, "item_rapier", secs(1.0));
+    let loot2 = s.wait_for_loot(enemy, "item_rapier", 1.s());
     let foe_dmg0 = s.view(enemy).attack_damage;
     s.hero(enemy).take(loot2);
-    s.wait_for_item(enemy, "item_rapier", secs(2.0));
+    s.wait_for_item(enemy, "item_rapier", 2.s());
     assert_eq!(s.view(enemy).attack_damage, foe_dmg0 + 350);
     let foe_slot = s.view(enemy).slot_of("item_rapier").unwrap();
     s.hero(enemy)
@@ -481,12 +482,12 @@ fn divine_rapier_spirit_bear_frees_enemy_rapier_and_buyback_exclusion() {
     sld.hero(druid).cast(AbilityId::SPIRIT_BEAR).until_cast();
     let bear = sld.require_unit(druid, |u| u.kind == UnitKind::CreepHero);
     sld.hero(druid).destroy(dire_r);
-    sld.wait_for_death(dire_r, secs(1.0));
-    let r_loot = sld.wait_for_loot(druid, "item_rapier", secs(1.0));
+    sld.wait_for_death(dire_r, 1.s());
+    let r_loot = sld.wait_for_loot(druid, "item_rapier", 1.s());
     let bear_dmg0 = sld.unit_view(bear).attack_damage;
     let r_pos = sld.view_of(druid).loot_of("item_rapier").unwrap().pos;
     sld.unit(bear).at(offset(r_pos, -30, 0)).take(r_loot);
-    sld.wait_until(secs(2.0), "Spirit Bear picks up enemy Rapier", |s| {
+    sld.wait_until(2.s(), "Spirit Bear picks up enemy Rapier", |s| {
         s.unit_view(bear).has_item("item_rapier")
     });
     assert_eq!(sld.unit_view(bear).attack_damage, bear_dmg0 + 350);
@@ -505,7 +506,7 @@ fn divine_rapier_spirit_bear_frees_enemy_rapier_and_buyback_exclusion() {
         .buy(ItemId::GEM_OF_TRUE_SIGHT)
         .at(ARENA_WEST);
     sbb.hero(fbb).destroy(hbb);
-    sbb.wait_for_death(hbb, secs(1.0));
+    sbb.wait_for_death(hbb, 1.s());
     assert!(sbb.player(hbb).buyback_cost().unwrap() <= bb_before + 10);
 }
 
@@ -531,7 +532,7 @@ fn borrowed_non_shareable_items_grant_no_passives_or_actives() {
     let ally_reg0 = s.view(ally).hp_regen;
     for key in borrowed {
         s.hero(owner).put_item(key, ally);
-        s.wait_for_item(ally, key, secs(2.0));
+        s.wait_for_item(ally, key, 2.s());
     }
     assert_eq!(s.view(ally).hp_regen, ally_reg0);
     let bkb_slot = s.view(ally).slot_of("item_black_king_bar").unwrap();
@@ -563,7 +564,7 @@ fn stonefeather_satchel_toggles_cleanly_on_six_second_cooldown() {
     let before = s.view(hero).neutral.unwrap().active;
     s.hero(hero).use_slot_on(ItemSlot::NEUTRAL, Target::None);
     assert_eq!(s.view(hero).neutral.unwrap().active, !before);
-    s.advance(secs(6.2));
+    s.advance(6.2.s());
     s.hero(hero).use_slot_on(ItemSlot::NEUTRAL, Target::None);
     assert_eq!(s.view(hero).neutral.unwrap().active, before);
 }
@@ -586,7 +587,7 @@ fn starforge_celestial_flare_starts_when_hex_expires_during_earth_spike() {
         .use_item_on("item_sheepstick", axe)
         .until_cast();
     s.wait_status(axe, StatusFlags::HEXED);
-    s.advance(secs(2.0));
+    s.advance(2.s());
     s.hero(lion)
         .cast_on(AbilityId::EARTH_SPIKE, axe)
         .until_cast();
@@ -613,8 +614,8 @@ fn hand_of_midas_reports_transmute_as_item_attributed_hp_removal() {
     let mark = s.checkpoint();
     s.hero(fv)
         .use_item_on(ItemId::HAND_OF_MIDAS, troll)
-        .until_cast_within(secs(1.0));
-    s.wait_for_unit_gone(troll, secs(0.5));
+        .until_cast_within(1.s());
+    s.wait_for_unit_gone(troll, 0.5.s());
     let dmg: Vec<_> = s
         .events_for(fv)
         .since(mark)
@@ -650,7 +651,7 @@ fn berserkers_sabatons_slow_resistance_decreases_at_low_health() {
         s.expect_status(lina, StatusFlags::PHASED);
         s.hero(lina).set_pools(health, 100);
         s.hero(lich).cast_on(AbilityId::FROST_BLAST, lina);
-        s.wait_for_status(lina, StatusFlags::SLOWED, secs(1.0));
+        s.wait_for_status(lina, StatusFlags::SLOWED, 1.s());
         s.view(lina).move_speed
     };
     assert!(speed_at(40) < speed_at(100));
@@ -673,7 +674,7 @@ fn berserkers_sabatons_mordiggians_oath_speeds_turning() {
         let start = s.view(sven).facing;
         let behind = east(s.view(sven).pos, -400);
         s.hero(sven).move_to(behind);
-        s.advance(ms(40));
+        s.advance(40.ms());
         facing_gap(start, s.view(sven).facing)
     };
     assert!(turn_angle(true) > turn_angle(false));
@@ -698,9 +699,9 @@ fn starforge_burn_starts_when_its_owners_hex_ends_during_an_allied_shackle() {
         .use_item_on("item_sheepstick", axe)
         .until_cast();
     s.expect_status(axe, StatusFlags::HEXED);
-    s.advance(secs(1.2));
+    s.advance(1.2.s());
     s.hero(ss).cast_on(AbilityId::SHACKLES, axe);
-    s.advance(secs(1.85));
+    s.advance(1.85.s());
     s.expect_no_status(axe, StatusFlags::HEXED);
     s.expect_status(axe, StatusFlags::STUNNED);
     s.expect_effect(axe, EffectId::STARFORGE_FROSTFIRE_BURN);
@@ -717,7 +718,7 @@ fn armlet_unholy_strength_shows_its_health_drain_in_the_owners_regeneration() {
     s.hero(axe)
         .use_item(ItemId::ARMLET)
         .until_effect(axe, EffectId::UNHOLY_STRENGTH);
-    s.advance(secs(0.8));
+    s.advance(0.8.s());
     let on = s.view(axe).hp_regen;
     assert!(on < Fixed::ZERO, "off={off:?}, on={on:?}");
 }
@@ -730,7 +731,7 @@ fn meteor_hammer_impact_destroys_trees_in_400_radius() {
     s.hero(lion).at(approach).item(ItemId::METEOR_HAMMER);
     assert!(!s.view_of(lion).felled_trees.contains(&tree_idx));
     s.hero(lion).use_item_on(ItemId::METEOR_HAMMER, tree_pos);
-    s.wait_until(secs(3.2), "Meteor Hammer fells tree", |s| {
+    s.wait_until(3.2.s(), "Meteor Hammer fells tree", |s| {
         s.view_of(lion).felled_trees.contains(&tree_idx)
     });
 }
@@ -747,7 +748,7 @@ fn manta_style_shuffles_real_hero_position_across_seeds() {
         .build();
         let origin = s.view(axe).pos;
         s.hero(axe).use_item(ItemId::MANTA).until_cast();
-        s.advance(ms(350));
+        s.advance(350.ms());
         let pos = s.view(axe).pos;
         distinct.insert((pos.x.raw, pos.y.raw));
         if pos == origin {
@@ -766,11 +767,11 @@ fn aeon_disk_partial_clamp_still_grants_attack_lifesteal() {
         Seat::dire(HeroId::AXE).east(120).item(ItemId::AEON_DISK),
     ])
     .build();
-    s.advance(secs(7.0));
+    s.advance(7.s());
     s.hero(sven).set_pools(50, 100);
     let (sven_hp0, axe_hp0) = (s.view(sven).hp, s.view(axe).hp);
     s.hero(sven).attack(axe);
-    s.wait_for_effect(axe, EffectId::AEON_DISK_BUFF, secs(1.5));
+    s.wait_for_effect(axe, EffectId::AEON_DISK_BUFF, 1.5.s());
     let dealt = axe_hp0 - s.view(axe).hp;
     assert!(dealt >= 150);
     let gained = s.view(sven).hp - sven_hp0;
@@ -798,7 +799,7 @@ fn aeon_disk_combo_breaker_does_not_block_hp_removal() {
     s.hero(necro).stop();
 
     let hploss = s
-        .measure(axe, |s| s.advance(secs(1.5)))
+        .measure(axe, |s| s.advance(1.5.s()))
         .damaged(axe)
         .removal(true)
         .amounts();
@@ -866,7 +867,7 @@ fn mjollnir_static_charge_ignores_invis_and_strikes_five_total() {
     let enemies = [sniper, bh, s3, s4, s5, s6];
     let hp_before: Vec<i32> = enemies.iter().map(|&e| s.view(e).hp).collect();
     s.hero(sniper).attack(axe);
-    s.wait_until(secs(15.0), "Static Charge procs on attack", |s| {
+    s.wait_until(15.s(), "Static Charge procs on attack", |s| {
         enemies
             .iter()
             .enumerate()

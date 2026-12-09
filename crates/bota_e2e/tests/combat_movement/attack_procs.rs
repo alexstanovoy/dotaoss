@@ -8,8 +8,8 @@ use bota_proto::{
     AbilityId, DamageKind, HeroId, Inflictor, ItemId, ModifierSpec, StatusFlags, Team, UnitKind,
 };
 use bota_testkit::{
-    ARENA_WEST, IntoTarget, Seat, SeatHandle, TestServer, arena_east, arena_offset,
-    assert_dota_prd_runs, item, ms, offset, secs,
+    ARENA_WEST, DurationExt, IntoTarget, Seat, SeatHandle, TestServer, arena_east, arena_offset,
+    assert_dota_prd_runs, item, offset,
 };
 
 fn boost_attack_speed(s: &mut TestServer, caster: SeatHandle, target: impl IntoTarget, bonus: i32) {
@@ -19,7 +19,7 @@ fn boost_attack_speed(s: &mut TestServer, caster: SeatHandle, target: impl IntoT
             attack_speed: bonus,
             ..ModifierSpec::NOMINAL
         },
-        secs(40.0),
+        40.s(),
     );
 }
 
@@ -142,18 +142,18 @@ fn skull_basher_melee_stun_octarine_cd_and_illusion_exclusion() {
 
     boost_attack_speed(&mut s, melee, melee, 500);
     s.hero(melee).attack(foe);
-    s.wait_for_status(foe, StatusFlags::STUNNED, secs(8.0));
+    s.wait_for_status(foe, StatusFlags::STUNNED, 8.s());
     let stun_t0 = s.game_time();
     s.hero(melee).stop();
     let bash_cd = s.view(melee).item_cooldown(ItemId::SKULL_BASHER);
     assert!(
-        bash_cd > Duration::ZERO && bash_cd <= secs(2.0),
+        bash_cd > Duration::ZERO && bash_cd <= 2.s(),
         "Octarine Core shortens Basher 2.3s CD to ~1.84s (got {bash_cd:?})"
     );
-    s.wait_for_status_end(foe, StatusFlags::STUNNED, secs(2.5));
+    s.wait_for_status_end(foe, StatusFlags::STUNNED, 2.5.s());
     let stun_dur = s.game_time() - stun_t0;
     assert!(
-        (secs(1.0)..=secs(1.4)).contains(&stun_dur),
+        (1.s()..=1.4.s()).contains(&stun_dur),
         "Basher stuns for ~1.2s (got {stun_dur:?})"
     );
 
@@ -164,7 +164,7 @@ fn skull_basher_melee_stun_octarine_cd_and_illusion_exclusion() {
     s.unit(ill).attack(foe);
     for _ in 0..20 {
         let m = s.checkpoint();
-        s.wait_for_attack_outcome(melee, ill.id(), m, secs(3.0));
+        s.wait_for_attack_outcome(melee, ill.id(), m, 3.s());
         s.expect_no_status(foe, StatusFlags::STUNNED);
     }
 }
@@ -181,7 +181,7 @@ fn skull_basher_ranged_procs_stun() {
     .build();
     boost_attack_speed(&mut s, ranged, ranged, 600);
     s.hero(ranged).attack(victim);
-    s.wait_for_status(victim, StatusFlags::STUNNED, secs(15.0));
+    s.wait_for_status(victim, StatusFlags::STUNNED, 15.s());
 }
 
 #[test]
@@ -239,7 +239,7 @@ fn battle_fury_cleave_ranged_exclusion_tree_chop_and_fatal_bonds() {
         .until_cast();
     let bf_cd = s.view(melee).item_cooldown(bf);
     assert!(
-        bf_cd > secs(2.0) && bf_cd <= secs(3.2),
+        bf_cd > 2.s() && bf_cd <= 3.2.s(),
         "BF tree chop puts BF on ~3s CD (got {bf_cd:?})"
     );
 
@@ -279,7 +279,7 @@ fn maelstrom_chain_lightning_pierces_evasion_bounces_and_skips_fog() {
     // Chain Lightning hits foe through 6 Butterflies and bounces to visible creeps, never fogged creep.
     let mark = s.checkpoint();
     s.hero(hero).attack(foe);
-    s.wait_until(secs(10.0), "Maelstrom procs Chain Lightning", |s| {
+    s.wait_until(10.s(), "Maelstrom procs Chain Lightning", |s| {
         s.events_for(hero)
             .since(mark)
             .damaged(foe)
@@ -287,7 +287,7 @@ fn maelstrom_chain_lightning_pierces_evasion_bounces_and_skips_fog() {
             .any()
     });
     s.hero(hero).stop();
-    s.advance(secs(1.2));
+    s.advance(1.2.s());
     let total_bounces = s
         .events_for(hero)
         .since(mark)
@@ -317,7 +317,7 @@ fn specialists_array_prioritizes_heroes_for_ranged_and_skips_melee() {
     let _near2 = s.spawn_demo_melee_creep(archer, Team::Dire, arena_offset(230, 60));
     let log = s.measure(archer, |s| {
         s.hero(archer).attack(pri).until_hit();
-        s.wait_for_damage_on(archer, enemy_h, secs(1.5));
+        s.wait_for_damage_on(archer, enemy_h, 1.5.s());
     });
     log.damaged(enemy_h).by_item(sa).assert_any();
 
@@ -326,7 +326,7 @@ fn specialists_array_prioritizes_heroes_for_ranged_and_skips_melee() {
     let m_extra = s.spawn_demo_melee_creep(melee_h, Team::Dire, arena_offset(160, 450));
     let log = s.measure(melee_h, |s| {
         s.hero(melee_h).attack(m_pri).until_hit();
-        s.advance(ms(200));
+        s.advance(200.ms());
     });
     log.damaged(m_extra).assert_none();
 }
@@ -433,18 +433,18 @@ fn mkb_magical_pierce_is_not_halved_by_siege_structure_armor_class() {
         .build();
     s.start_game();
     s.set_game_time(299);
-    let siege = s.wait_spawn_within(axe, secs(3.0), "Dire Siege creep at 5:00", |u| {
+    let siege = s.wait_spawn_within(axe, 3.s(), "Dire Siege creep at 5:00", |u| {
         u.kind == UnitKind::CreepSiege && u.team == Team::Dire
     });
     let sp = s.unit_view(siege).pos;
     // Elder Titan Natural Order strips Siege's 80% base MR -> 0% MR, so MKB pierce deals ~70 unhalved.
     s.hero(et).at(offset(sp, 120, 0));
     s.hero(axe).at(offset(sp, -120, 0));
-    s.advance(ms(200));
+    s.advance(200.ms());
     let hits = s
         .measure(axe, |s| {
             s.hero(axe).attack(siege);
-            s.advance(secs(6.0));
+            s.advance(6.s());
         })
         .damaged(siege)
         .amounts();

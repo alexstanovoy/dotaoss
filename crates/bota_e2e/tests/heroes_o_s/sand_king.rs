@@ -2,7 +2,7 @@
 
 use bota_core::NeutralKind;
 use bota_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, HeroId, ItemId};
-use bota_testkit::{ARENA_WEST, Seat, TestServer, arena_east, ms, secs};
+use bota_testkit::{ARENA_WEST, DurationExt, Seat, TestServer, arena_east};
 
 use super::{HOME, arena, assert_dmg_by, fx, home_dx, passive_arena, pt};
 
@@ -39,13 +39,13 @@ fn burrowstrike_line_stun_linkens_bypass_and_scepter_range() {
         pudge(500).level(15).item(ItemId::LINKENS_SPHERE),
     ]);
     let mid_creep = s.spawn_demo_neutral_at(sk, NeutralKind::CentaurKhan, home_dx(250));
-    s.hero(sk).stun(mid_creep, secs(5.0));
+    s.hero(sk).stun(mid_creep, 5.s());
 
     let (foe_pos, foe_hp0) = (s.view(foe).pos, s.view(foe).hp);
     let creep_dmg = s
         .measure(sk, |s| {
             s.hero(sk).cast_on(Ab::BURROWSTRIKE, foe_pos).until_cast();
-            s.advance(ms(150));
+            s.advance(150.ms());
         })
         .damaged_unit(mid_creep.id())
         .by(Ab::BURROWSTRIKE)
@@ -59,10 +59,10 @@ fn burrowstrike_line_stun_linkens_bypass_and_scepter_range() {
 
     // Scepter increases Burrowstrike cast range 775 -> 1200.
     s.hero(sk).scepter().at(HOME).refresh_hero(true, true);
-    s.advance(ms(50));
+    s.advance(50.ms());
     let far = home_dx(1150);
     s.hero(sk).cast_on(Ab::BURROWSTRIKE, far).until_cast();
-    s.advance(ms(200));
+    s.advance(200.ms());
     assert!(s.view(sk).pos.within(far, fx(80)));
 }
 
@@ -78,19 +78,19 @@ fn burrowstrike_scepter_delayed_stinger_trail_without_sand_storm() {
     let from = s.view(sk).pos;
     let inside = s.spawn_demo_neutral_at(sk, NeutralKind::CentaurKhan, from + pt(300, 175));
     let outside = s.spawn_demo_neutral_at(sk, NeutralKind::CentaurKhan, from + pt(300, 225));
-    s.hero(sk).stun(inside, secs(5.0)).stun(outside, secs(5.0));
+    s.hero(sk).stun(inside, 5.s()).stun(outside, 5.s());
     let m = s.checkpoint();
     s.hero(sk)
         .cast_on(Ab::BURROWSTRIKE, from + pt(600, 0))
         .until_cast();
     s.expect_no_effect(sk, Ef::SAND_STORM);
-    s.advance(ms(700));
+    s.advance(700.ms());
     s.events_for(sk)
         .since(m)
         .damaged_unit(inside.id())
         .kind(DamageKind::Physical)
         .assert_none();
-    s.advance(ms(250));
+    s.advance(250.ms());
     s.events_for(sk)
         .since(m)
         .damaged_unit(inside.id())
@@ -118,7 +118,7 @@ fn sand_storm_damages_fades_invis_l25_slow_phase_break_and_ends_on_leave() {
             .cast(Ab::SAND_STORM)
             .until_effect(sk, Ef::SAND_STORM);
         assert!(!s.view(sk).is_invisible());
-        s.wait_until(secs(1.2), "Sand Storm fades into invisibility", |s| {
+        s.wait_until(1.2.s(), "Sand Storm fades into invisibility", |s| {
             s.view(sk).is_invisible()
         });
     });
@@ -127,13 +127,13 @@ fn sand_storm_damages_fades_invis_l25_slow_phase_break_and_ends_on_leave() {
     // Phase Boots breaks invisibility, then re-fades after 0.7s.
     s.hero(sk).use_item(ItemId::PHASE_BOOTS).until_cast();
     assert!(!s.view(sk).is_invisible());
-    s.wait_until(secs(1.2), "Sand Storm re-fades", |s| {
+    s.wait_until(1.2.s(), "Sand Storm re-fades", |s| {
         s.view(sk).is_invisible()
     });
 
     // Leaving Sand Storm radius ends the storm.
     s.hero(sk).at(home_dx(1200));
-    s.advance(ms(100));
+    s.advance(100.ms());
     s.expect_no_effect(sk, Ef::SAND_STORM);
 }
 
@@ -147,7 +147,7 @@ fn scorpion_strike_applies_slow_and_caustic_finale() {
     s.hero(sk)
         .cast_on(Ab::SCORPION_STRIKE, foe_pos)
         .until_cast();
-    s.advance(ms(400));
+    s.advance(400.ms());
     assert!(s.view(foe).hp < hp0 - 100);
     s.expect_effect(foe, Ef::SCORPION_STRIKE_SLOW);
     s.expect_effect(foe, Ef::CAUSTIC_FINALE_ORB);
@@ -160,15 +160,15 @@ fn caustic_finale_explodes_on_creep_death() {
         pudge(300).level(15).disarmed(),
     ]);
     let creep = s.spawn_demo_neutral_at(sk, NeutralKind::Kobold, home_dx(120));
-    s.hero(sk).stun(creep, secs(10.0));
+    s.hero(sk).stun(creep, 10.s());
     let _ = s.hero(sk).attack(creep);
-    s.wait_until(secs(2.0), "attack applies Caustic Finale orb", |s| {
+    s.wait_until(2.s(), "attack applies Caustic Finale orb", |s| {
         s.unit_view(creep).has_effect(Ef::CAUSTIC_FINALE_ORB)
     });
-    s.hero(sk).disarm_self(secs(5.0));
+    s.hero(sk).disarm_self(5.s());
     assert_dmg_by(&mut s, foe, foe, Ab::CAUSTIC_FINALE, |s| {
         s.hero(sk).use_item_on(ItemId::DAGON, creep).until_cast();
-        s.advance(ms(150));
+        s.advance(150.ms());
     });
     assert!(s.try_unit_view(creep).is_none());
 }
@@ -185,7 +185,7 @@ fn epicenter_cast_point_bkb_magical_damage_reset_and_shard_passive_pulse() {
         pudge(300).level(25).item("item_black_king_bar"),
     ]);
     s.hero(foe).use_item("item_black_king_bar").until_cast();
-    s.advance(ms(50));
+    s.advance(50.ms());
     let (hp0, bkb_ms, bkb_as) = (
         s.view(foe).hp,
         s.view(foe).move_speed,
@@ -193,10 +193,10 @@ fn epicenter_cast_point_bkb_magical_damage_reset_and_shard_passive_pulse() {
     );
 
     let _ = s.hero(sk).cast(Ab::EPICENTER);
-    s.advance(secs(1.6));
+    s.advance(1.6.s());
     s.expect_no_effect(sk, Ef::EPICENTER);
     s.wait_effect(sk, Ef::EPICENTER);
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
     assert_eq!(
         (s.view(foe).move_speed, s.view(foe).attack_speed),
         (bkb_ms, bkb_as)
@@ -205,7 +205,7 @@ fn epicenter_cast_point_bkb_magical_damage_reset_and_shard_passive_pulse() {
 
     // ResetHero cleans active Epicenter; Shard passively pulses every 3.0s.
     s.hero(sk).reset_hero();
-    s.advance(ms(100));
+    s.advance(100.ms());
     s.expect_no_effect(sk, Ef::EPICENTER);
 
     s.hero(sk)
@@ -213,9 +213,9 @@ fn epicenter_cast_point_bkb_magical_damage_reset_and_shard_passive_pulse() {
         .level(18)
         .learn(Ab::EPICENTER, 3)
         .shard()
-        .disarm_self(secs(10.0));
+        .disarm_self(10.s());
     s.hero(foe).at(home_dx(300)).set_pools(100, 100);
-    assert_dmg_by(&mut s, foe, foe, Ab::EPICENTER, |s| s.advance(secs(3.3)));
+    assert_dmg_by(&mut s, foe, foe, Ab::EPICENTER, |s| s.advance(3.3.s()));
 }
 
 #[test]
@@ -235,7 +235,7 @@ fn sand_king_burrowstrike_does_not_apply_caustic_finale_to_creeps() {
         s.hero(sk)
             .cast_on(Ab::BURROWSTRIKE, fpos + pt(100, 0))
             .until_cast();
-        s.advance(ms(650));
+        s.advance(650.ms());
     })
     .damaged_unit(frog_id)
     .by(Ab::BURROWSTRIKE)
@@ -254,7 +254,7 @@ fn sand_king_burrowstrike_ending_inside_sand_storm_keeps_invisibility() {
         Seat::dire(HeroId::AXE).east(1600),
     ]);
     s.hero(sk).cast(Ab::SAND_STORM).until_cast();
-    s.wait_until(secs(1.2), "Sand Storm fades invis", |s| {
+    s.wait_until(1.2.s(), "Sand Storm fades invis", |s| {
         s.view(sk).has_effect(Ef::SAND_STORM) && s.view(sk).is_invisible()
     });
     let landing = arena_east(180);
@@ -262,7 +262,7 @@ fn sand_king_burrowstrike_ending_inside_sand_storm_keeps_invisibility() {
         .face_toward(landing)
         .cast_on(Ab::BURROWSTRIKE, landing)
         .until_cast();
-    s.advance(secs(0.35));
+    s.advance(0.35.s());
     assert!(s.view(sk).pos.x.to_int() >= 8150 && s.view(sk).is_invisible());
     s.expect_effect(sk, Ef::SAND_STORM);
 }
@@ -281,7 +281,7 @@ fn sand_king_burrowstrike_alt_cast_casts_immediately_without_walking() {
         .face_toward(far_aim)
         .cast_on(Ab::BURROWSTRIKE, far_aim)
         .until_cast();
-    s.advance(secs(0.35));
+    s.advance(0.35.s());
     s.expect_cooldown(sk, Ab::BURROWSTRIKE);
     assert!((s.view(sk).pos.x.to_int() - ARENA_WEST.x.to_int() - 550).abs() <= 15);
 }
@@ -297,14 +297,14 @@ fn sand_king_sand_storm_disjoints_incoming_projectile() {
     ]);
     let (hp0, sk_id) = (s.view(sk).hp, s.view(sk).id);
     let _ = s.hero(lich).face_toward(sk).attack(sk);
-    s.wait_until(secs(1.0), "Lich attack projectile in flight", |s| {
+    s.wait_until(1.s(), "Lich attack projectile in flight", |s| {
         s.view_of(sk)
             .projectiles
             .iter()
             .any(|p| p.target == Some(sk_id) && p.disjointable)
     });
-    s.hold_and_disarm_all(&[lich], secs(15.0));
+    s.hold_and_disarm_all(&[lich], 15.s());
     s.hero(sk).cast(Ab::SAND_STORM).until_cast();
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert!(s.view(sk).hp >= hp0);
 }

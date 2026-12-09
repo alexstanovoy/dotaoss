@@ -5,8 +5,8 @@ use bota_proto::{
     StatusFlags, TalentSlot, Vec2,
 };
 use bota_testkit::{
-    ARENA_WEST, Seat, SeatHandle, SeatSpec, TestServer, arena_east, assert_duration_approx,
-    dist_units, east, ms, secs,
+    ARENA_WEST, DurationExt, Seat, SeatHandle, SeatSpec, TestServer, arena_east,
+    assert_duration_approx, dist_units, east,
 };
 
 use super::support::{
@@ -76,7 +76,7 @@ fn bramble_maze_bushes_root_dot_bkb_and_l20_cooldown_talent() {
         .cast_on(Ab::BRAMBLE_MAZE, center)
         .until_effect(foe, Ef::BRAMBLE_MAZE_ROOT);
     assert!(s.view(foe).is_rooted());
-    s.advance(secs(1.4));
+    s.advance(1.4.s());
     assert!(ab_dmg(&s, d, m1, foe, Ab::BRAMBLE_MAZE) > 50);
 
     // L20L (-7s CD: 22s -> 15s).
@@ -88,20 +88,20 @@ fn bramble_maze_bushes_root_dot_bkb_and_l20_cooldown_talent() {
         .until_cast();
     assert_duration_approx(
         s.view(d).ability_cooldown_remaining(Ab::BRAMBLE_MAZE),
-        secs(15.0),
-        secs(0.25),
+        15.s(),
+        0.25.s(),
         "L20L CD",
     );
 
     // BKB: Bramble Maze damages with dormant root, then roots once BKB expires.
     let (mut s2, [d2, f2]) = pdw(500, 7, &[(Ab::BRAMBLE_MAZE, 4)]);
-    s2.hero(f2).spell_immune(secs(1.3));
+    s2.hero(f2).spell_immune(1.3.s());
     let m2 = s2.checkpoint();
     s2.hero(d2)
         .cast_on(Ab::BRAMBLE_MAZE, center)
         .until_effect(f2, Ef::BRAMBLE_MAZE_ROOT);
     assert!(!s2.view(f2).is_rooted());
-    s2.advance(secs(0.6));
+    s2.advance(0.6.s());
     assert!(s2.events_for(d2).since(m2).damaged(f2).any());
     s2.wait_status(f2, StatusFlags::ROOTED);
 }
@@ -121,7 +121,7 @@ fn shadow_realm_untargetable_ramping_damage_scepter_and_disjoint() {
     .build();
     let r0 = s.view(d).attack_range;
     s.hero(d)
-        .control(d, ControlKind::Disarm, secs(3.1))
+        .control(d, ControlKind::Disarm, 3.1.s())
         .cast(Ab::SHADOW_REALM)
         .until_cast();
     assert!(
@@ -131,7 +131,7 @@ fn shadow_realm_untargetable_ramping_damage_scepter_and_disjoint() {
     );
     let m0 = s.checkpoint();
     s.hero(foe).attack(d);
-    s.advance(secs(0.5));
+    s.advance(0.5.s());
     assert_eq!(
         s.events_for(d)
             .since(m0)
@@ -146,7 +146,7 @@ fn shadow_realm_untargetable_ramping_damage_scepter_and_disjoint() {
     assert!(s.view(d).is_untargetable());
     let m1 = s.checkpoint();
     s.hero(d).attack(foe);
-    s.wait_until(secs(2.0), "full SR attack", |s| {
+    s.wait_until(2.s(), "full SR attack", |s| {
         s.events_for(d)
             .since(m1)
             .damaged(foe)
@@ -162,10 +162,10 @@ fn shadow_realm_untargetable_ramping_damage_scepter_and_disjoint() {
         .refresh_hero(true, true)
         .cast(Ab::SHADOW_REALM)
         .until_cast();
-    s.advance(secs(1.5));
+    s.advance(1.5.s());
     let m2 = s.checkpoint();
     s.hero(d).attack(foe);
-    s.wait_until(secs(2.0), "Scepter SR attack", |s| {
+    s.wait_until(2.s(), "Scepter SR attack", |s| {
         s.events_for(d)
             .since(m2)
             .damaged(foe)
@@ -188,18 +188,18 @@ fn shadow_realm_untargetable_ramping_damage_scepter_and_disjoint() {
     ])
     .build();
     s2.hero(d2)
-        .control(d2, ControlKind::Disarm, secs(3.1))
+        .control(d2, ControlKind::Disarm, 3.1.s())
         .cast(Ab::SHADOW_REALM)
         .until_cast();
     s2.wait_status_end(d2, StatusFlags::DISARMED);
     s2.hero(d2).attack(f2);
-    s2.wait_until(secs(1.5), "SR shot in flight", |s| {
+    s2.wait_until(1.5.s(), "SR shot in flight", |s| {
         !s.view_of(d2).projectiles.is_empty()
     });
     s2.hero(d2).hold();
     s2.hero(f2)
         .use_item_on(ItemId::BLINK_DAGGER, arena_east(850));
-    s2.advance(secs(0.6));
+    s2.advance(0.6.s());
     s2.hero(f2).at(arena_east(300)).hold();
     let dmg = s2.hero(d2).attack(f2).until_hit_on(f2).damage_on(f2);
     assert!(dmg > 0 && dmg < 100, "dmg={dmg}");
@@ -224,7 +224,7 @@ fn cursed_crown_delayed_stun_status_resist_linkens_and_shard_brambles() {
     // 1. Base 4.0s delay; 2. 25% SR shortens to 3.0s; 3. Linken's blocks; 4. Shard -1.5s CD & early-dispel brambles.
     s.hero(d).cast_on(Ab::CURSED_CROWN, foe).until_cast();
     s.expect_effect(foe, Ef::CURSED_CROWN);
-    s.advance(secs(2.0));
+    s.advance(2.s());
     assert!(!s.view(foe).is_stunned());
     s.wait_status(foe, StatusFlags::STUNNED);
     s.wait_status_end(foe, StatusFlags::STUNNED);
@@ -235,19 +235,19 @@ fn cursed_crown_delayed_stun_status_resist_linkens_and_shard_brambles() {
             status_resist: 2500,
             ..ModifierSpec::NOMINAL
         },
-        secs(10.0),
+        10.s(),
     );
     s.hero(d)
         .refresh_hero(true, true)
         .cast_on(Ab::CURSED_CROWN, foe)
         .until_cast();
-    s.advance(secs(2.85));
+    s.advance(2.85.s());
     assert!(!s.view(foe).is_stunned());
-    s.wait_for_status(foe, StatusFlags::STUNNED, secs(0.4));
+    s.wait_for_status(foe, StatusFlags::STUNNED, 0.4.s());
     s.wait_status_end(foe, StatusFlags::STUNNED);
     s.hero(d)
         .clear_modifiers(foe)
-        .control(foe, ControlKind::Disarm, secs(30.0));
+        .control(foe, ControlKind::Disarm, 30.s());
 
     s.hero(foe).item(ItemId::LINKENS_SPHERE);
     s.hero(d)
@@ -263,8 +263,8 @@ fn cursed_crown_delayed_stun_status_resist_linkens_and_shard_brambles() {
         .until_cast();
     assert_duration_approx(
         s.view(d).ability_cooldown_remaining(Ab::CURSED_CROWN),
-        secs(9.5),
-        secs(0.25),
+        9.5.s(),
+        0.25.s(),
         "Shard CD",
     );
     s.expect_effect(foe, Ef::CURSED_CROWN);
@@ -286,8 +286,8 @@ fn bedlam_and_terrorize_mutually_exclusive_fountain_fear_and_reset() {
     s.hero(d).cast(Ab::BEDLAM).until_cast();
     s.expect_effect(d, Ef::DARK_WILLOW_BEDLAM);
     let fpos = s.view(foe).pos;
-    assert_cast_on_refused(&mut s, d, Ab::TERRORIZE, fpos, secs(0.3));
-    s.advance(secs(1.1));
+    assert_cast_on_refused(&mut s, d, Ab::TERRORIZE, fpos, 0.3.s());
+    s.advance(1.1.s());
     assert!(ab_dmg(&s, d, m1, foe, Ab::BEDLAM) > 200);
     s.wait_effect_end(d, Ef::DARK_WILLOW_BEDLAM);
 
@@ -301,9 +301,9 @@ fn bedlam_and_terrorize_mutually_exclusive_fountain_fear_and_reset() {
         .refresh_hero(true, true)
         .cast_on(Ab::TERRORIZE, fpos2)
         .until_cast();
-    assert_cast_refused(&mut s, d, Ab::BEDLAM, secs(0.3));
+    assert_cast_refused(&mut s, d, Ab::BEDLAM, 0.3.s());
     s.wait_effect(foe, Ef::DARK_WILLOW_FEAR);
-    s.advance(secs(0.5));
+    s.advance(0.5.s());
     assert!(
         ab_dmg(&s, d, m2, foe, Ab::TERRORIZE) > 250 && dist_units(s.view(foe).pos, dire_f) < d0
     );
@@ -345,9 +345,9 @@ fn dark_willow_bramble_maze_reveals_rooted_invisible_enemy() {
                 .learn(Ab::SHADOW_WALK, 1),
         ])
         .build();
-    s.hold_and_disarm_all(&[d, bh], secs(15.0));
+    s.hold_and_disarm_all(&[d, bh], 15.s());
     s.hero(bh).cast(Ab::SHADOW_WALK).until_cast();
-    s.advance(secs(2.0));
+    s.advance(2.s());
     s.hero(bh).at(target).hold();
     assert!(s.view(bh).is_invisible() && s.entity_of(d, bh).is_none());
 
@@ -376,11 +376,11 @@ fn dark_willow_shadow_realm_blocks_ally_ability_and_item_targeting() {
         .cast(Ab::SHADOW_REALM)
         .until_effect(d, Ef::SHADOW_REALM_BUFF);
     let _ = s.hero(lich).try_cast_on(Ab::FROST_SHIELD, d);
-    s.advance(secs(0.5));
+    s.advance(0.5.s());
     s.expect_no_effect(d, Ef::LICH_FROST_SHIELD);
 
     let _ = s.hero(lich).try_use_item_on("item_glimmer_cape", d);
-    s.advance(ms(200));
+    s.advance(200.ms());
     s.expect_no_effect(d, Ef::GLIMMER_CAPE_FADE);
     s.hero(d)
         .use_item_on("item_glimmer_cape", d)
@@ -427,9 +427,9 @@ fn dark_willow_terrorize_sets_silenced_muted_disarmed() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(dw).cast_on(Ab::TERRORIZE, arena_east(240));
-    s.advance(secs(1.6));
+    s.advance(1.6.s());
 
     s.observe(axe).silenced.assert_true();
     s.observe(axe).muted.assert_true();

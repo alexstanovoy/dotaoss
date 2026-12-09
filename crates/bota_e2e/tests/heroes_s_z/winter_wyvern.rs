@@ -11,7 +11,7 @@ fn me() -> Seat {
 #[test]
 fn winter_wyvern_l1_stats_and_eldwurms_edda_unlock_consume_respawn_and_reset() {
     let (mut s, [ww, foe]) = TestServer::arena([me(), pudge_at(400)])
-        .fixed_respawn(secs(2.0))
+        .fixed_respawn(2.s())
         .facing_each_other()
         .build();
     {
@@ -68,7 +68,7 @@ fn winter_wyvern_l1_stats_and_eldwurms_edda_unlock_consume_respawn_and_reset() {
     // Survives death and respawn.
     s.deal_damage(foe, ww, 20_000, Dk::Pure);
     s.wait_death(ww);
-    s.wait_for_respawn(ww, secs(3.0));
+    s.wait_for_respawn(ww, 3.s());
     assert_eq!(s.view(ww).ability_level(Ab::ARCTIC_BURN), Some(5));
     s.expect_effect(ww, Ef::ELDWURMS_EDDA);
     assert_eq!(s.view(ww).attributes.intelligence, int_after);
@@ -94,11 +94,11 @@ fn arctic_burn_flight_range_dot_refresh_dispel_and_scepter_toggle() {
         .measure(ww, |s| {
             s.hero(ww).attack(foe).until_hit().stop();
             s.expect_effect(foe, Ef::ARCTIC_BURN_SLOW);
-            s.advance(secs(1.0));
+            s.advance(1.s());
             let left0 = s.view(foe).effect_remaining(Ef::ARCTIC_BURN_SLOW).unwrap();
             s.hero(ww).attack(foe).until_hit().stop();
             let left1 = s.view(foe).effect_remaining(Ef::ARCTIC_BURN_SLOW).unwrap();
-            assert!(left1 > left0 + secs(0.3), "{left0:?} -> {left1:?}");
+            assert!(left1 > left0 + 0.3.s(), "{left0:?} -> {left1:?}");
         })
         .damaged(foe)
         .by(Ab::ARCTIC_BURN)
@@ -108,7 +108,7 @@ fn arctic_burn_flight_range_dot_refresh_dispel_and_scepter_toggle() {
     s.expect_no_effect(foe, Ef::ARCTIC_BURN_SLOW);
 
     // Scepter: toggle spends 115 activation mana, +25% MS, drains mana/s, toggles off at 0 mana/CD.
-    s.wait_for_effect_end(ww, Ef::ARCTIC_BURN_FLIGHT, secs(9.0));
+    s.wait_for_effect_end(ww, Ef::ARCTIC_BURN_FLIGHT, 9.s());
     s.hero(ww).scepter().refresh_hero(true, true);
     let (ms0, mp0) = (s.view(ww).move_speed.to_int(), s.view(ww).mana);
     s.hero(ww).cast(Ab::ARCTIC_BURN).until_cast();
@@ -117,7 +117,7 @@ fn arctic_burn_flight_range_dot_refresh_dispel_and_scepter_toggle() {
     assert_eq!(s.view(ww).ability(Ab::ARCTIC_BURN).mana_cost, Some(0));
     assert_eq!(s.view(ww).move_speed.to_int(), ms0 * 125 / 100);
     let mp_start = s.view(ww).mana;
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert!(s.view(ww).mana < mp_start);
     s.hero(ww).cast(Ab::ARCTIC_BURN).until_cast();
     s.expect_no_effect(ww, Ef::ARCTIC_BURN_FLIGHT);
@@ -135,7 +135,7 @@ fn arctic_burn_natural_landing_fells_planted_tree() {
     let pos = s.view(ww).pos;
     s.hero(ww).use_item_on(Item::IRON_BRANCH, pos).until_cast();
     assert!(!s.view_of(ww).planted_trees.is_empty());
-    s.wait_for_effect_end(ww, Ef::ARCTIC_BURN_FLIGHT, secs(9.0));
+    s.wait_for_effect_end(ww, Ef::ARCTIC_BURN_FLIGHT, 9.s());
     assert!(s.view_of(ww).planted_trees.is_empty());
 }
 
@@ -171,10 +171,10 @@ fn arctic_burn_overlapping_firefly_defers_tree_felling() {
         .until_cast();
     let pos = s.view(ww).pos;
     s.hero(ww).use_item_on(Item::IRON_BRANCH, pos).until_cast();
-    s.wait_for_effect_end(ww, Ef::ARCTIC_BURN_FLIGHT, secs(9.0));
+    s.wait_for_effect_end(ww, Ef::ARCTIC_BURN_FLIGHT, 9.s());
     s.expect_effect(ww, Ef::FIREFLY);
     assert!(!s.view_of(ww).planted_trees.is_empty());
-    s.wait_for_effect_end(ww, Ef::FIREFLY, secs(18.0));
+    s.wait_for_effect_end(ww, Ef::FIREFLY, 18.s());
     assert!(s.view_of(ww).planted_trees.is_empty());
 }
 
@@ -189,13 +189,13 @@ fn arctic_burn_manta_banish_defers_landing_tree_felling() {
     s.hero(ww).cast(Ab::ARCTIC_BURN).until_cast();
     let pos = s.view(ww).pos;
     s.hero(ww).use_item_on(Item::IRON_BRANCH, pos).until_cast();
-    s.wait_until(secs(8.5), "Arctic Burn almost expired", |s| {
+    s.wait_until(8.5.s(), "Arctic Burn almost expired", |s| {
         s.view(ww)
             .effect_remaining(Ef::ARCTIC_BURN_FLIGHT)
-            .is_some_and(|r| r <= secs(0.08))
+            .is_some_and(|r| r <= 0.08.s())
     });
     s.hero(ww).use_item(Item::MANTA).until_cast();
-    s.wait_for_status_end(ww, Sf::OUT_OF_GAME, secs(1.0));
+    s.wait_for_status_end(ww, Sf::OUT_OF_GAME, 1.s());
     assert!(s.view_of(ww).planted_trees.is_empty());
 }
 
@@ -210,7 +210,7 @@ fn splinter_blast_spares_primary_and_stuns_secondary_with_l25() {
     let sec = s.spawn_demo_melee_creep(ww, Team::Dire, east(s.view(foe).pos, 150));
     let log = s.measure(ww, |s| {
         s.hero(ww).cast_on(Ab::SPLINTER_BLAST, foe).until_cast();
-        s.wait_for_no_projectiles(ww, secs(2.0));
+        s.wait_for_no_projectiles(ww, 2.s());
     });
     log.damaged(foe).by(Ab::SPLINTER_BLAST).assert_none();
     assert!(log.damaged(sec).by(Ab::SPLINTER_BLAST).total() > 150);
@@ -235,7 +235,7 @@ fn splinter_blast_survives_blink_disjoint_and_lotus_keeps_rank() {
             .face_toward(blink_to)
             .use_item_on(Item::BLINK_DAGGER, blink_to)
             .until_cast();
-        s.wait_for_no_projectiles(ww, secs(3.0));
+        s.wait_for_no_projectiles(ww, 3.s());
     });
     assert!(
         log.damaged(dire_c)
@@ -275,7 +275,7 @@ fn splinter_blast_transferred_linkens_blocks_while_astral_imprisoned() {
                     .cast_on(Ab::ASTRAL_IMPRISONMENT, foe)
                     .until_cast();
                 assert!(s.view(foe).is_out_of_game());
-                s.wait_for_no_projectiles(ww, secs(2.5));
+                s.wait_for_no_projectiles(ww, 2.5.s());
             })
             .damaged(neighbor)
             .by(Ab::SPLINTER_BLAST)
@@ -297,7 +297,7 @@ fn cold_embrace_allies_only_physical_immune_heals_and_shard_damage_buff() {
     // Base CD 15s, Shard cuts to 11s.
     s.hero(ww).cast_on(Ab::COLD_EMBRACE, ww).until_cast();
     assert_cd(&s, ww, Ab::COLD_EMBRACE, 14.5, 15.1);
-    s.wait_for_effect_end(ww, Ef::COLD_EMBRACE, secs(5.0));
+    s.wait_for_effect_end(ww, Ef::COLD_EMBRACE, 5.s());
 
     s.hero(ww)
         .shard()
@@ -315,7 +315,7 @@ fn cold_embrace_allies_only_physical_immune_heals_and_shard_damage_buff() {
     assert!(s.view(ww).hp >= hp_pre);
 
     // Heals and grants Shard +60% damage buff upon expiry.
-    s.wait_for_effect_end(ww, Ef::COLD_EMBRACE, secs(5.0));
+    s.wait_for_effect_end(ww, Ef::COLD_EMBRACE, 5.s());
     assert!(s.view(ww).hp > hp_pre);
     s.expect_effect(ww, Ef::COLD_EMBRACE_DAMAGE_BUFF);
     assert!(s.view(ww).attack_damage_min > dmg0);
@@ -375,16 +375,16 @@ fn winters_curse_bkb_primary_taunt_protection_entrant_extension_and_kill_credit(
             status_resist: 7500,
             ..ModifierSpec::NOMINAL
         },
-        secs(10.0),
+        10.s(),
     );
     se.hero(wwe).cast_on(Ab::WINTERS_CURSE, foee).until_cast();
     let hp0 = se.view(foee).hp;
-    se.advance(secs(1.3));
+    se.advance(1.3.s());
     assert!(se.view(foee).hp < hp0);
     se.hero(entrante).cheat(Cheat::Teleport {
         at: ARENA_WEST + Vec2::from_ints(510, 100),
     });
-    se.advance(secs(2.3));
+    se.advance(2.3.s());
     se.expect_effect(foee, Ef::WINTERS_CURSE_AURA);
     se.expect_effect(entrante, Ef::WINTERS_CURSE_TAUNT);
 }
@@ -401,7 +401,7 @@ fn winter_wyvern_eldwurms_edda_includes_attribute_bonus_in_base_int() {
     s.hero(ww).learn_ability_order(Ab::ARCTIC_BURN);
     s.start_game();
     s.set_game_time(601);
-    s.advance(ms(50));
+    s.advance(50.ms());
     s.hero(ww).consume_edda(Ab::ARCTIC_BURN);
     assert_eq!(s.view(ww).ability(Ab::ARCTIC_BURN).level, Some(2));
     assert_eq!(
@@ -438,7 +438,7 @@ fn winter_wyvern_cold_embrace_r1_delivers_16_quarter_second_heal_pulses() {
             s.hero(ww)
                 .cast_on(Ab::COLD_EMBRACE, ww)
                 .until_effect(ww, Ef::COLD_EMBRACE);
-            s.wait_for_effect_end(ww, Ef::COLD_EMBRACE, secs(4.5));
+            s.wait_for_effect_end(ww, Ef::COLD_EMBRACE, 4.5.s());
         })
         .heals()
         .on(ww)
@@ -460,7 +460,7 @@ fn enemy_world_view_does_not_leak_eldwurms_edda_max_level() {
         });
     assert_eq!(s.view(sven).abilities[0].max_level, 5);
     s.hero(sven).at(arena_east(250));
-    s.advance(ms(70));
+    s.advance(70.ms());
     let seen = s
         .view_of(axe)
         .seat_hero(sven)
@@ -489,7 +489,7 @@ fn eldwurms_edda_scales_only_from_base_intelligence_not_item_intelligence() {
                     target: Target::None,
                 });
             }
-            s.advance(ms(100));
+            s.advance(100.ms());
         }
         (base_int, s.view(ww).attributes.intelligence)
     };

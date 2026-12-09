@@ -11,7 +11,8 @@ use bota_proto::{
     Target, Team, UnitKind as Uk, Vec2,
 };
 use bota_testkit::{
-    ARENA_EAST, ARENA_WEST, Checkpoint, Seat, SeatHandle, SeatedBuilder, TestServer, item, ms, secs,
+    ARENA_EAST, ARENA_WEST, Checkpoint, DurationExt, Seat, SeatHandle, SeatedBuilder, TestServer,
+    item,
 };
 
 const RIVER: Vec2 = Vec2::from_ints(7500, 7500);
@@ -55,7 +56,7 @@ fn assert_chaser_invariance(
         let (mut s, [chaser, foe]) = fog_arena([Seat::rad(HeroId::AXE), runner]).build();
         s.hero(chaser).attack(foe);
         escape(&mut s, chaser, foe, sign_dy);
-        s.advance(secs(1.0));
+        s.advance(1.s());
         s.view(chaser).pos
     };
     assert_eq!(run(dy), run(-dy));
@@ -187,7 +188,7 @@ fn missiles_visible_linear_and_fogged_attacker_withholds_source() {
         (proj.source, proj.target, proj.homing),
         (s.entity_of(dire, rad), s.entity_of(dire, dire), true)
     );
-    s.wait_until(secs(1.5), "attack missile clears", |s| {
+    s.wait_until(1.5.s(), "attack missile clears", |s| {
         s.view_of(dire).projectiles.iter().all(|p| p.id != proj.id)
     });
 
@@ -218,9 +219,9 @@ fn death_vision_linger_and_roshan_pit_outside_sentry_reveal() {
     assert!(s.can_see(rad, dire));
     s.hero(rad).suicide();
     assert!(!s.is_alive(rad) && s.can_see(rad, dire));
-    s.advance(secs(1.5));
+    s.advance(1.5.s());
     assert!(s.can_see(rad, dire), "vision lingers before 2s");
-    s.wait_until(secs(1.0), "death linger fades", |s| !s.can_see(rad, dire));
+    s.wait_until(1.s(), "death linger fades", |s| !s.can_see(rad, dire));
 
     let (mut sp, [rad, _, dire]) = fog_arena([
         Seat::rad(HeroId::SHADOW_FIEND)
@@ -276,9 +277,7 @@ fn single_target_reveals_corrosive_haze_track_and_thirst() {
     // Thirst (<25% HP, 200u sight).
     s.hero(bystander).at(offset(far, -300, 0));
     s.hero(prey).suicide().respawn().at(far).set_pools(15, 100);
-    s.wait_until(secs(1.0), "Thirst reveals low-HP prey", |s| {
-        s.can_see(bs, prey)
-    });
+    s.wait_until(1.s(), "Thirst reveals low-HP prey", |s| s.can_see(bs, prey));
     assert!(!s.can_see(bs, bystander));
 }
 
@@ -300,14 +299,14 @@ fn gem_active_scan_and_dropped_gem_ground_vision_without_true_sight() {
     plant_ward(&mut s, rad, ItemId::GEM_OF_TRUE_SIGHT, spot);
     s.hero(rad).at(Vec2::from_ints(2000, 2000));
     assert!(s.can_see(rad, dire));
-    s.advance(secs(4.2));
+    s.advance(4.2.s());
     assert!(!s.can_see(rad, dire));
 
     // Dropped Gem gives ~300u ground vision on visible enemy, NO True Sight on invisible enemy.
     s.hero(rad)
         .at(spot)
         .drop_item(ItemId::GEM_OF_TRUE_SIGHT, Target::None);
-    s.wait_until(secs(1.0), "Gem dropped", |s| {
+    s.wait_until(1.s(), "Gem dropped", |s| {
         !s.view(rad).has_item(ItemId::GEM_OF_TRUE_SIGHT)
     });
     s.hero(rad).at(Vec2::from_ints(2000, 2000));
@@ -381,7 +380,7 @@ fn privacy_scoreboard_blink_discontinuity_and_visible_enemy_ui_hiding() {
                 mana_cost_rate: 5_000,
                 ..ModifierSpec::NOMINAL
             },
-            secs(30.0),
+            30.s(),
         )
         .cast(Ab::BERSERKERS_CALL)
         .until_cast();
@@ -472,7 +471,7 @@ fn trees_planted_fog_hiding_and_tango_regrowth_blocked_within_150u() {
     plant_ward(&mut s, rad, ItemId::IRON_BRANCH, offset(ARENA_WEST, 120, 0));
     assert!(!s.view_of(rad).planted_trees.is_empty() && s.view_of(dire).planted_trees.is_empty());
     s.hero(dire).at(offset(ARENA_WEST, 400, 0));
-    s.wait_until(secs(1.0), "Dire sees planted tree", |s| {
+    s.wait_until(1.s(), "Dire sees planted tree", |s| {
         !s.view_of(dire).planted_trees.is_empty()
     });
 
@@ -487,12 +486,12 @@ fn trees_planted_fog_hiding_and_tango_regrowth_blocked_within_150u() {
     )));
     assert!(!s.view_of(rad).felled_trees.is_empty() && s.view_of(dire).felled_trees.is_empty());
 
-    s.advance(secs(182.0));
+    s.advance(182.s());
     assert!(!s.view_of(rad).felled_trees.is_empty());
     let mark_regrow = s.checkpoint();
     s.hero(rad).at(offset(tree_pos, 190, 0));
     assert!(!s.view(rad).pos.within(tree_pos, Fixed::from_int(155)));
-    s.wait_until(secs(2.0), "tree regrows once clear", |s| {
+    s.wait_until(2.s(), "tree regrows once clear", |s| {
         s.view_of(rad).felled_trees.is_empty()
     });
     assert!(has_ev(&s, rad, mark_regrow, |ev| matches!(
@@ -549,7 +548,7 @@ fn fogged_travel_boots_and_lotus_pluck_preserve_privacy() {
     s.hero(dire).refresh();
     let mark = s.checkpoint();
     s.hero(dire).use_item_on(ItemId::TOWN_PORTAL_SCROLL, creep);
-    s.wait_until(secs(1.0), "BoT channel starts", |s| {
+    s.wait_until(1.s(), "BoT channel starts", |s| {
         !s.view_of(dire).teleports.is_empty()
     });
     assert!(s.view_of(rad).teleports.is_empty());
@@ -566,7 +565,7 @@ fn fogged_travel_boots_and_lotus_pluck_preserve_privacy() {
     .at_game_time(179)
     .rule(|r| r.objectives = ObjectiveSet::of(ObjectiveKind::LotusPools))
     .build();
-    sl.wait_until(secs(3.0), "lotus grows", |s| {
+    sl.wait_until(3.s(), "lotus grows", |s| {
         s.view_of(dire).pools.iter().any(|p| p.lotuses > 0)
     });
     let pool_pos = sl
@@ -577,7 +576,7 @@ fn fogged_travel_boots_and_lotus_pluck_preserve_privacy() {
     sl.hero(rad).at(fountain(Team::Radiant));
     let mark = sl.checkpoint();
     sl.hero(dire).at(offset(pool_pos, 100, 0));
-    sl.wait_until(secs(4.0), "Dire plucks lotus", |s| {
+    sl.wait_until(4.s(), "Dire plucks lotus", |s| {
         has_ev(s, dire, mark, |ev| {
             matches!(ev, EventKind::LotusPlucked { .. })
         })
@@ -652,7 +651,7 @@ fn visible_enemy_privacy_upgraded_range_sub_swaps_and_aggro_swing() {
         sa.seen_hero(rad, dire).id,
     );
     sa.hero(dire).attack(rad);
-    sa.wait_until(secs(1.0), "Dire windup", |s| {
+    sa.wait_until(1.s(), "Dire windup", |s| {
         s.view_of(dire)
             .aggro
             .iter()
@@ -679,9 +678,7 @@ fn visible_enemy_privacy_illusion_freeze_and_fountain_tp_fog() {
     s.hero(dire)
         .at(fountain(Team::Dire))
         .item(ItemId::BLINK_DAGGER);
-    s.wait_until(secs(1.0), "real Dire hero in fog", |s| {
-        !s.can_see(rad, dire)
-    });
+    s.wait_until(1.s(), "real Dire hero in fog", |s| !s.can_see(rad, dire));
     assert!(s.view_of(rad).seat_player(dire).unwrap().seen_at.is_some());
     let ill = s
         .view_of(rad)
@@ -697,7 +694,7 @@ fn visible_enemy_privacy_illusion_freeze_and_fountain_tp_fog() {
     .at_game_time(10)
     .build();
     st.hero(dire).refresh().use_item(ItemId::TOWN_PORTAL_SCROLL);
-    st.wait_until(secs(1.0), "Dire sees own TP", |s| {
+    st.wait_until(1.s(), "Dire sees own TP", |s| {
         !s.view_of(dire).teleports.is_empty()
     });
     assert!(st.view_of(rad).teleports.is_empty());
@@ -717,7 +714,7 @@ fn privacy_chaser_invariance_on_invisible_walk() {
         400,
         |s, follower, runner, dy| {
             s.hero(runner).use_item(ItemId::SHADOW_BLADE).until_cast();
-            s.wait_until(secs(1.0), "runner fades invisible", |s| {
+            s.wait_until(1.s(), "runner fades invisible", |s| {
                 !s.can_see(follower, runner)
             });
             s.hero(runner).move_to(offset(ARENA_WEST, 1200, dy));
@@ -773,10 +770,10 @@ fn tree_cut_refreshes_fow_same_tick_and_ward_blocks_respawn() {
     let (front, behind) = (offset(tree_pos, -180, 0), offset(tree_pos, 260, 0));
     s.hero(axe).at(front).face_toward(tree_pos);
     s.hero(sven).at(behind);
-    s.wait_until(secs(1.0), "tree blocks sight", |s| !s.can_see(axe, sven));
+    s.wait_until(1.s(), "tree blocks sight", |s| !s.can_see(axe, sven));
 
     s.hero(axe).use_item_on("item_quelling_blade", tree_pos);
-    s.wait_until(secs(1.0), "tree felled", |s| {
+    s.wait_until(1.s(), "tree felled", |s| {
         s.view_of(axe).felled_trees.contains(&(tree_idx as u32))
     });
     assert!(
@@ -787,7 +784,7 @@ fn tree_cut_refreshes_fow_same_tick_and_ward_blocks_respawn() {
     plant_ward(&mut s, axe, ItemId::OBSERVER_WARD, tree_pos);
     s.hero(axe).at(ARENA_WEST);
     s.hero(sven).at(ARENA_EAST);
-    s.advance(secs(182.0));
+    s.advance(182.s());
     s.hero(axe).at(front);
     assert!(s.view_of(axe).felled_trees.contains(&(tree_idx as u32)));
 }
@@ -826,7 +823,7 @@ fn corpse_vision_shrinks_when_day_transitions_to_night() {
         "2s corpse vision sees 1200u during Day"
     );
     s.time_of_day(true);
-    s.wait_until(secs(0.5), "corpse vision shrinks at Night", |s| {
+    s.wait_until(0.5.s(), "corpse vision shrinks at Night", |s| {
         !s.can_see(axe, lina)
     });
 }
@@ -891,9 +888,9 @@ fn true_sight_aura_lingers_half_second_after_exiting_sentry() {
     s.wait_status(riki, Sf::INVISIBLE);
     assert!(s.can_see(axe, riki));
     s.hero(riki).at(exit_spot);
-    s.advance(ms(167));
+    s.advance(167.ms());
     assert!(s.can_see(axe, riki), "stays revealed during 0.5s linger");
-    s.wait_until(secs(0.6), "True Sight linger expires", |s| {
+    s.wait_until(0.6.s(), "True Sight linger expires", |s| {
         !s.can_see(axe, riki)
     });
 }
@@ -927,7 +924,7 @@ fn gem_active_scan_reveals_units_without_lighting_terrain_fow() {
     );
 
     s.hero(axe).use_item_on("item_gem", scan_pt).until_cast();
-    s.wait_until(secs(0.5), "Gem scan reveals ward", |s| {
+    s.wait_until(0.5.s(), "Gem scan reveals ward", |s| {
         !s.observer_wards(axe, Team::Dire).is_empty()
     });
     assert!(s.view_of(axe).planted_trees.is_empty());
@@ -959,11 +956,11 @@ fn shadow_blade_fade_not_phased_and_split_shot_toggle_preserves_invis() {
     ])
     .build();
     s.hero(medusa).use_item("item_invis_sword");
-    s.advance(ms(33));
+    s.advance(33.ms());
     s.expect_no_status(medusa, Sf::PHASED);
     s.wait_status(medusa, Sf::INVISIBLE);
     s.hero(medusa).cast(Ab::SPLIT_SHOT);
-    s.advance(ms(100));
+    s.advance(100.ms());
     s.expect_status(medusa, Sf::INVISIBLE);
 }
 
@@ -983,7 +980,7 @@ fn dust_lingering_ground_zone_reveals_spawned_neutral_creeps() {
     .build();
     s.hero(axe).use_item("item_dust").until_cast();
     s.spawn_neutrals();
-    s.wait_until(secs(1.0), "neutral inside Dust zone", |s| {
+    s.wait_until(1.s(), "neutral inside Dust zone", |s| {
         s.find_unit(axe, |u| {
             u.kind == Uk::CreepNeutral
                 && u.pos.within(camp.pos, Fixed::from_int(500))
@@ -1006,7 +1003,7 @@ fn enemy_ground_zone_visible_when_edge_overlaps_vision() {
     .night()
     .build();
     s.hero(wl).cast_on(Ab::UPHEAVAL, offset(RIVER, 707, -707));
-    s.wait_until(secs(1.5), "Radiant sees Upheaval edge", |s| {
+    s.wait_until(1.5.s(), "Radiant sees Upheaval edge", |s| {
         !s.view_of(wl).ground_zones.is_empty() && !s.view_of(axe).ground_zones.is_empty()
     });
 }

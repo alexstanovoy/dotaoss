@@ -6,8 +6,8 @@ use bota_proto::{
     HeroId, Inflictor, ItemId, Order, RejectReason, RuneKind, SlotId, StatusFlags, Team, Vec2,
 };
 use bota_testkit::{
-    ARENA_EAST, ARENA_WEST, Seat, SeatHandle, TestServer, UnitHandle, arena_east,
-    assert_duration_approx, east, item, ms, offset, secs,
+    ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, UnitHandle, arena_east,
+    assert_duration_approx, east, item, offset,
 };
 
 use crate::support::{ab_dmg, ab_hits, ab_hits_over, fx, land_attack, wait_ab_hits};
@@ -53,7 +53,7 @@ fn summon_double(s: &mut TestServer, arc: SeatHandle) -> UnitHandle {
 
 fn dire_creep(s: &mut TestServer, arc: SeatHandle, dx: i32, dy: i32) -> UnitHandle {
     let c = s.spawn_demo_melee_creep(arc, Team::Dire, offset(ARENA_WEST, dx, dy));
-    s.hero(arc).control(c, ControlKind::Disarm, secs(60.0));
+    s.hero(arc).control(c, ControlKind::Disarm, 60.s());
     s.unit(c).hold();
     c
 }
@@ -62,9 +62,9 @@ fn take_rune_at(s: &mut TestServer, actor: UnitHandle, kind: RuneKind) {
     let at = s.unit_view(actor).pos;
     let (rune_id, rpos) = s.spawn_and_find_rune(actor.controller(), kind, at);
     s.unit(actor).at(rpos).hold();
-    s.advance(ms(50));
+    s.advance(50.ms());
     s.unit(actor).take(rune_id);
-    s.wait_until(secs(1.0), "rune picked up", |s| {
+    s.wait_until(1.s(), "rune picked up", |s| {
         s.view_of(actor.controller()).rune_of_kind(kind).is_none()
     });
 }
@@ -110,23 +110,23 @@ fn flux_slows_ticks_half_second_and_respects_nearby_allies() {
             .raw
             <= 64
     );
-    s.advance(secs(1.05));
+    s.advance(1.05.s());
     assert_eq!(ab_hits(&s, arc, m, creep, Ab::FLUX), [7, 8]);
 
     // Radiant company near Dire victim does NOT mute Flux.
     let rad_creep = s.spawn_demo_melee_creep(arc, Team::Radiant, offset(ARENA_WEST, 400, 100));
     s.unit(rad_creep).hold();
-    assert!(!ab_hits_over(&mut s, arc, creep, Ab::FLUX, secs(0.55)).is_empty());
+    assert!(!ab_hits_over(&mut s, arc, creep, Ab::FLUX, 0.55.s()).is_empty());
 
     // Dire ally within 225u mutes Flux slow & damage; moving ally away resumes burn.
     let company = dire_creep(&mut s, arc, 400, 200);
-    s.advance(ms(100));
-    let muted = ab_hits_over(&mut s, arc, creep, Ab::FLUX, secs(0.8));
+    s.advance(100.ms());
+    let muted = ab_hits_over(&mut s, arc, creep, Ab::FLUX, 0.8.s());
     assert_eq!(s.unit_view(creep).move_speed, speed0);
     assert!(muted.is_empty());
 
     s.unit(company).at(offset(ARENA_WEST, 400, 900)).hold();
-    assert!(!ab_hits_over(&mut s, arc, creep, Ab::FLUX, secs(0.8)).is_empty());
+    assert!(!ab_hits_over(&mut s, arc, creep, Ab::FLUX, 0.8.s()).is_empty());
 }
 
 #[test]
@@ -138,8 +138,8 @@ fn flux_scepter_silences_extends_duration_and_amplifies_dps() {
     s.hero(arc).cast_on(Ab::FLUX, creep).until_cast();
     assert!(s.unit_view(creep).is_silenced());
     let dur = s.unit_view(creep).effect_duration(Ef::FLUX_DEBUFF).unwrap();
-    assert_duration_approx(dur, secs(8.0), secs(0.2), "Scepter Flux 8s");
-    s.advance(secs(0.55));
+    assert_duration_approx(dur, 8.s(), 0.2.s(), "Scepter Flux 8s");
+    s.advance(0.55.s());
     assert_eq!(ab_hits(&s, arc, m, creep, Ab::FLUX), [11]);
 }
 
@@ -150,17 +150,17 @@ fn arc_warden_flux_deals_no_damage_after_basic_dispel_in_final_interval() {
         Seat::dire(HeroId::AXE).east(500).item(ItemId::LOTUS_ORB),
     ])
     .build();
-    s.hero(axe).root_self(secs(20.0)).disarm_self(secs(20.0));
+    s.hero(axe).root_self(20.s()).disarm_self(20.s());
     s.hero(aw)
         .cast_on(Ab::FLUX, axe)
         .until_effect(axe, Ef::FLUX_DEBUFF);
     // Advance to 5.6s (after 11th 0.5s beat, inside final 0.5s before 6.0s).
-    s.advance(secs(5.6));
+    s.advance(5.6.s());
     s.expect_effect(axe, Ef::FLUX_DEBUFF);
     let m = s.checkpoint();
     s.hero(axe).use_item_on(ItemId::LOTUS_ORB, axe).until_cast();
     s.wait_effect_end(axe, Ef::FLUX_DEBUFF);
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert_eq!(s.ability_damage_since(aw, m, Ab::FLUX, axe), 0);
 }
 
@@ -202,7 +202,7 @@ fn magnetic_field_evasion_true_strike_attack_speed_towers_and_fog_runes() {
     // Outside attacker (Sniper) misses; inside attacker (Lina) hits normally.
     let m = s.checkpoint();
     s.hero(sniper).attack(arc);
-    s.advance(secs(1.5));
+    s.advance(1.5.s());
     s.hero(sniper).hold();
     assert_eq!(
         s.events_for(arc)
@@ -223,7 +223,7 @@ fn magnetic_field_evasion_true_strike_attack_speed_towers_and_fog_runes() {
     s.hero(sniper).item("item_monkey_king_bar");
     let m2 = s.checkpoint();
     s.hero(sniper).attack(arc);
-    s.wait_until(secs(3.0), "MKB pierces Magnetic Field", |s| {
+    s.wait_until(3.s(), "MKB pierces Magnetic Field", |s| {
         s.events_for(arc)
             .since(m2)
             .damaged(arc)
@@ -238,7 +238,7 @@ fn magnetic_field_evasion_true_strike_attack_speed_towers_and_fog_runes() {
     s.wait_effect_end(arc, Ef::MAGNETIC_FIELD_BUFF);
     assert_eq!(s.view(arc).attack_speed, arc_as0);
     s.hero(arc).at(ARENA_WEST).hold();
-    s.advance(secs(4.2));
+    s.advance(4.2.s());
     assert_eq!(s.view(arc).attack_speed, arc_as0);
 
     // Magnetic Field does NOT give attack speed or evasion to an allied tower.
@@ -249,7 +249,7 @@ fn magnetic_field_evasion_true_strike_attack_speed_towers_and_fog_runes() {
         .refresh_hero(true, true)
         .cast_on(Ab::MAGNETIC_FIELD, tpos)
         .until_cast();
-    s.advance(ms(200));
+    s.advance(200.ms());
     s.expect_no_effect(tower, Ef::MAGNETIC_FIELD_BUFF);
     assert_eq!(s.unit_view(tower).attack_speed, tower_as0);
     s.hero(sniper)
@@ -263,10 +263,10 @@ fn magnetic_field_evasion_true_strike_attack_speed_towers_and_fog_runes() {
     sf.all_vision(false);
     sf.time_of_day(true);
     sf.hero(af).at(east(rpos, -850)).hold();
-    sf.advance(ms(100));
+    sf.advance(100.ms());
     assert!(sf.view_of(af).rune_of_kind(RuneKind::Haste).is_none());
     sf.hero(af).cast_on(Ab::MAGNETIC_FIELD, rpos).until_cast();
-    sf.advance(secs(1.0));
+    sf.advance(1.s());
     sf.expect_no_effect(af, Ef::RUNE_HASTE);
     sf.hero(af)
         .item(ItemId::OBSERVER_WARD)
@@ -290,7 +290,7 @@ fn arc_warden_magnetic_field_activates_power_rune_without_pickup_order() {
     s.hero(arc)
         .cast_on(Ab::MAGNETIC_FIELD, rune.pos)
         .until_cast();
-    s.wait_until(secs(2.5), "Haste rune activated inside Field", |s| {
+    s.wait_until(2.5.s(), "Haste rune activated inside Field", |s| {
         s.view_of(arc).runes.iter().all(|r| r.id != rune.id)
     });
 }
@@ -313,14 +313,14 @@ fn magnetic_field_draws_a_visible_haste_rune_from_outside_its_evasion_radius() {
     let m = s.checkpoint();
     s.hero(arc).cast_on(Ab::MAGNETIC_FIELD, center).until_cast();
     // 45 ticks = 1.5s pulls 115 units; still outside 300+30 activation buffer.
-    s.advance(secs(1.5));
+    s.advance(1.5.s());
     let cur = *s.view_of(arc).rune_of_kind(RuneKind::Haste).unwrap();
     let exp = east(rune.pos, 115);
     assert_eq!(cur.pos.y, exp.y);
     assert!((cur.pos.x - exp.x).abs() <= Fixed::from_ratio(1, 1000));
 
     // Next pull activates the Haste rune on Arc Warden.
-    s.advance(ms(34));
+    s.advance(34.ms());
     let arc_id = s.view(arc).id;
     assert!(s.events_for(arc).since(m).all().any(|e| matches!(
         e.kind,
@@ -346,13 +346,13 @@ fn arc_warden_magnetic_field_pulls_and_activates_bounty_rune() {
     .build();
     s.start_game();
     s.spawn_rune(RuneKind::Bounty, bounty_spot);
-    s.wait_until(secs(1.0), "Bounty rune visible", |s| {
+    s.wait_until(1.s(), "Bounty rune visible", |s| {
         s.view_of(aw).rune_of_kind(RuneKind::Bounty).is_some()
     });
     let start_pos = s.view_of(aw).rune_of_kind(RuneKind::Bounty).unwrap().pos;
     let (gold0, center) = (s.player(aw).gold, s.view(aw).pos);
     s.hero(aw).cast_on(Ab::MAGNETIC_FIELD, center).until_cast();
-    s.advance(secs(1.5));
+    s.advance(1.5.s());
     let ok = match s.view_of(aw).rune_of_kind(RuneKind::Bounty) {
         None => s.player(aw).gold > gold0,
         Some(r) => r.pos != start_pos,
@@ -376,13 +376,13 @@ fn spark_wraith_delay_damage_slow_single_target_vision_expiry_and_undisjointable
     s.hero(arc)
         .cast_on(Ab::SPARK_WRAITH, arena_east(500))
         .until_cast();
-    s.advance(secs(1.2));
+    s.advance(1.2.s());
     assert_eq!(s.events_for(arc).since(m1).damaged(c1).total(), 0);
     s.wait_effect(c1, Ef::SPARK_WRAITH_SLOW);
     assert_eq!(ab_dmg(&s, arc, m1, c1, Ab::SPARK_WRAITH), 100);
     assert_eq!(s.unit_view(c1).move_speed, fx(100));
     s.wait_effect_end(c1, Ef::SPARK_WRAITH_SLOW);
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert_eq!(s.events_for(arc).since(m1).damaged(c2).total(), 0);
 
     // Vision grant around zone in fog at night; ignores hidden foe; expires after 16s.
@@ -395,23 +395,23 @@ fn spark_wraith_delay_damage_slow_single_target_vision_expiry_and_undisjointable
         .refresh_hero(true, true)
         .cast_on(Ab::SPARK_WRAITH, offset(fog_base, 1100, 0))
         .until_cast();
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert!(s.view_of(arc).seat_hero(foe).is_none());
     let mf = s.checkpoint();
-    s.advance(secs(2.5));
+    s.advance(2.5.s());
     assert_eq!(s.events_for(arc).since(mf).damaged(foe).total(), 0);
     s.hero(foe).at(offset(fog_base, 1100, 200)).hold();
-    s.wait_until(secs(0.5), "Spark Wraith grants sight", |s| {
+    s.wait_until(0.5.s(), "Spark Wraith grants sight", |s| {
         s.view_of(arc).seat_hero(foe).is_some()
     });
 
     s.hero(foe).at(offset(fog_base, 1650, 0)).hold();
-    s.advance(secs(3.0));
+    s.advance(3.s());
     s.hero(arc)
         .refresh_hero(true, true)
         .cast_on(Ab::SPARK_WRAITH, offset(fog_base, 1100, 0))
         .until_cast();
-    s.advance(secs(17.0));
+    s.advance(17.s());
     assert!(
         s.view_of(arc).ground_zones.is_empty(),
         "Spark Wraith expires after 16s"
@@ -429,12 +429,12 @@ fn spark_wraith_delay_damage_slow_single_target_vision_expiry_and_undisjointable
         .cast_on(Ab::SPARK_WRAITH, arena_east(500))
         .until_cast();
     let m_disj = s.checkpoint();
-    s.wait_until(secs(2.5), "Spark Wraith launches", |s| {
+    s.wait_until(2.5.s(), "Spark Wraith launches", |s| {
         !s.view_of(arc).projectiles.is_empty()
     });
     s.hero(foe)
         .use_item_on(ItemId::BLINK_DAGGER, arena_east(1100));
-    assert!(!wait_ab_hits(&mut s, arc, m_disj, foe, Ab::SPARK_WRAITH, secs(3.0)).is_empty());
+    assert!(!wait_ab_hits(&mut s, arc, m_disj, foe, Ab::SPARK_WRAITH, 3.s()).is_empty());
 }
 
 // --- Runic Infusion ---
@@ -519,7 +519,7 @@ fn tempest_double_cloning_hp_mp_abilities_duration_recast_and_reset() {
     let m = s.checkpoint();
     s.unit(d_full)
         .cast_on(Ab::TEMPEST_DOUBLE, offset(ARENA_WEST, 300, 300));
-    s.advance(secs(0.5));
+    s.advance(0.5.s());
     s.events_for(arc)
         .since(m)
         .casts()
@@ -548,7 +548,7 @@ fn tempest_double_cloning_hp_mp_abilities_duration_recast_and_reset() {
     );
 
     // Rank 3 lasts 24s, despawns cleanly.
-    s.advance(secs(23.2));
+    s.advance(23.2.s());
     assert!(s.try_unit_view(d_low).is_some());
     s.wait_gone(d_low);
 
@@ -556,14 +556,14 @@ fn tempest_double_cloning_hp_mp_abilities_duration_recast_and_reset() {
     let (mut s1, a1, _) = arc_duel(1, 1, 1, 1);
     let c1 = dire_creep(&mut s1, a1, 400, 0);
     let d1 = summon_double(&mut s1, a1);
-    s1.hero(a1).control(d1, ControlKind::Disarm, secs(30.0));
-    s1.advance(secs(17.2));
+    s1.hero(a1).control(d1, ControlKind::Disarm, 30.s());
+    s1.advance(17.2.s());
     assert!(s1.try_unit_view(d1).is_some());
     s1.wait_gone(d1);
 
     s1.hero(a1).refresh_hero(true, true);
     let d1b = summon_double(&mut s1, a1);
-    s1.hero(a1).control(d1b, ControlKind::Disarm, secs(30.0));
+    s1.hero(a1).control(d1b, ControlKind::Disarm, 30.s());
     s1.hero(a1).cast_on(Ab::FLUX, c1).until_cast();
     s1.hero(a1)
         .cast_on(Ab::MAGNETIC_FIELD, ARENA_WEST)
@@ -624,7 +624,7 @@ fn tempest_double_copies_combat_items_with_independent_cooldowns_and_refresher_s
         s.unit_view(d).item_ready(ItemId::TRAVEL_BOOTS) && s.view(arc).item_ready("item_refresher")
     );
     let ref_cd = s.unit_view(d).item_cooldown("item_refresher");
-    assert!(ref_cd > secs(179.0) && ref_cd <= secs(180.0));
+    assert!(ref_cd > 179.s() && ref_cd <= 180.s());
 
     // Independent Flux/BKB CDs; Refresher rejected on 180s start CD.
     let creep = dire_creep(&mut s, arc, 500, 0);
@@ -693,7 +693,7 @@ fn tempest_double_cannot_proc_skull_basher_while_main_hero_can() {
     s.hero(arc).at(arena_east(-1000)).hold();
     s.unit(d).at(arena_east(80)).attack(foe);
     let m = s.checkpoint();
-    s.wait_until(secs(18.0), "Double lands 15 attacks without bashing", |s| {
+    s.wait_until(18.s(), "Double lands 15 attacks without bashing", |s| {
         assert!(!s.view(foe).is_stunned() && !s.view(foe).has_effect(Ef::BASHED));
         s.events_for(arc)
             .since(m)
@@ -705,7 +705,7 @@ fn tempest_double_cannot_proc_skull_basher_while_main_hero_can() {
     });
     s.unit(d).hold();
     s.hero(arc).at(ARENA_WEST).attack(foe);
-    s.wait_for_status(foe, StatusFlags::STUNNED, secs(12.0));
+    s.wait_for_status(foe, StatusFlags::STUNNED, 12.s());
 }
 
 #[test]
@@ -757,7 +757,7 @@ fn tempest_double_inherits_consumed_scepter_shard_and_moon_shard_dynamically() {
         .shard()
         .item("item_moon_shard")
         .use_item_on("item_moon_shard", arc);
-    s.wait_until(secs(1.0), "Double inherits consumed Moon Shard", |s| {
+    s.wait_until(1.s(), "Double inherits consumed Moon Shard", |s| {
         s.unit_view(d).attack_speed - as0 == bota_core::MOON_SHARD_CONSUMED_AS
     });
     s.hero(foe).at(arena_east(500)).hold();
@@ -824,7 +824,7 @@ fn tempest_double_feeds_zero_permanent_kill_stacks_while_main_feeds_all() {
             .until_cast();
         let lion_dmg0 = s.view(lion).attack_damage;
         s.hero(legion).cast_on(Ab::DUEL, victim).until_cast();
-        s.hero(axe).control(legion, ControlKind::Disarm, secs(5.0));
+        s.hero(axe).control(legion, ControlKind::Disarm, 5.s());
         if s.unit_view(victim).hp > 240 {
             s.set_hp(victim, 240);
         }
@@ -866,7 +866,7 @@ fn tempest_penalty_slow_miss_distance_independence_and_landed_damage() {
         let base_ms = s.unit_view(d).move_speed;
         s.expect_effect(d, Ef::TEMPEST_DOUBLE_PENALTY);
         s.hero(arc).at(arena_east(-distance)).hold();
-        s.advance(secs(seconds));
+        s.advance(seconds.s());
         (base_ms, s.unit_view(d).move_speed)
     };
     for sec in [6.0, 12.0, 18.0] {
@@ -896,7 +896,7 @@ fn tempest_penalty_slow_miss_distance_independence_and_landed_damage() {
     .build();
     let d = summon_double(&mut s, arc);
     s.hero(arc).hold();
-    s.advance(secs(12.0));
+    s.advance(12.s());
     let main_hit = land_attack(&mut s, arc, foe);
     let dbl_hit = s
         .unit(d)
@@ -927,7 +927,7 @@ fn tempest_double_cannot_be_stolen_by_rubick() {
     s.hero(arc).cast_on(Ab::FLUX, rubick).until_cast();
     let _d = summon_double(&mut s, arc);
     s.hero(rubick).cast_on(Ab::SPELL_STEAL, arc).until_cast();
-    s.wait_until(secs(1.5), "Rubick steals Flux", |s| {
+    s.wait_until(1.5.s(), "Rubick steals Flux", |s| {
         s.view(rubick).try_ability(Ab::FLUX).is_some()
     });
     assert!(s.view(rubick).try_ability(Ab::TEMPEST_DOUBLE).is_none());
@@ -992,7 +992,7 @@ fn tempest_double_ability_draft_clones_drafter_hero_and_enforces_charges_and_sce
         .item("item_helm_of_the_dominator")
         .cast_on(Ab::SHRAPNEL, ARENA_WEST)
         .until_cast();
-    sg.advance(ms(200));
+    sg.advance(200.ms());
     let main_id = sg.view(alch).id;
     sg.hero(alch)
         .cast_on(Ab::TEMPEST_DOUBLE, arena_east(300))
@@ -1041,10 +1041,10 @@ fn tempest_double_death_hands_off_active_field_flux_and_in_flight_spark_wraith()
         .cast_on(Ab::SPARK_WRAITH, east(rpos, 200))
         .until_cast();
     s.hero(arc).cast_on(Ab::FLUX, foe).until_cast();
-    s.advance(secs(1.0));
+    s.advance(1.s());
     s.unit(d).cast_on(Ab::FLUX, foe).until_cast();
 
-    s.wait_until(secs(2.5), "Double Spark Wraith launches", |s| {
+    s.wait_until(2.5.s(), "Double Spark Wraith launches", |s| {
         !s.view_of(arc).projectiles.is_empty()
     });
     s.kill_unit(d);
@@ -1066,7 +1066,7 @@ fn tempest_double_death_hands_off_active_field_flux_and_in_flight_spark_wraith()
         .refresh_hero(true, true)
         .cast_on(Ab::FLUX, foe)
         .until_cast();
-    assert!(!ab_hits_over(&mut s, arc, foe, Ab::FLUX, secs(0.6)).is_empty());
+    assert!(!ab_hits_over(&mut s, arc, foe, Ab::FLUX, 0.6.s()).is_empty());
 }
 
 #[test]
@@ -1084,9 +1084,9 @@ fn urn_of_shadows_on_tempest_double_does_not_gain_charges_from_enemy_death() {
     let d = summon_double(&mut s, arc);
     s.unit(d).at(east(ARENA_EAST, -100)).hold();
     s.hero(arc).at(arena_east(-2500)).hold();
-    s.advance(ms(100));
+    s.advance(100.ms());
     s.hero(arc).destroy(axe);
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert_eq!(
         s.unit_view(d)
             .item(ItemId::URN_OF_SHADOWS)
@@ -1120,5 +1120,5 @@ fn arc_warden_tempest_double_inherits_main_hero_bkb_duration_tier() {
         .effect_from(Inflictor::Item(item("item_black_king_bar")))
         .unwrap()
         .id;
-    assert_eq!(s.unit_view(d).effect_duration(bkb_id), Some(secs(7.0)));
+    assert_eq!(s.unit_view(d).effect_duration(bkb_id), Some(7.s()));
 }

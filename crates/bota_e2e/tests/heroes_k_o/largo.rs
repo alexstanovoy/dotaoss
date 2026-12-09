@@ -8,8 +8,8 @@ use bota_proto::{
     SlotId, StatusFlags as Sf, TalentSlot, Team, Vec2,
 };
 use bota_testkit::{
-    ARENA_EAST, ARENA_WEST, Seat, SeatHandle, TestServer, arena_east, assert_duration_approx, ms,
-    secs,
+    ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east,
+    assert_duration_approx,
 };
 
 use crate::{ab_amounts, passive_vs_pudge, pudge_kit, rad, wait_ab_hit};
@@ -91,7 +91,7 @@ fn encore_innate_amplifies_friendly_buff_duration_and_shard_repeats_buff() {
         .view(ally)
         .effect_duration(Ef::LARGO_CROAK_OF_GENIUS_BUFF)
         .unwrap();
-    assert_duration_approx(dur, secs(18.75), ms(50), "Encore extends Croak by 25%");
+    assert_duration_approx(dur, 18.75.s(), 50.ms(), "Encore extends Croak by 25%");
     s.expect_effect(largo, Ef::LARGO_CROAK_OF_GENIUS_BUFF);
 }
 
@@ -146,7 +146,7 @@ fn frogstomp_pulses_damage_ministun_slow_bkb_and_l25_talent() {
     s.wait_status_end(foe, Sf::STUNNED);
     s.activate_bkb(foe);
     let bkb_mark = s.checkpoint();
-    s.wait_until(secs(2.0), "2 BKB frogstomp pulses", |s| {
+    s.wait_until(2.s(), "2 BKB frogstomp pulses", |s| {
         ab_amounts(s, largo, bkb_mark, foe, Ab::FROGSTOMP).len() >= 2
     });
     assert_eq!(
@@ -180,7 +180,7 @@ fn croak_of_genius_reduces_mana_cost_and_reverberates_spell_damage() {
         .cast_on(Ab::CATCHY_LICK, foe)
         .until_effect(foe, Ef::LARGO_CROAK_OF_GENIUS_DEBUFF);
     let mark = s.checkpoint();
-    wait_ab_hit(&mut s, largo, mark, foe, Ab::CROAK_OF_GENIUS, secs(2.0));
+    wait_ab_hit(&mut s, largo, mark, foe, Ab::CROAK_OF_GENIUS, 2.s());
     assert_eq!(ab_amounts(&s, largo, mark, foe, Ab::CROAK_OF_GENIUS)[0], 20);
 
     // Second spell hit stacks a separate independent Croak debuff instance.
@@ -197,7 +197,7 @@ fn croak_of_genius_reduces_mana_cost_and_reverberates_spell_damage() {
     s.wait_status_end(foe, Sf::STUNNED);
     s.activate_lotus(foe);
     s.expect_no_effect(foe, Ef::LARGO_CROAK_OF_GENIUS_DEBUFF);
-    s.measure(largo, |s| s.advance(secs(1.2)))
+    s.measure(largo, |s| s.advance(1.2.s()))
         .damaged(foe)
         .by_ability(Ab::CROAK_OF_GENIUS)
         .assert_none();
@@ -226,7 +226,7 @@ fn self_cast_croak_of_genius_keeps_its_duration_when_largo_spends_mana() {
     assert_duration_approx(
         rem1,
         rem0 - (s.game_time() - t0),
-        ms(50),
+        50.ms(),
         "self-cast Croak keeps duration",
     );
 }
@@ -322,7 +322,7 @@ fn groovin_caps_at_four_five_and_six_by_ultimate_rank() {
         s.hero(largo).cast(Ab::AMPHIBIAN_RHAPSODY).until_cast();
         let beat_origin = s.game_time();
         for beat in 0..8u32 {
-            let target_t = beat_origin + secs(f64::from(beat));
+            let target_t = beat_origin + f64::from(beat).s();
             if target_t > s.game_time() {
                 s.advance(target_t - s.game_time());
             }
@@ -431,15 +431,15 @@ fn catchy_lick_pulls_a_rune_over_three_tenths_of_a_second() {
     let cast_start = s.game_time();
     s.hero(largo).cast_on(Ab::CATCHY_LICK, rune.id).until_cast();
     let after_cast = s.game_time();
-    s.wait_until(secs(1.0), "rune pulled to Largo", |s| {
+    s.wait_until(1.s(), "rune pulled to Largo", |s| {
         s.view_of(largo)
             .rune_of_kind(RuneKind::Haste)
             .is_none_or(|r| r.pos.within(s.view(largo).pos, Fixed::from_int(30)))
     });
     assert_duration_approx(
         s.game_time() - after_cast,
-        ms(300),
-        ms(100),
+        300.ms(),
+        100.ms(),
         "rune pull lasts ~0.3s",
     );
     assert!(s.game_time() > cast_start);
@@ -545,7 +545,7 @@ fn shard_encore_duplicates_linkens_sphere_spellblock_independently() {
 fn enemy_largo_ability_bar_during_amphibian_rhapsody_matches_live_and_team_replay() {
     let (mut s, [axe, largo]) = rhapsody_replay_duel();
     s.hero(largo).cast(Ab::AMPHIBIAN_RHAPSODY).until_cast();
-    s.advance(secs(0.3));
+    s.advance(0.3.s());
     assert!(
         s.view_of(largo)
             .hero_ability_bar(HeroId::LARGO)
@@ -561,7 +561,7 @@ fn largo_in_amphibian_rhapsody_reads_the_same_live_and_in_both_team_replays_on_e
     let (mut s, [_, largo]) = rhapsody_replay_duel();
     let mark = s.checkpoint();
     s.hero(largo).cast(Ab::AMPHIBIAN_RHAPSODY);
-    s.advance(secs(1.6));
+    s.advance(1.6.s());
     s.assert_all_replay_parity_since(mark);
 }
 
@@ -587,10 +587,10 @@ fn catchy_lick_on_a_rune_refunds_its_mana() {
         .ability(Ab::CATCHY_LICK)
         .first_time()
         .unwrap();
-    s.advance(secs(0.5));
+    s.advance(0.5.s());
     assert_eq!(
         s.view(largo).ability_cooldown_remaining(Ab::CATCHY_LICK),
-        secs(15.0) - (s.game_time() - cast_t)
+        15.s() - (s.game_time() - cast_t)
     );
     assert_eq!(s.view(largo).mana, before);
 }
@@ -609,13 +609,13 @@ fn largo_croak_of_genius_reverberates_spell_damage_without_double_magic_resistan
             .passive(),
     ])
     .build();
-    s.hero(axe).root_self(secs(20.0));
+    s.hero(axe).root_self(20.s());
     s.hero(largo)
         .cast_on(Ab::CROAK_OF_GENIUS, largo)
         .until_effect(largo, Ef::LARGO_CROAK_OF_GENIUS_BUFF);
     let mark = s.checkpoint();
     s.hero(largo).cast_on(Ab::CATCHY_LICK, axe).until_cast();
-    s.advance(secs(6.2));
+    s.advance(6.2.s());
     let initial = s.ability_damage_since(largo, mark, Ab::CATCHY_LICK, axe);
     let reverb = s.ability_damage_since(largo, mark, Ab::CROAK_OF_GENIUS, axe);
     let expected = initial * 40 / 100;
@@ -635,9 +635,9 @@ fn largo_shard_encore_repeats_essence_distiller_heal_to_largo() {
         Seat::dire(HeroId::AXE).east(400),
     ])
     .build();
-    s.hero(sven).root_self(secs(15.0));
+    s.hero(sven).root_self(15.s());
     s.hero(largo).destroy(axe);
-    s.wait_until(secs(1.0), "Essence Distiller gains charge", |s| {
+    s.wait_until(1.s(), "Essence Distiller gains charge", |s| {
         s.view(largo).item_charges(ItemId::ESSENCE_DISTILLER) >= 1
     });
     s.hero(largo)
@@ -654,7 +654,7 @@ fn largo_groovin_armor_aura_persists_while_groovin_stacks_linger() {
         Seat::dire(HeroId::AXE).east(1200),
     ])
     .build();
-    s.hero(sven).root_self(secs(20.0));
+    s.hero(sven).root_self(20.s());
     s.hero(largo)
         .cast(Ab::AMPHIBIAN_RHAPSODY)
         .until_cast()
@@ -668,7 +668,7 @@ fn largo_groovin_armor_aura_persists_while_groovin_stacks_linger() {
     // Toggle Rhapsody OFF -> Groovin' stacks linger 5s and ally keeps armor aura.
     s.wait_ready(largo, Ab::AMPHIBIAN_RHAPSODY);
     s.hero(largo).cast(Ab::AMPHIBIAN_RHAPSODY).until_cast();
-    s.advance(secs(1.0));
+    s.advance(1.s());
     s.expect_effect(largo, Ef::LARGO_GROOVIN);
     s.expect_effect(sven, Ef::LARGO_GROOVIN_ALLY_ARMOR);
 }

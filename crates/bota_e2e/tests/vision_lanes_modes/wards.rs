@@ -12,7 +12,7 @@ use bota_proto::{
     Target, Team, UnitKind as Uk, Vec2,
 };
 use bota_testkit::{
-    ARENA_EAST, ARENA_WEST, Checkpoint, Seat, SeatHandle, TestServer, dist_units, ms, secs,
+    ARENA_EAST, ARENA_WEST, Checkpoint, DurationExt, Seat, SeatHandle, TestServer, dist_units,
 };
 
 const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
@@ -73,7 +73,7 @@ fn ward_placement_walk_in_timed_life_and_pass_through() {
     let far_obs = offset(spot, 700, 0);
     s.hero(rad).use_item_on(DISP, far_obs);
     assert!(s.observer_wards(rad, Team::Radiant).is_empty());
-    s.wait_until(secs(4.0), "walks in and plants obs", |s| {
+    s.wait_until(4.s(), "walks in and plants obs", |s| {
         !s.observer_wards(rad, Team::Radiant).is_empty()
     });
     let obs = s.observer_wards(rad, Team::Radiant)[0];
@@ -100,9 +100,9 @@ fn ward_placement_walk_in_timed_life_and_pass_through() {
     assert!(s.try_unit_view(obs).is_some());
 
     let far_sen = offset(s.view(rad).pos, 700, 0);
-    s.advance(secs(1.1));
+    s.advance(1.1.s());
     s.hero(rad).use_item_on(SEN, far_sen);
-    s.wait_until(secs(4.0), "walks in and plants sentry", |s| {
+    s.wait_until(4.s(), "walks in and plants sentry", |s| {
         !s.sentry_wards(rad, Team::Radiant).is_empty()
     });
     let sen = s.sentry_wards(rad, Team::Radiant)[0];
@@ -123,7 +123,7 @@ fn observer_ward_expires_after_six_minutes() {
     );
     plant(&mut s, rad, OBS, offset(ARENA_WEST, 150, 0));
     let obs = s.observer_wards(rad, Team::Radiant)[0];
-    s.advance(secs(361.0));
+    s.advance(361.s());
     assert!(s.try_unit_view(obs).is_none());
 }
 
@@ -145,7 +145,7 @@ fn ward_placement_rejected_in_exclusions_and_unwalkable_terrain() {
             s.hero(rad).at(offset(excl, 50, 0));
             let before = s.view_of(rad).units.len();
             let _ = s.hero(rad).try_use_item_on(it, excl);
-            s.advance(ms(100));
+            s.advance(100.ms());
             assert!(
                 s.view_of(rad).units.len() == before && s.view(rad).has_item(it),
                 "{it:?} in {excl:?}"
@@ -176,7 +176,7 @@ fn ward_placement_rejected_in_exclusions_and_unwalkable_terrain() {
     s.hero(rad).at(stand);
     let before = s.sentry_wards(rad, Team::Radiant).len();
     let _ = s.hero(rad).try_use_item_on(SEN, wall);
-    s.advance(ms(150));
+    s.advance(150.ms());
     assert_eq!(s.sentry_wards(rad, Team::Radiant).len(), before);
 }
 
@@ -204,7 +204,7 @@ fn sentry_12s_placement_vision_aura_linger_and_true_sight_bounds() {
     plant(&mut s, dire, DISP, at);
     let dire_obs = s.observer_wards(dire, Team::Dire)[0];
     s.hero(dire).at(Vec2::from_ints(14_000, 14_000));
-    s.advance(secs(12.2));
+    s.advance(12.2.s());
     assert!(!s.can_see(rad, dire_obs));
 
     s.hero(rad).at(at);
@@ -213,7 +213,7 @@ fn sentry_12s_placement_vision_aura_linger_and_true_sight_bounds() {
     assert!(!s.can_see(dire, sen));
     s.hero(rad).destroy(sen);
     assert!(s.can_see(rad, dire_obs), "True Sight aura lingers briefly");
-    s.wait_until(secs(0.8), "aura linger expires", |s| {
+    s.wait_until(0.8.s(), "aura linger expires", |s| {
         !s.can_see(rad, dire_obs)
     });
 
@@ -225,13 +225,13 @@ fn sentry_12s_placement_vision_aura_linger_and_true_sight_bounds() {
     s.hero(rad).at(at);
     assert!(s.can_see(rad, dire_obs));
     s.hero(rad).destroy(sen_in);
-    s.advance(secs(1.1));
+    s.advance(1.1.s());
 
     s.hero(rad).item(SEN).at(offset(at, 0, sen_reach + 60));
     let far_pos = s.view(rad).pos;
     plant(&mut s, rad, SEN, far_pos);
     s.hero(rad).at(at);
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert!(!s.can_see(rad, dire_obs));
 
     s.hero(dire).at(far_pos);
@@ -258,7 +258,7 @@ fn tower_true_sight_bounds_on_wards_and_invisible_heroes() {
     let w_in = s.view(rad).pos;
     assert!(w_in.within(t2_pos, Fixed::from_int(w_reach)));
     plant(&mut s, rad, OBS, w_in);
-    s.advance(secs(1.1));
+    s.advance(1.1.s());
     s.hero(rad).at(offset(t2_pos, w_reach + 60, 0));
     let w_out = s.view(rad).pos;
     assert!(!w_out.within(t2_pos, Fixed::from_int(w_reach + 10)));
@@ -283,7 +283,7 @@ fn tower_true_sight_bounds_on_wards_and_invisible_heroes() {
     assert!(s.view(rad).pos.within(t2_pos, rules::units(884)) && s.can_see(dire, rad));
     s.hero(rad).at(out_spot);
     assert!(!s.view(rad).pos.within(t2_pos, rules::units(884)));
-    s.wait_until(secs(0.8), "hero hides outside tower True Sight", |s| {
+    s.wait_until(0.8.s(), "hero hides outside tower True Sight", |s| {
         !s.can_see(dire, rad)
     });
 }
@@ -319,13 +319,13 @@ fn ward_pip_health_two_hero_hits_eight_creep_hits_full_hp_ally_deny_and_no_lifes
     assert!(s.try_unit_view(w1).is_none() && dmg_hits(&s, rad, mark, w1.id()) == 2);
 
     // 2. Falls to 8 creep hits, and mixed 1 hero + 3 creep + final hero (amount=1).
-    s.advance(secs(1.1));
+    s.advance(1.1.s());
     plant(&mut s, dire, OBS, spot);
     let w2 = s.observer_wards(rad, Team::Dire)[0];
     let creep = s.spawn_demo_melee_creep(rad, Team::Radiant, offset(spot, -120, 0));
     let mark = s.checkpoint();
     s.unit(creep).attack(w2);
-    s.wait_gone_within(w2, secs(12.0));
+    s.wait_gone_within(w2, 12.s());
     assert_eq!(dmg_hits(&s, rad, mark, w2.id()), 8);
 
     s.hero(dire).item(OBS);
@@ -334,7 +334,7 @@ fn ward_pip_health_two_hero_hits_eight_creep_hits_full_hp_ally_deny_and_no_lifes
     s.hero(rad).attack(w3).until_hit().stop();
     assert_eq!(s.unit_view(w3).hp, 4);
     s.unit(creep).attack(w3);
-    s.wait_until(secs(6.0), "3 creep hits drop ward to 1", |s| {
+    s.wait_until(6.s(), "3 creep hits drop ward to 1", |s| {
         s.try_unit_view(w3).is_some_and(|u| u.hp == 1)
     });
     s.unit(creep).hold();
@@ -358,7 +358,7 @@ fn ward_pip_health_two_hero_hits_eight_creep_hits_full_hp_ally_deny_and_no_lifes
     ] {
         let mark = s.checkpoint();
         s.hero(rad).attack(own_ward);
-        s.wait_gone_within(own_ward, secs(5.0));
+        s.wait_gone_within(own_ward, 5.s());
         assert_eq!(dmg_hits(&s, rad, mark, own_ward.id()), 2);
     }
 }
@@ -419,7 +419,7 @@ fn ward_dispenser_shop_stacking_selling_switching_and_transfer() {
         }
     }
     s.hero(rad).item(OBS).buy(SEN);
-    s.advance(secs(11.0));
+    s.advance(11.s());
     s.start_game();
     let g_post = s.player(rad).gold();
     s.hero(rad).sell(DISP);
@@ -442,17 +442,17 @@ fn ward_dispenser_shop_stacking_selling_switching_and_transfer() {
     s.hero(rad).items(&[SEN, SEN]).switch_ward(DISP);
     s.hero(ally).at(offset(ARENA_WEST, 100, 0));
     s.hero(rad).put_item(DISP, ally);
-    s.wait_until(secs(1.0), "ally receives dispenser", |s| {
+    s.wait_until(1.s(), "ally receives dispenser", |s| {
         s.view(ally).has_item(DISP)
     });
     assert_eq!(disp_of(&s, ally), disp_view(2, 2, true));
     s.hero(ally).drop_item(DISP, Target::None);
-    s.wait_until(secs(1.0), "dispenser dropped", |s| {
+    s.wait_until(1.s(), "dispenser dropped", |s| {
         !s.view(ally).has_item(DISP) && !s.view_of(ally).loot.is_empty()
     });
     let loot_id = s.view_of(ally).loot[0].id;
     s.hero(ally).take(Target::Unit(loot_id));
-    s.wait_until(secs(1.0), "ally picks dispenser", |s| {
+    s.wait_until(1.s(), "ally picks dispenser", |s| {
         s.view(ally).has_item(DISP)
     });
     assert_eq!(disp_of(&s, ally).observers, 2);
@@ -474,7 +474,7 @@ fn ward_dispenser_stash_merges_on_courier_pickup() {
     assert_eq!(stash, vec![(OBS, Some(1)), (SEN, Some(2))]);
     let courier = s.courier(hero).expect("courier");
     s.unit(courier).cast(Ab::TAKE_STASH);
-    s.wait_until(secs(2.0), "courier retrieves dispenser", |s| {
+    s.wait_until(2.s(), "courier retrieves dispenser", |s| {
         s.unit_view(courier).has_item(DISP)
     });
     assert_eq!(
@@ -490,11 +490,11 @@ fn plain_ward_consecutive_placement_cooldowns() {
     for it in [OBS, SEN] {
         s.hero(h).items(&[it, it]);
         plant(&mut s, h, it, from);
-        s.advance(secs(0.95));
+        s.advance(0.95.s());
         s.hero(h)
             .try_use_item_on(it, to)
             .expect_rejected(Rj::OnCooldown);
-        s.advance(ms(80));
+        s.advance(80.ms());
         plant(&mut s, h, it, to);
     }
 }
@@ -505,23 +505,23 @@ fn ward_dispenser_half_second_cd_and_observer_double_click_guard() {
         TestServer::arena([Seat::rad(HeroId::SHADOW_FIEND).items([OBS, OBS, SEN])]).build();
     let (from, to) = (offset(ARENA_WEST, 50, 0), offset(ARENA_WEST, 400, 0));
     plant(&mut s, h, DISP, from);
-    s.advance(ms(450));
+    s.advance(450.ms());
     s.hero(h)
         .try_use_item_on(DISP, to)
         .expect_rejected(Rj::OnCooldown);
-    s.advance(ms(80));
+    s.advance(80.ms());
     plant(&mut s, h, DISP, to);
 
     let (mut s2, [h2]) =
         TestServer::arena([Seat::rad(HeroId::SHADOW_FIEND).items([OBS, OBS, SEN])]).build();
     let (first, near) = (offset(ARENA_WEST, 70, 0), offset(ARENA_WEST, 140, 0));
     plant(&mut s2, h2, DISP, first);
-    s2.advance(ms(800));
+    s2.advance(800.ms());
     let before = s2.observer_wards(h2, Team::Radiant).len();
     let _ = s2.hero(h2).try_use_item_on(DISP, near);
-    s2.advance(ms(50));
+    s2.advance(50.ms());
     assert_eq!(s2.observer_wards(h2, Team::Radiant).len(), before);
-    s2.advance(ms(250));
+    s2.advance(250.ms());
     plant(&mut s2, h2, DISP, near);
     assert_eq!(s2.observer_wards(h2, Team::Radiant).len(), before + 1);
 }
@@ -551,7 +551,7 @@ fn roshans_banner_backpack_rules_fortification_and_glyph_independence() {
     s.unit(illu)
         .try_order(bp_ord)
         .expect_rejected(Rj::NotCastable);
-    s.hero(rad).destroy(illu).stun(rad, secs(0.3));
+    s.hero(rad).destroy(illu).stun(rad, 0.3.s());
     s.hero(rad).try_order(bp_ord).expect_rejected(Rj::Disabled);
     s.wait_status_end(rad, Sf::STUNNED);
 
@@ -587,7 +587,7 @@ fn roshans_banner_backpack_rules_fortification_and_glyph_independence() {
 
     s.hero(rad).refresh().glyph();
     s.hero(dire).destroy(banner);
-    s.advance(ms(200));
+    s.advance(200.ms());
     s.expect_effect(near_c, Ef::FORTIFIED);
 }
 
@@ -612,7 +612,7 @@ fn roshans_banner_obstacle_fragile_pip_health_and_dead_hero_rejection() {
     let b1_id = s.try_unit_view_for(dire, b1).expect("b1").id;
     let mark = s.checkpoint();
     s.hero(dire).attack(b1);
-    s.wait_gone_within(b1, secs(8.0));
+    s.wait_gone_within(b1, 8.s());
     assert_eq!(dmg_hits(&s, dire, mark, b1_id), 3);
 
     s.kill_creeps(CreepSide::All);
@@ -624,7 +624,7 @@ fn roshans_banner_obstacle_fragile_pip_health_and_dead_hero_rejection() {
     let ranged = s.spawn_created_hero(dire, HeroId::LINA, false, offset(ARENA_WEST, 350, 0));
     let mark = s.checkpoint();
     s.unit(ranged).attack(b2);
-    s.wait_gone_within(b2, secs(14.0));
+    s.wait_gone_within(b2, 14.s());
     assert_eq!(dmg_hits(&s, dire, mark, b2_id), 6);
 
     s.hero(rad)
@@ -682,12 +682,12 @@ fn deward_gold_credit_includes_ward_bound_at_1055u() {
     plant(&mut s, sven, OBS, obs_pos);
     s.hero(cm).at(Vec2::from_ints(3000, 3000));
     s.hero(sven).at(Vec2::from_ints(15_000, 15_000));
-    s.advance(ms(150));
+    s.advance(150.ms());
 
     let obs = s.observer_wards(axe, Team::Dire)[0];
     let g0 = s.player(cm).gold();
     s.hero(axe).attack(obs);
-    s.wait_gone_within(obs, secs(4.0));
+    s.wait_gone_within(obs, 4.s());
     assert!(s.player(cm).gold() - g0 >= 100);
 }
 
@@ -706,7 +706,7 @@ fn sentry_ward_blocks_a_second_allied_sentry_within_300_units_for_one_second() {
     plant(&mut s, sven, SEN, p1);
     assert_eq!(s.sentry_wards(sven, Team::Radiant).len(), 1);
     let _ = s.hero(luna).try_use_item_on(SEN, p2);
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert_eq!(
         (
             s.sentry_wards(sven, Team::Radiant).len(),
@@ -714,7 +714,7 @@ fn sentry_ward_blocks_a_second_allied_sentry_within_300_units_for_one_second() {
         ),
         (1, Some(1))
     );
-    s.advance(secs(1.0));
+    s.advance(1.s());
     plant(&mut s, luna, SEN, p2);
     assert_eq!(s.sentry_wards(sven, Team::Radiant).len(), 2);
 }
@@ -756,6 +756,6 @@ fn observer_ward_blocks_second_allied_ward_within_300_units_and_1_second() {
     .build();
     plant(&mut s, lion, OBS, offset(RIVER, 200, 0));
     let _ = s.hero(axe).try_use_item_on(OBS, offset(RIVER, 250, 0));
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert_eq!(s.observer_wards(lion, Team::Radiant).len(), 1);
 }

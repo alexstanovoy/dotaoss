@@ -7,8 +7,8 @@ use bota_proto::{
     Order, SlotId, StatusFlags, TalentSlot, Target, Team, UnitKind, Vec2,
 };
 use bota_testkit::{
-    ARENA_EAST, ARENA_WEST, ScenarioBuilder, Seat, SeatHandle, SeatSpec, TestServer, arena_east,
-    arena_offset, assert_duration_approx, dist_units, ms, secs,
+    ARENA_EAST, ARENA_WEST, DurationExt, ScenarioBuilder, Seat, SeatHandle, SeatSpec, TestServer,
+    arena_east, arena_offset, assert_duration_approx, dist_units,
 };
 
 fn fv_duel(lvl: u8, skills: &[(Ab, u8)], foe: HeroId, dx: i32) -> (TestServer, [SeatHandle; 2]) {
@@ -30,7 +30,7 @@ fn projectile_flight(
     s.hero(shooter).at(from);
     let mark = s.checkpoint();
     s.hero(shooter).order(Order::Attack { target });
-    s.wait_until(secs(3.0), "projectile launched", |s| {
+    s.wait_until(3.s(), "projectile launched", |s| {
         s.events_for(shooter).since(mark).all().any(|e| {
             matches!(
                 e.kind,
@@ -51,7 +51,7 @@ fn projectile_flight(
             _ => None,
         })
         .unwrap();
-    s.wait_until(secs(3.0), "projectile ended", |s| {
+    s.wait_until(3.s(), "projectile ended", |s| {
         s.events_for(shooter).since(mark).all().any(
             |e| matches!(e.kind, EventKind::ProjectileEnded { missile: m, .. } if m == missile),
         )
@@ -96,10 +96,10 @@ fn faceless_void_spawn_stats_and_distortion_field_innate() {
     assert_eq!((v.attack_damage_min, v.attack_damage_max), (58, 64));
 
     // Distortion Field slows enemy ranged attack projectiles within 500u by 40%, disabled by Break.
-    s.hero(fv).disarm_self(secs(20.0));
+    s.hero(fv).disarm_self(20.s());
     let fv_target = Target::Unit(s.entity_of(sniper, fv).unwrap());
     let normal_flight = projectile_flight(&mut s, sniper, arena_east(450), fv_target);
-    s.hero(fv).break_passives(secs(5.0));
+    s.hero(fv).break_passives(5.s());
     s.expect_status(fv, StatusFlags::BROKEN);
     let broken_flight = projectile_flight(&mut s, sniper, arena_east(450), fv_target);
     assert!(
@@ -114,7 +114,7 @@ fn time_walk_moves_without_backtracking_hp_under_ice_blast() {
     s.hero(aa).level(6).skills(&[(Ab::ICE_BLAST, 1)]);
 
     s.hero(aa).cast_on(Ab::ICE_BLAST, ARENA_WEST).until_cast();
-    s.advance(ms(500));
+    s.advance(500.ms());
     s.hero(aa)
         .cast(Ab::ICE_BLAST_RELEASE)
         .until_effect(fv, Ef::ICE_BLAST);
@@ -157,8 +157,8 @@ fn time_walk_dash_backtrack_scepter_reverse_and_talents() {
         .until_cast();
     assert_duration_approx(
         cd_base.saturating_sub(s.view(fv).ability_cooldown_remaining(Ab::TIME_WALK)),
-        secs(1.0),
-        ms(35),
+        1.s(),
+        35.ms(),
         "L20L reduces Time Walk CD by 1s",
     );
 
@@ -200,7 +200,7 @@ fn time_dilation_cooldown_slowdown_dot_bkb_and_shard_self_buff() {
     let cd_start = s
         .view(lina)
         .ability_cooldown_remaining(Ab::LIGHT_STRIKE_ARRAY);
-    s.advance(secs(1.1));
+    s.advance(1.1.s());
 
     s.expect_damaged_by(fv, mark, lina, Ab::TIME_DILATION);
     assert!(s.view(lina).move_speed < lina_ms0);
@@ -212,7 +212,7 @@ fn time_dilation_cooldown_slowdown_dot_bkb_and_shard_self_buff() {
             .ability_cooldown_remaining(Ab::LIGHT_STRIKE_ARRAY),
     );
     assert!(
-        cd_recovered <= ms(600),
+        cd_recovered <= 600.ms(),
         "recovered {cd_recovered:?} in 1.1s"
     );
 }
@@ -228,14 +228,14 @@ fn time_lock_prng_bash_pierces_bkb_delayed_attack_and_break() {
         Seat::dire(HeroId::PUDGE).east(120).level(25).passive(),
     ])
     .build();
-    s.hero(foe).spell_immune(secs(15.0));
+    s.hero(foe).spell_immune(15.s());
 
     let mark = s.checkpoint();
     s.hero(fv).attack(foe);
-    s.wait_for_effect(foe, Ef::TIME_LOCK_FREEZE, secs(10.0));
+    s.wait_for_effect(foe, Ef::TIME_LOCK_FREEZE, 10.s());
     s.hero(fv).stop();
     assert!(s.view(foe).is_stunned(), "Time Lock bash stun pierces BKB");
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
     s.expect_damaged_by(fv, mark, foe, Ab::TIME_LOCK);
     assert!(
         s.events_for(fv)
@@ -248,11 +248,11 @@ fn time_lock_prng_bash_pierces_bkb_delayed_attack_and_break() {
 
     // Break suppresses Time Lock across repeated attacks.
     s.wait_effect_end(foe, Ef::TIME_LOCK_FREEZE);
-    s.hero(fv).break_passives(secs(10.0));
+    s.hero(fv).break_passives(10.s());
     s.expect_status(fv, StatusFlags::BROKEN);
     let mark_b = s.checkpoint();
     s.hero(fv).attack(foe);
-    s.wait_until(secs(6.0), "8 attacks under Break", |s| {
+    s.wait_until(6.s(), "8 attacks under Break", |s| {
         s.events_for(fv)
             .since(mark_b)
             .damaged(foe)
@@ -276,7 +276,7 @@ fn chronosphere_freezes_allies_and_bkb_enemies_hastens_caster_and_talents() {
     ])
     .passive()
     .build();
-    s.hero(foe).spell_immune(secs(10.0));
+    s.hero(foe).spell_immune(10.s());
 
     let as_before = s.view(fv).attack_speed;
     s.hero(fv)
@@ -306,7 +306,7 @@ fn faceless_void_l25_backtrack_negates_damage_deterministically() {
         s.hero(foe).refresh();
         let hp0 = s.view(fv).hp;
         s.hero(foe).use_item_on(ItemId::DAGON_5, fv).until_cast();
-        s.advance(ms(50));
+        s.advance(50.ms());
         if s.view(fv).hp == hp0 {
             negated += 1;
         }
@@ -330,7 +330,7 @@ fn time_dilation_uses_742a_damage_and_live_cooldowns_and_pauses_in_chronosphere(
             s.hero(fv)
                 .cast(Ab::TIME_DILATION)
                 .until_effect(lina, Ef::TIME_DILATION_SLOW);
-            s.advance(secs(1.05));
+            s.advance(1.05.s());
         })
         .damaged(lina)
         .by_ability(Ab::TIME_DILATION)
@@ -339,7 +339,7 @@ fn time_dilation_uses_742a_damage_and_live_cooldowns_and_pauses_in_chronosphere(
         .cast_on(Ab::DRAGON_SLAVE, arena_east(800))
         .until_cast();
     let dmg_1cd = s
-        .measure(fv, |s| s.advance(secs(1.05)))
+        .measure(fv, |s| s.advance(1.05.s()))
         .damaged(lina)
         .by_ability(Ab::TIME_DILATION)
         .amounts()[0];
@@ -354,12 +354,12 @@ fn time_dilation_uses_742a_damage_and_live_cooldowns_and_pauses_in_chronosphere(
     s.hero(fv)
         .cast_on(Ab::CHRONOSPHERE, arena_east(300))
         .until_effect(lina, Ef::CHRONOSPHERE_FREEZE);
-    s.advance(secs(1.2));
+    s.advance(1.2.s());
     let left_during = s
         .view(lina)
         .effect_remaining(Ef::TIME_DILATION_SLOW)
         .unwrap();
-    assert!(left_before.saturating_sub(left_during) <= ms(500));
+    assert!(left_before.saturating_sub(left_during) <= 500.ms());
     s.expect_damaged_by(fv, mark_c, lina, Ab::TIME_DILATION);
 
     // Basic dispel (Lotus Orb) clears Time Dilation cleanly after Chrono ends.
@@ -382,7 +382,7 @@ fn time_dilation_shard_bonus_fades_over_its_duration() {
         .cast(Ab::TIME_DILATION)
         .until_effect(fv, Ef::TIME_DILATION_SELFBUFF);
     assert_eq!(s.view(fv).attack_speed - base_as, 17);
-    s.advance(secs(3.0));
+    s.advance(3.s());
     assert!((7..=10).contains(&(s.view(fv).attack_speed - base_as)));
     s.wait_effect_end(fv, Ef::TIME_DILATION_SELFBUFF);
     assert_eq!(s.view(fv).attack_speed, base_as);
@@ -425,7 +425,7 @@ fn chronosphere_freezes_buildings_spares_distortion_field_and_detects_for_caster
     s.hero(fv)
         .cast_on(Ab::CHRONOSPHERE, arena_east(180))
         .until_effect(foe_nyx, Ef::CHRONOSPHERE_FREEZE);
-    s.advance(ms(50));
+    s.advance(50.ms());
     s.expect_effect(ally_nyx, Ef::CHRONOSPHERE_FREEZE);
     s.expect_no_effect(enemy_fv, Ef::CHRONOSPHERE_FREEZE);
     s.expect_no_effect(enemy_fv, Ef::CHRONOSPHERE_SELFBUFF);
@@ -437,7 +437,7 @@ fn chronosphere_freezes_buildings_spares_distortion_field_and_detects_for_caster
         .at(tower.pos - Vec2::from_ints(200, 0))
         .cast_on(Ab::CHRONOSPHERE, tower.pos)
         .until_cast();
-    s.advance(ms(100));
+    s.advance(100.ms());
     let tv = s.spectator().current().unwrap().unit(tower.id).unwrap();
     assert!(tv.effects.iter().any(|e| e.id == Ef::CHRONOSPHERE_FREEZE));
 }
@@ -456,12 +456,12 @@ fn distortion_field_checks_the_target_and_both_distances() {
         Seat::dire(HeroId::LINA).at(base + Vec2::from_ints(450, 0)),
     ])
     .build();
-    s.hero(lina).root_self(secs(30.0));
+    s.hero(lina).root_self(30.s());
     let creep_pos = base + Vec2::from_ints(100, 120);
     let creep = s.spawn_demo_melee_creep(fv, Team::Radiant, creep_pos);
     s.unit(creep)
-        .root_self(secs(30.0))
-        .disarm_self(secs(30.0))
+        .root_self(30.s())
+        .disarm_self(30.s())
         .at(creep_pos);
 
     let id_near = s.entity_of(lina, near_ally).unwrap();
@@ -509,21 +509,21 @@ fn backtrack_checks_spell_block_and_break_before_rolling() {
     // Linken's Sphere blocks targeted spell before Backtrack rolls.
     let hp0 = s.view(fv).hp;
     s.hero(foe).use_item_on(ItemId::DAGON_5, fv).until_cast();
-    s.advance(ms(50));
+    s.advance(50.ms());
     assert_eq!(s.view(fv).hp, hp0);
     assert!(!s.view(fv).item_ready(ItemId::LINKENS_SPHERE));
 
     // Break suppresses Backtrack completely across repeated hits (drop Linken's so refresh won't re-arm it).
     s.hero(fv)
         .drop_item(ItemId::LINKENS_SPHERE, ARENA_WEST)
-        .break_passives(secs(10.0));
+        .break_passives(10.s());
     s.expect_status(fv, StatusFlags::BROKEN);
     for iter in 0..12 {
         s.hero(fv).set_pools(100, 100);
         s.hero(foe).refresh();
         let before = s.view(fv).hp;
         s.hero(foe).use_item_on(ItemId::DAGON_5, fv).until_cast();
-        s.advance(ms(50));
+        s.advance(50.ms());
         assert!(
             s.view(fv).hp < before,
             "iter={iter} must not Backtrack under Break"
@@ -545,7 +545,7 @@ fn time_lock_excludes_item_bash_in_normal_mode_and_allows_it_in_ability_draft() 
     .build();
     let mark = s.checkpoint();
     s.hero(fv).attack(foe);
-    s.wait_until(secs(10.0), "15 attacks in normal mode", |s| {
+    s.wait_until(10.s(), "15 attacks in normal mode", |s| {
         s.events_for(fv)
             .since(mark)
             .damaged(foe)
@@ -585,7 +585,7 @@ fn time_lock_excludes_item_bash_in_normal_mode_and_allows_it_in_ability_draft() 
         ])
         .build();
     s2.hero(fv2).attack(foe2);
-    s2.wait_until(secs(12.0), "Skull Basher procs in Ability Draft", |s| {
+    s2.wait_until(12.s(), "Skull Basher procs in Ability Draft", |s| {
         !s.view(fv2).item_ready(ItemId::SKULL_BASHER)
     });
 }
@@ -612,7 +612,7 @@ fn chronosphere_preserves_target_evasion() {
     let mark = s.checkpoint();
     s.hero(fv).attack(wr);
     s.hero(lina).attack(wr);
-    s.wait_until(secs(3.0), "attacks miss Windrun inside Chronosphere", |s| {
+    s.wait_until(3.s(), "attacks miss Windrun inside Chronosphere", |s| {
         s.events_for(fv).since(mark).misses().any()
     });
     assert_eq!(s.attack_damage_since(wr, mark, wr), 0);
@@ -629,10 +629,10 @@ fn time_dilation_advances_the_charge_clock_on_the_same_ticks_as_cooldowns() {
         s.hero(sniper)
             .cast_on(Ab::SHRAPNEL, arena_east(300))
             .until_cast();
-        s.advance(secs(1.1));
+        s.advance(1.1.s());
     }
     s.hero(sniper).cast_on(Ab::ASSASSINATE, fv).until_cast();
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
 
     s.hero(fv)
         .cast(Ab::TIME_DILATION)
@@ -641,14 +641,14 @@ fn time_dilation_advances_the_charge_clock_on_the_same_ticks_as_cooldowns() {
         .view(sniper)
         .ability_charge_restore_remaining(Ab::SHRAPNEL);
     let ult0 = s.view(sniper).ability_cooldown_remaining(Ab::ASSASSINATE);
-    s.advance(secs(1.0));
+    s.advance(1.s());
     let shrap_drop = shrap0.saturating_sub(
         s.view(sniper)
             .ability_charge_restore_remaining(Ab::SHRAPNEL),
     );
     let ult_drop = ult0.saturating_sub(s.view(sniper).ability_cooldown_remaining(Ab::ASSASSINATE));
     assert_eq!(shrap_drop, ult_drop);
-    assert!(shrap_drop <= ms(500));
+    assert!(shrap_drop <= 500.ms());
 }
 
 #[test]
@@ -664,13 +664,13 @@ fn chronosphere_freezes_owned_courier_and_ward_without_hastening_them() {
     });
     s.unit(courier).at(arena_east(100)).stop();
     // Wait out 3.0s fountain invulnerability linger after teleporting courier out of base.
-    s.advance(secs(3.5));
+    s.advance(3.5.s());
     s.unit(courier).at(arena_east(100)).stop();
 
     s.hero(fv)
         .cast_on(Ab::CHRONOSPHERE, ARENA_WEST)
         .until_cast();
-    s.advance(ms(100));
+    s.advance(100.ms());
     for unit in [ward, courier] {
         s.expect_effect(unit, Ef::CHRONOSPHERE_FREEZE);
         s.expect_no_effect(unit, Ef::CHRONOSPHERE_SELFBUFF);
@@ -717,7 +717,7 @@ fn recasting_time_dilation_leaves_the_first_debuff_active() {
                 .refresh_hero(true, false)
                 .cast(Ab::TIME_DILATION)
                 .until_cast();
-            s.advance(secs(0.15));
+            s.advance(0.15.s());
         })
         .casts()
         .by_seat(fv)
@@ -745,7 +745,7 @@ fn faceless_void_shard_time_dilation_self_buff_pauses_in_chronosphere() {
         .view(fv)
         .effect_remaining(Ef::TIME_DILATION_SELFBUFF)
         .unwrap();
-    s.advance(secs(2.0));
+    s.advance(2.s());
     s.expect_effect(fv, Ef::CHRONOSPHERE_SELFBUFF);
     assert_eq!(
         s.view(fv).effect_remaining(Ef::TIME_DILATION_SELFBUFF),
@@ -776,6 +776,6 @@ fn force_staff_cannot_push_unit_inside_chronosphere() {
 
     let pos0 = s.view(sven).pos;
     let _ = s.hero(lion).try_use_item_on(ItemId::FORCE_STAFF, sven);
-    s.advance(secs(0.7));
+    s.advance(0.7.s());
     assert_eq!(dist_units(s.view(sven).pos, pos0), 0);
 }

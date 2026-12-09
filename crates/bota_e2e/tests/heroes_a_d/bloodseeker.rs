@@ -4,7 +4,7 @@ use bota_proto::{
     AbilityId as Ab, ControlKind, DamageKind, EffectId as Ef, HeroId, Inflictor, ItemId,
     StatusFlags, TalentSlot,
 };
-use bota_testkit::{ARENA_WEST, Seat, SeatHandle, TestServer, arena_east, east, ms, secs};
+use bota_testkit::{ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, east};
 
 use super::support::{ab_dmg, cast_on_hits, duel, fx, vs_pudge, wait_ab_hits};
 
@@ -60,7 +60,7 @@ fn bloodseeker_base_stats_sanguivore_kill_and_nearby_assist_heal_and_break() {
         Seat::dire(HeroId::SVEN).east(900),
     ])
     .build();
-    s2.break_passives(b2, secs(4.0));
+    s2.break_passives(b2, 4.s());
     s2.set_hp(b2, 200);
     s2.set_hp(f2, 1);
     let hpb = s2.view(b2).hp;
@@ -72,7 +72,7 @@ fn bloodseeker_base_stats_sanguivore_kill_and_nearby_assist_heal_and_break() {
     s.hero(foe)
         .respawn()
         .at(arena_east(200))
-        .control(foe, ControlKind::Disarm, secs(30.0))
+        .control(foe, ControlKind::Disarm, 30.s())
         .hold();
     s.hero(b).at(ARENA_WEST).hold();
     s.set_hp(b, 200);
@@ -111,7 +111,7 @@ fn bloodseeker_bloodrage_stats_nonlethal_drain_shard_and_talents() {
     // Non-lethal HP drain & basic dispellable by enemy Eul's.
     s.hero(foe).at(arena_east(2000)).hold();
     s.set_hp(b, 5);
-    s.advance(secs(3.0));
+    s.advance(3.s());
     assert!(s.is_alive(b) && s.view(b).hp >= 1);
 
     s.hero(b).set_pools(100, 100);
@@ -157,11 +157,11 @@ fn bloodseeker_blood_rite_delay_pure_damage_silence_bkb_and_talents() {
     let fpos = s.view(foe).pos;
     let m1 = s.checkpoint();
     s.hero(b).cast_on(Ab::BLOOD_RITE, fpos).until_cast();
-    s.advance(secs(1.2));
+    s.advance(1.2.s());
     assert_eq!(ab_dmg(&s, b, m1, foe, Ab::BLOOD_RITE), 0);
     assert!(!s.view(foe).is_silenced());
     assert_eq!(
-        wait_ab_hits(&mut s, b, m1, foe, Ab::BLOOD_RITE, secs(2.5)),
+        wait_ab_hits(&mut s, b, m1, foe, Ab::BLOOD_RITE, 2.5.s()),
         [265]
     );
     assert!(s.view(foe).is_silenced());
@@ -175,7 +175,7 @@ fn bloodseeker_blood_rite_delay_pure_damage_silence_bkb_and_talents() {
     s.activate_bkb(foe);
     let mb = s.checkpoint();
     s.hero(b).cast_on(Ab::BLOOD_RITE, fpos).until_cast();
-    s.advance(secs(3.2));
+    s.advance(3.2.s());
     assert_eq!(ab_dmg(&s, b, mb, foe, Ab::BLOOD_RITE), 0);
     assert!(!s.view(foe).is_silenced());
 
@@ -217,7 +217,7 @@ fn bloodseeker_thirst_scaling_uncapped_speed_vision_linger_and_break() {
         Seat::dire(HeroId::SVEN).east(1250).held(),
     ])
     .build();
-    s.advance(ms(100));
+    s.advance(100.ms());
     let ms0 = s.view(b).move_speed;
     s.expect_no_effect(b, Ef::BLOODSEEKER_THIRST_SPEED);
 
@@ -236,7 +236,7 @@ fn bloodseeker_thirst_scaling_uncapped_speed_vision_linger_and_break() {
             .item(ItemId::SHADOW_BLADE)
             .use_item(ItemId::SHADOW_BLADE);
     }
-    s.wait_until(secs(1.5), "both invisible", |s| {
+    s.wait_until(1.5.s(), "both invisible", |s| {
         s.view(foe).is_invisible() && s.view(byst).is_invisible()
     });
     assert!(s.view_of(b).seat_hero(foe).is_some() && s.view_of(b).seat_hero(byst).is_none());
@@ -244,7 +244,7 @@ fn bloodseeker_thirst_scaling_uncapped_speed_vision_linger_and_break() {
     // Break suppresses Thirst speed & vision; killing enemy triggers 4s linger after Break ends.
     s.all_vision(true);
     s.hero(b).at(ARENA_WEST).hold();
-    s.break_passives(b, secs(4.0));
+    s.break_passives(b, 4.s());
     s.wait_effect_end(b, Ef::BLOODSEEKER_THIRST_SPEED);
     s.expect_no_effect(foe, Ef::BLOODSEEKER_THIRST_VISION);
 
@@ -253,7 +253,7 @@ fn bloodseeker_thirst_scaling_uncapped_speed_vision_linger_and_break() {
     let fpos = s.view(foe).pos;
     s.hero(b).at(east(fpos, -120)).attack(foe);
     s.wait_death(foe);
-    s.advance(secs(0.5));
+    s.advance(0.5.s());
     s.expect_effect(b, Ef::BLOODSEEKER_THIRST_SPEED);
 }
 
@@ -285,12 +285,12 @@ fn bloodseeker_rupture_pierces_bkb_damages_movement_caps_jump_and_is_undispellab
     // 200u move -> 110 Pure; >1300u jump -> 0.
     let (p0, m1) = (s.view(foe).pos, s.checkpoint());
     s.hero(foe).at(east(p0, 200));
-    s.advance(secs(0.35));
+    s.advance(0.35.s());
     assert_eq!(ab_dmg(&s, b, m1, foe, Ab::RUPTURE), 110);
 
     let (p1, m2) = (s.view(foe).pos, s.checkpoint());
     s.hero(foe).at(east(p1, 2000));
-    s.advance(secs(0.35));
+    s.advance(0.35.s());
     assert_eq!(ab_dmg(&s, b, m2, foe, Ab::RUPTURE), 0);
 
     // Undispellable by Strong Dispel (Aphotic Shield).
@@ -331,7 +331,7 @@ fn bloodseeker_rupture_scepter_charges_l20_range_and_reset_teardown() {
     s.hero(b).cast_on(Ab::RUPTURE, foe).until_cast();
     assert_eq!(s.view(b).pos, ARENA_WEST);
     s.expect_effect(foe, Ef::BLOODSEEKER_RUPTURE);
-    s.advance(ms(300));
+    s.advance(300.ms());
     s.hero(b).cast_on(Ab::RUPTURE, foe).until_cast();
     s.expect_effect(foe, Ef::BLOODSEEKER_RUPTURE);
     s.hero(b).reset_hero();
@@ -355,7 +355,7 @@ fn bloodseeker_bloodrage_unamplified_hp_drain_and_no_magic_stick_proc() {
     );
 
     let hp0 = s.view(b).hp;
-    s.advance(secs(2.0));
+    s.advance(2.s());
     let exp = hp0 - max_hp * 24 / 1000 + (reg * fx(2)).to_int();
     assert!((s.view(b).hp - exp).abs() <= 4);
 }
@@ -392,7 +392,7 @@ fn bloodseeker_rupture_scepter_spends_one_charge_into_linkens_then_lands() {
     s.hero(foe).item(ItemId::LINKENS_SPHERE);
     s.hero(b).cast_on(Ab::RUPTURE, foe).until_cast();
     s.expect_no_effect(foe, Ef::BLOODSEEKER_RUPTURE);
-    s.advance(ms(300));
+    s.advance(300.ms());
     s.hero(b).cast_on(Ab::RUPTURE, foe).until_cast();
     s.expect_effect(foe, Ef::BLOODSEEKER_RUPTURE);
 }
@@ -422,7 +422,7 @@ fn blood_rite_and_nethertoxin_publish_ground_zones_to_viewers() {
     let spot = arena_east(200);
     s.hero(b).cast_on(Ab::BLOOD_RITE, spot);
     s.hero(viper).cast_on(Ab::NETHERTOXIN, spot);
-    s.wait_until(secs(1.5), "both ground zones visible", |s| {
+    s.wait_until(1.5.s(), "both ground zones visible", |s| {
         let z = &s.view_of(b).ground_zones;
         z.iter().any(|g| g.ability == Ab::BLOOD_RITE)
             && z.iter().any(|g| g.ability == Ab::NETHERTOXIN)
@@ -445,7 +445,7 @@ fn bloodseeker_shard_bloodrage_does_not_heal_on_attack() {
                 .items([ItemId::HEART; 2]),
         ])
         .build();
-        s.hero(axe).stun_self(secs(4.0));
+        s.hero(axe).stun_self(4.s());
         s.hero(b).cast(Ab::BLOODRAGE).until_cast();
         let (hp0, m) = (s.view(b).hp, s.checkpoint());
         if attack {
@@ -453,7 +453,7 @@ fn bloodseeker_shard_bloodrage_does_not_heal_on_attack() {
         } else {
             s.hero(b).stop();
         }
-        s.advance(secs(1.5));
+        s.advance(1.5.s());
         if attack {
             assert!(ab_dmg(&s, axe, m, axe, Ab::BLOODRAGE) > 0);
         }

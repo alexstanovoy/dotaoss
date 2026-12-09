@@ -4,7 +4,7 @@ use bota_proto::{
     AbilityId as Ab, EffectId as Ef, EventKind, HeroId, Inflictor, ItemId, StatusFlags, TalentSlot,
     Team, UnitKind, Vec2,
 };
-use bota_testkit::{ARENA_WEST, Seat, SeatHandle, TestServer, arena_east, ms, offset, secs};
+use bota_testkit::{ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, offset};
 
 use super::support::{ab_dmg, duel, fx, land_attack, pvs_pudge, vs_pudge};
 
@@ -56,7 +56,7 @@ fn shuriken_toss_damage_slow_bounce_to_tracked_linkens_and_scepter() {
     s.hero(b).refresh_hero(true, true);
     let ml = s.checkpoint();
     s.hero(b).cast_on(Ab::SHURIKEN_TOSS, foe).until_cast();
-    s.advance(secs(0.8));
+    s.advance(0.8.s());
     assert_eq!(ab_dmg(&s, b, ml, foe, Ab::SHURIKEN_TOSS), 0);
 
     // Scepter: CD stays 5s + applies Jinada damage and gold steal on Shuriken Toss.
@@ -65,8 +65,8 @@ fn shuriken_toss_damage_slow_bounce_to_tracked_linkens_and_scepter() {
     let (bg0, fg0) = (s.player(b).gold(), s.player(foe).gold());
     s.hero(b).cast_on(Ab::SHURIKEN_TOSS, foe).until_cast();
     let cd = s.view(b).ability_cooldown_remaining(Ab::SHURIKEN_TOSS);
-    assert!(cd > secs(4.5) && cd <= secs(5.0));
-    s.wait_until(secs(1.5), "Scepter Shuriken steals gold", |s| {
+    assert!(cd > 4.5.s() && cd <= 5.s());
+    s.wait_until(1.5.s(), "Scepter Shuriken steals gold", |s| {
         s.player(b).gold() > bg0 && s.player(foe).gold() < fg0
     });
 }
@@ -88,7 +88,7 @@ fn jinada_autocast_gold_steal_break_and_l25_no_cooldown() {
     .build();
     let (bg0, fg0) = (s.player(b).gold(), s.player(foe).gold());
     s.hero(b).attack(foe);
-    s.wait_until(secs(2.0), "Jinada procs", |s| {
+    s.wait_until(2.s(), "Jinada procs", |s| {
         !s.view(b).ability_ready(Ab::JINADA)
     });
     s.hero(b).hold();
@@ -108,7 +108,7 @@ fn jinada_autocast_gold_steal_break_and_l25_no_cooldown() {
     assert!(s.view(b).ability_ready(Ab::JINADA));
 
     // Break suppresses Jinada gold steal.
-    s.break_passives(b, secs(4.0));
+    s.break_passives(b, 4.s());
     let bg2 = s.player(b).gold();
     land_attack(&mut s, b, foe);
     assert_eq!(s.player(b).gold(), bg2);
@@ -129,7 +129,7 @@ fn shadow_walk_fade_invis_stun_and_shard_friendly_shadow() {
     let ms0 = s.view(b).move_speed;
     s.hero(b).cast(Ab::SHADOW_WALK).until_cast();
     s.expect_effect(b, Ef::BOUNTY_HUNTER_WIND_WALK);
-    s.wait_until(secs(1.0), "Shadow Walk fades", |s| s.view(b).is_invisible());
+    s.wait_until(1.s(), "Shadow Walk fades", |s| s.view(b).is_invisible());
     assert!(s.view(b).is_phased());
     assert_eq!(s.view(b).move_speed, ms0.mul_ratio(118, 100));
 
@@ -145,14 +145,14 @@ fn shadow_walk_fade_invis_stun_and_shard_friendly_shadow() {
         .cast(Ab::SHADOW_WALK)
         .until_cast();
     let cd = s.view(b).ability_cooldown_remaining(Ab::SHADOW_WALK);
-    assert!(cd > secs(9.5) && cd <= secs(10.0));
+    assert!(cd > 9.5.s() && cd <= 10.s());
     s.hero(b)
         .try_cast_on(Ab::FRIENDLY_SHADOW, foe)
         .expect_any_rejected();
     s.expect_no_effect(foe, Ef::BOUNTY_HUNTER_WIND_WALK);
 
     s.hero(b).cast_on(Ab::FRIENDLY_SHADOW, ally).until_cast();
-    s.wait_until(secs(1.0), "ally invisible", |s| {
+    s.wait_until(1.s(), "ally invisible", |s| {
         s.view(ally).has_effect(Ef::BOUNTY_HUNTER_WIND_WALK) && s.view(ally).is_invisible()
     });
 }
@@ -188,7 +188,7 @@ fn track_pierces_bkb_true_sight_amp_and_kill_gold_plus_big_game_hunter() {
     s.hero(b).talent(TalentSlot(2));
     s.hero(foe).item(ItemId::SHADOW_BLADE);
     s.activate_bkb(foe);
-    s.hero(foe).disarm_self(secs(30.0)).hold();
+    s.hero(foe).disarm_self(30.s()).hold();
 
     s.hero(b).cast_on(Ab::TRACK, foe).until_cast();
     assert!(is_tracked(&s, b, foe));
@@ -197,7 +197,7 @@ fn track_pierces_bkb_true_sight_amp_and_kill_gold_plus_big_game_hunter() {
         .use_item(ItemId::SHADOW_BLADE)
         .until_completed()
         .hold();
-    s.wait_until(secs(1.5), "foe invisible", |s| s.view(foe).is_invisible());
+    s.wait_until(1.5.s(), "foe invisible", |s| s.view(foe).is_invisible());
     assert!(s.view_of(b).seat_hero(foe).is_some());
 
     s.hero(foe).set_pools(1, 100);
@@ -306,7 +306,7 @@ fn shuriken_range_scaling_track_preserves_invis_and_big_game_hunter_top3() {
 
     // Track and Friendly Shadow preserve Shadow Walk invisibility.
     s.hero(b).cast(Ab::SHADOW_WALK).until_cast();
-    s.wait_until(secs(1.0), "Shadow Walk fades", |s| s.view(b).is_invisible());
+    s.wait_until(1.s(), "Shadow Walk fades", |s| s.view(b).is_invisible());
     s.hero(b).cast_on(Ab::TRACK, foe).until_cast();
     assert!(is_tracked(&s, b, foe) && s.view(b).is_invisible());
     s.hero(b).cast_on(Ab::FRIENDLY_SHADOW, ally).until_cast();
@@ -348,7 +348,7 @@ fn manual_jinada_waits_for_the_previous_attack_cycle() {
     let g0 = s.player(b).gold();
     s.hero(b).learn(Ab::JINADA, 1);
     let _ = s.hero(b).try_cast_on(Ab::JINADA, foe);
-    s.advance(ms(150));
+    s.advance(150.ms());
     assert_eq!(s.player(b).gold(), g0);
     assert!(s.view(b).ability_ready(Ab::JINADA));
 }
@@ -388,7 +388,7 @@ fn a_lotus_orb_sends_a_shuriken_back_as_the_original_strikes() {
     s.hero(foe).hold();
     let m = s.checkpoint();
     s.hero(b).cast_on(Ab::SHURIKEN_TOSS, foe).until_cast();
-    s.wait_until(secs(3.0), "both Shurikens strike", |s| {
+    s.wait_until(3.s(), "both Shurikens strike", |s| {
         ab_dmg(s, b, m, foe, Ab::SHURIKEN_TOSS) > 0 && ab_dmg(s, b, m, b, Ab::SHURIKEN_TOSS) > 0
     });
 }
@@ -426,10 +426,10 @@ fn bounty_hunter_track_debuff_is_hidden_from_enemies() {
         6,
         &[(Ab::TRACK, 1)],
     );
-    s.hero(axe).root_self(secs(10.0)).disarm_self(secs(10.0));
+    s.hero(axe).root_self(10.s()).disarm_self(10.s());
     s.hero(b).cast_on(Ab::TRACK, axe).until_cast();
     let aid = s.entity_of(b, axe).unwrap();
-    s.wait_until(secs(1.0), "Radiant sees Track", |s| {
+    s.wait_until(1.s(), "Radiant sees Track", |s| {
         s.view_of(b)
             .unit(aid)
             .is_some_and(|u| u.has_effect(Ef::BOUNTY_HUNTER_TRACK))
@@ -452,8 +452,8 @@ fn bounty_hunter_track_pays_bonus_gold_when_tracked_enemy_is_denied() {
         Seat::dire(HeroId::SVEN).at(offset(MID, 430, 0)),
     ])
     .build();
-    s.hero(axe).root_self(secs(15.0)).disarm_self(secs(15.0));
-    s.hero(sven).root_self(secs(15.0));
+    s.hero(axe).root_self(15.s()).disarm_self(15.s());
+    s.hero(sven).root_self(15.s());
     s.hero(b).cast_on(Ab::TRACK, axe).until_cast();
     s.hero(qop)
         .cast_on(Ab::SHADOW_STRIKE, axe)
@@ -465,7 +465,7 @@ fn bounty_hunter_track_pays_bonus_gold_when_tracked_enemy_is_denied() {
     s.hero(axe).set_pools(15, 100);
     let (g0, m) = (s.player(b).gold(), s.checkpoint());
     s.hero(sven).attack(axe);
-    s.wait_until(secs(2.0), "Sven denies Axe", |s| {
+    s.wait_until(2.s(), "Sven denies Axe", |s| {
         s.events_for(sven)
             .since(m)
             .all()
@@ -493,7 +493,7 @@ fn bounty_hunter_shuriken_toss_is_disjointable_by_blink() {
     s.hero(axe)
         .use_item_on(ItemId::BLINK_DAGGER, arena_east(1060))
         .until_cast();
-    s.wait_for_no_projectiles(b, secs(1.5));
+    s.wait_for_no_projectiles(b, 1.5.s());
     assert_eq!(s.ability_damage_since(axe, m, Ab::SHURIKEN_TOSS, axe), 0);
 }
 
@@ -507,13 +507,13 @@ fn bounty_hunter_track_can_target_spirit_bear() {
         &[(Ab::TRACK, 1)],
     );
     s.hero(ld)
-        .root_self(secs(15.0))
-        .disarm_self(secs(15.0))
+        .root_self(15.s())
+        .disarm_self(15.s())
         .cast(Ab::SPIRIT_BEAR)
         .until_cast();
     let bear = s.wait_spawn(b, "Spirit Bear", |u| u.kind == UnitKind::CreepHero);
     s.hero(b).cast_on(Ab::TRACK, bear).until_cast();
-    s.wait_until(secs(1.0), "Spirit Bear tracked", |s| {
+    s.wait_until(1.s(), "Spirit Bear tracked", |s| {
         s.view_of(b)
             .unit(bear.id())
             .is_some_and(|u| u.has_effect(Ef::BOUNTY_HUNTER_TRACK))
@@ -538,7 +538,7 @@ fn shuriken_toss_equal_distance_bounce_breaks_ties_by_seed_not_slot() {
         .wtf(true)
         .build();
         for seat in [axe, sven, viper] {
-            s.hero(seat).root_self(secs(15.0)).disarm_self(secs(15.0));
+            s.hero(seat).root_self(15.s()).disarm_self(15.s());
         }
         s.hero(b)
             .cast_on(Ab::TRACK, sven)
@@ -552,7 +552,7 @@ fn shuriken_toss_equal_distance_bounce_breaks_ties_by_seed_not_slot() {
         let first = s
             .measure(b, |s| {
                 s.hero(b).cast_on(Ab::SHURIKEN_TOSS, axe).until_cast();
-                s.advance(secs(1.5));
+                s.advance(1.5.s());
             })
             .all()
             .find_map(|e| match e.kind {
@@ -590,7 +590,7 @@ fn bh_scepter_shuriken_cd_stays_5s_and_ember_scepter_remnant_stays_150_mana() {
     s.hero(b).cast_on(Ab::SHURIKEN_TOSS, axe).until_cast();
     assert_eq!(
         s.view(b).ability_cooldown_remaining(Ab::SHURIKEN_TOSS),
-        secs(5.0)
+        5.s()
     );
     assert_eq!(
         s.view(ember).ability(Ab::ACTIVATE_FIRE_REMNANT).mana_cost,

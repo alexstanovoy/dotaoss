@@ -11,7 +11,7 @@ use bota_testkit::vscript::{
     UnsupportedReason, VscriptOptions, WaitEventIr, catalog, compile_to_vscript,
     emit_bota_testkit_rust, generate_calibrated_scenario, run_in_bota, shrink_scenario,
 };
-use bota_testkit::{ARENA_EAST, ARENA_WEST, ScenarioBuilder, Seat, ms};
+use bota_testkit::{ARENA_EAST, ARENA_WEST, DurationExt, ScenarioBuilder, Seat};
 
 fn sven_vs_pudge_scenario() -> ScenarioIr {
     let mut sc = ScenarioIr::new("sven_storm_bolt_and_bkb_vs_pudge");
@@ -326,7 +326,7 @@ fn unified_observe_non_macro_assertions_and_deltas_work() {
         .assert_in(180..=320);
 
     s.hero(sven).use_item("item_black_king_bar");
-    s.advance(ms(100));
+    s.advance(100.ms());
     s.observe(sven).debuff_immune.assert_true();
 }
 

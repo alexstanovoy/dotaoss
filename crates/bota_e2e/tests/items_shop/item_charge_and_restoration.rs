@@ -7,7 +7,7 @@ use bota_proto::{
     AbilityId, DamageKind, EffectId, EventKind, Fixed, HeroId, Inflictor, ItemId, Order,
     ReplayRecord, RulePreset, ServerMsg, StatusFlags, Target, Team, Vec2, WorldView,
 };
-use bota_testkit::{ARENA_EAST, Seat, TestServer, arena_east, item, ms, offset, secs};
+use bota_testkit::{ARENA_EAST, DurationExt, Seat, TestServer, arena_east, item, offset};
 
 const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
 
@@ -37,7 +37,7 @@ fn urn_and_vessel_charge_all_allied_urns_and_nearest_vessel() {
             .item(ItemId::SPIRIT_VESSEL),
         Seat::dire(HeroId::SHADOW_FIEND).east(900),
     ])
-    .fixed_respawn(secs(0.5))
+    .fixed_respawn(0.5.s())
     .build();
 
     s.hero(r1).destroy(d);
@@ -56,7 +56,7 @@ fn spirit_vessel_empty_beats_closer_charged_and_excludes_holders_urn() {
             .items([ItemId::URN_OF_SHADOWS, ItemId::SPIRIT_VESSEL]),
         Seat::dire(HeroId::SHADOW_FIEND).east(100),
     ])
-    .fixed_respawn(secs(0.5))
+    .fixed_respawn(0.5.s())
     .build();
 
     // Charge `close`'s Vessel first while `far` is out of range, then bring `far` into 900u and kill again.
@@ -119,7 +119,7 @@ fn urn_heal_broken_by_damage_and_dot_eight_ticks_ignores_linkens() {
         Seat::rad(HeroId::PUDGE).east(250),
         Seat::dire(HeroId::PUDGE).east(500).level(15),
     ])
-    .fixed_respawn(secs(0.5))
+    .fixed_respawn(0.5.s())
     .build();
 
     s.hero(hero).destroy(foe);
@@ -136,7 +136,7 @@ fn urn_heal_broken_by_damage_and_dot_eight_ticks_ignores_linkens() {
         .use_item_on(ItemId::URN_OF_SHADOWS, ally)
         .until_cast();
     s.expect_effect(ally, EffectId::URN_HEAL);
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert!(s.view(ally).hp - a_hp0 >= 28, "Urn ally heal ~30 HP/s");
     s.hero(foe)
         .item(ItemId::DAGON)
@@ -157,7 +157,7 @@ fn urn_heal_broken_by_damage_and_dot_eight_ticks_ignores_linkens() {
                 s.view(foe).item_ready(ItemId::LINKENS_SPHERE),
                 "Soul Release leaves Linken's ready"
             );
-            s.advance(secs(8.3));
+            s.advance(8.3.s());
         })
         .damaged(foe)
         .by_item(ItemId::URN_OF_SHADOWS)
@@ -174,7 +174,7 @@ fn spirit_vessel_status_resist_restoration_cut_and_percent_hp_drain() {
             .level(20)
             .item("item_mekansm"),
     ])
-    .fixed_respawn(secs(0.5))
+    .fixed_respawn(0.5.s())
     .build();
 
     s.hero(hero).destroy(foe);
@@ -182,7 +182,7 @@ fn spirit_vessel_status_resist_restoration_cut_and_percent_hp_drain() {
     s.hero(foe).respawn();
     s.wait_respawn(foe);
     s.hero(foe).at(arena_east(350));
-    s.set_status_resist(foe, 5_000, secs(30.0));
+    s.set_status_resist(foe, 5_000, 30.s());
 
     let m_sv = s.checkpoint();
     s.hero(hero)
@@ -193,7 +193,7 @@ fn spirit_vessel_status_resist_restoration_cut_and_percent_hp_drain() {
         .effect_remaining(EffectId::SPIRIT_VESSEL_DAMAGE)
         .unwrap();
     assert!(
-        (secs(3.9)..=secs(4.05)).contains(&rem),
+        (3.9.s()..=4.05.s()).contains(&rem),
         "50% SR shortens 8s Vessel DoT to 4s (got {rem:?})"
     );
 
@@ -208,7 +208,7 @@ fn spirit_vessel_status_resist_restoration_cut_and_percent_hp_drain() {
         .total();
     assert_eq!(v_heal, 75, "Spirit Vessel cuts restoration by 70%");
 
-    s.advance(secs(1.1));
+    s.advance(1.1.s());
     let first_tick = s
         .events_for(hero)
         .since(m_sv)
@@ -270,7 +270,7 @@ fn holy_locket_heal_amp_passive_recharge_illusion_reject_and_cyclone_restore() {
 
     // Periodic recharge (+1 charge every 10s).
     let chg0 = s.view(l_hero).item_charges("item_holy_locket");
-    s.advance(secs(10.2));
+    s.advance(10.2.s());
     assert_eq!(s.view(l_hero).item_charges("item_holy_locket"), chg0 + 1);
 
     // Rejects illusions while keeping charges intact and 0 CD.
@@ -281,7 +281,7 @@ fn holy_locket_heal_amp_passive_recharge_illusion_reject_and_cyclone_restore() {
         slot: l_slot,
         target: Target::Unit(ill.id()),
     });
-    s.advance(ms(200));
+    s.advance(200.ms());
     assert_eq!(s.view(l_hero).item_charges("item_holy_locket"), chg_pre);
     assert_eq!(
         s.view(l_hero).item_cooldown("item_holy_locket"),
@@ -303,7 +303,7 @@ fn holy_locket_heal_amp_passive_recharge_illusion_reject_and_cyclone_restore() {
     s.expect_effect(ally, EffectId::HOLY_LOCKET_BUFF);
     assert_eq!(s.view(ally).hp_regen, ally_reg0);
     assert!(s.view(ally).hp > ahp0 + 35 && s.view(ally).mana >= amp0 + 28);
-    assert!(s.view(l_hero).item_cooldown("item_holy_locket") >= secs(12.5));
+    assert!(s.view(l_hero).item_cooldown("item_holy_locket") >= 12.5.s());
 }
 
 #[test]
@@ -320,7 +320,7 @@ fn phylactery_bonus_magic_slow_and_cd_on_unit_target_hex() {
     s.hero(lion).cast_on(AbilityId::HEX, foe).until_cast();
     assert!(hp0 - s.view(foe).hp >= 80);
     s.expect_effect(foe, EffectId::PHYLACTERY_SLOW);
-    assert!(s.view(lion).item_cooldown(ItemId::PHYLACTERY) >= secs(7.5));
+    assert!(s.view(lion).item_cooldown(ItemId::PHYLACTERY) >= 7.5.s());
 }
 
 #[test]
@@ -340,11 +340,11 @@ fn bloodslinger_reusable_hp_cost_decaying_slow_and_dot() {
         .use_item_on("item_bloodslinger", f_pos)
         .until_effect(foe, EffectId::BLOODSLINGER_DEBUFF);
     assert!(s.view(sf).has_item("item_bloodslinger"));
-    assert!(s.view(sf).item_cooldown("item_bloodslinger") >= secs(28.5));
+    assert!(s.view(sf).item_cooldown("item_bloodslinger") >= 28.5.s());
     assert!((90..=105).contains(&(b_hp0 - s.view(sf).hp)));
     let ms_early = s.view(foe).move_speed;
     assert!(ms_early < f_ms0 - Fixed::from_int(55));
-    s.advance(secs(4.0));
+    s.advance(4.s());
     let ms_late = s.view(foe).move_speed;
     assert!(ms_late > ms_early && ms_late < f_ms0);
     assert!(f_hp0 - s.view(foe).hp >= 60);
@@ -360,7 +360,7 @@ fn essence_distiller_ground_latch_true_sight_and_ally_heal() {
             .item(ItemId::SHADOW_BLADE),
     ])
     .with_fog()
-    .fixed_respawn(secs(0.5))
+    .fixed_respawn(0.5.s())
     .build();
 
     s.hero(hero).destroy(foe);
@@ -374,11 +374,11 @@ fn essence_distiller_ground_latch_true_sight_and_ally_heal() {
         .use_item_on("item_essence_distiller", spot)
         .until_cast();
     s.hero(foe).at(offset(spot, 200, 0));
-    s.wait_for_effect(foe, EffectId::ESSENCE_DISTILLER_DAMAGE, secs(1.0));
+    s.wait_for_effect(foe, EffectId::ESSENCE_DISTILLER_DAMAGE, 1.s());
 
     // Enemy debuff provides True Sight over Shadow Blade invisibility.
     s.hero(foe).use_item(ItemId::SHADOW_BLADE).until_cast();
-    s.advance(ms(500));
+    s.advance(500.ms());
     s.expect_effect(foe, EffectId::SHADOW_BLADE_INVIS);
     assert!(s.can_see(hero, foe), "Essence Distiller grants True Sight");
 
@@ -402,10 +402,10 @@ fn consecrated_wraps_barrier_absorbs_pure_and_recharges_with_ms_burst() {
     ])
     .build();
 
-    s.wait_until(secs(13.0), "Consecrated Wraps reaches 3 charges", |s| {
+    s.wait_until(13.s(), "Consecrated Wraps reaches 3 charges", |s| {
         s.view(hero).item_charges("item_consecrated_wraps") == 3
     });
-    s.advance(secs(5.5));
+    s.advance(5.5.s());
     let ms0 = s.view(hero).move_speed;
     s.hero(foe).attack(hero).until_hit().hold();
     assert_eq!(s.view(hero).item_charges("item_consecrated_wraps"), 0);
@@ -428,7 +428,7 @@ fn consecrated_wraps_barrier_absorbs_pure_and_recharges_with_ms_burst() {
     assert!(s.view(hero).hp >= hp0);
 
     // 4s without player damage recharges +1 and grants +15% MS burst.
-    s.advance(secs(4.2));
+    s.advance(4.2.s());
     assert_eq!(s.view(hero).item_charges("item_consecrated_wraps"), 1);
     s.expect_effect(hero, EffectId::CONSECRATED_WRAPS_SPEED_BUFF);
     assert!(s.view(hero).move_speed > ms0 + Fixed::from_int(35));
@@ -475,7 +475,7 @@ fn bloodslinger_flight_is_visible_to_both_teams_and_recorded_for_replay() {
     let target = s.view(sven).pos;
     let mark = s.checkpoint();
     s.hero(chen).use_item_on(bs, target);
-    s.advance(secs(0.27));
+    s.advance(0.27.s());
     s.events_for(chen)
         .since(mark)
         .item_uses()
@@ -490,7 +490,7 @@ fn bloodslinger_flight_is_visible_to_both_teams_and_recorded_for_replay() {
     let has_shot = |v: &WorldView| v.projectiles.iter().any(|p| p.inflictor == Some(inflictor));
     let live = [has_shot(&s.view_of(chen)), has_shot(&s.view_of(sven))];
     let shot_t = s.game_time();
-    s.advance(secs(0.85));
+    s.advance(0.85.s());
     assert!(
         s.events_for(sven)
             .since(mark)
@@ -516,7 +516,7 @@ fn bloodslinger_records_its_health_cost_as_self_hp_removal() {
     let pos = s.view(sven).pos;
     let mark = s.checkpoint();
     s.hero(chen).use_item_on(bs, pos);
-    s.advance(secs(0.3));
+    s.advance(0.3.s());
     let is_cost = |e: &EventKind| {
         matches!(
             e,
@@ -563,7 +563,7 @@ fn phylactery_and_caduceus_do_not_proc_when_blocked_by_linkens() {
         let hp0 = s.view(axe).hp;
         s.measure(axe, |s| {
             s.hero(caster).cast_on(ability, axe).until_cast();
-            s.wait_until(secs(2.0), "Linken's triggers on blocked spell", |s| {
+            s.wait_until(2.s(), "Linken's triggers on blocked spell", |s| {
                 !s.view(axe).item_ready(ItemId::LINKENS_SPHERE)
             });
         })
@@ -623,9 +623,9 @@ fn phylactery_does_not_proc_on_dual_point_unit_line_spells() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(lion).cast_on(AbilityId::EARTH_SPIKE, axe);
-    s.advance(secs(0.7));
+    s.advance(0.7.s());
 
     // Unit-targeted Earth Spike does not trigger Phylactery: Axe stays at full 315 MS.
     s.observe(axe).move_speed.assert_eq(Fixed::from_int(315));

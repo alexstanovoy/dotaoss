@@ -14,7 +14,7 @@ fn guise_walks_through_trees_after_damage_and_cools_down_on_attack() {
 
     // Plant tree within Nature's Guise radius -> passive speed boost (308 MS), not yet invisible.
     s.plant_tree(hero, arena_offset(0, 80));
-    s.wait_until(secs(0.5), "Guise MS boost active", |s| {
+    s.wait_until(0.5.s(), "Guise MS boost active", |s| {
         s.view(hero).move_speed.to_int() == 308
     });
     assert!(!s.view(hero).is_invisible());
@@ -26,13 +26,13 @@ fn guise_walks_through_trees_after_damage_and_cools_down_on_attack() {
         .item("item_shivas_guard")
         .use_item("item_shivas_guard")
         .until_cast();
-    s.wait_for_damage_on(hero, hero, secs(1.0));
+    s.wait_for_damage_on(hero, hero, 1.s());
     assert!(s.view(hero).is_invisible());
 
     // Attacking foe breaks invisibility and puts Nature's Guise on its 35s attack cooldown.
     s.hero(hero).attack(foe).until_hit();
     assert!(!s.view(hero).is_invisible());
-    assert!(s.view(hero).ability_cooldown_remaining(Ab::NATURES_GUISE) >= secs(34.0));
+    assert!(s.view(hero).ability_cooldown_remaining(Ab::NATURES_GUISE) >= 34.s());
 }
 
 #[test]
@@ -42,15 +42,15 @@ fn guise_counts_grasp_vines_and_lingers_one_second_outside_trees() {
     s.hero(hero)
         .cast_on(Ab::NATURES_GRASP, arena_east(450))
         .until_cast();
-    s.advance(secs(0.85));
+    s.advance(0.85.s());
     s.hero(hero).cast(Ab::NATURES_GUISE).until_cast();
     assert!(s.view(hero).is_invisible());
 
     // Moving outside trees lingers 1.0s, then fades and enters 18s non-attack cooldown.
     s.hero(hero).at(Vec2::from_ints(8000, 8000));
-    s.advance(ms(900));
+    s.advance(900.ms());
     assert!(s.view(hero).is_invisible());
-    s.wait_until(secs(0.5), "Guise linger expires", |s| {
+    s.wait_until(0.5.s(), "Guise linger expires", |s| {
         !s.view(hero).is_invisible()
     });
     assert_cd(&s, hero, Ab::NATURES_GUISE, 17.5, 18.1);
@@ -111,7 +111,7 @@ fn leech_seed_manual_and_autocast_land_attack_then_apply_control_and_heal() {
 
         // Second pulse fires and debuff expires.
         let hp1 = s.view(hero).hp;
-        s.wait_for_effect_end(foe, Ef::LEECH_SEED, secs(2.5));
+        s.wait_for_effect_end(foe, Ef::LEECH_SEED, 2.5.s());
         assert!(s.view(hero).hp > hp1 + 40);
     }
 }
@@ -129,7 +129,7 @@ fn leech_seed_consumes_linkens_on_the_hit_and_lotus_reflects_the_seed() {
         .until_damage_on(foe);
     assert!(s.view(foe).hp < hp0);
     s.expect_no_effect(foe, Ef::LEECH_SEED);
-    assert!(s.view(foe).item_cooldown(Item::LINKENS_SPHERE) > secs(0.0));
+    assert!(s.view(foe).item_cooldown(Item::LINKENS_SPHERE) > 0.s());
 
     // 2. Lotus Orb reflects Leech Seed onto Treant.
     let (mut s2, [hero2, foe2]) = arena_facing([
@@ -234,7 +234,7 @@ fn eyes_keep_their_host_when_another_tree_is_cut_and_lose_vision_with_it() {
         1
     );
     s.hero(hero).cast(Ab::OVERGROWTH).until_cast();
-    s.advance(ms(200));
+    s.advance(200.ms());
     s.expect_no_effect(foe, Ef::OVERGROWTH);
 
     // Cutting host tree destroys Eye and immediately loses vision over foe.
@@ -302,10 +302,10 @@ fn overgrowth_suppresses_invisibility_and_pierces_immunity_gained_before_or_afte
             .cast(Ab::OVERGROWTH)
             .until_effect(foe, Ef::OVERGROWTH);
         if !immune_at_cast {
-            s.hero(foe).spell_immune(secs(3.0));
+            s.hero(foe).spell_immune(3.s());
         }
         s.hero(foe).use_item("item_invis_sword").until_cast();
-        s.advance(secs(0.4));
+        s.advance(0.4.s());
 
         assert!(s.view(foe).is_debuff_immune());
         assert!(s.entity_of(hero, foe).is_some());
@@ -330,12 +330,12 @@ fn grasp_recast_uses_its_own_damage_while_the_first_vines_are_still_active() {
     let aim = s.view(foe).pos;
 
     s.hero(hero).cast_on(Ab::NATURES_GRASP, aim).until_cast();
-    s.advance(secs(0.85));
+    s.advance(0.85.s());
     s.hero(hero).learn(Ab::NATURES_GRASP, 3);
     let dmg = s
         .measure(hero, |s| {
             s.hero(hero).cast_on(Ab::NATURES_GRASP, aim).until_cast();
-            s.advance(secs(1.5));
+            s.advance(1.5.s());
         })
         .damaged(foe)
         .by(Ab::NATURES_GRASP)
@@ -364,7 +364,7 @@ fn an_autocast_leech_seed_spends_soul_ring_mana_first() {
         .until_effect(foe, Ef::LEECH_SEED);
     s.hero(hero).stop();
     // After Soul Ring expires (10s), base mana is intact because temp mana was spent first.
-    s.advance(secs(10.5));
+    s.advance(10.5.s());
     assert!(
         s.view(hero).mana >= mana_base,
         "mana={}, base={mana_base}, cost={cost}",
@@ -400,6 +400,6 @@ fn treant_eyes_in_the_forest_awards_50_gold_bounty_when_destroyed() {
     });
     let gold0 = s.player(axe).gold();
     s.hero(axe).attack(eye);
-    s.wait_for_unit_gone(eye, secs(6.0));
+    s.wait_for_unit_gone(eye, 6.s());
     assert_eq!(s.player(axe).gold() - gold0, 50);
 }

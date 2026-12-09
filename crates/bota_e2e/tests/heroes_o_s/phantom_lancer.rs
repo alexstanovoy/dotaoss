@@ -4,8 +4,8 @@ use std::cell::Cell;
 
 use bota_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, HeroId, ItemId, StatusFlags};
 use bota_testkit::{
-    ARENA_WEST, Seat, SeatHandle, TestServer, arena_east, arena_offset, assert_duration_approx,
-    assert_fixed_near, dist_units, ms, secs,
+    ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, arena_offset,
+    assert_duration_approx, assert_fixed_near, dist_units,
 };
 
 use super::{arena, fx};
@@ -60,15 +60,15 @@ fn illusory_armaments_snapshots_attack_damage_for_three_or_five_seconds() {
             s.unit_view(ill)
                 .effect_duration(Ef::ILLUSORY_ARMAMENTS_BUFF)
                 .expect("Illusory Armaments buff"),
-            secs(dur),
-            ms(100),
+            dur.s(),
+            100.ms(),
             "Illusory Armaments duration",
         );
 
         // Dropping Rapier and leveling PL preserves snapshotted damage until buff expires.
         s.hero(pl).drop_item(ItemId::RAPIER, ARENA_WEST).level(30);
         s.unit(ill).stop();
-        s.advance(secs(dur - 0.5));
+        s.advance((dur - 0.5).s());
         assert_eq!(s.unit_view(ill).attack_damage, boosted_dmg);
         s.wait_effect_end(ill, Ef::ILLUSORY_ARMAMENTS_BUFF);
         assert!(s.unit_view(ill).attack_damage < boosted_dmg);
@@ -114,7 +114,7 @@ fn spirit_lance_blocked_by_linkens_sphere() {
     let (mut s, pl, foe) = lance_duel(pudge(650).item(ItemId::LINKENS_SPHERE));
     s.measure(pl, |s| {
         s.hero(pl).cast_on(Ab::SPIRIT_LANCE, foe).until_launched();
-        s.wait_for_no_projectiles(pl, secs(2.0));
+        s.wait_for_no_projectiles(pl, 2.s());
     })
     .damaged(foe)
     .assert_none();
@@ -136,8 +136,8 @@ fn spirit_lance_reflected_by_lotus_orb() {
         .expect("Lotus reflected illusion of Pudge");
     assert_duration_approx(
         reflected.effect_duration(Ef::ILLUSION).unwrap(),
-        secs(8.0),
-        ms(100),
+        8.s(),
+        100.ms(),
         "reflected L4 Spirit Lance illusion duration",
     );
 }
@@ -199,14 +199,14 @@ fn doppelganger_dispels_banishes_spawns_two_illusions_extends_ungathered_and_cle
     s.hero(pl).cast_on(Ab::DOPPELGANGER, dest).until_cast();
     assert_duration_approx(
         s.view(pl).ability_cooldown_remaining(Ab::DOPPELGANGER),
-        secs(7.0),
-        ms(150),
+        7.s(),
+        150.ms(),
         "L25R Doppelganger CD (7s)",
     );
     s.expect_no_effect(pl, Ef::NIGHT_STALKER_VOID);
     s.expect_status(pl, StatusFlags::OUT_OF_GAME | StatusFlags::INVULNERABLE);
     s.expect_no_effect(far_ill, Ef::DOPPELGANGER_PHASE);
-    assert!(s.unit_view(far_ill).effect_remaining(Ef::ILLUSION).unwrap() > ill_life0 + secs(1.5));
+    assert!(s.unit_view(far_ill).effect_remaining(Ef::ILLUSION).unwrap() > ill_life0 + 1.5.s());
 
     // Reappear near dest, tree cleared, 1 ungathered + 2 new illusions (100% bright + 600% fragile).
     s.wait_status_end(pl, StatusFlags::OUT_OF_GAME);
@@ -271,7 +271,7 @@ fn phantom_rush_triggers_respects_break_toggle_and_scepter_pass_through() {
     s.hero(pl).at(ARENA_WEST).refresh();
     s.apply_pure_break(pl);
     let _ = s.hero(pl).attack(foe);
-    s.advance(ms(150));
+    s.advance(150.ms());
     s.expect_no_effect(pl, Ef::PHANTOM_RUSH_BOOST);
     assert!(s.view(pl).ability_ready(Ab::PHANTOM_RUSH));
     s.hero(pl).stop();
@@ -283,7 +283,7 @@ fn phantom_rush_triggers_respects_break_toggle_and_scepter_pass_through() {
         .cast(Ab::PHANTOM_RUSH)
         .until_cast();
     let _ = s.hero(pl).attack(foe);
-    s.advance(ms(150));
+    s.advance(150.ms());
     s.expect_no_effect(pl, Ef::PHANTOM_RUSH_BOOST);
 
     // Scepter extends max range to 1350 and spawns 1 Juxtapose illusion per enemy passed through.
@@ -298,7 +298,7 @@ fn phantom_rush_triggers_respects_break_toggle_and_scepter_pass_through() {
     let _ = s2.hero(pl2).attack(far_foe);
     s2.wait_effect(pl2, Ef::PHANTOM_RUSH_BOOST);
     s2.wait_until(
-        secs(1.5),
+        1.5.s(),
         "Scepter pass-through spawns Juxtapose illusion",
         |s| !s.illusions_of(pl2).is_empty(),
     );
@@ -379,7 +379,7 @@ fn spirit_lance_l20_illusion_copies_scale_by_each_illusions_outgoing_share() {
                 .refresh()
                 .cast_on(Ab::SPIRIT_LANCE, foe)
                 .until_hit();
-            s.wait_for_no_projectiles(pl, secs(1.5));
+            s.wait_for_no_projectiles(pl, 1.5.s());
         })
         .damaged(foe)
         .by(Ab::SPIRIT_LANCE)
@@ -430,7 +430,7 @@ fn phantom_lancer_scepter_phantom_rush_illusions_do_not_spawn_juxtapose() {
     ]);
     let axe_spot = arena_east(1050);
     let ills = s.spawn_manta_illusions(pl);
-    s.hero(axe).stun_self(secs(4.0));
+    s.hero(axe).stun_self(4.s());
     s.hero(pl).at(arena_east(-2500));
     let (ill, init_ills) = (ills[0], ills.len());
     let max_ills = Cell::new(init_ills);

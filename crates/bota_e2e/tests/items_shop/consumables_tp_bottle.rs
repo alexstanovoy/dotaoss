@@ -10,7 +10,7 @@ use bota_proto::{
     UnitKind, Vec2,
 };
 use bota_testkit::{
-    ARENA_EAST, ARENA_WEST, Seat, SeatHandle, TestServer, arena_east, item, ms, offset, secs,
+    ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, item, offset,
 };
 
 const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
@@ -27,7 +27,7 @@ fn ally_arena() -> (TestServer, [SeatHandle; 3]) {
 fn empty_bottle(s: &mut TestServer, hero: SeatHandle) {
     for i in 0..3 {
         if i > 0 {
-            s.advance(ms(600));
+            s.advance(600.ms());
         }
         s.hero(hero).use_item(ItemId::BOTTLE).until_cast();
     }
@@ -51,7 +51,7 @@ fn mango_regen_scaling_inactive_slots_and_consumption() {
         .build();
     s.start_game();
     s.hero(hero).at(ARENA_WEST);
-    s.advance(secs(3.2));
+    s.advance(3.2.s());
     let base_regen = s.view(hero).hp_regen;
     let home = s.fountain_pos(Team::Radiant);
     s.hero(hero)
@@ -59,7 +59,7 @@ fn mango_regen_scaling_inactive_slots_and_consumption() {
         .buy(ItemId::MANGO)
         .buy(ItemId::MANGO)
         .at(ARENA_WEST);
-    s.advance(secs(3.2));
+    s.advance(3.2.s());
 
     let per_charge = (s.view(hero).hp_regen - base_regen) / Fixed::from_int(2);
     assert!((per_charge.to_f32() - 0.4).abs() < 0.05);
@@ -91,9 +91,9 @@ fn mango_regen_scaling_inactive_slots_and_consumption() {
             })
             .expect_any_rejected();
     }
-    s.advance(secs(5.2));
+    s.advance(5.2.s());
     s.hero(hero).unbackpack(ItemId::MANGO, 0);
-    assert!(s.view(hero).item_mute(ItemId::MANGO) > secs(4.0));
+    assert!(s.view(hero).item_mute(ItemId::MANGO) > 4.s());
     assert_eq!(s.view(hero).hp_regen, base_regen);
 
     s.hero(hero).buy(ItemId::MANGO);
@@ -147,12 +147,12 @@ fn ward_dispenser_ally_transfer_enemy_reject_and_full_bag_drop() {
     assert!(s.view(hero).has_item("item_ward_dispenser"));
 
     s.hero(hero).use_item_on("item_ward_dispenser", ally);
-    s.wait_for_item(ally, ItemId::OBSERVER_WARD, secs(2.0));
+    s.wait_for_item(ally, ItemId::OBSERVER_WARD, 2.s());
     s.hero(hero)
         .item(ItemId::OBSERVER_WARD)
         .switch_ward("item_ward_dispenser")
         .use_item_on("item_ward_dispenser", ally);
-    s.wait_for_item(ally, "item_ward_dispenser", secs(2.0));
+    s.wait_for_item(ally, "item_ward_dispenser", 2.s());
     s.hero(hero)
         .try_use_item_on(ItemId::OBSERVER_WARD, foe)
         .expect_any_rejected();
@@ -160,13 +160,13 @@ fn ward_dispenser_ally_transfer_enemy_reject_and_full_bag_drop() {
     // Full ally bag leaves transferred ward at ally's feet.
     s.hero(ally)
         .drop_item("item_ward_dispenser", offset(ally_pos, 0, 60));
-    s.wait_for_loot(ally, "item_ward_dispenser", secs(1.0));
+    s.wait_for_loot(ally, "item_ward_dispenser", 1.s());
     for _ in 0..9 {
         s.hero(ally).item(ItemId::IRON_BRANCH);
     }
     assert_eq!(s.view(ally).items.iter().flatten().count(), 9);
     s.hero(hero).use_item_on(ItemId::OBSERVER_WARD, ally);
-    s.wait_for_loot(hero, ItemId::OBSERVER_WARD, secs(2.0));
+    s.wait_for_loot(hero, ItemId::OBSERVER_WARD, 2.s());
     assert!(
         s.view_of(hero)
             .loot_of(ItemId::OBSERVER_WARD)
@@ -182,7 +182,7 @@ fn shared_tango_expiry_non_stacking_and_ally_salve_vs_clarity_rates() {
     s.hero(hero)
         .item(ItemId::TANGO)
         .use_item_on(ItemId::TANGO, ally);
-    s.wait_for_item(ally, ItemId::TANGO_SHARED, secs(2.0));
+    s.wait_for_item(ally, ItemId::TANGO_SHARED, 2.s());
     assert!(
         s.view(ally)
             .try_item(ItemId::TANGO_SHARED)
@@ -192,13 +192,13 @@ fn shared_tango_expiry_non_stacking_and_ally_salve_vs_clarity_rates() {
             > 0
     );
     s.hero(hero).use_item_on(ItemId::TANGO, ally);
-    s.wait_until(secs(2.0), "ally receives second shared Tango", |s| {
+    s.wait_until(2.s(), "ally receives second shared Tango", |s| {
         s.view(ally).count_item(ItemId::TANGO_SHARED) == 2
     });
     let drop_pos = offset(s.view(ally).pos, 40, 0);
     s.hero(ally).drop_item(ItemId::TANGO_SHARED, drop_pos);
-    s.wait_for_loot(ally, ItemId::TANGO_SHARED, secs(1.0));
-    s.advance(secs(41.0));
+    s.wait_for_loot(ally, ItemId::TANGO_SHARED, 1.s());
+    s.advance(41.s());
     assert!(!s.view(ally).has_item(ItemId::TANGO_SHARED));
     assert!(s.view_of(ally).loot_of(ItemId::TANGO_SHARED).is_none());
 
@@ -279,7 +279,7 @@ fn bottle_buy_drink_cooldown_refresh_break_ally_350_fountain_and_courier() {
     assert_eq!(s.view(hero).item_charges(ItemId::BOTTLE), 3);
 
     s.hero(hero).at(ARENA_WEST);
-    s.advance(secs(3.2));
+    s.advance(3.2.s());
     s.hero(hero).set_pools(30, 10);
     let (hp0, mp0, bh, bm) = (
         s.view(hero).hp,
@@ -289,9 +289,9 @@ fn bottle_buy_drink_cooldown_refresh_break_ally_350_fountain_and_courier() {
     );
     s.hero(hero).use_item(ItemId::BOTTLE).until_cast();
     assert_eq!(s.view(hero).item_charges(ItemId::BOTTLE), 2);
-    assert!((ms(400)..=ms(600)).contains(&s.view(hero).item_cooldown(ItemId::BOTTLE)));
+    assert!((400.ms()..=600.ms()).contains(&s.view(hero).item_cooldown(ItemId::BOTTLE)));
     s.expect_effect(hero, EffectId::BOTTLE_REGENERATION);
-    s.advance(secs(3.0));
+    s.advance(3.s());
     let hp_gain = (s.view(hero).hp - hp0) as f32 - (bh * Fixed::from_int(3)).to_f32();
     let mp_gain = (s.view(hero).mana - mp0) as f32 - (bm * Fixed::from_int(3)).to_f32();
     assert!((hp_gain - 110.0).abs() < 12.0 && (mp_gain - 60.0).abs() < 8.0);
@@ -322,16 +322,16 @@ fn bottle_buy_drink_cooldown_refresh_break_ally_350_fountain_and_courier() {
     let hpos = s.view(hero).pos;
     s.unit(cour).at(offset(hpos, -60, 0));
     s.hero(hero).put_item(ItemId::BOTTLE, cour);
-    s.wait_until(secs(3.0), "courier holds empty Bottle", |s| {
+    s.wait_until(3.s(), "courier holds empty Bottle", |s| {
         s.unit_view(cour).has_item(ItemId::BOTTLE)
     });
     s.unit(cour).at(home);
-    s.advance(secs(2.0));
+    s.advance(2.s());
     assert_eq!(s.unit_view(cour).item_charges(ItemId::BOTTLE), 0);
     s.hero(hero).at(home);
     s.unit(cour).put_item(ItemId::BOTTLE, hero);
-    s.wait_for_item(hero, ItemId::BOTTLE, secs(2.0));
-    s.wait_until(secs(3.0), "hero refills Bottle in fountain", |s| {
+    s.wait_for_item(hero, ItemId::BOTTLE, 2.s());
+    s.wait_until(3.s(), "hero refills Bottle in fountain", |s| {
         s.view(hero).item_charges(ItemId::BOTTLE) == 3
     });
     s.hero(hero)
@@ -339,7 +339,7 @@ fn bottle_buy_drink_cooldown_refresh_break_ally_350_fountain_and_courier() {
         .use_item(ItemId::BOTTLE)
         .until_cast();
     assert_eq!(s.view(hero).item_charges(ItemId::BOTTLE), 2);
-    s.wait_until(secs(2.5), "fountain linger refills Bottle", |s| {
+    s.wait_until(2.5.s(), "fountain linger refills Bottle", |s| {
         s.view(hero).item_charges(ItemId::BOTTLE) == 3
     });
 }
@@ -356,7 +356,7 @@ fn bottle_stored_rune_redaction_lock_second_rune_and_release() {
     let rune = s.spawn_rune_visible(hero, RuneKind::AmplifyDamage, ARENA_WEST);
     let rpos = rune.pos;
     s.hero(hero).at(offset(rpos, -50, 0)).take(rune.id);
-    s.wait_until(secs(3.0), "Bottle stores DD rune", |s| {
+    s.wait_until(3.s(), "Bottle stores DD rune", |s| {
         s.view(hero)
             .try_item(ItemId::BOTTLE)
             .is_some_and(|v| v.rune.is_some())
@@ -395,7 +395,7 @@ fn bottle_stored_rune_redaction_lock_second_rune_and_release() {
     // Second rune activates immediately without overwriting stored rune.
     let hrune = s.spawn_rune_visible(hero, RuneKind::Haste, rpos);
     s.hero(hero).at(offset(hrune.pos, -50, 0)).take(hrune.id);
-    s.wait_for_effect(hero, EffectId::RUNE_HASTE, secs(3.0));
+    s.wait_for_effect(hero, EffectId::RUNE_HASTE, 3.s());
     assert_eq!(
         s.view(hero)
             .try_item(ItemId::BOTTLE)
@@ -407,7 +407,7 @@ fn bottle_stored_rune_redaction_lock_second_rune_and_release() {
     );
 
     // Using empty Bottle releases stored DD rune and refills to 3 charges.
-    s.wait_for_item_ready(hero, ItemId::BOTTLE, secs(2.0));
+    s.wait_for_item_ready(hero, ItemId::BOTTLE, 2.s());
     s.hero(hero).use_item(ItemId::BOTTLE).until_cast();
     s.expect_effect(hero, EffectId::RUNE_AMPLIFY_DAMAGE);
     assert!(
@@ -432,7 +432,7 @@ fn bottle_water_rune_refill_90s_auto_activate_and_inactive_bottle_rules() {
     let wrune = s.spawn_rune_visible(hero, RuneKind::Water, ARENA_WEST);
     let rpos = wrune.pos;
     s.hero(hero).at(offset(rpos, -50, 0)).take(wrune.id);
-    s.wait_until(secs(3.0), "Water rune stored or fills 2 charges", |s| {
+    s.wait_until(3.s(), "Water rune stored or fills 2 charges", |s| {
         s.view(hero)
             .try_item(ItemId::BOTTLE)
             .is_some_and(|v| v.rune.is_some() || v.charges == Some(2))
@@ -443,7 +443,7 @@ fn bottle_water_rune_refill_90s_auto_activate_and_inactive_bottle_rules() {
         .rune
         .is_some()
     {
-        s.wait_for_item_ready(hero, ItemId::BOTTLE, secs(2.0));
+        s.wait_for_item_ready(hero, ItemId::BOTTLE, 2.s());
         s.hero(hero).use_item(ItemId::BOTTLE).until_cast();
     }
     assert_eq!(s.view(hero).item_charges(ItemId::BOTTLE), 2);
@@ -451,12 +451,12 @@ fn bottle_water_rune_refill_90s_auto_activate_and_inactive_bottle_rules() {
     // Stored Arcane rune auto-activates after 90s.
     let arune = s.spawn_rune_visible(hero, RuneKind::Arcane, rpos);
     s.hero(hero).at(offset(arune.pos, -50, 0)).take(arune.id);
-    s.wait_until(secs(3.0), "Arcane rune stored", |s| {
+    s.wait_until(3.s(), "Arcane rune stored", |s| {
         s.view(hero)
             .try_item(ItemId::BOTTLE)
             .is_some_and(|v| v.rune.is_some())
     });
-    s.advance(secs(91.0));
+    s.advance(91.s());
     assert!(
         s.view(hero)
             .try_item(ItemId::BOTTLE)
@@ -470,7 +470,7 @@ fn bottle_water_rune_refill_90s_auto_activate_and_inactive_bottle_rules() {
     s.hero(hero).backpack(ItemId::BOTTLE, 0);
     let srune = s.spawn_rune_visible(hero, RuneKind::Shield, rpos);
     s.hero(hero).at(offset(srune.pos, -50, 0)).take(srune.id);
-    s.wait_for_effect(hero, EffectId::RUNE_SHIELD, secs(3.0));
+    s.wait_for_effect(hero, EffectId::RUNE_SHIELD, 3.s());
     assert!(
         s.view(hero)
             .try_item(ItemId::BOTTLE)
@@ -479,12 +479,12 @@ fn bottle_water_rune_refill_90s_auto_activate_and_inactive_bottle_rules() {
             .is_none()
     );
 
-    s.advance(secs(5.2));
+    s.advance(5.2.s());
     s.hero(hero).unbackpack(ItemId::BOTTLE, 0);
-    assert!(s.view(hero).item_mute(ItemId::BOTTLE) > secs(4.0));
+    assert!(s.view(hero).item_mute(ItemId::BOTTLE) > 4.s());
     let hrune = s.spawn_rune_visible(hero, RuneKind::Haste, rpos);
     s.hero(hero).at(offset(hrune.pos, -50, 0)).take(hrune.id);
-    s.wait_for_effect(hero, EffectId::RUNE_HASTE, secs(3.0));
+    s.wait_for_effect(hero, EffectId::RUNE_HASTE, 3.s());
     assert!(
         s.view(hero)
             .try_item(ItemId::BOTTLE)
@@ -500,32 +500,32 @@ fn bottle_bounty_rune_gold_and_dead_hero_loses_expired_rune() {
         Seat::rad(HeroId::SVEN).item(ItemId::BOTTLE),
         Seat::dire(HeroId::PUDGE).at(ARENA_EAST),
     ])
-    .fixed_respawn(secs(100.0))
+    .fixed_respawn(100.s())
     .build();
     let brune = s.spawn_rune_visible(hero, RuneKind::Bounty, ARENA_WEST);
     s.hero(hero).at(offset(brune.pos, -50, 0)).take(brune.id);
-    s.wait_until(secs(3.0), "Bounty rune stored", |s| {
+    s.wait_until(3.s(), "Bounty rune stored", |s| {
         s.view(hero)
             .try_item(ItemId::BOTTLE)
             .is_some_and(|v| v.rune.is_some())
     });
     let rel0 = s.player(hero).reliable_gold();
-    s.wait_for_item_ready(hero, ItemId::BOTTLE, secs(2.0));
+    s.wait_for_item_ready(hero, ItemId::BOTTLE, 2.s());
     s.hero(hero).use_item(ItemId::BOTTLE).until_cast();
     assert!(s.player(hero).reliable_gold() > rel0);
 
     let dd = s.spawn_rune_visible(hero, RuneKind::AmplifyDamage, ARENA_WEST);
     s.hero(hero).at(offset(dd.pos, -50, 0)).take(dd.id);
-    s.wait_until(secs(3.0), "DD rune stored", |s| {
+    s.wait_until(3.s(), "DD rune stored", |s| {
         s.view(hero)
             .try_item(ItemId::BOTTLE)
             .is_some_and(|v| v.rune.is_some())
     });
     s.hero(foe).destroy(hero);
-    s.wait_for_death(hero, secs(1.0));
-    s.advance(secs(92.0));
+    s.wait_for_death(hero, 1.s());
+    s.advance(92.s());
     s.hero(hero).respawn();
-    s.wait_for_respawn(hero, secs(1.0));
+    s.wait_for_respawn(hero, 1.s());
     assert!(
         s.view(hero)
             .try_item(ItemId::BOTTLE)
@@ -543,10 +543,10 @@ fn bottle_bounty_rune_gold_and_dead_hero_loses_expired_rune() {
 fn town_portal_start_charge_channel_queue_and_interrupts() {
     let (mut s, [hero, foe]) = TestServer::fountain_duel(HeroId::SVEN, HeroId::PUDGE);
     assert_eq!(s.view(hero).item_charges(ItemId::TOWN_PORTAL_SCROLL), 1);
-    assert!(s.view(hero).item_cooldown(ItemId::TOWN_PORTAL_SCROLL) > secs(9.0));
+    assert!(s.view(hero).item_cooldown(ItemId::TOWN_PORTAL_SCROLL) > 9.s());
     s.start_game();
-    assert!(s.view(hero).item_cooldown(ItemId::TOWN_PORTAL_SCROLL) > secs(8.0));
-    s.advance(secs(10.5));
+    assert!(s.view(hero).item_cooldown(ItemId::TOWN_PORTAL_SCROLL) > 8.s());
+    s.advance(10.5.s());
     assert_eq!(
         s.view(hero).item_cooldown(ItemId::TOWN_PORTAL_SCROLL),
         Duration::ZERO
@@ -583,7 +583,7 @@ fn town_portal_start_charge_channel_queue_and_interrupts() {
     let mp0 = s.view(hero).mana;
     let mark = s.checkpoint();
     s.hero(hero).use_item_on(ItemId::TOWN_PORTAL_SCROLL, home);
-    s.advance(ms(150));
+    s.advance(150.ms());
     assert!(s.view(hero).mana <= mp0 - 70);
     assert!(!s.view_of(hero).teleports.is_empty() && !s.view_of(foe).teleports.is_empty());
     s.hero(foe)
@@ -598,7 +598,7 @@ fn town_portal_start_charge_channel_queue_and_interrupts() {
         slot: blink_slot,
         target: Target::Pos(post_blink),
     });
-    s.wait_until(secs(4.0), "TP completes", |s| {
+    s.wait_until(4.s(), "TP completes", |s| {
         s.events_for(hero)
             .since(mark)
             .find(|e| matches!(e, EventKind::Teleported { landed: true, .. }))
@@ -610,7 +610,7 @@ fn town_portal_start_charge_channel_queue_and_interrupts() {
             .find(|e| matches!(e, EventKind::Teleported { landed: true, .. }))
             .is_some()
     );
-    s.advance(ms(200));
+    s.advance(200.ms());
     s.expect_near(hero, post_blink, 150);
     assert_eq!(s.view(hero).item_charges(ItemId::TOWN_PORTAL_SCROLL), 1);
     assert!(
@@ -633,26 +633,26 @@ fn town_portal_start_charge_channel_queue_and_interrupts() {
         }
         let m_brk = s.checkpoint();
         s.hero(hero).use_item_on(ItemId::TOWN_PORTAL_SCROLL, home);
-        s.advance(ms(150));
+        s.advance(150.ms());
         match reason {
             "move" => {
                 s.hero(hero).move_to(arena_east(100));
             }
             "stun" => {
-                s.hero(foe).stun(hero, secs(1.0));
+                s.hero(foe).stun(hero, 1.s());
             }
             _ => {
-                s.hero(foe).control(hero, ControlKind::Root, secs(1.0));
+                s.hero(foe).control(hero, ControlKind::Root, 1.s());
             }
         }
-        s.wait_until(secs(1.0), &format!("{reason} breaks TP"), |s| {
+        s.wait_until(1.s(), &format!("{reason} breaks TP"), |s| {
             s.events_for(hero)
                 .since(m_brk)
                 .find(|e| matches!(e, EventKind::Teleported { landed: false, .. }))
                 .is_some()
         });
-        assert!(s.view(hero).item_cooldown(ItemId::TOWN_PORTAL_SCROLL) > secs(50.0));
-        s.advance(secs(1.1));
+        assert!(s.view(hero).item_cooldown(ItemId::TOWN_PORTAL_SCROLL) > 50.s());
+        s.advance(1.1.s());
     }
 }
 
@@ -672,9 +672,9 @@ fn town_portal_survives_slark_pounce_leash() {
     let home = s.fountain_pos(Team::Radiant);
     let m = s.checkpoint();
     s.hero(hero).use_item_on(ItemId::TOWN_PORTAL_SCROLL, home);
-    s.advance(ms(150));
+    s.advance(150.ms());
     s.hero(slark).cast(AbilityId::POUNCE).until_cast();
-    s.wait_until(secs(4.0), "TP still lands under Pounce Leash", |s| {
+    s.wait_until(4.s(), "TP still lands under Pounce Leash", |s| {
         s.events_for(hero)
             .since(m)
             .find(|e| matches!(e, EventKind::Teleported { landed: true, .. }))
@@ -688,11 +688,11 @@ fn town_portal_free_death_scroll_on_enemy_kill_not_neutral() {
         Seat::rad(HeroId::SVEN),
         Seat::dire(HeroId::PUDGE).at(ARENA_EAST),
     ])
-    .fixed_respawn(secs(2.0))
+    .fixed_respawn(2.s())
     .build();
     let before = s.view(hero).item_charges(ItemId::TOWN_PORTAL_SCROLL);
     s.hero(foe).destroy(hero);
-    s.wait_for_respawn(hero, secs(4.0));
+    s.wait_for_respawn(hero, 4.s());
     assert_eq!(
         s.view(hero).item_charges(ItemId::TOWN_PORTAL_SCROLL),
         before + 1
@@ -703,13 +703,13 @@ fn town_portal_free_death_scroll_on_enemy_kill_not_neutral() {
         Seat::dire(HeroId::PUDGE).at(ARENA_EAST),
     ])
     .with_spectator()
-    .fixed_respawn(secs(2.0))
+    .fixed_respawn(2.s())
     .build();
     let (_cent, cpos) = sn.spawn_camp_neutral(hn, NeutralKind::Kobold);
     let tp0 = sn.view(hn).item_charges(ItemId::TOWN_PORTAL_SCROLL);
     sn.hero(hn).at(offset(cpos, -60, 0)).set_pools(1, 0).hold();
-    sn.wait_for_death(hn, secs(15.0));
-    sn.wait_for_respawn(hn, secs(4.0));
+    sn.wait_for_death(hn, 15.s());
+    sn.wait_for_respawn(hn, 4.s());
     assert_eq!(sn.view(hn).item_charges(ItemId::TOWN_PORTAL_SCROLL), tp0);
 }
 
@@ -717,7 +717,7 @@ fn town_portal_free_death_scroll_on_enemy_kill_not_neutral() {
 fn town_portal_outpost_landing_reach_and_wisdom_shrine_reject() {
     let (mut s, [hero, _]) = TestServer::fountain_duel(HeroId::SVEN, HeroId::PUDGE);
     s.start_game();
-    s.advance(secs(10.5));
+    s.advance(10.5.s());
     if let Some(opos) = s
         .view_of(hero)
         .building_of(Team::Radiant, UnitKind::Outpost)
@@ -727,7 +727,7 @@ fn town_portal_outpost_landing_reach_and_wisdom_shrine_reject() {
             .at(ARENA_WEST)
             .refresh()
             .use_item_on(ItemId::TOWN_PORTAL_SCROLL, offset(opos, 500, 0));
-        s.wait_within_timeout(hero, opos, 260, secs(6.0));
+        s.wait_within_timeout(hero, opos, 260, 6.s());
     }
     let shrine_id = s
         .view_of(hero)
@@ -782,7 +782,7 @@ fn blood_grenade_projectile_burst_slow_dot_non_lethal_stock_and_boots_lace_stack
             .left,
         0
     );
-    s2.advance(secs(151.0));
+    s2.advance(151.s());
     assert_eq!(
         s2.view_of(h2)
             .stock_of(Team::Radiant, ItemId::BLOOD_GRENADE)
@@ -798,7 +798,7 @@ fn blood_grenade_projectile_burst_slow_dot_non_lethal_stock_and_boots_lace_stack
         .use_item_on(ItemId::BLOOD_GRENADE, target_pos)
         .until_effect(f2, EffectId::BLOOD_GRENADE);
     assert!(s2.is_alive(h2) && s2.view(f2).move_speed < f_ms0);
-    s2.advance(secs(5.5));
+    s2.advance(5.5.s());
     assert_eq!(
         s2.events_for(h2)
             .since(mark)
@@ -837,7 +837,7 @@ fn tango_planted_tree_reach_drink_breaks_and_quelling_blade() {
     s.hero(foe).at(arena_east(90)).attack(hero).until_hit();
     s.expect_effect(hero, EffectId::TANGO_HEAL);
     s.expect_no_effect(hero, EffectId::MENDING);
-    assert!(s.view(hero).item_mute(ItemId::BLINK_DAGGER) >= secs(2.5));
+    assert!(s.view(hero).item_mute(ItemId::BLINK_DAGGER) >= 2.5.s());
 
     // Quelling Blade fells tree within 350u and adds melee damage vs creep.
     let tree2 = offset(ARENA_WEST, 0, 200);
@@ -863,7 +863,7 @@ fn tango_planted_tree_reach_drink_breaks_and_quelling_blade() {
     let hpos = s.view(hero).pos;
     s.hero(hero)
         .drop_item(ItemId::QUELLING_BLADE, offset(hpos, 0, 40));
-    s.wait_for_loot(hero, ItemId::QUELLING_BLADE, secs(1.0));
+    s.wait_for_loot(hero, ItemId::QUELLING_BLADE, 1.s());
     let dmg_plain = s
         .measure(hero, |s| {
             s.hero(hero).attack(kobold).until_hit();
@@ -914,7 +914,7 @@ fn power_treads_attribute_switch_hp_ratio_and_meepo_clone_mode() {
         .try_item("item_power_treads")
         .unwrap()
         .mode;
-    s.advance(ms(200));
+    s.advance(200.ms());
     assert_eq!(
         s.unit_view(clone)
             .try_item("item_power_treads")
@@ -958,7 +958,7 @@ fn aeon_disk_starts_six_second_initial_cooldown_on_assembly() {
         .at(home)
         .buy(ItemId::AEON_DISK);
     let cd = s.view(hero).item_cooldown(ItemId::AEON_DISK);
-    assert!((secs(5.5)..=secs(6.1)).contains(&cd), "got {cd:?}");
+    assert!((5.5.s()..=6.1.s()).contains(&cd), "got {cd:?}");
 }
 
 #[test]
@@ -1001,7 +1001,7 @@ fn tranquil_boots_ignore_sub_20_damage_and_mage_slayer_cuts_eblade() {
         .total();
     s2.hero(caster).refresh();
     s2.hero(victim).refresh();
-    s2.advance(secs(4.5));
+    s2.advance(4.5.s());
     s2.hero(victim).attack(caster).until_hit();
     let eb_cut = s2
         .measure(caster, |s| {
@@ -1028,7 +1028,7 @@ fn linkens_sphere_absorbs_tidehunter_gush_on_impact() {
     .build();
     let hp0 = s.view(target).hp;
     s.hero(tide).cast_on(AbilityId::GUSH, target).until_cast();
-    s.wait_until(secs(2.0), "Linken's triggers on Gush impact", |s| {
+    s.wait_until(2.s(), "Linken's triggers on Gush impact", |s| {
         s.view(target).item_cooldown(ItemId::LINKENS_SPHERE) > Duration::ZERO
     });
     assert_eq!(s.view(target).hp, hp0);
@@ -1051,7 +1051,7 @@ fn storm_brewling_cyclone_deals_landing_damage() {
     s.unit(storm)
         .cast_on(AbilityId::STORM_CYCLONE, foe)
         .until_cast();
-    s.wait_until(secs(7.0), "Storm Cyclone deals landing damage", |s| {
+    s.wait_until(7.s(), "Storm Cyclone deals landing damage", |s| {
         s.events_for(brew)
             .since(m)
             .damaged(foe)
@@ -1074,9 +1074,9 @@ fn dying_with_boots_of_travel_does_not_grant_free_tp_scroll() {
     .build();
     let tp_before = s.view(axe).item_charges(ItemId::TOWN_PORTAL_SCROLL);
     s.hero(sven).destroy(axe);
-    s.wait_for_death(axe, secs(1.0));
+    s.wait_for_death(axe, 1.s());
     s.hero(axe).respawn();
-    s.wait_for_respawn(axe, secs(1.0));
+    s.wait_for_respawn(axe, 1.s());
     assert_eq!(
         s.view(axe).item_charges(ItemId::TOWN_PORTAL_SCROLL),
         tp_before
@@ -1101,13 +1101,13 @@ fn boots_of_travel_outpost_tp_channels_4s_without_penalizing_ally_tp() {
         .unwrap()
         .pos;
     s.hero(axe).use_slot_on(ItemSlot::TOWN_PORTAL, op_pos);
-    s.advance(secs(3.17));
+    s.advance(3.17.s());
     assert_eq!(s.view(axe).active_item, Some(ItemSlot::TOWN_PORTAL));
-    s.wait_within_timeout(axe, op_pos, 800, secs(1.5));
+    s.wait_within_timeout(axe, op_pos, 800, 1.5.s());
 
     // Ally TP Scroll right after BoT avoids +2s multi-TP penalty (6.0s vs 8.0s).
     s.hero(sven).use_slot_on(ItemSlot::TOWN_PORTAL, op_pos);
-    s.wait_within_timeout(sven, op_pos, 800, secs(6.5));
+    s.wait_within_timeout(sven, op_pos, 800, 6.5.s());
 }
 
 #[test]
@@ -1129,7 +1129,7 @@ fn center_targeted_tp_lands_closer_to_ancient() {
         .unit_view(s.nearest_tower(axe, Team::Radiant, Vec2::from_ints(7500, 7500)))
         .pos;
     s.hero(axe).use_slot_on(ItemSlot::TOWN_PORTAL, t1_pos);
-    s.wait_within_timeout(axe, t1_pos, 900, secs(4.5));
+    s.wait_within_timeout(axe, t1_pos, 900, 4.5.s());
     assert!(s.view(axe).pos.distance_squared(rad_anc) < t1_pos.distance_squared(rad_anc));
 }
 
@@ -1143,12 +1143,12 @@ fn interrupted_tp_scroll_clears_prior_standing_move_order() {
     s.hero(axe)
         .refresh_hero(true, false)
         .move_to(arena_east(1500));
-    s.advance(ms(100));
+    s.advance(100.ms());
     s.hero(axe).use_slot_on(ItemSlot::TOWN_PORTAL, Target::None);
-    s.advance(ms(350));
+    s.advance(350.ms());
     let pos_during = s.view(axe).pos;
-    s.hero(axe).stun(axe, ms(500));
-    s.advance(secs(2.0));
+    s.hero(axe).stun(axe, 500.ms());
+    s.advance(2.s());
     assert!((s.view(axe).pos.x.to_int() - pos_during.x.to_int()).abs() < 20);
 }
 
@@ -1174,7 +1174,7 @@ fn bottle_regeneration_survives_basic_dispel() {
     s.hero(oracle)
         .use_item_on("item_nullifier", axe)
         .until_cast();
-    s.wait_for_effect_from(axe, Inflictor::Item(item("item_nullifier")), secs(3.0));
+    s.wait_for_effect_from(axe, Inflictor::Item(item("item_nullifier")), 3.s());
     s.expect_effect(axe, EffectId::BOTTLE_REGENERATION);
 }
 

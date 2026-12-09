@@ -12,8 +12,8 @@ use bota_proto::{
     Order, RulePreset, StatusFlags, Target, Team, UnitKind, Vec2,
 };
 use bota_testkit::{
-    ARENA_EAST, ARENA_WEST, Seat, TestServer, arena_east, arena_offset, assert_fixed_near,
-    dist_units, east, item, ms, offset, secs,
+    ARENA_EAST, ARENA_WEST, DurationExt, Seat, TestServer, arena_east, arena_offset,
+    assert_fixed_near, dist_units, east, item, offset,
 };
 
 const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
@@ -93,7 +93,7 @@ fn satanic_dispels_root_and_grants_170_pct_lifesteal() {
         Seat::dire(HeroId::PUDGE).east(120),
     ])
     .build();
-    s.hero(foe).control(hero, ControlKind::Root, secs(5.0));
+    s.hero(foe).control(hero, ControlKind::Root, 5.s());
     s.expect_status(hero, StatusFlags::ROOTED);
     s.hero(hero)
         .set_pools(20, 100)
@@ -134,8 +134,8 @@ fn refresher_orb_resets_abilities_and_skips_satanic_cooldown() {
             .ability_cooldown_remaining(AbilityId::STORM_BOLT),
         Duration::ZERO
     );
-    assert!(s.view(hero).item_cooldown("item_satanic") > sat_cd0 - secs(1.0));
-    assert!(s.view(hero).item_cooldown("item_refresher") >= secs(179.0));
+    assert!(s.view(hero).item_cooldown("item_satanic") > sat_cd0 - 1.s());
+    assert!(s.view(hero).item_cooldown("item_refresher") >= 179.s());
 }
 
 #[test]
@@ -148,14 +148,14 @@ fn black_king_bar_dispels_root_adds_mr_and_decays_9_8_7() {
     ])
     .build();
     let mr0 = s.view(hero).magic_resist;
-    s.hero(foe).control(hero, ControlKind::Root, secs(5.0));
+    s.hero(foe).control(hero, ControlKind::Root, 5.s());
     s.hero(hero).use_item("item_black_king_bar").until_cast();
     s.expect_no_status(hero, StatusFlags::ROOTED);
     s.expect_status(hero, StatusFlags::DEBUFF_IMMUNE);
     assert!(s.view(hero).magic_resist > mr0 + Fixed::from_ratio(35, 100));
     for (i, want_s) in [9, 8, 7].into_iter().enumerate() {
         if i > 0 {
-            s.advance(secs(10.0));
+            s.advance(10.s());
             s.hero(hero)
                 .refresh_hero(true, true)
                 .use_item("item_black_king_bar")
@@ -163,7 +163,7 @@ fn black_king_bar_dispels_root_adds_mr_and_decays_9_8_7() {
         }
         let rem = s.view(hero).effect_remaining(EffectId(173)).unwrap();
         assert!(
-            rem.abs_diff(secs(f64::from(want_s))) <= ms(150),
+            rem.abs_diff(f64::from(want_s).s()) <= 150.ms(),
             "step {i}: {rem:?}"
         );
     }
@@ -188,7 +188,7 @@ fn blade_mail_reflects_85_pct_pure_damage_without_looping() {
     let log = s.measure(hero, |s| {
         s.hero(hero).cast_on(AbilityId::LASER, foe).until_hit();
         s.hero(hero).hold();
-        s.advance(ms(150));
+        s.advance(150.ms());
     });
     assert_eq!(log.damaged(foe).by_ability(AbilityId::LASER).total(), 300);
     assert_eq!(log.damaged(hero).total(), 255);
@@ -211,7 +211,7 @@ fn bloodstone_spell_lifesteal_ristuls_supersedes_vladmir_and_veil_amp() {
         Seat::rad(HeroId::SVEN).east(150).level(15),
     ])
     .build();
-    s.advance(ms(100));
+    s.advance(100.ms());
     s.expect_effect(foe, EffectId(176));
 
     let hp_p0 = s.view(lion).hp;
@@ -247,7 +247,7 @@ fn bloodstone_spell_lifesteal_ristuls_supersedes_vladmir_and_veil_amp() {
     // Ristul's Devotion supersedes Vladmir's on ally (20%, not 40%).
     s.hero(lion).item("item_ristuls_devotion");
     s.hero(ally).item("item_vladmir").item("item_rapier");
-    s.advance(ms(100));
+    s.advance(100.ms());
     s.expect_effect(ally, EffectId(177));
     let fpos = s.view(foe).pos;
     s.hero(ally).at(offset(fpos, -100, 0)).set_pools(30, 100);
@@ -365,7 +365,7 @@ fn heavens_halberd_survives_basic_dispel_and_cleared_by_strong_dispel() {
     s.expect_status(foe, StatusFlags::DISARMED);
     s.expect_effect(foe, EffectId(184));
     s.hero(foe).use_item(ItemId::MANTA).until_cast();
-    s.advance(ms(150));
+    s.advance(150.ms());
     s.expect_status(foe, StatusFlags::DISARMED);
     s.hero(foe)
         .cast_on(AbilityId::APHOTIC_SHIELD, foe)
@@ -387,12 +387,12 @@ fn skypiercer_riposte_accelerates_cooldown_near_uphill_fogged_enemy() {
         .use_item_on("item_skypiercer", foe)
         .until_cast();
     s.hero(foe).at(Vec2::from_ints(8192, 10624)).hold();
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert!(!s.can_see(hero, foe));
     let cd0 = s.view(hero).item_cooldown("item_skypiercer");
-    s.advance(secs(2.0));
+    s.advance(2.s());
     let elapsed = cd0.saturating_sub(s.view(hero).item_cooldown("item_skypiercer"));
-    assert!((secs(4.2)..=secs(4.8)).contains(&elapsed), "{elapsed:?}");
+    assert!((4.2.s()..=4.8.s()).contains(&elapsed), "{elapsed:?}");
 }
 
 // =============================================================================
@@ -412,14 +412,14 @@ fn rod_of_atos_and_gleipnir_root_ranges() {
         .use_item_on("item_rod_of_atos", foe)
         .until_cast();
     s.expect_no_status(foe, StatusFlags::ROOTED);
-    s.wait_for_effect(foe, EffectId(185), secs(1.0));
+    s.wait_for_effect(foe, EffectId(185), 1.s());
     s.expect_status(foe, StatusFlags::ROOTED);
 
-    s.advance(secs(2.5));
+    s.advance(2.5.s());
     s.hero(lion).refresh_hero(true, true);
     let aim = offset(s.view(foe).pos, -370, 0);
     s.hero(lion).use_item_on("item_gungir", aim).until_cast();
-    s.wait_for_status(foe, StatusFlags::ROOTED, secs(1.5));
+    s.wait_for_status(foe, StatusFlags::ROOTED, 1.5.s());
 }
 
 #[test]
@@ -459,7 +459,7 @@ fn scythe_of_vyse_hexes_hero_and_instantly_destroys_illusion() {
         .refresh_hero(true, true)
         .use_item_on("item_sheepstick", ill_in_lion)
         .until_cast();
-    s.wait_for_unit_gone(ill, secs(0.5));
+    s.wait_for_unit_gone(ill, 0.5.s());
 }
 
 #[test]
@@ -520,7 +520,7 @@ fn orchid_and_bloodthorn_end_bursts_true_strike_and_magic_rider() {
     s.expect_effect(foe, EffectId(188));
     s.hero(lion).damage_on(foe, 400, DamageKind::Pure);
     let burst = s
-        .measure(lion, |s| s.advance(secs(5.2)))
+        .measure(lion, |s| s.advance(5.2.s()))
         .damaged(foe)
         .by_item("item_orchid")
         .total();
@@ -544,7 +544,7 @@ fn orchid_and_bloodthorn_end_bursts_true_strike_and_magic_rider() {
 
     sb.hero(sven).at(arena_east(-400)).hold();
     let burst_cnt = sb
-        .measure(sven, |s| s.advance(secs(5.2)))
+        .measure(sven, |s| s.advance(5.2.s()))
         .damaged(pudge)
         .by_item("item_bloodthorn")
         .count();
@@ -579,24 +579,24 @@ fn ethereal_blade_enemy_vs_ally_and_nullifier_continuous_ghost_dispel() {
         s.hero(lion)
             .use_item_on("item_ethereal_blade", ally)
             .until_cast();
-        s.wait_for_status(ally, StatusFlags::ETHEREAL, secs(1.0));
+        s.wait_for_status(ally, StatusFlags::ETHEREAL, 1.s());
     })
     .damaged(ally)
     .positive()
     .assert_none();
 
     // Nullifier strips Ghost Form and continuously dispels re-applied Ghost Form.
-    s.advance(secs(4.5));
+    s.advance(4.5.s());
     s.hero(foe).use_item(ItemId::GHOST_SCEPTER).until_cast();
     s.expect_status(foe, StatusFlags::ETHEREAL);
     s.hero(lion).use_item_on("item_nullifier", foe).until_cast();
-    s.wait_for_effect(foe, EffectId::NULLIFIER_MUTE, secs(1.5));
+    s.wait_for_effect(foe, EffectId::NULLIFIER_MUTE, 1.5.s());
     s.expect_no_status(foe, StatusFlags::ETHEREAL);
     s.hero(foe)
         .refresh_hero(true, true)
         .use_item(ItemId::GHOST_SCEPTER)
         .until_cast();
-    s.advance(ms(300));
+    s.advance(300.ms());
     s.expect_no_status(foe, StatusFlags::ETHEREAL);
 }
 
@@ -613,7 +613,7 @@ fn soul_ring_temp_mana_and_moon_shard_consume_self_vs_ally() {
     assert!(s.is_alive(sven) && s.view(sven).hp >= 1);
     s.expect_effect(sven, EffectId(192));
     assert!(s.view(sven).mana - mp0 >= 168);
-    s.advance(secs(10.2));
+    s.advance(10.2.s());
     s.expect_no_effect(sven, EffectId(192));
     assert!(s.view(sven).mana < mp0 + 60);
 
@@ -634,7 +634,7 @@ fn soul_ring_temp_mana_and_moon_shard_consume_self_vs_ally() {
         slot: ms_slot,
         target: Target::Unit(sven_id),
     });
-    s.advance(ms(150));
+    s.advance(150.ms());
     assert!(s.view(sven).has_item("item_moon_shard"));
     assert_eq!(s.view(sven).attack_speed, as_pre2);
 
@@ -701,14 +701,14 @@ fn bloodthorn_soul_rend_gives_lycan_wolves_true_strike() {
             attack_speed: 1000,
             ..ModifierSpec::NOMINAL
         },
-        secs(10.0),
+        10.s(),
     );
     s.hero(lycan)
         .use_item_on("item_bloodthorn", axe)
         .until_effect(axe, EffectId::BLOODTHORN_DEBUFF);
     let log = s.measure(lycan, |s| {
         s.unit(wolf).attack(axe);
-        s.advance(secs(2.5));
+        s.advance(2.5.s());
     });
     assert!(log.attack_launched().by(wolf).on(axe).count() >= 4);
     log.misses().by(wolf).on(axe).assert_none();
@@ -733,19 +733,19 @@ fn bloodthorn_does_not_give_true_strike_to_another_players_hero() {
                 attack_speed: 1000,
                 ..ModifierSpec::NOMINAL
             },
-            secs(10.0),
+            10.s(),
         );
         if apply_soul_rend {
             s.hero(bh)
                 .use_item_on("item_bloodthorn", sven)
-                .until_cast_within(secs(1.0));
+                .until_cast_within(1.s());
             s.expect_status(sven, StatusFlags::SILENCED);
         } else {
-            s.advance(secs(0.17));
+            s.advance(0.17.s());
         }
         let log = s.measure(jugg, |s| {
             s.hero(jugg).attack(sven);
-            s.advance(secs(3.7));
+            s.advance(3.7.s());
         });
         assert!(log.attack_launched().by(jugg).on(sven).count() >= 6);
         log.misses().by(jugg).on(sven).count()
@@ -766,7 +766,7 @@ fn crimson_guard_block_tracks_the_casters_max_health_after_activation() {
         .build();
         let crimson = item_by_key("item_crimson_guard").unwrap();
         s.hero(lina).use_item("item_crimson_guard");
-        s.wait_for_effect_from(axe, Inflictor::Item(crimson), secs(0.3));
+        s.wait_for_effect_from(axe, Inflictor::Item(crimson), 0.3.s());
         let hp0 = s.view(lina).max_hp;
         if gain_health {
             s.hero(lina).item(ItemId::HEART);
@@ -797,18 +797,18 @@ fn skypiercer_riposte_stops_accelerating_next_to_an_invisible_clinkz() {
         .use_item_on("item_skypiercer", clinkz)
         .until_cast();
     let cd0 = s.view(sven).item_cooldown("item_skypiercer");
-    assert!(cd0 > secs(3.0));
-    s.advance(secs(0.6));
-    assert!(cd0.saturating_sub(s.view(sven).item_cooldown("item_skypiercer")) >= secs(1.2));
+    assert!(cd0 > 3.s());
+    s.advance(0.6.s());
+    assert!(cd0.saturating_sub(s.view(sven).item_cooldown("item_skypiercer")) >= 1.2.s());
 
     s.hero(clinkz).use_item(ItemId::SHADOW_BLADE);
-    s.wait_until(secs(1.0), "Clinkz invisible & undetected", |s| {
+    s.wait_until(1.s(), "Clinkz invisible & undetected", |s| {
         s.view(clinkz).has_status(StatusFlags::INVISIBLE) && !s.can_see(sven, clinkz)
     });
     let cd1 = s.view(sven).item_cooldown("item_skypiercer");
-    s.advance(secs(1.0));
+    s.advance(1.s());
     let drop = cd1.saturating_sub(s.view(sven).item_cooldown("item_skypiercer"));
-    assert!((ms(950)..=ms(1100)).contains(&drop), "{drop:?}");
+    assert!((950.ms()..=1100.ms()).contains(&drop), "{drop:?}");
 }
 
 #[test]
@@ -822,7 +822,7 @@ fn skypiercer_can_disarm_again_after_its_accelerated_cooldown() {
         .use_item_on("item_skypiercer", axe)
         .until_cast();
     s.expect_status(axe, StatusFlags::DISARMED);
-    s.advance(secs(7.0));
+    s.advance(7.s());
     assert_eq!(
         s.view(sven).item_cooldown("item_skypiercer"),
         Duration::ZERO
@@ -852,7 +852,7 @@ fn veil_of_discord_applies_spell_weakness_to_cycloned_enemies() {
     s.hero(warlock)
         .use_item("item_veil_of_discord")
         .until_cast();
-    s.advance(ms(100));
+    s.advance(100.ms());
     s.expect_effect(axe, veil_debuff);
 }
 
@@ -869,7 +869,7 @@ fn crimson_guard_active_does_not_apply_ranged_hero_penalty_to_towers() {
     let tpos = s.unit_view(tower).pos;
     s.hero(axe).at(east(tpos, 120));
     s.hero(sven).at(east(tpos, 180));
-    s.advance(ms(70));
+    s.advance(70.ms());
 
     let expected_block = 70 + (s.view(axe).max_hp * 2 / 100);
     let (atk_min, atk_max) = (
@@ -911,9 +911,9 @@ fn item_nullifier_allied_forced_movement_reduction_misses_hero_abilities() {
                 .disarmed(),
         ])
         .build();
-        s.hero(axe).root_self(secs(10.0));
+        s.hero(axe).root_self(10.s());
         s.hero(sven).move_to(arena_east(30));
-        s.advance(ms(170));
+        s.advance(170.ms());
         s.hero(sven).stop();
         if nullified {
             s.hero(axe)
@@ -924,7 +924,7 @@ fn item_nullifier_allied_forced_movement_reduction_misses_hero_abilities() {
         s.hero(snap)
             .cast_on(AbilityId::FIRESNAP_COOKIE, sven)
             .until_cast();
-        s.advance(secs(1.5));
+        s.advance(1.5.s());
         dist_units(s.view(sven).pos, start)
     };
     let (normal, nullified) = (measure(false), measure(true));
@@ -947,21 +947,21 @@ fn skypiercer_riposte_activates_from_enemy_hero_in_fog_of_war() {
     s.hero(axe)
         .use_item_on("item_skypiercer", pudge)
         .until_cast();
-    assert!(s.view(axe).item_cooldown("item_skypiercer") >= secs(13.0));
+    assert!(s.view(axe).item_cooldown("item_skypiercer") >= 13.s());
 
     for dy in [-128, 0, 128] {
         s.plant_tree(axe, offset(mid_open, 0, dy));
     }
     s.hero(axe).at(offset(mid_open, -110, 0)).stop();
     s.hero(pudge).at(offset(mid_open, 150, 0)).stop();
-    s.advance(ms(200));
+    s.advance(200.ms());
     assert!(!s.can_see(axe, pudge));
     assert!(s.view(axe).pos.within(s.view(pudge).pos, rules::units(500)));
 
     let cd0 = s.view(axe).item_cooldown("item_skypiercer");
-    s.advance(secs(4.0));
+    s.advance(4.s());
     let elapsed = cd0.saturating_sub(s.view(axe).item_cooldown("item_skypiercer"));
-    assert!((secs(8.8)..=secs(9.2)).contains(&elapsed), "{elapsed:?}");
+    assert!((8.8.s()..=9.2.s()).contains(&elapsed), "{elapsed:?}");
 }
 
 #[test]
@@ -983,7 +983,7 @@ fn soul_ring_replacement_deducts_previous_temporary_mana() {
         .use_item("item_soul_ring")
         .until_cast();
     assert!(s.view(axe).mana <= base + 180);
-    s.advance(secs(11.0));
+    s.advance(11.s());
     assert!(s.view(axe).mana <= base + 50);
 }
 
@@ -1075,10 +1075,10 @@ fn blade_mail_reflected_damage_breaks_blink_and_bottle() {
     assert!(s.view(lina).item_ready(ItemId::BLINK_DAGGER));
 
     s.hero(lina).cast_on(AbilityId::LAGUNA_BLADE, axe);
-    s.wait_until(secs(2.0), "Blade Mail reflection mutes Blink", |s| {
+    s.wait_until(2.s(), "Blade Mail reflection mutes Blink", |s| {
         s.view(lina).item_mute(ItemId::BLINK_DAGGER) > Duration::ZERO
     });
-    assert_eq!(s.view(lina).item_mute(ItemId::BLINK_DAGGER), secs(3.0));
+    assert_eq!(s.view(lina).item_mute(ItemId::BLINK_DAGGER), 3.s());
     s.expect_no_effect(lina, EffectId::BOTTLE_REGENERATION);
 }
 
@@ -1121,7 +1121,7 @@ fn black_king_bar_avatar_ignores_buff_duration_amplification() {
         .effect_from(Inflictor::Item(item("item_black_king_bar")))
         .unwrap();
     let dur = s.ticks_to_dur(bkb.ticks_total.or(bkb.ticks_left).unwrap());
-    assert_eq!(dur, secs(9.0));
+    assert_eq!(dur, 9.s());
 }
 
 #[test]
@@ -1146,7 +1146,7 @@ fn bloodstone_bloodpact_loses_spell_lifesteal_when_moved_to_backpack() {
             if cast {
                 s.hero(lina).cast_on(AbilityId::LAGUNA_BLADE, axe);
             }
-            s.advance(secs(1.0));
+            s.advance(1.s());
         });
         if cast {
             log.damaged(axe)
@@ -1169,7 +1169,7 @@ fn crimson_guard_aura_stacks_with_assault_cuirass_and_skips_lane_creeps() {
     let creep = s.spawn_demo_melee_creep(axe, Team::Radiant, arena_east(-100));
     let (ally_base, creep_base) = (s.view(sven).armor, s.unit_view(creep).armor);
     s.hero(axe).item("item_assault").item("item_crimson_guard");
-    s.wait_until(secs(2.0), "AC + Crimson Guard auras apply", |s| {
+    s.wait_until(2.s(), "AC + Crimson Guard auras apply", |s| {
         s.view(sven).armor - ally_base >= Fixed::from_int(7)
             && s.unit_view(creep).armor - creep_base >= Fixed::from_int(5)
     });
@@ -1296,18 +1296,18 @@ fn refresher_orb_cooldown_pauses_in_backpack_for_shared_refresher_shard() {
     .build();
     s.hero(lion).use_item("item_refresher").until_cast();
     let cd0 = s.view(lion).item_cooldown("item_refresher");
-    assert!(cd0 > secs(100.0));
+    assert!(cd0 > 100.s());
     s.hero(lion).backpack("item_refresher", 0);
-    s.advance(secs(10.0));
+    s.advance(10.s());
     s.hero(lion).item(ItemId::REFRESHER_SHARD);
     let (orb_cd, shard_cd) = (
         s.view(lion).item_cooldown("item_refresher"),
         s.view(lion).item_cooldown(ItemId::REFRESHER_SHARD),
     );
     assert!(
-        orb_cd >= cd0.saturating_sub(secs(0.15))
+        orb_cd >= cd0.saturating_sub(0.15.s())
             && orb_cd >= shard_cd
-            && orb_cd - shard_cd <= secs(0.15)
+            && orb_cd - shard_cd <= 0.15.s()
     );
 }
 

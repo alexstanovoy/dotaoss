@@ -6,8 +6,8 @@ use bota_proto::{
 };
 use bota_replay::project::TeamProjector;
 use bota_testkit::{
-    ARENA_EAST, ARENA_WEST, Seat, SeatHandle, TestServer, arena_east, assert_duration_approx,
-    dist_units, east, ms, offset, secs,
+    ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east,
+    assert_duration_approx, dist_units, east, offset,
 };
 
 use super::support::{ab_dmg, ab_hits, cast_on_hits, duel, fx, vs_pudge};
@@ -73,7 +73,7 @@ fn enfeeble_damage_cast_range_reduction_dot_bkb_and_talents() {
     let dmg0 = s.view(foe).attack_damage;
     let m = s.checkpoint();
     s.hero(b).cast_on(Ab::ENFEEBLE, foe).until_cast();
-    s.advance(secs(1.4));
+    s.advance(1.4.s());
     s.expect_effect(foe, Ef::BANE_ENFEEBLE);
     assert!((s.view(foe).attack_damage - dmg0 * 30 / 100).abs() <= 1);
     let blows = ab_hits(&s, b, m, foe, Ab::ENFEEBLE);
@@ -90,7 +90,7 @@ fn enfeeble_damage_cast_range_reduction_dot_bkb_and_talents() {
                 .refresh_hero(true, true)
                 .cast_on(Ab::ENFEEBLE, foe)
                 .until_cast();
-            s.advance(secs(1.6));
+            s.advance(1.6.s());
         }
         s.hero(foe)
             .at(arena_east(500))
@@ -119,16 +119,16 @@ fn enfeeble_damage_cast_range_reduction_dot_bkb_and_talents() {
     ])
     .build();
     s2.activate_bkb(f2);
-    s2.advance(secs(5.5));
+    s2.advance(5.5.s());
     let r_bkb = s2.view(f2).ability(Ab::MEAT_HOOK).range.expect("range");
     let mb = s2.checkpoint();
     s2.hero(b2).cast_on(Ab::ENFEEBLE, f2).until_cast();
-    s2.advance(secs(1.2));
+    s2.advance(1.2.s());
     assert!(s2.view(f2).is_debuff_immune());
     s2.expect_effect(f2, Ef::BANE_ENFEEBLE);
     assert_eq!(s2.view(f2).ability(Ab::MEAT_HOOK).range, Some(r_bkb));
     assert_eq!(ab_dmg(&s2, b2, mb, f2, Ab::ENFEEBLE), 0);
-    s2.wait_until(secs(3.5), "Enfeeble resumes after BKB", |s| {
+    s2.wait_until(3.5.s(), "Enfeeble resumes after BKB", |s| {
         !s.view(f2).is_debuff_immune() && ab_dmg(s, b2, mb, f2, Ab::ENFEEBLE) > 0
     });
     let hs = s2.view(f2).pos;
@@ -222,7 +222,7 @@ fn fiends_grip_channel_bkb_pierce_mana_drain_scepter_illusions_and_reset() {
     let (max_mp, mp0) = (s.view(foe).max_mana, s.view(foe).mana);
     let m = s.checkpoint();
     s.hero(b).cast_on(Ab::FIENDS_GRIP, foe).until_cast();
-    s.advance(secs(0.65));
+    s.advance(0.65.s());
     s.expect_effect(foe, Ef::BANE_FIENDS_GRIP);
     assert_eq!(s.illusions_of(b).len(), 2);
     assert_eq!(ab_hits(&s, b, m, foe, Ab::FIENDS_GRIP), [75, 75]);
@@ -230,7 +230,7 @@ fn fiends_grip_channel_bkb_pierce_mana_drain_scepter_illusions_and_reset() {
 
     // Moving cancels Bane's channel; Scepter illusions keep gripping.
     s.hero(b).move_to(arena_east(300));
-    s.advance(secs(0.8));
+    s.advance(0.8.s());
     s.expect_effect(foe, Ef::BANE_FIENDS_GRIP);
 
     // Disabling one illusion destroys it immediately while the other keeps gripping.
@@ -261,7 +261,7 @@ fn fiends_grip_channel_bkb_pierce_mana_drain_scepter_illusions_and_reset() {
             })
             .map(|u| (ills, u.id))
     };
-    s2.wait_until(secs(1.0), "2 gripping illusions visible", |s| {
+    s2.wait_until(1.s(), "2 gripping illusions visible", |s| {
         find_ill0(s).is_some()
     });
     let (i_list, enemy_ill0) = find_ill0(&s2).unwrap();
@@ -305,7 +305,7 @@ fn nightmare_reflects_in_reverse_and_lotus_dispels_sleep() {
     s.hero(foe).hold();
     let (b0, f0) = (s.view(b).pos, s.view(foe).pos);
     s.hero(b).cast_on(Ab::NIGHTMARE, foe).until_cast();
-    s.advance(secs(0.8));
+    s.advance(0.8.s());
     s.expect_effect(b, Ef::BANE_NIGHTMARE);
     assert!(s.view(b).pos.x < b0.x && s.view(foe).pos.x > f0.x);
 
@@ -325,7 +325,7 @@ fn nightmare_self_cast_and_alt_cast_honor_allied_immunity() {
         .toggle_auto(Ab::NIGHTMARE)
         .cast_on(Ab::NIGHTMARE, b)
         .until_cast();
-    s.advance(secs(0.3));
+    s.advance(0.3.s());
     s.expect_effect(b, Ef::BANE_NIGHTMARE);
     assert_eq!(s.view(b).pos, start);
 
@@ -346,7 +346,7 @@ fn reflected_fiends_grip_pulses_and_releases_on_move() {
     s.activate_lotus(foe);
     let m = s.checkpoint();
     s.hero(b).cast_on(Ab::FIENDS_GRIP, foe).until_cast();
-    s.advance(secs(0.65));
+    s.advance(0.65.s());
     s.expect_effect(b, Ef::BANE_FIENDS_GRIP);
     s.expect_no_effect(foe, Ef::BANE_FIENDS_GRIP);
     assert!(s.view(foe).is_channeling());
@@ -374,7 +374,7 @@ fn nightmare_survives_caster_death_and_reincarnation_until_full_teardown() {
             s.hero(b).reset_hero();
         } else {
             s.hero(b).suicide();
-            s.wait_until(secs(1.0), "Bane dies or reincarnates", |s| {
+            s.wait_until(1.s(), "Bane dies or reincarnates", |s| {
                 !s.is_alive(b) || s.player(b).is_reincarnating()
             });
             assert_eq!(s.player(b).is_reincarnating(), lifecycle == "aegis");
@@ -422,7 +422,7 @@ fn linkens_absorbs_the_return_grip_without_ending_the_original_channel() {
     s.hero(b).item(ItemId::LINKENS_SPHERE);
     s.activate_lotus(foe);
     s.hero(b).cast_on(Ab::FIENDS_GRIP, foe).until_cast();
-    s.advance(secs(0.5));
+    s.advance(0.5.s());
     assert!(s.view(b).is_channeling() && !s.view(b).item_ready(ItemId::LINKENS_SPHERE));
     s.expect_effect(foe, Ef::BANE_FIENDS_GRIP);
     s.expect_no_effect(b, Ef::BANE_FIENDS_GRIP);
@@ -440,7 +440,7 @@ fn tower_attack_wakes_the_victim_without_transferring_nightmare() {
     s.expect_effect(foe, Ef::BANE_NIGHTMARE);
 
     let m = s.checkpoint();
-    s.wait_until(secs(3.0), "tower hits sleeping enemy", |s| {
+    s.wait_until(3.s(), "tower hits sleeping enemy", |s| {
         s.events_for(b)
             .since(m)
             .damaged(foe)
@@ -549,7 +549,7 @@ fn nightmare_transfer_uses_base_duration_despite_prior_victims_status_resistance
         .view(ursa)
         .effect_duration(Ef::BANE_NIGHTMARE)
         .expect("initial");
-    assert_duration_approx(d0, secs(1.5), ms(100), "50% SR halves 3s Nightmare");
+    assert_duration_approx(d0, 1.5.s(), 100.ms(), "50% SR halves 3s Nightmare");
 
     s.wait_effect_end(ursa, Ef::BANE_NIGHTMARE_INVULN);
     s.hero(ally)
@@ -559,7 +559,7 @@ fn nightmare_transfer_uses_base_duration_despite_prior_victims_status_resistance
         .view(ally)
         .effect_duration(Ef::BANE_NIGHTMARE)
         .expect("transferred");
-    assert_duration_approx(d1, secs(3.0), ms(100), "transferred uses full 3.0s base");
+    assert_duration_approx(d1, 3.s(), 100.ms(), "transferred uses full 3.0s base");
 }
 
 #[test]
@@ -580,9 +580,7 @@ fn bane_enfeeble_application_damage_and_lethal_brain_sap_team_replay() {
     let live = sl
         .measure(al, |s| {
             s.hero(bl).cast_on(Ab::BRAIN_SAP, al).until_cast();
-            s.wait_until(secs(1.0), "Brain Sap kills Axe", |s| {
-                s.player(al).deaths == 1
-            });
+            s.wait_until(1.s(), "Brain Sap kills Axe", |s| s.player(al).deaths == 1);
         })
         .damaged(al)
         .by(Ab::BRAIN_SAP)
@@ -652,7 +650,7 @@ fn bane_nightmare_transfers_full_duration_to_attacking_hero() {
     s.hero(b)
         .cast_on(Ab::NIGHTMARE, sven)
         .until_effect(sven, Ef::BANE_NIGHTMARE);
-    s.advance(secs(1.1));
+    s.advance(1.1.s());
     s.hero(lina)
         .attack(sven)
         .until_effect(lina, Ef::BANE_NIGHTMARE);
@@ -661,7 +659,7 @@ fn bane_nightmare_transfers_full_duration_to_attacking_hero() {
         .view(lina)
         .effect_duration(Ef::BANE_NIGHTMARE)
         .expect("duration");
-    assert_duration_approx(dur, secs(3.0), ms(50), "R1 transfers full 3.0s");
+    assert_duration_approx(dur, 3.s(), 50.ms(), "R1 transfers full 3.0s");
 }
 
 #[test]
@@ -682,7 +680,7 @@ fn reflected_bane_nightmare_reverses_initial_cast_vector() {
     s.hero(b)
         .cast_vector(Ab::NIGHTMARE, axe, offset(apos, 0, 200))
         .until_effect(b, Ef::BANE_NIGHTMARE);
-    s.advance(secs(2.0));
+    s.advance(2.s());
     let d = s.view(b).pos - b0;
     assert!(d.y < fx(-200) && d.x.abs() < fx(10), "delta={d:?}");
 }
@@ -700,7 +698,7 @@ fn bane_nightmare_disables_target_vision() {
         .cast_on(Ab::NIGHTMARE, axe)
         .until_effect(axe, Ef::BANE_NIGHTMARE)
         .move_to(arena_east(-200));
-    s.advance(secs(1.9));
+    s.advance(1.9.s());
     s.expect_effect(axe, Ef::BANE_NIGHTMARE);
     assert_eq!(s.view(axe).vision_radius, Some(Fixed::ZERO));
     assert!(s.view_of(axe).units().all(|u| u.hero != Some(HeroId::BANE)));
@@ -725,7 +723,7 @@ fn bane_scepter_fiends_grip_illusions_interrupted_by_silence() {
         .until_effect(axe, Ef::BANE_FIENDS_GRIP);
     assert_eq!(s.illusions_of(b).len(), 2);
     s.hero(b).stop();
-    s.advance(ms(200));
+    s.advance(200.ms());
     s.expect_effect(axe, Ef::BANE_FIENDS_GRIP);
     s.hero(sil).cast(Ab::GLOBAL_SILENCE).until_cast();
     s.wait_effect_end(axe, Ef::BANE_FIENDS_GRIP);

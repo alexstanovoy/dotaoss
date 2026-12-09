@@ -6,7 +6,8 @@ use bota_proto::{
     Team, UnitKind, Vec2,
 };
 use bota_testkit::{
-    ARENA_WEST, Seat, TestServer, arena_offset, assert_duration_approx, assert_fixed_near, ms, secs,
+    ARENA_WEST, DurationExt, Seat, TestServer, arena_offset, assert_duration_approx,
+    assert_fixed_near,
 };
 
 use crate::{dire, rad};
@@ -46,8 +47,8 @@ fn lycan_pack_hunter_order_exact_damage_heal_duration_and_basic_dispel() {
         assert_eq!(s.view(foe).effect_count(Ef::PACK_HUNTER_MARKED), 1);
         assert_duration_approx(
             s.view(foe).effect_duration(Ef::PACK_HUNTER_MARKED).unwrap(),
-            secs(6.0),
-            ms(100),
+            6.s(),
+            100.ms(),
             "Pack Hunter mark duration 6.0s",
         );
     }
@@ -55,7 +56,7 @@ fn lycan_pack_hunter_order_exact_damage_heal_duration_and_basic_dispel() {
     // Basic dispel (BKB) clears Pack Hunter mark; Break prevents applying new marks.
     s.activate_bkb(foe);
     s.expect_no_effect(foe, Ef::PACK_HUNTER_MARKED);
-    s.break_passives(lycan, secs(4.0));
+    s.break_passives(lycan, 4.s());
     s.hero(lycan).hold().attack(foe).until_hit().hold();
     s.expect_no_effect(foe, Ef::PACK_HUNTER_MARKED);
 }
@@ -93,7 +94,7 @@ fn lycan_summon_wolves_replacement_hightail_invisibility_and_talents() {
         .at(ARENA_WEST)
         .hold();
     s.expect_no_effect(wolves[0], Ef::LYCAN_WOLF_INVIS);
-    s.advance(secs(1.8));
+    s.advance(1.8.s());
     s.expect_no_effect(wolves[0], Ef::LYCAN_WOLF_INVIS);
     s.wait_effect(wolves[0], Ef::LYCAN_WOLF_INVIS);
 
@@ -138,8 +139,8 @@ fn lycan_summon_wolves_replacement_hightail_invisibility_and_talents() {
     );
     assert_duration_approx(
         ht.effect_duration(Ef::LYCAN_WOLF_HIGHTAIL).unwrap(),
-        secs(6.0),
-        ms(100),
+        6.s(),
+        100.ms(),
         "Hightail",
     );
     s.wait_effect_end(wolf, Ef::LYCAN_WOLF_HIGHTAIL);
@@ -217,7 +218,7 @@ fn lycan_feral_impulse_aura_on_lycan_and_wolves_and_break() {
         "Feral Impulse L1 adds +2 HP/s",
     );
 
-    s.break_passives(lycan, secs(4.0));
+    s.break_passives(lycan, 4.s());
     s.wait_effect_end(lycan, Ef::FERAL_IMPULSE);
 }
 
@@ -246,7 +247,7 @@ fn lycan_shapeshift_speed_unslowable_hp_night_vision_crit_and_talents() {
     let cd_before = s.view(lycan).ability_cooldown_remaining(Ab::SHAPESHIFT);
     // 1.1s transform delay before Shapeshift activates.
     s.expect_no_effect(lycan, Ef::SHAPESHIFT);
-    s.advance(secs(0.9));
+    s.advance(0.9.s());
     s.expect_no_effect(lycan, Ef::SHAPESHIFT);
     s.wait_effect(lycan, Ef::SHAPESHIFT);
     s.wait_effect(wolf, Ef::SHAPESHIFT_SPEED);
@@ -273,7 +274,7 @@ fn lycan_shapeshift_speed_unslowable_hp_night_vision_crit_and_talents() {
     // Attack foe until a Shapeshift critical hit lands.
     let mark = s.checkpoint();
     s.hero(lycan).attack(foe);
-    s.wait_until(secs(12.0), "Shapeshift produces a critical hit", |s| {
+    s.wait_until(12.s(), "Shapeshift produces a critical hit", |s| {
         s.events_for(lycan)
             .since(mark)
             .damaged(foe)
@@ -291,8 +292,8 @@ fn lycan_shapeshift_speed_unslowable_hp_night_vision_crit_and_talents() {
         .until_cast();
     assert_duration_approx(
         cd_before.saturating_sub(s.view(lycan).ability_cooldown_remaining(Ab::SHAPESHIFT)),
-        secs(15.0),
-        ms(300),
+        15.s(),
+        300.ms(),
         "L15L -15s CD",
     );
 }
@@ -311,7 +312,7 @@ fn lycan_wolf_bite_turns_ally_into_a_pack_hunter_and_reset_ends_it() {
     // Wolf Bite only applies to allied heroes (not enemies, not self).
     for target in [foe, lycan] {
         let _ = s.hero(lycan).try_cast_on(Ab::WOLF_BITE, target);
-        s.advance(secs(0.4));
+        s.advance(0.4.s());
         s.expect_no_effect(target, Ef::WOLF_BITE);
     }
 
@@ -443,14 +444,14 @@ fn lycan_shapeshift_does_not_crit_structures() {
         .max()
         .unwrap_or(0)
     };
-    let max_normal = max_hit(&mut s, secs(2.5));
+    let max_normal = max_hit(&mut s, 2.5.s());
     assert!(max_normal > 10);
 
     s.hero(lycan)
         .refresh()
         .cast(Ab::SHAPESHIFT)
         .until_effect(lycan, Ef::SHAPESHIFT);
-    assert!(max_hit(&mut s, secs(6.0)) * 10 <= max_normal * 14);
+    assert!(max_hit(&mut s, 6.s()) * 10 <= max_normal * 14);
 }
 
 #[test]
@@ -463,9 +464,9 @@ fn maledict_curses_player_controlled_lycan_wolves() {
     ])
     .passive()
     .build();
-    s.hero(wd).root_self(secs(10.0));
+    s.hero(wd).root_self(10.s());
     s.hero(lycan)
-        .root_self(secs(10.0))
+        .root_self(10.s())
         .cast(Ab::SUMMON_WOLVES)
         .until_cast();
     let wolf = s.wait_spawn(wd, "Lycan wolf spawns", |u| {
@@ -474,7 +475,7 @@ fn maledict_curses_player_controlled_lycan_wolves() {
     let wolf_pos = s.unit_view(wolf).pos;
     s.measure(wd, |s| {
         s.hero(wd).cast_on(Ab::MALEDICT, wolf_pos).until_cast();
-        s.advance(secs(1.1));
+        s.advance(1.1.s());
     })
     .damaged(wolf)
     .by_ability(Ab::MALEDICT)
@@ -496,8 +497,8 @@ fn lycan_wolf_bite_uses_rank_three_shapeshift_cooldown() {
     s.hero(lycan).cast_on(Ab::WOLF_BITE, sven).until_cast();
     assert_duration_approx(
         s.view(lycan).ability_cooldown_remaining(Ab::WOLF_BITE),
-        secs(85.0),
-        ms(100),
+        85.s(),
+        100.ms(),
         "rank-3 Wolf Bite CD matches 85s Shapeshift",
     );
 }

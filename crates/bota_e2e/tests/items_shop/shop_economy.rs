@@ -12,7 +12,7 @@ use bota_proto::{
     RejectReason, RulePreset, RuneKind, RuneSet, STASH_SLOTS, SlotId, Target, Team, UnitKind, Vec2,
 };
 use bota_testkit::{
-    ARENA_EAST, ARENA_WEST, Seat, SeatHandle, TestServer, arena_east, item, ms, offset, secs,
+    ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, item, offset,
 };
 
 fn earn_reliable_gold_via_bounty(s: &mut TestServer, seat: SeatHandle) -> i32 {
@@ -20,7 +20,7 @@ fn earn_reliable_gold_via_bounty(s: &mut TestServer, seat: SeatHandle) -> i32 {
     let rel0 = s.player(seat).reliable_gold();
     let rune = s.spawn_rune_visible(seat, RuneKind::Bounty, saved);
     s.hero(seat).at(offset(rune.pos, -60, 0)).take(rune.id);
-    s.wait_until(secs(3.0), "seat picks up bounty rune", |s| {
+    s.wait_until(3.s(), "seat picks up bounty rune", |s| {
         s.player(seat).reliable_gold() > rel0
     });
     s.hero(seat).at(saved);
@@ -49,7 +49,7 @@ fn dead_shop_arena() -> (TestServer, SeatHandle, SeatHandle) {
         Seat::rad(HeroId::SVEN).gold(50_000),
         Seat::dire(HeroId::PUDGE).at(ARENA_EAST),
     ])
-    .fixed_respawn(secs(20.0))
+    .fixed_respawn(20.s())
     .build();
     s.start_game();
     (s, hero, foe)
@@ -70,7 +70,7 @@ fn setup_flagbearer() -> (TestServer, [SeatHandle; 3], EntityId, EntityId, Vec2)
         .build();
     s.start_game();
     s.set_game_time(59);
-    s.wait_until(secs(65.0), "Dire Flagbearer spawns", |s| {
+    s.wait_until(65.s(), "Dire Flagbearer spawns", |s| {
         s.view_of(killer)
             .units()
             .any(|u| u.team == Team::Dire && u.kind == UnitKind::CreepFlagbearer)
@@ -207,16 +207,16 @@ fn purchase_merge_preserves_touched_mute_cooldown_and_skips_foreign_or_marked_st
     s.hero(hero)
         .use_item_on(ItemId::BLOOD_GRENADE, throw_at)
         .until_cast();
-    assert!(s.view(hero).item_cooldown(ItemId::BLOOD_GRENADE) > secs(5.0));
+    assert!(s.view(hero).item_cooldown(ItemId::BLOOD_GRENADE) > 5.s());
     s.hero(hero).buy(ItemId::BLOOD_GRENADE);
     assert_eq!(s.view(hero).item_charges(ItemId::BLOOD_GRENADE), 2);
-    assert!(s.view(hero).item_cooldown(ItemId::BLOOD_GRENADE) > secs(5.0));
+    assert!(s.view(hero).item_cooldown(ItemId::BLOOD_GRENADE) > 5.s());
 
     // Foreign-owned and sell-marked stacks are skipped on purchase merge.
     s.hero(ally)
         .buy(ItemId::MANGO)
         .put_item(ItemId::MANGO, hero);
-    s.wait_until(secs(3.0), "hero receives ally Mango", |s| {
+    s.wait_until(3.s(), "hero receives ally Mango", |s| {
         s.view(hero).count_item(ItemId::MANGO) == 2
     });
     s.hero(hero).sell_slot(ItemSlot(0));
@@ -252,12 +252,12 @@ fn sell_price_pregame_30s_posthorn_10s_odd_halving_and_enemy_redaction() {
         s.view(hero).try_item(ItemId::BOOTS).unwrap().sell_price,
         Some(500)
     );
-    s.advance(secs(29.0));
+    s.advance(29.s());
     assert_eq!(
         s.view(hero).try_item(ItemId::BOOTS).unwrap().sell_price,
         Some(500)
     );
-    s.advance(secs(2.0));
+    s.advance(2.s());
     assert_eq!(
         s.view(hero).try_item(ItemId::BOOTS).unwrap().sell_price,
         Some(250)
@@ -297,7 +297,7 @@ fn sell_price_pregame_30s_posthorn_10s_odd_halving_and_enemy_redaction() {
     );
 
     // Merging into old stack at 9.5s does not refresh the 10s window; odd prices floor-halve.
-    s.advance(secs(9.5));
+    s.advance(9.5.s());
     assert_eq!(
         s.view(hero)
             .try_item(ItemId::IRON_BRANCH)
@@ -307,7 +307,7 @@ fn sell_price_pregame_30s_posthorn_10s_odd_halving_and_enemy_redaction() {
     );
     s.hero(hero).buy(ItemId::MANGO);
     assert_eq!(s.view(hero).item_charges(ItemId::MANGO), 3);
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert_eq!(
         s.view(hero)
             .try_item(ItemId::IRON_BRANCH)
@@ -357,7 +357,7 @@ fn sell_price_aegis_gem_window_and_remote_stash_sale() {
 
     s.set_game_time(1200);
     s.hero(hero).buy(ItemId::GEM_OF_TRUE_SIGHT);
-    s.advance(secs(11.0));
+    s.advance(11.s());
     assert_eq!(
         s.view(hero)
             .try_item(ItemId::GEM_OF_TRUE_SIGHT)
@@ -418,7 +418,7 @@ fn away_sale_marks_unmarks_settles_at_shop_and_courier_collects_and_pays_owner()
     s.hero(hero).sell_slot(boots_slot);
     let unrel0 = s.player(hero).unreliable_gold().unwrap();
     s.hero(hero).at(home);
-    s.wait_for_item_gone(hero, ItemId::BOOTS, secs(1.0));
+    s.wait_for_item_gone(hero, ItemId::BOOTS, 1.s());
     assert!(s.player(hero).unreliable_gold().unwrap() >= unrel0 + 250);
 
     // Empty courier still collects marked Mango and settles at home into unreliable gold.
@@ -428,11 +428,11 @@ fn away_sale_marks_unmarks_settles_at_shop_and_courier_collects_and_pays_owner()
     let cour = s.courier_unit(hero);
     s.unit(cour).at(arena_east(-120));
     s.courier_cast(hero, AbilityId::DELIVER);
-    s.wait_for_item_gone(hero, ItemId::MANGO, secs(5.0));
+    s.wait_for_item_gone(hero, ItemId::MANGO, 5.s());
     assert!(s.unit_view(cour).has_item(ItemId::MANGO));
     let unrel_pre = s.player(hero).unreliable_gold().unwrap();
     s.unit(cour).at(home);
-    s.wait_until(secs(2.0), "courier settles marked Mango", |s| {
+    s.wait_until(2.s(), "courier settles marked Mango", |s| {
         !s.unit_view(cour).has_item(ItemId::MANGO)
     });
     assert!(s.player(hero).unreliable_gold().unwrap() >= unrel_pre + 32);
@@ -443,24 +443,24 @@ fn away_sale_marks_unmarks_settles_at_shop_and_courier_collects_and_pays_owner()
         .buy(ItemId::MANGO)
         .at(ARENA_WEST)
         .put_item(ItemId::MANGO, ally);
-    s.wait_for_item(ally, ItemId::MANGO, secs(3.0));
+    s.wait_for_item(ally, ItemId::MANGO, 3.s());
     let ally_slot = s.view(ally).slot_of(ItemId::MANGO).unwrap();
     s.hero(ally)
         .try_order(Order::Sell { slot: ally_slot })
         .expect_rejected(RejectReason::NotYourItem);
     s.hero(ally).put_item(ItemId::MANGO, hero);
-    s.wait_for_item(hero, ItemId::MANGO, secs(3.0));
+    s.wait_for_item(hero, ItemId::MANGO, 3.s());
     let hm_slot = s.view(hero).slot_of(ItemId::MANGO).unwrap();
     s.hero(hero).sell_slot(hm_slot);
     let ally_cour = s.courier_unit(ally);
     s.unit(ally_cour).at(arena_east(-60));
     s.hero(hero).put_item(ItemId::MANGO, ally_cour);
-    s.wait_until(secs(3.0), "ally courier holds hero Mango", |s| {
+    s.wait_until(3.s(), "ally courier holds hero Mango", |s| {
         s.unit_view(ally_cour).has_item(ItemId::MANGO)
     });
     let (hg0, ag0) = (s.player(hero).gold(), s.player(ally).gold());
     s.unit(ally_cour).at(home);
-    s.wait_until(secs(2.0), "ally courier settles hero Mango", |s| {
+    s.wait_until(2.s(), "ally courier settles hero Mango", |s| {
         !s.unit_view(ally_cour).has_item(ItemId::MANGO)
     });
     assert!(s.player(hero).gold() - hg0 >= 32 && s.player(ally).gold() - ag0 <= 5);
@@ -478,9 +478,9 @@ fn gem_marked_fresh_arriving_stale_stays_unsold_and_cannot_enter_backpack() {
     let slot = s.view(hero).slot_of(ItemId::GEM_OF_TRUE_SIGHT).unwrap();
     s.hero(hero).sell_slot(slot);
     assert_eq!(s.view(hero).item_in(slot).unwrap().selling, Some(true));
-    s.advance(secs(11.0));
+    s.advance(11.s());
     s.hero(hero).at(home);
-    s.advance(ms(200));
+    s.advance(200.ms());
     assert!(s.view(hero).has_item(ItemId::GEM_OF_TRUE_SIGHT));
 
     // Gem & Rapier cannot land or assemble in backpack when 6 main slots are full.
@@ -568,7 +568,7 @@ fn composite_buy_credits_owned_parts_skips_foreign_marked_and_checks_room() {
     s.hero(ally)
         .buy(ItemId::BOOTS)
         .put_item(ItemId::BOOTS, hero);
-    s.wait_for_item(hero, ItemId::BOOTS, secs(3.0));
+    s.wait_for_item(hero, ItemId::BOOTS, 3.s());
     let g_for = s.player(hero).gold();
     s.hero(hero).buy("item_power_treads");
     assert!((1398..=1402).contains(&(g_for - s.player(hero).gold())));
@@ -576,7 +576,7 @@ fn composite_buy_credits_owned_parts_skips_foreign_marked_and_checks_room() {
     s.hero(hero)
         .sell("item_power_treads")
         .put_item(ItemId::BOOTS, ally);
-    s.wait_for_item_gone(hero, ItemId::BOOTS, secs(3.0));
+    s.wait_for_item_gone(hero, ItemId::BOOTS, 3.s());
 
     s.hero(hero)
         .buy(ItemId::BOOTS)
@@ -586,7 +586,7 @@ fn composite_buy_credits_owned_parts_skips_foreign_marked_and_checks_room() {
     s.hero(hero).buy("item_power_treads");
     assert!((1398..=1402).contains(&(g_mk - s.player(hero).gold())));
     s.hero(hero).sell("item_power_treads").at(home);
-    s.wait_for_item_gone(hero, ItemId::BOOTS, secs(1.0));
+    s.wait_for_item_gone(hero, ItemId::BOOTS, 1.s());
 
     // Composite buy requires room for every missing part before assembly.
     let cour = s.courier_unit(hero);
@@ -635,7 +635,7 @@ fn ground_drop_pickup_errand_cancel_and_fog_visibility() {
     let start = s.view(hero).pos;
     let near = offset(start, 80, 0);
     s.hero(hero).drop_item(ItemId::IRON_BRANCH, near);
-    let loot_id = s.wait_for_loot(hero, ItemId::IRON_BRANCH, secs(1.0));
+    let loot_id = s.wait_for_loot(hero, ItemId::IRON_BRANCH, 1.s());
     assert_eq!(s.view(hero).pos, start);
     assert!(
         s.view_of(hero)
@@ -647,26 +647,26 @@ fn ground_drop_pickup_errand_cancel_and_fog_visibility() {
     assert!(s.view_of(foe).loot_of(ItemId::IRON_BRANCH).is_none());
 
     s.hero(hero).take(loot_id);
-    s.wait_for_item(hero, ItemId::IRON_BRANCH, secs(1.0));
+    s.wait_for_item(hero, ItemId::IRON_BRANCH, 1.s());
     assert_eq!(s.view(hero).pos, start);
 
     // Far drop walks in and can be cancelled; enemy sees loot in vision but cannot sell it.
     let far = offset(start, 450, 0);
     s.hero(hero).drop_item(ItemId::IRON_BRANCH, far);
-    s.advance(ms(150));
+    s.advance(150.ms());
     assert!(s.view(hero).has_item(ItemId::IRON_BRANCH));
     s.hero(hero).stop();
-    s.advance(ms(300));
+    s.advance(300.ms());
     assert!(s.view(hero).has_item(ItemId::IRON_BRANCH));
 
     s.hero(hero).drop_item(ItemId::IRON_BRANCH, far);
-    s.wait_for_loot(hero, ItemId::IRON_BRANCH, secs(3.0));
+    s.wait_for_loot(hero, ItemId::IRON_BRANCH, 3.s());
     assert!(!s.view(hero).pos.within(start, Fixed::from_int(100)));
 
     s.hero(foe).at(offset(far, 60, 0));
     let foe_loot = s.loot_id(foe, ItemId::IRON_BRANCH).unwrap();
     s.hero(foe).take(foe_loot);
-    s.wait_for_item(foe, ItemId::IRON_BRANCH, secs(2.0));
+    s.wait_for_item(foe, ItemId::IRON_BRANCH, 2.s());
     let dire_home = s.fountain_stand_pos(Team::Dire);
     s.hero(foe).at(dire_home);
     let foe_slot = s.view(foe).slot_of(ItemId::IRON_BRANCH).unwrap();
@@ -688,7 +688,7 @@ fn item_transfer_reach_full_bag_and_backpack_mute_across_ground() {
 
     let hpos = s.view(hero).pos;
     s.hero(hero).put_item(ItemId::BOOTS, ally);
-    s.wait_for_item(ally, ItemId::BOOTS, secs(1.0));
+    s.wait_for_item(ally, ItemId::BOOTS, 1.s());
     assert_eq!(s.view(hero).pos, hpos);
     assert_eq!(s.view(ally).slot_of(ItemId::BOOTS), Some(ItemSlot(0)));
 
@@ -699,7 +699,7 @@ fn item_transfer_reach_full_bag_and_backpack_mute_across_ground() {
     s.hero(hero)
         .item("item_gloves")
         .put_item("item_gloves", ally);
-    s.advance(ms(500));
+    s.advance(500.ms());
     assert!(s.view(hero).has_item("item_gloves"));
 
     // 6s backpack mute is redacted from enemy view and persists across ground drop/pickup.
@@ -710,7 +710,7 @@ fn item_transfer_reach_full_bag_and_backpack_mute_across_ground() {
     s.hero(hero)
         .backpack("item_gloves", 0)
         .unbackpack("item_gloves", 0);
-    assert!(s.view(hero).item_mute("item_gloves") > secs(5.5));
+    assert!(s.view(hero).item_mute("item_gloves") > 5.5.s());
     assert_eq!(
         s.view_of(foe)
             .seat_hero(hero)
@@ -719,11 +719,11 @@ fn item_transfer_reach_full_bag_and_backpack_mute_across_ground() {
         Duration::ZERO
     );
     s.hero(hero).drop_item("item_gloves", arena_east(40));
-    let gl_loot = s.wait_for_loot(hero, "item_gloves", secs(1.0));
+    let gl_loot = s.wait_for_loot(hero, "item_gloves", 1.s());
     s.hero(hero).take(gl_loot);
-    s.wait_for_item(hero, "item_gloves", secs(1.0));
-    assert!(s.view(hero).item_mute("item_gloves") > secs(4.0));
-    s.wait_for_item_unmuted(hero, "item_gloves", secs(6.5));
+    s.wait_for_item(hero, "item_gloves", 1.s());
+    assert!(s.view(hero).item_mute("item_gloves") > 4.s());
+    s.wait_for_item_unmuted(hero, "item_gloves", 6.5.s());
     assert_eq!(s.view(hero).item_mute("item_gloves"), Duration::ZERO);
 }
 
@@ -769,7 +769,7 @@ fn dead_purchases_enter_kit_survive_respawn_combine_overflow_and_refuse_secret_s
     fill_stash_buying(&mut s, hero, ItemId::IRON_BRANCH);
     s.hero(hero).at(ARENA_WEST);
     s.hero(foe).destroy(hero);
-    s.wait_for_death(hero, secs(1.0));
+    s.wait_for_death(hero, 1.s());
     assert!(s.player(hero).respawn_left > 0);
 
     // Dead purchase enters kit (even with full stash) and assembles Boots -> Treads; refuses Secret Shop.
@@ -866,7 +866,7 @@ fn dead_purchases_enter_kit_survive_respawn_combine_overflow_and_refuse_secret_s
     let bag0 = s.player(hero).kit.as_ref().unwrap().items[0].unwrap().id;
     let st0 = s.player(hero).stash_slot(0).unwrap().id;
     s.hero(hero).move_item(ItemSlot(0), swap_dst).respawn();
-    s.wait_for_respawn(hero, secs(1.0));
+    s.wait_for_respawn(hero, 1.s());
     assert_eq!(s.view(hero).item_in(ItemSlot(0)).unwrap().id, st0);
     assert_eq!(s.player(hero).stash_slot(0).unwrap().id, bag0);
     assert!(
@@ -891,12 +891,12 @@ fn dead_seat_blocks_selling_pre_death_stash_and_courier_cargo() {
         .buy("item_gloves")
         .buy(ItemId::BELT)
         .put_item(ItemId::BELT, cour);
-    s.wait_until(secs(2.0), "courier holds Belt", |s| {
+    s.wait_until(2.s(), "courier holds Belt", |s| {
         s.unit_view(cour).has_item(ItemId::BELT)
     });
     s.hero(hero).at(ARENA_WEST).buy(ItemId::BOOTS);
     s.hero(foe).destroy(hero);
-    s.wait_for_death(hero, secs(1.0));
+    s.wait_for_death(hero, 1.s());
 
     s.unit(cour).at(home);
     let cour_belt = s.unit_view(cour).slot_of(ItemId::BELT).unwrap();
@@ -924,7 +924,7 @@ fn dead_seat_blocks_selling_pre_death_stash_and_courier_cargo() {
         .expect_rejected(RejectReason::HeroDead);
 
     s.unit(cour).at(home);
-    s.advance(ms(200));
+    s.advance(200.ms());
     assert!(s.unit_view(cour).has_item(ItemId::BELT));
 }
 
@@ -937,7 +937,7 @@ fn dead_seat_unmarks_pre_fall_cargo_sells_post_fall_and_protects_second_death() 
         .at(home)
         .buy(ItemId::BELT)
         .put_item(ItemId::BELT, cour);
-    s.wait_until(secs(2.0), "courier holds Belt", |s| {
+    s.wait_until(2.s(), "courier holds Belt", |s| {
         s.unit_view(cour).has_item(ItemId::BELT)
     });
     s.unit(cour).at(ARENA_WEST);
@@ -949,9 +949,9 @@ fn dead_seat_unmarks_pre_fall_cargo_sells_post_fall_and_protects_second_death() 
     );
 
     s.hero(foe).destroy(hero);
-    s.wait_for_death(hero, secs(1.0));
+    s.wait_for_death(hero, 1.s());
     s.unit(cour).at(home);
-    s.advance(ms(200));
+    s.advance(200.ms());
     assert!(s.unit_view(cour).has_item(ItemId::BELT));
     assert_eq!(
         s.unit_view(cour).try_item(ItemId::BELT).unwrap().selling,
@@ -964,7 +964,7 @@ fn dead_seat_unmarks_pre_fall_cargo_sells_post_fall_and_protects_second_death() 
     }
     s.hero(hero).buy("item_robe");
     s.courier_cast(hero, AbilityId::TAKE_STASH);
-    s.wait_until(secs(2.0), "courier takes post-death Robe", |s| {
+    s.wait_until(2.s(), "courier takes post-death Robe", |s| {
         s.unit_view(cour).has_item("item_robe")
     });
     let g0 = s.player(hero).gold();
@@ -974,10 +974,10 @@ fn dead_seat_unmarks_pre_fall_cargo_sells_post_fall_and_protects_second_death() 
 
     // Respawn allows selling pre-fall Belt; second death protects newly bought cargo.
     s.hero(hero).respawn();
-    s.wait_for_respawn(hero, secs(1.0));
+    s.wait_for_respawn(hero, 1.s());
     if !s.unit_view(cour).has_item(ItemId::BELT) {
         s.courier_cast(hero, AbilityId::TAKE_STASH);
-        s.wait_until(secs(2.0), "courier retakes Belt", |s| {
+        s.wait_until(2.s(), "courier retakes Belt", |s| {
             s.unit_view(cour).has_item(ItemId::BELT)
         });
     }
@@ -989,13 +989,13 @@ fn dead_seat_unmarks_pre_fall_cargo_sells_post_fall_and_protects_second_death() 
         .sell_slot(ItemSlot(0))
         .buy(ItemId::BAND)
         .put_item(ItemId::BAND, cour);
-    s.wait_until(secs(2.0), "courier holds Band", |s| {
+    s.wait_until(2.s(), "courier holds Band", |s| {
         s.unit_view(cour).has_item(ItemId::BAND)
     });
     s.unit(cour).at(ARENA_WEST);
     s.hero(hero).at(ARENA_WEST);
     s.hero(foe).destroy(hero);
-    s.wait_for_death(hero, secs(1.0));
+    s.wait_for_death(hero, 1.s());
     s.unit(cour).at(home);
     let band_slot = s.unit_view(cour).slot_of(ItemId::BAND).unwrap();
     s.unit(cour)
@@ -1034,7 +1034,7 @@ fn enemy_base_shop_buys_sells_settles_assembles_reaches_stash_and_rejects_free_t
     s.hero(rad).at(ARENA_WEST).sell("item_gloves");
     let g0 = s.player(rad).gold();
     s.hero(rad).at(dire_f);
-    s.wait_for_item_gone(rad, "item_gloves", secs(1.0));
+    s.wait_for_item_gone(rad, "item_gloves", 1.s());
     assert!(s.player(rad).gold() - g0 >= 225);
 
     s.hero(rad).buy(ItemId::IRON_BRANCH);
@@ -1364,7 +1364,7 @@ fn stacking_catalogue_stackable_vs_non_stackable_items() {
         srv.set_game_time(20 * 60);
         srv.hero(h).set_gold(10_000).buy(it);
         if it == ItemId::INFUSED_RAINDROP {
-            srv.advance(secs(1.5));
+            srv.advance(1.5.s());
         }
         srv.hero(h).buy(it);
         assert_eq!(srv.view(h).count_item(it), 2, "{it:?} must not stack");
@@ -1514,7 +1514,7 @@ fn same_tick_buy_use_mana_scaling_swap_drop_and_learn_cast() {
             }),
         ],
     );
-    s.wait_until(secs(2.0), "Storm Bolt casts after same-tick Int buy", |s| {
+    s.wait_until(2.s(), "Storm Bolt casts after same-tick Int buy", |s| {
         s.events_for(hero)
             .since(m_cast)
             .casts()
@@ -1538,7 +1538,7 @@ fn same_tick_buy_use_mana_scaling_swap_drop_and_learn_cast() {
             }),
         ],
     );
-    s.wait_for_loot(hero, "item_staff_of_wizardry", secs(1.0));
+    s.wait_for_loot(hero, "item_staff_of_wizardry", 1.s());
 
     // Same-tick learn + cast succeeds.
     s.hero(hero).level(2).refresh();
@@ -1555,7 +1555,7 @@ fn same_tick_buy_use_mana_scaling_swap_drop_and_learn_cast() {
             }),
         ],
     );
-    s.wait_until(secs(2.0), "Warcry casts after same-tick learn", |s| {
+    s.wait_until(2.s(), "Warcry casts after same-tick learn", |s| {
         s.events_for(hero).since(m_w).casts().by_seat(hero).any()
     });
 }
@@ -1596,7 +1596,7 @@ fn flagbearer_player_kill_pays_bounty_and_ally_bonus_and_hides_from_enemy() {
     );
     let mark = s.checkpoint();
     s.hero(killer).attack(flag_id);
-    s.wait_until(secs(5.0), "killer slays Flagbearer", |s| {
+    s.wait_until(5.s(), "killer slays Flagbearer", |s| {
         s.events_for(killer)
             .since(mark)
             .deaths()
@@ -1670,7 +1670,7 @@ fn flagbearer_lane_creep_kill_grants_zero_bonus_and_hides_from_enemy() {
     s.hero(killer).damage_on(flag_id, 500, DamageKind::Pure);
     let mark = s.checkpoint();
     s.create_creeps(killer, false, offset(pos, -60, 0));
-    s.wait_until(secs(10.0), "Radiant creep kills Flagbearer", |s| {
+    s.wait_until(10.s(), "Radiant creep kills Flagbearer", |s| {
         s.events_for(killer)
             .since(mark)
             .deaths()
@@ -1741,14 +1741,14 @@ fn home_shop_trigger_polygon_stock_refund_pregame_grace_and_stock_timer() {
     let g0 = s.player(axe).gold();
     s.hero(axe).buy(ItemId::BOOTS);
     assert_eq!(g0 - s.player(axe).gold(), 500);
-    s.advance(secs(12.0));
+    s.advance(12.s());
     let g1 = s.player(axe).gold();
     s.hero(axe).sell(ItemId::BOOTS);
     assert_eq!(s.player(axe).gold() - g1, 500);
 
     s.start_game();
     s.set_game_time(190);
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert!(
         s.view_of(axe)
             .stock_of(Team::Radiant, ItemId::INFUSED_RAINDROP)
@@ -1769,9 +1769,9 @@ fn mark_for_sell_survives_death_and_auto_sells_on_respawn() {
     s.hero(axe).sell_slot(slot);
     assert_eq!(s.view(axe).item_in(slot).unwrap().selling, Some(true));
     s.hero(sven).destroy(axe);
-    s.wait_for_death(axe, secs(1.0));
+    s.wait_for_death(axe, 1.s());
     s.hero(axe).respawn();
-    s.advance(ms(150));
+    s.advance(150.ms());
     assert!(!s.view(axe).has_item(ItemId::IRON_BRANCH));
 }
 
@@ -1784,19 +1784,19 @@ fn item_shareability_and_ally_cannot_attack_dropped_item() {
     ])
     .build();
     s.hero(axe).put_item("item_horn_of_battle_greater", sven);
-    s.wait_for_item(sven, "item_horn_of_battle_greater", secs(1.0));
+    s.wait_for_item(sven, "item_horn_of_battle_greater", 1.s());
     s.hero(sven)
         .try_use_item("item_horn_of_battle_greater")
         .expect_accepted();
 
     s.hero(axe).put_item("item_clarity", sven);
-    s.wait_for_item(sven, "item_clarity", secs(1.0));
+    s.wait_for_item(sven, "item_clarity", 1.s());
     s.hero(sven)
         .try_use_item_on("item_clarity", sven)
         .expect_any_rejected();
 
     s.hero(axe).drop_item(ItemId::BOOTS, arena_east(40));
-    let loot_id = s.wait_for_loot(sven, ItemId::BOOTS, secs(1.0));
+    let loot_id = s.wait_for_loot(sven, ItemId::BOOTS, 1.s());
     s.hero(sven)
         .try_order(Order::Attack {
             target: Target::Unit(loot_id),
@@ -1821,7 +1821,7 @@ fn partially_used_infused_raindrop_sells_for_proportional_gold() {
     let home = offset(map_of(DOTA_ID).fountains[0], 500, 500);
     for _ in 0..5 {
         s.hero(lina).refresh().cast_on(AbilityId::DRAGON_SLAVE, axe);
-        s.advance(secs(8.0));
+        s.advance(8.s());
     }
     assert_eq!(s.view(axe).item_charges(ItemId::INFUSED_RAINDROP), 1);
     s.hero(axe).at(home);
@@ -1842,7 +1842,7 @@ fn dropped_cheese_exits_net_worth_and_hexed_hero_cannot_drop_items() {
     .build();
     let nw0 = s.player(axe).current_net_worth.unwrap();
     s.hero(axe).drop_item("item_cheese", arena_east(40));
-    s.wait_for_loot(axe, "item_cheese", secs(1.0));
+    s.wait_for_loot(axe, "item_cheese", 1.s());
     assert!(s.player(axe).current_net_worth.unwrap() <= nw0 - 500);
 
     s.hero(lion)
@@ -1853,6 +1853,6 @@ fn dropped_cheese_exits_net_worth_and_hexed_hero_cannot_drop_items() {
         slot: br_slot,
         target: Target::Pos(arena_east(-40)),
     });
-    s.advance(ms(200));
+    s.advance(200.ms());
     assert!(s.view(axe).has_item(ItemId::IRON_BRANCH));
 }

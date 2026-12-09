@@ -6,7 +6,9 @@ use std::collections::BTreeSet;
 use bota_proto::{
     AbilityId as Ab, EffectId as Ef, Fixed, HeroId, Inflictor, ItemId, StatusFlags, TalentSlot,
 };
-use bota_testkit::{ARENA_WEST, Seat, TestServer, arena_east, arena_offset, dist_units, ms, secs};
+use bota_testkit::{
+    ARENA_WEST, DurationExt, Seat, TestServer, arena_east, arena_offset, dist_units,
+};
 
 use super::{arena, assert_dmg_by, assert_no_dmg_by, fx, pt};
 
@@ -51,10 +53,10 @@ fn onslaught_windup_release_rush_and_trample_combo() {
         .until_effect(pb, Ef::ONSLAUGHT_WINDUP);
     s.hero(pb).cast(Ab::TRAMPLE).until_cast();
     s.expect_effect(pb, Ef::TRAMPLE);
-    s.advance(secs(0.8));
+    s.advance(0.8.s());
     s.hero(pb).cast(Ab::ONSLAUGHT_RELEASE).until_cast();
     s.wait_status(foe, StatusFlags::STUNNED);
-    s.advance(secs(0.3));
+    s.advance(0.3.s());
     assert!(s.view(pb).pos.x > start_x + fx(400) && hp0 - s.view(foe).hp > 150);
 }
 
@@ -70,7 +72,7 @@ fn onslaught_knocks_ally_back_without_damage_or_stun() {
         s.hero(pb)
             .cast_on(Ab::ONSLAUGHT, ally_pos0 + pt(500, 0))
             .until_cast();
-        s.advance(secs(1.0));
+        s.advance(1.s());
         s.hero(pb).cast(Ab::ONSLAUGHT_RELEASE).until_cast();
         s.wait_forced_move(ally);
         s.wait_effect_end(pb, Ef::ONSLAUGHT_RUSH);
@@ -92,7 +94,7 @@ fn onslaught_does_not_displace_bkb_enemy() {
     s.hero(pb)
         .cast_on(Ab::ONSLAUGHT, foe_pos0 + pt(500, 0))
         .until_cast();
-    s.advance(secs(1.0));
+    s.advance(1.s());
     s.hero(pb).cast(Ab::ONSLAUGHT_RELEASE).until_cast();
     s.wait_effect_end(pb, Ef::ONSLAUGHT_RUSH);
     assert_eq!(s.view(foe).pos, foe_pos0);
@@ -118,7 +120,7 @@ fn trample_hits_bkb_mr_talent_ignores_blink_jump_and_respects_break() {
     // Walking deals Magical step damage through BKB.
     assert_dmg_by(&mut s, pb, foe, Ab::TRAMPLE, |s| {
         let _ = s.hero(pb).move_to(arena_east(420));
-        s.wait_for_damage_on(pb, foe, secs(1.5));
+        s.wait_for_damage_on(pb, foe, 1.5.s());
     });
 
     // Blink Dagger >400u instant teleport jump does NOT trigger burst Trample stomps.
@@ -131,7 +133,7 @@ fn trample_hits_bkb_mr_talent_ignores_blink_jump_and_respects_break() {
         s.hero(pb)
             .use_item_on(ItemId::BLINK_DAGGER, arena_east(1000))
             .until_cast();
-        s.advance(ms(100));
+        s.advance(100.ms());
     });
 
     // Break suppresses Trample stomps while walking.
@@ -143,7 +145,7 @@ fn trample_hits_bkb_mr_talent_ignores_blink_jump_and_respects_break() {
     s.apply_pure_break(pb);
     assert_no_dmg_by(&mut s, pb, foe, Ab::TRAMPLE, |s| {
         let _ = s.hero(pb).move_to(arena_east(420));
-        s.advance(secs(0.8));
+        s.advance(0.8.s());
     });
 }
 
@@ -185,7 +187,7 @@ fn uproar_stacks_roar_buffs_l20_dispel_scepter_bkb_and_damage_sources() {
     let (dmg0, arm0) = (s.view(pb).attack_damage, s.view(pb).armor);
     assert_dmg_by(&mut s, pb, foe, Ab::UPROAR, |s| {
         s.hero(pb).cast(Ab::UPROAR).until_cast();
-        s.wait_for_damage_on(pb, foe, secs(1.5));
+        s.wait_for_damage_on(pb, foe, 1.5.s());
     });
     s.expect_effect(pb, Ef::UPROAR_ROAR);
     assert_eq!(s.view(pb).attack_damage - dmg0, 3 * 40);
@@ -211,7 +213,7 @@ fn rock_throw_shard_min_range_damage_stun_and_pulverize_bkb_lotus_reset() {
     // Shard Rock Throw rejects < 550u min range, lands at 700u with Physical damage + stun.
     s.measure(pb, |s| {
         let _ = s.hero(pb).try_cast_on(Ab::ROCK_THROW, arena_east(300));
-        s.advance(ms(200));
+        s.advance(200.ms());
     })
     .casts()
     .by_seat(pb)
@@ -234,7 +236,7 @@ fn rock_throw_shard_min_range_damage_stun_and_pulverize_bkb_lotus_reset() {
         .until_cast();
     assert_dmg_by(&mut s, pb, foe, Ab::PULVERIZE, |s| {
         s.hero(pb).cast_on(Ab::PULVERIZE, foe).until_cast();
-        s.wait_for_damage_on(pb, foe, secs(1.5));
+        s.wait_for_damage_on(pb, foe, 1.5.s());
     });
     s.expect_effect(foe, Ef::PULVERIZE_TARGET);
     s.expect_status(foe, StatusFlags::STUNNED);
@@ -253,7 +255,7 @@ fn rock_throw_shard_min_range_damage_stun_and_pulverize_bkb_lotus_reset() {
         .use_item_on(ItemId::LOTUS_ORB, foe)
         .until_cast();
     s.hero(pb).cast_on(Ab::PULVERIZE, foe).until_cast();
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
     s.expect_no_effect(foe, Ef::PULVERIZE_SELF);
 }
 
@@ -270,7 +272,7 @@ fn primal_beast_rock_throw_forward_fragment_hits_525u_past_impact() {
     s.hero(pb)
         .cast_on(Ab::ROCK_THROW, impact)
         .until_damage_on(centaur);
-    s.wait_until(secs(2.5), "forward Rock Throw fragment hits Axe", |s| {
+    s.wait_until(2.5.s(), "forward Rock Throw fragment hits Axe", |s| {
         s.events_for(axe)
             .since(mark)
             .damaged(axe)
@@ -342,7 +344,7 @@ fn primal_beast_l25_colossal_trample_talent_misimplemented() {
                 .item(ItemId::DIFFUSAL_BLADE)
                 .disarmed(),
         ]);
-        s.hero(sven).root_self(secs(10.0));
+        s.hero(sven).root_self(10.s());
         let mark = s.checkpoint();
         s.hero(pb).cast(Ab::TRAMPLE).until_cast();
         s.hero(sven)
@@ -350,7 +352,7 @@ fn primal_beast_l25_colossal_trample_talent_misimplemented() {
             .until_cast();
         let slowed_ms = s.view(pb).move_speed.to_int();
         let _ = s.hero(pb).move_to(arena_east(220));
-        s.wait_until(secs(1.5), "Trample stomps Sven", |s| {
+        s.wait_until(1.5.s(), "Trample stomps Sven", |s| {
             s.events_for(sven)
                 .since(mark)
                 .damaged(sven)
@@ -378,7 +380,7 @@ fn primal_beast_rock_throw_grants_no_uproar_stacks() {
         pb().level(6).learn(Ab::UPROAR, 1).shard(),
         Seat::dire(HeroId::SVEN).east(650).disarmed(),
     ]);
-    s.hero(sven).root_self(secs(10.0));
+    s.hero(sven).root_self(10.s());
     assert_eq!(s.view(pb).effect_stacks(Ef::UPROAR_STACKS).unwrap_or(0), 0);
     s.hero(pb)
         .cast_on(Ab::ROCK_THROW, arena_east(650))
@@ -410,7 +412,7 @@ fn primal_beast_scepter_uproar_projectiles_never_splinter() {
         pb().level(6).learn(Ab::UPROAR, 1).scepter(),
         Seat::dire(HeroId::SVEN).east(150),
     ]);
-    s.hero(sven).root_self(secs(10.0));
+    s.hero(sven).root_self(10.s());
     let _ = s.hero(sven).attack(pb);
     s.wait_stacks(pb, Ef::UPROAR_STACKS, 1);
     s.hero(sven).stop().at(arena_offset(0, 2500));
@@ -418,7 +420,7 @@ fn primal_beast_scepter_uproar_projectiles_never_splinter() {
 
     let seen_ids = RefCell::new(BTreeSet::new());
     let (max_pos_y, min_neg_y) = (Cell::new(0i32), Cell::new(0i32));
-    s.wait_until(secs(6.0), "all 18 Scepter Uproar projectiles finish", |s| {
+    s.wait_until(6.s(), "all 18 Scepter Uproar projectiles finish", |s| {
         let mut active = false;
         for p in &s.view_of(pb).projectiles {
             if p.inflictor == Some(Inflictor::Ability(Ab::UPROAR)) {
@@ -473,9 +475,9 @@ fn primal_beast_onslaught_sets_disarmed_and_phased() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(pb).cast_on(Ab::ONSLAUGHT, arena_east(600));
-    s.advance(secs(0.5));
+    s.advance(0.5.s());
 
     s.observe(pb).disarmed.assert_true();
     s.observe(pb).phased.assert_true();

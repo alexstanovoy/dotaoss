@@ -5,7 +5,7 @@ use bota_proto::{
     StatusFlags as Sf, TalentSlot, Team, Vec2,
 };
 use bota_testkit::{
-    ARENA_WEST, Seat, SeatHandle, TestServer, arena_east, assert_duration_approx, ms, secs,
+    ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, assert_duration_approx,
 };
 
 use crate::{arena_facing, arena_passive, cast_dmg, dire, passive_vs_pudge, rad, wait_ab_hit};
@@ -54,7 +54,7 @@ fn arcane_orb_spends_current_mana_deals_pure_damage_obeys_cooldown_and_bkb_and_l
         ),
         Seat::dire(HeroId::PUDGE).east(350).item(ItemId::HEART),
     ]);
-    s.hero(foe).disarm_self(secs(30.0));
+    s.hero(foe).disarm_self(30.s());
     let orb_pure = |s: &mut TestServer| {
         s.measure(od, |s| {
             s.hero(od).cast_on(Ab::ARCANE_ORB, foe).until_hit();
@@ -66,7 +66,7 @@ fn arcane_orb_spends_current_mana_deals_pure_damage_obeys_cooldown_and_bkb_and_l
     };
 
     // Break disables Essence Flux mana restore during the mana-spend check.
-    s.break_passives(od, secs(4.0));
+    s.break_passives(od, 4.s());
     s.hero(od).refresh_hero(true, true);
     let mana_before = s.view(od).mana;
     let pure_base = orb_pure(&mut s);
@@ -79,7 +79,7 @@ fn arcane_orb_spends_current_mana_deals_pure_damage_obeys_cooldown_and_bkb_and_l
     s.measure(od, |s| {
         let mark = s.checkpoint();
         s.hero(od).cast_on(Ab::ARCANE_ORB, foe).until_cast();
-        s.wait_until(secs(2.0), "physical attack lands on BKB foe", |s| {
+        s.wait_until(2.s(), "physical attack lands on BKB foe", |s| {
             s.events_for(od).since(mark).damaged(foe).by_attack().any()
         });
     })
@@ -149,7 +149,7 @@ fn astral_imprisonment_banishes_steals_mana_deals_damage_and_shard_allows_ally_m
             s.expect_no_status(od, Sf::STUNNED);
 
             s.hero(od).move_to(od_start + Vec2::from_ints(0, 200));
-            s.advance(secs(0.6));
+            s.advance(0.6.s());
             assert_ne!(s.view(od).pos, od_start);
             s.wait_effect_end(od, Ef::ASTRAL_IMPRISONMENT_PRISON);
         })
@@ -172,15 +172,15 @@ fn objurgation_passive_mana_active_barrier_scepter_auto_trigger_and_break() {
     );
 
     let mp_with_e = s.view(od).max_mana;
-    s.break_passives(od, secs(4.0));
+    s.break_passives(od, 4.s());
     assert_eq!(s.view(od).max_mana, mp_with_e - 320);
     s.wait_status_end(od, Sf::BROKEN);
 
     s.hero(od).cast(Ab::OBJURGATION).until_cast();
     assert_duration_approx(
         s.view(od).ability_cooldown_remaining(Ab::OBJURGATION),
-        secs(27.0),
-        ms(150),
+        27.s(),
+        150.ms(),
         "base L4 Objurgation CD is 27s",
     );
     s.expect_effect(od, Ef::OBJURGATION_BARRIER);
@@ -198,13 +198,13 @@ fn objurgation_passive_mana_active_barrier_scepter_auto_trigger_and_break() {
         .until_cast();
     assert_duration_approx(
         s.view(od).ability_cooldown_remaining(Ab::OBJURGATION),
-        secs(20.0),
-        ms(150),
+        20.s(),
+        150.ms(),
         "L20R reduces Objurgation CD to 20s",
     );
 
     // Scepter auto-trigger: prevents threshold-crossing blow below 20% HP and grants barrier.
-    s.wait_for_effect_end(od, Ef::OBJURGATION_BARRIER, secs(12.0));
+    s.wait_for_effect_end(od, Ef::OBJURGATION_BARRIER, 12.s());
     s.hero(od).scepter().refresh_hero(true, true);
     let max_hp = s.view(od).max_hp;
     s.set_hp(od, max_hp * 25 / 100);
@@ -236,8 +236,8 @@ fn essence_flux_and_sanity_eclipse_scale_with_mana_diff_and_teardown_cleans_stat
     let dmg = cast_dmg(&mut s, od, Ab::SANITY_ECLIPSE, foe_pos, foe)[0];
     assert_duration_approx(
         s.view(od).ability_cooldown_remaining(Ab::SANITY_ECLIPSE),
-        secs(60.0),
-        ms(200),
+        60.s(),
+        200.ms(),
         "L25L reduces Sanity's Eclipse CD to 60s",
     );
     assert!(dmg > 250);
@@ -255,7 +255,7 @@ fn astral_exit_clears_an_obstacle_even_if_the_caster_despawned() {
     s.unit(od)
         .level(7)
         .learn(Ab::ASTRAL_IMPRISONMENT, 1)
-        .disarm_self(secs(10.0));
+        .disarm_self(10.s());
     let blocked = s.view(foe).pos;
     s.unit(od)
         .cast_on(Ab::ASTRAL_IMPRISONMENT, foe)
@@ -277,7 +277,7 @@ fn manual_arcane_orb_winds_up_at_lance_range_and_uses_attack_beats() {
         rad(HeroId::OBSIDIAN_DESTROYER, 7, &[(Ab::ARCANE_ORB, 4)]).item(ItemId::DRAGON_LANCE),
         Seat::dire(HeroId::PUDGE).east(565),
     ]);
-    s.hero(foe).disarm_self(secs(15.0));
+    s.hero(foe).disarm_self(15.s());
 
     assert_eq!(
         s.view(od).ability_range(Ab::ARCANE_ORB),
@@ -285,13 +285,13 @@ fn manual_arcane_orb_winds_up_at_lance_range_and_uses_attack_beats() {
     );
     let (start, mark) = (s.view(od).pos, s.checkpoint());
     s.hero(od).cast_on(Ab::ARCANE_ORB, foe);
-    s.advance(ms(150));
+    s.advance(150.ms());
     assert!(s.view(od).pos == start && s.view_of(od).projectiles.is_empty());
 
-    s.wait_until(secs(1.0), "Arcane Orb projectile launches", |s| {
+    s.wait_until(1.s(), "Arcane Orb projectile launches", |s| {
         !s.view_of(od).projectiles.is_empty()
     });
-    wait_ab_hit(&mut s, od, mark, foe, Ab::ARCANE_ORB, secs(1.0));
+    wait_ab_hit(&mut s, od, mark, foe, Ab::ARCANE_ORB, 1.s());
 }
 
 #[test]
@@ -357,7 +357,7 @@ fn astral_mana_capacity_steal_survives_both_heroes_respawning() {
         ),
         Seat::dire(HeroId::PUDGE).east(420),
     ])
-    .fixed_respawn(secs(0.5))
+    .fixed_respawn(0.5.s())
     .facing_each_other()
     .passive()
     .build();
@@ -391,7 +391,7 @@ fn arcane_orb_casts_256_ticks_apart_roll_essence_flux_independently() {
             .east(400)
             .items([ItemId::HEART, ItemId::HEART]),
     ]);
-    s.hero(foe).disarm_self(secs(180.0));
+    s.hero(foe).disarm_self(180.s());
 
     let (mut procs, casts) = (0u32, 16u32);
     for _ in 0..casts {
@@ -405,7 +405,7 @@ fn arcane_orb_casts_256_ticks_apart_roll_essence_flux_independently() {
             procs += 1;
         }
         s.hero(od).refresh_hero(true, false);
-        s.advance(ms(8533));
+        s.advance(8533.ms());
     }
     assert!(procs > 0 && procs < casts);
 }
@@ -418,7 +418,7 @@ fn manual_arcane_orb_rolls_essence_flux_once_and_does_not_charge_stick() {
             .east(400)
             .items([ItemId::MAGIC_STICK, ItemId::HEART]),
     ]);
-    s.hero(foe).disarm_self(secs(40.0));
+    s.hero(foe).disarm_self(40.s());
 
     let max_mana = s.view(od).max_mana;
     let mut saw_proc = false;
@@ -433,7 +433,7 @@ fn manual_arcane_orb_rolls_essence_flux_once_and_does_not_charge_stick() {
             saw_proc = true;
             break;
         }
-        s.advance(secs(2.0));
+        s.advance(2.s());
     }
     assert!(saw_proc && s.view(foe).item_charges(ItemId::MAGIC_STICK) == 0);
 }
@@ -456,24 +456,24 @@ fn manual_arcane_orb_order_waits_for_attack_cooldown_before_winding_up() {
         rad(HeroId::OBSIDIAN_DESTROYER, 7, &[(Ab::ARCANE_ORB, 4)]),
         Seat::dire(HeroId::PUDGE).east(350).item(ItemId::HEART),
     ]);
-    s.hero(foe).disarm_self(secs(15.0));
+    s.hero(foe).disarm_self(15.s());
 
     let m0 = s.checkpoint();
     s.hero(od).attack(foe);
-    s.wait_until(secs(1.0), "first normal attack launches", |s| {
+    s.wait_until(1.s(), "first normal attack launches", |s| {
         !s.view_of(od).projectiles.is_empty()
     });
     s.hero(od).hold();
-    s.wait_until(secs(1.0), "first normal attack lands", |s| {
+    s.wait_until(1.s(), "first normal attack lands", |s| {
         s.events_for(od).since(m0).damaged(foe).by_attack().any()
     });
 
     let (t_order, m1) = (s.game_time(), s.checkpoint());
     s.hero(od).cast_on(Ab::ARCANE_ORB, foe);
-    s.advance(secs(0.5));
+    s.advance(0.5.s());
     assert!(s.view_of(od).projectiles.is_empty());
-    wait_ab_hit(&mut s, od, m1, foe, Ab::ARCANE_ORB, secs(2.5));
-    assert!(s.game_time() - t_order >= ms(900));
+    wait_ab_hit(&mut s, od, m1, foe, Ab::ARCANE_ORB, 2.5.s());
+    assert!(s.game_time() - t_order >= 900.ms());
 }
 
 #[test]
@@ -487,10 +487,8 @@ fn objurgation_barriers_stack_instead_of_replacing() {
     .wtf(true)
     .build();
     for _ in 0..2 {
-        s.hero(od)
-            .cast(Ab::OBJURGATION)
-            .until_cast_within(secs(0.5));
-        s.advance(secs(0.15));
+        s.hero(od).cast(Ab::OBJURGATION).until_cast_within(0.5.s());
+        s.advance(0.15.s());
     }
     let barrier = (300 + s.view(od).max_mana * 12 / 100) as u16;
     let amounts = s
@@ -524,7 +522,7 @@ fn objurgation_scepter_trigger_refreshes_on_death() {
         s.hero(od).set_pools(30, 100);
         let hp0 = s.view(od).hp;
         s.hero(od).damage(1000, DamageKind::Pure);
-        s.advance(ms(68));
+        s.advance(68.ms());
         assert!(s.try_view(od).is_some_and(|u| u.hp >= hp0));
     }
 }

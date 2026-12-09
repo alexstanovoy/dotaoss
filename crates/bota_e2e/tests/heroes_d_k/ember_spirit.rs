@@ -5,7 +5,7 @@ use bota_proto::{
     TalentSlot, Team, Vec2,
 };
 use bota_testkit::{
-    ARENA_WEST, CausalEvent, Seat, SeatHandle, TestServer, arena_east, arena_offset, ms, secs,
+    ARENA_WEST, CausalEvent, DurationExt, Seat, SeatHandle, TestServer, arena_east, arena_offset,
 };
 
 fn ember_duel(lvl: u8, skills: &[(Ab, u8)], foe: HeroId, dx: i32) -> (TestServer, [SeatHandle; 2]) {
@@ -49,14 +49,14 @@ fn ember_spirit_spawn_stats_and_immolation_innate_and_shard() {
 
     // Immolation innate burns nearby enemy within 200u.
     let mark = s.checkpoint();
-    s.wait_for_damage_on(ember, foe, secs(1.2));
+    s.wait_for_damage_on(ember, foe, 1.2.s());
     s.expect_damaged_by(ember, mark, foe, Ab::IMMOLATION);
 
     // Break disables Immolation burn on Ember.
-    s.hero(ember).break_passives(secs(5.0));
+    s.hero(ember).break_passives(5.s());
     s.expect_status(ember, StatusFlags::BROKEN);
     let mark_brk = s.checkpoint();
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert_eq!(
         s.ability_damage_since(ember, mark_brk, Ab::IMMOLATION, foe),
         0
@@ -69,7 +69,7 @@ fn ember_spirit_spawn_stats_and_immolation_innate_and_shard() {
     s.hero(ember)
         .cast_on(Ab::FIRE_REMNANT, arena_east(800))
         .until_cast();
-    s.wait_until(secs(5.0), "Shard Fire Remnant burns through Break", |s| {
+    s.wait_until(5.s(), "Shard Fire Remnant burns through Break", |s| {
         s.ability_damage_since(ember, mark2, Ab::IMMOLATION, foe) > 0
     });
 }
@@ -90,7 +90,7 @@ fn searing_chains_roots_deals_dot_and_picks_only_eligible_units() {
     s.hero(ember)
         .cast(Ab::SEARING_CHAINS)
         .until_effect(foe1, Ef::SEARING_CHAINS);
-    s.advance(secs(1.2));
+    s.advance(1.2.s());
     for f in [foe1, foe2] {
         s.expect_effect(f, Ef::SEARING_CHAINS);
         s.expect_status(f, StatusFlags::ROOTED);
@@ -115,11 +115,11 @@ fn searing_chains_roots_deals_dot_and_picks_only_eligible_units() {
     .with_fog()
     .passive()
     .build();
-    s2.hero(bkb_foe).spell_immune(secs(5.0));
+    s2.hero(bkb_foe).spell_immune(5.s());
     s2.hero(invis_foe).cast(Ab::VENDETTA).until_cast();
     let mark2 = s2.checkpoint();
     s2.hero(e2).cast(Ab::SEARING_CHAINS).until_cast();
-    s2.advance(secs(1.2));
+    s2.advance(1.2.s());
 
     for u in [bkb_foe, invis_foe] {
         s2.expect_no_effect(u, Ef::SEARING_CHAINS);
@@ -299,7 +299,7 @@ fn flame_guard_magical_barrier_burn_and_talents() {
     // L4 (300) + L10L (+165) = 465 magical barrier.
     assert_eq!(s.view(ember).barrier_remaining(Ef::FLAME_GUARD), 465);
 
-    s.wait_for_damage_on(ember, foe, secs(1.0));
+    s.wait_for_damage_on(ember, foe, 1.s());
     s.expect_damaged_by(ember, mark, foe, Ab::FLAME_GUARD);
 
     // 70% of post-MR magical damage is absorbed by Flame Guard barrier, 30% bleeds to HP.
@@ -355,7 +355,7 @@ fn fire_remnant_and_activate_charges_scepter_linked_level_and_dash() {
 
     // ResetHero clears remnants and restores charges.
     s.hero(ember).reset_hero();
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert_eq!(s.view(ember).ability_charges(Ab::FIRE_REMNANT), 0);
 }
 
@@ -375,7 +375,7 @@ fn fire_remnant_shard_refunds_real_deaths_and_preserves_placement_cooldown() {
         s.hero(ember)
             .cast_on(Ab::FIRE_REMNANT, arena_east(50))
             .until_cast();
-        s.advance(secs(0.55));
+        s.advance(0.55.s());
     }
     assert_eq!(s.view(ember).ability_charges(Ab::FIRE_REMNANT), 0);
 
@@ -434,8 +434,8 @@ fn activate_routes_nearest_next_and_sends_the_aimed_remnant_last() {
     }
     let c0 = s.spawn_demo_melee_creep(ember, Team::Dire, arena_east(1150));
     let c3 = s.spawn_demo_melee_creep(ember, Team::Dire, arena_east(-550));
-    s.unit(c0).stop().disarm_self(secs(10.0));
-    s.unit(c3).stop().disarm_self(secs(10.0));
+    s.unit(c0).stop().disarm_self(10.s());
+    s.unit(c3).stop().disarm_self(10.s());
 
     let log = s.measure(ember, |s| {
         s.hero(ember)
@@ -480,7 +480,7 @@ fn sleight_obeys_cast_range() {
     // At 800u without Aether Lens (base range 700), casting requires walking first.
     let start = s.view(ember).pos;
     s.hero(ember).cast_on(Ab::SLEIGHT_OF_FIST, arena_east(800));
-    s.advance(ms(150));
+    s.advance(150.ms());
     s.expect_no_effect(ember, Ef::SLEIGHT_OF_FIST_CASTER);
     assert!(s.view(ember).pos.x > start.x);
 
@@ -542,7 +542,7 @@ fn sleight_allows_mid_sleight_searing_chains_items_and_flame_guard() {
     assert!(
         s.view(foe1).has_effect(Ef::SEARING_CHAINS) || s.view(foe2).has_effect(Ef::SEARING_CHAINS)
     );
-    s.advance(ms(400));
+    s.advance(400.ms());
     assert!(
         s.ability_damage_since(ember, mark, Ab::FLAME_GUARD, foe1) > 0
             || s.ability_damage_since(ember, mark, Ab::FLAME_GUARD, foe2) > 0
@@ -657,7 +657,7 @@ fn ember_spirit_immolation_does_not_truncate_per_pulse_dps() {
     .build();
     let creep = s.spawn_demo_melee_creep(ember, Team::Dire, arena_east(100));
     let start_hp = s.unit_view(creep).hp;
-    s.advance(secs(5.0));
+    s.advance(5.s());
     let net_loss = start_hp - s.unit_view(creep).hp;
     assert!((56..=61).contains(&net_loss), "net_loss={net_loss}");
 }

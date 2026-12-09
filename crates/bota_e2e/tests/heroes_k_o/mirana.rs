@@ -5,7 +5,7 @@ use bota_proto::{
     StatusFlags as Sf, TalentSlot, Team, UnitKind, Vec2,
 };
 use bota_testkit::{
-    ARENA_WEST, Seat, SeatHandle, TestServer, arena_east, assert_duration_approx, ms, secs,
+    ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, assert_duration_approx,
 };
 
 use crate::{ab_amounts, arena_facing, arena_passive, passive_vs_pudge, rad, wait_ab_hit};
@@ -20,7 +20,7 @@ fn mirana_starstorm_primary_secondary_bkb_and_talents() {
 
     let mark = s.checkpoint();
     s.hero(mirana).cast(Ab::STARFALL).until_cast();
-    s.wait_until(secs(2.0), "Starstorm primary and secondary hit foe", |s| {
+    s.wait_until(2.s(), "Starstorm primary and secondary hit foe", |s| {
         ab_amounts(s, mirana, mark, foe, Ab::STARFALL).len() >= 2
     });
     let ev = s.events_for(mirana).since(mark);
@@ -40,11 +40,11 @@ fn mirana_starstorm_primary_secondary_bkb_and_talents() {
     s.hero(mirana).cast(Ab::STARFALL).until_cast();
     assert_duration_approx(
         s.view(mirana).ability_cooldown_remaining(Ab::STARFALL),
-        secs(10.0),
-        ms(150),
+        10.s(),
+        150.ms(),
         "L10R 10s CD",
     );
-    wait_ab_hit(&mut s, mirana, bkb_mark, foe, Ab::STARFALL, secs(2.0));
+    wait_ab_hit(&mut s, mirana, bkb_mark, foe, Ab::STARFALL, 2.s());
 }
 
 #[test]
@@ -92,7 +92,7 @@ fn mirana_sacred_arrow_distance_scaling_creep_instakill_bkb_scepter_and_l25() {
             .count(),
         3
     );
-    wait_ab_hit(&mut s, mirana, bkb_mark, foe, Ab::SACRED_ARROW, secs(2.5));
+    wait_ab_hit(&mut s, mirana, bkb_mark, foe, Ab::SACRED_ARROW, 2.5.s());
     s.expect_no_status(foe, Sf::STUNNED);
 }
 
@@ -100,7 +100,7 @@ fn mirana_sacred_arrow_distance_scaling_creep_instakill_bkb_scepter_and_l25() {
 fn mirana_leap_respects_root_and_applies_distance_and_attack_speed_talents() {
     let (mut s, [mirana, foe]) = mirana_p(20, &[(Ab::LEAP, 4)], 500);
 
-    s.hero(foe).control(mirana, ControlKind::Root, secs(1.2));
+    s.hero(foe).control(mirana, ControlKind::Root, 1.2.s());
     s.hero(mirana).try_cast(Ab::LEAP).expect_any_rejected();
     s.wait_status_end(mirana, Sf::ROOTED);
 
@@ -115,7 +115,7 @@ fn mirana_leap_respects_root_and_applies_distance_and_attack_speed_talents() {
         s.view(mirana).move_speed.to_int(),
     );
     s.hero(mirana).cast(Ab::LEAP).until_cast();
-    s.advance(secs(0.8));
+    s.advance(0.8.s());
     let end_pos = s.view(mirana).pos;
     assert!(
         (end_pos.x - start_pos.x).to_int().abs() + (end_pos.y - start_pos.y).to_int().abs() >= 650
@@ -134,7 +134,7 @@ fn mirana_shard_leaps_stack_three_temporary_quiver_charges_until_buff_expires() 
 
     for expected in [6u8, 9] {
         s.hero(mirana).cast(Ab::LEAP).until_cast();
-        s.wait_until(secs(1.0), "Leap grants temporary quiver charges", |s| {
+        s.wait_until(1.s(), "Leap grants temporary quiver charges", |s| {
             s.view(mirana).forced.is_none()
                 && s.view(mirana).ability_charges(Ab::CELESTIAL_QUIVER) == expected
         });
@@ -155,7 +155,7 @@ fn mirana_celestial_quiver_innate_charges_level_scaling_break_and_l20() {
 
     let mark = s.checkpoint();
     s.hero(mirana).attack(foe);
-    wait_ab_hit(&mut s, mirana, mark, foe, Ab::CELESTIAL_QUIVER, secs(2.0));
+    wait_ab_hit(&mut s, mirana, mark, foe, Ab::CELESTIAL_QUIVER, 2.s());
     s.hero(mirana).hold();
     // 5 + 3*20 + 50 (L20L) = 115 raw Magical -> ~84 through Pudge's 27% MR.
     assert!(ab_amounts(&s, mirana, mark, foe, Ab::CELESTIAL_QUIVER)[0] >= 75);
@@ -163,7 +163,7 @@ fn mirana_celestial_quiver_innate_charges_level_scaling_break_and_l20() {
     // While Broken, Celestial Quiver must NOT proc.
     let foe_spot = s.view(foe).pos;
     s.hero(foe).at(arena_east(1200)).hold();
-    s.break_passives(mirana, secs(4.0));
+    s.break_passives(mirana, 4.s());
     s.hero(foe).at(foe_spot).hold();
     s.measure(mirana, |s| {
         s.hero(mirana).attack(foe).until_hit();
@@ -185,8 +185,8 @@ fn mirana_moonlight_shadow_global_invis_fade_refade_talents_and_reset() {
     assert_duration_approx(
         s.view(mirana)
             .ability_cooldown_remaining(Ab::MOONLIGHT_SHADOW),
-        secs(70.0),
-        ms(200),
+        70.s(),
+        200.ms(),
         "L25L 70s CD",
     );
 
@@ -326,7 +326,7 @@ fn mirana_scepter_arrow_only_storms_visible_enemies_along_the_primary_path() {
     s.hero(mirana)
         .cast_on(Ab::SACRED_ARROW, foe_pos)
         .until_hit();
-    s.advance(secs(0.3));
+    s.advance(0.3.s());
     assert!(!ab_amounts(&s, foe, mark, foe, Ab::STARFALL).is_empty());
     assert!(ab_amounts(&s, hidden, mark, hidden, Ab::STARFALL).is_empty());
 }
@@ -351,15 +351,15 @@ fn mirana_sacred_arrow_impact_leaves_vision_for_3110_ms() {
     s.wait_status(foe, Sf::STUNNED);
     let impact_at = s.game_time();
     assert!(s.entity_of(mirana, foe).is_some());
-    s.advance(secs(2.9));
+    s.advance(2.9.s());
     assert!(s.entity_of(mirana, foe).is_some());
-    s.wait_until(secs(0.6), "Impact vision expires at 3.11s", |s| {
+    s.wait_until(0.6.s(), "Impact vision expires at 3.11s", |s| {
         s.entity_of(mirana, foe).is_none()
     });
     assert_duration_approx(
         s.game_time() - impact_at,
-        ms(3110),
-        ms(150),
+        3110.ms(),
+        150.ms(),
         "3.11s impact vision",
     );
 }
@@ -374,7 +374,7 @@ fn starstorm_retargets_its_second_meteor_when_the_first_target_dies() {
     .build();
     let log = s.measure(mirana, |s| {
         s.hero(mirana).cast(Ab::STARFALL).until_cast();
-        s.advance(secs(2.2));
+        s.advance(2.2.s());
     });
     log.deaths().of_seat(axe).assert_any();
     assert_eq!(log.damaged(sven).by_ability(Ab::STARFALL).count(), 2);
@@ -404,6 +404,6 @@ fn mirana_sacred_arrow_creep_kill_does_not_deal_overkill_pure_damage_to_fatal_bo
     let (axe_hp0, creep_pos) = (s.view(axe).hp, s.unit_view(creep).pos);
     s.hero(mirana).cast_on(Ab::SACRED_ARROW, creep_pos);
     s.wait_gone(creep);
-    s.advance(ms(70));
+    s.advance(70.ms());
     assert_eq!((axe_hp0 - s.view(axe).hp).max(0), 0);
 }

@@ -5,7 +5,7 @@ use bota_proto::{
     AbilityId as Ab, DamageKind, EffectId as Ef, HeroId, ItemId, ModifierSpec, Order, RejectReason,
     RuneKind, StatusFlags, TalentSlot, Target, Team,
 };
-use bota_testkit::{Seat, SeatHandle, TestServer, arena_east, east, secs};
+use bota_testkit::{DurationExt, Seat, SeatHandle, TestServer, arena_east, east};
 
 use super::support::{duel, fx, pduel, vs_pudge};
 
@@ -19,7 +19,7 @@ fn pickup_bounty_rune(s: &mut TestServer, picker: SeatHandle, earner: SeatHandle
     s.hero(picker).at(rpos).hold();
     let g0 = s.player(earner).gold();
     s.hero(picker).take(Target::Unit(rune));
-    s.wait_until(secs(1.5), "Bounty rune gold", |s| {
+    s.wait_until(1.5.s(), "Bounty rune gold", |s| {
         s.player(earner).gold() > g0
     });
     s.player(earner).gold() - g0
@@ -28,8 +28,8 @@ fn pickup_bounty_rune(s: &mut TestServer, picker: SeatHandle, earner: SeatHandle
 #[test]
 fn acid_spray_physical_dot_armor_reduction_and_pierces_bkb() {
     let (mut s, [a, foe]) = alch(300, 15, &[(Ab::ACID_SPRAY, 4)]);
-    s.hero(a).disarm_self(secs(20.0));
-    s.hero(foe).spell_immune(secs(2.0));
+    s.hero(a).disarm_self(20.s());
+    s.hero(foe).spell_immune(2.s());
     let (arm0, hp0, fpos) = (s.view(foe).armor, s.view(foe).hp, s.view(foe).pos);
     s.hero(a).cast_on(Ab::ACID_SPRAY, fpos).until_hit_on(foe);
     assert!(s.view(foe).armor == arm0 && s.view(foe).hp < hp0);
@@ -41,11 +41,11 @@ fn acid_spray_physical_dot_armor_reduction_and_pierces_bkb() {
 fn unstable_concoction_brew_throw_scaling_and_self_detonation() {
     let (mut s, [a, foe]) = alch(400, 20, &[(Ab::UNSTABLE_CONCOCTION, 4)]);
     s.hero(a)
-        .disarm_self(secs(20.0))
+        .disarm_self(20.s())
         .cast(Ab::UNSTABLE_CONCOCTION)
         .until_effect(a, Ef::UNSTABLE_CONCOCTION_BREW);
     assert_eq!(s.view(a).move_speed.to_int(), 336);
-    s.advance(secs(3.0));
+    s.advance(3.s());
     let hp0 = s.view(foe).hp;
     s.hero(a)
         .cast_on(Ab::UNSTABLE_CONCOCTION_THROW, foe)
@@ -88,7 +88,7 @@ fn berserk_potion_shard_friendly_only_dispel_and_buff() {
             move_speed: 6_000,
             ..ModifierSpec::NOMINAL
         },
-        secs(4.0),
+        4.s(),
     );
     let as0 = s.view(a).attack_speed;
     s.hero(a)
@@ -104,7 +104,7 @@ fn chemical_rage_dispel_bat_regen_movespeed_and_l20_talent() {
         .item(ItemId::DIFFUSAL_BLADE)
         .use_item_on(ItemId::DIFFUSAL_BLADE, a)
         .until_cast();
-    s.wait_until(secs(1.0), "Diffusal slows Alch", |s| {
+    s.wait_until(1.s(), "Diffusal slows Alch", |s| {
         s.view(a).move_speed < fx(290)
     });
     let bat_ms = |s: &TestServer| {
@@ -130,7 +130,7 @@ fn goblins_greed_kill_stacks_bounty_rune_multiplier_and_break() {
     s.expect_effect(a, Ef::GOBLINS_GREED);
     assert_eq!(pickup_bounty_rune(&mut s, a, a), 80);
 
-    s.break_passives(a, secs(5.0));
+    s.break_passives(a, 5.s());
     assert_eq!(pickup_bounty_rune(&mut s, a, a), 40);
     s.hero(a).reset_hero();
     s.expect_no_effect(a, Ef::GOBLINS_GREED);
@@ -149,12 +149,12 @@ fn goblins_greed_scepter_synth_gifting_grants_ally_scepter_and_caster_bonuses() 
     .build();
     assert!(!s.player(sven).has_scepter_blessing());
     s.hero(a).use_item_on("item_ultimate_scepter", sven);
-    s.wait_until(secs(1.5), "ally Scepter blessing", |s| {
+    s.wait_until(1.5.s(), "ally Scepter blessing", |s| {
         s.player(sven).has_scepter_blessing()
     });
     assert!(!s.view(a).has_item("item_ultimate_scepter"));
     let dmg = s.view(a).attack_damage;
-    s.break_passives(a, secs(5.0));
+    s.break_passives(a, 5.s());
     assert_eq!(dmg - s.view(a).attack_damage, 20);
 }
 
@@ -193,9 +193,9 @@ fn goblins_greed_refuses_gifting_borrowed_foreign_scepter() {
     .build();
     s.hero(sven)
         .drop_item("item_ultimate_scepter", arena_east(50));
-    let loot = s.wait_for_loot(a, "item_ultimate_scepter", secs(1.0));
+    let loot = s.wait_for_loot(a, "item_ultimate_scepter", 1.s());
     s.hero(a).take(Target::Unit(loot));
-    s.wait_for_item(a, "item_ultimate_scepter", secs(1.0));
+    s.wait_for_item(a, "item_ultimate_scepter", 1.s());
     let (slot, sid) = (
         s.view(a).item_slot("item_ultimate_scepter"),
         s.entity_of(a, sven).unwrap(),
@@ -216,7 +216,7 @@ fn goblins_greed_allows_self_consuming_scepter() {
     s.hero(a)
         .item("item_ultimate_scepter")
         .use_item_on("item_ultimate_scepter", a);
-    s.wait_until(secs(1.5), "Alch consumes Scepter", |s| {
+    s.wait_until(1.5.s(), "Alch consumes Scepter", |s| {
         s.player(a).has_scepter_blessing()
     });
     assert!(!s.view(a).has_item("item_ultimate_scepter"));
@@ -227,11 +227,11 @@ fn unstable_concoction_respects_break_and_lotus_reflection_for_corrosive_weaponr
     let skills = [(Ab::UNSTABLE_CONCOCTION, 4), (Ab::CORROSIVE_WEAPONRY, 4)];
     let (mut s, [a, foe]) = alch(400, 12, &skills);
     s.hero(a)
-        .disarm_self(secs(20.0))
+        .disarm_self(20.s())
         .cast(Ab::UNSTABLE_CONCOCTION)
         .until_effect(a, Ef::UNSTABLE_CONCOCTION_BREW);
-    s.advance(secs(2.0));
-    s.break_passives(a, secs(5.0));
+    s.advance(2.s());
+    s.break_passives(a, 5.s());
     s.hero(a)
         .cast_on(Ab::UNSTABLE_CONCOCTION_THROW, foe)
         .until_hit();
@@ -240,11 +240,11 @@ fn unstable_concoction_respects_break_and_lotus_reflection_for_corrosive_weaponr
 
     let (mut s2, [a2, f2]) = alch(400, 12, &skills);
     s2.hero(a2)
-        .disarm_self(secs(20.0))
+        .disarm_self(20.s())
         .cast(Ab::UNSTABLE_CONCOCTION)
         .until_effect(a2, Ef::UNSTABLE_CONCOCTION_BREW);
-    s2.hero(f2).item(ItemId::LOTUS_ORB).disarm_self(secs(20.0));
-    s2.advance(secs(2.5));
+    s2.hero(f2).item(ItemId::LOTUS_ORB).disarm_self(20.s());
+    s2.advance(2.5.s());
     s2.hero(f2)
         .use_item_on(ItemId::LOTUS_ORB, f2)
         .until_effect(f2, Ef::LOTUS_ORB_ACTIVE);
@@ -269,7 +269,7 @@ fn alchemist_gifted_scepter_adds_4200_ally_net_worth() {
         s.player(axe).gold(),
     );
     s.hero(a).use_item_on("item_ultimate_scepter", axe);
-    s.wait_until(secs(1.5), "ally Scepter blessing", |s| {
+    s.wait_until(1.5.s(), "ally Scepter blessing", |s| {
         s.player(axe).has_scepter_blessing()
     });
     assert_eq!(
@@ -293,7 +293,7 @@ fn alchemist_chemical_rage_disjoints_magic_missile() {
     s.hero(a)
         .cast(Ab::CHEMICAL_RAGE)
         .until_effect(a, Ef::CHEMICAL_RAGE);
-    s.wait_for_no_projectiles(a, secs(2.0));
+    s.wait_for_no_projectiles(a, 2.s());
     s.expect_effect(a, Ef::CHEMICAL_RAGE);
     assert_eq!(s.ability_damage_since(a, m, Ab::MAGIC_MISSILE, a), 0);
 }
@@ -305,7 +305,7 @@ fn alchemist_concoction_applies_corrosive_weaponry_to_enemy() {
         .max_abilities()
         .cast(Ab::UNSTABLE_CONCOCTION)
         .until_cast();
-    s.advance(secs(2.5));
+    s.advance(2.5.s());
     s.hero(a)
         .cast_on(Ab::UNSTABLE_CONCOCTION_THROW, lina)
         .until_hit();
@@ -325,7 +325,7 @@ fn alchemist_grants_aghanims_scepter_to_an_ally_across_the_map() {
     .facing_each_other()
     .build();
     s.hero(a).use_item_on("item_ultimate_scepter", axe);
-    s.wait_until(secs(1.0), "global Scepter blessing", |s| {
+    s.wait_until(1.s(), "global Scepter blessing", |s| {
         s.player(axe).has_scepter_blessing()
     });
 }
@@ -345,7 +345,7 @@ fn alchemist_acid_spray_applies_corrosive_weaponry_stacks() {
         .until_cast()
         .at(arena_east(-1000))
         .stop();
-    s.advance(secs(2.5));
+    s.advance(2.5.s());
     let pulses = s
         .events_for(axe)
         .since(m)
@@ -382,7 +382,7 @@ fn alchemist_corrosive_weaponry_reduces_base_damage_only() {
     s.hero(axe).level(15).max_abilities().item(ItemId::RAPIER);
     let atk0 = s.view(axe).attack_damage;
     s.hero(a).attack(axe);
-    s.advance(secs(4.0));
+    s.advance(4.s());
     let stacks = s.view(axe).effect_stack_count(Ef::CORROSIVE_WEAPONRY) as i32;
     assert_eq!(
         atk0 - s.view(axe).attack_damage,

@@ -10,8 +10,8 @@ use bota_proto::{
     Order, RulePreset, StatusFlags, Target, Team, UnitKind, Vec2,
 };
 use bota_testkit::{
-    ARENA_EAST, ARENA_WEST, Seat, SeatHandle, TestServer, arena_east, assert_fixed_near, item, ms,
-    offset, secs,
+    ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east,
+    assert_fixed_near, item, offset,
 };
 
 const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
@@ -33,7 +33,7 @@ fn devastator_tower_attack() -> (TestServer, SeatHandle, SeatHandle, EntityId, F
     let tower_rad = s.require_unit(drow, |u| u.kind == UnitKind::Tower && u.pos == tower_pos);
     let mark = s.checkpoint();
     s.hero(drow).attack(tower_rad);
-    s.wait_until(secs(3.0), "normal attack hit tower", |srv| {
+    s.wait_until(3.s(), "normal attack hit tower", |srv| {
         srv.events_for(axe)
             .since(mark)
             .damaged(tower_dire)
@@ -78,20 +78,20 @@ fn dagon_upgrade_chain_nuke_no_lifesteal_bkb_courier_and_illusion_kill() {
     s.hero(foe)
         .at(arena_east(250))
         .item("item_vitality_booster");
-    s.advance(secs(3.2));
+    s.advance(3.2.s());
     s.hero(hero).set_pools(20, 100);
     let log = s.measure(hero, |s| {
         s.hero(hero).use_item_on("item_dagon_5", foe).until_cast();
     });
     assert_eq!(log.damaged(foe).by_item("item_dagon_5").total(), 584);
     log.heals().by(item("item_dagon_5")).assert_none();
-    assert!(s.view(hero).item_cooldown("item_dagon_5") >= secs(14.5));
+    assert!(s.view(hero).item_cooldown("item_dagon_5") >= 14.5.s());
 
     // Rejects enemy courier without spending CD.
     s.hero(hero).refresh_hero(true, true);
     let foe_cour = s.courier_unit(foe);
     s.unit(foe_cour).at(arena_east(150));
-    s.advance(secs(3.2));
+    s.advance(3.2.s());
     let d_slot = s.view(hero).item_slot("item_dagon_5");
     let cour_in_hero = s.require_unit(hero, |u| {
         u.team == Team::Dire && u.kind == UnitKind::Courier
@@ -100,7 +100,7 @@ fn dagon_upgrade_chain_nuke_no_lifesteal_bkb_courier_and_illusion_kill() {
         slot: d_slot,
         target: Target::Unit(cour_in_hero.id()),
     });
-    s.advance(ms(150));
+    s.advance(150.ms());
     assert_eq!(s.view(hero).item_cooldown("item_dagon_5"), Duration::ZERO);
     assert!(s.try_unit_view(foe_cour).is_some());
 
@@ -130,7 +130,7 @@ fn dagon_upgrade_chain_nuke_no_lifesteal_bkb_courier_and_illusion_kill() {
     s.hero(hero)
         .use_item_on("item_dagon_5", ill_seen)
         .until_cast();
-    s.wait_gone_within(ill, secs(1.0));
+    s.wait_gone_within(ill, 1.s());
 }
 
 #[test]
@@ -150,7 +150,7 @@ fn eye_of_skadi_stats_bkb_pierce_slow_and_heal_reduction() {
     assert_eq!(s.view(sf).max_mana - mp0, 32 * 12);
     assert_eq!(s.view(sf).attack_speed - as0, 32);
 
-    s.hero(foe).spell_immune(secs(10.0));
+    s.hero(foe).spell_immune(10.s());
     let (ms0, fas0) = (s.view(foe).move_speed, s.view(foe).attack_speed);
     s.hero(sf).attack(foe).until_hit().hold();
     s.expect_effect(foe, EffectId::SKADI_SLOW);
@@ -175,7 +175,7 @@ fn desolator_tower_corruption_illusion_credit_soul_stealer_cap_and_drop() {
         Seat::rad(HeroId::LION).level(30).item(ItemId::DESOLATOR),
         Seat::dire(HeroId::SHADOW_FIEND).east(150),
     ])
-    .fixed_respawn(secs(0.5))
+    .fixed_respawn(0.5.s())
     .build();
 
     let dire_t = s.tower(hero, Team::Dire, 1, 1);
@@ -220,7 +220,7 @@ fn desolator_tower_corruption_illusion_credit_soul_stealer_cap_and_drop() {
     let dmg_with = s.view(hero).attack_damage;
     s.hero(hero)
         .drop_item(ItemId::DESOLATOR, offset(ARENA_WEST, 0, 50));
-    s.wait_for_loot(hero, ItemId::DESOLATOR, secs(1.0));
+    s.wait_for_loot(hero, ItemId::DESOLATOR, 1.s());
     assert_eq!(dmg_with - s.view(hero).attack_damage, 55 + 30);
 }
 
@@ -241,12 +241,12 @@ fn ether_blast_scales_with_caster_attributes_and_ignores_target_attributes() {
     };
     let eb_base = blast(&mut s);
 
-    s.advance(secs(4.5));
+    s.advance(4.5.s());
     s.hero(foe).items(&[item("item_reaver"); 2]);
     s.hero(sf).refresh_hero(true, true);
     assert_eq!(blast(&mut s), eb_base, "ignores target attributes");
 
-    s.advance(secs(4.5));
+    s.advance(4.5.s());
     s.hero(sf).item("item_eagle").refresh_hero(true, true);
     let eb_caster_agi = blast(&mut s);
     assert!(eb_caster_agi >= eb_base + 22);
@@ -284,7 +284,7 @@ fn mage_slayer_spell_amp_cut_six_physical_beats_and_lethality() {
         .damage_on(sven);
     assert!((spell_cut - spell_clean * 60 / 100).abs() <= 2);
 
-    s.advance(secs(3.2));
+    s.advance(3.2.s());
     let ms_q = s
         .events_for(sven)
         .since(m_ms)
@@ -296,7 +296,7 @@ fn mage_slayer_spell_amp_cut_six_physical_beats_and_lethality() {
     s.hero(sven).at(ARENA_WEST);
     s.hero(foe).set_pools(1, 100);
     s.hero(sven).attack(foe).until_hit().hold();
-    s.wait_for_death(foe, secs(2.0));
+    s.wait_for_death(foe, 2.s());
 }
 
 #[test]
@@ -312,8 +312,8 @@ fn witch_blade_true_strike_and_four_ticks() {
         .measure(sf, |s| {
             s.hero(sf).attack(foe).until_hit().hold();
             s.expect_effect(foe, EffectId::WITCH_BLADE_SLOW);
-            assert!(s.view(sf).item_cooldown("item_witch_blade") >= secs(8.0));
-            s.advance(secs(4.2));
+            assert!(s.view(sf).item_cooldown("item_witch_blade") >= 8.s());
+            s.advance(4.2.s());
         })
         .damaged(foe)
         .by_item("item_witch_blade")
@@ -331,9 +331,9 @@ fn parasma_magic_resist_cut_applies_even_on_cooldown() {
     let mr0 = s.view(foe).magic_resist;
     s.hero(sf).attack(foe).until_hit().hold();
     s.expect_effect(foe, EffectId::DEVASTATOR_SLOW);
-    s.advance(secs(4.2));
+    s.advance(4.2.s());
     s.expect_no_effect(foe, EffectId::DEVASTATOR_SLOW);
-    assert!(s.view(sf).item_cooldown("item_devastator") > secs(1.0));
+    assert!(s.view(sf).item_cooldown("item_devastator") > 1.s());
     s.hero(sf).attack(foe).until_hit().hold();
     s.expect_no_effect(foe, EffectId::DEVASTATOR_SLOW);
     s.expect_effect(foe, EffectId::DEVASTATOR_MAGIC_RESIST);
@@ -355,7 +355,7 @@ fn hydras_breath_bonus_range_three_ticks_and_lethality() {
         .measure(sf, |s| {
             s.hero(sf).attack(foe).until_hit().hold();
             s.expect_effect(foe, EffectId::HYDRAS_BREATH_POISON);
-            s.advance(secs(3.2));
+            s.advance(3.2.s());
         })
         .damaged(foe)
         .by_item("item_hydras_breath")
@@ -365,7 +365,7 @@ fn hydras_breath_bonus_range_three_ticks_and_lethality() {
     s.hero(foe).set_pools(100, 100);
     s.hero(sf).attack(foe).until_hit().hold();
     s.hero(foe).set_pools(1, 100);
-    s.wait_for_death(foe, secs(2.0));
+    s.wait_for_death(foe, 2.s());
 }
 
 #[test]
@@ -389,7 +389,7 @@ fn diffusal_mana_burn_inhibit_and_disperser_dispel_slow_resist_bkb() {
         slot: diff_slot,
         target: Target::Unit(sf_id),
     });
-    s.advance(ms(150));
+    s.advance(150.ms());
     assert!(s.view(sf).item_ready("item_diffusal_blade"));
     s.expect_no_effect(sf, EffectId::DIFFUSAL_BLADE_SLOW);
 
@@ -458,8 +458,8 @@ fn echo_sabre_ranged_noop_and_melee_double_strike_without_as_slow() {
     sm.expect_effect(pudge, EffectId::ECHO_SABRE_HASTE);
     sm.expect_effect(foe_m, EffectId::ECHO_SABRE_SLOW);
     assert_eq!(sm.view(foe_m).attack_speed, as0);
-    assert!(sm.view(pudge).item_cooldown(ItemId::ECHO_SABRE) > secs(4.0));
-    sm.wait_until(secs(0.9), "Echo Sabre delivers rapid 2nd strike", |srv| {
+    assert!(sm.view(pudge).item_cooldown(ItemId::ECHO_SABRE) > 4.s());
+    sm.wait_until(0.9.s(), "Echo Sabre delivers rapid 2nd strike", |srv| {
         srv.events_for(pudge)
             .since(mark)
             .damaged(foe_m)
@@ -472,7 +472,7 @@ fn echo_sabre_ranged_noop_and_melee_double_strike_without_as_slow() {
 #[test]
 fn devastator_witch_blade_deals_reduced_periodic_damage_to_towers() {
     let (mut s, drow, axe, tower, _) = devastator_tower_attack();
-    s.advance(secs(2.0));
+    s.advance(2.s());
     let beats = s
         .events_for(axe)
         .damaged_unit(tower)
@@ -516,12 +516,10 @@ fn echo_sabre_second_strike_does_not_refresh_first_strike_slow() {
             .effect_remaining(EffectId::ECHO_SABRE_SLOW)
             .map(|r| srv.game_time() + r)
     };
-    s.wait_until(secs(3.0), "first attack lands", |srv| hits(srv) >= 1);
+    s.wait_until(3.s(), "first attack lands", |srv| hits(srv) >= 1);
     let first_exp = expiry(&s).expect("first attack applies Echo Sabre slow");
-    s.wait_until(secs(1.0), "Echo Strike follow-up lands", |srv| {
-        hits(srv) >= 2
-    });
-    assert!(expiry(&s).is_none_or(|e| e <= first_exp + ms(5)));
+    s.wait_until(1.s(), "Echo Strike follow-up lands", |srv| hits(srv) >= 2);
+    assert!(expiry(&s).is_none_or(|e| e <= first_exp + 5.ms()));
 }
 
 #[test]
@@ -535,7 +533,7 @@ fn hydras_breath_split_projectile_applies_miasma_to_the_secondary_target() {
     .build();
     let mark = s.checkpoint();
     s.hero(viper).attack(axe);
-    s.wait_until(secs(12.0), "Hydra split projectile hit Sven", |srv| {
+    s.wait_until(12.s(), "Hydra split projectile hit Sven", |srv| {
         srv.events_for(sven)
             .since(mark)
             .damaged(sven)
@@ -558,14 +556,14 @@ fn orb_of_corrosion_does_not_amplify_desolators_first_attack() {
         let (atk, armor0) = (s.view(sven).attack_damage, s.view(axe).armor);
         let dmg = s
             .measure(axe, |s| {
-                s.hero(sven).attack(axe).until_hit_within(secs(2.0));
+                s.hero(sven).attack(axe).until_hit_within(2.s());
             })
             .damaged(axe)
             .by_attack()
             .positive()
             .amounts()[0];
         let hit_cut = armor0 - s.view(axe).armor;
-        s.advance(ms(34));
+        s.advance(34.ms());
         (atk, hit_cut, armor0 - s.view(axe).armor, dmg)
     };
     let (a0, h0, s0, d0) = strike(false);
@@ -593,7 +591,7 @@ fn hydras_breath_miasma_not_applied_by_illusions_or_to_roshan() {
     s.expect_no_effect(axe, EffectId::HYDRAS_BREATH_POISON);
 
     s.hero(mirana).at(offset(ROSHAN_DAY_PIT, 0, 120)).stop();
-    s.advance(ms(100));
+    s.advance(100.ms());
     let (roshan, _) = s.find_roshan(mirana).expect("Roshan in day pit");
     s.hero(mirana).attack(roshan).until_hit();
     s.expect_no_effect(roshan, EffectId::HYDRAS_BREATH_POISON);

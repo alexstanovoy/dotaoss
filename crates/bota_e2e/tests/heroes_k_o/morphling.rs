@@ -5,8 +5,8 @@ use bota_proto::{
     Inflictor, ItemId, Order, RejectReason, StatusFlags as Sf, Target, Vec2,
 };
 use bota_testkit::{
-    ARENA_WEST, Seat, SeatHandle, TestServer, arena_east, assert_duration_approx,
-    assert_fixed_near, ms, secs,
+    ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, assert_duration_approx,
+    assert_fixed_near,
 };
 
 use super::{ad_duel, ally, arena_passive, cast_dmg, dire, passive_vs_pudge, rad};
@@ -96,7 +96,7 @@ fn adaptive_strike_trades_damage_for_stun_with_the_attribute_balance() {
     let probe = |shift: Ab| {
         let (mut s, [morph, foe]) = morph_duel(500);
         s.hero(morph).cast(shift).until_cast();
-        s.advance(secs(2.5));
+        s.advance(2.5.s());
         s.hero(morph).cast(shift).until_cast();
         (
             cast_dmg(&mut s, morph, Ab::ADAPTIVE_STRIKE, foe, foe)[0],
@@ -117,7 +117,7 @@ fn attribute_shift_moves_points_shifts_health_one_to_one_and_stops_at_one() {
     let hp_before = s.view(morph).hp;
 
     s.hero(morph).cast(Ab::ATTRIBUTE_SHIFT_AGI).until_cast();
-    s.advance(secs(1.0));
+    s.advance(1.s());
     let after = s.view(morph).attributes;
     assert!(
         after.agility > before.agility
@@ -126,11 +126,11 @@ fn attribute_shift_moves_points_shifts_health_one_to_one_and_stops_at_one() {
     let expected_hp = hp_before - (max0 - s.view(morph).max_hp);
     assert!((s.view(morph).hp - expected_hp).abs() <= 16);
 
-    s.advance(secs(6.0));
+    s.advance(6.s());
     assert!(s.view(morph).attributes.strength == Fixed::ONE && s.view(morph).hp >= 1);
 
     s.hero(morph).cast(Ab::ATTRIBUTE_SHIFT_STR).until_cast();
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert!(s.view(morph).attributes.strength > Fixed::ONE);
     s.expect_no_effect(morph, Ef::ATTRIBUTE_SHIFT_AGI);
 }
@@ -138,9 +138,9 @@ fn attribute_shift_moves_points_shifts_health_one_to_one_and_stops_at_one() {
 #[test]
 fn only_aghanims_shard_lets_a_stunned_morphling_start_a_shift() {
     let (mut s, [morph, foe]) = morph_duel(2000);
-    s.hero(foe).control(morph, ControlKind::Stun, secs(4.0));
+    s.hero(foe).control(morph, ControlKind::Stun, 4.s());
     let _ = s.hero(morph).try_cast(Ab::ATTRIBUTE_SHIFT_AGI);
-    s.advance(secs(0.1));
+    s.advance(0.1.s());
     s.expect_no_effect(morph, Ef::ATTRIBUTE_SHIFT_AGI);
 
     s.hero(morph)
@@ -183,7 +183,7 @@ fn the_toggle_trades_forms_keeping_each_forms_cooldowns() {
     morph_into(&mut s, morph, sven);
     s.hero(morph).cast_on(Ab::STORM_BOLT, sven).until_cast();
     let bolt_cd0 = s.view(morph).ability_cooldown_remaining(Ab::STORM_BOLT);
-    assert!(bolt_cd0 > secs(10.0));
+    assert!(bolt_cd0 > 10.s());
 
     s.hero(morph).cast(Ab::MORPH_REPLICATE).until_cast();
     let own = s.view(morph).ability_bar();
@@ -203,7 +203,7 @@ fn the_toggle_trades_forms_keeping_each_forms_cooldowns() {
     assert_duration_approx(
         bolt_cd0 - s.view(morph).ability_cooldown_remaining(Ab::STORM_BOLT),
         elapsed,
-        ms(200),
+        200.ms(),
         "copied Storm Bolt CD ran on in Morphling form",
     );
 }
@@ -223,17 +223,17 @@ fn the_copied_innate_is_held_only_while_its_form_is_worn() {
 
     s.expect_no_effect(morph, Ef::NYX_SCARAB_METABOLISM);
     morph_into(&mut s, morph, nyx);
-    s.advance(secs(0.1));
+    s.advance(0.1.s());
     s.expect_effect(morph, Ef::NYX_SCARAB_METABOLISM);
 
     s.hero(morph).cast(Ab::MORPH_REPLICATE).until_cast();
-    s.advance(secs(0.1));
+    s.advance(0.1.s());
     assert_eq!(s.view(morph).ability_bar()[0], Ab::WAVEFORM);
     s.expect_no_effect(morph, Ef::NYX_SCARAB_METABOLISM);
 
     s.wait_ready(morph, Ab::MORPH_REPLICATE);
     s.hero(morph).cast(Ab::MORPH_REPLICATE).until_cast();
-    s.advance(secs(0.1));
+    s.advance(0.1.s());
     assert_eq!(s.view(morph).ability_bar()[0], Ab::NYX_IMPALE);
     s.expect_effect(morph, Ef::NYX_SCARAB_METABOLISM);
 }
@@ -243,7 +243,7 @@ fn morph_reverts_cleanly_when_it_runs_out() {
     let (mut s, [morph, sven]) = morph_vs(HeroId::SVEN, 12, &[(Ab::STORM_BOLT, 4)], 500);
     morph_into(&mut s, morph, sven);
     assert_eq!(s.view(morph).ability_bar()[5], Ab::MORPH_REPLICATE);
-    s.wait_for_effect_end(morph, Ef::MORPH, secs(26.0));
+    s.wait_for_effect_end(morph, Ef::MORPH, 26.s());
     let shown = s.view(morph).ability_bar();
     assert!(shown[5] == Ab::MORPH && !shown.contains(&Ab::STORM_BOLT));
 }
@@ -254,7 +254,7 @@ fn morph_reverts_on_death_without_leaking_copies() {
         rad(HeroId::MORPHLING, 18, &[(Ab::MORPH, 3)]),
         dire(HeroId::SVEN, 500, 12, &[(Ab::STORM_BOLT, 4)]),
     ])
-    .fixed_respawn(secs(0.5))
+    .fixed_respawn(0.5.s())
     .passive()
     .build();
 
@@ -315,8 +315,8 @@ fn the_morph_duration_talent_lengthens_the_form() {
         .until_cast();
     assert_duration_approx(
         s.view(morph).effect_duration(Ef::MORPH).expect("Morph"),
-        secs(36.0),
-        ms(100),
+        36.s(),
+        100.ms(),
         "Morph duration talent adds +12s",
     );
 }
@@ -357,7 +357,7 @@ fn rank_four_attribute_shift_moves_exactly_sixteen_points_a_second() {
     let (mut s, [morph, _]) = morph_duel(2000);
     let before = s.view(morph).attributes.agility;
     s.hero(morph).cast(Ab::ATTRIBUTE_SHIFT_AGI).until_cast();
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert!((15..=17).contains(&(s.view(morph).attributes.agility - before).to_int()));
 }
 
@@ -367,12 +367,12 @@ fn shifted_points_outlive_death_and_respawn() {
         rad(HeroId::MORPHLING, 18, &[(Ab::ATTRIBUTE_SHIFT_AGI, 4)]),
         Seat::dire(HeroId::PUDGE).east(2000),
     ])
-    .fixed_respawn(secs(0.5))
+    .fixed_respawn(0.5.s())
     .passive()
     .build();
 
     s.hero(morph).cast(Ab::ATTRIBUTE_SHIFT_AGI).until_cast();
-    s.advance(secs(1.5));
+    s.advance(1.5.s());
     s.hero(morph).cast(Ab::ATTRIBUTE_SHIFT_AGI).until_cast();
     let before = s.view(morph).attributes;
 
@@ -382,7 +382,7 @@ fn shifted_points_outlive_death_and_respawn() {
     assert_eq!(s.view(morph).attributes, before);
     s.expect_effect(morph, Ef::ATTRIBUTE_SHIFT);
     s.hero(morph).cast(Ab::ATTRIBUTE_SHIFT_AGI).until_cast();
-    s.advance(ms(67));
+    s.advance(67.ms());
     assert!(s.view(morph).attributes.agility - before.agility <= Fixed::from_int(2));
 }
 
@@ -407,7 +407,7 @@ fn ebb_and_flow_turns_agility_and_strength_into_range_speed_and_resistance() {
 
     s.hero(cm).cast_on(Ab::CRYSTAL_NOVA, ARENA_WEST).until_hit();
     let ms_unbroken = s.view(morph).move_speed;
-    s.break_passives(morph, secs(4.0));
+    s.break_passives(morph, 4.s());
     assert!(
         s.view(morph).attack_range == Fixed::from_int(350)
             && ms_unbroken > s.view(morph).move_speed + Fixed::from_int(15)
@@ -431,7 +431,7 @@ fn scepter_does_not_echo_a_copied_point_target_spell() {
         let amounts = s
             .measure(morph, |s| {
                 s.hero(morph).cast_on(Ab::DRAGON_SLAVE, foe_pos).until_hit();
-                s.advance(secs(0.6));
+                s.advance(0.6.s());
             })
             .damaged(foe)
             .by_ability(Ab::DRAGON_SLAVE)
@@ -460,7 +460,7 @@ fn morphling_revert_clears_invoker_orbs() {
     }
     s.expect_effect(morph, Ef::INVOKER_QUAS_INSTANCE);
 
-    s.wait_for_effect_end(morph, Ef::MORPH, secs(26.0));
+    s.wait_for_effect_end(morph, Ef::MORPH, 26.s());
     for ef in [
         Ef::INVOKER_QUAS_INSTANCE,
         Ef::INVOKER_WEX_INSTANCE,
@@ -490,7 +490,7 @@ fn morph_into_a_sai_kez_stands_in_the_sai_until_it_reverts() {
     assert!(s.view(morph).ability_bar().contains(&Ab::FALCON_RUSH));
     s.expect_effect(morph, Ef::KEZ_SAI_STANCE);
 
-    s.wait_for_effect_end(morph, Ef::MORPH, secs(26.0));
+    s.wait_for_effect_end(morph, Ef::MORPH, 26.s());
     s.expect_no_effect(morph, Ef::KEZ_SAI_STANCE);
 }
 
@@ -543,7 +543,7 @@ fn morph_copies_each_basic_with_its_companion_actions_on_the_form() {
                 && shown.contains(&companion)
                 && s.view(morph).ability_level(companion) == Some(1)
         );
-        s.wait_for_effect_end(morph, Ef::MORPH, secs(26.0));
+        s.wait_for_effect_end(morph, Ef::MORPH, 26.s());
         assert!(!s.view(morph).ability_bar().contains(&companion));
     }
 }
@@ -565,7 +565,7 @@ fn a_morphed_jaunt_moves_morphling_to_his_orb() {
     s.hero(morph)
         .cast_on(Ab::ILLUSORY_ORB, start + Vec2::from_ints(1500, 0))
         .until_cast();
-    s.advance(secs(0.4));
+    s.advance(0.4.s());
     s.hero(morph).cast(Ab::ETHEREAL_JAUNT).until_cast();
     assert!(!s.view(morph).pos.within(start, Fixed::from_int(150)));
 }
@@ -611,7 +611,7 @@ fn a_morph_outlives_its_donors_death_and_keeps_the_ranks_it_copied() {
             Some(2)
         )
     );
-    s.wait_for_effect_end(morph, Ef::MORPH, secs(26.0));
+    s.wait_for_effect_end(morph, Ef::MORPH, 26.s());
     assert!(!s.view(morph).ability_bar().contains(&Ab::STORM_BOLT));
 }
 
@@ -622,7 +622,7 @@ fn morphling_revert_and_recast_preserve_spent_copied_charges() {
     morph_into(&mut s, morph, sniper);
     assert_eq!(s.view(morph).ability_charges(Ab::SHRAPNEL), 3);
 
-    s.advance(secs(20.0));
+    s.advance(20.s());
     for dy in [-100, 0, 100] {
         s.hero(morph)
             .cast_on(Ab::SHRAPNEL, ARENA_WEST + Vec2::from_ints(300, dy))
@@ -630,13 +630,13 @@ fn morphling_revert_and_recast_preserve_spent_copied_charges() {
     }
     assert_eq!(s.view(morph).ability_charges(Ab::SHRAPNEL), 0);
     s.wait_effect_end(morph, Ef::MORPH);
-    s.wait_until(secs(30.0), "Octarine L3 Morph ready", |s| {
+    s.wait_until(30.s(), "Octarine L3 Morph ready", |s| {
         s.view(morph).ability_ready(Ab::MORPH)
     });
     morph_into(&mut s, morph, sniper);
     assert!(s.view(morph).ability_charges(Ab::SHRAPNEL) < 3);
 
-    s.wait_for_effect_end(morph, Ef::MORPH, secs(26.0));
+    s.wait_for_effect_end(morph, Ef::MORPH, 26.s());
     s.hero(morph).refresh_hero(true, true);
     morph_into(&mut s, morph, sniper);
     assert_eq!(s.view(morph).ability_charges(Ab::SHRAPNEL), 3);
@@ -645,7 +645,7 @@ fn morphling_revert_and_recast_preserve_spent_copied_charges() {
 #[test]
 fn adaptive_strike_stun_attaches_under_immunity_without_knockback() {
     let (mut s, [morph, foe]) = morph_duel(150);
-    s.hero(foe).spell_immune(secs(3.0));
+    s.hero(foe).spell_immune(3.s());
     let before = s.view(foe).pos;
 
     s.hero(morph).cast_on(Ab::ADAPTIVE_STRIKE, foe).until_hit();
@@ -696,7 +696,7 @@ fn morphling_scepter_echoes_copied_unit_target_storm_hammer() {
     let hits = s
         .measure(sven, |s| {
             s.hero(morph).cast_on(Ab::STORM_BOLT, sven).until_cast();
-            s.advance(secs(2.2));
+            s.advance(2.2.s());
         })
         .damaged(sven)
         .by_ability(Ab::STORM_BOLT)
@@ -712,21 +712,21 @@ fn scepter_morph_keeps_excluded_spells_on_the_ordered_target() {
             Ab::CHARGE_OF_DARKNESS,
             Some(Ef::CHARGE_OF_DARKNESS_TARGET),
             525,
-            secs(1.0),
+            1.s(),
         ),
         (
             HeroId::ENCHANTRESS,
             Ab::ENCHANT,
             Some(Ef::ENCHANT_SLOW),
             250,
-            secs(2.0),
+            2.s(),
         ),
         (
             HeroId::PHANTOM_ASSASSIN,
             Ab::PHANTOM_STRIKE,
             None,
             250,
-            secs(0.8),
+            0.8.s(),
         ),
     ] {
         let (mut s, [morph, target, bystander]) = TestServer::arena([
@@ -786,17 +786,17 @@ fn scepter_morph_echo_hex_expires_before_the_primary_hex() {
         .until_effect(lion, Ef::LION_VOODOO);
     assert_eq!(
         s.view(lion).effect_remaining(Ef::LION_VOODOO),
-        Some(secs(3.2))
+        Some(3.2.s())
     );
-    s.advance(ms(160));
+    s.advance(160.ms());
     assert_eq!(s.view(axe).effect_remaining(Ef::LION_VOODOO), None);
-    s.wait_for_effect(axe, Ef::LION_VOODOO, ms(100));
+    s.wait_for_effect(axe, Ef::LION_VOODOO, 100.ms());
     assert_eq!(
         (
             s.view(lion).effect_remaining(Ef::LION_VOODOO),
             s.view(axe).effect_remaining(Ef::LION_VOODOO)
         ),
-        (Some(secs(3.0)), Some(secs(1.6)))
+        (Some(3.s()), Some(1.6.s()))
     );
 }
 
@@ -844,11 +844,11 @@ fn morphling_adaptive_strike_is_a_disjointable_tracking_projectile() {
             .find(|p| p.inflictor == Some(Inflictor::Ability(Ab::ADAPTIVE_STRIKE)))
             .map(|p| (p.pos, p.disjointable))
     };
-    s.wait_until(secs(0.5), "Adaptive Strike projectile visible", |s| {
+    s.wait_until(0.5.s(), "Adaptive Strike projectile visible", |s| {
         strike_proj(s).is_some_and(|(_, disj)| disj)
     });
     let (t0, p0) = (s.game_time(), strike_proj(&s).unwrap().0);
-    s.advance(ms(100));
+    s.advance(100.ms());
     let (t1, p1) = (s.game_time(), strike_proj(&s).expect("in flight").0);
     let speed = (p1.x - p0.x).to_int() as f64 / (t1 - t0).as_secs_f64();
     assert!((1050.0..=1250.0).contains(&speed));
@@ -857,7 +857,7 @@ fn morphling_adaptive_strike_is_a_disjointable_tracking_projectile() {
         s.hero(axe)
             .use_item_on(ItemId::BLINK_DAGGER, blink_dest)
             .until_cast();
-        s.advance(secs(1.0));
+        s.advance(1.s());
     })
     .damaged(axe)
     .by_ability(Ab::ADAPTIVE_STRIKE)
@@ -877,14 +877,14 @@ fn morphling_attribute_shift_strength_respects_negative_health_restoration() {
             axe_spec,
         ])
         .build();
-        s.hold_and_disarm_all(&[morph], secs(20.0));
+        s.hold_and_disarm_all(&[morph], 20.s());
         if with_skadi {
             s.hero(axe).at(arena_east(120)).hold().attack(morph);
             s.wait_effect(morph, Ef::SKADI_SLOW);
-            s.hold_and_disarm_all(&[axe], secs(20.0));
+            s.hold_and_disarm_all(&[axe], 20.s());
             s.hero(axe).at(arena_east(1500)).hold();
         } else {
-            s.hold_and_disarm_all(&[axe], secs(20.0));
+            s.hold_and_disarm_all(&[axe], 20.s());
         }
         s.hero(morph).set_pools(30, 100);
         let (hp0, str0, regen) = {
@@ -892,7 +892,7 @@ fn morphling_attribute_shift_strength_respects_negative_health_restoration() {
             (v.hp, v.attributes.strength, v.hp_regen.to_int())
         };
         s.hero(morph).cast(Ab::ATTRIBUTE_SHIFT_STR).until_cast();
-        s.advance(secs(1.0));
+        s.advance(1.s());
         (
             s.view(morph).hp - hp0 - regen,
             s.view(morph).attributes.strength - str0,
@@ -923,7 +923,7 @@ fn morphling_attribute_shift_adds_flat_hp_per_strength() {
         (v.hp, v.max_hp, v.attributes.strength)
     };
     s.hero(morph).cast(Ab::ATTRIBUTE_SHIFT_STR).until_cast();
-    s.wait_until(secs(2.0), "Morphling shifts +15 STR", |s| {
+    s.wait_until(2.s(), "Morphling shifts +15 STR", |s| {
         s.view(morph).attributes.strength - strength0 >= Fixed::from_int(15)
     });
 

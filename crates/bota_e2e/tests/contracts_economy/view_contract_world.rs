@@ -17,7 +17,7 @@ use bota_proto::{
     decode_payload, encode_frame_to_vec,
 };
 use bota_testkit::{
-    ARENA_WEST, Checkpoint, Seat, SeatHandle, TestServer, UnitHandle, ms, offset, secs,
+    ARENA_WEST, Checkpoint, DurationExt, Seat, SeatHandle, TestServer, UnitHandle, offset,
 };
 
 const MID: Vec2 = Vec2::from_ints(7500, 7500);
@@ -83,11 +83,11 @@ fn observe_channel(
     let slot = s.view(caster).ability_slot(ab);
     s.hero(caster).order(Order::Cast { slot, target });
     let hides = matches!(ab, Ab::TRICKS_OF_THE_TRADE | Ab::PHASE_SHIFT);
-    let max_dur = secs(f64::from(max_channel_ticks(ab).min(600)) / 30.0 + 2.0);
+    let max_dur = (f64::from(max_channel_ticks(ab).min(600)) / 30.0 + 2.0).s();
     let (start_t, c_slot) = (s.game_time(), SlotId(caster.index() as u8));
     let (mut max_own, mut max_enemy, mut started) = (0u32, 0u32, false);
     while s.game_time() - start_t < max_dur {
-        s.advance(ms(50));
+        s.advance(50.ms());
         let own_ch = s.try_view(caster).and_then(|u| u.channel);
         let foe_v = s.view_of(foe);
         let foe_bodies: Vec<_> = foe_v
@@ -183,8 +183,8 @@ fn channels_outpost_teleport_and_fiends_gate_warp() {
         target: Target::Unit(portal_id),
     });
     let (mut max_warp, start) = (0u32, s.game_time());
-    while s.game_time() - start < secs(3.6) {
-        s.advance(ms(50));
+    while s.game_time() - start < 3.6.s() {
+        s.advance(50.ms());
         if let Some(ch) = s.view(st[0]).channel
             && ch.ability == Ab::TWIN_GATE_WARP
         {
@@ -350,7 +350,7 @@ fn client_facts_linear_skillshots_launch_pace_and_expiry() {
                 .iter()
                 .all(|q| q.inflictor != p.inflictor)
         );
-        s.wait_until(secs(6.0), "skillshot expires", |srv| {
+        s.wait_until(6.s(), "skillshot expires", |srv| {
             srv.view_of(c).projectile(missile).is_none()
         });
         let ended = s.events_for(c).since(mark).all().filter(|ev| {
@@ -482,7 +482,7 @@ fn client_facts_powershot_flight_and_blink_disjoint() {
         (from, speed, facing),
         (MID, Fixed::from_int(3000), Angle::default())
     );
-    s.wait_until(secs(2.0), "Powershot expires at range 3000", |srv| {
+    s.wait_until(2.s(), "Powershot expires at range 3000", |srv| {
         srv.view_of(wr).projectile(p_id).is_none()
     });
     let end = offset(MID, 3000, 0);
@@ -502,7 +502,7 @@ fn client_facts_powershot_flight_and_blink_disjoint() {
     let is_shot = |p: &bota_proto::ProjectileView| {
         p.source == Some(drow_id) && p.target == Some(axe_id) && p.inflictor.is_none()
     };
-    s.wait_until(secs(2.0), "Drow arrow in flight", |s| {
+    s.wait_until(2.s(), "Drow arrow in flight", |s| {
         s.view_of(axe).projectiles.iter().any(is_shot)
     });
     let shot_id = s
@@ -515,7 +515,7 @@ fn client_facts_powershot_flight_and_blink_disjoint() {
     let hp_before = s.view(axe).hp;
     let aim = bota_core::point_ahead(s.view(axe).pos, s.view(axe).facing, Fixed::from_int(300));
     s.hero(axe).use_item_on(ItemId::BLINK_DAGGER, aim);
-    s.wait_until(secs(1.0), "Blink disjoints projectile", |s| {
+    s.wait_until(1.s(), "Blink disjoints projectile", |s| {
         s.view_of(axe).projectile(shot_id).is_none()
     });
     assert_eq!(s.view(axe).hp, hp_before);
@@ -534,7 +534,7 @@ fn client_facts_powershot_flight_and_blink_disjoint() {
 fn record_forced_for(s: &mut TestServer, dur: Duration, seen: &mut Vec<(Ab, Fp)>) {
     let start = s.game_time();
     while s.game_time() - start < dur {
-        s.advance(ms(50));
+        s.advance(50.ms());
         for u in s.full_view().units() {
             if let Some(f) = u.forced
                 && !seen.contains(&(f.ability, f.phase))
@@ -548,7 +548,7 @@ fn record_forced_for(s: &mut TestServer, dur: Duration, seen: &mut Vec<(Ab, Fp)>
 fn record_lifts_for(s: &mut TestServer, dur: Duration) -> Vec<Ef> {
     let (mut lifts, start) = (Vec::new(), s.game_time());
     while s.game_time() - start < dur {
-        s.advance(ms(50));
+        s.advance(50.ms());
         for u in s.full_view().units() {
             if u.forced
                 .is_some_and(|f| f.ability == Ab(0) && f.phase == Fp::Airborne)
@@ -615,8 +615,8 @@ fn forced_motion_5v5_clash_validates_all_sessions() {
     for seat in seats {
         s.hero(seat).attack(mid5);
     }
-    s.advance(secs(2.0));
-    assert!(s.game_time() >= t0 + secs(2.0));
+    s.advance(2.s());
+    assert!(s.game_time() >= t0 + 2.s());
 }
 
 #[test]
@@ -675,13 +675,13 @@ fn forced_motion_targeted_hero_abilities_and_cyclone_validate() {
             },
         };
         let _ = s.hero(c).try_order(Order::Cast { slot, target });
-        record_forced_for(&mut s, secs(1.5), &mut seen);
+        record_forced_for(&mut s, 1.5.s(), &mut seen);
     }
     let (mut s, [lion, axe]) = prep_forced_duel(HeroId::LION);
     s.hero(lion)
         .item(ItemId::CYCLONE)
         .use_item_on(ItemId::CYCLONE, axe);
-    record_forced_for(&mut s, secs(1.0), &mut seen);
+    record_forced_for(&mut s, 1.s(), &mut seen);
     for ab in [
         Ab(0),
         Ab::POUNCE,
@@ -705,23 +705,23 @@ type ForcedCast = fn(&mut TestServer, SeatHandle, SeatHandle);
 fn forced_motion_mk_shard_huskar_tusk_mars_and_snapfire_validate() {
     let mut seen = Vec::new();
     let cases: [(HeroId, Duration, ForcedCast); 5] = [
-        (HeroId::MONKEY_KING, secs(1.2), |s, c, _| {
+        (HeroId::MONKEY_KING, 1.2.s(), |s, c, _| {
             s.hero(c)
                 .shard()
                 .toggle_auto(Ab::BOUNDLESS_STRIKE)
                 .cast_on(Ab::BOUNDLESS_STRIKE, offset(MID, 400, 0));
         }),
-        (HeroId::HUSKAR, secs(1.5), |s, c, _| {
+        (HeroId::HUSKAR, 1.5.s(), |s, c, _| {
             s.hero(c).cast(Ab::INNER_FIRE);
         }),
-        (HeroId::TUSK, secs(1.5), |s, c, d| {
+        (HeroId::TUSK, 1.5.s(), |s, c, d| {
             s.hero(c).scepter().refresh().cast_on(Ab::WALRUS_KICK, d);
         }),
-        (HeroId::MARS, secs(1.5), |s, c, d| {
+        (HeroId::MARS, 1.5.s(), |s, c, d| {
             s.hero(d).at(offset(MID, 490, 120));
             s.hero(c).cast_on(Ab::ARENA_OF_BLOOD, MID);
         }),
-        (HeroId::SNAPFIRE, secs(1.5), |s, c, _| {
+        (HeroId::SNAPFIRE, 1.5.s(), |s, c, _| {
             s.hero(c)
                 .level(30)
                 .max_abilities()
@@ -762,12 +762,12 @@ fn forced_motion_brewmaster_spirits_and_invoker_tornado_validate() {
     let (mut s, axe, fire) = split_brewling(Ab::CINDER_DASH);
     s.unit(fire).cast_on(Ab::CINDER_DASH, axe);
     let mut b_seen = Vec::new();
-    record_forced_for(&mut s, secs(1.5), &mut b_seen);
+    record_forced_for(&mut s, 1.5.s(), &mut b_seen);
     assert!(b_seen.contains(&(Ab::CINDER_DASH, Fp::Airborne)));
 
     let (mut s, axe, storm) = split_brewling(Ab::STORM_CYCLONE);
     s.unit(storm).cast_on(Ab::STORM_CYCLONE, axe);
-    assert!(record_lifts_for(&mut s, secs(1.5)).contains(&Ef::STORM_CYCLONE));
+    assert!(record_lifts_for(&mut s, 1.5.s()).contains(&Ef::STORM_CYCLONE));
 }
 
 #[test]
@@ -786,7 +786,7 @@ fn forced_motion_invoker_tornado_validates() {
     }
     assert_eq!(s.view(inv).abilities[3].id, Ab::TORNADO);
     s.hero(inv).cast_on(Ab::TORNADO, offset(MID, 220, 0));
-    assert!(record_lifts_for(&mut s, secs(1.5)).contains(&Ef::INVOKER_TORNADO));
+    assert!(record_lifts_for(&mut s, 1.5.s()).contains(&Ef::INVOKER_TORNADO));
 }
 
 // =========================================================================
@@ -883,7 +883,7 @@ fn objective_readiness_shrine_of_wisdom_and_fog_replay() {
     assert_obj_pair(&s, rad, dire, Uk::Shrine, pos, LOCKED, None);
 
     s.set_game_time(419);
-    wait_obj(&mut s, rad, Uk::Shrine, pos, BOTH_READY, secs(3.0));
+    wait_obj(&mut s, rad, Uk::Shrine, pos, BOTH_READY, 3.s());
     assert_eq!(obj_readiness(&s, dire, Uk::Shrine, pos), None);
     let spec_ready = s
         .full_view()
@@ -893,7 +893,7 @@ fn objective_readiness_shrine_of_wisdom_and_fog_replay() {
         .objective_ready;
     assert_eq!(spec_ready, BOTH_READY);
     s.hero(rad).at(offset(pos, 120, 0));
-    wait_obj(&mut s, rad, Uk::Shrine, pos, LOCKED, secs(5.0));
+    wait_obj(&mut s, rad, Uk::Shrine, pos, LOCKED, 5.s());
     assert_eq!(obj_readiness(&s, dire, Uk::Shrine, pos), None);
     s.assert_all_replay_parity_since(mark);
 }
@@ -924,13 +924,13 @@ fn objective_readiness_outpost_guard_t2_unlock_and_capture_replay() {
         .0;
     let t2 = s.tower(rad, Team::Radiant, t2_lane, 2);
     s.hero(rad).destroy(t2);
-    wait_obj(&mut s, dire, Uk::Outpost, pos, DIRE_READY, secs(1.0));
+    wait_obj(&mut s, dire, Uk::Outpost, pos, DIRE_READY, 1.s());
     assert_eq!(obj_readiness(&s, rad, Uk::Outpost, pos), DIRE_READY);
 
     s.hero(dire).at(offset(pos, 120, 0));
     let op = obj_near(&s, dire, Uk::Outpost, pos);
     s.hero(dire).attack(op);
-    wait_obj(&mut s, rad, Uk::Outpost, pos, RAD_READY, secs(8.0));
+    wait_obj(&mut s, rad, Uk::Outpost, pos, RAD_READY, 8.s());
     assert_eq!(obj_readiness(&s, dire, Uk::Outpost, pos), RAD_READY);
     s.assert_all_replay_parity_since(mark);
 }
@@ -953,13 +953,13 @@ fn objective_readiness_watcher_fog_lighting_and_lamp_off_replay() {
 
     let rad_w = obj_near(&s, rad, Uk::Watcher, pos);
     s.hero(rad).attack(rad_w);
-    wait_obj(&mut s, rad, Uk::Watcher, pos, DIRE_READY, secs(3.0));
+    wait_obj(&mut s, rad, Uk::Watcher, pos, DIRE_READY, 3.s());
     assert_eq!(obj_readiness(&s, dire, Uk::Watcher, pos), None);
     s.hero(dire).at(offset(pos, -120, 0));
     assert_eq!(obj_readiness(&s, dire, Uk::Watcher, pos), DIRE_READY);
     let dire_w = obj_near(&s, dire, Uk::Watcher, pos);
     s.hero(dire).attack(dire_w);
-    wait_obj(&mut s, dire, Uk::Watcher, pos, LOCKED, secs(3.0));
+    wait_obj(&mut s, dire, Uk::Watcher, pos, LOCKED, 3.s());
     assert_eq!(obj_readiness(&s, rad, Uk::Watcher, pos), LOCKED);
     s.assert_all_replay_parity_since(mark);
 }
@@ -1040,7 +1040,7 @@ fn dream_coil_leash(s: &mut TestServer, puck: SeatHandle, victim: SeatHandle, ga
     let spot = s.view(victim).pos;
     s.hero(puck).cast_on(Ab::DREAM_COIL, spot);
     let t = Target::Unit(gate);
-    s.wait_until(secs(3.0), "Dream Coil leashes without stun", |srv| {
+    s.wait_until(3.s(), "Dream Coil leashes without stun", |srv| {
         for order in [Order::Attack { target: t }, Order::Move { target: t }] {
             let _ = srv.assert_order_parity(victim, None, order);
         }
@@ -1073,29 +1073,29 @@ fn objectives_click_legality_parity_watcher() {
     let w_rad_id = s.unit_view(w_rad).id;
     assert_legal(&s, rad, w_rad_id);
     s.hero(rad).attack(w_rad);
-    s.wait_until(secs(3.0), "Watcher lit", |s| {
+    s.wait_until(3.s(), "Watcher lit", |s| {
         s.unit_view(w_rad).lit_for == Some(Team::Radiant)
     });
     assert_legal(&s, rad, w_rad_id);
     s.hero(rad).attack(w_rad);
-    s.advance(secs(1.2));
+    s.advance(1.2.s());
     s.expect_no_status(rad, Sf::CHANNELLING);
 
     let w_dire = s.require_unit(dire, |u| u.kind == Uk::Watcher && u.pos == wat);
     let w_dire_id = s.unit_view(w_dire).id;
     assert_legal(&s, dire, w_dire_id);
     s.hero(dire).attack(w_dire);
-    s.wait_until(secs(3.0), "Watcher put out", |s| {
+    s.wait_until(3.s(), "Watcher put out", |s| {
         let u = s.unit_view(w_dire);
         u.lit_for.is_none() && u.has_effect(Ef::LAMP_OFF)
     });
     assert_legal(&s, rad, w_rad_id);
     assert_legal(&s, dire, w_dire_id);
     for ctrl in [Ck::Silence, Ck::Root] {
-        s.hero(rad).control(rad, ctrl, secs(3.0));
+        s.hero(rad).control(rad, ctrl, 3.s());
         assert_legal(&s, rad, w_rad_id);
     }
-    s.hero(rad).stun(rad, secs(2.0));
+    s.hero(rad).stun(rad, 2.s());
     assert_disabled(&s, rad, w_rad_id);
 }
 
@@ -1117,7 +1117,7 @@ fn objectives_click_legality_parity_outpost() {
     s.expect_effect(op_d, Ef::CAPTURE_GUARD);
     assert_legal(&s, dire, op_d_id);
     s.hero(dire).attack(op_d);
-    s.advance(secs(2.0));
+    s.advance(2.s());
     assert_eq!(s.unit_view(op_d).team, Team::Radiant);
 
     let t2 = s.tower(dire, Team::Radiant, rules::LANE_MID, 2);
@@ -1125,12 +1125,12 @@ fn objectives_click_legality_parity_outpost() {
     s.wait_effect_end(op_d, Ef::CAPTURE_GUARD);
     assert_legal(&s, dire, op_d_id);
     s.hero(dire).attack(op_d);
-    s.wait_until(secs(8.0), "Dire captures Outpost", |s| {
+    s.wait_until(8.s(), "Dire captures Outpost", |s| {
         s.unit_view(op_d).team == Team::Dire
     });
     assert_legal(&s, dire, op_d_id);
     assert_legal(&s, rad, op_r_id);
-    s.hero(rad).stun(rad, secs(2.0));
+    s.hero(rad).stun(rad, 2.s());
     assert_disabled(&s, rad, op_r_id);
     assert_legal(&s, dire, op_d_id);
 }
@@ -1150,11 +1150,11 @@ fn objectives_click_legality_parity_twin_gate() {
     assert_clicks_as(&s, rad, None, gate_id, Verdict::Illegal(Rj::NotEnoughMana));
     s.hero(rad)
         .refresh_hero(true, true)
-        .control(rad, Ck::Silence, secs(3.0));
+        .control(rad, Ck::Silence, 3.s());
     assert_legal(&s, rad, gate_id);
-    s.hero(rad).control(rad, Ck::Root, secs(3.0));
+    s.hero(rad).control(rad, Ck::Root, 3.s());
     assert_disabled(&s, rad, gate_id);
-    s.hero(rad).stun(rad, secs(1.0));
+    s.hero(rad).stun(rad, 1.s());
     assert_disabled(&s, rad, gate_id);
     s.hero(rad).clear_modifiers(rad);
 
@@ -1187,18 +1187,18 @@ fn objectives_click_legality_parity_fiends_gate() {
             .map(|h| srv.unit_view(h).id)
             .collect()
     };
-    s.wait_until(secs(3.0), "Fiend's Gate pair opens", |srv| {
+    s.wait_until(3.s(), "Fiend's Gate pair opens", |srv| {
         rad_gates(srv, ally).len() == 2
     });
     let ally_gates = rad_gates(&s, ally);
     assert_legal(&s, ally, ally_gates[0]);
     s.hero(ally).set_pools(100, 0);
     assert_legal(&s, ally, ally_gates[0]);
-    s.hero(ally).control(ally, Ck::Silence, secs(3.0));
+    s.hero(ally).control(ally, Ck::Silence, 3.s());
     assert_legal(&s, ally, ally_gates[0]);
-    s.hero(ally).control(ally, Ck::Root, secs(3.0));
+    s.hero(ally).control(ally, Ck::Root, 3.s());
     assert_disabled(&s, ally, ally_gates[0]);
-    s.hero(ally).stun(ally, secs(1.0));
+    s.hero(ally).stun(ally, 1.s());
     assert_disabled(&s, ally, ally_gates[1]);
     s.hero(ally).clear_modifiers(ally).refresh_hero(true, true);
 
@@ -1212,16 +1212,14 @@ fn objectives_click_legality_parity_fiends_gate() {
     let cour = s.courier_unit(ally);
     let cour_id = s.unit_view(cour).id;
     assert_clicks_as(&s, ally, Some(cour_id), ally_gates[0], Verdict::Legal);
-    s.hero(ally).control(cour, Ck::Root, secs(3.0));
+    s.hero(ally).control(cour, Ck::Root, 3.s());
     assert_clicks_as(&s, ally, Some(cour_id), ally_gates[0], Verdict::Legal);
 
     let foe_gates = rad_gates(&s, foe);
     assert_eq!(foe_gates.len(), 2);
-    s.hero(foe)
-        .set_pools(100, 0)
-        .control(foe, Ck::Root, secs(3.0));
+    s.hero(foe).set_pools(100, 0).control(foe, Ck::Root, 3.s());
     assert_legal(&s, foe, foe_gates[0]);
-    s.hero(foe).stun(foe, secs(1.0));
+    s.hero(foe).stun(foe, 1.s());
     assert_legal(&s, foe, foe_gates[1]);
 
     let ul_gate = s.require_unit(ul, |u| u.kind == Uk::TwinGate && u.team == Team::Radiant);
@@ -1254,7 +1252,7 @@ fn jumps_for(s: &TestServer, seat: SeatHandle) -> Vec<(EntityId, JumpTold)> {
 }
 
 fn wait_jump(s: &mut TestServer, seat: SeatHandle) {
-    s.wait_until(secs(4.0), "PositionDiscontinuity emitted", |s| {
+    s.wait_until(4.s(), "PositionDiscontinuity emitted", |s| {
         !jumps_for(s, seat).is_empty()
     });
 }
@@ -1368,7 +1366,7 @@ fn position_jumps_tp_scroll_and_cheat_placed() {
         target: Target::None,
     };
     s.hero(pudge).order(tp_use);
-    s.wait_until(secs(1.0), "TP channel starts", |s| {
+    s.wait_until(1.s(), "TP channel starts", |s| {
         !s.view_of(pudge).teleports.is_empty()
     });
     let dest = s.view_of(pudge).teleports[0].destination;
@@ -1414,7 +1412,7 @@ fn position_jumps_nether_swap_and_glimpse() {
 
     let (mut s, [dis, axe]) = jump_duel([HeroId::DISRUPTOR, HeroId::AXE], 600, true, false);
     s.hero(axe).move_to(offset(MID, 1500, 0));
-    s.advance(secs(3.3));
+    s.advance(3.3.s());
     s.clear_events();
     s.hero(dis).cast_on(Ab::GLIMPSE, axe);
     wait_jump(&mut s, dis);
@@ -1473,13 +1471,13 @@ fn position_jumps_zero_for_walking_and_force_staff() {
     let (mut s, [p, a]) = jump_duel([HeroId::PUDGE, HeroId::AXE], 4000, true, false);
     let w_start = s.view(p).pos;
     s.hero(p).move_to(offset(w_start, 0, -1500));
-    s.advance(secs(4.0));
+    s.advance(4.s());
     assert!(!s.view(p).pos.within(w_start, Fixed::from_int(800)));
 
     s.hero(a).item(ItemId::FORCE_STAFF);
     let fs_before = s.view(a).pos;
     s.hero(a).use_item_on(ItemId::FORCE_STAFF, a);
-    s.advance(secs(1.4));
+    s.advance(1.4.s());
     assert!(!s.view(a).pos.within(fs_before, Fixed::from_int(400)));
     assert!(jumps_for(&s, p).is_empty() && jumps_for(&s, a).is_empty());
 }
@@ -1527,8 +1525,8 @@ fn position_jumps_zero_for_ten_hero_dashes_charges_and_leaps() {
             }
         }
         let (mut far, t0) = (0i64, s.game_time());
-        while s.game_time() - t0 < secs(4.0) {
-            s.advance(ms(100));
+        while s.game_time() - t0 < 4.s() {
+            s.advance(100.ms());
             far = far.max(i64::from(st.x.to_int() - s.view(c).pos.x.to_int()).abs());
         }
         assert!(far > 200, "{hero:?} {ab:?} moved {far}");
@@ -1551,7 +1549,7 @@ fn summon_arena(hero: HeroId, replay: bool) -> (TestServer, [SeatHandle; 2]) {
         b = b.with_replay_parity();
     }
     let (mut s, [own, foe]) = b.build();
-    s.hero(own).stun(foe, secs(60.0)).refresh();
+    s.hero(own).stun(foe, 60.s()).refresh();
     (s, [own, foe])
 }
 
@@ -1574,7 +1572,7 @@ fn assert_summon_expiry(
     total: u32,
     count: usize,
 ) {
-    s.wait_until(secs(4.0), "summon TIMED_LIFE appears", |srv| {
+    s.wait_until(4.s(), "summon TIMED_LIFE appears", |srv| {
         !timed_clocks(srv, own, ab).is_empty()
     });
     let initial = timed_clocks(s, own, ab);
@@ -1599,9 +1597,9 @@ fn assert_summon_expiry(
             u.id
         })
         .collect();
-    s.advance(secs(f64::from(total) / 30.0 - 0.5));
+    s.advance((f64::from(total) / 30.0 - 0.5).s());
     assert_eq!(timed_clocks(s, own, ab).len(), count);
-    s.wait_until(secs(1.5), "summons expire on schedule", |srv| {
+    s.wait_until(1.5.s(), "summons expire on schedule", |srv| {
         ids.iter().all(|&id| srv.view_of(own).unit(id).is_none())
     });
 }
@@ -1691,7 +1689,7 @@ fn summon_lifetimes_permanent_companions_bear_familiars_meepo() {
                 && u.id != orig
                 && u.owner == Some(SlotId(own.index() as u8))
         };
-        s.wait_until(secs(3.0), "companions spawn", |srv| {
+        s.wait_until(3.s(), "companions spawn", |srv| {
             srv.find_units(own, is_comp).len() == expected
         });
         for u in s.view_of(own).units().filter(|u| is_comp(u.as_view())) {
@@ -1705,7 +1703,7 @@ fn summon_lifetimes_terrorblade_conjure_image_and_manta_disclosure() {
     let (mut s, [tb, foe]) = summon_arena(HeroId::TERRORBLADE, true);
     let mark = s.checkpoint();
     s.hero(tb).cast(Ab::CONJURE_IMAGE);
-    s.wait_until(secs(2.0), "Conjure Image spawns", |s| {
+    s.wait_until(2.s(), "Conjure Image spawns", |s| {
         tb_sheet(s, tb).len() == 2
     });
     let own_ci = tb_sheet(&s, tb);

@@ -6,7 +6,8 @@ use bota_proto::{
     ItemId, ObjectiveKind, ObjectiveSet, SlotId, Vec2,
 };
 use bota_testkit::{
-    ARENA_WEST, Seat, SeatHandle, TestServer, arena_east, dist_units, east, item, ms, offset, secs,
+    ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, dist_units, east, item,
+    offset,
 };
 
 use super::support::{ab_dmg, ab_hits_over, duel, fx, pduel, vs_pudge, wait_ab_hits};
@@ -34,9 +35,9 @@ fn napalm_casts_without_turning_and_only_earlier_stacks_amplify_application() {
     ])
     .build();
     s.hero(b).move_to(offset(mid, -200, -200));
-    s.advance(ms(300));
+    s.advance(300.ms());
     s.hero(b).hold();
-    s.advance(ms(100));
+    s.advance(100.ms());
     let (facing, mr_bp, fpos) = (
         s.view(b).facing,
         s.view(foe).magic_resist_bp(),
@@ -47,7 +48,7 @@ fn napalm_casts_without_turning_and_only_earlier_stacks_amplify_application() {
     s.hero(b).cast_on(Ab::STICKY_NAPALM, fpos).until_cast();
     assert_eq!(s.view(b).facing, facing);
     s.hero(b).hold();
-    s.advance(ms(70));
+    s.advance(70.ms());
     s.expect_effect(foe, Ef::STICKY_NAPALM);
     let d1 = s
         .events_for(b)
@@ -63,7 +64,7 @@ fn napalm_casts_without_turning_and_only_earlier_stacks_amplify_application() {
         .refresh_hero(true, true)
         .cast_on(Ab::STICKY_NAPALM, fpos)
         .until_cast();
-    s.advance(ms(70));
+    s.advance(70.ms());
     let d2 = s
         .events_for(b)
         .since(m2)
@@ -95,13 +96,13 @@ fn napalm_excludes_radiance_and_uses_each_casters_stacks() {
     let fpos = s.view(foe).pos;
     s.hero(b1).cast_on(Ab::STICKY_NAPALM, fpos).until_cast();
     s.hero(b2).cast_on(Ab::STICKY_NAPALM, fpos).until_cast();
-    s.advance(ms(70));
+    s.advance(70.ms());
     let mr_bp = s.view(foe).magic_resist_bp();
 
     // Radiance burn must NOT trigger Sticky Napalm bonus damage.
     s.hero(b1).item("item_radiance");
     let (rad, mr) = (item("item_radiance"), s.checkpoint());
-    s.wait_until(secs(2.0), "Radiance burns", |s| {
+    s.wait_until(2.s(), "Radiance burns", |s| {
         s.events_for(b1).since(mr).damaged(foe).by(rad).total() > 0
     });
     assert_eq!(ab_dmg(&s, b1, mr, foe, Ab::STICKY_NAPALM), 0);
@@ -126,7 +127,7 @@ fn flamebreak_knockback_takes_time_and_stops_at_a_valid_landing() {
         .until_cast();
     s.wait_forced_move(foe);
     let p0 = s.view(foe).pos;
-    s.advance(secs(0.14));
+    s.advance(0.14.s());
     let mid = s.view(foe).pos;
     assert!(mid.y == from.y && mid.x > p0.x && mid.x < east(from, 250).x);
     s.wait_forced_move_end(foe);
@@ -144,7 +145,7 @@ fn firefly_ramps_speed_and_burns_the_start_of_a_long_path_after_death() {
     assert!(s.view(b).move_speed == ms0 && s.view_of(b).planted_trees.len() < trees0);
 
     s.hero(b).move_to(east(start, 4100));
-    s.advance(secs(6.67));
+    s.advance(6.67.s());
     assert!(
         (s.view(b).move_speed.to_f32() - 350.3).abs() < 2.0
             && dist_units(s.view(b).pos, start) > 1600
@@ -152,9 +153,9 @@ fn firefly_ramps_speed_and_burns_the_start_of_a_long_path_after_death() {
 
     s.hero(b).suicide();
     s.wait_death(b);
-    assert_eq!(ab_hits_over(&mut s, b, foe, Ab::FIREFLY, secs(0.55)), [30]);
-    s.advance(secs(9.0));
-    assert!(ab_hits_over(&mut s, b, foe, Ab::FIREFLY, secs(0.6)).is_empty());
+    assert_eq!(ab_hits_over(&mut s, b, foe, Ab::FIREFLY, 0.55.s()), [30]);
+    s.advance(9.s());
+    assert!(ab_hits_over(&mut s, b, foe, Ab::FIREFLY, 0.6.s()).is_empty());
 }
 
 #[test]
@@ -162,7 +163,7 @@ fn firefly_burns_shortly_after_cast_then_every_half_second() {
     let (mut s, [b, _]) = bat(150, 18, &[(Ab::FIREFLY, 4)]);
     let (m, t0) = (s.checkpoint(), s.game_time());
     s.hero(b).cast(Ab::FIREFLY).until_cast();
-    s.advance(secs(1.65));
+    s.advance(1.65.s());
     let burns: Vec<_> = s
         .events_for(b)
         .since(m)
@@ -177,12 +178,12 @@ fn firefly_burns_shortly_after_cast_then_every_half_second() {
         })
         .collect();
     assert!(
-        burns.len() >= 3 && burns.iter().all(|&(_, a)| a == 30) && burns[0].0 < secs(0.25),
+        burns.len() >= 3 && burns.iter().all(|&(_, a)| a == 30) && burns[0].0 < 0.25.s(),
         "{burns:?}"
     );
     for w in burns.windows(2) {
         let gap = w[1].0.saturating_sub(w[0].0);
-        assert!(gap >= secs(0.45) && gap <= secs(0.55), "{gap:?}");
+        assert!(gap >= 0.45.s() && gap <= 0.55.s(), "{gap:?}");
     }
 }
 
@@ -228,7 +229,7 @@ fn lasso_pierces_immunity_tethers_two_and_consumes_linkens() {
     s.hero(b).cast_on(Ab::FLAMING_LASSO, foe).until_cast();
     s.expect_no_effect(foe, Ef::FLAMING_LASSO);
     let cd = s.view(foe).item_cooldown(ItemId::LINKENS_SPHERE);
-    assert!(cd > secs(13.5) && cd <= secs(14.0));
+    assert!(cd > 13.5.s() && cd <= 14.s());
 
     s.hero(b).refresh_hero(true, true);
     s.activate_bkb(foe);
@@ -238,7 +239,7 @@ fn lasso_pierces_immunity_tethers_two_and_consumes_linkens() {
 
     let v0 = s.view(foe).pos;
     s.hero(b).move_to(arena_east(-500));
-    s.advance(secs(1.5));
+    s.advance(1.5.s());
     assert!(
         dist_units(s.view(foe).pos, s.view(b).pos) <= 312
             && s.view(foe).pos.x < v0.x - fx(100)
@@ -255,21 +256,21 @@ fn recasting_firefly_keeps_each_trails_damage_until_its_own_expiry() {
     let (mut s, [b, foe]) = bat(150, 18, &[(Ab::FIREFLY, 1)]);
     s.wtf(true);
     s.hero(b).cast(Ab::FIREFLY).until_cast();
-    s.advance(secs(0.5));
+    s.advance(0.5.s());
     s.hero(b)
         .at(arena_east(500))
         .learn(Ab::FIREFLY, 3)
         .cast(Ab::FIREFLY)
         .until_cast();
     assert_eq!(
-        ab_hits_over(&mut s, b, foe, Ab::FIREFLY, secs(0.55))
+        ab_hits_over(&mut s, b, foe, Ab::FIREFLY, 0.55.s())
             .iter()
             .sum::<i32>(),
         8
     );
     s.hero(foe).at(arena_east(640));
     assert_eq!(
-        ab_hits_over(&mut s, b, foe, Ab::FIREFLY, secs(0.55))
+        ab_hits_over(&mut s, b, foe, Ab::FIREFLY, 0.55.s())
             .iter()
             .sum::<i32>(),
         38
@@ -288,9 +289,9 @@ fn lasso_against_a_banished_or_motion_immune_victim_leaves_no_tether() {
     );
     s.hero(puck).level(7).learn(Ab::PHASE_SHIFT, 4);
     s.hero(b).cast_on(Ab::FLAMING_LASSO, puck);
-    s.advance(ms(50));
+    s.advance(50.ms());
     s.hero(puck).cast(Ab::PHASE_SHIFT);
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
     s.expect_no_effect(puck, Ef::FLAMING_LASSO);
     assert!(!s.view(b).is_disarmed());
 
@@ -311,9 +312,9 @@ fn lasso_against_a_banished_or_motion_immune_victim_leaves_no_tether() {
         .hold()
         .use_item_on(ItemId::DAGON, roshan)
         .until_cast();
-    s2.advance(ms(100));
+    s2.advance(100.ms());
     let _ = s2.hero(b2).try_cast_on(Ab::FLAMING_LASSO, roshan);
-    s2.advance(secs(0.5));
+    s2.advance(0.5.s());
     s2.expect_no_effect(roshan, Ef::FLAMING_LASSO);
     assert!(!s2.view(b2).is_disarmed());
 }
@@ -372,7 +373,7 @@ fn batrider_smoldering_resin_deals_physical_damage_after_attack() {
         .until_effect(lina, Ef::SMOLDERING_RESIN)
         .hold();
     let m = s.checkpoint();
-    wait_ab_hits(&mut s, lina, m, lina, Ab::SMOLDERING_RESIN, secs(2.0));
+    wait_ab_hits(&mut s, lina, m, lina, Ab::SMOLDERING_RESIN, 2.s());
     assert!(
         s.events_for(lina)
             .since(m)
@@ -394,7 +395,7 @@ fn batrider_sticky_napalm_first_cast_deals_only_application_damage() {
     );
     let (lpos, m) = (s.view(lina).pos, s.checkpoint());
     s.hero(b).cast_on(Ab::STICKY_NAPALM, lpos).until_cast();
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert!(ab_dmg(&s, lina, m, lina, Ab::STICKY_NAPALM_APPLICATION_DAMAGE) > 0);
     assert_eq!(ab_dmg(&s, lina, m, lina, Ab::STICKY_NAPALM), 0);
 }
@@ -412,7 +413,7 @@ fn flaming_lasso_keeps_its_kv_gap_while_batrider_walks() {
         .cast_on(Ab::FLAMING_LASSO, axe)
         .until_effect(axe, Ef::FLAMING_LASSO)
         .move_to(arena_east(-850));
-    s.advance(secs(1.07));
+    s.advance(1.07.s());
     s.expect_effect(axe, Ef::FLAMING_LASSO);
     let gap = Fixed {
         raw: bota_core::isqrt64(s.view(axe).pos.distance_squared(s.view(b).pos)) as i32,
@@ -434,11 +435,11 @@ fn batrider_flaming_lasso_grabs_enemy_during_force_staff_push() {
     .build();
     s.hero(axe).move_to(ARENA_WEST);
     s.hero(b).move_to(arena_east(380));
-    s.advance(ms(200));
+    s.advance(200.ms());
     s.hero(b).stop();
     s.hero(axe).use_item_on(ItemId::FORCE_STAFF, axe);
     s.hero(b).cast_on(Ab::FLAMING_LASSO, axe).until_cast();
-    s.advance(ms(400));
+    s.advance(400.ms());
     s.expect_effect(axe, Ef::FLAMING_LASSO);
 }
 
@@ -454,9 +455,9 @@ fn batrider_flaming_lasso_sets_stunned_and_phased() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(bat).cast_on(Ab::FLAMING_LASSO, axe);
-    s.advance(secs(0.5));
+    s.advance(0.5.s());
 
     s.observe(axe).stunned.assert_true();
     s.observe(axe).phased.assert_true();

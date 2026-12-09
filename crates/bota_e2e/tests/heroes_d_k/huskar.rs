@@ -5,8 +5,8 @@ use bota_proto::{
     TalentSlot, UnitKind, Vec2,
 };
 use bota_testkit::{
-    ARENA_WEST, Seat, SeatHandle, TestServer, arena_east, arena_offset, assert_duration_approx,
-    dist_units, ms, secs,
+    ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, arena_offset,
+    assert_duration_approx, dist_units,
 };
 
 fn huskar_duel(
@@ -33,7 +33,7 @@ fn drop_hp(s: &mut TestServer, hero: SeatHandle, mut rem: i32) {
 #[test]
 fn huskar_stats_and_blood_magic_zero_mana_non_lethal_hp_cost() {
     let (mut s, [huskar, foe]) = huskar_duel(1, &[], HeroId::PUDGE, 500);
-    s.hero(huskar).disarm_self(secs(30.0));
+    s.hero(huskar).disarm_self(30.s());
     let st = s.view(huskar);
     assert_eq!(st.attributes.strength, Fixed::from_int(22));
     assert_eq!(st.attributes.agility, Fixed::from_int(10));
@@ -45,7 +45,7 @@ fn huskar_stats_and_blood_magic_zero_mana_non_lethal_hp_cost() {
     s.hero(huskar).item(ItemId::DAGON);
     let log = s.measure(huskar, |s| {
         s.hero(huskar).use_item_on(ItemId::DAGON, foe).until_cast();
-        s.advance(ms(100));
+        s.advance(100.ms());
     });
     assert_eq!(log.damaged(foe).total(), 292);
     assert_eq!(log.damaged(huskar).total(), 87);
@@ -55,7 +55,7 @@ fn huskar_stats_and_blood_magic_zero_mana_non_lethal_hp_cost() {
     let drop_amt = (s.view(huskar).hp - 10).max(1);
     drop_hp(&mut s, huskar, drop_amt);
     s.hero(huskar).use_item_on(ItemId::DAGON, foe).until_cast();
-    s.advance(ms(150));
+    s.advance(150.ms());
     assert!(s.view(huskar).hp >= 1, "Blood Magic must never be lethal");
 }
 
@@ -70,14 +70,14 @@ fn inner_fire_hp_cost_damage_silence_not_disarm_knockback_and_742_bkb() {
     ])
     .build();
     // Let brief disarm expire so we verify Inner Fire itself does NOT disarm.
-    s.hero(foe).disarm_self(secs(1.0));
-    s.advance(secs(1.1));
+    s.hero(foe).disarm_self(1.s());
+    s.advance(1.1.s());
     s.hero(foe).at(arena_east(200)).stop();
 
     let foe_pos0 = s.view(foe).pos;
     let log = s.measure(huskar, |s| {
         s.hero(huskar).cast(Ab::INNER_FIRE).until_cast();
-        s.advance(secs(0.6));
+        s.advance(0.6.s());
     });
     assert_eq!(log.damaged(huskar).total(), 110);
     assert_eq!(log.damaged(foe).total(), 234);
@@ -89,14 +89,14 @@ fn inner_fire_hp_cost_damage_silence_not_disarm_knockback_and_742_bkb() {
     // 7.42 BKB: Magical damage still hits while silence and knockback are blocked.
     s.wait_effect_end(foe, Ef::HUSKAR_INNER_FIRE_DISARM);
     s.hero(foe)
-        .disarm_self(secs(15.0))
-        .root_self(secs(15.0))
+        .disarm_self(15.s())
+        .root_self(15.s())
         .at(arena_east(200));
     s.activate_bkb(foe);
     s.hero(huskar).refresh();
     let (bkb_pos, hp_bkb0) = (s.view(foe).pos, s.view(foe).hp);
     s.hero(huskar).cast(Ab::INNER_FIRE).until_cast();
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
     assert!(s.view(foe).hp < hp_bkb0);
     s.expect_no_status(foe, StatusFlags::SILENCED);
     assert_eq!(s.view(foe).pos, bkb_pos);
@@ -107,11 +107,11 @@ fn burning_spear_autocast_stacking_dot_manual_cooldown_and_bkb() {
     let (mut s, [huskar, foe]) = huskar_duel(25, &[(Ab::BURNING_SPEAR, 4)], HeroId::PUDGE, 350);
     s.hero(foe).level(20);
     s.hero(huskar).toggle_auto(Ab::BURNING_SPEAR);
-    s.advance(ms(50));
+    s.advance(50.ms());
 
     let hp_caster0 = s.view(huskar).hp;
     s.hero(huskar).attack(foe);
-    s.advance(secs(2.6));
+    s.advance(2.6.s());
     s.hero(huskar).stop();
     assert!(s.view(huskar).hp < hp_caster0);
     s.expect_effect(foe, Ef::HUSKAR_BURNING_SPEAR);
@@ -124,17 +124,17 @@ fn burning_spear_autocast_stacking_dot_manual_cooldown_and_bkb() {
 
     // Periodic Magical burn continues after stopping attacks.
     let mark_dot = s.checkpoint();
-    s.advance(secs(2.0));
+    s.advance(2.s());
     s.expect_damaged_by(huskar, mark_dot, foe, Ab::BURNING_SPEAR);
 
     // 7.42 BKB: manual Burning Spear attaches a stack and burns through BKB.
-    s.wait_for_effect_end(foe, Ef::HUSKAR_BURNING_SPEAR, secs(9.0));
+    s.wait_for_effect_end(foe, Ef::HUSKAR_BURNING_SPEAR, 9.s());
     s.hero(huskar).toggle_auto(Ab::BURNING_SPEAR);
-    s.advance(ms(50));
+    s.advance(50.ms());
     s.activate_bkb(foe);
     let mark_bkb = s.checkpoint();
     s.hero(huskar).cast_on(Ab::BURNING_SPEAR, foe).until_cast();
-    s.advance(secs(1.8));
+    s.advance(1.8.s());
     s.expect_damaged_by(huskar, mark_bkb, foe, Ab::BURNING_SPEAR);
 }
 
@@ -142,7 +142,7 @@ fn burning_spear_autocast_stacking_dot_manual_cooldown_and_bkb() {
 fn berserkers_blood_scaling_l20_talent_and_break() {
     let (mut s, [huskar, _]) =
         huskar_duel(20, &[(Ab::BERSERKERS_BLOOD, 4)], HeroId::SHADOW_DEMON, 400);
-    s.hero(huskar).disarm_self(secs(30.0));
+    s.hero(huskar).disarm_self(30.s());
 
     let (full_as, full_regen) = (s.view(huskar).attack_speed, s.view(huskar).hp_regen);
     assert_eq!(s.view(huskar).magic_resist, Fixed::from_ratio(2725, 10_000));
@@ -150,7 +150,7 @@ fn berserkers_blood_scaling_l20_talent_and_break() {
     // Drop to <=10% HP -> max Berserker's Blood: +320 AS, ~49.08% MR, +70% STR HP regen.
     let drop_amt = (s.view(huskar).max_hp * 92) / 100;
     drop_hp(&mut s, huskar, drop_amt);
-    s.advance(ms(50));
+    s.advance(50.ms());
     let v = s.view(huskar);
     let (low_as, low_mr, low_regen) = (v.attack_speed, v.magic_resist, v.hp_regen);
     assert_eq!(low_as - full_as, 320);
@@ -161,7 +161,7 @@ fn berserkers_blood_scaling_l20_talent_and_break() {
     let drop_more = (s.view(huskar).hp - 100).clamp(1, 900);
     drop_hp(&mut s, huskar, drop_more);
     s.hero(huskar).talent(TalentSlot(5));
-    s.advance(ms(50));
+    s.advance(50.ms());
     assert!(s.view(huskar).hp_regen > low_regen + Fixed::from_int(20));
 
     // Without Shard, activating Berserker's Blood is rejected.
@@ -172,7 +172,7 @@ fn berserkers_blood_scaling_l20_talent_and_break() {
     // Break disables Berserker's Blood bonuses.
     let drop_brk = (s.view(huskar).hp - 100).clamp(1, 900);
     drop_hp(&mut s, huskar, drop_brk);
-    s.hero(huskar).break_passives(secs(5.0));
+    s.hero(huskar).break_passives(5.s());
     s.expect_status(huskar, StatusFlags::BROKEN);
     assert_eq!(s.view(huskar).attack_speed, full_as);
 }
@@ -182,7 +182,7 @@ fn berserkers_blood_shard_cauterize_dispel_and_bonus_heal() {
     let run_cauterize = |with_debuff: bool| {
         let (mut s, [h, grim]) =
             huskar_duel(20, &[(Ab::BERSERKERS_BLOOD, 4)], HeroId::GRIMSTROKE, 350);
-        s.hero(h).shard().disarm_self(secs(30.0));
+        s.hero(h).shard().disarm_self(30.s());
         s.hero(grim).level(7).learn(Ab::STROKE_OF_FATE, 4);
         if with_debuff {
             s.hero(grim)
@@ -200,7 +200,7 @@ fn berserkers_blood_shard_cauterize_dispel_and_bonus_heal() {
         if with_debuff {
             s.expect_no_effect(h, Ef::STROKE_OF_FATE_SLOW);
         }
-        s.measure(h, |s| s.advance(secs(3.3)))
+        s.measure(h, |s| s.advance(3.3.s()))
             .heals()
             .by(Ab::BERSERKERS_BLOOD)
             .total()
@@ -243,8 +243,8 @@ fn life_break_dispel_scepter_range_taunt_bkb_pierce_and_cd_talent() {
     s.hero(huskar).cast_on(Ab::LIFE_BREAK, foe).until_cast();
     assert_duration_approx(
         s.view(huskar).ability_cooldown_remaining(Ab::LIFE_BREAK),
-        secs(6.0),
-        ms(150),
+        6.s(),
+        150.ms(),
         "L20L -5s Life Break L3 CD must be 6s",
     );
     s.expect_no_effect(huskar, Ef::STROKE_OF_FATE_SLOW);
@@ -258,11 +258,11 @@ fn life_break_dispel_scepter_range_taunt_bkb_pierce_and_cd_talent() {
 #[test]
 fn life_break_reflected_by_lotus_orb() {
     let (mut s, [huskar, foe]) = huskar_duel(25, &[(Ab::LIFE_BREAK, 3)], HeroId::PUDGE, 450);
-    s.hero(huskar).disarm_self(secs(20.0));
+    s.hero(huskar).disarm_self(20.s());
     s.activate_lotus(foe);
     let mark = s.checkpoint();
     s.hero(huskar).cast_on(Ab::LIFE_BREAK, foe).until_cast();
-    s.advance(secs(2.5));
+    s.advance(2.5.s());
     s.expect_damaged_by(huskar, mark, foe, Ab::LIFE_BREAK);
     s.expect_damaged_by(huskar, mark, huskar, Ab::LIFE_BREAK);
     s.expect_no_effect(huskar, Ef::HUSKAR_LIFE_BREAK_CHARGE);
@@ -278,7 +278,7 @@ fn life_break_leap_cancelled_only_by_immunity_piercing_disable() {
         .cast_on(Ab::LIFE_BREAK, bane)
         .until_effect(huskar1, Ef::HUSKAR_LIFE_BREAK_CHARGE);
     s1.hero(bane).cast_on(Ab::FIENDS_GRIP, huskar1).until_cast();
-    s1.advance(secs(1.2));
+    s1.advance(1.2.s());
     s1.expect_no_effect(huskar1, Ef::HUSKAR_LIFE_BREAK_CHARGE);
     s1.expect_no_effect(bane, Ef::HUSKAR_LIFE_BREAK_SLOW);
 
@@ -299,15 +299,15 @@ fn life_break_leap_locks_out_move_attack_and_burning_spear() {
         HeroId::PUDGE,
         540,
     );
-    s.hero(foe).root_self(secs(15.0)).at(arena_east(540));
+    s.hero(foe).root_self(15.s()).at(arena_east(540));
     let line_y = s.view(huskar).pos.y;
     s.hero(huskar).cast_on(Ab::LIFE_BREAK, foe).until_cast();
     let mark = s.checkpoint();
     s.hero(huskar).move_to(arena_offset(0, 2000));
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert_eq!(s.view(huskar).pos.y, line_y);
     s.hero(huskar).attack(foe);
-    s.advance(ms(100));
+    s.advance(100.ms());
     s.hero(huskar).cast_on(Ab::BURNING_SPEAR, foe);
     let violated = s.observe_until(
         "Life Break leap finishes cleanly",
@@ -335,10 +335,10 @@ fn huskar_inner_fire_knocks_nearby_enemies_to_four_hundred_units() {
         Seat::dire(HeroId::AXE).east(200).disarmed(),
     ])
     .build();
-    s.hero(huskar).root_self(secs(10.0));
+    s.hero(huskar).root_self(10.s());
     let origin = s.view(huskar).pos;
     s.hero(huskar).cast(Ab::INNER_FIRE).until_cast();
-    s.advance(secs(1.5));
+    s.advance(1.5.s());
     s.expect_status(axe, StatusFlags::SILENCED);
     let d = dist_units(origin, s.view(axe).pos);
     assert!((390..=410).contains(&d), "knocked to {d}u (expected ~400u)");
@@ -357,7 +357,7 @@ fn huskar_inner_fire_min_knockback_and_life_break_linkens() {
     // 1. Inner Fire knocks enemy at 450u back by exact 25u.
     let before = s.view(axe).pos;
     s.hero(huskar).cast(Ab::INNER_FIRE).until_cast();
-    s.advance(secs(1.3));
+    s.advance(1.3.s());
     s.expect_effect(axe, Ef::HUSKAR_INNER_FIRE_DISARM);
     assert!((24..=26).contains(&dist_units(before, s.view(axe).pos)));
 
@@ -389,13 +389,13 @@ fn huskar_life_break_leaps_onto_roshan_for_zero_damage() {
         .expect("Roshan")
         .pos;
     s.hero(huskar).at(rpos - Vec2::from_ints(350, 0)).stop();
-    s.advance(ms(100));
+    s.advance(100.ms());
     let roshan = s.require_unit(huskar, |u| u.kind == UnitKind::Roshan);
     // Pop Roshan's passive Spell Block with Dagon first, then Life Break leaps and deals 0 damage.
     s.hero(huskar)
         .use_item_on(ItemId::DAGON, roshan)
         .until_cast();
-    s.advance(ms(200));
+    s.advance(200.ms());
     s.hero(huskar).refresh();
     let hp0 = s.unit_view(roshan).hp;
     let dmg = s
@@ -469,13 +469,13 @@ fn huskar_berserkers_blood_nonlinear_scaling_at_75_and_50_hp() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     // Lower Lv20 Huskar (~2100 max HP) to ~75% HP via Pure hit.
     s.hero(lion).hit(huskar, 520, DamageKind::Pure);
-    s.advance(secs(0.1));
+    s.advance(0.1.s());
     let hp_before = s.observe(huskar).hp;
     s.hero(lion).hit(huskar, 400, DamageKind::Magical);
-    s.advance(secs(0.1));
+    s.advance(0.1.s());
     // Non-linear ratio^1.85 curve (~29.3% MR): 283 damage minus ~4 HP regen over 0.1s = 279.
     (hp_before - s.observe(huskar).hp).assert_eq(279);
 }

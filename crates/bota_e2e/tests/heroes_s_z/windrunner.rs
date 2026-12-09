@@ -45,13 +45,13 @@ fn shackleshot_bkb_primary_or_secondary_gets_dormant_stun() {
         } else {
             (sec, foe)
         };
-        s.hero(immune).spell_immune(secs(1.2));
+        s.hero(immune).spell_immune(1.2.s());
         s.hero(wr)
             .cast_on(Ab::SHACKLESHOT, foe)
             .until_effect(foe, Ef::SHACKLESHOT);
         s.expect_effect(immune, Ef::SHACKLESHOT);
         assert!(!s.view(immune).is_stunned() && s.view(normal).is_stunned());
-        s.wait_for_status_end(immune, Sf::DEBUFF_IMMUNE, secs(1.5));
+        s.wait_for_status_end(immune, Sf::DEBUFF_IMMUNE, 1.5.s());
         assert!(s.view(immune).is_stunned());
     }
 }
@@ -68,7 +68,7 @@ fn shackleshot_blink_disjoints_and_reset_clears_state() {
     s.hero(foe)
         .use_item_on(Item::BLINK_DAGGER, blink_to)
         .until_cast();
-    s.wait_for_no_projectiles(wr, secs(1.5));
+    s.wait_for_no_projectiles(wr, 1.5.s());
     assert!(!s.view(foe).is_stunned());
     s.hero(wr).reset_hero();
 }
@@ -110,7 +110,7 @@ fn shackleshot_spell_block_and_shard_counterspell_reflection() {
             }
         }
         s.hero(wr).cast_on(Ab::SHACKLESHOT, am).until_cast();
-        s.wait_for_no_projectiles(wr, secs(2.0));
+        s.wait_for_no_projectiles(wr, 2.s());
         match shield {
             Shield::None => {
                 s.expect_effect(am, Ef::SHACKLESHOT);
@@ -119,7 +119,7 @@ fn shackleshot_spell_block_and_shard_counterspell_reflection() {
             Shield::CarriedLinkens => {
                 s.expect_no_effect(am, Ef::SHACKLESHOT);
                 assert!(!s.view(am).is_stunned());
-                assert!(s.view(am).item_cooldown(Item::LINKENS_SPHERE) > secs(0.0));
+                assert!(s.view(am).item_cooldown(Item::LINKENS_SPHERE) > 0.s());
             }
             Shield::TransferredLinkens => {
                 s.expect_no_effect(am, Ef::SHACKLESHOT);
@@ -145,7 +145,7 @@ fn powershot_full_channel_deals_damage_and_slow() {
     let dmg = s
         .measure(wr, |s| {
             s.hero(wr).cast_on(Ab::POWERSHOT, foe_pos).until_cast();
-            s.wait_for_effect(foe, Ef::POWERSHOT_SLOW, secs(2.5));
+            s.wait_for_effect(foe, Ef::POWERSHOT_SLOW, 2.5.s());
         })
         .damaged(foe)
         .by(Ab::POWERSHOT)
@@ -157,18 +157,18 @@ fn powershot_full_channel_deals_damage_and_slow() {
 fn powershot_bkb_takes_damage_and_slow_resumes_after_bkb() {
     let (mut s, [wr, foe]) = duel(me().level(18).learn(Ab::POWERSHOT, 4), pudge_at(450));
     let normal_pace = s.view(foe).move_speed;
-    s.hero(foe).spell_immune(secs(1.8));
+    s.hero(foe).spell_immune(1.8.s());
     let foe_pos = s.view(foe).pos;
     let dmg = s
         .measure(wr, |s| {
             s.hero(wr).cast_on(Ab::POWERSHOT, foe_pos).until_cast();
-            s.wait_for_effect(foe, Ef::POWERSHOT_SLOW, secs(2.5));
+            s.wait_for_effect(foe, Ef::POWERSHOT_SLOW, 2.5.s());
         })
         .damaged(foe)
         .by(Ab::POWERSHOT)
         .total();
     assert!(dmg > 0);
-    s.wait_for_status_end(foe, Sf::DEBUFF_IMMUNE, secs(2.0));
+    s.wait_for_status_end(foe, Sf::DEBUFF_IMMUNE, 2.s());
     assert_eq!(s.view(foe).move_speed, normal_pace.mul_ratio(60, 100));
 }
 
@@ -181,7 +181,7 @@ fn powershot_l25_execute_does_not_inflate_dispersion() {
     s.hero(spec).set_pools(30, 100);
     let (wr_hp0, spec_pos) = (s.view(wr).hp, s.view(spec).pos);
     s.hero(wr).cast_on(Ab::POWERSHOT, spec_pos).until_cast();
-    s.wait_for_death(spec, secs(2.5));
+    s.wait_for_death(spec, 2.5.s());
     assert!(s.view(wr).hp < wr_hp0 && s.view(wr).hp + 150 > wr_hp0);
 }
 
@@ -199,10 +199,10 @@ fn powershot_l25_execute_respects_shallow_grave_and_battle_trance() {
     s.hero(dazzle).cast_on(Ab::SHALLOW_GRAVE, foe).until_cast();
     let pos = s.view(foe).pos;
     s.hero(wr).cast_on(Ab::POWERSHOT, pos).until_cast();
-    s.advance(secs(1.6));
+    s.advance(1.6.s());
     assert!(s.is_alive(foe));
 
-    s.wait_for_effect_end(foe, Ef::SHALLOW_GRAVE, secs(6.0));
+    s.wait_for_effect_end(foe, Ef::SHALLOW_GRAVE, 6.s());
     s.hero(wr).refresh_hero(true, true);
     s.hero(foe)
         .set_pools(20, 100)
@@ -210,7 +210,7 @@ fn powershot_l25_execute_respects_shallow_grave_and_battle_trance() {
         .until_cast();
     let pos2 = s.view(foe).pos;
     s.hero(wr).cast_on(Ab::POWERSHOT, pos2).until_cast();
-    s.advance(secs(1.6));
+    s.advance(1.6.s());
     assert!(s.is_alive(foe));
 }
 
@@ -223,7 +223,7 @@ fn powershot_l25_execute_reads_hp_after_mana_shield() {
     s.hero(medusa).set_pools(35, 100);
     let (m_hp0, m_pos) = (s.view(medusa).hp, s.view(medusa).pos);
     s.hero(wr).cast_on(Ab::POWERSHOT, m_pos).until_cast();
-    s.advance(secs(1.6));
+    s.advance(1.6.s());
     assert!(s.is_alive(medusa) && s.view(medusa).hp < m_hp0);
 }
 
@@ -239,14 +239,14 @@ fn windrun_evasion_haste_and_tailwind_innate_decay_scepter_and_l15_cap() {
     s.expect_effect(wr, Ef::WINDRUN);
     s.expect_effect(wr, Ef::TAILWIND);
     assert_eq!(s.view(wr).move_speed, ms_base.scale_pct(185));
-    assert_eq!(s.view(wr).effect_duration(Ef::TAILWIND), Some(secs(2.5)));
+    assert_eq!(s.view(wr).effect_duration(Ef::TAILWIND), Some(2.5.s()));
 
     // After 1.5s, Tailwind decays linearly in its second half (35% * 4/5 = 28% -> 178%).
-    s.advance(secs(1.5));
+    s.advance(1.5.s());
     assert_eq!(s.view(wr).move_speed, ms_base.scale_pct(178));
 
     // Scepter Tailwind procs on attack and raises cap with L15R.
-    s.wait_for_effect_end(wr, Ef::TAILWIND, secs(2.0));
+    s.wait_for_effect_end(wr, Ef::TAILWIND, 2.s());
     s.hero(wr).scepter().talent(TalentSlot(3));
     s.expect_no_effect(wr, Ef::TAILWIND);
     s.hero(wr).attack(foe).until_hit().stop();
@@ -261,12 +261,12 @@ fn gale_force_shard_pushes_non_bkb_respects_bkb_roshan_cast_range_and_bounds() {
             .shard(),
         pudge_at(400),
     ]);
-    s.hero(wr).control(foe, ControlKind::Root, secs(5.0));
+    s.hero(wr).control(foe, ControlKind::Root, 5.s());
     let start_pos = s.view(foe).pos;
     s.hero(wr)
         .cast_vector(Ab::GALE_FORCE, start_pos, east(start_pos, 200))
         .until_cast();
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert!(s.view(foe).pos.x > start_pos.x + Fixed::from_int(150));
 
     // BKB prevents Gale Force push; Roshan is also not pushed.
@@ -281,7 +281,7 @@ fn gale_force_shard_pushes_non_bkb_respects_bkb_roshan_cast_range_and_bounds() {
     sb.hero(wrb)
         .cast_vector(Ab::GALE_FORCE, bkb_start, east(bkb_start, 200))
         .until_cast();
-    sb.advance(secs(1.0));
+    sb.advance(1.s());
     assert!(sb.view(foeb).pos.x <= bkb_start.x);
 
     let (rosh, rosh_pos) = sb.find_roshan_in_pit(wrb);
@@ -290,7 +290,7 @@ fn gale_force_shard_pushes_non_bkb_respects_bkb_roshan_cast_range_and_bounds() {
         .refresh_hero(true, true)
         .cast_vector(Ab::GALE_FORCE, rosh_pos, east(rosh_pos, 200))
         .until_cast();
-    sb.advance(secs(1.0));
+    sb.advance(1.s());
     assert!(sb.unit_view(rosh).pos.within(rosh_pos, Fixed::from_int(25)));
 }
 
@@ -303,7 +303,7 @@ fn focusfire_rapid_attacks_cancel_tracks_ult_l25_cd_and_reset_teardown() {
     let dmg = s
         .measure(wr, |s| {
             s.hero(wr).cast_on(Ab::FOCUSFIRE, foe).until_cast();
-            s.advance(secs(0.8));
+            s.advance(0.8.s());
         })
         .damaged(foe)
         .total();
@@ -319,8 +319,8 @@ fn focusfire_rapid_attacks_cancel_tracks_ult_l25_cd_and_reset_teardown() {
     s.hero(wr).refresh_hero(true, true);
     s.hero(foe).set_pools(2, 100);
     s.hero(wr).cast_on(Ab::FOCUSFIRE, foe).until_cast();
-    s.wait_for_death(foe, secs(1.5));
-    assert!(s.view(wr).ability_cooldown_remaining(Ab::FOCUSFIRE) <= secs(14.1));
+    s.wait_for_death(foe, 1.5.s());
+    assert!(s.view(wr).ability_cooldown_remaining(Ab::FOCUSFIRE) <= 14.1.s());
     s.expect_no_effect(wr, Ef::FOCUSFIRE);
 
     s.hero(wr).reset_hero();
@@ -332,8 +332,8 @@ fn windrunner_powershot_slow_weakens_after_pierce_and_on_partial_channel() {
     let (mut s, [wr, a1, a2]) = arena_of([me().level(6).max_abilities(), axe_at(250), axe_at(430)]);
     let (b1, b2, aim) = (s.view(a1).move_speed, s.view(a2).move_speed, s.view(a2).pos);
     s.hero(wr).cast_on(Ab::POWERSHOT, aim).until_cast();
-    s.wait_for_effect(a1, Ef::POWERSHOT_SLOW, secs(2.0));
-    s.wait_for_effect(a2, Ef::POWERSHOT_SLOW, secs(2.0));
+    s.wait_for_effect(a1, Ef::POWERSHOT_SLOW, 2.s());
+    s.wait_for_effect(a2, Ef::POWERSHOT_SLOW, 2.s());
     let (slow1, slow2) = (b1 - s.view(a1).move_speed, b2 - s.view(a2).move_speed);
     assert!(slow1 > slow2 && slow2 > Fixed::ZERO);
 
@@ -342,10 +342,10 @@ fn windrunner_powershot_slow_weakens_after_pierce_and_on_partial_channel() {
         let (base, aim) = (s.view(axe).move_speed, s.view(axe).pos);
         s.hero(wr).cast_on(Ab::POWERSHOT, aim);
         if early {
-            s.advance(ms(500));
+            s.advance(500.ms());
             s.hero(wr).stop();
         }
-        s.wait_for_effect(axe, Ef::POWERSHOT_SLOW, secs(2.0));
+        s.wait_for_effect(axe, Ef::POWERSHOT_SLOW, 2.s());
         base - s.view(axe).move_speed
     };
     let (partial, full) = (measure_ps(true), measure_ps(false));
@@ -377,7 +377,7 @@ fn tailwind_fades_before_its_stack_expires() {
         .until_effect(wr, Ef::TAILWIND);
     let peak = s.view(wr).move_speed;
     assert!(peak > base);
-    s.advance(secs(1.5));
+    s.advance(1.5.s());
     s.expect_effect(wr, Ef::TAILWIND);
     let fading = s.view(wr).move_speed;
     assert!(fading < peak && fading > base);
@@ -402,7 +402,7 @@ fn tailwind_raises_windrangers_movement_cap_even_without_a_stack() {
     s.hero(wr).use_item("item_mask_of_madness");
     s.hero(wr).use_item("item_silver_edge");
     s.hero(axe).use_item("item_boots_of_bearing");
-    s.advance(secs(0.4));
+    s.advance(0.4.s());
     s.expect_no_effect(wr, Ef::TAILWIND);
     assert_eq!(s.view(wr).move_speed.to_int(), 600);
 }
@@ -417,7 +417,7 @@ fn windranger_scepter_tailwind_grants_stacks_attacking_enemy_towers() {
 
     let hp0 = s.unit_view(tower).hp;
     s.hero(wr).attack(tower);
-    s.wait_until(secs(2.0), "Windranger attacks enemy tower", |s| {
+    s.wait_until(2.s(), "Windranger attacks enemy tower", |s| {
         s.unit_view(tower).hp < hp0
     });
     s.expect_effect(wr, Ef::TAILWIND);
@@ -441,17 +441,17 @@ fn windranger_l25_powershot_execute_threshold_reduces_per_unit_pierced() {
                 .collect();
             for cid in creeps {
                 let c = s.unit_handle(wr, cid);
-                s.hero(wr).control(c, ControlKind::Stun, secs(4.0));
+                s.hero(wr).control(c, ControlKind::Stun, 4.s());
             }
         }
-        s.advance(ms(100));
+        s.advance(100.ms());
         s.hero(axe).set_pools(16, 100);
         let axe_pos = s.view(axe).pos;
         s.hero(wr)
             .face_toward(axe_pos)
             .cast_on(Ab::POWERSHOT, axe_pos)
             .until_cast();
-        s.advance(secs(2.0));
+        s.advance(2.s());
         s.is_alive(axe)
     };
     assert!(!run(false), "unpierced L25 Powershot executes Axe");
@@ -473,13 +473,13 @@ fn windrunner_tailwind_grants_on_powershot_release_not_channel_start() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(wr).cast_on(Ab::POWERSHOT, arena_east(600));
     // Mid-channel (0.3s): Tailwind has not triggered yet -> base 285 MS.
-    s.advance(secs(0.3));
+    s.advance(0.3.s());
     s.observe(wr).move_speed.assert_eq(Fixed::from_int(285));
     // After full 1.0s channel completes and arrow fires: Tailwind +35% MS -> 384.75 MS.
-    s.advance(secs(1.1));
+    s.advance(1.1.s());
     s.observe(wr)
         .move_speed
         .assert_eq(Fixed::from_ratio(38475, 100));
@@ -497,9 +497,9 @@ fn windrunner_windrun_does_not_set_phased() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(wr).cast(Ab::WINDRUN);
-    s.advance(secs(0.5));
+    s.advance(0.5.s());
 
     s.observe(wr).phased.assert_false();
 }

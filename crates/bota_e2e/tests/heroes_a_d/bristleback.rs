@@ -5,7 +5,7 @@ use bota_proto::{
     UnitKind, Vec2,
 };
 use bota_testkit::{
-    ARENA_WEST, Seat, SeatHandle, TestServer, arena_east, arena_offset, east, ms, offset, secs,
+    ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, arena_offset, east, offset,
 };
 
 use super::support::{ab_dmg, cast_hits, cast_on_hits, duel, fx, vs_pudge, wait_ab_hits};
@@ -33,7 +33,7 @@ fn viscous_nasal_goo_stacks_armor_slow_linkens_and_cast_range_talent() {
         .refresh_hero(true, true)
         .cast_on(Ab::VISCOUS_NASAL_GOO, foe)
         .until_cast();
-    s.wait_until(secs(1.5), "2nd Nasal Goo", |s| {
+    s.wait_until(1.5.s(), "2nd Nasal Goo", |s| {
         arm0 - s.view(foe).armor.to_int() == 12
     });
 
@@ -51,7 +51,7 @@ fn viscous_nasal_goo_stacks_armor_slow_linkens_and_cast_range_talent() {
         .until_cast();
     assert_eq!(s.view(b).pos, ARENA_WEST);
     s.hero(foe).at(arena_east(350)).hold();
-    s.advance(secs(1.0));
+    s.advance(1.s());
 
     // Linken's Sphere blocks Nasal Goo.
     s.activate_lotus(foe);
@@ -61,7 +61,7 @@ fn viscous_nasal_goo_stacks_armor_slow_linkens_and_cast_range_talent() {
         .refresh_hero(true, true)
         .cast_on(Ab::VISCOUS_NASAL_GOO, foe)
         .until_cast();
-    s.advance(secs(0.8));
+    s.advance(0.8.s());
     s.expect_no_effect(foe, Ef::BRISTLEBACK_VISCOUS_NASAL_GOO);
 }
 
@@ -130,7 +130,7 @@ fn bristleback_passive_rear_side_reduction_and_auto_quill_release() {
 
     // Front hit -> full 230 Pure.
     s.hero(b).move_to(east(mid, 100));
-    s.advance(ms(250));
+    s.advance(250.ms());
     s.hero(b).hold().at(mid);
     assert_eq!(cast_on_hits(&mut s, bane, Ab::BRAIN_SAP, b, b), [230]);
 
@@ -140,7 +140,7 @@ fn bristleback_passive_rear_side_reduction_and_auto_quill_release() {
         .refresh_hero(true, true)
         .hold();
     s.hero(b).move_to(east(mid, -600));
-    s.advance(ms(500));
+    s.advance(500.ms());
     let bp = s.view(b).pos;
     assert!(bp.x < mid.x);
     s.hero(bane).at(east(bp, 250)).hold();
@@ -170,13 +170,13 @@ fn bristleback_passive_rear_side_reduction_and_auto_quill_release() {
     s.hero(b)
         .set_pools(100, 100)
         .at(offset(tpos, -260, -260))
-        .control(b, ControlKind::Disarm, secs(30.0));
+        .control(b, ControlKind::Disarm, 30.s());
     s.hero(b).move_to(offset(tpos, -200, -200));
-    s.advance(ms(250));
+    s.advance(250.ms());
     s.hero(b).hold();
     let tower_hit = |s: &mut TestServer| {
         let m = s.checkpoint();
-        s.wait_until(secs(3.0), "tower hits BB", |s| {
+        s.wait_until(3.s(), "tower hits BB", |s| {
             s.events_for(b)
                 .since(m)
                 .damaged(b)
@@ -191,14 +191,14 @@ fn bristleback_passive_rear_side_reduction_and_auto_quill_release() {
     };
     let tf = tower_hit(&mut s);
     s.hero(b).move_to(offset(tpos, -900, -900));
-    s.advance(ms(450));
+    s.advance(450.ms());
     let tr = tower_hit(&mut s);
     assert!(tr * 10 <= tf * 7, "front={tf}, rear={tr}");
 
     // Break disables rear reduction (back to 230).
     s.hero(b).at(mid).set_pools(100, 100);
     s.hero(b).move_to(east(mid, -300));
-    s.advance(ms(500));
+    s.advance(500.ms());
     s.hero(b).hold();
     let bbp = s.view(b).pos;
     s.apply_silver_edge_break(b);
@@ -227,7 +227,7 @@ fn bristleback_scepter_barrage_and_shard_hairball() {
         .cast_on(Ab::BRISTLEBACK, fpos)
         .until_cast();
     s.expect_effect(b, Ef::BRISTLEBACK_ACTIVE);
-    wait_ab_hits(&mut s, b, m1, foe, Ab::QUILL_SPRAY, secs(3.0));
+    wait_ab_hits(&mut s, b, m1, foe, Ab::QUILL_SPRAY, 3.s());
 
     // Shard Hairball applies Nasal Goo + Quill Spray.
     s.hero(b)
@@ -264,7 +264,7 @@ fn warpath_stacks_on_casts_and_prickly_amps_rear_damage_and_debuffs() {
     s.unit(creep).hold();
 
     s.hero(b).move_to(arena_east(40));
-    s.advance(ms(150));
+    s.advance(150.ms());
     s.hero(b).hold().at(ARENA_WEST);
     let (dmg0, mf) = (s.view(b).attack_damage, s.checkpoint());
     s.hero(b).cast(Ab::QUILL_SPRAY).until_cast();
@@ -289,7 +289,7 @@ fn warpath_stacks_on_casts_and_prickly_amps_rear_damage_and_debuffs() {
     let c2 = s2.spawn_demo_melee_creep(b2, Team::Dire, east(mid, 1200));
     s2.unit(c2).hold();
     s2.hero(b2).move_to(east(mid, -600));
-    s2.advance(ms(500));
+    s2.advance(500.ms());
     let bp = s2.view(b2).pos;
     assert!(bp.x < mid.x);
     s2.hero(f2).at(east(bp, 250)).hold();
@@ -302,7 +302,7 @@ fn warpath_stacks_on_casts_and_prickly_amps_rear_damage_and_debuffs() {
         s2.view(f2)
             .effect_duration(Ef::BRISTLEBACK_QUILL_SPRAY)
             .unwrap()
-            > secs(14.0)
+            > 14.s()
     );
     s2.hero(b2).reset_hero();
 }
@@ -332,7 +332,7 @@ fn bristleback_existing_warpath_stack_damage_survives_break() {
     s.hero(viper).level(6).learn(Ab::VIPER_STRIKE, 1);
     let dmg0 = s.view(b).attack_damage;
     s.hero(b).cast(Ab::QUILL_SPRAY).until_cast();
-    s.wait_until(secs(1.0), "Warpath +12", |s| {
+    s.wait_until(1.s(), "Warpath +12", |s| {
         s.view(b).attack_damage == dmg0 + 12
     });
     s.hero(viper).cast_on(Ab::VIPER_STRIKE, b).until_cast();
@@ -351,7 +351,7 @@ fn bristleback_quill_spray_autocast_fires_automatically() {
     );
     s.hero(b).toggle_auto(Ab::QUILL_SPRAY);
     s.wait_effect(axe, Ef::BRISTLEBACK_QUILL_SPRAY);
-    assert!(s.view(b).ability_cooldown_remaining(Ab::QUILL_SPRAY) > secs(0.0));
+    assert!(s.view(b).ability_cooldown_remaining(Ab::QUILL_SPRAY) > 0.s());
 }
 
 #[test]
@@ -372,14 +372,14 @@ fn bristleback_excess_rear_damage_releases_multiple_quills_and_warpath_stacks() 
     ])
     .build();
     s.hero(b).move_to(east(p0, -300));
-    s.advance(ms(600));
+    s.advance(600.ms());
     s.hero(b).hold();
     let bp = s.view(b).pos;
     assert!(bp.x < p0.x);
-    s.hero(sven).at(east(bp, 110)).stun(b, secs(1.2));
+    s.hero(sven).at(east(bp, 110)).stun(b, 1.2.s());
     let hit = s.hero(sven).attack(b).until_hit_on(b).amounts_on(b)[0];
     s.hero(sven).stop();
-    s.advance(secs(0.85));
+    s.advance(0.85.s());
     assert!(hit >= 550, "hit={hit}");
     let exp = (hit / 200) as u32;
     assert_eq!(

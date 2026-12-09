@@ -25,8 +25,8 @@ use bota_replay::meta::{self, MetaRecord, stat};
 use bota_replay::project::{TeamProjector, project_view_for_team};
 use bota_replay::reader::meta_of_replay;
 use bota_testkit::{
-    ARENA_WEST, Checkpoint, Seat, SeatHandle, SeatedBuilder, TestServer, arena_east, item, ms,
-    neutral_tier_of, offset, secs,
+    ARENA_WEST, Checkpoint, DurationExt, Seat, SeatHandle, SeatedBuilder, TestServer, arena_east,
+    item, neutral_tier_of, offset,
 };
 
 const OPEN_MID: Vec2 = Vec2::from_ints(8400, 8400);
@@ -108,7 +108,7 @@ fn assert_published_flight(
     let aim = s.view(axe).pos;
     s.hero(caster).cast_on(ability, aim);
     let live = s.observe_until_within(
-        secs(2.5),
+        2.5.s(),
         "projectile in flight before impact",
         |s| has_ability_projectile(&s.view_of(caster), ability),
         |s| arrived(s, axe),
@@ -157,7 +157,7 @@ fn dead_hero_client_legality_matches_wire_for_empty_sell_unlearnable_and_living_
         s.hero(axe).buy(ItemId::CIRCLET);
     }
     s.unit(courier).move_item(ItemSlot(BAG_SLOTS), ItemSlot(0));
-    s.wait_until(secs(1.0), "courier holds Circlet", |s| {
+    s.wait_until(1.s(), "courier holds Circlet", |s| {
         s.unit_view(courier).has_item(ItemId::CIRCLET)
     });
     assert_eq!(
@@ -199,7 +199,7 @@ fn shop_availability_rejects_duplicate_shard_and_prioritizes_placement_before_ou
     }
     let fountain_pos = s.view(axe).pos;
     s.hero(axe).drop_item(ItemId::OBSERVER_WARD, fountain_pos);
-    s.wait_for_item_gone(axe, ItemId::OBSERVER_WARD, secs(1.0));
+    s.wait_for_item_gone(axe, ItemId::OBSERVER_WARD, 1.s());
     let courier = s.courier_unit(axe);
     s.hero(axe).at(ARENA_WEST);
     s.unit(courier).at(ARENA_WEST);
@@ -331,7 +331,7 @@ fn ui_channel_stop_preserves_held_order_on_ignores_channel_mango() {
     assert_eq!(sent.borrow().len(), 1, "Mango sends during channel");
 
     s.hero(cm).stop();
-    s.wait_for_channel_end(cm, secs(1.0));
+    s.wait_for_channel_end(cm, 1.s());
     s.push_snapshot_to_app(cm, &mut app);
     let orders = sent_orders(&sent);
     assert!(orders.contains(&move_ord), "sent={orders:?}");
@@ -499,7 +499,7 @@ fn bot_actions_tracks_queued_ability_without_false_completion() {
     assert_eq!(actions.update(s.session(sf)), Some(queued.order));
     assert_eq!(actions.current_type(), BotActionType::UseAbility);
 
-    s.advance(ms(50));
+    s.advance(50.ms());
     assert!(
         s.view(sf)
             .cast
@@ -544,7 +544,7 @@ fn fogged_watcher_does_not_leak_lamp_modifiers_in_live_stateless_and_replay_team
         .build();
 
     s.start_game();
-    s.advance(secs(1.0));
+    s.advance(1.s());
     let dire_pos = s.view(dire).pos;
     let mut watchers: Vec<_> = s
         .full_view()
@@ -563,7 +563,7 @@ fn fogged_watcher_does_not_leak_lamp_modifiers_in_live_stateless_and_replay_team
     s.hero(rad).order(Order::Move {
         target: Target::Unit(w1_rad_id),
     });
-    s.wait_until(secs(4.0), "Radiant captures Watcher w1", |s| {
+    s.wait_until(4.s(), "Radiant captures Watcher w1", |s| {
         s.full_view()
             .unit(w1_id)
             .is_some_and(|w| w.lit_for == Some(Team::Radiant))
@@ -642,7 +642,7 @@ fn team_replay_preserves_fogged_killer_bounty_and_roshan_courier_kill() {
             .units()
             .all(|u| !(u.team == Team::Radiant && u.kind == Uk::Courier))
     );
-    sr.wait_until(secs(6.5), "Roshan kills courier", |s| {
+    sr.wait_until(6.5.s(), "Roshan kills courier", |s| {
         s.player(lich).courier_respawn_left.is_some()
     });
     let (l_rosh, r_rosh) = find_live_and_replay(&mut sr, dire, cp, Team::Dire, |ev| {
@@ -660,7 +660,7 @@ fn team_replay_preserves_visible_ground_item_attack_target() {
     ])
     .build();
     s.hero(axe).drop_item(blades, Target::None);
-    let ground_id = s.wait_for_loot(luna, blades, secs(1.0));
+    let ground_id = s.wait_for_loot(luna, blades, 1.s());
     let mark = s.checkpoint();
     s.hero(luna).attack(ground_id).until_launched();
     let launch_time = s
@@ -703,7 +703,7 @@ fn replay_metadata_counts_hero_damage_on_minute_boundary() {
     s.hero(tiny).refresh_hero(true, true);
     s.hero(axe).refresh_hero(true, true);
     s.set_game_time(59);
-    let target_wait = secs(1.0).saturating_sub(lead);
+    let target_wait = 1.s().saturating_sub(lead);
     if !target_wait.is_zero() {
         s.advance(target_wait);
     }
@@ -712,7 +712,7 @@ fn replay_metadata_counts_hero_damage_on_minute_boundary() {
         .use_item_on(ItemId::DAGON, axe)
         .until_hit_on(axe)
         .amounts_on(axe)[0];
-    s.advance(ms(400));
+    s.advance(400.ms());
     assert_eq!(s.clock_secs(), 60, "second Dagon landed at 1:00");
 
     let meta_bytes = meta_of_replay(Cursor::new(s.replay_bytes())).expect("meta");
@@ -757,7 +757,7 @@ fn travelling_spell_projectiles_are_published_in_snapshots_and_replay() {
             s.hero(c).cast_on(ab, aim);
         }
         let live = s.observe_until_within(
-            secs(2.5),
+            2.5.s(),
             "projectile in flight until damage",
             |s| has_ability_projectile(&s.view_of(c), ab),
             |s| {
@@ -794,7 +794,7 @@ fn enemy_fog_withholds_ground_aimed_flights_live_and_in_the_replay() {
         ])
         .build();
         s.hero(c).cast_on(ab, arena_east(600));
-        s.advance(secs(0.5));
+        s.advance(0.5.s());
         assert!(s.history(c).iter().any(|v| has_ability_projectile(v, ab)));
         assert!(!s.history(foe).iter().any(|v| has_ability_projectile(v, ab)));
         assert!(
@@ -838,7 +838,7 @@ fn team_replay_learns_a_felled_rooted_tree_from_a_visible_covered_cell() {
     ])
     .build();
     s.hero(sven).use_item_on("item_tango", at).until_cast();
-    s.wait_until(secs(1.0), "Sven fells tree", |s| {
+    s.wait_until(1.s(), "Sven fells tree", |s| {
         !s.view_of(sven).felled_trees.is_empty()
     });
     let tree_idx = s.view_of(sven).felled_trees[0];
@@ -859,20 +859,20 @@ fn replay_team_projector_matches_live_ground_zone_ordering() {
         s.hero(rad).cast_on(Ab::ACID_SPRAY, arena_east(100));
         s.advance(delay);
         s.hero(dire).cast_on(Ab::ACID_SPRAY, arena_east(300));
-        s.advance(secs(1.0).saturating_sub(delay));
+        s.advance(1.s().saturating_sub(delay));
         assert_eq!(s.view_of(rad).ground_zones.len(), 2);
         let live = s.view_of(rad).ground_zones.clone();
         s.assert_replay_view_matches_at_current(Team::Radiant, |v| v.ground_zones.clone());
         live
     };
-    assert_eq!(run(ms(170)), run(ms(340)));
+    assert_eq!(run(170.ms()), run(340.ms()));
 }
 
 #[test]
 fn replay_team_projector_preserves_orders_recorded_before_same_tick_snapshot() {
     let (mut s, [_, _]) =
         replay_arena([Seat::rad(HeroId::AXE), Seat::dire(HeroId::SVEN).east(250)]).build();
-    s.advance(ms(50));
+    s.advance(50.ms());
     let records = s.replay_records();
     let start_info = records
         .iter()
@@ -955,7 +955,7 @@ fn replay_planted_trees_preserve_live_sighting_order() {
         s.hero(axe)
             .use_item_on("item_branches", offset(OPEN_MID, dx, 0))
             .until_cast();
-        s.wait_until(secs(1.0), "tree planted", |s| {
+        s.wait_until(1.s(), "tree planted", |s| {
             s.view_of(axe).planted_trees.len() == count
         });
     }
@@ -973,7 +973,7 @@ fn replay_disguised_illusion_matches_live_attack_action_phase() {
             .items([ItemId::MANTA, item("item_mask_of_madness")]),
     ])
     .build();
-    s.hero(axe).root_self(secs(15.0));
+    s.hero(axe).root_self(15.s());
     let illus = s.spawn_manta_illusions(drow);
     s.hero(drow)
         .use_item("item_mask_of_madness")
@@ -984,7 +984,7 @@ fn replay_disguised_illusion_matches_live_attack_action_phase() {
     }
     let mark = s.checkpoint();
     let saw_phase = s.observe_until_within(
-        secs(2.0),
+        2.s(),
         "disguised illusion attack action_phase",
         |s| {
             s.view_of(axe)
@@ -1006,7 +1006,7 @@ fn replay_events_preserve_dead_caster_source_and_inflictor_on_lingering_dot() {
             .learn(Ab::VENOMOUS_GALE, 1),
     ])
     .build();
-    s.hero(axe).root_self(secs(15.0));
+    s.hero(axe).root_self(15.s());
     s.hero(veno)
         .cast_on(Ab::VENOMOUS_GALE, ARENA_WEST)
         .until_effect(axe, Ef::VENOMANCER_VENOMOUS_GALE);
@@ -1024,7 +1024,7 @@ fn replay_events_preserve_dead_caster_source_and_inflictor_on_lingering_dot() {
             }
         )
     };
-    let live = s.wait_event_within(axe, mark, secs(3.5), "lingering Gale DoT", is_gale);
+    let live = s.wait_event_within(axe, mark, 3.5.s(), "lingering Gale DoT", is_gale);
     let EventKind::Damaged { amount: amt, .. } = live.kind else {
         unreachable!()
     };
@@ -1054,13 +1054,13 @@ fn live_and_replay_team_views_agree_on_ground_zones_lit_by_essence_distiller_bot
     s.hero(lina)
         .use_item_on("item_essence_distiller", spot)
         .until_cast();
-    s.advance(ms(150));
+    s.advance(150.ms());
     s.hero(lina).at(Vec2::from_ints(2000, 2000));
     s.hero(alch)
         .at(offset(spot, 800, 0))
         .cast_on(Ab::ACID_SPRAY, spot)
         .until_cast();
-    s.wait_until(secs(2.0), "Radiant sees Dire Acid Spray", |s| {
+    s.wait_until(2.s(), "Radiant sees Dire Acid Spray", |s| {
         s.ground_zone_count(lina, Ab::ACID_SPRAY) > 0
     });
     s.assert_replay_view_matches_at_current(Team::Radiant, |v| {
@@ -1078,7 +1078,7 @@ fn replay_team_projector_leaks_scepter_max_level_and_diverges_from_live_view() {
     s.hero(inv)
         .scepter()
         .choose_upgrade(UpgradeKind::Scepter, 1);
-    s.wait_until(secs(1.0), "Quas max_level becomes 9", |s| {
+    s.wait_until(1.s(), "Quas max_level becomes 9", |s| {
         s.view(inv).ability(Ab::QUAS).max_level == 9
     });
     assert_eq!(s.seen_hero(sven, inv).ability(Ab::QUAS).max_level, 8);
@@ -1131,7 +1131,7 @@ fn replay_tree_felled_visibility_matches_live_for_fogged_own_cut() {
         .until_cast();
     let mark = s.checkpoint();
     s.hero(lina).at(Vec2::from_ints(2000, 2000)).hold();
-    s.advance(secs(1.0));
+    s.advance(1.s());
 
     let (live, replay) = find_live_and_replay(&mut s, lina, mark, Team::Radiant, |ev| {
         matches!(ev, EventKind::TreeFelled { at, .. } if at.within(tree, Fixed::from_int(300)))
@@ -1176,7 +1176,7 @@ fn replay_team_projector_preserves_team_ping_on_visible_dropped_loot() {
     ])
     .build();
     s.hero(rad).drop_item("item_branches", arena_east(50));
-    let loot_id = s.wait_for_loot(rad, "item_branches", secs(1.0));
+    let loot_id = s.wait_for_loot(rad, "item_branches", 1.s());
     let line = Line {
         to: Audience::Team,
         body: Body::Ping(Ping {
@@ -1210,7 +1210,7 @@ fn replay_parity_tb_public_conjure_image_single_level_up() {
     ])
     .build();
     s.hero(tb).cast(Ab::CONJURE_IMAGE).until_cast();
-    s.wait_until(secs(1.0), "Conjure Image spawns", |s| {
+    s.wait_until(1.s(), "Conjure Image spawns", |s| {
         s.view(tb).allied_illusions_of(HeroId::TERRORBLADE).count() >= 1
     });
     let (m0, t_lvl) = (s.checkpoint(), s.game_time());

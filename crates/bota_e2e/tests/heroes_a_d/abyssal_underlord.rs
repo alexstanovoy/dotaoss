@@ -6,7 +6,7 @@ use bota_proto::{
     UnitKind, Vec2,
 };
 use bota_testkit::{
-    ARENA_WEST, Seat, SeatHandle, TestServer, arena_east, dist_units, east, ms, offset, secs,
+    ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, dist_units, east, offset,
 };
 
 use super::support::{ab_hits, duel, fx, pduel, vs_pudge, wait_ab_hits};
@@ -45,7 +45,7 @@ fn underlord_spawn_stats_and_raid_boss_innate() {
         .at(ARENA_WEST)
         .refresh()
         .item(ItemId::TOWN_PORTAL_SCROLL)
-        .break_passives(secs(6.0))
+        .break_passives(6.s())
         .use_item_on(ItemId::TOWN_PORTAL_SCROLL, tpos);
     s.wait_within(u, tpos, 600);
     s.expect_no_effect(u, Ef::RAID_BOSS_BUFF);
@@ -79,7 +79,7 @@ fn shard_firestorm_waves_and_burn_keep_separate_clocks_through_real_bkb() {
 
     let m = s.checkpoint();
     s.hero(u).cast_on(Ab::FIRESTORM, u);
-    s.advance(secs(2.03));
+    s.advance(2.03.s());
     let imp = ab_hits(&s, u, m, foe, Ab::FIRESTORM);
     assert!(imp.len() == 5 && imp[0] == wave, "{imp:?}");
     assert_eq!(
@@ -130,9 +130,9 @@ fn dark_portal_requires_interaction_and_pits_only_the_far_end() {
     let (dest, start, m) = (arena_east(2000), s.view(u).pos, s.checkpoint());
     s.hero(u).cast_on(Ab::DARK_PORTAL, dest).until_cast();
     let cd = s.view(u).ability_cooldown_remaining(Ab::DARK_PORTAL);
-    assert!(cd > secs(74.0) && cd <= secs(75.0));
+    assert!(cd > 74.s() && cd <= 75.s());
     s.hero(u).stop();
-    let hits = wait_ab_hits(&mut s, u, m, foe, Ab::DARK_PORTAL, secs(2.0));
+    let hits = wait_ab_hits(&mut s, u, m, foe, Ab::DARK_PORTAL, 2.s());
     let exp = (160 * (10_000 - s.view(foe).magic_resist_bp()) + 9_999) / 10_000;
     assert_eq!(
         (hits, s.view(u).pos, s.view(u).channel.is_none()),
@@ -146,7 +146,7 @@ fn dark_portal_requires_interaction_and_pits_only_the_far_end() {
     s.hero(u).order(Order::Move {
         target: Target::Unit(gate.id()),
     });
-    s.wait_until(secs(0.5), "channeling portal", |s| {
+    s.wait_until(0.5.s(), "channeling portal", |s| {
         s.view(u).channel.is_some()
     });
     s.hero(u).stop();
@@ -263,7 +263,7 @@ fn pit_of_malice_dormant_root_resumes_after_avatar() {
     s.expect_no_status(foe, StatusFlags::ROOTED);
 
     let (mut s2, [u2, f2]) = ul(400, 15, &[(Ab::PIT_OF_MALICE, 4)]);
-    s2.hero(f2).spell_immune(ms(850));
+    s2.hero(f2).spell_immune(850.ms());
     let p2 = s2.view(f2).pos;
     s2.hero(u2)
         .cast_on(Ab::PIT_OF_MALICE, p2)
@@ -321,7 +321,7 @@ fn underlord_shard_firestorm_reduces_burn_duration_and_interval() {
         .until_effect(axe, Ef::FIRESTORM_BURN);
     assert_eq!(
         s.view(axe).effect_duration(Ef::FIRESTORM_BURN),
-        Some(secs(1.5))
+        Some(1.5.s())
     );
 }
 
@@ -360,7 +360,7 @@ fn underlord_atrophy_aura_grants_hero_damage_when_spirit_bear_dies() {
         &[(Ab::ATROPHY_AURA, 1)],
     );
     s.hero(ld)
-        .disarm_self(secs(10.0))
+        .disarm_self(10.s())
         .cast(Ab::SPIRIT_BEAR)
         .until_cast();
     let bear = s.wait_spawn(u, "Spirit Bear", |x| x.kind == UnitKind::CreepHero);
@@ -386,7 +386,7 @@ fn abyssal_underlord_death_does_not_destroy_active_firestorm_or_pit() {
 
     let m2 = s.checkpoint();
     s.hero(u).suicide();
-    s.advance(secs(2.5));
+    s.advance(2.5.s());
     let w2: Vec<_> = ab_hits(&s, axe, m2, axe, Ab::FIRESTORM)
         .into_iter()
         .filter(|&a| a > 50)

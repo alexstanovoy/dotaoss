@@ -6,8 +6,8 @@ use bota_proto::{
     Fixed, HeroId, ItemId, SlotId, StatusFlags, TalentSlot, Team, UnitKind, Vec2,
 };
 use bota_testkit::{
-    ARENA_WEST, ScenarioBuilder, Seat, SeatHandle, SeatSpec, TestServer, arena_east, arena_offset,
-    east, ms, offset, secs,
+    ARENA_WEST, DurationExt, ScenarioBuilder, Seat, SeatHandle, SeatSpec, TestServer, arena_east,
+    arena_offset, east, offset,
 };
 
 fn ench_duel(lvl: u8, skills: &[(Ab, u8)], foe: HeroId, dx: i32) -> (TestServer, [SeatHandle; 2]) {
@@ -49,12 +49,12 @@ fn aggro_wild_kobold(s: &mut TestServer, ench: SeatHandle, foe: SeatHandle) -> (
     let (neutral, camp_pos) = s.spawn_camp_neutral(ench, NeutralKind::Kobold);
     s.hero(ench)
         .at(camp_pos + Vec2::from_ints(450, 0))
-        .disarm_self(secs(30.0));
+        .disarm_self(30.s());
     s.hero(foe).at(camp_pos + Vec2::from_ints(110, 0));
     let mark = s.checkpoint();
     s.hero(foe).attack(neutral).until_hit();
-    s.hero(foe).stop().disarm_self(secs(30.0));
-    s.wait_until(secs(3.0), "wild camp neutral hits foe", |s| {
+    s.hero(foe).stop().disarm_self(30.s());
+    s.wait_until(3.s(), "wild camp neutral hits foe", |s| {
         s.events_for(foe).since(mark).damaged(foe).by_attack().any()
     });
     s.events_for(foe)
@@ -104,10 +104,10 @@ fn enchantress_spawn_stats_and_rabblerouser_innate() {
     s.hero(sd).level(10);
     let (attacker_id, amped) = aggro_wild_kobold(&mut s, ench, sd);
 
-    s.hero(ench).break_passives(secs(6.0));
+    s.hero(ench).break_passives(6.s());
     s.expect_status(ench, StatusFlags::BROKEN);
     let mark2 = s.checkpoint();
-    s.wait_until(secs(3.0), "same wild neutral hits under Break", |s| {
+    s.wait_until(3.s(), "same wild neutral hits under Break", |s| {
         s.events_for(sd)
             .since(mark2)
             .damaged(sd)
@@ -143,16 +143,16 @@ fn manual_impetus_winds_up_and_pays_on_release_even_when_the_attack_misses() {
     // Canceling windup spends zero mana and zero cooldown.
     let mana0 = s.view(ench).mana;
     s.hero(ench).cast_on(Ab::IMPETUS, wr);
-    s.advance(ms(100));
+    s.advance(100.ms());
     s.hero(ench).stop();
-    s.advance(ms(500));
+    s.advance(500.ms());
     assert_eq!(s.view(ench).mana, mana0);
     assert!(s.view(ench).ability_ready(Ab::IMPETUS));
 
     // Completing release against 100% evasion misses (0 Impetus damage) yet spends mana and cooldown.
     let mark = s.checkpoint();
     s.hero(ench).cast_on(Ab::IMPETUS, wr).until_cast();
-    s.wait_until(secs(1.5), "Impetus misses against Windrun", |s| {
+    s.wait_until(1.5.s(), "Impetus misses against Windrun", |s| {
         s.events_for(ench).since(mark).misses().any()
     });
     assert_eq!(s.ability_damage_since(ench, mark, Ab::IMPETUS, wr), 0);
@@ -166,7 +166,7 @@ fn impetus_doubles_only_against_illusions() {
 
     // Regular creep at 500u takes 20% * 500 = 100 Pure Impetus damage.
     let creep = s.spawn_demo_melee_creep(ench, Team::Dire, arena_east(500));
-    s.unit(creep).stop().disarm_self(secs(10.0));
+    s.unit(creep).stop().disarm_self(10.s());
     let dmg_creep = s
         .measure(ench, |s| {
             s.hero(ench).cast_on(Ab::IMPETUS, creep).until_hit();
@@ -180,9 +180,9 @@ fn impetus_doubles_only_against_illusions() {
     // Manta illusion at 500u takes 2x = 200 Pure base * 3 (Manta melee 300% incoming) = 600.
     let illu = s.spawn_manta_illusions(foe)[0];
     s.unit(illu)
-        .root_self(secs(10.0))
+        .root_self(10.s())
         .at(arena_east(500))
-        .disarm_self(secs(10.0));
+        .disarm_self(10.s());
     s.hero(foe).at(arena_east(1200));
     let seen_illu = s.require_unit(ench, |u| {
         u.team == Team::Dire
@@ -248,8 +248,8 @@ fn enchant_creep_domination_bonus_stats_and_scepter_cap() {
     let (mut s, [ench, _]) = ench_duel(7, &[(Ab::ENCHANT, 4)], HeroId::PUDGE, 900);
     let c1 = s.spawn_demo_melee_creep(ench, Team::Dire, arena_east(200));
     let c2 = s.spawn_demo_melee_creep(ench, Team::Dire, arena_east(250));
-    s.unit(c1).disarm_self(secs(20.0));
-    s.unit(c2).disarm_self(secs(20.0));
+    s.unit(c1).disarm_self(20.s());
+    s.unit(c2).disarm_self(20.s());
     let (hp0, dmg0) = (s.unit_view(c1).max_hp, s.unit_view(c1).attack_damage);
 
     s.hero(ench).cast_on(Ab::ENCHANT, c1).until_cast();
@@ -265,7 +265,7 @@ fn enchant_creep_domination_bonus_stats_and_scepter_cap() {
     assert!(s.try_unit_view(c1).is_none() && s.try_unit_view(c2).is_some());
     s.hero(ench).scepter().refresh();
     let c3 = s.spawn_demo_melee_creep(ench, Team::Dire, arena_east(300));
-    s.unit(c3).disarm_self(secs(20.0));
+    s.unit(c3).disarm_self(20.s());
     s.hero(ench).cast_on(Ab::ENCHANT, c3).until_cast();
     assert!(s.try_unit_view(c2).is_some() && s.try_unit_view(c3).is_some());
 }
@@ -279,7 +279,7 @@ fn natures_attendants_heals_damaged_allies_and_talents() {
         .cast(Ab::NATURES_ATTENDANTS)
         .until_effect(ench, Ef::NATURES_ATTENDANTS);
     assert_eq!(s.view(ench).move_speed, ms0 + Fixed::from_int(30));
-    s.advance(secs(2.1));
+    s.advance(2.1.s());
     assert!(s.view(ench).hp > hp0 + 200);
 }
 
@@ -288,12 +288,12 @@ fn edda_rank_five_impetus_deals_twenty_two_and_a_half_percent_of_distance() {
     let (mut s, [ww, foe]) = edda_wyvern(Ab::IMPETUS);
     let origin = Vec2::from_ints(7200, 7200);
     s.hero(ww)
-        .root_self(secs(10.0))
+        .root_self(10.s())
         .at(origin)
         .consume_edda(Ab::IMPETUS);
     s.hero(foe)
-        .root_self(secs(10.0))
-        .disarm_self(secs(10.0))
+        .root_self(10.s())
+        .disarm_self(10.s())
         .at(origin + Vec2::from_ints(400, 0));
     let dmg = s
         .measure(ww, |s| {
@@ -314,7 +314,7 @@ fn edda_rank_five_natures_attendants_heals_nine_hp_per_wisp_each_pulse() {
     let healed = s
         .measure(ww, |s| {
             s.hero(ww).cast(Ab::NATURES_ATTENDANTS).until_cast();
-            s.advance(secs(0.6));
+            s.advance(0.6.s());
         })
         .heals()
         .by(Ab::NATURES_ATTENDANTS)
@@ -329,7 +329,7 @@ fn natures_attendants_rank_two_heals_on_all_eighteen_pulses() {
     let healed = s
         .measure(ench, |s| {
             s.hero(ench).cast(Ab::NATURES_ATTENDANTS).until_cast();
-            s.advance(secs(10.5));
+            s.advance(10.5.s());
         })
         .heals()
         .by(Ab::NATURES_ATTENDANTS)
@@ -355,7 +355,7 @@ fn sproink_moves_exactly_five_hundred_units_and_can_be_interrupted_by_banish() {
 
     let start = s.view(ench).pos;
     s.hero(ench).cast(Ab::BUNNY_HOP).until_cast();
-    s.advance(secs(0.5));
+    s.advance(0.5.s());
     let end = s.view(ench).pos;
     let dsq = (end - start).length_squared();
     assert!(
@@ -371,9 +371,9 @@ fn sproink_moves_exactly_five_hundred_units_and_can_be_interrupted_by_banish() {
         .at(arena_east(250))
         .face_toward(ench)
         .cast_on(Ab::DISRUPTION, ench);
-    s.advance(ms(150));
+    s.advance(150.ms());
     s.hero(ench).cast(Ab::BUNNY_HOP).until_cast();
-    s.advance(secs(3.2));
+    s.advance(3.2.s());
     assert!(s.view(ench).pos.x > ARENA_WEST.x - Fixed::from_int(420));
 }
 
@@ -387,7 +387,7 @@ fn sproink_attacks_without_bonus_damage_when_impetus_is_unlearned_or_absent() {
         }
         let mark = s.checkpoint();
         s.hero(ench).cast(Ab::BUNNY_HOP).until_cast();
-        s.advance(secs(1.2));
+        s.advance(1.2.s());
         assert!(s.attack_damage_since(ench, mark, foe) > 0);
         assert_eq!(
             s.ability_damage_since(ench, mark, Ab::IMPETUS, foe) > 0,
@@ -428,7 +428,7 @@ fn untouchable_pierces_bkb_and_respects_break() {
         Seat::dire(HeroId::SHADOW_DEMON).east(140).level(6),
     ])
     .build();
-    s.hero(sd).spell_immune(secs(10.0));
+    s.hero(sd).spell_immune(10.s());
     let as_before = s.view(sd).attack_speed;
 
     s.hero(sd).attack(ench);
@@ -438,7 +438,7 @@ fn untouchable_pierces_bkb_and_respects_break() {
     // Break disables Untouchable.
     s.hero(sd).stop();
     s.wait_effect_end(sd, Ef::UNTOUCHABLE_SLOW);
-    s.hero(ench).break_passives(secs(5.0));
+    s.hero(ench).break_passives(5.s());
     s.expect_status(ench, StatusFlags::BROKEN);
     s.hero(sd).attack(ench).until_hit();
     s.expect_no_effect(sd, Ef::UNTOUCHABLE_SLOW);
@@ -515,19 +515,19 @@ fn little_friends_creeps_hit_their_own_hero_and_release_the_order_on_expiry() {
         HeroId::PUDGE,
         400,
     );
-    s.hero(ench).scepter().disarm_self(secs(20.0));
+    s.hero(ench).scepter().disarm_self(20.s());
     let creep = s.spawn_demo_melee_creep(ench, Team::Dire, arena_offset(340, 30));
 
     let mark = s.checkpoint();
     s.hero(ench).cast_on(Ab::LITTLE_FRIENDS, foe).until_cast();
-    s.wait_until(secs(2.0), "enemy creep hits its own hero", |s| {
+    s.wait_until(2.s(), "enemy creep hits its own hero", |s| {
         s.events_for(ench)
             .since(mark)
             .damaged(foe)
             .by_source(creep.id())
             .any()
     });
-    s.wait_for_effect_end(creep, Ef::LITTLE_FRIENDS, secs(7.0));
+    s.wait_for_effect_end(creep, Ef::LITTLE_FRIENDS, 7.s());
 }
 
 #[test]
@@ -573,7 +573,7 @@ fn rabblerouser_excludes_enemy_dominated_neutrals() {
     s.hero(sd)
         .use_item_on(ItemId::HELM_OF_THE_DOMINATOR, neutral)
         .until_cast();
-    s.wait_until(secs(1.0), "sd dominates neutral", |s| {
+    s.wait_until(1.s(), "sd dominates neutral", |s| {
         s.unit_view(neutral).team == Team::Dire
     });
 
@@ -587,7 +587,7 @@ fn rabblerouser_excludes_enemy_dominated_neutrals() {
         .amounts()[0]
     };
     let dmg_unbroken = hit(&mut s);
-    s.hero(ench).break_passives(secs(5.0));
+    s.hero(ench).break_passives(5.s());
     s.expect_status(ench, StatusFlags::BROKEN);
     let dmg_broken = hit(&mut s);
     assert!(
@@ -602,14 +602,14 @@ fn enchant_rejects_overlevel_and_immune_creeps_before_spell_block() {
     // Satyr Hellcaller is level 6 (> rank-1 cap 4).
     let satyr = s.spawn_demo_neutral_at(ench, NeutralKind::SatyrHellcaller, arena_east(350));
     let _ = s.hero(ench).try_cast_on(Ab::ENCHANT, satyr);
-    s.advance(ms(500));
+    s.advance(500.ms());
     assert_ne!(s.unit_view(satyr).team, Team::Radiant);
 
     // At rank 4, Spell Immunity still refuses Enchant without spending cooldown.
     s.hero(ench).skills(&[(Ab::ENCHANT, 3)]);
-    s.unit(satyr).spell_immune(secs(2.0));
+    s.unit(satyr).spell_immune(2.s());
     let _ = s.hero(ench).try_cast_on(Ab::ENCHANT, satyr);
-    s.advance(ms(500));
+    s.advance(500.ms());
     assert_ne!(s.unit_view(satyr).team, Team::Radiant);
     assert!(s.view(ench).ability_ready(Ab::ENCHANT));
 
@@ -641,7 +641,7 @@ fn little_friends_keeps_last_seen_position_when_a_victim_enters_fog() {
     // Victim moves far into fog: creep marches toward last-seen position and never tracks into fog.
     s.hero(foe).at(arena_east(3200));
     let mark = s.checkpoint();
-    s.advance(secs(1.0));
+    s.advance(1.s());
     s.expect_no_damage(foe, mark, foe);
     assert!(s.unit_view(creep).pos.x < arena_east(1000).x);
 }
@@ -649,12 +649,12 @@ fn little_friends_keeps_last_seen_position_when_a_victim_enters_fog() {
 #[test]
 fn enchant_slows_enemy_creep_heroes_and_refreshes_allied_enchanted_creep() {
     let (mut s, [ench, ld]) = ench_duel(7, &[(Ab::ENCHANT, 4)], HeroId::LONE_DRUID, 400);
-    s.hero(ench).disarm_self(secs(20.0));
+    s.hero(ench).disarm_self(20.s());
     s.hero(ld).cast(Ab::SPIRIT_BEAR).until_cast();
     let bear = s.require_unit(ench, |u| {
         u.team == Team::Dire && u.kind == UnitKind::CreepHero
     });
-    s.hero(ld).control(bear, ControlKind::Disarm, secs(20.0));
+    s.hero(ld).control(bear, ControlKind::Disarm, 20.s());
 
     // Enchanting enemy creep-hero (Spirit Bear) slows without dominating.
     s.hero(ench).cast_on(Ab::ENCHANT, bear).until_cast();
@@ -663,14 +663,14 @@ fn enchant_slows_enemy_creep_heroes_and_refreshes_allied_enchanted_creep() {
 
     // Re-enchanting own enchanted neutral refreshes duration without double XP.
     let neutral = s.spawn_demo_neutral_at(ench, NeutralKind::SatyrSoulstealer, arena_east(200));
-    s.unit(neutral).disarm_self(secs(20.0));
+    s.unit(neutral).disarm_self(20.s());
     s.hero(ench)
         .refresh()
         .cast_on(Ab::ENCHANT, neutral)
         .until_cast();
     assert_eq!(s.unit_view(neutral).team, Team::Radiant);
     let xp1 = s.player(ench).xp;
-    s.advance(secs(2.0));
+    s.advance(2.s());
     s.hero(ench)
         .refresh()
         .cast_on(Ab::ENCHANT, neutral)
@@ -706,7 +706,7 @@ fn dominate_and_persuade_reject_creep_heroes_and_enforce_full_hotd_overlord_cont
     let _ = s
         .hero(ench)
         .try_use_item_on(ItemId::HELM_OF_THE_OVERLORD, siege);
-    s.advance(ms(200));
+    s.advance(200.ms());
     assert_eq!(
         (s.unit_view(bear).team, s.unit_view(siege).team),
         (Team::Dire, Team::Dire)
@@ -714,12 +714,12 @@ fn dominate_and_persuade_reject_creep_heroes_and_enforce_full_hotd_overlord_cont
 
     // HotD dominating lane creep awards half gold & XP, locks on player damage, kills on drop.
     let creep = s.spawn_demo_melee_creep(ench, Team::Dire, arena_east(200));
-    s.unit(creep).stop().disarm_self(secs(20.0));
+    s.unit(creep).stop().disarm_self(20.s());
     let (gold0, xp0) = (s.player(ench).gold(), s.player(ench).xp);
     s.hero(ench)
         .use_item_on(ItemId::HELM_OF_THE_DOMINATOR, creep)
         .until_cast();
-    s.wait_until(secs(1.0), "HotD dominates lane creep", |s| {
+    s.wait_until(1.s(), "HotD dominates lane creep", |s| {
         s.unit_view(creep).team == Team::Radiant
     });
     assert!(s.player(ench).gold() > gold0 && s.player(ench).xp > xp0);
@@ -728,7 +728,7 @@ fn dominate_and_persuade_reject_creep_heroes_and_enforce_full_hotd_overlord_cont
     s.hero(ench).refresh();
     s.hero(foe).at(arena_east(280)).attack(creep).until_hit();
     s.hero(foe).stop();
-    s.advance(ms(50));
+    s.advance(50.ms());
     assert!(!s.view(ench).item_ready(ItemId::HELM_OF_THE_DOMINATOR));
     assert!(s.view(ench).item_ready(ItemId::HELM_OF_THE_OVERLORD));
 
@@ -746,7 +746,7 @@ fn enchantress_rabblerouser_amplifies_enchanted_neutral_creep_damage() {
         let wildkin = s.spawn_demo_neutral_at(ench, NeutralKind::Wildkin, pos);
         s.unit(wildkin).hold();
         s.hero(ench).cast_on(Ab::ENCHANT, wildkin);
-        s.wait_until(secs(1.0), "Wildkin Enchanted", |s| {
+        s.wait_until(1.s(), "Wildkin Enchanted", |s| {
             s.unit_view(wildkin).owner == Some(SlotId(ench.index() as u8))
         });
         s.hero(ench).at(east(ARENA_WEST, -1500));
@@ -770,6 +770,6 @@ fn enchantress_enchant_talents_do_not_buff_hero_at_enchant_level_zero() {
     assert_eq!(s.view(ench).ability_level(Ab::ENCHANT), Some(0));
     let armor0 = s.view(ench).armor;
     s.hero(ench).talent(TalentSlot(1));
-    s.advance(ms(170));
+    s.advance(170.ms());
     assert_eq!(s.view(ench).armor, armor0);
 }

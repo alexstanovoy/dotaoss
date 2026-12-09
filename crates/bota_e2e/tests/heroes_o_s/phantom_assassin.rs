@@ -3,8 +3,8 @@
 use bota_core::NeutralKind;
 use bota_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, StatusFlags};
 use bota_testkit::{
-    ARENA_WEST, Seat, TestServer, arena_east, assert_duration_approx, assert_fixed_near, item, ms,
-    secs,
+    ARENA_WEST, DurationExt, Seat, TestServer, arena_east, assert_duration_approx,
+    assert_fixed_near, item,
 };
 
 use super::{arena, assert_no_dmg_by, fx, pt};
@@ -68,7 +68,7 @@ fn phantom_assassin_stifling_dagger_slow_evasion_bkb_linkens_and_talents() {
         Seat::dire(HeroId::PUDGE).offset(350, 100).disarmed(),
         Seat::dire(HeroId::SVEN).offset(350, -100).disarmed(),
     ]);
-    s.hero(pa).root_self(secs(30.0));
+    s.hero(pa).root_self(30.s());
 
     // L4 Stifling Dagger: deals physical damage and applies Basic-dispellable slow.
     let dmg1 = s
@@ -92,7 +92,7 @@ fn phantom_assassin_stifling_dagger_slow_evasion_bkb_linkens_and_talents() {
         s.hero(pa)
             .cast_on(Ab::STIFLING_DAGGER, foe)
             .until_launched();
-        s.wait_for_no_projectiles(pa, secs(1.5));
+        s.wait_for_no_projectiles(pa, 1.5.s());
     })
     .damaged(foe)
     .assert_none();
@@ -112,8 +112,8 @@ fn phantom_assassin_stifling_dagger_slow_evasion_bkb_linkens_and_talents() {
         .total();
     assert_duration_approx(
         s.view(pa).ability_cooldown_remaining(Ab::STIFLING_DAGGER),
-        secs(3.5),
-        ms(350),
+        3.5.s(),
+        350.ms(),
         "L10 Stifling Dagger CD (3.5s)",
     );
     assert!(dmg2 > dmg1 && s.view(foe).move_speed == ms_bkb);
@@ -128,7 +128,7 @@ fn phantom_assassin_stifling_dagger_slow_evasion_bkb_linkens_and_talents() {
         s.hero(pa)
             .cast_on(Ab::STIFLING_DAGGER, foe)
             .until_launched();
-        s.wait_for_no_projectiles(pa, secs(1.5));
+        s.wait_for_no_projectiles(pa, 1.5.s());
     });
     log.damaged(foe).assert_none();
     log.damaged(extra1).assert_any();
@@ -154,7 +154,7 @@ fn phantom_assassin_phantom_strike_charges_ally_no_buff_lotus_and_dead_recharge(
     s.hero(pa).cast_on(Ab::PHANTOM_STRIKE, foe).until_cast();
     s.expect_effect(pa, Ef::PHANTOM_STRIKE);
     assert_eq!(s.view(pa).attack_speed, base_as + 210);
-    s.advance(secs(3.1));
+    s.advance(3.1.s());
     s.expect_effect(pa, Ef::PHANTOM_STRIKE);
     s.wait_effect_end(pa, Ef::PHANTOM_STRIKE);
 
@@ -168,10 +168,10 @@ fn phantom_assassin_phantom_strike_charges_ally_no_buff_lotus_and_dead_recharge(
     let restore0 = s
         .view(pa)
         .ability_charge_restore_remaining(Ab::PHANTOM_STRIKE);
-    assert!(restore0 > secs(1.0));
+    assert!(restore0 > 1.s());
     s.hero(pa).suicide();
     assert!(!s.is_alive(pa));
-    s.advance(secs(2.0));
+    s.advance(2.s());
     s.hero(pa).respawn();
     let restore1 = s
         .view(pa)
@@ -239,9 +239,9 @@ fn phantom_assassin_blur_kill_cooldown_refund_matrix() {
         let dropped =
             cd0.saturating_sub(s.view(pa).ability_cooldown_remaining(Ab::STIFLING_DAGGER));
         assert!(if expect_refund {
-            dropped >= secs(3.2)
+            dropped >= 3.2.s()
         } else {
-            dropped < secs(0.5)
+            dropped < 0.5.s()
         });
     }
 }
@@ -282,7 +282,7 @@ fn phantom_assassin_fan_of_knives_scepter_only_bkb_break_and_coup_de_grace() {
         .by(item("item_mekansm"))
         .total();
     assert_eq!(mek, 250);
-    assert_no_dmg_by(&mut s, pa, foe, Ab::FAN_OF_KNIVES, |s| s.advance(secs(1.5)));
+    assert_no_dmg_by(&mut s, pa, foe, Ab::FAN_OF_KNIVES, |s| s.advance(1.5.s()));
 
     // Coup de Grace: Mark of Death is undispellable, consumed on next crit, never re-procs same swing.
     s.hero(pa).item("item_nullifier");
@@ -347,7 +347,7 @@ fn pa_blur_vanish_buffer_visible_and_fan_of_knives_ring_travel() {
     s.hero(pa).cast(Ab::BLUR).until_effect(pa, Ef::BLUR_ACTIVE);
     assert!(!s.can_see(axe, pa));
     s.hero(pa).at(arena_east(600)).stop();
-    s.wait_until(secs(0.6), "PA visible during 0.8s vanish buffer", |s| {
+    s.wait_until(0.6.s(), "PA visible during 0.8s vanish buffer", |s| {
         s.can_see(axe, pa)
     });
     s.expect_effect(pa, Ef::BLUR_ACTIVE);

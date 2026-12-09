@@ -32,7 +32,7 @@ fn void_spirit_spawn_stats_and_intrinsic_edge_innate() {
         )
     };
 
-    s.break_passives(vs, secs(2.0));
+    s.break_passives(vs, 2.s());
     let broken = s.view(vs);
     assert_eq!(s1_armor, broken.armor);
     assert_eq!(s1_mr, broken.magic_resist);
@@ -53,7 +53,7 @@ fn aether_remnant_cast_range_pull_damage_and_reset() {
             .talent(TalentSlot(2)), // L15L +65 impact damage
         pudge_at(400),
     );
-    s.hero(vs).control(vs, ControlKind::Root, secs(15.0));
+    s.hero(vs).control(vs, ControlKind::Root, 15.s());
 
     // Cast range check while rooted: 4000u out of range.
     s.measure(vs, |s| {
@@ -64,7 +64,7 @@ fn aether_remnant_cast_range_pull_damage_and_reset() {
                 end: arena_east(5350),
             },
         );
-        s.advance(secs(0.6));
+        s.advance(0.6.s());
     })
     .casts()
     .by_seat(vs)
@@ -85,7 +85,7 @@ fn aether_remnant_cast_range_pull_damage_and_reset() {
         .by(Ab::AETHER_REMNANT)
         .amounts();
     assert_eq!(hits, [223]);
-    s.advance(secs(0.5));
+    s.advance(0.5.s());
     assert!(s.view(foe).pos.distance_squared(rem_pos) < foe_start.distance_squared(rem_pos));
 
     // ResetHero cleans up live pull immediately.
@@ -100,18 +100,16 @@ fn aether_remnant_shard_burns_creeps_without_consuming_remnant() {
         pudge_at(1200),
     );
     let creep = s.spawn_demo_melee_creep(vs, Team::Dire, arena_east(350));
-    s.hero(vs).stun(creep, secs(6.0));
+    s.hero(vs).stun(creep, 6.s());
     let hp0 = s.unit_view(creep).hp;
     let hits = s
         .measure(vs, |s| {
             s.hero(vs)
                 .cast_on(Ab::AETHER_REMNANT, eastward(arena_east(200)))
                 .until_cast();
-            s.wait_until(secs(2.0), "first burn tick", |s| {
-                s.unit_view(creep).hp < hp0
-            });
+            s.wait_until(2.s(), "first burn tick", |s| s.unit_view(creep).hp < hp0);
             assert_eq!(hp0 - s.unit_view(creep).hp, 60);
-            s.advance(secs(1.2));
+            s.advance(1.2.s());
         })
         .damaged(creep)
         .by(Ab::AETHER_REMNANT)
@@ -142,12 +140,12 @@ fn aether_remnant_watch_path_reveals_invisible_hero_but_not_observer_ward() {
         .until_cast()
         .use_item("item_invis_sword")
         .until_cast();
-    s.wait_until(secs(1.0), "foe invisible", |s| s.view(foe).is_invisible());
+    s.wait_until(1.s(), "foe invisible", |s| s.view(foe).is_invisible());
     s.hero(vs)
         .cast_on(Ab::AETHER_REMNANT, eastward(origin))
         .until_cast()
         .at(arena_east(-3000));
-    s.wait_until(secs(1.2), "watch path reveals invisible hero", |s| {
+    s.wait_until(1.2.s(), "watch path reveals invisible hero", |s| {
         s.entity_of(vs, foe).is_some()
     });
     assert!(
@@ -166,7 +164,7 @@ fn aether_remnant_status_resist_halves_pull_duration() {
             status_resist: 5000,
             ..ModifierSpec::NOMINAL
         },
-        secs(10.0),
+        10.s(),
     );
     s.hero(vs)
         .cast_on(Ab::AETHER_REMNANT, eastward(arena_east(200)))
@@ -176,10 +174,10 @@ fn aether_remnant_status_resist_halves_pull_duration() {
         .effect_duration(Ef::AETHER_REMNANT_PULL)
         .expect("pull duration");
     assert!(
-        rem_dur >= secs(0.7) && rem_dur <= secs(0.9),
+        rem_dur >= 0.7.s() && rem_dur <= 0.9.s(),
         "50% status resist halves 1.6s pull to ~0.8s, got {rem_dur:?}"
     );
-    s.wait_for_effect_end(foe, Ef::AETHER_REMNANT_PULL, secs(1.2));
+    s.wait_for_effect_end(foe, Ef::AETHER_REMNANT_PULL, 1.2.s());
 }
 
 #[test]
@@ -191,7 +189,7 @@ fn dissimilate_banishes_steers_portals_outer_ring_l25l_root_and_disjoints() {
             .talent(TalentSlot(6)), // L25L 2.0s root
         pudge_at(520),
     ]);
-    s.disarm_all(&[vs, foe], secs(15.0));
+    s.disarm_all(&[vs, foe], 15.s());
     let origin = s.view(vs).pos;
     let rad = (f64::from(s.view(vs).facing.brads) * std::f64::consts::TAU) / 65_536.0;
     let east_portal = origin
@@ -206,7 +204,7 @@ fn dissimilate_banishes_steers_portals_outer_ring_l25l_root_and_disjoints() {
             s.expect_effect(vs, Ef::DISSIMILATE_PHASE);
             assert!(s.view(vs).is_out_of_game());
             s.hero(vs).move_to(east_portal);
-            s.wait_for_effect_end(vs, Ef::DISSIMILATE_PHASE, secs(2.0));
+            s.wait_for_effect_end(vs, Ef::DISSIMILATE_PHASE, 2.s());
         })
         .damaged(foe)
         .by(Ab::DISSIMILATE)
@@ -226,7 +224,7 @@ fn dissimilate_banishes_steers_portals_outer_ring_l25l_root_and_disjoints() {
         s.hero(sven).cast_on(Ab::STORM_BOLT, vsd).until_cast();
         assert!(!s.view_of(vsd).projectiles.is_empty());
         s.hero(vsd).cast(Ab::DISSIMILATE).until_cast();
-        s.wait_for_effect_end(vsd, Ef::DISSIMILATE_PHASE, secs(2.0));
+        s.wait_for_effect_end(vsd, Ef::DISSIMILATE_PHASE, 2.s());
     });
 }
 
@@ -275,7 +273,7 @@ fn resonant_pulse_barrier_scaling_scepter_charges_silence_and_old_pulse_origin()
                 .refresh_hero(true, false)
                 .cast(Ab::RESONANT_PULSE)
                 .until_cast();
-            s.advance(secs(3.0));
+            s.advance(3.s());
         })
         .damaged(foe2)
         .by(Ab::RESONANT_PULSE)
@@ -315,7 +313,7 @@ fn astral_step_charges_dash_slow_pop_crit_no_cleave_purge_unseen_and_reset() {
     // Delayed pop detonates after 1.25s for 241 Magical damage (330 through 27% MR).
     let pop_hits = s
         .measure(vs, |s| {
-            s.wait_for_effect_end(foe, Ef::ASTRAL_STEP_DEBUFF, secs(2.0));
+            s.wait_for_effect_end(foe, Ef::ASTRAL_STEP_DEBUFF, 2.s());
         })
         .damaged(foe)
         .by(Ab::ASTRAL_STEP)
@@ -337,7 +335,7 @@ fn astral_step_charges_dash_slow_pop_crit_no_cleave_purge_unseen_and_reset() {
     s.expect_no_effect(foe, Ef::ASTRAL_STEP_DEBUFF);
     assert_eq!(purge_hits, [241]);
     assert_no_ab_dmg(&mut s, vs, foe, Ab::ASTRAL_STEP, |s| {
-        s.advance(secs(1.5));
+        s.advance(1.5.s());
     });
 
     // ResetHero removes live Astral Mark and restores charges.
@@ -357,9 +355,7 @@ fn astral_step_charges_dash_slow_pop_crit_no_cleave_purge_unseen_and_reset() {
     ]);
     let foe_id = sf.entity_of(vsf, foef).unwrap();
     sf.hero(foef).use_item("item_invis_sword").until_cast();
-    sf.wait_until(secs(1.0), "foe unseen", |s| {
-        s.entity_of(vsf, foef).is_none()
-    });
+    sf.wait_until(1.s(), "foe unseen", |s| s.entity_of(vsf, foef).is_none());
     let start_pos = sf.view(vsf).pos;
     sf.hero(vsf)
         .try_cast_on(Ab::ASTRAL_STEP, foe_id)
@@ -381,19 +377,19 @@ fn void_spirit_shard_aether_remnant_true_sight_covers_gaze_segment() {
     ])
     .with_fog()
     .build();
-    s.advance(secs(5.0));
+    s.advance(5.s());
     let riki_pos = s.view(riki).pos;
     let rem_start = move_towards(riki_pos, RIVER, Fixed::from_int(620));
     s.hero(vs)
         .at(move_towards(rem_start, RIVER, Fixed::from_int(200)));
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert!(!s.can_see_seat(vs, riki));
     s.hero(vs)
         .cast_vector(Ab::AETHER_REMNANT, rem_start, riki_pos)
         .until_cast();
-    s.advance(ms(700));
+    s.advance(700.ms());
     s.hero(vs).at(Vec2::from_ints(3000, 3000));
-    s.wait_until(secs(1.0), "gaze segment reveals Riki", |s| {
+    s.wait_until(1.s(), "gaze segment reveals Riki", |s| {
         s.can_see_seat(vs, riki)
     });
 }

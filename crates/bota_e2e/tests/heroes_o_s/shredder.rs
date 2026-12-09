@@ -4,7 +4,7 @@ use bota_proto::{
     AbilityId as Ab, DamageKind, EffectId as Ef, EventKind, Fixed, HeroId, Inflictor, ItemId,
     Order, StatusFlags, Team,
 };
-use bota_testkit::{ARENA_WEST, Seat, TestServer, arena_east, ms, secs};
+use bota_testkit::{ARENA_WEST, DurationExt, Seat, TestServer, arena_east};
 
 use super::{
     HOME, PUDGE_DRAFT, RIVER, arena, dmg_amounts_by, draft_arena, fx, home_at, home_dx,
@@ -89,7 +89,7 @@ fn whirling_death_destroys_trees_pure_damage_primary_stat_loss_and_basic_dispel(
     let hits = s
         .measure(foe, |s| {
             s.hero(ts).cast(Ab::WHIRLING_DEATH).until_cast();
-            s.advance(ms(100));
+            s.advance(100.ms());
         })
         .damaged(foe)
         .by(Ab::WHIRLING_DEATH)
@@ -101,7 +101,7 @@ fn whirling_death_destroys_trees_pure_damage_primary_stat_loss_and_basic_dispel(
 
     // Basic dispel (Lotus Orb) removes Whirling Death debuff.
     s.hero(foe).use_item_on(ItemId::LOTUS_ORB, foe).until_cast();
-    s.advance(ms(50));
+    s.advance(50.ms());
     s.expect_no_effect(foe, Ef::WHIRLING_DEATH_DEBUFF);
 }
 
@@ -117,7 +117,7 @@ fn timber_chain_latches_pulls_damages_stun_interrupts_locks_walk_and_recast_miss
     let hits = s
         .measure(foe, |s| {
             s.hero(ts).cast_on(Ab::TIMBER_CHAIN, tree_pos).until_cast();
-            s.wait_until(secs(2.0), "L4 Timber Chain pulls 1150u", |s| {
+            s.wait_until(2.s(), "L4 Timber Chain pulls 1150u", |s| {
                 s.view(ts).pos.x.to_int() > HOME.x.to_int() + 900
                     && !s.view(ts).has_effect(Ef::TIMBER_CHAIN)
             });
@@ -137,12 +137,12 @@ fn timber_chain_latches_pulls_damages_stun_interrupts_locks_walk_and_recast_miss
         .cast_on(Ab::TIMBER_CHAIN, tree2)
         .until_cast();
     s.wait_effect(ts, Ef::TIMBER_CHAIN);
-    s.hero(foe).stun(ts, secs(1.0));
-    s.advance(ms(100));
+    s.hero(foe).stun(ts, 1.s());
+    s.advance(100.ms());
     s.expect_no_effect(ts, Ef::TIMBER_CHAIN);
 
     // MoveDirection locked during pull, resumes after pull ends.
-    s.advance(secs(1.1));
+    s.advance(1.1.s());
     s.hero(ts)
         .at(HOME)
         .refresh_hero(true, true)
@@ -153,9 +153,9 @@ fn timber_chain_latches_pulls_damages_stun_interrupts_locks_walk_and_recast_miss
     s.hero(ts).order(Order::MoveDirection {
         toward: before + pt(0, 400),
     });
-    s.advance(ms(60));
+    s.advance(60.ms());
     assert!(s.view(ts).pos.x > before.x && s.view(ts).pos.y == before.y);
-    s.wait_until(secs(2.0), "pull finishes and walk resumes north", |s| {
+    s.wait_until(2.s(), "pull finishes and walk resumes north", |s| {
         !s.view(ts).has_effect(Ef::TIMBER_CHAIN) && s.view(ts).pos.y > before.y
     });
 
@@ -173,7 +173,7 @@ fn timber_chain_latches_pulls_damages_stun_interrupts_locks_walk_and_recast_miss
         .cast_on(Ab::TIMBER_CHAIN, home_at(0, 900))
         .until_cast();
     s.expect_no_effect(ts, Ef::TIMBER_CHAIN);
-    s.advance(secs(1.2));
+    s.advance(1.2.s());
     s.expect_no_effect(ts, Ef::TIMBER_CHAIN);
 }
 
@@ -189,14 +189,14 @@ fn timber_chain_refuses_unseen_unit_in_fog_and_allows_visible() {
     .with_fog()
     .build();
     let foe_id = s.seen_hero(ts, foe).id;
-    s.wait_until(secs(4.0), "Riki fades invisible", |s| {
+    s.wait_until(4.s(), "Riki fades invisible", |s| {
         s.view(foe).is_invisible()
     });
     s.hero(ts)
         .try_cast_on(Ab::TIMBER_CHAIN, foe_id)
         .expect_any_rejected();
     s.apply_pure_break(foe);
-    s.advance(ms(100));
+    s.advance(100.ms());
     let foe_pos = s.view(foe).pos;
     s.hero(ts).cast_on(Ab::TIMBER_CHAIN, foe_pos).until_cast();
 }
@@ -218,16 +218,12 @@ fn reactive_armor_stacks_on_hits_and_evaded_misses() {
     let m = s.checkpoint();
     let _ = s.hero(foe).attack(ts);
     s.wait_stacks(ts, Ef::REACTIVE_ARMOR_STACK, 4);
-    s.wait_until(
-        secs(12.0),
-        "Butterfly miss still stacks Reactive Armor",
-        |s| {
-            s.events_for(ts)
-                .since(m)
-                .all()
-                .any(|ev| matches!(ev.kind, EventKind::Missed { .. }))
-        },
-    );
+    s.wait_until(12.s(), "Butterfly miss still stacks Reactive Armor", |s| {
+        s.events_for(ts)
+            .since(m)
+            .all()
+            .any(|ev| matches!(ev.kind, EventKind::Missed { .. }))
+    });
     s.hero(foe).stop();
     assert!(s.view(ts).armor >= armor0 + Fixed::from_ratio(28, 10));
 }
@@ -266,7 +262,7 @@ fn reactive_armor_scepter_bomb_charges_from_bkb_hero() {
         s.hero(ts)
             .cast(Ab::REACTIVE_ARMOR)
             .until_effect(ts, Ef::REACTIVE_ARMOR_BOMB);
-        s.advance(secs(1.05));
+        s.advance(1.05.s());
         s.hero(ts).damage(350, DamageKind::Pure);
         s.wait_effect_end(ts, Ef::REACTIVE_ARMOR_BOMB);
     });
@@ -299,7 +295,7 @@ fn flamethrower_cone_buildings_and_chakram_disarm_slow_reset() {
         s.hero(ts)
             .cast(Ab::FLAMETHROWER)
             .until_effect(ts, Ef::FLAMETHROWER);
-        s.advance(secs(1.0));
+        s.advance(1.s());
     })
     .damaged_unit(tower.id())
     .by(Ab::FLAMETHROWER)
@@ -314,10 +310,10 @@ fn flamethrower_cone_buildings_and_chakram_disarm_slow_reset() {
     s.hero(ts).cast_on(Ab::CHAKRAM, foe_pos).until_cast();
     s.expect_effect(ts, Ef::CHAKRAM_DISARM);
     s.expect_status(ts, StatusFlags::DISARMED);
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
     s.expect_effect(foe, Ef::CHAKRAM_DEBUFF);
     s.hero(foe).set_pools(100, 100);
-    s.advance(ms(150));
+    s.advance(150.ms());
     assert_eq!(s.view(foe).move_speed, fx(280));
 
     s.hero(ts).cast(Ab::RETURN_CHAKRAM).until_cast();
@@ -329,7 +325,7 @@ fn flamethrower_cone_buildings_and_chakram_disarm_slow_reset() {
         .until_cast();
     s.expect_effect(ts, Ef::CHAKRAM_DISARM);
     s.hero(ts).reset_hero();
-    s.advance(ms(100));
+    s.advance(100.ms());
     s.expect_no_effect(ts, Ef::CHAKRAM_DISARM);
     s.expect_no_effect(ts, Ef::FLAMETHROWER);
 }
@@ -343,11 +339,11 @@ fn whirling_death_and_chakram_dormant_debuffs_activate_after_bkb() {
     ]);
     let (orig_ms, orig_str) = (s.view(foe).move_speed, s.view(foe).attributes.strength);
     s.hero(foe).use_item("item_black_king_bar").until_cast();
-    s.advance(secs(8.0));
+    s.advance(8.s());
     let fpos = s.view(foe).pos;
     s.hero(ts).cast(Ab::WHIRLING_DEATH).until_cast();
     s.hero(ts).cast_on(Ab::CHAKRAM, fpos).until_cast();
-    s.advance(ms(400));
+    s.advance(400.ms());
     s.expect_effect(foe, Ef::WHIRLING_DEATH_DEBUFF);
     assert_eq!(
         (s.view(foe).move_speed, s.view(foe).attributes.strength),
@@ -356,7 +352,7 @@ fn whirling_death_and_chakram_dormant_debuffs_activate_after_bkb() {
 
     s.hero(foe).set_pools(50, 100);
     s.wait_until(
-        secs(1.5),
+        1.5.s(),
         "dormant Whirling Death + Chakram slow activate",
         |s| {
             !s.view(foe).has_status(StatusFlags::DEBUFF_IMMUNE)
@@ -390,7 +386,7 @@ fn chakram_tree_felled_event_respects_fog_privacy() {
             .all()
             .any(|ev| matches!(ev.kind, EventKind::TreeFelled { .. }))
     };
-    s.wait_until(secs(2.0), "Dire observes TreeFelled", |s| saw_fell(s, foe));
+    s.wait_until(2.s(), "Dire observes TreeFelled", |s| saw_fell(s, foe));
     assert!(!saw_fell(&s, ts));
 }
 
@@ -431,7 +427,7 @@ fn chakram_recall_swaps_in_place_on_ability_draft_bar() {
     s.hero(sven).cast_on(Ab::CHAKRAM, aim).until_cast();
     assert_eq!(s.view(sven).abilities[idx].id, Ab::RETURN_CHAKRAM);
     s.hero(sven).cast(Ab::RETURN_CHAKRAM).until_cast();
-    s.wait_until(secs(1.5), "Chakram returns and restores slot", |s| {
+    s.wait_until(1.5.s(), "Chakram returns and restores slot", |s| {
         !s.view(sven).has_effect(Ef::CHAKRAM_DISARM)
             && s.view(sven).abilities[idx].id == Ab::CHAKRAM
     });
@@ -443,18 +439,18 @@ fn shredder_stationary_chakram_cuts_trees_planted_inside_its_radius() {
         Seat::rad(HeroId::SHREDDER).level(6).learn(Ab::CHAKRAM, 1),
         Seat::dire(HeroId::AXE).east(450).item(ItemId::IRON_BRANCH),
     ]);
-    s.hero(timber).at(ARENA_WEST).root_self(secs(10.0));
-    s.hero(axe).root_self(secs(10.0));
+    s.hero(timber).at(ARENA_WEST).root_self(10.s());
+    s.hero(axe).root_self(10.s());
     s.hero(timber)
         .cast_on(Ab::CHAKRAM, arena_east(300))
         .until_cast();
-    s.advance(secs(1.0));
+    s.advance(1.s());
     s.hero(axe)
         .use_item_on(ItemId::IRON_BRANCH, arena_east(340))
         .until_cast();
-    s.advance(ms(150));
+    s.advance(150.ms());
     assert!(!s.view_of(timber).planted_trees.is_empty());
-    s.advance(secs(1.6));
+    s.advance(1.6.s());
     assert!(s.view_of(timber).planted_trees.is_empty());
 }
 
@@ -469,7 +465,7 @@ fn timbersaw_scepter_reactive_armor_does_not_count_illusions() {
     let _ = s.spawn_manta_illusions(axe);
     s.hero(axe).at(arena_east(2000));
     let _ = s.hero(timber).cast(Ab::REACTIVE_ARMOR);
-    s.advance(secs(2.0));
+    s.advance(2.s());
     let total: u32 = s.view(timber).barriers.iter().map(|b| b.remaining).sum();
     assert_eq!(total, 350);
 }
@@ -484,7 +480,7 @@ fn timbersaw_flamethrower_ignores_invulnerable_enemies() {
     s.hero(axe).use_item_on(ItemId::CYCLONE, axe).until_cast();
     s.wait_status(axe, StatusFlags::INVULNERABLE);
     let _ = s.hero(timber).cast(Ab::FLAMETHROWER);
-    s.advance(secs(1.3));
+    s.advance(1.3.s());
     s.expect_status(axe, StatusFlags::INVULNERABLE);
     s.expect_no_effect(axe, Ef::FLAMETHROWER_DAMAGE);
 }

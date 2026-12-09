@@ -41,13 +41,13 @@ fn shrapnel_delay_dot_slow_vision_non_stacking_and_charges() {
     let m0 = s.checkpoint();
     s.hero(hero).cast_on(Ab::SHRAPNEL, foe_pos).until_cast();
     // During 1.2s delay: 1 charge spent, zero damage, still hidden in fog.
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
     assert_eq!(s.view(hero).ability_charges(Ab::SHRAPNEL), 2);
     assert_eq!(s.view(foe).hp, hp0);
     assert!(!s.can_see(hero, foe));
 
     // After 1.2s delay: vision reveals foe 1500u away at night, slow applies, first tick = 55 Magical.
-    s.wait_for_effect(foe, Ef::SHRAPNEL_SLOW, secs(1.2));
+    s.wait_for_effect(foe, Ef::SHRAPNEL_SLOW, 1.2.s());
     assert!(s.can_see(hero, foe));
     assert!(s.view(foe).move_speed < ms0);
     assert_eq!(
@@ -62,9 +62,9 @@ fn shrapnel_delay_dot_slow_vision_non_stacking_and_charges() {
     // Overlapping second Shrapnel does NOT double-damage per second.
     s.hero(hero).cast_on(Ab::SHRAPNEL, foe_pos).until_cast();
     assert_eq!(s.view(hero).ability_charges(Ab::SHRAPNEL), 1);
-    s.advance(secs(1.5));
+    s.advance(1.5.s());
     assert_eq!(
-        ab_hits(&mut s, hero, foe, Ab::SHRAPNEL, |s| s.advance(secs(1.0))),
+        ab_hits(&mut s, hero, foe, Ab::SHRAPNEL, |s| s.advance(1.s())),
         [55]
     );
 
@@ -74,7 +74,7 @@ fn shrapnel_delay_dot_slow_vision_non_stacking_and_charges() {
         .cast_on(Ab::SHRAPNEL, foe_pos)
         .until_cast();
     assert_eq!(s.view(hero).ability_charges(Ab::SHRAPNEL), 0);
-    s.wait_charges_within(hero, Ab::SHRAPNEL, 1, secs(6.0));
+    s.wait_charges_within(hero, Ab::SHRAPNEL, 1, 6.s());
 }
 
 #[test]
@@ -101,7 +101,7 @@ fn shrapnel_l20_talent_boosts_damage_and_respects_spell_immunity() {
     // Under BKB, Magical damage passes through reduced by +60% MR.
     s.activate_bkb(foe);
     let immune_tick = s
-        .measure(hero, |s| s.advance(secs(1.1)))
+        .measure(hero, |s| s.advance(1.1.s()))
         .damaged(foe)
         .by(Ab::SHRAPNEL)
         .amounts()[0];
@@ -140,7 +140,7 @@ fn headshot_and_take_aim_guaranteed_proc_knockback_break_and_talents() {
     assert_eq!(s.view(hero).attack_speed, as0 + 45);
 
     // Guaranteed Headshot proc + knockback + slow while Take Aim active.
-    s.hero(hero).control(foe, ControlKind::Root, secs(2.0));
+    s.hero(hero).control(foe, ControlKind::Root, 2.s());
     let foe_x0 = s.view(foe).pos.x;
     let hit = s.hero(hero).attack(foe).until_hit_on(foe);
     hit.damaged(foe)
@@ -154,7 +154,7 @@ fn headshot_and_take_aim_guaranteed_proc_knockback_break_and_talents() {
     assert!(foe_x1 > foe_x0 && foe_x1 <= foe_x0 + Fixed::from_int(100));
 
     // Break disables passive Take Aim range (active +300 stays: 550 + 300 = 850).
-    s.break_passives(hero, secs(5.0));
+    s.break_passives(hero, 5.s());
     assert_eq!(s.view(hero).attack_range, Fixed::from_int(850));
 }
 
@@ -190,7 +190,7 @@ fn keen_scope_scales_attack_damage_with_distance_and_hero_level() {
     );
 
     // Break disables Keen Scope at far range.
-    s.break_passives(hero, secs(5.0));
+    s.break_passives(hero, 5.s());
     let broken_far_dmg = swing(&mut s);
     assert!(
         broken_far_dmg < far_dmg - 40,
@@ -215,7 +215,7 @@ fn assassinate_windup_reveal_scepter_stun_linkens_and_kill_refresh() {
         s.hero(hero)
             .cast_on(Ab::ASSASSINATE, foe)
             .until_effect(foe, Ef::ASSASSINATE_TARGET);
-        s.wait_for_damage_on(hero, foe, secs(3.5));
+        s.wait_for_damage_on(hero, foe, 3.5.s());
     });
     assert_eq!(
         log.damaged(foe)
@@ -243,7 +243,7 @@ fn assassinate_windup_reveal_scepter_stun_linkens_and_kill_refresh() {
     s.hero(hero).refresh();
     let hp2 = s.view(foe2).hp;
     s.hero(hero).cast_on(Ab::ASSASSINATE, foe2).until_launched();
-    s.wait_for_no_projectiles(hero, secs(2.0));
+    s.wait_for_no_projectiles(hero, 2.s());
     assert_eq!(s.view(foe2).hp, hp2);
 }
 
@@ -264,14 +264,14 @@ fn assassinate_mark_cleared_on_caster_death_or_interrupt_during_windup() {
     s.hero(foe).at(arena_east(2400));
     assert!(s.can_see(hero, foe), "Crosshair reveals target in fog");
 
-    s.hero(hero).stun_self(secs(0.5));
-    s.wait_until(secs(0.5), "interrupt clears Assassinate mark", |s| {
+    s.hero(hero).stun_self(0.5.s());
+    s.wait_until(0.5.s(), "interrupt clears Assassinate mark", |s| {
         !s.full_view()
             .seat_hero(foe)
             .unwrap()
             .has_effect(Ef::ASSASSINATE_TARGET)
     });
-    s.wait_until(secs(1.0), "foe returns to fog", |s| !s.can_see(hero, foe));
+    s.wait_until(1.s(), "foe returns to fog", |s| !s.can_see(hero, foe));
 
     // (ii) Killing Sniper during windup also clears mark and fog reveal.
     s.wait_status_end(hero, Sf::STUNNED);
@@ -290,7 +290,7 @@ fn assassinate_mark_cleared_on_caster_death_or_interrupt_during_windup() {
             .unwrap()
             .has_effect(Ef::ASSASSINATE_TARGET)
     );
-    s.wait_until(secs(1.0), "foe returns to fog after death", |s| {
+    s.wait_until(1.s(), "foe returns to fog after death", |s| {
         !s.can_see(hero, foe)
     });
 }
@@ -307,7 +307,7 @@ fn assassinate_cooldown_resets_to_zero_on_kill_at_all_levels() {
             .until_death_of(foe);
         assert_eq!(
             s.view(hero).ability_cooldown_remaining(Ab::ASSASSINATE),
-            secs(0.0),
+            0.s(),
             "7.42a: L{lvl} Assassinate kill resets cooldown to 0"
         );
     }
@@ -319,7 +319,7 @@ fn concussive_grenade_shard_damages_disarms_slows_and_self_knocks_back() {
     assert_eq!(rules::CONCUSSIVE_GRENADE_FOW_RADIUS, 375);
 
     let (mut s, [hero, foe]) = arena_facing([me().level(10), pudge_at(200)]);
-    s.hero(foe).root_self(secs(1.0));
+    s.hero(foe).root_self(1.s());
     assert_eq!(s.view(hero).ability_level(Ab::CONCUSSIVE_GRENADE), None);
     s.hero(hero).shard();
     assert_eq!(s.view(hero).ability_level(Ab::CONCUSSIVE_GRENADE), Some(1));
@@ -356,7 +356,10 @@ fn concussive_grenade_travels_at_2500_speed_with_375_fow_vision() {
         .until_effect(foe, Ef::CONCUSSIVE_GRENADE_SLOW);
     let elapsed = s.game_time() - t0;
     // 0.1s cast point + 500u at 2500 u/s (0.2s) = ~0.3s.
-    assert!(elapsed <= ms(420), "2500 u/s grenade landed in {elapsed:?}");
+    assert!(
+        elapsed <= 420.ms(),
+        "2500 u/s grenade landed in {elapsed:?}"
+    );
 }
 
 #[test]
@@ -378,7 +381,7 @@ fn refresher_restores_ability_charges_and_keeps_shared_item_cooldowns() {
     let _ = s
         .hero(hero)
         .try_use_item_on(Item::TOWN_PORTAL_SCROLL, arena_east(-2000));
-    s.advance(ms(100));
+    s.advance(100.ms());
     s.hero(hero).stop();
     let tp_cd_before = s.view(hero).item_cooldown(Item::TOWN_PORTAL_SCROLL);
 
@@ -388,8 +391,8 @@ fn refresher_restores_ability_charges_and_keeps_shared_item_cooldowns() {
         s.view(hero).ability_charges(Ab::SHRAPNEL),
         rules::SHRAPNEL_CHARGES
     );
-    if tp_cd_before > secs(0.0) {
-        assert!(s.view(hero).item_cooldown(Item::TOWN_PORTAL_SCROLL) > secs(0.0));
+    if tp_cd_before > 0.s() {
+        assert!(s.view(hero).item_cooldown(Item::TOWN_PORTAL_SCROLL) > 0.s());
     }
 }
 
@@ -480,7 +483,7 @@ fn sniper_assassinate_refreshes_after_dagon_kills_a_different_enemy_hero() {
         .until_death_of(sven);
     assert_eq!(
         s.view(sniper).ability_cooldown_remaining(Ab::ASSASSINATE),
-        secs(0.0)
+        0.s()
     );
 }
 
@@ -498,7 +501,7 @@ fn take_aim_hides_an_enemy_behind_a_sniper_who_is_his_teams_only_vision_source()
     s.hero(sniper)
         .cast(Ab::TAKE_AIM)
         .until_effect(sniper, Ef::TAKE_AIM_BONUS);
-    s.wait_until(secs(1.0), "Axe behind Sniper hidden by 140-deg cone", |s| {
+    s.wait_until(1.s(), "Axe behind Sniper hidden by 140-deg cone", |s| {
         !s.can_see(sniper, axe)
     });
     assert!(s.can_see(sniper, sven), "Sven inside Take Aim cone");
@@ -512,7 +515,7 @@ fn sniper_keen_scope_uses_flat_damage_and_applies_to_buildings() {
             .items([Item::RAPIER, Item::RAPIER]),
         sven_at(150).level(20).item("item_heart").passive(),
     ]);
-    s.hero(sven).root_self(secs(25.0));
+    s.hero(sven).root_self(25.s());
 
     let hit_sven = |s: &mut TestServer, dist: i32| -> i32 {
         s.hero(snip).at(ARENA_WEST);
@@ -558,14 +561,14 @@ fn sniper_shard_concussive_grenade_knocks_sniper_back_while_rooted() {
         sven_at(500).item("item_rod_of_atos").passive(),
     ]);
     s.hero(sven)
-        .root_self(secs(10.0))
+        .root_self(10.s())
         .use_item_on("item_rod_of_atos", snip);
     s.wait_status(snip, Sf::ROOTED);
     let before = s.view(snip).pos;
     s.hero(snip)
         .cast_on(Ab::CONCUSSIVE_GRENADE, arena_east(300))
         .until_cast();
-    s.wait_for_no_projectiles(snip, secs(1.5));
+    s.wait_for_no_projectiles(snip, 1.5.s());
     assert_eq!(dist_units(s.view(snip).pos, before), 0);
 }
 

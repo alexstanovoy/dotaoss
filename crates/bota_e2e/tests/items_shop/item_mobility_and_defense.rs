@@ -11,8 +11,8 @@ use bota_proto::{
     ModifierSpec, Order, RulePreset, StatusFlags, Target, Team, UnitKind, Vec2,
 };
 use bota_testkit::{
-    ARENA_EAST, ARENA_WEST, Seat, TestServer, arena_east, dist_units, east, item, ms,
-    neutral_tier_of, offset, secs,
+    ARENA_EAST, ARENA_WEST, DurationExt, Seat, TestServer, arena_east, dist_units, east, item,
+    neutral_tier_of, offset,
 };
 
 const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
@@ -38,7 +38,7 @@ fn arcane_and_swift_blink_upgrade_effects() {
         .until_cast();
     s.expect_near(hero, dest, 30);
     assert!(s.view(hero).hp >= hp0 + 245 && s.view(hero).mana >= mp0 + 95);
-    assert!((secs(8.5)..=secs(9.2)).contains(&s.view(hero).item_cooldown("item_arcane_blink")));
+    assert!((8.5.s()..=9.2.s()).contains(&s.view(hero).item_cooldown("item_arcane_blink")));
 
     let (mut sw, [sven, _]) = TestServer::arena([
         Seat::rad(HeroId::SVEN).item("item_swift_blink"),
@@ -61,7 +61,7 @@ fn overwhelming_blink_bkb_damage_and_dormant_slow() {
         Seat::dire(HeroId::LION).east(500),
     ])
     .build();
-    sov.hero(target).spell_immune(secs(1.0));
+    sov.hero(target).spell_immune(1.s());
     let (t_hp0, t_ms_bkb, t_pos) = (
         sov.view(target).hp,
         sov.view(target).move_speed,
@@ -70,12 +70,12 @@ fn overwhelming_blink_bkb_damage_and_dormant_slow() {
     sov.hero(pudge)
         .use_item_on("item_overwhelming_blink", offset(t_pos, -60, 0))
         .until_cast();
-    sov.advance(ms(100));
+    sov.advance(100.ms());
     assert!(sov.view(target).hp < t_hp0 && sov.view(target).move_speed == t_ms_bkb);
-    sov.advance(secs(1.2));
+    sov.advance(1.2.s());
     assert!(sov.view(target).move_speed < t_ms_bkb);
     let hp_mid = sov.view(target).hp;
-    sov.advance(secs(2.0));
+    sov.advance(2.s());
     assert!(sov.view(target).hp < hp_mid);
 }
 
@@ -91,7 +91,7 @@ fn force_staff_enemy_cast_range_and_self_push_tree_felling() {
         .use_item_on(ItemId::FORCE_STAFF, foe)
         .until_cast();
     assert_eq!(s.view(lion).pos, start);
-    s.wait_forced_move_end_within(foe, secs(1.0));
+    s.wait_forced_move_end_within(foe, 1.s());
     assert_ne!(s.view(foe).pos, foe0);
 
     // Park foe far away so Lion does not auto-acquire and turn; self-push fells planted tree.
@@ -107,7 +107,7 @@ fn force_staff_enemy_cast_range_and_self_push_tree_felling() {
     s.hero(lion)
         .use_item_on(ItemId::FORCE_STAFF, lion)
         .until_cast();
-    s.wait_forced_move_end_within(lion, secs(1.0));
+    s.wait_forced_move_end_within(lion, 1.s());
     assert!(s.view(lion).pos.x > ARENA_WEST.x + Fixed::from_int(500));
     assert!(
         s.view_of(lion)
@@ -129,8 +129,8 @@ fn hurricane_pike_walks_in_pushes_apart_and_grants_unlimited_range() {
     s.hero(sf)
         .use_item_on(ItemId::HURRICANE_PIKE, foe)
         .until_cast();
-    s.wait_forced_move_end_within(sf, secs(1.0));
-    s.wait_forced_move_end_within(foe, secs(1.0));
+    s.wait_forced_move_end_within(sf, 1.s());
+    s.wait_forced_move_end_within(foe, 1.s());
     assert!((s.view(foe).pos.x - s.view(sf).pos.x).to_int().abs() > 900);
     let hp0 = s.view(foe).hp;
     s.hero(sf).attack(foe).until_hit();
@@ -145,7 +145,7 @@ fn harpoon_pulls_enemy_echo_slows_and_pulls_to_tree() {
     ])
     .build();
     s.hero(sven).use_item_on(ItemId::HARPOON, foe).until_cast();
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
     assert!((s.view(foe).pos.x - s.view(sven).pos.x).to_int().abs() < 400);
 
     let (as0, fpos) = (s.view(foe).attack_speed, s.view(foe).pos);
@@ -163,7 +163,7 @@ fn harpoon_pulls_enemy_echo_slows_and_pulls_to_tree() {
     let tree = arena_east(450);
     s.plant_tree(sven, tree);
     s.hero(sven).use_item_on(ItemId::HARPOON, tree).until_cast();
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
     s.expect_near(sven, tree, 130);
 }
 
@@ -184,7 +184,7 @@ fn caduceus_enemy_ally_spell_procs_status_resist_and_active_heal() {
             status_resist: 5000,
             ..ModifierSpec::NOMINAL
         },
-        secs(30.0),
+        30.s(),
     );
     let f_hp0 = s.view(foe).hp;
     s.hero(lion)
@@ -195,7 +195,10 @@ fn caduceus_enemy_ally_spell_procs_status_resist_and_active_heal() {
         .view(foe)
         .effect_remaining(EffectId::CADUCEUS_SLOW)
         .unwrap();
-    assert!((ms(900)..=ms(1050)).contains(&slow_rem), "got {slow_rem:?}");
+    assert!(
+        (900.ms()..=1050.ms()).contains(&slow_rem),
+        "got {slow_rem:?}"
+    );
 
     // Independent ally spell proc (+200 heal).
     s.hero(lion).stop().refresh_hero(true, true);
@@ -234,7 +237,7 @@ fn euls_scepter_and_wind_waker_targeting_invuln_drop_damage_and_move() {
         slot: cyc_slot,
         target: Target::Unit(ally_id),
     });
-    s.advance(ms(200));
+    s.advance(200.ms());
     s.expect_no_effect(ally, EffectId::CYCLONE);
     assert_eq!(s.view(lion).item_cooldown(ItemId::CYCLONE), Duration::ZERO);
 
@@ -270,7 +273,7 @@ fn euls_scepter_and_wind_waker_targeting_invuln_drop_damage_and_move() {
     assert_eq!(sw.view(lw).move_speed, Fixed::from_int(300));
     let start = sw.view(lw).pos;
     sw.hero(lw).move_to(offset(start, -400, 0));
-    sw.advance(secs(1.0));
+    sw.advance(1.s());
     assert!(sw.view(lw).pos.x < start.x - Fixed::from_int(200));
 }
 
@@ -287,7 +290,7 @@ fn linkens_sphere_passive_block_and_ally_transfer() {
     .build();
     s.hero(caster).cast_on(AbilityId::HEX, holder).until_cast();
     s.expect_no_status(holder, StatusFlags::MUTED);
-    assert!(s.view(holder).item_cooldown(ItemId::LINKENS_SPHERE) >= secs(13.5));
+    assert!(s.view(holder).item_cooldown(ItemId::LINKENS_SPHERE) >= 13.5.s());
 
     s.hero(holder)
         .refresh_hero(true, true)
@@ -323,7 +326,7 @@ fn lotus_orb_reflects_hex_aether_dagon_and_linkens_blocks_reflected_eblade() {
     s.hero(c).cast_on(AbilityId::HEX, t).until_cast();
     s.expect_status(t, StatusFlags::MUTED);
     s.expect_status(c, StatusFlags::MUTED);
-    s.advance(secs(3.0));
+    s.advance(3.s());
 
     // Out-of-range Aether Lens Dagon (800u) still reflects onto caster.
     s.hero(t)
@@ -344,9 +347,9 @@ fn lotus_orb_reflects_hex_aether_dagon_and_linkens_blocks_reflected_eblade() {
         .until_cast();
     let c_hp_eb0 = s.view(c).hp;
     s.hero(c).use_item_on("item_ethereal_blade", t).until_cast();
-    s.advance(secs(1.2));
+    s.advance(1.2.s());
     assert!(s.view(c).hp >= c_hp_eb0);
-    assert!(s.view(c).item_cooldown(ItemId::LINKENS_SPHERE) > secs(10.0));
+    assert!(s.view(c).item_cooldown(ItemId::LINKENS_SPHERE) > 10.s());
 }
 
 #[test]
@@ -364,20 +367,20 @@ fn nullifier_vs_bkb_friendly_force_staff_and_cyclone() {
     s.hero(v).use_item("item_black_king_bar").until_cast();
     s.hero(v).use_item_on(ItemId::GLIMMER_CAPE, v).until_cast();
     s.hero(c).use_item_on("item_nullifier", v).until_cast();
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
     s.expect_effect(v, EffectId::GLIMMER_CAPE_FADE);
 
     // Nullifier cuts friendly Force Staff 600 -> ~240u after BKB expires.
-    s.advance(secs(9.5));
+    s.advance(9.5.s());
     s.hero(v).face_toward(arena_east(1200));
     s.hero(c)
         .refresh_hero(true, true)
         .use_item_on("item_nullifier", v)
         .until_cast();
-    s.wait_for_effect(v, EffectId::NULLIFIER_MUTE, secs(1.5));
+    s.wait_for_effect(v, EffectId::NULLIFIER_MUTE, 1.5.s());
     let v_pos0 = s.view(v).pos;
     s.hero(a).use_item_on(ItemId::FORCE_STAFF, v).until_cast();
-    s.wait_forced_move_end_within(v, secs(1.0));
+    s.wait_forced_move_end_within(v, 1.s());
     let pushed = (s.view(v).pos.x - v_pos0.x).to_int().abs();
     assert!((200..=280).contains(&pushed), "pushed={pushed}");
 
@@ -394,17 +397,17 @@ fn nullifier_vs_bkb_friendly_force_staff_and_cyclone() {
         slot: n_slot,
         target: Target::Unit(v_ent),
     });
-    s.advance(ms(150));
+    s.advance(150.ms());
     assert_eq!(s.view(c).item_cooldown("item_nullifier"), Duration::ZERO);
     s.expect_no_effect(v, EffectId::NULLIFIER_MUTE);
 
     s.wait_effect_end(v, EffectId::CYCLONE);
     s.hero(v).refresh_hero(true, true);
     s.hero(c).use_item_on("item_nullifier", v).until_cast();
-    s.advance(ms(60));
+    s.advance(60.ms());
     s.hero(v).use_item_on(ItemId::CYCLONE, v).until_cast();
     s.expect_effect(v, EffectId::CYCLONE);
-    s.advance(secs(0.9));
+    s.advance(0.9.s());
     s.expect_no_effect(v, EffectId::CYCLONE);
 }
 
@@ -429,7 +432,7 @@ fn shadow_amulet_glimmer_cape_and_shadow_blade_invis_and_barrier() {
         .use_item_on(ItemId::SHADOW_AMULET, hero)
         .until_cast();
     assert!((s.view(hero).move_speed.to_f32() - ms0.to_f32() * 0.65).abs() < 2.0);
-    s.wait_for_status(hero, StatusFlags::INVISIBLE, secs(1.6));
+    s.wait_for_status(hero, StatusFlags::INVISIBLE, 1.6.s());
     assert!(!s.can_see(foe, hero));
 
     s.hero(hero).attack(foe).until_launched();
@@ -437,10 +440,10 @@ fn shadow_amulet_glimmer_cape_and_shadow_blade_invis_and_barrier() {
     s.hero(hero)
         .use_item_on(ItemId::GLIMMER_CAPE, hero)
         .until_cast();
-    s.wait_for_status(hero, StatusFlags::INVISIBLE, secs(1.0));
+    s.wait_for_status(hero, StatusFlags::INVISIBLE, 1.s());
     assert_eq!(s.view(hero).move_speed, ms0 + Fixed::from_int(20));
     s.hero(hero).use_item(ItemId::SHADOW_BLADE).until_cast();
-    s.advance(ms(400));
+    s.advance(400.ms());
     let hp0 = s.view(hero).hp;
     s.hero(foe).damage_on(hero, 200, DamageKind::Magical);
     assert!(s.view(hero).hp >= hp0);
@@ -452,7 +455,7 @@ fn shadow_amulet_glimmer_cape_and_shadow_blade_invis_and_barrier() {
     ])
     .build();
     sb.hero(sven).use_item(ItemId::SHADOW_BLADE).until_cast();
-    sb.wait_for_status(sven, StatusFlags::INVISIBLE, secs(0.6));
+    sb.wait_for_status(sven, StatusFlags::INVISIBLE, 0.6.s());
     sb.expect_status(sven, StatusFlags::PHASED);
     let dmg = sb
         .measure(sven, |s| {
@@ -481,7 +484,7 @@ fn silver_edge_backstab_break_duration_evolved_vs_curio() {
         s.hero(hero)
             .equip_neutral(tier, "item_mind_breaker", ench, with_curio);
         s.hero(hero).use_item(ItemId::SILVER_EDGE).until_cast();
-        s.wait_for_status(hero, StatusFlags::INVISIBLE, secs(0.6));
+        s.wait_for_status(hero, StatusFlags::INVISIBLE, 0.6.s());
         let dmg = s
             .measure(hero, |s| {
                 s.hero(hero).attack(foe).until_hit();
@@ -491,11 +494,11 @@ fn silver_edge_backstab_break_duration_evolved_vs_curio() {
             .total();
         s.expect_status(foe, StatusFlags::BROKEN);
         assert!(dmg > 280);
-        let dur = s.view(foe).effect_remaining_at_least(secs(4.0)).unwrap();
+        let dur = s.view(foe).effect_remaining_at_least(4.s()).unwrap();
         if ench.is_some() {
-            assert!(dur >= secs(5.8), "Evolved Break={dur:?}");
+            assert!(dur >= 5.8.s(), "Evolved Break={dur:?}");
         } else {
-            assert!(dur <= secs(5.15), "Curio Break={dur:?}");
+            assert!(dur <= 5.15.s(), "Curio Break={dur:?}");
         }
     }
 }
@@ -529,7 +532,7 @@ fn dust_of_appearance_damages_and_slows_invis_not_visible_enemies() {
         .use_item_on(ItemId::SENTRY_WARD, arena_east(350))
         .until_cast();
     s.hero(stealth).use_item(ItemId::SHADOW_BLADE).until_cast();
-    s.wait_for_status(stealth, StatusFlags::INVISIBLE, secs(0.6));
+    s.wait_for_status(stealth, StatusFlags::INVISIBLE, 0.6.s());
 
     let (v_ms0, st_ms0, st_hp0) = (
         s.view(vis).move_speed,
@@ -547,7 +550,7 @@ fn dust_of_appearance_damages_and_slows_invis_not_visible_enemies() {
     s.expect_effect(stealth, EffectId::DUST_OF_APPEARANCE);
     s.expect_no_effect(stealth, EffectId::MENDING);
     assert!(s.view(stealth).hp < st_hp0 && s.view(stealth).move_speed < st_ms0);
-    assert!(s.view(stealth).item_mute(ItemId::BLINK_DAGGER) > secs(2.0));
+    assert!(s.view(stealth).item_mute(ItemId::BLINK_DAGGER) > 2.s());
 }
 
 #[test]
@@ -590,7 +593,7 @@ fn gem_of_true_sight_stock_deward_bounty_and_death_drop_parity() {
         .unwrap()
         .id;
     s.hero(carry).attack(obs_id);
-    s.wait_until(secs(6.0), "carry destroys enemy Observer Ward", |s| {
+    s.wait_until(6.s(), "carry destroys enemy Observer Ward", |s| {
         s.view_of(carry).unit(obs_id).is_none()
     });
     assert!(s.player(sup).unreliable_gold().unwrap() - sup_g0 >= 149);
@@ -598,7 +601,7 @@ fn gem_of_true_sight_stock_deward_bounty_and_death_drop_parity() {
 
     let mk = s.checkpoint();
     s.hero(enemy).destroy(sup);
-    s.wait_for_death(sup, secs(1.0));
+    s.wait_for_death(sup, 1.s());
     assert!(
         s.view_of(carry)
             .loot_of(ItemId::GEM_OF_TRUE_SIGHT)
@@ -628,7 +631,7 @@ fn smoke_of_deceit_spread_break_and_ward_placement_cooldowns() {
     assert!(!s.can_see(foe_gem, u1));
 
     s.hero(late).at(arena_east(-150));
-    s.advance(ms(100));
+    s.advance(100.ms());
     s.expect_effect(late, EffectId::RUNE_DISGUISE);
 
     let kobold = s.spawn_demo_neutral_at(foe_gem, NeutralKind::Kobold, offset(ARENA_WEST, 0, 200));
@@ -636,7 +639,7 @@ fn smoke_of_deceit_spread_break_and_ward_placement_cooldowns() {
     s.expect_no_effect(u1, EffectId::RUNE_DISGUISE);
 
     s.hero(foe_gem).at(arena_east(800));
-    s.advance(ms(100));
+    s.advance(100.ms());
     s.expect_no_effect(ally, EffectId::RUNE_DISGUISE);
 
     // Ward placement cooldowns (1.0s Obs / 1.0s Sentry / 0.5s Dispenser).
@@ -644,14 +647,14 @@ fn smoke_of_deceit_spread_break_and_ward_placement_cooldowns() {
         .items(&[ItemId::OBSERVER_WARD, ItemId::OBSERVER_WARD])
         .use_item_on(ItemId::OBSERVER_WARD, arena_east(150))
         .until_cast();
-    assert!((ms(800)..=ms(1050)).contains(&s.view(ally).item_cooldown(ItemId::OBSERVER_WARD)));
+    assert!((800.ms()..=1050.ms()).contains(&s.view(ally).item_cooldown(ItemId::OBSERVER_WARD)));
 
     s.hero(late)
         .at(ARENA_WEST)
         .items(&[ItemId::SENTRY_WARD, ItemId::SENTRY_WARD])
         .use_item_on(ItemId::SENTRY_WARD, arena_east(220))
         .until_cast();
-    assert!((ms(800)..=ms(1050)).contains(&s.view(late).item_cooldown(ItemId::SENTRY_WARD)));
+    assert!((800.ms()..=1050.ms()).contains(&s.view(late).item_cooldown(ItemId::SENTRY_WARD)));
 
     s.hero(u1)
         .at(arena_east(450))
@@ -662,7 +665,7 @@ fn smoke_of_deceit_spread_break_and_ward_placement_cooldowns() {
         ])
         .use_item_on("item_ward_dispenser", arena_east(550))
         .until_cast();
-    assert!((ms(350)..=ms(550)).contains(&s.view(u1).item_cooldown("item_ward_dispenser")));
+    assert!((350.ms()..=550.ms()).contains(&s.view(u1).item_cooldown("item_ward_dispenser")));
 }
 
 // =============================================================================
@@ -678,13 +681,13 @@ fn harpoon_from_rooted_caster_pulls_enemy_without_moving_caster() {
         Seat::dire(HeroId::AXE).east(500),
     ])
     .build();
-    s.hero(sven).control(sven, ControlKind::Root, secs(4.0));
+    s.hero(sven).control(sven, ControlKind::Root, 4.s());
     let (caster_at, enemy_at) = (s.view(sven).pos, s.view(axe).pos);
     s.hero(sven).use_item_on(ItemId::HARPOON, axe).until_cast();
-    s.wait_until(secs(1.5), "Harpoon pulls Axe", |s| {
+    s.wait_until(1.5.s(), "Harpoon pulls Axe", |s| {
         s.view(axe).pos != enemy_at
     });
-    s.advance(ms(400));
+    s.advance(400.ms());
     s.expect_status(sven, StatusFlags::ROOTED);
     assert_eq!(s.view(sven).pos, caster_at);
 }
@@ -698,9 +701,9 @@ fn harpoon_waits_for_projectile_impact_before_pulling_an_enemy() {
     .build();
     let before = (s.view(sven).pos, s.view(axe).pos);
     s.hero(sven).use_item_on(ItemId::HARPOON, axe);
-    s.advance(ms(68));
+    s.advance(68.ms());
     let early = (s.view(sven).pos, s.view(axe).pos);
-    s.advance(secs(0.8));
+    s.advance(0.8.s());
     assert!(
         s.view(sven).pos.distance_squared(s.view(axe).pos) < before.0.distance_squared(before.1)
     );
@@ -722,7 +725,7 @@ fn shadow_blade_backstab_does_not_add_damage_to_the_first_attack_on_a_tower() {
         if shadow_walk {
             s.hero(axe).use_item(ItemId::SHADOW_BLADE);
         }
-        s.advance(secs(1.0));
+        s.advance(1.s());
         assert_eq!(
             s.view(axe).effects.iter().any(|e| {
                 effect_def(e.id)
@@ -732,7 +735,7 @@ fn shadow_blade_backstab_does_not_add_damage_to_the_first_attack_on_a_tower() {
         );
         s.measure(axe, |s| {
             s.hero(axe).attack(tower);
-            s.advance(secs(1.5));
+            s.advance(1.5.s());
         })
         .damaged_unit(tower.id())
         .by_source_seat(axe)
@@ -782,7 +785,7 @@ fn phase_boots_increase_melee_turn_rate_while_active() {
         let old = s.view(pudge).facing;
         let behind = east(s.view(pudge).pos, -600);
         s.hero(pudge).move_to(behind);
-        s.advance(ms(70));
+        s.advance(70.ms());
         facing_gap(s.view(pudge).facing, old)
     };
     let (normal, active) = (measure(false), measure(true));
@@ -799,12 +802,12 @@ fn lotus_orb_reflects_life_drain_as_a_sustained_link() {
     s.hero(axe).use_item_on(ItemId::LOTUS_ORB, axe);
     let drain = Inflictor::Ability(AbilityId::LIFE_DRAIN);
     s.hero(pugna).cast_on(AbilityId::LIFE_DRAIN, axe);
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert!(s.events_for(axe).damaged(axe).by(drain).positive().count() >= 2);
     let extra = s
         .measure(pugna, |s| {
             s.hero(pugna).stop();
-            s.advance(secs(0.6));
+            s.advance(0.6.s());
         })
         .damaged(pugna)
         .by(drain)
@@ -830,10 +833,10 @@ fn force_staff_pushes_rooted_target_but_not_non_bkb_pounce_leash() {
     s.hero(dire)
         .use_item_on("item_rod_of_atos", rad)
         .until_cast();
-    s.wait_for_status(rad, StatusFlags::ROOTED, secs(1.0));
+    s.wait_for_status(rad, StatusFlags::ROOTED, 1.s());
     let start = s.view(rad).pos;
     s.hero(rad).use_item_on(ItemId::FORCE_STAFF, rad);
-    s.advance(ms(850));
+    s.advance(850.ms());
     assert!((dist_units(start, s.view(rad).pos) - 600).abs() <= 5);
 
     let (mut s2, [axe, slark]) = TestServer::arena([
@@ -845,9 +848,9 @@ fn force_staff_pushes_rooted_target_but_not_non_bkb_pounce_leash() {
     .facing_each_other()
     .build();
     s2.hero(slark).cast(AbilityId::POUNCE);
-    s2.wait_for_status(axe, StatusFlags::LEASHED, secs(1.0));
+    s2.wait_for_status(axe, StatusFlags::LEASHED, 1.s());
     let _ = s2.hero(axe).try_use_item_on(ItemId::FORCE_STAFF, axe);
-    s2.advance(ms(850));
+    s2.advance(850.ms());
     s2.expect_status(axe, StatusFlags::LEASHED);
 }
 
@@ -865,15 +868,15 @@ fn harpoon_tree_pull_does_not_move_rooted_caster() {
     s.plant_tree(sven, tree_pos);
     s.hero(sven).at(offset(mid_open, -320, 0)).stop();
     s.hero(axe).at(offset(mid_open, -320, 200)).stop();
-    s.advance(ms(100));
+    s.advance(100.ms());
 
     s.hero(axe)
         .use_item_on("item_rod_of_atos", sven)
         .until_cast();
-    s.wait_for_status(sven, StatusFlags::ROOTED, secs(1.0));
+    s.wait_for_status(sven, StatusFlags::ROOTED, 1.s());
     let start = s.view(sven).pos;
     let _ = s.hero(sven).try_use_item_on(ItemId::HARPOON, tree_pos);
-    s.advance(ms(850));
+    s.advance(850.ms());
     assert_eq!(dist_units(start, s.view(sven).pos), 0);
     assert!(!s.view(sven).item_ready(ItemId::HARPOON));
 }
@@ -885,19 +888,19 @@ fn invisibility_items_order_use_do_not_immediately_self_reveal() {
             ItemId::SHADOW_BLADE,
             EffectId::SHADOW_BLADE_INVIS,
             false,
-            secs(0.6),
+            0.6.s(),
         ),
         (
             ItemId::SILVER_EDGE,
             EffectId::SILVER_EDGE_INVIS,
             false,
-            secs(0.6),
+            0.6.s(),
         ),
         (
             ItemId::SHADOW_AMULET,
             EffectId::SHADOW_AMULET_FADE,
             true,
-            secs(1.6),
+            1.6.s(),
         ),
     ];
     for (item_id, effect, self_target, wait_dur) in cases {
@@ -989,7 +992,7 @@ fn shadow_blade_backstab_bonus_does_not_multiply_with_crit() {
 
     let crit_strike = |s: &mut TestServer, invis: bool| -> i32 {
         s.hero(pa).attack(axe);
-        s.wait_for_effect(pa, EffectId::MARK_OF_DEATH, secs(20.0));
+        s.wait_for_effect(pa, EffectId::MARK_OF_DEATH, 20.s());
         s.hero(pa).stop();
         if invis {
             s.hero(pa).use_item(ItemId::SHADOW_BLADE).until_cast();
@@ -1068,7 +1071,7 @@ fn lotus_orb_does_not_reflect_targeted_neutral_items() {
     .build();
     s.hero(axe).use_item_on(ItemId::LOTUS_ORB, axe).until_cast();
     s.hero(sven).use_neutral_on(axe).until_cast();
-    s.advance(secs(0.8));
+    s.advance(0.8.s());
     assert!(
         !s.view(sven)
             .has_effect_from(Inflictor::Item(item("item_crippling_crossbow")))
@@ -1120,7 +1123,7 @@ fn rod_of_atos_shares_cooldown_with_newly_acquired_gleipnir() {
     s.hero(lion)
         .use_item_on("item_rod_of_atos", axe)
         .until_cast();
-    assert!(s.view(lion).item_cooldown("item_rod_of_atos") > secs(10.0));
+    assert!(s.view(lion).item_cooldown("item_rod_of_atos") > 10.s());
     s.hero(lion).item("item_gungir");
     assert_eq!(
         s.view(lion).item_cooldown("item_gungir"),
@@ -1172,7 +1175,7 @@ fn linkens_sphere_transfer_duration_scales_with_octarine_cdr() {
         .effect_duration(EffectId::SPHERE_TARGET)
         .or_else(|| s.view(axe).effect_remaining(EffectId::SPHERE_TARGET))
         .unwrap();
-    assert!(total <= secs(12.0), "got {total:?}");
+    assert!(total <= 12.s(), "got {total:?}");
 }
 
 #[test]
@@ -1192,14 +1195,14 @@ fn blade_mail_ethereal_reflects_physical_spell_damage() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(axe).use_item("item_ghost");
     s.hero(axe).use_item("item_blade_mail");
-    s.advance(secs(0.15));
+    s.advance(0.15.s());
     let bb_hp0 = s.observe(bb).hp;
     let axe_hp0 = s.observe(axe).hp;
     s.hero(bb).cast(AbilityId::QUILL_SPRAY);
-    s.advance(secs(0.25));
+    s.advance(0.25.s());
 
     // Ethereal Axe takes 0 Physical damage from Quill Spray while Blade Mail reflects 85% pre-reduction.
     s.observe(axe).ethereal.assert_true();
@@ -1226,12 +1229,12 @@ fn hurricane_pike_on_bkb_enemy_pushes_caster_only() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(axe).use_item("item_black_king_bar");
-    s.advance(secs(0.15));
+    s.advance(0.15.s());
     let mana_before = s.observe(drow).mana.value();
     s.hero(drow).use_item_on(ItemId::HURRICANE_PIKE, axe);
-    s.advance(secs(0.8));
+    s.advance(0.8.s());
 
     // Caster spends 150 mana, is pushed ~450u west, and gains unlimited-range buff; BKB Axe stays put.
     s.observe(drow).mana.assert_le(mana_before - 120);
@@ -1258,9 +1261,9 @@ fn cyclone_status_flags_stunned_not_muted() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(axe).use_item_on("item_cyclone", axe);
-    s.advance(secs(0.5));
+    s.advance(0.5.s());
 
     s.observe(axe).invulnerable.assert_true();
     s.observe(axe).phased.assert_true();
@@ -1279,9 +1282,9 @@ fn wind_waker_status_flags_stunned_not_silenced_muted_disarmed() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(dk).use_item_on("item_wind_waker", dk);
-    s.advance(secs(0.5));
+    s.advance(0.5.s());
 
     s.observe(dk).invulnerable.assert_true();
     s.observe(dk).phased.assert_true();

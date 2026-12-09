@@ -25,7 +25,7 @@ fn mystic_flare_arena<const N: usize>(
     let hero = handles[0];
     let foe_arr: [SeatHandle; N] = handles[1..].try_into().unwrap();
     for f in foe_arr {
-        s.hero(hero).control(f, ControlKind::Root, secs(5.0));
+        s.hero(hero).control(f, ControlKind::Root, 5.s());
     }
     (s, hero, foe_arr)
 }
@@ -54,7 +54,7 @@ fn arcane_bolt_int_scaling_vision_linkens_shard_scepter_and_talents() {
     s.hero(hero).refresh();
     let hp_blocked = s.view(foe).hp;
     s.hero(hero).cast_on(Ab::ARCANE_BOLT, foe).until_launched();
-    s.wait_for_no_projectiles(hero, secs(3.0));
+    s.wait_for_no_projectiles(hero, 3.s());
     assert!(s.view(foe).hp >= hp_blocked);
 
     // L10L (+125 cast range -> 1000 & pierces BKB) + L25R (+1.5x INT multiplier).
@@ -72,9 +72,9 @@ fn arcane_bolt_int_scaling_vision_linkens_shard_scepter_and_talents() {
         .at(arena_east(960));
     // Allied spotter near foe so fog/trees don't block the 960u sightline.
     let spotter = s.spawn_created_hero(hero, Hero::AXE, false, arena_east(860));
-    s.hero(foe).control(hero, ControlKind::Root, secs(2.0));
+    s.hero(foe).control(hero, ControlKind::Root, 2.s());
     s.hero(hero).cast_on(Ab::ARCANE_BOLT, foe).until_launched();
-    s.wait_for_no_projectiles(hero, secs(3.0));
+    s.wait_for_no_projectiles(hero, 3.s());
     s.unit(spotter).remove_hero();
     s.hero(foe).set_pools(100, 100).at(saved_foe_pos);
     s.hero(hero).refresh();
@@ -102,7 +102,7 @@ fn arcane_bolt_int_scaling_vision_linkens_shard_scepter_and_talents() {
             s.hero(hero)
                 .cast_on(Ab::ARCANE_BOLT, foe)
                 .until_damage_on(foe);
-            s.wait_for_no_projectiles(hero, secs(1.5));
+            s.wait_for_no_projectiles(hero, 1.5.s());
         })
         .damaged(foe)
         .by(Ab::ARCANE_BOLT)
@@ -196,7 +196,7 @@ fn ancient_seal_silence_mr_reduction_scepter_and_talents() {
         .until_effect(foe2, Ef::ANCIENT_SEAL);
     assert_eq!(
         s.view(hero).ability_cooldown_remaining(Ab::ANCIENT_SEAL),
-        secs(9.0)
+        9.s()
     );
     assert_fixed_near(
         s.view(foe).magic_resist,
@@ -267,7 +267,7 @@ fn shield_of_the_scion_innate_barrier_int_stacks_break_and_l10_talent() {
     assert_eq!(s.view(hero).effect_count(Ef::SHIELD_OF_THE_SCION_STACK), 2);
 
     // Break disables gaining new Shield of the Scion stacks.
-    s.break_passives(hero, secs(5.0));
+    s.break_passives(hero, 5.s());
     s.hero(hero)
         .refresh()
         .cast_on(Ab::ARCANE_BOLT, foe)
@@ -285,7 +285,7 @@ fn mystic_flare_solo_hero_takes_full_l3_damage() {
     let beats = s
         .measure(hero, |s| {
             s.hero(hero).cast_on(Ab::MYSTIC_FLARE, foe_pos).until_cast();
-            s.advance(secs(2.35));
+            s.advance(2.35.s());
         })
         .damaged(foe)
         .by(Ab::MYSTIC_FLARE)
@@ -303,7 +303,7 @@ fn mystic_flare_splits_damage_evenly_across_two_heroes() {
     let foe_pos = s.view(f1).pos;
     let log = s.measure(hero, |s| {
         s.hero(hero).cast_on(Ab::MYSTIC_FLARE, foe_pos).until_cast();
-        s.advance(secs(2.35));
+        s.advance(2.35.s());
     });
     assert_eq!(log.damaged(f1).by(Ab::MYSTIC_FLARE).amounts(), [25; 20]);
     assert_eq!(log.damaged(f2).by(Ab::MYSTIC_FLARE).amounts(), [25; 20]);
@@ -322,9 +322,9 @@ fn mystic_flare_scepter_spawns_only_one_flare_on_solo_enemy() {
     let beats = s
         .measure(hero, |s| {
             s.hero(hero).cast_on(Ab::MYSTIC_FLARE, foe_pos).until_cast();
-            s.advance(ms(300));
+            s.advance(300.ms());
             assert_eq!(s.ground_zone_count(hero, Ab::MYSTIC_FLARE), 1);
-            s.advance(secs(2.05));
+            s.advance(2.05.s());
         })
         .damaged(foe)
         .by(Ab::MYSTIC_FLARE)
@@ -348,7 +348,7 @@ fn mystic_flare_scepter_spawns_second_flare_and_l25_adds_damage() {
     let (foe_pos, hp_main, hp_second) = (s.view(foe).pos, s.view(foe).hp, s.view(far).hp);
     let log = s.measure(hero, |s| {
         s.hero(hero).cast_on(Ab::MYSTIC_FLARE, foe_pos).until_cast();
-        s.advance(secs(2.35));
+        s.advance(2.35.s());
     });
     assert!(log.damaged(foe).by(Ab::MYSTIC_FLARE).total() > 1000);
     assert!(hp_main - s.view(foe).hp > 1120);
@@ -367,7 +367,7 @@ fn skywrath_shield_of_the_scion_expires_arcane_bolt_int_independently() {
         Fixed::from_int(1)
     );
 
-    s.advance(secs(4.0));
+    s.advance(4.s());
     s.hero(sky)
         .refresh_hero(true, true)
         .cast_on(Ab::ARCANE_BOLT, axe)
@@ -377,7 +377,7 @@ fn skywrath_shield_of_the_scion_expires_arcane_bolt_int_independently() {
         Fixed::from_int(2)
     );
 
-    let remaining = (t_hit1 + secs(25.1)).saturating_sub(s.game_time());
+    let remaining = (t_hit1 + 25.1.s()).saturating_sub(s.game_time());
     s.advance(remaining);
     assert_eq!(
         s.view(sky).attributes.intelligence - int0,
@@ -392,12 +392,12 @@ fn skywrath_shield_of_the_scion_keeps_each_arcane_bolt_barrier_on_its_own_timer(
     s.hero(sky).cast_on(Ab::ARCANE_BOLT, axe).until_hit();
     let one_stack = s.view(sky).barrier_total();
     assert!(one_stack > 0);
-    s.advance(secs(2.8));
+    s.advance(2.8.s());
     s.hero(sky)
         .refresh()
         .cast_on(Ab::ARCANE_BOLT, axe)
         .until_hit();
-    s.advance(secs(7.2));
+    s.advance(7.2.s());
     assert_eq!(s.view(sky).barrier_total(), one_stack);
 }
 
@@ -407,24 +407,20 @@ fn skywrath_mystic_flare_destroys_manta_illusions_even_beside_a_real_hero() {
         me().level(18).max_abilities().passive(),
         axe_at(350).item(Item::MANTA),
     ]);
-    s.hero(sky).root_self(secs(10.0));
+    s.hero(sky).root_self(10.s());
     let illus = s.spawn_manta_illusions(axe);
     assert_eq!(illus.len(), 2);
     for &ill in &illus {
-        s.unit(ill).root_self(secs(10.0)).disarm_self(secs(10.0));
+        s.unit(ill).root_self(10.s()).disarm_self(10.s());
     }
     s.hero(sky)
         .cast_on(Ab::MYSTIC_FLARE, arena_east(350))
         .until_cast();
-    s.wait_until(
-        secs(2.5),
-        "Mystic Flare destroys both Manta illusions",
-        |s| {
-            illus
-                .iter()
-                .all(|&ill| s.try_unit_view(ill).is_none_or(|u| u.hp <= 0))
-        },
-    );
+    s.wait_until(2.5.s(), "Mystic Flare destroys both Manta illusions", |s| {
+        illus
+            .iter()
+            .all(|&ill| s.try_unit_view(ill).is_none_or(|u| u.hp <= 0))
+    });
 }
 
 #[test]
@@ -438,8 +434,8 @@ fn skywrath_ancient_seal_silences_a_centaur_without_amplifying_spell_damage() {
     let (cent, cent_pos) = s.spawn_camp_neutral(sky, NeutralKind::CentaurKhan);
     s.hero(sky)
         .at(cent_pos + Vec2::from_ints(-250, 0))
-        .root_self(secs(15.0))
-        .disarm_self(secs(15.0));
+        .root_self(15.s())
+        .disarm_self(15.s());
 
     let before = s
         .hero(sky)
@@ -479,7 +475,7 @@ fn skywrath_mage_scepter_without_shard_fires_only_one_arcane_bolt() {
 
     let sec_hp = s.view(sven).hp;
     s.hero(sky).cast_on(Ab::ARCANE_BOLT, axe).until_hit_on(axe);
-    s.wait_for_no_projectiles(sky, secs(1.5));
+    s.wait_for_no_projectiles(sky, 1.5.s());
     assert!(s.view(axe).hp < s.view(axe).max_hp, "primary bolt hit Axe");
     assert_eq!(
         s.view(sven).hp,

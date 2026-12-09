@@ -27,7 +27,7 @@ fn magic_missile_deals_damage_and_stuns() {
 #[test]
 fn magic_missile_damages_bkb_and_activates_dormant_stun_after_expiry() {
     let (mut s, [vs, foe]) = duel(me().level(10).learn(Ab::MAGIC_MISSILE, 4), pudge_at(400));
-    s.hero(foe).spell_immune(secs(1.0));
+    s.hero(foe).spell_immune(1.s());
     let hits = s
         .measure(vs, |s| {
             s.hero(vs)
@@ -46,12 +46,12 @@ fn magic_missile_damages_bkb_and_activates_dormant_stun_after_expiry() {
 #[test]
 fn magic_missile_l10_range_talent_reaches_730u_while_rooted() {
     let (mut s, [vs, foe]) = duel(me().level(10).learn(Ab::MAGIC_MISSILE, 4), pudge_at(730));
-    s.hero(vs).control(vs, ControlKind::Root, secs(10.0));
+    s.hero(vs).control(vs, ControlKind::Root, 10.s());
     // Without L10L (+100 range: 650 -> 750), rooted VS at 730u cannot reach.
     let cast_short = s
         .measure(vs, |s| {
             s.hero(vs).cast_on(Ab::MAGIC_MISSILE, foe);
-            s.advance(secs(0.6));
+            s.advance(0.6.s());
         })
         .casts()
         .by_seat(vs)
@@ -76,7 +76,7 @@ fn magic_missile_shard_bounces_full_damage_to_nearby_creep() {
     let hits = s
         .measure(vs, |s| {
             s.hero(vs).cast_on(Ab::MAGIC_MISSILE, foe).until_cast();
-            s.wait_for_no_projectiles(vs, secs(2.5));
+            s.wait_for_no_projectiles(vs, 2.5.s());
         })
         .damaged(creep)
         .by(Ab::MAGIC_MISSILE)
@@ -92,8 +92,8 @@ fn magic_missile_is_blocked_by_linkens_on_impact() {
     );
     assert_no_ab_dmg(&mut s, vs, foe, Ab::MAGIC_MISSILE, |s| {
         s.hero(vs).cast_on(Ab::MAGIC_MISSILE, foe).until_cast();
-        s.wait_until(secs(2.0), "Linken's absorbs Magic Missile", |s| {
-            s.view(foe).item_cooldown(Item::LINKENS_SPHERE) > secs(0.0)
+        s.wait_until(2.s(), "Linken's absorbs Magic Missile", |s| {
+            s.view(foe).item_cooldown(Item::LINKENS_SPHERE) > 0.s()
         });
     });
 }
@@ -140,8 +140,8 @@ fn vengeance_aura_buffs_allied_heroes_only_and_respects_break() {
     assert!(s.view(vs).attack_damage_min > base_dmg);
 
     // Break disables Vengeance Aura emission; after linger expires, buff drops.
-    s.break_passives(vs, secs(2.0));
-    s.wait_for_effect_end(vs, Ef::VENGEANCE_AURA, secs(2.0));
+    s.break_passives(vs, 2.s());
+    s.wait_for_effect_end(vs, Ef::VENGEANCE_AURA, 2.s());
 }
 
 #[test]
@@ -160,12 +160,12 @@ fn nether_swap_ally_swaps_through_linkens_and_grants_shield() {
 #[test]
 fn nether_swap_enemy_scales_range_pierces_bkb_and_deals_damage() {
     let (mut s, [vs, foe]) = duel(me().level(18).learn(Ab::NETHER_SWAP, 1), pudge_at(1050));
-    s.hero(vs).control(vs, ControlKind::Root, secs(15.0));
+    s.hero(vs).control(vs, ControlKind::Root, 15.s());
     // Rank 1 (850 range) cannot reach 1050u while rooted.
     let cast_r1 = s
         .measure(vs, |s| {
             s.hero(vs).cast_on(Ab::NETHER_SWAP, foe);
-            s.advance(secs(0.6));
+            s.advance(0.6.s());
         })
         .casts()
         .by_seat(vs)
@@ -211,13 +211,13 @@ fn retribution_and_scepter_strong_illusion_full_respawn_survival_shard_hex_and_r
     s.kill_credited(foe, vs);
     s.wait_death(vs);
     s.expect_effect(foe, Ef::RETRIBUTION_TRACKER);
-    assert!(s.player(vs).respawn_remaining() > secs(4.0));
+    assert!(s.player(vs).respawn_remaining() > 4.s());
 
     let ill = s.wait_spawn(vs, "Scepter Strong Illusion", |u| {
         u.is_illusion && u.effects.iter().any(|e| e.id == Ef::VENGEANCE_HYBRID)
     });
     // Strong Illusion survives past 3.5s and survives instant illusion-kill spells (Hex + Mana Drain).
-    s.advance(secs(3.5));
+    s.advance(3.5.s());
     assert!(s.try_unit_view(ill).is_some());
 
     let lion = s.spawn_created_hero(
@@ -234,16 +234,16 @@ fn retribution_and_scepter_strong_illusion_full_respawn_survival_shard_hex_and_r
         .until_effect(ill, Ef::LION_VOODOO);
     assert!(s.try_unit_view(ill).is_some());
     s.unit(lion).cast_on(Ab::MANA_DRAIN, ill).until_cast();
-    s.advance(secs(0.3));
+    s.advance(0.3.s());
     assert!(s.try_unit_view(ill).is_some());
     s.unit(lion).remove_hero();
-    s.wait_for_effect_end(ill, Ef::LION_VOODOO, secs(4.0));
+    s.wait_for_effect_end(ill, Ef::LION_VOODOO, 4.s());
 
     // Strong Illusion casts Shard Magic Missile through real order path (294..=300 on killer + 340 bounce).
     let creep = s.spawn_demo_melee_creep(vs, Team::Dire, east(s.view(foe).pos, 200));
     let log = s.measure(vs, |s| {
         s.unit(ill).cast_on(Ab::MAGIC_MISSILE, foe).until_cast();
-        s.wait_for_no_projectiles(vs, secs(2.5));
+        s.wait_for_no_projectiles(vs, 2.5.s());
     });
     let mm_dmg = log.damaged(foe).by(Ab::MAGIC_MISSILE).amounts();
     assert!(
@@ -255,7 +255,7 @@ fn retribution_and_scepter_strong_illusion_full_respawn_survival_shard_hex_and_r
     // VS respawns at Strong Illusion's location and illusion despawns; ResetHero clears Retribution.
     s.unit(ill).hold();
     let ill_pos = s.unit_view(ill).pos;
-    s.wait_for_respawn(vs, secs(60.0));
+    s.wait_for_respawn(vs, 60.s());
     assert!(s.view(vs).pos.within(ill_pos, Fixed::from_int(32)));
     assert!(s.try_unit_view(ill).is_none());
     s.hero(vs).reset_hero();
@@ -266,7 +266,7 @@ fn retribution_and_scepter_strong_illusion_full_respawn_survival_shard_hex_and_r
 fn drafted_vengeance_illusion_from_clone_death_belongs_to_main_and_sets_respawn() {
     let (mut s, [vs, killer]) = TestServer::builder()
         .arena_defaults()
-        .fixed_respawn(secs(2.0))
+        .fixed_respawn(2.s())
         .facing_each_other()
         .ability_draft(vec![
             DraftedKit::from_picks(
@@ -311,7 +311,7 @@ fn drafted_vengeance_illusion_from_clone_death_belongs_to_main_and_sets_respawn(
 
     let respawn_spot = east(death_spot, -500);
     s.unit(ill).at(respawn_spot);
-    s.wait_for_respawn(vs, secs(3.0));
+    s.wait_for_respawn(vs, 3.s());
     assert_eq!(s.view(vs).pos, respawn_spot);
     assert!(s.try_unit_view(ill).is_none());
 }
@@ -328,7 +328,7 @@ fn vengeful_spirit_shard_magic_missile_bounce_uses_aether_lens_range() {
     ]);
     let log = s.measure(vs, |s| {
         s.hero(vs).cast_on(Ab::MAGIC_MISSILE, axe).until_cast();
-        s.wait_for_damage_on(vs, pudge, secs(2.0));
+        s.wait_for_damage_on(vs, pudge, 2.s());
     });
     log.damaged(axe).by(Ab::MAGIC_MISSILE).assert_any();
     log.damaged(pudge).by(Ab::MAGIC_MISSILE).assert_any();
@@ -343,7 +343,7 @@ fn caduceus_does_not_damage_a_target_that_disjoints_magic_missile() {
     let log = s.measure(jugg, |s| {
         s.hero(vs).cast_on(Ab::MAGIC_MISSILE, jugg).until_launched();
         s.hero(jugg).use_item(Item::MANTA);
-        s.advance(secs(1.0));
+        s.advance(1.s());
     });
     log.damaged(jugg).by(Ab::MAGIC_MISSILE).assert_none();
     log.damaged(jugg).by(Item::CADUCEUS).assert_none();
@@ -361,14 +361,14 @@ fn nether_swap_interrupts_an_allied_town_portal_channel() {
         slot: ItemSlot::TOWN_PORTAL,
         target: Target::None,
     });
-    s.wait_until(secs(0.6), "CM channels TP", |s| {
+    s.wait_until(0.6.s(), "CM channels TP", |s| {
         s.view_of(cm)
             .teleports
             .iter()
             .any(|tp| tp.slot == SlotId(1))
     });
     s.hero(vs).cast_on(Ab::NETHER_SWAP, cm).until_cast();
-    s.wait_until(secs(0.8), "TP cancelled", |s| {
+    s.wait_until(0.8.s(), "TP cancelled", |s| {
         !s.view_of(cm)
             .teleports
             .iter()
@@ -382,7 +382,7 @@ fn vengeful_spirit_retribution_treads_and_scepter_illusion_vision() {
     s.time_of_day(false);
     let ms0 = s.view(vs).move_speed;
     s.hero(vs).item("item_power_treads");
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert_eq!(s.view(vs).move_speed - ms0, Fixed::from_int(55));
 
     s.hero(vs).scepter().suicide();

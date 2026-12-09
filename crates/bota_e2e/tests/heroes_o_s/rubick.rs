@@ -4,7 +4,7 @@ use bota_proto::{
     AbilityId as Ab, AbilitySlot, EffectId as Ef, HeroId, ItemId, Order, RejectReason, StatusFlags,
     TalentSlot, Target,
 };
-use bota_testkit::{Seat, SeatHandle, TestServer, arena_east, ms, secs};
+use bota_testkit::{DurationExt, Seat, SeatHandle, TestServer, arena_east};
 
 use crate::{HOME, arena, dmg_by, draft_arena, fx, home_at, home_dx, passive_arena, pt};
 
@@ -17,21 +17,21 @@ fn foe_seat(hero: HeroId, dx: i32, dy: i32) -> Seat {
 }
 
 fn wait_ready(s: &mut TestServer, seat: SeatHandle, ab: Ab) {
-    s.wait_until(secs(6.0), "ability ready", |s| {
-        s.view(seat).ability_cooldown_remaining(ab) == ms(0)
+    s.wait_until(6.s(), "ability ready", |s| {
+        s.view(seat).ability_cooldown_remaining(ab) == 0.ms()
     });
 }
 
 fn steal_from(s: &mut TestServer, rubick: SeatHandle, donor: SeatHandle, expected: Ab) {
     wait_ready(s, rubick, Ab::SPELL_STEAL);
     s.hero(rubick).cast_on(Ab::SPELL_STEAL, donor).until_cast();
-    s.wait_until(secs(2.5), "stolen spell arrives in slot 3", |s| {
+    s.wait_until(2.5.s(), "stolen spell arrives in slot 3", |s| {
         s.view(rubick).abilities[3].id == expected
     });
 }
 
 fn wait_telekinesis_end(s: &mut TestServer, rubick: SeatHandle, target: SeatHandle) {
-    s.wait_until(secs(2.5), "Telekinesis ends", |s| {
+    s.wait_until(2.5.s(), "Telekinesis ends", |s| {
         !s.view(target).has_effect(Ef::TELEKINESIS)
             && s.view(rubick).abilities[0].id == Ab::TELEKINESIS
     });
@@ -69,7 +69,7 @@ fn rubick_layout_stats_telekinesis_enemy_ally_self_land_clamp_and_rank_reach() {
 
     // Telekinesis L4 (625) + Arcane Supremacy L4 (+200) = 825u without walking.
     s.hero(foe).at(home_dx(800)).stop();
-    s.advance(ms(50));
+    s.advance(50.ms());
     s.hero(rubick)
         .cast_on(Ab::TELEKINESIS, foe)
         .until_effect(foe, Ef::TELEKINESIS);
@@ -88,7 +88,7 @@ fn rubick_layout_stats_telekinesis_enemy_ally_self_land_clamp_and_rank_reach() {
     s.hero(rubick)
         .cast_on(Ab::TELEKINESIS, foe)
         .until_effect(foe, Ef::TELEKINESIS);
-    s.wait_until(secs(0.3), "TELEKINESIS_LAND", |s| {
+    s.wait_until(0.3.s(), "TELEKINESIS_LAND", |s| {
         s.view(rubick).abilities[0].id == Ab::TELEKINESIS_LAND
     });
     s.hero(rubick)
@@ -126,7 +126,7 @@ fn rubick_layout_stats_telekinesis_enemy_ally_self_land_clamp_and_rank_reach() {
     s.hero(rubick)
         .cast_on(Ab::TELEKINESIS, rubick)
         .until_effect(rubick, Ef::TELEKINESIS);
-    s.wait_until(secs(0.3), "TELEKINESIS_LAND_SELF", |s| {
+    s.wait_until(0.3.s(), "TELEKINESIS_LAND_SELF", |s| {
         s.view(rubick).abilities[0].id == Ab::TELEKINESIS_LAND_SELF
     });
     s.hero(rubick)
@@ -147,7 +147,7 @@ fn fade_bolt_jump_decay_and_arcane_supremacy_spell_amp() {
     ]);
     let log = s.measure(p1, |s| {
         s.hero(rubick).cast_on(Ab::FADE_BOLT, p1).until_cast();
-        s.advance(secs(1.0));
+        s.advance(1.s());
     });
     let (d1, d2) = (
         log.damaged(p1).by(Ab::FADE_BOLT).total(),
@@ -163,7 +163,7 @@ fn fade_bolt_jump_decay_and_arcane_supremacy_spell_amp() {
     ]);
     let d_no = dmg_by(&mut s_no, p_no, p_no, Ab::FADE_BOLT, |s| {
         s.hero(r_no).cast_on(Ab::FADE_BOLT, p_no).until_cast();
-        s.advance(ms(300));
+        s.advance(300.ms());
     });
     assert!(d1 > d_no * 115 / 100);
 }
@@ -178,15 +178,15 @@ fn curiosity_enemy_cast_stacks_and_l25_talent() {
     ]);
     let base_dmg = s.view(rubick).attack_damage;
     s.hero(axe).cast(Ab::BERSERKERS_CALL).until_cast();
-    s.advance(ms(500));
+    s.advance(500.ms());
     assert_eq!(s.view(rubick).attack_damage, base_dmg + 2);
-    s.advance(secs(20.5));
+    s.advance(20.5.s());
     assert_eq!(s.view(rubick).attack_damage, base_dmg);
 
     s.hero(rubick)
         .level(25)
         .talent("special_bonus_unique_rubick_curiosity_factor");
-    s.advance(ms(50));
+    s.advance(50.ms());
     assert!(s.view(rubick).attack_damage > base_dmg + 9);
 }
 
@@ -204,18 +204,18 @@ fn curiosity_permanent_stack_within_3s_grace_reset_and_after_grace() {
     ]);
     let dmg0 = s.view(rubick).attack_damage;
     s.hero(axe).cast(Ab::BERSERKERS_CALL).until_cast();
-    s.advance(ms(300));
+    s.advance(300.ms());
     assert_eq!(s.view(rubick).attack_damage, dmg0 + 2);
     s.hero(rubick).cast_on(Ab::FADE_BOLT, axe).until_cast();
-    s.advance(secs(1.5));
+    s.advance(1.5.s());
     s.hero(axe).suicide();
-    s.advance(ms(200));
+    s.advance(200.ms());
     assert_eq!(s.view(rubick).attack_damage, dmg0 + 1);
 
     s.hero(rubick).reset_hero();
-    s.advance(ms(100));
-    s.hero(rubick).at(HOME).level(18).disarm_self(secs(30.0));
-    s.advance(ms(100));
+    s.advance(100.ms());
+    s.hero(rubick).at(HOME).level(18).disarm_self(30.s());
+    s.advance(100.ms());
     assert_eq!(s.view(rubick).attack_damage, dmg0);
 
     // Watched enemy dying AFTER 3s grace period leaves no permanent stack.
@@ -228,13 +228,13 @@ fn curiosity_permanent_stack_within_3s_grace_reset_and_after_grace() {
         .refresh_hero(true, true)
         .cast(Ab::BERSERKERS_CALL)
         .until_cast();
-    s.advance(ms(300));
+    s.advance(300.ms());
     s.hero(rubick).cast_on(Ab::FADE_BOLT, axe).until_cast();
-    s.advance(secs(4.0));
+    s.advance(4.s());
     s.hero(axe).set_pools(10, 100);
     s.hero(killer).use_item_on(ItemId::DAGON, axe).until_cast();
-    s.wait_until(secs(1.0), "ally kills Axe", |s| !s.is_alive(axe));
-    s.advance(ms(100));
+    s.wait_until(1.s(), "ally kills Axe", |s| !s.is_alive(axe));
+    s.advance(100.ms());
     assert_eq!(s.view(rubick).attack_damage, dmg0);
 }
 
@@ -257,13 +257,13 @@ fn spell_steal_orb_jaunt_scepter_slots_replacement_flight_death_and_expiry() {
 
     // 1. Stealing from a hero who cast nothing refuses cleanly (no cooldown spent).
     let _ = s.hero(rubick).cast_on(Ab::SPELL_STEAL, sf);
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert_eq!(
         (
             s.view(rubick).abilities[3].id,
             s.view(rubick).ability_cooldown_remaining(Ab::SPELL_STEAL),
         ),
-        (Ab::EMPTY, ms(0))
+        (Ab::EMPTY, 0.ms())
     );
 
     // 2. Steal L3 Orb -> freezes rank 3 even if Puck levels up mid-flight; Jaunt at slot 7; +4 Curiosity.
@@ -271,10 +271,10 @@ fn spell_steal_orb_jaunt_scepter_slots_replacement_flight_death_and_expiry() {
     s.hero(puck)
         .cast_on(Ab::ILLUSORY_ORB, home_dx(1600))
         .until_cast();
-    s.advance(ms(150));
+    s.advance(150.ms());
     s.hero(rubick).cast_on(Ab::SPELL_STEAL, puck).until_cast();
     s.hero(puck).learn(Ab::ILLUSORY_ORB, 1);
-    s.wait_until(secs(2.0), "stolen Orb arrives", |s| {
+    s.wait_until(2.s(), "stolen Orb arrives", |s| {
         s.view(rubick).try_ability(Ab::ILLUSORY_ORB).is_some()
     });
     let rv = s.view(rubick);
@@ -302,7 +302,7 @@ fn spell_steal_orb_jaunt_scepter_slots_replacement_flight_death_and_expiry() {
     s.hero(rubick)
         .cast_on(Ab::ILLUSORY_ORB, start + pt(0, 1500))
         .until_cast();
-    s.advance(ms(300));
+    s.advance(300.ms());
     assert_eq!(
         (
             s.view(rubick).abilities[3].id,
@@ -311,9 +311,9 @@ fn spell_steal_orb_jaunt_scepter_slots_replacement_flight_death_and_expiry() {
         (Ab::ETHEREAL_JAUNT, Ab::ILLUSORY_ORB)
     );
     let orb_cd = s.view(rubick).ability_cooldown_remaining(Ab::ILLUSORY_ORB);
-    assert!(orb_cd <= secs(7.5) && orb_cd >= secs(6.0));
+    assert!(orb_cd <= 7.5.s() && orb_cd >= 6.s());
     s.hero(rubick).cast(Ab::ETHEREAL_JAUNT).until_cast();
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert!(s.view(rubick).pos.y > start.y + fx(100));
     assert_eq!(
         (
@@ -342,9 +342,7 @@ fn spell_steal_orb_jaunt_scepter_slots_replacement_flight_death_and_expiry() {
         s.view(rubick).try_ability(Ab::RAZE_MID).is_none()
             && s.view(rubick).try_ability(Ab::ETHEREAL_JAUNT).is_none()
     );
-    s.wait_until(secs(2.5), "replaced Orb hits SF", |s| {
-        s.view(sf).hp < sf_hp0
-    });
+    s.wait_until(2.5.s(), "replaced Orb hits SF", |s| s.view(sf).hp < sf_hp0);
 
     // 5. Scepter keeps previous spell (Raze Near) in slot 4 through Orb/Jaunt swap; death clears all.
     s.hero(rubick).scepter();
@@ -364,7 +362,7 @@ fn spell_steal_orb_jaunt_scepter_slots_replacement_flight_death_and_expiry() {
         .refresh_hero(true, true)
         .cast_on(Ab::ILLUSORY_ORB, home_at(0, 1500))
         .until_cast();
-    s.advance(ms(250));
+    s.advance(250.ms());
     assert_eq!(
         (
             s.view(rubick).abilities[3].id,
@@ -374,9 +372,9 @@ fn spell_steal_orb_jaunt_scepter_slots_replacement_flight_death_and_expiry() {
         (Ab::ETHEREAL_JAUNT, Ab::RAZE_NEAR, Ab::ILLUSORY_ORB)
     );
     s.hero(rubick).suicide();
-    s.advance(ms(100));
+    s.advance(100.ms());
     s.hero(rubick).respawn();
-    s.advance(ms(50));
+    s.advance(50.ms());
     assert_eq!(
         (
             s.view(rubick).abilities[3].id,
@@ -412,12 +410,12 @@ fn spell_steal_cooldown_memory_and_talents_mana_and_amp() {
         .cast_on(Ab::DREAM_COIL, home_at(0, 600))
         .until_cast();
     let cd_after_cast = s.view(rubick).ability_cooldown_remaining(Ab::DREAM_COIL);
-    assert!(cd_after_cast > secs(30.0));
+    assert!(cd_after_cast > 30.s());
     steal_from(&mut s, rubick, sf, Ab::RAZE_NEAR);
-    s.advance(secs(1.5));
+    s.advance(1.5.s());
     steal_from(&mut s, rubick, puck, Ab::DREAM_COIL);
     let cd_restored = s.view(rubick).ability_cooldown_remaining(Ab::DREAM_COIL);
-    assert!(cd_restored > secs(15.0) && cd_restored < cd_after_cast);
+    assert!(cd_restored > 15.s() && cd_restored < cd_after_cast);
 
     // 2. With Scepter, re-stealing Orb from slot 4 back to slot 3 keeps its running cooldown.
     s.hero(rubick).scepter().refresh_hero(true, true);
@@ -440,8 +438,8 @@ fn spell_steal_cooldown_memory_and_talents_mana_and_amp() {
     );
     wait_ready(&mut s, rubick, Ab::SPELL_STEAL);
     s.hero(rubick).cast_on(Ab::SPELL_STEAL, puck).until_cast();
-    s.advance(secs(1.0));
-    assert!(s.view(rubick).ability_cooldown_remaining(Ab::ILLUSORY_ORB) > secs(0.5));
+    s.advance(1.s());
+    assert!(s.view(rubick).ability_cooldown_remaining(Ab::ILLUSORY_ORB) > 0.5.s());
 
     // 3. L15R (-40% stolen mana) & L25L (+30% stolen spell amp) affect stolen spells ONLY.
     let measure_pair = |s: &mut TestServer| -> (i32, i32) {
@@ -453,7 +451,7 @@ fn spell_steal_cooldown_memory_and_talents_mana_and_amp() {
                 s.hero(rubick)
                     .cast_on(Ab::ILLUSORY_ORB, puck_pos)
                     .until_cast();
-                s.wait_until(secs(2.0), "stolen Orb hits Puck", |s| {
+                s.wait_until(2.s(), "stolen Orb hits Puck", |s| {
                     s.events_for(puck)
                         .since(m)
                         .damaged(puck)
@@ -470,7 +468,7 @@ fn spell_steal_cooldown_memory_and_talents_mana_and_amp() {
         s.hero(puck).set_pools(100, 100);
         let fb = dmg_by(s, puck, puck, Ab::FADE_BOLT, |s| {
             s.hero(rubick).cast_on(Ab::FADE_BOLT, puck).until_cast();
-            s.advance(ms(200));
+            s.advance(200.ms());
         });
         (orb, fb)
     };
@@ -479,12 +477,12 @@ fn spell_steal_cooldown_memory_and_talents_mana_and_amp() {
     let orb_cost0 = s.view(rubick).ability(Ab::ILLUSORY_ORB).mana_cost.unwrap();
     let (orb_dmg0, fb_dmg0) = measure_pair(&mut s);
 
-    s.advance(secs(3.0));
+    s.advance(3.s());
     s.hero(rubick)
         .talent("special_bonus_unique_rubick_6")
         .talent("special_bonus_unique_rubick_5")
         .refresh_hero(true, true);
-    s.advance(ms(50));
+    s.advance(50.ms());
     assert_eq!(
         (
             s.view(rubick).ability(Ab::ILLUSORY_ORB).mana_cost,
@@ -505,7 +503,7 @@ fn spell_steal_toggles_item_preservation_and_timerless_modifier_cleanup() {
             .skills(&[(Ab::ROT, 2), (Ab::MEAT_HOOK, 1)])
             .item(ItemId::DAGON),
     ]);
-    s.hero(pudge).root_self(secs(20.0));
+    s.hero(pudge).root_self(20.s());
     s.hero(pudge).cast(Ab::ROT).until_effect(pudge, Ef::ROT);
     s.hero(pudge)
         .use_item_on(ItemId::DAGON, rubick)
@@ -561,7 +559,7 @@ fn spell_steal_ignores_lotus_and_counterspell_and_refuses_duplicate_or_structura
         .hero(rubick)
         .refresh_hero(true, true)
         .cast_on(Ab::SPELL_STEAL, am);
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert!(s.illusions_of(am).is_empty());
 
     // 3. Invoker Quas orb is never stolen; Invoked Sun Strike scales with donor Exort 7.
@@ -570,27 +568,27 @@ fn spell_steal_ignores_lotus_and_counterspell_and_refuses_duplicate_or_structura
         .hero(rubick)
         .refresh_hero(true, true)
         .cast_on(Ab::SPELL_STEAL, invoker);
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert!(s.view(rubick).try_ability(Ab::QUAS).is_none());
     for _ in 0..3 {
         s.hero(invoker).cast(Ab::EXORT).until_cast();
     }
     s.hero(invoker).cast(Ab::INVOKE).until_cast();
-    s.advance(ms(100));
+    s.advance(100.ms());
     s.hero(invoker)
         .cast_on(Ab::SUN_STRIKE, home_at(1600, 1600))
         .until_cast();
     steal_from(&mut s, rubick, invoker, Ab::SUN_STRIKE);
-    s.wait_for_effect_end(rubick, Ef::FADE_BOLT_DEBUFF, secs(12.0));
+    s.wait_for_effect_end(rubick, Ef::FADE_BOLT_DEBUFF, 12.s());
     let solo_pos = home_at(1200, -900);
     s.hero(puck).at(solo_pos).stop().set_pools(100, 100);
-    s.advance(ms(50));
+    s.advance(50.ms());
     let ss_dmg = dmg_by(&mut s, puck, puck, Ab::SUN_STRIKE, |s| {
         let m = s.checkpoint();
         s.hero(rubick)
             .cast_on(Ab::SUN_STRIKE, solo_pos)
             .until_cast();
-        s.wait_until(secs(2.5), "stolen Sun Strike lands", |s| {
+        s.wait_until(2.5.s(), "stolen Sun Strike lands", |s| {
             s.events_for(puck)
                 .since(m)
                 .damaged(puck)
@@ -605,7 +603,7 @@ fn spell_steal_ignores_lotus_and_counterspell_and_refuses_duplicate_or_structura
         .hero(rubick)
         .refresh_hero(true, true)
         .cast_on(Ab::SPELL_STEAL, meepo);
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert!(s.view(rubick).try_ability(Ab::DIVIDED_WE_STAND).is_none());
 }
 
@@ -620,16 +618,16 @@ fn spell_steal_poof_ignores_own_illusion_and_casts_on_self() {
         foe_seat(HeroId::PUDGE, 150, 0).level(15),
     ]);
     s.hero(meepo).cast_on(Ab::POOF, meepo).until_cast();
-    s.wait_for_channel_end(meepo, secs(2.5));
+    s.wait_for_channel_end(meepo, 2.5.s());
     steal_from(&mut s, rubick, meepo, Ab::POOF);
     let ill = s.spawn_manta_illusions(rubick)[0];
     s.unit(ill).at(home_dx(-2500));
-    s.advance(ms(50));
+    s.advance(50.ms());
     let start = s.view(rubick).pos;
     s.hero(rubick)
         .cast_on(Ab::POOF, home_dx(-2450))
         .until_cast();
-    s.wait_for_channel_end(rubick, secs(2.5));
+    s.wait_for_channel_end(rubick, 2.5.s());
     assert!(s.view(rubick).pos.within(start, fx(300)));
 
     let foe_hp0 = s.view(foe).hp;
@@ -637,7 +635,7 @@ fn spell_steal_poof_ignores_own_illusion_and_casts_on_self() {
         .refresh_hero(true, true)
         .cast_on(Ab::POOF, rubick)
         .until_cast();
-    s.wait_for_channel_end(rubick, secs(2.5));
+    s.wait_for_channel_end(rubick, 2.5.s());
     assert!(s.view(foe).hp < foe_hp0);
 }
 
@@ -693,7 +691,7 @@ fn spell_steal_scepter_companions_and_shrapnel_charges() {
     s.hero(rubick)
         .cast_on(Ab::X_MARKS_THE_SPOT, rubick)
         .until_cast();
-    s.advance(ms(150));
+    s.advance(150.ms());
     assert_eq!(s.view(rubick).abilities[4].id, Ab::KUNKKA_RETURN);
 
     s.hero(sniper)
@@ -717,7 +715,7 @@ fn spell_steal_scepter_companions_and_shrapnel_charges() {
     steal_from(&mut s, rubick, sniper, Ab::SHRAPNEL);
     assert_eq!(s.view(rubick).ability_charges(Ab::SHRAPNEL), 2);
     s.hero(rubick).refresh();
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert_eq!(s.view(rubick).ability_charges(Ab::SHRAPNEL), 3);
 }
 
@@ -793,12 +791,12 @@ fn spell_steal_draft_layout_queued_click_and_monkey_king_no_extras() {
         .refresh_hero(true, true)
         .cast_on(Ab::SPELL_STEAL, donor)
         .until_cast();
-    s.wait_until(secs(2.0), "replacement arrives", |s| {
+    s.wait_until(2.s(), "replacement arrives", |s| {
         s.view(thief).try_ability(Ab::EARTH_SPIKE).is_some()
     });
     assert_eq!(
         s.view(thief).ability_cooldown_remaining(Ab::EARTH_SPIKE),
-        ms(0)
+        0.ms()
     );
 }
 
@@ -815,10 +813,10 @@ fn spell_steal_refuses_spell_already_held_natively() {
     s.hero(r2).cast_on(Ab::FADE_BOLT, r1).until_cast();
     let mp0 = s.view(r1).mana;
     let _ = s.hero(r1).cast_on(Ab::SPELL_STEAL, r2);
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert_eq!(
         s.view(r1).ability_cooldown_remaining(Ab::SPELL_STEAL),
-        ms(0)
+        0.ms()
     );
     assert!(s.view(r1).mana >= mp0);
 }
@@ -835,16 +833,16 @@ fn rubick_curiosity_grants_permanent_stack_on_same_tick_kill() {
             .learn(Ab::GUARDIAN_SPRINT, 1)
             .pools(1, 100),
     ]);
-    s.advance(ms(100));
+    s.advance(100.ms());
     let stacks0 = s.view(rubick).effect_stacks(Ef::CURIOSITY).unwrap_or(0);
     let _ = s.hero(rubick).cast_on(Ab::FADE_BOLT, slardar);
     // Fade Bolt has 0.1s cast point; Guardian Sprint is instant -> cast during windup so both resolve together.
-    s.advance(ms(65));
+    s.advance(65.ms());
     let _ = s.hero(slardar).cast(Ab::GUARDIAN_SPRINT);
-    s.wait_until(secs(0.6), "Fade Bolt kills Slardar", |s| {
+    s.wait_until(0.6.s(), "Fade Bolt kills Slardar", |s| {
         s.player(slardar).respawn_left > 0
     });
-    s.advance(secs(21.0));
+    s.advance(21.s());
     assert!(s.view(rubick).effect_stacks(Ef::CURIOSITY).unwrap_or(0) > stacks0);
 }
 
@@ -863,7 +861,7 @@ fn rubick_telekinesis_still_lands_and_stuns_when_shortened_by_status_resistance(
     s.hero(rubick)
         .cast_on(Ab::TELEKINESIS, axe)
         .until_effect(axe, Ef::TELEKINESIS);
-    s.wait_until(secs(0.5), "Telekinesis Land ready", |s| {
+    s.wait_until(0.5.s(), "Telekinesis Land ready", |s| {
         s.view(rubick).try_ability(Ab::TELEKINESIS_LAND).is_some()
     });
     let _ = s
@@ -933,7 +931,7 @@ fn rubick_spell_steal_uses_150ms_cast_point_for_non_normal_when_stolen_spells() 
         .by(Ab::RAZE_NEAR)
         .first_time()
         .expect("stolen raze hit");
-    assert!((ms(120)..=ms(220)).contains(&hit.saturating_sub(t0)));
+    assert!((120.ms()..=220.ms()).contains(&hit.saturating_sub(t0)));
 }
 
 #[test]
@@ -951,7 +949,7 @@ fn rubick_stolen_celestial_hammer_exposes_usable_converge_companion() {
     s.hero(rubick)
         .cast_on(Ab::CELESTIAL_HAMMER, arena_east(700))
         .until_cast();
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert_eq!(s.view(rubick).abilities[3].id, Ab::CONVERGE);
 }
 
@@ -971,14 +969,14 @@ fn rubick_stolen_spell_amp_talent_amplifies_stolen_lucent_beam() {
         if with_talent {
             s.hero(rubick).talent(TalentSlot(6));
         }
-        s.hero(luna).root_self(secs(15.0));
+        s.hero(luna).root_self(15.s());
         s.hero(luna).cast_on(Ab::LUCENT_BEAM, rubick).until_cast();
-        s.advance(secs(1.2));
+        s.advance(1.2.s());
         steal_from(&mut s, rubick, luna, Ab::LUCENT_BEAM);
         s.hero(luna).refresh();
         dmg_by(&mut s, rubick, luna, Ab::LUCENT_BEAM, |s| {
             s.hero(rubick).cast_on(Ab::LUCENT_BEAM, luna).until_cast();
-            s.advance(secs(0.8));
+            s.advance(0.8.s());
         })
     };
     let (without, with) = (measure(false), measure(true));
@@ -997,9 +995,9 @@ fn rubick_telekinesis_sets_stunned_and_phased() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(rubick).cast_on(Ab::TELEKINESIS, axe);
-    s.advance(secs(0.5));
+    s.advance(0.5.s());
 
     s.observe(axe).stunned.assert_true();
     s.observe(axe).phased.assert_true();

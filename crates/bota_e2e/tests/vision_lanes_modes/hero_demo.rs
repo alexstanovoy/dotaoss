@@ -12,7 +12,7 @@ use bota_proto::{
     HeroId, ItemId, Order, RejectReason, RulePreset, RuneKind, StatusFlags, TalentSlot, Target,
     Team, UnitKind, Vec2,
 };
-use bota_testkit::{ARENA_WEST, Seat, SeatedBuilder, TestServer, secs};
+use bota_testkit::{ARENA_WEST, DurationExt, Seat, SeatedBuilder, TestServer};
 
 fn offset(p: Vec2, dx: i32, dy: i32) -> Vec2 {
     p + Vec2::from_ints(dx, dy)
@@ -61,10 +61,10 @@ fn hero_demo_layout_waves_roshan_pit_four_second_in_place_respawn_and_never_ends
     assert!(attackable_from(map, UnitKind::Roshan, offset(rpos, 50, 0)));
 
     // 2. Demo waves march immediately and spawn every 30s.
-    s.wait_for_wave(hero, Team::Radiant, secs(2.0));
+    s.wait_for_wave(hero, Team::Radiant, 2.s());
     let wave1_cnt = s.lane_creeps(hero, Team::Radiant).len();
     assert!(wave1_cnt >= 4);
-    s.advance(secs(30.5));
+    s.advance(30.5.s());
     assert!(
         s.lane_creeps(hero, Team::Radiant).len() > wave1_cnt
             || s.lane_creeps(hero, Team::Dire).len() >= 4
@@ -75,17 +75,17 @@ fn hero_demo_layout_waves_roshan_pit_four_second_in_place_respawn_and_never_ends
     for lvl in [1u8, 30] {
         s.hero(hero).level(lvl).at(spot).suicide();
         assert!(!s.is_alive(hero));
-        s.advance(secs(3.5));
+        s.advance(3.5.s());
         assert!(!s.is_alive(hero));
-        s.wait_for_respawn(hero, secs(1.0));
+        s.wait_for_respawn(hero, 1.s());
         assert!(s.view(hero).pos.within(spot, rules::units(120)));
     }
     let bot = s.spawn_created_hero(hero, HeroId::PUDGE, true, offset(spot, 120, 0));
     let bot_spot = s.unit_view(bot).pos;
     s.unit(bot).suicide();
-    s.advance(secs(3.5));
+    s.advance(3.5.s());
     assert!(s.try_unit_view(bot).is_none());
-    s.wait_until(secs(1.5), "created hero respawns in place", |s| {
+    s.wait_until(1.5.s(), "created hero respawns in place", |s| {
         s.try_unit_view(bot)
             .is_some_and(|u| u.pos.within(bot_spot, rules::units(160)))
     });
@@ -93,7 +93,7 @@ fn hero_demo_layout_waves_roshan_pit_four_second_in_place_respawn_and_never_ends
     // 4. Nothing ends Hero Demo.
     let dire_t1 = s.tower(hero, Team::Dire, rules::LANE_MID, 1);
     s.hero(hero).destroy(dire_t1).suicide();
-    s.wait_for_respawn(hero, secs(5.0));
+    s.wait_for_respawn(hero, 5.s());
     assert!(!s.is_match_over());
 
     // 5. Sandbox (Default preset on DEMO_ID) respawns at fountain after normal wait.
@@ -104,9 +104,9 @@ fn hero_demo_layout_waves_roshan_pit_four_second_in_place_respawn_and_never_ends
         .seats([Seat::rad(HeroId::SHADOW_FIEND).at(spot)])
         .build();
     sb.hero(sh).suicide();
-    sb.advance(secs(5.0));
+    sb.advance(5.s());
     assert!(!sb.is_alive(sh));
-    sb.wait_for_respawn(sh, secs(15.0));
+    sb.wait_for_respawn(sh, 15.s());
     assert!(
         sb.view(sh)
             .pos
@@ -229,7 +229,7 @@ fn hero_demo_created_hero_shared_control_unlearn_and_removal_cleanup() {
         queue: false,
     };
     s.step_seat_orders_raw(&[(p1, resp_ord)]);
-    s.wait_until(secs(0.5), "created Pudge respawns", |s| {
+    s.wait_until(0.5.s(), "created Pudge respawns", |s| {
         s.try_unit_view(pudge).is_some()
     });
     s.unit(pudge).at(spot);
@@ -259,7 +259,7 @@ fn hero_demo_created_hero_shared_control_unlearn_and_removal_cleanup() {
     s.expect_status(victim, StatusFlags::STUNNED);
     let old_id = pudge.id();
     s.unit(pudge).remove_hero();
-    s.wait_until(secs(0.5), "removed channeler clears Dismember stun", |s| {
+    s.wait_until(0.5.s(), "removed channeler clears Dismember stun", |s| {
         s.try_unit_view(pudge).is_none() && !s.unit_view(victim).is_stunned()
     });
     s.hero(p1)
@@ -283,7 +283,7 @@ fn hero_demo_created_hero_shared_control_unlearn_and_removal_cleanup() {
         .items(&[ItemId::CLARITY, ItemId::MANGO])
         .drop_item(ItemId::CLARITY, Target::None)
         .put_item(ItemId::MANGO, p1);
-    s.wait_until(secs(1.0), "clarity dropped and mango handed to p1", |s| {
+    s.wait_until(1.s(), "clarity dropped and mango handed to p1", |s| {
         !s.view_of(p1).loot.is_empty() && s.view(p1).has_item(ItemId::MANGO)
     });
     s.unit(dropper).remove_hero();
@@ -444,7 +444,7 @@ fn hero_demo_panel_towers_swap_dummy_change_hero_creeps_runes_neutrals_and_meepo
     // 6. Allied created Meepo's clones are ALL controllable by the player.
     let meepo = s.spawn_created_hero(hero, HeroId::MEEPO, false, spot);
     s.unit(meepo).level(6).learn(Ab::DIVIDED_WE_STAND, 1);
-    s.wait_until(secs(1.0), "Meepo clone spawns", |s| {
+    s.wait_until(1.s(), "Meepo clone spawns", |s| {
         s.find_units(hero, |u| u.hero == Some(HeroId::MEEPO)).len() >= 2
     });
     for clone in s.find_units(hero, |u| u.hero == Some(HeroId::MEEPO)) {

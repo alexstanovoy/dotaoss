@@ -5,7 +5,9 @@ use bota_proto::{
     AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, HeroId, ItemId, RejectReason, StatusFlags,
     Team, UnitKind, Vec2,
 };
-use bota_testkit::{ARENA_EAST, ARENA_WEST, Seat, SeatHandle, TestServer, arena_east, east, secs};
+use bota_testkit::{
+    ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, east,
+};
 
 use super::support::{ab_dmg, ab_hits_over, duel, fx, land_attack, vs_pudge, wait_ab_hits};
 
@@ -33,18 +35,18 @@ fn axe_base_stats_one_man_army_solo_linger_illusions_break_and_armor_feed() {
     for u in ills {
         s.unit(u).at(arena_east(200)).hold();
     }
-    s.advance(secs(3.5));
+    s.advance(3.5.s());
     assert_eq!(s.view(a).attributes.strength, exp_str);
 
     // Real ally within 700u lingers 3.0s (half at 1.5s, 0 after 3.0s), then refreshes when leaving.
     s.hero(ally).at(arena_east(200)).hold();
-    s.advance(secs(1.5));
+    s.advance(1.5.s());
     let half = fx(25) + (exp_str - fx(25)) * Fixed::from_ratio(1, 2);
     assert!((s.view(a).attributes.strength - half).abs() <= Fixed::from_ratio(1, 8));
-    s.advance(secs(1.7));
+    s.advance(1.7.s());
     assert_eq!(s.view(a).attributes.strength, fx(25));
     s.hero(ally).at(arena_east(900)).hold();
-    s.wait_until(secs(0.5), "OMA refreshes", |s| {
+    s.wait_until(0.5.s(), "OMA refreshes", |s| {
         s.view(a).attributes.strength == exp_str
     });
 
@@ -64,9 +66,9 @@ fn axe_base_stats_one_man_army_solo_linger_illusions_break_and_armor_feed() {
     assert!((called.hp_regen - reg0 - d_reg).abs() <= Fixed::from_ratio(1, 50));
 
     // Wait for Call expiry, then Break disables OMA; L20R +15 STR applies cleanly.
-    s.wait_until(secs(4.0), "Call armor ends", |s| s.view(a).armor == arm0);
+    s.wait_until(4.s(), "Call armor ends", |s| s.view(a).armor == arm0);
     let (pa, ps) = (s.view(a).armor, s.view(a).attributes.strength);
-    s.break_passives(a, secs(4.0));
+    s.break_passives(a, 4.s());
     assert_eq!(
         s.view(a).attributes.strength,
         ps - bota_core::one_man_army_strength(pa)
@@ -107,7 +109,7 @@ fn berserkers_call_taunt_blocks_orders_pierces_immunity_ends_on_death_and_shard(
         .expect_rejected(RejectReason::Disabled);
 
     let m = s.checkpoint();
-    s.wait_until(secs(2.0), "taunted foe attacks Axe", |s| {
+    s.wait_until(2.s(), "taunted foe attacks Axe", |s| {
         s.events_for(a)
             .since(m)
             .damaged(a)
@@ -134,7 +136,7 @@ fn berserkers_call_radius_talent_aoe_bonus_and_shard_battle_hunger() {
     assert!(s.view(foe).is_taunted());
     s.expect_effect(foe, Ef::BATTLE_HUNGER);
     assert_eq!(
-        ab_hits_over(&mut s, a, foe, Ab::BATTLE_HUNGER, secs(0.65)),
+        ab_hits_over(&mut s, a, foe, Ab::BATTLE_HUNGER, 0.65.s()),
         [8]
     );
 }
@@ -142,7 +144,7 @@ fn berserkers_call_radius_talent_aoe_bonus_and_shard_battle_hunger() {
 #[test]
 fn battle_hunger_tick_timing_pure_dps_facing_slow_kill_removal_dispel_l10_and_shard() {
     let (mut s, [a, foe]) = axe(500, 15, &[(Ab::BATTLE_HUNGER, 1)]);
-    s.hero(a).disarm_self(secs(60.0));
+    s.hero(a).disarm_self(60.s());
     s.hero(foe).face_toward(a).hold();
     let ms0 = s.view(foe).move_speed;
 
@@ -153,22 +155,20 @@ fn battle_hunger_tick_timing_pure_dps_facing_slow_kill_removal_dispel_l10_and_sh
     s.hero(a).hold();
     assert_eq!(s.view(foe).move_speed, ms0);
     assert_eq!(
-        wait_ab_hits(&mut s, a, m, foe, Ab::BATTLE_HUNGER, secs(1.0))[0],
+        wait_ab_hits(&mut s, a, m, foe, Ab::BATTLE_HUNGER, 1.s())[0],
         6
     );
 
     // Turning away triggers 16% slow; L10L grants MS buff to Axe.
     s.hero(foe).move_to(arena_east(1100));
-    s.wait_until(secs(0.6), "16% facing-away slow", |s| {
+    s.wait_until(0.6.s(), "16% facing-away slow", |s| {
         s.view(foe).move_speed < ms0
     });
     s.hero(foe).hold();
 
     let axe_ms0 = s.view(a).move_speed;
     s.hero(a).talent(Talent::BattleHungerMoveSpeed);
-    s.wait_until(secs(0.5), "L10L MS buff", |s| {
-        s.view(a).move_speed > axe_ms0
-    });
+    s.wait_until(0.5.s(), "L10L MS buff", |s| s.view(a).move_speed > axe_ms0);
 
     // Killing any unit removes Battle Hunger and drops Axe's MS buff.
     let fpos = s.view(foe).pos;
@@ -189,7 +189,7 @@ fn battle_hunger_tick_timing_pure_dps_facing_slow_kill_removal_dispel_l10_and_sh
         .cast_on(Ab::BATTLE_HUNGER, foe)
         .until_cast();
     assert_eq!(
-        ab_hits_over(&mut s, a, foe, Ab::BATTLE_HUNGER, secs(0.6)).len(),
+        ab_hits_over(&mut s, a, foe, Ab::BATTLE_HUNGER, 0.6.s()).len(),
         1
     );
 
@@ -197,7 +197,7 @@ fn battle_hunger_tick_timing_pure_dps_facing_slow_kill_removal_dispel_l10_and_sh
         .shard()
         .cast_on(Ab::BATTLE_HUNGER, foe)
         .until_cast();
-    assert!(ab_hits_over(&mut s, a, foe, Ab::BATTLE_HUNGER, secs(0.6)).len() >= 2);
+    assert!(ab_hits_over(&mut s, a, foe, Ab::BATTLE_HUNGER, 0.6.s()).len() >= 2);
     s.activate_lotus(foe);
     s.wait_effect_end(foe, Ef::BATTLE_HUNGER);
 }
@@ -229,7 +229,7 @@ fn counter_helix_counts_an_attack_that_misses_axe_and_spins_on_it() {
         .hold();
     let m = s.checkpoint();
     s.hero(foe).attack(a);
-    let hits = wait_ab_hits(&mut s, a, m, foe, Ab::COUNTER_HELIX, secs(3.0));
+    let hits = wait_ab_hits(&mut s, a, m, foe, Ab::COUNTER_HELIX, 3.s());
     assert_eq!(
         s.events_for(a)
             .since(m)
@@ -266,7 +266,7 @@ fn axes_own_missed_attacks_count_nothing_even_with_scepter() {
     s.hero(foe).at(arena_east(130)).hold();
     let m = s.checkpoint();
     s.hero(a).attack(foe);
-    s.advance(secs(2.5));
+    s.advance(2.5.s());
     s.expect_effect(a, Ef::TINKER_LASER_BLIND);
     assert_eq!(s.view(a).effect_stack_count(Ef::COUNTER_HELIX), 0);
     assert_eq!(ab_dmg(&s, a, m, foe, Ab::COUNTER_HELIX), 0);
@@ -297,15 +297,15 @@ fn counter_helix_deterministic_counter_vanguard_block_cd_break_and_scepter() {
     s.wait_stacks(a, Ef::COUNTER_HELIX, 3);
     assert_eq!(ab_dmg(&s, a, m, foe, Ab::COUNTER_HELIX), 0);
     assert_eq!(
-        wait_ab_hits(&mut s, a, m, foe, Ab::COUNTER_HELIX, secs(3.0)),
+        wait_ab_hits(&mut s, a, m, foe, Ab::COUNTER_HELIX, 3.s()),
         [200]
     );
     s.hero(foe).hold();
 
-    s.break_passives(a, secs(4.0));
+    s.break_passives(a, 4.s());
     let mb = s.checkpoint();
     s.hero(foe).attack(a);
-    s.advance(secs(3.2));
+    s.advance(3.2.s());
     s.hero(foe).hold();
     assert_eq!(ab_dmg(&s, a, mb, foe, Ab::COUNTER_HELIX), 0);
     s.wait_status_end(a, StatusFlags::BROKEN);
@@ -318,7 +318,7 @@ fn counter_helix_deterministic_counter_vanguard_block_cd_break_and_scepter() {
         .item("item_hyperstone")
         .attack(foe);
     s.wait_stacks(foe, Ef::COUNTER_HELIX_DAMAGE_REDUCTION, 5);
-    s.advance(secs(2.0));
+    s.advance(2.s());
     assert_eq!(
         s.view(foe)
             .effect_stacks(Ef::COUNTER_HELIX_DAMAGE_REDUCTION),
@@ -368,7 +368,7 @@ fn counter_helix_scepter_reduces_only_physical_damage_to_axe_after_block() {
         land_attack(&mut s, bb, ally),
     );
     s.hero(ally).at(arena_east(900)).hold();
-    s.wait_for_effect_end(a, Ef::BRISTLEBACK_QUILL_SPRAY, secs(16.0));
+    s.wait_for_effect_end(a, Ef::BRISTLEBACK_QUILL_SPRAY, 16.s());
     s.hero(a).set_pools(100, 100).attack(bb);
     s.wait_stacks(bb, Ef::COUNTER_HELIX_DAMAGE_REDUCTION, 5);
     s.hero(a).hold();
@@ -415,7 +415,7 @@ fn culling_blade_threshold_kill_reset_boost_permanent_armor_and_non_hero_cases()
         .view(ally)
         .effect_duration(Ef::CULLING_BLADE_BOOST)
         .unwrap();
-    assert!(bdur >= secs(8.9) && bdur <= secs(9.1));
+    assert!(bdur >= 8.9.s() && bdur <= 9.1.s());
 
     // Basic dispel removes boost; permanent armor remains (+1 at R1, +2 at R2).
     s.hero(dazzle)
@@ -483,7 +483,7 @@ fn culling_blade_starts_full_cooldown_at_cast_commit() {
     let (mut s, [a, foe]) = axe(150, 6, &[(Ab::CULLING_BLADE, 1)]);
     s.hero(a).cast_on(Ab::CULLING_BLADE, foe).until_cast();
     let cd = s.view(a).ability_cooldown_remaining(Ab::CULLING_BLADE);
-    assert!(cd >= secs(79.5) && cd <= secs(80.0));
+    assert!(cd >= 79.5.s() && cd <= 80.s());
 }
 
 #[test]
@@ -503,7 +503,7 @@ fn axe_counter_helix_scepter_keeps_enemy_attacks_against_other_heroes_intact() {
     .build();
     s.hero(a)
         .attack(lina)
-        .until_effect_within(lina, Ef::COUNTER_HELIX_DAMAGE_REDUCTION, secs(6.5))
+        .until_effect_within(lina, Ef::COUNTER_HELIX_DAMAGE_REDUCTION, 6.5.s())
         .stop();
     let hit = |s: &mut TestServer, def: SeatHandle| {
         let d = land_attack(s, lina, def);
@@ -530,12 +530,12 @@ fn axe_one_man_army_strength_fades_while_allied_hero_is_nearby() {
         Seat::dire(HeroId::SVEN).east(250),
     ])
     .build();
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     let alone = s.view(a).attributes.strength;
     s.hero(lina).at(arena_east(-160));
-    s.advance(secs(1.5));
+    s.advance(1.5.s());
     let half = s.view(a).attributes.strength;
-    s.advance(secs(2.0));
+    s.advance(2.s());
     let with_ally = s.view(a).attributes.strength;
     assert_eq!(with_ally, fx(25));
     assert!(alone > with_ally && with_ally < half && half < alone);
@@ -551,15 +551,15 @@ fn axe_culling_blade_kill_on_spirit_bear_resets_cooldown_and_grants_buff() {
         &[(Ab::CULLING_BLADE, 1)],
     );
     s.hero(ld)
-        .root_self(secs(15.0))
-        .disarm_self(secs(15.0))
+        .root_self(15.s())
+        .disarm_self(15.s())
         .cast(Ab::SPIRIT_BEAR)
         .until_cast();
     let bear = s.wait_spawn(ld, "Spirit Bear", |u| u.kind == UnitKind::CreepHero);
     s.unit(bear)
         .at(arena_east(120))
-        .root_self(secs(10.0))
-        .disarm_self(secs(10.0))
+        .root_self(10.s())
+        .disarm_self(10.s())
         .set_pools(5, 100);
     let bear_a = s
         .find_unit(a, |u| u.kind == UnitKind::CreepHero)
@@ -580,7 +580,7 @@ fn axe_one_man_army_inactive_when_spawned_near_ally() {
     .passive()
     .build();
 
-    s.advance(secs(0.5));
+    s.advance(0.5.s());
     // Lv15 Axe without One Man Army has exact 1440 max HP (no unearned spawn linger bonus).
     s.observe(axe).hp.assert_eq(1440);
 }

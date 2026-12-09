@@ -7,7 +7,7 @@ use bota_proto::{
     AbilityId, DamageKind, EffectId, HeroId, ItemId, ItemSlot, Order, RulePreset, Target, Team,
     UnitKind, Vec2,
 };
-use bota_testkit::{ARENA_EAST, ARENA_WEST, Seat, SeatHandle, SeatSpec, TestServer, ms, secs};
+use bota_testkit::{ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, SeatSpec, TestServer};
 
 use super::{kill_roshan, respawn_roshan};
 
@@ -57,7 +57,7 @@ fn pickup_loot(s: &mut TestServer, seat: SeatHandle, item: ItemId) {
             target: Target::Unit(loot_id),
         })
         .expect_accepted();
-    s.wait_until(secs(3.0), &format!("hero picks up {item:?}"), |s| {
+    s.wait_until(3.s(), &format!("hero picks up {item:?}"), |s| {
         s.view(seat).has_item(item)
     });
 }
@@ -81,7 +81,7 @@ fn damage_savory_shield() -> (TestServer, SeatHandle, u32) {
     assert_eq!(savory_cap(&s, axe), 500);
     let hp = s.view(axe).hp;
     s.hero(sven).use_item_on("item_dagon", axe);
-    s.wait_until(secs(1.0), "barrier absorbed Dagon", |srv| {
+    s.wait_until(1.s(), "barrier absorbed Dagon", |srv| {
         savory_cap(srv, axe) < 500
     });
     assert_eq!(s.view(axe).hp, hp);
@@ -111,7 +111,7 @@ fn roshan_drops_match_kill_count_at_both_times_of_day_without_a_blessing() {
         let (mut s, [rad, _]) = roshan_match(HeroId::SHADOW_FIEND, HeroId::SHADOW_FIEND);
         if start_night {
             s.time_of_day(true);
-            s.advance(ms(100));
+            s.advance(100.ms());
         }
 
         // Fall 1: Aegis only.
@@ -173,7 +173,7 @@ fn aegis_reincarnates_at_the_death_position_without_rewards_death_counts_or_cool
     s.hero(dire).at(ARENA_WEST + Vec2::from_ints(200, 0)).stop();
     s.hero(rad)
         .cast(AbilityId::RAZE_NEAR)
-        .until_cast_within(secs(2.0));
+        .until_cast_within(2.s());
     assert!(s.view(rad).ability_cooldown_remaining(AbilityId::RAZE_NEAR) > Duration::ZERO);
 
     let (dire_g0, dire_xp0, death_pos) =
@@ -181,7 +181,7 @@ fn aegis_reincarnates_at_the_death_position_without_rewards_death_counts_or_cool
     s.hero(rad).set_pools(5, 10);
     let mark = s.checkpoint();
     s.hero(dire).attack(rad);
-    s.wait_until(secs(4.0), "Aegis reincarnation begins", |s| {
+    s.wait_until(4.s(), "Aegis reincarnation begins", |s| {
         s.player(rad).is_reincarnating()
     });
     s.hero(dire).stop();
@@ -194,7 +194,7 @@ fn aegis_reincarnates_at_the_death_position_without_rewards_death_counts_or_cool
         .of_seat(rad)
         .assert_none();
 
-    s.wait_for_respawn(rad, secs(7.0));
+    s.wait_for_respawn(rad, 7.s());
     assert!(s.view(rad).pos.within(death_pos, rules::units(50)));
     assert!(!s.view(rad).has_item(ItemId::AEGIS));
     assert_eq!(
@@ -208,7 +208,7 @@ fn aegis_reincarnates_at_the_death_position_without_rewards_death_counts_or_cool
 fn aegis_lifetime_begins_on_pickup_and_expiry_restores_the_current_pools() {
     let (mut s, [rad, _]) = roshan_match(HeroId::SHADOW_FIEND, HeroId::SHADOW_FIEND);
     kill_roshan(&mut s, rad);
-    s.advance(secs(30.0));
+    s.advance(30.s());
     assert!(s.loot_id(rad, ItemId::AEGIS).is_some());
     pickup_loot(&mut s, rad, ItemId::AEGIS);
     let initial_life = s
@@ -219,15 +219,15 @@ fn aegis_lifetime_begins_on_pickup_and_expiry_restores_the_current_pools() {
     assert!(initial_life >= 298 * rules::TICKS_PER_SECOND);
 
     s.hero(rad).at(ARENA_WEST).stop();
-    s.advance(secs(295.0));
+    s.advance(295.s());
     assert!(s.view(rad).has_item(ItemId::AEGIS));
     s.hero(rad).set_pools(20, 20);
     let (hp0, mana0) = (s.view(rad).hp, s.view(rad).mana);
 
-    s.advance(secs(6.0));
+    s.advance(6.s());
     assert!(!s.view(rad).has_item(ItemId::AEGIS));
     s.expect_effect(rad, EffectId::AEGIS_REGENERATION);
-    s.advance(secs(5.5));
+    s.advance(5.5.s());
     assert!(s.view(rad).hp > hp0 + 300 && s.view(rad).mana > mana0 + 150);
 }
 
@@ -275,7 +275,7 @@ fn an_attack_can_deny_a_ground_aegis_without_a_creep_bounty_or_last_hit() {
             target: Target::Unit(aegis_id),
         })
         .expect_accepted();
-    s.wait_until(secs(4.0), "ground Aegis denied", |s| {
+    s.wait_until(4.s(), "ground Aegis denied", |s| {
         s.loot_id(rad, ItemId::AEGIS).is_none()
     });
     assert!(!s.view(rad).has_item(ItemId::AEGIS));
@@ -299,17 +299,17 @@ fn a_refresher_shard_resets_abilities_but_preserves_item_cooldowns_and_spends_ma
         .stop();
     s.hero(rad)
         .cast(AbilityId::RAZE_NEAR)
-        .until_cast_within(secs(2.0));
+        .until_cast_within(2.s());
     s.hero(rad)
         .use_item_on(ItemId::BLINK_DAGGER, ARENA_WEST + Vec2::from_ints(300, 0))
-        .until_cast_within(secs(2.0));
+        .until_cast_within(2.s());
     assert!(s.view(rad).ability_cooldown_remaining(AbilityId::RAZE_NEAR) > Duration::ZERO);
     assert!(s.view(rad).item_cooldown(ItemId::BLINK_DAGGER) > Duration::ZERO);
 
     let mana0 = s.view(rad).mana;
     s.hero(rad)
         .use_item(ItemId::REFRESHER_SHARD)
-        .until_cast_within(secs(2.0));
+        .until_cast_within(2.s());
     assert!(!s.view(rad).has_item(ItemId::REFRESHER_SHARD));
     assert_eq!(
         s.view(rad).ability_cooldown_remaining(AbilityId::RAZE_NEAR),
@@ -324,7 +324,7 @@ fn roshan_reclaims_a_late_picked_aegis_and_an_unclaimed_ground_aegis() {
     let (mut s, [rad, _]) = roshan_match(HeroId::SHADOW_FIEND, HeroId::SHADOW_FIEND);
     kill_roshan(&mut s, rad);
     s.set_game_time(420);
-    s.advance(ms(100));
+    s.advance(100.ms());
     pickup_loot(&mut s, rad, ItemId::AEGIS);
     s.hero(rad).at(ARENA_WEST).set_pools(40, 40).stop();
     respawn_roshan(&mut s);
@@ -353,19 +353,15 @@ fn expiry_recovery_is_broken_by_an_allied_players_damage_but_not_self_damage() {
     respawn_roshan(&mut s);
     s.expect_effect(pudge, EffectId::AEGIS_REGENERATION);
 
-    s.hero(pudge)
-        .cast(AbilityId::ROT)
-        .until_cast_within(secs(1.0));
-    s.advance(ms(500));
+    s.hero(pudge).cast(AbilityId::ROT).until_cast_within(1.s());
+    s.advance(500.ms());
     s.expect_effect(pudge, EffectId::AEGIS_REGENERATION);
-    s.hero(pudge)
-        .cast(AbilityId::ROT)
-        .until_cast_within(secs(1.0));
+    s.hero(pudge).cast(AbilityId::ROT).until_cast_within(1.s());
 
     s.hero(oracle)
         .cast_on(AbilityId::PURIFYING_FLAMES, pudge)
-        .until_cast_within(secs(2.0));
-    s.advance(ms(200));
+        .until_cast_within(2.s());
+    s.advance(200.ms());
     s.expect_no_effect(pudge, EffectId::AEGIS_REGENERATION);
 }
 
@@ -394,14 +390,14 @@ fn swapping_aegis_into_an_in_flight_item_errand_cannot_drop_or_share_it() {
                 target,
             })
             .expect_accepted();
-        s.advance(ms(100));
+        s.advance(100.ms());
         s.hero(rad)
             .try_order(Order::Swap {
                 from: aegis_slot,
                 to: boots_slot,
             })
             .expect_accepted();
-        s.advance(secs(4.0));
+        s.advance(4.s());
         assert!(s.view(rad).has_item(ItemId::AEGIS), "hand_over={hand_over}");
     }
 }
@@ -433,8 +429,8 @@ fn refresher_copies_share_the_use_cooldown_and_pause_it_in_the_backpack() {
 
     s.hero(rad)
         .use_item(ItemId::REFRESHER_SHARD)
-        .until_cast_within(secs(2.0));
-    assert!(s.view(rad).item_cooldown(orb) >= secs(170.0));
+        .until_cast_within(2.s());
+    assert!(s.view(rad).item_cooldown(orb) >= 170.s());
 
     let orb_slot = s.view(rad).slot_of(orb).unwrap();
     s.hero(rad)
@@ -444,7 +440,7 @@ fn refresher_copies_share_the_use_cooldown_and_pause_it_in_the_backpack() {
         })
         .expect_accepted();
     let cd0 = s.view(rad).item_cooldown(orb);
-    s.advance(secs(3.0));
+    s.advance(3.s());
     assert_eq!(
         s.view(rad).item_cooldown(orb),
         cd0,
@@ -475,7 +471,7 @@ fn a_banner_preserves_its_level_when_picked_up_dropped_and_taken_again() {
             target: Target::Unit(ground_l2.id),
         })
         .expect_accepted();
-    s.wait_until(secs(3.0), "rad1 picks up L2 Banner", |s| {
+    s.wait_until(3.s(), "rad1 picks up L2 Banner", |s| {
         s.view(rad1).has_item(ItemId::ROSHANS_BANNER)
     });
     assert_eq!(s.view(rad1).item(ItemId::ROSHANS_BANNER).level, 2);
@@ -488,7 +484,7 @@ fn a_banner_preserves_its_level_when_picked_up_dropped_and_taken_again() {
             target: Target::Pos(ARENA_WEST + Vec2::from_ints(60, 0)),
         })
         .expect_accepted();
-    s.wait_until(secs(2.0), "Banner dropped on ground", |s| {
+    s.wait_until(2.s(), "Banner dropped on ground", |s| {
         !s.view(rad1).has_item(ItemId::ROSHANS_BANNER)
             && s.loot_id(rad2, ItemId::ROSHANS_BANNER).is_some()
     });
@@ -519,7 +515,7 @@ fn shopping_during_aegis_reincarnation_keeps_the_purchase_in_stash_after_return(
         .at(ARENA_WEST + Vec2::from_ints(180, 0))
         .stop()
         .attack(rad);
-    s.wait_until(secs(4.0), "Aegis reincarnation begins", |s| {
+    s.wait_until(4.s(), "Aegis reincarnation begins", |s| {
         s.player(rad).is_reincarnating()
     });
     s.hero(dire).stop();
@@ -530,7 +526,7 @@ fn shopping_during_aegis_reincarnation_keeps_the_purchase_in_stash_after_return(
         })
         .expect_accepted();
     assert!(s.player(rad).stash_item_ids().contains(&ItemId::BOOTS));
-    s.wait_for_respawn(rad, secs(7.0));
+    s.wait_for_respawn(rad, 7.s());
     assert!(s.player(rad).stash_item_ids().contains(&ItemId::BOOTS));
 }
 
@@ -551,7 +547,7 @@ fn cheese_from_two_separate_ground_pickups_combines_into_one_charged_stack() {
             target: Target::Unit(cheese2),
         })
         .expect_accepted();
-    s.wait_until(secs(3.0), "second Cheese combines into 2 charges", |s| {
+    s.wait_until(3.s(), "second Cheese combines into 2 charges", |s| {
         s.view(rad).item(ItemId::CHEESE).charges == Some(2)
     });
     assert_eq!(
@@ -582,7 +578,7 @@ fn killing_roshan_does_not_capture_any_watchers_after_734_removed_that_reward() 
     };
     assert!(all_neutral(&s));
     kill_roshan(&mut s, rad);
-    s.advance(ms(200));
+    s.advance(200.ms());
     assert!(all_neutral(&s));
 }
 
@@ -653,7 +649,7 @@ fn physical_inventory_an_illusion_cannot_turn_copied_inventory_into_ground_items
     s.unit(ill)
         .try_order(Order::Sell { slot: boots_slot })
         .expect_any_rejected();
-    s.advance(ms(200));
+    s.advance(200.ms());
     assert!(s.full_view().loot.is_empty());
     assert!(!s.player(rad).stash_item_ids().contains(&ItemId::BOOTS));
     assert!(s.player(rad).gold() - gold0 < 5);
@@ -680,7 +676,7 @@ fn physical_inventory_an_illusion_cannot_receive_a_real_item_or_charge() {
             target: Target::Pos(ARENA_WEST + Vec2::from_ints(50, 0)),
         })
         .expect_accepted();
-    s.wait_until(secs(2.0), "Boots on ground", |s| {
+    s.wait_until(2.s(), "Boots on ground", |s| {
         s.loot_id(rad, ItemId::BOOTS).is_some()
     });
     let ground_boots = s.loot_id(rad, ItemId::BOOTS).unwrap();
@@ -695,19 +691,19 @@ fn physical_inventory_an_illusion_cannot_receive_a_real_item_or_charge() {
 #[test]
 fn block_of_cheese_regenerates_one_hundred_barrier_per_second() {
     let (mut s, axe, mut before) = damage_savory_shield();
-    s.wait_until(secs(6.2), "Savory Shield starts recharging", |srv| {
+    s.wait_until(6.2.s(), "Savory Shield starts recharging", |srv| {
         savory_cap(srv, axe) > before
     });
     before = savory_cap(&s, axe);
     assert!(before < 400);
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert_eq!(savory_cap(&s, axe) - before, 100);
 }
 
 #[test]
 fn block_of_cheese_waits_to_recharge_after_an_absorbed_enemy_hit() {
     let (mut s, axe, before) = damage_savory_shield();
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert_eq!(savory_cap(&s, axe), before);
 }
 

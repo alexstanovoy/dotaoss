@@ -4,7 +4,7 @@ use bota_proto::{
     AbilityId as Ab, ControlKind, DamageKind, EffectId as Ef, Fixed, HeroId, Inflictor, ItemId,
     ObjectiveKind, ObjectiveSet, Order, StatusFlags, TalentSlot, Team,
 };
-use bota_testkit::{ARENA_WEST, Seat, SeatHandle, TestServer, arena_east, east, ms, secs};
+use bota_testkit::{ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, east};
 
 use super::support::{ab_hits, ab_hits_over, assert_cast_on_refused, duel, fx, pvs_pudge};
 
@@ -60,7 +60,7 @@ fn abaddon_base_stats_and_withering_mist_innate_scales_and_breaks() {
         .until_hit_on(foe);
     s.expect_no_effect(foe, Ef::WITHERING_MIST);
 
-    s.hero(a).refresh().break_passives(secs(5.0));
+    s.hero(a).refresh().break_passives(5.s());
     s.expect_status(a, StatusFlags::BROKEN);
     s.hero(a).cast_on(Ab::MIST_COIL, foe).until_hit_on(foe);
     s.expect_no_effect(foe, Ef::WITHERING_MIST);
@@ -69,11 +69,8 @@ fn abaddon_base_stats_and_withering_mist_innate_scales_and_breaks() {
 #[test]
 fn mist_coil_cannot_target_self_damages_enemy_heals_ally_and_l10_range_talent() {
     let (mut s, [a, foe]) = ab(400, 18, &[(Ab::MIST_COIL, 4)]);
-    assert_cast_on_refused(&mut s, a, Ab::MIST_COIL, a, secs(0.5));
-    assert_eq!(
-        s.view(a).ability_cooldown_remaining(Ab::MIST_COIL),
-        secs(0.0)
-    );
+    assert_cast_on_refused(&mut s, a, Ab::MIST_COIL, a, 0.5.s());
+    assert_eq!(s.view(a).ability_cooldown_remaining(Ab::MIST_COIL), 0.s());
 
     let hit = s.hero(a).cast_on(Ab::MIST_COIL, foe).until_hit_on(foe);
     assert_eq!(
@@ -159,7 +156,7 @@ fn aphotic_shield_friendly_only_strong_dispel_barrier_explosion_shard_and_charge
         .expect_any_rejected();
 
     let ally = s.spawn_demo_melee_creep(a, Team::Radiant, arena_east(120));
-    s.hero(foe).stun(ally, secs(4.0));
+    s.hero(foe).stun(ally, 4.s());
     s.expect_status(ally, StatusFlags::STUNNED);
     s.hero(a).cast_on(Ab::APHOTIC_SHIELD, ally).until_cast();
     s.expect_no_status(ally, StatusFlags::STUNNED);
@@ -179,9 +176,7 @@ fn aphotic_shield_friendly_only_strong_dispel_barrier_explosion_shard_and_charge
 
     // Shard + L20R (+80 -> 290) + L25L (2 charges): explodes for [159, 212].
     s.wait_status_end(foe, StatusFlags::DEBUFF_IMMUNE);
-    s.hero(foe)
-        .control(foe, ControlKind::Disarm, secs(10.0))
-        .hold();
+    s.hero(foe).control(foe, ControlKind::Disarm, 10.s()).hold();
     s.hero(a)
         .shard()
         .talent(TalentSlot(5))
@@ -192,7 +187,7 @@ fn aphotic_shield_friendly_only_strong_dispel_barrier_explosion_shard_and_charge
     let m = s.checkpoint();
     s.hero(foe).damage_on(a, 290, DamageKind::Pure);
     s.wait_effect_end(a, Ef::APHOTIC_SHIELD);
-    s.advance(ms(70));
+    s.advance(70.ms());
     let mut sh = ab_hits(&s, a, m, foe, Ab::APHOTIC_SHIELD);
     sh.sort_unstable();
     assert_eq!(sh, [159, 212]);
@@ -220,7 +215,7 @@ fn curse_of_avernus_slows_dots_grants_ally_as_and_respects_break() {
     );
     s.expect_effect(a, Ef::CURSE_OF_AVERNUS_BUFF);
 
-    s.advance(secs(1.2));
+    s.advance(1.2.s());
     let beats = ab_hits(&s, a, m, foe, Ab::CURSE_OF_AVERNUS);
     assert!(
         !beats.is_empty() && beats.iter().all(|&b| b == 14),
@@ -233,7 +228,7 @@ fn curse_of_avernus_slows_dots_grants_ally_as_and_respects_break() {
     assert_eq!(s.actor_view(ally).attack_speed, aas0 + 30);
 
     s.wait_effect_end(foe, Ef::CURSE_OF_AVERNUS_DEBUFF);
-    s.break_passives(a, secs(5.0));
+    s.break_passives(a, 5.s());
     s.hero(a).attack(foe).until_hit();
     s.expect_no_effect(foe, Ef::CURSE_OF_AVERNUS_DEBUFF);
 }
@@ -242,13 +237,13 @@ fn curse_of_avernus_slows_dots_grants_ally_as_and_respects_break() {
 fn borrowed_time_active_while_stunned_not_silenced_auto_triggers_heals_and_breaks() {
     let (mut s, [a, foe]) = ab(500, 20, &[(Ab::APHOTIC_SHIELD, 4), (Ab::BORROWED_TIME, 3)]);
 
-    s.hero(foe).control(a, ControlKind::Silence, secs(0.5));
+    s.hero(foe).control(a, ControlKind::Silence, 0.5.s());
     s.hero(a).cast(Ab::BORROWED_TIME);
-    s.advance(ms(200));
+    s.advance(200.ms());
     s.expect_no_effect(a, Ef::BORROWED_TIME);
     assert_eq!(
         s.view(a).ability_cooldown_remaining(Ab::BORROWED_TIME),
-        secs(0.0)
+        0.s()
     );
     s.wait_status_end(a, StatusFlags::SILENCED);
 
@@ -257,7 +252,7 @@ fn borrowed_time_active_while_stunned_not_silenced_auto_triggers_heals_and_break
         .set_pools(10, 100)
         .cast_on(Ab::APHOTIC_SHIELD, a)
         .until_effect(a, Ef::APHOTIC_SHIELD);
-    s.hero(foe).stun(a, secs(3.0));
+    s.hero(foe).stun(a, 3.s());
     s.hero(a)
         .cast(Ab::BORROWED_TIME)
         .until_effect(a, Ef::BORROWED_TIME);
@@ -287,7 +282,7 @@ fn borrowed_time_active_while_stunned_not_silenced_auto_triggers_heals_and_break
     s.hero(a)
         .clear_modifiers(a)
         .refresh()
-        .break_passives(secs(5.0))
+        .break_passives(5.s())
         .hold();
     s.hero(foe).at(arena_east(500)).hold();
     s.set_hp(a, 480);
@@ -375,7 +370,7 @@ fn patch_742a_withering_mist_and_curse_talent_scale_from_the_updated_values() {
     let creep = s.spawn_demo_melee_creep(a, Team::Dire, arena_east(120));
     s.hero(a).attack(creep).until_hit().stop();
     assert_eq!(
-        ab_hits_over(&mut s, a, creep, Ab::CURSE_OF_AVERNUS, secs(0.6)).first(),
+        ab_hits_over(&mut s, a, creep, Ab::CURSE_OF_AVERNUS, 0.6.s()).first(),
         Some(&16)
     );
 }
@@ -389,7 +384,7 @@ fn borrowed_time_heals_without_spending_aeon_disk() {
         .until_effect(a, Ef::BORROWED_TIME);
     let hp = s.view(a).hp;
     s.hero(foe).damage_on(a, 300, DamageKind::Pure);
-    assert_eq!(s.view(a).item_cooldown(ItemId::AEON_DISK), secs(0.0));
+    assert_eq!(s.view(a).item_cooldown(ItemId::AEON_DISK), 0.s());
     assert!((s.view(a).hp - (hp + 300)).abs() <= 2);
 }
 
@@ -407,7 +402,7 @@ fn borrowed_time_heals_a_blow_past_what_a_fixed_holds_to_full_health() {
 #[test]
 fn broken_abaddon_can_still_cast_borrowed_time_manually() {
     let (mut s, [a, _]) = ab(300, 6, &[(Ab::BORROWED_TIME, 1)]);
-    s.break_passives(a, secs(5.0));
+    s.break_passives(a, 5.s());
     s.expect_status(a, StatusFlags::BROKEN);
     s.hero(a)
         .cast(Ab::BORROWED_TIME)

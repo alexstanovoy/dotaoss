@@ -6,7 +6,7 @@ use bota_proto::{
     Vec2,
 };
 use bota_testkit::{
-    ARENA_WEST, Seat, SeatHandle, TestServer, arena_east, arena_offset, dist_units, ms, secs,
+    ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, arena_offset, dist_units,
 };
 
 fn kotl_duel(lvl: u8, skills: &[(Ab, u8)], dx: i32) -> (TestServer, [SeatHandle; 2]) {
@@ -26,7 +26,7 @@ fn kotl_bright_speed_stats_and_break() {
     let (mut s, [kotl, _]) = kotl_duel(1, &[], 400);
     assert_eq!(s.view(kotl).move_speed, Fixed::from_int(318));
 
-    s.break_passives(kotl, secs(3.0));
+    s.break_passives(kotl, 3.s());
     s.wait_status(kotl, StatusFlags::BROKEN);
     assert_eq!(s.view(kotl).move_speed, Fixed::from_int(310));
     s.wait_status_end(kotl, StatusFlags::BROKEN);
@@ -42,15 +42,15 @@ fn kotl_bright_speed_lingering_sight_in_fog() {
     .with_fog()
     .passive()
     .build();
-    s.hero(foe).root_self(secs(15.0));
+    s.hero(foe).root_self(15.s());
 
     // Move KotL 350u east (leaves Bright Speed sight node), then teleport far away -> Radiant still sees foe.
     s.hero(kotl).at(arena_east(350));
-    s.advance(ms(100));
+    s.advance(100.ms());
     s.hero(kotl).at(arena_offset(-2500, 0));
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert!(s.can_see(kotl, foe), "lingering sight keeps area visible");
-    s.advance(secs(3.2));
+    s.advance(3.2.s());
     assert!(!s.can_see(kotl, foe), "lingering sight expires after 3s");
 }
 
@@ -60,26 +60,26 @@ fn kotl_illuminate_early_release_talents_and_bkb() {
     s.hero(kotl)
         .talent(TalentSlot(0)) // L10L -2s CD -> 11s (330t)
         .talent(TalentSlot(6)) // L25L +175 dmg
-        .root_self(secs(30.0));
-    s.hero(foe).root_self(secs(30.0));
+        .root_self(30.s());
+    s.hero(foe).root_self(30.s());
 
     let hp0 = s.view(foe).hp;
     s.hero(kotl)
         .cast_on(Ab::ILLUMINATE, arena_east(500))
         .until_cast();
-    s.advance(secs(1.5));
+    s.advance(1.5.s());
     // Re-press slot 0 (ILLUMINATE_END) to release early in place.
     s.hero(kotl).order(Order::Cast {
         slot: AbilitySlot(0),
         target: Target::None,
     });
-    s.advance(ms(50));
+    s.advance(50.ms());
     let cd = s.view(kotl).ability(Ab::ILLUMINATE).cooldown_left;
     assert!(
         (260..=300).contains(&cd),
         "L10L -2s CD = 11s total (~285t left after 1.5s channel, got {cd})"
     );
-    s.advance(secs(1.3));
+    s.advance(1.3.s());
     assert!(
         s.view(foe).hp < hp0,
         "early-released Illuminate damages foe"
@@ -92,7 +92,7 @@ fn kotl_illuminate_early_release_talents_and_bkb() {
     s.hero(kotl)
         .cast_on(Ab::ILLUMINATE, arena_east(500))
         .until_cast();
-    s.advance(secs(4.2));
+    s.advance(4.2.s());
     assert!(s.view(foe).hp < hp_bkb, "7.42 Illuminate hits through BKB");
 }
 
@@ -109,8 +109,8 @@ fn kotl_spirit_form_ghost_illuminate_heals_with_and_without_shard() {
     ])
     .passive()
     .build();
-    s.hero(kotl).root_self(secs(30.0));
-    s.hero(ally).root_self(secs(30.0));
+    s.hero(kotl).root_self(30.s());
+    s.hero(ally).root_self(30.s());
 
     let ms0 = s.view(kotl).move_speed;
     s.hero(kotl)
@@ -131,12 +131,12 @@ fn kotl_spirit_form_ghost_illuminate_heals_with_and_without_shard() {
                     slot: AbilitySlot(0),
                     target: Target::Pos(arena_east(800)),
                 });
-                s.advance(ms(50));
+                s.advance(50.ms());
                 assert!(
                     s.view(kotl).channel.is_none(),
                     "ghost Illuminate does not channel"
                 );
-                s.advance(secs(4.0));
+                s.advance(4.s());
             })
             .heals()
             .by(Ab::ILLUMINATE)
@@ -162,9 +162,9 @@ fn kotl_spirit_form_illuminate_ghost_releases_wave_after_kotl_dies() {
             s.hero(kotl)
                 .cast_on(Ab::ILLUMINATE, arena_east(800))
                 .until_cast();
-            s.advance(ms(500));
+            s.advance(500.ms());
             s.hero(kotl).suicide();
-            s.advance(secs(4.0));
+            s.advance(4.s());
         })
         .damaged(axe)
         .by(Inflictor::Ability(Ab::ILLUMINATE))
@@ -181,26 +181,26 @@ fn kotl_blinding_light_damage_blind_knockback_and_bkb() {
     s.hero(kotl)
         .talent(TalentSlot(1))
         .talent(TalentSlot(2))
-        .root_self(secs(30.0));
+        .root_self(30.s());
 
     let (hp0, x0) = (s.view(foe).hp, s.view(foe).pos.x);
     s.hero(kotl)
         .cast_on(Ab::BLINDING_LIGHT, arena_east(350))
         .until_cast();
-    s.advance(secs(0.8));
+    s.advance(0.8.s());
     assert!(s.view(foe).hp < hp0);
     s.expect_effect(foe, Ef::BLINDING_LIGHT);
     assert!(s.view(foe).pos.x > x0 + Fixed::from_int(50));
 
     // BKB takes Magical damage without knockback.
-    s.hero(foe).root_self(secs(10.0)).at(arena_east(450));
+    s.hero(foe).root_self(10.s()).at(arena_east(450));
     s.activate_bkb(foe);
     s.hero(kotl).refresh();
     let (bkb_x, bkb_hp) = (s.view(foe).pos.x, s.view(foe).hp);
     s.hero(kotl)
         .cast_on(Ab::BLINDING_LIGHT, arena_east(370))
         .until_cast();
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
     assert!(s.view(foe).hp < bkb_hp);
     assert_eq!(s.view(foe).pos.x, bkb_x, "BKB blocks knockback");
 }
@@ -264,11 +264,11 @@ fn kotl_blinding_light_destroys_trees_in_150_radius_on_landing() {
         }
     }
     let (tree_idx, tree_pos, cast_at) = chosen.expect("open Blinding Light corridor near tree");
-    s.advance(ms(100));
+    s.advance(100.ms());
     s.hero(kotl)
         .cast_on(Ab::BLINDING_LIGHT, cast_at)
         .until_cast();
-    s.advance(secs(1.2));
+    s.advance(1.2.s());
     let landed_dist = dist_units(s.view(axe).pos, tree_pos);
     assert!(
         (105..=145).contains(&landed_dist),
@@ -303,7 +303,7 @@ fn kotl_chakra_magic_strong_dispel_cdr_and_charge_restore() {
     .passive()
     .build();
     for u in [kotl, ally, sniper, foe] {
-        s.hero(u).root_self(secs(30.0));
+        s.hero(u).root_self(30.s());
     }
     s.hero(kotl)
         .try_cast_on(Ab::CHAKRA_MAGIC, foe)
@@ -311,10 +311,10 @@ fn kotl_chakra_magic_strong_dispel_cdr_and_charge_restore() {
 
     // Ally Storm Bolt on CD + drained mana + stun -> L25R Chakra Magic strong-dispels, restores mana, cuts CD by 5.5s.
     s.hero(ally).cast_on(Ab::STORM_BOLT, foe).until_cast();
-    s.hero(ally).set_pools(100, 5).stun_self(secs(2.0));
+    s.hero(ally).set_pools(100, 5).stun_self(2.s());
     let cd_before = s.view(ally).ability(Ab::STORM_BOLT).cooldown_left;
     s.hero(kotl).cast_on(Ab::CHAKRA_MAGIC, ally).until_cast();
-    s.advance(ms(150));
+    s.advance(150.ms());
     s.expect_no_effect(ally, Ef::STUNNED);
     assert!(s.view(ally).mana >= 250);
     let cd_after = s.view(ally).ability(Ab::STORM_BOLT).cooldown_left;
@@ -324,24 +324,24 @@ fn kotl_chakra_magic_strong_dispel_cdr_and_charge_restore() {
     s.hero(sniper)
         .cast_on(Ab::SHRAPNEL, arena_east(500))
         .until_cast();
-    s.advance(ms(200));
+    s.advance(200.ms());
     let before = s
         .view(sniper)
         .ability_charge_restore_remaining(Ab::SHRAPNEL);
     let t0 = s.game_time();
-    assert!(before > secs(25.0));
+    assert!(before > 25.s());
     s.hero(kotl)
         .refresh_hero(true, true)
         .cast_on(Ab::CHAKRA_MAGIC, sniper)
         .until_cast();
-    s.advance(ms(300));
+    s.advance(300.ms());
     let after = s
         .view(sniper)
         .ability_charge_restore_remaining(Ab::SHRAPNEL);
     let elapsed = s.game_time().saturating_sub(t0);
     let reduced = before.saturating_sub(after);
     assert!(
-        reduced >= elapsed + secs(5.4) && reduced <= elapsed + secs(5.6),
+        reduced >= elapsed + 5.4.s() && reduced <= elapsed + 5.6.s(),
         "R4 Chakra Magic cuts Shrapnel charge restore by 5.5s (reduced={reduced:?}, elapsed={elapsed:?})"
     );
 }
@@ -349,10 +349,7 @@ fn kotl_chakra_magic_strong_dispel_cdr_and_charge_restore() {
 #[test]
 fn kotl_solar_bind_spirit_form_shard_charges_linkens_and_distance_slow() {
     let (mut s, [kotl, foe]) = kotl_duel(20, &[(Ab::SPIRIT_FORM, 3)], 450);
-    s.hero(kotl)
-        .talent(TalentSlot(4))
-        .shard()
-        .root_self(secs(30.0));
+    s.hero(kotl).talent(TalentSlot(4)).shard().root_self(30.s());
     s.hero(foe).item(ItemId::LINKENS_SPHERE);
 
     // Outside Spirit Form, Solar Bind is hidden/not castable and does NOT spend Linken's.
@@ -370,7 +367,7 @@ fn kotl_solar_bind_spirit_form_shard_charges_linkens_and_distance_slow() {
     let (mr0, ms0) = (s.view(foe).magic_resist, s.view(foe).move_speed);
     // 1st Shard charge blocked by Linken's -> no SOLAR_BIND, Linken's on CD, 2nd Shard charge ready.
     s.hero(kotl).cast_on(Ab::SOLAR_BIND, foe).until_cast();
-    s.advance(ms(100));
+    s.advance(100.ms());
     s.expect_no_effect(foe, Ef::SOLAR_BIND);
     assert!(!s.view(foe).item_ready(ItemId::LINKENS_SPHERE));
     assert!(s.view(kotl).ability_ready(Ab::SOLAR_BIND));
@@ -382,7 +379,7 @@ fn kotl_solar_bind_spirit_form_shard_charges_linkens_and_distance_slow() {
     assert!(s.view(foe).magic_resist < mr0);
     assert_eq!(s.view(foe).move_speed, ms0, "0 slow before moving");
     s.hero(foe).move_to(arena_east(900));
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert!(s.view(foe).move_speed < ms0);
 }
 
@@ -392,14 +389,14 @@ fn kotl_solar_bind_lotus_reflection_and_linkens() {
     s.hero(kotl)
         .shard()
         .item(ItemId::LINKENS_SPHERE)
-        .root_self(secs(20.0));
-    s.hero(foe).root_self(secs(20.0));
+        .root_self(20.s());
+    s.hero(foe).root_self(20.s());
     s.hero(kotl).cast(Ab::SPIRIT_FORM).until_cast();
     s.activate_lotus(foe);
 
     let mr0 = s.view(kotl).magic_resist;
     s.hero(kotl).cast_on(Ab::SOLAR_BIND, foe).until_cast();
-    s.advance(ms(100));
+    s.advance(100.ms());
     s.expect_no_effect(kotl, Ef::SOLAR_BIND);
     assert!(!s.view(kotl).item_ready(ItemId::LINKENS_SPHERE));
     s.hero(kotl)
@@ -411,19 +408,19 @@ fn kotl_solar_bind_lotus_reflection_and_linkens() {
 #[test]
 fn kotl_will_o_wisp_scepter_pulses_pull_and_reset() {
     let (mut s, [kotl, foe]) = kotl_duel(18, &[(Ab::SPIRIT_FORM, 3)], 400);
-    s.hero(kotl).scepter().root_self(secs(20.0));
+    s.hero(kotl).scepter().root_self(20.s());
 
     let (hp0, x0) = (s.view(foe).hp, s.view(foe).pos.x);
     s.hero(kotl)
         .cast_on(Ab::WILL_O_WISP, arena_east(200))
         .until_cast();
-    s.advance(secs(1.6));
+    s.advance(1.6.s());
     assert!(s.view(foe).hp < hp0);
     s.expect_effect(foe, Ef::WILL_O_WISP);
     assert!(s.view(foe).pos.x < x0, "Will-O-Wisp pulls toward beacon");
 
     s.hero(kotl).reset_hero();
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert!(
         !s.view_of(kotl)
             .units
@@ -451,8 +448,8 @@ fn kotl_will_o_wisp_overlapping_mid_pulse_non_interrupt_and_per_source_hypnosis(
     ])
     .passive()
     .build();
-    s.hero(kotl).root_self(secs(20.0));
-    s.hero(dire_ally).root_self(secs(20.0));
+    s.hero(kotl).root_self(20.s());
+    s.hero(dire_ally).root_self(20.s());
 
     s.hero(kotl)
         .cast_on(Ab::WILL_O_WISP, arena_east(200))
@@ -470,13 +467,13 @@ fn kotl_will_o_wisp_overlapping_mid_pulse_non_interrupt_and_per_source_hypnosis(
     assert_eq!(wisps.len(), 2);
 
     // Wait 1.15s so both beacons are actively mid-pulse, then Force Staff channeling CM into both beacons.
-    s.advance(secs(1.15));
+    s.advance(1.15.s());
     s.hero(cm).cast(Ab::FREEZING_FIELD).until_cast();
     assert!(s.view(cm).channel.is_some());
     s.hero(dire_ally)
         .use_item_on(ItemId::FORCE_STAFF, cm)
         .until_cast();
-    s.advance(secs(0.55));
+    s.advance(0.55.s());
     s.expect_effect(cm, Ef::WILL_O_WISP);
     assert!(
         s.view(cm).channel.is_some(),
@@ -487,10 +484,10 @@ fn kotl_will_o_wisp_overlapping_mid_pulse_non_interrupt_and_per_source_hypnosis(
     let w1 = s.require_unit(kotl, |u| u.id == wisps[0]);
     let w2 = s.require_unit(kotl, |u| u.id == wisps[1]);
     s.hero(kotl).destroy(w1);
-    s.advance(ms(50));
+    s.advance(50.ms());
     s.expect_effect(cm, Ef::WILL_O_WISP);
     s.hero(kotl).destroy(w2);
-    s.advance(ms(50));
+    s.advance(50.ms());
     s.expect_no_effect(cm, Ef::WILL_O_WISP);
 }
 
@@ -505,8 +502,8 @@ fn keeper_of_the_light_will_o_wisp_damages_enemy_lane_creeps() {
     ])
     .passive()
     .build();
-    s.hero(kotl).root_self(secs(10.0));
-    s.hero(axe).root_self(secs(10.0));
+    s.hero(kotl).root_self(10.s());
+    s.hero(axe).root_self(10.s());
     let aim = s.view(axe).pos;
     s.create_creeps(kotl, true, aim);
     let lane_creeps: Vec<EntityId> = s
@@ -520,7 +517,7 @@ fn keeper_of_the_light_will_o_wisp_damages_enemy_lane_creeps() {
 
     let log = s.measure(kotl, |s| {
         s.hero(kotl).cast_on(Ab::WILL_O_WISP, aim).until_cast();
-        s.advance(secs(2.6));
+        s.advance(2.6.s());
     });
     log.damaged(axe)
         .by_ability(Ab::WILL_O_WISP)
@@ -545,7 +542,7 @@ fn kotl_will_o_wisp_hypnotizes_and_pulls_enemy_creeps() {
     s.hero(kotl)
         .cast_on(Ab::WILL_O_WISP, ARENA_WEST)
         .until_cast();
-    s.wait_until(secs(2.0), "Will-O-Wisp hypnotizes enemy creep", |s| {
+    s.wait_until(2.s(), "Will-O-Wisp hypnotizes enemy creep", |s| {
         s.try_unit_view(creep)
             .is_some_and(|u| u.has_effect(Ef::WILL_O_WISP))
     });

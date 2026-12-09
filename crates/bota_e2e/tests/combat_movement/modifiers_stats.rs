@@ -7,8 +7,8 @@ use bota_proto::{
     ModifierSpec, Order, RejectReason, StatusFlags, TalentSlot, Team, UnitKind, Vec2,
 };
 use bota_testkit::{
-    ARENA_EAST, ARENA_WEST, Seat, SpawnCategory, SpawnModifier, SpawnSelector, TestServer,
-    arena_east, arena_offset, ms, offset, secs,
+    ARENA_EAST, ARENA_WEST, DurationExt, Seat, SpawnCategory, SpawnModifier, SpawnSelector,
+    TestServer, arena_east, arena_offset, offset,
 };
 
 #[test]
@@ -19,17 +19,17 @@ fn fountain_aura_mends_allies_over_20s_lingers_and_melts_enemies() {
     s.hero(dire).at(ARENA_EAST);
 
     // 5%/s takes ~18s, not 1s.
-    s.wait_for_effect(rad, EffectId::FOUNTAIN, secs(1.0));
+    s.wait_for_effect(rad, EffectId::FOUNTAIN, 1.s());
     s.hero(rad).set_pools(10, 10);
     let (hp_start, max_hp) = (s.view(rad).hp, s.view(rad).max_hp);
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert!(s.view(rad).hp > hp_start && s.view(rad).hp < max_hp / 2);
-    s.advance(secs(19.0));
+    s.advance(19.s());
     assert_eq!(s.view(rad).hp, max_hp);
 
     // Invulnerable hero still receives fountain aura.
     s.hero(rad).invulnerable(true);
-    s.advance(ms(500));
+    s.advance(500.ms());
     s.expect_effect(rad, EffectId::FOUNTAIN);
     s.hero(rad).invulnerable(false);
 
@@ -43,7 +43,7 @@ fn fountain_aura_mends_allies_over_20s_lingers_and_melts_enemies() {
         .learn(AbilityId::PLAGUE_WARD, 1)
         .cast_on(AbilityId::PLAGUE_WARD, offset(rad_fnt, 240, 140))
         .until_cast();
-    s.advance(ms(600));
+    s.advance(600.ms());
     s.expect_effect(creep, EffectId::FOUNTAIN);
     s.expect_effect(courier, EffectId::FOUNTAIN);
     let ward = s.require_unit(rad, |u| u.kind == UnitKind::WardCombat);
@@ -51,18 +51,18 @@ fn fountain_aura_mends_allies_over_20s_lingers_and_melts_enemies() {
 
     // Stepping out keeps fountain linger for ~3s, then drops it.
     s.hero(rad).at(ARENA_WEST);
-    s.advance(secs(1.5));
+    s.advance(1.5.s());
     s.expect_effect(rad, EffectId::FOUNTAIN);
-    s.wait_for_effect_end(rad, EffectId::FOUNTAIN, secs(3.0));
+    s.wait_for_effect_end(rad, EffectId::FOUNTAIN, 3.s());
 
     // Enemy hero outside fountain takes 0 damage; stepping inside melts it.
-    s.measure(dire, |s| s.advance(secs(1.0)))
+    s.measure(dire, |s| s.advance(1.s()))
         .damaged(dire)
         .assert_none();
     let dmg_in = s
         .measure(dire, |s| {
             s.hero(dire).at(offset(rad_fnt, 200, 200));
-            s.wait_for_damage_on(dire, dire, secs(1.5));
+            s.wait_for_damage_on(dire, dire, 1.5.s());
         })
         .damaged(dire)
         .total();
@@ -88,7 +88,7 @@ fn tower_protection_aura_tiers_bound_radius_enemy_exclusion_and_banish() {
     // 900u + hero bound radius gets +3 near T1; enemy never gets it.
     s.hero(rad).at(offset(rad_t1_pos, 910, 0));
     s.hero(dire).at(offset(rad_t1_pos, 200, 0));
-    s.advance(ms(500));
+    s.advance(500.ms());
     s.expect_effect(rad, EffectId::GUARDED);
     assert_eq!(s.view(rad).armor - base_arm, Fixed::from_int(3));
     s.expect_no_effect(dire, EffectId::GUARDED);
@@ -98,13 +98,13 @@ fn tower_protection_aura_tiers_bound_radius_enemy_exclusion_and_banish() {
         .at(offset(rad_t1_pos, 700, 0))
         .cast_on(AbilityId::ASTRAL_IMPRISONMENT, rad)
         .until_cast();
-    s.advance(ms(700));
+    s.advance(700.ms());
     s.expect_no_effect(rad, EffectId::GUARDED);
-    s.wait_for_status_end(rad, StatusFlags::OUT_OF_GAME, secs(4.5));
+    s.wait_for_status_end(rad, StatusFlags::OUT_OF_GAME, 4.5.s());
 
     // T2 grants +5 armor.
     s.hero(rad).at(offset(rad_t2_pos, 200, 0));
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert_eq!(s.view(rad).armor - base_arm, Fixed::from_int(5));
 }
 
@@ -123,20 +123,20 @@ fn buckler_vladmir_assault_headdress_pipe_and_flagbearer_auras() {
     // Buckler armor suppressed by Vladmir's (+1 in 7.42a); Assault (+5) adds on top (+6, not +7).
     let ally_arm0 = s.view(ally).armor;
     s.hero(rad).item("item_buckler");
-    s.advance(ms(500));
+    s.advance(500.ms());
     assert!(s.view(ally).armor > ally_arm0);
     s.hero(rad).item("item_vladmir");
-    s.advance(ms(500));
+    s.advance(500.ms());
     assert_eq!(s.view(ally).armor - ally_arm0, Fixed::from_int(1));
     s.hero(rad).item("item_assault");
-    s.advance(ms(500));
+    s.advance(500.ms());
     assert_eq!(s.view(ally).armor - ally_arm0, Fixed::from_int(6));
 
     // Headdress heals allied hero but skips ordinary lane creeps.
     let lane_creep = s.spawn_demo_melee_creep(rad, Team::Radiant, arena_offset(120, 120));
     let (creep_regen0, ally_regen0) = (s.unit_view(lane_creep).hp_regen, s.view(ally).hp_regen);
     s.hero(rad).item("item_headdress");
-    s.advance(ms(500));
+    s.advance(500.ms());
     assert!(s.view(ally).hp_regen > ally_regen0);
     assert_eq!(s.unit_view(lane_creep).hp_regen, creep_regen0);
 
@@ -150,7 +150,7 @@ fn buckler_vladmir_assault_headdress_pipe_and_flagbearer_auras() {
     s.hero(dire).damage_on(ally, 200, DamageKind::Magical);
     assert_eq!(s.view(ally).hp, hp0);
     s.hero(dire).use_item_on("item_nullifier", ally).until_hit();
-    s.advance(ms(200));
+    s.advance(200.ms());
     let hp_after_dispel = s.view(ally).hp;
     s.hero(dire).damage_on(ally, 200, DamageKind::Magical);
     assert!(s.view(ally).hp < hp_after_dispel);
@@ -165,7 +165,7 @@ fn buckler_vladmir_assault_headdress_pipe_and_flagbearer_auras() {
         arena_offset(0, 400),
     );
     let ally_creep = s.spawn_demo_melee_creep(rad, Team::Radiant, arena_offset(120, 400));
-    s.advance(ms(500));
+    s.advance(500.ms());
     assert!(s.unit_view(ally_creep).magic_resist > Fixed::ZERO);
     s.expect_no_effect(ally, EffectId::INSPIRED);
 }
@@ -187,25 +187,25 @@ fn banished_hero_emits_auras_and_harmful_aura_linger_ignores_status_resist() {
     ])
     .build();
 
-    s.set_status_resist(foe, 5_000, secs(30.0));
-    s.wait_for_effect(foe, EffectId::ARMOR_BROKEN, secs(1.0));
+    s.set_status_resist(foe, 5_000, 30.s());
+    s.wait_for_effect(foe, EffectId::ARMOR_BROKEN, 1.s());
     s.measure(sf, |s| {
         s.hero(od)
             .cast_on(AbilityId::ASTRAL_IMPRISONMENT, sf)
             .until_cast();
-        s.advance(secs(1.2));
+        s.advance(1.2.s());
     })
     .damaged(foe)
     .by_item("item_radiance")
     .assert_any();
     s.expect_effect(foe, EffectId::ARMOR_BROKEN);
-    s.wait_for_status_end(sf, StatusFlags::OUT_OF_GAME, secs(4.5));
+    s.wait_for_status_end(sf, StatusFlags::OUT_OF_GAME, 4.5.s());
 
     // Presence aura lingers full ~0.5s regardless of 50%+ status resistance.
     s.hero(foe).at(arena_east(3000));
-    s.advance(ms(350));
+    s.advance(350.ms());
     s.expect_effect(foe, EffectId::ARMOR_BROKEN);
-    s.wait_for_effect_end(foe, EffectId::ARMOR_BROKEN, secs(1.0));
+    s.wait_for_effect_end(foe, EffectId::ARMOR_BROKEN, 1.s());
 }
 
 #[test]
@@ -276,11 +276,11 @@ fn restoration_reductions_stack_multiplicatively_and_signed_add_with_sange() {
         ])
         .facing_each_other()
         .build();
-        s.wait_for_effect(healer, EffectId(117), secs(1.0));
+        s.wait_for_effect(healer, EffectId(117), 1.s());
         s.hero(healer).set_pools(40, 100);
         if with_frost {
             s.hero(enemy).attack(healer).until_hit().stop();
-            s.wait_for_effect(healer, EffectId::FROST, secs(1.0));
+            s.wait_for_effect(healer, EffectId::FROST, 1.s());
         }
         let hp0 = s.view(healer).hp;
         s.hero(healer).use_item("item_mekansm").until_cast();
@@ -324,21 +324,17 @@ fn talent_level_gates_free_points_attribute_bonus_privacy_and_level_27_unlock() 
     s.hero(sf).level(15).learn(AbilityId::RAZE_NEAR, 1);
     let mark = s.checkpoint();
     s.hero(sf).cast(AbilityId::RAZE_NEAR);
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert!(s.view(sf).cast.is_some());
     s.hero(sf).talent(TalentSlot(2));
     assert!(s.view(sf).cast.is_some());
-    s.wait_until(
-        secs(1.0),
-        "Shadowraze finishes after mid-cast talent",
-        |s| {
-            s.events_for(sf)
-                .since(mark)
-                .casts()
-                .ability(AbilityId::RAZE_NEAR)
-                .any()
-        },
-    );
+    s.wait_until(1.s(), "Shadowraze finishes after mid-cast talent", |s| {
+        s.events_for(sf)
+            .since(mark)
+            .casts()
+            .ability(AbilityId::RAZE_NEAR)
+            .any()
+    });
 
     // Attribute bonus (+2 all stats = +40 HP at 20 HP/STR); L27 unlocks sibling; visible while dead.
     let hp_pre = s.view(sf).max_hp;
@@ -364,16 +360,16 @@ fn shadow_fiend_742a_talent_tree_effects() {
     .build();
 
     // 1. Presence talent cuts extra armor & magic resist.
-    s.wait_for_effect(foe, EffectId::ARMOR_BROKEN, secs(1.0));
+    s.wait_for_effect(foe, EffectId::ARMOR_BROKEN, 1.s());
     let (arm0, mr0) = (s.view(foe).armor, s.view(foe).magic_resist);
     s.hero(sf).talent("special_bonus_unique_nevermore_3");
-    s.advance(ms(200));
+    s.advance(200.ms());
     assert!(s.view(foe).armor < arm0 && s.view(foe).magic_resist < mr0);
 
     // 2. Raze-procs-attack talent lands physical attack on Shadowraze.
     s.measure(sf, |s| {
         s.hero(sf).cast(AbilityId::RAZE_NEAR).until_cast();
-        s.advance(ms(150));
+        s.advance(150.ms());
     })
     .damaged(foe)
     .kind(DamageKind::Physical)
@@ -385,7 +381,7 @@ fn shadow_fiend_742a_talent_tree_effects() {
         .refresh_hero(true, true);
     s.measure(sf, |s| {
         s.hero(sf).cast(AbilityId::RAZE_NEAR).until_cast();
-        s.advance(ms(400));
+        s.advance(400.ms());
     })
     .damaged(foe)
     .kind(DamageKind::Physical)
@@ -417,9 +413,9 @@ fn shadow_fiend_742a_talent_tree_effects() {
         .until_cast();
     let t0 = s.game_time();
     s.hero(sf).cast(AbilityId::RAZE_NEAR).until_cast();
-    assert!(s.game_time() - t0 < ms(480), "Feast shortens cast point");
+    assert!(s.game_time() - t0 < 480.ms(), "Feast shortens cast point");
     let hp_pre_end = s.view(sf).hp;
-    s.advance(secs(8.5));
+    s.advance(8.5.s());
     assert!(s.view(sf).hp >= hp_pre_end + 80);
 }
 
@@ -472,7 +468,7 @@ fn hero_stats_attributes_regen_courier_items_and_slow_haste_bounds() {
             move_speed: ModifierSpec::MIN_SCALE,
             ..ModifierSpec::NOMINAL
         },
-        secs(5.0),
+        5.s(),
     );
     assert!(s.view(sf).move_speed > Fixed::from_int(50) && s.view(sf).move_speed < v1_ms);
     s.hero(sf).apply_modifier(
@@ -481,7 +477,7 @@ fn hero_stats_attributes_regen_courier_items_and_slow_haste_bounds() {
             move_speed: ModifierSpec::MAX_SCALE,
             ..ModifierSpec::NOMINAL
         },
-        secs(5.0),
+        5.s(),
     );
     assert!(s.view(sf).move_speed > Fixed::from_int(550));
     s.hero(sf).clear_modifiers(sf);
@@ -500,7 +496,7 @@ fn hero_stats_attributes_regen_courier_items_and_slow_haste_bounds() {
     assert!(s.view(sf).max_hp > 1800 && s.view(sf).level == 30);
     s.hero(sf).set_pools(90, 90);
     let hp_damaged = s.view(sf).hp;
-    s.advance(secs(3.0));
+    s.advance(3.s());
     assert!(s.view(sf).hp > hp_damaged && s.view(sf).hp <= s.view(sf).max_hp);
 }
 
@@ -566,9 +562,9 @@ fn soul_ring_survives_enemy_dispel_and_deducts_temp_mana_on_expiry() {
     let mp_after_sr = s.view(rad).mana;
     assert!(mp_after_sr >= mp0 + 165, "Soul Ring adds +170 temp mana");
     s.hero(dire).use_item_on("item_nullifier", rad).until_hit();
-    s.advance(ms(200));
+    s.advance(200.ms());
     s.expect_effect(rad, EffectId(192));
-    s.wait_for_effect_end(rad, EffectId(192), secs(11.0));
+    s.wait_for_effect_end(rad, EffectId(192), 11.s());
     assert!(s.view(rad).mana < mp_after_sr - 100);
 }
 
@@ -586,7 +582,7 @@ fn shadow_strike_delivers_initial_hit_and_four_dot_ticks() {
             s.hero(qop)
                 .cast_on(AbilityId::SHADOW_STRIKE, victim)
                 .until_hit();
-            s.advance(secs(16.5));
+            s.advance(16.5.s());
         })
         .damaged(victim)
         .by_ability(AbilityId::SHADOW_STRIKE)
@@ -610,12 +606,12 @@ fn spiked_carapace_stun_attaches_dormantly_through_brief_spell_immunity() {
 
     s.hero(nyx).cast(AbilityId::SPIKED_CARAPACE).until_cast();
     s.hero(lina)
-        .spell_immune(ms(1400))
+        .spell_immune(1400.ms())
         .cast_on(AbilityId::DRAGON_SLAVE, ARENA_WEST)
         .until_cast();
-    s.advance(ms(400));
+    s.advance(400.ms());
     s.expect_no_status(lina, StatusFlags::STUNNED);
-    s.wait_for_status(lina, StatusFlags::STUNNED, secs(1.6));
+    s.wait_for_status(lina, StatusFlags::STUNNED, 1.6.s());
 }
 
 #[test]
@@ -640,7 +636,7 @@ fn applied_modifier_scales_damage_resist_status_resist_costs_cooldowns_and_pools
         s.view(rad).effects.len(),
     );
     s.hero(rad)
-        .apply_modifier(rad, ModifierSpec::NOMINAL, secs(5.0));
+        .apply_modifier(rad, ModifierSpec::NOMINAL, 5.s());
     assert_eq!(
         (
             s.view(rad).max_hp,
@@ -666,7 +662,7 @@ fn applied_modifier_scales_damage_resist_status_resist_costs_cooldowns_and_pools
             mana_cost_rate: 5_000,
             ..ModifierSpec::NOMINAL
         },
-        secs(10.0),
+        10.s(),
     );
     s.hero(dire).use_item_on("item_nullifier", rad).until_hit();
     s.hero(rad).refresh_hero(true, true);
@@ -680,7 +676,7 @@ fn applied_modifier_scales_damage_resist_status_resist_costs_cooldowns_and_pools
         .total();
     assert!((dagon_amped - dagon_plain * 2).abs() <= 4);
     assert!(mp0 - s.view(rad).mana <= 80);
-    assert!(s.view(rad).item_cooldown(ItemId::DAGON) < secs(20.0));
+    assert!(s.view(rad).item_cooldown(ItemId::DAGON) < 20.s());
 
     // 3. 100% magic resist clamps at full immunity.
     s.hero(dire).apply_modifier(
@@ -689,7 +685,7 @@ fn applied_modifier_scales_damage_resist_status_resist_costs_cooldowns_and_pools
             magic_resist: ModifierSpec::MAX_RESIST,
             ..ModifierSpec::NOMINAL
         },
-        secs(5.0),
+        5.s(),
     );
     let zero_dmg = s
         .measure(rad, |s| {
@@ -714,7 +710,7 @@ fn applied_modifier_scales_damage_resist_status_resist_costs_cooldowns_and_pools
             max_mana: 20_000,
             ..ModifierSpec::NOMINAL
         },
-        secs(10.0),
+        10.s(),
     );
     assert_eq!(s.view(rad).hp, s.view(rad).max_hp);
     assert!(s.view(rad).max_hp >= max_hp0 + 180);
@@ -726,17 +722,17 @@ fn applied_modifier_scales_damage_resist_status_resist_costs_cooldowns_and_pools
             max_hp: ModifierSpec::MIN_SCALE,
             ..ModifierSpec::NOMINAL
         },
-        secs(5.0),
+        5.s(),
     );
     assert!(s.is_alive(rad) && s.view(rad).hp >= 1);
 
     // 5. 50% status resistance halves 2.0s stun to ~1.0s.
-    s.set_status_resist(dire, 5_000, secs(10.0));
+    s.set_status_resist(dire, 5_000, 10.s());
     let t0 = s.game_time();
-    s.hero(rad).control(dire, ControlKind::Stun, secs(2.0));
-    s.wait_for_status_end(dire, StatusFlags::STUNNED, secs(2.5));
+    s.hero(rad).control(dire, ControlKind::Stun, 2.s());
+    s.wait_for_status_end(dire, StatusFlags::STUNNED, 2.5.s());
     let dur = s.game_time() - t0;
-    assert!((ms(850)..=ms(1150)).contains(&dur));
+    assert!((850.ms()..=1150.ms()).contains(&dur));
 }
 
 #[test]
@@ -754,7 +750,7 @@ fn spawn_modifiers_seed_selected_teams_kinds_waves_camps_structures_and_survive_
     let (mut s, [rad, dire]) = TestServer::builder()
         .arena_defaults()
         .with_spectator()
-        .fixed_respawn(secs(1.0))
+        .fixed_respawn(1.s())
         .spawn_modifiers(vec![
             SpawnModifier::match_long(
                 SpawnSelector::category(SpawnCategory::Hero).with_team(Team::Radiant),
@@ -763,7 +759,7 @@ fn spawn_modifiers_seed_selected_teams_kinds_waves_camps_structures_and_survive_
             SpawnModifier::timed(
                 SpawnSelector::category(SpawnCategory::Hero).with_team(Team::Radiant),
                 timed_speed,
-                secs(5.0),
+                5.s(),
             ),
             SpawnModifier::match_long(
                 SpawnSelector::kind(UnitKind::CreepMelee).with_team(Team::Radiant),
@@ -792,10 +788,10 @@ fn spawn_modifiers_seed_selected_teams_kinds_waves_camps_structures_and_survive_
     assert!(s.view(rad).max_hp >= s.view(dire).max_hp + 180);
 
     // Timed speed lifts after 5.0s, then restarts fresh on respawn with full HP.
-    s.advance(secs(5.5));
+    s.advance(5.5.s());
     assert_eq!(s.view(rad).move_speed, s.view(dire).move_speed);
     s.hero(rad).suicide();
-    s.wait_for_respawn(rad, secs(3.0));
+    s.wait_for_respawn(rad, 3.s());
     assert_eq!(s.view(rad).hp, s.view(rad).max_hp);
     assert!(s.view(rad).max_hp >= s.view(dire).max_hp + 180);
     assert!(s.view(rad).move_speed > s.view(dire).move_speed);
@@ -854,7 +850,7 @@ fn negative_magic_resistance_is_not_clamped_at_minus_100_pct() {
     s.hero(pugna).cast_on(AbilityId::DECREPIFY, sven);
     s.hero(sky).cast_on(AbilityId::ANCIENT_SEAL, sven);
     s.hero(aa).cast_on(AbilityId::ICE_VORTEX, sven_pos);
-    s.wait_until(secs(2.0), "Sven MR drops below -100%", |s| {
+    s.wait_until(2.s(), "Sven MR drops below -100%", |s| {
         s.view(sven).magic_resist < Fixed::from_int(-1)
     });
 }
@@ -877,7 +873,7 @@ fn minimum_attack_speed_floors_at_base_minus_80() {
     .build();
     s.hero(ls).attack(ench);
     s.wait_until(
-        secs(1.5),
+        1.5.s(),
         "Untouchable + Shiva floors Lifestealer at 40 AS",
         |s| s.view(ls).attack_speed == 40,
     );
@@ -897,7 +893,7 @@ fn incoming_heal_amp_stacks_diminishingly_with_health_restoration() {
     .build();
 
     // Wait for Holy Locket passive 10s charge generation.
-    s.wait_until(secs(12.0), "Holy Locket gains at least 1 charge", |s| {
+    s.wait_until(12.s(), "Holy Locket gains at least 1 charge", |s| {
         s.view(omni).item_charges("item_holy_locket") >= 1
     });
     s.hero(axe).set_pools(20, 100);
@@ -911,7 +907,7 @@ fn incoming_heal_amp_stacks_diminishingly_with_health_restoration() {
             s.hero(omni)
                 .cast_on(AbilityId::PURIFICATION, axe)
                 .until_cast();
-            s.advance(secs(1.0));
+            s.advance(1.s());
         })
         .heals()
         .on(axe)

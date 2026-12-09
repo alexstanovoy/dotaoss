@@ -1,7 +1,7 @@
 //! Ogre Magi (`npc_dota_hero_ogre_magi`) black-box causal E2E tests.
 
 use bota_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, StatusFlags, TalentSlot};
-use bota_testkit::{Seat, TestServer, arena_east, ms, secs};
+use bota_testkit::{DurationExt, Seat, TestServer, arena_east};
 
 use super::{arena, assert_no_dmg_by, draft_arena, fx, passive_arena};
 
@@ -164,7 +164,7 @@ fn ogre_magi_fire_shield_shard_friendly_only_absorb_and_retaliation() {
         .by_attack()
         .total();
     assert!(dmg_taken > 0 && dmg_taken < 25, "took {dmg_taken}");
-    s.wait_until(secs(2.0), "Fire Shield retaliation hits attacker", |s| {
+    s.wait_until(2.s(), "Fire Shield retaliation hits attacker", |s| {
         s.events_for(ogre)
             .since(mark)
             .damaged(foe)
@@ -200,7 +200,7 @@ fn ogre_magi_multicast_spells_break_reset_and_determinism() {
                     .refresh()
                     .cast_on(Ab::FIREBLAST, foe)
                     .until_cast();
-                s.advance(secs(2.0));
+                s.advance(2.s());
             })
             .damaged(foe)
             .by(Ab::FIREBLAST)
@@ -225,7 +225,7 @@ fn ogre_magi_multicast_spells_break_reset_and_determinism() {
             .cast_on(Ab::FIREBLAST, foe)
             .until_cast();
         s.hero(ogre).reset_hero();
-        assert_no_dmg_by(&mut s, foe, foe, Ab::FIREBLAST, |s| s.advance(secs(2.0)));
+        assert_no_dmg_by(&mut s, foe, foe, Ab::FIREBLAST, |s| s.advance(2.s()));
 
         (multi_hits, hp_after)
     };
@@ -281,7 +281,7 @@ fn ogre_magi_order_learn_multicast_scepter_cast_speed_and_item_multicast_single_
     let dagon_hits = s
         .measure(ogre, |s| {
             s.hero(ogre).use_item_on(ItemId::DAGON, foe).until_cast();
-            s.advance(secs(2.5));
+            s.advance(2.5.s());
         })
         .damaged(foe)
         .by(ItemId::DAGON)
@@ -302,9 +302,9 @@ fn fire_shield_ignores_creeps_and_spends_one_charge_on_sniper_headshot() {
     assert_eq!(s.view(ogre).effect_stacks(Ef::FIRE_SHIELD), Some(3));
 
     // Enemy lane creep attack must NOT spend a Fire Shield charge.
-    s.hero(sniper).disarm_self(secs(4.0));
+    s.hero(sniper).disarm_self(4.s());
     let _creeps = s.spawn_wave_creeps_at(ogre, true, arena_east(90));
-    s.wait_for_damage_on(ogre, ogre, secs(3.0));
+    s.wait_for_damage_on(ogre, ogre, 3.s());
     assert_eq!(s.view(ogre).effect_stacks(Ef::FIRE_SHIELD), Some(3));
 
     // Sniper attack + guaranteed Take Aim Headshot bonus damage spends only 1 charge (3 -> 2).
@@ -332,7 +332,7 @@ fn ogre_magi_fire_shield_multicast_skips_an_already_shielded_ogre() {
     s.hero(ogre)
         .cast_on(Ab::FIRE_SHIELD, ogre)
         .until_effect(ogre, Ef::FIRE_SHIELD);
-    s.advance(secs(2.0));
+    s.advance(2.s());
     s.hero(ogre).use_item("item_refresher").until_cast();
     s.hero(axe).at(arena_east(220));
     let t0 = s.game_time();
@@ -340,10 +340,10 @@ fn ogre_magi_fire_shield_multicast_skips_an_already_shielded_ogre() {
     s.hero(ogre)
         .cast_on(Ab::FIRE_SHIELD, axe)
         .until_effect(axe, Ef::FIRE_SHIELD);
-    s.advance(secs(0.8));
+    s.advance(0.8.s());
     let rem1 = s.view(ogre).effect_remaining(Ef::FIRE_SHIELD).unwrap();
     let elapsed = s.game_time() - t0;
-    assert!(rem1.abs_diff(rem0.saturating_sub(elapsed)) <= ms(40));
+    assert!(rem1.abs_diff(rem0.saturating_sub(elapsed)) <= 40.ms());
 }
 
 /// S09-13: Ogre Magi Bloodlust rejects invulnerable Cycloned allied heroes.
@@ -358,7 +358,7 @@ fn ogre_magi_bloodlust_rejects_invulnerable_hero() {
         .use_item_on(ItemId::CYCLONE, axe)
         .until_effect(axe, Ef::CYCLONE);
     let _ = s.hero(ogre).try_cast_on(Ab::BLOODLUST, axe);
-    s.advance(secs(1.0));
+    s.advance(1.s());
     s.expect_no_effect(axe, Ef::BLOODLUST);
 }
 

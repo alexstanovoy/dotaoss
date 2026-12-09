@@ -5,8 +5,8 @@ use bota_proto::{
     StatusFlags as Sf, TalentSlot, Team,
 };
 use bota_testkit::{
-    ARENA_WEST, Seat, SeatHandle, TestServer, arena_east, assert_duration_approx,
-    assert_fixed_near, ms, secs,
+    ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, assert_duration_approx,
+    assert_fixed_near,
 };
 
 use crate::{ad_duel, arena_facing, arena_passive, cast_dmg, dire, passive_vs_pudge, rad};
@@ -26,7 +26,7 @@ fn scarab_metabolism_ooc_regen_ms_combat_break_l25r_and_break() {
 
     // Enemy damage pauses Scarab Metabolism for 3.0s.
     s.hero(foe).use_item_on(ItemId::DAGON, nyx).until_hit();
-    s.advance(secs(0.1));
+    s.advance(0.1.s());
     s.expect_no_effect(nyx, Ef::NYX_SCARAB_METABOLISM);
     assert_fixed_near(
         hp_regen_active - s.view(nyx).hp_regen,
@@ -45,7 +45,7 @@ fn scarab_metabolism_ooc_regen_ms_combat_break_l25r_and_break() {
         .refresh_hero(true, true)
         .use_item_on(ItemId::DAGON, nyx)
         .until_hit();
-    s.advance(secs(0.1));
+    s.advance(0.1.s());
     s.expect_effect(nyx, Ef::NYX_SCARAB_METABOLISM);
     assert_fixed_near(
         s.view(nyx).hp_regen,
@@ -78,7 +78,7 @@ fn impale_linear_damage_stun_bkb_and_talents() {
     s.wait_status_end(foe, Sf::DEBUFF_IMMUNE);
     s.wait_effect_end(foe, Ef::NYX_IMPALE);
     s.hero(nyx).refresh_hero(true, true);
-    s.hero(foe).spell_immune(secs(0.8));
+    s.hero(foe).spell_immune(0.8.s());
     s.hero(nyx).cast_on(Ab::NYX_IMPALE, foe_pos).until_hit();
     s.expect_effect(foe, Ef::NYX_IMPALE);
     s.expect_no_status(foe, Sf::STUNNED);
@@ -97,8 +97,8 @@ fn mind_flare_max_mana_damage_burn_linkens_lotus_and_l15l_cooldown() {
     assert!(s.view(foe).mana < mp_before);
     assert_duration_approx(
         s.view(nyx).ability_cooldown_remaining(Ab::MIND_FLARE),
-        ms(4500),
-        ms(150),
+        4500.ms(),
+        150.ms(),
         "L15L reduces Mind Flare CD to 4.5s",
     );
 
@@ -148,7 +148,7 @@ fn spiked_carapace_negates_reflects_first_hit_per_hero_stuns_and_keeps_vendetta(
     s.wait_status_end(foe, Sf::STUNNED);
     s.hero(nyx).refresh_hero(true, true);
     s.hero(foe).refresh_hero(true, true);
-    s.set_status_resist(foe, 8500, secs(10.0));
+    s.set_status_resist(foe, 8500, 10.s());
     s.hero(nyx).cast(Ab::SPIKED_CARAPACE).until_cast();
     s.hero(foe).cast_on(Ab::BRAIN_SAP, nyx).until_cast();
     s.wait_status_end(foe, Sf::STUNNED);
@@ -188,8 +188,8 @@ fn burrow_scepter_unburrow_invis_dmg_red_range_cdr_carapace_aoe_and_teardown() {
     s.hero(nyx).cast_on(Ab::NYX_IMPALE, foe_pos).until_cast();
     assert_duration_approx(
         s.view(nyx).ability_cooldown_remaining(Ab::NYX_IMPALE),
-        ms(8250),
-        ms(150),
+        8250.ms(),
+        150.ms(),
         "Burrow 25% CDR cuts 11s Impale CD to 8.25s",
     );
     s.wait_status_end(foe, Sf::STUNNED);
@@ -221,7 +221,7 @@ fn vendetta_invis_pure_damage_break_shard_free_pathing_and_cast_break() {
         .shard(),
         Seat::dire(HeroId::PUDGE).east(450),
     ]);
-    s.hero(foe).disarm_self(secs(20.0));
+    s.hero(foe).disarm_self(20.s());
 
     s.hero(nyx).cast(Ab::VENDETTA).until_cast();
     s.expect_effect(nyx, Ef::NYX_VENDETTA);
@@ -313,7 +313,7 @@ fn spiked_carapace_preserves_barrier_and_reflects() {
     // Enemy lane creep attack does NOT trigger Carapace stun and DOES consume barrier.
     let creep = s.spawn_demo_melee_creep(foe, Team::Dire, arena_east(70));
     s.unit(creep).attack(nyx);
-    s.wait_until(secs(2.0), "creep attack consumes barrier", |s| {
+    s.wait_until(2.s(), "creep attack consumes barrier", |s| {
         s.view(nyx).barrier_of_kind(BarrierKind::All) < barrier0
     });
     s.expect_no_status(creep, Sf::STUNNED);
@@ -327,7 +327,7 @@ fn casting_dagon_ends_vendetta_and_its_breaking_attack() {
             .item(ItemId::DAGON),
         Seat::dire(HeroId::PUDGE).east(450),
     ]);
-    s.hero(foe).disarm_self(secs(15.0));
+    s.hero(foe).disarm_self(15.s());
 
     s.hero(nyx).cast(Ab::VENDETTA).until_cast();
     s.expect_effect(nyx, Ef::NYX_VENDETTA);
@@ -357,7 +357,7 @@ fn vendetta_reduces_only_the_breaking_swing_attack_point() {
             rad(HeroId::NYX_ASSASSIN, 18, &[(Ab::VENDETTA, 3)]),
             Seat::dire(HeroId::PUDGE).east(450),
         ]);
-        s.hero(foe).disarm_self(secs(15.0));
+        s.hero(foe).disarm_self(15.s());
         if empowered {
             s.hero(nyx).cast(Ab::VENDETTA).until_cast();
             s.expect_effect(nyx, Ef::NYX_VENDETTA);
@@ -379,7 +379,7 @@ fn vendetta_ranged_ad_procs_on_impact_not_launch() {
         500,
         false,
     );
-    s.hero(foe).disarm_self(secs(15.0));
+    s.hero(foe).disarm_self(15.s());
     s.hero(sniper).cast(Ab::VENDETTA).until_cast();
     s.expect_effect(sniper, Ef::NYX_VENDETTA);
 
@@ -405,7 +405,7 @@ fn nyx_scarab_burrow_l25_stays_3x_regen() {
     s.hero(nyx).scepter().cast(Ab::BURROW).until_cast();
     let regen_burrow = s.view(nyx).hp_regen;
     s.hero(nyx).talent(TalentSlot(7));
-    s.advance(secs(0.1));
+    s.advance(0.1.s());
     assert_eq!(s.view(nyx).hp_regen, regen_burrow);
 }
 
@@ -444,7 +444,7 @@ fn nyx_shard_vendetta_is_not_hasted_under_slow() {
             .item(ItemId::GEM_OF_TRUE_SIGHT),
     ])
     .build();
-    s.hero(lion).root_self(secs(10.0)).disarm_self(secs(10.0));
+    s.hero(lion).root_self(10.s()).disarm_self(10.s());
     s.hero(nyx).cast(Ab::VENDETTA).until_cast();
     s.expect_effect(nyx, Ef::NYX_VENDETTA_FAST);
     s.hero(lion).cast_on(Ab::HEX, nyx).until_cast();
@@ -467,5 +467,5 @@ fn nyx_burrow_applies_cast_range_and_cdr_to_items() {
 
     s.hero(nyx).cast(Ab::BURROW).until_cast();
     s.hero(nyx).use_item_on(ItemId::DAGON, axe).until_cast();
-    assert!(s.view(nyx).item_cooldown(ItemId::DAGON) < secs(23.0));
+    assert!(s.view(nyx).item_cooldown(ItemId::DAGON) < 23.s());
 }

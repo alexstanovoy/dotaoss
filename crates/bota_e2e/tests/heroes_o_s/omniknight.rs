@@ -3,7 +3,7 @@
 use bota_proto::{
     AbilityId as Ab, DamageKind, EffectId as Ef, HeroId, ItemId, StatusFlags, TalentSlot,
 };
-use bota_testkit::{Seat, TestServer, arena_east, assert_duration_approx, ms, secs};
+use bota_testkit::{DurationExt, Seat, TestServer, arena_east, assert_duration_approx};
 
 use super::{arena, assert_no_dmg_by, draft_arena, passive_arena};
 
@@ -27,7 +27,7 @@ fn self_heal_with_and_without_locket(hero: HeroId, ability: Ab, shard: bool) -> 
         let (mut s, [caster, _]) = arena([spec, pudge(1500)]);
         let mark = s.checkpoint();
         s.hero(caster).cast_on(ability, caster).until_cast();
-        s.wait_until(secs(1.5), "self-heal lands", |s| {
+        s.wait_until(1.5.s(), "self-heal lands", |s| {
             s.healed_on(caster, caster, mark) > 0
         });
         s.healed_on(caster, caster, mark)
@@ -77,8 +77,8 @@ fn purification_friendly_only_bkb_pure_damage_shard_recast_and_talents() {
     s.hero(omni).cast_on(Ab::PURIFICATION, omni).until_cast();
     assert_duration_approx(
         s.view(omni).ability_cooldown_remaining(Ab::PURIFICATION),
-        secs(12.0),
-        ms(100),
+        12.s(),
+        100.ms(),
         "base L4 Purification cooldown",
     );
     s.hero(omni)
@@ -88,7 +88,7 @@ fn purification_friendly_only_bkb_pure_damage_shard_recast_and_talents() {
 
     // Wait out first Shard recast before measuring talented cast + recast.
     let m0 = s.checkpoint();
-    s.wait_until(secs(3.5), "first Shard Purification recast", |s| {
+    s.wait_until(3.5.s(), "first Shard Purification recast", |s| {
         s.events_for(omni)
             .since(m0)
             .damaged(foe)
@@ -111,15 +111,15 @@ fn purification_friendly_only_bkb_pure_damage_shard_recast_and_talents() {
         .total();
     assert_duration_approx(
         s.view(omni).ability_cooldown_remaining(Ab::PURIFICATION),
-        secs(9.0),
-        ms(100),
+        9.s(),
+        100.ms(),
         "L20L Purification cooldown",
     );
     assert!(s.view(omni).hp - self_hp0 >= 450 && pure_dmg >= 450);
 
     // Shard recast fires after 3.0s at 65% effectiveness (~299 Pure damage).
     let m1 = s.checkpoint();
-    s.wait_until(secs(3.5), "Shard Purification recast hits foe", |s| {
+    s.wait_until(3.5.s(), "Shard Purification recast hits foe", |s| {
         s.events_for(omni)
             .since(m1)
             .damaged(foe)
@@ -150,9 +150,9 @@ fn repel_friendly_only_no_basic_dispel_debuff_immunity_and_l10r_range() {
         .expect_any_rejected();
 
     // L10R talent adds +200 cast range (700 -> 900).
-    s.hero(omni).root_self(secs(10.0));
+    s.hero(omni).root_self(10.s());
     let _ = s.hero(omni).cast_on(Ab::REPEL, ally);
-    s.advance(ms(500));
+    s.advance(500.ms());
     s.expect_no_effect(ally, Ef::OMNIKNIGHT_MARTYR);
     s.hero(omni)
         .stop()
@@ -202,8 +202,8 @@ fn hammer_of_purity_pure_damage_slow_heal_break_and_talents() {
     assert_duration_approx(
         s.view(omni)
             .ability_cooldown_remaining(Ab::HAMMER_OF_PURITY),
-        secs(3.5),
-        ms(150),
+        3.5.s(),
+        150.ms(),
         "L15R Hammer of Purity cooldown (4.0s -> 3.5s)",
     );
     s.expect_effect(foe, Ef::HAMMER_OF_PURITY_SLOW);
@@ -226,7 +226,7 @@ fn hammer_of_purity_pure_damage_slow_heal_break_and_talents() {
     s.apply_pure_break(omni);
     assert_no_dmg_by(&mut s, omni, foe, Ab::HAMMER_OF_PURITY, |s| {
         let _ = s.hero(omni).try_cast_on(Ab::HAMMER_OF_PURITY, foe);
-        s.advance(secs(0.8));
+        s.advance(0.8.s());
     });
     assert!(s.view(omni).ability_ready(Ab::HAMMER_OF_PURITY));
 
@@ -270,8 +270,8 @@ fn guardian_angel_physical_immunity_in_world_scepter_global_and_l15l_cooldown() 
     s.hero(omni).cast(Ab::GUARDIAN_ANGEL).until_cast();
     assert_duration_approx(
         s.view(omni).ability_cooldown_remaining(Ab::GUARDIAN_ANGEL),
-        secs(80.0),
-        ms(150),
+        80.s(),
+        150.ms(),
         "L3 Guardian Angel base cooldown",
     );
     s.expect_effect(omni, Ef::GUARDIAN_ANGEL);
@@ -294,8 +294,8 @@ fn guardian_angel_physical_immunity_in_world_scepter_global_and_l15l_cooldown() 
     s.hero(omni).cast(Ab::GUARDIAN_ANGEL).until_cast();
     assert_duration_approx(
         s.view(omni).ability_cooldown_remaining(Ab::GUARDIAN_ANGEL),
-        secs(60.0),
-        ms(150),
+        60.s(),
+        150.ms(),
         "L15L Guardian Angel cooldown",
     );
     s.wait_effect(far_ally, Ef::GUARDIAN_ANGEL);
@@ -320,7 +320,7 @@ fn resetting_omniknight_clears_pending_shard_purification() {
     ]);
     s.hero(omni).cast_on(Ab::PURIFICATION, omni).until_cast();
     s.hero(omni).reset_hero();
-    assert_no_dmg_by(&mut s, foe, foe, Ab::PURIFICATION, |s| s.advance(secs(4.0)));
+    assert_no_dmg_by(&mut s, foe, foe, Ab::PURIFICATION, |s| s.advance(4.s()));
 }
 
 #[test]
@@ -345,7 +345,7 @@ fn hammer_of_purity_misses_on_evasion() {
     s.hero(wr).cast(Ab::WINDRUN).until_cast();
     assert_no_dmg_by(&mut s, omni, wr, Ab::HAMMER_OF_PURITY, |s| {
         let _ = s.hero(omni).cast_on(Ab::HAMMER_OF_PURITY, wr);
-        s.advance(secs(1.0));
+        s.advance(1.s());
     });
     s.expect_no_effect(wr, Ef::HAMMER_OF_PURITY_SLOW);
     s.expect_no_effect(omni, Ef::HAMMER_OF_PURITY_HEAL);

@@ -9,8 +9,8 @@ use bota_proto::{
     StatusFlags, Team, UnitKind,
 };
 use bota_testkit::{
-    ARENA_EAST, ARENA_WEST, Seat, SeatHandle, SeatSpec, TestServer, UnitHandle, arena_east,
-    assert_duration_approx, assert_fixed_near, dist_units, east, ms, offset, secs,
+    ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, SeatSpec, TestServer, UnitHandle,
+    arena_east, assert_duration_approx, assert_fixed_near, dist_units, east, offset,
 };
 
 use super::support::{ab_hits, cast_on_hits, duel, fx, pduel, vs_pudge, wait_ab_hits};
@@ -54,7 +54,7 @@ fn crystal_nova_damage_slow_flying_vision_dispel_and_talents() {
 
     // Flying vision persists when CM moves 2500u away; basic dispel removes slow.
     s.hero(c).at(arena_east(-2500)).hold();
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert!(s.view_of(c).seat_hero(foe).is_some());
     s.hero(c).at(ARENA_WEST).hold();
     s.activate_lotus(foe);
@@ -69,8 +69,8 @@ fn crystal_nova_damage_slow_flying_vision_dispel_and_talents() {
     assert_eq!(cast_on_hits(&mut s, c, Ab::CRYSTAL_NOVA, fpos, foe), [409]);
     assert_duration_approx(
         s.view(c).ability_cooldown_remaining(Ab::CRYSTAL_NOVA),
-        secs(3.5),
-        secs(0.15),
+        3.5.s(),
+        0.15.s(),
         "L15L CD",
     );
 }
@@ -94,7 +94,7 @@ fn frostbite_root_disarm_true_sight_dot_creep_4x_and_talents() {
     s.expect_effect(foe, Ef::FROSTBITE);
     assert!(s.view(foe).is_rooted() && s.view(foe).is_disarmed());
     s.hero(foe).use_item(ItemId::SHADOW_BLADE);
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
     assert!(s.view_of(c).seat_hero(foe).is_some());
     s.all_vision(true);
 
@@ -109,7 +109,7 @@ fn frostbite_root_disarm_true_sight_dot_creep_4x_and_talents() {
         .refresh_hero(true, true)
         .cast_on(Ab::FROSTBITE, creep)
         .until_cast();
-    s.advance(secs(0.35));
+    s.advance(0.35.s());
     assert_eq!(ab_hits(&s, c, mc, creep, Ab::FROSTBITE)[0], 100);
 
     // Linken's Sphere blocks Frostbite.
@@ -144,8 +144,8 @@ fn frostbite_root_disarm_true_sight_dot_creep_4x_and_talents() {
     assert_eq!(s.view(c).pos, ARENA_WEST);
     assert_duration_approx(
         s.view(foe).effect_duration(Ef::FROSTBITE).unwrap(),
-        secs(4.0),
-        secs(0.15),
+        4.s(),
+        0.15.s(),
         "L25R 4s",
     );
 }
@@ -171,7 +171,7 @@ fn arcane_aura_global_proximity_self_amp_death_and_break() {
     assert!(ng > fg * fx(2) && s.view(c).mana_regen > c0 + ng);
 
     s.apply_silver_edge_break(c);
-    s.advance(ms(150));
+    s.advance(150.ms());
     assert_eq!((s.view(far).mana_regen, s.view(c).mana_regen), (f0, c0));
     s.wait_status_end(c, StatusFlags::BROKEN);
     s.wait_effect(near, Ef::BRILLIANCE_AURA_EFFECT);
@@ -182,7 +182,7 @@ fn arcane_aura_global_proximity_self_amp_death_and_break() {
     assert_eq!(s.view(near).mana_regen, n0);
 
     let (mut s2, [sven, _]) = duel(HeroId::SVEN, HeroId::PUDGE, 400, 1, &[]);
-    s2.advance(ms(200));
+    s2.advance(200.ms());
     s2.expect_no_effect(sven, Ef::BRILLIANCE_AURA_EFFECT);
 }
 
@@ -202,7 +202,7 @@ fn glacial_guard_innate_barrier_scaling_soak_dispel_break_and_l20_talent() {
             .cast_on(Ab::FORTUNES_END, c)
             .until_cast()
             .stop();
-        s.wait_until(secs(1.5), "barrier dispelled", |s| {
+        s.wait_until(1.5.s(), "barrier dispelled", |s| {
             s.view(c).barrier_remaining(Ef::CRYSTAL_NOVA_BARRIER) == 0
         });
     };
@@ -213,7 +213,7 @@ fn glacial_guard_innate_barrier_scaling_soak_dispel_break_and_l20_talent() {
     assert_eq!(s.view(c).barrier_remaining(Ef::CRYSTAL_NOVA_BARRIER), 87);
     let hp0 = s.view(c).hp;
     s.hero(oracle).attack(c);
-    s.wait_until(secs(2.0), "barrier absorbs attack", |s| {
+    s.wait_until(2.s(), "barrier absorbs attack", |s| {
         s.view(c).barrier_remaining(Ef::CRYSTAL_NOVA_BARRIER) < 87
     });
     s.hero(oracle).hold();
@@ -255,18 +255,18 @@ fn freezing_field_channel_slow_explosions_scepter_mobile_frostbite_and_stop_bar(
 
     let m1 = s.checkpoint();
     s.hero(c).cast(Ab::FREEZING_FIELD).until_cast();
-    s.advance(secs(1.5));
+    s.advance(1.5.s());
     assert!(s.view(c).is_channeling());
     s.expect_effect(foe, Ef::FREEZING_FIELD_SLOW);
     s.hero(c).stop();
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert!(!s.view(c).is_channeling());
 
     s.hero(c)
         .refresh_hero(true, true)
         .cast(Ab::FREEZING_FIELD)
         .until_cast();
-    wait_ab_hits(&mut s, c, m1, foe, Ab::FREEZING_FIELD, secs(4.0));
+    wait_ab_hits(&mut s, c, m1, foe, Ab::FREEZING_FIELD, 4.s());
     s.hero(c).stop();
 
     // Scepter: mobile (-75% MS), swaps FREEZING_FIELD_STOP onto bar, applies Frostbite after 2.0s.
@@ -284,7 +284,7 @@ fn freezing_field_channel_slow_explosions_scepter_mobile_frostbite_and_stop_bar(
     );
 
     s.hero(c).move_to(offset(c0, 0, 300));
-    s.advance(secs(1.6));
+    s.advance(1.6.s());
     s.expect_no_effect(foe, Ef::FROSTBITE);
     s.wait_effect(foe, Ef::FROSTBITE);
     assert_ne!(s.view(c).pos, c0);
@@ -301,8 +301,8 @@ fn freezing_field_channel_slow_explosions_scepter_mobile_frostbite_and_stop_bar(
         .cast(Ab::FREEZING_FIELD)
         .until_cast();
     assert!(s.view(c).ability(Ab::FREEZING_FIELD_STOP).visible);
-    s.hero(foe).stun(c, secs(1.0));
-    s.advance(ms(150));
+    s.hero(foe).stun(c, 1.s());
+    s.advance(150.ms());
     assert!(s.view(c).try_ability(Ab::FREEZING_FIELD_STOP).is_none());
 }
 
@@ -332,7 +332,7 @@ fn crystal_clone_slide_during_channel_shatter_expiry_and_item_refusals() {
     s.hero(c)
         .cast_on(Ab::CRYSTAL_CLONE, offset(start, 0, 500))
         .until_cast();
-    s.advance(secs(0.5));
+    s.advance(0.5.s());
     assert!(s.view(c).is_channeling() && (dist_units(s.view(c).pos, start) - 275).abs() <= 15);
     s.hero(c).stop();
 
@@ -359,7 +359,7 @@ fn crystal_clone_slide_during_channel_shatter_expiry_and_item_refusals() {
     let g0 = s.player(foe).gold();
     for it in items {
         s.hero(foe).use_item_on(it, fid);
-        s.advance(secs(0.3));
+        s.advance(0.3.s());
     }
     assert!(
         s.try_unit_view(clone).is_some()
@@ -381,7 +381,7 @@ fn crystal_clone_slide_during_channel_shatter_expiry_and_item_refusals() {
     let clone2 = find_clone(&s, c).expect("2nd clone");
     let p2 = s.unit_view(clone2).pos;
     s.hero(foe).at(east(p2, 200)).hold();
-    s.wait_until(secs(5.5), "clone expires and Frostbites", |s| {
+    s.wait_until(5.5.s(), "clone expires and Frostbites", |s| {
         s.try_unit_view(clone2).is_none() && s.view(foe).has_effect(Ef::FROSTBITE)
     });
 }
@@ -424,7 +424,7 @@ fn drafted_scepter_freezing_field_requires_learned_frostbite_and_edda_nova() {
             s.hero(sven).learn(Ab::FROSTBITE, rank);
         }
         s.hero(sven).cast(Ab::FREEZING_FIELD).until_cast();
-        s.advance(secs(2.4));
+        s.advance(2.4.s());
         s.expect_effect(foe, Ef::FREEZING_FIELD_SLOW);
         assert_eq!(s.view(foe).has_effect(Ef::FROSTBITE), rank > 0);
     }
@@ -445,13 +445,13 @@ fn crystal_clone_does_not_apply_unlearned_frostbite_when_enemy_destroys_it() {
     s.hero(c).shard();
     s.hero(lina)
         .item(ItemId::DAGON_2)
-        .root_self(secs(10.0))
-        .disarm_self(secs(10.0));
+        .root_self(10.s())
+        .disarm_self(10.s());
     assert_eq!(s.view(c).ability_level(Ab::FROSTBITE), Some(0));
     s.hero(c)
         .cast_on(Ab::CRYSTAL_CLONE, arena_east(-240))
         .until_cast();
-    s.advance(ms(500));
+    s.advance(500.ms());
     let cid = s
         .view_of(lina)
         .units()
@@ -459,7 +459,7 @@ fn crystal_clone_does_not_apply_unlearned_frostbite_when_enemy_destroys_it() {
         .unwrap()
         .id;
     s.hero(lina).use_item_on(ItemId::DAGON_2, cid).until_cast();
-    s.advance(ms(350));
+    s.advance(350.ms());
     assert!(s.view_of(lina).unit(cid).is_none_or(|u| u.hp == 0));
     s.expect_no_effect(lina, Ef::FROSTBITE);
 }
@@ -471,21 +471,21 @@ fn crystal_maiden_glacial_guard_barriers_keep_independent_eight_second_durations
         .max_abilities()
         .cast_on(Ab::FROSTBITE, axe)
         .until_cast();
-    s.advance(secs(0.5));
+    s.advance(0.5.s());
     let b1 = s.view(c).barrier_remaining(Ef::CRYSTAL_NOVA_BARRIER);
     assert!(b1 > 0);
 
-    s.advance(secs(5.0));
+    s.advance(5.s());
     let apos = s.view(axe).pos;
     s.hero(c).cast_on(Ab::CRYSTAL_NOVA, apos).until_cast();
-    s.advance(secs(0.5));
+    s.advance(0.5.s());
     let b2 = s
         .view(c)
         .barrier_remaining(Ef::CRYSTAL_NOVA_BARRIER)
         .saturating_sub(b1);
     assert!(b2 > 0);
 
-    s.advance(secs(3.5));
+    s.advance(3.5.s());
     assert_eq!(s.view(c).barrier_remaining(Ef::CRYSTAL_NOVA_BARRIER), b2);
 }
 
@@ -501,7 +501,7 @@ fn crystal_maiden_arcane_aura_grants_mana_regen_to_allied_lane_creeps() {
     );
     let mr0 = s.unit_view(ranged).mana_regen;
     s.hero(c).level(11).max_abilities();
-    s.wait_until(secs(2.0), "creep mana regen", |s| {
+    s.wait_until(2.s(), "creep mana regen", |s| {
         s.unit_view(ranged).mana_regen > mr0
     });
     let close = [12, 18, 24, 30].map(|n| Fixed::from_ratio(n, 10));
@@ -533,7 +533,7 @@ fn crystal_maiden_scepter_freezing_field_frostbites_enemy_only_once() {
         .cast(Ab::FREEZING_FIELD)
         .until_cast();
     let (apps, prev) = (Cell::new(0u32), Cell::new(None::<Duration>));
-    let (stop, mut next_heal) = (s.game_time() + secs(6.0), s.game_time() + secs(1.0));
+    let (stop, mut next_heal) = (s.game_time() + 6.s(), s.game_time() + 1.s());
     while s.game_time() < stop {
         let seg = next_heal.min(stop);
         let _ = s.observe_until(
@@ -541,7 +541,7 @@ fn crystal_maiden_scepter_freezing_field_frostbites_enemy_only_once() {
             |s| {
                 match s.view(axe).effect_remaining(Ef::FROSTBITE) {
                     Some(rem) => {
-                        if prev.get().is_none_or(|p| rem > p + ms(300)) {
+                        if prev.get().is_none_or(|p| rem > p + 300.ms()) {
                             apps.set(apps.get() + 1);
                         }
                         prev.set(Some(rem));
@@ -553,7 +553,7 @@ fn crystal_maiden_scepter_freezing_field_frostbites_enemy_only_once() {
             |s| s.game_time() >= seg,
         );
         s.hero(axe).set_pools(100, 100);
-        next_heal += secs(1.0);
+        next_heal += 1.s();
     }
     assert_eq!(apps.get(), 1);
 }

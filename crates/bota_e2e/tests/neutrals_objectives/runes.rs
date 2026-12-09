@@ -9,7 +9,7 @@ use bota_proto::{
     HeroId, Inflictor, ItemId, MapId, ModifierSpec, ObjectiveSet, Order, RejectReason, RulePreset,
     RuneKind, RuneSet, RuneView, StatusFlags, Target, Team, UnitKind, Vec2,
 };
-use bota_testkit::{ARENA_EAST, ARENA_WEST, Seat, SeatHandle, SeatSpec, TestServer, ms, secs};
+use bota_testkit::{ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, SeatSpec, TestServer};
 
 use super::pt;
 
@@ -68,9 +68,7 @@ fn full_runes(s: &TestServer) -> Vec<RuneView> {
 }
 
 fn wait_no_runes(s: &mut TestServer, limit: f64, msg: &str) {
-    s.wait_until(secs(limit), msg, |s| {
-        s.full_view().as_view().runes.is_empty()
-    });
+    s.wait_until(limit.s(), msg, |s| s.full_view().as_view().runes.is_empty());
 }
 
 fn cross_minute(s: &mut TestServer, minute: u32) -> Vec<(RuneKind, Vec2)> {
@@ -79,7 +77,7 @@ fn cross_minute(s: &mut TestServer, minute: u32) -> Vec<(RuneKind, Vec2)> {
         s.start_game();
     } else {
         s.set_game_time(minute * 60 - 1);
-        s.wait_for_game_clock((minute * 60) as i32, secs(3.0));
+        s.wait_for_game_clock((minute * 60) as i32, 3.s());
     }
     s.spectator()
         .recent_events()
@@ -107,7 +105,7 @@ fn setup_and_take_rune(kind: RuneKind) -> (TestServer, [SeatHandle; 2]) {
     let rune_id = s.view_of(rad).rune_of_kind(kind).expect("rune visible").id;
     let mark = s.checkpoint();
     s.hero(rad).take(Target::Unit(rune_id));
-    s.wait_until(secs(2.0), "rune activated", |s| {
+    s.wait_until(2.s(), "rune activated", |s| {
         s.events_for(rad).since(mark).all().any(|e| {
             matches!(e.kind, EventKind::RuneActivated { kind: got, bottled: false, .. } if got == kind)
         })
@@ -120,11 +118,11 @@ fn plant_sentry_and_obs(s: &mut TestServer, seat: SeatHandle, at: Vec2) {
     s.hero(seat)
         .item("item_ward_sentry")
         .use_item_on("item_ward_sentry", at + pt(80, 0))
-        .until_cast_within(secs(2.0));
+        .until_cast_within(2.s());
     s.hero(seat)
         .item("item_ward_observer")
         .use_item_on("item_ward_observer", at + pt(100, 0))
-        .until_cast_within(secs(2.0));
+        .until_cast_within(2.s());
 }
 
 fn dire_unit_pos(s: &TestServer, viewer: SeatHandle, kind: UnitKind) -> Vec2 {
@@ -241,7 +239,7 @@ fn rune_denial_audience_follows_the_spot_and_always_tells_the_attacker() {
                 s.time_of_day(true);
             }
             s.spawn_rune(RuneKind::Haste, at);
-            s.advance(ms(100));
+            s.advance(100.ms());
 
             assert_eq!(!s.view_of(watcher).as_view().runes.is_empty(), spot_seen);
             assert_eq!(s.entity_of(watcher, attacker).is_some(), attacker_seen);
@@ -292,7 +290,7 @@ fn rune_denial_audience_follows_the_spot_and_always_tells_the_attacker() {
 #[test]
 fn the_horn_brings_a_bounty_rune_to_each_of_the_four_spots() {
     let (mut s, _) = rune_duel();
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert!(full_runes(&s).is_empty());
 
     let mut got = cross_minute(&mut s, 0);
@@ -315,7 +313,7 @@ fn water_comes_at_two_and_four_minutes_to_both_river_spots_and_goes_with_the_nex
     let river = [spots()[RIVER_TOP], spots()[RIVER_BOT]];
     for minute in [2, 4] {
         s.set_game_time(minute * 60 - 2);
-        s.advance(ms(500));
+        s.advance(500.ms());
         assert!(
             full_runes(&s)
                 .iter()
@@ -349,7 +347,7 @@ fn the_first_water_spawn_replaces_opening_river_bounties_and_keeps_jungle_bounti
     assert_eq!(opening.len(), 4);
 
     s.set_game_time(118);
-    s.advance(ms(500));
+    s.advance(500.ms());
     assert_eq!(full_runes(&s), opening);
 
     cross_minute(&mut s, 2);
@@ -412,7 +410,7 @@ fn a_power_rune_comes_every_two_minutes_from_six_to_a_river_spot_and_never_repea
     let (mut s, _) = rune_duel();
     let river = [spots()[RIVER_TOP], spots()[RIVER_BOT]];
     s.set_game_time(5 * 60 + 55);
-    s.advance(secs(2.0));
+    s.advance(2.s());
     assert!(full_runes(&s).iter().all(|r| !r.kind.is_power()));
 
     let mut kinds = Vec::new();
@@ -539,7 +537,7 @@ fn a_hero_standing_on_a_rune_takes_nothing_unasked() {
     let spot = spots()[RIVER_TOP];
     s.spawn_rune(RuneKind::Haste, spot);
     s.hero(rad).at(spot);
-    let ev = s.measure(rad, |s| s.advance(secs(5.0)));
+    let ev = s.measure(rad, |s| s.advance(5.s()));
     assert!(
         !ev.all()
             .any(|e| matches!(e.kind, EventKind::RuneActivated { .. }))
@@ -555,7 +553,7 @@ fn an_ordered_hero_takes_a_rune_from_within_150_units_and_a_courier_never_does()
     s.spawn_rune(RuneKind::Haste, spot);
     let courier = s.courier(rad).unwrap();
     s.unit(courier).at(spot);
-    s.advance(ms(200));
+    s.advance(200.ms());
     assert_eq!(full_runes(&s).len(), 1);
 
     let rune_id = s.view_of(rad).rune_of_kind(RuneKind::Haste).unwrap().id;
@@ -578,13 +576,13 @@ fn an_order_to_take_a_rune_walks_the_hero_to_it() {
     let spot = spots()[RIVER_TOP];
     s.spawn_rune(RuneKind::Arcane, spot);
     s.hero(rad).at(spot + pt(-600, 0));
-    s.advance(ms(100));
+    s.advance(100.ms());
     let rune_id = s.view_of(rad).rune_of_kind(RuneKind::Arcane).unwrap().id;
     let start = s.game_time();
     s.hero(rad).take(Target::Unit(rune_id));
     wait_no_runes(&mut s, 6.0, "hero walks to Arcane rune");
     s.expect_effect(rad, EffectId::RUNE_ARCANE);
-    assert!(s.game_time() - start > ms(700));
+    assert!(s.game_time() - start > 700.ms());
 }
 
 #[test]
@@ -595,7 +593,7 @@ fn only_a_hero_may_be_ordered_to_take_a_rune() {
     let courier = s.courier(rad).unwrap();
     s.unit(courier).at(spot);
     s.hero(dire).at(spot);
-    s.advance(ms(100));
+    s.advance(100.ms());
     let rune_id = s.view_of(rad).rune_of_kind(RuneKind::Arcane).unwrap().id;
     s.unit(courier)
         .try_order(Order::Take {
@@ -610,7 +608,7 @@ fn an_attack_order_destroys_a_rune_for_neither_a_last_hit_nor_a_deny() {
     let spot = spots()[RIVER_TOP];
     s.spawn_rune(RuneKind::Haste, spot);
     s.hero(rad).at(spot + pt(-500, 0));
-    s.advance(ms(100));
+    s.advance(100.ms());
     let rune_id = s.view_of(rad).rune_of_kind(RuneKind::Haste).unwrap().id;
     let ev = s.measure(rad, |s| {
         s.hero(rad).attack(Target::Unit(rune_id));
@@ -633,14 +631,14 @@ fn a_fogged_rune_is_not_told_to_the_side_that_cannot_see_it() {
     let (mut s, [rad, dire]) = rune_duel();
     let spot = spots()[RIVER_TOP];
     s.spawn_rune(RuneKind::Shield, spot);
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert!(
         s.view_of(rad).as_view().runes.is_empty() && s.view_of(dire).as_view().runes.is_empty()
     );
     assert_eq!(full_runes(&s).len(), 1);
 
     s.hero(dire).at(spot + pt(700, 0));
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert_eq!(s.view_of(dire).as_view().runes.len(), 1);
     assert!(s.view_of(rad).as_view().runes.is_empty());
 }
@@ -692,7 +690,7 @@ fn a_bounty_rune_pays_every_hero_of_the_side_that_takes_it_and_nobody_else() {
             gold_income: 20_000,
             ..ModifierSpec::NOMINAL
         },
-        secs(30.0),
+        30.s(),
     );
 
     let g0 = [
@@ -720,7 +718,7 @@ fn a_bounty_rune_pays_every_hero_of_the_side_that_takes_it_and_nobody_else() {
         .unwrap()
         .id;
     s.hero(r0).take(Target::Unit(rune_id));
-    s.wait_until(secs(1.0), "8:00 bounty taken", |s| {
+    s.wait_until(1.s(), "8:00 bounty taken", |s| {
         !s.view_of(r0)
             .as_view()
             .runes
@@ -760,11 +758,11 @@ fn a_haste_rune_sets_the_speed_to_550_for_22_seconds_and_nothing_slows_below_it(
         .item("item_diffusal_blade");
     s.hero(dire)
         .use_item_on("item_diffusal_blade", rad)
-        .until_cast_within(secs(2.0));
-    s.advance(ms(100));
+        .until_cast_within(2.s());
+    s.advance(100.ms());
     assert_eq!(s.view(rad).move_speed.to_int(), 550);
     s.hero(dire).at(spots()[DIRE_JUNGLE]);
-    s.wait_for_effect_end(rad, EffectId::RUNE_HASTE, secs(23.0));
+    s.wait_for_effect_end(rad, EffectId::RUNE_HASTE, 23.s());
     assert_eq!(s.view(rad).move_speed.to_int(), 305);
 }
 
@@ -784,7 +782,7 @@ fn an_amplify_damage_rune_adds_eighty_percent_of_base_damage_and_fifteen_percent
         .measure(rad, |s| {
             s.hero(rad)
                 .cast(AbilityId::RAZE_NEAR)
-                .until_cast_within(secs(2.0));
+                .until_cast_within(2.s());
         })
         .damaged(dire)
         .total();
@@ -793,20 +791,20 @@ fn an_amplify_damage_rune_adds_eighty_percent_of_base_damage_and_fifteen_percent
     s.hero(rad).refresh_hero(true, true);
     s.hero(dire).refresh_hero(true, true).clear_modifiers(dire);
     take_spawned_rune(&mut s, rad, RuneKind::AmplifyDamage, spot);
-    s.wait_for_effect(rad, EffectId::RUNE_AMPLIFY_DAMAGE, secs(1.0));
+    s.wait_for_effect(rad, EffectId::RUNE_AMPLIFY_DAMAGE, 1.s());
     assert!((s.view(rad).attack_damage - (base_dmg + base_dmg * 80 / 100)).abs() <= 1);
 
     let amped = s
         .measure(rad, |s| {
             s.hero(rad)
                 .cast(AbilityId::RAZE_NEAR)
-                .until_cast_within(secs(2.0));
+                .until_cast_within(2.s());
         })
         .damaged(dire)
         .total();
     assert!(amped > base_spell + base_spell * 12 / 100);
 
-    s.wait_for_effect_end(rad, EffectId::RUNE_AMPLIFY_DAMAGE, secs(46.0));
+    s.wait_for_effect_end(rad, EffectId::RUNE_AMPLIFY_DAMAGE, 46.s());
     assert_eq!(s.view(rad).attack_damage, base_dmg);
 }
 
@@ -819,7 +817,7 @@ fn an_arcane_rune_cuts_cooldowns_a_quarter_and_mana_costs_thirty_percent() {
     assert_eq!(base_cost, 75);
 
     take_spawned_rune(&mut s, rad, RuneKind::Arcane, spot);
-    s.wait_for_effect(rad, EffectId::RUNE_ARCANE, secs(1.0));
+    s.wait_for_effect(rad, EffectId::RUNE_ARCANE, 1.s());
     assert_eq!(
         s.view(rad).ability(AbilityId::RAZE_NEAR).mana_cost,
         Some(52)
@@ -827,13 +825,13 @@ fn an_arcane_rune_cuts_cooldowns_a_quarter_and_mana_costs_thirty_percent() {
 
     s.hero(rad)
         .cast(AbilityId::RAZE_NEAR)
-        .until_cast_within(secs(2.0));
-    s.advance(secs(6.0));
+        .until_cast_within(2.s());
+    s.advance(6.s());
     assert!(!s.view(rad).ability_ready(AbilityId::RAZE_NEAR));
-    s.advance(secs(1.2));
+    s.advance(1.2.s());
     assert!(s.view(rad).ability_ready(AbilityId::RAZE_NEAR));
 
-    s.wait_for_effect_end(rad, EffectId::RUNE_ARCANE, secs(45.0));
+    s.wait_for_effect_end(rad, EffectId::RUNE_ARCANE, 45.s());
     assert_eq!(
         s.view(rad).ability(AbilityId::RAZE_NEAR).mana_cost,
         Some(base_cost)
@@ -850,14 +848,14 @@ fn a_regeneration_rune_mends_six_percent_a_second_damped_to_one_by_a_hero_and_en
     let (max_hp, max_mana) = (s.view(rad).max_hp, s.view(rad).max_mana);
 
     take_spawned_rune(&mut s, rad, RuneKind::Regeneration, spot);
-    s.wait_for_effect(rad, EffectId::RUNE_REGENERATION, secs(1.0));
+    s.wait_for_effect(rad, EffectId::RUNE_REGENERATION, 1.s());
     assert_eq!(
         s.view(rad).effect_stacks(EffectId::RUNE_REGENERATION),
         Some(6)
     );
 
     let (hp0, mana0) = (s.view(rad).hp, s.view(rad).mana);
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert!(
         s.view(rad).hp - hp0 >= max_hp * 5 / 100 && s.view(rad).mana - mana0 >= max_mana * 5 / 100
     );
@@ -866,30 +864,30 @@ fn a_regeneration_rune_mends_six_percent_a_second_damped_to_one_by_a_hero_and_en
     s.hero(dire)
         .at(spot + pt(250, 0))
         .use_item_on("item_dagon", rad)
-        .until_damage_on_within(rad, secs(2.0));
+        .until_damage_on_within(rad, 2.s());
     s.hero(dire).at(spots()[DIRE_JUNGLE]);
     assert_eq!(
         s.view(rad).effect_stacks(EffectId::RUNE_REGENERATION),
         Some(1)
     );
     let (hp1, mana1) = (s.view(rad).hp, s.view(rad).mana);
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert!(
         s.view(rad).hp - hp1 <= max_hp / 100 + 8 && s.view(rad).mana - mana1 <= max_mana / 100 + 8
     );
 
-    s.advance(secs(2.5));
+    s.advance(2.5.s());
     assert_eq!(
         s.view(rad).effect_stacks(EffectId::RUNE_REGENERATION),
         Some(6)
     );
     s.hero(rad).set_pools(25, 25);
     let hp2 = s.view(rad).hp;
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert!(s.view(rad).hp - hp2 >= max_hp * 5 / 100);
 
     s.hero(rad).refresh_hero(false, true);
-    s.wait_for_effect_end(rad, EffectId::RUNE_REGENERATION, secs(1.0));
+    s.wait_for_effect_end(rad, EffectId::RUNE_REGENERATION, 1.s());
 }
 
 #[test]
@@ -901,11 +899,11 @@ fn a_creep_or_a_tower_does_not_damp_a_regeneration_rune() {
     ]);
     let max_hp = s.view(rad).max_hp;
     take_spawned_rune(&mut s, rad, RuneKind::Regeneration, spot);
-    s.wait_for_effect(rad, EffectId::RUNE_REGENERATION, secs(1.0));
+    s.wait_for_effect(rad, EffectId::RUNE_REGENERATION, 1.s());
 
     s.create_creeps(rad, true, spot + pt(120, 0));
     let mark = s.checkpoint();
-    s.wait_until(secs(4.0), "enemy creep hits hero", |s| {
+    s.wait_until(4.s(), "enemy creep hits hero", |s| {
         s.events_for(rad).since(mark).damaged(rad).any()
     });
     assert_eq!(
@@ -915,7 +913,7 @@ fn a_creep_or_a_tower_does_not_damp_a_regeneration_rune() {
     s.kill_creeps(CreepSide::Dire);
     s.hero(rad).set_pools(25, 25);
     let hp0 = s.view(rad).hp;
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert!(s.view(rad).hp - hp0 >= max_hp * 5 / 100);
 }
 
@@ -924,9 +922,9 @@ fn an_invisibility_rune_fades_the_hero_from_the_other_side_after_two_seconds_unt
     let (mut s, [rad, dire]) = setup_and_take_rune(RuneKind::Invisibility);
     let at = s.view(rad).pos;
     s.hero(dire).at(at + pt(300, 0)).hold();
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert!(s.entity_of(dire, rad).is_some());
-    s.advance(secs(1.5));
+    s.advance(1.5.s());
     assert!(s.entity_of(dire, rad).is_none());
     s.expect_status(rad, StatusFlags::INVISIBLE);
 
@@ -940,8 +938,8 @@ fn an_invisibility_rune_fades_the_hero_from_the_other_side_after_two_seconds_unt
         .unwrap()
         .id;
     s.hero(rad).attack(Target::Unit(creep));
-    s.wait_for_effect_end(rad, EffectId::RUNE_INVISIBILITY, secs(4.0));
-    s.advance(ms(100));
+    s.wait_for_effect_end(rad, EffectId::RUNE_INVISIBILITY, 4.s());
+    s.advance(100.ms());
     assert!(s.entity_of(dire, rad).is_some());
 }
 
@@ -955,7 +953,7 @@ fn an_invisibility_rune_disguise_defeats_true_sight_until_an_enemy_tower_approac
     s.hero(dire).at(spots()[DIRE_JUNGLE]);
     assert!(s.entity_of(dire, rad).is_some());
     let speed = s.view(rad).move_speed;
-    s.wait_for_effect(rad, EffectId::RUNE_DISGUISE, secs(3.0));
+    s.wait_for_effect(rad, EffectId::RUNE_DISGUISE, 3.s());
     assert!(
         s.view(rad)
             .effect_remaining(EffectId::RUNE_DISGUISE)
@@ -966,12 +964,12 @@ fn an_invisibility_rune_disguise_defeats_true_sight_until_an_enemy_tower_approac
 
     let tower_pos = dire_unit_pos(&s, dire, UnitKind::Tower);
     s.hero(rad).at(tower_pos + pt(-700, 0));
-    s.wait_for_effect_end(rad, EffectId::RUNE_DISGUISE, secs(1.0));
+    s.wait_for_effect_end(rad, EffectId::RUNE_DISGUISE, 1.s());
     s.expect_effect(rad, EffectId::RUNE_INVISIBILITY);
     assert!(s.entity_of(dire, rad).is_some());
 
     s.hero(rad).at(at);
-    s.advance(ms(200));
+    s.advance(200.ms());
     s.expect_no_effect(rad, EffectId::RUNE_DISGUISE);
     assert!(s.entity_of(dire, rad).is_some());
 }
@@ -981,7 +979,7 @@ fn enemy_tower_prevents_invisibility_disguise_at_fade() {
     let (mut s, [rad, dire]) = setup_and_take_rune(RuneKind::Invisibility);
     let tower_pos = dire_unit_pos(&s, dire, UnitKind::Tower);
     s.hero(rad).at(tower_pos + pt(-800, 0));
-    s.advance(secs(2.5));
+    s.advance(2.5.s());
     s.expect_no_effect(rad, EffectId::RUNE_DISGUISE);
 }
 
@@ -993,7 +991,7 @@ fn enemy_fountain_prevents_invisibility_disguise_at_fade() {
     s.hero(rad)
         .invulnerable(true)
         .at(fountain_pos + pt(-850, 0));
-    s.advance(secs(2.5));
+    s.advance(2.5.s());
     s.expect_no_effect(rad, EffectId::RUNE_DISGUISE);
 }
 
@@ -1036,9 +1034,9 @@ fn enemy_barracks_alone_does_not_prevent_invisibility_disguise_at_fade() {
         .unwrap()
         .id;
     s.hero(rad).take(Target::Unit(rune_id));
-    s.wait_for_effect(rad, EffectId::RUNE_INVISIBILITY, secs(1.0));
+    s.wait_for_effect(rad, EffectId::RUNE_INVISIBILITY, 1.s());
     s.hero(rad).at(rax_pos + pt(-500, -500));
-    s.advance(secs(2.5));
+    s.advance(2.5.s());
     s.expect_effect(rad, EffectId::RUNE_DISGUISE);
 }
 
@@ -1047,18 +1045,18 @@ fn disguise_ends_at_the_first_runes_expiry_even_if_a_second_rune_is_active() {
     for take_second in [false, true] {
         let (mut s, [rad, _]) = setup_and_take_rune(RuneKind::Invisibility);
         let spot = spots()[RIVER_TOP];
-        s.wait_for_effect(rad, EffectId::RUNE_DISGUISE, secs(3.0));
-        let first_started = s.game_time() - secs(2.0);
+        s.wait_for_effect(rad, EffectId::RUNE_DISGUISE, 3.s());
+        let first_started = s.game_time() - 2.s();
         if take_second {
-            s.advance(secs(5.0));
+            s.advance(5.s());
             take_spawned_rune(&mut s, rad, RuneKind::Invisibility, spot);
         }
-        let to_44s = secs(44.0).saturating_sub(s.game_time() - first_started);
+        let to_44s = 44.s().saturating_sub(s.game_time() - first_started);
         if !to_44s.is_zero() {
             s.advance(to_44s);
         }
         s.expect_effect(rad, EffectId::RUNE_DISGUISE);
-        s.advance(secs(2.0));
+        s.advance(2.s());
         s.expect_no_effect(rad, EffectId::RUNE_DISGUISE);
         assert_eq!(
             s.view(rad).has_effect(EffectId::RUNE_INVISIBILITY),
@@ -1079,12 +1077,12 @@ fn an_attack_removes_disguise_even_after_casting_away_the_base_invisibility() {
     s.hero(dire).at(at + pt(120, 0));
     plant_sentry_and_obs(&mut s, dire, at);
     s.hero(dire).at(spots()[DIRE_JUNGLE]);
-    s.wait_for_effect(rad, EffectId::RUNE_DISGUISE, secs(3.0));
+    s.wait_for_effect(rad, EffectId::RUNE_DISGUISE, 3.s());
 
     s.hero(rad)
         .cast(AbilityId::RAZE_NEAR)
-        .until_cast_within(secs(2.0));
-    s.advance(ms(200));
+        .until_cast_within(2.s());
+    s.advance(200.ms());
     s.expect_no_effect(rad, EffectId::RUNE_INVISIBILITY);
     s.expect_effect(rad, EffectId::RUNE_DISGUISE);
     assert!(s.entity_of(dire, rad).is_none());
@@ -1099,8 +1097,8 @@ fn an_attack_removes_disguise_even_after_casting_away_the_base_invisibility() {
         .unwrap()
         .id;
     s.hero(rad).attack(Target::Unit(creep));
-    s.wait_for_effect_end(rad, EffectId::RUNE_DISGUISE, secs(4.0));
-    s.advance(ms(100));
+    s.wait_for_effect_end(rad, EffectId::RUNE_DISGUISE, 4.s());
+    s.advance(100.ms());
     assert!(s.entity_of(dire, rad).is_some());
 }
 
@@ -1111,12 +1109,12 @@ fn an_enemy_hero_at_fade_prevents_disguise_for_the_life_of_the_rune() {
     s.hero(rad).stop();
     s.hero(dire).at(at + pt(300, 0)).hold();
     plant_sentry_and_obs(&mut s, dire, at);
-    s.advance(secs(2.5));
+    s.advance(2.5.s());
     s.expect_no_effect(rad, EffectId::RUNE_DISGUISE);
     assert!(s.entity_of(dire, rad).is_some());
 
     s.hero(dire).at(at + pt(1550, 0));
-    s.advance(ms(300));
+    s.advance(300.ms());
     s.expect_no_effect(rad, EffectId::RUNE_DISGUISE);
     assert!(s.entity_of(dire, rad).is_some());
 }
@@ -1128,12 +1126,12 @@ fn a_cast_breaks_an_invisibility_rune() {
         .level(7)
         .learn(AbilityId::RAZE_NEAR, 1)
         .refresh_hero(true, true);
-    s.advance(secs(3.0));
+    s.advance(3.s());
     s.expect_effect(rad, EffectId::RUNE_INVISIBILITY);
     s.hero(rad)
         .cast(AbilityId::RAZE_NEAR)
-        .until_cast_within(secs(2.0));
-    s.wait_for_effect_end(rad, EffectId::RUNE_INVISIBILITY, secs(1.0));
+        .until_cast_within(2.s());
+    s.wait_for_effect_end(rad, EffectId::RUNE_INVISIBILITY, 1.s());
 }
 
 #[test]
@@ -1156,9 +1154,9 @@ fn a_shield_rune_takes_half_the_maximum_health_of_every_kind_of_damage_before_he
 #[test]
 fn a_shield_rune_runs_out_after_seventy_five_seconds() {
     let (mut s, [rad, _]) = setup_and_take_rune(RuneKind::Shield);
-    s.advance(secs(74.0));
+    s.advance(74.s());
     s.expect_effect(rad, EffectId::RUNE_SHIELD);
-    s.wait_for_effect_end(rad, EffectId::RUNE_SHIELD, secs(2.0));
+    s.wait_for_effect_end(rad, EffectId::RUNE_SHIELD, 2.s());
 }
 
 #[test]
@@ -1211,7 +1209,7 @@ fn an_illusion_rune_makes_two_illusions_that_deal_35_percent_and_take_300_percen
     assert!(s.view_of(dire).as_view().players[0].unit.is_none());
 
     s.hero(dire).at(spots()[DIRE_JUNGLE]);
-    s.wait_until(secs(76.0), "illusions expire after 75s", |s| {
+    s.wait_until(76.s(), "illusions expire after 75s", |s| {
         sf_illusions(s, rad).is_empty()
     });
 }
@@ -1335,15 +1333,15 @@ fn a_seat_that_names_a_rune_as_its_view_does_takes_it() {
     let spot = spots()[RIVER_TOP];
     s.spawn_rune(RuneKind::Haste, spot);
     s.hero(rad).at(spot + pt(-500, 0));
-    s.advance(ms(100));
+    s.advance(100.ms());
     let seat_name = s.view_of(rad).rune_of_kind(RuneKind::Haste).unwrap().id;
     let spec_name = s.full_view().rune_of_kind(RuneKind::Haste).unwrap().id;
     assert_ne!(seat_name, spec_name);
 
     let start = s.game_time();
     s.hero(rad).take(Target::Unit(seat_name));
-    s.wait_for_effect(rad, EffectId::RUNE_HASTE, secs(5.0));
-    assert!(s.game_time() - start > ms(700));
+    s.wait_for_effect(rad, EffectId::RUNE_HASTE, 5.s());
+    assert!(s.game_time() - start > 700.ms());
 }
 
 #[test]
@@ -1352,10 +1350,10 @@ fn a_seat_that_walks_over_a_rune_does_not_take_it() {
     let spot = spots()[RIVER_TOP];
     s.spawn_rune(RuneKind::Haste, spot);
     s.hero(rad).at(spot + pt(-500, 0));
-    s.advance(ms(100));
+    s.advance(100.ms());
     s.hero(rad)
         .move_to(spot + pt(500, 0))
-        .until_arrived_within(secs(6.0));
+        .until_arrived_within(6.s());
     assert_eq!(full_runes(&s).len(), 1);
     s.expect_no_effect(rad, EffectId::RUNE_HASTE);
 }
@@ -1366,7 +1364,7 @@ fn a_seat_that_names_a_rune_as_its_view_does_destroys_it_by_an_attack_order() {
     let spot = spots()[RIVER_TOP];
     s.spawn_rune(RuneKind::Haste, spot);
     s.hero(rad).at(spot + pt(-500, 0));
-    s.advance(ms(100));
+    s.advance(100.ms());
     let seat_name = s.view_of(rad).rune_of_kind(RuneKind::Haste).unwrap().id;
     s.hero(rad).attack(Target::Unit(seat_name));
     wait_no_runes(&mut s, 5.0, "attack destroys rune");
@@ -1429,7 +1427,7 @@ fn the_ring_is_turned_by_a_draw_that_the_match_repeats_and_that_differs_between_
         let (mut s, _) = rune_duel();
         let origin = spots()[RADIANT_JUNGLE];
         s.spawn_rune(RuneKind::Bounty, origin);
-        s.advance(ms(wait_ms));
+        s.advance(wait_ms.ms());
         s.spawn_rune(RuneKind::Bounty, origin);
         runes_near(&s, origin)
             .into_iter()
@@ -1458,7 +1456,7 @@ fn a_rune_taken_from_the_spawner_frees_it_for_the_next_spawn() {
         .unwrap()
         .id;
     s.hero(rad).take(Target::Unit(on_origin));
-    s.wait_until(secs(1.0), "first bounty taken", |s| {
+    s.wait_until(1.s(), "first bounty taken", |s| {
         runes_near(s, origin).len() == 1
     });
 
@@ -1475,8 +1473,8 @@ fn a_stunned_hero_in_reach_takes_the_rune_only_when_the_stun_lifts() {
     s.spawn_rune(RuneKind::Haste, spot);
     s.hero(rad).at(spot);
     let rune_id = s.view_of(rad).rune_of_kind(RuneKind::Haste).unwrap().id;
-    s.hero(rad).stun(rad, secs(1.5)).take(Target::Unit(rune_id));
-    s.advance(secs(1.0));
+    s.hero(rad).stun(rad, 1.5.s()).take(Target::Unit(rune_id));
+    s.advance(1.s());
     assert_eq!(full_runes(&s).len(), 1);
     wait_no_runes(&mut s, 1.5, "order executes once stun lifts");
     s.expect_effect(rad, EffectId::RUNE_HASTE);
@@ -1541,13 +1539,13 @@ fn amplify_damage_rune_amplifies_physical_quill_spray() {
     let quill_hit = |s: &mut TestServer| {
         s.measure(bb, |s| {
             s.hero(bb).cast(AbilityId::QUILL_SPRAY);
-            s.advance(ms(300));
+            s.advance(300.ms());
         })
         .damaged(sven)
         .amounts()[0]
     };
     let base_quill = quill_hit(&mut s);
-    s.advance(secs(16.0));
+    s.advance(16.s());
     s.grant_rune(bb, RuneKind::AmplifyDamage);
     s.hero(bb).refresh();
     let amp_quill = quill_hit(&mut s);
@@ -1568,12 +1566,12 @@ fn regeneration_rune_damped_by_enemy_summon_damage() {
     });
     s.hero(lycan).damage_on(axe, 600, DamageKind::Pure);
     s.grant_rune(axe, RuneKind::Regeneration);
-    s.wait_until(secs(2.0), "Regen rune active", |s| {
+    s.wait_until(2.s(), "Regen rune active", |s| {
         s.view(axe).hp_regen > Fixed::from_int(40)
     });
     let regen0 = s.view(axe).hp_regen;
     s.unit(wolf).attack(axe);
-    s.wait_until(secs(3.0), "Wolf hit damps Regeneration Rune", |s| {
+    s.wait_until(3.s(), "Wolf hit damps Regeneration Rune", |s| {
         s.view(axe).hp_regen < regen0 / Fixed::from_int(2)
     });
 }
@@ -1592,7 +1590,7 @@ fn illusion_rune_disjoints_incoming_projectiles() {
     s.hero(axe).demo_rune(RuneKind::Illusion);
     let rune_id = s.view_of(axe).runes.first().unwrap().id;
     s.hero(axe).take(rune_id);
-    s.wait_until(secs(2.0), "Axe bottles Illusion Rune", |s| {
+    s.wait_until(2.s(), "Axe bottles Illusion Rune", |s| {
         s.view(axe)
             .items
             .iter()
@@ -1605,7 +1603,7 @@ fn illusion_rune_disjoints_incoming_projectiles() {
     s.hero(sven)
         .cast_on(AbilityId::STORM_BOLT, axe)
         .until_cast();
-    s.wait_until(secs(1.0), "Storm Hammer projectile in flight", |s| {
+    s.wait_until(1.s(), "Storm Hammer projectile in flight", |s| {
         s.view_of(axe)
             .projectiles
             .iter()
@@ -1614,7 +1612,7 @@ fn illusion_rune_disjoints_incoming_projectiles() {
 
     let ev = s.measure(axe, |s| {
         s.hero(axe).use_item("item_bottle").until_cast();
-        s.advance(secs(2.0));
+        s.advance(2.s());
     });
     ev.damaged(axe)
         .by(Inflictor::Ability(AbilityId::STORM_BOLT))

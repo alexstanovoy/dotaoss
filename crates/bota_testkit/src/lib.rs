@@ -69,19 +69,49 @@ pub fn item(key: &str) -> ItemId {
         .unwrap_or_else(|| panic!("bota_testkit: unknown catalogued item key '{key}'"))
 }
 
-/// Converts seconds (`f64`, finite and non-negative) into a [`Duration`].
-#[track_caller]
-#[must_use]
-pub fn secs(seconds: f64) -> Duration {
-    Duration::try_from_secs_f64(seconds).unwrap_or_else(|err| {
-        panic!("bota_testkit: secs({seconds}) requires a finite non-negative duration: {err}")
-    })
+/// Postfix constructors turning numeric values into [`Duration`]: `166.ms()`, `2.s()`, `1.5.s()`.
+pub trait DurationExt: Copy {
+    /// Converts this quantity in milliseconds into a [`Duration`].
+    #[must_use]
+    fn ms(self) -> Duration;
+
+    /// Converts this quantity in seconds into a [`Duration`].
+    #[must_use]
+    fn s(self) -> Duration;
 }
 
-/// Converts milliseconds into a [`Duration`].
-#[must_use]
-pub const fn ms(millis: u64) -> Duration {
-    Duration::from_millis(millis)
+impl DurationExt for u64 {
+    #[inline]
+    fn ms(self) -> Duration {
+        Duration::from_millis(self)
+    }
+
+    #[inline]
+    fn s(self) -> Duration {
+        Duration::from_secs(self)
+    }
+}
+
+impl DurationExt for f64 {
+    #[track_caller]
+    #[inline]
+    #[allow(
+        clippy::float_arithmetic,
+        reason = "converts a test duration literal in milliseconds to Duration"
+    )]
+    fn ms(self) -> Duration {
+        Duration::try_from_secs_f64(self / 1000.0).unwrap_or_else(|err| {
+            panic!("bota_testkit: ({self}).ms() requires a finite non-negative duration: {err}")
+        })
+    }
+
+    #[track_caller]
+    #[inline]
+    fn s(self) -> Duration {
+        Duration::try_from_secs_f64(self).unwrap_or_else(|err| {
+            panic!("bota_testkit: ({self}).s() requires a finite non-negative duration: {err}")
+        })
+    }
 }
 
 /// Converts a simulation tick count into elapsed simulation [`Duration`] at `tick_rate` Hz.

@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use bota_proto::{DamageKind, EffectId, Fixed, HeroId, ItemId, Team};
 use bota_testkit::{
-    IntoActor, IntoTarget, Seat, TestServer, arena_east, arena_offset, offset, secs,
+    DurationExt, IntoActor, IntoTarget, Seat, TestServer, arena_east, arena_offset, offset,
 };
 
 fn hit_once(s: &mut TestServer, actor: impl IntoActor, target: impl IntoTarget) {
@@ -34,7 +34,7 @@ fn orb_of_blight_corruption_dispel_non_stacking_spell_immunity_and_tower() {
     assert_eq!(s.view(foe).armor, arm0);
 
     // Two Orbs of Blight still apply -2 and pierce Spell Immunity.
-    s.hero(foe).spell_immune(secs(5.0));
+    s.hero(foe).spell_immune(5.s());
     s.hero(hero).item(ItemId::BLIGHT_STONE);
     hit_once(&mut s, hero, foe);
     assert_eq!(
@@ -85,7 +85,7 @@ fn orb_of_blight_illusion_potency_and_742a_duration_refresh() {
 
     // Hero hits (-2.0 for 3.0s), wait 1.8s, illusion refreshes duration while keeping -2.0.
     hit_once(&mut s, hero, c_hero_first);
-    s.advance(secs(1.8));
+    s.advance(1.8.s());
     s.unit(ill).at(arena_offset(60, 120));
     hit_once(&mut s, ill, c_hero_first);
     assert_eq!(
@@ -94,7 +94,7 @@ fn orb_of_blight_illusion_potency_and_742a_duration_refresh() {
         "weaker illusion hit must preserve hero's stronger -2.0 armor cut"
     );
     // 1.6s later (3.4s since hero hit, 1.6s since illusion hit): must still be active at -2.0.
-    s.advance(secs(1.6));
+    s.advance(1.6.s());
     s.expect_effect(c_hero_first, EffectId::CORRUPTION);
     assert_eq!(
         s.unit_view(c_hero_first).armor - c_arm0,
@@ -133,7 +133,7 @@ fn orb_of_venom_creep_skip_hp_removal_salve_kaya_and_evaded_cd() {
     let mark = s.checkpoint();
     hit_once(&mut s, hero, foe);
     assert!(
-        s.view(hero).item_cooldown(ItemId::ORB_OF_VENOM) > secs(6.5),
+        s.view(hero).item_cooldown(ItemId::ORB_OF_VENOM) > 6.5.s(),
         "enemy hero spends 9s OOV cooldown"
     );
     s.hero(foe)
@@ -165,7 +165,7 @@ fn orb_of_venom_creep_skip_hp_removal_salve_kaya_and_evaded_cd() {
         .at(arena_east(200))
         .items(&[ItemId::BUTTERFLY; 6]);
     s.hero(hero).refresh_hero(true, true).attack(foe);
-    s.wait_until(secs(8.0), "OOV attack is evaded while spending CD", |s| {
+    s.wait_until(8.s(), "OOV attack is evaded while spending CD", |s| {
         s.view(hero).item_cooldown(ItemId::ORB_OF_VENOM) > Duration::ZERO
             && !s.view(foe).has_effect(EffectId::POISON_ATTACK)
     });
@@ -183,7 +183,7 @@ fn orb_of_venom_hp_removal_is_lethal_and_credits_killer() {
 
     hit_once(&mut s, hero, fragile);
     s.set_hp(fragile, 3);
-    let log = s.measure(hero, |s| s.wait_for_death(fragile, secs(3.5)));
+    let log = s.measure(hero, |s| s.wait_for_death(fragile, 3.5.s()));
     log.deaths().of_seat(fragile).assert_any();
 }
 
@@ -220,7 +220,7 @@ fn orb_of_frost_ranged_vs_melee_slow_dispel_status_resist_illusions_and_targets(
     );
 
     // 50% status resistance halves 3.0s Frost duration (~1.5s) without weakening slow strength.
-    s.set_status_resist(ranged_foe, 5_000, secs(10.0));
+    s.set_status_resist(ranged_foe, 5_000, 10.s());
     hit_once(&mut s, attacker, ranged_foe);
     let t_frost = s.game_time();
     assert_eq!(
@@ -228,16 +228,16 @@ fn orb_of_frost_ranged_vs_melee_slow_dispel_status_resist_illusions_and_targets(
         lina_ms1,
         "status resistance must not weaken Frost slow strength"
     );
-    s.wait_for_effect_end(ranged_foe, EffectId::FROST, secs(2.5));
+    s.wait_for_effect_end(ranged_foe, EffectId::FROST, 2.5.s());
     let dur = s.game_time() - t_frost;
     assert!(
-        (secs(1.2)..=secs(1.8)).contains(&dur),
+        (1.2.s()..=1.8.s()).contains(&dur),
         "50% status resistance halves 3.0s Frost duration to ~1.5s (got {dur:?})"
     );
     s.hero(ranged_foe).clear_modifiers(ranged_foe);
 
     // Pierces Spell Immunity and applies fractional slow from Manta illusion.
-    s.hero(ranged_foe).spell_immune(secs(5.0));
+    s.hero(ranged_foe).spell_immune(5.s());
     let ill = s.spawn_manta_illusions(attacker)[0];
     s.unit(ill).at(arena_east(60));
     hit_once(&mut s, ill, ranged_foe);

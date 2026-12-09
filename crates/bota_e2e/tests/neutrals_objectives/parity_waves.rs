@@ -12,8 +12,8 @@ use bota_proto::{
     StatusFlags, TalentSlot, Target, Team, UnitKind, Vec2,
 };
 use bota_testkit::{
-    ARENA_EAST, ARENA_WEST, DeliveredEvent, Seat, SeatHandle, SeatSpec, TestServer, ms,
-    neutral_duel, secs,
+    ARENA_EAST, ARENA_WEST, DeliveredEvent, DurationExt, Seat, SeatHandle, SeatSpec, TestServer,
+    neutral_duel,
 };
 
 const ARENA: Vec2 = ARENA_WEST;
@@ -71,7 +71,7 @@ fn antimage_counterspell_shard_spawns_illusion_on_hostile_item_reflection() {
         .cast(AbilityId::COUNTERSPELL)
         .until_effect(am, EffectId::COUNTERSPELL);
     s.hero(lina).use_item_on("item_abyssal_blade", am);
-    s.wait_for_status(lina, StatusFlags::STUNNED, secs(1.5));
+    s.wait_for_status(lina, StatusFlags::STUNNED, 1.5.s());
     assert!(s.view(lina).is_stunned() && !s.view(am).is_stunned());
     assert_eq!(s.view(am).allied_illusions_of(HeroId::ANTIMAGE).count(), 1);
 }
@@ -88,8 +88,8 @@ fn arc_warden_spark_wraith_hits_through_linkens_without_consuming_it() {
     let target = s.view(lina).pos;
     s.hero(arc)
         .cast_on(AbilityId::SPARK_WRAITH, target)
-        .until_cast_within(secs(1.0));
-    s.wait_until(secs(6.0), "Spark Wraith damages Lina", |s| {
+        .until_cast_within(1.s());
+    s.wait_until(6.s(), "Spark Wraith damages Lina", |s| {
         s.events_for(lina)
             .since(mark)
             .damaged(lina)
@@ -110,8 +110,8 @@ fn bane_nightmare_accepts_vector_unit_aim() {
     let start = s.view(lina).pos;
     s.hero(bane)
         .cast_vector(AbilityId::NIGHTMARE, lina, start + Vec2::from_ints(0, 400))
-        .until_cast_within(secs(1.5));
-    s.wait_until(secs(2.0), "Nightmared Lina walks north", |s| {
+        .until_cast_within(1.5.s());
+    s.wait_until(2.s(), "Nightmared Lina walks north", |s| {
         s.view(lina).pos.y > start.y
     });
 }
@@ -131,9 +131,9 @@ fn abaddon_aphotic_shield_shard_does_not_return_blade_mail_reflection() {
         .cast_on(AbilityId::APHOTIC_SHIELD, abaddon)
         .until_effect(abaddon, EffectId::APHOTIC_SHIELD);
     let ev = s.measure(lina, |s| {
-        s.hero(abaddon).attack(lina).until_hit_within(secs(2.0));
+        s.hero(abaddon).attack(lina).until_hit_within(2.s());
         s.hero(abaddon).stop();
-        s.advance(ms(150));
+        s.advance(150.ms());
     });
     ev.damaged(lina)
         .by_ability(AbilityId::APHOTIC_SHIELD)
@@ -162,8 +162,8 @@ fn chen_persuaded_fell_spirit_vex_silences_the_enemy_hero() {
     let creep = s.persuade_neutral(chen, NeutralKind::FelBeast, east(90));
     s.unit(creep)
         .cast_on(NeutralAbility::Vex.id(), sven)
-        .until_cast_within(secs(2.0));
-    s.wait_for_status(sven, StatusFlags::SILENCED, secs(1.5));
+        .until_cast_within(2.s());
+    s.wait_for_status(sven, StatusFlags::SILENCED, 1.5.s());
     assert!(s.view(sven).is_silenced() && !s.view(sven).is_disarmed());
 }
 
@@ -185,9 +185,9 @@ fn dark_seer_wall_of_replica_accepts_a_vector_cast_order() {
             start,
             start + Vec2::from_ints(0, 250),
         )
-        .until_cast_within(secs(1.5));
+        .until_cast_within(1.5.s());
     assert!(!s.view(seer).ability_ready(AbilityId::WALL_OF_REPLICA));
-    s.wait_until(secs(1.5), "rotated wall spawns Axe replica", |s| {
+    s.wait_until(1.5.s(), "rotated wall spawns Axe replica", |s| {
         s.view(seer).allied_illusions_of(HeroId::AXE).count() >= 1
     });
     assert_eq!(s.view(seer).allied_illusions_of(HeroId::SVEN).count(), 0);
@@ -206,11 +206,11 @@ fn disruptor_kinetic_fence_accepts_a_vector_cast_order() {
             start,
             start + Vec2::from_ints(0, 250),
         )
-        .until_cast_within(secs(1.5));
+        .until_cast_within(1.5.s());
     assert!(!s.view(disruptor).ability_ready(AbilityId::KINETIC_FENCE));
-    s.advance(secs(1.1));
+    s.advance(1.1.s());
     s.hero(axe).move_to(offset(250, 250));
-    s.advance(secs(0.8));
+    s.advance(0.8.s());
     assert!(s.view(axe).pos.y < offset(250, 50).y);
 }
 
@@ -225,10 +225,8 @@ fn dazzle_weave_persists_through_a_friendly_manta_dispel() {
     s.hero(dazzle)
         .cast_on(AbilityId::POISON_TOUCH, axe)
         .until_effect(axe, EffectId::INNATE_WEAVE_ARMOR);
-    s.hero(axe)
-        .use_item(ItemId::MANTA)
-        .until_cast_within(secs(1.0));
-    s.advance(ms(250));
+    s.hero(axe).use_item(ItemId::MANTA).until_cast_within(1.s());
+    s.advance(250.ms());
     s.expect_effect(axe, EffectId::INNATE_WEAVE_ARMOR);
 }
 
@@ -242,9 +240,9 @@ fn drow_multishot_allows_movement_at_sixty_five_percent_speed() {
     ]);
     let (origin, base_speed) = (s.view(drow).pos, s.view(drow).move_speed);
     s.hero(drow).cast_on(AbilityId::MULTISHOT, east(300));
-    s.wait_for_effect(drow, EffectId::MULTISHOT_CHANNEL, secs(1.5));
+    s.wait_for_effect(drow, EffectId::MULTISHOT_CHANNEL, 1.5.s());
     s.hero(drow).move_to(offset(0, 350));
-    s.advance(ms(200));
+    s.advance(200.ms());
 
     let snap = s.view(drow);
     assert!(snap.has_effect(EffectId::MULTISHOT_CHANNEL) && snap.pos != origin);
@@ -265,10 +263,8 @@ fn drow_multishot_allows_dust_without_canceling_later_waves() {
     ]);
     let aim = s.view(axe).pos;
     s.hero(drow).cast_on(AbilityId::MULTISHOT, aim);
-    s.wait_for_effect(drow, EffectId::MULTISHOT_CHANNEL, secs(1.5));
-    s.hero(drow)
-        .use_item("item_dust")
-        .until_cast_within(secs(1.0));
+    s.wait_for_effect(drow, EffectId::MULTISHOT_CHANNEL, 1.5.s());
+    s.hero(drow).use_item("item_dust").until_cast_within(1.s());
     s.expect_effect(drow, EffectId::MULTISHOT_CHANNEL);
 }
 
@@ -286,8 +282,8 @@ fn enchanted_satyr_trickster_purges_diffusal_slow_from_an_ally() {
         .until_effect(ench, EffectId::DIFFUSAL_BLADE_SLOW);
     s.unit(satyr)
         .cast_on(NeutralAbility::Purge.id(), ench)
-        .until_cast_within(secs(1.5));
-    s.wait_for_effect_end(ench, EffectId::DIFFUSAL_BLADE_SLOW, secs(1.5));
+        .until_cast_within(1.5.s());
+    s.wait_for_effect_end(ench, EffectId::DIFFUSAL_BLADE_SLOW, 1.5.s());
 }
 
 #[test]
@@ -311,11 +307,11 @@ fn gyrocopter_homing_missile_awards_gold_and_xp_when_destroyed_by_enemy_attacks(
             attack_speed: 600,
             ..ModifierSpec::NOMINAL
         },
-        secs(6.0),
+        6.s(),
     );
     s.hero(gyro)
         .cast_on(AbilityId::HOMING_MISSILE, axe)
-        .until_cast_within(secs(1.5));
+        .until_cast_within(1.5.s());
     let missile = s.wait_spawn(drow, "Homing Missile", |u| {
         u.summoned_by == Some(Inflictor::Ability(AbilityId::HOMING_MISSILE))
     });
@@ -324,7 +320,7 @@ fn gyrocopter_homing_missile_awards_gold_and_xp_when_destroyed_by_enemy_attacks(
     let xp0 = s.player(axe).xp + s.player(drow).xp;
     let mark = s.checkpoint();
     s.hero(drow).attack(missile_id);
-    s.wait_until(secs(3.0), "Drow destroys Homing Missile", |s| {
+    s.wait_until(3.s(), "Drow destroys Homing Missile", |s| {
         s.events_for(drow)
             .since(mark)
             .deaths()
@@ -360,18 +356,18 @@ fn player_controlled_shard_golems_can_cast_hurl_boulder_in_quick_succession() {
             u.neutral_creep == Some(NeutralKind::MudGolemSplit.id()) && u.owner == Some(SlotId(0))
         })
     };
-    s.wait_until(secs(1.0), "two owned Shard Golems", |s| {
+    s.wait_until(1.s(), "two owned Shard Golems", |s| {
         find_shards(s).len() == 2
     });
     let shards = find_shards(&s);
     let boulder = NeutralAbility::HurlBoulder.id();
     s.unit(shards[0])
         .cast_on(boulder, sven)
-        .until_cast_within(secs(1.5));
-    s.advance(ms(200));
+        .until_cast_within(1.5.s());
+    s.advance(200.ms());
     s.unit(shards[1])
         .cast_on(boulder, sven)
-        .until_cast_within(secs(1.5));
+        .until_cast_within(1.5.s());
 }
 
 #[test]
@@ -387,7 +383,7 @@ fn juggernaut_omnislash_jump_radius_ignores_shivas_guard_aoe_bonus() {
         Seat::dire(HeroId::SVEN).at(offset(0, -1500)),
     ]);
     s.hero(jugg).cast_on(AbilityId::OMNISLASH, axe);
-    s.wait_for_effect(jugg, EffectId::OMNISLASH, secs(2.0));
+    s.wait_for_effect(jugg, EffectId::OMNISLASH, 2.s());
     let first_pos = s.view(jugg).pos;
     s.hero(sven).at(first_pos + Vec2::from_ints(0, 475));
     let (sven_pos, radius, hp0) = {
@@ -401,7 +397,7 @@ fn juggernaut_omnislash_jump_radius_ignores_shivas_guard_aoe_bonus() {
 
     let ev = s.measure(sven, |s| {
         s.hero(jugg).destroy(axe);
-        s.wait_for_effect_end(jugg, EffectId::OMNISLASH, secs(1.5));
+        s.wait_for_effect_end(jugg, EffectId::OMNISLASH, 1.5.s());
         s.hero(jugg).stop();
     });
     ev.damaged(sven)
@@ -428,11 +424,11 @@ fn lifestealer_scepter_infest_is_blocked_by_lotus_without_a_return_cast() {
     ]);
     s.hero(dire)
         .use_item_on("item_lotus_orb", dire)
-        .until_cast_within(secs(1.0));
+        .until_cast_within(1.s());
     s.hero(rad)
         .cast_on(AbilityId::INFEST, dire)
-        .until_cast_within(secs(1.5));
-    s.advance(ms(500));
+        .until_cast_within(1.5.s());
+    s.advance(500.ms());
     s.expect_no_effect(rad, EffectId::INFEST);
     s.expect_no_effect(dire, EffectId::INFEST);
 }
@@ -454,10 +450,8 @@ fn lina_slow_burn_survives_manta_style_basic_dispel() {
     s.hero(lina)
         .cast_on(AbilityId::DRAGON_SLAVE, axe_pos)
         .until_effect(axe, EffectId::LINA_SLOW_BURN);
-    s.hero(axe)
-        .use_item("item_manta")
-        .until_cast_within(secs(1.0));
-    s.advance(ms(250));
+    s.hero(axe).use_item("item_manta").until_cast_within(1.s());
+    s.advance(250.ms());
     s.expect_effect(axe, EffectId::LINA_SLOW_BURN);
 }
 
@@ -500,10 +494,10 @@ fn night_stalker_shard_void_requires_a_unit_at_the_area_center() {
     ]);
     s.hero(ns)
         .use_item("item_aghanims_shard_roshan")
-        .until_cast_within(secs(1.0));
+        .until_cast_within(1.s());
     assert!(s.player(ns).has_shard());
     let _ = s.hero(ns).try_cast_on(AbilityId::VOID, east(180));
-    s.advance(ms(600));
+    s.advance(600.ms());
     assert!(s.view(ns).ability_ready(AbilityId::VOID));
 }
 
@@ -521,8 +515,8 @@ fn muerta_dead_shot_ricochets_along_the_selected_vector() {
     let (hp0, sven_pos) = (s.view(axe).hp, s.view(sven).pos);
     s.hero(muerta)
         .cast_vector(AbilityId::DEAD_SHOT, axe, sven_pos)
-        .until_cast_within(secs(1.5));
-    s.wait_for_effect(sven, EffectId::DEAD_SHOT_FEAR, secs(2.0));
+        .until_cast_within(1.5.s());
+    s.wait_for_effect(sven, EffectId::DEAD_SHOT_FEAR, 2.s());
     assert!(s.view(axe).hp < hp0);
 }
 
@@ -536,7 +530,7 @@ fn dominated_black_dragon_applies_the_searing_swoop_burn_to_an_enemy() {
     let swoop = s.unit_view(dragon).abilities[0].id;
     let mark = s.checkpoint();
     s.unit(dragon).cast_on(swoop, east(850));
-    s.wait_until(secs(5.5), "Sven takes Searing Swoop magical damage", |s| {
+    s.wait_until(5.5.s(), "Sven takes Searing Swoop magical damage", |s| {
         s.events_for(sven).since(mark).all().any(|ev| {
             matches!(
                 ev.kind,
@@ -566,8 +560,8 @@ fn jidi_pollen_bag_projects_its_own_modifier_after_using_the_artifact() {
     );
     s.hero(sven).at(east(160));
     let bag = item_by_key("item_jidi_pollen_bag").unwrap();
-    s.hero(axe).use_neutral().until_cast_within(secs(1.0));
-    s.wait_for_effect_from(sven, Inflictor::Item(bag), secs(1.5));
+    s.hero(axe).use_neutral().until_cast_within(1.s());
+    s.wait_for_effect_from(sven, Inflictor::Item(bag), 1.5.s());
     let eff = s.view(sven).effect_from(Inflictor::Item(bag)).unwrap();
     assert_eq!(
         effect_def(eff.id).unwrap().key,
@@ -586,7 +580,7 @@ fn idol_of_screeauk_projects_its_own_false_flight_modifier() {
         false,
     );
     let idol = item_by_key("item_idol_of_screeauk").unwrap();
-    s.hero(axe).use_neutral().until_cast_within(secs(1.0));
+    s.hero(axe).use_neutral().until_cast_within(1.s());
     let eff = s.view(axe).effect_from(Inflictor::Item(idol)).unwrap();
     assert_eq!(effect_def(eff.id).unwrap().key, "modifier_idol_of_screeauk");
 }
@@ -619,9 +613,9 @@ fn stacked_ancient_camp_projects_the_stacked_neutral_modifier() {
     s.hero(axe).at(camp.pos + Vec2::from_ints(0, -140));
     let original = s.camp_neutrals(axe, camp);
     assert!(!original.is_empty());
-    s.hero(axe).attack(original[0]).until_hit_within(secs(2.0));
+    s.hero(axe).attack(original[0]).until_hit_within(2.s());
     s.hero(axe).move_to(pull_to);
-    s.wait_until(secs(6.0), "original ancient creeps leave spawn box", |s| {
+    s.wait_until(6.s(), "original ancient creeps leave spawn box", |s| {
         !s.full_view()
             .units
             .iter()
@@ -668,8 +662,8 @@ fn morphling_morph_consumes_linkens_spell_block_instead_of_copying_its_holder() 
     ]);
     s.hero(morph)
         .cast_on(AbilityId::MORPH, sven)
-        .until_cast_within(secs(1.5));
-    s.advance(ms(300));
+        .until_cast_within(1.5.s());
+    s.advance(300.ms());
     assert!(!s.view(sven).item_ready("item_sphere"));
     s.expect_no_effect(morph, EffectId::MORPH);
 }
@@ -681,7 +675,7 @@ fn thunderhide_frenzy_buffs_the_selected_allied_hero() {
     let before = s.view(sven).attack_speed;
     s.unit(thunderhide)
         .cast_on(NeutralAbility::Frenzy.id(), sven)
-        .until_cast_within(secs(1.5));
+        .until_cast_within(1.5.s());
     assert_eq!(s.view(sven).attack_speed - before, 75);
 }
 
@@ -694,8 +688,8 @@ fn thunderhide_slam_damages_an_enemy_at_the_center_on_three_pulses() {
     let thunderhide = s.dominate_neutral(sven, NeutralKind::BigThunderLizard, east(100));
     let slam = NeutralAbility::Slam.id();
     let ev = s.measure(axe, |s| {
-        s.unit(thunderhide).cast(slam).until_cast_within(secs(1.5));
-        s.advance(secs(1.5));
+        s.unit(thunderhide).cast(slam).until_cast_within(1.5.s());
+        s.advance(1.5.s());
     });
     assert_eq!(ev.damaged(axe).by_ability(slam).count(), 3);
 }
@@ -715,13 +709,13 @@ fn clockwerk_power_cogs_allow_a_flooded_camp_to_spawn() {
     ]);
     s.hero(clock)
         .cast(AbilityId::POWER_COGS)
-        .until_cast_within(secs(1.0));
+        .until_cast_within(1.s());
     let has_cog = |s: &TestServer| {
         s.view_of(clock)
             .units()
             .any(|u| camp.spawn_box.contains(u.pos) && u.has_effect(EffectId::POWER_COG))
     };
-    s.wait_until(secs(1.0), "Power Cogs inside flooded box", has_cog);
+    s.wait_until(1.s(), "Power Cogs inside flooded box", has_cog);
     s.hero(clock).at(camp.pos + Vec2::from_ints(0, -800));
     s.spawn_neutrals();
     assert!(has_cog(&s) && !s.camp_neutrals(clock, camp).is_empty());
@@ -737,10 +731,8 @@ fn prowler_desecrate_armor_loss_is_removed_by_manta_basic_dispel() {
     s.unit(prowler)
         .cast(NeutralAbility::Desecrate.id())
         .until_effect(axe, EffectId(49));
-    s.hero(axe)
-        .use_item("item_manta")
-        .until_cast_within(secs(1.0));
-    s.wait_for_effect_end(axe, EffectId(49), secs(1.0));
+    s.hero(axe).use_item("item_manta").until_cast_within(1.s());
+    s.wait_for_effect_end(axe, EffectId(49), 1.s());
 }
 
 #[test]
@@ -764,7 +756,7 @@ fn ringmaster_souvenir_client_legality_matches_server_rejection_while_muted() {
         )
     };
     s.hero(lina).suicide();
-    s.wait_until(secs(1.0), "Ringmaster gets Souvenir", |s| {
+    s.wait_until(1.s(), "Ringmaster gets Souvenir", |s| {
         s.view(ringmaster)
             .abilities
             .iter()
@@ -809,7 +801,7 @@ fn psychic_headband_cannot_push_allied_courier() {
         slot: ItemSlot::NEUTRAL,
         target: Target::Unit(cid),
     });
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert_eq!(s.unit_view(courier).pos, before);
 }
 
@@ -826,11 +818,11 @@ fn sand_king_burrowstrike_ignores_linkens_sphere() {
     if res.rejected() == [RejectReason::WrongTargetKind] {
         s.hero(sk)
             .cast_on(AbilityId::BURROWSTRIKE, axe_pos)
-            .until_cast_within(secs(1.5));
+            .until_cast_within(1.5.s());
     } else {
         res.expect_accepted();
     }
-    s.wait_for_effect(axe, EffectId::BURROWSTRIKE_STUN, secs(1.5));
+    s.wait_for_effect(axe, EffectId::BURROWSTRIKE_STUN, 1.5.s());
     assert!(s.view(axe).hp < hp0 && s.view(axe).item_ready("item_sphere"));
 }
 
@@ -844,17 +836,17 @@ fn sand_king_burrowstrike_ignores_lotus_orb() {
     ]);
     s.hero(axe)
         .use_item_on("item_lotus_orb", axe)
-        .until_cast_within(secs(1.0));
+        .until_cast_within(1.s());
     let (hp0, axe_pos) = (s.view(sk).hp, s.view(axe).pos);
     let res = s.hero(sk).try_cast_on(AbilityId::BURROWSTRIKE, axe);
     if res.rejected() == [RejectReason::WrongTargetKind] {
         s.hero(sk)
             .cast_on(AbilityId::BURROWSTRIKE, axe_pos)
-            .until_cast_within(secs(1.5));
+            .until_cast_within(1.5.s());
     } else {
         res.expect_accepted();
     }
-    s.wait_for_effect(axe, EffectId::BURROWSTRIKE_STUN, secs(1.5));
+    s.wait_for_effect(axe, EffectId::BURROWSTRIKE_STUN, 1.5.s());
     s.expect_no_effect(sk, EffectId::BURROWSTRIKE_STUN);
     assert_eq!(s.view(sk).hp, hp0);
 }
@@ -899,8 +891,8 @@ fn wildkin_tornado_accepts_an_enemy_hero_as_the_cast_target() {
     let wildkin = s.dominate_neutral(axe, NeutralKind::Wildkin, east(250));
     s.unit(wildkin)
         .cast_on(NeutralAbility::Tornado.id(), sven)
-        .until_cast_within(secs(2.0));
-    s.wait_until(secs(2.0), "Tornado summon appears", |s| {
+        .until_cast_within(2.s());
+    s.wait_until(2.s(), "Tornado summon appears", |s| {
         s.view_of(axe)
             .neutral_creeps(NeutralKind::WildkinTornado)
             .next()
@@ -931,8 +923,8 @@ fn tiny_toss_can_land_an_allied_hero_at_a_visible_bounty_rune() {
 
     s.hero(tiny)
         .cast_on(AbilityId::TINY_TOSS, rune.id)
-        .until_cast_within(secs(1.5));
-    s.wait_until(secs(2.5), "Toss lands Axe at bounty rune", |s| {
+        .until_cast_within(1.5.s());
+    s.wait_until(2.5.s(), "Toss lands Axe at bounty rune", |s| {
         s.view(axe).pos.within(rune.pos, Fixed::from_int(100))
     });
     assert!(s.view_of(tiny).runes.iter().any(|r| r.id == rune.id));
@@ -950,13 +942,13 @@ fn rooted_dominated_ogre_seal_cannot_cast_seal_flop() {
     let seal_for_cm = s.try_unit_view_for(cm, seal).unwrap().id;
     s.hero(cm)
         .use_item_on("item_rod_of_atos", seal_for_cm)
-        .until_cast_within(secs(1.5));
+        .until_cast_within(1.5.s());
     s.wait_status(seal, StatusFlags::ROOTED);
 
     let before = s.unit_view(seal).pos;
     let ev = s.measure(tide, |s| {
         let _ = s.unit(seal).try_cast(NeutralAbility::SealFlop.id());
-        s.advance(secs(1.0));
+        s.advance(1.s());
     });
     ev.casts()
         .ability(NeutralAbility::SealFlop.id())
@@ -972,8 +964,8 @@ fn skypiercer_disarm_publishes_its_own_modifier_identity_on_kez() {
     ]);
     s.hero(sven)
         .use_item_on("item_skypiercer", kez)
-        .until_cast_within(secs(1.5));
-    s.wait_for_status(kez, StatusFlags::DISARMED, secs(1.0));
+        .until_cast_within(1.5.s());
+    s.wait_for_status(kez, StatusFlags::DISARMED, 1.s());
     let item = item_by_key("item_skypiercer").unwrap();
     let eff = s.view(kez).effect_from(Inflictor::Item(item)).unwrap();
     assert_eq!(
@@ -996,7 +988,7 @@ fn walrus_kick_accepts_vector_target_with_scepter() {
     let north = s.view(axe).pos + Vec2::from_ints(0, 400);
     s.hero(tusk)
         .cast_vector(AbilityId::WALRUS_KICK, axe, north)
-        .until_cast_within(secs(2.0));
+        .until_cast_within(2.s());
 }
 
 #[test]
@@ -1017,7 +1009,7 @@ fn double_tapping_swift_blink_moves_toward_the_teams_fountain() {
         panic!("second press must produce a blink order");
     };
     s.hero(axe).order(order);
-    s.advance(ms(400));
+    s.advance(400.ms());
     assert!(home.distance_squared(s.view(axe).pos) < home.distance_squared(from));
 }
 
@@ -1033,8 +1025,8 @@ fn batrider_firefly_grants_flying_movement_without_flying_vision() {
     ]);
     s.hero(bat)
         .cast(AbilityId::FIREFLY)
-        .until_cast_within(secs(1.0));
-    s.wait_for_status(bat, StatusFlags::FLYING_MOVEMENT, secs(1.5));
+        .until_cast_within(1.s());
+    s.wait_for_status(bat, StatusFlags::FLYING_MOVEMENT, 1.5.s());
     s.expect_no_status(bat, StatusFlags::FLYING_VISION);
     s.assert_replay_view_matches_at_current(Team::Radiant, |v| {
         v.hero(HeroId::BATRIDER)
@@ -1053,7 +1045,7 @@ fn brp_team_projection_hides_poison_touch_tracking_a_target_that_enters_fog() {
     let source = Inflictor::Ability(AbilityId::POISON_TOUCH);
     s.hero(dazzle)
         .cast_on(AbilityId::POISON_TOUCH, sven)
-        .until_launched_within(secs(1.5));
+        .until_launched_within(1.5.s());
     assert!(
         s.view_of(dazzle)
             .projectiles
@@ -1109,20 +1101,18 @@ fn invoker_sun_strike_reveals_remote_enemies_before_impact() {
         s.hero(invoker).cast(AbilityId::EXORT);
     }
     s.hero(invoker).cast(AbilityId::INVOKE);
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert!(s.view_of(invoker).seat_hero(axe).is_none());
 
     let (target, hp0) = (s.view(axe).pos, s.view(axe).hp);
     s.hero(invoker)
         .cast_on(AbilityId::SUN_STRIKE, target)
-        .until_cast_within(secs(1.0));
-    s.wait_until(secs(1.2), "Sun Strike reveals Axe before impact", |s| {
+        .until_cast_within(1.s());
+    s.wait_until(1.2.s(), "Sun Strike reveals Axe before impact", |s| {
         s.view_of(invoker).seat_hero(axe).is_some()
     });
     assert_eq!(s.view(axe).hp, hp0);
-    s.wait_until(secs(2.5), "Sun Strike damages Axe", |s| {
-        s.view(axe).hp < hp0
-    });
+    s.wait_until(2.5.s(), "Sun Strike damages Axe", |s| s.view(axe).hp < hp0);
 }
 
 #[test]
@@ -1140,8 +1130,8 @@ fn hoodwink_bushwhack_prevents_a_trapped_hero_from_granting_vision() {
     assert!(s.view(axe).vision_radius.is_some_and(|r| r > Fixed::ZERO));
     s.hero(hoodwink)
         .cast_on(AbilityId::HOODWINK_BUSHWHACK, center)
-        .until_cast_within(secs(1.5));
-    s.wait_for_status(axe, StatusFlags::STUNNED, secs(1.5));
+        .until_cast_within(1.5.s());
+    s.wait_for_status(axe, StatusFlags::STUNNED, 1.5.s());
     assert_eq!(s.view(axe).vision_radius, Some(Fixed::ZERO));
 }
 
@@ -1162,11 +1152,11 @@ fn grimstroke_soulbind_grants_vision_of_both_latched_heroes_in_fog() {
     s.hero(grim)
         .at(center)
         .cast_on(AbilityId::SOULBIND, axe)
-        .until_cast_within(secs(1.5));
-    s.wait_for_status(axe, StatusFlags::LEASHED, secs(1.5));
-    s.wait_for_status(sven, StatusFlags::LEASHED, secs(1.5));
+        .until_cast_within(1.5.s());
+    s.wait_for_status(axe, StatusFlags::LEASHED, 1.5.s());
+    s.wait_for_status(sven, StatusFlags::LEASHED, 1.5.s());
     s.hero(grim).at(fountain);
-    s.advance(ms(150));
+    s.advance(150.ms());
     assert!(s.view_of(grim).seat_hero(axe).is_some() && s.view_of(grim).seat_hero(sven).is_some());
 }
 
@@ -1186,15 +1176,15 @@ fn hoodwink_sharpshooter_vision_talent_reveals_invisible_heroes_during_charge() 
     ]);
     s.hero(axe)
         .use_item("item_invis_sword")
-        .until_cast_within(secs(1.0));
-    s.wait_for_status(axe, StatusFlags::INVISIBLE, secs(1.5));
+        .until_cast_within(1.s());
+    s.wait_for_status(axe, StatusFlags::INVISIBLE, 1.5.s());
     assert!(s.view_of(hoodwink).seat_hero(axe).is_none());
 
     let aim = s.view(axe).pos;
     s.hero(hoodwink)
         .cast_on(AbilityId::HOODWINK_SHARPSHOOTER, aim);
-    s.wait_for_effect(hoodwink, EffectId::HOODWINK_SHARPSHOOTER_WINDUP, secs(1.5));
-    s.wait_until(secs(1.0), "L20 Sharpshooter reveals invisible hero", |s| {
+    s.wait_for_effect(hoodwink, EffectId::HOODWINK_SHARPSHOOTER_WINDUP, 1.5.s());
+    s.wait_until(1.s(), "L20 Sharpshooter reveals invisible hero", |s| {
         s.view_of(hoodwink).seat_hero(axe).is_some()
     });
 }
@@ -1216,19 +1206,19 @@ fn team_replay_redacts_the_unit_and_position_of_invisible_item_recipients() {
     );
     s.hero(axe)
         .use_item("item_invis_sword")
-        .until_cast_within(secs(1.0));
-    s.wait_for_status(axe, StatusFlags::INVISIBLE, secs(1.5));
+        .until_cast_within(1.s());
+    s.wait_for_status(axe, StatusFlags::INVISIBLE, 1.5.s());
     assert!(s.view_of(sven).seat_hero(lion).is_some() && s.view_of(sven).seat_hero(axe).is_none());
 
     s.hero(axe).set_pools(100, 25);
     let mark = s.checkpoint();
     s.hero(lion)
         .use_item_on(mango, axe)
-        .until_cast_within(secs(1.0));
+        .until_cast_within(1.s());
     s.hero(lion)
         .use_item_on(force, axe)
-        .until_cast_within(secs(1.0));
-    s.advance(ms(500));
+        .until_cast_within(1.s());
+    s.advance(500.ms());
 
     let extract = |events: &[DeliveredEvent]| -> Vec<_> {
         events
@@ -1267,7 +1257,7 @@ fn glimmer_replay_pov_withholds_cast_from_a_caster_outside_vision() {
     let ev = s.measure(axe, |s| {
         s.hero(mirana)
             .use_item_on(glimmer, sven)
-            .until_cast_within(secs(1.0));
+            .until_cast_within(1.s());
     });
     ev.item_uses().item(glimmer).assert_none();
     assert!(
@@ -1308,7 +1298,7 @@ fn monkey_king_mischief_reveal_matches_the_live_view_in_the_team_replay() {
     ]);
     s.hero(mk)
         .cast(AbilityId::MISCHIEF)
-        .until_cast_within(secs(1.0));
+        .until_cast_within(1.s());
     s.expect_effect(mk, EffectId::MISCHIEF_TRANSFORM);
     assert_eq!(
         s.view_of(axe).seat_hero(mk).and_then(|u| u.hero),
@@ -1334,7 +1324,7 @@ fn hurricane_pike_keeps_its_attack_target_visible_after_pushing_them_into_fog() 
     s.hero(drow)
         .use_item_on("item_hurricane_pike", axe)
         .until_effect(drow, EffectId::HURRICANE_PIKE_RANGE);
-    s.advance(secs(0.8));
+    s.advance(0.8.s());
 
     let night_sight = i64::from(Fixed::from_int(800).raw);
     assert!(s.view(drow).pos.distance_squared(s.view(axe).pos) > night_sight * night_sight);
@@ -1353,7 +1343,7 @@ fn phantom_lancer_doppelganger_hides_its_users_body_from_enemy_views() {
     assert!(s.view_of(axe).seat_hero(pl).is_some());
     let here = s.view(pl).pos;
     s.hero(pl).cast_on(AbilityId::DOPPELGANGER, here);
-    s.wait_for_effect(pl, EffectId::DOPPELGANGER_PHASE, secs(1.5));
+    s.wait_for_effect(pl, EffectId::DOPPELGANGER_PHASE, 1.5.s());
     assert!(s.view_of(axe).seat_hero(pl).is_none());
     s.assert_replay_view_matches_at_current(Team::Dire, |v| {
         v.hero(HeroId::PHANTOM_LANCER).is_some()
@@ -1373,8 +1363,8 @@ fn charge_of_darkness_target_indicator_is_visible_only_to_the_casting_side() {
     let mark = s.checkpoint();
     s.hero(sb)
         .cast_on(AbilityId::CHARGE_OF_DARKNESS, axe)
-        .until_cast_within(secs(1.5));
-    s.wait_until(secs(1.5), "Radiant sees Charge indicator", |s| {
+        .until_cast_within(1.5.s());
+    s.wait_until(1.5.s(), "Radiant sees Charge indicator", |s| {
         s.view_of(sb)
             .seat_hero(axe)
             .is_some_and(|u| u.has_effect(EffectId::CHARGE_OF_DARKNESS_TARGET))
@@ -1392,7 +1382,7 @@ fn radigull_eggs_keep_their_reveal_delay_in_snapshots() {
     let gull = s.dominate_neutral(axe, NeutralKind::Radigull, east(250));
     s.unit(gull)
         .cast_on(NeutralAbility::Eggstremism.id(), east(600))
-        .until_cast_within(secs(1.5));
+        .until_cast_within(1.5.s());
     let egg_count = |s: &TestServer, viewer| {
         s.view_of(viewer)
             .units()
@@ -1404,7 +1394,7 @@ fn radigull_eggs_keep_their_reveal_delay_in_snapshots() {
             .count()
     };
     assert_eq!((egg_count(&s, axe), egg_count(&s, sven)), (0, 0));
-    s.wait_until(secs(1.0), "both sides see 2 eggs after 0.3s delay", |s| {
+    s.wait_until(1.s(), "both sides see 2 eggs after 0.3s delay", |s| {
         egg_count(s, axe) == 2 && egg_count(s, sven) == 2
     });
 }
@@ -1419,8 +1409,8 @@ fn rod_of_atos_cripple_reveals_an_enemy_who_fades_with_shadow_amulet() {
     ]);
     s.hero(axe).use_item_on("item_shadow_amulet", axe);
     s.hero(lion).use_item_on("item_rod_of_atos", axe);
-    s.wait_for_status(axe, StatusFlags::ROOTED, secs(1.5));
-    s.wait_for_status(axe, StatusFlags::INVISIBLE, secs(2.0));
+    s.wait_for_status(axe, StatusFlags::ROOTED, 1.5.s());
+    s.wait_for_status(axe, StatusFlags::INVISIBLE, 2.s());
     assert!(s.view(axe).is_rooted() && s.view(axe).is_invisible());
     assert!(s.view_of(lion).seat_hero(axe).is_some());
 }
@@ -1444,7 +1434,7 @@ fn fogged_town_portal_to_public_tower_is_withheld_in_live_and_team_replay() {
         slot: ItemSlot::TOWN_PORTAL,
         target: Target::Unit(tower_id),
     });
-    s.wait_until(secs(1.0), "Troll channels TP", |s| {
+    s.wait_until(1.s(), "Troll channels TP", |s| {
         s.view_of(troll)
             .teleports
             .iter()
@@ -1466,7 +1456,7 @@ fn fogged_town_portal_to_public_tower_is_withheld_in_live_and_team_replay() {
             }
         )
     };
-    s.wait_until(secs(1.0), "Troll receives TP cancel", |s| {
+    s.wait_until(1.s(), "Troll receives TP cancel", |s| {
         s.events_for(troll)
             .since(mark)
             .all()
@@ -1529,11 +1519,11 @@ fn winters_curse_reveals_its_primary_target_when_moonlight_shadow_fades_in() {
     ]);
     s.hero(wyvern)
         .cast_on(AbilityId::WINTERS_CURSE, axe)
-        .until_cast_within(secs(1.5));
+        .until_cast_within(1.5.s());
     s.hero(mirana)
         .cast(AbilityId::MOONLIGHT_SHADOW)
-        .until_cast_within(secs(1.5));
-    s.wait_for_status(mirana, StatusFlags::INVISIBLE, secs(3.0));
+        .until_cast_within(1.5.s());
+    s.wait_for_status(mirana, StatusFlags::INVISIBLE, 3.s());
     s.expect_effect(axe, EffectId::WINTERS_CURSE_AURA);
     s.expect_effect(axe, EffectId::MOONLIGHT_SHADOW);
     assert!(s.view_of(wyvern).seat_hero(axe).is_some());

@@ -11,7 +11,7 @@ use bota_proto::{
     RejectReason as Rj, ReplayRecord, RulePreset, ServerMsg, SlotId, Target, Team,
 };
 use bota_testkit::{
-    EconomyEvent, Seat, SeatHandle, TestServer, item, ms, offset, secs, without_handles,
+    DurationExt, EconomyEvent, Seat, SeatHandle, TestServer, item, offset, without_handles,
 };
 
 fn demo_solo(seat: Seat) -> (TestServer, SeatHandle) {
@@ -79,7 +79,7 @@ fn die_and_buyback(s: &mut TestServer, seat: SeatHandle) -> i32 {
 fn econ_ev(slot: u8, at_secs: f64, gold: i32, items: Vec<ItemId>) -> EconomyEvent {
     EconomyEvent {
         slot: SlotId(slot),
-        at: secs(at_secs),
+        at: at_secs.s(),
         gold,
         items,
     }
@@ -131,7 +131,7 @@ fn buyback_cooldown_480s_next_death_25s_penalty_one_shot_and_no_ability_cd_refre
 
     s.hero(rad).cast(Ab::RAZE_NEAR).until_cast();
     let cd_before = s.view(rad).ability_cooldown_remaining(Ab::RAZE_NEAR);
-    assert!(cd_before > secs(1.0));
+    assert!(cd_before > 1.s());
 
     die(&mut s, rad);
     let plain_respawn = s.player(rad).respawn_remaining();
@@ -144,7 +144,7 @@ fn buyback_cooldown_480s_next_death_25s_penalty_one_shot_and_no_ability_cd_refre
         "buyback must not refresh CD"
     );
     let cd_rem = s.player(rad).buyback_cooldown_remaining();
-    assert!(cd_rem >= secs(479.0) && cd_rem <= secs(480.0));
+    assert!(cd_rem >= 479.s() && cd_rem <= 480.s());
 
     // Second death pays one-shot +25s penalty (public to enemy too).
     die(&mut s, rad);
@@ -158,25 +158,25 @@ fn buyback_cooldown_480s_next_death_25s_penalty_one_shot_and_no_ability_cd_refre
     );
     let delta = pen_respawn.saturating_sub(plain_respawn);
     assert!(
-        delta >= secs(24.5)
-            && delta <= secs(25.5)
+        delta >= 24.5.s()
+            && delta <= 25.5.s()
             && s.player(rad).buyback.unwrap().respawn_penalty == 0
     );
     reject_bb(&mut s, rad, Rj::OnCooldown);
 
     // Third death returns to plain respawn.
-    s.wait_for_respawn(rad, secs(45.0));
+    s.wait_for_respawn(rad, 45.s());
     die(&mut s, rad);
-    assert!(s.player(rad).respawn_remaining().abs_diff(plain_respawn) <= ms(100));
-    s.wait_for_respawn(rad, secs(20.0));
+    assert!(s.player(rad).respawn_remaining().abs_diff(plain_respawn) <= 100.ms());
+    s.wait_for_respawn(rad, 20.s());
 
     let left = s.player(rad).buyback_cooldown_remaining();
-    assert!(left > secs(1.0));
-    s.advance(left.saturating_sub(secs(1.0)));
+    assert!(left > 1.s());
+    s.advance(left.saturating_sub(1.s()));
     die(&mut s, rad);
     assert!(!s.player(rad).is_buyback_ready());
     reject_bb(&mut s, rad, Rj::OnCooldown);
-    s.wait_until(secs(3.0), "buyback CD finishes", |s| {
+    s.wait_until(3.s(), "buyback CD finishes", |s| {
         s.player(rad).is_buyback_ready()
     });
     s.hero(rad).buyback();
@@ -210,13 +210,13 @@ fn buyback_cost_formula_ignores_clock_level_death_and_enemy_held_boots() {
     s.hero(dire).at(meet).item(ItemId::BOOTS).set_gold(600);
     assert_eq!(cost_of(&s, dire), bb_formula(1100));
     s.hero(dire).drop_item(ItemId::BOOTS, Target::None);
-    let boots_loot = s.wait_for_loot(rad, ItemId::BOOTS, secs(3.0));
+    let boots_loot = s.wait_for_loot(rad, ItemId::BOOTS, 3.s());
     assert_eq!(
         (cost_of(&s, dire), cost_of(&s, rad)),
         (bb_formula(1100), bb_formula(600))
     );
     s.hero(rad).take(Target::Unit(boots_loot));
-    s.wait_for_item(rad, ItemId::BOOTS, secs(3.0));
+    s.wait_for_item(rad, ItemId::BOOTS, 3.s());
     s.hero(rad).set_gold(600);
     s.hero(dire).set_gold(600);
     assert_eq!(
@@ -241,7 +241,7 @@ fn buyback_net_worth_bottle_retains_full_worth_when_empty() {
     );
     for _ in 0..3 {
         s.hero(h).use_item(ItemId::BOTTLE).until_cast();
-        s.wait_for_item_ready(h, ItemId::BOTTLE, secs(2.0));
+        s.wait_for_item_ready(h, ItemId::BOTTLE, 2.s());
     }
     s.hero(h).set_gold(600);
     assert_eq!(
@@ -328,7 +328,7 @@ fn reincarnating_hero_blocks_buyback_checks_gold_first_and_preserves_penalty() {
     s.hero(rad).reset_buyback().item(ItemId::AEGIS);
     let deaths = s.player(rad).deaths;
     s.hero(rad).suicide();
-    s.wait_until(secs(1.0), "Aegis reincarnation", |s| {
+    s.wait_until(1.s(), "Aegis reincarnation", |s| {
         s.player(rad).is_reincarnating()
     });
     assert_eq!(s.player(rad).deaths, deaths);
@@ -345,7 +345,7 @@ fn reincarnating_hero_blocks_buyback_checks_gold_first_and_preserves_penalty() {
     );
     s.hero(rad).suicide();
     s.wait_death(rad);
-    assert!(s.player(rad).respawn_remaining() >= secs(36.0));
+    assert!(s.player(rad).respawn_remaining() >= 36.s());
 }
 
 #[test]
@@ -364,7 +364,7 @@ fn buyback_visibility_replay_parity_and_determinism() {
         let before = s.view_of(dire).seat_player(rad).unwrap();
         assert_eq!((before.bought_back_at, before.buyback), (None, None));
         let mark = s.checkpoint();
-        s.advance(secs(1.0));
+        s.advance(1.s());
         die_and_buyback(&mut s, rad);
         assert_eq!(
             (bought_back_slots(&s, rad), bought_back_slots(&s, dire)),
@@ -442,7 +442,7 @@ fn buyback_targeting_rules_and_simultaneous_spam_guard() {
 fn buyback_last_moment_succeeds_and_post_respawn_is_refused() {
     let (mut s1, h1) = demo_solo(Seat::rad(HeroId::SHADOW_FIEND).gold(50_000));
     die(&mut s1, h1);
-    s1.wait_until(secs(15.0), "1 step before respawn", |s| {
+    s1.wait_until(15.s(), "1 step before respawn", |s| {
         s.player(h1).respawn_left == 1
     });
     let (g1, c1) = (s1.player(h1).gold(), cost_of(&s1, h1));
@@ -455,7 +455,7 @@ fn buyback_last_moment_succeeds_and_post_respawn_is_refused() {
 
     let (mut s2, h2) = demo_solo(Seat::rad(HeroId::SHADOW_FIEND).gold(50_000));
     die(&mut s2, h2);
-    s2.wait_for_respawn(h2, secs(15.0));
+    s2.wait_for_respawn(h2, 15.s());
     reject_bb(&mut s2, h2, Rj::HeroAlive);
     assert_eq!(s2.player(h2).bought_back_at, None);
 }
@@ -572,7 +572,7 @@ fn buyback_dead_disassemble_and_combine_preserve_pre_death_unsellability() {
     );
 
     let (mut s, rad) = demo_solo(Seat::rad(HeroId::SHADOW_FIEND).item(radiance));
-    s.advance(ms(100));
+    s.advance(100.ms());
     die(&mut s, rad);
     s.hero(rad).disassemble_slot(ItemSlot(0));
     let g0 = s.player(rad).gold();
@@ -584,7 +584,7 @@ fn buyback_dead_disassemble_and_combine_preserve_pre_death_unsellability() {
         .set_combine_lock(relic, true)
         .item(talisman)
         .set_combine_lock(talisman, true);
-    s_u.advance(ms(100));
+    s_u.advance(100.ms());
     die(&mut s_u, h);
     let unlock = |i| Order::SetCombineLock {
         slot: ItemSlot(i),
@@ -604,7 +604,7 @@ fn buyback_dead_disassemble_and_combine_preserve_pre_death_unsellability() {
     reject_sell0(&mut s_u, h, Rj::HeroDead);
 
     let (mut s_st, h2) = demo_solo(Seat::rad(HeroId::SHADOW_FIEND).item(relic).gold(5000));
-    s_st.advance(ms(100));
+    s_st.advance(100.ms());
     die(&mut s_st, h2);
     s_st.hero(h2).buy(talisman);
     reject_sell0(&mut s_st, h2, Rj::HeroDead);
@@ -614,16 +614,16 @@ fn buyback_dead_disassemble_and_combine_preserve_pre_death_unsellability() {
 fn buyback_for_sale_item_waits_until_respawn_at_fountain() {
     let (mut s, [h]) =
         TestServer::arena([Seat::rad(HeroId::SHADOW_FIEND).item(ItemId::BOOTS).gold(0)])
-            .fixed_respawn(secs(2.0))
+            .fixed_respawn(2.s())
             .build();
     s.hero(h).sell(ItemId::BOOTS);
     assert_eq!(s.view(h).item(ItemId::BOOTS).selling, Some(true));
     die(&mut s, h);
     let gold_dead = s.player(h).gold();
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert_eq!(s.player(h).gold(), gold_dead, "for_sale waits for respawn");
     s.wait_respawn(h);
-    s.wait_for_item_gone(h, ItemId::BOOTS, secs(1.0));
+    s.wait_for_item_gone(h, ItemId::BOOTS, 1.s());
     assert!(s.player(h).gold() > gold_dead);
 }
 
@@ -645,7 +645,7 @@ fn magic_stick_vision_priority_mute_and_backpack_rules() {
     s.hero(dire)
         .move_item(ItemSlot(3), ItemSlot(6))
         .move_item(ItemSlot(2), ItemSlot(7));
-    s.advance(secs(7.0));
+    s.advance(7.s());
     s.hero(dire).move_item(ItemSlot(7), ItemSlot(2));
     assert!(s.view(dire).items[2].unwrap().mute_left > 0 && !s.can_see(dire, rad));
 
@@ -657,7 +657,7 @@ fn magic_stick_vision_priority_mute_and_backpack_rules() {
 
     s.all_vision(true);
     s.hero(rad).refresh();
-    s.wait_until(secs(1.0), "Dire sees Radiant", |s| s.can_see(dire, rad));
+    s.wait_until(1.s(), "Dire sees Radiant", |s| s.can_see(dire, rad));
     s.hero(rad).cast(Ab::RAZE_NEAR).until_cast();
     assert_eq!(
         [0, 1, 2, 6].map(|i| s.view(dire).items[i].unwrap().charges),
@@ -677,7 +677,7 @@ fn courier_return_items_stashes_only_owners_items() {
     let cour = s.courier_unit(ally0);
     s.hero(ally0).put_item(ItemId::IRON_BRANCH, cour);
     s.hero(ally1).put_item(ItemId::CIRCLET, cour);
-    s.wait_until(secs(3.0), "courier holds both", |s| {
+    s.wait_until(3.s(), "courier holds both", |s| {
         s.unit_view(cour).has_item(ItemId::IRON_BRANCH)
             && s.unit_view(cour).has_item(ItemId::CIRCLET)
     });
@@ -689,7 +689,7 @@ fn courier_return_items_stashes_only_owners_items() {
         .expect("ReturnStash")
         .id;
     s.unit(cour).cast(return_ab).until_cast();
-    s.wait_until(secs(3.0), "Branch stashed", |s| {
+    s.wait_until(3.s(), "Branch stashed", |s| {
         !s.unit_view(cour).has_item(ItemId::IRON_BRANCH)
     });
     assert!(
@@ -724,10 +724,10 @@ fn scheduled_economy_events_deliver_gold_and_sellable_items_deterministically() 
         .seats(sf())
         .build();
 
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert!(s.player(rad).gold() == s.player(dire).gold() && !s.view(rad).has_item(ItemId::BOOTS));
 
-    s.wait_until(secs(3.0), "EconomyEvent delivers", |s| {
+    s.wait_until(3.s(), "EconomyEvent delivers", |s| {
         s.view(rad).has_item(ItemId::BOOTS) && s.view(rad).has_item(ItemId::CIRCLET)
     });
     assert!(
@@ -751,7 +751,7 @@ fn scheduled_economy_events_deliver_gold_and_sellable_items_deterministically() 
             ]);
         }
         let (mut s, _) = b.seats(sf()).build();
-        s.advance(secs(4.0));
+        s.advance(4.s());
         without_handles(s.full_view().as_view())
     };
     let (a, b, plain) = (run(true), run(true), run(false));

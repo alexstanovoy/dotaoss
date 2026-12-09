@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use bota_proto::{AbilityId as Ab, Fixed, HeroId, RuneKind, Vec2};
-use bota_testkit::{Checkpoint, IntoActor, IntoTarget, Seat, SeatHandle, TestServer, ms};
+use bota_testkit::{Checkpoint, DurationExt, IntoActor, IntoTarget, Seat, SeatHandle, TestServer};
 
 /// Integer fixed-point shorthand.
 pub const fn fx(n: i32) -> Fixed {
@@ -163,7 +163,7 @@ pub fn land_attack(s: &mut TestServer, attacker: SeatHandle, victim: SeatHandle)
 pub fn pickup_rune(s: &mut TestServer, seat: SeatHandle, kind: RuneKind, near: Vec2) {
     let (rid, rpos) = s.spawn_and_find_rune(seat, kind, near);
     s.hero(seat).at(rpos);
-    s.advance(ms(50));
+    s.advance(50.ms());
     s.hero(seat).take(rid);
 }
 

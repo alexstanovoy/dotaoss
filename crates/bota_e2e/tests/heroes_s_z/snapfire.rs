@@ -41,7 +41,7 @@ fn boomstick_innate_scales_attack_damage_by_distance_and_respects_break() {
 
     // Close range under Break: 0% Boomstick bonus.
     s.hero(foe).at(arena_east(80));
-    s.break_passives(hero, secs(5.0));
+    s.break_passives(hero, 5.s());
     let dmg_broken = swing(&mut s);
     assert!(
         dmg_broken < dmg_close - 20,
@@ -169,7 +169,7 @@ fn mortimer_kisses_channeled_barrage_hits_bkb_leaves_burn_zones_and_l25_globs() 
     s.hero(hero)
         .cast_on(Ab::MORTIMER_KISSES, foe_pos)
         .until_cast();
-    s.advance(secs(2.7));
+    s.advance(2.7.s());
     assert!(hp_before - s.view(foe).hp > 200);
     assert!(!s.view_of(hero).ground_zones.is_empty());
 }
@@ -223,7 +223,7 @@ fn snapfire_point_blank_scatterblast_slows_attack_speed_50pct_more() {
                 attack_speed: 300,
                 ..ModifierSpec::NOMINAL
             },
-            secs(10.0),
+            10.s(),
         );
     }
     let (near0, far0) = (s.view(axe1).attack_speed, s.view(axe2).attack_speed);
@@ -249,12 +249,12 @@ fn snapfire_mortimer_kisses_waits_half_a_second_before_its_first_burn_tick() {
     let first = s
         .hero(snap)
         .cast_on(Ab::MORTIMER_KISSES, axe_pos)
-        .until_hit_on_within(axe, secs(3.5))
+        .until_hit_on_within(axe, 3.5.s())
         .damaged(axe)
         .by(Ab::MORTIMER_KISSES)
         .amounts();
     s.hero(snap).stop();
-    s.advance(ms(330));
+    s.advance(330.ms());
     let after = s
         .events_for(snap)
         .since(mark)
@@ -274,7 +274,7 @@ fn snapfire_scatterblast_talent_pushes_only_point_blank_targets_to_the_boundary(
         axe_at(300).disarmed(),
         sven_at(510).disarmed(),
     ]);
-    s.hero(snap).root_self(secs(10.0));
+    s.hero(snap).root_self(10.s());
     let (origin, far0) = (s.view(snap).pos, s.view(sven).pos);
     s.hero(snap)
         .cast_on(Ab::SCATTERBLAST, arena_east(650))
@@ -302,11 +302,9 @@ fn firesnap_cookie_leaves_the_ally_in_place_until_the_projectile_arrives() {
         .ability(Ab::FIRESNAP_COOKIE)
         .first_time()
         .unwrap();
-    s.wait_until(secs(1.0), "Axe begins cookie hop", |s| {
-        s.view(axe).pos != start
-    });
+    s.wait_until(1.s(), "Axe begins cookie hop", |s| s.view(axe).pos != start);
     // 480u / 1200u/s = 0.4s (12 ticks).
-    assert_eq!(s.game_time() - cast_t, secs(0.4));
+    assert_eq!(s.game_time() - cast_t, 0.4.s());
 }
 
 #[test]
@@ -325,7 +323,7 @@ fn spit_out_burn_scales_with_mortimer_kisses_rank() {
                     .cast_on(Ab::GOBBLE_UP, ally)
                     .until_effect(snap, Ef::SNAPFIRE_GOBBLE_UP_BELLY)
                     .cast_on(Ab::SPIT_CREEP, sven_pos);
-                s.advance(secs(2.3));
+                s.advance(2.3.s());
             })
             .damaged(sven)
             .iter()
@@ -357,7 +355,7 @@ fn snapfire_boomstick_amplifies_abilities_and_ignores_buildings() {
             me().level(25).learn(Ab::SCATTERBLAST, 4),
             axe_at(dist).passive(),
         ]);
-        s.hero(axe).root_self(secs(10.0));
+        s.hero(axe).root_self(10.s());
         s.hero(snap)
             .cast_on(Ab::SCATTERBLAST, arena_east(dist))
             .until_hit_on(axe)
@@ -398,13 +396,13 @@ fn snapfire_scatterblast_initial_width_is_not_widened_by_chasm_stone() {
         me().learn(Ab::SCATTERBLAST, 1).item(Item::CHASM_STONE),
         Seat::dire(Hero::AXE).offset(0, 295).passive(),
     ]);
-    s.hero(axe).root_self(secs(10.0));
+    s.hero(axe).root_self(10.s());
     let dmg = s
         .measure(snap, |s| {
             s.hero(snap)
                 .cast_on(Ab::SCATTERBLAST, arena_east(600))
                 .until_cast();
-            s.wait_for_no_projectiles(snap, secs(2.0));
+            s.wait_for_no_projectiles(snap, 2.s());
         })
         .damaged(axe)
         .by(Ab::SCATTERBLAST)
@@ -415,13 +413,13 @@ fn snapfire_scatterblast_initial_width_is_not_widened_by_chasm_stone() {
 #[test]
 fn snapfire_spit_out_kills_gobbled_creep() {
     let (mut s, [snap, axe]) = arena_of([me().scepter(), axe_at(500).passive()]);
-    s.hero(axe).root_self(secs(15.0));
+    s.hero(axe).root_self(15.s());
     let creep = s.spawn_demo_melee_creep(snap, Team::Dire, arena_east(100));
-    s.unit(creep).root_self(secs(15.0)).disarm_self(secs(15.0));
+    s.unit(creep).root_self(15.s()).disarm_self(15.s());
     s.hero(snap)
         .cast_on(Ab::GOBBLE_UP, creep)
         .until_effect(snap, Ef::SNAPFIRE_GOBBLE_UP_BELLY);
-    s.wait_until(secs(1.0), "Spit Creep slot appears", |s| {
+    s.wait_until(1.s(), "Spit Creep slot appears", |s| {
         s.view(snap).try_ability(Ab::SPIT_CREEP).is_some()
     });
     s.hero(snap)
@@ -436,18 +434,18 @@ fn snapfire_mortimer_kisses_can_be_retargeted_while_channeling() {
         me().level(6).learn(Ab::MORTIMER_KISSES, 1),
         Seat::dire(Hero::AXE).offset(0, 900).passive(),
     ]);
-    s.hero(axe).root_self(secs(15.0));
+    s.hero(axe).root_self(15.s());
     let mark = s.checkpoint();
     s.hero(snap)
         .cast_on(Ab::MORTIMER_KISSES, arena_east(900))
         .until_cast();
-    s.wait_until(secs(1.0), "channeling Mortimer Kisses", |s| {
+    s.wait_until(1.s(), "channeling Mortimer Kisses", |s| {
         s.view(snap)
             .channel
             .is_some_and(|c| c.ability == Ab::MORTIMER_KISSES)
     });
     s.hero(snap).move_to(arena_offset(0, 900));
-    s.wait_until(secs(6.0), "retargeted Mortimer Kisses hits Axe", |s| {
+    s.wait_until(6.s(), "retargeted Mortimer Kisses hits Axe", |s| {
         s.ability_damage_since(axe, mark, Ab::MORTIMER_KISSES, axe) > 0
     });
 }
@@ -465,6 +463,6 @@ fn snapfire_talent_scatterblast_does_not_knock_back_debuff_immune_enemy() {
     s.hero(snap)
         .cast_on(Ab::SCATTERBLAST, start)
         .until_hit_on(axe);
-    s.wait_for_no_projectiles(snap, secs(2.0));
+    s.wait_for_no_projectiles(snap, 2.s());
     assert_eq!(s.view(axe).pos, start);
 }

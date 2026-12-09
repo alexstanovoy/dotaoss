@@ -15,7 +15,7 @@ use bota_proto::{
     StatusFlags as Sf, Target, Team, UnitKind, Vec2,
 };
 use bota_testkit::{
-    ARENA_WEST, Seat, TestServer, arena_east, arena_offset, dist_units, ms, offset, secs,
+    ARENA_WEST, DurationExt, Seat, TestServer, arena_east, arena_offset, dist_units, offset,
 };
 
 fn item(key: &str) -> ItemId {
@@ -39,7 +39,7 @@ fn dota_bug_lich_frost_shield_heals_ice_spire_pip() {
         "Lich Frost Shield heals Ice Spire 1 pip per pulse (Dota 7.42a fails to heal Spire)",
     )
     .build();
-    s.hero(drow).disarm_self(secs(0.05));
+    s.hero(drow).disarm_self(0.05.s());
     s.hero(lich)
         .cast_on(Ab::ICE_SPIRE, arena_east(320))
         .until_cast();
@@ -48,7 +48,7 @@ fn dota_bug_lich_frost_shield_heals_ice_spire_pip() {
     });
     let full = s.unit_view(spire).hit_health.expect("Ice Spire pip health");
     s.hero(drow).attack(spire);
-    s.wait_until(secs(2.5), "Drow removes 1 pip", |s| {
+    s.wait_until(2.5.s(), "Drow removes 1 pip", |s| {
         s.unit_view(spire).hit_health.unwrap() < full
     });
     s.hero(drow).stop();
@@ -59,7 +59,7 @@ fn dota_bug_lich_frost_shield_heals_ice_spire_pip() {
     s.hero(lich)
         .cast_on(Ab::FROST_SHIELD, spire)
         .until_effect(spire, Ef::LICH_FROST_SHIELD);
-    s.wait_until(secs(2.0), "Frost Shield restores Ice Spire pip", |s| {
+    s.wait_until(2.s(), "Frost Shield restores Ice Spire pip", |s| {
         s.unit_view(spire).hit_health == Some(full)
     });
 }
@@ -116,7 +116,7 @@ fn dota_bug_venomancer_plague_ward_prioritizes_hero() {
     let ward = s.wait_spawn(veno, "Plague Ward", |u| {
         u.effects.iter().any(|e| e.id == Ef::VENOMANCER_PLAGUE_WARD)
     });
-    s.wait_until(secs(1.2), "Plague Ward lands first attack", |s| {
+    s.wait_until(1.2.s(), "Plague Ward lands first attack", |s| {
         s.events_for(veno).since(mv).all().any(|e| {
             matches!(
                 e.kind,
@@ -169,7 +169,7 @@ fn dota_bug_doom_devoured_neutral_abilities_auto_level() {
 
     for (time_s, expected_lvl) in [(15 * 60 + 5, 2u8), (30 * 60 + 5, 3u8)] {
         s.set_game_time(time_s);
-        s.wait_until(secs(1.0), "stolen neutral auto-levels", |s| {
+        s.wait_until(1.s(), "stolen neutral auto-levels", |s| {
             s.view(doom).ability_level(stomp) == Some(expected_lvl)
         });
         s.observe(doom).ability(stomp).level.assert_eq(expected_lvl);
@@ -236,7 +236,7 @@ fn dota_bug_meteor_hammer_destroys_trees_in_400_radius() {
     s.hero(lion).at(approach).item(ItemId::METEOR_HAMMER);
     assert!(!s.view_of(lion).felled_trees.contains(&tree_idx));
     s.hero(lion).use_item_on(ItemId::METEOR_HAMMER, tree_pos);
-    s.wait_until(secs(3.2), "Meteor Hammer fells tree", |s| {
+    s.wait_until(3.2.s(), "Meteor Hammer fells tree", |s| {
         s.view_of(lion).felled_trees.contains(&tree_idx)
     });
 }
@@ -261,9 +261,9 @@ fn dota_bug_leshrac_split_earth_stuns_exact_1_7s() {
         .cast_on(Ab::SPLIT_EARTH, arena_east(300))
         .until_cast();
     s.wait_status(axe, Sf::STUNNED);
-    s.advance(secs(1.6));
+    s.advance(1.6.s());
     s.observe(axe).stunned.assert_true();
-    s.advance(ms(150));
+    s.advance(150.ms());
     s.observe(axe)
         .stunned
         .expect_dota_bug(
@@ -289,7 +289,7 @@ fn dota_bug_leshrac_nihilism_does_not_dispel_cyclone() {
     .build();
     s.hero(lesh).cast(Ab::GREATER_LIGHTNING_STORM).until_cast();
     s.hero(axe).use_item_on(ItemId::CYCLONE, lesh).until_cast();
-    s.advance(ms(500));
+    s.advance(500.ms());
     s.observe(lesh)
         .invulnerable
         .expect_dota_bug(
@@ -391,7 +391,7 @@ fn dota_bug_eldwurms_edda_scales_base_int_only() {
                     target: Target::None,
                 });
             }
-            s.advance(ms(100));
+            s.advance(100.ms());
         }
         (base_int, s.view(ww).attributes.intelligence)
     };
@@ -564,7 +564,7 @@ fn dota_bug_nullifier_reduces_allied_hero_forced_movement() {
     )
     .build();
     s.hero(sven).move_to(arena_east(30));
-    s.advance(ms(170));
+    s.advance(170.ms());
     s.hero(sven).stop();
     let start = s.observe(sven).pos.value();
 
@@ -572,7 +572,7 @@ fn dota_bug_nullifier_reduces_allied_hero_forced_movement() {
         .use_item_on("item_nullifier", sven)
         .until_effect(sven, Ef::NULLIFIER_MUTE);
     s.hero(snap).cast_on(Ab::FIRESNAP_COOKIE, sven).until_cast();
-    s.advance(secs(1.5));
+    s.advance(1.5.s());
 
     // Normal Firesnap Cookie hops ~425u east; 60% Nullifier reduction shortens it to ~170u.
     let reduced_target = offset(start, 170, 0);
@@ -606,11 +606,11 @@ fn dota_bug_manta_grimstroke_illusion_applies_ink_trail() {
     )
     .build();
     s.hero(grim).use_item(ItemId::MANTA).until_cast();
-    s.advance(ms(150));
+    s.advance(150.ms());
     let ill = s.require_unit(grim, |u| u.is_illusion);
     s.hero(grim).at(arena_east(-900)).hold();
     s.unit(ill).attack(sven);
-    s.wait_for_effect(sven, Ef::INK_TRAIL_DEBUFF, secs(2.5));
+    s.wait_for_effect(sven, Ef::INK_TRAIL_DEBUFF, 2.5.s());
     s.observe(sven)
         .has_effect(Ef::INK_TRAIL_DEBUFF)
         .expect_dota_bug(
@@ -673,7 +673,7 @@ fn dota_bug_passive_gold_90gpm() {
     .build();
     s.start_game();
     let g0 = s.player(rad).gold();
-    s.advance(secs(120.0));
+    s.advance(120.s());
     let accrued = s.player(rad).gold() - g0;
     assert_eq!(accrued, 180, "exact 90 GPM over 120s must accrue 180 gold");
     assert_eq!(passive_gold_by(120 * rules::TICKS_PER_SECOND), 180);
@@ -704,9 +704,9 @@ fn dota_bug_primal_beast_colossal_disabled_by_break() {
     )
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(viper).cast_on(Ab::VIPER_STRIKE, pb);
-    s.advance(secs(1.35));
+    s.advance(1.35.s());
 
     s.observe(pb).broken.assert_true();
     s.observe(pb)
@@ -743,13 +743,13 @@ fn dota_bug_void_spirit_resonant_pulse_absorbs_physical_spells() {
     )
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(vs).cast(Ab::RESONANT_PULSE);
-    s.advance(secs(0.35));
+    s.advance(0.35.s());
     let hp_before = s.observe(vs).hp;
 
     s.hero(bb).cast(Ab::QUILL_SPRAY);
-    s.advance(secs(0.25));
+    s.advance(0.25.s());
 
     (hp_before - s.observe(vs).hp)
         .expect_dota_bug(

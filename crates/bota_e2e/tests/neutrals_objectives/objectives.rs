@@ -12,7 +12,7 @@ use bota_proto::{
     UnitKind, UnitView, Vec2,
 };
 use bota_testkit::{
-    ARENA_EAST, ARENA_WEST, Checkpoint, Seat, SeatHandle, SeatSpec, TestServer, ms, secs,
+    ARENA_EAST, ARENA_WEST, Checkpoint, DurationExt, Seat, SeatHandle, SeatSpec, TestServer,
 };
 
 use super::pt;
@@ -74,13 +74,13 @@ fn captured_event(
 }
 
 fn wait_captured(s: &mut TestServer, viewer: SeatHandle, mark: Checkpoint, limit: f64, msg: &str) {
-    s.wait_until(secs(limit), msg, |s| {
+    s.wait_until(limit.s(), msg, |s| {
         captured_event(s, viewer, mark).is_some()
     });
 }
 
 fn wait_outpost_team(s: &mut TestServer, at: Vec2, want: Team, msg: &str) {
-    s.wait_until(secs(8.0), msg, |s| outpost_team(s, at) == want);
+    s.wait_until(8.s(), msg, |s| outpost_team(s, at) == want);
 }
 
 fn shrine_event(
@@ -98,9 +98,7 @@ fn shrine_event(
 }
 
 fn wait_shrine(s: &mut TestServer, viewer: SeatHandle, mark: Checkpoint, limit: f64, msg: &str) {
-    s.wait_until(secs(limit), msg, |s| {
-        shrine_event(s, viewer, mark).is_some()
-    });
+    s.wait_until(limit.s(), msg, |s| shrine_event(s, viewer, mark).is_some());
 }
 
 fn fog_replay_duel(seats: [SeatSpec; 2]) -> (TestServer, [SeatHandle; 2]) {
@@ -122,7 +120,7 @@ fn fell_radiant_mid_t2(s: &mut TestServer, actor: SeatHandle) {
     s.hero(actor).at(t2_pos + pt(0, -250));
     let t2_id = unit_at(s, actor, UnitKind::Tower, t2_pos);
     s.hero(actor).destroy(t2_id);
-    s.wait_until(secs(1.0), "Radiant mid T2 destroyed", |s| {
+    s.wait_until(1.s(), "Radiant mid T2 destroyed", |s| {
         s.full_view()
             .units
             .iter()
@@ -172,11 +170,9 @@ fn setup_dire_at_radiant_outpost<const N: usize>(
 fn light_watcher(s: &mut TestServer, seat: SeatHandle, watcher_pos: Vec2) -> bool {
     let wid = unit_at(s, seat, UnitKind::Watcher, watcher_pos);
     let _ = s.hero(seat).try_order(click_order(wid));
-    let began = s.wait_until_opt(secs(1.0), |s| {
-        s.view(seat).has_status(StatusFlags::CHANNELLING)
-    });
+    let began = s.wait_until_opt(1.s(), |s| s.view(seat).has_status(StatusFlags::CHANNELLING));
     if began {
-        s.wait_for_status_end(seat, StatusFlags::CHANNELLING, secs(2.0));
+        s.wait_for_status_end(seat, StatusFlags::CHANNELLING, 2.s());
     }
     began
 }
@@ -191,14 +187,14 @@ fn an_outpost_is_captured_by_a_six_second_channel_once_a_tier_two_tower_has_fall
     assert_eq!(outpost_team(&s, pos), Team::Radiant);
     let oid = unit_at(&s, dire, UnitKind::Outpost, pos);
     let _ = s.hero(dire).try_order(click_order(oid));
-    s.advance(secs(7.0));
+    s.advance(7.s());
     assert_eq!(outpost_team(&s, pos), Team::Radiant);
 
     let (mut s, [rad, dire], pos) =
         setup_dire_at_radiant_outpost([Team::Radiant, Team::Dire], true);
     let oid = unit_at(&s, dire, UnitKind::Outpost, pos);
     s.hero(dire).order(click_order(oid));
-    s.wait_for_status(dire, StatusFlags::CHANNELLING, secs(1.0));
+    s.wait_for_status(dire, StatusFlags::CHANNELLING, 1.s());
     assert!(
         s.view(dire)
             .abilities
@@ -206,14 +202,14 @@ fn an_outpost_is_captured_by_a_six_second_channel_once_a_tier_two_tower_has_fall
             .all(|a| a.id != AbilityId::CAPTURE)
     );
     s.hero(dire).stop();
-    s.wait_for_status_end(dire, StatusFlags::CHANNELLING, secs(0.5));
+    s.wait_for_status_end(dire, StatusFlags::CHANNELLING, 0.5.s());
 
     let mark = s.checkpoint();
     s.hero(dire).order(click_order(oid));
-    s.wait_for_status(dire, StatusFlags::CHANNELLING, secs(1.0));
+    s.wait_for_status(dire, StatusFlags::CHANNELLING, 1.s());
     let started = s.game_time();
     wait_captured(&mut s, dire, mark, 8.0, "Dire captures Radiant Outpost");
-    assert!((secs(5.9)..=secs(6.15)).contains(&(s.game_time() - started)));
+    assert!((5.9.s()..=6.15.s()).contains(&(s.game_time() - started)));
     assert_eq!(outpost_team(&s, pos), Team::Dire);
     s.expect_no_status(dire, StatusFlags::CHANNELLING);
 
@@ -236,13 +232,13 @@ fn two_capturers_share_the_six_seconds() {
     let mark = s.checkpoint();
     s.hero(d1).order(click_order(o1));
     s.hero(d2).order(click_order(o2));
-    s.wait_until(secs(1.0), "both Dire heroes channel", |s| {
+    s.wait_until(1.s(), "both Dire heroes channel", |s| {
         s.view(d1).has_status(StatusFlags::CHANNELLING)
             && s.view(d2).has_status(StatusFlags::CHANNELLING)
     });
     let started = s.game_time();
     wait_captured(&mut s, d1, mark, 5.0, "two capturers finish in ~3s");
-    assert!((secs(2.85)..=secs(3.15)).contains(&(s.game_time() - started)));
+    assert!((2.85.s()..=3.15.s()).contains(&(s.game_time() - started)));
 }
 
 #[test]
@@ -251,27 +247,27 @@ fn a_stun_or_a_move_breaks_the_capture_and_its_progress_is_lost() {
     let oid = unit_at(&s, dire, UnitKind::Outpost, pos);
 
     s.hero(dire).order(click_order(oid));
-    s.wait_for_status(dire, StatusFlags::CHANNELLING, secs(1.0));
-    s.advance(secs(3.0));
-    s.hero(dire).stun(dire, secs(0.4));
-    s.wait_for_status_end(dire, StatusFlags::CHANNELLING, secs(0.5));
-    s.wait_for_status_end(dire, StatusFlags::STUNNED, secs(1.0));
+    s.wait_for_status(dire, StatusFlags::CHANNELLING, 1.s());
+    s.advance(3.s());
+    s.hero(dire).stun(dire, 0.4.s());
+    s.wait_for_status_end(dire, StatusFlags::CHANNELLING, 0.5.s());
+    s.wait_for_status_end(dire, StatusFlags::STUNNED, 1.s());
 
     s.hero(dire).order(click_order(oid));
-    s.wait_for_status(dire, StatusFlags::CHANNELLING, secs(1.0));
-    s.advance(secs(3.0));
+    s.wait_for_status(dire, StatusFlags::CHANNELLING, 1.s());
+    s.advance(3.s());
     let away = s.view(dire).pos + pt(0, 200);
     s.hero(dire).move_to(away);
-    s.wait_for_status_end(dire, StatusFlags::CHANNELLING, secs(0.5));
+    s.wait_for_status_end(dire, StatusFlags::CHANNELLING, 0.5.s());
     assert_eq!(outpost_team(&s, pos), Team::Radiant);
 
     s.hero(dire).at(pos + pt(140, 100));
     let mark = s.checkpoint();
     s.hero(dire).order(click_order(oid));
-    s.wait_for_status(dire, StatusFlags::CHANNELLING, secs(1.0));
+    s.wait_for_status(dire, StatusFlags::CHANNELLING, 1.s());
     let started = s.game_time();
     wait_captured(&mut s, dire, mark, 8.0, "full recapture completes");
-    assert!((secs(5.9)..=secs(6.15)).contains(&(s.game_time() - started)));
+    assert!((5.9.s()..=6.15.s()).contains(&(s.game_time() - started)));
 }
 
 #[test]
@@ -288,7 +284,7 @@ fn the_home_side_retakes_its_outpost_with_no_tower_down() {
     wait_outpost_team(&mut s, pos, Team::Radiant, "Radiant retakes Outpost");
 
     let _ = s.hero(rad).try_order(click_order(r_op));
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.expect_no_status(rad, StatusFlags::CHANNELLING);
 }
 
@@ -305,8 +301,8 @@ fn a_scroll_carries_to_an_outpost_its_side_holds() {
             slot: ItemSlot::TOWN_PORTAL,
             target: Target::Pos(pos),
         });
-        s.wait_for_status(dire, StatusFlags::CHANNELLING, secs(1.0));
-        s.wait_for_status_end(dire, StatusFlags::CHANNELLING, secs(8.0));
+        s.wait_for_status(dire, StatusFlags::CHANNELLING, 1.s());
+        s.wait_for_status_end(dire, StatusFlags::CHANNELLING, 8.s());
     };
 
     s.hero(dire).at(dire_home + pt(-600, -600)).refresh();
@@ -330,7 +326,7 @@ fn a_scroll_carries_to_an_outpost_its_side_holds() {
 fn an_outpost_can_be_captured_while_silenced() {
     let (mut s, [_, dire], pos) = setup_dire_at_radiant_outpost([Team::Radiant, Team::Dire], true);
     let oid = unit_at(&s, dire, UnitKind::Outpost, pos);
-    s.hero(dire).control(dire, ControlKind::Silence, secs(12.0));
+    s.hero(dire).control(dire, ControlKind::Silence, 12.s());
     s.expect_status(dire, StatusFlags::SILENCED);
     s.hero(dire).order(click_order(oid));
     wait_outpost_team(&mut s, pos, Team::Dire, "silenced Dire captures Outpost");
@@ -368,16 +364,16 @@ fn a_watcher_channel_takes_one_second_even_with_an_opponent_beside_it() {
     ] {
         let wid = unit_at(&s, seat, UnitKind::Watcher, pos);
         s.hero(seat).order(click_order(wid));
-        s.wait_for_status(seat, StatusFlags::CHANNELLING, secs(1.0));
+        s.wait_for_status(seat, StatusFlags::CHANNELLING, 1.s());
         let started = s.game_time();
         assert_eq!(watcher_lit(&s, pos), before);
 
-        s.advance(secs(0.85));
+        s.advance(0.85.s());
         s.expect_status(seat, StatusFlags::CHANNELLING);
         assert_eq!(watcher_lit(&s, pos), before);
 
-        s.wait_for_status_end(seat, StatusFlags::CHANNELLING, secs(0.5));
-        assert!((secs(0.9)..=secs(1.15)).contains(&(s.game_time() - started)));
+        s.wait_for_status_end(seat, StatusFlags::CHANNELLING, 0.5.s());
+        assert!((0.9.s()..=1.15.s()).contains(&(s.game_time() - started)));
         assert_eq!(watcher_lit(&s, pos), after);
     }
 }
@@ -407,7 +403,7 @@ fn a_lit_watcher_sees_for_its_side_by_day_and_night_for_seven_minutes() {
                     })
                     .is_accepted()
                     && {
-                        s.advance(secs(0.1));
+                        s.advance(0.1.s());
                         outside.is_none_or(|m| !s.view(dire).pos.within(pos, rules::units(m)))
                             && s.entity_of(rad, dire).is_some()
                     }
@@ -420,7 +416,7 @@ fn a_lit_watcher_sees_for_its_side_by_day_and_night_for_seven_minutes() {
     assert!(count_visible(&mut s, 550, None) > 0);
 
     s.time_of_day(true);
-    s.advance(secs(0.1));
+    s.advance(0.1.s());
     assert_eq!(count_visible(&mut s, 550, Some(460)), 0);
     assert!(count_visible(&mut s, 400, None) > 0);
 
@@ -433,7 +429,7 @@ fn a_lit_watcher_sees_for_its_side_by_day_and_night_for_seven_minutes() {
                 })
                 .is_accepted()
                 && {
-                    s.advance(secs(0.1));
+                    s.advance(0.1.s());
                     s.entity_of(rad, dire).is_some()
                 }
         })
@@ -441,7 +437,7 @@ fn a_lit_watcher_sees_for_its_side_by_day_and_night_for_seven_minutes() {
     s.hero(dire).at(lit_spot);
     assert!(s.entity_of(rad, dire).is_some());
 
-    s.advance(secs(420.0));
+    s.advance(420.s());
     assert_eq!(watcher_lit(&s, pos), None);
     assert!(s.entity_of(rad, dire).is_none());
 }
@@ -458,7 +454,7 @@ fn a_move_beside_the_shrine_watcher_routes_to_its_far_side_on_both_maps() {
             .build();
         s.start_game();
         s.hero(rad).move_to(w + pt(50, 0));
-        s.wait_until(secs(8.0), "hero routes around Watcher", |s| {
+        s.wait_until(8.s(), "hero routes around Watcher", |s| {
             s.view(rad).pos.within(w + pt(50, 0), rules::units(24))
         });
     }
@@ -476,7 +472,7 @@ fn a_hero_walks_onto_a_shrine_of_wisdom_and_stands_in_its_middle() {
                 .build();
             s.start_game();
             s.hero(rad).move_to(shrine);
-            s.wait_until(secs(8.0), "hero walks onto Shrine", |s| {
+            s.wait_until(8.s(), "hero walks onto Shrine", |s| {
                 s.view(rad).pos.within(shrine, rules::units(24))
             });
         }
@@ -493,7 +489,7 @@ fn the_other_side_puts_a_lit_watcher_out_for_two_minutes() {
     assert!(!light_watcher(&mut s, rad, pos));
     assert_eq!(watcher_lit(&s, pos), None);
 
-    s.advance(secs(120.0));
+    s.advance(120.s());
     assert!(light_watcher(&mut s, dire, pos));
     assert_eq!(watcher_lit(&s, pos), Some(Team::Dire));
 }
@@ -575,7 +571,7 @@ fn disabling_a_watcher_removes_the_vision_grant_from_every_view() {
 #[test]
 fn a_silenced_hero_can_light_a_watcher() {
     let (mut s, rad, _, pos) = setup_watcher_scene();
-    s.hero(rad).control(rad, ControlKind::Silence, secs(3.0));
+    s.hero(rad).control(rad, ControlKind::Silence, 3.s());
     s.expect_status(rad, StatusFlags::SILENCED);
     assert!(light_watcher(&mut s, rad, pos));
     assert_eq!(watcher_lit(&s, pos), Some(Team::Radiant));
@@ -607,8 +603,8 @@ fn setup_shrine_scene<const N: usize>(
         .seats(specs)
         .build();
     if arm {
-        s.wait_for_game_clock(activation_secs as i32, secs(2.0));
-        s.advance(secs(0.1));
+        s.wait_for_game_clock(activation_secs as i32, 2.s());
+        s.advance(0.1.s());
     }
     (s, seats, shrine_pos)
 }
@@ -631,7 +627,7 @@ fn shrine_gathering_is_hidden_until_the_observer_has_vision() {
     assert_eq!(full_unit_at(&s, UnitKind::Shrine, pos).gathering, None);
 
     s.hero(rad).at(pos + pt(200, 0));
-    s.advance(secs(1.0));
+    s.advance(1.s());
     let told = full_unit_at(&s, UnitKind::Shrine, pos)
         .gathering
         .expect("countdown");
@@ -658,16 +654,16 @@ fn shrine_gathering_is_hidden_until_the_observer_has_vision() {
 fn a_shrine_gathered_in_three_seconds_gives_two_hundred_then_four_hundred() {
     let (mut s, [rad, dire], pos) = shrine_duel(7 * 60 - 4, false);
     s.hero(rad).at(pos + pt(200, 0));
-    s.advance(secs(3.5));
+    s.advance(3.5.s());
     assert_eq!(full_unit_at(&s, UnitKind::Shrine, pos).gathering, None);
 
     let (mark, xp_gap0) = (s.checkpoint(), s.player(rad).xp - s.player(dire).xp);
-    s.wait_until(secs(2.0), "Shrine starts at 7:00", |s| {
+    s.wait_until(2.s(), "Shrine starts at 7:00", |s| {
         full_unit_at(s, UnitKind::Shrine, pos).gathering.is_some()
     });
     let started = s.game_time();
     wait_shrine(&mut s, rad, mark, 4.5, "Shrine activates after 3s");
-    assert!((secs(2.85)..=secs(3.15)).contains(&(s.game_time() - started)));
+    assert!((2.85.s()..=3.15.s()).contains(&(s.game_time() - started)));
     assert_eq!(
         shrine_event(&s, rad, mark),
         Some((Team::Radiant, 200, s.entity_of(rad, rad)))
@@ -717,21 +713,21 @@ fn a_shrine_rewards_a_gatherer_and_the_least_experienced_ally() {
 fn an_enemy_in_the_shrine_runs_its_countdown_back() {
     let (mut s, [rad, dire], pos) = shrine_duel(7 * 60, true);
     s.hero(rad).at(pos + pt(200, 0));
-    s.advance(secs(1.5));
+    s.advance(1.5.s());
     let half = full_unit_at(&s, UnitKind::Shrine, pos).gathering.unwrap();
     assert_eq!(half.side, Team::Radiant);
 
     s.hero(dire).at(pos + pt(0, 200));
-    s.advance(secs(0.35));
+    s.advance(0.35.s());
     let contested = full_unit_at(&s, UnitKind::Shrine, pos).gathering.unwrap();
     assert!(contested.progress < half.progress - 10);
 
     let (mark, start) = (s.checkpoint(), s.game_time());
     s.hero(rad).at(map_of(DOTA_ID).fountains[0]);
-    s.wait_until(secs(4.0), "Dire finishes Shrine gathering", |s| {
+    s.wait_until(4.s(), "Dire finishes Shrine gathering", |s| {
         matches!(shrine_event(s, dire, mark), Some((Team::Dire, ..)))
     });
-    assert!(s.game_time() - start < secs(2.7));
+    assert!(s.game_time() - start < 2.7.s());
     assert_eq!(s.player(dire).xp - s.player(rad).xp, 200);
 }
 
@@ -752,12 +748,12 @@ fn a_banished_hero_alone_in_the_shrine_gathers_nothing_until_it_returns() {
     let mark = s.checkpoint();
     s.hero(od)
         .cast_on(AbilityId::ASTRAL_IMPRISONMENT, od)
-        .until_cast_within(secs(1.0));
-    s.advance(secs(3.5));
+        .until_cast_within(1.s());
+    s.advance(3.5.s());
     assert_eq!(full_unit_at(&s, UnitKind::Shrine, pos).gathering, None);
     assert!(shrine_event(&s, od, mark).is_none());
 
-    s.wait_until(secs(5.0), "OD gathers Shrine after banish", |s| {
+    s.wait_until(5.s(), "OD gathers Shrine after banish", |s| {
         matches!(shrine_event(s, od, mark), Some((Team::Radiant, 200, _)))
     });
 }
@@ -774,15 +770,15 @@ fn a_cycloned_hero_alone_in_the_shrine_still_gathers_it() {
         1,
     );
     s.hero(rad).at(pos + pt(85, 0));
-    s.advance(secs(1.0));
+    s.advance(1.s());
     let mark = s.checkpoint();
     s.hero(rad)
         .use_item_on("item_cyclone", rad)
-        .until_cast_within(secs(1.0));
+        .until_cast_within(1.s());
     s.expect_status(rad, StatusFlags::INVULNERABLE);
 
     let activated_cycloned = RefCell::new(false);
-    s.wait_until(secs(3.0), "cycloned hero gathers Shrine", |s| {
+    s.wait_until(3.s(), "cycloned hero gathers Shrine", |s| {
         let done = matches!(shrine_event(s, rad, mark), Some((Team::Radiant, 200, _)));
         if done {
             *activated_cycloned.borrow_mut() = s.view(rad).has_status(StatusFlags::INVULNERABLE);
@@ -809,14 +805,14 @@ fn a_banished_enemy_in_the_shrine_does_not_run_its_countdown_back() {
     s.hero(dire).at(pos + pt(0, 85));
     s.hero(od)
         .cast_on(AbilityId::ASTRAL_IMPRISONMENT, dire)
-        .until_cast_within(secs(1.0));
+        .until_cast_within(1.s());
     let (mark, started) = (s.checkpoint(), s.game_time());
     s.wait_until(
-        secs(4.5),
+        4.5.s(),
         "OD gathers uncontested while enemy banished",
         |s| matches!(shrine_event(s, od, mark), Some((Team::Radiant, 200, _))),
     );
-    assert!((secs(2.8)..=secs(3.25)).contains(&(s.game_time() - started)));
+    assert!((2.8.s()..=3.25.s()).contains(&(s.game_time() - started)));
 }
 
 #[test]
@@ -837,7 +833,7 @@ fn a_banished_ally_in_the_shrine_is_never_drawn_as_its_gatherer() {
         s.hero(ally).at(pos + pt(0, 85));
         s.hero(od)
             .cast_on(AbilityId::ASTRAL_IMPRISONMENT, ally)
-            .until_cast_within(secs(1.0));
+            .until_cast_within(1.s());
         let mark = s.checkpoint();
         wait_shrine(&mut s, od, mark, 4.5, "Shrine activates with ally banished");
         assert_eq!(
@@ -918,7 +914,7 @@ fn a_glyph_fortifies_the_buildings_and_leaves_a_held_outpost_bare() {
             Seat::dire(HeroId::SHADOW_FIEND),
         ])
         .build();
-    s.wait_until(secs(190.0), "Radiant receives first Glyph charge", |s| {
+    s.wait_until(190.s(), "Radiant receives first Glyph charge", |s| {
         s.view_of(rad)
             .glyphs
             .iter()
@@ -991,20 +987,20 @@ fn contested_shrine_regresses_at_2x_and_shares_countdown() {
     let shrine = s.find_unit(axe, |u| u.kind == UnitKind::Shrine).unwrap();
     let shrine_pos = s.unit_view(shrine).pos;
     s.hero(axe).at(shrine_pos + pt(500, 0));
-    s.wait_until(secs(4.0), "Shrine ready at 7:00", |s| {
+    s.wait_until(4.s(), "Shrine ready at 7:00", |s| {
         s.unit_view(shrine).has_effect(EffectId::SHRINE_READY)
     });
     s.hero(axe).at(shrine_pos + pt(50, 0));
-    s.advance(secs(2.0));
+    s.advance(2.s());
     let after_rad = s.unit_view(shrine).gathering.unwrap().progress;
     assert!(after_rad >= 55);
 
     s.hero(sven).at(shrine_pos + pt(-50, 0));
-    s.advance(ms(333));
+    s.advance(333.ms());
     let after_contested = s.unit_view(shrine).gathering.map_or(0, |g| g.progress);
     let drop = after_rad.saturating_sub(after_contested);
     s.hero(axe).at(ARENA_WEST);
-    s.advance(ms(333));
+    s.advance(333.ms());
     let after_dire = s.unit_view(shrine).gathering.map_or(0, |g| g.progress);
     assert!(
         drop >= 18 && after_dire > after_contested,
@@ -1045,7 +1041,7 @@ fn spirit_bear_and_summons_channel_map_objectives() {
         .unwrap();
     let op_pos = s.unit_view(dire_op).pos;
     s.unit(bear).at(op_pos + pt(-120, 0)).attack(dire_op);
-    s.wait_until(secs(1.5), "Spirit Bear channels Outpost", |s| {
+    s.wait_until(1.5.s(), "Spirit Bear channels Outpost", |s| {
         s.unit_view(bear)
             .channel
             .is_some_and(|c| c.ability == AbilityId::CAPTURE)
@@ -1054,7 +1050,7 @@ fn spirit_bear_and_summons_channel_map_objectives() {
     let watcher = s.find_unit(ld, |u| u.kind == UnitKind::Watcher).unwrap();
     let w_pos = s.unit_view(watcher).pos;
     s.unit(bear).at(w_pos + pt(-90, 0)).attack(watcher);
-    s.wait_until(secs(1.5), "Spirit Bear channels Watcher", |s| {
+    s.wait_until(1.5.s(), "Spirit Bear channels Watcher", |s| {
         s.unit_view(bear)
             .channel
             .is_some_and(|c| c.ability == AbilityId::LAMP_USE)
@@ -1067,7 +1063,7 @@ fn spirit_bear_and_summons_channel_map_objectives() {
         .unwrap();
     s.unit(bear).at(g_pos + pt(0, -140)).attack(gate_ld);
     s.unit(wolf).at(g_pos + pt(140, 0)).attack(gate_ly);
-    s.wait_until(secs(1.5), "Bear & Wolf channel Twin Gate", |s| {
+    s.wait_until(1.5.s(), "Bear & Wolf channel Twin Gate", |s| {
         s.unit_view(bear)
             .channel
             .is_some_and(|c| c.ability == AbilityId::TWIN_GATE_WARP)
@@ -1093,12 +1089,12 @@ fn watcher_state_change_cancels_competing_enemy_channel() {
     s.hero(axe).at(w_pos + pt(-90, 0));
     s.hero(sven).at(w_pos + pt(90, 0));
     s.hero(axe).attack(w_rad);
-    s.advance(ms(350));
+    s.advance(350.ms());
     s.hero(sven).attack(w_dire);
-    s.wait_until(secs(2.0), "Radiant lights Watcher first", |s| {
+    s.wait_until(2.s(), "Radiant lights Watcher first", |s| {
         s.unit_view(w_rad).lit_for == Some(Team::Radiant)
     });
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert_eq!(s.unit_view(w_rad).lit_for, Some(Team::Radiant));
 }
 
@@ -1121,11 +1117,11 @@ fn opposing_team_replay_hides_the_actor_of_a_public_capture_or_shrine() {
     s.start_game();
     let t2 = s.require_unit(axe, |u| u.kind == UnitKind::Tower && u.pos == t2_pos);
     s.hero(axe).destroy(t2);
-    s.disarm_all(&[axe, sven], secs(15.0));
+    s.disarm_all(&[axe, sven], 15.s());
     let outpost = s.require_unit(sven, |u| u.kind == UnitKind::Outpost && u.pos == op_pos);
     let m_out = s.checkpoint();
     s.hero(sven).attack(outpost);
-    s.wait_until(secs(8.0), "Radiant receives Dire Outpost capture", |srv| {
+    s.wait_until(8.s(), "Radiant receives Dire Outpost capture", |srv| {
         matches!(captured_event(srv, axe, m_out), Some((_, Team::Dire, _)))
     });
     assert!(s.entity_of(axe, sven).is_some());
@@ -1151,10 +1147,10 @@ fn opposing_team_replay_hides_the_actor_of_a_public_capture_or_shrine() {
         Seat::rad(HeroId::AXE).at(shrine + pt(180, 0)),
         Seat::dire(HeroId::SVEN).at(shrine + pt(450, 0)),
     ]);
-    s2.disarm_all(&[axe2, sven2], secs(10.0));
+    s2.disarm_all(&[axe2, sven2], 10.s());
     s2.set_game_time(419);
     let m_shr = s2.checkpoint();
-    s2.wait_until(secs(5.0), "Dire sees Radiant shrine activation", |srv| {
+    s2.wait_until(5.s(), "Dire sees Radiant shrine activation", |srv| {
         matches!(
             shrine_event(srv, sven2, m_shr),
             Some((Team::Radiant, 200, _))
@@ -1184,7 +1180,7 @@ fn opposing_team_replay_hides_the_actor_of_a_public_capture_or_shrine() {
 fn fogged_wisdom_shrine_leaks_objective_ready_through_fog() {
     let (mut s, [sven, axe]) = fog_replay_duel([Seat::rad(HeroId::SVEN), Seat::dire(HeroId::AXE)]);
     s.set_game_time(419);
-    s.advance(secs(2.0));
+    s.advance(2.s());
     let shrine_pos = s
         .view_of(sven)
         .units
@@ -1198,7 +1194,7 @@ fn fogged_wisdom_shrine_leaks_objective_ready_through_fog() {
         .objective_ready;
     s.hero(sven).at(shrine_pos);
     let mark = s.checkpoint();
-    s.advance(secs(4.0));
+    s.advance(4.s());
     assert!(shrine_event(&s, sven, mark).is_some());
     assert!(s.entity_of(axe, sven).is_none() && shrine_event(&s, axe, mark).is_none());
     let dire_after = unit_view_at(&s, axe, UnitKind::Shrine, shrine_pos)

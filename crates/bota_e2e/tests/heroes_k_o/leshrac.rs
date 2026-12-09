@@ -5,8 +5,8 @@ use bota_proto::{
     StatusFlags as Sf, TalentSlot, Team, Vec2, WorldView,
 };
 use bota_testkit::{
-    ARENA_EAST, ARENA_WEST, Seat, SeatHandle, TestServer, arena_east, assert_duration_approx, ms,
-    secs,
+    ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east,
+    assert_duration_approx,
 };
 
 use crate::{ab_amounts, arena_facing, dire, passive_vs_pudge, rad, wait_ab_hit};
@@ -31,12 +31,12 @@ fn defilement_innate_scales_aoe_per_int_and_respects_break() {
 
     // Broken: Defilement is suppressed so Split Earth at ARENA_WEST misses foe at +190u.
     s.hero(leshrac).refresh();
-    s.break_passives(leshrac, secs(4.0));
+    s.break_passives(leshrac, 4.s());
     s.measure(leshrac, |s| {
         s.hero(leshrac)
             .cast_on(Ab::SPLIT_EARTH, ARENA_WEST)
             .until_cast();
-        s.advance(secs(0.6));
+        s.advance(0.6.s());
     })
     .damaged(foe)
     .assert_none();
@@ -59,15 +59,15 @@ fn split_earth_delayed_damage_stun_bkb_and_shard_repeats() {
     // Intended 7.33/KV rule (owner ruling S14-07): Split Earth stuns for 1.7s.
     assert_duration_approx(
         s.view(foe).effect_duration(Ef::STUNNED).unwrap(),
-        secs(1.7),
-        ms(40),
+        1.7.s(),
+        40.ms(),
         "Split Earth stun",
     );
     s.wait_status_end(foe, Sf::STUNNED);
 
     // 7.42 BKB: magical damage hits (82 post-MR+Avatar), stun attaches dormantly and activates when BKB expires early.
     s.hero(leshrac).refresh();
-    s.hero(foe).spell_immune(secs(1.5));
+    s.hero(foe).spell_immune(1.5.s());
     assert_eq!(
         s.hero(leshrac)
             .cast_on(Ab::SPLIT_EARTH, foe_pos)
@@ -92,14 +92,7 @@ fn split_earth_delayed_damage_stun_bkb_and_shard_repeats() {
             .any(|z| z.ability == Ab::SPLIT_EARTH)
     );
     let repeat_mark = s.checkpoint();
-    wait_ab_hit(
-        &mut s,
-        leshrac,
-        repeat_mark,
-        foe,
-        Ab::SPLIT_EARTH,
-        secs(6.0),
-    );
+    wait_ab_hit(&mut s, leshrac, repeat_mark, foe, Ab::SPLIT_EARTH, 6.s());
     assert_eq!(
         ab_amounts(&s, leshrac, repeat_mark, foe, Ab::SPLIT_EARTH),
         [205]
@@ -117,7 +110,7 @@ fn diabolic_edict_pure_pierces_bkb_hits_buildings_and_talents() {
     s.hero(leshrac)
         .cast(Ab::DIABOLIC_EDICT)
         .until_effect(leshrac, Ef::LESHRAC_DIABOLIC_EDICT);
-    s.wait_until(secs(2.0), "Diabolic Edict Pure hits on BKB foe", |s| {
+    s.wait_until(2.s(), "Diabolic Edict Pure hits on BKB foe", |s| {
         s.events_for(leshrac).since(mark).damaged(foe).count() >= 3
     });
     assert!(
@@ -137,7 +130,7 @@ fn diabolic_edict_pure_pierces_bkb_hits_buildings_and_talents() {
     s.hero(leshrac).at(tower_pos - Vec2::from_ints(200, 0));
     for label in ["hits tower", "continues after death"] {
         let m = s.checkpoint();
-        s.wait_until(secs(2.0), label, |s| {
+        s.wait_until(2.s(), label, |s| {
             s.events_for(leshrac).since(m).damaged(tower).count() >= 2
         });
         assert!(
@@ -165,7 +158,7 @@ fn lightning_storm_chains_slows_and_respects_bkb_and_linkens() {
     s.hero(leshrac)
         .cast_on(Ab::LIGHTNING_STORM, foe)
         .until_hit();
-    s.wait_until(secs(1.5), "Lightning Storm jumps to creep", |s| {
+    s.wait_until(1.5.s(), "Lightning Storm jumps to creep", |s| {
         s.events_for(leshrac).since(mark).damaged(creep).any()
     });
     let log = s.events_for(leshrac).since(mark);
@@ -181,7 +174,7 @@ fn lightning_storm_chains_slows_and_respects_bkb_and_linkens() {
     s.hero(leshrac)
         .cast_on(Ab::LIGHTNING_STORM, foe)
         .until_cast();
-    s.advance(ms(300));
+    s.advance(300.ms());
     assert_eq!(s.view(foe).hp, hp_before);
 }
 
@@ -259,8 +252,8 @@ fn pulse_nova_toggle_drain_auto_off_bkb_and_talents() {
     assert!(s.view(leshrac).mana >= mana_before);
     assert_duration_approx(
         s.view(leshrac).ability_cooldown_remaining(Ab::PULSE_NOVA),
-        secs(1.0),
-        ms(80),
+        1.s(),
+        80.ms(),
         "Pulse Nova toggle off cooldown is 1.0s",
     );
 
@@ -299,7 +292,7 @@ fn leshrac_teardown_cleans_all_state() {
         .reset_hero();
     s.expect_no_effect(leshrac, Ef::LESHRAC_PULSE_NOVA);
     s.expect_no_effect(leshrac, Ef::LESHRAC_DIABOLIC_EDICT);
-    s.measure(leshrac, |s| s.advance(secs(6.0)))
+    s.measure(leshrac, |s| s.advance(6.s()))
         .damaged(foe)
         .assert_none();
 }
@@ -315,7 +308,7 @@ fn nihilism_aura_does_not_dispel_buffs_through_bkb() {
     s.hero(leshrac)
         .cast(Ab::GREATER_LIGHTNING_STORM)
         .until_effect(leshrac, Ef::LESHRAC_NIHILISM);
-    s.advance(ms(200));
+    s.advance(200.ms());
     s.expect_effect(foe, Ef::WARCRY);
 }
 
@@ -333,7 +326,7 @@ fn pulse_nova_raised_while_on_pulses_at_its_new_rank() {
         }
         let mana0 = s.view(leshrac).mana;
         let dmg = s
-            .measure(leshrac, |s| s.advance(secs(1.0)))
+            .measure(leshrac, |s| s.advance(1.s()))
             .damaged(foe)
             .total();
         (mana0 - s.view(leshrac).mana, dmg)
@@ -357,7 +350,7 @@ fn pulse_nova_resistance_follows_a_talent_learned_while_on() {
     };
     assert_eq!(take_500(&mut s), 500);
     s.hero(leshrac).set_pools(100, 100).talent(TalentSlot(2));
-    s.advance(secs(1.05));
+    s.advance(1.05.s());
     assert_eq!(take_500(&mut s), 450);
 }
 
@@ -372,14 +365,14 @@ fn shard_split_earth_marks_the_pending_echo_for_both_teams() {
     s.hero(lesh)
         .cast_on(Ab::SPLIT_EARTH, center)
         .until_hit_on(axe);
-    s.advance(secs(1.0));
+    s.advance(1.s());
     let marked = [lesh, axe].map(|seat| {
         s.view_of(seat)
             .ground_zones
             .iter()
             .any(|z| z.ability == Ab::SPLIT_EARTH && z.center == center)
     });
-    s.wait_until(secs(5.0), "Shard echo hit", |srv| {
+    s.wait_until(5.s(), "Shard echo hit", |srv| {
         ab_amounts(srv, axe, mark, axe, Ab::SPLIT_EARTH).len() == 2
     });
     assert_eq!(marked, [true, true]);
@@ -406,7 +399,7 @@ fn a_public_split_earth_echo_matches_live_and_replay_through_fog() {
             .find(|z| z.ability == Ab::SPLIT_EARTH && z.center == center)
             .copied()
     };
-    s.wait_until(secs(2.0), "Dire sees public Split Earth echo", |srv| {
+    s.wait_until(2.s(), "Dire sees public Split Earth echo", |srv| {
         marker(&srv.view_of(riki)).is_some()
     });
     assert_eq!(marker(&s.view_of(riki)).unwrap().remaining_ticks, 0);
@@ -428,7 +421,7 @@ fn a_public_split_earth_echo_matches_live_and_replay_through_fog() {
             .all(|z| z.ability != Ab::SMOKE_SCREEN)
     );
 
-    s.advance(secs(11.0));
+    s.advance(11.s());
     assert!(marker(&s.view_of(lesh)).is_none() && marker(&s.view_of(riki)).is_none());
     s.assert_all_replay_parity_since(mark);
 }
@@ -446,7 +439,7 @@ fn leshrac_split_earth_stuns_for_1_7s_51_ticks() {
     s.wait_status(axe, Sf::STUNNED);
     let t_start = s.game_time();
     s.wait_status_end(axe, Sf::STUNNED);
-    assert_eq!(s.game_time().saturating_sub(t_start), secs(1.7));
+    assert_eq!(s.game_time().saturating_sub(t_start), 1.7.s());
 }
 
 #[test]
@@ -460,7 +453,7 @@ fn leshrac_nihilism_does_not_dispel_invulnerable_cyclone() {
         .cast(Ab::GREATER_LIGHTNING_STORM)
         .until_effect(lesh, Ef::LESHRAC_NIHILISM);
     s.hero(axe).use_item_on(ItemId::CYCLONE, lesh).until_cast();
-    s.advance(ms(500));
+    s.advance(500.ms());
     s.expect_status(lesh, Sf::INVULNERABLE);
 }
 
@@ -482,6 +475,6 @@ fn leshrac_lightning_storm_does_not_bounce_to_invisible_enemies() {
 
     let invis_hp_before = s.view(bh).hp;
     s.hero(lesh).cast_on(Ab::LIGHTNING_STORM, axe).until_cast();
-    s.advance(secs(1.5));
+    s.advance(1.5.s());
     assert_eq!(s.view(bh).hp, invis_hp_before);
 }

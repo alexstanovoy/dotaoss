@@ -36,7 +36,7 @@ fn arc_lightning_bounces_static_field_talents_linkens_and_reset() {
         s.hero(z).cast_on(Ab::ARC_LIGHTNING, foe).until_cast();
         assert_cd(s, z, Ab::ARC_LIGHTNING, 1.4, 1.65);
         assert_eq!(s.view(z).ability(Ab::ARC_LIGHTNING).mana_cost, Some(100));
-        s.advance(secs(0.9));
+        s.advance(0.9.s());
     });
     assert_eq!(log.damaged(foe).by(Ab::ARC_LIGHTNING).amounts(), [132]);
     assert_eq!(log.damaged(c1).by(Ab::ARC_LIGHTNING).amounts(), [180]);
@@ -65,7 +65,7 @@ fn arc_lightning_bounces_static_field_talents_linkens_and_reset() {
     s.hero(z).refresh_hero(true, true);
     assert_no_ab_dmg(&mut s, z, foe, Ab::ARC_LIGHTNING, |s| {
         s.hero(z).cast_on(Ab::ARC_LIGHTNING, foe).until_cast();
-        s.advance(secs(0.3));
+        s.advance(0.3.s());
     });
 
     s.hero(z).reset_hero();
@@ -88,7 +88,7 @@ fn lightning_bolt_ground_search_hero_priority_and_l20_l25_talents() {
     assert!(s.view(foe).is_stunned());
 
     // L20L (+0.5s ministun -> 0.85s) & L25R (325 AoE hits both hero and creep).
-    s.wait_for_status_end(foe, Sf::STUNNED, secs(1.0));
+    s.wait_for_status_end(foe, Sf::STUNNED, 1.s());
     s.hero(z)
         .talent(TalentSlot(4))
         .talent(TalentSlot(7))
@@ -98,7 +98,7 @@ fn lightning_bolt_ground_search_hero_priority_and_l20_l25_talents() {
     });
     assert_eq!(log2.damaged(foe).by(Ab::LIGHTNING_BOLT).amounts(), [278]);
     assert_eq!(log2.damaged(creep).by(Ab::LIGHTNING_BOLT).amounts(), [380]);
-    s.advance(secs(0.5));
+    s.advance(0.5.s());
     assert!(s.view(foe).is_stunned());
 }
 
@@ -111,7 +111,7 @@ fn heavenly_jump_hop_slow_and_l10_l25_talents() {
     // Without L10R (+1 target), hits hero only (73) and leaps forward over 0.5s.
     let log = s.measure(z, |s| {
         s.hero(z).cast(Ab::HEAVENLY_JUMP).until_cast();
-        s.advance(secs(0.55));
+        s.advance(0.55.s());
     });
     assert_eq!(log.damaged(foe).by(Ab::HEAVENLY_JUMP).amounts(), [73]);
     log.damaged(c1).by(Ab::HEAVENLY_JUMP).assert_none();
@@ -132,7 +132,7 @@ fn heavenly_jump_hop_slow_and_l10_l25_talents() {
     assert_eq!(log2.damaged(c1).by(Ab::HEAVENLY_JUMP).amounts(), [100]);
     assert_eq!(
         s.view(z).ability_cooldown_remaining(Ab::HEAVENLY_JUMP),
-        secs(0.0)
+        0.s()
     );
 }
 
@@ -149,7 +149,7 @@ fn scepter_nimbus_shard_lightning_hands_and_thundergods_wrath() {
             .shard(),
         pudge_at(300).level(20).passive(),
     ])
-    .fixed_respawn(secs(0.5))
+    .fixed_respawn(0.5.s())
     .facing_each_other()
     .build();
 
@@ -159,7 +159,7 @@ fn scepter_nimbus_shard_lightning_hands_and_thundergods_wrath() {
     let lh_dmg = s
         .measure(z, |s| {
             s.hero(z).attack(foe).until_hit().stop();
-            s.advance(secs(0.4));
+            s.advance(0.4.s());
         })
         .damaged(c1)
         .total();
@@ -172,20 +172,20 @@ fn scepter_nimbus_shard_lightning_hands_and_thundergods_wrath() {
 
     s.deal_damage(foe, z, 20_000, Dk::Pure);
     s.wait_death(z);
-    s.wait_for_respawn(z, secs(1.5));
+    s.wait_for_respawn(z, 1.5.s());
     s.hero(z).at(ARENA_WEST);
     s.expect_effect(z, Ef::ZEUS_LIGHTNING_HANDS);
     s.hero(z).cast(Ab::LIGHTNING_HANDS).until_cast();
 
     // Scepter Nimbus strikes BKB enemy (105) then non-BKB enemy 2.5s later (262).
     s.hero(foe).destroy(c1);
-    s.disarm_all(&[z, foe], secs(30.0));
-    s.hero(foe).spell_immune(secs(0.7));
+    s.disarm_all(&[z, foe], 30.s());
+    s.hero(foe).spell_immune(0.7.s());
     let foe_pos = s.view(foe).pos;
     let nim1 = s
         .measure(z, |s| {
             s.hero(z).cast_on(Ab::NIMBUS, foe_pos).until_cast();
-            s.advance(secs(0.3));
+            s.advance(0.3.s());
         })
         .damaged(foe)
         .by(Ab::LIGHTNING_BOLT)
@@ -194,10 +194,10 @@ fn scepter_nimbus_shard_lightning_hands_and_thundergods_wrath() {
         u.kind == UnitKind::WardCombat && u.effects.iter().any(|e| e.id == Ef::ZEUS_CLOUD)
     });
     assert_eq!(nim1, [105]);
-    s.wait_for_status_end(foe, Sf::DEBUFF_IMMUNE, secs(1.0));
+    s.wait_for_status_end(foe, Sf::DEBUFF_IMMUNE, 1.s());
     let nim2 = s
         .measure(z, |s| {
-            s.advance(secs(2.6));
+            s.advance(2.6.s());
         })
         .damaged(foe)
         .by(Ab::LIGHTNING_BOLT)
@@ -225,7 +225,7 @@ fn scepter_nimbus_shard_lightning_hands_and_thundergods_wrath() {
         pudge_at(600).level(20).item("item_invis_sword"),
     ]);
     sf.hero(foef).use_item("item_invis_sword").until_cast();
-    sf.wait_until(secs(1.0), "foe hidden in fog/invis", |s| {
+    sf.wait_until(1.s(), "foe hidden in fog/invis", |s| {
         s.entity_of(zf, foef).is_none()
     });
     let invis_dmg = sf
@@ -255,7 +255,7 @@ fn zeus_nimbus_strike_interval_is_unchanged_by_octarine_core() {
         ]);
         s.measure(zeus, |s| {
             s.hero(zeus).cast_on(Ab::NIMBUS, ARENA_WEST).until_cast();
-            s.advance(secs(2.2));
+            s.advance(2.2.s());
         })
         .damaged(axe)
         .by(Ab::LIGHTNING_BOLT)
@@ -268,8 +268,8 @@ fn zeus_nimbus_strike_interval_is_unchanged_by_octarine_core() {
 #[test]
 fn nimbus_strikes_the_nearer_enemy_creep_before_a_more_distant_enemy_hero() {
     let (mut s, [zeus, axe]) = arena_of([me().level(19).max_abilities().scepter(), axe_at(400)]);
-    s.hero(zeus).root_self(secs(10.0)).disarm_self(secs(10.0));
-    s.hero(axe).root_self(secs(10.0)).disarm_self(secs(10.0));
+    s.hero(zeus).root_self(10.s()).disarm_self(10.s());
+    s.hero(axe).root_self(10.s()).disarm_self(10.s());
     s.create_creeps(zeus, true, ARENA_WEST);
     let creep_ids: Vec<EntityId> = s
         .view_of(zeus)
@@ -282,7 +282,7 @@ fn nimbus_strikes_the_nearer_enemy_creep_before_a_more_distant_enemy_hero() {
     assert!(!creep_ids.is_empty());
     let log = s.measure(zeus, |s| {
         s.hero(zeus).cast_on(Ab::NIMBUS, ARENA_WEST).until_cast();
-        s.advance(ms(700));
+        s.advance(700.ms());
     });
     let hit_creep = creep_ids
         .iter()
@@ -312,7 +312,7 @@ fn zeus_nimbus_uses_742_quarter_pip_damage_for_illusions() {
     });
     let init_hp = s.unit_view(cloud).hit_health.expect("cloud hit_health");
     s.unit(illus[0]).attack(cloud);
-    s.wait_until(secs(2.0), "illusion hits Nimbus", |s| {
+    s.wait_until(2.s(), "illusion hits Nimbus", |s| {
         s.unit_view(cloud).hit_health.is_some_and(|h| h < init_hp)
     });
     let after = s.unit_view(cloud).hit_health.expect("after hit");
@@ -327,7 +327,7 @@ fn zeus_nimbus_does_not_fire_lightning_bolt_when_bolt_is_unlearned() {
         s.hero(zeus)
             .cast_on(Ab::NIMBUS, arena_east(300))
             .until_cast();
-        s.advance(secs(0.7));
+        s.advance(0.7.s());
     });
 }
 
@@ -386,7 +386,7 @@ fn zeus_heavenly_jump_does_not_disjoint_tracking_projectiles() {
             s.hero(vs).cast_on(Ab::MAGIC_MISSILE, zeus).until_launched();
             assert!(!s.view_of(zeus).projectiles.is_empty());
             s.hero(zeus).cast(Ab::HEAVENLY_JUMP).until_cast();
-            s.wait_for_damage_on(zeus, zeus, secs(3.0));
+            s.wait_for_damage_on(zeus, zeus, 3.s());
         })
         .damaged(zeus)
         .by(Ab::MAGIC_MISSILE)
@@ -411,7 +411,7 @@ fn zeus_thundergods_wrath_damages_invisible_enemy_heroes() {
     let dmg = s
         .measure(zeus, |s| {
             s.hero(zeus).cast(Ab::THUNDERGODS_WRATH).until_cast();
-            s.wait_until(secs(2.0), "Thundergod's Wrath reveals Riki", |s| {
+            s.wait_until(2.s(), "Thundergod's Wrath reveals Riki", |s| {
                 s.can_see(zeus, riki)
             });
         })

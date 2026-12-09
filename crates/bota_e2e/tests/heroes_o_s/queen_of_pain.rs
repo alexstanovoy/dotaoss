@@ -5,8 +5,8 @@ use bota_proto::{
     Inflictor, ItemId, RuneKind, StatusFlags,
 };
 use bota_testkit::{
-    ARENA_WEST, IntoItem, Seat, TestServer, arena_east, assert_duration_approx, dist_units, ms,
-    secs,
+    ARENA_WEST, DurationExt, IntoItem, Seat, TestServer, arena_east, assert_duration_approx,
+    dist_units,
 };
 
 use super::{HOME, RIVER, arena, assert_no_dmg_by, dmg_by, passive_arena, pt, solo_mid_passive};
@@ -53,7 +53,7 @@ fn shadow_strike_dot_decaying_slow_deny_disjoint_linkens_scepter_and_talents() {
     let ms_early = s.view(foe).move_speed;
     assert!(ms_early < base_ms);
     let hp_after_hit = s.view(foe).hp;
-    s.advance(secs(6.0));
+    s.advance(6.s());
     let ms_mid = s.view(foe).move_speed;
     assert!(ms_mid > ms_early && ms_mid < base_ms && s.view(foe).hp < hp_after_hit);
 
@@ -69,19 +69,19 @@ fn shadow_strike_dot_decaying_slow_deny_disjoint_linkens_scepter_and_talents() {
         .cast_on(Ab::SHADOW_STRIKE, foe)
         .until_launched();
     s.hero(foe).use_item(ItemId::MANTA).until_cast();
-    s.advance(secs(0.8));
+    s.advance(0.8.s());
     s.expect_no_effect(foe, Ef::QOP_SHADOW_STRIKE);
     for ill in s.find_units(foe, |u| u.is_illusion && u.team == foe.team()) {
         s.hero(foe).destroy(ill);
     }
-    s.advance(ms(50));
+    s.advance(50.ms());
 
     s.hero(foe).item(ItemId::LINKENS_SPHERE);
     s.hero(qop)
         .refresh_hero(true, true)
         .cast_on(Ab::SHADOW_STRIKE, foe)
         .until_cast();
-    s.advance(secs(0.8));
+    s.advance(0.8.s());
     s.expect_no_effect(foe, Ef::QOP_SHADOW_STRIKE);
 
     // 3. Scepter changes aim to Point, strikes AoE, and dispelling foe emits Scream hitting foe2.
@@ -95,7 +95,7 @@ fn shadow_strike_dot_decaying_slow_deny_disjoint_linkens_scepter_and_talents() {
 
     let scream_dmg = dmg_by(&mut s, qop, foe2, Ab::SCREAM_OF_PAIN, |s| {
         s.hero(foe).use_item_on(ItemId::LOTUS_ORB, foe).until_cast();
-        s.advance(secs(0.8));
+        s.advance(0.8.s());
     });
     assert!(scream_dmg >= 150);
 
@@ -111,7 +111,7 @@ fn shadow_strike_dot_decaying_slow_deny_disjoint_linkens_scepter_and_talents() {
         .measure(qop, |s| {
             s.hero(qop).cast_on(Ab::SHADOW_STRIKE, spot).until_cast();
             s.wait_effect(foe2, Ef::QOP_SHADOW_STRIKE);
-            s.advance(secs(4.5));
+            s.advance(4.5.s());
         })
         .damaged(foe2)
         .by(Ab::SHADOW_STRIKE)
@@ -133,8 +133,8 @@ fn blink_clamp_root_disable_l25_cooldown_and_shard_departure_arrival() {
         .until_cast();
     assert_duration_approx(
         s.view(qop).ability_cooldown_remaining(Ab::QOP_BLINK),
-        secs(6.0),
-        ms(150),
+        6.s(),
+        150.ms(),
         "base L4 Blink CD",
     );
     assert!(s.view(foe_start).is_silenced() && s.view(foe_end).is_silenced());
@@ -144,7 +144,7 @@ fn blink_clamp_root_disable_l25_cooldown_and_shard_departure_arrival() {
         .at(ARENA_WEST)
         .talent("special_bonus_unique_queen_of_pain_6")
         .refresh();
-    s.hero(foe_start).control(qop, ControlKind::Root, secs(1.0));
+    s.hero(foe_start).control(qop, ControlKind::Root, 1.s());
     s.hero(qop)
         .try_cast_on(Ab::QOP_BLINK, arena_east(500))
         .expect_any_rejected();
@@ -156,8 +156,8 @@ fn blink_clamp_root_disable_l25_cooldown_and_shard_departure_arrival() {
         .until_cast();
     assert_duration_approx(
         s.view(qop).ability_cooldown_remaining(Ab::QOP_BLINK),
-        secs(4.0),
-        ms(150),
+        4.s(),
+        150.ms(),
         "L25R Blink CD (4s)",
     );
     assert!((dist_units(s.view(qop).pos, HOME) - 1300).abs() < 30);
@@ -180,14 +180,14 @@ fn scream_of_pain_hits_invisible_enemy_without_fog_leak() {
     s.grant_rune(foe, RuneKind::Invisibility);
     s.wait_status(foe, StatusFlags::INVISIBLE);
     s.hero(foe).at(arena_east(400));
-    s.advance(ms(50));
+    s.advance(50.ms());
     assert!(!s.can_see(qop, foe));
 
     let m = s.checkpoint();
     let hp0 = s.view(foe).hp;
     s.hero(qop).cast(Ab::SCREAM_OF_PAIN).until_cast();
     assert!(s.view_of(qop).projectiles.is_empty());
-    s.advance(secs(0.8));
+    s.advance(0.8.s());
     assert!(hp0 - s.view(foe).hp >= 250);
 
     let landed = |seat| {
@@ -218,7 +218,7 @@ fn scream_of_pain_self_reflect_is_non_lethal_and_blocked_by_bkb() {
         .set_pools(1, 100)
         .cast(Ab::SCREAM_OF_PAIN)
         .until_cast();
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
     assert!(s.is_alive(qop) && s.view(qop).hp >= 1);
 
     s.hero(qop)
@@ -227,7 +227,7 @@ fn scream_of_pain_self_reflect_is_non_lethal_and_blocked_by_bkb() {
         .until_cast();
     assert_no_dmg_by(&mut s, qop, qop, Ab::SCREAM_OF_PAIN, |s| {
         s.hero(qop).cast(Ab::SCREAM_OF_PAIN).until_cast();
-        s.advance(secs(0.6));
+        s.advance(0.6.s());
     });
 }
 
@@ -247,11 +247,11 @@ fn sonic_wave_pure_pierces_bkb_knockback_and_talents() {
         s.hero(qop).cast_on(Ab::SONIC_WAVE, foe_start).until_cast();
         assert_duration_approx(
             s.view(qop).ability_cooldown_remaining(Ab::SONIC_WAVE),
-            secs(35.0),
-            ms(150),
+            35.s(),
+            150.ms(),
             "L20L Sonic Wave CD (75s -> 35s)",
         );
-        s.advance(secs(2.2));
+        s.advance(2.2.s());
     });
     let hits = log.damaged(foe).by(Ab::SONIC_WAVE).kind(DamageKind::Pure);
     assert_eq!(hits.count(), 13);
@@ -274,7 +274,7 @@ fn succubus_proximity_lifesteal_scales_close_over_far_and_stops_under_break() {
         s.hero(qop)
             .cast_on(Ab::SONIC_WAVE, arena_east(dist.min(600)))
             .until_cast();
-        s.advance(secs(2.5));
+        s.advance(2.5.s());
         s.view(qop).hp - hp0
     };
     let (close, far, broken) = (
@@ -304,7 +304,7 @@ fn sonic_wave_debuff_amp_extends_ticks_to_fifteen() {
             s.hero(qop)
                 .cast_on(Ab::SONIC_WAVE, arena_east(300))
                 .until_cast();
-            s.advance(secs(2.5));
+            s.advance(2.5.s());
         })
         .damaged(foe)
         .by(Ab::SONIC_WAVE)
@@ -333,7 +333,7 @@ fn qop_scepter_shadow_strike_reflect_and_blink_min_range() {
             .refresh()
             .cast_on(Ab::SHADOW_STRIKE, axe)
             .until_cast();
-        s.advance(secs(1.0));
+        s.advance(1.s());
     });
     assert!(log.damaged(axe).by(Ab::SCREAM_OF_PAIN).total() >= 200);
     let reflect = log.damaged(qop).by(Ab::SCREAM_OF_PAIN).total();
@@ -376,7 +376,7 @@ fn queen_of_pain_two_sonic_waves_stack_independently() {
             s.hero(qop).use_item("item_refresher").until_cast();
             let axe_pos2 = s.view(axe).pos;
             s.hero(qop).cast_on(Ab::SONIC_WAVE, axe_pos2).until_cast();
-            s.advance(secs(3.0));
+            s.advance(3.s());
         })
         .damaged(axe)
         .kind(DamageKind::Pure)
@@ -396,17 +396,17 @@ fn qop_shadow_strike_stepped_exponential_slow_decay() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(qop).cast_on(Ab::SHADOW_STRIKE, axe);
     // 0.4s cast + ~0.17s flight -> at +1.0s (~0.43s after impact), still in initial 55% slow window.
-    s.advance(secs(1.0));
+    s.advance(1.s());
     s.observe(axe)
         .move_speed
         .assert_eq(Fixed::from_ratio(14175, 100));
     // Walk Axe west on dry ground so live Dota queries GetIdealSpeed each tick and steps Shadow Strike's lazy slow timer.
     s.hero(axe).move_to(arena_east(-600));
     // At +4.0s (~3.4s after impact, 3 decay steps), slow is 28.45% -> 315 * 7155/10000 = 225.3825 MS.
-    s.advance(secs(3.0));
+    s.advance(3.s());
     s.observe(axe)
         .move_speed
         .assert_eq(Fixed::from_ratio(315 * 7155, 10_000));

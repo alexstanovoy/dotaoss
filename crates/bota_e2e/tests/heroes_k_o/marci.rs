@@ -6,8 +6,8 @@ use bota_proto::{
     ItemId, Order, RejectReason, StatusFlags as Sf, TalentSlot, Target, Vec2,
 };
 use bota_testkit::{
-    ARENA_WEST, Seat, TestServer, arena_east, arena_offset, assert_duration_approx,
-    assert_fixed_near, ms, secs,
+    ARENA_WEST, DurationExt, Seat, TestServer, arena_east, arena_offset, assert_duration_approx,
+    assert_fixed_near,
 };
 
 use crate::{dire, hit_dmg, rad};
@@ -63,7 +63,7 @@ fn marci_spawn_stats_and_special_delivery_innate() {
     // Active Special Delivery teleports courier to Marci.
     let (marci_pos, home) = (s.view(marci).pos, s.unit_view(own_c).pos);
     s.hero(marci).cast(Ab::MARCI_SPECIAL_DELIVERY).until_cast();
-    s.wait_until(secs(2.0), "courier teleports to Marci", |s| {
+    s.wait_until(2.s(), "courier teleports to Marci", |s| {
         s.unit_view(own_c)
             .pos
             .within(marci_pos, Fixed::from_int(200))
@@ -77,11 +77,11 @@ fn marci_spawn_stats_and_special_delivery_innate() {
         .refresh_hero(true, true)
         .cast(Ab::MARCI_SPECIAL_DELIVERY)
         .until_cast();
-    s.wait_until(secs(2.0), "Special Delivery delivers stash item", |s| {
+    s.wait_until(2.s(), "Special Delivery delivers stash item", |s| {
         s.view(marci).has_item(ItemId::MAGIC_STICK)
     });
     let pos_at_delivery = s.unit_view(own_c).pos;
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
     assert!(
         (s.unit_view(own_c).pos - home).length_squared()
             < (pos_at_delivery - home).length_squared()
@@ -119,7 +119,7 @@ fn dispose_throws_enemy_behind_marci_damages_slows_and_respects_linkens() {
         .refresh_hero(true, true)
         .cast_on(Ab::MARCI_DISPOSE, foe2)
         .until_cast();
-    s.wait_until(secs(0.5), "Linken's triggers", |s| {
+    s.wait_until(0.5.s(), "Linken's triggers", |s| {
         !s.view(foe2).item_ready(ItemId::LINKENS_SPHERE)
     });
     assert_eq!(s.view(foe2).pos, foe2_pos);
@@ -138,7 +138,7 @@ fn dispose_throws_ally_safely_without_damage() {
 
     let (hp_before, marci_pos) = (s.view(ally).hp, s.view(marci).pos);
     s.hero(marci).cast_on(Ab::MARCI_DISPOSE, ally).until_cast();
-    s.wait_until(secs(1.0), "ally thrown behind Marci", |s| {
+    s.wait_until(1.s(), "ally thrown behind Marci", |s| {
         s.view(ally).pos.x < marci_pos.x && s.view(ally).forced.is_none()
     });
     assert_eq!(s.view(ally).hp, hp_before);
@@ -177,7 +177,7 @@ fn rebound_leaps_off_ally_stuns_damages_and_shard_targets_enemies() {
         .at(close_pos - Vec2::from_ints(300, 0))
         .hold()
         .refresh_hero(true, true)
-        .control(close_foe, ControlKind::Root, secs(5.0));
+        .control(close_foe, ControlKind::Root, 5.s());
     let vector_target = Target::VectorUnit {
         unit: s.entity_of(marci, close_foe).unwrap(),
         end: close_pos + Vec2::from_ints(0, 250),
@@ -215,7 +215,7 @@ fn bodyguard_passive_and_active_barrier_dispel_and_counter_attack() {
     assert!(s.view(marci).attack_damage > dmg_l0);
 
     // Passive 30% lifesteal on Marci.
-    s.hero(marci).control(foe, ControlKind::Disarm, secs(3.0));
+    s.hero(marci).control(foe, ControlKind::Disarm, 3.s());
     s.hero(foe).damage_on(marci, 500, DamageKind::Pure);
     let hp_before = s.view(marci).hp;
     let dealt = hit_dmg(&mut s, marci, marci, foe);
@@ -223,7 +223,7 @@ fn bodyguard_passive_and_active_barrier_dispel_and_counter_attack() {
 
     // L25L Strong Dispel on Bodyguard cast + ally inherits 75% of 30% = 22% lifesteal.
     s.hero(marci).talent(TalentSlot(6));
-    s.hero(foe).stun(ally, secs(5.0));
+    s.hero(foe).stun(ally, 5.s());
     s.expect_status(ally, Sf::STUNNED);
     s.hero(marci)
         .cast_on(Ab::MARCI_BODYGUARD, ally)
@@ -243,11 +243,11 @@ fn bodyguard_passive_and_active_barrier_dispel_and_counter_attack() {
     s.hero(ally).at(arena_east(180)).hold();
     s.hero(foe).at(arena_east(260)).hold();
     s.hero(marci)
-        .control(ally, ControlKind::Disarm, secs(3.0))
+        .control(ally, ControlKind::Disarm, 3.s())
         .hold();
     s.measure(marci, |s| {
         s.hero(foe).attack(ally).until_hit().hold();
-        s.advance(secs(0.3));
+        s.advance(0.3.s());
     })
     .damaged(foe)
     .assert_none();
@@ -298,8 +298,8 @@ fn unleash_scepter_pulse_silences_and_level_25_talent_extends_on_kill() {
     let rem_after = s.view(marci).effect_remaining(Ef::MARCI_UNLEASH).unwrap();
     assert_duration_approx(
         rem_after.saturating_sub(rem_before),
-        secs(6.0),
-        ms(150),
+        6.s(),
+        150.ms(),
         "L25R +6s on kill",
     );
 }
@@ -326,19 +326,19 @@ fn unleash_five_normal_attacks_exceed_the_speed_cap_and_pause_in_recovery() {
         .by_source_seat(marci)
         .by_attack()
         .times();
-    assert!(hit_times.len() == 5 && hit_times[4].saturating_sub(hit_times[0]) < secs(0.85));
+    assert!(hit_times.len() == 5 && hit_times[4].saturating_sub(hit_times[0]) < 0.85.s());
     s.expect_effect(witness, Ef::MARCI_UNLEASH_PULSE_DEBUFF);
 
     // Normal attacks pause during recovery, then resume once Flurry CD expires.
     let rec_mark = s.checkpoint();
-    s.advance(secs(1.1));
+    s.advance(1.1.s());
     s.events_for(marci)
         .since(rec_mark)
         .damaged(foe2)
         .by_attack()
         .assert_none();
     s.wait_effect_end(marci, Ef::MARCI_UNLEASH_FLURRY_CD);
-    s.wait_until(secs(1.0), "flurry restarts after recovery", |s| {
+    s.wait_until(1.s(), "flurry restarts after recovery", |s| {
         s.events_for(marci)
             .since(rec_mark)
             .damaged(foe2)
@@ -395,18 +395,18 @@ fn rebound_carries_only_unrooted_allies_and_aborts_moved_anchor() {
         .toggle_auto(Ab::MARCI_REBOUND)
         .cast_vector(Ab::MARCI_REBOUND, ally, aim)
         .until_cast();
-    s.wait_until(secs(1.5), "Rebound carries ally", |s| {
+    s.wait_until(1.5.s(), "Rebound carries ally", |s| {
         s.view(marci).forced.is_none() && s.view(ally).pos.within(aim, Fixed::from_int(70))
     });
 
     // Rooted ally is NOT carried, while Marci still leaps to aim.
     s.hero(marci).at(ARENA_WEST).hold().refresh_hero(true, true);
     s.hero(ally).at(start).hold();
-    s.hero(foe).control(ally, ControlKind::Root, secs(4.0));
+    s.hero(foe).control(ally, ControlKind::Root, 4.s());
     s.hero(marci)
         .cast_vector(Ab::MARCI_REBOUND, ally, aim)
         .until_cast();
-    s.wait_until(secs(1.5), "Marci lands without rooted ally", |s| {
+    s.wait_until(1.5.s(), "Marci lands without rooted ally", |s| {
         s.view(marci).forced.is_none() && s.view(marci).pos.within(aim, Fixed::from_int(70))
     });
     assert_eq!(s.view(ally).pos, start);
@@ -419,13 +419,13 @@ fn rebound_carries_only_unrooted_allies_and_aborts_moved_anchor() {
         .hold()
         .refresh_hero(true, true)
         .cast_vector(Ab::MARCI_REBOUND, ally, far_start + Vec2::from_ints(0, 350));
-    s.wait_until(secs(0.5), "Rebound dash starts", |s| {
+    s.wait_until(0.5.s(), "Rebound dash starts", |s| {
         s.view(marci).pos.x > ARENA_WEST.x + Fixed::from_int(50)
     });
     s.hero(ally).cheat(Cheat::Teleport {
         at: far_start + Vec2::from_ints(750, 0),
     });
-    s.advance(secs(0.4));
+    s.advance(0.4.s());
     assert!(s.view(marci).forced.is_none() && s.view(marci).pos.x < far_start.x);
 }
 
@@ -445,9 +445,9 @@ fn dispose_rejects_debuff_immune_movement_and_banish_interrupts_the_push() {
     .build();
 
     let start = s.view(foe).pos;
-    s.hero(foe).spell_immune(secs(1.0));
+    s.hero(foe).spell_immune(1.s());
     s.hero(marci).cast_on(Ab::MARCI_DISPOSE, foe).until_cast();
-    s.advance(secs(0.4));
+    s.advance(0.4.s());
     assert!(s.view(foe).forced.is_none() && s.view(foe).pos == start);
 
     // Banishing foe mid-Dispose-push interrupts the throw without landing slow.
@@ -474,10 +474,10 @@ fn marci_dispose_fells_the_tree_at_the_thrown_enemy_landing() {
     s.hero(marci).at(tree + Vec2::from_ints(250, 0)).stop();
     s.hero(axe)
         .at(tree + Vec2::from_ints(400, 0))
-        .disarm_self(secs(10.0))
+        .disarm_self(10.s())
         .stop();
     s.hero(marci).cast_on(Ab::MARCI_DISPOSE, axe).until_cast();
-    s.advance(secs(1.0));
+    s.advance(1.s());
     s.expect_near(axe, tree, 128);
     assert!(!s.view_of(marci).planted_trees.contains(&tree));
 }
@@ -492,7 +492,7 @@ fn marci_rebound_initial_dash_can_be_disjointed() {
     let blink_dest = arena_offset(450, 350);
     s.hero(axe).move_to(arena_offset(450, 30));
     s.hero(marci).stop();
-    s.advance(ms(180));
+    s.advance(180.ms());
     s.hero(axe).stop();
 
     let (axe_id, landing) = (s.entity_of(marci, axe).unwrap(), arena_east(750));
@@ -504,7 +504,7 @@ fn marci_rebound_initial_dash_can_be_disjointed() {
             end: landing,
         },
     });
-    s.wait_until(secs(0.5), "Marci mid-Rebound dash", |s| {
+    s.wait_until(0.5.s(), "Marci mid-Rebound dash", |s| {
         s.view(marci).pos.x > ARENA_WEST.x + Fixed::from_int(50)
             && s.view(marci).pos.x < ARENA_WEST.x + Fixed::from_int(300)
     });
@@ -517,7 +517,7 @@ fn marci_rebound_initial_dash_can_be_disjointed() {
             assert!(s.view(axe).pos.within(blink_dest, rules::units(32)));
             s.hero(marci).stop();
             s.hero(axe).stop();
-            s.advance(secs(1.5));
+            s.advance(1.5.s());
         })
         .damaged_any()
         .by_ability(Ab::MARCI_REBOUND)
@@ -551,12 +551,12 @@ fn marci_special_delivery_cooldown_scales_with_hero_level() {
                 .try_cast_on(Ab::MARCI_SPECIAL_DELIVERY, courier)
                 .is_accepted()
     );
-    s.wait_until(secs(2.0), "Special Delivery enters cooldown", |s| {
+    s.wait_until(2.s(), "Special Delivery enters cooldown", |s| {
         !s.view(marci).ability_ready(Ab::MARCI_SPECIAL_DELIVERY)
     });
     assert_eq!(
         s.view(marci)
             .ability_cooldown_remaining(Ab::MARCI_SPECIAL_DELIVERY),
-        secs(100.0)
+        100.s()
     );
 }

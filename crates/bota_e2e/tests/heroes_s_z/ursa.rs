@@ -17,12 +17,12 @@ fn earthshock_hop_root_in_place_stun_interrupt_bkb_shard_l25_charges_and_refresh
     );
 
     // Rooted Ursa casts Earthshock in place (no hop displacement).
-    s.hero(foe).control(ursa, ControlKind::Root, secs(2.0));
+    s.hero(foe).control(ursa, ControlKind::Root, 2.s());
     let rooted_pos = s.view(ursa).pos;
     s.hero(ursa).cast(Ab::EARTHSHOCK).until_cast();
-    s.advance(secs(0.4));
+    s.advance(0.4.s());
     assert_eq!(s.view(ursa).pos, rooted_pos);
-    s.wait_for_status_end(ursa, Sf::ROOTED, secs(2.5));
+    s.wait_for_status_end(ursa, Sf::ROOTED, 2.5.s());
     s.hero(ursa).refresh_hero(true, true);
     s.hero(foe).refresh_hero(false, true);
     s.dispel(foe, false, false);
@@ -32,7 +32,7 @@ fn earthshock_hop_root_in_place_stun_interrupt_bkb_shard_l25_charges_and_refresh
     let hits = s
         .measure(ursa, |s| {
             s.hero(ursa).cast(Ab::EARTHSHOCK).until_cast();
-            s.advance(secs(0.35));
+            s.advance(0.35.s());
             s.wait_effect(foe, Ef::EARTHSHOCK_SLOW);
         })
         .damaged(foe)
@@ -61,7 +61,7 @@ fn earthshock_hop_root_in_place_stun_interrupt_bkb_shard_l25_charges_and_refresh
     let bkb_hits = s
         .measure(ursa, |s| {
             s.hero(ursa).cast(Ab::EARTHSHOCK).until_cast();
-            s.advance(secs(0.45));
+            s.advance(0.45.s());
         })
         .damaged(foe)
         .by(Ab::EARTHSHOCK)
@@ -72,7 +72,7 @@ fn earthshock_hop_root_in_place_stun_interrupt_bkb_shard_l25_charges_and_refresh
 
     // Spend 2nd charge, then Refresher Orb restores charges to 2.
     s.hero(ursa).cast(Ab::EARTHSHOCK).until_cast();
-    s.advance(secs(0.45));
+    s.advance(0.45.s());
     assert_eq!(s.view(ursa).ability(Ab::EARTHSHOCK).charges, 0);
     s.hero(ursa)
         .item("item_refresher")
@@ -84,8 +84,8 @@ fn earthshock_hop_root_in_place_stun_interrupt_bkb_shard_l25_charges_and_refresh
     s.hero(ursa).at(ARENA_WEST).face_toward(foe);
     assert_no_ab_dmg(&mut s, ursa, foe, Ab::EARTHSHOCK, |s| {
         s.hero(ursa).cast(Ab::EARTHSHOCK).until_cast();
-        s.hero(foe).stun(ursa, secs(1.0));
-        s.advance(secs(0.5));
+        s.hero(foe).stun(ursa, 1.s());
+        s.advance(0.5.s());
     });
 }
 
@@ -124,7 +124,7 @@ fn overpower_attack_speed_slow_resist_missed_charge_building_charge_and_l25_tale
     s.hero(foe).cast(Ab::WINDRUN).until_effect(foe, Ef::WINDRUN);
     s.measure(ursa, |s| {
         s.hero(ursa).attack(foe);
-        s.wait_until(secs(2.0), "missed attack spends Overpower", |s| {
+        s.wait_until(2.s(), "missed attack spends Overpower", |s| {
             s.view(ursa).effect_stacks(Ef::OVERPOWER) == Some(5)
         });
         s.hero(ursa).stop();
@@ -155,7 +155,7 @@ fn overpower_attack_speed_slow_resist_missed_charge_building_charge_and_l25_tale
 
     // Consume remaining charges until Overpower expires; L25L grants 9 charges.
     s.hero(ursa).at(ARENA_WEST).attack(foe);
-    s.wait_for_effect_end(ursa, Ef::OVERPOWER, secs(5.0));
+    s.wait_for_effect_end(ursa, Ef::OVERPOWER, 5.s());
     s.hero(ursa)
         .stop()
         .talent(TalentSlot(6))
@@ -196,7 +196,7 @@ fn fury_swipes_escalates_lifesteals_keeps_existing_under_break_and_maul_innate()
     assert_eq!(s.unit_view(creep).effect_stacks(Ef::FURY_SWIPES), Some(2));
 
     // Under Break: no new stack added (stays 2), BUT existing 2 stacks (+72) still deal damage.
-    s.break_passives(ursa, secs(5.0));
+    s.break_passives(ursa, 5.s());
     s.hero(ursa).refresh_hero(false, true);
     let drop_broken_2 = hit(&mut s, creep);
     assert_eq!(s.unit_view(creep).effect_stacks(Ef::FURY_SWIPES), Some(2));
@@ -210,7 +210,7 @@ fn fury_swipes_escalates_lifesteals_keeps_existing_under_break_and_maul_innate()
 fn enrage_damage_reduction_status_resist_strong_dispel_and_scepter_while_stunned() {
     let (mut s, [ursa, foe]) = duel(me().level(18).learn(Ab::URSA_ENRAGE, 3), pudge_at(200));
     // Without Scepter, Enrage cannot be cast while stunned.
-    s.hero(foe).stun(ursa, secs(5.0));
+    s.hero(foe).stun(ursa, 5.s());
     s.hero(ursa).try_cast(Ab::URSA_ENRAGE).expect_any_rejected();
 
     // With Scepter + L15L (+25% SR -> 75%): castable while stunned, Strong-Dispels stun, 18s CD, 80% DR.
@@ -268,7 +268,7 @@ fn ursa_abilities_work_on_non_ursa_body_reset_hero_and_deterministic() {
             .cast(Ab::OVERPOWER)
             .until_effect(sven, Ef::OVERPOWER);
         s.hero(sven).reset_hero();
-        s.advance(secs(0.1));
+        s.advance(0.1.s());
         s.expect_no_effect(sven, Ef::OVERPOWER);
         (
             s.view(sven).pos,
@@ -294,7 +294,7 @@ fn ursa_can_cast_earthshock_in_place_while_rooted() {
     let dmg = s
         .measure(ursa, |s| {
             s.hero(ursa).cast(Ab::EARTHSHOCK).until_cast();
-            s.advance(ms(500));
+            s.advance(500.ms());
         })
         .damaged(cm)
         .by(Ab::EARTHSHOCK)
@@ -328,9 +328,9 @@ fn ursa_fury_swipes_bonus_damage_is_not_multiplied_by_crit() {
     let (mut crit_hits, mut non_crit_count) = (Vec::new(), 0usize);
     s.hero(ursa).attack(axe);
 
-    let deadline = s.game_time() + secs(25.0);
+    let deadline = s.game_time() + 25.s();
     while crit_hits.len() < 10 && s.game_time() < deadline {
-        let log = s.measure(ursa, |s| s.advance(secs(0.5)));
+        let log = s.measure(ursa, |s| s.advance(0.5.s()));
         let phys = log.damaged(axe).kind(Dk::Physical).positive();
         let crits = phys.critical().amounts();
         let all = phys.amounts();

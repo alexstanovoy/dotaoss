@@ -11,8 +11,8 @@ use bota_proto::{
 };
 
 use crate::{
-    ARENA_WEST, Checkpoint, IntoActor, IntoItem, IntoTarget, Seat, SeatHandle, TestServer,
-    UnitHandle, secs,
+    ARENA_WEST, Checkpoint, DurationExt, IntoActor, IntoItem, IntoTarget, Seat, SeatHandle,
+    TestServer, UnitHandle,
 };
 
 // --- Geometry, Assertions & PRD ---
@@ -334,7 +334,7 @@ impl TestServer {
 
     #[track_caller]
     pub fn spawn_manta_illusions(&mut self, seat: SeatHandle) -> Vec<UnitHandle> {
-        self.spawn_illusions_with(seat, secs(1.0), "Manta illusions spawn", |s| {
+        self.spawn_illusions_with(seat, 1.s(), "Manta illusions spawn", |s| {
             s.ensure_ready_item(seat, ItemId::MANTA);
             s.hero(seat).use_item(ItemId::MANTA).until_cast();
         })
@@ -342,7 +342,7 @@ impl TestServer {
 
     #[track_caller]
     pub fn spawn_rune_illusions(&mut self, seat: SeatHandle) -> Vec<UnitHandle> {
-        self.spawn_illusions_with(seat, secs(3.0), "Illusion rune picked up", |s| {
+        self.spawn_illusions_with(seat, 3.s(), "Illusion rune picked up", |s| {
             s.hero(seat).demo_rune(RuneKind::Illusion);
             let rune_id = s
                 .view_of(seat)
@@ -535,9 +535,9 @@ impl TestServer {
     #[track_caller]
     pub fn die_and_respawn(&mut self, victim: SeatHandle, killer: SeatHandle, return_at: Vec2) {
         self.hero(killer).destroy(victim);
-        self.wait_for_death(victim, secs(2.0));
+        self.wait_for_death(victim, 2.s());
         self.hero(victim).respawn();
-        self.wait_for_respawn(victim, secs(2.0));
+        self.wait_for_respawn(victim, 2.s());
         self.hero(victim).at(return_at);
     }
 
@@ -565,8 +565,8 @@ impl TestServer {
         self.ensure_ready_item(seat, "item_black_king_bar");
         self.hero(seat)
             .use_item("item_black_king_bar")
-            .until_cast_within(secs(1.0));
-        self.wait_until(secs(1.0), "BKB debuff immunity active", |srv| {
+            .until_cast_within(1.s());
+        self.wait_until(1.s(), "BKB debuff immunity active", |srv| {
             srv.view(seat).is_debuff_immune()
         });
     }
@@ -576,7 +576,7 @@ impl TestServer {
         self.ensure_ready_item(seat, ItemId::LOTUS_ORB);
         self.hero(seat)
             .use_item_on(ItemId::LOTUS_ORB, seat)
-            .until_cast_within(secs(1.0));
+            .until_cast_within(1.s());
     }
 
     #[track_caller]
@@ -606,22 +606,22 @@ impl TestServer {
 
     #[track_caller]
     pub fn apply_silver_edge_break(&mut self, target: impl IntoActor) {
-        self.break_passives(target, secs(4.0));
+        self.break_passives(target, 4.s());
     }
 
     #[track_caller]
     pub fn apply_silver_edge_break_unit(&mut self, _controller: SeatHandle, target: UnitHandle) {
-        self.break_passives(target, secs(4.0));
+        self.break_passives(target, 4.s());
     }
 
     #[track_caller]
     pub fn apply_pure_break(&mut self, target: impl IntoActor) {
-        self.break_passives(target, secs(3.0));
+        self.break_passives(target, 3.s());
     }
 
     #[track_caller]
     pub fn apply_vendetta_break(&mut self, target: impl IntoActor) {
-        self.break_passives(target, secs(4.0));
+        self.break_passives(target, 4.s());
     }
 
     // --- Auto-Attack Sampling ---
@@ -668,7 +668,7 @@ impl TestServer {
                 self.hero(v).set_pools(100, 100);
             }
             let mark = self.checkpoint();
-            self.wait_for_attack_outcome(attacker, attacker_id, mark, secs(4.0));
+            self.wait_for_attack_outcome(attacker, attacker_id, mark, 4.s());
             out.push(collect_attack_outcome(self, attacker, attacker_id, mark));
         }
         self.hero(attacker).stop();

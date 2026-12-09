@@ -5,8 +5,8 @@ use bota_proto::{
     ItemId, RejectReason, StatusFlags as Sf, TalentSlot, Team, Vec2,
 };
 use bota_testkit::{
-    ARENA_EAST, ARENA_WEST, Seat, SeatHandle, TestServer, UnitHandle, arena_east, arena_offset,
-    assert_duration_approx, ms, secs,
+    ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, UnitHandle, arena_east,
+    arena_offset, assert_duration_approx,
 };
 
 use crate::{ab_amounts, arena_facing, dire, hit_dmg, passive_vs_pudge, rad, wait_ab_hit};
@@ -21,7 +21,7 @@ fn spawn_ice_spire(ab: Ab) -> (TestServer, SeatHandle, SeatHandle, UnitHandle) {
         Seat::dire(HeroId::DROW_RANGER).east(540),
     ])
     .build();
-    s.hero(drow).disarm_self(secs(0.05));
+    s.hero(drow).disarm_self(0.05.s());
     s.hero(lich)
         .cast_on(Ab::ICE_SPIRE, arena_east(320))
         .until_cast();
@@ -92,13 +92,13 @@ fn lich_base_stats_and_sacrifice_denies_without_a_passive() {
             assert!(
                 s.view(lich)
                     .ability_charge_restore_remaining(Ab::DEATH_CHARGE)
-                    > secs(100.0)
+                    > 100.s()
             );
         }
     }
 
     // Restores 1 charge automatically after 120s.
-    s.advance(secs(120.5));
+    s.advance(120.5.s());
     assert!(
         s.view(lich).ability_ready(Ab::DEATH_CHARGE)
             && s.view(lich).ability_charges(Ab::DEATH_CHARGE) == 1
@@ -130,15 +130,15 @@ fn frost_blast_primary_and_aoe_damage_slow_and_l10_l15_talents() {
         .until_hit();
     assert_duration_approx(
         s.view(lich).ability_cooldown_remaining(Ab::FROST_BLAST),
-        secs(3.5),
-        ms(80),
+        3.5.s(),
+        80.ms(),
         "L15L Frost Blast CD is 3.5s",
     );
     assert!(s.unit_view(outer_creep).hp < creep_hp0 - 300);
 
     // 3. Debuff-Immune enemy in AoE still takes reduced Magical damage.
     s.hero(lich).refresh();
-    s.hero(foe).spell_immune_on(outer_creep, secs(10.0));
+    s.hero(foe).spell_immune_on(outer_creep, 10.s());
     let bkb_hp0 = s.unit_view(outer_creep).hp;
     s.hero(lich).cast_on(Ab::FROST_BLAST, foe).until_hit();
     assert!(s.unit_view(outer_creep).hp < bkb_hp0);
@@ -184,7 +184,7 @@ fn frost_shield_attack_reduction_pulses_and_l10_l20_l25_talents() {
 
     // Periodic pulse damages & slows nearby enemy.
     let p_mark = s.checkpoint();
-    wait_ab_hit(&mut s, lich, p_mark, foe, Ab::FROST_SHIELD, secs(1.5));
+    wait_ab_hit(&mut s, lich, p_mark, foe, Ab::FROST_SHIELD, 1.5.s());
     s.expect_effect(foe, Ef::LICH_FROST_SHIELD_SLOW);
 }
 
@@ -198,7 +198,7 @@ fn frost_shield_pulses_at_first_tenth_second_then_every_second() {
         .cast_on(Ab::FROST_SHIELD, lich)
         .until_effect(lich, Ef::LICH_FROST_SHIELD);
     let held_time = s.game_time();
-    s.wait_until(secs(4.0), "4 Frost Shield pulses", |s| {
+    s.wait_until(4.s(), "4 Frost Shield pulses", |s| {
         ab_amounts(s, lich, mark, foe, Ab::FROST_SHIELD).len() >= 4
     });
     let times = s
@@ -207,11 +207,8 @@ fn frost_shield_pulses_at_first_tenth_second_then_every_second() {
         .damaged(foe)
         .by_ability(Ab::FROST_SHIELD)
         .times();
-    for (&t, expected) in times[..4]
-        .iter()
-        .zip([secs(0.1), secs(1.1), secs(2.1), secs(3.1)])
-    {
-        assert_duration_approx(t - held_time, expected, ms(40), "Frost Shield cadence");
+    for (&t, expected) in times[..4].iter().zip([0.1.s(), 1.1.s(), 2.1.s(), 3.1.s()]) {
+        assert_duration_approx(t - held_time, expected, 40.ms(), "Frost Shield cadence");
     }
 }
 
@@ -227,21 +224,21 @@ fn sinister_gaze_pull_mana_drain_l15_talent_and_scepter_aoe_cast_while_channelin
         .until_effect(foe, Ef::LICH_SINISTER_GAZE);
     assert_duration_approx(
         s.view(foe).effect_duration(Ef::LICH_SINISTER_GAZE).unwrap(),
-        secs(2.3),
-        ms(50),
+        2.3.s(),
+        50.ms(),
         "L15R Sinister Gaze duration is 2.3s",
     );
-    s.advance(secs(0.8));
+    s.advance(0.8.s());
     s.expect_status(foe, Sf::STUNNED);
     assert!(s.view(foe).pos.x < foe_x0 - Fixed::from_int(50) && s.view(foe).mana < foe_mp0);
     s.wait_effect_end(foe, Ef::LICH_SINISTER_GAZE);
 
     // Non-Scepter does not pull or mana-drain a Debuff-Immune target.
     s.hero(lich).refresh();
-    s.hero(foe).refresh().spell_immune(secs(5.0));
+    s.hero(foe).refresh().spell_immune(5.s());
     let (bkb_x0, bkb_mp0) = (s.view(foe).pos.x, s.view(foe).mana);
     s.hero(lich).cast_on(Ab::SINISTER_GAZE, foe).until_cast();
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
     assert_eq!((s.view(foe).pos.x, s.view(foe).mana), (bkb_x0, bkb_mp0));
     s.wait_status_end(foe, Sf::DEBUFF_IMMUNE);
 
@@ -289,7 +286,7 @@ fn shard_ice_spire_and_chain_frost_bounces_unlimited_and_on_death_talents() {
     s.hero(lich)
         .cast_on(Ab::CHAIN_FROST, spire)
         .until_damage_on(foe);
-    s.advance(secs(1.5));
+    s.advance(1.5.s());
     assert!(s.view(foe).hp < foe_hp0 - 400 && s.unit_view(spire).hp >= spire_max_hp - 4);
     s.expect_effect(foe, Ef::LICH_CHAINFROST_SLOW);
 
@@ -327,11 +324,11 @@ fn shard_ice_spire_and_chain_frost_bounces_unlimited_and_on_death_talents() {
 
     // 3. Linken's Sphere blocks primary Chain Frost impact.
     s.hero(lich).respawn().hold().at(ARENA_WEST).refresh();
-    s.hold_and_disarm_all(&[lich, foe], secs(10.0));
+    s.hold_and_disarm_all(&[lich, foe], 10.s());
     s.hero(foe).refresh().item(ItemId::LINKENS_SPHERE);
     s.measure(lich, |s| {
         s.hero(lich).cast_on(Ab::CHAIN_FROST, foe).until_cast();
-        s.advance(secs(1.0));
+        s.advance(1.s());
     })
     .damaged(foe)
     .by_ability(Ab::CHAIN_FROST)
@@ -364,10 +361,10 @@ fn frost_blast_attack_slow_hits_primary_and_secondary_targets() {
 fn sacrifice_gains_its_first_charge_120_seconds_after_lich_holds_it() {
     let (mut s, [lich, _]) = TestServer::arena_duel_held(HeroId::LICH, HeroId::PUDGE, 4000);
     assert_eq!(s.view(lich).ability_charges(Ab::DEATH_CHARGE), 0);
-    s.advance(secs(119.0).saturating_sub(s.game_time()));
+    s.advance(119.s().saturating_sub(s.game_time()));
     assert_eq!(s.view(lich).ability_charges(Ab::DEATH_CHARGE), 0);
     s.wait_charges(lich, Ab::DEATH_CHARGE, 1);
-    assert_duration_approx(s.game_time(), secs(120.0), secs(1.0), "1st charge at 120s");
+    assert_duration_approx(s.game_time(), 120.s(), 1.s(), "1st charge at 120s");
 }
 
 #[test]
@@ -392,10 +389,10 @@ fn chain_frost_linger_respects_fow_stays_anchored_after_death_and_cleans_up() {
     s.hero(lich)
         .cast_on(Ab::CHAIN_FROST, foe)
         .until_damage_on(foe);
-    s.advance(secs(2.6));
+    s.advance(2.6.s());
     assert_eq!(s.view(hidden).hp, hidden_hp);
     s.hero(hidden).move_to(arena_east(400));
-    s.advance(secs(0.5));
+    s.advance(0.5.s());
     assert_eq!(s.view(hidden).hp, hidden_hp);
 
     // 2. If lingered target dies and respawns far away, linger stays anchored at death spot.
@@ -419,7 +416,7 @@ fn ice_spire_frost_shield_pulse_restores_a_pip() {
     let (mut s, lich, drow, spire) = spawn_ice_spire(Ab::FROST_SHIELD);
     let full = s.unit_view(spire).hit_health.expect("pip health");
     s.hero(drow).attack(spire);
-    s.wait_until(secs(2.5), "Drow removes 1 pip", |s| {
+    s.wait_until(2.5.s(), "Drow removes 1 pip", |s| {
         s.unit_view(spire).hit_health.unwrap() < full
     });
     s.hero(drow).stop();
@@ -430,7 +427,7 @@ fn ice_spire_frost_shield_pulse_restores_a_pip() {
     s.hero(lich)
         .cast_on(Ab::FROST_SHIELD, spire)
         .until_effect(spire, Ef::LICH_FROST_SHIELD);
-    s.wait_until(secs(2.0), "Frost Shield restores pip", |s| {
+    s.wait_until(2.s(), "Frost Shield restores pip", |s| {
         s.unit_view(spire).hit_health == Some(full)
     });
 }
@@ -470,7 +467,7 @@ fn ice_spire_destruction_casts_frost_blast_and_pays_20_unreliable_gold() {
         .measure(drow, |s| {
             s.hero(drow).attack(spire);
             s.wait_gone(spire);
-            s.advance(ms(100));
+            s.advance(100.ms());
         })
         .damaged(drow)
         .by_ability(Ab::FROST_BLAST)
@@ -491,5 +488,5 @@ fn lich_chain_frost_bounces_to_a_new_target_during_its_linger_window() {
     let mark = s.checkpoint();
     s.hero(lich).cast_on(Ab::CHAIN_FROST, axe).until_hit_on(axe);
     s.hero(sven).at(arena_east(480)).hold();
-    wait_ab_hit(&mut s, lich, mark, sven, Ab::CHAIN_FROST, secs(1.5));
+    wait_ab_hit(&mut s, lich, mark, sven, Ab::CHAIN_FROST, 1.5.s());
 }

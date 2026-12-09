@@ -6,7 +6,7 @@ use bota_proto::{
     AbilityId as Ab, EffectId as Ef, Fixed, HeroId, Inflictor, ItemId, ReplayRecord, ServerMsg,
     StatusFlags, TalentSlot, Team, Vec2, WorldView,
 };
-use bota_testkit::{Seat, SeatHandle, TestServer, arena_east, ms, secs, without_handles};
+use bota_testkit::{DurationExt, Seat, SeatHandle, TestServer, arena_east, without_handles};
 
 const OPEN_MID: Vec2 = Vec2::from_ints(8400, 8400);
 
@@ -32,7 +32,7 @@ fn drow_ranger_base_stats_precision_aura_innate_and_break() {
 
     // Butterfly (+30 AGI -> 54 base -> +5 -> 59 AGI).
     s.hero(drow).item(ItemId::BUTTERFLY);
-    s.wait_until(secs(0.5), "Precision Aura recalculates AGI", |s| {
+    s.wait_until(0.5.s(), "Precision Aura recalculates AGI", |s| {
         s.view(drow).attributes.agility.to_int() == 59
     });
 
@@ -42,8 +42,8 @@ fn drow_ranger_base_stats_precision_aura_innate_and_break() {
 
     // Break disables Precision Aura (drops AGI by the aura bonus).
     let agi_before_break = s.view(drow).attributes.agility.to_int();
-    s.hero(drow).break_passives(secs(2.0));
-    s.wait_until(secs(0.5), "Break removes Precision Aura AGI", |s| {
+    s.hero(drow).break_passives(2.s());
+    s.wait_until(0.5.s(), "Break removes Precision Aura AGI", |s| {
         s.view(drow).attributes.agility.to_int() < agi_before_break
     });
 }
@@ -68,7 +68,7 @@ fn frost_arrows_manual_cast_slows_and_rejects_attack_immune_targets() {
     s.expect_status(foe, StatusFlags::ETHEREAL);
     let mark2 = s.checkpoint();
     let _ = s.hero(drow).try_cast_on(Ab::FROST_ARROWS, foe);
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
     s.expect_no_damage(drow, mark2, foe);
 }
 
@@ -78,9 +78,7 @@ fn frost_arrows_with_scepter_applies_hypothermia_and_bursts_on_death() {
     s.hero(drow).scepter();
     s.hero(foe).set_pools(60, 100).item("item_mekansm");
     let bystander = s.spawn_demo_melee_creep(drow, Team::Dire, arena_east(650));
-    s.unit(bystander)
-        .spell_immune(secs(10.0))
-        .disarm_self(secs(10.0));
+    s.unit(bystander).spell_immune(10.s()).disarm_self(10.s());
 
     s.hero(drow)
         .cast_on(Ab::FROST_ARROWS, foe)
@@ -111,7 +109,7 @@ fn hypothermia_stacks_that_lapse_on_a_survivor_do_not_burst() {
     let (mut s, [drow, foe]) = drow_duel(18, &[(Ab::FROST_ARROWS, 4)], HeroId::PUDGE, 450);
     s.hero(drow).scepter();
     let bystander = s.spawn_demo_melee_creep(drow, Team::Dire, arena_east(850));
-    s.unit(bystander).disarm_self(secs(20.0));
+    s.unit(bystander).disarm_self(20.s());
 
     s.hero(drow)
         .cast_on(Ab::FROST_ARROWS, foe)
@@ -150,13 +148,13 @@ fn gust_silences_knocks_back_reveals_respects_bkb_and_l20_self_speed() {
     assert!(s.view(foe).pos.x > foe_x0, "Gust must knock back enemy");
 
     // BKB blocks Gust silence and knockback.
-    s.hero(bkb_foe).at(arena_east(300)).spell_immune(secs(6.0));
+    s.hero(bkb_foe).at(arena_east(300)).spell_immune(6.s());
     let bkb_x0 = s.view(bkb_foe).pos.x;
     s.hero(drow)
         .refresh()
         .cast_on(Ab::GUST, arena_east(300))
         .until_cast();
-    s.advance(secs(0.8));
+    s.advance(0.8.s());
     s.expect_no_status(bkb_foe, StatusFlags::SILENCED);
     assert!(s.view(bkb_foe).pos.x <= bkb_x0);
 }
@@ -169,8 +167,8 @@ fn multishot_channels_waves_pierces_bkb_applies_frost_and_blocks_behind() {
         HeroId::PUDGE,
         350,
     );
-    s.hero(drow).disarm_self(secs(20.0));
-    s.hero(foe).spell_immune(secs(5.0));
+    s.hero(drow).disarm_self(20.s());
+    s.hero(foe).spell_immune(5.s());
 
     let hit = s
         .hero(drow)
@@ -205,7 +203,7 @@ fn glacier_shard_grants_range_damage_high_ground_and_knockback() {
     s.expect_effect(drow, Ef::GLACIER_HILLTOP);
     assert_eq!(s.view(drow).attack_range, base_range + Fixed::from_int(200));
     assert_eq!(s.view(drow).attack_damage, base_dmg);
-    s.wait_until(secs(0.5), "Glacier knocks back adjacent enemy", |s| {
+    s.wait_until(0.5.s(), "Glacier knocks back adjacent enemy", |s| {
         s.view(foe).pos.distance_squared(s.view(drow).pos) > foe_d0
     });
 }
@@ -226,7 +224,7 @@ fn marksmanship_procs_pierces_base_armor_disables_within_300_and_breaks() {
     s.hero(foe).cast(Ab::WINDRUN).until_effect(foe, Ef::WINDRUN);
     let mark = s.checkpoint();
     s.hero(drow).attack(foe);
-    s.wait_until(secs(4.0), "Marksmanship True Strike pierces Windrun", |s| {
+    s.wait_until(4.s(), "Marksmanship True Strike pierces Windrun", |s| {
         s.events_for(drow)
             .since(mark)
             .damaged(foe)
@@ -235,7 +233,7 @@ fn marksmanship_procs_pierces_base_armor_disables_within_300_and_breaks() {
     });
 
     // Break disables Marksmanship even at 550u.
-    s.hero(drow).stop().break_passives(secs(2.0));
+    s.hero(drow).stop().break_passives(2.s());
     s.wait_effect_end(drow, Ef::MARKSMANSHIP_ACTIVE);
 }
 
@@ -254,9 +252,9 @@ fn drow_ranger_teardown_and_determinism() {
             400,
         );
         s.hero(drow).shard().cast(Ab::GLACIER).until_cast();
-        s.advance(ms(300));
+        s.advance(300.ms());
         s.hero(drow).cast_on(Ab::GUST, arena_east(400)).until_cast();
-        s.advance(ms(500));
+        s.advance(500.ms());
         let snap = without_handles(s.view_of(drow).as_view());
         s.hero(drow).reset_hero();
         s.wait_effect_end(drow, Ef::GLACIER_HILLTOP);
@@ -328,7 +326,7 @@ fn multishot_frost_arrows_bonus_damage_does_not_pierce_debuff_immunity() {
             s.hero(drow).learn(Ab::FROST_ARROWS, frost_lvl);
         }
         if bkb {
-            s.hero(foe).spell_immune(secs(6.0));
+            s.hero(foe).spell_immune(6.s());
         }
         let dmg = s
             .hero(drow)
@@ -363,11 +361,11 @@ fn drow_multishot_arrows_are_published_in_team_view_and_replay() {
             .filter(|m| m.inflictor == Some(Inflictor::Ability(Ab::MULTISHOT)))
             .count()
     };
-    s.wait_until(secs(1.0), "Multishot projectiles visible", |s| {
+    s.wait_until(1.s(), "Multishot projectiles visible", |s| {
         arrows(&s.view_of(drow)) > 0
     });
     let live = arrows(&s.view_of(drow));
-    s.wait_for_damage_on(axe, axe, secs(2.0));
+    s.wait_for_damage_on(axe, axe, 2.s());
     s.expect_damaged_by(axe, mark, axe, Ab::MULTISHOT);
     let recorded = s
         .replay_records()
@@ -415,7 +413,7 @@ fn drow_ranger_glacier_blocks_movement_in_front_not_behind() {
     s.hero(axe)
         .at(drow_pos + Vec2::from_ints(260, 0))
         .move_to(drow_pos);
-    s.advance(secs(1.2));
+    s.advance(1.2.s());
     assert!(!s.view(axe).pos.within(drow_pos, Fixed::from_int(80)));
 
     s.hero(axe)
@@ -480,7 +478,7 @@ fn multishot_is_non_channeling_and_coexists_with_town_portal_scroll() {
             s.hero(drow).use_item(ItemId::TOWN_PORTAL_SCROLL);
             s.wait_status(drow, StatusFlags::CHANNELLING);
             s.expect_effect(drow, Ef::MULTISHOT_CHANNEL);
-            s.advance(secs(2.0));
+            s.advance(2.s());
         })
         .damaged(axe)
         .by_ability(Ab::MULTISHOT)

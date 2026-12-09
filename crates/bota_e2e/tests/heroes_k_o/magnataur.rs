@@ -5,8 +5,8 @@ use bota_proto::{
     TalentSlot, Team, Vec2,
 };
 use bota_testkit::{
-    ARENA_EAST, ARENA_WEST, Seat, SeatHandle, TestServer, arena_east, assert_fixed_near, dist,
-    dist_units, secs,
+    ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east,
+    assert_fixed_near, dist, dist_units,
 };
 
 use crate::{arena_facing, arena_passive, passive_vs_pudge, rad};
@@ -38,8 +38,8 @@ fn solid_core_slow_resistance_knockback_reduction_and_break() {
     );
 
     // Break disables both slow resistance and knockback reduction (Force Staff pushes full 600u).
-    s.advance(secs(5.5));
-    s.break_passives(magnus, secs(4.0));
+    s.advance(5.5.s());
+    s.break_passives(magnus, 4.s());
     s.hero(magnus).hold();
     let mpos = s.view(magnus).pos;
     s.hero(foe)
@@ -86,7 +86,7 @@ fn shockwave_damage_pull_slow_bkb_and_l25r_return_wave() {
 
     let log = s.measure(magnus, |s| {
         s.hero(magnus).cast_on(Ab::SHOCKWAVE, foe_start).until_hit();
-        s.advance(secs(0.3));
+        s.advance(0.3.s());
     });
     assert_eq!(log.damaged(foe).by_ability(Ab::SHOCKWAVE).amounts(), [219]);
     assert!(
@@ -97,12 +97,12 @@ fn shockwave_damage_pull_slow_bkb_and_l25r_return_wave() {
 
     // 7.42 BKB: Magical damage hits (300 * 73% * 40% = 88), pull & slow blocked.
     s.wait_effect_end(foe, Ef::MAGNATAUR_SHOCKWAVE);
-    s.hero(foe).spell_immune(secs(3.0));
+    s.hero(foe).spell_immune(3.s());
     s.hero(magnus).refresh_hero(true, true);
     let bkb_pos = s.view(foe).pos;
     let bkb_log = s.measure(magnus, |s| {
         s.hero(magnus).cast_on(Ab::SHOCKWAVE, bkb_pos).until_hit();
-        s.advance(secs(0.3));
+        s.advance(0.3.s());
     });
     assert_eq!(
         bkb_log.damaged(foe).by_ability(Ab::SHOCKWAVE).amounts(),
@@ -121,7 +121,7 @@ fn shockwave_damage_pull_slow_bkb_and_l25r_return_wave() {
     assert_eq!(
         s.measure(magnus, |s| {
             s.hero(magnus).cast_on(Ab::SHOCKWAVE, aim).until_cast();
-            s.advance(secs(3.4));
+            s.advance(3.4.s());
         })
         .damaged(foe)
         .by_ability(Ab::SHOCKWAVE)
@@ -150,7 +150,7 @@ fn empower_friendly_only_self_bonus_cleave_and_passive_always_on() {
         s.hero(magnus)
             .try_cast_on(Ab::EMPOWER, foe)
             .expect_any_rejected();
-        s.advance(secs(0.6));
+        s.advance(0.6.s());
     })
     .casts()
     .by_seat(magnus)
@@ -221,7 +221,7 @@ fn skewer_dash_drag_distance_damage_slow_shard_and_teardown() {
     s.hero(magnus).reset_hero();
     s.expect_no_effect(foe, Ef::MAGNATAUR_SKEWER_IMPACT);
     s.expect_no_status(foe, Sf::STUNNED);
-    s.advance(secs(0.5));
+    s.advance(0.5.s());
     assert!(s.view(foe).hp >= hp);
     s.expect_no_effect(foe, Ef::MAGNATAUR_SKEWER_SLOW);
 }
@@ -260,7 +260,7 @@ fn reset_hero_releases_an_airborne_horn_toss_victim() {
     s.hero(magnus).reset_hero();
     s.expect_no_effect(foe, Ef::MAGNATAUR_HORN_TOSS);
     s.expect_no_status(foe, Sf::STUNNED);
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert!(s.view(foe).hp >= hp);
     s.expect_no_effect(foe, Ef::MAGNATAUR_HORN_TOSS_SLOW);
 }
@@ -269,7 +269,7 @@ fn reset_hero_releases_an_airborne_horn_toss_victim() {
 fn reverse_polarity_bkb_piercing_pull_stun_damage_l15r_stats_and_l25l_duration() {
     let (mut s, [magnus, foe]) = mag_p(25, &[(Ab::REVERSE_POLARITY, 3)], 350);
     s.hero(magnus).talent(TalentSlot(3)).talent(TalentSlot(6));
-    s.hero(foe).spell_immune(secs(10.0));
+    s.hero(foe).spell_immune(10.s());
 
     let (str_before, hp_before) = (s.view(magnus).attributes.strength.to_int(), s.view(foe).hp);
     s.hero(magnus).cast(Ab::REVERSE_POLARITY).until_cast();
@@ -279,7 +279,7 @@ fn reverse_polarity_bkb_piercing_pull_stun_damage_l15r_stats_and_l25l_duration()
     assert_eq!(s.view(magnus).attributes.strength.to_int(), str_before + 14);
 
     // 3.5s + 0.8s = 4.3s total stun; must still hold at +3.6s.
-    s.advance(secs(3.6));
+    s.advance(3.6.s());
     s.expect_effect(foe, Ef::MAGNATAUR_RP_STUN);
     s.wait_effect_end(foe, Ef::MAGNATAUR_RP_STUN);
 }
@@ -298,7 +298,7 @@ fn magnus_l25_shockwave_return_distance_talent_does_not_extend_outgoing_reach() 
         s.hero(magnus)
             .cast_on(Ab::SHOCKWAVE, arena_east(800))
             .until_cast();
-        s.advance(secs(1.2));
+        s.advance(1.2.s());
     })
     .damaged(axe)
     .by_ability(Ab::SHOCKWAVE)
@@ -314,7 +314,7 @@ fn reverse_polarity_recast_adds_a_second_all_attributes_talent_stack() {
     .build();
     let (original, mark) = (s.view(mag).attributes.strength, s.checkpoint());
     s.hero(mag).cast(Ab::REVERSE_POLARITY).until_cast();
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     assert_eq!(
         s.view(mag).attributes.strength - original,
         Fixed::from_int(14)
@@ -324,7 +324,7 @@ fn reverse_polarity_recast_adds_a_second_all_attributes_talent_stack() {
         .refresh_hero(true, false)
         .cast(Ab::REVERSE_POLARITY)
         .until_cast();
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     assert_eq!(
         s.events_for(mag)
             .since(mark)

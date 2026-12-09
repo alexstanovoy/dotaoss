@@ -19,10 +19,10 @@ fn slark_dark_pact_delay_pulses_strong_dispel_and_non_lethal_self_damage() {
 
     s.hero(hero).cast(Ab::DARK_PACT).until_cast();
     // Stun during the 1.5s delay; Dark Pact still pulses and Strong Dispels it.
-    s.hero(foe).control(hero, ControlKind::Stun, secs(4.0));
+    s.hero(foe).control(hero, ControlKind::Stun, 4.s());
     s.expect_status(hero, Sf::STUNNED);
 
-    s.advance(secs(1.3));
+    s.advance(1.3.s());
     s.expect_status(hero, Sf::STUNNED);
 
     s.wait_status_end(hero, Sf::STUNNED);
@@ -55,7 +55,7 @@ fn slark_dark_pact_talents_reduce_cooldown_and_boost_damage() {
         .until_cast();
     let cd_tal = s.view(hero).ability_cooldown_remaining(Ab::DARK_PACT);
     assert!(
-        cd_base > cd_tal && cd_base - cd_tal >= ms(700) && cd_base - cd_tal <= ms(800),
+        cd_base > cd_tal && cd_base - cd_tal >= 700.ms() && cd_base - cd_tal <= 800.ms(),
         "L10R reduces Dark Pact CD by 0.75s ({cd_base:?} -> {cd_tal:?})"
     );
 
@@ -94,7 +94,7 @@ fn slark_pounce_leaps_latches_leashes_clamps_movement_and_blocks_blink() {
 
     // Walking away from anchor is clamped to leash radius (400).
     s.hero(foe).move_to(anchor + Vec2::from_ints(1500, 0));
-    s.advance(secs(2.0));
+    s.advance(2.s());
     let after = s.view(foe).pos;
     assert!(
         after.within(anchor, Fixed::from_int(401)) && !after.within(anchor, Fixed::from_int(380)),
@@ -136,7 +136,7 @@ fn slark_pounce_latch_radius_includes_target_bound_radius() {
             me().level(7).learn(Ab::POUNCE, 4).held(),
             pudge_at(300).item("item_invis_sword"),
         ]);
-        s.hero(hero).disarm_self(secs(3.0));
+        s.hero(hero).disarm_self(3.s());
         // Hide foe via Shadow Blade so Slark cannot auto-face offset_y before Pounce.
         s.hero(foe).use_item("item_invis_sword").until_cast();
         s.wait_status(foe, Sf::INVISIBLE);
@@ -149,17 +149,14 @@ fn slark_pounce_latch_radius_includes_target_bound_radius() {
         let (cos, sin) = (rad.cos(), rad.sin());
         let dx = (300.0 * cos - f64::from(offset_y) * sin).round() as i32;
         let dy = (300.0 * sin + f64::from(offset_y) * cos).round() as i32;
-        s.hero(foe)
-            .at(arena_offset(dx, dy))
-            .hold()
-            .root_self(secs(3.0));
+        s.hero(foe).at(arena_offset(dx, dy)).hold().root_self(3.s());
         s.hero(hero).face_toward(arena_east(300));
 
         let foe_start = s.view(foe).pos;
         s.hero(hero)
             .cast(Ab::POUNCE)
             .until_cast()
-            .root_self(secs(1.5));
+            .root_self(1.5.s());
         s.wait_forced_move_end(hero);
         assert_eq!(s.view(foe).pos, foe_start);
         assert_eq!(
@@ -211,14 +208,14 @@ fn slark_essence_shift_innate_drains_pierces_bkb_breaks_and_steals_permanent_agi
         me().level(30).talent(Talent::EssenceShiftAgility),
         pudge_at(120).level(30).passive(),
     ])
-    .fixed_respawn(secs(0.5))
+    .fixed_respawn(0.5.s())
     .facing_each_other()
     .build();
     let slark_agi = s.view(hero).attributes.agility.to_int();
     let foe_str = s.view(foe).attributes.strength.to_int();
 
     // Pierces BKB and stacks +4 AGI/hit with L25 talent.
-    s.hero(foe).spell_immune(secs(2.0));
+    s.hero(foe).spell_immune(2.s());
     for _ in 0..2 {
         s.hero(hero).attack(foe).until_hit();
     }
@@ -229,7 +226,7 @@ fn slark_essence_shift_innate_drains_pierces_bkb_breaks_and_steals_permanent_agi
     assert!(s.view(foe).attributes.strength.to_int() <= foe_str - 2);
 
     // Break prevents gaining new Essence Shift stacks.
-    s.break_passives(hero, secs(1.0));
+    s.break_passives(hero, 1.s());
     s.hero(hero).attack(foe).until_hit().stop();
     assert_eq!(
         s.view(hero).effect_count(Ef::ESSENCE_SHIFT_BUFF),
@@ -273,7 +270,7 @@ fn slark_dark_pact_clears_on_caster_death_during_delay() {
     assert_no_ab_dmg(&mut s, foe, foe, Ab::DARK_PACT, |s| {
         s.deal_damage(foe, hero, 10_000, Dk::Pure);
         s.wait_death(hero);
-        s.advance(secs(2.5));
+        s.advance(2.5.s());
     });
 }
 
@@ -289,10 +286,10 @@ fn slark_shadow_dance_active_barracuda_unseen_and_neutral_disable() {
     .with_fog()
     .facing_each_other()
     .build();
-    s.disarm_all(&[hero, foe], secs(15.0));
+    s.disarm_all(&[hero, foe], 15.s());
 
     // Seen by enemy -> Barracuda inactive.
-    s.advance(secs(0.7));
+    s.advance(0.7.s());
     s.expect_no_effect(hero, Ef::SHADOW_DANCE_PASSIVE_REGEN);
 
     // Active Shadow Dance: hidden even from Gem True Sight, +100 AS, Barracuda active.
@@ -305,7 +302,7 @@ fn slark_shadow_dance_active_barracuda_unseen_and_neutral_disable() {
         "Shadow Dance hides Slark even from Gem True Sight"
     );
     assert_eq!(s.view(hero).attack_speed, as_before + 100);
-    s.wait_for_effect(hero, Ef::SHADOW_DANCE_PASSIVE_REGEN, secs(0.8));
+    s.wait_for_effect(hero, Ef::SHADOW_DANCE_PASSIVE_REGEN, 0.8.s());
 
     // Move foe 4000u away so Slark stays unseen after Shadow Dance expires.
     s.hero(foe).at(arena_east(4000));
@@ -321,7 +318,7 @@ fn slark_shadow_dance_active_barracuda_unseen_and_neutral_disable() {
         .expect("Radiant neutral camp")
         .pos;
     s.hero(hero).at(camp_pos + Vec2::from_ints(-60, 0));
-    s.wait_for_status_end(hero, Sf::DISARMED, secs(12.0));
+    s.wait_for_status_end(hero, Sf::DISARMED, 12.s());
     let neutral_id = s
         .view_of(hero)
         .units
@@ -332,14 +329,11 @@ fn slark_shadow_dance_active_barracuda_unseen_and_neutral_disable() {
         .id;
     let neutral = s.unit_handle(hero, neutral_id);
     let m_neut = s.checkpoint();
-    s.hero(hero)
-        .attack(neutral)
-        .until_hit()
-        .disarm_self(secs(4.0));
-    s.wait_until(secs(4.0), "neutral camp creep damages Slark", |s| {
+    s.hero(hero).attack(neutral).until_hit().disarm_self(4.s());
+    s.wait_until(4.s(), "neutral camp creep damages Slark", |s| {
         s.events_for(hero).since(m_neut).damaged(hero).any()
     });
-    s.wait_for_effect_end(hero, Ef::SHADOW_DANCE_PASSIVE_REGEN, secs(0.6));
+    s.wait_for_effect_end(hero, Ef::SHADOW_DANCE_PASSIVE_REGEN, 0.6.s());
 }
 
 #[test]
@@ -358,7 +352,7 @@ fn slark_depth_shroud_shard_hides_slark_and_allies() {
         .cast_on(Ab::DEPTH_SHROUD, arena_east(40))
         .until_cast();
     s.wait_until(
-        secs(1.0),
+        1.s(),
         "Depth Shroud hides Slark and ally from True Sight",
         |s| !s.can_see(foe, hero) && !s.can_see(foe, ally),
     );
@@ -378,7 +372,7 @@ fn slark_fog_privacy_and_determinism() {
         .build();
         s.hero(hero).cast(Ab::DARK_PACT).until_cast();
         s.hero(hero).cast(Ab::SHADOW_DANCE).until_cast();
-        s.advance(secs(2.0));
+        s.advance(2.s());
         (
             without_handles(s.full_view().as_view()),
             s.can_see(foe, hero),
@@ -421,7 +415,7 @@ fn slark_saltwater_shiv_respects_attack_cooldown() {
     assert!(hp1 < hp0);
     assert_no_dmg(&mut s, slark, axe, |s| {
         s.hero(slark).cast_on(Ab::SALTWATER_SHIV, axe);
-        s.advance(ms(70));
+        s.advance(70.ms());
     });
     assert!(s.view(axe).hp >= hp1);
     s.expect_no_effect(axe, Ef::SALTWATER_SHIV_DEBUFF);
@@ -439,7 +433,7 @@ fn slark_saltwater_shiv_does_not_apply_debuff_on_missed_attack() {
     let hp0 = s.view(tinker).hp;
     let log = s.measure(tinker, |s| {
         s.hero(slark).cast_on(Ab::SALTWATER_SHIV, tinker);
-        s.advance(secs(0.7));
+        s.advance(0.7.s());
     });
     log.damaged(tinker).positive().assert_none();
     assert!(s.view(tinker).hp >= hp0);
@@ -455,7 +449,7 @@ fn slark_essence_shift_permanent_steal_reduces_slain_enemy_agility() {
     s.wait_effect(slark, Ef::ESSENCE_SHIFT_PERMANENT);
     s.hero(axe).respawn().hold();
     // Wait for temporary Essence Shift debuff (20s at L1) to expire so only permanent -1 AGI remains.
-    s.wait_until(secs(22.0), "temporary Essence Shift debuff expires", |s| {
+    s.wait_until(22.s(), "temporary Essence Shift debuff expires", |s| {
         s.view(axe)
             .effect_remainings(Ef::ESSENCE_SHIFT_DEBUFF)
             .is_empty()
@@ -477,11 +471,9 @@ fn slark_pounce_leash_does_not_hold_debuff_immune_target() {
         .use_item("item_black_king_bar")
         .until_cast()
         .move_to(east(anchor, 900));
-    s.wait_until(
-        secs(2.0),
-        "BKB target walks past Pounce leash radius",
-        |s| dist_units(anchor, s.view(axe).pos) > 450,
-    );
+    s.wait_until(2.s(), "BKB target walks past Pounce leash radius", |s| {
+        dist_units(anchor, s.view(axe).pos) > 450
+    });
     s.expect_status(axe, Sf::DEBUFF_IMMUNE);
     s.expect_effect(axe, Ef::POUNCE_LEASH);
 }
@@ -509,7 +501,7 @@ fn force_staff_breaks_slark_pounce_leash() {
 
     let pos0 = s.view(axe).pos;
     let _ = s.hero(axe).try_use_item_on(Item::FORCE_STAFF, axe);
-    s.advance(secs(0.1));
+    s.advance(0.1.s());
     s.expect_effect(axe, Ef::POUNCE_LEASH);
     assert!(
         dist(s.view(axe).pos, pos0) < 1e-3,

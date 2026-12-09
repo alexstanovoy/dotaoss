@@ -48,7 +48,7 @@ pub fn emit_bota_testkit_rust(scenario: &ScenarioIr, evidence: &OracleEvidence) 
     );
     let _ = writeln!(
         out,
-        "use bota_testkit::{{ScenarioBuilder, Seat, fixed, ms, secs}};"
+        "use bota_testkit::{{DurationExt, ScenarioBuilder, Seat, fixed}};"
     );
     let _ = writeln!(out);
     let _ = writeln!(out, "#[allow(dead_code)]");
@@ -130,14 +130,16 @@ pub fn emit_bota_testkit_rust(scenario: &ScenarioIr, evidence: &OracleEvidence) 
                 } => {
                     let _ = writeln!(
                         out,
-                        "    s.hero({var}).control({var}, ControlKind::{}, secs({duration_secs:.3}));",
-                        control_variant(control)
+                        "    s.hero({var}).control({var}, ControlKind::{}, {});",
+                        control_variant(control),
+                        rust_secs(duration_secs)
                     );
                 }
                 ModifierSetupIr::SpellImmunity { duration_secs } => {
                     let _ = writeln!(
                         out,
-                        "    s.hero({var}).spell_immune(secs({duration_secs:.3}));"
+                        "    s.hero({var}).spell_immune({});",
+                        rust_secs(duration_secs)
                     );
                 }
                 ModifierSetupIr::Invulnerable => {
@@ -159,7 +161,7 @@ pub fn emit_bota_testkit_rust(scenario: &ScenarioIr, evidence: &OracleEvidence) 
         match step {
             StepIr::AdvanceTicks { ticks } => {
                 let millis = ticks_to_ms(*ticks);
-                let _ = writeln!(out, "    s.advance(ms({millis}));");
+                let _ = writeln!(out, "    s.advance({});", rust_ms(millis));
             }
             StepIr::WaitUntil { event, max_ticks } => {
                 let millis = ticks_to_ms(*max_ticks);
@@ -482,8 +484,9 @@ fn emit_rust_cheat(out: &mut String, viewer: &str, op: &CheatOpIr) {
             let c = caster.as_deref().map_or_else(|| t.clone(), sanitize_ident);
             let _ = writeln!(
                 out,
-                "    s.hero({c}).control({t}, ControlKind::{}, secs({duration_secs:.3}));",
-                control_variant(*control)
+                "    s.hero({c}).control({t}, ControlKind::{}, {});",
+                control_variant(*control),
+                rust_secs(*duration_secs)
             );
         }
         CheatOpIr::ApplySpellImmunity {
@@ -495,7 +498,8 @@ fn emit_rust_cheat(out: &mut String, viewer: &str, op: &CheatOpIr) {
             let c = caster.as_deref().map_or_else(|| t.clone(), sanitize_ident);
             let _ = writeln!(
                 out,
-                "    s.hero({c}).spell_immune_on({t}, secs({duration_secs:.3}));"
+                "    s.hero({c}).spell_immune_on({t}, {});",
+                rust_secs(*duration_secs)
             );
         }
         CheatOpIr::GrantItem { actor, item_key } => {
@@ -561,7 +565,8 @@ fn emit_rust_wait(out: &mut String, viewer: &str, event: &WaitEventIr, timeout_m
             let v = sanitize_ident(victim);
             let _ = writeln!(
                 out,
-                "    s.wait_for_damage_on({viewer}, {v}, ms({timeout_ms}));"
+                "    s.wait_for_damage_on({viewer}, {v}, {});",
+                rust_ms(timeout_ms)
             );
         }
         WaitEventIr::Status {
@@ -576,7 +581,7 @@ fn emit_rust_wait(out: &mut String, viewer: &str, event: &WaitEventIr, timeout_m
             } else {
                 "wait_for_status_end"
             };
-            let _ = writeln!(out, "    s.{method}({a}, {bits}, ms({timeout_ms}));");
+            let _ = writeln!(out, "    s.{method}({a}, {bits}, {});", rust_ms(timeout_ms));
         }
         WaitEventIr::Effect {
             actor,
@@ -591,25 +596,28 @@ fn emit_rust_wait(out: &mut String, viewer: &str, event: &WaitEventIr, timeout_m
             };
             let _ = writeln!(
                 out,
-                "    s.{method}({a}, effect_key({effect_key:?}), ms({timeout_ms}));"
+                "    s.{method}({a}, effect_key({effect_key:?}), {});",
+                rust_ms(timeout_ms)
             );
         }
         WaitEventIr::Death { actor } => {
             let a = sanitize_ident(actor);
-            let _ = writeln!(out, "    s.wait_for_death({a}, ms({timeout_ms}));");
+            let _ = writeln!(out, "    s.wait_for_death({a}, {});", rust_ms(timeout_ms));
         }
         WaitEventIr::CastComplete { actor, ability_key } => {
             let a = sanitize_ident(actor);
             let _ = writeln!(
                 out,
-                "    s.wait_until(ms({timeout_ms}), \"cast {ability_key}\", |srv| srv.observe({a}).ability(ability_key({ability_key:?})).cooldown.value() > ms(0));"
+                "    s.wait_until({}, \"cast {ability_key}\", |srv| srv.observe({a}).ability(ability_key({ability_key:?})).cooldown.value() > 0.ms());",
+                rust_ms(timeout_ms)
             );
         }
         WaitEventIr::ItemUsed { actor, item_key } => {
             let a = sanitize_ident(actor);
             let _ = writeln!(
                 out,
-                "    s.wait_until(ms({timeout_ms}), \"item {item_key}\", |srv| !srv.observe({a}).item(item_key({item_key:?})).has.value() || srv.observe({a}).item(item_key({item_key:?})).cooldown.value() > ms(0));"
+                "    s.wait_until({}, \"item {item_key}\", |srv| !srv.observe({a}).item(item_key({item_key:?})).has.value() || srv.observe({a}).item(item_key({item_key:?})).cooldown.value() > 0.ms());",
+                rust_ms(timeout_ms)
             );
         }
         WaitEventIr::Arrived { actor, pos, radius } => {
@@ -617,7 +625,8 @@ fn emit_rust_wait(out: &mut String, viewer: &str, event: &WaitEventIr, timeout_m
             let r = radius.ceil().max(1.0) as i32;
             let _ = writeln!(
                 out,
-                "    s.wait_until(ms({timeout_ms}), \"arrived\", |srv| srv.observe({a}).pos.value().within({}, fixed!({r})));",
+                "    s.wait_until({}, \"arrived\", |srv| srv.observe({a}).pos.value().within({}, fixed!({r})));",
+                rust_ms(timeout_ms),
                 rust_vec2(*pos)
             );
         }
@@ -731,7 +740,8 @@ fn emit_rust_assertion(out: &mut String, a: &AssertionIr) {
         } => {
             let _ = writeln!(
                 out,
-                "    s.observe({var}).ability(ability_key({ability_key:?})).cooldown{bug}.assert_eq(secs({expected:.3}));"
+                "    s.observe({var}).ability(ability_key({ability_key:?})).cooldown{bug}.assert_eq({});",
+                rust_secs(*expected)
             );
         }
         AssertionKind::AbilityCooldownNear {
@@ -741,7 +751,9 @@ fn emit_rust_assertion(out: &mut String, a: &AssertionIr) {
         } => {
             let _ = writeln!(
                 out,
-                "    s.observe({var}).ability(ability_key({ability_key:?})).cooldown{bug}.assert_near(secs({expected:.3}), secs({tol:.3}));"
+                "    s.observe({var}).ability(ability_key({ability_key:?})).cooldown{bug}.assert_near({}, {});",
+                rust_secs(*expected),
+                rust_secs(*tol)
             );
         }
         AssertionKind::AbilityChargesEq {
@@ -765,7 +777,8 @@ fn emit_rust_assertion(out: &mut String, a: &AssertionIr) {
         AssertionKind::ItemCooldownEq { item_key, expected } => {
             let _ = writeln!(
                 out,
-                "    s.observe({var}).item(item_key({item_key:?})).cooldown{bug}.assert_eq(secs({expected:.3}));"
+                "    s.observe({var}).item(item_key({item_key:?})).cooldown{bug}.assert_eq({});",
+                rust_secs(*expected)
             );
         }
         AssertionKind::ItemCooldownNear {
@@ -775,7 +788,9 @@ fn emit_rust_assertion(out: &mut String, a: &AssertionIr) {
         } => {
             let _ = writeln!(
                 out,
-                "    s.observe({var}).item(item_key({item_key:?})).cooldown{bug}.assert_near(secs({expected:.3}), secs({tol:.3}));"
+                "    s.observe({var}).item(item_key({item_key:?})).cooldown{bug}.assert_near({}, {});",
+                rust_secs(*expected),
+                rust_secs(*tol)
             );
         }
         AssertionKind::ItemChargesEq { item_key, expected } => {
@@ -924,7 +939,7 @@ fn rust_vec2(pos: Pos2) -> String {
 
 fn ticks_to_ms(ticks: u32) -> u64 {
     let rate = u64::from(rules::TICKS_PER_SECOND);
-    // Floor-divide so `duration_to_ticks_ceil(ms(ticks_to_ms(t)), 30) == t` for every tick count `t`.
+    // Floor-divide so `duration_to_ticks_ceil(ticks_to_ms(t).ms(), 30) == t` for every tick count `t`.
     u64::from(ticks).saturating_mul(1000) / rate
 }
 
@@ -980,4 +995,18 @@ const fn status_const(flag: StatusFlagKind) -> &'static str {
         StatusFlagKind::Taunted => "StatusFlags::TAUNTED",
         StatusFlagKind::Phased => "StatusFlags::PHASED",
     }
+}
+
+fn rust_ms(millis: u64) -> String {
+    if millis > 0 && millis.is_multiple_of(1000) {
+        format!("{}.s()", millis / 1000)
+    } else {
+        format!("{millis}.ms()")
+    }
+}
+
+fn rust_secs(secs: f64) -> String {
+    let formatted = format!("{secs:.3}");
+    let trimmed = formatted.trim_end_matches('0').trim_end_matches('.');
+    format!("{trimmed}.s()")
 }

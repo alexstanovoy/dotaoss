@@ -8,8 +8,8 @@ use bota_proto::{
     ItemId, ItemSlot, Order, RejectReason, RulePreset, StatusFlags as Sf, Target, Vec2,
 };
 use bota_testkit::{
-    Seat, SeatHandle, TestServer, arena_east, arena_offset, assert_duration_approx,
-    assert_fixed_near, ms, secs,
+    DurationExt, Seat, SeatHandle, TestServer, arena_east, arena_offset, assert_duration_approx,
+    assert_fixed_near,
 };
 
 use crate::{arena_passive, dire, passive_vs_pudge, rad, wait_ab_hit};
@@ -36,7 +36,7 @@ fn death_pulse_damages_enemies_heals_self_and_allies_and_talents() {
 
     s.hero(foe).damage_on(necro, 350, DamageKind::Pure);
     s.hero(foe).damage_on(ally, 350, DamageKind::Pure);
-    s.hero(ally).spell_immune(secs(4.0));
+    s.hero(ally).spell_immune(4.s());
     let (self_before, ally_before) = (s.view(necro).hp, s.view(ally).hp);
 
     let amounts = s
@@ -44,8 +44,8 @@ fn death_pulse_damages_enemies_heals_self_and_allies_and_talents() {
             let mark = s.checkpoint();
             s.hero(necro).cast(Ab::DEATH_PULSE).until_cast();
             assert!((s.view(necro).hp - self_before - 130).abs() <= 4);
-            wait_ab_hit(s, necro, mark, foe, Ab::DEATH_PULSE, secs(1.5));
-            s.wait_until(secs(1.5), "debuff-immune ally healed by ~130", |s| {
+            wait_ab_hit(s, necro, mark, foe, Ab::DEATH_PULSE, 1.5.s());
+            s.wait_until(1.5.s(), "debuff-immune ally healed by ~130", |s| {
                 s.view(ally).hp - ally_before >= 125
             });
         })
@@ -66,8 +66,8 @@ fn death_pulse_damages_enemies_heals_self_and_allies_and_talents() {
     s.hero(necro).cast(Ab::DEATH_PULSE).until_cast();
     assert_duration_approx(
         s.view(necro).ability_cooldown_remaining(Ab::DEATH_PULSE),
-        ms(2500),
-        ms(100),
+        2500.ms(),
+        100.ms(),
         "L25 talent reduces L4 Death Pulse CD to 2.5s",
     );
     assert!((s.view(necro).hp - hp_before - 190).abs() <= 4);
@@ -84,7 +84,7 @@ fn ghost_shroud_ethereal_restoration_amp_slow_aura_dispel_and_talents() {
     assert!((base_mr - 3260).abs() <= 2);
 
     s.hero(necro).cast(Ab::GHOST_SHROUD).until_cast();
-    s.advance(secs(0.1));
+    s.advance(0.1.s());
     {
         let v = s.view(necro);
         assert!(v.has_status(Sf::ETHEREAL));
@@ -126,11 +126,11 @@ fn ghost_shroud_ethereal_restoration_amp_slow_aura_dispel_and_talents() {
         .refresh_hero(true, true)
         .cast(Ab::GHOST_SHROUD)
         .until_cast();
-    s.advance(secs(0.1));
+    s.advance(0.1.s());
     assert_duration_approx(
         s.view(necro).ability_cooldown_remaining(Ab::GHOST_SHROUD),
-        ms(13500),
-        ms(200),
+        13500.ms(),
+        200.ms(),
         "L10 Ghost Shroud CD reduced to 13.5s",
     );
     assert_fixed_near(
@@ -150,13 +150,13 @@ fn heartstopper_aura_decays_hp_removal_pierces_bkb_ignores_ancients_breakable_an
             ItemId::VITALITY_BOOSTER,
             ItemId::VITALITY_BOOSTER,
         ])
-        .root_self(secs(20.0));
+        .root_self(20.s());
     let ancient = s.spawn_demo_neutral_at(necro, NeutralKind::BlackDragon, arena_offset(0, 300));
     let ancient_hp0 = s.unit_view(ancient).hp;
 
     s.activate_bkb(foe);
     let foe_hp0 = s.view(foe).hp;
-    s.advance(secs(1.5));
+    s.advance(1.5.s());
     assert!(s.view(foe).hp < foe_hp0);
     assert_eq!(s.unit_view(ancient).hp, ancient_hp0);
     assert_eq!(
@@ -168,13 +168,13 @@ fn heartstopper_aura_decays_hp_removal_pierces_bkb_ignores_ancients_breakable_an
     // L20L talent adds 20% heal/regen reduction on enemies in aura.
     let regen_before = s.view(foe).hp_regen;
     s.hero(necro).talent(Talent::HeartstopperHealReduction);
-    s.advance(secs(0.15));
+    s.advance(0.15.s());
     assert!(s.view(foe).hp_regen < regen_before);
 
     // Break disables Heartstopper decay.
-    s.break_passives(necro, secs(4.0));
+    s.break_passives(necro, 4.s());
     let hp_broken = s.view(foe).hp;
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert!(s.view(foe).hp >= hp_broken);
     s.wait_status_end(necro, Sf::BROKEN);
 
@@ -182,7 +182,7 @@ fn heartstopper_aura_decays_hp_removal_pierces_bkb_ignores_ancients_breakable_an
     let decay_1600 = |s: &mut TestServer| {
         s.hero(foe).refresh_hero(false, true);
         let hp0 = s.view(foe).hp;
-        s.advance(secs(1.6));
+        s.advance(1.6.s());
         hp0 - s.view(foe).hp
     };
     let loss_no_scep = decay_1600(&mut s);
@@ -221,14 +221,14 @@ fn reapers_scythe_stuns_executes_credits_kill_and_grants_permanent_regen() {
         s.view(foe)
             .effect_duration(Ef::NECROPHOS_REAPERS_SCYTHE)
             .expect("Scythe duration"),
-        ms(1567),
-        ms(80),
+        1567.ms(),
+        80.ms(),
         "Scythe debuff lasts ~1.57s (47 ticks)",
     );
 
     s.wait_death(foe);
     assert_eq!(s.player(necro).kills, 1);
-    s.advance(secs(9.0));
+    s.advance(9.s());
     let eps = Fixed::from_ratio(1, 20);
     assert_fixed_near(
         s.view(necro).hp_regen - base_hp_regen,
@@ -259,7 +259,7 @@ fn reapers_scythe_credits_necrophos_when_ally_finishes_target() {
     s.wait_death(foe);
 
     assert_eq!((s.player(necro).kills, s.player(ally).kills), (1, 0));
-    s.advance(secs(9.0));
+    s.advance(9.s());
     assert_fixed_near(
         s.view(necro).hp_regen - base_hp_regen,
         Fixed::from_int(2),
@@ -305,7 +305,7 @@ fn sadist_innate_grants_stacking_regen_on_kills_4x_on_hero_breakable_and_l10_dur
     );
 
     // Break prevents gaining new stacks while keeping existing ones.
-    s.break_passives(necro, secs(4.0));
+    s.break_passives(necro, 4.s());
     let hp_before_broken_kill = s.view(necro).hp_regen;
     kill_kobold(&mut s, 50);
     assert_fixed_near(
@@ -324,8 +324,8 @@ fn sadist_innate_grants_stacking_regen_on_kills_4x_on_hero_breakable_and_l10_dur
         s.view(necro)
             .effect_duration(Ef::NECROPHOS_SADIST_COUNTER)
             .expect("Sadist stack"),
-        secs(10.0),
-        ms(100),
+        10.s(),
+        100.ms(),
         "L10L extends Sadist duration to 10s",
     );
 }
@@ -335,7 +335,7 @@ fn death_seeker_shard_travels_ethereals_target_emits_death_pulse_and_root_disabl
     let (mut s, [necro, foe]) = necro_p(12, &[(Ab::DEATH_PULSE, 4)], 500);
     s.hero(necro).shard();
 
-    s.hero(foe).control(necro, ControlKind::Root, secs(1.0));
+    s.hero(foe).control(necro, ControlKind::Root, 1.s());
     s.hero(necro)
         .try_cast_on(Ab::DEATH_SEEKER, foe)
         .expect_rejected(RejectReason::Disabled);
@@ -350,7 +350,7 @@ fn death_seeker_shard_travels_ethereals_target_emits_death_pulse_and_root_disabl
 
     s.expect_status(foe, Sf::ETHEREAL);
     assert!((s.view(foe).magic_resist_bp() - 875).abs() <= 5);
-    wait_ab_hit(&mut s, necro, mark, foe, Ab::DEATH_PULSE, secs(1.0));
+    wait_ab_hit(&mut s, necro, mark, foe, Ab::DEATH_PULSE, 1.s());
 }
 
 #[test]
@@ -368,7 +368,7 @@ fn spell_aoe_50_talent_widens_death_pulse_ghost_shroud_and_heartstopper() {
     // At 560u: outside base 500u Death Pulse radius -> misses before L20R SpellAoe50.
     s.measure(necro, |s| {
         s.hero(necro).cast(Ab::DEATH_PULSE).until_cast();
-        s.advance(secs(1.6));
+        s.advance(1.6.s());
     })
     .damaged(foe)
     .by_ability(Ab::DEATH_PULSE)
@@ -377,7 +377,7 @@ fn spell_aoe_50_talent_widens_death_pulse_ghost_shroud_and_heartstopper() {
     // At 760u: outside base 700u Heartstopper & Ghost Shroud radii.
     s.hero(foe).at(arena_east(760)).hold();
     s.hero(necro).cast(Ab::GHOST_SHROUD).until_cast();
-    s.advance(secs(0.15));
+    s.advance(0.15.s());
     s.expect_no_effect(foe, Ef::NECROPHOS_HEARTSTOPPER_AURA);
     assert_eq!(s.view(foe).move_speed, Fixed::from_int(280));
 
@@ -387,14 +387,14 @@ fn spell_aoe_50_talent_widens_death_pulse_ghost_shroud_and_heartstopper() {
         .refresh_hero(true, true)
         .cast(Ab::GHOST_SHROUD)
         .until_cast();
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.expect_effect(foe, Ef::NECROPHOS_HEARTSTOPPER_AURA);
     assert!(s.view(foe).move_speed < Fixed::from_int(280));
 
     s.hero(foe).at(arena_east(560)).hold();
     let mark = s.checkpoint();
     s.hero(necro).cast(Ab::DEATH_PULSE).until_cast();
-    wait_ab_hit(&mut s, necro, mark, foe, Ab::DEATH_PULSE, secs(1.8));
+    wait_ab_hit(&mut s, necro, mark, foe, Ab::DEATH_PULSE, 1.8.s());
 }
 
 #[test]
@@ -410,7 +410,7 @@ fn death_pulse_respects_fog_privacy() {
 
     s.measure(foe, |s| {
         s.hero(necro).cast(Ab::DEATH_PULSE).until_cast();
-        s.advance(secs(1.0));
+        s.advance(1.s());
     })
     .assert_never(
         "Dire sees Death Pulse Landed for unseen Radiant units",
@@ -434,7 +434,7 @@ fn death_seeker_speed_is_1100_and_blocked_by_linkens() {
         s.hero(necro).cast_on(Ab::DEATH_SEEKER, foe);
         s.wait_status(necro, Sf::OUT_OF_GAME);
         s.wait_status_end(necro, Sf::OUT_OF_GAME);
-        s.advance(secs(0.3));
+        s.advance(0.3.s());
     })
     .damaged(foe)
     .assert_none();
@@ -465,7 +465,7 @@ fn reapers_scythe_credits_necrophos_and_grants_regen_on_linked_clone_death() {
 
     let main_id = s.view(meepo).id;
     let is_clone = |u: &bota_proto::UnitView| u.hero == Some(HeroId::MEEPO) && u.id != main_id;
-    s.wait_until(secs(0.5), "Meepo clone spawns", |s| {
+    s.wait_until(0.5.s(), "Meepo clone spawns", |s| {
         s.find_unit(meepo, is_clone).is_some()
     });
     let clone = s.require_unit(meepo, is_clone);
@@ -480,7 +480,7 @@ fn reapers_scythe_credits_necrophos_and_grants_regen_on_linked_clone_death() {
     s.kill_credited(ally, clone);
     s.wait_death(meepo);
     assert_eq!((s.player(necro).kills, s.player(ally).kills), (1, 0));
-    s.advance(secs(9.0));
+    s.advance(9.s());
     assert_fixed_near(
         s.view(necro).hp_regen - base_regen,
         Fixed::from_int(2),
@@ -501,7 +501,7 @@ fn heartstopper_aura_decays_at_eldwurms_edda_fifth_rank() {
             assert_eq!(s.view(necro).ability_level(Ab::HEARTSTOPPER_AURA), Some(5));
         }
         s.hero(foe).refresh_hero(false, true);
-        s.measure(necro, |s| s.advance(secs(2.0)))
+        s.measure(necro, |s| s.advance(2.s()))
             .damaged(foe)
             .by_ability(Ab::HEARTSTOPPER_AURA)
             .total()
@@ -527,9 +527,9 @@ fn necrophos_death_seeker_lands_at_the_cast_position_of_a_moving_ally() {
         .measure(necro, |s| {
             s.hero(necro)
                 .cast_on(Ab::DEATH_SEEKER, sven)
-                .until_cast_within(secs(1.0));
+                .until_cast_within(1.s());
             s.hero(sven).at(cast_pos + Vec2::from_ints(0, 480));
-            s.advance(secs(2.2));
+            s.advance(2.2.s());
         })
         .all()
         .find_map(|e| match e.kind {
@@ -564,7 +564,7 @@ fn necrophos_reapers_scythe_does_not_cancel_debuff_immune_channel() {
         .face_toward(axe)
         .cast_on(Ab::REAPERS_SCYTHE, axe)
         .until_cast();
-    s.advance(secs(0.85));
+    s.advance(0.85.s());
     s.expect_status(axe, Sf::CHANNELLING);
 }
 
@@ -584,7 +584,7 @@ fn necrophos_death_pulse_ignores_invisible_enemies() {
 
     let hp_before = s.view(bh).hp;
     s.hero(necro).cast(Ab::DEATH_PULSE).until_cast();
-    s.advance(secs(1.5));
+    s.advance(1.5.s());
     assert_eq!(s.view(bh).hp, hp_before);
 }
 
@@ -601,5 +601,5 @@ fn necrophos_reapers_scythe_stun_ignores_status_resistance() {
     s.wait_status(axe, Sf::STUNNED);
     let t0 = s.game_time();
     s.wait_status_end(axe, Sf::STUNNED);
-    assert!(s.game_time() - t0 >= ms(1430));
+    assert!(s.game_time() - t0 >= 1430.ms());
 }

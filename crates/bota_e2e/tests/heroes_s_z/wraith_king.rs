@@ -34,14 +34,14 @@ fn wraithfire_blast_projectile_stun_dot_slow_skeleton_focus_talents_and_linkens(
 
     // During 1.8s stun, no DoT ticks fire yet.
     assert_no_ab_dmg(&mut s, wk, foe, Ab::WRAITHFIRE_BLAST, |s| {
-        s.wait_for_status_end(foe, Sf::STUNNED, secs(2.2));
+        s.wait_for_status_end(foe, Sf::STUNNED, 2.2.s());
     });
     s.expect_effect(foe, Ef::WRAITHFIRE_BLAST_DOT);
 
     // Post-stun 2.0s DoT deals two 1.0s ticks of 59 each.
     let dot_hits = s
         .measure(wk, |s| {
-            s.wait_for_effect_end(foe, Ef::WRAITHFIRE_BLAST_DOT, secs(2.5));
+            s.wait_for_effect_end(foe, Ef::WRAITHFIRE_BLAST_DOT, 2.5.s());
         })
         .damaged(foe)
         .by(Ab::WRAITHFIRE_BLAST)
@@ -56,7 +56,7 @@ fn wraithfire_blast_projectile_stun_dot_slow_skeleton_focus_talents_and_linkens(
             ARENA_WEST + Vec2::from_ints(120 + i * 20, 120),
         );
         s.kill_unit_attributed(wk, c);
-        s.wait_for_unit_gone(c, secs(1.0));
+        s.wait_for_unit_gone(c, 1.s());
     }
     s.hero(wk).cast(Ab::BONE_GUARD).until_cast();
     let skels = s.wait_summons(wk, Ab::BONE_GUARD, 2);
@@ -70,8 +70,8 @@ fn wraithfire_blast_projectile_stun_dot_slow_skeleton_focus_talents_and_linkens(
         .refresh_hero(true, true)
         .cast_on(Ab::WRAITHFIRE_BLAST, foe)
         .until_cast();
-    s.wait_for_unit_effect(skels[0], Ef::WRAITHFIRE_BLAST_SKELETON_BUFF, secs(1.0));
-    s.wait_for_effect(foe, Ef::WRAITHFIRE_BLAST_DOT, secs(2.0));
+    s.wait_for_unit_effect(skels[0], Ef::WRAITHFIRE_BLAST_SKELETON_BUFF, 1.s());
+    s.wait_for_effect(foe, Ef::WRAITHFIRE_BLAST_DOT, 2.s());
     assert_eq!(
         exact_attack_speed(s.unit_view(skels[0]).as_view()),
         skel_as0 + Fixed::from_int(25)
@@ -81,7 +81,7 @@ fn wraithfire_blast_projectile_stun_dot_slow_skeleton_focus_talents_and_linkens(
         s.view(foe)
             .effect_duration(Ef::WRAITHFIRE_BLAST_DOT)
             .unwrap()
-            >= secs(5.8)
+            >= 5.8.s()
     );
 
     // Linken's Sphere blocks Wraithfire Blast on impact.
@@ -91,7 +91,7 @@ fn wraithfire_blast_projectile_stun_dot_slow_skeleton_focus_talents_and_linkens(
         .refresh_hero(true, true)
         .cast_on(Ab::WRAITHFIRE_BLAST, foe)
         .until_cast();
-    s.wait_for_no_projectiles(wk, secs(1.5));
+    s.wait_for_no_projectiles(wk, 1.5.s());
     s.expect_no_effect(foe, Ef::WRAITHFIRE_BLAST_DOT);
 }
 
@@ -108,21 +108,21 @@ fn bone_guard_charges_break_skeleton_reincarnation_invis_and_l20_min_spawn() {
     let c1 = s.spawn_demo_melee_creep(wk, Team::Dire, arena_east(120));
     let c2 = s.spawn_demo_melee_creep(wk, Team::Dire, arena_east(140));
     s.kill_unit_attributed(wk, c1);
-    s.wait_for_unit_gone(c1, secs(1.0));
+    s.wait_for_unit_gone(c1, 1.s());
     assert_eq!(s.view(wk).effect_stacks(Ef::BONE_GUARD).unwrap_or(0), 0);
     s.kill_unit_attributed(wk, c2);
-    s.wait_for_unit_gone(c2, secs(1.0));
+    s.wait_for_unit_gone(c2, 1.s());
     assert_eq!(s.view(wk).effect_stacks(Ef::BONE_GUARD), Some(1));
     s.kill_attributed(wk, lion);
     s.wait_death(lion);
     assert_eq!(s.view(wk).effect_stacks(Ef::BONE_GUARD), Some(3));
 
     // While Broken, creep kills grant 0 charges.
-    s.break_passives(wk, secs(5.0));
+    s.break_passives(wk, 5.s());
     for dx in [120, 140] {
         let c = s.spawn_demo_melee_creep(wk, Team::Dire, arena_east(dx));
         s.kill_unit_attributed(wk, c);
-        s.wait_for_unit_gone(c, secs(1.0));
+        s.wait_for_unit_gone(c, 1.s());
     }
     assert_eq!(s.view(wk).effect_stacks(Ef::BONE_GUARD), Some(3));
 
@@ -135,19 +135,19 @@ fn bone_guard_charges_break_skeleton_reincarnation_invis_and_l20_min_spawn() {
 
     s.deal_damage_unit(foe, skel, 5000, Dk::Pure);
     assert!(s.unit_view(skel).is_out_of_game() && s.unit_view(skel).is_invulnerable());
-    s.wait_until(secs(3.5), "skeleton reincarnates", |s| {
+    s.wait_until(3.5.s(), "skeleton reincarnates", |s| {
         !s.unit_view(skel).is_out_of_game()
     });
     assert_eq!(s.unit_view(skel).hp, s.unit_view(skel).max_hp);
     s.deal_damage_unit(foe, skel, 5000, Dk::Pure);
-    s.wait_for_unit_gone(skel, secs(1.0));
+    s.wait_for_unit_gone(skel, 1.s());
 
     // 0 charges without L20L spawns 0; with L20L (slot 4) spawns 5 skeletons.
     let count_skels = |s: &TestServer| summons(s, wk, Ab::BONE_GUARD).len();
     let before_zero = count_skels(&s);
     s.hero(wk).refresh_hero(true, true);
     let _ = s.hero(wk).try_cast(Ab::BONE_GUARD);
-    s.advance(secs(0.3));
+    s.advance(0.3.s());
     assert_eq!(count_skels(&s), before_zero);
     s.hero(wk)
         .talent(TalentSlot(4))
@@ -168,19 +168,17 @@ fn bone_guard_charges_break_skeleton_reincarnation_invis_and_l20_min_spawn() {
     .passive()
     .build();
     sf.hero(svenf).use_item("item_invis_sword").until_cast();
-    sf.wait_until(secs(1.0), "Sven invisible", |s| {
-        s.view(svenf).is_invisible()
-    });
+    sf.wait_until(1.s(), "Sven invisible", |s| s.view(svenf).is_invisible());
     assert_no_dmg(&mut sf, svenf, svenf, |s| {
         s.hero(wkf).cast(Ab::BONE_GUARD).until_cast();
-        s.advance(secs(1.5));
+        s.advance(1.5.s());
     });
     let m_dust = sf.checkpoint();
     sf.hero(wkf)
         .item(Item::DUST_OF_APPEARANCE)
         .use_item(Item::DUST_OF_APPEARANCE)
         .until_cast();
-    sf.wait_until(secs(3.0), "skeletons acquire revealed Sven", |s| {
+    sf.wait_until(3.s(), "skeletons acquire revealed Sven", |s| {
         s.events_for(wkf).since(m_dust).damaged(svenf).total() > 0
     });
 }
@@ -220,7 +218,7 @@ fn mortal_strike_cooldown_crit_shard_pure_curse_lifesteal_and_l25_talent() {
     let wk_hp0 = s.view(wk).hp;
     let curse_dmg = s
         .measure(wk, |s| {
-            s.wait_for_effect_end(foe, Ef::MORTAL_STRIKE_CURSE, secs(3.5));
+            s.wait_for_effect_end(foe, Ef::MORTAL_STRIKE_CURSE, 3.5.s());
         })
         .damaged(foe)
         .total();
@@ -262,7 +260,7 @@ fn vampiric_spirit_lifesteal_wraith_delay_scepter_ally_aura_and_break() {
     // Extra fatal hits keep WK at 1 HP; expiry kills credited to original killer.
     s.deal_damage(foe, wk, 5_000, Dk::Pure);
     assert!(s.is_alive(wk) && s.view(wk).hp == 1);
-    s.wait_for_death(wk, secs(6.0));
+    s.wait_for_death(wk, 6.s());
     assert_eq!(s.player(foe).kills, 1);
 
     // Scepter ally aura AND Break (Break disables lifesteal only, NOT Wraith Delay).
@@ -272,7 +270,7 @@ fn vampiric_spirit_lifesteal_wraith_delay_scepter_ally_aura_and_break() {
         Seat::rad(Hero::SVEN).east(400),
     ]);
     let ally_as0 = exact_attack_speed(s2.view(ally2).as_view());
-    s2.break_passives(wk2, secs(5.0));
+    s2.break_passives(wk2, 5.s());
     assert!(s2.view(wk2).is_broken());
 
     s2.deal_damage(foe2, ally2, 10_000, Dk::Pure);
@@ -312,7 +310,7 @@ fn reincarnation_passive_self_cast_slow_skeletons_aegis_priority_scepter_and_l25
     s.wait_effect(foe, Ef::WRAITHFIRE_BLAST_DOT);
     assert!(s.view(foe).is_stunned());
 
-    s.wait_for_respawn(wk, secs(3.5));
+    s.wait_for_respawn(wk, 3.5.s());
     assert_eq!(s.view(wk).hp, s.view(wk).max_hp);
     assert!(s.view(wk).has_item(Item::AEGIS));
     assert_cd(&s, wk, Ab::REINCARNATION, 105.0, 110.1);
@@ -340,7 +338,7 @@ fn wraith_king_wraith_delay_reduces_respawn_timer_by_wraith_duration() {
             dire(Hero::LINA, 300).level(6).learn(Ab::LAGUNA_BLADE, 1),
         ]);
         s.hero(lina).cast_on(Ab::LAGUNA_BLADE, victim);
-        s.wait_until(secs(6.0), "victim enters respawn", |s| {
+        s.wait_until(6.s(), "victim enters respawn", |s| {
             s.player(victim).respawn_remaining() > Duration::ZERO
         });
         s.player(victim).respawn_remaining()
@@ -349,7 +347,7 @@ fn wraith_king_wraith_delay_reduces_respawn_timer_by_wraith_duration() {
         measure_respawn(Hero::AXE),
         measure_respawn(Hero::WRAITH_KING),
     );
-    assert!(wk + secs(3.0) <= plain, "plain={plain:?}, wk={wk:?}");
+    assert!(wk + 3.s() <= plain, "plain={plain:?}, wk={wk:?}");
 }
 
 #[test]
@@ -368,7 +366,7 @@ fn wraith_king_shard_reincarnation_skips_skeletons_when_bone_guard_is_unlearned(
     };
     let before = count_rad(&s);
     s.hero(wk).cast(Ab::REINCARNATION).until_cast();
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert_eq!(count_rad(&s).saturating_sub(before), 0);
 }
 
@@ -376,10 +374,10 @@ fn wraith_king_shard_reincarnation_skips_skeletons_when_bone_guard_is_unlearned(
 fn wraith_king_wraithfire_blast_dot_and_slow_start_after_stun_ends() {
     let (mut s, [wk, axe]) = arena_of([me().level(8).learn(Ab::WRAITHFIRE_BLAST, 4), axe_at(250)]);
     s.hero(wk).cast_on(Ab::WRAITHFIRE_BLAST, axe).until_cast();
-    s.wait_for_status(axe, Sf::STUNNED, secs(1.5));
-    s.wait_for_status_end(axe, Sf::STUNNED, secs(2.5));
-    s.advance(secs(1.83));
+    s.wait_for_status(axe, Sf::STUNNED, 1.5.s());
+    s.wait_for_status_end(axe, Sf::STUNNED, 2.5.s());
+    s.advance(1.83.s());
     s.expect_effect(axe, Ef::WRAITHFIRE_BLAST_DOT);
-    s.advance(ms(350));
+    s.advance(350.ms());
     s.expect_no_effect(axe, Ef::WRAITHFIRE_BLAST_DOT);
 }

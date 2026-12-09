@@ -5,7 +5,8 @@ use bota_proto::{
     ModifierSpec, RejectReason, SlotId, StatusFlags as Sf, TalentSlot, Team,
 };
 use bota_testkit::{
-    ARENA_WEST, Seat, SeatHandle, TestServer, arena_east, arena_offset, secs, without_handles,
+    ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, arena_offset,
+    without_handles,
 };
 
 use crate::{ally, arena_facing, arena_passive, dire, duel_vs_pudge, pudge_kit, rad};
@@ -93,7 +94,7 @@ fn press_the_attack_friendly_only_strong_dispel_talent_and_scepter_always_affect
         .expect_rejected(RejectReason::WrongTargetKind);
 
     // Strong dispel clears stun & grants +60 HP regen/s and bonus MS.
-    s.hero(foe).stun(friend, secs(5.0));
+    s.hero(foe).stun(friend, 5.s());
     s.expect_status(friend, Sf::STUNNED);
     let (ms_before, regen_before) = (s.view(friend).move_speed, s.view(friend).hp_regen);
     s.hero(lc)
@@ -132,7 +133,7 @@ fn moment_of_courage_counter_max_as_break_and_outfight_them_ability_cast_stackin
         dire(HeroId::PUDGE, 100, 20, &[]).held(),
     ])
     .build();
-    s.hero(foe).disarm_self(secs(10.0));
+    s.hero(foe).disarm_self(10.s());
 
     // Outfight Them! does NOT trigger on plain attacks, triggers & stacks on ability casts.
     let (lc_armor_0, ally_armor_0) = (s.view(lc).armor, s.view(friend).armor);
@@ -165,19 +166,19 @@ fn moment_of_courage_counter_max_as_break_and_outfight_them_ability_cast_stackin
 
     // Moment of Courage: 4 enemy attacks proc counterattack + cooldown; lingering buff grants max AS.
     s.hero(foe).set_pools(100, 100).clear_modifiers(foe);
-    s.wait_for_status_end(foe, Sf::DISARMED, secs(11.0));
+    s.wait_for_status_end(foe, Sf::DISARMED, 11.s());
     s.hero(foe).apply_modifier(
         foe,
         ModifierSpec {
             attack_speed: 500,
             ..ModifierSpec::NOMINAL
         },
-        secs(15.0),
+        15.s(),
     );
     s.hero(lc).attack(foe);
     let (foe_hp_before, mark) = (s.view(foe).hp, s.checkpoint());
     s.hero(foe).attack(lc);
-    s.wait_until(secs(4.0), "MoC procs on 4th incoming attack", |s| {
+    s.wait_until(4.s(), "MoC procs on 4th incoming attack", |s| {
         !s.view(lc).ability_ready(Ab::MOMENT_OF_COURAGE)
     });
     s.hero(foe).stop();
@@ -198,10 +199,10 @@ fn moment_of_courage_counter_max_as_break_and_outfight_them_ability_cast_stackin
     s.hero(foe).set_pools(100, 100);
     let as_before = s.view(lc).attack_speed;
     s.hero(lc)
-        .control(lc, ControlKind::Disarm, secs(3.0))
+        .control(lc, ControlKind::Disarm, 3.s())
         .attack(foe);
     s.hero(foe).attack(lc);
-    s.wait_until(secs(4.0), "MoC lingering max AS", |s| {
+    s.wait_until(4.s(), "MoC lingering max AS", |s| {
         s.view(lc).attack_speed >= as_before + 500
     });
     s.hero(foe).stop();
@@ -212,11 +213,11 @@ fn moment_of_courage_counter_max_as_break_and_outfight_them_ability_cast_stackin
     s.wait_ready(lc, Ab::MOMENT_OF_COURAGE);
     s.hero(lc).set_pools(100, 100);
     s.hero(foe).set_pools(100, 100);
-    s.break_passives(lc, secs(4.0));
+    s.break_passives(lc, 4.s());
     let brk_mark = s.checkpoint();
     s.hero(lc).attack(foe);
     s.hero(foe).attack(lc);
-    s.wait_until(secs(4.0), "5 hits under Break", |s| {
+    s.wait_until(4.s(), "5 hits under Break", |s| {
         s.events_for(foe)
             .since(brk_mark)
             .damaged(lc)
@@ -276,7 +277,7 @@ fn duel_taunt_overwhelming_odds_l25_flat_cd_sr_sync_and_linkens() {
     let dropped = cd_before.saturating_sub(
         s.view(lc).ability_cooldown_remaining(Ab::DUEL) + (s.game_time() - t_before),
     );
-    assert!(dropped >= secs(24.5) && dropped <= secs(25.5));
+    assert!(dropped >= 24.5.s() && dropped <= 25.5.s());
 
     // Linken's Sphere blocks Duel.
     s.hero(foe)
@@ -327,13 +328,13 @@ fn legion_commander_abilities_work_on_non_lc_body_ability_draft_and_deterministi
 #[test]
 fn duel_shortened_by_target_status_resistance_ends_together_for_both() {
     let (mut s, [lc, foe]) = lc_duel(6, &[(Ab::DUEL, 1)], 150);
-    s.set_status_resist(foe, 7500, secs(10.0));
+    s.set_status_resist(foe, 7500, 10.s());
     s.hero(lc)
         .cast_on(Ab::DUEL, foe)
         .until_effect(foe, Ef::DUEL);
 
     let foe_left = s.view(foe).effect_remaining(Ef::DUEL).unwrap();
-    assert!(foe_left <= secs(1.05));
+    assert!(foe_left <= 1.05.s());
     assert_eq!(s.view(lc).effect_remaining(Ef::DUEL).unwrap(), foe_left);
     s.wait_effect_end(foe, Ef::DUEL);
     s.expect_no_effect(lc, Ef::DUEL);
@@ -342,13 +343,13 @@ fn duel_shortened_by_target_status_resistance_ends_together_for_both() {
 #[test]
 fn duel_ignores_caster_status_resistance() {
     let (mut s, [lc, foe]) = lc_duel(6, &[(Ab::DUEL, 1)], 150);
-    s.set_status_resist(lc, 7500, secs(10.0));
+    s.set_status_resist(lc, 7500, 10.s());
     s.hero(lc)
         .cast_on(Ab::DUEL, foe)
         .until_effect(foe, Ef::DUEL);
 
     let foe_left = s.view(foe).effect_remaining(Ef::DUEL).unwrap();
-    assert!(foe_left >= secs(3.5));
+    assert!(foe_left >= 3.5.s());
     assert_eq!(s.view(lc).effect_remaining(Ef::DUEL).unwrap(), foe_left);
 }
 
@@ -367,7 +368,7 @@ fn force_staff_blocked_on_legion_commander_during_duel() {
         .until_effect(lc, Ef::DUEL);
     let lc_pos0 = s.view(lc).pos;
     s.hero(cm).use_item_on(ItemId::FORCE_STAFF, lc);
-    s.advance(secs(0.7));
+    s.advance(0.7.s());
     assert_eq!(s.view(lc).pos, lc_pos0);
 }
 
@@ -391,7 +392,7 @@ fn press_the_attack_keeps_each_overlapping_casts_movement_bonus() {
 #[test]
 fn scepter_press_the_attack_can_cleanse_an_ally_by_targeting_the_ground() {
     let (mut s, [lc, axe, _]) = pta_trio(350, true);
-    s.hero(axe).stun(axe, secs(5.0));
+    s.hero(axe).stun(axe, 5.s());
     s.expect_status(axe, Sf::STUNNED);
     s.hero(lc)
         .cast_on(Ab::PRESS_THE_ATTACK, arena_east(300))
@@ -429,7 +430,7 @@ fn legion_commander_moment_of_courage_waits_until_lc_is_attacking() {
     .build();
     let mark = s.checkpoint();
     s.hero(sniper).attack(lc);
-    s.assert_stays(secs(4.0), "MoC does not trigger while LC is idle", |s| {
+    s.assert_stays(4.s(), "MoC does not trigger while LC is idle", |s| {
         s.view(lc).ability_ready(Ab::MOMENT_OF_COURAGE)
             && !s.view(lc).has_effect(Ef::MOMENT_OF_COURAGE_LIFESTEAL)
     });
@@ -455,7 +456,7 @@ fn legion_commander_moment_of_courage_lifesteal_not_amplified_by_holy_locket() {
     let mark = s.checkpoint();
     s.hero(lc).attack(axe);
     s.hero(axe).attack(lc);
-    s.wait_until(secs(6.0), "MoC counterattack lifesteal", |s| {
+    s.wait_until(6.s(), "MoC counterattack lifesteal", |s| {
         s.events_for(lc)
             .since(mark)
             .heals()
@@ -506,9 +507,9 @@ fn legion_commander_duel_status_flags_caster_and_target() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(lc).cast_on(Ab::DUEL, axe);
-    s.advance(secs(0.5));
+    s.advance(0.5.s());
 
     s.observe(lc).phased.assert_true();
     s.observe(axe).phased.assert_true();

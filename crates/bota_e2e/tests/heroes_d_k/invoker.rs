@@ -10,8 +10,8 @@ use bota_proto::{
     Target, Team, UnitKind, UpgradeKind, Vec2,
 };
 use bota_testkit::{
-    ARENA_EAST, ARENA_WEST, ScenarioBuilder, Seat, SeatHandle, SeatSpec, TestServer, arena_east,
-    arena_offset, assert_duration_approx, ms, secs,
+    ARENA_EAST, ARENA_WEST, DurationExt, ScenarioBuilder, Seat, SeatHandle, SeatSpec, TestServer,
+    arena_east, arena_offset, assert_duration_approx,
 };
 
 const Q: Ab = Ab::QUAS;
@@ -78,13 +78,13 @@ fn invoker_hud_layout_empty_slot_rejection_orb_ring_and_attributes() {
 
     // Invoke without 3 orbs does nothing (layout unchanged, CD 0).
     s.hero(inv).cast(Q).until_cast().cast(Ab::INVOKE);
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert_eq!(s.view(inv).ability_bar()[3..5], [Ab::EMPTY, Ab::EMPTY]);
     assert!(s.view(inv).ability_ready(Ab::INVOKE));
 
     // Orb ring keeps 3 newest instances: Wex 7 (+4.2% MS, +7 AS), Exort 7, unchanged base attributes.
     let (mut s2, inv2, _) = invoker_l25(500);
-    s2.advance(ms(50));
+    s2.advance(50.ms());
     let (base_ms, base_as, base_attr) = (
         s2.view(inv2).move_speed,
         s2.view(inv2).attack_speed,
@@ -115,15 +115,15 @@ fn invoker_hud_layout_empty_slot_rejection_orb_ring_and_attributes() {
         Seat::dire(HeroId::PUDGE).east(500),
     ])
     .build();
-    s3.advance(ms(50));
+    s3.advance(50.ms());
     let str1 = s3.view(inv3).attributes.strength;
     s3.hero(inv3).skills(&[(Q, 3)]);
-    s3.advance(ms(50));
+    s3.advance(50.ms());
     assert_eq!(s3.view(inv3).attributes.strength - str1, Fixed::from_int(3));
 
     let ms_w0 = s3.view(inv3).move_speed;
     s3.hero(inv3).cast(W).until_cast();
-    s3.advance(ms(50));
+    s3.advance(50.ms());
     let wanted = i64::from(ms_w0.raw) * 10_060 / 10_000;
     assert!((i64::from(s3.view(inv3).move_speed.raw) - wanted).abs() <= 2);
 }
@@ -139,8 +139,8 @@ fn invoke_slot_rotation_free_reinvoke_and_cooldown_scaling() {
     // 7s - 21 * 0.3s = 0.7s.
     assert_duration_approx(
         s.view(inv).ability_cooldown_remaining(Ab::INVOKE),
-        secs(0.7),
-        ms(80),
+        0.7.s(),
+        80.ms(),
         "21 orb levels Invoke CD = 0.7s",
     );
 
@@ -174,8 +174,8 @@ fn invoke_slot_rotation_free_reinvoke_and_cooldown_scaling() {
     sl.hero(inv_l).cast(Ab::INVOKE).until_cast();
     assert_duration_approx(
         sl.view(inv_l).ability_cooldown_remaining(Ab::INVOKE),
-        secs(6.1),
-        ms(100),
+        6.1.s(),
+        100.ms(),
         "3 orb levels Invoke CD = 6.1s",
     );
 }
@@ -187,22 +187,22 @@ fn invoke_rotated_out_spell_ticks_cooldown_and_rejects_stale_queued_click() {
     invoke_orbs(&mut s, inv, [Q, Q, Q]);
     s.hero(inv).cast_on(Ab::COLD_SNAP, foe).until_cast();
     let cd_start = s.view(inv).ability_cooldown_remaining(Ab::COLD_SNAP);
-    assert!(cd_start > secs(16.0));
+    assert!(cd_start > 16.s());
     for orbs in [[W, W, W], [E, E, E]] {
         for orb in orbs {
             s.hero(inv).cast(orb).until_cast();
         }
-        s.advance(secs(0.8));
+        s.advance(0.8.s());
         s.hero(inv).cast(Ab::INVOKE).until_cast();
     }
     assert!(!s.view(inv).ability_bar().contains(&Ab::COLD_SNAP));
-    s.advance(secs(1.0));
+    s.advance(1.s());
     for orb in [Q, Q, Q] {
         s.hero(inv).cast(orb).until_cast();
     }
     s.hero(inv).cast(Ab::INVOKE).until_cast();
     let cd_back = s.view(inv).ability_cooldown_remaining(Ab::COLD_SNAP);
-    assert!(cd_back < cd_start - secs(2.3) && cd_back > secs(10.0));
+    assert!(cd_back < cd_start - 2.3.s() && cd_back > 10.s());
 
     // 2. Queued click on slot 3 (Cold Snap) is refused with EmptySlot after Invoke rotates slot 3 to EMP.
     let (mut sq, inv_q, foe_q) = invoker_l25(500);
@@ -238,10 +238,10 @@ fn invoker_cold_snap_and_ghost_walk_ignore_chasm_stone_aoe() {
         .total();
     s.expect_status(foe, StatusFlags::STUNNED);
     assert_eq!(init_dmg, 56);
-    s.advance(secs(1.0));
+    s.advance(1.s());
     let m_cs2 = s.checkpoint();
     s.hero(foe).damage(50, DamageKind::Physical);
-    s.advance(ms(100));
+    s.advance(100.ms());
     s.expect_status(foe, StatusFlags::STUNNED);
     s.expect_damaged_by(inv, m_cs2, foe, Ab::COLD_SNAP);
 
@@ -257,7 +257,7 @@ fn invoker_cold_snap_and_ghost_walk_ignore_chasm_stone_aoe() {
     sg.hero(inv_g)
         .cast(Ab::GHOST_WALK)
         .until_effect(inv_g, Ef::GHOST_WALK);
-    sg.advance(ms(150));
+    sg.advance(150.ms());
     sg.expect_status(inv_g, StatusFlags::INVISIBLE);
     sg.expect_effect(foe_g, Ef::GHOST_WALK_SLOW);
     sg.hero(inv_g).cast(Q).until_cast();
@@ -270,12 +270,12 @@ fn invoker_cold_snap_and_ghost_walk_ignore_chasm_stone_aoe() {
         let (mut sgw, iw, fw) = invoker_l25(apart);
         sgw.hero(iw)
             .item(ItemId::CHASM_STONE)
-            .root_self(secs(10.0))
+            .root_self(10.s())
             .at(ARENA_WEST);
-        sgw.hero(fw).root_self(secs(10.0)).at(arena_east(apart));
+        sgw.hero(fw).root_self(10.s()).at(arena_east(apart));
         invoke_orbs(&mut sgw, iw, [Q, Q, W]);
         sgw.hero(iw).cast(Ab::GHOST_WALK).until_cast();
-        sgw.advance(secs(0.5));
+        sgw.advance(0.5.s());
         assert_eq!(sgw.view(fw).has_effect(Ef::GHOST_WALK_SLOW), slowed);
     }
 }
@@ -293,7 +293,7 @@ fn invoker_tornado_emp_and_alacrity_core_mechanics() {
                 .until_effect(foe_t, Ef::INVOKER_TORNADO);
             assert_eq!(s.view(foe_t).hp, hp_t0);
             s.wait_effect_end(foe_t, Ef::INVOKER_TORNADO);
-            s.advance(ms(100));
+            s.advance(100.ms());
         })
         .damaged(foe_t)
         .by_ability(Ab::TORNADO)
@@ -315,9 +315,9 @@ fn invoker_tornado_emp_and_alacrity_core_mechanics() {
         .cast_on(Ab::EMP, arena_east(400))
         .until_cast()
         .set_pools(100, 0);
-    se.advance(secs(1.9));
+    se.advance(1.9.s());
     assert_eq!(se.view(foe_e).mana, foe_mp0, "EMP waits 2.9s");
-    se.wait_until(secs(1.5), "EMP detonates", |s| {
+    se.wait_until(1.5.s(), "EMP detonates", |s| {
         s.ability_damage_since(inv_e, m_e, Ab::EMP, foe_e) > 0
     });
     assert_eq!(se.ability_damage_since(inv_e, m_e, Ab::EMP, foe_e), 241);
@@ -342,9 +342,9 @@ fn invoker_chaos_meteor_ice_wall_and_deafening_blast_core_mechanics() {
     sm.hero(inv_m)
         .cast_on(Ab::CHAOS_METEOR, arena_east(400))
         .until_cast();
-    sm.advance(secs(1.0));
+    sm.advance(1.s());
     assert_eq!(sm.view(foe_m).hp, hp_m0);
-    sm.advance(secs(0.7));
+    sm.advance(0.7.s());
     assert!(sm.view(foe_m).hp < hp_m0);
     sm.expect_effect(foe_m, Ef::CHAOS_METEOR_BURN);
 
@@ -355,7 +355,7 @@ fn invoker_chaos_meteor_ice_wall_and_deafening_blast_core_mechanics() {
     let iw_hits = si
         .measure(inv_i, |s| {
             s.hero(inv_i).cast(Ab::ICE_WALL).until_cast();
-            s.advance(secs(0.7));
+            s.advance(0.7.s());
         })
         .damaged(foe_i)
         .by_ability(Ab::ICE_WALL)
@@ -372,7 +372,7 @@ fn invoker_chaos_meteor_ice_wall_and_deafening_blast_core_mechanics() {
             s.hero(inv_d)
                 .cast_on(Ab::DEAFENING_BLAST, arena_east(400))
                 .until_cast();
-            s.advance(secs(0.7));
+            s.advance(0.7.s());
         })
         .damaged(foe_d)
         .by_ability(Ab::DEAFENING_BLAST)
@@ -399,7 +399,7 @@ fn sun_strike_global_split_and_chasm_stone_aoe_widening() {
         s.hero(inv)
             .cast_on(Ab::SUN_STRIKE, arena_east(3000))
             .until_cast();
-        s.advance(secs(2.0));
+        s.advance(2.s());
     });
     assert_eq!(log.damaged(f1).by_ability(Ab::SUN_STRIKE).total(), 207);
     assert_eq!(log.damaged(f2).by_ability(Ab::SUN_STRIKE).total(), 207);
@@ -410,12 +410,12 @@ fn sun_strike_global_split_and_chasm_stone_aoe_widening() {
         sw.hero(iw).item(ItemId::CHASM_STONE);
         let strike = arena_offset(0, 600);
         sw.hero(fw)
-            .root_self(secs(10.0))
+            .root_self(10.s())
             .at(strike + Vec2::from_ints(apart, 0));
         invoke_orbs(&mut sw, iw, [E, E, E]);
         let hp0 = sw.view(fw).hp;
         sw.hero(iw).cast_on(Ab::SUN_STRIKE, strike).until_cast();
-        sw.advance(secs(2.2));
+        sw.advance(2.2.s());
         assert_eq!(sw.view(fw).hp < hp0, struck, "apart={apart}");
     }
 }
@@ -430,13 +430,13 @@ fn forge_spirit_replace_armor_melt_and_alacrity_parity() {
 
     // Recast replaces old spirits.
     s.hero(inv).refresh().cast(Ab::FORGE_SPIRIT).until_cast();
-    s.advance(ms(150));
+    s.advance(150.ms());
     let spirits2 = s.summons_of(inv);
     assert_eq!(spirits2.len(), 2);
     assert!(spirits1.iter().all(|old| !spirits2.contains(old)));
 
     // 1 attack from spirit 0 melts -1.4 armor.
-    s.unit(spirits2[1]).disarm_self(secs(10.0));
+    s.unit(spirits2[1]).disarm_self(10.s());
     let spirit = spirits2[0];
     let armor0 = s.view(foe).armor;
     s.unit(spirit).attack(foe).until_hit();
@@ -457,7 +457,7 @@ fn forge_spirit_replace_armor_melt_and_alacrity_parity() {
     };
     let _ = s.assert_order_parity(inv, None, alac_order);
     s.hero(inv).order(alac_order);
-    s.advance(ms(150));
+    s.advance(150.ms());
     assert_eq!(s.unit_view(spirit).attack_speed - spirit_as0, 82);
 }
 
@@ -565,7 +565,7 @@ fn invoker_scepter_drop_pickup_rebuy_and_respawn_preserve_choice_and_orbs() {
 
     // Drop removes Scepter effect while Shard stays; pickup restores option 3 without re-choice.
     s.hero(inv).drop_item(SCEPTER_ITEM, ARENA_WEST);
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert_eq!(s.player(inv).scepter_active, Some(false));
     assert!(s.player(inv).upgrades.unwrap().shard);
     assert_eq!(orb_rows(&s, inv), [(Some(7), 8); 3]);
@@ -580,7 +580,7 @@ fn invoker_scepter_drop_pickup_rebuy_and_respawn_preserve_choice_and_orbs() {
     s.hero(inv).order(Order::Take {
         target: Target::Unit(loot_id),
     });
-    s.wait_until(secs(2.0), "Invoker picks up Scepter", |s| {
+    s.wait_until(2.s(), "Invoker picks up Scepter", |s| {
         s.view(inv).has_item(SCEPTER_ITEM)
     });
     assert_eq!(s.player(inv).scepter_active, Some(true));
@@ -594,10 +594,10 @@ fn invoker_scepter_drop_pickup_rebuy_and_respawn_preserve_choice_and_orbs() {
 
     // Dropping and receiving a brand-new Scepter restores choice immediately.
     s.hero(inv).drop_item(SCEPTER_ITEM, arena_east(120));
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert_eq!(orb_rows(&s, inv), [(Some(7), 8); 3]);
     s.hero(inv).item(SCEPTER_ITEM);
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert_eq!(s.player(inv).scepter_active, Some(true));
     assert_eq!(
         orb_rows(&s, inv),
@@ -618,7 +618,7 @@ fn invoker_scepter_drop_pickup_rebuy_and_respawn_preserve_choice_and_orbs() {
     s.hero(inv).respawn();
     s.wait_respawn(inv);
     s.hero(inv).at(ARENA_WEST);
-    s.advance(secs(3.2));
+    s.advance(3.2.s());
     assert_eq!(s.player(inv).scepter_active, Some(true));
     assert_eq!(
         orb_rows(&s, inv),
@@ -645,18 +645,18 @@ fn invoker_scepter_options_quas_ice_wall_wex_twisters_and_exort_cataclysm() {
     invoke_orbs(&mut s1, inv1, [Q, W, E]);
     assert_duration_approx(
         s1.view(inv1).ability_cooldown_remaining(Ab::INVOKE),
-        secs(0.4),
-        ms(80),
+        0.4.s(),
+        80.ms(),
         "22 orb levels Invoke CD = 0.4s",
     );
     s1.hero(inv1).face_toward(arena_east(200));
-    s1.hero(foe1).root_self(secs(0.1)).at(arena_east(200));
-    s1.advance(ms(150));
+    s1.hero(foe1).root_self(0.1.s()).at(arena_east(200));
+    s1.advance(150.ms());
     invoke_orbs(&mut s1, inv1, [Q, Q, E]);
     s1.hero(inv1).cast(Ab::ICE_WALL).until_cast();
-    s1.advance(secs(2.0));
+    s1.advance(2.s());
     s1.expect_no_status(foe1, StatusFlags::ROOTED);
-    s1.advance(secs(0.9));
+    s1.advance(0.9.s());
     s1.expect_status(foe1, StatusFlags::ROOTED);
 
     // Scepter Option 2 (Wex 8): Tornado leaves damaging twisters along its path.
@@ -668,13 +668,11 @@ fn invoker_scepter_options_quas_ice_wall_wex_twisters_and_exort_cataclysm() {
     s2.hero(inv2)
         .cast_on(Ab::TORNADO, arena_east(1200))
         .until_cast();
-    s2.advance(secs(0.6));
+    s2.advance(0.6.s());
     let tw_creep = s2.spawn_demo_melee_creep(inv2, Team::Dire, arena_east(300));
-    s2.unit(tw_creep)
-        .root_self(secs(10.0))
-        .disarm_self(secs(10.0));
+    s2.unit(tw_creep).root_self(10.s()).disarm_self(10.s());
     let dmg = s2
-        .measure(inv2, |s| s.advance(secs(1.2)))
+        .measure(inv2, |s| s.advance(1.2.s()))
         .damaged_unit(tw_creep.id())
         .by_ability(Ab::TORNADO)
         .total();
@@ -697,11 +695,11 @@ fn invoker_scepter_options_quas_ice_wall_wex_twisters_and_exort_cataclysm() {
     s3.hero(inv3).cast_on(Ab::SUN_STRIKE, inv3).until_cast();
     assert_duration_approx(
         s3.view(inv3).ability_cooldown_remaining(Ab::SUN_STRIKE),
-        secs(90.0),
-        ms(400),
+        90.s(),
+        400.ms(),
         "Cataclysm CD is 90s",
     );
-    s3.advance(secs(2.2));
+    s3.advance(2.2.s());
     s3.expect_damaged_by(inv3, m3, f3a, Ab::SUN_STRIKE);
     s3.expect_damaged_by(inv3, m3, f3b, Ab::SUN_STRIKE);
 }
@@ -714,7 +712,7 @@ fn invoker_shard_options_ghost_walk_emp_drag_and_sun_strike_spirit() {
     invoke_orbs(&mut sh1, inv1, [Q, Q, W]);
     let hp1 = sh1.view(foe1).hp;
     sh1.hero(inv1).cast(Ab::GHOST_WALK).until_cast();
-    sh1.advance(secs(1.4));
+    sh1.advance(1.4.s());
     sh1.expect_effect(foe1, Ef::ICE_WALL_SLOW);
     assert!(sh1.view(foe1).hp < hp1);
 
@@ -732,9 +730,9 @@ fn invoker_shard_options_ghost_walk_emp_drag_and_sun_strike_spirit() {
     sh2.hero(inv2)
         .cast_on(Ab::EMP, arena_east(700))
         .until_cast();
-    sh2.advance(secs(1.2));
+    sh2.advance(1.2.s());
     assert!(sh2.view(foe2).pos.x > x_before);
-    sh2.advance(secs(2.2));
+    sh2.advance(2.2.s());
     assert!(sh2.ability_damage_since(inv2, m2, Ab::EMP, foe2) > 300);
 
     // Shard Option 3: Sun Strike spawns a Forged Spirit on hero hit.
@@ -744,7 +742,7 @@ fn invoker_shard_options_ghost_walk_emp_drag_and_sun_strike_spirit() {
     sh3.hero(inv3)
         .cast_on(Ab::SUN_STRIKE, arena_east(1200))
         .until_cast();
-    sh3.advance(secs(2.2));
+    sh3.advance(2.2.s());
     assert_eq!(sh3.summons_of(inv3).len(), 1);
 }
 
@@ -753,7 +751,7 @@ fn invoker_l15_cold_snap_cd_l20_double_orbs_and_l25_meteor_blast_talents() {
     // L20R doubles orb instances (even for orbs pressed BEFORE learning talent).
     let regen_with_talent = |talent_first: bool| {
         let (mut s, inv, _) = invoker_l25(500);
-        s.advance(ms(50));
+        s.advance(50.ms());
         let base_regen = s.view(inv).hp_regen;
         if talent_first {
             s.hero(inv).talent(TalentSlot(5));
@@ -761,11 +759,11 @@ fn invoker_l15_cold_snap_cd_l20_double_orbs_and_l25_meteor_blast_talents() {
         for _ in 0..3 {
             s.hero(inv).cast(Q).until_cast();
         }
-        s.advance(ms(50));
+        s.advance(50.ms());
         let once = s.view(inv).hp_regen - base_regen;
         if !talent_first {
             s.hero(inv).talent(TalentSlot(5));
-            s.advance(ms(50));
+            s.advance(50.ms());
         }
         (once, s.view(inv).hp_regen - base_regen)
     };
@@ -792,8 +790,8 @@ fn invoker_l15_cold_snap_cd_l20_double_orbs_and_l25_meteor_blast_talents() {
     s.hero(inv).cast_on(Ab::COLD_SNAP, f_front).until_cast();
     assert_duration_approx(
         s.view(inv).ability_cooldown_remaining(Ab::COLD_SNAP),
-        secs(13.0),
-        ms(200),
+        13.s(),
+        200.ms(),
         "L15L -6s Cold Snap CD = 13s",
     );
 
@@ -801,7 +799,7 @@ fn invoker_l15_cold_snap_cd_l20_double_orbs_and_l25_meteor_blast_talents() {
     s.hero(inv)
         .cast_on(Ab::CHAOS_METEOR, arena_east(500))
         .until_cast();
-    s.advance(secs(2.0));
+    s.advance(2.s());
     s.expect_effect(f_side, Ef::CHAOS_METEOR_BURN);
 
     invoke_orbs(&mut s, inv, [Q, W, E]);
@@ -810,7 +808,7 @@ fn invoker_l15_cold_snap_cd_l20_double_orbs_and_l25_meteor_blast_talents() {
             s.hero(inv)
                 .cast_on(Ab::DEAFENING_BLAST, arena_east(120))
                 .until_cast();
-            s.advance(secs(1.0));
+            s.advance(1.s());
         })
         .damaged(f_front)
         .by_ability(Ab::DEAFENING_BLAST)
@@ -831,14 +829,14 @@ fn invoker_octarine_and_wtf_cooldown_scaling() {
         .choose_upgrade(UpgradeKind::Scepter, 3);
     invoke_orbs(&mut s, inv, [Q, W, E]);
     let cd_oct = s.view(inv).ability_cooldown_remaining(Ab::INVOKE);
-    assert!(cd_oct > ms(0) && cd_oct < ms(400), "got {cd_oct:?}");
+    assert!(cd_oct > 0.ms() && cd_oct < 400.ms(), "got {cd_oct:?}");
 
     invoke_orbs(&mut s, inv, [E, E, E]);
     s.hero(inv).cast_on(Ab::SUN_STRIKE, inv).until_cast();
     assert_duration_approx(
         s.view(inv).ability_cooldown_remaining(Ab::SUN_STRIKE),
-        secs(72.0),
-        ms(400),
+        72.s(),
+        400.ms(),
         "Octarine Cataclysm CD = 72s",
     );
     s.wtf(true);
@@ -905,7 +903,7 @@ fn invoker_ability_draft_and_rubick_spell_steal_orb_snapshot() {
         .until_cast();
     sr.hero(rubick).cast_on(Ab::SPELL_STEAL, inv_r).until_cast();
     sr.hero(inv_r).skills(&[(E, 6)]);
-    sr.wait_until(secs(2.0), "Rubick receives stolen Sun Strike", |s| {
+    sr.wait_until(2.s(), "Rubick receives stolen Sun Strike", |s| {
         s.view(rubick).try_ability(Ab::SUN_STRIKE).is_some()
     });
     assert!(sr.view(rubick).try_ability(E).is_none());
@@ -914,7 +912,7 @@ fn invoker_ability_draft_and_rubick_spell_steal_orb_snapshot() {
             s.hero(rubick)
                 .cast_on(Ab::SUN_STRIKE, ARENA_WEST)
                 .until_cast();
-            s.advance(secs(2.2));
+            s.advance(2.2.s());
         })
         .damaged(inv_r)
         .by_ability(Ab::SUN_STRIKE)
@@ -938,10 +936,10 @@ fn invoker_shard_ghost_walk_damages_enemy_hero_not_lane_creeps() {
         .into_iter()
         .find(|&c| s.unit_view(c).kind == UnitKind::CreepMelee)
         .expect("Dire melee creep");
-    s.hero(inv).stun(melee, secs(3.0));
+    s.hero(inv).stun(melee, 3.s());
     let log = s.measure(inv, |s| {
         s.hero(inv).cast(Ab::GHOST_WALK).until_cast();
-        s.advance(secs(1.6));
+        s.advance(1.6.s());
     });
     log.damaged(axe).by_ability(Ab::GHOST_WALK).assert_any();
     assert_eq!(
@@ -963,8 +961,8 @@ fn invoker_forged_spirit_does_not_melt_neutral_ogre_armor() {
     let (_ogre_h, ogre_pos) = s.spawn_camp_neutral(inv, NeutralKind::OgreMauler);
     s.hero(inv)
         .at(ogre_pos - Vec2::from_ints(250, 0))
-        .root_self(secs(10.0))
-        .disarm_self(secs(10.0));
+        .root_self(10.s())
+        .disarm_self(10.s());
     invoke_orbs(&mut s, inv, [E, E, Q]);
     s.hero(inv).cast(Ab::FORGE_SPIRIT).until_cast();
     let spirit = s.wait_summons(inv, Ab::FORGE_SPIRIT, 1)[0];
@@ -981,7 +979,7 @@ fn invoker_forged_spirit_does_not_melt_neutral_ogre_armor() {
     s.unit(spirit).order(Order::Attack {
         target: Target::Unit(ogre_id),
     });
-    s.wait_until(secs(2.5), "Forged Spirit damages Ogre Mauler", |s| {
+    s.wait_until(2.5.s(), "Forged Spirit damages Ogre Mauler", |s| {
         s.view_of(inv).unit(ogre_id).is_some_and(|u| u.hp < hp0)
     });
     assert_eq!(s.view_of(inv).unit(ogre_id).unwrap().armor, armor0);
@@ -992,7 +990,7 @@ fn invoker_cold_snap_requires_damage_above_the_ten_point_threshold() {
     let (mut s, [inv, axe]) = invoker_max(18, HeroId::AXE, 400);
     invoke_orbs(&mut s, inv, [Q, Q, Q]);
     s.hero(inv).cast_on(Ab::COLD_SNAP, axe).until_cast();
-    s.advance(secs(1.2));
+    s.advance(1.2.s());
     s.expect_effect(axe, Ef::COLD_SNAP);
     assert!(!s.view(axe).is_stunned());
     s.hero(inv).damage_on(axe, 10, DamageKind::Pure);
@@ -1026,7 +1024,7 @@ fn invoker_sun_strike_grants_experience_for_remote_neutral_kills() {
 
     let xp_before = s.player(inv).xp;
     s.hero(inv).cast_on(Ab::SUN_STRIKE, target).until_cast();
-    s.advance(secs(2.2));
+    s.advance(2.2.s());
     assert_eq!(s.player(inv).xp - xp_before, 18);
 }
 
@@ -1068,14 +1066,14 @@ fn invoker_tornado_deals_landing_damage_immediately_when_cyclone_is_dispelled_ea
     s.hero(inv)
         .cast_on(Ab::TORNADO, axe_pos)
         .until_effect(axe, Ef::INVOKER_TORNADO);
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
     let lifted_pos = s.view(axe).pos;
     s.hero(oracle)
         .at(lifted_pos + Vec2::from_ints(0, 100))
         .hold()
         .cast_on(Ab::FORTUNES_END, oracle)
         .until_cast();
-    s.advance(ms(270));
+    s.advance(270.ms());
     s.hero(oracle).stop();
     s.wait_effect_end(axe, Ef::INVOKER_TORNADO);
 
@@ -1094,15 +1092,15 @@ fn invoker_scepter_tornado_twisters_deal_half_damage_to_creeps() {
     s.hero(inv)
         .cast_on(Ab::TORNADO, arena_east(1200))
         .until_cast();
-    s.advance(secs(0.85));
+    s.advance(0.85.s());
 
     let twister_spot = arena_east(400);
     s.hero(axe).at(twister_spot).hold();
     let creep = s.spawn_wave_creep_at(inv, true, twister_spot);
-    s.hero(inv).control(creep, ControlKind::Root, secs(5.0));
-    s.advance(ms(100));
+    s.hero(inv).control(creep, ControlKind::Root, 5.s());
+    s.advance(100.ms());
 
-    let log = s.measure(inv, |s| s.advance(secs(1.0)));
+    let log = s.measure(inv, |s| s.advance(1.s()));
     let hero_dmg = log.damaged(axe).by_ability(Ab::TORNADO).total();
     let creep_dmg = log.damaged_unit(creep.id()).by_ability(Ab::TORNADO).total();
     assert!(hero_dmg > 0 && creep_dmg > 0 && creep_dmg < hero_dmg);
@@ -1116,15 +1114,15 @@ fn invoker_chaos_meteor_burn_stacks_independently_on_each_contact_tick() {
     invoke_orbs(&mut s, inv, [E, E, W]);
 
     s.hero(inv)
-        .control(axe, ControlKind::Root, secs(2.7))
+        .control(axe, ControlKind::Root, 2.7.s())
         .cast_on(Ab::CHAOS_METEOR, arena_east(250))
         .until_cast();
-    s.advance(secs(2.0));
+    s.advance(2.s());
     s.expect_effect(axe, Ef::CHAOS_METEOR_BURN);
 
     s.hero(axe).at(arena_offset(0, 3000)).hold();
     let burn_hits = s
-        .measure(inv, |s| s.advance(secs(3.5)))
+        .measure(inv, |s| s.advance(3.5.s()))
         .damaged(axe)
         .by_ability(Ab::CHAOS_METEOR)
         .count();
@@ -1137,21 +1135,21 @@ fn invoker_emp_does_not_restore_mana_from_creeps() {
     invoke_orbs(&mut s, inv, [W, W, W]);
 
     s.create_creeps(axe, false, arena_east(300));
-    s.advance(ms(100));
+    s.advance(100.ms());
     let creep = s.require_unit(inv, |u| {
         u.team == Team::Dire && u.kind == UnitKind::CreepRanged
     });
     let creep_pos = s.unit_view(creep).pos;
     assert!(s.unit_view(creep).mana >= 300);
     s.hero(inv)
-        .control(creep, ControlKind::Stun, secs(5.0))
+        .control(creep, ControlKind::Stun, 5.s())
         .cast_on(Ab::EMP, creep_pos)
         .until_cast();
-    s.advance(secs(2.5));
+    s.advance(2.5.s());
     s.hero(inv).set_pools(100, 1);
     let (mana_before, regen) = (s.view(inv).mana, s.view(inv).mana_regen.to_int());
     let emp_mana = s
-        .measure(inv, |s| s.advance(secs(0.85)))
+        .measure(inv, |s| s.advance(0.85.s()))
         .heals()
         .on(inv)
         .by(Ab::EMP)
@@ -1174,7 +1172,7 @@ fn invoker_shard_sun_strike_spawns_one_forged_spirit_even_when_hitting_two_heroe
     invoke_orbs(&mut s, inv, [E, E, E]);
 
     s.hero(inv).cast_on(Ab::SUN_STRIKE, ARENA_EAST).until_cast();
-    s.advance(secs(2.0));
+    s.advance(2.s());
     assert_eq!(
         s.find_units(inv, |u| {
             u.team == Team::Radiant && u.summoned_by == Some(Inflictor::Ability(Ab::FORGE_SPIRIT))
@@ -1201,7 +1199,7 @@ fn invoker_forged_spirit_melting_strike_caps_at_twenty_stacks_not_twenty_armor()
         s.unit(spirit).attack(axe);
     }
     for _ in 0..20 {
-        s.advance(secs(1.0));
+        s.advance(1.s());
         s.hero(axe).set_pools(100, 100);
     }
     assert_eq!(s.view(axe).effect_stacks(Ef::MELTING_STRIKE), Some(20));
@@ -1221,12 +1219,12 @@ fn invoker_cold_snap_does_not_proc_through_debuff_immunity() {
         .until_effect(axe, Ef::COLD_SNAP);
     s.wait_status_end(axe, StatusFlags::STUNNED);
 
-    s.hero(axe).spell_immune(secs(10.0));
+    s.hero(axe).spell_immune(10.s());
     s.expect_effect(axe, Ef::COLD_SNAP);
 
     let mark = s.checkpoint();
     s.hero(inv).attack(axe);
-    let stop_at = s.game_time() + secs(1.2);
+    let stop_at = s.game_time() + 1.2.s();
     let stunned = s.observe_until(
         "Invoker attacks Debuff Immune Axe with Cold Snap",
         |s| s.view(axe).is_stunned(),

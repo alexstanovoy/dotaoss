@@ -8,7 +8,9 @@ use bota_proto::{
     AbilityId, DamageKind, EffectId, Fixed, HeroId, ItemId, ItemSlot, Order, RulePreset,
     StatusFlags, Team, UnitKind, Vec2,
 };
-use bota_testkit::{ARENA_EAST, ARENA_WEST, Seat, TestServer, arena_east, item, ms, offset, secs};
+use bota_testkit::{
+    ARENA_EAST, ARENA_WEST, DurationExt, Seat, TestServer, arena_east, item, offset,
+};
 
 const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
 
@@ -110,13 +112,13 @@ fn kaya_spell_amp_non_stacking() {
     let dmg_base = raze_dmg(&mut s);
     s.hero(sf).refresh().item(ItemId::KAYA);
     s.hero(pudge).refresh();
-    s.advance(secs(8.5));
+    s.advance(8.5.s());
     let dmg_k1 = raze_dmg(&mut s);
     assert!(dmg_k1 > dmg_base);
 
     s.hero(sf).refresh().item(ItemId::KAYA);
     s.hero(pudge).refresh();
-    s.advance(secs(8.5));
+    s.advance(8.5.s());
     assert_eq!(raze_dmg(&mut s), dmg_k1, "second Kaya adds nothing");
 }
 
@@ -147,10 +149,7 @@ fn kaya_sange_mana_cost_and_octarine_cdr() {
     let cd = s
         .view(sf_ks)
         .ability_cooldown_remaining(AbilityId::RAZE_NEAR);
-    assert!(
-        (secs(7.0)..=secs(7.35)).contains(&cd),
-        "Octarine 20% CDR: {cd:?}"
-    );
+    assert!((7.s()..=7.35.s()).contains(&cd), "Octarine 20% CDR: {cd:?}");
 }
 
 #[test]
@@ -266,7 +265,7 @@ fn chasm_stone_aoe_widening_and_non_stacking() {
             s.hero(sf)
                 .use_item_on(ItemId::BLOOD_GRENADE, aim)
                 .until_cast();
-            s.advance(secs(1.0));
+            s.advance(1.s());
         })
         .damaged(foe)
         .by_item(ItemId::BLOOD_GRENADE)
@@ -281,7 +280,7 @@ fn chasm_stone_aoe_widening_and_non_stacking() {
     assert!(throw(&mut s));
 
     // Two Chasm Stones do not stack (+40 only, not +80 -> 360u misses).
-    s.advance(secs(5.5));
+    s.advance(5.5.s());
     s.hero(sf)
         .item("item_chasm_stone")
         .item(ItemId::BLOOD_GRENADE)
@@ -306,7 +305,7 @@ fn shivas_arctic_blast_strikes_returning_phase_shift_target() {
         .measure(sf, |s| {
             s.hero(puck).cast(AbilityId::PHASE_SHIFT).until_cast();
             s.hero(sf).use_item("item_shivas_guard").until_cast();
-            s.advance(secs(2.5));
+            s.advance(2.5.s());
         })
         .damaged(puck)
         .by_item("item_shivas_guard")
@@ -344,7 +343,7 @@ fn ghost_form_ethereal_4s_disarm_phys_immune_30pct_magic_in_flight_loss_and_basi
         s.hero(hero).use_item(ItemId::GHOST_SCEPTER).until_cast();
         s.expect_status(hero, StatusFlags::ETHEREAL);
         s.expect_status(hero, StatusFlags::DISARMED);
-        s.advance(secs(0.8));
+        s.advance(0.8.s());
     })
     .damaged(hero)
     .by_attack()
@@ -355,7 +354,7 @@ fn ghost_form_ethereal_4s_disarm_phys_immune_30pct_magic_in_flight_loss_and_basi
     let atk_log = s.measure(hero, |s| {
         s.hero(foe).attack(hero);
         s.hero(hero).attack(foe);
-        s.advance(secs(0.6));
+        s.advance(0.6.s());
         s.hero(foe).hold();
         s.hero(hero).hold();
     });
@@ -385,9 +384,9 @@ fn ghost_form_ethereal_4s_disarm_phys_immune_30pct_magic_in_flight_loss_and_basi
         .refresh()
         .use_item(ItemId::GHOST_SCEPTER)
         .until_cast();
-    s.advance(secs(3.7));
+    s.advance(3.7.s());
     s.expect_status(hero, StatusFlags::ETHEREAL);
-    s.wait_for_status_end(hero, StatusFlags::ETHEREAL, secs(0.6));
+    s.wait_for_status_end(hero, StatusFlags::ETHEREAL, 0.6.s());
 }
 
 #[test]
@@ -438,7 +437,7 @@ fn infused_raindrops_threshold_sequential_block_physical_and_illusion() {
             s.hero(foe)
                 .cast_on(AbilityId::DRAGON_SLAVE, hero)
                 .until_cast();
-            s.wait_until(secs(2.0), "first Raindrops procs", |srv| {
+            s.wait_until(2.s(), "first Raindrops procs", |srv| {
                 srv.view(hero).item_in(ItemSlot(0)).unwrap().charges == Some(5)
             });
         })
@@ -454,7 +453,7 @@ fn infused_raindrops_threshold_sequential_block_physical_and_illusion() {
         .refresh_hero(true, true)
         .cast_on(AbilityId::DRAGON_SLAVE, hero)
         .until_cast();
-    s.wait_until(secs(2.0), "second Raindrops procs", |srv| {
+    s.wait_until(2.s(), "second Raindrops procs", |srv| {
         srv.view(hero).item_in(ItemSlot(1)).unwrap().charges == Some(5)
     });
 
@@ -503,7 +502,7 @@ fn bkb_magic_resist_stacking_and_octarine_ignores_blink_mute() {
     .build();
     s.hero(caster).attack(hero).until_hit();
     let mute = s.view(hero).item_mute(ItemId::BLINK_DAGGER);
-    assert!((secs(2.85)..=secs(3.05)).contains(&mute));
+    assert!((2.85.s()..=3.05.s()).contains(&mute));
 
     let mr_off = s.view(hero).magic_resist;
     s.hero(hero).use_item("item_black_king_bar").until_cast();
@@ -518,11 +517,9 @@ fn refresher_orb_skips_ceaseless_dirge_cooldown() {
     ])
     .build();
     s.hero(foe).destroy(undying);
-    s.wait_until(
-        secs(6.0),
-        "Undying reincarnates via Ceaseless Dirge",
-        |srv| srv.is_alive(undying) && !srv.view(undying).ability_ready(AbilityId::CEASELESS_DIRGE),
-    );
+    s.wait_until(6.s(), "Undying reincarnates via Ceaseless Dirge", |srv| {
+        srv.is_alive(undying) && !srv.view(undying).ability_ready(AbilityId::CEASELESS_DIRGE)
+    });
     let cd0 = s
         .view(undying)
         .ability_cooldown_remaining(AbilityId::CEASELESS_DIRGE);
@@ -530,7 +527,7 @@ fn refresher_orb_skips_ceaseless_dirge_cooldown() {
     let cd1 = s
         .view(undying)
         .ability_cooldown_remaining(AbilityId::CEASELESS_DIRGE);
-    assert!(cd1 >= cd0.saturating_sub(secs(1.0)));
+    assert!(cd1 >= cd0.saturating_sub(1.s()));
 }
 
 #[test]
@@ -587,7 +584,7 @@ fn invisible_item_use_replay_parity_for_enemy() {
     .build();
     s.start_game();
     s.hero(rad).use_item(ItemId::SHADOW_BLADE).until_cast();
-    s.wait_for_status(rad, StatusFlags::INVISIBLE, secs(1.0));
+    s.wait_for_status(rad, StatusFlags::INVISIBLE, 1.s());
     assert!(!s.can_see(dire, rad));
     let mk = s.checkpoint();
     s.hero(rad).use_item("item_mekansm").until_cast();
@@ -613,8 +610,8 @@ fn sniper_assassinate_pierces_invisibility_disjoint() {
         .cast_on(AbilityId::ASSASSINATE, victim)
         .until_launched();
     s.hero(victim).use_item(ItemId::SHADOW_BLADE).until_cast();
-    s.wait_for_status(victim, StatusFlags::INVISIBLE, secs(1.0));
-    s.wait_until(secs(3.0), "Assassinate pierces invisibility", |srv| {
+    s.wait_for_status(victim, StatusFlags::INVISIBLE, 1.s());
+    s.wait_until(3.s(), "Assassinate pierces invisibility", |srv| {
         srv.events_for(sniper)
             .since(mark)
             .damaged(victim)
@@ -639,7 +636,7 @@ fn shadow_blade_invisibility_disjoints_ranged_attack() {
     s.measure(lina, |s| {
         s.hero(lina).attack(prey).until_launched();
         s.hero(prey).use_item(ItemId::SHADOW_BLADE).until_cast();
-        s.advance(secs(1.0));
+        s.advance(1.s());
     })
     .damaged(prey)
     .positive()
@@ -669,7 +666,7 @@ fn gem_active_scan_reveals_enemy_observer_ward() {
         .at(offset(ward_pos, -200, 0))
         .use_item_on(ItemId::GEM_OF_TRUE_SIGHT, ward_pos)
         .until_cast();
-    s.wait_spawn_within(scanner, secs(1.0), "Gem reveals enemy Observer Ward", |u| {
+    s.wait_spawn_within(scanner, 1.s(), "Gem reveals enemy Observer Ward", |u| {
         u.team == Team::Dire && u.kind == UnitKind::Ward
     });
 }
@@ -728,7 +725,7 @@ fn linkens_sphere_does_not_block_targeted_neutral_items() {
     ])
     .build();
     s.hero(axe).use_item_on("item_crippling_crossbow", sven);
-    s.advance(ms(500));
+    s.advance(500.ms());
     assert_eq!(
         s.view(sven).item_cooldown(ItemId::LINKENS_SPHERE),
         Duration::ZERO
@@ -752,7 +749,7 @@ fn soul_ring_overflow_mana_survives_max_mana_drop() {
         from: eb_slot,
         to: ItemSlot(6),
     });
-    s.advance(ms(67));
+    s.advance(67.ms());
     assert_eq!(s.view(axe).max_mana, max_m0 - 250);
     assert_eq!(s.view(axe).mana, s.view(axe).max_mana + 170);
 }
@@ -778,7 +775,7 @@ fn infused_raindrop_does_not_spend_charges_on_jidi_pollen_bag_hp_removal() {
     let charges0 = s.view(undying).item_charges(ItemId::INFUSED_RAINDROP);
     s.measure(undying, |s| {
         s.hero(axe).use_neutral();
-        s.advance(secs(2.3));
+        s.advance(2.3.s());
     })
     .damaged(undying)
     .by_item(bag)

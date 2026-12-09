@@ -9,8 +9,8 @@ use bota_proto::{
     Vec2,
 };
 use bota_testkit::{
-    ARENA_WEST, Seat, SeatHandle, TestServer, UnitHandle, arena_east, arena_offset,
-    assert_duration_approx, ms, secs,
+    ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, UnitHandle, arena_east, arena_offset,
+    assert_duration_approx,
 };
 
 use super::{
@@ -30,7 +30,7 @@ fn meepo_clones(s: &TestServer, seat: SeatHandle) -> Vec<UnitHandle> {
 }
 
 fn wait_clones(s: &mut TestServer, meepo: SeatHandle, n: u8) -> Vec<UnitHandle> {
-    s.wait_until(secs(0.5), "Meepo clones spawn", |s| {
+    s.wait_until(0.5.s(), "Meepo clones spawn", |s| {
         meepo_clones(s, meepo).len() == usize::from(n)
     });
     meepo_clones(s, meepo)
@@ -58,7 +58,7 @@ fn meepo_kit_follows_the_6997_slots_and_draft_pool() {
         [Ab::EARTHBIND, Ab::POOF, Ab::RANSACK, Ab::DIVIDED_WE_STAND]
     );
     s.hero(meepo).scepter().shard();
-    s.advance(secs(0.1));
+    s.advance(0.1.s());
     assert!(s.view(meepo).ability_bar().contains(&Ab::MEEPO_PETRIFY));
     let clone = meepo_clones(&s, meepo)[0];
     s.unit(clone).at(arena_east(80)).hold();
@@ -97,7 +97,7 @@ fn earthbind_breaks_a_teleport_it_catches() {
             slot: ItemSlot::TOWN_PORTAL,
             target: Target::Pos(to),
         });
-    s.wait_until(secs(1.0), "foe channels TP scroll", |s| {
+    s.wait_until(1.s(), "foe channels TP scroll", |s| {
         !s.view_of(foe).teleports.is_empty()
     });
 
@@ -119,7 +119,7 @@ fn poof_burns_where_meepo_leaves_and_where_it_lands_across_the_map() {
 
     let log = s.measure(meepo, |s| {
         s.hero(meepo).cast_on(Ab::POOF, clone).until_cast();
-        s.wait_until(secs(2.0), "Meepo poofs across map", |s| {
+        s.wait_until(2.s(), "Meepo poofs across map", |s| {
             s.view(meepo).pos.within(far, Fixed::from_int(300))
         });
     });
@@ -150,7 +150,7 @@ fn ransack_steals_from_the_target_and_heals_every_meepo() {
     ];
     let mark = s.checkpoint();
     s.unit(clones[0]).attack(foe);
-    wait_ab_hit(&mut s, meepo, mark, foe, Ab::RANSACK, secs(2.0));
+    wait_ab_hit(&mut s, meepo, mark, foe, Ab::RANSACK, 2.s());
     s.unit(clones[0]).hold();
     assert!(
         ab_amounts(&s, meepo, mark, foe, Ab::RANSACK)[0] >= 16
@@ -171,7 +171,7 @@ fn three_clones_mirror_the_b17_items_and_share_dagons_cooldown() {
             ItemId::ENERGY_BOOSTER,
         ])
         .move_item_to(ItemId::ENERGY_BOOSTER, ItemSlot(6));
-    s.advance(secs(0.1));
+    s.advance(0.1.s());
 
     let clones = meepo_clones(&s, meepo);
     assert_eq!(clones.len(), 3);
@@ -194,12 +194,12 @@ fn three_clones_mirror_the_b17_items_and_share_dagons_cooldown() {
         .use_item_on(ItemId::DAGON, foe)
         .until_hit();
     let cd = s.view(meepo).item_cooldown(ItemId::DAGON);
-    assert!(cd > secs(10.0));
+    assert!(cd > 10.s());
     for &c in &clones {
         assert_duration_approx(
             s.unit_view(c).item_cooldown(ItemId::DAGON),
             cd,
-            ms(100),
+            100.ms(),
             "clone Dagon CD",
         );
     }
@@ -263,7 +263,7 @@ fn an_aegis_brings_the_main_back_and_its_clones_with_it() {
     s.kill_credited(foe, clone);
     s.wait_death(meepo);
     assert_eq!((s.player(meepo).deaths, s.player(foe).kills), (0, 0));
-    s.wait_for_respawn(meepo, secs(6.5));
+    s.wait_for_respawn(meepo, 6.5.s());
     wait_clones(&mut s, meepo, 3);
 }
 
@@ -293,7 +293,7 @@ fn clones_follow_the_main_s_level_and_ranks() {
         .learn(Ab::EARTHBIND, 2)
         .learn(Ab::POOF, 2)
         .learn(Ab::RANSACK, 1);
-    s.advance(secs(0.1));
+    s.advance(0.1.s());
     let cv = s.unit_view(clone);
     assert_eq!(
         (
@@ -310,7 +310,7 @@ fn clones_follow_the_main_s_level_and_ranks() {
 fn scepter_dig_makes_an_invulnerable_stone_that_restores_health() {
     let (mut s, [meepo, foe]) = meepo_passive(300, 12, &[], 0);
     s.hero(meepo).scepter();
-    s.advance(secs(0.1));
+    s.advance(0.1.s());
     assert_eq!(s.view(meepo).ability_level(Ab::MEEPO_PETRIFY), Some(1));
 
     s.hero(foe).damage_on(meepo, 900, DamageKind::Pure);
@@ -329,7 +329,7 @@ fn the_shard_pick_up_spends_its_mana_and_cooldown_and_the_throw_keeps_to_its_ran
     s.unit(carried).at(arena_east(80)).hold();
 
     let _ = s.hero(meepo).try_cast_on(Ab::DIVIDED_WE_STAND, carried);
-    s.advance(secs(0.15));
+    s.advance(0.15.s());
     s.expect_no_effect(carried, Ef::FLING_CARRIED);
 
     s.hero(meepo).shard();
@@ -341,8 +341,8 @@ fn the_shard_pick_up_spends_its_mana_and_cooldown_and_the_throw_keeps_to_its_ran
     assert_duration_approx(
         s.view(meepo)
             .ability_cooldown_remaining(Ab::DIVIDED_WE_STAND),
-        secs(20.0),
-        ms(200),
+        20.s(),
+        200.ms(),
         "rank 2 Shard DWS CD",
     );
     s.expect_effect(carried, Ef::FLING_CARRIED);
@@ -419,7 +419,7 @@ fn meepo_geomancy_grants_land_movespeed_and_respects_break() {
     let (mut s, [meepo, _]) = meepo_passive(400, 1, &[], 0);
     s.hero(meepo).at(ARENA_WEST).hold();
     let ms_active = s.view(meepo).move_speed;
-    s.break_passives(meepo, secs(4.0));
+    s.break_passives(meepo, 4.s());
     assert!(ms_active > s.view(meepo).move_speed);
 }
 
@@ -436,8 +436,8 @@ fn the_poof_talent_shortens_its_cast_point_by_three_quarters_of_a_second() {
     };
     assert_duration_approx(
         measure(false) - measure(true),
-        ms(750),
-        ms(120),
+        750.ms(),
+        120.ms(),
         "Poof cast-point talent",
     );
 }
@@ -454,7 +454,7 @@ fn the_earthbind_talent_makes_attacks_on_the_netted_unit_true_strikes() {
             s.hero(meepo).talent(TalentSlot(5));
         }
         s.hero(wr)
-            .disarm_self(secs(15.0))
+            .disarm_self(15.s())
             .cast(Ab::WINDRUN)
             .until_cast();
         let wr_pos = s.view(wr).pos;
@@ -465,7 +465,7 @@ fn the_earthbind_talent_makes_attacks_on_the_netted_unit_true_strikes() {
         let hits = s
             .measure(meepo, |s| {
                 s.hero(meepo).attack(wr);
-                s.advance(secs(1.5));
+                s.advance(1.5.s());
             })
             .damaged(wr)
             .by_attack()
@@ -508,7 +508,7 @@ fn meepo_clone_has_shard_fling_and_double_inherits_scepter_and_moon_shard() {
         .item("item_moon_shard")
         .use_item_on("item_moon_shard", meepo)
         .until_completed();
-    s.advance(secs(0.1));
+    s.advance(0.1.s());
 
     assert_eq!(
         (
@@ -537,7 +537,7 @@ fn meepo_poof_targets_own_illusion() {
     s.unit(illusion).at(far).hold();
 
     s.hero(meepo).cast_on(Ab::POOF, illusion).until_cast();
-    s.wait_until(secs(2.5), "Meepo poofs to own illusion", |s| {
+    s.wait_until(2.5.s(), "Meepo poofs to own illusion", |s| {
         s.view(meepo).pos.within(far, Fixed::from_int(300))
     });
 }
@@ -561,7 +561,7 @@ fn wraith_delay_breaks_meepo_linked_death() {
             bodies.iter().all(|&b| s.try_unit_view(b).is_some()) && s.player(meepo).deaths == 0
         );
 
-        s.wait_for_death(meepo, secs(9.0));
+        s.wait_for_death(meepo, 9.s());
         assert!(meepo_clones(&s, meepo).is_empty());
         assert_eq!((s.player(meepo).deaths, s.player(foe).kills), (1, 1));
     }
@@ -616,7 +616,7 @@ fn clone_death_gives_main_meepo_the_permanent_brain_drain_loss() {
         rad(HeroId::MEEPO, 4, &[(Ab::DIVIDED_WE_STAND, 1)]),
         Seat::dire(HeroId::SILENCER).east(3500),
     ])
-    .fixed_respawn(secs(0.5))
+    .fixed_respawn(0.5.s())
     .passive()
     .build();
     let clone = wait_clones(&mut s, meepo, 1)[0];
@@ -638,7 +638,7 @@ fn clone_death_gives_main_meepo_banes_persistent_terror_stack() {
         rad(HeroId::MEEPO, 4, &[(Ab::DIVIDED_WE_STAND, 1)]),
         Seat::dire(HeroId::BANE).east(1000),
     ])
-    .fixed_respawn(secs(0.5))
+    .fixed_respawn(0.5.s())
     .passive()
     .build();
     let clone = wait_clones(&mut s, meepo, 1)[0];
@@ -687,7 +687,7 @@ fn culling_a_clone_with_aegis_on_main_meepo_spends_cooldown_without_granting_arm
     s.wait_death(meepo);
     assert!(
         s.try_unit_view(clone).is_none()
-            && s.view(axe).ability_cooldown_remaining(Ab::CULLING_BLADE) > secs(10.0)
+            && s.view(axe).ability_cooldown_remaining(Ab::CULLING_BLADE) > 10.s()
     );
     s.expect_no_effect(axe, Ef::CULLING_BLADE_PERMANENT);
     s.expect_no_effect(axe, Ef::CULLING_BLADE_BOOST);
@@ -701,7 +701,7 @@ fn closest_clone_credits_main_meepos_urn_or_vessel() {
         let clone = meepo_clones(&s, meepo)[0];
         let foe_pos = s.view(foe).pos;
         s.unit(clone).at(foe_pos - Vec2::from_ints(120, 0)).hold();
-        s.advance(secs(0.1));
+        s.advance(0.1.s());
         assert_eq!(
             (
                 s.view(meepo).item_charges(item),
@@ -713,7 +713,7 @@ fn closest_clone_credits_main_meepos_urn_or_vessel() {
         s.unit(clone)
             .hit(foe, MAX_CHEAT_HIT_DAMAGE, DamageKind::Pure);
         s.wait_death(foe);
-        s.advance(secs(0.1));
+        s.advance(0.1.s());
         assert_eq!(
             (
                 s.view(meepo).item_charges(item),
@@ -739,7 +739,7 @@ fn poof_rejects_an_enemy_hero_illusion_owned_by_meepo() {
     s.hero(sd).cast_on(Ab::DISRUPTION, meepo).until_cast();
     let is_sd_copy =
         |u: &bota_proto::UnitView| u.hero == Some(HeroId::SHADOW_DEMON) && u.team == Team::Radiant;
-    s.wait_until(secs(4.5), "SD illusion spawns", |s| {
+    s.wait_until(4.5.s(), "SD illusion spawns", |s| {
         s.find_unit(meepo, is_sd_copy).is_some()
     });
     let copy = s.require_unit(meepo, is_sd_copy);
@@ -747,7 +747,7 @@ fn poof_rejects_an_enemy_hero_illusion_owned_by_meepo() {
 
     let before = s.view(meepo).pos;
     let _ = s.hero(meepo).try_cast_on(Ab::POOF, copy);
-    s.advance(secs(2.0));
+    s.advance(2.s());
     s.expect_near(meepo, before, 32);
 }
 
@@ -765,12 +765,12 @@ fn drafted_poof_can_land_at_an_allied_creep_exactly_two_thousand_units_away() {
     let far_pos = at + Vec2::from_ints(1, 0);
     let far = s.spawn_demo_melee_creep(meepo, Team::Radiant, far_pos);
     let enemy = s.spawn_demo_melee_creep(meepo, Team::Dire, from + Vec2::from_ints(1000, 0));
-    s.hero(foe).control(far, ControlKind::Root, secs(15.0));
-    s.hero(meepo).control(enemy, ControlKind::Root, secs(15.0));
+    s.hero(foe).control(far, ControlKind::Root, 15.s());
+    s.hero(meepo).control(enemy, ControlKind::Root, 15.s());
     s.unit(far).at(far_pos).hold();
 
     let _ = s.hero(meepo).try_cast_on(Ab::POOF, far_pos);
-    s.advance(secs(0.15));
+    s.advance(0.15.s());
     assert_eq!(s.view(meepo).pos, from);
 
     let manta = s.spawn_manta_illusions(meepo);
@@ -778,24 +778,24 @@ fn drafted_poof_can_land_at_an_allied_creep_exactly_two_thousand_units_away() {
         s.hero(meepo).destroy(extra);
     }
     s.unit(manta[0]).at(far_pos).hold();
-    s.hero(foe).control(manta[0], ControlKind::Root, secs(15.0));
+    s.hero(foe).control(manta[0], ControlKind::Root, 15.s());
     s.hero(meepo).at(from).hold();
     for bad in [manta[0], far, enemy] {
         let _ = s.hero(meepo).try_cast_on(Ab::POOF, bad);
-        s.advance(secs(0.15));
+        s.advance(0.15.s());
         assert_eq!(s.view(meepo).pos, from);
     }
     s.hero(meepo).destroy(manta[0]).destroy(far);
 
     let near = s.spawn_demo_melee_creep(meepo, Team::Radiant, at);
-    s.hero(foe).control(near, ControlKind::Root, secs(15.0));
+    s.hero(foe).control(near, ControlKind::Root, 15.s());
     s.unit(near).at(at).hold();
     let near_pos = s.unit_view(near).pos;
     let exact_from = near_pos - Vec2::from_ints(2000, 0);
     s.hero(meepo).at(exact_from).hold();
     assert_eq!(s.view(meepo).pos, exact_from);
     s.hero(meepo).cast_on(Ab::POOF, near).until_cast();
-    s.wait_until(secs(2.0), "drafted Poof lands at 2000u allied creep", |s| {
+    s.wait_until(2.s(), "drafted Poof lands at 2000u allied creep", |s| {
         s.view(meepo).pos.within(near_pos, Fixed::from_int(100))
     });
 }
@@ -828,7 +828,7 @@ fn fling_partner_share_resolves_through_saves_without_feeding_fatal_bonds() {
                 .until_cast();
         } else if mode == "aeon" {
             s.hero(meepo).item(ItemId::AEON_DISK);
-            s.advance(secs(0.1));
+            s.advance(0.1.s());
             let drop_hp = (s.unit_view(clone).max_hp * 29 / 100) as u16;
             s.hero(warlock).damage_on(clone, drop_hp, DamageKind::Pure);
         }
@@ -864,7 +864,7 @@ fn fling_partner_share_resolves_through_saves_without_feeding_fatal_bonds() {
 fn area_earthbind_and_poof_leave_dormant_root_and_damage_through_bkb() {
     let (mut s, [meepo, foe]) = meepo_passive(200, 10, &[(Ab::EARTHBIND, 4), (Ab::POOF, 4)], 1);
 
-    s.hero(foe).spell_immune(secs(0.8));
+    s.hero(foe).spell_immune(0.8.s());
     let foe_pos = s.view(foe).pos;
     s.hero(meepo)
         .cast_on(Ab::EARTHBIND, foe_pos)
@@ -898,7 +898,7 @@ fn divided_we_stand_apportions_flat_item_bonuses_across_meepo_bodies() {
         .item("item_hyperstone")
         .item("item_ring_of_health")
         .item("item_sobi_mask");
-    s.advance(secs(0.1));
+    s.advance(0.1.s());
     let (m1, c1) = (s.view(meepo), s.unit_view(clone));
 
     assert_eq!((m1.attack_speed - m0.0, c1.attack_speed - c0.0), (30, 30));
@@ -922,8 +922,8 @@ fn meepo_geomancy_slows_enemies_when_attacking_from_the_river() {
     .build();
     s.hero(axe)
         .at(river + Vec2::from_ints(90, 0))
-        .root_self(secs(10.0))
-        .disarm_self(secs(10.0));
+        .root_self(10.s())
+        .disarm_self(10.s());
     s.hero(meepo).at(river).attack(axe).until_hit();
     assert!(
         (s.view(axe).move_speed - Fixed::from_ratio(3087, 10)).abs() < Fixed::from_ratio(1, 1000)
@@ -948,7 +948,7 @@ fn meepo_ransack_steals_only_sixty_percent_against_a_dark_troll() {
     });
     let mark = s.checkpoint();
     s.hero(meepo).attack(troll);
-    wait_ab_hit(&mut s, meepo, mark, troll, Ab::RANSACK, secs(1.5));
+    wait_ab_hit(&mut s, meepo, mark, troll, Ab::RANSACK, 1.5.s());
     assert_eq!(ab_amounts(&s, meepo, mark, troll, Ab::RANSACK)[0], 7);
 }
 
@@ -970,7 +970,7 @@ fn meepo_earthbind_roots_heroes_and_leaves_roshan_unbound() {
     s.hero(meepo).at(rosh_pos + Vec2::from_ints(405, 0)).stop();
     s.hero(axe)
         .at(rosh_pos + Vec2::from_ints(120, 0))
-        .disarm_self(secs(10.0))
+        .disarm_self(10.s())
         .stop();
     s.hero(meepo).cast_on(Ab::EARTHBIND, rosh_pos).until_cast();
     s.wait_status(axe, Sf::ROOTED);
@@ -1012,7 +1012,7 @@ fn meepo_earns_half_lane_experience_after_two_bodies_have_recently_farmed() {
         } else {
             s.hero(meepo).cast_on(Ab::POOF, meepo);
         }
-        s.wait_for_unit_gone(creep, secs(2.5));
+        s.wait_for_unit_gone(creep, 2.5.s());
         s.player(meepo).xp - xp_before
     }
 
@@ -1031,7 +1031,7 @@ fn meepo_earns_half_lane_experience_after_two_bodies_have_recently_farmed() {
     assert_eq!(kill_ranged_creep(&mut s, meepo, true), 69);
     let _ = kill_ranged_creep(&mut s, meepo, false);
     s.hero(meepo).refresh_hero(true, false);
-    assert!(s.game_time() - t0 < secs(10.0) && kill_ranged_creep(&mut s, meepo, false) == 34);
+    assert!(s.game_time() - t0 < 10.s() && kill_ranged_creep(&mut s, meepo, false) == 34);
 }
 
 #[test]
@@ -1044,11 +1044,11 @@ fn meepo_clone_cannot_reuse_disperser_while_the_main_item_is_cooling_down() {
     let clone = wait_clones(&mut s, meepo, 1)[0];
     s.hero(meepo)
         .use_item_on(ItemId::DISPERSER, meepo)
-        .until_cast_within(secs(1.0));
+        .until_cast_within(1.s());
     assert!(s.view(meepo).item_cooldown(ItemId::DISPERSER) > Duration::ZERO);
     s.measure(meepo, |s| {
         let _ = s.unit(clone).try_use_item_on(ItemId::DISPERSER, clone);
-        s.advance(secs(0.4));
+        s.advance(0.4.s());
     })
     .item_uses()
     .item(ItemId::DISPERSER)
@@ -1073,9 +1073,9 @@ fn meepo_with_one_clone_burns_half_of_dispersers_mana_per_attack() {
         Seat::dire(HeroId::SVEN).east(110),
     ])
     .build();
-    s.hero(foe).disarm_self(secs(10.0));
+    s.hero(foe).disarm_self(10.s());
     let before = s.view(foe).mana;
-    s.hero(meepo).attack(foe).until_hit_within(secs(2.0));
+    s.hero(meepo).attack(foe).until_hit_within(2.s());
     assert_eq!(before - s.view(foe).mana, 20);
 }
 
@@ -1095,7 +1095,7 @@ fn meepo_geomancy_grants_tree_hp_regen_near_trees() {
             .iter()
             .all(|t| !t.within(open, Fixed::from_int(250)))
     );
-    s.advance(ms(200));
+    s.advance(200.ms());
     let regen_open = s.view(meepo).hp_regen;
 
     let tree = s
@@ -1107,7 +1107,7 @@ fn meepo_geomancy_grants_tree_hp_regen_near_trees() {
         .find(|t| t.within(ARENA_WEST, Fixed::from_int(1500)))
         .expect("a tree near ARENA_WEST");
     s.hero(meepo).at(tree + Vec2::from_ints(-80, 0)).hold();
-    s.advance(ms(200));
+    s.advance(200.ms());
     assert!(s.view(meepo).hp_regen >= regen_open + Fixed::from_ratio(9, 10));
 }
 
@@ -1153,13 +1153,13 @@ fn meepo_shard_fling_travels_at_1000_speed_instead_of_instant_teleport() {
         .until_cast();
     let cast_time = s.game_time();
     assert!(!s.unit_view(clone).pos.within(axe_pos, Fixed::from_int(100)));
-    s.wait_until(secs(1.4), "flung clone reaches target", |s| {
+    s.wait_until(1.4.s(), "flung clone reaches target", |s| {
         s.unit_view(clone).pos.within(axe_pos, Fixed::from_int(32))
     });
     assert_duration_approx(
         s.game_time() - cast_time,
-        secs(0.6),
-        ms(80),
+        0.6.s(),
+        80.ms(),
         "600u Fling at 1000 u/s",
     );
 }
@@ -1181,18 +1181,18 @@ fn meepo_divided_we_stand_apportions_item_proc_chance_across_clones() {
         ])
         .master_key([3; 32])
         .build();
-        s.hold_and_disarm_all(&[axe], secs(45.0));
+        s.hold_and_disarm_all(&[axe], 45.s());
 
         let main_id: EntityId = s.view(meepo).id;
         for c in wait_clones(&mut s, meepo, ult_level) {
             s.unit(c).at(arena_east(-1500)).hold();
         }
-        s.advance(ms(200));
+        s.advance(200.ms());
 
         let log = s.measure(meepo, |s| {
             let mark = s.checkpoint();
             s.hero(meepo).attack(axe);
-            s.wait_until(secs(35.0), "main Meepo completes >=40 attacks", |s| {
+            s.wait_until(35.s(), "main Meepo completes >=40 attacks", |s| {
                 s.events_for(meepo)
                     .since(mark)
                     .damaged(axe)

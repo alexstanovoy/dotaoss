@@ -15,9 +15,8 @@ use bota_proto::{
     RejectReason, RuneKind, SlotId, StatusFlags, TalentSlot, Target, Team, UnitKind, Vec2,
 };
 use bota_testkit::{
-    ARENA_EAST, ARENA_WEST, CausalEvent, EconomyEvent, Seat, SeatSpec, SpawnCategory,
-    SpawnModifier, SpawnSelector, TestServer, ms, neutral_duel, neutral_tier_of, secs,
-    without_handles,
+    ARENA_EAST, ARENA_WEST, CausalEvent, DurationExt, EconomyEvent, Seat, SeatSpec, SpawnCategory,
+    SpawnModifier, SpawnSelector, TestServer, neutral_duel, neutral_tier_of, without_handles,
 };
 
 fn collect_rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -186,9 +185,7 @@ fn causal_move_until_arrived_and_until_completed() {
 #[should_panic(expected = "stalled")]
 fn causal_move_panics_loudly_when_stalled_away_from_destination() {
     let (mut s, [sven, _axe]) = TestServer::arena_duel(HeroId::SVEN, HeroId::AXE);
-    s.hero(sven)
-        .move_to(ARENA_EAST)
-        .until_arrived_within(secs(3.0));
+    s.hero(sven).move_to(ARENA_EAST).until_arrived_within(3.s());
 }
 
 #[test]
@@ -207,7 +204,7 @@ fn causal_cast_receipt_requires_new_post_issue_event_and_supports_checkpoint_que
     let mark0 = s.checkpoint();
     s.hero(lina)
         .cast_on(AbilityId::LIGHT_STRIKE_ARRAY, ARENA_EAST)
-        .until_cast_within(secs(2.0));
+        .until_cast_within(2.s());
     s.events_for(lina)
         .since(mark0)
         .casts()
@@ -264,7 +261,7 @@ fn causal_attack_until_launched_and_until_hit_and_happens_before_ordering() {
     let hp_before = s.view(axe).hp;
     // Wait first for attack launch, then wait for damage on target.
     s.hero(lina).attack(axe).until_launched();
-    s.wait_for_damage_on(lina, axe, secs(2.0));
+    s.wait_for_damage_on(lina, axe, 2.s());
     assert!(s.view(axe).hp < hp_before);
 
     let log = s.events_for(lina).since(mark);
@@ -312,7 +309,7 @@ fn causal_attack_until_launched_and_until_hit_and_happens_before_ordering() {
         },
     );
     assert!(
-        flight > Duration::ZERO && flight < secs(1.5),
+        flight > Duration::ZERO && flight < 1.5.s(),
         "expected non-zero ranged projectile flight time, got {flight:?}"
     );
     assert!(!log.damaged(axe).by_attack().times().is_empty());
@@ -368,7 +365,7 @@ fn causal_spell_until_launched_until_hit_until_effect_and_effect_end() {
     s.hero(sven)
         .cast_on(AbilityId::STORM_BOLT, axe)
         .until_launched();
-    s.wait_for_effect(axe, EffectId::STUNNED, secs(2.0));
+    s.wait_for_effect(axe, EffectId::STUNNED, 2.s());
     assert!(s.view(axe).is_stunned());
 
     let log = s.events_for(sven).since(mark);
@@ -394,14 +391,14 @@ fn causal_spell_until_launched_until_hit_until_effect_and_effect_end() {
             )
         },
     );
-    s.wait_for_effect_end(axe, EffectId::STUNNED, secs(3.0));
+    s.wait_for_effect_end(axe, EffectId::STUNNED, 3.s());
     assert!(!s.view(axe).is_stunned());
 
     // Also test OrderReceipt::until_hit and OrderReceipt::until_effect directly.
     s.hero(sven).refresh();
     s.hero(sven).cast_on(AbilityId::STORM_BOLT, axe).until_hit();
     assert!(s.view(axe).is_stunned());
-    s.wait_for_status_end(axe, StatusFlags::STUNNED, secs(3.0));
+    s.wait_for_status_end(axe, StatusFlags::STUNNED, 3.s());
 
     s.hero(sven).refresh();
     s.hero(sven)
@@ -414,7 +411,7 @@ fn causal_spell_until_launched_until_hit_until_effect_and_effect_end() {
 fn causal_until_damage_on_until_death_of_and_wait_for_respawn() {
     let (mut s, [lina, axe]) = TestServer::builder()
         .arena_defaults()
-        .fixed_respawn(secs(0.5))
+        .fixed_respawn(0.5.s())
         .seats([
             SeatSpec::radiant(HeroId::LINA)
                 .at(ARENA_WEST)
@@ -459,7 +456,7 @@ fn causal_until_damage_on_until_death_of_and_wait_for_respawn() {
         .ability(AbilityId::LAGUNA_BLADE)
         .assert_any();
 
-    s.wait_for_respawn(axe, secs(2.0));
+    s.wait_for_respawn(axe, 2.s());
     assert!(s.is_alive(axe));
 }
 
@@ -469,7 +466,7 @@ fn causal_game_clock_advance_day_night_and_into_talent_and_config_wrappers() {
         .arena_defaults()
         .at_game_time(1)
         .night()
-        .order_delay(1, ms(100))
+        .order_delay(1, 100.ms())
         .spawn_modifiers(vec![SpawnModifier::match_long(
             SpawnSelector::category(SpawnCategory::Hero).with_team(Team::Radiant),
             ModifierSpec {
@@ -477,7 +474,7 @@ fn causal_game_clock_advance_day_night_and_into_talent_and_config_wrappers() {
                 ..ModifierSpec::NOMINAL
             },
         )])
-        .economy_events(vec![EconomyEvent::gold(SlotId(0), secs(0.2), 250)])
+        .economy_events(vec![EconomyEvent::gold(SlotId(0), 0.2.s(), 250)])
         .seats([
             SeatSpec::radiant(HeroId::SVEN)
                 .at(ARENA_WEST)
@@ -505,13 +502,13 @@ fn causal_game_clock_advance_day_night_and_into_talent_and_config_wrappers() {
     assert!(s.view_of(sven).has_talent(sven, Talent::WarcryDuration));
 
     let before_time = s.game_time();
-    s.advance(secs(0.5));
+    s.advance(0.5.s());
     assert!(
-        s.game_time() >= before_time + ms(450),
-        "advance(secs(0.5)) must move game_time forward"
+        s.game_time() >= before_time + 450.ms(),
+        "advance(0.5.s()) must move game_time forward"
     );
 
-    s.wait_for_game_clock(3, secs(4.0));
+    s.wait_for_game_clock(3, 4.s());
     assert!(s.clock_secs() >= 3);
 }
 
@@ -700,7 +697,7 @@ fn view_distinguishes_clones_from_illusions_and_cross_team_unit_handles_work() {
         "Meepo clones must NOT be classified as illusions"
     );
     s.hero(meepo).use_item("item_manta").until_cast();
-    s.wait_until(secs(1.0), "Manta illusions spawn", |srv| {
+    s.wait_until(1.s(), "Manta illusions spawn", |srv| {
         srv.view(meepo).allied_illusions_of(HeroId::MEEPO).count() == 2
     });
     let primary = s.view_of(meepo).hero(HeroId::MEEPO).expect("primary Meepo");
@@ -752,8 +749,7 @@ fn face_toward_is_instant_via_set_facing_and_rejects_zero_delta() {
     s.hero(axe).face_toward(west_spot);
     let west_facing = s.view(axe).facing;
     // SetFacing is an instant staging cheat: works even while stunned!
-    s.hero(axe)
-        .control(Target::None, ControlKind::Stun, secs(3.0));
+    s.hero(axe).control(Target::None, ControlKind::Stun, 3.s());
     s.hero(axe).face_toward(east_spot);
     assert_ne!(s.view(axe).facing, west_facing);
     let cur_pos = s.view(axe).pos;
@@ -783,7 +779,7 @@ fn actor_cheat_order_and_staging_wrappers_execute_cleanly_over_wire() {
     let (mut s, [sven, axe]) = TestServer::builder()
         .arena_defaults()
         .at_game_time(360)
-        .fixed_respawn(secs(0.5))
+        .fixed_respawn(0.5.s())
         .seats([
             SeatSpec::radiant(HeroId::SVEN).at(ARENA_WEST).gold(5000),
             SeatSpec::dire(HeroId::AXE).at(ARENA_EAST),
@@ -800,10 +796,10 @@ fn actor_cheat_order_and_staging_wrappers_execute_cleanly_over_wire() {
     assert_eq!(s.view(sven).ability_level(AbilityId::STORM_BOLT), Some(0));
 
     // Duration-based stun, spell_immune, apply_modifier / clear_modifiers, restore, refresh_hero.
-    s.hero(sven).stun(axe, secs(0.3));
-    s.wait_for_status(axe, StatusFlags::STUNNED, secs(0.5));
-    s.wait_for_status_end(axe, StatusFlags::STUNNED, secs(1.0));
-    s.hero(sven).spell_immune(secs(0.4));
+    s.hero(sven).stun(axe, 0.3.s());
+    s.wait_for_status(axe, StatusFlags::STUNNED, 0.5.s());
+    s.wait_for_status_end(axe, StatusFlags::STUNNED, 1.s());
+    s.hero(sven).spell_immune(0.4.s());
     assert!(s.view(sven).is_debuff_immune());
     s.hero(sven).apply_modifier(
         Target::None,
@@ -811,15 +807,13 @@ fn actor_cheat_order_and_staging_wrappers_execute_cleanly_over_wire() {
             move_speed: 12_000,
             ..ModifierSpec::NOMINAL
         },
-        secs(5.0),
+        5.s(),
     );
     let boosted_ms = s.view(sven).move_speed;
     s.hero(sven).clear_modifiers(Target::None);
     assert!(s.view(sven).move_speed < boosted_ms);
-    s.hero(sven)
-        .set_pools(50, 50)
-        .restore(2000, 2000, secs(0.5));
-    s.advance(secs(0.5));
+    s.hero(sven).set_pools(50, 50).restore(2000, 2000, 0.5.s());
+    s.advance(0.5.s());
     s.hero(sven).refresh_hero(true, true);
     assert_eq!(s.view(sven).hp, s.view(sven).max_hp);
 
@@ -870,9 +864,9 @@ fn actor_cheat_order_and_staging_wrappers_execute_cleanly_over_wire() {
 
     // wait_for_death + wait_for_respawn via suicide.
     s.hero(axe).suicide();
-    s.wait_for_death(axe, secs(1.0));
+    s.wait_for_death(axe, 1.s());
     assert!(!s.is_alive(axe));
-    s.wait_for_respawn(axe, secs(2.0));
+    s.wait_for_respawn(axe, 2.s());
     assert!(s.is_alive(axe));
 }
 
@@ -903,7 +897,7 @@ fn v2_arena_dsl_fountain_duel_and_decoupled_ui_app() {
 
     // TestServer::fountain_duel keeps heroes in their home fountains with fountain aura active.
     let (mut sf, [rad, _dire]) = TestServer::fountain_duel(HeroId::SVEN, HeroId::AXE);
-    sf.advance(ms(100));
+    sf.advance(100.ms());
     sf.expect_effect(rad, EffectId::FOUNTAIN);
 }
 
@@ -1012,16 +1006,16 @@ fn v2_staging_cheats_controls_waits_and_expectations() {
     s.wait_gone(creep);
 
     // New ControlKind variants: Break, Mute, Hex, Ethereal + Dispel.
-    s.hero(axe).break_passives(secs(2.0));
+    s.hero(axe).break_passives(2.s());
     s.expect_status(axe, StatusFlags::BROKEN);
     s.dispel(axe, true, false);
     s.expect_no_status(axe, StatusFlags::BROKEN);
 
-    s.hero(axe).mute(secs(1.0));
+    s.hero(axe).mute(1.s());
     s.expect_status(axe, StatusFlags::MUTED);
-    s.hero(axe).hex(secs(1.0));
+    s.hero(axe).hex(1.s());
     s.expect_status(axe, StatusFlags::HEXED);
-    s.hero(axe).ethereal(secs(1.0));
+    s.hero(axe).ethereal(1.s());
     s.expect_status(axe, StatusFlags::ETHEREAL);
     s.dispel(axe, true, false);
     s.expect_no_status(axe, StatusFlags::MUTED);
@@ -1038,6 +1032,22 @@ fn v2_staging_cheats_controls_waits_and_expectations() {
 
     // expect_no_damage sanity.
     let quiet = s.checkpoint();
-    s.advance(ms(100));
+    s.advance(100.ms());
     s.expect_no_damage(sven, quiet, axe);
+}
+
+#[test]
+fn duration_ext_postfix_constructors_are_exact_and_non_negative() {
+    assert_eq!(166.ms(), Duration::from_millis(166));
+    assert_eq!(0.ms(), Duration::ZERO);
+    assert_eq!(2.s(), Duration::from_secs(2));
+    assert_eq!(1.5.s(), Duration::from_millis(1500));
+    assert_eq!(0.25.s(), Duration::from_millis(250));
+    assert_eq!(150.0.ms(), Duration::from_millis(150));
+}
+
+#[test]
+#[should_panic(expected = "finite non-negative duration")]
+fn duration_ext_rejects_negative_float_seconds() {
+    let _ = (-0.5).s();
 }

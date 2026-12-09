@@ -6,8 +6,8 @@ use bota_proto::{
     Vec2,
 };
 use bota_testkit::{
-    ARENA_WEST, Seat, SeatHandle, TestServer, arena_east, arena_offset, assert_duration_approx, ms,
-    secs,
+    ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, arena_offset,
+    assert_duration_approx,
 };
 
 /// Magical damage a level-1 Pudge takes from `raw`, accounting for 25% base + 16*0.125% = 27% MR.
@@ -78,17 +78,17 @@ fn fissure_damage_stun_push_wall_blocking_and_talents() {
     // Wall blocks walking straight north -> south while active, clears after 6.5s expiry.
     let (north, south) = (arena_offset(600, 150), arena_offset(600, -150));
     s.hero(foe).at(north).move_to(south);
-    s.advance(secs(1.1));
+    s.advance(1.1.s());
     assert!(
         s.view(foe).pos.y > ARENA_WEST.y - Fixed::from_int(50),
         "Fissure blocks crossing"
     );
 
-    s.advance(secs(6.0));
+    s.advance(6.s());
     s.hero(foe).at(north).move_to(south).until_arrived();
 
     // L15R +200 Fissure range (1600 -> 1800) & L10L +75 damage hit foe at 1700u without moving.
-    s.wait_for_effect_end(foe, Ef::APHOTIC_SHIELD, secs(16.0));
+    s.wait_for_effect_end(foe, Ef::APHOTIC_SHIELD, 16.s());
     s.hero(es)
         .stop()
         .at(ARENA_WEST)
@@ -128,8 +128,8 @@ fn fissure_shard_keeps_the_wall_cooldown_reduction_and_aftershock() {
     // Shard reduces Fissure L1 CD by 2s (18s -> 16s).
     assert_duration_approx(
         s.view(es).ability_cooldown_remaining(Ab::FISSURE),
-        secs(16.0),
-        ms(150),
+        16.s(),
+        150.ms(),
         "Shard Fissure L1 CD must be 16s",
     );
     s.expect_no_effect(es, Ef::FISSURE_SHARD_PATHING);
@@ -144,7 +144,7 @@ fn fissure_shard_keeps_the_wall_cooldown_reduction_and_aftershock() {
         on_pudge(65)
     );
     // Shard Fissure Aftershock stun is 50% duration (0.5s).
-    s.advance(secs(0.65));
+    s.advance(0.65.s());
     s.expect_no_effect(foe, Ef::AFTERSHOCK_STUN);
 }
 
@@ -160,8 +160,8 @@ fn enchant_totem_damage_range_no_true_strike_consumption_and_talents() {
     // L25L -1.5s CD: 5.0s -> 3.5s.
     assert_duration_approx(
         s.view(es).ability_cooldown_remaining(Ab::ENCHANT_TOTEM),
-        secs(3.5),
-        ms(100),
+        3.5.s(),
+        100.ms(),
         "L25L Enchant Totem CD must be 3.5s",
     );
     // L4 (+400%) + L20L (+65%) = +465% base damage; +100 attack range = 250.
@@ -234,11 +234,11 @@ fn aftershock_triggers_on_casts_scales_with_talent_and_is_breakable() {
 
     // Break suppresses Aftershock completely.
     s.wait_effect_end(foe, Ef::AFTERSHOCK_STUN);
-    s.hero(es).refresh().break_passives(secs(2.0));
+    s.hero(es).refresh().break_passives(2.s());
     s.expect_status(es, StatusFlags::BROKEN);
     let mark2 = s.checkpoint();
     s.hero(es).cast(Ab::ENCHANT_TOTEM).until_cast();
-    s.advance(ms(200));
+    s.advance(200.ms());
     s.expect_no_damage(es, mark2, foe);
     s.expect_no_effect(foe, Ef::AFTERSHOCK_STUN);
 }
@@ -255,11 +255,11 @@ fn echo_slam_initial_plus_hero_and_creep_echoes_and_l25_cd() {
     // L25R -50% Echo Slam CD: 125s -> 62.5s.
     assert_duration_approx(
         s.view(es).ability_cooldown_remaining(Ab::ECHO_SLAM),
-        secs(62.5),
-        ms(100),
+        62.5.s(),
+        100.ms(),
         "L25R Echo Slam CD must be 62.5s",
     );
-    s.wait_for_no_projectiles(es, secs(2.0));
+    s.wait_for_no_projectiles(es, 2.s());
     assert_eq!(
         s.ability_damage_since(es, mark, Ab::ECHO_SLAM, foe),
         on_pudge(100) + 2 * on_pudge(60)
@@ -279,23 +279,23 @@ fn slugger_launches_slain_body_and_respects_break() {
         .until_cast()
         .attack(creep)
         .until_hit();
-    s.wait_for_damage_on(es, foe, secs(1.0));
+    s.wait_for_damage_on(es, foe, 1.s());
     assert_eq!(s.events_for(es).since(mark).damaged(foe).total(), 50);
 
     // Break suppresses Slugger on kill.
     s.hero(es)
         .hold()
         .refresh()
-        .break_passives(secs(2.0))
+        .break_passives(2.s())
         .cast(Ab::ENCHANT_TOTEM)
         .until_cast();
     s.expect_status(es, StatusFlags::BROKEN);
     let creep2 = s.spawn_demo_melee_creep(es, Team::Dire, arena_east(120));
-    s.unit(creep2).hold().disarm_self(secs(5.0));
+    s.unit(creep2).hold().disarm_self(5.s());
     s.hero(es).damage_on(creep2, 520, DamageKind::Pure);
     let mark2 = s.checkpoint();
     s.hero(es).attack(creep2).until_hit();
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
     s.expect_no_damage(es, mark2, foe);
 }
 
@@ -305,7 +305,7 @@ fn echo_slam_isolated_hero_takes_no_self_echoes_and_two_heroes_bounce_two_each()
     let (mut s, [es, foe]) = es_duel(6, &[(Ab::ECHO_SLAM, 1)], HeroId::PUDGE, 450);
     let log = s.measure(es, |s| {
         s.hero(es).cast(Ab::ECHO_SLAM).until_cast();
-        s.advance(secs(0.6));
+        s.advance(0.6.s());
     });
     assert_eq!(
         log.damaged(foe).by_ability(Ab::ECHO_SLAM).amounts(),
@@ -323,7 +323,7 @@ fn echo_slam_isolated_hero_takes_no_self_echoes_and_two_heroes_bounce_two_each()
     .build();
     let mark2 = s2.checkpoint();
     s2.hero(es2).cast(Ab::ECHO_SLAM).until_cast();
-    s2.wait_for_no_projectiles(es2, secs(2.0));
+    s2.wait_for_no_projectiles(es2, 2.s());
     let expected = on_pudge(100) + 2 * on_pudge(60);
     assert_eq!(
         s2.ability_damage_since(es2, mark2, Ab::ECHO_SLAM, a),
@@ -356,7 +356,7 @@ fn fissure_push_next_to_cliff_never_shoves_unit_into_impassable_terrain() {
     // Wait for stun to expire and confirm foe is on walkable ground and can move away cleanly.
     s.wait_effect_end(foe, Ef::FISSURE_STUN);
     s.hero(foe).move_to(after + Vec2::from_ints(0, 200));
-    s.wait_until(secs(1.0), "pushed unit walks off cleanly", |s| {
+    s.wait_until(1.s(), "pushed unit walks off cleanly", |s| {
         s.view(foe).pos != after
     });
 }
@@ -384,11 +384,11 @@ fn scepter_enchant_totem_projects_point_aim_and_accepts_ground_and_self_targets(
 #[test]
 fn echo_slam_counts_manta_illusions_as_one_echo_each() {
     let (mut s, [es, axe]) = es_duel(6, &[(Ab::ECHO_SLAM, 1)], HeroId::AXE, 250);
-    s.hero(es).disarm_self(secs(15.0));
+    s.hero(es).disarm_self(15.s());
     s.spawn_manta_illusions(axe);
     let mark = s.checkpoint();
     s.hero(es).cast(Ab::ECHO_SLAM).until_cast();
-    s.wait_for_no_projectiles(es, secs(2.0));
+    s.wait_for_no_projectiles(es, 2.s());
     assert_eq!(
         s.events_for(axe)
             .since(mark)
@@ -412,7 +412,7 @@ fn earthshaker_with_shard_is_blocked_by_his_own_fissure() {
             .until_cast()
             .at(origin + Vec2::from_ints(650, 160))
             .move_to(origin + Vec2::from_ints(650, -160));
-        s.advance(secs(1.4));
+        s.advance(1.4.s());
         s.view(es).pos - origin
     };
 
@@ -441,13 +441,13 @@ fn earthshaker_enchant_totem_does_not_grant_true_strike() {
 fn earthshaker_slugger_does_not_trigger_on_plain_auto_attack_kills() {
     let (mut s, [es, axe]) = es_duel(1, &[], HeroId::AXE, 320);
     let creep = s.spawn_demo_melee_creep(es, Team::Dire, arena_east(120));
-    s.unit(creep).root_self(secs(15.0)).disarm_self(secs(15.0));
+    s.unit(creep).root_self(15.s()).disarm_self(15.s());
     s.hero(es).damage_on(creep, 500, DamageKind::Pure);
     let hp0 = s.view(axe).hp;
     let mark = s.checkpoint();
     s.hero(es).attack(creep);
     s.wait_gone(creep);
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert_eq!(s.view(axe).hp, hp0);
     s.expect_no_damage(axe, mark, axe);
 }

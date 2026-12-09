@@ -40,7 +40,7 @@ fn techies_l1_stats_and_mad_passive_mana_regen_break_and_death_barrel() {
 
     // Break disables M.A.D. passive mana regen (+0.4125 mana/sec = 0.011 * 375).
     let regen_normal = st.mana_regen;
-    s.break_passives(hero, secs(1.0));
+    s.break_passives(hero, 1.s());
     assert_fixed_near(
         regen_normal - s.view(hero).mana_regen,
         Fixed::from_ratio(4125, 10_000),
@@ -53,7 +53,7 @@ fn techies_l1_stats_and_mad_passive_mana_regen_break_and_death_barrel() {
     let hp0 = s.view(foe).hp;
     s.measure(hero, |s| {
         s.kill_credited(foe, hero);
-        s.wait_for_damage_on(hero, foe, secs(2.5));
+        s.wait_for_damage_on(hero, foe, 2.5.s());
     })
     .damaged(foe)
     .by(Ab::MUTUALLY_ASSURED_DESTRUCTION)
@@ -75,18 +75,18 @@ fn techies_sticky_bomb_latch_slow_explosion_talents_and_bkb() {
     let hp0 = s.view(foe).hp;
     s.hero(hero).cast_on(Ab::STICKY_BOMB, aim).until_cast();
     // Bomb flies and walks toward foe before latching.
-    s.advance(secs(1.2));
+    s.advance(1.2.s());
     s.expect_no_effect(foe, Ef::STICKY_BOMB_SLOW);
     s.wait_effect(foe, Ef::STICKY_BOMB_SLOW);
 
     // After 1.5s countdown, explodes for heavy Magical damage + stun + secondary slow.
-    s.wait_for_effect(foe, Ef::STICKY_BOMB_SLOW_SECONDARY, secs(2.5));
+    s.wait_for_effect(foe, Ef::STICKY_BOMB_SLOW_SECONDARY, 2.5.s());
     s.expect_effect(foe, Ef::STUNNED);
     let dealt = hp0 - s.view(foe).hp;
     assert!(dealt >= 300, "Sticky Bomb + L20R dealt {dealt}");
 
     // 7.42 BKB: Magical damage lands through BKB, while L25L stun stays dormant.
-    s.wait_for_effect_end(foe, Ef::STUNNED, secs(2.5));
+    s.wait_for_effect_end(foe, Ef::STUNNED, 2.5.s());
     s.hero(foe).refresh();
     s.hero(hero).refresh();
     s.activate_bkb(foe);
@@ -113,7 +113,7 @@ fn techies_reactive_tazer_ms_retaliation_disarm_and_early_detonate() {
         .until_effect(hero, Ef::REACTIVE_TAZER);
     assert_eq!(
         s.view(hero).effect_duration(Ef::REACTIVE_TAZER),
-        Some(secs(7.5))
+        Some(7.5.s())
     );
     assert!((s.view(hero).move_speed.to_int() - ms0 * 130 / 100).abs() <= 1);
 
@@ -149,7 +149,7 @@ fn techies_blast_off_leap_nonlethal_self_damage_aoe_stun_and_talents() {
     // L20L reduces cooldown from 25s to 10s.
     assert_eq!(
         s.view(hero).ability_cooldown_remaining(Ab::BLAST_OFF),
-        secs(10.0)
+        10.s()
     );
     s.wait_effect(foe, Ef::STUNNED);
     assert!(s.view_of(hero).planted_trees.is_empty());
@@ -168,7 +168,7 @@ fn techies_proximity_mines_charges_spacing_detonation_and_scepter_sign() {
     );
     // Scepter increases cast range from 450 to 750 (verify casting at 700u while rooted).
     let origin = s.view(hero).pos;
-    s.hero(hero).control(hero, ControlKind::Root, secs(1.0));
+    s.hero(hero).control(hero, ControlKind::Root, 1.s());
     s.hero(hero)
         .cast_on(Ab::PROXIMITY_MINES, origin + Vec2::from_ints(0, 700))
         .until_cast();
@@ -182,11 +182,11 @@ fn techies_proximity_mines_charges_spacing_detonation_and_scepter_sign() {
         .allied_summons_by(Inflictor::Ability(Ab::PROXIMITY_MINES))
         .count();
     let charges0 = s.view(hero).ability(Ab::PROXIMITY_MINES).charges;
-    s.advance(ms(350));
+    s.advance(350.ms());
     let _ = s
         .hero(hero)
         .try_cast_on(Ab::PROXIMITY_MINES, Target::Pos(p_too_close));
-    s.advance(secs(0.5));
+    s.advance(0.5.s());
     assert_eq!(
         s.view(hero)
             .allied_summons_by(Inflictor::Ability(Ab::PROXIMITY_MINES))
@@ -201,7 +201,7 @@ fn techies_proximity_mines_charges_spacing_detonation_and_scepter_sign() {
     s.hero(hero)
         .cast_on(Ab::MINEFIELD_SIGN, sign_pos)
         .until_cast();
-    s.advance(secs(1.2));
+    s.advance(1.2.s());
     let mine = s
         .view(hero)
         .allied_summons_by(Inflictor::Ability(Ab::PROXIMITY_MINES))
@@ -212,15 +212,15 @@ fn techies_proximity_mines_charges_spacing_detonation_and_scepter_sign() {
     // Move enemy onto mine -> primes for 1s and detonates, applying MR reduction debuff.
     let hp0 = s.view(foe).hp;
     s.hero(foe).at(p1);
-    s.wait_for_effect(foe, Ef::PROXIMITY_MINE_BURN, secs(2.0));
+    s.wait_for_effect(foe, Ef::PROXIMITY_MINE_BURN, 2.s());
     assert!(s.view(foe).hp < hp0);
 
     // Moving enemy hero inside triggered Scepter Minefield Sign takes move damage.
     let hp1 = s.view(foe).hp;
     s.hero(foe).at(sign_pos);
-    s.advance(ms(100));
+    s.advance(100.ms());
     s.hero(foe).at(east(sign_pos, 250));
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert!(s.view(foe).hp < hp1);
 }
 
@@ -231,7 +231,7 @@ fn techies_shard_mad_barrel_focused_detonate_and_reset_cleanup() {
     s.hero(hero)
         .cast_on(Ab::MUTUALLY_ASSURED_DESTRUCTION, aim)
         .until_cast();
-    s.wait_until(secs(1.5), "M.A.D. barrel planted", |s| {
+    s.wait_until(1.5.s(), "M.A.D. barrel planted", |s| {
         s.view(hero).try_ability(Ab::FOCUSED_DETONATE).is_some()
     });
     let barrel = s.wait_summons(hero, Ab::MUTUALLY_ASSURED_DESTRUCTION, 1)[0];
@@ -239,7 +239,7 @@ fn techies_shard_mad_barrel_focused_detonate_and_reset_cleanup() {
     let mark = s.checkpoint();
     s.hero(hero).cast(Ab::FOCUSED_DETONATE).until_cast();
     // Arming keeps barrel alive for 1.5s fuse before exploding for 255 Magical damage.
-    s.advance(secs(1.4));
+    s.advance(1.4.s());
     assert!(s.try_unit_view(barrel).is_some());
     s.events_for(hero)
         .since(mark)
@@ -317,7 +317,7 @@ fn techies_mines_ignore_remote_true_sight_and_become_visible_at_proximity() {
     .build();
     let at = s.view(hero).pos;
     s.hero(hero).cast_on(Ab::PROXIMITY_MINES, at).until_cast();
-    s.advance(secs(1.2));
+    s.advance(1.2.s());
     let mine = s.wait_summons(hero, Ab::PROXIMITY_MINES, 1)[0];
     assert_eq!(s.unit_view(mine).vision_radius, Some(Fixed::from_int(64)));
 
@@ -331,7 +331,7 @@ fn techies_mines_ignore_remote_true_sight_and_become_visible_at_proximity() {
 
     // Moving within 400u proximity reveals the mine.
     s.hero(foe).at(east(at, 400));
-    s.wait_until(secs(0.5), "mine revealed within 400u", foe_sees_mine);
+    s.wait_until(0.5.s(), "mine revealed within 400u", foe_sees_mine);
 }
 
 #[test]
@@ -347,7 +347,7 @@ fn techies_drafted_body_can_plant_and_detonate_through_projected_slots() {
     s.hero(hero)
         .cast_on(Ab::MUTUALLY_ASSURED_DESTRUCTION, aim)
         .until_cast();
-    s.wait_until(secs(1.5), "drafted M.A.D. barrel planted", |s| {
+    s.wait_until(1.5.s(), "drafted M.A.D. barrel planted", |s| {
         s.view(hero).try_ability(Ab::FOCUSED_DETONATE).is_some()
     });
     let barrel = s.wait_summons(hero, Ab::MUTUALLY_ASSURED_DESTRUCTION, 1)[0];
@@ -355,7 +355,7 @@ fn techies_drafted_body_can_plant_and_detonate_through_projected_slots() {
     let mark = s.checkpoint();
     s.hero(hero).cast(Ab::FOCUSED_DETONATE).until_cast();
     assert!(s.try_unit_view(barrel).is_some());
-    s.advance(secs(1.4));
+    s.advance(1.4.s());
     s.events_for(hero)
         .since(mark)
         .damaged(foe)
@@ -393,7 +393,7 @@ fn techies_queued_mad_cast_uses_the_projected_slot() {
         .stop()
         .cast_on(Ab::MUTUALLY_ASSURED_DESTRUCTION, foe_pos)
         .until_cast();
-    s.wait_until(secs(1.5), "M.A.D. barrel planted", |s| {
+    s.wait_until(1.5.s(), "M.A.D. barrel planted", |s| {
         s.view(hero).try_ability(Ab::FOCUSED_DETONATE).is_some()
     });
 }
@@ -411,7 +411,7 @@ fn techies_expanded_kit_keeps_unlocked_extras_at_the_wire_limit() {
     s.hero(hero)
         .cast_on(Ab::MUTUALLY_ASSURED_DESTRUCTION, at)
         .until_cast();
-    s.wait_until(secs(1.5), "barrel planted", |s| {
+    s.wait_until(1.5.s(), "barrel planted", |s| {
         s.view(hero).try_ability(Ab::FOCUSED_DETONATE).is_some()
     });
     assert_eq!(s.view(hero).abilities.len(), MAX_ABILITY_SLOTS);
@@ -431,13 +431,13 @@ fn oracle_w23b_mad_skips_aegis_and_reincarnation_and_fires_on_true_death() {
         |s: &mut TestServer, hero: SeatHandle, foe: SeatHandle| {
             assert_no_ab_dmg(s, hero, foe, Ab::MUTUALLY_ASSURED_DESTRUCTION, |s| {
                 s.kill_credited(foe, hero);
-                s.advance(secs(2.2));
+                s.advance(2.2.s());
             });
-            s.wait_for_respawn(hero, secs(5.0));
+            s.wait_for_respawn(hero, 5.s());
 
             s.measure(hero, |s| {
                 s.kill_credited(foe, hero);
-                s.wait_for_damage_on(hero, foe, secs(2.5));
+                s.wait_for_damage_on(hero, foe, 2.5.s());
             })
             .damaged(foe)
             .by(Ab::MUTUALLY_ASSURED_DESTRUCTION)
@@ -517,21 +517,21 @@ fn techies_shard_mad_does_no_damage_until_the_detonation_fuse_runs_out() {
     let (mut s, [tech, axe]) = arena_of([me().shard(), Seat::dire(Hero::AXE).at(ARENA_EAST)]);
     s.hero(tech)
         .cast_on(Ab::MUTUALLY_ASSURED_DESTRUCTION, ARENA_WEST)
-        .until_cast_within(secs(1.5));
+        .until_cast_within(1.5.s());
     let mark = s.checkpoint();
     s.hero(tech)
         .cast(Ab::FOCUSED_DETONATE)
-        .until_cast_within(secs(0.5));
+        .until_cast_within(0.5.s());
     let t0 = s.game_time();
     // 1.5s fuse: zero damage just before 1.5s, 1 blast at 1.5s.
-    s.advance(ms(1450));
+    s.advance(1450.ms());
     s.events_for(tech)
         .since(mark)
         .damaged(axe)
         .by(Ab::MUTUALLY_ASSURED_DESTRUCTION)
         .assert_none();
-    s.wait_for_damage_on(tech, axe, ms(150));
-    assert_duration_approx(s.game_time() - t0, secs(1.5), ms(40), "1.5s M.A.D. fuse");
+    s.wait_for_damage_on(tech, axe, 150.ms());
+    assert_duration_approx(s.game_time() - t0, 1.5.s(), 40.ms(), "1.5s M.A.D. fuse");
     assert_eq!(
         s.events_for(tech)
             .since(mark)
@@ -552,8 +552,8 @@ fn techies_shard_mad_stays_hidden_from_enemies_before_detonation() {
     let site = Vec2::from_ints(8130, 5000);
     s.hero(tech)
         .cast_on(Ab::MUTUALLY_ASSURED_DESTRUCTION, site)
-        .until_cast_within(secs(1.5));
-    s.advance(secs(2.0));
+        .until_cast_within(1.5.s());
+    s.advance(2.s());
     let sees_barrel = |seat: SeatHandle| {
         s.view_of(seat).units().any(|u| {
             u.kind == UnitKind::WardCombat
@@ -595,7 +595,7 @@ fn techies_proximity_mine_bounty_is_15_gold() {
         .cast_on(Ab::PROXIMITY_MINES, arena_east(200))
         .until_cast();
     s.hero(techies).at(arena_east(-1200)).stop();
-    s.advance(secs(1.4));
+    s.advance(1.4.s());
     s.hero(drow).at(arena_east(320)).move_to(arena_east(310));
     let mine = s.wait_spawn(drow, "Dire sees priming mine", |u| {
         u.team == Team::Radiant && u.kind == UnitKind::WardCombat

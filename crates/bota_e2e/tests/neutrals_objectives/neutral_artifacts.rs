@@ -19,8 +19,8 @@ use bota_proto::{
     Vec2,
 };
 use bota_testkit::{
-    ARENA_WEST, Seat, SeatHandle, TestServer, arena_east, assert_fixed_near, dist, dist_units,
-    item, ms, secs,
+    ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, assert_fixed_near, dist,
+    dist_units, item,
 };
 
 use crate::{craft_other_neutral, sf_neutral, sf_neutral_at, sf_neutral_with, try_use_neutral};
@@ -127,16 +127,12 @@ fn artifact01_possessed_mask_does_not_heal_against_tower_ward_or_fortified_targe
     ev.heals().by(mask).assert_none();
 
     // 3. Glyphed (fortified) enemy creep -> 0 Possessed Mask heal.
-    s.wait_until(
-        secs(195.0),
-        "Dire receives first Glyph charge at 3:00",
-        |s| {
-            s.view_of(dire)
-                .glyphs
-                .iter()
-                .any(|g| g.team == Team::Dire && g.charges.is_some_and(|c| c >= 1))
-        },
-    );
+    s.wait_until(195.s(), "Dire receives first Glyph charge at 3:00", |s| {
+        s.view_of(dire)
+            .glyphs
+            .iter()
+            .any(|g| g.team == Team::Dire && g.charges.is_some_and(|c| c >= 1))
+    });
     s.hero(rad).at(ARENA_WEST).stop();
     s.create_creeps(dire, false, arena_east(200));
     let creep = s.require_unit(rad, |u| {
@@ -145,7 +141,7 @@ fn artifact01_possessed_mask_does_not_heal_against_tower_ward_or_fortified_targe
     s.hero(dire).glyph();
     let ev = s.measure(rad, |s| {
         s.hero(rad).attack(creep);
-        s.advance(secs(1.5));
+        s.advance(1.5.s());
     });
     ev.heals().by(mask).assert_none();
 }
@@ -158,17 +154,13 @@ fn artifact02_chipped_vest_returns_its_hero_damage_to_a_hero_attacker() {
     let vest = item("item_chipped_vest");
     let mark = s.checkpoint();
     s.hero(dire).attack(rad);
-    s.wait_until(
-        secs(3.0),
-        "Chipped Vest returns damage to hero attacker",
-        |s| {
-            s.events_for(rad)
-                .since(mark)
-                .damaged(dire)
-                .by_item(vest)
-                .any()
-        },
-    );
+    s.wait_until(3.s(), "Chipped Vest returns damage to hero attacker", |s| {
+        s.events_for(rad)
+            .since(mark)
+            .damaged(dire)
+            .by_item(vest)
+            .any()
+    });
     let pkts = s
         .events_for(rad)
         .since(mark)
@@ -194,7 +186,7 @@ fn artifact02_chipped_vest_returns_its_creep_damage_to_a_creep_attacker() {
     let vest = item("item_chipped_vest");
     let mark = s.checkpoint();
     s.unit(creep).attack(rad);
-    s.wait_until(secs(3.0), "Chipped Vest returns creep damage", |s| {
+    s.wait_until(3.s(), "Chipped Vest returns creep damage", |s| {
         s.events_for(rad)
             .since(mark)
             .damaged(creep)
@@ -236,7 +228,7 @@ fn artifact02_chipped_vest_returns_physical_damage_mitigated_and_blocked_by_barr
         .at(tower_pos + Vec2::from_ints(-300, -300))
         .stop();
     let mark = s.checkpoint();
-    s.wait_until(secs(4.0), "Dire tower attacks Radiant", |s| {
+    s.wait_until(4.s(), "Dire tower attacks Radiant", |s| {
         s.events_for(rad).since(mark).damaged(rad).any()
     });
     s.events_for(rad)
@@ -267,7 +259,7 @@ fn neutral_artifacts_illusions_do_not_inherit_mask_heal_dice_rolls_or_vest_retur
     let illu = s.spawn_manta_illusions(rad)[0];
     let ev = s.measure(rad, |s| {
         s.hero(dire).attack(illu);
-        s.advance(secs(1.5));
+        s.advance(1.5.s());
     });
     ev.damaged(dire).by_item("item_chipped_vest").assert_none();
 }
@@ -296,9 +288,7 @@ fn artifact03_kobold_cup_hastens_allies_within_its_radius_for_its_duration() {
         ms_far0,
         "distant ally unaffected"
     );
-    s.advance(secs(
-        f64::from(value("item_kobold_cup", "buff_duration")) + 0.5,
-    ));
+    s.advance((f64::from(value("item_kobold_cup", "buff_duration")) + 0.5).s());
     assert_eq!(
         s.view(near_ally).move_speed,
         ms_near0,
@@ -356,7 +346,7 @@ fn artifact04_polliwog_charm_heals_the_ally_it_is_aimed_at_over_its_duration() {
     .build();
     let hp0 = s.view(ally).hp;
     s.hero(rad).use_neutral_on(ally).until_cast();
-    s.advance(secs(6.0));
+    s.advance(6.s());
     assert!(
         s.view(ally).hp > hp0 + 60,
         "Polliwog Charm heals ally: {hp0} -> {}",
@@ -390,9 +380,7 @@ fn artifact04_polliwog_charm_walks_into_range_when_target_is_past_cast_range() {
     .passive()
     .build();
     let p0 = s.view(rad).pos;
-    s.hero(rad)
-        .use_neutral_on(ally)
-        .until_cast_within(secs(4.0));
+    s.hero(rad).use_neutral_on(ally).until_cast_within(4.s());
     assert!(
         s.view(rad).pos.x > p0.x + Fixed::from_int(100),
         "walked into cast range"
@@ -486,9 +474,7 @@ fn artifact07_ash_legion_shield_waits_its_cooldown_and_lapses_after_its_duration
     s.hero(rad).use_neutral().until_cast();
     assert!(s.view(rad).neutral_cooldown_remaining() > Duration::ZERO);
     assert!(s.view(rad).move_speed < ms0);
-    s.advance(secs(
-        f64::from(value("item_ash_legion_shield", "duration")) + 0.5,
-    ));
+    s.advance((f64::from(value("item_ash_legion_shield", "duration")) + 0.5).s());
     assert_eq!(
         s.view(rad).move_speed,
         ms0,
@@ -513,7 +499,7 @@ fn artifact09_weighted_dice_sets_its_rolls_and_raises_the_most_a_swing_can_deal(
     .build();
     let mark = s.checkpoint();
     s.hero(rad).attack(dire);
-    s.wait_until(secs(25.0), "20 swings land with Weighted Dice", |s| {
+    s.wait_until(25.s(), "20 swings land with Weighted Dice", |s| {
         s.events_for(rad)
             .since(mark)
             .damaged(dire)
@@ -604,7 +590,7 @@ fn evolved_scales_mind_breaker_silence() {
     let plain = mind_breaker_silence_dur("item_enhancement_fleetfooted", false);
     let evolved = mind_breaker_silence_dur("item_enhancement_evolved", false);
     assert!(
-        evolved > plain + ms(150),
+        evolved > plain + 150.ms(),
         "Evolved lengthens Mind Breaker silence: plain={plain:?}, evolved={evolved:?}"
     );
 }
@@ -614,7 +600,7 @@ fn curio_and_evolved_multiply_mind_breaker_silence() {
     let evolved = mind_breaker_silence_dur("item_enhancement_evolved", false);
     let both = mind_breaker_silence_dur("item_enhancement_evolved", true);
     assert!(
-        both > evolved + ms(250),
+        both > evolved + 250.ms(),
         "Dormant Curio multiplies Evolved Mind Breaker silence: evolved={evolved:?}, both={both:?}"
     );
 }
@@ -639,7 +625,7 @@ fn witchbane_cleanse_deals_no_damage() {
     let (mut s, [rad, dire]) = sf_neutral_at(4, "item_heavy_blade", 180);
     let ev = s.measure(rad, |s| {
         s.hero(rad).use_neutral_on(arena_east(180)).until_cast();
-        s.advance(ms(200));
+        s.advance(200.ms());
     });
     ev.damaged(dire).assert_none();
 }
@@ -651,7 +637,7 @@ fn witchbane_cleanse_leaves_a_debuff_immune_enemys_buffs() {
     s.hero(dire).item("item_black_king_bar").stop();
     s.hero(dire).use_item("item_black_king_bar").until_cast();
     s.hero(rad).use_neutral_on(arena_east(180)).until_cast();
-    s.advance(ms(150));
+    s.advance(150.ms());
     s.expect_effect(dire, EffectId::RUNE_HASTE);
 }
 
@@ -684,7 +670,7 @@ fn brick_flies_and_lands_a_physical_packet_ticks_after_the_cast() {
         .damaged(dire)
         .by_item("item_brick")
         .assert_none();
-    s.wait_until(secs(2.0), "Brick projectile lands physical damage", |s| {
+    s.wait_until(2.s(), "Brick projectile lands physical damage", |s| {
         s.events_for(rad)
             .since(mark)
             .damaged(dire)
@@ -734,7 +720,7 @@ fn brick_drains_magical_then_physical_then_all_damage_barriers() {
     s.hero(dire).use_item_on("item_pavise", dire).until_cast();
     let hp0 = s.view(dire).hp;
     s.hero(rad).use_neutral_on(dire).until_cast();
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert_eq!(
         s.view(dire).hp,
         hp0,
@@ -754,7 +740,7 @@ fn jidi_pollen_bag_leaves_its_victim_one_hit_point() {
     .build();
     let ev = s.measure(rad, |s| {
         s.hero(rad).use_neutral().until_cast();
-        s.advance(secs(4.0));
+        s.advance(4.s());
     });
     ev.damaged(dire)
         .by_item("item_jidi_pollen_bag")
@@ -787,7 +773,7 @@ fn balmhook_mends_the_friendly_unit_a_spell_targets_at_its_curio_rate() {
             .cast_on(AbilityId::PURIFICATION, ally)
             .until_cast();
         let hp_post_cast = s.view(ally).hp;
-        s.advance(secs(5.0));
+        s.advance(5.s());
         s.view(ally).hp - hp_post_cast
     };
     let (plain, curio) = (heal_with_curio(false), heal_with_curio(true));
@@ -808,7 +794,7 @@ fn minotaur_horn_lesser_avatar_lasts_longer_with_dormant_curio() {
     };
     let (plain, curio) = (avatar_dur(false), avatar_dur(true));
     assert!(
-        curio > plain + ms(400),
+        curio > plain + 400.ms(),
         "Minotaur Horn lasts longer with Curio: {plain:?} vs {curio:?}"
     );
 }
@@ -828,9 +814,9 @@ fn book_of_the_dead_summons_two_warriors_and_two_archers_for_sixty_five_seconds(
     assert!(summon_hps(&s).is_empty());
     s.hero(rad).use_neutral().until_cast();
     assert_eq!(summon_hps(&s), vec![1300, 1300, 1600, 1600]);
-    s.advance(secs(60.0));
+    s.advance(60.s());
     assert_eq!(summon_hps(&s).len(), 4, "still alive at 60s");
-    s.advance(secs(7.0));
+    s.advance(7.s());
     assert!(summon_hps(&s).is_empty(), "expired after 65s");
 }
 
@@ -840,7 +826,7 @@ fn demonic_archers_haste_allied_lane_creeps_within_their_aura_without_stacking()
     let creep = s.spawn_demo_melee_creep(rad, Team::Radiant, arena_east(120));
     let base_ms = s.unit_view(creep).move_speed;
     s.hero(rad).use_neutral().until_cast();
-    s.wait_until(secs(2.0), "Archer aura hastes lane creep", |s| {
+    s.wait_until(2.s(), "Archer aura hastes lane creep", |s| {
         s.unit_view(creep).move_speed > base_ms
     });
     let hasted_ms = s.unit_view(creep).move_speed;
@@ -876,7 +862,7 @@ fn curio_scales_helm_of_the_hiveminds_carried_cast_range() {
         .build();
         s.hero(lina)
             .cast_on(AbilityId::LAGUNA_BLADE, dire)
-            .until_cast_within(secs(4.0));
+            .until_cast_within(4.s());
         s.view(lina).pos.distance_squared(s.view(dire).pos)
     };
     let (plain, curio) = (cast_dist(false), cast_dist(true));
@@ -904,7 +890,7 @@ fn prophets_pendulum_lethal_delayed_debt_kills_carrier() {
         s.try_view(rad).is_some(),
         "Pendulum delays lethal damage so carrier survives initially"
     );
-    s.wait_for_death(rad, secs(12.0));
+    s.wait_for_death(rad, 12.s());
 }
 
 #[test]
@@ -919,7 +905,7 @@ fn prophets_pendulum_repayment_ignores_incoming_amp_and_attacker_combo_breaker()
     .seed(1)
     .build();
     s.hero(dire).damage_on(rad, 300, DamageKind::Pure);
-    let ev = s.measure(rad, |s| s.advance(secs(4.5)));
+    let ev = s.measure(rad, |s| s.advance(4.5.s()));
     ev.damaged(rad)
         .by_item("item_prophets_pendulum")
         .assert_any();
@@ -930,7 +916,7 @@ fn prophets_pendulum_stops_repaying_when_the_artifact_is_replaced() {
     let (mut s, [rad, dire]) = sf_neutral_at(3, "item_prophets_pendulum", 1500);
     s.hero(dire).damage_on(rad, 300, DamageKind::Pure);
     craft_other_neutral(&mut s, rad, 3000, 14, "item_prophets_pendulum");
-    let ev = s.measure(rad, |s| s.advance(secs(4.5)));
+    let ev = s.measure(rad, |s| s.advance(4.5.s()));
     ev.damaged(rad)
         .by_item("item_prophets_pendulum")
         .assert_none();
@@ -968,7 +954,7 @@ fn flicker_blinks_in_place_within_three_seconds_of_player_damage() {
         "Flicker blinks in place within 3s of player damage"
     );
 
-    s.advance(secs(3.3));
+    s.advance(3.3.s());
     s.hero(rad).refresh_hero(true, true);
     let p_calm = s.view(rad).pos;
     s.hero(rad).use_neutral().until_cast();
@@ -999,7 +985,7 @@ fn gunpowder_gauntlets_splash_carries_part_of_the_attack_it_rides() {
         let mark = s.checkpoint();
         s.hero(rad).attack(d1);
         s.wait_until(
-            secs(3.0),
+            3.s(),
             "Gunpowder Gauntlets splashes onto nearby enemy",
             |s| {
                 s.events_for(rad)
@@ -1050,7 +1036,7 @@ fn mana_draught_restores_a_share_of_the_casters_mana_not_the_recipients() {
         .build();
         let m0 = s.view(ally).mana;
         s.hero(rad).use_neutral_on(ally).until_cast();
-        s.advance(secs(6.5));
+        s.advance(6.5.s());
         s.view(ally).mana - m0
     };
     let (low, high) = (gain_on_ally(0), gain_on_ally(4));
@@ -1078,7 +1064,7 @@ fn mana_draught_is_lost_to_an_enemy_heros_spell_or_attack() {
     s.hero(rad).use_neutral().until_cast();
     s.hero(dire).cast(AbilityId::RAZE_NEAR).until_cast();
     let m_after_spell = s.view(rad).mana;
-    s.advance(secs(3.0));
+    s.advance(3.s());
     assert!(
         s.view(rad).mana <= m_after_spell + 8,
         "enemy spell canceled Mana Draught: {m_after_spell} -> {}",
@@ -1093,7 +1079,7 @@ fn mana_draught_is_lost_to_an_enemy_heros_spell_or_attack() {
     s.hero(rad).use_neutral().until_cast();
     s.hero(dire).attack(rad).until_hit().stop();
     let m_after_atk = s.view(rad).mana;
-    s.advance(secs(3.0));
+    s.advance(3.s());
     assert!(
         s.view(rad).mana <= m_after_atk + 8,
         "enemy attack canceled Mana Draught: {m_after_atk} -> {}",
@@ -1125,7 +1111,7 @@ fn seeds_of_serenity_heal_by_the_casters_regeneration_when_cast() {
                 .drop_item("item_heart", drop_at)
                 .drop_item("item_heart", drop_at);
         }
-        s.advance(secs(4.0));
+        s.advance(4.s());
         s.view(ally).hp - hp0
     };
     let (plain, snap) = (ally_gain(false), ally_gain(true));
@@ -1142,7 +1128,7 @@ fn rattlecage_fires_reflected_physical_bolts_at_heroes_first_slowing_attacks() {
     let mark = s.checkpoint();
     s.hero(dire).damage_on(rad, 230, DamageKind::Pure);
     s.wait_until(
-        secs(2.0),
+        2.s(),
         "Rattlecage reflected physical bolt hits enemy hero",
         |s| {
             s.events_for(rad)
@@ -1185,7 +1171,7 @@ fn spellslinger_restores_its_exact_share_of_a_cheap_and_a_dear_spell() {
             s.hero(lina).cast_on(ability, dire).until_cast();
         }
         let m_after = s.view(lina).mana;
-        s.advance(secs(8.0));
+        s.advance(8.s());
         s.view(lina).mana - m_after
     };
     let cheap = restored(AbilityId::DRAGON_SLAVE, true) - restored(AbilityId::DRAGON_SLAVE, false);
@@ -1237,7 +1223,7 @@ fn vile_phial_poison_beats_on_the_tick_its_debuff_expires() {
         s.hero(rad).attack(dire);
         s.wait_effect(dire, EffectId::VILE_PHIAL_POISON);
         s.hero(rad).stop();
-        s.advance(secs(8.0));
+        s.advance(8.s());
     });
     assert_eq!(
         ev.damaged(dire).by_item("item_vile_phial").count() as i32,
@@ -1255,7 +1241,7 @@ fn fallen_sky_strikes_a_unit_whose_hull_reaches_into_its_impact() {
     let mark = s.checkpoint();
     s.hero(rad).use_neutral_on(aim).until_cast();
     s.wait_until(
-        secs(2.5),
+        2.5.s(),
         "Fallen Sky strikes unit whose hull reaches impact",
         |s| {
             s.events_for(rad)
@@ -1274,7 +1260,7 @@ fn fallen_sky_landing_relocates_through_the_movement_system() {
     let aim = arena_east(200);
     let ev = s.measure(rad, |s| {
         s.hero(rad).use_neutral_on(aim).until_cast();
-        s.advance(secs(1.5));
+        s.advance(1.5.s());
     });
     assert!(
         ev.all().any(|e| matches!(e.kind, EventKind::PositionDiscontinuity { entity, .. } if entity == rad_id)),
@@ -1298,20 +1284,20 @@ fn stormcrafter_stays_quiet_while_its_carrier_is_out_of_the_world() {
         .build();
         let sc = item("item_stormcrafter");
         let init_mark = s.checkpoint();
-        s.wait_until(secs(7.0), "initial Stormcrafter zap", |s| {
+        s.wait_until(7.s(), "initial Stormcrafter zap", |s| {
             s.events_for(od)
                 .since(init_mark)
                 .damaged(dire)
                 .by_item(sc)
                 .any()
         });
-        s.advance(secs(4.5));
+        s.advance(4.5.s());
         if banish {
             s.hero(od)
                 .cast_on(AbilityId::ASTRAL_IMPRISONMENT, od)
                 .until_cast();
         }
-        s.measure(od, |s| s.advance(secs(3.5)))
+        s.measure(od, |s| s.advance(3.5.s()))
             .damaged(dire)
             .by_item(sc)
             .count()
@@ -1391,9 +1377,7 @@ fn crossbow_slow_fades_before_the_restoration_debuff_expires() {
         .until_effect(dire, EffectId::CRIPPLING_CROSSBOW);
     let initial_ms = s.view(dire).move_speed;
     assert!(initial_ms < base_ms, "Crossbow initially slows Dire");
-    s.advance(secs(
-        f64::from(value("item_crippling_crossbow", "duration")) / 2.0,
-    ));
+    s.advance((f64::from(value("item_crippling_crossbow", "duration")) / 2.0).s());
     let halfway_ms = s.view(dire).move_speed;
     assert!(
         initial_ms < halfway_ms && halfway_ms < base_ms,
@@ -1418,12 +1402,12 @@ fn conjurers_catalyst_does_not_pool_spell_damage_across_enemies() {
         s.hero(zeus)
             .cast_on(AbilityId::LIGHTNING_BOLT, axe)
             .until_hit();
-        s.advance(ms(600));
+        s.advance(600.ms());
         s.hero(zeus).refresh_hero(true, true);
         s.hero(zeus)
             .cast_on(AbilityId::LIGHTNING_BOLT, sven)
             .until_hit();
-        s.advance(ms(600));
+        s.advance(600.ms());
     });
     let bolts = ev
         .damaged_any()
@@ -1454,7 +1438,7 @@ fn conjurers_catalyst_uses_creep_tier_damage_on_lane_creep_overload() {
         .expect("Dire melee creep");
     let ev = s.measure(axe, |s| {
         s.hero(lina).use_item_on(ItemId::DAGON, melee).until_cast();
-        s.advance(ms(400));
+        s.advance(400.ms());
     });
     let dmg = ev.damaged(axe).by_item("item_conjurers_catalyst").total();
     assert!(
@@ -1484,7 +1468,7 @@ fn foragers_kit_grants_no_gold_or_cooldown_without_nearby_tree() {
     s.hero(lina).at(open).stop();
     let gold0 = s.player(lina).gold();
     let _ = try_use_neutral(&mut s, lina, Target::None);
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert_eq!(s.player(lina).gold() - gold0, 0);
     assert_eq!(s.view(lina).item_cooldown(kit), Duration::ZERO);
 }
@@ -1512,7 +1496,7 @@ fn red_ledger_lists_two_enemies_and_auto_renews_when_exhausted() {
         if use_ledger {
             s.hero(seats[0]).use_neutral().until_cast();
         } else {
-            s.advance(ms(200));
+            s.advance(200.ms());
         }
         (s, seats)
     };
@@ -1614,7 +1598,7 @@ fn helm_of_the_hivemind_counts_spirit_bear_copy() {
             && u.owner == Some(SlotId(0))
             && u.neutral.is_some_and(|n| n.artifact == helm)
     });
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
     assert_eq!(s.view(ld).max_hp, (hp_one * 84 * 2 + 92) / (92 * 2));
 }
 
@@ -1731,7 +1715,7 @@ fn serrated_shiv_procs_with_true_strike_through_tinker_laser_blind() {
             attack_speed: 500,
             ..ModifierSpec::NOMINAL
         },
-        secs(50.0),
+        50.s(),
     );
     let ev = s.measure(axe, |s| {
         for _ in 0..6 {
@@ -1740,7 +1724,7 @@ fn serrated_shiv_procs_with_true_strike_through_tinker_laser_blind() {
                 .cast_on(AbilityId::LASER, axe)
                 .until_cast();
             s.hero(axe).attack(tinker);
-            s.advance(secs(2.2));
+            s.advance(2.2.s());
             s.hero(axe).stop().refresh();
         }
     });
@@ -1793,7 +1777,7 @@ fn vile_phial_four_hits_from_two_allies_trigger_poison_on_the_shared_target() {
         for attacker in [sven, luna, sven, luna] {
             s.hero(attacker).attack(axe).until_hit().stop();
         }
-        s.advance(secs(1.1));
+        s.advance(1.1.s());
     });
     ev.damaged(axe)
         .by_item("item_vile_phial")
@@ -1819,7 +1803,7 @@ fn vile_phial_first_attack_projects_the_timed_counter_to_the_victim() {
         .copied()
         .expect("Toxic Tincture counter visible");
     assert_eq!(counter.stacks, Some(1));
-    assert_eq!(s.view(axe).effect_duration(counter.id), Some(secs(10.0)));
+    assert_eq!(s.view(axe).effect_duration(counter.id), Some(10.s()));
 }
 
 #[test]
@@ -1867,7 +1851,7 @@ fn polliwog_charm_grants_water_movespeed_inside_slardar_puddle() {
         .cast(AbilityId::SLITHEREEN_CRUSH)
         .until_cast();
     s.wait_until(
-        secs(2.0),
+        2.s(),
         "Polliwog Charm water MS inside Slardar puddle",
         |s| s.view(axe).move_speed > dry_ms,
     );
@@ -1927,7 +1911,7 @@ fn rattlecage_does_not_fire_at_invisible_enemies() {
     s.hero(lina)
         .cast_on(AbilityId::LAGUNA_BLADE, axe)
         .until_cast();
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert_eq!(s.view(pudge).hp, hp0);
 }
 
@@ -1942,7 +1926,7 @@ fn foragers_kit_places_a_food_reward_in_an_empty_inventory_slot() {
     s.hero(lina).equip_neutral(1, kit, None, false);
     assert_eq!(s.view(lina).neutral.map(|n| n.artifact), Some(kit));
     let gold0 = s.player(lina).gold();
-    s.wait_until(secs(3.0), "Forager's Kit forages beside tree", |s| {
+    s.wait_until(3.s(), "Forager's Kit forages beside tree", |s| {
         has_forager_food(s, lina) || s.player(lina).gold() > gold0 + 25
     });
     if !has_forager_food(&s, lina) {
@@ -1953,7 +1937,7 @@ fn foragers_kit_places_a_food_reward_in_an_empty_inventory_slot() {
                     .build();
             s2.plant_tree(l2, arena_east(85));
             s2.hero(l2).equip_neutral(1, kit, None, false);
-            s2.advance(secs(2.5));
+            s2.advance(2.5.s());
             has_forager_food(&s2, l2)
         });
         assert!(
@@ -2028,7 +2012,7 @@ fn stonefeather_satchel_scales_greater_bash_knockback_distance() {
         s.hero(sb)
             .cast_on(AbilityId::NETHER_STRIKE, axe)
             .until_cast();
-        s.advance(secs(1.5));
+        s.advance(1.5.s());
         dist_units(start, s.view(axe).pos)
     };
     let (feathers, rocks) = (measure(false), measure(true));
@@ -2084,7 +2068,7 @@ fn jidi_pollen_bag_radius_ignores_aoe_bonuses() {
     .seed(0)
     .build();
     s.hero(r).use_neutral().until_cast();
-    s.advance(ms(200));
+    s.advance(200.ms());
     s.expect_no_effect(d, EffectId::JIDI_POLLEN_BAG);
 }
 
@@ -2128,7 +2112,7 @@ fn item_demonicon_summons_lack_mana_break_last_will_and_purge() {
     s.unit(archer)
         .cast_on(NECRONOMICON_ARCHER_PURGE, lion)
         .until_cast();
-    s.wait_until(secs(2.0), "Archer Purge slows Lion", |s| {
+    s.wait_until(2.s(), "Archer Purge slows Lion", |s| {
         s.view(lion).move_speed < ms0
     });
 
@@ -2140,7 +2124,7 @@ fn item_demonicon_summons_lack_mana_break_last_will_and_purge() {
         s.hero(lion)
             .use_item_on(ItemId::DAGON_5, warrior)
             .until_death_of(warrior);
-        s.advance(ms(100));
+        s.advance(100.ms());
     });
     let lw_dmg = ev.damaged(lion).kind(DamageKind::Magical).total();
     assert!(
@@ -2195,7 +2179,7 @@ fn mana_draught_does_not_overwrite_active_clarity_buff() {
         .use_item_on("item_clarity", lina)
         .until_effect(lina, EffectId::CLARITY);
     s.hero(lina).use_neutral().until_cast();
-    s.advance(secs(7.0));
+    s.advance(7.s());
     s.expect_effect(lina, EffectId::CLARITY);
 }
 
@@ -2217,7 +2201,7 @@ fn defiant_shell_counterattack_misses_windrun_evasion() {
         .until_effect(wr, EffectId::WINDRUN);
     let wr_hp0 = s.view(wr).hp;
     s.hero(wr).attack(axe).until_hit();
-    s.advance(ms(200));
+    s.advance(200.ms());
     assert_eq!(
         s.view(wr).hp,
         wr_hp0,
@@ -2355,7 +2339,7 @@ fn stormcrafter_bottled_lightning_emits_stormcrafter_item_proc() {
     .seed(7)
     .build();
     let m0 = s.checkpoint();
-    s.wait_until(secs(7.0), "Stormcrafter emits ItemProc", |s| {
+    s.wait_until(7.s(), "Stormcrafter emits ItemProc", |s| {
         s.events_for(axe).since(m0).item_procs().item(sc).any()
     });
 }
@@ -2406,18 +2390,16 @@ fn ceremonial_robe_aura_reduces_magic_resistance_on_enemy_creeps() {
     .build();
     let creep = s.spawn_demo_melee_creep(lina, Team::Dire, s.view(lina).pos);
     s.hero(lina).at(Vec2::from_ints(9500, 5000)).stop();
-    s.wait_until(secs(2.0), "Ceremonial Robe aura fades out of range", |s| {
+    s.wait_until(2.s(), "Ceremonial Robe aura fades out of range", |s| {
         !s.unit_view(creep)
             .has_effect_from(Inflictor::Item(item("item_ceremonial_robe")))
     });
     let mr_without = s.unit_view(creep).magic_resist;
     let creep_pos = s.unit_view(creep).pos;
     s.hero(lina).at(creep_pos).stop();
-    s.wait_until(
-        secs(2.0),
-        "Ceremonial Robe aura reduces enemy creep MR",
-        |s| s.unit_view(creep).magic_resist < mr_without,
-    );
+    s.wait_until(2.s(), "Ceremonial Robe aura reduces enemy creep MR", |s| {
+        s.unit_view(creep).magic_resist < mr_without
+    });
     let mr_with = s.unit_view(creep).magic_resist;
     assert!(
         mr_without - mr_with > Fixed::from_ratio(5, 100),
@@ -2459,7 +2441,7 @@ fn conjurers_catalyst_triggers_multiple_times_and_does_not_damage_overheated_tar
         s.hero(lina)
             .cast_on(AbilityId::LAGUNA_BLADE, axe)
             .until_damage_on(sven);
-        s.advance(secs(0.5));
+        s.advance(0.5.s());
     });
     ev.damaged(axe)
         .by_item("item_conjurers_catalyst")
@@ -2553,7 +2535,7 @@ fn imp_claw_does_not_spend_cooldown_when_higher_crit_procs() {
     .immortal_heroes(true)
     .build();
     s.hero(pa).attack(axe);
-    s.wait_for_effect(pa, EffectId::MARK_OF_DEATH, secs(20.0));
+    s.wait_for_effect(pa, EffectId::MARK_OF_DEATH, 20.s());
     s.hero(pa)
         .stop()
         .equip_neutral(2, item("item_imp_claw"), None, false);
@@ -2575,18 +2557,14 @@ fn possessed_mask_heals_when_attack_is_absorbed_by_barrier() {
     s.hero(axe).use_item_on("item_pavise", axe).until_cast();
     let mark = s.checkpoint();
     s.hero(sven).attack(axe);
-    s.wait_until(
-        secs(3.0),
-        "Possessed Mask heals through Pavise barrier",
-        |s| {
-            s.events_for(sven)
-                .since(mark)
-                .heals()
-                .by(item("item_possessed_mask"))
-                .total()
-                > 0
-        },
-    );
+    s.wait_until(3.s(), "Possessed Mask heals through Pavise barrier", |s| {
+        s.events_for(sven)
+            .since(mark)
+            .heals()
+            .by(item("item_possessed_mask"))
+            .total()
+            > 0
+    });
 }
 
 #[test]
@@ -2656,7 +2634,7 @@ fn jidi_pollen_bag_hp_loss_does_not_disable_blink_dagger() {
     .passive()
     .build();
     s.hero(axe).use_neutral().until_cast();
-    s.advance(secs(1.4));
+    s.advance(1.4.s());
     assert_eq!(
         s.view(sven).item_cooldown(ItemId::BLINK_DAGGER),
         Duration::ZERO
@@ -2687,11 +2665,9 @@ fn vile_phial_illusions_apply_toxic_tincture() {
         s.unit(illu).attack(axe);
     }
     let vp_id = item("item_vile_phial");
-    s.wait_until(
-        secs(4.0),
-        "Vile Phial illusions apply Toxic Tincture",
-        |s| s.view(axe).has_effect_from(Inflictor::Item(vp_id)),
-    );
+    s.wait_until(4.s(), "Vile Phial illusions apply Toxic Tincture", |s| {
+        s.view(axe).has_effect_from(Inflictor::Item(vp_id))
+    });
     assert!(s.view(axe).hp < s.view(axe).max_hp);
 }
 
@@ -2727,7 +2703,7 @@ fn specialists_array_does_not_proc_during_flak_cannon() {
             s.hero(gyro).cast(AbilityId::FLAK_CANNON).until_cast();
             let vm = s.checkpoint();
             s.hero(gyro).attack(axe);
-            s.wait_until(secs(5.0), "5 Flak Cannon attacks land on Axe", |s| {
+            s.wait_until(5.s(), "5 Flak Cannon attacks land on Axe", |s| {
                 s.events_for(gyro)
                     .since(vm)
                     .damaged(axe)
@@ -2737,7 +2713,7 @@ fn specialists_array_does_not_proc_during_flak_cannon() {
                     >= 5
             });
             s.hero(gyro).stop();
-            s.advance(secs(0.35));
+            s.advance(0.35.s());
         }
     });
     let axe_hits = log
@@ -2775,7 +2751,7 @@ fn stormcrafter_does_not_zap_invisible_enemy() {
     s.hero(bh).at(RIVER + Vec2::from_ints(300, 0)).stop();
     s.hero(axe).stop();
     s.expect_status(bh, StatusFlags::INVISIBLE);
-    s.measure(bh, |s| s.advance(secs(7.0)))
+    s.measure(bh, |s| s.advance(7.s()))
         .damaged(bh)
         .by_item("item_stormcrafter")
         .assert_none();
@@ -2836,11 +2812,9 @@ fn seeds_of_serenity_grants_25pct_caster_hp_regen_aura() {
     let ally_regen0 = s.view(lion).hp_regen;
     let ally_pos = s.view(lion).pos;
     s.hero(axe).use_neutral_on(ally_pos).until_cast();
-    s.wait_until(
-        secs(1.0),
-        "Seeds of Serenity regen aura applies to ally",
-        |s| s.view(lion).hp_regen > ally_regen0,
-    );
+    s.wait_until(1.s(), "Seeds of Serenity regen aura applies to ally", |s| {
+        s.view(lion).hp_regen > ally_regen0
+    });
     assert!(s.view(lion).hp_regen - ally_regen0 >= Fixed::from_int(14));
 }
 

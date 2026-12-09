@@ -8,8 +8,8 @@ use bota_proto::{
     Team, UnitKind, Vec2, WorldView, decode_payload, encode_frame_to_vec,
 };
 use bota_testkit::{
-    ARENA_WEST, Checkpoint, Seat, SeatHandle, TestServer, UnitHandle, arena_east, arena_offset,
-    assert_duration_approx, ms, secs,
+    ARENA_WEST, Checkpoint, DurationExt, Seat, SeatHandle, TestServer, UnitHandle, arena_east,
+    arena_offset, assert_duration_approx,
 };
 
 fn sf_duel(lvl: u8, skills: &[(Ab, u8)], foe: HeroId, dx: i32) -> (TestServer, [SeatHandle; 2]) {
@@ -26,7 +26,7 @@ fn sf_duel(lvl: u8, skills: &[(Ab, u8)], foe: HeroId, dx: i32) -> (TestServer, [
 
 fn spawn_raze_creep(s: &mut TestServer, sf: SeatHandle, pos: Vec2, tanky: bool) -> UnitHandle {
     let c = s.spawn_demo_melee_creep(sf, Team::Dire, pos);
-    s.unit(c).root_self(secs(30.0)).disarm_self(secs(30.0));
+    s.unit(c).root_self(30.s()).disarm_self(30.s());
     if tanky {
         s.hero(sf).apply_modifier(
             c,
@@ -34,7 +34,7 @@ fn spawn_raze_creep(s: &mut TestServer, sf: SeatHandle, pos: Vec2, tanky: bool) 
                 max_hp: 40_000,
                 ..ModifierSpec::NOMINAL
             },
-            secs(30.0),
+            30.s(),
         );
     }
     c
@@ -124,13 +124,13 @@ fn necromastery_gathers_own_kills_caps_at_twenty_and_scales_with_level() {
     s.wait_death(foe);
     assert_eq!(souls_of(&s, sf), 0);
     respawn_at(&mut s, foe, arena_east(500));
-    s.hero(foe).disarm_self(secs(30.0));
+    s.hero(foe).disarm_self(30.s());
 
     s.hero(sf).destroy(foe);
     s.wait_death(foe);
     assert_eq!(souls_of(&s, sf), 4, "hero kill awards 4 souls");
     respawn_at(&mut s, foe, arena_east(500));
-    s.hero(foe).disarm_self(secs(30.0));
+    s.hero(foe).disarm_self(30.s());
 
     give_souls(&mut s, sf, foe, 16);
     assert_eq!(souls_of(&s, sf), 20);
@@ -144,8 +144,8 @@ fn necromastery_gathers_own_kills_caps_at_twenty_and_scales_with_level() {
     for (lvl, added) in [(6u8, 36i32), (12, 52), (18, 68), (24, 84), (30, 100)] {
         s.hero(sf).level(lvl);
         s_bare.hero(bare).level(lvl);
-        s.advance(ms(50));
-        s_bare.advance(ms(50));
+        s.advance(50.ms());
+        s_bare.advance(50.ms());
         assert_eq!(
             s.view(sf).attack_damage_min - s_bare.view(bare).attack_damage_min,
             added,
@@ -161,7 +161,7 @@ fn necromastery_respects_break_and_loses_thirty_percent_on_death() {
     let dmg_before = s.view(sf).attack_damage_min;
 
     // Break keeps existing soul damage working, but blocks gathering new souls.
-    s.hero(sf).break_passives(secs(5.0));
+    s.hero(sf).break_passives(5.s());
     s.expect_status(sf, StatusFlags::BROKEN);
     assert_eq!(s.view(sf).attack_damage_min, dmg_before);
     let c = s.spawn_demo_melee_creep(sf, Team::Dire, arena_east(250));
@@ -198,7 +198,7 @@ fn raze_hits_exact_reach_projects_cast_view_and_pays_at_end_of_cast_point() {
     let (stood, mana0) = (s.view(sf).pos, s.view(sf).mana);
     let mark = s.checkpoint();
     s.hero(sf).cast(Ab::RAZE_NEAR);
-    s.advance(ms(150));
+    s.advance(150.ms());
 
     assert!(matches!(
         s.view(sf).cast,
@@ -209,7 +209,7 @@ fn raze_hits_exact_reach_projects_cast_view_and_pays_at_end_of_cast_point() {
     assert!(enemy_sf.statuses.bits & StatusFlags::CASTING != 0);
     assert_eq!(s.view(sf).mana, mana0);
 
-    s.wait_until(secs(1.0), "Raze Near lands", |s| {
+    s.wait_until(1.s(), "Raze Near lands", |s| {
         !raze_burns_on(s, sf, mark, near.id()).is_empty()
     });
     assert_eq!(raze_burns_on(&s, sf, mark, near.id()), vec![89]);
@@ -217,7 +217,7 @@ fn raze_hits_exact_reach_projects_cast_view_and_pays_at_end_of_cast_point() {
     assert!(raze_burns_on(&s, sf, mark, behind.id()).is_empty());
     assert_eq!(s.view(sf).pos, stood);
     assert!(mana0 - s.view(sf).mana >= 73);
-    assert!(s.view(sf).ability_cooldown_remaining(Ab::RAZE_NEAR) >= secs(8.6));
+    assert!(s.view(sf).ability_cooldown_remaining(Ab::RAZE_NEAR) >= 8.6.s());
 }
 
 #[test]
@@ -227,7 +227,7 @@ fn raze_cast_point_cancelled_by_stop_hold_and_stun() {
         let mana0 = s.view(sf).mana;
         let mark = s.checkpoint();
         s.hero(sf).cast(Ab::RAZE_NEAR);
-        s.advance(ms(150));
+        s.advance(150.ms());
         match cancel_mode {
             "stop" => {
                 s.hero(sf).stop();
@@ -242,15 +242,15 @@ fn raze_cast_point_cancelled_by_stop_hold_and_stun() {
                     .order(Order::Move {
                         target: Target::Pos(arena_offset(0, 400)),
                     })
-                    .stun_self(secs(1.0));
+                    .stun_self(1.s());
             }
             _ => unreachable!(),
         }
-        s.advance(secs(0.7));
+        s.advance(0.7.s());
         assert!(raze_burns_on(&s, sf, mark, s.entity_of(sf, foe).unwrap()).is_empty());
         assert!(s.view(sf).ability_ready(Ab::RAZE_NEAR) && s.view(sf).mana >= mana0);
         if cancel_mode == "stun" {
-            s.advance(secs(1.0));
+            s.advance(1.s());
             assert!(s.view(sf).pos.y > ARENA_WEST.y + Fixed::from_int(30));
         }
     }
@@ -262,9 +262,9 @@ fn raze_cast_point_allows_followup_move_and_queues_all_three_razes() {
     let (mut s, [sf, foe]) = sf_duel(1, &[(Ab::RAZE_NEAR, 1)], HeroId::PUDGE, 200);
     let mark = s.checkpoint();
     s.hero(sf).cast(Ab::RAZE_NEAR);
-    s.advance(ms(150));
+    s.advance(150.ms());
     s.hero(sf).move_to(arena_offset(0, 400));
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert!(!raze_burns_on(&s, sf, mark, s.entity_of(sf, foe).unwrap()).is_empty());
     assert!(s.view(sf).pos.y > ARENA_WEST.y + Fixed::from_int(30));
 
@@ -276,7 +276,7 @@ fn raze_cast_point_allows_followup_move_and_queues_all_three_razes() {
             s.hero(sf3).cast(Ab::RAZE_NEAR);
             s.hero(sf3).cast(Ab::RAZE_MID);
             s.hero(sf3).cast(Ab::RAZE_FAR);
-            s.advance(secs(2.5));
+            s.advance(2.5.s());
         })
         .all()
         .filter_map(|e| match e.kind {
@@ -300,7 +300,7 @@ fn raze_scales_damage_by_two_per_soul() {
         let creep = spawn_raze_creep(&mut s, sf, arena_east(450), false);
         let mark = s.checkpoint();
         s.hero(sf).cast(Ab::RAZE_MID).until_cast();
-        s.advance(ms(50));
+        s.advance(50.ms());
         assert_eq!(raze_burns_on(&s, sf, mark, creep.id()), vec![expected]);
     }
 }
@@ -335,7 +335,7 @@ fn raze_ignores_towers_and_wards_while_damaging_creeps() {
     let creep_hp0 = s.unit_view(creep).hp;
 
     s.hero(sf).cast(Ab::RAZE_MID).until_cast();
-    s.advance(ms(50));
+    s.advance(50.ms());
     assert!(s.unit_view(creep).hp < creep_hp0);
     assert_eq!(s.unit_view(tower).hp, tower_hp0);
     assert_eq!(s.unit_view(ward).hp, ward_hp0);
@@ -363,7 +363,7 @@ fn raze_and_blood_grenade_hit_invisible_enemies_in_fog() {
 
     let hp0 = s.view(nyx).hp;
     s.hero(sf).cast(Ab::RAZE_MID).until_cast();
-    s.advance(ms(50));
+    s.advance(50.ms());
     assert!(s.view(nyx).hp < hp0, "Raze hits unseen enemies in AoE");
     assert!(
         s.spectator()
@@ -378,7 +378,7 @@ fn raze_and_blood_grenade_hit_invisible_enemies_in_fog() {
     s.hero(sf)
         .use_item_on(ItemId::BLOOD_GRENADE, arena_east(450))
         .until_cast();
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert!(s.view(nyx).hp < hp1);
 }
 
@@ -401,15 +401,15 @@ fn presence_reduces_armor_from_fog_and_respects_break() {
     s.hero(sf)
         .use_item_on(ItemId::SHADOW_AMULET, sf)
         .until_cast();
-    s.advance(secs(1.6));
+    s.advance(1.6.s());
     s.hero(sd).at(arena_east(400));
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
     assert!(!s.can_see(sd, sf));
     assert_eq!(s.view(sd).armor, base_armor - Fixed::from_ratio(5, 2));
 
-    s.hero(sf).break_passives(secs(5.0));
+    s.hero(sf).break_passives(5.s());
     s.expect_status(sf, StatusFlags::BROKEN);
-    s.advance(secs(0.7));
+    s.advance(0.7.s());
     assert_eq!(s.view(sd).armor, base_armor, "Break suppresses Presence");
 }
 
@@ -428,7 +428,7 @@ fn presence_stronger_aura_wins_and_amplifies_physical_attacks() {
     .passive()
     .build();
     let creep = spawn_raze_creep(&mut s, sf_strong, arena_east(300), false);
-    s.advance(secs(0.5));
+    s.advance(0.5.s());
     // Melee creep 2 base armor - 7 from rank-4 Presence = -5 (not -9.5).
     assert_eq!(s.unit_view(creep).armor, Fixed::from_int(-5));
 
@@ -445,7 +445,7 @@ fn presence_stronger_aura_wins_and_amplifies_physical_attacks() {
         ])
         .build();
         let c = spawn_raze_creep(&mut sp, sfp, arena_east(300), false);
-        sp.advance(ms(150));
+        sp.advance(150.ms());
         sp.measure(sfp, |s| {
             s.hero(sfp).attack(c).until_hit();
         })
@@ -478,7 +478,7 @@ fn requiem_lines_point_blank_fear_no_mr_tear_and_zero_souls() {
     let foe_mr0 = s.view(foe).magic_resist;
     let mark = s.checkpoint();
     s.hero(sf).cast(Ab::REQUIEM);
-    s.advance(secs(1.0));
+    s.advance(1.s());
     let count_lines = |s: &TestServer| {
         s.spectator()
             .current()
@@ -489,11 +489,9 @@ fn requiem_lines_point_blank_fear_no_mr_tear_and_zero_souls() {
             .count()
     };
     assert_eq!(count_lines(&s), 0, "still in 1.67s cast point");
-    s.wait_until(secs(1.2), "Requiem launches 5 lines", |s| {
-        count_lines(s) == 5
-    });
+    s.wait_until(1.2.s(), "Requiem launches 5 lines", |s| count_lines(s) == 5);
     assert_eq!(souls_of(&s, sf), 5, "casting Requiem keeps all souls");
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
     s.expect_status(foe, StatusFlags::FEARED);
     assert_eq!(
         s.view(foe).magic_resist,
@@ -515,7 +513,7 @@ fn requiem_lines_point_blank_fear_no_mr_tear_and_zero_souls() {
     let (mut s0, [sf0, foe0]) = sf_duel(6, &[(Ab::REQUIEM, 1)], HeroId::PUDGE, 100);
     let hp0 = s0.view(foe0).hp;
     s0.hero(sf0).cast(Ab::REQUIEM).until_cast();
-    s0.advance(secs(0.5));
+    s0.advance(0.5.s());
     assert_eq!(s0.view(foe0).hp, hp0);
     s0.expect_cooldown(sf0, Ab::REQUIEM);
 }
@@ -527,13 +525,13 @@ fn requiem_on_death_releases_half_kept_souls_without_fear_when_learned() {
     sd.hero(foed).at(arena_east(2000));
     sd.hero(sfd).cast(Ab::REQUIEM).until_cast();
     sd.expect_cooldown(sfd, Ab::REQUIEM);
-    sd.advance(secs(1.8));
+    sd.advance(1.8.s());
     sd.hero(foed).at(arena_east(40)).refresh();
     let death_hits = sd
         .measure(foed, |s| {
             s.hero(sfd).suicide();
             s.wait_death(sfd);
-            s.advance(secs(0.3));
+            s.advance(0.3.s());
         })
         .damaged(foed)
         .by_ability(Ab::REQUIEM)
@@ -548,7 +546,7 @@ fn requiem_on_death_releases_half_kept_souls_without_fear_when_learned() {
     let mark_u = su.checkpoint();
     su.hero(sfu).suicide();
     su.wait_death(sfu);
-    su.advance(secs(0.3));
+    su.advance(0.3.s());
     su.expect_no_damage(foeu, mark_u, foeu);
 }
 
@@ -578,11 +576,11 @@ fn scepter_requiem_speed_cooldown_return_damage_and_heal() {
                 s.hero(sf).cast(Ab::REQUIEM).until_cast();
                 assert_duration_approx(
                     s.view(sf).ability_cooldown_remaining(Ab::REQUIEM),
-                    secs(90.0),
-                    secs(1.0),
+                    90.s(),
+                    1.s(),
                     "Scepter L1 Requiem CD must be 90s",
                 );
-                s.advance(secs(3.5));
+                s.advance(3.5.s());
             })
             .damaged(foe)
             .by_ability(Ab::REQUIEM)
@@ -598,14 +596,11 @@ fn scepter_requiem_speed_cooldown_return_damage_and_heal() {
             s.hero(sf).scepter();
         }
         give_souls(&mut s, sf, foe, 4);
-        s.hero(foe)
-            .at(arena_east(700))
-            .root_self(secs(10.0))
-            .refresh();
+        s.hero(foe).at(arena_east(700)).root_self(10.s()).refresh();
         let mark = s.checkpoint();
         s.hero(sf).cast(Ab::REQUIEM).until_cast();
         let cast_t = s.game_time();
-        s.wait_until(secs(2.0), "Requiem hits foe at 700u", |s| {
+        s.wait_until(2.s(), "Requiem hits foe at 700u", |s| {
             s.ability_damage_since(sf, mark, Ab::REQUIEM, foe) > 0
         });
         s.game_time().saturating_sub(cast_t)
@@ -639,7 +634,7 @@ fn scepter_requiem_crowded_damage_trace_is_deterministic() {
         }
         s.measure(sf, |s| {
             s.hero(sf).cast(Ab::REQUIEM).until_cast();
-            s.advance(secs(3.5));
+            s.advance(3.5.s());
         })
         .all()
         .filter_map(|e| match e.kind {
@@ -672,22 +667,22 @@ fn shard_shadowraze_reduces_cd_for_real_heroes_only_and_applies_stacking_slow_wi
     .build();
     for illu in s.spawn_manta_illusions(foe) {
         s.unit(illu)
-            .root_self(secs(20.0))
+            .root_self(20.s())
             .at(arena_east(200))
-            .disarm_self(secs(20.0));
+            .disarm_self(20.s());
     }
     // Drop Manta so Pudge's base MS is pure 280 without Manta's MS bonus.
     s.hero(foe)
         .drop_item(ItemId::MANTA, arena_east(260))
-        .root_self(secs(20.0))
+        .root_self(20.s())
         .at(arena_east(200));
 
     // 1 real hero + 2 illusions: Shard reduces 9s CD by exactly 2s -> 7s.
     s.hero(sf).cast(Ab::RAZE_NEAR).until_cast();
     assert_duration_approx(
         s.view(sf).ability_cooldown_remaining(Ab::RAZE_NEAR),
-        secs(7.0),
-        ms(150),
+        7.s(),
+        150.ms(),
         "Shard CD reduction counts real heroes only (9s - 2s = 7s)",
     );
     assert_eq!(s.view(foe).move_speed.to_int(), 246);
@@ -733,11 +728,11 @@ fn feast_of_souls_haste_priority_raze_bonus_and_linger() {
     assert!(s.view(sf).move_speed > ms0);
 
     // After 0.5s: hero (3) + nearest creep (1) = 4 souls; after 1.0s: +2 more creeps = 6 (capped at 4 targets).
-    s.advance(secs(0.5));
+    s.advance(0.5.s());
     assert_eq!(souls_of(&s, sf), 4);
     let mark_r = s.checkpoint();
     s.hero(sf).cast(Ab::RAZE_NEAR).until_cast();
-    s.advance(ms(50));
+    s.advance(50.ms());
     assert_eq!(souls_of(&s, sf), 6);
     assert_eq!(s.view(sf).effect_stacks(Ef::FEASTING), Some(6));
     assert!(!raze_burns_on(&s, sf, mark_r, c_near.id()).is_empty());
@@ -746,10 +741,10 @@ fn feast_of_souls_haste_priority_raze_bonus_and_linger() {
     s.hero(sf).destroy(c_near);
     s.wait_gone(c_near);
     assert_eq!(souls_of(&s, sf), 7);
-    s.wait_for_effect_end(sf, Ef::FEASTING, secs(9.0));
+    s.wait_for_effect_end(sf, Ef::FEASTING, 9.s());
     assert_eq!((s.view(sf).attack_speed, souls_of(&s, sf)), (as0, 2));
     assert_eq!(s.view(sf).effect_stacks(Ef::FEAST_LINGER), Some(1));
-    s.wait_for_effect_end(sf, Ef::FEAST_LINGER, secs(9.0));
+    s.wait_for_effect_end(sf, Ef::FEAST_LINGER, 9.s());
     assert_eq!(souls_of(&s, sf), 2);
 }
 
@@ -763,14 +758,14 @@ fn feast_of_souls_cap_overflow_and_death_loss() {
         spawn_raze_creep(&mut s, sf, arena_east(dx), false);
     }
     s.hero(sf).cast(Ab::FEAST_OF_SOULS).until_cast();
-    s.advance(secs(1.1));
+    s.advance(1.1.s());
     assert_eq!(souls_of(&s, sf), 26);
     s.hero(sf).destroy(foe);
     s.wait_death(foe);
     assert_eq!(souls_of(&s, sf), 26);
-    s.wait_for_effect_end(sf, Ef::FEASTING, secs(9.0));
+    s.wait_for_effect_end(sf, Ef::FEASTING, 9.s());
     assert_eq!(souls_of(&s, sf), 23);
-    s.wait_for_effect_end(sf, Ef::FEAST_LINGER, secs(9.0));
+    s.wait_for_effect_end(sf, Ef::FEAST_LINGER, 9.s());
     assert_eq!(souls_of(&s, sf), 20);
 
     // Dying mid-Feast drops Feast souls first, then 30% of owned souls (10 owned + 6 Feast -> 7).
@@ -781,7 +776,7 @@ fn feast_of_souls_cap_overflow_and_death_loss() {
         spawn_raze_creep(&mut s4, sf4, arena_east(dx), false);
     }
     s4.hero(sf4).cast(Ab::FEAST_OF_SOULS).until_cast();
-    s4.advance(secs(1.1));
+    s4.advance(1.1.s());
     assert_eq!(souls_of(&s4, sf4), 16);
     s4.hero(sf4).suicide();
     s4.wait_death(sf4);
@@ -801,27 +796,27 @@ fn feast_of_souls_does_not_interrupt_raze_and_ignores_illusions() {
     );
     let mark = s.checkpoint();
     s.hero(sf).cast(Ab::RAZE_NEAR);
-    s.advance(ms(150));
+    s.advance(150.ms());
     s.hero(sf)
         .cast(Ab::FEAST_OF_SOULS)
         .until_effect(sf, Ef::FEASTING);
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
     assert!(!raze_burns_on(&s, sf, mark, s.entity_of(sf, foe).unwrap()).is_empty());
 
     // Illusions feed 0 Feast souls (only the 3 creeps feed 3 souls).
     let (mut s5, [sf5, foe5]) = sf_duel(6, &[(Ab::FEAST_OF_SOULS, 1)], HeroId::PUDGE, 250);
     for illu in s5.spawn_manta_illusions(foe5) {
         s5.unit(illu)
-            .root_self(secs(20.0))
+            .root_self(20.s())
             .at(arena_east(300))
-            .disarm_self(secs(20.0));
+            .disarm_self(20.s());
     }
     s5.hero(foe5).at(arena_east(2000));
     for dx in [200, 400, 500] {
         spawn_raze_creep(&mut s5, sf5, arena_east(dx), false);
     }
     s5.hero(sf5).cast(Ab::FEAST_OF_SOULS).until_cast();
-    s5.advance(secs(1.6));
+    s5.advance(1.6.s());
     assert_eq!(
         souls_of(&s5, sf5),
         3,
@@ -852,7 +847,7 @@ fn mango_mana_enables_raze_and_dropped_mango_preserves_charges() {
     s.hero(sf)
         .at(ARENA_WEST)
         .drop_item(ItemId::MANGO, ARENA_WEST);
-    s.advance(ms(100));
+    s.advance(100.ms());
     let loot_id = s
         .view_of(sf)
         .loot
@@ -863,13 +858,13 @@ fn mango_mana_enables_raze_and_dropped_mango_preserves_charges() {
     s.hero(sf).order(Order::Take {
         target: Target::Unit(loot_id),
     });
-    s.wait_until(secs(1.0), "SF picks up Mango stack", |s| {
+    s.wait_until(1.s(), "SF picks up Mango stack", |s| {
         s.view(sf).has_item(ItemId::MANGO)
     });
     assert_eq!(s.view(sf).item(ItemId::MANGO).charges, Some(3));
 
     // Wait out Radiant fountain's 3.0s rejuvenation aura linger before testing Mango + Raze.
-    s.advance(secs(3.2));
+    s.advance(3.2.s());
     s.hero(sf).set_pools(100, 0).face_toward(arena_east(450));
     let mana_healed = s
         .measure(sf, |s| {
@@ -901,7 +896,7 @@ fn raze_rank_scaling_and_shared_reaches_without_base_slow() {
         for _ in 0..4 {
             let mark = s.checkpoint();
             s.hero(sf).refresh().cast(Ab::RAZE_MID).until_cast();
-            s.advance(ms(50));
+            s.advance(50.ms());
             got.extend(raze_burns_on(&s, sf, mark, creep.id()));
         }
         assert_eq!(got, expected, "rank {rank} Raze sequence");
@@ -943,7 +938,7 @@ fn raze_mid_stack_leveling_magic_amp_dire_facing_and_independent_sources() {
     let cast_mid = |s: &mut TestServer| {
         let m = s.checkpoint();
         s.hero(sf).cast(Ab::RAZE_MID).until_cast();
-        s.advance(ms(50));
+        s.advance(50.ms());
         raze_burns_on(s, sf, m, creep.id())
     };
     assert_eq!(cast_mid(&mut s), vec![85]);
@@ -956,23 +951,21 @@ fn raze_mid_stack_leveling_magic_amp_dire_facing_and_independent_sources() {
                 magic_damage: 15_000,
                 ..ModifierSpec::NOMINAL
             },
-            secs(10.0),
+            10.s(),
         )
         .refresh();
     assert_eq!(cast_mid(&mut s), vec![660]);
 
     // Dire SF facing west lands L3 Razes on Radiant creep at ARENA_WEST (215, then 275).
     let rad_creep = s.spawn_demo_melee_creep(sf, Team::Radiant, ARENA_WEST);
-    s.unit(rad_creep)
-        .root_self(secs(15.0))
-        .disarm_self(secs(15.0));
+    s.unit(rad_creep).root_self(15.s()).disarm_self(15.s());
     s.hero(sf).apply_modifier(
         rad_creep,
         ModifierSpec {
             max_hp: 40_000,
             ..ModifierSpec::NOMINAL
         },
-        secs(15.0),
+        15.s(),
     );
     let md = s.checkpoint();
     s.hero(foe)
@@ -981,7 +974,7 @@ fn raze_mid_stack_leveling_magic_amp_dire_facing_and_independent_sources() {
         .refresh()
         .cast(Ab::RAZE_MID)
         .until_cast();
-    s.advance(ms(50));
+    s.advance(50.ms());
     assert_eq!(raze_burns_on(&s, foe, md, rad_creep.id()), vec![215, 275]);
 
     // Two SFs keep independent Raze stacks on the same enemy target.
@@ -1005,7 +998,7 @@ fn raze_mid_stack_leveling_magic_amp_dire_facing_and_independent_sources() {
     s4.hero(sf_b).cast(Ab::RAZE_MID).until_cast();
     s4.hero(sf_a).refresh().cast(Ab::RAZE_MID).until_cast();
     s4.hero(sf_b).refresh().cast(Ab::RAZE_MID).until_cast();
-    s4.advance(ms(50));
+    s4.advance(50.ms());
     assert_eq!(
         raze_burns_on(&s4, sf_a, m4, target4.id()),
         vec![85, 85, 105, 105]
@@ -1030,7 +1023,7 @@ fn raze_stacks_grow_past_three_and_saturate_at_255() {
             magic_resist: 5_000,
             ..ModifierSpec::NOMINAL
         },
-        secs(300.0),
+        300.s(),
     );
     let (mut prev_dmg, mut dmg_255, mut dmg_256) = (0, 0, 0);
     for hit in 0..257i32 {
@@ -1063,24 +1056,24 @@ fn raze_timers_expiry_refresh_and_shared_duration_window() {
     let creep = spawn_raze_creep(&mut s, sf, arena_east(450), true);
 
     s.hero(sf).cast(Ab::RAZE_MID).until_cast();
-    s.advance(secs(5.8));
+    s.advance(5.8.s());
     s.expect_effect(creep, Ef::SHADOWRAZE);
-    s.advance(secs(0.3));
+    s.advance(0.3.s());
     s.expect_no_effect(creep, Ef::SHADOWRAZE);
 
     // Hit before expiry refreshes the WHOLE stack together past hit 1's original 6s expiry.
     s.hero(sf).refresh().cast(Ab::RAZE_MID).until_cast();
-    s.advance(secs(3.5));
+    s.advance(3.5.s());
     let m2 = s.checkpoint();
     s.hero(sf).refresh().cast(Ab::RAZE_MID).until_cast();
-    s.advance(ms(50));
+    s.advance(50.ms());
     assert_eq!(raze_burns_on(&s, sf, m2, creep.id()), vec![105]);
     assert_eq!(s.unit_view(creep).effect_stacks(Ef::SHADOWRAZE), Some(2));
-    s.advance(secs(4.0));
+    s.advance(4.s());
     assert_eq!(s.unit_view(creep).effect_stacks(Ef::SHADOWRAZE), Some(2));
     let m3 = s.checkpoint();
     s.hero(sf).refresh().cast(Ab::RAZE_MID).until_cast();
-    s.advance(ms(50));
+    s.advance(50.ms());
     assert_eq!(raze_burns_on(&s, sf, m3, creep.id()), vec![125]);
 }
 
@@ -1123,7 +1116,7 @@ fn raze_coexists_with_tower_aura_and_roundtrips_world_view() {
     s.hero(sf)
         .at(tower_pos - Vec2::from_ints(330, 0))
         .face_toward(foe);
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
     s.hero(sf)
         .cast(Ab::RAZE_MID)
         .until_cast()
@@ -1164,25 +1157,25 @@ fn raze_ignores_allies_dagon_invulnerable_and_cycloned_targets() {
     assert_eq!((raze_stacks_on(&s, ally), raze_stacks_on(&s, foe)), (0, 1));
 
     // Ordinary magical damage (Dagon) does not refresh or increment Raze stack.
-    s.advance(secs(1.0));
+    s.advance(1.s());
     let left_before = s.view(foe).effect_remaining(Ef::SHADOWRAZE).unwrap();
     s.hero(sf).use_item_on(ItemId::DAGON_5, foe).until_cast();
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert_eq!(raze_stacks_on(&s, foe), 1);
     assert!(s.view(foe).effect_remaining(Ef::SHADOWRAZE).unwrap() < left_before);
 
     // Invulnerable mid-cast gains no stack; Cyclone dispels existing & blocks mid-cast; post-Cyclone hits.
     s.hero(sf).refresh().cast(Ab::RAZE_MID);
-    s.advance(ms(150));
+    s.advance(150.ms());
     s.hero(foe).invulnerable(true);
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
     assert_eq!(raze_stacks_on(&s, foe), 1);
     s.hero(foe).invulnerable(false);
 
     s.hero(sf).refresh().cast(Ab::RAZE_MID);
-    s.advance(ms(150));
+    s.advance(150.ms());
     s.hero(foe).use_item_on(ItemId::CYCLONE, foe).until_cast();
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
     assert_eq!(raze_stacks_on(&s, foe), 0);
     s.wait_effect_end(foe, Ef::CYCLONE);
     s.hero(sf).refresh().cast(Ab::RAZE_MID).until_cast();
@@ -1199,11 +1192,11 @@ fn raze_zero_vs_sub_one_damage_and_failed_casts_preserve_stacks() {
             magic_resist: 10_000,
             ..ModifierSpec::NOMINAL
         },
-        secs(5.0),
+        5.s(),
     );
     let m_zero = s.checkpoint();
     s.hero(sf).cast(Ab::RAZE_MID).until_cast();
-    s.advance(ms(50));
+    s.advance(50.ms());
     let zero_burns = raze_burns_on(&s, sf, m_zero, c.id());
     assert!(zero_burns.is_empty() || zero_burns == vec![0]);
     s.expect_no_effect(c, Ef::SHADOWRAZE);
@@ -1215,11 +1208,11 @@ fn raze_zero_vs_sub_one_damage_and_failed_casts_preserve_stacks() {
             magic_resist: 9_900,
             ..ModifierSpec::NOMINAL
         },
-        secs(5.0),
+        5.s(),
     );
     let m_sub = s.checkpoint();
     s.hero(sf).refresh().cast(Ab::RAZE_MID).until_cast();
-    s.advance(ms(50));
+    s.advance(50.ms());
     assert_eq!(raze_burns_on(&s, sf, m_sub, c.id()), vec![1]);
     assert_eq!(s.unit_view(c).effect_stacks(Ef::SHADOWRAZE), Some(1));
 
@@ -1237,7 +1230,7 @@ fn raze_zero_vs_sub_one_damage_and_failed_casts_preserve_stacks() {
         .expect_rejected(RejectReason::NotEnoughMana);
     s.hero(sf)
         .refresh()
-        .stun_self(secs(1.0))
+        .stun_self(1.s())
         .try_cast(Ab::RAZE_MID)
         .expect_rejected(RejectReason::Disabled);
     let raze_mid_slot = AbilitySlot(
@@ -1278,8 +1271,8 @@ fn shadow_fiend_r1_requiem_line_applies_1_2s_base_fear() {
         .until_effect(axe, Ef::FEARED);
     assert_duration_approx(
         s.view(axe).effect_duration(Ef::FEARED).expect("fear total"),
-        secs(1.2),
-        ms(40),
+        1.2.s(),
+        40.ms(),
         "first R1 Requiem line applies 1.2s fear",
     );
 }
@@ -1350,7 +1343,7 @@ fn shadowraze_shard_with_debuff_amp_does_not_panic_server() {
         .cast(Ab::RAZE_NEAR)
         .until_effect(axe, Ef::SHADOWRAZE);
     // Base Shadowraze duration 6.0s; Timeless (+15% debuff amp -> 6.9s) outlasts 6.0s.
-    s.advance(secs(6.2));
+    s.advance(6.2.s());
     s.expect_effect(axe, Ef::SHADOWRAZE);
 }
 
@@ -1382,9 +1375,9 @@ fn shadow_fiend_shadowraze_stacks_suppressed_by_debuff_immunity() {
     }
     s.hero(axe2)
         .at(arena_offset(200, 20))
-        .spell_immune(secs(10.0))
+        .spell_immune(10.s())
         .set_pools(100, 100);
-    s.hero(axe1).spell_immune(secs(10.0)).set_pools(100, 100);
+    s.hero(axe1).spell_immune(10.s()).set_pools(100, 100);
     s.hero(sf).refresh();
 
     let (hp1_before, hp2_before) = (s.view(axe1).hp, s.view(axe2).hp);

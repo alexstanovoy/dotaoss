@@ -24,31 +24,31 @@ fn undying_spawn_stats_and_ceaseless_dirge_respawn_ignores_break_cdr_and_refresh
         .level(15)
         .item(Item::OCTARINE_CORE)
         .item("item_refresher");
-    s.break_passives(u, secs(3.0));
+    s.break_passives(u, 3.s());
     assert!(s.view(u).is_broken());
 
     s.deal_damage(foe, u, 50_000, Dk::Pure);
     s.wait_death(u);
     let respawn_left = s.player(u).respawn_remaining();
     assert!(
-        respawn_left >= secs(1.85) && respawn_left <= secs(2.05),
+        respawn_left >= 1.85.s() && respawn_left <= 2.05.s(),
         "{respawn_left:?}"
     );
 
-    s.wait_for_respawn(u, secs(2.2));
+    s.wait_for_respawn(u, 2.2.s());
     s.expect_effect(u, Ef::CEASELESS_DIRGE_BUFF);
     assert_cd(&s, u, Ab::CEASELESS_DIRGE, 476.0, 480.0);
 
     // Refresher Orb must not refresh Ceaseless Dirge.
     s.hero(u).use_item("item_refresher").until_cast();
-    assert!(s.view(u).ability_cooldown_remaining(Ab::CEASELESS_DIRGE) >= secs(475.0));
+    assert!(s.view(u).ability_cooldown_remaining(Ab::CEASELESS_DIRGE) >= 475.s());
 
     // Buff expires after 2.0s; second death on CD uses normal L15 respawn without buff.
-    s.wait_for_effect_end(u, Ef::CEASELESS_DIRGE_BUFF, secs(2.5));
+    s.wait_for_effect_end(u, Ef::CEASELESS_DIRGE_BUFF, 2.5.s());
     s.deal_damage(foe, u, 50_000, Dk::Pure);
     s.wait_death(u);
-    assert!(s.player(u).respawn_remaining() > secs(10.0));
-    s.wait_for_respawn(u, secs(65.0));
+    assert!(s.player(u).respawn_remaining() > 10.s());
+    s.wait_for_respawn(u, 65.s());
     s.expect_no_effect(u, Ef::CEASELESS_DIRGE_BUFF);
 }
 
@@ -103,7 +103,7 @@ fn decay_str_steal_creep_double_damage_scepter_str_floor_and_independent_clocks(
     // Each Decay steal expires on its own 35s clock.
     let (mut s2, [u2, foe2]) = duel(me().level(7).learn(Ab::DECAY, 4), pudge_at(300));
     for seat in [u2, foe2] {
-        s2.hero(seat).control(seat, ControlKind::Root, secs(65.0));
+        s2.hero(seat).control(seat, ControlKind::Root, 65.s());
     }
     let (u2_str0, foe2_str0, foe2_pos) = (
         s2.view(u2).attributes.strength,
@@ -111,7 +111,7 @@ fn decay_str_steal_creep_double_damage_scepter_str_floor_and_independent_clocks(
         s2.view(foe2).pos,
     );
     s2.hero(u2).cast_on(Ab::DECAY, foe2_pos).until_cast();
-    s2.advance(secs(20.0));
+    s2.advance(20.s());
     s2.hero(u2).cast_on(Ab::DECAY, foe2_pos).until_cast();
     assert_eq!(
         s2.view(u2).attributes.strength,
@@ -123,9 +123,9 @@ fn decay_str_steal_creep_double_damage_scepter_str_floor_and_independent_clocks(
     );
     assert_eq!(s2.view(u2).effect_stacks(Ef::DECAY_BUFF), Some(8));
     assert_eq!(s2.view(foe2).effect_stacks(Ef::DECAY_DEBUFF), Some(8));
-    assert!(s2.view(u2).effect_remaining(Ef::DECAY_BUFF).unwrap() > secs(30.0));
+    assert!(s2.view(u2).effect_remaining(Ef::DECAY_BUFF).unwrap() > 30.s());
 
-    s2.advance(secs(16.0));
+    s2.advance(16.s());
     assert_eq!(
         s2.view(u2).attributes.strength,
         u2_str0 + Fixed::from_int(4)
@@ -137,7 +137,7 @@ fn decay_str_steal_creep_double_damage_scepter_str_floor_and_independent_clocks(
     assert_eq!(s2.view(u2).effect_stacks(Ef::DECAY_BUFF), Some(4));
     assert_eq!(s2.view(foe2).effect_stacks(Ef::DECAY_DEBUFF), Some(4));
 
-    s2.advance(secs(20.0));
+    s2.advance(20.s());
     assert_eq!(s2.view(u2).attributes.strength, u2_str0);
     assert_eq!(s2.view(foe2).attributes.strength, foe2_str0);
     s2.expect_no_effect(u2, Ef::DECAY_BUFF);
@@ -213,7 +213,7 @@ fn soul_rip_enemy_nuke_bkb_ally_heal_and_tombstone_pip_heal() {
     for _ in 0..3 {
         st.hero(foet).attack(tomb).until_hit().stop();
     }
-    st.hero(foet).control(foet, ControlKind::Disarm, secs(30.0));
+    st.hero(foet).control(foet, ControlKind::Disarm, 30.s());
     let dmg_hp = st.unit_view(tomb).hp;
     assert!(dmg_hp < start_hp);
     st.hero(ut)
@@ -253,7 +253,7 @@ fn tombstone_deathlust_zombies_shard_no_bunker_and_l25_death_talent() {
     let zombie = s.wait_spawn(u, "first Tombstone Zombie", is_zombie);
 
     // After 2.8s at L4, Tombstone spawns a second Zombie wave.
-    s.wait_until(secs(3.2), "second Tombstone Zombie wave", |s| {
+    s.wait_until(3.2.s(), "second Tombstone Zombie wave", |s| {
         s.find_units(u, is_zombie).len() >= 2
     });
 
@@ -261,7 +261,7 @@ fn tombstone_deathlust_zombies_shard_no_bunker_and_l25_death_talent() {
     s.activate_bkb(foe);
     s.hero(foe).set_pools(15, 100);
     let foe_ms_bkb = s.view(foe).move_speed;
-    s.wait_for_effect(zombie, Ef::TOMBSTONE_ZOMBIE_DEATHLUST, secs(3.0));
+    s.wait_for_effect(zombie, Ef::TOMBSTONE_ZOMBIE_DEATHLUST, 3.s());
     s.expect_effect(foe, Ef::TOMBSTONE_ZOMBIE_DEATHLUST);
     assert!(s.view(foe).move_speed < foe_ms_bkb);
     assert_eq!(
@@ -327,7 +327,7 @@ fn undying_bite_unlocks_with_shard_strong_dispels_and_blocked_by_linkens() {
             .refresh_hero(true, true)
             .cast_on(Ab::UNDYING_BITE, foe)
             .until_cast();
-        s.advance(secs(0.3));
+        s.advance(0.3.s());
     });
     s.expect_no_effect(foe, Ef::UNDYING_BITE);
 }
@@ -502,12 +502,12 @@ fn soul_rip_does_not_drain_invisible_riki() {
     s.hero(riki)
         .use_item_on("item_shadow_amulet", riki)
         .until_cast();
-    s.wait_for_status(riki, Sf::INVISIBLE, secs(2.5));
+    s.wait_for_status(riki, Sf::INVISIBLE, 2.5.s());
     assert!(s.entity_of(undying, riki).is_none());
 
     assert_no_ab_dmg(&mut s, riki, riki, Ab::SOUL_RIP, |s| {
         s.hero(undying).cast_on(Ab::SOUL_RIP, axe).until_cast();
-        s.advance(secs(1.0));
+        s.advance(1.s());
     });
 }
 
@@ -522,7 +522,7 @@ fn destroying_a_tombstone_gives_no_experience() {
     });
     let xp0 = s.player(sven).xp;
     s.hero(sven).attack(stone);
-    s.wait_for_unit_gone(stone, secs(20.0));
+    s.wait_for_unit_gone(stone, 20.s());
     assert_eq!(s.player(sven).xp - xp0, 0);
 }
 
@@ -538,7 +538,7 @@ fn tombstone_zombies_die_with_their_target() {
 
     s.hero(lion).set_pools(1, 100).damage(1000, Dk::Pure);
     s.wait_death(lion);
-    s.wait_until(secs(1.0), "zombies die with target", |s| {
+    s.wait_until(1.s(), "zombies die with target", |s| {
         s.find_units(und, is_zombie).is_empty()
     });
 }
@@ -609,6 +609,6 @@ fn undying_bite_does_not_slow_debuff_immune_enemy() {
     s.expect_status(axe, Sf::MAGIC_IMMUNE);
     let ms0 = s.view(axe).move_speed;
     let _ = s.hero(undying).try_cast_on(Ab::UNDYING_BITE, axe);
-    s.advance(secs(0.5));
+    s.advance(0.5.s());
     assert_eq!(s.view(axe).move_speed, ms0);
 }

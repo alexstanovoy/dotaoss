@@ -7,8 +7,8 @@ use bota_proto::{
     ItemId, ModifierSpec, Order, SlotId, StatusFlags, Target, Team, UnitKind, UnitView, Vec2,
 };
 use bota_testkit::{
-    ARENA_WEST, ScenarioBuilder, Seat, SeatHandle, SeatSpec, TestServer, arena_east, arena_offset,
-    assert_duration_approx, ms, secs,
+    ARENA_WEST, DurationExt, ScenarioBuilder, Seat, SeatHandle, SeatSpec, TestServer, arena_east,
+    arena_offset, assert_duration_approx,
 };
 
 fn gyro_duel(lvl: u8, skills: &[(Ab, u8)], foe: HeroId, dx: i32) -> (TestServer, [SeatHandle; 2]) {
@@ -27,7 +27,7 @@ fn gyrocopter_stats_hp_talent_and_afterburner_stacking_break_expiry_and_l25_tale
         Seat::dire(HeroId::SHADOW_DEMON).east(300).passive(),
     ])
     .build();
-    s.hero(gyro).root_self(secs(40.0));
+    s.hero(gyro).root_self(40.s());
 
     // L10L +175 HP talent (`Talent::Hp175`).
     assert_eq!(s.view(gyro).move_speed, Fixed::from_int(315));
@@ -39,26 +39,26 @@ fn gyrocopter_stats_hp_talent_and_afterburner_stacking_break_expiry_and_l25_tale
     // Afterburner: hero hit grants +1 MS (316), creep hit grants +0.5 MS (316.5).
     s.hero(gyro).attack(foe).until_hit();
     s.hero(gyro).stop();
-    s.advance(ms(50));
+    s.advance(50.ms());
     assert_eq!(s.view(gyro).move_speed, Fixed::from_int(316));
     let creep = s.spawn_demo_melee_creep(gyro, Team::Dire, arena_east(200));
-    s.unit(creep).root_self(secs(40.0)).disarm_self(secs(40.0));
+    s.unit(creep).root_self(40.s()).disarm_self(40.s());
     s.hero(gyro).attack(creep).until_hit();
     s.hero(gyro).stop();
-    s.advance(ms(50));
+    s.advance(50.ms());
     assert_eq!(s.view(gyro).move_speed, Fixed::from_ratio(633, 2));
 
     // Break prevents new stacks while preserving existing stacks.
-    s.hero(gyro).break_passives(secs(2.0));
+    s.hero(gyro).break_passives(2.s());
     s.expect_status(gyro, StatusFlags::BROKEN);
     let ms_broken = s.view(gyro).move_speed;
     s.hero(gyro).attack(foe).until_hit();
     s.hero(gyro).stop();
-    s.advance(ms(50));
+    s.advance(50.ms());
     assert_eq!(s.view(gyro).move_speed, ms_broken);
 
     // Existing stacks expire back to 315 MS after L1 duration (5.0s).
-    s.advance(secs(5.5));
+    s.advance(5.5.s());
     assert_eq!(s.view(gyro).move_speed, Fixed::from_int(315));
 
     // L25L 2x Afterburner Move Speed talent: +2 MS hero + +1 MS creep = +3 MS (318).
@@ -67,7 +67,7 @@ fn gyrocopter_stats_hp_talent_and_afterburner_stacking_break_expiry_and_l25_tale
     s.hero(gyro).stop();
     s.hero(gyro).attack(creep).until_hit();
     s.hero(gyro).stop();
-    s.advance(ms(50));
+    s.advance(50.ms());
     assert_eq!(s.view(gyro).move_speed, Fixed::from_int(318));
 }
 
@@ -83,7 +83,7 @@ fn rocket_barrage_cadence_flight_time_and_l20_talent() {
         let cast_t = s.game_time();
         s.hero(gyro).cast(Ab::ROCKET_BARRAGE).until_cast();
         s.expect_no_damage(gyro, mark, foe);
-        s.advance(secs(3.8));
+        s.advance(3.8.s());
         let foe_id = s.entity_of(gyro, foe);
         s.events_for(gyro)
             .since(mark)
@@ -102,11 +102,11 @@ fn rocket_barrage_cadence_flight_time_and_l20_talent() {
 
     let base_hits = run_barrage(false);
     assert_eq!(base_hits.len(), 30);
-    assert!(base_hits[0].0 > ms(100));
+    assert!(base_hits[0].0 > 100.ms());
     assert!(
         base_hits
             .windows(2)
-            .all(|w| (ms(95)..=ms(105)).contains(&w[1].0.saturating_sub(w[0].0)))
+            .all(|w| (95.ms()..=105.ms()).contains(&w[1].0.saturating_sub(w[0].0)))
     );
     assert!(base_hits.iter().all(|&(_, a)| a == 19));
 
@@ -136,11 +136,11 @@ fn rocket_barrage_skips_invis_and_is_basic_dispellable() {
     s.hero(gyro)
         .cast(Ab::ROCKET_BARRAGE)
         .until_effect(gyro, Ef::ROCKET_BARRAGE);
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert_eq!(s.view(nyx).hp, nyx_hp0, "skips invisible enemies");
 
     s.hero(nyx).use_item_on(ItemId::CYCLONE, gyro).until_cast();
-    s.advance(ms(50));
+    s.advance(50.ms());
     s.expect_no_effect(gyro, Ef::ROCKET_BARRAGE);
 }
 
@@ -151,24 +151,24 @@ fn rocket_barrage_in_flight_lands_beyond_range_and_chasm_stone_widens_aoe() {
 
     let hp0 = s.view(foe).hp;
     s.hero(gyro).cast(Ab::ROCKET_BARRAGE).until_cast();
-    s.advance(ms(120));
+    s.advance(120.ms());
     assert_eq!(s.view(foe).hp, hp0);
     s.hero(foe)
         .use_item_on(ItemId::CYCLONE, gyro)
         .until_cast()
         .at(arena_east(500));
-    s.advance(secs(0.8));
+    s.advance(0.8.s());
     assert!(s.view(foe).hp < hp0, "in-flight rocket lands beyond 400u");
 
     // Chasm Stone (+40 AoE -> 440u) widens acquisition radius to hit enemy at 430u.
     s.wait_effect_end(gyro, Ef::CYCLONE);
-    s.hero(foe).root_self(secs(20.0)).at(arena_east(430));
+    s.hero(foe).root_self(20.s()).at(arena_east(430));
     let hp_aoe = s.view(foe).hp;
     s.hero(gyro).refresh().cast(Ab::ROCKET_BARRAGE).until_cast();
-    s.advance(secs(0.7));
+    s.advance(0.7.s());
     assert!(s.view(foe).hp >= hp_aoe, "base 400u misses at 430u");
     s.hero(gyro).item(ItemId::CHASM_STONE);
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert!(s.view(foe).hp < hp_aoe, "Chasm Stone 440u hits at 430u");
 }
 
@@ -178,13 +178,13 @@ fn rocket_barrage_in_flight_disjointed_by_blink() {
     s.hero(foe).item(ItemId::CYCLONE).item("item_blink");
     let hp0 = s.view(foe).hp;
     s.hero(gyro).cast(Ab::ROCKET_BARRAGE).until_cast();
-    s.advance(ms(120));
+    s.advance(120.ms());
     s.hero(foe)
         .use_item_on(ItemId::CYCLONE, gyro)
         .until_cast()
         .use_item_on("item_blink", arena_east(900))
         .until_cast();
-    s.advance(secs(0.8));
+    s.advance(0.8.s());
     assert_eq!(s.view(foe).hp, hp0, "Blink disjoints in-flight rocket");
 }
 
@@ -210,9 +210,9 @@ fn homing_missile_arms_tracks_invis_talents_and_leaves_vision() {
     s.hero(gyro).cast_on(Ab::HOMING_MISSILE, nyx).until_cast();
     assert!(s.seen_hero(gyro, nyx).has_effect(Ef::HOMING_MISSILE));
     s.hero(nyx).use_item(ItemId::SHADOW_BLADE).until_cast();
-    s.advance(secs(2.0));
+    s.advance(2.s());
     s.expect_no_damage(nyx, mark, nyx);
-    s.wait_until(secs(3.0), "Homing Missile impacts", |s| {
+    s.wait_until(3.s(), "Homing Missile impacts", |s| {
         s.ability_damage_since(nyx, mark, Ab::HOMING_MISSILE, nyx) > 0
     });
     assert_eq!(
@@ -223,7 +223,7 @@ fn homing_missile_arms_tracks_invis_talents_and_leaves_vision() {
 
     // 4s lingering 400u impact vision still reveals bystander 200u from impact.
     s.hero(gyro).at(arena_offset(-2200, 0));
-    s.advance(ms(150));
+    s.advance(150.ms());
     assert!(s.can_see(gyro, bystander));
 }
 
@@ -262,7 +262,7 @@ fn homing_missile_blocked_by_linkens_and_shard_fires_barrage_without_afterburner
     s.hero(foe).item(ItemId::LINKENS_SPHERE);
     let hp0 = s.view(foe).hp;
     s.hero(gyro).cast_on(Ab::HOMING_MISSILE, foe).until_cast();
-    s.advance(secs(4.5));
+    s.advance(4.5.s());
     s.expect_no_status(foe, StatusFlags::STUNNED);
     assert_eq!(s.view(foe).hp, hp0);
     assert!(!s.view(foe).item_ready(ItemId::LINKENS_SPHERE));
@@ -279,7 +279,7 @@ fn homing_missile_blocked_by_linkens_and_shard_fires_barrage_without_afterburner
     s4.hero(gyro4)
         .cast_on(Ab::HOMING_MISSILE, foe4)
         .until_cast();
-    s4.advance(secs(2.2));
+    s4.advance(2.2.s());
     assert!(s4.view(foe4).hp < hp4 - 100 && s4.view(gyro4).move_speed == ms0);
 }
 
@@ -298,14 +298,14 @@ fn flak_cannon_charges_bkb_undispellable_and_talents() {
         Seat::dire(HeroId::PUDGE).east(700).passive(),
     ])
     .build();
-    s.hero(gyro).root_self(secs(25.0));
+    s.hero(gyro).root_self(25.s());
     s.activate_bkb(foe2);
 
     s.hero(gyro).cast(Ab::FLAK_CANNON).until_cast();
     assert_duration_approx(
         s.view(gyro).ability_cooldown_remaining(Ab::FLAK_CANNON),
-        secs(18.0),
-        ms(300),
+        18.s(),
+        300.ms(),
         "L25R -6s Flak CD (24s -> 18s)",
     );
     // Undispellable (survives enemy Cyclone dispel).
@@ -325,7 +325,7 @@ fn flak_cannon_charges_bkb_undispellable_and_talents() {
         s.hero(gyro).attack(foe1).until_hit();
         s.hero(gyro).stop();
     }
-    s.advance(secs(0.8));
+    s.advance(0.8.s());
     s.expect_no_effect(gyro, Ef::FLAK_CANNON);
     assert!(s.events_for(gyro).damaged(foe2).count() >= 10);
 }
@@ -351,7 +351,7 @@ fn flak_cannon_secondary_attacks_do_not_lifesteal() {
             .measure(g, |s| {
                 s.hero(g).attack(f1).until_hit();
                 s.hero(g).stop();
-                s.advance(secs(0.8));
+                s.advance(0.8.s());
             })
             .heals()
             .on(g)
@@ -368,10 +368,10 @@ fn flak_cannon_secondary_attacks_do_not_lifesteal() {
 fn call_down_cast_range_three_line_strikes_slow_dispel_and_cooldown_talent() {
     // 1. Out-of-range Call Down does not fire while rooted; 300u casts in place.
     let (mut sr, [gyro_r, _]) = gyro_duel(6, &[(Ab::CALL_DOWN, 1)], HeroId::PUDGE, 1600);
-    sr.hero(gyro_r).root_self(secs(10.0));
+    sr.hero(gyro_r).root_self(10.s());
     let mana0 = sr.view(gyro_r).mana;
     sr.hero(gyro_r).cast_on(Ab::CALL_DOWN, arena_east(4000));
-    sr.advance(secs(0.6));
+    sr.advance(0.6.s());
     assert!(sr.view(gyro_r).mana == mana0 && sr.view(gyro_r).ability_ready(Ab::CALL_DOWN));
     sr.hero(gyro_r)
         .cast_on(Ab::CALL_DOWN, arena_east(300))
@@ -397,12 +397,12 @@ fn call_down_cast_range_three_line_strikes_slow_dispel_and_cooldown_talent() {
         .until_cast();
     assert_duration_approx(
         s.view(gyro).ability_cooldown_remaining(Ab::CALL_DOWN),
-        secs(45.0),
-        ms(400),
+        45.s(),
+        400.ms(),
         "L15L -10s Call Down L3 CD must be 45s",
     );
 
-    s.advance(secs(2.1));
+    s.advance(2.1.s());
     assert_eq!(s.ability_damage_since(gyro, mark, Ab::CALL_DOWN, foe1), 365);
     s.expect_effect(foe1, Ef::CALL_DOWN_SLOW);
     s.expect_no_damage(gyro, mark, foe2);
@@ -413,11 +413,11 @@ fn call_down_cast_range_three_line_strikes_slow_dispel_and_cooldown_talent() {
         .until_cast();
     s.expect_no_effect(foe1, Ef::CALL_DOWN_SLOW);
 
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert_eq!(s.ability_damage_since(gyro, mark, Ab::CALL_DOWN, foe2), 365);
     s.expect_no_damage(gyro, mark, foe3);
 
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert_eq!(s.ability_damage_since(gyro, mark, Ab::CALL_DOWN, foe3), 365);
 }
 
@@ -432,18 +432,18 @@ fn side_gunner_scepter_targets_furthest_while_stunned_and_is_breakable() {
         Seat::dire(HeroId::PUDGE).east(650).passive(),
     ])
     .build();
-    s.hero(gyro).root_self(secs(25.0)).stun_self(secs(3.0));
+    s.hero(gyro).root_self(25.s()).stun_self(3.s());
 
     let (near_hp0, far_hp0) = (s.view(near_foe).hp, s.view(far_foe).hp);
-    s.advance(secs(1.4));
+    s.advance(1.4.s());
     assert!(s.view(far_foe).hp < far_hp0 && s.view(near_foe).hp == near_hp0);
 
     // Break suspends Side Gunner.
-    s.hero(gyro).break_passives(secs(5.0));
+    s.hero(gyro).break_passives(5.s());
     s.expect_status(gyro, StatusFlags::BROKEN);
-    s.advance(secs(0.5));
+    s.advance(0.5.s());
     let far_hp_broken = s.view(far_foe).hp;
-    s.advance(secs(2.0));
+    s.advance(2.s());
     assert!(s.view(far_foe).hp >= far_hp_broken);
 }
 
@@ -456,7 +456,7 @@ fn afterburner_talent_doubles_rocket_barrage_speed_per_hit() {
         }
         let base = s.view(gyro).move_speed;
         s.hero(gyro).cast(Ab::ROCKET_BARRAGE).until_cast();
-        s.wait_until(secs(1.0), "first Rocket Barrage hit boosts MS", |s| {
+        s.wait_until(1.s(), "first Rocket Barrage hit boosts MS", |s| {
             s.view(gyro).move_speed > base
         });
         assert_eq!(
@@ -502,7 +502,7 @@ fn melee_hero_with_drafted_flak_cannon_and_split_shot_fires_secondary_targets() 
         let extra_hp0 = s.view(extra).hp;
         s.hero(sven).attack(foe1).until_hit();
         s.hero(sven).stop();
-        s.advance(secs(0.6));
+        s.advance(0.6.s());
         assert!(s.view(extra).hp < extra_hp0);
     }
 }
@@ -516,7 +516,7 @@ fn gyrocopter_homing_missile_crosshair_visible_only_to_own_team_live_and_replay(
     .with_replay_parity()
     .build();
     s.hero(gyro).cast_on(Ab::HOMING_MISSILE, axe).until_cast();
-    s.advance(ms(800));
+    s.advance(800.ms());
     let crosshairs = |u: &UnitView| {
         u.effects
             .iter()
@@ -561,7 +561,7 @@ fn rocket_barrage_rng_does_not_perturb_separate_fight_dagon_hit_order() {
         .passive()
         .build();
         let m_rb = sb.checkpoint();
-        let sync_time = sb.game_time() + secs(4.8);
+        let sync_time = sb.game_time() + 4.8.s();
         if fire_rockets {
             sb.hero(gyro).cast(Ab::ROCKET_BARRAGE).until_cast();
         }
@@ -639,7 +639,7 @@ fn gyrocopter_flak_cannon_scales_diffusal_mana_burn_on_secondary_attacks() {
     s.hero(gyro).attack(axe).until_hit();
     s.hero(gyro).stop();
     let loss0 = axe_m0 - s.view(axe).mana;
-    s.wait_until(secs(1.0), "Flak secondary hits Sven", |s| {
+    s.wait_until(1.s(), "Flak secondary hits Sven", |s| {
         s.events_for(gyro).since(mark).damaged(sven).any()
     });
     assert_eq!((loss0, sven_m0 - s.view(sven).mana), (40, 20));
@@ -667,7 +667,7 @@ fn gyrocopter_flak_cannon_secondary_attacks_cannot_crit_with_daedalus() {
                     max_hp: 40_000,
                     ..ModifierSpec::NOMINAL
                 },
-                secs(20.0),
+                20.s(),
             )
             .refresh();
     }
@@ -678,7 +678,7 @@ fn gyrocopter_flak_cannon_secondary_attacks_cannot_crit_with_daedalus() {
             s.hero(sven).set_pools(100, 100);
             s.hero(gyro).cast(Ab::FLAK_CANNON);
             s.hero(gyro).attack(axe);
-            s.advance(secs(4.0));
+            s.advance(4.s());
         }
     });
     let p_crits = log.damaged(axe).by_source(gyro_id).critical().count();
@@ -706,8 +706,8 @@ fn gyrocopter_flak_cannon_attributes_secondary_damage_to_the_ability() {
     let gyro_id = s.view(gyro).id;
     let log = s.measure(gyro, |s| {
         let m = s.checkpoint();
-        s.hero(gyro).attack(axe).until_hit_within(secs(1.5));
-        s.wait_until(secs(1.0), "Flak secondary hit Sven", |s| {
+        s.hero(gyro).attack(axe).until_hit_within(1.5.s());
+        s.wait_until(1.s(), "Flak secondary hit Sven", |s| {
             s.events_for(gyro)
                 .since(m)
                 .damaged(sven)

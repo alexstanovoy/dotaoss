@@ -5,7 +5,7 @@ use bota_proto::{
     AbilityId as Ab, DamageKind, EffectId as Ef, EventKind, HeroId, Inflictor, ItemId,
     RejectReason, StatusFlags, Team, UnitKind,
 };
-use bota_testkit::{Seat, TestServer, arena_east, ms, secs};
+use bota_testkit::{DurationExt, Seat, TestServer, arena_east};
 
 use crate::{HOME, arena, dmg_by, fx, home_at, home_dx, passive_arena, pt};
 
@@ -45,7 +45,7 @@ fn shadow_demon_l1_stats_and_menace_innate_scaling_and_break() {
 
     let m_atk = s.checkpoint();
     let _ = s.hero(sd).attack(foe);
-    s.wait_until(secs(4.0), "2 attacks apply Menace stacks", |s| {
+    s.wait_until(4.s(), "2 attacks apply Menace stacks", |s| {
         s.events_for(foe).since(m_atk).damaged(foe).count() >= 2
             && s.view(foe).has_effect(Ef::SHADOW_DEMON_MENACE)
     });
@@ -62,7 +62,7 @@ fn shadow_demon_l1_stats_and_menace_innate_scaling_and_break() {
     s.apply_pure_break(sd);
     let m_brk = s.checkpoint();
     let _ = s.hero(sd).attack(foe);
-    s.wait_until(secs(2.5), "broken SD lands attack", |s| {
+    s.wait_until(2.5.s(), "broken SD lands attack", |s| {
         s.events_for(foe).since(m_brk).damaged(foe).count() >= 1
     });
     s.hero(sd).stop();
@@ -91,7 +91,7 @@ fn disruption_banishes_hides_and_spawns_two_scaled_illusions_across_ranks() {
         s.expect_status(foe, StatusFlags::INVULNERABLE);
         assert!(!s.can_see(sd, foe));
 
-        s.wait_until(secs(3.5), "Disruption spawns 2 illusions", |s| {
+        s.wait_until(3.5.s(), "Disruption spawns 2 illusions", |s| {
             !s.view(foe).has_effect(Ef::SHADOW_DEMON_DISRUPTION) && s.illusions_of(sd).len() == 2
         });
         for ill in s.illusions_of(sd) {
@@ -112,19 +112,19 @@ fn disruption_waits_for_bkb_and_ignores_status_resist() {
             .item(ItemId::SANGE),
     ]);
     s.hero(foe).use_item("item_black_king_bar").until_cast();
-    s.advance(secs(8.3));
+    s.advance(8.3.s());
     s.expect_status(foe, StatusFlags::DEBUFF_IMMUNE);
 
     s.hero(sd).cast_on(Ab::DISRUPTION, foe).until_cast();
     s.expect_effect(foe, Ef::SHADOW_DEMON_DISRUPTION);
     s.expect_no_status(foe, StatusFlags::INVULNERABLE);
-    s.wait_until(secs(1.2), "banishes once BKB expires", |s| {
+    s.wait_until(1.2.s(), "banishes once BKB expires", |s| {
         !s.view(foe).has_status(StatusFlags::DEBUFF_IMMUNE)
             && s.view(foe).has_status(StatusFlags::INVULNERABLE)
     });
-    s.advance(secs(1.7));
+    s.advance(1.7.s());
     s.expect_status(foe, StatusFlags::INVULNERABLE);
-    s.wait_until(secs(1.0), "Disruption ends and spawns 2 illusions", |s| {
+    s.wait_until(1.s(), "Disruption ends and spawns 2 illusions", |s| {
         !s.view(foe).has_status(StatusFlags::INVULNERABLE) && s.illusions_of(sd).len() == 2
     });
 }
@@ -148,11 +148,11 @@ fn disrupted_enemy_takes_shadow_poison_and_demonic_purge_in_fog() {
     s.hero(sd).cast_on(Ab::DISRUPTION, foe_id).until_cast();
     s.expect_status(foe, StatusFlags::INVULNERABLE);
     s.hero(sd).cast_on(Ab::SHADOW_POISON, foe_pos).until_cast();
-    s.wait_until(secs(1.0), "Shadow Poison hits disrupted foe", |s| {
+    s.wait_until(1.s(), "Shadow Poison hits disrupted foe", |s| {
         s.view(foe).has_effect(Ef::SHADOW_DEMON_SHADOW_POISON) && s.view(foe).hp < hp0
     });
     s.hero(sd).cast(Ab::SHADOW_POISON_RELEASE).until_cast();
-    s.advance(ms(100));
+    s.advance(100.ms());
     s.expect_no_effect(foe, Ef::SHADOW_DEMON_SHADOW_POISON);
     assert!(s.view(foe).hp < hp0 - 65);
     s.expect_status(foe, StatusFlags::INVULNERABLE);
@@ -177,7 +177,7 @@ fn disseminate_shares_damage_respects_bkb_ignores_reflection_and_hp_removal() {
             .items([ItemId::ARMLET, ItemId::DAGON]),
     ]);
     let creep = s.spawn_demo_neutral_at(sd, NeutralKind::CentaurKhan, home_at(480, 160));
-    s.hero(sd).stun(creep, secs(15.0));
+    s.hero(sd).stun(creep, 15.s());
 
     // 1. Disseminate shares 40% pre-mitigation damage (160 of 400) to nearby enemy.
     s.hero(sd)
@@ -186,7 +186,7 @@ fn disseminate_shares_damage_respects_bkb_ignores_reflection_and_hp_removal() {
     let shared = s
         .measure(sd, |s| {
             s.hero(sd).use_item_on(ItemId::DAGON, foe).until_cast();
-            s.advance(ms(100));
+            s.advance(100.ms());
         })
         .damaged_unit(creep.id())
         .by(Ab::DISSEMINATE)
@@ -198,7 +198,7 @@ fn disseminate_shares_damage_respects_bkb_ignores_reflection_and_hp_removal() {
     s.hero(foe)
         .use_item("item_black_king_bar")
         .until_cast()
-        .disarm_self(secs(15.0));
+        .disarm_self(15.s());
     s.hero(foe).use_item("item_blade_mail").until_cast();
     s.hero(sd)
         .cast_on(Ab::DISSEMINATE, ally)
@@ -206,7 +206,7 @@ fn disseminate_shares_damage_respects_bkb_ignores_reflection_and_hp_removal() {
     s.measure(sd, |s| {
         s.hero(ally).use_item(ItemId::ARMLET).until_cast();
         s.hero(ally).use_item_on(ItemId::DAGON, foe).until_cast();
-        s.advance(ms(400));
+        s.advance(400.ms());
     })
     .damaged_unit(creep.id())
     .by(Ab::DISSEMINATE)
@@ -214,7 +214,7 @@ fn disseminate_shares_damage_respects_bkb_ignores_reflection_and_hp_removal() {
 
     let m = s.checkpoint();
     s.hero(ally).damage(100, DamageKind::Pure);
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert_eq!(
         s.events_for(sd)
             .since(m)
@@ -244,12 +244,12 @@ fn shadow_poison_exponential_burst_and_kaya_spell_amp() {
             .refresh_hero(true, true)
             .cast_on(Ab::SHADOW_POISON, foe_pos)
             .until_cast();
-        s.advance(ms(500));
+        s.advance(500.ms());
     }
     s.expect_effect(foe, Ef::SHADOW_DEMON_SHADOW_POISON);
     let burst3 = dmg_by(&mut s, foe, foe, Ab::SHADOW_POISON, |s| {
         s.hero(sd).cast(Ab::SHADOW_POISON_RELEASE).until_cast();
-        s.advance(ms(100));
+        s.advance(100.ms());
     });
     s.expect_no_effect(foe, Ef::SHADOW_DEMON_SHADOW_POISON);
     assert!((165..=185).contains(&burst3));
@@ -259,10 +259,10 @@ fn shadow_poison_exponential_burst_and_kaya_spell_amp() {
             .refresh_hero(true, true)
             .cast_on(Ab::SHADOW_POISON, foe_pos)
             .until_cast();
-        s.advance(ms(500));
+        s.advance(500.ms());
         dmg_by(s, foe, foe, Ab::SHADOW_POISON, |s| {
             s.hero(sd).cast(Ab::SHADOW_POISON_RELEASE).until_cast();
-            s.advance(ms(100));
+            s.advance(100.ms());
         })
     };
     let no_kaya = single_release(&mut s);
@@ -304,7 +304,7 @@ fn shadow_poison_wave_grants_moving_vision_to_caster_team_only() {
     .expect("open night-fog cast position ~1100u from Kobold camp");
     s.hero(sd).stop();
     s.hero(foe).at(HOME).stop();
-    s.advance(ms(200));
+    s.advance(200.ms());
 
     let sees_witness = |s: &TestServer, seat| {
         s.view_of(seat)
@@ -315,9 +315,9 @@ fn shadow_poison_wave_grants_moving_vision_to_caster_team_only() {
     s.hero(sd)
         .cast_on(Ab::SHADOW_POISON, witness_pos)
         .until_cast();
-    s.wait_until(secs(2.0), "wave reveals witness", |s| sees_witness(s, sd));
+    s.wait_until(2.s(), "wave reveals witness", |s| sees_witness(s, sd));
     assert!(!sees_witness(&s, foe));
-    s.advance(secs(1.5));
+    s.advance(1.5.s());
     assert!(!sees_witness(&s, sd));
 }
 
@@ -334,13 +334,13 @@ fn shadow_poison_multi_caster_isolation_and_reset() {
     let fpos = s.view(foe).pos;
     s.hero(sd1).cast_on(Ab::SHADOW_POISON, fpos).until_cast();
     s.hero(sd2).cast_on(Ab::SHADOW_POISON, fpos).until_cast();
-    s.advance(ms(500));
+    s.advance(500.ms());
     s.expect_effect(foe, Ef::SHADOW_DEMON_SHADOW_POISON);
     s.hero(sd1).cast(Ab::SHADOW_POISON_RELEASE).until_cast();
-    s.advance(ms(100));
+    s.advance(100.ms());
     s.expect_effect(foe, Ef::SHADOW_DEMON_SHADOW_POISON);
     s.hero(sd2).reset_hero();
-    s.advance(ms(100));
+    s.advance(100.ms());
     s.expect_no_effect(foe, Ef::SHADOW_DEMON_SHADOW_POISON);
 }
 
@@ -370,7 +370,7 @@ fn demonic_purge_bkb_scepter_break_cleanse_holy_locket_talents_and_allied_linken
     s.hero(foe)
         .use_item("item_black_king_bar")
         .until_cast()
-        .disarm_self(secs(25.0));
+        .disarm_self(25.s());
     let hp0 = s.view(foe).hp;
     assert!(
         dmg_by(&mut s, foe, foe, Ab::DEMONIC_PURGE, |s| {
@@ -378,14 +378,14 @@ fn demonic_purge_bkb_scepter_break_cleanse_holy_locket_talents_and_allied_linken
             s.expect_effect(foe, Ef::SHADOW_DEMON_PURGE_SLOW);
             s.expect_status(foe, StatusFlags::BROKEN);
             assert_eq!(s.view(sd).ability_charges(Ab::DEMONIC_PURGE), 1);
-            s.advance(secs(1.2));
+            s.advance(1.2.s());
             s.expect_effect(foe, Ef::SHADOW_DEMON_SHADOW_POISON);
             s.hero(sd).cast_on(Ab::DEMONIC_PURGE, foe).until_cast();
             assert_eq!(s.view(sd).ability_charges(Ab::DEMONIC_PURGE), 0);
             s.hero(sd)
                 .try_cast_on(Ab::DEMONIC_PURGE, foe)
                 .expect_rejected(RejectReason::OnCooldown);
-            s.advance(secs(5.5));
+            s.advance(5.5.s());
         }) > 0
     );
     assert!(s.view(foe).hp < hp0);
@@ -410,7 +410,7 @@ fn demonic_purge_bkb_scepter_break_cleanse_holy_locket_talents_and_allied_linken
             s.expect_status(ally, StatusFlags::INVULNERABLE);
             s.expect_no_status(sd, StatusFlags::INVULNERABLE);
             assert!(s.view(ally).item_ready(ItemId::LINKENS_SPHERE));
-            s.advance(secs(5.5));
+            s.advance(5.5.s());
         })
         .heals()
         .by(Ab::DEMONIC_CLEANSE)
@@ -424,7 +424,7 @@ fn demonic_purge_bkb_scepter_break_cleanse_holy_locket_talents_and_allied_linken
     s.hero(ally).set_pools(15, 100);
     let m_base = s.checkpoint();
     s.hero(sd).cast_on(Ab::DEMONIC_CLEANSE, ally).until_cast();
-    s.advance(secs(7.7));
+    s.advance(7.7.s());
     assert_eq!(
         s.healed_on_by(sd, ally, Inflictor::Ability(Ab::DEMONIC_CLEANSE), m_base),
         425
@@ -469,7 +469,7 @@ fn demonic_purge_lotus_reflection_linkens_and_cleanse_cooldown() {
             s.view(reflector)
                 .ability_cooldown_remaining(Ab::DEMONIC_CLEANSE),
         ),
-        (1, 0, ms(0))
+        (1, 0, 0.ms())
     );
 }
 
@@ -492,13 +492,13 @@ fn demonic_purge_and_disruption_charges_across_refresher_refresh_and_wtf() {
                 s.hero(sd).cast_on(Ab::DEMONIC_PURGE, foe).until_cast();
                 s.hero(sd).cast_on(Ab::DISRUPTION, foe).until_cast();
                 s.hero(sd).cast_on(Ab::DEMONIC_CLEANSE, sd).until_cast();
-                s.advance(secs(3.0));
+                s.advance(3.s());
             }
         } else {
             for _ in 0..2 {
                 s.hero(sd).cast_on(Ab::DEMONIC_PURGE, foe).until_cast();
                 s.hero(sd).cast_on(Ab::DISRUPTION, foe).until_cast();
-                s.advance(secs(3.0));
+                s.advance(3.s());
             }
             assert_eq!(
                 (
@@ -512,10 +512,10 @@ fn demonic_purge_and_disruption_charges_across_refresher_refresh_and_wtf() {
             } else {
                 s.hero(sd).refresh();
             }
-            s.advance(ms(100));
+            s.advance(100.ms());
             assert_eq!(
                 s.view(sd).ability_cooldown_remaining(Ab::DEMONIC_CLEANSE),
-                ms(0)
+                0.ms()
             );
         }
         assert_eq!(
@@ -535,13 +535,11 @@ fn shadow_demon_disruption_illusion_applies_menace_on_attack() {
         Seat::dire(HeroId::BANE).east(2000),
     ]);
     s.hero(demon).cast_on(Ab::DISRUPTION, demon).until_cast();
-    s.wait_until(secs(4.0), "Disruption spawns 2 illusions", |s| {
+    s.wait_until(4.s(), "Disruption spawns 2 illusions", |s| {
         s.illusions_of(demon).len() == 2
     });
     let ills = s.illusions_of(demon);
-    s.hero(demon)
-        .stun(demon, secs(3.0))
-        .stun(ills[1], secs(3.0));
+    s.hero(demon).stun(demon, 3.s()).stun(ills[1], 3.s());
     s.hero(bane).at(arena_east(240)).stop();
     s.unit(ills[0]).attack(bane).until_hit_on(bane);
     assert_eq!(s.view(bane).effect_stacks(Ef::SHADOW_DEMON_MENACE), Some(1));
@@ -558,11 +556,11 @@ fn shadow_demon_demonic_purge_end_damage_hits_disrupted_target() {
     ]);
     let mark = s.checkpoint();
     let _ = s.hero(sd).cast_on(Ab::DEMONIC_PURGE, axe);
-    s.advance(ms(3666));
+    s.advance(3666.ms());
     let _ = s.hero(sd).cast_on(Ab::DISRUPTION, axe);
-    s.advance(ms(1333));
+    s.advance(1333.ms());
     assert!(!s.view(axe).has_world_body() && !s.can_see(sd, axe));
-    s.advance(ms(2333));
+    s.advance(2333.ms());
     assert_eq!(
         s.events_for(axe)
             .since(mark)
@@ -594,10 +592,10 @@ fn shadow_demon_disseminate_reflects_pre_mitigation_damage() {
     ]);
     s.hero(sd)
         .cast_on(Ab::DISSEMINATE, axe)
-        .until_cast_within(secs(1.0));
+        .until_cast_within(1.s());
     let lina_hp0 = s.view(lina).hp;
     s.hero(sd).damage_on(axe, 1000, DamageKind::Magical);
-    s.advance(secs(0.17));
+    s.advance(0.17.s());
     assert!(lina_hp0 - s.view(lina).hp >= 220);
 }
 
@@ -612,12 +610,12 @@ fn shadow_demon_disseminate_hp_removal_does_not_mute_blink_dagger() {
     ]);
     s.hero(sd)
         .cast_on(Ab::DISSEMINATE, axe)
-        .until_cast_within(secs(1.0));
+        .until_cast_within(1.s());
     let lina_id = s.view(lina).id;
     let removal = s
         .measure(lina, |s| {
             s.hero(sd).damage_on(axe, 400, DamageKind::Pure);
-            s.advance(secs(0.1));
+            s.advance(0.1.s());
         })
         .all()
         .find_map(|e| match e.kind {
@@ -647,7 +645,7 @@ fn shadow_demon_disseminate_duration_pauses_during_disruption() {
         .cast_on(Ab::DISSEMINATE, axe)
         .until_effect(axe, Ef::SHADOW_DEMON_DISSEMINATE);
     let _ = s.hero(sd).cast_on(Ab::DISRUPTION, axe);
-    s.advance(secs(6.5));
+    s.advance(6.5.s());
     s.expect_effect(axe, Ef::SHADOW_DEMON_DISSEMINATE);
 }
 
@@ -670,7 +668,7 @@ fn shadow_demon_demonic_cleanse_does_not_share_scepter_charges_with_demonic_purg
         ),
         (2, 0)
     );
-    assert!(s.view(sd).ability_cooldown_remaining(Ab::DEMONIC_CLEANSE) > secs(33.0));
+    assert!(s.view(sd).ability_cooldown_remaining(Ab::DEMONIC_CLEANSE) > 33.s());
 }
 
 #[test]
@@ -695,23 +693,23 @@ fn shadow_demon_disruption_illusions_do_not_pause_disseminate() {
         Seat::dire(HeroId::AXE).east(250),
     ]);
     let _ = s.hero(sd).cast_on(Ab::DISRUPTION, axe);
-    s.wait_until(secs(3.5), "Disruption illusions spawn", |s| {
+    s.wait_until(3.5.s(), "Disruption illusions spawn", |s| {
         !s.illusions_of(sd).is_empty()
     });
     let ill = s.illusions_of(sd)[0];
     let _ = s.hero(sd).cast_on(Ab::DISSEMINATE, ill);
-    s.wait_until(secs(0.6), "Disseminate on illusion", |s| {
+    s.wait_until(0.6.s(), "Disseminate on illusion", |s| {
         s.unit_view(ill).has_effect(Ef::SHADOW_DEMON_DISSEMINATE)
     });
     let before = s
         .unit_view(ill)
         .effect_remaining(Ef::SHADOW_DEMON_DISSEMINATE)
         .expect("before");
-    s.advance(secs(1.0));
+    s.advance(1.s());
     let drop = before.saturating_sub(
         s.unit_view(ill)
             .effect_remaining(Ef::SHADOW_DEMON_DISSEMINATE)
             .expect("after"),
     );
-    assert!(drop >= ms(950) && drop <= ms(1050), "drop={drop:?}");
+    assert!(drop >= 950.ms() && drop <= 1050.ms(), "drop={drop:?}");
 }

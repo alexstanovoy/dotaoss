@@ -10,7 +10,7 @@ use bota_proto::{
     MapId, ObjectiveSet, Order, RuneKind, StatusFlags, Target, Team, UnitKind, UnitView, Vec2,
 };
 use bota_testkit::{
-    ARENA_WEST, Checkpoint, Seat, SeatHandle, SeatSpec, TestServer, item, ms, secs,
+    ARENA_WEST, Checkpoint, DurationExt, Seat, SeatHandle, SeatSpec, TestServer, item,
 };
 
 use super::{kill_roshan, pt, respawn_roshan, roshan_pos, spell_fx};
@@ -78,17 +78,15 @@ fn boss_roared(s: &TestServer, viewer: SeatHandle, mark: Checkpoint) -> bool {
 }
 
 fn wait_boss_roared(s: &mut TestServer, viewer: SeatHandle, mark: Checkpoint, msg: &str) {
-    s.wait_until(secs(4.0), msg, |s| boss_roared(s, viewer, mark));
+    s.wait_until(4.s(), msg, |s| boss_roared(s, viewer, mark));
 }
 
 fn wait_grab(s: &mut TestServer) {
-    s.wait_until(secs(4.0), "Roshan grabs victim", |s| {
-        rosh(s).channel.is_some()
-    });
+    s.wait_until(4.s(), "Roshan grabs victim", |s| rosh(s).channel.is_some());
 }
 
 fn wait_throw_lands(s: &mut TestServer, victim: SeatHandle, mark: Checkpoint, msg: &str) {
-    s.wait_until(secs(6.0), msg, |s| {
+    s.wait_until(6.s(), msg, |s| {
         s.events_for(victim)
             .since(mark)
             .damaged(victim)
@@ -106,9 +104,9 @@ fn nuke_and_poke_rosh(s: &mut TestServer, seat: SeatHandle, rosh_id: EntityId) {
 
 fn start_river_migration(s: &mut TestServer) -> (Vec2, Vec2) {
     s.set_game_time(15 * 60);
-    s.advance(secs(6.0));
+    s.advance(6.s());
     let p1 = rosh_at(s);
-    s.advance(ms(400));
+    s.advance(400.ms());
     let p2 = rosh_at(s);
     let (dx, dy) = (
         i64::from(p2.x.to_int() - p1.x.to_int()),
@@ -148,7 +146,7 @@ fn plant_banner_and_lure_roshan(s: &mut TestServer, rad: SeatHandle) -> (EntityI
             target: Target::Unit(loot_id),
         })
         .expect_accepted();
-    s.wait_until(secs(3.0), "hero takes Banner", |s| {
+    s.wait_until(3.s(), "hero takes Banner", |s| {
         s.view(rad).has_item(ItemId::ROSHANS_BANNER)
     });
     let pit = respawn_roshan(s);
@@ -156,7 +154,7 @@ fn plant_banner_and_lure_roshan(s: &mut TestServer, rad: SeatHandle) -> (EntityI
     s.hero(rad).at(spot + pt(80, 0)).stop();
     s.hero(rad)
         .use_item_on(ItemId::ROSHANS_BANNER, spot)
-        .until_cast_within(secs(2.0));
+        .until_cast_within(2.s());
     let banner_id = s
         .full_view()
         .units()
@@ -172,9 +170,9 @@ fn plant_banner_and_lure_roshan(s: &mut TestServer, rad: SeatHandle) -> (EntityI
     s.hero(rad).at(pit + pt(100, 0)).stop();
     let rosh_id = s.roshan_id(rad).unwrap();
     s.hero(rad).attack(Target::Unit(rosh_id));
-    s.wait_until(secs(2.0), "provoke Roshan", |s| rosh(s).hp < rosh(s).max_hp);
+    s.wait_until(2.s(), "provoke Roshan", |s| rosh(s).hp < rosh(s).max_hp);
     s.hero(rad).move_to(beyond);
-    s.wait_until(secs(5.0), "Roshan reaches Banner vicinity", |s| {
+    s.wait_until(5.s(), "Roshan reaches Banner vicinity", |s| {
         roshan_pos(s).is_some_and(|p| p.within(spot, rules::units(320)))
     });
     (banner_id, spot)
@@ -231,18 +229,18 @@ fn roshan_waits_until_fifteen_minutes_and_walks_between_pits_on_natural_transiti
     assert_eq!(roshan_pos(&s), Some(ROSHAN_DAY_PIT));
 
     s.set_game_time(7 * 60);
-    s.advance(secs(2.0));
+    s.advance(2.s());
     assert!(rosh_at(&s).within(ROSHAN_DAY_PIT, rules::units(50)));
 
     s.set_game_time(15 * 60);
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert!(rosh_at(&s).within(ROSHAN_DAY_PIT, rules::units(150)));
-    s.wait_until(secs(60.0), "Roshan reaches night pit", |s| {
+    s.wait_until(60.s(), "Roshan reaches night pit", |s| {
         roshan_pos(s).is_some_and(|p| p.within(ROSHAN_NIGHT_PIT, rules::units(120)))
     });
 
     s.set_game_time(20 * 60);
-    s.advance(secs(3.0));
+    s.advance(3.s());
     assert!(
         rosh_at(&s).distance_squared(ROSHAN_DAY_PIT)
             < ROSHAN_NIGHT_PIT.distance_squared(ROSHAN_DAY_PIT)
@@ -267,14 +265,14 @@ fn roshan_respawns_within_eight_to_eleven_minutes_in_the_current_pit() {
         assert!(roshan_pos(&s).is_none());
 
         s.set_game_time(fell_at + 475);
-        s.advance(ms(100));
+        s.advance(100.ms());
         assert!(roshan_pos(&s).is_none(), "not yet respawned before 8m");
 
         let delay = (480..=665)
             .step_by(5)
             .find(|&step| {
                 s.set_game_time(fell_at + step);
-                s.wait_until_opt(ms(150), |s| roshan_pos(s).is_some())
+                s.wait_until_opt(150.ms(), |s| roshan_pos(s).is_some())
             })
             .expect("respawns within 8..=11m");
         respawn_secs.push(delay);
@@ -286,7 +284,7 @@ fn roshan_respawns_within_eight_to_eleven_minutes_in_the_current_pit() {
 
     let (mut s, [rad, _]) = sf_roshan();
     s.set_game_time(16 * 60);
-    s.advance(ms(100));
+    s.advance(100.ms());
     kill_roshan(&mut s, rad);
     let at = respawn_roshan(&mut s);
     let expected = if (s.clock_secs() / 300) % 2 == 1 {
@@ -315,18 +313,16 @@ fn roshan_uses_each_exact_respawn_window_through_the_ninth_fall() {
         kill_roshan(&mut s, rad);
         let fell_at = s.clock_secs().max(0) as u32;
         s.set_game_time(fell_at + early - 5);
-        s.advance(secs(1.0));
+        s.advance(1.s());
         assert!(
             roshan_pos(&s).is_none(),
             "fall {}: dead before {early}s",
             i + 1
         );
         s.set_game_time(fell_at + late + 5);
-        s.wait_until(
-            secs(2.0),
-            &format!("fall {}: alive by {late}s", i + 1),
-            |s| roshan_pos(s).is_some(),
-        );
+        s.wait_until(2.s(), &format!("fall {}: alive by {late}s", i + 1), |s| {
+            roshan_pos(s).is_some()
+        });
     }
 }
 
@@ -336,7 +332,7 @@ fn roshan_grows_health_damage_experience_from_one_minute_and_aura_armor_from_the
     let base = rosh(&s);
 
     s.set_game_time(5 * 60);
-    s.advance(ms(200));
+    s.advance(200.ms());
     let at5 = rosh(&s);
     assert!(at5.max_hp > base.max_hp && at5.attack_damage > base.attack_damage);
     assert!(
@@ -345,7 +341,7 @@ fn roshan_grows_health_damage_experience_from_one_minute_and_aura_armor_from_the
     );
 
     s.set_game_time(10 * 60);
-    s.advance(ms(200));
+    s.advance(200.ms());
     let at10 = rosh(&s);
     assert!(
         at10.max_hp > at5.max_hp
@@ -360,7 +356,7 @@ fn roshans_clock_keeps_growing_while_he_is_dead_and_respawns_at_current_strength
     let hp0 = rosh(&s).max_hp;
     kill_roshan(&mut s, rad);
     s.set_game_time(12 * 60);
-    s.wait_until(secs(2.0), "Roshan respawns at 12:00", |s| {
+    s.wait_until(2.s(), "Roshan respawns at 12:00", |s| {
         roshan_pos(s).is_some()
     });
     assert!(rosh(&s).max_hp >= hp0 + 1000);
@@ -370,11 +366,11 @@ fn roshans_clock_keeps_growing_while_he_is_dead_and_respawns_at_current_strength
 fn devotion_only_spreads_its_fractional_armor_to_close_vulnerable_allies_and_lingers() {
     let (mut s, [rad, _]) = sf_roshan();
     s.set_game_time(5 * 60);
-    s.advance(ms(200));
+    s.advance(200.ms());
     let pit = rosh_at(&s);
     let hero_armor0 = s.view(rad).armor;
     s.hero(rad).at(pit + pt(80, 0)).stop();
-    s.advance(ms(300));
+    s.advance(300.ms());
     assert_eq!(
         s.view(rad).armor,
         hero_armor0,
@@ -395,7 +391,7 @@ fn roshans_npc_level_attack_speed_and_bounty_are_the_boss_rows() {
     let (rad_g0, dire_g0) = (s.player(rad).gold(), s.player(dire).gold());
     let rosh_id = s.roshan_id(rad).unwrap();
     s.hero(rad).destroy(Target::Unit(rosh_id));
-    s.advance(ms(100));
+    s.advance(100.ms());
 
     assert_eq!(
         (s.player(rad).xp - rad_xp0, s.player(dire).xp - dire_xp0),
@@ -418,15 +414,15 @@ fn roshans_status_resistance_and_slow_resistance_reduce_different_parts_of_a_slo
 
     s.hero(rad)
         .use_item_on("item_diffusal_blade", Target::Unit(rosh_id))
-        .until_cast_within(secs(2.0));
+        .until_cast_within(2.s());
     s.hero(rad)
         .refresh_hero(true, true)
         .use_item_on("item_diffusal_blade", Target::Unit(rosh_id))
-        .until_cast_within(secs(2.0));
-    s.advance(ms(100));
+        .until_cast_within(2.s());
+    s.advance(100.ms());
     let slowed = rosh(&s).move_speed;
     assert!(slowed < base_ms && slowed > Fixed::from_int(100));
-    s.advance(secs(3.3));
+    s.advance(3.3.s());
     assert_eq!(
         rosh(&s).move_speed,
         base_ms,
@@ -439,7 +435,7 @@ fn roshan_keeps_its_phased_body_when_an_enemy_stands_in_the_same_spot() {
     let (mut s, [rad, _]) = sf_roshan();
     let pos = rosh_at(&s);
     s.hero(rad).at(pos).stop();
-    s.advance(ms(200));
+    s.advance(200.ms());
     assert!(rosh_at(&s).within(pos, rules::units(30)));
 }
 
@@ -455,9 +451,9 @@ fn roshan_physics_walks_through_trees_without_flying_or_destroying_them() {
     let trees0 = s.full_view().planted_trees.len();
     s.hero(rad)
         .use_item_on(ItemId::IRON_BRANCH, tree_spot)
-        .until_cast_within(secs(2.0));
+        .until_cast_within(2.s());
     assert_eq!(s.full_view().planted_trees.len(), trees0 + 1);
-    s.advance(secs(2.0));
+    s.advance(2.s());
     assert_eq!(
         s.full_view().planted_trees.len(),
         trees0 + 1,
@@ -477,8 +473,8 @@ fn a_hook_passes_through_roshan_without_damage_drag_or_stun() {
     let ev = s.measure(pudge, |s| {
         s.hero(pudge)
             .cast_on(AbilityId::MEAT_HOOK, pos)
-            .until_cast_within(secs(2.0));
-        s.advance(secs(1.2));
+            .until_cast_within(2.s());
+        s.advance(1.2.s());
     });
     ev.damaged_any()
         .by_ability(AbilityId::MEAT_HOOK)
@@ -501,7 +497,7 @@ fn roshan_can_be_attacked_from_inside_either_pit_and_ignores_outside_attacks() {
         let rosh_id = s.roshan_id(rad).expect("spotter grants sight");
         let ev = s.measure(rad, |s| {
             s.hero(rad).attack(Target::Unit(rosh_id));
-            s.advance(secs(2.0));
+            s.advance(2.s());
         });
         assert_eq!(ev.damaged_unit(rosh_id).any(), inside, "inside={inside}");
     }
@@ -518,7 +514,7 @@ fn a_hero_outside_the_pit_begins_no_swing_at_roshan_standing_in_it() {
     let rosh_id = s.roshan_id(outside).unwrap();
     let ev = s.measure(outside, |s| {
         s.hero(outside).attack(Target::Unit(rosh_id));
-        s.advance(ms(500));
+        s.advance(500.ms());
     });
     assert!(
         !ev.all().any(
@@ -534,18 +530,18 @@ fn roshan_walking_between_pits_is_attacked_by_nobody_outside_them_in_either_dire
         let (mut s, [rad, _]) = sf_roshan();
         if minute == 20 {
             s.set_game_time(15 * 60);
-            s.wait_until(secs(60.0), "arrives at night pit", |s| {
+            s.wait_until(60.s(), "arrives at night pit", |s| {
                 roshan_pos(s).is_some_and(|p| p.within(ROSHAN_NIGHT_PIT, rules::units(120)))
             });
         }
         s.set_game_time(minute * 60);
-        s.advance(secs(6.0));
+        s.advance(6.s());
         let pos = rosh_at(&s);
         s.hero(rad).at(pos + pt(0, 260)).stop();
         let rosh_id = s.roshan_id(rad).unwrap();
         let ev = s.measure(rad, |s| {
             s.hero(rad).attack(Target::Unit(rosh_id));
-            s.advance(secs(1.0));
+            s.advance(1.s());
         });
         ev.damaged_unit(rosh_id).assert_none();
     }
@@ -564,12 +560,12 @@ fn spells_and_item_actives_reach_roshan_walking_between_pits() {
     let rosh_id = s.roshan_id(rad).unwrap();
     s.hero(rad)
         .use_item_on("item_dagon", Target::Unit(rosh_id))
-        .until_cast_within(secs(2.0));
+        .until_cast_within(2.s());
     s.hero(rad).refresh_hero(true, true);
     let ev = s.measure(rad, |s| {
         s.hero(rad)
             .use_item_on("item_dagon", Target::Unit(rosh_id))
-            .until_cast_within(secs(2.0));
+            .until_cast_within(2.s());
     });
     ev.damaged_unit(rosh_id).assert_any();
 }
@@ -589,15 +585,15 @@ fn flying_vision_cannot_cross_a_pit_boundary_in_either_direction() {
     s.hero(dire).at(ROSHAN_DAY_PIT + pt(40, 0)).stop();
     s.hero(bat)
         .cast(AbilityId::FIREFLY)
-        .until_cast_within(secs(2.0));
-    s.advance(ms(150));
+        .until_cast_within(2.s());
+    s.advance(150.ms());
     assert!(s.entity_of(bat, dire).is_none() && s.roshan_id(bat).is_none());
 
     s.hero(bat).at(ROSHAN_DAY_PIT + pt(-40, 0)).stop();
-    s.advance(ms(150));
+    s.advance(150.ms());
     assert!(s.entity_of(bat, dire).is_some());
     s.hero(dire).at(ROSHAN_DAY_PIT + pt(-650, 0)).stop();
-    s.advance(ms(150));
+    s.advance(150.ms());
     assert!(s.entity_of(bat, dire).is_none());
 }
 
@@ -615,13 +611,13 @@ fn pit_a_courier_has_no_ground_or_flying_vision_inside_either_pit() {
         );
         let courier = s.courier(rad).unwrap();
         s.unit(courier).at(pit).stop();
-        s.advance(ms(150));
+        s.advance(150.ms());
         assert!(s.entity_of(rad, dire).is_none());
         assert_eq!(s.unit_view(courier).vision_radius, Some(Fixed::ZERO));
 
         s.unit(courier).at(ARENA_WEST).stop();
         s.hero(dire).at(ARENA_WEST + pt(60, 0)).stop();
-        s.advance(ms(150));
+        s.advance(150.ms());
         assert!(s.entity_of(rad, dire).is_some());
     }
 }
@@ -638,14 +634,14 @@ fn pit_branches_cannot_plant_a_tree_inside_either_pit_or_spend_a_charge() {
         let _ = s
             .hero(rad)
             .try_use_item_on(ItemId::IRON_BRANCH, pit + pt(100, 0));
-        s.advance(ms(200));
+        s.advance(200.ms());
         assert_eq!(s.full_view().planted_trees.len(), trees0);
         assert!(s.view(rad).has_item(ItemId::IRON_BRANCH));
 
         s.hero(rad).at(ARENA_WEST).stop();
         s.hero(rad)
             .use_item_on(ItemId::IRON_BRANCH, ARENA_WEST + pt(100, 0))
-            .until_cast_within(secs(2.0));
+            .until_cast_within(2.s());
         assert_eq!(s.full_view().planted_trees.len(), trees0 + 1);
         assert!(!s.view(rad).has_item(ItemId::IRON_BRANCH));
     }
@@ -657,7 +653,7 @@ fn pit_roshan_takes_one_pip_of_a_ward_and_two_of_a_banner() {
     let (banner_id, _) = plant_banner_and_lure_roshan(&mut s, rad);
     let max_hp = s.full_view().unit(banner_id).unwrap().max_hp;
     s.hero(rad).at(ARENA_WEST).stop();
-    s.wait_until(secs(4.0), "Roshan strikes Banner", |s| {
+    s.wait_until(4.s(), "Roshan strikes Banner", |s| {
         s.full_view().unit(banner_id).is_some_and(|u| u.hp < max_hp)
     });
     assert_eq!(
@@ -675,12 +671,12 @@ fn pit_roshan_clears_a_visible_ward_before_chasing_a_distant_provoker_but_prefer
     let pos = rosh_at(&s);
     s.hero(rad).at(pos + pt(-90, 0)).stop();
     let mark = s.checkpoint();
-    s.wait_until(secs(3.0), "Roshan attacks nearby hero", |s| {
+    s.wait_until(3.s(), "Roshan attacks nearby hero", |s| {
         s.events_for(rad).since(mark).damaged(rad).any()
     });
     s.hero(rad).at(ARENA_WEST).stop();
     let banner_hp = s.full_view().unit(banner_id).unwrap().hp;
-    s.wait_until(secs(4.0), "Roshan strikes Banner when hero leaves", |s| {
+    s.wait_until(4.s(), "Roshan strikes Banner when hero leaves", |s| {
         s.full_view()
             .unit(banner_id)
             .is_none_or(|u| u.hp < banner_hp)
@@ -693,7 +689,7 @@ fn hurting_a_camp_creep_does_not_wake_an_independent_boss() {
     let pit = rosh_at(&s);
     let (kobold, k_pos) = s.spawn_isolated_camp_neutral(rad, NeutralKind::Kobold);
     s.hero(rad).at(k_pos + pt(0, -120)).stop().attack(kobold);
-    s.advance(secs(1.5));
+    s.advance(1.5.s());
     assert_eq!(rosh_at(&s), pit);
 }
 
@@ -710,8 +706,8 @@ fn a_blow_does_not_interrupt_roshans_walk_to_the_other_pit() {
     let rosh_id = s.roshan_id(rad).unwrap();
     s.hero(rad)
         .use_item_on("item_dagon", Target::Unit(rosh_id))
-        .until_cast_within(secs(2.0));
-    s.advance(secs(2.0));
+        .until_cast_within(2.s());
+    s.advance(2.s());
     assert!(
         rosh_at(&s).distance_squared(ROSHAN_NIGHT_PIT) < pos0.distance_squared(ROSHAN_NIGHT_PIT)
     );
@@ -721,20 +717,20 @@ fn a_blow_does_not_interrupt_roshans_walk_to_the_other_pit() {
 fn roshan_wakes_at_night_and_returns_home_after_being_led_beyond_his_leash() {
     let (mut s, [rad, _]) = sf_roshan();
     s.time_of_day(true);
-    s.advance(ms(100));
+    s.advance(100.ms());
     let pit = rosh_at(&s);
     s.hero(rad).at(pit + pt(110, 0)).stop();
     let rosh_id = s.roshan_id(rad).unwrap();
     s.hero(rad).attack(Target::Unit(rosh_id));
-    s.wait_until(secs(2.0), "hero damages Roshan at night", |s| {
+    s.wait_until(2.s(), "hero damages Roshan at night", |s| {
         rosh(s).hp < rosh(s).max_hp
     });
     s.hero(rad).move_to(pit + pt(600, -500));
-    s.wait_until(secs(4.0), "Roshan chases out of pit", |s| {
+    s.wait_until(4.s(), "Roshan chases out of pit", |s| {
         rosh_at(s).distance_squared(pit) > rules::units(150).squared_raw()
     });
     s.hero(rad).at(ARENA_WEST).stop();
-    s.wait_until(secs(10.0), "Roshan leashes back home to pit", |s| {
+    s.wait_until(10.s(), "Roshan leashes back home to pit", |s| {
         rosh_at(s).within(pit, rules::units(120))
     });
 }
@@ -776,14 +772,14 @@ fn public_lair_knowledge_keeps_hidden_respawns_private_and_persists_only_the_vie
     );
 
     s.hero(rad).at(respawn_pit + pt(80, 0)).stop();
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert!(s.lair(rad).unwrap().alive_known_by.radiant);
     assert!(
         !s.lair(dire).unwrap().alive_known_by.radiant && !s.lair(dire).unwrap().alive_known_by.dire
     );
 
     s.hero(rad).at(pt(2112, 3128)).stop();
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert!(
         s.lair(rad).unwrap().alive_known_by.radiant,
         "sighting persists after leaving"
@@ -833,18 +829,18 @@ fn spell_block_spends_dismembers_mana_and_cooldown_without_starting_a_channel() 
         .refresh_hero(true, true)
         .stop();
     let rosh_id = s.roshan_id(pudge).unwrap();
-    s.hero(pudge).stun(Target::Unit(rosh_id), secs(10.0));
+    s.hero(pudge).stun(Target::Unit(rosh_id), 10.s());
     let mana0 = s.view(pudge).mana;
 
     s.hero(pudge)
         .cast_on(AbilityId::DISMEMBER, Target::Unit(rosh_id))
-        .until_cast_within(secs(2.0));
-    s.advance(ms(150));
+        .until_cast_within(2.s());
+    s.advance(150.ms());
     assert!(mana0 - s.view(pudge).mana >= 95);
     assert!(
         s.view(pudge)
             .ability_cooldown_remaining(AbilityId::DISMEMBER)
-            >= secs(28.0)
+            >= 28.s()
     );
     assert!(s.view(pudge).channel.is_none());
 }
@@ -860,17 +856,17 @@ fn spell_block_ignores_invalid_targets_and_becomes_ready_after_fifteen_seconds()
         .refresh_hero(true, true)
         .stop();
     let rosh_id = s.roshan_id(pudge).unwrap();
-    s.hero(pudge).stun(Target::Unit(rosh_id), secs(20.0));
+    s.hero(pudge).stun(Target::Unit(rosh_id), 20.s());
 
     for wait_before in [false, true] {
         if wait_before {
-            s.advance(secs(15.5));
+            s.advance(15.5.s());
             s.hero(pudge).refresh_hero(true, true);
         }
         let ev = s.measure(pudge, |s| {
             s.hero(pudge)
                 .cast_on(AbilityId::DISMEMBER, Target::Unit(rosh_id))
-                .until_cast_within(secs(2.0));
+                .until_cast_within(2.s());
         });
         ev.casts()
             .ability(NeutralAbility::SpellBlock.id())
@@ -902,7 +898,7 @@ fn dismember_refuses_without_spending_when_pit_sight_disappears_before_its_cast_
         .try_cast_on(AbilityId::DISMEMBER, Target::Unit(rosh_id))
         .expect_accepted();
     s.hero(spotter).at(ARENA_WEST).stop();
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert_eq!(
         s.view(pudge)
             .ability_cooldown_remaining(AbilityId::DISMEMBER),
@@ -926,12 +922,12 @@ fn unblocked_dismember_releases_roshan_after_his_status_resisted_duration() {
     let rosh_id = s.roshan_id(pudge).unwrap();
     s.hero(pudge)
         .use_item_on("item_dagon", Target::Unit(rosh_id))
-        .until_cast_within(secs(2.0));
+        .until_cast_within(2.s());
     s.hero(pudge)
         .cast_on(AbilityId::DISMEMBER, Target::Unit(rosh_id))
-        .until_cast_within(secs(2.0));
+        .until_cast_within(2.s());
     assert!(s.view(pudge).channel.is_some());
-    s.wait_until(secs(3.5), "status-resisted Dismember finishes", |s| {
+    s.wait_until(3.5.s(), "status-resisted Dismember finishes", |s| {
         s.view(pudge).channel.is_none()
     });
 }
@@ -952,7 +948,7 @@ fn illusion_attack_reduction_does_not_reduce_spell_damage() {
     let mark = s.checkpoint();
     s.unit(ill).attack(Target::Unit(rosh_id));
     s.wait_until(
-        secs(4.0),
+        4.s(),
         "illusion lands attack and Radiance burn on Roshan",
         |s| {
             let dmg = s.events_for(rad).since(mark).damaged_unit(rosh_id);
@@ -981,11 +977,11 @@ fn lifesteal_from_roshan_keeps_fractional_health_with_the_creep_factor() {
         .stop();
     let rosh_id = s.roshan_id(rad).unwrap();
     s.hero(rad)
-        .stun(Target::Unit(rosh_id), secs(15.0))
+        .stun(Target::Unit(rosh_id), 15.s())
         .set_pools(40, 100);
     let (hp0, mark) = (s.view(rad).hp, s.checkpoint());
     s.hero(rad).attack(Target::Unit(rosh_id));
-    s.wait_until(secs(6.0), "hero lands 4 attacks on Roshan", |s| {
+    s.wait_until(6.s(), "hero lands 4 attacks on Roshan", |s| {
         s.events_for(rad).since(mark).damaged_unit(rosh_id).count() >= 4
     });
     let (dealt, gained) = (
@@ -1004,7 +1000,7 @@ fn roshan_can_target_a_courier_and_his_melee_attack_counts_as_a_heros() {
     let courier = s.courier(rad).unwrap();
     let pos = rosh_at(&s);
     s.unit(courier).at(pos + pt(80, 0)).stop();
-    s.wait_until(secs(5.0), "Roshan kills courier", |s| {
+    s.wait_until(5.s(), "Roshan kills courier", |s| {
         s.try_unit_view(courier).is_none()
     });
 }
@@ -1023,7 +1019,7 @@ fn a_spell_bolt_arrives_as_a_spell_instead_of_an_attack() {
     let ev_atk = s.measure(lion, |s| {
         let m = s.checkpoint();
         s.hero(lion).attack(Target::Unit(rosh_id));
-        s.wait_until(secs(3.0), "ranged attack lands on Roshan", |s| {
+        s.wait_until(3.s(), "ranged attack lands on Roshan", |s| {
             s.events_for(lion).since(m).damaged_unit(rosh_id).any()
         });
     });
@@ -1035,7 +1031,7 @@ fn a_spell_bolt_arrives_as_a_spell_instead_of_an_attack() {
     let ev_sp = s.measure(lion, |s| {
         s.hero(lion)
             .cast_on(AbilityId::FINGER_OF_DEATH, Target::Unit(rosh_id))
-            .until_cast_within(secs(2.0));
+            .until_cast_within(2.s());
     });
     ev_sp
         .casts()
@@ -1059,10 +1055,10 @@ fn roshan_slams_a_crowd_with_a_hero_and_deals_double_damage_to_creeps() {
     let ev = s.measure(rad, |s| {
         let m = s.checkpoint();
         s.hero(rad).attack(Target::Unit(rosh_id));
-        s.wait_until(secs(5.0), "Roshan casts Slam on crowd", |s| {
+        s.wait_until(5.s(), "Roshan casts Slam on crowd", |s| {
             s.events_for(rad).since(m).casts().ability(slam).any()
         });
-        s.advance(ms(150));
+        s.advance(150.ms());
     });
     let (hero_slam, creep_slam) = (
         ev.damaged(rad).by_ability(slam).amounts()[0],
@@ -1085,14 +1081,14 @@ fn roshan_does_not_slam_two_foes_or_a_crowd_without_a_hero() {
         let rosh_id = s.roshan_id(rad).unwrap();
         let ev = s.measure(rad, |s| {
             s.hero(rad).attack(Target::Unit(rosh_id));
-            s.advance(secs(3.0));
+            s.advance(3.s());
         });
         ev.casts().ability(slam).assert_none();
     }
     {
         let (mut s, [rad, _]) = sf_roshan();
         s.create_creeps(rad, false, rosh_at(&s) + pt(80, 0));
-        s.measure(rad, |s| s.advance(secs(3.0)))
+        s.measure(rad, |s| s.advance(3.s()))
             .casts()
             .ability(slam)
             .assert_none();
@@ -1109,15 +1105,15 @@ fn slam_does_not_damage_or_slow_spell_immune_heroes_or_couriers() {
     let (c_hp0, c_ms0) = (s.unit_view(courier).hp, s.unit_view(courier).move_speed);
     s.create_creeps(rad, false, pit + pt(-100, 0));
     let base_ms = s.view(rad).move_speed;
-    s.hero(rad).spell_immune(secs(6.0));
+    s.hero(rad).spell_immune(6.s());
     let (rosh_id, slam) = (s.roshan_id(rad).unwrap(), NeutralAbility::RoshanSlam.id());
     let ev = s.measure(rad, |s| {
         let m = s.checkpoint();
         s.hero(rad).attack(Target::Unit(rosh_id));
-        s.wait_until(secs(5.0), "Roshan casts Slam", |s| {
+        s.wait_until(5.s(), "Roshan casts Slam", |s| {
             s.events_for(rad).since(m).casts().ability(slam).any()
         });
-        s.advance(ms(150));
+        s.advance(150.ms());
     });
     ev.damaged_unit(courier.id()).by_ability(slam).assert_none();
     assert_eq!(
@@ -1138,13 +1134,13 @@ fn an_illusion_rune_cleanses_slam_but_preserves_the_heros_beneficial_haste() {
     s.create_creeps(rad, false, pit + pt(-100, 0));
     let rosh_id = s.roshan_id(rad).unwrap();
     s.hero(rad).attack(Target::Unit(rosh_id));
-    s.wait_for_effect(rad, spell_fx(NeutralAbility::RoshanSlam), secs(5.0));
+    s.wait_for_effect(rad, spell_fx(NeutralAbility::RoshanSlam), 5.s());
 
     s.hero(rad).at(ARENA_WEST).stop();
     s.grant_rune(rad, RuneKind::Haste);
     s.expect_effect(rad, EffectId::RUNE_HASTE);
     s.grant_rune(rad, RuneKind::Illusion);
-    s.wait_for_effect_end(rad, spell_fx(NeutralAbility::RoshanSlam), secs(2.0));
+    s.wait_for_effect_end(rad, spell_fx(NeutralAbility::RoshanSlam), 2.s());
     s.expect_effect(rad, EffectId::RUNE_HASTE);
 }
 
@@ -1156,7 +1152,7 @@ fn roshans_bash_is_a_conditional_physical_attack_bonus_blocked_once_and_disabled
     let (rosh_id, mark) = (s.roshan_id(rad).unwrap(), s.checkpoint());
     s.hero(rad).attack(Target::Unit(rosh_id));
     s.hero(rad).stop();
-    s.wait_until(secs(25.0), "Roshan procs Bash", |s| {
+    s.wait_until(25.s(), "Roshan procs Bash", |s| {
         s.view(rad).has_effect(EffectId::BASHED)
     });
     let hits = s
@@ -1167,19 +1163,19 @@ fn roshans_bash_is_a_conditional_physical_attack_bonus_blocked_once_and_disabled
         .amounts();
     assert!(*hits.iter().max().unwrap() > *hits.iter().min().unwrap() + 25);
 
-    s.wait_for_effect_end(rad, EffectId::BASHED, secs(2.5));
+    s.wait_for_effect_end(rad, EffectId::BASHED, 2.5.s());
     s.hero(rad)
         .item("item_silver_edge")
         .use_item("item_silver_edge")
-        .until_cast_within(secs(2.0));
-    s.advance(ms(400));
+        .until_cast_within(2.s());
+    s.advance(400.ms());
     s.hero(rad).attack(Target::Unit(rosh_id));
-    s.wait_until(secs(3.0), "Silver Edge breaks Roshan", |s| {
+    s.wait_until(3.s(), "Silver Edge breaks Roshan", |s| {
         rosh(s).effects.iter().any(|e| e.id == EffectId::BROKEN)
     });
     s.hero(rad).stop();
-    s.wait_for_effect_end(rad, EffectId::BASHED, secs(2.0));
-    s.advance(secs(2.5));
+    s.wait_for_effect_end(rad, EffectId::BASHED, 2.s());
+    s.advance(2.5.s());
     s.expect_no_effect(rad, EffectId::BASHED);
 }
 
@@ -1189,7 +1185,7 @@ fn roshan_never_procs_bash_on_a_banner_or_other_ward() {
     let _ = plant_banner_and_lure_roshan(&mut s, rad);
     s.hero(rad).at(ARENA_WEST).stop();
     let ev = s.measure(rad, |s| {
-        s.wait_until(secs(8.0), "Roshan destroys Banner", |s| {
+        s.wait_until(8.s(), "Roshan destroys Banner", |s| {
             !s.full_view().units().any(|u| u.kind == UnitKind::Banner)
         });
     });
@@ -1204,11 +1200,11 @@ fn roshan_bash_skips_rolling_while_target_carries_active_roshan_bash_stun() {
     let rosh_id = s.roshan_id(rad).unwrap();
     s.hero(rad).attack(Target::Unit(rosh_id));
     s.hero(rad).stop();
-    s.wait_until(secs(25.0), "Roshan procs Bash", |s| {
+    s.wait_until(25.s(), "Roshan procs Bash", |s| {
         s.view(rad).has_effect(EffectId::BASHED)
     });
     let initial = s.view(rad).effect_remaining(EffectId::BASHED).unwrap();
-    s.advance(secs(1.0));
+    s.advance(1.s());
     if let Some(later) = s.view(rad).effect_remaining(EffectId::BASHED) {
         assert!(
             later < initial,
@@ -1225,10 +1221,10 @@ fn roshan_roars_while_stunned_and_silenced_then_disarms_and_amplifies_after_wind
 
     s.hero(rad).at(pit + pt(100, 0)).stop();
     let rosh_id = s.roshan_id(rad).unwrap();
-    s.hero(rad).stun(Target::Unit(rosh_id), secs(10.0)).control(
+    s.hero(rad).stun(Target::Unit(rosh_id), 10.s()).control(
         Target::Unit(rosh_id),
         ControlKind::Silence,
-        secs(10.0),
+        10.s(),
     );
     let mark = s.checkpoint();
     nuke_and_poke_rosh(&mut s, rad, rosh_id);
@@ -1241,7 +1237,7 @@ fn roshan_roars_while_stunned_and_silenced_then_disarms_and_amplifies_after_wind
         "stunned & silenced Roshan casts Revenge Roar",
     );
     assert_eq!(rosh(&s).statuses.bits & StatusFlags::SILENCED, 0);
-    s.advance(ms(700));
+    s.advance(700.ms());
     assert_eq!(rosh(&s).statuses.bits & StatusFlags::STUNNED, 0);
     s.expect_status(rad, StatusFlags::DISARMED);
     s.events_for(rad)
@@ -1259,7 +1255,7 @@ fn roshan_only_roars_below_85_percent_at_a_real_hero_from_the_previous_killing_s
         s.hero(rad).at(pos + pt(100, 0)).stop();
         let (rosh_id, mark) = (s.roshan_id(rad).unwrap(), s.checkpoint());
         nuke_and_poke_rosh(&mut s, rad, rosh_id);
-        s.advance(secs(2.0));
+        s.advance(2.s());
         assert!(!boss_roared(&s, rad, mark), "no Roar before first kill");
     }
     {
@@ -1271,7 +1267,7 @@ fn roshan_only_roars_below_85_percent_at_a_real_hero_from_the_previous_killing_s
         s.hero(rad).at(pit + pt(100, 0)).stop();
         let (rosh_rad, mark_rad) = (s.roshan_id(rad).unwrap(), s.checkpoint());
         nuke_and_poke_rosh(&mut s, rad, rosh_rad);
-        s.advance(secs(1.5));
+        s.advance(1.5.s());
         assert!(
             !boss_roared(&s, rad, mark_rad),
             "non-killing side does not trigger Roar"
@@ -1308,7 +1304,7 @@ fn roars_strong_dispel_cancels_a_normal_dismember_without_a_final_pull_or_bite()
     let rosh_id = s.roshan_id(pudge).unwrap();
     s.hero(pudge)
         .use_item_on("item_dagon", Target::Unit(rosh_id))
-        .until_cast_within(secs(2.0));
+        .until_cast_within(2.s());
     let max_hp = rosh(&s).max_hp;
     while rosh(&s).hp > max_hp * 87 / 100 {
         s.hero(pudge)
@@ -1316,16 +1312,16 @@ fn roars_strong_dispel_cancels_a_normal_dismember_without_a_final_pull_or_bite()
     }
     assert!(rosh(&s).hp >= max_hp * 85 / 100);
     s.hero(pudge)
-        .stun(Target::Unit(rosh_id), secs(1.0))
+        .stun(Target::Unit(rosh_id), 1.s())
         .at(pit + pt(110, 0))
         .stop();
     let mark = s.checkpoint();
     s.hero(pudge)
         .cast_on(AbilityId::DISMEMBER, Target::Unit(rosh_id))
-        .until_cast_within(secs(2.0));
+        .until_cast_within(2.s());
     assert!(s.view(pudge).channel.is_some());
     wait_boss_roared(&mut s, pudge, mark, "Roar fires and cancels Dismember");
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert!(s.view(pudge).channel.is_none());
 }
 
@@ -1340,7 +1336,7 @@ fn migrating_roshan_grabs_then_throws_a_hero_and_applies_magic_before_pure_landi
 
     let mark = s.checkpoint();
     s.wait_until(
-        secs(6.0),
+        6.s(),
         "migrating Roshan throws hero with Magic then Pure damage",
         |s| {
             let dmg = s.events_for(pudge).since(mark).damaged(pudge);
@@ -1364,12 +1360,12 @@ fn migration_silenced_attempts_consume_five_shared_stops_then_speed_caps_at_570_
     s.hero(rad).at(step_along(rosh_p, dir, 120)).stop();
     let rosh_rad = s.roshan_id(rad).unwrap();
     s.hero(rad)
-        .control(Target::Unit(rosh_rad), ControlKind::Silence, secs(20.0));
+        .control(Target::Unit(rosh_rad), ControlKind::Silence, 20.s());
     let ev = s.measure(rad, |s| {
         for _ in 0..10 {
             let p = rosh_at(s);
             s.hero(rad).at(p + pt(80, 0)).stop();
-            s.advance(ms(250));
+            s.advance(250.ms());
         }
     });
     ev.casts()
@@ -1381,10 +1377,10 @@ fn migration_silenced_attempts_consume_five_shared_stops_then_speed_caps_at_570_
     assert_eq!(rosh(&s).move_speed, Fixed::from_int(570));
 
     s.hero(rad).at(ARENA_WEST).stop();
-    s.wait_until(secs(45.0), "Roshan arrives at night pit", |s| {
+    s.wait_until(45.s(), "Roshan arrives at night pit", |s| {
         roshan_pos(s).is_some_and(|p| p.within(ROSHAN_NIGHT_PIT, rules::units(120)))
     });
-    s.advance(ms(200));
+    s.advance(200.ms());
     assert_eq!(rosh(&s).move_speed, Fixed::from_int(270));
 }
 
@@ -1396,11 +1392,11 @@ fn migration_contact_pierces_immunity_has_a_two_second_victim_cooldown_and_cuts_
     s.hero(rad).item("item_black_king_bar").stop();
     s.hero(rad)
         .use_item("item_black_king_bar")
-        .until_cast_within(secs(1.0));
+        .until_cast_within(1.s());
     let before_pos = step_along(rosh_at(&s), dir, 50);
     let mark = s.checkpoint();
     s.hero(rad).at(before_pos).stop();
-    s.wait_until(secs(3.0), "migrating Roshan contact pushes BKB hero", |s| {
+    s.wait_until(3.s(), "migrating Roshan contact pushes BKB hero", |s| {
         s.view(rad).pos.distance_squared(before_pos) > rules::units(60).squared_raw()
     });
     let hits_1 = s
@@ -1409,7 +1405,7 @@ fn migration_contact_pierces_immunity_has_a_two_second_victim_cooldown_and_cuts_
         .damaged(rad)
         .kind(DamageKind::Magical)
         .count();
-    s.advance(secs(1.0));
+    s.advance(1.s());
     let hits_2 = s
         .events_for(rad)
         .since(mark)
@@ -1440,8 +1436,8 @@ fn migration_a_hook_rescuing_a_grabbed_ally_takes_movement_ownership_and_cancels
     let grab_pos = s.view(victim).pos;
     s.hero(pudge)
         .cast_on(AbilityId::MEAT_HOOK, grab_pos)
-        .until_cast_within(secs(2.0));
-    s.advance(secs(1.5));
+        .until_cast_within(2.s());
+    s.advance(1.5.s());
     assert!(s.view(victim).pos.within(pudge_spot, rules::units(200)));
 }
 
@@ -1465,7 +1461,7 @@ fn migration_caster_death_releases_a_grip_but_does_not_cancel_a_launched_throw()
         let rosh_id = s.roshan_id(killer).unwrap();
         let ev = s.measure(victim, |s| {
             s.hero(killer).destroy(Target::Unit(rosh_id));
-            s.advance(secs(1.0));
+            s.advance(1.s());
         });
         ev.damaged(victim).kind(DamageKind::Pure).assert_none();
         assert!(s.view(victim).pos.within(stand, rules::units(200)));
@@ -1474,7 +1470,7 @@ fn migration_caster_death_releases_a_grip_but_does_not_cancel_a_launched_throw()
         let (mut s, victim, killer, _) = setup();
         let mark = s.checkpoint();
         wait_grab(&mut s);
-        s.wait_until(secs(3.0), "Roshan launches throw", |s| {
+        s.wait_until(3.s(), "Roshan launches throw", |s| {
             rosh(s).channel.is_none()
         });
         let rosh_id = s.roshan_id(killer).unwrap();
@@ -1503,7 +1499,7 @@ fn migration_victim_death_and_aegis_reincarnation_clear_the_grip_and_airborne_st
     s.hero(victim).at(step_along(rosh_p, dir, 130)).stop();
     wait_grab(&mut s);
     s.hero(victim).suicide();
-    s.advance(ms(150));
+    s.advance(150.ms());
     assert!(!s.is_alive(victim) && rosh(&s).channel.is_none());
 }
 
@@ -1533,10 +1529,10 @@ fn migration_throw_is_absorbed_at_cast_point_and_a_blocked_attempt_only_consumes
     let (rosh_p, dir) = start_river_migration(&mut s);
     s.hero(rad).at(step_along(rosh_p, dir, 130)).stop();
     let ev = s.measure(rad, |s| {
-        s.wait_until(secs(4.0), "Linken's blocks Grab & Throw", |s| {
+        s.wait_until(4.s(), "Linken's blocks Grab & Throw", |s| {
             s.view(rad).item_cooldown(item("item_sphere")) > Duration::ZERO
         });
-        s.advance(ms(300));
+        s.advance(300.ms());
     });
     ev.damaged(rad).kind(DamageKind::Pure).assert_none();
     assert!(rosh(&s).channel.is_none());
@@ -1572,7 +1568,7 @@ fn migration_artificial_daytime_changes_do_not_reverse_the_natural_destination()
     let (mut s, _) = sf_roshan();
     let (p0, _) = start_river_migration(&mut s);
     s.time_of_day(false);
-    s.advance(secs(3.0));
+    s.advance(3.s());
     assert!(rosh_at(&s).distance_squared(ROSHAN_NIGHT_PIT) < p0.distance_squared(ROSHAN_NIGHT_PIT));
 }
 
@@ -1605,7 +1601,7 @@ fn migration_a_passive_spell_block_during_grab_does_not_replace_the_visible_chan
     let rosh_id = s.roshan_id(caster).unwrap();
     s.hero(caster)
         .use_item_on("item_dagon", Target::Unit(rosh_id))
-        .until_cast_within(secs(2.0));
+        .until_cast_within(2.s());
     assert!(rosh(&s).channel.is_some());
 }
 
@@ -1623,8 +1619,8 @@ fn migration_fear_cannot_move_or_turn_a_carried_hero_and_resumes_after_the_landi
 
     s.hero(willow)
         .cast_on(AbilityId::TERRORIZE, ARENA_WEST)
-        .until_cast_within(secs(2.0));
-    s.wait_for_status(victim, StatusFlags::FEARED, secs(3.0));
+        .until_cast_within(2.s());
+    s.wait_for_status(victim, StatusFlags::FEARED, 3.s());
     let cur = rosh_at(&s);
     s.hero(victim).at(step_along(cur, dir, 100));
 
@@ -1632,8 +1628,8 @@ fn migration_fear_cannot_move_or_turn_a_carried_hero_and_resumes_after_the_landi
     wait_grab(&mut s);
     wait_throw_lands(&mut s, victim, mark, "throw lands despite fear");
     let landed_at = s.view(victim).pos;
-    s.wait_for_status_end(victim, StatusFlags::STUNNED, secs(2.0));
-    s.advance(ms(500));
+    s.wait_for_status_end(victim, StatusFlags::STUNNED, 2.s());
+    s.advance(500.ms());
     assert_ne!(
         s.view(victim).pos,
         landed_at,
@@ -1646,7 +1642,7 @@ fn migration_a_stale_previous_killer_provoker_cannot_trigger_roar_during_a_pit_t
     let (mut s, [rad, _]) = sf_roshan();
     kill_roshan(&mut s, rad);
     s.set_game_time(12 * 60);
-    s.wait_until(secs(2.0), "Roshan respawns", |s| roshan_pos(s).is_some());
+    s.wait_until(2.s(), "Roshan respawns", |s| roshan_pos(s).is_some());
     let (rosh_p, dir) = start_river_migration(&mut s);
     s.hero(rad)
         .at(step_along(rosh_p, dir, -320))
@@ -1659,8 +1655,8 @@ fn migration_a_stale_previous_killer_provoker_cannot_trigger_roar_during_a_pit_t
         .damage_on(Target::Unit(rosh_id), 1000, DamageKind::Pure)
         .damage_on(Target::Unit(rosh_id), 1000, DamageKind::Pure)
         .use_item_on("item_dagon", Target::Unit(rosh_id))
-        .until_cast_within(secs(2.0));
-    s.advance(secs(1.0));
+        .until_cast_within(2.s());
+    s.advance(1.s());
     assert!(
         !boss_roared(&s, rad, mark),
         "no Revenge Roar during pit transition"
@@ -1683,8 +1679,8 @@ fn silencing_roshan_during_grab_releases_the_victim() {
     let rosh_id = s.roshan_id(silencer).unwrap();
     let ev = s.measure(victim, |s| {
         s.hero(silencer)
-            .control(Target::Unit(rosh_id), ControlKind::Silence, secs(4.0));
-        s.advance(secs(1.0));
+            .control(Target::Unit(rosh_id), ControlKind::Silence, 4.s());
+        s.advance(1.s());
     });
     ev.damaged(victim).kind(DamageKind::Pure).assert_none();
     assert!(rosh(&s).channel.is_none());

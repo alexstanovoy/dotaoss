@@ -47,9 +47,9 @@ fn point_cast_static_remnant_arms_then_walks_until_it_can_trigger() {
         .cast_on(Ab::STATIC_REMNANT, target)
         .until_cast();
     // During 0.75s arming phase the remnant has not yet detonated.
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
     assert_eq!(s.view(foe).hp, hp0);
-    s.wait_for_damage_on(hero, foe, secs(3.0));
+    s.wait_for_damage_on(hero, foe, 3.s());
     s.expect_damaged_by(hero, mark, foe, Ab::STATIC_REMNANT);
 }
 
@@ -64,7 +64,7 @@ fn electric_vortex_stuns_pulls_and_scepter_hits_aoe() {
         .cast_on(Ab::ELECTRIC_VORTEX, foe)
         .until_effect(foe, Ef::ELECTRIC_VORTEX_PULL);
     s.expect_status(foe, Sf::STUNNED);
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert!(s.view(foe).pos.distance_squared(hero_pos) < foe_start.distance_squared(hero_pos));
 
     // Scepter: AoE no-target Electric Vortex pulls multiple enemies within 475u.
@@ -91,26 +91,26 @@ fn vortex_attaches_under_bkb_and_scepter_ignores_linkens_and_lotus() {
         if scepter {
             s.activate_lotus(foe);
         }
-        s.hero(foe).spell_immune(secs(0.6));
+        s.hero(foe).spell_immune(0.6.s());
         let start = s.view(foe).pos;
 
         if scepter {
             s.hero(hero)
                 .cast(Ab::ELECTRIC_VORTEX)
                 .until_effect(foe, Ef::ELECTRIC_VORTEX_PULL);
-            assert_eq!(s.view(foe).item_cooldown(Item::LINKENS_SPHERE), secs(0.0));
+            assert_eq!(s.view(foe).item_cooldown(Item::LINKENS_SPHERE), 0.s());
         } else {
             s.hero(hero)
                 .cast_on(Ab::ELECTRIC_VORTEX, foe)
                 .until_effect(foe, Ef::ELECTRIC_VORTEX_PULL);
         }
         s.expect_no_effect(hero, Ef::ELECTRIC_VORTEX_PULL);
-        s.advance(ms(150));
+        s.advance(150.ms());
         assert_eq!(s.view(foe).pos, start);
         s.expect_no_status(foe, Sf::STUNNED);
 
         s.wait_status(foe, Sf::STUNNED);
-        s.advance(ms(150));
+        s.advance(150.ms());
         assert!(s.view(foe).pos.x < start.x);
     }
 }
@@ -123,7 +123,7 @@ fn overload_slow_activates_when_debuff_immunity_ends() {
         pudge_at(450).passive(),
     ]);
     let speed = s.view(foe).move_speed;
-    s.hero(foe).spell_immune(secs(1.2));
+    s.hero(foe).spell_immune(1.2.s());
 
     s.hero(hero)
         .cast(Ab::STATIC_REMNANT)
@@ -226,7 +226,7 @@ fn ball_lightning_rejects_an_invulnerable_unit_target() {
         let _ = s
             .hero(hero)
             .try_cast_on(Ab::BALL_LIGHTNING, Target::Unit(foe_id));
-        s.advance(ms(200));
+        s.advance(200.ms());
     })
     .casts()
     .ability(Ab::BALL_LIGHTNING)
@@ -271,7 +271,7 @@ fn galvanized_ignores_creep_deaths_and_gains_charges_every_three_levels() {
     assert!(b6 > b3 + Fixed::from_ratio(25, 100));
 
     // Under Break: L9 milestone still increments to 3, while killing an enemy hero grants 0.
-    s.break_passives(hero, secs(5.0));
+    s.break_passives(hero, 5.s());
     reach_level(&mut s, 9);
     let b9 = galv_bonus(&s);
     assert!(b9 > b6 + Fixed::from_ratio(25, 100));
@@ -288,7 +288,7 @@ fn galvanized_ignores_creep_deaths_and_gains_charges_every_three_levels() {
 #[test]
 fn galvanized_keeps_earned_regen_through_break_and_loses_temp_stacks_on_death() {
     let (mut s, [hero, foe]) = TestServer::arena([me().level(10), pudge_at(300)])
-        .fixed_respawn(secs(0.5))
+        .fixed_respawn(0.5.s())
         .facing_each_other()
         .passive()
         .build();
@@ -305,7 +305,7 @@ fn galvanized_keeps_earned_regen_through_break_and_loses_temp_stacks_on_death() 
 
     // Break preserves earned Galvanized mana regen.
     s.hero(foe).at(arena_east(300));
-    s.break_passives(hero, secs(5.0));
+    s.break_passives(hero, 5.s());
     assert_eq!(s.view(hero).mana_regen, regen_after_kill);
 
     // Death drops temporary Galvanized stacks while keeping permanent regen.
@@ -313,7 +313,7 @@ fn galvanized_keeps_earned_regen_through_break_and_loses_temp_stacks_on_death() 
     s.wait_death(hero);
     s.wait_respawn(hero);
     s.hero(hero).at(ARENA_WEST);
-    s.advance(secs(3.5));
+    s.advance(3.5.s());
     let regen_after_death = s.view(hero).mana_regen;
     assert!(regen_after_death > regen_base && regen_after_death < regen_after_kill);
 }
@@ -330,10 +330,10 @@ fn storm_spirit_talents_and_reset_teardown_work_cleanly() {
         .cast(Ab::STATIC_REMNANT)
         .until_cast();
     let cd_after = s.view(hero).ability_cooldown_remaining(Ab::STATIC_REMNANT);
-    assert!(cd_after < cd_before && cd_after >= ms(2230) && cd_after <= ms(2270));
+    assert!(cd_after < cd_before && cd_after >= 2230.ms() && cd_after <= 2270.ms());
 
     s.hero(hero).reset_hero();
-    s.advance(secs(1.0));
+    s.advance(1.s());
 }
 
 #[test]
@@ -352,7 +352,7 @@ fn drafted_galvanized_loses_main_heros_temporary_charge_when_clone_dies() {
     ];
     let (mut s, [main, foe]) = TestServer::builder()
         .arena_defaults()
-        .fixed_respawn(secs(0.5))
+        .fixed_respawn(0.5.s())
         .ability_draft(kits)
         .facing_each_other()
         .passive()
@@ -381,7 +381,7 @@ fn drafted_galvanized_loses_main_heros_temporary_charge_when_clone_dies() {
     s.wait_death(main);
     s.wait_respawn(main);
     s.hero(main).at(ARENA_WEST);
-    s.advance(secs(3.5));
+    s.advance(3.5.s());
     assert!(s.view(main).mana_regen > regen0 && s.view(main).mana_regen < regen_after_kill);
 }
 
@@ -414,7 +414,7 @@ fn storm_spirit_galvanized_keeps_earned_mana_regen_when_silver_edge_breaks_him()
     s.hero(storm).level(3);
     let earned = s.view(storm).mana_regen;
     assert!(earned > baseline);
-    s.break_passives(storm, secs(4.0));
+    s.break_passives(storm, 4.s());
     assert_eq!(s.view(storm).mana_regen, earned);
 }
 
@@ -438,7 +438,7 @@ fn storm_brewling_dispel_magic_dispels_invulnerable_cyclone_target() {
             .learn(Ab::PRIMAL_SPLIT, 3),
         axe_at(250).passive(),
     ]);
-    s.hero(axe).root_self(secs(20.0));
+    s.hero(axe).root_self(20.s());
     s.hero(brew).cast(Ab::PRIMAL_SPLIT).until_cast();
     let storm = s.wait_spawn(brew, "Storm Brewling", |u| {
         u.abilities.iter().any(|a| a.id == Ab::STORM_CYCLONE)
@@ -464,16 +464,16 @@ fn static_remnant_and_ball_lightning_grant_unobstructed_vision() {
         .item("item_branches")
         .at(loot_spot)
         .drop_item("item_branches", loot_spot);
-    s.wait_for_loot(axe, "item_branches", secs(2.0));
+    s.wait_for_loot(axe, "item_branches", 2.s());
     s.hero(axe).at(arena_east(3000));
 
     s.hero(storm)
         .at(remnant_spot)
         .cast_on(Ab::STATIC_REMNANT, remnant_spot)
         .until_cast();
-    s.advance(ms(150));
+    s.advance(150.ms());
     s.hero(storm).at(arena_offset(-4000, 0));
-    s.advance(ms(350));
+    s.advance(350.ms());
     assert!(
         s.view_of(storm)
             .loot
@@ -489,14 +489,14 @@ fn static_remnant_and_ball_lightning_grant_unobstructed_vision() {
         .item("item_branches")
         .at(zip_loot)
         .drop_item("item_branches", zip_loot);
-    s.wait_for_loot(axe, "item_branches", secs(2.0));
+    s.wait_for_loot(axe, "item_branches", 2.s());
     s.hero(axe).at(arena_east(3000));
     s.hero(storm)
         .at(arena_offset(-2000, 0))
         .refresh()
         .cast_on(Ab::BALL_LIGHTNING, arena_offset(-1000, 0))
         .until_cast();
-    s.wait_until(secs(1.5), "Ball Lightning flight reveals loot", |s| {
+    s.wait_until(1.5.s(), "Ball Lightning flight reveals loot", |s| {
         s.view_of(storm)
             .loot
             .iter()

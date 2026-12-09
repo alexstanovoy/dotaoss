@@ -11,8 +11,8 @@ use bota_proto::{
     ItemId, Order, RejectReason, RuneKind, SlotId, StatusFlags, Target, Team, UnitKind, Vec2,
 };
 use bota_testkit::{
-    ARENA_WEST, Seat, SeatHandle, TestServer, UnitHandle, arena_east, assert_duration_approx,
-    dist_units, item, ms, secs,
+    ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, UnitHandle, arena_east,
+    assert_duration_approx, dist_units, item,
 };
 
 use super::spell_fx;
@@ -62,7 +62,7 @@ fn wake_wild(s: &mut TestServer, hero: SeatHandle, creep: UnitHandle, near: Vec2
     s.hero(hero).at(near).stop();
     let hp0 = s.unit_view(creep).hp;
     s.hero(hero).attack(creep);
-    s.wait_until(secs(3.0), "hero wakes wild neutral", |s| {
+    s.wait_until(3.s(), "hero wakes wild neutral", |s| {
         s.try_unit_view(creep).is_none_or(|u| u.hp < hp0)
     });
     s.hero(hero).stop();
@@ -90,7 +90,7 @@ fn dominate_camp(
         .use_item_on(helm, creep)
         .until_cast();
     let want_slot = SlotId(seat.index() as u8);
-    s.wait_until(secs(1.5), "neutral dominated by seat", |s| {
+    s.wait_until(1.5.s(), "neutral dominated by seat", |s| {
         s.try_unit_view(creep)
             .is_some_and(|u| u.team == seat.team() && u.owner == Some(want_slot))
     });
@@ -123,7 +123,7 @@ fn dominate_demo(
         .face_toward(pos)
         .use_item_on(helm, creep)
         .until_cast();
-    s.wait_until(secs(1.5), "demo neutral dominated", |s| {
+    s.wait_until(1.5.s(), "demo neutral dominated", |s| {
         s.unit_view(creep).team == seat.team()
     });
     creep
@@ -155,7 +155,7 @@ fn radigull_egg_hits_at_175(with_chasm_stone: bool, drop_after_lay: bool) -> boo
             RIVER + Vec2::from_ints(300, 0),
         )
         .until_cast();
-    s.wait_until(secs(1.5), "2 Radigull eggs reveal", |s| {
+    s.wait_until(1.5.s(), "2 Radigull eggs reveal", |s| {
         s.full_view()
             .units
             .iter()
@@ -183,7 +183,7 @@ fn radigull_egg_hits_at_175(with_chasm_stone: bool, drop_after_lay: bool) -> boo
         s.hero(doom).drop_item("item_chasm_stone", drop_at);
     }
     s.hero(doom).at(RIVER + Vec2::from_ints(-600, 0)).stop();
-    s.advance(secs(2.8));
+    s.advance(2.8.s());
     s.events_for(doom)
         .since(mark)
         .damaged(dire)
@@ -208,7 +208,7 @@ fn the_conqueror_stomps_when_three_enemies_stand_within_250_and_not_for_two() {
     wake_wild(&mut s, rad, khan, toward_center(pos, 110));
 
     // Only 1 enemy in range -> Conqueror does NOT stomp.
-    s.measure(rad, |s| s.advance(secs(3.0)))
+    s.measure(rad, |s| s.advance(3.s()))
         .casts()
         .ability(NeutralAbility::WarStomp.id())
         .assert_none();
@@ -218,7 +218,7 @@ fn the_conqueror_stomps_when_three_enemies_stand_within_250_and_not_for_two() {
     s.hero(ally).at(toward_center(khan_pos, 100)).stop();
     let mark = s.checkpoint();
     s.wait_until(
-        secs(6.0),
+        6.s(),
         "Centaur Conqueror casts War Stomp on 2+ enemies",
         |s| {
             s.events_for(rad)
@@ -247,7 +247,7 @@ fn a_sleeping_camp_casts_nothing_and_a_roused_one_only_as_often_as_its_cooldown_
     let near = toward_center(pos, 130);
     s.hero(rad).at(near).stop();
     s.hero(ally).at(toward_center(pos, 160)).stop();
-    s.measure(rad, |s| s.advance(secs(3.0)))
+    s.measure(rad, |s| s.advance(3.s()))
         .casts()
         .ability(NeutralAbility::WarStomp.id())
         .assert_none();
@@ -255,7 +255,7 @@ fn a_sleeping_camp_casts_nothing_and_a_roused_one_only_as_often_as_its_cooldown_
     // Wake it -> casts War Stomp once, then respects its 12s cooldown.
     let mark = s.checkpoint();
     wake_wild(&mut s, rad, khan, near);
-    s.wait_until(secs(6.0), "roused Centaur casts War Stomp", |s| {
+    s.wait_until(6.s(), "roused Centaur casts War Stomp", |s| {
         s.events_for(rad)
             .since(mark)
             .casts()
@@ -263,7 +263,7 @@ fn a_sleeping_camp_casts_nothing_and_a_roused_one_only_as_often_as_its_cooldown_
             .count()
             == 1
     });
-    s.advance(secs(6.0));
+    s.advance(6.s());
     assert_eq!(
         s.events_for(rad)
             .since(mark)
@@ -296,7 +296,7 @@ fn a_shard_golem_hurls_its_boulder_at_a_unit_under_300_health_and_the_other_wait
     let (golem, pos) = s.spawn_isolated_camp_neutral(rad, NeutralKind::MudGolem);
     s.hero(rad).at(toward_center(pos, 150)).stop();
     s.hero(rad).damage_on(golem, 1000, DamageKind::Pure);
-    s.wait_until(secs(1.0), "two Shard Golems spawn", |s| {
+    s.wait_until(1.s(), "two Shard Golems spawn", |s| {
         s.view_of(rad)
             .neutral_creeps(NeutralKind::MudGolemSplit)
             .count()
@@ -312,10 +312,10 @@ fn a_shard_golem_hurls_its_boulder_at_a_unit_under_300_health_and_the_other_wait
     assert!(s.view(rad).hp < 300);
     let mark = s.checkpoint();
     s.hero(rad).attack(Target::Unit(shard0));
-    s.advance(ms(400));
+    s.advance(400.ms());
     s.hero(rad).stop();
     s.wait_until(
-        secs(6.0),
+        6.s(),
         "one Shard Golem hurls boulder at <300 HP hero",
         |s| {
             s.events_for(rad)
@@ -325,7 +325,7 @@ fn a_shard_golem_hurls_its_boulder_at_a_unit_under_300_health_and_the_other_wait
                 .any()
         },
     );
-    s.advance(secs(1.5));
+    s.advance(1.5.s());
     assert_eq!(
         s.events_for(rad)
             .since(mark)
@@ -349,7 +349,7 @@ fn a_boulder_names_its_spell_and_its_golem_in_flight_in_its_blow_and_on_its_stun
     let mark = s.checkpoint();
     s.unit(shard).cast_on(boulder_id, dire).until_cast();
     let flew = s.observe_until_within(
-        secs(2.0),
+        2.s(),
         "boulder flies and impacts",
         |s| {
             s.view_of(rad).projectiles.iter().any(|shot| {
@@ -393,9 +393,9 @@ fn a_golem_leaves_a_healthy_unit_alone() {
     });
     let ev = s.measure(rad, |s| {
         s.hero(rad).attack(shard);
-        s.advance(ms(300));
+        s.advance(300.ms());
         s.hero(rad).stop();
-        s.advance(secs(3.0));
+        s.advance(3.s());
     });
     ev.casts()
         .ability(NeutralAbility::HurlBoulder.id())
@@ -407,7 +407,7 @@ fn the_summoner_raises_skeletons_below_half_its_health() {
     let (mut s, [rad, _]) = wild_world(None);
     let (troll, pos) = s.spawn_isolated_camp_neutral(rad, NeutralKind::DarkTrollWarlord);
     wake_wild(&mut s, rad, troll, toward_center(pos, 150));
-    s.measure(rad, |s| s.advance(secs(2.0)))
+    s.measure(rad, |s| s.advance(2.s()))
         .casts()
         .ability(NeutralAbility::RaiseDead.id())
         .assert_none();
@@ -415,7 +415,7 @@ fn the_summoner_raises_skeletons_below_half_its_health() {
     let drop = (s.unit_view(troll).max_hp * 60 / 100) as u16;
     let mark = s.checkpoint();
     s.hero(rad).damage_on(troll, drop, DamageKind::Pure);
-    s.wait_until(secs(6.0), "Dark Troll Summoner casts Raise Dead", |s| {
+    s.wait_until(6.s(), "Dark Troll Summoner casts Raise Dead", |s| {
         s.events_for(rad)
             .since(mark)
             .casts()
@@ -438,14 +438,14 @@ fn the_frogs_spikes_stun_and_the_others_hold_off_for_five_seconds() {
     s.create_creeps(rad, false, near);
     let mark = s.checkpoint();
     wake_wild(&mut s, rad, frog, near);
-    s.wait_until(secs(35.0), "Froglet casts Arm of the Deep", |s| {
+    s.wait_until(35.s(), "Froglet casts Arm of the Deep", |s| {
         s.events_for(rad)
             .since(mark)
             .casts()
             .ability(NeutralAbility::ArmOfTheDeep.id())
             .any()
     });
-    s.advance(secs(3.0));
+    s.advance(3.s());
     assert_eq!(
         s.events_for(rad)
             .since(mark)
@@ -474,7 +474,7 @@ fn the_marshmage_puts_a_bubble_on_an_ally_below_half_health() {
     s.hero(rad)
         .damage_on(Target::Unit(ally_frog), drop, DamageKind::Pure);
     wake_wild(&mut s, rad, mage, near);
-    s.wait_until(secs(6.0), "Marshmage bubbles hurt camp-mate", |s| {
+    s.wait_until(6.s(), "Marshmage bubbles hurt camp-mate", |s| {
         s.events_for(rad)
             .since(mark)
             .casts()
@@ -544,7 +544,7 @@ fn the_banisher_purges_a_hero_wearing_a_buff_and_the_slow_falls() {
         .until_effect(dire, spell_fx(NeutralAbility::Purge));
     s.expect_no_effect(dire, EffectId::RUNE_HASTE);
     let ms_early = s.view(dire).move_speed;
-    s.advance(secs(2.5));
+    s.advance(2.5.s());
     assert!(
         s.view(dire).move_speed > ms_early,
         "Purge slow decays over time"
@@ -568,7 +568,7 @@ fn the_banisher_purges_a_feasting_fiend_and_his_feast_ends() {
                 .until_cast();
         }
         let mark = s.checkpoint();
-        let _ = s.wait_until_opt(secs(4.0), |s| {
+        let _ = s.wait_until_opt(4.s(), |s| {
             s.events_for(rad)
                 .since(mark)
                 .casts()
@@ -638,7 +638,7 @@ fn the_stormcrafter_chains_lightning_off_a_weakened_attacker() {
         assert!(s.view(rad).hp < 330);
         let ev = s.measure(rad, |s| {
             s.hero(rad).attack(harpy);
-            s.advance(secs(2.5));
+            s.advance(2.5.s());
         });
         if ev
             .casts()
@@ -672,7 +672,7 @@ fn the_stormcrafters_lightning_leaps_on_after_it_falls() {
         .cast_on(NeutralAbility::ChainLightning.id(), dire1)
         .until_cast();
     s.hero(rad).destroy(harpy);
-    s.wait_until(secs(2.0), "Chain Lightning jumps after caster dies", |s| {
+    s.wait_until(2.s(), "Chain Lightning jumps after caster dies", |s| {
         s.events_for(rad).since(mark).damaged(dire2).any()
     });
 }
@@ -686,7 +686,7 @@ fn the_troll_ensnares_a_hero_when_heroes_of_both_sides_are_near() {
     let mark = s.checkpoint();
     wake_wild(&mut s, rad, troll, near);
     s.wait_until(
-        secs(10.0),
+        10.s(),
         "Dark Troll casts Ensnare when both sides are near",
         |s| {
             s.events_for(rad)
@@ -707,7 +707,7 @@ fn the_bruiser_smashes_ahead_of_itself_when_hurt() {
     wake_wild(&mut s, rad, ogre, toward_center(pos, 140));
     let drop = (s.unit_view(ogre).max_hp * 40 / 100) as u16;
     s.hero(rad).damage_on(ogre, drop, DamageKind::Pure);
-    s.wait_until(secs(130.0), "wild Ogre Bruiser casts Ogre Smash", |s| {
+    s.wait_until(130.s(), "wild Ogre Bruiser casts Ogre Smash", |s| {
         s.events_for(rad)
             .since(mark)
             .casts()
@@ -725,13 +725,13 @@ fn a_player_controlled_ogre_releases_smash_after_its_shorter_cast_point() {
     let t0 = s.game_time();
     s.unit(ogre)
         .cast_on(NeutralAbility::OgreSmash.id(), arena_east(200))
-        .until_cast_within(secs(3.0));
+        .until_cast_within(3.s());
     let elapsed = s.game_time() - t0;
     assert!(
-        elapsed < secs(2.1),
+        elapsed < 2.1.s(),
         "controlled Ogre Smash ~1.5s cast point: {elapsed:?}"
     );
-    s.wait_until(secs(1.0), "Ogre Smash damages target", |s| {
+    s.wait_until(1.s(), "Ogre Smash damages target", |s| {
         s.events_for(rad).since(mark).damaged(dire).any()
     });
 }
@@ -761,11 +761,11 @@ fn a_ripper_dying_in_a_camp_sometimes_has_the_wildwing_raise_a_tornado() {
         };
         let ev = s.measure(rad, |s| {
             s.hero(rad).attack(Target::Unit(ripper_id));
-            s.wait_until(secs(8.0), "hero slays EnragedWildkin", |s| {
+            s.wait_until(8.s(), "hero slays EnragedWildkin", |s| {
                 s.view_of(rad).unit(ripper_id).is_none()
             });
             s.hero(rad).stop();
-            s.advance(secs(2.0));
+            s.advance(2.s());
         });
         if ev.casts().ability(NeutralAbility::Tornado.id()).any() {
             raised = true;
@@ -796,7 +796,7 @@ fn a_kobold_soldier_casts_steal_weapon_down_a_line_breaking_and_hurting_everyone
         s.unit(soldier)
             .cast_on(NeutralAbility::StealWeaponCast.id(), arena_east(400))
             .until_cast();
-        s.advance(ms(500));
+        s.advance(500.ms());
     });
     assert_eq!(ev.damaged(front).total(), 37);
     assert_eq!(ev.damaged(behind).total(), 37);
@@ -838,14 +838,14 @@ fn a_controlled_big_boulder_hits_on_tick_thirty_at_half_cast_range() {
     let mark = s.checkpoint();
     s.unit(golem)
         .cast_on(NeutralAbility::HurlBigBoulder.id(), arena_east(400))
-        .until_cast_within(secs(2.5));
+        .until_cast_within(2.5.s());
     let t_cast = s.game_time();
-    s.wait_until(secs(3.0), "Big Boulder impacts at 400u", |s| {
+    s.wait_until(3.s(), "Big Boulder impacts at 400u", |s| {
         s.events_for(rad).since(mark).damaged(dire).any()
     });
     let flight = s.game_time() - t_cast;
     assert!(
-        flight >= ms(850) && flight <= ms(1150),
+        flight >= 850.ms() && flight <= 1150.ms(),
         "half-range boulder flight ~1.0s: {flight:?}"
     );
 }
@@ -860,7 +860,7 @@ fn the_foremans_slam_strikes_three_pulses_300_ahead_each_for_the_whole_damage() 
             s.unit(foreman)
                 .cast_on(NeutralAbility::MinersSlam.id(), arena_east(300))
                 .until_cast();
-            s.advance(secs(2.5));
+            s.advance(2.5.s());
         })
         .damaged(dire)
         .kind(DamageKind::Magical)
@@ -905,7 +905,7 @@ fn the_seals_flop_leaps_400_twice_landing_each_time_for_250_and_a_standstill_for
         s.unit(seal)
             .cast(NeutralAbility::SealFlop.id())
             .until_cast();
-        s.advance(secs(3.0));
+        s.advance(3.s());
     });
     ev.damaged(dire1).assert_any();
     ev.damaged(dire2).assert_any();
@@ -926,7 +926,7 @@ fn the_flops_landing_slows_what_it_catches_for_1_5_seconds_and_no_more() {
         s.view(dire).move_speed < Fixed::from_int(120),
         "flop slows target to min speed"
     );
-    s.wait_for_effect_end(dire, spell_fx(NeutralAbility::SealFlop), secs(2.5));
+    s.wait_for_effect_end(dire, spell_fx(NeutralAbility::SealFlop), 2.5.s());
     assert_eq!(s.view(dire).move_speed, base_ms, "slow expires after 1.5s");
 }
 
@@ -951,7 +951,7 @@ fn a_snowball_shot_bounces_four_times_300_milliseconds_apart_never_straight_back
             s.unit(mage)
                 .cast_on(NeutralAbility::SnowballShot.id(), dire1)
                 .until_cast();
-            s.advance(secs(3.0));
+            s.advance(3.s());
         })
         .damaged_any()
         .by_ability(NeutralAbility::SnowballShot.id())
@@ -984,7 +984,7 @@ fn a_snowball_shot_heals_an_ally_it_bounces_to_by_its_damage_and_slows_a_foe_for
         .cast_on(NeutralAbility::SnowballShot.id(), dire)
         .until_effect(dire, spell_fx(NeutralAbility::SnowballShot));
     assert!(s.view(dire).move_speed < base_ms, "foe slowed");
-    s.advance(secs(2.0));
+    s.advance(2.s());
     assert!(
         s.view(ally).hp >= ally_hp0 + 70,
         "ally healed by Snowball bounces"
@@ -1009,7 +1009,7 @@ fn a_snowball_shot_picks_among_the_units_in_range_at_random_and_the_same_match_p
             s.unit(mage)
                 .cast_on(NeutralAbility::SnowballShot.id(), d1)
                 .until_cast();
-            s.advance(secs(2.5));
+            s.advance(2.5.s());
         })
         .damaged_any()
         .by_ability(NeutralAbility::SnowballShot.id())
@@ -1031,7 +1031,7 @@ fn a_roused_frostmage_throws_its_snowball_at_a_hero_in_reach() {
     let (mage, pos) = s.spawn_isolated_camp_neutral(rad, NeutralKind::OdobenusFrostmage);
     let mark = s.checkpoint();
     wake_wild(&mut s, rad, mage, toward_center(pos, 220));
-    s.wait_until(secs(8.0), "wild Frostmage casts Snowball Shot", |s| {
+    s.wait_until(8.s(), "wild Frostmage casts Snowball Shot", |s| {
         s.events_for(rad)
             .since(mark)
             .casts()
@@ -1055,7 +1055,7 @@ fn a_controlled_shockwave_travels_1100_units_and_hits_a_hero_once() {
         s.unit(satyr)
             .cast_on(NeutralAbility::Shockwave.id(), arena_east(700))
             .until_cast();
-        s.advance(secs(2.0));
+        s.advance(2.s());
     });
     assert_eq!(
         ev.damaged(near).count(),
@@ -1071,7 +1071,7 @@ fn a_wild_satyr_tormenter_can_cast_shockwave_on_the_hero_it_fights() {
     let (satyr, pos) = s.spawn_isolated_camp_neutral(rad, NeutralKind::SatyrHellcaller);
     let mark = s.checkpoint();
     wake_wild(&mut s, rad, satyr, toward_center(pos, 220));
-    s.wait_until(secs(8.0), "wild Satyr Tormenter casts Shockwave", |s| {
+    s.wait_until(8.s(), "wild Satyr Tormenter casts Shockwave", |s| {
         s.events_for(rad)
             .since(mark)
             .casts()
@@ -1090,9 +1090,9 @@ fn radigull_eggs_explode_after_75_ticks_and_only_while_intact() {
     s.unit(gull)
         .cast_on(NeutralAbility::Eggstremism.id(), spot)
         .until_cast();
-    s.advance(secs(1.5));
+    s.advance(1.5.s());
     s.events_for(rad).since(mark).damaged(dire).assert_none();
-    s.wait_for_damage_on(rad, dire, secs(2.0));
+    s.wait_for_damage_on(rad, dire, 2.s());
 }
 
 #[test]
@@ -1141,7 +1141,7 @@ fn thunderhide_slam_slows_heroes_and_creeps_for_sixty_ticks() {
         .cast(NeutralAbility::Slam.id())
         .until_effect(dire, spell_fx(NeutralAbility::Slam));
     assert!(s.view(dire).move_speed < base_ms, "Slam slows hero");
-    s.wait_for_effect_end(dire, spell_fx(NeutralAbility::Slam), secs(2.6));
+    s.wait_for_effect_end(dire, spell_fx(NeutralAbility::Slam), 2.6.s());
     assert_eq!(s.view(dire).move_speed, base_ms);
 }
 
@@ -1157,7 +1157,7 @@ fn a_player_controlled_black_dragon_swoops_after_its_point_three_second_cast_poi
         .until_cast();
     let cast_time = s.game_time() - t0;
     assert!(
-        cast_time >= ms(250) && cast_time <= ms(500),
+        cast_time >= 250.ms() && cast_time <= 500.ms(),
         "cast_time={cast_time:?}"
     );
 }
@@ -1168,7 +1168,7 @@ fn a_wild_black_dragon_swoops_at_what_it_fights_after_its_point_six_second_cast_
     let (dragon, pos) = s.spawn_isolated_camp_neutral(rad, NeutralKind::BlackDragon);
     let mark = s.checkpoint();
     wake_wild(&mut s, rad, dragon, toward_center(pos, 320));
-    s.wait_until(secs(20.0), "wild Black Dragon casts Searing Swoop", |s| {
+    s.wait_until(20.s(), "wild Black Dragon casts Searing Swoop", |s| {
         s.events_for(rad)
             .since(mark)
             .casts()
@@ -1191,7 +1191,7 @@ fn searing_swoop_flies_an_800_by_400_loop_in_1_9_seconds_and_lands_where_it_rose
         .until_cast();
     let (mut max_dx, mut max_dy) = (Fixed::ZERO, Fixed::ZERO);
     for _ in 0..22 {
-        s.advance(ms(100));
+        s.advance(100.ms());
         let delta = s.unit_view(dragon).pos - origin;
         max_dx = max_dx.max(delta.x);
         max_dy = max_dy.max(delta.y.abs());
@@ -1219,7 +1219,7 @@ fn searing_swoop_drops_nine_fires_round_its_loop_the_first_150_ahead_of_where_it
     s.unit(dragon)
         .cast_on(NeutralAbility::SearingSwoop.id(), arena_east(900))
         .until_cast();
-    s.advance(secs(2.1));
+    s.advance(2.1.s());
     let swoop_zones = s
         .full_view()
         .ground_zones
@@ -1251,8 +1251,8 @@ fn searing_swoop_burns_65_75_85_85_a_second_for_5_6_7_9_seconds() {
             origin + Vec2::from_ints(400, 0),
         )
         .until_cast();
-    s.hero(rad).control(dragon, ControlKind::Disarm, secs(15.0));
-    s.wait_until(secs(1.0), "first Searing Swoop fire dropped", |s| {
+    s.hero(rad).control(dragon, ControlKind::Disarm, 15.s());
+    s.wait_until(1.s(), "first Searing Swoop fire dropped", |s| {
         s.full_view()
             .ground_zones
             .iter()
@@ -1267,7 +1267,7 @@ fn searing_swoop_burns_65_75_85_85_a_second_for_5_6_7_9_seconds() {
         .center;
     s.hero(dire).at(first_fire).stop();
     s.expect_near(dire, first_fire, 150);
-    s.advance(secs(8.0));
+    s.advance(8.s());
     let burns = s
         .events_for(rad)
         .since(mark)
@@ -1298,8 +1298,8 @@ fn a_foe_in_two_fires_of_one_trail_burns_once_a_half_second() {
             origin + Vec2::from_ints(400, 0),
         )
         .until_cast();
-    s.hero(rad).control(dragon, ControlKind::Disarm, secs(15.0));
-    s.advance(secs(2.0));
+    s.hero(rad).control(dragon, ControlKind::Disarm, 15.s());
+    s.advance(2.s());
     let zones: Vec<Vec2> = s
         .full_view()
         .ground_zones
@@ -1329,7 +1329,7 @@ fn a_foe_in_two_fires_of_one_trail_burns_once_a_half_second() {
         "placed Dire inside two overlapping Searing Swoop fire zones"
     );
     let pulses = s
-        .measure(rad, |s| s.advance(secs(2.0)))
+        .measure(rad, |s| s.advance(2.s()))
         .damaged(dire)
         .by_ability(NeutralAbility::SearingSwoop.id())
         .count();
@@ -1351,8 +1351,8 @@ fn a_stun_ends_the_swoop_where_the_dragon_is_and_its_fires_burn_on() {
     s.unit(dragon)
         .cast_on(NeutralAbility::SearingSwoop.id(), arena_east(900))
         .until_cast();
-    s.advance(ms(700));
-    s.hero(rad).stun(dragon, secs(1.5));
+    s.advance(700.ms());
+    s.hero(rad).stun(dragon, 1.5.s());
     let stopped = s.unit_view(dragon).pos;
     let count_fires = |s: &TestServer| {
         s.full_view()
@@ -1366,7 +1366,7 @@ fn a_stun_ends_the_swoop_where_the_dragon_is_and_its_fires_burn_on() {
         fires_at_stun > 0 && fires_at_stun < 9,
         "partial fires dropped: {fires_at_stun}"
     );
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert_eq!(
         s.unit_view(dragon).pos,
         stopped,
@@ -1399,7 +1399,7 @@ fn controlled_raise_dead_tornado_and_shard_split_inherit_owner_and_cleanup_on_de
     s.unit(troll)
         .cast(NeutralAbility::RaiseDead.id())
         .until_cast();
-    s.wait_until(secs(1.0), "allied Skeleton Warriors raised", |s| {
+    s.wait_until(1.s(), "allied Skeleton Warriors raised", |s| {
         s.view_of(rad)
             .neutral_creeps(NeutralKind::SkeletonWarrior)
             .filter(|u| u.team == Team::Radiant)
@@ -1451,7 +1451,7 @@ fn capturing_wildkin_with_active_tornado_awards_camp_madstone_and_timed_expiry_c
         s.hero(ench)
             .cast_on(AbilityId::ENCHANT, wildkin)
             .until_cast();
-        s.wait_until(secs(2.0), "Wildkin enchanted", |s| {
+        s.wait_until(2.s(), "Wildkin enchanted", |s| {
             s.unit_view(wildkin).team == Team::Radiant
         });
     });
@@ -1472,7 +1472,7 @@ fn a_hurled_boulder_is_absorbed_by_linkens_sphere_and_counterspell_at_impact() {
             s.unit(shard)
                 .cast_on(NeutralAbility::HurlBoulder.id(), dire)
                 .until_cast();
-            s.wait_until(secs(2.0), "Linken's Sphere pops on boulder impact", |s| {
+            s.wait_until(2.s(), "Linken's Sphere pops on boulder impact", |s| {
                 s.view(dire).item_cooldown(item("item_sphere")) > Duration::ZERO
             });
         });
@@ -1493,7 +1493,7 @@ fn a_hurled_boulder_is_absorbed_by_linkens_sphere_and_counterspell_at_impact() {
             s.unit(shard)
                 .cast_on(NeutralAbility::HurlBoulder.id(), am)
                 .until_cast();
-            s.advance(secs(1.2));
+            s.advance(1.2.s());
         });
         ev.damaged(am).assert_none();
         s.expect_no_status(am, StatusFlags::STUNNED);
@@ -1558,7 +1558,7 @@ fn wild_centaur_conqueror_casts_war_stomp_on_two_heroes() {
     s.hero(sven).at(khan_pos + Vec2::from_ints(-90, 0)).stop();
     wake_wild(&mut s, axe, khan, khan_pos + Vec2::from_ints(90, 0));
     s.wait_until(
-        secs(10.0),
+        10.s(),
         "Centaur Conqueror casts War Stomp on 2 heroes",
         |s| {
             s.view(axe).has_status(StatusFlags::STUNNED)
@@ -1588,7 +1588,7 @@ fn radigull_egg_survives_first_illusion_attack_with_three_of_four_pips() {
             rpos + Vec2::from_ints(250, 0),
         )
         .until_cast();
-    s.wait_until(secs(1.6), "2 Radigull eggs spawn", |s| {
+    s.wait_until(1.6.s(), "2 Radigull eggs spawn", |s| {
         s.view_of(tb)
             .units()
             .filter(|u| {
@@ -1614,7 +1614,7 @@ fn radigull_egg_survives_first_illusion_attack_with_three_of_four_pips() {
     s.unit(ill).at(egg_pos + Vec2::from_ints(60, 0)).stop();
     let mark = s.checkpoint();
     s.unit(ill).attack(egg_id);
-    s.wait_until(secs(1.8), "illusion hits egg", |s| {
+    s.wait_until(1.8.s(), "illusion hits egg", |s| {
         s.events_for(tb).since(mark).all().any(|e| {
             matches!(
                 e.kind,
@@ -1657,35 +1657,35 @@ fn wildkin_tornado_channels_10s_and_lingers_10s_after_stop_or_completion() {
         s.unit(wildkin).stop();
         assert!(!s.unit_view(wildkin).is_channeling());
         let stopped = s.game_time();
-        s.advance(secs(9.9));
+        s.advance(9.9.s());
         assert!(
             s.try_unit_view(tornado).is_some(),
             "Tornado still lingers at 9.9s after Stop"
         );
-        s.wait_gone_within(tornado, secs(0.3));
+        s.wait_gone_within(tornado, 0.3.s());
         assert_duration_approx(
             s.game_time() - stopped,
-            secs(10.0),
-            ms(100),
+            10.s(),
+            100.ms(),
             "post-stop linger",
         );
     }
     {
         let (mut s, wildkin, tornado) = summon_tornado();
-        s.wait_until(secs(10.5), "Wildkin 10s channel completes", |s| {
+        s.wait_until(10.5.s(), "Wildkin 10s channel completes", |s| {
             !s.unit_view(wildkin).is_channeling()
         });
         let completed = s.game_time();
-        s.advance(secs(9.9));
+        s.advance(9.9.s());
         assert!(
             s.try_unit_view(tornado).is_some(),
             "Tornado lingers at 9.9s after completion"
         );
-        s.wait_gone_within(tornado, secs(0.3));
+        s.wait_gone_within(tornado, 0.3.s());
         assert_duration_approx(
             s.game_time() - completed,
-            secs(10.0),
-            ms(100),
+            10.s(),
+            100.ms(),
             "post-completion linger",
         );
     }
@@ -1711,7 +1711,7 @@ fn dominated_high_priest_autocast_heal_heals_wounded_owner() {
     assert!(s.unit_view(priest).ability_on(heal_id));
     let ev = s.measure(lina, |s| {
         s.hero(lina).set_pools(50, 100);
-        s.advance(secs(2.5));
+        s.advance(2.5.s());
     });
     assert!(ev.heals().on(lina).by(heal_id).total() > 0);
 }
@@ -1737,7 +1737,7 @@ fn prowler_shaman_wild_above_90pct_vs_controlled_petrify() {
         .id;
     let prowler = s.unit_handle(axe, prowler_id);
     // Prowler attack point is 0.4s; damage below 90% HP mid-swing before first hit lands.
-    s.advance(ms(180));
+    s.advance(180.ms());
     s.events_for(axe)
         .since(mark)
         .damaged(axe)
@@ -1747,7 +1747,7 @@ fn prowler_shaman_wild_above_90pct_vs_controlled_petrify() {
     assert!(s.unit_view(prowler).hp * 100 > s.unit_view(prowler).max_hp * 90);
     s.hero(axe).damage_on(prowler, 240, DamageKind::Pure);
     assert!(s.unit_view(prowler).hp * 100 < s.unit_view(prowler).max_hp * 90);
-    s.wait_until(secs(1.5), "first swing lands on Axe", |s| {
+    s.wait_until(1.5.s(), "first swing lands on Axe", |s| {
         s.events_for(axe)
             .since(mark)
             .damaged(axe)
@@ -1784,7 +1784,7 @@ fn dominated_froglet_mage_cannot_cast_water_bubble_on_allied_ward() {
     s.unit(frog)
         .try_cast_on(bubble, ward)
         .expect_rejected(RejectReason::WrongTargetKind);
-    s.advance(ms(700));
+    s.advance(700.ms());
     assert!(
         !s.unit_view(ward)
             .has_effect_from(Inflictor::Ability(bubble))
@@ -1852,7 +1852,7 @@ fn ice_shaman_incendiary_bomb_applies_burn_on_projectile_impact() {
     let has_burn = |s: &TestServer| s.view(axe).has_effect_from(Inflictor::Ability(bomb));
     s.unit(shaman).cast_on(bomb, axe).until_cast();
     let on_release = has_burn(&s);
-    s.wait_until(secs(1.5), "Incendiary Bomb lands", has_burn);
+    s.wait_until(1.5.s(), "Incendiary Bomb lands", has_burn);
     assert!(!on_release, "Incendiary Bomb waits for projectile travel");
 }
 
@@ -1897,7 +1897,7 @@ fn ancient_frog_congregation_of_the_deep_fires_traveling_projectiles() {
     s.unit(frog).cast(ability).until_cast();
     assert_eq!(s.view(lina).hp, hp0);
     s.expect_no_status(lina, StatusFlags::STUNNED);
-    s.wait_until(secs(1.0), "Congregation projectile hits Lina", |s| {
+    s.wait_until(1.s(), "Congregation projectile hits Lina", |s| {
         s.events_for(lina)
             .since(mark)
             .damaged(lina)
@@ -1947,11 +1947,11 @@ fn ogre_frostmage_ice_armor_slows_enemy_melee_attackers() {
     let ice = NeutralAbility::IceArmor.id();
     let armor0 = s.view(axe).armor;
     s.unit(ogre).cast_on(ice, axe).until_cast();
-    s.wait_for_effect_from(axe, Inflictor::Ability(ice), secs(1.0));
+    s.wait_for_effect_from(axe, Inflictor::Ability(ice), 1.s());
     assert!(s.view(axe).armor > armor0);
     let before = (s.view(sven).move_speed, s.view(sven).attack_speed);
     s.hero(sven).attack(axe).until_hit();
-    s.wait_for_effect_from(sven, Inflictor::Ability(ice), secs(1.0));
+    s.wait_for_effect_from(sven, Inflictor::Ability(ice), 1.s());
     let after = (s.view(sven).move_speed, s.view(sven).attack_speed);
     assert!(after.0 < before.0 && after.1 < before.1);
 }
@@ -1980,7 +1980,7 @@ fn water_bubble_still_heals_allies_when_dispelled_early() {
     s.hero(sd)
         .cast_on(AbilityId::DEMONIC_PURGE, axe)
         .until_cast();
-    s.wait_for_effect_end(axe, WATER_BUBBLE_EFFECT, secs(0.8));
+    s.wait_for_effect_end(axe, WATER_BUBBLE_EFFECT, 0.8.s());
     assert!(s.view(axe).hp >= hp0 + 50);
 }
 
@@ -2035,7 +2035,7 @@ fn dominated_harpy_scout_is_disarmed_while_take_off_is_active() {
         let _ = s.unit(dom).try_order(Order::Attack {
             target: Target::Unit(lina_id),
         });
-        s.advance(secs(1.0));
+        s.advance(1.s());
     });
     ev.attack_launched().by(dom).on(lina).assert_none();
     s.expect_status(dom, StatusFlags::FLYING_MOVEMENT);
@@ -2053,13 +2053,13 @@ fn ogre_frostmage_ice_armor_slows_a_ranged_attacker_on_a_landed_hit() {
     let dom = dominate_demo(&mut s, axe, NeutralKind::OgreMagi, arena_east(220), false);
     let ice = Inflictor::Ability(NeutralAbility::IceArmor.id());
     s.unit(dom).cast_on(NeutralAbility::IceArmor.id(), axe);
-    s.wait_for_effect_from(axe, ice, secs(1.4));
+    s.wait_for_effect_from(axe, ice, 1.4.s());
 
     s.hero(axe).at(arena_east(240));
     s.hero(drow).at(arena_east(550)).face_toward(axe);
     let before = (s.view(drow).move_speed, s.view(drow).attack_speed);
     s.hero(drow).attack(axe).until_hit();
-    s.wait_for_effect_from(drow, ice, secs(1.0));
+    s.wait_for_effect_from(drow, ice, 1.s());
     let after = (s.view(drow).move_speed, s.view(drow).attack_speed);
     let (move_pct, attack_slow, _) = ogre_ice_armor_slow(1);
     assert_eq!(after.0, before.0.mul_ratio(100 + move_pct, 100));
@@ -2077,7 +2077,7 @@ fn neutral_froglet_does_not_cast_arm_of_the_deep_against_single_hero() {
         .at(frog_pos + Vec2::from_ints(-150, 0))
         .attack(frog);
     s.assert_stays(
-        secs(4.0),
+        4.s(),
         "Froglet does not cast Arm of the Deep vs 1 hero",
         |s| {
             !s.view(axe).has_status(StatusFlags::STUNNED)
@@ -2096,15 +2096,15 @@ fn odobenus_frostmage_snowball_shot_does_not_bounce_to_spell_immune_courier() {
     let courier = s.courier(axe).expect("Dire courier");
     s.unit(courier)
         .move_to(arena_east(550))
-        .until_arrived_within(secs(60.0));
-    s.hero(axe).at(arena_east(450)).stun_self(secs(4.0));
+        .until_arrived_within(60.s());
+    s.hero(axe).at(arena_east(450)).stun_self(4.s());
     assert!(dist_units(s.unit_view(courier).pos, s.view(axe).pos) < 250);
 
     let mage = s.spawn_demo_neutral_at(chen, NeutralKind::OdobenusFrostmage, DRY);
     s.hero(chen)
         .cast_on(AbilityId::HOLY_PERSUASION, mage)
         .until_cast();
-    s.wait_until(secs(1.0), "Chen dominates Frostmage", |s| {
+    s.wait_until(1.s(), "Chen dominates Frostmage", |s| {
         s.unit_view(mage).team == Team::Radiant
     });
     s.hero(chen).at(arena_east(-1500));
@@ -2114,13 +2114,13 @@ fn odobenus_frostmage_snowball_shot_does_not_bounce_to_spell_immune_courier() {
             .cast_on(NeutralAbility::SnowballShot.id(), axe)
             .until_cast();
         s.unit(mage).move_to(arena_east(-600));
-        s.wait_until(secs(2.5), "Snowball Shot hits Axe", |s| {
+        s.wait_until(2.5.s(), "Snowball Shot hits Axe", |s| {
             s.events_for(axe)
                 .damaged(axe)
                 .by_ability(NeutralAbility::SnowballShot.id())
                 .any()
         });
-        s.advance(secs(1.0));
+        s.advance(1.s());
     });
     ev.damaged_unit(courier.id()).assert_none();
     assert!(!s.unit_view(courier).effects.iter().any(|e| {
@@ -2141,7 +2141,7 @@ fn ancient_frog_congregations_requires_three_enemies_in_crowd() {
     s.hero(axe).at(frog_pos + Vec2::from_ints(150, 0));
     let ev = s.measure(axe, |s| {
         s.hero(axe).attack(frog);
-        s.advance(secs(4.0));
+        s.advance(4.s());
     });
     ev.damaged(axe)
         .by_ability(NeutralAbility::CongregationsOfTheDeep.id())
@@ -2167,13 +2167,13 @@ fn ancient_frog_congregations_range_widens_with_aoe() {
         .at(frog_pos + Vec2::from_ints(150, 0))
         .cast_on(AbilityId::DEVOUR, frog)
         .until_cast();
-    s.wait_until(secs(1.0), "Doom acquires Congregations", |s| {
+    s.wait_until(1.s(), "Doom acquires Congregations", |s| {
         s.view(doom).try_ability(cong).is_some()
     });
     s.hero(doom).at(DRY).face_toward(axe).stop();
     let ev = s.measure(doom, |s| {
         s.hero(doom).cast(cong).until_cast();
-        s.advance(secs(1.2));
+        s.advance(1.2.s());
     });
     ev.damaged(axe).by_ability(cong).positive().assert_any();
 }
@@ -2195,13 +2195,13 @@ fn ogre_bruiser_ogre_smash_radius_is_widened_by_chasm_stone() {
         .at(ogre_pos + Vec2::from_ints(150, 0))
         .cast_on(AbilityId::DEVOUR, ogre)
         .until_cast();
-    s.wait_until(secs(1.0), "Doom gets Ogre Smash", |s| {
+    s.wait_until(1.s(), "Doom gets Ogre Smash", |s| {
         s.view(doom).try_ability(smash).is_some()
     });
     s.hero(doom).at(DRY);
     let ev = s.measure(axe, |s| {
         s.hero(doom).cast_on(smash, arena_east(200)).until_cast();
-        s.advance(secs(2.5));
+        s.advance(2.5.s());
     });
     ev.damaged(axe).by_ability(smash).positive().assert_any();
 }
@@ -2223,13 +2223,13 @@ fn satyr_hellcaller_shockwave_accepts_unit_target_cast() {
         .at(satyr_pos + Vec2::from_ints(150, 0))
         .cast_on(AbilityId::DEVOUR, satyr)
         .until_cast();
-    s.wait_until(secs(1.0), "Doom gets Shockwave", |s| {
+    s.wait_until(1.s(), "Doom gets Shockwave", |s| {
         s.view(doom).try_ability(wave).is_some()
     });
     s.hero(doom).at(DRY);
     let ev = s.measure(doom, |s| {
         s.hero(doom).cast_on(wave, axe).until_cast();
-        s.advance(secs(1.5));
+        s.advance(1.5.s());
     });
     ev.damaged(axe).by_ability(wave).positive().assert_any();
 }
@@ -2256,7 +2256,7 @@ fn froglet_mage_water_bubble_cannot_target_debuff_immune_ally() {
     let _ = s
         .unit(frog)
         .try_cast_on(NeutralAbility::WaterBubbleSmall.id(), axe);
-    s.advance(ms(600));
+    s.advance(600.ms());
     s.expect_no_effect(axe, WATER_BUBBLE_EFFECT);
 }
 
@@ -2275,17 +2275,17 @@ fn ogre_seal_flop_radius_widens_with_aoe_bonus() {
     let seal = s.spawn_demo_neutral_at(doom, NeutralKind::OgreSeal, arena_east(120));
     let flop = NeutralAbility::SealFlop.id();
     s.hero(doom).cast_on(AbilityId::DEVOUR, seal).until_cast();
-    s.wait_until(secs(1.0), "Doom acquires ogre_seal_flop", |s| {
+    s.wait_until(1.s(), "Doom acquires ogre_seal_flop", |s| {
         s.view(doom).try_ability(flop).is_some()
     });
     s.hero(doom).at(DRY).face_toward(arena_east(1000)).hold();
     s.hero(axe)
         .at(DRY + Vec2::from_ints(400, 310))
         .hold()
-        .stun_self(secs(5.0));
+        .stun_self(5.s());
     let ev = s.measure(doom, |s| {
         s.hero(doom).cast(flop).until_cast();
-        s.advance(secs(3.0));
+        s.advance(3.s());
     });
     ev.damaged(axe).by_ability(flop).assert_any();
 }
@@ -2309,7 +2309,7 @@ fn harpy_scout_take_off_survives_enemy_slow() {
     s.wait_status(harpy, StatusFlags::FLYING_MOVEMENT);
     let hp0 = s.unit_view(harpy).hp;
     s.hero(meepo).attack(harpy);
-    s.wait_until(secs(2.0), "Meepo hits Harpy Scout in water", |s| {
+    s.wait_until(2.s(), "Meepo hits Harpy Scout in water", |s| {
         s.unit_view(harpy).hp < hp0
     });
     s.expect_status(harpy, StatusFlags::FLYING_MOVEMENT);
@@ -2329,7 +2329,7 @@ fn harpy_scout_take_off_drains_four_percent_max_mana_per_second() {
     s.wait_status(harpy, StatusFlags::DISARMED);
     assert_eq!(s.unit_view(harpy).max_mana, 200);
     let mana0 = s.unit_view(harpy).mana;
-    s.advance(secs(5.0));
+    s.advance(5.s());
     let net_loss = mana0 - s.unit_view(harpy).mana;
     assert!(
         (34..=36).contains(&net_loss),
@@ -2350,7 +2350,7 @@ fn grown_frog_does_not_cast_tendrils_of_the_deep_against_a_lone_hero() {
     s.hero(axe).at(frog_pos).hold();
     let ev = s.measure(axe, |s| {
         s.hero(axe).attack(frog);
-        s.advance(secs(4.0));
+        s.advance(4.s());
     });
     ev.damaged(axe).assert_any();
     ev.casts()
@@ -2376,7 +2376,7 @@ fn player_controlled_prowler_shaman_procs_petrify_at_full_health() {
     s.wait_for_effect_from(
         sven,
         Inflictor::Ability(NeutralAbility::Petrify.id()),
-        secs(3.0),
+        3.s(),
     );
     s.expect_status(sven, StatusFlags::ROOTED);
 }
@@ -2420,7 +2420,7 @@ fn giant_wolf_intimidate_reduces_total_attack_damage_including_bonus() {
     s.unit(wolf)
         .cast(NeutralAbility::Intimidate.id())
         .until_cast();
-    s.wait_until(secs(1.0), "Intimidate reduces Pudge attack damage", |s| {
+    s.wait_until(1.s(), "Intimidate reduces Pudge attack damage", |s| {
         s.view(pudge).attack_damage < dmg0
     });
     let dmg1 = s.view(pudge).attack_damage;
@@ -2445,7 +2445,7 @@ fn ancient_frog_mage_water_bubble_large_heal_radius_scales_with_aoe() {
     let frog = s.spawn_demo_neutral_at(doom, NeutralKind::AncientFrogMage, DRY);
     let bubble = NeutralAbility::WaterBubbleLarge.id();
     s.hero(doom).cast_on(AbilityId::DEVOUR, frog).until_cast();
-    s.wait_until(secs(1.0), "Doom gets Water Bubble (Large)", |s| {
+    s.wait_until(1.s(), "Doom gets Water Bubble (Large)", |s| {
         s.view(doom).try_ability(bubble).is_some()
     });
     let doom_pos = s.view(doom).pos;
@@ -2456,7 +2456,7 @@ fn ancient_frog_mage_water_bubble_large_heal_radius_scales_with_aoe() {
     s.hero(doom).stop().cast_on(bubble, doom).until_cast();
     let hp0 = s.view(axe).hp;
     s.hero(doom).damage(400, DamageKind::Magical);
-    s.wait_until(secs(1.0), "Water Bubble heals ally at 710u", |s| {
+    s.wait_until(1.s(), "Water Bubble heals ally at 710u", |s| {
         s.view(axe).hp - hp0 >= 80
     });
 }
@@ -2480,13 +2480,13 @@ fn ice_shaman_icefire_bomb_can_target_and_damage_enemy_tower() {
     s.hero(chen)
         .cast_on(AbilityId::HOLY_PERSUASION, shaman)
         .until_cast();
-    s.wait_until(secs(1.0), "Chen dominated Ice Shaman", |s| {
+    s.wait_until(1.s(), "Chen dominated Ice Shaman", |s| {
         s.unit_view(shaman).team == Team::Radiant
     });
     let bomb = NeutralAbility::IcefireBomb.id();
     let ev = s.measure(chen, |s| {
         s.unit(shaman).cast_on(bomb, tower).until_cast();
-        s.advance(secs(2.5));
+        s.advance(2.5.s());
     });
     ev.damaged(tower).by_ability(bomb).positive().assert_any();
 }

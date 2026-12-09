@@ -5,7 +5,7 @@ use bota_proto::{
     AbilityId as Ab, Aim, DamageKind, EffectId as Ef, EventKind, Fixed, HeroId, ItemId,
     ModifierSpec, Order, StatusFlags, TalentSlot, Target, Team,
 };
-use bota_testkit::{Seat, SeatHandle, TestServer, arena_east, dist_units, east, ms, secs};
+use bota_testkit::{DurationExt, Seat, SeatHandle, TestServer, arena_east, dist_units, east};
 
 use super::support::{ab_hits, duel, pvs_pudge, vs_pudge, wait_ab_hits};
 
@@ -35,7 +35,7 @@ fn cold_feet_breaks_when_target_moves_past_break_distance() {
     let pos = s.view(foe).pos;
     s.hero(foe).at(east(pos, 950));
     s.wait_effect_end(foe, Ef::COLD_FEET);
-    s.advance(secs(4.3));
+    s.advance(4.3.s());
     s.expect_no_effect(foe, Ef::COLD_FEET_FREEZE);
 }
 
@@ -70,9 +70,7 @@ fn aoe_cold_feet_talent_does_not_trigger_linkens_sphere() {
         &[(Ab::COLD_FEET, 4)],
     );
     s.hero(a).talent(TalentSlot(7));
-    s.hero(axe)
-        .item(ItemId::LINKENS_SPHERE)
-        .disarm_self(secs(10.0));
+    s.hero(axe).item(ItemId::LINKENS_SPHERE).disarm_self(10.s());
     s.hero(a)
         .cast_on(Ab::COLD_FEET, axe)
         .until_effect(axe, Ef::COLD_FEET);
@@ -92,7 +90,7 @@ fn cold_feet_is_reflected_by_lotus_orb() {
 #[test]
 fn cold_feet_dot_and_freeze_attach_through_bkb() {
     let (mut s, [a, foe]) = aa(500, 25, &[(Ab::COLD_FEET, 4)]);
-    s.hero(foe).spell_immune(secs(10.0));
+    s.hero(foe).spell_immune(10.s());
     let hp0 = s.view(foe).hp;
     s.hero(a)
         .cast_on(Ab::COLD_FEET, foe)
@@ -112,13 +110,13 @@ fn ice_vortex_slow_mr_drag_dot_and_bkb() {
     s.hero(a)
         .cast_on(Ab::ICE_VORTEX, east(p0, 180))
         .until_effect(foe, Ef::ICE_VORTEX);
-    s.advance(secs(1.5));
+    s.advance(1.5.s());
     assert_eq!(s.view(foe).move_speed.to_int(), ms0 * 75 / 100);
     assert!((s.view(foe).magic_resist_bp() - (10_000 - (10_000 - mr0) * 120 / 100)).abs() <= 5);
     assert!(s.view(foe).hp < hp0 && s.view(foe).pos == p0);
 
     let (mut s2, [a2, f2]) = aa(400, 10, &[(Ab::ICE_VORTEX, 4)]);
-    s2.hero(f2).spell_immune(secs(10.0));
+    s2.hero(f2).spell_immune(10.s());
     let (p2, hp2) = (s2.view(f2).pos, s2.view(f2).hp);
     s2.hero(a2)
         .cast_on(Ab::ICE_VORTEX, east(p2, 150))
@@ -153,7 +151,7 @@ fn chilling_touch_manual_autocast_range_scepter_zero_cd_and_miss_safety() {
         .until_cast();
     assert_eq!(
         s.view(a).ability_cooldown_remaining(Ab::CHILLING_TOUCH),
-        secs(0.0)
+        0.s()
     );
 
     // 100% evasion (Windrun) prevents Chilling Touch bonus damage and slow.
@@ -171,7 +169,7 @@ fn chilling_touch_manual_autocast_range_scepter_zero_cd_and_miss_safety() {
         .until_cast();
     let (hp_m, m) = (s2.view(wr).hp, s2.checkpoint());
     s2.hero(a2).cast_on(Ab::CHILLING_TOUCH, wr);
-    s2.wait_until(secs(2.0), "Chilling Touch misses", |s| {
+    s2.wait_until(2.s(), "Chilling Touch misses", |s| {
         s.events_for(a2).since(m).misses().by(a2).any()
     });
     assert!(s2.view(wr).hp >= hp_m);
@@ -189,7 +187,7 @@ fn bone_chill_innate_str_loss_scepter_talent_slow_and_break() {
     assert!(s.view(foe).attributes.strength < str0 && s.view(foe).move_speed < ms0);
 
     let (mut s2, [a2, f2]) = aa(400, 15, &[(Ab::COLD_FEET, 4)]);
-    s2.break_passives(a2, secs(5.0));
+    s2.break_passives(a2, 5.s());
     s2.hero(a2).cast_on(Ab::COLD_FEET, f2).until_hit_on(f2);
     s2.expect_no_effect(f2, Ef::BONE_CHILL_DEBUFF);
 }
@@ -201,7 +199,7 @@ fn ice_blast_shard_applies_cold_feet_freeze_and_blocks_salve_heal() {
     s.hero(foe).item(ItemId::HEALING_SALVE);
     let target = s.view(foe).pos;
     s.hero(a).cast_on(Ab::ICE_BLAST, target).until_cast();
-    s.advance(secs(0.4));
+    s.advance(0.4.s());
     s.hero(a)
         .cast(Ab::ICE_BLAST_RELEASE)
         .until_effect(foe, Ef::COLD_FEET_FREEZE);
@@ -214,17 +212,17 @@ fn ice_blast_shard_applies_cold_feet_freeze_and_blocks_salve_heal() {
     s.hero(foe)
         .use_item_on(ItemId::HEALING_SALVE, foe)
         .until_cast();
-    s.advance(secs(0.4));
+    s.advance(0.4.s());
     assert!(s.view(foe).hp <= hp_f);
 }
 
 #[test]
 fn ice_blast_pierces_bkb_and_shatters_below_threshold() {
     let (mut s, [a, foe]) = aa(600, 25, &[(Ab::ICE_BLAST, 3)]);
-    s.hero(foe).spell_immune(secs(10.0)).set_pools(10, 100);
+    s.hero(foe).spell_immune(10.s()).set_pools(10, 100);
     let target = s.view(foe).pos;
     s.hero(a).cast_on(Ab::ICE_BLAST, target).until_cast();
-    s.advance(secs(0.4));
+    s.advance(0.4.s());
     s.hero(a).cast(Ab::ICE_BLAST_RELEASE).until_death_of(foe);
 }
 
@@ -257,11 +255,11 @@ fn frostbitten_blocks_healing_and_regen_through_debuff_immunity() {
     s.activate_bkb(foe);
     let pos = s.view(foe).pos;
     s.hero(a).cast_on(Ab::ICE_BLAST, pos).until_cast();
-    s.advance(secs(0.4));
+    s.advance(0.4.s());
     s.hero(a)
         .cast(Ab::ICE_BLAST_RELEASE)
         .until_effect(foe, Ef::ICE_BLAST);
-    s.wait_until(secs(2.0), "Ice Blast DoT through BKB", |s| {
+    s.wait_until(2.s(), "Ice Blast DoT through BKB", |s| {
         s.view(foe).hp < s.view(foe).max_hp
     });
     s.expect_status(foe, StatusFlags::DEBUFF_IMMUNE);
@@ -306,16 +304,14 @@ fn scepter_chilling_touch_manual_cast_waits_for_attack_windup_and_cooldown() {
     s.hero(a).scepter();
     let mp0 = s.view(a).mana;
     s.hero(a).cast_on(Ab::CHILLING_TOUCH, foe);
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert!(s.view(a).mana >= mp0);
-    s.wait_until(secs(0.7), "1st attack spends mana", |s| {
-        s.view(a).mana < mp0
-    });
+    s.wait_until(0.7.s(), "1st attack spends mana", |s| s.view(a).mana < mp0);
     let mp1 = s.view(a).mana;
     s.hero(a).cast_on(Ab::CHILLING_TOUCH, foe);
-    s.advance(ms(350));
+    s.advance(350.ms());
     assert!(s.view(a).mana >= mp1);
-    s.wait_until(secs(1.5), "2nd attack launches", |s| s.view(a).mana < mp1);
+    s.wait_until(1.5.s(), "2nd attack launches", |s| s.view(a).mana < mp1);
 }
 
 #[test]
@@ -365,7 +361,7 @@ fn cold_feet_beats_follow_the_landing_and_deal_every_point_of_odd_dps_before_fre
     s.wait_effect(creep, Ef::COLD_FEET_FREEZE);
     let dt = s.game_time().saturating_sub(landed);
     s.expect_no_effect(creep, Ef::COLD_FEET);
-    assert!((ms(3980)..=ms(4100)).contains(&dt), "dt={dt:?}");
+    assert!((3980.ms()..=4100.ms()).contains(&dt), "dt={dt:?}");
     s.wait_effect_end(creep, Ef::COLD_FEET_FREEZE);
     let hits = ab_hits(&s, a, m, creep, Ab::COLD_FEET);
     assert_eq!(hits, [12, 13, 12, 13, 12, 13, 12, 13]);
@@ -390,7 +386,7 @@ fn an_autocast_chilling_touch_spends_soul_ring_mana_first() {
         .attack(foe)
         .until_effect(foe, Ef::CHILLING_TOUCH_SLOW)
         .stop();
-    s.advance(secs(10.5));
+    s.advance(10.5.s());
     assert_eq!(s.view(a).mana, max_mp);
 }
 
@@ -444,7 +440,7 @@ fn ancient_apparition_ice_blast_credits_ally_who_crosses_shatter_threshold() {
     .build();
     let apos = s.view(axe).pos;
     s.hero(a).face_toward(apos).cast_on(Ab::ICE_BLAST, apos);
-    s.advance(secs(0.47));
+    s.advance(0.47.s());
     s.hero(a)
         .cast(Ab::ICE_BLAST_RELEASE)
         .until_effect(axe, Ef::ICE_BLAST);
@@ -481,11 +477,11 @@ fn ancient_apparition_bone_chill_stacks_expire_independently() {
         .until_effect(axe, Ef::BONE_CHILL_DEBUFF)
         .stop();
     let t0 = s.game_time();
-    s.advance(secs(2.0));
+    s.advance(2.s());
     s.hero(a).cast_on(Ab::CHILLING_TOUCH, axe);
     s.wait_stacks(axe, Ef::BONE_CHILL_DEBUFF, 2);
     s.hero(a).stop();
-    s.advance((t0 + secs(4.15)).saturating_sub(s.game_time()));
+    s.advance((t0 + 4.15.s()).saturating_sub(s.game_time()));
     assert_eq!(s.view(axe).effect_stacks(Ef::BONE_CHILL_DEBUFF), Some(1));
 }
 
@@ -508,8 +504,8 @@ fn ice_blast_does_not_shatter_illusions() {
     });
     s.hero(naga).at(arena_east(1800)).stop();
     s.unit(ill)
-        .root_self(secs(10.0))
-        .disarm_self(secs(10.0))
+        .root_self(10.s())
+        .disarm_self(10.s())
         .set_pools(11, 100)
         .apply_modifier(
             Target::None,
@@ -517,7 +513,7 @@ fn ice_blast_does_not_shatter_illusions() {
                 magic_resist: 9_800,
                 ..ModifierSpec::NOMINAL
             },
-            secs(10.0),
+            10.s(),
         );
     let (ipos, max_hp, hp0) = (
         s.actor_view(ill).pos,
@@ -530,9 +526,9 @@ fn ice_blast_does_not_shatter_illusions() {
     let travel_ms =
         ((dist_units(ipos, s.view(a).pos) * 1000 / 1500).saturating_sub(33)).max(33) as u64;
     s.hero(a).cast_on(Ab::ICE_BLAST, ipos).until_cast();
-    s.advance(ms(travel_ms));
+    s.advance(travel_ms.ms());
     s.hero(a).cast(Ab::ICE_BLAST_RELEASE).until_cast();
-    wait_ab_hits(&mut s, naga, m, ill, Ab::ICE_BLAST, secs(2.0));
+    wait_ab_hits(&mut s, naga, m, ill, Ab::ICE_BLAST, 2.s());
     let shattered = s
         .events_for(naga)
         .since(m)
@@ -556,13 +552,13 @@ fn ancient_apparition_ice_vortex_pulses_at_1s_intervals() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     let hp_before = s.observe(axe).hp;
     s.hero(aa).cast_on(Ab::ICE_VORTEX, arena_east(240));
     // At 0.6s after cast: Ice Vortex debuff is active, no 1.0s damage pulse yet.
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
     (hp_before.clone() - s.observe(axe).hp).assert_eq(0);
     // At 2.5s after cast: exactly 2 pulses (not 5 pulses from 0.5s ticking).
-    s.advance(secs(1.9));
+    s.advance(1.9.s());
     (hp_before - s.observe(axe).hp).assert_eq(94);
 }

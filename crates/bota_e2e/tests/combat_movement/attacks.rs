@@ -8,8 +8,8 @@ use bota_proto::{
     AbilityId, CreepTier, Fixed, HeroId, Inflictor, ItemId, ModifierSpec, Team, UnitKind, Vec2,
 };
 use bota_testkit::{
-    ARENA_WEST, IntoTarget, Seat, SeatHandle, TestServer, arena_east, arena_offset,
-    assert_dota_prd_runs, dist, item, ms, offset, secs,
+    ARENA_WEST, DurationExt, IntoTarget, Seat, SeatHandle, TestServer, arena_east, arena_offset,
+    assert_dota_prd_runs, dist, item, offset,
 };
 
 fn boost_attack_speed(s: &mut TestServer, caster: SeatHandle, target: impl IntoTarget) {
@@ -19,7 +19,7 @@ fn boost_attack_speed(s: &mut TestServer, caster: SeatHandle, target: impl IntoT
             attack_speed: 600,
             ..ModifierSpec::NOMINAL
         },
-        secs(30.0),
+        30.s(),
     );
 }
 
@@ -33,33 +33,33 @@ fn attack_leeway_escape_abort_stop_cancel_and_backswing_cycle() {
     // 1. Melee attack leeway: target moves slightly outside range mid-windup (within 250u) -> still connects.
     let log = s.measure(pudge, |s| {
         s.hero(pudge).attack(foe);
-        s.advance(ms(150));
+        s.advance(150.ms());
         s.hero(foe).at(arena_east(260));
-        s.wait_for_damage_on(pudge, foe, secs(1.2));
+        s.wait_for_damage_on(pudge, foe, 1.2.s());
     });
     log.damaged(foe).by_attack().assert_any();
 
     // 2. Target escapes beyond leeway mid-windup -> swing is abandoned.
     s.hero(pudge).at(ARENA_WEST).stop();
     s.hero(foe).at(arena_east(140)).stop();
-    s.advance(secs(2.0));
+    s.advance(2.s());
     let log = s.measure(pudge, |s| {
         s.hero(pudge).attack(foe);
-        s.advance(ms(120));
+        s.advance(120.ms());
         s.hero(foe).at(arena_east(700));
-        s.advance(ms(700));
+        s.advance(700.ms());
     });
     log.damaged(foe).by_attack().assert_none();
 
     // 3. Stop mid-windup cancels the swing.
     s.hero(pudge).at(ARENA_WEST).stop();
     s.hero(foe).at(arena_east(140)).stop();
-    s.advance(secs(2.0));
+    s.advance(2.s());
     let log = s.measure(pudge, |s| {
         s.hero(pudge).attack(foe);
-        s.advance(ms(150));
+        s.advance(150.ms());
         s.hero(pudge).stop();
-        s.advance(ms(600));
+        s.advance(600.ms());
     });
     log.damaged(foe).by_attack().assert_none();
 
@@ -81,7 +81,7 @@ fn attack_leeway_escape_abort_stop_cancel_and_backswing_cycle() {
         .unwrap();
     let cycle = t_second - t_first;
     assert!(
-        (secs(1.2)..=secs(1.8)).contains(&cycle),
+        (1.2.s()..=1.8.s()).contains(&cycle),
         "backswing cancel must not accelerate attack cycle (got {cycle:?})"
     );
 }
@@ -101,9 +101,9 @@ fn attack_aborts_when_target_leaves_vision_in_fog() {
 
     let log = s.measure(melee, |s| {
         s.hero(melee).attack(runner);
-        s.advance(ms(120));
+        s.advance(120.ms());
         s.hero(runner).at(arena_east(2500));
-        s.advance(ms(700));
+        s.advance(700.ms());
     });
     log.damaged_any().by_attack().assert_none();
 }
@@ -192,7 +192,7 @@ fn attack_launched_visibility_and_post_launch_item_preserves_projectile() {
     // Instant item use AFTER attack launch must not roll back the flying projectile.
     s.hero(rad).use_item("item_soul_ring").until_cast();
     s.wait_until(
-        secs(1.5),
+        1.5.s(),
         "launched projectile still hits after Soul Ring",
         |s| {
             s.events_for(rad)
@@ -211,7 +211,7 @@ fn attack_launched_visibility_and_post_launch_item_preserves_projectile() {
     let neutral = s.spawn_demo_neutral_at(rad, NeutralKind::Kobold, arena_offset(300, 100));
     s.hero(rad).destroy(creep);
     s.wait_until(
-        secs(3.5),
+        3.5.s(),
         "Dire loses vision of Radiant hero after fog-attack reveal fades",
         |s| !s.can_see(dire, rad),
     );
@@ -430,7 +430,7 @@ fn mkb_rune_illusion_pierces_at_forty_percent_potency() {
             s.unit(dummy).set_pools(100, 100);
         }
         let m = s.checkpoint();
-        s.wait_for_attack_outcome(striker, ill.id(), m, secs(3.0));
+        s.wait_for_attack_outcome(striker, ill.id(), m, 3.s());
         let proc_dmg = s
             .events_for(striker)
             .since(m)
@@ -460,7 +460,7 @@ fn disarm_interrupts_in_progress_attack_windup() {
 
     let sven_id = s.view(sven).id;
     s.hero(sven).attack(axe);
-    s.wait_until(secs(1.0), "Sven enters attack windup", |s| {
+    s.wait_until(1.s(), "Sven enters attack windup", |s| {
         s.view_of(sven)
             .as_view()
             .aggro
@@ -469,7 +469,7 @@ fn disarm_interrupts_in_progress_attack_windup() {
     });
     let axe_hp0 = s.view(axe).hp;
     s.hero(axe).use_item_on("item_heavens_halberd", sven);
-    s.advance(ms(700));
+    s.advance(700.ms());
     assert!(
         s.view(axe).hp >= axe_hp0,
         "Disarm during windup cancels in-progress attack"

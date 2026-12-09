@@ -64,7 +64,7 @@ fn charge_of_darkness_crosses_map_bashes_path_enemies_stuns_target_and_retargets
     assert_eq!(
         s.view(hero)
             .ability_cooldown_remaining(Ab::CHARGE_OF_DARKNESS),
-        secs(0.0)
+        0.s()
     );
     assert!(
         s.view_of(hero)
@@ -83,7 +83,7 @@ fn charge_of_darkness_crosses_map_bashes_path_enemies_stuns_target_and_retargets
     s.hero(hero)
         .cast(Ab::BULLDOZE)
         .until_effect(hero, Ef::BULLDOZE);
-    s.advance(secs(0.5));
+    s.advance(0.5.s());
     s.expect_effect(hero, Ef::CHARGE_OF_DARKNESS);
     assert!(s.view(hero).move_speed > Fixed::from_int(550));
 
@@ -92,7 +92,7 @@ fn charge_of_darkness_crosses_map_bashes_path_enemies_stuns_target_and_retargets
     assert_eq!(
         s.view(hero)
             .ability_cooldown_remaining(Ab::CHARGE_OF_DARKNESS),
-        secs(13.0)
+        13.s()
     );
     assert!(s.try_unit_view(mid_creep).is_none_or(|u| u.hp < mid_hp0));
     assert!(s.view(foe).hp < foe_hp0 && s.view(foe).is_stunned());
@@ -115,7 +115,7 @@ fn charge_of_darkness_crosses_map_bashes_path_enemies_stuns_target_and_retargets
         s.hero(hero).destroy(mid_creep);
     }
     s.hero(hero).destroy(doomed);
-    s.wait_until(secs(1.0), "Charge retargets to foe", |s| {
+    s.wait_until(1.s(), "Charge retargets to foe", |s| {
         s.view_of(hero)
             .seat_hero(foe)
             .is_some_and(|u| u.has_effect(Ef::CHARGE_OF_DARKNESS_TARGET))
@@ -133,7 +133,7 @@ fn charge_of_darkness_crosses_map_bashes_path_enemies_stuns_target_and_retargets
     assert!(
         s.view(hero)
             .ability_cooldown_remaining(Ab::CHARGE_OF_DARKNESS)
-            >= secs(12.5)
+            >= 12.5.s()
     );
 }
 
@@ -173,7 +173,7 @@ fn greater_bash_procs_on_attacks_pierces_bkb_and_scepter_cascades_on_collision()
     .immortal_heroes(true)
     .facing_each_other()
     .build();
-    s.hero(foe).spell_immune(secs(15.0));
+    s.hero(foe).spell_immune(15.s());
 
     let mut bashed_bkb = false;
     for _ in 0..30 {
@@ -365,7 +365,7 @@ fn charge_of_darkness_continues_through_brief_banish() {
         .until_effect(hero, Ef::CHARGE_OF_DARKNESS);
     // Brief banish via real Manta split phase (0.1s out-of-world): Charge must continue.
     s.hero(foe).use_item("item_manta").until_cast();
-    s.wait_until(secs(1.0), "Manta split completes", |s| {
+    s.wait_until(1.s(), "Manta split completes", |s| {
         !s.illusions_of(foe).is_empty()
     });
     s.expect_effect(hero, Ef::CHARGE_OF_DARKNESS);
@@ -375,7 +375,7 @@ fn charge_of_darkness_continues_through_brief_banish() {
 fn spirit_breaker_empowering_haste_gains_a_stack_from_abyssal_blade_stun() {
     let (mut s, [sb, axe]) = arena_of([me().item("item_abyssal_blade"), axe_at(105)]);
     s.hero(sb).use_item_on("item_abyssal_blade", axe);
-    s.wait_for_status(axe, Sf::STUNNED, secs(0.4));
+    s.wait_for_status(axe, Sf::STUNNED, 0.4.s());
     s.expect_effect(sb, Ef::BULL_RUSH);
 }
 

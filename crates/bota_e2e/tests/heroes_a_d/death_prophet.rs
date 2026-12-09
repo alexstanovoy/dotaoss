@@ -8,8 +8,8 @@ use bota_proto::{
     ServerMsg, StatusFlags, Team, UnitKind, Vec2, WorldView,
 };
 use bota_testkit::{
-    ARENA_EAST, ARENA_WEST, Seat, SeatHandle, SeatSpec, TestServer, arena_east, arena_offset,
-    assert_duration_approx, assert_fixed_near, dist_units, east, offset, secs,
+    ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, SeatSpec, TestServer, arena_east,
+    arena_offset, assert_duration_approx, assert_fixed_near, dist_units, east, offset,
 };
 
 use super::support::{ab_hits, duel, fx, pvs_pudge, vs_pudge, wait_ab_hits};
@@ -24,10 +24,10 @@ fn pdp(dx: i32, lvl: u8, skills: &[(Ab, u8)]) -> (TestServer, [SeatHandle; 2]) {
 
 fn assert_needs_range_at_release(ab: Ab) {
     let (mut s, [d, _]) = dp(1600, 1, &[(ab, 1)]);
-    s.hero(d).control(d, ControlKind::Root, secs(10.0));
+    s.hero(d).control(d, ControlKind::Root, 10.s());
     let mp = s.view(d).mana;
     s.hero(d).cast_on(ab, arena_east(4000));
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
     assert_eq!(s.view(d).mana, mp);
     assert!(s.view(d).ability_ready(ab));
     s.hero(d).cast_on(ab, arena_east(300)).until_cast();
@@ -62,7 +62,7 @@ fn crypt_swarm_cone_wave_l20_talent_and_shard_charges_slow() {
     let (mut s, [d, foe]) = dp(550, 20, &[(Ab::CRYPT_SWARM, 4)]);
     let (fpos, m) = (s.view(foe).pos, s.checkpoint());
     s.hero(d).cast_on(Ab::CRYPT_SWARM, fpos);
-    s.advance(secs(0.75));
+    s.advance(0.75.s());
     assert_eq!(ab_hits(&s, d, m, foe, Ab::CRYPT_SWARM), [238]);
 
     // L20 talent (+110) + Shard (2 charges, 1s use CD, 100% slow).
@@ -70,14 +70,14 @@ fn crypt_swarm_cone_wave_l20_talent_and_shard_charges_slow() {
     s.hero(d).talent(Talent::CryptSwarmDamage).shard();
     let (pos2, m1) = (s.view(foe).pos, s.checkpoint());
     s.hero(d).cast_on(Ab::CRYPT_SWARM, pos2);
-    s.advance(secs(0.75));
+    s.advance(0.75.s());
     assert_eq!(ab_hits(&s, d, m1, foe, Ab::CRYPT_SWARM), [318]);
     s.expect_effect(foe, Ef::CRYPT_SWARM_SLOW);
 
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
     let m2 = s.checkpoint();
     s.hero(d).cast_on(Ab::CRYPT_SWARM, pos2);
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert_eq!(ab_hits(&s, d, m2, foe, Ab::CRYPT_SWARM), [318]);
 }
 
@@ -86,7 +86,7 @@ fn silence_projectile_applies_aoe_silence_and_l15_aoe_talent() {
     let spot = arena_east(350 + 520);
     let (mut s, [d, foe]) = dp(350, 15, &[(Ab::SILENCE, 4)]);
     s.hero(d).cast_on(Ab::SILENCE, spot);
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert!(!s.view(foe).is_silenced());
 
     let (mut s, [d, foe]) = dp(350, 15, &[(Ab::SILENCE, 4)]);
@@ -120,7 +120,7 @@ fn spirit_siphon_drains_heals_breaks_on_range_and_scepter_steals_as() {
         (d_as0 + 120, f_as0 - 120)
     );
 
-    s.advance(secs(2.35));
+    s.advance(2.35.s());
     assert_eq!(ab_hits(&s, d, m, foe, Ab::SPIRIT_SIPHON), [21; 9]);
     assert!(s.view(d).hp > hp0);
 
@@ -140,9 +140,9 @@ fn exorcism_spawns_spirits_damages_and_l25_unslowable() {
 
     let ms0 = s.view(d).move_speed;
     s.hero(foe).cast(Ab::ROT);
-    s.advance(secs(0.5));
+    s.advance(0.5.s());
     assert_eq!(s.view(d).move_speed, ms0);
-    s.wait_until(secs(4.0), "Exorcism damages foe", |s| s.view(foe).hp < hp0);
+    s.wait_until(4.s(), "Exorcism damages foe", |s| s.view(foe).hp < hp0);
 }
 
 #[test]
@@ -182,12 +182,10 @@ fn witchcraft_ms_scales_with_level_and_attacks_launch_healing_ghosts() {
 
     let max_hp = s.view(d).max_hp;
     s.set_hp(d, max_hp - 300);
-    s.hero(nyx)
-        .control(nyx, ControlKind::Disarm, secs(10.0))
-        .hold();
+    s.hero(nyx).control(nyx, ControlKind::Disarm, 10.s()).hold();
     let (hp0, m) = (s.view(d).hp, s.checkpoint());
     s.hero(d).attack(nyx);
-    s.wait_until(secs(3.5), "Witchcraft ghosts heal DP", |s| {
+    s.wait_until(3.5.s(), "Witchcraft ghosts heal DP", |s| {
         s.healed_on_by(d, d, Inflictor::Ability(Ab::WITCHCRAFT), m) > 0 && s.view(d).hp > hp0
     });
 }
@@ -211,18 +209,18 @@ fn exorcism_skips_ethereal_and_credits_only_post_mitigation_damage() {
     s.hero(foe)
         .item(ItemId::GHOST_SCEPTER)
         .use_item(ItemId::GHOST_SCEPTER);
-    s.wait_until(secs(0.5), "foe ethereal", |s| s.view(foe).is_ethereal());
+    s.wait_until(0.5.s(), "foe ethereal", |s| s.view(foe).is_ethereal());
     let hp0 = s.view(foe).hp;
 
     s.hero(d).cast(Ab::EXORCISM);
-    s.advance(secs(3.0));
+    s.advance(3.s());
     assert_eq!(s.view(foe).hp, hp0);
 
     s.hero(foe).at(arena_east(4000));
     let max_hp = s.view(d).max_hp;
     s.set_hp(d, max_hp - 300);
     let m = s.checkpoint();
-    s.wait_for_effect_end(d, Ef::EXORCISM, secs(45.0));
+    s.wait_for_effect_end(d, Ef::EXORCISM, 45.s());
     assert_eq!(s.healed_on_by(d, d, Inflictor::Ability(Ab::EXORCISM), m), 0);
 }
 
@@ -242,7 +240,7 @@ fn death_clears_exorcism_spirits_and_siphon_across_immediate_buyback() {
     s.wait_death(d);
     s.expect_no_effect(foe, Ef::SPIRIT_SIPHON_SLOW);
     s.hero(d).buyback();
-    s.wait_until(secs(1.0), "DP bought back", |s| {
+    s.wait_until(1.s(), "DP bought back", |s| {
         s.try_view(d).is_some_and(|u| u.hp > 0)
     });
     s.expect_no_effect(d, Ef::EXORCISM);
@@ -250,7 +248,7 @@ fn death_clears_exorcism_spirits_and_siphon_across_immediate_buyback() {
     let fpos = s.view(foe).pos;
     s.hero(d).at(east(fpos, -250)).stop();
     let m = s.checkpoint();
-    s.advance(secs(1.5));
+    s.advance(1.5.s());
     assert!(ab_hits(&s, d, m, foe, Ab::EXORCISM).is_empty());
     assert!(ab_hits(&s, d, m, foe, Ab::SPIRIT_SIPHON).is_empty());
 }
@@ -259,33 +257,28 @@ fn death_clears_exorcism_spirits_and_siphon_across_immediate_buyback() {
 fn charges_tick_while_dead_and_refresh_restores_them() {
     let (mut s, [d, foe]) = dp(300, 10, &[(Ab::SPIRIT_SIPHON, 1)]);
     s.hero(d).cast_on(Ab::SPIRIT_SIPHON, foe).until_cast();
-    s.advance(secs(0.3));
+    s.advance(0.3.s());
     let rec0 = s
         .view(d)
         .ability_charge_restore_remaining(Ab::SPIRIT_SIPHON);
-    assert!(rec0 > secs(1.0));
+    assert!(rec0 > 1.s());
 
     s.hero(d).suicide();
     s.wait_death(d);
-    s.advance(secs(3.0));
+    s.advance(3.s());
     s.hero(d).respawn();
-    s.wait_until(secs(0.5), "DP respawns", |s| s.try_view(d).is_some());
+    s.wait_until(0.5.s(), "DP respawns", |s| s.try_view(d).is_some());
     let rec1 = s
         .view(d)
         .ability_charge_restore_remaining(Ab::SPIRIT_SIPHON);
-    assert_duration_approx(
-        rec0.saturating_sub(rec1),
-        secs(3.1),
-        secs(0.3),
-        "ticks dead",
-    );
+    assert_duration_approx(rec0.saturating_sub(rec1), 3.1.s(), 0.3.s(), "ticks dead");
 
     s.hero(d).refresh_hero(true, true);
     assert_eq!(s.view(d).ability(Ab::SPIRIT_SIPHON).charges, 1);
     assert_eq!(
         s.view(d)
             .ability_charge_restore_remaining(Ab::SPIRIT_SIPHON),
-        secs(0.0)
+        0.s()
     );
 }
 
@@ -294,7 +287,7 @@ fn linken_blocked_spirit_siphon_spends_charge_and_shard_cd_preserved() {
     let (mut s, [d, foe]) = dp(300, 15, &[(Ab::CRYPT_SWARM, 4), (Ab::SPIRIT_SIPHON, 2)]);
     s.hero(foe).item(ItemId::LINKENS_SPHERE);
     s.hero(d).cast_on(Ab::SPIRIT_SIPHON, foe).until_cast();
-    s.advance(secs(0.3));
+    s.advance(0.3.s());
     s.expect_no_effect(foe, Ef::SPIRIT_SIPHON);
     assert_eq!(s.view(d).ability(Ab::SPIRIT_SIPHON).charges, 1);
 
@@ -302,13 +295,13 @@ fn linken_blocked_spirit_siphon_spends_charge_and_shard_cd_preserved() {
     s.hero(d).shard();
     let fpos = s.view(foe).pos;
     s.hero(d).cast_on(Ab::CRYPT_SWARM, fpos).until_cast();
-    s.wait_until(secs(8.0), "charge restore near done", |s| {
+    s.wait_until(8.s(), "charge restore near done", |s| {
         let r = s.view(d).ability_charge_restore_remaining(Ab::CRYPT_SWARM);
-        r > secs(0.0) && r <= secs(0.4)
+        r > 0.s() && r <= 0.4.s()
     });
     s.hero(d).cast_on(Ab::CRYPT_SWARM, fpos).until_cast();
     assert_eq!(s.view(d).ability(Ab::CRYPT_SWARM).charges, 0);
-    s.wait_until(secs(1.0), "charge 0 -> 1", |s| {
+    s.wait_until(1.s(), "charge 0 -> 1", |s| {
         s.view(d).ability(Ab::CRYPT_SWARM).charges == 1
     });
     assert!(!s.view(d).ability_ready(Ab::CRYPT_SWARM));
@@ -323,19 +316,17 @@ fn exorcism_tower_damage_and_per_spirit_return_heal() {
 
     let thp0 = s.unit_view(tower).hp;
     s.hero(d).cast(Ab::EXORCISM);
-    s.wait_until(secs(4.0), "Exorcism hits T1", |s| {
-        s.unit_view(tower).hp < thp0
-    });
+    s.wait_until(4.s(), "Exorcism hits T1", |s| s.unit_view(tower).hp < thp0);
     let hit = thp0 - s.unit_view(tower).hp;
     assert!((1..=12).contains(&hit), "got {hit}");
 
-    s.advance(secs(3.0));
+    s.advance(3.s());
     s.hero(d).at(ARENA_WEST).stop();
     let max_hp = s.view(d).max_hp;
     s.set_hp(d, max_hp - 300);
     let hp0 = s.view(d).hp;
-    s.wait_for_effect_end(d, Ef::EXORCISM, secs(45.0));
-    s.wait_until(secs(12.0), "spirits heal DP", |s| s.view(d).hp > hp0 + 50);
+    s.wait_for_effect_end(d, Ef::EXORCISM, 45.s());
+    s.wait_until(12.s(), "spirits heal DP", |s| s.view(d).hp > hp0 + 50);
 }
 
 #[test]
@@ -349,7 +340,7 @@ fn witchcraft_attack_spirit_travels_at_1300_and_is_disjointable() {
     let m = s.checkpoint();
     s.hero(d).attack(foe).until_hit_on(foe);
     s.hero(d).stop();
-    wait_ab_hits(&mut s, d, m, foe, Ab::WITCHCRAFT, secs(2.0));
+    wait_ab_hits(&mut s, d, m, foe, Ab::WITCHCRAFT, 2.s());
 
     let mid = Vec2::from_ints(7000, 7000);
     let (mut s, [d, am]) = TestServer::arena([
@@ -362,7 +353,7 @@ fn witchcraft_attack_spirit_travels_at_1300_and_is_disjointable() {
     .build();
     let m2 = s.checkpoint();
     s.hero(d).attack(am);
-    s.wait_until(secs(2.0), "projectiles in flight", |s| {
+    s.wait_until(2.s(), "projectiles in flight", |s| {
         !s.view_of(d).projectiles.is_empty()
     });
     s.hero(d).hold();
@@ -371,7 +362,7 @@ fn witchcraft_attack_spirit_travels_at_1300_and_is_disjointable() {
         .use_item_on(ItemId::BLINK_DAGGER, Vec2::from_ints(7950, 7950))
         .until_completed()
         .hold();
-    s.advance(secs(1.5));
+    s.advance(1.5.s());
     assert!(dist_units(s.view(am).pos, am0) > 500);
     assert!(ab_hits(&s, d, m2, am, Ab::WITCHCRAFT).is_empty());
 }
@@ -397,7 +388,7 @@ fn crypt_swarm_casts_at_eldwurms_edda_rank_and_outdamages_rank_four() {
         }
         let (at, m) = (s.view(foe).pos, s.checkpoint());
         s.hero(d).cast_on(Ab::CRYPT_SWARM, at);
-        s.advance(secs(0.75));
+        s.advance(0.75.s());
         ab_hits(&s, d, m, foe, Ab::CRYPT_SWARM)
     };
     assert_eq!((dealt(false), dealt(true)), (vec![238], vec![265]));
@@ -411,7 +402,7 @@ fn spirit_siphon_drains_every_point_of_its_damage_per_second() {
     assert_eq!(s.unit_view(creep).magic_resist, Fixed::ZERO);
     let m = s.checkpoint();
     s.hero(d).cast_on(Ab::SPIRIT_SIPHON, creep);
-    s.advance(secs(7.5));
+    s.advance(7.5.s());
     assert_eq!(ab_hits(&s, d, m, creep, Ab::SPIRIT_SIPHON), [7; 24]);
 }
 
@@ -427,12 +418,12 @@ fn death_prophet_spirit_siphon_resumes_damage_after_self_cyclone() {
     s.hero(axe).item(ItemId::CYCLONE);
     let m1 = s.checkpoint();
     s.hero(d).cast_on(Ab::SPIRIT_SIPHON, axe);
-    wait_ab_hits(&mut s, axe, m1, axe, Ab::SPIRIT_SIPHON, secs(1.0));
+    wait_ab_hits(&mut s, axe, m1, axe, Ab::SPIRIT_SIPHON, 1.s());
     s.hero(axe).use_item_on(ItemId::CYCLONE, axe);
     s.wait_status(axe, StatusFlags::INVULNERABLE);
     s.wait_status_end(axe, StatusFlags::INVULNERABLE);
     let m2 = s.checkpoint();
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
     assert!(!ab_hits(&s, axe, m2, axe, Ab::SPIRIT_SIPHON).is_empty());
 }
 
@@ -447,7 +438,7 @@ fn death_prophet_manta_illusion_summons_a_witchcraft_ghost_on_attack() {
     s.hero(d).stop();
     let m = s.checkpoint();
     s.unit(ill).attack(axe);
-    s.advance(secs(3.0));
+    s.advance(3.s());
     s.events_for(d)
         .since(m)
         .damaged(axe)
@@ -503,7 +494,7 @@ fn death_prophet_silence_flight_is_visible_live_and_in_replay() {
     };
     s.hero(caster).cast_on(Ab::SILENCE, aim);
     let live = s.observe_until_within(
-        secs(2.5),
+        2.5.s(),
         "Silence hits enemy",
         |s| flying(&s.view_of(caster)),
         |s| s.view(axe).has_effect(Ef::DEATH_PROPHET_SILENCE),
@@ -534,13 +525,13 @@ fn death_prophet_spirit_siphon_damage_pierces_debuff_immunity() {
             1,
             &[(Ab::SPIRIT_SIPHON, 1)],
         );
-        s.hero(axe).root_self(secs(15.0)).disarm_self(secs(15.0));
+        s.hero(axe).root_self(15.s()).disarm_self(15.s());
         if bkb {
             s.activate_bkb(axe);
         }
         let m = s.checkpoint();
         s.hero(d).cast_on(Ab::SPIRIT_SIPHON, axe).until_cast();
-        s.advance(secs(1.05));
+        s.advance(1.05.s());
         s.ability_damage_since(d, m, Ab::SPIRIT_SIPHON, axe)
     };
     assert_eq!((dmg(false), dmg(true)), (20, 8));
@@ -552,8 +543,8 @@ fn death_prophet_witchcraft_return_heal_scales_from_actual_damage_dealt() {
     s.hero(d).item(ItemId::RAPIER).set_pools(30, 100);
     s.hero(axe)
         .item("item_pavise")
-        .root_self(secs(15.0))
-        .disarm_self(secs(15.0));
+        .root_self(15.s())
+        .disarm_self(15.s());
 
     s.hero(d).attack(axe).until_hit();
     s.hero(d).stop();
@@ -562,7 +553,7 @@ fn death_prophet_witchcraft_return_heal_scales_from_actual_damage_dealt() {
     let (prev, max_h, stop) = (
         Cell::new(s.view(d).hp),
         Cell::new(0i32),
-        s.game_time() + secs(3.0),
+        s.game_time() + 3.s(),
     );
     let hit = s.observe_until(
         "Witchcraft hits Pavise without healing DP",

@@ -1,7 +1,7 @@
 //! Clockwerk (`npc_dota_hero_rattletrap`) Dota 7.42 behavioral E2E tests.
 
 use bota_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, StatusFlags, Team, UnitKind};
-use bota_testkit::{ARENA_WEST, Seat, TestServer, arena_east, arena_offset, ms, secs};
+use bota_testkit::{ARENA_WEST, DurationExt, Seat, TestServer, arena_east, arena_offset};
 
 use super::{HOME, PUDGE_DRAFT, arena, assert_dmg_by, draft_arena, fx, home_dx, passive_arena, pt};
 
@@ -33,7 +33,7 @@ fn clockwerk_spawn_stats_armor_power_innate_and_chainmail_consumption() {
     s.hero(cw).item(ItemId::CHAINMAIL);
     let first_pulse = |s: &mut TestServer, label| {
         let m = s.checkpoint();
-        s.wait_until(secs(1.5), label, |s| {
+        s.wait_until(1.5.s(), label, |s| {
             s.events_for(foe)
                 .since(m)
                 .damaged(foe)
@@ -51,7 +51,7 @@ fn clockwerk_spawn_stats_armor_power_innate_and_chainmail_consumption() {
 
     // Consume Chainmail -> +4 permanent armor, higher Armor Power damage.
     s.hero(cw).use_item_on(ItemId::CHAINMAIL, cw).until_cast();
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert!(!s.view(cw).has_item(ItemId::CHAINMAIL));
     assert_eq!(s.view(cw).armor, armor0 + fx(4));
     s.expect_effect(cw, Ef::ARMOR_POWER_CHAINMAIL);
@@ -63,12 +63,12 @@ fn clockwerk_spawn_stats_armor_power_innate_and_chainmail_consumption() {
 
     // Consumed Chainmail persists through death and clears on ResetHero.
     s.hero(cw).suicide();
-    s.advance(ms(100));
+    s.advance(100.ms());
     s.hero(cw).respawn();
-    s.advance(ms(50));
+    s.advance(50.ms());
     s.expect_effect(cw, Ef::ARMOR_POWER_CHAINMAIL);
     s.hero(cw).reset_hero();
-    s.advance(ms(100));
+    s.advance(100.ms());
     s.expect_no_effect(cw, Ef::ARMOR_POWER_CHAINMAIL);
 }
 
@@ -86,7 +86,7 @@ fn battery_assault_periodic_damage_and_bkb_and_hookshot_pierces_bkb() {
     s.hero(bkb_foe).use_item("item_black_king_bar").until_cast();
     let m0 = s.checkpoint();
     let _ = s.hero(cw).cast(Ab::BATTERY_ASSAULT);
-    s.advance(secs(1.6));
+    s.advance(1.6.s());
     s.expect_effect(cw, Ef::BATTERY_ASSAULT);
     let hits = |seat| {
         s.events_for(seat)
@@ -105,7 +105,7 @@ fn battery_assault_periodic_damage_and_bkb_and_hookshot_pierces_bkb() {
     let target_pos = s.view(bkb_foe).pos;
     assert_dmg_by(&mut s, bkb_foe, bkb_foe, Ab::HOOKSHOT, |s| {
         s.hero(cw).cast_on(Ab::HOOKSHOT, target_pos).until_cast();
-        s.wait_until(secs(2.0), "Hookshot latches and stuns BKB enemy", |s| {
+        s.wait_until(2.s(), "Hookshot latches and stuns BKB enemy", |s| {
             s.view(bkb_foe).is_stunned() && s.view(cw).pos.within(target_pos, fx(200))
         });
     });
@@ -119,7 +119,7 @@ fn power_cogs_spawns_eight_cogs_shocks_outside_and_owner_kick_or_sink() {
     ]);
     let (hp0, mp0, pos0) = (s.view(foe).hp, s.view(foe).mana, s.view(foe).pos);
     s.hero(cw).cast(Ab::POWER_COGS).until_cast();
-    s.advance(ms(400));
+    s.advance(400.ms());
     let cogs: Vec<_> = s
         .view_of(cw)
         .units()
@@ -133,14 +133,14 @@ fn power_cogs_spawns_eight_cogs_shocks_outside_and_owner_kick_or_sink() {
     let &(west_id, west_pos) = cogs.iter().min_by_key(|(_, pos)| pos.x).expect("west cog");
     let east_hp0 = s.view_of(cw).unit(east_id).expect("east cog").hp;
     s.hero(cw).attack(east_id);
-    s.wait_until(secs(1.5), "owner attack kicks cog east", |s| {
+    s.wait_until(1.5.s(), "owner attack kicks cog east", |s| {
         s.view_of(cw)
             .unit(east_id)
             .is_some_and(|u| u.pos.x > east_pos.x)
     });
     assert_eq!(s.view_of(cw).unit(east_id).expect("east cog").hp, east_hp0);
     s.hero(cw).move_to(west_pos - pt(120, 0));
-    s.wait_until(secs(2.5), "Clockwerk walks freely past own cog", |s| {
+    s.wait_until(2.5.s(), "Clockwerk walks freely past own cog", |s| {
         s.view(cw).pos.x < west_pos.x
     });
     assert!(s.view_of(cw).unit(west_id).is_some());
@@ -168,50 +168,48 @@ fn rocket_flare_l25_charges_overclocking_staggered_true_sight_and_jetpack_toggle
     .with_fog()
     .build();
     let foe_pos = home_dx(1200);
-    s.wait_until(secs(4.5), "enemy Riki fades invisible", |s| {
+    s.wait_until(4.5.s(), "enemy Riki fades invisible", |s| {
         s.view(foe).is_invisible()
     });
     assert!(!s.can_see(cw, foe));
 
     let armor0 = s.view(cw).armor;
     let _ = s.hero(cw).cast(Ab::BATTERY_ASSAULT);
-    s.advance(ms(150));
-    assert!(s.view(cw).ability_cooldown_remaining(Ab::BATTERY_ASSAULT) > secs(17.0));
+    s.advance(150.ms());
+    assert!(s.view(cw).ability_cooldown_remaining(Ab::BATTERY_ASSAULT) > 17.s());
     s.hero(cw)
         .cast(Ab::OVERCLOCKING)
         .until_effect(cw, Ef::OVERCLOCKING);
-    assert!(s.view(cw).ability_cooldown_remaining(Ab::BATTERY_ASSAULT) > secs(16.0));
+    assert!(s.view(cw).ability_cooldown_remaining(Ab::BATTERY_ASSAULT) > 16.s());
     assert_eq!(s.view(cw).armor, armor0);
     s.hero(cw).cast(Ab::POWER_COGS).until_cast();
-    s.advance(ms(250));
+    s.advance(250.ms());
     assert!(s.view(cw).armor > armor0);
 
     let m_rf = s.checkpoint();
     s.hero(cw).cast_on(Ab::ROCKET_FLARE, foe_pos).until_cast();
-    s.wait_until(
-        secs(2.5),
-        "Overclocked Rocket Flare hits and reveals",
-        |s| s.events_for(foe).since(m_rf).damaged(foe).any() && s.can_see(cw, foe),
-    );
-    s.advance(secs(0.6));
+    s.wait_until(2.5.s(), "Overclocked Rocket Flare hits and reveals", |s| {
+        s.events_for(foe).since(m_rf).damaged(foe).any() && s.can_see(cw, foe)
+    });
+    s.advance(0.6.s());
     assert_eq!(
         s.view(cw).ability_cooldown_remaining(Ab::ROCKET_FLARE),
-        ms(0)
+        0.ms()
     );
 
     // Jetpack flight toggle off/on + ResetHero teardown.
     s.hero(cw).cast(Ab::JETPACK).until_effect(cw, Ef::JETPACK);
     s.expect_status(cw, StatusFlags::DISARMED);
     let _ = s.hero(cw).cast(Ab::JETPACK_TOGGLE);
-    s.advance(ms(100));
+    s.advance(100.ms());
     s.expect_effect(cw, Ef::JETPACK);
     s.expect_no_status(cw, StatusFlags::DISARMED);
-    s.advance(secs(1.1));
+    s.advance(1.1.s());
     let _ = s.hero(cw).cast(Ab::JETPACK_TOGGLE);
-    s.advance(ms(100));
+    s.advance(100.ms());
     s.expect_status(cw, StatusFlags::DISARMED);
     s.hero(cw).reset_hero();
-    s.advance(ms(100));
+    s.advance(100.ms());
     s.expect_no_effect(cw, Ef::JETPACK);
     s.expect_no_effect(cw, Ef::OVERCLOCKING);
 }
@@ -230,14 +228,14 @@ fn overclocking_recovery_debuff_survives_strong_dispel() {
     s.hero(cw)
         .cast(Ab::OVERCLOCKING)
         .until_effect(cw, Ef::OVERCLOCKING);
-    s.wait_until(secs(22.0), "Overclocking recovery debuff", |s| {
+    s.wait_until(22.s(), "Overclocking recovery debuff", |s| {
         s.view(cw).has_effect(Ef::OVERCLOCKING_DEBUFF)
     });
     assert!(
         s.view(cw).move_speed < ms0 && s.view(cw).attack_speed < as0 && !s.view(cw).is_stunned()
     );
     s.hero(ally).cast_on(Ab::APHOTIC_SHIELD, cw).until_cast();
-    s.advance(ms(100));
+    s.advance(100.ms());
     s.expect_effect(cw, Ef::OVERCLOCKING_DEBUFF);
 }
 
@@ -266,7 +264,7 @@ fn overclocking_and_jetpack_fit_ability_draft_eight_slots() {
         .cast(Ab::JETPACK)
         .until_effect(sven, Ef::JETPACK);
     let _ = s.hero(sven).cast(Ab::JETPACK_TOGGLE);
-    s.advance(ms(100));
+    s.advance(100.ms());
     s.expect_no_status(sven, StatusFlags::DISARMED);
 }
 
@@ -282,18 +280,18 @@ fn ability_draft_meepo_clone_consumes_main_clockwerk_chainmail() {
         ],
         [cw().level(6).learn(Ab::DIVIDED_WE_STAND, 1), pudge(1500)],
     );
-    s.advance(ms(100));
+    s.advance(100.ms());
     let main_id = s.view(cw).id;
     let clone = s.require_unit(cw, |u| {
         u.team == Team::Radiant && u.hero == Some(HeroId::RATTLETRAP) && u.id != main_id
     });
     let clone_arm0 = s.unit_view(clone).armor;
     s.hero(cw).item(ItemId::CHAINMAIL);
-    s.advance(ms(50));
+    s.advance(50.ms());
     s.unit(clone)
         .use_item_on(ItemId::CHAINMAIL, clone)
         .until_cast();
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert_eq!(s.unit_view(clone).armor, clone_arm0 + fx(4));
     assert!(
         !s.view(cw).has_item(ItemId::CHAINMAIL) && !s.unit_view(clone).has_item(ItemId::CHAINMAIL)
@@ -324,7 +322,7 @@ fn ability_draft_tempest_double_cannot_consume_copied_chainmail() {
     s.hero(cw)
         .cast_on(Ab::TEMPEST_DOUBLE, home_dx(200))
         .until_cast();
-    s.wait_until(secs(2.0), "Tempest Double spawns", |s| {
+    s.wait_until(2.s(), "Tempest Double spawns", |s| {
         s.find_unit(cw, is_dbl).is_some()
     });
     let dbl = s.require_unit(cw, is_dbl);
@@ -346,7 +344,7 @@ fn walking_over_own_power_cog_does_not_permanently_destroy_it() {
         Seat::dire(HeroId::AXE).east(1200),
     ]);
     s.hero(clock).cast(Ab::POWER_COGS).until_cast();
-    s.advance(ms(350));
+    s.advance(350.ms());
     let cog_count = |s: &TestServer| {
         s.view_of(clock)
             .units()
@@ -355,7 +353,7 @@ fn walking_over_own_power_cog_does_not_permanently_destroy_it() {
     };
     assert_eq!(cog_count(&s), 8);
     s.hero(clock).move_to(arena_east(500));
-    s.advance(secs(1.5));
+    s.advance(1.5.s());
     assert_eq!(cog_count(&s), 8);
 }
 
@@ -371,13 +369,13 @@ fn hookshot_stun_radius_and_rocket_flare_vision_widen_with_aoe_bonuses() {
     ])
     .with_fog()
     .build();
-    s.hero(axe).root_self(secs(25.0));
-    s.hero(sven).root_self(secs(25.0));
+    s.hero(axe).root_self(25.s());
+    s.hero(sven).root_self(25.s());
     s.measure(clock, |s| {
         s.hero(clock)
             .cast_on(Ab::HOOKSHOT, arena_east(600))
             .until_cast();
-        s.advance(secs(2.3));
+        s.advance(2.3.s());
     })
     .damaged(sven)
     .by(Ab::HOOKSHOT)
@@ -390,11 +388,11 @@ fn hookshot_stun_radius_and_rocket_flare_vision_widen_with_aoe_bonuses() {
         .item(ItemId::IRON_BRANCH)
         .at(loot_spot)
         .put_item(ItemId::IRON_BRANCH, loot_spot);
-    s.advance(ms(200));
+    s.advance(200.ms());
     s.hero(clock).at(arena_offset(-2500, 0));
     s.hero(axe).at(arena_east(3000));
     s.hero(sven).at(arena_offset(3000, 200));
-    s.advance(ms(350));
+    s.advance(350.ms());
     let sees_branch = |s: &TestServer| {
         s.view_of(clock)
             .loot
@@ -407,7 +405,7 @@ fn hookshot_stun_radius_and_rocket_flare_vision_widen_with_aoe_bonuses() {
         .cast_on(Ab::ROCKET_FLARE, ARENA_WEST)
         .until_cast();
     s.wait_until(
-        secs(4.0),
+        4.s(),
         "widened Rocket Flare reveals dropped branch at 630u",
         sees_branch,
     );
@@ -429,13 +427,13 @@ fn rattletrap_power_cogs_does_not_shock_bkb_target() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(axe).use_item("item_black_king_bar");
-    s.advance(secs(0.15));
+    s.advance(0.15.s());
     let hp_before = s.observe(axe).hp;
     let mana_before = s.observe(axe).mana.value();
     s.hero(clock).cast(Ab::POWER_COGS);
-    s.advance(secs(1.0));
+    s.advance(1.s());
 
     (hp_before - s.observe(axe).hp).assert_eq(0);
     s.observe(axe).mana.assert_ge(mana_before);

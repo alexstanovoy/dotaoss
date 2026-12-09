@@ -59,7 +59,7 @@ fn shadow_word_heals_ally_damages_enemy_bkb_aoe_talents_and_dispel_polarity() {
     s.hero(w).set_pools(50, 100);
     let (ms0, hp0) = (s.view(w).move_speed, s.view(w).hp);
     s.hero(w).cast_on(Ab::SHADOW_WORD, w).until_cast();
-    s.advance(secs(1.0));
+    s.advance(1.s());
     s.expect_effect(w, Ef::SHADOW_WORD);
     assert!(s.view(w).hp > hp0 + 30 && s.view(w).move_speed > ms0);
     s.dispel(w, false, false);
@@ -73,7 +73,7 @@ fn shadow_word_heals_ally_damages_enemy_bkb_aoe_talents_and_dispel_polarity() {
     let enemy_dmg = s
         .measure(w, |s| {
             s.hero(w).cast_on(Ab::SHADOW_WORD, foe).until_cast();
-            s.advance(secs(1.0));
+            s.advance(1.s());
         })
         .damaged(foe)
         .by(Ab::SHADOW_WORD)
@@ -95,7 +95,7 @@ fn shadow_word_heals_ally_damages_enemy_bkb_aoe_talents_and_dispel_polarity() {
                 .refresh_hero(true, true)
                 .cast_on(Ab::SHADOW_WORD, creep)
                 .until_cast();
-            s.advance(secs(1.0));
+            s.advance(1.s());
         })
         .damaged(foe)
         .by(Ab::SHADOW_WORD)
@@ -135,7 +135,7 @@ fn upheaval_channel_ramping_slow_bkb_magical_dot_shard_imps_and_reset_teardown()
     s.activate_bkb(foe);
     let bkb_dmg = s
         .measure(w, |s| {
-            s.advance(secs(1.1));
+            s.advance(1.1.s());
         })
         .damaged(foe)
         .by(Ab::UPHEAVAL)
@@ -173,7 +173,7 @@ fn chaotic_offering_bkb_stun_golem_immolation_splash_break_scepter_cap_last_hit_
     // Permanent Immolation damages nearby BKB'd enemy on 1s tick.
     let imm_dmg = s
         .measure(w, |s| {
-            s.advance(secs(1.1));
+            s.advance(1.1.s());
         })
         .damaged(foe)
         .total();
@@ -194,7 +194,7 @@ fn chaotic_offering_bkb_stun_golem_immolation_splash_break_scepter_cap_last_hit_
         s.player(w).creep_score.map_or(0, |c| c.last_hits),
     );
     s.unit(golem).attack(creep);
-    s.wait_for_unit_gone(creep, secs(3.0));
+    s.wait_for_unit_gone(creep, 3.s());
     assert!(s.player(w).gold() > gold0);
     assert_eq!(s.player(w).creep_score.map_or(0, |c| c.last_hits), cs0 + 1);
 
@@ -206,7 +206,7 @@ fn chaotic_offering_bkb_stun_golem_immolation_splash_break_scepter_cap_last_hit_
             .cast_on(Ab::CHAOTIC_OFFERING, foe_pos)
             .until_cast();
     }
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
     let golem_count = s
         .find_units(w, |u| {
             u.summoned_by == Some(Inflictor::Ability(Ab::CHAOTIC_OFFERING))
@@ -239,7 +239,7 @@ fn eldritch_summoning_innate_spawns_exploding_imps_and_respects_break() {
     s.hero(w).cast_on(Ab::FATAL_BONDS, creep).until_cast();
     s.expect_effect(creep, Ef::FATAL_BONDS);
     s.deal_damage_unit(w, creep, 5000, Dk::Pure);
-    s.wait_for_unit_gone(creep, secs(1.0));
+    s.wait_for_unit_gone(creep, 1.s());
     let imp = s.require_unit(w, |u| {
         u.summoned_by == Some(Inflictor::Ability(Ab::ELDRITCH_SUMMONING))
     });
@@ -248,7 +248,7 @@ fn eldritch_summoning_innate_spawns_exploding_imps_and_respects_break() {
     let bystander = s.spawn_demo_melee_creep(w, Team::Dire, east(foe_pos, 180));
     assert_no_ab_dmg(&mut s, w, foe, Ab::ELDRITCH_SUMMONING, |s| {
         s.deal_damage_unit(foe, imp, 5000, Dk::Pure);
-        s.wait_for_unit_gone(imp, secs(1.0));
+        s.wait_for_unit_gone(imp, 1.s());
     });
 
     // TimedLife expiry (15s) detonates: full hero damage > reduced creep damage > 0.
@@ -258,14 +258,14 @@ fn eldritch_summoning_innate_spawns_exploding_imps_and_respects_break() {
         .cast_on(Ab::FATAL_BONDS, creep_exp)
         .until_cast();
     s.deal_damage_unit(w, creep_exp, 5000, Dk::Pure);
-    s.wait_for_unit_gone(creep_exp, secs(1.0));
+    s.wait_for_unit_gone(creep_exp, 1.s());
     let timed_imp = s.require_unit(w, |u| {
         u.summoned_by == Some(Inflictor::Ability(Ab::ELDRITCH_SUMMONING))
     });
     s.unit(timed_imp).at(east(foe_pos, 60)).stop();
     s.unit(bystander).at(east(foe_pos, 80)).stop();
     let exp_log = s.measure(w, |s| {
-        s.wait_for_unit_gone(timed_imp, secs(16.5));
+        s.wait_for_unit_gone(timed_imp, 16.5.s());
     });
     let hero_blast = exp_log.damaged(foe).by(Ab::ELDRITCH_SUMMONING).total();
     let creep_blast = exp_log
@@ -275,14 +275,14 @@ fn eldritch_summoning_innate_spawns_exploding_imps_and_respects_break() {
     assert!(hero_blast > 0 && creep_blast > 0 && creep_blast < hero_blast);
 
     // Break suppresses Eldritch Summoning.
-    s.break_passives(w, secs(4.0));
+    s.break_passives(w, 4.s());
     let creep2 = s.spawn_demo_melee_creep(w, Team::Dire, east(foe_pos, 250));
     s.hero(w)
         .refresh_hero(true, true)
         .cast_on(Ab::FATAL_BONDS, creep2)
         .until_cast();
     s.deal_damage_unit(w, creep2, 5000, Dk::Pure);
-    s.wait_for_unit_gone(creep2, secs(1.0));
+    s.wait_for_unit_gone(creep2, 1.s());
     assert!(
         s.find_units(w, |u| u.summoned_by
             == Some(Inflictor::Ability(Ab::ELDRITCH_SUMMONING)))
@@ -308,7 +308,7 @@ fn warlock_golem_slow_resistance_mitigates_crystal_nova() {
     let g_pos = s.unit_view(golem).pos;
     assert_eq!(s.unit_view(golem).move_speed, Fixed::from_int(360));
     s.hero(cm).refresh().cast_on(Ab::CRYSTAL_NOVA, g_pos);
-    s.wait_until(secs(1.5), "Crystal Nova slows Golem", |s| {
+    s.wait_until(1.5.s(), "Crystal Nova slows Golem", |s| {
         s.unit_view(golem).move_speed < Fixed::from_int(360)
     });
     let slowed_ms = s.unit_view(golem).move_speed;
@@ -325,7 +325,7 @@ fn shadow_word_applies_its_first_damage_tick_in_half_a_second() {
         s.hero(warlock)
             .cast_on(Ab::SHADOW_WORD, axe)
             .until_effect(axe, Ef::SHADOW_WORD);
-        s.advance(ms(550));
+        s.advance(550.ms());
     })
     .damaged(axe)
     .by(Ab::SHADOW_WORD)
@@ -345,7 +345,7 @@ fn shadow_word_follows_its_carrier_to_a_new_nearby_enemy() {
     s.expect_no_effect(sven, Ef::SHADOW_WORD);
     let mark = s.checkpoint();
     s.hero(axe).at(arena_east(520));
-    s.wait_until(secs(1.5), "Shadow Word damages nearby Sven", |s| {
+    s.wait_until(1.5.s(), "Shadow Word damages nearby Sven", |s| {
         s.events_for(warlock)
             .since(mark)
             .damaged(sven)
@@ -380,7 +380,7 @@ fn fatal_bonds_casts_before_and_after_refresher_keep_separate_link_groups() {
 
     let log = s.measure(warlock, |s| {
         s.hero(warlock).damage_on(axe, 300, Dk::Pure);
-        s.advance(ms(70));
+        s.advance(70.ms());
     });
     log.damaged(lina).by(Ab::FATAL_BONDS).assert_any();
     log.damaged(sven).by(Ab::FATAL_BONDS).assert_none();
@@ -398,10 +398,10 @@ fn fatal_bonds_skips_an_invisible_secondary_target() {
     .passive()
     .build();
     s.hero(bh).cast(Ab::SHADOW_WALK).until_cast();
-    s.wait_for_status(bh, Sf::INVISIBLE, secs(1.5));
+    s.wait_for_status(bh, Sf::INVISIBLE, 1.5.s());
     assert!(s.entity_of(warlock, bh).is_none());
     s.hero(warlock).cast_on(Ab::FATAL_BONDS, axe).until_cast();
-    s.advance(ms(500));
+    s.advance(500.ms());
     s.expect_effect(axe, Ef::FATAL_BONDS);
     s.expect_no_effect(bh, Ef::FATAL_BONDS);
 }
@@ -416,7 +416,7 @@ fn chaotic_offering_fells_a_planted_tree_in_its_impact_area() {
     s.plant_tree(wl, tree);
     assert!(s.view_of(wl).planted_trees.contains(&tree));
     s.hero(wl).cast_on(Ab::CHAOTIC_OFFERING, tree).until_cast();
-    s.wait_until(secs(2.0), "Golem landed at tree", |s| {
+    s.wait_until(2.s(), "Golem landed at tree", |s| {
         s.view_of(wl).units().any(|u| {
             u.team == Team::Radiant
                 && u.kind != UnitKind::Hero
@@ -439,11 +439,11 @@ fn killing_a_warlock_imp_with_laguna_blade_does_not_detonate_it() {
     let imp = s.wait_spawn(wl, "Minor Imp", |u| {
         u.team == Team::Radiant && u.kind == UnitKind::Summon
     });
-    s.hero(wl).stun(imp, secs(3.0)).stop();
+    s.hero(wl).stun(imp, 3.s()).stop();
     assert_no_ab_dmg(&mut s, lina, lina, Ab::ELDRITCH_SUMMONING, |s| {
         s.hero(lina).cast_on(Ab::LAGUNA_BLADE, imp).until_cast();
-        s.wait_for_unit_gone(imp, secs(1.0));
-        s.advance(secs(0.15));
+        s.wait_for_unit_gone(imp, 1.s());
+        s.advance(0.15.s());
     });
 }
 
@@ -454,10 +454,8 @@ fn warlock_minor_imp_explodes_when_killed_by_creeps() {
 
     let victim = s.spawn_demo_melee_creep(axe, Team::Dire, arena_east(180));
     let killer = s.spawn_demo_melee_creep(axe, Team::Dire, arena_east(210));
-    s.hero(warlock)
-        .control(victim, ControlKind::Root, secs(20.0));
-    s.hero(warlock)
-        .control(killer, ControlKind::Root, secs(20.0));
+    s.hero(warlock).control(victim, ControlKind::Root, 20.s());
+    s.hero(warlock).control(killer, ControlKind::Root, 20.s());
 
     let victim_w = s.unit_handle(
         warlock,
@@ -477,7 +475,7 @@ fn warlock_minor_imp_explodes_when_killed_by_creeps() {
     let imp_a = s.require_unit(axe, |u| {
         u.team == Team::Radiant && u.effects.iter().any(|e| e.id == Ef::WARLOCK_IMP_SPEED)
     });
-    s.hero(axe).control(imp_a, ControlKind::Root, secs(10.0));
+    s.hero(axe).control(imp_a, ControlKind::Root, 10.s());
     let imp_pos = s.unit_view(imp_a).pos;
     s.unit(killer).at(east(imp_pos, 60)).hold();
     let hp = s.unit_view(imp_a).hp;
@@ -487,8 +485,8 @@ fn warlock_minor_imp_explodes_when_killed_by_creeps() {
 
     s.measure(warlock, |s| {
         s.unit(killer).attack(imp_a);
-        s.wait_for_unit_gone(imp_w, secs(3.0));
-        s.advance(ms(150));
+        s.wait_for_unit_gone(imp_w, 3.s());
+        s.advance(150.ms());
     })
     .damaged(axe)
     .by(Ab::ELDRITCH_SUMMONING)
@@ -541,5 +539,5 @@ fn warlock_rain_of_chaos_stuns_after_half_second_delay_not_on_cast_tick() {
         .cast_on(Ab::CHAOTIC_OFFERING, target_pos)
         .until_cast();
     s.expect_no_status(axe, Sf::STUNNED);
-    s.wait_for_status(axe, Sf::STUNNED, secs(1.0));
+    s.wait_for_status(axe, Sf::STUNNED, 1.s());
 }

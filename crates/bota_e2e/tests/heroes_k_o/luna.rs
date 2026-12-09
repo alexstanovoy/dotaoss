@@ -4,7 +4,9 @@ use bota_proto::{
     AbilityId as Ab, BarrierKind, DamageKind, EffectId as Ef, EventKind, Fixed, HeroId, Inflictor,
     ItemId, RejectReason, StatusFlags as Sf, TalentSlot, Team, Vec2,
 };
-use bota_testkit::{Seat, TestServer, arena_east, arena_offset, assert_duration_approx, ms, secs};
+use bota_testkit::{
+    DurationExt, Seat, TestServer, arena_east, arena_offset, assert_duration_approx,
+};
 
 use crate::{ab_amounts, dire, rad, wait_ab_hit};
 
@@ -48,7 +50,7 @@ fn lucent_beam_damage_stun_linkens_and_talents() {
     );
     s.expect_status(foe2, Sf::STUNNED);
     s.expect_status(foe3, Sf::STUNNED);
-    s.advance(secs(0.7));
+    s.advance(0.7.s());
     s.expect_status(foe, Sf::STUNNED);
     s.wait_status_end(foe, Sf::STUNNED);
 
@@ -59,7 +61,7 @@ fn lucent_beam_damage_stun_linkens_and_talents() {
             .refresh_hero(true, true)
             .cast_on(Ab::LUCENT_BEAM, foe)
             .until_cast();
-        s.wait_until(secs(0.5), "Linken's absorbs Lucent Beam", |s| {
+        s.wait_until(0.5.s(), "Linken's absorbs Lucent Beam", |s| {
             !s.view(foe).item_ready(ItemId::LINKENS_SPHERE)
         });
     })
@@ -93,7 +95,7 @@ fn lunar_orbit_damage_reduction_revolving_collision_shard_and_talents() {
     let ms_before_shard = s.view(luna).move_speed;
     assert!(take_200(&mut s) < taken_without - 30);
 
-    s.advance(secs(2.0));
+    s.advance(2.s());
     let orbit_dealt = foe_hp_before - s.view(foe).hp;
     assert!(orbit_dealt > 80);
 
@@ -107,7 +109,7 @@ fn lunar_orbit_damage_reduction_revolving_collision_shard_and_talents() {
     let foe_hp_tal = s.view(foe).hp;
     s.hero(luna).cast(Ab::LUNAR_ORBIT).until_cast();
     assert!(s.view(luna).move_speed > ms_before_shard);
-    s.advance(secs(2.05));
+    s.advance(2.05.s());
     assert!(foe_hp_tal - s.view(foe).hp > orbit_dealt);
 }
 
@@ -123,7 +125,7 @@ fn moon_glaives_bounces_multi_bounce_illusions_break_and_l10_talent() {
     let single_attack = |s: &mut TestServer| -> (Vec<i32>, Vec<i32>) {
         let log = s.measure(luna, |s| {
             s.hero(luna).attack(foe).until_hit().hold();
-            s.advance(secs(0.9));
+            s.advance(0.9.s());
         });
         (log.damaged(foe).amounts(), log.damaged(foe2).amounts())
     };
@@ -144,7 +146,7 @@ fn moon_glaives_bounces_multi_bounce_illusions_break_and_l10_talent() {
     s.hero(luna).hold();
     s.measure(luna, |s| {
         s.unit(ills[0]).attack(foe).until_hit().hold();
-        s.advance(secs(0.9));
+        s.advance(0.9.s());
     })
     .damaged(foe2)
     .assert_any();
@@ -153,9 +155,9 @@ fn moon_glaives_bounces_multi_bounce_illusions_break_and_l10_talent() {
     }
 
     // Break disables Moon Glaives.
-    s.hero(luna).disarm_self(secs(0.8));
+    s.hero(luna).disarm_self(0.8.s());
     s.wait_status_end(luna, Sf::DISARMED);
-    s.break_passives(luna, secs(4.0));
+    s.break_passives(luna, 4.s());
     s.hero(luna).hold();
     assert!(single_attack(&mut s).1.is_empty());
 }
@@ -186,17 +188,17 @@ fn lunar_blessing_innate_aura_self_and_ally_damage_night_vision_break_and_l25_ta
 
     // Level to 25 and learn L25R (+25 ally damage, +50 self damage).
     s.hero(luna).level(25);
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     assert_eq!(s.view(ally).attack_damage, ally_dmg_base + 25);
     let luna_dmg_l25 = s.view(luna).attack_damage;
     s.hero(luna).talent(TalentSlot(7));
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     assert_eq!(s.view(ally).attack_damage, ally_dmg_base + 50);
     assert_eq!(s.view(luna).attack_damage, luna_dmg_l25 + 50);
 
     // Break disables Lunar Blessing damage and night vision bonus (Luna L25 loses 100 bonus dmg).
-    s.break_passives(luna, secs(4.0));
-    s.advance(secs(0.7));
+    s.break_passives(luna, 4.s());
+    s.advance(0.7.s());
     assert_eq!(s.view(ally).attack_damage, ally_dmg_base);
     assert_eq!(s.view(luna).attack_damage, luna_dmg_l25 - 50);
     assert_eq!(s.view(luna).vision_radius, Some(Fixed::from_int(800)));
@@ -234,7 +236,7 @@ fn eclipse_creates_temporary_night_caps_hits_at_five_and_scepter_persists_after_
     s.expect_no_status(foe, Sf::STUNNED);
     s.wait_effect_end(luna, Ef::ECLIPSE);
     assert_eq!(ab_amounts(&s, luna, mark, foe, Ab::ECLIPSE), [203; 5]);
-    s.wait_until(secs(6.0), "temporary night expires after 10s", |s| {
+    s.wait_until(6.s(), "temporary night expires after 10s", |s| {
         !s.is_night()
     });
 
@@ -251,8 +253,8 @@ fn eclipse_creates_temporary_night_caps_hits_at_five_and_scepter_persists_after_
     s.hero(luna).cast_on(Ab::ECLIPSE, far_spot).until_cast();
     assert_duration_approx(
         s.view(luna).ability_cooldown_remaining(Ab::ECLIPSE),
-        secs(65.0),
-        ms(400),
+        65.s(),
+        400.ms(),
         "L20R reduces L3 Eclipse CD to 65s",
     );
     s.hero(luna).suicide();
@@ -274,10 +276,10 @@ fn eclipse_reset_hero_cleans_up_ally_targeted_scepter_eclipse() {
     s.hero(luna)
         .cast_on(Ab::ECLIPSE, ally)
         .until_effect(ally, Ef::ECLIPSE);
-    wait_ab_hit(&mut s, luna, mark, foe, Ab::ECLIPSE, secs(1.0));
+    wait_ab_hit(&mut s, luna, mark, foe, Ab::ECLIPSE, 1.s());
     s.hero(luna).reset_hero();
     s.expect_no_effect(ally, Ef::ECLIPSE);
-    s.measure(luna, |s| s.advance(secs(1.5)))
+    s.measure(luna, |s| s.advance(1.5.s()))
         .damaged(foe)
         .by_ability(Ab::ECLIPSE)
         .assert_none();
@@ -348,7 +350,7 @@ fn luna_moon_glaive_first_bounce_burns_sixty_percent_of_diffusal_mana() {
     .build();
     let (m1, m2, mark) = (s.view(axe).mana, s.view(sven).mana, s.checkpoint());
     s.hero(luna).attack(axe).until_launched().stop();
-    s.wait_until(secs(1.2), "Moon Glaive bounces to Sven", |s| {
+    s.wait_until(1.2.s(), "Moon Glaive bounces to Sven", |s| {
         s.events_for(luna).since(mark).damaged(sven).any()
     });
     assert_eq!((m1 - s.view(axe).mana, m2 - s.view(sven).mana), (40, 24));
@@ -371,7 +373,7 @@ fn luna_eclipse_skips_invisible_bounty_hunter() {
     assert!(s.entity_of(luna, bh).is_none());
     let mark = s.checkpoint();
     s.hero(luna).cast(Ab::ECLIPSE).until_cast();
-    s.advance(secs(2.6));
+    s.advance(2.6.s());
     assert_eq!(s.ability_damage_since(bh, mark, Ab::ECLIPSE, bh), 0);
 }
 
@@ -382,10 +384,10 @@ fn lunar_orbit_collision_radius_ignores_aoe_bonuses() {
         Seat::dire(HeroId::AXE).east(480).passive(),
     ])
     .build();
-    s.hero(axe).root_self(secs(15.0));
+    s.hero(axe).root_self(15.s());
     let mark = s.checkpoint();
     s.hero(luna).cast(Ab::LUNAR_ORBIT).until_cast();
-    s.advance(secs(3.0));
+    s.advance(3.s());
     assert_eq!(s.ability_damage_since(luna, mark, Ab::LUNAR_ORBIT, axe), 0);
 }
 
@@ -402,7 +404,7 @@ fn moon_glaives_bounces_do_not_inherit_primary_target_critical_strike() {
     ])
     .build();
     for seat in [axe, sven] {
-        s.hero(seat).root_self(secs(20.0));
+        s.hero(seat).root_self(20.s());
     }
     let (axe_id, sven_id) = (
         s.entity_of(luna, axe).unwrap(),
@@ -438,7 +440,7 @@ fn moon_glaives_bounces_do_not_inherit_primary_target_critical_strike() {
         }
         (noncrit, crit)
     };
-    s.wait_until(secs(10.0), "both noncrit and crit bounces", |s| {
+    s.wait_until(10.s(), "both noncrit and crit bounces", |s| {
         let (n, c) = scan_bounces(s);
         n.is_some() && c.is_some()
     });
@@ -460,7 +462,7 @@ fn luna_lunar_blessing_is_global_only_at_night() {
     .immortal_heroes(true)
     .build();
 
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
     s.expect_no_effect(sven, Ef::LUNAR_BLESSING);
     s.time_of_day(true);
     s.wait_effect(sven, Ef::LUNAR_BLESSING);

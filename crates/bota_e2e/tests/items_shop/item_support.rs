@@ -8,7 +8,8 @@ use bota_proto::{
     StatusFlags, Target, Team, UnitKind, Vec2,
 };
 use bota_testkit::{
-    ARENA_WEST, Seat, SeatHandle, TestServer, arena_east, item, ms, neutral_tier_of, offset, secs,
+    ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, item, neutral_tier_of,
+    offset,
 };
 
 fn support_arena() -> (TestServer, [SeatHandle; 3]) {
@@ -30,32 +31,32 @@ fn headdress_basilius_and_buckler_auras_linger_dedup_and_backpack() {
     let (mut s, [c, ally, foe]) = support_arena();
     let (ally_reg0, foe_reg0) = (s.view(ally).hp_regen, s.view(foe).hp_regen);
     s.hero(c).item("item_headdress");
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert!(((s.view(ally).hp_regen - ally_reg0).to_f32() - 2.0).abs() < 0.08);
     assert_eq!(s.view(foe).hp_regen, foe_reg0);
     s.hero(ally).at(arena_east(-2500));
     assert!(((s.view(ally).hp_regen - ally_reg0).to_f32() - 2.0).abs() < 0.08);
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
     assert_eq!(s.view(ally).hp_regen, ally_reg0);
 
     let (mut s2, [c2, ally2, foe2]) = support_arena();
     let (mreg0, foe_mreg0) = (s2.view(ally2).mana_regen, s2.view(foe2).mana_regen);
     s2.hero(c2).item("item_ring_of_basilius");
-    s2.advance(ms(100));
+    s2.advance(100.ms());
     let shared_mreg = s2.view(ally2).mana_regen;
     assert!(((shared_mreg - mreg0).to_f32() - 1.0).abs() < 0.08);
     s2.hero(c2).item("item_ring_of_basilius");
-    s2.advance(ms(100));
+    s2.advance(100.ms());
     assert_eq!(s2.view(ally2).mana_regen, shared_mreg);
     assert_eq!(s2.view(foe2).mana_regen, foe_mreg0);
 
     let (arm0, foe_arm0) = (s2.view(ally2).armor, s2.view(foe2).armor);
     s2.hero(c2).item("item_buckler");
-    s2.advance(ms(100));
+    s2.advance(100.ms());
     assert_eq!(s2.view(ally2).armor - arm0, Fixed::ONE);
     assert_eq!(s2.view(foe2).armor, foe_arm0);
     s2.hero(c2).backpack("item_buckler", 0);
-    s2.advance(secs(0.6));
+    s2.advance(0.6.s());
     assert_eq!(s2.view(ally2).armor, arm0);
 }
 
@@ -85,14 +86,14 @@ fn assault_cuirass_aura_buffs_allied_and_debuffs_enemy_heroes_and_towers() {
     s.hero(c).at(offset(at_pos, 200, 0));
     s.hero(ally).at(offset(at_pos, 300, 0));
     s.hero(foe).at(offset(at_pos, 400, 0));
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
     let (a_arm0, a_as0, f_arm0) = (
         s.view(ally).armor,
         s.view(ally).attack_speed,
         s.view(foe).armor,
     );
     s.hero(c).item("item_assault");
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert_eq!(s.view(ally).armor - a_arm0, Fixed::from_int(5));
     assert_eq!(s.view(ally).attack_speed - a_as0, 30);
     assert_eq!(s.view(foe).armor - f_arm0, Fixed::from_int(-5));
@@ -103,7 +104,7 @@ fn assault_cuirass_aura_buffs_allied_and_debuffs_enemy_heroes_and_towers() {
     );
 
     s.hero(c).at(offset(et_pos, -200, 0));
-    s.advance(ms(100));
+    s.advance(100.ms());
     let et_now = s.view_of(c).unit(et_id).unwrap();
     assert_eq!(
         (et_now.armor - et_arm0, et_now.attack_speed),
@@ -118,13 +119,13 @@ fn aura_aoe_expansion_with_shivas_and_vladmirs_offering_lifesteal() {
     let c_pos = s.view(c).pos;
     s.hero(c).item("item_headdress");
     s.hero(ally).at(offset(c_pos, -1230, 0));
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
     assert_eq!(s.view(ally).hp_regen, reg0);
     s.hero(c).item("item_shivas_guard");
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert!(((s.view(ally).hp_regen - reg0).to_f32() - 2.0).abs() < 0.08);
     s.hero(c).backpack("item_shivas_guard", 0);
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
     assert_eq!(s.view(ally).hp_regen, reg0);
 
     let (mut sv, [cv, ally_v, foe_v]) = support_arena();
@@ -134,7 +135,7 @@ fn aura_aoe_expansion_with_shivas_and_vladmirs_offering_lifesteal() {
         sv.view(ally_v).mana_regen,
     );
     sv.hero(cv).item("item_vladmir");
-    sv.advance(ms(100));
+    sv.advance(100.ms());
     assert!(sv.view(ally_v).attack_damage > d0);
     assert_eq!(sv.view(ally_v).armor - ar0, Fixed::ONE);
     assert!(((sv.view(ally_v).mana_regen - mr0).to_f32() - 1.0).abs() < 0.08);
@@ -235,7 +236,7 @@ fn guardian_greaves_restores_mana_during_mek_lockout_and_self_dispels() {
         .item("item_shivas_guard")
         .use_item("item_shivas_guard")
         .until_cast();
-    s.wait_for_effect(ally, shiva_slow, secs(3.0));
+    s.wait_for_effect(ally, shiva_slow, 3.s());
     let slowed_ms = s.view(ally).move_speed;
     s.hero(ally)
         .refresh_hero(true, true)
@@ -254,7 +255,7 @@ fn recovery_lockout_scales_with_caster_cdr_and_clears_on_death() {
             .item("item_guardian_greaves"),
         Seat::dire(HeroId::SHADOW_FIEND).east(600),
     ])
-    .fixed_respawn(secs(2.0))
+    .fixed_respawn(2.s())
     .build();
     s.hero(c).apply_modifier(
         c,
@@ -262,23 +263,23 @@ fn recovery_lockout_scales_with_caster_cdr_and_clears_on_death() {
             cooldown_rate: 5000,
             ..ModifierSpec::NOMINAL
         },
-        secs(120.0),
+        120.s(),
     );
     s.hero(c).use_item("item_mekansm").until_cast();
     let mek_lock = item_def(item("item_mekansm")).unwrap().modifiers[1].effect;
     s.expect_effect(ally, mek_lock);
-    s.advance(secs(26.0));
+    s.advance(26.s());
     s.hero(c).set_pools(25, 100);
     let hp_pre = s.view(c).hp;
     s.hero(ally).use_item("item_guardian_greaves").until_cast();
     assert!(s.view(c).hp - hp_pre >= 320);
 
     s.hero(foe).destroy(c);
-    s.wait_for_death(c, secs(1.0));
+    s.wait_for_death(c, 1.s());
     s.hero(c).respawn();
-    s.wait_for_respawn(c, secs(1.0));
+    s.wait_for_respawn(c, 1.s());
     s.hero(c).at(ARENA_WEST);
-    s.advance(secs(3.2));
+    s.advance(3.2.s());
     s.hero(c).set_pools(25, 100);
     let hp_re = s.view(c).hp;
     s.hero(ally)
@@ -311,11 +312,11 @@ fn pipe_of_insight_barrier_soaks_magic_skips_physical_and_protects_towers() {
     let (tid, tpos) = (rad_t.id, rad_t.pos);
     s.hero(c).at(offset(tpos, 200, 0));
     s.hero(ally).at(offset(tpos, 300, 0));
-    s.advance(secs(3.2));
+    s.advance(3.2.s());
     let mr0 = s.view(ally).magic_resist;
     s.hero(c).item("item_pipe");
     s.hero(ally).item("item_pipe");
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert!(s.view(ally).magic_resist > mr0);
 
     s.hero(c).use_item("item_pipe").until_cast();
@@ -359,7 +360,7 @@ fn drums_and_boots_of_bearing_buffs_slow_immunity_and_shared_cooldown() {
     s.hero(c).use_item("item_ancient_janggo").until_cast();
     assert_eq!(s.view(ally).attack_speed - as0, 35);
     assert!((s.view(ally).move_speed.to_f32() - ms0.to_f32() * 1.13).abs() < 1.5);
-    s.advance(secs(6.2));
+    s.advance(6.2.s());
     assert_eq!(s.view(ally).attack_speed, as0);
 
     s.hero(c).item("item_boots_of_bearing").refresh();
@@ -368,17 +369,17 @@ fn drums_and_boots_of_bearing_buffs_slow_immunity_and_shared_cooldown() {
         .item("item_shivas_guard")
         .use_item("item_shivas_guard")
         .until_cast();
-    s.wait_for_effect(ally, shiva_slow, secs(3.0));
+    s.wait_for_effect(ally, shiva_slow, 3.s());
     let (slowed, as_pre) = (s.view(ally).move_speed, s.view(ally).attack_speed);
     s.hero(c).use_item("item_boots_of_bearing").until_cast();
     assert!(s.view(ally).move_speed > slowed);
     assert_eq!(s.view(ally).attack_speed - as_pre, 50);
-    assert!(s.view(c).item_cooldown("item_ancient_janggo") >= secs(29.0));
+    assert!(s.view(c).item_cooldown("item_ancient_janggo") >= 29.s());
     s.hero(c)
         .refresh()
         .use_item("item_ancient_janggo")
         .until_cast();
-    assert!(s.view(c).item_cooldown("item_boots_of_bearing") >= secs(44.0));
+    assert!(s.view(c).item_cooldown("item_boots_of_bearing") >= 44.s());
 }
 
 #[test]
@@ -393,14 +394,14 @@ fn radiance_toggle_non_stacking_fog_tp_safe_and_illusion_yield() {
     .rule(|r| r.runes = RuneSet::of(RuneKind::Invisibility))
     .build();
     let single = s
-        .measure(c, |s| s.advance(secs(1.1)))
+        .measure(c, |s| s.advance(1.1.s()))
         .damaged(foe)
         .by_item("item_radiance")
         .total();
     assert!(single > 0);
     s.hero(ally).item("item_radiance");
     let pair = s
-        .measure(c, |s| s.advance(secs(1.0)))
+        .measure(c, |s| s.advance(1.s()))
         .damaged(foe)
         .by_item("item_radiance")
         .total();
@@ -412,10 +413,10 @@ fn radiance_toggle_non_stacking_fog_tp_safe_and_illusion_yield() {
         .item(ItemId::SHADOW_BLADE)
         .use_item(ItemId::SHADOW_BLADE)
         .until_cast();
-    s.wait_for_status(c, StatusFlags::INVISIBLE, secs(1.0));
+    s.wait_for_status(c, StatusFlags::INVISIBLE, 1.s());
     let m_inv = s.checkpoint();
     s.hero(c).use_item("item_radiance");
-    s.advance(ms(150));
+    s.advance(150.ms());
     s.expect_status(c, StatusFlags::INVISIBLE);
     s.events_for(foe)
         .since(m_inv)
@@ -436,7 +437,7 @@ fn radiance_toggle_non_stacking_fog_tp_safe_and_illusion_yield() {
         .item(ItemId::TOWN_PORTAL_SCROLL)
         .refresh_hero(true, true);
     s.hero(c).use_item_on(ItemId::TOWN_PORTAL_SCROLL, home);
-    s.advance(ms(200));
+    s.advance(200.ms());
     assert!(!s.view_of(c).teleports.is_empty());
     s.hero(c).use_item("item_radiance");
     assert!(!s.view_of(c).teleports.is_empty());
@@ -449,7 +450,7 @@ fn radiance_toggle_non_stacking_fog_tp_safe_and_illusion_yield() {
     si.hero(ci).at(arena_east(-2000));
     si.unit(ill).at(offset(fi_pos, -100, 0));
     let m_il = si.checkpoint();
-    si.wait_until(secs(2.5), "illusion Radiance burn", |s| {
+    si.wait_until(2.5.s(), "illusion Radiance burn", |s| {
         s.events_for(ci)
             .since(m_il)
             .damaged(fi)
@@ -464,7 +465,7 @@ fn radiance_toggle_non_stacking_fog_tp_safe_and_illusion_yield() {
         .amounts()[0];
     si.hero(ci).at(offset(fi_pos, -100, 0));
     let m_real = si.checkpoint();
-    si.wait_until(secs(2.5), "real hero Radiance burn", |s| {
+    si.wait_until(2.5.s(), "real hero Radiance burn", |s| {
         s.events_for(ci)
             .since(m_real)
             .damaged(fi)
@@ -493,15 +494,15 @@ fn shivas_guard_wave_sr_halving_and_bkb_piercing_aura_and_damage() {
             status_resist: 5000,
             ..ModifierSpec::NOMINAL
         },
-        secs(30.0),
+        30.s(),
     );
     let foe_ms0 = s.view(foe).move_speed;
     let m = s.checkpoint();
     s.hero(c).use_item("item_shivas_guard").until_cast();
-    s.wait_for_effect(foe, shiva_slow, secs(3.0));
-    assert!(s.view(foe).effect_remaining(shiva_slow).unwrap() <= secs(2.1));
+    s.wait_for_effect(foe, shiva_slow, 3.s());
+    assert!(s.view(foe).effect_remaining(shiva_slow).unwrap() <= 2.1.s());
     assert!((s.view(foe).move_speed.to_f32() - foe_ms0.to_f32() * 0.70).abs() < 2.0);
-    s.advance(secs(1.5));
+    s.advance(1.5.s());
     assert_eq!(
         s.events_for(c)
             .since(m)
@@ -518,13 +519,13 @@ fn shivas_guard_wave_sr_halving_and_bkb_piercing_aura_and_damage() {
 
     let (mut sb, [cb, _, fb]) = support_arena();
     let f_as0 = sb.view(fb).attack_speed;
-    sb.hero(fb).spell_immune(secs(10.0));
+    sb.hero(fb).spell_immune(10.s());
     sb.hero(cb).item("item_shivas_guard");
-    sb.advance(ms(100));
+    sb.advance(100.ms());
     assert_eq!(sb.view(fb).attack_speed, f_as0 - 40);
     sb.measure(cb, |s| {
         s.hero(cb).use_item("item_shivas_guard").until_cast();
-        s.advance(secs(2.5));
+        s.advance(2.5.s());
     })
     .damaged(fb)
     .positive()
@@ -548,7 +549,7 @@ fn tranquil_boots_break_repair_illusions_and_stash_disassembly() {
 
     s.hero(c).refresh();
     assert!(s.view(c).hp_regen < ok_reg);
-    s.advance(secs(13.2));
+    s.advance(13.2.s());
     assert_eq!(s.view(c).hp_regen, ok_reg);
 
     s.hero(c).item("item_manta");
@@ -571,10 +572,9 @@ fn tranquil_boots_break_repair_illusions_and_stash_disassembly() {
     }
     let re_slot = sd.player(hd).stash_slot_of("item_tranquil_boots").unwrap();
     sd.hero(hd).move_item(re_slot, ItemSlot(0)).at(ARENA_WEST);
-    sd.advance(secs(3.2));
+    sd.advance(3.2.s());
     assert!(
-        sd.view(hd).item_cooldown("item_tranquil_boots") > secs(0.0)
-            || sd.view(hd).hp_regen < ok_reg
+        sd.view(hd).item_cooldown("item_tranquil_boots") > 0.s() || sd.view(hd).hp_regen < ok_reg
     );
 }
 
@@ -586,7 +586,7 @@ fn illusion_monkey_king_bar_pierce_uses_illusion_magic_value() {
     let f_pos = s.view(f).pos;
     s.unit(ill).at(offset(f_pos, -120, 0)).attack(f);
     let m = s.checkpoint();
-    s.wait_until(secs(10.0), "illusion triggers MKB magic pierce", |s| {
+    s.wait_until(10.s(), "illusion triggers MKB magic pierce", |s| {
         s.events_for(c)
             .since(m)
             .damaged(f)
@@ -635,7 +635,7 @@ fn crellas_crozier_passive_heal_reduction_and_active_restoration_redirect() {
         .by(item("item_mekansm"))
         .total();
     assert_eq!(act_heal, 25);
-    sa.advance(secs(1.1));
+    sa.advance(1.1.s());
     assert!(sa.view(ca).hp - c_hp0 >= 215);
 }
 
@@ -665,7 +665,7 @@ fn crellas_crozier_movement_steal_stacks_aoe_snapshot_recast_and_bkb() {
 
     let (mut si, [ci, _, fi]) = support_arena();
     si.hero(ci).item("item_crellas_crozier");
-    si.hero(fi).spell_immune(secs(10.0));
+    si.hero(fi).spell_immune(10.s());
     si.hero(ci).use_item("item_crellas_crozier").until_cast();
     si.expect_no_effect(fi, debuff_eff);
 }
@@ -685,7 +685,7 @@ fn crellas_crozier_ghost_form_spell_immunity_and_shared_ethereal_cd() {
         .item(ItemId::GHOST_SCEPTER);
     s.hero(c).use_item("item_crellas_crozier").until_cast();
     s.expect_effect(c, EffectId::GHOST_FORM);
-    assert!(s.view(c).item_cooldown(ItemId::GHOST_SCEPTER) >= secs(19.5));
+    assert!(s.view(c).item_cooldown(ItemId::GHOST_SCEPTER) >= 19.5.s());
     s.measure(c, |s| {
         s.hero(c).damage_on(c, 100, DamageKind::Physical);
     })
@@ -693,8 +693,8 @@ fn crellas_crozier_ghost_form_spell_immunity_and_shared_ethereal_cd() {
     .positive()
     .assert_none();
 
-    s.hero(c).spell_immune(secs(2.0));
-    s.advance(ms(100));
+    s.hero(c).spell_immune(2.s());
+    s.advance(100.ms());
     s.measure(c, |s| {
         s.hero(c).damage_on(c, 100, DamageKind::Physical);
     })
@@ -707,7 +707,7 @@ fn crellas_crozier_ghost_form_spell_immunity_and_shared_ethereal_cd() {
         .refresh()
         .use_item(ItemId::GHOST_SCEPTER)
         .until_cast();
-    assert!(s.view(c).item_cooldown("item_crellas_crozier") >= secs(21.5));
+    assert!(s.view(c).item_cooldown("item_crellas_crozier") >= 21.5.s());
     let cr_slot = s.view(c).slot_of("item_crellas_crozier").unwrap();
     s.hero(c)
         .try_order(Order::Use {
@@ -744,7 +744,7 @@ fn great_lotus_and_bottle_hull_reach_and_walk_in() {
     s.wait_effect_end(ally, EffectId::BOTTLE_REGENERATION);
     s.hero(ally).at(offset(c_pos, 600, 0)).set_pools(10, 0);
     s.hero(c).use_item_on("item_bottle", ally);
-    s.wait_for_effect(ally, EffectId::BOTTLE_REGENERATION, secs(3.0));
+    s.wait_for_effect(ally, EffectId::BOTTLE_REGENERATION, 3.s());
     assert!(s.view(c).pos.x > pos_pre.x + Fixed::from_int(150));
 }
 
@@ -825,7 +825,7 @@ fn dandelion_amulet_and_ceremonial_robe_scale_with_dormant_curio() {
         let mr0 = s.view(dire).magic_resist;
         s.hero(rad)
             .equip_neutral(tier_cr, "item_ceremonial_robe", None, with_curio);
-        s.advance(ms(150));
+        s.advance(150.ms());
         lowered[idx] = mr0 - s.view(dire).magic_resist;
     }
     assert!(lowered[0] > Fixed::ZERO && lowered[1] > lowered[0]);
@@ -850,10 +850,10 @@ fn tumblers_toy_damage_mute_and_hivemind_cross_team_scaling() {
             target: Target::None,
         })
         .expect_any_rejected();
-    st.advance(secs(3.1));
+    st.advance(3.1.s());
     let pos0 = st.view(rad).pos;
     st.hero(rad).use_slot_on(ItemSlot::NEUTRAL, Target::None);
-    st.advance(secs(0.5));
+    st.advance(0.5.s());
     assert_ne!(st.view(rad).pos, pos0);
 
     // Helm of the Hivemind grows across both teams.
@@ -903,7 +903,7 @@ fn spellslinger_recovers_zero_mana_for_blood_magic_hp_cast() {
         .build();
     let (hp0, mp0) = (s.view(ds).hp, s.view(ds).mana);
     s.hero(ds).cast_on(AbilityId::SURGE, ds).until_cast();
-    s.advance(ms(700));
+    s.advance(700.ms());
     assert!(s.view(ds).hp < hp0 && s.view(ds).mana == mp0);
 }
 
@@ -920,11 +920,11 @@ fn crellas_crozier_accumulates_movement_speed_stolen_from_sven() {
     .build();
     assert_eq!(s.view(axe).move_speed, Fixed::from_int(315));
     s.hero(axe).use_item("item_crellas_crozier");
-    s.advance(ms(170));
+    s.advance(170.ms());
     assert!(
         (s.view(axe).move_speed - Fixed::from_ratio(3339, 10)).abs() < Fixed::from_ratio(1, 1000)
     );
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert!(
         (s.view(axe).move_speed - Fixed::from_ratio(3528, 10)).abs() < Fixed::from_ratio(1, 1000)
     );
@@ -938,8 +938,8 @@ fn buckler_aura_does_not_buff_allied_lane_creeps() {
     ])
     .build();
     let creep = s.spawn_demo_melee_creep(axe, Team::Radiant, arena_east(120));
-    s.unit(creep).root_self(secs(10.0)).disarm_self(secs(10.0));
-    s.advance(ms(400));
+    s.unit(creep).root_self(10.s()).disarm_self(10.s());
+    s.advance(400.ms());
     s.expect_no_effect(creep, EffectId::BUCKLER_EFFECT);
 }
 
@@ -959,11 +959,11 @@ fn shivas_guard_arctic_blast_vision_follows_caster() {
     .night()
     .passive()
     .build();
-    s.advance(ms(150));
+    s.advance(150.ms());
     assert!(!s.can_see(axe, lion));
     s.hero(axe).use_item("item_shivas_guard").until_cast();
     s.hero(axe).use_item_on("item_blink", low_near).until_cast();
-    s.wait_until(secs(1.0), "Arctic Blast reveals Lion uphill", |s| {
+    s.wait_until(1.s(), "Arctic Blast reveals Lion uphill", |s| {
         s.can_see(axe, lion)
     });
 }
@@ -986,7 +986,7 @@ fn boots_of_bearing_endurance_slow_immunity_is_removed_by_basic_dispel() {
     let bob = item("item_boots_of_bearing");
     s.hero(axe).use_item(bob).until_cast();
     s.hero(lina).use_item_on("item_nullifier", axe).until_cast();
-    s.wait_for_effect_from(axe, Inflictor::Item(item("item_nullifier")), secs(3.0));
+    s.wait_for_effect_from(axe, Inflictor::Item(item("item_nullifier")), 3.s());
     // Exclude passive Swiftness aura (`EffectId(119)`, undispellable, 15-tick linger).
     let remaining: Vec<EffectId> = s
         .view(axe)
@@ -1040,7 +1040,7 @@ fn shivas_guard_arctic_blast_grants_flying_vision_up_river_bank() {
     .build();
     assert!(!s.can_see(axe, lion));
     s.hero(axe).use_item("item_shivas_guard").until_cast();
-    s.wait_until(secs(1.0), "Arctic Blast grants 800r flying vision", |s| {
+    s.wait_until(1.s(), "Arctic Blast grants 800r flying vision", |s| {
         s.can_see(axe, lion)
     });
 }

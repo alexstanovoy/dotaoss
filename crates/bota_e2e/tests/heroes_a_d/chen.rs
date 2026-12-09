@@ -7,8 +7,8 @@ use bota_proto::{
     SlotId, StatusFlags, TalentSlot, Team, UnitKind,
 };
 use bota_testkit::{
-    ARENA_WEST, Seat, SeatHandle, SeatSpec, TestServer, UnitHandle, arena_east, arena_offset,
-    dist_units, east, ms, offset, secs,
+    ARENA_WEST, DurationExt, Seat, SeatHandle, SeatSpec, TestServer, UnitHandle, arena_east,
+    arena_offset, dist_units, east, offset,
 };
 
 use crate::support::{
@@ -31,7 +31,7 @@ fn persuade_neutral(s: &mut TestServer, chen: SeatHandle, kind: NeutralKind) -> 
     s.hero(chen).level(6).learn(Ab::HOLY_PERSUASION, 1);
     let unit = s.spawn_demo_neutral_at(chen, kind, arena_east(90));
     s.hero(chen).cast_on(Ab::HOLY_PERSUASION, unit).until_cast();
-    s.wait_until(secs(1.0), "persuaded", |s| {
+    s.wait_until(1.s(), "persuaded", |s| {
         s.unit_view(unit).team == Team::Radiant
     });
     s.unit(unit).stop();
@@ -87,10 +87,10 @@ fn penitence_deals_pure_damage_slows_and_quickens_allied_attackers() {
         .attack(foe)
         .until_effect(ally, Ef::PENITENCE_ATTACK_SPEED);
     assert_eq!(s.view(ally).attack_speed, as0 + 80);
-    s.hero(c).control(ally, ControlKind::Disarm, secs(20.0));
+    s.hero(c).control(ally, ControlKind::Disarm, 20.s());
     s.hero(ally).hold();
 
-    s.wait_for_effect_end(foe, Ef::PENITENCE, secs(12.0));
+    s.wait_for_effect_end(foe, Ef::PENITENCE, 12.s());
     s.wait_effect_end(ally, Ef::PENITENCE_ATTACK_SPEED);
 }
 
@@ -122,7 +122,7 @@ fn rank_four_persuasion_takes_the_same_centaur_like_the_b17_control() {
 fn a_persuaded_centaur_pays_its_creep_gold_and_withholds_chens_xp_share() {
     for persuaded in [true, false] {
         let (mut s, [c, foe]) = chen(520, 7, &[(Ab::HOLY_PERSUASION, 4)]);
-        s.hero(c).control(c, ControlKind::Disarm, secs(60.0));
+        s.hero(c).control(c, ControlKind::Disarm, 60.s());
         s.hero(foe).items(&[ItemId::RAPIER; 2]);
         s.start_game();
         let (centaur, cpos) = s.spawn_camp_neutral(c, NeutralKind::CentaurKhan);
@@ -214,7 +214,7 @@ fn persuasion_takes_non_creep_hero_summons_and_refuses_creep_heroes() {
     s.hero(warlock)
         .cast_on(Ab::CHAOTIC_OFFERING, arena_offset(800, 800))
         .until_cast();
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
 
     let by = |owner, ab| s.find_units(owner, |u| u.summoned_by == Some(Inflictor::Ability(ab)))[0];
     let (boar, hide, golem) = (
@@ -231,7 +231,7 @@ fn persuasion_takes_non_creep_hero_summons_and_refuses_creep_heroes() {
     for protected in [golem, hide] {
         s.unit(protected).at(arena_east(220)).hold();
         s.hero(c).refresh_hero(true, true);
-        assert_cast_on_refused(&mut s, c, Ab::HOLY_PERSUASION, protected, secs(0.35));
+        assert_cast_on_refused(&mut s, c, Ab::HOLY_PERSUASION, protected, 0.35.s());
         assert_eq!(s.unit_view(protected).team, Team::Dire);
     }
 }
@@ -264,7 +264,7 @@ fn divine_favor_aura_active_and_undispellable() {
         .at(arena_east(900))
         .cast_on(Ab::FORTUNES_END, ally)
         .until_cast();
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
     s.expect_effect(ally, Ef::DIVINE_FAVOR);
     s.hero(ally).at(arena_east(2500)).hold();
     s.wait_effect_end(ally, Ef::DIVINE_FAVOR_AURA);
@@ -276,8 +276,8 @@ fn the_army_cap_evicts_the_oldest_convert_and_persuasion_respects_levels_ancient
     let k1 = s.spawn_demo_neutral_at(c, NeutralKind::Kobold, arena_east(200));
     let k2 = s.spawn_demo_neutral_at(c, NeutralKind::Kobold, arena_offset(200, 120));
     s.hero(c)
-        .control(k1, ControlKind::Disarm, secs(60.0))
-        .control(k2, ControlKind::Disarm, secs(60.0));
+        .control(k1, ControlKind::Disarm, 60.s())
+        .control(k2, ControlKind::Disarm, 60.s());
     persuade(&mut s, c, k1);
     persuade(&mut s, c, k2);
     assert!(s.try_unit_view(k1).is_none() && s.try_unit_view(k2).is_some());
@@ -287,13 +287,13 @@ fn the_army_cap_evicts_the_oldest_convert_and_persuasion_respects_levels_ancient
     let centaur = s.spawn_demo_neutral_at(c, NeutralKind::CentaurKhan, arena_east(350));
     let dragon = s.spawn_demo_neutral_at(c, NeutralKind::BlackDragon, arena_offset(350, 140));
     s.hero(c)
-        .control(centaur, ControlKind::Disarm, secs(60.0))
-        .control(dragon, ControlKind::Disarm, secs(60.0))
+        .control(centaur, ControlKind::Disarm, 60.s())
+        .control(dragon, ControlKind::Disarm, 60.s())
         .refresh_hero(true, true);
     for t in [centaur, dragon] {
-        assert_cast_on_refused(&mut s, c, Ab::HOLY_PERSUASION, t, secs(0.3));
+        assert_cast_on_refused(&mut s, c, Ab::HOLY_PERSUASION, t, 0.3.s());
     }
-    assert_cast_on_refused(&mut s, c, Ab::HOLY_PERSUASION, foe, secs(0.3));
+    assert_cast_on_refused(&mut s, c, Ab::HOLY_PERSUASION, foe, 0.3.s());
 
     s.hero(c)
         .skills(&[(Ab::HOLY_PERSUASION, 3), (Ab::HAND_OF_GOD, 1)])
@@ -312,18 +312,18 @@ fn persuaded_lane_creep_is_controllable_and_midas_refuses_persuaded_only() {
     persuade(&mut s, c, lane);
     assert_eq!(s.unit_view(lane).owner, Some(SlotId(c.index() as u8)));
     s.unit(lane).move_to(arena_offset(200, 300));
-    s.advance(secs(0.5));
+    s.advance(0.5.s());
     assert!(s.unit_view(lane).pos.y > ARENA_WEST.y + fx(30));
 
     // Midas refuses enemy persuaded creep, succeeds on wild neutral creep.
     let tame = s.spawn_demo_neutral_at(c, NeutralKind::Kobold, arena_east(150));
     let wild = s.spawn_demo_neutral_at(c, NeutralKind::Kobold, arena_east(250));
     s.hero(c)
-        .control(tame, ControlKind::Disarm, secs(30.0))
-        .control(wild, ControlKind::Disarm, secs(30.0));
+        .control(tame, ControlKind::Disarm, 30.s())
+        .control(wild, ControlKind::Disarm, 30.s());
     persuade(&mut s, c, tame);
     s.hero(foe).use_item_on(ItemId::HAND_OF_MIDAS, tame);
-    s.advance(secs(0.35));
+    s.advance(0.35.s());
     assert!(s.try_unit_view(tame).is_some() && s.view(foe).item_ready(ItemId::HAND_OF_MIDAS));
     s.hero(foe).use_item_on(ItemId::HAND_OF_MIDAS, wild);
     s.wait_gone(wild);
@@ -349,7 +349,7 @@ fn hand_of_god_global_heal_and_scepter_debuff_immunity_channel() {
     s.set_unit_hp(kobold, 10);
 
     s.hero(c).cast(Ab::HAND_OF_GOD).until_cast();
-    s.advance(secs(0.8));
+    s.advance(0.8.s());
     assert!(s.view(far).hp >= 400 && s.unit_view(kobold).hp > 10 && s.view(foe).hp < 100);
     s.expect_effect(far, Ef::HAND_OF_GOD);
     s.expect_no_effect(far, Ef::HAND_OF_GOD_SCEPTER);
@@ -365,8 +365,8 @@ fn zealot_bonuses_anoint_exclusivity_and_talents() {
     let k1 = s.spawn_demo_neutral_at(c, NeutralKind::Kobold, arena_east(200));
     let k2 = s.spawn_demo_neutral_at(c, NeutralKind::Kobold, arena_offset(200, 120));
     s.hero(c)
-        .control(k1, ControlKind::Disarm, secs(60.0))
-        .control(k2, ControlKind::Disarm, secs(60.0));
+        .control(k1, ControlKind::Disarm, 60.s())
+        .control(k2, ControlKind::Disarm, 60.s());
     let base_dmg = s.unit_view(k1).attack_damage;
     persuade(&mut s, c, k1);
     persuade(&mut s, c, k2);
@@ -405,25 +405,24 @@ fn zealot_raises_starter_refuses_while_alive_and_raises_fallen_anointed_within_c
         (starter.len(), s.unit_view(starter[0]).kind),
         (1, UnitKind::CreepMelee)
     );
-    s.hero(c)
-        .control(starter[0], ControlKind::Disarm, secs(60.0));
+    s.hero(c).control(starter[0], ControlKind::Disarm, 60.s());
     s.unit(starter[0]).hold();
     s.hero(c).refresh_hero(true, true);
-    assert_cast_refused(&mut s, c, Ab::ZEALOT, secs(0.3));
+    assert_cast_refused(&mut s, c, Ab::ZEALOT, 0.3.s());
 
     // Persuade + anoint Kobold, kill it -> Zealot raises a new Anointed Kobold (400 + 50*6 = 700 HP).
     let k = s.spawn_demo_neutral_at(c, NeutralKind::Kobold, arena_east(200));
-    s.hero(c).control(k, ControlKind::Disarm, secs(30.0));
+    s.hero(c).control(k, ControlKind::Disarm, 30.s());
     persuade(&mut s, c, k);
     s.unit(k).cast(Ab::ANOINT).until_cast();
     s.hero(c).refresh_hero(true, true);
-    assert_cast_refused(&mut s, c, Ab::ZEALOT, secs(0.3));
+    assert_cast_refused(&mut s, c, Ab::ZEALOT, 0.3.s());
     s.kill_unit(k);
     s.wait_gone(k);
 
     // Fill rank-1 cap then cast Zealot -> raises anointed Kobold & evicts excess.
     let k2 = s.spawn_demo_neutral_at(c, NeutralKind::Kobold, arena_offset(200, 120));
-    s.hero(c).control(k2, ControlKind::Disarm, secs(30.0));
+    s.hero(c).control(k2, ControlKind::Disarm, 30.s());
     persuade(&mut s, c, k2);
     s.hero(c).cast(Ab::ZEALOT).until_cast();
     assert!(s.try_unit_view(k2).is_none());
@@ -438,7 +437,7 @@ fn zealot_raises_starter_refuses_while_alive_and_raises_fallen_anointed_within_c
         (Some(NeutralKind::Kobold.id()), 700)
     );
     let cd = s.view(c).ability_cooldown_remaining(Ab::ZEALOT);
-    assert!(cd > secs(50.0) && cd <= secs(54.0));
+    assert!(cd > 50.s() && cd <= 54.s());
 }
 
 #[test]
@@ -455,17 +454,13 @@ fn persuasion_self_cast_recalls_converts_on_three_second_cooldown() {
     let k = s.spawn_demo_neutral_at(c, NeutralKind::Kobold, arena_east(200));
     persuade(&mut s, c, k);
     s.hero(c).refresh_hero(true, true);
-    assert_cast_on_refused(&mut s, c, Ab::HOLY_PERSUASION, ally, secs(0.3));
+    assert_cast_on_refused(&mut s, c, Ab::HOLY_PERSUASION, ally, 0.3.s());
 
     s.unit(k).at(arena_east(2500)).hold();
     s.hero(c).cast_on(Ab::HOLY_PERSUASION, c).until_cast();
     let cd = s.view(c).ability_cooldown_remaining(Ab::HOLY_PERSUASION);
-    assert!(
-        cd > secs(2.7)
-            && cd <= secs(3.0)
-            && s.unit_view(k).has_effect(Ef::HOLY_PERSUASION_TELEPORT)
-    );
-    s.wait_until(secs(3.5), "convert recalled", |s| {
+    assert!(cd > 2.7.s() && cd <= 3.s() && s.unit_view(k).has_effect(Ef::HOLY_PERSUASION_TELEPORT));
+    s.wait_until(3.5.s(), "convert recalled", |s| {
         dist_units(s.unit_view(k).pos, s.view(c).pos) <= 300
     });
 }
@@ -482,7 +477,7 @@ fn dominated_creep_receives_zealot_anoint_divine_favor_hand_of_god_and_recall() 
     let dk = s.spawn_demo_neutral_at(c, NeutralKind::Kobold, arena_east(200));
     let base_dmg = s.unit_view(dk).attack_damage;
     s.hero(c).use_item_on(ItemId::HELM_OF_THE_DOMINATOR, dk);
-    s.advance(ms(150));
+    s.advance(150.ms());
     assert!(s.unit_view(dk).team == Team::Radiant && s.unit_view(dk).attack_damage > base_dmg);
 
     s.unit(dk).cast(Ab::ANOINT).until_cast();
@@ -498,7 +493,7 @@ fn dominated_creep_receives_zealot_anoint_divine_favor_hand_of_god_and_recall() 
         .refresh_hero(true, true)
         .cast_on(Ab::HOLY_PERSUASION, c)
         .until_cast();
-    s.wait_until(secs(3.5), "dominated creep recalled", |s| {
+    s.wait_until(3.5.s(), "dominated creep recalled", |s| {
         dist_units(s.unit_view(dk).pos, s.view(c).pos) <= 300
     });
 }
@@ -538,12 +533,12 @@ fn persuasion_cannot_retake_helm_of_the_overlord_creep_hero() {
 
     s.hero(foe)
         .use_item_on(ItemId::HELM_OF_THE_OVERLORD, wildkin);
-    s.advance(ms(150));
+    s.advance(150.ms());
     assert!(s.unit_view(wildkin).max_hp >= 1800);
     if let Some(r) = base_rank {
         assert_eq!(s.unit_view(wildkin).abilities[0].level, Some(r + 1));
     }
-    assert_cast_on_refused(&mut s, c, Ab::HOLY_PERSUASION, wildkin, secs(0.35));
+    assert_cast_on_refused(&mut s, c, Ab::HOLY_PERSUASION, wildkin, 0.35.s());
     assert!(s.try_unit_view(wildkin).is_some() && s.unit_view(wildkin).max_hp >= 1800);
     assert_eq!(s.unit_view(wildkin).team, Team::Dire);
 }
@@ -572,12 +567,12 @@ fn chen_unsummons_remote_kobold_and_refills_dark_troll_mana_on_persuade() {
         .stop()
         .cast_on(Ab::HOLY_PERSUASION, kobold)
         .until_cast();
-    sc.wait_until(secs(1.5), "Kobold persuaded", |s| {
+    sc.wait_until(1.5.s(), "Kobold persuaded", |s| {
         s.unit_view(kobold).owner == Some(SlotId(0))
     });
     sc.unit(kobold).at(ARENA_WEST).stop();
     sc.hero(c).at(fountain).stop();
-    sc.advance(secs(3.5));
+    sc.advance(3.5.s());
     sc.hero(c).refresh_hero(true, true);
     assert!(!sc.view(c).pos.within(sc.unit_view(kobold).pos, fx(1000)));
     sc.hero(c).cast_on(Ab::HOLY_PERSUASION, kobold).until_cast();
@@ -591,11 +586,11 @@ fn chen_unsummons_remote_kobold_and_refills_dark_troll_mana_on_persuade() {
         .at(offset(tpos, 0, 155))
         .stop()
         .damage_on(troll, 600, DamageKind::Pure);
-    st.wait_until(secs(2.5), "Troll casts Raise Dead", |s| {
+    st.wait_until(2.5.s(), "Troll casts Raise Dead", |s| {
         s.unit_view(troll).max_mana - s.unit_view(troll).mana >= 30
     });
     st.hero(c).cast_on(Ab::HOLY_PERSUASION, troll).until_cast();
-    st.wait_until(secs(1.0), "Troll persuaded", |s| {
+    st.wait_until(1.s(), "Troll persuaded", |s| {
         s.unit_view(troll).owner == Some(SlotId(0))
     });
     assert_eq!(st.unit_view(troll).mana, st.unit_view(troll).max_mana);
@@ -621,7 +616,7 @@ fn chen_persuaded_harpy_scout_take_off_grants_flying_movement() {
     s.unit(scout)
         .cast(NeutralAbility::TakeOff.id())
         .until_cast();
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert!(s.unit_view(scout).has_status(StatusFlags::FLYING_MOVEMENT));
 }
 
@@ -632,9 +627,9 @@ fn chen_persuaded_harpy_scout_take_off_spends_mana_over_time() {
     s.unit(scout)
         .cast(NeutralAbility::TakeOff.id())
         .until_cast();
-    s.advance(secs(1.0));
+    s.advance(1.s());
     let mp0 = s.unit_view(scout).mana;
-    s.advance(secs(2.0));
+    s.advance(2.s());
     assert!(s.unit_view(scout).mana < mp0);
 }
 
@@ -668,7 +663,7 @@ fn chen_scepter_hand_of_god_does_not_make_chen_himself_debuff_immune() {
     let (mut s, [c, _]) = pduel(HeroId::CHEN, HeroId::LION, 350, 6, &[(Ab::HAND_OF_GOD, 1)]);
     s.hero(c).scepter().cast(Ab::HAND_OF_GOD).until_cast();
     s.wait_status(c, StatusFlags::CHANNELLING);
-    s.advance(ms(170));
+    s.advance(170.ms());
     s.expect_no_effect(c, Ef::HAND_OF_GOD_SCEPTER);
     assert!(!s.view(c).has_status(StatusFlags::DEBUFF_IMMUNE));
 }
@@ -700,7 +695,7 @@ fn chen_hand_of_god_heals_banished_allies() {
 fn chen_starts_with_anointed_zealot_summonable_at_match_start() {
     let (mut s, [c, _]) = pduel(HeroId::CHEN, HeroId::AXE, 800, 1, &[]);
     s.hero(c).cast(Ab::ZEALOT).until_cast();
-    s.advance(secs(0.85));
+    s.advance(0.85.s());
     let cid = s.view(c).id;
     assert!(s.view_of(c).units().any(|u| {
         u.team == Team::Radiant

@@ -4,7 +4,9 @@ use bota_proto::{
     AbilityId as Ab, EffectId as Ef, EntityId, EventKind, Fixed, HeroId, Inflictor, ItemId, Order,
     RejectReason, StatusFlags, TalentSlot, Target, Team, Vec2,
 };
-use bota_testkit::{ARENA_WEST, Seat, SeatHandle, TestServer, arena_east, arena_offset, ms, secs};
+use bota_testkit::{
+    ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, arena_offset,
+};
 
 fn grim_duel(lvl: u8, skills: &[(Ab, u8)], foe: HeroId, dx: i32) -> (TestServer, [SeatHandle; 2]) {
     TestServer::arena([
@@ -44,11 +46,11 @@ fn grimstroke_spawn_stats_and_ink_trail_innate_respects_break() {
 
     // Break suppresses Ink Trail application.
     s.wait_effect_end(sd, Ef::INK_TRAIL_DEBUFF);
-    s.hero(grim).break_passives(secs(5.0));
+    s.hero(grim).break_passives(5.s());
     s.expect_status(grim, StatusFlags::BROKEN);
     s.hero(grim).attack(sd).until_hit();
     s.hero(grim).stop();
-    s.advance(ms(100));
+    s.advance(100.ms());
     s.expect_no_effect(sd, Ef::INK_TRAIL_DEBUFF);
 }
 
@@ -56,7 +58,7 @@ fn grimstroke_spawn_stats_and_ink_trail_innate_respects_break() {
 fn grimstroke_stroke_of_fate_rank_damage_and_soulbind_range() {
     let (mut s, [grim, foe]) = grim_duel(18, &[(Ab::STROKE_OF_FATE, 1)], HeroId::PUDGE, 790);
     s.hero(grim).toggle_auto(Ab::STROKE_OF_FATE);
-    s.advance(ms(50));
+    s.advance(50.ms());
 
     // 7.42a Stroke of Fate base damage [110, 160, 210, 260] on a 0% MR creep.
     let mut got_dmg = Vec::new();
@@ -66,14 +68,14 @@ fn grimstroke_stroke_of_fate_rank_damage_and_soulbind_range() {
         }
         s.hero(grim).refresh();
         let creep = s.spawn_demo_melee_creep(grim, Team::Dire, arena_east(400));
-        s.unit(creep).root_self(secs(10.0)).disarm_self(secs(10.0));
+        s.unit(creep).root_self(10.s()).disarm_self(10.s());
         let dmg = s
             .measure(grim, |s| {
                 let m = s.checkpoint();
                 s.hero(grim)
                     .cast_on(Ab::STROKE_OF_FATE, arena_east(400))
                     .until_cast();
-                s.wait_until(secs(2.0), "Stroke hits creep", |s| {
+                s.wait_until(2.s(), "Stroke hits creep", |s| {
                     s.events_for(grim)
                         .since(m)
                         .damaged_unit(creep.id())
@@ -90,8 +92,8 @@ fn grimstroke_stroke_of_fate_rank_damage_and_soulbind_range() {
     assert_eq!(got_dmg, vec![110, 160, 210, 260]);
 
     // Soulbind casts from 790u without walking at all 3 ranks (800 cast range).
-    s.hero(grim).root_self(secs(10.0)).at(ARENA_WEST);
-    s.hero(foe).root_self(secs(10.0)).at(arena_east(790));
+    s.hero(grim).root_self(10.s()).at(ARENA_WEST);
+    s.hero(foe).root_self(10.s()).at(arena_east(790));
     let grim_pos = s.view(grim).pos;
     for _ in 1..=3 {
         s.hero(grim)
@@ -117,13 +119,13 @@ fn stroke_of_fate_straight_escalates_and_respects_bkb() {
     .passive()
     .build();
     s.hero(grim).toggle_auto(Ab::STROKE_OF_FATE);
-    s.advance(ms(50));
+    s.advance(50.ms());
 
     let log = s.measure(grim, |s| {
         s.hero(grim)
             .cast_on(Ab::STROKE_OF_FATE, arena_east(950))
             .until_cast();
-        s.advance(secs(1.2));
+        s.advance(1.2.s());
     });
     let dmg1 = log.damaged(foe1).by_ability(Ab::STROKE_OF_FATE).total();
     let dmg2 = log.damaged(foe2).by_ability(Ab::STROKE_OF_FATE).total();
@@ -140,7 +142,7 @@ fn stroke_of_fate_straight_escalates_and_respects_bkb() {
         .refresh()
         .cast_on(Ab::STROKE_OF_FATE, arena_east(750))
         .until_cast();
-    s.advance(secs(1.2));
+    s.advance(1.2.s());
     s.expect_damaged_by(grim, mark_bkb, bkb_foe, Ab::STROKE_OF_FATE);
     assert_eq!(s.view(bkb_foe).move_speed, ms_bkb0);
 }
@@ -160,19 +162,19 @@ fn stroke_of_fate_curved_hits_off_axis_and_leaves_path_vision() {
 
     // Auto-cast ON (straight) misses off-axis target.
     s.hero(grim).toggle_auto(Ab::STROKE_OF_FATE);
-    s.advance(ms(50));
+    s.advance(50.ms());
     s.hero(grim).cast_on(Ab::STROKE_OF_FATE, aim).until_cast();
-    s.advance(secs(1.3));
+    s.advance(1.3.s());
     s.expect_no_effect(off_axis, Ef::STROKE_OF_FATE_SLOW);
 
     // Toggle back OFF (curved default) -> hits off-axis target AND grants lingering path vision.
     s.hero(grim).refresh().toggle_auto(Ab::STROKE_OF_FATE);
-    s.advance(ms(50));
+    s.advance(50.ms());
     s.hero(grim)
         .cast_on(Ab::STROKE_OF_FATE, aim)
         .until_effect(off_axis, Ef::STROKE_OF_FATE_SLOW);
     s.hero(grim).at(arena_offset(-2200, 0));
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
     assert!(s.can_see(grim, off_axis));
 }
 
@@ -186,7 +188,7 @@ fn phantoms_embrace_silences_rends_and_refreshes_on_return() {
     s.expect_status(foe, StatusFlags::SILENCED);
 
     let hp_mid = s.view(foe).hp;
-    s.wait_for_effect_end(foe, Ef::PHANTOMS_EMBRACE_DEBUFF, secs(6.0));
+    s.wait_for_effect_end(foe, Ef::PHANTOMS_EMBRACE_DEBUFF, 6.s());
     s.wait_ready(grim, Ab::PHANTOMS_EMBRACE);
     assert!(s.view(foe).hp < hp_mid && s.view(foe).hp < hp0 - 300);
 }
@@ -243,7 +245,7 @@ fn ink_swell_friendly_only_tendrils_expiry_stun_and_shard_heal_dispel() {
     s.expect_no_effect(grim, Ef::STROKE_OF_FATE_SLOW);
 
     s.wait_effect_end(grim, Ef::INK_SWELL_BUFF);
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert!(s.view(foe).hp < foe_hp0 - 200 && s.view(grim).hp > grim_hp0);
     s.expect_effect(foe, Ef::STUNNED);
 }
@@ -274,7 +276,7 @@ fn dark_portrait_scepter_illusion_stats_ink_trail_and_cap() {
             .refresh()
             .cast_on(Ab::DARK_PORTRAIT, foe)
             .until_cast();
-        s.advance(ms(150));
+        s.advance(150.ms());
     }
     assert!(s.illusions_on_team(grim, Team::Radiant).len() <= 2);
 }
@@ -285,7 +287,7 @@ fn dark_portrait_reflected_by_lotus_without_scepter() {
     s.hero(grim).scepter();
     s.activate_lotus(foe);
     s.hero(grim).cast_on(Ab::DARK_PORTRAIT, foe).until_cast();
-    s.advance(ms(300));
+    s.advance(300.ms());
     assert_eq!(s.illusions_on_team(grim, Team::Radiant).len(), 1);
     assert_eq!(s.illusions_on_team(foe, Team::Dire).len(), 1);
 }
@@ -310,7 +312,7 @@ fn soulbind_pierces_bkb_duplicates_phantom_and_blocked_by_linkens() {
     s.hero(grim)
         .cast_on(Ab::SOULBIND, primary)
         .until_effect(primary, Ef::SOULBIND);
-    s.advance(ms(100));
+    s.advance(100.ms());
     s.expect_effect(secondary, Ef::SOULBIND);
     s.expect_status(primary, StatusFlags::LEASHED);
     s.expect_status(secondary, StatusFlags::LEASHED);
@@ -326,7 +328,7 @@ fn soulbind_pierces_bkb_duplicates_phantom_and_blocked_by_linkens() {
         .refresh()
         .cast_on(Ab::SOULBIND, linkens_foe)
         .until_cast();
-    s.advance(ms(200));
+    s.advance(200.ms());
     s.expect_no_effect(linkens_foe, Ef::SOULBIND);
 }
 
@@ -349,12 +351,12 @@ fn soulbind_duplicates_items_respects_linkens_lotus_and_l15_talent() {
     s.hero(grim)
         .cast_on(Ab::SOULBIND, foe_a)
         .until_effect(foe_a, Ef::SOULBIND);
-    s.advance(ms(100));
+    s.advance(100.ms());
 
     // Secondary Linken's blocks Soulbind Dagon copy and goes on cooldown.
     let mark1 = s.checkpoint();
     s.hero(grim).use_item_on(ItemId::DAGON, foe_a).until_cast();
-    s.advance(ms(100));
+    s.advance(100.ms());
     s.expect_no_damage(grim, mark1, foe_b);
     assert!(!s.view(foe_b).item_ready(ItemId::LINKENS_SPHERE));
 
@@ -367,7 +369,7 @@ fn soulbind_duplicates_items_respects_linkens_lotus_and_l15_talent() {
             .refresh()
             .use_item_on(ItemId::DAGON, foe_a)
             .until_cast();
-        s.advance(ms(150));
+        s.advance(150.ms());
     });
     assert_eq!(log.damaged(foe_a).by_item(ItemId::DAGON).total(), 292);
     assert_eq!(log.damaged(foe_b).by_item(ItemId::DAGON).total(), 365);
@@ -388,7 +390,7 @@ fn soulbind_waits_for_second_target_clamps_and_rebinds_on_death() {
     .build();
 
     s.hero(grim).cast_on(Ab::SOULBIND, first).until_cast();
-    s.advance(ms(150));
+    s.advance(150.ms());
     s.expect_no_status(first, StatusFlags::LEASHED);
 
     // Bring second within 550u -> both become leashed.
@@ -400,7 +402,7 @@ fn soulbind_waits_for_second_target_clamps_and_rebinds_on_death() {
     let first_before = s.view(first).pos;
     let far_pos = first_before + Vec2::from_ints(660, 0);
     s.hero(second).at(far_pos);
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert!(s.view(first).pos.x > first_before.x && s.view(second).pos.x < far_pos.x);
 
     // Kill second -> first unleashes; move third within 550u -> first and third rebind.
@@ -426,10 +428,7 @@ fn soulbind_ignores_manta_illusions_and_binds_real_partner() {
     .build();
     let illu = s.spawn_manta_illusions(primary)[0];
     let close = s.view(primary).pos + Vec2::from_ints(50, 0);
-    s.unit(illu)
-        .root_self(secs(15.0))
-        .at(close)
-        .disarm_self(secs(15.0));
+    s.unit(illu).root_self(15.s()).at(close).disarm_self(15.s());
 
     // Resolve primary by position in grim's view (Manta shuffles wire IDs).
     let primary_pos = s.view(primary).pos;
@@ -467,7 +466,7 @@ fn soulbind_duplicates_fiends_grip_onto_both_victims() {
         .until_effect(foe2, Ef::SOULBIND);
     let (hp1, hp2) = (s.view(foe1).hp, s.view(foe2).hp);
     s.hero(bane).cast_on(Ab::FIENDS_GRIP, foe1).until_cast();
-    s.advance(secs(1.2));
+    s.advance(1.2.s());
     assert!(s.view(bane).channel.is_some());
     s.expect_effect(foe1, Ef::BANE_FIENDS_GRIP);
     s.expect_effect(foe2, Ef::BANE_FIENDS_GRIP);
@@ -497,7 +496,7 @@ fn soulbind_duplicates_flaming_lasso_onto_both_victims() {
         .cast_on(Ab::FLAMING_LASSO, v1)
         .until_cast()
         .move_to(arena_offset(-200, 0));
-    s.advance(secs(1.0));
+    s.advance(1.s());
     s.expect_effect(v1, Ef::FLAMING_LASSO);
     s.expect_effect(v2, Ef::FLAMING_LASSO);
     assert!(s.view(v1).pos != pos1 && s.view(v2).pos != pos2);
@@ -523,11 +522,11 @@ fn ink_trail_tracks_invisible_hero_for_source_team_and_phantom_grants_200_vision
         .cast(Ab::VENDETTA)
         .until_cast()
         .at(arena_east(2300));
-    s.advance(ms(150));
+    s.advance(150.ms());
     s.expect_status(nyx, StatusFlags::INVISIBLE);
     assert!(s.can_see(grim, nyx));
     s.wait_effect_end(nyx, Ef::INK_TRAIL_DEBUFF);
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert!(!s.can_see(grim, nyx));
 
     // 2. Phantom unit grants 200u vision radius around latched target (reveals 150u, not 300u).
@@ -546,7 +545,7 @@ fn ink_trail_tracks_invisible_hero_for_source_team_and_phantom_grants_200_vision
         .cast_on(Ab::PHANTOMS_EMBRACE, target)
         .until_effect(target, Ef::PHANTOMS_EMBRACE_DEBUFF);
     s2.hero(grim2).at(arena_offset(-2200, 0));
-    s2.advance(ms(150));
+    s2.advance(150.ms());
     assert!(s2.can_see(grim2, near_foe) && !s2.can_see(grim2, far_foe));
 }
 
@@ -570,7 +569,7 @@ fn grimstroke_dark_portrait_uses_half_potency_for_the_cloned_diffusal_blade() {
     });
     let (before, hp0) = (s.view(sven).mana, s.view(sven).hp);
     s.unit(illu).attack(sven);
-    s.wait_until(secs(2.0), "Portrait hits Sven", |s| s.view(sven).hp < hp0);
+    s.wait_until(2.s(), "Portrait hits Sven", |s| s.view(sven).hp < hp0);
     assert_eq!(before - s.view(sven).mana, 20);
 }
 
@@ -597,22 +596,22 @@ fn grimstroke_stroke_of_fate_counts_illusions_as_heroes() {
         if with_illu {
             let illus = s.spawn_manta_illusions(sven);
             assert_eq!(illus.len(), 2);
-            s.hero(sven).at(arena_east(700)).root_self(secs(10.0));
+            s.hero(sven).at(arena_east(700)).root_self(10.s());
             s.unit(illus[0])
                 .at(arena_east(350))
-                .root_self(secs(10.0))
-                .disarm_self(secs(10.0));
+                .root_self(10.s())
+                .disarm_self(10.s());
             s.unit(illus[1])
                 .at(arena_offset(700, 800))
-                .root_self(secs(10.0))
-                .disarm_self(secs(10.0));
+                .root_self(10.s())
+                .disarm_self(10.s());
         }
         let hits: Vec<(EntityId, i32)> = s
             .measure(sven, |s| {
                 s.hero(grim)
                     .cast_on(Ab::STROKE_OF_FATE, arena_east(900))
                     .until_cast();
-                s.advance(secs(2.3));
+                s.advance(2.3.s());
             })
             .all()
             .filter_map(|e| match e.kind {
@@ -677,10 +676,10 @@ fn grimstroke_soulbind_ignores_primary_status_resistance() {
     s.hero(grim)
         .cast_on(Ab::SOULBIND, sven)
         .until_effect(axe, Ef::SOULBIND);
-    s.advance(secs(4.7));
+    s.advance(4.7.s());
     s.expect_effect(sven, Ef::SOULBIND);
     s.expect_effect(axe, Ef::SOULBIND);
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
     s.expect_no_effect(sven, Ef::SOULBIND);
     s.expect_no_effect(axe, Ef::SOULBIND);
 }
@@ -719,7 +718,7 @@ fn grimstroke_illusion_ink_trail_grants_zero_damage_reduction_to_grimstroke() {
             Seat::dire(HeroId::SVEN).east(150).item(ItemId::RAPIER),
         ])
         .build();
-        s.hero(sven).root_self(secs(30.0));
+        s.hero(sven).root_self(30.s());
         let baseline = s
             .measure(grim, |s| {
                 s.hero(sven).attack(grim).until_hit();
@@ -741,7 +740,7 @@ fn grimstroke_illusion_ink_trail_grants_zero_damage_reduction_to_grimstroke() {
             s.hero(grim).at(arena_offset(-700, 0));
             s.unit(ill).attack(sven);
         }
-        s.wait_for_effect(sven, Ef::INK_TRAIL_DEBUFF, secs(2.5));
+        s.wait_for_effect(sven, Ef::INK_TRAIL_DEBUFF, 2.5.s());
         s.hero(grim).at(ARENA_WEST);
         let grim_pos = s.view(grim).pos;
         let grim_for_sven = s
@@ -758,7 +757,7 @@ fn grimstroke_illusion_ink_trail_grants_zero_damage_reduction_to_grimstroke() {
                 s.hero(sven).order(Order::Attack {
                     target: Target::Unit(grim_for_sven),
                 });
-                s.wait_until(secs(2.0), "Sven hits Grimstroke", |s| {
+                s.wait_until(2.s(), "Sven hits Grimstroke", |s| {
                     s.events_for(grim).since(m).damaged(grim).by_attack().any()
                 });
                 s.hero(sven).stop();

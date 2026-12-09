@@ -5,8 +5,8 @@ use bota_proto::{
     TalentSlot, Target, Team, UnitKind, Vec2,
 };
 use bota_testkit::{
-    ARENA_EAST, ARENA_WEST, CausalEvent, Seat, SeatHandle, TestServer, arena_east, arena_offset,
-    assert_duration_approx, assert_fixed_near, ms, secs,
+    ARENA_EAST, ARENA_WEST, CausalEvent, DurationExt, Seat, SeatHandle, TestServer, arena_east,
+    arena_offset, assert_duration_approx, assert_fixed_near,
 };
 
 use crate::{ad_duel, arena_facing, arena_passive, passive_vs_pudge, rad, wait_ab_hit};
@@ -23,14 +23,14 @@ fn spear_of_mars_skewers_impales_on_arena_wall_bkb_and_talents() {
     s.hero(mars)
         .cast_on(Ab::ARENA_OF_BLOOD, mars_pos)
         .until_cast();
-    s.advance(secs(0.4));
+    s.advance(0.4.s());
 
     let foe_pos = s.view(foe).pos;
     let log = s.measure(mars, |s| {
         s.hero(mars)
             .cast_on(Ab::MARS_SPEAR, foe_pos + Vec2::from_ints(500, 0))
             .until_effect(foe, Ef::MARS_SPEAR_STUN);
-        s.advance(secs(0.2));
+        s.advance(0.2.s());
     });
     log.assert_order(&[
         CausalEvent::damaged(foe, Ab::MARS_SPEAR),
@@ -45,7 +45,7 @@ fn spear_of_mars_skewers_impales_on_arena_wall_bkb_and_talents() {
 
     // 7.42 BKB: magical damage hits (325 * 73% * 40% = 95), does NOT skewer or stun.
     let (mut s, [mars, foe]) = mars_p(18, &[(Ab::MARS_SPEAR, 4)], 250);
-    s.hero(foe).spell_immune(secs(5.0));
+    s.hero(foe).spell_immune(5.s());
     let pos_bkb = s.view(foe).pos;
     assert_eq!(
         s.hero(mars)
@@ -77,7 +77,7 @@ fn spear_of_mars_shard_double_skewer_and_burning_trail() {
         s.hero(mars)
             .cast_on(Ab::MARS_SPEAR, foe_pos + Vec2::from_ints(500, 0))
             .until_cast();
-        s.advance(secs(1.2));
+        s.advance(1.2.s());
     });
     let creep_losses = log.damaged_unit(creep.id()).amounts();
     assert!(
@@ -93,13 +93,10 @@ fn spear_of_mars_shard_double_skewer_and_burning_trail() {
     s.expect_effect(creep, Ef::MARS_SPEAR_BURN);
 
     // P0: Shard burning trail Magical damage hits BKB'd enemy (6/beat on L1 Lion), slow suppressed.
-    s.hero(bkb_foe)
-        .at(trail_spot)
-        .hold()
-        .spell_immune(secs(5.0));
+    s.hero(bkb_foe).at(trail_spot).hold().spell_immune(5.s());
     let ms_before = s.view(bkb_foe).move_speed;
     let trail_hits = s
-        .measure(mars, |s| s.advance(secs(0.7)))
+        .measure(mars, |s| s.advance(0.7.s()))
         .damaged(bkb_foe)
         .amounts();
     assert!(!trail_hits.is_empty() && trail_hits.iter().all(|&d| d == 6));
@@ -118,7 +115,7 @@ fn gods_rebuke_cone_crit_true_strike_knockback_slow_and_talents() {
     // Windrun gives 100% evasion to prove True Strike; stun so foe stays where knockback lands.
     s.hero(foe).cast(Ab::WINDRUN).until_cast();
     assert_eq!(s.view(foe).evasion, Fixed::ONE);
-    s.hero(mars).stun(foe, secs(10.0));
+    s.hero(mars).stun(foe, 10.s());
 
     let behind = s.spawn_demo_melee_creep(mars, Team::Dire, arena_east(-200));
     let (behind_hp, foe_pos_before, mark) =
@@ -144,8 +141,8 @@ fn gods_rebuke_cone_crit_true_strike_knockback_slow_and_talents() {
         .until_cast();
     assert_duration_approx(
         cd_before.saturating_sub(s.view(mars).ability_cooldown_remaining(Ab::GODS_REBUKE)),
-        secs(1.5),
-        ms(100),
+        1.5.s(),
+        100.ms(),
         "L15R -1.5s CD",
     );
 }
@@ -171,7 +168,7 @@ fn bulwark_directional_reduction_break_facing_lock_and_projectile_redirect() {
 
     // Turn Mars away and stun so Mars cannot auto-turn while Pudge swings (rear = 0% reduction).
     s.hero(mars).face_toward(arena_east(-400)).hold();
-    s.hero(foe).stun(mars, secs(3.0));
+    s.hero(foe).stun(mars, 3.s());
     assert!(hit_mars(&mut s) > front_dmg * 2 + 50);
 
     s.hero(foe).at(arena_east(300)).hold();
@@ -180,7 +177,7 @@ fn bulwark_directional_reduction_break_facing_lock_and_projectile_redirect() {
         .refresh_hero(false, true)
         .face_toward(foe)
         .hold();
-    s.break_passives(mars, secs(4.0));
+    s.break_passives(mars, 4.s());
     s.hero(mars).hold();
     assert!(hit_mars(&mut s) > front_dmg * 2 + 50);
     s.hero(foe).at(arena_east(300)).hold();
@@ -199,7 +196,7 @@ fn bulwark_directional_reduction_break_facing_lock_and_projectile_redirect() {
         "-18% MS",
     );
     s.hero(mars).move_to(arena_east(-300));
-    s.advance(secs(0.35));
+    s.advance(0.35.s());
     assert_eq!(s.view(mars).facing, facing_before);
 }
 
@@ -226,7 +223,7 @@ fn arena_of_blood_traps_spears_wall_blocks_projectiles_scepter_and_reset() {
     s.hero(mars)
         .cast_on(Ab::ARENA_OF_BLOOD, center)
         .until_cast();
-    s.advance(secs(0.4));
+    s.advance(0.4.s());
     assert!(
         s.view_of(mars)
             .ground_zones
@@ -239,7 +236,7 @@ fn arena_of_blood_traps_spears_wall_blocks_projectiles_scepter_and_reset() {
     let spears = s
         .measure(mars, |s| {
             s.hero(foe).move_to(center + Vec2::from_ints(1200, 0));
-            s.advance(secs(1.5));
+            s.advance(1.5.s());
         })
         .damaged(foe)
         .by_ability(Ab::ARENA_OF_BLOOD)
@@ -250,7 +247,7 @@ fn arena_of_blood_traps_spears_wall_blocks_projectiles_scepter_and_reset() {
     // Enemy ranged attack projectile crossing Arena wall is blocked.
     s.measure(mars, |s| {
         s.hero(sniper).attack(mars);
-        s.advance(secs(1.0));
+        s.advance(1.s());
         s.hero(sniper).hold();
     })
     .damaged(mars)
@@ -303,7 +300,7 @@ fn dauntless_innate_regen_when_outnumbered_and_respects_break() {
         "+50% regen",
     );
 
-    s.break_passives(mars, secs(4.0));
+    s.break_passives(mars, 4.s());
     s.wait_effect_end(mars, Ef::MARS_DAUNTLESS);
 }
 
@@ -335,7 +332,7 @@ fn gods_rebuke_pushes_without_stunning() {
     let at = s.view(foe).pos;
     s.hero(mars).cast_on(Ab::GODS_REBUKE, at).until_cast();
     s.wait_forced_move(foe);
-    s.advance(secs(0.1));
+    s.advance(0.1.s());
     assert_ne!(s.view(foe).pos, at);
     s.expect_no_status(foe, Sf::STUNNED);
 }
@@ -365,17 +362,17 @@ fn arena_of_blood_lets_a_glimpse_teleport_carry_its_prisoner_out() {
     .build();
 
     let (outside, inside) = (s.view(foe).pos, arena_east(200));
-    s.advance(secs(5.0));
+    s.advance(5.s());
     s.hero(foe).at(inside).hold();
     s.hero(mars)
         .cast_on(Ab::ARENA_OF_BLOOD, inside)
         .until_cast();
-    s.advance(secs(0.4));
+    s.advance(0.4.s());
     s.hero(disruptor).cast_on(Ab::GLIMPSE, foe).until_cast();
-    s.wait_until(secs(3.0), "Glimpse teleports foe outside", |s| {
+    s.wait_until(3.s(), "Glimpse teleports foe outside", |s| {
         s.view(foe).pos.within(outside, Fixed::from_int(30))
     });
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert!(
         s.view_of(mars)
             .ground_zones
@@ -395,12 +392,12 @@ fn arena_of_blood_lets_a_blink_out_and_holds_a_blink_in() {
     s.hero(mars)
         .cast_on(Ab::ARENA_OF_BLOOD, center)
         .until_cast();
-    s.advance(secs(0.4));
+    s.advance(0.4.s());
 
     s.hero(foe)
         .use_item_on(ItemId::BLINK_DAGGER, out)
         .until_completed();
-    s.advance(secs(0.7));
+    s.advance(0.7.s());
     assert!(!s.view(foe).pos.within(center, Fixed::from_int(550)));
 
     s.hero(foe)
@@ -408,7 +405,7 @@ fn arena_of_blood_lets_a_blink_out_and_holds_a_blink_in() {
         .use_item_on(ItemId::BLINK_DAGGER, center)
         .until_completed()
         .move_to(out);
-    s.advance(secs(1.0));
+    s.advance(1.s());
     s.expect_near(foe, center, 550);
 }
 
@@ -439,7 +436,7 @@ fn mars_arena_spear_knockback_persists_after_contact() {
     s.hero(mars)
         .cast_on(Ab::ARENA_OF_BLOOD, center)
         .until_cast();
-    wait_ab_hit(&mut s, mars, mark, axe, Ab::ARENA_OF_BLOOD, secs(1.0));
+    wait_ab_hit(&mut s, mars, mark, axe, Ab::ARENA_OF_BLOOD, 1.s());
     assert!(
         s.view(axe)
             .forced
@@ -456,11 +453,11 @@ fn mars_dauntless_keeps_the_same_regen_when_an_allied_hero_arrives() {
         Seat::dire(HeroId::LION).at(Vec2::from_ints(8500, 5000)),
     ])
     .build();
-    s.advance(secs(0.15));
+    s.advance(0.15.s());
     s.expect_effect(mars, Ef::MARS_DAUNTLESS);
     let without_ally = s.view(mars).hp_regen;
     s.hero(ally).at(Vec2::from_ints(7750, 5000));
-    s.advance(secs(0.15));
+    s.advance(0.15.s());
     assert!((s.view(mars).hp_regen - without_ally).abs() <= Fixed::from_ratio(1, 100));
 }
 
@@ -483,7 +480,7 @@ fn mars_spear_of_mars_impales_spirit_bear() {
     s.plant_tree(mars, tree_spot);
     s.hero(mars).at(ARENA_WEST).stop();
     s.unit(bear).stop();
-    s.advance(ms(150));
+    s.advance(150.ms());
 
     let (hp0, bpos) = (s.unit_view(bear).hp, s.unit_view(bear).pos);
     s.hero(mars)
@@ -514,7 +511,7 @@ fn mars_spear_stun_reveals_invisible_targets() {
         .until_cast();
     s.wait_status(bh, Sf::INVISIBLE);
     s.hero(mars).at(MID_OPEN).stop();
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert!(s.entity_of(mars, bh).is_none());
 
     s.hero(mars)
@@ -540,7 +537,7 @@ fn mars_shard_spear_trail_does_not_stack_and_lingers_dot() {
 
     s.hero(axe).at(arena_offset(300, 550)).stop();
     let pulses = s
-        .measure(axe, |s| s.advance(secs(2.2)))
+        .measure(axe, |s| s.advance(2.2.s()))
         .damaged(axe)
         .by_ability(Ab::MARS_SPEAR)
         .count();
@@ -557,14 +554,14 @@ fn mars_bulwark_active_does_not_redirect_attacks_at_allies_in_front() {
     ])
     .build();
     s.hero(mars).move_to(arena_east(50));
-    s.advance(ms(350));
+    s.advance(350.ms());
     s.hero(mars)
         .stop()
         .cast(Ab::BULWARK)
         .until_effect(mars, Ef::MARS_BULWARK_ACTIVE);
     let (axe_hp0, mars_hp0) = (s.view(axe).hp, s.view(mars).hp);
     s.hero(drow).attack(axe);
-    s.advance(secs(3.0));
+    s.advance(3.s());
     assert_eq!(s.view(mars).hp, mars_hp0);
     assert!(s.view(axe).hp < axe_hp0);
 }
@@ -584,6 +581,6 @@ fn mars_dauntless_hp_regen_does_not_explode_with_regen_amp() {
     .immortal_heroes(true)
     .build();
 
-    s.advance(secs(0.7));
+    s.advance(0.7.s());
     assert!(s.view(mars).hp_regen < Fixed::from_int(250));
 }

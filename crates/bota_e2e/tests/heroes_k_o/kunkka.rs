@@ -5,8 +5,8 @@ use bota_proto::{
     TalentSlot, Team, UnitKind, Vec2,
 };
 use bota_testkit::{
-    ARENA_EAST, ARENA_WEST, CausalEvent, Seat, SeatHandle, TestServer, arena_east, arena_offset,
-    ms, secs,
+    ARENA_EAST, ARENA_WEST, CausalEvent, DurationExt, Seat, SeatHandle, TestServer, arena_east,
+    arena_offset,
 };
 
 use crate::{ab_amounts, arena_facing, arena_passive, dire, passive_vs_pudge, rad};
@@ -49,7 +49,7 @@ fn torrent_delays_erupts_for_magical_damage_stun_slow_and_respects_742_bkb() {
     let mark = s.checkpoint();
     s.hero(kunkka).cast_on(Ab::TORRENT, foe_pos).until_cast();
     // 1.6s eruption delay: still not erupted after 0.9s.
-    s.advance(secs(0.9));
+    s.advance(0.9.s());
     s.expect_no_effect(foe, Ef::TORRENT_STUN);
 
     let hp_before = s.view(foe).hp;
@@ -71,7 +71,7 @@ fn torrent_delays_erupts_for_magical_damage_stun_slow_and_respects_742_bkb() {
     let bkb_hp_before = s.view(foe).hp;
     let bkb_mark = s.checkpoint();
     s.hero(kunkka).cast_on(Ab::TORRENT, foe_pos).until_cast();
-    s.wait_until(secs(4.5), "7 BKB torrent ticks", |s| {
+    s.wait_until(4.5.s(), "7 BKB torrent ticks", |s| {
         ab_amounts(s, kunkka, bkb_mark, foe, Ab::TORRENT).len() == 7
     });
     s.expect_no_effect(foe, Ef::TORRENT_STUN);
@@ -102,7 +102,7 @@ fn tidebringer_cleaves_adds_bonus_damage_l10_slow_and_respects_break() {
     // Break disables Tidebringer even when off cooldown.
     s.hero(kunkka).refresh();
     let behind2 = s.spawn_demo_melee_creep(kunkka, Team::Dire, arena_east(350));
-    s.break_passives(kunkka, secs(4.0));
+    s.break_passives(kunkka, 4.s());
     s.measure(kunkka, |s| {
         s.hero(kunkka).attack(foe).until_hit().stop();
     })
@@ -123,11 +123,11 @@ fn manual_tidebringer_with_autocast_off_hits_after_its_attack_windup() {
     let (hp_before, mark) = (s.view(foe).hp, s.checkpoint());
     s.hero(kunkka).cast_on(Ab::TIDEBRINGER, foe);
     // Mid-windup (~100ms): attack has not landed yet and Tidebringer is still ready.
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert_eq!(s.view(foe).hp, hp_before);
     assert!(s.view(kunkka).ability_ready(Ab::TIDEBRINGER));
 
-    s.wait_for_damage_on(kunkka, foe, secs(1.5));
+    s.wait_for_damage_on(kunkka, foe, 1.5.s());
     let dealt = s
         .events_for(kunkka)
         .since(mark)
@@ -152,14 +152,14 @@ fn manual_tidebringer_waits_for_the_existing_attack_cooldown() {
     // Issue manual Tidebringer immediately: it must wait out the remaining attack cooldown.
     let (wait_mark, cast_time) = (s.checkpoint(), s.game_time());
     s.hero(kunkka).cast_on(Ab::TIDEBRINGER, foe);
-    s.advance(ms(500));
+    s.advance(500.ms());
     s.expect_no_damage(kunkka, wait_mark, foe);
     assert!(s.view(kunkka).ability_ready(Ab::TIDEBRINGER));
 
-    s.wait_until(secs(3.0), "manual Tidebringer fires after attack CD", |s| {
+    s.wait_until(3.s(), "manual Tidebringer fires after attack CD", |s| {
         !s.view(kunkka).ability_ready(Ab::TIDEBRINGER)
     });
-    assert!(s.game_time() - cast_time >= ms(900));
+    assert!(s.game_time() - cast_time >= 900.ms());
 }
 
 #[test]
@@ -173,7 +173,7 @@ fn evading_manual_tidebringer_does_not_spend_its_cooldown_or_cleave() {
 
     let (wr_hp, creep_hp, mark) = (s.view(wr).hp, s.unit_view(behind).hp, s.checkpoint());
     s.hero(kunkka).cast_on(Ab::TIDEBRINGER, wr);
-    s.wait_until(secs(2.0), "evaded Tidebringer miss event", |s| {
+    s.wait_until(2.s(), "evaded Tidebringer miss event", |s| {
         s.events_for(kunkka).since(mark).misses().any()
     });
     assert_eq!((s.view(wr).hp, s.unit_view(behind).hp), (wr_hp, creep_hp));
@@ -256,7 +256,7 @@ fn x_marks_the_spot_returns_enemy_on_return_cast_and_respects_bkb_and_linkens() 
     s.hero(foe).at(bkb_moved).hold();
     if s.view(kunkka).ability_level(Ab::KUNKKA_RETURN).is_some() {
         s.hero(kunkka).cast(Ab::KUNKKA_RETURN).until_cast();
-        s.advance(ms(200));
+        s.advance(200.ms());
     }
     assert_eq!(s.view(foe).pos, bkb_moved);
 
@@ -270,7 +270,7 @@ fn x_marks_the_spot_returns_enemy_on_return_cast_and_respects_bkb_and_linkens() 
         .refresh()
         .cast_on(Ab::X_MARKS_THE_SPOT, foe)
         .until_cast();
-    s.advance(ms(200));
+    s.advance(200.ms());
     s.expect_no_effect(foe, Ef::X_MARKS_THE_SPOT);
     assert!(!s.view(foe).item_ready(ItemId::LINKENS_SPHERE));
 }
@@ -293,7 +293,7 @@ fn tidal_wave_shard_pushes_and_damages_and_hits_bkb_for_magical_damage() {
         [132]
     );
     s.hero(kunkka).hold();
-    s.wait_until(secs(3.0), "Tidal Wave push settles at +600u", |s| {
+    s.wait_until(3.s(), "Tidal Wave push settles at +600u", |s| {
         s.view(foe).pos.x >= foe_start.x + Fixed::from_int(590)
     });
     assert!(
@@ -327,11 +327,11 @@ fn ghostship_grants_rum_crashes_for_damage_and_stun_and_scepter_fires_fleet() {
         .cast_on(Ab::GHOSTSHIP, foe_pos)
         .until_effect(kunkka, Ef::GHOSTSHIP_RUM_ABSORB);
     let hits_of = |s: &TestServer| ab_amounts(s, kunkka, mark, foe, Ab::GHOSTSHIP);
-    s.wait_until(secs(5.0), "Ghostship crash hits foe", |s| {
+    s.wait_until(5.s(), "Ghostship crash hits foe", |s| {
         hits_of(s).iter().any(|&d| d >= 300)
     });
     s.expect_status(foe, Sf::STUNNED);
-    s.wait_until(secs(5.0), "Scepter Ghostship cannonball fleet hits", |s| {
+    s.wait_until(5.s(), "Scepter Ghostship cannonball fleet hits", |s| {
         hits_of(s).iter().filter(|&&d| d > 0 && d < 300).count() >= 6
     });
     let hits = hits_of(&s);
@@ -384,7 +384,7 @@ fn admirals_rum_innate_triggers_below_threshold_absorbs_and_delays_non_lethally(
     s.hero(kunkka).set_pools(1, 100);
 
     s.wait_effect(kunkka, Ef::GHOSTSHIP_RUM_DELAY);
-    s.wait_for_effect_end(kunkka, Ef::GHOSTSHIP_RUM_DELAY, secs(11.0));
+    s.wait_for_effect_end(kunkka, Ef::GHOSTSHIP_RUM_DELAY, 11.s());
     assert!(s.is_alive(kunkka));
 
     s.hero(kunkka).reset_hero();
@@ -411,7 +411,7 @@ fn admirals_rum_ignores_allies_lane_creeps_and_hp_removal() {
 
     // 2. Enemy HP-removal aura (Necrophos Heartstopper Aura) does NOT trigger Admiral's Rum.
     s.hero(kunkka).set_pools(50, 100);
-    s.advance(secs(1.0));
+    s.advance(1.s());
     s.expect_no_effect(kunkka, Ef::GHOSTSHIP_RUM_ABSORB);
 
     // 3. Enemy lane creep attack does NOT trigger Admiral's Rum.
@@ -436,14 +436,14 @@ fn admirals_rum_stays_ready_when_attacked_below_threshold_during_ghostship_rum()
     s.hero(kunkka)
         .cast_on(Ab::GHOSTSHIP, arena_offset(0, 650))
         .until_cast();
-    s.wait_until(secs(4.0), "Ghostship grants Rum", |s| {
+    s.wait_until(4.s(), "Ghostship grants Rum", |s| {
         s.view(kunkka)
             .effect_from(Inflictor::Ability(Ab::GHOSTSHIP))
             .is_some_and(|e| e.id == Ef::GHOSTSHIP_RUM_ABSORB)
     });
     s.hero(kunkka).set_pools(66, 100);
     s.hero(axe).attack(kunkka);
-    s.wait_until(secs(2.0), "Axe drops Kunkka below 65%", |s| {
+    s.wait_until(2.s(), "Axe drops Kunkka below 65%", |s| {
         s.view(kunkka).hp * 100 < s.view(kunkka).max_hp * 65
     });
     assert!(s.view(kunkka).ability_ready(Ab::ADMIRALS_RUM));
@@ -458,7 +458,7 @@ fn admirals_rum_l6_adds_bonus_move_speed() {
     .build();
     let base_ms = s.view(kunkka).move_speed;
     s.hero(axe).attack(kunkka);
-    s.wait_until(secs(2.0), "Admiral's Rum triggers", |s| {
+    s.wait_until(2.s(), "Admiral's Rum triggers", |s| {
         s.view(kunkka)
             .effect_from(Inflictor::Ability(Ab::ADMIRALS_RUM))
             .is_some_and(|e| e.id == Ef::GHOSTSHIP_RUM_ABSORB)
@@ -483,13 +483,13 @@ fn kunkka_return_interrupts_channel() {
         .stop()
         .cast(Ab::FREEZING_FIELD)
         .until_cast();
-    s.wait_until(secs(1.0), "CM channeling Freezing Field", |s| {
+    s.wait_until(1.s(), "CM channeling Freezing Field", |s| {
         s.view(cm)
             .channel
             .is_some_and(|c| c.ability == Ab::FREEZING_FIELD)
     });
     s.hero(kunkka).cast(Ab::KUNKKA_RETURN).until_cast();
-    s.wait_until(secs(1.0), "Return relocates CM to mark", |s| {
+    s.wait_until(1.s(), "Return relocates CM to mark", |s| {
         s.view(cm).pos == marked
     });
     assert!(s.view(cm).channel.is_none());
@@ -509,7 +509,7 @@ fn kunkka_admirals_rum_triggers_when_a_tower_hit_crosses_the_threshold() {
         u.kind == UnitKind::Tower && u.team == Team::Dire && u.pos == tower_pos
     });
     let mark = s.checkpoint();
-    s.wait_until(secs(3.5), "tower hits Kunkka", |srv| {
+    s.wait_until(3.5.s(), "tower hits Kunkka", |srv| {
         srv.events_for(kunkka)
             .since(mark)
             .damaged(kunkka)
@@ -533,15 +533,15 @@ fn kunkka_scepter_ghostship_fires_two_forward_cannonballs() {
     s.hero(axe)
         .use_item_on(ItemId::OBSERVER_WARD, arena_east(100))
         .until_cast()
-        .root_self(secs(15.0))
-        .disarm_self(secs(15.0))
+        .root_self(15.s())
+        .disarm_self(15.s())
         .at(arena_east(1300));
     let hits = s
         .measure(axe, |s| {
             s.hero(kk)
                 .cast_on(Ab::GHOSTSHIP, arena_east(600))
                 .until_cast();
-            s.advance(secs(6.0));
+            s.advance(6.s());
         })
         .damaged(axe)
         .by_ability(Ab::GHOSTSHIP)
@@ -558,7 +558,7 @@ fn kunkka_tidal_wave_disarms_without_stunning_spell_or_item_casts() {
             .item("item_black_king_bar"),
     ])
     .build();
-    s.hero(axe).root_self(secs(10.0)).at(arena_east(250));
+    s.hero(axe).root_self(10.s()).at(arena_east(250));
     s.hero(kk)
         .cast_on(Ab::TIDAL_WAVE, arena_east(250))
         .until_effect(axe, Ef::TIDAL_WAVE_KNOCKBACK);

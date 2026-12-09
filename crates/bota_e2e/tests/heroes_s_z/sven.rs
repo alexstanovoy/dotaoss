@@ -37,7 +37,7 @@ fn sven_wrath_of_god_scaling_from_level_1_to_25() {
     );
 
     // Break disables Wrath of God.
-    s.break_passives(hero, secs(5.0));
+    s.break_passives(hero, 5.s());
     assert_eq!(s.view(hero).attack_damage_min, expected_white);
 }
 
@@ -81,7 +81,7 @@ fn storm_bolt_blocked_by_spell_block_and_ignored_by_spell_immunity() {
     );
     let hp0 = s.view(foe).hp;
     s.hero(hero).cast_on(Ab::STORM_BOLT, foe).until_launched();
-    s.wait_for_no_projectiles(hero, secs(1.5));
+    s.wait_for_no_projectiles(hero, 1.5.s());
     assert!(s.view(foe).hp >= hp0);
     s.expect_no_status(foe, Sf::STUNNED);
 
@@ -113,7 +113,7 @@ fn storm_bolt_disjointed_by_blink() {
     s.hero(foe)
         .use_item_on(Item::BLINK_DAGGER, blink_to)
         .until_cast();
-    s.wait_for_no_projectiles(hero, secs(1.5));
+    s.wait_for_no_projectiles(hero, 1.5.s());
     assert_eq!(s.view(foe).hp, hp0);
     s.expect_no_status(foe, Sf::STUNNED);
 }
@@ -209,7 +209,7 @@ fn great_cleave_geometry_break_bkb_and_battle_fury_stacking() {
     assert!(cleave_dmg > 0 && bkb_dmg > 0 && behind_dmg == 0);
 
     // Break disables Great Cleave.
-    s.break_passives(hero, secs(2.5));
+    s.break_passives(hero, 2.5.s());
     assert_eq!(swing_cone(&mut s).0, 0);
 
     // Clear Break, cast God's Strength -> amplifies Great Cleave; Battle Fury stacks independently.
@@ -243,7 +243,7 @@ fn warcry_immediate_cast_buff_dispel_and_shard_barrier() {
     // Move then Warcry: immediate cast does NOT interrupt movement.
     s.hero(hero).move_to(arena_offset(0, 600));
     s.hero(hero).cast(Ab::WARCRY).until_effect(hero, Ef::WARCRY);
-    s.wait_until(secs(1.0), "Sven keeps moving during Warcry", |s| {
+    s.wait_until(1.s(), "Sven keeps moving during Warcry", |s| {
         s.view(hero).pos.y > start_y
     });
     assert_eq!(s.view(hero).armor, armor0 + Fixed::from_int(14));
@@ -317,7 +317,7 @@ fn all_eight_sven_talents_apply_exact_742a_bonuses() {
         .talent(Talent::WarcryArmor)
         .cast(Ab::WARCRY)
         .until_effect(hero, Ef::WARCRY);
-    assert_eq!(s.view(hero).effect_duration(Ef::WARCRY), Some(ms(11_500)));
+    assert_eq!(s.view(hero).effect_duration(Ef::WARCRY), Some(11_500.ms()));
     assert_eq!(s.view(hero).armor, base_armor + Fixed::from_int(22));
 
     // L20R (-25% Storm Hammer CD 12->9s & mana 110->82) + L25L (+1s Stun: 1.75->2.75s).
@@ -329,12 +329,12 @@ fn all_eight_sven_talents_apply_exact_742a_bonuses() {
     s.hero(hero).cast_on(Ab::STORM_BOLT, foe).until_cast();
     assert_eq!(
         s.view(hero).ability_cooldown_remaining(Ab::STORM_BOLT),
-        secs(9.0)
+        9.s()
     );
     s.wait_effect(foe, Ef::STUNNED);
     let stun_dur = s.view(foe).effect_duration(Ef::STUNNED).unwrap();
     assert!(
-        stun_dur >= ms(2730) && stun_dur <= ms(2780),
+        stun_dur >= 2730.ms() && stun_dur <= 2780.ms(),
         "got {stun_dur:?}"
     );
 
@@ -351,7 +351,7 @@ fn all_eight_sven_talents_apply_exact_742a_bonuses() {
         .until_effect(hero, Ef::GODS_STRENGTH);
     assert_eq!(
         s.view(hero).ability_cooldown_remaining(Ab::GODS_STRENGTH),
-        secs(88.0)
+        88.s()
     );
     assert_eq!(
         s.view(hero).attack_damage_min,
@@ -381,7 +381,7 @@ fn storm_bolt_alt_cast_releases_sven_when_target_dies_or_scepter_lost_mid_flight
     s2.hero(hero2).scepter();
     s2.wait_effect_end(hero2, Ef::STORMBOLT_HIDE);
     s2.expect_no_status(hero2, Sf::INVULNERABLE);
-    s2.wait_for_no_projectiles(hero2, secs(1.5));
+    s2.wait_for_no_projectiles(hero2, 1.5.s());
 }
 
 #[test]
@@ -407,7 +407,7 @@ fn sven_scepter_storm_hammer_blocked_by_linkens_on_cast_without_flying() {
     ]);
     let start = s.view(sven).pos;
     s.hero(sven).cast_on(Ab::STORM_BOLT, axe).until_cast();
-    s.wait_for_no_projectiles(sven, secs(2.0));
+    s.wait_for_no_projectiles(sven, 2.s());
     assert!(
         !s.view(axe).item_ready("item_sphere"),
         "Linken's triggers on Scepter Storm Hammer"

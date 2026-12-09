@@ -12,8 +12,8 @@ use bota_proto::{
     Target, Team, UnitActionPhase, UnitKind as Uk, UnitView, Vec2,
 };
 use bota_testkit::{
-    ARENA_EAST, ARENA_WEST, Seat, SeatHandle, SeatedBuilder, TestServer, UnitHandle, arena_east,
-    item, ms, neutral_tier_of, offset, secs,
+    ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, SeatedBuilder, TestServer, UnitHandle,
+    arena_east, item, neutral_tier_of, offset,
 };
 
 fn replay_arena<const N: usize>(seats: [Seat; N]) -> SeatedBuilder<N> {
@@ -127,12 +127,12 @@ fn activity_rates_scale_attack_speed_and_hold_nominal_during_cast_point() {
         attack_speed: 150,
         ..ModifierSpec::NOMINAL
     };
-    s.hero(pudge).apply_modifier(pudge, spec, secs(30.0));
+    s.hero(pudge).apply_modifier(pudge, spec, 30.s());
     let p_act = s.view(pudge).activity;
     assert!(p_act.modifiers.bits == 0 && (13_900..=14_100).contains(&p_act.rate_bp));
 
     s.hero(pudge).attack(axe);
-    s.wait_until(secs(3.0), "Pudge enters attack phase", |s| {
+    s.wait_until(3.s(), "Pudge enters attack phase", |s| {
         matches!(
             s.view(pudge).action_phase.map(|p| p.phase),
             Some(UnitActionPhase::AttackWindup | UnitActionPhase::AttackBackswing)
@@ -144,7 +144,7 @@ fn activity_rates_scale_attack_speed_and_hold_nominal_during_cast_point() {
 
     let aim = s.view(axe).pos;
     s.hero(pudge).cast_on(Ab::MEAT_HOOK, aim);
-    s.wait_until(secs(2.0), "Pudge enters CastPoint", |s| {
+    s.wait_until(2.s(), "Pudge enters CastPoint", |s| {
         s.view(pudge).action_phase.map(|p| p.phase) == Some(UnitActionPhase::CastPoint)
     });
     assert_eq!(
@@ -257,7 +257,7 @@ fn alternate_actions_named_abilities_redacted_for_enemies_and_replay() {
         }
         let (mut s, [own, en]) = replay_arena([spec, Seat::dire(HeroId::AXE)]).build();
         let m = s.checkpoint();
-        s.advance(ms(50));
+        s.advance(50.ms());
         let own_ab = s.view(own).ability(ab);
         assert_eq!(
             (own_ab.alternate_action, own_ab.visible),
@@ -283,7 +283,7 @@ fn alternate_actions_item_overrides_and_aim_redacted_for_enemies() {
     ])
     .build();
     let mark = s.checkpoint();
-    s.advance(ms(50));
+    s.advance(50.ms());
     let own_c = s.view(clock);
     assert_eq!(
         (
@@ -336,7 +336,7 @@ fn alternate_actions_puck_ethereal_jaunt_tracks_orb_flight_privately() {
     s.hero(puck)
         .cast_on(Ab::ILLUSORY_ORB, arena_east(1200))
         .until_cast();
-    s.wait_until(secs(2.0), "Ethereal Jaunt enables", |s| {
+    s.wait_until(2.s(), "Ethereal Jaunt enables", |s| {
         s.view(puck).ability(Ab::ETHEREAL_JAUNT).enabled == Some(true)
     });
     assert_eq!(
@@ -429,7 +429,7 @@ fn barriers_safety_bubble_is_own_side_only_in_live_and_replay() {
     .with_replay_parity()
     .build();
     let mark = s.checkpoint();
-    s.wait_until(secs(6.0), "Safety Bubble charges full", |s| {
+    s.wait_until(6.s(), "Safety Bubble charges full", |s| {
         s.view(foe)
             .barriers
             .iter()
@@ -699,7 +699,7 @@ fn effective_controls_basic_disables_and_dormant_stun_under_immunity() {
         (Ck::Root, Sf::ROOTED),
         (Ck::Disarm, Sf::DISARMED),
     ] {
-        s.hero(own).control(foe, ctrl, secs(2.0));
+        s.hero(own).control(foe, ctrl, 2.s());
         for viewer in [own, foe] {
             let u = s.seen_hero(viewer, foe);
             assert!(
@@ -710,8 +710,8 @@ fn effective_controls_basic_disables_and_dormant_stun_under_immunity() {
         s.wait_status_end(foe, flag);
     }
 
-    s.hero(foe).spell_immune(secs(0.3));
-    s.hero(own).stun(foe, secs(3.0));
+    s.hero(foe).spell_immune(0.3.s());
+    s.hero(own).stun(foe, 3.s());
     assert_both_stun(&s, own, foe, 0, false);
     s.wait_status(foe, Sf::STUNNED);
     assert_both_stun(&s, own, foe, Sf::STUNNED, true);
@@ -728,9 +728,9 @@ fn effective_controls_piercing_abyssal_stun_holds_under_immunity() {
     ])
     .build();
     let mark = s.checkpoint();
-    s.hero(target).spell_immune(secs(5.0));
+    s.hero(target).spell_immune(5.s());
     s.hero(caster)
-        .stun(target, secs(4.0))
+        .stun(target, 4.s())
         .use_item_on("item_abyssal_blade", target)
         .until_cast();
     let t_u = s.view(target);
@@ -789,7 +789,7 @@ fn effective_controls_pudge_hook_followthrough_wearer_only_and_spectator() {
     s.hero(pudge)
         .cast_on(Ab::MEAT_HOOK, offset(ARENA_WEST, 0, 600))
         .until_cast();
-    s.wait_until(secs(1.0), "Pudge HookFollowthrough", |s| {
+    s.wait_until(1.s(), "Pudge HookFollowthrough", |s| {
         s.full_view()
             .seat_hero(pudge)
             .is_some_and(|u| u.has_effect(Ef::HOOK_FOLLOWTHROUGH))
@@ -818,7 +818,7 @@ fn effective_controls_fogged_unit_hidden_in_live_and_replay() {
     .with_replay_parity()
     .build();
     let mark = s.checkpoint();
-    s.hero(dire).stun(dire, secs(3.0));
+    s.hero(dire).stun(dire, 3.s());
     assert!(!s.can_see(rad, dire));
     assert_eq!(
         s.view(dire).effect(Ef::STUNNED).unwrap().effective_controls,

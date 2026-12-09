@@ -3,7 +3,7 @@
 use bota_proto::{
     AbilityId as Ab, ControlKind, EffectId as Ef, Fixed, HeroId, ItemId, ModifierSpec, StatusFlags,
 };
-use bota_testkit::{ARENA_WEST, Seat, TestServer, arena_east, assert_duration_approx, ms, secs};
+use bota_testkit::{ARENA_WEST, DurationExt, Seat, TestServer, arena_east, assert_duration_approx};
 
 use super::{arena, dmg_by, fx, passive_arena, pt};
 
@@ -58,7 +58,7 @@ fn pangolier_swashbuckle_lands_at_anchor_and_slashes_perpendicular_to_dash() {
         .until_cast();
     s.wait_within(pango, anchor, 30);
     s.wait_effect(foe, Ef::SWASHBUCKLE_SLOW);
-    s.advance(secs(0.5));
+    s.advance(0.5.s());
     assert!(hp0 - s.view(foe).hp > 100);
 }
 
@@ -132,7 +132,7 @@ fn pangolier_shield_crash_hop_damage_barrier_and_scepter_slashes() {
         s.hero(pango).cast(Ab::SHIELD_CRASH).until_cast();
         s.wait_effect(pango, Ef::SHIELD_CRASH_BUFF);
         if scepter {
-            s.advance(secs(0.6));
+            s.advance(0.6.s());
         }
         assert!(s.view(pango).pos != start && s.view(pango).barrier_total() > 0);
         hp0 - s.view(foe).hp
@@ -173,17 +173,17 @@ fn pangolier_rolling_thunder_dispel_stun_rollup_pause_mr_and_stop() {
     s.hero(pango).cast(Ab::ROLLUP).until_cast();
     s.expect_effect(pango, Ef::ROLLUP);
     assert_eq!(s.view(pango).magic_resist_bp(), mr_roll);
-    s.advance(secs(1.0));
+    s.advance(1.s());
 
-    s.wait_until(secs(0.5), "ROLLUP_STOP available", |s| {
+    s.wait_until(0.5.s(), "ROLLUP_STOP available", |s| {
         s.view(pango).try_ability(Ab::ROLLUP_STOP).is_some()
     });
     s.hero(pango).cast(Ab::ROLLUP_STOP).until_cast();
     s.expect_no_effect(pango, Ef::ROLLUP);
     let rem_resumed = s.view(pango).effect_remaining(Ef::GYROSHELL).unwrap();
-    assert!(rem_resumed + ms(250) >= rem_before);
+    assert!(rem_resumed + 250.ms() >= rem_before);
 
-    s.wait_until(secs(0.5), "GYROSHELL_STOP available", |s| {
+    s.wait_until(0.5.s(), "GYROSHELL_STOP available", |s| {
         s.view(pango).try_ability(Ab::GYROSHELL_STOP).is_some()
     });
     s.hero(pango).cast(Ab::GYROSHELL_STOP).until_cast();
@@ -223,7 +223,7 @@ fn pangolier_unlearned_reactive_rollup_rolls_away_and_stuns_without_damage() {
     s.measure(pango, |s| {
         s.hero(foe).attack(pango).until_hit();
         s.wait_effect(foe, Ef::GYROSHELL_STUNNED);
-        s.advance(ms(150));
+        s.advance(150.ms());
     })
     .damaged(foe)
     .assert_none();
@@ -241,7 +241,7 @@ fn pangolier_reactive_rollup_damage_independent_of_attack_damage() {
         s.hero(pango).cast(Ab::ROLLUP).until_cast();
         dmg_by(&mut s, pango, foe, Ab::ROLLUP, |s| {
             s.hero(foe).attack(pango).until_hit();
-            s.wait_for_damage_on(pango, foe, secs(1.5));
+            s.wait_for_damage_on(pango, foe, 1.5.s());
         })
     };
     assert_eq!(reactive_dmg(true), reactive_dmg(false));
@@ -264,7 +264,7 @@ fn pangolier_swashbuckle_cancels_rolling_thunder_with_item_potency() {
         .cast_vector(Ab::SWASHBUCKLE, at, foe_pos)
         .until_cast();
     s.expect_no_effect(pango, Ef::GYROSHELL);
-    s.wait_until(secs(1.0), "Swashbuckle applies Desolator corruption", |s| {
+    s.wait_until(1.s(), "Swashbuckle applies Desolator corruption", |s| {
         s.view(foe).armor < armor0
     });
     // Desolator (-6 armor) at 60% item potency = -3.6 armor.
@@ -291,28 +291,28 @@ fn pangolier_octarine_cdr_reduces_swashbuckle_shield_crash_and_gyroshell() {
         .until_cast();
     assert_duration_approx(
         s.view(pango).ability_cooldown_remaining(Ab::SWASHBUCKLE),
-        secs(8.0),
-        ms(150),
+        8.s(),
+        150.ms(),
         "Octarine Swashbuckle CD",
     );
-    s.advance(secs(1.0));
+    s.advance(1.s());
     s.hero(pango).cast(Ab::SHIELD_CRASH).until_cast();
     assert_duration_approx(
         s.view(pango).ability_cooldown_remaining(Ab::SHIELD_CRASH),
-        secs(4.8),
-        ms(150),
+        4.8.s(),
+        150.ms(),
         "Octarine Shield Crash CD",
     );
-    s.advance(secs(1.0));
+    s.advance(1.s());
     s.hero(pango).cast(Ab::GYROSHELL).until_cast();
-    s.wait_until(secs(0.5), "GYROSHELL_STOP available", |s| {
+    s.wait_until(0.5.s(), "GYROSHELL_STOP available", |s| {
         s.view(pango).try_ability(Ab::GYROSHELL_STOP).is_some()
     });
     s.hero(pango).cast(Ab::GYROSHELL_STOP).until_cast();
     assert_duration_approx(
         s.view(pango).ability_cooldown_remaining(Ab::GYROSHELL),
-        secs(64.0),
-        secs(1.5),
+        64.s(),
+        1.5.s(),
         "Octarine Gyroshell CD",
     );
 }
@@ -329,19 +329,19 @@ fn pangolier_rollup_movement_combo_and_hostile_root() {
     s.hero(pango).cast(Ab::ROLLUP).until_cast();
     let locked_pos = s.view(pango).pos;
     let _ = s.hero(pango).try_move_to(locked_pos + pt(400, 0));
-    s.advance(ms(400));
+    s.advance(400.ms());
     assert_eq!(s.view(pango).pos, locked_pos, "Roll Up is immobile");
 
     s.hero(pango).cast(Ab::SHIELD_CRASH).until_cast();
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
     s.hero(pango).cast(Ab::GYROSHELL).until_cast();
-    s.wait_until(secs(0.5), "GYROSHELL_STOP available", |s| {
+    s.wait_until(0.5.s(), "GYROSHELL_STOP available", |s| {
         s.view(pango).try_ability(Ab::GYROSHELL_STOP).is_some()
     });
     s.hero(pango).cast(Ab::GYROSHELL_STOP).until_cast();
     s.wait_effect_end(pango, Ef::ROLLUP);
     s.hero(pango).refresh();
-    s.hero(foe).control(pango, ControlKind::Root, secs(3.0));
+    s.hero(foe).control(pango, ControlKind::Root, 3.s());
     s.hero(pango).try_cast(Ab::GYROSHELL).expect_any_rejected();
 }
 
@@ -367,7 +367,7 @@ fn pangolier_fortune_reduces_brewmaster_fire_stance_crit_proc_chance() {
                 attack_speed: 600,
                 ..ModifierSpec::NOMINAL
             },
-            secs(40.0),
+            40.s(),
         );
         s.hero(foe)
             .apply_modifier(
@@ -376,12 +376,12 @@ fn pangolier_fortune_reduces_brewmaster_fire_stance_crit_proc_chance() {
                     max_hp: 40_000,
                     ..ModifierSpec::NOMINAL
                 },
-                secs(40.0),
+                40.s(),
             )
             .set_pools(100, 100);
         let mark = s.checkpoint();
         let _ = s.hero(brew).attack(foe);
-        s.wait_until(secs(30.0), "60 Brewmaster attacks land", |s| {
+        s.wait_until(30.s(), "60 Brewmaster attacks land", |s| {
             s.events_for(brew)
                 .since(mark)
                 .damaged(foe)

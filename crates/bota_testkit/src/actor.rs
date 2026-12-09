@@ -16,7 +16,9 @@ use crate::server::TestServer;
 use crate::view::{DamageQuery, DeliveredEvent, EventLog, UnitSnap};
 use crate::vscript::catalog::{ability_key, item_key};
 use crate::vscript::ir::{Pos2, WaitEventIr};
-use crate::{ActorRef, Checkpoint, DEFAULT_WAIT, IntoActor, IntoItem, IntoTalent, IntoTarget, ms};
+use crate::{
+    ActorRef, Checkpoint, DEFAULT_WAIT, DurationExt, IntoActor, IntoItem, IntoTalent, IntoTarget,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct SeatHandle {
@@ -854,7 +856,7 @@ impl<'a> OrderReceipt<'a> {
         let tick_before = self.cmd.server.current_tick();
         let max_ticks = self.cmd.server.duration_to_ticks_min1(timeout);
         let (seat_idx, uid) = (self.cmd.seat.index(), self.cmd.unit_entity_id());
-        let stall_steps = self.cmd.server.duration_to_ticks_ceil(ms(130)).max(4);
+        let stall_steps = self.cmd.server.duration_to_ticks_ceil(130.ms()).max(4);
         let init = self.cmd.current_snap();
         let (mut prev_pos, mut prev_facing, mut stationary, mut step) =
             (init.pos, init.facing, 0u32, 0u32);

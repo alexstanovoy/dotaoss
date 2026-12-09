@@ -15,7 +15,7 @@ use bota_proto::{
 };
 use bota_replay::meta::{MetaRecord, Recorder, decode as decode_meta, stat};
 use bota_testkit::{
-    ARENA_EAST, ARENA_WEST, Checkpoint, Seat, SeatHandle, SeatedBuilder, TestServer, ms, secs,
+    ARENA_EAST, ARENA_WEST, Checkpoint, DurationExt, Seat, SeatHandle, SeatedBuilder, TestServer,
 };
 
 fn offset(p: Vec2, dx: i32, dy: i32) -> Vec2 {
@@ -105,7 +105,7 @@ fn break_fountain_invuln(s: &mut TestServer, seat: SeatHandle) {
 
 fn kill_and_respawn(s: &mut TestServer, killer: SeatHandle, victim: SeatHandle) {
     s.hero(killer).destroy(victim);
-    s.wait_for_respawn(victim, secs(3.0));
+    s.wait_for_respawn(victim, 3.s());
     break_fountain_invuln(s, victim);
 }
 
@@ -147,7 +147,7 @@ fn died_credit(
 }
 
 fn assert_simultaneous_draw(by_tower: [bool; 2]) {
-    let (mut s, [r, d]) = solomid(arena_sf_pair()).fixed_respawn(secs(1.0)).build();
+    let (mut s, [r, d]) = solomid(arena_sf_pair()).fixed_respawn(1.s()).build();
     if !by_tower[0] {
         kill_and_respawn(&mut s, d, r);
     }
@@ -173,7 +173,7 @@ fn assert_simultaneous_draw(by_tower: [bool; 2]) {
         })
     };
     s.step_seat_orders(&[(r, dmg(d_target)), (d, dmg(r_target))]);
-    let (winner, _) = s.wait_for_match_over(secs(1.0));
+    let (winner, _) = s.wait_for_match_over(1.s());
     assert_eq!(
         winner,
         Team::Neutral,
@@ -192,12 +192,12 @@ fn solomid_spawns_mid_only_waves_and_none_before_horn() {
         .build();
 
     assert!(s.lane_creeps(r, Team::Radiant).is_empty() && s.lane_creeps(r, Team::Dire).is_empty());
-    s.advance(secs(10.0));
+    s.advance(10.s());
     assert!(s.lane_creeps(r, Team::Radiant).is_empty());
 
     let plan = wave_plan(1);
     let per_side = (plan.melee + plan.ranged + plan.siege) as usize;
-    s.wait_for_wave(r, Team::Radiant, secs(40.0));
+    s.wait_for_wave(r, Team::Radiant, 40.s());
     let (rad_c, dire_c) = (
         s.lane_creeps(r, Team::Radiant),
         s.lane_creeps(r, Team::Dire),
@@ -221,7 +221,7 @@ fn default_maps_spawn_expected_lane_wave_counts() {
             .all_vision(true)
             .seats(sf_pair())
             .build();
-        s.wait_for_wave(r, Team::Radiant, secs(10.0));
+        s.wait_for_wave(r, Team::Radiant, 10.s());
         assert_eq!(
             s.lane_creeps(r, Team::Radiant).len() + s.lane_creeps(r, Team::Dire).len(),
             2 * lane_count * per_side
@@ -232,7 +232,7 @@ fn default_maps_spawn_expected_lane_wave_counts() {
 #[test]
 fn solomid_first_death_respawns_and_second_death_loses() {
     for (loser_idx, winner) in [(0usize, Team::Dire), (1usize, Team::Radiant)] {
-        let (mut s, seats) = solomid(arena_sf_pair()).fixed_respawn(secs(2.0)).build();
+        let (mut s, seats) = solomid(arena_sf_pair()).fixed_respawn(2.s()).build();
         let (loser, killer) = (seats[loser_idx], seats[1 - loser_idx]);
         let loser_id = s.view(loser).id;
 
@@ -240,12 +240,12 @@ fn solomid_first_death_respawns_and_second_death_loses() {
         assert!(
             !s.is_match_over() && s.player(loser).deaths == 1 && s.player(loser).respawn_left > 0
         );
-        s.wait_for_respawn(loser, secs(4.0));
+        s.wait_for_respawn(loser, 4.s());
         assert_eq!(s.view(loser).id, loser_id);
         break_fountain_invuln(&mut s, loser);
 
         s.hero(killer).destroy(loser);
-        let (w, stats) = s.wait_for_match_over(secs(2.0));
+        let (w, stats) = s.wait_for_match_over(2.s());
         assert_eq!((w, stats.slots[loser_idx].deaths), (winner, 2));
     }
 }
@@ -261,7 +261,7 @@ fn solomid_hero_lives_are_counted_per_side_across_seats() {
     s.hero(d0).destroy(r1);
     assert!(!s.is_match_over());
     s.hero(d0).destroy(r0);
-    let (winner, stats) = s.wait_for_match_over(secs(2.0));
+    let (winner, stats) = s.wait_for_match_over(2.s());
     assert_eq!(
         (winner, stats.slots[0].deaths, stats.slots[2].deaths),
         (Team::Dire, 1, 1)
@@ -277,7 +277,7 @@ fn solomid_first_mid_tower_loss_ends_with_public_structure_reason() {
         let cp = s.checkpoint();
 
         s.hero(killer).destroy(t1);
-        let (w, stats) = s.wait_for_match_over(secs(2.0));
+        let (w, stats) = s.wait_for_match_over(2.s());
         assert_eq!(
             (w, stats.slots[0].deaths, stats.slots[1].deaths),
             (winner, 0, 0)
@@ -309,7 +309,7 @@ fn solomid_side_tier_ones_stand_invulnerable_unlike_full_map() {
             let res = solo.hero(attacker).try_order(Order::Attack {
                 target: Target::Unit(t.id()),
             });
-            solo.advance(secs(1.0));
+            solo.advance(1.s());
             assert!((!res.is_accepted() || solo.unit_view(t).hp == hp0) && !solo.is_match_over());
         }
     }
@@ -326,7 +326,7 @@ fn solomid_side_tier_ones_stand_invulnerable_unlike_full_map() {
     assert!(!full.unit_view(top_t1).is_invulnerable());
     let pos = full.unit_view(top_t1).pos;
     full.hero(fr).at(offset(pos, 350, 0)).attack(top_t1);
-    full.wait_gone_within(top_t1, secs(15.0));
+    full.wait_gone_within(top_t1, 15.s());
 }
 
 #[test]
@@ -343,7 +343,7 @@ fn solomid_immortal_structures_survive_sustained_damage() {
     let t1_pos = s.unit_view(t1).pos;
     let cp = s.checkpoint();
     s.hero(r).at(offset(t1_pos, 350, 0)).attack(t1);
-    s.advance(secs(8.0));
+    s.advance(8.s());
     assert!(has_ev(&s, r, cp, |ev| {
         matches!(ev, EventKind::Damaged { target, amount, .. } if *target == t1.id() && *amount > 0)
     }));
@@ -369,7 +369,7 @@ fn solomid_immortal_heroes_survive_lethal_blows() {
             .refresh()
             .cast_on(Ab::FINGER_OF_DEATH, cm)
             .until_cast();
-        s.advance(secs(1.0));
+        s.advance(1.s());
         assert!(s.is_alive(cm) && (1..=25).contains(&s.view(cm).hp));
         assert!(s.player(cm).deaths == 0 && !s.is_match_over());
     }
@@ -390,7 +390,7 @@ fn solomid_death_limit_and_fixed_respawn_overrides() {
         Seat::dire(HeroId::SHADOW_FIEND).at(ARENA_EAST),
     ])
     .death_limit(4)
-    .fixed_respawn(secs(5.0))
+    .fixed_respawn(5.s())
     .build();
 
     for death in 1..=3u16 {
@@ -398,14 +398,14 @@ fn solomid_death_limit_and_fixed_respawn_overrides() {
         assert_eq!(s.player(r).deaths, death);
         assert!(!s.is_match_over());
         let rem = s.player(r).respawn_remaining();
-        assert!(rem > secs(4.0) && rem <= secs(5.1));
-        s.advance(secs(4.0));
+        assert!(rem > 4.s() && rem <= 5.1.s());
+        s.advance(4.s());
         assert!(!s.is_alive(r));
-        s.wait_for_respawn(r, secs(2.0));
+        s.wait_for_respawn(r, 2.s());
         break_fountain_invuln(&mut s, r);
     }
     s.hero(d).destroy(r);
-    let (winner, stats) = s.wait_for_match_over(secs(2.0));
+    let (winner, stats) = s.wait_for_match_over(2.s());
     assert_eq!((winner, stats.slots[0].deaths), (Team::Dire, 4));
 }
 
@@ -442,14 +442,14 @@ fn solomid_continues_past_ten_and_twenty_minutes_and_resolves_victory() {
     assert!(s.clock_secs() >= 19 * 60 + 55 && !s.is_match_over());
 
     let g0 = s.player(r).gold();
-    s.advance(secs(5.0));
+    s.advance(5.s());
     assert!(s.clock_secs() >= 20 * 60 + 2 && !s.is_match_over() && s.player(r).gold() > g0);
 
     s.hero(r).buy(ItemId::BOOTS);
     assert!(s.view(r).has_item(ItemId::BOOTS));
     let t1 = mid_t1(&s, r, Team::Dire);
     s.hero(r).destroy(t1);
-    let (winner, _) = s.wait_for_match_over(secs(2.0));
+    let (winner, _) = s.wait_for_match_over(2.s());
     assert!(winner == Team::Radiant && s.is_match_over());
 }
 
@@ -467,7 +467,7 @@ fn default_maps_do_not_end_on_tower_or_second_hero_death() {
         ])
         .map(map_id)
         .immortal_structures(false)
-        .fixed_respawn(secs(1.0))
+        .fixed_respawn(1.s())
         .with_replay_parity()
         .build();
         for _ in 0..2 {
@@ -484,12 +484,12 @@ fn default_maps_do_not_end_on_tower_or_second_hero_death() {
 fn solomid_replay_parity_preserves_result_stats_and_rule_overrides() {
     let (mut s, [r, _]) = solomid(sf_pair())
         .death_limit(10)
-        .fixed_respawn(secs(10.0))
+        .fixed_respawn(10.s())
         .build();
     let cp0 = s.checkpoint();
     let t1 = mid_t1(&s, r, Team::Dire);
     s.hero(r).destroy(t1);
-    let (winner, stats) = s.wait_for_match_over(secs(2.0));
+    let (winner, stats) = s.wait_for_match_over(2.s());
     assert!(winner == Team::Radiant && stats.duration > 0);
     s.assert_all_replay_parity_since(cp0);
 
@@ -521,7 +521,7 @@ fn ancient_fall_wins_and_simultaneous_both_ancients_draw() {
     let dire_anc = s.ancient(r, Team::Dire);
     let cp = s.checkpoint();
     s.hero(r).destroy(dire_anc);
-    let (winner, _) = s.wait_for_match_over(secs(2.0));
+    let (winner, _) = s.wait_for_match_over(2.s());
     assert_eq!(winner, Team::Radiant);
     assert!(has_ev(&s, r, cp, |ev| {
         matches!(ev, EventKind::StructureDestroyed { unit, kind: Uk::Ancient, .. } if *unit == dire_anc.id())
@@ -541,7 +541,7 @@ fn ancient_fall_wins_and_simultaneous_both_ancients_draw() {
         })
     };
     ds.step_seat_orders(&[(dr, kill(d_anc)), (dd, kill(r_anc))]);
-    let (draw_w, _) = ds.wait_for_match_over(secs(1.0));
+    let (draw_w, _) = ds.wait_for_match_over(1.s());
     assert_eq!(draw_w, Team::Neutral);
 }
 
@@ -591,7 +591,7 @@ fn hero_kill_bounty_first_blood_streak_and_assist_gold() {
         Seat::dire(HeroId::SHADOW_FIEND).east(150).level(4),
     ])
     .rule(|r| r.pregame_ticks = 3000)
-    .fixed_respawn(secs(1.0))
+    .fixed_respawn(1.s())
     .build();
     let d_id = s.entity_of(r, d).unwrap();
     let (r_gold0, d_gold0) = (s.player(r).gold(), s.player(d).gold());
@@ -623,7 +623,7 @@ fn hero_kill_bounty_first_blood_streak_and_assist_gold() {
     assert_eq!(died_bounty, Some(r_gain));
 
     let respawn_d = |s: &mut TestServer| {
-        s.wait_for_respawn(d, secs(3.0));
+        s.wait_for_respawn(d, 3.s());
         break_fountain_invuln(s, d);
         s.hero(d).at(offset(ARENA_WEST, 150, 0));
     };
@@ -648,14 +648,14 @@ fn passive_gold_and_xp_start_after_horn_continue_while_dead_and_pay_reliable_gol
         .rule(|r| r.pregame_ticks = 300)
         .build();
     assert_eq!((s.player(r).gold(), s.player(d).gold()), (600, 600));
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert_eq!((s.player(r).gold(), s.player(r).xp), (600, 0));
 
     s.start_game();
     s.hero(d).destroy(r);
     assert!(!s.is_alive(r));
     let (g_dead, xp_dead) = (s.player(r).gold(), s.player(r).xp);
-    s.advance(secs(6.0));
+    s.advance(6.s());
     assert!(s.player(r).gold() >= g_dead + 8 && s.player(r).xp >= xp_dead + 4);
     assert_eq!(passive_gold_by(120 * rules::TICKS_PER_SECOND), 180);
     assert_eq!(passive_gold_by(240 * rules::TICKS_PER_SECOND), 360);
@@ -667,7 +667,7 @@ fn passive_gold_and_xp_start_after_horn_continue_while_dead_and_pay_reliable_gol
         .buy(ItemId::SENTRY_WARD)
         .buy(ItemId::SENTRY_WARD);
     assert!(rs.player(rr).gold() <= 2);
-    rs.advance(secs(10.0));
+    rs.advance(10.s());
     let before = rs.player(rr).gold();
     assert!(before >= 14);
     rs.hero(rd).destroy(rr);
@@ -732,7 +732,7 @@ fn net_worth_and_buyback_track_half_price_sales_ground_items_and_charges() {
     assert_eq!(s.view_of(d).seat_player(r).unwrap().current_net_worth, None);
 
     s.start_game();
-    s.advance(secs(11.0));
+    s.advance(11.s());
     let (g0, nw0) = (s.player(r).gold(), s.player(r).current_net_worth.unwrap());
     s.hero(r).sell(ItemId::BOOTS);
     let refund = price_of(ItemId::BOOTS) * rules::SELL_PCT / 100;
@@ -747,7 +747,7 @@ fn net_worth_and_buyback_track_half_price_sales_ground_items_and_charges() {
     let nw_drop = s.player(r).current_net_worth.unwrap();
     let drop_pos = offset(s.view(r).pos, 50, 0);
     s.hero(r).drop_item(ItemId::BOOTS, drop_pos);
-    s.wait_until(secs(1.0), "Boots dropped", |s| {
+    s.wait_until(1.s(), "Boots dropped", |s| {
         !s.view(r).has_item(ItemId::BOOTS)
     });
     let nw_after = s.player(r).current_net_worth.unwrap();
@@ -817,7 +817,7 @@ fn dead_hero_identity_cooldowns_and_fountain_respawn() {
     let d_of_r = s.view_of(d).seat_player(r).unwrap();
     assert!(d_of_r.unit.is_none() && d_of_r.kit.is_none() && d_of_r.respawn_left > 0);
 
-    s.wait_for_respawn(r, secs(35.0));
+    s.wait_for_respawn(r, 35.s());
     assert_eq!(s.view(r).id, r_id);
     assert_eq!(
         s.view(r).pos,
@@ -855,7 +855,7 @@ fn neutral_creep_kill_enforces_minimum_26s_respawn_timer() {
         r_wait,
         s.view_of(d).seat_player(r).unwrap().respawn_remaining()
     );
-    assert!(r_wait >= secs(25.0) && r_wait <= secs(26.1));
+    assert!(r_wait >= 25.s() && r_wait <= 26.1.s());
 }
 
 #[test]
@@ -897,7 +897,7 @@ fn match_stats_record_hero_and_structure_damage() {
     s.hero(r).attack(d).until_hit().stop();
     s.hero(r).at(offset(t1_pos, 350, 0)).attack(t1).until_hit();
     s.hero(r).destroy(t1);
-    let (winner, stats) = s.wait_for_match_over(secs(2.0));
+    let (winner, stats) = s.wait_for_match_over(2.s());
     assert!(
         winner == Team::Radiant
             && stats.slots[0].hero_damage > 0
@@ -909,7 +909,7 @@ fn match_stats_record_hero_and_structure_damage() {
 fn setup_risen_fountain_hero() -> (TestServer, SeatHandle, SeatHandle) {
     let (mut s, [r, d]) = TestServer::builder()
         .no_creeps()
-        .fixed_respawn(secs(1.0))
+        .fixed_respawn(1.s())
         .all_vision(true)
         .seats([
             Seat::rad(HeroId::SHADOW_FIEND)
@@ -920,7 +920,7 @@ fn setup_risen_fountain_hero() -> (TestServer, SeatHandle, SeatHandle) {
         .build();
     s.expect_no_effect(r, Ef::FOUNTAIN_INVULNERABLE);
     s.hero(d).destroy(r);
-    s.wait_for_respawn(r, secs(3.0));
+    s.wait_for_respawn(r, 3.s());
     s.expect_effect(r, Ef::FOUNTAIN_INVULNERABLE);
     assert!(s.view(r).is_invulnerable());
     (s, r, d)
@@ -955,7 +955,7 @@ fn fountain_respawn_invulnerability_order_and_queue_rules() {
 #[test]
 fn fountain_respawn_invulnerability_linger_and_autoattack_suppression() {
     let (mut s, r, d) = setup_risen_fountain_hero();
-    s.advance(ms(200));
+    s.advance(200.ms());
     let creep = s.spawn_demo_melee_creep(d, Team::Dire, offset(ARENA_WEST, 150, 0));
     s.unit(creep).hold();
     s.hero(d).at(offset(ARENA_EAST, 1500, 0)).hold();
@@ -963,7 +963,7 @@ fn fountain_respawn_invulnerability_linger_and_autoattack_suppression() {
     s.expect_effect(r, Ef::FOUNTAIN_INVULNERABLE);
 
     let hp0 = s.unit_view(creep).hp;
-    s.advance(secs(1.0));
+    s.advance(1.s());
     s.expect_effect(r, Ef::FOUNTAIN_INVULNERABLE);
     assert_eq!(
         s.unit_view(creep).hp,
@@ -972,7 +972,7 @@ fn fountain_respawn_invulnerability_linger_and_autoattack_suppression() {
     );
 
     s.wait_effect_end(r, Ef::FOUNTAIN_INVULNERABLE);
-    s.wait_until(secs(3.0), "hero engages enemy after buff lifts", |s| {
+    s.wait_until(3.s(), "hero engages enemy after buff lifts", |s| {
         s.try_unit_view_for(r, creep).is_none_or(|c| c.hp < hp0)
     });
 }
@@ -1027,7 +1027,7 @@ fn kill_credit_sole_damager_and_20s_expiry_window() {
         .until_hit()
         .stop()
         .at(offset(ARENA_WEST, -1500, 0));
-    s2.advance(secs(21.0));
+    s2.advance(21.s());
     s2.create_creeps(r0, false, offset(ARENA_WEST, 120, 0));
     s2.hero(d0).set_pools(1, 0);
     let cp = s2.checkpoint();
@@ -1043,7 +1043,7 @@ fn kill_credit_shared_creep_finish_and_respawn_clears_stale_assists() {
         Seat::rad(HeroId::AXE).east(60),
         Seat::dire(HeroId::SHADOW_FIEND).east(140),
     ])
-    .fixed_respawn(secs(1.0))
+    .fixed_respawn(1.s())
     .build();
     let d0_rad_id = s.entity_of(r0, d0).unwrap();
     s.hero(r0).attack(d0).until_hit().stop();
@@ -1066,10 +1066,10 @@ fn kill_credit_shared_creep_finish_and_respawn_clears_stale_assists() {
     );
     assert_eq!(died_credit(&s, r0, cp, d0_rad_id), (None, 0b11));
 
-    s.wait_for_respawn(d0, secs(3.0));
+    s.wait_for_respawn(d0, 3.s());
     break_fountain_invuln(&mut s, d0);
     s.hero(d0).at(offset(ARENA_WEST, 140, 0)).set_pools(1, 0);
-    s.wait_until(secs(5.0), "d0 dies again to creep", |s| {
+    s.wait_until(5.s(), "d0 dies again to creep", |s| {
         s.player(d0).deaths == 2
     });
     assert_eq!((s.player(r0).assists, s.player(r1).assists), (1, 1));
@@ -1113,7 +1113,7 @@ fn numbered_hero_starts_and_overflow_cycling() {
         .collect();
     let (mut s, seats) = TestServer::builder()
         .no_creeps()
-        .fixed_respawn(secs(1.0))
+        .fixed_respawn(1.s())
         .all_vision(true)
         .seats_vec(specs)
         .build();
@@ -1125,7 +1125,7 @@ fn numbered_hero_starts_and_overflow_cycling() {
     let s0_start = s.view(seats[0]).pos;
     s.hero(seats[0]).at(ARENA_WEST);
     s.hero(seats[1]).destroy(seats[0]);
-    s.wait_for_respawn(seats[0], secs(3.0));
+    s.wait_for_respawn(seats[0], 3.s());
     assert_eq!(s.view(seats[0]).pos, s0_start);
 
     let (s8, st8) = TestServer::builder()
@@ -1148,7 +1148,7 @@ fn duel_victory_and_scepter_synthesis_persist_through_death_and_aegis() {
             .learn(Ab::DUEL, 1),
         Seat::dire(HeroId::CRYSTAL_MAIDEN).east(120).level(1),
     ])
-    .fixed_respawn(secs(1.0))
+    .fixed_respawn(1.s())
     .build();
     s.hero(cm).set_pools(1, 0);
     s.hero(lc)
@@ -1158,11 +1158,11 @@ fn duel_victory_and_scepter_synthesis_persist_through_death_and_aegis() {
     s.hero(lc).item(ItemId::AEGIS);
     s.hero(cm).respawn();
     s.hero(cm).destroy(lc);
-    s.wait_until(secs(8.0), "Aegis reincarnates LC", |s| s.is_alive(lc));
+    s.wait_until(8.s(), "Aegis reincarnates LC", |s| s.is_alive(lc));
     s.expect_effect(lc, Ef::DUEL_DAMAGE_BOOST);
 
     s.hero(cm).destroy(lc);
-    s.wait_for_respawn(lc, secs(3.0));
+    s.wait_for_respawn(lc, 3.s());
     s.expect_effect(lc, Ef::DUEL_DAMAGE_BOOST);
 
     let (mut sa, [alc, axe, dire]) = TestServer::arena([
@@ -1170,13 +1170,13 @@ fn duel_victory_and_scepter_synthesis_persist_through_death_and_aegis() {
         Seat::rad(HeroId::AXE).east(120),
         Seat::dire(HeroId::SHADOW_FIEND).at(ARENA_EAST),
     ])
-    .fixed_respawn(secs(1.0))
+    .fixed_respawn(1.s())
     .build();
     sa.hero(alc)
         .use_item_on("item_ultimate_scepter", axe)
         .until_effect(alc, Ef::ALCHEMIST_SCEPTER_SYNTH);
     sa.hero(dire).destroy(alc);
-    sa.wait_for_respawn(alc, secs(3.0));
+    sa.wait_for_respawn(alc, 3.s());
     sa.expect_effect(alc, Ef::ALCHEMIST_SCEPTER_SYNTH);
 }
 
@@ -1196,11 +1196,11 @@ fn roshan_scepter_auto_consumes_on_full_bag_and_stays_dropped_when_blessed() {
     let drop_pos = offset(ARENA_WEST, 50, 0);
     let drop_and_find = |s: &mut TestServer| -> EntityId {
         s.hero(d).item(rs).drop_item(rs, drop_pos);
-        s.wait_for_loot(r, rs, secs(1.0))
+        s.wait_for_loot(r, rs, 1.s())
     };
     let loot1 = drop_and_find(&mut s);
     s.hero(r).take(loot1);
-    s.wait_until(secs(3.0), "Roshan Scepter auto-consumed", |s| {
+    s.wait_until(3.s(), "Roshan Scepter auto-consumed", |s| {
         s.player(r).has_scepter_blessing()
     });
     assert!(s.view_of(r).loot.iter().all(|l| l.id != loot1));
@@ -1209,7 +1209,7 @@ fn roshan_scepter_auto_consumes_on_full_bag_and_stays_dropped_when_blessed() {
     let _ = s.hero(r).try_order(Order::Take {
         target: Target::Unit(loot2),
     });
-    s.advance(ms(500));
+    s.advance(500.ms());
     assert!(s.view_of(r).loot.iter().any(|l| l.id == loot2));
 }
 

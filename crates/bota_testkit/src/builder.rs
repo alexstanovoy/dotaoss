@@ -19,8 +19,8 @@ use crate::combat::{arena_east, arena_offset};
 use crate::server::TestServer;
 use crate::vscript::ir::DotaBugRef;
 use crate::{
-    ARENA_EAST, ARENA_WEST, IntoItem, IntoTalent, duration_to_ticks_ceil, duration_to_ticks_min1,
-    secs,
+    ARENA_EAST, ARENA_WEST, DurationExt, IntoItem, IntoTalent, duration_to_ticks_ceil,
+    duration_to_ticks_min1,
 };
 
 /// Concise alias for [`SeatSpec`] used in [`TestServer::arena`].
@@ -771,7 +771,7 @@ impl ScenarioBuilder {
                         SetupOp::Pools(hp, mp) => cmd.set_pools(hp, mp),
                         SetupOp::Vitals(hp, mp) => cmd.set_vitals(hp, mp),
                         SetupOp::Neutral(t, a, e, c) => cmd.equip_neutral(t, a, e, c),
-                        SetupOp::Disarmed => cmd.control(h, ControlKind::Disarm, secs(600.0)),
+                        SetupOp::Disarmed => cmd.control(h, ControlKind::Disarm, 600.s()),
                         SetupOp::Held => cmd.hold(),
                     };
                     flush(&mut server, i);
@@ -801,7 +801,7 @@ impl ScenarioBuilder {
                 for &h in &handles {
                     server
                         .hero(h)
-                        .control(h, ControlKind::Disarm, secs(600.0))
+                        .control(h, ControlKind::Disarm, 600.s())
                         .hold();
                     flush(&mut server, h.index());
                 }

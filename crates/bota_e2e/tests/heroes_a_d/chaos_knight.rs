@@ -6,8 +6,8 @@ use bota_proto::{
     StatusFlags, TalentSlot, Team, Vec2,
 };
 use bota_testkit::{
-    ARENA_EAST, ARENA_WEST, Seat, SeatHandle, SeatSpec, TeamView, TestServer, UnitHandle,
-    arena_east, arena_offset, assert_duration_approx, dist_units, east, ms, offset, secs,
+    ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, SeatSpec, TeamView, TestServer,
+    UnitHandle, arena_east, arena_offset, assert_duration_approx, dist_units, east, offset,
 };
 
 use crate::support::{
@@ -20,9 +20,7 @@ fn ck(dx: i32, lvl: u8, skills: &[(Ab, u8)]) -> (TestServer, [SeatHandle; 2]) {
 
 fn cast_phantasm(s: &mut TestServer, ck: SeatHandle) -> Vec<UnitHandle> {
     s.hero(ck).cast(Ab::PHANTASM).until_cast();
-    s.wait_until(secs(1.0), "Phantasm spawns", |s| {
-        !s.illusions_of(ck).is_empty()
-    });
+    s.wait_until(1.s(), "Phantasm spawns", |s| !s.illusions_of(ck).is_empty());
     s.illusions_of(ck)
 }
 
@@ -49,10 +47,10 @@ fn chaos_knight_base_stats_and_armageddon_innate() {
 
     // Passive Armageddon builds MS while moving and drains back to 325 when stationary.
     s.hero(ck).move_to(offset(dry, 400, 400));
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert!(s.view(ck).move_speed > fx(325));
     s.hero(ck).hold();
-    s.wait_until(secs(3.0), "Armageddon MS drains to 325", |s| {
+    s.wait_until(3.s(), "Armageddon MS drains to 325", |s| {
         s.view(ck).move_speed == fx(325)
     });
 
@@ -65,13 +63,13 @@ fn chaos_knight_base_stats_and_armageddon_innate() {
     s.hero(ck).cast_on(Ab::ARMAGEDDON, fpos).until_cast();
     s.expect_effect(ck, Ef::ARMAGEDDON_WINDUP);
     let cast_at = s.view(ck).pos;
-    s.advance(secs(0.8));
+    s.advance(0.8.s());
     assert_eq!(s.view(ck).pos, cast_at);
     assert_eq!(ab_dmg(&s, ck, m, foe, Ab::ARMAGEDDON), 0);
 
     s.hero(ck).stop();
     s.expect_effect(ck, Ef::ARMAGEDDON_CHARGE);
-    s.wait_until(secs(1.5), "Armageddon hits", |s| {
+    s.wait_until(1.5.s(), "Armageddon hits", |s| {
         s.events_for(ck).since(m).damaged(foe).any()
     });
     s.hero(ck).cast(Ab::ARMAGEDDON_END).until_cast();
@@ -96,7 +94,7 @@ fn chaos_knight_chaos_bolt_inverse_scaling_bkb_linkens_shard_and_talents() {
     s.hero(foe).hold();
     let m2 = s.checkpoint();
     s.hero(ck).cast_on(Ab::CHAOS_BOLT, foe).until_cast();
-    assert!(!wait_ab_hits(&mut s, ck, m2, foe, Ab::CHAOS_BOLT, secs(1.5)).is_empty());
+    assert!(!wait_ab_hits(&mut s, ck, m2, foe, Ab::CHAOS_BOLT, 1.5.s()).is_empty());
     assert!(!s.view(foe).is_stunned());
 
     // Linken's Sphere blocks Chaos Bolt on impact.
@@ -107,7 +105,7 @@ fn chaos_knight_chaos_bolt_inverse_scaling_bkb_linkens_shard_and_talents() {
         .refresh_hero(true, true)
         .cast_on(Ab::CHAOS_BOLT, foe)
         .until_cast();
-    s.advance(secs(0.8));
+    s.advance(0.8.s());
     assert_eq!(ab_dmg(&s, ck, m3, foe, Ab::CHAOS_BOLT), 0);
     assert!(!s.view(foe).is_stunned());
 
@@ -118,7 +116,7 @@ fn chaos_knight_chaos_bolt_inverse_scaling_bkb_linkens_shard_and_talents() {
         .cast_on(Ab::CHAOS_BOLT, foe)
         .until_cast();
     let cd0 = s.view(ck).ability_cooldown_remaining(Ab::CHAOS_BOLT);
-    s.wait_until(secs(1.5), "Shard spawns illusion", |s| {
+    s.wait_until(1.5.s(), "Shard spawns illusion", |s| {
         s.illusions_of(ck).len() == 1
     });
     s.hero(ck)
@@ -127,7 +125,7 @@ fn chaos_knight_chaos_bolt_inverse_scaling_bkb_linkens_shard_and_talents() {
         .cast_on(Ab::CHAOS_BOLT, foe)
         .until_cast();
     let cd1 = s.view(ck).ability_cooldown_remaining(Ab::CHAOS_BOLT);
-    assert_duration_approx(cd0.saturating_sub(cd1), secs(3.0), secs(0.25), "L15 -3s CD");
+    assert_duration_approx(cd0.saturating_sub(cd1), 3.s(), 0.25.s(), "L15 -3s CD");
 }
 
 #[test]
@@ -158,7 +156,7 @@ fn chaos_knight_reality_rift_pull_illusions_armor_and_bkb_talent() {
     s.wait_effect_end(foe, Ef::REALITY_RIFT_DEBUFF);
     s.activate_bkb(foe);
     s.hero(ck).refresh_hero(true, true);
-    assert_cast_on_refused(&mut s, ck, Ab::REALITY_RIFT, foe, secs(0.35));
+    assert_cast_on_refused(&mut s, ck, Ab::REALITY_RIFT, foe, 0.35.s());
 
     let armor_bkb = s.view(foe).armor;
     s.hero(ck)
@@ -188,7 +186,7 @@ fn chaos_knight_chaos_strike_crit_lifesteal_and_break() {
     s.set_hp(ck, 200);
     let m1 = s.checkpoint();
     s.hero(ck).attack(foe);
-    s.wait_until(secs(6.0), "Chaos Strike heals", |s| {
+    s.wait_until(6.s(), "Chaos Strike heals", |s| {
         s.healed_on_by(ck, ck, Inflictor::Ability(Ab::CHAOS_STRIKE), m1) > 0
     });
     s.hero(ck).hold();
@@ -199,7 +197,7 @@ fn chaos_knight_chaos_strike_crit_lifesteal_and_break() {
     s.set_hp(ck, 200);
     let m2 = s.checkpoint();
     s.hero(ck).attack(foe);
-    s.advance(secs(3.0));
+    s.advance(3.s());
     assert_eq!(
         s.healed_on_by(ck, ck, Inflictor::Ability(Ab::CHAOS_STRIKE), m2),
         0
@@ -220,7 +218,7 @@ fn chaos_knight_phantasm_cap_scepter_and_reset_teardown() {
     .build();
 
     s.hero(ck).cast(Ab::PHANTASM).until_cast();
-    s.wait_until(secs(1.0), "Scepter Phantasm spawns >=4", |s| {
+    s.wait_until(1.s(), "Scepter Phantasm spawns >=4", |s| {
         s.illusions_of(ck).len() >= 4
     });
     assert!(
@@ -234,7 +232,7 @@ fn chaos_knight_phantasm_cap_scepter_and_reset_teardown() {
             .refresh_hero(true, true)
             .cast(Ab::PHANTASM)
             .until_cast();
-        s.advance(secs(0.7));
+        s.advance(0.7.s());
     }
     assert!(s.illusions_of(ck).len() <= 12);
     s.hero(ck).reset_hero();
@@ -273,7 +271,7 @@ fn chaos_knight_p0_p1_order_cast_strong_illusions_and_bkb_linkens() {
     s.hero(lion).item(ItemId::LINKENS_SPHERE);
     s.activate_bkb(lion);
     let mp0 = s.view(ck).mana;
-    assert_cast_on_refused(&mut s, ck, Ab::REALITY_RIFT, lion, secs(0.35));
+    assert_cast_on_refused(&mut s, ck, Ab::REALITY_RIFT, lion, 0.35.s());
     assert_eq!(s.view(ck).mana, mp0);
     assert!(s.view(lion).item_ready(ItemId::LINKENS_SPHERE));
 }
@@ -299,7 +297,7 @@ fn armageddon_is_refreshed_and_spent_once_per_phantasm() {
         .refresh_hero(true, true)
         .cast(Ab::PHANTASM)
         .until_cast();
-    s.wait_until(secs(1.0), "2nd Phantasm completes", |s| {
+    s.wait_until(1.s(), "2nd Phantasm completes", |s| {
         s.try_view(ck).is_some()
     });
     assert!(s.view(ck).ability_ready(Ab::ARMAGEDDON));
@@ -319,7 +317,7 @@ fn chaos_strike_applies_creep_lifesteal_penalty() {
             let creep = s.spawn_demo_melee_creep(ck, Team::Dire, arena_east(120));
             s.unit(creep).hold();
             s.hero(ck).attack(creep);
-            s.wait_until(secs(6.0), "heals on creep", |s| {
+            s.wait_until(6.s(), "heals on creep", |s| {
                 s.healed_on_by(ck, ck, Inflictor::Ability(Ab::CHAOS_STRIKE), m) > 0
             });
             *s.events_for(ck)
@@ -333,7 +331,7 @@ fn chaos_strike_applies_creep_lifesteal_penalty() {
                 .unwrap()
         } else {
             s.hero(ck).attack(foe);
-            s.wait_until(secs(6.0), "heals on hero", |s| {
+            s.wait_until(6.s(), "heals on hero", |s| {
                 s.healed_on_by(ck, ck, Inflictor::Ability(Ab::CHAOS_STRIKE), m) > 0
             });
             *s.events_for(ck)
@@ -389,13 +387,13 @@ fn phantasm_images_keep_full_item_potency_and_shard_bolt_images_a_quarter() {
     for &p in &phantasms {
         s.unit(p).at(arena_east(-2000)).hold();
     }
-    s.hero(ck).control(ck, ControlKind::Disarm, secs(30.0));
-    s.hero(foe).control(foe, ControlKind::Disarm, secs(30.0));
+    s.hero(ck).control(ck, ControlKind::Disarm, 30.s());
+    s.hero(foe).control(foe, ControlKind::Disarm, 30.s());
 
     // Shard Chaos Bolt illusion has 25% item potency -> burns ~10 mana.
     let p_ids: Vec<_> = phantasms.iter().map(|u| u.id()).collect();
     s.hero(ck).cast_on(Ab::CHAOS_BOLT, foe).until_cast();
-    s.wait_until(secs(1.5), "Shard Bolt illusion spawns", |s| {
+    s.wait_until(1.5.s(), "Shard Bolt illusion spawns", |s| {
         s.illusions_of(ck).iter().any(|h| !p_ids.contains(&h.id()))
     });
     let bolt_ill = s
@@ -427,7 +425,7 @@ fn armageddon_speed_builds_only_by_walking_and_an_attack_loses_it() {
 
     // Walking builds Armageddon passive MS (+5 after 1s); attacking loses it immediately.
     s.hero(ck).move_to(offset(dry, 700, 700));
-    s.advance(secs(1.05));
+    s.advance(1.05.s());
     s.expect_effect(ck, Ef::ARMAGEDDON_SPEED);
     assert!(s.view(ck).move_speed >= base + fx(5));
 
@@ -440,7 +438,7 @@ fn armageddon_speed_builds_only_by_walking_and_an_attack_loses_it() {
     s.hero(foe).at(offset(dry, 2500, 2500)).hold();
     for i in 1..=10 {
         s.hero(ck).at(offset(dry, i * 20, i * 20)).hold();
-        s.advance(ms(100));
+        s.advance(100.ms());
     }
     assert_eq!(s.view(ck).move_speed, base);
 }
@@ -487,7 +485,7 @@ fn chaos_knight_reality_rift_turns_the_enemy_to_face_chaos_knight() {
     );
     let east_aim = east(s.view(sven).pos, 600);
     s.hero(sven).move_direction(east_aim);
-    s.wait_until(secs(2.0), "Sven turns east", |s| {
+    s.wait_until(2.s(), "Sven turns east", |s| {
         s.view(sven).facing.brads.wrapping_add(512) <= 1024
     });
     s.hero(sven).stop();
@@ -497,7 +495,7 @@ fn chaos_knight_reality_rift_turns_the_enemy_to_face_chaos_knight() {
     );
 
     s.hero(ck).cast_on(Ab::REALITY_RIFT, sven).until_cast();
-    s.advance(secs(0.7));
+    s.advance(0.7.s());
     assert_eq!(
         s.view(sven)
             .facing
@@ -527,7 +525,7 @@ fn phantasm_of_each_same_hero_ally_keeps_its_own_owner_in_team_replay() {
         .seats(scepter_phantasm_same_hero_seats())
         .build();
     s.hero(ck).cast(Ab::PHANTASM);
-    s.wait_until(secs(1.0), "both Axe illusions exist", |srv| {
+    s.wait_until(1.s(), "both Axe illusions exist", |srv| {
         srv.view_of(ck)
             .units()
             .filter(|u| {
@@ -559,7 +557,7 @@ fn phantasms_of_two_same_hero_allies_read_the_same_live_and_in_both_team_replays
         .build();
     let m = s.checkpoint();
     s.hero(ck).cast(Ab::PHANTASM);
-    s.advance(secs(1.1));
+    s.advance(1.1.s());
     assert_eq!(
         s.view_of(ck)
             .units()
@@ -583,7 +581,7 @@ fn chaos_knight_shard_chaos_bolt_illusion_deals_full_damage() {
         Seat::dire(HeroId::AXE).east(350),
     ])
     .build();
-    s.advance(ms(40));
+    s.advance(40.ms());
     let (ck_min, ck_max, armor) = (
         s.view(ck).attack_damage_min,
         s.view(ck).attack_damage_max,
@@ -599,12 +597,12 @@ fn chaos_knight_shard_chaos_bolt_illusion_deals_full_damage() {
 
     let m = s.checkpoint();
     s.hero(ck).cast_on(Ab::CHAOS_BOLT, axe);
-    s.wait_until(secs(1.5), "Shard illusion spawns", |s| {
+    s.wait_until(1.5.s(), "Shard illusion spawns", |s| {
         !s.illusions_of(ck).is_empty()
     });
     let ill = s.illusions_of(ck)[0];
     s.hero(ck).stop();
-    s.wait_until(secs(3.0), "Shard illusion hits Axe", |s| {
+    s.wait_until(3.s(), "Shard illusion hits Axe", |s| {
         s.events_for(ck)
             .since(m)
             .damaged(axe)
@@ -638,7 +636,7 @@ fn chaos_knight_chaos_strike_lifesteal_applies_creep_penalty_and_ignores_heal_am
     let creep = s.spawn_demo_melee_creep(ck, Team::Dire, arena_east(120));
     let m = s.checkpoint();
     s.hero(ck).attack(creep);
-    s.wait_until(secs(10.0), "Chaos Strike crit on creep", |s| {
+    s.wait_until(10.s(), "Chaos Strike crit on creep", |s| {
         s.events_for(ck)
             .since(m)
             .damaged_unit(creep.id())
@@ -674,7 +672,7 @@ fn chaos_knight_scepter_phantasm_passive_triggers_on_manta_style() {
     let mut extra = 0usize;
     for _ in 0..16 {
         s.hero(ck).refresh().use_item(ItemId::MANTA);
-        s.advance(ms(210));
+        s.advance(210.ms());
         let count = s.illusions_of(ck).len();
         assert!(count >= 2);
         extra += count - 2;
@@ -706,7 +704,7 @@ fn chaos_knight_armageddon_teleports_nearby_illusions_and_destroys_trees() {
         .map(|u| dist_units(s.unit_view(u).pos, launch))
         .max()
         .unwrap_or(0);
-    s.advance(secs(1.5));
+    s.advance(1.5.s());
     let dx = (s.view(ck).pos.x - launch.x).to_int();
     assert!(max_d <= 220 && s.view_of(ck).planted_trees.is_empty() && dx >= 500);
 }
@@ -729,14 +727,14 @@ fn chaos_bolt_cast_does_not_perturb_unrelated_attack_damage_rolls() {
                 SeatSpec::dire(HeroId::VIPER).at(Vec2::from_ints(3350, 3000)),
             ])
             .build();
-        s.disarm_all(&[ck, viper], secs(10.0));
+        s.disarm_all(&[ck, viper], 10.s());
         if cast_bolt {
             s.hero(ck).cast_on(Ab::CHAOS_BOLT, viper);
         }
-        s.advance(secs(0.7));
+        s.advance(0.7.s());
         let m = s.checkpoint();
         s.hero(axe).attack(sven);
-        s.wait_until(secs(5.0), "5 Axe hits", |s| {
+        s.wait_until(5.s(), "5 Axe hits", |s| {
             s.events_for(axe)
                 .since(m)
                 .damaged(sven)

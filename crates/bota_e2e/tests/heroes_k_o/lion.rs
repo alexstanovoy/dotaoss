@@ -6,8 +6,8 @@ use bota_proto::{
     StatusFlags as Sf, Team, UnitKind,
 };
 use bota_testkit::{
-    ARENA_WEST, Seat, SeatHandle, TestServer, arena_east, assert_duration_approx,
-    assert_fixed_near, ms, secs,
+    ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, assert_duration_approx,
+    assert_fixed_near,
 };
 
 use crate::{ab_amounts, arena_facing, arena_passive, dire, passive_vs_pudge, rad};
@@ -63,7 +63,7 @@ fn earth_spike_line_travel_aoe_stun_no_linkens_cone_and_range_talents() {
 
     let (hp1, hp2, hp_side) = (s.view(foe1).hp, s.view(foe2).hp, s.view(foe_side).hp);
     s.hero(lion).cast_on(Ab::EARTH_SPIKE, foe1).until_hit();
-    s.wait_for_damage_on(lion, foe2, secs(2.0));
+    s.wait_for_damage_on(lion, foe2, 2.s());
 
     assert!(s.view(foe1).hp < hp1 && s.view(foe2).hp < hp2 && s.view(foe_side).hp == hp_side);
     s.expect_status(foe1, Sf::STUNNED);
@@ -128,8 +128,8 @@ fn hex_instant_cast_ms_120_controls_illusion_kill_linkens_and_talents() {
     );
     assert_duration_approx(
         s.view(lion).ability_cooldown_remaining(Ab::HEX),
-        secs(12.0),
-        ms(100),
+        12.s(),
+        100.ms(),
         "L4 Hex CD",
     );
 
@@ -144,8 +144,8 @@ fn hex_instant_cast_ms_120_controls_illusion_kill_linkens_and_talents() {
     s.hero(lion).cast_on(Ab::HEX, target_id).until_cast();
     assert_duration_approx(
         s.view(lion).ability_cooldown_remaining(Ab::HEX),
-        secs(10.0),
-        ms(100),
+        10.s(),
+        100.ms(),
         "L15 Hex CD",
     );
     assert_eq!(s.view(foe).allied_illusions_of(HeroId::PUDGE).count(), 0);
@@ -190,18 +190,18 @@ fn mana_drain_enemy_ally_empty_slow_true_sight_illusion_break_and_shard() {
     assert_eq!(s.view(foe).move_speed, foe_base_ms.mul_ratio(70, 100));
 
     s.hero(foe).use_item(ItemId::SHADOW_BLADE).until_completed();
-    s.advance(ms(200));
+    s.advance(200.ms());
     assert!(s.entity_of(lion, foe).is_some());
     let ms_with_mana = s.view(foe).move_speed;
 
-    s.wait_until(secs(3.0), "foe mana emptied", |s| s.view(foe).mana == 0);
+    s.wait_until(3.s(), "foe mana emptied", |s| s.view(foe).mana == 0);
     assert!(s.view(lion).mana > lion_mp0 + 80);
-    s.wait_until(secs(0.5), "empty mana adds extra slow", |s| {
+    s.wait_until(0.5.s(), "empty mana adds extra slow", |s| {
         s.view(foe).move_speed < ms_with_mana
     });
 
     s.hero(foe).at(arena_east(1200));
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert!(!s.view(lion).is_channeling());
 
     // 2. Ally transfer: grants MS bonus and transfers mana from Lion to ally.
@@ -213,7 +213,7 @@ fn mana_drain_enemy_ally_empty_slow_true_sight_illusion_break_and_shard() {
         s.view(lion).mana,
     );
     s.hero(lion).cast_on(Ab::MANA_DRAIN, ally).until_cast();
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert!(
         s.view(ally).move_speed > ally_ms0
             && s.view(ally).mana > ally_mp0 + 40
@@ -232,7 +232,7 @@ fn mana_drain_enemy_ally_empty_slow_true_sight_illusion_break_and_shard() {
     let (mr0, foe2_mp0) = (s.view(lion).magic_resist_bp(), s.view(foe2).mana);
     let target_id = real_pudge_id(&s, lion, foe);
     s.hero(lion).cast_on(Ab::MANA_DRAIN, target_id).until_cast();
-    s.advance(ms(200));
+    s.advance(200.ms());
     assert!(s.view(lion).is_debuff_immune() && s.view(lion).magic_resist_bp() > mr0);
     assert!(s.view(foe).allied_illusions_of(HeroId::PUDGE).count() < 2);
     // Re-cast Shard Mana Drain once illusions pop so the secondary tether hits foe2.
@@ -241,10 +241,10 @@ fn mana_drain_enemy_ally_empty_slow_true_sight_illusion_break_and_shard() {
         .refresh()
         .cast_on(Ab::MANA_DRAIN, foe)
         .until_cast();
-    s.advance(ms(250));
+    s.advance(250.ms());
     assert!(s.view(foe2).mana < foe2_mp0);
     s.hero(foe).at(arena_east(1200));
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert!(s.view(lion).is_channeling());
 }
 
@@ -273,7 +273,7 @@ fn finger_of_death_delay_dodge_grace_stacks_scepter_melee_fist_and_alt_cast() {
     s.hero(foe)
         .use_item_on(ItemId::CYCLONE, foe)
         .until_completed();
-    s.advance(secs(0.4));
+    s.advance(0.4.s());
     assert_eq!(s.view(foe).hp, foe_hp0);
     s.wait_status_end(foe, Sf::INVULNERABLE);
 
@@ -304,7 +304,7 @@ fn finger_of_death_delay_dodge_grace_stacks_scepter_melee_fist_and_alt_cast() {
     assert_eq!(s.view(lion).attack_damage - dmg_before, 20 * stacks as i32);
 
     // 3. Alt-cast (ToggleAuto) disables Finger Punch melee mode.
-    s.wait_for_effect_end(lion, Ef::LION_FINGER_PUNCH, secs(35.0));
+    s.wait_for_effect_end(lion, Ef::LION_FINGER_PUNCH, 35.s());
     s.hero(lion)
         .toggle_auto(Ab::FINGER_OF_DEATH)
         .refresh()
@@ -322,7 +322,7 @@ fn to_hell_and_back_debuff_amp_and_respawn_spell_amp() {
             .offset(0, 400)
             .item("item_nullifier"),
     ])
-    .fixed_respawn(secs(2.0))
+    .fixed_respawn(2.s())
     .passive()
     .build();
 
@@ -332,7 +332,7 @@ fn to_hell_and_back_debuff_amp_and_respawn_spell_amp() {
         .cast_on(Ab::FINGER_OF_DEATH, foe1)
         .until_death_of(foe1);
     s.hero(lion).cast_on(Ab::HEX, foe2).until_cast();
-    assert!(s.view(foe2).effect_duration(Ef::LION_VOODOO).unwrap() > secs(3.6));
+    assert!(s.view(foe2).effect_duration(Ef::LION_VOODOO).unwrap() > 3.6.s());
 
     // Once foe1 respawns, Hex returns to base 3.2s duration.
     s.wait_respawn(foe1);
@@ -340,8 +340,8 @@ fn to_hell_and_back_debuff_amp_and_respawn_spell_amp() {
     s.hero(lion).refresh().cast_on(Ab::HEX, foe2).until_cast();
     assert_duration_approx(
         s.view(foe2).effect_duration(Ef::LION_VOODOO).unwrap(),
-        secs(3.2),
-        ms(60),
+        3.2.s(),
+        60.ms(),
         "base Hex",
     );
 
@@ -373,13 +373,13 @@ fn earth_spike_deals_damage_after_half_second_air_time_while_stunning_immediatel
     let impact_t = s.game_time();
     assert_eq!(s.view(foe).hp, max_hp);
 
-    s.wait_for_damage_on(lion, foe, secs(1.0));
-    assert_duration_approx(s.game_time() - impact_t, secs(0.5), ms(40), "0.5s air time");
+    s.wait_for_damage_on(lion, foe, 1.s());
+    assert_duration_approx(s.game_time() - impact_t, 0.5.s(), 40.ms(), "0.5s air time");
     s.wait_status_end(foe, Sf::STUNNED);
     assert_duration_approx(
         s.game_time() - impact_t,
-        secs(1.3),
-        ms(40),
+        1.3.s(),
+        40.ms(),
         "total L1 stun is 1.3s",
     );
 }
@@ -431,7 +431,7 @@ fn earth_spike_overlapping_casts_within_air_time_both_deal_full_damage() {
         .refresh()
         .cast_on(Ab::EARTH_SPIKE, foe)
         .until_cast();
-    s.wait_until(secs(2.0), "both Earth Spikes land", |s| {
+    s.wait_until(2.s(), "both Earth Spikes land", |s| {
         ab_amounts(s, lion, mark, foe, Ab::EARTH_SPIKE).len() == 2
     });
     assert!(s.ability_damage_since(lion, mark, Ab::EARTH_SPIKE, foe) > 300);
@@ -495,7 +495,7 @@ fn lion_finger_punch_does_not_credit_an_unmarked_dagon_kill() {
     ]);
 
     s.hero(lion).cast_on(Ab::FINGER_OF_DEATH, axe).until_cast();
-    s.advance(secs(0.8));
+    s.advance(0.8.s());
     assert_eq!(s.view(lion).attack_range.to_int(), 250);
     s.expect_no_effect(lion, Ef::LION_FINGER_OF_DEATH_KILL_COUNTER);
 
@@ -540,10 +540,10 @@ fn lion_mana_drain_rejects_zero_mana_melee_creeps() {
     );
     assert_eq!(s.unit_view(creep).max_mana, 0);
     let _ = s.hero(lion).try_cast_on(Ab::MANA_DRAIN, creep);
-    s.advance(secs(0.5));
+    s.advance(0.5.s());
     s.expect_no_effect(creep, Ef::LION_MANA_DRAIN);
     assert_eq!(
         s.view(lion).ability_cooldown_remaining(Ab::MANA_DRAIN),
-        secs(0.0)
+        0.s()
     );
 }

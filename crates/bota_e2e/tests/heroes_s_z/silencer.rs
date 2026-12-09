@@ -22,7 +22,7 @@ fn reported_magic(raw: i32, magic_resist: Fixed) -> i32 {
 #[test]
 fn silencer_l1_stats_and_brain_drain_permanent_steal_and_suffer_in_silence() {
     let (mut s, [sil, foe]) = TestServer::arena([me(), pudge_at(400)])
-        .fixed_respawn(secs(0.5))
+        .fixed_respawn(0.5.s())
         .facing_each_other()
         .passive()
         .build();
@@ -52,7 +52,7 @@ fn silencer_l1_stats_and_brain_drain_permanent_steal_and_suffer_in_silence() {
     s.hero(foe).refresh();
     s.hero(sil)
         .refresh()
-        .control(foe, ControlKind::Silence, secs(4.0));
+        .control(foe, ControlKind::Silence, 4.s());
     let dmg_silenced = dagon(&mut s);
     assert!(
         dmg_silenced > dmg_unsilenced,
@@ -62,8 +62,8 @@ fn silencer_l1_stats_and_brain_drain_permanent_steal_and_suffer_in_silence() {
     s.hero(foe).refresh();
     s.hero(sil)
         .refresh()
-        .break_passives(secs(1.0))
-        .control(foe, ControlKind::Silence, secs(4.0));
+        .break_passives(1.s())
+        .control(foe, ControlKind::Silence, 4.s());
     assert_eq!(dagon(&mut s), dmg_unsilenced);
 
     // Permanent INT steal: dying while silenced gives +2/-2 INT; Silencer dying keeps stolen INT.
@@ -71,7 +71,7 @@ fn silencer_l1_stats_and_brain_drain_permanent_steal_and_suffer_in_silence() {
     s.hero(sil).refresh();
     s.wait_status_end(sil, Sf::BROKEN);
     let pre = [int_of(&s, sil), int_of(&s, foe)];
-    s.hero(sil).control(foe, ControlKind::Silence, secs(4.0));
+    s.hero(sil).control(foe, ControlKind::Silence, 4.s());
     for (k, v) in [(sil, foe), (foe, sil)] {
         s.deal_damage(k, v, 10_000, Dk::Pure);
         s.wait_death(v);
@@ -109,9 +109,9 @@ fn arcane_curse_deals_application_and_dot_pauses_while_silenced_and_extends_on_c
     assert!(s.view(foe).hp < hp0 - 40);
 
     // While silenced, Arcane Curse timer pauses.
-    s.hero(sil).control(foe, ControlKind::Silence, secs(1.0));
+    s.hero(sil).control(foe, ControlKind::Silence, 1.s());
     let left0 = s.view(foe).effect_remaining(Ef::ARCANE_CURSE).unwrap();
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
     assert_eq!(
         s.view(foe).effect_remaining(Ef::ARCANE_CURSE).unwrap(),
         left0
@@ -123,7 +123,7 @@ fn arcane_curse_deals_application_and_dot_pauses_while_silenced_and_extends_on_c
     s.hero(foe)
         .cast_on(Ab::MEAT_HOOK, foe_pos + Vec2::from_ints(0, 400))
         .until_cast();
-    assert!(s.view(foe).effect_remaining(Ef::ARCANE_CURSE).unwrap() > left_pre + secs(1.5));
+    assert!(s.view(foe).effect_remaining(Ef::ARCANE_CURSE).unwrap() > left_pre + 1.5.s());
 }
 
 #[test]
@@ -145,7 +145,7 @@ fn glaives_of_wisdom_obeys_attack_cooldown_steals_int_deals_magical_bonus_and_sh
             .cast_on(Ab::GLAIVES_OF_WISDOM, foe)
             .until_damage_on(foe)
             .stop();
-        s.wait_for_no_projectiles(sil, secs(2.0));
+        s.wait_for_no_projectiles(sil, 2.s());
     });
     log.assert_order(&[
         CausalEvent::attack_launched(sil),
@@ -260,7 +260,7 @@ fn global_silence_silences_cyclone_bkb_and_fog_while_skipping_out_of_world() {
         assert!(!u.has_effect(Ef::GLOBAL_SILENCE) && !u.has_effect(Ef::ARCANE_CURSE));
     }
 
-    s.wait_until(secs(5.0), "all banishes end", |s| {
+    s.wait_until(5.s(), "all banishes end", |s| {
         [void, puck, astral_foe]
             .into_iter()
             .all(|h| !s.full_view().seat_hero(h).unwrap().is_out_of_game())
@@ -299,7 +299,7 @@ fn silencer_brain_drain_suffer_in_silence_and_lotus_reflection_on_last_word() {
     s.hero(foe).refresh();
     s.hero(sil)
         .refresh()
-        .control(foe, ControlKind::Silence, secs(4.0));
+        .control(foe, ControlKind::Silence, 4.s());
     let amp_dmg = s
         .hero(sil)
         .use_item_on(Item::DAGON, foe)
@@ -324,7 +324,7 @@ fn arcane_curse_damage_reaches_debuff_immunity_and_slow_activates_afterward() {
         pudge_at(300).level(20).item("item_heart"),
     );
     let pace = s.view(foe).move_speed;
-    s.hero(foe).spell_immune(secs(0.6));
+    s.hero(foe).spell_immune(0.6.s());
     let (before, foe_pos) = (s.view(foe).hp, s.view(foe).pos);
     s.hero(sil)
         .cast_on(Ab::ARCANE_CURSE, foe_pos)
@@ -354,10 +354,10 @@ fn scepter_curse_expires_with_global_silence_and_overlap_only_ticks_once_in_eith
         };
 
         cast_one(&mut s, global_first);
-        s.advance(ms(170));
+        s.advance(170.ms());
         let hits = ab_hits(&mut s, sil, foe, Ab::ARCANE_CURSE, |s| {
             cast_one(s, !global_first);
-            s.advance(secs(2.0));
+            s.advance(2.s());
         })
         .len();
         assert_eq!(hits, 3);
@@ -380,13 +380,13 @@ fn last_word_triggers_when_dismember_finishes() {
         .cast_on(Ab::LAST_WORD, foe)
         .until_effect(foe, Ef::LAST_WORD);
     s.hero(foe).cast_on(Ab::DISMEMBER, sil).until_cast();
-    s.wait_until(secs(1.0), "Pudge channels Dismember", |s| {
+    s.wait_until(1.s(), "Pudge channels Dismember", |s| {
         s.view(foe).is_channeling()
     });
     s.expect_effect(foe, Ef::LAST_WORD);
     s.expect_no_effect(foe, Ef::LAST_WORD_SILENCE);
 
-    s.wait_for_channel_end(foe, secs(4.0));
+    s.wait_for_channel_end(foe, 4.s());
     s.expect_no_effect(foe, Ef::LAST_WORD);
     s.expect_effect(foe, Ef::LAST_WORD_SILENCE);
 }
@@ -407,14 +407,14 @@ fn reflected_last_word_checks_spell_block_and_preserves_the_applied_level() {
             .until_effect(foe, Ef::LAST_WORD);
         assert_eq!(s.view(sil).has_effect(Ef::LAST_WORD), !spell_block);
         if spell_block {
-            assert!(s.view(sil).item_cooldown(Item::LINKENS_SPHERE) > secs(0.0));
+            assert!(s.view(sil).item_cooldown(Item::LINKENS_SPHERE) > 0.s());
         } else {
             let foe_pos = s.view(foe).pos;
             s.hero(sil).cast_on(Ab::ARCANE_CURSE, foe_pos).until_cast();
             s.wait_effect(sil, Ef::LAST_WORD_SILENCE);
             assert_eq!(
                 s.view(sil).effect_duration(Ef::LAST_WORD_SILENCE),
-                Some(secs(6.0))
+                Some(6.s())
             );
         }
     }
@@ -487,7 +487,7 @@ fn glaives_bounce_from_lethal_hits_and_requires_the_bounce_to_land() {
         let caster_int_at_kill = int_of(&s, sil);
         s.expect_no_effect(sil, Ef::GLAIVES_INT_BUFF);
 
-        s.wait_for_no_projectiles(sil, secs(1.5));
+        s.wait_for_no_projectiles(sil, 1.5.s());
         if evasion {
             s.events_for(sil)
                 .since(mark)
@@ -507,12 +507,12 @@ fn glaives_intelligence_activates_as_a_pair_and_each_hit_expires_independently()
         me().level(30).learn(Ab::GLAIVES_OF_WISDOM, 1),
         pudge_at(300).level(30).item("item_heart").passive(),
     ])
-    .fixed_respawn(secs(0.5))
+    .fixed_respawn(0.5.s())
     .facing_each_other()
     .build();
     let before = [int_of(&s, sil), int_of(&s, foe)];
 
-    s.hero(foe).spell_immune(secs(1.0));
+    s.hero(foe).spell_immune(1.s());
     s.hero(sil)
         .cast_on(Ab::GLAIVES_OF_WISDOM, foe)
         .until_damage_on(foe)
@@ -526,7 +526,7 @@ fn glaives_intelligence_activates_as_a_pair_and_each_hit_expires_independently()
     );
 
     // Reapplying debuff immunity suppresses both sides of the pair, then restores when it ends.
-    s.hero(foe).spell_immune(secs(0.3));
+    s.hero(foe).spell_immune(0.3.s());
     assert_eq!([int_of(&s, sil), int_of(&s, foe)], before);
     s.wait_status_end(foe, Sf::DEBUFF_IMMUNE);
     assert_eq!(
@@ -535,17 +535,17 @@ fn glaives_intelligence_activates_as_a_pair_and_each_hit_expires_independently()
     );
 
     // Wait 1.5s, hit again (+4/-4); first 10s stack expires independently back to +2/-2.
-    s.advance(secs(1.5));
+    s.advance(1.5.s());
     s.hero(sil)
         .cast_on(Ab::GLAIVES_OF_WISDOM, foe)
         .until_damage_on(foe)
         .stop()
-        .disarm_self(secs(11.0));
+        .disarm_self(11.s());
     assert_eq!(
         [int_of(&s, sil), int_of(&s, foe)],
         [before[0] + 4, before[1] - 4]
     );
-    s.wait_until(secs(9.0), "first stack expires", |s| {
+    s.wait_until(9.s(), "first stack expires", |s| {
         int_of(s, sil) == before[0] + 2
     });
     assert_eq!(int_of(&s, foe), before[1] - 2);
@@ -643,10 +643,7 @@ fn an_arcane_curse_its_target_lengthens_stays_within_its_full_length_for_clients
     s.hero(sil)
         .cast_on(Ab::ARCANE_CURSE, foe_pos)
         .until_effect(foe, Ef::ARCANE_CURSE);
-    assert_eq!(
-        s.view(foe).effect_duration(Ef::ARCANE_CURSE),
-        Some(secs(6.0))
-    );
+    assert_eq!(s.view(foe).effect_duration(Ef::ARCANE_CURSE), Some(6.s()));
 
     let aim = foe_pos + Vec2::from_ints(0, 400);
     for _ in 0..2 {
@@ -654,7 +651,7 @@ fn an_arcane_curse_its_target_lengthens_stays_within_its_full_length_for_clients
             .refresh_hero(true, true)
             .cast_on(Ab::MEAT_HOOK, aim)
             .until_cast();
-        s.advance(secs(1.0));
+        s.advance(1.s());
     }
 
     let u = s.full_view().seat_hero(foe).unwrap();
@@ -662,11 +659,8 @@ fn an_arcane_curse_its_target_lengthens_stays_within_its_full_length_for_clients
         u.effect_remaining(Ef::ARCANE_CURSE),
         u.effect_duration(Ef::ARCANE_CURSE),
     );
-    assert!(
-        rem > Some(secs(6.0)) && rem <= dur,
-        "rem={rem:?}, dur={dur:?}"
-    );
-    s.advance(ms(150));
+    assert!(rem > Some(6.s()) && rem <= dur, "rem={rem:?}, dur={dur:?}");
+    s.advance(150.ms());
 }
 
 #[test]

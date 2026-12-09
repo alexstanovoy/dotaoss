@@ -82,14 +82,14 @@ fn slardar_base_stats_seaborn_sentinel_puddle_scepter_talent_and_break() {
 
     // L20L (+16% river damage) increases attack damage in puddle.
     s.hero(hero).talent(TalentSlot(4));
-    s.wait_until(secs(1.0), "L20L river damage applies", |s| {
+    s.wait_until(1.s(), "L20L river damage applies", |s| {
         s.view(hero).attack_damage > wet_dmg
     });
     assert_eq!(s.view(hero).status_resist, Fixed::ZERO);
 
     // Aghanim's Scepter boosts puddle armor (+8), regen (+20), and status resist (+40%).
     s.hero(hero).scepter();
-    s.wait_until(secs(1.0), "Scepter puddle bonus applies", |s| {
+    s.wait_until(1.s(), "Scepter puddle bonus applies", |s| {
         s.view(hero).status_resist > Fixed::ZERO
     });
     let wet_scepter = s.view(hero);
@@ -107,7 +107,7 @@ fn slardar_base_stats_seaborn_sentinel_puddle_scepter_talent_and_break() {
     );
 
     // Break disables Seaborn Sentinel even inside a puddle.
-    s.break_passives(hero, secs(5.0));
+    s.break_passives(hero, 5.s());
     s.wait_effect_end(hero, Ef::SLARDAR_SEABORN_SENTINEL_RIVER);
 }
 
@@ -141,7 +141,7 @@ fn slardar_guardian_sprint_phased_unslowable_burst_and_talent() {
     );
 
     // After 2.5s burst, slow takes effect while Sprint continues.
-    s.advance(secs(2.7));
+    s.advance(2.7.s());
     s.expect_effect(hero, Ef::SLARDAR_SPRINT);
     assert!(
         s.view(hero).move_speed < sprint_ms,
@@ -160,11 +160,11 @@ fn slardar_guardian_sprint_phased_unslowable_burst_and_talent() {
         .until_effect(hero, Ef::SLARDAR_SPRINT);
     assert_eq!(
         s.view(hero).effect_duration(Ef::SLARDAR_SPRINT),
-        Some(secs(12.0))
+        Some(12.s())
     );
-    s.advance(secs(11.9));
+    s.advance(11.9.s());
     s.expect_effect(hero, Ef::SLARDAR_SPRINT);
-    s.wait_for_effect_end(hero, Ef::SLARDAR_SPRINT, secs(0.5));
+    s.wait_for_effect_end(hero, Ef::SLARDAR_SPRINT, 0.5.s());
 }
 
 #[test]
@@ -234,7 +234,7 @@ fn slardar_bash_of_the_deep_deterministic_fourth_hit_bkb_talent_and_break() {
     .immortal_heroes(true)
     .facing_each_other()
     .build();
-    s.hero(foe).spell_immune(secs(15.0));
+    s.hero(foe).spell_immune(15.s());
 
     for expected in 1..=3u32 {
         s.hero(hero).attack(foe).until_hit().stop();
@@ -276,7 +276,7 @@ fn slardar_bash_of_the_deep_deterministic_fourth_hit_bkb_talent_and_break() {
 
     // Break prevents Bash counter buildup.
     s.wait_status_end(foe, Sf::STUNNED);
-    s.break_passives(hero, secs(5.0));
+    s.break_passives(hero, 5.s());
     s.hero(hero).attack(foe).until_hit().stop();
     s.expect_no_effect(hero, Ef::SLARDAR_BASH_COUNTER);
 }
@@ -296,7 +296,7 @@ fn slardar_corrosive_haze_armor_vision_puddle_trail_bkb_talents_and_teardown() {
     let base_armor = s.view(foe).armor;
 
     // Pierces BKB, reduces armor by 20, grants target-local True Sight, creates 1 Water Puddle.
-    s.hero(foe).spell_immune(secs(2.0));
+    s.hero(foe).spell_immune(2.s());
     s.hero(hero)
         .cast_on(Ab::CORROSIVE_HAZE, foe)
         .until_effect(foe, Ef::SLARDAR_AMPLIFY_DAMAGE);
@@ -325,7 +325,7 @@ fn slardar_corrosive_haze_armor_vision_puddle_trail_bkb_talents_and_teardown() {
     // Moving the marked target leaves additional Water Puddles in its trail.
     let next = s.view(foe).pos + bota_proto::Vec2::from_ints(250, 0);
     s.hero(foe).at(next);
-    s.wait_until(secs(1.0), "Corrosive Haze leaves Water Puddle trail", |s| {
+    s.wait_until(1.s(), "Corrosive Haze leaves Water Puddle trail", |s| {
         s.ground_zone_count(hero, Ab::CORROSIVE_HAZE) > puddles_initial
     });
 
@@ -360,8 +360,8 @@ fn slardar_corrosive_haze_is_blocked_by_linkens() {
         dire(Hero::PUDGE, 500).item(Item::LINKENS_SPHERE),
     );
     s.hero(hero).cast_on(Ab::CORROSIVE_HAZE, foe).until_cast();
-    s.wait_until(secs(1.0), "Linken's triggers", |s| {
-        s.view(foe).item_cooldown(Item::LINKENS_SPHERE) > secs(0.0)
+    s.wait_until(1.s(), "Linken's triggers", |s| {
+        s.view(foe).item_cooldown(Item::LINKENS_SPHERE) > 0.s()
     });
     s.expect_no_effect(foe, Ef::SLARDAR_AMPLIFY_DAMAGE);
 }
@@ -450,7 +450,7 @@ fn slardar_slithereen_crush_publishes_325u_puddle_ground_zone() {
         matches!(puddles.as_slice(), [p] if p.center == center && p.radius == 325)
             && sv
                 .ground_zone_remaining(Ab::SLITHEREEN_CRUSH)
-                .is_some_and(|d| d > secs(0.0)),
+                .is_some_and(|d| d > 0.s()),
         "Crush publishes active 325u puddle ground zone: {puddles:?}"
     );
 }
@@ -468,12 +468,12 @@ fn slardar_guardian_sprint_slow_resistance_fades_after_the_initial_burst() {
         .cast_on(Ab::SHRAPNEL, ARENA_WEST)
         .until_effect(slardar, Ef::SHRAPNEL_SLOW);
     s.hero(slardar).cast(Ab::GUARDIAN_SPRINT).until_cast();
-    s.advance(secs(1.7));
+    s.advance(1.7.s());
     let unslowed = s.view(slardar).move_speed;
-    s.advance(secs(1.3));
+    s.advance(1.3.s());
     s.expect_effect(slardar, Ef::SLARDAR_SPRINT);
     let midway = s.view(slardar).move_speed;
-    s.advance(secs(1.7));
+    s.advance(1.7.s());
     s.expect_effect(slardar, Ef::SLARDAR_SPRINT);
     let later = s.view(slardar).move_speed;
     assert!(midway > later && midway < unslowed);
@@ -494,14 +494,14 @@ fn slardar_shard_slithereen_crush_does_not_shorten_active_corrosive_haze() {
         .view(axe)
         .effect_remaining(Ef::SLARDAR_AMPLIFY_DAMAGE)
         .unwrap();
-    assert!(rem0 > secs(15.0));
+    assert!(rem0 > 15.s());
     s.hero(slardar).cast(Ab::SLITHEREEN_CRUSH).until_cast();
     let rem1 = s
         .view(axe)
         .effect_remaining(Ef::SLARDAR_AMPLIFY_DAMAGE)
         .unwrap();
     assert!(
-        rem1 >= rem0.saturating_sub(ms(550)),
+        rem1 >= rem0.saturating_sub(550.ms()),
         "Shard Slithereen Crush preserves 18s Corrosive Haze deadline ({rem0:?} -> {rem1:?})"
     );
 }

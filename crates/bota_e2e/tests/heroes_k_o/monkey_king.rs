@@ -10,8 +10,8 @@ use bota_proto::{
 };
 use bota_replay::project::TeamProjector;
 use bota_testkit::{
-    ARENA_WEST, Checkpoint, Seat, SeatHandle, TestServer, arena_east, arena_offset,
-    assert_duration_approx, ms, secs,
+    ARENA_WEST, Checkpoint, DurationExt, Seat, SeatHandle, TestServer, arena_east, arena_offset,
+    assert_duration_approx,
 };
 
 use crate::{arena_facing, arena_passive, dire, passive_vs_pudge, rad};
@@ -112,7 +112,7 @@ fn boundless_strike_shard_default_line_and_alt_cast_landing() {
         s.hero(mk)
             .cast_on(Ab::BOUNDLESS_STRIKE, alt_aim)
             .until_cast();
-        s.wait_until(secs(1.5), "Alt-cast Boundless Strike lands near aim", |s| {
+        s.wait_until(1.5.s(), "Alt-cast Boundless Strike lands near aim", |s| {
             s.view(mk).pos.within(alt_aim, Fixed::from_int(80)) && s.view(mk).forced.is_none()
         });
     })
@@ -134,7 +134,7 @@ fn boundless_strike_shard_alt_cast_stops_at_staff_range() {
     s.hero(mk)
         .cast_on(Ab::BOUNDLESS_STRIKE, start + Vec2::from_ints(1250, 0))
         .until_cast();
-    s.wait_until(secs(1.0), "alt-cast stops at 1100u staff range", |s| {
+    s.wait_until(1.s(), "alt-cast stops at 1100u staff range", |s| {
         s.view(mk).forced.is_none() && s.view(mk).pos != start
     });
     s.expect_near(mk, start + Vec2::from_ints(1100, 0), 25);
@@ -167,13 +167,13 @@ fn tree_dance_perch_cut_tree_stun_damage_cooldown_and_primal_spring_early_bkb() 
     s.measure(mk, |s| {
         let mark = s.checkpoint();
         s.hero(mk).cast_on(Ab::PRIMAL_SPRING, foe_pos);
-        s.wait_until(secs(0.8), "Primal Spring channeling", |s| {
+        s.wait_until(0.8.s(), "Primal Spring channeling", |s| {
             s.view(mk).channel.is_some()
         });
-        s.advance(secs(0.3));
+        s.advance(0.3.s());
         s.hero(mk).cast(Ab::PRIMAL_SPRING_EARLY).until_cast();
         s.wait_effect_end(mk, Ef::TREE_DANCE_PERCH);
-        wait_dmg(s, mk, mark, foe, secs(1.5));
+        wait_dmg(s, mk, mark, foe, 1.5.s());
     })
     .damaged(foe)
     .assert_any();
@@ -188,8 +188,8 @@ fn tree_dance_perch_cut_tree_stun_damage_cooldown_and_primal_spring_early_bkb() 
         .until_hit();
     assert_duration_approx(
         s.view(mk).ability_cooldown_remaining(Ab::TREE_DANCE),
-        secs(3.0),
-        ms(150),
+        3.s(),
+        150.ms(),
         "ground hero damage applies 3s Tree Dance CD",
     );
 
@@ -216,7 +216,7 @@ fn jingu_mastery_four_hits_charges_lifesteal_break_and_talents() {
             .east(150)
             .items([ItemId::HEART, ItemId::HEART]),
     ]);
-    s.hero(foe).disarm_self(secs(30.0));
+    s.hero(foe).disarm_self(30.s());
     let base_dmg = s.view(mk).attack_damage_min;
 
     // 4 real attacks stack Jingu Mastery counter then grant Jingu buff (+180 damage).
@@ -239,7 +239,7 @@ fn jingu_mastery_four_hits_charges_lifesteal_break_and_talents() {
     // Break prevents counter stacking.
     let foe_spot = s.view(foe).pos;
     s.hero(foe).at(arena_east(1000)).hold();
-    s.break_passives(mk, secs(4.0));
+    s.break_passives(mk, 4.s());
     s.hero(foe).at(foe_spot).hold();
     s.hero(mk).attack(foe).until_hit().hold();
     s.expect_no_effect(foe, Ef::JINGU_MASTERY_COUNTER);
@@ -285,8 +285,8 @@ fn mischief_disjoint_damage_immunity_untransform_and_level_cooldown() {
     s.expect_no_effect(mk, Ef::MISCHIEF_TRANSFORM);
     assert_duration_approx(
         s.view(mk).ability_cooldown_remaining(Ab::MISCHIEF),
-        secs(23.8),
-        ms(300),
+        23.8.s(),
+        300.ms(),
         "L1 Mischief CD is 24.0s",
     );
 }
@@ -311,7 +311,7 @@ fn wukongs_command_soldiers_armor_leave_ring_l25_scepter_and_reset_hero_determin
             .cast_on(Ab::WUKONGS_COMMAND, ARENA_WEST)
             .until_cast();
         assert_eq!(s.view(mk).armor, armor_before + Fixed::from_int(25));
-        wait_dmg(&mut s, mk, mark, foe, secs(2.0));
+        wait_dmg(&mut s, mk, mark, foe, 2.s());
 
         s.hero(mk).at(arena_east(1200)).hold();
         s.wait_effect_end(mk, Ef::WUKONGS_COMMAND_BUFF);
@@ -327,7 +327,7 @@ fn wukongs_command_soldiers_armor_leave_ring_l25_scepter_and_reset_hero_determin
         s.hero(mk)
             .cast_on(Ab::WUKONGS_COMMAND, ARENA_WEST)
             .until_cast();
-        wait_dmg(&mut s, mk, outer_mark, foe, secs(2.5));
+        wait_dmg(&mut s, mk, outer_mark, foe, 2.5.s());
         s.hero(mk).at(arena_east(1500)).hold();
         s.wait_effect_end(mk, Ef::WUKONGS_COMMAND_BUFF);
 
@@ -335,7 +335,7 @@ fn wukongs_command_soldiers_armor_leave_ring_l25_scepter_and_reset_hero_determin
         s.hero(mk).at(ARENA_WEST).hold().scepter();
         s.hero(foe).at(arena_east(200)).hold();
         let scep_mark = s.checkpoint();
-        wait_dmg(&mut s, mk, scep_mark, foe, secs(5.5));
+        wait_dmg(&mut s, mk, scep_mark, foe, 5.5.s());
         let foe_hp_after = s.view(foe).hp;
 
         s.hero(mk).reset_hero();
@@ -384,7 +384,7 @@ fn tree_dance_respects_known_forest_and_shared_motion_interrupts() {
         );
         match kind {
             "stun" => {
-                s.hero(foe).control(mk, ControlKind::Stun, secs(0.5));
+                s.hero(foe).control(mk, ControlKind::Stun, 0.5.s());
             }
             "hex" => {
                 s.hero(foe).cast_on(Ab::HEX, mk).until_cast();
@@ -395,7 +395,7 @@ fn tree_dance_respects_known_forest_and_shared_motion_interrupts() {
                     .until_cast();
             }
         }
-        s.advance(secs(0.3));
+        s.advance(0.3.s());
         assert!(s.view(mk).forced.is_none(), "{kind}: leap aborted");
         s.expect_no_effect(mk, Ef::TREE_DANCE_PERCH);
         assert!(!s.view(mk).pos.within(tree, Fixed::from_int(100)));
@@ -439,7 +439,7 @@ fn mischief_projects_a_disguise_and_creep_damage_reverts_it() {
     );
 
     // After the 0.1s damage immunity expires, enemy creep attack reverts Mischief.
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     let creep = s.spawn_demo_melee_creep(foe, Team::Dire, arena_east(60));
     s.unit(creep).attack(mk);
     s.wait_effect_end(mk, Ef::MISCHIEF_TRANSFORM);
@@ -458,23 +458,23 @@ fn wukong_soldiers_keep_owner_jingu_and_transfiguration_uses_ultimate_button() {
             .east(295)
             .items([ItemId::HEART, ItemId::HEART]),
     ]);
-    s.hero(foe).disarm_self(secs(30.0));
+    s.hero(foe).disarm_self(30.s());
 
     s.hero(mk).attack(foe);
     s.wait_effect(mk, Ef::JINGU_MASTERY_BUFF);
-    s.hero(mk).hold().disarm_self(secs(10.0));
+    s.hero(mk).hold().disarm_self(10.s());
 
     let mark = s.checkpoint();
     s.hero(mk)
         .cast_on(Ab::WUKONGS_COMMAND, ARENA_WEST)
         .until_cast();
-    wait_dmg(&mut s, mk, mark, foe, secs(2.5));
+    wait_dmg(&mut s, mk, mark, foe, 2.5.s());
     s.expect_effect(mk, Ef::JINGU_MASTERY_BUFF);
 
     s.hero(mk).at(arena_east(1200)).hold();
     s.wait_effect_end(mk, Ef::WUKONGS_COMMAND_BUFF);
     s.hero(mk).at(ARENA_WEST).hold();
-    s.wait_for_status_end(mk, Sf::DISARMED, secs(11.0));
+    s.wait_for_status_end(mk, Sf::DISARMED, 11.s());
     let spent = s
         .measure(mk, |s| {
             s.hero(mk).attack(foe);
@@ -521,7 +521,7 @@ fn mischief_grants_damage_only_immunity_while_hex_and_ravage_stun_apply() {
         s.hero(lion).cast_on(Ab::HEX, mk).until_cast();
         s.expect_status(mk, Sf::HEXED);
 
-        s.advance(secs(0.15));
+        s.advance(0.15.s());
         s.hero(lion)
             .refresh_hero(true, true)
             .use_item_on(ItemId::DAGON, mk)
@@ -565,7 +565,7 @@ fn mischief_conceals_identity_talents_sighting_stats_and_aggro() {
 
     s.hero(mk).cast(Ab::MISCHIEF).until_cast();
     s.hero(mk).level(12);
-    s.advance(secs(0.1));
+    s.advance(0.1.s());
 
     let disguised = s.view_of(foe);
     let unit = disguised
@@ -617,20 +617,20 @@ fn primal_spring_early_accepts_a_point_while_preserving_the_original_landing() {
         .cast_on(Ab::TREE_DANCE, tree)
         .until_effect(mk, Ef::TREE_DANCE_PERCH);
     s.hero(mk).cast_on(Ab::PRIMAL_SPRING, target);
-    s.wait_until(secs(0.6), "Primal Spring channeling", |s| {
+    s.wait_until(0.6.s(), "Primal Spring channeling", |s| {
         s.view(mk).channel.is_some()
     });
-    s.advance(secs(0.25));
+    s.advance(0.25.s());
 
     let early_slot = s.view(mk).ability_slot(Ab::PRIMAL_SPRING_EARLY);
     s.hero(mk).order(Order::Cast {
         slot: early_slot,
         target: Target::Pos(tree),
     });
-    s.wait_until(secs(0.2), "early release ends channel", |s| {
+    s.wait_until(0.2.s(), "early release ends channel", |s| {
         s.view(mk).channel.is_none()
     });
-    s.wait_until(secs(1.5), "MK lands at original target", |s| {
+    s.wait_until(1.5.s(), "MK lands at original target", |s| {
         s.view(mk).forced.is_none() && s.view(mk).pos.within(target, Fixed::from_int(40))
     });
 }
@@ -652,26 +652,23 @@ fn controlled_ghost_damage_locks_monkey_kings_tree_dance() {
         .at(at + Vec2::from_ints(40, 0))
         .face_toward(at)
         .use_item_on(ItemId::HELM_OF_THE_DOMINATOR, ghost)
-        .until_cast_within(secs(1.0));
+        .until_cast_within(1.s());
     let is_dom = |u: &bota_proto::UnitView| {
         u.neutral_creep == Some(NeutralKind::Ghost.id()) && u.team == Team::Radiant
     };
-    s.wait_until(secs(1.0), "Ghost converted", |s| {
+    s.wait_until(1.s(), "Ghost converted", |s| {
         s.find_unit(axe, is_dom).is_some()
     });
     let dom = s.require_unit(axe, is_dom);
     let gpos = s.unit_view(dom).pos;
-    s.disarm_all(&[axe, mk], secs(10.0));
+    s.disarm_all(&[axe, mk], 10.s());
     s.hero(mk).at(gpos + Vec2::from_ints(220, 0));
     assert_eq!(
         s.view(mk).ability_cooldown_remaining(Ab::TREE_DANCE),
         Duration::ZERO
     );
-    s.unit(dom).attack(mk).until_hit_within(secs(3.0));
-    assert_eq!(
-        s.view(mk).ability_cooldown_remaining(Ab::TREE_DANCE),
-        secs(3.0)
-    );
+    s.unit(dom).attack(mk).until_hit_within(3.s());
+    assert_eq!(s.view(mk).ability_cooldown_remaining(Ab::TREE_DANCE), 3.s());
 }
 
 #[test]
@@ -684,13 +681,13 @@ fn mischief_disguise_hides_aggro_in_replay_and_level_up_live() {
     .with_fog()
     .with_replay_parity()
     .build();
-    s.hold_and_disarm_all(&[axe], secs(15.0));
+    s.hold_and_disarm_all(&[axe], 15.s());
 
     let _creep = s.spawn_wave_creep_at(axe, false, mk_spot + Vec2::from_ints(-100, 0));
     s.hero(mk)
         .cast(Ab::MISCHIEF)
         .until_effect(mk, Ef::MISCHIEF_TRANSFORM);
-    s.advance(ms(150));
+    s.advance(150.ms());
 
     let mk_rad_id = s
         .view_of(axe)
@@ -706,7 +703,7 @@ fn mischief_disguise_hides_aggro_in_replay_and_level_up_live() {
 
     s.measure(axe, |s| {
         s.hero(mk).experience(500);
-        s.advance(ms(100));
+        s.advance(100.ms());
     })
     .assert_never(
         "LevelUp naming disguised MK",
@@ -741,7 +738,7 @@ fn monkey_king_boundless_strike_hits_tormentor() {
     .build();
     s.start_game();
     s.set_game_time(900);
-    s.advance(ms(200));
+    s.advance(200.ms());
     let tpos = s
         .full_view()
         .units()
@@ -749,11 +746,11 @@ fn monkey_king_boundless_strike_hits_tormentor() {
         .expect("Tormentor spawned at 15:00")
         .pos;
     s.hero(mk).at(tpos + Vec2::from_ints(-250, 0)).stop();
-    s.advance(ms(150));
+    s.advance(150.ms());
     let tormentor = s.require_unit(mk, |u| u.kind == UnitKind::Tormentor);
     s.measure(mk, |s| {
         s.hero(mk).cast_on(Ab::BOUNDLESS_STRIKE, tpos).until_cast();
-        s.advance(secs(1.0));
+        s.advance(1.s());
     })
     .damaged(tormentor)
     .by_ability(Ab::BOUNDLESS_STRIKE)
@@ -776,7 +773,7 @@ fn monkey_king_transfiguration_disjoints_projectiles() {
     s.wait_ready(mk, Ab::TRANSFIGURATION);
     s.hero(mk).at(ARENA_WEST).stop();
     s.hero(vs).at(arena_east(620)).stop();
-    s.advance(ms(100));
+    s.advance(100.ms());
 
     let hp0 = s.view(mk).hp;
     let mark = s.checkpoint();
@@ -787,12 +784,12 @@ fn monkey_king_transfiguration_disjoints_projectiles() {
             .iter()
             .any(|p| p.inflictor == Some(Inflictor::Ability(Ab::MAGIC_MISSILE)))
     };
-    s.wait_until(secs(1.0), "Magic Missile mid-flight", missile_in_flight);
+    s.wait_until(1.s(), "Magic Missile mid-flight", missile_in_flight);
     s.hero(mk)
         .cast_on(Ab::TRANSFIGURATION, arena_east(300))
         .until_effect(mk, Ef::WUKONGS_COMMAND_SOLDIER);
     assert!(!missile_in_flight(&s));
-    s.advance(secs(1.5));
+    s.advance(1.5.s());
     s.events_for(mk)
         .since(mark)
         .damaged(mk)
@@ -821,7 +818,7 @@ fn monkey_king_tree_dance_leap_interrupted_by_root() {
     s.hero(mk).at(MID_OPEN + Vec2::from_ints(180, 0));
     s.plant_tree(mk, tree_b);
     s.hero(mk).at(MID_OPEN + Vec2::from_ints(-300, 0)).stop();
-    s.advance(ms(100));
+    s.advance(100.ms());
 
     s.hero(mk)
         .cast_on(Ab::TREE_DANCE, tree_a)
@@ -829,9 +826,9 @@ fn monkey_king_tree_dance_leap_interrupted_by_root() {
     s.wait_ready(mk, Ab::TREE_DANCE);
     s.hero(mk).cast_on(Ab::TREE_DANCE, tree_b);
     s.hero(cm).at(MID_OPEN + Vec2::from_ints(100, 150)).stop();
-    s.advance(ms(100));
+    s.advance(100.ms());
     s.hero(cm).cast_on(Ab::FROSTBITE, mk).until_cast();
-    s.advance(secs(1.2));
+    s.advance(1.2.s());
     s.expect_no_effect(mk, Ef::TREE_DANCE_PERCH);
 }
 

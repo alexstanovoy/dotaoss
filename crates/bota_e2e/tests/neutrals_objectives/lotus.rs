@@ -11,7 +11,7 @@ use bota_proto::{
     RulePreset, RuneSet, Target, Team, UnitKind,
 };
 use bota_testkit::{
-    ARENA_EAST, ARENA_WEST, Seat, SeatHandle, SeatSpec, TeamView, TestServer, ms, secs,
+    ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, SeatSpec, TeamView, TestServer,
 };
 
 use super::pt;
@@ -60,7 +60,7 @@ fn pool_duel() -> (TestServer, [SeatHandle; 2]) {
 fn cross_minute(s: &mut TestServer, minute: u32) -> Vec<LotusTier> {
     let prev = s.spectator().recent_events().len();
     s.set_game_time(minute * 60 - 1);
-    s.wait_for_game_clock((minute * 60) as i32, secs(3.0));
+    s.wait_for_game_clock((minute * 60) as i32, 3.s());
     s.spectator()
         .recent_events()
         .iter()
@@ -88,7 +88,7 @@ fn pool0_state(s: &TestServer, seat: SeatHandle) -> (LotusTier, u8) {
 }
 
 fn wait_pool0(s: &mut TestServer, seat: SeatHandle, want: u8, limit: f64, msg: &str) {
-    s.wait_until(secs(limit), msg, |s| pool0_lotuses(s, seat) == want);
+    s.wait_until(limit.s(), msg, |s| pool0_lotuses(s, seat) == want);
 }
 
 fn lotuses_of(s: &TestServer, seat: SeatHandle) -> Vec<(ItemId, u8)> {
@@ -114,7 +114,7 @@ fn assembled(stacks: &[(ItemId, u8)]) -> Vec<(ItemId, u8)> {
             s.hero(rad).item(item);
         }
     }
-    s.advance(ms(100));
+    s.advance(100.ms());
     held_items(&s, rad)
 }
 
@@ -156,7 +156,7 @@ fn two_pools_stand_at_the_dota_spots_empty_and_neutral() {
 fn a_pool_grows_a_lotus_every_three_minutes_from_3_00_up_to_six() {
     let (mut s, [rad, _]) = pool_duel();
     s.set_game_time(177);
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert_eq!(pool0_lotuses(&s, rad), 0);
 
     for (round, minute) in [3, 6, 9, 12, 15, 18].into_iter().enumerate() {
@@ -164,7 +164,7 @@ fn a_pool_grows_a_lotus_every_three_minutes_from_3_00_up_to_six() {
         assert_eq!(pool0_state(&s, rad), (LotusTier::Healing, round as u8 + 1));
 
         let prev = s.spectator().recent_events().len();
-        s.advance(secs(1.0));
+        s.advance(1.s());
         assert!(
             !s.spectator()
                 .recent_events()
@@ -229,12 +229,12 @@ fn a_hero_in_a_pool_plucks_a_lotus_in_one_and_a_half_seconds_and_the_next_in_les
         intervals.push(now - last_t);
         last_t = now;
     }
-    assert!((ms(1400)..=ms(1600)).contains(&intervals[0]));
+    assert!((1400.ms()..=1600.ms()).contains(&intervals[0]));
     assert!(
         intervals.windows(2).all(|w| w[1] < w[0]),
         "strictly accelerating: {intervals:?}"
     );
-    assert!((ms(250)..=ms(380)).contains(&intervals[5]));
+    assert!((250.ms()..=380.ms()).contains(&intervals[5]));
     assert_eq!(lotuses_of(&s, rad), [(GREATER, 1)]);
 }
 
@@ -246,12 +246,12 @@ fn leaving_a_pool_ends_the_row_so_the_next_lotus_takes_as_long_as_the_first() {
     wait_pool0(&mut s, rad, 4, 3.5, "two plucked in a row");
 
     s.hero(rad).at(pt(9000, 9000));
-    s.advance(ms(150));
+    s.advance(150.ms());
     let before = pool0_lotuses(&s, rad);
     s.hero(rad).at(DOTA_LOTUS_POOLS[0]);
-    s.advance(ms(1150));
+    s.advance(1150.ms());
     assert_eq!(pool0_lotuses(&s, rad), before);
-    s.advance(ms(500));
+    s.advance(500.ms());
     assert_eq!(pool0_lotuses(&s, rad), before - 1);
 }
 
@@ -262,7 +262,7 @@ fn an_enemy_hero_in_the_pool_runs_the_countdown_back_until_it_leaves() {
     grow_lotuses(&mut s, 3);
     s.hero(rad).at(spot).stop();
     s.hero(dire).at(spot + pt(80, 0)).stop();
-    s.advance(secs(6.0));
+    s.advance(6.s());
     assert_eq!(pool0_lotuses(&s, rad), 3);
 
     s.hero(dire).at(pt(9000, 9000));
@@ -283,7 +283,7 @@ fn a_banished_enemy_in_the_pool_does_not_hold_it_against_a_plucker() {
     s.hero(dire).at(spot + pt(85, 0)).stop();
     s.hero(rad)
         .cast_on(AbilityId::ASTRAL_IMPRISONMENT, dire)
-        .until_cast_within(secs(2.0));
+        .until_cast_within(2.s());
     wait_pool0(&mut s, rad, 2, 2.0, "plucked while enemy banished");
     assert_eq!(lotuses_of(&s, rad), [(HEALING, 1)]);
 }
@@ -302,9 +302,9 @@ fn a_banished_hero_alone_in_the_pool_plucks_nothing() {
     s.hero(dire).at(spot + pt(450, 0)).stop();
     s.hero(dire)
         .cast_on(AbilityId::ASTRAL_IMPRISONMENT, rad)
-        .until_cast_within(secs(2.0));
+        .until_cast_within(2.s());
     s.hero(dire).at(pt(9000, 9000));
-    s.advance(secs(3.5));
+    s.advance(3.5.s());
     assert_eq!(pool0_lotuses(&s, rad), 3);
     assert!(lotuses_of(&s, rad).is_empty());
 }
@@ -318,8 +318,8 @@ fn a_cycloned_enemy_in_the_pool_still_holds_it_against_a_plucker() {
     s.hero(dire).at(spot + pt(85, 0)).stop();
     s.hero(rad)
         .use_item_on("item_cyclone", dire)
-        .until_cast_within(secs(2.0));
-    s.advance(secs(2.3));
+        .until_cast_within(2.s());
+    s.advance(2.3.s());
     assert_eq!(pool0_lotuses(&s, rad), 3);
 }
 
@@ -336,7 +336,7 @@ fn a_hero_with_no_room_for_a_lotus_does_not_pluck_and_does_not_hold_the_pool_aga
         s.hero(full).item("item_branches");
     }
     s.hero(full).at(spot).stop();
-    s.advance(secs(3.0));
+    s.advance(3.s());
     assert_eq!(pool0_lotuses(&s, full), 3);
 
     s.hero(roomy).at(spot + pt(70, 0)).stop();
@@ -380,7 +380,7 @@ fn a_hero_eats_a_lotus_at_once_for_125_health_and_mana_and_waits_five_seconds_fo
     s.hero(rad).item(HEALING).item(HEALING).set_pools(25, 0);
     let rad_id = s.view(rad).id;
     let ev = s.measure(rad, |s| {
-        s.hero(rad).use_item(HEALING).until_cast_within(secs(1.0));
+        s.hero(rad).use_item(HEALING).until_cast_within(1.s());
     });
     let mended: Vec<(i32, i32)> = ev
         .all()
@@ -399,7 +399,7 @@ fn a_hero_eats_a_lotus_at_once_for_125_health_and_mana_and_waits_five_seconds_fo
     s.hero(rad)
         .try_use_item(HEALING)
         .expect_rejected(RejectReason::OnCooldown);
-    s.advance(secs(5.1));
+    s.advance(5.1.s());
     s.hero(rad).try_use_item(HEALING).expect_accepted();
 }
 
@@ -407,7 +407,7 @@ fn a_hero_eats_a_lotus_at_once_for_125_health_and_mana_and_waits_five_seconds_fo
 fn the_wait_after_a_lotus_is_shared_by_all_three_kinds() {
     let (mut s, [rad, _]) = TestServer::arena_duel(HeroId::SHADOW_FIEND, HeroId::SHADOW_FIEND);
     s.hero(rad).item(HEALING).item(GREAT);
-    s.hero(rad).use_item(HEALING).until_cast_within(secs(1.0));
+    s.hero(rad).use_item(HEALING).until_cast_within(1.s());
     s.hero(rad)
         .try_use_item(GREAT)
         .expect_rejected(RejectReason::OnCooldown);
@@ -428,7 +428,7 @@ fn a_great_lotus_mends_400_and_may_be_eaten_by_an_ally_within_reach() {
     let ev = s.measure(one, |s| {
         s.hero(one)
             .use_item_on(GREAT, ally)
-            .until_cast_within(secs(1.0));
+            .until_cast_within(1.s());
     });
     assert_eq!(ev.heals().on(ally).total(), 400);
     assert_eq!(s.view(ally).mana, 400.min(max_mana));
@@ -446,7 +446,7 @@ fn a_lotus_on_the_ground_is_taken_from_275_units() {
     s.hero(rad)
         .item(HEALING)
         .drop_item(HEALING, Target::Pos(spot));
-    s.wait_until(secs(1.0), "lotus dropped", |s| {
+    s.wait_until(1.s(), "lotus dropped", |s| {
         s.loot_id(rad, HEALING).is_some()
     });
     let loot_id = s.loot_id(rad, HEALING).unwrap();
@@ -454,7 +454,7 @@ fn a_lotus_on_the_ground_is_taken_from_275_units() {
     const { assert!(LOTUS_TAKE_RANGE > rules::TAKE_ITEM_RANGE) };
     let away = pt(spot.x.to_int() - 260, spot.y.to_int());
     s.hero(rad).at(away).stop().take(Target::Unit(loot_id));
-    s.wait_until(secs(1.0), "lotus taken from 260u", |s| {
+    s.wait_until(1.s(), "lotus taken from 260u", |s| {
         !lotuses_of(s, rad).is_empty()
     });
     assert_eq!(lotuses_of(&s, rad), [(HEALING, 1)]);
@@ -543,7 +543,7 @@ fn a_cheese_a_cheat_hands_out_combines_with_the_lotuses_a_hero_holds() {
         .item(GREATER)
         .item(GREATER)
         .item(ItemId::CHEESE);
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert_eq!(held_items(&s, rad), [(ItemId::ROYALE_WITH_CHEESE, 1)]);
 }
 
@@ -559,7 +559,7 @@ fn cheese_is_eaten_for_2500_health_and_1500_mana_on_a_wait_of_its_own() {
     let (max_hp, max_mana, hp0) = (s.view(rad).max_hp, s.view(rad).max_mana, s.view(rad).hp);
     s.hero(rad)
         .use_item(ItemId::CHEESE)
-        .until_cast_within(secs(1.0));
+        .until_cast_within(1.s());
     assert!((s.view(rad).hp - (hp0 + 2500).min(max_hp)).abs() <= 5);
     assert!((s.view(rad).mana - 1500.min(max_mana)).abs() <= 5);
     assert_eq!(s.view(rad).item(ItemId::CHEESE).charges, Some(1));
@@ -567,7 +567,7 @@ fn cheese_is_eaten_for_2500_health_and_1500_mana_on_a_wait_of_its_own() {
         .try_use_item(ItemId::CHEESE)
         .expect_rejected(RejectReason::OnCooldown);
     s.hero(rad).try_use_item(HEALING).expect_accepted();
-    s.advance(secs(40.5));
+    s.advance(40.5.s());
     s.hero(rad).try_use_item(ItemId::CHEESE).expect_accepted();
 }
 
@@ -581,7 +581,7 @@ fn royale_with_cheese_is_eaten_for_3000_health_and_2000_mana() {
     let (max_hp, max_mana, hp0) = (s.view(rad).max_hp, s.view(rad).max_mana, s.view(rad).hp);
     s.hero(rad)
         .use_item(ItemId::ROYALE_WITH_CHEESE)
-        .until_cast_within(secs(1.0));
+        .until_cast_within(1.s());
     assert!((s.view(rad).hp - (hp0 + 3000).min(max_hp)).abs() <= 5);
     assert!((s.view(rad).mana - 2000.min(max_mana)).abs() <= 5);
     assert!(!s.view(rad).has_item(ItemId::ROYALE_WITH_CHEESE));
@@ -612,10 +612,10 @@ fn a_lotus_locked_against_combining_takes_no_part_in_a_build_until_it_is_unlocke
         .item(HEALING)
         .set_combine_lock(HEALING, true)
         .item(HEALING);
-    s.advance(ms(150));
+    s.advance(150.ms());
     assert!(!s.view(rad).has_item(GREAT));
     s.hero(rad).set_combine_lock(HEALING, false);
-    s.advance(ms(150));
+    s.advance(150.ms());
     assert_eq!(held_items(&s, rad), [(GREAT, 1)]);
 }
 
@@ -629,10 +629,10 @@ fn a_cheese_or_greater_lotuses_locked_against_combining_keep_royale_from_being_b
             .item(ItemId::CHEESE)
             .set_combine_lock(lock_item, true)
             .item(GREATER);
-        s.advance(ms(150));
+        s.advance(150.ms());
         assert!(!s.view(rad).has_item(ItemId::ROYALE_WITH_CHEESE));
         s.hero(rad).set_combine_lock(lock_item, false);
-        s.advance(ms(150));
+        s.advance(150.ms());
         assert_eq!(held_items(&s, rad), [(ItemId::ROYALE_WITH_CHEESE, 1)]);
     }
 }
@@ -660,7 +660,7 @@ fn team_replay_counts_a_scheduled_lotus_growth_while_the_pool_stays_in_fog() {
     assert_eq!(pool_facts(s.view_of(axe)).0, 0);
     s.hero(axe).at(ARENA_WEST);
     s.set_game_time(179);
-    s.advance(secs(1.1));
+    s.advance(1.1.s());
     assert_eq!(pool_facts(s.view_of(axe)).0, 1);
     s.assert_replay_view_matches_at_current(Team::Radiant, pool_facts);
 }

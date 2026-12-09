@@ -10,8 +10,8 @@ use bota_proto::{
     ItemId, ItemSlot, Order, RejectReason, StatusFlags, Target, Team, Vec2,
 };
 use bota_testkit::{
-    ARENA_EAST, ARENA_WEST, Seat, TestServer, arena_east, arena_offset, dist, facing_gap_deg, ms,
-    offset, secs,
+    ARENA_EAST, ARENA_WEST, DurationExt, Seat, TestServer, arena_east, arena_offset, dist,
+    facing_gap_deg, offset,
 };
 
 fn target_at_relative_angle(pos: Vec2, facing: Angle, degrees: i32, radius: f64) -> Vec2 {
@@ -82,7 +82,7 @@ fn casting_mana_gates_learning_points_and_raze_shared_leveling() {
         s.hero(sf)
             .try_cast(AbilityId::RAZE_NEAR)
             .expect_rejected(RejectReason::NotEnoughMana);
-        s.advance(ms(200));
+        s.advance(200.ms());
     })
     .casts()
     .assert_none();
@@ -115,9 +115,9 @@ fn out_of_reach_cast_walks_in_without_swinging_overrides_order_and_aborts_on_can
     let mp0 = s.view(sven).mana;
     s.measure(sven, |s| {
         s.hero(sven).cast_on(AbilityId::STORM_BOLT, foe);
-        s.advance(ms(60));
+        s.advance(60.ms());
         s.hero(sven).stop();
-        s.advance(ms(500));
+        s.advance(500.ms());
     })
     .casts()
     .ability(AbilityId::STORM_BOLT)
@@ -128,9 +128,9 @@ fn out_of_reach_cast_walks_in_without_swinging_overrides_order_and_aborts_on_can
     s.hero(foe).at(arena_east(1100));
     s.measure(sven, |s| {
         s.hero(sven).cast_on(AbilityId::STORM_BOLT, foe);
-        s.advance(ms(200));
+        s.advance(200.ms());
         s.hero(foe).suicide();
-        s.advance(secs(1.0));
+        s.advance(1.s());
     })
     .casts()
     .ability(AbilityId::STORM_BOLT)
@@ -150,12 +150,12 @@ fn instant_zero_point_cast_fires_mid_swing_and_dismember_channel_lifecycle() {
 
     // 1. Zero-cast-point Rot toggles immediately mid-attack-windup.
     s.hero(pudge).attack(foe);
-    s.wait_until(secs(0.5), "Pudge enters attack windup", |s| {
+    s.wait_until(0.5.s(), "Pudge enters attack windup", |s| {
         s.view(pudge).action_phase.is_some()
     });
     let t0 = s.game_time();
     s.hero(pudge).cast(AbilityId::ROT).until_cast();
-    assert!(s.game_time() - t0 <= ms(100));
+    assert!(s.game_time() - t0 <= 100.ms());
     s.hero(pudge).cast(AbilityId::ROT).until_cast();
 
     // 2. Dismember channels on enemy hero for ~3.0s and releases cleanly.
@@ -167,10 +167,10 @@ fn instant_zero_point_cast_fires_mid_swing_and_dismember_channel_lifecycle() {
     let ch_start = s.game_time();
     assert!(s.view(pudge).channel.is_some());
     s.expect_status(foe, StatusFlags::STUNNED);
-    s.wait_for_channel_end(pudge, secs(4.5));
+    s.wait_for_channel_end(pudge, 4.5.s());
     let ch_dur = s.game_time() - ch_start;
     assert!(
-        (secs(2.7)..=secs(3.3)).contains(&ch_dur),
+        (2.7.s()..=3.3.s()).contains(&ch_dur),
         "Dismember hero channel must last ~3.0s, got {ch_dur:?}"
     );
     s.expect_no_status(foe, StatusFlags::STUNNED);
@@ -182,13 +182,13 @@ fn instant_zero_point_cast_fires_mid_swing_and_dismember_channel_lifecycle() {
         .cast_on(AbilityId::DISMEMBER, foe)
         .until_cast();
     assert!(s.view(pudge).channel.is_some());
-    s.hero(foe).stun(pudge, secs(1.0));
-    s.wait_until(secs(0.5), "stun interrupts Dismember", |s| {
+    s.hero(foe).stun(pudge, 1.s());
+    s.wait_until(0.5.s(), "stun interrupts Dismember", |s| {
         s.view(pudge).channel.is_none() && !s.view(foe).has_status(StatusFlags::STUNNED)
     });
 
     // 4. Target displaced out of break range breaks Dismember channel.
-    s.wait_for_status_end(pudge, StatusFlags::STUNNED, secs(1.5));
+    s.wait_for_status_end(pudge, StatusFlags::STUNNED, 1.5.s());
     s.hero(pudge).refresh_hero(true, true);
     s.hero(foe).set_pools(100, 100);
     s.hero(pudge)
@@ -196,7 +196,7 @@ fn instant_zero_point_cast_fires_mid_swing_and_dismember_channel_lifecycle() {
         .until_cast();
     assert!(s.view(pudge).channel.is_some());
     s.hero(foe).at(arena_east(1500));
-    s.wait_for_channel_end(pudge, secs(0.5));
+    s.wait_for_channel_end(pudge, 0.5.s());
 }
 
 #[test]
@@ -213,12 +213,12 @@ fn soulbind_skips_invulnerable_partner() {
     .build();
 
     s.hero(gs).cast_on(AbilityId::SOULBIND, e1).until_cast();
-    s.wait_for_effect(e1, EffectId::SOULBIND, secs(0.5));
-    s.wait_for_effect(e2, EffectId::SOULBIND, secs(0.5));
+    s.wait_for_effect(e1, EffectId::SOULBIND, 0.5.s());
+    s.wait_for_effect(e2, EffectId::SOULBIND, 0.5.s());
     s.hero(e2).use_item_on(ItemId::CYCLONE, e2).until_cast();
     let log = s.measure(gs, |s| {
         s.hero(gs).use_item_on(ItemId::DAGON, e1).until_hit();
-        s.advance(ms(150));
+        s.advance(150.ms());
     });
     log.damaged(e1).by_item(ItemId::DAGON).assert_any();
     log.damaged(e2).by_item(ItemId::DAGON).assert_none();
@@ -241,7 +241,7 @@ fn unit_vector_cast_reflects_from_echo_shell() {
         s.hero(muerta)
             .cast_vector(AbilityId::DEAD_SHOT, target, arena_offset(350, 200))
             .until_hit();
-        s.wait_for_damage_on(muerta, muerta, secs(1.5));
+        s.wait_for_damage_on(muerta, muerta, 1.5.s());
     });
     log.damaged(muerta)
         .by_ability(AbilityId::DEAD_SHOT)
@@ -293,9 +293,9 @@ fn blink_cast_start_matches_dota_742a_turn_curves_and_continues_turning_after_bl
     for &(hero, samples) in cases {
         for &(deg, expected_ticks) in samples {
             let got = measure_blink_delay(hero, deg);
-            let want = secs(f64::from(expected_ticks) / 30.0);
+            let want = (f64::from(expected_ticks) / 30.0).s();
             assert!(
-                got.abs_diff(want) <= ms(20),
+                got.abs_diff(want) <= 20.ms(),
                 "{hero:?} blink at {deg} deg: got {got:?}, expected ~{want:?} (tick {expected_ticks})"
             );
         }
@@ -317,7 +317,7 @@ fn blink_cast_start_matches_dota_742a_turn_curves_and_continues_turning_after_bl
         gap_deg(&s) > 15.0,
         "180-deg blink fires while still turning"
     );
-    s.advance(ms(350));
+    s.advance(350.ms());
     assert!(gap_deg(&s) < 5.0, "hero finishes turning after teleporting");
 }
 
@@ -340,18 +340,18 @@ fn tp_scroll_and_meat_hook_follow_dota_742a_cast_start_turn_rules() {
         let aim = target_at_relative_angle(pos0, facing0, deg, 800.0);
         let t0 = s.game_time();
         s.hero(pudge).cast_on(AbilityId::MEAT_HOOK, aim);
-        s.wait_until(secs(1.0), "Meat Hook cast point opens", |s| {
+        s.wait_until(1.s(), "Meat Hook cast point opens", |s| {
             s.view(pudge).cast.is_some()
         });
-        let (got, want) = (s.game_time() - t0, secs(f64::from(expected_ticks) / 30.0));
+        let (got, want) = (s.game_time() - t0, (f64::from(expected_ticks) / 30.0).s());
         assert!(
-            got.abs_diff(want) <= ms(20),
+            got.abs_diff(want) <= 20.ms(),
             "Meat Hook at {deg} deg: got {got:?}, expected ~{want:?}"
         );
         if deg == 180 {
             assert!(facing_gap_deg(pos0, s.view(pudge).facing, aim) > 20.0);
             s.wait_until(
-                secs(0.5),
+                0.5.s(),
                 "Pudge finishes 180-deg turn during cast point",
                 |s| facing_gap_deg(pos0, s.view(pudge).facing, aim) < 1.0,
             );
@@ -375,12 +375,12 @@ fn tp_scroll_and_meat_hook_follow_dota_742a_cast_start_turn_rules() {
             slot: ItemSlot::TOWN_PORTAL,
             target: Target::None,
         });
-        s.wait_until(secs(1.0), "TP channel starts", |s| {
+        s.wait_until(1.s(), "TP channel starts", |s| {
             !s.view(jug).item_ready(ItemId::TOWN_PORTAL_SCROLL)
         });
-        let (got, want) = (s.game_time() - t0, secs(f64::from(expected_ticks) / 30.0));
+        let (got, want) = (s.game_time() - t0, (f64::from(expected_ticks) / 30.0).s());
         assert!(
-            got.abs_diff(want) <= ms(40),
+            got.abs_diff(want) <= 40.ms(),
             "Juggernaut TP at {deg} deg: got {got:?}, expected ~{want:?}"
         );
     }
@@ -407,7 +407,7 @@ fn manta_phase_banish_sets_out_of_game_and_hides_from_enemies() {
             .is_none(),
         "Manta phase hides hero from enemy"
     );
-    s.wait_for_status_end(sf, StatusFlags::OUT_OF_GAME, secs(0.5));
+    s.wait_for_status_end(sf, StatusFlags::OUT_OF_GAME, 0.5.s());
 }
 
 #[test]
@@ -425,7 +425,7 @@ fn tricks_of_the_trade_sets_out_of_game_and_completes_channel() {
         .until_cast();
     s.expect_status(riki, StatusFlags::OUT_OF_GAME);
     assert!(s.view(riki).channel.is_some());
-    s.wait_for_status_end(riki, StatusFlags::OUT_OF_GAME, secs(3.5));
+    s.wait_for_status_end(riki, StatusFlags::OUT_OF_GAME, 3.5.s());
     assert!(s.view(foe).hp < s.view(foe).max_hp);
 }
 
@@ -450,14 +450,14 @@ fn cyclone_projects_forced_height_and_is_dispelled_by_enemy_nullifier() {
     assert!(forced.phase == ForcedPhase::Airborne && forced.height > Fixed::ZERO);
     s.measure(rad, |s| {
         s.hero(rad).use_item_on(ItemId::DAGON, dire);
-        s.advance(ms(150));
+        s.advance(150.ms());
     })
     .damaged(dire)
     .by_item(ItemId::DAGON)
     .assert_none();
 
     // 2. In-flight Nullifier dispels Cyclone early.
-    s.wait_forced_move_end_within(dire, secs(3.0));
+    s.wait_forced_move_end_within(dire, 3.s());
     s.hero(dire).refresh_hero(true, true);
     s.hero(rad)
         .stop()
@@ -466,7 +466,7 @@ fn cyclone_projects_forced_height_and_is_dispelled_by_enemy_nullifier() {
         .until_launched();
     s.hero(dire).use_item_on(ItemId::CYCLONE, dire).until_cast();
     assert!(s.view(dire).is_forced_moving());
-    s.wait_forced_move_end_within(dire, secs(1.5));
+    s.wait_forced_move_end_within(dire, 1.5.s());
     s.expect_no_status(dire, StatusFlags::INVULNERABLE);
 }
 
@@ -482,17 +482,17 @@ fn slark_pounce_leash_clamps_walk_and_breaks_on_cross_map_displacement() {
     .build();
 
     s.hero(slark).cast(AbilityId::POUNCE);
-    s.wait_for_effect(foe, EffectId::POUNCE_LEASH, secs(1.5));
+    s.wait_for_effect(foe, EffectId::POUNCE_LEASH, 1.5.s());
     let anchor = s.view(foe).pos;
     s.hero(foe).move_to(offset(anchor, 1500, 0));
-    s.advance(secs(1.5));
+    s.advance(1.5.s());
     s.expect_near(foe, anchor, 410);
     s.expect_effect(foe, EffectId::POUNCE_LEASH);
 
     // Cross-map displacement breaks Pounce leash without rubber-banding.
     let far = Vec2::from_ints(2200, 2200);
     s.hero(foe).at(far);
-    s.advance(ms(100));
+    s.advance(100.ms());
     s.expect_no_effect(foe, EffectId::POUNCE_LEASH);
     s.expect_near(foe, far, 60);
 }
@@ -518,28 +518,28 @@ fn stun_and_meat_hook_interrupt_pounce_and_crystal_clone_leaps() {
     s.hero(slark)
         .face_toward(arena_east(500))
         .cast(AbilityId::POUNCE);
-    s.wait_until(secs(0.5), "Slark airborne in Pounce", |s| {
+    s.wait_until(0.5.s(), "Slark airborne in Pounce", |s| {
         s.view(slark)
             .forced
             .is_some_and(|f| f.ability == AbilityId::POUNCE && f.phase == ForcedPhase::Airborne)
     });
     let pos_at_stun = s.view(slark).pos;
-    s.hero(pudge).stun(slark, secs(1.0));
-    s.advance(ms(200));
+    s.hero(pudge).stun(slark, 1.s());
+    s.advance(200.ms());
     assert!(!s.view(slark).is_forced_moving(), "stun interrupts Pounce");
     s.expect_near(slark, pos_at_stun, 30);
 
     // CM Crystal Clone hop interrupted by stun.
     s.hero(cm)
         .cast_on(AbilityId::CRYSTAL_CLONE, arena_offset(400, 400));
-    s.wait_until(secs(0.5), "CM airborne in Crystal Clone", |s| {
+    s.wait_until(0.5.s(), "CM airborne in Crystal Clone", |s| {
         s.view(cm).forced.is_some_and(|f| {
             f.ability == AbilityId::CRYSTAL_CLONE && f.phase == ForcedPhase::Airborne
         })
     });
     let cm_at_stun = s.view(cm).pos;
-    s.hero(pudge).stun(cm, secs(1.0));
-    s.advance(ms(200));
+    s.hero(pudge).stun(cm, 1.s());
+    s.advance(200.ms());
     assert!(
         !s.view(cm).is_forced_moving(),
         "stun interrupts Crystal Clone"
@@ -547,7 +547,7 @@ fn stun_and_meat_hook_interrupt_pounce_and_crystal_clone_leaps() {
     s.expect_near(cm, cm_at_stun, 60);
 
     // Meat Hook interrupts Slark Pounce and pulls Slark east toward Pudge.
-    s.wait_for_status_end(slark, StatusFlags::STUNNED, secs(1.5));
+    s.wait_for_status_end(slark, StatusFlags::STUNNED, 1.5.s());
     s.hero(slark)
         .refresh_hero(true, true)
         .at(ARENA_WEST)
@@ -556,9 +556,9 @@ fn stun_and_meat_hook_interrupt_pounce_and_crystal_clone_leaps() {
         .at(arena_east(300))
         .face_toward(slark)
         .cast_on(AbilityId::MEAT_HOOK, ARENA_WEST);
-    s.advance(ms(250));
+    s.advance(250.ms());
     s.hero(slark).cast(AbilityId::POUNCE);
-    s.wait_until(secs(1.5), "Meat Hook pulls Slark east toward Pudge", |s| {
+    s.wait_until(1.5.s(), "Meat Hook pulls Slark east toward Pudge", |s| {
         s.view(slark).pos.x > ARENA_WEST.x + Fixed::from_int(100)
     });
 }
@@ -586,7 +586,7 @@ fn force_staff_preserves_channel_while_item_channel_and_silence_end_fiends_grip(
     s.hero(ally)
         .use_item_on(ItemId::FORCE_STAFF, bane)
         .until_cast();
-    s.advance(ms(500));
+    s.advance(500.ms());
     assert!(s.view(bane).channel.is_some());
     assert!(dist(s.view(bane).pos, pos0) > 100.0);
 
@@ -604,8 +604,8 @@ fn force_staff_preserves_channel_while_item_channel_and_silence_end_fiends_grip(
     s.hero(bane)
         .cast_on(AbilityId::FIENDS_GRIP, foe)
         .until_cast();
-    s.hero(foe).control(bane, ControlKind::Silence, secs(2.0));
-    s.wait_for_channel_end(bane, secs(0.5));
+    s.hero(foe).control(bane, ControlKind::Silence, 2.s());
+    s.wait_for_channel_end(bane, 0.5.s());
 }
 
 #[test]
@@ -621,8 +621,8 @@ fn silence_during_relocate_delay_blocks_teleport_completion() {
     s.hero(io)
         .cast_on(AbilityId::WISP_RELOCATE, offset(origin, 1500, 0))
         .until_cast();
-    s.hero(enemy).control(io, ControlKind::Silence, secs(5.0));
-    s.advance(secs(4.2));
+    s.hero(enemy).control(io, ControlKind::Silence, 5.s());
+    s.advance(4.2.s());
     s.expect_near(io, origin, 20);
 }
 
@@ -642,13 +642,13 @@ fn astral_banish_preserves_gem_true_sight_and_radiance_aura() {
     .with_fog()
     .build();
 
-    s.wait_for_status(invis_foe, StatusFlags::INVISIBLE, secs(4.5));
+    s.wait_for_status(invis_foe, StatusFlags::INVISIBLE, 4.5.s());
     s.measure(od, |s| {
         s.hero(od)
             .cast_on(AbilityId::ASTRAL_IMPRISONMENT, od)
             .until_cast();
         s.expect_status(od, StatusFlags::OUT_OF_GAME);
-        s.advance(secs(1.2));
+        s.advance(1.2.s());
     })
     .damaged(invis_foe)
     .by_item("item_radiance")
@@ -682,7 +682,7 @@ fn kez_grappling_claw_tree_pull_aborts_if_tree_felled() {
                 .use_item_on(ItemId::QUELLING_BLADE, tree_pos)
                 .until_cast();
         }
-        s.advance(secs(0.6));
+        s.advance(0.6.s());
         let moved = dist(s.view(kez).pos, start);
         if fell_tree {
             assert!(moved < 80.0, "felled tree prevents pull (moved={moved:.1})");
@@ -712,13 +712,13 @@ fn kez_grappling_claw_unit_pull_cancels_on_banish_and_supernova_lands_safely() {
     s.hero(kez)
         .face_toward(foe)
         .cast_on(AbilityId::GRAPPLING_CLAW, foe);
-    s.wait_forced_move_within(kez, secs(0.5));
+    s.wait_forced_move_within(kez, 0.5.s());
     // Target pops Manta -> banish cancels Kez's unit pull immediately.
     s.hero(foe).use_item(ItemId::MANTA);
-    s.wait_forced_move_end_within(kez, secs(0.5));
+    s.wait_forced_move_end_within(kez, 0.5.s());
 
     // Allied Scepter Supernova on mid-pull Kez clears grapple and lands Kez on walkable ground.
-    s.wait_for_status_end(foe, StatusFlags::OUT_OF_GAME, secs(0.5));
+    s.wait_for_status_end(foe, StatusFlags::OUT_OF_GAME, 0.5.s());
     for ill in s.illusions_of(foe) {
         s.hero(foe).destroy(ill);
     }
@@ -727,16 +727,16 @@ fn kez_grappling_claw_unit_pull_cancels_on_banish_and_supernova_lands_safely() {
         .at(ARENA_WEST)
         .face_toward(foe)
         .cast_on(AbilityId::GRAPPLING_CLAW, foe);
-    s.wait_forced_move_within(kez, secs(0.5));
+    s.wait_forced_move_within(kez, 0.5.s());
     s.hero(phoenix)
         .cast_on(AbilityId::SUPERNOVA, kez)
         .until_cast();
     s.expect_status(kez, StatusFlags::OUT_OF_GAME);
-    s.wait_for_status_end(kez, StatusFlags::OUT_OF_GAME, secs(8.0));
+    s.wait_for_status_end(kez, StatusFlags::OUT_OF_GAME, 8.s());
     let landed = s.view(kez).pos;
     s.expect_near(kez, ARENA_WEST, 400);
     s.hero(kez).move_to(ARENA_WEST);
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert!(
         dist(s.view(kez).pos, landed) > 100.0,
         "Kez must land on walkable ground and move freely after Supernova"
@@ -762,7 +762,7 @@ fn lotus_reflected_finger_triggers_caster_linkens_sphere() {
         .until_cast();
     let lion_hp0 = s.view(lion).hp;
     s.hero(lion).cast_on(AbilityId::FINGER_OF_DEATH, sven);
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert!(
         s.view(lion).hp >= lion_hp0,
         "Lotus-reflected Finger blocked by Lion's Linken's Sphere"
@@ -795,7 +795,7 @@ fn banish_ignores_status_resistance_and_keeps_full_duration() {
         .unwrap();
     // Full 4.0s (with 70% SR bug it would shrink to ~1.2s).
     assert!(
-        astral_left >= secs(3.65),
+        astral_left >= 3.65.s(),
         "Banish must ignore 70% SR (got {astral_left:?} left)"
     );
 }
@@ -829,16 +829,14 @@ fn stun_interrupting_cast_point_preserves_queued_burrowstrike() {
         .queued()],
     );
     assert_eq!(s.view(sk).queue.len(), 1);
-    s.hero(sk).stun_self(secs(1.0));
-    s.advance(ms(150));
+    s.hero(sk).stun_self(1.s());
+    s.advance(150.ms());
     s.expect_status(sk, StatusFlags::STUNNED);
     s.expect_no_status(sk, StatusFlags::CASTING);
     assert_eq!(s.view(sk).queue.len(), 1, "Burrowstrike stays queued");
-    s.wait_until(
-        secs(4.5),
-        "queued Burrowstrike casts after stun ends",
-        |s| !s.view(sk).ability_ready(AbilityId::BURROWSTRIKE),
-    );
+    s.wait_until(4.5.s(), "queued Burrowstrike casts after stun ends", |s| {
+        !s.view(sk).ability_ready(AbilityId::BURROWSTRIKE)
+    });
 }
 
 #[test]
@@ -858,7 +856,7 @@ fn equal_distance_target_ties_vary_by_match_seed_not_slot_index() {
         .master_key([seed; 32])
         .build();
         for seat in [axe, sven, lion] {
-            s.hero(seat).root_self(secs(10.0)).disarm_self(secs(10.0));
+            s.hero(seat).root_self(10.s()).disarm_self(10.s());
         }
         s.hero(luna).at(offset(axe_pos, -220, 0));
         s.hero(axe).at(axe_pos);
@@ -887,7 +885,7 @@ fn equal_distance_target_ties_vary_by_match_seed_not_slot_index() {
                     _ => None,
                 })
         };
-        s.wait_until(secs(2.0), "first Moon Glaive bounce", |s| {
+        s.wait_until(2.s(), "first Moon Glaive bounce", |s| {
             find_first(s).is_some()
         });
         if find_first(&s) == Some(sven_id) {
@@ -919,11 +917,11 @@ fn silence_interrupts_channeled_hero_ability() {
     s.hero(enigma)
         .cast_on(AbilityId::BLACK_HOLE, arena_east(150))
         .until_cast();
-    s.wait_for_status(enigma, StatusFlags::CHANNELLING, secs(1.0));
+    s.wait_for_status(enigma, StatusFlags::CHANNELLING, 1.s());
     s.hero(silencer)
         .cast(AbilityId::GLOBAL_SILENCE)
         .until_effect(enigma, EffectId::GLOBAL_SILENCE);
-    s.wait_for_channel_end(enigma, secs(0.5));
+    s.wait_for_channel_end(enigma, 0.5.s());
 }
 
 #[test]
@@ -944,16 +942,16 @@ fn stationary_unit_targeted_channel_keeps_turning_toward_target() {
     s.hero(bat)
         .cast_on(AbilityId::STICKY_NAPALM, pugna_pos)
         .until_cast();
-    s.advance(secs(0.5));
+    s.advance(0.5.s());
     s.hero(pugna)
         .face_toward(arena_east(-400))
         .cast_on(AbilityId::LIFE_DRAIN, bat)
         .until_cast();
-    s.wait_for_status(pugna, StatusFlags::CHANNELLING, secs(1.5));
+    s.wait_for_status(pugna, StatusFlags::CHANNELLING, 1.5.s());
 
     s.hero(bat).move_to(arena_offset(0, 400));
     let facing_at_start = s.view(pugna).facing;
-    s.advance(secs(1.0));
+    s.advance(1.s());
     let facing_later = s.view(pugna).facing;
     let gap = facing_gap(
         facing_later,
@@ -977,7 +975,7 @@ fn unit_targeted_channel_finishes_turning_toward_target() {
     ])
     .build();
     s.hero(bane).move_to(offset(MID_OPEN, 200, 0));
-    s.advance(ms(350));
+    s.advance(350.ms());
     s.hero(bane).stop();
 
     let west = facing_towards(s.view(bane).pos, s.view(axe).pos);
@@ -985,7 +983,7 @@ fn unit_targeted_channel_finishes_turning_toward_target() {
     s.hero(bane)
         .cast_on(AbilityId::FIENDS_GRIP, axe)
         .until_effect(axe, EffectId::BANE_FIENDS_GRIP);
-    s.advance(secs(1.5));
+    s.advance(1.5.s());
     s.expect_effect(axe, EffectId::BANE_FIENDS_GRIP);
     assert!(
         facing_gap(s.view(bane).facing, west) < 1_000,
@@ -994,7 +992,7 @@ fn unit_targeted_channel_finishes_turning_toward_target() {
 
     let north_pos = offset(s.view(bane).pos, 0, 250);
     s.hero(axe).at(north_pos);
-    s.advance(ms(700));
+    s.advance(700.ms());
     s.expect_effect(axe, EffectId::BANE_FIENDS_GRIP);
     let north = facing_towards(s.view(bane).pos, s.view(axe).pos);
     assert!(

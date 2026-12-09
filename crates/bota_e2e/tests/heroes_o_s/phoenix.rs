@@ -6,7 +6,7 @@ use bota_proto::{
     AbilityId as Ab, EffectId as Ef, Fixed, HeroId, Inflictor, ItemId, StatusFlags, UnitKind,
 };
 use bota_testkit::{
-    ARENA_WEST, Seat, SeatHandle, TestServer, arena_east, assert_fixed_near, ms, secs,
+    ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, assert_fixed_near,
 };
 
 use super::{arena, fx, passive_arena};
@@ -20,7 +20,7 @@ fn pudge(dx: i32) -> Seat {
 }
 
 fn wait_ab(s: &mut TestServer, hero: SeatHandle, ab: Ab) {
-    s.wait_until(secs(1.0), "sub-ability available", |s| {
+    s.wait_until(1.s(), "sub-ability available", |s| {
         s.view(hero).try_ability(ab).is_some()
     });
 }
@@ -51,7 +51,7 @@ fn phoenix_spawn_stats_slots_and_dying_light_innate() {
 
     // Dying Light burns nearby enemy based on Phoenix's missing HP, and stops under Break.
     s.hero(phoenix).set_pools(45, 100);
-    s.wait_for_damage_on(phoenix, foe, secs(2.0));
+    s.wait_for_damage_on(phoenix, foe, 2.s());
     s.apply_pure_break(phoenix);
     s.wait_effect_end(foe, Ef::DYING_LIGHT_DEBUFF);
 }
@@ -66,13 +66,13 @@ fn phoenix_icarus_dive_arc_stop_preserves_cooldown_burns_and_bkb_blocks_slow() {
     s.hero(phoenix)
         .cast_on(Ab::ICARUS_DIVE, arena_east(400))
         .until_cast();
-    s.advance(ms(500));
+    s.advance(500.ms());
     assert!(s.view(phoenix).hp < hp0);
     wait_ab(&mut s, phoenix, Ab::ICARUS_DIVE_STOP);
     s.hero(phoenix).cast(Ab::ICARUS_DIVE_STOP).until_cast();
     assert_ne!(s.view(phoenix).pos, start);
     s.expect_cooldown(phoenix, Ab::ICARUS_DIVE);
-    s.wait_until(secs(2.0), "Icarus Dive burn damages foe", |s| {
+    s.wait_until(2.s(), "Icarus Dive burn damages foe", |s| {
         s.view(foe).hp < foe_hp0
     });
 
@@ -83,7 +83,7 @@ fn phoenix_icarus_dive_arc_stop_preserves_cooldown_burns_and_bkb_blocks_slow() {
     s.hero(phoenix)
         .cast_on(Ab::ICARUS_DIVE, arena_east(400))
         .until_cast();
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert_eq!(s.view(foe).move_speed, bkb_ms);
 }
 
@@ -103,7 +103,7 @@ fn phoenix_fire_spirits_five_charges_launch_attack_slow_and_cooldown() {
         .cast_on(Ab::LAUNCH_FIRE_SPIRIT, arena_east(600))
         .until_effect(foe, Ef::FIRE_SPIRIT_BURN);
     assert_eq!(s.view(foe).attack_speed, 20);
-    s.wait_until(secs(2.0), "Fire Spirit DoT damages enemy", |s| {
+    s.wait_until(2.s(), "Fire Spirit DoT damages enemy", |s| {
         s.view(foe).hp < foe_hp0
     });
 
@@ -134,7 +134,7 @@ fn phoenix_sun_ray_ramping_damage_heal_toggle_move_and_stop() {
         .until_cast();
     wait_ab(&mut s, phoenix, Ab::SUN_RAY_STOP);
     s.hero(phoenix).cast(Ab::SUN_RAY_TOGGLE_MOVE).until_cast();
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert!(
         s.view(phoenix).pos != start_pos
             && s.view(phoenix).hp < self_hp0
@@ -169,7 +169,7 @@ fn phoenix_supernova_rebirth_bkb_piercing_stun_and_dying_light() {
     s.expect_status(phoenix, StatusFlags::OUT_OF_GAME);
 
     // Dying Light ticks while Phoenix is inside Supernova using missing HP at entry.
-    s.wait_until(secs(1.5), "Dying Light damages foe during Supernova", |s| {
+    s.wait_until(1.5.s(), "Dying Light damages foe during Supernova", |s| {
         s.events_for(phoenix)
             .since(m)
             .damaged(foe)
@@ -239,7 +239,7 @@ fn phoenix_scepter_shard_talents_passenger_refresh_and_reset() {
         ),
         (1, 1)
     );
-    s.hero(ally).stun_self(secs(4.0));
+    s.hero(ally).stun_self(4.s());
     s.hero(phoenix).cast(Ab::FIRE_SPIRITS).until_cast();
 
     // Scepter Supernova on ally: strong-dispels stun, banishes both, 60-pip Sun, Shard Sun Ray.
@@ -290,9 +290,7 @@ fn phoenix_supernova_forces_temporary_daytime_during_night() {
     .build();
     assert!(s.is_night());
     let _ = s.hero(phx).cast(Ab::SUPERNOVA);
-    s.wait_until(secs(1.0), "Supernova forces temporary Day", |s| {
-        !s.is_night()
-    });
+    s.wait_until(1.s(), "Supernova forces temporary Day", |s| !s.is_night());
 }
 
 #[test]
@@ -310,7 +308,7 @@ fn phoenix_fire_spirits_and_viper_nethertoxin_publish_linear_projectiles() {
         .cast_on(Ab::LAUNCH_FIRE_SPIRIT, arena_east(950));
     let _ = s.hero(viper).cast_on(Ab::NETHERTOXIN, ARENA_WEST);
     let (saw_spirit, saw_toxin) = (Cell::new(false), Cell::new(false));
-    s.wait_until(secs(2.0), "both linear projectiles published", |s| {
+    s.wait_until(2.s(), "both linear projectiles published", |s| {
         for p in &s.view_of(phoenix).projectiles {
             if !p.homing && p.inflictor == Some(Inflictor::Ability(Ab::LAUNCH_FIRE_SPIRIT)) {
                 saw_spirit.set(true);
@@ -331,11 +329,8 @@ fn phoenix_scepter_supernova_ally_cast_range_is_450() {
             Seat::rad(HeroId::AXE).east(dist),
             Seat::dire(HeroId::SVEN).east(3000),
         ]);
-        let _ = s
-            .hero(phoenix)
-            .root_self(secs(5.0))
-            .cast_on(Ab::SUPERNOVA, axe);
-        s.advance(ms(70));
+        let _ = s.hero(phoenix).root_self(5.s()).cast_on(Ab::SUPERNOVA, axe);
+        s.advance(70.ms());
         s.view_of(phoenix)
             .units()
             .any(|u| u.has_effect(Ef::PHOENIX_SUN))
@@ -352,9 +347,9 @@ fn phoenix_sun_ray_sets_disarmed_phased_and_zero_ms() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(phx).cast_on(Ab::SUN_RAY, arena_east(500));
-    s.advance(secs(0.5));
+    s.advance(0.5.s());
 
     s.observe(phx).disarmed.assert_true();
     s.observe(phx).phased.assert_true();
@@ -370,9 +365,9 @@ fn phoenix_supernova_status_flags_not_debuff_immune_or_ethereal() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(phx).cast(Ab::SUPERNOVA);
-    s.advance(secs(0.5));
+    s.advance(0.5.s());
 
     s.observe(phx).invulnerable.assert_true();
     s.observe(phx).invisible.assert_true();

@@ -7,12 +7,12 @@ use bota_proto::{
     ModifierSpec, Order, RejectReason, RuneKind, SlotId, StatusFlags, Target, Team, UnitKind, Vec2,
 };
 use bota_testkit::{
-    ARENA_EAST, ARENA_WEST, Seat, SeatHandle, TestServer, UnitHandle, arena_east, item, ms, offset,
-    secs,
+    ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, UnitHandle, arena_east,
+    item, offset,
 };
 
 fn wait_courier_has(s: &mut TestServer, cour: UnitHandle, it: ItemId) {
-    s.wait_until(secs(2.0), "courier holds item", |srv| {
+    s.wait_until(2.s(), "courier holds item", |srv| {
         srv.unit_view(cour).has_item(it)
     });
 }
@@ -56,7 +56,7 @@ fn courier_spawn_fetch_deliver_handoff_400_retrieve_transfer_and_return_home() {
     assert_eq!(s.player(hero).stash_slot(0).unwrap().charges, Some(2));
     let base_cour_regen = s.unit_view(cour).hp_regen;
     s.courier_cast(hero, AbilityId::TAKE_STASH);
-    s.wait_until(secs(2.0), "courier takes Mangos from stash", |srv| {
+    s.wait_until(2.s(), "courier takes Mangos from stash", |srv| {
         srv.unit_view(cour).item_charges(ItemId::MANGO) == 2
     });
     assert!(s.player(hero).stash_item_ids().is_empty());
@@ -71,18 +71,18 @@ fn courier_spawn_fetch_deliver_handoff_400_retrieve_transfer_and_return_home() {
 
     s.unit(cour).at(arena_east(-550));
     s.courier_cast(hero, AbilityId::DELIVER);
-    s.wait_for_item(hero, ItemId::MANGO, secs(5.0));
+    s.wait_for_item(hero, ItemId::MANGO, 5.s());
     assert_eq!(s.view(hero).item_charges(ItemId::MANGO), 2);
     let handoff_pos = s.unit_view(cour).pos;
     s.expect_near(cour, ARENA_WEST, 420);
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert!(s.unit_view(cour).pos.distance_squared(home) < handoff_pos.distance_squared(home));
 
     // 3. Cannot collect stash from enemy fountain.
     s.hero(hero).buy(ItemId::BOOTS);
     s.unit(cour).at(offset(dire_f, -200, -200));
     s.courier_cast(hero, AbilityId::TAKE_STASH);
-    s.advance(ms(300));
+    s.advance(300.ms());
     assert!(!s.unit_view(cour).has_item(ItemId::BOOTS));
     assert!(s.player(hero).stash_item_ids().contains(&ItemId::BOOTS));
 
@@ -91,7 +91,7 @@ fn courier_spawn_fetch_deliver_handoff_400_retrieve_transfer_and_return_home() {
     s.hero(hero).sell(ItemId::BOOTS);
     let c_pos0 = s.unit_view(cour).pos;
     s.courier_cast(hero, AbilityId::DELIVER);
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert!(s.unit_view(cour).pos.distance_squared(home) < c_pos0.distance_squared(home));
 
     let home_stand = s.fountain_stand_pos(Team::Radiant);
@@ -105,7 +105,7 @@ fn courier_spawn_fetch_deliver_handoff_400_retrieve_transfer_and_return_home() {
     s.courier_cast(hero, AbilityId::BURST);
     s.courier_cast(hero, AbilityId::SHIELD);
     s.hero(hero).move_to(arena_east(400));
-    s.wait_for_item(hero, gloves, secs(8.0));
+    s.wait_for_item(hero, gloves, 8.s());
 
     s.hero(hero).at(ARENA_WEST).buy(ItemId::BELT);
     s.unit(cour).at(home);
@@ -113,10 +113,10 @@ fn courier_spawn_fetch_deliver_handoff_400_retrieve_transfer_and_return_home() {
     wait_courier_has(&mut s, cour, ItemId::BELT);
     s.unit(cour).at(arena_east(-700));
     s.courier_cast(hero, AbilityId::DELIVER);
-    s.advance(ms(200));
+    s.advance(200.ms());
     s.unit(cour).stop();
     let stopped_pos = s.unit_view(cour).pos;
-    s.advance(ms(500));
+    s.advance(500.ms());
     assert_eq!(s.unit_view(cour).pos, stopped_pos);
     assert!(s.unit_view(cour).has_item(ItemId::BELT));
 }
@@ -129,7 +129,7 @@ fn courier_delivery_backpack_no_regen_tp_bypass_and_full_courier_merge() {
             .items([ItemId::IRON_BRANCH; 6]),
         Seat::dire(HeroId::PUDGE).at(ARENA_EAST),
     ])
-    .fixed_respawn(secs(20.0))
+    .fixed_respawn(20.s())
     .build();
     s.start_game();
     let home = s.fountain_stand_pos(Team::Radiant);
@@ -142,7 +142,7 @@ fn courier_delivery_backpack_no_regen_tp_bypass_and_full_courier_merge() {
     wait_courier_has(&mut s, cour, ItemId::MANGO);
     s.unit(cour).at(arena_east(-100));
     s.courier_cast(hero, AbilityId::DELIVER);
-    s.wait_for_item(hero, ItemId::MANGO, secs(4.0));
+    s.wait_for_item(hero, ItemId::MANGO, 4.s());
     assert!(s.view(hero).backpack_item_ids().contains(&ItemId::MANGO));
     assert_eq!(s.view(hero).hp_regen, regen_before);
 
@@ -158,7 +158,7 @@ fn courier_delivery_backpack_no_regen_tp_bypass_and_full_courier_merge() {
     wait_courier_has(&mut s, cour, ItemId::TOWN_PORTAL_SCROLL);
     s.unit(cour).at(arena_east(-100));
     s.courier_cast(hero, AbilityId::DELIVER);
-    s.wait_until(secs(4.0), "TP reaches full hero's TP slot", |srv| {
+    s.wait_until(4.s(), "TP reaches full hero's TP slot", |srv| {
         srv.view(hero).item_charges(ItemId::TOWN_PORTAL_SCROLL) == tp_before + 1
     });
     assert!(s.unit_view(cour).has_item(ItemId::BOOTS));
@@ -168,17 +168,17 @@ fn courier_delivery_backpack_no_regen_tp_bypass_and_full_courier_merge() {
     for _ in 0..7 {
         s.hero(hero).buy(ItemId::IRON_BRANCH);
         s.courier_cast(hero, AbilityId::TAKE_STASH);
-        s.advance(ms(100));
+        s.advance(100.ms());
     }
     s.hero(hero).buy(ItemId::MANGO);
     s.courier_cast(hero, AbilityId::TAKE_STASH);
-    s.wait_until(secs(2.0), "courier full (9 slots) with Mango", |srv| {
+    s.wait_until(2.s(), "courier full (9 slots) with Mango", |srv| {
         srv.unit_view(cour).items.iter().flatten().count() == 9
     });
     let gloves = item("item_gloves");
     s.hero(hero).buy(gloves).buy(ItemId::MANGO);
     s.courier_cast(hero, AbilityId::TAKE_STASH);
-    s.wait_until(secs(2.0), "courier merges Mango past Gloves", |srv| {
+    s.wait_until(2.s(), "courier merges Mango past Gloves", |srv| {
         srv.unit_view(cour).item_charges(ItemId::MANGO) == 2
     });
     assert!(s.player(hero).stash_item_ids().contains(&gloves));
@@ -190,7 +190,7 @@ fn courier_combine_locked_cargo_skipped_by_return_delivery_and_owner_death() {
         Seat::rad(HeroId::SVEN).gold(50_000),
         Seat::dire(HeroId::PUDGE).at(ARENA_EAST),
     ])
-    .fixed_respawn(secs(20.0))
+    .fixed_respawn(20.s())
     .build();
     s.start_game();
     let cour = s.courier_unit(hero);
@@ -203,7 +203,7 @@ fn courier_combine_locked_cargo_skipped_by_return_delivery_and_owner_death() {
     // Lock Boots -> RETURN_STASH stashes Gloves, skips locked Boots.
     s.unit(cour).set_combine_lock(ItemId::BOOTS, true);
     s.courier_cast(hero, AbilityId::COURIER_RETURN_STASH);
-    s.wait_until(secs(2.0), "unlocked Gloves returned to stash", |srv| {
+    s.wait_until(2.s(), "unlocked Gloves returned to stash", |srv| {
         srv.player(hero).stash_item_ids().contains(&gloves)
     });
     assert!(s.unit_view(cour).has_item(ItemId::BOOTS));
@@ -213,7 +213,7 @@ fn courier_combine_locked_cargo_skipped_by_return_delivery_and_owner_death() {
     wait_courier_has(&mut s, cour, gloves);
     s.unit(cour).at(arena_east(-100));
     s.courier_cast(hero, AbilityId::DELIVER);
-    s.wait_for_item(hero, gloves, secs(4.0));
+    s.wait_for_item(hero, gloves, 4.s());
     assert!(s.unit_view(cour).has_item(ItemId::BOOTS));
 
     // Owner death: courier returns unlocked Belt to stash, keeps locked Boots aboard.
@@ -226,11 +226,9 @@ fn courier_combine_locked_cargo_skipped_by_return_delivery_and_owner_death() {
     s.courier_cast(hero, AbilityId::DELIVER);
     s.hero(foe).destroy(hero);
     s.wait_death(hero);
-    s.wait_until(
-        secs(6.0),
-        "unlocked Belt stashed after owner death",
-        |srv| srv.player(hero).stash_item_ids().contains(&ItemId::BELT),
-    );
+    s.wait_until(6.s(), "unlocked Belt stashed after owner death", |srv| {
+        srv.player(hero).stash_item_ids().contains(&ItemId::BELT)
+    });
     assert!(s.unit_view(cour).has_item(ItemId::BOOTS));
 }
 
@@ -247,7 +245,7 @@ fn courier_skips_marked_bottle_holding_rune() {
 
     let rune = s.spawn_rune_visible(hero, RuneKind::AmplifyDamage, ARENA_WEST);
     s.hero(hero).at(offset(rune.pos, -50, 0)).take(rune.id);
-    s.wait_until(secs(3.0), "Bottle stores DD rune", |srv| {
+    s.wait_until(3.s(), "Bottle stores DD rune", |srv| {
         srv.view(hero)
             .try_item("item_bottle")
             .is_some_and(|v| v.rune.is_some())
@@ -255,7 +253,7 @@ fn courier_skips_marked_bottle_holding_rune() {
     let cour = s.courier_unit(hero);
     s.unit(cour).at(offset(rune.pos, -100, 0));
     s.courier_cast(hero, AbilityId::DELIVER);
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert!(s.view(hero).has_item("item_bottle"));
 }
 
@@ -280,7 +278,7 @@ fn courier_aegis_restricted_gem_stashed_and_dropped_on_death() {
     s.hero(hero).put_item(ItemId::GEM_OF_TRUE_SIGHT, cour);
     wait_courier_has(&mut s, cour, ItemId::GEM_OF_TRUE_SIGHT);
     s.courier_cast(hero, AbilityId::COURIER_RETURN_STASH);
-    s.wait_until(secs(2.0), "Gem stashed", |srv| {
+    s.wait_until(2.s(), "Gem stashed", |srv| {
         srv.player(hero)
             .stash_item_ids()
             .contains(&ItemId::GEM_OF_TRUE_SIGHT)
@@ -291,7 +289,7 @@ fn courier_aegis_restricted_gem_stashed_and_dropped_on_death() {
     s.unit(cour).at(ARENA_WEST);
     s.wait_effect_end(cour, EffectId::FOUNTAIN);
     s.hero(foe).at(arena_east(80)).attack(cour);
-    wait_courier_dead(&mut s, hero, secs(3.0));
+    wait_courier_dead(&mut s, hero, 3.s());
     assert!(s.view_of(hero).loot_of(ItemId::GEM_OF_TRUE_SIGHT).is_some());
 }
 
@@ -322,7 +320,7 @@ fn courier_speed_scaling_fountain_linger_flying_disjoint_burst_shield_and_abilit
     let hp_before = s.unit_view(cour).hit_health.unwrap();
     s.hero(foe).attack(cour).until_launched();
     s.hero(hero).level(4);
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert_eq!(s.unit_view(cour).hit_health.unwrap(), hp_before);
 
     // 3. Burst at L10 (+50% uncapped) and Shield at L20 (invulnerable); unlearnable with points.
@@ -348,19 +346,19 @@ fn courier_speed_scaling_fountain_linger_flying_disjoint_burst_shield_and_abilit
     let hp_sh = s.unit_view(cour).hit_health.unwrap();
     s.hero(foe).attack(cour).until_launched();
     s.courier_cast(hero, AbilityId::SHIELD);
-    s.advance(secs(1.0));
+    s.advance(1.s());
     s.hero(foe).hold();
     assert_eq!(s.unit_view(cour).hit_health.unwrap(), hp_sh);
 
     // Fountain invulnerability protects courier once shield expires.
     s.unit(cour).at(home);
-    s.advance(secs(2.5));
+    s.advance(2.5.s());
     let hp_f = s.unit_view(cour).hit_health.unwrap();
     s.hero(foe)
         .at(offset(home, 400, 0))
         .invulnerable(true)
         .attack(cour);
-    s.advance(secs(1.2));
+    s.advance(1.2.s());
     assert_eq!(s.unit_view(cour).hit_health.unwrap(), hp_f);
 }
 
@@ -393,7 +391,7 @@ fn courier_spell_immunity_ranged_melee_pips_bounty_respawn_and_privacy() {
     s.hero(foe_ranged)
         .cast_on(AbilityId::DRAGON_SLAVE, cour_pos)
         .until_cast();
-    s.advance(ms(500));
+    s.advance(500.ms());
     assert_eq!(s.unit_view(cour).hit_health.unwrap(), hp0);
 
     // 2. Ranged hero takes half pips; melee hero finishes it -> team bounty, respawn timer & privacy.
@@ -403,16 +401,16 @@ fn courier_spell_immunity_ranged_melee_pips_bounty_respawn_and_privacy() {
 
     let (f1_g0, f2_g0) = (s.player(foe_melee).gold(), s.player(foe_ranged).gold());
     s.hero(foe_melee).attack(cour);
-    wait_courier_dead(&mut s, hero, secs(3.0));
+    wait_courier_dead(&mut s, hero, 3.s());
 
     let expected_bounty = rules::COURIER_TEAM_BOUNTY + rules::COURIER_TEAM_BOUNTY_PER_LEVEL * 4;
     assert!(s.player(foe_melee).gold() - f1_g0 >= expected_bounty);
     assert!(s.player(foe_ranged).gold() - f2_g0 >= expected_bounty);
-    let expected_resp = secs(f64::from(
-        rules::COURIER_RESPAWN_SECONDS + rules::COURIER_RESPAWN_SECONDS_PER_LEVEL * 5,
-    ));
+    let expected_resp =
+        f64::from(rules::COURIER_RESPAWN_SECONDS + rules::COURIER_RESPAWN_SECONDS_PER_LEVEL * 5)
+            .s();
     let own_resp = s.player(hero).courier_respawn();
-    assert!(own_resp >= expected_resp - secs(2.0) && own_resp <= expected_resp + secs(1.0));
+    assert!(own_resp >= expected_resp - 2.s() && own_resp <= expected_resp + 1.s());
     assert_eq!(s.player(hero).dead_courier_item_ids(), vec![ItemId::BOOTS]);
     assert!(
         s.view_of(ally)
@@ -429,7 +427,7 @@ fn courier_spell_immunity_ranged_melee_pips_bounty_respawn_and_privacy() {
         None
     );
 
-    let reborn = s.wait_for_courier_respawn(hero, expected_resp + secs(3.0));
+    let reborn = s.wait_for_courier_respawn(hero, expected_resp + 3.s());
     assert_eq!(s.player(hero).courier_respawn_left, None);
     assert!(s.unit_view(reborn).has_item(ItemId::BOOTS));
 }
@@ -463,7 +461,7 @@ fn courier_creep_illusion_eighth_pips_and_max_hp_modifier_scaling() {
             max_hp: 15_000,
             ..ModifierSpec::NOMINAL
         },
-        secs(5.0),
+        5.s(),
     );
     assert!(s.unit_view(cour).hit_health.unwrap() >= before_mod);
 }
@@ -478,7 +476,7 @@ fn flying_courier_blocked_by_map_edge_flight_blockers() {
     let cour = s.courier_unit(axe);
     s.expect_status(cour, StatusFlags::FLYING_MOVEMENT);
     s.unit(cour).move_to(Vec2::from_ints(100, 100));
-    s.advance(secs(8.0));
+    s.advance(8.s());
     let pos = s.unit_view(cour).pos;
     assert!(pos.x.to_int() > 500 || pos.y.to_int() > 500);
 }
@@ -501,15 +499,15 @@ fn courier_main_slot_ticks_item_cooldown_at_full_rate() {
         .until_cast();
     let axe_pos = s.view(axe).pos;
     s.unit(cour).move_to(axe_pos);
-    s.wait_within_timeout(cour, axe_pos, 140, secs(3.0));
+    s.wait_within_timeout(cour, axe_pos, 140, 3.s());
     s.hero(axe).put_item(ItemId::BLINK_DAGGER, cour);
     wait_courier_has(&mut s, cour, ItemId::BLINK_DAGGER);
 
     let cd_start = s.unit_view(cour).item_cooldown(ItemId::BLINK_DAGGER);
-    s.advance(secs(2.0));
+    s.advance(2.s());
     let cd_end = s.unit_view(cour).item_cooldown(ItemId::BLINK_DAGGER);
     assert!(
-        (cd_start - cd_end).abs_diff(secs(2.0)) <= ms(50),
+        (cd_start - cd_end).abs_diff(2.s()) <= 50.ms(),
         "courier main slot ticks at 1.0x ({cd_start:?} -> {cd_end:?})"
     );
 }
@@ -564,14 +562,14 @@ fn courier_speed_burst_castable_while_hasted() {
         .build();
     let cour = s.courier_unit(ds);
     s.hero(ds).cast_on(AbilityId::SURGE, cour);
-    s.wait_until(secs(1.0), "courier hasted by Surge", |s| {
+    s.wait_until(1.s(), "courier hasted by Surge", |s| {
         s.unit_view(cour).activity.modifiers.bits & ActivityFlags::HASTE != 0
     });
     s.unit(cour).cast(AbilityId::BURST);
     assert!(
         s.unit_view(cour)
             .ability_cooldown_remaining(AbilityId::BURST)
-            > secs(115.0)
+            > 115.s()
     );
 }
 
@@ -587,7 +585,7 @@ fn courier_outside_fountain_has_zero_hp_regen_near_flagbearer() {
         .build();
     s.start_game();
     s.set_game_time(119);
-    let fb = s.wait_spawn_within(axe, secs(3.0), "Radiant Flagbearer spawns", |u| {
+    let fb = s.wait_spawn_within(axe, 3.s(), "Radiant Flagbearer spawns", |u| {
         u.kind == UnitKind::CreepFlagbearer && u.team == Team::Radiant
     });
     let cour = s.courier_unit(axe);
@@ -596,17 +594,13 @@ fn courier_outside_fountain_has_zero_hp_regen_near_flagbearer() {
             target: Target::Unit(fb.id()),
         })
         .cast(AbilityId::BURST);
-    s.wait_until(
-        secs(25.0),
-        "courier reaches Flagbearer outside fountain",
-        |s| {
-            s.unit_view(cour)
-                .pos
-                .within(s.unit_view(fb).pos, Fixed::from_int(300))
-                && !s.unit_view(cour).has_effect(EffectId::FOUNTAIN)
-        },
-    );
-    s.advance(ms(500));
+    s.wait_until(25.s(), "courier reaches Flagbearer outside fountain", |s| {
+        s.unit_view(cour)
+            .pos
+            .within(s.unit_view(fb).pos, Fixed::from_int(300))
+            && !s.unit_view(cour).has_effect(EffectId::FOUNTAIN)
+    });
+    s.advance(500.ms());
     assert_eq!(s.unit_view(cour).hp_regen, Fixed::ZERO);
 }
 
@@ -665,7 +659,7 @@ fn courier_delivery_to_full_bag_auto_combines_recipe() {
     assert!(s.view(axe).items.iter().all(Option::is_some));
     s.hero(axe).buy("item_recipe_bracer");
     s.courier_cast(axe, AbilityId::TAKE_STASH);
-    s.wait_for_item(axe, ItemId::BRACER, secs(35.0));
+    s.wait_for_item(axe, ItemId::BRACER, 35.s());
 }
 
 #[test]
@@ -686,12 +680,12 @@ fn courier_delivery_skips_combine_locked_and_teammate_items() {
     });
     s.hero(axe).put_item(ItemId::BOOTS, cour);
     s.hero(sven).put_item(ItemId::CIRCLET, cour_for_sven);
-    s.wait_until(secs(3.0), "courier holds both items", |s| {
+    s.wait_until(3.s(), "courier holds both items", |s| {
         s.unit_view(cour).items.iter().flatten().count() == 2
     });
     s.unit(cour).set_combine_lock(ItemId::BOOTS, true);
     s.courier_cast(axe, AbilityId::DELIVER);
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert!(!s.view(axe).has_item(ItemId::BOOTS) && !s.view(axe).has_item(ItemId::CIRCLET));
 }
 
@@ -708,16 +702,14 @@ fn courier_keeps_delivering_during_aegis_reincarnation() {
     s.hero(axe).buy(ItemId::BOOTS);
     let cour = s.courier_unit(axe);
     s.courier_cast(axe, AbilityId::TAKE_STASH);
-    s.wait_within_timeout(cour, ARENA_WEST, 800, secs(30.0));
+    s.wait_within_timeout(cour, ARENA_WEST, 800, 30.s());
     let dist_before = s.unit_view(cour).pos.distance_squared(ARENA_WEST);
     s.hero(sven).destroy(axe);
-    s.advance(secs(1.5));
+    s.advance(1.5.s());
     assert!(s.unit_view(cour).pos.distance_squared(ARENA_WEST) < dist_before);
-    s.wait_until(
-        secs(10.0),
-        "Boots delivered after Aegis reincarnation",
-        |s| s.is_alive(axe) && s.view(axe).has_item(ItemId::BOOTS),
-    );
+    s.wait_until(10.s(), "Boots delivered after Aegis reincarnation", |s| {
+        s.is_alive(axe) && s.view(axe).has_item(ItemId::BOOTS)
+    });
 }
 
 #[test]
@@ -733,10 +725,10 @@ fn courier_keeps_undelivered_cargo_when_living_hero_bag_is_full() {
     s.hero(axe).buy(ItemId::BOOTS);
     let cour = s.courier_unit(axe);
     s.courier_cast(axe, AbilityId::TAKE_STASH);
-    s.wait_within_timeout(cour, ARENA_WEST, 420, secs(30.0));
+    s.wait_within_timeout(cour, ARENA_WEST, 420, 30.s());
     let rad_f = s.fountain_pos(Team::Radiant);
-    s.wait_within_timeout(cour, rad_f, 1100, secs(30.0));
-    s.advance(secs(1.0));
+    s.wait_within_timeout(cour, rad_f, 1100, 30.s());
+    s.advance(1.s());
     assert!(s.unit_view(cour).has_item(ItemId::BOOTS));
     assert!(s.player(axe).stash_item_ids().is_empty());
 }
@@ -753,7 +745,7 @@ fn courier_stash_access_policy_in_enemy_fountain_is_consistent() {
     let dire_f = offset(s.fountain_pos(Team::Dire), -500, -500);
     s.unit(cour).cast(AbilityId::SHIELD);
     s.unit(cour).at(dire_f).cast(AbilityId::TAKE_STASH);
-    s.advance(ms(150));
+    s.advance(150.ms());
     let grabbed = s.unit_view(cour).has_item(ItemId::BOOTS);
     let swap_ok = s
         .unit(cour)
@@ -776,7 +768,7 @@ fn marci_special_delivery_raises_courier_level_and_respawn_time() {
     s.hero(sven).destroy(cour_foe);
     let resp = s.player(marci).courier_respawn();
     assert!(
-        (secs(63.3)..=secs(65.1)).contains(&resp),
+        (63.3.s()..=65.1.s()).contains(&resp),
         "expected ~65s courier respawn, got {resp:?}"
     );
 }
@@ -789,16 +781,16 @@ fn spirit_bear_one_shots_fragile_courier() {
     ])
     .build();
     s.hero(ld).cast(AbilityId::SPIRIT_BEAR);
-    let bear = s.wait_spawn_within(ld, secs(2.0), "Spirit Bear spawns", |u| {
+    let bear = s.wait_spawn_within(ld, 2.s(), "Spirit Bear spawns", |u| {
         u.kind == UnitKind::CreepHero
     });
     let cour = s.courier_unit(sven);
     let bear_pos = s.unit_view(bear).pos;
     s.unit(cour).at(offset(bear_pos, 90, 0));
-    s.wait_for_effect_end(cour, EffectId::FOUNTAIN, secs(4.5));
+    s.wait_for_effect_end(cour, EffectId::FOUNTAIN, 4.5.s());
     let cour_rad = s.require_unit(ld, |u| u.kind == UnitKind::Courier && u.team == Team::Dire);
     s.unit(bear).attack(cour_rad);
-    wait_courier_dead(&mut s, sven, secs(1.1));
+    wait_courier_dead(&mut s, sven, 1.1.s());
 }
 
 #[test]
@@ -812,12 +804,12 @@ fn shadow_fiend_courier_kill_adds_zero_cs_and_souls() {
     .build();
     let cour = s.courier_unit(sven);
     s.unit(cour).at(arena_east(150));
-    s.wait_for_effect_end(cour, EffectId::FOUNTAIN, secs(4.5));
+    s.wait_for_effect_end(cour, EffectId::FOUNTAIN, 4.5.s());
     let lh0 = s.player(sf).creep_score.map_or(0, |cs| cs.last_hits);
     let souls0 = s.view(sf).effect_stack_count(EffectId::SOULS);
     let cour_rad = s.require_unit(sf, |u| u.kind == UnitKind::Courier && u.team == Team::Dire);
     s.hero(sf).attack(cour_rad);
-    wait_courier_dead(&mut s, sven, secs(4.0));
+    wait_courier_dead(&mut s, sven, 4.s());
     assert_eq!(s.player(sf).creep_score.map_or(0, |cs| cs.last_hits), lh0);
     assert_eq!(s.view(sf).effect_stack_count(EffectId::SOULS), souls0);
 }
@@ -833,14 +825,14 @@ fn riki_courier_kill_announces_killer_and_grants_cloak_and_dagger_xp() {
     .build();
     let cour = s.courier_unit(sven);
     s.unit(cour).at(arena_east(120));
-    s.wait_for_effect_end(cour, EffectId::FOUNTAIN, secs(4.5));
+    s.wait_for_effect_end(cour, EffectId::FOUNTAIN, 4.5.s());
     let xp0 = s.player(riki).xp;
     let cour_rad = s.require_unit(riki, |u| {
         u.kind == UnitKind::Courier && u.team == Team::Dire
     });
     let log = s.measure(riki, |s| {
         s.hero(riki).attack(cour_rad);
-        wait_courier_dead(s, sven, secs(3.0));
+        wait_courier_dead(s, sven, 3.s());
     });
     log.deaths().by_killer_seat(riki).assert_any();
     assert!(s.player(riki).xp > xp0);

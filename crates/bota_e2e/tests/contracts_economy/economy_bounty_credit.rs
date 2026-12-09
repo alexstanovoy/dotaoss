@@ -11,7 +11,8 @@ use bota_proto::{
     ModifierSpec, ServerMsg, SlotId, Team, UnitKind as Uk, Vec2, encode_frame_to_vec,
 };
 use bota_testkit::{
-    ARENA_WEST, Checkpoint, Seat, SeatHandle, TestServer, UnitHandle, arena_east, offset, secs,
+    ARENA_WEST, Checkpoint, DurationExt, Seat, SeatHandle, TestServer, UnitHandle, arena_east,
+    offset,
 };
 
 const FAR_AWAY: Vec2 = Vec2::from_ints(2500, 2500);
@@ -508,7 +509,7 @@ fn kill_credit_fresh_debuff_does_not_refresh_expired_damage() {
     .build();
     let vp = s.view(v).pos;
     s.hero(sl).attack(v).until_hit().stop();
-    s.advance(secs(20.5));
+    s.advance(20.5.s());
     s.hero(sl).cast_on(Ab::CORROSIVE_HAZE, v).until_cast();
     s.hero(sl).at(FAR_AWAY);
     finish_with_rad_creeps(&mut s, sl, v, vp);
@@ -540,7 +541,7 @@ fn kill_credit_assist_radius_and_dead_distant_participant() {
 
 #[test]
 fn kill_credit_assist_participation_expires_at_20_seconds() {
-    for (wait, credited) in [(secs(19.0), true), (secs(20.5), false)] {
+    for (wait, credited) in [(19.s(), true), (20.5.s(), false)] {
         let (mut s, [k, a, v]) = TestServer::arena([
             Seat::rad(HeroId::AXE).gold(1000),
             Seat::rad(HeroId::LINA).offset(0, 200).gold(1000),
@@ -572,7 +573,7 @@ fn kill_credit_scaled_assist_gold_and_team_award_privacy() {
             gold_income: 20_000,
             ..ModifierSpec::NOMINAL
         },
-        secs(30.0),
+        30.s(),
     );
     s.hero(a).attack(v).until_hit();
     let (v_id, g_k, g_a, mark) = (
@@ -658,7 +659,7 @@ fn kill_credit_zero_damage_hit_earns_assist_not_kill() {
             magic_resist: 10_000,
             ..ModifierSpec::NOMINAL
         },
-        secs(30.0),
+        30.s(),
     );
     s.hero(lina).cast_on(Ab::DRAGON_SLAVE, vp).until_hit();
     s.hero(v).clear_modifiers(v);
@@ -698,7 +699,7 @@ fn kill_credit_neutral_finish_grants_no_gold_xp_or_tp_with_min_respawn() {
         (s.player(rad).kills, s.player(rad).gold(), s.player(rad).xp),
         (0, g_rad, xp_rad)
     );
-    assert!(s.player(v).respawn_remaining() >= secs(25.5));
+    assert!(s.player(v).respawn_remaining() >= 25.5.s());
     respawn_now(&mut s, v);
     assert_eq!(s.view(v).item_charges(ItemId::TOWN_PORTAL_SCROLL), tp0);
     s.kill_creeps(CreepSide::Neutral);
@@ -736,7 +737,7 @@ fn kill_credit_sf_presence_aura_records_distant_assist() {
         Seat::dire(HeroId::AXE).east(120),
     ])
     .build();
-    s.wait_for_effect_from(v, Inflictor::Ability(Ab::PRESENCE), secs(2.0));
+    s.wait_for_effect_from(v, Inflictor::Ability(Ab::PRESENCE), 2.s());
     s.hero(sf).at(FAR_AWAY);
     s.hero(k).destroy(v);
     assert_eq!(s.player(sf).assists, 1);
@@ -901,7 +902,7 @@ fn late_pick_gold_penalty_clamps_to_zero_without_panicking() {
     assert_eq!(s.player(dire).gold(), rules::STARTING_GOLD);
 
     s.start_game();
-    s.advance(secs(2.0));
+    s.advance(2.s());
     assert!(s.player(rad).gold() > 0);
 }
 

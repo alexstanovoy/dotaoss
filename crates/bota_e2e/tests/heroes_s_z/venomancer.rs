@@ -67,7 +67,7 @@ fn venomous_gale_damage_slow_decay_dot_bkb_talent_cast_range_and_shard_wards() {
 
     // 3s periodic DoT ticks AND Gale slow decays linearly over time.
     let dot_dmg = s
-        .measure(v, |s| s.advance(secs(7.0)))
+        .measure(v, |s| s.advance(7.s()))
         .damaged(foe)
         .by(Ab::VENOMOUS_GALE)
         .total();
@@ -86,13 +86,13 @@ fn venomous_gale_damage_slow_decay_dot_bkb_talent_cast_range_and_shard_wards() {
     s.hero(v)
         .at(ARENA_WEST)
         .refresh_hero(true, true)
-        .control(v, ControlKind::Root, secs(15.0));
+        .control(v, ControlKind::Root, 15.s());
     s.hero(foe).at(arena_east(900));
     let far_pos = s.view(foe).pos;
     let cast_far = s
         .measure(v, |s| {
             s.hero(v).cast_on(Ab::VENOMOUS_GALE, far_pos);
-            s.advance(secs(0.6));
+            s.advance(0.6.s());
         })
         .casts()
         .by_seat(v)
@@ -110,7 +110,7 @@ fn venomous_gale_damage_slow_decay_dot_bkb_talent_cast_range_and_shard_wards() {
     let bkb_dmg = s
         .measure(v, |s| {
             s.hero(v).cast_on(Ab::VENOMOUS_GALE, far_pos).until_cast();
-            s.wait_until(secs(2.0), "Shard Gale spawns 2 wards", |s| {
+            s.wait_until(2.s(), "Shard Gale spawns 2 wards", |s| {
                 s.find_units(v, is_ward).len() == wards0 + 2
             });
         })
@@ -123,12 +123,12 @@ fn venomous_gale_damage_slow_decay_dot_bkb_talent_cast_range_and_shard_wards() {
 #[test]
 fn snakebite_damage_dot_cast_range_linkens_dispel_and_l20_undispellable() {
     let (mut s, [v, foe]) = duel(me().level(20).learn(Ab::SNAKEBITE, 1), pudge_at(700));
-    s.hero(v).control(v, ControlKind::Root, secs(15.0));
+    s.hero(v).control(v, ControlKind::Root, 15.s());
     // Cast range scales 600 (L1) -> 750 (L4): at 700u, L1 cannot cast while rooted; L4 can.
     let cast_l1 = s
         .measure(v, |s| {
             s.hero(v).cast_on(Ab::SNAKEBITE, foe);
-            s.advance(secs(0.6));
+            s.advance(0.6.s());
         })
         .casts()
         .by_seat(v)
@@ -141,7 +141,7 @@ fn snakebite_damage_dot_cast_range_linkens_dispel_and_l20_undispellable() {
     s.hero(foe).item(Item::LINKENS_SPHERE);
     assert_no_ab_dmg(&mut s, v, foe, Ab::SNAKEBITE, |s| {
         s.hero(v).cast_on(Ab::SNAKEBITE, foe).until_cast();
-        s.advance(secs(0.5));
+        s.advance(0.5.s());
     });
     s.expect_no_effect(foe, Ef::VENOMANCER_SNAKEBITE);
     let drop_at = s.view(foe).pos;
@@ -160,7 +160,7 @@ fn snakebite_damage_dot_cast_range_linkens_dispel_and_l20_undispellable() {
         .by(Ab::SNAKEBITE)
         .total();
     assert!(instant_dmg > 0);
-    s.advance(secs(0.7));
+    s.advance(0.7.s());
     assert!(
         s.events_for(v)
             .since(m_hit)
@@ -201,7 +201,7 @@ fn plague_ward_summon_talents_cap_and_poison_sting_innate() {
 
     // Break suppresses Poison Sting on hero attack.
     s.dispel(foe, false, false);
-    s.break_passives(v, secs(3.0));
+    s.break_passives(v, 3.s());
     s.hero(v).attack(foe).until_hit().stop();
     s.expect_no_effect(foe, Ef::VENOMANCER_POISON_STING);
 
@@ -268,14 +268,14 @@ fn noxious_plague_dot_spread_scepter_and_lotus_reflection_dedup() {
 
     // Max-HP% DoT ticks every 0.25s, then spreads on 4s expiry with Scepter impact damage.
     let dot = s
-        .measure(v, |s| s.advance(secs(1.0)))
+        .measure(v, |s| s.advance(1.s()))
         .damaged(foe)
         .by(Ab::NOXIOUS_PLAGUE)
         .total();
     assert!(dot > 0);
     let spread = s
         .measure(v, |s| {
-            s.wait_for_effect(foe2, Ef::VENOMANCER_NOXIOUS_PLAGUE_CONTAGIOUS, secs(4.5));
+            s.wait_for_effect(foe2, Ef::VENOMANCER_NOXIOUS_PLAGUE_CONTAGIOUS, 4.5.s());
         })
         .damaged(foe2)
         .by(Ab::NOXIOUS_PLAGUE)
@@ -291,7 +291,7 @@ fn noxious_plague_dot_spread_scepter_and_lotus_reflection_dedup() {
             s.hero(v)
                 .cast_on(Ab::NOXIOUS_PLAGUE, foe)
                 .until_effect(v, Ef::VENOMANCER_NOXIOUS_PLAGUE_PRIMARY);
-            s.advance(secs(1.1));
+            s.advance(1.1.s());
         })
         .damaged(v)
         .by(Ab::NOXIOUS_PLAGUE)
@@ -301,9 +301,9 @@ fn noxious_plague_dot_spread_scepter_and_lotus_reflection_dedup() {
     s.hero(v).refresh_hero(true, true);
     s.hero(foe).refresh_hero(false, true);
     s.hero(v).cast_on(Ab::NOXIOUS_PLAGUE, foe).until_cast();
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
     let beats = s
-        .measure(v, |s| s.advance(secs(1.0)))
+        .measure(v, |s| s.advance(1.s()))
         .damaged(foe)
         .by(Ab::NOXIOUS_PLAGUE)
         .amounts();
@@ -373,7 +373,7 @@ fn venomancer_plague_ward_prioritizes_enemy_hero_over_closer_lane_creep() {
     let ward = s.wait_spawn(veno, "Plague Ward", |u| {
         u.effects.iter().any(|e| e.id == Ef::VENOMANCER_PLAGUE_WARD)
     });
-    s.wait_until(secs(1.2), "Plague Ward lands first attack", |s| {
+    s.wait_until(1.2.s(), "Plague Ward lands first attack", |s| {
         s.events_for(veno).since(mv).all().any(|e| {
             matches!(e.kind, EventKind::Damaged { source: Some(src), inflictor: None, .. } if src == ward.id())
         })
@@ -421,7 +421,7 @@ fn noxious_plague_basic_dispel_triggers_spread_without_ending_the_original_damag
         .until_effect(axe, Ef::VENOMANCER_NOXIOUS_PLAGUE_PRIMARY);
     s.measure(axe, |s| {
         s.hero(axe).use_item_on("item_lotus_orb", axe);
-        s.advance(secs(1.3));
+        s.advance(1.3.s());
     })
     .damaged(axe)
     .by(Ab::NOXIOUS_PLAGUE)
@@ -441,12 +441,12 @@ fn noxious_plague_spreads_the_casters_snakebite_on_natural_expiration() {
         .until_effect(axe, Ef::VENOMANCER_NOXIOUS_PLAGUE_PRIMARY)
         .cast_on(Ab::SNAKEBITE, axe)
         .until_cast();
-    s.wait_for_effect(pudge, Ef::VENOMANCER_NOXIOUS_PLAGUE_CONTAGIOUS, secs(5.5));
+    s.wait_for_effect(pudge, Ef::VENOMANCER_NOXIOUS_PLAGUE_CONTAGIOUS, 5.5.s());
     s.events_for(axe)
         .damaged(axe)
         .by(Ab::SNAKEBITE)
         .assert_any();
-    s.advance(secs(1.2));
+    s.advance(1.2.s());
     s.events_for(pudge)
         .damaged(pudge)
         .by(Ab::SNAKEBITE)
@@ -467,11 +467,11 @@ fn spread_noxious_plague_has_fixed_duration_through_status_resistance() {
             status_resist: 5_000,
             ..ModifierSpec::NOMINAL
         },
-        secs(10.0),
+        10.s(),
     );
     assert!(s.view(sk).status_resist > s.view(pudge).status_resist);
     s.hero(veno).cast_on(Ab::NOXIOUS_PLAGUE, axe);
-    s.wait_for_effect(pudge, Ef::VENOMANCER_NOXIOUS_PLAGUE_CONTAGIOUS, secs(6.0));
+    s.wait_for_effect(pudge, Ef::VENOMANCER_NOXIOUS_PLAGUE_CONTAGIOUS, 6.s());
     let dur = |seat: SeatHandle| {
         s.view(seat)
             .effect_duration(Ef::VENOMANCER_NOXIOUS_PLAGUE_CONTAGIOUS)
@@ -487,7 +487,7 @@ fn plague_ward_poison_sting_stacks_with_venomancers_poison_sting() {
         .attack(axe)
         .until_effect(axe, Ef::VENOMANCER_POISON_STING);
     s.hero(veno).cast_on(Ab::PLAGUE_WARD, arena_east(360));
-    s.wait_for_effect(axe, Ef::VENOMANCER_POISON_STING_WARD, secs(2.0));
+    s.wait_for_effect(axe, Ef::VENOMANCER_POISON_STING_WARD, 2.s());
     s.expect_effect(axe, Ef::VENOMANCER_POISON_STING);
 }
 
@@ -515,12 +515,12 @@ fn venomancer_snakebite_deals_damage_when_debuffed_target_attacks() {
         .until_effect(axe, Ef::VENOMANCER_SNAKEBITE);
     let vpos = s.view(veno).pos;
     s.hero(axe).at(east(vpos, 80));
-    s.hero(veno).stun(veno, secs(2.0));
+    s.hero(veno).stun(veno, 2.s());
     let hp0 = s.view(axe).hp;
     let max_hit = s
         .measure(axe, |s| {
             s.hero(axe).attack(veno).until_hit().stop();
-            s.advance(ms(70));
+            s.advance(70.ms());
         })
         .damaged(axe)
         .by(Ab::SNAKEBITE)
@@ -560,7 +560,7 @@ fn venomancer_noxious_plague_spread_copies_venomous_gale_and_poison_sting() {
         .until_effect(axe, Ef::VENOMANCER_NOXIOUS_PLAGUE_CONTAGIOUS);
     s.expect_no_effect(sven, Ef::VENOMANCER_VENOMOUS_GALE);
     s.expect_no_effect(sven, Ef::VENOMANCER_POISON_STING);
-    s.wait_for_effect(sven, Ef::VENOMANCER_NOXIOUS_PLAGUE_PRIMARY, secs(5.0));
+    s.wait_for_effect(sven, Ef::VENOMANCER_NOXIOUS_PLAGUE_PRIMARY, 5.s());
     s.expect_effect(sven, Ef::VENOMANCER_VENOMOUS_GALE);
     s.expect_effect(sven, Ef::VENOMANCER_POISON_STING);
 }
@@ -574,22 +574,22 @@ fn venomancer_noxious_plague_reinfection_preserves_remaining_duration() {
     s.hero(veno)
         .cast_on(Ab::NOXIOUS_PLAGUE, axe)
         .until_effect(axe, Ef::VENOMANCER_NOXIOUS_PLAGUE_PRIMARY);
-    s.advance(secs(2.5));
+    s.advance(2.5.s());
     let before = s
         .view(axe)
         .effect_remaining(Ef::VENOMANCER_NOXIOUS_PLAGUE_PRIMARY)
         .unwrap();
-    assert!(before < secs(2.0));
+    assert!(before < 2.s());
     s.hero(veno)
         .refresh()
         .cast_on(Ab::NOXIOUS_PLAGUE, axe)
         .until_cast();
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
     let after = s
         .view(axe)
         .effect_remaining(Ef::VENOMANCER_NOXIOUS_PLAGUE_PRIMARY)
-        .unwrap_or(secs(0.0));
-    assert!(after <= before.saturating_sub(secs(0.5)));
+        .unwrap_or(0.s());
+    assert!(after <= before.saturating_sub(0.5.s()));
 }
 
 #[test]
@@ -602,9 +602,9 @@ fn venomancer_poison_sting_does_not_break_blink_dagger_or_healing_salve() {
         .attack(axe)
         .until_effect(axe, Ef::VENOMANCER_POISON_STING);
     s.hero(veno).stop();
-    s.advance(secs(3.1));
+    s.advance(3.1.s());
     let hp_ref = s.view(axe).hp;
-    s.wait_until(secs(1.2), "one Poison Sting tick fires", |s| {
+    s.wait_until(1.2.s(), "one Poison Sting tick fires", |s| {
         s.view(axe).hp < hp_ref
     });
     s.expect_effect(axe, Ef::VENOMANCER_POISON_STING);
@@ -612,9 +612,9 @@ fn venomancer_poison_sting_does_not_break_blink_dagger_or_healing_salve() {
         .set_pools(50, 100)
         .use_item_on("item_flask", axe)
         .until_effect(axe, Ef::MENDING);
-    s.advance(secs(1.3));
-    assert_eq!(s.view(axe).item_cooldown(Item::BLINK_DAGGER), secs(0.0));
-    assert_eq!(s.view(axe).item_mute(Item::BLINK_DAGGER), secs(0.0));
+    s.advance(1.3.s());
+    assert_eq!(s.view(axe).item_cooldown(Item::BLINK_DAGGER), 0.s());
+    assert_eq!(s.view(axe).item_mute(Item::BLINK_DAGGER), 0.s());
     s.expect_effect(axe, Ef::MENDING);
 }
 
@@ -637,7 +637,7 @@ fn allied_hero_under_venomous_gale_below_quarter_hp_is_deniable() {
     let mark = s.checkpoint();
     s.hero(lion).attack(axe);
     let (axe_for_lion, lion_self) = (s.entity_of(lion, axe).unwrap(), s.view(lion).id);
-    s.wait_until(secs(1.5), "Lion swings to deny Venomous-Galed Axe", |s| {
+    s.wait_until(1.5.s(), "Lion swings to deny Venomous-Galed Axe", |s| {
         s.events_for(lion).since(mark).raw().iter().any(|ev| {
             matches!(
                 ev.kind,

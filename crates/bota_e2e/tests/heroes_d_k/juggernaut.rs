@@ -6,8 +6,8 @@ use bota_proto::{
     ItemSlot, Order, RejectReason, StatusFlags, TalentSlot, Target, Team, UnitKind,
 };
 use bota_testkit::{
-    ARENA_WEST, Seat, SeatHandle, TestServer, arena_east, arena_offset, assert_duration_approx,
-    east, ms, secs,
+    ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, arena_offset,
+    assert_duration_approx, east,
 };
 
 fn jugg_kit_arena() -> (TestServer, [SeatHandle; 2]) {
@@ -68,8 +68,8 @@ fn blade_fury_dispels_immunity_l15_ms_bkb_and_scepter_attacks() {
         .refresh()
         .cast_on(Ab::CRYSTAL_NOVA, ARENA_WEST)
         .until_cast();
-    s.wait_for_effect_end(jugg, Ef::BLADE_FURY, secs(6.0));
-    s.advance(ms(50));
+    s.wait_for_effect_end(jugg, Ef::BLADE_FURY, 6.s());
+    s.advance(50.ms());
     s.expect_no_status(jugg, StatusFlags::DISARMED);
     s.expect_no_effect(jugg, Ef::CRYSTAL_NOVA);
     let dealt = s.ability_damage_since(jugg, mark_spin, Ab::BLADE_FURY, foe);
@@ -82,18 +82,18 @@ fn blade_fury_dispels_immunity_l15_ms_bkb_and_scepter_attacks() {
     let log_bkb = s.measure(jugg, |s| {
         s.hero(jugg).cast(Ab::BLADE_FURY).until_cast();
         s.hero(jugg).attack(foe);
-        s.advance(secs(1.0));
+        s.advance(1.s());
     });
     log_bkb.damaged(foe).by_ability(Ab::BLADE_FURY).assert_any();
     log_bkb.attack_launched().by(jugg).assert_none();
-    s.wait_for_effect_end(jugg, Ef::BLADE_FURY, secs(5.0));
+    s.wait_for_effect_end(jugg, Ef::BLADE_FURY, 5.s());
 
     // With Scepter: periodic 75% physical attacks on BKB foe keep rhythm when AS rises.
     s.hero(jugg).scepter().refresh();
     s.activate_bkb(foe);
     let m_scep = s.checkpoint();
     s.hero(jugg).cast(Ab::BLADE_FURY).until_cast();
-    s.wait_until(secs(1.5), "1st Scepter spin physical attack", |s| {
+    s.wait_until(1.5.s(), "1st Scepter spin physical attack", |s| {
         s.events_for(jugg)
             .since(m_scep)
             .damaged(foe)
@@ -104,7 +104,7 @@ fn blade_fury_dispels_immunity_l15_ms_bkb_and_scepter_attacks() {
         .item("item_hyperstone")
         .item("item_hyperstone")
         .item("item_hyperstone");
-    s.advance(secs(2.5));
+    s.advance(2.5.s());
     let foe_id = s.entity_of(jugg, foe);
     let phys_events: Vec<(std::time::Duration, i32)> = s
         .events_for(jugg)
@@ -127,7 +127,7 @@ fn blade_fury_dispels_immunity_l15_ms_bkb_and_scepter_attacks() {
         .map(|w| w[1].0.saturating_sub(w[0].0))
         .collect();
     let steady = *gaps.last().unwrap();
-    assert!(gaps.iter().all(|&g| g + ms(35) >= steady));
+    assert!(gaps.iter().all(|&g| g + 35.ms() >= steady));
 }
 
 #[test]
@@ -141,14 +141,14 @@ fn blade_fury_l1_exact_25_beat_cadence_and_150_tick_duration() {
     .passive()
     .build();
     let creep = s.spawn_demo_melee_creep(jugg, Team::Dire, arena_east(150));
-    s.unit(creep).root_self(secs(15.0)).disarm_self(secs(15.0));
+    s.unit(creep).root_self(15.s()).disarm_self(15.s());
 
     let mc = s.checkpoint();
     s.hero(jugg).cast(Ab::BLADE_FURY).until_cast();
     let t_cast = s.game_time();
-    s.advance(secs(4.95));
+    s.advance(4.95.s());
     s.expect_effect(jugg, Ef::BLADE_FURY);
-    s.advance(ms(100));
+    s.advance(100.ms());
     s.expect_no_effect(jugg, Ef::BLADE_FURY);
     let blows: Vec<(std::time::Duration, i32)> = s
         .events_for(jugg)
@@ -168,7 +168,7 @@ fn blade_fury_l1_exact_25_beat_cadence_and_150_tick_duration() {
     assert!(
         blows
             .windows(2)
-            .all(|w| (ms(195)..=ms(205)).contains(&w[1].0.saturating_sub(w[0].0)))
+            .all(|w| (195.ms()..=205.ms()).contains(&w[1].0.saturating_sub(w[0].0)))
     );
 }
 
@@ -189,7 +189,7 @@ fn healing_ward_regen_linger_hits_to_kill_shard_and_cd_talent() {
     s.hero(jugg)
         .cast_on(Ab::HEALING_WARD, arena_east(100))
         .until_cast();
-    s.advance(secs(1.1));
+    s.advance(1.1.s());
     s.expect_effect(jugg, Ef::HEALING_WARD_HEAL);
     assert!(s.view(jugg).hp > hp_low + 60);
 
@@ -209,7 +209,7 @@ fn healing_ward_regen_linger_hits_to_kill_shard_and_cd_talent() {
     };
     assert_eq!(kill_ward_hits(&mut s), 1);
     s.expect_effect(jugg, Ef::HEALING_WARD_HEAL);
-    s.advance(secs(2.7));
+    s.advance(2.7.s());
     s.expect_no_effect(jugg, Ef::HEALING_WARD_HEAL);
 
     // Shard (+1 hit -> 2 hits) + L10R (-12s CD: 60s -> 48s).
@@ -221,8 +221,8 @@ fn healing_ward_regen_linger_hits_to_kill_shard_and_cd_talent() {
         .until_cast();
     assert_duration_approx(
         s.view(jugg).ability_cooldown_remaining(Ab::HEALING_WARD),
-        secs(48.0),
-        ms(300),
+        48.s(),
+        300.ms(),
         "L10R -12s Healing Ward CD = 48s",
     );
     assert_eq!(kill_ward_hits(&mut s), 2);
@@ -240,7 +240,7 @@ fn blade_dance_prd_crit_l20_l25_lifesteal_and_break() {
         Seat::dire(HeroId::PUDGE).east(140).level(30).passive(),
     ])
     .build();
-    s.hero(jugg).root_self(secs(30.0));
+    s.hero(jugg).root_self(30.s());
 
     let (mut crits, mut crit_heals) = (0u32, 0u32);
     for _ in 0..12 {
@@ -266,7 +266,7 @@ fn blade_dance_prd_crit_l20_l25_lifesteal_and_break() {
     assert!((2..=8).contains(&crits) && crit_heals == crits);
 
     // Break completely suspends Blade Dance (0 crits in 8 swings).
-    s.hero(jugg).break_passives(secs(10.0));
+    s.hero(jugg).break_passives(10.s());
     s.expect_status(jugg, StatusFlags::BROKEN);
     let brk_crits = s
         .measure(jugg, |s| {
@@ -294,16 +294,16 @@ fn bladeform_innate_12_cap_break_linger_hostile_only_and_l10_talent() {
     s.hero(jugg)
         .reset_hero()
         .level(10)
-        .root_self(secs(60.0))
-        .disarm_self(secs(60.0))
+        .root_self(60.s())
+        .disarm_self(60.s())
         .at(ARENA_WEST);
-    s.hero(nyx).root_self(secs(60.0));
+    s.hero(nyx).root_self(60.s());
 
     let (agi0, ms0) = (s.view(jugg).attributes.agility, s.view(jugg).move_speed);
-    s.advance(secs(4.1));
+    s.advance(4.1.s());
     s.expect_effect(jugg, Ef::BLADEFORM);
     assert!(s.view(jugg).attributes.agility > agi0 && s.view(jugg).move_speed > ms0);
-    s.advance(secs(22.0));
+    s.advance(22.s());
     assert_eq!(s.view(jugg).effect_stacks(Ef::BLADEFORM), Some(12));
 
     // Hostile non-removal damage resets BLADEFORM into 2.0s BLADEFORM_LINGER.
@@ -313,12 +313,12 @@ fn bladeform_innate_12_cap_break_linger_hostile_only_and_l10_talent() {
     s.wait_effect(jugg, Ef::BLADEFORM_LINGER);
     s.expect_no_effect(jugg, Ef::BLADEFORM);
     assert!((s.view(jugg).attributes.agility - agi12).abs() <= Fixed::from_ratio(1, 10));
-    s.advance(secs(2.2));
+    s.advance(2.2.s());
     s.expect_no_effect(jugg, Ef::BLADEFORM_LINGER);
     assert_eq!(s.view(jugg).attributes.agility, agi0);
 
     // Vendetta Break (4s > 2s linger) prevents new Bladeform stacks until Break expires.
-    s.advance(secs(2.2));
+    s.advance(2.2.s());
     s.expect_effect(jugg, Ef::BLADEFORM);
     s.hero(nyx)
         .cast(Ab::VENDETTA)
@@ -327,16 +327,16 @@ fn bladeform_innate_12_cap_break_linger_hostile_only_and_l10_talent() {
         .until_hit();
     s.hero(nyx).stop();
     s.wait_status(jugg, StatusFlags::BROKEN);
-    s.advance(secs(2.2));
+    s.advance(2.2.s());
     s.expect_status(jugg, StatusFlags::BROKEN);
     s.expect_no_effect(jugg, Ef::BLADEFORM);
-    s.advance(secs(1.5));
+    s.advance(1.5.s());
     s.expect_no_effect(jugg, Ef::BLADEFORM);
     s.wait_status_end(jugg, StatusFlags::BROKEN);
 
     // L10L (-1s gain time -> 1.0s): gains >= 2 stacks in 2.3s.
     s.hero(jugg).talent(TalentSlot(0));
-    s.advance(secs(2.3));
+    s.advance(2.3.s());
     assert!(s.view(jugg).effect_stacks(Ef::BLADEFORM).unwrap_or(0) >= 2);
 }
 
@@ -356,7 +356,7 @@ fn omnislash_invulnerability_invis_early_end_and_linkens_block() {
                 .cast_on(Ab::OMNISLASH, foe)
                 .until_effect(jugg, Ef::OMNISLASH);
             s.expect_status(jugg, StatusFlags::INVULNERABLE);
-            s.wait_for_effect_end(jugg, Ef::OMNISLASH, secs(5.0));
+            s.wait_for_effect_end(jugg, Ef::OMNISLASH, 5.s());
         })
         .damaged(foe)
         .total();
@@ -375,13 +375,13 @@ fn omnislash_invulnerability_invis_early_end_and_linkens_block() {
     .with_fog()
     .build();
     sf.hero(foef).use_item(ItemId::SHADOW_BLADE).until_cast();
-    sf.advance(secs(0.5));
+    sf.advance(0.5.s());
     let creep = sf.spawn_demo_melee_creep(jf, Team::Dire, arena_east(150));
-    sf.unit(creep).root_self(secs(10.0)).disarm_self(secs(10.0));
+    sf.unit(creep).root_self(10.s()).disarm_self(10.s());
     sf.hero(jf).damage_on(creep, 540, DamageKind::Pure);
     let invis_hp0 = sf.view(foef).hp;
     sf.hero(jf).cast_on(Ab::OMNISLASH, creep).until_cast();
-    sf.advance(secs(1.0));
+    sf.advance(1.s());
     assert_eq!(sf.view(foef).hp, invis_hp0);
     sf.expect_no_effect(jf, Ef::OMNISLASH);
 
@@ -397,7 +397,7 @@ fn omnislash_invulnerability_invis_early_end_and_linkens_block() {
     ])
     .build();
     sl.hero(jl).cast_on(Ab::OMNISLASH, fl).until_cast();
-    sl.advance(ms(150));
+    sl.advance(150.ms());
     sl.expect_no_effect(jl, Ef::OMNISLASH);
 }
 
@@ -405,10 +405,10 @@ fn omnislash_invulnerability_invis_early_end_and_linkens_block() {
 fn blade_fury_refuses_omnislash_and_allows_ward_items_and_tp_scroll() {
     let (mut s, [jugg, _]) = jugg_kit_arena();
     let c1 = s.spawn_demo_melee_creep(jugg, Team::Dire, arena_east(150));
-    s.unit(c1).root_self(secs(30.0)).disarm_self(secs(30.0));
+    s.unit(c1).root_self(30.s()).disarm_self(30.s());
 
     s.hero(jugg).cast(Ab::BLADE_FURY).until_cast();
-    s.advance(ms(300));
+    s.advance(300.ms());
     s.hero(jugg)
         .try_cast_on(Ab::OMNISLASH, c1)
         .expect_rejected(RejectReason::Disabled);
@@ -425,11 +425,11 @@ fn blade_fury_refuses_omnislash_and_allows_ward_items_and_tp_scroll() {
     s.expect_effect(jugg, Ef::BLADE_FURY);
 
     // Wait for Force Staff push, then TP Scroll works during Blade Fury.
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
     s.hero(jugg).refresh().cast(Ab::BLADE_FURY).until_cast();
     let start_pos = s.view(jugg).pos;
     s.hero(jugg).use_item(ItemId::TOWN_PORTAL_SCROLL);
-    s.wait_until(secs(3.5), "TP finishes during Blade Fury", |s| {
+    s.wait_until(3.5.s(), "TP finishes during Blade Fury", |s| {
         !s.view(jugg).pos.within(start_pos, Fixed::from_int(1000))
     });
     assert!(s.view(jugg).town_portal.is_none());
@@ -441,11 +441,11 @@ fn omnislash_refuses_blade_fury_and_tp_allows_ward_bkb_phase_and_queues_move() {
     let co1 = s.spawn_demo_melee_creep(jugg, Team::Dire, arena_east(150));
     let co2 = s.spawn_demo_melee_creep(jugg, Team::Dire, arena_offset(250, 60));
     for c in [co1, co2] {
-        s.unit(c).root_self(secs(20.0)).disarm_self(secs(20.0));
+        s.unit(c).root_self(20.s()).disarm_self(20.s());
     }
 
     s.hero(jugg).cast_on(Ab::OMNISLASH, co1).until_cast();
-    s.advance(ms(200));
+    s.advance(200.ms());
     s.hero(jugg)
         .try_cast(Ab::BLADE_FURY)
         .expect_rejected(RejectReason::Disabled);
@@ -472,13 +472,13 @@ fn omnislash_refuses_blade_fury_and_tp_allows_ward_bkb_phase_and_queues_move() {
         .hero(jugg)
         .try_use_item_on("item_blink", arena_offset(0, 400));
     let _ = s.hero(jugg).try_use_item_on(ItemId::FORCE_STAFF, jugg);
-    s.advance(ms(150));
+    s.advance(150.ms());
     assert!(s.view(jugg).item_ready("item_blink") && s.view(jugg).item_ready(ItemId::FORCE_STAFF));
 
     let dest = arena_offset(-300, 0);
     s.hero(jugg).move_to(dest);
     s.expect_effect(jugg, Ef::OMNISLASH);
-    s.wait_for_effect_end(jugg, Ef::OMNISLASH, secs(4.0));
+    s.wait_for_effect_end(jugg, Ef::OMNISLASH, 4.s());
     s.wait_within(jugg, dest, 40);
 }
 
@@ -506,12 +506,12 @@ fn juggernaut_break_preserves_existing_bladeform_agility_and_speed() {
         Seat::dire(HeroId::SHADOW_DEMON).east(2000),
     ])
     .build();
-    s.advance(secs(12.0));
+    s.advance(12.s());
     let stacks0 = s.view(jugg).effect_stacks(Ef::BLADEFORM).unwrap_or(0);
     assert!(stacks0 >= 4);
     let agi0 = s.view(jugg).attributes.agility;
 
-    s.hero(jugg).break_passives(secs(5.0));
+    s.hero(jugg).break_passives(5.s());
     s.expect_status(jugg, StatusFlags::BROKEN);
     assert_eq!(s.view(jugg).effect_stacks(Ef::BLADEFORM), Some(stacks0));
     assert_eq!(s.view(jugg).attributes.agility, agi0);
@@ -534,7 +534,7 @@ fn juggernaut_omnislash_does_not_target_enemy_towers() {
         .at(east(tower_pos, -240))
         .cast_on(Ab::OMNISLASH, axe)
         .until_effect(jugg, Ef::OMNISLASH);
-    s.wait_for_effect_end(jugg, Ef::OMNISLASH, secs(1.4));
+    s.wait_for_effect_end(jugg, Ef::OMNISLASH, 1.4.s());
     assert!(!s.is_alive(axe) && s.unit_view(tower).hp == tower_hp0);
 }
 
@@ -554,19 +554,19 @@ fn juggernaut_omnislash_waits_grace_period_before_ending() {
     s.wait_death(cm);
     let t1 = s.game_time();
     s.wait_death(lina);
-    let interval = s.game_time().saturating_sub(t1).max(ms(34));
+    let interval = s.game_time().saturating_sub(t1).max(34.ms());
 
     // Wait interval + 67ms (< 150ms grace window): Omnislash stays active and picks up Axe.
-    s.advance(interval + ms(67));
+    s.advance(interval + 67.ms());
     s.expect_effect(jugg, Ef::OMNISLASH);
     let jpos = s.view(jugg).pos;
     s.hero(axe).at(east(jpos, 120));
-    s.advance(interval + ms(170));
+    s.advance(interval + 170.ms());
     assert!(s.view(jugg).has_effect(Ef::OMNISLASH) && s.view(axe).hp < axe_hp0);
 
     // Move Axe past 150ms empty-target grace window: Omnislash ends.
     s.hero(axe).at(arena_east(1500));
-    s.wait_for_effect_end(jugg, Ef::OMNISLASH, interval + ms(300));
+    s.wait_for_effect_end(jugg, Ef::OMNISLASH, interval + 300.ms());
 }
 
 #[test]
@@ -580,7 +580,7 @@ fn juggernaut_bladeform_fades_on_creep_damage() {
     s.wait_stacks(jugg, Ef::BLADEFORM, 1);
     let mark = s.checkpoint();
     s.create_creeps(jugg, true, arena_east(80));
-    s.wait_until(secs(5.0), "enemy creep deals damage to Juggernaut", |s| {
+    s.wait_until(5.s(), "enemy creep deals damage to Juggernaut", |s| {
         s.events_for(jugg)
             .since(mark)
             .damaged(jugg)

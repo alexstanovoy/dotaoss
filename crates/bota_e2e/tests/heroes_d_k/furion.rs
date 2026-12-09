@@ -8,8 +8,8 @@ use bota_proto::{
     ItemId, RejectReason, StatusFlags, TalentSlot, Team, UnitKind, Vec2,
 };
 use bota_testkit::{
-    ARENA_WEST, Seat, SeatHandle, TestServer, arena_east, arena_offset, assert_duration_approx, ms,
-    secs,
+    ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, arena_offset,
+    assert_duration_approx,
 };
 
 fn np_duel(lvl: u8, skills: &[(Ab, u8)], foe: HeroId, dx: i32) -> (TestServer, [SeatHandle; 2]) {
@@ -68,7 +68,7 @@ fn furion_spawn_stats_and_spirit_of_the_forest_attack_target_and_break() {
             / 4
     };
     let forest_dmg = sample_avg(&mut s);
-    s.hero(np).break_passives(secs(10.0));
+    s.hero(np).break_passives(10.s());
     s.expect_status(np, StatusFlags::BROKEN);
     let broken_dmg = sample_avg(&mut s);
     assert!(
@@ -102,7 +102,7 @@ fn sprout_ring_of_trees_aoe_damage_linkens_and_expiry() {
     assert_eq!(s.spectator().current().unwrap().planted_trees.len(), 8);
 
     // Sprout trees auto-expire after 4.0s at rank 4.
-    s.advance(secs(4.2));
+    s.advance(4.2.s());
     assert!(s.spectator().current().unwrap().planted_trees.is_empty());
 
     // Linken's Sphere blocks unit-targeted Sprout (0 damage, 0 trees planted).
@@ -110,7 +110,7 @@ fn sprout_ring_of_trees_aoe_damage_linkens_and_expiry() {
     s.hero(foe).at(arena_east(600)).item(ItemId::LINKENS_SPHERE);
     let mark_l = s.checkpoint();
     s.hero(np).cast_on(Ab::SPROUT, foe).until_cast();
-    s.advance(ms(200));
+    s.advance(200.ms());
     s.expect_no_damage(np, mark_l, foe);
     assert!(!s.view(foe).item_ready(ItemId::LINKENS_SPHERE));
     assert!(s.spectator().current().unwrap().planted_trees.is_empty());
@@ -121,7 +121,7 @@ fn teleportation_global_cast_point_and_l25_zero_cooldown() {
     let (mut s, [np, _]) = np_duel(25, &[(Ab::TELEPORTATION, 4)], HeroId::PUDGE, 1200);
     let far = arena_offset(3000, 1500);
     s.hero(np).cast_on(Ab::TELEPORTATION, far);
-    s.advance(secs(1.5));
+    s.advance(1.5.s());
     assert_eq!(s.view(np).pos, ARENA_WEST, "3s cast point not done yet");
     s.wait_within(np, far, 150);
     s.expect_cooldown(np, Ab::TELEPORTATION);
@@ -157,8 +157,8 @@ fn force_of_nature_summons_treants_talents_and_reset_hero() {
         .until_cast();
     assert_duration_approx(
         s.view(np).ability_cooldown_remaining(Ab::FORCE_OF_NATURE),
-        secs(20.0),
-        ms(500),
+        20.s(),
+        500.ms(),
         "L10R sets L4 Nature's Call CD to 20s",
     );
 
@@ -171,7 +171,7 @@ fn force_of_nature_summons_treants_talents_and_reset_hero() {
     );
 
     s.hero(np).reset_hero();
-    s.wait_until(secs(1.0), "ResetHero despawns Treants", |s| {
+    s.wait_until(1.s(), "ResetHero despawns Treants", |s| {
         s.summons_of(np).is_empty()
     });
 }
@@ -189,7 +189,7 @@ fn curse_of_the_forest_shard_passive_applies_on_hero_attack() {
     s.hero(np).stop();
     s.expect_effect(foe, Ef::CURSE_OF_THE_FOREST);
     assert!(s.view(foe).move_speed < ms0);
-    s.advance(secs(1.1));
+    s.advance(1.1.s());
     assert_eq!(
         s.events_for(np)
             .since(mark)
@@ -221,8 +221,8 @@ fn wrath_of_nature_global_bounces_ramping_damage_scepter_root_and_teardown() {
         .until_damage_on(foe2);
     assert_duration_approx(
         s.view(np).ability_cooldown_remaining(Ab::WRATH_OF_NATURE),
-        secs(65.0),
-        secs(1.0),
+        65.s(),
+        1.s(),
         "L20R reduces L3 Wrath CD from 85s to 65s",
     );
     assert_eq!(
@@ -236,7 +236,7 @@ fn wrath_of_nature_global_bounces_ramping_damage_scepter_root_and_teardown() {
     s.expect_effect(foe1, Ef::WRATH_OF_NATURE_ENTANGLE);
 
     s.hero(np).reset_hero();
-    s.advance(ms(100));
+    s.advance(100.ms());
 }
 
 #[test]
@@ -258,7 +258,7 @@ fn sprout_accepts_ground_and_allies_and_reset_removes_only_the_casters_trees() {
     assert_eq!(s.spectator().current().unwrap().planted_trees.len(), 16);
 
     s.hero(np).reset_hero();
-    s.wait_until(secs(1.0), "ResetHero removes Sprout rings", |s| {
+    s.wait_until(1.s(), "ResetHero removes Sprout rings", |s| {
         s.spectator().current().unwrap().planted_trees.is_empty()
     });
 }
@@ -274,7 +274,7 @@ fn sprout_rejects_ancients_and_reflects_enemy_unit_cast_once() {
     s.activate_lotus(foe);
     let log = s.measure(np, |s| {
         s.hero(np).cast_on(Ab::SPROUT, foe).until_damage_on(foe);
-        s.advance(ms(200));
+        s.advance(200.ms());
     });
     assert_eq!(log.damaged(foe).by_ability(Ab::SPROUT).count(), 1);
     assert_eq!(log.damaged(np).by_ability(Ab::SPROUT).count(), 1);
@@ -299,7 +299,7 @@ fn wrath_refuses_a_hidden_direct_target_and_clamps_point_aims() {
     s.hero(np)
         .cast_on(Ab::WRATH_OF_NATURE, Vec2::from_ints(30_000, 9000))
         .until_damage_on(visible);
-    s.advance(secs(1.0));
+    s.advance(1.s());
     s.expect_damaged_by(np, mark, visible, Ab::WRATH_OF_NATURE);
     s.expect_no_damage(far, mark, far);
 }
@@ -310,7 +310,7 @@ fn wrath_direct_cast_blocked_by_linkens() {
     s.hero(foe).level(6).item(ItemId::LINKENS_SPHERE);
     let mark = s.checkpoint();
     s.hero(np).cast_on(Ab::WRATH_OF_NATURE, foe).until_cast();
-    s.advance(ms(300));
+    s.advance(300.ms());
     s.expect_no_damage(np, mark, foe);
     s.expect_no_damage(np, mark, np);
 }
@@ -322,7 +322,7 @@ fn wrath_direct_cast_reflected_by_lotus_orb() {
     s.activate_lotus(foe);
     let mark = s.checkpoint();
     s.hero(np).cast_on(Ab::WRATH_OF_NATURE, foe).until_cast();
-    s.advance(ms(400));
+    s.advance(400.ms());
     s.expect_damaged_by(np, mark, foe, Ab::WRATH_OF_NATURE);
     s.expect_damaged_by(np, mark, np, Ab::WRATH_OF_NATURE);
 }
@@ -337,7 +337,7 @@ fn wrath_direct_cast_blocked_and_reflected_by_counterspell() {
         .until_effect(am, Ef::COUNTERSPELL);
     let mark = s.checkpoint();
     s.hero(np).cast_on(Ab::WRATH_OF_NATURE, am).until_cast();
-    s.advance(ms(400));
+    s.advance(400.ms());
     s.expect_no_damage(np, mark, am);
     s.expect_damaged_by(np, mark, np, Ab::WRATH_OF_NATURE);
 }
@@ -377,7 +377,7 @@ fn curse_of_the_oldgrowth_refreshes_each_attackers_stack_without_reveal() {
     let mark = s.checkpoint();
     s.hero(nyx).cast(Ab::VENDETTA).until_cast();
     assert!(!s.can_see(np, nyx));
-    s.advance(secs(1.2));
+    s.advance(1.2.s());
     let ticks_count = s
         .events_for(nyx)
         .since(mark)
@@ -392,7 +392,7 @@ fn sprout_magical_damage_pays_debuff_immunity_magic_resistance() {
     for (immune, expected) in [(false, 52), (true, 21)] {
         let (mut s, [np, foe]) = np_duel(7, &[(Ab::SPROUT, 1)], HeroId::PUDGE, 400);
         if immune {
-            s.hero(foe).spell_immune(secs(5.0));
+            s.hero(foe).spell_immune(5.s());
         }
         let hit = s.hero(np).cast_on(Ab::SPROUT, foe).until_hit_on(foe);
         assert_eq!(
@@ -434,7 +434,7 @@ fn wrath_of_nature_hits_all_visible_targets_past_sixteen_bounces() {
             s.hero(np)
                 .cast_on(Ab::WRATH_OF_NATURE, ARENA_WEST)
                 .until_cast();
-            s.advance(secs(5.0));
+            s.advance(5.s());
         })
         .all()
         .filter_map(|e| match e.kind {
@@ -478,7 +478,7 @@ fn wrath_of_nature_breaks_equal_distance_ties_by_seed() {
         let hits: Vec<EntityId> = st
             .measure(np_t, |s| {
                 s.hero(np_t).cast_on(Ab::WRATH_OF_NATURE, aim).until_cast();
-                s.advance(secs(1.2));
+                s.advance(1.2.s());
             })
             .all()
             .filter_map(|e| match e.kind {
@@ -521,7 +521,7 @@ fn furion_treant_includes_hero_bonus_in_the_same_physical_attack() {
     let treant = s.wait_summons(np, Ab::FORCE_OF_NATURE, 1)[0];
     let log = s.measure(np, |s| {
         s.unit(treant).attack(axe);
-        s.advance(secs(2.4));
+        s.advance(2.4.s());
     });
     log.damaged(axe)
         .by_source(treant.id())
@@ -545,7 +545,7 @@ fn a_tango_off_a_sprout_tree_lasts_the_ordinary_16_seconds() {
     ])
     .build();
     s.hero(np).cast_on(Ab::SPROUT, arena_east(300)).until_cast();
-    s.wait_until(secs(1.0), "Sprout planted trees", |s| {
+    s.wait_until(1.s(), "Sprout planted trees", |s| {
         !s.view_of(np).planted_trees.is_empty()
     });
     let tree = *s
@@ -556,7 +556,7 @@ fn a_tango_off_a_sprout_tree_lasts_the_ordinary_16_seconds() {
         .unwrap();
     s.hero(np)
         .use_item_on(ItemId::TANGO, tree)
-        .until_cast_within(secs(2.0));
+        .until_cast_within(2.s());
     let dur = s
         .view(np)
         .effects

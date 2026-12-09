@@ -7,7 +7,7 @@ use bota_proto::{
     ItemSlot, Order, RejectReason, RulePreset, RuneKind, SlotId, StatusFlags, TalentSlot, Target,
     Team, UnitKind, Vec2, limits::MAX_QUEUED_ORDERS,
 };
-use bota_testkit::{ARENA_EAST, ARENA_WEST, Seat, TestServer, arena_east, offset, secs};
+use bota_testkit::{ARENA_EAST, ARENA_WEST, DurationExt, Seat, TestServer, arena_east, offset};
 
 #[test]
 fn order_legality_disabled_resource_followthrough_and_item_owner_states() {
@@ -54,10 +54,10 @@ fn order_legality_disabled_resource_followthrough_and_item_owner_states() {
         (ControlKind::Disarm, Verdict::Legal, Verdict::Legal),
         (ControlKind::Silence, Verdict::Legal, Verdict::Legal),
     ] {
-        s.hero(foe).control(pudge, ctrl, secs(1.5));
+        s.hero(foe).control(pudge, ctrl, 1.5.s());
         assert_eq!(s.hero(pudge).assert_exact_parity(hook), expect_cast);
         assert_eq!(s.hero(pudge).assert_exact_parity(dagon), expect_item);
-        s.advance(secs(1.7));
+        s.advance(1.7.s());
     }
 
     // Glyph: OnCooldown during pregame, Legal after 3:00 post-horn lockout, OnCooldown after use.
@@ -66,7 +66,7 @@ fn order_legality_disabled_resource_followthrough_and_item_owner_states() {
         Verdict::Illegal(RejectReason::OnCooldown)
     );
     s.start_game();
-    s.advance(secs(181.0));
+    s.advance(181.s());
     assert_eq!(
         s.hero(pudge).assert_exact_parity(Order::Glyph),
         Verdict::Legal
@@ -89,9 +89,9 @@ fn order_legality_disabled_resource_followthrough_and_item_owner_states() {
     // Enemy picking up dropped Dagon II cannot use it (ItemRestricted).
     let drop_at = s.view(pudge).pos;
     s.hero(pudge).stop().drop_item(ItemId::DAGON_2, drop_at);
-    let loot_id = s.wait_for_loot(foe, ItemId::DAGON_2, secs(2.0));
+    let loot_id = s.wait_for_loot(foe, ItemId::DAGON_2, 2.s());
     s.hero(foe).at(offset(drop_at, 40, 0)).take(loot_id);
-    s.wait_for_item(foe, ItemId::DAGON_2, secs(2.0));
+    s.wait_for_item(foe, ItemId::DAGON_2, 2.s());
     let pudge_id = s.entity_of(foe, pudge).unwrap();
     let dagon_slot = s.view(foe).item_slot(ItemId::DAGON_2);
     assert_eq!(
@@ -118,7 +118,7 @@ fn order_legality_taunt_refuses_item_use_put_and_take() {
     .build();
 
     s.hero(pudge).drop_item(ItemId::IRON_BRANCH, ARENA_WEST);
-    let loot_id = s.wait_for_loot(pudge, ItemId::IRON_BRANCH, secs(2.0));
+    let loot_id = s.wait_for_loot(pudge, ItemId::IRON_BRANCH, 2.s());
     let sr_slot = s.view(pudge).item_slot("item_soul_ring");
     let br_slot = s.view(pudge).item_slot(ItemId::IRON_BRANCH);
 
@@ -159,7 +159,7 @@ fn order_legality_leash_refuses_blink_ability_and_item() {
     .build();
 
     s.hero(slark).face_toward(qop).cast(AbilityId::POUNCE);
-    s.wait_for_effect(qop, EffectId::POUNCE_LEASH, secs(1.5));
+    s.wait_for_effect(qop, EffectId::POUNCE_LEASH, 1.5.s());
     let dest = offset(s.view(qop).pos, 400, 0);
     assert_eq!(
         s.hero(qop).assert_exact_parity(Order::Cast {
@@ -321,7 +321,7 @@ fn order_legality_stun_castable_upgrades_scepter_shard_and_talent() {
             }
             let (mut s, [rad, dire]) =
                 TestServer::arena([spec, Seat::dire(HeroId::PUDGE).at(ARENA_EAST)]).build();
-            s.hero(dire).stun(rad, secs(3.0));
+            s.hero(dire).stun(rad, 3.s());
             let expected = if upgraded {
                 Verdict::Legal
             } else {
@@ -538,7 +538,7 @@ fn order_legality_meepo_clone_tempest_double_and_primal_split_substitution() {
 
     // Brewmaster Primal Split substitutes Brewmaster: hero body refuses orders, Brewling accepts Move.
     s.hero(brew).cast(AbilityId::PRIMAL_SPLIT).until_cast();
-    let brewling = s.wait_spawn_within(brew, secs(1.5), "Brewlings spawn", |u| {
+    let brewling = s.wait_spawn_within(brew, 1.5.s(), "Brewlings spawn", |u| {
         u.owner == Some(SlotId(brew.index() as u8))
             && u.kind != UnitKind::Courier
             && u.hero.is_none()
@@ -617,7 +617,7 @@ fn client_legality_does_not_certify_attacking_teammate_loot() {
     ])
     .build();
     s.hero(axe).drop_item("item_diadem", ARENA_WEST);
-    let loot_id = s.wait_for_loot(am, "item_diadem", secs(1.0));
+    let loot_id = s.wait_for_loot(am, "item_diadem", 1.s());
     let (verdict, res) = s.hero(am).try_order_with_parity(Order::Attack {
         target: Target::Unit(loot_id),
     });
@@ -638,7 +638,7 @@ fn client_legality_refuses_patrol_while_taunted() {
     ])
     .build();
     s.hero(axe).cast(AbilityId::BERSERKERS_CALL).until_cast();
-    s.wait_for_status(dk, StatusFlags::TAUNTED, secs(1.5));
+    s.wait_for_status(dk, StatusFlags::TAUNTED, 1.5.s());
     let patrol = Order::Patrol {
         to: offset(s.view(dk).pos, 400, 0),
     };
@@ -666,7 +666,7 @@ fn client_order_legality_does_not_certify_legal_when_server_rejects_ally_cast_in
     s.hero(riki)
         .cast_on(AbilityId::SMOKE_SCREEN, axe_spot)
         .until_cast();
-    s.wait_for_status(axe, StatusFlags::SILENCED, secs(0.5));
+    s.wait_for_status(axe, StatusFlags::SILENCED, 0.5.s());
 
     let slot = s.view(abaddon).ability_slot(AbilityId::APHOTIC_SHIELD);
     let axe_id = s.entity_of(abaddon, axe).unwrap();

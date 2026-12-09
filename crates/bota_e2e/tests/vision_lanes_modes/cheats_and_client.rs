@@ -20,7 +20,7 @@ use bota_proto::{
     Vec2, WorldView,
 };
 use bota_testkit::{
-    ARENA_EAST, ARENA_WEST, Checkpoint, Seat, SeatHandle, TestServer, arena_east, ms, secs,
+    ARENA_EAST, ARENA_WEST, Checkpoint, DurationExt, Seat, SeatHandle, TestServer, arena_east,
 };
 
 type ViewEdit = fn(&mut WorldView);
@@ -289,7 +289,7 @@ fn cheat_gold_levels_item_wtf_refresh_and_reset_hero() {
     );
     assert!(s.view(hero).ability_ready(Ab::RAZE_NEAR));
     let g_state = s.glyph_state(hero, Team::Radiant).unwrap();
-    assert!(g_state.charges.unwrap() >= 1 && g_state.ready_after == Some(secs(0.0)));
+    assert!(g_state.charges.unwrap() >= 1 && g_state.ready_after == Some(0.s()));
 
     s.hero(hero).reset_hero();
     assert_eq!(
@@ -369,7 +369,7 @@ fn cheat_respawn_invulnerable_all_vision_create_hero_and_level_bots() {
         s.spawn_created_hero(hero, HeroId::SHADOW_FIEND, true, offset(ARENA_WEST, 120, 0));
     let mark = s.checkpoint();
     let bot_pos = s.unit_view(enemy_bot).pos;
-    s.advance(secs(2.0));
+    s.advance(2.s());
     assert!(
         s.events_for(hero)
             .since(mark)
@@ -378,7 +378,7 @@ fn cheat_respawn_invulnerable_all_vision_create_hero_and_level_bots() {
     );
     assert_eq!(s.unit_view(enemy_bot).pos, bot_pos);
     s.unit(enemy_bot).at(offset(ARENA_WEST, 180, 0));
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert!(
         s.events_for(hero)
             .since(mark)
@@ -427,7 +427,7 @@ fn cheat_creeps_start_game_time_of_day_and_neutrals() {
     assert!(s.is_night());
     s.time_of_day(true);
     assert!(s.is_night());
-    s.advance(secs(300.0));
+    s.advance(300.s());
     assert!(!s.is_night());
 
     let (mut sf, [_]) = TestServer::arena([Seat::rad(HeroId::SHADOW_FIEND)])
@@ -454,7 +454,7 @@ fn modifier_cheat_validation_targeting_expiry_replace_and_mana_scaling() {
             .item(ItemId::BUTTERFLY),
         Seat::dire(HeroId::SHADOW_FIEND).at(ARENA_EAST),
     ])
-    .fixed_respawn(secs(0.5))
+    .fixed_respawn(0.5.s())
     .build();
 
     let bad_edits: [fn(&mut ModifierSpec); 14] = [
@@ -519,18 +519,18 @@ fn modifier_cheat_validation_targeting_expiry_replace_and_mana_scaling() {
     // Targeted modifier lands only on target, lifts on expiry, replaces prior, clears idempotently.
     let (dire_hp0, rad_hp0) = (s.view(dire).max_hp, s.view(rad).max_hp);
     s.hero(rad)
-        .apply_modifier(dire, mod_spec(|m| m.max_hp = 15_000), secs(0.2));
+        .apply_modifier(dire, mod_spec(|m| m.max_hp = 15_000), 0.2.s());
     assert!(s.view(dire).max_hp > dire_hp0 && s.view(rad).max_hp == rad_hp0);
-    s.wait_until(secs(0.5), "modifier expires", |s| {
+    s.wait_until(0.5.s(), "modifier expires", |s| {
         s.view(dire).max_hp == dire_hp0
     });
 
     let base_as = s.view(rad).attack_speed;
     s.hero(rad)
-        .apply_modifier(Target::None, mod_spec(|m| m.attack_speed = 600), secs(5.0));
+        .apply_modifier(Target::None, mod_spec(|m| m.attack_speed = 600), 5.s());
     assert_eq!(s.view(rad).attack_speed - base_as, 600);
     s.hero(rad)
-        .apply_modifier(Target::None, mod_spec(|m| m.max_hp = 12_000), secs(5.0));
+        .apply_modifier(Target::None, mod_spec(|m| m.max_hp = 12_000), 5.s());
     assert_eq!(s.view(rad).attack_speed, base_as);
     s.hero(rad)
         .clear_modifiers(Target::None)
@@ -539,11 +539,8 @@ fn modifier_cheat_validation_targeting_expiry_replace_and_mana_scaling() {
 
     // Scaled mana cost shown, spent on cast, cleared on death (kept kit nominal & respawn clean).
     let full_mana = ability_mana_cost(Ab::RAZE_NEAR, 1);
-    s.hero(rad).apply_modifier(
-        Target::None,
-        mod_spec(|m| m.mana_cost_rate = 5_000),
-        secs(30.0),
-    );
+    s.hero(rad)
+        .apply_modifier(Target::None, mod_spec(|m| m.mana_cost_rate = 5_000), 30.s());
     assert_eq!(
         s.view(rad).ability(Ab::RAZE_NEAR).mana_cost,
         Some(full_mana / 2)
@@ -557,7 +554,7 @@ fn modifier_cheat_validation_targeting_expiry_replace_and_mana_scaling() {
         s.player(rad).kit.as_ref().unwrap().abilities[0].mana_cost,
         Some(full_mana)
     );
-    s.wait_for_respawn(rad, secs(2.0));
+    s.wait_for_respawn(rad, 2.s());
     assert_eq!(
         s.view(rad).ability(Ab::RAZE_NEAR).mana_cost,
         Some(full_mana)
@@ -574,22 +571,19 @@ fn modifier_cheat_gold_income_scales_kill_and_assist_only() {
     .build();
 
     let g0 = s.player(killer).gold();
-    s.hero(killer).apply_modifier(
-        Target::None,
-        mod_spec(|m| m.gold_income = 15_000),
-        secs(30.0),
-    );
+    s.hero(killer)
+        .apply_modifier(Target::None, mod_spec(|m| m.gold_income = 15_000), 30.s());
     assert_eq!(s.player(killer).gold(), g0);
 
     // Passive gold unscaled.
     let g_p0 = s.player(killer).gold();
-    s.advance(secs(0.75));
+    s.advance(0.75.s());
     assert!(s.player(killer).gold() - g_p0 <= 1);
 
     // Sell refund unscaled 50%.
     s.hero(killer)
         .at(fountain_landing_aim(map_of(DOTA_ID), Team::Radiant));
-    s.advance(secs(11.0));
+    s.advance(11.s());
     let g_sell0 = s.player(killer).gold();
     s.hero(killer).sell(ItemId::BUTTERFLY);
     let bfly_cost = ITEMS[usize::from(ItemId::BUTTERFLY.0)].cost;
@@ -645,7 +639,7 @@ fn client_session_ledger_standing_orders_and_tp_events() {
         target: Target::Pos(offset(home, 1_500, 1_500)),
     };
     s.hero(rad).order(walk);
-    s.advance(ms(150));
+    s.advance(150.ms());
     assert_eq!(standing_order(&s, rad), Some(walk));
 
     s.hero(rad)
@@ -669,7 +663,7 @@ fn client_session_ledger_standing_orders_and_tp_events() {
     s.hero(rad).refresh();
     let mark_tp = s.checkpoint();
     s.hero(rad).use_item_on(ItemId::TOWN_PORTAL_SCROLL, t1);
-    s.advance(secs(0.4));
+    s.advance(0.4.s());
     s.hero(rad).stop();
     assert!(has_ev(&s, rad, mark_tp, tp_ev(false)));
 
@@ -679,7 +673,7 @@ fn client_session_ledger_standing_orders_and_tp_events() {
         .order(walk);
     let mark_tp2 = s.checkpoint();
     s.hero(rad).use_item_on(ItemId::TOWN_PORTAL_SCROLL, t1);
-    s.wait_until(secs(6.0), "TP scroll lands", |s| {
+    s.wait_until(6.s(), "TP scroll lands", |s| {
         has_ev(s, rad, mark_tp2, tp_ev(true))
     });
     assert_eq!(standing_order(&s, rad), None);

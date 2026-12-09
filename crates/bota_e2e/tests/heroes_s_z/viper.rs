@@ -27,7 +27,7 @@ fn poison_attack_autocast_stacking_dot_slow_mr_and_shard_building_targeting() {
     assert!(s.view(v).ability(Ab::POISON_ATTACK).on);
     let mana0 = s.view(v).mana;
     s.hero(v).attack(foe);
-    s.advance(secs(2.0));
+    s.advance(2.s());
     assert!(s.view(v).mana < mana0);
     let stacks = s
         .view(foe)
@@ -50,7 +50,7 @@ fn poison_attack_autocast_stacking_dot_slow_mr_and_shard_building_targeting() {
         .shard()
         .talent(Talent::PoisonAttackPct)
         .refresh_hero(false, true);
-    s.wait_until(secs(10.0), "8 Poison Attack stacks with Shard", |s| {
+    s.wait_until(10.s(), "8 Poison Attack stacks with Shard", |s| {
         s.view(foe).effect_stacks(Ef::VIPER_POISON_ATTACK_SLOW) == Some(8)
     });
     assert_eq!(s.view(foe).armor, base_armor - Fixed::from_int(8));
@@ -104,22 +104,22 @@ fn nethertoxin_ramping_dot_attack_slow_and_l25_expanding_radius() {
     .facing_each_other()
     .passive()
     .build();
-    s.hero(v).control(foe, ControlKind::Root, secs(10.0));
+    s.hero(v).control(foe, ControlKind::Root, 10.s());
     let base_as = exact_attack_speed(s.view(foe).as_view());
 
     s.hero(v).cast_on(Ab::NETHERTOXIN, ARENA_WEST).until_cast();
-    s.wait_for_no_projectiles(v, secs(1.0));
+    s.wait_for_no_projectiles(v, 1.s());
     s.expect_no_effect(foe, Ef::VIPER_NETHERTOXIN);
 
     // L25 talent expands radius (+25 every 0.5s) past 480u within ~2.5s.
     let dmg = s
         .measure(v, |s| {
-            s.wait_for_effect(foe, Ef::VIPER_NETHERTOXIN, secs(3.5));
+            s.wait_for_effect(foe, Ef::VIPER_NETHERTOXIN, 3.5.s());
             assert_eq!(
                 exact_attack_speed(s.view(foe).as_view()),
                 base_as - Fixed::from_int(60)
             );
-            s.advance(secs(2.0));
+            s.advance(2.s());
         })
         .damaged(foe)
         .by(Ab::NETHERTOXIN)
@@ -142,7 +142,7 @@ fn corrosive_skin_passive_mr_retaliation_break_and_scepter() {
     assert!((mr_with_cs - 4703).abs() <= 1, "mr={mr_with_cs}");
 
     // Break disables passive MR (~2937bp).
-    s.break_passives(v, secs(1.5));
+    s.break_passives(v, 1.5.s());
     assert!((mr_bp(&s) - 2937).abs() <= 1);
     s.wait_status_end(v, Sf::BROKEN);
 
@@ -156,7 +156,7 @@ fn corrosive_skin_passive_mr_retaliation_break_and_scepter() {
                 exact_attack_speed(s.view(foe).as_view()),
                 foe_as0 - Fixed::from_int(36)
             );
-            s.advance(secs(1.2));
+            s.advance(1.2.s());
         })
         .damaged(foe)
         .by(Ab::CORROSIVE_SKIN)
@@ -173,7 +173,7 @@ fn corrosive_skin_passive_mr_retaliation_break_and_scepter() {
 
     let v_pos = s.view(v).pos;
     s.hero(v).cast_on(Ab::NETHERTOXIN, v_pos).until_cast();
-    s.advance(secs(4.2));
+    s.advance(4.2.s());
     assert!(mr_bp(&s) > mr_with_cs);
 }
 
@@ -206,7 +206,7 @@ fn viper_strike_pierces_bkb_breaks_undispellable_decays_slow_and_l25_talent() {
             // Undispellable.
             s.dispel(foe, false, false);
             s.expect_effect(foe, Ef::VIPER_STRIKE_SLOW);
-            s.advance(secs(4.0));
+            s.advance(4.s());
             assert!(s.view(foe).move_speed > ms_early);
         })
         .damaged(foe)
@@ -222,8 +222,8 @@ fn viper_strike_is_blocked_by_linkens_on_impact() {
         pudge_at(400).item(Item::LINKENS_SPHERE),
     );
     s.hero(v).cast_on(Ab::VIPER_STRIKE, foe).until_cast();
-    s.wait_until(secs(1.5), "Linken's absorbs Viper Strike", |s| {
-        s.view(foe).item_cooldown(Item::LINKENS_SPHERE) > secs(0.0)
+    s.wait_until(1.5.s(), "Linken's absorbs Viper Strike", |s| {
+        s.view(foe).item_cooldown(Item::LINKENS_SPHERE) > 0.s()
     });
     s.expect_no_effect(foe, Ef::VIPER_STRIKE_SLOW);
 }
@@ -245,7 +245,7 @@ fn viper_strike_emits_exact_tick_counts_base_and_l10_duration_talent() {
                 s.hero(v)
                     .cast_on(Ab::VIPER_STRIKE, foe)
                     .until_effect(foe, Ef::VIPER_STRIKE_SLOW);
-                s.wait_for_effect_end(foe, Ef::VIPER_STRIKE_SLOW, secs(9.0));
+                s.wait_for_effect_end(foe, Ef::VIPER_STRIKE_SLOW, 9.s());
             })
             .damaged(foe)
             .by(Ab::VIPER_STRIKE)
@@ -267,12 +267,12 @@ fn nose_dive_scepter_dive_spawns_nethertoxin_and_corrosive_skin_through_break() 
     assert_eq!(s.view(v).ability_level(Ab::NOSE_DIVE), Some(1));
 
     // Break Viper: Nose Dive still splashes Corrosive Skin on landing.
-    s.break_passives(v, secs(4.0));
+    s.break_passives(v, 4.s());
     let dest = arena_east(450);
     s.hero(v)
         .cast_on(Ab::NOSE_DIVE, dest)
         .until_effect(v, Ef::VIPER_NOSE_DIVE);
-    s.wait_for_effect_end(v, Ef::VIPER_NOSE_DIVE, secs(2.0));
+    s.wait_for_effect_end(v, Ef::VIPER_NOSE_DIVE, 2.s());
     assert!(s.view(v).pos.within(dest, Fixed::from_int(48)));
     assert!(s.ground_zone_count(v, Ab::NETHERTOXIN) >= 1);
     s.expect_effect(foe, Ef::VIPER_CORROSIVE_SKIN_SLOW);
@@ -297,7 +297,7 @@ fn predator_innate_scales_with_missing_hp_bkb_pierce_and_respects_break() {
     assert!(predator_dmg(&mut s) > 0);
     s.activate_bkb(foe);
     assert!(predator_dmg(&mut s) > 0);
-    s.break_passives(v, secs(4.0));
+    s.break_passives(v, 4.s());
     assert_eq!(predator_dmg(&mut s), 0);
 }
 
@@ -316,7 +316,7 @@ fn manual_poison_attack_matches_attack_windup_and_cadence() {
         }
         s.game_time() - t0
     };
-    assert!(measure(false).abs_diff(measure(true)) <= secs(0.05));
+    assert!(measure(false).abs_diff(measure(true)) <= 0.05.s());
 }
 
 #[test]
@@ -337,7 +337,7 @@ fn viper_corrosive_skin_does_not_reflect_back_into_blade_mail() {
     s.hero(sven).stop();
     s.hero(viper).stop();
     let (v_hp0, s_hp0) = (s.view(viper).hp, s.view(sven).hp);
-    s.advance(secs(2.0));
+    s.advance(2.s());
     assert!(s_hp0 - s.view(sven).hp > 10 && s.view(viper).hp >= v_hp0);
 }
 
@@ -361,7 +361,7 @@ fn predator_does_not_add_damage_against_a_wounded_neutral_creep() {
         s.hero(viper).order(Order::Attack {
             target: Target::Unit(cid),
         });
-        s.wait_until(secs(1.5), "Viper hits Centaur", |s| {
+        s.wait_until(1.5.s(), "Viper hits Centaur", |s| {
             s.events_for(viper)
                 .since(mark)
                 .damaged_unit(cid)
@@ -383,7 +383,7 @@ fn cyclone_interrupts_viper_nose_dive_and_mirana_leap() {
         s.hero(axe).use_item_on(Item::CYCLONE, hero);
         s.wait_status(hero, Sf::INVULNERABLE);
         let at_cyc = s.view(hero).pos;
-        s.advance(secs(0.5));
+        s.advance(0.5.s());
         assert_eq!(s.view(hero).pos, at_cyc);
     };
     check(Hero::VIPER, |s, v, _| {
@@ -410,7 +410,7 @@ fn viper_illusion_deals_scaled_predator_damage() {
     let dmgs = s
         .measure(viper, |s| {
             s.unit(ill).attack(axe).until_hit();
-            s.advance(ms(70));
+            s.advance(70.ms());
         })
         .damaged(axe)
         .by_source(ill.id())

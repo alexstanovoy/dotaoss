@@ -5,8 +5,8 @@ use bota_proto::{
     StatusFlags as Sf, TalentSlot, Target, Team, UnitKind, Vec2,
 };
 use bota_testkit::{
-    Seat, SeatHandle, TestServer, UnitHandle, arena_east, assert_duration_approx,
-    assert_fixed_near, dist_units, ms, secs,
+    DurationExt, Seat, SeatHandle, TestServer, UnitHandle, arena_east, assert_duration_approx,
+    assert_fixed_near, dist_units,
 };
 
 use crate::{arena_facing, arena_passive, dire, hit_dmg, passive_vs_pudge, rad};
@@ -51,7 +51,7 @@ fn has_ensnare_net(s: &TestServer, viewer: SeatHandle) -> bool {
 
 fn cast_ensnare_in_flight(s: &mut TestServer, naga: SeatHandle, target: SeatHandle) {
     s.hero(naga).cast_on(Ab::ENSNARE, target);
-    s.wait_until(secs(0.6), "Ensnare net in flight", |s| {
+    s.wait_until(0.6.s(), "Ensnare net in flight", |s| {
         has_ensnare_net(s, naga)
     });
 }
@@ -77,11 +77,11 @@ fn naga_siren_l1_stats_and_eelskin_evasion_and_break() {
     assert!(ev_with_illusions > base_evasion);
 
     s.hero(naga).talent(TalentSlot(2));
-    s.advance(secs(0.1));
+    s.advance(0.1.s());
     assert!(s.view(naga).evasion > ev_with_illusions);
 
-    s.break_passives(naga, secs(4.0));
-    s.advance(secs(0.1));
+    s.break_passives(naga, 4.s());
+    s.advance(0.1.s());
     s.expect_no_effect(naga, Ef::NAGA_EELSKIN);
     s.wait_status_end(naga, Sf::BROKEN);
     s.wait_effect(naga, Ef::NAGA_EELSKIN);
@@ -154,7 +154,7 @@ fn naga_siren_ensnare_blocked_by_linkens_sphere() {
     let (mut s, [naga, foe]) = naga_p(6, &[(Ab::ENSNARE, 1)], 400);
     s.hero(foe).item(ItemId::LINKENS_SPHERE);
     s.hero(naga).cast_on(Ab::ENSNARE, foe).until_cast();
-    s.advance(secs(1.0));
+    s.advance(1.s());
     s.expect_no_effect(foe, Ef::ENSNARE);
 }
 
@@ -168,7 +168,7 @@ fn naga_siren_reel_in_pulls_ensnared_enemy_and_talent_speed() {
 
         // Cannot channel Reel In when no enemy is ensnared.
         let _ = s.hero(naga).try_cast(Ab::REEL_IN);
-        s.advance(secs(0.15));
+        s.advance(0.15.s());
         assert!(s.view(naga).channel.is_none());
 
         s.hero(naga)
@@ -176,7 +176,7 @@ fn naga_siren_reel_in_pulls_ensnared_enemy_and_talent_speed() {
             .until_effect(foe, Ef::ENSNARE);
         let x0 = s.view(foe).pos.x;
         s.hero(naga).cast(Ab::REEL_IN).until_cast();
-        s.advance(ms(667));
+        s.advance(667.ms());
         x0 - s.view(foe).pos.x
     };
     let (pulled_base, pulled_tal) = (measure_pull(false), measure_pull(true));
@@ -209,14 +209,14 @@ fn naga_siren_rip_tide_illusion_hits_proc_once_at_each_origin_with_bkb() {
             .east(900)
             .item("item_black_king_bar"),
     ]);
-    s.disarm_all(&[foe, distant], secs(20.0));
+    s.disarm_all(&[foe, distant], 20.s());
 
     let ills = mirror_image(&mut s, naga);
     assert_eq!(ills.len(), 3);
     s.unit(ills[0])
         .at(arena_east(800))
         .hold()
-        .disarm_self(secs(20.0));
+        .disarm_self(20.s());
     for &extra in &ills[1..] {
         s.unit(extra).at(arena_east(-600)).hold();
     }
@@ -240,7 +240,7 @@ fn naga_siren_rip_tide_illusion_hits_proc_once_at_each_origin_with_bkb() {
     // Dormant Rip Tide armor loss activates after short immunity ends.
     s.wait_status_end(distant, Sf::DEBUFF_IMMUNE);
     s.wait_effect_end(distant, Ef::RIP_TIDE);
-    s.hero(distant).spell_immune(secs(1.0));
+    s.hero(distant).spell_immune(1.s());
     let armor1 = s.view(distant).armor;
     s.hero(naga).attack(foe);
     s.wait_effect(distant, Ef::RIP_TIDE);
@@ -272,7 +272,7 @@ fn naga_siren_song_of_the_siren_sleep_heal_shard_cancel_and_reset() {
     );
 
     let (hp_mid, mp_mid) = (s.view(naga).hp, s.view(naga).mana);
-    s.advance(secs(1.2));
+    s.advance(1.2.s());
     s.expect_status(foe, Sf::STUNNED);
     s.expect_status(foe, Sf::INVULNERABLE);
     assert!(s.view(naga).hp > hp_mid + 30);
@@ -293,8 +293,8 @@ fn naga_siren_song_of_the_siren_sleep_heal_shard_cancel_and_reset() {
     assert_duration_approx(
         s.view(naga)
             .ability_cooldown_remaining(Ab::SONG_OF_THE_SIREN),
-        secs(135.0),
-        secs(1.5),
+        135.s(),
+        1.5.s(),
         "L20R reduces L1 Song CD from 160s to 135s",
     );
 
@@ -313,7 +313,7 @@ fn song_of_the_siren_heals_every_third_tick_from_the_one_after_the_cast() {
     let hp0 = s.view(naga).hp;
     let (mut beats, mut prev) = (0, hp0);
     for _ in 0..10 {
-        s.advance(ms(100));
+        s.advance(100.ms());
         let now = s.view(naga).hp;
         if now - prev >= 2 {
             beats += 1;
@@ -328,7 +328,7 @@ fn song_of_the_siren_heals_every_third_tick_from_the_one_after_the_cast() {
 fn naga_siren_song_starts_sleep_when_bkb_ends_and_accepts_ensnare_orders() {
     let (mut s, [naga, foe]) = naga_p(12, &[(Ab::ENSNARE, 1), (Ab::SONG_OF_THE_SIREN, 1)], 250);
 
-    s.hero(foe).spell_immune(secs(2.0));
+    s.hero(foe).spell_immune(2.s());
     s.hero(naga).cast(Ab::SONG_OF_THE_SIREN).until_cast();
     s.expect_status(foe, Sf::DEBUFF_IMMUNE);
     s.expect_no_status(foe, Sf::STUNNED);
@@ -363,13 +363,13 @@ fn naga_siren_song_keeps_independent_sources_and_death_releases_the_casters_only
 
     s.hero(naga1).cast(Ab::SONG_OF_THE_SIREN);
     s.hero(naga2).cast(Ab::SONG_OF_THE_SIREN).until_cast();
-    s.wait_until(secs(1.0), "both Songs apply sleep", |s| {
+    s.wait_until(1.s(), "both Songs apply sleep", |s| {
         s.view(foe).effect_count(Ef::SONG_OF_THE_SIREN) == 2
     });
 
     s.hero(naga1).suicide();
     s.wait_death(naga1);
-    s.wait_until(secs(0.8), "naga1 sleep instance fades", |s| {
+    s.wait_until(0.8.s(), "naga1 sleep instance fades", |s| {
         s.view(foe).effect_count(Ef::SONG_OF_THE_SIREN) == 1
     });
     s.expect_status(foe, Sf::STUNNED);
@@ -484,7 +484,7 @@ fn naga_siren_reel_in_clamps_at_stop_distance_and_ends_the_channel() {
         .cast_on(Ab::ENSNARE, foe)
         .until_effect(foe, Ef::ENSNARE);
     s.hero(naga).cast(Ab::REEL_IN).until_cast();
-    s.wait_until(secs(1.2), "Reel In stops at 100u stop distance", |s| {
+    s.wait_until(1.2.s(), "Reel In stops at 100u stop distance", |s| {
         s.view(naga).channel.is_none()
     });
     assert_eq!(dist_units(s.view(naga).pos, s.view(foe).pos), 100);
@@ -501,7 +501,7 @@ fn naga_siren_ensnare_checks_for_invulnerability_again_on_impact() {
         } else {
             s.hero(foe).use_item_on(item, foe).until_completed();
         }
-        s.advance(secs(0.6));
+        s.advance(0.6.s());
         s.expect_no_effect(foe, Ef::ENSNARE);
     }
 }
@@ -519,7 +519,7 @@ fn ensnare_channeling_cm(scepter_bkb: bool) {
         s.activate_bkb(cm);
     }
     s.hero(cm).cast(Ab::FREEZING_FIELD);
-    s.wait_until(secs(0.5), "CM channels Freezing Field", |s| {
+    s.wait_until(0.5.s(), "CM channels Freezing Field", |s| {
         s.view(cm).channel.is_some()
     });
     s.hero(naga).cast_on(Ab::ENSNARE, cm).until_cast();
@@ -555,19 +555,17 @@ fn naga_siren_reel_in_rejects_foreign_nets_and_stops_pull_at_terrain() {
     s.hero(ally).cast_on(Ab::ENSNARE, foe).until_cast();
     s.wait_status(foe, Sf::ROOTED);
     let _ = s.hero(naga).try_cast(Ab::REEL_IN);
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     assert!(s.view(naga).channel.is_none());
 
     let from = s.view(foe).pos;
     s.plant_tree(ally, from - Vec2::from_ints(70, 0));
     s.hero(naga).cast_on(Ab::ENSNARE, foe).until_cast();
-    s.wait_until(
-        secs(1.2),
-        "own Ensnare attaches alongside foreign net",
-        |s| s.view(foe).effect_count(Ef::ENSNARE) >= 2,
-    );
+    s.wait_until(1.2.s(), "own Ensnare attaches alongside foreign net", |s| {
+        s.view(foe).effect_count(Ef::ENSNARE) >= 2
+    });
     s.hero(naga).cast(Ab::REEL_IN).until_cast();
-    s.wait_until(secs(1.2), "Reel In stops at tree obstacle", |s| {
+    s.wait_until(1.2.s(), "Reel In stops at tree obstacle", |s| {
         s.view(naga).channel.is_none()
     });
     assert!(s.view(foe).pos.x > from.x - Fixed::from_int(70));
@@ -596,7 +594,7 @@ fn naga_siren_reel_in_stops_when_its_target_is_banished() {
         .cast_on(Ab::ASTRAL_IMPRISONMENT, foe)
         .until_cast();
     s.expect_status(foe, Sf::OUT_OF_GAME);
-    s.wait_until(secs(0.3), "Reel In ends when target is banished", |s| {
+    s.wait_until(0.3.s(), "Reel In ends when target is banished", |s| {
         s.view(naga).channel.is_none()
     });
 }
@@ -617,7 +615,7 @@ fn naga_song_of_the_siren_keeps_in_range_enemies_asleep_during_aura_linger() {
     s.expect_effect(naga, Ef::SONG_OF_THE_SIREN_AURA);
     s.wait_effect_end(naga, Ef::SONG_OF_THE_SIREN_AURA);
     s.expect_effect(axe, Ef::SONG_OF_THE_SIREN);
-    s.advance(secs(0.45));
+    s.advance(0.45.s());
     s.expect_no_effect(axe, Ef::SONG_OF_THE_SIREN);
 }
 
@@ -634,11 +632,11 @@ fn enemy_owned_naga_illusions_proc_rip_tide_and_surviving_illusions_keep_eelskin
     ])
     .build();
     s.hero(naga)
-        .root_self(secs(20.0))
-        .disarm_self(secs(20.0))
+        .root_self(20.s())
+        .disarm_self(20.s())
         .at(arena_east(300));
     s.hero(sd).cast_on(Ab::DISRUPTION, naga).until_cast();
-    s.wait_until(secs(4.0), "Disruption spawns Radiant Naga illusions", |s| {
+    s.wait_until(4.s(), "Disruption spawns Radiant Naga illusions", |s| {
         s.illusions_on_team(sd, Team::Radiant).len() >= 2
     });
     let illus = s.illusions_on_team(sd, Team::Radiant);
@@ -647,7 +645,7 @@ fn enemy_owned_naga_illusions_proc_rip_tide_and_surviving_illusions_keep_eelskin
     for &ill in &illus {
         s.unit(ill).attack(naga);
     }
-    s.advance(secs(5.0));
+    s.advance(5.s());
     let dmg = s.ability_damage_since(sd, mark, Ab::RIP_TIDE, naga);
     assert!(dmg > 0 && evasion > Fixed::ZERO);
 }
@@ -670,7 +668,7 @@ fn song_of_the_siren_does_not_sleep_roshan() {
         .at(rosh_pos + Vec2::from_ints(200, 0))
         .cast(Ab::SONG_OF_THE_SIREN)
         .until_cast();
-    s.advance(secs(1.0));
+    s.advance(1.s());
     let rosh = s.require_unit(naga, |u| u.kind == UnitKind::Roshan);
     s.expect_no_effect(rosh, Ef::SONG_OF_THE_SIREN);
 }

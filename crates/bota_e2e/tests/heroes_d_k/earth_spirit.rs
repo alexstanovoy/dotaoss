@@ -7,7 +7,7 @@ use bota_proto::{
     RejectReason, SlotId, StatusFlags, TalentSlot, Target, Team, UnitKind, Vec2,
 };
 use bota_testkit::{
-    ARENA_WEST, Seat, SeatHandle, TestServer, arena_east, assert_duration_approx, ms, secs,
+    ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, assert_duration_approx,
     without_handles,
 };
 
@@ -43,7 +43,7 @@ fn earth_spirit_l1_stats_stone_caller_charges_cap_and_innate_buff() {
     assert_eq!(s.view(es).ability_charges(Ab::STONE_CALLER), 0);
 
     // After 18s, 1 charge restores and can be cast.
-    s.wait_charges_within(es, Ab::STONE_CALLER, 1, secs(19.0));
+    s.wait_charges_within(es, Ab::STONE_CALLER, 1, 19.s());
     s.hero(es)
         .cast_on(Ab::STONE_CALLER, ARENA_WEST)
         .until_cast();
@@ -90,7 +90,7 @@ fn boulder_smash_kicks_stone_and_unit_with_bkb_and_linkens_lotus() {
     let bkb_pos = s.view(foe).pos;
     let hit = s.hero(es).cast_on(Ab::BOULDER_SMASH, foe).until_hit_on(foe);
     assert!(hit.damage_on(foe) > 0);
-    s.assert_stays(ms(200), "BKB blocks unit-target kick push", |s| {
+    s.assert_stays(200.ms(), "BKB blocks unit-target kick push", |s| {
         s.view(foe).pos == bkb_pos
     });
 
@@ -103,7 +103,7 @@ fn boulder_smash_kicks_stone_and_unit_with_bkb_and_linkens_lotus() {
         .refresh()
         .cast_on(Ab::BOULDER_SMASH, foe)
         .until_cast();
-    s.wait_until(secs(1.0), "Lotus reflects Boulder Smash", |s| {
+    s.wait_until(1.s(), "Lotus reflects Boulder Smash", |s| {
         s.ability_damage_since(foe, mark_l, Ab::BOULDER_SMASH, es) > 0
     });
     s.expect_no_damage(es, mark_l, foe);
@@ -122,7 +122,7 @@ fn rolling_boulder_windup_invulnerable_roll_stone_boost_and_talents() {
     let mark = s.checkpoint();
     s.hero(es).cast_on(Ab::ROLLING_BOULDER, arena_east(900));
 
-    s.advance(ms(200));
+    s.advance(200.ms());
     s.expect_no_effect(es, Ef::ROLLING_BOULDER_CASTER);
     s.wait_effect(es, Ef::ROLLING_BOULDER_CASTER);
     s.expect_status(es, StatusFlags::INVULNERABLE);
@@ -157,7 +157,7 @@ fn geomagnetic_grip_pulls_stone_silences_and_shard_reduces_cooldown() {
         .until_cast();
     let cd_shard = s.view(es).ability_cooldown_remaining(Ab::GEOMAGNETIC_GRIP);
     assert!(
-        cd_no_shard > cd_shard + secs(2.0),
+        cd_no_shard > cd_shard + 2.s(),
         "{cd_no_shard:?} -> {cd_shard:?}"
     );
 }
@@ -176,7 +176,7 @@ fn magnetize_dot_stone_refresh_spread_and_slow_silence_propagation() {
     );
     s.hero(es).talent(TalentSlot(5)).talent(TalentSlot(7));
     let creep = s.spawn_demo_melee_creep(es, Team::Dire, arena_east(500));
-    s.unit(creep).disarm_self(secs(15.0));
+    s.unit(creep).disarm_self(15.s());
 
     s.hero(es)
         .cast(Ab::MAGNETIZE)
@@ -199,7 +199,7 @@ fn magnetize_dot_stone_refresh_spread_and_slow_silence_propagation() {
     s.expect_effect(creep, Ef::GEOMAGNETIC_GRIP_SILENCE);
 
     let mark = s.checkpoint();
-    s.wait_until(secs(1.5), "Magnetize DoT ticks", |s| {
+    s.wait_until(1.5.s(), "Magnetize DoT ticks", |s| {
         s.ability_damage_since(es, mark, Ab::MAGNETIZE, foe) > 0
     });
     s.expect_damaged_by(es, mark, foe, Ab::MAGNETIZE);
@@ -234,7 +234,7 @@ fn enchant_remnant_spends_with_active_bkb_without_petrifying_or_shattering() {
     let mark = s.checkpoint();
 
     s.hero(es).cast_on(Ab::PETRIFY, foe).until_cast();
-    s.advance(secs(2.8));
+    s.advance(2.8.s());
     s.expect_no_effect(foe, Ef::EARTH_SPIRIT_PETRIFIED_ENEMY);
     s.expect_no_status(foe, StatusFlags::INVULNERABLE);
     s.expect_no_damage(es, mark, foe);
@@ -254,7 +254,7 @@ fn enchant_remnant_on_stone_applies_cooldown_reduction_once() {
                 cooldown_rate: 8_000,
                 ..ModifierSpec::NOMINAL
             },
-            secs(10.0),
+            10.s(),
         )
         .cast_on(Ab::PETRIFY, ARENA_WEST)
         .until_cast();
@@ -262,8 +262,8 @@ fn enchant_remnant_on_stone_applies_cooldown_reduction_once() {
     // Casting Petrify on a Stone Remnant sets 5s base CD * 0.80 = 4.0s (not double-reduced to 3.2s).
     assert_duration_approx(
         s.view(es).ability_cooldown_remaining(Ab::PETRIFY),
-        secs(4.0),
-        ms(150),
+        4.s(),
+        150.ms(),
         "Petrify on stone with 20% CDR must set ~4.0s CD once",
     );
 }
@@ -277,7 +277,7 @@ fn boulder_smash_point_fallback_damages_without_slowing() {
         .cast_on(Ab::BOULDER_SMASH, start)
         .until_hit_on(foe);
     assert!(hit.damage_on(foe) > 0);
-    s.wait_until(secs(1.0), "Boulder Smash displaces foe", |s| {
+    s.wait_until(1.s(), "Boulder Smash displaces foe", |s| {
         s.view(foe).pos.distance_squared(start) > 0
     });
     s.expect_no_effect(foe, Ef::BOULDER_SMASH_SLOW);
@@ -293,7 +293,7 @@ fn counterspell_absorbs_and_reflects_unit_boulder_smash() {
         .until_effect(am, Ef::COUNTERSPELL);
     let mark = s.checkpoint();
     s.hero(es).cast_on(Ab::BOULDER_SMASH, am).until_cast();
-    s.wait_until(secs(1.0), "Counterspell reflects Boulder Smash", |s| {
+    s.wait_until(1.s(), "Counterspell reflects Boulder Smash", |s| {
         s.ability_damage_since(am, mark, Ab::BOULDER_SMASH, es) > 0
     });
     s.expect_no_damage(es, mark, am);
@@ -324,7 +324,7 @@ fn earth_spirit_reset_clears_active_motion_petrify_and_magnetize() {
             .until_cast()
             .cast_on(Ab::BOULDER_SMASH, arena_east(400))
             .until_cast();
-        s.advance(secs(1.0));
+        s.advance(1.s());
         let snap = without_handles(s.view_of(es).as_view());
         s.hero(es).reset_hero();
         s.wait_effect_end(foe, Ef::EARTH_SPIRIT_PETRIFIED_ENEMY);
@@ -355,14 +355,14 @@ fn geomagnetic_grip_refuses_and_cannot_extract_duelist() {
     .passive()
     .build();
     // Debuff Immunity prevents Grip pass-through silence from stopping Duel.
-    s.hero(lc).spell_immune(secs(5.0));
+    s.hero(lc).spell_immune(5.s());
 
     s.hero(es).cast_on(Ab::GEOMAGNETIC_GRIP, ally);
     s.hero(lc)
         .cast_on(Ab::DUEL, ally)
         .until_effect(ally, Ef::DUEL);
     let duel_pos = s.view(ally).pos;
-    s.assert_stays(ms(250), "Duel terminates active Grip pull", |s| {
+    s.assert_stays(250.ms(), "Duel terminates active Grip pull", |s| {
         s.view(ally).pos == duel_pos
     });
 
@@ -379,7 +379,7 @@ fn geomagnetic_grip_refuses_and_cannot_extract_duelist() {
         .try_cast_on(Ab::GEOMAGNETIC_GRIP, ally)
         .expect_rejected(RejectReason::WrongTargetKind);
     let _ = s.hero(es).try_cast_on(Ab::GEOMAGNETIC_GRIP, duel_pos);
-    s.assert_stays(ms(150), "petrified duelist stays in place", |s| {
+    s.assert_stays(150.ms(), "petrified duelist stays in place", |s| {
         s.view(ally).pos == duel_pos
     });
 }
@@ -407,7 +407,7 @@ fn geomagnetic_grip_refuses_and_cannot_extract_an_ally_frozen_in_chronosphere() 
         .until_effect(ally, Ef::CHRONOSPHERE_FREEZE);
     s.expect_no_effect(es, Ef::CHRONOSPHERE_FREEZE);
     let frozen_at = s.view(ally).pos;
-    s.assert_stays(ms(200), "Chronosphere terminates Grip pull", |s| {
+    s.assert_stays(200.ms(), "Chronosphere terminates Grip pull", |s| {
         s.view(ally).pos == frozen_at
     });
     s.hero(es)
@@ -466,7 +466,7 @@ fn geomagnetic_grip_leaves_an_earthbound_ally_in_place() {
         .until_effect(ally, Ef::EARTHBIND);
     let rooted_at = s.view(ally).pos;
     let _ = s.hero(es).try_cast_on(Ab::GEOMAGNETIC_GRIP, ally);
-    s.advance(secs(0.5));
+    s.advance(0.5.s());
     s.expect_effect(ally, Ef::EARTHBIND);
     assert_eq!(s.view(ally).pos, rooted_at);
 }
@@ -483,12 +483,12 @@ fn earth_spirit_self_magnetize_duration_and_stone_refresh() {
         s.view(es)
             .effect_remaining(Ef::EARTH_SPIRIT_MAGNETIZE_SELF)
             .unwrap(),
-        secs(6.0),
-        ms(200),
+        6.s(),
+        200.ms(),
         "self-Magnetize initial 6s",
     );
 
-    s.advance(secs(4.0));
+    s.advance(4.s());
     let self_left = s
         .view(es)
         .effect_remaining(Ef::EARTH_SPIRIT_MAGNETIZE_SELF)
@@ -498,7 +498,7 @@ fn earth_spirit_self_magnetize_duration_and_stone_refresh() {
         .effect_remaining(Ef::EARTH_SPIRIT_MAGNETIZE)
         .unwrap();
     assert!(
-        enemy_left <= self_left + ms(100),
+        enemy_left <= self_left + 100.ms(),
         "{enemy_left:?} vs {self_left:?}"
     );
 
@@ -506,11 +506,11 @@ fn earth_spirit_self_magnetize_duration_and_stone_refresh() {
     s.hero(es)
         .cast_on(Ab::STONE_CALLER, es_pos + Vec2::from_ints(50, 0))
         .until_cast();
-    s.wait_until(secs(1.0), "Stone Remnant refreshes self-Magnetize", |s| {
+    s.wait_until(1.s(), "Stone Remnant refreshes self-Magnetize", |s| {
         s.view(es)
             .effect_remaining(Ef::EARTH_SPIRIT_MAGNETIZE_SELF)
             .unwrap_or(Duration::ZERO)
-            >= secs(5.3)
+            >= 5.3.s()
     });
 }
 
@@ -518,7 +518,7 @@ fn earth_spirit_self_magnetize_duration_and_stone_refresh() {
 fn earth_spirit_rolling_boulder_stuns_enemy_creeps() {
     let (mut s, [es, _]) = es_duel(1, &[(Ab::ROLLING_BOULDER, 1)], HeroId::AXE, 2250);
     let creep = s.spawn_wave_creep_at(es, true, arena_east(300));
-    s.hero(es).control(creep, ControlKind::Root, secs(10.0));
+    s.hero(es).control(creep, ControlKind::Root, 10.s());
     let creep_pos = s.unit_view(creep).pos;
 
     let mark = s.checkpoint();
@@ -538,8 +538,8 @@ fn earth_spirit_rolling_boulder_cooldown_starts_on_roll_completion() {
     s.wait_effect_end(es, Ef::ROLLING_BOULDER_CASTER);
     assert_duration_approx(
         s.view(es).ability_cooldown_remaining(Ab::ROLLING_BOULDER),
-        secs(4.0),
-        ms(100),
+        4.s(),
+        100.ms(),
         "L4 Rolling Boulder 4.0s cooldown must start when the roll completes",
     );
 }
@@ -571,7 +571,7 @@ fn earth_spirit_enchant_remnant_reveals_invisibility() {
     s.hero(es).destroy(ward);
 
     // Advance past Sentry Ward's 0.5s True Sight linger, within Petrify's 3.0s duration.
-    s.advance(secs(1.0));
+    s.advance(1.s());
     s.expect_effect(axe, Ef::EARTH_SPIRIT_PETRIFIED_ENEMY);
     assert!(s.can_see(es, axe));
 }

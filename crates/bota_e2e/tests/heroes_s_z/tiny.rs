@@ -31,7 +31,7 @@ fn tiny_l1_stats_and_innate_insurmountable_match_742_vpk_and_replay() {
     );
 
     // Break suppresses Insurmountable status resistance.
-    s.break_passives(hero, secs(2.0));
+    s.break_passives(hero, 2.s());
     assert_eq!(s.view(hero).status_resist, Fixed::ZERO);
 }
 
@@ -53,7 +53,7 @@ fn tiny_insurmountable_reduces_percentage_movement_slows_until_broken() {
     );
 
     // Under Break, full 40% slow applies (275 * 0.6 = 165).
-    s.break_passives(hero, secs(2.0));
+    s.break_passives(hero, 2.s());
     s.hero(foe)
         .refresh()
         .cast_on(Ab::GUSH, hero)
@@ -131,7 +131,7 @@ fn tiny_avalanche_deals_multi_wave_damage_stuns_and_respects_742_bkb() {
             s.hero(hero)
                 .cast_on(Ab::TINY_AVALANCHE, foe_pos)
                 .until_cast();
-            s.advance(secs(2.0));
+            s.advance(2.s());
         })
         .damaged(foe)
         .by(Ab::TINY_AVALANCHE)
@@ -148,7 +148,7 @@ fn tiny_avalanche_deals_multi_wave_damage_stuns_and_respects_742_bkb() {
                 .cast_on(Ab::TINY_AVALANCHE, foe_pos)
                 .until_effect(foe, Ef::TINY_AVALANCHE_STUN);
             assert!(!s.view(foe).is_stunned());
-            s.advance(secs(2.0));
+            s.advance(2.s());
         })
         .damaged(foe)
         .by(Ab::TINY_AVALANCHE)
@@ -175,7 +175,7 @@ fn tiny_avalanche_deals_the_same_pulse_damage_to_tossed_and_grounded_enemies() {
             s.hero(hero)
                 .cast_on(Ab::TINY_AVALANCHE, ARENA_WEST)
                 .until_cast();
-            s.advance(ms(250));
+            s.advance(250.ms());
         })
         .damaged(foe)
         .by(Ab::TINY_AVALANCHE)
@@ -209,8 +209,8 @@ fn tiny_toss_grabs_nearest_unit_and_l20l_allows_ground_target() {
         .until_effect(foe, Ef::TINY_TOSS)
         .cast_on(Ab::TINY_AVALANCHE, dest)
         .until_cast();
-    s.wait_for_effect_end(foe, Ef::TINY_TOSS, secs(2.0));
-    s.advance(secs(1.0));
+    s.wait_for_effect_end(foe, Ef::TINY_TOSS, 2.s());
+    s.advance(1.s());
     assert!(hp0 - s.view(foe).hp >= 500);
 
     // L20L talent enables ground-targeted Toss.
@@ -273,7 +273,7 @@ fn tiny_tree_grab_tree_throw_shard_and_scepter_tree_volley_work() {
     assert!(s.view(foe).hp < foe_hp);
 
     // Scepter Tree Volley throws nearby planted trees toward foe and applies Shard slow.
-    s.wait_for_effect_end(foe, Ef::TINY_GROW_LAND_SLOW, secs(4.0));
+    s.wait_for_effect_end(foe, Ef::TINY_GROW_LAND_SLOW, 4.s());
     let base = s.view(hero).pos;
     for (dx, dy) in [(0, 140), (150, 100)] {
         s.plant_tree(hero, base + Vec2::from_ints(dx, dy));
@@ -317,7 +317,7 @@ fn tiny_grow_stats_and_break_interaction() {
     assert_eq!(s.view(hero).move_speed, base_ms + Fixed::from_int(30));
 
     // Grow has no IsBreakable flag in Dota 7.42a KV and persists under Break.
-    s.break_passives(hero, secs(2.0));
+    s.break_passives(hero, 2.s());
     assert_eq!(s.view(hero).armor, base_armor + Fixed::from_int(15));
 }
 
@@ -334,7 +334,7 @@ fn avalanche_resists_status_once() {
         .unwrap();
 
     // With 50% Status Resistance, Avalanche stun pulse duration is unchanged.
-    s.wait_for_effect_end(foe, Ef::TINY_AVALANCHE_STUN, secs(3.0));
+    s.wait_for_effect_end(foe, Ef::TINY_AVALANCHE_STUN, 3.s());
     s.hero(hero).refresh();
     s.hero(foe).apply_modifier(
         foe,
@@ -342,7 +342,7 @@ fn avalanche_resists_status_once() {
             status_resist: 5_000,
             ..ModifierSpec::NOMINAL
         },
-        secs(5.0),
+        5.s(),
     );
     let foe_pos2 = s.view(foe).pos;
     s.hero(hero)
@@ -367,12 +367,9 @@ fn talented_tiny_orders_toss_at_a_ground_point() {
         .cast_on(Ab::TINY_TOSS, point)
         .until_effect(foe, Ef::TINY_TOSS);
     let t0 = s.game_time();
-    s.wait_for_effect_end(foe, Ef::TINY_TOSS, secs(2.0));
+    s.wait_for_effect_end(foe, Ef::TINY_TOSS, 2.s());
     let air = s.game_time() - t0;
-    assert!(
-        air >= secs(1.0) && air <= secs(1.25),
-        "Toss airtime {air:?}"
-    );
+    assert!(air >= 1.s() && air <= 1.25.s(), "Toss airtime {air:?}");
     assert!(s.view(foe).pos.within(point, Fixed::from_int(32)));
 }
 
@@ -390,7 +387,7 @@ fn tiny_tree_throw_applies_witch_blade_poison_beyond_melee_range() {
     s.hero(hood)
         .cast_on(Ab::HOODWINK_ACORN_SHOT, tree)
         .until_cast();
-    s.wait_until(secs(1.2), "Acorn tree planted", |s| {
+    s.wait_until(1.2.s(), "Acorn tree planted", |s| {
         s.view_of(tiny).planted_trees.contains(&tree)
     });
     s.hero(tiny)
@@ -414,12 +411,12 @@ fn tiny_avalanche_stun_ignores_status_resistance() {
             status_resist: 5_000,
             ..ModifierSpec::NOMINAL
         },
-        secs(10.0),
+        10.s(),
     );
     let pos = s.view(axe).pos;
     s.hero(tiny).cast_on(Ab::TINY_AVALANCHE, pos);
     s.wait_status(axe, Sf::STUNNED);
-    s.assert_stays(secs(1.0), "zero unstunned gaps during Avalanche", |s| {
+    s.assert_stays(1.s(), "zero unstunned gaps during Avalanche", |s| {
         s.view(axe).has_status(Sf::STUNNED)
     });
 }
@@ -454,16 +451,16 @@ fn tiny_tree_grab_cooldown_starts_when_tree_is_thrown() {
     s.hero(tiny)
         .cast_on(Ab::TINY_TREE_GRAB, spot)
         .until_effect(tiny, Ef::TINY_TREE_GRAB);
-    s.advance(secs(16.0));
+    s.advance(16.s());
     s.expect_effect(tiny, Ef::TINY_TREE_GRAB);
     assert_eq!(
         s.view(tiny).ability_cooldown_remaining(Ab::TINY_TREE_GRAB),
-        secs(0.0)
+        0.s()
     );
 
     s.hero(tiny).cast_on(Ab::TINY_TOSS_TREE, arena_east(400));
     s.wait_effect_end(tiny, Ef::TINY_TREE_GRAB);
-    assert!(s.view(tiny).ability_cooldown_remaining(Ab::TINY_TREE_GRAB) >= secs(15.5));
+    assert!(s.view(tiny).ability_cooldown_remaining(Ab::TINY_TREE_GRAB) >= 15.5.s());
 }
 
 #[test]
@@ -482,7 +479,7 @@ fn tiny_insurmountable_slow_resistance_reduces_enemy_attack_speed_slows() {
     let as0 = s.view(tiny).attack_speed;
 
     s.hero(phoenix).cast(Ab::FIRE_SPIRITS).until_cast();
-    s.wait_until(secs(0.5), "Launch Fire Spirit ready", |s| {
+    s.wait_until(0.5.s(), "Launch Fire Spirit ready", |s| {
         s.view(phoenix)
             .try_ability(Ab::LAUNCH_FIRE_SPIRIT)
             .is_some()
@@ -514,10 +511,10 @@ fn tiny_grow_armor_persists_under_break_oracle() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.observe(tiny).armor.assert_eq(Fixed::from_int(15));
     s.hero(viper).cast_on(Ab::VIPER_STRIKE, tiny);
-    s.advance(secs(1.0));
+    s.advance(1.s());
     s.observe(tiny).broken.assert_true();
     s.observe(tiny).armor.assert_eq(Fixed::from_int(15));
 }

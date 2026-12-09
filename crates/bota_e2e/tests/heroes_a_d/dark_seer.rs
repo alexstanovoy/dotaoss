@@ -7,8 +7,8 @@ use bota_proto::{
     RejectReason, RuneKind, TalentSlot, Team,
 };
 use bota_testkit::{
-    ARENA_WEST, Seat, SeatHandle, TestServer, arena_east, arena_offset, assert_duration_approx,
-    dist_units, east, ms, offset, secs,
+    ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, arena_offset,
+    assert_duration_approx, dist_units, east, offset,
 };
 
 use super::support::{ab_dmg, ab_hits, duel, fx, pickup_rune, pvs_pudge, vs_pudge, wait_ab_hits};
@@ -59,10 +59,7 @@ fn vacuum_pulls_damages_destroys_trees_bkb_and_l15_cooldown_talent() {
     s.plant_tree(d, center);
     let (trees0, m1) = (s.view_of(d).planted_trees.len(), s.checkpoint());
     s.hero(d).cast_on(Ab::VACUUM, center).until_cast();
-    assert_eq!(
-        wait_ab_hits(&mut s, d, m1, foe, Ab::VACUUM, secs(1.5)),
-        [183]
-    );
+    assert_eq!(wait_ab_hits(&mut s, d, m1, foe, Ab::VACUUM, 1.5.s()), [183]);
     assert!(s.view(foe).pos == center && s.view_of(d).planted_trees.len() < trees0);
 
     // L15R (-4s CD) + BKB: Magical damage (73) still hits BKB'd enemy, NO pull/stun.
@@ -70,17 +67,12 @@ fn vacuum_pulls_damages_destroys_trees_bkb_and_l15_cooldown_talent() {
     s.hero(d).talent(TalentSlot(3)).refresh_hero(true, true);
     s.hero(foe).at(east(center, 250));
     s.activate_bkb(foe);
-    s.hero(foe)
-        .control(foe, ControlKind::Disarm, secs(30.0))
-        .hold();
+    s.hero(foe).control(foe, ControlKind::Disarm, 30.s()).hold();
     let (fpos, m2) = (s.view(foe).pos, s.checkpoint());
     s.hero(d).cast_on(Ab::VACUUM, center).until_cast();
     let cd1 = s.view(d).ability_cooldown_remaining(Ab::VACUUM);
-    assert_duration_approx(cd0.saturating_sub(cd1), secs(4.0), secs(0.8), "L15R -4s CD");
-    assert_eq!(
-        wait_ab_hits(&mut s, d, m2, foe, Ab::VACUUM, secs(1.0)),
-        [73]
-    );
+    assert_duration_approx(cd0.saturating_sub(cd1), 4.s(), 0.8.s(), "L15R -4s CD");
+    assert_eq!(wait_ab_hits(&mut s, d, m2, foe, Ab::VACUUM, 1.s()), [73]);
     assert_eq!(s.view(foe).pos, fpos);
     s.expect_no_effect(foe, Ef::DARK_SEER_VACUUM);
 }
@@ -91,7 +83,7 @@ fn ion_shell_self_periodic_damage_l25_charges_and_linkens() {
     let m = s.checkpoint();
     s.hero(d).cast_on(Ab::ION_SHELL, d).until_cast();
     s.expect_effect(d, Ef::DARK_SEER_ION_SHELL);
-    s.advance(secs(1.05));
+    s.advance(1.05.s());
     let ticks = ab_hits(&s, d, m, foe, Ab::ION_SHELL);
     assert!(
         ticks.len() >= 4 && ticks.iter().all(|&x| x == 14),
@@ -112,9 +104,9 @@ fn ion_shell_self_periodic_damage_l25_charges_and_linkens() {
     s.hero(d)
         .try_cast_on(Ab::ION_SHELL, d)
         .expect_any_rejected();
-    s.advance(secs(9.2));
+    s.advance(9.2.s());
     assert_eq!(s.view(d).ability(Ab::ION_SHELL).charges, 1);
-    s.advance(secs(9.2));
+    s.advance(9.2.s());
     assert_eq!(s.view(d).ability(Ab::ION_SHELL).charges, 2);
 }
 
@@ -125,7 +117,7 @@ fn ion_shell_on_enemy_hero_damages_adjacent_enemies_not_bearer() {
     s.unit(creep).hold();
     let m = s.checkpoint();
     s.hero(d).cast_on(Ab::ION_SHELL, foe).until_cast();
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert_eq!(s.events_for(d).since(m).damaged(foe).total(), 0);
     let hits = ab_hits(&s, d, m, creep, Ab::ION_SHELL);
     assert!(
@@ -155,7 +147,7 @@ fn ion_shell_on_friendly_summon_has_full_26s_duration() {
         .unit_view(boar)
         .effect_duration(Ef::DARK_SEER_ION_SHELL)
         .unwrap();
-    assert_duration_approx(dur, secs(26.0), secs(0.2), "26s Ion Shell");
+    assert_duration_approx(dur, 26.s(), 0.2.s(), "26s Ion Shell");
 }
 
 #[test]
@@ -178,7 +170,7 @@ fn surge_friendly_only_haste_phased_shard_trail_and_l25_aoe() {
     assert!(s.view(d).move_speed == fx(550) && s.view(d).is_phased());
     let (fpos, m) = (s.view(foe).pos, s.checkpoint());
     s.hero(d).move_to(east(fpos, 250));
-    s.advance(secs(1.6));
+    s.advance(1.6.s());
     let trail = ab_hits(&s, d, m, foe, Ab::SURGE);
     assert!(
         !trail.is_empty() && trail.iter().all(|&x| x == 15),
@@ -220,11 +212,11 @@ fn normal_punch_scepter_distance_charge_damage_stun_knockback_and_illusion() {
 
     let (p0, hp0) = (s.view(wr).pos, s.view(wr).hp);
     s.hero(d).attack(wr);
-    s.wait_until(secs(4.0), "Normal Punch procs", |s| {
+    s.wait_until(4.s(), "Normal Punch procs", |s| {
         !s.view(d).ability_ready(Ab::NORMAL_PUNCH)
     });
     assert!(s.view(wr).hp < hp0 - 100);
-    s.wait_until(secs(1.5), "Normal Punch illusion", |s| {
+    s.wait_until(1.5.s(), "Normal Punch illusion", |s| {
         s.illusions_of(d).len() == 1
     });
     assert_ne!(s.view(wr).pos, p0);
@@ -246,9 +238,7 @@ fn wall_of_replica_bkb_slow_replica_sheet_and_no_fog_leak() {
     ])
     .build();
     s.activate_bkb(foe);
-    s.hero(foe)
-        .control(foe, ControlKind::Disarm, secs(30.0))
-        .hold();
+    s.hero(foe).control(foe, ControlKind::Disarm, 30.s()).hold();
 
     let (fpos, m1) = (s.view(foe).pos, s.checkpoint());
     s.hero(d).cast_on(Ab::WALL_OF_REPLICA, fpos).until_cast();
@@ -264,14 +254,9 @@ fn wall_of_replica_bkb_slow_replica_sheet_and_no_fog_leak() {
         .cast_on(Ab::WALL_OF_REPLICA, spos)
         .until_cast();
     let cd1 = s.view(d).ability_cooldown_remaining(Ab::WALL_OF_REPLICA);
-    assert_duration_approx(
-        cd0.saturating_sub(cd1),
-        secs(40.0),
-        secs(1.0),
-        "L20R -40s Wall CD",
-    );
+    assert_duration_approx(cd0.saturating_sub(cd1), 40.s(), 1.s(), "L20R -40s Wall CD");
 
-    s.wait_until(secs(1.0), "Sven replica spawns", |s| {
+    s.wait_until(1.s(), "Sven replica spawns", |s| {
         s.illusions_of(d)
             .iter()
             .any(|&h| s.unit_view(h).hero == Some(HeroId::SVEN))
@@ -293,12 +278,12 @@ fn wall_of_replica_bkb_slow_replica_sheet_and_no_fog_leak() {
     // Fog privacy: fogged Sven leveling + talent + Illusion Rune neither despawns replica nor leaks info.
     s.all_vision(false);
     s.hero(sven).at(arena_offset(4500, 4500)).hold();
-    s.advance(ms(200));
+    s.advance(200.ms());
     s.hero(sven).level(15).talent(TalentSlot(0));
     let sven_pos = s.view(sven).pos;
     pickup_rune(&mut s, sven, RuneKind::Illusion, sven_pos);
     s.hero(sven).at(arena_offset(4500, 4500)).hold();
-    s.advance(secs(0.5));
+    s.advance(0.5.s());
     assert!(s.try_unit_view(rep).is_some());
     assert_eq!(s.view_of(d).seat_player(sven).unwrap().level, 7);
     assert!(s.view_of(d).talents_of(sven).is_none());
@@ -306,11 +291,11 @@ fn wall_of_replica_bkb_slow_replica_sheet_and_no_fog_leak() {
     for ill in s.illusions_of(sven) {
         s.kill_unit(ill);
     }
-    s.wait_until(secs(1.0), "Sven illusions dead", |s| {
+    s.wait_until(1.s(), "Sven illusions dead", |s| {
         s.illusions_of(sven).is_empty()
     });
     s.hero(sven).at(arena_east(200)).hold();
-    s.advance(ms(200));
+    s.advance(200.ms());
     let real_id = s.view_of(d).seat_player(sven).unwrap().unit.unwrap();
     assert!(real_id != rep.id() && !s.view_of(d).unit(real_id).unwrap().is_illusion);
 
@@ -328,12 +313,12 @@ fn dark_seer_wall_replica_burns_twenty_four_mana_with_copied_diffusal() {
         Seat::dire(HeroId::SVEN).east(385),
     ])
     .build();
-    s.disarm_all(&[d, axe, sven], secs(10.0));
+    s.disarm_all(&[d, axe, sven], 10.s());
     let center = s.view(axe).pos;
     s.hero(d)
         .cast_vector(Ab::WALL_OF_REPLICA, center, offset(center, 0, 300))
         .until_cast();
-    s.wait_until(secs(1.0), "Wall replica spawned", |s| {
+    s.wait_until(1.s(), "Wall replica spawned", |s| {
         s.find_unit(d, |u| {
             u.team == Team::Radiant && u.hero == Some(HeroId::AXE)
         })
@@ -345,7 +330,7 @@ fn dark_seer_wall_replica_burns_twenty_four_mana_with_copied_diffusal() {
     assert!(s.unit_view(rep).has_item(ItemId::DIFFUSAL_BLADE));
     let mp0 = s.view(sven).mana;
     assert_eq!(mp0, s.view(sven).max_mana);
-    s.unit(rep).attack(sven).until_hit_within(secs(2.0));
+    s.unit(rep).attack(sven).until_hit_within(2.s());
     assert_eq!(mp0 - s.view(sven).mana, 24);
 }
 
@@ -374,7 +359,7 @@ fn dark_seer_shard_surge_accepts_alt_cast_to_disable_its_trail() {
         .until_effect(d, Ef::DARK_SEER_SURGE);
     let m = s.checkpoint();
     s.hero(d).move_to(arena_east(450));
-    s.advance(secs(2.0));
+    s.advance(2.s());
     assert_eq!(ab_dmg(&s, axe, m, axe, Ab::SURGE), 0);
 }
 
@@ -387,12 +372,12 @@ fn dark_seer_shard_surge_trail_overlapping_zones_do_not_stack_dps() {
         .cast_on(Ab::SURGE, d)
         .until_cast()
         .move_to(arena_east(520));
-    s.advance(secs(2.0));
+    s.advance(2.s());
     let q = s.events_for(axe).since(m).damaged(axe).by(Ab::SURGE);
     let (total, times) = (q.total(), q.times());
     let ok = times.windows(2).all(|w| {
         let g = w[1].saturating_sub(w[0]);
-        g >= ms(460) && g <= ms(540)
+        g >= 460.ms() && g <= 540.ms()
     });
     assert!(
         !times.is_empty() && total <= 60 && ok,
@@ -417,7 +402,7 @@ fn dark_seer_vacuum_strong_dispel_stops_pull() {
         .cast_on(Ab::VACUUM, center)
         .until_effect(axe, Ef::DARK_SEER_VACUUM);
     s.hero(ab).cast_on(Ab::APHOTIC_SHIELD, axe).until_cast();
-    s.advance(secs(0.8));
+    s.advance(0.8.s());
     assert!(
         dist_units(s.view(axe).pos, center) > 80
             && !ab_hits(&s, axe, m, axe, Ab::VACUUM).is_empty()

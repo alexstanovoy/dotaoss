@@ -5,7 +5,7 @@ use bota_proto::{
     AbilityId as Ab, ControlKind, DamageKind, EffectId as Ef, Fixed, HeroId, ItemId, Order,
     RejectReason, StatusFlags as Sf, TalentSlot, Target, Team, UnitKind, Vec2,
 };
-use bota_testkit::{ARENA_WEST, Seat, SeatHandle, TestServer, UnitHandle, arena_east, ms, secs};
+use bota_testkit::{ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, UnitHandle, arena_east};
 
 use super::{
     ally, arena_facing, arena_passive, dire, duel_vs_pudge, hit_dmg, passive_vs_pudge, rad,
@@ -68,7 +68,7 @@ fn verify_controlled_infest_host(
 
     let start = hv.pos;
     s.unit(host).move_to(start + Vec2::from_ints(0, 300));
-    s.wait_until(secs(1.5), "Infest steers creep host", |s| {
+    s.wait_until(1.5.s(), "Infest steers creep host", |s| {
         s.unit_view(host).pos.distance_squared(start) >= 25 * 25
     });
     let foe_id = s.entity_of(ls, foe).unwrap();
@@ -89,7 +89,7 @@ fn check_hero_eligible_host(
 ) {
     if side == Team::Dire {
         s.hero(ls).cast_on(Ab::INFEST, host_ls);
-        s.advance(ms(300));
+        s.advance(300.ms());
         s.expect_no_effect(ls, Ef::INFEST);
         s.hero(ls).scepter();
     }
@@ -132,7 +132,7 @@ fn open_wounds_decaying_slow_allied_lifesteal_and_scaling_cast_range() {
 
     let start_pos = s.view(ls).pos;
     s.hero(ls).cast_on(Ab::OPEN_WOUNDS, foe);
-    s.advance(ms(150));
+    s.advance(150.ms());
     assert!(s.view(ls).pos.x > start_pos.x);
     s.hero(ls).hold().at(start_pos).learn(Ab::OPEN_WOUNDS, 3);
     let l4_start = s.view(ls).pos;
@@ -141,7 +141,7 @@ fn open_wounds_decaying_slow_allied_lifesteal_and_scaling_cast_range() {
         .until_effect(foe, Ef::OPEN_WOUNDS);
     s.expect_near(ls, l4_start, 30);
     assert_eq!(s.view(foe).move_speed.to_int(), 140);
-    s.advance(secs(4.0));
+    s.advance(4.s());
     assert_eq!(s.view(foe).move_speed.to_int(), 224);
 
     s.hero(ls).set_pools(30, 100);
@@ -166,7 +166,7 @@ fn feast_max_hp_damage_lifesteal_permanent_hp_on_kill_and_break() {
     let feast_hit = hit_dmg(&mut s, ls, ls, foe);
     assert!(s.view(ls).hp > hp_before + 30);
 
-    s.break_passives(ls, secs(4.0));
+    s.break_passives(ls, 4.s());
     s.hero(ls).set_pools(40, 100);
     let hp_brk = s.view(ls).hp;
     let broken_hit = hit_dmg(&mut s, ls, ls, foe);
@@ -187,7 +187,7 @@ fn ghoul_frenzy_innate_scales_with_hero_level_and_respects_break() {
     assert_eq!(s.view(ls).attack_speed, 139);
     s.hero(ls).level(15);
     assert_eq!(s.view(ls).attack_speed, 221);
-    s.break_passives(ls, secs(4.0));
+    s.break_passives(ls, 4.s());
     assert_eq!(s.view(ls).attack_speed, 161);
 }
 
@@ -203,7 +203,7 @@ fn infest_and_consume_creep_heals_bursts_and_applies_shard_dot() {
         .cast_on(Ab::INFEST, creep)
         .until_effect(ls, Ef::INFEST);
     let hp_in = s.view(ls).hp;
-    s.advance(secs(1.0));
+    s.advance(1.s());
     let expected_gain = normal_regen.to_int() + s.view(ls).max_hp * 4 / 100;
     assert!((s.view(ls).hp - hp_in - expected_gain).abs() <= 5);
 
@@ -234,7 +234,7 @@ fn scepter_infest_on_enemy_hero_attacks_from_inside_and_auto_exits() {
         .cast_on(Ab::INFEST, foe)
         .until_effect(ls, Ef::INFEST);
     assert!(ls_start.distance_squared(s.view(foe).pos) >= 300 * 300);
-    s.advance(secs(1.5));
+    s.advance(1.5.s());
     s.expect_no_status(foe, Sf::DISARMED);
     assert!(s.view(foe).hp < foe_hp0);
     s.wait_effect_end(ls, Ef::INFEST);
@@ -341,11 +341,11 @@ fn losing_infest_restores_the_living_host_without_consuming_it() {
         .cast(Ab::CONSUME)
         .until_cast();
     s.hero(rubick).cast_on(Ab::SPELL_STEAL, ls).until_cast();
-    s.wait_until(secs(2.0), "Rubick steals Infest", |s| {
+    s.wait_until(2.s(), "Rubick steals Infest", |s| {
         s.view(rubick).ability_level(Ab::INFEST) == Some(1)
     });
 
-    s.advance(secs(175.0));
+    s.advance(175.s());
     let host = s.spawn_wave_creep_at(rubick, true, arena_east(100));
     s.hero(rubick)
         .cast_on(Ab::INFEST, host)
@@ -355,7 +355,7 @@ fn losing_infest_restores_the_living_host_without_consuming_it() {
         (Team::Radiant, 950)
     );
 
-    s.wait_until(secs(15.0), "Spell Steal expires", |s| {
+    s.wait_until(15.s(), "Spell Steal expires", |s| {
         s.view(rubick).ability_level(Ab::INFEST).is_none()
     });
     assert!(!s.view(rubick).is_out_of_game());
@@ -379,7 +379,7 @@ fn infested_allied_lane_creep_steers_drains_and_can_cast_consume() {
 
     let ms_before_boots = s.unit_view(host).move_speed;
     s.hero(ls).item(ItemId::BOOTS);
-    s.advance(ms(100));
+    s.advance(100.ms());
     let expected_boots = s.view(ls).move_speed.mul_ratio(115, 100);
     assert!(
         s.unit_view(host).move_speed > ms_before_boots + Fixed::from_int(45)
@@ -387,7 +387,7 @@ fn infested_allied_lane_creep_steers_drains_and_can_cast_consume() {
     );
 
     let mark = s.checkpoint();
-    s.wait_until(secs(1.5), "allied Infest creep drain beat", |s| {
+    s.wait_until(1.5.s(), "allied Infest creep drain beat", |s| {
         s.events_for(ls).since(mark).damaged(host).any()
     });
     assert_eq!(s.events_for(ls).since(mark).damaged(host).amounts()[0], 15);
@@ -478,7 +478,7 @@ fn infest_controls_ordinary_summons_but_does_not_take_the_allied_golems_player()
         ),
         (1900, Fixed::from_int(368))
     );
-    g.advance(secs(1.0));
+    g.advance(1.s());
     assert_eq!(g.unit_view(golem_wl).hp, 1900);
     g.hero(ls2).cast(Ab::CONSUME).until_cast();
     assert_eq!(
@@ -533,7 +533,7 @@ fn scepter_enables_infest_on_an_enemy_warlock_golem_without_control() {
     s.wait_status_end(ls, Sf::STUNNED);
     let golem_ls = s.unit_handle(ls, golem_id);
     s.hero(ls).cast_on(Ab::INFEST, golem_ls);
-    s.advance(ms(300));
+    s.advance(300.ms());
     s.expect_no_effect(ls, Ef::INFEST);
 
     s.hero(ls)
@@ -597,7 +597,7 @@ fn scepter_infest_is_absorbed_by_echo_shell() {
     s.activate_lotus(ls);
     s.activate_lotus(reflector);
     s.hero(ls).cast_on(Ab::INFEST, reflector).until_cast();
-    s.advance(ms(300));
+    s.advance(300.ms());
     s.expect_no_effect(ls, Ef::INFEST);
     s.expect_no_effect(reflector, Ef::INFEST);
 }
@@ -643,7 +643,7 @@ fn feast_uses_the_allied_creep_deny_threshold_and_excludes_roshan() {
         .damage_on(creep, (creep_max * 40 / 100) as u16, DamageKind::Pure);
     s.measure(ls, |s| {
         s.hero(ls).attack(creep);
-        s.advance(secs(1.0));
+        s.advance(1.s());
     })
     .damaged(creep)
     .assert_none();
@@ -677,7 +677,7 @@ fn open_wounds_resumes_after_immunity_and_does_not_heal_reflected_damage() {
         .talent(TalentSlot(2))
         .item("item_blade_mail")
         .item(ItemId::DAGON);
-    s.hero(foe).item(ItemId::DAGON).spell_immune(secs(2.0));
+    s.hero(foe).item(ItemId::DAGON).spell_immune(2.s());
     s.hero(ls)
         .cast_on(Ab::OPEN_WOUNDS, foe)
         .until_effect(foe, Ef::OPEN_WOUNDS);
@@ -715,7 +715,7 @@ fn infest_shard_burn_ticks_only_after_debuff_immunity_ends() {
     let (mut s, [ls, foe]) = ls_passive(18, &[(Ab::INFEST, 3)], 300);
     s.hero(ls).shard();
     let host = s.spawn_demo_neutral_at(ls, NeutralKind::EnragedWildkin, arena_east(100));
-    s.hero(foe).spell_immune(secs(1.5));
+    s.hero(foe).spell_immune(1.5.s());
 
     s.hero(ls)
         .cast_on(Ab::INFEST, host)
@@ -725,13 +725,13 @@ fn infest_shard_burn_ticks_only_after_debuff_immunity_ends() {
     s.wait_gone(host);
     s.expect_effect(foe, Ef::INFEST_DOT);
 
-    s.measure(ls, |s| s.advance(secs(1.0)))
+    s.measure(ls, |s| s.advance(1.s()))
         .damaged(foe)
         .by_ability(Ab::INFEST)
         .assert_none();
     s.wait_status_end(foe, Sf::DEBUFF_IMMUNE);
     assert!(
-        s.measure(ls, |s| s.advance(secs(1.1)))
+        s.measure(ls, |s| s.advance(1.1.s()))
             .damaged(foe)
             .by_ability(Ab::INFEST)
             .total()
@@ -758,7 +758,7 @@ fn feast_heals_at_half_strength_when_an_allied_creep_is_denied() {
 #[test]
 fn open_wounds_starts_at_its_first_slow_step_through_status_resistance() {
     let (mut s, [ls, foe]) = ls_duel(12, &[(Ab::OPEN_WOUNDS, 4)], 400);
-    s.set_status_resist(foe, 5000, secs(20.0));
+    s.set_status_resist(foe, 5000, 20.s());
     s.hero(ls)
         .cast_on(Ab::OPEN_WOUNDS, foe)
         .until_effect(foe, Ef::OPEN_WOUNDS);
@@ -774,12 +774,12 @@ fn open_wounds_eases_its_slow_one_listed_step_each_second() {
 
     let mut speeds = Vec::new();
     for _ in 0..7 {
-        s.advance(ms(100));
+        s.advance(100.ms());
         speeds.push(s.view(foe).move_speed.to_int());
-        s.advance(ms(900));
+        s.advance(900.ms());
     }
     assert_eq!(speeds, [140, 140, 168, 196, 224, 252, 252]);
-    s.advance(ms(100));
+    s.advance(100.ms());
     s.expect_no_effect(foe, Ef::OPEN_WOUNDS);
 }
 
@@ -832,7 +832,7 @@ fn lifestealer_shard_infest_burn_scales_with_the_consumed_wildkins_health() {
         s.hero(ls).cast(Ab::CONSUME).until_cast();
         s.wait_gone(wildkin);
         s.wait_effect(axe, Ef::INFEST_DOT);
-        s.measure(axe, |s| s.advance(secs(3.0)))
+        s.measure(axe, |s| s.advance(3.s()))
             .damaged(axe)
             .by_ability(Ab::INFEST)
             .total()
@@ -854,7 +854,7 @@ fn lifestealer_scepter_infest_cannot_enter_debuff_immune_enemy_hero() {
     .build();
     s.activate_bkb(axe);
     let _ = s.hero(ls).try_cast_on(Ab::INFEST, axe);
-    s.advance(secs(0.5));
+    s.advance(0.5.s());
     s.expect_no_effect(ls, Ef::INFEST);
     s.expect_no_effect(axe, Ef::INFEST_EFFECT);
 }
@@ -872,14 +872,14 @@ fn lifestealer_shard_infest_dot_is_undispellable() {
     .build();
     let creep = s.spawn_wave_creep_at(ls, true, arena_east(80));
     s.hero(ls)
-        .control(creep, ControlKind::Stun, secs(4.0))
+        .control(creep, ControlKind::Stun, 4.s())
         .cast_on(Ab::INFEST, creep)
         .until_effect(ls, Ef::INFEST)
         .cast(Ab::CONSUME)
         .until_cast();
     s.wait_effect(axe, Ef::INFEST_DOT);
     s.activate_lotus(axe);
-    s.advance(ms(100));
+    s.advance(100.ms());
     s.expect_effect(axe, Ef::INFEST_DOT);
 }
 
@@ -929,6 +929,6 @@ fn lifestealer_ghoul_frenzy_grants_no_passive_move_speed() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.observe(ls).move_speed.assert_eq(Fixed::from_int(320));
 }

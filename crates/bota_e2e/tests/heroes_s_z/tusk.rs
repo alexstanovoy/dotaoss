@@ -16,15 +16,15 @@ fn bitter_chill_innate_slows_enemy_attack_speed_and_respects_break_and_bkb() {
     let slowed_as = s.view(foe).attack_speed;
 
     // Break suppresses Bitter Chill aura.
-    s.break_passives(hero, secs(1.5));
-    s.wait_for_effect_end(foe, Ef::TUSK_BITTER_CHILL_SLOW, secs(1.5));
+    s.break_passives(hero, 1.5.s());
+    s.wait_for_effect_end(foe, Ef::TUSK_BITTER_CHILL_SLOW, 1.5.s());
     assert!(s.view(foe).attack_speed > slowed_as);
 
     // Once break ends, Bitter Chill returns; BKB blocks Bitter Chill.
     s.wait_status_end(hero, Sf::BROKEN);
     s.wait_effect(foe, Ef::TUSK_BITTER_CHILL_SLOW);
     s.activate_bkb(foe);
-    s.wait_for_effect_end(foe, Ef::TUSK_BITTER_CHILL_SLOW, secs(1.5));
+    s.wait_for_effect_end(foe, Ef::TUSK_BITTER_CHILL_SLOW, 1.5.s());
 }
 
 #[test]
@@ -44,7 +44,7 @@ fn ice_shards_damages_through_bkb_forms_barrier_and_l25_dps_talent() {
 
     // L25 talent continues dealing DPS inside the Ice Shards barrier.
     let hp_mid = s.view(foe).hp;
-    s.wait_for_damage_on(hero, foe, secs(1.5));
+    s.wait_for_damage_on(hero, foe, 1.5.s());
     assert!(s.view(foe).hp < hp_mid);
 }
 
@@ -95,7 +95,7 @@ fn tag_team_adds_bonus_physical_damage_and_slow_with_l10_talent() {
     s.expect_effect(foe, Ef::TUSK_TAG_TEAM_SLOW);
 
     // L10R talent extends Tag Team duration to 8s (still active at 6.5s).
-    s.advance(secs(6.5));
+    s.advance(6.5.s());
     s.expect_effect(foe, Ef::TUSK_TAG_TEAM);
 }
 
@@ -122,7 +122,7 @@ fn drinking_buddies_shard_friendly_only_pulls_and_buffs_ms_and_armor() {
     s.hero(hero)
         .cast_on(Ab::DRINKING_BUDDIES, ally)
         .until_effect(ally, Ef::TUSK_DRINKING_BUDDIES_BUFF);
-    s.advance(secs(0.4));
+    s.advance(0.4.s());
     assert!((s.view(hero).pos - s.view(ally).pos).length_squared() < dist0);
     s.expect_effect(hero, Ef::TUSK_DRINKING_BUDDIES_BUFF);
     assert_eq!(s.view(ally).armor, armor0 + Fixed::from_int(7));
@@ -139,7 +139,7 @@ fn walrus_kick_scepter_pierces_bkb_knocks_back_and_halves_cd_on_creeps() {
     s.hero(hero)
         .cast_on(Ab::WALRUS_KICK, foe)
         .until_effect(foe, Ef::TUSK_WALRUS_KICK_AIR);
-    s.advance(ms(400));
+    s.advance(400.ms());
     assert!(s.view(foe).hp < hp0);
     assert!((s.view(foe).pos - pos0).length_squared() > 1000);
 
@@ -171,7 +171,7 @@ fn walrus_punch_manual_pierces_bkb_applies_air_stun_and_scales_with_talents() {
         s.view(foe)
             .effect_duration(Ef::TUSK_WALRUS_PUNCH_AIR)
             .unwrap()
-            >= secs(1.6)
+            >= 1.6.s()
     );
 }
 
@@ -188,7 +188,7 @@ fn walrus_kick_lotus_orb_reflects_once_in_the_opposite_direction() {
     s.hero(hero)
         .cast_on(Ab::WALRUS_KICK, foe)
         .until_effect(foe, Ef::TUSK_WALRUS_KICK_AIR);
-    s.advance(secs(0.5));
+    s.advance(0.5.s());
     assert!(s.view(hero).pos.x < tusk_pos0.x && s.view(foe).pos.x > foe_pos0.x);
     assert!((300..=500).contains(&(tusk_hp0 - s.view(hero).hp)));
     assert!((300..=500).contains(&(foe_hp0 - s.view(foe).hp)));
@@ -222,14 +222,14 @@ fn walrus_punch_rejects_ethereal_target_and_respects_attack_cooldown() {
         pudge_at(120).level(18).item("item_ghost").passive(),
     ]);
     s.hero(foe).use_item("item_ghost").until_cast();
-    s.wait_until(secs(1.0), "foe ethereal", |s| s.view(foe).is_ethereal());
+    s.wait_until(1.s(), "foe ethereal", |s| s.view(foe).is_ethereal());
 
     let hp0 = s.view(foe).hp;
     let foe_id = s.entity_of(hero, foe).unwrap();
     let _ = s
         .hero(hero)
         .try_cast_on(Ab::WALRUS_PUNCH, Target::Unit(foe_id));
-    s.advance(ms(200));
+    s.advance(200.ms());
     assert_eq!(s.view(foe).hp, hp0);
     s.expect_no_effect(foe, Ef::TUSK_WALRUS_PUNCH_AIR);
 }
@@ -260,7 +260,7 @@ fn tusk_snowball_right_click_boards_ally_mid_roll() {
         .until_effect(tusk, Ef::TUSK_SNOWBALL_MOVEMENT);
     let start = s.view(tusk).pos;
     s.hero(tusk).cast(Ab::LAUNCH_SNOWBALL).until_cast();
-    s.wait_until(secs(0.5), "Snowball starts rolling", |s| {
+    s.wait_until(0.5.s(), "Snowball starts rolling", |s| {
         s.view(tusk).pos != start
     });
     s.expect_no_effect(sven, Ef::TUSK_SNOWBALL_MOVEMENT);
@@ -304,7 +304,7 @@ fn tusk_tag_team_does_not_proc_on_allied_summoned_wolf() {
     let axe_id = s.seen_hero(lycan, axe).id;
     let log = s.measure(lycan, |s| {
         s.unit(wolf).attack(axe);
-        s.advance(secs(2.2));
+        s.advance(2.2.s());
     });
     let wolf_plain_hit = log.all().any(|e| {
         matches!(
@@ -335,7 +335,7 @@ fn snowball_windup_leaves_bystanding_allied_hero_outside() {
     s.hero(tusk)
         .cast_on(Ab::SNOWBALL, axe)
         .until_effect(tusk, Ef::TUSK_SNOWBALL_MOVEMENT);
-    s.advance(ms(600));
+    s.advance(600.ms());
     s.expect_effect(tusk, Ef::TUSK_SNOWBALL_MOVEMENT);
     s.expect_no_effect(cm, Ef::TUSK_SNOWBALL_MOVEMENT);
 }
@@ -354,8 +354,8 @@ fn walrus_kick_damages_enemy_hero_at_landing() {
         s.hero(tusk)
             .cast_on(Ab::WALRUS_KICK, axe)
             .until_effect(axe, Ef::TUSK_WALRUS_KICK_AIR);
-        s.wait_for_effect_end(axe, Ef::TUSK_WALRUS_KICK_AIR, secs(2.0));
-        s.advance(ms(100));
+        s.wait_for_effect_end(axe, Ef::TUSK_WALRUS_KICK_AIR, 2.s());
+        s.advance(100.ms());
     });
     assert!(log.damaged(axe).by(Ab::WALRUS_KICK).total() > 0);
     assert!(log.damaged(pudge).by(Ab::WALRUS_KICK).total() > 0);

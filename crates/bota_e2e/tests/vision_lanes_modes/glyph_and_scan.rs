@@ -9,7 +9,8 @@ use bota_proto::{
     UnitKind as Uk, Vec2, encode_frame_to_vec,
 };
 use bota_testkit::{
-    ARENA_EAST, ARENA_WEST, GlyphState, ScanState, Seat, SeatHandle, TestServer, UnitHandle, secs,
+    ARENA_EAST, ARENA_WEST, DurationExt, GlyphState, ScanState, Seat, SeatHandle, TestServer,
+    UnitHandle,
 };
 
 const RIVER: Vec2 = Vec2::from_ints(7500, 7500);
@@ -63,13 +64,13 @@ fn reject_scan(s: &mut TestServer, seat: SeatHandle, at: Vec2) {
 }
 
 fn volley_count(s: &mut TestServer, viewer: SeatHandle, tower: UnitHandle) -> usize {
-    s.wait_until(secs(2.0), "old missiles clear", |s| {
+    s.wait_until(2.s(), "old missiles clear", |s| {
         s.view_of(viewer)
             .projectiles
             .iter()
             .all(|p| p.source != Some(tower.id()))
     });
-    s.wait_until(secs(2.0), "tower fires volley", |s| {
+    s.wait_until(2.s(), "tower fires volley", |s| {
         s.view_of(viewer)
             .projectiles
             .iter()
@@ -97,12 +98,12 @@ fn glyph_timing_charges_durations_privacy_and_no_building_fall_refresh() {
 
     // Pregame: Glyph on cooldown until 3:00 post-horn (270s); still on cooldown 1s prior.
     let pre = rad_glyph(&s, rad);
-    assert!(pre.charges == Some(0) && pre.ready_after.is_some_and(|d| d > secs(180.0)));
+    assert!(pre.charges == Some(0) && pre.ready_after.is_some_and(|d| d > 180.s()));
     reject_glyph(&mut s, rad);
-    s.advance(pre.ready_after.unwrap().saturating_sub(secs(1.0)));
+    s.advance(pre.ready_after.unwrap().saturating_sub(1.s()));
     reject_glyph(&mut s, rad);
 
-    s.wait_until(secs(2.0), "first Glyph charge", |s| {
+    s.wait_until(2.s(), "first Glyph charge", |s| {
         rad_glyph(s, rad).charges == Some(1)
     });
     let seen_creep = s.spawn_wave_creep_at(rad, false, offset(t1_pos, 0, 500));
@@ -119,7 +120,7 @@ fn glyph_timing_charges_durations_privacy_and_no_building_fall_refresh() {
             opp_pre.charges,
             opp_pre.ready_after
         ),
-        (Some(1), Some(secs(0.0)), None, None)
+        (Some(1), Some(0.s()), None, None)
     );
 
     let t1_hp0 = s.unit_view(t1).hp;
@@ -129,7 +130,7 @@ fn glyph_timing_charges_durations_privacy_and_no_building_fall_refresh() {
     // Activate Glyph: structures 7s, existing creeps 3s, enemy sees active_for + visible Fortified only.
     s.hero(rad).glyph();
     let (own, opp) = (rad_glyph(&s, rad), rad_glyph(&s, dire));
-    assert!(own.active && own.active_for > secs(6.5) && own.charges == Some(0));
+    assert!(own.active && own.active_for > 6.5.s() && own.charges == Some(0));
     assert_eq!(
         (opp.active_for, opp.ready_after, opp.charges),
         (own.active_for, None, None)
@@ -152,7 +153,7 @@ fn glyph_timing_charges_durations_privacy_and_no_building_fall_refresh() {
         (t1_hp, sc_hp)
     );
 
-    s.advance(secs(1.0));
+    s.advance(1.s());
     let before = s.lane_creeps(rad, Team::Radiant);
     let newborn = s
         .spawn_wave_creeps_at(rad, false, offset(t1_pos, 0, 480))
@@ -163,7 +164,7 @@ fn glyph_timing_charges_durations_privacy_and_no_building_fall_refresh() {
     s.hero(dire).damage_on(newborn, 100, DamageKind::Pure);
     assert_eq!(nb_hp - s.unit_view(newborn).hp, 100);
 
-    s.advance(secs(2.2));
+    s.advance(2.2.s());
     s.expect_no_effect(seen_creep, Ef::FORTIFIED);
     let (sc_hp, t1_hp) = (s.unit_view(seen_creep).hp, s.unit_view(t1).hp);
     s.hero(dire)
@@ -174,7 +175,7 @@ fn glyph_timing_charges_durations_privacy_and_no_building_fall_refresh() {
         (100, t1_hp)
     );
 
-    s.advance(secs(4.0));
+    s.advance(4.s());
     s.expect_no_effect(t1, Ef::FORTIFIED);
     let t1_hp = s.unit_view(t1).hp;
     s.hero(dire).damage_on(t1, 100, DamageKind::Pure);
@@ -182,7 +183,7 @@ fn glyph_timing_charges_durations_privacy_and_no_building_fall_refresh() {
 
     // 7.42a: destroying T1 does NOT refresh Glyph; Dire keeps its own charge.
     s.hero(dire).destroy(t1);
-    s.advance(secs(1.5));
+    s.advance(1.5.s());
     reject_glyph(&mut s, rad);
     s.hero(dire).glyph();
     assert!(s.glyph_state(dire, Team::Dire).unwrap().active);
@@ -195,12 +196,12 @@ fn glyph_two_charges_six_minute_replenish_and_seven_second_lockout() {
     s.advance(rad_glyph(&s, rad).ready_after.unwrap());
     assert_eq!(rad_glyph(&s, rad).charges, Some(1));
 
-    s.advance(secs(359.0));
+    s.advance(359.s());
     assert_eq!(rad_glyph(&s, rad).charges, Some(1));
-    s.wait_until(secs(2.0), "second Glyph charge", |s| {
+    s.wait_until(2.s(), "second Glyph charge", |s| {
         rad_glyph(s, rad).charges == Some(2)
     });
-    s.advance(secs(360.0));
+    s.advance(360.s());
     assert_eq!(rad_glyph(&s, rad).charges, Some(2));
 
     s.hero(rad).glyph();
@@ -209,18 +210,18 @@ fn glyph_two_charges_six_minute_replenish_and_seven_second_lockout() {
         after1.charges == Some(1)
             && after1
                 .ready_after
-                .is_some_and(|d| d > secs(6.5) && d <= secs(7.0))
+                .is_some_and(|d| d > 6.5.s() && d <= 7.s())
     );
     reject_glyph(&mut s, rad);
 
-    s.advance(secs(7.1));
+    s.advance(7.1.s());
     s.hero(rad).glyph();
     let after2 = rad_glyph(&s, rad);
     assert!(
         after2.charges == Some(0)
             && after2
                 .ready_after
-                .is_some_and(|d| d > secs(350.0) && d < secs(355.0))
+                .is_some_and(|d| d > 350.s() && d < 355.s())
     );
     s.advance(after2.ready_after.unwrap());
     assert_eq!(rad_glyph(&s, rad).charges, Some(1));
@@ -277,7 +278,7 @@ fn glyphed_creep_tanks_tower_dive_until_hero_attacks_enemy() {
     s.unit(creep).hold();
     s.hero(foe).at(offset(tpos, -250, 260)).hold();
     let creep_id = s.try_unit_view_for(foe, creep).map(|u| u.id);
-    s.wait_until(secs(1.5), "T1 targets creep", |s| {
+    s.wait_until(1.5.s(), "T1 targets creep", |s| {
         s.aggro_target(foe, t1) == creep_id
     });
     s.hero(diver)
@@ -286,7 +287,7 @@ fn glyphed_creep_tanks_tower_dive_until_hero_attacks_enemy() {
         .refresh()
         .glyph();
     let (creep_hp, diver_hp) = (s.unit_view(creep).hp, s.view(diver).hp);
-    s.advance(secs(2.5));
+    s.advance(2.5.s());
     assert_eq!(
         (
             s.aggro_target(foe, t1),
@@ -297,7 +298,7 @@ fn glyphed_creep_tanks_tower_dive_until_hero_attacks_enemy() {
     );
 
     s.hero(diver).attack(foe);
-    s.wait_until(secs(1.0), "T1 switches onto diver", |s| {
+    s.wait_until(1.s(), "T1 switches onto diver", |s| {
         s.aggro_target(foe, t1) == s.entity_of(foe, diver)
     });
 }
@@ -345,7 +346,7 @@ fn scan_charges_schedule_shared_pool_dead_caster_spam_clamping_refresh_and_legal
     s.set_game_time(119);
     reject_scan(&mut s, rad_a, spot);
 
-    s.wait_for_game_clock(120, secs(2.0));
+    s.wait_for_game_clock(120, 2.s());
     check_parity(&s, rad_a, Team::Radiant, Verdict::Legal);
     check_parity(&s, dire, Team::Dire, Verdict::Legal);
 
@@ -369,19 +370,19 @@ fn scan_charges_schedule_shared_pool_dead_caster_spam_clamping_refresh_and_legal
 
     let first_use_clock = s.clock_secs();
     s.hero(rad_a).scan(spot);
-    s.advance(secs(4.0));
+    s.advance(4.s());
     s.hero(rad_b).scan(spot);
     let both = rad_scan(&s, rad_a);
     assert!(
         both.charges == 0
             && both
                 .next_charge_in
-                .is_some_and(|d| d > secs(204.0) && d < secs(207.0))
+                .is_some_and(|d| d > 204.s() && d < 207.s())
     );
     s.set_game_time((first_use_clock + 210) as u32);
     assert_eq!(rad_scan(&s, rad_a).charges, 1);
 
-    s.advance(secs(9.0));
+    s.advance(9.s());
     s.set_game_time((first_use_clock + 430) as u32);
     let orders: Vec<_> = (0..5)
         .map(|n| {
@@ -414,7 +415,7 @@ fn scan_detection_matrix_hull_boundary_roshan_pit_and_negative_controls() {
     let (mut s, [rad, dire]) = fog_sf_duel(340);
     let scan_once = |s: &mut TestServer, at: Vec2| -> bool {
         if rad_scan(s, rad).radars.len() >= 3 {
-            s.advance(secs(9.0));
+            s.advance(9.s());
         }
         s.hero(rad).refresh().scan(at);
         rad_scan(s, rad).radars.last().unwrap().found
@@ -448,7 +449,7 @@ fn scan_detection_matrix_hull_boundary_roshan_pit_and_negative_controls() {
     s.hero(dire).at(ARENA_EAST);
     s.hero(rad).at(ARENA_WEST);
     s.grant_rune(dire, RuneKind::Invisibility);
-    s.wait_until(secs(3.0), "Dire invisible", |s| !s.can_see(rad, dire));
+    s.wait_until(3.s(), "Dire invisible", |s| !s.can_see(rad, dire));
     let invis_pos = s.view(dire).pos;
     assert!(scan_once(&mut s, invis_pos));
 
@@ -462,7 +463,7 @@ fn scan_detection_matrix_hull_boundary_roshan_pit_and_negative_controls() {
     let own_pos = s.view(rad).pos;
     assert!(!scan_once(&mut s, own_pos));
 
-    s.advance(secs(9.0));
+    s.advance(9.s());
     s.hero(dire)
         .item(ItemId::CYCLONE)
         .use_item_on(ItemId::CYCLONE, dire)
@@ -481,7 +482,7 @@ fn scan_detection_matrix_hull_boundary_roshan_pit_and_negative_controls() {
     assert!(
         !s.is_alive(dire) && s.player(dire).is_reincarnating() && !scan_once(&mut s, ARENA_EAST)
     );
-    s.wait_for_respawn(dire, secs(6.0));
+    s.wait_for_respawn(dire, 6.s());
 
     s.hero(dire).at(Vec2::from_ints(3000, 3000));
     let base_mid = Vec2 {
@@ -503,7 +504,7 @@ fn scan_nine_looks_over_eight_seconds_tracks_movement() {
         } else if sec == 6 {
             s.hero(dire).at(spot);
         }
-        s.advance(secs(1.0));
+        s.advance(1.s());
         let found = if sec == 8 {
             s.events_for(rad)
                 .since(mark)
@@ -523,7 +524,7 @@ fn scan_nine_looks_over_eight_seconds_tracks_movement() {
         results,
         vec![true, true, true, false, false, false, true, true, true]
     );
-    s.wait_until(secs(0.5), "radar ends", |s| {
+    s.wait_until(0.5.s(), "radar ends", |s| {
         rad_scan(s, rad).radars.is_empty()
     });
 }
@@ -564,7 +565,7 @@ fn scan_privacy_spectator_visibility_replay_determinism_and_zero_leak_to_scanned
         } else {
             s.step_seat_orders_raw(&[]);
         }
-        s.advance(secs(12.0));
+        s.advance(12.s());
 
         let rad_scans = s
             .events_for(rad)
@@ -664,7 +665,7 @@ fn scan_detects_spirit_bear_and_spirit_bear_breaks_smoke() {
     s.unit(bear).at(RIVER);
     s.clear_events();
     s.hero(axe).scan(RIVER);
-    s.wait_until(secs(1.5), "Scan detects Bear", |s| {
+    s.wait_until(1.5.s(), "Scan detects Bear", |s| {
         s.events_for(axe).raw().iter().any(
             |e| matches!(&e.kind, EventKind::Scan { radars, .. } if radars.iter().any(|r| r.found)),
         )

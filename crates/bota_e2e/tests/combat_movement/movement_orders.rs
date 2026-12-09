@@ -13,8 +13,8 @@ use bota_proto::{
     Inflictor, ItemId, ItemSlot, Order, RejectReason, StatusFlags, Target, Team, UnitKind, Vec2,
 };
 use bota_testkit::{
-    ARENA_EAST, ARENA_WEST, Seat, SeatHandle, TestServer, arena_east, arena_offset, dist,
-    facing_gap_deg, item, ms, offset, secs,
+    ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, arena_offset,
+    dist, facing_gap_deg, item, offset,
 };
 
 const RIVER: Vec2 = Vec2::from_ints(7500, 7500);
@@ -66,10 +66,10 @@ fn movement_turning_building_avoidance_flying_separation_and_directional_move() 
         .at(open)
         .face_toward(offset(open, 300, 300))
         .move_direction(offset(open, 80, 80));
-    s.advance(secs(1.2));
+    s.advance(1.2.s());
     assert!(dist(s.view(hero).pos, open) > 250.0);
     s.hero(hero).move_direction(Vec2::from_ints(16_000, 16_000));
-    s.advance(ms(150));
+    s.advance(150.ms());
     assert!(s.is_alive(hero));
 
     // 2. Building avoidance: normal Move routes around T1; MoveDirection stops against tower hull.
@@ -82,7 +82,7 @@ fn movement_turning_building_avoidance_flying_separation_and_directional_move() 
     s.expect_near(hero, east_of_t1, 30);
 
     s.hero(hero).at(west_of_t1).move_direction(east_of_t1);
-    s.advance(secs(2.0));
+    s.advance(2.s());
     assert!(s.view(hero).pos.x < t1.x);
 
     // 3. Flying (Arctic Burn) flies straight across obstacles.
@@ -108,7 +108,7 @@ fn movement_turning_building_avoidance_flying_separation_and_directional_move() 
     s.hero(ww)
         .at(offset(sep_spot, 2, 0))
         .move_to(offset(sep_spot, 40, 0));
-    s.advance(ms(400));
+    s.advance(400.ms());
     assert!(dist(s.view(hero).pos, s.view(ww).pos) >= 40.0);
 
     let meepo = s.spawn_created_hero(small_hero, HeroId::MEEPO, false, offset(sep_spot, 0, 300));
@@ -130,7 +130,7 @@ fn body_navigation_around_waves_blocking_creeps_and_towers() {
         let _ = s.spawn_demo_melee_creep(rad, Team::Radiant, arena_offset(160, -90 + i * 60));
     }
     let dest = arena_east(420);
-    s.hero(rad).move_to(dest).until_arrived_within(secs(6.0));
+    s.hero(rad).move_to(dest).until_arrived_within(6.s());
     s.expect_near(rad, dest, 30);
 
     let dire_t1 = s.tower(rad, Team::Dire, 1, 1);
@@ -138,7 +138,7 @@ fn body_navigation_around_waves_blocking_creeps_and_towers() {
     s.hero(rad)
         .at(offset(t1_pos, -900, -900))
         .attack(dire_t1)
-        .until_hit_within(secs(10.0));
+        .until_hit_within(10.s());
 }
 
 #[test]
@@ -183,7 +183,7 @@ fn force_staff_pushes_600_hides_in_fog_and_hurricane_pike_separates_both() {
         .until_cast();
     assert!(s.view(rad).is_forced_moving());
     assert!(s.view_of(dire).units().all(|u| u.forced.is_none()));
-    s.wait_forced_move_end_within(rad, secs(1.0));
+    s.wait_forced_move_end_within(rad, 1.s());
     assert!((dist(s.view(rad).pos, ARENA_WEST) - 600.0).abs() <= 30.0);
 
     // Hurricane Pike pushes both heroes apart by ~425u.
@@ -193,8 +193,8 @@ fn force_staff_pushes_600_hides_in_fog_and_hurricane_pike_separates_both() {
     s.hero(rad)
         .use_item_on(ItemId::HURRICANE_PIKE, dire)
         .until_cast();
-    s.wait_forced_move_end_within(rad, secs(1.0));
-    s.wait_forced_move_end_within(dire, secs(1.0));
+    s.wait_forced_move_end_within(rad, 1.s());
+    s.wait_forced_move_end_within(dire, 1.s());
     assert!((dist(s.view(rad).pos, r0) - 425.0).abs() <= 35.0);
     assert!((dist(s.view(dire).pos, d0) - 425.0).abs() <= 35.0);
 }
@@ -216,7 +216,7 @@ fn time_walk_and_waning_rift_aether_lens_land_at_exact_distances() {
     s.hero(fv)
         .face_toward(fv_dest)
         .cast_on(AbilityId::TIME_WALK, fv_dest);
-    s.wait_until(secs(1.0), "Time Walk lands at 400u", |s| {
+    s.wait_until(1.s(), "Time Walk lands at 400u", |s| {
         dist(s.view(fv).pos, fv_dest) <= 20.0 && !s.view(fv).is_forced_moving()
     });
     let pk_dest = arena_offset(500, 300);
@@ -264,7 +264,7 @@ fn tp_scroll_charge_spend_force_staff_preservation_and_multi_tp_escalation() {
         slot: ItemSlot::TOWN_PORTAL,
         target: Target::Pos(t1_pos),
     });
-    s.wait_for_status(rad, StatusFlags::CHANNELLING, secs(0.6));
+    s.wait_for_status(rad, StatusFlags::CHANNELLING, 0.6.s());
     assert_eq!(
         s.view(rad).item_charges(ItemId::TOWN_PORTAL_SCROLL),
         charges0
@@ -272,12 +272,12 @@ fn tp_scroll_charge_spend_force_staff_preservation_and_multi_tp_escalation() {
     s.hero(ally)
         .use_item_on(ItemId::FORCE_STAFF, rad)
         .until_cast();
-    s.advance(ms(150));
+    s.advance(150.ms());
     s.expect_status(rad, StatusFlags::CHANNELLING);
-    s.wait_for_status_end(rad, StatusFlags::CHANNELLING, secs(4.0));
+    s.wait_for_status_end(rad, StatusFlags::CHANNELLING, 4.s());
     let tp1_dur = s.game_time() - t_tp1;
     assert!(
-        (secs(2.8)..=secs(3.6)).contains(&tp1_dur),
+        (2.8.s()..=3.6.s()).contains(&tp1_dur),
         "1st TP ~3s ({tp1_dur:?})"
     );
     assert_eq!(
@@ -291,11 +291,11 @@ fn tp_scroll_charge_spend_force_staff_preservation_and_multi_tp_escalation() {
         slot: ItemSlot::TOWN_PORTAL,
         target: Target::Pos(t1_pos),
     });
-    s.wait_for_status(ally, StatusFlags::CHANNELLING, secs(0.6));
-    s.wait_for_status_end(ally, StatusFlags::CHANNELLING, secs(6.0));
+    s.wait_for_status(ally, StatusFlags::CHANNELLING, 0.6.s());
+    s.wait_for_status_end(ally, StatusFlags::CHANNELLING, 6.s());
     let tp2_dur = s.game_time() - t_tp2;
     assert!(
-        (secs(4.7)..=secs(5.6)).contains(&tp2_dur),
+        (4.7.s()..=5.6.s()).contains(&tp2_dur),
         "2nd TP ~5s ({tp2_dur:?})"
     );
 }
@@ -324,7 +324,7 @@ fn meat_hook_landing_blink_disjoint_and_scepter_storm_hammer_carry() {
         .face_toward(arena_east(500))
         .cast_on(AbilityId::MEAT_HOOK, arena_east(500))
         .until_hit();
-    s.wait_until(secs(1.5), "Hook pulls victim in front of Pudge", |s| {
+    s.wait_until(1.5.s(), "Hook pulls victim in front of Pudge", |s| {
         dist(s.view(pudge).pos, s.view(sf).pos) <= 95.0
     });
 
@@ -336,7 +336,7 @@ fn meat_hook_landing_blink_disjoint_and_scepter_storm_hammer_carry() {
         s.hero(pudge)
             .use_item_on(ItemId::BLINK_DAGGER, arena_east(-700))
             .until_cast();
-        s.advance(secs(1.0));
+        s.advance(1.s());
     });
     log.damaged(pudge).by_attack().assert_none();
 
@@ -383,10 +383,10 @@ fn turning_rates_no_snap_io_no_turn_kez_parry_and_ward_turn_behavior() {
     s.hero(jug)
         .at(ward_origin)
         .face_toward(offset(ward_origin, 400, 0));
-    s.hero(foe).control(jug, ControlKind::Root, secs(2.0));
+    s.hero(foe).control(jug, ControlKind::Root, 2.s());
     let behind = offset(ward_origin, -250, 0);
     s.hero(jug).use_item_on(ItemId::OBSERVER_WARD, behind);
-    s.wait_spawn_within(jug, secs(2.0), "rooted hero places ward behind it", |u| {
+    s.wait_spawn_within(jug, 2.s(), "rooted hero places ward behind it", |u| {
         u.kind == UnitKind::Ward && dist(u.pos, behind) < 50.0
     });
 
@@ -397,7 +397,7 @@ fn turning_rates_no_snap_io_no_turn_kez_parry_and_ward_turn_behavior() {
     s.hero(io)
         .use_item_on(ItemId::BLINK_DAGGER, offset(io_pos, -600, 0))
         .until_cast();
-    assert!(s.game_time() - t0 <= ms(50));
+    assert!(s.game_time() - t0 <= 50.ms());
 
     // 4. Plague Ward turns toward its target while attacking.
     let v_pos = s.view(veno).pos;
@@ -431,7 +431,7 @@ fn orders_fog_refusal_attack_move_hold_stop_follow_and_deny_thresholds() {
     let ally_creep = s.spawn_demo_melee_creep(rad, Team::Radiant, arena_east(200));
     s.measure(rad, |s| {
         s.hero(rad).attack(ally_creep);
-        s.advance(secs(0.8));
+        s.advance(0.8.s());
     })
     .damaged(ally_creep)
     .assert_none();
@@ -448,7 +448,7 @@ fn orders_fog_refusal_attack_move_hold_stop_follow_and_deny_thresholds() {
         .at(offset(ward_spot, -120, 0))
         .item(ItemId::OBSERVER_WARD)
         .use_item_on(ItemId::OBSERVER_WARD, ward_spot);
-    let ward = s.wait_spawn_within(rad, secs(2.0), "allied ward placed", |u| {
+    let ward = s.wait_spawn_within(rad, 2.s(), "allied ward placed", |u| {
         u.kind == UnitKind::Ward
     });
     s.measure(rad, |s| {
@@ -461,7 +461,7 @@ fn orders_fog_refusal_attack_move_hold_stop_follow_and_deny_thresholds() {
     s.hero(ally).set_pools(1, 0);
     s.measure(rad, |s| {
         s.hero(rad).attack(ally);
-        s.advance(secs(0.8));
+        s.advance(0.8.s());
     })
     .damaged(ally)
     .assert_none();
@@ -469,14 +469,14 @@ fn orders_fog_refusal_attack_move_hold_stop_follow_and_deny_thresholds() {
     // 2. Hold stays put; AttackMove engages Dire along the way.
     s.hero(rad).at(ARENA_WEST).hold();
     s.hero(dire).at(arena_east(900));
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
     assert_eq!(s.view(rad).pos, ARENA_WEST);
 
     s.measure(rad, |s| {
         s.hero(rad).order(Order::Attack {
             target: Target::Pos(arena_east(1200)),
         });
-        s.wait_for_damage_on(rad, dire, secs(5.0));
+        s.wait_for_damage_on(rad, dire, 5.s());
     })
     .damaged(dire)
     .assert_any();
@@ -522,7 +522,7 @@ fn shift_queue_chains_walks_casts_runs_with_courier_and_waits_out_disables() {
         slot: AbilitySlot(0),
         target: Target::None,
     });
-    s.wait_until(secs(3.0), "queued Shadowraze commits after walk", |s| {
+    s.wait_until(3.s(), "queued Shadowraze commits after walk", |s| {
         s.events_for(sf)
             .since(mark)
             .casts()
@@ -538,8 +538,8 @@ fn shift_queue_chains_walks_casts_runs_with_courier_and_waits_out_disables() {
     s.hero(sf).order_queued(Order::Move {
         target: Target::Pos(p3),
     });
-    s.hero(foe).stun(sf, secs(0.8));
-    s.wait_within_timeout(sf, p3, 30, secs(3.5));
+    s.hero(foe).stun(sf, 0.8.s());
+    s.wait_within_timeout(sf, p3, 30, 3.5.s());
 
     // Hero and courier accept simultaneous orders in one frame.
     let courier = s.courier_unit(sf);
@@ -558,7 +558,7 @@ fn shift_queue_chains_walks_casts_runs_with_courier_and_waits_out_disables() {
             ),
         ],
     );
-    s.advance(ms(500));
+    s.advance(500.ms());
     assert!(dist(s.view(sf).pos, h0) > 50.0 && dist(s.unit_view(courier).pos, c0) > 50.0);
 }
 
@@ -579,10 +579,10 @@ fn inventory_stack_merging_backpack_6s_mute_grace_and_stash_roundtrip() {
     s.hero(hero)
         .at(ARENA_WEST)
         .move_item(ItemSlot(0), ItemSlot(6));
-    s.advance(secs(6.0));
+    s.advance(6.s());
     s.hero(hero).move_item(ItemSlot(6), ItemSlot(0));
     assert!(s.view(hero).item_mute(mango) > Duration::ZERO);
-    s.advance(secs(6.2));
+    s.advance(6.2.s());
     assert_eq!(s.view(hero).item_mute(mango), Duration::ZERO);
 
     // 2. Stash round-trip at shop conserves item; away from shop stash swap is refused.
@@ -631,7 +631,7 @@ fn wandering_waters_downstream_grants_move_speed_bonus() {
         (300, -300),
     ] {
         s.hero(axe).face_toward(offset(spot, dx, dy));
-        s.advance(ms(100));
+        s.advance(100.ms());
         max_ms = max_ms.max(s.view(axe).move_speed);
     }
     assert!(max_ms >= base_ms + Fixed::from_int(50));
@@ -642,13 +642,13 @@ fn hero_turn_rate_angular_acceleration_curve() {
     let (mut s, [axe, _]) = TestServer::arena_duel(HeroId::AXE, HeroId::SVEN);
     let start = s.view(axe).pos;
     s.hero(axe).face_toward(offset(start, 500, 0));
-    s.advance(ms(100));
+    s.advance(100.ms());
     let f_rest = s.view(axe).facing;
     s.hero(axe).move_to(offset(start, -600, 0));
     let f0 = s.view(axe).facing;
-    s.advance(ms(33));
+    s.advance(33.ms());
     let f1 = s.view(axe).facing;
-    s.advance(ms(33));
+    s.advance(33.ms());
     let f2 = s.view(axe).facing;
     assert_eq!(
         (
@@ -683,7 +683,7 @@ fn flying_unit_under_shodo_sai_parry_keeps_locked_facing() {
     .build();
     s.hero(bat).cast(AbilityId::FIREFLY).until_cast();
     s.hero(rubick).cast_on(AbilityId::SPELL_STEAL, bat);
-    s.wait_until(secs(2.0), "Rubick steals Firefly", |s| {
+    s.wait_until(2.s(), "Rubick steals Firefly", |s| {
         s.view(rubick).ability_level(AbilityId::FIREFLY).is_some()
     });
     s.hero(kez).cast(AbilityId::SWITCH_DISCIPLINE).until_cast();
@@ -694,23 +694,19 @@ fn flying_unit_under_shodo_sai_parry_keeps_locked_facing() {
     s.hero(rubick)
         .refresh()
         .cast_on(AbilityId::SPELL_STEAL, kez);
-    s.wait_until(
-        secs(2.0),
-        "Rubick steals Shodo Sai alongside Firefly",
-        |s| {
-            s.view(rubick).ability_level(AbilityId::SHODO_SAI).is_some()
-                && s.view(rubick).ability_level(AbilityId::FIREFLY).is_some()
-        },
-    );
+    s.wait_until(2.s(), "Rubick steals Shodo Sai alongside Firefly", |s| {
+        s.view(rubick).ability_level(AbilityId::SHODO_SAI).is_some()
+            && s.view(rubick).ability_level(AbilityId::FIREFLY).is_some()
+    });
     s.hero(rubick).cast(AbilityId::FIREFLY);
-    s.wait_for_status(rubick, StatusFlags::FLYING_MOVEMENT, secs(1.0));
+    s.wait_for_status(rubick, StatusFlags::FLYING_MOVEMENT, 1.s());
     let rp = s.view(rubick).pos;
     s.hero(rubick)
         .cast_on(AbilityId::SHODO_SAI, offset(rp, 300, 0))
         .until_cast();
     let locked_facing = s.view(rubick).facing;
     s.hero(rubick).move_to(offset(rp, -400, 0));
-    s.advance(ms(200));
+    s.advance(200.ms());
     assert_eq!(s.view(rubick).facing, locked_facing);
 }
 
@@ -724,10 +720,10 @@ fn patrol_oscillates_and_engages_enemies_along_path() {
     let start = s.view(axe).pos;
     let wp = offset(start, 300, 0);
     s.hero(axe).order(Order::Patrol { to: wp });
-    s.wait_within_timeout(axe, wp, 40, secs(4.0));
-    s.wait_within_timeout(axe, start, 40, secs(4.0));
+    s.wait_within_timeout(axe, wp, 40, 4.s());
+    s.wait_within_timeout(axe, start, 40, 4.s());
     s.hero(sven).at(offset(start, 150, 0));
-    s.wait_for_damage_on(axe, sven, secs(2.5));
+    s.wait_for_damage_on(axe, sven, 2.5.s());
 }
 
 #[test]
@@ -742,7 +738,7 @@ fn side_graze_slides_past_unit_and_follow_stops_around_100u() {
     .build();
     let x0 = s.view(axe).pos.x;
     s.hero(axe).move_to(offset(RIVER, 500, 0));
-    s.advance(ms(67));
+    s.advance(67.ms());
     assert!(s.view(axe).pos.x > x0 + Fixed::from_int(5));
 
     s.hero(axe).at(ARENA_WEST);
@@ -751,7 +747,7 @@ fn side_graze_slides_past_unit_and_follow_stops_around_100u() {
     s.hero(axe).order(Order::Move {
         target: Target::Unit(sven_id),
     });
-    s.advance(secs(3.0));
+    s.advance(3.s());
     assert!((s.view(sven).pos.x - s.view(axe).pos.x).to_int().abs() >= 85);
 }
 
@@ -833,15 +829,15 @@ fn wild_neutral_forced_movement_crosses_defenders_gate() {
         };
         s.hero(lich).at(hop);
         s.hero(tiny).at(offset(cur, 40, 0)).refresh();
-        s.advance(ms(67));
+        s.advance(67.ms());
         s.hero(tiny).cast_on(toss_id, lich);
-        s.advance(secs(1.4));
+        s.advance(1.4.s());
     }
     s.hero(lich)
         .at(point_ahead(gate.at, push_dir, Fixed::from_int(320)));
     s.hero(tiny)
         .at(point_ahead(gate.at, push_dir, Fixed::from_int(380)));
-    s.advance(ms(100));
+    s.advance(100.ms());
     let neutral_lich = s.require_unit(lich, |u| {
         u.kind == UnitKind::CreepNeutral && u.pos.within(gate.at, Fixed::from_int(400))
     });
@@ -851,12 +847,12 @@ fn wild_neutral_forced_movement_crosses_defenders_gate() {
     s.hero(lich)
         .cast_on(AbilityId::SINISTER_GAZE, neutral_lich)
         .until_effect(neutral_tiny, bota_proto::EffectId::LICH_SINISTER_GAZE);
-    s.advance(ms(100));
+    s.advance(100.ms());
     s.hero(lich).stop();
     let before = s.unit_view(neutral_tiny).pos;
     assert!(before.distance_squared(start) < before.distance_squared(dest));
     s.hero(tiny).use_item_on(ItemId::FORCE_STAFF, neutral_tiny);
-    s.advance(secs(0.9));
+    s.advance(0.9.s());
     let end = s.unit_view(neutral_tiny).pos;
     assert!(end.distance_squared(dest) < end.distance_squared(start));
 }
@@ -876,7 +872,7 @@ fn iron_branch_tree_footprint_and_overlap_push() {
     assert!(!s.view_of(axe).as_view().planted_trees.is_empty());
     let goal = offset(tree_spot, 0, 68);
     s.hero(axe).move_to(goal);
-    s.wait_within_timeout(axe, goal, 10, secs(2.0));
+    s.wait_within_timeout(axe, goal, 10, 2.s());
 
     s.hero(axe).at(Vec2::from_ints(7600, 5000)).refresh();
     let before = s.view(axe).pos;
@@ -900,12 +896,12 @@ fn force_staff_crosses_earthshaker_fissure_wall() {
         .face_toward(arena_offset(260, 400))
         .cast_on(AbilityId::FISSURE, arena_offset(260, 400))
         .until_cast();
-    s.wait_for_status_end(axe, StatusFlags::STUNNED, secs(2.5));
+    s.wait_for_status_end(axe, StatusFlags::STUNNED, 2.5.s());
     s.hero(axe)
         .face_toward(arena_east(500))
         .use_item_on(ItemId::FORCE_STAFF, axe)
         .until_cast();
-    s.wait_forced_move_end_within(axe, secs(1.0));
+    s.wait_forced_move_end_within(axe, 1.s());
     assert!(s.view(axe).pos.x.to_int() >= ARENA_WEST.x.to_int() + 450);
     assert!(
         (dist(s.view(axe).pos, ARENA_WEST) - 600.0).abs() <= 45.0,
@@ -930,11 +926,11 @@ fn force_staff_and_scepter_enchant_totem_leap_run_concurrently() {
     ])
     .build();
     s.hero(es).cast_on(AbilityId::ENCHANT_TOTEM, arena_east(50));
-    s.wait_until(secs(1.0), "Earthshaker airborne from Scepter Totem", |s| {
+    s.wait_until(1.s(), "Earthshaker airborne from Scepter Totem", |s| {
         s.view(es).forced.is_some_and(|f| f.height > Fixed::ZERO)
     });
     s.hero(cm).use_item_on(ItemId::FORCE_STAFF, es);
-    s.advance(ms(267));
+    s.advance(267.ms());
     let z_during = s.view(es).forced.map_or(Fixed::ZERO, |f| f.height);
     let east_moved = (s.view(es).pos.x - ARENA_WEST.x).to_int();
     assert!(z_during > Fixed::ZERO && east_moved > 150);

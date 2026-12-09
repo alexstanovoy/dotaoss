@@ -14,8 +14,8 @@ use bota_proto::{
     TalentSlot, Target, Team, UnitKind as Uk, UpgradeKind, Vec2, WorldView, encode_frame_to_vec,
 };
 use bota_testkit::{
-    ARENA_WEST, Checkpoint, Seat, SeatHandle, TestServer, arena_east, item, ms, neutral_tier_of,
-    offset, secs,
+    ARENA_WEST, Checkpoint, DurationExt, Seat, SeatHandle, TestServer, arena_east, item,
+    neutral_tier_of, offset,
 };
 
 const MID: Vec2 = Vec2::from_ints(7500, 7500);
@@ -113,7 +113,7 @@ fn control_table_all_26_orders_across_11_control_states() {
             s.hero(seat).put_item(ItemId::IRON_BRANCH, at);
         }
         s.hero(pudge).buy(ItemId::CIRCLET);
-        s.wait_until(secs(2.0), "Circlet in stash", |s| {
+        s.wait_until(2.s(), "Circlet in stash", |s| {
             s.player(pudge).stash_slot_of(ItemId::CIRCLET).is_some()
         });
 
@@ -144,7 +144,7 @@ fn control_table_all_26_orders_across_11_control_states() {
                 s.hero(pudge).suicide();
             }
             Ctrl::Ctl(ck) => {
-                s.hero(pudge).control(pudge, ck, secs(20.0));
+                s.hero(pudge).control(pudge, ck, 20.s());
             }
             Ctrl::Fear => {
                 s.hero(foe).cast(Ab::LONE_DRUID_SAVAGE_ROAR);
@@ -164,7 +164,7 @@ fn control_table_all_26_orders_across_11_control_states() {
             }
             Ctrl::Leash => {
                 s.hero(foe).cast_on(Ab::DREAM_COIL, own_pos);
-                s.wait_until(secs(3.0), "Dream Coil leashes without stun", |s| {
+                s.wait_until(3.s(), "Dream Coil leashes without stun", |s| {
                     let u = s.view(pudge);
                     u.has_effect(Ef::DREAM_COIL) && !u.is_stunned()
                 });
@@ -254,7 +254,7 @@ fn control_table_solo_loot_attack_parity() {
         let at = s.view(seat).pos;
         s.hero(seat).put_item(ItemId::IRON_BRANCH, at);
     }
-    s.wait_until(secs(2.0), "both branches on ground", |s| {
+    s.wait_until(2.s(), "both branches on ground", |s| {
         s.view_of(p).loot.len() == 2
     });
     let loot_ids: Vec<EntityId> = s.view_of(p).loot.iter().map(|l| l.id).collect();
@@ -300,7 +300,7 @@ fn seat_owners(
 }
 
 fn wait_copies(s: &mut TestServer, viewer: SeatHandle, hero: HeroId, want: usize) {
-    s.wait_until(secs(5.0), "Disruption illusions spawn", |srv| {
+    s.wait_until(5.s(), "Disruption illusions spawn", |srv| {
         seat_owners(srv, viewer, hero, None).len() == want
     });
 }
@@ -409,7 +409,7 @@ fn cross_team_illusions_reflection_wall_and_dark_portrait_owners() {
         } else {
             s.hero(st[0]).cast_on(ab, offset(MID, 220, 0));
         }
-        s.wait_until(secs(2.0), "cross-team copy spawns", |srv| {
+        s.wait_until(2.s(), "cross-team copy spawns", |srv| {
             !seat_owners(srv, st[0], HeroId::AXE, None).is_empty()
         });
         for seat in [st[0], st[1]] {
@@ -443,7 +443,7 @@ fn fog_fountain_pair(hero: HeroId, level: u8, spectator: bool) -> (TestServer, [
         .build();
     s.hero(rad).at(rad_home);
     s.hero(dire).at(dire_home);
-    s.advance(ms(100));
+    s.advance(100.ms());
     (s, [rad, dire])
 }
 
@@ -461,7 +461,7 @@ fn fog_illusion_bytes(
     let mut frames = Vec::new();
     let t0 = s.game_time();
     while s.game_time() - t0 < dur {
-        s.advance(ms(50));
+        s.advance(50.ms());
         frames.push(snapshot_bytes(&s, dire));
     }
     let hero_bodies = s
@@ -482,15 +482,15 @@ fn pad_to(s: &mut TestServer, t_before: Duration, target: Duration) {
 
 #[test]
 fn fow_byte_identity_manta_illusion_rune_and_mirror_image() {
-    let quiet_manta = fog_illusion_bytes(HeroId::ANTIMAGE, ms(400), 0, |s, r| {
+    let quiet_manta = fog_illusion_bytes(HeroId::ANTIMAGE, 400.ms(), 0, |s, r| {
         s.hero(r).item(ItemId::MANTA);
-        s.advance(ms(100));
+        s.advance(100.ms());
     });
-    let active_manta = fog_illusion_bytes(HeroId::ANTIMAGE, ms(400), 2, |s, r| {
+    let active_manta = fog_illusion_bytes(HeroId::ANTIMAGE, 400.ms(), 2, |s, r| {
         s.hero(r).item(ItemId::MANTA);
         let t0 = s.game_time();
         s.hero(r).use_item(ItemId::MANTA);
-        pad_to(s, t0, ms(100));
+        pad_to(s, t0, 100.ms());
     });
     assert_eq!(quiet_manta, active_manta, "fogged Manta leaked");
 
@@ -510,16 +510,16 @@ fn fow_byte_identity_manta_illusion_rune_and_mirror_image() {
             ])
             .build();
         s.spawn_rune(RuneKind::Illusion, spot);
-        s.advance(ms(100));
+        s.advance(100.ms());
         let t0 = s.game_time();
         if pick_up {
             let rune = s.view_of(sf).runes[0].id;
             s.hero(sf).take(Target::Unit(rune));
         }
-        pad_to(&mut s, t0, ms(100));
+        pad_to(&mut s, t0, 100.ms());
         let mut frames = Vec::new();
         for _ in 0..6 {
-            s.advance(ms(50));
+            s.advance(50.ms());
             frames.push(snapshot_bytes(&s, dire));
         }
         let bodies = s
@@ -536,13 +536,13 @@ fn fow_byte_identity_manta_illusion_rune_and_mirror_image() {
         "fogged Illusion Rune leaked"
     );
 
-    let quiet_naga = fog_illusion_bytes(HeroId::NAGA_SIREN, secs(1.2), 0, |s, _| {
-        s.advance(ms(100));
+    let quiet_naga = fog_illusion_bytes(HeroId::NAGA_SIREN, 1.2.s(), 0, |s, _| {
+        s.advance(100.ms());
     });
-    let active_naga = fog_illusion_bytes(HeroId::NAGA_SIREN, secs(1.2), 3, |s, r| {
+    let active_naga = fog_illusion_bytes(HeroId::NAGA_SIREN, 1.2.s(), 3, |s, r| {
         let t0 = s.game_time();
         s.hero(r).cast(Ab::MIRROR_IMAGE);
-        pad_to(s, t0, ms(100));
+        pad_to(s, t0, 100.ms());
     });
     assert_eq!(quiet_naga, active_naga, "fogged Mirror Image leaked");
 }
@@ -559,15 +559,15 @@ fn fow_byte_identity_monkey_king_mischief_including_reentry() {
         if cast_it {
             s.hero(mk).order(cast_m);
             s.wait_effect(mk, Ef::MISCHIEF_TRANSFORM);
-            s.advance(ms(150));
+            s.advance(150.ms());
             s.hero(mk).order(cast_m);
             s.wait_effect_end(mk, Ef::MISCHIEF_TRANSFORM);
         }
-        pad_to(&mut s, t0, ms(600));
+        pad_to(&mut s, t0, 600.ms());
         let fog_bytes = snapshot_bytes(&s, dire);
         s.hero(mk).at(MID);
         s.hero(dire).at(offset(MID, 500, 0));
-        s.advance(ms(100));
+        s.advance(100.ms());
         (fog_bytes, snapshot_bytes(&s, dire))
     };
     assert_eq!(
@@ -585,9 +585,9 @@ fn diagonal_move_direction_avoids_fixed_point_overflow() {
         .build();
     s.hero(axe)
         .move_direction(Vec2::from_ints(rules::MAP_SIZE, rules::MAP_SIZE));
-    s.advance(ms(300));
+    s.advance(300.ms());
     let (before, t0) = (s.view(axe).pos, s.game_time());
-    s.advance(ms(500));
+    s.advance(500.ms());
     let (elapsed_secs, after) = ((s.game_time() - t0).as_secs_f32(), s.view(axe).pos);
     let (to_x, to_y) = (
         rules::MAP_SIZE as f32 - before.x.to_f32(),
@@ -617,7 +617,7 @@ fn infest_allied_hero_privacy_and_replay_parity() {
     assert!(s.can_see(foe, ls));
     let (ls_id, sven_id) = (s.view(ls).id, s.entity_of(ls, sven).unwrap());
     s.hero(ls).cast_on(Ab::INFEST, sven);
-    s.wait_until(secs(2.0), "Lifestealer enters Sven", |s| {
+    s.wait_until(2.s(), "Lifestealer enters Sven", |s| {
         !s.view(ls).has_world_body()
     });
     assert_eq!(s.view(ls).control_host, None);
@@ -638,7 +638,7 @@ fn infest_allied_hero_privacy_and_replay_parity() {
     assert!(s.view_of(foe).player(SlotId(0)).unwrap().unit.is_none());
     assert!(!s.seen_hero(foe, sven).has_effect(Ef::INFEST_EFFECT));
     s.hero(ls).cast(Ab::CONSUME);
-    s.wait_until(secs(1.0), "Consume restores body", |s| {
+    s.wait_until(1.s(), "Consume restores body", |s| {
         s.view(ls).has_world_body()
     });
     s.expect_no_effect(sven, Ef::INFEST_EFFECT);
@@ -662,7 +662,7 @@ fn infest_enemy_creep_privacy_and_replay_parity() {
     let creep = s.spawn_wave_creep_at(ls, true, arena_east(120));
     let creep_rad_id = s.unit_view(creep).id;
     s.hero(ls).cast_on(Ab::INFEST, creep);
-    s.wait_until(secs(2.0), "Lifestealer infests Dire creep", |s| {
+    s.wait_until(2.s(), "Lifestealer infests Dire creep", |s| {
         s.view(ls).control_host == Some(creep_rad_id)
     });
     let own_c = s.unit_view(creep);
@@ -919,7 +919,7 @@ fn hidden_body_centaur_hitch_a_ride_and_ringmaster_escape_act() {
     assert_eq!(a.s.view(sv).move_speed, base_ms.mul_ratio(124, 100));
     let mark = a.s.checkpoint();
     a.s.hero(foe).attack(sv);
-    a.s.advance(secs(1.0));
+    a.s.advance(1.s());
     a.s.events_for(foe)
         .since(mark)
         .attack_launched()
@@ -961,7 +961,7 @@ fn hidden_body_meepo_fling_and_snapfire_gobble() {
         .cast_on(Ab::GOBBLE_UP, sv)
         .until_effect(sv, Ef::SNAPFIRE_GOBBLE_UP_UNIT);
     a.assert_dur(sn, Ef::SNAPFIRE_GOBBLE_UP_BELLY, 90);
-    a.s.wait_until(secs(1.0), "gobbled ally hidden and synced", |s| {
+    a.s.wait_until(1.s(), "gobbled ally hidden and synced", |s| {
         !s.view(sv).has_world_body() && s.view(sn).pos == s.view(sv).pos
     });
     a.hidden(sv);
@@ -1010,7 +1010,7 @@ fn hidden_body_tusk_snowball_and_phoenix_supernova() {
     a.s.wait_effect(sv, Ef::TUSK_SNOWBALL_MOVEMENT);
     a.hidden(sv);
     a.s.hero(tk).cast(Ab::LAUNCH_SNOWBALL);
-    a.s.advance(ms(50));
+    a.s.advance(50.ms());
     assert_eq!(a.s.view(tk).pos, a.s.view(sv).pos);
     a.end_hide(sv, Ef::TUSK_SNOWBALL_MOVEMENT);
     a.visible(tk);
@@ -1128,7 +1128,7 @@ fn hidden_body_brewmaster_primal_split() {
     let bm = a.seats[0];
     let orig = a.s.view(bm).id;
     a.s.hero(bm).cast(Ab::PRIMAL_SPLIT);
-    a.s.wait_until(secs(3.0), "Primal Split hides Brewmaster", |s| {
+    a.s.wait_until(3.s(), "Primal Split hides Brewmaster", |s| {
         !s.view(bm).has_world_body()
     });
     a.hidden(bm);
@@ -1143,9 +1143,9 @@ fn hidden_body_brewmaster_primal_split() {
                 .is_some()
         );
     }
-    a.s.advance(secs(23.5));
+    a.s.advance(23.5.s());
     a.hidden(bm);
-    a.s.wait_until(secs(1.5), "Primal Split ends", |s| {
+    a.s.wait_until(1.5.s(), "Primal Split ends", |s| {
         s.view(bm).has_world_body()
     });
     assert_eq!(a.s.view(bm).id, orig);
@@ -1163,7 +1163,7 @@ fn hidden_body_lone_druid_stored_spirit_and_wk_bone_guard_reincarnation() {
         .item("item_ultimate_scepter")
         .put_item("item_ultimate_scepter", bear);
     a.s.hero(bane).level(30).max_abilities().refresh();
-    a.s.advance(secs(6.2));
+    a.s.advance(6.2.s());
     a.s.hero(ld).set_pools(1, 1);
     a.s.hero(bane)
         .cast_on(Ab::BRAIN_SAP, ld)
@@ -1177,7 +1177,7 @@ fn hidden_body_lone_druid_stored_spirit_and_wk_bone_guard_reincarnation() {
         ),
         (1, Some(Fixed::ZERO), 0)
     );
-    a.s.advance(ms(500));
+    a.s.advance(500.ms());
     a.s.unit(bear).cast(Ab::SPIRIT_BEAR_SUMMON_DRUID);
     a.end_hide(ld, Ef::LONE_DRUID_STORED_SPIRIT);
     assert_eq!(a.s.view(ld).hp, a.s.view(ld).max_hp);
@@ -1197,14 +1197,14 @@ fn hidden_body_lone_druid_stored_spirit_and_wk_bone_guard_reincarnation() {
     let skel = a.s.wait_spawn(wk, "Bone Guard skeleton spawns", is_skel);
     let skel_foe = a.s.require_unit(foe, is_skel);
     a.s.hero(foe).damage_on(skel_foe, 1000, DamageKind::Pure);
-    a.s.wait_until(secs(1.0), "skeleton enters reincarnation", |s| {
+    a.s.wait_until(1.s(), "skeleton enters reincarnation", |s| {
         !s.unit_view(skel).has_world_body()
     });
     a.s.expect_status(skel, Sf::OUT_OF_GAME);
     assert!(a.s.try_unit_view(skel_foe).is_none());
-    a.s.advance(secs(2.7));
+    a.s.advance(2.7.s());
     assert!(!a.s.unit_view(skel).has_world_body());
-    a.s.wait_until(secs(1.0), "skeleton reincarnates", |s| {
+    a.s.wait_until(1.s(), "skeleton reincarnates", |s| {
         s.unit_view(skel).has_world_body()
     });
     assert_eq!(a.s.unit_view(skel).hp, a.s.unit_view(skel).max_hp);
@@ -1270,7 +1270,7 @@ fn hidden_body_fallen_sky_and_ringmaster_funhouse_mirror() {
         } else {
             a.s.hero(rm).cast(souvenir);
         }
-        a.s.advance(ms(700));
+        a.s.advance(700.ms());
         a.s.hero(rm).at(start_rm);
     }
     assert!(
@@ -1341,7 +1341,7 @@ fn item_procs_offensive_on_hit_items_and_replay_parity() {
     );
     s.hero(axe).attack(pudge);
     for _ in 0..10 {
-        s.advance(secs(1.0));
+        s.advance(1.s());
         s.hero(pudge).refresh_hero(true, true);
     }
     let (rad_axe, rad_pudge, dire_axe, dire_pudge) = (
@@ -1371,10 +1371,10 @@ fn item_procs_battle_fury_cleave_requires_secondary_target() {
         ],
     );
     s.hero(axe).attack(pudge);
-    s.advance(secs(1.2));
+    s.advance(1.2.s());
     s.events_for(axe).item_procs().item(bfury).assert_none();
     s.create_creeps(axe, true, offset(mid8, 240, 0));
-    s.wait_until(secs(2.5), "Battle Fury cleave proc fires", |s| {
+    s.wait_until(2.5.s(), "Battle Fury cleave proc fires", |s| {
         has_proc(s, axe, bfury)
     });
     let r = item_procs_for(&s, axe, bfury);
@@ -1412,11 +1412,11 @@ fn item_procs_reactive_linkens_lotus_raindrops_and_aeon_disk() {
     );
     s.hero(axe).use_item_on(lotus, axe);
     s.hero(lion).cast_on(Ab::HEX, axe);
-    s.wait_until(secs(2.0), "Linken's and Lotus proc", |s| {
+    s.wait_until(2.s(), "Linken's and Lotus proc", |s| {
         has_proc(s, lion, linkens) && has_proc(s, lion, lotus)
     });
     s.hero(axe).at(offset(mid8, 1800, 0));
-    s.wait_until(secs(8.0), "Lotus Echo Shell and Lion Hex expire", |s| {
+    s.wait_until(8.s(), "Lotus Echo Shell and Lion Hex expire", |s| {
         !s.view(axe)
             .effects
             .iter()
@@ -1431,7 +1431,7 @@ fn item_procs_reactive_linkens_lotus_raindrops_and_aeon_disk() {
     s.hero(lion).refresh();
     s.hero(axe).set_pools(75, 100);
     s.hero(lion).cast_on(Ab::FINGER_OF_DEATH, axe);
-    s.wait_until(secs(2.0), "Raindrops and Aeon Disk proc", |s| {
+    s.wait_until(2.s(), "Raindrops and Aeon Disk proc", |s| {
         has_proc(s, lion, raindrops) && has_proc(s, lion, aeon)
     });
     let (rad_lion, rad_axe) = (s.view(lion).id, s.entity_of(lion, axe).unwrap());
@@ -1467,9 +1467,9 @@ fn item_procs_fog_redaction_phylactery_and_hidden_neutral_diffusal() {
         .use_item_on(ItemId::OBSERVER_WARD, offset(axe_pos, 0, 150))
         .until_cast();
     s.hero(sniper).at(sniper_pos);
-    s.wait_until(secs(1.0), "Sniper in fog", |s| !s.can_see(axe, sniper));
+    s.wait_until(1.s(), "Sniper in fog", |s| !s.can_see(axe, sniper));
     s.hero(sniper).cast_on(Ab::ASSASSINATE, axe);
-    s.wait_until(secs(3.5), "Phylactery proc fires", |s| {
+    s.wait_until(3.5.s(), "Phylactery proc fires", |s| {
         has_proc(s, sniper, phylactery)
     });
     let (rad_ph, dire_ph) = (
@@ -1494,7 +1494,7 @@ fn item_procs_fog_redaction_phylactery_and_hidden_neutral_diffusal() {
         u.team == Team::Neutral && u.pos.within(satyr_pos, Fixed::from_int(300))
     });
     s.hero(sniper).attack(satyr);
-    s.wait_until(secs(3.0), "fogged Diffusal proc fires", |s| {
+    s.wait_until(3.s(), "fogged Diffusal proc fires", |s| {
         has_proc(s, sniper, diffusal)
     });
     s.events_for(axe).item_procs().item(diffusal).assert_none();
@@ -1561,7 +1561,7 @@ fn legality_parity_5v5_live_batch() {
     let (t_pos, t_none, s0, i0) = (Target::Pos(mid5), Target::None, AbilitySlot(0), ItemSlot(0));
     const TANGO: ItemId = ItemId::TANGO;
     for _ in 0..8 {
-        s.advance(ms(100));
+        s.advance(100.ms());
         for (i, &seat) in seats.iter().enumerate() {
             let mut orders = vec![
                 Order::Move { target: t_pos },
@@ -1605,7 +1605,7 @@ fn legality_parity_troll_battle_trance_disables_move() {
     s.hero(troll)
         .cast(Ab::BATTLE_TRANCE)
         .until_effect(troll, Ef::BATTLE_TRANCE);
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert_move_disabled(&s, troll);
     let md = Order::MoveDirection { toward: MID };
     assert_eq!(
@@ -1622,7 +1622,7 @@ fn legality_parity_lifestealer_infest_allows_only_consume() {
         Seat::dire(HeroId::AXE).at(offset(MID, 220, 0)),
     ]);
     s.hero(ls).cast_on(Ab::INFEST, troll);
-    s.wait_until(secs(2.0), "Infest enters host", |s| {
+    s.wait_until(2.s(), "Infest enters host", |s| {
         !s.view(ls).has_world_body()
     });
     assert_move_disabled(&s, ls);
@@ -1754,9 +1754,7 @@ fn stage_fogged_manta_lion() -> (TestServer, [SeatHandle; 2]) {
     .build();
     let _ = s.spawn_manta_illusions(lion);
     s.hero(lion).at(arena_east(200)).hold();
-    s.wait_until(secs(1.0), "Lion visible to Radiant", |s| {
-        s.can_see(axe, lion)
-    });
+    s.wait_until(1.s(), "Lion visible to Radiant", |s| s.can_see(axe, lion));
     (s, [axe, lion])
 }
 
@@ -1802,7 +1800,7 @@ fn fogged_illusion_expiry_does_not_rotate_visible_hero_handle() {
     for ill in fog_ills {
         s.hero(lion).destroy(ill);
     }
-    s.wait_until(secs(1.0), "fogged illusions destroyed", |s| {
+    s.wait_until(1.s(), "fogged illusions destroyed", |s| {
         s.illusions_of(lion).is_empty()
     });
     assert_eq!(s.entity_of(axe, lion), Some(id_before));
@@ -1826,7 +1824,7 @@ fn aggro_chasing_does_not_leak_fogged_target_low_hp() {
         .with_fog()
         .build();
         s.hero(axe).attack(lion);
-        s.advance(ms(100));
+        s.advance(100.ms());
         s.hero(lion)
             .face_toward(high_fog)
             .use_item_on("item_blink", high_fog);

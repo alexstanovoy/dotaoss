@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use bota_proto::{AbilitySlot, Cheat, ItemSlot, Order, Target, Vec2};
 
-use crate::{ActorRef, Checkpoint, ScenarioBuilder, Seat, TestServer, UnitSnap, secs};
+use crate::{ActorRef, Checkpoint, DurationExt, ScenarioBuilder, Seat, TestServer, UnitSnap};
 
 use super::catalog::{
     deg_to_forward_xy, ir_to_control_kind, ir_to_damage_kind, ir_to_demo_unit, ir_to_team,
@@ -166,13 +166,11 @@ pub fn run_in_bota(scenario: &ScenarioIr) -> Result<BotaRunResult, String> {
                     server.hero(seat).control(
                         seat,
                         ir_to_control_kind(control),
-                        secs(duration_secs.max(0.05)),
+                        duration_secs.max(0.05).s(),
                     );
                 }
                 ModifierSetupIr::SpellImmunity { duration_secs } => {
-                    server
-                        .hero(seat)
-                        .spell_immune(secs(duration_secs.max(0.05)));
+                    server.hero(seat).spell_immune(duration_secs.max(0.05).s());
                 }
                 ModifierSetupIr::Invulnerable => {
                     server.hero(seat).invulnerable(true);
@@ -626,7 +624,7 @@ fn apply_ir_cheat(
             server.actor(c).control(
                 tgt,
                 ir_to_control_kind(*control),
-                secs(duration_secs.max(0.05)),
+                duration_secs.max(0.05).s(),
             );
         }
         CheatOpIr::ApplySpellImmunity {
@@ -641,7 +639,7 @@ fn apply_ir_cheat(
             };
             server
                 .actor(c)
-                .spell_immune_on(tgt, secs(duration_secs.max(0.05)));
+                .spell_immune_on(tgt, duration_secs.max(0.05).s());
         }
         CheatOpIr::GrantItem { actor, item_key } => {
             let a = get(actors, actor)?;

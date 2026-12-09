@@ -8,8 +8,8 @@ use bota_proto::{
     ItemId, SlotId, StatusFlags as Sf, TalentSlot, Team, UnitKind,
 };
 use bota_testkit::{
-    ARENA_EAST, ARENA_WEST, Seat, SeatHandle, TestServer, arena_east, arena_offset,
-    assert_duration_approx, assert_fixed_near, ms, secs,
+    ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, arena_offset,
+    assert_duration_approx, assert_fixed_near,
 };
 
 use crate::{cast_dmg, pudge_kit, rad};
@@ -64,7 +64,7 @@ fn night_stalker_l1_stats_and_hunter_in_the_night_day_vs_night_break_scepter_tal
         );
     }
 
-    s.break_passives(ns, secs(4.0));
+    s.break_passives(ns, 4.s());
     assert_eq!(
         (s.view(ns).move_speed, s.view(ns).attack_speed),
         (day_ms, day_as)
@@ -84,11 +84,11 @@ fn night_stalker_l1_stats_and_hunter_in_the_night_day_vs_night_break_scepter_tal
 
     // L15L talent: +20% night status resistance (4.0s stun -> 3.2s).
     s.hero(ns).level(15).talent(TalentSlot(2));
-    s.hero(foe).control(ns, ControlKind::Stun, secs(4.0));
+    s.hero(foe).control(ns, ControlKind::Stun, 4.s());
     assert_duration_approx(
         s.view(ns).effect_duration(Ef::STUNNED).expect("stun"),
-        ms(3200),
-        ms(120),
+        3200.ms(),
+        120.ms(),
         "L15L grants 20% night status resistance (4.0s -> 3.2s)",
     );
 }
@@ -132,8 +132,8 @@ fn void_day_vs_night_ministun_slow_bkb_linkens_shard_aoe_and_talent() {
         .until_cast();
     assert_duration_approx(
         s.view(ns).ability_cooldown_remaining(Ab::VOID),
-        secs(7.0),
-        ms(150),
+        7.s(),
+        150.ms(),
         "L10R reduces Void CD to 7s",
     );
 
@@ -155,7 +155,7 @@ fn void_day_vs_night_ministun_slow_bkb_linkens_shard_aoe_and_talent() {
     s.activate_lotus(foe);
     s.measure(ns, |s| {
         s.hero(ns).cast_on(Ab::VOID, foe).until_cast();
-        s.advance(secs(0.15));
+        s.advance(0.15.s());
     })
     .damaged(ns)
     .assert_none();
@@ -173,7 +173,7 @@ fn crippling_fear_aura_silence_bkb_magical_dps_and_talents() {
             s.expect_effect(ns, Ef::CRIPPLING_FEAR_AURA);
             s.expect_effect(foe, Ef::CRIPPLING_FEAR);
             s.expect_status(foe, Sf::SILENCED);
-            s.advance(secs(1.0));
+            s.advance(1.s());
         })
         .damaged(foe)
         .by_ability(Ab::CRIPPLING_FEAR)
@@ -183,7 +183,7 @@ fn crippling_fear_aura_silence_bkb_magical_dps_and_talents() {
     // BKB blocks silence while reduced magical DPS (2 per pulse) still lands.
     s.activate_bkb(foe);
     let hits1 = s
-        .measure(ns, |s| s.advance(secs(1.0)))
+        .measure(ns, |s| s.advance(1.s()))
         .damaged(foe)
         .by_ability(Ab::CRIPPLING_FEAR)
         .amounts();
@@ -200,7 +200,7 @@ fn crippling_fear_aura_silence_bkb_magical_dps_and_talents() {
     let hits2 = s
         .measure(ns, |s| {
             s.hero(ns).cast(Ab::CRIPPLING_FEAR).until_cast();
-            s.advance(secs(0.5));
+            s.advance(0.5.s());
         })
         .damaged(foe)
         .by_ability(Ab::CRIPPLING_FEAR)
@@ -212,12 +212,12 @@ fn crippling_fear_aura_silence_bkb_magical_dps_and_talents() {
 #[test]
 fn crippling_fear_silence_lingers_dormant_under_avatar_and_resumes_outside_the_aura() {
     let (mut s, [ns, foe]) = ns_p(true, 1, &[(Ab::CRIPPLING_FEAR, 1)], 200);
-    s.hero(foe).spell_immune(secs(0.5));
+    s.hero(foe).spell_immune(0.5.s());
     s.hero(ns).cast(Ab::CRIPPLING_FEAR).until_cast();
     s.expect_effect(foe, Ef::CRIPPLING_FEAR);
     s.expect_no_status(foe, Sf::SILENCED);
 
-    s.advance(secs(0.4));
+    s.advance(0.4.s());
     s.hero(foe).at(arena_east(1200)).hold();
     s.wait_status_end(foe, Sf::DEBUFF_IMMUNE);
     s.expect_status(foe, Sf::SILENCED);
@@ -233,7 +233,7 @@ fn midnight_feast_devours_creep_heals_on_attack_and_respects_break() {
     .day()
     .facing_each_other()
     .build();
-    s.hero(foe).disarm_self(secs(30.0));
+    s.hero(foe).disarm_self(30.s());
 
     s.hero(foe).damage_on(ns, 900, DamageKind::Pure);
     let hp_before = s.view(ns).hp;
@@ -241,9 +241,9 @@ fn midnight_feast_devours_creep_heals_on_attack_and_respects_break() {
     assert!(s.view(ns).hp > hp_before + 10);
 
     // Break suppresses passive attack heal.
-    s.hero(ns).disarm_self(secs(1.2));
+    s.hero(ns).disarm_self(1.2.s());
     s.wait_status_end(ns, Sf::DISARMED);
-    s.break_passives(ns, secs(4.0));
+    s.break_passives(ns, 4.s());
     let hp_broken = s.view(ns).hp;
     s.hero(ns).attack(foe).until_hit().hold();
     assert!(s.view(ns).hp <= hp_broken + 6);
@@ -252,14 +252,14 @@ fn midnight_feast_devours_creep_heals_on_attack_and_respects_break() {
     // Active devour: blocked during Daytime, rejects Ancient creeps, succeeds at Night restoring HP & Mana.
     let creep = s.spawn_demo_melee_creep(ns, Team::Dire, arena_offset(0, 120));
     let ancient = s.spawn_demo_neutral_at(ns, NeutralKind::BlackDragon, arena_offset(0, -120));
-    s.hero(ns).disarm_self(secs(10.0));
+    s.hero(ns).disarm_self(10.s());
     let _ = s.hero(ns).try_cast_on(Ab::MIDNIGHT_FEAST, creep);
-    s.advance(secs(0.15));
+    s.advance(0.15.s());
     assert!(s.try_unit_view(creep).is_some());
 
     s.time_of_day(true);
     let _ = s.hero(ns).try_cast_on(Ab::MIDNIGHT_FEAST, ancient);
-    s.advance(secs(0.15));
+    s.advance(0.15.s());
     assert!(s.try_unit_view(ancient).is_some());
 
     s.hero(ns)
@@ -303,8 +303,8 @@ fn dark_ascension_forces_night_flying_bonus_damage_scepter_refresh_and_reset_tea
 
     // Scepter resets basic cooldowns on hero kill, NOT on Dark Ascension cast.
     assert!(
-        s.view(ns).ability_cooldown_remaining(Ab::VOID) > secs(4.0)
-            && s.view(ns).ability_cooldown_remaining(Ab::CRIPPLING_FEAR) > secs(5.0)
+        s.view(ns).ability_cooldown_remaining(Ab::VOID) > 4.s()
+            && s.view(ns).ability_cooldown_remaining(Ab::CRIPPLING_FEAR) > 5.s()
     );
 
     s.hero(ns).use_item_on(ItemId::DAGON_5, foe).until_hit();
@@ -316,7 +316,7 @@ fn dark_ascension_forces_night_flying_bonus_damage_scepter_refresh_and_reset_tea
         ),
         (Duration::ZERO, Duration::ZERO)
     );
-    assert!(s.view(ns).ability_cooldown_remaining(Ab::DARK_ASCENSION) > secs(100.0));
+    assert!(s.view(ns).ability_cooldown_remaining(Ab::DARK_ASCENSION) > 100.s());
 
     // L25L talent: -35s Dark Ascension CD (130s -> 95s).
     s.hero(ns)
@@ -326,8 +326,8 @@ fn dark_ascension_forces_night_flying_bonus_damage_scepter_refresh_and_reset_tea
         .until_cast();
     assert_duration_approx(
         s.view(ns).ability_cooldown_remaining(Ab::DARK_ASCENSION),
-        secs(95.0),
-        ms(300),
+        95.s(),
+        300.ms(),
         "L25L reduces Dark Ascension CD to 95s",
     );
 
@@ -387,7 +387,7 @@ fn midnight_feast_heals_for_less_when_night_stalker_attacks_a_creep() {
     s.hero(ns).set_pools(60, 100);
     let hero_heal = s
         .measure(ns, |s| {
-            s.hero(ns).attack(axe).until_hit_within(secs(2.0));
+            s.hero(ns).attack(axe).until_hit_within(2.s());
             s.hero(ns).stop();
         })
         .heals()
@@ -407,7 +407,7 @@ fn midnight_feast_heals_for_less_when_night_stalker_attacks_a_creep() {
         .expect("Dire melee creep");
     let creep_heal = s
         .measure(ns, |s| {
-            s.hero(ns).attack(creep).until_hit_within(secs(2.0));
+            s.hero(ns).attack(creep).until_hit_within(2.s());
         })
         .heals()
         .by(inf)
@@ -439,7 +439,7 @@ fn night_stalker_midnight_feast_cannot_target_creep_hero_spirit_bear() {
     s.hero(ns)
         .try_cast_on(Ab::MIDNIGHT_FEAST, bear_for_ns)
         .expect_any_rejected();
-    s.advance(ms(800));
+    s.advance(800.ms());
     assert!(s.unit_view(bear_dire).hp > 0);
 }
 
@@ -454,11 +454,11 @@ fn night_stalker_dark_ascension_night_survives_caster_death() {
 
     assert!(!s.is_night());
     s.hero(ns).cast(Ab::DARK_ASCENSION).until_cast();
-    s.wait_until(secs(1.0), "Dark Ascension turns day into night", |s| {
+    s.wait_until(1.s(), "Dark Ascension turns day into night", |s| {
         s.is_night()
     });
     s.hero(ns).suicide();
     s.wait_death(ns);
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     assert!(s.is_night());
 }

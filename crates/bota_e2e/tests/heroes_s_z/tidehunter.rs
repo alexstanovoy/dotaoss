@@ -37,8 +37,8 @@ fn gush_damages_slows_reduces_armor_and_is_basic_dispellable() {
     s.hero(hero).refresh();
     assert_no_ab_dmg(&mut s, hero, foe, Ab::GUSH, |s| {
         s.hero(hero).cast_on(Ab::GUSH, foe).until_cast();
-        s.wait_until(secs(1.5), "Linken's absorbs Gush", |s| {
-            s.view(foe).item_cooldown(Item::LINKENS_SPHERE) > secs(0.0)
+        s.wait_until(1.5.s(), "Linken's absorbs Gush", |s| {
+            s.view(foe).item_cooldown(Item::LINKENS_SPHERE) > 0.s()
         });
     });
     s.expect_no_effect(foe, Ef::TIDEHUNTER_GUSH);
@@ -82,8 +82,8 @@ fn gush_scepter_becomes_ground_wave_with_lower_cd_and_hits_multiple_enemies() {
             .cast_on(Ab::GUSH, arena_east(1200))
             .until_cast();
         // Scepter cooldown is 7s instead of 12s.
-        assert_eq!(s.view(hero).ability_cooldown_remaining(Ab::GUSH), secs(7.0));
-        s.wait_for_effect(foe2, Ef::TIDEHUNTER_GUSH, secs(1.5));
+        assert_eq!(s.view(hero).ability_cooldown_remaining(Ab::GUSH), 7.s());
+        s.wait_for_effect(foe2, Ef::TIDEHUNTER_GUSH, 1.5.s());
         s.expect_effect(foe, Ef::TIDEHUNTER_GUSH);
     });
     assert_eq!(log.damaged(foe).by(Ab::GUSH).total(), 205);
@@ -121,7 +121,7 @@ fn kraken_shell_passive_blocks_hero_and_half_vs_creep_and_breaks() {
 
     // Break disables Kraken Shell block.
     s.hero(hero).drop_item(Item::VANGUARD, arena_east(-300));
-    s.break_passives(hero, secs(3.0));
+    s.break_passives(hero, 3.s());
     let taken_broken = swing(&mut s);
     assert!(taken_with_shell < taken_broken - 40);
 }
@@ -158,7 +158,7 @@ fn kraken_shell_strong_dispels_at_threshold_and_triggers_l20_anchor_smash() {
             .talent(Talent::KrakenShellSmash),
         pudge_at(200),
     );
-    s.hero(foe).control(hero, ControlKind::Stun, secs(5.0));
+    s.hero(foe).control(hero, ControlKind::Stun, 5.s());
     assert!(s.view(hero).is_stunned());
 
     let foe_hp = s.view(foe).hp;
@@ -188,7 +188,7 @@ fn anchor_smash_deals_instant_physical_attack_and_reduces_base_damage() {
     assert_eq!(s.view(foe).attack_damage_min, 35);
 
     // Against BKB enemy: physical attack damage lands, debuff stays dormant.
-    s.wait_for_effect_end(foe, Ef::TIDEHUNTER_ANCHOR_SMASH, secs(7.0));
+    s.wait_for_effect_end(foe, Ef::TIDEHUNTER_ANCHOR_SMASH, 7.s());
     s.activate_bkb(foe);
     s.hero(hero).refresh();
     let (dmg_bkb, bkb_hp) = (s.view(foe).attack_damage_min, s.view(foe).hp);
@@ -221,7 +221,7 @@ fn anchor_smash_l25_talent_damages_buildings_at_50_pct() {
 
     let tower_hp = s.unit_view(tower).hp;
     s.hero(hero).cast(Ab::ANCHOR_SMASH).until_cast();
-    s.advance(ms(150));
+    s.advance(150.ms());
     assert_eq!(s.unit_view(tower).hp, tower_hp);
 
     s.hero(hero)
@@ -245,31 +245,26 @@ fn ravage_expanding_ring_stuns_hits_invisible_and_delays_damage() {
 
     // Near foe turns invisible via Shadow Blade; Ravage must still hit invisible units.
     s.hero(foe).use_item("item_invis_sword").until_cast();
-    s.wait_until(secs(1.0), "near foe invisible", |s| {
-        s.view(foe).is_invisible()
-    });
+    s.wait_until(1.s(), "near foe invisible", |s| s.view(foe).is_invisible());
 
     let log = s.measure(hero, |s| {
         s.hero(hero).cast(Ab::RAVAGE).until_cast();
         // L15 cooldown talent cuts 140s -> 125s.
-        assert_eq!(
-            s.view(hero).ability_cooldown_remaining(Ab::RAVAGE),
-            secs(125.0)
-        );
+        assert_eq!(s.view(hero).ability_cooldown_remaining(Ab::RAVAGE), 125.s());
 
         s.wait_status(foe, Sf::STUNNED);
         let t_near = s.game_time();
         assert!(!s.view(far_foe).is_stunned());
 
-        s.wait_for_status(far_foe, Sf::STUNNED, secs(2.0));
+        s.wait_for_status(far_foe, Sf::STUNNED, 2.s());
         let delta = s.game_time() - t_near;
         assert!(
-            delta >= ms(900) && delta <= ms(1050),
+            delta >= 900.ms() && delta <= 1050.ms(),
             "ring delta {delta:?}"
         );
 
         // Delayed damage (0.533s knock-up) on both heroes: 455 Magical * 0.73 = 333 each.
-        s.wait_for_damage_on(hero, far_foe, secs(1.5));
+        s.wait_for_damage_on(hero, far_foe, 1.5.s());
     });
     assert_eq!(log.damaged(foe).by(Ab::RAVAGE).total(), 333);
     assert_eq!(log.damaged(far_foe).by(Ab::RAVAGE).total(), 333);
@@ -292,7 +287,7 @@ fn dead_in_the_water_shard_leashes_clamps_speed_and_anchor_is_destructible() {
 
     // Walk victim far away (> 350 chain length): speed clamps to 100 and anchor drags behind.
     s.hero(foe).move_to(arena_east(1200));
-    s.advance(secs(1.9));
+    s.advance(1.9.s());
     assert_eq!(s.view(foe).move_speed.to_int(), 100);
     assert!(s.unit_view(anchor).pos.x > anchor_start.x);
 
@@ -321,7 +316,7 @@ fn dead_in_the_water_projectile_is_disjointable() {
     s.hero(foe)
         .use_item_on(Item::BLINK_DAGGER, blink_to)
         .until_cast();
-    s.wait_for_no_projectiles(hero, secs(1.5));
+    s.wait_for_no_projectiles(hero, 1.5.s());
     s.expect_no_effect(foe, Ef::TIDEHUNTER_DEAD_IN_THE_WATER);
 }
 
@@ -333,7 +328,7 @@ fn leviathans_catch_grants_stacks_on_even_levels_and_hero_kill_fish() {
 
     // Killing nearby enemy hero spawns a fish that Tidehunter immediately eats (+1 stack -> 156).
     s.kill_credited(hero, foe);
-    s.wait_until(secs(1.0), "foe dies and Tidehunter eats fish", |s| {
+    s.wait_until(1.s(), "foe dies and Tidehunter eats fish", |s| {
         !s.is_alive(foe) && s.view(hero).attack_range.to_int() == 156
     });
 }
@@ -348,7 +343,7 @@ fn scepter_gush_wave_reveals_enemies_in_fog() {
     s.hero(hero)
         .cast_on(Ab::GUSH, arena_east(1950))
         .until_cast();
-    s.wait_until(secs(2.0), "Scepter Gush reveals foe in fog", |s| {
+    s.wait_until(2.s(), "Scepter Gush reveals foe in fog", |s| {
         s.entity_of(hero, foe).is_some()
     });
 }
@@ -376,7 +371,7 @@ fn dead_in_the_water_anchor_and_fish_are_visible_without_true_sight_and_destruct
                 .any(|e| e.inflictor == Some(Inflictor::Ability(Ab::DEAD_IN_THE_WATER)))
     });
     s.hero(foe).attack(anchor);
-    s.wait_for_unit_gone(anchor, secs(8.0));
+    s.wait_for_unit_gone(anchor, 8.s());
     s.expect_no_effect(foe, Ef::TIDEHUNTER_DEAD_IN_THE_WATER);
 }
 
@@ -391,7 +386,7 @@ fn kraken_shell_counts_player_damage_from_enemy_and_skips_barrier_neutral_ally_a
     // 1. Damage absorbed by a Shield Rune barrier does NOT trigger Kraken Shell cleanse.
     s.grant_rune(hero, RuneKind::Shield);
     assert!(s.view(hero).barrier_of_kind(BarrierKind::All) > 0);
-    s.hero(foe).control(hero, ControlKind::Stun, secs(3.0));
+    s.hero(foe).control(hero, ControlKind::Stun, 3.s());
     s.hero(foe).damage_on(hero, 500, Dk::Pure);
     assert!(s.view(hero).is_stunned());
 
@@ -406,7 +401,7 @@ fn kraken_shell_counts_player_damage_from_enemy_and_skips_barrier_neutral_ally_a
 
     // 3. Real unblocked enemy hero damage >= 450 triggers Strong Dispel.
     s.hero(hero).refresh();
-    s.hero(foe).control(hero, ControlKind::Stun, secs(3.0));
+    s.hero(foe).control(hero, ControlKind::Stun, 3.s());
     let rem = s.view(hero).barrier_of_kind(BarrierKind::All);
     if rem > 0 {
         s.hero(ally).damage_on(hero, rem as u16, Dk::Pure);
@@ -502,11 +497,11 @@ fn tidehunter_eats_a_leviathans_catch_fish_250_units_away() {
     let fish_pos = s.unit_view(fish).pos;
     // Outside 275 pickup radius -> still uneaten.
     s.hero(tide).at(east(fish_pos, -300)).stop();
-    s.advance(ms(68));
+    s.advance(68.ms());
     assert_eq!(s.view(tide).max_hp, hp0);
     // Within 275 pickup radius (250u) -> eaten for +5 max HP.
     s.hero(tide).at(east(fish_pos, -250)).stop();
-    s.wait_until(secs(0.5), "fish eaten within 275u", |s| {
+    s.wait_until(0.5.s(), "fish eaten within 275u", |s| {
         s.view(tide).max_hp > hp0
     });
     assert_eq!(s.view(tide).max_hp - hp0, 5);
@@ -535,7 +530,7 @@ fn dead_in_the_water_anchor_uses_742_quarter_pip_damage_for_illusions() {
     let init_hp = s.unit_view(anchor).hit_health.expect("anchor hit_health");
     let anchor_pos = s.unit_view(anchor).pos;
     s.unit(ill).at(east(anchor_pos, 80)).attack(anchor);
-    s.wait_until(secs(2.0), "illusion hits anchor", |s| {
+    s.wait_until(2.s(), "illusion hits anchor", |s| {
         s.unit_view(anchor).hit_health.is_some_and(|h| h < init_hp)
     });
     let after = s.unit_view(anchor).hit_health.unwrap();
@@ -587,6 +582,6 @@ fn tidehunter_dead_in_the_water_leashes_target_and_blocks_blink() {
         .until_effect(am, Ef::TIDEHUNTER_DEAD_IN_THE_WATER);
     let pos0 = s.view(am).pos;
     let _ = s.hero(am).try_cast_on(Ab::ANTIMAGE_BLINK, east(pos0, 800));
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
     assert_eq!((s.view(am).pos.x - pos0.x).to_int().abs(), 0);
 }

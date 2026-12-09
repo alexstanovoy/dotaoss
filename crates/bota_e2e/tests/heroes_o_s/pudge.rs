@@ -9,8 +9,8 @@ use bota_proto::{
     ItemId, ItemSlot, Order, RejectReason, RuneKind, StatusFlags, TalentSlot, Team, UnitKind, Vec2,
 };
 use bota_testkit::{
-    ARENA_WEST, IntoItem, PlayerSnap, Seat, SeatHandle, TeamView, TestServer, arena_east,
-    assert_duration_approx, dist_units, ms, secs,
+    ARENA_WEST, DurationExt, IntoItem, PlayerSnap, Seat, SeatHandle, TeamView, TestServer,
+    arena_east, assert_duration_approx, dist_units,
 };
 
 use crate::{HOME, RIVER, arena, assert_no_dmg_by, dmg_by, fx, home_at, home_dx, pt, solo_mid};
@@ -62,11 +62,11 @@ fn hook_flying(s: &TestServer) -> bool {
 }
 
 fn wait_hook_launched(s: &mut TestServer) {
-    s.wait_until(secs(2.0), "Meat Hook launches", hook_flying);
+    s.wait_until(2.s(), "Meat Hook launches", hook_flying);
 }
 
 fn wait_hook_returned(s: &mut TestServer) {
-    s.wait_until(secs(3.5), "Meat Hook returns", |s| !hook_flying(s));
+    s.wait_until(3.5.s(), "Meat Hook returns", |s| !hook_flying(s));
 }
 
 fn hook_cycle(s: &mut TestServer, p: SeatHandle, target: Vec2) {
@@ -112,7 +112,7 @@ fn spawn_isolated_lane_creep(
             s.hero(viewer).destroy(id);
         }
     }
-    s.hero(viewer).stun(creep, secs(5.0));
+    s.hero(viewer).stun(creep, 5.s());
     (creep, pos)
 }
 
@@ -134,7 +134,7 @@ fn pudge_talented(apart: i32, talent: Option<&str>) -> (TestServer, SeatHandle, 
 fn pudge_base_mana_regen_is_intelligence_only() {
     let (mut s, [p, _]) = arena([pudge(), sf(3000)]);
     s.hero(p).set_pools(100, 0);
-    s.advance(secs(10.0));
+    s.advance(10.s());
     assert!((7..=8).contains(&s.view(p).mana));
 }
 
@@ -158,7 +158,7 @@ fn meat_hook_travels_full_range_across_aims_and_returns_with_chain() {
         wait_hook_launched(&mut s);
         let launch_pos = s.view(p).pos;
         let (furthest_sq, saw_full_chain) = (Cell::new(0i64), Cell::new(false));
-        s.wait_until(secs(3.0), "hook flies out and returns", |s| {
+        s.wait_until(3.s(), "hook flies out and returns", |s| {
             let count = hook_projectiles(s);
             if count == rules::HOOK_LINKS + 1 {
                 saw_full_chain.set(true);
@@ -191,7 +191,7 @@ fn meat_hook_cost_cooldown_pure_damage_and_drags_to_throw_origin() {
     let thrown_at = s.game_time();
     assert!((mana_before - s.view(p).mana - 120).abs() <= 1);
 
-    s.wait_until(secs(2.0), "hook latches onto foe", |s| {
+    s.wait_until(2.s(), "hook latches onto foe", |s| {
         s.events_for(p)
             .since(m)
             .damaged(foe)
@@ -217,8 +217,8 @@ fn meat_hook_cost_cooldown_pure_damage_and_drags_to_throw_origin() {
     assert_duration_approx(
         s.view(p).ability_cooldown_remaining(Ab::MEAT_HOOK)
             + s.game_time().saturating_sub(thrown_at),
-        secs(18.0),
-        ms(200),
+        18.s(),
+        200.ms(),
         "L1 Meat Hook cooldown is 18s from throw",
     );
 }
@@ -248,7 +248,7 @@ fn meat_hook_executes_non_ancient_neutrals_and_passes_ancients() {
     ] {
         let (mut s, [p, _]) = hook_duel(3000);
         let neutral = s.spawn_demo_neutral_at(p, kind, home_dx(600));
-        s.hero(p).stun(neutral, secs(6.0));
+        s.hero(p).stun(neutral, 6.s());
         let (hp0, pos0, nid) = {
             let v = s.unit_view(neutral);
             (v.hp, v.pos, v.id)
@@ -275,7 +275,7 @@ fn meat_hook_instantly_kills_enemy_illusion() {
     for &other in &ills[1..] {
         s.hero(foe).destroy(other);
     }
-    s.hero(foe).stun(target_ill, secs(5.0));
+    s.hero(foe).stun(target_ill, 5.s());
     hook_cycle(&mut s, p, ill_pos);
     assert!(s.try_unit_view(target_ill).is_none());
 }
@@ -290,7 +290,7 @@ fn meat_hook_passes_invulnerable_hero_and_fortified_creep() {
 
     // Glyph first charge arrives at 3:00 post-horn.
     s.start_game();
-    s.advance(secs(181.0));
+    s.advance(181.s());
     s.hero(foe).at(home_dx(3000));
     let (fort_creep, _) = spawn_isolated_lane_creep(&mut s, p, true, home_dx(600));
     s.hero(p).refresh_hero(true, true);
@@ -332,7 +332,7 @@ fn meat_hook_execution_leaves_camp_mates_asleep_while_damage_wakes_them() {
         .into_iter()
         .find_map(|(dx, dy)| {
             s.hero(p).at(victim_pos + pt(dx, dy));
-            s.advance(ms(100));
+            s.advance(100.ms());
             let pos = s.view(p).pos;
             s.view_of(p)
                 .units()
@@ -366,7 +366,7 @@ fn meat_hook_execution_leaves_camp_mates_asleep_while_damage_wakes_them() {
             }
         }
         assert!(s.view_of(p).unit(victim_id).is_none());
-        s.advance(secs(1.0));
+        s.advance(1.s());
         let any_moved = mates.iter().any(|&(id, orig)| {
             s.view_of(p)
                 .unit(id)
@@ -390,7 +390,7 @@ fn meat_hook_saves_ally_hero_and_creep_without_damage_stun_or_shard_refund() {
     wait_hook_launched(&mut s);
     let thrown_at = s.game_time();
     let ever_stunned = Cell::new(false);
-    s.wait_until(secs(3.0), "hook returns with ally", |s| {
+    s.wait_until(3.s(), "hook returns with ally", |s| {
         if s.view(ally).is_stunned() {
             ever_stunned.set(true);
         }
@@ -401,8 +401,8 @@ fn meat_hook_saves_ally_hero_and_creep_without_damage_stun_or_shard_refund() {
     assert_duration_approx(
         s.view(p).ability_cooldown_remaining(Ab::MEAT_HOOK)
             + s.game_time().saturating_sub(thrown_at),
-        secs(18.0),
-        ms(200),
+        18.s(),
+        200.ms(),
         "Shard ally hook must NOT refund 50% cooldown in 7.42a",
     );
 
@@ -436,12 +436,12 @@ fn meat_hook_followthrough_disables_until_expiry() {
         .try_use_item_on(ItemId::CLARITY, p)
         .expect_rejected(RejectReason::Disabled);
     s.hero(p).move_to(home - pt(600, 0));
-    s.advance(ms(300));
+    s.advance(300.ms());
     assert_eq!((s.view(p).pos, s.view(p).facing), (home, facing0));
 
-    s.advance(ms(350));
+    s.advance(350.ms());
     assert_ne!(s.view(p).facing, facing0);
-    s.advance(ms(400));
+    s.advance(400.ms());
     assert!(s.view(p).pos.x < home.x);
     s.hero(p).cast(Ab::ROT).until_effect(p, Ef::ROT);
     s.hero(p).use_item_on(ItemId::CLARITY, p).until_cast();
@@ -455,7 +455,7 @@ fn meat_hook_latch_immediately_lifts_followthrough() {
     let _ = s.hero(p).cast_on(Ab::MEAT_HOOK, home_dx(250));
     wait_hook_launched(&mut s);
     let launched_at = s.game_time();
-    s.wait_until(secs(1.0), "hook latches near foe", |s| {
+    s.wait_until(1.s(), "hook latches near foe", |s| {
         s.events_for(p)
             .since(m)
             .damaged(foe)
@@ -464,8 +464,8 @@ fn meat_hook_latch_immediately_lifts_followthrough() {
     });
     let facing = s.view(p).facing;
     s.hero(p).move_to(home - pt(600, 0));
-    s.advance(ms(150));
-    assert!(s.game_time().saturating_sub(launched_at) < ms(480));
+    s.advance(150.ms());
+    assert!(s.game_time().saturating_sub(launched_at) < 480.ms());
     assert_ne!(s.view(p).facing, facing);
 }
 
@@ -480,22 +480,20 @@ fn meat_hook_latch_grants_4s_flying_vision() {
     .with_fog()
     .night()
     .build();
-    s.hero(watcher).stun(watcher, secs(15.0));
-    s.hero(mark).stun(mark, secs(15.0));
-    s.advance(ms(100));
+    s.hero(watcher).stun(watcher, 15.s());
+    s.hero(mark).stun(mark, 15.s());
+    s.advance(100.ms());
     let (mark_pos, mark_hp0) = (s.view(mark).pos, s.view(mark).hp);
     assert!(!s.can_see(p, watcher));
 
     let _ = s.hero(p).cast_on(Ab::MEAT_HOOK, mark_pos);
-    s.wait_until(secs(2.0), "hook latches on mark", |s| {
+    s.wait_until(2.s(), "hook latches on mark", |s| {
         s.view(mark).hp < mark_hp0
     });
     assert!(s.can_see(p, watcher));
-    s.advance(secs(3.6));
+    s.advance(3.6.s());
     assert!(s.can_see(p, watcher));
-    s.wait_until(secs(1.0), "4s latch vision expires", |s| {
-        !s.can_see(p, watcher)
-    });
+    s.wait_until(1.s(), "4s latch vision expires", |s| !s.can_see(p, watcher));
 }
 
 #[test]
@@ -508,13 +506,13 @@ fn meat_hook_tether_clips_to_enemy_fog_without_leaking_origin() {
     .with_fog()
     .night()
     .build();
-    s.advance(ms(100));
+    s.advance(100.ms());
     let origin = s.view(p).pos;
     let _ = s.hero(p).cast_on(Ab::MEAT_HOOK, origin + pt(1200, 0));
     wait_hook_launched(&mut s);
 
     let (clip_seen, first_tip, last_tip) = (Cell::new(false), Cell::new(None), Cell::new(None));
-    s.wait_until(secs(2.5), "hook flies through foe vision", |s| {
+    s.wait_until(2.5.s(), "hook flies through foe vision", |s| {
         let view = s.view_of(foe);
         for tether in &view.tethers {
             for span in &tether.spans {
@@ -558,7 +556,7 @@ fn meat_hook_drags_rune_refunds_mana_and_preserves_expiry() {
     let home = rune.pos - pt(700, 0);
     s.hero(p).at(home).refresh_hero(true, true);
     s.hero(foe).at(rune.pos - pt(350, 140));
-    s.advance(ms(100));
+    s.advance(100.ms());
 
     let mana0 = s.view(p).mana;
     let log = s.measure(p, |s| hook_cycle(s, p, rune.pos));
@@ -577,7 +575,7 @@ fn meat_hook_drags_rune_refunds_mana_and_preserves_expiry() {
     assert!(landed.pos.within(home, fx(30)) && landed.expires_at == rune.expires_at);
 
     s.hero(foe).at(landed.pos + pt(50, 0));
-    s.advance(ms(100));
+    s.advance(100.ms());
     let foe_rune_id = s
         .view_of(foe)
         .runes
@@ -587,7 +585,7 @@ fn meat_hook_drags_rune_refunds_mana_and_preserves_expiry() {
         .id;
     let m = s.checkpoint();
     s.hero(foe).take(foe_rune_id);
-    s.wait_until(secs(1.0), "enemy activates landed rune", |s| {
+    s.wait_until(1.s(), "enemy activates landed rune", |s| {
         s.events_for(foe)
             .since(m)
             .raw()
@@ -606,7 +604,7 @@ fn meat_hook_aether_lens_range_and_shard_distance_bonus_damage() {
     let _ = s.hero(p).cast_on(Ab::MEAT_HOOK, home + pt(1400, 0));
     wait_hook_launched(&mut s);
     let furthest_sq = Cell::new(0i64);
-    s.wait_until(secs(3.0), "lens hook returns", |s| {
+    s.wait_until(3.s(), "lens hook returns", |s| {
         for pr in &s.full_view().projectiles {
             if pr.inflictor == Some(Inflictor::Ability(Ab::MEAT_HOOK)) {
                 furthest_sq.set(furthest_sq.get().max(home.distance_squared(pr.pos)));
@@ -625,7 +623,7 @@ fn meat_hook_aether_lens_range_and_shard_distance_bonus_damage() {
             if shard { spec.shard() } else { spec },
             sf(apart).disarmed(),
         );
-        sh.hero(f).root_self(secs(10.0));
+        sh.hero(f).root_self(10.s());
         let dist = (sh.view(f).pos.x - sh.view(p).pos.x).to_int();
         (
             dist,
@@ -645,7 +643,7 @@ fn rot_burns_slows_lingers_half_second_and_never_kills_owner() {
     let ms0 = s.view(foe).move_speed;
     let log = s.measure(p, |s| {
         s.hero(p).cast(Ab::ROT).until_effect(p, Ef::ROT);
-        s.advance(ms(500));
+        s.advance(500.ms());
     });
     assert!(log.damaged(p).by(Ab::ROT).count() >= 3 && log.damaged(foe).by(Ab::ROT).count() >= 3);
 
@@ -663,9 +661,9 @@ fn rot_burns_slows_lingers_half_second_and_never_kills_owner() {
     // Stepping out of Rot: slow lingers ~0.5s with ZERO further burn damage.
     s.hero(foe).at(home_dx(600));
     assert_no_dmg_by(&mut s, p, foe, Ab::ROT, |s| {
-        s.advance(ms(350));
+        s.advance(350.ms());
         s.expect_effect(foe, Ef::ROT);
-        s.advance(ms(300));
+        s.advance(300.ms());
         s.expect_no_effect(foe, Ef::ROT);
     });
 
@@ -679,7 +677,7 @@ fn rot_burns_slows_lingers_half_second_and_never_kills_owner() {
         .set_pools(2, 100)
         .cast(Ab::ROT)
         .until_effect(p, Ef::ROT);
-    s.advance(secs(3.0));
+    s.advance(3.s());
     assert!(s.is_alive(p) && s.view(p).hp >= 1);
 }
 
@@ -696,13 +694,13 @@ fn rot_cloud_stick_invis_and_rapid_toggle_anti_abuse() {
     let quick_hits = s
         .measure(p, |s| {
             let _ = s.hero(p).cast(Ab::ROT);
-            s.advance(ms(40));
+            s.advance(40.ms());
             assert_eq!(ability_proj_pos(s, Ab::ROT), Some(s.view(p).pos));
             s.hero(p).at(home_at(0, 80));
-            s.advance(ms(50));
+            s.advance(50.ms());
             assert_eq!(ability_proj_pos(s, Ab::ROT), Some(s.view(p).pos));
             let _ = s.hero(p).cast(Ab::ROT);
-            s.advance(ms(80));
+            s.advance(80.ms());
             assert_eq!(ability_proj_pos(s, Ab::ROT), None);
         })
         .damaged(p)
@@ -718,7 +716,7 @@ fn rot_cloud_stick_invis_and_rapid_toggle_anti_abuse() {
         .measure(p, |s| {
             for _ in 0..10 {
                 let _ = s.hero(p).cast(Ab::ROT);
-                s.advance(ms(100));
+                s.advance(100.ms());
             }
         })
         .damaged(foe)
@@ -733,15 +731,15 @@ fn rot_cloud_stick_invis_and_rapid_toggle_anti_abuse() {
     // 3. Toggling Rot breaks Invisibility Rune; death clears cloud.
     s.hero(foe).at(home_dx(500));
     s.grant_rune(p, RuneKind::Invisibility);
-    s.wait_until(secs(3.5), "invisibility rune fades", |s| {
+    s.wait_until(3.5.s(), "invisibility rune fades", |s| {
         s.view(p).is_invisible() && s.view(p).has_effect(Ef::RUNE_INVISIBILITY)
     });
     s.hero(p).cast(Ab::ROT).until_effect(p, Ef::ROT);
-    s.advance(ms(100));
+    s.advance(100.ms());
     s.expect_no_effect(p, Ef::RUNE_INVISIBILITY);
     assert!(!s.view(p).is_invisible());
     s.hero(p).suicide();
-    s.wait_until(secs(1.0), "Rot cloud clears on death", |s| {
+    s.wait_until(1.s(), "Rot cloud clears on death", |s| {
         ability_proj_pos(s, Ab::ROT).is_none()
     });
 }
@@ -756,7 +754,7 @@ fn rot_scepter_widens_radius_boosts_dps_and_reduces_restoration() {
         ]);
         let hp0 = s.view(foe).hp;
         s.hero(p).cast(Ab::ROT).until_effect(p, Ef::ROT);
-        s.advance(ms(300));
+        s.advance(300.ms());
         assert_eq!(s.view(foe).has_effect(Ef::ROT), scepter);
         if scepter {
             assert!(s.view(foe).hp < hp0);
@@ -775,7 +773,7 @@ fn rot_scepter_widens_radius_boosts_dps_and_reduces_restoration() {
         ]);
         dmg_by(&mut s, p, foe, Ab::ROT, |s| {
             s.hero(p).cast(Ab::ROT).until_effect(p, Ef::ROT);
-            s.advance(ms(500));
+            s.advance(500.ms());
         })
     };
     assert!(beat_dmg(true) >= beat_dmg(false) * 3);
@@ -793,15 +791,15 @@ fn meat_shield_blocks_every_damage_instance_for_four_seconds() {
             for &amt in amounts {
                 s.hero(p).damage_on(p, amt, DamageKind::Pure);
             }
-            s.advance(ms(100));
+            s.advance(100.ms());
         })
         .damaged(p)
         .total()
     };
     assert_eq!(probe(&mut s, &[30, 5]), 22);
-    s.advance(secs(3.4));
+    s.advance(3.4.s());
     assert_eq!(probe(&mut s, &[30]), 22);
-    s.advance(secs(0.8));
+    s.advance(0.8.s());
     assert_eq!(probe(&mut s, &[30]), 30);
 }
 
@@ -841,13 +839,13 @@ fn flesh_heap_stacking_filters_immediate_hp_break_and_death_persistence() {
     for ill in s.spawn_manta_illusions(foe_near) {
         s.hero(foe_near).destroy(ill);
     }
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert_eq!(s.view(p).attributes.strength, str0);
 
     // 2. Nearby enemy hero death grants +2 STR, +40 max/current HP, unchanged MR; Break keeps STR.
     s.hero(p).refresh_hero(false, true);
     s.hero(foe_near).suicide();
-    s.advance(ms(100));
+    s.advance(100.ms());
     let pv = s.view(p);
     assert_eq!(
         (
@@ -868,11 +866,11 @@ fn flesh_heap_stacking_filters_immediate_hp_break_and_death_persistence() {
     // 3. Dead Pudge gains NO stack and keeps existing stack across respawn.
     s.hero(foe_near).respawn().at(home_dx(200));
     s.hero(p).suicide();
-    s.advance(ms(100));
+    s.advance(100.ms());
     s.hero(foe_near).suicide();
-    s.advance(ms(100));
+    s.advance(100.ms());
     s.hero(p).respawn();
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert_eq!(s.view(p).attributes.strength, str_with_stack);
 }
 
@@ -896,8 +894,8 @@ fn dismember_bites_six_times_pulls_heals_pre_mitigation_and_aether_lens() {
             s.wait_status(foe, StatusFlags::STUNNED);
             assert!(ability_proj_pos(s, Ab::DISMEMBER).is_some());
             assert!(s.view(p).hp - p_hp0 >= bite - 2);
-            s.wait_for_channel_end(p, secs(4.0));
-            s.advance(ms(100));
+            s.wait_for_channel_end(p, 4.s());
+            s.advance(100.ms());
         })
         .damaged(foe)
         .by(Ab::DISMEMBER)
@@ -914,7 +912,7 @@ fn dismember_bites_six_times_pulls_heals_pre_mitigation_and_aether_lens() {
         .until_cast();
     s.wait_status(foe, StatusFlags::STUNNED);
     s.hero(p).stop();
-    s.wait_for_channel_end(p, secs(1.0));
+    s.wait_for_channel_end(p, 1.s());
     assert_eq!(ability_proj_pos(&s, Ab::DISMEMBER), None);
 
     // Aether Lens (+200 cast range) lets Pudge Dismember at 300u without walking in.
@@ -931,7 +929,7 @@ fn dismember_bites_six_times_pulls_heals_pre_mitigation_and_aether_lens() {
         let stood = sl.view(pl).pos;
         let _ = sl.hero(pl).cast_on(Ab::DISMEMBER, fl);
         let walked = Cell::new(false);
-        sl.wait_until(secs(2.0), "Dismember holds", |s| {
+        sl.wait_until(2.s(), "Dismember holds", |s| {
             if s.view(pl).pos != stood {
                 walked.set(true);
             }
@@ -945,14 +943,12 @@ fn dismember_bites_six_times_pulls_heals_pre_mitigation_and_aether_lens() {
 fn dismember_ends_when_creep_is_fortified_by_glyph() {
     let (mut s, [p, foe]) = arena([pudge().level(6).learn(Ab::DISMEMBER, 1), sf(3000)]);
     s.start_game();
-    s.advance(secs(181.0));
+    s.advance(181.s());
     let (creep, _) = spawn_isolated_lane_creep(&mut s, p, true, home_dx(150));
     s.hero(p).cast_on(Ab::DISMEMBER, creep).until_cast();
-    s.wait_until(secs(1.0), "channeling on creep", |s| {
-        s.view(p).is_channeling()
-    });
+    s.wait_until(1.s(), "channeling on creep", |s| s.view(p).is_channeling());
     s.hero(foe).glyph();
-    s.wait_for_channel_end(p, secs(1.0));
+    s.wait_for_channel_end(p, 1.s());
     assert!(!s.view(p).is_channeling());
 }
 
@@ -972,7 +968,7 @@ fn dismember_ends_when_target_is_strong_dispelled() {
     s.hero(abaddon)
         .cast_on(Ab::APHOTIC_SHIELD, victim)
         .until_cast();
-    s.wait_for_channel_end(p, secs(1.0));
+    s.wait_for_channel_end(p, 1.s());
     assert!(!s.view(p).is_channeling());
 }
 
@@ -984,7 +980,7 @@ fn dismember_reveals_invisible_target_with_true_sight() {
             .build();
     s.grant_rune(foe, RuneKind::Invisibility);
     s.hero(p).cast_on(Ab::DISMEMBER, foe).until_cast();
-    s.advance(secs(2.3));
+    s.advance(2.3.s());
     assert!(s.view(p).is_channeling() && s.can_see(p, foe));
 }
 
@@ -1010,7 +1006,7 @@ fn dismember_refuses_tower_and_rot_ignores_tower() {
         .try_cast_on(Ab::DISMEMBER, tower_id)
         .expect_rejected(RejectReason::WrongTargetKind);
     s.hero(p).cast(Ab::ROT).until_effect(p, Ef::ROT);
-    s.advance(secs(1.0));
+    s.advance(1.s());
     let after = s.view_of(p).unit(tower_id).expect("tower alive");
     assert_eq!(after.hp, tower_hp0);
     assert!(!after.has_effect(Ef::ROT));
@@ -1028,7 +1024,7 @@ fn courier_is_spell_immune_to_hook_and_rot_but_held_by_dismember() {
     let courier = s.courier(foe).expect("enemy courier");
     let courier_pos = home_dx(150);
     s.unit(courier).at(courier_pos).stop();
-    s.wait_until(secs(4.0), "courier fountain linger expires", |s| {
+    s.wait_until(4.s(), "courier fountain linger expires", |s| {
         !s.unit_view(courier).has_status(StatusFlags::INVULNERABLE)
     });
     assert!(s.unit_view(courier).has_status(StatusFlags::MAGIC_IMMUNE));
@@ -1042,7 +1038,7 @@ fn courier_is_spell_immune_to_hook_and_rot_but_held_by_dismember() {
     // 2. Rot neither slows nor debuffs courier.
     let pace = s.unit_view(courier).move_speed;
     s.hero(p).cast(Ab::ROT).until_effect(p, Ef::ROT);
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert!(!s.unit_view(courier).has_effect(Ef::ROT) && s.unit_view(courier).move_speed == pace);
     let _ = s.hero(p).cast(Ab::ROT);
     s.wait_effect_end(p, Ef::ROT);
@@ -1050,10 +1046,10 @@ fn courier_is_spell_immune_to_hook_and_rot_but_held_by_dismember() {
     // 3. Dismember holds courier (pierces spell immunity) with 0 HP lost.
     let c_hp = s.unit_view(courier).hp;
     s.hero(p).cast_on(Ab::DISMEMBER, courier).until_cast();
-    s.wait_until(secs(1.0), "courier Dismembered", |s| {
+    s.wait_until(1.s(), "courier Dismembered", |s| {
         s.unit_view(courier).is_stunned()
     });
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert!(s.unit_view(courier).is_stunned() && s.unit_view(courier).hp == c_hp);
 }
 
@@ -1065,14 +1061,14 @@ fn shard_shop_stock_consumption_privacy_and_death_persistence() {
         .try_order(Order::Buy { item: shard })
         .expect_rejected(RejectReason::OutOfStock);
     s.set_game_time(901);
-    s.advance(ms(100));
+    s.advance(100.ms());
 
     let (gold0, nw0, bb0) = {
         let pl = full_player(&s, p);
         (pl.gold(), pl.current_net_worth.unwrap(), pl.buyback_cost())
     };
     s.hero(p).buy(shard);
-    s.advance(ms(100));
+    s.advance(100.ms());
     let pa = full_player(&s, p);
     assert_eq!(
         (pa.gold(), pa.current_net_worth, pa.buyback_cost()),
@@ -1088,7 +1084,7 @@ fn shard_shop_stock_consumption_privacy_and_death_persistence() {
     // Visible enemy still cannot read upgrades or effective Hook range.
     s.hero(p).at(HOME);
     s.hero(foe).at(home_dx(250));
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert_eq!(s.view_of(foe).seat_player(p).unwrap().upgrades, None);
     let pid = s.view(p).id;
     assert_eq!(
@@ -1102,7 +1098,7 @@ fn shard_shop_stock_consumption_privacy_and_death_persistence() {
 
     // Survives death and dead kit still reports 1400 range.
     s.hero(p).suicide();
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert!(s.player(p).has_shard());
     let dead_range = s
         .player(p)
@@ -1124,22 +1120,22 @@ fn scepter_bag_backpack_blessing_and_buying_shard_while_dead() {
     let blessing_recipe = "item_recipe_ultimate_scepter_2".resolve_item();
     let (mut s, [p, foe]) = shop_world(Seat::rad(HeroId::PUDGE).gold(9000));
     s.set_game_time(901);
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert_eq!(s.player(p).scepter_active, Some(false));
     s.hero(p).item(scepter);
     assert_eq!(s.player(p).scepter_active, Some(true));
     s.hero(p).move_item_to(scepter, ItemSlot(6));
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert_eq!(s.player(p).scepter_active, Some(false));
     s.hero(p).move_item_to(scepter, ItemSlot(0));
-    s.advance(ms(100));
+    s.advance(100.ms());
 
     let (g0, nw0) = (
         full_player(&s, p).gold(),
         full_player(&s, p).current_net_worth.unwrap(),
     );
     s.hero(p).buy(blessing_recipe);
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert_eq!(
         (
             full_player(&s, p).gold(),
@@ -1152,10 +1148,10 @@ fn scepter_bag_backpack_blessing_and_buying_shard_while_dead() {
     assert!(s.view(p).items.iter().all(Option::is_none));
 
     s.hero(p).suicide();
-    s.advance(ms(100));
+    s.advance(100.ms());
     let g_dead = full_player(&s, p).gold();
     s.hero(p).buy(shard);
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert_eq!(full_player(&s, p).gold(), g_dead - 1400);
     assert!(s.player(p).has_shard());
 }
@@ -1170,12 +1166,12 @@ fn scepter_blessing_parts_in_stash_assemble_on_shop_return() {
         .item(scepter)
         .move_item_to(scepter, ItemSlot(9))
         .at(HOME);
-    s.advance(ms(50));
+    s.advance(50.ms());
     s.hero(p).buy(blessing_recipe);
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert!(!s.player(p).has_scepter_blessing());
     s.hero(p).at(home);
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert!(s.player(p).has_scepter_blessing());
 }
 
@@ -1205,7 +1201,7 @@ fn roshan_free_upgrades_keep_net_worth_and_transfer_to_ally() {
             .try_use_item(item)
             .expect_rejected(RejectReason::ItemRestricted);
         s.hero(giver).put_item(item, recipient);
-        s.wait_until(secs(2.0), "ally receives Roshan upgrade", |s| {
+        s.wait_until(2.s(), "ally receives Roshan upgrade", |s| {
             s.view(recipient).has_item(item)
                 || s.player(recipient).has_shard()
                 || s.player(recipient).has_scepter_blessing()
@@ -1224,7 +1220,7 @@ fn pudge_talent_learn_order_armor_and_rot_slow() {
     s.hero(p).order(Order::LearnTalent {
         talent: TalentSlot(1), // special_bonus_armor_5
     });
-    s.advance(ms(50));
+    s.advance(50.ms());
     assert_eq!(s.view(p).armor - armor_pre, fx(5));
 
     let rot_ms = |talent: Option<&str>| {
@@ -1251,8 +1247,8 @@ fn pudge_talents_hook_damage_and_cooldown() {
     wait_hook_launched(&mut sc);
     assert_duration_approx(
         sc.view(pc).ability_cooldown_remaining(Ab::MEAT_HOOK),
-        secs(14.0),
-        ms(200),
+        14.s(),
+        200.ms(),
         "-4s Hook cooldown talent gives 14s CD at L1",
     );
 }
@@ -1263,8 +1259,8 @@ fn pudge_talents_flesh_heap_and_dismember_duration() {
     let bites = sd
         .measure(pd, |s| {
             s.hero(pd).cast_on(Ab::DISMEMBER, fd).until_cast();
-            s.wait_for_channel_end(pd, secs(4.5));
-            s.advance(ms(100));
+            s.wait_for_channel_end(pd, 4.5.s());
+            s.advance(100.ms());
         })
         .damaged(fd)
         .by(Ab::DISMEMBER)
@@ -1274,13 +1270,13 @@ fn pudge_talents_flesh_heap_and_dismember_duration() {
     let (mut sf, pf, ff) = pudge_talented(150, Some("special_bonus_unique_pudge_1"));
     let str0 = sf.view(pf).attributes.strength;
     sf.hero(pf).destroy(ff);
-    sf.advance(ms(100));
+    sf.advance(100.ms());
     assert_eq!(sf.view(pf).attributes.strength - str0, fx(3));
     sf.hero(pf).cast(Ab::MEAT_SHIELD).until_cast();
     let blocked = sf
         .measure(pf, |s| {
             s.hero(pf).damage_on(pf, 30, DamageKind::Pure);
-            s.advance(ms(100));
+            s.advance(100.ms());
         })
         .damaged(pf)
         .total();
@@ -1296,7 +1292,7 @@ fn pudge_talents_dismember_damage_and_spell_lifesteal() {
         let dmg = dmg_by(&mut s, p, f, Ab::DISMEMBER, |s| {
             let m = s.checkpoint();
             s.hero(p).cast_on(Ab::DISMEMBER, f).until_cast();
-            s.wait_until(secs(1.0), "first bite lands", |s| {
+            s.wait_until(1.s(), "first bite lands", |s| {
                 s.events_for(p).since(m).damaged(f).by(Ab::DISMEMBER).any()
             });
         });
@@ -1343,7 +1339,7 @@ fn pudge_meat_hook_does_not_instantly_execute_dominated_creep() {
     let wolf = s.dominate_neutral(axe, NeutralKind::GiantWolf, arena_east(450));
     assert!(s.unit_view(wolf).max_hp >= 1000);
     s.hero(axe).at(ARENA_WEST + pt(0, 700)).stop();
-    s.advance(ms(150));
+    s.advance(150.ms());
 
     let wolf_pos = s.unit_view(wolf).pos;
     let wolf_for_rad = s
@@ -1355,7 +1351,7 @@ fn pudge_meat_hook_does_not_instantly_execute_dominated_creep() {
     let hook_dmg = s
         .measure(p, |s| {
             s.hero(p).cast_on(Ab::MEAT_HOOK, wolf_pos).until_cast();
-            s.advance(secs(1.5));
+            s.advance(1.5.s());
         })
         .damaged_unit(wolf_for_rad)
         .by(Ab::MEAT_HOOK)
@@ -1383,7 +1379,7 @@ fn pudge_shard_dismember_cannot_swallow_allied_hero() {
     s.hero(p)
         .try_cast_on(Ab::DISMEMBER, axe)
         .expect_any_rejected();
-    s.advance(secs(0.5));
+    s.advance(0.5.s());
     s.expect_no_effect(axe, Ef::PUDGE_SWALLOW_HIDE);
 }
 
@@ -1399,9 +1395,9 @@ fn pudge_dismember_sets_phased_while_pulling() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(pudge).cast_on(Ab::DISMEMBER, axe);
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
 
     s.observe(axe).stunned.assert_true();
     s.observe(axe).phased.assert_true();

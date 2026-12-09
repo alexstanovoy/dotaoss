@@ -17,7 +17,7 @@ fn troll_warlord_l1_stats_switch_stance_melee_bat_armor_and_ad_kit() {
     let (ranged_armor, ranged_bat) = (st_ranged.armor, st_ranged.attack_time);
 
     // Switch Stance works while silenced, switches to melee (150 range, faster 1.4s BAT, same armor).
-    s.hero(foe).control(hero, ControlKind::Silence, secs(3.0));
+    s.hero(foe).control(hero, ControlKind::Silence, 3.s());
     assert!(s.view(hero).is_silenced());
     s.hero(hero).cast(Ab::SWITCH_STANCE).until_cast();
     let st_melee = s.view(hero);
@@ -30,9 +30,7 @@ fn troll_warlord_l1_stats_switch_stance_melee_bat_armor_and_ad_kit() {
         .item("item_invis_sword")
         .use_item("item_invis_sword")
         .until_cast();
-    s.wait_until(secs(1.0), "Troll invisible", |s| {
-        s.view(hero).is_invisible()
-    });
+    s.wait_until(1.s(), "Troll invisible", |s| s.view(hero).is_invisible());
     s.hero(hero).cast(Ab::SWITCH_STANCE).until_cast();
     assert_eq!(s.view(hero).attack_range, Fixed::from_int(500));
     assert!(s.view(hero).is_invisible());
@@ -70,7 +68,7 @@ fn berserkers_rage_melee_ms_ensnare_ranged_maim_and_break() {
     assert_eq!(s.view(hero).move_speed, ms_ranged + Fixed::from_int(50));
 
     // Melee attacks proc Ensnare root piercing BKB.
-    s.hero(foe).spell_immune(secs(15.0));
+    s.hero(foe).spell_immune(15.s());
     for _ in 0..40 {
         s.hero(hero).attack(foe).until_hit();
         if s.view(foe).has_effect(Ef::BERSERKERS_RAGE_ENSNARE) {
@@ -95,7 +93,7 @@ fn berserkers_rage_melee_ms_ensnare_ranged_maim_and_break() {
 
     // Pure Break disables melee MS bonus (returns to ranged MS).
     s.hero(hero).cast(Ab::SWITCH_STANCE).until_cast();
-    s.break_passives(hero, secs(2.0));
+    s.break_passives(hero, 2.s());
     assert_eq!(s.view(hero).move_speed, ms_ranged);
 }
 
@@ -119,7 +117,7 @@ fn whirling_axes_ranged_and_melee_damage_slow_blind_and_scepter_dispels() {
     assert_eq!(
         s.view(hero)
             .ability_cooldown_remaining(Ab::WHIRLING_AXES_RANGED),
-        secs(9.0)
+        9.s()
     );
 
     s.hero(hero).scepter().refresh();
@@ -137,7 +135,7 @@ fn whirling_axes_ranged_and_melee_damage_slow_blind_and_scepter_dispels() {
     assert_eq!(
         s.view(hero)
             .ability_cooldown_remaining(Ab::WHIRLING_AXES_RANGED),
-        secs(4.0)
+        4.s()
     );
     s.wait_effect_end(foe, Ef::WARCRY);
     assert!(s.view(foe).hp < hp0);
@@ -180,7 +178,7 @@ fn axes_hit_bkb_once_and_only_talented_debuffs_apply_neither_hits_roshan() {
             s.hero(hero).at(origin);
             s.hero(foe).at(east(origin, 75));
             s.activate_bkb(foe);
-            s.hero(hero).control(roshan, ControlKind::Stun, secs(5.0));
+            s.hero(hero).control(roshan, ControlKind::Stun, 5.s());
             let (speed, rosh_hp) = (s.view(foe).move_speed, s.unit_view(roshan).hp);
             let (ability, effect) = if melee {
                 (Ab::WHIRLING_AXES_MELEE, Ef::WHIRLING_AXES_BLIND)
@@ -202,7 +200,7 @@ fn axes_hit_bkb_once_and_only_talented_debuffs_apply_neither_hits_roshan() {
                             .cast_on(Ab::WHIRLING_AXES_RANGED, foe_pos)
                             .until_cast();
                     }
-                    s.advance(secs(0.8));
+                    s.advance(0.8.s());
                 })
                 .damaged(foe)
                 .by(ability)
@@ -280,7 +278,7 @@ fn battle_trance_immortal_floor_lifesteal_forced_attack_l20_ally_l25_stun_and_re
         let ally_as0 = s.view(ally).attack_speed;
 
         // L25 Battle Trance is castable while stunned and strong-dispels stun.
-        s.hero(foe).control(hero, ControlKind::Stun, secs(4.0));
+        s.hero(foe).control(hero, ControlKind::Stun, 4.s());
         assert!(s.view(hero).is_stunned());
         s.hero(hero)
             .cast(Ab::BATTLE_TRANCE)
@@ -291,7 +289,7 @@ fn battle_trance_immortal_floor_lifesteal_forced_attack_l20_ally_l25_stun_and_re
         // Immortal floor at 1 HP against lethal damage; forced attack lifesteals back up.
         s.deal_damage(foe, hero, 50_000, Dk::Pure);
         assert!(s.is_alive(hero) && s.view(hero).hp == 1);
-        s.wait_until(secs(2.0), "forced attack lifesteals above 1 HP", |s| {
+        s.wait_until(2.s(), "forced attack lifesteals above 1 HP", |s| {
             s.view(hero).hp > 50
         });
 
@@ -321,7 +319,7 @@ fn battle_trance_locks_orders_and_reveals_target_while_ignoring_slows() {
     s.hero(hero)
         .cast(Ab::BATTLE_TRANCE)
         .until_effect(hero, Ef::BATTLE_TRANCE);
-    s.advance(ms(100));
+    s.advance(100.ms());
     s.hero(hero)
         .try_order(Order::Move {
             target: Target::Pos(arena_east(-400)),
@@ -351,7 +349,7 @@ fn battle_trance_locks_orders_and_reveals_target_while_ignoring_slows() {
         .until_effect(hero, Ef::SHIVAS_GUARD_BLAST)
         .use_item("item_invis_sword")
         .until_cast();
-    s.advance(secs(0.4));
+    s.advance(0.4.s());
     assert_eq!(s.view(hero).move_speed, before);
     assert!(s.entity_of(hero, foe).is_some());
 }
@@ -401,10 +399,10 @@ fn fervor_stacks_on_attacks_that_land_on_a_building() {
 fn troll_warlord_battle_stance_grants_armor_per_bonus_attack_speed() {
     let (mut s, [troll, _axe]) = duel(me(), axe_at(2000));
     s.hero(troll).cast(Ab::SWITCH_STANCE).until_cast();
-    s.advance(ms(100));
+    s.advance(100.ms());
     let armor0 = s.view(troll).armor;
     s.hero(troll).item("item_hyperstone");
-    s.advance(ms(100));
+    s.advance(100.ms());
     // +60 bonus AS grants exact +2 armor in Battle Stance.
     assert_eq!(s.view(troll).armor, armor0 + Fixed::from_int(2));
 }
@@ -418,13 +416,13 @@ fn troll_battle_trance_phased_and_move_orders_without_targets() {
     s.expect_status(troll, Sf::PHASED);
     let start = s.view(troll).pos;
     s.hero(troll).move_to(arena_east(500));
-    s.wait_until(secs(1.0), "moves when no enemy within 900u", |s| {
+    s.wait_until(1.s(), "moves when no enemy within 900u", |s| {
         dist_units(start, s.view(troll).pos) > 100
     });
 
     let tpos = s.view(troll).pos;
     s.hero(axe).at(east(tpos, 500)).stop();
-    s.advance(ms(100));
+    s.advance(100.ms());
     s.hero(troll)
         .try_order(Order::Move {
             target: Target::Pos(east(tpos, -400)),
@@ -445,12 +443,12 @@ fn troll_switch_stance_bonus_armor_applies_in_ranged_and_persists_under_break() 
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     // Lv1 Troll (24 AGI) + Band of Elvenskin (+6 AGI = 30 AGI -> +5 armor) + Hyperstone (+60 AS):
     // 90 bonus AS / 30 = +3 Battle Stance armor -> -1 + 5 + 3 = 7 exact armor in Ranged stance.
     s.observe(troll).armor.assert_eq(Fixed::from_int(7));
-    s.hero(foe).control(troll, ControlKind::Break, secs(3.0));
-    s.advance(secs(0.2));
+    s.hero(foe).control(troll, ControlKind::Break, 3.s());
+    s.advance(0.2.s());
     s.observe(troll).broken.assert_true();
     // Battle Stance is not breakable in Dota 7.42a: armor stays 7 under Break.
     s.observe(troll).armor.assert_eq(Fixed::from_int(7));

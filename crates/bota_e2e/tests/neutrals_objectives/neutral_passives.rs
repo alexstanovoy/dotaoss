@@ -5,7 +5,7 @@ use bota_proto::{
     AbilityId, ControlKind, DamageKind, EntityId, Fixed, HeroId, ItemId, StatusFlags, Team, Vec2,
 };
 use bota_testkit::{
-    ARENA_WEST, Seat, SeatHandle, TestServer, arena_east, assert_fixed_near, ms, secs,
+    ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, assert_fixed_near,
 };
 
 use super::spell_fx;
@@ -56,11 +56,7 @@ fn an_aura_reaches_allies_as_far_as_a_neutral_camp_aura_does_and_never_stacks() 
     s.hero(rad)
         .at(outside_spot.expect("landing 850..1150u"))
         .stop();
-    s.wait_for_effect_end(
-        rad,
-        spell_fx(NeutralAbility::SealDisapprovalAura),
-        secs(1.5),
-    );
+    s.wait_for_effect_end(rad, spell_fx(NeutralAbility::SealDisapprovalAura), 1.5.s());
 
     // 2. Non-stacking Speed Aura: two Kobold Taskmasters give one +12% bonus (290 -> 324.8).
     let (mut s2, [rad2, _]) = passive_arena();
@@ -131,16 +127,16 @@ fn the_stronger_aura_lingers_out_before_the_weaker_takes_over() {
     let strong = s.persuade_neutral(chen, NeutralKind::KoboldTaskmaster, arena_east(-250));
     let _weak = s.dominate_neutral(dom, NeutralKind::KoboldTaskmaster, arena_east(-150));
     s.hero(ally).stop();
-    s.advance(ms(300));
+    s.advance(300.ms());
     let lv2 = Fixed::from_ratio(305 * 113, 100);
     let lv1 = Fixed::from_ratio(305 * 112, 100);
     let tol = Fixed::from_ratio(1, 4);
     assert_fixed_near(s.view(ally).move_speed, lv2, tol, "level-2 aura active");
 
     s.unit(strong).at(arena_east(-2500));
-    s.advance(ms(150));
+    s.advance(150.ms());
     assert_fixed_near(s.view(ally).move_speed, lv2, tol, "stronger aura lingers");
-    s.advance(ms(550));
+    s.advance(550.ms());
     assert_fixed_near(
         s.view(ally).move_speed,
         lv1,
@@ -165,7 +161,7 @@ fn of_two_foremen_the_higher_level_holds_whichever_reaches_last() {
     let _strong = s.persuade_neutral(chen, NeutralKind::KoboldTaskmaster, arena_east(-250));
     let _weak = s.dominate_neutral(dom, NeutralKind::KoboldTaskmaster, arena_east(-150));
     s.hero(ally).stop();
-    s.advance(ms(300));
+    s.advance(300.ms());
     assert_fixed_near(
         s.view(ally).move_speed,
         Fixed::from_ratio(305 * 113, 100),
@@ -185,8 +181,8 @@ fn a_break_leaves_the_granite_aura_and_the_tempest_be() {
     let boosted_hp = s.unit_view(ally).max_hp;
     assert!(boosted_hp > NeutralKind::Kobold.def().max_hp);
 
-    s.actor(golem).break_passives(secs(4.0));
-    s.advance(ms(700));
+    s.actor(golem).break_passives(4.s());
+    s.advance(700.ms());
     s.expect_status(golem, StatusFlags::BROKEN);
     s.expect_effect(ally, spell_fx(NeutralAbility::GraniteAura));
     assert_eq!(s.unit_view(ally).max_hp, boosted_hp);
@@ -218,8 +214,8 @@ fn a_broken_bearers_aura_stays_on_its_allies_doing_nothing_until_the_break_lifts
     s.wait_effect(ally, spell_fx(NeutralAbility::SpeedAura));
     assert!(s.unit_view(ally).move_speed > base);
 
-    s.actor(foreman).break_passives(secs(4.0));
-    s.advance(ms(200));
+    s.actor(foreman).break_passives(4.s());
+    s.advance(200.ms());
     s.expect_effect(ally, spell_fx(NeutralAbility::SpeedAura));
     assert_eq!(
         s.unit_view(ally).move_speed,
@@ -228,7 +224,7 @@ fn a_broken_bearers_aura_stays_on_its_allies_doing_nothing_until_the_break_lifts
     );
 
     s.wait_status_end(foreman, StatusFlags::BROKEN);
-    s.advance(ms(200));
+    s.advance(200.ms());
     assert_fixed_near(
         s.unit_view(ally).move_speed,
         Fixed::from_ratio(3248, 10),
@@ -248,7 +244,7 @@ fn an_aura_of_the_enemy_side_reaches_the_hero_and_dragonhide_stacks() {
     for u in [g1, g2, d1, d2] {
         s.unit(u).stop();
     }
-    s.advance(ms(300));
+    s.advance(300.ms());
     assert_eq!(
         s.view(rad).armor,
         bare - Fixed::from_int(3),
@@ -278,7 +274,7 @@ fn packleaders_percent_takes_only_the_main_damage_and_rally_comes_on_top() {
         .collect();
     let wolf = s.spawn_demo_neutral_at(rad, NeutralKind::AlphaWolf, arena_east(300));
     s.unit(wolf).stop();
-    s.advance(ms(300));
+    s.advance(300.ms());
     let def = NeutralKind::SkeletonWarrior.def();
     let v = s.unit_view(skeletons[0]);
     assert_eq!(
@@ -307,11 +303,11 @@ fn rally_adds_two_damage_for_every_skeleton_standing_together() {
             sk
         })
         .collect();
-    s.advance(ms(300));
+    s.advance(300.ms());
     let base = NeutralKind::SkeletonWarrior.def().damage;
     assert_eq!(s.unit_view(skeletons[0]).attack_damage_min, base + 6);
     s.hero(rad).destroy(skeletons[2]);
-    s.advance(ms(700));
+    s.advance(700.ms());
     assert_eq!(s.unit_view(skeletons[0]).attack_damage_min, base + 4);
 }
 
@@ -346,11 +342,11 @@ fn a_disarmed_neutral_takes_nothing_on_and_stands() {
     .build();
     let (kobold, pos) = s.spawn_isolated_camp_neutral(rad, NeutralKind::Kobold);
     s.hero(rad).at(pos + Vec2::from_ints(0, -100)).stop();
-    s.hero(rad).control(kobold, ControlKind::Disarm, secs(2.5));
+    s.hero(rad).control(kobold, ControlKind::Disarm, 2.5.s());
     let mark = s.checkpoint();
-    s.advance(secs(2.0));
+    s.advance(2.s());
     s.events_for(rad).since(mark).damaged(rad).assert_none();
-    s.wait_for_damage_on(rad, rad, secs(4.0));
+    s.wait_for_damage_on(rad, rad, 4.s());
 }
 
 #[test]
@@ -364,7 +360,7 @@ fn the_alpha_wolf_crits_one_blow_in_five_in_dotas_runs() {
             s.unit(wolf).attack(rad);
             for _ in 0..24 {
                 s.hero(rad).refresh_hero(false, true);
-                s.advance(secs(2.5));
+                s.advance(2.5.s());
             }
         })
         .damaged(rad)
@@ -401,7 +397,7 @@ fn a_dragons_blow_splashes_the_ones_beside_the_struck_and_no_further() {
     let dragon = s.spawn_demo_neutral_at(struck, NeutralKind::BlackDragon, arena_east(-300));
     let mark = s.checkpoint();
     s.unit(dragon).attack(struck);
-    s.wait_until(secs(4.0), "dragon lands 2 attacks on struck", |s| {
+    s.wait_until(4.s(), "dragon lands 2 attacks on struck", |s| {
         s.events_for(struck).since(mark).damaged(struck).count() >= 2
     });
     let ev = s.events_for(struck).since(mark);
@@ -422,7 +418,7 @@ fn a_hellbears_death_enrages_its_partner_unless_it_was_broken() {
             s.unit(u).stop();
         }
         if broken {
-            s.actor(bear).break_passives(secs(4.0));
+            s.actor(bear).break_passives(4.s());
         }
         let before_as = s.unit_view(partner).attack_speed;
         s.hero(rad).damage_on(bear, 1000, DamageKind::Pure);
@@ -455,12 +451,12 @@ fn a_dying_mud_golem_splits_into_shards_that_walk_home_and_slow_the_hero() {
         .at(home + Vec2::from_ints(sx * 110, sy * 110))
         .stop();
     s.hero(rad).attack(golem);
-    s.wait_until(secs(3.0), "hero wakes golem", |s| {
+    s.wait_until(3.s(), "hero wakes golem", |s| {
         s.unit_view(golem).hp < s.unit_view(golem).max_hp
     });
     s.hero(rad)
         .move_to(home + Vec2::from_ints(sx * 450, sy * 450));
-    s.wait_until(secs(6.0), "golem chases >= 200u from home", |s| {
+    s.wait_until(6.s(), "golem chases >= 200u from home", |s| {
         s.full_view()
             .neutral_creeps(NeutralKind::MudGolem)
             .any(|u| {
@@ -483,7 +479,7 @@ fn a_dying_mud_golem_splits_into_shards_that_walk_home_and_slow_the_hero() {
         .at(golem_pos + Vec2::from_ints(sx * 110, 0))
         .stop();
     s.hero(rad).damage_on(golem, 1000, DamageKind::Pure);
-    s.wait_until(secs(1.0), "two Shard Golems spawn", |s| {
+    s.wait_until(1.s(), "two Shard Golems spawn", |s| {
         s.full_view()
             .neutral_creeps(NeutralKind::MudGolemSplit)
             .filter(|u| !before_shards.contains(&u.id))
@@ -503,7 +499,7 @@ fn a_dying_mud_golem_splits_into_shards_that_walk_home_and_slow_the_hero() {
 
     let before = s.full_view().unit(shards[0]).unwrap().pos;
     s.hero(rad).at(home + Vec2::from_ints(0, -1800)).stop();
-    s.wait_until(secs(8.0), "shards walk back toward camp home", |s| {
+    s.wait_until(8.s(), "shards walk back toward camp home", |s| {
         s.full_view()
             .unit(shards[0])
             .is_some_and(|u| u.pos.distance_squared(home) < before.distance_squared(home))
@@ -573,7 +569,7 @@ fn a_tempest_burns_harder_at_its_centre_and_slows() {
                 s.unit(wildkin)
                     .cast_on(NeutralAbility::Tornado.id(), center)
                     .until_cast();
-                s.advance(secs(2.0));
+                s.advance(2.s());
             })
             .damaged(dire)
             .kind(DamageKind::Magical)
@@ -610,7 +606,7 @@ fn a_prowler_shaman_below_ninety_percent_roots_and_burns_its_target() {
         let burn = s
             .measure(rad, |s| {
                 s.hero(rad).move_to(pos + Vec2::from_ints(-900, 0));
-                s.advance(secs(1.0));
+                s.advance(1.s());
             })
             .damaged(rad)
             .by_ability(NeutralAbility::Petrify.id())
@@ -618,7 +614,7 @@ fn a_prowler_shaman_below_ninety_percent_roots_and_burns_its_target() {
         assert_eq!(s.view(rad).pos, stood, "rooted hero cannot walk");
         assert!(burn >= 40, "petrify burns over time: {burn}");
         s.wait_status_end(rad, StatusFlags::ROOTED);
-        s.advance(ms(500));
+        s.advance(500.ms());
         assert_ne!(s.view(rad).pos, stood, "free, hero walks away");
     }
     // 2. Contrast: player-controlled Prowler Shaman petrifies even at 100% HP.
@@ -646,7 +642,7 @@ fn a_gnoll_poison_ticks_every_second_and_cuts_regeneration() {
     let clean_regen = s.view(rad).hp_regen;
     s.hero(rad).at(pos + Vec2::from_ints(0, -180)).stop();
     let mark = s.checkpoint();
-    s.wait_until(secs(8.0), "upgraded gnoll poison ticks twice", |s| {
+    s.wait_until(8.s(), "upgraded gnoll poison ticks twice", |s| {
         s.events_for(rad)
             .since(mark)
             .damaged(rad)
@@ -686,7 +682,7 @@ fn a_prowler_aura_mends_its_bearer_by_a_share_of_what_it_deals() {
     let hp0 = s.unit_view(acolyte).hp;
     let mark = s.checkpoint();
     s.unit(acolyte).attack(rad);
-    s.wait_until(secs(6.0), "acolyte lands 3 attacks on hero", |s| {
+    s.wait_until(6.s(), "acolyte lands 3 attacks on hero", |s| {
         s.events_for(rad).since(mark).damaged(rad).count() >= 3
     });
     let dmg = s.events_for(rad).since(mark).damaged(rad).total();
@@ -697,7 +693,7 @@ fn a_prowler_aura_mends_its_bearer_by_a_share_of_what_it_deals() {
 fn a_prowler_aura_mends_its_bearer_six_tenths_as_much_off_a_creep() {
     let (mut s, [rad, _]) = passive_arena();
     let creep = s.spawn_demo_melee_creep(rad, Team::Radiant, arena_east(300));
-    s.hero(rad).control(creep, ControlKind::Disarm, secs(15.0));
+    s.hero(rad).control(creep, ControlKind::Disarm, 15.s());
     let creep_pos = s.unit_view(creep).pos;
     let acolyte = s.spawn_demo_neutral_at(
         rad,
@@ -709,7 +705,7 @@ fn a_prowler_aura_mends_its_bearer_six_tenths_as_much_off_a_creep() {
     let hp0 = s.unit_view(acolyte).hp;
     let mark = s.checkpoint();
     s.unit(acolyte).attack(creep);
-    s.wait_until(secs(6.0), "acolyte strikes disarmed creep 3 times", |s| {
+    s.wait_until(6.s(), "acolyte strikes disarmed creep 3 times", |s| {
         s.events_for(rad).since(mark).damaged(creep).count() >= 3
     });
     let dmg = s.events_for(rad).since(mark).damaged(creep).total();
@@ -723,7 +719,7 @@ fn a_black_drake_makes_spells_hurt_more() {
         if with_drake {
             let drake = s.spawn_demo_neutral_at(rad, NeutralKind::BlackDrake, arena_east(400));
             s.unit(drake).stop();
-            s.advance(ms(300));
+            s.advance(300.ms());
         }
         s.measure(rad, |s| {
             s.hero(rad).damage(200, DamageKind::Magical);
@@ -768,7 +764,7 @@ fn accuracy_lets_blows_through_evasion() {
         let beast = s.spawn_demo_neutral_at(rad, kind, arena_east(250));
         let ev = s.measure(rad, |s| {
             s.unit(beast).attack(rad);
-            s.advance(secs(140.0));
+            s.advance(140.s());
         });
         let hits = ev.damaged(rad).kind(DamageKind::Physical).count();
         let misses = ev.misses().count();
@@ -793,13 +789,13 @@ fn an_odobenus_footman_strikes_armor_off_whoever_it_hits_for_four_seconds() {
     s.unit(footman).stop();
     assert_eq!(s.view(rad).armor, armor0 - Fixed::from_int(2));
 
-    s.advance(secs(1.5));
+    s.advance(1.5.s());
     let second = s.spawn_demo_neutral_at(rad, NeutralKind::OdobenusFootman, arena_east(-100));
     s.unit(second).attack(rad).until_hit().stop();
     assert_eq!(s.view(rad).armor, armor0 - Fixed::from_int(2));
-    s.advance(secs(3.0));
+    s.advance(3.s());
     s.expect_effect(rad, spell_fx(NeutralAbility::OdobenusBlight));
-    s.wait_for_effect_end(rad, spell_fx(NeutralAbility::OdobenusBlight), secs(2.0));
+    s.wait_for_effect_end(rad, spell_fx(NeutralAbility::OdobenusBlight), 2.s());
     assert_eq!(s.view(rad).armor, armor0);
 }
 
@@ -885,7 +881,7 @@ fn controlled_seal_pups_slow_once_within_range_and_leave_an_immune_hero_at_full_
     );
 
     s.hero(dire).destroy(near_pup);
-    s.advance(ms(700));
+    s.advance(700.ms());
     assert_eq!(s.view(rad).move_speed, slowed_two, "non-stacking");
     assert_eq!(
         s.view(outside).move_speed,
@@ -894,14 +890,14 @@ fn controlled_seal_pups_slow_once_within_range_and_leave_an_immune_hero_at_full_
     );
 
     s.hero(rad).use_item("item_black_king_bar").until_cast();
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert_eq!(
         s.view(rad).move_speed,
         full,
         "debuff immunity suppresses slow"
     );
     s.expect_no_effect(rad, fx);
-    s.wait_for_effect(rad, fx, secs(11.0));
+    s.wait_for_effect(rad, fx, 11.s());
     assert!(s.view(rad).move_speed < full);
 }
 
@@ -917,7 +913,7 @@ fn black_drake_aura_amplifies_banes_pure_brain_sap() {
         if drake_present {
             let near = s.view(axe).pos + Vec2::from_ints(0, 165);
             let _ = s.spawn_demo_neutral_at(bane, NeutralKind::BlackDrake, near);
-            s.wait_until(secs(0.5), "Black Drake aura on Axe", |s| {
+            s.wait_until(0.5.s(), "Black Drake aura on Axe", |s| {
                 s.view(axe).effects.iter().any(|e| {
                     effect_def(e.id)
                         .is_some_and(|d| d.key == "modifier_black_drake_magic_amplification")
@@ -948,23 +944,23 @@ fn kobold_foreman_prospecting_stops_granting_gold_while_broken() {
     s.hero(lina)
         .item("item_helm_of_the_dominator")
         .use_item_on("item_helm_of_the_dominator", foreman);
-    s.wait_until(secs(0.5), "Helm dominates Kobold", |s| {
+    s.wait_until(0.5.s(), "Helm dominates Kobold", |s| {
         s.unit_view(foreman).team == Team::Radiant
     });
     s.apply_silver_edge_break_unit(drow, foreman);
     let measure_start = s.game_time();
     let before = s.player(lina).gold();
-    s.advance(secs(3.0));
+    s.advance(3.s());
     s.expect_status(foreman, StatusFlags::BROKEN);
     let broken_gold = s.player(lina).gold() - before;
 
     let (mut sb, [lina_b, _]) = TestServer::arena_duel_at(HeroId::LINA, HeroId::DROW_RANGER, 250);
     sb.start_game();
-    sb.wait_until(secs(5.0), "align measurement window", |s| {
+    sb.wait_until(5.s(), "align measurement window", |s| {
         s.game_time() >= measure_start
     });
     let before_b = sb.player(lina_b).gold();
-    sb.advance(secs(3.0));
+    sb.advance(3.s());
     assert_eq!(broken_gold, sb.player(lina_b).gold() - before_b);
 }
 
@@ -986,12 +982,12 @@ fn frogmen_riverborn_aura_activates_inside_slardar_puddle() {
     s.hero(slardar)
         .use_item_on("item_helm_of_the_overlord", frog)
         .until_cast();
-    s.wait_until(secs(1.0), "Overlord dominates Ancient Frog", |s| {
+    s.wait_until(1.s(), "Overlord dominates Ancient Frog", |s| {
         s.unit_view(frog).team == Team::Radiant
     });
     s.hero(slardar).at(ARENA_WEST).stop();
     s.unit(frog).at(arena_east(80)).stop();
-    s.advance(secs(1.0));
+    s.advance(1.s());
     let dry_ms = s.unit_view(frog).move_speed;
     assert_eq!(
         s.view(slardar).move_speed,
@@ -1000,7 +996,7 @@ fn frogmen_riverborn_aura_activates_inside_slardar_puddle() {
     s.hero(slardar)
         .cast(AbilityId::SLITHEREEN_CRUSH)
         .until_cast();
-    s.wait_until(secs(1.5), "Riverborn activates in puddle", |s| {
+    s.wait_until(1.5.s(), "Riverborn activates in puddle", |s| {
         s.unit_view(frog).move_speed > dry_ms
     });
 }
@@ -1018,14 +1014,14 @@ fn bitter_chill_does_not_reduce_an_ogre_seal_pups_attack_speed() {
     let (pup, pup_pos) = s.spawn_camp_neutral(cm, NeutralKind::OgreSealPup);
     s.hero(cm)
         .at(pup_pos + Vec2::from_ints(200, 0))
-        .root_self(secs(10.0));
+        .root_self(10.s());
     s.hero(tusk)
         .at(pup_pos + Vec2::from_ints(-200, 0))
-        .root_self(secs(10.0));
-    s.advance(ms(200));
+        .root_self(10.s());
+    s.advance(200.ms());
     let near_as = s.unit_view(pup).attack_speed;
     s.hero(tusk).at(pup_pos + Vec2::from_ints(-800, 0));
-    s.advance(ms(250));
+    s.advance(250.ms());
     assert_eq!(near_as, s.unit_view(pup).attack_speed);
 }
 
@@ -1045,17 +1041,17 @@ fn forest_troll_high_priest_heal_amp_aura_outgoing_only_not_hp_regen() {
     s.hero(chen)
         .at(priest_pos + Vec2::from_ints(1800, 0))
         .stop();
-    s.advance(secs(1.0));
+    s.advance(1.s());
     let regen_without = s.view(chen).hp_regen;
 
     s.hero(chen).at(priest_pos + Vec2::from_ints(120, 0)).stop();
     s.hero(chen)
         .use_item_on("item_helm_of_the_dominator", priest)
         .until_cast();
-    s.wait_until(secs(1.5), "Chen dominated High Priest", |s| {
+    s.wait_until(1.5.s(), "Chen dominated High Priest", |s| {
         s.unit_view(priest).team == Team::Radiant
     });
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert_eq!(
         s.view(chen).hp_regen,
         regen_without,

@@ -7,8 +7,8 @@ use bota_proto::{
     StatusFlags, TalentSlot, Team, Vec2,
 };
 use bota_testkit::{
-    ARENA_EAST, ARENA_WEST, Seat, SeatHandle, TestServer, UnitHandle, arena_east, arena_offset,
-    assert_duration_approx, assert_fixed_near, dist_units, east, ms, offset, secs,
+    ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, UnitHandle, arena_east,
+    arena_offset, assert_duration_approx, assert_fixed_near, dist_units, east, offset,
 };
 
 use super::support::{ab_hits, ab_hits_over, cast_on_hits, duel, fx, pduel, pvs_pudge, vs_pudge};
@@ -60,7 +60,7 @@ fn dazzle_l1_stats_and_innate_weave_match_742a_vpk_and_replay() {
         .until_effect(foe, Ef::INNATE_WEAVE_ARMOR);
     assert_eq!(s.view(foe).armor, arm0 - Fixed::from_ratio(11, 10));
     s.activate_lotus(foe);
-    s.advance(ms(150));
+    s.advance(150.ms());
     s.expect_effect(foe, Ef::INNATE_WEAVE_ARMOR);
 }
 
@@ -77,15 +77,15 @@ fn poison_touch_hits_cone_refreshes_and_increases_slow_on_attack_and_respects_l2
     ])
     .build();
     s.hero(d)
-        .control(d, ControlKind::Disarm, secs(2.6))
-        .control(foe, ControlKind::Disarm, secs(20.0));
+        .control(d, ControlKind::Disarm, 2.6.s())
+        .control(foe, ControlKind::Disarm, 20.s());
     let extra = s.spawn_demo_melee_creep(d, Team::Dire, offset(base, 500, 80));
     let arm0 = s.view(foe).armor;
 
     s.hero(d)
         .cast_on(Ab::POISON_TOUCH, foe)
         .until_effect(foe, Ef::POISON_TOUCH);
-    s.wait_until(secs(1.0), "cone hits creep", |s| {
+    s.wait_until(1.s(), "cone hits creep", |s| {
         s.unit_view(extra).has_effect(Ef::POISON_TOUCH)
     });
     assert_eq!(s.view(foe).armor, arm0 - Fixed::from_ratio(17, 10));
@@ -97,7 +97,7 @@ fn poison_touch_hits_cone_refreshes_and_increases_slow_on_attack_and_respects_l2
     );
 
     assert_eq!(
-        ab_hits_over(&mut s, d, foe, Ab::POISON_TOUCH, secs(2.05)),
+        ab_hits_over(&mut s, d, foe, Ab::POISON_TOUCH, 2.05.s()),
         [39, 39]
     );
     let rem0 = s.view(foe).effect_remaining(Ef::POISON_TOUCH).unwrap();
@@ -110,7 +110,7 @@ fn poison_touch_hits_cone_refreshes_and_increases_slow_on_attack_and_respects_l2
             attack_speed: 400,
             ..ModifierSpec::NOMINAL
         },
-        secs(10.0),
+        10.s(),
     );
     for _ in 0..2 {
         s.hero(d).attack(foe).until_hit_on(foe);
@@ -120,7 +120,7 @@ fn poison_touch_hits_cone_refreshes_and_increases_slow_on_attack_and_respects_l2
         s.view(foe).effect_remaining(Ef::POISON_TOUCH).unwrap(),
         s.view(foe).effect_duration(Ef::POISON_TOUCH).unwrap(),
     );
-    assert!(rem1 > rem0 && rem1 + ms(100) >= dur1);
+    assert!(rem1 > rem0 && rem1 + 100.ms() >= dur1);
     assert_fixed_near(
         s.view(foe).move_speed,
         Fixed::from_ratio(280 * 74, 100),
@@ -137,13 +137,13 @@ fn poison_touch_hits_cone_refreshes_and_increases_slow_on_attack_and_respects_l2
         .learn(Ab::POISON_TOUCH, 1)
         .talent(TalentSlot(7))
         .refresh_hero(true, true)
-        .control(d, ControlKind::Disarm, secs(10.0));
+        .control(d, ControlKind::Disarm, 10.s());
     s.hero(foe).refresh_hero(true, true);
     s.hero(d)
         .cast_on(Ab::POISON_TOUCH, foe)
         .until_effect(foe, Ef::POISON_TOUCH);
     s.hero(foe).use_item_on(ItemId::LOTUS_ORB, foe);
-    s.advance(ms(150));
+    s.advance(150.ms());
     s.expect_effect(foe, Ef::POISON_TOUCH);
 }
 
@@ -175,7 +175,7 @@ fn shallow_grave_rejects_enemies_prevents_death_at_1hp_amplifies_healing_and_die
     assert_eq!(s.view(d).armor, arm0 + Fixed::from_ratio(17, 10));
 
     s.deal_damage(foe, d, 5000, DamageKind::Pure);
-    s.advance(ms(60));
+    s.advance(60.ms());
     assert!((1..=5).contains(&s.view(d).hp));
 
     let hp0 = s.view(d).hp;
@@ -183,7 +183,7 @@ fn shallow_grave_rejects_enemies_prevents_death_at_1hp_amplifies_healing_and_die
     assert!((152..=158).contains(&(s.view(d).hp - hp0)));
 
     s.deal_damage(foe, d, 5000, DamageKind::Pure);
-    s.advance(ms(50));
+    s.advance(50.ms());
     s.expect_effect(d, Ef::SHALLOW_GRAVE);
     s.hero(axe).cast_on(Ab::CULLING_BLADE, d);
     s.wait_death(d);
@@ -202,10 +202,10 @@ fn shadow_wave_heals_allies_deals_overlapping_physical_damage_and_scepter_bounce
         Seat::rad(HeroId::SVEN).at(arena_offset(0, 50)).passive(),
     ])
     .build();
-    s.hero(d).control(d, ControlKind::Disarm, secs(1.0));
+    s.hero(d).control(d, ControlKind::Disarm, 1.s());
     s.set_hp(d, 200);
     s.set_hp(ally, 200);
-    s.hero(foe).spell_immune(secs(15.0));
+    s.hero(foe).spell_immune(15.s());
 
     s.hero(d)
         .try_cast_on(Ab::SHADOW_WAVE, foe)
@@ -229,7 +229,7 @@ fn shadow_wave_heals_allies_deals_overlapping_physical_damage_and_scepter_bounce
     s.hero(d).hold();
     assert_eq!(cd1, cd0);
     assert!((s.view(d).hp - dhp1 - 145).abs() <= 3);
-    s.wait_until(secs(1.0), "Scepter instant attack", |s| {
+    s.wait_until(1.s(), "Scepter instant attack", |s| {
         s.events_for(d).since(m).damaged(foe).by_attack().any()
     });
     assert_eq!(ab_hits(&s, d, m, foe, Ab::SHADOW_WAVE), [129, 129, 129]);
@@ -251,7 +251,7 @@ fn nothl_projection_spawns_attackable_physical_body_with_shared_hp_and_supports_
 
     let (p0, target) = (s.view(d).pos, east(s.view(d).pos, 200));
     s.hero(d).cast_on(Ab::NOTHL_PROJECTION, target);
-    s.wait_until(secs(1.5), "soul reaches target", |s| {
+    s.wait_until(1.5.s(), "soul reaches target", |s| {
         let u = s.view(d);
         u.is_invulnerable() && u.is_phased() && u.pos == target
     });
@@ -267,12 +267,12 @@ fn nothl_projection_spawns_attackable_physical_body_with_shared_hp_and_supports_
     assert_eq!(s.unit_view(body).pos, p0);
     let hp0 = s.view(d).hp;
     s.hero(foe).damage_on(body, 200, DamageKind::Pure);
-    s.advance(ms(50));
+    s.advance(50.ms());
     assert!((hp0 - s.view(d).hp - 200).abs() <= 2);
 
     // End refused during first 1.0s min_duration; Poison Touch hexes; Shadow Wave 50% CD; Grave heals 375 on end.
     s.hero(d).cast(Ab::NOTHL_PROJECTION_END);
-    s.advance(ms(150));
+    s.advance(150.ms());
     assert!(s.view(d).is_invulnerable());
 
     s.hero(d)
@@ -282,15 +282,15 @@ fn nothl_projection_spawns_attackable_physical_body_with_shared_hp_and_supports_
     s.hero(d).cast_on(Ab::SHADOW_WAVE, d).until_cast();
     assert_duration_approx(
         s.view(d).ability_cooldown_remaining(Ab::SHADOW_WAVE),
-        secs(3.5),
-        secs(0.2),
+        3.5.s(),
+        0.2.s(),
         "50% CD",
     );
     s.hero(d).cast_on(Ab::SHALLOW_GRAVE, d).until_cast();
 
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
     s.hero(d).cast(Ab::NOTHL_PROJECTION_END);
-    s.wait_until(secs(2.0), "soul returns", |s| {
+    s.wait_until(2.s(), "soul returns", |s| {
         !s.view(d).is_invulnerable() && s.view(d).pos == p0
     });
     assert!(s.try_unit_view(body).is_none());
@@ -304,13 +304,13 @@ fn nothl_projection_spawns_attackable_physical_body_with_shared_hp_and_supports_
     s.hero(d)
         .refresh_hero(true, true)
         .cast_on(Ab::NOTHL_PROJECTION, target);
-    s.wait_until(secs(1.5), "soul at target", |s| {
+    s.wait_until(1.5.s(), "soul at target", |s| {
         s.view(d).is_invulnerable() && s.view(d).pos == target
     });
     let spos = s.view(d).pos;
-    s.hero(foe).stun(d, secs(2.0));
+    s.hero(foe).stun(d, 2.s());
     s.hero(d).cast(Ab::THROUGH_THE_REALM);
-    s.wait_until(secs(2.0), "Through the Realm ends", |s| {
+    s.wait_until(2.s(), "Through the Realm ends", |s| {
         !s.view(d).is_invulnerable()
     });
     assert_eq!(s.view(d).pos, spos);
@@ -319,7 +319,7 @@ fn nothl_projection_spawns_attackable_physical_body_with_shared_hp_and_supports_
     s.hero(d)
         .refresh_hero(true, true)
         .cast_on(Ab::NOTHL_PROJECTION, east(spos, 300));
-    s.wait_until(secs(1.0), "2nd projection", |s| s.view(d).is_invulnerable());
+    s.wait_until(1.s(), "2nd projection", |s| s.view(d).is_invulnerable());
     let body2 = find_body(&s, d);
     while s.try_view(d).is_some_and(|u| u.hp > 0) && s.try_unit_view(body2).is_some() {
         let dmg = s.unit_view(body2).hp.clamp(1, 1000) as u16;
@@ -337,7 +337,7 @@ fn patch_742a_shadow_wave_talent_and_projection_shard_ranges() {
         .until_cast();
     assert!(s.view(d).pos.x > ARENA_WEST.x);
     s.hero(d).stop();
-    s.advance(ms(50));
+    s.advance(50.ms());
     s.hero(d)
         .at(ARENA_WEST)
         .talent(TalentSlot(0))
@@ -350,7 +350,7 @@ fn patch_742a_shadow_wave_talent_and_projection_shard_ranges() {
     // Shard +200 Nothl Projection range (450 -> 650) verified causally from 600u.
     let base = Vec2::from_ints(7000, 7000);
     s.hero(d).stop().refresh_hero(true, true);
-    s.advance(ms(50));
+    s.advance(50.ms());
     s.hero(d)
         .at(base)
         .hold()
@@ -385,11 +385,11 @@ fn poison_touch_impact_deals_no_instant_damage() {
     s.hero(d)
         .cast_on(Ab::POISON_TOUCH, foe)
         .until_effect(foe, Ef::POISON_TOUCH);
-    s.advance(ms(70));
+    s.advance(70.ms());
     assert_eq!(s.view(foe).hp, hp0);
     assert!(ab_hits(&s, d, m, foe, Ab::POISON_TOUCH).is_empty());
     assert_eq!(
-        ab_hits_over(&mut s, d, foe, Ab::POISON_TOUCH, secs(1.05)),
+        ab_hits_over(&mut s, d, foe, Ab::POISON_TOUCH, 1.05.s()),
         [51]
     );
 }
@@ -405,10 +405,10 @@ fn disarmed_dazzle_deals_spell_damage_without_a_scepter_shadow_wave_attack() {
         Seat::dire(HeroId::AXE).at(ARENA_EAST),
     ])
     .build();
-    s.hero(d).control(d, ControlKind::Disarm, secs(4.0));
+    s.hero(d).control(d, ControlKind::Disarm, 4.s());
     let m = s.checkpoint();
     s.hero(d).cast_on(Ab::SHADOW_WAVE, d).until_cast();
-    s.advance(secs(0.5));
+    s.advance(0.5.s());
     assert!(s.view(d).has_status(StatusFlags::DISARMED));
     assert!(!ab_hits(&s, d, m, axe, Ab::SHADOW_WAVE).is_empty());
     s.events_for(d)
@@ -428,7 +428,7 @@ fn through_the_realm_cannot_pull_dazzles_rooted_body() {
         .refresh()
         .cast_on(Ab::NOTHL_PROJECTION, arena_east(400))
         .until_cast();
-    s.wait_until(secs(1.0), "Nothl body exists", |s| {
+    s.wait_until(1.s(), "Nothl body exists", |s| {
         s.find_unit(d, |u| {
             u.effects.iter().any(|e| e.id == Ef::NOTHL_PROJECTION_BODY)
         })
@@ -436,13 +436,13 @@ fn through_the_realm_cannot_pull_dazzles_rooted_body() {
     });
     let body = find_body(&s, d);
     let start = s.unit_view(body).pos;
-    s.wait_until(secs(2.0), "spirit separates", |s| {
+    s.wait_until(2.s(), "spirit separates", |s| {
         !s.view(d).pos.within(start, fx(200))
     });
-    s.hero(d).control(body, ControlKind::Root, secs(4.0));
+    s.hero(d).control(body, ControlKind::Root, 4.s());
     assert!(s.unit_view(body).has_status(StatusFlags::ROOTED));
     let _ = s.hero(d).try_cast(Ab::THROUGH_THE_REALM);
-    s.advance(secs(0.4));
+    s.advance(0.4.s());
     assert!(
         s.unit_view(body)
             .pos
@@ -462,9 +462,9 @@ fn dazzle_nothl_projection_end_preserves_body_stun() {
     s.hero(d)
         .cast_on(Ab::NOTHL_PROJECTION, arena_east(-450))
         .until_effect(d, Ef::NOTHL_PROJECTION_SOUL);
-    s.advance(secs(1.1));
+    s.advance(1.1.s());
     let body = find_body(&s, lion);
-    s.hero(lion).control(body, ControlKind::Stun, secs(6.0));
+    s.hero(lion).control(body, ControlKind::Stun, 6.s());
     assert!(s.unit_view(body).is_stunned());
     s.hero(d).cast(Ab::NOTHL_PROJECTION_END).until_cast();
     s.wait_effect_end(d, Ef::NOTHL_PROJECTION_SOUL);
@@ -492,7 +492,7 @@ fn dazzle_nothl_projection_body_preserves_ally_heal() {
         .until_effect(d, Ef::NOTHL_PROJECTION_SOUL);
     let body = find_body(&s, omni);
     s.hero(omni).cast_on(Ab::PURIFICATION, body).until_cast();
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert!(s.view(d).hp >= (hp0 + 270).min(s.view(d).max_hp));
 }
 
@@ -511,6 +511,6 @@ fn dazzle_nothl_projection_travels_at_1700_speed_not_instant_blink() {
         .cast_on(Ab::NOTHL_PROJECTION, dest)
         .until_effect(d, Ef::NOTHL_PROJECTION_SOUL);
     assert!((1..120).contains(&dist_units(s.view(d).pos, p0)));
-    s.advance(secs(0.35));
+    s.advance(0.35.s());
     assert_eq!(s.view(d).pos, dest);
 }

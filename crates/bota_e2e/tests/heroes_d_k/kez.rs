@@ -11,8 +11,8 @@ use bota_proto::{
     Team, Vec2,
 };
 use bota_testkit::{
-    ARENA_WEST, ScenarioBuilder, Seat, SeatHandle, SeatSpec, TestServer, arena_east, arena_offset,
-    assert_duration_approx, ms, secs,
+    ARENA_WEST, DurationExt, ScenarioBuilder, Seat, SeatHandle, SeatSpec, TestServer, arena_east,
+    arena_offset, assert_duration_approx,
 };
 
 fn kez_duel(dx: i32) -> (TestServer, [SeatHandle; 2]) {
@@ -21,7 +21,7 @@ fn kez_duel(dx: i32) -> (TestServer, [SeatHandle; 2]) {
         Seat::dire(HeroId::PUDGE).east(dx).passive(),
     ])
     .build();
-    s.hero(foe).root_self(secs(40.0));
+    s.hero(foe).root_self(40.s());
     (s, [kez, foe])
 }
 
@@ -186,7 +186,7 @@ fn kez_scepter_switch_window_spares_counterpart_and_preserves_window() {
 fn kez_echo_slash_line_echo_no_spell_amp_bleed_and_l25_strike_count() {
     let run = |with_kaya: bool, with_l25: bool| -> (usize, i32, bool) {
         let (mut s, [kez, foe]) = kez_duel(500);
-        s.hero(kez).level(25).disarm_self(secs(20.0));
+        s.hero(kez).level(25).disarm_self(20.s());
         if with_kaya {
             s.hero(kez).item(ItemId::KAYA).item(ItemId::KAYA);
         }
@@ -197,7 +197,7 @@ fn kez_echo_slash_line_echo_no_spell_amp_bleed_and_l25_strike_count() {
         let hits = s
             .measure(kez, |s| {
                 s.hero(kez).cast(Ab::ECHO_SLASH).until_cast();
-                s.advance(secs(2.6));
+                s.advance(2.6.s());
             })
             .damaged(foe)
             .by_ability(Ab::ECHO_SLASH)
@@ -226,13 +226,13 @@ fn kez_grappling_claw_pull_speed_and_bkb_slow_suppression() {
     let (start, hp0) = (s.view(kez).pos, s.view(foe).hp);
 
     s.hero(kez).cast_on(Ab::GRAPPLING_CLAW, foe).until_cast();
-    s.wait_until(secs(0.6), "Grappling Claw pull starts", |s| {
+    s.wait_until(0.6.s(), "Grappling Claw pull starts", |s| {
         s.view(kez).pos.x > start.x + Fixed::from_int(30)
     });
     let p1 = s.view(kez).pos;
-    s.advance(ms(100)); // 3 ticks at 60 u/tick = 180u
+    s.advance(100.ms()); // 3 ticks at 60 u/tick = 180u
     assert!((s.view(kez).pos.x - p1.x).to_int() >= 140);
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
     assert!(
         s.view(kez)
             .pos
@@ -246,7 +246,7 @@ fn kez_grappling_claw_pull_speed_and_bkb_slow_suppression() {
     sb.activate_bkb(fb);
     let (ms0, x0) = (sb.view(fb).move_speed, sb.view(kb).pos.x);
     sb.hero(kb).cast_on(Ab::GRAPPLING_CLAW, fb).until_cast();
-    sb.advance(secs(0.8));
+    sb.advance(0.8.s());
     assert!(sb.view(kb).pos.x > x0 + Fixed::from_int(150));
     assert_eq!(sb.view(fb).move_speed, ms0, "slow suppressed under BKB");
 }
@@ -261,9 +261,9 @@ fn kez_grappling_claw_cast_range_scales_with_rank() {
             Seat::dire(HeroId::PUDGE).east(850).passive(),
         ])
         .build();
-        s.hero(foe).root_self(secs(10.0));
+        s.hero(foe).root_self(10.s());
         s.hero(kez).cast_on(Ab::GRAPPLING_CLAW, foe);
-        s.advance(ms(150));
+        s.advance(150.ms());
         assert_eq!(
             !s.view(kez).ability_ready(Ab::GRAPPLING_CLAW),
             reaches_850,
@@ -280,7 +280,7 @@ fn kez_falcon_rush_echo_phase_and_slow_resist() {
     let ms_normal = s.view(kez).move_speed;
 
     s.hero(foe).cast(Ab::ROT).until_cast();
-    s.advance(ms(250));
+    s.advance(250.ms());
     let ms_rot_plain = s.view(kez).move_speed;
     assert!(ms_rot_plain < ms_normal);
 
@@ -294,7 +294,7 @@ fn kez_falcon_rush_echo_phase_and_slow_resist() {
         .measure(kez, |s| {
             s.hero(kez).attack(foe).until_hit();
             s.hero(kez).stop();
-            s.advance(ms(350));
+            s.advance(350.ms());
         })
         .damaged(foe)
         .amounts();
@@ -311,7 +311,7 @@ fn kez_falcon_rush_lunge_speed_hold_and_break_range() {
     let mut step_dists = Vec::new();
     for _ in 0..20 {
         let from = s.view(kez).pos;
-        s.advance(ms(33));
+        s.advance(33.ms());
         let dx = (s.view(kez).pos.x - from.x).to_int();
         if dx >= 20 {
             step_dists.push(dx);
@@ -332,16 +332,16 @@ fn kez_falcon_rush_lunge_speed_hold_and_break_range() {
     switch_discipline(&mut sb, kb);
     sb.hero(kb).cast(Ab::FALCON_RUSH).until_cast();
     sb.hero(kb).attack(fb);
-    sb.advance(ms(70));
+    sb.advance(70.ms());
     let p_mid = sb.view(kb).pos + Vec2::from_ints(700, 0);
     sb.hero(fb).at(p_mid);
     let x_mid = sb.view(kb).pos.x;
-    sb.advance(ms(200));
+    sb.advance(200.ms());
     assert!((sb.view(kb).pos.x - x_mid).to_int() >= 140);
     let p_brk = sb.view(kb).pos + Vec2::from_ints(1200, 0);
     sb.hero(fb).at(p_brk);
     let x_brk = sb.view(kb).pos.x;
-    sb.advance(ms(200));
+    sb.advance(200.ms());
     let walked = (sb.view(kb).pos.x - x_brk).to_int();
     assert!((40..=110).contains(&walked), "walked {walked}u in 0.2s");
 
@@ -351,7 +351,7 @@ fn kez_falcon_rush_lunge_speed_hold_and_break_range() {
     sf.hero(kf).cast(Ab::FALCON_RUSH).until_cast();
     let x_far0 = sf.view(kf).pos.x;
     sf.hero(kf).attack(ff);
-    sf.advance(ms(200));
+    sf.advance(200.ms());
     assert!((sf.view(kf).pos.x - x_far0).to_int() < 110);
 }
 
@@ -406,14 +406,14 @@ fn kez_talon_toss_cast_range_scales_with_rank() {
             Seat::dire(HeroId::PUDGE).east(850).passive(),
         ])
         .build();
-        s.hero(kez).root_self(secs(10.0));
-        s.hero(foe).root_self(secs(10.0));
+        s.hero(kez).root_self(10.s());
+        s.hero(foe).root_self(10.s());
         switch_discipline(&mut s, kez);
         if reaches_850 {
             s.hero(kez).cast_on(Ab::TALON_TOSS, foe).until_cast();
         } else {
             s.hero(kez).cast_on(Ab::TALON_TOSS, foe);
-            s.advance(ms(300));
+            s.advance(300.ms());
         }
         assert_eq!(
             !s.view(kez).ability_ready(Ab::TALON_TOSS),
@@ -430,7 +430,7 @@ fn kez_shodo_sai_parry_mark_crit_and_shard_riposte() {
         Seat::dire(HeroId::PUDGE).east(150).item(ItemId::RAPIER),
     ])
     .build();
-    s.hero(foe).root_self(secs(30.0));
+    s.hero(foe).root_self(30.s());
     switch_discipline(&mut s, kez);
 
     let foe_id = s.entity_of(kez, foe);
@@ -472,7 +472,7 @@ fn kez_shodo_sai_parry_mark_crit_and_shard_riposte() {
         .measure(kez, |s| {
             s.hero(kez).attack(foe).until_hit();
             s.hero(kez).stop();
-            s.advance(ms(50));
+            s.advance(50.ms());
         })
         .damaged(foe)
         .total();
@@ -496,7 +496,7 @@ fn kez_shodo_sai_parry_mark_crit_and_shard_riposte() {
         .measure(kez, |s| {
             s.hero(kez).attack(foe).until_hit();
             s.hero(kez).stop();
-            s.advance(ms(50));
+            s.advance(50.ms());
         })
         .damaged(foe)
         .total();
@@ -514,7 +514,7 @@ fn kez_shodo_sai_back_attack_not_parried_and_cancel_stealable_by_rubick() {
         Seat::dire(HeroId::PUDGE).east(150),
     ])
     .build();
-    s.hero(foe).root_self(secs(15.0));
+    s.hero(foe).root_self(15.s());
     switch_discipline(&mut s, kez);
     s.hero(kez)
         .cast_on(Ab::SHODO_SAI, arena_offset(-200, 0))
@@ -543,7 +543,7 @@ fn kez_shodo_sai_back_attack_not_parried_and_cancel_stealable_by_rubick() {
     sr.hero(kr).cast(Ab::SHODO_SAI_PARRY_CANCEL).until_cast();
     assert_eq!(sr.view(kr).ability_bar()[2], Ab::SHODO_SAI);
     sr.hero(rub).cast_on(Ab::SPELL_STEAL, kr).until_cast();
-    sr.wait_until(secs(1.5), "Rubick steals Shodo Sai", |s| {
+    sr.wait_until(1.5.s(), "Rubick steals Shodo Sai", |s| {
         s.view(rub).try_ability(Ab::SHODO_SAI).is_some()
     });
 }
@@ -566,7 +566,7 @@ fn kez_kazurai_katana_bleed_dispel_impale_and_shard_heal() {
         s.expect_effect(foe, Ef::KAZURAI_BLEED);
         let hp0 = s.view(kez).hp;
         s.hero(kez).cast_on(Ab::KAZURAI_KATANA, foe).until_cast();
-        s.advance(ms(150));
+        s.advance(150.ms());
         s.view(kez).hp - hp0
     };
     let (gain_no_shard, gain_with_shard) = (impale_hp_gain(false), impale_hp_gain(true));
@@ -584,13 +584,13 @@ fn kez_kazurai_katana_bleed_dispel_impale_and_shard_heal() {
     s.hero(kez).stop();
     s.expect_effect(foe, Ef::KAZURAI_BLEED);
     let mark = s.checkpoint();
-    s.advance(secs(1.2));
+    s.advance(1.2.s());
     s.expect_damaged_by(kez, mark, foe, Ab::KAZURAI_KATANA);
 
     s.activate_lotus(foe);
     s.expect_no_effect(foe, Ef::KAZURAI_BLEED);
     let m_post = s.checkpoint();
-    s.advance(secs(2.0));
+    s.advance(2.s());
     assert_eq!(
         s.ability_damage_since(kez, m_post, Ab::KAZURAI_KATANA, foe),
         0
@@ -603,7 +603,7 @@ fn kez_kazurai_katana_bleed_dispel_impale_and_shard_heal() {
     let dmg = s
         .measure(kez, |s| {
             s.hero(kez).cast_on(Ab::KAZURAI_KATANA, foe).until_cast();
-            s.advance(ms(50));
+            s.advance(50.ms());
         })
         .damaged(foe)
         .total();
@@ -626,7 +626,7 @@ fn kez_kazurai_katana_shard_impale_backstab_stuns_front_roots() {
             arena_east(50)
         });
         s.hero(kez).cast_on(Ab::KAZURAI_KATANA, foe).until_cast();
-        s.advance(ms(50));
+        s.advance(50.ms());
         assert_eq!(s.view(foe).is_stunned(), expect_stun, "behind={behind}");
         assert_eq!(s.view(foe).is_rooted(), !expect_stun, "behind={behind}");
     }
@@ -636,7 +636,7 @@ fn kez_kazurai_katana_shard_impale_backstab_stuns_front_roots() {
 fn kez_kazurai_katana_illusion_bleeds_but_ally_deny_and_tower_do_not() {
     // Manta illusions of Kez DO apply Kazurai Katana bleed.
     let (mut s, [kez, foe]) = kez_duel(200);
-    s.hero(kez).disarm_self(secs(30.0));
+    s.hero(kez).disarm_self(30.s());
     s.hero(foe).level(20);
     let illus = s.spawn_manta_illusions(kez);
     assert_eq!(illus.len(), 2);
@@ -647,9 +647,7 @@ fn kez_kazurai_katana_illusion_bleeds_but_ally_deny_and_tower_do_not() {
     // Negative controls: denying allied creep and attacking enemy tower open NO Kazurai bleed.
     let (mut sc, [kc, _]) = kez_duel(1500);
     let ally_creep = sc.spawn_demo_melee_creep(kc, Team::Radiant, arena_east(120));
-    sc.unit(ally_creep)
-        .root_self(secs(15.0))
-        .disarm_self(secs(15.0));
+    sc.unit(ally_creep).root_self(15.s()).disarm_self(15.s());
     sc.hero(kc).damage_on(ally_creep, 350, DamageKind::Pure);
     sc.hero(kc).attack(ally_creep).until_hit();
     sc.hero(kc).stop();
@@ -664,7 +662,7 @@ fn kez_kazurai_katana_illusion_bleeds_but_ally_deny_and_tower_do_not() {
         .at(tower_pos - Vec2::from_ints(180, 0));
     let m_tw = sc.checkpoint();
     sc.hero(kc).attack(tower);
-    sc.wait_until(secs(2.0), "Kez hits tower", |s| {
+    sc.wait_until(2.s(), "Kez hits tower", |s| {
         s.events_for(kc).since(m_tw).damaged(tower).any()
     });
     sc.hero(kc).stop();
@@ -676,7 +674,7 @@ fn kez_kazurai_katana_illusion_bleeds_but_ally_deny_and_tower_do_not() {
 fn kez_raptor_dance_invuln_no_spell_amp_and_landed_damage_heal() {
     let measure = |with_kaya: bool, with_armor: bool| -> (i32, i32) {
         let (mut s, [kez, foe]) = kez_duel(200);
-        s.hero(kez).disarm_self(secs(20.0));
+        s.hero(kez).disarm_self(20.s());
         if with_kaya {
             s.hero(kez).item(ItemId::KAYA).item(ItemId::KAYA);
         }
@@ -690,9 +688,9 @@ fn kez_raptor_dance_invuln_no_spell_amp_and_landed_damage_heal() {
         let hp0 = s.view(kez).hp;
         let mark = s.checkpoint();
         s.hero(kez).cast(Ab::RAPTOR_DANCE).until_cast();
-        s.advance(ms(70));
+        s.advance(70.ms());
         s.expect_status(kez, StatusFlags::INVULNERABLE);
-        s.advance(ms(250));
+        s.advance(250.ms());
         s.expect_no_status(kez, StatusFlags::INVULNERABLE);
         s.wait_effect(kez, Ef::RAPTOR_DANCE);
         s.expect_no_status(kez, StatusFlags::DEBUFF_IMMUNE);
@@ -708,12 +706,9 @@ fn kez_raptor_dance_invuln_no_spell_amp_and_landed_damage_heal() {
 
     let regen_baseline = {
         let (mut sr, [kr, _]) = kez_duel(200);
-        sr.hero(kr)
-            .disarm_self(secs(20.0))
-            .refresh()
-            .set_pools(25, 100);
+        sr.hero(kr).disarm_self(20.s()).refresh().set_pools(25, 100);
         let hp0 = sr.view(kr).hp;
-        sr.advance(secs(2.4));
+        sr.advance(2.4.s());
         sr.view(kr).hp - hp0
     };
 
@@ -746,10 +741,10 @@ fn kez_raptor_dance_cancelled_by_stun_after_invuln_window() {
 
     let mark = s.checkpoint();
     s.hero(kez).cast(Ab::RAPTOR_DANCE).until_cast();
-    s.advance(ms(250)); // past 0.2s invuln, still inside 1.0s windup
+    s.advance(250.ms()); // past 0.2s invuln, still inside 1.0s windup
     s.expect_no_status(kez, StatusFlags::INVULNERABLE);
     s.hero(sven).cast_on(Ab::STORM_BOLT, kez).until_cast();
-    s.advance(secs(2.0));
+    s.advance(2.s());
     s.expect_no_effect(kez, Ef::RAPTOR_DANCE);
     assert_eq!(s.ability_damage_since(kez, mark, Ab::RAPTOR_DANCE, sven), 0);
 }
@@ -773,7 +768,7 @@ fn kez_ravens_veil_invis_mark_and_blind() {
     s.hero(kez).at(arena_east(780)).attack(foe).until_hit();
     s.hero(kez).stop();
     s.expect_no_effect(kez, Ef::RAVENS_VEIL);
-    s.wait_for_effect_end(foe, Ef::RAVENS_VEIL_BLIND, secs(5.0));
+    s.wait_for_effect_end(foe, Ef::RAVENS_VEIL_BLIND, 5.s());
 }
 
 #[test]
@@ -786,7 +781,7 @@ fn kez_ravens_veil_chasm_stone_widens_aoe() {
         let apart = 1500 + 40 + s.view(foe).bound.to_int() + past_widened;
         s.hero(foe).at(arena_east(apart));
         s.hero(kez).cast(Ab::RAVENS_VEIL).until_cast();
-        s.advance(secs(3.0));
+        s.advance(3.s());
         assert_eq!(
             s.view(foe).has_effect(Ef::SHODO_SAI_MARK),
             expect_marked,
@@ -854,7 +849,7 @@ fn kez_grappling_claw_waits_for_hook_impact_before_pulling() {
     let start = s.view(kez).pos;
     s.hero(kez)
         .cast_on(Ab::GRAPPLING_CLAW, axe)
-        .until_cast_within(secs(0.5));
+        .until_cast_within(0.5.s());
     assert_eq!(s.view(kez).pos, start, "Kez stays put until hook impacts");
 }
 
@@ -871,7 +866,7 @@ fn kez_raptor_dance_does_not_cleave_through_battle_fury() {
     .build();
     let log = s.measure(kez, |s| {
         s.hero(kez).cast(Ab::RAPTOR_DANCE);
-        s.advance(secs(4.0));
+        s.advance(4.s());
     });
     log.damaged(axe).by_ability(Ab::RAPTOR_DANCE).assert_any();
     log.damaged(sven).by_item("item_bfury").assert_none();
@@ -888,7 +883,7 @@ fn kez_echo_slash_fells_iron_branch_tree_in_its_path() {
         .stop();
     assert_eq!(s.view_of(kez).planted_trees.len(), 1);
     s.hero(kez).cast(Ab::ECHO_SLASH).until_cast();
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert!(s.view_of(kez).planted_trees.is_empty());
 }
 
@@ -900,7 +895,7 @@ fn kez_grappling_claw_destroys_the_targeted_iron_branch_tree() {
     s.hero(kez).at(tree + Vec2::from_ints(-500, 0)).stop();
     assert!(s.view_of(kez).planted_trees.contains(&tree));
     s.hero(kez).cast_on(Ab::GRAPPLING_CLAW, tree).until_cast();
-    s.advance(secs(1.5));
+    s.advance(1.5.s());
     assert!(!s.view_of(kez).planted_trees.contains(&tree));
 }
 
@@ -918,13 +913,13 @@ fn falcon_rush_echo_scales_with_bonus_attack_damage() {
     .build();
     s.hero(kez)
         .cast(Ab::SWITCH_DISCIPLINE)
-        .until_cast_within(secs(0.5))
+        .until_cast_within(0.5.s())
         .cast(Ab::FALCON_RUSH)
-        .until_cast_within(secs(0.5));
+        .until_cast_within(0.5.s());
     let log = s.measure(kez, |s| {
         let m = s.checkpoint();
         s.hero(kez).attack(sky);
-        s.wait_until(secs(1.2), "Falcon Rush echo hit", |srv| {
+        s.wait_until(1.2.s(), "Falcon Rush echo hit", |srv| {
             srv.events_for(kez)
                 .since(m)
                 .damaged(sky)
@@ -965,12 +960,12 @@ fn kez_shodo_sai_passive_crits_without_applying_stun_mark() {
     ])
     .build();
     s.hero(kez).cast(Ab::SWITCH_DISCIPLINE).until_cast();
-    s.advance(ms(100));
+    s.advance(100.ms());
 
     let mark = s.checkpoint();
     s.hero(kez).attack(axe);
     assert!(
-        !s.wait_until_opt(secs(8.0), |s| {
+        !s.wait_until_opt(8.s(), |s| {
             s.view(axe).has_effect(Ef::SHODO_SAI_MARK) || s.view(axe).is_stunned()
         }),
         "Shodo Sai passive must never apply SHODO_SAI_MARK or stun"
@@ -991,13 +986,13 @@ fn kez_shodo_sai_shard_adds_bonus_stun_to_mark_trigger_not_parry() {
     .build();
     s.hero(kez).hold().cast(Ab::SWITCH_DISCIPLINE).until_cast();
     s.hero(axe).hold();
-    s.advance(ms(100));
+    s.advance(100.ms());
     let axe_pos = s.view(axe).pos;
     s.hero(kez)
         .face_toward(axe_pos)
         .cast_on(Ab::SHODO_SAI, axe_pos)
         .until_effect(kez, Ef::SHODO_SAI_PARRY);
-    s.hold_and_disarm_all(&[kez], secs(0.8));
+    s.hold_and_disarm_all(&[kez], 0.8.s());
 
     s.hero(axe).attack(kez);
     s.wait_effect(axe, Ef::SHODO_SAI_MARK);
@@ -1006,8 +1001,8 @@ fn kez_shodo_sai_shard_adds_bonus_stun_to_mark_trigger_not_parry() {
     s.wait_status_end(axe, StatusFlags::STUNNED);
     assert_duration_approx(
         s.game_time() - parry_start,
-        secs(0.4),
-        ms(100),
+        0.4.s(),
+        100.ms(),
         "Shard must not extend Parry counter-stun past 0.4s",
     );
 
@@ -1019,8 +1014,8 @@ fn kez_shodo_sai_shard_adds_bonus_stun_to_mark_trigger_not_parry() {
     s.wait_status_end(axe, StatusFlags::STUNNED);
     assert_duration_approx(
         s.game_time() - mark_start,
-        secs(1.0),
-        ms(100),
+        1.s(),
+        100.ms(),
         "Shard Shodo Sai mark trigger stun must be 1.0s (0.8s + 0.2s)",
     );
 }
@@ -1038,7 +1033,7 @@ fn kez_switch_discipline_katana_swap_grants_pct_bonus_consumed_on_first_hit() {
     .master_key([3; 32])
     .build();
     s.hero(kez).hold().cast(Ab::SWITCH_DISCIPLINE).until_cast();
-    s.advance(ms(100));
+    s.advance(100.ms());
     s.hero(kez)
         .refresh_hero(true, false)
         .cast(Ab::SWITCH_DISCIPLINE)
@@ -1049,7 +1044,7 @@ fn kez_switch_discipline_katana_swap_grants_pct_bonus_consumed_on_first_hit() {
         .measure(kez, |s| {
             s.hero(kez).attack(axe).until_hit();
             s.hero(kez).hold();
-            s.advance(ms(50));
+            s.advance(50.ms());
         })
         .damaged(axe)
         .by_attack()
@@ -1086,7 +1081,7 @@ fn kez_echo_slash_deals_equal_damage_on_opening_and_echo_strikes() {
                 .face_toward(axe)
                 .cast(Ab::ECHO_SLASH)
                 .until_cast();
-            s.advance(secs(2.0));
+            s.advance(2.s());
         })
         .damaged(axe)
         .by_ability(Ab::ECHO_SLASH)
@@ -1119,7 +1114,7 @@ fn kez_grappling_claw_tree_lands_at_tree_position() {
         .hold()
         .cast_on(Ab::GRAPPLING_CLAW, tree)
         .until_cast();
-    s.advance(secs(1.5));
+    s.advance(1.5.s());
     assert!(s.view(kez).pos.distance_squared(tree) <= Fixed::from_int(10).squared_raw());
     assert!(s.view_of(kez).felled_trees.contains(&(tree_idx as u32)));
 }
@@ -1136,11 +1131,11 @@ fn kez_kazurai_katana_active_blocked_by_disarm() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     let hp_before = s.observe(axe).hp;
     let mana_before = s.observe(kez).mana.value();
     s.hero(kez).cast_on(Ab::KAZURAI_KATANA, axe);
-    s.advance(secs(0.5));
+    s.advance(0.5.s());
 
     (hp_before - s.observe(axe).hp).assert_eq(0);
     s.observe(kez).mana.assert_eq(mana_before);
@@ -1158,10 +1153,10 @@ fn kez_grappling_claw_disarmed_pulls_and_slows_without_landing_attack() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     let hp_before = s.observe(axe).hp;
     s.hero(kez).cast_on(Ab::GRAPPLING_CLAW, axe);
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
 
     // Disarmed Kez still pulls in and applies Grappling Claw slow, but skips the landing attack.
     s.observe(axe).move_speed.assert_eq(Fixed::from_int(100));
@@ -1177,9 +1172,9 @@ fn kez_raptor_dance_sets_silenced_muted_disarmed_not_debuff_immune() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(kez).cast(Ab::RAPTOR_DANCE);
-    s.advance(secs(1.2));
+    s.advance(1.2.s());
 
     s.observe(kez).debuff_immune.assert_false();
     s.observe(kez).silenced.assert_true();

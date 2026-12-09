@@ -11,7 +11,7 @@ fn me() -> Seat {
 #[test]
 fn witch_doctor_base_stats_l10_hp_and_grisgris_lifecycle() {
     let (mut s, [wd, foe]) = TestServer::arena([me(), pudge_at(400)])
-        .fixed_respawn(secs(2.0))
+        .fixed_respawn(2.s())
         .facing_each_other()
         .build();
     assert_eq!(s.view(wd).neutral.map(|n| n.artifact), Some(Item::GRISGRIS));
@@ -42,7 +42,7 @@ fn witch_doctor_base_stats_l10_hp_and_grisgris_lifecycle() {
 
     // +1 gold every 3s (9s -> +3 gold) and captures 100% of unreliable death gold loss.
     let start_stacks = s.view(wd).effect_stacks(Ef::GRISGRIS_COUNTER).unwrap_or(0);
-    s.advance(secs(9.0));
+    s.advance(9.s());
     assert_eq!(
         s.view(wd).effect_stacks(Ef::GRISGRIS_COUNTER).unwrap_or(0),
         start_stacks + 3
@@ -56,7 +56,7 @@ fn witch_doctor_base_stats_l10_hp_and_grisgris_lifecycle() {
     let lost = (gold0 - s.player(wd).gold()).max(0) as u32;
     assert!(lost > 0);
 
-    s.wait_for_respawn(wd, secs(3.0));
+    s.wait_for_respawn(wd, 3.s());
     let stored = s.view(wd).effect_stacks(Ef::GRISGRIS_COUNTER).unwrap_or(0);
     assert!(stored >= stacks0 + lost);
 
@@ -76,7 +76,7 @@ fn paralyzing_cask_bounces_escalate_across_two_targets() {
     ]);
     let log = s.measure(wd, |s| {
         s.hero(wd).cast_on(Ab::PARALYZING_CASK, foe1).until_cast();
-        s.advance(secs(2.5));
+        s.advance(2.5.s());
     });
     let dmg1 = log.damaged(foe1).by(Ab::PARALYZING_CASK).total();
     let dmg2 = log.damaged(foe2).by(Ab::PARALYZING_CASK).total();
@@ -103,7 +103,7 @@ fn paralyzing_cask_non_disjointable_lone_hit_and_l15_cd() {
             s.hero(foe)
                 .use_item_on(Item::BLINK_DAGGER, away)
                 .until_cast();
-            s.wait_for_no_projectiles(wd, secs(2.5));
+            s.wait_for_no_projectiles(wd, 2.5.s());
         })
         .damaged(foe)
         .by(Ab::PARALYZING_CASK)
@@ -126,7 +126,7 @@ fn paralyzing_cask_l25_extra_bounces_deal_over_900() {
     .build();
     let log = s.measure(wd, |s| {
         s.hero(wd).cast_on(Ab::PARALYZING_CASK, f1).until_cast();
-        s.advance(secs(4.5));
+        s.advance(4.5.s());
     });
     let total = log.damaged(f1).by(Ab::PARALYZING_CASK).total()
         + log.damaged(f2).by(Ab::PARALYZING_CASK).total();
@@ -149,7 +149,7 @@ fn voodoo_restoration_heals_talents_linger_channel_and_soul_ring() {
             assert!(s.view(wd).ability(Ab::VOODOO_RESTORATION).on);
             assert!((mp0 - s.view(wd).mana) >= 24);
             ally_hp0 = s.view(ally).hp;
-            s.advance(secs(1.0));
+            s.advance(1.s());
         })
         .heals()
         .on(ally)
@@ -167,7 +167,7 @@ fn voodoo_restoration_heals_talents_linger_channel_and_soul_ring() {
     s.hero(wd).cast(Ab::VOODOO_RESTORATION).until_cast();
     assert!(s.view(wd).is_channeling());
     s.expect_effect(ally, Ef::VOODOO_RESTORATION_HEAL);
-    s.wait_for_effect_end(ally, Ef::VOODOO_RESTORATION_HEAL, secs(0.8));
+    s.wait_for_effect_end(ally, Ef::VOODOO_RESTORATION_HEAL, 0.8.s());
     assert!(!s.view(wd).ability(Ab::VOODOO_RESTORATION).on);
 
     // L10L -25% mana upkeep lowers drain; auto-toggles OFF on 0 mana.
@@ -178,10 +178,10 @@ fn voodoo_restoration_heals_talents_linger_channel_and_soul_ring() {
         .cast(Ab::VOODOO_RESTORATION)
         .until_cast();
     let mp_pre = s.view(wd).mana;
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert!((mp_pre - s.view(wd).mana) < 15);
     s.hero(wd).set_pools(100, 0);
-    s.wait_until(secs(1.5), "Voodoo auto-toggles off on 0 mana", |s| {
+    s.wait_until(1.5.s(), "Voodoo auto-toggles off on 0 mana", |s| {
         !s.view(wd).ability(Ab::VOODOO_RESTORATION).on
     });
 
@@ -193,7 +193,7 @@ fn voodoo_restoration_heals_talents_linger_channel_and_soul_ring() {
         .until_cast();
     let mp_after_sr = s.view(wd).mana;
     s.hero(wd).cast(Ab::VOODOO_RESTORATION).until_cast();
-    s.advance(secs(3.0));
+    s.advance(3.s());
     assert!(s.view(wd).mana < mp_after_sr);
 }
 
@@ -207,14 +207,14 @@ fn voodoo_restoration_cannot_heal_through_ice_blast() {
     );
     let pos = s.view(wd).pos;
     s.hero(aa).cast_on(Ab::ICE_BLAST, pos).until_cast();
-    s.advance(secs(0.3));
+    s.advance(0.3.s());
     s.hero(aa)
         .cast(Ab::ICE_BLAST_RELEASE)
         .until_effect(wd, Ef::ICE_BLAST);
     s.hero(wd).set_pools(45, 100);
     let hp_frozen = s.view(wd).hp;
     s.hero(wd).cast(Ab::VOODOO_RESTORATION).until_cast();
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert!(s.view(wd).hp <= hp_frozen);
 }
 
@@ -239,7 +239,7 @@ fn voodoo_restoration_edda_rank5_upkeep_drains_extra_mana() {
             .cast(Ab::VOODOO_RESTORATION)
             .until_cast();
         let before = s.view(wd).mana;
-        s.advance(secs(10.0));
+        s.advance(10.s());
         before - s.view(wd).mana
     };
     let diff = drained(Ab::VOODOO_RESTORATION) - drained(Ab::MALEDICT);
@@ -290,14 +290,14 @@ fn maledict_dot_tick_schedule_lost_hp_bursts_undispellable_and_talents() {
     // Drop foe HP by 300 before first 4s burst -> heavy burst + L20 projectile damages foe2.
     s.hero(wd).damage_on(foe, 300, Dk::Pure);
     let burst_log = s.measure(wd, |s| {
-        s.advance(secs(4.5));
+        s.advance(4.5.s());
     });
     assert!(burst_log.damaged(foe).by(Ab::MALEDICT).total() > 130);
     assert!(burst_log.damaged(foe2).by(Ab::MALEDICT).total() > 0);
     s.expect_no_effect(foe2, Ef::MALEDICT);
 
     // L15R +4s talent keeps Maledict active past 12s (total 16s).
-    s.advance(secs(8.0));
+    s.advance(8.s());
     s.expect_effect(foe, Ef::MALEDICT);
 
     // Exact DoT tick counts: 25 ticks in 12s base, 33 ticks in 16s with L15R.
@@ -324,7 +324,7 @@ fn maledict_dot_tick_schedule_lost_hp_bursts_undispellable_and_talents() {
                 s.hero(wdt).cast_on(Ab::MALEDICT, p).until_cast();
                 for _ in 0..dur_secs {
                     s.hero(foet).refresh_hero(false, true);
-                    s.advance(secs(1.0));
+                    s.advance(1.s());
                 }
             })
             .damaged(foet)
@@ -359,12 +359,12 @@ fn death_ward_pure_bkb_true_strike_scepter_bounce_no_lifesteal_kill_credit_and_s
         s.hero(wd)
             .cast_on(Ab::DEATH_WARD, arena_east(150))
             .until_cast();
-        s.advance(secs(2.0));
+        s.advance(2.s());
     });
     assert!(log.damaged(foe1).total() > 300);
     assert!(log.damaged(foe2).total() > 200);
     log.heals().on(wd).assert_none();
-    assert_eq!(s.view(wd).item_cooldown("item_tranquil_boots"), secs(0.0));
+    assert_eq!(s.view(wd).item_cooldown("item_tranquil_boots"), 0.s());
     if !s.is_alive(foe1) {
         assert!(s.player(wd).kills >= 1 && s.player(wd).gold() > gold0);
     }
@@ -372,7 +372,7 @@ fn death_ward_pure_bkb_true_strike_scepter_bounce_no_lifesteal_kill_credit_and_s
     // Interrupting channel stops Death Ward immediately.
     s.hero(wd).stop();
     assert_no_dmg(&mut s, wd, foe2, |s| {
-        s.advance(secs(1.0));
+        s.advance(1.s());
     });
 
     // Voodoo Switcheroo requires Shard AND learned Death Ward (level >= 1), turns invuln, fires.
@@ -387,7 +387,7 @@ fn death_ward_pure_bkb_true_strike_scepter_bounce_no_lifesteal_kill_credit_and_s
     assert_eq!(sw.view(wdw).ability_level(Ab::DEATH_WARD), Some(0));
     assert_no_dmg(&mut sw, foew, foew, |s| {
         let _ = s.hero(wdw).try_cast(Ab::VOODOO_SWITCHEROO);
-        s.advance(secs(2.5));
+        s.advance(2.5.s());
     });
     sw.expect_no_effect(wdw, Ef::VOODOO_SWITCHEROO);
 
@@ -400,7 +400,7 @@ fn death_ward_pure_bkb_true_strike_scepter_bounce_no_lifesteal_kill_credit_and_s
             s.hero(wdw).cast(Ab::VOODOO_SWITCHEROO).until_cast();
             s.expect_effect(wdw, Ef::VOODOO_SWITCHEROO);
             assert!(s.view(wdw).is_invulnerable());
-            s.wait_for_effect_end(wdw, Ef::VOODOO_SWITCHEROO, secs(3.5));
+            s.wait_for_effect_end(wdw, Ef::VOODOO_SWITCHEROO, 3.5.s());
         })
         .damaged(foew)
         .total();
@@ -426,7 +426,7 @@ fn witch_doctor_l20_maledict_spread_talent_hits_nearby_enemy() {
     s.expect_no_effect(sven, Ef::MALEDICT);
     s.hero(axe).damage(190, Dk::Pure);
     let log = s.measure(wd, |s| {
-        s.advance(secs(4.8));
+        s.advance(4.8.s());
     });
     log.damaged(axe).by(Ab::MALEDICT).assert_any();
     log.damaged(sven).by(Ab::MALEDICT).assert_any();
@@ -443,7 +443,7 @@ fn death_ward_can_be_ordered_to_attack_a_specific_enemy_hero() {
     let before: Vec<_> = s.view_of(wd).units().map(|u| u.id).collect();
     s.measure(wd, |s| {
         s.hero(wd).cast_on(Ab::DEATH_WARD, ARENA_WEST);
-        s.advance(secs(1.0));
+        s.advance(1.s());
     })
     .damaged(axe)
     .by(Ab::DEATH_WARD)
@@ -451,7 +451,7 @@ fn death_ward_can_be_ordered_to_attack_a_specific_enemy_hero() {
     let ward = s.require_unit(wd, |u| u.team == Team::Radiant && !before.contains(&u.id));
     s.measure(wd, |s| {
         s.unit(ward).attack(sven);
-        s.advance(secs(1.4));
+        s.advance(1.4.s());
     })
     .damaged(sven)
     .by(Ab::DEATH_WARD)
@@ -461,8 +461,8 @@ fn death_ward_can_be_ordered_to_attack_a_specific_enemy_hero() {
 #[test]
 fn death_ward_scepter_bounces_from_a_hero_to_enemy_lane_creeps() {
     let (mut s, [wd, axe]) = arena_of([me().level(19).max_abilities().scepter(), axe_at(250)]);
-    s.hero(wd).root_self(secs(10.0)).disarm_self(secs(10.0));
-    s.hero(axe).root_self(secs(10.0)).disarm_self(secs(10.0));
+    s.hero(wd).root_self(10.s()).disarm_self(10.s());
+    s.hero(axe).root_self(10.s()).disarm_self(10.s());
     let spawn = arena_east(370);
     s.create_creeps(wd, true, spawn);
     let creeps: Vec<EntityId> = s
@@ -478,7 +478,7 @@ fn death_ward_scepter_bounces_from_a_hero_to_enemy_lane_creeps() {
     assert!(!creeps.is_empty());
     let log = s.measure(wd, |s| {
         s.hero(wd).cast_on(Ab::DEATH_WARD, ARENA_WEST).until_cast();
-        s.advance(secs(1.4));
+        s.advance(1.4.s());
     });
     log.damaged(axe).by(Ab::DEATH_WARD).positive().assert_any();
     assert!(
@@ -508,7 +508,7 @@ fn witch_doctor_scepter_death_ward_bounces_prioritize_heroes_over_creeps() {
     assert!(!creeps.is_empty());
     for cid in creeps {
         let c = s.unit_handle(wd, cid);
-        s.hero(wd).control(c, ControlKind::Stun, secs(10.0));
+        s.hero(wd).control(c, ControlKind::Stun, 10.s());
     }
 
     let axe_id = s.entity_of(wd, axe).unwrap();
@@ -534,7 +534,7 @@ fn witch_doctor_scepter_death_ward_bounces_prioritize_heroes_over_creeps() {
                 _ => None,
             })
     };
-    s.wait_until(secs(2.0), "Death Ward bounces off Axe", |s| {
+    s.wait_until(2.s(), "Death Ward bounces off Axe", |s| {
         first_bounce_target(s).is_some()
     });
     assert_eq!(first_bounce_target(&s), Some(lich_id));
@@ -564,7 +564,7 @@ fn witch_doctor_maledict_spread_talent_is_disjointable() {
 
     s.hero(wd).damage_on(axe, 400, Dk::Pure);
     let lich_id = s.view(lich).id;
-    s.wait_until(secs(5.0), "Maledict spread projectile launches", |s| {
+    s.wait_until(5.s(), "Maledict spread projectile launches", |s| {
         s.view_of(lich).projectiles.iter().any(|p| {
             p.target == Some(lich_id) && p.inflictor == Some(Inflictor::Ability(Ab::MALEDICT))
         })
@@ -581,7 +581,7 @@ fn witch_doctor_maledict_spread_talent_is_disjointable() {
     s.hero(lich)
         .use_item_on("item_blink", blink_dest)
         .until_cast();
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert!(disjointable && s.view(lich).hp >= lich_hp0);
 }
 
@@ -610,7 +610,7 @@ fn witch_doctor_maledict_ignores_status_resistance() {
         .effect_duration(Ef::MALEDICT)
         .or_else(|| s.view(axe).effect_remaining(Ef::MALEDICT))
         .expect("timed Maledict");
-    assert!(total >= secs(11.8), "total={total:?}");
+    assert!(total >= 11.8.s(), "total={total:?}");
 }
 
 #[test]
@@ -628,11 +628,11 @@ fn witch_doctor_death_ward_initial_shot_cadence() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     let hp_before = s.observe(cm).hp;
     s.hero(wd).cast_on(Ab::DEATH_WARD, arena_east(175));
     // 0.35s cast point + 0.22s initial interval + 0.175s projectile flight -> first hit at ~0.73s;
     // by 1.5s, exactly 4 shots of 60 Pure damage = 240 damage minus regen (~237 HP lost).
-    s.advance(secs(1.5));
+    s.advance(1.5.s());
     (hp_before - s.observe(cm).hp).assert_eq(237);
 }

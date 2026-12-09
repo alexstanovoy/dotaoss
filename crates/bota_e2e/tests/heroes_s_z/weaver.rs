@@ -25,28 +25,28 @@ fn weaver_l1_stats_and_innate_threads_of_fate() {
 
     let base = s.view(w).attack_damage_min;
     s.hero(foe).at(arena_east(900));
-    s.advance(secs(1.5));
+    s.advance(1.5.s());
     s.expect_no_effect(foe, Ef::THREADS_OF_FATE_ESTABLISHED);
 
     // Damaging foe via hero attack starts setup; moving foe beyond 700u cancels it.
     s.hero(foe).at(arena_east(400));
     s.hero(w).attack(foe).until_hit().stop();
-    s.advance(secs(0.65));
+    s.advance(0.65.s());
     s.hero(foe).at(arena_east(900));
-    s.advance(secs(0.7));
+    s.advance(0.7.s());
     s.expect_no_effect(foe, Ef::THREADS_OF_FATE_ESTABLISHED);
 
     // Keeping foe within 700u establishes Threads of Fate (+10% damage + periodic slow).
     s.hero(foe).set_pools(100, 100).at(arena_east(400));
     s.hero(w).attack(foe).until_hit();
-    s.disarm_all(&[w], secs(60.0));
+    s.disarm_all(&[w], 60.s());
     s.wait_effect(foe, Ef::THREADS_OF_FATE_ESTABLISHED);
     s.expect_effect(foe, Ef::SHUKUCHI_SLOW);
     assert_eq!(s.view(w).attack_damage_min, base + base * 10 / 100);
 
     // Periodic slow re-triggers after 6s cycle.
-    s.wait_for_effect_end(foe, Ef::SHUKUCHI_SLOW, secs(4.0));
-    s.wait_for_effect(foe, Ef::SHUKUCHI_SLOW, secs(7.5));
+    s.wait_for_effect_end(foe, Ef::SHUKUCHI_SLOW, 4.s());
+    s.wait_for_effect(foe, Ef::SHUKUCHI_SLOW, 7.5.s());
     s.expect_effect(foe, Ef::THREADS_OF_FATE_ESTABLISHED);
 
     // L10 Left talent (slot 0: +5% Threads damage -> +15%), disabled by Break.
@@ -54,7 +54,7 @@ fn weaver_l1_stats_and_innate_threads_of_fate() {
     let without_talent = s.view(w).attack_damage_min;
     s.hero(w).talent(TalentSlot(0));
     let with_talent = s.view(w).attack_damage_min;
-    s.break_passives(w, secs(2.0));
+    s.break_passives(w, 2.s());
     let broken_base = s.view(w).attack_damage_min;
     assert_eq!(without_talent, broken_base + broken_base * 10 / 100);
     assert_eq!(with_talent, broken_base + broken_base * 15 / 100);
@@ -70,7 +70,7 @@ fn the_swarm_latches_beetle_reduces_armor_physical_dot_spell_amp_and_destroy() {
             s.hero(w)
                 .cast_on(Ab::THE_SWARM, foe_pos)
                 .until_effect(foe, Ef::WEAVER_SWARM_DEBUFF);
-            s.advance(secs(1.2));
+            s.advance(1.2.s());
         })
         .damaged(foe)
         .by(Ab::THE_SWARM)
@@ -82,7 +82,7 @@ fn the_swarm_latches_beetle_reduces_armor_physical_dot_spell_amp_and_destroy() {
     assert_eq!(beetles.len(), 1);
     assert_eq!(s.unit_view(beetles[0]).hp, 5 * QUARTERS_A_PIP);
     s.hero(foe).destroy(beetles[0]);
-    s.wait_for_effect_end(foe, Ef::WEAVER_SWARM_DEBUFF, secs(0.5));
+    s.wait_for_effect_end(foe, Ef::WEAVER_SWARM_DEBUFF, 0.5.s());
 
     // Kaya spell amplification increases The Swarm and Shukuchi damage.
     let (mut sk, [wk, foek]) = duel(
@@ -94,7 +94,7 @@ fn the_swarm_latches_beetle_reduces_armor_physical_dot_spell_amp_and_destroy() {
     let shuk_hits = sk
         .measure(wk, |s| {
             s.hero(wk).cast(Ab::SHUKUCHI).until_cast();
-            s.advance(secs(0.6));
+            s.advance(0.6.s());
         })
         .damaged(foek)
         .by(Ab::SHUKUCHI)
@@ -140,9 +140,7 @@ fn shukuchi_unslowable_haste_invis_contact_once_shard_mark_and_geminate() {
             // L10R (+50 Shukuchi MS) raises min MS to 600.
             s.hero(w).talent(TalentSlot(1));
             assert_eq!(s.view(w).move_speed, Fixed::from_int(600));
-            s.wait_until(secs(0.6), "Shukuchi invisible", |s| {
-                s.view(w).is_invisible()
-            });
+            s.wait_until(0.6.s(), "Shukuchi invisible", |s| s.view(w).is_invisible());
         })
         .damaged(foe)
         .by(Ab::SHUKUCHI)
@@ -151,7 +149,7 @@ fn shukuchi_unslowable_haste_invis_contact_once_shard_mark_and_geminate() {
     s.expect_effect(foe, Ef::SHUKUCHI_GEMINATE_MARK);
 
     assert_no_ab_dmg(&mut s, w, foe, Ab::SHUKUCHI, |s| {
-        s.advance(secs(0.5));
+        s.advance(0.5.s());
     });
 
     // Exiting Shukuchi via attack triggers Shard mark strike on nearby creep; Geminate autocast fires bonus attack.
@@ -170,13 +168,13 @@ fn shukuchi_unslowable_haste_invis_contact_once_shard_mark_and_geminate() {
         s2.hero(w2).toggle_auto(Ab::GEMINATE_ATTACK);
     }
     s2.hero(w2).cast(Ab::SHUKUCHI).until_cast();
-    s2.wait_until(secs(0.6), "Shukuchi invis + mark", |s| {
+    s2.wait_until(0.6.s(), "Shukuchi invis + mark", |s| {
         s.view(w2).is_invisible() && s.unit_view(creep).has_effect(Ef::SHUKUCHI_GEMINATE_MARK)
     });
     let exit_dmg = s2
         .measure(w2, |s| {
             s.hero(w2).attack(foe2).until_hit().stop();
-            s.wait_for_no_projectiles(w2, secs(1.5));
+            s.wait_for_no_projectiles(w2, 1.5.s());
         })
         .damaged(creep)
         .total();
@@ -193,7 +191,7 @@ fn shukuchi_unslowable_haste_invis_contact_once_shard_mark_and_geminate() {
     s2.hero(w2).toggle_auto(Ab::GEMINATE_ATTACK);
     let gem_log = s2.measure(w2, |s| {
         s.hero(w2).attack(foe2).until_hit().stop();
-        s.advance(secs(1.0));
+        s.advance(1.s());
     });
     assert!(gem_log.damaged(foe2).total() > 110);
     assert!(gem_log.damaged(host).total() > 40);
@@ -210,12 +208,12 @@ fn time_lapse_rewinds_pos_hp_mana_dispels_and_scepter_targets_ally() {
 
     let (start_pos, start_hp) = (s.view(w).pos, s.view(w).hp);
     s.hero(w).set_pools(100, 60);
-    s.advance(secs(1.2));
+    s.advance(1.2.s());
     let start_mana = s.view(w).mana;
 
     // Move away, wound self, apply slow, wait ~4.2s so t-5s lands inside start plateau.
     s.hero(w).at(east(start_pos, 800)).set_pools(30, 100);
-    s.advance(secs(4.2));
+    s.advance(4.2.s());
     s.hero(foe)
         .use_item_on("item_diffusal_blade", w)
         .until_effect(w, Ef::DIFFUSAL_BLADE_SLOW);
@@ -230,7 +228,7 @@ fn time_lapse_rewinds_pos_hp_mana_dispels_and_scepter_targets_ally() {
     // Scepter Ally Time Lapse restores ally's 5s-ago HP.
     s.hero(w).scepter().refresh_hero(true, true);
     let ally_hp0 = s.view(ally).hp;
-    s.advance(secs(5.0));
+    s.advance(5.s());
     s.hero(ally).set_pools(20, 100);
     s.hero(w).cast_on(Ab::TIME_LAPSE_ALLY, ally).until_cast();
     assert!((s.view(ally).hp - ally_hp0).abs() < 10);
@@ -249,15 +247,15 @@ fn time_lapse_rewinds_to_living_history_after_buyback_and_aegis() {
         let before_pos = s.view(w).pos;
         s.hero(w).set_pools(50, 100);
         let sampled_hp = s.view(w).hp;
-        s.advance(secs(5.1));
+        s.advance(5.1.s());
         s.hero(w).at(east(before_pos, 450));
         s.deal_damage(foe, w, 10_000, Dk::Pure);
         s.wait_death(w);
         if aegis {
-            s.wait_for_respawn(w, secs(6.0));
+            s.wait_for_respawn(w, 6.s());
         } else {
             s.hero(w).buyback();
-            s.wait_for_respawn(w, secs(1.0));
+            s.wait_for_respawn(w, 1.s());
         }
         assert_ne!(s.view(w).pos, before_pos);
         s.hero(w).cast(Ab::TIME_LAPSE).until_cast();
@@ -281,14 +279,14 @@ fn time_lapse_rewinds_hp_both_directions_under_ice_blast() {
         );
         let w_pos = s.view(w).pos;
         s.hero(aa).cast_on(Ab::ICE_BLAST, w_pos).until_cast();
-        s.advance(secs(0.3));
+        s.advance(0.3.s());
         s.hero(aa)
             .cast(Ab::ICE_BLAST_RELEASE)
             .until_effect(w, Ef::ICE_BLAST);
 
         let before = s.view(w).pos;
         s.hero(w).set_pools(sampled_pct, 100);
-        s.advance(secs(5.1));
+        s.advance(5.1.s());
         s.hero(w).at(east(before, 450)).set_pools(current_pct, 100);
         let current_hp = s.view(w).hp;
         s.hero(w).cast(Ab::TIME_LAPSE).until_cast();
@@ -316,7 +314,7 @@ fn threads_of_fate_lingers_when_an_enemy_dies_during_setup() {
     let base = s.view(weaver).attack_damage;
     let mark = s.checkpoint();
     s.hero(weaver).cast(Ab::SHUKUCHI);
-    s.wait_until(secs(0.5), "Shukuchi damages Axe", |s| {
+    s.wait_until(0.5.s(), "Shukuchi damages Axe", |s| {
         s.events_for(weaver)
             .since(mark)
             .damaged(axe)

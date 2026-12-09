@@ -6,7 +6,7 @@ use bota_proto::{
     AbilityId as Ab, ControlKind, DamageKind, EffectId as Ef, EventKind, Fixed, HeroId, ItemId,
     RejectReason, StatusFlags, TalentSlot, Vec2, WorldView,
 };
-use bota_testkit::{ARENA_EAST, ARENA_WEST, Seat, TestServer, arena_east, ms, secs};
+use bota_testkit::{ARENA_EAST, ARENA_WEST, DurationExt, Seat, TestServer, arena_east};
 
 use super::{HOME, arena, fx, home_at, home_dx, passive_arena, pt};
 
@@ -27,7 +27,7 @@ fn riki_base_stats_innate_backstab_angle_potency_illusion_break_and_talent() {
             .level(15)
             .disarmed(),
     ]);
-    s.hero(foe).face_toward(home_dx(320)).root_self(secs(30.0));
+    s.hero(foe).face_toward(home_dx(320)).root_self(30.s());
 
     let single_hit = |s: &mut TestServer, pos: Vec2| -> (i32, i32) {
         s.hero(foe).set_pools(100, 100);
@@ -37,7 +37,7 @@ fn riki_base_stats_innate_backstab_angle_potency_illusion_break_and_talent() {
             .measure(foe, |s| {
                 let m = s.checkpoint();
                 let _ = s.hero(riki).attack(foe);
-                s.wait_until(secs(2.0), "Riki lands one attack", |s| {
+                s.wait_until(2.s(), "Riki lands one attack", |s| {
                     s.events_for(foe).since(m).damaged(foe).any()
                 });
                 s.hero(riki).stop();
@@ -59,7 +59,7 @@ fn riki_base_stats_innate_backstab_angle_potency_illusion_break_and_talent() {
 
     // L20 talent BackstabMultiplier increases Backstab damage.
     s.hero(riki).level(20).talent("special_bonus_unique_riki_5");
-    s.advance(ms(50));
+    s.advance(50.ms());
     let (dmg_tal_front, _) = single_hit(&mut s, home_dx(280));
     let (dmg_tal_behind, _) = single_hit(&mut s, home_dx(120));
     assert!(dmg_tal_behind - dmg_tal_front > dmg_behind - dmg_front);
@@ -77,7 +77,7 @@ fn riki_base_stats_innate_backstab_angle_potency_illusion_break_and_talent() {
         s.measure(foe, |s| {
             let m = s.checkpoint();
             let _ = s.unit(ill).attack(foe);
-            s.wait_until(secs(2.0), "illusion attack", |s| {
+            s.wait_until(2.s(), "illusion attack", |s| {
                 s.events_for(foe).since(m).damaged(foe).any()
             });
             s.unit(ill).stop();
@@ -104,20 +104,20 @@ fn smoke_screen_silences_blinds_shard_armor_ally_block_talents_and_bkb() {
             .learn(Ab::APHOTIC_SHIELD, 1),
     ]);
     for seat in [riki, foe, abaddon] {
-        s.hero(seat).root_self(secs(25.0));
+        s.hero(seat).root_self(25.s());
     }
     let (enemy_pos, base_armor) = (s.view(foe).pos, s.view(foe).armor);
 
     s.hero(riki)
         .cast_on(Ab::SMOKE_SCREEN, enemy_pos)
         .until_cast();
-    s.advance(ms(400));
+    s.advance(400.ms());
     s.expect_status(foe, StatusFlags::SILENCED);
     assert_eq!(s.view(foe).armor, base_armor);
     s.hero(abaddon)
         .cast_on(Ab::APHOTIC_SHIELD, foe)
         .until_cast();
-    s.advance(ms(100));
+    s.advance(100.ms());
     s.expect_status(foe, StatusFlags::SILENCED);
 
     // Shard adds -5 armor reduction AND blocks enemy's ally from targeting them.
@@ -126,7 +126,7 @@ fn smoke_screen_silences_blinds_shard_armor_ally_block_talents_and_bkb() {
         .refresh_hero(true, true)
         .cast_on(Ab::SMOKE_SCREEN, enemy_pos)
         .until_cast();
-    s.advance(ms(400));
+    s.advance(400.ms());
     assert_eq!(s.view(foe).armor, base_armor - fx(5));
     s.hero(enemy_riki)
         .try_cast_on(Ab::BLINK_STRIKE, foe)
@@ -139,17 +139,17 @@ fn smoke_screen_silences_blinds_shard_armor_ally_block_talents_and_bkb() {
         .cast_on(Ab::SMOKE_SCREEN, home_dx(-250))
         .until_cast();
     let cd = s.view(riki).ability_cooldown_remaining(Ab::SMOKE_SCREEN);
-    assert!(cd <= secs(10.1) && cd >= secs(9.5), "cd={cd:?}");
+    assert!(cd <= 10.1.s() && cd >= 9.5.s(), "cd={cd:?}");
 
     // Old cloud expires; BKB blocks Smoke Screen silence.
-    s.advance(secs(7.5));
+    s.advance(7.5.s());
     s.expect_no_status(foe, StatusFlags::SILENCED);
     s.hero(foe).use_item("item_black_king_bar").until_cast();
     s.hero(riki)
         .refresh_hero(true, true)
         .cast_on(Ab::SMOKE_SCREEN, enemy_pos)
         .until_cast();
-    s.advance(ms(400));
+    s.advance(400.ms());
     s.expect_no_status(foe, StatusFlags::SILENCED);
 }
 
@@ -166,10 +166,10 @@ fn blink_strike_root_bkb_ally_cloak_talents_landing_and_item_procs() {
             .level(10)
             .disarmed(),
     ]);
-    s.hero(foe).face_toward(home_dx(620)).root_self(secs(20.0));
+    s.hero(foe).face_toward(home_dx(620)).root_self(20.s());
 
     // Disabled by Root.
-    s.hero(foe).control(riki, ControlKind::Root, secs(1.0));
+    s.hero(foe).control(riki, ControlKind::Root, 1.s());
     s.hero(riki)
         .try_cast_on(Ab::BLINK_STRIKE, foe)
         .expect_rejected(RejectReason::Disabled);
@@ -181,7 +181,7 @@ fn blink_strike_root_bkb_ally_cloak_talents_landing_and_item_procs() {
         (v.pos, v.hp, v.mana, v.armor)
     };
     s.hero(riki).cast_on(Ab::BLINK_STRIKE, foe).until_cast();
-    s.advance(ms(200));
+    s.advance(200.ms());
     assert!(s.view(riki).pos.within(foe_pos - pt(55, 0), fx(15)));
     assert!(s.view(foe).hp < hp0 && s.view(foe).mana < mp0 && s.view(foe).armor < armor0);
     s.expect_effect(foe, Ef::RIKI_BLINKSTRIKE_SLOW);
@@ -191,13 +191,13 @@ fn blink_strike_root_bkb_ally_cloak_talents_landing_and_item_procs() {
     s.hero(foe).use_item("item_black_king_bar").until_cast();
     let bkb_hp0 = s.view(foe).hp;
     s.hero(riki).cast_on(Ab::BLINK_STRIKE, foe).until_cast();
-    s.advance(ms(200));
+    s.advance(200.ms());
     assert!(s.view(foe).hp < bkb_hp0);
 
     // Ally jump deals 0 damage and preserves Cloak and Dagger invisibility.
     s.hero(riki).stop();
     s.hero(foe).at(home_dx(2000));
-    s.wait_until(secs(4.5), "Riki fades into Cloak and Dagger", |s| {
+    s.wait_until(4.5.s(), "Riki fades into Cloak and Dagger", |s| {
         s.view(riki).is_invisible()
     });
     let ally_hp0 = s.view(ally).hp;
@@ -205,7 +205,7 @@ fn blink_strike_root_bkb_ally_cloak_talents_landing_and_item_procs() {
         .refresh_hero(true, true)
         .cast_on(Ab::BLINK_STRIKE, ally)
         .until_cast();
-    s.advance(ms(200));
+    s.advance(200.ms());
     assert_eq!(s.view(ally).hp, ally_hp0);
     assert!(s.view(riki).is_invisible());
 
@@ -216,11 +216,11 @@ fn blink_strike_root_bkb_ally_cloak_talents_landing_and_item_procs() {
         .talent("special_bonus_unique_riki_9")
         .refresh_hero(true, true);
     s.hero(ally).at(home_dx(1350)).stop();
-    s.advance(ms(50));
+    s.advance(50.ms());
     s.hero(riki).cast_on(Ab::BLINK_STRIKE, ally).until_cast();
     assert!(s.view(riki).pos.within(home_dx(1350), fx(120)));
     let cd = s.view(riki).ability_cooldown_remaining(Ab::BLINK_STRIKE);
-    assert!(cd <= secs(3.1) && cd >= secs(2.5), "cd={cd:?}");
+    assert!(cd <= 3.1.s() && cd >= 2.5.s(), "cd={cd:?}");
 }
 
 #[test]
@@ -252,15 +252,15 @@ fn tricks_of_the_trade_phase_smoke_scepter_pocket_and_on_hit_procs() {
     s.hero(riki)
         .cast_on(Ab::TRICKS_OF_THE_TRADE, foe_pos)
         .until_cast();
-    s.wait_until(secs(0.6), "Riki phased out during Tricks", |s| {
+    s.wait_until(0.6.s(), "Riki phased out during Tricks", |s| {
         s.view(riki).has_status(StatusFlags::INVULNERABLE) && s.view(riki).is_invisible()
     });
     // Casting Smoke Screen during Tricks does NOT cancel Tricks.
     s.hero(riki).cast_on(Ab::SMOKE_SCREEN, foe_pos).until_cast();
-    s.advance(ms(150));
+    s.advance(150.ms());
     s.expect_status(riki, StatusFlags::INVULNERABLE);
     s.expect_status(foe, StatusFlags::SILENCED);
-    s.wait_for_channel_end(riki, secs(2.5));
+    s.wait_for_channel_end(riki, 2.5.s());
     assert!(s.view(foe).hp < foe_hp0 - 300);
     assert!(s.view(foe).mana < foe_mp0 && s.view(foe).armor < foe_arm0);
     assert!(s.view(riki).hp > riki_hp0 + 100);
@@ -273,10 +273,10 @@ fn tricks_of_the_trade_phase_smoke_scepter_pocket_and_on_hit_procs() {
             .refresh_hero(true, true)
             .cast_on(Ab::TRICKS_OF_THE_TRADE, foe_pos)
             .until_cast();
-        if s.wait_until_opt(secs(2.2), |s| s.view(foe).is_stunned()) {
+        if s.wait_until_opt(2.2.s(), |s| s.view(foe).is_stunned()) {
             saw_bash = true;
         }
-        s.wait_for_channel_end(riki, secs(2.5));
+        s.wait_for_channel_end(riki, 2.5.s());
     }
     assert!(
         s.events_for(foe)
@@ -294,7 +294,7 @@ fn tricks_of_the_trade_phase_smoke_scepter_pocket_and_on_hit_procs() {
         .scepter()
         .refresh_hero(true, true);
     s.hero(ally).at(home_dx(850)).stop();
-    s.advance(ms(50));
+    s.advance(50.ms());
     s.hero(riki)
         .cast_on(Ab::TRICKS_OF_THE_TRADE, ally)
         .until_cast();
@@ -302,12 +302,12 @@ fn tricks_of_the_trade_phase_smoke_scepter_pocket_and_on_hit_procs() {
     assert_eq!(s.view(ally).move_speed, Fixed::from_ratio(37_375, 100));
     let moved = s.view(ally).pos + pt(150, 0);
     s.hero(ally).at(moved).stop();
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert_eq!(s.view(riki).pos, s.view(ally).pos);
     assert!(
         s.view(riki)
             .ability_cooldown_remaining(Ab::TRICKS_OF_THE_TRADE)
-            <= secs(8.1)
+            <= 8.1.s()
     );
 }
 
@@ -329,38 +329,38 @@ fn cloak_and_dagger_fade_talent_ms_break_and_kill_bonus_xp() {
     let base_ms = s.view(riki).move_speed;
 
     // Initial fade, break invis via attack, verify R3 exact 2.0s fade delay.
-    s.wait_until(secs(4.5), "initial Cloak fade", |s| {
+    s.wait_until(4.5.s(), "initial Cloak fade", |s| {
         s.view(riki).is_invisible()
     });
-    s.hero(foe).at(home_dx(120)).disarm_self(secs(10.0));
+    s.hero(foe).at(home_dx(120)).disarm_self(10.s());
     let _ = s.hero(riki).attack(foe);
-    s.wait_until(secs(1.5), "attack breaks invis", |s| {
+    s.wait_until(1.5.s(), "attack breaks invis", |s| {
         !s.view(riki).is_invisible()
     });
     s.hero(riki).stop();
     s.hero(foe).at(home_dx(900)).stop();
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert!(!s.view(riki).is_invisible());
-    s.wait_until(secs(1.5), "invisible after R3 2.0s fade", |s| {
+    s.wait_until(1.5.s(), "invisible after R3 2.0s fade", |s| {
         s.view(riki).is_invisible()
     });
     assert!(!s.can_see(foe, riki));
 
     // L10 talent grants +10% MS while invisible (315 * 1.10 = 346.5); Smoke Screen keeps invis.
     s.hero(riki).talent("special_bonus_unique_riki_8");
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert_eq!(s.view(riki).move_speed, Fixed::from_ratio(3465, 10));
     s.hero(riki)
         .cast_on(Ab::SMOKE_SCREEN, home_dx(-550))
         .until_cast();
-    s.advance(ms(200));
+    s.advance(200.ms());
     assert!(s.view(riki).is_invisible());
 
     // Break reveals Riki and removes invis MS bonus, then resumes after Break.
     s.apply_pure_break(riki);
-    s.advance(ms(50));
+    s.advance(50.ms());
     assert!(!s.view(riki).is_invisible() && s.view(riki).move_speed == base_ms);
-    s.wait_until(secs(6.0), "invis resumes after Break", |s| {
+    s.wait_until(6.s(), "invis resumes after Break", |s| {
         s.view(riki).is_invisible()
     });
 
@@ -368,15 +368,15 @@ fn cloak_and_dagger_fade_talent_ms_break_and_kill_bonus_xp() {
     s.hero(foe)
         .at(home_dx(120))
         .stop()
-        .disarm_self(secs(10.0))
+        .disarm_self(10.s())
         .set_pools(25, 100);
     let xp_before = s.full_view().seat_player(riki).unwrap().xp;
     let _ = s.hero(riki).attack(foe);
-    s.wait_until(secs(1.5), "attack breaks Cloak", |s| {
+    s.wait_until(1.5.s(), "attack breaks Cloak", |s| {
         !s.view(riki).is_invisible()
     });
     s.hero(ally).at(home_dx(-3000));
-    s.wait_until(secs(5.0), "Riki kills foe", |s| !s.is_alive(foe));
+    s.wait_until(5.s(), "Riki kills foe", |s| !s.is_alive(foe));
     assert_eq!(
         s.full_view().seat_player(riki).unwrap().xp - xp_before,
         bota_core::hero_kill_xp(0, 0, 1) + 300
@@ -401,13 +401,13 @@ fn cloak_and_dagger_assist_bonus_xp() {
     let xp0 = s.full_view().seat_player(riki).unwrap().xp;
     let m_hit = s.checkpoint();
     let _ = s.hero(riki).attack(foe);
-    s.wait_until(secs(2.0), "Riki hits foe for assist credit", |s| {
+    s.wait_until(2.s(), "Riki hits foe for assist credit", |s| {
         s.events_for(foe).since(m_hit).damaged(foe).any()
     });
     s.hero(riki).at(home_dx(-2500)).stop();
     s.hero(foe).damage(350, DamageKind::Pure);
     s.hero(ally).use_item_on(ItemId::DAGON, foe).until_cast();
-    s.wait_until(secs(1.0), "ally kills foe", |s| !s.is_alive(foe));
+    s.wait_until(1.s(), "ally kills foe", |s| !s.is_alive(foe));
     assert_eq!(s.full_view().seat_player(riki).unwrap().xp - xp0, 50);
 }
 
@@ -419,17 +419,17 @@ fn smoke_screen_and_blink_strike_cast_at_eldwurms_edda_fifth_rank() {
             pudge(250).level(15).disarmed(),
         ]);
         s.hero(riki).consume_edda(ab);
-        s.advance(ms(50));
+        s.advance(50.ms());
         assert_eq!(s.view(riki).ability_level(ab), Some(5));
         if ab == Ab::SMOKE_SCREEN {
             let fpos = s.view(foe).pos;
             s.hero(riki).cast_on(ab, fpos).until_cast();
-            s.advance(ms(400));
+            s.advance(400.ms());
             s.expect_status(foe, StatusFlags::SILENCED);
         } else {
             let hp0 = s.view(foe).hp;
             s.hero(riki).cast_on(ab, foe).until_cast();
-            s.advance(ms(200));
+            s.advance(200.ms());
             assert!(s.view(foe).hp < hp0);
         }
     }
@@ -464,13 +464,13 @@ fn riki_scepter_tricks_of_the_trade_ground_cast_gets_ally_bonus() {
             .scepter(),
         Seat::dire(HeroId::SVEN).east(150).disarmed(),
     ]);
-    s.hero(sven).root_self(secs(10.0));
+    s.hero(sven).root_self(10.s());
     let phase_ticks = Cell::new(0u32);
     let log = s.measure(riki, |s| {
         s.hero(riki)
             .cast_on(Ab::TRICKS_OF_THE_TRADE, ARENA_WEST)
             .until_cast();
-        s.wait_until(secs(4.0), "Tricks phase finishes", |s| {
+        s.wait_until(4.s(), "Tricks phase finishes", |s| {
             if s.view(riki).has_effect(Ef::RIKI_TRICKS_OF_THE_TRADE_PHASE) {
                 phase_ticks.set(phase_ticks.get() + 1);
                 false
@@ -501,13 +501,13 @@ fn riki_l15_tricks_base_attack_damage_talent_scales_off_bonus_damage() {
         if with_talent {
             s.hero(riki).talent(TalentSlot(3));
         }
-        s.hero(sven).root_self(secs(10.0));
+        s.hero(sven).root_self(10.s());
         s.measure(sven, |s| {
             let mark = s.checkpoint();
             s.hero(riki)
                 .cast_on(Ab::TRICKS_OF_THE_TRADE, ARENA_WEST)
                 .until_cast();
-            s.wait_until(secs(1.5), "Tricks hits Sven", |s| {
+            s.wait_until(1.5.s(), "Tricks hits Sven", |s| {
                 s.events_for(sven)
                     .since(mark)
                     .damaged(sven)

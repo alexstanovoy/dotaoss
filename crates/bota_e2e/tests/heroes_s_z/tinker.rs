@@ -36,18 +36,18 @@ fn tinker_l1_stats_eureka_item_cdr_break_and_l10_mana_reduction() {
         .until_cast();
     let cd_eureka = s.view(hero).item_cooldown(Item::BLINK_DAGGER);
     assert!(
-        cd_eureka >= secs(13.2) && cd_eureka <= secs(13.8),
+        cd_eureka >= 13.2.s() && cd_eureka <= 13.8.s(),
         "got {cd_eureka:?}"
     );
 
     // Break disables Eureka! item CDR -> full 15s cooldown.
     s.hero(hero).at(ARENA_WEST).refresh();
-    s.break_passives(hero, secs(2.0));
+    s.break_passives(hero, 2.s());
     s.hero(hero)
         .use_item_on(Item::BLINK_DAGGER, arena_east(-200))
         .until_cast();
     let cd_broken = s.view(hero).item_cooldown(Item::BLINK_DAGGER);
-    assert!(cd_broken >= secs(14.8), "got {cd_broken:?}");
+    assert!(cd_broken >= 14.8.s(), "got {cd_broken:?}");
 
     // L10L -10% mana cost & mana loss reduction: reduces Laser cost AND AM Mana Break burn.
     s.hero(hero)
@@ -137,7 +137,7 @@ fn tinker_march_of_the_machines_bots_damage_and_scepter_repair_bots_once_a_beat(
             s.hero(hero)
                 .cast_on(Ab::MARCH_OF_THE_MACHINES, foe_pos)
                 .until_cast();
-            s.advance(secs(6.2));
+            s.advance(6.2.s());
         })
         .heals()
         .on(hero)
@@ -167,13 +167,13 @@ fn tinker_deploy_turrets_impact_knockback_self_push_missiles_and_talents() {
 
     // After 0.5s drop delay, 3 turrets spawn, Tinker is pushed back, and enemy takes impact damage.
     s.wait_summons(hero, Ab::DEPLOY_TURRETS, 3);
-    s.advance(ms(150));
+    s.advance(150.ms());
     assert_ne!(s.view(hero).pos, pos0);
     assert!(s.view(foe).hp < hp0);
 
     // Deployed turrets then fire damaging missiles at enemy hero.
     let hp_after = s.view(foe).hp;
-    s.wait_for_damage_on(hero, foe, secs(2.0));
+    s.wait_for_damage_on(hero, foe, 2.s());
     assert!(s.view(foe).hp < hp_after);
 }
 
@@ -201,12 +201,12 @@ fn tinker_shard_warp_flare_damage_teleport_range_reduction_and_bkb() {
     // -40% cast range: rooted Lina at 85% of base cast range cannot cast Laguna Blade.
     let foe_pos = s.view(foe).pos;
     s.hero(hero).at(east(foe_pos, -(cast_r0 * 85 / 100)));
-    s.hero(hero).control(foe, ControlKind::Root, secs(2.0));
+    s.hero(hero).control(foe, ControlKind::Root, 2.s());
     s.expect_effect(foe, Ef::TINKER_WARP_GRENADE);
     let cast_any = s
         .measure(foe, |s| {
             let _ = s.hero(foe).cast_on(Ab::LAGUNA_BLADE, hero);
-            s.advance(secs(0.6));
+            s.advance(0.6.s());
         })
         .casts()
         .ability(Ab::LAGUNA_BLADE)
@@ -239,37 +239,28 @@ fn tinker_rearm_refreshes_abilities_not_items_keen_teleport_and_reset() {
         .use_item_on(Item::BLINK_DAGGER, arena_east(-100))
         .until_cast();
     s.expect_cooldown(hero, Ab::LASER);
-    assert!(s.view(hero).item_cooldown(Item::BLINK_DAGGER) > secs(0.0));
+    assert!(s.view(hero).item_cooldown(Item::BLINK_DAGGER) > 0.s());
 
     // Cancelling Rearm mid-channel does NOT refresh Laser.
     s.hero(hero).cast(Ab::REARM).until_cast();
-    s.wait_until(secs(0.5), "Rearm channels", |s| {
-        s.view(hero).is_channeling()
-    });
+    s.wait_until(0.5.s(), "Rearm channels", |s| s.view(hero).is_channeling());
     s.hero(hero).stop();
     assert!(!s.view(hero).is_channeling());
     s.expect_cooldown(hero, Ab::LASER);
 
     // Completing Rearm refreshes Laser (abilities) but NOT Blink Dagger (items).
     s.hero(hero).refresh_hero(false, true);
-    s.wait_until(secs(8.0), "Rearm ready", |s| {
+    s.wait_until(8.s(), "Rearm ready", |s| {
         s.view(hero).ability_ready(Ab::REARM)
     });
     s.hero(hero).cast(Ab::REARM).until_cast();
-    s.wait_until(secs(0.5), "Rearm channels", |s| {
-        s.view(hero).is_channeling()
-    });
+    s.wait_until(0.5.s(), "Rearm channels", |s| s.view(hero).is_channeling());
     let t0 = s.game_time();
-    s.wait_until(secs(2.0), "Rearm completes", |s| {
-        !s.view(hero).is_channeling()
-    });
+    s.wait_until(2.s(), "Rearm completes", |s| !s.view(hero).is_channeling());
     // L25L cuts L3 Rearm channel from 1.25s to 1.0s.
-    assert!(s.game_time() - t0 <= secs(1.15));
-    assert_eq!(
-        s.view(hero).ability_cooldown_remaining(Ab::LASER),
-        secs(0.0)
-    );
-    assert!(s.view(hero).item_cooldown(Item::BLINK_DAGGER) > secs(0.0));
+    assert!(s.game_time() - t0 <= 1.15.s());
+    assert_eq!(s.view(hero).ability_cooldown_remaining(Ab::LASER), 0.s());
+    assert!(s.view(hero).item_cooldown(Item::BLINK_DAGGER) > 0.s());
 
     // ResetHero cleans up turrets and wire bar stays <= MAX_ABILITY_SLOTS.
     let aim = s.view(foe).pos;
@@ -299,10 +290,8 @@ fn tinker_warped_keen_conveyance_accepts_a_global_cast_order() {
         .cast_on(Ab::WARP_GRENADE, hero)
         .until_effect(hero, Ef::TINKER_WARP_GRENADE);
     s.hero(hero).cast_on(Ab::KEEN_TELEPORT, ally).until_cast();
-    s.wait_until(secs(1.0), "channeling Keen", |s| {
-        s.view(hero).is_channeling()
-    });
-    s.wait_until(secs(4.0), "Keen lands", |s| !s.view(hero).is_channeling());
+    s.wait_until(1.s(), "channeling Keen", |s| s.view(hero).is_channeling());
+    s.wait_until(4.s(), "Keen lands", |s| !s.view(hero).is_channeling());
     assert!(
         s.view(hero)
             .pos
@@ -330,15 +319,15 @@ fn tinker_keen_conveyance_uses_starting_cooldown_outpost_timing_and_ground_desti
     s.hero(hero)
         .cast_on(Ab::KEEN_TELEPORT, clicked)
         .until_cast();
-    s.wait_until(secs(1.0), "channeling to outpost", |s| {
+    s.wait_until(1.s(), "channeling to outpost", |s| {
         s.view(hero).is_channeling()
     });
     let t0 = s.game_time();
-    s.wait_until(secs(5.0), "arrives beside outpost", |s| {
+    s.wait_until(5.s(), "arrives beside outpost", |s| {
         !s.view(hero).is_channeling()
     });
     let chan = s.game_time() - t0;
-    assert!(chan >= secs(3.3) && chan <= secs(3.8), "got {chan:?}");
+    assert!(chan >= 3.3.s() && chan <= 3.8.s(), "got {chan:?}");
     assert!(s.view(hero).pos.within(clicked, Fixed::from_int(128)));
 }
 
@@ -360,8 +349,8 @@ fn tinker_reflected_unit_spells_are_absorbed_without_reflecting_again() {
         let (caster_hp, target_hp) = (s.view(hero).hp, s.view(foe).hp);
 
         s.hero(hero).cast_on(id, foe).until_damage_on(foe);
-        s.wait_until(secs(1.5), "Linken's absorbs reflection", |s| {
-            s.view(hero).item_cooldown(Item::LINKENS_SPHERE) > secs(0.0)
+        s.wait_until(1.5.s(), "Linken's absorbs reflection", |s| {
+            s.view(hero).item_cooldown(Item::LINKENS_SPHERE) > 0.s()
         });
         assert_eq!(s.view(hero).hp, caster_hp);
         assert!(s.view(foe).hp < target_hp);
@@ -372,7 +361,7 @@ fn tinker_reflected_unit_spells_are_absorbed_without_reflecting_again() {
 #[test]
 fn tinker_warp_flare_at_max_range_keeps_position() {
     let (mut s, [hero, foe]) = duel(me().shard(), pudge_at(700));
-    s.hero(hero).control(foe, ControlKind::Root, secs(3.0));
+    s.hero(hero).control(foe, ControlKind::Root, 3.s());
     let before = s.view(foe).pos;
     s.hero(hero)
         .cast_on(Ab::WARP_GRENADE, foe)
@@ -390,7 +379,7 @@ fn tinker_warp_flare_debuff_activates_after_bkb_and_can_be_dispelled() {
         s.view(foe).ability(Ab::LAGUNA_BLADE).range.unwrap(),
         s.view(foe).pos,
     );
-    s.hero(foe).spell_immune(secs(1.0));
+    s.hero(foe).spell_immune(1.s());
     s.hero(hero)
         .cast_on(Ab::WARP_GRENADE, foe)
         .until_effect(foe, Ef::TINKER_WARP_GRENADE);
@@ -430,13 +419,13 @@ fn tinker_turrets_require_team_sight_to_acquire_a_target() {
     .build();
 
     s.hero(foe).use_item("item_invis_sword").until_cast();
-    s.wait_until(secs(1.0), "foe invisible", |s| s.view(foe).is_invisible());
+    s.wait_until(1.s(), "foe invisible", |s| s.view(foe).is_invisible());
 
     assert_no_ab_dmg(&mut s, hero, foe, Ab::DEPLOY_TURRETS, |s| {
         s.hero(hero)
             .cast_on(Ab::DEPLOY_TURRETS, ARENA_WEST)
             .until_cast();
-        s.advance(secs(1.5));
+        s.advance(1.5.s());
         assert!(s.entity_of(hero, foe).is_none());
     });
 
@@ -445,7 +434,7 @@ fn tinker_turrets_require_team_sight_to_acquire_a_target() {
         .item("item_dust")
         .use_item("item_dust")
         .until_cast();
-    s.wait_for_damage_on(hero, foe, secs(2.0));
+    s.wait_for_damage_on(hero, foe, 2.s());
 }
 
 #[test]
@@ -477,7 +466,7 @@ fn tinker_rearm_completes_with_full_drafted_ability_charges() {
     s.hero(hero).cast_on(Ab::SPIRIT_SIPHON, foe).until_cast();
     assert_eq!(s.view(hero).ability(Ab::SPIRIT_SIPHON).charges, 1);
     s.hero(hero).cast(Ab::REARM).until_cast();
-    s.wait_until(secs(3.5), "Rearm completes", |s| {
+    s.wait_until(3.5.s(), "Rearm completes", |s| {
         !s.view(hero).is_channeling()
     });
     assert_eq!(s.view(hero).ability(Ab::SPIRIT_SIPHON).charges, 2);
@@ -495,13 +484,11 @@ fn tinker_keen_conveyance_keeps_the_ground_click_when_its_anchor_moves() {
     s.hero(hero)
         .cast_on(Ab::KEEN_TELEPORT, clicked)
         .until_cast();
-    s.wait_until(secs(1.0), "channeling Keen", |s| {
-        s.view(hero).is_channeling()
-    });
+    s.wait_until(1.s(), "channeling Keen", |s| s.view(hero).is_channeling());
     // Move anchor ally while channeling -> Tinker still lands at `clicked`.
     let moved = s.view(ally).pos + Vec2::from_ints(0, 300);
     s.hero(ally).at(moved);
-    s.wait_until(secs(4.0), "Keen lands", |s| !s.view(hero).is_channeling());
+    s.wait_until(4.s(), "Keen lands", |s| !s.view(hero).is_channeling());
     assert_eq!(s.view(hero).pos, clicked);
 }
 
@@ -510,9 +497,9 @@ fn oracle_w23b_warp_flare_projectile_travels_at_1900_speed() {
     let (mut s, [hero, foe]) = duel(me().shard(), pudge_at(650));
     s.hero(hero).cast_on(Ab::WARP_GRENADE, foe).until_launched();
     // Over 650u center-to-center (~626u edge), 1900 u/s takes ~0.33s (flying at 0.27s, landed by 0.4s).
-    s.advance(ms(270));
+    s.advance(270.ms());
     s.expect_no_effect(foe, Ef::TINKER_WARP_GRENADE);
-    s.wait_for_effect(foe, Ef::TINKER_WARP_GRENADE, ms(200));
+    s.wait_for_effect(foe, Ef::TINKER_WARP_GRENADE, 200.ms());
 }
 
 #[test]
@@ -525,7 +512,7 @@ fn deployed_turrets_stagger_the_first_three_missiles_from_one_drop() {
     ]);
     let mark = s.checkpoint();
     s.hero(tinker).cast_on(Ab::DEPLOY_TURRETS, drop);
-    s.wait_until(secs(2.0), "3 turrets stand around drop", |s| {
+    s.wait_until(2.s(), "3 turrets stand around drop", |s| {
         s.view_of(tinker)
             .units()
             .filter(|u| {
@@ -545,7 +532,7 @@ fn deployed_turrets_stagger_the_first_three_missiles_from_one_drop() {
         .collect();
     turrets.sort_by_key(|&(id, _)| id);
 
-    s.wait_until(secs(3.0), "3 opening missiles land", |s| {
+    s.wait_until(3.s(), "3 opening missiles land", |s| {
         s.events_for(tinker)
             .since(mark)
             .damaged(axe)
@@ -570,7 +557,7 @@ fn deployed_turrets_stagger_the_first_three_missiles_from_one_drop() {
             + Duration::from_millis(stagger_ms)
             + s.ticks_to_dur((flight_ticks - 1) as u32);
         assert!(
-            hit_times[i].abs_diff(expected) <= ms(35),
+            hit_times[i].abs_diff(expected) <= 35.ms(),
             "missile {i}: actual={:?}, expected={expected:?}",
             hit_times[i]
         );
@@ -587,7 +574,7 @@ fn deployed_turrets_keep_their_first_target_when_a_closer_enemy_arrives() {
     ]);
     let m0 = s.checkpoint();
     s.hero(tinker).cast_on(Ab::DEPLOY_TURRETS, drop);
-    s.wait_until(secs(3.0), "3 turrets fire at Axe", |s| {
+    s.wait_until(3.s(), "3 turrets fire at Axe", |s| {
         s.events_for(tinker)
             .since(m0)
             .damaged(axe)
@@ -596,7 +583,7 @@ fn deployed_turrets_keep_their_first_target_when_a_closer_enemy_arrives() {
             >= 3
     });
     s.hero(sven).at(drop + Vec2::from_ints(0, 315));
-    let log = s.measure(tinker, |s| s.advance(secs(1.7)));
+    let log = s.measure(tinker, |s| s.advance(1.7.s()));
     log.damaged(sven).by(Ab::DEPLOY_TURRETS).assert_none();
     log.damaged(axe).by(Ab::DEPLOY_TURRETS).assert_any();
 }
@@ -613,7 +600,7 @@ fn deploy_turrets_destroys_a_tree_at_the_drop_impact() {
         .at(east(tree, -390))
         .cast_on(Ab::DEPLOY_TURRETS, tree)
         .until_cast();
-    s.wait_until(secs(1.5), "turret drop destroys tree", |s| {
+    s.wait_until(1.5.s(), "turret drop destroys tree", |s| {
         !s.view_of(tinker).planted_trees.contains(&tree)
     });
 }
@@ -664,12 +651,12 @@ fn tinker_deploy_turrets_target_range_is_not_widened_by_aoe_bonuses() {
             .expect("deployed turrets")
             .pos;
         s.hero(axe).at(east(east_pos, 845)).hold();
-        s.hero(tinker).control(axe, ControlKind::Stun, secs(5.0));
+        s.hero(tinker).control(axe, ControlKind::Stun, 5.s());
         let dx = (s.view(axe).pos.x.raw - east_pos.x.raw) / Fixed::ONE.raw;
         assert!((840..=850).contains(&dx));
 
         let hp0 = s.view(axe).hp;
-        s.advance(secs(3.7));
+        s.advance(3.7.s());
         assert_eq!(s.view(axe).hp, hp0);
     }
 }

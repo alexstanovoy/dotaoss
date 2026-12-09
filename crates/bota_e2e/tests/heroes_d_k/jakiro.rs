@@ -4,7 +4,7 @@ use bota_proto::{
     AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, StatusFlags, TalentSlot, Team, Vec2,
 };
 use bota_testkit::{
-    ARENA_EAST, ARENA_WEST, Seat, SeatHandle, TestServer, arena_east, arena_offset, ms, secs,
+    ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, arena_offset,
 };
 
 fn jak_duel(lvl: u8, skills: &[(Ab, u8)], foe: HeroId, dx: i32) -> (TestServer, [SeatHandle; 2]) {
@@ -18,13 +18,13 @@ fn jak_duel(lvl: u8, skills: &[(Ab, u8)], foe: HeroId, dx: i32) -> (TestServer, 
 #[test]
 fn dual_breath_damage_slow_and_dormant_742_bkb() {
     let (mut s, [jak, foe]) = jak_duel(10, &[(Ab::DUAL_BREATH, 4)], HeroId::PUDGE, 400);
-    s.hero(jak).disarm_self(secs(20.0));
+    s.hero(jak).disarm_self(20.s());
     assert_eq!(s.view(foe).move_speed, Fixed::from_int(280));
     let hp0 = s.view(foe).hp;
     s.hero(jak)
         .cast_on(Ab::DUAL_BREATH, arena_east(400))
         .until_cast();
-    s.advance(secs(1.8));
+    s.advance(1.8.s());
     s.expect_effect(foe, Ef::DUAL_BREATH_SLOW);
     s.expect_effect(foe, Ef::DUAL_BREATH_BURN);
     assert_eq!(s.view(foe).move_speed, Fixed::from_int(168));
@@ -32,27 +32,27 @@ fn dual_breath_damage_slow_and_dormant_742_bkb() {
 
     // BKB: Fire burn hits, Ice slow stays dormant during BKB and wakes once BKB expires.
     let (mut sb, [jak_b, foe_b]) = jak_duel(10, &[(Ab::DUAL_BREATH, 4)], HeroId::PUDGE, 400);
-    sb.hero(jak_b).disarm_self(secs(20.0));
+    sb.hero(jak_b).disarm_self(20.s());
     sb.activate_bkb(foe_b);
     // Wait until ~1.5s remain on 9s BKB, cast Dual Breath -> slow dormant during BKB, wakes on expiry.
-    sb.advance(secs(7.3));
+    sb.advance(7.3.s());
     let (ms_bkb, hp_bkb) = (sb.view(foe_b).move_speed, sb.view(foe_b).hp);
     sb.hero(jak_b)
         .cast_on(Ab::DUAL_BREATH, arena_east(400))
         .until_cast();
-    sb.advance(secs(1.0));
+    sb.advance(1.s());
     sb.expect_status(foe_b, StatusFlags::DEBUFF_IMMUNE);
     assert!(sb.view(foe_b).hp < hp_bkb);
     assert_eq!(sb.view(foe_b).move_speed, ms_bkb);
     sb.wait_status_end(foe_b, StatusFlags::DEBUFF_IMMUNE);
-    sb.advance(ms(50));
+    sb.advance(50.ms());
     assert_eq!(sb.view(foe_b).move_speed, Fixed::from_int(168));
 }
 
 #[test]
 fn ice_path_damage_stun_and_dormant_742_bkb() {
     let (mut s, [jak, foe]) = jak_duel(10, &[(Ab::ICE_PATH, 4)], HeroId::PUDGE, 500);
-    s.hero(jak).disarm_self(secs(25.0));
+    s.hero(jak).disarm_self(25.s());
 
     let mark = s.checkpoint();
     s.hero(jak)
@@ -65,12 +65,12 @@ fn ice_path_damage_stun_and_dormant_742_bkb() {
     s.wait_effect_end(foe, Ef::ICE_PATH_STUN);
     s.hero(jak).refresh();
     s.activate_bkb(foe);
-    s.advance(secs(6.7));
+    s.advance(6.7.s());
     let mark_b = s.checkpoint();
     s.hero(jak)
         .cast_on(Ab::ICE_PATH, arena_east(500))
         .until_cast();
-    s.advance(secs(0.7));
+    s.advance(0.7.s());
     s.expect_status(foe, StatusFlags::DEBUFF_IMMUNE);
     assert_eq!(s.ability_damage_since(jak, mark_b, Ab::ICE_PATH, foe), 15);
     s.expect_no_status(foe, StatusFlags::STUNNED);
@@ -87,12 +87,12 @@ fn liquid_fire_and_ice_lockstep_and_shared_vs_shard_cooldown() {
 
     s.hero(jak).level(10).skills(&[(Ab::LIQUID_FIRE, 3)]);
     let creep = s.spawn_demo_melee_creep(jak, Team::Dire, arena_east(550));
-    s.unit(creep).root_self(secs(25.0)).disarm_self(secs(25.0));
+    s.unit(creep).root_self(25.s()).disarm_self(25.s());
     s.hero(jak)
         .cast_on(Ab::LIQUID_FIRE, foe)
         .until_effect(foe, Ef::LIQUID_FIRE_BURN);
     s.expect_effect(creep, Ef::LIQUID_FIRE_BURN);
-    assert!(s.view(jak).ability_cooldown_remaining(Ab::LIQUID_ICE) > secs(2.6));
+    assert!(s.view(jak).ability_cooldown_remaining(Ab::LIQUID_ICE) > 2.6.s());
 
     // 2. With Shard, Liquid Fire and Liquid Ice have independent cooldowns.
     for (ab, other, ef) in [
@@ -101,7 +101,7 @@ fn liquid_fire_and_ice_lockstep_and_shared_vs_shard_cooldown() {
     ] {
         let (mut sh, [jh, fh]) = jak_duel(10, &[(Ab::LIQUID_FIRE, 4)], HeroId::PUDGE, 400);
         sh.hero(jh).shard().cast_on(ab, fh).until_cast();
-        assert!(sh.view(jh).ability_cooldown_remaining(ab) > secs(3.3));
+        assert!(sh.view(jh).ability_cooldown_remaining(ab) > 3.3.s());
         assert!(sh.view(jh).ability_ready(other));
         sh.wait_effect(fh, ef);
     }
@@ -118,7 +118,7 @@ fn liquid_fire_and_ice_respect_bkb_and_dormant_attack_bonus() {
     assert_eq!(s.view(foe).attack_speed, as0);
 
     // Liquid Ice (4.0s) lands during 9s BKB: 24-dmg on-hit bonus suppressed until BKB expires.
-    s.advance(secs(4.8));
+    s.advance(4.8.s());
     s.hero(jak)
         .refresh()
         .cast_on(Ab::LIQUID_ICE, foe)
@@ -163,14 +163,14 @@ fn liquid_fire_and_ice_extended_range_and_tower_burn() {
         .at(tower_pos - Vec2::from_ints(300, 0))
         .cast_on(Ab::LIQUID_FIRE, tower)
         .until_effect(tower, Ef::LIQUID_FIRE_BURN);
-    st.advance(secs(1.0));
+    st.advance(1.s());
     assert!(st.unit_view(tower).hp < tower_hp0);
 }
 
 #[test]
 fn double_trouble_fires_two_projectiles_skips_vanguard_block_and_manual_orb_waits_for_attack_cd() {
     let (mut s, [jak, foe]) = jak_duel(1, &[], HeroId::PUDGE, 350);
-    s.hero(jak).item(ItemId::RAPIER).root_self(secs(30.0));
+    s.hero(jak).item(ItemId::RAPIER).root_self(30.s());
     s.hero(foe).level(25).item(ItemId::VANGUARD);
 
     let (mut primary_dmgs, mut second_dmgs) = (Vec::new(), Vec::new());
@@ -178,7 +178,7 @@ fn double_trouble_fires_two_projectiles_skips_vanguard_block_and_manual_orb_wait
         s.hero(foe).set_pools(100, 100);
         let mark = s.checkpoint();
         s.hero(jak).attack(foe);
-        s.wait_until(secs(3.0), "two Double Trouble hits land", |s| {
+        s.wait_until(3.s(), "two Double Trouble hits land", |s| {
             s.events_for(jak)
                 .since(mark)
                 .damaged(foe)
@@ -195,7 +195,7 @@ fn double_trouble_fires_two_projectiles_skips_vanguard_block_and_manual_orb_wait
             .amounts();
         primary_dmgs.push(amts[0]);
         second_dmgs.push(amts[1]);
-        s.advance(secs(1.5));
+        s.advance(1.5.s());
     }
     let max_second = *second_dmgs.iter().max().unwrap();
     let min_second = *second_dmgs.iter().min().unwrap();
@@ -214,12 +214,12 @@ fn double_trouble_fires_two_projectiles_skips_vanguard_block_and_manual_orb_wait
         let (mut sm, [jm, fm]) = jak_duel(1, &[(Ab::LIQUID_FIRE, 1)], HeroId::PUDGE, 250);
         let m = sm.checkpoint();
         sm.hero(jm).attack(fm);
-        sm.wait_until(secs(1.5), "normal attack launches", |s| {
+        sm.wait_until(1.5.s(), "normal attack launches", |s| {
             s.events_for(jm).since(m).attack_launched().any()
         });
         let mana0 = sm.view(jm).mana;
         sm.hero(jm).cast_on(ab, fm);
-        sm.advance(ms(100));
+        sm.advance(100.ms());
         assert!(sm.view(jm).ability_ready(ab));
         assert!(sm.view(jm).mana >= mana0);
     }
@@ -238,7 +238,7 @@ fn macropyre_scepter_pure_bkb_pierce_ice_edge_slow_and_reset_teardown() {
     .passive()
     .build();
     for u in [jak, foe, edge_foe] {
-        s.hero(u).root_self(secs(25.0));
+        s.hero(u).root_self(25.s());
     }
     s.hero(foe).at(arena_east(500));
     s.hero(edge_foe).at(arena_offset(500, 300));
@@ -250,7 +250,7 @@ fn macropyre_scepter_pure_bkb_pierce_ice_edge_slow_and_reset_teardown() {
             s.hero(jak)
                 .cast_on(Ab::MACROPYRE, arena_east(500))
                 .until_cast();
-            s.advance(secs(2.0));
+            s.advance(2.s());
         })
         .damaged(foe)
         .by_ability(Ab::MACROPYRE)
@@ -263,9 +263,9 @@ fn macropyre_scepter_pure_bkb_pierce_ice_edge_slow_and_reset_teardown() {
 
     // ResetHero tears down active Macropyre zones.
     s.hero(jak).reset_hero();
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
     let m_after = s.checkpoint();
-    s.advance(secs(1.2));
+    s.advance(1.2.s());
     s.expect_no_damage(jak, m_after, foe);
 }
 
@@ -282,10 +282,10 @@ fn jakiro_ice_path_releases_late_arrivals_when_the_path_expires() {
         .cast_on(Ab::ICE_PATH, arena_east(800))
         .until_cast();
     // Rank-1 Ice Path: 0.5s delay + 3.0s duration; teleport Axe in at 3.0s (0.5s left).
-    s.advance(secs(3.0));
+    s.advance(3.s());
     s.hero(axe).at(arena_east(240));
-    s.wait_for_effect(axe, Ef::ICE_PATH_STUN, secs(0.3));
-    s.advance(secs(0.6));
+    s.wait_for_effect(axe, Ef::ICE_PATH_STUN, 0.3.s());
+    s.advance(0.6.s());
     s.expect_no_effect(axe, Ef::ICE_PATH_STUN);
 }
 
@@ -296,9 +296,9 @@ fn every_liquid_frost_instance_deals_its_full_damage() {
     s.hero(jak).toggle_auto(Ab::LIQUID_ICE);
     let frost = s
         .measure(jak, |s| {
-            s.hero(jak).attack(lion).until_hit_within(secs(3.0));
+            s.hero(jak).attack(lion).until_hit_within(3.s());
             s.hero(jak).stop();
-            s.advance(secs(6.0));
+            s.advance(6.s());
         })
         .damaged(lion)
         .by_ability(Ab::LIQUID_ICE)
@@ -314,7 +314,7 @@ fn macropyre_leaves_trees_on_its_line_standing() {
     s.hero(jak)
         .cast_on(Ab::MACROPYRE, arena_east(800))
         .until_cast();
-    s.advance(secs(1.0));
+    s.advance(1.s());
     assert_eq!(s.view_of(jak).planted_trees.len(), 1);
     assert_eq!(s.view_of(jak).felled_trees.len(), felled_before);
 }
@@ -337,14 +337,14 @@ fn liquid_courage_alternates_faster_and_slower_after_four_hundred_damage() {
         (s.view(brew).move_speed - Fixed::from_int(want)).abs() < Fixed::from_ratio(1, 100)
     };
     assert!(ms_near(&s, 403), "starts fast (403 MS)");
-    s.advance(ms(900));
+    s.advance(900.ms());
     assert!(ms_near(&s, 403));
-    s.wait_until(ms(200), "toggles to slow phase (279 MS)", |s| {
+    s.wait_until(200.ms(), "toggles to slow phase (279 MS)", |s| {
         ms_near(s, 279)
     });
-    s.advance(ms(900));
+    s.advance(900.ms());
     assert!(ms_near(&s, 279));
-    s.wait_until(ms(200), "toggles back to fast phase (403 MS)", |s| {
+    s.wait_until(200.ms(), "toggles back to fast phase (403 MS)", |s| {
         ms_near(s, 403)
     });
 }
@@ -357,7 +357,7 @@ fn jakiro_double_trouble_continues_firing_second_attack_while_broken() {
         .measure(jak, |s| {
             s.hero(jak).attack(axe).until_hit();
             s.hero(jak).stop();
-            s.advance(secs(0.5));
+            s.advance(0.5.s());
         })
         .damaged(axe)
         .positive()

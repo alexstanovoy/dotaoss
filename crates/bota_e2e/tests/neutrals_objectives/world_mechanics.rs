@@ -11,7 +11,7 @@ use bota_proto::{
     ItemId, ItemSlot, MapId, ModifierSpec, Order, PlayerView, RejectReason, ReplayRecord,
     ServerMsg, SlotId, StatusFlags, Target, Team, UnitKind, UnitView, Vec2, WorldView,
 };
-use bota_testkit::{ARENA_EAST, Checkpoint, Seat, SeatHandle, SeatSpec, TestServer, ms, secs};
+use bota_testkit::{ARENA_EAST, Checkpoint, DurationExt, Seat, SeatHandle, SeatSpec, TestServer};
 
 use super::{is_lane_creep, pt};
 
@@ -92,7 +92,7 @@ fn real_seats_walk_allied_base_exits_and_never_walk_through_enemy_fields() {
 
             let (prev, reached) = (RefCell::new(s.view(seat).pos), RefCell::new(false));
             s.hero(seat).move_to(finish);
-            let _ = s.wait_until_opt(secs(6.0), |s| {
+            let _ = s.wait_until_opt(6.s(), |s| {
                 let at = s.view(seat).pos;
                 if team != owner {
                     assert_outside_enemy_field(centre, vertical, *prev.borrow(), at);
@@ -130,9 +130,7 @@ fn a_second_glyph_in_one_tick_is_refused_against_the_first_glyphs_cooldown() {
             .unwrap()
             .charges
     };
-    s.wait_until(secs(550.0), "2 Glyph charges", |s| {
-        rad_charges(s) == Some(2)
-    });
+    s.wait_until(550.s(), "2 Glyph charges", |s| rad_charges(s) == Some(2));
 
     let glyph = IssuedOrder::hero(Order::Glyph);
     assert_eq!(
@@ -141,12 +139,12 @@ fn a_second_glyph_in_one_tick_is_refused_against_the_first_glyphs_cooldown() {
     );
     assert_eq!(rad_charges(&s), Some(1));
 
-    s.advance(secs(6.5));
+    s.advance(6.5.s());
     assert_eq!(
         s.step_seat_orders_raw(&[(rad, glyph)])[0],
         [RejectReason::OnCooldown]
     );
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
     assert!(s.step_seat_orders_raw(&[(rad, glyph)])[0].is_empty());
     assert_eq!(rad_charges(&s), Some(0));
 }
@@ -222,11 +220,11 @@ fn a_hero_warps_from_the_south_east_gate_to_the_north_west_exit_in_four_seconds(
     s.hero(rad).order(Order::Attack {
         target: Target::Unit(gate_id),
     });
-    s.wait_for_status(rad, StatusFlags::CHANNELLING, secs(2.0));
+    s.wait_for_status(rad, StatusFlags::CHANNELLING, 2.s());
     let began_at = s.game_time();
 
     let (glowed, channels) = (RefCell::new([false; 2]), RefCell::new(Vec::new()));
-    s.wait_until(secs(5.5), "Twin Gate warp completes", |s| {
+    s.wait_until(5.5.s(), "Twin Gate warp completes", |s| {
         let hero = s.view(rad);
         if hero.has_status(StatusFlags::CHANNELLING) {
             channels.borrow_mut().push(hero.channel.map(|c| c.ability));
@@ -240,7 +238,7 @@ fn a_hero_warps_from_the_south_east_gate_to_the_north_west_exit_in_four_seconds(
             true
         }
     });
-    assert!((secs(3.9)..=secs(4.15)).contains(&(s.game_time() - began_at)));
+    assert!((3.9.s()..=4.15.s()).contains(&(s.game_time() - began_at)));
     assert_eq!(s.view(rad).pos, DOTA_TWIN_GATES[0].exit);
     assert_eq!(glowed.into_inner(), [false, true]);
     let channels = channels.into_inner();
@@ -264,10 +262,10 @@ fn a_dire_hero_warps_north_west_to_south_east_and_radiant_at_its_fountain_learns
     s.hero(dire).order(Order::Attack {
         target: Target::Unit(gate_id),
     });
-    s.wait_for_status(dire, StatusFlags::CHANNELLING, secs(2.0));
+    s.wait_for_status(dire, StatusFlags::CHANNELLING, 2.s());
 
     let rad_saw_glow = RefCell::new(false);
-    s.wait_until(secs(5.5), "Dire finishes Twin Gate warp", |s| {
+    s.wait_until(5.5.s(), "Dire finishes Twin Gate warp", |s| {
         if s.view_of(rad)
             .units
             .iter()
@@ -364,7 +362,7 @@ fn play_miss_scene(attacker_at: Vec2, target_at: Vec2, target_items: &[ItemId]) 
     let (r_seq, d_seq) = (RefCell::new(s.checkpoint()), RefCell::new(s.checkpoint()));
 
     s.hero(rad).attack(dire);
-    s.wait_until(secs(60.0), "40 attack blows resolve", |s| {
+    s.wait_until(60.s(), "40 attack blows resolve", |s| {
         let (cur_hp, prev_hp) = (s.view(dire).hp, *last_hp.borrow());
         let r_ev: Vec<_> = s.events_for(rad).since(*r_seq.borrow()).all().map(|e| e.kind.clone()).collect();
         *r_seq.borrow_mut() = s.checkpoint();
@@ -475,9 +473,7 @@ fn a_miss_takes_no_health_and_lays_no_on_hit_debuff() {
                 .collect();
             blows_for(&ev, rad_me, rad_foe)
         };
-        s.wait_until(secs(3.0), "next uphill blow resolves", |s| {
-            !blows(s).is_empty()
-        });
+        s.wait_until(3.s(), "next uphill blow resolves", |s| !blows(s).is_empty());
         let step_blows = blows(&s);
         if step_blows == [Blow::Missed] && s.view(dire).armor.to_int() == base_armor {
             saw_clean_miss = true;
@@ -748,7 +744,7 @@ fn every_command_does_what_dotas_does_and_the_replay_keeps_them() {
                 ..IssuedOrder::hero(Order::Cheat { cheat })
             },
         )]);
-        s.wait_until(secs(45.0), &format!("cheat step #{idx} holds"), |s| {
+        s.wait_until(45.s(), &format!("cheat step #{idx} holds"), |s| {
             holds(s.session(rad).current().unwrap(), sent_tick)
         });
     }
@@ -843,7 +839,7 @@ fn a_player_cannot_order_or_cheat_another_players_hero_with_cheats_off_or_on() {
             .build();
         s.hero(rad).move_to(mid);
         s.hero(dire).move_to(mid);
-        s.wait_until(secs(30.0), "Radiant sees Dire at mid", |s| {
+        s.wait_until(30.s(), "Radiant sees Dire at mid", |s| {
             s.entity_of(rad, dire).is_some()
         });
         let dire_id = s.entity_of(rad, dire).unwrap();
@@ -949,11 +945,11 @@ fn fountain_invulnerable_persists_across_buy_learn_swap_and_glyph() {
         .all_vision(true)
         .seats([Seat::rad(HeroId::AXE).gold(2000), Seat::dire(HeroId::SVEN)])
         .build();
-    s.advance(secs(271.0));
+    s.advance(271.s());
     s.hero(sven).destroy(axe);
-    s.wait_for_death(axe, secs(1.0));
+    s.wait_for_death(axe, 1.s());
     s.hero(axe).respawn();
-    s.wait_for_respawn(axe, secs(1.0));
+    s.wait_for_respawn(axe, 1.s());
     s.expect_status(axe, StatusFlags::INVULNERABLE);
     s.hero(axe).buy(ItemId::IRON_BRANCH).order(Order::Learn {
         slot: AbilitySlot(0),
@@ -977,6 +973,6 @@ fn dire_fountain_rejuvenation_aura_reaches_1340u() {
     .build();
     let df = s.unit_view(s.fountain(sven, Team::Dire)).pos;
     s.hero(sven).at(df + pt(-947, -947));
-    s.advance(ms(400));
+    s.advance(400.ms());
     s.expect_effect(sven, EffectId::FOUNTAIN);
 }

@@ -6,7 +6,7 @@ use bota_proto::{
     AbilityId, DamageKind, DeathRecap, HeroId, Inflictor, ItemId, RecapAttacker, UnitKind,
 };
 use bota_testkit::{
-    ARENA_EAST, ARENA_WEST, Seat, SeatHandle, TestServer, arena_east, item, offset, secs,
+    ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, item, offset,
 };
 
 fn recap_of(s: &TestServer, seat: SeatHandle) -> DeathRecap {
@@ -57,7 +57,7 @@ fn death_cost_death_time_privacy_and_replay_parity() {
 
     let mark = s.checkpoint();
     assert_eq!(s.player(sf).death_cost, Some(150), "6000 / 40 = 150");
-    assert_eq!(s.player(sf).death_time(), Some(secs(12.0)));
+    assert_eq!(s.player(sf).death_time(), Some(12.s()));
     let foe_row = s.view_of(killer).seat_player(sf).expect("Radiant row");
     assert_eq!((foe_row.death_cost, foe_row.death_time), (None, None));
     assert_eq!(
@@ -68,8 +68,7 @@ fn death_cost_death_time_privacy_and_replay_parity() {
     kill_wait(&mut s, killer, sf);
     assert_eq!(s.player(sf).gold(), 5_850, "fall took exact death_cost");
     assert!(
-        s.player(sf).respawn_remaining() >= secs(11.8)
-            && s.player(sf).respawn_remaining() <= secs(12.0),
+        s.player(sf).respawn_remaining() >= 11.8.s() && s.player(sf).respawn_remaining() <= 12.s(),
         "respawn matches told death_time"
     );
     assert_eq!(s.player(sf).death_cost, Some(5_850 / 40));
@@ -119,13 +118,13 @@ fn death_time_scales_with_hero_level() {
         .build();
         assert_eq!(
             s.player(h).death_time(),
-            Some(secs(expected_secs)),
+            Some(expected_secs.s()),
             "level {level}"
         );
         kill_wait(&mut s, k, h);
         let rem = s.player(h).respawn_remaining();
         assert!(
-            rem >= secs(expected_secs - 0.2) && rem <= secs(expected_secs),
+            rem >= (expected_secs - 0.2).s() && rem <= expected_secs.s(),
             "level {level} respawn={rem:?}, expected {expected_secs}s"
         );
     }
@@ -142,14 +141,14 @@ fn death_time_includes_buyback_penalty_then_clears() {
     buyback_wait(&mut s, h);
     assert_eq!(
         s.player(h).death_time(),
-        Some(secs(37.0)),
+        Some(37.s()),
         "includes 25s buyback penalty"
     );
     kill_wait(&mut s, k, h);
-    assert!(s.player(h).respawn_remaining() >= secs(36.5));
+    assert!(s.player(h).respawn_remaining() >= 36.5.s());
     assert_eq!(
         s.player(h).death_time(),
-        Some(secs(12.0)),
+        Some(12.s()),
         "penalty paid with that fall"
     );
 }
@@ -160,13 +159,13 @@ fn fixed_respawn_match_ignores_buyback_penalty_in_death_time() {
         Seat::rad(HeroId::SHADOW_FIEND).gold(50_000),
         Seat::dire(HeroId::AXE),
     ])
-    .fixed_respawn(secs(5.0))
+    .fixed_respawn(5.s())
     .build();
     kill_wait(&mut s, k, h);
     buyback_wait(&mut s, h);
-    assert_eq!(s.player(h).death_time(), Some(secs(5.0)));
+    assert_eq!(s.player(h).death_time(), Some(5.s()));
     kill_wait(&mut s, k, h);
-    assert!(s.player(h).respawn_remaining() <= secs(5.0));
+    assert!(s.player(h).respawn_remaining() <= 5.s());
 }
 
 #[test]
@@ -193,7 +192,7 @@ fn gold_split_reliable_unreliable_and_sell_price_contract_with_replay_parity() {
 
     // Passive income after horn fills reliable gold only.
     s.start_game();
-    s.advance(secs(20.0));
+    s.advance(20.s());
     let (g1, r1, u1) = split(&s);
     assert!(r1 > 0, "passive income accrued reliable gold");
     assert_eq!(u1, rules::STARTING_GOLD + 400);
@@ -211,7 +210,7 @@ fn gold_split_reliable_unreliable_and_sell_price_contract_with_replay_parity() {
         "enemy must not see sell_price"
     );
 
-    s.advance(secs(10.5));
+    s.advance(10.5.s());
     assert_eq!(s.view(sf).item(ItemId::BOOTS).sell_price, Some(250));
 
     // Death deducts strictly from unreliable gold.
@@ -325,7 +324,7 @@ fn death_recap_sources_damage_kinds_maxima_privacy_and_replay_parity() {
 
 #[test]
 fn death_recap_ten_second_window() {
-    for (wait, expect_lina) in [(secs(9.0), true), (secs(10.5), false)] {
+    for (wait, expect_lina) in [(9.s(), true), (10.5.s(), false)] {
         let (mut s, [sf, axe, lina]) = recap_trio(0);
         s.hero(lina).attack(sf).until_hit().stop();
         s.advance(wait);

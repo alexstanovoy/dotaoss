@@ -27,7 +27,7 @@ fn templar_assassin_spawn_stats_and_inner_peace_innate() {
     s.hero(foe).damage_on(hero, 1, Dk::Pure);
     let (base_hp_regen, base_mp_regen) = (s.view(hero).hp_regen, s.view(hero).mana_regen);
     // Standing still past 0.2s + 1.85s ramp gives +3.0 HP/s and +2.4 MP/s at L1.
-    s.advance(secs(3.0));
+    s.advance(3.s());
     s.expect_effect(hero, Ef::INNER_PEACE);
     assert_fixed_near(
         s.view(hero).hp_regen - base_hp_regen,
@@ -45,10 +45,10 @@ fn templar_assassin_spawn_stats_and_inner_peace_innate() {
     // Taking damage resets meditation; resumes after standing still.
     s.hero(foe).damage_on(hero, 100, Dk::Pure);
     s.expect_no_effect(hero, Ef::INNER_PEACE);
-    s.wait_for_effect(hero, Ef::INNER_PEACE, secs(2.5));
+    s.wait_for_effect(hero, Ef::INNER_PEACE, 2.5.s());
 
     // Break disables Inner Peace meditation buff.
-    s.break_passives(hero, secs(2.0));
+    s.break_passives(hero, 2.s());
     s.wait_effect_end(hero, Ef::INNER_PEACE);
 }
 
@@ -80,7 +80,7 @@ fn refraction_barrier_damage_instances_shard_and_talents() {
     assert_eq!(s.view(hero).barrier_remaining(Ef::REFRACTION_ABSORB), 150);
 
     // HP Removal (Heartstopper Aura) bypasses Refraction without consuming barrier instances.
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
     assert_eq!(s.view(hero).barrier_remaining(Ef::REFRACTION_ABSORB), 150);
 
     // Attacking enemy consumes 1 Refraction damage instance (6 -> 5).
@@ -93,8 +93,8 @@ fn refraction_barrier_damage_instances_shard_and_talents() {
         .talent(TalentSlot(5))
         .talent(TalentSlot(6))
         .refresh();
-    s.hero(foe).control(hero, ControlKind::Stun, secs(3.0));
-    s.hero(foe).control(hero, ControlKind::Root, secs(3.0));
+    s.hero(foe).control(hero, ControlKind::Stun, 3.s());
+    s.hero(foe).control(hero, ControlKind::Root, 3.s());
     assert!(s.view(hero).is_stunned() && s.view(hero).is_rooted());
     s.hero(hero).cast(Ab::REFRACTION).until_cast();
     assert!(s.view(hero).is_stunned() && !s.view(hero).is_rooted());
@@ -169,7 +169,7 @@ fn psi_blades_range_pure_spill_break_and_illusion_safety() {
     });
 
     // Break disables Psi Blades bonus attack range (450 -> 250).
-    s.break_passives(hero, secs(2.0));
+    s.break_passives(hero, 2.s());
     assert_eq!(s.view(hero).attack_range, Fixed::from_int(250));
 }
 
@@ -186,13 +186,13 @@ fn psionic_trap_spring_charge_cap_scepter_projection_and_reset() {
 
     // Undercharged trap (< 3.5s) slows & silences (Scepter) with ZERO Magical DoT.
     s.hero(hero).cast_on(Ab::PSIONIC_TRAP, foe_pos).until_cast();
-    s.advance(secs(2.3));
+    s.advance(2.3.s());
     assert_no_ab_dmg(&mut s, hero, foe, Ab::PSIONIC_TRAP, |s| {
         s.hero(hero)
             .cast(Ab::PSIONIC_TRAP_SPRING)
             .until_effect(foe, Ef::PSIONIC_TRAP_SLOW);
         s.expect_effect(foe, Ef::SILENCED);
-        s.advance(secs(1.2));
+        s.advance(1.2.s());
     });
 
     // Charged trap (>= 3.5s) deals Magical DoT on spring.
@@ -200,7 +200,7 @@ fn psionic_trap_spring_charge_cap_scepter_projection_and_reset() {
         .refresh()
         .cast_on(Ab::PSIONIC_TRAP, foe_pos)
         .until_cast();
-    s.advance(secs(3.6));
+    s.advance(3.6.s());
     s.measure(hero, |s| {
         s.hero(hero)
             .cast(Ab::PSIONIC_TRAP_SPRING)
@@ -223,16 +223,16 @@ fn psionic_trap_spring_charge_cap_scepter_projection_and_reset() {
     s.hero(hero)
         .cast_on(Ab::PSIONIC_PROJECTION, far)
         .until_cast();
-    s.wait_until(secs(1.0), "TA channels Projection", |s| {
+    s.wait_until(1.s(), "TA channels Projection", |s| {
         s.view(hero).is_channeling()
     });
     s.expect_effect(hero, Ef::MELD);
-    s.wait_until(secs(2.5), "Projection completes", |s| {
+    s.wait_until(2.5.s(), "Projection completes", |s| {
         !s.view(hero).is_channeling()
     });
     assert!(s.view(hero).pos.within(far, Fixed::from_int(120)));
     s.expect_effect(proj_victim, Ef::SILENCED);
-    s.wait_for_damage_on(hero, proj_victim, secs(1.5));
+    s.wait_for_damage_on(hero, proj_victim, 1.5.s());
     assert!(s.view(proj_victim).hp < proj_hp);
 
     // Trap cap (11 at L3) evicts oldest trap, and ResetHero cleans up all traps.
@@ -343,7 +343,7 @@ fn psionic_trap_does_not_block_camps_and_has_fragile_pips() {
     ])
     .at_game_time(59)
     .build();
-    s.disarm_all(&[hero, foe], secs(10.0));
+    s.disarm_all(&[hero, foe], 10.s());
 
     s.hero(hero).cast_on(Ab::PSIONIC_TRAP, at).until_cast();
     let trap = s.wait_summons(hero, Ab::PSIONIC_TRAP, 1)[0];
@@ -359,7 +359,7 @@ fn psionic_trap_does_not_block_camps_and_has_fragile_pips() {
 
     // One melee attack from Sven destroys the fragile trap.
     s.hero(foe).clear_modifiers(foe).at(east(at, 80));
-    s.advance(ms(100));
+    s.advance(100.ms());
     s.hero(foe).attack(trap).until_hit();
     s.wait_gone(trap);
 }
@@ -404,14 +404,14 @@ fn templar_assassin_psionic_projection_is_interrupted_by_root() {
     s.hero(ta)
         .cast_on(Ab::PSIONIC_PROJECTION, trap_pos)
         .until_cast();
-    s.wait_until(secs(1.0), "TA channels Projection", |s| {
+    s.wait_until(1.s(), "TA channels Projection", |s| {
         s.view(ta).is_channeling()
     });
     s.hero(cm).cast_on(Ab::FROSTBITE, ta).until_cast();
-    s.wait_until(secs(1.0), "Root interrupts Projection", |s| {
+    s.wait_until(1.s(), "Root interrupts Projection", |s| {
         !s.view(ta).is_channeling()
     });
-    s.advance(secs(2.0));
+    s.advance(2.s());
     assert_eq!(s.view(ta).pos, start_pos);
     s.expect_cooldown(ta, Ab::PSIONIC_PROJECTION);
 }

@@ -5,7 +5,7 @@ use bota_proto::{
     AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, HeroId, ItemId, RejectReason, StatusFlags,
     TalentSlot, Team,
 };
-use bota_testkit::{Seat, SeatHandle, TestServer, arena_east, arena_offset, ms, secs};
+use bota_testkit::{DurationExt, Seat, SeatHandle, TestServer, arena_east, arena_offset};
 
 fn doom_duel(lvl: u8, skills: &[(Ab, u8)], foe: HeroId, dx: i32) -> (TestServer, [SeatHandle; 2]) {
     TestServer::arena([
@@ -70,14 +70,14 @@ fn devour_consumes_neutral_steals_ability_respects_alt_cast_and_pays_bonus_gold(
     // Stolen neutral abilities auto-level at 15:00 (-> 2) and 30:00 (-> 3).
     for (time_s, expected_lvl) in [(15 * 60 + 5, 2), (30 * 60 + 5, 3)] {
         s.set_game_time(time_s);
-        s.wait_until(secs(1.0), "stolen neutral auto-levels", |s| {
+        s.wait_until(1.s(), "stolen neutral auto-levels", |s| {
             s.view(doom).ability_level(stomp) == Some(expected_lvl)
         });
     }
 
     // Bonus gold (+140 at L4) pays out when digestion completes (66s).
     let gold_before = s.player(doom).gold();
-    s.wait_for_effect_end(doom, Ef::DEVOUR, secs(70.0));
+    s.wait_for_effect_end(doom, Ef::DEVOUR, 70.s());
     assert!(s.player(doom).gold() >= gold_before + 140);
 }
 
@@ -99,7 +99,7 @@ fn devour_shard_widens_and_amplifies_only_the_stolen_spell() {
         let log = s.measure(doom, |s| {
             s.hero(doom).cast(NeutralAbility::WarStomp.id()).until_hit();
             s.hero(doom).cast(Ab::SCORCHED_EARTH).until_cast();
-            s.advance(secs(1.2));
+            s.advance(1.2.s());
         });
         (
             log.damaged(foe)
@@ -119,7 +119,7 @@ fn devour_shard_widens_and_amplifies_only_the_stolen_spell() {
 #[test]
 fn scorched_earth_buffs_speed_regen_and_damages_enemies_through_bkb() {
     let (mut s, [doom, foe]) = doom_duel(7, &[(Ab::SCORCHED_EARTH, 4)], HeroId::PUDGE, 300);
-    s.hero(foe).level(10).spell_immune(secs(6.0));
+    s.hero(foe).level(10).spell_immune(6.s());
     let (ms_before, regen_before) = (s.view(doom).move_speed, s.view(doom).hp_regen);
 
     let mark = s.checkpoint();
@@ -128,7 +128,7 @@ fn scorched_earth_buffs_speed_regen_and_damages_enemies_through_bkb() {
         .until_effect(doom, Ef::SCORCHED_EARTH);
     assert_eq!(s.view(doom).move_speed, ms_before.mul_ratio(110, 100));
     assert!(s.view(doom).hp_regen > regen_before);
-    s.wait_for_damage_on(doom, foe, secs(1.5));
+    s.wait_for_damage_on(doom, foe, 1.5.s());
     s.expect_damaged_by(doom, mark, foe, Ab::SCORCHED_EARTH);
 }
 
@@ -136,11 +136,11 @@ fn scorched_earth_buffs_speed_regen_and_damages_enemies_through_bkb() {
 fn scorched_earth_pulses_every_second_after_cast_and_none_on_cast() {
     let (mut s, [doom, _]) = doom_duel(7, &[(Ab::SCORCHED_EARTH, 1)], HeroId::PUDGE, 2500);
     let creep = s.spawn_demo_melee_creep(doom, Team::Dire, arena_east(300));
-    s.unit(creep).disarm_self(secs(10.0));
+    s.unit(creep).disarm_self(10.s());
 
     let log = s.measure(doom, |s| {
         s.hero(doom).cast(Ab::SCORCHED_EARTH).until_cast();
-        s.advance(secs(4.15));
+        s.advance(4.15.s());
     });
     let cast_time = log
         .casts()
@@ -166,7 +166,7 @@ fn doom_burns_immediately_on_commit_then_every_second() {
 
     let log = s.measure(doom, |s| {
         s.hero(doom).cast_on(Ab::DOOM, foe).until_cast();
-        s.advance(secs(3.2));
+        s.advance(3.2.s());
     });
     let cast_time = log.casts().ability(Ab::DOOM).first_time().unwrap();
     let q = log.damaged(foe).by_ability(Ab::DOOM);
@@ -208,7 +208,7 @@ fn doom_pierces_bkb_silences_prevents_healing_deals_pure_dot_and_scepter_self_au
         Seat::dire(HeroId::SVEN).east(350).item("item_mekansm"),
     ])
     .build();
-    s.hero(foe).spell_immune(secs(10.0));
+    s.hero(foe).spell_immune(10.s());
     let mark = s.checkpoint();
 
     s.hero(doom)
@@ -220,7 +220,7 @@ fn doom_pierces_bkb_silences_prevents_healing_deals_pure_dot_and_scepter_self_au
     let hp_pre_heal = s.view(foe).hp;
     s.hero(ally).use_item("item_mekansm").until_cast();
     assert!(s.view(foe).hp <= hp_pre_heal, "Doom prevents healing");
-    s.advance(secs(2.2));
+    s.advance(2.2.s());
     assert!(s.ability_damage_since(doom, mark, Ab::DOOM, foe) >= 100);
 
     // Scepter self-cast creates Doom aura around Doom without silencing Doom himself.
@@ -236,13 +236,13 @@ fn doom_pierces_bkb_silences_prevents_healing_deals_pure_dot_and_scepter_self_au
 #[test]
 fn infernal_blade_ministun_activates_when_debuff_immunity_ends() {
     let (mut s, [doom, foe]) = doom_duel(7, &[(Ab::INFERNAL_BLADE, 4)], HeroId::PUDGE, 150);
-    s.hero(foe).spell_immune(secs(0.65));
+    s.hero(foe).spell_immune(0.65.s());
     s.hero(doom)
         .cast_on(Ab::INFERNAL_BLADE, foe)
         .until_effect(foe, Ef::STUNNED);
     s.expect_status(foe, StatusFlags::DEBUFF_IMMUNE);
     s.expect_no_status(foe, StatusFlags::STUNNED);
-    s.wait_until(secs(1.0), "Infernal Blade stun activates after BKB", |s| {
+    s.wait_until(1.s(), "Infernal Blade stun activates after BKB", |s| {
         !s.view(foe).is_debuff_immune() && s.view(foe).is_stunned()
     });
 }
@@ -298,7 +298,7 @@ fn lvl_pain_bursts_after_two_and_a_half_seconds_and_boosts_damage_and_radius_at_
 #[test]
 fn lvl_pain_respects_break_and_expires_after_its_caster_dies() {
     let (mut s, [doom, foe]) = doom_duel(1, &[], HeroId::PUDGE, 150);
-    s.hero(doom).break_passives(secs(1.0));
+    s.hero(doom).break_passives(1.s());
     s.expect_status(doom, StatusFlags::BROKEN);
     s.hero(doom).attack(foe).until_hit().stop();
     s.expect_no_effect(foe, Ef::LVL_PAIN_DEBUFF);
@@ -328,17 +328,17 @@ fn devour_respects_neutral_creep_level_cap_and_helm_dominated_protection() {
 
     // Rank-1 Devour (cap 4) refuses level-5 Centaur Conqueror.
     let _ = s.hero(doom).try_cast_on(Ab::DEVOUR, centaur);
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
     assert!(s.try_unit_view(centaur).is_some() && s.view(doom).ability_ready(Ab::DEVOUR));
 
     s.hero(foe)
         .use_item_on("item_helm_of_the_dominator", kobold)
         .until_cast();
-    s.wait_until(secs(1.0), "foe dominates kobold", |s| {
+    s.wait_until(1.s(), "foe dominates kobold", |s| {
         s.unit_view(kobold).team == Team::Dire
     });
     let _ = s.hero(doom).try_cast_on(Ab::DEVOUR, kobold);
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
     assert!(s.try_unit_view(kobold).is_some() && s.view(doom).ability_ready(Ab::DEVOUR));
 }
 
@@ -351,7 +351,7 @@ fn devour_with_shard_still_enforces_ordinary_neutral_creep_level_cap() {
     let dragon = s.spawn_demo_neutral_at(doom, NeutralKind::BlackDragon, arena_east(210));
 
     let _ = s.hero(doom).try_cast_on(Ab::DEVOUR, centaur);
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
     assert!(s.try_unit_view(centaur).is_some() && s.view(doom).ability_ready(Ab::DEVOUR));
 
     s.hero(doom).cast_on(Ab::DEVOUR, dragon).until_cast();
@@ -379,10 +379,10 @@ fn an_infernal_blade_paid_from_soul_ring_mana_is_not_taken_again_when_the_grant_
         .attack(foe)
         .until_effect(foe, Ef::INFERNAL_BLADE_BURN)
         .stop();
-    s.wait_until(secs(11.0), "Soul Ring nears expiry", |s| {
+    s.wait_until(11.s(), "Soul Ring nears expiry", |s| {
         s.view(doom)
             .effect_remaining(Ef::SOUL_RING_BUFF)
-            .is_none_or(|rem| rem <= ms(70))
+            .is_none_or(|rem| rem <= 70.ms())
     });
     let mana_before = s.view(doom).mana;
     s.wait_effect_end(doom, Ef::SOUL_RING_BUFF);
@@ -409,7 +409,7 @@ fn a_doomed_hero_may_be_denied_strictly_below_a_quarter_of_its_health_while_doom
     let try_deny = |s: &mut TestServer| {
         s.measure(ally, |s| {
             s.hero(ally).attack(foe);
-            s.advance(secs(0.8));
+            s.advance(0.8.s());
         })
         .damaged(foe)
         .by_source_seat(ally)
@@ -436,7 +436,7 @@ fn doom_lvl_pain_still_detonates_after_doom_dies() {
         .until_effect(axe, Ef::LVL_PAIN_DEBUFF);
     let mark = s.checkpoint();
     s.hero(doom).suicide();
-    s.wait_until(secs(3.5), "Lvl? Pain detonates after Doom dies", |s| {
+    s.wait_until(3.5.s(), "Lvl? Pain detonates after Doom dies", |s| {
         s.events_for(axe)
             .since(mark)
             .damaged(axe)

@@ -7,8 +7,8 @@ use bota_proto::{
     StatusFlags, TalentSlot, Target, Team, UnitActionPhase, UnitKind, Vec2,
 };
 use bota_testkit::{
-    ARENA_EAST, ARENA_WEST, Seat, SeatHandle, TestServer, arena_east, arena_offset, item, ms,
-    offset, secs,
+    ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, arena_offset,
+    item, offset,
 };
 
 const RIVER: Vec2 = Vec2::from_ints(7500, 7500);
@@ -110,7 +110,7 @@ fn illusion_disguise_masks_body_sheet_expiry_handle_and_replay_parity() {
     let log = s.measure(dire, |s| {
         s.unit(ills[0]).at(ARENA_WEST);
         s.hero(rad).at(far);
-        s.wait_gone_within(ills[0], secs(22.0));
+        s.wait_gone_within(ills[0], 22.s());
     });
     log.deaths().assert_none();
     s.assert_all_replay_parity_since(start_mark);
@@ -133,12 +133,12 @@ fn illusion_by_tower_mends_without_bonus_armor_or_soul_damage() {
     let tower = s.tower(rad, Team::Radiant, 1, 1);
     let sf_near_tower = offset(s.unit_view(tower).pos, 150, 0);
     s.hero(rad).at(sf_near_tower);
-    s.advance(ms(500));
+    s.advance(500.ms());
 
     let (sf_armor, sf_dmg_max) = (s.view(rad).armor, s.view(rad).attack_damage_max);
     let ill = s.spawn_manta_illusions(rad)[0];
     s.unit(ill).at(offset(sf_near_tower, 80, 0));
-    s.advance(ms(600));
+    s.advance(600.ms());
 
     let ill_v = s.unit_view(ill);
     assert!(
@@ -155,7 +155,7 @@ fn illusion_by_tower_mends_without_bonus_armor_or_soul_damage() {
     // Tower aura HP regen still mends the illusion.
     s.hero(rad).damage_on(ill, 200, DamageKind::Pure);
     let hp_after_hit = s.unit_view(ill).hp;
-    s.advance(secs(2.0));
+    s.advance(2.s());
     assert!(
         s.unit_view(ill).hp > hp_after_hit,
         "illusion near allied tower still receives HP regeneration"
@@ -219,7 +219,7 @@ fn visible_illusion_masks_fogged_hero_actions_levels_talents_and_keeps_own_phase
 
     // Visible illusion projects its own AttackWindup phase.
     s.unit(ill).attack(dire);
-    s.wait_until(secs(1.0), "illusion enters attack windup for Dire", |s| {
+    s.wait_until(1.s(), "illusion enters attack windup for Dire", |s| {
         s.view_of(dire)
             .units_of_hero(HeroId::SHADOW_FIEND)
             .any(|u| {
@@ -232,7 +232,7 @@ fn visible_illusion_masks_fogged_hero_actions_levels_talents_and_keeps_own_phase
     let log = s.measure(dire, |s| {
         s.unit(ills[1]).at(fog_spot);
         s.hero(rad).destroy(ills[1]);
-        s.advance(ms(200));
+        s.advance(200.ms());
     });
     log.deaths().assert_none();
 }
@@ -256,7 +256,7 @@ fn disguised_hero_and_illusion_kills_mask_handles_symmetrically() {
     let creep_death = s
         .measure(dire, |s| {
             s.hero(rad).use_item_on(ItemId::DAGON_5, creep).until_hit();
-            s.wait_gone_within(creep, secs(1.0));
+            s.wait_gone_within(creep, 1.s());
         })
         .deaths()
         .iter()
@@ -317,7 +317,7 @@ fn creep_aggro_draw_is_projected_and_expires_on_wire() {
 
     // Walking attack order must not project aggro target before first swing.
     s.hero(rad).attack(dire);
-    s.advance(ms(150));
+    s.advance(150.ms());
     let rad_id_for_dire = s.entity_of(dire, rad).unwrap();
     assert!(
         !s.view_of(dire)
@@ -329,21 +329,21 @@ fn creep_aggro_draw_is_projected_and_expires_on_wire() {
 
     // Wait for windup, then verify swing lands promptly afterward.
     let mark = s.checkpoint();
-    s.wait_until(secs(4.0), "Pudge begins melee attack windup", |s| {
+    s.wait_until(4.s(), "Pudge begins melee attack windup", |s| {
         s.view_of(dire)
             .unit(rad_id_for_dire)
             .and_then(|u| u.action_phase)
             .is_some_and(|p| p.phase == UnitActionPhase::AttackWindup)
     });
     let windup_time = s.game_time();
-    s.wait_for_damage_on(dire, dire, secs(2.0));
+    s.wait_for_damage_on(dire, dire, 2.s());
     let hit_time = s
         .events_for(dire)
         .since(mark)
         .damaged(dire)
         .first_time()
         .unwrap();
-    assert!(hit_time >= windup_time && hit_time - windup_time <= secs(1.0));
+    assert!(hit_time >= windup_time && hit_time - windup_time <= 1.s());
 
     // Lane creep aggro draw on hero attack within 500u, then expires after hero leaves.
     s.hero(rad).at(ARENA_WEST).stop();
@@ -353,7 +353,7 @@ fn creep_aggro_draw_is_projected_and_expires_on_wire() {
         u.team == Team::Dire && u.kind == UnitKind::CreepMelee
     });
     s.hero(rad).attack(dire);
-    s.wait_until(secs(1.0), "Dire creep draws aggro on Radiant hero", |s| {
+    s.wait_until(1.s(), "Dire creep draws aggro on Radiant hero", |s| {
         s.aggro_target(rad, creep) == Some(s.view(rad).id)
     });
     assert!(
@@ -362,7 +362,7 @@ fn creep_aggro_draw_is_projected_and_expires_on_wire() {
     );
     let _ally_creep = s.spawn_demo_melee_creep(rad, Team::Radiant, arena_offset(200, 220));
     s.hero(rad).at(Vec2::from_ints(2_000, 2_000));
-    s.wait_until(secs(4.0), "creep aggro expires after hero leaves", |s| {
+    s.wait_until(4.s(), "creep aggro expires after hero leaves", |s| {
         s.aggro_target(rad, creep) != Some(s.view(rad).id)
     });
 }
@@ -380,9 +380,9 @@ fn aggro_target_in_fog_is_never_named_in_team_view() {
     s.create_creeps(rad, true, arena_east(500));
     s.hero(dire).at(arena_east(450));
     s.hero(rad).attack(dire);
-    s.advance(ms(200));
+    s.advance(200.ms());
     s.hero(dire).at(arena_east(3500));
-    s.advance(ms(100));
+    s.advance(100.ms());
     let rad_view = s.view_of(rad);
     for entry in &rad_view.aggro {
         if let Some(t) = entry.target {
@@ -404,15 +404,15 @@ fn hero_aggressive_and_chasing_flags_follow_reach_items_provocation_and_low_hp()
     .build();
 
     let range = s.view(rad).attack_range.to_int();
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert!(!aggro_flags(&s, rad).0, "not aggressive at 1200u");
 
     s.hero(dire).at(arena_east(range + 290));
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert!(!aggro_flags(&s, rad).0);
 
     s.hero(dire).at(arena_east(range + 200));
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert!(
         aggro_flags(&s, rad).0,
         "aggressive within attack_range + 250"
@@ -420,21 +420,21 @@ fn hero_aggressive_and_chasing_flags_follow_reach_items_provocation_and_low_hp()
 
     // Invulnerable enemy does not provoke aggressive.
     s.hero(dire).invulnerable(true);
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert!(!aggro_flags(&s, rad).0);
     s.hero(dire).invulnerable(false);
 
     // Dragon Lance lengthens attack range and aggressive reach together.
     s.hero(dire).at(arena_east(range + 330));
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert!(!aggro_flags(&s, rad).0);
     s.hero(rad).item(ItemId::DRAGON_LANCE);
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert!(aggro_flags(&s, rad).0);
 
     // Neutral camp creep does not provoke aggressive; enemy lane creep does.
     s.hero(dire).at(Vec2::from_ints(12_000, 12_000));
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert!(!aggro_flags(&s, rad).0);
     s.spawn_neutrals();
     let neutral_pos = s
@@ -444,30 +444,28 @@ fn hero_aggressive_and_chasing_flags_follow_reach_items_provocation_and_low_hp()
         .expect("spawned neutral camp creep")
         .pos;
     s.hero(rad).at(offset(neutral_pos, 180, 0));
-    s.advance(ms(150));
+    s.advance(150.ms());
     assert!(!aggro_flags(&s, rad).0);
 
     s.hero(rad).at(ARENA_WEST);
     let creep = s.spawn_demo_melee_creep(rad, Team::Dire, arena_east(200));
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert!(aggro_flags(&s, rad).0);
     s.hero(rad).destroy(creep);
 
     // Low-HP (<=25%) enemy: chasing outside range, both inside aggressive reach, aggressive-only in range.
     s.hero(dire).at(arena_east(1200)).set_pools(20, 100);
     s.hero(rad).attack(dire);
-    s.wait_until(secs(1.0), "SF enters CHASING state", |s| {
-        aggro_flags(s, rad).1
-    });
+    s.wait_until(1.s(), "SF enters CHASING state", |s| aggro_flags(s, rad).1);
     let sf_range = s.view(rad).attack_range.to_int();
     s.hero(dire).set_pools(20, 100);
     s.hero(rad)
         .at(arena_east(1200 - sf_range - 120))
         .attack(dire);
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert_eq!(aggro_flags(&s, rad), (true, true));
     s.hero(rad).at(arena_east(1200 - sf_range + 100)).stop();
-    s.advance(ms(100));
+    s.advance(100.ms());
     assert_eq!(aggro_flags(&s, rad), (true, false));
 }
 
@@ -484,16 +482,16 @@ fn tracking_projectiles_project_inflictor_and_honor_250u_cast_motion_buffer() {
 
     let log = s.measure(rad, |s| {
         s.hero(rad).cast_on(AbilityId::STORM_BOLT, dire);
-        s.advance(ms(100));
+        s.advance(100.ms());
         // Move +180u mid-cast-point (within 250u motion buffer) -> cast still completes.
         s.hero(dire).at(arena_east(760));
-        s.wait_until(secs(1.0), "Storm Hammer projectile appears in view", |s| {
+        s.wait_until(1.s(), "Storm Hammer projectile appears in view", |s| {
             s.view_of(rad)
                 .projectiles
                 .iter()
                 .any(|p| p.inflictor == Some(Inflictor::Ability(AbilityId::STORM_BOLT)))
         });
-        s.wait_for_damage_on(rad, dire, secs(2.0));
+        s.wait_for_damage_on(rad, dire, 2.s());
     });
     log.damaged(dire)
         .by_ability(AbilityId::STORM_BOLT)
@@ -515,7 +513,7 @@ fn aoe_gleipnir_skips_invisible_enemy_and_projects_zero_projectiles() {
     .facing_each_other()
     .build();
 
-    s.wait_for_status(dire, StatusFlags::INVISIBLE, secs(5.0));
+    s.wait_for_status(dire, StatusFlags::INVISIBLE, 5.s());
     assert!(!s.can_see(rad, dire));
 
     let gungir = item("item_gungir");
@@ -523,7 +521,7 @@ fn aoe_gleipnir_skips_invisible_enemy_and_projects_zero_projectiles() {
         s.hero(rad)
             .use_item_on(gungir, arena_east(300))
             .until_cast();
-        s.advance(ms(400));
+        s.advance(400.ms());
     })
     .damaged(dire)
     .assert_none();
@@ -557,8 +555,8 @@ fn spell_immunity_suppresses_storm_hammer_stun_until_expiry_and_skips_courier() 
     s.hero(rad)
         .cast_on(AbilityId::STORM_BOLT, dire)
         .until_launched();
-    s.hero(dire).spell_immune(ms(900));
-    s.wait_for_damage_on(dire, dire, secs(2.0));
+    s.hero(dire).spell_immune(900.ms());
+    s.wait_for_damage_on(dire, dire, 2.s());
     s.expect_no_status(dire, StatusFlags::STUNNED);
     assert_eq!(
         s.unit_view(courier).hp,
@@ -566,7 +564,7 @@ fn spell_immunity_suppresses_storm_hammer_stun_until_expiry_and_skips_courier() 
         "magical Storm Hammer splash must skip spell-immune courier"
     );
     // Dormant stun activates once short spell immunity expires before stun ends.
-    s.wait_for_status(dire, StatusFlags::STUNNED, secs(1.2));
+    s.wait_for_status(dire, StatusFlags::STUNNED, 1.2.s());
     s.expect_damaged_by(dire, mark, dire, AbilityId::STORM_BOLT);
 }
 
@@ -586,13 +584,13 @@ fn physical_unstable_concoction_damages_through_bkb_without_stunning() {
     s.hero(alch)
         .cast(AbilityId::UNSTABLE_CONCOCTION)
         .until_cast();
-    s.advance(secs(1.5));
+    s.advance(1.5.s());
     let log = s.measure(foe, |s| {
         s.hero(alch)
             .cast_on(AbilityId::UNSTABLE_CONCOCTION_THROW, foe)
             .until_launched();
         s.hero(foe).use_item("item_black_king_bar").until_cast();
-        s.wait_for_damage_on(foe, foe, secs(2.0));
+        s.wait_for_damage_on(foe, foe, 2.s());
     });
     assert!(
         log.damaged(foe).kind(DamageKind::Physical).total() > 0,
@@ -650,11 +648,11 @@ fn illusions_keep_vengeance_aura_percent_base_damage_and_800_400_vision() {
     let dmg_no_aura = s.unit_view(illu).attack_damage;
     assert_eq!(s.unit_view(illu).vision_radius, Some(Fixed::from_int(800)));
     s.time_of_day(true);
-    s.advance(ms(150));
+    s.advance(150.ms());
     assert_eq!(s.unit_view(illu).vision_radius, Some(Fixed::from_int(400)));
     let illu_pos = s.unit_view(illu).pos;
     s.hero(vs).at(offset(illu_pos, 100, 0));
-    s.advance(ms(200));
+    s.advance(200.ms());
     assert!(
         s.unit_view(illu).attack_damage > dmg_no_aura,
         "illusion keeps Vengeance Aura % base damage"
@@ -678,7 +676,7 @@ fn manual_orb_walk_does_not_aggro_enemy_lane_creeps() {
     s.hero(sven).at(offset(spot, 450, 0));
     s.create_creeps(viper, true, offset(spot, 200, 120));
     s.create_creeps(viper, false, offset(spot, 200, 200));
-    s.advance(ms(400));
+    s.advance(400.ms());
     let dire_creeps = s.find_units(viper, |u| {
         u.kind == UnitKind::CreepMelee
             && u.team == Team::Dire
@@ -688,7 +686,7 @@ fn manual_orb_walk_does_not_aggro_enemy_lane_creeps() {
     let viper_id = s.view(viper).id;
     s.hero(viper).cast_on(AbilityId::POISON_ATTACK, sven);
     s.assert_stays(
-        ms(660),
+        660.ms(),
         "manual Poison Attack must not aggro enemy lane creeps",
         |s| {
             !dire_creeps
@@ -737,14 +735,14 @@ fn attacking_allied_observer_ward_does_not_deaggro_tower() {
     s.create_creeps(axe, false, offset(dt1_pos, -450, 0));
     s.hero(axe)
         .use_item_on(ItemId::OBSERVER_WARD, offset(dt1_pos, -260, 120));
-    s.advance(ms(400));
+    s.advance(400.ms());
     let axe_id = s.view(axe).id;
     assert_eq!(s.aggro_target(axe, dt1), Some(axe_id));
     let ward = s.observer_wards(axe, Team::Radiant)[0];
     let _ = s.hero(axe).try_order(Order::Attack {
         target: Target::Unit(ward.id()),
     });
-    s.advance(ms(200));
+    s.advance(200.ms());
     assert_eq!(
         s.aggro_target(axe, dt1),
         Some(axe_id),

@@ -4,7 +4,7 @@ use bota_proto::{
     AbilityId as Ab, AbilitySlot, DamageKind, EffectId as Ef, Fixed, HeroId, ItemId, Order,
     RejectReason, StatusFlags, Target,
 };
-use bota_testkit::{ARENA_WEST, Seat, arena_east, assert_duration_approx, ms, secs};
+use bota_testkit::{ARENA_WEST, DurationExt, Seat, arena_east, assert_duration_approx};
 
 use super::{
     HOME, RIVER, arena, dmg_by, fx, home_at, home_dx, passive_arena, pt, solo_mid_passive,
@@ -54,11 +54,11 @@ fn tame_the_beasts_channel_scaling_early_crack_bkb_and_talents() {
     // Early crack via TAME_THE_BEASTS_CRACK deals less damage than full channel and fears enemy.
     let (hp_start, foe_pos) = (s.view(foe).hp, s.view(foe).pos);
     let _ = s.hero(rm).cast_on(Ab::TAME_THE_BEASTS, foe_pos);
-    s.wait_until(secs(1.0), "channeling Tame the Beasts", |s| {
+    s.wait_until(1.s(), "channeling Tame the Beasts", |s| {
         s.view(rm).is_channeling() && s.view(rm).try_ability(Ab::TAME_THE_BEASTS_CRACK).is_some()
     });
     let _ = s.hero(rm).cast(Ab::TAME_THE_BEASTS_CRACK);
-    s.wait_until(secs(0.5), "crack resolves and fears enemy", |s| {
+    s.wait_until(0.5.s(), "crack resolves and fears enemy", |s| {
         s.view(rm).try_ability(Ab::TAME_THE_BEASTS).is_some()
             && s.view(foe).has_effect(Ef::RINGMASTER_WHIP_FEAR)
     });
@@ -66,7 +66,7 @@ fn tame_the_beasts_channel_scaling_early_crack_bkb_and_talents() {
     assert!(early_dmg > 0);
 
     // Full channel with L15L Debuff Immunity + L20L Whip Damage talent deals much more.
-    s.advance(secs(2.0));
+    s.advance(2.s());
     s.hero(rm)
         .talent("special_bonus_unique_ringmaster_whip_debuff_immunity")
         .talent("special_bonus_unique_ringmaster_whip_damage")
@@ -74,16 +74,16 @@ fn tame_the_beasts_channel_scaling_early_crack_bkb_and_talents() {
     s.hero(foe).at(home_dx(250)).stop();
     let (pos2, hp2) = (s.view(foe).pos, s.view(foe).hp);
     let _ = s.hero(rm).cast_on(Ab::TAME_THE_BEASTS, pos2);
-    s.wait_until(secs(0.6), "L15L debuff immunity during channel", |s| {
+    s.wait_until(0.6.s(), "L15L debuff immunity during channel", |s| {
         s.view(rm).has_effect(Ef::RINGMASTER_WHIP_CHANNEL)
             && s.view(rm).has_status(StatusFlags::DEBUFF_IMMUNE)
     });
-    s.wait_for_channel_end(rm, secs(2.0));
-    s.advance(ms(100));
+    s.wait_for_channel_end(rm, 2.s());
+    s.advance(100.ms());
     assert!(hp2 - s.view(foe).hp > early_dmg);
 
     // 7.42 BKB: magical damage lands mitigated, while fear is suppressed.
-    s.advance(secs(2.5));
+    s.advance(2.5.s());
     s.hero(rm).refresh_hero(true, true);
     s.hero(foe)
         .at(home_dx(250))
@@ -93,11 +93,11 @@ fn tame_the_beasts_channel_scaling_early_crack_bkb_and_talents() {
     s.expect_status(foe, StatusFlags::DEBUFF_IMMUNE);
     let (hp_bkb, pos3) = (s.view(foe).hp, s.view(foe).pos);
     let _ = s.hero(rm).cast_on(Ab::TAME_THE_BEASTS, pos3);
-    s.wait_until(secs(0.6), "channeling on BKB foe", |s| {
+    s.wait_until(0.6.s(), "channeling on BKB foe", |s| {
         s.view(rm).is_channeling()
     });
-    s.wait_for_channel_end(rm, secs(2.0));
-    s.advance(ms(100));
+    s.wait_for_channel_end(rm, 2.s());
+    s.advance(100.ms());
     assert!(s.view(foe).hp < hp_bkb);
     s.expect_no_status(foe, StatusFlags::FEARED);
 }
@@ -122,7 +122,7 @@ fn escape_act_untargetability_mr_leash_scepter_explosion_and_reset_release() {
 
     // L25L strong dispels stun, grants +80% MR, untargetability, NOT invulnerable.
     let base_mr = s.view(ally).magic_resist;
-    s.hero(foe).stun(ally, secs(3.0));
+    s.hero(foe).stun(ally, 3.s());
     assert!(s.view(ally).is_stunned());
     s.hero(rm)
         .cast_on(Ab::ESCAPE_ACT, ally)
@@ -136,7 +136,7 @@ fn escape_act_untargetability_mr_leash_scepter_explosion_and_reset_release() {
         .expect_rejected(RejectReason::WrongTargetKind);
     let boxed_hp = s.view(ally).hp;
     s.hero(ally).damage(100, DamageKind::Pure);
-    s.advance(ms(50));
+    s.advance(50.ms());
     assert!(s.view(ally).hp < boxed_hp);
 
     // Popping box past leash radius triggers Scepter explosion damaging nearby enemy.
@@ -144,7 +144,7 @@ fn escape_act_untargetability_mr_leash_scepter_explosion_and_reset_release() {
     s.hero(foe).at(pop_pos + pt(100, 0));
     let foe_hp = s.view(foe).hp;
     s.hero(ally).at(pop_pos);
-    s.advance(ms(150));
+    s.advance(150.ms());
     s.expect_no_effect(ally, Ef::RINGMASTER_ESCAPE_ACT);
     assert!(s.view(foe).hp < foe_hp);
 
@@ -155,7 +155,7 @@ fn escape_act_untargetability_mr_leash_scepter_explosion_and_reset_release() {
         .cast_on(Ab::ESCAPE_ACT, ally)
         .until_effect(ally, Ef::RINGMASTER_ESCAPE_ACT);
     s.hero(rm).reset_hero();
-    s.advance(ms(100));
+    s.advance(100.ms());
     s.expect_no_effect(ally, Ef::RINGMASTER_ESCAPE_ACT);
 }
 
@@ -170,13 +170,13 @@ fn impalement_arts_penetrate_talent_and_spotlight_shard_burns_illusions() {
         pudge(500).level(15),
     ]);
     for seat in [rm, foe1, foe2] {
-        s.hero(seat).root_self(secs(15.0));
+        s.hero(seat).root_self(15.s());
     }
 
     // L15R penetrating dagger hits both aligned enemies and applies bleed.
     let (hp1, hp2, aim) = (s.view(foe1).hp, s.view(foe2).hp, s.view(foe2).pos);
     s.hero(rm).cast_on(Ab::IMPALEMENT_ARTS, aim).until_cast();
-    s.wait_until(secs(1.5), "penetrating dagger hits both foes", |s| {
+    s.wait_until(1.5.s(), "penetrating dagger hits both foes", |s| {
         s.view(foe1).has_effect(Ef::RINGMASTER_IMPALEMENT_BLEED)
             && s.view(foe2).has_effect(Ef::RINGMASTER_IMPALEMENT_BLEED)
     });
@@ -189,7 +189,7 @@ fn impalement_arts_penetrate_talent_and_spotlight_shard_burns_illusions() {
     s.hero(rm)
         .cast_on(Ab::SPOTLIGHT, ill_pos - pt(420, 150))
         .until_cast();
-    s.wait_until(secs(1.5), "Spotlight debuffs and burns illusion", |s| {
+    s.wait_until(1.5.s(), "Spotlight debuffs and burns illusion", |s| {
         s.try_unit_view(ill)
             .is_some_and(|u| u.has_effect(Ef::RINGMASTER_SPOTLIGHT_DEBUFF) && u.hp < ill_hp0)
     });
@@ -204,7 +204,7 @@ fn wheel_of_wonder_rolls_mesmerizes_and_explodes() {
     let hp0 = s.view(foe).hp;
     let aim = s.view(foe).pos + pt(120, 0);
     s.hero(rm).cast_on(Ab::WHEEL_OF_WONDER, aim).until_cast();
-    s.advance(secs(5.5));
+    s.advance(5.5.s());
     assert!(s.view(foe).hp < hp0 - 350);
 }
 
@@ -220,23 +220,23 @@ fn wheel_of_wonder_skips_bkb_then_mesmerizes_after_expiry() {
         .use_item("item_black_king_bar")
         .until_cast();
     // Wait until ~1.5s left on 9s BKB, then cast Wheel so it arms under BKB and persists past BKB.
-    s.advance(secs(7.0));
+    s.advance(7.s());
     s.hero(rm)
         .cast_on(Ab::WHEEL_OF_WONDER, wheel_pos)
         .until_cast();
-    s.advance(secs(1.2));
+    s.advance(1.2.s());
     s.expect_status(foe, StatusFlags::DEBUFF_IMMUNE);
     s.expect_no_effect(foe, Ef::RINGMASTER_WHEEL_MESMERIZE);
     s.expect_no_effect(foe, Ef::RINGMASTER_WHEEL_SLOW);
     s.expect_no_status(foe, StatusFlags::TAUNTED);
 
     let before_x = s.view(foe).pos.x;
-    s.wait_until(secs(3.5), "Wheel mesmerizes foe once BKB expires", |s| {
+    s.wait_until(3.5.s(), "Wheel mesmerizes foe once BKB expires", |s| {
         s.view(foe).has_effect(Ef::RINGMASTER_WHEEL_MESMERIZE)
             && s.view(foe).has_status(StatusFlags::PHASED)
     });
     s.expect_no_status(foe, StatusFlags::TAUNTED);
-    s.advance(ms(500));
+    s.advance(500.ms());
     assert!(s.view(foe).pos.x > before_x);
 }
 
@@ -256,15 +256,15 @@ fn queued_wheel_of_wonder_keeps_identity_when_shard_opens_spotlight() {
     });
     assert!(!s.view(rm).queue.is_empty());
     s.hero(rm).shard();
-    s.advance(ms(50));
+    s.advance(50.ms());
     assert_eq!(
         s.view(rm).abilities[usize::from(wheel_slot)].id,
         Ab::SPOTLIGHT
     );
-    s.wait_until(secs(2.0), "queued Wheel casts (not Spotlight)", |s| {
-        s.view(rm).ability_cooldown_remaining(Ab::WHEEL_OF_WONDER) > ms(0)
+    s.wait_until(2.s(), "queued Wheel casts (not Spotlight)", |s| {
+        s.view(rm).ability_cooldown_remaining(Ab::WHEEL_OF_WONDER) > 0.ms()
     });
-    assert_eq!(s.view(rm).ability_cooldown_remaining(Ab::SPOTLIGHT), ms(0));
+    assert_eq!(s.view(rm).ability_cooldown_remaining(Ab::SPOTLIGHT), 0.ms());
 }
 
 #[test]
@@ -280,11 +280,11 @@ fn dark_carnival_souvenirs_on_enemy_death_and_reset_teardown() {
     ]);
     assert_eq!(s.view(rm).abilities[3].id, Ab::EMPTY_SOUVENIR);
     s.hero(foe).suicide();
-    s.advance(ms(100));
+    s.advance(100.ms());
     s.expect_effect(rm, Ef::RINGMASTER_SOUVENIR_CHARGES);
     assert_ne!(s.view(rm).abilities[3].id, Ab::EMPTY_SOUVENIR);
     s.hero(rm).reset_hero();
-    s.advance(ms(100));
+    s.advance(100.ms());
     s.expect_no_effect(rm, Ef::RINGMASTER_SOUVENIR_CHARGES);
 }
 
@@ -300,7 +300,7 @@ fn ringmaster_l4_tame_the_beasts_full_channel_deals_500_base_damage() {
         s.hero(rm)
             .cast_on(Ab::TAME_THE_BEASTS, arena_east(260))
             .until_cast();
-        s.advance(secs(2.0));
+        s.advance(2.s());
     });
     assert!(dmg >= 360, "L4 full-channel Tame post-MR dmg={dmg}");
 }
@@ -313,11 +313,11 @@ fn ringmaster_scepter_escape_act_skips_daggers_when_impalement_arts_is_unlearned
             .learn(Ab::ESCAPE_ACT, 1),
         Seat::dire(HeroId::AXE).east(450),
     ]);
-    s.hero(rm).at(ARENA_WEST).root_self(secs(10.0));
-    s.hero(axe).root_self(secs(10.0));
+    s.hero(rm).at(ARENA_WEST).root_self(10.s());
+    s.hero(axe).root_self(10.s());
     let hp0 = s.view(axe).hp;
     s.hero(rm).cast_on(Ab::ESCAPE_ACT, rm).until_cast();
-    s.advance(secs(5.0));
+    s.advance(5.s());
     assert_eq!(s.view(axe).hp, hp0);
     s.expect_no_effect(axe, Ef::RINGMASTER_IMPALEMENT_BLEED);
 }
@@ -336,7 +336,7 @@ fn ringmaster_wheel_of_wonder_does_not_slow_or_mesmerize_debuff_immune_enemy() {
             .item("item_black_king_bar"),
     ]);
     s.start_game();
-    s.hold_and_disarm_all(&[rm, axe], secs(15.0));
+    s.hold_and_disarm_all(&[rm, axe], 15.s());
 
     let base_ms = s.view(axe).move_speed;
     s.hero(axe)
@@ -353,7 +353,7 @@ fn ringmaster_wheel_of_wonder_does_not_slow_or_mesmerize_debuff_immune_enemy() {
         .until_cast();
 
     // 0.2s cast point + 1.0s roll (1200u @ 1200 u/s) + full 4.0s trap = ~5.2s (not ~4.2s premature).
-    s.wait_until(secs(6.0), "Wheel of Wonder detonates on Axe", |s| {
+    s.wait_until(6.s(), "Wheel of Wonder detonates on Axe", |s| {
         if s.view(axe).has_status(StatusFlags::DEBUFF_IMMUNE) {
             assert!(s.view(axe).move_speed >= base_ms && !s.view(axe).is_taunted());
         }
@@ -367,8 +367,8 @@ fn ringmaster_wheel_of_wonder_does_not_slow_or_mesmerize_debuff_immune_enemy() {
     });
     assert_duration_approx(
         s.game_time() - cast_time,
-        secs(5.2),
-        ms(200),
+        5.2.s(),
+        200.ms(),
         "BKB enemy must not trigger premature Wheel detonation",
     );
 }
@@ -416,9 +416,9 @@ fn ringmaster_wheel_mesmerize_sets_phased_not_taunted() {
     .build();
 
     s.hero(axe).face_toward(wheel_pos);
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(rm).cast_on(Ab::WHEEL_OF_WONDER, wheel_pos);
-    s.advance(secs(1.8));
+    s.advance(1.8.s());
 
     s.observe(axe).silenced.assert_true();
     s.observe(axe).muted.assert_true();

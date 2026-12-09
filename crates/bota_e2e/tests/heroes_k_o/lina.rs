@@ -2,7 +2,7 @@
 
 use bota_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, StatusFlags as Sf, TalentSlot};
 use bota_testkit::{
-    ARENA_WEST, Seat, SeatHandle, TestServer, arena_east, assert_duration_approx, ms, secs,
+    ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, assert_duration_approx,
 };
 
 use crate::{arena_facing, dire, hit_dmg, passive_vs_pudge, rad};
@@ -38,7 +38,7 @@ fn lina_l1_stats_match_742a() {
 #[test]
 fn dragon_slave_hits_bkb_triggers_fiery_soul_slow_burn_and_l10l_cd() {
     let (mut s, [lina, foe]) = lina_p(10, &[(Ab::DRAGON_SLAVE, 4), (Ab::FIERY_SOUL, 1)], 400);
-    s.hero(foe).spell_immune(secs(10.0));
+    s.hero(foe).spell_immune(10.s());
 
     let (hp0, foe_pos) = (s.view(foe).hp, s.view(foe).pos);
     s.hero(lina)
@@ -49,8 +49,8 @@ fn dragon_slave_hits_bkb_triggers_fiery_soul_slow_burn_and_l10l_cd() {
     s.expect_effect(foe, Ef::LINA_SLOW_BURN);
     assert_duration_approx(
         s.view(lina).ability_cooldown_remaining(Ab::DRAGON_SLAVE),
-        secs(8.0),
-        ms(300),
+        8.s(),
+        300.ms(),
         "base L4 Dragon Slave CD is 8s",
     );
 
@@ -62,8 +62,8 @@ fn dragon_slave_hits_bkb_triggers_fiery_soul_slow_burn_and_l10l_cd() {
         .until_cast();
     assert_duration_approx(
         s.view(lina).ability_cooldown_remaining(Ab::DRAGON_SLAVE),
-        secs(5.0),
-        ms(100),
+        5.s(),
+        100.ms(),
         "L10L Dragon Slave CD is 5s",
     );
 }
@@ -75,7 +75,7 @@ fn light_strike_array_delay_bkb_stun_and_talents() {
     // Without L10R (+100 cast range), casting at 760u forces Lina to walk closer; with L10R she casts in place.
     let far_pos = arena_east(760);
     s.hero(lina).cast_on(Ab::LIGHT_STRIKE_ARRAY, far_pos);
-    s.advance(ms(150));
+    s.advance(150.ms());
     assert!(s.view(lina).pos.x > ARENA_WEST.x);
     s.hero(lina)
         .hold()
@@ -91,15 +91,15 @@ fn light_strike_array_delay_bkb_stun_and_talents() {
         .cast_on(Ab::LIGHT_STRIKE_ARRAY, foe_pos)
         .until_cast();
     // 0.5s delay after cast: not damaged yet after 150ms.
-    s.advance(ms(150));
+    s.advance(150.ms());
     assert_eq!(s.view(foe).hp, hp0);
-    s.wait_for_damage_on(lina, foe, secs(1.0));
+    s.wait_for_damage_on(lina, foe, 1.s());
     s.expect_status(foe, Sf::STUNNED);
 
     // BKB'd enemy takes Magical damage (with L15L +110 damage) without stun.
     s.wait_status_end(foe, Sf::STUNNED);
     s.hero(lina).talent(TalentSlot(2)).refresh();
-    s.hero(foe).spell_immune(secs(10.0));
+    s.hero(foe).spell_immune(10.s());
     let hp_bkb = s.view(foe).hp;
     s.hero(lina)
         .cast_on(Ab::LIGHT_STRIKE_ARRAY, foe_pos)
@@ -140,7 +140,7 @@ fn fiery_soul_fractional_ms_break_and_l20l_talent() {
     );
 
     // Break suppresses Fiery Soul bonuses.
-    s.break_passives(lina, secs(4.0));
+    s.break_passives(lina, 4.s());
     assert!(s.view(lina).attack_speed == base_as && s.view(lina).move_speed.to_int() <= base_ms);
     s.wait_status_end(lina, Sf::BROKEN);
 
@@ -165,15 +165,15 @@ fn flame_cloak_scepter_grants_unobstructed_mr_spell_amp_and_no_fiery_soul() {
         .until_hit_on(foe)
         .damage_on(foe);
 
-    s.wait_for_effect_end(lina, Ef::LINA_FIERY_SOUL, secs(20.0));
+    s.wait_for_effect_end(lina, Ef::LINA_FIERY_SOUL, 20.s());
     s.hero(lina)
         .refresh()
         .cast(Ab::FLAME_CLOAK)
         .until_effect(lina, Ef::LINA_FLAME_CLOAK);
     assert_duration_approx(
         s.view(lina).effect_duration(Ef::LINA_FLAME_CLOAK).unwrap(),
-        secs(8.0),
-        ms(50),
+        8.s(),
+        50.ms(),
         "Flame Cloak lasts 8s",
     );
     assert_eq!(
@@ -203,15 +203,15 @@ fn laguna_blade_delay_linkens_shard_supercharged_and_l20r_cd() {
     s.hero(lina).cast_on(Ab::LAGUNA_BLADE, foe).until_cast();
     assert_duration_approx(
         s.view(lina).ability_cooldown_remaining(Ab::LAGUNA_BLADE),
-        secs(50.0),
-        ms(150),
+        50.s(),
+        150.ms(),
         "base L3 Laguna CD is 50s",
     );
     s.expect_effect(foe, Ef::LINA_LAGUNA_BLADE);
     s.expect_effect(lina, Ef::LINA_SUPER_CHARGED);
     assert_eq!(s.view(lina).effect_stacks(Ef::LINA_FIERY_SOUL), Some(12));
     let hp_before = s.view(foe).hp;
-    s.wait_for_damage_on(lina, foe, secs(1.0));
+    s.wait_for_damage_on(lina, foe, 1.s());
     assert!(hp_before - s.view(foe).hp >= 400);
 
     // L20R cooldown reduction + Linken's Sphere blocks Laguna Blade.
@@ -221,11 +221,11 @@ fn laguna_blade_delay_linkens_shard_supercharged_and_l20r_cd() {
     s.hero(lina).cast_on(Ab::LAGUNA_BLADE, foe).until_cast();
     assert_duration_approx(
         s.view(lina).ability_cooldown_remaining(Ab::LAGUNA_BLADE),
-        secs(30.0),
-        ms(150),
+        30.s(),
+        150.ms(),
         "L20R Laguna CD is 30s",
     );
-    s.advance(secs(0.5));
+    s.advance(0.5.s());
     assert_eq!(s.view(foe).hp, hp_linkens);
 }
 
@@ -264,7 +264,7 @@ fn slow_burn_dot_l25r_upgrade_and_l25l_crit_and_reset_hero() {
         .cast_on(Ab::LIGHT_STRIKE_ARRAY, foe_pos)
         .until_cast()
         .reset_hero();
-    s.measure(lina, |s| s.advance(secs(1.0)))
+    s.measure(lina, |s| s.advance(1.s()))
         .damaged(foe)
         .assert_none();
 }
@@ -317,7 +317,7 @@ fn slow_burn_stacks_independently_unbreakable_and_barrier_triggers_fiery_soul() 
     s.hero(foe).level(25).item("item_pipe");
 
     // 1. Break Lina: Slow Burn is unbreakable and still applies on Laguna Blade.
-    s.break_passives(lina, secs(4.0));
+    s.break_passives(lina, 4.s());
     s.hero(lina)
         .cast_on(Ab::LAGUNA_BLADE, foe)
         .until_effect(foe, Ef::LINA_SLOW_BURN);
@@ -333,7 +333,7 @@ fn slow_burn_stacks_independently_unbreakable_and_barrier_triggers_fiery_soul() 
     s.hero(foe).use_item("item_pipe").until_completed();
     let foe_pos = s.view(foe).pos;
     s.hero(lina).cast_on(Ab::DRAGON_SLAVE, foe_pos).until_cast();
-    s.wait_until(secs(2.0), "2nd Slow Burn through Pipe", |s| {
+    s.wait_until(2.s(), "2nd Slow Burn through Pipe", |s| {
         s.view(foe).effect_count(Ef::LINA_SLOW_BURN) == 2
     });
     assert!(s.view(lina).effect_stacks(Ef::LINA_FIERY_SOUL).unwrap_or(0) > fs_before);

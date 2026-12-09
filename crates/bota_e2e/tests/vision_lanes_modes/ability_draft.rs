@@ -15,7 +15,9 @@ use bota_proto::{
     HeroId, ItemId, Order, RejectReason, SlotId, StatusFlags, TalentSlot, Target, Vec2,
     game_limits::MAX_ABILITY_SLOTS,
 };
-use bota_testkit::{ARENA_EAST, ARENA_WEST, Seat, SeatHandle, SeatedBuilder, TestServer, ms, secs};
+use bota_testkit::{
+    ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, SeatedBuilder, TestServer,
+};
 
 fn offset(p: Vec2, dx: i32, dy: i32) -> Vec2 {
     p + Vec2::from_ints(dx, dy)
@@ -99,7 +101,7 @@ fn toggle_auto_slot(s: &mut TestServer, seat: SeatHandle, slot: AbilitySlot) {
 }
 
 fn wait_slot(s: &mut TestServer, seat: SeatHandle, slot: usize, want: Ab) {
-    s.wait_until(secs(3.0), "ability slot swaps", |srv| {
+    s.wait_until(3.s(), "ability slot swaps", |srv| {
         bar(srv, seat)[slot] == want
     });
 }
@@ -132,7 +134,7 @@ fn assert_edda_upgrades_drafted_basic(foe_hero: HeroId, foreign_ab: Ab) {
     assert_eq!(s.view(wyv).ability_level(foreign_ab), Some(4));
 
     s.hero(wyv).consume_edda(foreign_ab);
-    s.wait_until(secs(0.5), "Edda raises drafted basic to level 5", |s| {
+    s.wait_until(0.5.s(), "Edda raises drafted basic to level 5", |s| {
         s.view(wyv).ability_level(foreign_ab) == Some(5)
     });
     assert_eq!(s.view(wyv).abilities[0].max_level, 5);
@@ -143,7 +145,7 @@ fn assert_edda_upgrades_drafted_basic(foe_hero: HeroId, foreign_ab: Ab) {
         assert!(s.view(wyv).armor >= armor0 + Fixed::from_int(14));
     } else {
         s.hero(wyv).cast_on(foreign_ab, foe).until_cast();
-        s.wait_until(secs(2.0), "level-5 drafted basic damages target", |s| {
+        s.wait_until(2.s(), "level-5 drafted basic damages target", |s| {
             s.view(foe).hp < foe_hp0
         });
     }
@@ -213,11 +215,11 @@ fn assert_ad_cross_kit_matrix(indices: &[usize]) {
                     target,
                 }),
             )]);
-            s.advance(ms(150));
+            s.advance(150.ms());
         }
 
         s.hero(a).reset_hero();
-        s.advance(ms(100));
+        s.advance(100.ms());
         let reset_bar = s.view(a).ability_bar();
         for (slot_idx, &expected) in kit_a.abilities.iter().enumerate() {
             assert_eq!(
@@ -452,7 +454,7 @@ fn ad_shadowraze_link_standalone_ultimates_innates_lotus_and_illusions() {
     }
     let hp0 = s.view(pudge).hp;
     cast_s(&mut s, sven, 0, Target::None);
-    s.wait_until(secs(2.0), "Shadowraze damages Pudge", |s| {
+    s.wait_until(2.s(), "Shadowraze damages Pudge", |s| {
         s.view(pudge).hp < hp0
     });
 
@@ -463,7 +465,7 @@ fn ad_shadowraze_link_standalone_ultimates_innates_lotus_and_illusions() {
     learn(&mut s, sven, 3);
     let hp1 = s.view(pudge).hp;
     cast_s(&mut s, sven, 3, Target::None);
-    s.wait_until(secs(2.0), "standalone Eclipse damages Pudge", |s| {
+    s.wait_until(2.s(), "standalone Eclipse damages Pudge", |s| {
         s.view(pudge).hp < hp1
     });
 
@@ -473,14 +475,14 @@ fn ad_shadowraze_link_standalone_ultimates_innates_lotus_and_illusions() {
     s.expect_effect(pudge, Ef::BRILLIANCE_AURA_EFFECT);
     let sven_hp0 = s.view(sven).hp;
     cast_s(&mut s, pudge, 3, Target::None);
-    s.wait_until(secs(3.0), "standalone Requiem damages Sven", |s| {
+    s.wait_until(3.s(), "standalone Requiem damages Sven", |s| {
         s.view(sven).hp < sven_hp0
     });
 
     s.hero(sven).refresh();
     let pre_death = s.view(sven).hp;
     s.hero(sven).destroy(pudge);
-    s.wait_until(secs(2.0), "Requiem death release damages Sven", |s| {
+    s.wait_until(2.s(), "Requiem death release damages Sven", |s| {
         s.view(sven).hp < pre_death
     });
     s.hero(pudge).respawn().at(offset(ARENA_WEST, 200, 0));
@@ -501,7 +503,7 @@ fn ad_shadowraze_link_standalone_ultimates_innates_lotus_and_illusions() {
     let ill = s.spawn_manta_illusions(sven)[0];
     let axe_hp0 = s.view(axe).hp;
     s.unit(ill).attack(pudge);
-    s.wait_until(secs(3.0), "illusion Moon Glaives bounce", |s| {
+    s.wait_until(3.s(), "illusion Moon Glaives bounce", |s| {
         s.view(axe).hp < axe_hp0
     });
 }
@@ -543,9 +545,7 @@ fn ad_scepter_vendetta_burrow_swap_keeps_8_slot_bar_stable() {
     assert_eq!(bar(&s, p), expected);
 
     cast_slot(&mut s, p, burrow_slot, Target::None);
-    s.wait_until(secs(3.0), "Unburrow restores Burrow", |s| {
-        bar(s, p) == before
-    });
+    s.wait_until(3.s(), "Unburrow restores Burrow", |s| bar(s, p) == before);
 }
 
 #[test]
@@ -842,7 +842,7 @@ fn ad_slot_stability_freezing_field_and_enchantress_shard_scepter() {
         (Ab::BUNNY_HOP, Target::None),
     ] {
         cast_slot(&mut s2, pudge, both[&ab], tgt);
-        s2.wait_until(secs(1.5), "projected bar ability casts", |s| {
+        s2.wait_until(1.5.s(), "projected bar ability casts", |s| {
             !s.view(pudge).ability_ready(ab)
         });
     }
@@ -861,7 +861,7 @@ fn ad_slot_stability_sun_ray_and_rollup_active_swaps() {
     cast_s(&mut s, p, 0, Target::Pos(offset(start, 400, 0)));
     wait_slot(&mut s, p, 0, Ab::SUN_RAY_STOP);
     s.hero(p).move_to(offset(start, 500, 0));
-    s.advance(ms(500));
+    s.advance(500.ms());
     assert_eq!(s.view(p).pos, start);
 
     s.hero(p).scepter().shard();
@@ -906,7 +906,7 @@ fn ad_monkey_king_transfiguration_mischief_axes_and_song_cancel() {
     toggle_auto_slot(&mut s, mk, axes);
     assert_eq!(bar(&s, mk)[usize::from(axes.0)], Ab::WHIRLING_AXES_MELEE);
     cast_slot(&mut s, mk, axes, Target::None);
-    s.wait_until(secs(0.5), "Whirling Axes Melee CD", |s| {
+    s.wait_until(0.5.s(), "Whirling Axes Melee CD", |s| {
         !s.view(mk).ability_ready(Ab::WHIRLING_AXES_MELEE)
     });
 
@@ -931,7 +931,7 @@ fn ad_monkey_king_transfiguration_mischief_axes_and_song_cancel() {
     cast_s(&mut s2, p, 3, Target::None);
     wait_slot(&mut s2, p, 3, Ab::SONG_OF_THE_SIREN_CANCEL);
     cast_s(&mut s2, p, 3, Target::None);
-    s2.wait_until(secs(1.0), "Song restored", |s| bar(s, p) == upgraded);
+    s2.wait_until(1.s(), "Song restored", |s| bar(s, p) == upgraded);
 }
 
 #[test]
@@ -963,7 +963,7 @@ fn ad_visage_familiar_upgrade_orders() {
         assert!(final_bar.contains(&Ab::CLOAK_STONE_FORM) && final_bar.contains(&Ab::NIMBUS));
 
         cast_s(&mut s, v, 3, Target::None);
-        s.advance(ms(300));
+        s.advance(300.ms());
         cast_slot(&mut s, v, cmd_slot, Target::None);
         s.hero(v).cast(Ab::CLOAK_STONE_FORM).until_cast();
         s.expect_cooldown(v, Ab::CLOAK_STONE_FORM);
@@ -1064,7 +1064,7 @@ fn ad_lina_drafted_battle_hunger_and_counter_helix() {
     let axe_hp0 = s.view(axe).hp;
     let cp = s.checkpoint();
     s.hero(axe).attack(lina);
-    s.wait_until(secs(5.0), "Counter Helix procs on Lina", |s| {
+    s.wait_until(5.s(), "Counter Helix procs on Lina", |s| {
         s.events_for(lina).since(cp).find(|ev| {
             matches!(ev, EventKind::Damaged { target, amount, kind: DamageKind::Pure, .. } if *target == axe_id && *amount >= 155)
         }).is_some()
@@ -1083,7 +1083,7 @@ fn ad_queued_cast_slot_stability_and_nothl_projection_return() {
             .max_abilities(),
         Seat::dire(HeroId::AXE).at(offset(ARENA_WEST, 300, 0)),
     )
-    .order_delay(0, ms(100))
+    .order_delay(0, 100.ms())
     .build();
     s.hero(pa)
         .cast_on(Ab::NIGHTMARE, axe)
@@ -1129,7 +1129,7 @@ fn ad_queued_cast_slot_stability_and_nothl_projection_return() {
             && bar(&s2, axe2).contains(&Ab::THROUGH_THE_REALM)
     );
 
-    s2.advance(secs(1.6));
+    s2.advance(1.6.s());
     cast_s(&mut s2, axe2, 3, Target::None);
     wait_slot(&mut s2, axe2, 3, Ab::NOTHL_PROJECTION);
 }

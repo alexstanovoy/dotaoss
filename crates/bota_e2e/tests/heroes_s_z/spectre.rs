@@ -77,7 +77,7 @@ fn spectral_dagger_path_haste_free_pathing_slow_and_bkb_ground_cast() {
         .cast_on(Ab::SPECTRAL_DAGGER, foe2_pos)
         .until_effect(foe2, Ef::SPECTRAL_DAGGER_TRACK);
     s2.expect_effect(hero2, Ef::SPECTRAL_DAGGER_HASTE);
-    assert_eq!(s2.view(foe2).item_cooldown(Item::LINKENS_SPHERE), secs(0.0));
+    assert_eq!(s2.view(foe2).item_cooldown(Item::LINKENS_SPHERE), 0.s());
 }
 
 #[test]
@@ -93,7 +93,7 @@ fn shadow_step_haunt_reality_swap_and_scepter_fear() {
 
     // Shadow Step creates 1 illusion; Reality onto it swaps without applying Haunt Fear.
     s.hero(hero).cast_on(Ab::SHADOW_STEP, foe).until_cast();
-    s.wait_until(secs(1.0), "Shadow Step illusion spawns", |s| {
+    s.wait_until(1.s(), "Shadow Step illusion spawns", |s| {
         s.view(hero).allied_illusions_of(Hero::SPECTRE).count() == 1
     });
     let shadow_pos = s
@@ -103,7 +103,7 @@ fn shadow_step_haunt_reality_swap_and_scepter_fear() {
         .unwrap()
         .pos;
     s.hero(hero).cast_on(Ab::REALITY, shadow_pos).until_cast();
-    s.wait_until(secs(1.0), "Shadow Step illusion consumed", |s| {
+    s.wait_until(1.s(), "Shadow Step illusion consumed", |s| {
         s.view(hero).allied_illusions_of(Hero::SPECTRE).count() == 0
     });
     s.expect_no_effect(foe, Ef::HAUNT_FEAR);
@@ -113,7 +113,7 @@ fn shadow_step_haunt_reality_swap_and_scepter_fear() {
         .refresh_hero(true, true)
         .cast(Ab::HAUNT)
         .until_cast();
-    s.wait_until(secs(2.5), "Haunt spawns 2 illusions", |s| {
+    s.wait_until(2.5.s(), "Haunt spawns 2 illusions", |s| {
         s.view(hero).allied_illusions_of(Hero::SPECTRE).count() == 2
     });
     s.expect_no_effect(foe, Ef::HAUNT_FEAR);
@@ -140,7 +140,7 @@ fn shadow_step_haunt_reality_swap_and_scepter_fear() {
         .map(|u| u.pos);
     if let Some(other_pos) = other_pos {
         s.hero(hero).cast_on(Ab::REALITY, other_pos).until_cast();
-        s.advance(ms(250));
+        s.advance(250.ms());
         s.expect_no_effect(second, Ef::HAUNT_FEAR);
     }
 }
@@ -170,7 +170,7 @@ fn dispersion_pre_mitigation_reduction_aoe_reflection_shard_and_no_bounce() {
     assert_eq!(hit(&mut s, 500), (365, 135));
 
     // Break disables Dispersion completely.
-    s.break_passives(hero, secs(5.0));
+    s.break_passives(hero, 5.s());
     assert_eq!(hit(&mut s, 200), (200, 0));
 }
 
@@ -191,7 +191,7 @@ fn spectre_linked_sub_ability_and_reset_teardown() {
         .until_cast()
         .cast(Ab::HAUNT)
         .until_cast();
-    s.wait_until(secs(2.0), "Haunt illusion spawns", |s| {
+    s.wait_until(2.s(), "Haunt illusion spawns", |s| {
         s.view(hero).allied_illusions_of(Hero::SPECTRE).count() >= 1
     });
 
@@ -225,7 +225,7 @@ fn haunt_orders_are_scripted_and_fog_uses_illusion_sight() {
     );
 
     s.hero(hero).cast(Ab::HAUNT).until_cast();
-    s.wait_until(secs(2.5), "Haunt illusion reveals foe", |s| {
+    s.wait_until(2.5.s(), "Haunt illusion reveals foe", |s| {
         s.can_see(hero, foe)
     });
     assert!(
@@ -285,7 +285,7 @@ fn illusion_damage_talent_changes_existing_manta_illusions() {
     let dmg_before = hit5(&mut s);
 
     s.hero(hero).talent(TalentSlot(7));
-    s.advance(ms(50));
+    s.advance(50.ms());
     let dmg_after = hit5(&mut s);
     assert!(
         dmg_after > dmg_before,
@@ -310,7 +310,7 @@ fn dispersion_splits_amplified_damage_before_a_barrier() {
             pure_damage: 14_000,
             ..ModifierSpec::NOMINAL
         },
-        secs(5.0),
+        5.s(),
     );
     // L4 Brain Sap = 300 Pure * 1.4 = 420 Pure -> 18% Dispersion reflects ~76 Pure.
     let reflected = s
@@ -342,7 +342,7 @@ fn reality_with_shard_leaves_no_spectral_dagger_trail() {
     );
 
     s.hero(hero).cast_on(Ab::SHADOW_STEP, foe).until_cast();
-    s.wait_until(secs(1.0), "Shadow Step illusion spawns", |s| {
+    s.wait_until(1.s(), "Shadow Step illusion spawns", |s| {
         s.view(hero).allied_illusions_of(Hero::SPECTRE).count() == 1
     });
     let ill_pos = s
@@ -352,7 +352,7 @@ fn reality_with_shard_leaves_no_spectral_dagger_trail() {
         .unwrap()
         .pos;
     s.hero(hero).cast_on(Ab::REALITY, ill_pos).until_cast();
-    s.wait_until(secs(1.0), "Reality completes", |s| {
+    s.wait_until(1.s(), "Reality completes", |s| {
         s.view(hero).allied_illusions_of(Hero::SPECTRE).count() == 0
     });
     s.expect_no_effect(foe, Ef::SPECTRAL_DAGGER_TRACK);
@@ -407,20 +407,20 @@ fn spectral_dagger_unit_impact_consumes_linkens_without_lotus_reflection() {
         }
         // Linken's triggers on impact, not on cast.
         if linkens {
-            assert_eq!(s.view(foe).item_cooldown(Item::LINKENS_SPHERE), secs(0.0));
+            assert_eq!(s.view(foe).item_cooldown(Item::LINKENS_SPHERE), 0.s());
         }
         if lotus {
             s.activate_lotus(foe);
         }
-        s.wait_until(secs(2.0), "Spectral Dagger resolves", |s| {
+        s.wait_until(2.s(), "Spectral Dagger resolves", |s| {
             s.view(foe).has_effect(Ef::SPECTRAL_DAGGER_TRACK)
-                || s.view(foe).item_cooldown(Item::LINKENS_SPHERE) > secs(0.0)
+                || s.view(foe).item_cooldown(Item::LINKENS_SPHERE) > 0.s()
         });
 
         let blocked = unit_target && linkens;
         if linkens {
             assert_eq!(
-                s.view(foe).item_cooldown(Item::LINKENS_SPHERE) > secs(0.0),
+                s.view(foe).item_cooldown(Item::LINKENS_SPHERE) > 0.s(),
                 blocked
             );
         }
@@ -457,7 +457,7 @@ fn spectre_reality_has_invulnerable_travel_time() {
     let (mut s, [spec, axe]) = arena_of([me().level(6).learn(Ab::SHADOW_STEP, 1), axe_at(600)]);
     let far = arena_east(600);
     s.hero(spec).cast_on(Ab::SHADOW_STEP, axe).until_cast();
-    s.wait_until(secs(1.0), "Shadow Step illusion spawns", |s| {
+    s.wait_until(1.s(), "Shadow Step illusion spawns", |s| {
         !s.illusions_of(spec).is_empty()
     });
     s.hero(spec).cast_on(Ab::REALITY, far);

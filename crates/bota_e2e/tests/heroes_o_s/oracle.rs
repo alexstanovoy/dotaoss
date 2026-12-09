@@ -6,7 +6,7 @@ use bota_proto::{
     RuneKind, StatusFlags, UnitKind,
 };
 use bota_testkit::{
-    ARENA_WEST, Seat, SeatHandle, TestServer, arena_east, assert_duration_approx, item, ms, secs,
+    ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, assert_duration_approx, item,
 };
 
 use crate::{arena, draft_arena, fx, passive_arena, pt};
@@ -33,7 +33,7 @@ fn oracle_with_card(want: Ef) -> (TestServer, SeatHandle, SeatHandle, SeatHandle
         ])
         .seed(seed)
         .build();
-        s.wait_until(secs(1.0), "Diviner's Deck draws card", |s| {
+        s.wait_until(1.s(), "Diviner's Deck draws card", |s| {
             current_deck_card(s, oracle).is_some()
         });
         if current_deck_card(&s, oracle) == Some(want) {
@@ -122,7 +122,7 @@ fn fortunes_end_linkens_and_l25r_constant_purge() {
             .disarmed(),
     ]);
     s.hero(oracle).cast_on(Ab::FORTUNES_END, foe).until_cast();
-    s.wait_until(secs(4.5), "Linken's spends spell block", |s| {
+    s.wait_until(4.5.s(), "Linken's spends spell block", |s| {
         !s.view(foe).item_ready(ItemId::LINKENS_SPHERE)
     });
     s.expect_no_effect(foe, Ef::ORACLE_FORTUNES_END);
@@ -171,7 +171,7 @@ fn purifying_flames_non_lethal_on_ally_heals_and_l15l_enemy_amp() {
         .until_cast();
     assert!(s.is_alive(ally) && s.view(ally).hp >= 1);
     s.expect_effect(ally, Ef::ORACLE_PURIFYING_FLAMES);
-    s.wait_until(secs(4.0), "Flames HoT heals ally above start HP", |s| {
+    s.wait_until(4.s(), "Flames HoT heals ally above start HP", |s| {
         s.view(ally).hp > low_hp
     });
 
@@ -211,7 +211,7 @@ fn rain_of_destiny_shard_heals_allies_damages_enemies_and_shifts_heal_amp() {
         .until_cast();
     s.wait_effect(oracle, Ef::ORACLE_RAIN_OF_DESTINY);
     s.wait_effect(foe, Ef::ORACLE_RAIN_OF_DESTINY);
-    s.advance(secs(1.5));
+    s.advance(1.5.s());
     assert!(s.view(oracle).hp > oracle_hp0 && s.view(foe).hp < foe_hp0);
 
     s.hero(oracle).set_pools(30, 100);
@@ -224,18 +224,18 @@ fn diviners_deck_scepter_rotates_tarot_cards_and_card_returns_on_buyback() {
     let (mut s, oracle, _, _) = oracle_with_card(Ef::ORACLE_DECK_DEATH);
     let first = Ef::ORACLE_DECK_DEATH;
     let left_start = s.view(oracle).effect_remaining(first).unwrap();
-    assert_duration_approx(left_start, secs(90.0), secs(1.0), "Diviner's Deck 90s");
+    assert_duration_approx(left_start, 90.s(), 1.s(), "Diviner's Deck 90s");
 
     s.hero(oracle).set_gold(10_000).suicide();
     assert!(!s.is_alive(oracle));
-    s.advance(secs(1.0));
+    s.advance(1.s());
     s.hero(oracle).buyback();
     s.wait_respawn(oracle);
     s.expect_effect(oracle, first);
     let left_after_bb = s.view(oracle).effect_remaining(first).unwrap();
-    assert!(left_after_bb < left_start && left_after_bb > secs(85.0));
+    assert!(left_after_bb < left_start && left_after_bb > 85.s());
 
-    s.wait_for_effect_end(oracle, first, secs(95.0));
+    s.wait_for_effect_end(oracle, first, 95.s());
     assert_ne!(current_deck_card(&s, oracle).expect("rotated"), first);
 }
 
@@ -254,7 +254,7 @@ fn diviners_deck_the_fool_doubles_bounty_rune_gold() {
         .min_by_key(|r| r.pos.distance_squared(rune_pos))
         .expect("spawned bounty rune");
     s.hero(oracle).at(rune.pos + pt(-40, 0)).take(rune.id);
-    s.wait_until(secs(3.0), "Oracle picks up Bounty Rune", |s| {
+    s.wait_until(3.s(), "Oracle picks up Bounty Rune", |s| {
         s.view_of(oracle).runes.iter().all(|r| r.id != rune.id)
     });
     assert!(s.player(oracle).gold() - gold0 >= rune.gold.unwrap_or(40) * 2 - 2);
@@ -293,9 +293,9 @@ fn false_promise_strong_dispels_delays_damage_doubles_heals_and_kills_when_net_l
     ]);
 
     // Cast range: 800 at L1 -> 900 at L3.
-    s.hero(oracle).root_self(secs(5.0));
+    s.hero(oracle).root_self(5.s());
     let _ = s.hero(oracle).cast_on(Ab::FALSE_PROMISE, ally);
-    s.advance(ms(500));
+    s.advance(500.ms());
     s.expect_no_effect(ally, Ef::ORACLE_FALSE_PROMISE);
     s.hero(oracle)
         .stop()
@@ -303,12 +303,12 @@ fn false_promise_strong_dispels_delays_damage_doubles_heals_and_kills_when_net_l
         .cast_on(Ab::FALSE_PROMISE, ally)
         .until_cast();
     s.expect_effect(ally, Ef::ORACLE_FALSE_PROMISE);
-    s.wait_for_effect_end(ally, Ef::ORACLE_FALSE_PROMISE, secs(12.0));
+    s.wait_for_effect_end(ally, Ef::ORACLE_FALSE_PROMISE, 12.s());
     s.hero(ally).at(arena_east(200));
     s.hero(oracle).refresh();
 
     // Strong Dispel removes stun; L10L grants +8 armor; delayed damage + 2x heal saves ally.
-    s.hero(foe).stun(ally, secs(4.0));
+    s.hero(foe).stun(ally, 4.s());
     let armor0 = s.view(ally).armor;
     s.hero(ally).set_pools(45, 100);
     s.hero(oracle).cast_on(Ab::FALSE_PROMISE, ally).until_cast();
@@ -321,7 +321,7 @@ fn false_promise_strong_dispels_delays_damage_doubles_heals_and_kills_when_net_l
     assert!(s.is_alive(ally) && s.view(ally).hp == hp_frozen);
     s.hero(ally).use_item("item_mekansm").until_cast();
     assert_eq!(s.view(ally).hp, hp_frozen);
-    s.wait_for_effect_end(ally, Ef::ORACLE_FALSE_PROMISE, secs(12.0));
+    s.wait_for_effect_end(ally, Ef::ORACLE_FALSE_PROMISE, 12.s());
     assert!(s.is_alive(ally) && s.view(ally).hp > hp_frozen);
 
     // Lethal net damage with no heal kills on expiry.
@@ -332,7 +332,7 @@ fn false_promise_strong_dispels_delays_damage_doubles_heals_and_kills_when_net_l
         .damage_on(ally, 800, DamageKind::Pure)
         .damage_on(ally, 800, DamageKind::Pure);
     assert!(s.is_alive(ally));
-    s.wait_for_death(ally, secs(12.0));
+    s.wait_for_death(ally, 12.s());
 }
 
 #[test]
@@ -352,7 +352,7 @@ fn false_promise_shallow_grave_saves_at_one_hp() {
     s.hero(foe)
         .damage_on(ally, 800, DamageKind::Pure)
         .damage_on(ally, 800, DamageKind::Pure);
-    s.advance(secs(6.0));
+    s.advance(6.s());
     s.hero(dazzle).cast_on(Ab::SHALLOW_GRAVE, ally).until_cast();
     s.wait_effect_end(ally, Ef::ORACLE_FALSE_PROMISE);
     assert!(s.is_alive(ally) && s.view(ally).hp == 1);
@@ -371,10 +371,10 @@ fn false_promise_manta_banish_delays_lethal_settlement() {
     s.hero(foe)
         .damage_on(ally, 800, DamageKind::Pure)
         .damage_on(ally, 800, DamageKind::Pure);
-    s.wait_until(secs(8.0), "False Promise nearly expired", |s| {
+    s.wait_until(8.s(), "False Promise nearly expired", |s| {
         s.view(ally)
             .effect_remaining(Ef::ORACLE_FALSE_PROMISE)
-            .is_some_and(|d| d <= ms(70))
+            .is_some_and(|d| d <= 70.ms())
     });
     s.hero(ally).use_item(ItemId::MANTA).until_cast();
     s.wait_effect_end(ally, Ef::ORACLE_FALSE_PROMISE);
@@ -399,7 +399,7 @@ fn false_promise_delayed_allied_purifying_flames_non_lethal() {
         .cast_on(Ab::PURIFYING_FLAMES, ally)
         .until_cast();
     s.hero(foe).use_item_on("item_nullifier", ally).until_hit();
-    s.wait_for_effect_end(ally, Ef::ORACLE_FALSE_PROMISE, secs(12.0));
+    s.wait_for_effect_end(ally, Ef::ORACLE_FALSE_PROMISE, 12.s());
     assert!(s.is_alive(ally) && s.view(ally).hp < hp_low);
 }
 
@@ -422,9 +422,9 @@ fn false_promise_ice_blast_blocks_banked_healing() {
         .cast_on(Ab::FALSE_PROMISE, oracle)
         .until_cast();
     s.hero(oracle).use_item("item_mekansm").until_cast();
-    s.advance(secs(4.5));
+    s.advance(4.5.s());
     s.hero(aa).cast_on(Ab::ICE_BLAST, ARENA_WEST).until_cast();
-    s.advance(ms(150));
+    s.advance(150.ms());
     s.hero(aa).cast(Ab::ICE_BLAST_RELEASE).until_cast();
     s.wait_effect(oracle, Ef::ICE_BLAST);
     s.wait_effect_end(oracle, Ef::ORACLE_FALSE_PROMISE);
@@ -457,7 +457,7 @@ fn reapers_scythe_during_borrowed_time_banks_promise_healing_and_keeps_aeon_read
     s.hero(necro)
         .cast_on(Ab::REAPERS_SCYTHE, abaddon)
         .until_cast();
-    s.advance(secs(2.5));
+    s.advance(2.5.s());
     assert!(s.view(abaddon).item_ready(ItemId::AEON_DISK) && s.view(abaddon).hp == hp_frozen);
     s.wait_effect_end(abaddon, Ef::ORACLE_FALSE_PROMISE);
     assert!(s.is_alive(abaddon) && s.view(abaddon).hp > hp_frozen + 100);
@@ -484,7 +484,7 @@ fn fortunes_end_dispels_cyclone_in_aoe_and_rejects_direct_target() {
     s.hero(oracle)
         .cast_on(Ab::FORTUNES_END, oracle)
         .until_cast();
-    s.advance(ms(250));
+    s.advance(250.ms());
     s.hero(oracle).stop();
     s.wait_effect(foe, Ef::ORACLE_FORTUNES_END);
     s.expect_no_status(foe, StatusFlags::INVULNERABLE);
@@ -505,7 +505,7 @@ fn fortunes_end_lotus_reflect_spends_casters_linkens() {
         .until_cast();
     s.hero(foe).use_item_on(ItemId::LOTUS_ORB, foe).until_cast();
     s.hero(oracle).cast_on(Ab::FORTUNES_END, foe).until_hit();
-    s.wait_until(secs(2.0), "reflected Fortune's End pops Linken's", |s| {
+    s.wait_until(2.s(), "reflected Fortune's End pops Linken's", |s| {
         !s.view(oracle).item_ready(ItemId::LINKENS_SPHERE)
     });
     s.expect_effect(foe, Ef::ORACLE_FORTUNES_END);
@@ -579,8 +579,8 @@ fn prognosticate_matches_spawned_power_runes_and_reveals_roshan_timer_to_team() 
         assert_eq!(s.view_of(foe).predicted_power_rune, None);
         assert_eq!(s.full_view().predicted_power_rune, predicted);
 
-        s.wait_for_game_clock((minute * 60) as i32, secs(4.0));
-        s.wait_until(secs(1.0), "power rune spawned", |s| {
+        s.wait_for_game_clock((minute * 60) as i32, 4.s());
+        s.wait_until(1.s(), "power rune spawned", |s| {
             s.full_view()
                 .runes
                 .iter()
@@ -604,7 +604,7 @@ fn prognosticate_matches_spawned_power_runes_and_reveals_roshan_timer_to_team() 
     s.hero(oracle).at(roshan_pos + pt(-150, 0));
     let roshan = s.require_unit(oracle, |u| u.kind == UnitKind::Roshan);
     s.hero(oracle).destroy(roshan);
-    s.wait_until(secs(1.0), "Roshan respawn predicted", |s| {
+    s.wait_until(1.s(), "Roshan respawn predicted", |s| {
         s.view_of(oracle).lairs[0].predicted_respawn_at.is_some()
     });
     let rad_pred = s.view_of(oracle).lairs[0].predicted_respawn_at;
@@ -653,14 +653,14 @@ fn oracle_false_promise_settles_damage_after_astral_imprisonment_ends() {
         .view(od)
         .effect_remaining(Ef::ORACLE_FALSE_PROMISE)
         .unwrap();
-    s.advance(left.saturating_sub(secs(0.9)));
+    s.advance(left.saturating_sub(0.9.s()));
     s.hero(od)
         .cast_on(Ab::ASTRAL_IMPRISONMENT, od)
         .until_effect(od, Ef::ASTRAL_IMPRISONMENT_PRISON);
     s.wait_effect_end(od, Ef::ORACLE_FALSE_PROMISE);
     assert_eq!(s.view(od).hp, hp);
     s.wait_effect_end(od, Ef::ASTRAL_IMPRISONMENT_PRISON);
-    s.wait_until(secs(1.0), "delayed damage settles after Astral", |s| {
+    s.wait_until(1.s(), "delayed damage settles after Astral", |s| {
         s.view(od).hp <= hp - 100
     });
 }

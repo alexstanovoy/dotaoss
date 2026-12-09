@@ -14,7 +14,7 @@ use bota_proto::{
     UnitView, Vec2,
 };
 use bota_testkit::{
-    ARENA_EAST, ARENA_WEST, Seat, SeatHandle, SeatSpec, TestServer, item, ms, secs,
+    ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, SeatSpec, TestServer, item,
 };
 
 use super::{is_lane_creep, pt};
@@ -97,10 +97,10 @@ fn spawn_tormentor_at_nw_opts<const N: usize>(
         b = b.immortal_heroes(true);
     }
     let (mut s, seats) = b.seats(specs).build();
-    s.wait_until(secs(2.0), "Tormentor spawns at 15:00", |s| {
+    s.wait_until(2.s(), "Tormentor spawns at 15:00", |s| {
         full_tormentor(s).is_some()
     });
-    s.wait_until(secs(5.0), "Tormentor relocates to NW chasm", |s| {
+    s.wait_until(5.s(), "Tormentor relocates to NW chasm", |s| {
         full_tormentor(s).is_some_and(|t| t.pos == NW)
     });
     s.clear_events();
@@ -114,9 +114,7 @@ fn spawn_tormentor_at_nw<const N: usize>(specs: [SeatSpec; N]) -> (TestServer, [
 fn respawn_tormentor(s: &mut TestServer) {
     let dead_at = s.clock_secs() as u32;
     s.set_game_time(dead_at + 600 - 1);
-    s.wait_until(secs(3.0), "Tormentor respawns", |s| {
-        full_tormentor(s).is_some()
-    });
+    s.wait_until(3.s(), "Tormentor respawns", |s| full_tormentor(s).is_some());
 }
 
 fn snap_gold(s: &TestServer, seats: &[SeatHandle]) -> Vec<(i32, i32)> {
@@ -147,8 +145,8 @@ fn slay_tormentor_as(s: &mut TestServer, killer: SeatHandle) {
     let tid = viewer_tormentor_id(s, killer);
     s.hero(killer)
         .use_item_on("item_dagon_5", tid)
-        .until_cast_within(secs(1.0));
-    s.wait_until(secs(1.0), "Tormentor dies", |s| full_tormentor(s).is_none());
+        .until_cast_within(1.s());
+    s.wait_until(1.s(), "Tormentor dies", |s| full_tormentor(s).is_none());
     if !saved.within(pos, rules::units(700)) {
         s.hero(killer).at(saved);
     }
@@ -173,7 +171,7 @@ fn spawns_at_15_00_on_se_day_chasm_and_relocates_nw_after_102_ticks() {
         .build();
     assert!(full_tormentor(&s).is_none());
 
-    s.wait_until(secs(2.0), "Tormentor spawns at 15:00", |s| {
+    s.wait_until(2.s(), "Tormentor spawns at 15:00", |s| {
         full_tormentor(s).is_some()
     });
     let spawned_at = s.game_time();
@@ -185,17 +183,17 @@ fn spawns_at_15_00_on_se_day_chasm_and_relocates_nw_after_102_ticks() {
     assert_eq!((shield_left(&s), t.abilities.len()), (4750, 4));
     assert!(torm_has_fx(&s, EffectId::MINIBOSS_REFLECT));
 
-    s.advance(secs(2.9));
+    s.advance(2.9.s());
     assert_eq!(torm_pos(&s), SE);
     let tid = viewer_tormentor_id(&s, sven);
     s.hero(sven)
         .cast_on(AbilityId::STORM_BOLT, tid)
-        .until_launched_within(secs(0.45));
+        .until_launched_within(0.45.s());
 
-    s.wait_until(secs(1.0), "Tormentor relocates to NW chasm", |s| {
+    s.wait_until(1.s(), "Tormentor relocates to NW chasm", |s| {
         full_tormentor(s).is_some_and(|u| u.pos == NW)
     });
-    assert!((secs(3.3)..=secs(3.55)).contains(&(s.game_time() - spawned_at)));
+    assert!((3.3.s()..=3.55.s()).contains(&(s.game_time() - spawned_at)));
     let t_full_id = full_tormentor(&s).unwrap().id;
     assert!(
         !s.full_view()
@@ -214,21 +212,21 @@ fn relocation_uses_natural_cycle_and_lags_20_00_flip_by_102_ticks() {
     s.set_game_time(20 * 60 - 1);
     assert_eq!(torm_pos(&s), NW);
 
-    s.wait_for_game_clock(20 * 60, secs(2.0));
+    s.wait_for_game_clock(20 * 60, 2.s());
     let flip_time = s.game_time();
     assert_eq!(torm_pos(&s), NW);
-    s.advance(secs(3.2));
+    s.advance(3.2.s());
     assert_eq!(torm_pos(&s), NW);
 
-    s.wait_until(secs(1.0), "Tormentor relocates to SE day chasm", |s| {
+    s.wait_until(1.s(), "Tormentor relocates to SE day chasm", |s| {
         full_tormentor(s).is_some_and(|u| u.pos == SE)
     });
-    assert!((secs(3.3)..=secs(3.55)).contains(&(s.game_time() - flip_time)));
+    assert!((3.3.s()..=3.55.s()).contains(&(s.game_time() - flip_time)));
 
     s.hero(ns)
         .cast(AbilityId::DARK_ASCENSION)
-        .until_cast_within(secs(1.0));
-    s.advance(secs(4.5));
+        .until_cast_within(1.s());
+    s.advance(4.5.s());
     assert_eq!(torm_pos(&s), SE, "artificial night does not relocate");
 }
 
@@ -246,7 +244,7 @@ fn respawns_ten_minutes_after_death_directly_on_current_phase_chasm() {
     s.set_game_time(death_secs + 600 - 2);
     assert!(full_tormentor(&s).is_none());
 
-    s.wait_until(secs(4.0), "Tormentor respawns 10:00 after death", |s| {
+    s.wait_until(4.s(), "Tormentor respawns 10:00 after death", |s| {
         full_tormentor(s).is_some()
     });
     assert_eq!(torm_pos(&s), NW);
@@ -287,7 +285,7 @@ fn shield_capacity_is_clock_continuous_and_growth_adds_when_wounded() {
     s.hero(sven).damage_on(tid, 1000, DamageKind::Pure);
     let s1 = shield_left(&s);
     assert!((995..=1005).contains(&(s0 - s1)));
-    s.advance(secs(3.0));
+    s.advance(3.s());
     assert!(shield_left(&s) > s1 + 50, "wounded shield regens and grows");
 }
 
@@ -304,27 +302,24 @@ fn zero_status_resistance_keeps_full_storm_bolt_stun_duration() {
     let tid = viewer_tormentor_id(&s, sven);
     s.hero(sven)
         .cast_on(AbilityId::STORM_BOLT, tid)
-        .until_cast_within(secs(1.0));
-    s.wait_until(secs(1.0), "Tormentor stunned", |s| {
+        .until_cast_within(1.s());
+    s.wait_until(1.s(), "Tormentor stunned", |s| {
         full_tormentor(s).is_some_and(|u| u.statuses.bits & StatusFlags::STUNNED != 0)
     });
     let t_start = s.game_time();
-    s.wait_until(secs(3.0), "Tormentor stun ends", |s| {
+    s.wait_until(3.s(), "Tormentor stun ends", |s| {
         full_tormentor(s).is_some_and(|u| u.statuses.bits & StatusFlags::STUNNED == 0)
     });
     let t_dur = s.game_time() - t_start;
 
     s.hero(sven)
         .cast_on(AbilityId::STORM_BOLT, axe)
-        .until_cast_within(secs(1.0));
-    s.wait_for_status(axe, StatusFlags::STUNNED, secs(1.0));
+        .until_cast_within(1.s());
+    s.wait_for_status(axe, StatusFlags::STUNNED, 1.s());
     let a_start = s.game_time();
-    s.wait_for_status_end(axe, StatusFlags::STUNNED, secs(3.0));
+    s.wait_for_status_end(axe, StatusFlags::STUNNED, 3.s());
     let a_dur = s.game_time() - a_start;
-    assert!(
-        t_dur.abs_diff(a_dur) <= secs(0.05),
-        "{t_dur:?} vs {a_dur:?}"
-    );
+    assert!(t_dur.abs_diff(a_dur) <= 0.05.s(), "{t_dur:?} vs {a_dur:?}");
 }
 
 #[test]
@@ -345,14 +340,14 @@ fn armor_floors_at_zero_under_stat_mods_desolator_and_marksmanship() {
     s.hero(slardar).invulnerable(true);
 
     let tid = viewer_tormentor_id(&s, drow);
-    s.hero(drow).attack(tid).until_hit_within(secs(2.0));
+    s.hero(drow).attack(tid).until_hit_within(2.s());
     s.hero(drow).stop();
     assert_eq!(full_tormentor(&s).unwrap().armor, Fixed::from_int(14));
 
     let tid_sl = viewer_tormentor_id(&s, slardar);
     s.hero(slardar)
         .cast_on(AbilityId::CORROSIVE_HAZE, tid_sl)
-        .until_cast_within(secs(1.0));
+        .until_cast_within(1.s());
     assert_eq!(full_tormentor(&s).unwrap().armor, Fixed::ZERO);
 }
 
@@ -370,13 +365,13 @@ fn culling_blade_hits_shield_and_kills_only_on_overflow_without_cd_reset() {
 
     s.hero(axe)
         .cast_on(AbilityId::CULLING_BLADE, tid)
-        .until_cast_within(secs(1.0));
+        .until_cast_within(1.s());
     assert_eq!(full_tormentor(&s).expect("survives").hp, 1);
     assert!((470..=480).contains(&(s0 - shield_left(&s))));
     assert!(
         s.view(axe)
             .ability_cooldown_remaining(AbilityId::CULLING_BLADE)
-            > secs(60.0)
+            > 60.s()
     );
 
     while shield_left(&s) > 150 {
@@ -386,12 +381,12 @@ fn culling_blade_hits_shield_and_kills_only_on_overflow_without_cd_reset() {
     s.hero(axe)
         .refresh()
         .cast_on(AbilityId::CULLING_BLADE, tid)
-        .until_cast_within(secs(1.0));
+        .until_cast_within(1.s());
     assert!(full_tormentor(&s).is_none());
     assert!(
         s.view(axe)
             .ability_cooldown_remaining(AbilityId::CULLING_BLADE)
-            > secs(60.0)
+            > 60.s()
     );
 }
 
@@ -407,20 +402,20 @@ fn ice_blast_shatter_does_not_execute_shielded_tormentor() {
     s.hero(aa).invulnerable(true);
     s.hero(aa)
         .cast_on(AbilityId::ICE_BLAST, NW)
-        .until_cast_within(secs(1.0));
-    s.advance(secs(0.35));
+        .until_cast_within(1.s());
+    s.advance(0.35.s());
     s.hero(aa)
         .cast(AbilityId::ICE_BLAST_RELEASE)
-        .until_cast_within(secs(1.0));
-    s.wait_until(secs(3.0), "Ice Blast debuff lands on Tormentor", |s| {
+        .until_cast_within(1.s());
+    s.wait_until(3.s(), "Ice Blast debuff lands on Tormentor", |s| {
         torm_has_fx(s, EffectId::ICE_BLAST)
     });
 
     let (s0, tid) = (shield_left(&s), viewer_tormentor_id(&s, aa));
     s.hero(aa)
         .cast_on(AbilityId::COLD_FEET, tid)
-        .until_cast_within(secs(1.0));
-    s.advance(secs(1.5));
+        .until_cast_within(1.s());
+    s.advance(1.5.s());
     assert!(full_tormentor(&s).is_some() && shield_left(&s) < s0);
 }
 
@@ -437,14 +432,14 @@ fn fatal_bonds_shared_damage_lands_in_unyielding_shield_without_hp_removal() {
     s.hero(warlock)
         .invulnerable(true)
         .cast_on(AbilityId::FATAL_BONDS, sven)
-        .until_cast_within(secs(1.0));
+        .until_cast_within(1.s());
     s.expect_effect(sven, EffectId::FATAL_BONDS);
     assert!(torm_has_fx(&s, EffectId::FATAL_BONDS));
 
     let s0 = shield_left(&s);
     s.hero(warlock)
         .use_item_on("item_dagon_5", sven)
-        .until_cast_within(secs(1.0));
+        .until_cast_within(1.s());
     assert_eq!(full_tormentor(&s).unwrap().hp, 1);
     assert!((80..=92).contains(&(s0 - shield_left(&s))));
 }
@@ -478,19 +473,19 @@ fn force_staff_spends_mana_and_exact_cooldown_with_zero_displacement_while_captu
     let (tid_c, mana0) = (viewer_tormentor_id(&s, clinkz), s.view(clinkz).mana);
     s.hero(clinkz)
         .use_item_on("item_force_staff", tid_c)
-        .until_cast_within(secs(1.0));
+        .until_cast_within(1.s());
     assert!((145..=155).contains(&(mana0 - s.view(clinkz).mana)));
     let fs_cd = s.view(clinkz).item_cooldown(item("item_force_staff"));
     assert!(
-        (secs(18.5)..=secs(19.2)).contains(&fs_cd),
+        (18.5.s()..=19.2.s()).contains(&fs_cd),
         "Force Staff 19s CD: {fs_cd:?}"
     );
-    s.advance(secs(0.7));
+    s.advance(0.7.s());
     assert_eq!(torm_pos(&s), NW);
 
     for key in ["item_hand_of_midas", "item_helm_of_the_overlord"] {
         let _ = s.hero(clinkz).try_use_item_on(key, Target::Unit(tid_c));
-        s.advance(secs(0.3));
+        s.advance(0.3.s());
         assert_eq!(full_tormentor(&s).unwrap().team, Team::Neutral, "{key}");
         assert_eq!(
             s.view(clinkz).item_cooldown(item(key)),
@@ -502,7 +497,7 @@ fn force_staff_spends_mana_and_exact_cooldown_with_zero_displacement_while_captu
     let _ = s
         .hero(ench)
         .try_cast_on(AbilityId::ENCHANT, Target::Unit(ench_tid));
-    s.advance(secs(0.3));
+    s.advance(0.3.s());
     assert_eq!(full_tormentor(&s).unwrap().team, Team::Neutral);
     s.hero(clinkz)
         .try_cast_on(AbilityId::DEATH_PACT, Target::Unit(tid_c))
@@ -510,7 +505,7 @@ fn force_staff_spends_mana_and_exact_cooldown_with_zero_displacement_while_captu
 
     let riki_tid = viewer_tormentor_id(&s, riki);
     let ev = s.measure(riki, |s| {
-        s.hero(riki).attack(riki_tid).until_hit_within(secs(2.0));
+        s.hero(riki).attack(riki_tid).until_hit_within(2.s());
         s.hero(riki).stop();
     });
     ev.damaged_any()
@@ -553,12 +548,12 @@ fn reflect_includes_1224_hull_edge_and_excludes_1225() {
             .learn(AbilityId::ASSASSINATE, 1),
     ]);
     s.set_game_time(20 * 60 - 1);
-    s.wait_until(secs(6.0), "Tormentor relocates to SE day chasm", |s| {
+    s.wait_until(6.s(), "Tormentor relocates to SE day chasm", |s| {
         full_tormentor(s).is_some_and(|t| t.pos == SE)
     });
     s.hero(sven)
         .use_item_on("item_ward_observer", SE - pt(300, 0))
-        .until_cast_within(secs(1.0));
+        .until_cast_within(1.s());
     s.hero(sven).at(SE - pt(1224, 0));
     assert_eq!(s.view(sven).pos, SE - pt(1224, 0));
 
@@ -566,7 +561,7 @@ fn reflect_includes_1224_hull_edge_and_excludes_1225() {
     let m1 = s.checkpoint();
     s.hero(sniper)
         .cast_on(AbilityId::ASSASSINATE, tid)
-        .until_hit_within(secs(4.0));
+        .until_hit_within(4.s());
     let (sven_in, sniper_in) = (
         s.events_for(sven).since(m1).damaged(sven).total(),
         s.events_for(sniper).since(m1).damaged(sniper).total(),
@@ -579,7 +574,7 @@ fn reflect_includes_1224_hull_edge_and_excludes_1225() {
     let m2 = s.checkpoint();
     s.hero(sniper)
         .cast_on(AbilityId::ASSASSINATE, tid)
-        .until_hit_within(secs(4.0));
+        .until_hit_within(4.s());
     assert_eq!(s.events_for(sven).since(m2).damaged(sven).total(), 0);
     assert!(s.events_for(sniper).since(m2).damaged(sniper).total() > sniper_in * 3 / 2);
 }
@@ -594,14 +589,14 @@ fn reflect_counts_debuff_immune_hero_in_split_with_exact_typed_losses() {
             .learn(AbilityId::SONIC_WAVE, 1)
             .item("item_dagon"),
     ]);
-    s.hero(axe).spell_immune(secs(10.0));
+    s.hero(axe).spell_immune(10.s());
     let tid = viewer_tormentor_id(&s, qop);
 
     let m_pure = s.checkpoint();
     s.hero(qop)
         .cast_on(AbilityId::SONIC_WAVE, NW)
-        .until_cast_within(secs(1.0));
-    s.wait_until(secs(1.5), "Sonic Wave hits Tormentor", |s| {
+        .until_cast_within(1.s());
+    s.wait_until(1.5.s(), "Sonic Wave hits Tormentor", |s| {
         s.events_for(qop)
             .since(m_pure)
             .damaged(qop)
@@ -617,7 +612,7 @@ fn reflect_counts_debuff_immune_hero_in_split_with_exact_typed_losses() {
     let m_mag = s.checkpoint();
     s.hero(qop)
         .use_item_on("item_dagon", tid)
-        .until_cast_within(secs(1.0));
+        .until_cast_within(1.s());
     s.events_for(qop)
         .since(m_mag)
         .damaged(qop)
@@ -630,7 +625,7 @@ fn reflect_counts_debuff_immune_hero_in_split_with_exact_typed_losses() {
         .assert_none();
 
     let ev_phys = s.measure(qop, |s| {
-        s.hero(qop).attack(tid).until_hit_within(secs(2.0));
+        s.hero(qop).attack(tid).until_hit_within(2.s());
         s.hero(qop).stop();
     });
     ev_phys.damaged(qop).kind(DamageKind::Physical).assert_any();
@@ -662,19 +657,19 @@ fn reflect_excludes_invulnerable_doubles_illusions_and_ignores_blade_mail() {
     s.unit(ill).at(NW + pt(250, -250));
     s.hero(sven)
         .use_item("item_blade_mail")
-        .until_cast_within(secs(1.0));
+        .until_cast_within(1.s());
 
     let tid = viewer_tormentor_id(&s, sniper);
     s.hero(sniper).cast_on(AbilityId::ASSASSINATE, tid);
-    s.advance(secs(1.5));
+    s.advance(1.5.s());
     s.hero(axe)
         .use_item_on("item_cyclone", axe)
-        .until_cast_within(secs(1.0));
+        .until_cast_within(1.s());
     let (ill_hp0, sven_hp0, axe_hp0) = (s.unit_view(ill).hp, s.view(sven).hp, s.view(axe).hp);
     let ev = s.measure(sven, |s| {
         let m = s.checkpoint();
         s.wait_until(
-            secs(2.0),
+            2.s(),
             "Assassinate hits Tormentor while Axe cycloned",
             |s| s.events_for(sven).since(m).damaged(sven).any(),
         );
@@ -760,7 +755,7 @@ fn death_rewards_grant_sole_dead_unsharded_hero_and_pay_415_unreliable_fallback(
         s.hero(seat).shard();
     }
     s.hero(sniper).destroy(Target::None);
-    s.wait_for_death(sniper, secs(1.0));
+    s.wait_for_death(sniper, 1.s());
 
     let u2: Vec<i32> = (0..5)
         .map(|i| s.player(seats[i]).unreliable_gold().unwrap())
@@ -835,7 +830,7 @@ fn greater_horn_requires_all_six_enemy_barracks_down_before_spawning_mega_waves(
         for &rax in &dire_rax[..fallen] {
             s.hero(sven).destroy(rax);
         }
-        s.hero(sven).use_item(HORN).until_cast_within(secs(1.0));
+        s.hero(sven).use_item(HORN).until_cast_within(1.s());
         assert_wave_hp(&s, expected_hp, &format!("{fallen} enemy barracks down"));
     }
 }
@@ -851,23 +846,23 @@ fn the_shining_pulses_every_6_ticks_for_10_seconds_and_clears_on_the_next_tick()
             .at(NW + pt(470, 0))
             .item("item_heart"),
     ]);
-    s.advance(secs(1.2));
+    s.advance(1.2.s());
     assert!(!torm_has_fx(&s, EffectId::MINIBOSS_RADIANCE));
 
     let tid = viewer_tormentor_id(&s, sniper);
     s.hero(sniper)
         .cast_on(AbilityId::ASSASSINATE, tid)
-        .until_hit_within(secs(3.0));
+        .until_hit_within(3.s());
     let start_time = s.game_time();
     assert!(torm_has_fx(&s, EffectId::MINIBOSS_RADIANCE));
 
     let ev = s.measure(axe, |s| {
-        s.wait_until(secs(11.0), "The Shining clears after 10s", |s| {
+        s.wait_until(11.s(), "The Shining clears after 10s", |s| {
             !torm_has_fx(s, EffectId::MINIBOSS_RADIANCE)
         });
     });
     let pulses = ev.damaged(axe).kind(DamageKind::Magical).count();
-    assert!((secs(9.9)..=secs(10.2)).contains(&(s.game_time() - start_time)));
+    assert!((9.9.s()..=10.2.s()).contains(&(s.game_time() - start_time)));
     assert!((48..=51).contains(&pulses), "pulses={pulses}");
 }
 
@@ -881,9 +876,9 @@ fn renewed_combat_keeps_the_shining_pulse_cadence() {
     ]);
     s.hero(sniper).invulnerable(true);
     let tid = viewer_tormentor_id(&s, sniper);
-    s.hero(sniper).attack(tid).until_hit_within(secs(2.0));
+    s.hero(sniper).attack(tid).until_hit_within(2.s());
     let pulses = s
-        .measure(axe, |s| s.advance(secs(1.05)))
+        .measure(axe, |s| s.advance(1.05.s()))
         .damaged(axe)
         .kind(DamageKind::Magical)
         .count();
@@ -908,14 +903,14 @@ fn the_shining_splits_10_every_6_ticks_within_1024u_and_hits_bkb_with_exact_mr()
 
     s.hero(h_bkb)
         .use_item("item_black_king_bar")
-        .until_cast_within(secs(1.0));
+        .until_cast_within(1.s());
     let tid = viewer_tormentor_id(&s, poker);
     s.hero(poker)
         .cast_on(AbilityId::ASSASSINATE, tid)
-        .until_hit_within(secs(3.0));
+        .until_hit_within(3.s());
 
     let mark = s.checkpoint();
-    s.advance(secs(0.25));
+    s.advance(0.25.s());
     let magic = |seat| {
         s.events_for(seat)
             .since(mark)
@@ -948,7 +943,7 @@ fn alleviation_heals_both_teams_2_25_pct_max_hp_within_924u_for_15_seconds() {
             s.view(lina_924).hp,
             s.view(pudge_out).hp,
         ];
-        s.advance(secs(1.0));
+        s.advance(1.s());
         [
             s.view(sven_900).hp - h0[0],
             s.view(lina_924).hp - h0[1],
@@ -959,7 +954,7 @@ fn alleviation_heals_both_teams_2_25_pct_max_hp_within_924u_for_15_seconds() {
 
     slay_tormentor_as(&mut s, sven_900);
     let slain_at = s.game_time();
-    s.wait_for_effect(sven_900, EffectId::MINIBOSS_ALLEVIATION_ACTIVE, secs(0.5));
+    s.wait_for_effect(sven_900, EffectId::MINIBOSS_ALLEVIATION_ACTIVE, 0.5.s());
     s.expect_effect(lina_924, EffectId::MINIBOSS_ALLEVIATION_ACTIVE);
     s.expect_no_effect(pudge_out, EffectId::MINIBOSS_ALLEVIATION_ACTIVE);
 
@@ -970,13 +965,13 @@ fn alleviation_heals_both_teams_2_25_pct_max_hp_within_924u_for_15_seconds() {
 
     s.hero(lina_924).at(NW + pt(925, 0));
     assert_eq!(s.view(lina_924).pos, NW + pt(925, 0));
-    s.wait_for_effect_end(lina_924, EffectId::MINIBOSS_ALLEVIATION_ACTIVE, secs(1.0));
+    s.wait_for_effect_end(lina_924, EffectId::MINIBOSS_ALLEVIATION_ACTIVE, 1.s());
     s.hero(lina_924).at(NW + pt(924, 0));
-    s.wait_for_effect(lina_924, EffectId::MINIBOSS_ALLEVIATION_ACTIVE, secs(0.5));
+    s.wait_for_effect(lina_924, EffectId::MINIBOSS_ALLEVIATION_ACTIVE, 0.5.s());
 
     let still_at_14 = RefCell::new(false);
-    s.wait_until(secs(16.0), "Alleviation aura expires after ~15s", |s| {
-        if (secs(14.5)..=secs(15.0)).contains(&(s.game_time() - slain_at)) {
+    s.wait_until(16.s(), "Alleviation aura expires after ~15s", |s| {
+        if (14.5.s()..=15.s()).contains(&(s.game_time() - slain_at)) {
             *still_at_14.borrow_mut() |= s
                 .view(sven_900)
                 .has_effect(EffectId::MINIBOSS_ALLEVIATION_ACTIVE);
@@ -1007,7 +1002,7 @@ fn greater_horn_spawns_super_creeps_and_shares_30s_team_cooldown() {
     ])
     .build();
     s.start_game();
-    s.advance(ms(100));
+    s.advance(100.ms());
     let before_ids: Vec<_> = s
         .find_units(axe, |u| {
             u.kind == UnitKind::CreepMelee && u.team == Team::Radiant
@@ -1027,9 +1022,9 @@ fn greater_horn_spawns_super_creeps_and_shares_30s_team_cooldown() {
         .unwrap_or(0);
     assert_eq!(new_max_hp, 700);
     assert!(s.view(sven).item_cooldown(HORN) > Duration::ZERO);
-    s.advance(secs(28.5));
+    s.advance(28.5.s());
     assert!(s.view(sven).item_cooldown(HORN) > Duration::ZERO);
-    s.advance(secs(2.0));
+    s.advance(2.s());
     assert_eq!(s.view(sven).item_cooldown(HORN), Duration::ZERO);
 }
 
@@ -1043,12 +1038,12 @@ fn tormentor_alleviation_aura_affects_allied_summons() {
     .build();
     s.start_game();
     s.set_game_time(898);
-    s.wait_until(secs(4.0), "Tormentor spawns at 15:00", |s| {
+    s.wait_until(4.s(), "Tormentor spawns at 15:00", |s| {
         full_tormentor(s).is_some()
     });
     let pos = torm_pos(&s);
     s.hero(lycan).at(pos + pt(-180, 0));
-    s.advance(ms(100));
+    s.advance(100.ms());
     let torm = s
         .find_unit(lycan, |u| u.kind == UnitKind::Tormentor)
         .unwrap();
@@ -1057,7 +1052,7 @@ fn tormentor_alleviation_aura_affects_allied_summons() {
         u.kind == UnitKind::Summon && u.team == Team::Radiant
     });
     s.hero(lycan).destroy(torm);
-    s.wait_for_effect(lycan, EffectId::MINIBOSS_ALLEVIATION_ACTIVE, secs(2.0));
+    s.wait_for_effect(lycan, EffectId::MINIBOSS_ALLEVIATION_ACTIVE, 2.s());
     assert!(
         s.unit_view(wolf)
             .has_effect(EffectId::MINIBOSS_ALLEVIATION_ACTIVE)
@@ -1076,7 +1071,7 @@ fn tormentor_reflect_kills_isolated_summon_with_no_hero_nearby() {
     .build();
     s.start_game();
     s.set_game_time(15 * 60 + 5);
-    s.advance(ms(200));
+    s.advance(200.ms());
 
     let pos = torm_pos(&s);
     s.hero(lycan).at(pos + pt(-250, 0)).hold();
@@ -1092,12 +1087,12 @@ fn tormentor_reflect_kills_isolated_summon_with_no_hero_nearby() {
 
     let mark = s.checkpoint();
     s.unit(wolf).attack(tormentor);
-    s.wait_until(secs(4.0), "Wolf damages Tormentor", |s| {
+    s.wait_until(4.s(), "Wolf damages Tormentor", |s| {
         s.events_for(lycan)
             .since(mark)
             .damaged_unit(torm_id)
             .by_source(wolf.id())
             .any()
     });
-    s.wait_for_unit_gone(wolf, secs(1.0));
+    s.wait_for_unit_gone(wolf, 1.s());
 }

@@ -4,7 +4,7 @@ use bota_proto::{
     AbilityId as Ab, ControlKind, DamageKind, EffectId as Ef, Fixed, HeroId, ItemId, StatusFlags,
     TalentSlot, Vec2,
 };
-use bota_testkit::{Seat, SeatHandle, TestServer, arena_east, dist_units, offset, secs};
+use bota_testkit::{DurationExt, Seat, SeatHandle, TestServer, arena_east, dist_units, offset};
 
 use super::support::{ab_dmg, ab_hits, duel, fx, pduel, vs_pudge};
 
@@ -72,7 +72,7 @@ fn antimage_base_stats_innate_persecutor_and_stat_talents() {
 
     s.wait_effect_end(foe, Ef::PERSECUTOR_SLOW);
     s.hero(foe).set_pools(100, 100);
-    s.break_passives(a, secs(5.0));
+    s.break_passives(a, 5.s());
     s.hero(foe).set_pools(100, 0);
     s.hero(a).attack(foe).until_hit();
     s.expect_no_effect(foe, Ef::PERSECUTOR_SLOW);
@@ -95,7 +95,7 @@ fn antimage_mana_break_scepter_empowered_illusions_bkb_and_talent() {
     assert!((fmax - s.view(foe).mana - (40 + fmax * 45 / 1000)).abs() <= 2);
 
     // BKB blocks Mana Break & Persecutor.
-    s.hero(foe).set_pools(100, 40).spell_immune(secs(2.0));
+    s.hero(foe).set_pools(100, 40).spell_immune(2.s());
     let mp_bkb = s.view(foe).mana;
     s.hero(a).attack(foe).until_hit().stop();
     assert!(s.view(foe).mana >= mp_bkb);
@@ -125,7 +125,7 @@ fn antimage_mana_break_scepter_empowered_illusions_bkb_and_talent() {
     assert_eq!(s.view(foe).mana, locked);
     s.hero(foe)
         .refresh_hero(true, false)
-        .spell_immune(secs(1.0))
+        .spell_immune(1.s())
         .use_item("item_arcane_boots")
         .until_cast();
     assert!(s.view(foe).mana > locked);
@@ -204,7 +204,7 @@ fn antimage_blink_clamp_disjoint_and_cast_range_talent() {
         .cast_on(Ab::ANTIMAGE_BLINK, offset(p1, 2000, 2000))
         .until_cast();
     assert!((dist_units(p1, s.view(a).pos) - 1100).abs() <= 2);
-    s.wait_for_no_projectiles(a, secs(2.0));
+    s.wait_for_no_projectiles(a, 2.s());
     assert_eq!(s.view(a).hp, hp0);
 
     s.hero(a).at(mid).talent(TalentSlot(5)).refresh().hold();
@@ -237,7 +237,7 @@ fn antimage_counterspell_passive_active_reflect_talents_and_shard_illusion() {
 
     s.hero(a).talent(TalentSlot(2));
     let tal_mr = s.view(a).magic_resist_bp();
-    s.break_passives(a, secs(5.0));
+    s.break_passives(a, 5.s());
     let brk_mr = s.view(a).magic_resist_bp();
     assert!(
         (l4_mr - stacked_resistance(brk_mr, 35)).abs() <= 2
@@ -279,9 +279,7 @@ fn antimage_counterspell_passive_active_reflect_talents_and_shard_illusion() {
     s.hero(pa).cast_on(Ab::PHANTOM_STRIKE, am_pa).until_cast();
 
     // Shard illusions capped at 8; ResetHero despawns them.
-    s.hero(lion)
-        .items(&[ItemId::HEART; 3])
-        .spell_immune(secs(20.0));
+    s.hero(lion).items(&[ItemId::HEART; 3]).spell_immune(20.s());
     s.wait_effect_end(lion, Ef::LION_VOODOO);
     s.wtf(true);
     for _ in 0..12 {
@@ -326,9 +324,9 @@ fn antimage_mana_void_ministun_aoe_bkb_single_widening_linkens_lotus_and_talents
     ])
     .build();
     for u in [foe, nbr, wide, out] {
-        s.hero(a).control(u, ControlKind::Root, secs(6.0));
+        s.hero(a).control(u, ControlKind::Root, 6.s());
     }
-    s.hero(nbr).spell_immune(secs(4.0));
+    s.hero(nbr).spell_immune(4.s());
     let (f0, n0, w0, o0) = (
         s.view(foe).hp,
         s.view(nbr).hp,
@@ -344,7 +342,7 @@ fn antimage_mana_void_ministun_aoe_bkb_single_widening_linkens_lotus_and_talents
             && s.view(out).hp >= o0
     );
     let cd = s.view(a).ability_cooldown_remaining(Ab::MANA_VOID);
-    assert!(cd >= secs(19.5) && cd <= secs(20.1));
+    assert!(cd >= 19.5.s() && cd <= 20.1.s());
 
     // Linken's blocks; Lotus reflects onto AM; ResetHero clears CD.
     s.hero(a).refresh();
@@ -365,10 +363,7 @@ fn antimage_mana_void_ministun_aoe_bkb_single_widening_linkens_lotus_and_talents
             > 0
     );
     s.hero(a).reset_hero();
-    assert_eq!(
-        s.view(a).ability_cooldown_remaining(Ab::MANA_VOID),
-        secs(0.0)
-    );
+    assert_eq!(s.view(a).ability_cooldown_remaining(Ab::MANA_VOID), 0.s());
 }
 
 #[test]
@@ -384,7 +379,7 @@ fn antimage_empowered_mana_break_blocks_arcane_blink_mana_gain() {
         .stop();
     let mp0 = s.view(lina).mana;
     assert!(s.view(lina).max_mana - mp0 > 20);
-    s.advance(secs(3.1));
+    s.advance(3.1.s());
     s.expect_effect(lina, Ef::EMPOWERED_MANA_BREAK_DEBUFF);
     let dest = arena_east(400);
     s.hero(lina)
@@ -419,7 +414,7 @@ fn antimage_mana_void_reflects_only_once_against_lotus_orb() {
     s.hero(axe).use_item_on(ItemId::LOTUS_ORB, axe).until_cast();
     let m = s.checkpoint();
     s.hero(a).cast_on(Ab::MANA_VOID, axe).until_damage_on(a);
-    s.advance(secs(1.0));
+    s.advance(1.s());
     let hits = s
         .events_for(a)
         .since(m)
