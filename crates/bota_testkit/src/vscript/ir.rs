@@ -797,12 +797,20 @@ pub enum AssertionKind {
         expected: f64,
         tol: f64,
     },
+    ArmorRange {
+        min: f64,
+        max: f64,
+    },
     MoveSpeedEq {
         expected: f64,
     },
     MoveSpeedNear {
         expected: f64,
         tol: f64,
+    },
+    MoveSpeedRange {
+        min: f64,
+        max: f64,
     },
     AttackDamageEq {
         expected: i32,

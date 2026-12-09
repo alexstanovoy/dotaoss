@@ -5,7 +5,7 @@
 use bota_core::{Behavior, HEROES, HeroDef, ability_def, hero_by_key, item_by_key};
 use bota_proto::Aim;
 
-use super::catalog::resolve_ability_key;
+use super::catalog::{is_toggle_item, resolve_ability_key};
 use super::ir::{
     ActorProps, AssertionIr, AssertionKind, BotaRunResult, CheatOpIr, CheckpointIr, ControlKindIr,
     DamageKindIr, HeroSetupIr, LearnedAbilityIr, OrderIr, Pos2, ScenarioIr, StatusFlagKind, StepIr,
@@ -13,10 +13,14 @@ use super::ir::{
 };
 use super::runner::run_in_bota;
 
-/// Wide, flat, dry, tree-free, tower-free Radiant bottom-lane corridor with >500u clearance
-/// in both east and west directions so forced movement (e.g. Hurricane Pike) hits zero obstacles.
-const FUZZ_ARENA_X: i32 = 11_500;
-const FUZZ_ARENA_Y: i32 = 2_500;
+/// Wide, flat, dry, tower-free, treeless clearing (`dota = (2032, 5732)`, `z = 128.0`):
+/// verified in both `bota` (`dota_map.bin`) and live Dota 7.42a across the entire 1600x640u
+/// combat/forced-movement box (`[-700..+900, -320..+320]`): 100% flat walkable dry ground,
+/// at least 545u from the nearest map tree at center (254u from outer 5v5 seats, 356u along
+/// the entire 1500u Force Staff / Hurricane Pike push axis), 1050u from Wandering Waters
+/// streams, and 1520u from every tower (well outside 900u Tower Protection Aura).
+const FUZZ_ARENA_X: i32 = 11_248;
+const FUZZ_ARENA_Y: i32 = 14_948;
 const FUZZ_ARENA_ANCHOR: Pos2 = Pos2::new(FUZZ_ARENA_X as f64, FUZZ_ARENA_Y as f64);
 
 pub(super) fn fuzz_offset(dx: i32, dy: i32) -> Pos2 {
@@ -520,6 +524,9 @@ pub(super) fn self_item_order(item: &str, self_actor: &str) -> OrderIr {
             item_key: item.to_string(),
             target: self_actor.to_string(),
         },
+        _ if is_toggle_item(item) => OrderIr::ToggleItem {
+            item_key: item.to_string(),
+        },
         _ => OrderIr::UseItemNoTarget {
             item_key: item.to_string(),
         },
@@ -533,6 +540,9 @@ pub(super) fn offensive_item_order(
     pos: Pos2,
 ) -> OrderIr {
     match aim {
+        ItemAim::NoTarget if is_toggle_item(item_key) => OrderIr::ToggleItem {
+            item_key: item_key.to_string(),
+        },
         ItemAim::NoTarget => OrderIr::UseItemNoTarget {
             item_key: item_key.to_string(),
         },
@@ -727,7 +737,7 @@ fn build_spell_duel(
     if rng.chance(25) {
         caster.shard = true;
     }
-    if rng.chance(25) {
+    if rng.chance(25) && caster.hero_key != "npc_dota_hero_oracle" {
         caster.scepter = true;
     }
 
@@ -764,7 +774,15 @@ fn build_spell_duel(
         });
     }
 
-    sc.steps.push(StepIr::AdvanceTicks { ticks: 5 });
+    // Weaver Time Lapse needs >= 0.6s (20 ticks) so Dota's 0.5s position/vital history buffer initializes.
+    let warmup_ticks = if cand.ability_key == "weaver_time_lapse" {
+        20
+    } else {
+        5
+    };
+    sc.steps.push(StepIr::AdvanceTicks {
+        ticks: warmup_ticks,
+    });
     sc.steps.push(StepIr::Checkpoint(CheckpointIr {
         label: "before".to_string(),
         capture_actors: vec!["rad_0".into(), "dire_1".into()],
@@ -1533,7 +1551,8 @@ fn build_damage_and_barrier_pipeline(
         c.items.push("item_shivas_guard".to_string());
 
         let mut t = make_hero("dire_1", TeamIr::Dire, h2.key, 15, target_pos, 180.0);
-        t.hp_pct = Some(60);
+        // Non-lethal HP floor so Shiva's + Dagon 5 never kill `dire_1` and trigger XP level-up diffs.
+        t.hp_pct = Some(85);
         t.items.push("item_mekansm".to_string());
         sc.setup.heroes = vec![c, t];
 
@@ -1544,6 +1563,7 @@ fn build_damage_and_barrier_pipeline(
             },
             expect_rejected: None,
         });
+        sc.steps.push(StepIr::AdvanceTicks { ticks: 2 });
         sc.steps.push(StepIr::Order {
             actor: "rad_0".to_string(),
             order: OrderIr::UseItemNoTarget {
@@ -1560,6 +1580,7 @@ fn build_damage_and_barrier_pipeline(
             },
             expect_rejected: None,
         });
+        sc.steps.push(StepIr::AdvanceTicks { ticks: 2 });
         sc.steps.push(StepIr::Order {
             actor: "dire_1".to_string(),
             order: OrderIr::UseItemNoTarget {
@@ -1836,7 +1857,7 @@ fn build_break_and_passive_heroes(index: usize, rng: &mut FuzzRng, cfg: &FuzzCon
     if rng.chance(30) {
         def.shard = true;
     }
-    if rng.chance(30) {
+    if rng.chance(30) && def.hero_key != "npc_dota_hero_oracle" {
         def.scepter = true;
     }
     sc.setup.heroes = vec![atk, def];
@@ -2027,7 +2048,7 @@ fn build_chained_and_complex_heroes(
     if rng.chance(35) {
         caster.shard = true;
     }
-    if rng.chance(35) {
+    if rng.chance(35) && caster.hero_key != "npc_dota_hero_oracle" {
         caster.scepter = true;
     }
 
@@ -2385,7 +2406,7 @@ fn build_nonlethal_and_stacked_barriers(
         } else if mode == 1 {
             sc.steps.push(StepIr::Order {
                 actor: "rad_0".to_string(),
-                order: OrderIr::UseItemNoTarget {
+                order: OrderIr::ToggleItem {
                     item_key: "item_armlet".to_string(),
                 },
                 expect_rejected: None,
@@ -2545,7 +2566,7 @@ fn build_stat_and_control_check(
     if rng.chance(30) {
         a.shard = true;
     }
-    if rng.chance(30) {
+    if rng.chance(30) && a.hero_key != "npc_dota_hero_oracle" {
         a.scepter = true;
     }
 

@@ -548,3 +548,144 @@ fn rust_emit_hero_const_expr_maps_every_registered_hero() {
         );
     }
 }
+
+#[test]
+fn vscript_compiler_and_runner_enforce_harness_hygiene_fixes() {
+    use bota_testkit::vscript::{
+        AssertionIr, AssertionKind, CheatOpIr, CheckpointIr, HeroSetupIr, LearnedAbilityIr,
+        OrderIr, Pos2, ScenarioIr, StepIr, TeamIr,
+    };
+
+    // 1. Toggle items (RC-FUZZ-02), RegrowAllTrees (RC-FUZZ-04), ensure_seat_owner (RC-FUZZ-05),
+    //    Strong dispel RemoveExceptions=true (RC-FUZZ-06), unconditional day SetTimeOfDay (RC-FUZZ-08),
+    //    and ArmorRange / MoveSpeedRange (RC-FUZZ-11).
+    let mut sc = ScenarioIr::new("harness_hygiene_contract");
+    sc.setup.night = None; // must still emit SetTimeOfDay(0.25) so night never bleeds across batch
+    let mut dk = HeroSetupIr::new(
+        "rad_0",
+        TeamIr::Radiant,
+        "npc_dota_hero_dragon_knight",
+        Pos2::new(11248.0, 14948.0),
+    );
+    dk.level = 20;
+    dk.abilities.push(LearnedAbilityIr {
+        ability_key: "dragon_knight_elder_dragon_form".into(),
+        level: 3,
+    });
+    dk.scepter = true; // RC-FUZZ-07: must learn 3 ranks BEFORE scepter -> Black Dragon level 4!
+    dk.items.push("item_armlet".into());
+    dk.items.push("item_berserkers_sabatons".into());
+    dk.no_auto_attack = true;
+    dk.held = true;
+
+    let mut foe = HeroSetupIr::new(
+        "dire_0",
+        TeamIr::Dire,
+        "npc_dota_hero_pudge",
+        Pos2::new(11508.0, 14948.0),
+    );
+    foe.level = 18;
+    foe.no_auto_attack = true;
+    foe.held = true;
+    sc.setup.heroes = vec![dk, foe];
+
+    sc.steps.push(StepIr::Order {
+        actor: "rad_0".into(),
+        // Even UseItemNoTarget on a toggle item must compile to DOTA_UNIT_ORDER_CAST_TOGGLE!
+        order: OrderIr::UseItemNoTarget {
+            item_key: "item_armlet".into(),
+        },
+        expect_rejected: Some(false),
+    });
+    sc.steps.push(StepIr::Order {
+        actor: "rad_0".into(),
+        order: OrderIr::ToggleItem {
+            item_key: "item_berserkers_sabatons".into(),
+        },
+        expect_rejected: Some(false),
+    });
+    sc.steps.push(StepIr::Cheat {
+        op: CheatOpIr::Dispel {
+            actor: "rad_0".into(),
+            strong: true,
+            buffs: false,
+        },
+    });
+    sc.steps.push(StepIr::AdvanceTicks { ticks: 5 });
+    sc.steps.push(StepIr::Checkpoint(CheckpointIr {
+        label: "check".into(),
+        capture_actors: vec!["rad_0".into(), "dire_0".into()],
+        assertions: vec![
+            AssertionIr::new(
+                "a0",
+                "rad_0",
+                AssertionKind::AbilityLevelEq {
+                    ability_key: "dragon_knight_elder_dragon_form".into(),
+                    expected: 4,
+                },
+            ),
+            AssertionIr::new(
+                "a1",
+                "rad_0",
+                AssertionKind::MoveSpeedRange {
+                    min: 200.0,
+                    max: 500.0,
+                },
+            ),
+            AssertionIr::new(
+                "a2",
+                "rad_0",
+                AssertionKind::ArmorRange {
+                    min: 1.0,
+                    max: 60.0,
+                },
+            ),
+        ],
+    }));
+
+    let res = run_in_bota(&sc).expect("run_in_bota");
+    assert!(
+        res.passed,
+        "RC-FUZZ-07/11 failed in bota: {:?}",
+        res.assertions
+    );
+
+    let lua = compile_to_vscript(&sc, &VscriptOptions::default()).expect("compile lua");
+    assert_eq!(
+        lua.matches("DOTA_UNIT_ORDER_CAST_TOGGLE").count(),
+        2,
+        "RC-FUZZ-02: both item_armlet and item_berserkers_sabatons must emit CAST_TOGGLE"
+    );
+    assert!(
+        lua.contains("GridNav:RegrowAllTrees()"),
+        "RC-FUZZ-04: batch setup & cleanup must regrow felled trees"
+    );
+    assert!(
+        lua.contains("ensure_seat_owner("),
+        "RC-FUZZ-05: heroes must acquire distinct seat player owners"
+    );
+    assert!(
+        lua.contains("u:Purge(false, true, false, true, true)"),
+        "RC-FUZZ-06: strong dispel Purge must pass RemoveExceptions=true"
+    );
+    assert!(
+        lua.contains("GameRules:SetTimeOfDay(0.25)"),
+        "RC-FUZZ-08: daytime cases must unconditionally reset SetTimeOfDay(0.25)"
+    );
+    assert!(
+        lua.contains("assert_range(")
+            && lua.contains(r#""move_speed""#)
+            && lua.contains(r#""armor""#),
+        "RC-FUZZ-11: ArmorRange & MoveSpeedRange must compile to assert_range"
+    );
+
+    let ev = OracleEvidence {
+        dota_build: "7.42a (build 6997)".into(),
+        seed: Some(1),
+        summary: String::new(),
+        diffs: Vec::new(),
+    };
+    let rust = emit_bota_testkit_rust(&sc, &ev);
+    assert!(rust.contains(".move_speed.assert_in(fixed!(200)..=fixed!(500))"));
+    assert!(rust.contains(".armor.assert_in(fixed!(1)..=fixed!(60))"));
+}

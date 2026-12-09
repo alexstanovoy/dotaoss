@@ -92,6 +92,11 @@ pub(crate) struct ScenarioRecorder {
 }
 
 impl ScenarioRecorder {
+    #[cfg(test)]
+    pub(crate) fn scenario_clone(&self) -> ScenarioIr {
+        self.scenario.clone()
+    }
+
     #[allow(
         clippy::too_many_arguments,
         reason = "internal snapshot constructor mirroring ScenarioBuilder fields"

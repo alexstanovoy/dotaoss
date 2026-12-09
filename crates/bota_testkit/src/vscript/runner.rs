@@ -981,7 +981,9 @@ fn eval_bota_assertion(
             (cur == *expected, expected.to_string(), cur.to_string())
         }
         AssertionKind::ArmorEq { expected } => {
-            let cur = snap.map_or(-999.0, |u| f64::from(u.armor.to_f32()));
+            let cur = snap.map_or(-999.0, |u| {
+                f64::from(u.armor.raw) / f64::from(1u32 << bota_proto::Fixed::FRAC_BITS)
+            });
             (
                 (cur - *expected).abs() <= 0.001,
                 format!("{expected:.4}"),
@@ -989,15 +991,29 @@ fn eval_bota_assertion(
             )
         }
         AssertionKind::ArmorNear { expected, tol } => {
-            let cur = snap.map_or(-999.0, |u| f64::from(u.armor.to_f32()));
+            let cur = snap.map_or(-999.0, |u| {
+                f64::from(u.armor.raw) / f64::from(1u32 << bota_proto::Fixed::FRAC_BITS)
+            });
             (
                 (cur - *expected).abs() <= *tol,
                 format!("{expected:.3} +/- {tol:.3}"),
                 format!("{cur:.3}"),
             )
         }
+        AssertionKind::ArmorRange { min, max } => {
+            let cur = snap.map_or(-999.0, |u| {
+                f64::from(u.armor.raw) / f64::from(1u32 << bota_proto::Fixed::FRAC_BITS)
+            });
+            (
+                cur >= *min && cur <= *max,
+                format!("[{min:.5}, {max:.5}]"),
+                format!("{cur:.5}"),
+            )
+        }
         AssertionKind::MoveSpeedEq { expected } => {
-            let cur = snap.map_or(-1.0, |u| f64::from(u.move_speed.to_f32()));
+            let cur = snap.map_or(-1.0, |u| {
+                f64::from(u.move_speed.raw) / f64::from(1u32 << bota_proto::Fixed::FRAC_BITS)
+            });
             (
                 (cur - *expected).abs() <= 0.001,
                 format!("{expected:.4}"),
@@ -1005,11 +1021,23 @@ fn eval_bota_assertion(
             )
         }
         AssertionKind::MoveSpeedNear { expected, tol } => {
-            let cur = snap.map_or(-1.0, |u| f64::from(u.move_speed.to_f32()));
+            let cur = snap.map_or(-1.0, |u| {
+                f64::from(u.move_speed.raw) / f64::from(1u32 << bota_proto::Fixed::FRAC_BITS)
+            });
             (
                 (cur - *expected).abs() <= *tol,
                 format!("{expected:.2} +/- {tol:.2}"),
                 format!("{cur:.2}"),
+            )
+        }
+        AssertionKind::MoveSpeedRange { min, max } => {
+            let cur = snap.map_or(-1.0, |u| {
+                f64::from(u.move_speed.raw) / f64::from(1u32 << bota_proto::Fixed::FRAC_BITS)
+            });
+            (
+                cur >= *min && cur <= *max,
+                format!("[{min:.5}, {max:.5}]"),
+                format!("{cur:.5}"),
             )
         }
         AssertionKind::AttackDamageEq { expected } => {

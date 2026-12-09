@@ -397,3 +397,21 @@ pub fn ir_to_demo_unit(unit: &SpawnUnitKindIr) -> Option<DemoUnit> {
         SpawnUnitKindIr::TargetDummy => None,
     }
 }
+
+/// Returns `true` when `item_key` is a toggleable item in `bota_core` (e.g. `item_armlet`,
+/// `item_berserkers_sabatons`, `item_radiance`, `item_rapier`), which Dota 2 requires
+/// `DOTA_UNIT_ORDER_CAST_TOGGLE` to activate rather than `DOTA_UNIT_ORDER_CAST_NO_TARGET`.
+#[must_use]
+pub(crate) fn is_toggle_item(item_key: &str) -> bool {
+    bota_core::item_by_key(item_key)
+        .and_then(bota_core::item_def)
+        .is_some_and(|def| {
+            def.behavior.has(bota_core::Behavior::TOGGLE)
+                || matches!(
+                    def.effect,
+                    bota_core::UseSpec::Toggle
+                        | bota_core::UseSpec::UnholyToggle
+                        | bota_core::UseSpec::RapierToggle
+                )
+        })
+}

@@ -5,8 +5,8 @@ use core::fmt::{self, Write as _};
 
 use super::catalog::{
     MAP_HALF, bota_to_dota_xy, deg_to_forward_xy, dota_control_modifier, dota_damage_type_const,
-    dota_spawn_unit_name, dota_status_expr, dota_team_const, resolve_ability_key, resolve_hero_key,
-    resolve_item_key,
+    dota_spawn_unit_name, dota_status_expr, dota_team_const, is_toggle_item, resolve_ability_key,
+    resolve_hero_key, resolve_item_key,
 };
 use super::ir::{
     AssertionIr, AssertionKind, CheatOpIr, CheckpointIr, DamageKindIr, DotaBugRef, HeroSetupIr,
@@ -634,12 +634,43 @@ fn emit_scenario_body(out: &mut String, scenario: &ScenarioIr, options: &Vscript
         end
       end
     end
+    if GridNav and GridNav.RegrowAllTrees then
+      GridNav:RegrowAllTrees()
+    end
+  end
+
+  local function ensure_seat_owner(team, slot)
+    _G.__oracle_seat_owners = _G.__oracle_seat_owners or {}
+    local key = tostring(team) .. ":" .. tostring(slot)
+    local pid = _G.__oracle_seat_owners[key]
+    if pid ~= nil then
+      local p = PlayerResource and PlayerResource:GetPlayer(pid) or nil
+      if p ~= nil then return p end
+    end
+    if GameRules and GameRules.AddBotPlayerWithEntityScript then
+      local ok, bot = pcall(function()
+        return GameRules:AddBotPlayerWithEntityScript("npc_dota_hero_wisp", "oracle_" .. key, team, "", false)
+      end)
+      if ok and bot and not bot:IsNull() then
+        local bpid = bot:GetPlayerOwnerID()
+        UTIL_Remove(bot)
+        if bpid ~= nil and bpid >= 0 then
+          _G.__oracle_seat_owners[key] = bpid
+          return PlayerResource and PlayerResource:GetPlayer(bpid) or nil
+        end
+      end
+    end
+    return nil
   end
 "#,
     );
 
-    // Arena setup (vision, time of day, heroes, units, trees).
+    // Arena setup (tree regrow, vision, time of day, heroes, units, trees).
     let _ = writeln!(out, "  local setup_ok, setup_err = pcall(function()");
+    let _ = writeln!(
+        out,
+        "    if GridNav and GridNav.RegrowAllTrees then GridNav:RegrowAllTrees() end"
+    );
     if scenario.setup.heroes.iter().any(|h| h.no_auto_attack) {
         let _ = writeln!(
             out,
@@ -662,12 +693,30 @@ fn emit_scenario_body(out: &mut String, scenario: &ScenarioIr, options: &Vscript
             "    AddFOWViewer(DOTA_TEAM_BADGUYS, anchor, {r}, {dur_secs}, false)"
         );
     }
-    if let Some(night) = scenario.setup.night {
-        let tod = if night { "0.75" } else { "0.25" };
-        let _ = writeln!(out, "    GameRules:SetTimeOfDay({tod})");
-    }
+    // Unconditionally reset time of day (day = 0.25 unless night == Some(true)) so prior
+    // night cases in a batch never bleed into later daytime scenarios.
+    let tod = if scenario.setup.night == Some(true) {
+        "0.75"
+    } else {
+        "0.25"
+    };
+    let _ = writeln!(out, "    GameRules:SetTimeOfDay({tod})");
+    let mut rad_slot = 0usize;
+    let mut dire_slot = 0usize;
     for hero in &scenario.setup.heroes {
-        emit_hero_setup(out, hero, options.comments);
+        let team_slot = match hero.team {
+            super::ir::TeamIr::Radiant => {
+                let s = rad_slot;
+                rad_slot += 1;
+                s
+            }
+            super::ir::TeamIr::Dire | super::ir::TeamIr::Neutral => {
+                let s = dire_slot;
+                dire_slot += 1;
+                s
+            }
+        };
+        emit_hero_setup(out, hero, team_slot, options.comments);
     }
     for hero in &scenario.setup.heroes {
         emit_hero_post_modifiers(out, hero, &scenario.setup.heroes);
@@ -948,7 +997,7 @@ fn emit_wait_step(out: &mut String, event: &WaitEventIr, max_ticks: u32, comment
     let _ = writeln!(out, "  }}");
 }
 
-fn emit_hero_setup(out: &mut String, h: &HeroSetupIr, comments: bool) {
+fn emit_hero_setup(out: &mut String, h: &HeroSetupIr, team_slot: usize, comments: bool) {
     let id = lua_str(&h.id);
     let key = lua_str(&h.hero_key);
     let team = dota_team_const(h.team);
@@ -964,7 +1013,11 @@ fn emit_hero_setup(out: &mut String, h: &HeroSetupIr, comments: bool) {
     let _ = writeln!(out, "      local p = {pos}");
     let _ = writeln!(
         out,
-        "      local u = CreateUnitByName({key}, p, true, nil, nil, {team})"
+        "      local owner = ensure_seat_owner({team}, {team_slot})"
+    );
+    let _ = writeln!(
+        out,
+        "      local u = CreateUnitByName({key}, p, true, nil, owner, {team})"
     );
     let _ = writeln!(out, "      u:SetAbsOrigin(p)");
     let _ = writeln!(out, "      u:SetIdleAcquire(false)");
@@ -1321,6 +1374,11 @@ fn emit_order(
         }
         OrderIr::UseItemNoTarget { item_key } => {
             let ik = lua_str(item_key);
+            let order_type = if is_toggle_item(item_key) {
+                "DOTA_UNIT_ORDER_CAST_TOGGLE"
+            } else {
+                "DOTA_UNIT_ORDER_CAST_NO_TARGET"
+            };
             let _ = writeln!(out, "        local it = find_item_by_name(u, {ik})");
             let _ = writeln!(
                 out,
@@ -1332,7 +1390,7 @@ fn emit_order(
             );
             let _ = writeln!(
                 out,
-                "        if it then ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_CAST_NO_TARGET, AbilityIndex = it:entindex(), Queue = false}}) end"
+                "        if it then ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = {order_type}, AbilityIndex = it:entindex(), Queue = false}}) end"
             );
         }
         OrderIr::UseItemTarget { item_key, target } => {
@@ -1385,6 +1443,10 @@ fn emit_order(
         OrderIr::ToggleItem { item_key } => {
             let ik = lua_str(item_key);
             let _ = writeln!(out, "        local it = find_item_by_name(u, {ik})");
+            let _ = writeln!(
+                out,
+                "        pre_item_snap[{a} .. \":\" .. {ik}] = {{ existed = (it ~= nil), cd = it and it:GetCooldownTimeRemaining() or 0, ch = it and it:GetCurrentCharges() or 0 }}"
+            );
             let _ = writeln!(
                 out,
                 "        last_order_rejected[{a}] = is_order_blocked(u, \"item\", it)"
@@ -1510,7 +1572,7 @@ fn emit_cheat(out: &mut String, op: &CheatOpIr, comments: bool) {
             let rs = if *strong { "true" } else { "false" };
             let _ = writeln!(
                 out,
-                "    do local u = actors[{a}]; if safe_alive(u) then u:Purge({rb}, {rd}, false, {rs}, false) end end"
+                "    do local u = actors[{a}]; if safe_alive(u) then u:Purge({rb}, {rd}, false, {rs}, {rs}) end end"
             );
         }
         CheatOpIr::Hit {
@@ -1958,6 +2020,12 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
                 "        assert_near({cp}, {aid}, {actor}, \"armor\", safe_valid(u) and u:GetPhysicalArmorValue(false) or -999, {expected:.3}, {tol:.3}{bug})"
             );
         }
+        AssertionKind::ArmorRange { min, max } => {
+            let _ = writeln!(
+                out,
+                "        assert_range({cp}, {aid}, {actor}, \"armor\", safe_valid(u) and u:GetPhysicalArmorValue(false) or -999, {min:.5}, {max:.5}{bug})"
+            );
+        }
         AssertionKind::MoveSpeedEq { expected } => {
             let _ = writeln!(
                 out,
@@ -1968,6 +2036,12 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
             let _ = writeln!(
                 out,
                 "        assert_near({cp}, {aid}, {actor}, \"move_speed\", safe_valid(u) and u:GetIdealSpeed() or -1, {expected:.3}, {tol:.3}{bug})"
+            );
+        }
+        AssertionKind::MoveSpeedRange { min, max } => {
+            let _ = writeln!(
+                out,
+                "        assert_range({cp}, {aid}, {actor}, \"move_speed\", safe_valid(u) and u:GetIdealSpeed() or -1, {min:.5}, {max:.5}{bug})"
             );
         }
         AssertionKind::AttackDamageEq { expected } => {

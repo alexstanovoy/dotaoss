@@ -398,13 +398,21 @@ fn lower_i32_near(prop: &PropKind, expected: i32, tol: i32) -> Option<AssertionK
     }
 }
 
+#[allow(
+    clippy::float_arithmetic,
+    reason = "exact Q16.16 Fixed -> f64 conversion for VScript IR assertions"
+)]
+fn fixed_to_f64(value: Fixed) -> f64 {
+    f64::from(value.raw) / f64::from(1u32 << Fixed::FRAC_BITS)
+}
+
 fn lower_fixed_eq(prop: &PropKind, expected: Fixed) -> Option<AssertionKind> {
     match prop {
         PropKind::Armor => Some(AssertionKind::ArmorEq {
-            expected: f64::from(expected.to_f32()),
+            expected: fixed_to_f64(expected),
         }),
         PropKind::MoveSpeed => Some(AssertionKind::MoveSpeedEq {
-            expected: f64::from(expected.to_f32()),
+            expected: fixed_to_f64(expected),
         }),
         _ => None,
     }
@@ -413,12 +421,26 @@ fn lower_fixed_eq(prop: &PropKind, expected: Fixed) -> Option<AssertionKind> {
 fn lower_fixed_near(prop: &PropKind, expected: Fixed, tol: Fixed) -> Option<AssertionKind> {
     match prop {
         PropKind::Armor => Some(AssertionKind::ArmorNear {
-            expected: f64::from(expected.to_f32()),
-            tol: f64::from(tol.to_f32()),
+            expected: fixed_to_f64(expected),
+            tol: fixed_to_f64(tol),
         }),
         PropKind::MoveSpeed => Some(AssertionKind::MoveSpeedNear {
-            expected: f64::from(expected.to_f32()),
-            tol: f64::from(tol.to_f32()),
+            expected: fixed_to_f64(expected),
+            tol: fixed_to_f64(tol),
+        }),
+        _ => None,
+    }
+}
+
+fn lower_fixed_range(prop: &PropKind, lo: Fixed, hi: Fixed) -> Option<AssertionKind> {
+    match prop {
+        PropKind::Armor => Some(AssertionKind::ArmorRange {
+            min: fixed_to_f64(lo),
+            max: fixed_to_f64(hi),
+        }),
+        PropKind::MoveSpeed => Some(AssertionKind::MoveSpeedRange {
+            min: fixed_to_f64(lo),
+            max: fixed_to_f64(hi),
         }),
         _ => None,
     }
@@ -770,6 +792,17 @@ impl AssertEq<Fixed> for Observed<Fixed> {
 impl AssertOrd<Fixed> for Observed<Fixed> {
     #[track_caller]
     fn assert_lt(&self, bound: Fixed) {
+        if let Some(meta) = &self.meta
+            && let Some(kind) = lower_fixed_range(
+                &meta.prop,
+                Fixed::MIN,
+                Fixed {
+                    raw: bound.raw.saturating_sub(1),
+                },
+            )
+        {
+            self.record_kind(kind);
+        }
         assert!(
             self.value < bound,
             "bota_testkit: {} expected < {bound:?}, got {:?}",
@@ -779,6 +812,11 @@ impl AssertOrd<Fixed> for Observed<Fixed> {
     }
     #[track_caller]
     fn assert_le(&self, bound: Fixed) {
+        if let Some(meta) = &self.meta
+            && let Some(kind) = lower_fixed_range(&meta.prop, Fixed::MIN, bound)
+        {
+            self.record_kind(kind);
+        }
         assert!(
             self.value <= bound,
             "bota_testkit: {} expected <= {bound:?}, got {:?}",
@@ -788,6 +826,17 @@ impl AssertOrd<Fixed> for Observed<Fixed> {
     }
     #[track_caller]
     fn assert_gt(&self, bound: Fixed) {
+        if let Some(meta) = &self.meta
+            && let Some(kind) = lower_fixed_range(
+                &meta.prop,
+                Fixed {
+                    raw: bound.raw.saturating_add(1),
+                },
+                Fixed::MAX,
+            )
+        {
+            self.record_kind(kind);
+        }
         assert!(
             self.value > bound,
             "bota_testkit: {} expected > {bound:?}, got {:?}",
@@ -797,6 +846,11 @@ impl AssertOrd<Fixed> for Observed<Fixed> {
     }
     #[track_caller]
     fn assert_ge(&self, bound: Fixed) {
+        if let Some(meta) = &self.meta
+            && let Some(kind) = lower_fixed_range(&meta.prop, bound, Fixed::MAX)
+        {
+            self.record_kind(kind);
+        }
         assert!(
             self.value >= bound,
             "bota_testkit: {} expected >= {bound:?}, got {:?}",
@@ -806,6 +860,11 @@ impl AssertOrd<Fixed> for Observed<Fixed> {
     }
     #[track_caller]
     fn assert_in(&self, range: RangeInclusive<Fixed>) {
+        if let Some(meta) = &self.meta
+            && let Some(kind) = lower_fixed_range(&meta.prop, *range.start(), *range.end())
+        {
+            self.record_kind(kind);
+        }
         assert!(
             range.contains(&self.value),
             "bota_testkit: {} expected in {:?}, got {:?}",
@@ -1481,5 +1540,104 @@ impl<'a> ObservedDamage<'a> {
     #[track_caller]
     pub fn assert_near(&self, expected: i32, tol: i32) {
         self.total().assert_near(expected, tol);
+    }
+}
+
+#[cfg(test)]
+mod fixed_ord_recording_tests {
+    use std::path::PathBuf;
+
+    use bota_core::DOTA_ID;
+    use bota_proto::{HeroId, RulePreset, fixed};
+
+    use crate::vscript::ir::{AssertionKind, StepIr};
+    use crate::vscript::recorder::ScenarioRecorder;
+    use crate::vscript::{VscriptOptions, compile_to_vscript};
+    use crate::{ARENA_WEST, ScenarioBuilder, Seat};
+
+    #[test]
+    fn assert_ord_fixed_records_move_speed_and_armor_ranges_into_vscript() {
+        let seat_spec = Seat::rad(HeroId::SVEN).at(ARENA_WEST).level(10).passive();
+        let (mut s, [sven]) = ScenarioBuilder::new()
+            .no_creeps()
+            .all_vision(true)
+            .seats([seat_spec.clone()])
+            .build();
+        let seats_slice = [seat_spec];
+        let mut rec = ScenarioRecorder::new(
+            PathBuf::new(),
+            1,
+            DOTA_ID,
+            RulePreset::default(),
+            false,
+            false,
+            false,
+            Some(true),
+            true,
+            None,
+            None,
+            false,
+            false,
+            false,
+            &seats_slice,
+        );
+        let views = vec![s.own_hero_view(0)];
+        rec.finalize_setup(
+            s.current_tick(),
+            &seats_slice,
+            &views,
+            &[false],
+            &[false],
+            &[0],
+            false,
+            false,
+        );
+        s.attach_vscript_recorder(rec);
+
+        s.observe(sven).move_speed.assert_lt(fixed!(400));
+        s.observe(sven).move_speed.assert_le(fixed!(350));
+        s.observe(sven).move_speed.assert_gt(fixed!(200));
+        s.observe(sven).move_speed.assert_ge(fixed!(250));
+        s.observe(sven)
+            .move_speed
+            .assert_in(fixed!(250)..=fixed!(400));
+
+        s.observe(sven).armor.assert_lt(fixed!(50));
+        s.observe(sven).armor.assert_le(fixed!(40));
+        s.observe(sven).armor.assert_gt(fixed!(0));
+        s.observe(sven).armor.assert_ge(fixed!(1));
+        s.observe(sven).armor.assert_in(fixed!(1)..=fixed!(40));
+
+        let rec_rc = s.recorder.take().expect("attached recorder");
+        let ir = rec_rc.borrow().scenario_clone();
+        assert_eq!(
+            ir.assertion_count(),
+            10,
+            "all 10 AssertOrd<Fixed> calls must record into ScenarioIr"
+        );
+        let mut ms_ranges = 0usize;
+        let mut armor_ranges = 0usize;
+        for step in &ir.steps {
+            if let StepIr::Checkpoint(cp) = step {
+                for a in &cp.assertions {
+                    match a.kind {
+                        AssertionKind::MoveSpeedRange { .. } => ms_ranges += 1,
+                        AssertionKind::ArmorRange { .. } => armor_ranges += 1,
+                        _ => {}
+                    }
+                }
+            }
+        }
+        assert_eq!(ms_ranges, 5);
+        assert_eq!(armor_ranges, 5);
+
+        let lua = compile_to_vscript(&ir, &VscriptOptions::default()).expect("compile lua");
+        assert_eq!(
+            lua.matches("        assert_range(").count(),
+            10,
+            "compiled Lua must emit all 10 Fixed range assertions"
+        );
+        assert!(lua.contains(r#""move_speed""#));
+        assert!(lua.contains(r#""armor""#));
     }
 }

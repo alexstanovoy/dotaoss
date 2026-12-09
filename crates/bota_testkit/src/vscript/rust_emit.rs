@@ -429,8 +429,10 @@ fn scan_usage(scenario: &ScenarioIr) -> EmitUsage {
                         AssertionKind::PosNear { .. }
                         | AssertionKind::ArmorEq { .. }
                         | AssertionKind::ArmorNear { .. }
+                        | AssertionKind::ArmorRange { .. }
                         | AssertionKind::MoveSpeedEq { .. }
-                        | AssertionKind::MoveSpeedNear { .. } => {
+                        | AssertionKind::MoveSpeedNear { .. }
+                        | AssertionKind::MoveSpeedRange { .. } => {
                             u.testkit_imports.insert("fixed");
                         }
                         AssertionKind::HasEffect { .. } => {
@@ -1251,6 +1253,14 @@ fn emit_rust_assertion(out: &mut String, a: &AssertionIr) {
                 rust_fixed(tol.max(0.001))
             );
         }
+        AssertionKind::ArmorRange { min, max } => {
+            let _ = writeln!(
+                out,
+                "    s.observe({var}).armor{bug}.assert_in({}..={});",
+                rust_fixed(*min),
+                rust_fixed(*max)
+            );
+        }
         AssertionKind::MoveSpeedEq { expected } => {
             let _ = writeln!(
                 out,
@@ -1264,6 +1274,14 @@ fn emit_rust_assertion(out: &mut String, a: &AssertionIr) {
                 "    s.observe({var}).move_speed{bug}.assert_near({}, {});",
                 rust_fixed(*expected),
                 rust_fixed(tol.max(0.001))
+            );
+        }
+        AssertionKind::MoveSpeedRange { min, max } => {
+            let _ = writeln!(
+                out,
+                "    s.observe({var}).move_speed{bug}.assert_in({}..={});",
+                rust_fixed(*min),
+                rust_fixed(*max)
             );
         }
         AssertionKind::AttackDamageEq { expected } => {
