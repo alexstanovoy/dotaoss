@@ -311,3 +311,157 @@ fn within_compares_against_a_radius() {
     assert!(!origin.within(target, exact - Fixed::EPSILON));
     assert!(origin.within(origin, Fixed::ZERO));
 }
+
+const CONST_FIXED_POS: Fixed = fixed!(175.5);
+const CONST_FIXED_NEG: Fixed = fixed!(-3.25);
+const CONST_FIXED_ZERO: Fixed = fixed!(0);
+const CONST_FIXED_UNDER: Fixed = fixed!(1_000.25);
+const CONST_FIXED_MIN: Fixed = fixed!(-32_768);
+const CONST_FIXED_MAX: Fixed = fixed!(32_767.99998);
+
+#[test]
+fn fixed_macro_evaluates_at_compile_time_for_const_and_match_patterns() {
+    assert_eq!(CONST_FIXED_POS, Fixed { raw: 11_501_568 });
+    assert_eq!(CONST_FIXED_NEG, Fixed::from_ratio(-13, 4));
+    assert_eq!(CONST_FIXED_ZERO, Fixed::ZERO);
+    assert_eq!(CONST_FIXED_UNDER, Fixed::from_ratio(4001, 4));
+    assert_eq!(CONST_FIXED_MIN, Fixed::MIN);
+    assert_eq!(CONST_FIXED_MAX, Fixed::MAX);
+    assert_eq!(fixed!(+1.5), Fixed::from_ratio(3, 2));
+    assert_eq!(fixed!(-0), Fixed::ZERO);
+    assert_eq!(fixed!(-0.0), Fixed::ZERO);
+    assert_eq!(fixed!(1), Fixed::ONE);
+    assert_eq!(fixed!(11.89998), Fixed { raw: 779_877 });
+    assert_eq!(fixed!(0.0000152587890625), Fixed::EPSILON);
+    assert_eq!(fixed!(-0.0000152587890625), -Fixed::EPSILON);
+
+    // Exact midpoint tie-breaking (round ties to even) and long sticky decimals.
+    assert_eq!(fixed!(0.00000762939453125), Fixed::ZERO);
+    assert_eq!(fixed!(0.00000762939453125000000000000001), Fixed::EPSILON);
+    assert_eq!(fixed!(0.00002288818359375), Fixed { raw: 2 });
+    assert_eq!(fixed!(-32768.00000762939453125), Fixed::MIN);
+
+    // Usable via named const in match patterns and directly in match guards.
+    let hit = match (Fixed { raw: 11_501_568 }) {
+        CONST_FIXED_POS => true,
+        _ => false,
+    };
+    assert!(hit);
+}
+
+#[test]
+fn shortest_decimal_round_trips_bit_for_bit_across_all_fractions_and_edges() {
+    assert_eq!(
+        Fixed { raw: 11_501_568 }.shortest_decimal().to_string(),
+        "175.5"
+    );
+    assert_eq!(
+        Fixed { raw: 779_877 }.shortest_decimal().to_string(),
+        "11.89998"
+    );
+    assert_eq!(Fixed { raw: 65_536 }.shortest_decimal().to_string(), "1");
+    assert_eq!(Fixed::ZERO.shortest_decimal().to_string(), "0");
+    assert_eq!(Fixed::MIN.shortest_decimal().to_string(), "-32768");
+    assert_eq!(Fixed::MAX.shortest_decimal().to_string(), "32767.99998");
+    assert_eq!(
+        Fixed {
+            raw: -2_147_483_647
+        }
+        .shortest_decimal()
+        .to_string(),
+        "-32767.99998"
+    );
+    assert_eq!(
+        Fixed::from_ratio(-13, 4).shortest_decimal().to_string(),
+        "-3.25"
+    );
+
+    let parse = |s: &str| -> Fixed {
+        if let Some(rest) = s.strip_prefix('-') {
+            Fixed::__from_decimal_literal(true, rest)
+        } else {
+            Fixed::__from_decimal_literal(false, s)
+        }
+    };
+
+    // Exhaustive over all 65,536 fractional values (both positive and negative).
+    for frac in 0i32..65_536 {
+        for base in [0i32, 1, 175, 32_767] {
+            let pos = Fixed {
+                raw: (base << 16) + frac,
+            };
+            let s = pos.shortest_decimal().to_string();
+            assert_eq!(
+                parse(&s),
+                pos,
+                "positive round-trip failed for raw={} -> {s}",
+                pos.raw
+            );
+            if let Some((_, fpart)) = s.split_once('.') {
+                assert!(
+                    !fpart.ends_with('0'),
+                    "non-minimal trailing zero in {s} for raw={}",
+                    pos.raw
+                );
+            }
+            if pos.raw != 0 {
+                let neg = Fixed { raw: -pos.raw };
+                let ns = neg.shortest_decimal().to_string();
+                assert_eq!(
+                    parse(&ns),
+                    neg,
+                    "negative round-trip failed for raw={} -> {ns}",
+                    neg.raw
+                );
+            }
+        }
+    }
+
+    // Deterministic sweep across full i32 space.
+    let mut state: u64 = 0x517c_c1b7_2722_0a95;
+    for _ in 0..100_000 {
+        state = state
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        let raw = (state >> 32) as i32;
+        let x = Fixed { raw };
+        let s = x.shortest_decimal().to_string();
+        assert_eq!(parse(&s), x, "sweep round-trip failed for raw={raw} -> {s}");
+    }
+}
+
+#[test]
+#[should_panic(expected = "out of Q16.16 range")]
+fn fixed_literal_rejects_positive_overflow() {
+    let _ = Fixed::__from_decimal_literal(false, "32768");
+}
+
+#[test]
+#[should_panic(expected = "out of Q16.16 range")]
+fn fixed_literal_rejects_rounding_overflow() {
+    let _ = Fixed::__from_decimal_literal(false, "32767.999995");
+}
+
+#[test]
+#[should_panic(expected = "out of Q16.16 range")]
+fn fixed_literal_rejects_negative_overflow() {
+    let _ = Fixed::__from_decimal_literal(true, "32768.0001");
+}
+
+#[test]
+#[should_panic(expected = "unsuffixed decimal numeric literal")]
+fn fixed_literal_rejects_string_or_suffix() {
+    let _ = Fixed::__from_decimal_literal(false, "1.5f64");
+}
+
+#[test]
+#[should_panic(expected = "malformed decimal literal")]
+fn fixed_literal_rejects_multiple_dots() {
+    let _ = Fixed::__from_decimal_literal(false, "1.2.3");
+}
+
+#[test]
+#[should_panic(expected = "expected at least one digit after '.'")]
+fn fixed_literal_rejects_trailing_dot() {
+    let _ = Fixed::__from_decimal_literal(false, "1.");
+}

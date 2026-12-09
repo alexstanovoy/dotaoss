@@ -48,7 +48,7 @@ pub fn emit_bota_testkit_rust(scenario: &ScenarioIr, evidence: &OracleEvidence) 
     );
     let _ = writeln!(
         out,
-        "use bota_testkit::{{ScenarioBuilder, Seat, ms, secs}};"
+        "use bota_testkit::{{ScenarioBuilder, Seat, fixed, ms, secs}};"
     );
     let _ = writeln!(out);
     let _ = writeln!(out, "#[allow(dead_code)]");
@@ -617,7 +617,7 @@ fn emit_rust_wait(out: &mut String, viewer: &str, event: &WaitEventIr, timeout_m
             let r = radius.ceil().max(1.0) as i32;
             let _ = writeln!(
                 out,
-                "    s.wait_until(ms({timeout_ms}), \"arrived\", |srv| srv.observe({a}).pos.value().within({}, Fixed::from_int({r})));",
+                "    s.wait_until(ms({timeout_ms}), \"arrived\", |srv| srv.observe({a}).pos.value().within({}, fixed!({r})));",
                 rust_vec2(*pos)
             );
         }
@@ -698,7 +698,7 @@ fn emit_rust_assertion(out: &mut String, a: &AssertionIr) {
             let radius = tol.ceil().max(1.0) as i32;
             let _ = writeln!(
                 out,
-                "    s.observe({var}).pos{bug}.assert_near({}, Fixed::from_int({radius}));",
+                "    s.observe({var}).pos{bug}.assert_near({}, fixed!({radius}));",
                 rust_vec2(Pos2::new(*x, *y))
             );
         }
@@ -803,10 +803,11 @@ fn emit_rust_assertion(out: &mut String, a: &AssertionIr) {
             );
         }
         AssertionKind::ArmorNear { expected, tol } => {
-            let (exp_m, tol_m) = (milli(*expected), milli(*tol).max(1));
             let _ = writeln!(
                 out,
-                "    s.observe({var}).armor{bug}.assert_near(Fixed::from_ratio({exp_m}, 1000), Fixed::from_ratio({tol_m}, 1000));"
+                "    s.observe({var}).armor{bug}.assert_near({}, {});",
+                rust_fixed(*expected),
+                rust_fixed(tol.max(0.001))
             );
         }
         AssertionKind::MoveSpeedEq { expected } => {
@@ -817,10 +818,11 @@ fn emit_rust_assertion(out: &mut String, a: &AssertionIr) {
             );
         }
         AssertionKind::MoveSpeedNear { expected, tol } => {
-            let (exp_m, tol_m) = (milli(*expected), milli(*tol).max(1));
             let _ = writeln!(
                 out,
-                "    s.observe({var}).move_speed{bug}.assert_near(Fixed::from_ratio({exp_m}, 1000), Fixed::from_ratio({tol_m}, 1000));"
+                "    s.observe({var}).move_speed{bug}.assert_near({}, {});",
+                rust_fixed(*expected),
+                rust_fixed(tol.max(0.001))
             );
         }
         AssertionKind::AttackDamageEq { expected } => {
@@ -887,12 +889,11 @@ fn rust_damage_chain(
     reason = "exact fixed-point raw reconstruction from f64 IR values"
 )]
 fn rust_fixed(v: f64) -> String {
-    let raw = (v * f64::from(1u32 << bota_proto::Fixed::FRAC_BITS)).round() as i32;
-    if raw % (1 << bota_proto::Fixed::FRAC_BITS) == 0 {
-        format!("Fixed::from_int({})", raw >> bota_proto::Fixed::FRAC_BITS)
-    } else {
-        format!("Fixed {{ raw: {raw} }}")
-    }
+    let scale = f64::from(1u32 << bota_proto::Fixed::FRAC_BITS);
+    let raw = (v * scale)
+        .round()
+        .clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32;
+    format!("fixed!({})", bota_proto::Fixed { raw }.shortest_decimal())
 }
 
 const fn status_field_name(flag: StatusFlagKind) -> &'static str {
@@ -925,14 +926,6 @@ fn ticks_to_ms(ticks: u32) -> u64 {
     let rate = u64::from(rules::TICKS_PER_SECOND);
     // Floor-divide so `duration_to_ticks_ceil(ms(ticks_to_ms(t)), 30) == t` for every tick count `t`.
     u64::from(ticks).saturating_mul(1000) / rate
-}
-
-#[allow(
-    clippy::float_arithmetic,
-    reason = "milli-unit rounding for Fixed::from_ratio"
-)]
-fn milli(v: f64) -> i32 {
-    (v * 1000.0).round() as i32
 }
 
 fn sanitize_ident(raw: &str) -> String {

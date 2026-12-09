@@ -148,8 +148,8 @@ fn meat_hook_travels_full_range_across_aims_and_returns_with_chain() {
         pt(1300, 0),
         pt(1500, 0),
         Vec2 {
-            x: Fixed { raw: 1 },
-            y: Fixed { raw: 1 },
+            x: Fixed::EPSILON,
+            y: Fixed::EPSILON,
         },
     ] {
         let (mut s, [p, _]) = hook_duel(3000);

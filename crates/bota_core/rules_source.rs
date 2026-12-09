@@ -54,6 +54,7 @@ const PROTO_WIRE_MODULES: &[&str] = &[
     "contract",
     "event",
     "fingerprint",
+    "fixed_literal",
     "limits",
     "msg",
     "peer",

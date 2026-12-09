@@ -30,6 +30,7 @@ use bota_core::{Talent, hero_def, hero_talent_keys};
 use bota_proto::{AbilityId, EntityId, HeroId, Inflictor, ItemId, TalentSlot, Target, Vec2};
 
 pub use actor::{ActionResult, ActorCmd, OrderReceipt, SeatHandle, TryOrder, UnitHandle};
+pub use bota_proto::fixed;
 pub use builder::{
     DynSeatedBuilder, EconomyEvent, ModifierDuration, ScenarioBuilder, Seat, SeatDelay, SeatSpec,
     SeatedBuilder, SpawnCategory, SpawnModifier, SpawnSelector, SpawnTarget,

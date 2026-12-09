@@ -44,7 +44,7 @@ fn earthshock_hop_root_in_place_stun_interrupt_bkb_shard_l25_charges_and_refresh
     assert_fixed_near(
         s.view(foe).move_speed,
         Fixed::from_int(168),
-        Fixed { raw: 66 },
+        fixed!(0.001),
         "Earthshock -40% slow",
     );
 

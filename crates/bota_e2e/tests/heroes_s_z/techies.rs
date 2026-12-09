@@ -44,7 +44,7 @@ fn techies_l1_stats_and_mad_passive_mana_regen_break_and_death_barrel() {
     assert_fixed_near(
         regen_normal - s.view(hero).mana_regen,
         Fixed::from_ratio(4125, 10_000),
-        Fixed { raw: 16 },
+        fixed!(0.00024),
         "Break disables M.A.D. passive mana regen",
     );
 

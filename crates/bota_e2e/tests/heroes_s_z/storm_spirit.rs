@@ -265,12 +265,7 @@ fn galvanized_ignores_creep_deaths_and_gains_charges_every_three_levels() {
     let b3 = galv_bonus(&s);
     assert!(b3 > b1 + Fixed::from_ratio(25, 100));
     reach_level(&mut s, 5);
-    assert_fixed_near(
-        galv_bonus(&s),
-        b3,
-        Fixed { raw: 128 },
-        "L5 stays at 1 charge",
-    );
+    assert_fixed_near(galv_bonus(&s), b3, fixed!(0.00195), "L5 stays at 1 charge");
     reach_level(&mut s, 6);
     let b6 = galv_bonus(&s);
     assert!(b6 > b3 + Fixed::from_ratio(25, 100));
@@ -285,7 +280,7 @@ fn galvanized_ignores_creep_deaths_and_gains_charges_every_three_levels() {
     assert_fixed_near(
         galv_bonus(&s),
         b9,
-        Fixed { raw: 128 },
+        fixed!(0.00195),
         "Kill while broken grants 0 charges",
     );
 }

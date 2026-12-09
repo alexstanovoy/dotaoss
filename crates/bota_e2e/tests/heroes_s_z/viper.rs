@@ -40,7 +40,7 @@ fn poison_attack_autocast_stacking_dot_slow_mr_and_shard_building_targeting() {
     assert_fixed_near(
         s.view(foe).move_speed,
         expected_ms,
-        Fixed { raw: 4 },
+        fixed!(0.00006),
         "Poison Attack slow",
     );
     assert!(s.view(foe).magic_resist < base_mr);
