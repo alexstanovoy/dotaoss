@@ -48,3 +48,4 @@ mod r9_audit;
 mod scheduling;
 mod stage3_workshop;
 mod workshop_audit_regressions;
+mod workshop_host;

@@ -190,7 +190,12 @@ fn find_item_slot(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize
     }
     let state = context.state.borrow();
     let snapshot = state.snapshot(vm)?;
-    let slots = u64::from(ItemSlot::NEUTRAL.0) + 1;
+    let last_slot = if state.workshop_layout {
+        crate::state::NEUTRAL_ENCHANTMENT_SLOT
+    } else {
+        ItemSlot::NEUTRAL
+    };
+    let slots = u64::from(last_slot.0) + 1;
     let unit_lookup = 1 + u64::from(snapshot.units.len().max(1).ilog2());
     vm.charge_fuel(16 + unit_lookup + snapshot.players.len() as u64 + slots)?;
     let unit = state.unit(id);
@@ -206,8 +211,8 @@ fn find_item_slot(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize
         return Err(vm.error("unit inventory is not observed"));
     }
     let key = string(vm, args, 1)?;
-    let found = (0..=ItemSlot::NEUTRAL.0).find(|&slot| {
-        State::item_on(player, unit, ItemSlot(slot))
+    let found = (0..=last_slot.0).find(|&slot| {
+        State::item_on(player, unit, ItemSlot(slot), state.workshop_layout)
             .and_then(|item| bota_core::item_def(item.id))
             .is_some_and(|definition| definition.key.as_bytes() == key)
     });
@@ -456,6 +461,7 @@ fn item_toggle_state(state: &State, identity: Identity) -> bool {
             })
         }),
         bota_core::UseSpec::RapierToggle => item.level >= 2,
+        bota_core::UseSpec::Dispense => item.dispenser.is_some_and(|ward| !ward.sentry_active),
         _ => false,
     }
 }

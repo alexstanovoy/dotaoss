@@ -84,7 +84,7 @@ fn workshop_unit_reads_use_only_current_enemy_observations() {
         assert(GetCourierState(courier) == COURIER_STATE_IDLE)
         assert(#bot:GetNearbyBarracks(10,true) == 0)
         enemy = bot:GetNearbyHeroes(400,true,BOT_MODE_NONE)[1]
-        assert(enemy:GetNetWorth() == GetItemCost('item_power_treads'))
+        assert(enemy:GetNetWorth() == -1)
         assert(enemy:GetLastAttackTime() == 1 and enemy:IsHexed() and enemy:IsMuted())
         assert(not enemy:IsNightmared() and not enemy:IsBuilding())
         local hasAncient = false

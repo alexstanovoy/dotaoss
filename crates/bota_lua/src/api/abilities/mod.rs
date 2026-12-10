@@ -120,12 +120,15 @@ impl Identity {
                 slot: self.active_slot(state)?,
                 target,
             }),
-            Self::Item { slot, .. } => Some(Order::Use { slot, target }),
+            Self::Item { slot, .. } if slot != crate::state::NEUTRAL_ENCHANTMENT_SLOT => {
+                Some(Order::Use { slot, target })
+            }
             Self::Innate { .. }
             | Self::Talent { .. }
             | Self::AttributeBonus { .. }
             | Self::Placeholder { .. }
-            | Self::GroundItem { .. } => None,
+            | Self::GroundItem { .. }
+            | Self::Item { .. } => None,
         }
     }
 
@@ -770,6 +773,24 @@ fn read_ability(
         return read_statistic(vm, args, &state, identity, name == "GetAbilityDamage");
     }
     let view = view(&state, identity);
+    if state.workshop_layout
+        && view.is_some()
+        && matches!(
+            name,
+            "GetCooldownTimeRemaining" | "IsCooldownReady" | "IsFullyCastable"
+        )
+        && !cooldown_observed(&state, identity.owner(), state.unit(identity.owner()))
+        && !matches!(identity, Identity::GroundItem { .. })
+    {
+        // Dota gives enemy cooldown queries sentinels. A castability hint must also
+        // leave the enemy's hidden cooldown and resource state private.
+        let value = if name == "GetCooldownTimeRemaining" {
+            Value::Number(-1.0)
+        } else {
+            Value::Boolean(false)
+        };
+        return vm.results(&[value]);
+    }
     let value = match name {
         "IsTrained"
         | "IsTalent"

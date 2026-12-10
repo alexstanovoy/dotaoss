@@ -316,11 +316,12 @@ fn modifier_list(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize,
         return vm.results(&[Value::Table(table)]);
     };
     vm.charge_fuel(8 * unit.unit.effects.len() as u64)?;
-    for (index, effect) in unit.unit.effects.iter().enumerate() {
-        let Some(definition) = bota_core::effect_def(effect.id) else {
+    for (index, modifier) in crate::api::modifiers::active_modifiers(&state, &unit.unit).enumerate()
+    {
+        let Some(key) = modifier.name else {
             continue;
         };
-        let name = vm.new_string(definition.key.as_bytes())?;
+        let name = vm.new_string(key.as_bytes())?;
         vm.raw_set(table, Value::Number((index + 1) as f64), name)?;
     }
     vm.results(&[Value::Table(table)])

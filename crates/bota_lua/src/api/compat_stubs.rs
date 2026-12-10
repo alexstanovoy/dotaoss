@@ -29,6 +29,7 @@ pub(super) fn install_workshop_extensions(
         lua,
         context,
         &[
+            ("DebugPause", Stub::Noop),
             ("DebugDrawCircle", Stub::Noop),
             ("DebugDrawLine", Stub::Noop),
             ("DebugDrawText", Stub::Noop),

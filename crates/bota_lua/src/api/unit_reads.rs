@@ -251,11 +251,7 @@ pub(super) fn install_workshop_extensions(
 
 fn get_bot(context: &ApiContext, vm: &mut Vm, _args: Args) -> Result<usize, LuaError> {
     vm.charge_fuel(super::CALL_FUEL)?;
-    let id = {
-        let state = context.state.borrow();
-        state.get_bot_called.set(true);
-        state.own_id()
-    };
+    let id = context.state.borrow().own_id();
     let value = context.unit_value(vm, id)?;
     vm.results(&[value])
 }
@@ -278,6 +274,12 @@ fn get_location(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, 
     vm.charge_fuel(super::CALL_FUEL)?;
     let id = context.receiver(vm, args)?;
     let state = context.state.borrow();
+    if let Some((pos, height)) = state.base_thinker(id) {
+        let value = context
+            .vectors
+            .location_with_height(vm, pos, fixed_f64(height))?;
+        return vm.results(&[value]);
+    }
     let position = state.or_stale_unit(vm, state.askable_position(id), vector::origin())?;
     drop(state);
     let value = context.vectors.location(vm, position)?;
@@ -303,6 +305,10 @@ fn unit_read(
     let unit = state.unit(id);
     let dead = state.is_dead_hero(id);
     let value = match name {
+        "IsAlive" | "IsInvulnerable" | "CanBeSeen" if state.base_thinker(id).is_some() => {
+            Value::Boolean(true)
+        }
+        "GetTeam" if state.base_thinker(id).is_some() => Value::Number(team_number(state.team)),
         "GetStatusFlags" => state.visible_unit(id).map_or(Value::Nil, |known| {
             Value::Number(f64::from(known.unit.statuses.bits))
         }),
@@ -853,8 +859,12 @@ fn extrapolated(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, 
 
 fn incoming_damage(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
     let id = context.receiver(vm, args)?;
-    let amount =
-        vector::number(vm, args, 1)?.clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32;
+    let amount = if context.state.borrow().workshop_layout {
+        vector::float(vm, args, 1)?
+    } else {
+        vector::number(vm, args, 1)?
+    };
+    let amount = if amount.is_finite() { amount as i32 } else { 0 };
     let damage_type = exact_integer(vm, args, 2)?;
     let kind = match damage_type {
         0 | 7 | 8 => None,
@@ -982,6 +992,14 @@ fn workshop_unit_query(
             let observed = player.and_then(|player| player.net_worth);
             let value = match (observed, known) {
                 (Some(worth), _) => worth,
+                (None, Some(known)) if known.unit.team == state.team.enemy() => -1,
+                (None, None)
+                    if state
+                        .player(id)
+                        .is_some_and(|player| player.team != state.team) =>
+                {
+                    -1
+                }
                 (None, Some(known)) if known.unit.kind == UnitKind::Hero => {
                     item_value(vm, &known.unit.items)?
                 }
@@ -1032,6 +1050,9 @@ fn stage3_unit_read(
                 .iter()
                 .any(|e| matches!(e.id, EffectId::DOMINATED | EffectId::ENCHANT_DOMINATE))
         })),
+        "GetOffensivePower" if state.workshop_layout => {
+            Value::Number(known.map_or(0.0, |known| known.offensive_power))
+        }
         "GetDayTimeVisionRange" | "GetNightTimeVisionRange" | "GetBaseMovementSpeed" => {
             Value::Number(
                 known
@@ -1098,6 +1119,9 @@ fn raw_offensive_power(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<
     let _ = state.snapshot(vm)?;
     vm.charge_fuel(super::CALL_FUEL + crate::state::HANDLE_FUEL)?;
     let rate = state.visible_unit(id).map_or(0.0, |known| {
+        if state.workshop_layout {
+            return known.offensive_power;
+        }
         1000.0 * f64::from(known.unit.attack_damage) / f64::from(known.unit.attack_time.max(1))
     });
     vm.results(&[Value::Number(rate)])

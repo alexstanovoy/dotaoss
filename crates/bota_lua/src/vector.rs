@@ -58,12 +58,21 @@ impl Vectors {
     }
 
     pub fn location(self, vm: &mut Vm, point: Vec2) -> Result<Value, LuaError> {
+        self.location_with_height(vm, point, 0.0)
+    }
+
+    pub(crate) fn location_with_height(
+        self,
+        vm: &mut Vm,
+        point: Vec2,
+        height: f64,
+    ) -> Result<Value, LuaError> {
         self.value(
             vm,
             [
                 f64::from(point.x.raw) / 65536.0 - 9216.0,
                 f64::from(point.y.raw) / 65536.0 - 9216.0,
-                0.0,
+                height,
             ],
         )
     }

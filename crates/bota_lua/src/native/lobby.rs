@@ -13,7 +13,12 @@ use std::time::{Duration, Instant};
 const FRAME: Duration = Duration::from_millis(67);
 pub(super) const MAX_FRAMES: u32 = crate::api::world::SELECTION_TICKS / 2;
 const MAX_CM_FRAMES: u32 = 20_000;
-const LOBBY_TIMEOUT: Duration = Duration::from_secs(120);
+const LOBBY_TIMEOUT: Duration = Duration::from_secs(
+    bota_core::rules::PICK_SECS
+        + bota_core::rules::PICK_PENALTY_SECS
+        + bota_core::rules::TACTICAL_SECS
+        + 15,
+);
 const CM_LOBBY_TIMEOUT: Duration = Duration::from_secs(1200);
 
 /// Continues a seated connection with the match-start message already read by the draft.
@@ -538,10 +543,7 @@ impl LiveDraft {
         rules: Option<bota_proto::RulePreset>,
     ) -> io::Result<(Vec<BotSeat>, bool)> {
         let mut proposals = Vec::new();
-        let mut fallback = self.lua.is_none()
-            || self.draft_abandoned
-            || self.frames >= MAX_FRAMES
-            || matches!(self.lobby.pick, PickPhase::Late { .. });
+        let mut fallback = self.lua.is_none() || self.draft_abandoned || self.frames >= MAX_FRAMES;
         if let Some(lua) = &mut self.lua
             && !self.draft_abandoned
             && self.frames < MAX_FRAMES

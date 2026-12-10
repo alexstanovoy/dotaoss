@@ -311,6 +311,7 @@ dependencies = [
  "bota_dev_features",
  "bota_proto",
  "bota_server",
+ "bota_testkit",
  "getrandom 0.4.3",
  "heatel",
  "heatel_dota",

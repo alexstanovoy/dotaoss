@@ -162,6 +162,7 @@ pub(super) fn add_body(
         damage_dealt_at: None,
         last_item_use: None,
         direction_history: Default::default(),
+        offensive_power: 0.0,
         last_visible: (snapshot.tick, unit.pos),
         unit,
         visible: true,

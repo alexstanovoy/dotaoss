@@ -34,6 +34,7 @@ mod damage_history;
 mod desires;
 mod distances;
 mod dota_surface;
+pub(crate) use dota_surface::{avoidance, callbacks};
 mod estimates;
 mod geometry;
 mod globals;

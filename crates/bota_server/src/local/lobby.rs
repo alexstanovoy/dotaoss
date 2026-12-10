@@ -178,6 +178,7 @@ impl LocalLobby {
 
     /// The same public lobby message a network seat would read during selection.
     pub fn state(&self, elapsed_ms: u32) -> ServerMsg {
+        let pick_ms = rules::PICK_SECS as u32 * 1000;
         let pick = if let Some(cm) = &self.cm {
             match cm.state() {
                 Some(state) => PickPhase::CaptainsMode(state),
@@ -185,9 +186,14 @@ impl LocalLobby {
             }
         } else if self.roster.all_locked_in() {
             PickPhase::Tactical { left_ms: 0 }
+        } else if elapsed_ms >= pick_ms {
+            PickPhase::Late {
+                left_ms: (pick_ms + rules::PICK_PENALTY_SECS as u32 * 1000)
+                    .saturating_sub(elapsed_ms),
+            }
         } else {
             PickPhase::Selecting {
-                left_ms: (rules::PICK_SECS as u32 * 1000).saturating_sub(elapsed_ms),
+                left_ms: pick_ms - elapsed_ms,
             }
         };
         ServerMsg::LobbyState {

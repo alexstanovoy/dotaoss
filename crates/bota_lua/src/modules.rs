@@ -258,14 +258,9 @@ impl ModuleScope {
         self.0.store(slot.unwrap_or(NO_SLOT), Ordering::Relaxed);
     }
 
-    pub(crate) fn install(
-        &self,
-        lua: &mut Lua,
-        sources: Arc<Sources>,
-        state: crate::api::Shared,
-    ) -> Result<(), BindingError> {
+    pub(crate) fn install(&self, lua: &mut Lua, sources: Arc<Sources>) -> Result<(), BindingError> {
         let prepared = if sources.prepare {
-            Some(prepared::Prepared::new(lua, &sources, state)?)
+            Some(prepared::Prepared::new(lua, &sources)?)
         } else {
             lua.set_loader(MemoryLoader(sources));
             None
@@ -329,20 +324,15 @@ impl ModuleScope {
             .map_or_else(|| key_str(&normalized), |name| format!("bots/{name}"));
         let old = self.get();
         let scoped_path = old
-            .filter(|_| !shared && cached)
+            .filter(|_| prepared.is_none() && !shared && cached)
             .map(|slot| format!("_seat{slot}/{canonical}"));
         let path = vm.new_string(scoped_path.as_deref().unwrap_or(&canonical).as_bytes())?;
-        let canonical = match prepared {
-            Some(_) if scoped_path.is_some() => Some(vm.new_string(canonical.as_bytes())?),
-            Some(_) => Some(path),
-            None => None,
-        };
         if shared {
             self.store_raw(None);
         }
-        let result = match (prepared, canonical) {
-            (Some(prepared), Some(canonical)) => prepared.load(vm, raw, cached, canonical, path),
-            _ => vm.call(raw, &[path]),
+        let result = match prepared {
+            Some(prepared) => prepared.load(vm, raw, cached, path),
+            None => vm.call(raw, &[path]),
         };
         self.store_raw(old);
         vm.results(&result?)
@@ -357,7 +347,7 @@ mod tests {
     use crate::{BotSeat, LuaTeam, ModuleBank, ScriptKind, test_support as support};
 
     #[test]
-    fn prepared_modules_isolate_setfenv_between_seats_and_preserve_syntax_errors() {
+    fn prepared_require_shares_the_module_environment_and_dofile_reevaluates() {
         for stress in [GcStress::Incremental, GcStress::Full] {
             let (_, sessions) = support::local(&[Team::Radiant, Team::Dire, Team::Radiant]);
             let seats = [0, 2].map(|slot| BotSeat {
@@ -397,7 +387,7 @@ mod tests {
                     local d = dofile('env_isolated')
                     function Think()
                         local id = GetBot():GetPlayerID()
-                        assert(m.read() == id, 'require env leaked across seats')
+                        assert(m.read() == 0, 'require must preserve the first seat environment')
                         assert(d.read() == id, 'dofile env leaked across seats')
                         assert(type(m.name) == 'string', 'chunk vararg missing')
                         local ok = pcall(require, 'broken_syntax')

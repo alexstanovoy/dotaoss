@@ -2,12 +2,12 @@
 //!
 //! A zone is a number: the lowest one not in use, counting from `0` (Dota issued `0` again once zone `0` was removed).
 //! Script-registered zones are not returned by `GetAvoidanceZones()`, which lists active visible enemy ground
-//! hazard zones from the current snapshot (`location`, `radius`, `ability`, `caster`, `playerid`). A path request is
-//! a number the same way, issued in turn; the host has no navigation to answer one with and calls no completion
-//! function.
+//! hazard zones from the current snapshot (`location`, `radius`, `ability`, `caster`, `playerid`). Path requests
+//! complete on a later bot turn. The completion reports an unavailable route while the host lacks Workshop navigation.
 
 use std::sync::Arc;
 
+use bota_proto::SlotId;
 use luagee::{Args, Lua, LuaError, TableId, Value, Vm};
 
 use crate::{
@@ -18,14 +18,34 @@ use crate::{
 
 /// Zones a script may hold at once.
 const ZONE_LIMIT: u32 = 256;
-/// Path requests a script may issue: far past what a match can ask for.
-const PATH_LIMIT: u32 = 1_000_000;
-/// Where the next path request number is kept in the pinned table; zones are keyed by their own number.
-const PATH_COUNTER_KEY: &[u8] = b"next_path";
+pub(crate) struct PathCallbacks {
+    pub roots: TableId,
+    pub dispatch: Value,
+    pub pending: Vec<(SlotId, u32)>,
+}
 
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
     let table = lua.vm().new_table()?;
     lua.pin(Value::Table(table))?;
+    let roots = lua.vm().new_table()?;
+    lua.pin(Value::Table(roots))?;
+    let dispatch = lua.function(
+        "workshop_path",
+        Arc::new(move |vm, args| {
+            let id = vm.arg(args, 0);
+            let callback = vm.raw_get(roots, id)?;
+            vm.charge_fuel(CALL_FUEL)?;
+            let path = Value::Table(vm.new_table()?);
+            vm.call(callback, &[Value::Number(0.0), id, path])?;
+            Ok(0)
+        }),
+    )?;
+    lua.pin(dispatch)?;
+    context.state.borrow_mut().workshop_paths = Some(PathCallbacks {
+        roots,
+        dispatch,
+        pending: Vec::new(),
+    });
     for (name, call) in [
         ("AddAvoidanceZone", Call::Zone),
         ("AddConditionalAvoidanceZone", Call::ConditionalZone),
@@ -90,7 +110,7 @@ fn run(
             if !matches!(vm.arg(args, 3), Value::Function(_)) {
                 return Err(vm.arg_error(args, 3, "function expected"));
             }
-            issue_path(vm, table)
+            issue_path(context, vm, args)
         }
     }
 }
@@ -165,17 +185,23 @@ fn issue_zone(vm: &mut Vm, table: TableId) -> Result<usize, LuaError> {
     Err(vm.error("too many avoidance zones"))
 }
 
-/// The next path request number, from `0`.
-fn issue_path(vm: &mut Vm, table: TableId) -> Result<usize, LuaError> {
-    let key = vm.new_string(PATH_COUNTER_KEY)?;
-    let next = match vm.raw_get(table, key)? {
-        // Only this function writes the counter, and always a whole number below the limit.
-        Value::Number(next) => next as u32,
-        _ => 0,
-    };
-    if next >= PATH_LIMIT {
-        return Err(vm.error("too many path requests"));
+/// The lowest request number still free. Completion makes it available again.
+fn issue_path(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
+    const CAPACITY: u32 = crate::state::MAX_ORDERS as u32;
+    vm.charge_fuel(u64::from(CAPACITY) / 8)?;
+    let mut state = context.state.borrow_mut();
+    let seat = state.current_slot.unwrap_or(state.seats[0].slot);
+    let callbacks = state
+        .workshop_paths
+        .as_mut()
+        .expect("installed path callbacks");
+    for index in 0..CAPACITY {
+        let id = Value::Number(f64::from(index));
+        if vm.raw_get(callbacks.roots, id)? == Value::Nil {
+            vm.raw_set(callbacks.roots, id, vm.arg(args, 3))?;
+            callbacks.pending.push((seat, index));
+            return vm.results(&[id]);
+        }
     }
-    vm.raw_set(table, key, Value::Number(f64::from(next.saturating_add(1))))?;
-    vm.results(&[Value::Number(f64::from(next))])
+    Err(vm.error("too many pending path requests"))
 }

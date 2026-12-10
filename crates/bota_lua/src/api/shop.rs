@@ -61,21 +61,19 @@ fn purchase(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaE
     let Some(slot) = state.current_slot else {
         return Err(vm.error("action requires the active bot"));
     };
-    let buyer = if state.own_id() == Some(unit) {
-        Buyer::Hero
-    } else if state.visible_unit(unit).is_some_and(|known| {
-        known.unit.hp > 0
-            && known.unit.kind == UnitKind::Courier
-            && known.unit.team == state.team
-            && known.unit.owner == Some(slot)
-    }) {
-        Buyer::Courier
-    } else if state.workshop_layout && state.is_own_dead_courier(slot, unit) {
-        Buyer::DeadCourier
-    } else {
-        return Err(vm.error("action requires the active bot"));
-    };
     let snapshot = state.snapshot(vm)?;
+    let (buyer, unit) = if state.own_id() == Some(unit) {
+        (Buyer::Hero, unit)
+    } else {
+        vm.charge_fuel(4 + snapshot.units.len() as u64 + snapshot.players.len() as u64)?;
+        if let Some(courier) = super::couriers::controlled_courier(&state, snapshot, unit) {
+            (Buyer::Courier, courier)
+        } else if state.workshop_layout && state.is_own_dead_courier(slot, unit) {
+            (Buyer::DeadCourier, unit)
+        } else {
+            return Err(vm.error("action requires the active bot"));
+        }
+    };
     let build_cost = if state.purchases.is_none() {
         let team_players = snapshot
             .players

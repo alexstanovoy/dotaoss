@@ -237,12 +237,10 @@ ability's next refill in seconds, or zero when no refill is observed.
 These state reads reject forgotten ability and item handles. An active innate without a
 received cooldown slot reports that the cooldown is unobserved; passive innates
 and talents have no running cooldown.
-Enemy item cooldowns are withheld by the producer, even when the item is visible.
-`GetCooldownTimeRemaining`, `IsCooldownReady` and `IsFullyCastable` raise
-`cooldown is not observed` for those items instead of treating the placeholder
-zero as readiness. This also changes the older item `IsFullyCastable` behavior.
-The carrier's side determines observation, rather than the item's original buyer;
-own-side items and owned dead-hero kits retain their received cooldowns.
+Enemy ability and item cooldowns are private even while the carrier is visible.
+Workshop queries answer `-1` for `GetCooldownTimeRemaining` and `false` for
+`IsCooldownReady` and `IsFullyCastable`. Strict embeddings report that the cooldown
+is unobserved. Own-side items and owned dead-hero kits retain their received cooldowns.
 
 Estimated damage is an integer projection of observed attack stats and core spell
 data over the requested duration. For allied casters, `available=true` uses the same
@@ -774,12 +772,10 @@ are rejected. A syntax error in an admitted auxiliary chunk is reported when
 the chunk is loaded. Executing any module still uses the active callback and
 team tick budgets. `dofile` executes a fresh chunk on each call.
 
-`require` caches seat-dependent dependencies per active seat while sharing
-bot-independent modules across seats: a prepared module first loaded by a team
-hook or seat script is published to the shared `package.loaded` table when
-neither it nor its transitive `require` closure called `GetBot()`. Modules that
-read `GetBot()` stay isolated in the active seat's cache. `require("team/name")`
-explicitly addresses the team's copy of `bots/name`. `game/` addresses runtime modules.
+Workshop `require` shares one `package.loaded` table per team, including modules
+that call `GetBot()` when they initialize. Those modules see the active bot of the
+first caller at initialization. `require("team/name")` also addresses `bots/name`.
+`game/` addresses runtime modules.
 The built-in `game/botsinit` provides `CreateGeneric`, `CreateGenericMode`,
 `InitGenericMode`, and `InitGenericAbilityItemUsage`. The creation functions
 install a new caller environment inheriting the caller's old environment.
@@ -791,12 +787,9 @@ each executed draft frame. Refeed uses the same keys and frame order and adopts
 the confirmed picks from the match start. Programmatic team refeed also accepts
 the original offline selection settings.
 
-In prepared Workshop packs (`ModuleBank::prepare_workshop` / `native::load_modules`),
-finite single-precision mode desires outside `[0, 1]` are clamped to `[0, 1]`
-while `NaN`, infinities and values outside `f32` range still raise `mode desire`
-errors naming the mode and the value. A boolean desire reads as zero there: the reference
-reads the result as a Lua number, and a boolean is none. Non-Workshop embeddings retain
-strict `[0, 1]` validation.
+Prepared Workshop packs (`ModuleBank::prepare_workshop` / `native::load_modules`)
+clamp finite mode desires to `[0, 1]`. Booleans and non-finite numbers contribute
+zero desire. Strict embeddings validate numeric desires within `[0, 1]`.
 
 A prepared Workshop pack's Lua library is Dota 7.42a's: the globals `debug` and `utf8` do not exist (a pack that
 guards its error handler with `debug.traceback` raises there too), and `string.gfind` and `math.mod` do, as the
@@ -856,8 +849,8 @@ sandbox or cross-seat security checks:
   `GetRoamTarget()`.
 - A failing `bot_generic`/`bot_<hero>` initializer does not enable false full
   takeover, so delegated mode scripts continue executing.
-- Draft selection allows up to 75 seconds (`SELECTION_TICKS = 2250` ticks) for
-  slow Workshop pick timers.
+- All Pick scripts can select heroes during the 75-second pick phase and the
+  30-second late-pick phase, for a total of 105 seconds (3150 ticks).
 
 ## Additional Workshop queries and orders
 
@@ -871,17 +864,17 @@ sandbox or cross-seat security checks:
 | `GetRoshanDesire()` | Most recent finite team `UpdateRoshanDesire`, clamped to 0–1. Defaults to zero. |
 | `GetRuneSpawnLocation`, `GetRuneStatus`, `GetRuneType`, `GetRuneTimeSinceSeen` | Public spawn coordinates, current visible availability and type, and seconds since a rune was last observed on the spot. An unseen type is `RUNE_INVALID`. A never-observed age is −1. A known empty spot is missing and an existing spot outside sight is unknown. Uninstalled spawn IDs return a zero vector and missing status. |
 | `Action_PickUpRune(index)` | Issues an ordinary take order for a currently observed rune. |
-| `DotaTime()`, `GameTime()`, `RealTime()` | `DotaTime()` is the received match clock less the horn, in seconds: negative until the horn, and moved on by a cheat's clock advance (`-startgame`). `GameTime()` and `RealTime()` are the same number, the received ticks over 30, which no cheat moves: the clock buyback cooldowns and `GetLastAttackTime()` are told on. During hero selection `DotaTime()` counts up to zero at the end of the 75-second pick limit. 8 fuel each. |
+| `DotaTime()`, `GameTime()`, `RealTime()` | `DotaTime()` is the received match clock less the horn, in seconds. It is negative until the horn and advances with `-startgame`. `GameTime()` and `RealTime()` are the received ticks over 30, which measure buyback cooldowns and `GetLastAttackTime()`. During All Pick hero selection `DotaTime()` counts up to zero at the end of the 105-second pick limit. 8 fuel each. |
 | `GetMostRecentPing()` | On a teammate's hero handle, the latest ping that player made among the last 32 team pings and calls this seat heard, as `{location, time, player_id, normal_ping}`: `time` is `GameTime()` of the tick the sender was watching when it spoke, `player_id` its engine player id, `normal_ping` true for a regular ping and false for every other kind, `location` the spot or, for a ping at a unit, where the seat's view last had that unit. Enemy pings are never heard, so no handle of the other side reads one. A player who made none, a unit that is no teammate's hero, and a ping at a unit no longer tracked read the empty ping (`time` and `player_id` -1, `normal_ping` false, `location` the origin). 16 fuel plus one per roster seat and kept ping. |
 | `GetDifficulty()`, `GetLastAttackTime()` | Fixed Unfair scripting difficulty and the last observed attack launch in GameTime seconds (−1 when unavailable). |
-| `GetNetWorth()`, `GetCourierValue()` | Exact received allied net worth. A currently visible enemy hero exposes the catalogue value of its observed items only, with hidden enemy value zero. Courier value totals currently observed cargo for the courier handle or the allied hero's courier. |
+| `GetNetWorth()`, `GetCourierValue()` | Exact received allied net worth, or `-1` for a visible enemy hero. Courier value totals currently observed cargo for the courier handle or the allied hero's courier. |
 | `IsHexed()`, `IsMuted()`, `IsNightmared()`, `IsAncientCreep()` | Current observed effect or neutral kind checks. Mute recognizes exposed hex and Nullifier mute modifiers. |
 | `GetCastPoint()`, `GetBehavior()`, `GetToggleState()`, `IsToggle()` | Catalogue cast point in seconds, Workshop behavior bitmask, current observed toggle bit, and toggle-behavior flag. |
 | `ActionQueue_UseAbility*`, `ActionQueue_MoveToLocation` | Queue operations through the same checked controller as ordinary casts, item uses and moves, including entity, location and tree targeting. |
 | `GetMaxLevel`, `GetSpecialValueFloat`, `IsPassive`, `IsHidden`, `GetAutoCastState`, `IsChanneling`, `GetDamageType` | Catalogue ability metadata and currently observed cast state. |
 | `GetAOERadius`, `GetCooldown`, `GetDuration`, `GetHeroLevelRequiredToUpgrade`, `GetTargetTeam`, `GetTargetType`, `GetTargetFlags`, `IsActivated`, `IsItem`, `ToggleAutoCast` | Stage 3 Workshop ability/item catalogue queries (including talent/ultimate upgrade floors and AoE evaluation) and autocast toggling on the active bot. |
 | `GetHeroKills`, `GetHeroAssists`, `GetNearbyBarracks`, `GetNearbyFillers`, `IsCourier`, `IsBuilding` | Public score and currently observed unit/structure queries. |
-| `ActionImmediate_Courier`, `GetCourierState`, `IsCourierAvailable`, `IsFlyingCourier`, `GetRawOffensivePower` | Courier errands `0..=7` (return, allied/enemy secret shop, return/take/transfer stash, speed burst; side-shop actions `8/9` decline with `false`), courier states `0..=7` (`IDLE`, `AT_BASE`, `MOVING`, `DELIVERING_ITEMS`, `RETURNING_TO_BASE`, `DEAD`, `GOING_TO_SECRET_SHOP`, `AT_SECRET_SHOP`; a state follows an errand from the frame after it is ordered, the whole trip to a secret shop reads `GOING_TO_SECRET_SHOP` and touching the shop reads `AT_SECRET_SHOP` until another errand, as in Dota 7.42a; `GetCourierState(nil)` is `-1`), `IsFlyingCourier`, and visible attack DPS. `IsCourierAvailable()` answers `false` on every frame, as Dota 7.42a does, and raises when given an argument. |
+| `ActionImmediate_Courier`, `GetCourierState`, `IsCourierAvailable`, `IsFlyingCourier` | Courier errands `0..=7` (return, allied/enemy secret shop, return/take/transfer stash, speed burst; side-shop actions `8/9` decline with `false`), courier states `0..=7` (`IDLE`, `AT_BASE`, `MOVING`, `DELIVERING_ITEMS`, `RETURNING_TO_BASE`, `DEAD`, `GOING_TO_SECRET_SHOP`, `AT_SECRET_SHOP`; a state follows an errand from the frame after it is ordered, the whole trip to a secret shop reads `GOING_TO_SECRET_SHOP` and touching the shop reads `AT_SECRET_SHOP` until another errand, as in Dota 7.42a; `GetCourierState(nil)` is `-1`), and `IsFlyingCourier`. `IsCourierAvailable()` answers `false` on every frame, as Dota 7.42a does, and raises when given an argument. |
 | `GetDroppedItemList`, `GetNeutralSpawners`, `GetRoshanKillTime`, `GetIncomingTeleports` | Observed ground loot `{item, location}`, public map camp spawners `{location, type, team}`, public lair fall timestamp (`-1000` when none), and FoW-filtered incoming teleports `{playerid, location, time_remaining}`. |
 | `GetLinearProjectiles` | Observed projectiles that do not home on a unit `{location, velocity, radius, caster, playerid, ability}`; a missile that follows a unit is never listed, even when the view cannot name its unseen target. Visible casters populate `caster`, `playerid`, and `ability`; fogged casters leave `caster`/`ability` nil and `playerid` `-1`. |
 | `IsAttackImmune`, `IsBlind`, `IsDominated`, `GetSpellAmp`, `GetOffensivePower`, `GetMagicResist`, `GetCurrentVisionRange`, `GetDayTimeVisionRange`, `GetNightTimeVisionRange`, `GetBaseMovementSpeed`, `WasRecentlyDamagedByPlayer` | Observed combat/stat reads, unit definition vision/speed, and teammate-bot player damage history. Own dead heroes answer spatial/modifier queries safely from remembered own-hero facts while unseen foreign units remain hidden. |
@@ -953,10 +946,13 @@ host has no knowledge and answers as Dota does for a unit with nothing of the ki
 | `GetOutpost(i)` | the outpost unit `i` (`0` the southern); `nil` past the last; `nil` as the index raises. |
 | `GetTowerAttackTarget(team, tower)` | the tower's visible attack target; `nil` when it has none. |
 | `GetUnitPotentialValue(unit, location, radius)` | `0` (the host keeps no such rating; Dota said `0` everywhere in the audit). |
-| `GetGameStateTimeRemaining()` | seconds until the horn while the game has not started, `0` after. |
+| `GetGameStateTimeRemaining()` | Seconds until the end of hero selection during the draft, then seconds until the horn, and `0` in play. |
 | `AddAvoidanceZone(center, radius)`, `AddConditionalAvoidanceZone(center, test)` | the lowest number not in use, from `0`; at most 256 zones. `RemoveAvoidanceZone(n)` frees it; `GetAvoidanceZones()` is `{}`. A zone has no effect on bot movement. |
-| `GeneratePath(from, to, zones, callback)` | the next request number from `0`. The host has no navigation mesh and never calls `callback`. |
-| `InstallDamageCallback(player, f)`, `InstallCastCallback(player, f)`, `InstallCourierDeathCallback(f)`, `InstallRoshanDeathCallback(f)` | the arguments are checked, the function is dropped: none of these events is delivered. |
+| `GeneratePath(from, to, zones, callback)` | The lowest available request number from `0`. The callback receives `(0, request_id, {})` on a later bot turn while Workshop navigation is unavailable. |
+| `GetUnitList(UNIT_LIST_THINKERS)` | Read-only thinker handles for the allied base blocker bodies. |
+| `InstallDamageCallback(player, f)`, `InstallCastCallback(player, f)`, `InstallCourierDeathCallback(f)`, `InstallRoshanDeathCallback(f)` | Register one callback per team and event key. Each receives a table derived from events disclosed to the team. Passing `nil` clears the registration. |
+| `GetOffensivePower()`, `GetRawOffensivePower()` | Workshop attack damage over four seconds, smoothed three times per second. Both queries use the same estimate. |
+| `DebugPause()` | A headless debug hook that returns without pausing the simulation. |
 | `GetBotByHandle`, `GetBotAbilityByHandle`, `GetLinearProjectileByHandle` | `nil`: no handle of the engine's world dump names anything here. |
 | `QAngle(pitch, yaw, roll)` | userdata with `x`, `y`, `z`; `tostring` as Dota's. |
 | `Msg(text)`, `Warning(text)` | the text is checked and dropped. |
@@ -967,7 +963,7 @@ host has no knowledge and answers as Dota does for a unit with nothing of the ki
   `GetLastHits`, `GetDenies` and `GetXPNeededToLevel` answer `-1` for an enemy hero, which the seat is not told of;
   Dota's answer for one is unobserved.
 - Dota's `Action_Delay` and `Action_UseShrine` do work; the host answers with no order.
-- Damage, cast, courier-death and Roshan-death callbacks and the `GeneratePath` completion callback are never called.
+- `GeneratePath` completes with an unavailable route.
 - `GetGameState` numbers its states differently from Dota (`8` in the audit's game before the horn).
 - `IsStealable` and `ProcsMagicStick` answer from the host's definitions plus the exceptions the audit read from Dota's
   ten probed heroes (`dota_surface/ability_facts.rs`); the flags of other heroes are unread and belong in the

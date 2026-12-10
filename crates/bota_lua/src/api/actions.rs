@@ -1,5 +1,6 @@
 //! Unit action orders, persistent controller queues, and inventory/cast action requests.
 
+use bota_client_core::IssuedOrder;
 use bota_client_core::bot_actions::{BotAction, BotActionEffect, BotActionMode, BotActionType};
 use bota_proto::{EntityId, ItemId, ItemSlot, Order, Target};
 use luagee::{Args, Lua, LuaError, Value, Vm};
@@ -248,6 +249,18 @@ pub(super) fn run_action(
             order
         }
     };
+    if matches!(order, Order::SwitchWard { .. }) {
+        let unit = (state.own_id() != Some(id)).then_some(id);
+        state.order(
+            vm,
+            IssuedOrder {
+                unit,
+                order,
+                queue: false,
+            },
+        )?;
+        return Ok(0);
+    }
     let Some(unit) = state.or_stale_unit(vm, state.unit(id).map(Some), None)? else {
         return Ok(0);
     };
@@ -288,6 +301,19 @@ fn cast_order(
     let Some(target) = ability_action_target(vm, state, args, name, ability)? else {
         return Ok(None);
     };
+    if state.workshop_layout
+        && let Identity::Item {
+            slot,
+            id: ItemId::WARD_DISPENSER,
+            ..
+        } = ability
+    {
+        match target {
+            Target::Unit(target) if target == id => return Ok(Some(Order::SwitchWard { slot })),
+            Target::Unit(_) | Target::None => return Ok(None),
+            _ => (),
+        }
+    }
     match ability.order_in(state, target) {
         Some(order) => Ok(Some(order)),
         None if state.workshop_layout => Ok(None),
@@ -480,11 +506,53 @@ fn read_controller(
             }
         }
     } else if name == "GetCurrentActionType" {
-        0.0
+        if state.workshop_layout {
+            allied_action(&state, id).map_or(0.0, action_type_number)
+        } else {
+            0.0
+        }
     } else {
         -1.0
     };
     vm.results(&[Value::Number(value)])
+}
+
+fn allied_action(state: &State, id: EntityId) -> Option<BotActionType> {
+    use bota_proto::UnitActionPhase;
+
+    let ally = state
+        .visible_unit(id)
+        .filter(|ally| ally.unit.team == state.team)?;
+    if let Some(kind) = ally
+        .unit
+        .owner
+        .and_then(|owner| state.seat_index(owner))
+        .and_then(|index| {
+            state.bots[index]
+                .actions
+                .iter()
+                .find(|action| action.owner() == Some(id))
+        })
+        .map(bota_client_core::bot_actions::BotActions::current_type)
+        .filter(|&kind| kind != BotActionType::Idle)
+    {
+        return Some(kind);
+    }
+    Some(match ally.unit.action_phase.map(|action| action.phase) {
+        Some(UnitActionPhase::AttackWindup | UnitActionPhase::AttackBackswing) => {
+            BotActionType::Attack
+        }
+        Some(
+            UnitActionPhase::CastPoint | UnitActionPhase::Channel | UnitActionPhase::CastBackswing,
+        ) => BotActionType::UseAbility,
+        _ if ally
+            .velocity
+            .is_some_and(|velocity| velocity.delta != bota_proto::Vec2::ZERO) =>
+        {
+            BotActionType::MoveTo
+        }
+        _ => BotActionType::Idle,
+    })
 }
 
 fn sell_or_disassemble(

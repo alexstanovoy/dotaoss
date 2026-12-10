@@ -16,7 +16,9 @@ use crate::{
     vector,
 };
 
-pub(crate) const SELECTION_TICKS: u32 = 75 * bota_core::rules::TICKS_PER_SECOND;
+pub(crate) const SELECTION_TICKS: u32 = (bota_core::rules::PICK_SECS
+    + bota_core::rules::PICK_PENALTY_SECS) as u32
+    * bota_core::rules::TICKS_PER_SECOND;
 
 /// Points of a circle's rim tested besides its centre in `IsRadiusVisible`.
 const RIM_POINTS: usize = 8;
@@ -170,15 +172,22 @@ fn secret_item(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, L
 fn bounds(context: &ApiContext, vm: &mut Vm, _: Args) -> Result<usize, LuaError> {
     vm.charge_fuel(32)?;
     let state = context.state.borrow();
-    let terrain_cells = if state.workshop_layout && state.snapshot.is_none() {
-        bota_core::rules::GRID_CELLS as u32
+    let bounds = if state.workshop_layout
+        && state
+            .snapshot
+            .as_ref()
+            .is_none_or(|snapshot| snapshot.map.id == bota_core::DOTA_ID)
+    {
+        // Limits returned by the Dota 7.42a Workshop API in engine coordinates.
+        [-10208.0, -10720.0, 10208.0, 10208.0]
     } else {
-        state.snapshot(vm)?.statics.metadata().terrain_cells
+        let terrain_cells = state.snapshot(vm)?.statics.metadata().terrain_cells;
+        let extent = bota_client_core::map_maximum_raw(terrain_cells);
+        let maximum = extent as f64 / 65536.0 - 9216.0;
+        [-9216.0, -9216.0, maximum, maximum]
     };
-    let extent = bota_client_core::map_maximum_raw(terrain_cells);
-    let maximum = extent as f64 / 65536.0 - 9216.0;
     let table = vm.new_table()?;
-    for (index, value) in [-9216.0, -9216.0, maximum, maximum].into_iter().enumerate() {
+    for (index, value) in bounds.into_iter().enumerate() {
         vm.raw_set(
             table,
             Value::Number((index + 1) as f64),
@@ -427,7 +436,14 @@ fn height(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaErr
     let snapshot = state.snapshot(vm)?;
     // Dota's answer beyond the map follows a height field the host has no data for (round-5 run p6height: 5 east and
     // west of the map, 1 north and south); a place the protocol cannot name reads as any other place off the map.
-    let tier = vector::snapped(plane).map_or(0, |position| snapshot.statics.ground_tier(position));
+    let tier = vector::snapped(plane).map_or(0, |position| {
+        let tier = snapshot.statics.ground_tier(position);
+        if state.workshop_layout && snapshot.statics.cell_of(position).is_some() {
+            4_u8.saturating_sub(tier).max(1)
+        } else {
+            tier
+        }
+    });
     vm.results(&[Value::Number(f64::from(tier))])
 }
 

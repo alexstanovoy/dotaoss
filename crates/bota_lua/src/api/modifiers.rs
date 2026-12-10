@@ -5,7 +5,131 @@ use super::{
     globals::{bounded_integer, seconds, string},
     *,
 };
-use bota_proto::{EffectId, StatusFlags, UnitKind, UnitView};
+use bota_proto::{EffectId, ForcedPhase, Inflictor, ItemId, StatusFlags, UnitKind, UnitView};
+
+#[derive(Clone, Copy)]
+pub(super) struct Modifier {
+    pub name: Option<&'static str>,
+    prior_name: Option<&'static str>,
+    ticks_left: Option<u32>,
+    stacks: u32,
+}
+
+impl Modifier {
+    fn from_state(name: &'static str, ticks_left: Option<u32>) -> Self {
+        Self {
+            name: Some(name),
+            prior_name: None,
+            ticks_left,
+            stacks: 0,
+        }
+    }
+}
+
+pub(super) fn active_modifiers<'a>(
+    state: &State,
+    unit: &'a UnitView,
+) -> impl Iterator<Item = Modifier> + 'a {
+    let workshop = state.workshop_layout;
+    let extras = if workshop {
+        workshop_modifiers(state, unit)
+    } else {
+        [None; 8]
+    };
+    unit.effects
+        .iter()
+        .map(move |effect| {
+            let key = bota_core::effect_def(effect.id).map(|definition| definition.key);
+            let name = if workshop && effect.id == EffectId::GUARDED {
+                Some("modifier_tower_aura_bonus")
+            } else if workshop
+                && effect.id == EffectId::GHOST_FORM
+                && let Some(Inflictor::Item(item)) = effect.inflictor
+                && bota_core::item_def(item)
+                    .is_some_and(|definition| definition.key == "item_ethereal_blade")
+            {
+                Some("modifier_item_ethereal_blade_ethereal")
+            } else {
+                key
+            };
+            Modifier {
+                name,
+                prior_name: key.filter(|&key| Some(key) != name),
+                ticks_left: effect.ticks_left,
+                stacks: effect.stacks.unwrap_or(0),
+            }
+        })
+        .chain(extras.into_iter().flatten())
+}
+
+fn workshop_modifiers(state: &State, unit: &UnitView) -> [Option<Modifier>; 8] {
+    let player = state.player(unit.id);
+    let upgrades = player
+        .and_then(|player| player.upgrades)
+        .unwrap_or_default();
+    let teleports = state
+        .snapshot
+        .as_ref()
+        .map_or(&[][..], |snapshot| &snapshot.teleports);
+    let teleport = player.and_then(|player| {
+        teleports
+            .iter()
+            .find(|teleport| teleport.slot == player.slot)
+    });
+    let structure = bota_core::kind_def(unit.kind).structure;
+    let travel = teleports
+        .iter()
+        .find(|teleport| !structure && teleport.building == unit.id);
+    let force_staff = unit.forced.is_some_and(|forced| {
+        forced.phase == ForcedPhase::Pushed
+            && forced.inflictor == Some(Inflictor::Item(ItemId::FORCE_STAFF))
+    });
+    let carries = |key| {
+        unit.items
+            .iter()
+            .take(bota_core::rules::INVENTORY_SLOTS)
+            .flatten()
+            .any(|item| {
+                item.mute_left == 0
+                    && bota_core::item_def(item.id).is_some_and(|definition| definition.key == key)
+            })
+    };
+    let scepter = player
+        .and_then(|player| player.scepter_active)
+        .unwrap_or_else(|| carries("item_ultimate_scepter"));
+    [
+        teleport.map(|teleport| {
+            Modifier::from_state("modifier_teleporting", Some(teleport.ticks_left))
+        }),
+        travel.map(|teleport| {
+            Modifier::from_state(
+                "modifier_boots_of_travel_incoming",
+                Some(teleport.ticks_left),
+            )
+        }),
+        force_staff.then_some(Modifier::from_state(
+            "modifier_item_forcestaff_active",
+            None,
+        )),
+        (structure && unit.statuses.bits & StatusFlags::INVULNERABLE != 0)
+            .then_some(Modifier::from_state("modifier_invulnerable", None)),
+        (unit.statuses.bits & StatusFlags::INVISIBLE != 0)
+            .then_some(Modifier::from_state("modifier_invisible", None)),
+        upgrades.moon_shard.then_some(Modifier::from_state(
+            "modifier_item_moon_shard_consumed",
+            None,
+        )),
+        if upgrades.scepter_blessing {
+            Some(Modifier::from_state(
+                "modifier_item_ultimate_scepter_consumed",
+                None,
+            ))
+        } else {
+            scepter.then_some(Modifier::from_state("modifier_item_ultimate_scepter", None))
+        },
+        carries("item_sphere").then_some(Modifier::from_state("modifier_item_sphere", None)),
+    ]
+}
 
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
     register_named_units(
@@ -29,13 +153,21 @@ pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), Binding
     )
 }
 
-fn named_index(vm: &mut Vm, args: Args, unit: &UnitView) -> Result<Option<usize>, LuaError> {
+fn named_index(
+    vm: &mut Vm,
+    args: Args,
+    state: &State,
+    unit: &UnitView,
+) -> Result<Option<usize>, LuaError> {
     if !matches!(vm.arg(args, 1), Value::String(_)) {
         return Err(vm.arg_error(args, 1, "modifier name expected"));
     }
     let key = string(vm, args, 1)?;
-    Ok(unit.effects.iter().position(|effect| {
-        bota_core::effect_def(effect.id).is_some_and(|definition| definition.key.as_bytes() == key)
+    Ok(active_modifiers(state, unit).position(|effect| {
+        [effect.name, effect.prior_name]
+            .into_iter()
+            .flatten()
+            .any(|name| name.as_bytes() == key)
     }))
 }
 
@@ -56,7 +188,14 @@ fn read(
             return vm.results(&[Value::Number(-1.0)]);
         }
         let count = state.unit(id).map_or(-1, |unit| {
-            bota_client_core::unit_state::modifier_stack_count(unit, index)
+            if state.workshop_layout {
+                usize::try_from(index)
+                    .ok()
+                    .and_then(|index| active_modifiers(&state, unit).nth(index))
+                    .map_or(-1, |modifier| i64::from(modifier.stacks))
+            } else {
+                bota_client_core::unit_state::modifier_stack_count(unit, index)
+            }
         });
         return vm.results(&[Value::Number(count as f64)]);
     }
@@ -65,11 +204,11 @@ fn read(
     };
     vm.charge_fuel(16 + unit.effects.len() as u64 * 8)?;
     let value = match name {
-        "HasModifier" => Value::Boolean(named_index(vm, args, unit)?.is_some()),
+        "HasModifier" => Value::Boolean(named_index(vm, args, &state, unit)?.is_some()),
         "GetModifierByName" => {
-            Value::Number(named_index(vm, args, unit)?.map_or(-1.0, |index| index as f64))
+            Value::Number(named_index(vm, args, &state, unit)?.map_or(-1.0, |index| index as f64))
         }
-        "NumModifiers" => Value::Number(unit.effects.len() as f64),
+        "NumModifiers" => Value::Number(active_modifiers(&state, unit).count() as f64),
         "IsIllusion" => Value::Boolean(
             unit.effects
                 .iter()
@@ -88,7 +227,7 @@ fn read(
             };
             let effect = usize::try_from(index)
                 .ok()
-                .and_then(|index| unit.effects.get(index));
+                .and_then(|index| active_modifiers(&state, unit).nth(index));
             let Some(effect) = effect else {
                 let empty = if name == "GetModifierName" {
                     vm.new_string(b"")?
@@ -100,9 +239,10 @@ fn read(
                 return vm.results(&[empty]);
             };
             if name == "GetModifierName" {
-                let definition = bota_core::effect_def(effect.id)
+                let name = effect
+                    .name
                     .ok_or_else(|| vm.error("modifier definition is not known"))?;
-                vm.new_string(definition.key.as_bytes())?
+                vm.new_string(name.as_bytes())?
             } else {
                 Value::Number(effect.ticks_left.map_or(-1.0, seconds))
             }

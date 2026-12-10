@@ -232,15 +232,7 @@ fn courier_action(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize
     if state.own_id() != Some(hero) {
         return vm.results(&[Value::Boolean(false)]);
     }
-    let courier = if state.controller_body(courier) == Some(1) {
-        courier
-    } else if state.workshop_layout
-        && team_courier(snapshot, state.team, 0) == Some(courier)
-        && let Some(own_courier) = own_living_courier(&state, snapshot)
-    {
-        // Legacy pre-7.23 packs pass GetCourier(0) from every seat; route strictly to this seat's own courier.
-        own_courier
-    } else {
+    let Some(courier) = controlled_courier(&state, snapshot, courier) else {
         return vm.results(&[Value::Boolean(false)]);
     };
     // Dota 7.42a (probes 11 and 12): a courier bound for or standing at the secret shop refuses a return and stays.
@@ -387,6 +379,21 @@ fn team_courier(snapshot: &Snapshot, team: Team, index: usize) -> Option<EntityI
     team_courier_list(snapshot, team)
         .get(index)
         .map(|&(_, id)| id)
+}
+
+pub(super) fn controlled_courier(
+    state: &State,
+    snapshot: &Snapshot,
+    courier: EntityId,
+) -> Option<EntityId> {
+    if state.controller_body(courier) == Some(1) {
+        return Some(courier);
+    }
+    // Legacy pre-7.23 packs pass GetCourier(0) from every seat. They can drive their own courier.
+    if state.workshop_layout && team_courier(snapshot, state.team, 0) == Some(courier) {
+        return own_living_courier(state, snapshot);
+    }
+    None
 }
 
 fn own_living_courier(state: &State, snapshot: &Snapshot) -> Option<EntityId> {

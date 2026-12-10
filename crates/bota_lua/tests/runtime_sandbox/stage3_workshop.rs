@@ -168,7 +168,7 @@ fn failed_initializer_does_not_receive_initialization_fuel_again_on_retry() {
 
 #[cfg(all(feature = "native", target_os = "linux"))]
 #[test]
-fn out_of_range_finite_mode_desires_clamp_in_workshop_packs_while_nan_errors() {
+fn finite_mode_desires_clamp_and_nan_leaves_other_workshop_modes_eligible() {
     use bota_lua::native::{HeroSelection, NativeConfig, NativeTeam, load_modules};
     let dir = std::env::temp_dir().join(format!(
         "bota_stage3_desire_clamp_{}_{}",
@@ -200,6 +200,15 @@ fn out_of_range_finite_mode_desires_clamp_in_workshop_packs_while_nan_errors() {
         b"function GetDesire() return -1 end function Think() end",
     )
     .unwrap();
+    std::fs::write(
+        dir.join("mode_laning_generic.lua"),
+        br#"function GetDesire() return 0.9 end
+            function Think()
+                assert(GetBot():GetActiveMode() == BOT_MODE_LANING)
+                GetBot():Action_MoveToLocation(Vector(30, 40, 0))
+            end"#,
+    )
+    .unwrap();
     let seats = vec![BotSeat {
         slot: SlotId(0),
         hero: HeroId::SHADOW_FIEND,
@@ -223,13 +232,8 @@ fn out_of_range_finite_mode_desires_clamp_in_workshop_packs_while_nan_errors() {
         }
     }
     let nan_turn = lua.think(&sessions[0]).expect("nan turn");
-    assert_eq!(nan_turn.failures.len(), 1);
-    assert!(
-        nan_turn.failures[0]
-            .error
-            .to_string()
-            .contains("mode desire")
-    );
+    support::assert_ran_clean(&nan_turn);
+    assert!(!nan_turn.bots[0].orders.is_empty());
 }
 
 #[cfg(all(feature = "native", target_os = "linux"))]
@@ -285,7 +289,7 @@ fn boolean_mode_desires_read_as_zero_in_workshop_packs_as_the_reference_reads_a_
 
 #[cfg(all(feature = "native", target_os = "linux"))]
 #[test]
-fn prepared_seat_modules_share_bot_independent_tables_and_isolate_bot_captures() {
+fn prepared_seat_modules_share_tables_and_the_first_bot_capture() {
     use bota_lua::native::{HeroSelection, NativeConfig, NativeTeam, load_modules};
     let dir = std::env::temp_dir().join(format!(
         "bota_stage3_mod_share_{}_{}",
@@ -313,7 +317,9 @@ fn prepared_seat_modules_share_bot_independent_tables_and_isolate_bot_captures()
         local bound = require('seat_bound')
         function Think()
             assert(util.loads == 1)
-            assert(bound.who == GetBot())
+            assert(bound.who == GetTeamMember(1))
+            assert(require('seat_bound') == bound)
+            assert(dofile('seat_bound').who == GetBot())
             GetBot():Action_MoveToLocation(Vector(util.loads, 0, 0))
         end
     "#,

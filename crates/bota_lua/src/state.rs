@@ -8,6 +8,8 @@ use luagee::{LuaError, TableId, Value, Vm};
 use crate::{BindingError, BotSeat};
 
 pub(crate) const MAX_ORDERS: usize = 64;
+/// Workshop inventory index for the enchantment paired with the neutral artifact.
+pub(crate) const NEUTRAL_ENCHANTMENT_SLOT: ItemSlot = ItemSlot(17);
 /// Action controllers of a bot: its hero, its courier, and the other units it owns and
 /// controls (summons, illusions, dominated creeps), up to [`MINION_BODIES`] of them at once.
 pub(crate) const CONTROLLED_BODIES: usize = 2 + MINION_BODIES;
@@ -25,6 +27,8 @@ pub(crate) const INVALID_UNIT: EntityId = EntityId {
     generation: u32::MAX,
 };
 const MAX_SNAPSHOT_BYTES: usize = 4 << 20;
+/// Script-only handles for non-targetable base blocker bodies.
+const BASE_THINKER_FIRST: u32 = 1 << 31;
 // Covers two snapshots during replacement, handle storage, callback captures and bounded seat bookkeeping.
 pub(crate) const HOST_STORAGE_BYTES: usize = 16 << 20;
 
@@ -129,6 +133,7 @@ pub(crate) struct KnownUnit {
     pub damage_dealt_at: Option<u32>,
     pub last_item_use: Option<bota_client_core::ItemUseObservation>,
     pub direction_history: bota_client_core::DirectionHistory,
+    pub offensive_power: f64,
 }
 
 /// The latest ping a teammate's seat made, as this seat heard it.
@@ -176,6 +181,7 @@ pub(crate) struct Snapshot {
     pub catalogue: bota_core::Catalogue,
     pub glyph_cooldown: Option<u32>,
     pub attacks: Vec<AttackFact>,
+    pub workshop_events: Vec<crate::api::callbacks::Observed>,
     pub action_impacts: Vec<bota_client_core::bot_actions::BotActionImpact>,
     pub item_refusals: [Option<bota_client_core::ItemUseRefusal>; 2],
     pub projectiles: Vec<bota_proto::ProjectileView>,
@@ -197,6 +203,15 @@ impl Snapshot {
         self.statics.metadata().rules
     }
 
+    pub(crate) fn base_thinkers(
+        &self,
+    ) -> impl Iterator<Item = (bota_proto::Vec2, bota_proto::Fixed)> + '_ {
+        bota_core::active_base_blockers(self.map, &self.rules())
+            .iter()
+            .filter(move |blocker| blocker.team == self.team)
+            .flat_map(|blocker| blocker.bodies().map(move |(pos, _)| (pos, blocker.height)))
+    }
+
     /// The tracked unit of this id. Units are in id order, as the session tracks them.
     pub(crate) fn known_unit(&self, id: EntityId) -> Option<&KnownUnit> {
         let at = self
@@ -204,6 +219,26 @@ impl Snapshot {
             .binary_search_by_key(&id, |known| known.unit.id)
             .ok()?;
         Some(&self.units[at])
+    }
+
+    #[expect(
+        clippy::float_arithmetic,
+        reason = "Dota publishes a smoothed attack estimate to Lua"
+    )]
+    pub(crate) fn smooth_offensive_power(&mut self, previous: Option<&Self>) {
+        let rate = u64::from(self.statics.metadata().tick_rate.max(1));
+        let samples_at = |tick: u32| u64::from(tick) * 3 / rate;
+        let samples = samples_at(self.tick)
+            .saturating_sub(previous.map_or(0, |snapshot| samples_at(snapshot.tick)));
+        let retained = 0.9_f64.powi(i32::try_from(samples).unwrap_or(i32::MAX));
+        for known in &mut self.units {
+            let unit = &known.unit;
+            let old = previous.and_then(|snapshot| snapshot.known_unit(unit.id));
+            let previous_power = old.map_or(0.0, |known| known.offensive_power);
+            let power =
+                4_000.0 * f64::from(unit.attack_damage.max(0)) / f64::from(unit.attack_time.max(1));
+            known.offensive_power = previous_power * retained + power * (1.0 - retained);
+        }
     }
 
     pub(crate) fn capture(session: &ClientSession) -> Result<Self, BindingError> {
@@ -247,6 +282,7 @@ impl Snapshot {
                 .find(|glyph| glyph.team == session.team())
                 .and_then(|glyph| glyph.ready_after),
             attacks: attack_facts(session, view),
+            workshop_events: crate::api::callbacks::capture(session),
             item_refusals: session.item_use_refusals(),
             action_impacts: action_impacts(session),
             projectiles: view.projectiles.clone(),
@@ -437,6 +473,7 @@ fn capture_unit(view: &bota_proto::WorldView, track: &bota_client_core::EntityTr
         damage_dealt_at: track.last_damage_dealt.map(|damage| damage.tick),
         last_item_use: track.last_item_use,
         direction_history: track.direction_history,
+        offensive_power: 0.0,
     }
 }
 
@@ -486,6 +523,9 @@ fn snapshot_bytes(session: &ClientSession, view: &bota_proto::WorldView) -> Opti
         )?)?
         .checked_add(rows::<bota_client_core::bot_actions::BotActionImpact>(
             session.recent_events().len(),
+        )?)?
+        .checked_add(rows::<crate::api::callbacks::Observed>(
+            session.recent_events().len() + 1,
         )?)?
         .checked_add(rows::<bota_proto::RuneView>(view.runes.len())?)?
         .checked_add(rows::<bota_proto::LootView>(view.loot.len())?)?
@@ -702,6 +742,8 @@ pub(crate) struct State {
     pub orders: Vec<IssuedOrder>,
     pub chat: Vec<bota_proto::Line>,
     pub chat_callbacks: Option<TableId>,
+    pub workshop_callbacks: Option<crate::api::callbacks::Callbacks>,
+    pub workshop_paths: Option<crate::api::avoidance::PathCallbacks>,
     pub units: crate::handles::Pinned<EntityId>,
     unit_identities: crate::handles::Identities<EntityId>,
     pub unit_methods: Option<TableId>,
@@ -720,10 +762,26 @@ pub(crate) struct State {
     pub picks: Vec<Option<HeroId>>,
     pub cm_actions: Vec<CmAction>,
     pub purchases: Option<super::api::shop::Projection>,
-    pub get_bot_called: std::cell::Cell<bool>,
 }
 
 impl State {
+    pub(crate) const fn base_thinker_id(index: u32) -> EntityId {
+        EntityId {
+            idx: BASE_THINKER_FIRST + index,
+            generation: 0,
+        }
+    }
+
+    pub(crate) fn base_thinker(
+        &self,
+        id: EntityId,
+    ) -> Option<(bota_proto::Vec2, bota_proto::Fixed)> {
+        if id.generation != 0 || !self.workshop_layout {
+            return None;
+        }
+        let index = id.idx.checked_sub(BASE_THINKER_FIRST)?;
+        self.snapshot.as_ref()?.base_thinkers().nth(index as usize)
+    }
     pub fn new(team: Team, seats: &[BotSeat]) -> Self {
         Self {
             activity_profiles: std::sync::Arc::new(std::collections::BTreeMap::new()),
@@ -747,6 +805,8 @@ impl State {
             orders: Vec::with_capacity(MAX_ORDERS),
             chat: Vec::new(),
             chat_callbacks: None,
+            workshop_callbacks: None,
+            workshop_paths: None,
             units: crate::handles::Pinned::new(),
             unit_identities: crate::handles::Identities::new(),
             unit_methods: None,
@@ -765,7 +825,6 @@ impl State {
             picks: vec![None; seats.len()],
             cm_actions: Vec::new(),
             purchases: None,
-            get_bot_called: std::cell::Cell::new(false),
         }
     }
 
@@ -917,6 +976,7 @@ impl State {
                 .player(id)
                 .is_some_and(|player| player.team == self.team)
             || self.ally_courier_last_seen(id).is_some()
+            || self.base_thinker(id).is_some()
     }
 
     /// Where an allied courier was last seen and its collision bound: it leaves the view while it
@@ -969,6 +1029,7 @@ impl State {
                     .and_then(|player| player.last_seen.map(|(_, position)| position))
             })
             .or_else(|| self.ally_courier_last_seen(id).map(|(pos, _)| pos))
+            .or_else(|| self.base_thinker(id).map(|(pos, _)| pos))
     }
 
     /// Position of a unit, gating out non-askable (FoW-hidden enemy) bodies in Workshop mode.
@@ -1009,13 +1070,14 @@ impl State {
     }
 
     pub fn item(&self, id: EntityId, slot: ItemSlot) -> Option<ItemView> {
-        Self::item_on(self.player(id), self.unit(id), slot)
+        Self::item_on(self.player(id), self.unit(id), slot, self.workshop_layout)
     }
 
     pub fn item_on(
         player: Option<&Player>,
         unit: Option<&UnitView>,
         slot: ItemSlot,
+        workshop: bool,
     ) -> Option<ItemView> {
         let kit = player.and_then(|player| player.kit.as_ref());
         match usize::from(slot.0) {
@@ -1030,11 +1092,28 @@ impl State {
                 .map(|kit| &kit.town_portal)
                 .or_else(|| unit.map(|unit| &unit.town_portal))?
                 .to_owned(),
-            index if index == usize::from(ItemSlot::NEUTRAL.0) => {
-                let slot = player.map(|player| player.slot).or_else(|| unit?.owner)?;
+            _ if slot == ItemSlot::NEUTRAL || workshop && slot == NEUTRAL_ENCHANTMENT_SLOT => {
+                let owner = player.map(|player| player.slot).or_else(|| unit?.owner)?;
                 let equipment = kit.and_then(|kit| kit.neutral).or_else(|| unit?.neutral)?;
-                equipment.mana_cost?;
-                bota_client_core::neutral_as_item(equipment, slot)
+                if !workshop {
+                    equipment.mana_cost?;
+                }
+                if slot == ItemSlot::NEUTRAL {
+                    return bota_client_core::neutral_as_item(equipment, owner);
+                }
+                let enchantment = equipment.enchantment?;
+                let passive = bota_proto::NeutralEquipmentView {
+                    artifact: enchantment.item,
+                    enchantment: None,
+                    cooldown_left: 0,
+                    mana_cost: Some(0),
+                    active: false,
+                };
+                let item = bota_client_core::neutral_as_item(passive, owner)?;
+                Some(ItemView {
+                    level: enchantment.level,
+                    ..item
+                })
             }
             _ => None,
         }

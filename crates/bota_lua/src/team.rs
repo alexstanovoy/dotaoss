@@ -563,8 +563,7 @@ impl LuaTeam {
             .vm()
             .userdata(modules.clone(), None, modules.retained_bytes)?;
         self.lua.pin(root)?;
-        self.module_scope
-            .install(&mut self.lua, modules.clone(), self.state.clone())?;
+        self.module_scope.install(&mut self.lua, modules.clone())?;
         if modules.prepare {
             self.lua.begin_tick();
             use_dotas_lua_library(&mut self.lua)?;
@@ -764,13 +763,25 @@ impl LuaTeam {
         let assign_lanes =
             snapshot.map.id == bota_core::DOTA_ID && snapshot.rules().preset.is_standard_dota();
         let activity_before = self.hook_activity;
-        self.last_tick = Some(tick);
+        let previous_tick = self.last_tick.replace(tick);
         self.replace_snapshot(snapshot)?;
         self.begin_host_tick();
         let seats = self.state.borrow().seats.clone();
         self.state.borrow_mut().current_slot = None;
         self.module_scope.set(None);
         self.callback_errors.clear();
+        let paths = self
+            .state
+            .borrow_mut()
+            .workshop_paths
+            .as_mut()
+            .map(|paths| {
+                (
+                    paths.roots,
+                    paths.dispatch,
+                    std::mem::take(&mut paths.pending),
+                )
+            });
         self.failed_initializations.fill(false);
         for (failed, script) in self.failed_initializations.iter_mut().zip(&self.scripts) {
             *failed = script.load_retry_at > tick;
@@ -807,6 +818,22 @@ impl LuaTeam {
             self.prepare_seat_turn(index);
             for failure in self.deliver_chat(&chat) {
                 self.push_callback_failure(failure);
+            }
+            if let Some(previous_tick) = previous_tick {
+                self.deliver_events(previous_tick);
+            }
+            if let Some((roots, dispatch, requests)) = &paths {
+                for &(_, request) in requests.iter().filter(|&&(slot, _)| slot == seat.slot) {
+                    let id = Value::Number(f64::from(request));
+                    self.active_script.clear();
+                    self.active_script.push_str("workshop_path");
+                    self.active_phase = "PathCallback";
+                    let result = self.call_script(*dispatch, &[id]);
+                    self.lua.vm().raw_set(*roots, id, Value::Nil)?;
+                    if let Err(error) = result {
+                        self.record_callback_error(error);
+                    }
+                }
             }
             if let Err(error) = self.run_seat(index, seat.slot, tick) {
                 self.record_callback_error(error);
@@ -849,13 +876,41 @@ impl LuaTeam {
         Ok(result)
     }
 
-    fn replace_snapshot(&mut self, snapshot: Snapshot) -> Result<(), BindingError> {
+    fn deliver_events(&mut self, previous_tick: u32) {
+        let (dispatch, deliveries) = {
+            let state = self.state.borrow();
+            let Some(callbacks) = &state.workshop_callbacks else {
+                return;
+            };
+            (
+                callbacks.dispatch,
+                api::callbacks::deliveries(&state, previous_tick),
+            )
+        };
+        for index in deliveries {
+            self.active_script.clear();
+            self.active_script.push_str("workshop_event");
+            self.active_phase = "EventCallback";
+            self.hook_activity.scripted = self.hook_activity.scripted.saturating_add(1);
+            if let Err(error) = self.call_script(dispatch, &[Value::Number(index as f64)]) {
+                self.record_callback_error(error);
+            }
+        }
+    }
+
+    fn replace_snapshot(&mut self, mut snapshot: Snapshot) -> Result<(), BindingError> {
         // A think starts with this snapshot: it has not spent initialization fuel yet.
         self.initializing.store(false, Ordering::Release);
         let retired = {
             let mut state = self.state.borrow_mut();
             api::runes::observe(&mut state, &snapshot);
             api::trees::prune(&mut state, &snapshot);
+            if state.workshop_layout {
+                snapshot.smooth_offensive_power(state.snapshot.as_ref());
+                if let Some(previous) = state.snapshot.as_ref() {
+                    api::callbacks::capture_public_roshan_death(&mut snapshot, previous);
+                }
+            }
             state.snapshot = Some(snapshot);
             state.purchases = None;
             state.retire_handles()
@@ -1425,6 +1480,27 @@ impl LuaTeam {
                 self.record_callback_error(error);
             }
         }
+        if !workshop || !full_takeover {
+            self.run_usage(slot, full_takeover, workshop, minion.is_some())?;
+        }
+        let purchase = self.script_index(Some(slot), ScriptKind::ItemPurchase);
+        if let Some(index) = purchase
+            && self.has_hook(index, "ItemPurchaseThink")?
+        {
+            self.call_hook(index, "ItemPurchaseThink", &[])?;
+        } else if !full_takeover {
+            self.call_auxiliary(crate::default_bot::AuxiliaryHook::Purchase)?;
+        }
+        self.run_minions(slot, minion)
+    }
+
+    fn run_usage(
+        &mut self,
+        slot: SlotId,
+        full_takeover: bool,
+        workshop: bool,
+        has_minion_script: bool,
+    ) -> Result<(), Error> {
         let usage = self.script_index(Some(slot), ScriptKind::AbilityItemUsage);
         let mut default_item = false;
         for (hook, default) in [
@@ -1448,7 +1524,7 @@ impl LuaTeam {
             {
                 self.call_hook(index, hook, &[])?;
             } else if !full_takeover
-                && !(hook == "CourierUsageThink" && !workshop && minion.is_some())
+                && !(hook == "CourierUsageThink" && !workshop && has_minion_script)
                 && let Some(default) = default
             {
                 self.call_auxiliary(default)?;
@@ -1459,15 +1535,7 @@ impl LuaTeam {
         if default_item {
             self.call_auxiliary(crate::default_bot::AuxiliaryHook::Item)?;
         }
-        let purchase = self.script_index(Some(slot), ScriptKind::ItemPurchase);
-        if let Some(index) = purchase
-            && self.has_hook(index, "ItemPurchaseThink")?
-        {
-            self.call_hook(index, "ItemPurchaseThink", &[])?;
-        } else if !full_takeover {
-            self.call_auxiliary(crate::default_bot::AuxiliaryHook::Purchase)?;
-        }
-        self.run_minions(slot, minion)
+        Ok(())
     }
 
     fn call_auxiliary(&mut self, hook: crate::default_bot::AuxiliaryHook) -> Result<(), Error> {
@@ -1945,17 +2013,13 @@ fn arbitration_wait(seat: usize, seats: usize, next: Option<u32>) -> u32 {
 }
 
 /// A mode's `GetDesire` result: none (nil or nothing) asks for the native desire. Workshop packs
-/// clamp a finite number into [0, 1] and, as the reference engine reads the result as a Lua
-/// number, a boolean as zero.
+/// clamp finite answers into [0, 1]. A boolean or non-finite answer contributes no desire.
 fn mode_desire(mode: u8, value: Option<Value>, workshop: bool) -> Result<Option<f64>, Error> {
     let desire = match value {
         None | Some(Value::Nil) => return Ok(None),
         Some(Value::Number(value)) if value.is_finite() && (0.0..=1.0).contains(&value) => value,
-        Some(Value::Number(value))
-            if workshop && value.is_finite() && (value as f32).is_finite() =>
-        {
-            value.clamp(0.0, 1.0)
-        }
+        Some(Value::Number(value)) if workshop && value.is_finite() => value.clamp(0.0, 1.0),
+        Some(Value::Number(_)) if workshop => 0.0,
         Some(Value::Boolean(_)) if workshop => 0.0,
         Some(other) => {
             let name = BOT_MODES.get(usize::from(mode) - 1).copied().unwrap_or("?");

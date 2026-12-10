@@ -595,11 +595,9 @@ fn offline_picks(
     let measured = sources.prepare && config.statistics;
     let mut lua = make_team(config, &config.seats, sources, measured)?;
     lua.prepare_selection().map_err(setup)?;
-    let mut selection_step = 1;
     if let Some((map, rules, lobby)) = &config.selection_lobby {
         lua.set_selection_lobby(*map, *rules, lobby)
             .map_err(setup)?;
-        selection_step = 2;
     }
     let mut failures = 0u32;
     for frame in 0..crate::api::world::SELECTION_TICKS / 2 {
@@ -608,7 +606,7 @@ fn offline_picks(
         {
             return Err(NativeError::Closed);
         }
-        let outcome = draft_frame(&mut lua, frame * selection_step, &mut failures)?;
+        let outcome = draft_frame(&mut lua, frame * 2, &mut failures)?;
         if outcome.complete || outcome.fallback {
             break;
         }

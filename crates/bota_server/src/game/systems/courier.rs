@@ -267,7 +267,8 @@ impl World {
         if !self.at_the_stash(seat, courier) {
             return false;
         }
-        if self.transfer_courier_stash(seat, courier) {
+        self.transfer_courier_stash(seat, courier);
+        if self.bag_has_items(courier) {
             self.errand.insert(courier, Errand::ToOwner);
         }
         false

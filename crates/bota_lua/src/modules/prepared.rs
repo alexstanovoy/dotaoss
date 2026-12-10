@@ -4,33 +4,25 @@ use std::sync::Arc;
 
 use luagee::{Args, Error, Lua, LuaError, TableId, Value, Vm};
 
-use crate::{BindingError, api::Shared};
+use crate::BindingError;
 
-use super::{Sources, unscoped};
+use super::Sources;
 
 #[derive(Clone)]
 pub(super) struct Prepared {
     chunks: TableId,
     preload: TableId,
-    loaded: TableId,
     loader: Value,
-    team_modules: TableId,
-    state: Shared,
 }
 
 impl Prepared {
-    pub(super) fn new(
-        lua: &mut Lua,
-        sources: &Sources,
-        state: Shared,
-    ) -> Result<Self, BindingError> {
+    pub(super) fn new(lua: &mut Lua, sources: &Sources) -> Result<Self, BindingError> {
         let chunks = lua.vm().new_table()?;
         lua.pin(Value::Table(chunks))?;
         let Value::Table(package) = lua.global("package")? else {
             return Err(BindingError::Configuration("package table is unavailable"));
         };
         let preload = package_subtable(lua, package, b"preload")?;
-        let loaded = package_subtable(lua, package, b"loaded")?;
         for (key, source) in &sources.sources {
             prepare(lua, chunks, key, source)?;
         }
@@ -62,15 +54,10 @@ impl Prepared {
             Arc::new(move |vm, args| dispatch(vm, args, chunks)),
         )?;
         lua.pin(loader)?;
-        let team_modules = lua.vm().new_table()?;
-        lua.pin(Value::Table(team_modules))?;
         Ok(Self {
             chunks,
             preload,
-            loaded,
             loader,
-            team_modules,
-            state,
         })
     }
 
@@ -79,48 +66,18 @@ impl Prepared {
         vm: &mut Vm,
         raw: Value,
         cached: bool,
-        canonical: Value,
         path: Value,
     ) -> Result<Vec<Value>, LuaError> {
-        let chunk = vm.raw_get(self.chunks, canonical)?;
+        let chunk = vm.raw_get(self.chunks, path)?;
         if chunk == Value::Nil {
             return vm.call(raw, &[path]);
         }
         if !cached {
             return execute(vm, chunk, &[]);
         }
-        let team_module = vm.raw_get(self.team_modules, canonical)?;
-        if team_module == Value::Boolean(true) {
-            vm.raw_set(self.preload, canonical, self.loader)?;
-            return vm.call(raw, &[canonical]);
-        }
+        // A Workshop team has one package.loaded, including modules that call GetBot.
         vm.raw_set(self.preload, path, self.loader)?;
-        if team_module == Value::Boolean(false) {
-            self.state.borrow().get_bot_called.set(true);
-            return vm.call(raw, &[path]);
-        }
-        if vm.raw_get(self.loaded, path)? != Value::Nil {
-            return vm.call(raw, &[path]);
-        }
-        // Team hooks commonly publish state through a utility module. A module loaded
-        // by one of those hooks is reusable by seats unless it read a current bot.
-        let parent_captured = self.state.borrow().get_bot_called.replace(false);
-        let result = vm.call(raw, &[path]);
-        let captured = self.state.borrow().get_bot_called.get();
-        self.state
-            .borrow()
-            .get_bot_called
-            .set(parent_captured || captured);
-        if result.is_ok() {
-            if !captured && path != canonical {
-                let value = vm.raw_get(self.loaded, path)?;
-                if value != Value::Nil {
-                    vm.raw_set(self.loaded, canonical, value)?;
-                }
-            }
-            vm.raw_set(self.team_modules, canonical, Value::Boolean(!captured))?;
-        }
-        result
+        vm.call(raw, &[path])
     }
 }
 
@@ -156,12 +113,12 @@ fn dispatch(vm: &mut Vm, args: Args, chunks: TableId) -> Result<usize, LuaError>
     if path.len() > luagee::ModuleName::MAX_LENGTH {
         return Err(vm.error("prepared module name is too long"));
     }
-    let Ok(path) = std::str::from_utf8(path) else {
+    if std::str::from_utf8(path).is_err() {
         return Err(vm.error("invalid prepared module name"));
-    };
-    let path = unscoped(path).as_bytes().to_vec();
-    vm.charge_fuel(8 + path.len() as u64 / 8)?;
-    let chunk = vm.raw_get_field(chunks, &path)?;
+    }
+    let len = path.len();
+    vm.charge_fuel(8 + len as u64 / 8)?;
+    let chunk = vm.raw_get(chunks, argument)?;
     let result = execute(vm, chunk, &[argument])?;
     vm.results(&result)
 }

@@ -6,8 +6,8 @@
 //! kind, and `API.md` lists it.
 
 mod ability_facts;
-mod avoidance;
-mod callbacks;
+pub(crate) mod avoidance;
+pub(crate) mod callbacks;
 mod map_queries;
 mod qangle;
 #[cfg(test)]

@@ -12,6 +12,9 @@ const LANE_UNITS: &[(UnitKind, &str, bool)] = &[
 ];
 
 pub(super) fn key(state: &State, id: EntityId) -> Option<String> {
+    if state.base_thinker(id).is_some() {
+        return Some("npc_dota_thinker".to_owned());
+    }
     if let Some(hero) = state.hero(id).and_then(bota_core::hero_def) {
         return Some(hero.key.to_owned());
     }
