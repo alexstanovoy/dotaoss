@@ -160,7 +160,12 @@ impl Converter {
                 generation: self.slot_generation[index],
             })
         };
-        state.item_procs.project(view, resolve, events);
+        let sample_ticks = self
+            .last_emitted_tick
+            .map_or(0, |previous| view.tick.saturating_sub(previous));
+        state
+            .item_procs
+            .project(view, sample_ticks, resolve, events);
         let mut misses_by_target = FxHashMap::<EntityId, usize>::default();
         if !state.misses.is_empty() {
             for event in events.iter() {
@@ -827,8 +832,6 @@ fn add_at_sample(
     }
     events.push(event);
 }
-
-const BROADCAST_TICKS: u32 = 3;
 
 fn rune_denial_site(
     kind: RuneKind,

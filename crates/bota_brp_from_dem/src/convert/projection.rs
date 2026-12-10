@@ -11,6 +11,7 @@ use bota_proto::{
 };
 use rustc_hash::FxHashMap;
 
+use crate::convert::DEFAULT_ZEALOT;
 use crate::convert::combat_state::RecentCastPointTracker;
 use crate::fields::secs_to_ticks;
 use crate::kit::hidden_sub_ability_parent;
@@ -562,7 +563,10 @@ fn resolve_npc_template_key(name: &str) -> Option<UnitTemplateId> {
             return Some(id);
         }
     }
-    let normalized = if name.contains("eidolon") {
+    let normalized = if name == DEFAULT_ZEALOT {
+        // The default Zealot uses the Radiant mega melee model on either team.
+        Some("npc_dota_creep_goodguys_melee_upgraded_mega")
+    } else if name.contains("eidolon") {
         Some("npc_dota_eidolon")
     } else if name.contains("undying_zombie") {
         Some("npc_dota_unit_undying_zombie")

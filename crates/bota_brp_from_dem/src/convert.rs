@@ -85,6 +85,7 @@ const WORLD_TREE_WORDS: usize = 64;
 const MAX_STOCK_SLOTS: usize = 32;
 const MAX_PLAYER_RESOURCE_SLOTS: usize = 24;
 const TEAM_DATA_SLOTS: usize = 5;
+const BROADCAST_TICKS: u32 = 3;
 
 const DOTA_STATE_PRE_GAME: i32 = 4;
 const DOTA_STATE_GAME_IN_PROGRESS: i32 = 5;
@@ -92,6 +93,12 @@ const DOTA_STATE_POST_GAME: i32 = 6;
 const DOTA_CONNECTION_ABANDONED: i32 = 4;
 const SCAN_TEAMS: [Team; 2] = [Team::Radiant, Team::Dire];
 const STATIC_REMNANT_MARKER: &str = "npc_dota_stormspirit_remnant";
+const POINT_VISION_ADDITIVES: &[&str] = &[
+    STATIC_REMNANT_MARKER,
+    "npc_dota_aether_remnant",
+    "npc_dota_ringmaster_wheel",
+];
+const DEFAULT_ZEALOT: &str = "npc_dota_chen_zealot";
 
 /// Converts a `.dem` or `.dem.zst` file on disk into a `.brp` file.
 pub fn convert_file(
@@ -1008,6 +1015,7 @@ fn is_known_summon_class(class: &str) -> bool {
 fn is_combat_additive(npc_name: Option<&str>) -> bool {
     npc_name.is_some_and(|n| {
         !n.is_empty()
+            && !POINT_VISION_ADDITIVES.contains(&n)
             && !matches!(
                 n,
                 "npc_dota_base_additive"
@@ -1015,7 +1023,6 @@ fn is_combat_additive(npc_name: Option<&str>) -> bool {
                     | "npc_dota_invisible_vision_source"
                     | "npc_dota_troll_warlord_axe"
                     | "npc_dota_beastmaster_axe"
-                    | STATIC_REMNANT_MARKER
             )
     })
 }
@@ -3856,7 +3863,9 @@ impl Converter {
                     .flatten();
                 if !is_combat_additive(additive_name) {
                     let remnant = additive_name == Some(STATIC_REMNANT_MARKER);
-                    if (remnant || layout_kind == ClassKind::PointVision)
+                    let grants_sight = layout_kind == ClassKind::PointVision
+                        || additive_name.is_some_and(|name| POINT_VISION_ADDITIVES.contains(&name));
+                    if grants_sight
                         && read_u32(ent, life_state_path.as_ref()).unwrap_or_default() == 0
                         && let Some(side) = read_i32(ent, team_path.as_ref())
                             .and_then(team_from_dota)
@@ -3864,7 +3873,9 @@ impl Converter {
                         && let Some(layout) = self.layouts.get(&ent.class_id())
                         && let Some(pos) = layout.pos.read_vec2(ent)
                     {
-                        // Frogstomp helpers are out of game but still grant their replicated sight.
+                        // Spell actors can grant sight and parent effects without being combat units.
+                        handle_to_team.insert(ent.handle().raw(), SCAN_TEAMS[side]);
+                        alive_reveal_handles.insert(ent.handle().raw());
                         let [default_day, default_night] = if remnant {
                             let data =
                                 &bota_core::heroes::storm_spirit::data::STORM_SPIRIT_STATIC_REMNANT_V;
@@ -4515,7 +4526,12 @@ impl Converter {
                             .entry(layout.class_name.clone())
                             .or_insert(0) += 1;
                     }
-                    summoned_kind(&layout.class_name, npc_name)
+                    if npc_name == Some(DEFAULT_ZEALOT) {
+                        creep_tier = Some(CreepTier::Normal);
+                        UnitKind::CreepMelee
+                    } else {
+                        summoned_kind(&layout.class_name, npc_name)
+                    }
                 }
                 ClassKind::Additive => {
                     if team != Team::Neutral {
@@ -5392,7 +5408,7 @@ impl Converter {
             if creep_tier.is_some()
                 && npc_name.is_some_and(|key| match team {
                     Team::Radiant => key.contains("_badguys_"),
-                    Team::Dire => key.contains("_goodguys_"),
+                    Team::Dire => key.contains("_goodguys_") || key == DEFAULT_ZEALOT,
                     Team::Neutral | Team::Demo => false,
                 })
             {

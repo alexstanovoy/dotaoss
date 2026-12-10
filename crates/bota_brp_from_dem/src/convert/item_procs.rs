@@ -2,7 +2,7 @@
 
 use std::sync::LazyLock;
 
-use bota_core::{Strike, item_def};
+use bota_core::{Strike, item_def, rules, segment_distance_below};
 use bota_proto::limits::MAX_EVENTS_PER_BATCH;
 use bota_proto::{
     EffectId, EntityId, EventKind, Fixed, ItemId, UnitKind, UnitView, Vec2, WorldView,
@@ -12,6 +12,7 @@ use dotadem::kinds::particle_messages;
 use dotadem::message::particles::ParticleManager;
 use rustc_hash::FxHashMap;
 
+use super::BROADCAST_TICKS;
 use crate::fields::source2_to_vec2;
 
 static SPELL_BLOCK_PARTICLE: LazyLock<u64> =
@@ -23,7 +24,7 @@ struct ChainLink {
     index: u32,
     carrier: Handle,
     carrier_position: Vec2,
-    starts_at_carrier: bool,
+    origin: Option<Vec2>,
     target: Option<Handle>,
 }
 
@@ -37,12 +38,7 @@ impl ChainLink {
             && x.is_finite()
             && y.is_finite()
         {
-            // The first link starts on the carrier. Later links start at the preceding
-            // impact position. Allow for the quantization of the replicated body coordinates.
-            self.starts_at_carrier = self.carrier_position.within(
-                source2_to_vec2(f64::from(x), f64::from(y)),
-                Fixed::from_ratio(1, 16),
-            );
+            self.origin = Some(source2_to_vec2(f64::from(x), f64::from(y)));
         } else if kind == particle_messages::UPDATE_ENT
             && let Ok(Some(update)) = message.update_particle_ent()
             && update.control_point == Some(1)
@@ -57,17 +53,19 @@ impl ChainLink {
     fn proc_event(
         self,
         view: &WorldView,
+        sample_ticks: u32,
         resolve: &impl Fn(Handle) -> Option<EntityId>,
     ) -> Option<EventKind> {
-        if !self.starts_at_carrier {
-            return None;
-        }
+        let origin = self.origin?;
         let carrier = resolve(self.carrier)?;
         let body = view.unit(carrier)?;
+        if !origin_at_carrier(origin, self.carrier_position, body, sample_ticks) {
+            return None;
+        }
         let mut chain_items = body
             .items
             .iter()
-            .take(bota_core::rules::INVENTORY_SLOTS)
+            .take(rules::INVENTORY_SLOTS)
             .flatten()
             .map(|item| item.id)
             .filter(|&id| {
@@ -89,6 +87,24 @@ impl ChainLink {
     }
 }
 
+fn origin_at_carrier(origin: Vec2, before: Vec2, after: &UnitView, sample_ticks: u32) -> bool {
+    // Later links start at the previous impact. The first follows the carrier, who can
+    // move between the sampled positions on either side of the particle message.
+    let tolerance = Fixed::from_ratio(1, 16);
+    if before.within(origin, tolerance) || after.pos.within(origin, tolerance) {
+        return true;
+    }
+    // A relocation has no traversed segment. Bound interpolation to travel at the observed
+    // movement speed over one broadcast interval, with room for coordinate quantization.
+    let sampled_ticks = i64::from(sample_ticks.min(BROADCAST_TICKS));
+    let tolerance_raw = i64::from(tolerance.raw);
+    let movement =
+        i64::from(after.move_speed.raw.max(0)) * sampled_ticks / i64::from(rules::TICKS_PER_SECOND);
+    let limit = movement + 2 * tolerance_raw;
+    before.distance_squared(after.pos) <= limit * limit
+        && segment_distance_below(origin, before, after.pos, tolerance_raw * tolerance_raw)
+}
+
 #[derive(Clone, Copy, Default, PartialEq, Eq)]
 struct SphereState {
     ready: usize,
@@ -108,7 +124,7 @@ impl SphereState {
         for item in unit
             .items
             .iter()
-            .take(bota_core::rules::INVENTORY_SLOTS)
+            .take(rules::INVENTORY_SLOTS)
             .flatten()
             .filter(|item| item.id == ItemId::LINKENS_SPHERE)
         {
@@ -166,7 +182,7 @@ impl ItemProcs {
                 index,
                 carrier,
                 carrier_position,
-                starts_at_carrier: false,
+                origin: None,
                 target: None,
             });
         }
@@ -180,6 +196,7 @@ impl ItemProcs {
     pub(super) fn project(
         &mut self,
         view: &WorldView,
+        sample_ticks: u32,
         resolve: impl Fn(Handle) -> Option<EntityId>,
         events: &mut Vec<EventKind>,
     ) {
@@ -229,7 +246,7 @@ impl ItemProcs {
         events.extend(
             self.chains
                 .drain(..)
-                .filter_map(|chain| chain.proc_event(view, &resolve)),
+                .filter_map(|chain| chain.proc_event(view, sample_ticks, &resolve)),
         );
     }
 }

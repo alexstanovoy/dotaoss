@@ -7,8 +7,8 @@
 mod parity_support;
 
 use bota_proto::{
-    AbilityId, EffectId, EventKind, ForcedPhase, HeroId, Inflictor, StatusFlags, UnitKind,
-    UnitTemplateId,
+    AbilityId, CreepTier, EffectId, EventKind, ForcedPhase, HeroId, Inflictor, StatusFlags,
+    UnitKind, UnitTemplateId,
 };
 use dotadem::Handle;
 use parity_support::*;
@@ -157,6 +157,78 @@ fn frogstomp_helpers_still_grant_their_replicated_sight() {
 
     assert_eq!(replay.team_snapshots[0][0].projectiles.len(), 1);
     assert!(replay.team_snapshots[1][0].projectiles.is_empty());
+}
+
+fn assert_additive_spell_has_no_combat_body(
+    npc: &'static str,
+    health: i32,
+    state: u64,
+    vision: (i32, i32),
+) {
+    let mut demo = SyntheticMatch::new(CLS_HERO_LINA, CLS_HERO_ANTIMAGE);
+    let mut marker = NpcSpec::new(30, CLS_ADDITIVE, TEAM_RADIANT, (3000.0, 0.0));
+    marker.unit_name_idx = Some(demo.add_unit_name(npc));
+    marker.owner_handle = Handle::new(10, 1).raw();
+    marker.hp = health;
+    marker.max_hp = health;
+    marker.state64 = state;
+    marker.vision = Some(vision);
+    demo.npcs.push(marker);
+    let replay = convert_and_validate(demo.build());
+
+    assert!(
+        replay
+            .snapshots
+            .iter()
+            .chain(replay.team_snapshots.iter().flatten())
+            .all(|view| view.units.iter().all(|unit| unit.kind != UnitKind::Summon))
+    );
+}
+
+#[test]
+fn aether_remnant_has_no_combat_body() {
+    assert_additive_spell_has_no_combat_body(
+        "npc_dota_aether_remnant",
+        100,
+        S2_INVULNERABLE,
+        (250, 250),
+    );
+}
+
+#[test]
+fn wheel_of_wonder_has_no_combat_body() {
+    assert_additive_spell_has_no_combat_body(
+        "npc_dota_ringmaster_wheel",
+        16,
+        S2_ATTACK_IMMUNE | (1 << 5) | (1 << 9),
+        (1800, 800),
+    );
+}
+
+#[test]
+fn chens_default_zealot_is_a_melee_creep_with_its_radiant_model() {
+    let mut demo = SyntheticMatch::new(CLS_HERO_LINA, CLS_HERO_CHEN);
+    let mut zealot = NpcSpec::new(30, CLS_CREEP_GENERIC, TEAM_DIRE, (125.0, 0.0));
+    zealot.unit_name_idx = Some(demo.add_unit_name("npc_dota_chen_zealot"));
+    zealot.owner_handle = Handle::new(11, 1).raw();
+    zealot.player_id = 2;
+    demo.npcs.push(zealot);
+    let replay = convert_and_validate(demo.build());
+
+    let view = &replay.snapshots[0];
+    let chen = view
+        .players
+        .iter()
+        .find(|player| player.hero == HeroId::CHEN)
+        .unwrap();
+    let zealot = view.units.iter().find(|unit| unit.id.idx == 30).unwrap();
+    assert_eq!(zealot.owner, Some(chen.slot));
+    assert_eq!(zealot.kind, UnitKind::CreepMelee);
+    assert_eq!(zealot.creep_tier, Some(CreepTier::Normal));
+    assert_eq!(
+        zealot.template,
+        UnitTemplateId::of_key("npc_dota_creep_goodguys_melee_upgraded_mega")
+    );
 }
 
 #[test]

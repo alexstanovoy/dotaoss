@@ -141,7 +141,10 @@ fn chain_link(index: i32, start: f32, target: Handle) -> Vec<(u32, Vec<u8>)> {
     ]
 }
 
-fn recorded_chain(item: Option<&'static str>) -> Vec<(ItemId, u32, u32)> {
+fn recorded_chain(
+    item: Option<&'static str>,
+    carrier_motion: Option<(f32, f32)>,
+) -> Vec<(ItemId, u32, u32)> {
     let mut demo = SyntheticMatch::new(CLS_HERO_LINA, CLS_HERO_ANTIMAGE);
     demo.rad_hero.pos = (0.0, 0.0);
     demo.dire_hero.pos = (400.0, 0.0);
@@ -152,11 +155,22 @@ fn recorded_chain(item: Option<&'static str>) -> Vec<(ItemId, u32, u32)> {
         demo.items.push(ItemSpec::new(20, name, 0));
         demo.rad_hero.items.push((0, Handle::new(20, 1).raw()));
     }
-    for (server_tick, index, start, target) in [(3002, 80, 0.0, 11), (3010, 81, 400.0, 15)] {
+    let first_origin = carrier_motion.map_or(0.0, |(origin, _)| origin);
+    for (server_tick, index, start, target) in [(3002, 80, first_origin, 11), (3010, 81, 400.0, 15)]
+    {
+        let mut msgs = chain_link(index, start, Handle::new(target, 1));
+        if index == 80
+            && let Some((_, sampled_endpoint)) = carrier_motion
+        {
+            msgs.push((
+                SVC_PACKET_ENTITIES,
+                update_entity_packet(10, &pos_updates(sampled_endpoint, 0.0)),
+            ));
+        }
         demo.extra_ticks.push(ExtraTick {
             server_tick,
             ops: vec![],
-            msgs: chain_link(index, start, Handle::new(target, 1)),
+            msgs,
         });
     }
     let replay = convert_and_validate(demo.build());
@@ -179,7 +193,7 @@ fn recorded_chain(item: Option<&'static str>) -> Vec<(ItemId, u32, u32)> {
 #[test]
 fn maelstrom_chain_emits_the_trigger_and_omits_bounces() {
     assert_eq!(
-        recorded_chain(Some("item_maelstrom")),
+        recorded_chain(Some("item_maelstrom"), None),
         [(ItemId::MAELSTROM, 10, 11)]
     );
 }
@@ -187,12 +201,25 @@ fn maelstrom_chain_emits_the_trigger_and_omits_bounces() {
 #[test]
 fn mjollnir_chain_uses_the_carried_item() {
     assert_eq!(
-        recorded_chain(Some("item_mjollnir")),
+        recorded_chain(Some("item_mjollnir"), None),
         [(ItemId::MJOLLNIR, 10, 11)]
     );
 }
 
 #[test]
 fn a_chain_particle_without_a_known_chain_item_omits_the_item_proc() {
-    assert!(recorded_chain(None).is_empty());
+    assert!(recorded_chain(None, None).is_empty());
+}
+
+#[test]
+fn a_chain_start_between_carrier_positions_emits_the_trigger() {
+    assert_eq!(
+        recorded_chain(Some("item_maelstrom"), Some((8.0, 16.0))),
+        [(ItemId::MAELSTROM, 10, 11)]
+    );
+}
+
+#[test]
+fn a_chain_link_across_a_carrier_relocation_omits_the_item_proc() {
+    assert!(recorded_chain(Some("item_maelstrom"), Some((1000.0, 2000.0))).is_empty());
 }
