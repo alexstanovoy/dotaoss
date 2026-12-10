@@ -454,3 +454,239 @@ fn hero_demo_panel_towers_swap_dummy_change_hero_creeps_runes_neutrals_and_meepo
         );
     }
 }
+
+/// A Hero Demo button as the addon's scripts word it: the event, and what its handler calls,
+/// passes and names (`events.lua`, 7.42a).
+fn addon<'a>(
+    event: &'a str,
+    calls: &'a [String],
+    strings: &'a [String],
+    constants: &'a [String],
+    argument: Option<&'a str>,
+) -> bota_client_core::hero_demo::AddonEffect<'a> {
+    bota_client_core::hero_demo::AddonEffect {
+        event,
+        calls,
+        strings,
+        constants,
+        argument,
+    }
+}
+
+fn words(list: &[&str]) -> Vec<String> {
+    list.iter().map(|word| (*word).to_owned()).collect()
+}
+
+#[test]
+fn hero_demo_addon_buttons_in_the_addons_own_words_drive_the_demo_rules() {
+    use bota_client_core::hero_demo::{
+        DemoState, HostCommand, hero_demo_acts_on_entity, hero_demo_cheats, hero_demo_host_command,
+        hero_demo_switch,
+    };
+    let spot = rules::DEMO_LANE_CORNERS[1];
+    let (mut s, [hero]) = hero_demo([Seat::rad(HeroId::SHADOW_FIEND).at(spot)])
+        .immortal_structures(false)
+        .build();
+    let state = |s: &TestServer| DemoState {
+        cheats: s.view_of(hero).cheats.expect("a demo reports its switches"),
+        night: false,
+        invulnerable: false,
+        hero_at: spot,
+    };
+    let none: Vec<String> = Vec::new();
+
+    // OnSpawnRuneHastePressed: SpawnRuneInFrontOfUnit( hPlayerHero, DOTA_RUNE_HASTE ).
+    let (calls, constants) = (
+        words(&["GetSelectedHeroEntity", "SpawnRuneInFrontOfUnit"]),
+        words(&["DOTA_RUNE_HASTE"]),
+    );
+    let rune = addon("SpawnRuneHastePressed", &calls, &none, &constants, None);
+    assert_eq!(
+        hero_demo_cheats(&rune, &state(&s)),
+        [Cheat::DemoRune {
+            kind: RuneKind::Haste
+        }]
+    );
+    s.hero(hero).cheat(Cheat::DemoRune {
+        kind: RuneKind::Haste,
+    });
+    assert!(
+        s.view_of(hero)
+            .runes
+            .iter()
+            .any(|r| r.kind == RuneKind::Haste)
+    );
+
+    // OnTowersEnabledButtonPressed: a switch of `dota_hero_demo_towers_enabled`, shown as the
+    // match reports it and flipped from there.
+    let (calls, strings) = (
+        words(&["GetInt", "SetInt", "SetTowersEnabled"]),
+        words(&["dota_hero_demo_towers_enabled"]),
+    );
+    let towers = addon("TowersEnabledButtonPressed", &calls, &strings, &none, None);
+    assert_eq!(hero_demo_switch(&towers, &state(&s)), Some(true));
+    for cheat in hero_demo_cheats(&towers, &state(&s)) {
+        s.hero(hero).cheat(cheat);
+    }
+    assert_eq!(hero_demo_switch(&towers, &state(&s)), Some(false));
+
+    // OnAllVisionButtonPressed: Convars:SetBool( "dota_all_vision", not bAllVision ).
+    let (calls, strings) = (words(&["GetBool", "SetBool"]), words(&["dota_all_vision"]));
+    let vision = addon("AllVisionButtonPressed", &calls, &strings, &none, None);
+    let before = hero_demo_switch(&vision, &state(&s)).expect("a switch the match reports");
+    for cheat in hero_demo_cheats(&vision, &state(&s)) {
+        s.hero(hero).cheat(cheat);
+    }
+    assert_eq!(hero_demo_switch(&vision, &state(&s)), Some(!before));
+
+    // OnSpawnUnitButtonPressed: CreateUnitByName( the unit the button sends ).
+    let calls = words(&["CreateUnitByName", "FindClearSpaceForUnit", "Hold"]);
+    for (name, unit) in [
+        (
+            "npc_dota_creep_goodguys_melee_upgraded",
+            DemoUnit::LaneCreep {
+                kind: UnitKind::CreepMelee,
+                tier: CreepTier::Super,
+            },
+        ),
+        (
+            "npc_dota_neutral_centaur_khan",
+            DemoUnit::Neutral {
+                id: NeutralKind::CentaurKhan.id(),
+            },
+        ),
+    ] {
+        let spawn = addon("SpawnUnitButtonPressed", &calls, &none, &none, Some(name));
+        assert_eq!(
+            hero_demo_cheats(&spawn, &state(&s)),
+            [Cheat::DemoSpawnUnit { unit }]
+        );
+    }
+    let khan = addon(
+        "SpawnUnitButtonPressed",
+        &calls,
+        &none,
+        &none,
+        Some("npc_dota_neutral_centaur_khan"),
+    );
+    for cheat in hero_demo_cheats(&khan, &state(&s)) {
+        s.hero(hero).cheat(cheat);
+    }
+    let _khan = s.require_unit(hero, |u| {
+        u.neutral_creep == Some(NeutralKind::CentaurKhan.id())
+    });
+
+    // OnSpawnSingleCreepWaveButtonPressed: SendToServerConsole( "dota_spawn_creeps" ), the
+    // game's own command, which spawns a wave now.
+    let (calls, strings) = (
+        words(&["SendToServerConsole"]),
+        words(&["dota_spawn_creeps"]),
+    );
+    let wave = addon(
+        "SpawnSingleCreepWaveButtonPressed",
+        &calls,
+        &strings,
+        &none,
+        None,
+    );
+    assert_eq!(hero_demo_cheats(&wave, &state(&s)), [Cheat::SpawnCreeps]);
+    s.demo_creeps(false);
+    assert!(s.lane_creeps(hero, Team::Radiant).is_empty());
+    for cheat in hero_demo_cheats(&wave, &state(&s)) {
+        s.hero(hero).cheat(cheat);
+    }
+    assert!(!s.lane_creeps(hero, Team::Radiant).is_empty());
+
+    // Settings and commands the demo rules have nothing for answer nothing.
+    for strings in [
+        words(&["dota_enable_xp_gain"]),
+        words(&["host_timescale 1", "host_timescale_inc"]),
+        words(&["dota_save_scenario demo_mode"]),
+    ] {
+        let calls = words(&["SendToServerConsole", "SetBool"]);
+        let unknown = addon("Unknown", &calls, &strings, &none, None);
+        assert_eq!(hero_demo_cheats(&unknown, &state(&s)), []);
+        assert_eq!(hero_demo_switch(&unknown, &state(&s)), None);
+    }
+    let (calls, strings) = (
+        words(&["AddItemByName", "GetSelectedHeroEntity"]),
+        words(&["item_madstone_bundle"]),
+    );
+    let madstone = addon("GiveMadstoneButtonPressed", &calls, &strings, &none, None);
+    assert_eq!(hero_demo_cheats(&madstone, &state(&s)), []);
+
+    // SpawnEnemy() sends the picker's hero id and facet; the handler creates it on the other side.
+    let calls = words(&["DebugCreateHeroWithVariant", "GetHeroUnitNameByID"]);
+    let pudge_facet = format!("{}:0", HeroId::PUDGE.0);
+    let enemy = addon(
+        "SpawnEnemyButtonPressed",
+        &calls,
+        &none,
+        &none,
+        Some(&pudge_facet),
+    );
+    assert_eq!(
+        hero_demo_cheats(&enemy, &state(&s)),
+        [Cheat::CreateHero {
+            hero: HeroId::PUDGE,
+            enemy: true,
+            at: spot,
+        }]
+    );
+    // SpawnSelf() sends Panorama's own event with the hero's key.
+    let change = addon(
+        "DOTADemoHeroEquippedItems",
+        &none,
+        &none,
+        &none,
+        Some("npc_dota_hero_pudge"),
+    );
+    assert_eq!(
+        hero_demo_cheats(&change, &state(&s)),
+        [Cheat::DemoChangeHero {
+            hero: HeroId::PUDGE
+        }]
+    );
+    // ChangeTeam() sends each selected entity, which the handler looks up and moves.
+    let calls = words(&["EntIndexToHScript", "DebugChangeTeam", "ModifyGold"]);
+    let swap = addon("ChangeTeamButtonPressed", &calls, &none, &none, Some("7"));
+    assert!(hero_demo_acts_on_entity(&swap));
+    assert_eq!(hero_demo_cheats(&swap, &state(&s)), [Cheat::DemoSwapTeam]);
+    // OnSetInvulnerabilityHero puts on and takes off the addon's own modifier, which declares
+    // it takes no damage of any kind.
+    let (calls, strings, constants) = (
+        words(&[
+            "EntIndexToHScript",
+            "AddNewModifier",
+            "RemoveModifierByName",
+        ]),
+        words(&["lm_take_no_damage"]),
+        words(&[
+            "MODIFIER_PROPERTY_ABSOLUTE_NO_DAMAGE_MAGICAL",
+            "MODIFIER_PROPERTY_ABSOLUTE_NO_DAMAGE_PHYSICAL",
+            "MODIFIER_PROPERTY_ABSOLUTE_NO_DAMAGE_PURE",
+        ]),
+    );
+    let invuln = addon(
+        "ToggleInvulnerabilityHero",
+        &calls,
+        &strings,
+        &constants,
+        Some("0"),
+    );
+    assert_eq!(
+        hero_demo_cheats(&invuln, &state(&s)),
+        [Cheat::Invulnerable { on: true }]
+    );
+    // OnPauseButtonPressed and OnLeaveButtonPressed send console commands the host answers.
+    let calls = words(&["SendToServerConsole"]);
+    for (line, command) in [
+        ("dota_pause", HostCommand::Pause),
+        ("disconnect", HostCommand::Disconnect),
+    ] {
+        let strings = words(&[line]);
+        let effect = addon("Unknown", &calls, &strings, &none, None);
+        assert_eq!(hero_demo_host_command(&effect), Some(command));
+        assert_eq!(hero_demo_cheats(&effect, &state(&s)), []);
+    }
+}

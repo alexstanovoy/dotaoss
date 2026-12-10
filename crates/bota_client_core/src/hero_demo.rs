@@ -1,0 +1,237 @@
+//! The Hero Demo addon's buttons, in the addon's own words, turned into the demo rules' cheats.
+//!
+//! A button of the addon's panel fires a custom game event (`SpawnRuneHastePressed`), and the
+//! addon's server script answers it by calling the game's functions and its own with the game's
+//! constants and strings (`SpawnRuneInFrontOfUnit( hHero, DOTA_RUNE_HASTE )`,
+//! `SendToServerConsole( "dota_spawn_creeps" )`, `Convars:SetBool( "dota_all_vision", ... )`).
+//! A host reads those words from the addon's scripts; this module knows which demo rule each of
+//! them is. A button that does what a rule here does needs nothing new, whatever its event.
+
+use bota_core::{NEUTRALS, demo_unit_def, template_key};
+use bota_proto::{
+    Cheat, CheatSwitches, CreepTier, DemoUnit, HeroId, RuneKind, Team, UnitKind, Vec2,
+};
+
+/// What a button of the addon fires and what the addon's script does when it is fired.
+#[derive(Clone, Copy, Debug)]
+pub struct AddonEffect<'a> {
+    /// The event the button fires, as the addon names it.
+    pub event: &'a str,
+    /// The functions the event's handler calls, by name.
+    pub calls: &'a [String],
+    /// The strings the handler passes: console commands, settings, item and unit names.
+    pub strings: &'a [String],
+    /// The game's constants the handler names (`DOTA_RUNE_HASTE`).
+    pub constants: &'a [String],
+    /// What the button sends with the event: the unit a spawn button spawns, the hero (its id and
+    /// facet, `"14:0"`) a hero button creates, or the entity a selection button acts on.
+    pub argument: Option<&'a str>,
+}
+
+impl AddonEffect<'_> {
+    fn calls(&self, name: &str) -> bool {
+        self.calls.iter().any(|call| call == name)
+    }
+
+    fn says(&self, word: &str) -> bool {
+        self.strings.iter().any(|string| string == word)
+    }
+}
+
+/// What the match shows of what the addon's switches flip.
+#[derive(Clone, Copy, Debug)]
+pub struct DemoState {
+    /// The match's cheat switches.
+    pub cheats: CheatSwitches,
+    /// Whether it is night.
+    pub night: bool,
+    /// Whether the hero a button is pressed for cannot be harmed.
+    pub invulnerable: bool,
+    /// Where the player's hero stands, where the addon creates a hero.
+    pub hero_at: Vec2,
+}
+
+/// A switch's state, and the cheat that sets it.
+type Switch = (bool, fn(bool) -> Cheat);
+
+/// A switch of the addon: the setting its handler flips, as the match reports it.
+fn switch(effect: &AddonEffect<'_>, state: &DemoState) -> Option<Switch> {
+    let cheats = state.cheats;
+    if effect.says("dota_all_vision") {
+        return Some((cheats.all_vision, |on| Cheat::AllVision { on }));
+    }
+    if effect.says("dota_hero_demo_towers_enabled") {
+        return Some((cheats.towers, |on| Cheat::DemoTowers { on }));
+    }
+    if effect.says("dota_hero_demo_spawn_creeps_enabled") {
+        return Some((cheats.creeps, |on| Cheat::DemoCreeps { on }));
+    }
+    if effect.says("toggle dota_ability_debug") {
+        return Some((cheats.free_spells, |on| Cheat::Wtf { on }));
+    }
+    if effect.calls("SetTimeOfDay") {
+        return Some((state.night, |night| Cheat::TimeOfDay { night }));
+    }
+    None
+}
+
+/// Whether the switch a button flips is on in the match; `None` for a button that is no switch,
+/// or one whose setting the match does not report.
+pub fn hero_demo_switch(effect: &AddonEffect<'_>, state: &DemoState) -> Option<bool> {
+    switch(effect, state).map(|(on, _)| on)
+}
+
+/// What a button asks of the host itself rather than of the match's rules.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HostCommand {
+    /// `dota_pause`: pause the match, or go on with it.
+    Pause,
+    /// `disconnect`: leave the match.
+    Disconnect,
+}
+
+/// The host command the button's handler sends to the console, if it is one.
+pub fn hero_demo_host_command(effect: &AddonEffect<'_>) -> Option<HostCommand> {
+    effect.strings.iter().find_map(|line| match line.as_str() {
+        "dota_pause" => Some(HostCommand::Pause),
+        "disconnect" => Some(HostCommand::Disconnect),
+        _ => None,
+    })
+}
+
+/// Whether the event's argument is an entity, which the handler looks up
+/// (`EntIndexToHScript( tonumber( data.str ) )`) and acts on: the cheats are for that unit.
+pub fn hero_demo_acts_on_entity(effect: &AddonEffect<'_>) -> bool {
+    effect.calls("EntIndexToHScript")
+}
+
+/// The hero an argument names: the hero id the addon's hero buttons send first (`"14:0"`), or
+/// the hero's Dota key Panorama's own events send (`npc_dota_hero_pudge`).
+fn argument_hero(argument: Option<&str>) -> Option<HeroId> {
+    let argument = argument?;
+    let first = argument.split(':').next().unwrap_or(argument);
+    match first.parse::<u16>() {
+        Ok(id) => bota_core::hero_def(HeroId(id)).map(|_| HeroId(id)),
+        Err(_) => bota_core::hero_by_key(argument),
+    }
+}
+
+/// The cheats that do what the button does, for the hero it is pressed for. Empty where the demo
+/// rules have no such rule.
+pub fn hero_demo_cheats(effect: &AddonEffect<'_>, state: &DemoState) -> Vec<Cheat> {
+    if let Some((on, cheat)) = switch(effect, state) {
+        return vec![cheat(!on)];
+    }
+    let rune = effect
+        .constants
+        .iter()
+        .find_map(|constant| RuneKind::from_dota_constant(constant));
+    if effect.calls("SpawnRuneInFrontOfUnit")
+        && let Some(kind) = rune
+    {
+        return vec![Cheat::DemoRune { kind }];
+    }
+    if effect.calls("CreateUnitByName") {
+        return match effect.argument {
+            Some(name) => demo_unit(name)
+                .map(|unit| Cheat::DemoSpawnUnit { unit })
+                .into_iter()
+                .collect(),
+            None if effect.says("npc_dota_hero_target_dummy") => vec![Cheat::DemoDummy],
+            None => Vec::new(),
+        };
+    }
+    if effect.calls("DebugCreateHeroWithVariant") {
+        // The addon's two spawn buttons differ only in the side their handler picks.
+        let enemy = match effect.event {
+            "SpawnAllyButtonPressed" => false,
+            "SpawnEnemyButtonPressed" => true,
+            _ => return Vec::new(),
+        };
+        return argument_hero(effect.argument)
+            .map(|hero| Cheat::CreateHero {
+                hero,
+                enemy,
+                at: state.hero_at,
+            })
+            .into_iter()
+            .collect();
+    }
+    // Panorama's own event for the hero the player plays, which the game answers by changing it.
+    if effect.event == "DOTADemoHeroEquippedItems" {
+        return argument_hero(effect.argument)
+            .map(|hero| Cheat::DemoChangeHero { hero })
+            .into_iter()
+            .collect();
+    }
+    if effect.calls("DebugChangeTeam") {
+        return vec![Cheat::DemoSwapTeam];
+    }
+    if effect.calls("UpgradeAbility") && effect.calls("HeroLevelUp") {
+        return vec![Cheat::Levels { count: 30 }, Cheat::MaxAbilities];
+    }
+    if effect.calls("HeroLevelUp") {
+        return vec![Cheat::Levels { count: 1 }];
+    }
+    if effect.calls("AddItemByName") && effect.says("item_ultimate_scepter_2") {
+        return vec![Cheat::ToggleUpgrade { scepter: true }];
+    }
+    if effect.calls("AddItemByName") && effect.says("item_aghanims_shard") {
+        return vec![Cheat::ToggleUpgrade { scepter: false }];
+    }
+    if effect.calls("ReplaceHeroWithNoTransfer") {
+        return vec![Cheat::ResetHero];
+    }
+    // The addon's own modifier that takes no damage of any kind
+    // (`MODIFIER_PROPERTY_ABSOLUTE_NO_DAMAGE_*`), put on and taken off.
+    if effect.calls("AddNewModifier")
+        && effect
+            .constants
+            .iter()
+            .any(|constant| constant.starts_with("MODIFIER_PROPERTY_ABSOLUTE_NO_DAMAGE_"))
+    {
+        return vec![Cheat::Invulnerable {
+            on: !state.invulnerable,
+        }];
+    }
+    if effect.calls("DisconnectClient") {
+        return vec![Cheat::RemoveHero];
+    }
+    let spells = effect.says("dota_dev refresh_spells");
+    let health = effect.says("dota_dev refresh_health");
+    if spells || health {
+        return vec![Cheat::RefreshHero { spells, health }];
+    }
+    effect
+        .strings
+        .iter()
+        .find_map(|line| crate::parse_command(line, &crate::Plain).ok())
+        .into_iter()
+        .collect()
+}
+
+/// The demo unit Dota's name of a unit is: a lane creep of a tier, or a neutral the demo offers.
+pub fn demo_unit(name: &str) -> Option<DemoUnit> {
+    const LANE: [UnitKind; 4] = [
+        UnitKind::CreepMelee,
+        UnitKind::CreepRanged,
+        UnitKind::CreepFlagbearer,
+        UnitKind::CreepSiege,
+    ];
+    const TIERS: [CreepTier; 3] = [CreepTier::Normal, CreepTier::Super, CreepTier::Mega];
+    let lane = LANE.into_iter().flat_map(|kind| {
+        TIERS
+            .into_iter()
+            .map(move |tier| DemoUnit::LaneCreep { kind, tier })
+    });
+    let neutral = NEUTRALS.iter().map(|neutral| DemoUnit::Neutral {
+        id: neutral.kind.id(),
+    });
+    lane.chain(neutral).find(|&unit| {
+        demo_unit_def(unit).is_some_and(|def| {
+            [Team::Radiant, Team::Dire]
+                .into_iter()
+                .any(|team| template_key(def, team) == Some(name))
+        })
+    })
+}

@@ -60,6 +60,7 @@ mod chat;
 mod commands;
 pub mod courier;
 mod handshake;
+pub mod hero_demo;
 #[cfg(feature = "transport")]
 mod inbox;
 pub mod interp;

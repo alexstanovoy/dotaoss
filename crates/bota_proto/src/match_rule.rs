@@ -227,6 +227,29 @@ impl RuneKind {
             RuneKind::Shield => "shield",
         }
     }
+
+    /// The game's own name of the kind: the `DOTA_RUNE_*` constant its scripts pass
+    /// (`CreateRune( origin, DOTA_RUNE_HASTE )`).
+    pub const fn dota_constant(self) -> &'static str {
+        match self {
+            RuneKind::Water => "DOTA_RUNE_WATER",
+            RuneKind::Bounty => "DOTA_RUNE_BOUNTY",
+            RuneKind::Haste => "DOTA_RUNE_HASTE",
+            RuneKind::AmplifyDamage => "DOTA_RUNE_DOUBLEDAMAGE",
+            RuneKind::Arcane => "DOTA_RUNE_ARCANE",
+            RuneKind::Regeneration => "DOTA_RUNE_REGENERATION",
+            RuneKind::Illusion => "DOTA_RUNE_ILLUSION",
+            RuneKind::Invisibility => "DOTA_RUNE_INVISIBILITY",
+            RuneKind::Shield => "DOTA_RUNE_SHIELD",
+        }
+    }
+
+    /// The kind a `DOTA_RUNE_*` constant of the game's scripts names.
+    pub fn from_dota_constant(constant: &str) -> Option<RuneKind> {
+        RuneKind::ALL
+            .into_iter()
+            .find(|kind| kind.dota_constant() == constant)
+    }
 }
 
 kind_set!(
