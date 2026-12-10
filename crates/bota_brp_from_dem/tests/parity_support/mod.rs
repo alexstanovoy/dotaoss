@@ -45,7 +45,7 @@ pub const DOTA_UM_COMBAT_LOG_DATA_HLTV: u32 = 554;
 /// String table ID of `ActiveModifiers` created in `SyntheticMatch::build`.
 pub const ST_ACTIVE_MODIFIERS: i32 = 5;
 
-pub const MAX_CLASSES: i32 = 39;
+pub const MAX_CLASSES: i32 = 40;
 pub const CLASS_ID_BITS: u32 = 6;
 
 pub const CLS_GAMERULES: u32 = 0;
@@ -87,6 +87,7 @@ pub const CLS_HERO_RUBICK: u32 = 35;
 pub const CLS_LARGO_FROGLING: u32 = 36;
 pub const CLS_CREEP_GENERIC: u32 = 37;
 pub const CLS_HERO_CHEN: u32 = 38;
+pub const CLS_HERO_DOOM: u32 = 39;
 
 pub const S2_ATTACK_IMMUNE: u64 = 1 << 2;
 pub const S2_INVULNERABLE: u64 = 1 << 8;
@@ -764,6 +765,7 @@ fn build_schema() -> (Vec<u8>, Vec<u8>) {
         (CLS_LARGO_FROGLING, "CDOTA_BaseNPC_Largo_Frogling"),
         (CLS_CREEP_GENERIC, "CDOTA_BaseNPC_Creep"),
         (CLS_HERO_CHEN, "CDOTA_Unit_Hero_Chen"),
+        (CLS_HERO_DOOM, "CDOTA_Unit_Hero_DoomBringer"),
     ];
 
     for &(cid, cname) in classes {
@@ -1289,6 +1291,7 @@ impl SyntheticMatch {
             CLS_HERO_LIFESTEALER => 54,
             CLS_HERO_RUBICK => 86,
             CLS_HERO_CHEN => 66,
+            CLS_HERO_DOOM => 69,
             CLS_HERO_NYX => 88,
             CLS_HERO_SHREDDER => 98,
             CLS_HERO_EARTH_SPIRIT => 107,

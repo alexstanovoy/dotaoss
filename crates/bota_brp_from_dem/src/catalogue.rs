@@ -8,6 +8,8 @@ use rustc_hash::FxHashMap;
 use crate::valve_heroes::hero_key_from_valve_id;
 use crate::valve_items::item_key_from_valve_id;
 
+pub(crate) const DOOM_SHARD_GOLEM: &str = "npc_dota_neutral_mud_golem_split_doom";
+
 /// Cached read-only lookup index built once from `bota_core` static tables.
 pub(crate) struct CatalogueIndex {
     pub heroes_by_key: FxHashMap<&'static str, HeroId>,
@@ -87,6 +89,7 @@ impl CatalogueIndex {
         for neutral in &bota_core::NEUTRALS {
             neutrals_by_key.insert(neutral.unit, neutral.kind.id());
         }
+        neutrals_by_key.insert(DOOM_SHARD_GOLEM, bota_core::NeutralKind::MudGolemSplit.id());
 
         Self {
             heroes_by_key,

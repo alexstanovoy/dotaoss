@@ -232,6 +232,37 @@ fn chens_default_zealot_is_a_melee_creep_with_its_radiant_model() {
 }
 
 #[test]
+fn dooms_shard_golem_keeps_its_neutral_kind_and_doom_model() {
+    let mut demo = SyntheticMatch::new(CLS_HERO_DOOM, CLS_HERO_LINA);
+    let mut shard = NpcSpec::new(30, CLS_CREEP_NEUTRAL, TEAM_RADIANT, (125.0, 0.0));
+    shard.unit_name_idx = Some(demo.add_unit_name("npc_dota_neutral_mud_golem_split_doom"));
+    shard.owner_handle = Handle::new(10, 1).raw();
+    shard.hp = 250;
+    shard.max_hp = 250;
+    demo.npcs.push(shard);
+    let replay = convert_and_validate(demo.build());
+
+    let view = &replay.snapshots[0];
+    let doom = view
+        .players
+        .iter()
+        .find(|player| player.hero == HeroId::DOOM_BRINGER)
+        .unwrap();
+    let shard = view.units.iter().find(|unit| unit.id.idx == 30).unwrap();
+    assert_eq!(shard.owner, Some(doom.slot));
+    assert_eq!(shard.kind, UnitKind::CreepNeutral);
+    assert_eq!(
+        shard.neutral_creep,
+        Some(bota_core::NeutralKind::MudGolemSplit.id())
+    );
+    assert_eq!(shard.hero, None);
+    assert_eq!(
+        shard.template,
+        UnitTemplateId::of_key("npc_dota_hero_doom_bringer")
+    );
+}
+
+#[test]
 fn clinkz_skeleton_army_classifies_as_ward_combat_and_techies_mines_have_templates() {
     let mut m = SyntheticMatch::new(CLS_HERO_PUDGE, CLS_HERO_SVEN);
     m.rad_hero.pos = (0.0, 0.0);
