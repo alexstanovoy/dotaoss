@@ -63,6 +63,7 @@ use crate::{ConvertError, ConvertOptions};
 mod combat_state;
 mod projection;
 mod source_events;
+mod tether_visibility;
 use combat_state::{
     AggroTracker, LifecycleAndJumpTracker, MeatHookTetherTracker, MeleeAttackTracker, RecapTracker,
     RecentCastPointTracker, clamp_event_batch,
@@ -2166,24 +2167,8 @@ impl Converter {
             Message::TrackingProjectile(tp) => {
                 self.source_events.attack(tp);
                 if let Some(ents) = entities.as_deref() {
-                    let now = self.last_now_secs.unwrap_or(0.0);
-                    let layouts = &self.layouts;
-                    let unit_pos_team = |idx: u32| -> Option<((f64, f64), Team)> {
-                        let ent = ents.get(idx)?;
-                        if let Some(layout) = layouts.get(&ent.class_id()) {
-                            let pos = layout.pos.read_source2(ent)?;
-                            let team = read_i32(ent, layout.team.as_ref())
-                                .and_then(team_from_dota)
-                                .unwrap_or(Team::Neutral);
-                            return Some((pos, team));
-                        }
-                        let pos = PosPaths::resolve(ents, ent.class_id()).read_source2(ent)?;
-                        let team_p = ents.path(ent.class_id(), "m_iTeamNum").ok();
-                        let team = read_i32(ent, team_p.as_ref())
-                            .and_then(team_from_dota)
-                            .unwrap_or(Team::Neutral);
-                        Some((pos, team))
-                    };
+                    let unit_pos_team =
+                        |handle| projectile_body_position(ents, &self.layouts, handle);
                     let resolve_inf = |raw_handle: u32| -> Option<Inflictor> {
                         let h = Handle::from_raw(raw_handle);
                         if !h.is_valid() {
@@ -2207,7 +2192,7 @@ impl Converter {
                     );
                     self.projectiles.on_tracking(
                         tp,
-                        now,
+                        ents.server_tick(),
                         &unit_pos_team,
                         &resolve_inf,
                         &recent_cast,
@@ -2221,36 +2206,35 @@ impl Converter {
                 entindex,
                 attacks_only,
             } => {
-                self.projectiles.on_dodge(*entindex, *attacks_only);
+                if let Some(entity) = u32::try_from(*entindex)
+                    .ok()
+                    .and_then(|idx| entities.as_deref()?.get(idx))
+                    .filter(|entity| entity.is_active())
+                {
+                    self.projectiles.on_dodge(entity.handle(), *attacks_only);
+                }
             }
             Message::LinearProjectile(lp) => {
                 if let Some(ents) = entities.as_deref() {
-                    let now = self.last_now_secs.unwrap_or(0.0);
-                    let layouts = &self.layouts;
-                    let unit_pos_team = |idx: u32| -> Option<((f64, f64), Team)> {
-                        let ent = ents.get(idx)?;
-                        if let Some(layout) = layouts.get(&ent.class_id()) {
-                            let pos = layout.pos.read_source2(ent)?;
-                            let team = read_i32(ent, layout.team.as_ref())
-                                .and_then(team_from_dota)
-                                .unwrap_or(Team::Neutral);
-                            return Some((pos, team));
-                        }
-                        let pos = PosPaths::resolve(ents, ent.class_id()).read_source2(ent)?;
-                        let team_p = ents.path(ent.class_id(), "m_iTeamNum").ok();
-                        let team = read_i32(ent, team_p.as_ref())
-                            .and_then(team_from_dota)
-                            .unwrap_or(Team::Neutral);
-                        Some((pos, team))
-                    };
+                    let unit_pos_team =
+                        |handle| projectile_body_position(ents, &self.layouts, handle);
                     let recent_cast = projectile_launch_hint(
                         &self.orders,
                         ents,
                         &self.slot_serial,
                         &self.slot_generation,
                     );
-                    self.projectiles
-                        .on_linear(lp, now, &unit_pos_team, &recent_cast);
+                    self.projectiles.on_linear(
+                        lp,
+                        ents.server_tick(),
+                        &|idx| {
+                            ents.get(idx)
+                                .filter(|entity| entity.is_active())
+                                .map(Entity::handle)
+                        },
+                        &unit_pos_team,
+                        &recent_cast,
+                    );
                 }
             }
             _ => {}
@@ -5466,8 +5450,11 @@ impl Converter {
             let push_inflictor = mod_flags.forced_push_ability.and_then(resolve_inflictor);
             let forced =
                 derive_forced_view(status_bits, now_secs, &effects, mod_flags, push_inflictor);
+            let attack_gain = bota_core::attack_gain_uncapped(Fixed {
+                raw: (attack_speed << Fixed::FRAC_BITS) | i32::from(attack_speed_fraction),
+            });
             let action_phase = self.action_phases.derive(
-                idx,
+                eid,
                 bota_tick,
                 now_secs,
                 cast,
@@ -5478,6 +5465,7 @@ impl Converter {
                 last_attack_time,
                 attack_point,
                 attack_time,
+                attack_gain,
             );
             let hasted =
                 mod_flags.haste_rune || move_speed >= Fixed::from_int(rules::MAX_MOVE_SPEED);
@@ -5825,21 +5813,22 @@ impl Converter {
         pools.dedup_by_key(|p| p.id);
 
         // Projectiles with terrain/tree SightBlock visibility.
+        let scene = crate::projectiles::ProjectileScene {
+            units_by_src_idx: &units_by_src_idx,
+            units: &units,
+            loot_by_src_idx: &loot_by_src_idx,
+            is_active: &|handle| entities.by_handle(handle).is_some_and(Entity::is_active),
+        };
+        let projectile_seen = |pos| point_seen(pos, &self.sight_block);
         let projectiles = self.projectiles.step_and_project(
+            entities.server_tick(),
             now_secs,
             dt_secs,
-            &units_by_src_idx,
-            &units,
-            &loot_by_src_idx,
-            &|pos| point_seen(pos, &self.sight_block),
+            &scene,
+            &projectile_seen,
         );
-        let tethers = self.projectiles.drain_events_and_tethers(
-            &units_by_src_idx,
-            &units,
-            &loot_by_src_idx,
-            &|pos| point_seen(pos, &self.sight_block),
-            &mut events,
-        );
+        self.projectiles
+            .drain_events(&scene, &projectile_seen, &mut events);
         self.stats.projectiles_emitted += projectiles.len() as u64;
         self.stats.runes_emitted += runes.len() as u64;
         self.stats.loot_emitted += loot.len() as u64;
@@ -6196,7 +6185,7 @@ impl Converter {
             runes,
             pools,
             lairs,
-            tethers,
+            tethers: Vec::new(),
             cheats: None,
             predicted_power_rune,
             relocate_warnings,
@@ -7528,16 +7517,39 @@ fn advancing_record_tick(nominal: u32, previous: Option<u32>, forced: bool) -> O
     }
 }
 
+fn projectile_body_position(
+    entities: &Entities,
+    layouts: &FxHashMap<u32, UnitClassLayout>,
+    handle: Handle,
+) -> Option<((f64, f64), Team)> {
+    let entity = entities
+        .by_handle(handle)
+        .filter(|entity| entity.is_active())?;
+    let (pos, team) = if let Some(layout) = layouts.get(&entity.class_id()) {
+        (
+            layout.pos.read_source2(entity)?,
+            read_i32(entity, layout.team.as_ref()),
+        )
+    } else {
+        let pos = PosPaths::resolve(entities, entity.class_id()).read_source2(entity)?;
+        let team_path = entities.path(entity.class_id(), "m_iTeamNum").ok();
+        (pos, read_i32(entity, team_path.as_ref()))
+    };
+    Some((pos, team.and_then(team_from_dota).unwrap_or(Team::Neutral)))
+}
+
 fn projectile_launch_hint<'a>(
     orders: &'a OrderDecoder,
     entities: &'a Entities,
     serials: &'a [Option<u32>],
     generations: &'a [u32],
-) -> impl Fn(u32, bool, Option<u32>) -> Option<Inflictor> + 'a {
-    let identify = move |idx: u32| {
+) -> impl Fn(Handle, bool, Option<Handle>) -> Option<Inflictor> + 'a {
+    let identify = move |handle: Handle| {
+        let idx = handle.index();
         let generation = *generations.get(idx as usize)?;
-        (serials.get(idx as usize).copied().flatten()? == entities.get(idx)?.serial())
-            .then_some(EntityId { idx, generation })
+        (serials.get(idx as usize).copied().flatten()? == handle.serial()
+            && entities.by_handle(handle).is_some_and(Entity::is_active))
+        .then_some(EntityId { idx, generation })
     };
     move |source, linear, target| {
         let aim = if linear {

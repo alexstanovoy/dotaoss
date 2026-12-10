@@ -946,6 +946,7 @@ const MAX_HOOK_LIFETIME_TICKS: u32 = 120;
 struct ActiveMeatHook {
     id: EntityId,
     owner: EntityId,
+    projectile: Option<EntityId>,
     from: Vec2,
     aim: Vec2,
     head: Vec2,
@@ -955,9 +956,7 @@ struct ActiveMeatHook {
     start_tick: u32,
 }
 
-/// Tracks active Pudge Meat Hook trajectories from `AbilityCast` events and
-/// `modifier_pudge_meat_hook` catches, projecting per-viewer [`TetherView`] entries
-/// matching `bota_server::World::project_tether`.
+/// Tracks Meat Hook from its cast, network flight and catch as one continuous tether.
 #[derive(Default)]
 pub(super) struct MeatHookTetherTracker {
     next_seq: u32,
@@ -1019,6 +1018,7 @@ impl MeatHookTetherTracker {
         out_tethers: &mut Vec<TetherView>,
     ) {
         self.ingest_casts(tick, view, events);
+        self.ingest_projectiles(tick, view, events);
         self.ingest_catches(tick, view, meat_hook_caught);
         self.advance_hooks(tick, dt_ticks, view, meat_hook_caught);
         self.project_tethers(view, point_seen, out_tethers);
@@ -1039,14 +1039,20 @@ impl MeatHookTetherTracker {
             let Some(owner) = view.unit(caster) else {
                 continue;
             };
-            let range = owner
-                .abilities
-                .iter()
-                .find(|a| a.id == AbilityId::MEAT_HOOK)
-                .and_then(|a| a.range)
-                .filter(|&r| r > 0)
-                .map_or(rules::HOOK_RANGE, i32::from);
-            let aim = hook_aim_endpoint(owner.pos, point, facing.unwrap_or(owner.facing), range);
+            let aim = hook_aim_endpoint(
+                owner.pos,
+                point,
+                facing.unwrap_or(owner.facing),
+                hook_range(owner),
+            );
+            if let Some(hook) = self
+                .hooks
+                .iter_mut()
+                .find(|hook| hook.owner == caster && hook.projectile.is_some())
+            {
+                hook.aim = aim;
+                continue;
+            }
             self.hooks.retain(|h| h.owner != caster);
             if self.hooks.len() >= MAX_ACTIVE_HOOKS {
                 self.hooks.remove(0);
@@ -1055,9 +1061,49 @@ impl MeatHookTetherTracker {
             self.hooks.push(ActiveMeatHook {
                 id,
                 owner: caster,
+                projectile: None,
                 from: owner.pos,
                 aim,
                 head: owner.pos,
+                returning: false,
+                caught: None,
+                was_caught: false,
+                start_tick: tick,
+            });
+        }
+    }
+
+    fn ingest_projectiles(&mut self, tick: u32, view: &WorldView, events: &[EventKind]) {
+        for shot in &view.projectiles {
+            if shot.inflictor != Some(Inflictor::Ability(AbilityId::MEAT_HOOK)) || shot.homing {
+                continue;
+            }
+            let Some(owner) = shot.source.and_then(|id| view.unit(id)) else {
+                continue;
+            };
+            if let Some(hook) = self.hooks.iter_mut().find(|hook| hook.owner == owner.id) {
+                hook.projectile = Some(shot.id);
+                continue;
+            }
+            let from = events
+                .iter()
+                .find_map(|event| match *event {
+                    EventKind::ProjectileLaunched { missile, from, .. } if missile == shot.id => {
+                        Some(from)
+                    }
+                    _ => None,
+                })
+                .unwrap_or(owner.pos);
+            if self.hooks.len() >= MAX_ACTIVE_HOOKS {
+                self.hooks.remove(0);
+            }
+            self.hooks.push(ActiveMeatHook {
+                id: shot.id,
+                owner: owner.id,
+                projectile: Some(shot.id),
+                from,
+                aim: hook_aim_endpoint(from, None, shot.facing, hook_range(owner)),
+                head: shot.pos,
                 returning: false,
                 caught: None,
                 was_caught: false,
@@ -1089,6 +1135,7 @@ impl MeatHookTetherTracker {
             self.hooks.push(ActiveMeatHook {
                 id,
                 owner: owner_eid,
+                projectile: None,
                 from: owner.pos,
                 aim: victim.pos,
                 head: victim.pos,
@@ -1135,6 +1182,13 @@ impl MeatHookTetherTracker {
                 return false;
             }
             if !hook.returning {
+                if let Some(shot) = hook.projectile.and_then(|id| {
+                    let index = view.projectiles.binary_search_by_key(&id, |p| p.id).ok()?;
+                    view.projectiles.get(index)
+                }) {
+                    hook.head = shot.pos;
+                    return true;
+                }
                 hook.head = bota_core::move_towards(hook.head, hook.aim, step);
                 if hook.head == hook.aim {
                     hook.returning = true;
@@ -1168,9 +1222,6 @@ impl MeatHookTetherTracker {
                 let own = owner.team == viewer;
                 let sees_source = own || owner_seen.by(viewer);
                 let sees_head = own || head_seen.by(viewer);
-                if !sees_source && !sees_head {
-                    continue;
-                }
                 let caught_visible = hook.caught.filter(|&cid| {
                     view.unit(cid).is_some_and(|u| {
                         u.team == viewer || u.seen_by.is_some_and(|s| s.by(viewer))
@@ -1183,12 +1234,25 @@ impl MeatHookTetherTracker {
                     caught: caught_visible,
                     origin: (own || (sees_source && owner.pos == hook.from)).then_some(hook.from),
                 });
-                let spans = vec![TetherSpan {
-                    start: owner.pos,
-                    end: hook.head,
-                    reaches_source: sees_source,
-                    reaches_head: sees_head,
-                }];
+                let spans = if own {
+                    vec![TetherSpan {
+                        start: owner.pos,
+                        end: hook.head,
+                        reaches_source: true,
+                        reaches_head: true,
+                    }]
+                } else {
+                    super::tether_visibility::visible_spans(
+                        owner.pos,
+                        hook.head,
+                        sees_source,
+                        sees_head,
+                        |pos| point_seen(pos).by(viewer),
+                    )
+                };
+                if !sees_source && head.is_none() && spans.is_empty() {
+                    continue;
+                }
                 out_tethers.push(TetherView {
                     id: hook.id,
                     inflictor: Inflictor::Ability(AbilityId::MEAT_HOOK),
@@ -1202,4 +1266,14 @@ impl MeatHookTetherTracker {
         out_tethers.sort_unstable_by_key(|t| t.id);
         out_tethers.truncate(MAX_TETHERS);
     }
+}
+
+fn hook_range(owner: &UnitView) -> i32 {
+    owner
+        .abilities
+        .iter()
+        .find(|ability| ability.id == AbilityId::MEAT_HOOK)
+        .and_then(|ability| ability.range)
+        .filter(|&range| range > 0)
+        .map_or(rules::HOOK_RANGE, i32::from)
 }

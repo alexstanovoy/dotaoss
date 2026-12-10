@@ -4,22 +4,22 @@
 //! - strictly sorted by `EntityId` with no duplicates,
 //! - `source` present only when present in `view.units`,
 //! - `target` present only when present in `view.units` (or `view.loot` for attacks),
-//! - `model` matches `bota_core::projectile_model` for attacks when `source` is present, and `None`
-//!   for ability/item projectiles.
+//! - attack projectiles keep their launch model, and ability/item projectiles use their inflictor.
 
 use std::collections::BTreeMap;
 
 use bota_proto::limits::MAX_PROJECTILES;
 use bota_proto::{
-    AbilityId, EntityId, EventKind, Fixed, FlightEnd, Inflictor, ProjectileModel, ProjectileView,
-    SceneAudience, SeenBy, Team, TetherHead, TetherSpan, TetherView, UnitView, Vec2,
+    EntityId, EventKind, Fixed, FlightEnd, Inflictor, ProjectileModel, ProjectileView,
+    SceneAudience, SeenBy, Team, UnitView, Vec2,
 };
 use dotadem::Handle;
 use dotadem::message::dota::{
     CreateLinearProjectile, LinearProjectile, Projectile, ProjectileLoc, TrackingProjectile,
 };
 
-type LaunchHint<'a> = dyn Fn(u32, bool, Option<u32>) -> Option<Inflictor> + 'a;
+type LaunchHint<'a> = dyn Fn(Handle, bool, Option<Handle>) -> Option<Inflictor> + 'a;
+type BodyPosition<'a> = dyn Fn(Handle) -> Option<((f64, f64), Team)> + 'a;
 use rustc_hash::FxHashMap;
 
 use crate::fields::{dir_to_angle, source2_to_projectile_vec2, step_linear_pos, step_tracking_pos};
@@ -36,17 +36,162 @@ struct ActiveProjectile {
     y: f64,
     vx: f64,
     vy: f64,
+    ax: f64,
+    ay: f64,
     speed: f64,
     linear: bool,
     is_attack: bool,
     remaining_dist: f64,
-    expire_secs: f32,
+    launch_tick: Option<u32>,
+    expire_secs: Option<f32>,
     team: Team,
-    source_ent_idx: Option<u32>,
-    target_ent_idx: Option<u32>,
+    source_handle: Option<Handle>,
+    target_handle: Option<Handle>,
     target_pos: Option<(f64, f64)>,
     inflictor: Option<Inflictor>,
+    model: Option<ProjectileModel>,
     disjointable: bool,
+}
+
+pub(crate) struct ProjectileScene<'a> {
+    pub(crate) units_by_src_idx: &'a FxHashMap<u32, (EntityId, (f64, f64), usize)>,
+    pub(crate) units: &'a [UnitView],
+    pub(crate) loot_by_src_idx: &'a FxHashMap<u32, EntityId>,
+    pub(crate) is_active: &'a dyn Fn(Handle) -> bool,
+}
+
+impl ProjectileScene<'_> {
+    fn unit(&self, handle: Option<Handle>) -> Option<(&UnitView, (f64, f64))> {
+        let handle = handle.filter(|&handle| (self.is_active)(handle))?;
+        let &(_, position, index) = self.units_by_src_idx.get(&handle.index())?;
+        Some((&self.units[index], position))
+    }
+
+    fn loot(&self, handle: Option<Handle>) -> Option<EntityId> {
+        let handle = handle.filter(|&handle| (self.is_active)(handle))?;
+        self.loot_by_src_idx.get(&handle.index()).copied()
+    }
+}
+
+impl ActiveProjectile {
+    #[allow(
+        clippy::float_arithmetic,
+        reason = "integrating projectile motion in Source coordinates"
+    )]
+    fn advance(
+        &mut self,
+        server_tick: u32,
+        now_secs: f32,
+        mut dt_secs: f64,
+        scene: &ProjectileScene<'_>,
+    ) -> Option<FlightEnd> {
+        if let Some(launch_tick) = self.launch_tick.take() {
+            // A newly observed flight has only been moving since its own launch.
+            let age = f64::from(server_tick.saturating_sub(launch_tick))
+                / f64::from(bota_core::rules::TICKS_PER_SECOND);
+            dt_secs = dt_secs.min(age);
+            let ttl = if self.linear {
+                (self.remaining_dist / self.speed + 1.0).clamp(2.0, 30.0) as f32
+            } else {
+                5.0
+            };
+            if !self
+                .expire_secs
+                .is_some_and(|time| time.is_finite() && time > now_secs)
+            {
+                self.expire_secs = Some(now_secs + ttl);
+            }
+            if self.is_attack
+                && let Some((source, _)) = scene.unit(self.source_handle)
+            {
+                self.model = attack_model(source).filter(|model| {
+                    self.team != Team::Neutral || matches!(model, ProjectileModel::Neutral(_))
+                });
+            }
+        }
+        if self.expire_secs.is_some_and(|time| now_secs > time) {
+            return Some(FlightEnd::Expired);
+        }
+        if self.linear {
+            return self.advance_linear(dt_secs);
+        }
+        if let Some((_, position)) = scene.unit(self.target_handle) {
+            self.target_pos = Some(position);
+        } else if self
+            .target_handle
+            .is_some_and(|handle| !(scene.is_active)(handle))
+        {
+            return Some(FlightEnd::Expired);
+        }
+        let Some((tx, ty)) = self.target_pos else {
+            return Some(FlightEnd::Expired);
+        };
+        let (nx, ny, arrived) = step_tracking_pos(self.x, self.y, tx, ty, self.speed, dt_secs);
+        self.x = nx;
+        self.y = ny;
+        arrived.then_some(FlightEnd::Impact)
+    }
+
+    #[allow(
+        clippy::float_arithmetic,
+        reason = "integrating projectile motion in Source coordinates"
+    )]
+    fn advance_linear(&mut self, dt_secs: f64) -> Option<FlightEnd> {
+        let dvx = self.ax * dt_secs;
+        let dvy = self.ay * dt_secs;
+        let (nx, ny, moved) = step_linear_pos(
+            self.x,
+            self.y,
+            self.vx + dvx * 0.5,
+            self.vy + dvy * 0.5,
+            dt_secs,
+        );
+        if moved >= self.remaining_dist {
+            let portion = self.remaining_dist / moved;
+            self.x += (nx - self.x) * portion;
+            self.y += (ny - self.y) * portion;
+            return Some(FlightEnd::Expired);
+        }
+        self.x = nx;
+        self.y = ny;
+        self.vx += dvx;
+        self.vy += dvy;
+        self.remaining_dist -= moved;
+        None
+    }
+
+    #[allow(clippy::float_arithmetic, reason = "projectile heading delta")]
+    fn facing(&self) -> bota_proto::Angle {
+        if self.linear {
+            dir_to_angle(self.vx, self.vy)
+        } else if let Some((tx, ty)) = self.target_pos {
+            dir_to_angle(tx - self.x, ty - self.y)
+        } else {
+            bota_proto::Angle::default()
+        }
+    }
+
+    fn seen_by(&self, sight: SeenBy) -> SeenBy {
+        SeenBy {
+            radiant: self.team == Team::Radiant || sight.radiant,
+            dire: self.team == Team::Dire || sight.dire,
+        }
+    }
+}
+
+fn attack_model(unit: &UnitView) -> Option<ProjectileModel> {
+    bota_core::projectile_model(unit.kind, unit.hero, unit.neutral_creep)
+}
+
+fn projectile_handle(raw: Option<u32>) -> Option<Handle> {
+    raw.map(Handle::from_raw).filter(|handle| handle.is_valid())
+}
+
+fn tracking_launch_tick(stamp: Option<i32>, server_tick: u32) -> u32 {
+    stamp
+        .and_then(|tick| u32::try_from(tick).ok())
+        .filter(|&tick| tick > 0 && tick <= server_tick)
+        .unwrap_or(server_tick)
 }
 
 /// Tracks active tracking and linear projectiles across ticks.
@@ -88,8 +233,8 @@ impl ProjectileTracker {
     pub(crate) fn on_tracking(
         &mut self,
         msg: &TrackingProjectile<'_>,
-        now_secs: f32,
-        unit_pos_team: &dyn Fn(u32) -> Option<((f64, f64), Team)>,
+        server_tick: u32,
+        unit_pos_team: &BodyPosition<'_>,
         resolve_inflictor: &dyn Fn(u32) -> Option<Inflictor>,
         recent_cast_of_source: &LaunchHint<'_>,
     ) {
@@ -100,14 +245,14 @@ impl ProjectileTracker {
             TrackingProjectile::Entity(p) => {
                 self.insert_tracking_entity(
                     p,
-                    now_secs,
+                    server_tick,
                     unit_pos_team,
                     resolve_inflictor,
                     recent_cast_of_source,
                 );
             }
             TrackingProjectile::Location(p) => {
-                self.insert_tracking_loc(p, now_secs, unit_pos_team, recent_cast_of_source);
+                self.insert_tracking_loc(p, server_tick, unit_pos_team, recent_cast_of_source);
             }
         }
     }
@@ -115,20 +260,14 @@ impl ProjectileTracker {
     fn insert_tracking_entity(
         &mut self,
         p: &Projectile<'_>,
-        now_secs: f32,
-        unit_pos_team: &dyn Fn(u32) -> Option<((f64, f64), Team)>,
+        server_tick: u32,
+        unit_pos_team: &BodyPosition<'_>,
         resolve_inflictor: &dyn Fn(u32) -> Option<Inflictor>,
         recent_cast_of_source: &LaunchHint<'_>,
     ) {
-        let source_idx = p.source.and_then(|raw| {
-            let h = Handle::from_raw(raw);
-            h.is_valid().then_some(h.index())
-        });
-        let target_idx = p.target.and_then(|raw| {
-            let h = Handle::from_raw(raw);
-            h.is_valid().then_some(h.index())
-        });
-        let Some(((sx, sy), team)) = source_idx.and_then(unit_pos_team) else {
+        let source_handle = projectile_handle(p.source);
+        let target_handle = projectile_handle(p.target);
+        let Some(((sx, sy), team)) = source_handle.and_then(unit_pos_team) else {
             return;
         };
         let target_pos = p
@@ -136,7 +275,7 @@ impl ProjectileTracker {
             .ok()
             .flatten()
             .and_then(|v| Some((f64::from(v.x?), f64::from(v.y?))))
-            .or_else(|| target_idx.and_then(unit_pos_team).map(|(pos, _)| pos));
+            .or_else(|| target_handle.and_then(unit_pos_team).map(|(pos, _)| pos));
         let speed = f64::from(p.move_speed.unwrap_or(900).clamp(1, 10_000));
         let is_attack = p.is_attack.unwrap_or(false);
         let inflictor = match (
@@ -148,30 +287,29 @@ impl ProjectileTracker {
             // abilities upgraded to active throws (e.g. Shard Liquid Courage) and proc launches.
             (false, Some(ability)) => resolve_inflictor(ability),
             (false, None) => {
-                source_idx.and_then(|source| recent_cast_of_source(source, false, target_idx))
+                source_handle.and_then(|source| recent_cast_of_source(source, false, target_handle))
             }
         };
-        #[allow(clippy::float_arithmetic, reason = "projectile fallback expiry time")]
-        let expire_secs = p
-            .expire_time
-            .filter(|&t| t.is_finite() && t > now_secs)
-            .unwrap_or(now_secs + 5.0);
         let proj = ActiveProjectile {
             id: self.alloc_id(),
             x: sx,
             y: sy,
             vx: 0.0,
             vy: 0.0,
+            ax: 0.0,
+            ay: 0.0,
             speed,
             linear: false,
             is_attack,
             remaining_dist: 0.0,
-            expire_secs,
+            launch_tick: Some(tracking_launch_tick(p.launch_tick, server_tick)),
+            expire_secs: p.expire_time,
             team,
-            source_ent_idx: source_idx,
-            target_ent_idx: target_idx,
+            source_handle,
+            target_handle,
             target_pos,
             inflictor,
+            model: None,
             disjointable: p.dodgeable.unwrap_or(false),
         };
         self.record_launched(&proj);
@@ -185,28 +323,22 @@ impl ProjectileTracker {
     fn insert_tracking_loc(
         &mut self,
         p: &ProjectileLoc<'_>,
-        now_secs: f32,
-        unit_pos_team: &dyn Fn(u32) -> Option<((f64, f64), Team)>,
+        server_tick: u32,
+        unit_pos_team: &BodyPosition<'_>,
         recent_cast_of_source: &LaunchHint<'_>,
     ) {
-        let source_idx = p.source.and_then(|raw| {
-            let h = Handle::from_raw(raw);
-            h.is_valid().then_some(h.index())
-        });
-        let target_idx = p.target.and_then(|raw| {
-            let h = Handle::from_raw(raw);
-            h.is_valid().then_some(h.index())
-        });
+        let source_handle = projectile_handle(p.source);
+        let target_handle = projectile_handle(p.target);
         let Some((sx, sy)) = p
             .source_loc()
             .ok()
             .flatten()
             .and_then(|v| Some((f64::from(v.x?), f64::from(v.y?))))
-            .or_else(|| source_idx.and_then(unit_pos_team).map(|(pos, _)| pos))
+            .or_else(|| source_handle.and_then(unit_pos_team).map(|(pos, _)| pos))
         else {
             return;
         };
-        let team = source_idx
+        let team = source_handle
             .and_then(unit_pos_team)
             .map_or(Team::Neutral, |(_, t)| t);
         let target_pos = p
@@ -214,35 +346,34 @@ impl ProjectileTracker {
             .ok()
             .flatten()
             .and_then(|v| Some((f64::from(v.x?), f64::from(v.y?))))
-            .or_else(|| target_idx.and_then(unit_pos_team).map(|(pos, _)| pos));
+            .or_else(|| target_handle.and_then(unit_pos_team).map(|(pos, _)| pos));
         let speed = f64::from(p.move_speed.unwrap_or(900).clamp(1, 10_000));
         let is_attack = p.is_attack.unwrap_or(false);
         let inflictor = if is_attack {
             None
         } else {
-            source_idx.and_then(|source| recent_cast_of_source(source, false, target_idx))
+            source_handle.and_then(|source| recent_cast_of_source(source, false, target_handle))
         };
-        #[allow(clippy::float_arithmetic, reason = "projectile fallback expiry time")]
-        let expire_secs = p
-            .expire_time
-            .filter(|&t| t.is_finite() && t > now_secs)
-            .unwrap_or(now_secs + 5.0);
         let proj = ActiveProjectile {
             id: self.alloc_id(),
             x: sx,
             y: sy,
             vx: 0.0,
             vy: 0.0,
+            ax: 0.0,
+            ay: 0.0,
             speed,
             linear: false,
             is_attack,
             remaining_dist: 0.0,
-            expire_secs,
+            launch_tick: Some(tracking_launch_tick(p.launch_tick, server_tick)),
+            expire_secs: p.expire_time,
             team,
-            source_ent_idx: source_idx,
-            target_ent_idx: target_idx,
+            source_handle,
+            target_handle,
             target_pos,
             inflictor,
+            model: None,
             disjointable: p.dodgeable.unwrap_or(false),
         };
         self.record_launched(&proj);
@@ -271,15 +402,11 @@ impl ProjectileTracker {
         }
     }
 
-    pub(crate) fn on_dodge(&mut self, entindex: i32, attacks_only: bool) {
-        if entindex < 0 {
-            return;
-        }
-        let idx = entindex as u32;
+    pub(crate) fn on_dodge(&mut self, target: Handle, attacks_only: bool) {
         let mut dodged = Vec::new();
         self.tracking_by_handle.retain(|_, p| {
             let drop_it =
-                p.disjointable && p.target_ent_idx == Some(idx) && (!attacks_only || p.is_attack);
+                p.disjointable && p.target_handle == Some(target) && (!attacks_only || p.is_attack);
             if drop_it {
                 dodged.push(p.clone());
             }
@@ -287,7 +414,7 @@ impl ProjectileTracker {
         });
         self.unhandled.retain(|p| {
             let drop_it =
-                p.disjointable && p.target_ent_idx == Some(idx) && (!attacks_only || p.is_attack);
+                p.disjointable && p.target_handle == Some(target) && (!attacks_only || p.is_attack);
             if drop_it {
                 dodged.push(p.clone());
             }
@@ -301,13 +428,24 @@ impl ProjectileTracker {
     pub(crate) fn on_linear(
         &mut self,
         msg: &LinearProjectile<'_>,
-        now_secs: f32,
-        unit_pos_team: &dyn Fn(u32) -> Option<((f64, f64), Team)>,
+        server_tick: u32,
+        entity_handle: &dyn Fn(u32) -> Option<Handle>,
+        unit_pos_team: &BodyPosition<'_>,
         recent_cast_of_source: &LaunchHint<'_>,
     ) {
         match msg {
             LinearProjectile::Create(c) => {
-                self.insert_linear(c, now_secs, unit_pos_team, recent_cast_of_source);
+                let source_handle = c
+                    .entindex
+                    .and_then(|e| u32::try_from(e).ok())
+                    .and_then(entity_handle);
+                self.insert_linear(
+                    c,
+                    server_tick,
+                    source_handle,
+                    unit_pos_team,
+                    recent_cast_of_source,
+                );
             }
             LinearProjectile::Destroy(d) => {
                 if let Some(h) = d.handle
@@ -328,8 +466,9 @@ impl ProjectileTracker {
     fn insert_linear(
         &mut self,
         c: &CreateLinearProjectile<'_>,
-        now_secs: f32,
-        unit_pos_team: &dyn Fn(u32) -> Option<((f64, f64), Team)>,
+        server_tick: u32,
+        source_handle: Option<Handle>,
+        unit_pos_team: &BodyPosition<'_>,
         recent_cast_of_source: &LaunchHint<'_>,
     ) {
         if self.active_len() >= MAX_ACTIVE_TRACKED {
@@ -341,31 +480,32 @@ impl ProjectileTracker {
         let (Some(ox), Some(oy)) = (origin.x, origin.y) else {
             return;
         };
-        let (vx, vy) = c
-            .velocity()
-            .ok()
-            .flatten()
-            .and_then(|v| Some((f64::from(v.x?), f64::from(v.y?))))
-            .unwrap_or((0.0, 0.0));
-        let source_idx = c.entindex.and_then(|e| u32::try_from(e).ok());
-        let team = source_idx
+        let vector = |v: dotadem::message::net::Vector2D<'_>| {
+            (
+                f64::from(v.x.unwrap_or_default()),
+                f64::from(v.y.unwrap_or_default()),
+            )
+        };
+        let (vx, vy) = c.velocity().ok().flatten().map_or((0.0, 0.0), vector);
+        let (ax, ay) = c.acceleration().ok().flatten().map_or((0.0, 0.0), vector);
+        if ![vx, vy, ax, ay].into_iter().all(f64::is_finite) {
+            return;
+        }
+        let team = source_handle
             .and_then(unit_pos_team)
             .map_or(Team::Neutral, |(_, t)| t);
-        let inflictor = source_idx.and_then(|source| recent_cast_of_source(source, true, None));
-        let dist = f64::from(c.distance.unwrap_or(1500.0).clamp(1.0, 25_000.0));
-        #[allow(
-            clippy::float_arithmetic,
-            reason = "linear projectile lifetime estimate from distance and velocity"
-        )]
-        let (speed, expire_secs) = {
-            let v_mag = (vx * vx + vy * vy).sqrt();
-            let eff_speed = if v_mag.is_finite() && v_mag > 1.0 {
-                v_mag
-            } else {
-                f64::from(c.max_speed.unwrap_or(1000.0)).max(100.0)
-            };
-            let ttl = (dist / eff_speed + 1.0).clamp(2.0, 30.0) as f32;
-            (eff_speed, now_secs + ttl)
+        let inflictor = source_handle.and_then(|source| recent_cast_of_source(source, true, None));
+        let distance = f64::from(
+            c.distance
+                .filter(|dist| dist.is_finite())
+                .unwrap_or(1500.0)
+                .clamp(1.0, 25_000.0),
+        );
+        let speed = vx.hypot(vy);
+        let speed = if speed > 1.0 {
+            speed
+        } else {
+            f64::from(c.max_speed.unwrap_or(1000.0)).max(100.0)
         };
         let proj = ActiveProjectile {
             id: self.alloc_id(),
@@ -373,16 +513,20 @@ impl ProjectileTracker {
             y: f64::from(oy),
             vx,
             vy,
+            ax,
+            ay,
             speed,
             linear: true,
             is_attack: false,
-            remaining_dist: dist,
-            expire_secs,
+            remaining_dist: distance,
+            launch_tick: Some(server_tick),
+            expire_secs: None,
             team,
-            source_ent_idx: source_idx,
-            target_ent_idx: None,
+            source_handle,
+            target_handle: None,
             target_pos: None,
             inflictor,
+            model: None,
             disjointable: false,
         };
         self.record_launched(&proj);
@@ -397,70 +541,24 @@ impl ProjectileTracker {
     /// `Vec<ProjectileView>`.
     pub(crate) fn step_and_project(
         &mut self,
+        server_tick: u32,
         now_secs: f32,
         dt_secs: f64,
-        units_by_src_idx: &FxHashMap<u32, (EntityId, (f64, f64), usize)>,
-        units: &[UnitView],
-        loot_by_src_idx: &FxHashMap<u32, EntityId>,
+        scene: &ProjectileScene<'_>,
         point_seen: &dyn Fn(Vec2) -> SeenBy,
     ) -> Vec<ProjectileView> {
-        let advance = |p: &mut ActiveProjectile| -> Option<FlightEnd> {
-            if now_secs > p.expire_secs {
-                return Some(FlightEnd::Expired);
-            }
-            if p.linear {
-                let (nx, ny, moved) = step_linear_pos(p.x, p.y, p.vx, p.vy, dt_secs);
-                p.x = nx;
-                p.y = ny;
-                #[allow(
-                    clippy::float_arithmetic,
-                    reason = "tracking linear projectile distance"
-                )]
-                {
-                    p.remaining_dist -= moved;
-                }
-                (p.remaining_dist <= 0.0).then_some(FlightEnd::Expired)
+        let mut ended_now = Vec::new();
+        let mut advance = |p: &mut ActiveProjectile| {
+            if let Some(reason) = p.advance(server_tick, now_secs, dt_secs, scene) {
+                ended_now.push((p.clone(), reason));
+                false
             } else {
-                if let Some(t_idx) = p.target_ent_idx
-                    && let Some(&(_, tpos, _)) = units_by_src_idx.get(&t_idx)
-                {
-                    p.target_pos = Some(tpos);
-                }
-                let Some((tx, ty)) = p.target_pos else {
-                    return Some(FlightEnd::Expired);
-                };
-                let (nx, ny, arrived) = step_tracking_pos(p.x, p.y, tx, ty, p.speed, dt_secs);
-                p.x = nx;
-                p.y = ny;
-                arrived.then_some(FlightEnd::Impact)
+                true
             }
         };
-
-        let mut ended_now = Vec::new();
-        self.tracking_by_handle.retain(|_, p| {
-            if let Some(reason) = advance(p) {
-                ended_now.push((p.clone(), reason));
-                false
-            } else {
-                true
-            }
-        });
-        self.linear_by_handle.retain(|_, p| {
-            if let Some(reason) = advance(p) {
-                ended_now.push((p.clone(), reason));
-                false
-            } else {
-                true
-            }
-        });
-        self.unhandled.retain_mut(|p| {
-            if let Some(reason) = advance(p) {
-                ended_now.push((p.clone(), reason));
-                false
-            } else {
-                true
-            }
-        });
+        self.tracking_by_handle.retain(|_, p| advance(p));
+        self.linear_by_handle.retain(|_, p| advance(p));
+        self.unhandled.retain_mut(advance);
         for (proj, reason) in ended_now {
             self.record_ended(proj, reason);
         }
@@ -472,70 +570,30 @@ impl ProjectileTracker {
             .chain(self.linear_by_handle.values())
             .chain(self.unhandled.iter())
         {
-            let source_unit = p
-                .source_ent_idx
-                .and_then(|idx| units_by_src_idx.get(&idx))
-                .map(|&(eid, _, u_idx)| (eid, &units[u_idx]));
-            let source = source_unit.map(|(eid, _)| eid);
-            let target = p.target_ent_idx.and_then(|idx| {
-                units_by_src_idx
-                    .get(&idx)
-                    .map(|&(eid, _, _)| eid)
-                    .or_else(|| {
-                        p.is_attack
-                            .then(|| loot_by_src_idx.get(&idx).copied())
-                            .flatten()
-                    })
-            });
-
-            // `model` is emitted strictly for basic attack projectiles (`p.is_attack && inflictor.is_none()`)
-            // and MUST satisfy `matches!(model, ProjectileModel::Neutral(_)) == (team == Team::Neutral)`
-            // and `bota_core::projectile_model(unit.kind, unit.hero, unit.neutral_creep) == Some(model)`.
-            // Linear spells and non-attack tracking projectiles always emit `model: None`.
-            let (team, model) = if !p.is_attack || p.inflictor.is_some() {
-                let team = source_unit.map_or(p.team, |(_, u)| u.team);
-                (team, None)
-            } else if let Some((_, u)) = source_unit {
-                let m = bota_core::projectile_model(u.kind, u.hero, u.neutral_creep).filter(|m| {
-                    matches!(m, ProjectileModel::Neutral(_)) == (u.team == Team::Neutral)
-                });
-                (u.team, m)
-            } else {
-                (p.team, None)
-            };
-
-            let facing = if p.linear {
-                dir_to_angle(p.vx, p.vy)
-            } else if let Some((tx, ty)) = p.target_pos {
-                #[allow(clippy::float_arithmetic, reason = "projectile heading delta")]
-                let (dx, dy) = (tx - p.x, ty - p.y);
-                dir_to_angle(dx, dy)
-            } else {
-                bota_proto::Angle { brads: 0 }
-            };
-
+            let source = scene
+                .unit(p.source_handle)
+                .filter(|(unit, _)| {
+                    p.model
+                        .is_none_or(|model| attack_model(unit) == Some(model))
+                })
+                .map(|(unit, _)| unit.id);
+            let target = scene
+                .unit(p.target_handle)
+                .map(|(unit, _)| unit.id)
+                .or_else(|| p.is_attack.then(|| scene.loot(p.target_handle)).flatten());
             let pos = source2_to_projectile_vec2(p.x, p.y);
-            let pos_seen = point_seen(pos);
-            // Match `bota_server::World::seen_by_sides`: a projectile is visible to its own side
-            // or to an opponent whose vision currently covers the projectile's position (never
-            // leaking fogged skillshots or tracking missiles purely because their target is an ally).
-            let seen_by = SeenBy {
-                radiant: team == Team::Radiant || pos_seen.radiant,
-                dire: team == Team::Dire || pos_seen.dire,
-            };
-
             out.push(ProjectileView {
                 id: p.id,
                 pos,
-                facing,
-                team,
+                facing: p.facing(),
+                team: p.team,
                 source,
                 target,
                 inflictor: p.inflictor,
-                seen_by: Some(seen_by),
-                model,
+                seen_by: Some(p.seen_by(point_seen(pos))),
+                model: p.model,
                 disjointable: p.disjointable,
-                homing: !p.linear && p.target_ent_idx.is_some(),
+                homing: p.target_handle.is_some(),
             });
         }
 
@@ -545,33 +603,28 @@ impl ProjectileTracker {
         out
     }
 
-    /// Drains pending `ProjectileLaunched` and `ProjectileEnded` lifecycle events with
-    /// visibility-scoped [`SceneAudience`], and builds active Meat Hook [`TetherView`] entries.
-    pub(crate) fn drain_events_and_tethers(
+    /// Drains pending flight lifecycle events with visibility-scoped audiences.
+    pub(crate) fn drain_events(
         &mut self,
-        units_by_src_idx: &FxHashMap<u32, (EntityId, (f64, f64), usize)>,
-        units: &[UnitView],
-        loot_by_src_idx: &FxHashMap<u32, EntityId>,
+        scene: &ProjectileScene<'_>,
         point_seen: &dyn Fn(Vec2) -> SeenBy,
         events: &mut Vec<EventKind>,
-    ) -> Vec<TetherView> {
-        let resolve_unit = |idx: Option<u32>| -> Option<(EntityId, SeenBy, Team)> {
-            let &(eid, _, u_idx) = units_by_src_idx.get(&idx?)?;
-            let u = &units[u_idx];
+    ) {
+        let resolve_unit = |handle| -> Option<(EntityId, SeenBy)> {
+            let (unit, _) = scene.unit(handle)?;
             Some((
-                eid,
-                u.seen_by.unwrap_or(SeenBy {
+                unit.id,
+                unit.seen_by.unwrap_or(SeenBy {
                     radiant: true,
                     dire: true,
                 }),
-                u.team,
             ))
         };
-        let resolve_target = |idx: Option<u32>, is_attack: bool| -> Option<(EntityId, SeenBy)> {
-            if let Some((eid, seen, _)) = resolve_unit(idx) {
-                return Some((eid, seen));
+        let resolve_target = |handle, is_attack| -> Option<(EntityId, SeenBy)> {
+            if let Some(unit) = resolve_unit(handle) {
+                return Some(unit);
             }
-            if is_attack && let Some(&lid) = idx.and_then(|i| loot_by_src_idx.get(&i)) {
+            if is_attack && let Some(lid) = scene.loot(handle) {
                 return Some((
                     lid,
                     SeenBy {
@@ -585,36 +638,21 @@ impl ProjectileTracker {
 
         for p in self.pending_launched.drain(..) {
             let from = source2_to_projectile_vec2(p.x, p.y);
-            let src = resolve_unit(p.source_ent_idx);
-            let tgt = resolve_target(p.target_ent_idx, p.is_attack);
-            let team = src.map_or(p.team, |(_, _, t)| t);
-            let pos_seen = point_seen(from);
-            let ev_seen = SeenBy {
-                radiant: team == Team::Radiant || pos_seen.radiant,
-                dire: team == Team::Dire || pos_seen.dire,
-            };
-            let facing = if p.linear {
-                dir_to_angle(p.vx, p.vy)
-            } else if let Some((tx, ty)) = p.target_pos {
-                #[allow(clippy::float_arithmetic, reason = "projectile heading delta")]
-                let (dx, dy) = (tx - p.x, ty - p.y);
-                dir_to_angle(dx, dy)
-            } else {
-                bota_proto::Angle { brads: 0 }
-            };
+            let src = resolve_unit(p.source_handle);
+            let tgt = resolve_target(p.target_handle, p.is_attack);
             let speed_int = p.speed.clamp(0.0, 20_000.0) as i32;
             events.push(EventKind::ProjectileLaunched {
                 missile: p.id,
-                team,
-                source: src.map(|(eid, _, _)| Box::new(eid)),
+                team: p.team,
+                source: src.map(|(eid, _)| Box::new(eid)),
                 target: tgt.map(|(eid, _)| Box::new(eid)),
                 inflictor: p.inflictor,
                 from,
-                facing,
+                facing: p.facing(),
                 speed: Fixed::from_int(speed_int),
                 audience: Some(SceneAudience {
-                    event: ev_seen,
-                    source: src.map_or(SeenBy::default(), |(_, s, _)| s),
+                    event: p.seen_by(point_seen(from)),
+                    source: src.map_or(SeenBy::default(), |(_, s)| s),
                     target: tgt.map_or(SeenBy::default(), |(_, s)| s),
                     point: SeenBy::default(),
                     level: SeenBy::default(),
@@ -624,22 +662,15 @@ impl ProjectileTracker {
 
         for EndedProjectile { proj: p, reason } in self.pending_ended.drain(..) {
             let at = source2_to_projectile_vec2(p.x, p.y);
-            let src = resolve_unit(p.source_ent_idx);
-            let tgt = resolve_target(p.target_ent_idx, p.is_attack);
-            let team = src.map_or(p.team, |(_, _, t)| t);
-            let pos_seen = point_seen(at);
-            let ev_seen = SeenBy {
-                radiant: team == Team::Radiant || pos_seen.radiant,
-                dire: team == Team::Dire || pos_seen.dire,
-            };
+            let tgt = resolve_target(p.target_handle, p.is_attack);
             events.push(EventKind::ProjectileEnded {
                 missile: p.id,
-                team,
+                team: p.team,
                 at,
                 target: tgt.map(|(eid, _)| eid),
                 reason,
                 audience: Some(SceneAudience {
-                    event: ev_seen,
+                    event: p.seen_by(point_seen(at)),
                     source: SeenBy::default(),
                     target: tgt.map_or(SeenBy::default(), |(_, s)| s),
                     point: SeenBy::default(),
@@ -647,58 +678,6 @@ impl ProjectileTracker {
                 }),
             });
         }
-
-        // Build Meat Hook tethers for each active linear Meat Hook projectile.
-        let mut tethers = Vec::new();
-        for p in self.linear_by_handle.values().chain(self.unhandled.iter()) {
-            if !p.linear || p.inflictor != Some(Inflictor::Ability(AbilityId::MEAT_HOOK)) {
-                continue;
-            }
-            let Some(&(owner_eid, _, owner_u_idx)) =
-                p.source_ent_idx.and_then(|i| units_by_src_idx.get(&i))
-            else {
-                continue;
-            };
-            let owner = &units[owner_u_idx];
-            let head_pos = source2_to_projectile_vec2(p.x, p.y);
-            let cast_direction = dir_to_angle(p.vx, p.vy);
-            let speed = Fixed::from_int(p.speed.clamp(0.0, 20_000.0) as i32);
-            let head_seen = point_seen(head_pos);
-            let owner_seen = owner.seen_by.unwrap_or(SeenBy {
-                radiant: true,
-                dire: true,
-            });
-            for viewer in [Team::Radiant, Team::Dire] {
-                let own = owner.team == viewer;
-                let sees_source = own || owner_seen.by(viewer);
-                let sees_head = own || head_seen.by(viewer);
-                if !sees_source && !sees_head {
-                    continue;
-                }
-                let head = sees_head.then_some(TetherHead {
-                    cast_direction,
-                    speed,
-                    returning: false,
-                    caught: None,
-                    origin: own.then_some(owner.pos),
-                });
-                let spans = vec![TetherSpan {
-                    start: owner.pos,
-                    end: head_pos,
-                    reaches_source: sees_source,
-                    reaches_head: sees_head,
-                }];
-                tethers.push(TetherView {
-                    id: p.id,
-                    inflictor: Inflictor::Ability(AbilityId::MEAT_HOOK),
-                    viewer,
-                    source: sees_source.then_some(owner_eid),
-                    head,
-                    spans,
-                });
-            }
-        }
-        tethers
     }
 }
 
@@ -780,7 +759,7 @@ mod tests {
     }
 
     #[test]
-    fn dominated_neutral_attack_omits_neutral_projectile_model() {
+    fn dominated_neutral_attack_keeps_neutral_projectile_model() {
         let mut tracker = ProjectileTracker::new();
         // Seed an attack projectile from a dominated neutral creep (team = Radiant, neutral = Some).
         tracker.tracking_by_handle.insert(
@@ -794,16 +773,20 @@ mod tests {
                 y: 0.0,
                 vx: 0.0,
                 vy: 0.0,
+                ax: 0.0,
+                ay: 0.0,
                 speed: 900.0,
                 linear: false,
                 is_attack: true,
                 remaining_dist: 0.0,
-                expire_secs: 100.0,
+                launch_tick: Some(300),
+                expire_secs: Some(100.0),
                 team: Team::Radiant,
-                source_ent_idx: Some(77),
-                target_ent_idx: None,
+                source_handle: Some(Handle::new(77, 1)),
+                target_handle: None,
                 target_pos: Some((500.0, 0.0)),
                 inflictor: None,
+                model: None,
                 disjointable: true,
             },
         );
@@ -814,15 +797,18 @@ mod tests {
         let units = vec![dummy_neutral_unit(eid, Team::Radiant)];
         let mut by_src = FxHashMap::default();
         by_src.insert(77u32, (eid, (0.0, 0.0), 0usize));
-        let loot = FxHashMap::default();
-        let views = tracker.step_and_project(10.0, 1.0 / 30.0, &by_src, &units, &loot, &|_| {
-            SeenBy::default()
-        });
+        let scene = ProjectileScene {
+            units_by_src_idx: &by_src,
+            units: &units,
+            loot_by_src_idx: &FxHashMap::default(),
+            is_active: &|_| true,
+        };
+        let views = tracker.step_and_project(300, 10.0, 1.0 / 30.0, &scene, &|_| SeenBy::default());
         assert_eq!(views.len(), 1);
         assert_eq!(views[0].team, Team::Radiant);
         assert_eq!(
-            views[0].model, None,
-            "dominated neutral on Radiant must never emit ProjectileModel::Neutral"
+            views[0].model,
+            units[0].neutral_creep.map(ProjectileModel::Neutral)
         );
     }
 
@@ -840,27 +826,35 @@ mod tests {
                 y: 0.0,
                 vx: 300.0,
                 vy: 0.0,
+                ax: 0.0,
+                ay: 0.0,
                 speed: 300.0,
                 linear: true,
                 is_attack: false,
                 remaining_dist: 1000.0,
-                expire_secs: 100.0,
+                launch_tick: Some(300),
+                expire_secs: Some(100.0),
                 team: Team::Dire,
-                source_ent_idx: None,
-                target_ent_idx: None,
+                source_handle: None,
+                target_handle: None,
                 target_pos: None,
                 inflictor: None,
+                model: None,
                 disjointable: false,
             },
         );
         let units = Vec::new();
         let by_src = FxHashMap::default();
-        let loot = FxHashMap::default();
-        let hidden =
-            tracker.step_and_project(10.0, 1.0 / 30.0, &by_src, &units, &loot, &|_| SeenBy {
-                radiant: false,
-                dire: false,
-            });
+        let scene = ProjectileScene {
+            units_by_src_idx: &by_src,
+            units: &units,
+            loot_by_src_idx: &FxHashMap::default(),
+            is_active: &|_| true,
+        };
+        let hidden = tracker.step_and_project(300, 10.0, 1.0 / 30.0, &scene, &|_| SeenBy {
+            radiant: false,
+            dire: false,
+        });
         assert_eq!(hidden.len(), 1);
         assert_eq!(
             hidden[0].seen_by,
@@ -915,16 +909,20 @@ mod tests {
                 y: 0.0,
                 vx: 0.0,
                 vy: 0.0,
+                ax: 0.0,
+                ay: 0.0,
                 speed: 900.0,
                 linear: false,
                 is_attack: false,
                 remaining_dist: 0.0,
-                expire_secs: 100.0,
+                launch_tick: Some(300),
+                expire_secs: Some(100.0),
                 team: Team::Dire,
-                source_ent_idx: Some(10),
-                target_ent_idx: Some(11),
+                source_handle: Some(Handle::new(10, 1)),
+                target_handle: Some(Handle::new(11, 1)),
                 target_pos: Some((1500.0, 0.0)),
                 inflictor: None,
+                model: None,
                 disjointable: true,
             },
         );
@@ -939,16 +937,20 @@ mod tests {
                 y: 0.0,
                 vx: 850.0,
                 vy: 0.0,
+                ax: 0.0,
+                ay: 0.0,
                 speed: 850.0,
                 linear: true,
                 is_attack: false,
                 remaining_dist: 3000.0,
-                expire_secs: 100.0,
+                launch_tick: Some(300),
+                expire_secs: Some(100.0),
                 team: Team::Dire,
-                source_ent_idx: Some(10),
-                target_ent_idx: None,
+                source_handle: Some(Handle::new(10, 1)),
+                target_handle: None,
                 target_pos: None,
                 inflictor: None,
+                model: None,
                 disjointable: false,
             },
         );
@@ -956,7 +958,8 @@ mod tests {
         let destroy_lin = dotadem::message::dota::DestroyLinearProjectile { handle: Some(5) };
         tracker.on_linear(
             &LinearProjectile::Destroy(destroy_lin),
-            10.0,
+            300,
+            &|_| None,
             &|_| None,
             &|_, _, _| None,
         );
@@ -967,13 +970,17 @@ mod tests {
         let mut by_src = FxHashMap::default();
         by_src.insert(10u32, (units[0].id, (0.0, 0.0), 0usize));
         by_src.insert(11u32, (units[1].id, (1500.0, 0.0), 1usize));
-        let loot = FxHashMap::default();
+        let scene = ProjectileScene {
+            units_by_src_idx: &by_src,
+            units: &units,
+            loot_by_src_idx: &FxHashMap::default(),
+            is_active: &|_| true,
+        };
 
-        let views =
-            tracker.step_and_project(10.0, 1.0 / 30.0, &by_src, &units, &loot, &|_| SeenBy {
-                radiant: false,
-                dire: true,
-            });
+        let views = tracker.step_and_project(300, 10.0, 1.0 / 30.0, &scene, &|_| SeenBy {
+            radiant: false,
+            dire: true,
+        });
         assert_eq!(views.len(), 1);
         assert_eq!(
             views[0].model, None,
@@ -1012,8 +1019,8 @@ mod tests {
         let msg = TrackingProjectile::Entity(p);
         tracker.on_tracking(
             &msg,
-            10.0,
-            &|idx| match idx {
+            300,
+            &|handle| match handle.index() {
                 10 => Some(((0.0, 0.0), Team::Radiant)),
                 11 => Some(((500.0, 0.0), Team::Radiant)),
                 _ => None,

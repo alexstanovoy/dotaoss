@@ -364,7 +364,7 @@ struct UnitPhaseMemory {
 /// Tracks per-entity attack windup & cast backswing onset ticks for `UnitView::action_phase`.
 #[derive(Default)]
 pub(super) struct ActionPhaseTracker {
-    by_entity: FxHashMap<u32, UnitPhaseMemory>,
+    by_entity: FxHashMap<EntityId, UnitPhaseMemory>,
 }
 
 impl ActionPhaseTracker {
@@ -375,7 +375,7 @@ impl ActionPhaseTracker {
     )]
     pub(super) fn derive(
         &mut self,
-        ent_idx: u32,
+        entity: EntityId,
         bota_tick: u32,
         now_secs: f32,
         cast: Option<CastView>,
@@ -386,14 +386,15 @@ impl ActionPhaseTracker {
         last_attack_time: Option<f32>,
         attack_point_ms: u32,
         attack_time_ms: u32,
+        attack_gain: u32,
     ) -> Option<ActionPhaseView> {
-        let mem = self.by_entity.entry(ent_idx).or_default();
+        let mem = self.by_entity.entry(entity).or_default();
         if let Some(ch) = channel {
             mem.windup_start_tick = None;
             mem.cast_backswing_start_tick = None;
             return Some(ActionPhaseView {
                 phase: UnitActionPhase::Channel,
-                elapsed: ch.elapsed,
+                elapsed: ch.elapsed.saturating_mul(bota_core::BEATS_PER_TICK),
             });
         }
         if let Some(elapsed) = item_channel_elapsed {
@@ -401,7 +402,7 @@ impl ActionPhaseTracker {
             mem.cast_backswing_start_tick = None;
             return Some(ActionPhaseView {
                 phase: UnitActionPhase::Channel,
-                elapsed,
+                elapsed: elapsed.saturating_mul(bota_core::BEATS_PER_TICK),
             });
         }
         if cast.is_some() {
@@ -409,7 +410,9 @@ impl ActionPhaseTracker {
             mem.cast_backswing_start_tick = None;
             return Some(ActionPhaseView {
                 phase: UnitActionPhase::CastPoint,
-                elapsed: cast_elapsed.unwrap_or(1),
+                elapsed: cast_elapsed
+                    .unwrap_or(1)
+                    .saturating_mul(bota_core::BEATS_PER_TICK),
             });
         }
         let act = network_activity.unwrap_or(0);
@@ -426,7 +429,7 @@ impl ActionPhaseTracker {
                 mem.windup_start_tick = None;
                 return Some(ActionPhaseView {
                     phase: UnitActionPhase::AttackBackswing,
-                    elapsed: secs_to_ticks(now_secs - lat),
+                    elapsed: secs_to_ticks(now_secs - lat).saturating_mul(attack_gain),
                 });
             }
             let start = *mem.windup_start_tick.get_or_insert(bota_tick);
@@ -436,7 +439,7 @@ impl ActionPhaseTracker {
             let elapsed = bota_tick.saturating_sub(start).min(max_windup);
             return Some(ActionPhaseView {
                 phase: UnitActionPhase::AttackWindup,
-                elapsed,
+                elapsed: elapsed.saturating_mul(attack_gain),
             });
         }
         mem.windup_start_tick = None;
@@ -444,7 +447,10 @@ impl ActionPhaseTracker {
             let start = *mem.cast_backswing_start_tick.get_or_insert(bota_tick);
             return Some(ActionPhaseView {
                 phase: UnitActionPhase::CastBackswing,
-                elapsed: bota_tick.saturating_sub(start).min(60),
+                elapsed: bota_tick
+                    .saturating_sub(start)
+                    .min(60)
+                    .saturating_mul(bota_core::BEATS_PER_TICK),
             });
         }
         mem.cast_backswing_start_tick = None;
@@ -455,7 +461,10 @@ impl ActionPhaseTracker {
         &mut self,
         live: &rustc_hash::FxHashMap<u32, (EntityId, (f64, f64), usize)>,
     ) {
-        self.by_entity.retain(|idx, _| live.contains_key(idx));
+        self.by_entity.retain(|id, _| {
+            live.get(&id.idx)
+                .is_some_and(|(current, _, _)| current == id)
+        });
     }
 }
 

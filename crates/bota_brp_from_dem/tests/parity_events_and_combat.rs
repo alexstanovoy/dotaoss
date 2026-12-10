@@ -157,10 +157,10 @@ fn tracking_and_linear_projectiles_emit_launched_and_ended_events() {
     let create_lin = pb_msg(&[
         pb_bytes(1, &lin_origin),
         pb_bytes(2, &lin_vel),
-        pb_i32(4, 10),    // entindex
-        pb_i32(5, 801),   // handle
-        pb_f32(8, 900.0), // distance
-        pb_f32(12, 1200.0),
+        pb_i32(4, 10),     // entindex
+        pb_i32(6, 801),    // handle
+        pb_f32(8, 1200.0), // max speed
+        pb_f32(11, 900.0), // distance
     ]);
     let destroy_lin = pb_msg(&[pb_i32(1, 801)]);
 
@@ -174,44 +174,35 @@ fn tracking_and_linear_projectiles_emit_launched_and_ended_events() {
     });
 
     let replay = convert_and_validate(m.build());
-    let launched = replay
+    let launched: Vec<_> = replay
         .events
         .iter()
         .flat_map(|(_, evs)| evs.iter())
-        .filter(|ev| {
-            matches!(
-                ev,
-                EventKind::ProjectileLaunched {
-                    audience: Some(_),
-                    ..
-                }
-            )
+        .filter_map(|event| match *event {
+            EventKind::ProjectileLaunched {
+                missile,
+                audience: Some(_),
+                ..
+            } => Some(missile),
+            _ => None,
         })
-        .count();
-    let ended = replay
+        .collect();
+    assert_eq!(launched.len(), 2);
+    let ended: Vec<_> = replay
         .events
         .iter()
         .flat_map(|(_, evs)| evs.iter())
-        .filter(|ev| {
-            matches!(
-                ev,
-                EventKind::ProjectileEnded {
-                    reason: FlightEnd::Impact | FlightEnd::Expired,
-                    audience: Some(_),
-                    ..
-                }
-            )
+        .filter_map(|event| match *event {
+            EventKind::ProjectileEnded {
+                missile,
+                reason: FlightEnd::Impact,
+                audience: Some(_),
+                ..
+            } => Some(missile),
+            _ => None,
         })
-        .count();
-
-    assert!(
-        launched >= 2,
-        "tracking and linear projectiles must emit ProjectileLaunched, got {launched}"
-    );
-    assert!(
-        ended >= 1,
-        "destroyed linear projectile must emit ProjectileEnded, got {ended}"
-    );
+        .collect();
+    assert_eq!(ended, launched[1..]);
 }
 
 #[test]

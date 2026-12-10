@@ -43,8 +43,8 @@ pub const DOTA_UM_COMBAT_LOG_DATA_HLTV: u32 = 554;
 /// String table ID of `ActiveModifiers` created in `SyntheticMatch::build`.
 pub const ST_ACTIVE_MODIFIERS: i32 = 5;
 
-pub const MAX_CLASSES: i32 = 31;
-pub const CLASS_ID_BITS: u32 = 5;
+pub const MAX_CLASSES: i32 = 32;
+pub const CLASS_ID_BITS: u32 = 6;
 
 pub const CLS_GAMERULES: u32 = 0;
 pub const CLS_PLAYER_RESOURCE: u32 = 1;
@@ -77,6 +77,7 @@ pub const CLS_HERO_SVEN: u32 = 27;
 pub const CLS_HERO_VENGEFUL: u32 = 28;
 pub const CLS_HERO_EARTH_SPIRIT: u32 = 29;
 pub const CLS_HERO_MONKEY_KING: u32 = 30;
+pub const CLS_CREEP_NEUTRAL: u32 = 31;
 
 pub const S2_ATTACK_IMMUNE: u64 = 1 << 2;
 pub const S2_INVULNERABLE: u64 = 1 << 8;
@@ -732,10 +733,11 @@ fn build_schema() -> (Vec<u8>, Vec<u8>) {
         (CLS_HERO_VENGEFUL, "CDOTA_Unit_Hero_VengefulSpirit"),
         (CLS_HERO_EARTH_SPIRIT, "CDOTA_Unit_Hero_EarthSpirit"),
         (CLS_HERO_MONKEY_KING, "CDOTA_Unit_Hero_MonkeyKing"),
+        (CLS_CREEP_NEUTRAL, "CDOTA_BaseNPC_Creep_Neutral"),
     ];
 
     for &(cid, cname) in classes {
-        if (CLS_CREEP_LANE..CLS_HERO_ANTIMAGE).contains(&cid) {
+        if (CLS_CREEP_LANE..CLS_HERO_ANTIMAGE).contains(&cid) || cid == CLS_CREEP_NEUTRAL {
             sb.serializer(cname, npc_fields);
         } else if cid >= CLS_HERO_ANTIMAGE {
             sb.serializer(cname, hero_fields);
@@ -1150,6 +1152,7 @@ impl ItemSpec {
 
 pub enum DeltaEnt {
     Create(u32, u32, Vec<FieldWrite>),
+    CreateWithSerial(u32, u32, u32, Vec<FieldWrite>),
     Update(u32, Vec<FieldWrite>),
     Delete(u32),
 }
@@ -1416,7 +1419,10 @@ impl SyntheticMatch {
                 let nt = pb_msg(&[pb_varint(1, u64::from(extra.server_tick))]);
                 let mut sorted = extra.ops;
                 sorted.sort_by_key(|op| match op {
-                    DeltaEnt::Create(i, _, _) | DeltaEnt::Update(i, _) | DeltaEnt::Delete(i) => *i,
+                    DeltaEnt::Create(i, _, _)
+                    | DeltaEnt::CreateWithSerial(i, _, _, _)
+                    | DeltaEnt::Update(i, _)
+                    | DeltaEnt::Delete(i) => *i,
                 });
                 let eops: Vec<(u32, EntityOp<'_>)> = sorted
                     .iter()
@@ -1426,6 +1432,14 @@ impl SyntheticMatch {
                             EntityOp::Create {
                                 class: *cls,
                                 serial: 1,
+                                values: vals.as_slice(),
+                            },
+                        ),
+                        DeltaEnt::CreateWithSerial(i, cls, serial, vals) => (
+                            *i,
+                            EntityOp::Create {
+                                class: *cls,
+                                serial: *serial,
                                 values: vals.as_slice(),
                             },
                         ),
@@ -1502,6 +1516,7 @@ pub fn encode_order_cast_pos(
 
 pub struct DecodedReplay {
     pub snapshots: Vec<WorldView>,
+    pub team_snapshots: [Vec<WorldView>; 2],
     pub events: Vec<(u32, Vec<EventKind>)>,
     pub side_facts: Vec<SideFacts>,
     pub pauses: Vec<(u32, PauseView)>,
@@ -1539,6 +1554,7 @@ pub fn convert_and_validate(dem_bytes: Vec<u8>) -> DecodedReplay {
     let mut team_sessions: Option<[ClientSession; 2]> = None;
 
     let mut snapshots = Vec::new();
+    let mut team_snapshots = [Vec::new(), Vec::new()];
     let mut events = Vec::new();
     let mut side_facts = Vec::new();
     let mut pauses = Vec::new();
@@ -1558,6 +1574,9 @@ pub fn convert_and_validate(dem_bytes: Vec<u8>) -> DecodedReplay {
         if let Some(proj_r) = rad_proj.project_record(&record)
             && let Some(ts) = team_sessions.as_mut()
         {
+            if let ServerMsg::Snapshot { view } = &proj_r {
+                team_snapshots[0].push(view.clone());
+            }
             ts[0]
                 .ingest(proj_r, &mut ())
                 .expect("Radiant ClientSession must validate");
@@ -1565,6 +1584,9 @@ pub fn convert_and_validate(dem_bytes: Vec<u8>) -> DecodedReplay {
         if let Some(proj_d) = dire_proj.project_record(&record)
             && let Some(ts) = team_sessions.as_mut()
         {
+            if let ServerMsg::Snapshot { view } = &proj_d {
+                team_snapshots[1].push(view.clone());
+            }
             ts[1]
                 .ingest(proj_d, &mut ())
                 .expect("Dire ClientSession must validate");
@@ -1608,6 +1630,7 @@ pub fn convert_and_validate(dem_bytes: Vec<u8>) -> DecodedReplay {
 
     DecodedReplay {
         snapshots,
+        team_snapshots,
         events,
         side_facts,
         pauses,

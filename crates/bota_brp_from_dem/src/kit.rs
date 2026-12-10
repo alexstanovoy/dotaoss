@@ -1200,6 +1200,7 @@ pub(crate) fn read_hero_kit(
         if active_channel.is_none()
             && let Some(ch_start) = read_f32(ab_ent, ab_paths.channel_start.as_ref())
             && ch_start > 0.0
+            && now_secs >= ch_start
         {
             let max_ch = bota_core::max_channel_ticks(ab_id);
             if max_ch > 0 {
