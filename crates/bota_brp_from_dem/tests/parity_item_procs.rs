@@ -4,8 +4,8 @@ mod parity_support;
 
 use bota_proto::{EffectId, EntityId, EventKind, ItemId, SlotId};
 use dotadem::Handle;
-use dotadem::kinds::{dota_user_messages, particle_messages};
-use dotadem::name_hash::resource_id;
+use dotadem::kinds::{base_game_events, dota_user_messages, particle_messages};
+use dotadem::name_hash::{resource_id, soundevent_hash};
 use parity_support::*;
 
 const SPHERE_BLOCK_PARTICLE: &str = "particles/items_fx/immunity_sphere.vpcf";
@@ -24,6 +24,17 @@ fn create_particle(index: i32, path: &str, attached: Handle) -> (u32, Vec<u8>) {
         pb_varint(3, u64::from(attached.raw())),
     ]);
     particle_message(particle_messages::CREATE, index, 4, &body)
+}
+
+fn sphere_block_sound() -> (u32, Vec<u8>) {
+    (
+        base_game_events::SOS_START_SOUND_EVENT,
+        pb_msg(&[
+            pb_i32(1, 91),
+            pb_fixed32(2, soundevent_hash("DOTA_Item.LinkensSphere.Activate")),
+            pb_i32(3, 10),
+        ]),
+    )
 }
 
 fn sphere_block(carries_sphere: bool) -> DecodedReplay {
@@ -77,6 +88,27 @@ fn passive_linkens_block_emits_one_item_proc_for_its_carrier() {
 
 #[test]
 fn transferred_linkens_block_names_the_protected_hero() {
+    assert_transferred_linkens_block(vec![create_particle(
+        80,
+        SPHERE_BLOCK_PARTICLE,
+        Handle::new(10, 1),
+    )]);
+}
+
+#[test]
+fn transferred_linkens_block_can_be_reported_by_sound() {
+    assert_transferred_linkens_block(vec![sphere_block_sound()]);
+}
+
+#[test]
+fn paired_linkens_sound_and_particle_report_one_block() {
+    assert_transferred_linkens_block(vec![
+        sphere_block_sound(),
+        create_particle(80, SPHERE_BLOCK_PARTICLE, Handle::new(10, 1)),
+    ]);
+}
+
+fn assert_transferred_linkens_block(mut msgs: Vec<(u32, Vec<u8>)>) {
     let mut demo = SyntheticMatch::new(CLS_HERO_LINA, CLS_HERO_ANTIMAGE);
     let recipient = Handle::new(10, 1);
     let name = demo.add_modifier_name("modifier_item_sphere_target");
@@ -91,16 +123,14 @@ fn transferred_linkens_block_names_the_protected_hero() {
         caster_handle: None,
         ability_handle: None,
     });
+    msgs.push((
+        SVC_UPDATE_STRING_TABLE,
+        update_string_table(ST_ACTIVE_MODIFIERS, &[(0, "0", None)]),
+    ));
     demo.extra_ticks.push(ExtraTick {
         server_tick: 3002,
         ops: vec![],
-        msgs: vec![
-            create_particle(80, SPHERE_BLOCK_PARTICLE, recipient),
-            (
-                SVC_UPDATE_STRING_TABLE,
-                update_string_table(ST_ACTIVE_MODIFIERS, &[(0, "0", None)]),
-            ),
-        ],
+        msgs,
     });
     let replay = convert_and_validate(demo.build());
     let hero = replay.snapshots[0].player(SlotId(0)).unwrap().unit.unwrap();

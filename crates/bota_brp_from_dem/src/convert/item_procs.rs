@@ -10,6 +10,7 @@ use bota_proto::{
 use dotadem::Handle;
 use dotadem::kinds::particle_messages;
 use dotadem::message::particles::ParticleManager;
+use dotadem::message::sound::SoundEventStart;
 use rustc_hash::FxHashMap;
 
 use super::BROADCAST_TICKS;
@@ -17,6 +18,8 @@ use crate::fields::source2_to_vec2;
 
 static SPELL_BLOCK_PARTICLE: LazyLock<u64> =
     LazyLock::new(|| dotadem::name_hash::resource_id("particles/items_fx/immunity_sphere.vpcf"));
+static SPELL_BLOCK_SOUND: LazyLock<u32> =
+    LazyLock::new(|| dotadem::name_hash::soundevent_hash("DOTA_Item.LinkensSphere.Activate"));
 static ITEM_CHAIN_PARTICLE: LazyLock<u64> =
     LazyLock::new(|| dotadem::name_hash::resource_id("particles/items_fx/chain_lightning.vpcf"));
 
@@ -147,9 +150,15 @@ impl SphereState {
 
 #[derive(Default)]
 pub(super) struct ItemProcs {
-    blocks: Vec<(u32, Handle)>,
+    blocks: Vec<BlockCue>,
     spheres: FxHashMap<EntityId, SphereState>,
     chains: Vec<ChainLink>,
+}
+
+struct BlockCue {
+    carrier: Handle,
+    particle: Option<u32>,
+    sound: Option<i32>,
 }
 
 impl ItemProcs {
@@ -172,12 +181,10 @@ impl ItemProcs {
             return;
         };
         if create.particle_name_index == Some(*SPELL_BLOCK_PARTICLE)
-            && self.blocks.len() < MAX_EVENTS_PER_BATCH
             && let Some(carrier) = create.entity_handle.map(Handle::from_raw)
             && carrier.is_valid()
-            && !self.blocks.contains(&(index, carrier))
         {
-            self.blocks.push((index, carrier));
+            self.note_block(carrier, Some(index), None);
         }
         if create.particle_name_index == Some(*ITEM_CHAIN_PARTICLE)
             && self.chains.len() < MAX_EVENTS_PER_BATCH
@@ -195,6 +202,46 @@ impl ItemProcs {
         }
     }
 
+    pub(super) fn observe_sound(
+        &mut self,
+        message: &SoundEventStart<'_>,
+        handle: impl Fn(u32) -> Option<Handle>,
+    ) {
+        if message.soundevent_hash == Some(*SPELL_BLOCK_SOUND)
+            && let Some(index) = message
+                .source_entity_index
+                .and_then(|index| u32::try_from(index).ok())
+            && let Some(carrier) = handle(index)
+            && let Some(guid) = message.soundevent_guid
+        {
+            self.note_block(carrier, None, Some(guid));
+        }
+    }
+
+    fn note_block(&mut self, carrier: Handle, particle: Option<u32>, sound: Option<i32>) {
+        if self.blocks.iter().any(|cue| {
+            cue.carrier == carrier
+                && ((particle.is_some() && cue.particle == particle)
+                    || (sound.is_some() && cue.sound == sound))
+        }) {
+            return;
+        }
+        if let Some(cue) = self.blocks.iter_mut().find(|cue| {
+            cue.carrier == carrier
+                && ((particle.is_some() && cue.particle.is_none())
+                    || (sound.is_some() && cue.sound.is_none()))
+        }) {
+            cue.particle = cue.particle.or(particle);
+            cue.sound = cue.sound.or(sound);
+        } else if self.blocks.len() < MAX_EVENTS_PER_BATCH {
+            self.blocks.push(BlockCue {
+                carrier,
+                particle,
+                sound,
+            });
+        }
+    }
+
     pub(super) fn clear_pending(&mut self) {
         self.blocks.clear();
         self.chains.clear();
@@ -207,8 +254,8 @@ impl ItemProcs {
         resolve: impl Fn(Handle) -> Option<EntityId>,
         events: &mut Vec<EventKind>,
     ) {
-        for (_, handle) in self.blocks.drain(..) {
-            let Some(carrier) = resolve(handle) else {
+        for cue in self.blocks.drain(..) {
+            let Some(carrier) = resolve(cue.carrier) else {
                 continue;
             };
             let Some(before) = self.spheres.get_mut(&carrier) else {
@@ -218,7 +265,8 @@ impl ItemProcs {
                 continue;
             };
             let after = SphereState::read(unit);
-            // The particle identifies a block, and the spent shield identifies its item.
+            // The cue identifies a block. The spent shield distinguishes Linken's from
+            // other blocks that use the same particle or sound.
             if before.transferred && !after.transferred {
                 before.transferred = false;
             } else if before.ready > after.ready

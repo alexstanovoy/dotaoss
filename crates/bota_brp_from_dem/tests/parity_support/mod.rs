@@ -143,8 +143,12 @@ pub fn pb_text(number: u32, value: &str) -> Vec<u8> {
 }
 
 pub fn pb_f32(number: u32, value: f32) -> Vec<u8> {
+    pb_fixed32(number, value.to_bits())
+}
+
+pub fn pb_fixed32(number: u32, value: u32) -> Vec<u8> {
     let mut out = varint((u64::from(number) << 3) | 5);
-    out.extend_from_slice(&value.to_bits().to_le_bytes());
+    out.extend_from_slice(&value.to_le_bytes());
     out
 }
 

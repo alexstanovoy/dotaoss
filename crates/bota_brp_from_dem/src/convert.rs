@@ -2176,6 +2176,17 @@ impl Converter {
                     Some(source2_to_vec2(x, y))
                 });
             }
+            Message::SoundEventStart(message) => {
+                self.source_events
+                    .item_procs
+                    .observe_sound(message, |index| {
+                        entities
+                            .as_deref()?
+                            .get(index)
+                            .filter(|entity| entity.is_active())
+                            .map(Entity::handle)
+                    });
+            }
             Message::LocationPing(ping) => {
                 if self.pings.len() < MAX_EVENTS_PER_BATCH
                     && let Some(ping) = PendingPing::from_message(ping, entities.as_deref())
