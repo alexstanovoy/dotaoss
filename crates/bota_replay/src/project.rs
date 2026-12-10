@@ -468,8 +468,8 @@ fn unit_visibility(raw: &WorldView, team: Team, facts: Option<&SideFacts>) -> Un
 
 /// The abilities of a bar the recording says the other side is told, in place of the bar the
 /// snapshot shows the unit's own side. What the bar shares with the snapshot's keeps its row.
-fn tell_enemy_bars(units: &mut [UnitView], team: Team, bars: &[(EntityId, Vec<AbilityId>)]) {
-    let bars: BTreeMap<EntityId, &[AbilityId]> = bars
+fn tell_enemy_bars(units: &mut [UnitView], team: Team, enemy_bars: &[(EntityId, Vec<AbilityId>)]) {
+    let bars: BTreeMap<_, _> = enemy_bars
         .iter()
         .map(|(unit, bar)| (*unit, bar.as_slice()))
         .collect();
@@ -1575,8 +1575,11 @@ fn project_events_inner(
             EventKind::ItemPlaced { item, .. } => {
                 bota_core::item_def(*item).is_some_and(|def| def.public_placement)
             }
+            EventKind::BossFell { killer, .. } => {
+                *killer = killer.filter(|&id| ctx.identifies(id));
+                true
+            }
             EventKind::StructureDestroyed { .. }
-            | EventKind::BossFell { .. }
             | EventKind::BossRoared { .. }
             | EventKind::MegaCreeps { .. }
             | EventKind::BoughtBack { .. }
@@ -1683,7 +1686,7 @@ pub(crate) fn project_msg_for_team_with_view(
     team: Team,
 ) -> Option<ServerMsg> {
     Some(match msg {
-        ServerMsg::Snapshot { .. } => return None,
+        ServerMsg::Snapshot { .. } | ServerMsg::WorkshopCastability(_) => return None,
         ServerMsg::Events { tick, events } => ServerMsg::Events {
             tick: *tick,
             events: match view {
@@ -1692,8 +1695,14 @@ pub(crate) fn project_msg_for_team_with_view(
                     .iter()
                     .filter_map(|ev| match ev {
                         EventKind::Scan { team: t, .. } if *t == team => Some(ev.clone()),
+                        EventKind::BossFell {
+                            objective, team, ..
+                        } => Some(EventKind::BossFell {
+                            objective: *objective,
+                            team: *team,
+                            killer: None,
+                        }),
                         EventKind::StructureDestroyed { .. }
-                        | EventKind::BossFell { .. }
                         | EventKind::BossRoared { .. }
                         | EventKind::MegaCreeps { .. }
                         | EventKind::BoughtBack { .. }
@@ -2458,6 +2467,27 @@ impl TeamProjector {
             ServerMsg::Snapshot { view } => ServerMsg::Snapshot {
                 view: self.project_view(view),
             },
+            ServerMsg::WorkshopCastability(observation) => {
+                let last = self.last_raw.as_ref()?;
+                if observation.tick != last.tick || observation.team != self.team {
+                    return None;
+                }
+                let mut observation = observation.clone();
+                observation.remap(|id| {
+                    (self.curr_visible_units.contains(&id)
+                        && !self.curr_visible_mischief_units.contains(&id)
+                        && self
+                            .curr_raw_units
+                            .get(&id)
+                            .is_some_and(|unit| unit.team != self.team))
+                    .then(|| self.remapped_id(id))
+                    .flatten()
+                });
+                if observation.units.is_empty() {
+                    return None;
+                }
+                ServerMsg::WorkshopCastability(observation)
+            }
             ServerMsg::Events { tick, events } => ServerMsg::Events {
                 tick: *tick,
                 events: self.project_events_at(*tick, events),
@@ -3210,6 +3240,11 @@ mod tests {
                     next_charge_in: Some(300),
                     radars: Vec::new(),
                 },
+                EventKind::BossFell {
+                    objective: bota_proto::ObjectiveKind::Roshan,
+                    team: Some(Team::Dire),
+                    killer: Some(entity(30)),
+                },
             ],
         };
         let Some(ServerMsg::Events { events, .. }) =
@@ -3217,7 +3252,7 @@ mod tests {
         else {
             panic!("expected Events");
         };
-        assert_eq!(events.len(), 1);
+        assert_eq!(events.len(), 2);
         assert!(matches!(
             events[0],
             EventKind::Scan {
@@ -3225,6 +3260,14 @@ mod tests {
                 ..
             }
         ));
+        assert_eq!(
+            events[1],
+            EventKind::BossFell {
+                objective: bota_proto::ObjectiveKind::Roshan,
+                team: Some(Team::Dire),
+                killer: None,
+            }
+        );
     }
 
     #[test]

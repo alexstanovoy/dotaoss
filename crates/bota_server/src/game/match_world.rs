@@ -230,6 +230,10 @@ impl World {
         events: &mut Vec<Event>,
         from_view: bool,
     ) {
+        if cmd.order == Order::DebugPause {
+            self.debug_pause_request.get_or_insert(giver);
+            return;
+        }
         if cmd.order == Order::Glyph {
             self.use_glyph(cmd.slot);
             return;
@@ -734,6 +738,7 @@ impl World {
             | Order::LearnAttributeBonus
             | Order::ChooseUpgrade { .. }
             | Order::Glyph
+            | Order::DebugPause
             | Order::Buyback
             | Order::Scan { .. }
             | Order::CraftNeutral { .. }
@@ -983,6 +988,12 @@ impl World {
         from_view: bool,
     ) -> Result<(), RejectReason> {
         let slot = self.acting_seat(slot, named, order);
+        if *order == Order::DebugPause {
+            if named.is_some() {
+                return Err(RejectReason::WrongTargetKind);
+            }
+            return self.seat(slot).map(|_| ()).ok_or(RejectReason::NotYourUnit);
+        }
         if *order == Order::Glyph {
             return self.check_glyph(slot);
         }
@@ -1207,6 +1218,9 @@ impl World {
         from_view: bool,
     ) -> Result<(), RejectReason> {
         self.validate_order_inner(slot, named, order, from_view)?;
+        if *order == Order::DebugPause && queue {
+            return Err(RejectReason::WrongTargetKind);
+        }
         let slot = self.acting_seat(slot, named, order);
         let full = queue
             && bota_core::order_queues(*order)
@@ -1232,6 +1246,7 @@ impl World {
         if matches!(
             order,
             Order::Glyph
+                | Order::DebugPause
                 | Order::Buyback
                 | Order::Scan { .. }
                 | Order::CraftNeutral { .. }

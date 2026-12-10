@@ -36,6 +36,7 @@ impl Act {
             | Order::SetCombineLock { .. }
             | Order::Cheat { .. }
             | Order::Glyph
+            | Order::DebugPause
             | Order::Scan { .. }
             | Order::Buyback
             | Order::CraftNeutral { .. } => Self::SeatOrder,

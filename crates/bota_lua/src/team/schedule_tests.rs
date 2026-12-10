@@ -1,5 +1,99 @@
 use super::*;
 use crate::test_support as support;
+use bota_testkit::{Seat, TestServer};
+
+#[test]
+fn failed_path_callback_releases_each_slot_and_later_seats_keep_their_turn() {
+    let (mut server, [first, second, _]) = TestServer::arena([
+        Seat::rad(HeroId::TINY),
+        Seat::rad(HeroId::LINA),
+        Seat::dire(HeroId::KUNKKA),
+    ])
+    .build();
+    let seats = [first, second].map(|seat| BotSeat {
+        slot: SlotId(u8::try_from(seat.index()).expect("seat index")),
+        hero: seat.hero(),
+    });
+    let mut lua = LuaTeam::new(
+        Team::Radiant,
+        &seats,
+        Limits::DEFAULT,
+        support::DEFAULT_KEYS,
+    )
+    .expect("team");
+    let mut modules = crate::ModuleBank::new(Limits::DEFAULT);
+    modules.prepare_workshop();
+    modules
+        .insert(
+            "bot_generic",
+            br#"
+        local pending, completed = false, false
+        function Think()
+            local bot = GetBot()
+            local player = bot:GetPlayerID()
+            if pending then
+                assert(completed, 'the pending path was lost')
+            end
+            pending, completed = true, false
+            local id = GeneratePath(bot:GetLocation(), Vector(20000, 20000, 0), {}, function()
+                completed = true
+                if player == 0 then error('path callback failed') end
+            end)
+            assert(id == player, 'the previous request still occupies its slot')
+        end
+    "#,
+        )
+        .expect("test pack");
+    lua.set_modules(modules).expect("modules");
+    lua.load_pack().expect("pack");
+    assert!(
+        lua.think(server.session(first))
+            .expect("schedule paths")
+            .failures
+            .is_empty()
+    );
+
+    // Callback execution has its own budget. Simulate an exhausted setup budget during root cleanup.
+    let limits = lua.lua.limits();
+    lua.lua
+        .set_limits(limits.with_fuel_per_call(0))
+        .expect("setup fuel");
+    server.hero(first).stop();
+    let turn = lua
+        .think(server.session(first))
+        .expect("both seats can finish their turn");
+    assert_eq!(turn.bots.len(), 2);
+    assert_eq!(turn.failures.len(), 3, "{:?}", turn.failures);
+    assert_eq!(turn.failures[0].slot, seats[0].slot);
+    assert_eq!(turn.failures[0].phase, "PathCallback");
+    assert!(
+        turn.failures[0]
+            .error
+            .to_string()
+            .contains("path callback failed")
+    );
+    for (cleanup, seat) in turn.failures[1..].iter().zip(seats) {
+        assert_eq!(cleanup.slot, seat.slot);
+        assert_eq!(cleanup.phase, "PathCallback");
+        assert!(matches!(cleanup.error, Error::Limit(Limit::FuelPerCall)));
+    }
+
+    lua.lua.set_limits(limits).expect("restore setup fuel");
+    server.hero(first).stop();
+    let turn = lua.think(server.session(first)).expect("reuse path slots");
+    assert!(turn.failures.is_empty(), "{:?}", turn.failures);
+    let state = lua.state.borrow();
+    let paths = state
+        .workshop_paths
+        .as_ref()
+        .expect("installed path callbacks");
+    let rescheduled: Vec<_> = paths
+        .pending
+        .iter()
+        .map(|path| (path.seat, path.id))
+        .collect();
+    assert_eq!(rescheduled, [(seats[0].slot, 0), (seats[1].slot, 1)]);
+}
 
 #[test]
 fn a_teams_seats_weigh_their_modes_on_distinct_ticks_of_the_interval() {

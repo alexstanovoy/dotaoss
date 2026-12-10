@@ -1,6 +1,6 @@
 //! Entity references mapped to the names visible to each side.
 
-use crate::{EntityId, EventKind, SlotOrder, WorldView};
+use crate::{EntityId, EventKind, SlotOrder, WorkshopCastabilityView, WorldView};
 
 impl EventKind {
     /// Calls `visit` on every entity handle the event carries.
@@ -91,9 +91,9 @@ impl EventKind {
                 carrier.iter_mut().for_each(&mut *visit);
                 target.iter_mut().for_each(visit);
             }
+            EventKind::BossFell { killer, .. } => killer.iter_mut().for_each(visit),
             EventKind::BossRoared { .. }
             | EventKind::ItemPlaced { .. }
-            | EventKind::BossFell { .. }
             | EventKind::ItemDestroyed { .. }
             | EventKind::ItemTaken { .. }
             | EventKind::ItemBought { .. }
@@ -114,6 +114,18 @@ impl SlotOrder {
     pub fn visit_ids(&mut self, visit: &mut dyn FnMut(&mut EntityId)) {
         self.unit.iter_mut().for_each(&mut *visit);
         self.order.visit_ids(visit);
+    }
+}
+
+impl WorkshopCastabilityView {
+    /// Keeps the rows that can be named to the receiver, in its handle order.
+    pub fn remap(&mut self, mut name: impl FnMut(EntityId) -> Option<EntityId>) {
+        self.units.retain_mut(|(id, _)| {
+            let Some(named) = name(*id) else { return false };
+            *id = named;
+            true
+        });
+        self.units.sort_unstable_by_key(|&(id, _)| id);
     }
 }
 

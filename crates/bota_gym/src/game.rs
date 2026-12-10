@@ -772,9 +772,9 @@ fn local_error(error: LocalError) -> GymError {
 }
 
 /// Checks one tick's streams against what a client relies on and returns the winner once the
-/// match ended: per seat, its rejections, then `Snapshot` and `Events` of one tick (absent only
-/// on the tick that ends the match without advancing it), then `MatchOver` or nothing; every
-/// seat told the same ending.
+/// match ended. A seat gets its rejections, then its snapshot, any Workshop observation and
+/// the events of that tick. The tick that ends without advancing can omit that sequence.
+/// If a `MatchOver` comes, every seat gets the same ending.
 fn validate_tick(streams: &[&[LocalMessage]]) -> Result<Option<Team>, GymError> {
     let mut ending: Option<Option<Team>> = None;
     for (seat, messages) in streams.iter().enumerate() {
@@ -793,6 +793,17 @@ fn validate_tick(streams: &[&[LocalMessage]]) -> Result<Option<Team>, GymError> 
             })
             .count();
         let (tick, rest) = match &messages[answered..] {
+            [
+                LocalMessage::Snapshot(view),
+                observation,
+                LocalMessage::Events { tick, .. },
+                rest @ ..,
+            ] if view.tick == *tick
+                && matches!(observation.as_wire(), Some(ServerMsg::WorkshopCastability(workshop))
+                        if workshop.tick == *tick && Some(workshop.team) == view.viewer) =>
+            {
+                (Some(*tick), rest)
+            }
             [
                 LocalMessage::Snapshot(view),
                 LocalMessage::Events { tick, .. },

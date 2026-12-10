@@ -782,12 +782,11 @@ fn read_ability(
         && !cooldown_observed(&state, identity.owner(), state.unit(identity.owner()))
         && !matches!(identity, Identity::GroundItem { .. })
     {
-        // Dota gives enemy cooldown queries sentinels. A castability hint must also
-        // leave the enemy's hidden cooldown and resource state private.
-        let value = if name == "GetCooldownTimeRemaining" {
-            Value::Number(-1.0)
-        } else {
-            Value::Boolean(false)
+        // Dota gives enemy cooldown queries sentinels and answers castability separately.
+        let value = match name {
+            "GetCooldownTimeRemaining" => Value::Number(-1.0),
+            "IsFullyCastable" => Value::Boolean(enemy_castable(&state, identity)),
+            _ => Value::Boolean(false),
         };
         return vm.results(&[value]);
     }
@@ -820,6 +819,31 @@ fn read_ability(
         _ => unreachable!("registered ability read"),
     };
     vm.results(&[value])
+}
+
+fn enemy_castable(state: &State, identity: Identity) -> bool {
+    let Some(unit) = state
+        .visible_unit(identity.owner())
+        .map(|known| &known.unit)
+    else {
+        return false;
+    };
+    let Some(snapshot) = &state.snapshot else {
+        return false;
+    };
+    let Ok(index) = snapshot
+        .workshop_castability
+        .binary_search_by_key(&unit.id, |&(id, _)| id)
+    else {
+        return false;
+    };
+    let (_, ready) = snapshot.workshop_castability[index];
+    match identity {
+        Identity::Item { slot, .. } => ready.item(slot),
+        _ => identity
+            .active_position(&unit.abilities)
+            .is_some_and(|position| ready.ability(AbilitySlot(position as u8))),
+    }
 }
 
 fn read_statistic(

@@ -40,6 +40,7 @@ enum Event {
     Damage {
         unit: EntityId,
         attacker: Option<EntityId>,
+        inflictor: Option<Inflictor>,
         amount: i32,
     },
     Cast {
@@ -52,22 +53,31 @@ enum Event {
         unit: EntityId,
         killer: Option<EntityId>,
     },
-    PublicRoshanDeath,
+    RoshanDeath {
+        killer: Option<EntityId>,
+    },
 }
 
 impl Event {
     fn key(self, state: &State) -> Option<usize> {
         match self {
-            Self::Damage { unit, .. } => player_key(i64::from(player_id(state, unit)?)),
-            Self::Cast { unit, .. } => {
-                player_key(i64::from(player_id(state, unit)?)).map(|key| key + PLAYERS)
+            Self::Damage { unit, .. } | Self::Cast { unit, .. } => {
+                // Dota registers casts and damage received by hero bodies, including illusions.
+                // An owned non-hero can still be an attacker with its owner's player ID.
+                if state.unit(unit)?.kind != UnitKind::Hero {
+                    return None;
+                }
+                let key = player_key(i64::from(player_id(state, unit)?))?;
+                Some(if matches!(self, Self::Cast { .. }) {
+                    key + PLAYERS
+                } else {
+                    key
+                })
             }
-            Self::Death { unit, .. } => match state.known_unit(unit)?.unit.kind {
-                UnitKind::Courier => Some(COURIER_DEATH),
-                UnitKind::Roshan => Some(ROSHAN_DEATH),
-                _ => None,
-            },
-            Self::PublicRoshanDeath => Some(ROSHAN_DEATH),
+            Self::Death { unit, .. } => {
+                (state.known_unit(unit)?.unit.kind == UnitKind::Courier).then_some(COURIER_DEATH)
+            }
+            Self::RoshanDeath { .. } => Some(ROSHAN_DEATH),
         }
     }
 }
@@ -78,14 +88,12 @@ pub(crate) fn capture_public_roshan_death(snapshot: &mut Snapshot, previous: &Sn
         return;
     }
     let observed = snapshot.workshop_events.iter().any(|observed| {
-        observed.tick > previous.tick
-            && matches!(observed.event, Event::Death { unit, .. }
-                if snapshot.known_unit(unit).is_some_and(|known| known.unit.kind == UnitKind::Roshan))
+        observed.tick > previous.tick && matches!(observed.event, Event::RoshanDeath { .. })
     });
     if !observed {
         snapshot.workshop_events.push(Observed {
             tick: snapshot.tick,
-            event: Event::PublicRoshanDeath,
+            event: Event::RoshanDeath { killer: None },
         });
     }
 }
@@ -99,12 +107,14 @@ pub(crate) fn capture(session: &ClientSession) -> Vec<Observed> {
                 EventKind::Damaged {
                     target,
                     source,
+                    inflictor,
                     amount,
                     removal: false,
                     ..
                 } => Event::Damage {
                     unit: *target,
                     attacker: *source,
+                    inflictor: *inflictor,
                     amount: *amount,
                 },
                 EventKind::AbilityCast {
@@ -134,6 +144,11 @@ pub(crate) fn capture(session: &ClientSession) -> Vec<Observed> {
                     unit: *unit,
                     killer: *killer,
                 },
+                EventKind::BossFell {
+                    objective: bota_proto::ObjectiveKind::Roshan,
+                    killer,
+                    ..
+                } => Event::RoshanDeath { killer: *killer },
                 _ => return None,
             };
             Some(Observed {
@@ -252,12 +267,18 @@ fn dispatch_event(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize
         Event::Damage {
             unit,
             attacker,
+            inflictor,
             amount,
         } => {
             let victim_player = player_id(&state, unit).unwrap_or(-1);
             let attacker_player = attacker.and_then(|id| player_id(&state, id)).unwrap_or(-1);
+            let ability = match attacker.zip(inflictor) {
+                Some((caster, inflictor)) => cast_ability(vm, &state, caster, inflictor)?.0,
+                None => None,
+            };
             let victim = state.handle(vm, Some(unit))?;
             let attacker = state.handle(vm, attacker)?;
+            let ability = abilities::handle(vm, &mut state, ability)?;
             vm.raw_set_field(data, b"unit", victim)?;
             vm.raw_set_field(data, b"player_id", Value::Number(f64::from(victim_player)))?;
             vm.raw_set_field(data, b"attacking_unit", attacker)?;
@@ -267,6 +288,7 @@ fn dispatch_event(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize
                 Value::Number(f64::from(attacker_player)),
             )?;
             vm.raw_set_field(data, b"damage", Value::Number(f64::from(amount)))?;
+            vm.raw_set_field(data, b"ability", ability)?;
         }
         Event::Cast {
             unit,
@@ -294,14 +316,16 @@ fn dispatch_event(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize
         Event::Death { unit, killer } => {
             let killer = state.handle(vm, killer)?;
             vm.raw_set_field(data, b"killer", killer)?;
-            if key == COURIER_DEATH {
-                let team = state.known_unit(unit).expect("observed courier").unit.team;
-                let unit = state.handle(vm, Some(unit))?;
-                vm.raw_set_field(data, b"unit", unit)?;
-                vm.raw_set_field(data, b"team", Value::Number(team_number(team)))?;
-            }
+            let team = state.known_unit(unit).expect("observed courier").unit.team;
+            let unit = state.handle(vm, Some(unit))?;
+            vm.raw_set_field(data, b"unit", unit)?;
+            vm.raw_set_field(data, b"team", Value::Number(team_number(team)))?;
         }
-        Event::PublicRoshanDeath => (),
+        Event::RoshanDeath { killer } => {
+            let killer = killer.filter(|&id| state.askable(id));
+            let killer = state.handle(vm, killer)?;
+            vm.raw_set_field(data, b"killer", killer)?;
+        }
     }
     drop(state);
     vm.call(function, &[Value::Table(data)])?;

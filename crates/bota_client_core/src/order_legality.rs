@@ -432,6 +432,9 @@ impl OrderContext<'_> {
         if order == Order::Buyback {
             return self.buyback(unit);
         }
+        if order == Order::DebugPause {
+            return Verdict::from_check(unit.is_none() && !queue, RejectReason::WrongTargetKind);
+        }
         if let Order::EjectFromStash { slot } = order {
             return self.stash_ejection(unit, slot);
         }
@@ -648,6 +651,7 @@ impl OrderContext<'_> {
             Order::Cheat { cheat } => self.cheat(cheat, true),
             Order::Glyph => self.glyph(),
             Order::Buyback => self.buyback(Some(body.id)),
+            Order::DebugPause => unreachable!("debug pause has no body"),
             Order::Scan { .. } => Verdict::Unknown(UnknownReason::HiddenState),
             Order::CraftNeutral {
                 artifact,

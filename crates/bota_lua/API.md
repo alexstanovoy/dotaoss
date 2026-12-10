@@ -177,8 +177,11 @@ and no cast or learning slot. Owned kit and talent views preserve handles while 
 hero is dead. Item slots are inventory 0–5, backpack 6–8, stash 9–14 and TP 15;
 backpack and stash items are not fully castable.
 
-`IsFullyCastable` uses shared admission readiness before choosing a target; it checks
-learned state, cooldown, mana, charges, backpack inactivity and visible disables.
+For a visible enemy, `IsFullyCastable` uses the server's boolean observation in
+that side's tick stream. The observation keeps cooldowns and mana costs private.
+For an owned unit, `IsFullyCastable` uses shared admission readiness before choosing
+a target. It checks learned state, cooldown, mana, charges, backpack inactivity and
+visible disables.
 Owned illusions are never fully castable. Negative costs return false. Abilities whose
 data permits casting while stunned retain that exception (currently a neutral ability,
 not a hero-kit ability). A stored Bottle rune needs no charge. An item that requires charges
@@ -239,8 +242,9 @@ received cooldown slot reports that the cooldown is unobserved; passive innates
 and talents have no running cooldown.
 Enemy ability and item cooldowns are private even while the carrier is visible.
 Workshop queries answer `-1` for `GetCooldownTimeRemaining` and `false` for
-`IsCooldownReady` and `IsFullyCastable`. Strict embeddings report that the cooldown
-is unobserved. Own-side items and owned dead-hero kits retain their received cooldowns.
+`IsCooldownReady`. A visible enemy's `IsFullyCastable` reads the server's readiness
+answer for that spell or item. Strict embeddings report that the cooldown is unobserved.
+Own-side items and owned dead-hero kits retain their received cooldowns.
 
 Estimated damage is an integer projection of observed attack stats and core spell
 data over the requested duration. For allied casters, `available=true` uses the same
@@ -831,7 +835,7 @@ sandbox or cross-seat security checks:
   looks up a teammate's courier by engine player ID (`0..4` Radiant, `5..9` Dire);
   legacy `ActionImmediate_Courier(GetCourier(0), action)` routes strictly to the
   active bot's own living courier (teammate non-zero and enemy couriers are still
-  refused).
+  refused). A purchase through another teammate's courier returns `68` and issues no order.
 - `MinionThink(hMinionUnit)` receives only non-courier controllable minions
   (summons, illusions, dominated creeps, wards, up to 32 active minion controllers
   per seat) and never receives the seat's courier; defining `MinionThink` leaves
@@ -952,7 +956,7 @@ host has no knowledge and answers as Dota does for a unit with nothing of the ki
 | `GetUnitList(UNIT_LIST_THINKERS)` | Read-only thinker handles for the allied base blocker bodies. |
 | `InstallDamageCallback(player, f)`, `InstallCastCallback(player, f)`, `InstallCourierDeathCallback(f)`, `InstallRoshanDeathCallback(f)` | Register one callback per team and event key. Each receives a table derived from events disclosed to the team. Passing `nil` clears the registration. |
 | `GetOffensivePower()`, `GetRawOffensivePower()` | Workshop attack damage over four seconds, smoothed three times per second. Both queries use the same estimate. |
-| `DebugPause()` | A headless debug hook that returns without pausing the simulation. |
+| `DebugPause()` | Pauses the match after the issuing bot's turn. Returns no values. A player can resume with the match's ordinary pause controls. |
 | `GetBotByHandle`, `GetBotAbilityByHandle`, `GetLinearProjectileByHandle` | `nil`: no handle of the engine's world dump names anything here. |
 | `QAngle(pitch, yaw, roll)` | userdata with `x`, `y`, `z`; `tostring` as Dota's. |
 | `Msg(text)`, `Warning(text)` | the text is checked and dropped. |

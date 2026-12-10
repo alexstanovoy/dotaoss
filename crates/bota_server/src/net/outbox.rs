@@ -138,6 +138,8 @@ struct QueuedTick {
     snapshot: Vec<u8>,
     tick: u32,
     events: Vec<EventKind>,
+    /// An observation of this snapshot alone. Dropped when the snapshot is skipped.
+    workshop: Option<Vec<u8>>,
     /// Ticks this one replaced, oldest first.
     skipped: Vec<SkippedTick>,
     /// Whether it is the first tick the peer is sent, which no later one
@@ -220,11 +222,18 @@ impl Outbox {
 
     /// Queues a tick, its encoded snapshot and its events, replacing any tick
     /// still waiting.
-    pub fn push_tick(&self, snapshot: Vec<u8>, tick: u32, events: Vec<EventKind>) {
+    pub fn push_tick(
+        &self,
+        snapshot: Vec<u8>,
+        tick: u32,
+        events: Vec<EventKind>,
+        workshop: Option<Vec<u8>>,
+    ) {
         self.enqueue(Queued::Tick(Box::new(QueuedTick {
             snapshot,
             tick,
             events,
+            workshop,
             skipped: Vec::new(),
             first: false,
         })));
@@ -462,8 +471,7 @@ fn send_or_abort(outbox: &Outbox, sink: &mut dyn FrameSink, bytes: Option<Vec<u8
     false
 }
 
-/// A tick's snapshot frame, carrying the ticks it replaced, then its events
-/// frame; nothing when they would not encode.
+/// A tick's snapshot frame, its Workshop observation when present, then its events frame.
 fn tick_frames(queued: QueuedTick) -> Option<Vec<u8>> {
     let mut bytes = queued.snapshot;
     if !queued.skipped.is_empty() {
@@ -476,6 +484,9 @@ fn tick_frames(queued: QueuedTick) -> Option<Vec<u8>> {
         assert_eq!(view.tick, queued.tick);
         view.skipped_ticks = queued.skipped;
         bytes = encode_frame_to_vec(&ServerMsg::Snapshot { view }).ok()?;
+    }
+    if let Some(workshop) = queued.workshop {
+        bytes.extend(workshop);
     }
     let events = ServerMsg::Events {
         tick: queued.tick,

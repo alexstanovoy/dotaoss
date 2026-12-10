@@ -336,9 +336,15 @@ impl Connection {
 
     /// Queues a tick, its encoded snapshot frame and the events of it this
     /// peer may know, replacing any tick still waiting.
-    pub fn send_tick(&self, snapshot: Vec<u8>, tick: u32, events: Vec<EventKind>) {
+    pub fn send_tick(
+        &self,
+        snapshot: Vec<u8>,
+        tick: u32,
+        events: Vec<EventKind>,
+        workshop: Option<Vec<u8>>,
+    ) {
         self.ticks_sent.fetch_add(1, Ordering::Relaxed);
-        self.outbox.push_tick(snapshot, tick, events);
+        self.outbox.push_tick(snapshot, tick, events, workshop);
     }
 
     /// Ends the connection at the end of the match: wakes any reader waiting on the

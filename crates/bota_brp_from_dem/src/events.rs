@@ -972,11 +972,13 @@ fn project_combat_log_entry_inner(
                 out.push(EventKind::BossFell {
                     objective: ObjectiveKind::Roshan,
                     team: attacker_team,
+                    killer: None,
                 });
             } else if target_name == Some("npc_dota_miniboss") {
                 out.push(EventKind::BossFell {
                     objective: ObjectiveKind::Tormentor,
                     team: attacker_team,
+                    killer: None,
                 });
             }
         }

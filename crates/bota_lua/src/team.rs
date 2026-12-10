@@ -775,13 +775,7 @@ impl LuaTeam {
             .borrow_mut()
             .workshop_paths
             .as_mut()
-            .map(|paths| {
-                (
-                    paths.roots,
-                    paths.dispatch,
-                    std::mem::take(&mut paths.pending),
-                )
-            });
+            .map(|paths| (paths.dispatch, std::mem::take(&mut paths.pending)));
         self.failed_initializations.fill(false);
         for (failed, script) in self.failed_initializations.iter_mut().zip(&self.scripts) {
             *failed = script.load_retry_at > tick;
@@ -822,15 +816,23 @@ impl LuaTeam {
             if let Some(previous_tick) = previous_tick {
                 self.deliver_events(previous_tick);
             }
-            if let Some((roots, dispatch, requests)) = &paths {
-                for &(_, request) in requests.iter().filter(|&&(slot, _)| slot == seat.slot) {
-                    let id = Value::Number(f64::from(request));
+            if let Some((dispatch, requests)) = &paths {
+                for request in requests.iter().filter(|request| request.seat == seat.slot) {
+                    let id = Value::Number(f64::from(request.id));
                     self.active_script.clear();
                     self.active_script.push_str("workshop_path");
                     self.active_phase = "PathCallback";
-                    let result = self.call_script(*dispatch, &[id]);
-                    self.lua.vm().raw_set(*roots, id, Value::Nil)?;
-                    if let Err(error) = result {
+                    if let Err(error) = self.call_script(*dispatch, &[id, request.callback]) {
+                        self.record_callback_error(error);
+                    }
+                    self.state
+                        .borrow_mut()
+                        .workshop_paths
+                        .as_mut()
+                        .expect("installed path callbacks")
+                        .release(request.id);
+                    if let Err(error) = self.lua.unpin(request.callback) {
+                        self.last_fuel_budget = None;
                         self.record_callback_error(error);
                     }
                 }
@@ -1632,7 +1634,10 @@ impl LuaTeam {
     fn prepare_seat_turn(&mut self, index: usize) {
         {
             let mut state = self.state.borrow_mut();
-            state.orders.clear();
+            // The first seat carries a debug pause requested by a team hook.
+            state
+                .orders
+                .retain(|issued| issued.order == bota_proto::Order::DebugPause);
             state.chat.clear();
         }
         let _ = self.complete_once(index);

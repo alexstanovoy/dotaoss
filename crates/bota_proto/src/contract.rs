@@ -172,7 +172,12 @@
 //! On each ability slot, known bar visibility ([`AbilityView::visible`]) is public, while private
 //! legality ([`AbilityView::enabled`]) and alternate actions ([`AbilityView::alternate_action`],
 //! [`ItemView::alternate_action`]) are told to its own side and full views alone.
+//! Workshop bot seats can also receive [`ServerMsg::WorkshopCastability`] between their
+//! snapshot and events. It lists ready ability and item slots for visible foreign units
+//! in the receiving side's handles. A skipped snapshot drops its observation with it.
+//! Replays keep each side's observation for the tick in simulation handles.
 //!
+//! [`ServerMsg::WorkshopCastability`]: crate::ServerMsg::WorkshopCastability
 //! [`EffectView::effective_controls`]: crate::EffectView::effective_controls
 //! [`UnitView::barriers`]: crate::UnitView::barriers
 //! [`UnitView::activity`]: crate::UnitView::activity

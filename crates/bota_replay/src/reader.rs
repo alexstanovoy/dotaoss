@@ -334,6 +334,7 @@ impl ReplayPlayer {
                     | ServerMsg::PauseChanged { tick, .. }
                     | ServerMsg::Orders { tick, .. },
                 ) => Some(*tick),
+                ReplayRecord::Msg(ServerMsg::WorkshopCastability(view)) => Some(view.tick),
                 ReplayRecord::Msg(ServerMsg::Snapshot { view }) => Some(view.tick),
                 ReplayRecord::Msg(ServerMsg::MatchOver { stats, .. })
                 | ReplayRecord::Msg(ServerMsg::MatchAborted {

@@ -25,11 +25,11 @@ pub(super) fn install_workshop_extensions(
     context: &ApiContext,
 ) -> Result<(), BindingError> {
     register_global(lua, context, "GetIncomingTeleports", incoming_teleports)?;
+    register_global(lua, context, "DebugPause", debug_pause)?;
     register_tagged_globals(
         lua,
         context,
         &[
-            ("DebugPause", Stub::Noop),
             ("DebugDrawCircle", Stub::Noop),
             ("DebugDrawLine", Stub::Noop),
             ("DebugDrawText", Stub::Noop),
@@ -37,6 +37,12 @@ pub(super) fn install_workshop_extensions(
         stub,
     )?;
     register_unit(lua, context, "GetMostRecentPing", most_recent_ping)
+}
+
+fn debug_pause(context: &ApiContext, vm: &mut Vm, _: Args) -> Result<usize, LuaError> {
+    vm.charge_fuel(super::CALL_FUEL)?;
+    context.state.borrow_mut().request_debug_pause(vm)?;
+    Ok(0)
 }
 
 fn shrine(_: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {

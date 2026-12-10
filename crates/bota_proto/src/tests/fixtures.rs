@@ -1085,6 +1085,17 @@ pub fn slot_order(slot: u8) -> SlotOrder {
 /// Every [`ServerMsg`] variant.
 pub fn all_server_msgs() -> Vec<ServerMsg> {
     vec![
+        ServerMsg::WorkshopCastability(WorkshopCastabilityView {
+            tick: 5400,
+            team: Team::Dire,
+            units: vec![(
+                entity(3),
+                WorkshopCastability {
+                    abilities: 0b101,
+                    items: 1 << ItemSlot::TOWN_PORTAL.0,
+                },
+            )],
+        }),
         ServerMsg::PauseChanged {
             tick: 5400,
             pause: world_view(0).pause.unwrap(),
@@ -1324,5 +1335,6 @@ pub fn server_msg_name(msg: &ServerMsg) -> &'static str {
         ServerMsg::TimeLimitNear { .. } => "TimeLimitNear",
         ServerMsg::SeatIdentity(_) => "SeatIdentity",
         ServerMsg::PauseChanged { .. } => "PauseChanged",
+        ServerMsg::WorkshopCastability(_) => "WorkshopCastability",
     }
 }

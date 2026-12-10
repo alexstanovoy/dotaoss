@@ -649,7 +649,7 @@ impl World {
         }
         self.death_throes(body, was_broken);
         self.on_death_demonicon_warrior(body, killer, was_broken);
-        self.bury_lair(body, credit.killer_team);
+        self.bury_lair(body, killer, credit.killer_team);
         self.bury_tormentor(body, credit.killer_team);
         self.feed_flesh_heaps(fallen, credited_hero);
         self.feed_death_charges(fallen);

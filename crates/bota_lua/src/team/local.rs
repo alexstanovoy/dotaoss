@@ -11,12 +11,20 @@ pub struct LocalSeatTick {
     pub slot: SlotId,
     /// Order rejections and chat, before the snapshot.
     pub before: Vec<ServerMsg>,
-    /// The tick's events and, when the match ends, its result.
+    /// Workshop observations, the tick's events, and, when the match ends, its result.
     pub after: Vec<ServerMsg>,
 }
 
 impl LocalSeatTick {
     fn fits(&self, view: &SharedTeamView, session: &ClientSession) -> bool {
+        let after = match self.after.as_slice() {
+            [ServerMsg::WorkshopCastability(workshop), rest @ ..]
+                if workshop.tick == view.tick() && workshop.team == view.team() =>
+            {
+                rest
+            }
+            after => after,
+        };
         session.team() == view.team()
             && session.slot() == Some(self.slot)
             && self.before.iter().all(|message| {
@@ -28,7 +36,7 @@ impl LocalSeatTick {
                 )
             })
             && matches!(
-                self.after.as_slice(),
+                after,
                 [ServerMsg::Events { tick, .. }]
                     | [ServerMsg::Events { tick, .. }, ServerMsg::MatchOver { .. }]
                     if *tick == view.tick()

@@ -185,6 +185,50 @@ fn pause_freezes_snapshot_ticks_until_the_resume_countdown_ends() {
 }
 
 #[test]
+fn a_bot_debug_pause_stops_a_live_match_before_the_normal_pause_window() {
+    let (_server, mut clients, _) = running_three(true, Spectators::Off);
+    clients[0].send(&ClientMsg::Order {
+        seq: 71,
+        unit: None,
+        order: Order::DebugPause,
+        seen: Some(1),
+        queue: false,
+    });
+    for client in &mut clients {
+        client.send(&ClientMsg::Ack { tick: 1 });
+    }
+    let tick = clients[1].recv_until(|msg| match msg {
+        ServerMsg::PauseChanged { tick, pause } => {
+            assert_eq!(pause.paused_by, Some(SlotId(0)));
+            assert_eq!(pause.resume_countdown_ticks, 0);
+            Some(tick)
+        }
+        _ => None,
+    });
+    assert_eq!(tick, 2);
+    clients[1].send(&ClientMsg::Order {
+        seq: 72,
+        unit: None,
+        order: Order::Move {
+            target: Target::None,
+        },
+        seen: Some(tick),
+        queue: false,
+    });
+    clients[1].recv_until(|msg| match msg {
+        ServerMsg::OrderRejected { seq: 72, reason } => {
+            assert_eq!(reason, RejectReason::NotReady);
+            Some(())
+        }
+        ServerMsg::Snapshot { view } => {
+            assert_eq!(view.tick, tick);
+            None
+        }
+        _ => None,
+    });
+}
+
+#[test]
 fn orders_during_active_pause_are_rejected_and_reconnect_broadcasts_unlocked_pause_state() {
     let (server, mut clients, keys) = running_three(true, Spectators::Off);
     let mut c2 = clients.pop().expect("seat 2");

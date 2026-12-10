@@ -1,5 +1,5 @@
 //! Protocol-only E2E tests for view-contract privacy & legality parity:
-//! full 26-order x 11-control legality parity, cross-team illusion ownership,
+//! full 27-order x 11-control legality parity, cross-team illusion ownership,
 //! fog-of-war byte-identity & Infest privacy, all 22 hidden-body mechanics,
 //! offensive/reactive/fogged `ItemProc` events with replay parity, and order-legality edge cases.
 
@@ -13,9 +13,10 @@ use bota_proto::{
     Order, RejectReason as Rj, RulePreset, RuneKind, ServerMsg, SlotId, StatusFlags as Sf,
     TalentSlot, Target, Team, UnitKind as Uk, UpgradeKind, Vec2, WorldView, encode_frame_to_vec,
 };
+use bota_replay::project::TeamProjector;
 use bota_testkit::{
-    ARENA_WEST, Checkpoint, DurationExt, Seat, SeatHandle, TestServer, arena_east, item,
-    neutral_tier_of, offset,
+    ARENA_WEST, Checkpoint, DurationExt, ScenarioBuilder, Seat, SeatHandle, TestServer, arena_east,
+    item, neutral_tier_of, offset,
 };
 
 const MID: Vec2 = Vec2::from_ints(7500, 7500);
@@ -29,10 +30,10 @@ fn snapshot_bytes(s: &TestServer, seat: SeatHandle) -> Vec<u8> {
 }
 
 // =========================================================================
-// 1. Control Table (all 26 Order variants x 11 control states x queued)
+// 1. Control Table (all 27 Order variants x 11 control states x queued)
 // =========================================================================
 
-const ORDER_KINDS: usize = 26;
+const ORDER_KINDS: usize = 27;
 
 const fn order_kind(order: &Order) -> usize {
     match order {
@@ -62,11 +63,12 @@ const fn order_kind(order: &Order) -> usize {
         Order::Cheat { .. } => 23,
         Order::EjectFromStash { .. } => 24,
         Order::ChooseUpgrade { .. } => 25,
+        Order::DebugPause => 26,
     }
 }
 
 #[test]
-fn control_table_all_26_orders_across_11_control_states() {
+fn control_table_all_27_orders_across_11_control_states() {
     #[derive(Clone, Copy)]
     enum Ctrl {
         Clear,
@@ -235,8 +237,9 @@ fn control_table_all_26_orders_across_11_control_states() {
         check(Order::Buyback, false);
         check(craft(0, 0), false);
         check(cheat(Cheat::Gold { amount: 1 }), false);
+        check(Order::DebugPause, true);
     }
-    assert!(covered.iter().all(|&c| c), "all 26 Order variants covered");
+    assert!(covered.iter().all(|&c| c), "all 27 Order variants covered");
     assert!(decided > 300, "decided only {decided} cells");
 }
 
@@ -426,16 +429,16 @@ fn cross_team_illusions_reflection_wall_and_dark_portrait_owners() {
 // 3. Fog of War Byte-Identity, Diagonal MoveDirection, and Infest Privacy
 // =========================================================================
 
-fn fog_fountain_pair(hero: HeroId, level: u8, spectator: bool) -> (TestServer, [SeatHandle; 2]) {
+fn fog_fountain_pair(
+    builder: ScenarioBuilder,
+    hero: HeroId,
+    level: u8,
+) -> (TestServer, [SeatHandle; 2]) {
     let rad_home = offset(map_of(DOTA_ID).fountains[0], 500, 500);
     let dire_home = offset(map_of(DOTA_ID).fountains[1], -500, -500);
-    let mut b = TestServer::builder()
+    let (mut s, [rad, dire]) = builder
         .preset(RulePreset::SoloMid)
-        .no_creeps();
-    if spectator {
-        b = b.with_spectator();
-    }
-    let (mut s, [rad, dire]) = b
+        .no_creeps()
         .seats([
             Seat::rad(hero).at(MID).level(level).max_abilities(),
             Seat::dire(HeroId::AXE).at(offset(MID, 500, 0)),
@@ -453,7 +456,7 @@ fn fog_illusion_bytes(
     expected_illusions: usize,
     action: impl FnOnce(&mut TestServer, SeatHandle),
 ) -> Vec<Vec<u8>> {
-    let (mut s, [rad, dire]) = fog_fountain_pair(hero, 13, true);
+    let (mut s, [rad, dire]) = fog_fountain_pair(TestServer::builder().with_spectator(), hero, 13);
     assert!(s.view_of(dire).player(SlotId(0)).unwrap().unit.is_none());
 
     action(&mut s, rad);
@@ -550,7 +553,11 @@ fn fow_byte_identity_manta_illusion_rune_and_mirror_image() {
 #[test]
 fn fow_byte_identity_monkey_king_mischief_including_reentry() {
     let mischief_run = |cast_it: bool| {
-        let (mut s, [mk, dire]) = fog_fountain_pair(HeroId::MONKEY_KING, 11, false);
+        let (mut s, [mk, dire]) = fog_fountain_pair(
+            TestServer::builder().with_replay_parity(),
+            HeroId::MONKEY_KING,
+            11,
+        );
         let cast_m = Order::Cast {
             slot: s.view(mk).ability_slot(Ab::MISCHIEF),
             target: Target::None,
@@ -565,16 +572,60 @@ fn fow_byte_identity_monkey_king_mischief_including_reentry() {
         }
         pad_to(&mut s, t0, 600.ms());
         let fog_bytes = snapshot_bytes(&s, dire);
+        let fog_castability = s.session(dire).workshop_castability().to_vec();
+        assert!(s.entity_of(dire, mk).is_none(), "Monkey King is in fog");
         s.hero(mk).at(MID);
         s.hero(dire).at(offset(MID, 500, 0));
         s.advance(100.ms());
-        (fog_bytes, snapshot_bytes(&s, dire))
+        let unit = s.seen_hero(dire, mk);
+        let slot = unit.ability_slot(Ab::MISCHIEF);
+        let ready = s
+            .session(dire)
+            .workshop_castability()
+            .iter()
+            .any(|(id, ready)| *id == unit.id && ready.ability(slot));
+        let returned_bytes = snapshot_bytes(&s, dire);
+        let tick = s.view_of(dire).tick;
+        let mut projector = TeamProjector::new(Team::Dire);
+        let mut replay_id = None;
+        let mut replay_ready = false;
+        for record in s.replay_records() {
+            match projector.project_record(&record) {
+                Some(ServerMsg::Snapshot { view }) if view.tick == tick => {
+                    let unit = view
+                        .units
+                        .iter()
+                        .find(|unit| unit.hero == Some(HeroId::MONKEY_KING))
+                        .expect("Monkey King re-enters sight in the replay");
+                    assert_eq!(unit.abilities[usize::from(slot.0)].id, Ab::MISCHIEF);
+                    replay_id = Some(unit.id);
+                }
+                Some(ServerMsg::WorkshopCastability(observation)) => {
+                    assert_eq!(observation.team, Team::Dire);
+                    if observation.tick == tick {
+                        let id = replay_id.expect("the replay snapshot precedes its readiness");
+                        replay_ready = observation
+                            .units
+                            .iter()
+                            .any(|row| row.0 == id && row.1.ability(slot));
+                    }
+                }
+                _ => {}
+            }
+        }
+        assert!(replay_id.is_some());
+        assert_eq!(
+            replay_ready, ready,
+            "replay readiness agrees with the live view"
+        );
+        ((fog_bytes, fog_castability, returned_bytes), ready)
     };
-    assert_eq!(
-        mischief_run(false),
-        mischief_run(true),
-        "fogged Mischief leaked"
-    );
+    let (quiet, ready) = mischief_run(false);
+    let (cast, cooling_down) = mischief_run(true);
+    // Headless Dota 7.42a answers Mischief's readiness once its owner is in sight again.
+    assert!(ready);
+    assert!(!cooling_down);
+    assert_eq!(quiet, cast, "fogged Mischief leaked into the snapshots");
 }
 
 #[test]

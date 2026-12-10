@@ -1,8 +1,9 @@
 use bota_lua::{BotSeat, LuaTeam, ModuleBank, SCRIPT_LIMITS, TeamTurn};
 use bota_proto::{
-    AbilityId, HeroId, ItemId, Order, PickPhase, RulePreset, SlotId, StatusFlags, Vec2,
+    AbilityId, ControlKind, DamageKind, HeroId, ItemId, Order, PickPhase, RulePreset, SlotId,
+    StatusFlags, UnitKind, Vec2,
 };
-use bota_testkit::{DurationExt, Seat, SeatHandle, TestServer, ability, item};
+use bota_testkit::{DurationExt, Seat, SeatHandle, TestServer, ability, arena_east, item};
 
 fn workshop(seats: &[SeatHandle], scripts: &[(&str, &str)]) -> LuaTeam {
     let mut modules = ModuleBank::new(SCRIPT_LIMITS);
@@ -174,38 +175,76 @@ fn require_shares_a_module_that_reads_get_bot_between_teammates() {
 }
 
 #[test]
-fn enemy_cooldowns_use_sentinels_without_aborting_the_bot() {
-    // Dota 7.42a, build 6997, hides remaining cooldowns on enemy spells and items.
+fn visible_enemy_castability_and_cooldown_sentinels_are_independent() {
+    // Dota 7.42a, build 6997: a visible enemy reports castability while cooldowns stay private.
     let (mut server, [bot, opponent]) = TestServer::arena([
         Seat::rad(HeroId::LINA).passive(),
         Seat::dire(HeroId::KUNKKA)
             .passive()
             .learn(ability("kunkka_torrent"), 1)
-            .item(ItemId::BLINK_DAGGER),
+            .learn(ability("kunkka_tidebringer"), 1)
+            .item(ItemId::BLINK_DAGGER)
+            .item(ItemId::MAGIC_WAND),
     ])
+    .with_fog()
     .build();
-    let target = server.session(bot).own_hero().expect("hero").pos;
-    server
-        .hero(opponent)
-        .cast_on(ability("kunkka_torrent"), target)
-        .until_completed();
     let mut lua = workshop(
         &[bot],
         &[(
             "bot_generic",
             r#"
+        local phase, last_torrent, last_blink = 0
         function Think()
+            phase = phase + 1
+            if phase == 6 then
+                assert(not last_torrent:IsFullyCastable() and not last_blink:IsFullyCastable(), 'fogged handles')
+                return
+            end
             local enemy = GetUnitList(UNIT_LIST_ENEMY_HEROES)[1]
             local torrent = enemy:GetAbilityByName('kunkka_torrent')
             local blink = enemy:GetItemInSlot(enemy:FindItemSlot('item_blink'))
-            for _, spell in ipairs({assert(torrent), assert(blink)}) do
+            local wand = enemy:GetItemInSlot(enemy:FindItemSlot('item_magic_wand'))
+            for _, spell in ipairs({assert(torrent), assert(blink), assert(wand)}) do
                 assert(spell:GetCooldownTimeRemaining() == -1, spell:GetName())
                 assert(spell:IsCooldownReady() == false, spell:GetName())
-                assert(type(spell:IsFullyCastable()) == 'boolean', spell:GetName())
             end
+            assert(torrent:IsFullyCastable() == (phase ~= 2 and phase ~= 4), 'Torrent, phase '..phase)
+            assert(blink:IsFullyCastable() == (phase ~= 3 and phase ~= 4), 'Blink, phase '..phase)
+            assert(wand:IsFullyCastable(), 'Wand castability ignores its charges')
+            assert(enemy:GetAbilityByName('kunkka_tidebringer'):IsFullyCastable(), 'trained Tidebringer')
+            assert(not enemy:GetAbilityByName('kunkka_ghostship'):IsFullyCastable(), 'untrained Ghostship')
+            last_torrent, last_blink = torrent, blink
         end
     "#,
         )],
+    );
+    think(&mut lua, &server, bot);
+    let target = server.session(bot).own_hero().expect("hero").pos;
+    server
+        .hero(opponent)
+        .cast_on(ability("kunkka_torrent"), target)
+        .until_cast();
+    think(&mut lua, &server, bot);
+    server.hero(opponent).refresh();
+    server.hit(bot, opponent, 20, DamageKind::Pure);
+    assert!(server.view(opponent).item_mute(ItemId::BLINK_DAGGER) >= 2.s());
+    think(&mut lua, &server, bot);
+    server.set_mana(opponent, 0);
+    think(&mut lua, &server, bot);
+    server.wait_until(4.s(), "Blink's damage lock ends", |server| {
+        server
+            .view(opponent)
+            .item_mute(ItemId::BLINK_DAGGER)
+            .is_zero()
+    });
+    server.hero(opponent).refresh();
+    server.hero(bot).control(opponent, ControlKind::Hex, 2.s());
+    think(&mut lua, &server, bot);
+    server.hero(opponent).at(arena_east(4000));
+    assert!(
+        server
+            .find_unit(bot, |unit| unit.hero == Some(opponent.hero()))
+            .is_none()
     );
     think(&mut lua, &server, bot);
 }
@@ -495,7 +534,8 @@ fn both_neutral_slots_are_visible_on_a_visible_enemy() {
 }
 
 #[test]
-fn legacy_courier_purchase_routes_to_the_current_seats_own_courier() {
+fn legacy_courier_purchase_for_another_seat_returns_68_without_an_order() {
+    // Dota 7.42a, build 6997: a foreign courier refuses the purchase with code 68.
     let (mut server, [first, bot, _]) = TestServer::builder()
         .arena_defaults()
         .seats([
@@ -512,24 +552,17 @@ fn legacy_courier_purchase_routes_to_the_current_seats_own_courier() {
         function Think()
             local courier = GetCourier(0)
             assert(courier ~= GetCourierForPlayer(GetBot():GetPlayerID()))
-            assert(courier:ActionImmediate_PurchaseItem('item_branches') == PURCHASE_ITEM_SUCCESS)
+            assert(courier:ActionImmediate_PurchaseItem('item_branches') == 68, 'foreign courier result')
         end
     "#,
         )],
     );
     let turn = think(&mut lua, &server, bot);
-    let courier = server.courier(bot).expect("own courier");
-    assert!(turn.bots[0].orders.iter().any(|order| {
-        order.unit == Some(courier.id())
-            && order.order
-                == Order::Buy {
-                    item: ItemId::IRON_BRANCH,
-                }
-    }));
+    assert!(turn.bots[0].orders.is_empty());
     let gold = server.player(bot).gold();
     let teammate_gold = server.player(first).gold();
     server.step_issued(bot, &turn.bots[0].orders);
-    assert!(server.player(bot).gold() < gold);
+    assert_eq!(server.player(bot).gold(), gold);
     assert_eq!(server.player(first).gold(), teammate_gold);
 }
 
@@ -663,21 +696,32 @@ fn an_enemy_heros_net_worth_is_private() {
 }
 
 #[test]
-fn debug_pause_is_available_to_workshop_scripts() {
-    // Dota 7.42a, build 6997: DebugPause is a bot global.
-    let (server, [bot, _]) = TestServer::arena_duel(HeroId::LINA, HeroId::KUNKKA);
+fn workshop_debug_pause_pauses_the_match_and_returns_no_values() {
+    // Dota 7.42a, build 6997: DebugPause pauses the game even with sv_cheats off.
+    let (mut server, [bot, _]) = TestServer::builder()
+        .cheats(false)
+        .seats([Seat::rad(HeroId::LINA), Seat::dire(HeroId::KUNKKA)])
+        .build();
     let mut lua = workshop(
         &[bot],
         &[(
             "bot_generic",
             r#"
         function Think()
-            assert(type(DebugPause) == 'function', 'DebugPause must be callable')
+            assert(select('#', DebugPause()) == 0, 'unexpected return value')
         end
     "#,
         )],
     );
-    think(&mut lua, &server, bot);
+    let turn = think(&mut lua, &server, bot);
+    server.step_issued(bot, &turn.bots[0].orders);
+    assert_eq!(
+        server.session(bot).pause().unwrap().paused_by,
+        Some(SlotId(0))
+    );
+    let paused_at = server.game_time();
+    server.advance(1.s());
+    assert_eq!(server.game_time(), paused_at);
 }
 
 #[test]
@@ -819,6 +863,142 @@ fn workshop_damage_callback_receives_the_observed_attacker_and_victim() {
         .hero(attacker)
         .cast_on(ability("lina_dragon_slave"), target)
         .until_damage_on(bot);
+    think(&mut lua, &server, bot);
+}
+
+#[test]
+fn workshop_callbacks_name_summon_and_illusion_attackers_for_hero_damage() {
+    // Dota 7.42a routes damage to the victim hero's player, including a hero illusion's owner.
+    // An owned non-hero can also be the attacker, but taking damage doesn't call its owner.
+    let (mut server, [lina, chen]) = TestServer::arena([
+        Seat::rad(HeroId::LINA).held(),
+        Seat::dire(HeroId::CHEN)
+            .level(7)
+            .learn(AbilityId::HOLY_PERSUASION, 4)
+            .item(ItemId::MANTA)
+            .held(),
+    ])
+    .build();
+    let at = server.view(lina).pos + Vec2::from_ints(0, 100);
+    let centaur = server.spawn_demo_neutral_at(chen, bota_core::NeutralKind::CentaurKhan, at);
+    server
+        .hero(chen)
+        .cast_on(AbilityId::HOLY_PERSUASION, centaur)
+        .until_cast();
+    server.unit(centaur).stop();
+    server.hero(chen).use_item(ItemId::MANTA).until_cast();
+    server.wait_status_end(chen, StatusFlags::INVULNERABLE);
+    let image = server.require_unit(chen, |body| {
+        body.hero == Some(HeroId::CHEN) && body.is_illusion
+    });
+    // A forced VScript cast from a normal illusion works in Dota 7.42a. Dota is wrong to allow
+    // that cast. An ordinary illusion in bota cannot cast its copied spells.
+    server
+        .unit(image)
+        .try_cast_on(AbilityId::HOLY_PERSUASION, centaur)
+        .expect_any_rejected();
+
+    let script = [(
+        "bot_generic",
+        r#"
+        local registered, summon_hits, illusion_hits, illusion_hurt = false, 0, 0, 0
+        function Think()
+            if registered then
+                assert(summon_hits >= 1 and illusion_hits == 1 and illusion_hurt == 1, 'callback counts')
+                return
+            end
+            registered = true
+            local bot = GetBot()
+            local enemy = assert(GetUnitList(UNIT_LIST_ENEMY_HEROES)[1])
+            local lina, chen = bot, enemy
+            if GetTeam() == TEAM_DIRE then lina, chen = enemy, bot end
+            InstallCastCallback(chen:GetPlayerID(), function()
+                error('a controlled Centaur does not deliver a cast callback')
+            end)
+            InstallDamageCallback(chen:GetPlayerID(), function(event)
+                assert(event.unit ~= chen and event.unit:GetUnitName() == 'npc_dota_hero_chen', 'unexpected damage to a summon')
+                assert(event.unit:IsIllusion() == (GetTeam() == TEAM_DIRE) and event.attacking_unit == lina)
+                illusion_hurt = illusion_hurt + 1
+            end)
+            InstallDamageCallback(lina:GetPlayerID(), function(event)
+                assert(event.unit == lina and event.player_id == lina:GetPlayerID())
+                assert(event.attacking_player_id == chen:GetPlayerID())
+                local attacker = assert(event.attacking_unit)
+                if attacker:GetUnitName() == 'npc_dota_neutral_centaur_khan' then
+                    assert(event.ability:GetName() == 'centaur_khan_war_stomp')
+                    summon_hits = summon_hits + 1
+                else
+                    assert(attacker ~= chen and attacker:GetUnitName() == 'npc_dota_hero_chen')
+                    assert(event.ability == nil and attacker:IsIllusion() == (GetTeam() == TEAM_DIRE))
+                    illusion_hits = illusion_hits + 1
+                end
+            end)
+        end
+    "#,
+    )];
+    let mut radiant = workshop(&[lina], &script);
+    let mut dire = workshop(&[chen], &script);
+    think(&mut radiant, &server, lina);
+    think(&mut dire, &server, chen);
+    server.hit(lina, centaur, 31, DamageKind::Pure);
+    server.hit(lina, image, 41, DamageKind::Pure);
+    server.unit(image).hit(lina, 17, DamageKind::Pure);
+    server
+        .unit(centaur)
+        .cast(ability("centaur_khan_war_stomp"))
+        .until_damage_on(lina);
+    think(&mut radiant, &server, lina);
+    think(&mut dire, &server, chen);
+}
+
+#[test]
+fn workshop_cast_callback_names_a_cast_capable_illusion() {
+    let (mut server, [bot, venge]) = TestServer::arena([
+        Seat::rad(HeroId::LINA).passive(),
+        Seat::dire(HeroId::VENGEFUL_SPIRIT)
+            .level(12)
+            .learn(AbilityId::MAGIC_MISSILE, 4)
+            .learn(AbilityId::VENGEANCE_AURA, 4)
+            .scepter()
+            .passive(),
+    ])
+    .build();
+    let mut lua = workshop(
+        &[bot],
+        &[(
+            "bot_generic",
+            r#"
+        local registered, casts = false, 0
+        function Think()
+            if registered then
+                assert(casts == 1, 'expected one cast from the Scepter illusion')
+                return
+            end
+            registered = true
+            local hero = assert(GetUnitList(UNIT_LIST_ENEMY_HEROES)[1])
+            local player = hero:GetPlayerID()
+            InstallCastCallback(player, function(event)
+                assert(event.player_id == player and event.unit ~= hero)
+                assert(event.ability:GetName() == 'vengefulspirit_magic_missile')
+                casts = casts + 1
+            end)
+        end
+    "#,
+        )],
+    );
+    think(&mut lua, &server, bot);
+    server.kill_credited(bot, venge);
+    let illusion = server.wait_spawn(venge, "Scepter illusion", |unit| {
+        unit.is_illusion
+            && unit
+                .effects
+                .iter()
+                .any(|effect| effect.id == bota_proto::EffectId::VENGEANCE_HYBRID)
+    });
+    server
+        .unit(illusion)
+        .cast_on(AbilityId::MAGIC_MISSILE, bot)
+        .until_cast();
     think(&mut lua, &server, bot);
 }
 
@@ -977,6 +1157,84 @@ fn workshop_roshan_death_callback_receives_the_killer() {
     server.hero(bot).destroy(roshan);
     server.wait_death(roshan);
     think(&mut lua, &server, bot);
+}
+
+#[test]
+fn workshop_roshan_callback_keeps_the_visible_killer_when_roshan_is_in_fog() {
+    // Dota 7.42a, build 6997: visibility of Roshan does not gate his death callback.
+    assert_roshan_callback_in_fog(false);
+}
+
+#[test]
+fn workshop_roshan_callback_keeps_a_fogged_enemy_killer_private() {
+    // Dota 7.42a is wrong to expose the enemy killer's live handle through this callback
+    // when the observing side has no vision of that unit.
+    assert_roshan_callback_in_fog(true);
+}
+
+fn assert_roshan_callback_in_fog(hide_killer: bool) {
+    let (mut server, [bot, killer, spotter]) = TestServer::arena([
+        Seat::rad(HeroId::LINA).passive(),
+        Seat::dire(HeroId::KUNKKA).passive(),
+        Seat::dire(HeroId::AXE).passive(),
+    ])
+    .with_fog()
+    .with_spectator()
+    .build();
+    server.start_game();
+    let pit = server
+        .full_view()
+        .units()
+        .find(|unit| unit.kind == UnitKind::Roshan)
+        .unwrap()
+        .pos;
+    assert!(server.roshan(bot).is_none() && server.roshan(killer).is_none());
+    server.hero(spotter).at(pit - Vec2::from_ints(350, 0));
+    server.wait_until(2.s(), "Dire has vision of Roshan", |server| {
+        server.roshan(killer).is_some()
+    });
+    let roshan = server.roshan(killer).expect("Dire sees Roshan");
+    assert!(
+        server.roshan(bot).is_none(),
+        "Radiant has no vision of Roshan"
+    );
+    if hide_killer {
+        server.hero(killer).at(arena_east(4000));
+    }
+    assert_eq!(server.entity_of(bot, killer).is_some(), !hide_killer);
+    let script = [(
+        "bot_generic",
+        r#"
+        local registered, deaths = false, 0
+        function Think()
+            if registered then
+                assert(deaths == 1, 'expected one Roshan callback')
+                return
+            end
+            registered = true
+            local killer
+            if GetTeam() == TEAM_DIRE then
+                killer = GetBot()
+            else
+                for _, enemy in ipairs(GetUnitList(UNIT_LIST_ENEMY_HEROES)) do
+                    if enemy:GetUnitName() == 'npc_dota_hero_kunkka' then killer = enemy; break end
+                end
+            end
+            InstallRoshanDeathCallback(function(event)
+                assert(event.killer == killer and event.unit == nil and event.team == nil, 'Roshan killer')
+                deaths = deaths + 1
+            end)
+        end
+    "#,
+    )];
+    let mut radiant = workshop(&[bot], &script);
+    let mut dire = workshop(&[killer], &script);
+    think(&mut radiant, &server, bot);
+    think(&mut dire, &server, killer);
+    server.hero(killer).destroy(roshan);
+    server.wait_death(roshan);
+    think(&mut radiant, &server, bot);
+    think(&mut dire, &server, killer);
 }
 
 #[test]

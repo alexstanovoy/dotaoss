@@ -219,6 +219,12 @@ const _: () = {
     let image_wire = 2 * 2 * 5;
     let bar_wire = 2 * 5 + 1 + MAX_ABILITY_SLOTS * 3;
     assert!(MAX_SIDE_IMAGES * image_wire + MAX_SIDE_BARS * bar_wire <= MAX_PAYLOAD_LEN);
+    // Two handle varints, an ability byte and the item-mask varint per row.
+    assert!(MAX_VIEW_UNITS * (2 * 5 + 1 + 5) + 16 <= MAX_PAYLOAD_LEN);
+    assert!(
+        MAX_VIEW_UNITS * size_of::<(crate::EntityId, crate::WorkshopCastability)>()
+            <= MAX_DECODED_BYTES
+    );
 };
 
 const _: () = {

@@ -148,6 +148,7 @@ struct StreamState {
     /// The snapshot tick not yet handed out for acknowledgement.
     unacked: Option<u32>,
     pause_update: Option<(u32, bota_proto::PauseView)>,
+    workshop_castability: Vec<(EntityId, bota_proto::WorkshopCastability)>,
 }
 
 /// The terminal fact received for this local session; no simulation state is inferred.
@@ -329,6 +330,10 @@ impl ClientSession {
             )
             .into()),
             ServerMsg::Snapshot { view } => self.ingest_snapshot(view, obs),
+            ServerMsg::WorkshopCastability(ref view) => {
+                self.ingest_workshop_castability(view)?;
+                Ok(Ingested::Passed(Box::new(msg)))
+            }
             ServerMsg::PauseChanged { tick, pause } => {
                 self.update_pause(tick, pause)?;
                 Ok(Ingested::Passed(Box::new(msg)))
@@ -381,6 +386,46 @@ impl ClientSession {
             | ServerMsg::TimeLimitNear { .. }
             | ServerMsg::Ping) => Ok(Ingested::Passed(Box::new(other))),
         }
+    }
+
+    fn ingest_workshop_castability(
+        &mut self,
+        observation: &bota_proto::WorkshopCastabilityView,
+    ) -> Result<(), SessionError> {
+        let view = self.current().ok_or(SessionError::NoSnapshot)?;
+        let Some(team) = view.viewer else {
+            return Ok(());
+        };
+        if view.tick != observation.tick
+            || observation.team != team
+            || self.strict() && self.stream.pending_tick != Some(view.tick)
+        {
+            return Err(SessionError::Stream(
+                "Workshop castability does not match the pending side snapshot",
+            ));
+        }
+        if !self.stream.workshop_castability.is_empty()
+            || observation.units.len() > bota_proto::limits::MAX_VIEW_UNITS
+            || !observation
+                .units
+                .windows(2)
+                .all(|pair| pair[0].0 < pair[1].0)
+            || observation
+                .units
+                .iter()
+                .any(|(id, _)| view.unit(*id).is_none_or(|unit| unit.team == team))
+        {
+            return Err(SessionError::Stream("invalid Workshop castability rows"));
+        }
+        self.stream
+            .workshop_castability
+            .clone_from(&observation.units);
+        Ok(())
+    }
+
+    /// Readiness disclosed alongside the current snapshot, in entity-handle order.
+    pub fn workshop_castability(&self) -> &[(EntityId, bota_proto::WorkshopCastability)] {
+        &self.stream.workshop_castability
     }
 
     fn finish_match(
@@ -489,6 +534,7 @@ impl ClientSession {
         self.missiles = Missiles::default();
         self.recent_events.clear();
         self.recent_team_lines.clear();
+        self.stream.workshop_castability.clear();
         self.scan = scan::ScanFacts::default();
         if let (Some(team), Some(view)) = (prune_neutral_for, &self.current) {
             self.neutral.prune(view, Some(team));
@@ -631,6 +677,7 @@ impl ClientSession {
 
     fn finish_snapshot_fold(&mut self, view: Arc<WorldView>) -> Ingested {
         self.stream.without_snapshot = 0;
+        self.stream.workshop_castability.clear();
         let body_before = self.own_body();
         self.fold_snapshot(&view);
         let tick = view.tick;

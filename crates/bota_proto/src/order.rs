@@ -692,6 +692,8 @@ pub enum Order {
         /// The option, counted from 1.
         option: u8,
     },
+    /// Pause from a Workshop bot. This seat order names no unit and never queues.
+    DebugPause,
 }
 
 /// An Aghanim's upgrade that offers numbered options to choose from.
@@ -801,6 +803,7 @@ impl Order {
             | Order::Disassemble { .. }
             | Order::SetCombineLock { .. }
             | Order::Glyph
+            | Order::DebugPause
             | Order::Buyback
             | Order::CraftNeutral { .. }
             | Order::ToggleAuto { .. }
@@ -902,6 +905,7 @@ impl Order {
             | Order::Disassemble { .. }
             | Order::SetCombineLock { .. }
             | Order::Glyph
+            | Order::DebugPause
             | Order::Buyback
             | Order::Scan { .. }
             | Order::CraftNeutral { .. }

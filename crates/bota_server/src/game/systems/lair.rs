@@ -79,7 +79,12 @@ impl World {
             .any(|lair| lair.unit == Some(unit) && lair.travelling)
     }
 
-    pub(crate) fn bury_lair(&mut self, unit: Entity, killer_team: Option<bota_proto::Team>) {
+    pub(crate) fn bury_lair(
+        &mut self,
+        unit: Entity,
+        killer: Option<Entity>,
+        killer_team: Option<bota_proto::Team>,
+    ) {
         let Some(index) = self.lairs.iter().position(|lair| lair.unit == Some(unit)) else {
             return;
         };
@@ -98,10 +103,11 @@ impl World {
             kind: bota_proto::EventKind::BossFell {
                 objective: def.objective,
                 team,
+                killer: killer.map(crate::game::wire_id),
             },
             visible_to: crate::game::EventVisibility::Everyone,
             gold_hidden_from: None,
-            source_told_to: crate::game::EventVisibility::Everyone,
+            source_told_to: self.who_may_name(killer),
         });
         let falls = self.lairs[index].falls.saturating_add(1);
         if let Some(at) = self.pos(unit) {

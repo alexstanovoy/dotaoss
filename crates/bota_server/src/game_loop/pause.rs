@@ -51,6 +51,17 @@ impl MatchPause {
             return false;
         }
         *ready_at = tick.saturating_add(PAUSE_COOLDOWN_TICKS);
+        self.begin(slot, team, now);
+        true
+    }
+
+    pub(super) fn start_debug(&mut self, slot: SlotId, team: Team, now: Instant) {
+        if self.active.is_none() {
+            self.begin(slot, team, now);
+        }
+    }
+
+    fn begin(&mut self, slot: SlotId, team: Team, now: Instant) {
         let lock_until = self.team_locks[team_slot(team)];
         self.active = Some(ActivePause {
             started: now,
@@ -60,7 +71,6 @@ impl MatchPause {
             lock_until,
             resume_at: None,
         });
-        true
     }
 
     pub(super) fn auto_resume_if_expired(&mut self, now: Instant) {

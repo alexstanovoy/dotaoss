@@ -88,6 +88,7 @@ pub const fn order_queues(order: Order) -> bool {
         | Order::Disassemble { .. }
         | Order::SetCombineLock { .. }
         | Order::Glyph
+        | Order::DebugPause
         | Order::Buyback
         | Order::Scan { .. }
         | Order::CraftNeutral { .. }

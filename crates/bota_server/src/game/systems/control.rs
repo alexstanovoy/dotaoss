@@ -279,6 +279,7 @@ pub const fn order_reach(order: &Order) -> Reach {
         | Order::CraftNeutral { .. } => Reach::Unit,
         Order::Cheat { .. }
         | Order::Glyph
+        | Order::DebugPause
         | Order::Scan { .. }
         | Order::Buyback
         | Order::EjectFromStash { .. } => Reach::Seat,

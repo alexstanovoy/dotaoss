@@ -151,6 +151,9 @@ impl Seat {
             }
             ServerMsg::Snapshot { .. } => "server sent Snapshot before MatchStart",
             ServerMsg::PauseChanged { .. } => "server changed the pause before MatchStart",
+            ServerMsg::WorkshopCastability(_) => {
+                "server sent Workshop castability before MatchStart"
+            }
             ServerMsg::Events { .. } => "server sent Events before MatchStart",
             ServerMsg::OrderRejected { .. } => "server rejected an order before MatchStart",
             ServerMsg::MatchOver { .. } => "server sent MatchOver before MatchStart",

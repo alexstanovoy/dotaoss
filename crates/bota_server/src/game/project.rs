@@ -8,7 +8,7 @@ use bota_proto::{
     AbilityId, AbilityView, AggroView, BarrierView, CastView, CreepTier, EffectView, Fixed,
     Inflictor, ItemView, Order, PlayerView, ProjectileView, SideFacts, StatusFlags, SwingView,
     TalentSlot, TalentView, Talents, Team, TetherHead, TetherSpan, TetherView, UnitKind, UnitView,
-    WorldView,
+    WorkshopCastability, WorkshopCastabilityView, WorldView,
 };
 
 use crate::game::{
@@ -19,6 +19,7 @@ use crate::profile::Phase;
 use bota_core::heroes::bristleback::data::BRISTLEBACK_BRISTLEBACK_V as BRISTLEBACK_V;
 
 const _: () = assert!(rules::TOWN_PORTAL_SLOT < u32::BITS as usize);
+const _: () = assert!(bota_proto::MAX_ABILITY_SLOTS <= u8::BITS as usize);
 
 /// The handle as it travels on the wire.
 pub fn wire_id(entity: Entity) -> bota_proto::EntityId {
@@ -93,7 +94,7 @@ impl World {
     /// Everything a viewer is allowed to be told. `None` holds nothing back.
     fn project(&self, viewer: Option<Team>) -> WorldView {
         let mut view = WorldView::default();
-        self.project_into(viewer, &mut view, &mut ProjectScratch::default());
+        self.project_into(viewer, &mut view, &mut ProjectScratch::default(), None);
         view
     }
 
@@ -102,10 +103,11 @@ impl World {
         viewer: Option<Team>,
         view: &mut WorldView,
         scratch: &mut ProjectScratch,
+        workshop: Option<&mut WorkshopCastabilityView>,
     ) {
         let _profile = self.scope(Phase::Projection);
         // The entity pass writes the fields ignored by the pattern below.
-        self.project_entities(viewer, view, scratch);
+        self.project_entities(viewer, view, scratch, workshop);
         let WorldView {
             tick,
             viewer: viewed_as,
@@ -190,6 +192,7 @@ impl World {
         viewer: Option<Team>,
         view: &mut WorldView,
         scratch: &mut ProjectScratch,
+        mut workshop: Option<&mut WorkshopCastabilityView>,
     ) {
         if view.units.capacity() == 0 {
             view.units.reserve_exact(self.entities.len());
@@ -217,8 +220,19 @@ impl World {
             if !(seen || self.own_to(viewer, entity)) {
                 continue;
             }
-            if let Some(unit) = self.told_unit(viewer, entity, view.units.get_mut(written), scratch)
-            {
+            let observe = workshop.is_some() && seen && viewer.as_ref() != self.team.get(entity);
+            if let Some((unit, castability)) = self.told_unit(
+                viewer,
+                entity,
+                view.units.get_mut(written),
+                scratch,
+                observe,
+            ) {
+                if let Some(workshop) = &mut workshop
+                    && castability != WorkshopCastability::default()
+                {
+                    workshop.units.push((unit.id, castability));
+                }
                 view.aggro
                     .extend(self.project_aggro(viewer, entity, unit.kind));
                 if let Some(previous) = view.units.get_mut(written) {
@@ -240,6 +254,9 @@ impl World {
         }
         scratch.forget_sheets();
         bound_entities(viewer, view);
+        if let Some(workshop) = workshop {
+            workshop.units.retain(|(id, _)| view.unit(*id).is_some());
+        }
     }
 
     fn project_players(&self, viewer: Option<Team>, players: &mut Vec<PlayerView>) {
@@ -426,6 +443,7 @@ impl World {
                     },
                     &mut abilities,
                     &mut Vec::new(),
+                    false,
                 );
                 abilities
             },
@@ -969,13 +987,15 @@ impl World {
         entity: Entity,
         previous: Option<&mut UnitView>,
         scratch: &mut ProjectScratch,
-    ) -> Option<UnitView> {
-        let mut unit = self.project_unit(viewer, entity, previous, scratch)?;
+        observe_castability: bool,
+    ) -> Option<(UnitView, WorkshopCastability)> {
+        let (mut unit, mut castability) =
+            self.project_unit(viewer, entity, previous, scratch, observe_castability)?;
         if let Some(team) = viewer {
             unit.vision_grant = unit.vision_grant.filter(|(side, _)| *side == team);
         }
         if viewer.is_none() || self.own_to(viewer, entity) {
-            return Some(unit);
+            return Some((unit, castability));
         }
         if self.infest_controls_host(entity) {
             unit.owner = None;
@@ -989,7 +1009,7 @@ impl World {
         if shown != entity
             && let Some(team) = viewer
         {
-            if let Some(sheet) = self.sheet_of(team, shown, scratch) {
+            if let Some(sheet) = self.sheet_of(team, shown, scratch, observe_castability) {
                 // An illusion of a hero of another side (Disruption of a foe) hides nothing from
                 // the hero's own side: it keeps the seat that commands it, not the hero's.
                 let commander = unit.owner;
@@ -1002,6 +1022,7 @@ impl World {
                 hero.items.clone_from(&sheet.items);
                 let hero_activity = sheet.body.activity;
                 bota_core::disclosure::wear_sheet(&mut unit, hero);
+                castability = sheet.castability;
                 unit.activity = bota_core::disclosure::wear_disguise_activity(
                     hero_activity,
                     unit.move_speed,
@@ -1029,7 +1050,7 @@ impl World {
         }
         unit.vision_grant = unit.vision_grant.filter(|(side, _)| Some(*side) == viewer);
         keep_to_its_side(&mut unit);
-        Some(unit)
+        Some((unit, castability))
     }
 
     /// The sheet a hero lends its illusions in one side's view, projected once for every
@@ -1040,15 +1061,16 @@ impl World {
         viewer: Team,
         hero: Entity,
         scratch: &'a mut ProjectScratch,
+        observe_castability: bool,
     ) -> Option<&'a Sheet> {
         let at = match scratch.sheets.iter().position(|(of, _)| *of == hero) {
             Some(at) => at,
             None => {
                 let sheet = (self.shows(viewer, hero)
                     && !self.mischief_disguises(Some(viewer), hero))
-                .then(|| self.project_unit(Some(viewer), hero, None, scratch))
+                .then(|| self.project_unit(Some(viewer), hero, None, scratch, observe_castability))
                 .flatten()
-                .map(|mut body| {
+                .map(|(mut body, castability)| {
                     let abilities = core::mem::take(&mut body.abilities);
                     let items = core::mem::take(&mut body.items);
                     scratch.save(&mut body);
@@ -1056,6 +1078,7 @@ impl World {
                         body,
                         abilities,
                         items,
+                        castability,
                     }
                 });
                 scratch.sheets.push((hero, sheet));
@@ -1126,7 +1149,8 @@ impl World {
         entity: Entity,
         previous: Option<&mut UnitView>,
         scratch: &mut ProjectScratch,
-    ) -> Option<UnitView> {
+        observe_castability: bool,
+    ) -> Option<(UnitView, WorkshopCastability)> {
         if self.loot.get(entity).is_some() {
             return None;
         }
@@ -1138,11 +1162,14 @@ impl World {
         let kind = *self.kind.get(entity)?;
         if self.mischief_disguises(viewer, entity) {
             let team = self.team.get(entity).copied().unwrap_or(Team::Neutral);
-            return Some(bota_core::visibility::mischief_disguise(
-                wire_id(entity),
-                transform.pos,
-                transform.facing,
-                team,
+            return Some((
+                bota_core::visibility::mischief_disguise(
+                    wire_id(entity),
+                    transform.pos,
+                    transform.facing,
+                    team,
+                ),
+                WorkshopCastability::default(),
             ));
         }
         let buffers = previous.map_or_else(
@@ -1201,7 +1228,13 @@ impl World {
                 }
             })
             .flatten();
-        self.project_equipment(entity, own_side, &mut view, &mut scratch.ability_slots);
+        let castability = self.project_equipment(
+            entity,
+            own_side,
+            &mut view,
+            &mut scratch.ability_slots,
+            observe_castability,
+        );
         view.seen_by = self.seen_by_sides(viewer, entity, true);
         view.model_team_override = self.model_team.get(entity).copied();
         let mut statuses = self.statuses_of(entity, stats);
@@ -1240,7 +1273,7 @@ impl World {
         self.project_activity(entity, own_side, &mut view);
         view.objective_ready = self.project_objective_ready(entity);
         view.deny = self.project_deny_eligibility(entity, own_side);
-        Some(view)
+        Some((view, castability))
     }
 
     fn project_objective_ready(&self, entity: Entity) -> Option<bota_proto::ObjectiveReadiness> {
@@ -1601,7 +1634,8 @@ impl World {
         own_side: bool,
         view: &mut UnitView,
         slots: &mut Vec<usize>,
-    ) {
+        observe_castability: bool,
+    ) -> WorkshopCastability {
         view.level = self.level.get(entity).map_or(0, |held| held.0);
         let clocks = self.item_clocks_of(entity);
         let mana_rate = if own_side {
@@ -1614,7 +1648,8 @@ impl World {
         } else {
             bota_proto::HeroUpgrades::default()
         };
-        self.ability_views(
+        let observe_castability = observe_castability && view.hp > 0;
+        let abilities = self.ability_views(
             entity,
             if own_side {
                 AbilityProjectionMode::Own {
@@ -1627,6 +1662,7 @@ impl World {
             },
             &mut view.abilities,
             slots,
+            observe_castability,
         );
         view.ability_layout_epoch = self
             .abilities
@@ -1634,29 +1670,76 @@ impl World {
             .map_or(0, crate::game::AbilityBook::layout_epoch);
         view.neutral = self.project_neutral(entity);
         view.items.clear();
-        let Some(bag) = self.inventory.get(entity) else {
-            return;
-        };
-        refill_items(&mut view.items, bag, mana_rate, clocks, self.tick);
-        if own_side {
-            self.price_sales(bag, &mut view.items);
-        }
-        if own_side && self.can_consume_chainmail(entity) {
-            for item in view.items.iter_mut().flatten() {
-                if item.id == bota_proto::ItemId::CHAINMAIL {
-                    item.aim = Some(bota_proto::Aim::Unit);
-                    item.alternate_action = bota_core::item_def(item.id)
-                        .and_then(|def| bota_core::item_alternate_action(def, item.aim));
+        if let Some(bag) = self.inventory.get(entity) {
+            refill_items(&mut view.items, bag, mana_rate, clocks, self.tick);
+            if own_side {
+                self.price_sales(bag, &mut view.items);
+            }
+            if own_side && self.can_consume_chainmail(entity) {
+                for item in view.items.iter_mut().flatten() {
+                    if item.id == bota_proto::ItemId::CHAINMAIL {
+                        item.aim = Some(bota_proto::Aim::Unit);
+                        item.alternate_action = bota_core::item_def(item.id)
+                            .and_then(|def| bota_core::item_alternate_action(def, item.aim));
+                    }
                 }
             }
+            view.town_portal = bag.town_portal.flatten().map(|stack| {
+                if own_side {
+                    self.priced_item_view(&stack, mana_rate, clocks)
+                } else {
+                    item_view(&stack, mana_rate, clocks, self.tick)
+                }
+            });
         }
-        view.town_portal = bag.town_portal.flatten().map(|stack| {
-            if own_side {
-                self.priced_item_view(&stack, mana_rate, clocks)
+        WorkshopCastability {
+            abilities,
+            items: if observe_castability {
+                self.workshop_castable_items(entity, view)
             } else {
-                item_view(&stack, mana_rate, clocks, self.tick)
+                0
+            },
+        }
+    }
+
+    fn workshop_castable_items(&self, entity: Entity, view: &UnitView) -> u32 {
+        let Some(bag) = self.inventory.get(entity) else {
+            return 0;
+        };
+        let mana = self.mana.get(entity).map_or(0, |mana| mana.mana.to_int());
+        let castable = |(item, stack): (&ItemView, &ItemStack)| {
+            // Dota exposes the damage lock as a cooldown, including for Blink Dagger.
+            item.cooldown_left == 0
+                && stack.damage_mute == 0
+                && mana >= self.item_mana_cost(entity, item.id)
+        };
+        let mut ready = 0;
+        for (at, (item, stack)) in view.items.iter().zip(&bag.slots).enumerate() {
+            if item.as_ref().zip(stack.as_ref()).is_some_and(castable) {
+                ready |= 1u32 << at;
             }
-        });
+        }
+        let town_portal = bag.town_portal.as_ref().and_then(Option::as_ref);
+        if view
+            .town_portal
+            .as_ref()
+            .zip(town_portal)
+            .is_some_and(castable)
+        {
+            ready |= 1 << bota_proto::ItemSlot::TOWN_PORTAL.0;
+        }
+        if view
+            .neutral
+            .zip(bag.neutral.as_ref())
+            .is_some_and(|(neutral, slot)| {
+                neutral.cooldown_left == 0
+                    && slot.artifact.damage_mute == 0
+                    && mana >= neutral.mana_cost.unwrap_or(0)
+            })
+        {
+            ready |= 1 << bota_proto::ItemSlot::NEUTRAL.0;
+        }
+        ready
     }
 
     /// Tells each view `refill_items` made of `bag` what a sale of its stack would pay.
@@ -1838,6 +1921,7 @@ struct Sheet {
     body: UnitView,
     abilities: Vec<AbilityView>,
     items: Vec<Option<bota_proto::ItemView>>,
+    castability: WorkshopCastability,
 }
 
 impl ProjectScratch {
@@ -1854,6 +1938,7 @@ impl ProjectScratch {
                 mut body,
                 abilities,
                 items,
+                castability: _,
             }) = sheet
             {
                 body.abilities = abilities;
@@ -2587,17 +2672,25 @@ impl World {
         mode: AbilityProjectionMode,
         views: &mut Vec<AbilityView>,
         slots: &mut Vec<usize>,
-    ) {
+        observe_castability: bool,
+    ) -> u8 {
         views.clear();
         let Some(book) = self.abilities.get(entity) else {
-            return;
+            return 0;
         };
         let own_side = matches!(mode, AbilityProjectionMode::Own { .. });
         let hide_host_grant = !own_side && self.infest_controls_host(entity);
         let points_spent = std::cell::OnceCell::new();
+        let mut ready = 0;
+        let mut project = |at, (index, ability)| {
+            if observe_castability && self.workshop_castable_ability(entity, ability) {
+                ready |= 1u8 << at;
+            }
+            self.project_ability_entry(entity, book, (index, ability), mode, &points_spent)
+        };
         if let Some(entries) = book.hud_entries().filter(|_| !hide_host_grant) {
-            views.extend(entries.map(|entry| match entry {
-                Some(entry) => self.project_ability_entry(entity, book, entry, mode, &points_spent),
+            views.extend(entries.enumerate().map(|(at, entry)| match entry {
+                Some(entry) => project(at, entry),
                 None => empty_ability_view(),
             }));
         } else {
@@ -2605,15 +2698,30 @@ impl World {
             if hide_host_grant {
                 slots.retain(|&at| book.provenance(at) != crate::game::SlotProvenance::InfestHost);
             }
-            views.extend(slots.iter().map(|&index| {
+            views.extend(slots.iter().enumerate().map(|(at, &index)| {
                 let ability = if own_side {
                     self.contextual_ability(entity, book, index).1
                 } else {
                     &book.slots[index]
                 };
-                self.project_ability_entry(entity, book, (index, ability), mode, &points_spent)
+                project(at, (index, ability))
             }));
         }
+        ready
+    }
+
+    /// Dota 7.42a's targetless bot query checks rank, cooldown and mana. It still answers true
+    /// for a ready Torrent under silence, stun or hex, since controls are checked at order time.
+    fn workshop_castable_ability(
+        &self,
+        entity: Entity,
+        ability: &crate::game::AbilityState,
+    ) -> bool {
+        ability.level != 0
+            && bota_core::ability_def(ability.id).is_some_and(|def| {
+                self.cast_wait(entity, *ability, def) == 0
+                    && !self.short_of_mana_for_cast(entity, *ability)
+            })
     }
 
     fn project_ability_entry(

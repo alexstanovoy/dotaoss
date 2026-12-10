@@ -182,6 +182,7 @@ pub(crate) struct Snapshot {
     pub glyph_cooldown: Option<u32>,
     pub attacks: Vec<AttackFact>,
     pub workshop_events: Vec<crate::api::callbacks::Observed>,
+    pub workshop_castability: Vec<(EntityId, bota_proto::WorkshopCastability)>,
     pub action_impacts: Vec<bota_client_core::bot_actions::BotActionImpact>,
     pub item_refusals: [Option<bota_client_core::ItemUseRefusal>; 2],
     pub projectiles: Vec<bota_proto::ProjectileView>,
@@ -228,9 +229,22 @@ impl Snapshot {
     pub(crate) fn smooth_offensive_power(&mut self, previous: Option<&Self>) {
         let rate = u64::from(self.statics.metadata().tick_rate.max(1));
         let samples_at = |tick: u32| u64::from(tick) * 3 / rate;
-        let samples = samples_at(self.tick)
+        let mut samples = samples_at(self.tick)
             .saturating_sub(previous.map_or(0, |snapshot| samples_at(snapshot.tick)));
-        let retained = 0.9_f64.powi(i32::try_from(samples).unwrap_or(i32::MAX));
+        // Compute (9/10)^samples in integer fixed point, rounding each product to the
+        // nearest multiple of 2^-53. Both the final integer and the scale fit exactly in f64.
+        const SCALE: u128 = 1 << 53;
+        let multiply = |a, b| (a * b + SCALE / 2) / SCALE;
+        let mut factor = (9 * SCALE + 5) / 10;
+        let mut retained = SCALE;
+        while samples != 0 {
+            if samples & 1 != 0 {
+                retained = multiply(retained, factor);
+            }
+            samples >>= 1;
+            factor = multiply(factor, factor);
+        }
+        let retained = retained as f64 / SCALE as f64;
         for known in &mut self.units {
             let unit = &known.unit;
             let old = previous.and_then(|snapshot| snapshot.known_unit(unit.id));
@@ -283,6 +297,7 @@ impl Snapshot {
                 .and_then(|glyph| glyph.ready_after),
             attacks: attack_facts(session, view),
             workshop_events: crate::api::callbacks::capture(session),
+            workshop_castability: session.workshop_castability().to_vec(),
             item_refusals: session.item_use_refusals(),
             action_impacts: action_impacts(session),
             projectiles: view.projectiles.clone(),
@@ -1214,6 +1229,18 @@ impl State {
         }
     }
 
+    pub(crate) fn request_debug_pause(&mut self, vm: &mut Vm) -> Result<(), LuaError> {
+        let pause = bota_proto::Order::DebugPause;
+        if self.snapshot.is_none() || self.orders.iter().any(|issued| issued.order == pause) {
+            return Ok(());
+        }
+        if self.orders.len() + self.pending_action_orders() >= MAX_ORDERS {
+            return Err(vm.error("order limit exceeded"));
+        }
+        self.orders.push(IssuedOrder::hero(pause));
+        Ok(())
+    }
+
     pub fn order(&mut self, vm: &mut Vm, order: IssuedOrder) -> Result<(), LuaError> {
         let Some(index) = self.active_bot_index() else {
             return Err(vm.error("action requires the active bot"));
@@ -1630,6 +1657,32 @@ impl State {
 mod tests {
     use super::*;
     use crate::test_support as support;
+
+    #[test]
+    fn offensive_power_uses_the_reproducible_decay_bits() {
+        let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);
+        let own = sessions[0].own_hero().expect("hero").id;
+        let mut snapshot = Snapshot::capture(&sessions[0]).expect("snapshot");
+        let unit = &mut snapshot
+            .units
+            .iter_mut()
+            .find(|known| known.unit.id == own)
+            .expect("hero")
+            .unit;
+        unit.attack_damage = 10;
+        unit.attack_time = 1000;
+        snapshot.tick = u32::from(snapshot.statics.metadata().tick_rate) * 4;
+        snapshot.smooth_offensive_power(None);
+        // Twelve samples of the fixed-point decay applied to 40 damage over four seconds.
+        assert_eq!(
+            snapshot
+                .known_unit(own)
+                .expect("hero")
+                .offensive_power
+                .to_bits(),
+            0x403c_b3eb_ea77_962c
+        );
+    }
 
     #[test]
     fn the_opposing_snapshot_never_captures_private_inventory_or_gold() {

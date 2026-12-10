@@ -1,8 +1,8 @@
 //! The messages themselves, and the lobby types they carry.
 
 use crate::{
-    AbilityId, EntityId, EventKind, Heard, HeroId, ItemId, Line, MapId, MatchRules, Order,
-    PlayerId, SayRefusal, SeatKey, SlotId, Team, Vec2, WorldView,
+    AbilityId, AbilitySlot, EntityId, EventKind, Heard, HeroId, ItemId, ItemSlot, Line, MapId,
+    MatchRules, Order, PlayerId, SayRefusal, SeatKey, SlotId, Team, Vec2, WorldView,
 };
 use serde::{Deserialize, Serialize};
 
@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 pub enum Role {
     /// A human at a client, taking a seat.
     Player,
-    /// A program taking a seat. The server treats it exactly as a player.
+    /// A program taking a seat, which can receive Workshop observations.
     Bot,
     /// An observer with no seat.
     Spectator,
@@ -819,6 +819,37 @@ pub enum ServerMsg {
     SeatIdentity(crate::SeatIdentity),
     /// A pause transition or timer update while simulation snapshots are stopped.
     PauseChanged { tick: u32, pause: crate::PauseView },
+    /// Sparse readiness for the snapshot just sent to a bot seat. Precedes that tick's Events.
+    WorkshopCastability(WorkshopCastabilityView),
+}
+
+/// Workshop readiness for currently visible foreign units in one side's snapshot.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct WorkshopCastabilityView {
+    pub tick: u32,
+    pub team: Team,
+    /// Sorted by entity handle. Omitted units have no ready spells or equipment to disclose.
+    #[serde(deserialize_with = "crate::bounded::seq::<_, _, { crate::limits::MAX_VIEW_UNITS }>")]
+    pub units: Vec<(EntityId, WorkshopCastability)>,
+}
+
+/// Boolean readiness in the visible ability bar and the [`ItemSlot`] namespace.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+pub struct WorkshopCastability {
+    /// One bit per entry of [`crate::UnitView::abilities`].
+    pub abilities: u8,
+    /// One bit per [`ItemSlot`], including the TP and neutral slots.
+    pub items: u32,
+}
+
+impl WorkshopCastability {
+    pub fn ability(self, slot: AbilitySlot) -> bool {
+        self.abilities & 1u8.checked_shl(u32::from(slot.0)).unwrap_or(0) != 0
+    }
+
+    pub fn item(self, slot: ItemSlot) -> bool {
+        self.items & 1u32.checked_shl(u32::from(slot.0)).unwrap_or(0) != 0
+    }
 }
 
 /// Who ended a match that was not played to its end ([`ServerMsg::MatchAborted`]).
@@ -876,7 +907,8 @@ impl ReplayHeader {
     )
 )]
 pub enum ReplayRecord {
-    /// A message of the fogless spectator stream.
+    /// A message from the recorded match, usually of the fogless spectator stream.
+    /// A Workshop castability message is scoped to the side named in its payload.
     Msg(ServerMsg),
     /// The orders the server accepted on one tick.
     Orders {

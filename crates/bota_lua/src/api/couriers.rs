@@ -381,11 +381,7 @@ fn team_courier(snapshot: &Snapshot, team: Team, index: usize) -> Option<EntityI
         .map(|&(_, id)| id)
 }
 
-pub(super) fn controlled_courier(
-    state: &State,
-    snapshot: &Snapshot,
-    courier: EntityId,
-) -> Option<EntityId> {
+fn controlled_courier(state: &State, snapshot: &Snapshot, courier: EntityId) -> Option<EntityId> {
     if state.controller_body(courier) == Some(1) {
         return Some(courier);
     }

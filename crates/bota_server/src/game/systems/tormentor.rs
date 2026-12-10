@@ -559,6 +559,7 @@ impl World {
             kind: EventKind::BossFell {
                 objective: ObjectiveKind::Tormentor,
                 team: killer_team,
+                killer: None,
             },
             visible_to: EventVisibility::Everyone,
             gold_hidden_from: None,

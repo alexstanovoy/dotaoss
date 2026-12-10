@@ -1,7 +1,7 @@
 //! The facts each side may learn, shared by served and local matches.
 
 use bota_core::disclosure::{attack_target, objective_actor};
-use bota_proto::{EventKind, SlotId, SlotOrder, Team, WorldView};
+use bota_proto::{EventKind, SlotId, SlotOrder, Team, WorkshopCastabilityView, WorldView};
 
 use crate::game::project::ProjectScratch;
 use crate::game::{DelayLine, Event, Handles, World};
@@ -16,10 +16,17 @@ pub(crate) fn write_side_view(
     team: Team,
     view: &mut WorldView,
     scratch: &mut ProjectScratch,
-) {
-    world.project_into(Some(team), view, scratch);
+    observe_castability: bool,
+) -> Option<WorkshopCastabilityView> {
+    let mut workshop = observe_castability.then(|| WorkshopCastabilityView {
+        tick: world.tick,
+        team,
+        units: Vec::new(),
+    });
+    world.project_into(Some(team), view, scratch, workshop.as_mut());
     view.order_delays.extend(line.delay_views(Some(team)));
     handles.tell_view_as_learned(world, view);
+    workshop.filter(|workshop| !workshop.units.is_empty())
 }
 
 /// The orders of one seat taken on a tick, in the names of the side shown
@@ -68,6 +75,10 @@ pub(crate) fn side_events(
 /// so neither kills nor item procs distinguish real vs illusion.
 fn mask_disguised_events(events: &mut Vec<EventKind>, handles: &Handles, team: Team) {
     events.retain_mut(|event| match event {
+        EventKind::BossFell { killer, .. } => {
+            *killer = killer.filter(|&id| !handles.is_disguise_body(team, id));
+            true
+        }
         EventKind::Died {
             killer,
             credited_hero,
@@ -456,6 +467,15 @@ fn redact_actor_event(kind: &mut EventKind, viewer: Team, hide_dealer: bool) {
                 *unit = None;
             }
         }
+        EventKind::BossFell {
+            objective: _,
+            team: _,
+            killer,
+        } => {
+            if hide_dealer {
+                *killer = None;
+            }
+        }
         other => assert_passthrough_world_event(other),
     }
 }
@@ -489,10 +509,6 @@ fn assert_passthrough_world_event(kind: &EventKind) {
             team: _,
         }
         | EventKind::LotusGrown { pool: _, tier: _ }
-        | EventKind::BossFell {
-            objective: _,
-            team: _,
-        }
         | EventKind::ItemDestroyed {
             item: _,
             by: _,

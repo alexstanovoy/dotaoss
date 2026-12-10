@@ -21,13 +21,14 @@ enum Buyer {
     DeadCourier,
 }
 
-/// What a purchase returns to the script: the value of the matching `PURCHASE_ITEM_*` global (defined in `constants.rs`; `tests/shop.rs` compares every result with its global).
+/// Purchase result codes from Dota's bot API.
 #[derive(Clone, Copy)]
 #[repr(i16)]
 enum Purchase {
     Success = -1,
     OutOfStock = 82,
     Disallowed = 78,
+    ForeignCourier = 68,
     InsufficientGold = 63,
     NotAtSecretShop = 62,
     InvalidName = 33,
@@ -62,14 +63,22 @@ fn purchase(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaE
         return Err(vm.error("action requires the active bot"));
     };
     let snapshot = state.snapshot(vm)?;
-    let (buyer, unit) = if state.own_id() == Some(unit) {
-        (Buyer::Hero, unit)
+    let buyer = if state.own_id() == Some(unit) {
+        Buyer::Hero
     } else {
         vm.charge_fuel(4 + snapshot.units.len() as u64 + snapshot.players.len() as u64)?;
-        if let Some(courier) = super::couriers::controlled_courier(&state, snapshot, unit) {
-            (Buyer::Courier, courier)
+        if state.controller_body(unit) == Some(1) {
+            Buyer::Courier
         } else if state.workshop_layout && state.is_own_dead_courier(slot, unit) {
-            (Buyer::DeadCourier, unit)
+            Buyer::DeadCourier
+        } else if state.workshop_layout
+            && (state.ally_courier_last_seen(unit).is_some()
+                || state.visible_unit(unit).is_some_and(|known| {
+                    known.unit.kind == UnitKind::Courier && known.unit.team == state.team
+                }))
+        {
+            // Dota 7.42a rejects purchase through another seat's courier, including GetCourier(0).
+            return vm.results(&[Value::Number(f64::from(Purchase::ForeignCourier as i16))]);
         } else {
             return Err(vm.error("action requires the active bot"));
         }

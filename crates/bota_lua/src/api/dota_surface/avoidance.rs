@@ -18,22 +18,35 @@ use crate::{
 
 /// Zones a script may hold at once.
 const ZONE_LIMIT: u32 = 256;
+const PATH_LIMIT: u32 = crate::state::MAX_ORDERS as u32;
+const _: () = assert!(PATH_LIMIT <= u64::BITS);
+
 pub(crate) struct PathCallbacks {
-    pub roots: TableId,
     pub dispatch: Value,
-    pub pending: Vec<(SlotId, u32)>,
+    pub pending: Vec<PathRequest>,
+    occupied: u64,
+}
+
+pub(crate) struct PathRequest {
+    pub seat: SlotId,
+    pub id: u32,
+    pub callback: Value,
+}
+
+impl PathCallbacks {
+    pub fn release(&mut self, id: u32) {
+        self.occupied &= !(1 << id);
+    }
 }
 
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
     let table = lua.vm().new_table()?;
     lua.pin(Value::Table(table))?;
-    let roots = lua.vm().new_table()?;
-    lua.pin(Value::Table(roots))?;
     let dispatch = lua.function(
         "workshop_path",
-        Arc::new(move |vm, args| {
+        Arc::new(|vm, args| {
             let id = vm.arg(args, 0);
-            let callback = vm.raw_get(roots, id)?;
+            let callback = vm.arg(args, 1);
             vm.charge_fuel(CALL_FUEL)?;
             let path = Value::Table(vm.new_table()?);
             vm.call(callback, &[Value::Number(0.0), id, path])?;
@@ -42,9 +55,9 @@ pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), Binding
     )?;
     lua.pin(dispatch)?;
     context.state.borrow_mut().workshop_paths = Some(PathCallbacks {
-        roots,
         dispatch,
         pending: Vec::new(),
+        occupied: 0,
     });
     for (name, call) in [
         ("AddAvoidanceZone", Call::Zone),
@@ -187,21 +200,20 @@ fn issue_zone(vm: &mut Vm, table: TableId) -> Result<usize, LuaError> {
 
 /// The lowest request number still free. Completion makes it available again.
 fn issue_path(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError> {
-    const CAPACITY: u32 = crate::state::MAX_ORDERS as u32;
-    vm.charge_fuel(u64::from(CAPACITY) / 8)?;
+    vm.charge_fuel(u64::from(PATH_LIMIT) / 8)?;
     let mut state = context.state.borrow_mut();
     let seat = state.current_slot.unwrap_or(state.seats[0].slot);
     let callbacks = state
         .workshop_paths
         .as_mut()
         .expect("installed path callbacks");
-    for index in 0..CAPACITY {
-        let id = Value::Number(f64::from(index));
-        if vm.raw_get(callbacks.roots, id)? == Value::Nil {
-            vm.raw_set(callbacks.roots, id, vm.arg(args, 3))?;
-            callbacks.pending.push((seat, index));
-            return vm.results(&[id]);
-        }
+    let id = callbacks.occupied.trailing_ones();
+    if id >= PATH_LIMIT {
+        return Err(vm.error("too many pending path requests"));
     }
-    Err(vm.error("too many pending path requests"))
+    let callback = vm.arg(args, 3);
+    vm.pin(callback)?;
+    callbacks.occupied |= 1 << id;
+    callbacks.pending.push(PathRequest { seat, id, callback });
+    vm.results(&[Value::Number(f64::from(id))])
 }

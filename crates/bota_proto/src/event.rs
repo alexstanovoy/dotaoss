@@ -347,6 +347,8 @@ pub enum EventKind {
     BossFell {
         objective: ObjectiveKind,
         team: Option<Team>,
+        /// The observed physical killer of Roshan, regardless of sight of the boss.
+        killer: Option<EntityId>,
     },
 
     /// Public ground loot was destroyed by a seat, or by a unit of a side.

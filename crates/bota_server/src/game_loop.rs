@@ -2480,6 +2480,12 @@ impl Server {
         let mut recorded_leaves = 0;
         let mut applied_leaves = 0;
         loop {
+            if let Some(slot) = world.debug_pause_request.take()
+                && let Some(team) = world.seat(slot).map(|seat| seat.team)
+            {
+                inbox.pause.start_debug(slot, team, pace.now());
+                self.update_pause(world, &mut inbox.pause, pace, replay);
+            }
             if let Some(reason) = self.gather_input(world, cfg, inbox, pace, replay) {
                 break self.abort_match(reason, world, cfg, replay);
             }
@@ -2741,10 +2747,10 @@ impl Server {
                     let mut events = held.catchup[at].clone();
                     events.extend(held.events[at].iter().cloned());
                     crate::game::perspective::clamp_event_batch(&mut events);
-                    conn.send_tick(frame.clone(), held.tick, events);
+                    conn.send_tick(frame.clone(), held.tick, events, None);
                     synced.push(watcher.id);
                 } else {
-                    conn.send_tick(frame.clone(), held.tick, held.events[at].clone());
+                    conn.send_tick(frame.clone(), held.tick, held.events[at].clone(), None);
                 }
             }
             if at == 0 && !held.orders.is_empty() {
@@ -2800,15 +2806,13 @@ impl Server {
         let open_eyes = |team| {
             self.delayed.is_some() || has_open_eyes(&self.spectators, team, |id| self.sight_of(id))
         };
-        let told = views.tell(world, (line, handles, events), open_eyes, replay);
-        self.send_live_ticks(
-            world,
-            (&told.full_frame, &told.open_full_frame, &told.full_events),
-            &told.sides,
-            handles,
-            acks,
-            taken,
-        );
+        let bots = [Team::Radiant, Team::Dire].map(|team| {
+            self.roster.seats.iter().any(|seat| {
+                seat.team == team && seat.role == Some(Role::Bot) && seat.player.is_some()
+            })
+        });
+        let told = views.tell(world, (line, handles, events), open_eyes, bots, replay);
+        self.send_live_ticks(world, &told, handles, acks, taken);
         if !events.is_empty() {
             let mut replay_events: Vec<bota_proto::EventKind> =
                 events.iter().map(|e| e.kind()).collect();
@@ -2831,12 +2835,7 @@ impl Server {
     fn send_live_ticks(
         &mut self,
         world: &World,
-        (full_frame, open_full_frame, full_events): (
-            &Option<Vec<u8>>,
-            &Option<Vec<u8>>,
-            &[bota_proto::EventKind],
-        ),
-        sides: &[SideProjection; 2],
+        told: &ToldTick,
         handles: &mut Handles,
         acks: &mut AckLedger,
         taken: &[SlotOrder],
@@ -2851,28 +2850,39 @@ impl Server {
                 continue;
             };
             let seat = self.roster.seat_of(conn.id);
-            let side = sides.iter().find(|(team, ..)| Some(*team) == viewing);
+            let side = told.sides.iter().find(|(team, ..)| Some(*team) == viewing);
             let open = seat.is_none() && !locked(conn.id);
-            let (frame, told) = match side {
+            let (frame, events) = match side {
                 Some((_, frame, told, open_frame)) => {
                     (if open { open_frame } else { frame }, told.as_slice())
                 }
-                None => (if open { open_full_frame } else { full_frame }, full_events),
+                None => (
+                    if open {
+                        &told.open_full_frame
+                    } else {
+                        &told.full_frame
+                    },
+                    told.full_events.as_slice(),
+                ),
             };
             let needs_sync = seat.is_some_and(|seat| seat.needs_neutral_sync)
                 || (self.watcher(conn.id)).is_some_and(|w| !w.watch.late() && w.needs_neutral_sync);
             if let Some(frame) = frame {
+                let workshop = seat
+                    .filter(|seat| seat.role == Some(Role::Bot))
+                    .and_then(|seat| bota_core::side_index(seat.team))
+                    .and_then(|side| told.castability[side].clone());
                 if needs_sync {
                     let mut catchup = world.neutral_crafting_catchup_events(viewing);
                     if let Some(team) = viewing {
                         handles.tell_events(team, world.tick, &mut catchup);
                     }
-                    catchup.extend_from_slice(told);
+                    catchup.extend_from_slice(events);
                     crate::game::perspective::clamp_event_batch(&mut catchup);
-                    conn.send_tick(frame.clone(), world.tick, catchup);
+                    conn.send_tick(frame.clone(), world.tick, catchup, workshop);
                     synced_peers.push(conn.id);
                 } else {
-                    conn.send_tick(frame.clone(), world.tick, told.to_vec());
+                    conn.send_tick(frame.clone(), world.tick, events.to_vec(), workshop);
                 }
                 if let Some(seat) = seat {
                     acks.note_sent(seat.slot, world.tick);
@@ -3238,10 +3248,13 @@ impl Server {
         world: &World,
         inbox: &mut Inbox,
     ) {
-        let Some((slot, team)) = self.roster.seat_of(id).map(|s| (s.slot, s.team)) else {
+        let Some(seat) = self.roster.seat_of(id) else {
             return;
         };
-        if inbox.pause.active.is_some() {
+        let (slot, team) = (seat.slot, seat.team);
+        if inbox.pause.active.is_some()
+            || order == bota_proto::Order::DebugPause && seat.role != Some(Role::Bot)
+        {
             if let Some(conn) = self.conn(id) {
                 conn.send(&ServerMsg::OrderRejected {
                     seq,
@@ -3402,6 +3415,7 @@ struct ToldTick {
     open_full_frame: Option<Vec<u8>>,
     full_events: Vec<bota_proto::EventKind>,
     sides: [SideProjection; 2],
+    castability: [Option<Vec<u8>>; 2],
 }
 
 impl TickViews {
@@ -3413,6 +3427,7 @@ impl TickViews {
         world: &World,
         (line, handles, events): (&DelayLine, &mut Handles, &[Event]),
         open_eyes: impl Fn(Option<Team>) -> bool,
+        bots: [bool; 2],
         replay: &mut ReplayWriter,
     ) -> ToldTick {
         let Self {
@@ -3420,32 +3435,62 @@ impl TickViews {
             sides: [radiant, dire],
             scratch,
         } = self;
-        world.project_into(None, full, scratch);
+        world.project_into(None, full, scratch, None);
         full.order_delays.extend(line.delay_views(None));
         let full_frame = snapshot_frame(full);
         let full_events = visible_events(events, None);
         handles.learn_disguises(world);
-        let sides = [(Team::Radiant, radiant), (Team::Dire, dire)].map(|(team, view)| {
-            write_side_view(world, line, handles, team, view, scratch);
-            let frame = snapshot_frame(view);
-            let open_frame = open_eyes(Some(team))
-                .then(|| open_snapshot_frame(view))
-                .flatten();
-            (
-                team,
-                frame,
-                side_events(events, handles, team, world.tick),
-                open_frame,
-            )
-        });
+        let recorded = replay.takes_records();
+        let mut observations = Vec::new();
+        let mut castability = [None, None];
+        let sides =
+            [(Team::Radiant, radiant, 0), (Team::Dire, dire, 1)].map(|(team, view, index)| {
+                let observation = write_side_view(
+                    world,
+                    line,
+                    handles,
+                    team,
+                    view,
+                    scratch,
+                    recorded || bots[index],
+                );
+                if let Some(observation) = observation {
+                    if bots[index] {
+                        let mut local = observation.clone();
+                        local.remap(|id| handles.name_of(team, id));
+                        castability[index] = Some(
+                            encode_frame_to_vec(&ServerMsg::WorkshopCastability(local))
+                                .expect("bounded Workshop observation fits one frame"),
+                        );
+                    }
+                    if recorded {
+                        observations.push(observation);
+                    }
+                }
+                let frame = snapshot_frame(view);
+                let open_frame = open_eyes(Some(team))
+                    .then(|| open_snapshot_frame(view))
+                    .flatten();
+                (
+                    team,
+                    frame,
+                    side_events(events, handles, team, world.tick),
+                    open_frame,
+                )
+            });
         if let Some(frame) = &full_frame {
-            if replay.takes_records() {
+            if recorded {
                 let facts = world.side_facts(full, scratch);
                 if !facts.is_empty() {
                     replay.record(&ReplayRecord::SideFacts(facts));
                 }
             }
             replay.record_snapshot(full, frame);
+            for observation in observations {
+                replay.record(&ReplayRecord::Msg(ServerMsg::WorkshopCastability(
+                    observation,
+                )));
+            }
         }
         let open_full_frame = open_eyes(None).then(|| open_snapshot_frame(full)).flatten();
         ToldTick {
@@ -3453,6 +3498,7 @@ impl TickViews {
             open_full_frame,
             full_events,
             sides,
+            castability,
         }
     }
 }
@@ -3765,6 +3811,7 @@ mod tests {
                 team,
                 &mut view,
                 &mut crate::game::ProjectScratch::default(),
+                false,
             );
             let open_frame = open
                 .then(|| super::open_snapshot_frame(&mut view.clone()))
@@ -3782,6 +3829,7 @@ mod tests {
             open_full_frame,
             full_events,
             sides,
+            castability: [None, None],
         }
     }
 
@@ -3818,7 +3866,13 @@ mod tests {
                 handles,
                 ..
             } = &mut skirmish;
-            let kept = views.tell(world, (line, handles, &events), |_| open, &mut replay);
+            let kept = views.tell(
+                world,
+                (line, handles, &events),
+                |_| open,
+                [false; 2],
+                &mut replay,
+            );
             let fresh = told_afresh(world, (line, &mut afresh, &events), open);
             assert_eq!(told_bytes(&kept), told_bytes(&fresh), "tick {}", world.tick);
             // The ticks an illusion wears its hero's sheet: a side sees both.
@@ -3912,7 +3966,13 @@ mod tests {
                 handles,
                 ..
             } = &mut skirmish;
-            views.tell(world, (line, handles, &events), |_| false, &mut replay);
+            views.tell(
+                world,
+                (line, handles, &events),
+                |_| false,
+                [false; 2],
+                &mut replay,
+            );
             let stands = world
                 .illusion
                 .iter()
@@ -3979,7 +4039,13 @@ mod tests {
             for kept in [tick % 2 == 0, tick % 2 == 1] {
                 let started = Instant::now();
                 let told = if kept {
-                    views.tell(world, (line, handles, &events), |_| true, &mut replay)
+                    views.tell(
+                        world,
+                        (line, handles, &events),
+                        |_| true,
+                        [false; 2],
+                        &mut replay,
+                    )
                 } else {
                     told_afresh(world, (line, &mut afresh, &events), true)
                 };

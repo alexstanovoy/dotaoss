@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use bota_proto::{
     EventKind, Heard, Line, OutgoingOrder, ReplayRecord, ServerMsg, SlotId, Speaker, Team,
-    WorldView,
+    WorkshopCastabilityView, WorldView,
 };
 
 use crate::chat::{SeatChat, SeatRates};
@@ -261,14 +261,14 @@ impl LocalMatch {
             streams: Vec::new(),
             tape: recorded.then(Vec::new),
         };
-        local.record_tick(before, &[], &events);
         let start = ServerMsg::MatchStart { info: cfg.info() };
         let mut streams = local
             .seats
             .iter()
             .map(|_| vec![LocalMessage::wire(start.clone())])
             .collect::<Vec<_>>();
-        local.publish(&mut streams, &events);
+        let workshop = local.publish(&mut streams, &events);
+        local.record_tick(before, &[], &events, workshop);
         Ok((local, streams))
     }
 
@@ -362,10 +362,31 @@ impl LocalMatch {
             streams = orders.iter().map(|_| Vec::with_capacity(4)).collect();
         }
         self.publish_lines(&mut streams, lines);
+        if self.world.pause.is_some() {
+            for (stream, batch) in streams.iter_mut().zip(orders) {
+                stream.extend(batch.iter().map(|order| {
+                    LocalMessage::wire(ServerMsg::OrderRejected {
+                        seq: order.seq,
+                        reason: bota_proto::RejectReason::NotReady,
+                    })
+                }));
+            }
+            return Ok(LocalSharedStep {
+                streams,
+                events: Vec::new(),
+                orders: Vec::new(),
+            });
+        }
         self.give_orders(&mut streams, orders);
         let before = self.world.tick;
         let (commands, events) = self.line.advance(&mut self.world, &mut self.refused);
-        self.record_tick(before, &commands, &events);
+        if let Some(slot) = self.world.debug_pause_request.take() {
+            self.world.pause = Some(bota_proto::PauseView {
+                paused_by: Some(slot),
+                resume_countdown_ticks: 0,
+                unpause_locked_ticks: 0,
+            });
+        }
         for refusal in self.refused.drain(..) {
             let seat = self
                 .seats
@@ -377,16 +398,23 @@ impl LocalMatch {
                 reason: refusal.reason,
             }));
         }
-        if self.world.tick != before {
-            self.publish(&mut streams, &events);
+        let workshop = if self.world.tick != before {
+            self.publish(&mut streams, &events)
         } else {
             self.publish_over(&mut streams);
-        }
+            Vec::new()
+        };
+        self.record_tick(before, &commands, &events, workshop);
         Ok(LocalSharedStep {
             streams,
             events,
             orders: commands,
         })
+    }
+
+    /// Resumes an in-process simulation paused by a Workshop bot. Its next step advances again.
+    pub fn resume_debug_pause(&mut self) {
+        self.world.pause = None;
     }
 
     /// Consumes finished seat streams and makes unshared snapshot storage available
@@ -561,7 +589,13 @@ impl LocalMatch {
     }
 
     /// Keeps the finished tick for the replay, as the server's loop records it.
-    fn record_tick(&mut self, before: u32, commands: &[Command], events: &[Event]) {
+    fn record_tick(
+        &mut self,
+        before: u32,
+        commands: &[Command],
+        events: &[Event],
+        workshop: Vec<WorkshopCastabilityView>,
+    ) {
         let Some(tape) = self.tape.as_mut() else {
             return;
         };
@@ -580,6 +614,11 @@ impl LocalMatch {
                 tape.push(ReplayRecord::SideFacts(facts));
             }
             tape.push(ReplayRecord::Msg(ServerMsg::Snapshot { view: full }));
+            tape.extend(
+                workshop
+                    .into_iter()
+                    .map(|view| ReplayRecord::Msg(ServerMsg::WorkshopCastability(view))),
+            );
             if !events.is_empty() {
                 let mut wire_events: Vec<EventKind> =
                     events.iter().map(|event| event.kind()).collect();
@@ -600,7 +639,11 @@ impl LocalMatch {
 
     /// Appends the finished tick. Every seat of a side is told the same view and events,
     /// projected once in that side's names.
-    fn publish(&mut self, streams: &mut [Vec<LocalMessage>], events: &[Event]) {
+    fn publish(
+        &mut self,
+        streams: &mut [Vec<LocalMessage>],
+        events: &[Event],
+    ) -> Vec<WorkshopCastabilityView> {
         for (slot, team) in self.seats.iter().zip(&mut self.teams) {
             if let Some(seat) = self.world.seat(*slot) {
                 *team = seat.team;
@@ -609,32 +652,47 @@ impl LocalMatch {
         let tick = self.world.tick;
         self.handles.learn_disguises(&self.world);
         let mut told = [None, None, None];
+        let mut recorded = Vec::new();
         for (stream, &team) in streams.iter_mut().zip(&self.teams) {
             let side = bota_core::side_index(team);
-            let (view, events) = told[side.unwrap_or(2)].get_or_insert_with(|| {
+            let (view, events, workshop) = told[side.unwrap_or(2)].get_or_insert_with(|| {
                 let mut view = side
                     .map(|side| core::mem::take(&mut self.snapshots[side]))
                     .unwrap_or_default();
-                write_side_view(
+                let observation = write_side_view(
                     &self.world,
                     &self.line,
                     &mut self.handles,
                     team,
                     &mut view,
                     &mut self.projection,
+                    side.is_some(),
                 );
+                let workshop = observation.as_ref().map(|raw| {
+                    let mut local = raw.clone();
+                    local.remap(|id| self.handles.name_of(team, id));
+                    ServerMsg::WorkshopCastability(local)
+                });
+                if self.tape.is_some() {
+                    recorded.extend(observation);
+                }
                 (
                     Arc::new(view),
                     side_events(events, &mut self.handles, team, tick),
+                    workshop,
                 )
             });
             stream.push(LocalMessage::Snapshot(Arc::clone(view)));
+            if let Some(workshop) = workshop {
+                stream.push(LocalMessage::wire(workshop.clone()));
+            }
             stream.push(LocalMessage::Events {
                 tick,
                 events: events.clone(),
             });
         }
         self.publish_over(streams);
+        recorded
     }
 
     fn publish_over(&self, streams: &mut [Vec<LocalMessage>]) {
@@ -903,7 +961,7 @@ mod tests {
         game.world.winner = Some(Team::Neutral);
         assert!(game.world.step().is_empty());
         assert_eq!(game.tick(), tick);
-        game.record_tick(tick, &commands, &events);
+        game.record_tick(tick, &commands, &events, Vec::new());
         let records = game.take_records();
         assert!(
             matches!(

@@ -1272,3 +1272,11 @@ variant ClientMsg 17 CmPick {}
 field ClientMsg::CmPick 0 hero: HeroId
 variant PickPhase 4 CaptainsMode(CaptainsModeState)
 variant RulePreset 3 CaptainsMode
+variant ServerMsg 22 WorkshopCastability(WorkshopCastabilityView)
+field WorkshopCastabilityView 0 tick: u32
+field WorkshopCastabilityView 1 team: Team
+field WorkshopCastabilityView 2 units: Vec<(EntityId, WorkshopCastability)>
+field WorkshopCastability 0 abilities: u8
+field WorkshopCastability 1 items: u32
+variant Order 26 DebugPause
+field EventKind::BossFell 2 killer: Option<EntityId>
