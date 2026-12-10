@@ -21,7 +21,7 @@ use bota_replay::match_info::MatchGeometry;
 use bota_replay::project::{TeamProjector, project_view_for_team};
 use bota_replay::reader::{ReplayPlayer, UnpackedReplay, meta_of_replay};
 
-/// What `projector` makes of one fogless snapshot: a replay of Dota has no side facts to put ahead of it.
+/// Projects a fogless snapshot through an existing projector.
 fn projected_snapshot(projector: &mut TeamProjector, view: &WorldView) -> WorldView {
     let record = ReplayRecord::Msg(ServerMsg::Snapshot { view: view.clone() });
     match projector.project_record(&record) {
@@ -54,6 +54,7 @@ fn validate_brp_end_to_end(brp_path: &Path, standalone_meta: Option<&Path>) {
     let mut snapshots = 0u64;
     let mut prev_view: Option<WorldView> = None;
     let mut pending_orders: Option<(u32, Vec<SlotOrder>)> = None;
+    let mut pending_facts = None;
     let mut orders_total = 0u64;
     let mut has_move = false;
     let mut has_attack = false;
@@ -99,6 +100,15 @@ fn validate_brp_end_to_end(brp_path: &Path, standalone_meta: Option<&Path>) {
             ReplayRecord::Heard(heard) => ReplayRecord::Msg(ServerMsg::Heard(heard)),
             other => other,
         };
+        if let Some(tick) = pending_facts.take() {
+            assert!(
+                matches!(
+                    &record,
+                    ReplayRecord::Msg(ServerMsg::Snapshot { view }) if view.tick == tick
+                ),
+                "side facts for {tick} must immediately precede their snapshot"
+            );
+        }
         match record {
             ReplayRecord::Header(hdr) => {
                 assert!(!header_seen, "Header must appear exactly once");
@@ -538,8 +548,18 @@ fn validate_brp_end_to_end(brp_path: &Path, standalone_meta: Option<&Path>) {
                 );
             }
             ReplayRecord::Leave { .. } | ReplayRecord::Heard(_) => {}
-            ReplayRecord::SideFacts(_) => {
-                panic!("a converted replay has no side facts: the snapshot is all it has")
+            ReplayRecord::SideFacts(ref facts) => {
+                assert!(!facts.is_empty());
+                pending_facts = Some(facts.tick);
+                for projector in [&mut rad_proj, &mut dire_proj] {
+                    assert!(
+                        projector
+                            .as_mut()
+                            .expect("side facts follow MatchStart")
+                            .project_record(&record)
+                            .is_none()
+                    );
+                }
             }
         }
     }
@@ -547,6 +567,10 @@ fn validate_brp_end_to_end(brp_path: &Path, standalone_meta: Option<&Path>) {
     assert!(header_seen, "missing ReplayHeader");
     assert!(match_start_seen, "missing MatchStart");
     assert!(match_over_seen, "missing MatchOver/MatchAborted");
+    assert!(
+        pending_facts.is_none(),
+        "side facts must precede their snapshot"
+    );
     assert!(
         snapshots > 100,
         "expected real match snapshots, got {snapshots}"
