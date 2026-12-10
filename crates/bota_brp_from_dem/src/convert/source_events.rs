@@ -104,10 +104,6 @@ impl SourceEvents {
         self.misses.clear();
     }
 
-    pub(super) fn is_empty(&self) -> bool {
-        self.announcements.is_empty() && self.launches.is_empty() && self.misses.is_empty()
-    }
-
     pub(super) fn chat(&mut self, chat: &ChatEvent) {
         if self.announcements.len() < MAX_EVENTS_PER_BATCH
             && let Some(fact) = Announcement::read(chat)
@@ -161,6 +157,14 @@ impl Converter {
                 generation: self.slot_generation[index],
             })
         };
+        let mut misses_by_target = FxHashMap::<EntityId, usize>::default();
+        if !state.misses.is_empty() {
+            for event in events.iter() {
+                if let EventKind::Missed { target, .. } = event {
+                    *misses_by_target.entry(*target).or_default() += 1;
+                }
+            }
+        }
         for MissAlert { index, handle } in state.misses.drain(..) {
             // The overhead recipient and player fields describe who saw the popup. Only its
             // display entity gives a unit handle, so leave the attacker unspecified.
@@ -168,6 +172,13 @@ impl Converter {
                 .or_else(|| entities.get(index).map(Entity::handle))
                 .and_then(resolve)
             {
+                // An evade can arrive both as a combat log row and as an overhead alert.
+                if let Some(reported) = misses_by_target.get_mut(&target)
+                    && *reported > 0
+                {
+                    *reported -= 1;
+                    continue;
+                }
                 events.push(EventKind::Missed {
                     source: None,
                     target,

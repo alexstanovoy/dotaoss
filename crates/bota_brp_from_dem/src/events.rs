@@ -369,7 +369,7 @@ pub(crate) fn project_combat_log_batch(
         project_combat_log_entry_inner(entry, names, ctx, criticals.contains(&index), out);
         if let [
             EventKind::Died {
-                killer,
+                credited_hero,
                 denied,
                 assists,
                 ..
@@ -381,7 +381,11 @@ pub(crate) fn project_combat_log_batch(
             deaths.push(HeroDeath {
                 event: len,
                 team: victim_team.enemy(),
-                killer: if *denied { None } else { *killer },
+                killer: if *denied {
+                    None
+                } else {
+                    credited_hero.as_deref().copied()
+                },
                 assists: *assists,
                 time: combat_time(entry),
             });
@@ -738,10 +742,10 @@ fn project_combat_log_entry_inner(
     let target_name = resolve(entry.target_name);
     let inflictor_name = resolve(entry.inflictor_name);
 
-    let attacker_team_hint = entry
+    let attacker_team = entry
         .attacker_team
-        .and_then(|t| team_from_dota(t as i32))
-        .unwrap_or(Team::Neutral);
+        .and_then(|team| team_from_dota(team as i32));
+    let attacker_team_hint = attacker_team.unwrap_or(Team::Neutral);
     let named_attacker = attacker_name.and_then(ctx.hero_slot_by_key);
     let damage_owner = damage_source_name.and_then(ctx.hero_slot_by_key);
     let summon_owner =
@@ -762,6 +766,41 @@ fn project_combat_log_entry_inner(
     let target_hero = target_name
         .filter(|_| !entry.is_target_illusion.unwrap_or(false))
         .and_then(|n| (ctx.hero_slot_by_key)(n));
+    let physical_attacker = || {
+        let name = attacker_name?;
+        let team = attacker_team.or_else(|| attacker_hero.map(|(_, _, team)| team));
+        let owner = attacker_hero.map(|(seat, _, _)| seat);
+        if entry.is_attacker_illusion == Some(true) {
+            return ctx.units.unique(name, team?, Wanted::Illusion, owner);
+        }
+        if let Some((_, unit, _)) = named_attacker {
+            return Some(unit);
+        }
+        let team = team.unwrap_or(Team::Neutral);
+        ctx.units
+            .unique(name, team, Wanted::Companion, owner)
+            .or_else(|| (ctx.structure_by_name_team)(name, team).map(|(unit, _, _)| unit))
+            .or_else(|| match name {
+                "npc_dota_roshan" => ctx.roshan_entity,
+                "npc_dota_miniboss" => ctx.tormentor_entity,
+                _ => None,
+            })
+    };
+    let physical_target = || {
+        if let Some((_, unit, _)) = target_hero {
+            return Some(unit);
+        }
+        let name = target_name?;
+        let team = entry
+            .target_team
+            .and_then(|team| team_from_dota(team as i32))?;
+        let wanted = if entry.is_target_illusion == Some(true) {
+            Wanted::Illusion
+        } else {
+            Wanted::Companion
+        };
+        ctx.units.unique(name, team, wanted, None)
+    };
     let inflictor = inflictor_name.and_then(|name| {
         if let Some(item) = cat.item_by_key(name) {
             Some(Inflictor::Item(item))
@@ -780,8 +819,7 @@ fn project_combat_log_entry_inner(
                 .target_team
                 .and_then(|t| team_from_dota(t as i32))
                 .unwrap_or(Team::Neutral);
-            let target_id = target_hero
-                .map(|(_, eid, _)| eid)
+            let target_id = physical_target()
                 .or_else(|| {
                     target_name
                         .and_then(|n| (ctx.structure_by_name_team)(n, target_team))
@@ -806,7 +844,7 @@ fn project_combat_log_entry_inner(
             };
             let removal = inflictor_name.is_some_and(|name| is_hp_removal_damage(name, entry));
             out.push(EventKind::Damaged {
-                source: attacker_hero.map(|(_, eid, _)| eid),
+                source: physical_attacker(),
                 target,
                 amount,
                 kind: dmg_kind,
@@ -887,15 +925,14 @@ fn project_combat_log_entry_inner(
                         assists |= 1u16 << s.0;
                     }
                 }
-                let killer_eid = attacker_hero.map(|(_, eid, _)| eid);
                 let credited_hero = if !denied {
-                    killer_eid.map(Box::new)
+                    attacker_hero.map(|(_, hero, _)| Box::new(hero))
                 } else {
                     None
                 };
                 out.push(EventKind::Died {
                     unit: victim_eid,
-                    killer: killer_eid,
+                    killer: physical_attacker(),
                     denied,
                     gold: 0,
                     bounty: None,
@@ -938,7 +975,7 @@ fn project_combat_log_entry_inner(
             }
         }
         combat_log::ABILITY => {
-            if let Some((_, caster, _)) = attacker_hero
+            if let Some(caster) = physical_attacker()
                 && let Some(Inflictor::Ability(ability)) = inflictor
             {
                 let point = entry
@@ -946,8 +983,7 @@ fn project_combat_log_entry_inner(
                     .zip(entry.location_y)
                     .filter(|&(x, y)| x.is_finite() && y.is_finite() && (x != 0.0 || y != 0.0))
                     .map(|(x, y)| source2_to_vec2(f64::from(x), f64::from(y)));
-                let target = target_hero
-                    .map(|(_, eid, _)| eid)
+                let target = physical_target()
                     .filter(|&eid| eid != caster || entry.target_is_self == Some(true))
                     .map(Box::new);
                 let level = entry
@@ -973,10 +1009,10 @@ fn project_combat_log_entry_inner(
                     .filter(|&(x, y)| x.is_finite() && y.is_finite() && (x != 0.0 || y != 0.0))
                     .map(|(x, y)| source2_to_vec2(f64::from(x), f64::from(y)));
                 out.push(EventKind::ItemUsed {
-                    caster: attacker_hero.map(|(_, eid, _)| eid),
+                    caster: physical_attacker(),
                     item,
                     at,
-                    target: target_hero.map(|(_, eid, _)| eid),
+                    target: physical_target(),
                 });
             }
         }
@@ -1019,9 +1055,9 @@ fn project_combat_log_entry_inner(
             }
         }
         combat_log::ATTACK_EVADE => {
-            if let Some((_, target, _)) = target_hero {
+            if let Some(target) = physical_target() {
                 out.push(EventKind::Missed {
-                    source: attacker_hero.map(|(_, eid, _)| eid),
+                    source: physical_attacker(),
                     target,
                 });
             }
@@ -1342,6 +1378,9 @@ mod tests {
             5 => Some(SlotId(5)),
             _ => None,
         };
+        let mut units = CombatUnits::default();
+        let illusion = standing(12, UnitRole::Illusion, 0);
+        units.observe(0, "npc_dota_hero_phantom_lancer", Team::Radiant, illusion);
         let ctx = EventContext {
             hero_slot_by_key: &hero_lookup,
             summon_owner_by_name: &summon_lookup,
@@ -1349,10 +1388,10 @@ mod tests {
             roshan_entity: None,
             tormentor_entity: None,
             slot_from_player_id: &slot_lookup,
-            units: &CombatUnits::default(),
+            units: &units,
         };
 
-        // 1. Illusion of Phantom Lancer damages Puck -> source must be attributed to PL (not None).
+        // 1. Phantom Lancer's illusion damages Puck in its own body.
         let mut illu_dmg = CombatLogEntry::decode(&[]).expect("empty");
         illu_dmg.kind = Some(dotadem::combat_log::CombatLogKind::from(combat_log::DAMAGE));
         illu_dmg.attacker_name = Some(0);
@@ -1393,9 +1432,9 @@ mod tests {
                     target: t,
                     amount: 120,
                     ..
-                } if s == pl_id && t == puck_id
+                } if s == illusion.id && t == puck_id
             ),
-            "illusion damage must attribute source to owning hero, got {:?}",
+            "illusion damage must name the physical attacker, got {:?}",
             out[0]
         );
         assert!(
@@ -1413,6 +1452,13 @@ mod tests {
     }
 
     fn contract_batch(entries: &[CombatLogEntry<'_>]) -> Vec<EventKind> {
+        contract_batch_with_units(entries, &CombatUnits::default())
+    }
+
+    fn contract_batch_with_units(
+        entries: &[CombatLogEntry<'_>],
+        units: &CombatUnits,
+    ) -> Vec<EventKind> {
         let tables = test_tables_with_names(&["", "puck", "luna", "lion", "sven", "chen", "tower"]);
         let lookup = |name: &str| {
             let seat = match name {
@@ -1440,7 +1486,7 @@ mod tests {
             roshan_entity: None,
             tormentor_entity: None,
             slot_from_player_id: &|pid| u8::try_from(pid).ok().map(SlotId),
-            units: &CombatUnits::default(),
+            units,
         };
         let mut out = Vec::new();
         project_combat_log_batch(entries, &CombatLogNames::new(&tables), &ctx, &mut out);
@@ -1454,7 +1500,7 @@ mod tests {
     }
 
     #[test]
-    fn a_wrong_side_illusion_uses_its_damage_source_instead_of_the_copied_hero() {
+    fn the_damage_source_distinguishes_same_named_enemy_illusions() {
         let mut hit = combat_entry(combat_log::DAMAGE);
         hit.attacker_name = Some(1);
         hit.target_name = Some(1);
@@ -1464,12 +1510,15 @@ mod tests {
         hit.value = Some(12);
         let mut unresolved = hit;
         unresolved.damage_source_name = Some(2);
-        let out = contract_batch(&[hit, unresolved]);
+        let mut units = CombatUnits::default();
+        units.observe(0, "puck", Team::Dire, standing(109, UnitRole::Illusion, 5));
+        units.observe(0, "puck", Team::Dire, standing(110, UnitRole::Illusion, 6));
+        let out = contract_batch_with_units(&[hit, unresolved], &units);
         assert!(matches!(
             &out[..],
             [
                 EventKind::Damaged {
-                    source: Some(EntityId { idx: 105, .. }),
+                    source: Some(EntityId { idx: 109, .. }),
                     ..
                 },
                 EventKind::Damaged { source: None, .. },

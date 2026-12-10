@@ -240,6 +240,7 @@ impl MeleeAttackTracker {
     ) {
         let already_launched: FxHashSet<EntityId> = events
             .iter()
+            .chain(view.skipped_ticks.iter().flat_map(|step| &step.events))
             .filter_map(|ev| match *ev {
                 EventKind::AttackLaunched { attacker, .. } => Some(attacker),
                 _ => None,
@@ -313,6 +314,7 @@ struct PrevUnit {
     facing: Angle,
     seen_by: SeenBy,
     kind: UnitKind,
+    present: bool,
 }
 
 /// Emits `PositionDiscontinuity`, `UnitSpawned`, `UnitRespawned`, and `UnitDeathPose`
@@ -329,7 +331,13 @@ impl LifecycleAndJumpTracker {
         clippy::float_arithmetic,
         reason = "computing unit displacement distance across tick delta for jump detection"
     )]
-    pub(super) fn step(&mut self, view: &WorldView, dt_secs: f64, events: &mut Vec<EventKind>) {
+    pub(super) fn step(
+        &mut self,
+        view: &WorldView,
+        dt_secs: f64,
+        still_alive: impl Fn(EntityId) -> bool,
+        events: &mut Vec<EventKind>,
+    ) {
         let mut next_units: FxHashMap<EntityId, PrevUnit> =
             FxHashMap::with_capacity_and_hasher(view.units.len(), Default::default());
         for u in &view.units {
@@ -343,6 +351,7 @@ impl LifecycleAndJumpTracker {
                         dire: true,
                     }),
                     kind: u.kind,
+                    present: true,
                 },
             );
         }
@@ -375,6 +384,9 @@ impl LifecycleAndJumpTracker {
                 dire: true,
             });
             if let Some(prev) = self.prev_units.get(&unit.id) {
+                if !prev.present {
+                    continue;
+                }
                 let dx = f64::from(unit.pos.x.raw - prev.pos.x.raw) / 65536.0;
                 let dy = f64::from(unit.pos.y.raw - prev.pos.y.raw) / 65536.0;
                 let dist = dx.hypot(dy);
@@ -463,10 +475,16 @@ impl LifecycleAndJumpTracker {
             if next_units.contains_key(&eid) {
                 continue;
             }
-            let is_dead = currently_dead_heroes.contains(&eid)
-                || died_ids.contains(&eid)
-                || prev.kind != UnitKind::Hero;
-            if is_dead {
+            let reported_dead = currently_dead_heroes.contains(&eid) || died_ids.contains(&eid);
+            if !reported_dead && still_alive(eid) {
+                next_units.insert(
+                    eid,
+                    PrevUnit {
+                        present: false,
+                        ..prev
+                    },
+                );
+            } else if prev.present && (reported_dead || prev.kind != UnitKind::Hero) {
                 emitted.push(EventKind::UnitDeathPose {
                     unit: eid,
                     at: prev.pos,
@@ -671,7 +689,7 @@ impl RecapTracker {
                 continue;
             };
             let target_name = names.get(entry.target_name);
-            let Some((target_slot, target_hero)) = target_name
+            let Some((target_slot, _)) = target_name
                 .filter(|_| entry.is_target_illusion != Some(true))
                 .and_then(|n| hero_by_key.get(n).copied())
             else {
@@ -717,47 +735,39 @@ impl RecapTracker {
                             amount,
                         });
                 }
-                combat_log::DEATH => {
-                    let (killer_attacker, killer_slot) = attacker_info
-                        .unwrap_or((RecapAttacker::Hero(target_hero), Some(target_slot)));
-                    let level = killer_slot
-                        .and_then(|s| hero_levels.get(&s).copied())
-                        .unwrap_or(0);
-                    let killer = RecapKiller {
-                        attacker: killer_attacker,
-                        player: killer_slot,
-                        level,
-                    };
+                combat_log::DEATH if entry.will_reincarnate != Some(true) => {
                     let ledger = self.by_slot.entry(target_slot).or_default();
-                    ledger.frozen_recap = Some(ledger.build_recap(tick, killer));
+                    ledger.frozen_recap = attacker_info.map(|(attacker, player)| {
+                        let level = player
+                            .and_then(|slot| hero_levels.get(&slot).copied())
+                            .unwrap_or(0);
+                        ledger.build_recap(
+                            tick,
+                            RecapKiller {
+                                attacker,
+                                player,
+                                level,
+                            },
+                        )
+                    });
+                    ledger.blows.clear();
                 }
                 _ => {}
             }
         }
     }
 
-    /// Attaches `Kit::recap` for every fallen seat (`respawn_left > 0`) and clears frozen
-    /// recaps once a hero stands alive again.
-    pub(super) fn attach_to_players(&mut self, tick: u32, view: &mut WorldView) {
+    /// Attaches the last confirmed death recap while the seat's hero is dead.
+    pub(super) fn attach_to_players(&mut self, view: &mut WorldView) {
         for player in &mut view.players {
             let ledger = self.by_slot.entry(player.slot).or_default();
             if player.respawn_left == 0 {
                 ledger.frozen_recap = None;
-                if let Some(kit) = &mut player.kit {
-                    kit.recap = None;
-                }
-                continue;
-            }
-            if ledger.frozen_recap.is_none() {
-                let fallback_killer = RecapKiller {
-                    attacker: RecapAttacker::Hero(player.hero),
-                    player: Some(player.slot),
-                    level: player.level,
-                };
-                ledger.frozen_recap = Some(ledger.build_recap(tick, fallback_killer));
             }
             if let Some(kit) = &mut player.kit {
-                kit.recap = ledger.frozen_recap.clone();
+                kit.recap = (!kit.reincarnating)
+                    .then(|| ledger.frozen_recap.clone())
+                    .flatten();
             }
         }
     }

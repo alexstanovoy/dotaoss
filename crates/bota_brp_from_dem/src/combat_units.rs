@@ -139,6 +139,25 @@ impl CombatUnits {
             })
             .map(|held| held.unit)
     }
+
+    /// Identifies a physical body only when the name, side, role and known owner name one unit.
+    pub(crate) fn unique(
+        &self,
+        name: &str,
+        team: Team,
+        wanted: Wanted,
+        owner: Option<SlotId>,
+    ) -> Option<EntityId> {
+        let mut matching = self.sides[side(team)?]
+            .get(kind_of(name))?
+            .iter()
+            .filter(|seen| {
+                wanted.admits(seen.unit.role)
+                    && owner.is_none_or(|slot| seen.unit.owner == Some(slot))
+            });
+        let found = matching.next()?.unit.id;
+        matching.next().is_none().then_some(found)
+    }
 }
 
 #[cfg(test)]

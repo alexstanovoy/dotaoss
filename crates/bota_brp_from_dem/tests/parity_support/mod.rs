@@ -93,6 +93,7 @@ pub const HERO_HP: &[u16] = &[6];
 pub const HERO_RESPAWN_TIME: &[u16] = &[20];
 pub const HERO_NETWORK_ACTIVITY: &[u16] = &[21];
 pub const HERO_LAST_ATTACK_TIME: &[u16] = &[22];
+pub const HERO_REINCARNATING: &[u16] = &[30];
 
 pub fn varint(mut value: u64) -> Vec<u8> {
     let mut out = Vec::new();
@@ -340,6 +341,7 @@ enum EntityOp<'a> {
     Update {
         values: &'a [(&'a [u16], Val)],
     },
+    Leave,
     Delete,
 }
 
@@ -365,6 +367,9 @@ fn encode_packet_entities(entries: &[(u32, EntityOp<'_>)], delta: bool) -> Vec<u
             EntityOp::Update { values } => {
                 writer.bits(0, 2);
                 write_entity_fields(&mut writer, values);
+            }
+            EntityOp::Leave => {
+                writer.bits(1, 2);
             }
             EntityOp::Delete => {
                 writer.bits(3, 2);
@@ -699,6 +704,7 @@ fn build_schema() -> (Vec<u8>, Vec<u8>) {
         ("PlayerID_t", "m_nPlayerOwnerID", None),
         ("CHandle< CDOTABaseAbility >[8]", "m_vecAbilities", None),
         ("CHandle< CBaseEntity >[16]", "m_hItems", None),
+        ("bool", "m_bReincarnating", None),
     ];
 
     let classes: &[(u32, &'static str)] = &[
@@ -1154,6 +1160,7 @@ pub enum DeltaEnt {
     Create(u32, u32, Vec<FieldWrite>),
     CreateWithSerial(u32, u32, u32, Vec<FieldWrite>),
     Update(u32, Vec<FieldWrite>),
+    Leave(u32),
     Delete(u32),
 }
 
@@ -1422,6 +1429,7 @@ impl SyntheticMatch {
                     DeltaEnt::Create(i, _, _)
                     | DeltaEnt::CreateWithSerial(i, _, _, _)
                     | DeltaEnt::Update(i, _)
+                    | DeltaEnt::Leave(i)
                     | DeltaEnt::Delete(i) => *i,
                 });
                 let eops: Vec<(u32, EntityOp<'_>)> = sorted
@@ -1449,6 +1457,7 @@ impl SyntheticMatch {
                                 values: vals.as_slice(),
                             },
                         ),
+                        DeltaEnt::Leave(i) => (*i, EntityOp::Leave),
                         DeltaEnt::Delete(i) => (*i, EntityOp::Delete),
                     })
                     .collect();

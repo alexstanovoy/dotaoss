@@ -1759,6 +1759,7 @@ struct Converter {
     prev_neutral_crafts: FxHashMap<SlotId, [u16; 4]>,
     // Remember last known level per hero to emit LevelUp events if combat log omits one.
     prev_hero_level: FxHashMap<SlotId, u8>,
+    emitted_hero_levels: FxHashMap<EntityId, u8>,
     // Remember previous talent/attribute-bonus state `(learned, attribute_bonus, may_learn_attr)`
     // to synthesize `Order::LearnTalent` and `Order::LearnAttributeBonus` (which Source 2 7.42a
     // omits from `SpectatorUnitOrders`).
@@ -1895,6 +1896,7 @@ impl Converter {
             prev_neutral_crafting: FxHashMap::default(),
             prev_neutral_crafts: FxHashMap::default(),
             prev_hero_level: FxHashMap::default(),
+            emitted_hero_levels: FxHashMap::default(),
             prev_talents: FxHashMap::default(),
             scepter_choices: FxHashMap::default(),
             prev_ability_layout: FxHashMap::default(),
@@ -2631,17 +2633,9 @@ impl Converter {
         // Skip pre-match states including HERO_SELECTION (2), STRATEGY_TIME (3),
         // TEAM_SHOWCASE (8), PLAYER_DRAFT (9), and WAIT_FOR_MAP_TO_LOAD (10) where map
         // entities are not yet loaded.
-        // The first POST_GAME packet can still carry gameplay and the last pause transition.
-        let is_post_game_flush = game_state == DOTA_STATE_POST_GAME
-            && self.match_started
-            && !self.post_game_emitted
-            && (!combat_log_buf.is_empty()
-                || !self.pause_economy.is_empty()
-                || !self.orders.is_empty()
-                || !self.source_events.is_empty()
-                || !self.rune_pickups.is_empty()
-                || !self.pings.is_empty()
-                || self.paused_at_tick.is_some());
+        // The first POST_GAME packet can still carry gameplay, final entity changes or a pause transition.
+        let is_post_game_flush =
+            game_state == DOTA_STATE_POST_GAME && self.match_started && !self.post_game_emitted;
         if is_post_game_flush {
             self.post_game_emitted = true;
         } else if game_state == DOTA_STATE_POST_GAME && self.match_started {
@@ -2903,8 +2897,24 @@ impl Converter {
             .detect(&view, &last_attack_times, &self.aggro, &mut events);
         self.aggro.observe_events(bota_tick, &events);
         view.aggro = self.aggro.project(bota_tick, &view, &tower_targets);
-        self.recaps.attach_to_players(bota_tick, &mut view);
-        self.lifecycle_jumps.step(&view, dt_secs, &mut events);
+        self.recaps.attach_to_players(&mut view);
+        let still_alive = |id: EntityId| {
+            let index = id.idx as usize;
+            let Some(entity) = entities.get(id.idx) else {
+                return false;
+            };
+            if self.slot_serial.get(index).copied().flatten() != Some(entity.serial())
+                || self.slot_generation.get(index).copied() != Some(id.generation)
+            {
+                return false;
+            }
+            self.layouts.get(&entity.class_id()).is_some_and(|layout| {
+                read_u32(entity, layout.life_state.as_ref()).unwrap_or_default() == 0
+                    && read_i32(entity, layout.hp.as_ref()).is_none_or(|hp| hp > 0)
+            })
+        };
+        self.lifecycle_jumps
+            .step(&view, dt_secs, still_alive, &mut events);
         for ev in &events {
             match *ev {
                 EventKind::ShrineActivated { unit, .. } => {
@@ -2967,6 +2977,17 @@ impl Converter {
             staged.append(&mut events);
             events = staged;
         }
+        events.retain(|event| {
+            let EventKind::LevelUp { unit, level } = *event else {
+                return true;
+            };
+            let emitted = self.emitted_hero_levels.entry(unit).or_default();
+            if level <= *emitted {
+                return false;
+            }
+            *emitted = level;
+            true
+        });
         clamp_event_batch(&mut events);
 
         // Update high-level event stats & Roshan lair death tracking.
@@ -3473,6 +3494,7 @@ impl Converter {
         self.scepter_choices.clear();
         self.prev_ability_layout.clear();
         self.prev_hero_level.clear();
+        self.emitted_hero_levels.clear();
         self.prev_neutral_crafting.clear();
         self.prev_neutral_crafts.clear();
         self.prev_teleports.clear();
@@ -5426,7 +5448,8 @@ impl Converter {
             let network_activity = read_i32(ent, layout.network_activity.as_ref());
             let last_attack_time = read_f32(ent, layout.last_attack_time.as_ref());
             if let Some(lat) = last_attack_time
-                && lat > 0.0
+                && lat.is_finite()
+                && lat >= 0.0
             {
                 last_attack_times.insert(eid, lat);
             }

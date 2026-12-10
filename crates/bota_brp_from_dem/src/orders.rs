@@ -139,11 +139,6 @@ impl OrderDecoder {
         Self::default()
     }
 
-    /// Whether no orders are currently buffered for the active tick.
-    pub(crate) fn is_empty(&self) -> bool {
-        self.tick_orders.is_empty()
-    }
-
     /// Drains any `RADAR` (Scan) orders issued during the active tick for `EventKind::Scan`.
     pub(crate) fn drain_scans(&mut self) -> Vec<(SlotId, Vec2)> {
         std::mem::take(&mut self.tick_scans)
