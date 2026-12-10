@@ -69,6 +69,50 @@ fn non_combat_additives_and_cosmetic_pets_are_excluded_from_units() {
 }
 
 #[test]
+fn static_remnant_marker_is_not_a_combat_unit() {
+    let mut demo = SyntheticMatch::new(CLS_HERO_LINA, CLS_HERO_ANTIMAGE);
+    let name = demo.add_unit_name("npc_dota_stormspirit_remnant");
+    let mut remnant = NpcSpec::new(30, CLS_ADDITIVE, TEAM_RADIANT, (125.0, 0.0));
+    remnant.unit_name_idx = Some(name);
+    remnant.hp = 100;
+    remnant.max_hp = 100;
+    demo.npcs.push(remnant);
+    let replay = convert_and_validate(demo.build());
+
+    assert!(
+        replay
+            .snapshots
+            .iter()
+            .all(|view| view.units.iter().all(|unit| unit.id.idx != 30))
+    );
+}
+
+#[test]
+fn static_remnant_marker_still_grants_sight_at_its_position() {
+    let mut demo = SyntheticMatch::new(CLS_HERO_LINA, CLS_HERO_ANTIMAGE);
+    let name = demo.add_unit_name("npc_dota_stormspirit_remnant");
+    let mut remnant = NpcSpec::new(30, CLS_ADDITIVE, TEAM_RADIANT, (3000.0, 0.0));
+    remnant.unit_name_idx = Some(name);
+    remnant.hp = 100;
+    remnant.max_hp = 100;
+    demo.npcs.push(remnant);
+    let point = |x| pb_msg(&[pb_f32(1, x), pb_f32(2, 0.0)]);
+    let projectile = pb_msg(&[
+        pb_bytes(1, &point(3000.0)),
+        pb_i32(3, 900),
+        pb_bytes(10, &point(3500.0)),
+    ]);
+    demo.tick1_msgs.push((
+        dotadem::kinds::dota_user_messages::TE_PROJECTILE_LOC,
+        projectile,
+    ));
+    let replay = convert_and_validate(demo.build());
+
+    assert_eq!(replay.team_snapshots[0][0].projectiles.len(), 1);
+    assert!(replay.team_snapshots[1][0].projectiles.is_empty());
+}
+
+#[test]
 fn clinkz_skeleton_army_classifies_as_ward_combat_and_techies_mines_have_templates() {
     let mut m = SyntheticMatch::new(CLS_HERO_PUDGE, CLS_HERO_SVEN);
     m.rad_hero.pos = (0.0, 0.0);

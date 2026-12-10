@@ -90,6 +90,7 @@ const DOTA_STATE_GAME_IN_PROGRESS: i32 = 5;
 const DOTA_STATE_POST_GAME: i32 = 6;
 const DOTA_CONNECTION_ABANDONED: i32 = 4;
 const SCAN_TEAMS: [Team; 2] = [Team::Radiant, Team::Dire];
+const STATIC_REMNANT_MARKER: &str = "npc_dota_stormspirit_remnant";
 
 /// Converts a `.dem` or `.dem.zst` file on disk into a `.brp` file.
 pub fn convert_file(
@@ -1000,8 +1001,7 @@ fn is_known_summon_class(class: &str) -> bool {
         || class.contains("HealingWard")
 }
 
-/// Returns whether a `CDOTA_BaseNPC_Additive` entity is a real combat unit (e.g. Clockwerk's
-/// `npc_dota_rattletrap_cog`) rather than a decorative `npc_dota_base_additive` prop.
+/// Whether a `CDOTA_BaseNPC_Additive` entity has a combat-unit row.
 fn is_combat_additive(npc_name: Option<&str>) -> bool {
     npc_name.is_some_and(|n| {
         !n.is_empty()
@@ -1012,6 +1012,7 @@ fn is_combat_additive(npc_name: Option<&str>) -> bool {
                     | "npc_dota_invisible_vision_source"
                     | "npc_dota_troll_warlord_axe"
                     | "npc_dota_beastmaster_axe"
+                    | STATIC_REMNANT_MARKER
             )
     })
 }
@@ -3763,6 +3764,7 @@ impl Converter {
         let mut alive_reveal_handles: FxHashSet<u32> = FxHashSet::default();
         let mut handle_to_eid: FxHashMap<u32, EntityId> = FxHashMap::default();
         let mut illusion_origins = FxHashMap::default();
+        let mut remnant_markers = Vec::new();
         let entity_names_table = tables.by_name("EntityNames");
         let unit_names_table = tables.by_name("UnitNames");
         let name_idx_paths = std::mem::take(&mut self.name_idx_paths);
@@ -3838,6 +3840,18 @@ impl Converter {
                     entity_names_table,
                 );
                 if !is_combat_additive(additive_name) {
+                    if additive_name == Some(STATIC_REMNANT_MARKER)
+                        && read_u32(ent, life_state_path.as_ref()).unwrap_or_default() == 0
+                        && let Some(side) = read_i32(ent, team_path.as_ref())
+                            .and_then(team_from_dota)
+                            .and_then(bota_core::side_index)
+                        && let Some(layout) = self.layouts.get(&ent.class_id())
+                        && let Some(pos) = layout.pos.read_vec2(ent)
+                    {
+                        let day = read_i32(ent, layout.day_vision.as_ref());
+                        let night = read_i32(ent, layout.night_vision.as_ref());
+                        remnant_markers.push((side, pos, day, night));
+                    }
                     continue;
                 }
             }
@@ -5712,6 +5726,23 @@ impl Converter {
         self.update_sight_block(&felled_trees, &planted_trees);
 
         let mut team_vision_sources = [Vec::new(), Vec::new()];
+        let remnant = &bota_core::heroes::storm_spirit::data::STORM_SPIRIT_STATIC_REMNANT_V;
+        let remnant_vision = if is_night {
+            remnant.static_remnant_vision_radius_night
+        } else {
+            remnant.static_remnant_vision_radius_day
+        };
+        for (side, pos, day, night) in remnant_markers {
+            let radius = (if is_night { night } else { day })
+                .filter(|&radius| radius > 0)
+                .unwrap_or_else(|| remnant_vision.first().int());
+            team_vision_sources[side].push(PointSight {
+                pos,
+                radius: Fixed::from_int(radius),
+                tier: map_data.ground_tier(pos),
+                flying: true,
+            });
+        }
         for unit in &units {
             for (side, eye) in PointSight::from_unit(unit, map, map_data.ground_tier(unit.pos)) {
                 if let Some(index) = SCAN_TEAMS.iter().position(|&team| team == side) {
