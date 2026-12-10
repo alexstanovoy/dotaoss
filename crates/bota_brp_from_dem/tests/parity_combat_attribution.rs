@@ -153,7 +153,7 @@ fn an_evade_report_and_its_overhead_alert_emit_one_miss() {
     let alert = pb_msg(&[pb_i32(1, overhead_alerts::EVADE), pb_i32(4, 11)]);
     demo.tick1_msgs.extend([
         (DOTA_UM_COMBAT_LOG_DATA_HLTV, pb_msg(&log)),
-        (dota_user_messages::OVERHEAD_EVENT as u32, alert),
+        (dota_user_messages::OVERHEAD_EVENT, alert),
     ]);
     let replay = convert_and_validate(demo.build());
 

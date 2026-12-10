@@ -4,7 +4,9 @@
 
 mod parity_support;
 
-use bota_proto::{EventKind, Fixed, FlightEnd, HeroId, ProjectileModel, Team, UnitActionPhase};
+use bota_proto::{
+    EventKind, Fixed, FlightEnd, HeroId, Inflictor, ItemId, ProjectileModel, Team, UnitActionPhase,
+};
 use dotadem::Handle;
 use parity_support::*;
 
@@ -354,6 +356,34 @@ fn a_linear_projectile_expires_at_its_range_limit() {
         .unwrap();
     assert_eq!(impact.x.raw - from.x.raw, Fixed::from_int(100).raw);
     assert_eq!(impact.y, from.y);
+}
+
+#[test]
+fn an_identified_grenade_flight_emits_its_point_landing() {
+    let mut demo = SyntheticMatch::new(CLS_HERO_LINA, CLS_HERO_ANTIMAGE);
+    let name = demo.add_entity_name("item_blood_grenade");
+    demo.items.push(ItemSpec::new(20, name, 0));
+    let target = pb_msg(&[pb_f32(1, 90.0), pb_f32(2, 0.0)]);
+    let launch = pb_msg(&[
+        pb_varint(1, u64::from(Handle::new(10, 1).raw())),
+        pb_i32(3, 900),
+        pb_i32(12, 3000),
+        pb_i32(13, 750),
+        pb_bytes(14, &target),
+        pb_varint(18, u64::from(Handle::new(20, 1).raw())),
+    ]);
+    demo.tick1_msgs.push((DOTA_UM_TE_PROJECTILE, launch));
+    demo.extra_ticks.push(tick(3006, vec![], vec![]));
+
+    let replay = convert_and_validate(demo.build());
+    let arc = &replay.snapshots[0].projectiles[0];
+    let inflictor = Inflictor::Item(ItemId::BLOOD_GRENADE);
+    assert_eq!(arc.inflictor, Some(inflictor));
+    assert!(replay.events.iter().flat_map(|(_, events)| events).any(|event| {
+        matches!(event, EventKind::Landed { caster: Some(caster), missile: Some(missile), inflictor: with, at }
+            if caster.idx == 10 && *missile == arc.id && *with == inflictor
+                && at.x - arc.pos.x == Fixed::from_int(90) && at.y == arc.pos.y)
+    }));
 }
 
 fn hook_demo(hidden_caster: bool, include_linear_packet: bool) -> SyntheticMatch {

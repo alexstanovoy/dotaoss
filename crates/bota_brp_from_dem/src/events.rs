@@ -780,7 +780,7 @@ fn project_combat_log_entry_inner(
         ctx.units
             .unique(name, team, Wanted::Companion, owner)
             .or_else(|| (ctx.structure_by_name_team)(name, team).map(|(unit, _, _)| unit))
-            .or_else(|| match name {
+            .or(match name {
                 "npc_dota_roshan" => ctx.roshan_entity,
                 "npc_dota_miniboss" => ctx.tormentor_entity,
                 _ => None,

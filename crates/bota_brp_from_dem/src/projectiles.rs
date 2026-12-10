@@ -677,6 +677,24 @@ impl ProjectileTracker {
                     level: SeenBy::default(),
                 }),
             });
+            if reason == FlightEnd::Impact
+                && p.target_handle.is_none()
+                && p.target_pos == Some((p.x, p.y))
+                && let Some(inflictor @ Inflictor::Item(item)) = p.inflictor
+                && bota_core::item_def(item).is_some_and(|def| {
+                    matches!(
+                        def.effect,
+                        bota_core::UseSpec::Grenade(_) | bota_core::UseSpec::Bloodslinger(_)
+                    )
+                })
+            {
+                events.push(EventKind::Landed {
+                    inflictor,
+                    caster: resolve_unit(p.source_handle).map(|(id, _)| id),
+                    at,
+                    missile: Some(p.id),
+                });
+            }
         }
     }
 }

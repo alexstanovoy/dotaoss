@@ -43,7 +43,7 @@ pub const DOTA_UM_COMBAT_LOG_DATA_HLTV: u32 = 554;
 /// String table ID of `ActiveModifiers` created in `SyntheticMatch::build`.
 pub const ST_ACTIVE_MODIFIERS: i32 = 5;
 
-pub const MAX_CLASSES: i32 = 32;
+pub const MAX_CLASSES: i32 = 35;
 pub const CLASS_ID_BITS: u32 = 6;
 
 pub const CLS_GAMERULES: u32 = 0;
@@ -78,6 +78,9 @@ pub const CLS_HERO_VENGEFUL: u32 = 28;
 pub const CLS_HERO_EARTH_SPIRIT: u32 = 29;
 pub const CLS_HERO_MONKEY_KING: u32 = 30;
 pub const CLS_CREEP_NEUTRAL: u32 = 31;
+pub const CLS_HERO_LARGO: u32 = 32;
+pub const CLS_HERO_SHREDDER: u32 = 33;
+pub const CLS_HERO_NYX: u32 = 34;
 
 pub const S2_ATTACK_IMMUNE: u64 = 1 << 2;
 pub const S2_INVULNERABLE: u64 = 1 << 8;
@@ -740,6 +743,9 @@ fn build_schema() -> (Vec<u8>, Vec<u8>) {
         (CLS_HERO_EARTH_SPIRIT, "CDOTA_Unit_Hero_EarthSpirit"),
         (CLS_HERO_MONKEY_KING, "CDOTA_Unit_Hero_MonkeyKing"),
         (CLS_CREEP_NEUTRAL, "CDOTA_BaseNPC_Creep_Neutral"),
+        (CLS_HERO_LARGO, "CDOTA_Unit_Hero_Largo"),
+        (CLS_HERO_SHREDDER, "CDOTA_Unit_Hero_Shredder"),
+        (CLS_HERO_NYX, "CDOTA_Unit_Hero_Nyx_Assassin"),
     ];
 
     for &(cid, cname) in classes {
@@ -1248,8 +1254,11 @@ impl SyntheticMatch {
             CLS_HERO_LINA => 25,
             CLS_HERO_CLOCKWERK => 51,
             CLS_HERO_LIFESTEALER => 54,
+            CLS_HERO_NYX => 88,
+            CLS_HERO_SHREDDER => 98,
             CLS_HERO_EARTH_SPIRIT => 107,
             CLS_HERO_MONKEY_KING => 114,
+            CLS_HERO_LARGO => 155,
             _ => 1,
         }
     }

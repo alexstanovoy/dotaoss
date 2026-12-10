@@ -71,7 +71,7 @@ use combat_state::{
 use projection::{
     ActionPhaseTracker, GatheringTracker, ShrineReadinessTracker, compute_deny_eligibility,
     compute_objective_ready, derive_forced_view, derive_unit_activity, enrich_ability_cast_events,
-    populate_control_hosts, resolve_summoned_by, resolve_unit_template,
+    opposing_ability_bar, populate_control_hosts, resolve_summoned_by, resolve_unit_template,
 };
 use source_events::SourceEvents;
 
@@ -6220,11 +6220,16 @@ impl Converter {
 
         side_images.sort_unstable();
         side_images.dedup_by_key(|(illusion, _)| *illusion);
-        let side_facts = (!side_images.is_empty()).then_some(SideFacts {
+        let side_facts = SideFacts {
             tick: bota_tick,
             images: side_images,
-            enemy_bars: Vec::new(),
-        });
+            enemy_bars: view
+                .units
+                .iter()
+                .filter_map(|unit| opposing_ability_bar(unit).map(|bar| (unit.id, bar)))
+                .collect(),
+        };
+        let side_facts = (!side_facts.is_empty()).then_some(side_facts);
         self.name_idx_paths = name_idx_paths;
         TickBuildOutput {
             view,

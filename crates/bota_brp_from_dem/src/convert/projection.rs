@@ -13,6 +13,7 @@ use rustc_hash::FxHashMap;
 
 use crate::convert::combat_state::RecentCastPointTracker;
 use crate::fields::secs_to_ticks;
+use crate::kit::hidden_sub_ability_parent;
 use crate::map_data::classify_structure;
 use crate::modifiers::UnitModifierFlags;
 
@@ -21,6 +22,29 @@ const ACT_DOTA_ATTACK: i32 = 1503;
 const ACT_DOTA_ATTACK2: i32 = 1504;
 const ACT_DOTA_CAST_ABILITY_1: i32 = 1510;
 const ACT_DOTA_CAST_ABILITY_6: i32 = 1515;
+
+/// The foreign HUD keeps native base buttons when allied buttons change to private actions.
+pub(super) fn opposing_ability_bar(unit: &UnitView) -> Option<Vec<AbilityId>> {
+    let native = bota_core::hero_def(unit.hero?)?.abilities;
+    let shown = unit.abilities.iter().map(|ability| ability.id);
+    let opposing = shown.clone().filter_map(|id| {
+        let base = match id {
+            AbilityId::LARGO_SONG_FIGHT_SONG
+            | AbilityId::LARGO_SONG_DOUBLE_TIME
+            | AbilityId::LARGO_SONG_GOOD_VIBRATIONS
+            | AbilityId::RETURN_CHAKRAM
+            | AbilityId::UNBURROW => hidden_sub_ability_parent(id)
+                .filter(|parent| native.contains(parent))
+                .unwrap_or(id),
+            _ => id,
+        };
+        let private_grant = native.contains(&base)
+            && bota_core::ability_def(base)
+                .is_some_and(|def| def.granted_by_scepter || def.granted_by_shard);
+        (!private_grant).then_some(base)
+    });
+    (!shown.eq(opposing.clone())).then(|| opposing.collect())
+}
 
 /// Computes `UnitView::deny` matching `bota_server::World::project_deny_eligibility`.
 pub(super) fn compute_deny_eligibility(
