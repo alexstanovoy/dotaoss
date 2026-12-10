@@ -1,5 +1,6 @@
 //! Events reported by Source user messages and by transitions in replicated state.
 
+use super::item_procs::ItemProcs;
 use super::*;
 use dotadem::kinds::overhead_alerts;
 use dotadem::message::dota::{ChatEvent, ChatEventType, OverheadEvent, TrackingProjectile};
@@ -87,6 +88,7 @@ pub(super) struct SourceEvents {
     announcements: Vec<Announcement>,
     launches: Vec<AttackLaunch>,
     misses: Vec<MissAlert>,
+    pub(super) item_procs: ItemProcs,
     prev_runes: Vec<RuneView>,
     removed_runes: Vec<(u32, RuneView)>,
     wisdom: [WisdomClaim; bota_proto::game_limits::MAX_SEATS],
@@ -102,6 +104,7 @@ impl SourceEvents {
         self.announcements.clear();
         self.launches.clear();
         self.misses.clear();
+        self.item_procs.clear_pending();
     }
 
     pub(super) fn chat(&mut self, chat: &ChatEvent) {
@@ -157,6 +160,7 @@ impl Converter {
                 generation: self.slot_generation[index],
             })
         };
+        state.item_procs.project(view, &resolve, events);
         let mut misses_by_target = FxHashMap::<EntityId, usize>::default();
         if !state.misses.is_empty() {
             for event in events.iter() {

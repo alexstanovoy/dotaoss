@@ -112,6 +112,53 @@ fn static_remnant_marker_still_grants_sight_at_its_position() {
     assert!(replay.team_snapshots[1][0].projectiles.is_empty());
 }
 
+fn largo_with_frogling() -> SyntheticMatch {
+    let mut demo = SyntheticMatch::new(CLS_HERO_LARGO, CLS_HERO_LINA);
+    let mut frogling = NpcSpec::new(30, CLS_LARGO_FROGLING, TEAM_RADIANT, (3000.0, 0.0));
+    frogling.unit_name_idx = Some(demo.add_unit_name("npc_dota_largo_frogling"));
+    frogling.owner_handle = Handle::new(10, 1).raw();
+    frogling.hp = 100;
+    frogling.max_hp = 100;
+    frogling.state64 = S2_INVULNERABLE | (1 << 27) | (1 << 33);
+    frogling.vision = Some((200, 200));
+    demo.npcs.push(frogling);
+    demo
+}
+
+#[test]
+fn frogstomp_helpers_do_not_create_targetable_unit_rows() {
+    let replay = convert_and_validate(largo_with_frogling().build());
+
+    assert!(
+        replay
+            .snapshots
+            .iter()
+            .chain(replay.team_snapshots.iter().flatten())
+            .all(|view| view.units.iter().all(|unit| unit.kind != UnitKind::Summon))
+    );
+}
+
+#[test]
+fn frogstomp_helpers_still_grant_their_replicated_sight() {
+    let mut demo = largo_with_frogling();
+    let point = |x| pb_msg(&[pb_f32(1, x), pb_f32(2, 0.0)]);
+    for (start, end) in [(3000.0, 3150.0), (3500.0, 3650.0)] {
+        let projectile = pb_msg(&[
+            pb_bytes(1, &point(start)),
+            pb_i32(3, 900),
+            pb_bytes(10, &point(end)),
+        ]);
+        demo.tick1_msgs.push((
+            dotadem::kinds::dota_user_messages::TE_PROJECTILE_LOC,
+            projectile,
+        ));
+    }
+    let replay = convert_and_validate(demo.build());
+
+    assert_eq!(replay.team_snapshots[0][0].projectiles.len(), 1);
+    assert!(replay.team_snapshots[1][0].projectiles.is_empty());
+}
+
 #[test]
 fn clinkz_skeleton_army_classifies_as_ward_combat_and_techies_mines_have_templates() {
     let mut m = SyntheticMatch::new(CLS_HERO_PUDGE, CLS_HERO_SVEN);

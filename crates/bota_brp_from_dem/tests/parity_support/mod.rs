@@ -45,7 +45,7 @@ pub const DOTA_UM_COMBAT_LOG_DATA_HLTV: u32 = 554;
 /// String table ID of `ActiveModifiers` created in `SyntheticMatch::build`.
 pub const ST_ACTIVE_MODIFIERS: i32 = 5;
 
-pub const MAX_CLASSES: i32 = 36;
+pub const MAX_CLASSES: i32 = 37;
 pub const CLASS_ID_BITS: u32 = 6;
 
 pub const CLS_GAMERULES: u32 = 0;
@@ -84,6 +84,7 @@ pub const CLS_HERO_LARGO: u32 = 32;
 pub const CLS_HERO_SHREDDER: u32 = 33;
 pub const CLS_HERO_NYX: u32 = 34;
 pub const CLS_HERO_RUBICK: u32 = 35;
+pub const CLS_LARGO_FROGLING: u32 = 36;
 
 pub const S2_ATTACK_IMMUNE: u64 = 1 << 2;
 pub const S2_INVULNERABLE: u64 = 1 << 8;
@@ -140,6 +141,12 @@ pub fn pb_text(number: u32, value: &str) -> Vec<u8> {
 pub fn pb_f32(number: u32, value: f32) -> Vec<u8> {
     let mut out = varint((u64::from(number) << 3) | 5);
     out.extend_from_slice(&value.to_bits().to_le_bytes());
+    out
+}
+
+pub fn pb_fixed64(number: u32, value: u64) -> Vec<u8> {
+    let mut out = varint((u64::from(number) << 3) | 1);
+    out.extend_from_slice(&value.to_le_bytes());
     out
 }
 
@@ -673,6 +680,8 @@ fn build_schema() -> (Vec<u8>, Vec<u8>) {
         ("CHandle< CBaseEntity >", "m_hOwnerEntity", None),
         ("PlayerID_t", "m_nPlayerOwnerID", None),
         ("CHandle< CBaseEntity >[16]", "m_hItems", None),
+        ("int32", "m_iDayTimeVisionRange", None),
+        ("int32", "m_iNightTimeVisionRange", None),
     ];
 
     let hero_fields: &[(&'static str, &'static str, Option<&'static str>)] = &[
@@ -750,10 +759,13 @@ fn build_schema() -> (Vec<u8>, Vec<u8>) {
         (CLS_HERO_SHREDDER, "CDOTA_Unit_Hero_Shredder"),
         (CLS_HERO_NYX, "CDOTA_Unit_Hero_Nyx_Assassin"),
         (CLS_HERO_RUBICK, "CDOTA_Unit_Hero_Rubick"),
+        (CLS_LARGO_FROGLING, "CDOTA_BaseNPC_Largo_Frogling"),
     ];
 
     for &(cid, cname) in classes {
-        if (CLS_CREEP_LANE..CLS_HERO_ANTIMAGE).contains(&cid) || cid == CLS_CREEP_NEUTRAL {
+        if (CLS_CREEP_LANE..CLS_HERO_ANTIMAGE).contains(&cid)
+            || matches!(cid, CLS_CREEP_NEUTRAL | CLS_LARGO_FROGLING)
+        {
             sb.serializer(cname, npc_fields);
         } else if cid >= CLS_HERO_ANTIMAGE {
             sb.serializer(cname, hero_fields);
@@ -975,6 +987,7 @@ pub struct NpcSpec {
     pub owner_handle: u32,
     pub player_id: u32,
     pub items: Vec<(usize, u32)>,
+    pub vision: Option<(i32, i32)>,
 }
 
 impl NpcSpec {
@@ -994,6 +1007,7 @@ impl NpcSpec {
             owner_handle: 0x00FF_FFFF,
             player_id: 0,
             items: Vec::new(),
+            vision: None,
         }
     }
 
@@ -1053,6 +1067,10 @@ impl NpcSpec {
             if slot < ITEM_PATHS.len() {
                 out.push((ITEM_PATHS[slot], Val::U32(h)));
             }
+        }
+        if let Some((day, night)) = self.vision {
+            out.push((&[16], Val::I32(day)));
+            out.push((&[17], Val::I32(night)));
         }
         out
     }

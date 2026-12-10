@@ -61,6 +61,7 @@ use crate::upgrade_choice::{OrbSample, ScepterChoiceWatch};
 use crate::{ConvertError, ConvertOptions};
 
 mod combat_state;
+mod item_procs;
 mod projection;
 mod source_events;
 mod tether_visibility;
@@ -545,6 +546,7 @@ enum ClassKind {
     Tormentor,
     Summon,
     Additive,
+    PointVision,
     GroundItem,
     Rune,
     TempTree,
@@ -584,6 +586,7 @@ impl UnitClassLayout {
                 | ClassKind::Tormentor
                 | ClassKind::Summon
                 | ClassKind::Additive
+                | ClassKind::PointVision
         );
         let is_thinker_base = class_name == "CDOTA_BaseNPC";
         let needs_pos = needs_unit
@@ -857,6 +860,7 @@ fn classify_class_name(class: &str) -> ClassKind {
         | "CDOTA_Unit_Poogie"
         | "CDOTA_NPC_BaseBlocker" => ClassKind::Ignore,
         "CDOTA_BaseNPC_Additive" => ClassKind::Additive,
+        "CDOTA_BaseNPC_Largo_Frogling" => ClassKind::PointVision,
         "CODTA_Unit_Warlock_Imp" => ClassKind::Summon,
         "CDOTA_BaseNPC_Watch_Tower" => ClassKind::Outpost,
         "CDOTA_NPC_Lantern" => ClassKind::Watcher,
@@ -955,7 +959,6 @@ fn is_known_summon_class(class: &str) -> bool {
             | "CDOTA_Unit_Broodmother_Spiderling"
             | "CDOTA_Unit_Broodmother_Web"
             | "CDOTA_Unit_Earth_Spirit_Stone"
-            | "CDOTA_BaseNPC_Largo_Frogling"
             | "CDOTA_NPC_Techies_Minefield_Sign"
             | "CDOTA_Unit_Undying_Zombie"
             | "CDOTA_Unit_Clinkz_Skeleton_Army"
@@ -1018,14 +1021,13 @@ fn is_combat_additive(npc_name: Option<&str>) -> bool {
 }
 
 /// Non-damageable / zero-HP / `EF_NODRAW`-carrying tactical combat entities that must still be
-/// emitted into `WorldView::units` (Earth Spirit Stones, Broodmother Webs, Largo Froglings,
+/// emitted into `WorldView::units` (Earth Spirit Stones, Broodmother Webs,
 /// Techies Minefield Signs, Elder Titan Ancestral Spirit).
 fn is_exempt_tactical_summon(class: &str) -> bool {
     matches!(
         class,
         "CDOTA_Unit_Earth_Spirit_Stone"
             | "CDOTA_Unit_Broodmother_Web"
-            | "CDOTA_BaseNPC_Largo_Frogling"
             | "CDOTA_NPC_Techies_Minefield_Sign"
             | "CDOTA_Unit_Elder_Titan_AncestralSpirit"
     )
@@ -2160,6 +2162,13 @@ impl Converter {
             Message::OverheadEvent(message) => {
                 self.source_events.miss(message, entities.as_deref())
             }
+            Message::ParticleManager(message) => {
+                self.source_events.item_procs.observe(message, |handle| {
+                    let ((x, y), _) =
+                        projectile_body_position(entities.as_deref()?, &self.layouts, handle)?;
+                    Some(source2_to_vec2(x, y))
+                });
+            }
             Message::LocationPing(ping) => {
                 if self.pings.len() < MAX_EVENTS_PER_BATCH
                     && let Some(ping) = PendingPing::from_message(ping, entities.as_deref())
@@ -2275,7 +2284,9 @@ impl Converter {
                 && self.slot_serial.get(index as usize).copied().flatten() != Some(entity.serial())
                 && entities.class_of(entity).is_some_and(|class| {
                     match classify_class_name(class.name()) {
-                        ClassKind::Ignore | ClassKind::PlayerController => false,
+                        ClassKind::Ignore
+                        | ClassKind::PlayerController
+                        | ClassKind::PointVision => false,
                         ClassKind::Additive => {
                             self.layouts.get(&entity.class_id()).is_some_and(|layout| {
                                 is_combat_additive(unit_name(
@@ -3764,7 +3775,7 @@ impl Converter {
         let mut alive_reveal_handles: FxHashSet<u32> = FxHashSet::default();
         let mut handle_to_eid: FxHashMap<u32, EntityId> = FxHashMap::default();
         let mut illusion_origins = FxHashMap::default();
-        let mut remnant_markers = Vec::new();
+        let mut sight_markers = Vec::new();
         let entity_names_table = tables.by_name("EntityNames");
         let unit_names_table = tables.by_name("UnitNames");
         let name_idx_paths = std::mem::take(&mut self.name_idx_paths);
@@ -3831,16 +3842,21 @@ impl Converter {
             if matches!(layout_kind, ClassKind::Ignore | ClassKind::PlayerController) {
                 continue;
             }
-            if layout_kind == ClassKind::Additive {
-                let additive_name = unit_name_in(
-                    ent,
-                    unit_name_st_idx.as_ref(),
-                    name_idx.as_ref(),
-                    unit_names_table,
-                    entity_names_table,
-                );
+            if matches!(layout_kind, ClassKind::Additive | ClassKind::PointVision) {
+                let additive_name = (layout_kind == ClassKind::Additive)
+                    .then(|| {
+                        unit_name_in(
+                            ent,
+                            unit_name_st_idx.as_ref(),
+                            name_idx.as_ref(),
+                            unit_names_table,
+                            entity_names_table,
+                        )
+                    })
+                    .flatten();
                 if !is_combat_additive(additive_name) {
-                    if additive_name == Some(STATIC_REMNANT_MARKER)
+                    let remnant = additive_name == Some(STATIC_REMNANT_MARKER);
+                    if (remnant || layout_kind == ClassKind::PointVision)
                         && read_u32(ent, life_state_path.as_ref()).unwrap_or_default() == 0
                         && let Some(side) = read_i32(ent, team_path.as_ref())
                             .and_then(team_from_dota)
@@ -3848,9 +3864,31 @@ impl Converter {
                         && let Some(layout) = self.layouts.get(&ent.class_id())
                         && let Some(pos) = layout.pos.read_vec2(ent)
                     {
-                        let day = read_i32(ent, layout.day_vision.as_ref());
-                        let night = read_i32(ent, layout.night_vision.as_ref());
-                        remnant_markers.push((side, pos, day, night));
+                        // Frogstomp helpers are out of game but still grant their replicated sight.
+                        let [default_day, default_night] = if remnant {
+                            let data =
+                                &bota_core::heroes::storm_spirit::data::STORM_SPIRIT_STATIC_REMNANT_V;
+                            [
+                                data.static_remnant_vision_radius_day.first().int(),
+                                data.static_remnant_vision_radius_night.first().int(),
+                            ]
+                        } else {
+                            [0; 2]
+                        };
+                        let day = read_i32(ent, layout.day_vision.as_ref())
+                            .filter(|&radius| radius > 0)
+                            .unwrap_or(default_day);
+                        let night = read_i32(ent, layout.night_vision.as_ref())
+                            .filter(|&radius| radius > 0)
+                            .unwrap_or(default_night);
+                        let state = layout
+                            .unit_state64
+                            .as_ref()
+                            .and_then(|path| ent.u64(path))
+                            .unwrap_or_default();
+                        let flying = remnant
+                            || state & (unit_state::FLYING | unit_state::FORCED_FLYING_VISION) != 0;
+                        sight_markers.push((side, pos, [day, night], flying));
                     }
                     continue;
                 }
@@ -3987,7 +4025,10 @@ impl Converter {
             };
             match layout.kind {
                 ClassKind::Ignore | ClassKind::PlayerController => continue,
-                ClassKind::GroundItem | ClassKind::Rune | ClassKind::TempTree => continue,
+                ClassKind::GroundItem
+                | ClassKind::Rune
+                | ClassKind::TempTree
+                | ClassKind::PointVision => continue,
                 ClassKind::Additive if !live_unit_ids.contains_key(&idx) => continue,
                 _ => {}
             }
@@ -5726,22 +5767,16 @@ impl Converter {
         self.update_sight_block(&felled_trees, &planted_trees);
 
         let mut team_vision_sources = [Vec::new(), Vec::new()];
-        let remnant = &bota_core::heroes::storm_spirit::data::STORM_SPIRIT_STATIC_REMNANT_V;
-        let remnant_vision = if is_night {
-            remnant.static_remnant_vision_radius_night
-        } else {
-            remnant.static_remnant_vision_radius_day
-        };
-        for (side, pos, day, night) in remnant_markers {
-            let radius = (if is_night { night } else { day })
-                .filter(|&radius| radius > 0)
-                .unwrap_or_else(|| remnant_vision.first().int());
-            team_vision_sources[side].push(PointSight {
-                pos,
-                radius: Fixed::from_int(radius),
-                tier: map_data.ground_tier(pos),
-                flying: true,
-            });
+        for (side, pos, radius, flying) in sight_markers {
+            let radius = radius[usize::from(is_night)];
+            if radius > 0 {
+                team_vision_sources[side].push(PointSight {
+                    pos,
+                    radius: Fixed::from_int(radius),
+                    tier: map_data.ground_tier(pos),
+                    flying,
+                });
+            }
         }
         for unit in &units {
             for (side, eye) in PointSight::from_unit(unit, map, map_data.ground_tier(unit.pos)) {
@@ -8730,11 +8765,10 @@ mod tests {
     }
 
     #[test]
-    fn earth_spirit_stone_broodmother_web_largo_frogling_and_techies_sign_are_known_summons() {
+    fn earth_spirit_stone_broodmother_web_and_techies_sign_are_known_summons() {
         for cls in [
             "CDOTA_Unit_Earth_Spirit_Stone",
             "CDOTA_Unit_Broodmother_Web",
-            "CDOTA_BaseNPC_Largo_Frogling",
             "CDOTA_Unit_Elder_Titan_AncestralSpirit",
             "CDOTA_NPC_Techies_Minefield_Sign",
         ] {
