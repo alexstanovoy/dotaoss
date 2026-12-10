@@ -1,12 +1,21 @@
 //! One connection's way into a match: the lobby, the start, then the session.
 
-use bota_proto::{MapId, ServerMsg, SlotId, Team, Vec2};
+use bota_proto::{MAX_SEATS, MapId, RulePreset, ServerMsg, SlotId, Team, Vec2};
 
 use crate::chat::{Hearer, heard_fits};
 use crate::handshake::Seated;
 use crate::match_static::MatchStatic;
 use crate::observer::Observer;
 use crate::session::{ClientSession, IngestError, Ingested, SessionError, SessionOptions};
+
+/// The capacities to offer when configuring a local lobby, Radiant then Dire.
+/// A host may reserve fewer seats.
+pub const fn lobby_team_sizes(preset: RulePreset) -> [u8; 2] {
+    match preset {
+        RulePreset::Default | RulePreset::CaptainsMode => [(MAX_SEATS / 2) as u8; 2],
+        RulePreset::SoloMid | RulePreset::HeroDemo => [1, 1],
+    }
+}
 
 /// Messages a server may send before the match starts. The lobby tells little
 /// (the welcome, seats, picks, departures); a stream that never starts is
