@@ -948,6 +948,18 @@ impl OrderContext<'_> {
         {
             return Some(ready);
         }
+        if def.id == AbilityId::TELEKINESIS && allied {
+            let kind = kind_def(mark.kind);
+            if mark.hp <= 0 || kind.structure || !kind.selectable {
+                return Some(Verdict::Illegal(RejectReason::WrongTargetKind));
+            }
+            let shard = self
+                .upgrades_for(body)
+                .map_or(Verdict::Unknown(UnknownReason::HiddenState), |upgrades| {
+                    Verdict::from_check(upgrades.shard, RejectReason::WrongTargetKind)
+                });
+            return Some(ready.and(shard));
+        }
         if def.id == bota_proto::AbilityId::ENCHANT && allied {
             return Some(
                 if mark.owner.is_some()

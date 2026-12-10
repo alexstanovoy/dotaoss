@@ -12,9 +12,11 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use bota_brp_from_dem::{ConvertOptions, convert_reader};
+use bota_client_core::order_legality::Verdict;
 use bota_client_core::{ClientSession, MatchStatic, SessionOptions};
 use bota_proto::{
-    EventKind, FrameReader, PauseView, ReplayRecord, ServerMsg, SideFacts, SlotId, Team, WorldView,
+    EventKind, FrameReader, PauseView, ReplayRecord, ServerMsg, SideFacts, SlotId, SlotOrder, Team,
+    WorldView,
 };
 use bota_replay::project::TeamProjector;
 use bota_replay::reader::UnpackedReplay;
@@ -43,7 +45,7 @@ pub const DOTA_UM_COMBAT_LOG_DATA_HLTV: u32 = 554;
 /// String table ID of `ActiveModifiers` created in `SyntheticMatch::build`.
 pub const ST_ACTIVE_MODIFIERS: i32 = 5;
 
-pub const MAX_CLASSES: i32 = 35;
+pub const MAX_CLASSES: i32 = 36;
 pub const CLASS_ID_BITS: u32 = 6;
 
 pub const CLS_GAMERULES: u32 = 0;
@@ -81,6 +83,7 @@ pub const CLS_CREEP_NEUTRAL: u32 = 31;
 pub const CLS_HERO_LARGO: u32 = 32;
 pub const CLS_HERO_SHREDDER: u32 = 33;
 pub const CLS_HERO_NYX: u32 = 34;
+pub const CLS_HERO_RUBICK: u32 = 35;
 
 pub const S2_ATTACK_IMMUNE: u64 = 1 << 2;
 pub const S2_INVULNERABLE: u64 = 1 << 8;
@@ -746,6 +749,7 @@ fn build_schema() -> (Vec<u8>, Vec<u8>) {
         (CLS_HERO_LARGO, "CDOTA_Unit_Hero_Largo"),
         (CLS_HERO_SHREDDER, "CDOTA_Unit_Hero_Shredder"),
         (CLS_HERO_NYX, "CDOTA_Unit_Hero_Nyx_Assassin"),
+        (CLS_HERO_RUBICK, "CDOTA_Unit_Hero_Rubick"),
     ];
 
     for &(cid, cname) in classes {
@@ -1254,6 +1258,7 @@ impl SyntheticMatch {
             CLS_HERO_LINA => 25,
             CLS_HERO_CLOCKWERK => 51,
             CLS_HERO_LIFESTEALER => 54,
+            CLS_HERO_RUBICK => 86,
             CLS_HERO_NYX => 88,
             CLS_HERO_SHREDDER => 98,
             CLS_HERO_EARTH_SPIRIT => 107,
@@ -1535,6 +1540,7 @@ pub fn encode_order_cast_pos(
 pub struct DecodedReplay {
     pub snapshots: Vec<WorldView>,
     pub team_snapshots: [Vec<WorldView>; 2],
+    pub order_verdicts: [Vec<(SlotOrder, Verdict)>; 2],
     pub events: Vec<(u32, Vec<EventKind>)>,
     pub side_facts: Vec<SideFacts>,
     pub pauses: Vec<(u32, PauseView)>,
@@ -1567,12 +1573,15 @@ pub fn convert_and_validate(dem_bytes: Vec<u8>) -> DecodedReplay {
     let mut chunk = vec![0u8; 64 * 1024];
 
     let mut full_session: Option<ClientSession> = None;
-    let mut rad_proj = TeamProjector::new(Team::Radiant);
-    let mut dire_proj = TeamProjector::new(Team::Dire);
+    let mut projectors = [
+        TeamProjector::new(Team::Radiant),
+        TeamProjector::new(Team::Dire),
+    ];
     let mut team_sessions: Option<[ClientSession; 2]> = None;
 
     let mut snapshots = Vec::new();
     let mut team_snapshots = [Vec::new(), Vec::new()];
+    let mut order_verdicts = [Vec::new(), Vec::new()];
     let mut events = Vec::new();
     let mut side_facts = Vec::new();
     let mut pauses = Vec::new();
@@ -1589,25 +1598,33 @@ pub fn convert_and_validate(dem_bytes: Vec<u8>) -> DecodedReplay {
         };
         records.push(record.clone());
 
-        if let Some(proj_r) = rad_proj.project_record(&record)
-            && let Some(ts) = team_sessions.as_mut()
-        {
-            if let ServerMsg::Snapshot { view } = &proj_r {
-                team_snapshots[0].push(view.clone());
+        for (side, projector) in projectors.iter_mut().enumerate() {
+            let Some(message) = projector.project_record(&record) else {
+                continue;
+            };
+            let Some(sessions) = team_sessions.as_mut() else {
+                continue;
+            };
+            let session = &mut sessions[side];
+            match &message {
+                ServerMsg::Snapshot { view } => team_snapshots[side].push(view.clone()),
+                ServerMsg::Orders { orders, .. } => {
+                    if let Some(context) = session.order_context() {
+                        order_verdicts[side].extend(
+                            orders
+                                .iter()
+                                .filter(|order| Some(order.slot) == session.slot())
+                                .map(|&order| {
+                                    (order, context.check(order.unit, order.order, order.queue))
+                                }),
+                        );
+                    }
+                }
+                _ => {}
             }
-            ts[0]
-                .ingest(proj_r, &mut ())
-                .expect("Radiant ClientSession must validate");
-        }
-        if let Some(proj_d) = dire_proj.project_record(&record)
-            && let Some(ts) = team_sessions.as_mut()
-        {
-            if let ServerMsg::Snapshot { view } = &proj_d {
-                team_snapshots[1].push(view.clone());
-            }
-            ts[1]
-                .ingest(proj_d, &mut ())
-                .expect("Dire ClientSession must validate");
+            session
+                .ingest(message, &mut ())
+                .expect("team ClientSession must validate");
         }
 
         match record {
@@ -1649,6 +1666,7 @@ pub fn convert_and_validate(dem_bytes: Vec<u8>) -> DecodedReplay {
     DecodedReplay {
         snapshots,
         team_snapshots,
+        order_verdicts,
         events,
         side_facts,
         pauses,
