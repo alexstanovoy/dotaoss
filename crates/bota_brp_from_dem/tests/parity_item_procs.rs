@@ -147,6 +147,7 @@ fn recorded_chain(
 ) -> Vec<(ItemId, u32, u32)> {
     let mut demo = SyntheticMatch::new(CLS_HERO_LINA, CLS_HERO_ANTIMAGE);
     demo.rad_hero.pos = (0.0, 0.0);
+    demo.rad_hero.move_speed = 500;
     demo.dire_hero.pos = (400.0, 0.0);
     demo.npcs
         .push(NpcSpec::new(15, CLS_CREEP_LANE, TEAM_DIRE, (500.0, 0.0)));
@@ -162,10 +163,9 @@ fn recorded_chain(
         if index == 80
             && let Some((_, sampled_endpoint)) = carrier_motion
         {
-            msgs.push((
-                SVC_PACKET_ENTITIES,
-                update_entity_packet(10, &pos_updates(sampled_endpoint, 0.0)),
-            ));
+            let mut fields = pos_updates(sampled_endpoint, 0.0);
+            fields.push((HERO_MOVE_SPEED, Val::I32(310)));
+            msgs.push((SVC_PACKET_ENTITIES, update_entity_packet(10, &fields)));
         }
         demo.extra_ticks.push(ExtraTick {
             server_tick,
@@ -215,6 +215,14 @@ fn a_chain_particle_without_a_known_chain_item_omits_the_item_proc() {
 fn a_chain_start_between_carrier_positions_emits_the_trigger() {
     assert_eq!(
         recorded_chain(Some("item_maelstrom"), Some((8.0, 16.0))),
+        [(ItemId::MAELSTROM, 10, 11)]
+    );
+}
+
+#[test]
+fn a_chain_start_during_a_carrier_speed_change_emits_the_trigger() {
+    assert_eq!(
+        recorded_chain(Some("item_maelstrom"), Some((15.0, 30.0))),
         [(ItemId::MAELSTROM, 10, 11)]
     );
 }

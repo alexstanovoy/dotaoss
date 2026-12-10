@@ -55,11 +55,12 @@ impl ChainLink {
         view: &WorldView,
         sample_ticks: u32,
         resolve: &impl Fn(Handle) -> Option<EntityId>,
+        events: &[EventKind],
     ) -> Option<EventKind> {
         let origin = self.origin?;
         let carrier = resolve(self.carrier)?;
         let body = view.unit(carrier)?;
-        if !origin_at_carrier(origin, self.carrier_position, body, sample_ticks) {
+        if !origin_at_carrier(origin, self.carrier_position, body, sample_ticks, events) {
             return None;
         }
         let mut chain_items = body
@@ -87,21 +88,27 @@ impl ChainLink {
     }
 }
 
-fn origin_at_carrier(origin: Vec2, before: Vec2, after: &UnitView, sample_ticks: u32) -> bool {
+fn origin_at_carrier(
+    origin: Vec2,
+    before: Vec2,
+    after: &UnitView,
+    sample_ticks: u32,
+    events: &[EventKind],
+) -> bool {
     // Later links start at the previous impact. The first follows the carrier, who can
     // move between the sampled positions on either side of the particle message.
     let tolerance = Fixed::from_ratio(1, 16);
     if before.within(origin, tolerance) || after.pos.within(origin, tolerance) {
         return true;
     }
-    // A relocation has no traversed segment. Bound interpolation to travel at the observed
-    // movement speed over one broadcast interval, with room for coordinate quantization.
-    let sampled_ticks = i64::from(sample_ticks.min(BROADCAST_TICKS));
+    // Relocation skips the positions between its endpoints. The replay's jump detector
+    // distinguishes those from the movement sampled on either side of a particle update.
+    let relocated = events.iter().any(|event| {
+        matches!(event, EventKind::PositionDiscontinuity { entity, .. } if *entity == after.id)
+    });
     let tolerance_raw = i64::from(tolerance.raw);
-    let movement =
-        i64::from(after.move_speed.raw.max(0)) * sampled_ticks / i64::from(rules::TICKS_PER_SECOND);
-    let limit = movement + 2 * tolerance_raw;
-    before.distance_squared(after.pos) <= limit * limit
+    !relocated
+        && (1..=BROADCAST_TICKS).contains(&sample_ticks)
         && segment_distance_below(origin, before, after.pos, tolerance_raw * tolerance_raw)
 }
 
@@ -243,10 +250,10 @@ impl ItemProcs {
             let sphere = SphereState::read(unit);
             (sphere != SphereState::default()).then_some((unit.id, sphere))
         }));
-        events.extend(
-            self.chains
-                .drain(..)
-                .filter_map(|chain| chain.proc_event(view, sample_ticks, &resolve)),
-        );
+        for chain in self.chains.drain(..) {
+            if let Some(event) = chain.proc_event(view, sample_ticks, &resolve, events) {
+                events.push(event);
+            }
+        }
     }
 }

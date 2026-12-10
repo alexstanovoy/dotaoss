@@ -100,6 +100,7 @@ pub const TEAM_NEUTRAL: i32 = 4;
 /// Named hero field paths for delta entity updates.
 pub const HERO_LIFE_STATE: &[u16] = &[5];
 pub const HERO_HP: &[u16] = &[6];
+pub const HERO_MOVE_SPEED: &[u16] = &[10];
 pub const HERO_RESPAWN_TIME: &[u16] = &[20];
 pub const HERO_NETWORK_ACTIVITY: &[u16] = &[21];
 pub const HERO_LAST_ATTACK_TIME: &[u16] = &[22];

@@ -152,20 +152,7 @@ impl Converter {
         events: &mut Vec<EventKind>,
     ) {
         let state = &mut self.source_events;
-        let resolve = |handle: Handle| {
-            let index = handle.index() as usize;
-            let serial = self.slot_serial.get(index).copied().flatten()?;
-            (serial == handle.serial()).then(|| EntityId {
-                idx: handle.index(),
-                generation: self.slot_generation[index],
-            })
-        };
-        let sample_ticks = self
-            .last_emitted_tick
-            .map_or(0, |previous| view.tick.saturating_sub(previous));
-        state
-            .item_procs
-            .project(view, sample_ticks, resolve, events);
+        let resolve = |handle| replay_entity_id(handle, &self.slot_serial, &self.slot_generation);
         let mut misses_by_target = FxHashMap::<EntityId, usize>::default();
         if !state.misses.is_empty() {
             for event in events.iter() {

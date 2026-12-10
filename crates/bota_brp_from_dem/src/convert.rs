@@ -2934,6 +2934,14 @@ impl Converter {
         };
         self.lifecycle_jumps
             .step(&view, dt_secs, still_alive, &mut events);
+        let serials = &self.slot_serial;
+        let generations = &self.slot_generation;
+        self.source_events.item_procs.project(
+            &view,
+            dt_ticks,
+            |handle| replay_entity_id(handle, serials, generations),
+            &mut events,
+        );
         for ev in &events {
             match *ev {
                 EventKind::ShrineActivated { unit, .. } => {
@@ -7625,6 +7633,19 @@ fn advancing_record_tick(nominal: u32, previous: Option<u32>, forced: bool) -> O
         Some(tick) if nominal <= tick => forced.then(|| tick.saturating_add(1)),
         _ => Some(nominal),
     }
+}
+
+fn replay_entity_id(
+    handle: Handle,
+    serials: &[Option<u32>],
+    generations: &[u32],
+) -> Option<EntityId> {
+    let index = handle.index() as usize;
+    let serial = serials.get(index).copied().flatten()?;
+    (serial == handle.serial()).then(|| EntityId {
+        idx: handle.index(),
+        generation: generations[index],
+    })
 }
 
 fn projectile_body_position(
