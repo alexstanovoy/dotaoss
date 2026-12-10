@@ -160,7 +160,7 @@ impl Converter {
                 generation: self.slot_generation[index],
             })
         };
-        state.item_procs.project(view, &resolve, events);
+        state.item_procs.project(view, resolve, events);
         let mut misses_by_target = FxHashMap::<EntityId, usize>::default();
         if !state.misses.is_empty() {
             for event in events.iter() {
