@@ -34,7 +34,7 @@ mounts = ["/etc/radovid/game-cert:/certs:ro"]
 version_probe = ["--wire-fingerprint"]
 args = ["--map", "dota", "--match-id", "{match_id}", "--bind", "0.0.0.0", "--ws-port", "4456",
         "--tls-cert", "/certs/fullchain.pem", "--tls-key", "/certs/privkey.pem",
-        "--start-after-secs", "60", "--abandon-unjoined", "--empty-after-secs", "300"]
+        "--same-heroes-allowed", "false", "--abandon-unjoined", "--empty-after-secs", "300"]
 env = { BOTA_SEATS = "{seats_with_versions}" }
 artifact = "/var/lib/radovid/replays/replay-{match_id}.brp"
 artifact_args = ["--replay", "{artifact}"]
@@ -67,10 +67,10 @@ container_port = 4456
 public_url = "wss://game.example.org:{port}"
 mounts = ["/etc/radovid/game-cert:/certs:ro"]
 version_probe = ["--wire-fingerprint"]
-# --heroes 1: the pool is Shadow Fiend alone, a forced pick (each seat is given it, ready: nobody chooses)
+# --abandon-unjoined bounds seat arrival without cutting short a draft that has begun.
 args = ["--map", "dota", "--rules", "solo_mid", "--match-id", "{match_id}", "--bind", "0.0.0.0", "--ws-port", "4456",
         "--tls-cert", "/certs/fullchain.pem", "--tls-key", "/certs/privkey.pem",
-        "--heroes", "1", "--start-after-secs", "60", "--abandon-unjoined", "--empty-after-secs", "300"]
+        "--abandon-unjoined", "--empty-after-secs", "300"]
 env = { BOTA_SEATS = "{seats_with_versions}" }           # tickets go into the environment only; each seat is ticket:team:name:kind:v=<hex> (v=- for humans)
 
 # The replay of each match, kept for its seats when `[artifacts] save_replays = true` (off unless set): radovid
@@ -103,7 +103,7 @@ retention_days = 365
 # rated = false
 # max_duration_secs = 10800                # three hours
 # artifact_max_mib = 256                   # the most one replay may have; the container's `--ulimit fsize`
-# [ruleset.launcher]                       # the same as solo_mid's, with the full map: args without "--rules", "solo_mid" and "--heroes"
+# [ruleset.launcher]                       # the same as the full ruleset above
 
 # Demo Hero: Dota's demo with cheats, one player, free pick. Nobody queues or makes a lobby for it: `instant_solo` lets
 # one account start a match of it alone at once (`StartSolo`). Only people use it (a bot has no use for cheats).
@@ -154,7 +154,7 @@ mounts = ["/etc/radovid/game-cert:/certs:ro"]
 version_probe = ["--wire-fingerprint"]
 args = ["--map", "dota", "--match-id", "{match_id}", "--bind", "0.0.0.0", "--ws-port", "4456",
         "--tls-cert", "/certs/fullchain.pem", "--tls-key", "/certs/privkey.pem",
-        "--start-after-secs", "60", "--abandon-unjoined", "--empty-after-secs", "300"]
+        "--same-heroes-allowed", "false", "--abandon-unjoined", "--empty-after-secs", "300"]
 env = { BOTA_SEATS = "{seats_with_versions}" }
 cheats_args = ["--lobby-cheats"]
 artifact = "/var/lib/radovid/replays/replay-{match_id}.brp"
@@ -189,7 +189,7 @@ mounts = ["/etc/radovid/game-cert:/certs:ro"]
 version_probe = ["--wire-fingerprint"]
 args = ["--map", "dota", "--rules", "solo_mid", "--match-id", "{match_id}", "--bind", "0.0.0.0", "--ws-port", "4456",
         "--tls-cert", "/certs/fullchain.pem", "--tls-key", "/certs/privkey.pem",
-        "--heroes", "1", "--start-after-secs", "60", "--abandon-unjoined", "--empty-after-secs", "300"]
+        "--abandon-unjoined", "--empty-after-secs", "300"]
 env = { BOTA_SEATS = "{seats_with_versions}" }
 artifact = "/var/lib/radovid/replays/replay-{match_id}.brp"
 artifact_args = ["--replay", "{artifact}"]

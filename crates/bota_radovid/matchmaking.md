@@ -41,13 +41,18 @@ binary = "/absolute/path/to/bota_server"
 public_url = "ws://127.0.0.1:{port}"
 version_probe = ["--wire-fingerprint"]
 args = ["--map", "dota", "--rules", "solo_mid", "--match-id", "{match_id}", "--bind", "127.0.0.1", "--port", "0",
-        "--ws-port", "{port}", "--heroes", "1", "--start-after-secs", "60",
+        "--ws-port", "{port}",
         "--abandon-unjoined", "--empty-after-secs", "120"]
 env = { BOTA_SEATS = "{seats}" }
 ```
 
 Start the service with `../radovid/target/release/radovid serve --config dev/radovid.toml`. Game clients connect to
 `wss://localhost:4460`, trust `dev/cert.pem`, and use this crate to queue, accept and connect directly to the game.
+
+Players enter hero selection with the seat ticket. `--abandon-unjoined` allows 60 seconds for reserved seats
+to arrive. The draft clock starts when all seats are held, and the game server runs it through Strategy Time.
+The `--start-after-secs` option is a hard limit on the entire lobby, including its draft and strategy phases.
+A purpose-built mirror queue can pass `--heroes 1` to force a single hero.
 
 `max_duration_secs` is a backstop against stuck and endless matches, not a rule of the game, so keep it above the longest
 legitimate match. radovid tells the server the limit (`RADOVID_MAX_DURATION_SECS`, read by `bota_server`): five minutes

@@ -262,6 +262,103 @@ fn the_shipped_config_pairs_ranked_and_unranked_mid_and_full_queues() {
     }
 }
 
+#[test]
+fn accepted_human_matches_open_an_unpicked_draft_before_strategy() {
+    let env = start_shipped_queues();
+    for (ruleset, seats) in [
+        ("solo_mid", 2),
+        ("solo_mid_unranked", 2),
+        ("full", 10),
+        ("full_unranked", 10),
+    ] {
+        let mode = RulesetId(ruleset.to_owned());
+        let mut accounts: Vec<_> = (0..seats)
+            .map(|seat| env.account(&format!("{ruleset}_{seat}"), AccountKind::Human))
+            .collect();
+        for account in &mut accounts {
+            let seq = account
+                .client
+                .queue_with_audiences(&mode, &[Audience::HumansOnly])
+                .expect("queue request");
+            let reply = account.reply(seq);
+            assert!(matches!(reply, Ok(Reply::QueuesJoined { .. })), "{reply:?}");
+        }
+        let mut accounts: Vec<_> = accounts.iter_mut().collect();
+        settle(&mut accounts, |account| account.proposal().is_some());
+        for account in &mut accounts {
+            let offer = account.proposal().expect("offer");
+            let seq = account.client.accept(offer.proposal).expect("accept request");
+            assert_eq!(account.reply(seq), Ok(Reply::Done));
+        }
+        let handoffs = found(&mut accounts);
+        let mut links = Vec::new();
+        for handoff in &handoffs {
+            assert_eq!(handoff.ruleset, mode);
+            let mut link = bota_radovid::connect(handoff, &env.tls).expect("game link");
+            let hello = bota_radovid::seat_hello(handoff, bota_proto::Role::Player).expect("hello");
+            link.send(&hello).expect("claim seat");
+            link.send(&bota_client_core::catalogue_after(&hello)).expect("catalogue");
+            links.push(link);
+        }
+
+        let (rows, pool) = game_message(&mut links[0], |message| match message {
+            ServerMsg::LobbyState { slots, heroes, .. }
+                if slots.iter().all(|slot| slot.role.is_some()) => Some((slots, heroes)),
+            _ => None,
+        });
+        assert!(
+            rows.iter().all(|row| row.hero.is_none() && !row.ready),
+            "{ruleset} must offer a draft before it assigns a hero: {rows:?}"
+        );
+        assert!(pool.len() >= seats, "{ruleset} offers a choice: {pool:?}");
+        game_message(&mut links[0], |message| {
+            matches!(message, ServerMsg::LobbyState { pick: bota_proto::PickPhase::Selecting { left_ms: 1.. }, .. })
+                .then_some(())
+        });
+
+        for (index, link) in links.iter_mut().enumerate() {
+            link.send(&ClientMsg::PickHero { hero: pool[index] }).expect("pick hero");
+            link.send(&ClientMsg::SetReady(true)).expect("lock hero");
+        }
+        let locked = game_message(&mut links[0], |message| match message {
+            ServerMsg::LobbyState { slots, pick: bota_proto::PickPhase::Tactical { left_ms: 1.. }, .. } => Some(slots),
+            _ => None,
+        });
+        for (index, handoff) in handoffs.iter().enumerate() {
+            let row = &locked[usize::from(handoff.slot)];
+            assert_eq!((row.hero, row.ready), (Some(pool[index]), true));
+        }
+        let picks = game_message(&mut links[0], |message| match message {
+            ServerMsg::MatchStart { info } => Some(info.picks),
+            _ => None,
+        });
+        for (index, handoff) in handoffs.iter().enumerate() {
+            assert_eq!(picks[usize::from(handoff.slot)].hero, pool[index]);
+        }
+        for link in &mut links {
+            link.send(&ClientMsg::LeaveGame).expect("leave match");
+        }
+        settle(&mut accounts, |account| account.result().is_some());
+    }
+}
+
+fn game_message<T>(
+    link: &mut impl Transport,
+    mut expected: impl FnMut(ServerMsg) -> Option<T>,
+) -> T {
+    for _ in 0..128 {
+        match link.recv().expect("game message").expect("game connected") {
+            ServerMsg::Ping => link.send(&ClientMsg::Pong).expect("pong"),
+            message => {
+                if let Some(value) = expected(message) {
+                    return value;
+                }
+            }
+        }
+    }
+    panic!("game did not send the expected message")
+}
+
 fn attack_move(session: &ClientSession) -> Option<IssuedOrder> {
     let enemy = fountain_pos(session.map(), session.enemy());
     Some(IssuedOrder::hero(Order::Attack {

@@ -96,6 +96,43 @@ pub fn start_with(replays: bool) -> Env {
     start_configured(replays, |_| {})
 }
 
+pub fn start_shipped_queues() -> Env {
+    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("radovid.example.toml");
+    let shipped = Config::load(&example).expect("shipped matchmaking configuration");
+    start_configured(false, |config| {
+        let local = config.rulesets[0].launcher.clone();
+        config.lobby_teams = shipped.lobby_teams;
+        config.lobby_ruleset = shipped.lobby_ruleset;
+        config.rulesets = shipped.rulesets;
+        for rule in &mut config.rulesets {
+            let mut args = rule.launcher.args.iter();
+            let mut game_args = Vec::new();
+            while let Some(arg) = args.next() {
+                if ["--bind", "--ws-port", "--tls-cert", "--tls-key"].contains(&arg.as_str()) {
+                    args.next();
+                } else {
+                    game_args.push(arg.clone());
+                }
+            }
+            // Use the real launcher rules with loopback transport and shorter strategy time.
+            game_args.extend(
+                ["--bind", "127.0.0.1", "--port", "0", "--ws-port", "{port}"]
+                    .map(str::to_owned),
+            );
+            if rule.has_queue() {
+                game_args.extend(["--tactical-secs", "1"].map(str::to_owned));
+            }
+            rule.game_fingerprint = fingerprint();
+            rule.launcher = radovid::config::LauncherConfig {
+                args: game_args,
+                env: rule.launcher.env.clone(),
+                ..local.clone()
+            };
+            rule.artifacts.clear();
+        }
+    })
+}
+
 pub fn start_configured(replays: bool, adjust: impl FnOnce(&mut Config)) -> Env {
     let binary = server_binary().to_owned();
     let dir = std::env::temp_dir().join(format!(
