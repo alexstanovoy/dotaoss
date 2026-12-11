@@ -67,9 +67,10 @@ impl World {
             .lv_int(caster, &ICE_SHARDS_V.shard_angle_step, level)
             .clamp(10, 90);
         let dps_damage = self.lv_int(caster, &ICE_SHARDS_V.aghs_shard_damage, level);
-        let dps_slow_pct = self
-            .lv_int(caster, &ICE_SHARDS_V.aghs_shard_move_slow, level)
-            .clamp(0, 100) as i16;
+        let dps_slow_pct = -self
+            .laid_stat(Ef::TUSK_ICE_SHARDS_SLOW, caster, level)
+            .delta
+            .move_speed_pct;
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
         if self.tusk.ice_shards.len() >= MAX_ICE_SHARDS {
@@ -198,9 +199,10 @@ impl World {
             .max(1);
         let radius = self.lv_int(caster, &TAG_TEAM_V.radius, level);
         let bonus_damage = self.lv_int(caster, &TAG_TEAM_V.bonus_damage, level);
-        let slow_pct = self
-            .lv_int(caster, &TAG_TEAM_V.movement_slow, level)
-            .clamp(0, 100) as i16;
+        let slow_pct = -self
+            .laid_stat(Ef::TUSK_TAG_TEAM_SLOW, caster, level)
+            .delta
+            .move_speed_pct;
         let slow_ticks = self
             .lv_ticks(caster, &TAG_TEAM_V.slow_duration, level)
             .max(1);
@@ -239,21 +241,13 @@ impl World {
             .lv_ticks(caster, &DRINKING_BUDDIES_V.pull_duration, 0)
             .max(1);
         let min_dist = self.lv_int(caster, &DRINKING_BUDDIES_V.min_distance, 0);
-        let move_speed_bp = self
-            .lv(caster, &DRINKING_BUDDIES_V.movespeed_bonus, 0)
-            .hundredths() as i16;
-        let armor_tenths = (self.lv_int(caster, &DRINKING_BUDDIES_V.armor_bonus, 0) * 10)
-            .clamp(-1000, 1000) as i16;
 
         self.pull_drinking_buddies(caster, on, uc.from, uc.to, min_dist, pull_ticks);
 
         let buff = Mk::stat_mod(
             Ef::TUSK_DRINKING_BUDDIES_BUFF,
-            StatDelta {
-                move_speed_bp,
-                armor_tenths,
-                ..StatDelta::ZERO
-            },
+            self.laid_stat(Ef::TUSK_DRINKING_BUDDIES_BUFF, caster, 0)
+                .delta,
             ModFlags::NONE,
         );
         for recipient in [caster, on] {
@@ -328,9 +322,6 @@ impl World {
 
         let from = bota_core::resolve_vector_cast(target, |_| Some(uc.to))
             .map_or(uc.from, |(start, end)| uc.to - (end - start));
-        let slow_pct = self
-            .lv_int(caster, &WALRUS_KICK_V.move_slow, 0)
-            .clamp(0, 100) as i16;
         let slow_ticks = self
             .lv_ticks(caster, &WALRUS_KICK_V.slow_duration, 0)
             .max(1);
@@ -343,10 +334,7 @@ impl World {
         );
         let slow = Mk::stat_mod(
             Ef::TUSK_WALRUS_KICK_SLOW,
-            StatDelta {
-                move_speed_pct: -slow_pct,
-                ..StatDelta::ZERO
-            },
+            self.laid_stat(Ef::TUSK_WALRUS_KICK_SLOW, caster, 0).delta,
             ModFlags::NONE,
         );
         self.apply_ability_stat_mod(on, slow, Some(caster), Ab::WALRUS_KICK, Some(slow_ticks));
@@ -922,7 +910,7 @@ impl World {
     }
 
     fn tick_tusk_bitter_chill(&mut self) {
-        let carriers: Vec<(Entity, Vec2, i32, i16)> = self
+        let carriers: Vec<(Entity, Vec2, i32, StatDelta)> = self
             .entities
             .iter()
             .filter(|&e| {
@@ -934,10 +922,8 @@ impl World {
             .filter_map(|e| {
                 let pos = self.pos(e)?;
                 let radius = self.lv_int(e, &BITTER_CHILL_V.radius, 0);
-                let slow = self
-                    .lv_int(e, &BITTER_CHILL_V.attack_speed_slow, 0)
-                    .clamp(0, 500) as i16;
-                (radius > 0 && slow > 0).then_some((e, pos, radius, slow))
+                let slow = self.laid_stat(Ef::TUSK_BITTER_CHILL_SLOW, e, 0).delta;
+                (radius > 0 && slow.attack_speed < 0).then_some((e, pos, radius, slow))
             })
             .collect();
         for (owner, pos, radius, slow) in carriers {
@@ -949,14 +935,7 @@ impl World {
                 }
                 self.apply_ability_mod(
                     enemy,
-                    Mk::stat_mod(
-                        Ef::TUSK_BITTER_CHILL_SLOW,
-                        StatDelta {
-                            attack_speed: -slow,
-                            ..StatDelta::ZERO
-                        },
-                        ModFlags::NONE,
-                    ),
+                    Mk::stat_mod(Ef::TUSK_BITTER_CHILL_SLOW, slow, ModFlags::NONE),
                     Some(owner),
                     Ab::BITTER_CHILL,
                     Some(2),

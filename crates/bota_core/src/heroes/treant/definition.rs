@@ -18,13 +18,13 @@ abilities!(OVERGROWTH);
 pub const HERO_DEF: HeroDef = hero_def!(registry, imported, NATURES_GUISE, None,);
 
 const EFFECTS: &[EffectDef] = &[
-    effect!(buff, NATURES_GUISE),
+    effect!(buff, NATURES_GUISE).with_stat(stats::natures_guise),
     effect!(debuff, NATURES_GUISE_CD),
-    effect!(dispellable_debuff, NATURES_GRASP),
+    effect!(dispellable_debuff, NATURES_GRASP).with_stat(stats::natures_grasp),
     effect!(dispellable_debuff, LEECH_SEED),
     EffectDef {
         dispellable: true,
-        ..effect!(buff, LIVING_ARMOR)
+        ..effect!(buff, LIVING_ARMOR).with_stat(stats::living_armor)
     },
     effect!(dispellable_debuff, OVERGROWTH),
     effect!(buff, SUPER_BLOOM),

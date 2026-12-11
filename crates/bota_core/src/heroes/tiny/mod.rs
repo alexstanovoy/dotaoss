@@ -2,6 +2,7 @@
 //! Tree Volley (Aghanim's Scepter), Grow, and Insurmountable (innate).
 
 pub mod data;
+pub mod stats;
 
 use bota_proto::{AbilityId, Aim, EffectId, HeroId};
 

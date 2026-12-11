@@ -475,16 +475,10 @@ impl World {
             base_dmg
         };
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
-        let slow_ms = self.lv_int(caster, &TINY_GROW_V.land_movement_slow, 0);
-        let slow_as = self.lv_int(caster, &TINY_GROW_V.land_attack_slow, 0);
         let slow_ticks = self.lv_ticks(caster, &TINY_GROW_V.land_debuff_duration, 0);
         let slow_mod = Mk::stat_mod(
             Ef::TINY_GROW_LAND_SLOW,
-            StatDelta {
-                move_speed_pct: -(slow_ms as i16),
-                attack_speed: -(slow_as as i16),
-                ..StatDelta::ZERO
-            },
+            self.laid_stat(Ef::TINY_GROW_LAND_SLOW, caster, 0).delta,
             ModFlags::NONE,
         );
 
@@ -809,16 +803,11 @@ impl World {
             proj.bonus_damage
         };
         let total_dmg = base_atk.saturating_add(bonus_damage).max(1);
-        let slow_ms = self.lv_int(proj.caster, &TINY_GROW_V.land_movement_slow, 0);
-        let slow_as = self.lv_int(proj.caster, &TINY_GROW_V.land_attack_slow, 0);
         let slow_ticks = self.lv_ticks(proj.caster, &TINY_GROW_V.land_debuff_duration, 0);
         let slow_mod = Mk::stat_mod(
             Ef::TINY_GROW_LAND_SLOW,
-            StatDelta {
-                move_speed_pct: -(slow_ms as i16),
-                attack_speed: -(slow_as as i16),
-                ..StatDelta::ZERO
-            },
+            self.laid_stat(Ef::TINY_GROW_LAND_SLOW, proj.caster, 0)
+                .delta,
             ModFlags::NONE,
         );
 

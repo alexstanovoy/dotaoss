@@ -50,20 +50,20 @@ const ABILITIES: &[AbilityDef] = &[
 ];
 
 const EFFECTS: &[EffectDef] = &[
-    effect!(debuff, TUSK_BITTER_CHILL_SLOW),
-    effect!(dispellable_debuff, TUSK_ICE_SHARDS_SLOW),
+    effect!(debuff, TUSK_BITTER_CHILL_SLOW).with_stat(stats::bitter_chill_slow),
+    effect!(dispellable_debuff, TUSK_ICE_SHARDS_SLOW).with_stat(stats::ice_shards_slow),
     effect!(buff, TUSK_SNOWBALL_MOVEMENT),
     effect!(debuff, TUSK_TAG_TEAM),
-    effect!(dispellable_debuff, TUSK_TAG_TEAM_SLOW),
+    effect!(dispellable_debuff, TUSK_TAG_TEAM_SLOW).with_stat(stats::tag_team_slow),
     EffectDef {
         dispellable: true,
-        ..effect!(buff, TUSK_DRINKING_BUDDIES_BUFF)
+        ..effect!(buff, TUSK_DRINKING_BUDDIES_BUFF).with_stat(stats::drinking_buddies)
     },
     EffectDef {
         strong_dispellable: true,
         ..effect!(debuff, TUSK_WALRUS_KICK_AIR)
     },
-    effect!(dispellable_debuff, TUSK_WALRUS_KICK_SLOW),
+    effect!(dispellable_debuff, TUSK_WALRUS_KICK_SLOW).with_stat(stats::walrus_kick_slow),
     EffectDef {
         strong_dispellable: true,
         ..effect!(debuff, TUSK_WALRUS_PUNCH_AIR)

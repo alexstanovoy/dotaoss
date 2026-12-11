@@ -25,14 +25,14 @@ pub const ABILITIES: &[AbilityDef] = &[
 pub const EFFECTS: &[EffectDef] = &[
     effect!(buff, TROLL_MELEE_STANCE),
     effect!(dispellable_debuff, BERSERKERS_RAGE_ENSNARE),
-    effect!(dispellable_debuff, BERSERKERS_RAGE_MAIM),
-    effect!(dispellable_debuff, WHIRLING_AXES_SLOW),
-    effect!(dispellable_debuff, WHIRLING_AXES_BLIND),
-    effect!(buff, FERVOR_STACKS),
-    effect!(buff, BATTLE_TRANCE),
+    effect!(dispellable_debuff, BERSERKERS_RAGE_MAIM).with_stat(stats::berserkers_rage_maim),
+    effect!(dispellable_debuff, WHIRLING_AXES_SLOW).with_stat(stats::whirling_axes_slow),
+    effect!(dispellable_debuff, WHIRLING_AXES_BLIND).with_stat(stats::whirling_axes_blind),
+    effect!(buff, FERVOR_STACKS).with_stat(stats::fervor),
+    effect!(buff, BATTLE_TRANCE).with_stat(stats::battle_trance),
     EffectDef {
         per_source: true,
-        ..effect!(buff, BATTLE_TRANCE_ALLY)
+        ..effect!(buff, BATTLE_TRANCE_ALLY).with_stat(stats::battle_trance_ally)
     },
 ];
 

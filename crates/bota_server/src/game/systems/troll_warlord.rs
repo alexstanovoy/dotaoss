@@ -198,7 +198,6 @@ impl World {
         };
         let distance = rules::units(self.lv_int(caster, &data.axe_range, index));
         let speed = per_tick(rules::units(self.lv_int(caster, &data.axe_speed, index)));
-        let slow = self.lv_int(caster, &data.movement_speed, index) as i16;
         let duration = ((distance.raw + speed.raw - 1) / speed.raw) as u16;
         self.store_whirling_axes(WhirlingAxes {
             owner: caster,
@@ -219,10 +218,6 @@ impl World {
                 ability,
                 index,
                 EffectId::WHIRLING_AXES_SLOW,
-                StatDelta {
-                    move_speed_pct: -slow,
-                    ..StatDelta::ZERO
-                },
                 &TROLL_WARLORD_WHIRLING_AXES_RANGED_V.axe_slow_duration,
             ),
             dispel_enemy: self.has_scepter(caster),
@@ -248,7 +243,6 @@ impl World {
         let data = &TROLL_WARLORD_WHIRLING_AXES_MELEE_V;
         let index = level.min(3);
         let ability = AbilityId::WHIRLING_AXES_MELEE;
-        let blind = self.lv_int(caster, &data.blind_pct, index) as i16;
         self.store_whirling_axes(WhirlingAxes {
             owner: caster,
             team,
@@ -272,10 +266,6 @@ impl World {
                 ability,
                 index,
                 EffectId::WHIRLING_AXES_BLIND,
-                StatDelta {
-                    evasion_pct: -blind,
-                    ..StatDelta::ZERO
-                },
                 &TROLL_WARLORD_WHIRLING_AXES_MELEE_V.blind_duration,
             ),
             dispel_enemy: false,
@@ -290,7 +280,6 @@ impl World {
         ability: AbilityId,
         index: usize,
         effect: EffectId,
-        delta: StatDelta,
         duration: &Lv,
     ) -> Modifier {
         let pierces = if ability == AbilityId::WHIRLING_AXES_MELEE {
@@ -299,7 +288,11 @@ impl World {
             &TROLL_WARLORD_WHIRLING_AXES_RANGED_V.pierces_magic_immunity
         };
         Modifier::new(
-            ModifierKind::stat_mod(effect, delta, ModFlags::NONE),
+            ModifierKind::stat_mod(
+                effect,
+                self.laid_stat(effect, caster, index).delta,
+                ModFlags::NONE,
+            ),
             Some(caster),
             Some(Inflictor::Ability(ability)),
             Some(self.lv_ticks(caster, duration, index)),
@@ -397,8 +390,6 @@ impl World {
             return;
         }
         let dur = self.lv_ticks(by, &data.maim_duration, idx).max(1);
-        let ms_slow = self.lv_int(by, &data.maim_slow, idx).clamp(0, 100) as i16;
-        let as_slow = self.lv_int(by, &data.maim_attack_slow, idx).clamp(0, 200) as i16;
         let dmg = self.lv_int(by, &data.maim_damage, idx);
         if dmg > 0 {
             let amp = self.outgoing_damage_amp_bp(Some(by), DamageKind::Physical);
@@ -415,11 +406,8 @@ impl World {
             on,
             ModifierKind::stat_mod(
                 EffectId::BERSERKERS_RAGE_MAIM,
-                StatDelta {
-                    move_speed_pct: -ms_slow,
-                    attack_speed: -as_slow,
-                    ..StatDelta::ZERO
-                },
+                self.laid_stat(EffectId::BERSERKERS_RAGE_MAIM, by, idx)
+                    .delta,
                 ModFlags::NONE,
             ),
             Some(by),
@@ -430,7 +418,6 @@ impl World {
 
     fn proc_fervor(&mut self, by: Entity, on: Entity, idx: usize) {
         let data = &TROLL_WARLORD_FERVOR_V;
-        let as_per = self.lv_int(by, &data.attack_speed, idx) as i16;
         let max_stacks = self.lv_int(by, &data.max_stacks, idx).clamp(1, 100) as u16;
         let same_target = self
             .troll_warlord
@@ -464,10 +451,7 @@ impl World {
             Dispel::No,
             1,
             max_stacks,
-            StatDelta {
-                attack_speed: as_per,
-                ..StatDelta::ZERO
-            },
+            self.laid_stat(EffectId::FERVOR_STACKS, by, idx).delta,
             None,
         );
         self.ensure_stats(by);
@@ -550,7 +534,7 @@ impl World {
         }
     }
 
-    fn share_battle_trance_with_allies(&mut self, caster: Entity, shared_as: i16, dur: u32) {
+    fn share_battle_trance_with_allies(&mut self, caster: Entity, idx: usize, dur: u32) {
         let Some(side) = self.team.get(caster).copied() else {
             return;
         };
@@ -559,17 +543,13 @@ impl World {
             .into_iter()
             .filter(|&e| e != caster && self.alive(e) && self.team.get(e) == Some(&side))
             .collect();
+        let shared = self
+            .laid_stat(EffectId::BATTLE_TRANCE_ALLY, caster, idx)
+            .delta;
         for ally in allies {
             self.apply_ability_stat_mod(
                 ally,
-                ModifierKind::stat_mod(
-                    EffectId::BATTLE_TRANCE_ALLY,
-                    StatDelta {
-                        attack_speed: shared_as,
-                        ..StatDelta::ZERO
-                    },
-                    ModFlags::NONE,
-                ),
+                ModifierKind::stat_mod(EffectId::BATTLE_TRANCE_ALLY, shared, ModFlags::NONE),
                 Some(caster),
                 AbilityId::BATTLE_TRANCE,
                 Some(dur),
@@ -592,19 +572,11 @@ impl World {
         self.dispel(caster, crate::game::Dispel::Debuffs, power);
 
         let dur = self.lv_ticks(caster, &data.trance_duration, idx).max(1);
-        let bonus_as = self.lv_int(caster, &data.attack_speed, idx) as i16;
-        let bonus_ms = self.lv_int(caster, &data.movement_speed, idx) as i16;
-        let status_res = self.lv_int(caster, &data.status_resistance, idx) as i16;
         self.apply_ability_stat_mod(
             caster,
             ModifierKind::StatMod {
                 effect: EffectId::BATTLE_TRANCE,
-                delta: StatDelta {
-                    attack_speed: bonus_as,
-                    move_speed_pct: bonus_ms,
-                    status_resist_pct: status_res,
-                    ..StatDelta::ZERO
-                },
+                delta: self.laid_stat(EffectId::BATTLE_TRANCE, caster, idx).delta,
                 flags: ModFlags::PHASED,
                 stackable: false,
             },
@@ -632,8 +604,7 @@ impl World {
         self.set_order(caster, UnitOrder::Stand);
         let share_pct = self.lv_int(caster, &data.attack_speed_share_percent, idx);
         if share_pct > 0 {
-            let shared_as = ((i32::from(bonus_as) * share_pct) / 100) as i16;
-            self.share_battle_trance_with_allies(caster, shared_as, dur);
+            self.share_battle_trance_with_allies(caster, idx, dur);
         }
         true
     }

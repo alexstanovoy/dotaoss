@@ -6,10 +6,11 @@
 //! - Innate — Ceaseless Dirge (`undying_ceaseless_dirge`)
 //! - R — Flesh Golem (`undying_flesh_golem`)
 
+use bota_core::heroes::undying::stats::DeathlustForm;
 use bota_core::heroes::undying::{TOMBSTONE_UNITS, TOMBSTONE_ZOMBIE_UNIT};
 use bota_core::{
-    Dispel as CoreDispel, ModFlags, ModifierKind as Mk, QUARTERS_A_PIP, StatDelta, UnitTargets,
-    move_towards, rules as r,
+    Dispel as CoreDispel, Laying, ModFlags, ModifierKind as Mk, QUARTERS_A_PIP, StatDelta,
+    UnitTargets, move_towards, rules as r,
 };
 use bota_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind, Vec2,
@@ -63,22 +64,27 @@ impl World {
         let radius = self.lv_int(u, &d.radius, lvl);
         let base_dmg = self.lv_int(u, &d.decay_damage, lvl);
         let creep_mult = self.lv_int(u, &d.creep_damage_multiplier, lvl).max(1);
-        let str_steal = self.lv_int(u, &d.str_steal, lvl).max(0) as u16;
         let dur = self.lv_ticks(u, &d.decay_duration, lvl);
         let amp = self.outgoing_spell_amp_bp(Some(u), Dk::Magical);
         let enemies = self.enemy_area_targets(u, to, crate::game::Radius::aoe(radius), true);
-        let mut total_stolen: u16 = 0;
+        let steal = self.laid_stat(Ef::DECAY_DEBUFF, u, lvl).delta;
+        let mut victims: u16 = 0;
         for &v in &enemies {
             if self.is_non_illusion_hero(v)
                 && !self.blocks_instant_effect(v, false)
-                && str_steal > 0
+                && steal.str_tenths != 0
             {
-                self.put_decay_steal(v, u, Ef::DECAY_DEBUFF, -i32::from(str_steal), dur);
-                total_stolen = total_stolen.saturating_add(str_steal);
+                self.put_decay_steal(v, u, Ef::DECAY_DEBUFF, steal, dur);
+                victims = victims.saturating_add(1);
             }
         }
-        if total_stolen > 0 {
-            self.put_decay_steal(u, u, Ef::DECAY_BUFF, i32::from(total_stolen), dur);
+        if victims > 0 {
+            let gain = {
+                let values = self.caster_values(u);
+                let laying = Laying::new(lvl, &values).with_stacks(victims);
+                Self::effect_stat(Ef::DECAY_BUFF, &laying).delta
+            };
+            self.put_decay_steal(u, u, Ef::DECAY_BUFF, gain, dur);
         }
         for v in enemies {
             let dmg = if self.is_hero(v) {
@@ -91,7 +97,7 @@ impl World {
         true
     }
 
-    /// One Decay's Strength steal on `unit`, `strength` up or down for `ticks`. Every cast's steal
+    /// One Decay's Strength steal on `unit`, the change `delta` for `ticks`. Every cast's steal
     /// runs out on its own clock, as each of Dota's Decay instances does: a recast refreshes none
     /// of the earlier ones.
     fn put_decay_steal(
@@ -99,19 +105,13 @@ impl World {
         unit: Entity,
         undying: Entity,
         effect: Ef,
-        strength: i32,
+        delta: StatDelta,
         ticks: u32,
     ) {
         let kind = Mk::StatMod {
             effect,
             stackable: true,
-            delta: StatDelta {
-                str_tenths: strength
-                    .saturating_mul(10)
-                    .clamp(i32::from(i16::MIN), i32::from(i16::MAX))
-                    as i16,
-                ..StatDelta::ZERO
-            },
+            delta,
             flags: ModFlags::NONE,
         };
         let decay = Some(Inflictor::Ability(Ab::DECAY));
@@ -392,11 +392,7 @@ impl World {
         if self.is_hero(uc.target) {
             let bite = Mk::stat_mod(
                 Ef::UNDYING_BITE,
-                StatDelta {
-                    move_speed_pct: -(self.lv_int(u, &d.zombie_slow, lvl) as i16),
-                    damage_pct: -(self.lv_int(u, &d.zombie_damage_reduction, lvl) as i16),
-                    ..StatDelta::ZERO
-                },
+                self.laid_stat(Ef::UNDYING_BITE, u, lvl).delta,
                 ModFlags::SILENCED,
             );
             let duration = self.lv_ticks(u, &d.zombie_duration, lvl);
@@ -424,13 +420,9 @@ impl World {
         }
         let d = &UNDYING_FLESH_GOLEM_V;
         let dur = self.lv_ticks(u, &d.duration, lvl);
-        let ms = self.lv_int(u, &d.movement_bonus, lvl);
         let buff = Mk::stat_mod(
             Ef::FLESH_GOLEM,
-            StatDelta {
-                move_speed: ms as i16,
-                ..StatDelta::ZERO
-            },
+            self.laid_stat(Ef::FLESH_GOLEM, u, lvl).delta,
             ModFlags::NONE,
         );
         self.apply_ability_stat_mod(u, buff, Some(u), Ab::FLESH_GOLEM, Some(dur));
@@ -491,10 +483,11 @@ impl World {
                 CoreDispel::Basic,
                 1,
                 50,
-                StatDelta {
-                    move_speed_pct: -5,
-                    ..StatDelta::ZERO
-                },
+                Self::effect_stat(
+                    Ef::TOMBSTONE_ZOMBIE_DEATHLUST,
+                    &Laying::unbonused(0).with_form(DeathlustForm::Chill),
+                )
+                .delta,
                 Some(75),
             );
             self.ensure_stats(on);
@@ -517,15 +510,13 @@ impl World {
                 let tomb_lvl = owner.map_or(0, |u| {
                     usize::from(self.carried_level(u, Ab::TOMBSTONE).max(1) - 1).min(3)
                 });
-                let bonus_ms = [35i16, 40, 45, 50][tomb_lvl];
-                let bonus_as = [50i16, 60, 70, 80][tomb_lvl];
                 let frenzy = Mk::stat_mod(
                     Ef::TOMBSTONE_ZOMBIE_DEATHLUST,
-                    StatDelta {
-                        move_speed_pct: bonus_ms,
-                        attack_speed: bonus_as,
-                        ..StatDelta::ZERO
-                    },
+                    Self::effect_stat(
+                        Ef::TOMBSTONE_ZOMBIE_DEATHLUST,
+                        &Laying::unbonused(tomb_lvl).with_form(DeathlustForm::Frenzy),
+                    )
+                    .delta,
                     ModFlags::UNDISPELLABLE,
                 );
                 self.apply_ability_stat_mod(by, frenzy, Some(by), Ab::TOMBSTONE, Some(75));
@@ -536,16 +527,10 @@ impl World {
     fn apply_flesh_golem_attack(&mut self, by: Entity, on: Entity) {
         let lvl = usize::from(self.carried_level(by, Ab::FLESH_GOLEM).max(1) - 1).min(2);
         let d = &UNDYING_FLESH_GOLEM_V;
-        let slow = self.lv_int(by, &d.slow, lvl).abs();
-        let amp = self.lv_int(by, &d.damage_amp, lvl);
         let dur = self.lv_ticks(by, &d.slow_duration, lvl);
         let plague = Mk::stat_mod(
             Ef::FLESH_GOLEM_PLAGUE,
-            StatDelta {
-                move_speed_pct: -(slow as i16),
-                incoming_damage_pct: amp as i16,
-                ..StatDelta::ZERO
-            },
+            self.laid_stat(Ef::FLESH_GOLEM_PLAGUE, by, lvl).delta,
             ModFlags::NONE,
         );
         self.apply_ability_stat_mod(on, plague, Some(by), Ab::FLESH_GOLEM, Some(dur));

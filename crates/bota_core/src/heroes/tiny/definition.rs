@@ -52,7 +52,7 @@ pub const EFFECTS: &[EffectDef] = &[
     },
     effect!(debuff, TINY_TOSS),
     effect!(buff, TINY_TREE_GRAB),
-    effect!(dispellable_debuff, TINY_GROW_LAND_SLOW),
+    effect!(dispellable_debuff, TINY_GROW_LAND_SLOW).with_stat(stats::grow_land_slow),
 ];
 
 hero_entry!(HERO_DEF, ABILITIES, EFFECTS);

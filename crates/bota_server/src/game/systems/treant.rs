@@ -249,7 +249,10 @@ impl World {
             vision: self.lv_aoe(caster, &data.latch_vision, lvl),
             damage: self.lv_int(caster, &data.damage_per_second, lvl) * VINE_PULSE_TICKS as i32
                 / r::TICKS_PER_SECOND as i32,
-            slow_pct: self.lv_int(caster, &data.movement_slow, lvl) as i16,
+            slow_pct: -self
+                .laid_stat(Ef::NATURES_GRASP, caster, lvl)
+                .delta
+                .move_speed_pct,
             started: self.tick,
             creation: self.lv_ticks(caster, &data.creation_interval, lvl),
             latch: self.lv_ticks(caster, &data.initial_latch_delay, lvl),
@@ -535,17 +538,13 @@ impl World {
         if recipients.is_empty() {
             return false;
         }
-        let hps = self.lv_int(caster, &d.heal_per_second, lvl);
         let dur = self.lv_ticks(caster, &d.duration, lvl);
         let block_base = self.lv_int(caster, &d.damage_block_base, lvl);
         let block_loss = self.lv_int(caster, &d.damage_block_loss, lvl).max(0);
         let threshold = self.lv_int(caster, &d.damage_block_threshold, lvl).max(0);
         let buff = Mk::stat_mod(
             Ef::LIVING_ARMOR,
-            StatDelta {
-                hp_regen_tenths: (hps * 10) as i16,
-                ..StatDelta::ZERO
-            },
+            self.laid_stat(Ef::LIVING_ARMOR, caster, lvl).delta,
             ModFlags::NONE,
         );
         for u in recipients {
@@ -994,20 +993,13 @@ impl World {
         } else {
             flags
         };
-        let speed = if near {
-            self.lv_int(unit, &TREANT_NATURES_GUISE_V.movement_bonus, 0)
+        let delta = if near {
+            self.laid_stat(Ef::NATURES_GUISE, unit, 0).delta
         } else {
-            0
+            StatDelta::ZERO
         };
-        let modifier = Mk::stat_mod(
-            Ef::NATURES_GUISE,
-            StatDelta {
-                move_speed_pct: speed as i16,
-                ..StatDelta::ZERO
-            },
-            flags,
-        );
-        if speed == 0 && flags == ModFlags::NONE {
+        let modifier = Mk::stat_mod(Ef::NATURES_GUISE, delta, flags);
+        if delta.move_speed_pct == 0 && flags == ModFlags::NONE {
             if self.has_guise_effect(unit, Ef::NATURES_GUISE) {
                 self.remove_stat_modifiers_where(unit, RemovalReason::Replaced, |held| {
                     held.kind.effect_id() == Ef::NATURES_GUISE
