@@ -494,12 +494,11 @@ impl World {
         Self::effect_stat(effect, &Laying::new(rank, &values))
     }
 
-    /// What `effect`, laid as `laying` says, does to stats. Every effect the world lays with
-    /// a stat change has a stat table: a debug build fails for one without.
+    /// What `effect`, laid as `laying` says, does to stats: no change for an effect without a
+    /// table, which the game's tests rule out for every effect a call names
+    /// (`tests/effect_stat_tables.rs`).
     pub(crate) fn effect_stat(effect: EffectId, laying: &Laying<'_>) -> EffectStat {
-        let stat = bota_core::effect_stat(effect, laying);
-        debug_assert!(stat.is_some(), "{effect:?} has no stat table");
-        stat.unwrap_or_default()
+        bota_core::effect_stat(effect, laying).unwrap_or_default()
     }
 
     /// [`World::lv`] as a truncated integer.
