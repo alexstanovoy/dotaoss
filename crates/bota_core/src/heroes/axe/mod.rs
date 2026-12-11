@@ -4,6 +4,7 @@ pub mod data;
 pub mod formulas;
 pub mod kit;
 pub mod numbers;
+pub mod stats;
 
 pub use formulas::{culling_blade_armor_bonus, one_man_army_strength};
 pub use kit::{

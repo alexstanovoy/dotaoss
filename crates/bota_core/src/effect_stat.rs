@@ -26,6 +26,12 @@ pub struct EffectStat {
     /// Flat health regeneration per second, finer than the tenths and hundredths of
     /// [`StatDelta`]: what Seaborn Sentinel's river keeps as its wearer's extra regeneration.
     pub hp_regen: Fixed,
+    /// Movement speed in percent, finer than the points and hundredths of [`StatDelta`] hold:
+    /// what Tailwind's stacks give as they fade.
+    pub pace: Fixed,
+    /// Flat strength finer than the whole points of [`StatDelta::str_tenths`]: One Man Army's
+    /// share of its wearer's armor, as it lingers.
+    pub strength: Fixed,
     /// Slow resistance, in basis points, resisted multiplicatively across sources.
     pub slow_resist_bp: i32,
     /// A cut of the healing and regeneration the wearer receives, in basis points: Withering
@@ -40,6 +46,8 @@ impl EffectStat {
         attack_speed: Fixed::ZERO,
         agility: Fixed::ZERO,
         hp_regen: Fixed::ZERO,
+        pace: Fixed::ZERO,
+        strength: Fixed::ZERO,
         slow_resist_bp: 0,
         restoration_cut_bp: 0,
     };
@@ -78,6 +86,8 @@ pub struct Laying<'a> {
     pub caster_agility: i32,
     /// The caster's hero level: for a change that grows with it.
     pub caster_level: i32,
+    /// The wearer's armor as the effect is laid, for a change that is a share of it.
+    pub wearer_armor: Fixed,
     /// The agility the wearer's unit definition holds at its level, without anything gained: for
     /// a change that is a share of it.
     pub wearer_base_agility: Fixed,
@@ -115,6 +125,7 @@ impl<'a> Laying<'a> {
             wearer_attributes: (Attributes::ZERO, None),
             caster_agility: 0,
             caster_level: 1,
+            wearer_armor: Fixed::ZERO,
             wearer_base_agility: Fixed::ZERO,
             age: (0, 0),
             item: None,
@@ -187,6 +198,15 @@ impl<'a> Laying<'a> {
     pub fn with_wearer_base_agility(self, agility: Fixed) -> Self {
         Self {
             wearer_base_agility: agility,
+            ..self
+        }
+    }
+
+    /// The same laying on a wearer holding `armor`.
+    #[must_use]
+    pub fn with_wearer_armor(self, armor: Fixed) -> Self {
+        Self {
+            wearer_armor: armor,
             ..self
         }
     }
@@ -282,6 +302,31 @@ impl<'a> Laying<'a> {
         self.rank + 1
     }
 
+    /// Ticks the effect has left, when its age is given.
+    fn left(&self) -> Option<u32> {
+        (self.age.1 > 0).then(|| self.age.1.saturating_sub(self.age.0))
+    }
+
+    /// `value` as it stands at the effect's age when it falls to nothing over the last `over`
+    /// ticks: whole until then ([`faded`]). The effect's change unshaped where its age is not
+    /// given.
+    pub fn fade_out(&self, value: i32, over: u32) -> i32 {
+        self.left().map_or(value, |left| faded(value, left, over))
+    }
+
+    /// `percent` as it stands at the effect's age when it holds until half the effect's
+    /// lifetime is gone and then falls to nothing over the rest. Unshaped where the effect's age
+    /// is not given.
+    pub fn fade_after_half(&self, percent: Fixed) -> Fixed {
+        match self.left() {
+            Some(left) => {
+                let lifetime = self.age.1.max(1);
+                percent.mul_ratio(left.saturating_mul(2).min(lifetime) as i32, lifetime as i32)
+            }
+            None => percent,
+        }
+    }
+
     /// The same laying in its `form`.
     #[must_use]
     pub fn with_form<F: EffectForm>(self, form: F) -> Self {
@@ -352,6 +397,13 @@ macro_rules! effect_forms {
 }
 pub(crate) use effect_forms;
 
+/// `value` when `left` ticks remain of a span that falls to nothing over its last `over` ticks:
+/// whole while more than `over` remain, then in proportion.
+pub fn faded(value: i32, left: u32, over: u32) -> i32 {
+    let over = over.clamp(1, u32::from(u16::MAX));
+    (i64::from(value) * i64::from(left.min(over)) / i64::from(over)) as i32
+}
+
 fn script_value(value: &Lv, rank: usize) -> Dec {
     value.at(rank)
 }
@@ -363,4 +415,58 @@ pub type StatTable = fn(&Laying<'_>) -> EffectStat;
 /// a stat table.
 pub fn effect_stat(effect: EffectId, laying: &Laying<'_>) -> Option<EffectStat> {
     effect_def(effect)?.stat.map(|table| table(laying))
+}
+
+#[cfg(test)]
+mod tests {
+    use bota_proto::Fixed;
+
+    use super::{Laying, faded};
+
+    fn laid_at(elapsed: u32, lifetime: u32) -> Laying<'static> {
+        Laying::unbonused(0).with_age(elapsed, lifetime)
+    }
+
+    #[test]
+    fn a_fade_holds_whole_until_its_last_ticks_and_then_falls_in_proportion() {
+        assert_eq!(faded(-30, 90, 30), -30);
+        assert_eq!(faded(-30, 30, 30), -30);
+        assert_eq!(faded(-30, 15, 30), -15);
+        assert_eq!(faded(-30, 1, 30), -1);
+        assert_eq!(faded(-30, 0, 30), 0);
+    }
+
+    #[test]
+    fn a_fade_over_no_ticks_is_over_one_tick() {
+        assert_eq!(faded(100, 1, 0), 100);
+        assert_eq!(faded(100, 0, 0), 0);
+    }
+
+    #[test]
+    fn a_laying_without_a_lifetime_asks_for_the_change_unshaped() {
+        let laying = Laying::unbonused(0);
+        assert_eq!(laying.fade_out(-30, 30), -30);
+        assert_eq!(
+            laying.fade_after_half(Fixed::from_int(12)),
+            Fixed::from_int(12)
+        );
+    }
+
+    #[test]
+    fn a_fade_out_counts_the_ticks_left_from_the_age() {
+        assert_eq!(laid_at(60, 90).fade_out(-30, 30), -30);
+        assert_eq!(laid_at(75, 90).fade_out(-30, 30), -15);
+    }
+
+    #[test]
+    fn a_change_that_holds_until_half_the_lifetime_falls_over_the_rest() {
+        let full = Fixed::from_int(10);
+        assert_eq!(laid_at(0, 100).fade_after_half(full), full);
+        assert_eq!(laid_at(50, 100).fade_after_half(full), full);
+        assert_eq!(
+            laid_at(75, 100).fade_after_half(full),
+            full.mul_ratio(50, 100)
+        );
+        assert_eq!(laid_at(100, 100).fade_after_half(full), Fixed::ZERO);
+    }
 }

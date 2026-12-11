@@ -7,11 +7,11 @@ use super::data::{
 use crate::{EffectStat, Laying, StatDelta};
 
 /// The slow of a Venomous Gale: the number its wave kept as it was cast, else the script's, which
-/// the script gives negative.
+/// the script gives negative; it fades to nothing over the effect's lifetime.
 pub fn venomous_gale(laying: &Laying<'_>) -> EffectStat {
     let slow = laying.kept_or(0, &VENOMOUS_GALE.movement_slow);
     EffectStat::of(StatDelta {
-        move_speed_pct: slow.clamp(-100, 0) as i16,
+        move_speed_pct: laying.fade_out(slow.clamp(-100, 0), laying.age.1) as i16,
         ..StatDelta::ZERO
     })
 }

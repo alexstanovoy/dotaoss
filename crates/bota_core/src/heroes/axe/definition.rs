@@ -22,6 +22,6 @@ hero_entry!(
         dispellable_debuff(162, "modifier_axe_counter_helix_damage_reduction"),
         fleeting(163, "modifier_axe_culling_blade_boost"),
         gathered(164, "modifier_axe_culling_blade_permanent"),
-        buff(165, "modifier_axe_one_man_army"),
+        buff(165, "modifier_axe_one_man_army").with_stat(stats::one_man_army),
     ],
 );

@@ -4,6 +4,8 @@ use super::data::{
     WINDRUNNER_POWERSHOT_V as POWERSHOT, WINDRUNNER_TAILWIND_V as TAILWIND,
     WINDRUNNER_WINDRUN_V as WINDRUN,
 };
+use bota_proto::Fixed;
+
 use crate::{EffectStat, Laying, StatDelta};
 
 /// The slow a Powershot lays on a target it strikes, from the slow its arrow keeps in hundredths
@@ -27,10 +29,18 @@ pub fn windrun(laying: &Laying<'_>) -> EffectStat {
     })
 }
 
-/// The speed one stack of Tailwind gives.
+/// The speed one stack of Tailwind gives, and the speed its stacks give together at the age of
+/// the effect, the number a stack took as it was laid being the first the effect kept: whole
+/// until half the effect's lifetime is gone, then falling to nothing.
 pub fn tailwind(laying: &Laying<'_>) -> EffectStat {
-    EffectStat::of(StatDelta {
-        move_speed_pct: laying.int(&TAILWIND.movespeed_bonus) as i16,
-        ..StatDelta::ZERO
-    })
+    let per_stack = laying.kept_or(0, &TAILWIND.movespeed_bonus);
+    let together = Fixed::from_int(per_stack.saturating_mul(i32::from(laying.stacks)));
+    EffectStat {
+        delta: StatDelta {
+            move_speed_pct: per_stack as i16,
+            ..StatDelta::ZERO
+        },
+        pace: laying.fade_after_half(together),
+        ..EffectStat::ZERO
+    }
 }

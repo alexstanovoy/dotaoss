@@ -143,16 +143,6 @@ impl StatCurve {
         }
     }
 
-    fn scale_time(self, value: i32, left: u32) -> i32 {
-        match self {
-            Self::LinearFade { fade_ticks } => {
-                let total = u32::from(fade_ticks);
-                (i64::from(value) * i64::from(left.min(total)) / i64::from(total)) as i32
-            }
-            _ => value,
-        }
-    }
-
     pub(crate) fn depends_on_elapsed(self) -> bool {
         matches!(
             self,
@@ -171,15 +161,6 @@ impl StatCurve {
                 elapsed > 0 && elapsed.is_multiple_of(phase_ticks)
             }
             _ => false,
-        }
-    }
-
-    fn scale_fractional_time(self, percent: Fixed, left: u32) -> Fixed {
-        match self {
-            Self::FadeAfterHalf { duration } => {
-                percent.mul_ratio(left.saturating_mul(2).min(duration) as i32, duration as i32)
-            }
-            _ => percent,
         }
     }
 
@@ -690,11 +671,12 @@ impl<'a, 'data> Derivation<'a, 'data> {
             .filter_map(|held| {
                 let curve = StatCurve::of(held);
                 if held.kind.effect_id() == EffectId::SLARDAR_SPRINT {
-                    return Some(
-                        rules::NOMINAL_BP
-                            - curve
-                                .scale_time(rules::NOMINAL_BP, held.ticks_left.unwrap_or_default()),
+                    let stat = crate::game::World::effect_stat(
+                        EffectId::SLARDAR_SPRINT,
+                        &bota_core::Laying::unbonused(0)
+                            .with_age(held_elapsed(held), held.ticks_total.unwrap_or_default()),
                     );
+                    return Some(rules::NOMINAL_BP - stat.slow_resist_bp);
                 }
                 let (item, key) = match (held.kind, held.inflictor) {
                     (ModifierKind::UnholyStrength { item, .. }, _) => {
@@ -1674,10 +1656,11 @@ impl<'a, 'data> Derivation<'a, 'data> {
                     let ModifierKind::OneManArmy { linger_ticks } = held.kind else {
                         return None;
                     };
-                    let strength = bota_core::one_man_army_strength(self.now.armor);
-                    Some(Fixed {
-                        raw: StatCurve::of(held).scale_time(strength.raw, u32::from(linger_ticks)),
-                    })
+                    let lingers = u32::from(rules::ONE_MAN_ARMY_LINGER_TICKS);
+                    let laying = bota_core::Laying::unbonused(0)
+                        .with_wearer_armor(self.now.armor)
+                        .with_age(lingers.saturating_sub(u32::from(linger_ticks)), lingers);
+                    Some(crate::game::World::effect_stat(EffectId::ONE_MAN_ARMY, &laying).strength)
                 })
                 .max()
                 .unwrap_or_default();
@@ -3798,15 +3781,18 @@ fn fold_modifier(
                         *ranks = [0; 4];
                     }
                 }
-                let curve = StatCurve::of(held);
-                if let StatCurve::LinearFade { .. } = curve {
+                if let StatCurve::LinearFade { fade_ticks } = StatCurve::of(held) {
                     for (_, ranks) in buff
                         .stats
                         .iter_mut()
                         .filter(|(stat, _)| *stat == Stat::MovePct)
                     {
                         *ranks = ranks.map(|slow| {
-                            curve.scale_time(slow, held.ticks_left.unwrap_or_default())
+                            bota_core::faded(
+                                slow,
+                                held.ticks_left.unwrap_or_default(),
+                                u32::from(fade_ticks),
+                            )
                         });
                     }
                 }
@@ -3875,10 +3861,15 @@ fn fold_modifier(
             if effect == EffectId::LICH_FROST_SHIELD {
                 delta.incoming_damage_pct = 0;
             }
-            delta.move_speed_pct = StatCurve::of(held).scale_time(
-                i32::from(delta.move_speed_pct),
-                held.ticks_left.unwrap_or_default(),
-            ) as i16;
+            if effect == EffectId::VENOMANCER_VENOMOUS_GALE {
+                let kept = [i32::from(delta.move_speed_pct)];
+                let laying = bota_core::Laying::unbonused(0)
+                    .with_kept(&kept)
+                    .with_age(held_elapsed(held), held.ticks_total.unwrap_or_default());
+                delta.move_speed_pct = crate::game::World::effect_stat(effect, &laying)
+                    .delta
+                    .move_speed_pct;
+            }
             if effect == EffectId::BANE_ENFEEBLE {
                 sums.outgoing_attack_pct += i32::from(std::mem::take(&mut delta.damage_pct));
             }
@@ -3896,14 +3887,15 @@ fn fold_modifier(
             {
                 let mut scaled = per_stack.scaled(stacks);
                 if effect == EffectId::TAILWIND {
-                    let percent =
-                        Fixed::from_int(i32::from(std::mem::take(&mut scaled.move_speed_pct)))
-                            + Fixed::from_ratio(
-                                i32::from(std::mem::take(&mut scaled.move_speed_bp)),
-                                100,
-                            );
-                    sums.pace.fractional_pct += StatCurve::of(held)
-                        .scale_fractional_time(percent, held.ticks_left.unwrap_or_default());
+                    let kept = [i32::from(per_stack.move_speed_pct)];
+                    let laying = bota_core::Laying::unbonused(0)
+                        .with_stacks(stacks)
+                        .with_kept(&kept)
+                        .with_age(held_elapsed(held), held.ticks_total.unwrap_or_default());
+                    scaled.move_speed_pct = 0;
+                    scaled.move_speed_bp = 0;
+                    sums.pace.fractional_pct +=
+                        crate::game::World::effect_stat(effect, &laying).pace;
                 }
                 if effect == EffectId::BRISTLEBACK_VISCOUS_NASAL_GOO && stacks > 0 {
                     scaled.armor_tenths =

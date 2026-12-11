@@ -4,16 +4,27 @@ use super::data::{
     SLARDAR_AMPLIFY_DAMAGE_V as CORROSIVE_HAZE, SLARDAR_SEABORN_SENTINEL_V as SEABORN_SENTINEL,
     SLARDAR_SLITHEREEN_CRUSH_V as SLITHEREEN_CRUSH, SLARDAR_SPRINT_V as GUARDIAN_SPRINT,
 };
-use crate::{EffectStat, Laying, StatDelta};
+use crate::{EffectStat, Laying, StatDelta, rules};
 
-/// The speed Guardian Sprint gives.
+/// The speed Guardian Sprint gives, and the slow resistance it holds, which falls to nothing
+/// over the time that follows its burst.
 pub fn guardian_sprint(laying: &Laying<'_>) -> EffectStat {
-    EffectStat::of(StatDelta {
-        move_speed_pct: laying
-            .int(&GUARDIAN_SPRINT.bonus_speed)
-            .clamp(0, i32::from(i16::MAX)) as i16,
-        ..StatDelta::ZERO
-    })
+    let burst = GUARDIAN_SPRINT
+        .speed_burst_max_duration
+        .first()
+        .secs()
+        .ticks();
+    let fading = laying.age.1.saturating_sub(burst);
+    EffectStat {
+        delta: StatDelta {
+            move_speed_pct: laying
+                .int(&GUARDIAN_SPRINT.bonus_speed)
+                .clamp(0, i32::from(i16::MAX)) as i16,
+            ..StatDelta::ZERO
+        },
+        slow_resist_bp: laying.fade_out(rules::NOMINAL_BP, fading),
+        ..EffectStat::ZERO
+    }
 }
 
 /// The slow of movement and attacks a Slithereen Crush lingers with.
