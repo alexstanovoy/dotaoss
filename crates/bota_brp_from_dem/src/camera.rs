@@ -58,7 +58,7 @@ fn sample(
             "CBodyComponent.m_vecZ",
         ],
     );
-    if read_player_id(pawn, pawn_player.as_ref()?) != Some(player) {
+    if read_player_id(pawn, pawn_player.as_ref()) != Some(player) {
         return None;
     }
     let (x, y) = PosPaths::resolve(entities, pawn.class_id()).read_source2(pawn)?;
