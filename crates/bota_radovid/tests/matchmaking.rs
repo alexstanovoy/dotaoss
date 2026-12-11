@@ -263,6 +263,35 @@ fn the_shipped_config_pairs_ranked_and_unranked_mid_and_full_queues() {
 }
 
 #[test]
+fn shipped_queue_launchers_leave_picks_and_countdowns_to_the_game_server() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("radovid.example.toml");
+    let config = radovid::config::Config::load(&path).expect("shipped config");
+    for ruleset in config.rulesets.iter().filter(|ruleset| ruleset.has_queue()) {
+        let flags = ruleset
+            .launcher
+            .args
+            .iter()
+            .map(|arg| arg.split_once('=').map_or(arg.as_str(), |(flag, _)| flag));
+        for flag in flags {
+            assert!(
+                !matches!(flag, "--heroes" | "--start-after-secs"),
+                "{} sets {flag}, which overrides its normal hero draft",
+                ruleset.id
+            );
+        }
+        assert!(
+            ruleset
+                .launcher
+                .args
+                .iter()
+                .any(|arg| arg == "--abandon-unjoined"),
+            "{} must expire reservations for absent players",
+            ruleset.id
+        );
+    }
+}
+
+#[test]
 fn accepted_human_matches_open_an_unpicked_draft_before_strategy() {
     for (ruleset, seats) in [
         ("solo_mid", 2),

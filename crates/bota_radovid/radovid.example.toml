@@ -1,5 +1,6 @@
 # radovid: the least a service needs; every other key and its default is in DEVELOPMENT.md.
 # Run: radovid serve --config radovid.toml
+# Queued matches use Bota's hero draft. --abandon-unjoined limits seat arrival, then Bota runs the draft and Strategy Time.
 
 listen = "0.0.0.0:4460"
 database = "radovid.db"                    # created 0600
@@ -67,7 +68,6 @@ container_port = 4456
 public_url = "wss://game.example.org:{port}"
 mounts = ["/etc/radovid/game-cert:/certs:ro"]
 version_probe = ["--wire-fingerprint"]
-# --abandon-unjoined bounds seat arrival without cutting short a draft that has begun.
 args = ["--map", "dota", "--rules", "solo_mid", "--match-id", "{match_id}", "--bind", "0.0.0.0", "--ws-port", "4456",
         "--tls-cert", "/certs/fullchain.pem", "--tls-key", "/certs/privkey.pem",
         "--abandon-unjoined", "--empty-after-secs", "300"]
@@ -169,7 +169,7 @@ retention_days = 365
 
 [[ruleset]]
 id = "solo_mid_unranked"
-name = "Unranked mid"
+name = "Unranked 1x1 Mid"
 game = "bota"
 game_fingerprint = "0123456789abcdef"
 teams = [1, 1]

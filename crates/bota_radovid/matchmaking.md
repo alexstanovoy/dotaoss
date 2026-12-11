@@ -49,10 +49,11 @@ env = { BOTA_SEATS = "{seats}" }
 Start the service with `../radovid/target/release/radovid serve --config dev/radovid.toml`. Game clients connect to
 `wss://localhost:4460`, trust `dev/cert.pem`, and use this crate to queue, accept and connect directly to the game.
 
-Players enter hero selection with the seat ticket. `--abandon-unjoined` allows 60 seconds for reserved seats
-to arrive. The draft clock starts when all seats are held, and the game server runs it through Strategy Time.
-The `--start-after-secs` option is a hard limit on the entire lobby, including its draft and strategy phases.
-A purpose-built mirror queue can pass `--heroes 1` to force a single hero.
+Players in every live queue enter hero selection with the seat ticket. Keep the hero pool open, including in
+Solo Mid. Solo Mid allows both players to choose the same hero. `--abandon-unjoined` gives reserved players
+60 seconds to arrive. The draft clock starts when all seats are held, and Bota runs it through Strategy Time.
+Omit `--start-after-secs` from queued launchers so the draft keeps its full time after the players arrive.
+Use `--heroes 1` only to force a single hero in an explicit test fixture.
 
 `max_duration_secs` is a backstop against stuck and endless matches, not a rule of the game, so keep it above the longest
 legitimate match. radovid tells the server the limit (`RADOVID_MAX_DURATION_SECS`, read by `bota_server`): five minutes
