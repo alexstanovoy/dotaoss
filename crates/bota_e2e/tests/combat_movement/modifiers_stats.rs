@@ -674,7 +674,9 @@ fn applied_modifier_scales_damage_resist_status_resist_costs_cooldowns_and_pools
         .damaged(dire)
         .by_item(ItemId::DAGON)
         .total();
-    assert!((dagon_amped - dagon_plain * 2).abs() <= 4);
+    // +100% spell damage doubles the Dagon hit before resistance; each total is the product
+    // rounded, so twice the plain one is within one of the doubled one.
+    assert!((dagon_amped - dagon_plain * 2).abs() <= 1);
     assert!(mp0 - s.view(rad).mana <= 80);
     assert!(s.view(rad).item_cooldown(ItemId::DAGON) < 20.s());
 
@@ -715,7 +717,8 @@ fn applied_modifier_scales_damage_resist_status_resist_costs_cooldowns_and_pools
     assert_eq!(s.view(rad).hp, s.view(rad).max_hp);
     assert!(s.view(rad).max_hp >= max_hp0 + 180);
     s.hero(rad).set_pools(50, 50).clear_modifiers(rad);
-    assert!((s.view(rad).hp * 2 - s.view(rad).max_hp).abs() <= 4);
+    // Half the health is kept as the maximum shrinks back: half the new maximum, rounded.
+    assert!((s.view(rad).hp * 2 - s.view(rad).max_hp).abs() <= 1);
     s.hero(rad).set_pools(1, 1).apply_modifier(
         rad,
         ModifierSpec {

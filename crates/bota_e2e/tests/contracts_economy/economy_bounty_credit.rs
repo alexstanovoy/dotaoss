@@ -134,6 +134,8 @@ fn creep_bounty_ranges_upgrades_privacy_and_public_hero_kill_gold() {
             let (g0, xp0, mark) = (s.player(rad).gold(), s.player(rad).xp, s.checkpoint());
             s.hero(rad).destroy(c);
             let (dg, dxp) = (s.player(rad).gold() - g0, s.player(rad).xp - xp0);
+            // A creep's bounty is drawn from its `BountyGoldMin..=BountyGoldMax`: 34..=39 melee,
+            // 43..=52 ranged (7.42a `npc_units.txt`).
             if kind == Uk::CreepMelee {
                 assert!((34..=39).contains(&dg), "base melee gold {dg}");
                 assert_eq!(dxp, 57);
@@ -158,6 +160,8 @@ fn creep_bounty_ranges_upgrades_privacy_and_public_hero_kill_gold() {
         let (g0, xp0) = (s.player(rad).gold(), s.player(rad).xp);
         s.hero(rad).destroy(c);
         let (dg, dxp) = (s.player(rad).gold() - g0, s.player(rad).xp - xp0);
+        // Two upgrades by 15:05, one every 15 waves (7:30): melee +1 gold to both ends a step,
+        // ranged +3 gold and +8 experience.
         if kind == Uk::CreepMelee {
             assert!(
                 (36..=41).contains(&dg) && dxp == 57,
@@ -199,6 +203,7 @@ fn creep_bounty_purse_cap_reports_paid_vs_gross_and_hides_from_enemy() {
         let taken = s.player(r).gold() - before;
         let (bounty, bounty_gross) = died_bounties(&s, r, mark, cid);
         let gross = i32::from(bounty_gross.expect("gross bounty"));
+        // The melee creep's bounty, drawn from 34..=39.
         assert!((34..=39).contains(&gross) && taken == gross.min(room) && bounty == Some(taken));
         assert_hidden_bounty(&s, d, mark);
     }
@@ -243,6 +248,7 @@ fn flagbearer_bonus_radius_xp_and_enemy_privacy() {
     );
     assert!(!bonus.iter().any(|a| matches!(a.recipient, SlotId(2 | 3))));
     let bonus_amt = bonus[0].amount;
+    // 10 gold plus 100% of the flagbearer's own bounty, drawn from the melee 34..=39.
     assert!((44..=49).contains(&bonus_amt), "bonus={bonus_amt}");
     assert!(dg[0] >= kill_aw.amount + bonus_amt && dg[1] >= bonus_amt && dg[2] <= 1 && dg[3] <= 1);
     assert_eq!(s.player(killer).xp, xp_killer0, "2000u killer gets 0 XP");

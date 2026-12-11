@@ -23,6 +23,13 @@ fn target_at_relative_angle(pos: Vec2, facing: Angle, degrees: i32, radius: f64)
     )
 }
 
+/// Whole simulation ticks in an elapsed game time: the clock stands on the 30 Hz tick grid, so
+/// the nearest tick is the exact count (a difference of two clock readings rounds by a nanosecond).
+fn whole_ticks(elapsed: Duration) -> u128 {
+    let rate = u128::from(bota_core::rules::TICKS_PER_SECOND);
+    (elapsed.as_nanos() * rate + 500_000_000) / 1_000_000_000
+}
+
 fn measure_blink_delay(hero: HeroId, degrees: i32) -> Duration {
     let (mut s, [seat]) = TestServer::arena([Seat::rad(hero).item(ItemId::BLINK_DAGGER)])
         .facing_each_other()
@@ -293,10 +300,10 @@ fn blink_cast_start_matches_dota_742a_turn_curves_and_continues_turning_after_bl
     for &(hero, samples) in cases {
         for &(deg, expected_ticks) in samples {
             let got = measure_blink_delay(hero, deg);
-            let want = (f64::from(expected_ticks) / 30.0).s();
-            assert!(
-                got.abs_diff(want) <= 20.ms(),
-                "{hero:?} blink at {deg} deg: got {got:?}, expected ~{want:?} (tick {expected_ticks})"
+            assert_eq!(
+                whole_ticks(got),
+                u128::from(expected_ticks),
+                "{hero:?} blink at {deg} deg: got {got:?}"
             );
         }
     }
@@ -343,10 +350,11 @@ fn tp_scroll_and_meat_hook_follow_dota_742a_cast_start_turn_rules() {
         s.wait_until(1.s(), "Meat Hook cast point opens", |s| {
             s.view(pudge).cast.is_some()
         });
-        let (got, want) = (s.game_time() - t0, (f64::from(expected_ticks) / 30.0).s());
-        assert!(
-            got.abs_diff(want) <= 20.ms(),
-            "Meat Hook at {deg} deg: got {got:?}, expected ~{want:?}"
+        let got = s.game_time() - t0;
+        assert_eq!(
+            whole_ticks(got),
+            expected_ticks,
+            "Meat Hook at {deg} deg: got {got:?}"
         );
         if deg == 180 {
             assert!(facing_gap_deg(pos0, s.view(pudge).facing, aim) > 20.0);
@@ -378,10 +386,11 @@ fn tp_scroll_and_meat_hook_follow_dota_742a_cast_start_turn_rules() {
         s.wait_until(1.s(), "TP channel starts", |s| {
             !s.view(jug).item_ready(ItemId::TOWN_PORTAL_SCROLL)
         });
-        let (got, want) = (s.game_time() - t0, (f64::from(expected_ticks) / 30.0).s());
-        assert!(
-            got.abs_diff(want) <= 40.ms(),
-            "Juggernaut TP at {deg} deg: got {got:?}, expected ~{want:?}"
+        let got = s.game_time() - t0;
+        assert_eq!(
+            whole_ticks(got),
+            expected_ticks,
+            "Juggernaut TP at {deg} deg: got {got:?}"
         );
     }
 }
