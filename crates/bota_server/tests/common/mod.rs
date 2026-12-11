@@ -44,7 +44,6 @@ pub fn server_opts() -> ServerOpts {
         replay: None,
         replay_max_bytes: None,
         meta: None,
-        meta_trailer: false,
         seed: Some(5),
         match_id: None,
         reserved: Vec::new(),
@@ -150,7 +149,12 @@ pub fn replay_records(path: &Path) -> Vec<ReplayRecord> {
         .expect("the replay is finished");
     let mut reader = FrameReader::new();
     reader.push(&bytes);
-    std::iter::from_fn(|| reader.next_message::<ReplayRecord>().expect("a record")).collect()
+    {
+        let mut join = bota_replay::keyframes::JoinSkip::default();
+        std::iter::from_fn(|| reader.next_message::<ReplayRecord>().expect("a record"))
+            .filter(|record| join.admits(record))
+            .collect()
+    }
 }
 
 /// Builds a reserved seat for tests that configure matchmaking-style lobbies.

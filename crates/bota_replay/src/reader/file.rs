@@ -43,6 +43,8 @@ pub struct UnpackedReplay<R: Read = Box<dyn Read>> {
     unpacked: u64,
     trailer_frames: usize,
     trailer_bytes: usize,
+    /// Where each frame of records after the first starts in the file: a keyframe's offset.
+    frame_starts: Vec<u64>,
 }
 
 enum Stage {
@@ -74,6 +76,44 @@ const _: () = {
                 + crate::trailer::OVERHEAD
     );
 };
+
+/// Bytes of the Zstandard frame whose magic `reader` just passed, from there to its end, read
+/// from its frame and block headers without unpacking it.
+pub(crate) fn frame_body_len(reader: &mut impl Read) -> io::Result<u64> {
+    let mut descriptor = [0u8; 1];
+    reader.read_exact(&mut descriptor)?;
+    let descriptor = descriptor[0];
+    let single_segment = descriptor & 0x20 != 0;
+    let dict_length = [0, 1, 2, 4][usize::from(descriptor & 3)];
+    let content_length = [usize::from(single_segment), 2, 4, 8][usize::from(descriptor >> 6)];
+    let mut skip = vec![0u8; usize::from(!single_segment) + dict_length + content_length];
+    reader.read_exact(&mut skip)?;
+    let mut length = 1 + skip.len() as u64;
+    loop {
+        let mut head = [0u8; 3];
+        reader.read_exact(&mut head)?;
+        let head = u32::from_le_bytes([head[0], head[1], head[2], 0]);
+        let kind = (head >> 1) & 3;
+        let size = u64::from(head >> 3);
+        if kind == 3 {
+            return Err(invalid("a reserved block type".to_owned()));
+        }
+        let body = if kind == 1 { 1 } else { size };
+        io::copy(&mut reader.by_ref().take(body), &mut io::sink())?;
+        length += 3 + body;
+        if length > MAX_REPLAY_FILE_BYTES {
+            return Err(invalid("a frame past the largest replay".to_owned()));
+        }
+        if head & 1 != 0 {
+            break;
+        }
+    }
+    if descriptor & 4 != 0 {
+        io::copy(&mut reader.by_ref().take(4), &mut io::sink())?;
+        length += 4;
+    }
+    Ok(length)
+}
 
 /// Reads until `buf` is full or the reader ends; how many bytes it got.
 fn read_up_to(reader: &mut impl Read, buf: &mut [u8]) -> io::Result<usize> {
@@ -157,11 +197,17 @@ impl<R: Read> UnpackedReplay<R> {
             unpacked: 0,
             trailer_frames: 0,
             trailer_bytes: 0,
+            frame_starts: Vec::new(),
         }
     }
 
     pub(crate) fn get_mut(&mut self) -> &mut R {
         self.file.get_mut()
+    }
+
+    /// Where each frame of records after the first started, of those read so far.
+    pub(crate) fn frame_starts(&self) -> &[u64] {
+        &self.frame_starts
     }
 
     /// Stage a complete header or block before calling the decoder. It uses read_exact
@@ -240,7 +286,8 @@ impl<R: Read> UnpackedReplay<R> {
         Ok(())
     }
 
-    /// Validate and consume skippable frames, including the metadata trailer, through physical EOF.
+    /// After a frame of records: the next frame of records (a keyframe starts each one after the
+    /// first), or the skippable frames of the trailer through physical EOF.
     fn read_trailer(&mut self, skip: usize) -> io::Result<()> {
         let bad = |why: &str| invalid(format!("bytes after the end of the replay's stream: {why}"));
         if skip > 0 {
@@ -254,10 +301,17 @@ impl<R: Read> UnpackedReplay<R> {
             }
             return Ok(());
         }
-        if !self.fill(8)? && self.staged_read == 0 {
+        if !self.fill(4)? && self.staged_read == 0 {
             self.stage = Stage::Ended;
             return Ok(());
         }
+        if self.staged_read == 4 && self.staged[..4] == ZSTD_MAGIC && self.trailer_frames == 0 {
+            // Its magic stays staged: the frame header is read on from it.
+            self.frame_starts.push(self.file.taken - 4);
+            self.stage = Stage::FrameHeader;
+            return Ok(());
+        }
+        self.fill(8)?;
         let magic = u32::from_le_bytes(self.staged[..4].try_into().expect("four bytes"));
         if self.staged_read < 8 || magic & 0xFFFF_FFF0 != 0x184D_2A50 {
             return Err(bad("not a skippable frame"));
@@ -334,14 +388,47 @@ impl<R: Read> Read for UnpackedReplay<R> {
 /// The frames a replay file holds, from a file that is a Zstandard stream (unpacked as
 /// [`UnpackedReplay`] does) or plain frames, as a player reads either. Both are held to the
 /// bounds of a replay file.
-pub fn replay_frames(mut file: impl Read + 'static) -> io::Result<Box<dyn Read>> {
-    let mut magic = [0u8; ZSTD_MAGIC.len()];
-    let got = read_up_to(&mut file, &mut magic)?;
-    let file = io::Cursor::new(magic[..got].to_vec()).chain(file);
-    if got == ZSTD_MAGIC.len() && magic == ZSTD_MAGIC {
-        Ok(Box::new(UnpackedReplay::new(file)))
-    } else {
-        Ok(Box::new(Capped::new(file)))
+pub fn replay_frames(file: impl Read + 'static) -> io::Result<Box<dyn Read>> {
+    Ok(match ReplayFrames::new(file)? {
+        ReplayFrames::Packed(packed) => Box::new(packed),
+        ReplayFrames::Plain(plain) => Box::new(plain),
+    })
+}
+
+/// A replay's frames as they are read: unpacked if the file is packed, with where its frames
+/// of records start.
+pub(crate) enum ReplayFrames {
+    Packed(Box<UnpackedReplay>),
+    Plain(Capped<Box<dyn Read>>),
+}
+
+impl ReplayFrames {
+    pub(crate) fn new(mut file: impl Read + 'static) -> io::Result<Self> {
+        let mut magic = [0u8; ZSTD_MAGIC.len()];
+        let got = read_up_to(&mut file, &mut magic)?;
+        let file: Box<dyn Read> = Box::new(io::Cursor::new(magic[..got].to_vec()).chain(file));
+        Ok(if got == ZSTD_MAGIC.len() && magic == ZSTD_MAGIC {
+            Self::Packed(Box::new(UnpackedReplay::with_reader(file)))
+        } else {
+            Self::Plain(Capped::new(file))
+        })
+    }
+
+    /// Where each frame of records after the first started, of those read so far.
+    pub(crate) fn frame_starts(&self) -> &[u64] {
+        match self {
+            Self::Packed(packed) => packed.frame_starts(),
+            Self::Plain(_) => &[],
+        }
+    }
+}
+
+impl Read for ReplayFrames {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        match self {
+            Self::Packed(packed) => packed.read(buf),
+            Self::Plain(plain) => plain.read(buf),
+        }
     }
 }
 

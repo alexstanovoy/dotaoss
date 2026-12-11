@@ -82,11 +82,6 @@ pub struct ServerOpts {
     /// records as the replay. Absent writes none (it is recorded whenever a replay is, for the
     /// replay's trailer).
     pub meta: Option<PathBuf>,
-    /// Whether the replay carries the metadata file at its end, after its compressed stream, so
-    /// a player knows the match's length, result and kills before it reads the stream. On by
-    /// default since the wire fingerprint of the recorded cameras: builds from before the trailer
-    /// refuse a replay of that wire up front, so none meets a trailer it does not know.
-    pub meta_trailer: bool,
     /// Seed of the match randomness. Drawn from the operating system when
     /// absent, and then never known to anyone.
     pub seed: Option<u64>,
@@ -448,7 +443,9 @@ fn run_inner(
         opts.replay.as_deref(),
         opts.replay_max_bytes,
         opts.meta.as_deref(),
-        opts.meta_trailer,
+        // The replay always carries its metadata file at its end, so a player knows the
+        // match's length, result, kills and keyframes before it reads the stream.
+        true,
         profiles,
     )?;
     let (tx, rx) = channel();
@@ -4009,7 +4006,11 @@ mod tests {
         reader.push(&bytes);
         let mut recorded = Vec::new();
         let mut facts_of = None;
+        let mut join = bota_replay::keyframes::JoinSkip::default();
         while let Some(record) = reader.next_message::<ReplayRecord>().expect("a record") {
+            if !join.admits(&record) {
+                continue;
+            }
             match record {
                 ReplayRecord::SideFacts(facts) => {
                     assert!(!facts.is_empty(), "empty facts are not written");
@@ -4258,10 +4259,14 @@ mod tests {
         let mut reader = FrameReader::new();
         reader.push(&unpacked);
         let mut tick2_order_applied = false;
+        let mut join = bota_replay::keyframes::JoinSkip::default();
         while let Some(record) = reader
             .next_message::<bota_proto::ReplayRecord>()
             .expect("valid replay record")
         {
+            if !join.admits(&record) {
+                continue;
+            }
             if let bota_proto::ReplayRecord::Orders { tick: 2, orders } = record {
                 tick2_order_applied = orders
                     .iter()

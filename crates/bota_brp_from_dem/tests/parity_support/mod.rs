@@ -1658,6 +1658,7 @@ pub fn convert_and_validate(dem_bytes: Vec<u8>) -> DecodedReplay {
     let mut pauses = Vec::new();
     let mut records = Vec::new();
 
+    let mut join = bota_replay::keyframes::JoinSkip::default();
     loop {
         let Some(record) = reader.next_message::<ReplayRecord>().expect("decode") else {
             let n = unpacked.read(&mut chunk).expect("decompress");
@@ -1667,6 +1668,9 @@ pub fn convert_and_validate(dem_bytes: Vec<u8>) -> DecodedReplay {
             reader.push(&chunk[..n]);
             continue;
         };
+        if !join.admits(&record) {
+            continue;
+        }
         records.push(record.clone());
 
         for (side, projector) in projectors.iter_mut().enumerate() {

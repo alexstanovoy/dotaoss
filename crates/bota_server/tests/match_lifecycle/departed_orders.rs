@@ -177,10 +177,14 @@ fn a_seat_that_left_for_good_has_no_orders_applied_after_its_departure() {
     reader.push(&bytes);
     let (mut before, mut after): (u32, Vec<u32>) = (0, Vec::new());
     let mut raw: Vec<u32> = Vec::new();
+    let mut join = bota_replay::keyframes::JoinSkip::default();
     while let Some(record) = reader
         .next_message::<ReplayRecord>()
         .expect("a whole record")
     {
+        if !join.admits(&record) {
+            continue;
+        }
         if let ReplayRecord::Orders { tick, orders } = record {
             for order in orders.iter().filter(|order| order.slot == SlotId(0)) {
                 if tick <= left {

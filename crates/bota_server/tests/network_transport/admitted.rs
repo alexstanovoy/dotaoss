@@ -97,10 +97,14 @@ fn replay_records(path: &Path) -> Result<Vec<ReplayRecord>, String> {
             return Ok(records);
         }
         frames.push(&buffer[..got]);
+        let mut join = bota_replay::keyframes::JoinSkip::default();
         while let Some(record) = frames
             .next_message::<ReplayRecord>()
             .map_err(|error| format!("{}: {error}", path.display()))?
         {
+            if !join.admits(&record) {
+                continue;
+            }
             records.push(record);
         }
     }

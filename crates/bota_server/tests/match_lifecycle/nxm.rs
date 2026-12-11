@@ -314,7 +314,11 @@ fn replayed(path: &std::path::Path) -> Replayed {
         winner: None,
         mega_announcements: Vec::new(),
     };
+    let mut join = bota_replay::keyframes::JoinSkip::default();
     while let Some(record) = reader.next_message::<ReplayRecord>().expect("a record") {
+        if !join.admits(&record) {
+            continue;
+        }
         match record {
             ReplayRecord::Msg(ServerMsg::Snapshot { view, .. }) => {
                 let rax_down = out

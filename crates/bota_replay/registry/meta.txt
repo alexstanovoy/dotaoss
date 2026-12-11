@@ -112,3 +112,6 @@ field MetaRecord::DotaShowcaseWearable 0 slot: u8
 field MetaRecord::DotaShowcaseWearable 1 equip_slot: u32
 field MetaRecord::DotaShowcaseWearable 2 item_def: u32
 field MetaRecord::DotaShowcaseWearable 3 style: Option<u32>
+variant MetaRecord 20 Keyframe {}
+field MetaRecord::Keyframe 0 tick: u32
+field MetaRecord::Keyframe 1 offset: u64

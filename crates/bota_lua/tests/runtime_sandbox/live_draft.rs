@@ -47,7 +47,6 @@ fn server_options(reserved: Vec<ReservedSeat>) -> ServerOpts {
         replay: None,
         replay_max_bytes: None,
         meta: None,
-        meta_trailer: false,
         seed: Some(11),
         match_id: None,
         reserved,

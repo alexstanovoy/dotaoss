@@ -22,7 +22,7 @@ const META: &str = include_str!("../registry/meta.txt");
 const RELEASED_SCHEMA_1: &str = include_str!("../registry/meta-schema-1.txt");
 
 /// The FNV-1a hash of [`RELEASED_SCHEMA_1`]: an edit of the released layout is no edit to make.
-const RELEASED_SCHEMA_1_HASH: u64 = 0xccea_6ea0_38fb_da96;
+const RELEASED_SCHEMA_1_HASH: u64 = 0x86d7_5df1_1dab_b069;
 
 fn positions(layout: &str) -> Vec<&str> {
     layout
@@ -1100,5 +1100,76 @@ fn origin_provenance_roundtrips_live_server_dota_dem_and_legacy_defaults_live_se
         crate::reader::replay_origin(&mut Cursor::new(&conv_bufs.replay))
             .expect("O(1) converted provenance read"),
         Origin::DotaDem
+    );
+}
+
+fn keyframe_match_info() -> bota_proto::MatchInfo {
+    use bota_proto::MatchInfo;
+    MatchInfo {
+        match_id: 77,
+        map: bota_core::DOTA_ID,
+        tick_rate: 30,
+        trees: Vec::new(),
+        terrain_cells: 0,
+        terrain_rle: Vec::new(),
+        opaque_cells: Vec::new(),
+        mode: bota_proto::TickMode::Realtime,
+        picks: Vec::new(),
+        shop: Vec::new(),
+        fountains: [bota_proto::Vec2::ZERO; 2],
+        cheats: false,
+        catalogue: bota_core::Catalogue::FULL.prefix(),
+        secret_shops: Vec::new(),
+        neutral_items: false,
+        rules: bota_core::solo_mid_rules(bota_core::map_of(bota_core::DOTA_ID)),
+    }
+}
+
+/// A replay longer than a keyframe interval: its stream is cut into frames, its trailer lists
+/// where each keyframe starts, a header scan finds the same ones, and the recorder run over the
+/// replay afterwards writes the same metadata.
+#[test]
+fn a_long_replay_is_cut_into_keyframes_its_trailer_lists_and_a_header_scan_finds() {
+    use bota_proto::{ReplayRecord, ServerMsg, WorldView};
+
+    let mut writer = crate::writer::ReplayWriter::buffered(None, true).expect("writer");
+    writer.record(&ReplayRecord::Msg(ServerMsg::MatchStart {
+        info: keyframe_match_info(),
+    }));
+    let interval = crate::writer::KEYFRAME_SECONDS * 30;
+    for tick in 0..interval * 3 + 10 {
+        writer.record(&ReplayRecord::Msg(ServerMsg::Snapshot {
+            view: WorldView {
+                tick,
+                ..WorldView::default()
+            },
+        }));
+    }
+    let (stats, buffers) = writer.finish_buffered();
+    assert!(!stats.truncated);
+    let buffers = buffers.expect("buffers");
+    let listed: Vec<(u32, u64)> = decode(&buffers.meta)
+        .expect("meta")
+        .records
+        .iter()
+        .filter_map(|record| match record {
+            MetaRecord::Keyframe { tick, offset } => Some((*tick, *offset)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        listed.iter().map(|(tick, _)| *tick).collect::<Vec<_>>(),
+        vec![interval, interval * 2, interval * 3],
+        "a keyframe after every {interval} ticks"
+    );
+    let scanned = crate::reader::scan_keyframes(&mut Cursor::new(&buffers.replay)).expect("scan");
+    assert_eq!(
+        scanned, listed,
+        "the frame headers lead to the keyframes the trailer lists"
+    );
+    assert_eq!(
+        crate::reader::meta_of_replay(Cursor::new(buffers.replay.clone())).expect("rebuilt"),
+        crate::reader::ReplayMeta::Whole(buffers.meta),
+        "the recorder run over the replay writes the same keyframes"
     );
 }

@@ -1250,3 +1250,84 @@ fn replay_parity_gyro_homing_missile_mark_retained_after_death() {
         (mark.id, mark.caster.is_some())
     });
 }
+
+/// Every message a replay player gives, from the start of `player` to the end of the replay.
+fn played_messages(mut player: bota_replay::reader::ReplayPlayer) -> Vec<ServerMsg> {
+    let mut messages = Vec::new();
+    for _ in 0..1_000_000 {
+        if player.finished() {
+            return messages;
+        }
+        assert!(
+            player.error().is_none(),
+            "replay error: {:?}",
+            player.error()
+        );
+        messages.extend(player.poll(60.0));
+    }
+    panic!("the replay did not end");
+}
+
+/// The world a viewer who took `messages` in holds at their end.
+fn world_after(messages: &[ServerMsg]) -> WorldView {
+    let mut seat = bota_client_core::Seat::watching(bota_client_core::SessionOptions::default());
+    for message in messages {
+        if let Err(error) = seat.ingest(message.clone(), &mut ()) {
+            panic!("the viewer refuses {message:?}: {error:?}");
+        }
+    }
+    seat.session()
+        .and_then(bota_client_core::ClientSession::current)
+        .expect("a world")
+        .clone()
+}
+
+#[test]
+fn a_replay_read_from_any_keyframe_tells_the_same_match_as_one_read_from_its_start() {
+    let (mut s, [axe, lina]) = replay_arena([
+        Seat::rad(HeroId::AXE).at(ARENA_WEST),
+        Seat::dire(HeroId::LINA).offset(0, 700),
+    ])
+    .build();
+    s.hero(axe).attack(lina);
+    // Two keyframes' worth of play (one every 30 game seconds).
+    let start = s.clock_secs();
+    s.wait_for_game_clock(start + 65, 120.s());
+    let bytes = s.replay_bytes();
+    let keyframes = bota_replay::reader::scan_keyframes(&mut Cursor::new(&bytes)).expect("scan");
+    assert!(keyframes.len() >= 2, "keyframes: {keyframes:?}");
+    let from_start = played_messages(bota_replay::reader::ReplayPlayer::from_bytes(bytes.clone()));
+    let world = world_after(&from_start);
+    for (tick, offset) in keyframes {
+        let player =
+            bota_replay::reader::ReplayPlayer::from_keyframe(Cursor::new(bytes.clone()), offset)
+                .expect("opens at its keyframe");
+        let joined = played_messages(player);
+        assert_eq!(
+            world_after(&joined),
+            world,
+            "the world after the keyframe of tick {tick}"
+        );
+        // From the first message of a later tick on, both readers are told the very same messages.
+        let later = |messages: &[ServerMsg]| -> Vec<ServerMsg> {
+            let tick_of = |message: &ServerMsg| match message {
+                ServerMsg::Snapshot { view } => Some(view.tick),
+                ServerMsg::Events { tick, .. }
+                | ServerMsg::Orders { tick, .. }
+                | ServerMsg::PauseChanged { tick, .. } => Some(*tick),
+                ServerMsg::WorkshopCastability(view) => Some(view.tick),
+                _ => None,
+            };
+            let at = messages
+                .iter()
+                .position(|m| tick_of(m).is_some_and(|at| at > tick))
+                .expect("a tick after the keyframe");
+            messages[at..].to_vec()
+        };
+        assert_eq!(
+            later(&joined),
+            later(&from_start),
+            "the messages after tick {tick}"
+        );
+    }
+}

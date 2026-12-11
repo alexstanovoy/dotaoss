@@ -85,7 +85,12 @@ fn records(path: &Path) -> Vec<ReplayRecord> {
         .expect("a finished stream");
     let mut reader = FrameReader::new();
     reader.push(&bytes);
-    std::iter::from_fn(|| reader.next_message::<ReplayRecord>().expect("a record")).collect()
+    {
+        let mut join = bota_replay::keyframes::JoinSkip::default();
+        std::iter::from_fn(|| reader.next_message::<ReplayRecord>().expect("a record"))
+            .filter(|record| join.admits(record))
+            .collect()
+    }
 }
 
 /// Every building the replay tells of falling: its tick, kind and side, in the replay's order.

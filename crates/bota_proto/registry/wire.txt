@@ -1293,3 +1293,6 @@ variant ReplayRecord 7 Camera {}
 field ReplayRecord::Camera 0 tick: u32
 field ReplayRecord::Camera 1 slot: SlotId
 field ReplayRecord::Camera 2 view: ReplayCamera
+variant ReplayRecord 8 Keyframe {}
+field ReplayRecord::Keyframe 0 tick: u32
+field ReplayRecord::Keyframe 1 records: u32

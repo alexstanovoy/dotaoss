@@ -114,7 +114,12 @@ fn replay_records(path: &std::path::Path) -> Vec<ReplayRecord> {
     let bytes = read_replay(path).expect("the server finished the replay");
     let mut reader = FrameReader::new();
     reader.push(&bytes);
-    std::iter::from_fn(|| reader.next_message::<ReplayRecord>().expect("a record")).collect()
+    {
+        let mut join = bota_replay::keyframes::JoinSkip::default();
+        std::iter::from_fn(|| reader.next_message::<ReplayRecord>().expect("a record"))
+            .filter(|record| join.admits(record))
+            .collect()
+    }
 }
 
 /// The latest tick any line among `messages` was said on.

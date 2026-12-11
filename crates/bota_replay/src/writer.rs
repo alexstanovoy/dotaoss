@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use bota_proto::{
-    LEN_PREFIX, MAX_PAYLOAD_LEN, ReplayHeader, ReplayRecord, WorldView, encode_frame,
+    LEN_PREFIX, MAX_PAYLOAD_LEN, ReplayHeader, ReplayRecord, ServerMsg, WorldView, encode_frame,
 };
 use zstd::stream::write::Encoder;
 
@@ -15,6 +15,9 @@ use crate::limits::{
     DEFAULT_REPLAY_MAX_BYTES, DEFAULT_REPLAY_MAX_UNPACKED_BYTES, END_RESERVE_BYTES, MAX_META_BYTES,
 };
 use crate::meta::{Profiles, Recorder, with_profiles};
+
+mod keyframe;
+pub use keyframe::KEYFRAME_SECONDS;
 
 /// The Zstandard level a replay is written at: a match's records shrink some
 /// 87 times, at well under a millisecond of a core per second of play.
@@ -193,6 +196,15 @@ pub struct ReplayWriter {
     profiles: Option<Profiles>,
     buffers: Option<(SharedBytes, SharedBytes)>,
     frame_buf: Vec<u8>,
+    /// What a viewer starting at the next keyframe needs.
+    join: keyframe::Join,
+    /// The match's ticks per second, from its start.
+    tick_rate: u32,
+    /// The tick after whose snapshot the next keyframe starts; none before the first snapshot.
+    next_keyframe: Option<u32>,
+    /// A keyframe due after the records of this tick: it starts with the first record of a
+    /// later tick, so every record of its tick stays before it.
+    keyframe_due: Option<u32>,
 }
 
 impl ReplayWriter {
@@ -318,6 +330,10 @@ impl ReplayWriter {
             profiles: None,
             buffers: None,
             frame_buf: Vec::new(),
+            join: keyframe::Join::default(),
+            tick_rate: bota_core::rules::TICKS_PER_SECOND,
+            next_keyframe: None,
+            keyframe_due: None,
         }
     }
 
@@ -380,6 +396,9 @@ impl ReplayWriter {
 
     /// Appends one record.
     pub fn record(&mut self, record: &ReplayRecord) {
+        if let Some(tick) = record_tick(record) {
+            self.keyframe_before(tick);
+        }
         let step = self.write(record);
         if !matches!(step, WriteStep::Rejected)
             && let Some(meta) = self.meta.as_mut()
@@ -387,13 +406,29 @@ impl ReplayWriter {
             meta.recorder.push(record);
         }
         if let WriteStep::Written(written) = step {
+            if written.is_ok()
+                && let ReplayRecord::Msg(ServerMsg::MatchStart { info }) = record
+            {
+                self.tick_rate = u32::from(info.tick_rate.max(1));
+            }
+            let recorded = written.is_ok();
             self.after_write(written);
+            if !recorded {
+                return;
+            }
+            if let ReplayRecord::Msg(ServerMsg::Snapshot { view }) = record {
+                self.join.observe_snapshot(self.frame_buf.clone());
+                self.schedule_keyframe(view.tick);
+            } else {
+                self.join.observe(record, &self.frame_buf);
+            }
         }
     }
 
     /// Appends a snapshot: the frame it was encoded to, written without encoding it again (the
     /// bytes [`ReplayWriter::record`] would write for it), and the view the recorder reads.
     pub fn record_snapshot(&mut self, view: &WorldView, frame: &[u8]) {
+        self.keyframe_before(view.tick);
         let step = self.record_msg_frame(frame);
         if !matches!(step, WriteStep::Rejected)
             && let Some(meta) = self.meta.as_mut()
@@ -401,8 +436,89 @@ impl ReplayWriter {
             meta.recorder.view(view);
         }
         if let WriteStep::Written(written) = step {
+            let recorded = written.is_ok();
             self.after_write(written);
+            if recorded && let Some((head, payload)) = msg_record_frame(frame) {
+                self.join.observe_snapshot([&head[..], payload].concat());
+                self.schedule_keyframe(view.tick);
+            }
         }
+    }
+
+    /// Makes a keyframe due after the records of the snapshot of `tick` once
+    /// [`KEYFRAME_SECONDS`] passed since the last one (or the first snapshot).
+    fn schedule_keyframe(&mut self, tick: u32) {
+        let interval = KEYFRAME_SECONDS.saturating_mul(self.tick_rate);
+        let due = *self
+            .next_keyframe
+            .get_or_insert(tick.saturating_add(interval));
+        if tick >= due {
+            self.next_keyframe = Some(tick.saturating_add(interval));
+            self.keyframe_due = Some(tick);
+        }
+    }
+
+    /// Starts the keyframe due, if any, before a record of `next_tick`: once its tick is over.
+    fn keyframe_before(&mut self, next_tick: u32) {
+        if let Some(tick) = self.keyframe_due.filter(|tick| next_tick > *tick) {
+            self.keyframe_due = None;
+            self.start_keyframe(tick);
+        }
+    }
+
+    /// Starts a new Zstandard frame with a keyframe of `tick`, whose records are all written.
+    fn start_keyframe(&mut self, tick: u32) {
+        if self.out.is_none() {
+            return;
+        }
+        let Some(records) = self.join.records(tick) else {
+            return;
+        };
+        let mut head = Vec::new();
+        let keyframe = ReplayRecord::Keyframe {
+            tick,
+            records: u32::try_from(records.len()).unwrap_or(u32::MAX),
+        };
+        if encode_frame(&keyframe, &mut head).is_err() {
+            return;
+        }
+        let offset = match self.start_frame() {
+            Ok(offset) => offset,
+            Err(error) => {
+                eprintln!("bota_replay: the replay stops here ({error})");
+                self.out = None;
+                self.truncated = true;
+                return;
+            }
+        };
+        let mut parts: Vec<&[u8]> = Vec::with_capacity(records.len() + 1);
+        parts.push(&head);
+        parts.extend(records.iter().map(Vec::as_slice));
+        match self.write_parts(&parts) {
+            Some(Ok(())) => {
+                if let Some(meta) = self.meta.as_mut() {
+                    meta.recorder.keyframe(tick, offset);
+                }
+                self.after_write(Ok(()));
+            }
+            Some(Err(error)) => self.after_write(Err(error)),
+            None => {}
+        }
+    }
+
+    /// Ends the open Zstandard frame and opens the next one, its header already on disk so the
+    /// frame is whole however soon the stream is closed; the byte it starts at.
+    fn start_frame(&mut self) -> std::io::Result<u64> {
+        let encoder = self.out.take().expect("open");
+        let sink = encoder.finish()?;
+        let offset = self.written.load(Ordering::Relaxed);
+        let mut encoder = Encoder::new(sink, LEVEL)?;
+        encoder.window_log(WINDOW_LOG)?;
+        encoder.include_checksum(false)?;
+        encoder.flush()?;
+        self.buffered_unpacked = 0;
+        self.out = Some(encoder);
+        Ok(offset)
     }
 
     /// Writes a record into the open stream; closes the stream cleanly if encoding fails before
@@ -716,6 +832,24 @@ pub fn msg_record_frame(frame: &[u8]) -> Option<([u8; LEN_PREFIX + 1], &[u8])> {
 impl Drop for ReplayWriter {
     fn drop(&mut self) {
         self.end();
+    }
+}
+
+/// The tick a record belongs to, for the records that carry one.
+fn record_tick(record: &ReplayRecord) -> Option<u32> {
+    match record {
+        ReplayRecord::Orders { tick, .. }
+        | ReplayRecord::Leave { tick, .. }
+        | ReplayRecord::Camera { tick, .. }
+        | ReplayRecord::SideFacts(bota_proto::SideFacts { tick, .. })
+        | ReplayRecord::Msg(
+            ServerMsg::Events { tick, .. }
+            | ServerMsg::PauseChanged { tick, .. }
+            | ServerMsg::Orders { tick, .. },
+        ) => Some(*tick),
+        ReplayRecord::Msg(ServerMsg::WorkshopCastability(view)) => Some(view.tick),
+        ReplayRecord::Msg(ServerMsg::Snapshot { view }) => Some(view.tick),
+        _ => None,
     }
 }
 

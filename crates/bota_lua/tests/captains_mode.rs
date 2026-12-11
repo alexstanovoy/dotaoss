@@ -688,7 +688,6 @@ fn live_tcp_prepare_team_lobby_completes_captains_mode_draft_and_plays_match() {
         replay: None,
         replay_max_bytes: None,
         meta: None,
-        meta_trailer: false,
         seed: Some(1234),
         match_id: None,
         reserved: Vec::new(),

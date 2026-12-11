@@ -186,32 +186,24 @@ const CAP: u64 = 20 << 10;
 
 #[test]
 fn a_departure_after_the_replay_cap_is_in_the_metadata_the_result_reports() {
-    for (trailer, cap, has_trailer, reason) in [
-        (false, CAP, false, "unrequested trailer stays absent"),
+    for (cap, has_trailer, reason) in [
         (
-            true,
             CAP,
             false,
             "a prefix capped before MatchStart has no trailer",
         ),
-        (
-            true,
-            CAP * 2,
-            true,
-            "a trailer fits inside its whole-file cap",
-        ),
+        (CAP * 2, true, "a trailer fits inside its whole-file cap"),
     ] {
         let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
             .join(format!("permanent_leave_{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("scratch directory");
-        let replay = dir.join(format!("cap-{}-{trailer}-{cap}.brp", std::process::id()));
+        let replay = dir.join(format!("cap-{}-{cap}.brp", std::process::id()));
         let meta = replay.with_extension("meta");
         let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
         let address = listener.local_addr().expect("bound").to_string();
         let options = ServerOpts {
             replay: Some(replay.clone()),
             replay_max_bytes: Some(cap),
-            meta_trailer: trailer,
             meta: Some(meta.clone()),
             players: 2,
             dummy_seat: true,
@@ -271,7 +263,7 @@ fn a_departure_after_the_replay_cap_is_in_the_metadata_the_result_reports() {
         let file_size = std::fs::metadata(&replay).expect("replay size").len();
         assert!(
             file_size <= cap,
-            "capped replay {file_size} B exceeded cap {cap} B (trailer={trailer})"
+            "capped replay {file_size} B exceeded cap {cap} B"
         );
         let prefix = bota_replay::trailer::find(&mut std::fs::File::open(&replay).expect("replay"))
             .expect("trailer read");
@@ -318,7 +310,6 @@ fn public_profile_provenance_survives_full_and_capped_replays_without_seat_secre
             let options = ServerOpts {
                 replay: Some(replay.clone()),
                 meta: Some(meta.clone()),
-                meta_trailer: true,
                 replay_max_bytes: cap,
                 players: 2,
                 dummy_seat: true,

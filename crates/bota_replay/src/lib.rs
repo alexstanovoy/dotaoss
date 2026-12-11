@@ -13,6 +13,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod keyframes;
 pub mod limits;
 pub mod match_info;
 pub mod meta;

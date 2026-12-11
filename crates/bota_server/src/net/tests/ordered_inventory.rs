@@ -27,7 +27,11 @@ fn replay_orders(path: &std::path::Path, tick: u32) -> Vec<SlotOrder> {
     let bytes = read_replay(path).expect("finished replay");
     let mut reader = FrameReader::new();
     reader.push(&bytes);
+    let mut join = bota_replay::keyframes::JoinSkip::default();
     while let Some(record) = reader.next_message::<ReplayRecord>().expect("valid replay") {
+        if !join.admits(&record) {
+            continue;
+        }
         if let ReplayRecord::Orders { tick: at, orders } = record
             && at == tick
         {

@@ -9434,8 +9434,12 @@ mod tests {
         let mut chunk = [0u8; 64 * 1024];
         let mut pauses = Vec::new();
         let mut session: Option<bota_client_core::ClientSession> = None;
+        let mut join = bota_replay::keyframes::JoinSkip::default();
         loop {
             while let Ok(Some(rec)) = reader.next_message::<ReplayRecord>() {
+                if !join.admits(&rec) {
+                    continue;
+                }
                 if let ReplayRecord::Msg(msg) = rec {
                     if let ServerMsg::MatchStart { ref info } = msg {
                         let statics =

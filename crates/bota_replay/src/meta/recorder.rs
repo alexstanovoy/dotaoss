@@ -379,6 +379,12 @@ impl Recorder {
         }
     }
 
+    pub(crate) fn keyframe(&mut self, tick: u32, offset: u64) {
+        if self.running() {
+            self.out.push(&MetaRecord::Keyframe { tick, offset }, false);
+        }
+    }
+
     #[cfg(all(feature = "writer", not(target_arch = "wasm32")))]
     pub(crate) fn dota_highlight(&mut self, tick: u32, demo_tick: u32) {
         if self.running() && self.origin == Origin::DotaDem {

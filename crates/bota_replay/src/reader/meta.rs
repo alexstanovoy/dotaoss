@@ -4,7 +4,6 @@ use std::io::{self, Read};
 
 use bota_proto::{FrameReader, ReplayRecord};
 
-use super::file::replay_frames;
 use crate::meta::Recorder;
 
 /// The metadata extracted from a replay's records, distinguishing a complete replay from one cut
@@ -49,7 +48,9 @@ impl ReplayMeta {
 pub fn meta_of_replay(reader: impl Read + 'static) -> io::Result<ReplayMeta> {
     let mut frames = FrameReader::new();
     let mut recorder = Recorder::new();
-    let mut unpacked = replay_frames(reader)?;
+    let mut unpacked = super::file::ReplayFrames::new(reader)?;
+    let mut join = crate::keyframes::JoinSkip::default();
+    let mut keyframes = 0usize;
     let mut chunk = vec![0u8; 64 * 1024];
     let mut header = false;
     let mut cut_short = false;
@@ -93,7 +94,16 @@ pub fn meta_of_replay(reader: impl Read + 'static) -> io::Result<ReplayMeta> {
                         "a replay without its header",
                     ));
                 }
-                _ => recorder.push(&record),
+                ReplayRecord::Keyframe { tick, .. } => {
+                    join.admits(&record);
+                    // Each frame of records after the first opens with its keyframe.
+                    if let Some(&offset) = unpacked.frame_starts().get(keyframes) {
+                        recorder.keyframe(*tick, offset);
+                    }
+                    keyframes += 1;
+                }
+                _ if join.admits(&record) => recorder.push(&record),
+                _ => {}
             }
         }
     }

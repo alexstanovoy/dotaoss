@@ -31,7 +31,6 @@ fn opts(
         players: 1,
         replay,
         meta,
-        meta_trailer: true,
         map,
         rules,
         cheats: true,
@@ -107,7 +106,12 @@ fn records(path: &Path) -> Vec<ReplayRecord> {
         .expect("a finished stream, a trailer after it skipped");
     let mut reader = FrameReader::new();
     reader.push(&bytes);
-    std::iter::from_fn(|| reader.next_message::<ReplayRecord>().expect("a record")).collect()
+    {
+        let mut join = bota_replay::keyframes::JoinSkip::default();
+        std::iter::from_fn(|| reader.next_message::<ReplayRecord>().expect("a record"))
+            .filter(|record| join.admits(record))
+            .collect()
+    }
 }
 
 const BOUGHT: [ItemId; 3] = [ItemId::CLARITY, ItemId::TANGO, ItemId::HEALING_SALVE];

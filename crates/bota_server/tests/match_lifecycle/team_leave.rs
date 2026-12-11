@@ -136,10 +136,14 @@ fn recorded_leaves(path: &std::path::Path) -> Vec<bota_proto::MatchLeave> {
             break;
         }
         reader.push(&buffer[..count]);
+        let mut join = bota_replay::keyframes::JoinSkip::default();
         while let Some(record) = reader
             .next_message::<bota_proto::ReplayRecord>()
             .expect("frame")
         {
+            if !join.admits(&record) {
+                continue;
+            }
             match record {
                 bota_proto::ReplayRecord::Msg(ServerMsg::Snapshot { view }) => {
                     last_snapshot = view.tick
@@ -174,7 +178,6 @@ fn a_match_runs_on_for_a_teammate_after_a_seat_leaves_for_good() {
     let mut options = opts(reserved);
     options.meta = Some(meta.clone());
     options.replay = Some(replay.clone());
-    options.meta_trailer = true;
     let server = thread::spawn(move || run(listener, options));
     // The friend's connection drops once the match is on, and its seat is taken back with the key
     // before the host leaves: a drop in the lobby, or a leave heard while the seat is empty, are

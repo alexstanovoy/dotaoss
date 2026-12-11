@@ -972,6 +972,12 @@ pub enum ReplayRecord {
         slot: SlotId,
         view: ReplayCamera,
     },
+    /// The first record of every Zstandard frame after the first: the stream can be read from
+    /// here, and the `records` records after it are what a viewer starting here needs that the
+    /// records of later ticks do not tell (the match's opening records, the latest state of
+    /// each kind, the snapshot of `tick`). A reader that came through the frames before skips
+    /// them; the frame's later records begin with tick `tick + 1`.
+    Keyframe { tick: u32, records: u32 },
 }
 
 /// The facts of one tick that a side's replay needs and the snapshot of everything cannot give

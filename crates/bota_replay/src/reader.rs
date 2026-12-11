@@ -6,7 +6,7 @@
 
 #[cfg(not(target_arch = "wasm32"))]
 use std::fs::File;
-use std::io::{self, BufReader, Chain, Cursor, Read};
+use std::io::{self, BufReader, Chain, Cursor, Read, Seek, SeekFrom};
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::Path;
 use std::time::Duration;
@@ -37,6 +37,58 @@ pub const MAX_READS_PER_POLL: usize = 128;
 pub const REPLAY_BUFFER_CAPACITY: usize = 8 * 1024;
 
 const _: () = assert!(REPLAY_BUFFER_CAPACITY <= MAX_BYTES_PER_POLL);
+/// Bytes of a replay's start read to check its header before playing from a keyframe: its
+/// frame header and first block, which holds the header record, whatever the block's size.
+const KEYFRAME_HEAD_BYTES: usize = 256 * 1024;
+/// Most Zstandard frames [`scan_keyframes`] walks.
+const MAX_SCANNED_FRAMES: usize = 1 << 16;
+
+/// The keyframes of a replay, `(tick, offset)` in file order, found by walking its Zstandard
+/// frames by their headers (nothing is unpacked but each keyframe's first record): for a replay
+/// whose trailer, which lists them, is missing.
+pub fn scan_keyframes(reader: &mut (impl Read + Seek)) -> io::Result<Vec<(u32, u64)>> {
+    let end = reader.seek(SeekFrom::End(0))?.min(MAX_REPLAY_FILE_BYTES);
+    let mut keyframes = Vec::new();
+    let mut offset = 0u64;
+    for frame in 0..MAX_SCANNED_FRAMES {
+        if offset + 4 > end {
+            break;
+        }
+        reader.seek(SeekFrom::Start(offset))?;
+        let mut magic = [0u8; 4];
+        reader.read_exact(&mut magic)?;
+        if magic != file::ZSTD_MAGIC {
+            break;
+        }
+        if frame > 0 {
+            reader.seek(SeekFrom::Start(offset))?;
+            match first_record(&mut *reader)? {
+                ReplayRecord::Keyframe { tick, .. } => keyframes.push((tick, offset)),
+                _ => break,
+            }
+        }
+        reader.seek(SeekFrom::Start(offset + 4))?;
+        offset += 4 + file::frame_body_len(&mut *reader)?;
+    }
+    Ok(keyframes)
+}
+
+/// The first record of the Zstandard frame `reader` stands at.
+fn first_record(reader: &mut impl Read) -> io::Result<ReplayRecord> {
+    let mut frame = file::UnpackedReplay::with_reader(reader.take(KEYFRAME_HEAD_BYTES as u64));
+    let mut prefix = [0u8; LEN_PREFIX];
+    frame.read_exact(&mut prefix)?;
+    let length = u32::from_le_bytes(prefix) as usize;
+    if length == 0 || length > MAX_PAYLOAD_LEN {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("a keyframe record of {length} bytes"),
+        ));
+    }
+    let mut payload = vec![0u8; length];
+    frame.read_exact(&mut payload)?;
+    decode_payload(&payload).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+}
 const _: () = assert!(MAX_BYTES_PER_POLL <= MAX_PAYLOAD_LEN);
 
 struct ReadBudget {
@@ -120,6 +172,9 @@ struct ReplayStream {
     /// unpacked. A stream inside the stream is not unpacked again.
     unpacked: bool,
     exact_wire: bool,
+    /// Whether the stream starts at a keyframe's Zstandard frame, its header read from the
+    /// file's start beforehand.
+    at_keyframe: bool,
 }
 
 /// Playback progress, for clients to present in their own words.
@@ -149,6 +204,11 @@ pub struct ReplayPlayer {
     clock_ticks: f64,
     tick_rate: f64,
     cameras: [Option<ReplayCamera>; MAX_SEATS],
+    /// Records of a keyframe's join set still to pass over: a player that read the frames
+    /// before it holds what they tell.
+    skip: u32,
+    /// Whether the player started at a keyframe whose record it has not met yet.
+    expect_keyframe: bool,
     /// Whether elapsed time is kept off the clock; records already due still
     /// come out.
     pub paused: bool,
@@ -184,6 +244,7 @@ impl ReplayPlayer {
                 records: 0,
                 unpacked: false,
                 exact_wire: false,
+                at_keyframe: false,
             },
             pending: None,
             error: None,
@@ -194,9 +255,48 @@ impl ReplayPlayer {
             clock_ticks: 0.0,
             tick_rate: 30.0,
             cameras: [None; MAX_SEATS],
+            skip: 0,
+            expect_keyframe: false,
             paused: false,
             speed: 1.0,
         }
+    }
+
+    /// Plays the replay from the keyframe whose frame starts at byte `offset` (see
+    /// [`crate::meta::MetaRecord::Keyframe`] and [`scan_keyframes`]): the file's header is read
+    /// from its start first, then everything comes from the keyframe on, its join set
+    /// included, as if the match had been joined at its tick.
+    pub fn from_keyframe(
+        mut reader: impl Read + Seek + Send + 'static,
+        offset: u64,
+    ) -> io::Result<Self> {
+        reader.seek(SeekFrom::Start(0))?;
+        let mut head = Vec::with_capacity(KEYFRAME_HEAD_BYTES);
+        (&mut reader)
+            .take(KEYFRAME_HEAD_BYTES as u64)
+            .read_to_end(&mut head)?;
+        let mut header = Self::from_bytes(head);
+        while header.stream.records == 0 {
+            header.poll_played(Duration::ZERO);
+            if header.stream.records > 0 {
+                break;
+            }
+            if let Some(error) = header.error.take() {
+                return Err(error);
+            }
+            if header.eof {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    ReplayRefusal::NoHeader,
+                ));
+            }
+        }
+        reader.seek(SeekFrom::Start(offset))?;
+        let mut player = Self::from_reader(reader);
+        player.stream.records = 1;
+        player.stream.at_keyframe = true;
+        player.expect_keyframe = true;
+        Ok(player)
     }
 
     /// Plays packed or plain replay frames held in memory.
@@ -332,6 +432,25 @@ impl ReplayPlayer {
                     }
                 },
             };
+            if self.skip > 0 {
+                self.skip -= 1;
+                continue;
+            }
+            if let ReplayRecord::Keyframe { records, .. } = record {
+                // A player that started here takes the join set in; any other came through it.
+                if !std::mem::take(&mut self.expect_keyframe) {
+                    self.skip = records;
+                }
+                continue;
+            }
+            if self.expect_keyframe {
+                self.paused = true;
+                self.error = Some(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "the replay holds no keyframe at the offset it was opened at",
+                ));
+                return due;
+            }
             let tick = match &record {
                 ReplayRecord::Orders { tick, .. }
                 | ReplayRecord::Leave { tick, .. }
@@ -381,7 +500,8 @@ impl ReplayPlayer {
                 // The stream takes the one header in before any record comes out.
                 ReplayRecord::Header(_)
                 | ReplayRecord::Leave { .. }
-                | ReplayRecord::SeatName { .. } => continue,
+                | ReplayRecord::SeatName { .. }
+                | ReplayRecord::Keyframe { .. } => continue,
             };
             if let ServerMsg::MatchStart { info } = &message {
                 self.tick_rate = f64::from(info.tick_rate.max(1));
@@ -500,7 +620,10 @@ impl ReplayStream {
     fn poll_record(&mut self, budget: &mut ReadBudget) -> io::Result<RecordPoll> {
         for _ in 0..=MAX_READS_PER_POLL {
             if self.prefix_read == LEN_PREFIX {
-                if self.records == 0 && !self.unpacked && self.prefix == ZSTD_MAGIC {
+                if (self.records == 0 || self.at_keyframe)
+                    && !self.unpacked
+                    && self.prefix == ZSTD_MAGIC
+                {
                     self.unpack();
                     continue;
                 }

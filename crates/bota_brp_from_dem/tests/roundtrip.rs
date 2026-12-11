@@ -83,6 +83,8 @@ fn validate_brp_end_to_end(brp_path: &Path, standalone_meta: Option<&Path>) {
         }
     };
 
+    let mut join = bota_replay::keyframes::JoinSkip::default();
+    let mut keyframes = 0usize;
     loop {
         let Some(record) = reader
             .next_message::<ReplayRecord>()
@@ -96,6 +98,10 @@ fn validate_brp_end_to_end(brp_path: &Path, standalone_meta: Option<&Path>) {
             reader.push(&chunk[..count]);
             continue;
         };
+        keyframes += usize::from(matches!(record, ReplayRecord::Keyframe { .. }));
+        if !join.admits(&record) {
+            continue;
+        }
         let record = match record {
             ReplayRecord::Heard(heard) => ReplayRecord::Msg(ServerMsg::Heard(heard)),
             other => other,
@@ -547,7 +553,10 @@ fn validate_brp_end_to_end(brp_path: &Path, standalone_meta: Option<&Path>) {
                     "default seat names must be anonymized, got {name:?}"
                 );
             }
-            ReplayRecord::Leave { .. } | ReplayRecord::Heard(_) | ReplayRecord::Camera { .. } => {}
+            ReplayRecord::Leave { .. }
+            | ReplayRecord::Heard(_)
+            | ReplayRecord::Camera { .. }
+            | ReplayRecord::Keyframe { .. } => {}
             ReplayRecord::SideFacts(ref facts) => {
                 assert!(!facts.is_empty());
                 pending_facts = Some(facts.tick);
@@ -565,6 +574,11 @@ fn validate_brp_end_to_end(brp_path: &Path, standalone_meta: Option<&Path>) {
     }
 
     assert!(header_seen, "missing ReplayHeader");
+    // An 18-minute match is cut into a frame of records every 30 game seconds.
+    assert!(
+        keyframes > 30,
+        "a full match carries its keyframes, got {keyframes}"
+    );
     assert!(match_start_seen, "missing MatchStart");
     assert!(match_over_seen, "missing MatchOver/MatchAborted");
     assert!(

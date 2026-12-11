@@ -65,10 +65,14 @@ fn a_replay_over_its_cap_is_closed_whole_and_the_match_is_played_on() {
     let mut reader = FrameReader::new();
     reader.push(&bytes);
     let (mut records, mut over) = (0, false);
+    let mut join = bota_replay::keyframes::JoinSkip::default();
     while let Some(record) = reader
         .next_message::<ReplayRecord>()
         .expect("a whole record")
     {
+        if !join.admits(&record) {
+            continue;
+        }
         records += 1;
         over |= matches!(record, ReplayRecord::Msg(ServerMsg::MatchOver { .. }));
     }

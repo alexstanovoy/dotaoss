@@ -842,11 +842,15 @@ fn convert_and_decode(dem_bytes: Vec<u8>) -> ConvertedReplay {
     let mut orders = Vec::new();
     let mut events = Vec::new();
 
+    let mut join = bota_replay::keyframes::JoinSkip::default();
     loop {
         if let Some(rec) = reader
             .next_message::<ReplayRecord>()
             .expect("decode ReplayRecord")
         {
+            if !join.admits(&rec) {
+                continue;
+            }
             match rec {
                 ReplayRecord::Msg(ServerMsg::MatchStart { info }) => {
                     match_info = Some(info);

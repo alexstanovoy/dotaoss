@@ -181,6 +181,12 @@ pub enum MetaRecord {
         item_def: u32,
         style: Option<u32>,
     },
+    /// A Zstandard frame of the replay that a player may start reading at: it begins at byte
+    /// `offset` of the file with a [`bota_proto::ReplayRecord::Keyframe`] of `tick`.
+    Keyframe {
+        tick: u32,
+        offset: u64,
+    },
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -340,7 +346,7 @@ fn read_version<'de, D: serde::Deserializer<'de>>(
 
 impl MetaRecord {
     /// Kept in step with the append-only registry by the layout contract.
-    pub(crate) const LAST_KIND: u32 = 19;
+    pub(crate) const LAST_KIND: u32 = 20;
     /// Wire discriminant of [`MetaRecord::Origin`], checked for forward-compatible future origins.
     pub(crate) const ORIGIN_KIND: u32 = 16;
 }
