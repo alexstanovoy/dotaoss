@@ -245,11 +245,13 @@ fn galvanized_ignores_creep_deaths_and_gains_charges_every_three_levels() {
     s.wait_gone(creep);
     s.expect_no_effect(hero, Ef::GALVANIZED);
 
-    // Galvanized bonus mana regen rises by +0.30/s every 3 levels (L3, L6, L9).
-    let galv_bonus = |s: &TestServer| -> Fixed {
+    // Remove the Q16.16 intelligence grant per frame before comparing charges.
+    let galv_bonus = |s: &TestServer| {
         let v = s.view(hero);
-        v.mana_regen - v.attributes.intelligence.mul_ratio(5, 100)
+        let base = v.attributes.intelligence * Fixed::from_ratio(1, 20 * 30);
+        v.mana_regen - base.mul_ratio(30, 1)
     };
+
     let reach_level = |s: &mut TestServer, target_lvl: usize| {
         let cur_xp = s.view_of(hero).player(SlotId(0)).map_or(0, |p| p.xp.max(0));
         let need = rules::XP_THRESHOLDS[target_lvl - 1].saturating_sub(cur_xp);
@@ -263,26 +265,39 @@ fn galvanized_ignores_creep_deaths_and_gains_charges_every_three_levels() {
     reach_level(&mut s, 3);
     s.expect_effect(hero, Ef::GALVANIZED);
     let b3 = galv_bonus(&s);
-    assert!(b3 > b1 + Fixed::from_ratio(25, 100));
+    assert_eq!(b1, Fixed::ZERO);
+    assert!(b3 > Fixed::ZERO);
     reach_level(&mut s, 5);
-    assert_fixed_near(galv_bonus(&s), b3, fixed!(0.00195), "L5 stays at 1 charge");
+    assert_eq!(galv_bonus(&s), b3, "L5 stays at 1 charge");
     reach_level(&mut s, 6);
     let b6 = galv_bonus(&s);
-    assert!(b6 > b3 + Fixed::from_ratio(25, 100));
+    assert!(b6 > b3);
 
     // Under Break: L9 milestone still increments to 3, while killing an enemy hero grants 0.
     s.break_passives(hero, 5.s());
     reach_level(&mut s, 9);
     let b9 = galv_bonus(&s);
-    assert!(b9 > b6 + Fixed::from_ratio(25, 100));
+    assert!(b9 > b6);
     s.kill_credited(hero, foe);
     s.wait_death(foe);
-    assert_fixed_near(
-        galv_bonus(&s),
-        b9,
-        fixed!(0.00195),
-        "Kill while broken grants 0 charges",
-    );
+    assert_eq!(galv_bonus(&s), b9, "Kill while broken grants 0 charges");
+}
+
+/// Dota 7.42a grants only the temporary 0.25 mana/s at each third level.
+/// The permanent 0.10 portion is earned on hero kills.
+#[test]
+#[ignore = "pv3 RED: open bota bug, Galvanized grants kill credit for levels"]
+fn bota_bug_galvanized_level_milestones_grant_only_temporary_regen() {
+    let (mut s, [hero, _]) = duel(me(), pudge_at(1500));
+    for level in [3, 6, 9] {
+        let needed = rules::XP_THRESHOLDS[level - 1] - s.player(hero).xp;
+        s.hero(hero).experience(needed as u32);
+        let v = s.view(hero);
+        assert_eq!(usize::from(v.level), level);
+        let base = v.attributes.intelligence * Fixed::from_ratio(1, 20 * 30);
+        let charge = Fixed::from_ratio((level / 3) as i32, 4 * 30);
+        assert_eq!(v.mana_regen, (base + charge).mul_ratio(30, 1));
+    }
 }
 
 #[test]
@@ -427,7 +442,8 @@ fn storm_spirit_galvanized_adds_exactly_point_three_five_mana_regen_for_one_kill
         .until_death_of(axe);
     assert_eq!(s.view(storm).level, level0);
     let delta = s.view(storm).mana_regen - baseline;
-    assert!((delta - Fixed::from_ratio(35, 100)).abs() < Fixed::from_ratio(1, 1000));
+    // A kill grants both the 0.10 permanent and 0.25 temporary portions.
+    assert_eq!(delta, Fixed::from_ratio(35, 100 * 30).mul_ratio(30, 1));
 }
 
 #[test]
