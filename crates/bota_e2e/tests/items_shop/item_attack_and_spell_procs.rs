@@ -633,7 +633,7 @@ fn parasma_illusions_apply_magic_corruption_debuff() {
             .unwrap()
             .value_int("illusion_effectiveness") as u8,
     );
-    let expected = 10000 - (10000 - mr_before) * (100 + i32::from(potency.scale(15))) / 100;
+    let expected = 10000 - (10000 - mr_before) * (100 + potency.scale(15)) / 100;
     assert_eq!(mr_after, expected);
 }
 
