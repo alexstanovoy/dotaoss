@@ -2,9 +2,7 @@
 //! Repel (`omniknight_martyr`), Hammer of Purity, Degen Aura (innate), and Guardian Angel
 //! (with Scepter global + buildings + heal amp).
 
-use bota_core::{
-    Damage, ModFlags, ModifierKind, StatDelta, StatTalent, primary_damage, stat_talent,
-};
+use bota_core::{Damage, ModFlags, ModifierKind, StatTalent, primary_damage, stat_talent};
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, TalentSlot, Target, UnitKind};
 
 use crate::engine::Entity;
@@ -116,18 +114,13 @@ impl World {
         if self.team.get(uc.target) != self.team.get(caster) || !self.is_hero(uc.target) {
             return false;
         }
-        let hp_regen = self.lv_int(caster, &REPEL_V.base_hpregen, level);
         let duration = self.lv_ticks(caster, &REPEL_V.duration, level);
-        let mr = self.lv_int(caster, &REPEL_V.magic_resist, level);
         self.apply_ability_stat_mod(
             uc.target,
             ModifierKind::stat_mod(
                 EffectId::OMNIKNIGHT_MARTYR,
-                StatDelta {
-                    magic_resist_pct: mr as i16,
-                    hp_regen_tenths: (hp_regen * 10) as i16,
-                    ..StatDelta::ZERO
-                },
+                self.laid_stat(EffectId::OMNIKNIGHT_MARTYR, caster, level)
+                    .delta,
                 ModFlags::DEBUFF_IMMUNE,
             ),
             Some(caster),
@@ -278,17 +271,14 @@ impl World {
             .with_pierces_immunity(true),
         );
 
-        let slow_pct = self.lv_int(caster, &HAMMER_OF_PURITY_V.movement_slow, level);
         let slow_ticks = self.lv_ticks(caster, &HAMMER_OF_PURITY_V.duration, level);
         if slow_ticks > 0 {
             self.apply_ability_stat_mod(
                 target,
                 ModifierKind::stat_mod(
                     EffectId::HAMMER_OF_PURITY_SLOW,
-                    StatDelta {
-                        move_speed_pct: -(slow_pct as i16),
-                        ..StatDelta::ZERO
-                    },
+                    self.laid_stat(EffectId::HAMMER_OF_PURITY_SLOW, caster, level)
+                        .delta,
                     ModFlags::NONE,
                 ),
                 Some(caster),
@@ -367,7 +357,6 @@ impl World {
         let reach = self.widened_of(caster, radius);
         let global = self.lv_int(caster, &GUARDIAN_ANGEL_V.is_global, idx) > 0;
         let affects_buildings = self.lv_int(caster, &GUARDIAN_ANGEL_V.affects_buildings, idx) > 0;
-        let heal_amp = self.lv_int(caster, &GUARDIAN_ANGEL_V.heal_and_regen_amp, idx);
 
         let allies: Vec<Entity> = self
             .entities
@@ -408,10 +397,7 @@ impl World {
 
         let kind = ModifierKind::stat_mod(
             EffectId::GUARDIAN_ANGEL,
-            StatDelta {
-                heal_amp_pct: heal_amp as i16,
-                ..StatDelta::ZERO
-            },
+            self.laid_stat(EffectId::GUARDIAN_ANGEL, caster, idx).delta,
             ModFlags::PHYSICAL_IMMUNE,
         );
         for ally in allies {
@@ -451,7 +437,9 @@ impl World {
                 continue;
             };
             let radius = self.lv_int(carrier, &DEGEN_AURA_V.radius, 0);
-            let slow = self.lv_int(carrier, &DEGEN_AURA_V.speed_bonus, 0);
+            let slow = self
+                .laid_stat(EffectId::DEGEN_AURA_EFFECT, carrier, 0)
+                .delta;
             let linger = self
                 .lv_ticks(carrier, &DEGEN_AURA_V.linger_duration, 0)
                 .max(1);
@@ -460,14 +448,7 @@ impl World {
             for enemy in enemies {
                 self.apply_ability_stat_mod(
                     enemy,
-                    ModifierKind::stat_mod(
-                        EffectId::DEGEN_AURA_EFFECT,
-                        StatDelta {
-                            move_speed_pct: -(slow as i16),
-                            ..StatDelta::ZERO
-                        },
-                        ModFlags::NONE,
-                    ),
+                    ModifierKind::stat_mod(EffectId::DEGEN_AURA_EFFECT, slow, ModFlags::NONE),
                     Some(carrier),
                     AbilityId::DEGEN_AURA,
                     Some(linger),

@@ -8,7 +8,7 @@
 
 use bota_core::{
     BarrierKind, Control, Dispel as CoreDispel, ItemPotency, Lv, ModFlags, ModifierKind as Mk,
-    Odds, StatDelta, facing_towards, move_towards, point_ahead, rules as r, turn_towards,
+    Odds, facing_towards, move_towards, point_ahead, rules as r, turn_towards,
 };
 use bota_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Target, UnitKind, Vec2,
@@ -264,7 +264,7 @@ impl World {
         let hero_atk = self.stats.get(caster).map_or(0, |s| s.damage);
         let slash_dmg = (base_dmg + (hero_atk * atk_pct) / 100).max(1);
         let slow_dur = self.lv_ticks(caster, &d.slow_duration, lvl);
-        let slow_pct = self.lv_int(caster, &d.slow_percent, lvl).abs();
+        let slow = self.laid_stat(Ef::SWASHBUCKLE_SLOW, caster, lvl).delta;
         let end = point_ahead(origin, dir, Fixed::from_int(range));
         let potency = self.lv_int(caster, &d.potency, lvl).clamp(0, 100) as u8;
         let targets = self.enemy_area_targets(
@@ -284,15 +284,8 @@ impl World {
             spec.damage_scale_bp = scale_bp;
             spec.item_potency = Some(ItemPotency::from_percent(potency));
             self.perform_instant_attack(spec);
-            if slow_dur > 0 && slow_pct > 0 {
-                let slow_mod = Mk::stat_mod(
-                    Ef::SWASHBUCKLE_SLOW,
-                    StatDelta {
-                        move_speed_pct: -(slow_pct as i16),
-                        ..StatDelta::ZERO
-                    },
-                    ModFlags::NONE,
-                );
+            if slow_dur > 0 && slow.move_speed_pct < 0 {
+                let slow_mod = Mk::stat_mod(Ef::SWASHBUCKLE_SLOW, slow, ModFlags::NONE);
                 self.apply_ability_mod(
                     enemy,
                     slow_mod,
@@ -467,15 +460,9 @@ impl World {
             return;
         }
         let dur = self.lv_ticks(by, &d.duration, idx);
-        let armor = self.lv_int(by, &d.armor, idx);
-        let attack_slow = self.lv_int(by, &d.attack_slow, idx).abs();
         let debuff = Mk::stat_mod(
             Ef::LUCKY_SHOT,
-            StatDelta {
-                armor_tenths: -(armor * 10) as i16,
-                attack_speed: -(attack_slow as i16),
-                ..StatDelta::ZERO
-            },
+            self.laid_stat(Ef::LUCKY_SHOT, by, idx).delta,
             ModFlags::NONE,
         );
         self.apply_ability_stat_mod(on, debuff, Some(by), Ab::LUCKY_SHOT, Some(dur));
@@ -488,7 +475,6 @@ impl World {
         }
         let d = &PANGOLIER_ROLLUP_V;
         let dur = self.lv_ticks(u, &d.duration, 0).max(1) as u16;
-        let mr = self.lv_int(u, &d.magic_resistance, 0);
         if self.pangolier.rollups.len() >= MAX_PANGOLIER_ROLLUPS {
             self.end_rollup(self.pangolier.rollups[0].caster);
         }
@@ -506,10 +492,7 @@ impl World {
         let rollup_mod = Mk::StatMod {
             effect: Ef::ROLLUP,
             stackable: false,
-            delta: StatDelta {
-                magic_resist_pct: mr as i16,
-                ..StatDelta::ZERO
-            },
+            delta: self.laid_stat(Ef::ROLLUP, u, 0).delta,
             // Roll Up holds Pangolier still on its own (see [`World::pangolier_owns_movement`]),
             // not as a hostile root: Rolling Thunder and Shield Crash stay castable in it.
             flags: ModFlags::DEBUFF_IMMUNE.and(ModFlags::DISARMED),
@@ -564,10 +547,9 @@ impl World {
             h.kind.effect_id() == Ef::ROLLUP
         });
         if let Some(roll) = self.pangolier.rolls.iter().find(|roll| roll.caster == u) {
-            let mr = self.lv_int(u, &PANGOLIER_GYROSHELL_V.magic_resistance, roll.lvl);
             self.apply_ability_mod(
                 u,
-                Self::gyroshell_mod(mr),
+                self.gyroshell_mod(u, roll.lvl),
                 Some(u),
                 Ab::GYROSHELL,
                 Some(u32::from(roll.ticks_left) + 2),
@@ -576,13 +558,10 @@ impl World {
         self.ensure_stats(u);
     }
 
-    fn gyroshell_mod(mr: i32) -> Mk {
+    fn gyroshell_mod(&self, caster: Entity, lvl: usize) -> Mk {
         Mk::stat_mod(
             Ef::GYROSHELL,
-            StatDelta {
-                magic_resist_pct: mr as i16,
-                ..StatDelta::ZERO
-            },
+            self.laid_stat(Ef::GYROSHELL, caster, lvl).delta,
             ModFlags::DEBUFF_IMMUNE
                 .and(ModFlags::UNSLOWABLE)
                 .and(ModFlags::PHASED)
@@ -595,7 +574,6 @@ impl World {
         let d = &PANGOLIER_GYROSHELL_V;
         self.dispel(u, Dispel::Debuffs, DispelPower::Basic);
         let dur = self.lv_ticks(u, &d.duration, lvl).max(1) as u16;
-        let mr = self.lv_int(u, &d.magic_resistance, lvl);
         let facing = self.facing_of(u);
         if self.is_pangolier_rolling(u) {
             self.end_gyroshell(u);
@@ -613,7 +591,7 @@ impl World {
         });
         self.apply_ability_mod(
             u,
-            Self::gyroshell_mod(mr),
+            self.gyroshell_mod(u, lvl),
             Some(u),
             Ab::GYROSHELL,
             Some(u32::from(dur) + 2),

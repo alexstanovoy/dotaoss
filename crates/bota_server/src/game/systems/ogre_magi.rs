@@ -1,9 +1,10 @@
 //! Ogre Magi (`npc_dota_hero_ogre_magi`): Fireblast, Ignite, Bloodlust, Unrefined Fireblast
 //! (Scepter), Fire Shield (Shard), Dumb Luck (innate), and Multicast.
 
+use bota_core::heroes::ogre_magi::stats::BloodlustForm;
 use bota_core::{
-    Control, Dispel, ModFlags, ModifierKind as Mk, StatDelta, ability_def, item_def, kind_def,
-    rules,
+    Control, Dispel, Laying, ModFlags, ModifierKind as Mk, StatDelta, ability_def, item_def,
+    kind_def, rules,
 };
 use bota_proto::{
     AbilityId as Ab, Aim, DamageKind, EffectId as Ef, ItemId, Target, Team, UnitKind, Vec2,
@@ -358,23 +359,17 @@ impl World {
         {
             return;
         }
-        let ms = self.lv_int(caster, &BLOODLUST_V.bonus_movement_speed, lvl) as i16;
-        let attack_speed = if on == caster {
-            &BLOODLUST_V.self_bonus
-        } else {
-            &BLOODLUST_V.bonus_attack_speed
-        };
-        let bonus_as = self.lv_int(caster, attack_speed, lvl) as i16;
         let dur = self.lv_ticks(caster, &BLOODLUST_V.duration, lvl);
-        let buff = Mk::stat_mod(
-            Ef::BLOODLUST,
-            StatDelta {
-                move_speed_pct: ms,
-                attack_speed: bonus_as,
-                ..StatDelta::ZERO
-            },
-            ModFlags::NONE,
-        );
+        let bonus = {
+            let values = self.caster_values(caster);
+            let laying = Laying::new(lvl, &values).with_form(if on == caster {
+                BloodlustForm::Own
+            } else {
+                BloodlustForm::Ally
+            });
+            Self::effect_stat(Ef::BLOODLUST, &laying).delta
+        };
+        let buff = Mk::stat_mod(Ef::BLOODLUST, bonus, ModFlags::NONE);
         self.apply_ability_stat_mod(on, buff, Some(caster), Ab::BLOODLUST, Some(dur));
     }
 

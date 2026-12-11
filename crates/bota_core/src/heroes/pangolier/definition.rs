@@ -41,21 +41,21 @@ pub const HERO_DEF: HeroDef = hero_def!(
 );
 
 const EFFECTS: &[EffectDef] = &[
-    effect!(dispellable_debuff, SWASHBUCKLE_SLOW),
+    effect!(dispellable_debuff, SWASHBUCKLE_SLOW).with_stat(stats::swashbuckle_slow),
     effect!(buff, SHIELD_CRASH_JUMP),
     EffectDef {
         dispellable: true,
         strong_dispellable: true,
         ..effect!(buff, SHIELD_CRASH_BUFF)
     },
-    effect!(dispellable_debuff, LUCKY_SHOT),
-    effect!(buff, GYROSHELL),
+    effect!(dispellable_debuff, LUCKY_SHOT).with_stat(stats::lucky_shot),
+    effect!(buff, GYROSHELL).with_stat(stats::gyroshell),
     EffectDef {
         strong_dispellable: true,
         per_source: true,
         ..effect!(debuff, GYROSHELL_STUNNED)
     },
-    effect!(buff, ROLLUP),
+    effect!(buff, ROLLUP).with_stat(stats::rollup),
     effect!(debuff, FORTUNE_FAVORS_THE_BOLD),
 ];
 

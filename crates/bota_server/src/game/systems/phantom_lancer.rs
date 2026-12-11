@@ -5,9 +5,7 @@
 //! - R — Juxtapose (`phantom_lancer_juxtapose`, Shard invisibility active)
 //! - Innate — Illusory Armaments (`phantom_lancer_illusory_armaments`)
 
-use bota_core::{
-    ItemPotency, ModFlags, ModifierKind as Mk, StatDelta, isqrt64, point_ahead, rules as r,
-};
+use bota_core::{ItemPotency, ModFlags, ModifierKind as Mk, isqrt64, point_ahead, rules as r};
 use bota_proto::RelocationCause;
 use bota_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind,
@@ -207,14 +205,10 @@ impl World {
         let d = &PHANTOM_LANCER_SPIRIT_LANCE_V;
         let dmg = self.lv_int(caster, &d.lance_damage, lvl);
         let speed = self.lv_int(caster, &d.lance_speed, lvl).max(1);
-        let slow_pct = self.lv_int(caster, &d.movement_speed_pct, lvl);
         let slow_dur = self.lv_ticks(caster, &d.duration, lvl);
         let slow_mod = Mk::stat_mod(
             Ef::SPIRIT_LANCE_SLOW,
-            StatDelta {
-                move_speed_pct: slow_pct as i16,
-                ..StatDelta::ZERO
-            },
+            self.laid_stat(Ef::SPIRIT_LANCE_SLOW, caster, lvl).delta,
             ModFlags::NONE,
         );
         let missile = self.spawn_spell_projectile(
@@ -620,17 +614,13 @@ impl World {
         };
         let d = &PHANTOM_LANCER_JUXTAPOSE_V;
         let invis_dur = self.lv_ticks(caster, &d.invis_duration, lvl);
-        let invis_ms = self.lv_int(caster, &d.invis_movespeed, lvl);
         if invis_dur == 0 {
             return false;
         }
         self.reveal(caster, false);
         let invis = Mk::stat_mod(
             Ef::JUXTAPOSE_INVIS,
-            StatDelta {
-                move_speed_pct: invis_ms as i16,
-                ..StatDelta::ZERO
-            },
+            self.laid_stat(Ef::JUXTAPOSE_INVIS, caster, lvl).delta,
             ModFlags::INVISIBLE.and(ModFlags::PHASED),
         );
         self.apply_ability_mod(caster, invis, Some(caster), Ab::JUXTAPOSE, Some(invis_dur));
@@ -894,11 +884,7 @@ impl World {
         let d = &PHANTOM_LANCER_PHANTOM_EDGE_V;
         let boost = Mk::stat_mod(
             Ef::PHANTOM_RUSH_BOOST,
-            StatDelta {
-                agi_tenths: (self.lv_int(owner, &d.bonus_agility, lvl) * 10) as i16,
-                evasion_pct: self.lv_int(owner, &d.evasion, lvl) as i16,
-                ..StatDelta::ZERO
-            },
+            self.laid_stat(Ef::PHANTOM_RUSH_BOOST, owner, lvl).delta,
             ModFlags::PHASED,
         );
         self.put_stat_modifier(

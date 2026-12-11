@@ -50,7 +50,7 @@ pub const HERO_DEF: HeroDef = hero_def!(
 
 const EFFECTS: &[EffectDef] = &[
     effect!(dispellable_debuff, OGRE_IGNITE),
-    effect!(fleeting, BLOODLUST),
+    effect!(fleeting, BLOODLUST).with_stat(stats::bloodlust),
     effect!(fleeting, FIRE_SHIELD),
 ];
 

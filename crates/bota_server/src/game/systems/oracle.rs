@@ -365,7 +365,6 @@ impl World {
         let idx = level.min(3);
         let data = &ORACLE_FATES_EDICT_V;
         let dur = self.lv_ticks(caster, &data.duration, idx);
-        let mr_pct = self.lv_int(caster, &data.magic_damage_resistance_pct_tooltip, idx) as i16;
         let effect = if ally {
             EffectId::ORACLE_FATES_EDICT_RESISTANCE
         } else {
@@ -373,10 +372,7 @@ impl World {
         };
         let mod_kind = ModifierKind::stat_mod(
             effect,
-            StatDelta {
-                magic_resist_pct: mr_pct,
-                ..StatDelta::ZERO
-            },
+            self.laid_stat(effect, caster, idx).delta,
             ModFlags::DISARMED,
         );
         self.apply_ability_stat_mod(
@@ -464,7 +460,10 @@ impl World {
         let duration = self.lv_ticks(caster, &data.duration, 0);
         let tick_rate = self.lv_ticks(caster, &data.tick_rate, 0).max(1);
         let dmg_per_sec = self.lv_int(caster, &data.damage, 0);
-        let heal_amp = self.lv_int(caster, &data.heal_amp, 0) as i16;
+        let heal_amp = self
+            .laid_stat(EffectId::ORACLE_RAIN_OF_DESTINY, caster, 0)
+            .delta
+            .heal_amp_pct;
         let team = self.team.get(caster).copied().unwrap_or(Team::Radiant);
         self.register_owned_record(RainOfDestinyZone {
             caster,
@@ -566,7 +565,6 @@ impl World {
     fn apply_false_promise_buff(&mut self, caster: Entity, on: Entity, idx: usize) {
         let data = &ORACLE_FALSE_PROMISE_V;
         let dur = self.lv_ticks(caster, &data.duration, idx);
-        let bonus_armor = self.lv_int(caster, &data.bonus_armor, idx);
         let heal_amp_pct = self.lv_int(caster, &data.heal_amp_pct, idx);
         let mut ledger = self
             .modifiers
@@ -579,10 +577,8 @@ impl World {
             Modifier::new(
                 ModifierKind::stat_mod(
                     EffectId::ORACLE_FALSE_PROMISE,
-                    StatDelta {
-                        armor_tenths: (bonus_armor * 10) as i16,
-                        ..StatDelta::ZERO
-                    },
+                    self.laid_stat(EffectId::ORACLE_FALSE_PROMISE, caster, idx)
+                        .delta,
                     ModFlags::NONE,
                 ),
                 Some(caster),
@@ -725,20 +721,15 @@ impl World {
         let kind = match card {
             CARD_DEATH => ModifierKind::stat_mod(
                 EffectId::ORACLE_DECK_DEATH,
-                StatDelta {
-                    spell_amp_pct: self.lv_int(unit, &data.spell_amplification, 0) as i16,
-                    ..StatDelta::ZERO
-                },
+                self.laid_stat(EffectId::ORACLE_DECK_DEATH, unit, 0).delta,
                 ModFlags::NONE,
             ),
             CARD_THE_FOOL => ModifierKind::state(EffectId::ORACLE_DECK_THE_FOOL, ModFlags::NONE),
             CARD_THE_WORLD => ModifierKind::state(EffectId::ORACLE_DECK_THE_WORLD, ModFlags::NONE),
             CARD_THE_LOVERS => ModifierKind::stat_mod(
                 EffectId::ORACLE_DECK_THE_LOVERS,
-                StatDelta {
-                    outgoing_heal_amp_pct: self.lv_int(unit, &data.heal_amplification, 0) as i16,
-                    ..StatDelta::ZERO
-                },
+                self.laid_stat(EffectId::ORACLE_DECK_THE_LOVERS, unit, 0)
+                    .delta,
                 ModFlags::NONE,
             ),
             _ => {

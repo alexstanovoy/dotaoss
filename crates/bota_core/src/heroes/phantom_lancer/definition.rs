@@ -31,10 +31,10 @@ pub const HERO_DEF: HeroDef = hero_def!(
 );
 
 const EFFECTS: &[EffectDef] = &[
-    effect!(dispellable_debuff, SPIRIT_LANCE_SLOW),
+    effect!(dispellable_debuff, SPIRIT_LANCE_SLOW).with_stat(stats::spirit_lance_slow),
     effect!(buff, DOPPELGANGER_PHASE),
-    effect!(fleeting, PHANTOM_RUSH_BOOST),
-    effect!(fleeting, JUXTAPOSE_INVIS),
+    effect!(fleeting, PHANTOM_RUSH_BOOST).with_stat(stats::phantom_rush_boost),
+    effect!(fleeting, JUXTAPOSE_INVIS).with_stat(stats::juxtapose_invis),
     effect!(buff, ILLUSORY_ARMAMENTS_BUFF),
 ];
 

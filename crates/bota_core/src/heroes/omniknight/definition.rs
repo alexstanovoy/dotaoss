@@ -41,12 +41,12 @@ const ABILITIES: &[AbilityDef] = &[
 ];
 
 const EFFECTS: &[EffectDef] = &[
-    effect!(fleeting, OMNIKNIGHT_MARTYR),
-    effect!(dispellable_debuff, HAMMER_OF_PURITY_SLOW),
+    effect!(fleeting, OMNIKNIGHT_MARTYR).with_stat(stats::repel),
+    effect!(dispellable_debuff, HAMMER_OF_PURITY_SLOW).with_stat(stats::hammer_of_purity_slow),
     effect!(fleeting, HAMMER_OF_PURITY_HEAL),
-    effect!(debuff, DEGEN_AURA_EFFECT),
+    effect!(debuff, DEGEN_AURA_EFFECT).with_stat(stats::degen_aura_effect),
     effect!(buff, GUARDIAN_ANGEL_SELF),
-    effect!(buff, GUARDIAN_ANGEL),
+    effect!(buff, GUARDIAN_ANGEL).with_stat(stats::guardian_angel),
     effect!(buff, PURIFICATION_RECAST),
 ];
 
