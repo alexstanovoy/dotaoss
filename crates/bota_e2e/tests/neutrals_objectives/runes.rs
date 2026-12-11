@@ -1199,7 +1199,18 @@ fn an_illusion_rune_makes_two_illusions_that_deal_35_percent_and_take_300_percen
         .capture_hit()
         .amounts_on(dire)[0];
     s.hero(rad).stop();
-    assert!((25..=45).contains(&(ill_hit * 100 / hero_hit.max(1))));
+    // The two rolls are independent. Apply the 35% illusion multiplier
+    // before physical mitigation and round each attack packet up.
+    let v = s.view(rad);
+    let hit = |raw, percent| {
+        bota_core::Damage::whole(raw)
+            .percent(percent)
+            .mitigate(DamageKind::Physical, s.view(dire).armor, 0)
+            .ceil()
+    };
+    for (amount, pct) in [(hero_hit, 100), (ill_hit, 35)] {
+        assert!((hit(v.attack_damage_min, pct)..=hit(v.attack_damage_max, pct)).contains(&amount));
+    }
 
     s.hero(rad).level(1).learn(AbilityId::RAZE_NEAR, 1);
     s.unit(ill_h)

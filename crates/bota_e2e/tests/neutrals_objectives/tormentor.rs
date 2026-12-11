@@ -49,6 +49,13 @@ fn viewer_tormentor_id(s: &TestServer, viewer: SeatHandle) -> EntityId {
         .id
 }
 
+// The initial shield and its growth are continuous from the horn. The
+// whole barrier floors 4000 + 50 per minute of elapsed game time.
+fn full_shield(s: &TestServer) -> u32 {
+    let elapsed = s.full_view().as_view().game_tick() - rules::DOTA_PREGAME_TICKS;
+    4000 + elapsed * 50 / (60 * 30)
+}
+
 fn shield_left(s: &TestServer) -> u32 {
     full_tormentor(s)
         .and_then(|t| {
@@ -248,11 +255,7 @@ fn respawns_ten_minutes_after_death_directly_on_current_phase_chasm() {
         full_tormentor(s).is_some()
     });
     assert_eq!(torm_pos(&s), NW);
-    // 4000 base plus 50 per minute. The clock reports complete seconds,
-    // so include only the 30 possible subsecond phases.
-    let elapsed = s.clock_secs() as u32 * 30;
-    let shield = |frames| 4000 + frames * 50 / 1800;
-    assert!((shield(elapsed)..=shield(elapsed + 29)).contains(&shield_left(&s)));
+    assert_eq!(shield_left(&s), full_shield(&s));
 }
 
 #[test]
@@ -372,7 +375,9 @@ fn culling_blade_hits_shield_and_kills_only_on_overflow_without_cd_reset() {
         .cast_on(AbilityId::CULLING_BLADE, tid)
         .until_cast_within(1.s());
     assert_eq!(full_tormentor(&s).expect("survives").hp, 1);
-    assert!((470..=480).contains(&(s0 - shield_left(&s))));
+    // The shield grows during the cast. Culling Blade L3 is 475 pure.
+    assert!(s0 <= full_shield(&s));
+    assert_eq!(shield_left(&s), full_shield(&s) - 475);
     assert!(
         s.view(axe)
             .ability_cooldown_remaining(AbilityId::CULLING_BLADE)
@@ -446,7 +451,10 @@ fn fatal_bonds_shared_damage_lands_in_unyielding_shield_without_hp_removal() {
         .use_item_on("item_dagon_5", sven)
         .until_cast_within(1.s());
     assert_eq!(full_tormentor(&s).unwrap().hp, 1);
-    assert!((80..=92).contains(&(s0 - shield_left(&s))));
+    // The 800 magical Dagon packet shares 24%, then 55% resistance
+    // leaves 86 whole shield points.
+    assert!(s0 <= full_shield(&s));
+    assert_eq!(shield_left(&s), full_shield(&s) - 800 * 24 * 45 / 10000);
 }
 
 #[test]
