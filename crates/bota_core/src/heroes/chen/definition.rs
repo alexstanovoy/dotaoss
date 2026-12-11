@@ -27,16 +27,16 @@ pub const HERO_DEF: HeroDef = hero_def!(
 );
 
 const EFFECTS: &[EffectDef] = &[
-    effect!(dispellable_debuff, PENITENCE),
-    effect!(buff, PENITENCE_ATTACK_SPEED),
-    effect!(buff, DIVINE_FAVOR_AURA),
-    effect!(buff, DIVINE_FAVOR),
+    effect!(dispellable_debuff, PENITENCE).with_stat(stats::penitence),
+    effect!(buff, PENITENCE_ATTACK_SPEED).with_stat(stats::penitence_attack_speed),
+    effect!(buff, DIVINE_FAVOR_AURA).with_stat(stats::divine_favor_aura),
+    effect!(buff, DIVINE_FAVOR).with_stat(stats::divine_favor),
     EffectDef {
         dispellable: true,
         ..effect!(buff, HAND_OF_GOD)
     },
-    effect!(buff, HAND_OF_GOD_SCEPTER),
-    effect!(buff, HOLY_PERSUASION),
+    effect!(buff, HAND_OF_GOD_SCEPTER).with_stat(stats::hand_of_god_scepter),
+    effect!(buff, HOLY_PERSUASION).with_stat(stats::holy_persuasion),
     effect!(buff, HOLY_PERSUASION_TELEPORT),
     effect!(buff, ANOINT),
 ];

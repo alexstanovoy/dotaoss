@@ -1,8 +1,10 @@
 //! Centaur Warrunner (`npc_dota_hero_centaur`) abilities: Hoof Stomp, Double Edge,
 //! Retaliate, Work Horse & Hitch a Ride (Scepter), Stampede, and Horsepower (innate).
 
+use bota_core::heroes::centaur::stats::MELEE_PASSENGER;
 use bota_core::{
-    Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, point_ahead, rules,
+    Dispel as CoreDispel, Laying, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map,
+    point_ahead, rules,
 };
 use bota_proto::RelocationCause;
 use bota_proto::{
@@ -183,8 +185,11 @@ impl World {
             });
             // Each stack scales linearly off Strength without Double Edge's own buff stacks.
             let base_str_tenths = (total_str_tenths - existing_bonus_tenths).max(0);
-            let str_tenths = ((i64::from(base_str_tenths) * i64::from(shard_str_pct)) / 100)
-                .clamp(1, i64::from(i16::MAX)) as i16;
+            let each = {
+                let values = self.caster_values(caster);
+                let laying = Laying::new(level, &values).with_wearer_strength(base_str_tenths);
+                Self::effect_stat(Ef::DOUBLE_EDGE_BUFF, &laying).delta
+            };
             self.apply_ability_stat_mod(
                 caster,
                 Mk::Stacks {
@@ -192,10 +197,7 @@ impl World {
                     dispel: CoreDispel::No,
                     stacks: new_stacks,
                     max_stacks: shard_max_stacks,
-                    per_stack: StatDelta {
-                        str_tenths,
-                        ..StatDelta::ZERO
-                    },
+                    per_stack: each,
                 },
                 Some(caster),
                 Ab::DOUBLE_EDGE,
@@ -213,9 +215,7 @@ impl World {
         raw_dmg: i32,
         amp: i32,
     ) {
-        let shard_slow_pct = self
-            .lv_int(caster, &DOUBLE_EDGE_V.shard_movement_slow, level)
-            .clamp(0, 100) as i16;
+        let shard_slow = self.laid_stat(Ef::DOUBLE_EDGE_SLOW, caster, level).delta;
         let shard_slow_ticks =
             self.lv_ticks(caster, &DOUBLE_EDGE_V.shard_movement_slow_duration, level);
 
@@ -230,17 +230,10 @@ impl World {
             );
             if self.alive(enemy) {
                 // The Shard slows the enemy heroes struck, not every unit the damage reaches.
-                if shard_slow_pct > 0 && shard_slow_ticks > 0 && self.is_hero(enemy) {
+                if shard_slow.move_speed_pct < 0 && shard_slow_ticks > 0 && self.is_hero(enemy) {
                     self.apply_ability_stat_mod(
                         enemy,
-                        Mk::stat_mod(
-                            Ef::DOUBLE_EDGE_SLOW,
-                            StatDelta {
-                                move_speed_pct: -shard_slow_pct,
-                                ..StatDelta::ZERO
-                            },
-                            ModFlags::NONE,
-                        ),
+                        Mk::stat_mod(Ef::DOUBLE_EDGE_SLOW, shard_slow, ModFlags::NONE),
                         Some(caster),
                         Ab::DOUBLE_EDGE,
                         Some(shard_slow_ticks),
@@ -374,9 +367,10 @@ impl World {
             .get(caster)
             .map_or(0, |s| s.attributes.strength.to_int().max(0));
         let dmg = base_dmg + (i64::from(caster_str) * i64::from(str_mult.0) / 1000) as i32;
-        let slow_pct = self
-            .lv_int(caster, &STAMPEDE_V.slow_movement_speed, level)
-            .clamp(0, 100) as i16;
+        let slow_pct = -self
+            .laid_stat(Ef::CENTAUR_STAMPEDE_SLOW, caster, level)
+            .delta
+            .move_speed_pct;
         let slow_ticks = self
             .lv_ticks(caster, &STAMPEDE_V.slow_duration, level)
             .max(1);
@@ -459,14 +453,16 @@ impl World {
         };
         let duration = self.lv_ticks(caster, &CENTAUR_MOUNT_V.duration, 0).max(1);
         let break_dist = rules::units(self.lv_int(caster, &CENTAUR_MOUNT_V.break_distance, 0));
-        let melee_range = self
-            .lv_int(caster, &CENTAUR_MOUNT_V.melee_attack_range, 0)
-            .clamp(0, i32::from(i16::MAX)) as i16;
         let is_melee = self
             .stats
             .get(ally)
             .is_some_and(|s| s.projectile_speed.is_none());
-        let range_bonus = if is_melee { melee_range } else { 0 };
+        let ride = {
+            let values = self.caster_values(caster);
+            let laying =
+                Laying::new(0, &values).with_form(if is_melee { MELEE_PASSENGER } else { 0 });
+            Self::effect_stat(Ef::CENTAUR_CART, &laying).delta
+        };
 
         // Release any previous passenger of this driver or cart holding this ally.
         self.release_cart_for(caster);
@@ -475,14 +471,7 @@ impl World {
 
         self.apply_ability_mod(
             ally,
-            Mk::stat_mod(
-                Ef::CENTAUR_CART,
-                StatDelta {
-                    attack_range: range_bonus,
-                    ..StatDelta::ZERO
-                },
-                ModFlags::INVULNERABLE,
-            ),
+            Mk::stat_mod(Ef::CENTAUR_CART, ride, ModFlags::INVULNERABLE),
             Some(caster),
             Ab::CENTAUR_MOUNT,
             Some(duration),

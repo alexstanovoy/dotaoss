@@ -42,12 +42,12 @@ const ABILITIES: &[AbilityDef] = &[
 
 const EFFECTS: &[EffectDef] = &[
     effect!(buff, HOOF_STOMP_WINDUP),
-    effect!(buff, DOUBLE_EDGE_BUFF),
-    effect!(dispellable_debuff, DOUBLE_EDGE_SLOW),
+    effect!(buff, DOUBLE_EDGE_BUFF).with_stat(stats::double_edge_buff),
+    effect!(dispellable_debuff, DOUBLE_EDGE_SLOW).with_stat(stats::double_edge_slow),
     effect!(buff, CENTAUR_STAMPEDE),
-    effect!(dispellable_debuff, CENTAUR_STAMPEDE_SLOW),
+    effect!(dispellable_debuff, CENTAUR_STAMPEDE_SLOW).with_stat(stats::stampede_slow),
     effect!(buff, CENTAUR_WORK_HORSE),
-    effect!(buff, CENTAUR_CART),
+    effect!(buff, CENTAUR_CART).with_stat(stats::cart),
 ];
 
 hero_entry!(

@@ -2,9 +2,7 @@
 //! Cursed Crown, Bedlam, Pixie Dust (innate), and Terrorize.
 
 use bota_core::heroes::dark_willow::data::DARK_WILLOW_PIXIE_DUST_V;
-use bota_core::{
-    Control, ModFlags, ModifierKind, StatDelta, clamp_to_map, move_towards, point_ahead, rules,
-};
+use bota_core::{Control, ModFlags, ModifierKind, clamp_to_map, move_towards, point_ahead, rules};
 use bota_proto::{AbilityId, Angle, DamageKind, EffectId, Fixed, Target, Team, Vec2};
 
 use crate::engine::{Specimen, StateHash};
@@ -288,7 +286,6 @@ impl World {
             .lv_ticks(caster, &DARK_WILLOW_SHADOW_REALM_V.duration, idx)
             .max(1);
         let max_damage = self.lv_int(caster, &DARK_WILLOW_SHADOW_REALM_V.damage, idx);
-        let range_bonus = self.lv_int(caster, &DARK_WILLOW_SHADOW_REALM_V.attack_range_bonus, idx);
         let max_dmg_ticks = self
             .lv_ticks(caster, &DARK_WILLOW_SHADOW_REALM_V.max_damage_duration, idx)
             .clamp(1, u32::from(u16::MAX)) as u16;
@@ -299,10 +296,8 @@ impl World {
             caster,
             ModifierKind::stat_mod(
                 EffectId::SHADOW_REALM_BUFF,
-                StatDelta {
-                    attack_range: range_bonus as i16,
-                    ..StatDelta::ZERO
-                },
+                self.laid_stat(EffectId::SHADOW_REALM_BUFF, caster, idx)
+                    .delta,
                 ModFlags::PHASED.and(ModFlags::UNTARGETABLE),
             ),
             Some(caster),

@@ -277,13 +277,9 @@ impl World {
             );
             self.set_target(ill, on);
         }
-        let armor_red = self.lv_int(caster, &RIFT_V.armor_reduction, lvl);
+        let delta = self.laid_stat(Ef::REALITY_RIFT_DEBUFF, caster, lvl).delta;
         let dur = self.lv_ticks(caster, &RIFT_V.duration, lvl);
-        if armor_red > 0 && dur > 0 {
-            let delta = StatDelta {
-                armor_tenths: -(armor_red * 10).clamp(0, i32::from(i16::MAX)) as i16,
-                ..StatDelta::ZERO
-            };
+        if delta.armor_tenths < 0 && dur > 0 {
             let debuff = Mk::stat_mod(Ef::REALITY_RIFT_DEBUFF, delta, ModFlags::NONE);
             self.put_stat_modifier(
                 on,

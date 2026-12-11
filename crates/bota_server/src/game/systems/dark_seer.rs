@@ -215,10 +215,10 @@ impl World {
         }
         let trail_r = self.lv_int(caster, &SURGE_V.trail_radius, level);
         let trail_dur = self.lv_ticks(caster, &SURGE_V.trail_duration, level);
-        let trail_slow = self
-            .lv_int(caster, &SURGE_V.trail_move_slow, level)
-            .abs()
-            .clamp(0, 100) as i16;
+        let trail_slow = -self
+            .laid_stat(Ef::DARK_SEER_SURGE_TRAIL, caster, level)
+            .delta
+            .move_speed_pct;
         let trail_dps = self.lv_int(caster, &SURGE_V.trail_damage, level);
         let trail_interval = self
             .lv_ticks(caster, &SURGE_V.trail_damage_interval, level)
@@ -417,9 +417,10 @@ impl World {
             .max(1);
         let out_pct = 100 + self.lv_int(caster, &WALL_OF_REPLICA_V.replica_damage_outgoing, level);
         let in_pct = 100 + self.lv_int(caster, &WALL_OF_REPLICA_V.replica_damage_incoming, level);
-        let slow_pct = self
-            .lv_int(caster, &WALL_OF_REPLICA_V.movement_slow, level)
-            .clamp(0, 100) as i16;
+        let slow_pct = -self
+            .laid_stat(Ef::DARK_SEER_WALL_SLOW, caster, level)
+            .delta
+            .move_speed_pct;
         let slow_ticks = self
             .lv_ticks(caster, &WALL_OF_REPLICA_V.slow_duration, level)
             .max(1);

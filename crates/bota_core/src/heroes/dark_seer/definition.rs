@@ -46,12 +46,12 @@ const EFFECTS: &[EffectDef] = &[
         ..effect!(dispellable_debuff, DARK_SEER_ION_SHELL)
     },
     effect!(fleeting, DARK_SEER_SURGE),
-    effect!(dispellable_debuff, DARK_SEER_SURGE_TRAIL),
+    effect!(dispellable_debuff, DARK_SEER_SURGE_TRAIL).with_stat(stats::surge_trail),
     EffectDef {
         strong_dispellable: true,
         ..effect!(debuff, DARK_SEER_NORMAL_PUNCH_STUN)
     },
-    effect!(dispellable_debuff, DARK_SEER_WALL_SLOW),
+    effect!(dispellable_debuff, DARK_SEER_WALL_SLOW).with_stat(stats::wall_slow),
 ];
 
 hero_entry!(

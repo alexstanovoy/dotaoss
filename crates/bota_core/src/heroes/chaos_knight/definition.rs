@@ -31,7 +31,7 @@ pub const ARMAGEDDON_END: AbilityDef = ability_from_data(AbilityId::ARMAGEDDON_E
 pub const HERO_DEF: HeroDef = hero_def!(data, imported, ARMAGEDDON, None,);
 
 const EFFECTS: &[EffectDef] = &[
-    effect!(dispellable_debuff, REALITY_RIFT_DEBUFF),
+    effect!(dispellable_debuff, REALITY_RIFT_DEBUFF).with_stat(stats::reality_rift_debuff),
     effect!(buff, PHANTASM_INVULN),
     effect!(buff, ARMAGEDDON_WINDUP),
     effect!(buff, ARMAGEDDON_CHARGE),

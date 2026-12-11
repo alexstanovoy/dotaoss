@@ -5,7 +5,10 @@ use bota_core::heroes::chen::data::{
     CHEN_DIVINE_FAVOR_V, CHEN_HAND_OF_GOD_V, CHEN_HOLY_PERSUASION, CHEN_HOLY_PERSUASION_V,
     CHEN_PENITENCE_V, CHEN_ZEALOT_V,
 };
-use bota_core::{ModFlags, ModifierKind, StatDelta, UnitDef, clamp_to_map, rules, ticks_of_ms};
+use bota_core::heroes::chen::stats::ANOINTED;
+use bota_core::{
+    Laying, ModFlags, ModifierKind, StatDelta, UnitDef, clamp_to_map, rules, ticks_of_ms,
+};
 use bota_proto::game_limits::MAX_ABILITY_SLOTS;
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Team, Vec2};
 
@@ -44,11 +47,7 @@ impl World {
         };
         let debuff = ModifierKind::stat_mod(
             EffectId::PENITENCE,
-            StatDelta {
-                move_speed_pct: self.lv_int(caster, &CHEN_PENITENCE_V.bonus_movement_speed, level)
-                    as i16,
-                ..StatDelta::ZERO
-            },
+            self.laid_stat(EffectId::PENITENCE, caster, level).delta,
             ModFlags::NONE,
         );
         self.spawn_spell_projectile(
@@ -87,7 +86,9 @@ impl World {
                 continue;
             };
             let level = level_of(self, caster, AbilityId::PENITENCE);
-            let bonus = self.lv_int(caster, &CHEN_PENITENCE_V.bonus_attack_speed, level) as i16;
+            let bonus = self
+                .laid_stat(EffectId::PENITENCE_ATTACK_SPEED, caster, level)
+                .delta;
             let attackers: Vec<Entity> = self
                 .entities
                 .iter()
@@ -103,10 +104,7 @@ impl World {
                     caster,
                     AbilityId::PENITENCE,
                     EffectId::PENITENCE_ATTACK_SPEED,
-                    StatDelta {
-                        attack_speed: bonus,
-                        ..StatDelta::ZERO
-                    },
+                    bonus,
                 );
             }
         }
@@ -335,19 +333,9 @@ impl World {
     /// The Zealot bonuses a convert carries while Chen holds it: speed, and a base and spell
     /// damage amplification; his Anointed Zealot adds flat base damage.
     fn zealot_delta(&self, caster: Entity, anointed: bool) -> StatDelta {
-        let amp = self.lv_int(caster, &CHEN_ZEALOT_V.damage_bonus, 0) as i16;
-        let flat = if anointed {
-            self.lv_int(caster, &CHEN_ZEALOT_V.damage, 0) as i16
-        } else {
-            0
-        };
-        StatDelta {
-            move_speed: self.lv_int(caster, &CHEN_ZEALOT_V.movement_speed_bonus, 0) as i16,
-            damage_pct: amp,
-            spell_amp_pct: amp,
-            damage: flat,
-            ..StatDelta::ZERO
-        }
+        let values = self.caster_values(caster);
+        let laying = Laying::new(0, &values).with_form(if anointed { ANOINTED } else { 0 });
+        Self::effect_stat(EffectId::HOLY_PERSUASION, &laying).delta
     }
 
     /// Whether `unit` is its persuader's living Anointed Zealot.
@@ -643,14 +631,9 @@ impl World {
         else {
             return false;
         };
-        let armor = self.lv_int(caster, &CHEN_DIVINE_FAVOR_V.bonus_armor, level);
         let kind = ModifierKind::stat_mod(
             EffectId::DIVINE_FAVOR,
-            StatDelta {
-                armor_tenths: armor.saturating_mul(10).clamp(0, i32::from(i16::MAX)) as i16,
-                heal_amp_pct: self.lv_int(caster, &CHEN_DIVINE_FAVOR_V.heal_amp, level) as i16,
-                ..StatDelta::ZERO
-            },
+            self.laid_stat(EffectId::DIVINE_FAVOR, caster, level).delta,
             ModFlags::NONE,
         );
         let duration = self.lv_ticks(caster, &CHEN_DIVINE_FAVOR_V.duration, level);
@@ -687,11 +670,9 @@ impl World {
             .collect();
         for (carrier, level, from) in carriers {
             let radius = self.lv_int(carrier, &CHEN_DIVINE_FAVOR_V.aura_radius, level);
-            let regen = self.lv(carrier, &CHEN_DIVINE_FAVOR_V.heal_rate, level).0 / 100;
-            let delta = StatDelta {
-                hp_regen_tenths: regen.clamp(0, i32::from(i16::MAX)) as i16,
-                ..StatDelta::ZERO
-            };
+            let delta = self
+                .laid_stat(EffectId::DIVINE_FAVOR_AURA, carrier, level)
+                .delta;
             for ally in self.allies_in_radius(carrier, from, radius, true) {
                 self.hold_chen_buff(
                     ally,
@@ -804,11 +785,9 @@ impl World {
         };
         let level = level_of(self, caster, AbilityId::HAND_OF_GOD);
         let radius = self.lv_int(caster, &CHEN_HAND_OF_GOD_V.debuff_immune_radius, level);
-        let delta = StatDelta {
-            magic_resist_pct: self.lv_int(caster, &CHEN_HAND_OF_GOD_V.debuff_immune_resist, level)
-                as i16,
-            ..StatDelta::ZERO
-        };
+        let delta = self
+            .laid_stat(EffectId::HAND_OF_GOD_SCEPTER, caster, level)
+            .delta;
         let pulse = (self.tick - channel.started_at).is_multiple_of(rules::TICKS_PER_SECOND);
         let boost = self.lv_int(caster, &CHEN_HAND_OF_GOD_V.nearby_hot_boost, level);
         let extra = self

@@ -53,6 +53,9 @@ pub struct Laying<'a> {
     /// The wearer's mana as it is laid, and its most: for a change that grows as the wearer's
     /// mana runs low.
     pub wearer_mana: (Fixed, Fixed),
+    /// The wearer's strength in tenths as the effect is laid, without what the effect itself
+    /// gives: for a change that is a share of it.
+    pub wearer_strength_tenths: i32,
     /// How many ticks the effect has been worn, and how many it lasts in all: for a change that
     /// grows or fades over the effect's lifetime.
     pub age: (u32, u32),
@@ -71,6 +74,7 @@ impl<'a> Laying<'a> {
             stacks: 1,
             on_caster: false,
             wearer_mana: (Fixed::ZERO, Fixed::ZERO),
+            wearer_strength_tenths: 0,
             age: (0, 0),
             form: 0,
             values,
@@ -99,6 +103,15 @@ impl<'a> Laying<'a> {
     pub fn with_wearer_mana(self, mana: Fixed, most: Fixed) -> Self {
         Self {
             wearer_mana: (mana, most),
+            ..self
+        }
+    }
+
+    /// The same laying on a wearer holding `tenths` tenths of strength besides the effect's own.
+    #[must_use]
+    pub fn with_wearer_strength(self, tenths: i32) -> Self {
+        Self {
+            wearer_strength_tenths: tenths,
             ..self
         }
     }
