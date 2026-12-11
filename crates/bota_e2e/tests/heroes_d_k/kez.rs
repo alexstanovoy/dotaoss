@@ -999,10 +999,11 @@ fn kez_shodo_sai_shard_adds_bonus_stun_to_mark_trigger_not_parry() {
     let parry_start = s.game_time();
     s.hero(axe).hold();
     s.wait_status_end(axe, StatusFlags::STUNNED);
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.game_time() - parry_start,
         0.4.s(),
-        100.ms(),
+        0.ms(),
         "Shard must not extend Parry counter-stun past 0.4s",
     );
 
@@ -1012,10 +1013,11 @@ fn kez_shodo_sai_shard_adds_bonus_stun_to_mark_trigger_not_parry() {
     let mark_start = s.game_time();
     s.hero(kez).hold();
     s.wait_status_end(axe, StatusFlags::STUNNED);
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.game_time() - mark_start,
         1.s(),
-        100.ms(),
+        0.ms(),
         "Shard Shodo Sai mark trigger stun must be 1.0s (0.8s + 0.2s)",
     );
 }

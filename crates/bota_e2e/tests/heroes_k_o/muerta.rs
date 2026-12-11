@@ -226,12 +226,13 @@ fn dead_shot_lotus_reflection_preserves_l4_ricochet_fear_duration() {
     s.activate_lotus(foe);
     s.hero(muerta).cast_on(Ab::DEAD_SHOT, foe).until_hit();
     s.wait_effect(ally_behind, Ef::DEAD_SHOT_FEAR);
+    // Measured on the 30 Hz tick grid: within one 33.3 ms tick.
     assert_duration_approx(
         s.view(ally_behind)
             .effect_duration(Ef::DEAD_SHOT_FEAR)
             .expect("fear duration"),
         1250.ms(),
-        80.ms(),
+        34.ms(),
         "Reflected L4 Dead Shot preserves 1.25s fear duration",
     );
 }

@@ -147,7 +147,8 @@ fn walrus_kick_scepter_pierces_bkb_knocks_back_and_halves_cd_on_creeps() {
     s.hero(hero).refresh();
     let creep = s.spawn_demo_melee_creep(foe, Team::Dire, arena_east(120));
     s.hero(hero).cast_on(Ab::WALRUS_KICK, creep).until_cast();
-    assert_cd(&s, hero, Ab::WALRUS_KICK, 5.7, 6.1);
+    // The ability's cooldown from its data, read on the tick it starts.
+    assert_cd(&s, hero, Ab::WALRUS_KICK, 6.0, 6.0);
 }
 
 #[test]

@@ -219,10 +219,11 @@ fn healing_ward_regen_linger_hits_to_kill_shard_and_cd_talent() {
         .refresh()
         .cast_on(Ab::HEALING_WARD, arena_east(100))
         .until_cast();
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(jugg).ability_cooldown_remaining(Ab::HEALING_WARD),
         48.s(),
-        300.ms(),
+        0.ms(),
         "L10R -12s Healing Ward CD = 48s",
     );
     assert_eq!(kill_ward_hits(&mut s), 2);

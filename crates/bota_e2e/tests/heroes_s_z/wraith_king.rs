@@ -313,7 +313,8 @@ fn reincarnation_passive_self_cast_slow_skeletons_aegis_priority_scepter_and_l25
     s.wait_for_respawn(wk, 3.5.s());
     assert_eq!(s.view(wk).hp, s.view(wk).max_hp);
     assert!(s.view(wk).has_item(Item::AEGIS));
-    assert_cd(&s, wk, Ab::REINCARNATION, 105.0, 110.1);
+    // The ability's cooldown from its data, read on the tick it starts.
+    assert_cd(&s, wk, Ab::REINCARNATION, 107.0, 107.0);
 
     // Active self-cast Reincarnation rejects ally target and charges enemy Magic Stick.
     s.hero(wk).refresh_hero(true, true);

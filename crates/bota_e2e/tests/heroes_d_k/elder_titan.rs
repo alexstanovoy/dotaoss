@@ -237,10 +237,11 @@ fn elder_titan_earth_splitter_delay_pull_slow_bkb_pierce_and_teardown() {
         .cast_on(Ab::EARTH_SPLITTER, arena_east(800))
         .until_cast();
     // L25R -60s CD: 90s -> 30s.
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(et).ability_cooldown_remaining(Ab::EARTH_SPLITTER),
         30.s(),
-        150.ms(),
+        0.ms(),
         "L25R Earth Splitter CD must be 30s",
     );
 

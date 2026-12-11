@@ -196,10 +196,11 @@ fn three_clones_mirror_the_b17_items_and_share_dagons_cooldown() {
     let cd = s.view(meepo).item_cooldown(ItemId::DAGON);
     assert!(cd > 10.s());
     for &c in &clones {
+        // On the 30 Hz tick grid the duration is exact.
         assert_duration_approx(
             s.unit_view(c).item_cooldown(ItemId::DAGON),
             cd,
-            100.ms(),
+            0.ms(),
             "clone Dagon CD",
         );
     }
@@ -338,11 +339,12 @@ fn the_shard_pick_up_spends_its_mana_and_cooldown_and_the_throw_keeps_to_its_ran
         .cast_on(Ab::DIVIDED_WE_STAND, carried)
         .until_cast();
     assert!((38..=40).contains(&(mp0 - s.view(meepo).mana)));
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(meepo)
             .ability_cooldown_remaining(Ab::DIVIDED_WE_STAND),
         20.s(),
-        200.ms(),
+        0.ms(),
         "rank 2 Shard DWS CD",
     );
     s.expect_effect(carried, Ef::FLING_CARRIED);
@@ -434,10 +436,11 @@ fn the_poof_talent_shortens_its_cast_point_by_three_quarters_of_a_second() {
         s.hero(meepo).cast_on(Ab::POOF, meepo).until_cast();
         s.game_time() - t0
     };
+    // Measured on the 30 Hz tick grid: within one 33.3 ms tick.
     assert_duration_approx(
         measure(false) - measure(true),
         750.ms(),
-        120.ms(),
+        34.ms(),
         "Poof cast-point talent",
     );
 }
@@ -1156,10 +1159,11 @@ fn meepo_shard_fling_travels_at_1000_speed_instead_of_instant_teleport() {
     s.wait_until(1.4.s(), "flung clone reaches target", |s| {
         s.unit_view(clone).pos.within(axe_pos, Fixed::from_int(32))
     });
+    // Measured on the 30 Hz tick grid: within one 33.3 ms tick.
     assert_duration_approx(
         s.game_time() - cast_time,
         0.6.s(),
-        80.ms(),
+        34.ms(),
         "600u Fling at 1000 u/s",
     );
 }

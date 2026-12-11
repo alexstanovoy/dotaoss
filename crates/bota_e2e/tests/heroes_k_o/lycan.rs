@@ -45,10 +45,11 @@ fn lycan_pack_hunter_order_exact_damage_heal_duration_and_basic_dispel() {
         );
         assert!(log.heals().on(lycan).by(Ab::PACK_HUNTER).total() >= 1);
         assert_eq!(s.view(foe).effect_count(Ef::PACK_HUNTER_MARKED), 1);
+        // On the 30 Hz tick grid the duration is exact.
         assert_duration_approx(
             s.view(foe).effect_duration(Ef::PACK_HUNTER_MARKED).unwrap(),
             6.s(),
-            100.ms(),
+            0.ms(),
             "Pack Hunter mark duration 6.0s",
         );
     }
@@ -137,10 +138,11 @@ fn lycan_summon_wolves_replacement_hightail_invisibility_and_talents() {
         (ht.evasion, ht.move_speed, ht.attack_speed),
         (Fixed::ONE, Fixed::from_int(550), w2_as + 20)
     );
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         ht.effect_duration(Ef::LYCAN_WOLF_HIGHTAIL).unwrap(),
         6.s(),
-        100.ms(),
+        0.ms(),
         "Hightail",
     );
     s.wait_effect_end(wolf, Ef::LYCAN_WOLF_HIGHTAIL);
@@ -211,10 +213,11 @@ fn lycan_feral_impulse_aura_on_lycan_and_wolves_and_break() {
         s.view(lycan).attack_damage - dmg_before,
         dmg_before * 10 / 100
     );
+    // Fixed-point rounding: within two steps of 1/65536.
     assert_fixed_near(
         s.view(lycan).hp_regen - regen_before,
         Fixed::from_int(2),
-        Fixed::from_ratio(1, 20),
+        Fixed { raw: 2 },
         "Feral Impulse L1 adds +2 HP/s",
     );
 
@@ -290,10 +293,11 @@ fn lycan_shapeshift_speed_unslowable_hp_night_vision_crit_and_talents() {
         .refresh_hero(true, true)
         .cast(Ab::SHAPESHIFT)
         .until_cast();
+    // Measured on the 30 Hz tick grid: within one 33.3 ms tick.
     assert_duration_approx(
         cd_before.saturating_sub(s.view(lycan).ability_cooldown_remaining(Ab::SHAPESHIFT)),
         15.s(),
-        300.ms(),
+        34.ms(),
         "L15L -15s CD",
     );
 }
@@ -495,10 +499,11 @@ fn lycan_wolf_bite_uses_rank_three_shapeshift_cooldown() {
     .build();
     assert_eq!(s.view(lycan).ability(Ab::SHAPESHIFT).level, Some(3));
     s.hero(lycan).cast_on(Ab::WOLF_BITE, sven).until_cast();
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(lycan).ability_cooldown_remaining(Ab::WOLF_BITE),
         85.s(),
-        100.ms(),
+        0.ms(),
         "rank-3 Wolf Bite CD matches 85s Shapeshift",
     );
 }

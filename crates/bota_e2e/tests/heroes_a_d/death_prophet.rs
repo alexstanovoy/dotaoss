@@ -271,7 +271,8 @@ fn charges_tick_while_dead_and_refresh_restores_them() {
     let rec1 = s
         .view(d)
         .ability_charge_restore_remaining(Ab::SPIRIT_SIPHON);
-    assert_duration_approx(rec0.saturating_sub(rec1), 3.1.s(), 0.3.s(), "ticks dead");
+    // Measured on the 30 Hz tick grid: within one 33.3 ms tick.
+    assert_duration_approx(rec0.saturating_sub(rec1), 3.1.s(), 34.ms(), "ticks dead");
 
     s.hero(d).refresh_hero(true, true);
     assert_eq!(s.view(d).ability(Ab::SPIRIT_SIPHON).charges, 1);

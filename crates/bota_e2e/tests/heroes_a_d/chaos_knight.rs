@@ -125,7 +125,8 @@ fn chaos_knight_chaos_bolt_inverse_scaling_bkb_linkens_shard_and_talents() {
         .cast_on(Ab::CHAOS_BOLT, foe)
         .until_cast();
     let cd1 = s.view(ck).ability_cooldown_remaining(Ab::CHAOS_BOLT);
-    assert_duration_approx(cd0.saturating_sub(cd1), 3.s(), 0.25.s(), "L15 -3s CD");
+    // On the 30 Hz tick grid the duration is exact.
+    assert_duration_approx(cd0.saturating_sub(cd1), 3.s(), 0.ms(), "L15 -3s CD");
 }
 
 #[test]

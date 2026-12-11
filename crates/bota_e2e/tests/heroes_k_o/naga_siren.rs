@@ -290,11 +290,12 @@ fn naga_siren_song_of_the_siren_sleep_heal_shard_cancel_and_reset() {
         .until_cast()
         .cast(Ab::SONG_OF_THE_SIREN_CANCEL)
         .until_cast();
+    // Measured on the 30 Hz tick grid: within one 33.3 ms tick.
     assert_duration_approx(
         s.view(naga)
             .ability_cooldown_remaining(Ab::SONG_OF_THE_SIREN),
         135.s(),
-        1.5.s(),
+        34.ms(),
         "L20R reduces L1 Song CD from 160s to 135s",
     );
 

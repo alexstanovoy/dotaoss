@@ -198,7 +198,8 @@ fn viper_strike_pierces_bkb_breaks_undispellable_decays_slow_and_l25_talent() {
     let dmg = s
         .measure(v, |s| {
             s.hero(v).cast_on(Ab::VIPER_STRIKE, foe).until_cast();
-            assert_cd(s, v, Ab::VIPER_STRIKE, 14.5, 15.1);
+            // The ability's cooldown from its data, read on the tick it starts.
+            assert_cd(s, v, Ab::VIPER_STRIKE, 15.0, 15.0);
             s.wait_effect(foe, Ef::VIPER_STRIKE_SLOW);
             assert!(s.view(foe).is_broken());
             let ms_early = s.view(foe).move_speed;

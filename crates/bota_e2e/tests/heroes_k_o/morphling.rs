@@ -313,10 +313,11 @@ fn the_morph_duration_talent_lengthens_the_form() {
         .talent("special_bonus_unique_morphling_8")
         .cast_on(Ab::MORPH, sven)
         .until_cast();
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(morph).effect_duration(Ef::MORPH).expect("Morph"),
         36.s(),
-        100.ms(),
+        0.ms(),
         "Morph duration talent adds +12s",
     );
 }
@@ -672,10 +673,11 @@ fn morph_copies_base_range_and_applies_take_aim_once() {
     morph_into(&mut s, morph, sniper);
     s.expect_effect(morph, Ef::MORPH);
     assert_eq!(s.view(morph).ability_level(Ab::TAKE_AIM), Some(1));
+    // Fixed-point rounding: within two steps of 1/65536.
     assert_fixed_near(
         s.view(morph).attack_range,
         without_lance + Fixed::from_ratio(261, 10),
-        Fixed::from_ratio(1, 500),
+        Fixed { raw: 2 },
         "Morph copies Sniper base range + Take Aim once + Ebb and Flow",
     );
 }

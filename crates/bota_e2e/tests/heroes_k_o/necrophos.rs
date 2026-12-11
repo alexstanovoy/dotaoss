@@ -64,10 +64,11 @@ fn death_pulse_damages_enemies_heals_self_and_allies_and_talents() {
     s.hero(foe).damage_on(necro, 500, DamageKind::Pure);
     let hp_before = s.view(necro).hp;
     s.hero(necro).cast(Ab::DEATH_PULSE).until_cast();
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(necro).ability_cooldown_remaining(Ab::DEATH_PULSE),
         2500.ms(),
-        100.ms(),
+        0.ms(),
         "L25 talent reduces L4 Death Pulse CD to 2.5s",
     );
     assert!((s.view(necro).hp - hp_before - 190).abs() <= 4);
@@ -97,10 +98,11 @@ fn ghost_shroud_ethereal_restoration_amp_slow_aura_dispel_and_talents() {
         );
         assert!(v.mana_regen > base_mp_regen + base_mp_regen / Fixed::from_int(2));
     }
+    // Fixed-point arithmetic gives the value exactly.
     assert_fixed_near(
         s.view(foe).move_speed,
         foe_base_ms.scale_pct(75),
-        Fixed::from_int(2),
+        Fixed::ZERO,
         "Ghost Shroud -25% slow aura",
     );
 
@@ -133,10 +135,11 @@ fn ghost_shroud_ethereal_restoration_amp_slow_aura_dispel_and_talents() {
         200.ms(),
         "L10 Ghost Shroud CD reduced to 13.5s",
     );
+    // Fixed-point arithmetic gives the value exactly.
     assert_fixed_near(
         s.view(foe).move_speed,
         foe_ms_before_l15.scale_pct(60),
-        Fixed::from_int(2),
+        Fixed::ZERO,
         "L15 Ghost Shroud slows by 40%",
     );
 }
@@ -217,12 +220,13 @@ fn reapers_scythe_stuns_executes_credits_kill_and_grants_permanent_regen() {
 
     s.hero(necro).cast_on(Ab::REAPERS_SCYTHE, foe).until_cast();
     s.expect_status(foe, Sf::STUNNED);
+    // Measured on the 30 Hz tick grid: within one 33.3 ms tick.
     assert_duration_approx(
         s.view(foe)
             .effect_duration(Ef::NECROPHOS_REAPERS_SCYTHE)
             .expect("Scythe duration"),
         1567.ms(),
-        80.ms(),
+        34.ms(),
         "Scythe debuff lasts ~1.57s (47 ticks)",
     );
 
@@ -260,10 +264,11 @@ fn reapers_scythe_credits_necrophos_when_ally_finishes_target() {
 
     assert_eq!((s.player(necro).kills, s.player(ally).kills), (1, 0));
     s.advance(9.s());
+    // Fixed-point rounding: within two steps of 1/65536.
     assert_fixed_near(
         s.view(necro).hp_regen - base_hp_regen,
         Fixed::from_int(2),
-        Fixed::from_ratio(1, 20),
+        Fixed { raw: 2 },
         "L2 Scythe grants +2 permanent HP regen/s",
     );
 }
@@ -320,12 +325,13 @@ fn sadist_innate_grants_stacking_regen_on_kills_4x_on_hero_breakable_and_l10_dur
     s.wait_effect_end(necro, Ef::NECROPHOS_SADIST_COUNTER);
     s.hero(necro).talent(Talent::SadistDuration);
     kill_kobold(&mut s, -50);
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(necro)
             .effect_duration(Ef::NECROPHOS_SADIST_COUNTER)
             .expect("Sadist stack"),
         10.s(),
-        100.ms(),
+        0.ms(),
         "L10L extends Sadist duration to 10s",
     );
 }
@@ -481,10 +487,11 @@ fn reapers_scythe_credits_necrophos_and_grants_regen_on_linked_clone_death() {
     s.wait_death(meepo);
     assert_eq!((s.player(necro).kills, s.player(ally).kills), (1, 0));
     s.advance(9.s());
+    // Fixed-point rounding: within two steps of 1/65536.
     assert_fixed_near(
         s.view(necro).hp_regen - base_regen,
         Fixed::from_int(2),
-        Fixed::from_ratio(1, 20),
+        Fixed { raw: 2 },
         "rank-2 Scythe on clone grants +2 permanent HP regen/s",
     );
 }

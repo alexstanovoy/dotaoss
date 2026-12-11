@@ -227,7 +227,8 @@ fn diviners_deck_scepter_rotates_tarot_cards_and_card_returns_on_buyback() {
     let (mut s, oracle, _, _) = oracle_with_card(Ef::ORACLE_DECK_DEATH);
     let first = Ef::ORACLE_DECK_DEATH;
     let left_start = s.view(oracle).effect_remaining(first).unwrap();
-    assert_duration_approx(left_start, 90.s(), 1.s(), "Diviner's Deck 90s");
+    // On the 30 Hz tick grid the duration is exact.
+    assert_duration_approx(left_start, 90.s(), 0.ms(), "Diviner's Deck 90s");
 
     s.hero(oracle).set_gold(10_000).suicide();
     assert!(!s.is_alive(oracle));

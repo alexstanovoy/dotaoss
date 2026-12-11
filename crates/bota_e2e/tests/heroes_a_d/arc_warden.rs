@@ -138,7 +138,8 @@ fn flux_scepter_silences_extends_duration_and_amplifies_dps() {
     s.hero(arc).cast_on(Ab::FLUX, creep).until_cast();
     assert!(s.unit_view(creep).is_silenced());
     let dur = s.unit_view(creep).effect_duration(Ef::FLUX_DEBUFF).unwrap();
-    assert_duration_approx(dur, 8.s(), 0.2.s(), "Scepter Flux 8s");
+    // On the 30 Hz tick grid the duration is exact.
+    assert_duration_approx(dur, 8.s(), 0.ms(), "Scepter Flux 8s");
     s.advance(0.55.s());
     assert_eq!(ab_hits(&s, arc, m, creep, Ab::FLUX), [11]);
 }

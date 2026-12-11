@@ -155,10 +155,11 @@ fn force_of_nature_summons_treants_talents_and_reset_hero() {
         .at(forest - Vec2::from_ints(200, 0))
         .cast_on(Ab::FORCE_OF_NATURE, forest)
         .until_cast();
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(np).ability_cooldown_remaining(Ab::FORCE_OF_NATURE),
         20.s(),
-        500.ms(),
+        0.ms(),
         "L10R sets L4 Nature's Call CD to 20s",
     );
 

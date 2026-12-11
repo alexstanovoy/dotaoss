@@ -532,7 +532,8 @@ fn techies_shard_mad_does_no_damage_until_the_detonation_fuse_runs_out() {
         .by(Ab::MUTUALLY_ASSURED_DESTRUCTION)
         .assert_none();
     s.wait_for_damage_on(tech, axe, 150.ms());
-    assert_duration_approx(s.game_time() - t0, 1.5.s(), 40.ms(), "1.5s M.A.D. fuse");
+    // On the 30 Hz tick grid the duration is exact.
+    assert_duration_approx(s.game_time() - t0, 1.5.s(), 0.ms(), "1.5s M.A.D. fuse");
     assert_eq!(
         s.events_for(tech)
             .since(mark)

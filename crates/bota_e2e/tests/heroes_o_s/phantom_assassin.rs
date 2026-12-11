@@ -37,17 +37,19 @@ fn phantom_assassin_base_stats_immaterial_evasion_break_and_talent() {
 
     // Immaterial L4: 50% evasion; L15 talent (+15%) -> 65%; Break -> 0%.
     s.hero(pa).level(15).learn(Ab::IMMATERIAL, 4);
+    // Fixed-point arithmetic gives the value exactly.
     assert_fixed_near(
         s.view(pa).evasion,
         Fixed::from_ratio(50, 100),
-        Fixed::from_ratio(1, 100),
+        Fixed::ZERO,
         "L4 Immaterial evasion",
     );
     s.hero(pa).talent("special_bonus_unique_phantom_assassin_3");
+    // Fixed-point arithmetic gives the value exactly.
     assert_fixed_near(
         s.view(pa).evasion,
         Fixed::from_ratio(65, 100),
-        Fixed::from_ratio(1, 100),
+        Fixed::ZERO,
         "L15 Immaterial evasion",
     );
     s.apply_pure_break(pa);

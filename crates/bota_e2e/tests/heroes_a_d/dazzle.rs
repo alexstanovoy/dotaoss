@@ -89,10 +89,11 @@ fn poison_touch_hits_cone_refreshes_and_increases_slow_on_attack_and_respects_l2
         s.unit_view(extra).has_effect(Ef::POISON_TOUCH)
     });
     assert_eq!(s.view(foe).armor, arm0 - Fixed::from_ratio(17, 10));
+    // Fixed-point arithmetic gives the value exactly.
     assert_fixed_near(
         s.view(foe).move_speed,
         Fixed::from_ratio(280 * 81, 100),
-        Fixed::from_ratio(1, 1000),
+        Fixed::ZERO,
         "-19% slow",
     );
 
@@ -121,10 +122,11 @@ fn poison_touch_hits_cone_refreshes_and_increases_slow_on_attack_and_respects_l2
         s.view(foe).effect_duration(Ef::POISON_TOUCH).unwrap(),
     );
     assert!(rem1 > rem0 && rem1 + 100.ms() >= dur1);
+    // Fixed-point arithmetic gives the value exactly.
     assert_fixed_near(
         s.view(foe).move_speed,
         Fixed::from_ratio(280 * 74, 100),
-        Fixed::from_ratio(1, 1000),
+        Fixed::ZERO,
         "-26% slow",
     );
 
@@ -280,10 +282,11 @@ fn nothl_projection_spawns_attackable_physical_body_with_shared_hp_and_supports_
         .until_effect(foe, Ef::POISON_TOUCH_HEX);
     assert!(s.view(foe).is_hexed());
     s.hero(d).cast_on(Ab::SHADOW_WAVE, d).until_cast();
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(d).ability_cooldown_remaining(Ab::SHADOW_WAVE),
         3.5.s(),
-        0.2.s(),
+        0.ms(),
         "50% CD",
     );
     s.hero(d).cast_on(Ab::SHALLOW_GRAVE, d).until_cast();

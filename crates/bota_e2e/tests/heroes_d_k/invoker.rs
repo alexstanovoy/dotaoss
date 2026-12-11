@@ -137,10 +137,11 @@ fn invoke_slot_rotation_free_reinvoke_and_cooldown_scaling() {
     s.hero(inv).cast(Ab::INVOKE).until_cast();
     assert_eq!(s.view(inv).ability_bar()[3..5], [Ab::COLD_SNAP, Ab::EMPTY]);
     // 7s - 21 * 0.3s = 0.7s.
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(inv).ability_cooldown_remaining(Ab::INVOKE),
         0.7.s(),
-        80.ms(),
+        0.ms(),
         "21 orb levels Invoke CD = 0.7s",
     );
 
@@ -172,10 +173,11 @@ fn invoke_slot_rotation_free_reinvoke_and_cooldown_scaling() {
         sl.hero(inv_l).cast(orb).until_cast();
     }
     sl.hero(inv_l).cast(Ab::INVOKE).until_cast();
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         sl.view(inv_l).ability_cooldown_remaining(Ab::INVOKE),
         6.1.s(),
-        100.ms(),
+        0.ms(),
         "3 orb levels Invoke CD = 6.1s",
     );
 }
@@ -643,10 +645,11 @@ fn invoker_scepter_options_quas_ice_wall_wex_twisters_and_exort_cataclysm() {
         .choose_upgrade(UpgradeKind::Scepter, 1);
     assert_eq!(s1.view(inv1).attributes.strength - str0, Fixed::from_int(1));
     invoke_orbs(&mut s1, inv1, [Q, W, E]);
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s1.view(inv1).ability_cooldown_remaining(Ab::INVOKE),
         0.4.s(),
-        80.ms(),
+        0.ms(),
         "22 orb levels Invoke CD = 0.4s",
     );
     s1.hero(inv1).face_toward(arena_east(200));
@@ -693,10 +696,11 @@ fn invoker_scepter_options_quas_ice_wall_wex_twisters_and_exort_cataclysm() {
     invoke_orbs(&mut s3, inv3, [E, E, E]);
     let m3 = s3.checkpoint();
     s3.hero(inv3).cast_on(Ab::SUN_STRIKE, inv3).until_cast();
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s3.view(inv3).ability_cooldown_remaining(Ab::SUN_STRIKE),
         90.s(),
-        400.ms(),
+        0.ms(),
         "Cataclysm CD is 90s",
     );
     s3.advance(2.2.s());
@@ -788,10 +792,11 @@ fn invoker_l15_cold_snap_cd_l20_double_orbs_and_l25_meteor_blast_talents() {
     .build();
     invoke_orbs(&mut s, inv, [Q, Q, Q]);
     s.hero(inv).cast_on(Ab::COLD_SNAP, f_front).until_cast();
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(inv).ability_cooldown_remaining(Ab::COLD_SNAP),
         13.s(),
-        200.ms(),
+        0.ms(),
         "L15L -6s Cold Snap CD = 13s",
     );
 
@@ -833,10 +838,11 @@ fn invoker_octarine_and_wtf_cooldown_scaling() {
 
     invoke_orbs(&mut s, inv, [E, E, E]);
     s.hero(inv).cast_on(Ab::SUN_STRIKE, inv).until_cast();
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(inv).ability_cooldown_remaining(Ab::SUN_STRIKE),
         72.s(),
-        400.ms(),
+        0.ms(),
         "Octarine Cataclysm CD = 72s",
     );
     s.wtf(true);

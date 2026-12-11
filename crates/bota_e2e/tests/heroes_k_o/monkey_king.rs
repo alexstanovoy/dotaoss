@@ -187,10 +187,11 @@ fn tree_dance_perch_cut_tree_stun_damage_cooldown_and_primal_spring_early_bkb() 
         .refresh_hero(true, true)
         .use_item_on(ItemId::DAGON, mk)
         .until_hit();
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(mk).ability_cooldown_remaining(Ab::TREE_DANCE),
         3.s(),
-        150.ms(),
+        0.ms(),
         "ground hero damage applies 3s Tree Dance CD",
     );
 

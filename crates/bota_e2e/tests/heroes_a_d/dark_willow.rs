@@ -86,10 +86,11 @@ fn bramble_maze_bushes_root_dot_bkb_and_l20_cooldown_talent() {
         .refresh_hero(true, true)
         .cast_on(Ab::BRAMBLE_MAZE, center)
         .until_cast();
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(d).ability_cooldown_remaining(Ab::BRAMBLE_MAZE),
         15.s(),
-        0.25.s(),
+        0.ms(),
         "L20L CD",
     );
 
@@ -261,10 +262,11 @@ fn cursed_crown_delayed_stun_status_resist_linkens_and_shard_brambles() {
         .refresh_hero(true, true)
         .cast_on(Ab::CURSED_CROWN, foe)
         .until_cast();
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(d).ability_cooldown_remaining(Ab::CURSED_CROWN),
         9.5.s(),
-        0.25.s(),
+        0.ms(),
         "Shard CD",
     );
     s.expect_effect(foe, Ef::CURSED_CROWN);

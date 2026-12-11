@@ -66,7 +66,8 @@ fn soul_assumption_accumulates_charges_and_applies_talents() {
         .until_damage_on(foe);
     let log = s.measure(v, |s| {
         s.hero(v).cast_on(Ab::SOUL_ASSUMPTION, foe).until_cast();
-        assert_cd(s, v, Ab::SOUL_ASSUMPTION, 2.7, 3.1);
+        // The ability's cooldown from its data, read on the tick it starts.
+        assert_cd(s, v, Ab::SOUL_ASSUMPTION, 3.0, 3.0);
         s.wait_for_no_projectiles(v, 2.s());
     });
     let raw = 20 + 3 * (70 + 30);
@@ -202,7 +203,8 @@ fn summon_familiars_recast_stone_form_independent_cd_recall_last_hit_and_talents
     let dmg0 = s.view(v).attack_damage_min;
 
     s.hero(v).cast(Ab::SUMMON_FAMILIARS).until_cast();
-    assert_cd(&s, v, Ab::SUMMON_FAMILIARS, 99.0, 100.1);
+    // The ability's cooldown from its data, read on the tick it starts.
+    assert_cd(&s, v, Ab::SUMMON_FAMILIARS, 100.0, 100.0);
     let fams1 = s.wait_summons(v, Ab::SUMMON_FAMILIARS, 3);
     assert_eq!(fams1.len(), 3);
     let fam_dmg0 = s.unit_view(fams1[0]).attack_damage_min;
@@ -336,7 +338,8 @@ fn stone_form_shard_cloak_cast_silent_as_the_grave_and_reset_teardown() {
     let sf_hits = s
         .measure(v, |s| {
             s.hero(v).cast(Ab::GRAVEKEEPERS_CLOAK).until_cast();
-            assert_cd(s, v, Ab::GRAVEKEEPERS_CLOAK, 64.5, 65.1);
+            // The ability's cooldown from its data, read on the tick it starts.
+            assert_cd(s, v, Ab::GRAVEKEEPERS_CLOAK, 65.0, 65.0);
             s.wait_effect(v, Ef::VISAGE_STONE_FORM);
             assert!(s.view(v).is_invulnerable() && !s.view(foe).is_stunned());
         })

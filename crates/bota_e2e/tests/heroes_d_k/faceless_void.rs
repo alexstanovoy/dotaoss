@@ -155,10 +155,11 @@ fn time_walk_dash_backtrack_scepter_reverse_and_talents() {
         .refresh()
         .cast_on(Ab::TIME_WALK, ARENA_WEST)
         .until_cast();
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         cd_base.saturating_sub(s.view(fv).ability_cooldown_remaining(Ab::TIME_WALK)),
         1.s(),
-        35.ms(),
+        0.ms(),
         "L20L reduces Time Walk CD by 1s",
     );
 

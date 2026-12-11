@@ -251,10 +251,11 @@ fn eclipse_creates_temporary_night_caps_hits_at_five_and_scepter_persists_after_
     let c1 = s.spawn_demo_melee_creep(luna, Team::Dire, far_spot);
     let c2 = s.spawn_demo_melee_creep(luna, Team::Dire, far_spot + Vec2::from_ints(50, 0));
     s.hero(luna).cast_on(Ab::ECLIPSE, far_spot).until_cast();
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(luna).ability_cooldown_remaining(Ab::ECLIPSE),
         65.s(),
-        400.ms(),
+        0.ms(),
         "L20R reduces L3 Eclipse CD to 65s",
     );
     s.hero(luna).suicide();

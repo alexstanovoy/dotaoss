@@ -129,10 +129,11 @@ fn frost_blast_primary_and_aoe_damage_slow_and_l10_l15_talents() {
         .refresh()
         .cast_on(Ab::FROST_BLAST, foe)
         .until_hit();
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(lich).ability_cooldown_remaining(Ab::FROST_BLAST),
         3.5.s(),
-        80.ms(),
+        0.ms(),
         "L15L Frost Blast CD is 3.5s",
     );
     assert!(s.unit_view(outer_creep).hp < creep_hp0 - 300);
@@ -209,7 +210,8 @@ fn frost_shield_pulses_at_first_tenth_second_then_every_second() {
         .by_ability(Ab::FROST_SHIELD)
         .times();
     for (&t, expected) in times[..4].iter().zip([0.1.s(), 1.1.s(), 2.1.s(), 3.1.s()]) {
-        assert_duration_approx(t - held_time, expected, 40.ms(), "Frost Shield cadence");
+        // On the 30 Hz tick grid the duration is exact.
+        assert_duration_approx(t - held_time, expected, 0.ms(), "Frost Shield cadence");
     }
 }
 
@@ -236,10 +238,11 @@ fn sinister_gaze_pull_mana_drain_l15_talent_and_scepter_aoe_cast_while_channelin
         .set_pools(100, 30)
         .cast_on(Ab::SINISTER_GAZE, foe)
         .until_effect(foe, Ef::LICH_SINISTER_GAZE);
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(foe).effect_duration(Ef::LICH_SINISTER_GAZE).unwrap(),
         2.3.s(),
-        50.ms(),
+        0.ms(),
         "L15R Sinister Gaze duration is 2.3s",
     );
     s.advance(0.8.s());
@@ -378,7 +381,8 @@ fn sacrifice_gains_its_first_charge_120_seconds_after_lich_holds_it() {
     s.advance(119.s().saturating_sub(s.game_time()));
     assert_eq!(s.view(lich).ability_charges(Ab::DEATH_CHARGE), 0);
     s.wait_charges(lich, Ab::DEATH_CHARGE, 1);
-    assert_duration_approx(s.game_time(), 120.s(), 1.s(), "1st charge at 120s");
+    // Measured on the 30 Hz tick grid: within one 33.3 ms tick.
+    assert_duration_approx(s.game_time(), 120.s(), 34.ms(), "1st charge at 120s");
 }
 
 #[test]

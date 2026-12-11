@@ -53,7 +53,8 @@ fn guise_counts_grasp_vines_and_lingers_one_second_outside_trees() {
     s.wait_until(0.5.s(), "Guise linger expires", |s| {
         !s.view(hero).is_invisible()
     });
-    assert_cd(&s, hero, Ab::NATURES_GUISE, 17.5, 18.1);
+    // The ability's cooldown from its data, read on the tick it starts.
+    assert_cd(&s, hero, Ab::NATURES_GUISE, 18.0, 18.0);
 }
 
 #[test]

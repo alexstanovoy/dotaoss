@@ -78,10 +78,11 @@ fn purification_friendly_only_bkb_pure_damage_shard_recast_and_talents() {
 
     // Base L4 cooldown is 12s; L20L talent reduces cooldown to 9s.
     s.hero(omni).cast_on(Ab::PURIFICATION, omni).until_cast();
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(omni).ability_cooldown_remaining(Ab::PURIFICATION),
         12.s(),
-        100.ms(),
+        0.ms(),
         "base L4 Purification cooldown",
     );
     s.hero(omni)
@@ -112,10 +113,11 @@ fn purification_friendly_only_bkb_pure_damage_shard_recast_and_talents() {
         .by(Ab::PURIFICATION)
         .kind(DamageKind::Pure)
         .total();
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(omni).ability_cooldown_remaining(Ab::PURIFICATION),
         9.s(),
-        100.ms(),
+        0.ms(),
         "L20L Purification cooldown",
     );
     assert!(s.view(omni).hp - self_hp0 >= 450 && pure_dmg >= 450);
@@ -202,11 +204,12 @@ fn hammer_of_purity_pure_damage_slow_heal_break_and_talents() {
             .total()
             >= 150
     );
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(omni)
             .ability_cooldown_remaining(Ab::HAMMER_OF_PURITY),
         3.5.s(),
-        150.ms(),
+        0.ms(),
         "L15R Hammer of Purity cooldown (4.0s -> 3.5s)",
     );
     s.expect_effect(foe, Ef::HAMMER_OF_PURITY_SLOW);
@@ -271,10 +274,11 @@ fn guardian_angel_physical_immunity_in_world_scepter_global_and_l15l_cooldown() 
     ]);
 
     s.hero(omni).cast(Ab::GUARDIAN_ANGEL).until_cast();
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(omni).ability_cooldown_remaining(Ab::GUARDIAN_ANGEL),
         80.s(),
-        150.ms(),
+        0.ms(),
         "L3 Guardian Angel base cooldown",
     );
     s.expect_effect(omni, Ef::GUARDIAN_ANGEL);
@@ -295,10 +299,11 @@ fn guardian_angel_physical_immunity_in_world_scepter_global_and_l15l_cooldown() 
         .refresh()
         .set_pools(40, 100);
     s.hero(omni).cast(Ab::GUARDIAN_ANGEL).until_cast();
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(omni).ability_cooldown_remaining(Ab::GUARDIAN_ANGEL),
         60.s(),
-        150.ms(),
+        0.ms(),
         "L15L Guardian Angel cooldown",
     );
     s.wait_effect(far_ally, Ef::GUARDIAN_ANGEL);

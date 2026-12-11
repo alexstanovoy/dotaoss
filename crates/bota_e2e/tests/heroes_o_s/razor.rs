@@ -428,10 +428,11 @@ fn razor_eye_of_the_storm_armor_reduction_pierces_debuff_immunity() {
     s.hero(razor).cast(Ab::EYE_OF_THE_STORM).until_cast();
     s.advance(2.s()); // 4 strikes at 0.5s interval while BKB stays active
     s.expect_status(axe, StatusFlags::MAGIC_IMMUNE);
+    // Fixed-point arithmetic gives the value exactly.
     assert_fixed_near(
         armor0 - s.view(axe).armor,
         fx(4),
-        Fixed::from_ratio(1, 1000),
+        Fixed::ZERO,
         "Eye of the Storm reduces armor during BKB",
     );
 }

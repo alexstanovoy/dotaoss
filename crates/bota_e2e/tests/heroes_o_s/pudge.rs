@@ -215,11 +215,12 @@ fn meat_hook_cost_cooldown_pure_damage_and_drags_to_throw_origin() {
     wait_hook_returned(&mut s);
     assert!(s.view(foe).pos.within(home + pt(50, 0), fx(30)));
     assert!(!s.view(p).pos.within(home, fx(80)));
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(p).ability_cooldown_remaining(Ab::MEAT_HOOK)
             + s.game_time().saturating_sub(thrown_at),
         18.s(),
-        200.ms(),
+        0.ms(),
         "L1 Meat Hook cooldown is 18s from throw",
     );
 }
@@ -399,11 +400,12 @@ fn meat_hook_saves_ally_hero_and_creep_without_damage_stun_or_shard_refund() {
     });
     assert!(!ever_stunned.get() && s.view(ally).hp >= ally_hp0);
     assert!(s.view(ally).pos.within(home + pt(50, 0), fx(30)));
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(p).ability_cooldown_remaining(Ab::MEAT_HOOK)
             + s.game_time().saturating_sub(thrown_at),
         18.s(),
-        200.ms(),
+        0.ms(),
         "Shard ally hook must NOT refund 50% cooldown in 7.42a",
     );
 
@@ -1249,10 +1251,11 @@ fn pudge_talents_hook_damage_and_cooldown() {
     let (mut sc, pc, _) = pudge_talented(3000, Some("special_bonus_unique_pudge_5"));
     let _ = sc.hero(pc).cast_on(Ab::MEAT_HOOK, home_dx(600));
     wait_hook_launched(&mut sc);
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         sc.view(pc).ability_cooldown_remaining(Ab::MEAT_HOOK),
         14.s(),
-        200.ms(),
+        0.ms(),
         "-4s Hook cooldown talent gives 14s CD at L1",
     );
 }

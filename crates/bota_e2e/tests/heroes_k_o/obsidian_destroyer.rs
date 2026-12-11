@@ -177,10 +177,11 @@ fn objurgation_passive_mana_active_barrier_scepter_auto_trigger_and_break() {
     s.wait_status_end(od, Sf::BROKEN);
 
     s.hero(od).cast(Ab::OBJURGATION).until_cast();
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(od).ability_cooldown_remaining(Ab::OBJURGATION),
         27.s(),
-        150.ms(),
+        0.ms(),
         "base L4 Objurgation CD is 27s",
     );
     s.expect_effect(od, Ef::OBJURGATION_BARRIER);
@@ -196,10 +197,11 @@ fn objurgation_passive_mana_active_barrier_scepter_auto_trigger_and_break() {
         .refresh_hero(true, true)
         .cast(Ab::OBJURGATION)
         .until_cast();
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(od).ability_cooldown_remaining(Ab::OBJURGATION),
         20.s(),
-        150.ms(),
+        0.ms(),
         "L20R reduces Objurgation CD to 20s",
     );
 
@@ -234,10 +236,11 @@ fn essence_flux_and_sanity_eclipse_scale_with_mana_diff_and_teardown_cleans_stat
     let foe_pos = s.view(foe).pos;
     s.hero(od).talent(TalentSlot(6));
     let dmg = cast_dmg(&mut s, od, Ab::SANITY_ECLIPSE, foe_pos, foe)[0];
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(od).ability_cooldown_remaining(Ab::SANITY_ECLIPSE),
         60.s(),
-        200.ms(),
+        0.ms(),
         "L25L reduces Sanity's Eclipse CD to 60s",
     );
     assert!(dmg > 250);

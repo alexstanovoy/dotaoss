@@ -294,18 +294,20 @@ fn pangolier_octarine_cdr_reduces_swashbuckle_shield_crash_and_gyroshell() {
     s.hero(pango)
         .cast_vector(Ab::SWASHBUCKLE, away, away + pt(200, 0))
         .until_cast();
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(pango).ability_cooldown_remaining(Ab::SWASHBUCKLE),
         8.s(),
-        150.ms(),
+        0.ms(),
         "Octarine Swashbuckle CD",
     );
     s.advance(1.s());
     s.hero(pango).cast(Ab::SHIELD_CRASH).until_cast();
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(pango).ability_cooldown_remaining(Ab::SHIELD_CRASH),
         4.8.s(),
-        150.ms(),
+        0.ms(),
         "Octarine Shield Crash CD",
     );
     s.advance(1.s());

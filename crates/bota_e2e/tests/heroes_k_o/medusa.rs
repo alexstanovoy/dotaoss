@@ -254,10 +254,11 @@ fn medusa_stone_gaze_facing_petrify_bkb_phys_amp_and_teardown() {
     s.hero(medusa)
         .cast(Ab::STONE_GAZE)
         .until_effect(medusa, Ef::STONE_GAZE);
+    // Fixed-point arithmetic gives the value exactly.
     assert_fixed_near(
         s.view(medusa).move_speed,
         ms_before.mul_ratio(3, 2),
-        Fixed::from_ratio(1, 50),
+        Fixed::ZERO,
         "+50% MS",
     );
     s.wait_effect(foe, Ef::STONE_GAZE_FACING);
@@ -299,10 +300,11 @@ fn stone_gaze_facing_applies_both_slows_before_the_global_stats_pass() {
     s.hero(medusa)
         .cast(Ab::STONE_GAZE)
         .until_effect(foe, Ef::STONE_GAZE_FACING);
+    // Fixed-point arithmetic gives the value exactly.
     assert_fixed_near(
         s.view(foe).move_speed,
         base_ms.mul_ratio(65, 100),
-        Fixed::from_ratio(1, 50),
+        Fixed::ZERO,
         "-35% MS",
     );
     assert_eq!(s.view(foe).attack_speed, base_as - 35);

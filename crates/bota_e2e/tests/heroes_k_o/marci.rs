@@ -271,10 +271,11 @@ fn unleash_scepter_pulse_silences_and_level_25_talent_extends_on_kill() {
     s.hero(marci).cast(Ab::MARCI_UNLEASH).until_cast();
     s.expect_effect(marci, Ef::MARCI_UNLEASH);
     s.expect_effect(marci, Ef::MARCI_UNLEASH_FLURRY);
+    // Fixed-point arithmetic gives the value exactly.
     assert_fixed_near(
         s.view(marci).move_speed,
         Fixed::from_ratio(1449, 4),
-        Fixed::from_ratio(1, 100),
+        Fixed::ZERO,
         "Unleash +15% MS",
     );
     assert!(s.view(marci).attack_speed >= 700);

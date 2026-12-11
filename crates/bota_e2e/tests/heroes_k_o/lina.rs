@@ -60,10 +60,11 @@ fn dragon_slave_hits_bkb_triggers_fiery_soul_slow_burn_and_l10l_cd() {
         .refresh()
         .cast_on(Ab::DRAGON_SLAVE, foe_pos)
         .until_cast();
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(lina).ability_cooldown_remaining(Ab::DRAGON_SLAVE),
         5.s(),
-        100.ms(),
+        0.ms(),
         "L10L Dragon Slave CD is 5s",
     );
 }
@@ -170,10 +171,11 @@ fn flame_cloak_scepter_grants_unobstructed_mr_spell_amp_and_no_fiery_soul() {
         .refresh()
         .cast(Ab::FLAME_CLOAK)
         .until_effect(lina, Ef::LINA_FLAME_CLOAK);
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(lina).effect_duration(Ef::LINA_FLAME_CLOAK).unwrap(),
         8.s(),
-        50.ms(),
+        0.ms(),
         "Flame Cloak lasts 8s",
     );
     assert_eq!(
@@ -201,10 +203,11 @@ fn laguna_blade_delay_linkens_shard_supercharged_and_l20r_cd() {
 
     // Cast once to observe base 50s CD, then L20R (-20s -> 30s) + Shard Supercharged (12 stacks).
     s.hero(lina).cast_on(Ab::LAGUNA_BLADE, foe).until_cast();
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(lina).ability_cooldown_remaining(Ab::LAGUNA_BLADE),
         50.s(),
-        150.ms(),
+        0.ms(),
         "base L3 Laguna CD is 50s",
     );
     s.expect_effect(foe, Ef::LINA_LAGUNA_BLADE);
@@ -219,10 +222,11 @@ fn laguna_blade_delay_linkens_shard_supercharged_and_l20r_cd() {
     s.hero(foe).refresh().item(ItemId::LINKENS_SPHERE);
     let hp_linkens = s.view(foe).hp;
     s.hero(lina).cast_on(Ab::LAGUNA_BLADE, foe).until_cast();
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(lina).ability_cooldown_remaining(Ab::LAGUNA_BLADE),
         30.s(),
-        150.ms(),
+        0.ms(),
         "L20R Laguna CD is 30s",
     );
     s.advance(0.5.s());

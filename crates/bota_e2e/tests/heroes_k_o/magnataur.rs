@@ -30,10 +30,11 @@ fn solid_core_slow_resistance_knockback_reduction_and_break() {
     // At L10, Solid Core gives 24% + 10% = 34% slow resistance: L4 Crystal Nova -50% slow -> -33% effective.
     let (base_ms, mpos) = (s.view(magnus).move_speed, s.view(magnus).pos);
     s.hero(foe).cast_on(Ab::CRYSTAL_NOVA, mpos).until_cast();
+    // Fixed-point arithmetic gives the value exactly.
     assert_fixed_near(
         s.view(magnus).move_speed,
         base_ms.mul_ratio(67, 100),
-        Fixed::from_ratio(1, 2),
+        Fixed::ZERO,
         "L10 Solid Core 34% slow resist",
     );
 
@@ -46,10 +47,11 @@ fn solid_core_slow_resistance_knockback_reduction_and_break() {
         .refresh_hero(true, true)
         .cast_on(Ab::CRYSTAL_NOVA, mpos)
         .until_cast();
+    // Fixed-point arithmetic gives the value exactly.
     assert_fixed_near(
         s.view(magnus).move_speed,
         base_ms.mul_ratio(50, 100),
-        Fixed::from_ratio(1, 2),
+        Fixed::ZERO,
         "Break removes slow resist",
     );
 

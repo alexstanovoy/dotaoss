@@ -365,10 +365,11 @@ fn ringmaster_wheel_of_wonder_does_not_slow_or_mesmerize_debuff_immune_enemy() {
             .into_iter()
             .any(|amt| amt >= 40)
     });
+    // Measured on the 30 Hz tick grid: within one 33.3 ms tick.
     assert_duration_approx(
         s.game_time() - cast_time,
         5.2.s(),
-        200.ms(),
+        34.ms(),
         "BKB enemy must not trigger premature Wheel detonation",
     );
 }

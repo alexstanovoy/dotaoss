@@ -131,10 +131,11 @@ fn blink_clamp_root_disable_l25_cooldown_and_shard_departure_arrival() {
     s.hero(qop)
         .cast_on(Ab::QOP_BLINK, arena_east(900))
         .until_cast();
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(qop).ability_cooldown_remaining(Ab::QOP_BLINK),
         6.s(),
-        150.ms(),
+        0.ms(),
         "base L4 Blink CD",
     );
     assert!(s.view(foe_start).is_silenced() && s.view(foe_end).is_silenced());
@@ -154,10 +155,11 @@ fn blink_clamp_root_disable_l25_cooldown_and_shard_departure_arrival() {
         .at(HOME)
         .cast_on(Ab::QOP_BLINK, HOME + pt(0, 2500))
         .until_cast();
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(qop).ability_cooldown_remaining(Ab::QOP_BLINK),
         4.s(),
-        150.ms(),
+        0.ms(),
         "L25R Blink CD (4s)",
     );
     assert!((dist_units(s.view(qop).pos, HOME) - 1300).abs() < 30);
@@ -245,10 +247,11 @@ fn sonic_wave_pure_pierces_bkb_knockback_and_talents() {
     let foe_start = s.view(foe).pos;
     let log = s.measure(qop, |s| {
         s.hero(qop).cast_on(Ab::SONIC_WAVE, foe_start).until_cast();
+        // On the 30 Hz tick grid the duration is exact.
         assert_duration_approx(
             s.view(qop).ability_cooldown_remaining(Ab::SONIC_WAVE),
             35.s(),
-            150.ms(),
+            0.ms(),
             "L20L Sonic Wave CD (75s -> 35s)",
         );
         s.advance(2.2.s());

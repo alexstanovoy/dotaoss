@@ -221,7 +221,8 @@ fn enrage_damage_reduction_status_resist_strong_dispel_and_scepter_while_stunned
         .until_cast();
     assert!(!s.view(ursa).is_stunned());
     assert_eq!(s.view(ursa).status_resist, Fixed::from_ratio(75, 100));
-    assert_cd(&s, ursa, Ab::URSA_ENRAGE, 17.8, 18.0);
+    // The ability's cooldown from its data, read on the tick it starts.
+    assert_cd(&s, ursa, Ab::URSA_ENRAGE, 18.0, 18.0);
 
     let dmg = s
         .measure(ursa, |s| {

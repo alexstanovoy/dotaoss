@@ -126,10 +126,11 @@ fn fissure_shard_keeps_the_wall_cooldown_reduction_and_aftershock() {
         .cast_on(Ab::FISSURE, arena_east(900))
         .until_cast();
     // Shard reduces Fissure L1 CD by 2s (18s -> 16s).
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(es).ability_cooldown_remaining(Ab::FISSURE),
         16.s(),
-        150.ms(),
+        0.ms(),
         "Shard Fissure L1 CD must be 16s",
     );
     s.expect_no_effect(es, Ef::FISSURE_SHARD_PATHING);
@@ -158,10 +159,11 @@ fn enchant_totem_damage_range_no_true_strike_consumption_and_talents() {
     let base_dmg = s.view(es).attack_damage;
     s.hero(es).cast(Ab::ENCHANT_TOTEM).until_cast();
     // L25L -1.5s CD: 5.0s -> 3.5s.
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(es).ability_cooldown_remaining(Ab::ENCHANT_TOTEM),
         3.5.s(),
-        100.ms(),
+        0.ms(),
         "L25L Enchant Totem CD must be 3.5s",
     );
     // L4 (+400%) + L20L (+65%) = +465% base damage; +100 attack range = 250.
@@ -253,10 +255,11 @@ fn echo_slam_initial_plus_hero_and_creep_echoes_and_l25_cd() {
     let mark = s.checkpoint();
     s.hero(es).cast(Ab::ECHO_SLAM).until_cast();
     // L25R -50% Echo Slam CD: 125s -> 62.5s.
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(es).ability_cooldown_remaining(Ab::ECHO_SLAM),
         62.5.s(),
-        100.ms(),
+        0.ms(),
         "L25R Echo Slam CD must be 62.5s",
     );
     s.wait_for_no_projectiles(es, 2.s());

@@ -549,7 +549,8 @@ fn nightmare_transfer_uses_base_duration_despite_prior_victims_status_resistance
         .view(ursa)
         .effect_duration(Ef::BANE_NIGHTMARE)
         .expect("initial");
-    assert_duration_approx(d0, 1.5.s(), 100.ms(), "50% SR halves 3s Nightmare");
+    // On the 30 Hz tick grid the duration is exact.
+    assert_duration_approx(d0, 1.5.s(), 0.ms(), "50% SR halves 3s Nightmare");
 
     s.wait_effect_end(ursa, Ef::BANE_NIGHTMARE_INVULN);
     s.hero(ally)
@@ -559,7 +560,8 @@ fn nightmare_transfer_uses_base_duration_despite_prior_victims_status_resistance
         .view(ally)
         .effect_duration(Ef::BANE_NIGHTMARE)
         .expect("transferred");
-    assert_duration_approx(d1, 3.s(), 100.ms(), "transferred uses full 3.0s base");
+    // On the 30 Hz tick grid the duration is exact.
+    assert_duration_approx(d1, 3.s(), 0.ms(), "transferred uses full 3.0s base");
 }
 
 #[test]
@@ -657,7 +659,8 @@ fn bane_nightmare_transfers_full_duration_to_attacking_hero() {
         .view(lina)
         .effect_duration(Ef::BANE_NIGHTMARE)
         .expect("duration");
-    assert_duration_approx(dur, 3.s(), 50.ms(), "R1 transfers full 3.0s");
+    // On the 30 Hz tick grid the duration is exact.
+    assert_duration_approx(dur, 3.s(), 0.ms(), "R1 transfers full 3.0s");
 }
 
 #[test]

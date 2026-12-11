@@ -37,7 +37,8 @@ fn undying_spawn_stats_and_ceaseless_dirge_respawn_ignores_break_cdr_and_refresh
 
     s.wait_for_respawn(u, 2.2.s());
     s.expect_effect(u, Ef::CEASELESS_DIRGE_BUFF);
-    assert_cd(&s, u, Ab::CEASELESS_DIRGE, 476.0, 480.0);
+    // The ability's cooldown from its data, read on the tick it starts.
+    assert_cd(&s, u, Ab::CEASELESS_DIRGE, 478.0, 478.0);
 
     // Refresher Orb must not refresh Ceaseless Dirge.
     s.hero(u).use_item("item_refresher").until_cast();

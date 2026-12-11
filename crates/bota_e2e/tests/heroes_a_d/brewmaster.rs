@@ -624,7 +624,8 @@ fn igniting_cinder_brew_extends_the_douse_by_its_extra_duration() {
         .effect_remaining(Ef::CINDER_BREW_IGNITE)
         .unwrap();
     let expected = left_before.saturating_sub(s.game_time().saturating_sub(t0)) + 3.s();
-    assert_duration_approx(douse, expected, 150.ms(), "ignite extends douse +3s");
+    // On the 30 Hz tick grid the duration is exact.
+    assert_duration_approx(douse, expected, 0.ms(), "ignite extends douse +3s");
     assert_eq!(burn, douse);
 }
 
@@ -691,10 +692,11 @@ fn a_drink_lasts_five_seconds_from_the_landing() {
     s.hero(b)
         .cast_on(Ab::LIQUID_COURAGE, ally)
         .until_effect(ally, Ef::LIQUID_COURAGE);
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(ally).effect_duration(Ef::LIQUID_COURAGE).unwrap(),
         5.s(),
-        100.ms(),
+        0.ms(),
         "5s",
     );
     s.advance(4.85.s());
@@ -931,7 +933,8 @@ fn scepter_primal_split_cancel_starts_with_three_second_cooldown() {
     let cd = s
         .unit_view(earth)
         .ability_cooldown_remaining(Ab::PRIMAL_SPLIT_CANCEL);
-    assert_duration_approx(cd, 3.s(), 100.ms(), "Scepter Cancel 3s CD");
+    // On the 30 Hz tick grid the duration is exact.
+    assert_duration_approx(cd, 3.s(), 0.ms(), "Scepter Cancel 3s CD");
 }
 
 #[test]
@@ -1024,10 +1027,11 @@ fn brewmaster_brewed_up_grants_plus_150_pct_stance_power() {
     s.wait_until(2.s(), "Brewed Up raises armor", |s| {
         s.view(b).armor > armor0
     });
+    // Fixed-point arithmetic gives the value exactly.
     assert_fixed_near(
         s.view(b).armor - armor0,
         Fixed::from_ratio(27, 2),
-        Fixed::from_ratio(1, 1000),
+        Fixed::ZERO,
         "+150% Earth armor",
     );
 }

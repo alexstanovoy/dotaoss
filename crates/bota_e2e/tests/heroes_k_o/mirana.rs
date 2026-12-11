@@ -38,10 +38,11 @@ fn mirana_starstorm_primary_secondary_bkb_and_talents() {
     s.activate_bkb(foe);
     let bkb_mark = s.checkpoint();
     s.hero(mirana).cast(Ab::STARFALL).until_cast();
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(mirana).ability_cooldown_remaining(Ab::STARFALL),
         10.s(),
-        150.ms(),
+        0.ms(),
         "L10R 10s CD",
     );
     wait_ab_hit(&mut s, mirana, bkb_mark, foe, Ab::STARFALL, 2.s());
@@ -182,11 +183,12 @@ fn mirana_moonlight_shadow_global_invis_fade_refade_talents_and_reset() {
     s.hero(mirana).cast(Ab::MOONLIGHT_SHADOW).until_cast();
     assert!(s.view(mirana).move_speed.to_int() > ms_before && s.view(mirana).evasion > ev_before);
     s.expect_no_status(mirana, Sf::INVISIBLE);
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(mirana)
             .ability_cooldown_remaining(Ab::MOONLIGHT_SHADOW),
         70.s(),
-        200.ms(),
+        0.ms(),
         "L25L 70s CD",
     );
 
@@ -356,10 +358,11 @@ fn mirana_sacred_arrow_impact_leaves_vision_for_3110_ms() {
     s.wait_until(0.6.s(), "Impact vision expires at 3.11s", |s| {
         s.entity_of(mirana, foe).is_none()
     });
+    // Measured on the 30 Hz tick grid: within one 33.3 ms tick.
     assert_duration_approx(
         s.game_time() - impact_at,
         3110.ms(),
-        150.ms(),
+        34.ms(),
         "3.11s impact vision",
     );
 }

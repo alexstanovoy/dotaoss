@@ -193,10 +193,11 @@ fn skeleton_walk_invis_break_spawns_archers_burning_barrage_army_and_expiry() {
     s.hero(c).cast(Ab::SKELETON_WALK).until_cast().hold();
     s.expect_effect(c, Ef::CLINKZ_WIND_WALK);
     s.wait_until(1.s(), "Skeleton Walk invis", |s| s.view(c).is_invisible());
+    // Fixed-point arithmetic gives the value exactly.
     assert_fixed_near(
         s.view(c).move_speed,
         Fixed::from_ratio(41325, 100),
-        Fixed::from_ratio(1, 2),
+        Fixed::ZERO,
         "SW MS",
     );
 
