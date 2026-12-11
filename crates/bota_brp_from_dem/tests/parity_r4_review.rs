@@ -137,15 +137,16 @@ fn a_lane_creeps_attack_on_a_hero_names_the_creep_as_its_source() {
     );
 }
 
-fn antimage_attack_speed(curse: bool) -> i32 {
+/// The Radiant hero's unit on the first snapshot, wearing `modifier` at level 1 when given one.
+fn antimage_wearing(modifier: Option<&'static str>) -> bota_proto::UnitView {
     let mut demo = SyntheticMatch::new(CLS_HERO_ANTIMAGE, CLS_HERO_LINA);
-    if curse {
-        let buff = demo.add_modifier_name("modifier_abaddon_frostmourne_buff");
+    if let Some(name) = modifier {
+        let class = demo.add_modifier_name(name);
         demo.modifiers.push(ModSpec {
             parent_handle: Handle::new(10, 1).raw(),
             index: 0,
             serial_num: 1,
-            modifier_class: buff,
+            modifier_class: class,
             ability_level: 1,
             creation_time: 99.0,
             duration: 3.0,
@@ -159,13 +160,13 @@ fn antimage_attack_speed(curse: bool) -> i32 {
         .iter()
         .find(|unit| unit.id.idx == 10)
         .expect("the Radiant hero stands")
-        .attack_speed
+        .clone()
 }
 
 #[test]
 fn curse_of_avernus_attack_speed_counts_in_an_allied_attackers_attack_speed() {
-    let plain = antimage_attack_speed(false);
-    let cursed = antimage_attack_speed(true);
+    let plain = antimage_wearing(None).attack_speed;
+    let cursed = antimage_wearing(Some("modifier_abaddon_frostmourne_buff")).attack_speed;
     let bonus = bota_core::heroes::abaddon::data::ABADDON_FROSTMOURNE_V
         .curse_attack_speed
         .first()
@@ -176,6 +177,24 @@ fn curse_of_avernus_attack_speed_counts_in_an_allied_attackers_attack_speed() {
         bonus,
         "an ally attacking a cursed target gains Curse of Avernus's level-1 attack speed, as the \
          live server's buff grants it (plain {plain}, cursed {cursed})"
+    );
+}
+
+#[test]
+fn an_earthshock_slow_lowers_the_victims_move_speed() {
+    let plain = antimage_wearing(None).move_speed;
+    let slowed = antimage_wearing(Some("modifier_ursa_earthshock")).move_speed;
+    let slow_pct = bota_core::heroes::ursa::data::URSA_EARTHSHOCK_V
+        .movement_slow
+        .first()
+        .int();
+    let expected = plain.raw as i64 * i64::from(100 + slow_pct) / 100;
+
+    assert!(
+        (i64::from(slowed.raw) - expected).abs() <= i64::from(bota_proto::Fixed::ONE.raw),
+        "a level-1 Earthshock slows its victim by {}%, as the live server's slow does: \
+         plain {plain:?}, slowed {slowed:?}",
+        -slow_pct
     );
 }
 
