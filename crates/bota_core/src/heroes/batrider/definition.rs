@@ -28,10 +28,11 @@ const EFFECTS: &[EffectDef] = &[
     EffectDef {
         per_source: true,
         ..effect!(dispellable_debuff, STICKY_NAPALM)
-    },
+    }
+    .with_stat(stats::sticky_napalm),
     effect!(dispellable_debuff, SMOLDERING_RESIN),
-    effect!(dispellable_debuff, FLAMEBREAK_BURN),
-    effect!(buff, FIREFLY),
+    effect!(dispellable_debuff, FLAMEBREAK_BURN).with_stat(stats::flamebreak_burn),
+    effect!(buff, FIREFLY).with_stat(stats::firefly),
     EffectDef {
         per_source: true,
         strong_dispellable: true,

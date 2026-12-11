@@ -23,7 +23,7 @@ pub const ABILITIES: &[AbilityDef] = &[
 ];
 
 pub const EFFECTS: &[EffectDef] = &[
-    effect!(debuff, ACID_SPRAY),
+    effect!(debuff, ACID_SPRAY).with_stat(stats::acid_spray),
     effect!(buff, UNSTABLE_CONCOCTION_BREW).with_stat(stats::unstable_concoction_brew),
     effect!(dispellable_debuff, CORROSIVE_WEAPONRY),
     effect!(buff, BERSERK_POTION).with_stat(stats::berserk_potion),

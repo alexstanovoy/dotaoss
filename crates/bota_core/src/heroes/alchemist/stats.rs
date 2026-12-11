@@ -1,11 +1,19 @@
 //! What Alchemist's effects do to stats.
 
 use super::data::{
-    ALCHEMIST_BERSERK_POTION_V as BERSERK_POTION, ALCHEMIST_CHEMICAL_RAGE_V as CHEMICAL_RAGE,
-    ALCHEMIST_GOBLINS_GREED_V as GOBLINS_GREED,
+    ALCHEMIST_ACID_SPRAY_V as ACID_SPRAY, ALCHEMIST_BERSERK_POTION_V as BERSERK_POTION,
+    ALCHEMIST_CHEMICAL_RAGE_V as CHEMICAL_RAGE, ALCHEMIST_GOBLINS_GREED_V as GOBLINS_GREED,
     ALCHEMIST_UNSTABLE_CONCOCTION_V as UNSTABLE_CONCOCTION,
 };
 use crate::{EffectStat, Laying, StatDelta};
+
+/// Acid Spray's cut of its victims' armor.
+pub fn acid_spray(laying: &Laying<'_>) -> EffectStat {
+    EffectStat::of(StatDelta {
+        armor_tenths: -(laying.int(&ACID_SPRAY.armor_reduction) as i16 * 10),
+        ..StatDelta::ZERO
+    })
+}
 
 /// Unstable Concoction's haste while Alchemist brews it.
 pub fn unstable_concoction_brew(laying: &Laying<'_>) -> EffectStat {

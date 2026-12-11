@@ -10,8 +10,8 @@ use bota_core::heroes::batrider::data::{
     BATRIDER_SMOLDERING_RESIN_V, BATRIDER_STICKY_NAPALM_V,
 };
 use bota_core::{
-    Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, kind_def,
-    move_towards, rules as r,
+    Dispel as CoreDispel, ModFlags, ModifierKind as Mk, clamp_to_map, kind_def, move_towards,
+    rules as r,
 };
 use bota_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team,
@@ -106,7 +106,6 @@ impl World {
         }
         let d = &BATRIDER_STICKY_NAPALM_V;
         let dur = self.lv_ticks(caster, &d.duration, lvl);
-        let slow = self.lv_int(caster, &d.movement_speed_pct, lvl).max(0);
         let max_s = self.lv_int(caster, &d.max_stacks, lvl).max(1);
         let unlimited = self.lv_int(caster, &d.unlimited_stacks, lvl) > 0;
         let cap = if unlimited {
@@ -123,10 +122,7 @@ impl World {
             CoreDispel::Basic,
             add_stacks,
             cap,
-            StatDelta {
-                move_speed_pct: -(slow as i16),
-                ..StatDelta::ZERO
-            },
+            self.laid_stat(Ef::STICKY_NAPALM, caster, lvl).delta,
             Some(duration),
         );
     }
@@ -304,7 +300,7 @@ impl World {
         let dmg_impact = self.lv_int(caster, &d.damage_impact, lvl);
         let dps = self.lv_int(caster, &d.damage_per_second, lvl);
         let burn_dur = self.lv_ticks(caster, &d.damage_duration, lvl);
-        let slow = self.lv_int(caster, &d.slow, lvl).max(0);
+        let slow = self.laid_stat(Ef::FLAMEBREAK_BURN, caster, lvl).delta;
         let napalm_stacks = self.lv_int(caster, &d.napalm_stacks, lvl).max(0) as u16;
         let napalm_lvl = usize::from(self.carried_level(caster, Ab::STICKY_NAPALM).clamp(1, 4) - 1);
 
@@ -324,7 +320,7 @@ impl World {
                     damage_amp_bp,
                 );
             }
-            if burn_dur > 0 && (dps > 0 || slow > 0) {
+            if burn_dur > 0 && (dps > 0 || slow.move_speed_pct < 0) {
                 let burn = Mk::Periodic {
                     effect: Ef::FLAMEBREAK_BURN,
                     interval_ticks: r::TICKS_PER_SECOND as u16,
@@ -333,10 +329,7 @@ impl World {
                     is_heal: false,
                     lethal: true,
                     since: self.tick,
-                    delta: bota_core::PeriodicStats {
-                        move_speed_pct: -(slow as i16),
-                        ..bota_core::PeriodicStats::ZERO
-                    },
+                    delta: bota_core::PeriodicStats::of(slow),
                     flags: ModFlags::NONE,
                 };
                 self.apply_ability_mod(v, burn, Some(caster), Ab::FLAMEBREAK, Some(burn_dur));
@@ -384,10 +377,7 @@ impl World {
         self.fell_trees_along(at, at, tree_radius, caster);
         let buff = Mk::stat_mod(
             Ef::FIREFLY,
-            StatDelta {
-                move_speed_pct: self.lv_int(caster, &data.movement_speed_pct_total, lvl) as i16,
-                ..StatDelta::ZERO
-            },
+            self.laid_stat(Ef::FIREFLY, caster, lvl).delta,
             ModFlags::FLIES.and(ModFlags::FREE_PATHING),
         );
         self.apply_ability_stat_mod(caster, buff, Some(caster), Ab::FIREFLY, Some(duration));

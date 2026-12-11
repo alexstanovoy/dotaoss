@@ -72,12 +72,12 @@ pub struct SparkWraith {
     pub launched: bool,
 }
 
-/// A live Tempest Double and the maximum penalty at the end of its timed life.
+/// A live Tempest Double and the rank, counted from zero, of the Tempest Double that made it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct TempestDouble {
     pub main: Entity,
     pub body: Entity,
-    pub max_penalty_pct: i16,
+    pub rank: u8,
 }
 
 /// Power Runes one body has taken for Runic Infusion.

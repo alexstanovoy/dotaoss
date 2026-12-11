@@ -7,7 +7,8 @@ use bota_core::heroes::beastmaster::data::{
 };
 use bota_core::heroes::beastmaster::{RAPTOR_UNITS, RAZORBACK_UNITS, THUNDERHIDE_UNIT};
 use bota_core::{
-    Dispel, ModFlags, ModifierKind, StatDelta, clamp_to_map, isqrt64, move_towards, per_tick, rules,
+    Dispel, Laying, ModFlags, ModifierKind, StatDelta, clamp_to_map, isqrt64, move_towards,
+    per_tick, rules,
 };
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Team, Vec2};
 
@@ -411,11 +412,8 @@ impl World {
         let radius = self.lv_int(caster, &data.damage_radius, level);
         let slow = ModifierKind::stat_mod(
             EffectId::PRIMAL_ROAR_SLOW,
-            StatDelta {
-                move_speed_pct: self.lv_int(caster, &data.slow_movement_speed_pct, level) as i16,
-                attack_speed: self.lv_int(caster, &data.slow_attack_speed_pct, level) as i16,
-                ..StatDelta::ZERO
-            },
+            self.laid_stat(EffectId::PRIMAL_ROAR_SLOW, caster, level)
+                .delta,
             ModFlags::NONE,
         );
         let push_dist = self.lv_aoe(caster, &data.push_distance, level);
@@ -479,8 +477,6 @@ impl World {
     }
 
     fn primal_roar_haste_allies(&mut self, caster: Entity, level: usize) {
-        let haste_pct =
-            self.lv_int(caster, &BEASTMASTER_PRIMAL_ROAR_V.movement_speed, level) as i16;
         let haste_ticks = self.lv_ticks(
             caster,
             &BEASTMASTER_PRIMAL_ROAR_V.movement_speed_duration,
@@ -488,10 +484,8 @@ impl World {
         );
         let haste_mod = ModifierKind::stat_mod(
             EffectId::PRIMAL_ROAR_SPEED,
-            StatDelta {
-                move_speed_pct: haste_pct,
-                ..StatDelta::ZERO
-            },
+            self.laid_stat(EffectId::PRIMAL_ROAR_SPEED, caster, level)
+                .delta,
             ModFlags::NONE,
         );
         let seat = self.owner.get(caster).copied();
@@ -563,11 +557,6 @@ impl World {
             self.carried_level(owner, AbilityId::SUMMON_RAZORBACK)
                 .saturating_sub(1),
         );
-        let slow = self.lv_int(
-            owner,
-            &BEASTMASTER_SUMMON_RAZORBACK_V.boar_moveslow_tooltip,
-            lvl,
-        ) as i16;
         let dur = self.lv_ticks(
             owner,
             &BEASTMASTER_SUMMON_RAZORBACK_V.boar_poison_duration_tooltip,
@@ -577,11 +566,7 @@ impl World {
             on,
             ModifierKind::stat_mod(
                 EffectId::BOAR_POISON,
-                StatDelta {
-                    move_speed_pct: -slow,
-                    attack_speed: -slow,
-                    ..StatDelta::ZERO
-                },
+                self.laid_stat(EffectId::BOAR_POISON, owner, lvl).delta,
                 ModFlags::NONE,
             ),
             Some(by),
@@ -820,20 +805,13 @@ impl World {
     fn apply_inner_beast(&mut self, bearer: Entity) {
         let Some(pos) = self.pos(bearer) else { return };
         let data = &BEASTMASTER_INNER_BEAST_V;
-        let speed = self.lv_int(bearer, &data.bonus_attack_speed, 0);
+        let speed = self.laid_stat(EffectId::INNER_BEAST, bearer, 0).delta;
         let radius = self.lv_int(bearer, &data.radius, 0);
         for ally in self.allies_in_radius(bearer, pos, radius, true) {
             if !self.controls_unit(bearer, ally) {
                 continue;
             }
-            let kind = ModifierKind::stat_mod(
-                EffectId::INNER_BEAST,
-                StatDelta {
-                    attack_speed: speed as i16,
-                    ..StatDelta::ZERO
-                },
-                ModFlags::NONE,
-            );
+            let kind = ModifierKind::stat_mod(EffectId::INNER_BEAST, speed, ModFlags::NONE);
             self.apply_modifier(
                 super::modifiers::ApplyCtx::fixed(ally),
                 Modifier::new(
@@ -1081,11 +1059,8 @@ impl World {
                 enemy,
                 ModifierKind::stat_mod(
                     EffectId::THUNDERHIDE_SLAM,
-                    StatDelta {
-                        move_speed_pct: -50,
-                        attack_speed: -50,
-                        ..StatDelta::ZERO
-                    },
+                    self.laid_stat(EffectId::THUNDERHIDE_SLAM, hide.owner, 0)
+                        .delta,
                     ModFlags::NONE,
                 ),
                 Some(hide.entity),
@@ -1158,10 +1133,7 @@ pub(super) fn drum_modifier(source: Entity, stacks: u16) -> Modifier {
             dispel: Dispel::No,
             stacks,
             max_stacks: DRUM_MAX_STACKS,
-            per_stack: StatDelta {
-                damage_pct: 1,
-                ..StatDelta::ZERO
-            },
+            per_stack: World::effect_stat(EffectId::THUNDERHIDE_DRUM, &Laying::unbonused(0)).delta,
         },
         Some(source),
         Some(Inflictor::Ability(AbilityId::SUMMON_THUNDERHIDE)),

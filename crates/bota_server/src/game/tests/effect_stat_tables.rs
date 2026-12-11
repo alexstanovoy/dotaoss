@@ -1,8 +1,9 @@
 //! Every effect the world lays with a stat change reads that change from the effect's stat table
 //! (`bota_core::effect_stat`), the one source a recording re-derives stats from as well. This
 //! test reads the game's sources: an effect a table call names must have a table, and an effect
-//! still laid with a stat change written in place must be one of those [`INLINE`] lists, which
-//! only shrinks as the effects move onto their tables.
+//! still laid with a stat change written in place must be on [`SNAPSHOT`] (laid later from the
+//! numbers its table gave at the cast, as Dota's modifiers keep the values they were made with)
+//! or on [`INLINE`], which only shrinks as the effects move onto their tables.
 
 #[allow(dead_code)]
 #[path = "../../../../bota_proto/id_codegen.rs"]
@@ -19,7 +20,6 @@ use syn::{Expr, ExprStruct, Member};
 
 /// The effects the world still lays with a stat change written in place, not yet on a table.
 const INLINE: &[&str] = &[
-    "ACID_SPRAY",
     "ALACRITY",
     "ANCESTRAL_SPIRIT_BUFF",
     "ANCESTRAL_SPIRIT_IMMUNITY",
@@ -27,15 +27,11 @@ const INLINE: &[&str] = &[
     "ARCTIC_BURN_FLIGHT",
     "ARCTIC_BURN_SLOW",
     "ASTRAL_IMPRISONMENT_PRISON",
-    "BANE_ENFEEBLE",
     "BATTLE_TRANCE",
     "BATTLE_TRANCE_ALLY",
     "BERSERKERS_RAGE_MAIM",
     "BLINDING_LIGHT",
     "BLOODLUST",
-    "BLOODRAGE",
-    "BLOODSEEKER_THIRST_SPEED",
-    "BOAR_POISON",
     "BOULDER_SMASH_SLOW",
     "BOUNTY_HUNTER_WIND_WALK_SLOW",
     "BREAK_OF_DAWN",
@@ -77,14 +73,11 @@ const INLINE: &[&str] = &[
     "ENIGMA_EVENT_HORIZON",
     "EPICENTER_SLOW",
     "FADE_BOLT_DEBUFF",
-    "FIREFLY",
     "FIRE_SPIRIT_BURN",
-    "FLAMEBREAK_BURN",
     "FLAMETHROWER_DAMAGE",
     "FLESH_GOLEM",
     "FLESH_GOLEM_PLAGUE",
     "FLING_SLOW",
-    "FLUX_DEBUFF",
     "FOWL_PLAY_CHICKEN",
     "FOWL_PLAY_DAMAGE_REDUCTION",
     "FROST_ARROWS_HYPOTHERMIA_SLOW",
@@ -113,11 +106,9 @@ const INLINE: &[&str] = &[
     "HUSKAR_LIFE_BREAK_CHARGE",
     "HUSKAR_LIFE_BREAK_SLOW",
     "ICARUS_DIVE_BURN",
-    "ICE_VORTEX",
     "ICE_WALL_SLOW",
     "INFEST",
     "INK_SWELL_BUFF",
-    "INNER_BEAST",
     "INNER_PEACE",
     "INSATIABLE_HUNGER",
     "JETPACK",
@@ -152,7 +143,6 @@ const INLINE: &[&str] = &[
     "MAGNATAUR_RP_STATS",
     "MAGNATAUR_SHOCKWAVE",
     "MAGNATAUR_SKEWER_SLOW",
-    "MAGNETIC_FIELD_BUFF",
     "MARCI_BODYGUARDED",
     "MARCI_DISPOSE_SLOW",
     "MARCI_REBOUND_SPEED",
@@ -197,8 +187,6 @@ const INLINE: &[&str] = &[
     "POISON_TOUCH",
     "POWERSHOT_SLOW",
     "PRECISION_AURA_BUFF",
-    "PRIMAL_ROAR_SLOW",
-    "PRIMAL_ROAR_SPEED",
     "PRIMAL_SPRING_SLOW",
     "PROXIMITY_MINE_BURN",
     "PSIONIC_TRAP_SLOW",
@@ -237,7 +225,6 @@ const INLINE: &[&str] = &[
     "SNAPFIRE_MAGMA_BURN_SLOW",
     "SNAPFIRE_SCATTERBLAST_SLOW",
     "SOLAR_BIND",
-    "SPARK_WRAITH_SLOW",
     "SPECTRAL_SLUG_ETHEREAL",
     "SPIN_WEB",
     "SPIRIT_FORM",
@@ -253,10 +240,7 @@ const INLINE: &[&str] = &[
     "SUPERNATURAL_STACKS",
     "SWASHBUCKLE_SLOW",
     "TAILWIND",
-    "TEMPEST_DOUBLE_PENALTY",
     "THE_CALLING_SLOW",
-    "THUNDERHIDE_DRUM",
-    "THUNDERHIDE_SLAM",
     "THUNDER_CLAP",
     "THUNDER_STRIKE_SLOW",
     "TIDEBRINGER_SLOW",
@@ -300,16 +284,21 @@ const INLINE: &[&str] = &[
     "ZEUS_STATIC_FIELD_SLOW",
 ];
 
+/// The effects laid with a change written in place from numbers their table gave at the cast and
+/// a system kept: each has a table, which some table call names.
+const SNAPSHOT: &[&str] = &[
+    "ACID_SPRAY",
+    "FLUX_DEBUFF",
+    "ICE_VORTEX",
+    "MAGNETIC_FIELD_BUFF",
+    "SPARK_WRAITH_SLOW",
+];
+
 /// The stat-change literals (`StatDelta { .. }` with a field of its own) each file still writes,
-/// whatever effect they end up on: the change a laying above cannot name keeps its count here.
+/// whatever effect they end up on, but for the changes of a [`SNAPSHOT`] laying: the change a
+/// laying above cannot name keeps its count here.
 const LITERALS: &[(&str, usize)] = &[
-    ("systems/alchemist.rs", 1),
-    ("systems/ancient_apparition.rs", 1),
-    ("systems/arc_warden.rs", 4),
     ("systems/aura.rs", 1),
-    ("systems/batrider.rs", 2),
-    ("systems/beastmaster.rs", 6),
-    ("systems/bloodseeker.rs", 2),
     ("systems/bounty_hunter.rs", 3),
     ("systems/brewlings.rs", 2),
     ("systems/brewmaster.rs", 6),
@@ -434,8 +423,9 @@ fn rust_files(directory: &Path, files: &mut Vec<PathBuf>) -> io::Result<()> {
 struct Scan {
     /// The effects named by a stat-table call (`laid_stat`, `effect_stat`).
     tabled: BTreeSet<String>,
-    /// The effects laid with a stat change written in place.
-    inline: BTreeSet<String>,
+    /// The effects laid with a stat change written in place, each with how many `StatDelta`
+    /// literals are its changes.
+    inline: BTreeMap<String, usize>,
     /// The stat-change literals with a field of their own.
     literals: usize,
 }
@@ -457,17 +447,21 @@ fn effect_name(expression: &Expr) -> Option<String> {
     }
 }
 
-/// Whether `expression` is a stat-change literal with a field of its own.
-fn is_change(expression: &Expr) -> bool {
+/// The type a stat-change literal with a field of its own builds: `StatDelta`, `PeriodicStats`.
+fn change_type(expression: &Expr) -> Option<String> {
     let Expr::Struct(literal) = expression else {
-        return false;
+        return None;
     };
-    let ty = literal
-        .path
-        .segments
-        .last()
-        .map(|segment| segment.ident.to_string());
-    matches!(ty.as_deref(), Some("StatDelta" | "PeriodicStats")) && !literal.fields.is_empty()
+    let ty = literal.path.segments.last()?.ident.to_string();
+    (matches!(ty.as_str(), "StatDelta" | "PeriodicStats") && !literal.fields.is_empty())
+        .then_some(ty)
+}
+
+impl Scan {
+    /// Records `effect` laid with the change `change`.
+    fn lay_inline(&mut self, effect: String, change: &str) {
+        *self.inline.entry(effect).or_default() += usize::from(change == "StatDelta");
+    }
 }
 
 fn field<'a>(literal: &'a ExprStruct, name: &str) -> Option<&'a Expr> {
@@ -495,9 +489,10 @@ impl VisitMut for Scan {
                     }
                     Some("stat_mod") => {
                         if let (Some(effect), Some(change)) = (args.next(), args.next())
-                            && is_change(change)
+                            && let Some(name) = effect_name(effect)
+                            && let Some(change) = change_type(change)
                         {
-                            self.inline.extend(effect_name(effect));
+                            self.lay_inline(name, &change);
                         }
                     }
                     _ => {}
@@ -505,11 +500,11 @@ impl VisitMut for Scan {
             }
             Expr::Struct(literal) => {
                 if let Some(effect) = field(literal, "effect").and_then(effect_name)
-                    && ["delta", "per_stack"]
+                    && let Some(change) = ["delta", "per_stack"]
                         .iter()
-                        .any(|name| field(literal, name).is_some_and(is_change))
+                        .find_map(|name| field(literal, name).and_then(change_type))
                 {
-                    self.inline.insert(effect);
+                    self.lay_inline(effect, &change);
                 }
                 let ty = literal.path.segments.last().map(|s| s.ident.to_string());
                 if ty.as_deref() == Some("StatDelta") && !literal.fields.is_empty() {
@@ -590,10 +585,13 @@ fn every_effect_a_stat_table_call_names_has_a_table() {
 fn every_effect_laid_with_a_stat_change_has_a_table_or_is_still_listed_inline() {
     let effects = effects_by_name();
     let scans = game_scans();
-    let laid: BTreeSet<&String> = scans.values().flat_map(|scan| &scan.inline).collect();
+    let laid: BTreeSet<&String> = scans.values().flat_map(|scan| scan.inline.keys()).collect();
     let listed: BTreeSet<&str> = INLINE.iter().copied().collect();
     let mut wrong = Vec::new();
-    for name in &laid {
+    for name in laid
+        .iter()
+        .filter(|name| !SNAPSHOT.contains(&name.as_str()))
+    {
         if !listed.contains(name.as_str()) {
             wrong.push(format!(
                 "{name}: laid with a stat change in place; lay it from its table"
@@ -616,18 +614,50 @@ fn every_effect_laid_with_a_stat_change_has_a_table_or_is_still_listed_inline() 
 }
 
 #[test]
+fn every_effect_laid_from_a_snapshot_takes_it_from_its_table() {
+    let effects = effects_by_name();
+    let scans = game_scans();
+    let tabled: BTreeSet<&String> = scans.values().flat_map(|scan| &scan.tabled).collect();
+    let laid: BTreeSet<&String> = scans.values().flat_map(|scan| scan.inline.keys()).collect();
+    let mut wrong = Vec::new();
+    for &name in SNAPSHOT {
+        if INLINE.contains(&name) {
+            wrong.push(format!("{name}: on both SNAPSHOT and INLINE"));
+        }
+        if !has_table(&effects, name) {
+            wrong.push(format!("{name}: give it a stat table"));
+        }
+        if !tabled.iter().any(|tabled| tabled.as_str() == name) {
+            wrong.push(format!("{name}: no table call takes its snapshot"));
+        }
+        if !laid.iter().any(|laid| laid.as_str() == name) {
+            wrong.push(format!(
+                "{name}: no longer laid in place; take it off SNAPSHOT"
+            ));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[test]
 fn stat_change_literals_only_shrink() {
     let scans = game_scans();
     let mut wrong = Vec::new();
     for (path, scan) in &scans {
+        let snapshots: usize = scan
+            .inline
+            .iter()
+            .filter(|(name, _)| SNAPSHOT.contains(&name.as_str()))
+            .map(|(_, literals)| literals)
+            .sum();
+        let literals = scan.literals - snapshots;
         let ceiling = LITERALS
             .iter()
             .find(|(listed, _)| listed == path)
             .map_or(0, |&(_, ceiling)| ceiling);
-        if scan.literals != ceiling {
+        if literals != ceiling {
             wrong.push(format!(
-                "{path}: {} stat-change literals, listed {ceiling}",
-                scan.literals
+                "{path}: {literals} stat-change literals, listed {ceiling}"
             ));
         }
     }
@@ -661,7 +691,7 @@ fn the_scan_sees_table_calls_inline_layings_and_literals() {
     );
     assert_eq!(
         scan.inline,
-        BTreeSet::from(["X".to_owned(), "Z".to_owned()])
+        BTreeMap::from([("X".to_owned(), 1), ("Z".to_owned(), 0)])
     );
     assert_eq!(scan.literals, 1);
 }

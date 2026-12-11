@@ -55,7 +55,10 @@ impl World {
             beats: 0,
             alone: self.flux_target_alone(caster, cast.target),
             damage_per_second: self.lv_int(caster, &ARC_WARDEN_FLUX_V.damage_per_second, level),
-            slow_pct: self.lv_int(caster, &ARC_WARDEN_FLUX_V.move_speed_slow_pct, level) as i16,
+            slow_pct: -self
+                .laid_stat(EffectId::FLUX_DEBUFF, caster, level)
+                .delta
+                .move_speed_pct,
             silences: self.lv_int(caster, &ARC_WARDEN_FLUX_V.applies_silence, level) > 0,
             handed_from: None,
         };
@@ -194,7 +197,10 @@ impl World {
             center,
             radius: self.lv_aoe(caster, &data.radius, level),
             ends_at: self.tick + self.lv_ticks(caster, &data.duration, level),
-            attack_speed: self.lv_int(caster, &data.attack_speed_bonus, level) as i16,
+            attack_speed: self
+                .laid_stat(EffectId::MAGNETIC_FIELD_BUFF, caster, level)
+                .delta
+                .attack_speed,
         };
         let fields = &mut self.arc_warden.fields;
         if fields.len() >= MAX_MAGNETIC_FIELDS {
@@ -424,7 +430,10 @@ impl World {
             ends_at: self.tick + lifetime,
             damage: self.lv_int(caster, &data.spark_damage_base, level),
             slow_ticks: self.lv_ticks(caster, &data.ministun_duration, level),
-            slow_pct: self.lv_int(caster, &data.move_speed_slow_pct, level) as i16,
+            slow_pct: -self
+                .laid_stat(EffectId::SPARK_WRAITH_SLOW, caster, level)
+                .delta
+                .move_speed_pct,
             speed: self.lv_int(caster, &data.wraith_speed_base, level),
             vision_ticks: self.lv_ticks(caster, &data.wraith_vision_duration, level),
             launched: false,
@@ -670,7 +679,7 @@ impl World {
         self.arc_warden.doubles.push(TempestDouble {
             main,
             body,
-            max_penalty_pct: self.lv_int(main, &data.max_slow, level) as i16,
+            rank: level.min(usize::from(u8::MAX)) as u8,
         });
         let bounty = Bounty {
             gold: GoldRange::exactly(self.lv_int(main, &data.bounty_gold, level)),
@@ -741,10 +750,9 @@ impl World {
         }
     }
 
-    /// Puts the penalty of the double's age on it: a slow in basis points and a whole-percent
-    /// miss chance, both growing in a straight line to their maximum over its lifetime.
+    /// Puts the penalty of the double's age on it, which grows over its lifetime.
     fn wear_double_penalty(&mut self, body: Entity) {
-        let Some(double) = self.arc_warden.doubles.iter().find(|row| row.body == body) else {
+        let Some(&double) = self.arc_warden.doubles.iter().find(|row| row.body == body) else {
             return;
         };
         let Some((remaining, total)) = self
@@ -753,19 +761,16 @@ impl World {
         else {
             return;
         };
-        let lifetime = i64::from(total).max(1);
-        let age = i64::from(total.saturating_sub(remaining));
-        let max = i64::from(double.max_penalty_pct);
-        let miss = (max * age / lifetime) as i16;
+        let mut delta = {
+            let values = self.caster_values(double.main);
+            let laying = Laying::new(usize::from(double.rank), &values)
+                .with_age(total.saturating_sub(remaining), total);
+            Self::effect_stat(EffectId::TEMPEST_DOUBLE_PENALTY, &laying).delta
+        };
+        // The slow rides on the modifier's extra state, as the stat sums read it there.
+        let move_speed_bp = std::mem::take(&mut delta.move_speed_bp);
         let penalty = Modifier::new(
-            ModifierKind::stat_mod(
-                EffectId::TEMPEST_DOUBLE_PENALTY,
-                StatDelta {
-                    evasion_pct: -miss,
-                    ..StatDelta::ZERO
-                },
-                ModFlags::NONE,
-            ),
+            ModifierKind::stat_mod(EffectId::TEMPEST_DOUBLE_PENALTY, delta, ModFlags::NONE),
             None,
             Some(Inflictor::Ability(AbilityId::TEMPEST_DOUBLE)),
             None,
@@ -773,7 +778,7 @@ impl World {
         self.put_modifier(
             body,
             penalty.with_extra(crate::game::ModifierExtra {
-                move_speed_bp: -((max * 100 * age / lifetime) as i16),
+                move_speed_bp,
                 ..Default::default()
             }),
         );

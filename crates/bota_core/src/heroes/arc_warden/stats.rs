@@ -1,7 +1,49 @@
 //! What Arc Warden's effects do to stats.
 
-use super::data::ARC_WARDEN_RUNIC_INFUSION_V as RUNIC_INFUSION;
+use super::data::{
+    ARC_WARDEN_FLUX_V as FLUX, ARC_WARDEN_MAGNETIC_FIELD_V as MAGNETIC_FIELD,
+    ARC_WARDEN_RUNIC_INFUSION_V as RUNIC_INFUSION, ARC_WARDEN_SPARK_WRAITH_V as SPARK_WRAITH,
+    ARC_WARDEN_TEMPEST_DOUBLE_V as TEMPEST_DOUBLE,
+};
 use crate::{EffectStat, Laying, StatDelta};
+
+/// Flux's slow on a victim standing alone.
+pub fn flux_debuff(laying: &Laying<'_>) -> EffectStat {
+    EffectStat::of(StatDelta {
+        move_speed_pct: -(laying.int(&FLUX.move_speed_slow_pct) as i16),
+        ..StatDelta::ZERO
+    })
+}
+
+/// Magnetic Field's attack speed.
+pub fn magnetic_field_buff(laying: &Laying<'_>) -> EffectStat {
+    EffectStat::of(StatDelta {
+        attack_speed: laying.int(&MAGNETIC_FIELD.attack_speed_bonus) as i16,
+        ..StatDelta::ZERO
+    })
+}
+
+/// Spark Wraith's slow.
+pub fn spark_wraith_slow(laying: &Laying<'_>) -> EffectStat {
+    EffectStat::of(StatDelta {
+        move_speed_pct: -(laying.int(&SPARK_WRAITH.move_speed_slow_pct) as i16),
+        ..StatDelta::ZERO
+    })
+}
+
+/// The Tempest Double's penalty: a slow in basis points and a whole-percent miss chance, both
+/// growing in a straight line to their most over the double's lifetime.
+pub fn tempest_double_penalty(laying: &Laying<'_>) -> EffectStat {
+    let (elapsed, lifetime) = laying.age;
+    let lifetime = i64::from(lifetime).max(1);
+    let age = i64::from(elapsed).min(lifetime);
+    let most = i64::from(laying.int(&TEMPEST_DOUBLE.max_slow) as i16);
+    EffectStat::of(StatDelta {
+        evasion_pct: -((most * age / lifetime) as i16),
+        move_speed_bp: -((most * 100 * age / lifetime) as i16),
+        ..StatDelta::ZERO
+    })
+}
 
 /// Runic Infusion's attributes, gathered a stack a rune.
 pub fn runic_infusion_stacks(laying: &Laying<'_>) -> EffectStat {

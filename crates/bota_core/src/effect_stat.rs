@@ -53,6 +53,9 @@ pub struct Laying<'a> {
     /// The wearer's mana as it is laid, and its most: for a change that grows as the wearer's
     /// mana runs low.
     pub wearer_mana: (Fixed, Fixed),
+    /// How many ticks the effect has been worn, and how many it lasts in all: for a change that
+    /// grows or fades over the effect's lifetime.
+    pub age: (u32, u32),
     /// A value of the caster's at a rank counted from zero, with every bonus the caster holds.
     values: &'a dyn Fn(&Lv, usize) -> Dec,
 }
@@ -65,6 +68,7 @@ impl<'a> Laying<'a> {
             stacks: 1,
             on_caster: false,
             wearer_mana: (Fixed::ZERO, Fixed::ZERO),
+            age: (0, 0),
             values,
         }
     }
@@ -91,6 +95,15 @@ impl<'a> Laying<'a> {
     pub fn with_wearer_mana(self, mana: Fixed, most: Fixed) -> Self {
         Self {
             wearer_mana: (mana, most),
+            ..self
+        }
+    }
+
+    /// The same laying `elapsed` ticks into an effect lasting `lifetime` ticks.
+    #[must_use]
+    pub fn with_age(self, elapsed: u32, lifetime: u32) -> Self {
+        Self {
+            age: (elapsed, lifetime),
             ..self
         }
     }

@@ -188,16 +188,17 @@ const EFFECTS: &[EffectDef] = &[
         per_source: true,
         ..effect!(dispellable_debuff, WILD_AXES_AMP)
     },
-    effect!(dispellable_debuff, BOAR_POISON),
+    effect!(dispellable_debuff, BOAR_POISON).with_stat(stats::boar_poison),
     effect!(dispellable_debuff, RAPTOR_ROOT),
-    effect!(buff, INNER_BEAST),
-    effect!(gathered, THUNDERHIDE_DRUM),
-    effect!(dispellable_debuff, THUNDERHIDE_SLAM),
-    effect!(dispellable_debuff, PRIMAL_ROAR_SLOW),
+    effect!(buff, INNER_BEAST).with_stat(stats::inner_beast),
+    effect!(gathered, THUNDERHIDE_DRUM).with_stat(stats::thunderhide_drum),
+    effect!(dispellable_debuff, THUNDERHIDE_SLAM).with_stat(stats::thunderhide_slam),
+    effect!(dispellable_debuff, PRIMAL_ROAR_SLOW).with_stat(stats::primal_roar_slow),
     EffectDef {
         dispellable: true,
         ..effect!(buff, PRIMAL_ROAR_SPEED)
-    },
+    }
+    .with_stat(stats::primal_roar_speed),
 ];
 
 hero_entry!(

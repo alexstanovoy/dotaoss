@@ -1,7 +1,7 @@
 //! Bloodseeker (`npc_dota_hero_bloodseeker`): Bloodrage, Blood Rite, Thirst,
 //! Sanguivore (innate), and Rupture.
 
-use bota_core::{ModFlags, ModifierKind as Mk, StatDelta, isqrt64, kind_def};
+use bota_core::{Laying, ModFlags, ModifierKind as Mk, isqrt64, kind_def};
 use bota_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind, Vec2,
 };
@@ -33,19 +33,9 @@ impl World {
             return false;
         }
         let duration = self.lv_ticks(caster, &BLOODRAGE_V.duration, lvl).max(1);
-        let attack_speed = self
-            .lv_int(caster, &BLOODRAGE_V.attack_speed, lvl)
-            .clamp(0, i32::from(i16::MAX)) as i16;
-        let spell_amp_pct = self
-            .lv_int(caster, &BLOODRAGE_V.spell_amp, lvl)
-            .clamp(0, i32::from(i16::MAX)) as i16;
         let kind = Mk::stat_mod(
             Ef::BLOODRAGE,
-            StatDelta {
-                attack_speed,
-                spell_amp_pct,
-                ..StatDelta::ZERO
-            },
+            self.laid_stat(Ef::BLOODRAGE, caster, lvl).delta,
             ModFlags::NONE,
         );
         self.apply_ability_stat_mod(caster, kind, Some(caster), Ab::BLOODRAGE, Some(duration));
@@ -483,14 +473,13 @@ impl World {
         }
 
         if total_pct > 0 {
-            let speed_mod = Mk::stat_mod(
-                Ef::BLOODSEEKER_THIRST_SPEED,
-                StatDelta {
-                    move_speed_pct: total_pct.clamp(0, i64::from(i16::MAX)) as i16,
-                    ..StatDelta::ZERO
-                },
-                ModFlags::NONE,
-            );
+            let haste = {
+                let values = self.caster_values(owner);
+                let stacks = total_pct.clamp(0, i64::from(i16::MAX)) as u16;
+                let laying = Laying::new(lvl, &values).with_stacks(stacks);
+                Self::effect_stat(Ef::BLOODSEEKER_THIRST_SPEED, &laying)
+            };
+            let speed_mod = Mk::stat_mod(Ef::BLOODSEEKER_THIRST_SPEED, haste.delta, ModFlags::NONE);
             self.apply_ability_stat_mod(owner, speed_mod, Some(owner), Ab::THIRST, Some(2));
         } else {
             self.clear_thirst_speed(owner);

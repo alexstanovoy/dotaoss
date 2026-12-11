@@ -301,20 +301,7 @@ impl World {
             return false;
         };
         let radius = self.lv_int(caster, &ANCIENT_APPARITION_ICE_VORTEX_V.radius, lvl);
-        let slow_pct = self
-            .lv_int(
-                caster,
-                &ANCIENT_APPARITION_ICE_VORTEX_V.movement_speed_pct,
-                lvl,
-            )
-            .clamp(-100, 0) as i16;
-        let mr_pct = self
-            .lv_int(
-                caster,
-                &ANCIENT_APPARITION_ICE_VORTEX_V.spell_resist_pct,
-                lvl,
-            )
-            .clamp(-100, 0) as i16;
+        let debuff = self.laid_stat(Ef::ICE_VORTEX, caster, lvl).delta;
         let vision_radius = self.lv_int(caster, &ANCIENT_APPARITION_ICE_VORTEX_V.vision_aoe, lvl);
         let dps = self
             .lv_int(
@@ -338,8 +325,8 @@ impl World {
             center: to,
             radius,
             drag_speed_per_tick: Fixed::ZERO,
-            slow_pct,
-            mr_pct,
+            slow_pct: debuff.move_speed_pct,
+            mr_pct: debuff.magic_resist_pct,
             vision_radius,
             dps,
             remaining_ticks: duration,

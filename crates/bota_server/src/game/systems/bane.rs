@@ -153,9 +153,6 @@ impl World {
         };
         let victim = uc.target;
 
-        let dmg_red = self
-            .lv_int(caster, &BANE_ENFEEBLE_V.damage_reduction, lvl)
-            .clamp(0, 100) as i16;
         let tick_dmg = self.lv_int(caster, &BANE_ENFEEBLE_V.enfeeble_tick_damage, lvl);
         let interval = self
             .lv_ticks(caster, &BANE_ENFEEBLE_V.damage_tick_rate, lvl)
@@ -172,10 +169,9 @@ impl World {
                 is_heal: false,
                 lethal: true,
                 since: self.tick,
-                delta: bota_core::PeriodicStats {
-                    damage_pct: -dmg_red,
-                    ..bota_core::PeriodicStats::ZERO
-                },
+                delta: bota_core::PeriodicStats::of(
+                    self.laid_stat(Ef::BANE_ENFEEBLE, caster, lvl).delta,
+                ),
                 flags: ModFlags::NONE,
             },
             Some(caster),

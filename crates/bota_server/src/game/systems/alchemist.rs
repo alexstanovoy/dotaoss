@@ -70,7 +70,10 @@ impl World {
         let radius = self.lv_int(caster, &ALCHEMIST_ACID_SPRAY_V.radius, lvl);
         let duration = self.lv_ticks(caster, &ALCHEMIST_ACID_SPRAY_V.duration, lvl);
         let damage = self.lv_int(caster, &ALCHEMIST_ACID_SPRAY_V.damage, lvl);
-        let armor_red = self.lv_int(caster, &ALCHEMIST_ACID_SPRAY_V.armor_reduction, lvl);
+        let armor_cut = self
+            .laid_stat(Ef::ACID_SPRAY, caster, lvl)
+            .delta
+            .armor_tenths;
         let tick_rate = self
             .lv_ticks(caster, &ALCHEMIST_ACID_SPRAY_V.tick_rate, lvl)
             .clamp(1, u32::from(u16::MAX)) as u16;
@@ -90,7 +93,7 @@ impl World {
                 radius,
                 damage,
                 damage_amp_bp: amp,
-                armor_reduction: armor_red as i16,
+                armor_reduction: -armor_cut / 10,
                 interval_ticks: tick_rate,
                 next_tick_in: 1,
                 remaining_ticks: duration,

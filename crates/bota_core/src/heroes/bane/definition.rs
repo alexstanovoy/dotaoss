@@ -50,7 +50,9 @@ pub const HERO_DEF: HeroDef = hero_def!(
 );
 
 const EFFECTS: &[EffectDef] = &[
-    effect!(dispellable_debuff, BANE_ENFEEBLE).with_tick_schedule(crate::TickSchedule::ImmediateNoFinal),
+    effect!(dispellable_debuff, BANE_ENFEEBLE)
+        .with_stat(stats::enfeeble)
+        .with_tick_schedule(crate::TickSchedule::ImmediateNoFinal),
     effect!(dispellable_debuff, BANE_NIGHTMARE_INVULN),
     effect!(dispellable_debuff, BANE_NIGHTMARE),
     EffectDef {

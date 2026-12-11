@@ -30,8 +30,8 @@ const ABILITY_IDS: &[AbilityId] = &[
 const ABILITIES: &[AbilityDef] = &[BLOODRAGE, BLOOD_RITE, THIRST, RUPTURE, SANGUIVORE];
 
 const EFFECTS: &[EffectDef] = &[
-    effect!(fleeting, BLOODRAGE),
-    effect!(buff, BLOODSEEKER_THIRST_SPEED),
+    effect!(fleeting, BLOODRAGE).with_stat(stats::bloodrage),
+    effect!(buff, BLOODSEEKER_THIRST_SPEED).with_stat(stats::thirst_speed),
     effect!(debuff, BLOODSEEKER_THIRST_VISION).with_caster_sight(200, true),
     effect!(debuff, BLOODSEEKER_RUPTURE),
 ];
