@@ -229,8 +229,8 @@ fn phoenix_scepter_shard_talents_passenger_refresh_and_reset() {
         .talent("special_bonus_unique_phoenix_1");
     assert_fixed_near(
         s.view(phoenix).hp_regen - reg0,
-        fx(25),
-        Fixed::from_ratio(1, 2),
+        Fixed::from_ratio(25, 30).mul_ratio(30, 1),
+        Fixed::ZERO,
         "L15L +25 HP regen",
     );
 

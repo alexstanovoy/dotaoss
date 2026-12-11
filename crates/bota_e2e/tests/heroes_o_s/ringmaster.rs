@@ -4,7 +4,7 @@ use bota_proto::{
     AbilityId as Ab, AbilitySlot, DamageKind, EffectId as Ef, Fixed, HeroId, ItemId, Order,
     RejectReason, StatusFlags, Target,
 };
-use bota_testkit::{ARENA_WEST, DurationExt, Seat, arena_east, assert_duration_approx};
+use bota_testkit::{ARENA_WEST, DurationExt, Seat, arena_east};
 
 use super::{
     HOME, RIVER, arena, dmg_by, fx, home_at, home_dx, passive_arena, pt, solo_mid_passive,
@@ -365,12 +365,10 @@ fn ringmaster_wheel_of_wonder_does_not_slow_or_mesmerize_debuff_immune_enemy() {
             .into_iter()
             .any(|amt| amt >= 40)
     });
-    // Measured on the 30 Hz tick grid: within one 33.3 ms tick.
-    assert_duration_approx(
-        s.game_time() - cast_time,
-        5.2.s(),
-        34.ms(),
-        "BKB enemy must not trigger premature Wheel detonation",
+    // One order frame, 0.2s cast point, 1s travel and 4s trap.
+    assert_eq!(
+        bota_e2e::frames(s.game_time() - cast_time),
+        1 + 6 + 30 + 120
     );
 }
 

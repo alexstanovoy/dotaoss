@@ -410,10 +410,7 @@ fn hammer_of_purity_universal_hero_ability_draft() {
         .total();
     let hammer = bota_core::heroes::omniknight::data::OMNIKNIGHT_HAMMER_OF_PURITY_V;
     let expected = hammer.bonus_damage.at(0).int() + white * hammer.base_damage.at(0).int() / 100;
-    assert!(
-        (dealt - expected).abs() <= 2,
-        "dealt={dealt} exp={expected}"
-    );
+    assert_eq!(dealt, expected);
 }
 
 #[test]
@@ -455,8 +452,11 @@ fn hammer_of_purity_healing_includes_the_physical_attack_against_a_hero() {
     let pure_only_pulse = (30 + 53 * 25 / 100) * 40 / 400;
     let valid_pulses: Vec<i32> = (53..=63)
         .filter(|&roll| {
-            let mit = bota_core::mitigate(roll, DamageKind::Physical, axe_armor, 0);
-            (mit - phys_report).abs() <= 1 || (mit - (phys_report - 1)).abs() <= 1
+            // A single physical packet rounds up after armor.
+            bota_core::Damage::whole(roll)
+                .mitigate(DamageKind::Physical, axe_armor, 0)
+                .ceil()
+                == phys_report
         })
         .map(|roll| ((30 + 53 * 25 / 100) + roll) * 40 / 400)
         .collect();

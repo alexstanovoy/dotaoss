@@ -86,7 +86,10 @@ fn riki_base_stats_innate_backstab_angle_potency_illusion_break_and_talent() {
         .total()
     };
     let (ill_behind, ill_front) = (ill_hit(&mut s, home_dx(120)), ill_hit(&mut s, home_dx(280)));
-    assert!((ill_behind - ill_front).abs() <= 15);
+    // Two independent rolls, reduced by Manta and positive armor. No backstab term.
+    let v = s.unit_view(ill);
+    let spread = v.attack_damage_max - v.attack_damage_min;
+    assert!((ill_behind - ill_front).abs() <= spread);
 }
 
 #[test]
@@ -492,8 +495,8 @@ fn riki_scepter_tricks_of_the_trade_ground_cast_gets_ally_bonus() {
 }
 
 #[test]
-fn riki_l15_tricks_base_attack_damage_talent_scales_off_bonus_damage() {
-    let measure = |with_talent: bool| -> i32 {
+fn riki_l15_tricks_talent_scales_only_base_damage() {
+    let measure = |with_talent: bool| {
         let (mut s, [riki, sven]) = arena([
             Seat::rad(HeroId::RIKI)
                 .level(15)
@@ -508,26 +511,33 @@ fn riki_l15_tricks_base_attack_damage_talent_scales_off_bonus_damage() {
             s.hero(riki).talent(TalentSlot(3));
         }
         s.hero(sven).root_self(10.s());
-        s.measure(sven, |s| {
-            let mark = s.checkpoint();
-            s.hero(riki)
-                .cast_on(Ab::TRICKS_OF_THE_TRADE, ARENA_WEST)
-                .until_cast();
-            s.wait_until(1.5.s(), "Tricks hits Sven", |s| {
-                s.events_for(sven)
-                    .since(mark)
-                    .damaged(sven)
-                    .by_attack()
-                    .any()
-            });
-        })
-        .damaged(sven)
-        .by_attack()
-        .amounts()[0]
+        // Exclude both Rapiers (100 base + 250 attack each). Only 15% of
+        // white damage is added by the talent before armor.
+        let white = s.view(riki).attack_damage_min - 2 * (100 + 250);
+        let extra = bota_core::Damage::whole(white * 15 / 100)
+            .mitigate(DamageKind::Physical, s.view(sven).armor, 0)
+            .health();
+        let hit = s
+            .measure(sven, |s| {
+                let mark = s.checkpoint();
+                s.hero(riki)
+                    .cast_on(Ab::TRICKS_OF_THE_TRADE, ARENA_WEST)
+                    .until_cast();
+                s.wait_until(1.5.s(), "Tricks hits Sven", |s| {
+                    s.events_for(sven)
+                        .since(mark)
+                        .damaged(sven)
+                        .by_attack()
+                        .any()
+                });
+            })
+            .damaged(sven)
+            .by_attack()
+            .amounts()[0];
+        (hit, extra)
     };
-    let delta = measure(true) - measure(false);
-    assert!(
-        (1..=15).contains(&delta),
-        "L15 Tricks scales off base dmg only, got delta={delta}"
-    );
+    let (boosted, extra) = measure(true);
+    // Subtracting two ceiled physical packets can floor or ceil the extra damage.
+    let delta = boosted - measure(false).0;
+    assert!((extra.to_int()..=-(-extra).to_int()).contains(&delta));
 }

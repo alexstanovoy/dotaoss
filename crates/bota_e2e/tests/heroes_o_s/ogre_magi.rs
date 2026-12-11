@@ -102,7 +102,7 @@ fn ogre_magi_fireblast_unrefined_scepter_bkb_and_linkens() {
     s.hero(ogre)
         .cast_on(Ab::UNREFINED_FIREBLAST, foe)
         .until_cast();
-    assert!(((mana0 - s.view(ogre).mana) - mana0 * 35 / 100).abs() <= 2);
+    assert_eq!(mana0 - s.view(ogre).mana, mana0 * 35 / 100);
     assert!(s.view(foe).hp < hp_unr);
     s.expect_status(foe, StatusFlags::STUNNED);
 }

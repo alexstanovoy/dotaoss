@@ -2,7 +2,7 @@
 
 use bota_core::NeutralKind;
 use bota_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, HeroId, ItemId};
-use bota_testkit::{ARENA_WEST, DurationExt, Seat, TestServer, arena_east};
+use bota_testkit::{DurationExt, Seat, TestServer, arena_east};
 
 use super::{HOME, arena, assert_dmg_by, fx, home_dx, passive_arena, pt};
 
@@ -283,7 +283,7 @@ fn sand_king_burrowstrike_alt_cast_casts_immediately_without_walking() {
         .until_cast();
     s.advance(0.35.s());
     s.expect_cooldown(sk, Ab::BURROWSTRIKE);
-    assert!((s.view(sk).pos.x.to_int() - ARENA_WEST.x.to_int() - 550).abs() <= 15);
+    assert_eq!(s.view(sk).pos, arena_east(550));
 }
 
 /// S11-11: Casting Sand Storm disjoints incoming attack projectiles.

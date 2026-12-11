@@ -153,7 +153,11 @@ fn fade_bolt_jump_decay_and_arcane_supremacy_spell_amp() {
         log.damaged(p1).by(Ab::FADE_BOLT).total(),
         log.damaged(p2).by(Ab::FADE_BOLT).total(),
     );
-    assert!((936..=946).contains(&(d2 * 1000 / d1)));
+    // First jump loses 6% of 325. Apply 21% spell amp and each target's resistance.
+    let hit = |raw: i64, foe| {
+        ((raw * 121 * i64::from(10000 - s.view(foe).magic_resist_bp()) + 999999) / 1_000_000) as i32
+    };
+    assert_eq!((d1, d2), (hit(325, p1), hit(325 * 94 / 100, p2)));
     s.expect_effect(p1, Ef::FADE_BOLT_DEBUFF);
     s.expect_effect(p2, Ef::FADE_BOLT_DEBUFF);
 
@@ -908,7 +912,10 @@ fn rubick_l25_stolen_spell_amp_applies_to_stolen_shadowraze() {
         })
     };
     let (base, boosted) = (run(false), run(true));
-    assert!(base > 0 && (boosted - base * 130 / 100).abs() <= 5);
+    // The base packet ceils. Applying 130% to its open lower and closed upper bounds
+    // then rounding up again gives the only possible boosted packets.
+    assert!(base > 0);
+    assert!(((base - 1) * 130 / 100 + 1..=(base * 130 + 99) / 100).contains(&boosted));
 }
 
 #[test]
@@ -980,7 +987,10 @@ fn rubick_stolen_spell_amp_talent_amplifies_stolen_lucent_beam() {
         })
     };
     let (without, with) = (measure(false), measure(true));
-    assert!(without > 150 && (with - without * 130 / 100).abs() <= 5);
+    // The base packet ceils. Applying 130% to its open lower and closed upper bounds
+    // then rounding up again gives the only possible boosted packets.
+    assert!(without > 150);
+    assert!(((without - 1) * 130 / 100 + 1..=(without * 130 + 99) / 100).contains(&with));
 }
 
 #[test]

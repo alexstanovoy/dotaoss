@@ -86,8 +86,8 @@ fn spirit_lance_damages_slows_and_spawns_illusion() {
     assert!(s.view(foe).hp < hp0);
     assert_fixed_near(
         s.view(foe).move_speed,
-        ms0 * Fixed::from_ratio(65, 100),
-        fx(2),
+        ms0.mul_ratio(65, 100),
+        Fixed::ZERO,
         "Spirit Lance L4 -35% slow",
     );
     assert_eq!(s.illusions_of(pl).len(), 1);
@@ -344,8 +344,8 @@ fn juxtapose_shard_invis_decoy_and_breaks_on_spell_or_attack() {
     s.expect_status(pl, StatusFlags::INVISIBLE);
     assert_fixed_near(
         s.view(pl).move_speed,
-        fx(285) * Fixed::from_ratio(115, 100),
-        Fixed::ONE,
+        fx(285).mul_ratio(115, 100),
+        Fixed::ZERO,
         "Shard Juxtapose +15% MS",
     );
     assert_eq!(s.unit_view(s.illusions_of(pl)[0]).pos, cast_pos);
