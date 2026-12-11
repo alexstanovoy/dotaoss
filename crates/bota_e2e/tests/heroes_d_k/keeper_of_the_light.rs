@@ -75,10 +75,8 @@ fn kotl_illuminate_early_release_talents_and_bkb() {
     });
     s.advance(50.ms());
     let cd = s.view(kotl).ability(Ab::ILLUMINATE).cooldown_left;
-    assert!(
-        (260..=300).contains(&cd),
-        "L10L -2s CD = 11s total (~285t left after 1.5s channel, got {cd})"
-    );
+    // 11s cooldown less the 1.5s channel, the release order and ceil(50ms * 30Hz).
+    assert_eq!(cd, 11 * 30 - 45 - 1 - 2);
     s.advance(1.3.s());
     assert!(
         s.view(foe).hp < hp0,
@@ -245,7 +243,8 @@ fn kotl_blinding_light_destroys_trees_in_150_radius_on_landing() {
             let norm = if dx != 0 && dy != 0 { 1414 } else { 1000 };
             let step = |d: i32| Vec2::from_ints(dx * d * 1000 / norm, dy * d * 1000 / norm);
             let (land, start, center) = (tpos - step(125), tpos - step(525), tpos - step(625));
-            if !(115..=135).contains(&dist_units(land, tpos))
+            // Cardinal step is 125, diagonal step floors sqrt(2 * 88²).
+            if !(124..=125).contains(&dist_units(land, tpos))
                 || !trees
                     .iter()
                     .all(|&o| o == tpos || dist_units(o, land) > 170)
@@ -258,22 +257,20 @@ fn kotl_blinding_light_destroys_trees_in_150_radius_on_landing() {
             {
                 s.hero(kotl).stop();
                 s.hero(axe).stop();
-                chosen = Some((idx as u32, tpos, center));
+                chosen = Some((idx as u32, tpos, center, dist_units(land, tpos)));
                 break 'outer;
             }
         }
     }
-    let (tree_idx, tree_pos, cast_at) = chosen.expect("open Blinding Light corridor near tree");
+    let (tree_idx, tree_pos, cast_at, expected) =
+        chosen.expect("open Blinding Light corridor near tree");
     s.advance(100.ms());
     s.hero(kotl)
         .cast_on(Ab::BLINDING_LIGHT, cast_at)
         .until_cast();
     s.advance(1.2.s());
     let landed_dist = dist_units(s.view(axe).pos, tree_pos);
-    assert!(
-        (105..=145).contains(&landed_dist),
-        "landed {landed_dist}u from tree"
-    );
+    assert_eq!(landed_dist, expected);
     assert!(s.view_of(kotl).felled_trees.contains(&tree_idx));
     assert!(
         s.view_of(kotl)

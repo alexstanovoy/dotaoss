@@ -18,13 +18,6 @@ const Q: Ab = Ab::QUAS;
 const W: Ab = Ab::WEX;
 const E: Ab = Ab::EXORT;
 
-fn assert_near(actual: Fixed, expected: Fixed, what: &str) {
-    assert!(
-        (actual.raw - expected.raw).abs() <= 128,
-        "{what}: {actual} vs expected {expected}"
-    );
-}
-
 fn invoker_l25(enemy_dx: i32) -> (TestServer, SeatHandle, SeatHandle) {
     let (s, [inv, foe]) = TestServer::arena([
         Seat::rad(HeroId::INVOKER)
@@ -93,7 +86,7 @@ fn invoker_hud_layout_empty_slot_rejection_orb_ring_and_attributes() {
     for orb in [Q, Q, Q, W] {
         s2.hero(inv2).cast(orb).until_cast();
     }
-    assert_near(
+    assert_eq!(
         s2.view(inv2).move_speed,
         base_ms.mul_ratio(1042, 1000),
         "Wex 7 +4.2% MS",
@@ -125,7 +118,7 @@ fn invoker_hud_layout_empty_slot_rejection_orb_ring_and_attributes() {
     s3.hero(inv3).cast(W).until_cast();
     s3.advance(50.ms());
     let wanted = i64::from(ms_w0.raw) * 10_060 / 10_000;
-    assert!((i64::from(s3.view(inv3).move_speed.raw) - wanted).abs() <= 2);
+    assert_eq!(i64::from(s3.view(inv3).move_speed.raw), wanted);
 }
 
 #[test]
@@ -444,7 +437,7 @@ fn forge_spirit_replace_armor_melt_and_alacrity_parity() {
     s.unit(spirit).attack(foe).until_hit();
     s.unit(spirit).stop();
     s.wait_effect(foe, Ef::MELTING_STRIKE);
-    assert_near(
+    assert_eq!(
         armor0 - s.view(foe).armor,
         Fixed::from_ratio(14, 10),
         "Melting Strike -1.4",
@@ -630,7 +623,7 @@ fn invoker_scepter_drop_pickup_rebuy_and_respawn_preserve_choice_and_orbs() {
         (s.view(inv).attributes, s.view(inv).attack_speed),
         (attr0, as0)
     );
-    assert_near(s.view(inv).hp_regen, regen0, "Quas regen survives respawn");
+    assert_eq!(s.view(inv).hp_regen, regen0, "Quas regen survives respawn");
     s.expect_effect(inv, Ef::INVOKER_QUAS_INSTANCE);
 }
 
@@ -772,8 +765,10 @@ fn invoker_l15_cold_snap_cd_l20_double_orbs_and_l25_meteor_blast_talents() {
         (once, s.view(inv).hp_regen - base_regen)
     };
     let ((untalented, late), (_, early)) = (regen_with_talent(false), regen_with_talent(true));
-    assert_near(untalented, Fixed::from_int(21), "3x Quas 7 = +21 HP/s");
-    assert_near(late - untalented, Fixed::from_int(21), "L20R doubles Quas");
+    // Three Quas orbs grant 21 HP/s. Truncate per frame before projecting the rate.
+    let rate = Fixed::from_ratio(21, 30).mul_ratio(30, 1);
+    assert_eq!(untalented, rate, "3x Quas 7 = +21 HP/s");
+    assert_eq!(late - untalented, rate, "L20R doubles Quas");
     assert_eq!(late, early);
 
     // L15L -6s Cold Snap CD (19s -> 13s), L25 3-Meteor fan, and L25 radial Deafening Blast.
@@ -1084,7 +1079,11 @@ fn invoker_tornado_deals_landing_damage_immediately_when_cyclone_is_dispelled_ea
     s.wait_effect_end(axe, Ef::INVOKER_TORNADO);
 
     let dmg = s.ability_damage_since(inv, mark, Ab::TORNADO, axe);
-    assert!((230..=320).contains(&dmg), "got {dmg}");
+    // Wex 8 adds 360 to Tornado’s base 50. The mitigated packet rounds up.
+    assert_eq!(
+        dmg,
+        ((50 + 45 * 8) * (10000 - s.view(axe).magic_resist_bp()) + 9999) / 10000
+    );
 }
 
 #[test]
@@ -1110,7 +1109,11 @@ fn invoker_scepter_tornado_twisters_deal_half_damage_to_creeps() {
     let hero_dmg = log.damaged(axe).by_ability(Ab::TORNADO).total();
     let creep_dmg = log.damaged_unit(creep.id()).by_ability(Ab::TORNADO).total();
     assert!(hero_dmg > 0 && creep_dmg > 0 && creep_dmg < hero_dmg);
-    assert!((creep_dmg * 3 - hero_dmg * 2).abs() <= 12);
+    // Wex 9 gives 130 DPS. 0.25s rounds up to eight frames. Truncate each raw
+    // packet and halve for creeps before the wire rounds mitigated damage up.
+    let raw = 130 * 8 / 30;
+    let packet = (raw * (10000 - s.view(axe).magic_resist_bp()) + 9999) / 10000;
+    assert_eq!((hero_dmg, creep_dmg), (4 * packet, 4 * (raw / 2)));
 }
 
 #[test]

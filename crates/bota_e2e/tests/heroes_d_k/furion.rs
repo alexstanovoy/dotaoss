@@ -217,15 +217,13 @@ fn wrath_of_nature_global_bounces_ramping_damage_scepter_root_and_teardown() {
     .build();
 
     let mark = s.checkpoint();
-    s.hero(np)
-        .cast_on(Ab::WRATH_OF_NATURE, foe1)
-        .until_damage_on(foe2);
-    assert_duration_approx(
+    s.hero(np).cast_on(Ab::WRATH_OF_NATURE, foe1).until_cast();
+    // Read the cooldown at cast completion, before the bounce delay to foe2.
+    assert_eq!(
         s.view(np).ability_cooldown_remaining(Ab::WRATH_OF_NATURE),
-        65.s(),
-        1.s(),
-        "L20R reduces L3 Wrath CD from 85s to 65s",
+        65.s()
     );
+    s.wait_for_damage_on(np, foe2, 1.s());
     assert_eq!(
         s.ability_damage_since(np, mark, Ab::WRATH_OF_NATURE, foe1),
         154
@@ -619,5 +617,6 @@ fn furion_treant_gold_bounty_is_18_to_24() {
             _ => None,
         })
         .expect("Treant death bounty");
+    // npc_dota_furion_treant_large BountyGoldMin and BountyGoldMax.
     assert!((18..=24).contains(&bounty), "got {bounty}");
 }

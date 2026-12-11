@@ -384,7 +384,8 @@ fn time_dilation_shard_bonus_fades_over_its_duration() {
         .until_effect(fv, Ef::TIME_DILATION_SELFBUFF);
     assert_eq!(s.view(fv).attack_speed - base_as, 17);
     s.advance(3.s());
-    assert!((7..=10).contains(&(s.view(fv).attack_speed - base_as)));
+    // At half the six-second duration, the remaining attack speed rounds down.
+    assert_eq!(s.view(fv).attack_speed - base_as, 17 / 2);
     s.wait_effect_end(fv, Ef::TIME_DILATION_SELFBUFF);
     assert_eq!(s.view(fv).attack_speed, base_as);
 }

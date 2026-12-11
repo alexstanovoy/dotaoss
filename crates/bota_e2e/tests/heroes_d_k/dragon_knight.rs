@@ -23,13 +23,17 @@ fn dragon_knight_spawn_stats_and_dragon_blood_innate() {
     assert_eq!(v1.attributes.strength, Fixed::from_int(21));
     assert_eq!(v1.attributes.agility, Fixed::from_int(14));
     assert_eq!(v1.attributes.intelligence, Fixed::from_int(18));
-    assert!((v1.armor.to_f32() - (14.0 / 6.0 + 2.5)).abs() < 1e-2);
+    // Q16.16 truncates the agility contribution before adding Dragon Blood.
+    assert_eq!(v1.armor, Fixed::from_ratio(14, 6) + Fixed::from_ratio(5, 2));
     assert_eq!(v1.ability_level(Ab::DRAGON_BLOOD), Some(1));
 
     // Level 10 increases Dragon Blood to 2.0 + 0.5 * 10 = 7.0 armor; Break disables it (-7.0).
     s.hero(dk).level(10);
     let v10 = s.view(dk);
-    assert!((v10.armor.to_f32() - (v10.attributes.agility.to_f32() / 6.0 + 7.0)).abs() < 1e-2);
+    assert_eq!(
+        v10.armor,
+        v10.attributes.agility.mul_ratio(1, 6) + Fixed::from_int(7)
+    );
     let armor10 = v10.armor;
     s.hero(dk).break_passives(2.s());
     s.expect_status(dk, StatusFlags::BROKEN);

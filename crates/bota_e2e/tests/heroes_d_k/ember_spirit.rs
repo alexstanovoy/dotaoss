@@ -617,11 +617,13 @@ fn ember_spirit_activate_fire_remnant_damages_along_dash_path() {
     .build();
     let dest = arena_east(1400);
     place_remnant(&mut s, ember, dest);
-    let hp_before = s.view(axe).hp;
+    let mark = s.checkpoint();
+    let keep = 10000 - s.view(axe).magic_resist_bp();
     s.hero(ember).cast_on(Ab::ACTIVATE_FIRE_REMNANT, dest);
     s.wait_within(ember, dest, 100);
-    let dealt = hp_before - s.view(axe).hp;
-    assert!((68..=85).contains(&dealt), "dealt={dealt}");
+    // L1 Fire Remnant deals 100 magical. Count the hit independently of Axe's regeneration.
+    let dealt = s.ability_damage_since(ember, mark, Ab::ACTIVATE_FIRE_REMNANT, axe);
+    assert_eq!(dealt, (100 * keep + 9999) / 10000);
 }
 
 #[test]
@@ -660,5 +662,6 @@ fn ember_spirit_immolation_does_not_truncate_per_pulse_dps() {
     let start_hp = s.unit_view(creep).hp;
     s.advance(5.s());
     let net_loss = start_hp - s.unit_view(creep).hp;
-    assert!((56..=61).contains(&net_loss), "net_loss={net_loss}");
+    // Immolation at L2 pays 12 DPS over 25 pulses. The creep regens 0.5/s from full HP, so loss rounds up.
+    assert_eq!(net_loss, (5 * 12 * 2 - 5) / 2 + 1);
 }

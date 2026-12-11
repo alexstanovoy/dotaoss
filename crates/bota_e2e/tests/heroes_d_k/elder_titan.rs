@@ -446,9 +446,7 @@ fn elder_titan_echo_stomp_spirit_damage_and_sleep_match_742a() {
         s.view(axe).effect_duration(Ef::ECHO_STOMP_SLEEP),
         Some(4.4.s())
     );
-    let expected = 200 * (Fixed::ONE.raw - mr.raw) / Fixed::ONE.raw;
-    assert!(
-        (magic_dmg - expected).abs() <= 2,
-        "expected ~{expected}, got {magic_dmg}"
-    );
+    // One 200 magical packet, rounded up after resistance.
+    let keep = 10_000 - bota_core::magic_resist_bp(mr);
+    assert_eq!(magic_dmg, (200 * keep + 9999) / 10_000);
 }

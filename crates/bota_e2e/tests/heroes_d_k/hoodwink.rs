@@ -508,7 +508,11 @@ fn hoodwink_sharpshooter_pierces_creeps_breaks_and_recoils() {
     s.expect_effect(foe, Ef::HOODWINK_SHARPSHOOTER_DEBUFF);
     s.expect_status(foe, StatusFlags::BROKEN);
     s.expect_status(creep, StatusFlags::BROKEN);
-    assert!((420..=470).contains(&creep_dmg), "got {creep_dmg}");
+    // Release adds one order frame. Power rises linearly from 200 to 1000 per mille in 3s, creeps take half.
+    assert_eq!(
+        creep_dmg,
+        1200 * (200 + 800 * (2 * 30 + 1) / (3 * 30)) / 1000 / 2
+    );
     assert!(s.view(hw).pos.x < pos0.x - Fixed::from_int(200));
 }
 

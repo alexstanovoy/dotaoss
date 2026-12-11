@@ -387,7 +387,7 @@ fn an_infernal_blade_paid_from_soul_ring_mana_is_not_taken_again_when_the_grant_
     let mana_before = s.view(doom).mana;
     s.wait_effect_end(doom, Ef::SOUL_RING_BUFF);
     let dropped = mana_before - s.view(doom).mana;
-    assert!((132..=138).contains(&dropped), "dropped {dropped}");
+    assert_eq!(dropped, 170 - 35);
 }
 
 #[test]

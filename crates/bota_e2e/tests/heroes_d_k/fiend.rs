@@ -1299,15 +1299,12 @@ fn shadow_fiend_l25_shadowraze_attack_damage_not_amplified_by_kaya_or_spell_rapi
         s.view(axe).armor,
         s.view(axe).magic_resist,
     );
-    let scale = 100 * i64::from(Fixed::ONE.raw);
-    let armor_term = 6 * i64::from(axe_armor.raw).abs();
-    let max_unamped_phys = if axe_armor.raw >= 0 {
-        (i64::from(sf_max_atk) * scale / (scale + armor_term)) as i32 + 3
-    } else {
-        sf_max_atk + 3
-    };
-    let expected_magic = 270 * 135 / 100 * (Fixed::ONE.raw - mr.raw) / Fixed::ONE.raw;
-
+    let max_unamped_phys = bota_core::Damage::whole(sf_max_atk)
+        .mitigate(DamageKind::Physical, axe_armor, 0)
+        .ceil();
+    // Shadowraze L4 is 280. Kaya and spell Rapier add 6% and 25% to the magical packet.
+    let keep = 10000 - bota_core::magic_resist_bp(mr);
+    let expected_magic = ((280_i64 * 131 * i64::from(keep) + 999999) / 1_000_000) as i32;
     let log = s.measure(axe, |s| {
         s.hero(sf).face_toward(axe).cast(Ab::RAZE_NEAR).until_hit();
     });
@@ -1322,7 +1319,7 @@ fn shadow_fiend_l25_shadowraze_attack_damage_not_amplified_by_kaya_or_spell_rapi
         .kind(DamageKind::Magical)
         .amounts();
     assert!(!phys.is_empty() && !magic.is_empty());
-    assert!((magic[0] - expected_magic).abs() <= 5);
+    assert_eq!(magic[0], expected_magic);
     assert!(phys[0] <= max_unamped_phys);
 }
 

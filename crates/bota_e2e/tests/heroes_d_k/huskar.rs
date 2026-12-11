@@ -154,7 +154,11 @@ fn berserkers_blood_scaling_l20_talent_and_break() {
     let v = s.view(huskar);
     let (low_as, low_mr, low_regen) = (v.attack_speed, v.magic_resist, v.hp_regen);
     assert_eq!(low_as - full_as, 320);
-    assert!((low_mr.raw - Fixed::from_ratio(4908, 10_000).raw).abs() <= 64);
+    // Berserker’s Blood blocks 30% of the remaining damage.
+    assert_eq!(
+        low_mr,
+        Fixed::from_ratio(10_000 - (10_000 - 2725) * 70 / 100, 10000)
+    );
     assert!(low_regen > full_regen + Fixed::from_int(50));
 
     // L20R talent: +30% STR HP regen.
@@ -342,7 +346,7 @@ fn huskar_inner_fire_knocks_nearby_enemies_to_four_hundred_units() {
     s.advance(1.5.s());
     s.expect_status(axe, StatusFlags::SILENCED);
     let d = dist_units(origin, s.view(axe).pos);
-    assert!((390..=410).contains(&d), "knocked to {d}u (expected ~400u)");
+    assert_eq!(d, 400);
 }
 
 #[test]
@@ -360,7 +364,7 @@ fn huskar_inner_fire_min_knockback_and_life_break_linkens() {
     s.hero(huskar).cast(Ab::INNER_FIRE).until_cast();
     s.advance(1.3.s());
     s.expect_effect(axe, Ef::HUSKAR_INNER_FIRE_DISARM);
-    assert!((24..=26).contains(&dist_units(before, s.view(axe).pos)));
+    assert_eq!(dist_units(before, s.view(axe).pos), 25);
 
     // 2. Life Break triggers Linken's Sphere on cast without leaping.
     s.hero(axe).at(arena_east(500)).stop();

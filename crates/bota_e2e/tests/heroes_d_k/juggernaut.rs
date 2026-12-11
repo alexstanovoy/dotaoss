@@ -56,12 +56,12 @@ fn blade_fury_dispels_immunity_l15_ms_bkb_and_scepter_attacks() {
     s.expect_status(jugg, StatusFlags::DISARMED);
     s.expect_status(jugg, StatusFlags::DEBUFF_IMMUNE);
     s.expect_no_effect(jugg, Ef::CRYSTAL_NOVA);
-    assert!(
-        s.view(jugg).move_speed >= base_ms + Fixed::from_int(45)
-            && s.view(jugg).move_speed <= base_ms + Fixed::from_int(48)
+    assert_eq!(s.view(jugg).move_speed, base_ms + Fixed::from_int(45));
+    // Apply 80% resistance to the remaining share in whole basis points.
+    assert_eq!(
+        s.view(jugg).magic_resist_bp(),
+        10000 - (10000 - bota_core::magic_resist_bp(base_mr)) * 20 / 100
     );
-    let expected_mr = Fixed::ONE - (Fixed::ONE - base_mr).mul_ratio(20, 100);
-    assert!((s.view(jugg).magic_resist.raw - expected_mr.raw).abs() <= 64);
 
     // End Basic Dispel cleanses dormant Crystal Nova applied mid-spin.
     s.hero(cm)
@@ -73,7 +73,11 @@ fn blade_fury_dispels_immunity_l15_ms_bkb_and_scepter_attacks() {
     s.expect_no_status(jugg, StatusFlags::DISARMED);
     s.expect_no_effect(jugg, Ef::CRYSTAL_NOVA);
     let dealt = s.ability_damage_since(jugg, mark_spin, Ab::BLADE_FURY, foe);
-    assert!((550..=670).contains(&dealt), "got {dealt}");
+    // 25 pulses at 175 DPS * 0.2s each. Round each hit up after Pudge’s resistance.
+    assert_eq!(
+        dealt,
+        25 * ((35 * (10000 - s.view(foe).magic_resist_bp()) + 9999) / 10000)
+    );
 
     // Without Scepter against BKB foe: reduced Magical damage, zero normal attack launches.
     s.hero(jugg).refresh().hold();
@@ -264,7 +268,12 @@ fn blade_dance_prd_crit_l20_l25_lifesteal_and_break() {
             }
         }
     }
-    assert!((2..=8).contains(&crits) && crit_heals == crits);
+    // Central 99.9% PRD interval for 12 swings. Starting with zero misses,
+    // P(crit on attempt n) = min(1, n * 0.1579831) for 35% Blade Dance.
+    // Summing the hit/reset and miss/advance branches gives P(<2) < 0.000056
+    // and P(>8) < 0.000047. Each adjacent endpoint would exceed 0.0005.
+    assert!((2..=8).contains(&crits));
+    assert_eq!(crit_heals, crits);
 
     // Break completely suspends Blade Dance (0 crits in 8 swings).
     s.hero(jugg).break_passives(10.s());
