@@ -636,3 +636,19 @@ fn witch_doctor_death_ward_initial_shot_cadence() {
     s.advance(1.5.s());
     (hp_before - s.observe(cm).hp).assert_eq(237);
 }
+
+/// Toggling Voodoo Restoration on the way does not stop a move order. Stands on terrain that is
+/// clear in Dota (the arena's west spot is not: a hero placed there cannot move on the client).
+#[test]
+fn voodoo_restoration_toggle_does_not_stop_a_walk() {
+    let start = Vec2::from_ints(8400, 4384);
+    let target = Vec2::from_ints(9300, 4384);
+    let (mut s, [wd]) = TestServer::arena([me().at(start).learn(Ab::VOODOO_RESTORATION, 1)])
+        .passive()
+        .build();
+    s.hero(wd).move_to(target);
+    s.advance(0.5.s());
+    s.hero(wd).cast(Ab::VOODOO_RESTORATION);
+    s.advance(4.s());
+    s.observe(wd).pos.assert_near(target, fixed!(1));
+}
