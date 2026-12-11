@@ -28,11 +28,10 @@ fn scarab_metabolism_ooc_regen_ms_combat_break_l25r_and_break() {
     s.hero(foe).use_item_on(ItemId::DAGON, nyx).until_hit();
     s.advance(0.1.s());
     s.expect_no_effect(nyx, Ef::NYX_SCARAB_METABOLISM);
-    assert_fixed_near(
+    // The 0.35% per second bonus is quantized per frame.
+    assert_eq!(
         hp_regen_active - s.view(nyx).hp_regen,
-        scarab_regen,
-        Fixed::from_ratio(1, 20),
-        "Scarab Metabolism regen",
+        scarab_regen.mul_ratio(1, 30).mul_ratio(30, 1)
     );
     assert_eq!(s.view(nyx).move_speed.to_int(), ms_active - 15);
     s.wait_effect(nyx, Ef::NYX_SCARAB_METABOLISM);
@@ -188,12 +187,10 @@ fn burrow_scepter_unburrow_invis_dmg_red_range_cdr_carapace_aoe_and_teardown() {
     // 25% CDR on Impale (11s -> 8.25s).
     let foe_pos = s.view(foe).pos;
     s.hero(nyx).cast_on(Ab::NYX_IMPALE, foe_pos).until_cast();
-    // Measured on the 30 Hz tick grid: within one 33.3 ms tick.
-    assert_duration_approx(
-        s.view(nyx).ability_cooldown_remaining(Ab::NYX_IMPALE),
-        8250.ms(),
-        34.ms(),
-        "Burrow 25% CDR cuts 11s Impale CD to 8.25s",
+    // Cooldown reduction is applied to 330 frames and truncates the 25% reduction result.
+    assert_eq!(
+        bota_e2e::frames(s.view(nyx).ability_cooldown_remaining(Ab::NYX_IMPALE)),
+        11 * 30 * 75 / 100
     );
     s.wait_status_end(foe, Sf::STUNNED);
 

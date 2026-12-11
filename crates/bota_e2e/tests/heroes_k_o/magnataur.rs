@@ -60,7 +60,7 @@ fn solid_core_slow_resistance_knockback_reduction_and_break() {
         .use_item_on(ItemId::FORCE_STAFF, magnus)
         .until_completed();
     s.wait_forced_move_end(magnus);
-    assert!((590..=610).contains(&dist_units(s.view(magnus).pos, before_push)));
+    assert_eq!(dist_units(s.view(magnus).pos, before_push), 600);
 }
 
 #[test]
@@ -77,7 +77,7 @@ fn solid_core_halves_force_staff_knockback_distance() {
         .use_item_on(ItemId::FORCE_STAFF, magnus)
         .until_completed();
     s.wait_forced_move_end(magnus);
-    assert!((295..=305).contains(&dist_units(s.view(magnus).pos, from)));
+    assert_eq!(dist_units(s.view(magnus).pos, from), 300);
 }
 
 #[test]
@@ -362,6 +362,6 @@ fn magnus_solid_core_reduces_enemy_concussive_grenade_knockback_by_half() {
     s.wait_forced_move_end(sven);
     s.wait_forced_move_end(magnus);
 
-    assert!((dist(s.view(sven).pos, sven0) - 475.0).abs() < 1e-3);
-    assert!((dist(s.view(magnus).pos, mag0) - 237.5).abs() < 1e-3);
+    assert_eq!(dist(s.view(sven).pos, sven0), 475.0);
+    assert_eq!(dist(s.view(magnus).pos, mag0), 237.5);
 }

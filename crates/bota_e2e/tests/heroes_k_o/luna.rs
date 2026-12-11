@@ -296,11 +296,16 @@ fn pipe_barrier_absorbs_after_lunar_orbit_incoming_damage_reduction() {
     .build();
 
     s.hero(luna).use_item("item_pipe").until_completed();
-    assert!(s.view(luna).barrier_of_kind(BarrierKind::Magical) > 0);
+    let initial = s.view(luna).barrier_of_kind(BarrierKind::Magical) as i32;
+    assert!(initial > 0);
     // Trim Pipe barrier down to ~200 first so a single <=1000 Magical hit cleanly overflows it.
     s.hero(foe).damage_on(luna, 400, DamageKind::Magical);
     let barrier = s.view(luna).barrier_of_kind(BarrierKind::Magical) as i32;
-    assert!((101..350).contains(&barrier));
+    // Remaining barrier rounds up, so subtract the floored mitigated amount.
+    assert_eq!(
+        barrier,
+        initial - 400 * (10000 - s.view(luna).magic_resist_bp()) / 10000
+    );
 
     s.hero(luna).cast(Ab::LUNAR_ORBIT).until_cast();
     let (mr_bp, raw_magic) = (s.view(luna).magic_resist_bp(), 900_i32);
@@ -316,7 +321,7 @@ fn pipe_barrier_absorbs_after_lunar_orbit_incoming_damage_reduction() {
         })
         .damaged(luna)
         .amounts();
-    assert!(dealt.len() == 1 && (dealt[0] - expected).abs() <= 2);
+    assert_eq!(dealt, [expected]);
 }
 
 #[test]
@@ -448,7 +453,9 @@ fn moon_glaives_bounces_do_not_inherit_primary_target_critical_strike() {
     let (Some(n), Some(c)) = scan_bounces(&s) else {
         unreachable!()
     };
-    assert!((c - n).abs() <= 15);
+    // Bounces draw from the same attack range regardless of crit. The falloff
+    // and positive armor can only shrink the spread.
+    assert!((c - n).abs() <= s.view(luna).attack_damage_max - s.view(luna).attack_damage_min);
 }
 
 /// H2-094: Luna Lunar Blessing aura is global ONLY at night (NOT during daytime).

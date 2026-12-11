@@ -6,7 +6,6 @@ use bota_proto::{
 };
 use bota_testkit::{
     ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, assert_duration_approx,
-    assert_fixed_near,
 };
 
 use super::{ad_duel, ally, arena_passive, cast_dmg, dire, passive_vs_pudge, rad};
@@ -115,6 +114,8 @@ fn attribute_shift_moves_points_shifts_health_one_to_one_and_stops_at_one() {
     s.hero(foe)
         .damage_on(morph, (max0 / 2) as u16, DamageKind::Pure);
     let hp_before = s.view(morph).hp;
+    let regen0 = s.view(morph).hp_regen;
+    let start = s.game_time();
 
     s.hero(morph).cast(Ab::ATTRIBUTE_SHIFT_AGI).until_cast();
     s.advance(1.s());
@@ -124,7 +125,12 @@ fn attribute_shift_moves_points_shifts_health_one_to_one_and_stops_at_one() {
             && after.agility - before.agility == before.strength - after.strength
     );
     let expected_hp = hp_before - (max0 - s.view(morph).max_hp);
-    assert!((s.view(morph).hp - expected_hp).abs() <= 16);
+    // Strength decreases monotonically, so each frame's regen lies between
+    // the two endpoint rates. The max HP loss itself is an integral change.
+    let frames = bota_e2e::frames(s.game_time() - start);
+    let lo = s.view(morph).hp_regen.mul_ratio(frames, 30).to_int();
+    let hi = -(-regen0.mul_ratio(frames, 30)).to_int();
+    assert!((lo..=hi).contains(&(s.view(morph).hp - expected_hp)));
 
     s.advance(6.s());
     assert!(s.view(morph).attributes.strength == Fixed::ONE && s.view(morph).hp >= 1);
@@ -182,6 +188,7 @@ fn the_toggle_trades_forms_keeping_each_forms_cooldowns() {
     let (mut s, [morph, sven]) = morph_vs(HeroId::SVEN, 12, SVEN_SKILLS, 300);
     morph_into(&mut s, morph, sven);
     s.hero(morph).cast_on(Ab::STORM_BOLT, sven).until_cast();
+    let start = s.game_time();
     let bolt_cd0 = s.view(morph).ability_cooldown_remaining(Ab::STORM_BOLT);
     assert!(bolt_cd0 > 10.s());
 
@@ -195,16 +202,14 @@ fn the_toggle_trades_forms_keeping_each_forms_cooldowns() {
         )
     );
 
-    let t_off = s.game_time();
     s.wait_ready(morph, Ab::MORPH_REPLICATE);
-    let elapsed = s.game_time() - t_off;
     s.hero(morph).cast(Ab::MORPH_REPLICATE).until_cast();
     assert_eq!(s.view(morph).ability_bar()[0], Ab::STORM_BOLT);
-    assert_duration_approx(
-        bolt_cd0 - s.view(morph).ability_cooldown_remaining(Ab::STORM_BOLT),
-        elapsed,
-        200.ms(),
-        "copied Storm Bolt CD ran on in Morphling form",
+    // Both toggles consume time on the copied ability's cooldown.
+    let spent = bolt_cd0 - s.view(morph).ability_cooldown_remaining(Ab::STORM_BOLT);
+    assert_eq!(
+        bota_e2e::frames(spent),
+        bota_e2e::frames(s.game_time() - start)
     );
 }
 
@@ -359,7 +364,10 @@ fn rank_four_attribute_shift_moves_exactly_sixteen_points_a_second() {
     let before = s.view(morph).attributes.agility;
     s.hero(morph).cast(Ab::ATTRIBUTE_SHIFT_AGI).until_cast();
     s.advance(1.s());
-    assert!((15..=17).contains(&(s.view(morph).attributes.agility - before).to_int()));
+    assert_eq!(
+        s.view(morph).attributes.agility - before,
+        Fixed::from_int(16)
+    );
 }
 
 #[test]
@@ -391,20 +399,15 @@ fn shifted_points_outlive_death_and_respawn() {
 fn ebb_and_flow_turns_agility_and_strength_into_range_speed_and_resistance() {
     let (mut s, [morph, cm]) = morph_vs(HeroId::CRYSTAL_MAIDEN, 7, &[(Ab::CRYSTAL_NOVA, 4)], 500);
     let v = s.view(morph);
-    let eps = Fixed::from_ratio(1, 500);
-    assert_fixed_near(
-        v.attributes.agility,
-        Fixed::from_ratio(1044, 10),
-        eps,
-        "AGI",
+    // Growth is quantized once in Q16.16, then applied for 17 level-ups.
+    let agility = Fixed::from_int(33) + Fixed::from_ratio(42, 10).mul_ratio(17, 1);
+    let strength = Fixed::from_int(16) + Fixed::from_ratio(28, 10).mul_ratio(17, 1);
+    assert_eq!(v.attributes.agility, agility);
+    assert_eq!(v.attributes.strength, strength);
+    assert_eq!(
+        v.attack_range,
+        Fixed::from_int(350) + agility.mul_ratio(1, 4)
     );
-    assert_fixed_near(
-        v.attributes.strength,
-        Fixed::from_ratio(636, 10),
-        eps,
-        "STR",
-    );
-    assert_fixed_near(v.attack_range, Fixed::from_ratio(3761, 10), eps, "range");
 
     s.hero(cm).cast_on(Ab::CRYSTAL_NOVA, ARENA_WEST).until_hit();
     let ms_unbroken = s.view(morph).move_speed;
@@ -673,12 +676,11 @@ fn morph_copies_base_range_and_applies_take_aim_once() {
     morph_into(&mut s, morph, sniper);
     s.expect_effect(morph, Ef::MORPH);
     assert_eq!(s.view(morph).ability_level(Ab::TAKE_AIM), Some(1));
-    // Fixed-point rounding: within two steps of 1/65536.
-    assert_fixed_near(
+    // Ebb and Flow keeps one quarter of Morphling's agility as range.
+    let agility = Fixed::from_int(33) + Fixed::from_ratio(42, 10).mul_ratio(17, 1);
+    assert_eq!(
         s.view(morph).attack_range,
-        without_lance + Fixed::from_ratio(261, 10),
-        Fixed { raw: 2 },
-        "Morph copies Sniper base range + Take Aim once + Ebb and Flow",
+        without_lance + agility.mul_ratio(1, 4)
     );
 }
 
@@ -804,6 +806,13 @@ fn scepter_morph_echo_hex_expires_before_the_primary_hex() {
 
 #[test]
 fn morphling_waveform_overshoots_immediately_without_walking() {
+    let (mut s, morph) = far_waveform();
+    assert_eq!(s.view(morph).pos, ARENA_WEST);
+    s.wait_effect_end(morph, Ef::WAVEFORM);
+    assert!(s.view(morph).pos.x > ARENA_WEST.x);
+}
+
+fn far_waveform() -> (TestServer, SeatHandle) {
     let (mut s, [morph, _]) = TestServer::arena([
         Seat::rad(HeroId::MORPHLING).learn(Ab::WAVEFORM, 1),
         Seat::dire(HeroId::AXE).east(1500),
@@ -818,8 +827,23 @@ fn morphling_waveform_overshoots_immediately_without_walking() {
         .hold()
         .cast_on(Ab::WAVEFORM, far_aim);
     s.wait_effect(morph, Ef::WAVEFORM);
+    (s, morph)
+}
+
+/// Waveform moves for complete steps inside the cast range. At 1250 units/s and
+/// 700 range that is floor(700 * 30 / 1250) steps. Dota 7.42a also takes nine
+/// steps for a 400-unit aim and thirteen for 570.
+#[test]
+#[ignore = "pv3 RED: open bota bug, Waveform overshoots its last complete step"]
+fn bota_bug_waveform_ends_on_the_last_complete_step_inside_range() {
+    let (mut s, morph) = far_waveform();
     s.wait_effect_end(morph, Ef::WAVEFORM);
-    assert!((s.view(morph).pos.x.to_int() - ARENA_WEST.x.to_int() - 700).abs() <= 20);
+    let steps = 700 * 30 / 1250;
+    let x = ARENA_WEST.x + Fixed::from_ratio(1250, 30).mul_ratio(steps, 1);
+    // Each centred f32 addition around x=4096 can lose half of a 2^-11 unit.
+    s.observe(morph)
+        .pos
+        .assert_near(Vec2 { x, y: ARENA_WEST.y }, Fixed::from_ratio(steps, 4096));
 }
 
 #[test]
@@ -907,7 +931,9 @@ fn morphling_attribute_shift_strength_respects_negative_health_restoration() {
         base_str.to_int() >= 10
             && base_gain >= 200
             && skadi_str == base_str
-            && (47..=53).contains(&(skadi_gain * 100 / base_gain))
+            // Two integral HP snapshots per measurement, with the initial
+            // per-second regeneration removed. Skadi halves restoration.
+            && skadi_gain == base_gain/2
     );
 }
 

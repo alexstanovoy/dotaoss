@@ -428,11 +428,23 @@ fn manual_arcane_orb_rolls_essence_flux_once_and_does_not_charge_stick() {
     for _ in 0..24 {
         s.hero(od).refresh_hero(true, false);
         let mp0 = s.view(od).mana;
+        let start = s.game_time();
         s.hero(od).cast_on(Ab::ARCANE_ORB, foe).until_cast();
         let mp1 = s.view(od).mana;
         if mp1 > mp0 {
-            let expected = mp0 - (mp0 / 5) + (max_mana / 4);
-            assert!((mp1 - expected).abs() <= 4);
+            // Spend 20% of current mana and restore 25% of maximum. Regen before
+            // release is also subject to the 20% cost. Both wire snapshots floor.
+            let regen = s
+                .view(od)
+                .mana_regen
+                .mul_ratio(bota_e2e::frames(s.game_time() - start), 30);
+            let restored = Fixed::from_ratio(max_mana, 4);
+            let lo = (Fixed::from_int(mp0) + regen).scale_pct(80) + restored;
+            let hi = Fixed::from_int(mp0 + 1).scale_pct(80) + restored + regen;
+            assert!(
+                (lo.to_int()..=hi.to_int()).contains(&mp1),
+                "{mp1} vs {lo:?}..{hi:?}"
+            );
             saw_proc = true;
             break;
         }

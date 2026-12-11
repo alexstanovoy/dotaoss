@@ -217,7 +217,8 @@ fn the_killer_of_the_bear_is_paid_its_bounty_and_the_druid_seat_does_not_die() {
     s.kill_credited(foe, bear);
     s.wait_gone(bear);
     let gold_gain = s.player(foe).gold() - gold_before;
-    assert!((300..=305).contains(&gold_gain), "bounty {gold_gain}");
+    // The bear dies before the horn, so there is no passive gold.
+    assert_eq!(gold_gain, 300);
     assert!(s.is_alive(druid) && s.player(druid).deaths == 0);
 }
 
@@ -298,7 +299,7 @@ fn spirit_bear_shared_wait_lotus_cooldown() {
     let hp_before = s.view(druid).hp;
 
     s.unit(bear).use_item_on(lotus, druid).until_completed();
-    assert!((s.view(druid).hp - hp_before - 125).abs() <= 3);
+    assert_eq!(s.view(druid).hp - hp_before, 125);
     assert!(!s.unit_view(bear).item_ready(lotus));
     s.unit(bear)
         .try_use_item_on(lotus, druid)
@@ -524,7 +525,8 @@ fn a_bear_attack_heals_the_druid_by_fifteen_percent_of_the_damage_at_rank_one() 
         .measure(druid, |s| bear_hits(s, bear, foe, 1))
         .damaged(foe)
         .total();
-    assert!((s.view(druid).hp - hp_before - dealt * 15 / 100).abs() <= 4);
+    // Spirit Link pays whole points, flooring the shared portion.
+    assert_eq!(s.view(druid).hp - hp_before, dealt * 15 / 100);
 }
 
 #[test]
@@ -544,7 +546,8 @@ fn a_druid_attack_heals_the_bear_by_fifteen_percent_of_the_damage_at_rank_one() 
         })
         .damaged(foe)
         .total();
-    assert!((s.unit_view(bear).hp - hp_before - dealt * 15 / 100).abs() <= 4);
+    // Spirit Link pays whole points, flooring the shared portion.
+    assert_eq!(s.unit_view(bear).hp - hp_before, dealt * 15 / 100);
 }
 
 #[test]
@@ -566,7 +569,8 @@ fn shared_lifesteal_from_a_creep_is_cut_by_the_script_penalty() {
         .damaged(creep)
         .total();
     // 15% less 40% creep penalty = 9% of attack damage.
-    assert!((s.view(druid).hp - hp_before - dealt * 9 / 100).abs() <= 4);
+    // Spirit Link pays whole points, flooring the shared portion.
+    assert_eq!(s.view(druid).hp - hp_before, dealt * 9 / 100);
 }
 
 #[test]
@@ -622,8 +626,12 @@ fn true_form_makes_the_druid_melee_with_the_rank_bonuses_and_keeps_his_health_sh
     s.hero(foe)
         .damage_on(druid, (base_max_hp / 2) as u16, DamageKind::Pure);
     let hp_before = s.view(druid).hp;
-
-    cast_true_form(&mut s, druid);
+    let regen = s.view(druid).hp_regen;
+    let start = s.game_time();
+    s.hero(druid).cast(Ab::LONE_DRUID_TRUE_FORM).until_cast();
+    s.wait_until(3.s(), "True Form changes maximum health", |s| {
+        s.view(druid).max_hp != base_max_hp
+    });
     let v = s.view(druid);
     assert_eq!(
         (v.attack_range, v.max_hp),
@@ -633,11 +641,20 @@ fn true_form_makes_the_druid_melee_with_the_rank_bonuses_and_keeps_his_health_sh
         (hundredths(v.armor - base_armor), v.attack_damage - base_dmg),
         (1000, 50)
     );
-    let (share_after, share_before) = (
-        v.hp as f64 / v.max_hp as f64,
-        hp_before as f64 / base_max_hp as f64,
+    // Regeneration before the transformation is part of the health share copied.
+    let frames = bota_e2e::frames(s.game_time() - start);
+    let gain = regen.mul_ratio(frames, 30);
+    let scaled = |hp| {
+        (Fixed::from_int(hp) + gain)
+            .mul_ratio(v.max_hp, base_max_hp)
+            .to_int()
+    };
+    assert!(
+        (scaled(hp_before)..=scaled(hp_before + 1)).contains(&v.hp),
+        "{} vs {} frames {frames}",
+        v.hp,
+        scaled(hp_before)
     );
-    assert!((share_after - share_before).abs() <= 0.02);
 }
 
 #[test]
@@ -685,7 +702,7 @@ fn demolish_adds_twenty_percent_of_the_blow_against_buildings() {
         .by_ability(Ab::SPIRIT_BEAR_DEMOLISH)
         .amounts();
     assert_eq!((base_hits.len(), demolish_hits.len()), (1, 1));
-    assert!((demolish_hits[0] - base_hits[0] * 20 / 100).abs() <= 2);
+    assert_eq!(demolish_hits[0], base_hits[0] * 20 / 100);
 }
 
 #[test]
@@ -732,7 +749,7 @@ fn diffusal_blade_on_the_bear_burns_about_forty_mana_per_attack() {
     give_bear_item(&mut s, druid, bear, ItemId::DIFFUSAL_BLADE);
     let mp_before = s.view(foe).mana;
     bear_hits(&mut s, bear, foe, 1);
-    assert!((38..=42).contains(&(mp_before - s.view(foe).mana)));
+    assert_eq!(mp_before - s.view(foe).mana, 40);
 }
 
 #[test]
@@ -1168,7 +1185,7 @@ fn the_bears_hp_armor_and_resistance_talents_add_to_the_bear_alone() {
         (b1.max_hp, b1.armor),
         (b_hp + 500, b_armor + Fixed::from_int(4))
     );
-    assert!((b1.magic_resist_bp() - (10_000 - (10_000 - b_mr) * 9 / 10)).abs() <= 2);
+    assert_eq!(b1.magic_resist_bp(), 10_000 - (10_000 - b_mr) * 9 / 10);
     assert_eq!((s.view(druid).max_hp, s.view(druid).armor), (d_hp, d_armor));
     assert_eq!(s.view_of(druid).talents_of(druid), d_talents);
 }
@@ -1195,7 +1212,7 @@ fn the_bears_speed_and_damage_talents_add_fifteen_speed_and_thirty_damage() {
 #[test]
 fn the_demolish_talent_takes_the_building_bonus_to_thirty_five_percent() {
     let (mut s, druid, _foe, bear, tower) = bear_at_tower(25);
-    let measure = |s: &mut TestServer| -> f64 {
+    let measure = |s: &mut TestServer, percent| {
         let log = s.measure(druid, |s| {
             s.unit(bear).attack(tower).until_hit().hold();
         });
@@ -1204,11 +1221,11 @@ fn the_demolish_talent_takes_the_building_bonus_to_thirty_five_percent() {
             .damaged(tower)
             .by_ability(Ab::SPIRIT_BEAR_DEMOLISH)
             .total();
-        bonus as f64 / base as f64
+        assert_eq!(bonus, base * percent / 100);
     };
-    assert!((measure(&mut s) - 0.20).abs() < 0.03);
+    measure(&mut s, 20);
     s.unit(bear).talent(TalentSlot(7));
-    assert!((measure(&mut s) - 0.35).abs() < 0.03);
+    measure(&mut s, 35);
 }
 
 #[test]
@@ -1231,10 +1248,9 @@ fn the_entangled_talent_adds_fifteen_percent_against_entangled_units() {
         .damaged(foe)
         .by_ability(Ab::SPIRIT_BEAR_DEMOLISH)
         .total();
-    assert!(
-        (bonus as f64 / base as f64 - 0.15).abs() < 0.03,
-        "base={base}, bonus={bonus}"
-    );
+    // Compare both packets on the same attack, accounting for the 16-point melee block
+    // on the primary attack before the separate Demolish packet.
+    assert!((base * 15 / 100..=((base + 16) * 15 + 99) / 100).contains(&bonus));
 }
 
 #[test]
@@ -1266,12 +1282,16 @@ fn stashed_bear_bag_respects_backpack_pause_half_rate_and_bottle_rune_expiry() {
     s.advance(1.5.s());
     let ref_cd_before = s.unit_view(bear).item_cooldown("item_refresher");
     let bkb_cd_before = s.unit_view(bear).item_cooldown("item_black_king_bar");
+    let start = s.game_time();
 
     s.hero(foe).hit(bear, 100_000, DamageKind::Physical);
     s.wait_gone(bear);
     s.advance(95.s());
     s.hero(druid).refresh_hero(true, true);
-    let reborn = summon_bear(&mut s, druid);
+    s.hero(druid).cast(Ab::SPIRIT_BEAR).until_cast();
+    let reborn = s.wait_spawn(druid, "Spirit Bear returns", |u| {
+        u.kind == UnitKind::CreepHero
+    });
     let v = s.unit_view(reborn);
     assert_eq!(v.item_cooldown(ItemId::DIFFUSAL_BLADE), 0.s());
     // On the 30 Hz tick grid the duration is exact.
@@ -1281,12 +1301,11 @@ fn stashed_bear_bag_respects_backpack_pause_half_rate_and_bottle_rune_expiry() {
         0.ms(),
         "Refresher paused",
     );
-    assert_duration_approx(
-        bkb_cd_before.saturating_sub(v.item_cooldown("item_black_king_bar")),
-        47.5.s(),
-        1.s(),
-        "BKB half rate in backpack",
-    );
+    // The bag is stashed by the death order. Every complete pair of stashed frames
+    // advances BKB once, including time spent casting the summon.
+    let elapsed = bota_e2e::frames(s.game_time() - start) - 1;
+    let spent = bota_e2e::frames(bkb_cd_before - v.item_cooldown("item_black_king_bar"));
+    assert_eq!(spent, elapsed / 2);
 }
 
 #[test]
@@ -1630,7 +1649,15 @@ fn lone_druid_spirit_bear_demolish_disabled_by_break() {
     let unbroken = hit_tower(&mut s);
     s.break_passives(bear, 4.s());
     let broken = hit_tower(&mut s);
-    assert!(broken < unbroken && (unbroken - broken * 120 / 100).abs() <= 3);
+    // Compare the base and bonus on the same swing, avoiding a second attack roll.
+    assert!(unbroken > broken);
+    let mark = s.checkpoint();
+    s.unit(bear).attack(tower).until_hit();
+    s.events_for(ld)
+        .since(mark)
+        .damaged(tower)
+        .by_ability(Ab::SPIRIT_BEAR_DEMOLISH)
+        .assert_none();
 }
 
 #[test]

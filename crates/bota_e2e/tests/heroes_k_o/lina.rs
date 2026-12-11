@@ -41,19 +41,16 @@ fn dragon_slave_hits_bkb_triggers_fiery_soul_slow_burn_and_l10l_cd() {
     s.hero(foe).spell_immune(10.s());
 
     let (hp0, foe_pos) = (s.view(foe).hp, s.view(foe).pos);
-    s.hero(lina)
-        .cast_on(Ab::DRAGON_SLAVE, foe_pos)
-        .until_damage_on(foe);
+    s.hero(lina).cast_on(Ab::DRAGON_SLAVE, foe_pos).until_cast();
+    // The projectile travels after the cooldown starts.
+    assert_eq!(
+        s.view(lina).ability_cooldown_remaining(Ab::DRAGON_SLAVE),
+        8.s()
+    );
+    s.wait_for_damage_on(lina, foe, 1.s());
     assert!(s.view(foe).hp < hp0);
     s.expect_effect(lina, Ef::LINA_FIERY_SOUL);
     s.expect_effect(foe, Ef::LINA_SLOW_BURN);
-    assert_duration_approx(
-        s.view(lina).ability_cooldown_remaining(Ab::DRAGON_SLAVE),
-        8.s(),
-        300.ms(),
-        "base L4 Dragon Slave CD is 8s",
-    );
-
     // L10L (-3s Dragon Slave CD -> 5s).
     s.hero(lina)
         .talent("special_bonus_unique_lina_1")
@@ -300,7 +297,11 @@ fn laguna_blade_lotus_orb_reflects_once_and_supercharged_trims_on_expiry() {
         .cast_on(Ab::LAGUNA_BLADE, foe)
         .until_hit_on(lina)
         .damage_on(lina);
-    assert!((200..=350).contains(&reflected));
+    // Level 1 Laguna Blade is 360 magical, once through Lina’s resistance.
+    assert_eq!(
+        reflected,
+        (360 * (10000 - s.view(lina).magic_resist_bp()) + 9999) / 10000
+    );
 
     // Supercharged expires after 5s; Fiery Soul stacks trim from 12 back down to 7.
     s.wait_effect_end(lina, Ef::LINA_SUPER_CHARGED);

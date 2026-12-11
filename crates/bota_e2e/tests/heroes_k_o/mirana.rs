@@ -28,7 +28,12 @@ fn mirana_starstorm_primary_secondary_bkb_and_talents() {
     let hits = ev.damaged(foe).by_ability(Ab::STARFALL);
     let times = hits.times();
     assert!(times.len() == 2 && times[0] > cast_t && times[1] > times[0]);
-    assert!((360..=440).contains(&hits.total()));
+    // 300 primary, 80% secondary. Round each magical hit up separately.
+    let keep = 10000 - s.view(foe).magic_resist_bp();
+    assert_eq!(
+        hits.amounts(),
+        [300, 240].map(|raw| (raw * keep + 9999) / 10000)
+    );
 
     // L10R (-2s CD -> 10s) & L20R (+150 damage) + 7.42a BKB magical damage check.
     s.hero(mirana)
@@ -358,12 +363,10 @@ fn mirana_sacred_arrow_impact_leaves_vision_for_3110_ms() {
     s.wait_until(0.6.s(), "Impact vision expires at 3.11s", |s| {
         s.entity_of(mirana, foe).is_none()
     });
-    // Measured on the 30 Hz tick grid: within one 33.3 ms tick.
-    assert_duration_approx(
-        s.game_time() - impact_at,
-        3110.ms(),
-        34.ms(),
-        "3.11s impact vision",
+    // 3.11 s of impact vision covers 93 complete frames.
+    assert_eq!(
+        bota_e2e::frames(s.game_time() - impact_at),
+        3110 * 30 / 1000
     );
 }
 

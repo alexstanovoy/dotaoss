@@ -381,8 +381,8 @@ fn sacrifice_gains_its_first_charge_120_seconds_after_lich_holds_it() {
     s.advance(119.s().saturating_sub(s.game_time()));
     assert_eq!(s.view(lich).ability_charges(Ab::DEATH_CHARGE), 0);
     s.wait_charges(lich, Ab::DEATH_CHARGE, 1);
-    // Measured on the 30 Hz tick grid: within one 33.3 ms tick.
-    assert_duration_approx(s.game_time(), 120.s(), 34.ms(), "1st charge at 120s");
+    // The recharge starts with the first hero frame, then runs for 120 seconds.
+    assert_eq!(bota_e2e::frames(s.game_time()), 120 * 30 + 1);
 }
 
 #[test]

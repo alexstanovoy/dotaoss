@@ -213,11 +213,11 @@ fn lycan_feral_impulse_aura_on_lycan_and_wolves_and_break() {
         s.view(lycan).attack_damage - dmg_before,
         dmg_before * 10 / 100
     );
-    // Fixed-point rounding: within two steps of 1/65536.
+    // The per-frame Q16.16 grant truncates before projection to HP/s.
     assert_fixed_near(
         s.view(lycan).hp_regen - regen_before,
-        Fixed::from_int(2),
-        Fixed { raw: 2 },
+        Fixed::from_ratio(2, 30).mul_ratio(30, 1),
+        Fixed::ZERO,
         "Feral Impulse L1 adds +2 HP/s",
     );
 
@@ -246,8 +246,9 @@ fn lycan_shapeshift_speed_unslowable_hp_night_vision_crit_and_talents() {
     s.unit(wolf).hold();
     let (hp_before, vision_before) = (s.view(lycan).max_hp, s.view(lycan).vision_radius.unwrap());
 
-    s.hero(lycan).cast(Ab::SHAPESHIFT).until_cast().hold();
+    s.hero(lycan).cast(Ab::SHAPESHIFT).until_cast();
     let cd_before = s.view(lycan).ability_cooldown_remaining(Ab::SHAPESHIFT);
+    s.hero(lycan).hold();
     // 1.1s transform delay before Shapeshift activates.
     s.expect_no_effect(lycan, Ef::SHAPESHIFT);
     s.advance(0.9.s());
@@ -293,11 +294,11 @@ fn lycan_shapeshift_speed_unslowable_hp_night_vision_crit_and_talents() {
         .refresh_hero(true, true)
         .cast(Ab::SHAPESHIFT)
         .until_cast();
-    // Measured on the 30 Hz tick grid: within one 33.3 ms tick.
+    // Both cooldowns are sampled on cast completion.
     assert_duration_approx(
         cd_before.saturating_sub(s.view(lycan).ability_cooldown_remaining(Ab::SHAPESHIFT)),
         15.s(),
-        34.ms(),
+        0.ms(),
         "L15L -15s CD",
     );
 }

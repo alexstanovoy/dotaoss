@@ -276,6 +276,7 @@ fn mischief_disjoint_damage_immunity_untransform_and_level_cooldown() {
 
     let base_ms = s.view(mk).move_speed;
     s.hero(mk).cast(Ab::MISCHIEF).until_cast();
+    let started = s.game_time();
     s.expect_effect(mk, Ef::MISCHIEF_TRANSFORM);
     assert!(s.view(mk).move_speed > base_ms);
 
@@ -285,11 +286,11 @@ fn mischief_disjoint_damage_immunity_untransform_and_level_cooldown() {
 
     s.hero(mk).cast(Ab::UNTRANSFORM).until_cast();
     s.expect_no_effect(mk, Ef::MISCHIEF_TRANSFORM);
-    assert_duration_approx(
-        s.view(mk).ability_cooldown_remaining(Ab::MISCHIEF),
-        23.8.s(),
-        300.ms(),
-        "L1 Mischief CD is 24.0s",
+    // Count the Dagon and Untransform orders against the 24 s cooldown.
+    assert_eq!(
+        bota_e2e::frames(s.view(mk).ability_cooldown_remaining(Ab::MISCHIEF))
+            + bota_e2e::frames(s.game_time() - started),
+        24 * 30
     );
 }
 

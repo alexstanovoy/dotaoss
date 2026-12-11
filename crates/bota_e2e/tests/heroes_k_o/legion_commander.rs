@@ -476,7 +476,8 @@ fn legion_commander_moment_of_courage_lifesteal_not_amplified_by_holy_locket() {
         .amounts()
         .last()
         .unwrap();
-    assert!((healed - dmg * 85 / 100).abs() <= 2);
+    // Damage ceils on the wire, the heal floors 85% of the fractional amount.
+    assert!(((dmg - 1) * 85 / 100..=dmg * 85 / 100).contains(&healed));
 }
 
 /// H2-052: Legion Commander `Outfight Them!` (innate) buffs ONLY the casting hero.
@@ -545,14 +546,13 @@ fn outfight_them_armor_is_whole_on_legion_commander_and_halved_on_an_ally() {
     s.hero(lc)
         .cast(Ab::OVERWHELMING_ODDS)
         .until_effect(lc, Ef::OUTFIGHT_THEM_BUFF);
-    (s.observe(lc).armor - lc_armor).assert_near(whole, Fixed::from_ratio(1, 100));
+    (s.observe(lc).armor - lc_armor).assert_eq(whole);
 
     let sven_armor = s.observe(sven).armor;
     s.hero(sven)
         .cast(Ab::GODS_STRENGTH)
         .until_effect(sven, Ef::OUTFIGHT_THEM_BUFF);
-    (s.observe(sven).armor - sven_armor)
-        .assert_near(whole.mul_ratio(ally_factor, 100), Fixed::from_ratio(1, 100));
+    (s.observe(sven).armor - sven_armor).assert_eq(whole.mul_ratio(ally_factor, 100));
 }
 
 #[test]

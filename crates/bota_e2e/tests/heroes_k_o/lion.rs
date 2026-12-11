@@ -115,6 +115,8 @@ fn hex_instant_cast_ms_120_controls_illusion_kill_linkens_and_talents() {
     s.hero(lion).cast_on(Ab::HEX, dispeller).until_cast();
     assert_eq!(s.view(dispeller).move_speed, Fixed::from_int(120));
     s.hero(lion).refresh().cast_on(Ab::HEX, foe).until_cast();
+    // Check before the two item orders spend time.
+    assert_eq!(s.view(lion).ability_cooldown_remaining(Ab::HEX), 12.s());
     let fv = s.view(foe);
     assert_eq!(fv.move_speed, Fixed::from_int(165));
     assert!(fv.is_silenced() && fv.is_muted() && fv.is_disarmed() && !fv.is_broken());
@@ -128,13 +130,6 @@ fn hex_instant_cast_ms_120_controls_illusion_kill_linkens_and_talents() {
         Fixed::ZERO,
         "190.8 MS",
     );
-    assert_duration_approx(
-        s.view(lion).ability_cooldown_remaining(Ab::HEX),
-        12.s(),
-        100.ms(),
-        "L4 Hex CD",
-    );
-
     // L15 -2s Hex CD + L25 +250 AoE Hex destroys Manta illusions and hexes nearby foe2.
     s.wait_status_end(foe, Sf::HEXED);
     s.spawn_manta_illusions(foe);

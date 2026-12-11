@@ -204,8 +204,9 @@ fn infest_and_consume_creep_heals_bursts_and_applies_shard_dot() {
         .until_effect(ls, Ef::INFEST);
     let hp_in = s.view(ls).hp;
     s.advance(1.s());
-    let expected_gain = normal_regen.to_int() + s.view(ls).max_hp * 4 / 100;
-    assert!((s.view(ls).hp - hp_in - expected_gain).abs() <= 5);
+    // The 4% bonus truncates to Q16.16 per frame. Whole HP deltas floor or ceil the sum.
+    let gain = normal_regen + Fixed::from_ratio(s.view(ls).max_hp * 4, 3000).mul_ratio(30, 1);
+    assert!((gain.to_int()..=-(-gain).to_int()).contains(&(s.view(ls).hp - hp_in)));
 
     assert_eq!(
         s.measure(ls, |s| {
@@ -270,6 +271,7 @@ fn infest_hides_and_disables_the_passenger_and_scales_the_hosts_health_once() {
     ])
     .build();
     let old_max = s.view(friend).max_hp;
+    let start = s.game_time();
     s.hero(friend).set_pools(50, 100);
     s.hero(ls)
         .cast_on(Ab::INFEST, friend)
@@ -277,7 +279,11 @@ fn infest_hides_and_disables_the_passenger_and_scales_the_hosts_health_once() {
 
     let new_max = old_max + 1200;
     assert_eq!(s.view(friend).max_hp, new_max);
-    assert!((s.view(friend).hp - new_max / 2).abs() <= 15);
+    // Regeneration earned before Infest scales with the old health share.
+    let frames = bota_e2e::frames(s.game_time() - start);
+    let regen = s.view(friend).hp_regen;
+    let gain = regen.mul_ratio(frames, 30).mul_ratio(new_max, old_max);
+    assert_eq!(s.view(friend).hp, new_max / 2 + gain.to_int());
     let v = s.view(ls);
     assert!(v.is_out_of_game() && v.is_invulnerable() && v.is_phased());
 
@@ -383,7 +389,7 @@ fn infested_allied_lane_creep_steers_drains_and_can_cast_consume() {
     let expected_boots = s.view(ls).move_speed.mul_ratio(115, 100);
     assert!(
         s.unit_view(host).move_speed > ms_before_boots + Fixed::from_int(45)
-            && (s.unit_view(host).move_speed.raw - expected_boots.raw).abs() <= 256
+            && s.unit_view(host).move_speed == expected_boots
     );
 
     let mark = s.checkpoint();

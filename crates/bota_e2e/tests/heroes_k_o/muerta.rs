@@ -6,7 +6,6 @@ use bota_proto::{
 };
 use bota_testkit::{
     ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, arena_offset,
-    assert_duration_approx,
 };
 
 use crate::{arena_facing, arena_passive, cast_dmg, passive_vs_pudge, rad};
@@ -226,14 +225,14 @@ fn dead_shot_lotus_reflection_preserves_l4_ricochet_fear_duration() {
     s.activate_lotus(foe);
     s.hero(muerta).cast_on(Ab::DEAD_SHOT, foe).until_hit();
     s.wait_effect(ally_behind, Ef::DEAD_SHOT_FEAR);
-    // Measured on the 30 Hz tick grid: within one 33.3 ms tick.
-    assert_duration_approx(
-        s.view(ally_behind)
-            .effect_duration(Ef::DEAD_SHOT_FEAR)
-            .expect("fear duration"),
-        1250.ms(),
-        34.ms(),
-        "Reflected L4 Dead Shot preserves 1.25s fear duration",
+    // A reflected Dead Shot retains the 1.25 second fear, rounded up to a frame.
+    assert_eq!(
+        bota_e2e::frames(
+            s.view(ally_behind)
+                .effect_duration(Ef::DEAD_SHOT_FEAR)
+                .expect("fear duration")
+        ),
+        (1250_u32 * 30).div_ceil(1000) as i32
     );
 }
 

@@ -95,7 +95,20 @@ fn tidebringer_cleaves_adds_bonus_damage_l10_slow_and_respects_break() {
     let primary = log.damaged(foe).by_attack().amounts();
     assert!(primary.len() == 1 && primary[0] >= 180);
     let cleave = log.damaged(behind).by_ability(Ab::TIDEBRINGER).amounts();
-    assert!(cleave.len() == 1 && (320..=345).contains(&cleave[0]));
+    // L4 adds 140 and cleaves 150% of the pre-armor roll onto the creep.
+    let roll = |base| {
+        bota_core::Damage::whole(base + 140)
+            .percent(150)
+            .mitigate(
+                bota_proto::DamageKind::Physical,
+                s.unit_view(behind).armor,
+                0,
+            )
+            .ceil()
+    };
+    let v = s.view(kunkka);
+    assert_eq!(cleave.len(), 1);
+    assert!((roll(v.attack_damage_min)..=roll(v.attack_damage_max)).contains(&cleave[0]));
     s.expect_effect(foe, Ef::TIDEBRINGER_SLOW);
     s.expect_cooldown(kunkka, Ab::TIDEBRINGER);
 
@@ -134,7 +147,17 @@ fn manual_tidebringer_with_autocast_off_hits_after_its_attack_windup() {
         .damaged(foe)
         .by_attack()
         .amounts();
-    assert!(dealt.len() == 1 && (175..=197).contains(&dealt[0]));
+    // Pudge may block 16 before armor. A single swing rolls between the two endpoints.
+    let v = s.view(kunkka);
+    let roll = |base| {
+        bota_core::Damage::whole(base + 140)
+            .mitigate(bota_proto::DamageKind::Physical, s.view(foe).armor, 0)
+            .ceil()
+    };
+    assert_eq!(dealt.len(), 1);
+    assert!([0, 16].into_iter().any(|block| {
+        (roll(v.attack_damage_min - block)..=roll(v.attack_damage_max - block)).contains(&dealt[0])
+    }));
     s.expect_cooldown(kunkka, Ab::TIDEBRINGER);
 }
 
