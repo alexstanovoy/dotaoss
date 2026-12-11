@@ -3,10 +3,10 @@
 //! Chakram / Return Chakram, and Exposure Therapy (innate).
 
 use bota_core::{
-    BarrierKind, Dispel, ModFlags, ModifierKind, StatDelta, clamp_to_map, facing_towards, isqrt64,
-    kind_def, move_towards, point_along, rules, segment_distance_squared,
+    BarrierKind, Dispel, Laying, ModFlags, ModifierKind, StatDelta, clamp_to_map, facing_towards,
+    isqrt64, kind_def, move_towards, point_along, rules, segment_distance_squared,
 };
-use bota_proto::{AbilityId, Attribute, DamageKind, EffectId, Fixed, Inflictor, Target, Vec2};
+use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Vec2};
 
 use crate::engine::{Specimen, StateHash};
 use crate::game::{Entity, Modifier, RemovalReason, Tree, World};
@@ -192,8 +192,6 @@ impl World {
         let base_dmg = self.lv_int(caster, &SHREDDER_WHIRLING_DEATH_V.whirling_damage, level);
         let per_tree = self.lv_int(caster, &SHREDDER_WHIRLING_DEATH_V.tree_damage_scale, level);
         let total_dmg = base_dmg.saturating_add(per_tree.saturating_mul(trees_felled as i32));
-        let stat_pct = self.lv_int(caster, &SHREDDER_WHIRLING_DEATH_V.stat_loss_pct, level);
-        let stat_univ = self.lv_int(caster, &SHREDDER_WHIRLING_DEATH_V.stat_loss_univ, level);
         let dur_ticks = self.lv_ticks(caster, &SHREDDER_WHIRLING_DEATH_V.duration, level);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Pure);
 
@@ -201,7 +199,7 @@ impl World {
             self.enemy_area_targets(caster, origin, crate::game::Radius::aoe(radius), true);
         for enemy in enemies {
             if self.is_hero(enemy) {
-                let delta = self.whirling_death_stat_delta(enemy, stat_pct, stat_univ);
+                let delta = self.whirling_death_stat_delta(caster, level, enemy);
                 self.apply_ability_stat_mod(
                     enemy,
                     ModifierKind::StatMod {
@@ -227,34 +225,14 @@ impl World {
         true
     }
 
-    fn whirling_death_stat_delta(&self, enemy: Entity, stat_pct: i32, stat_univ: i32) -> StatDelta {
+    fn whirling_death_stat_delta(&self, caster: Entity, level: usize, enemy: Entity) -> StatDelta {
         let Some(st) = self.stats.get(enemy) else {
             return StatDelta::ZERO;
         };
         let primary = self.def.get(enemy).and_then(|d| d.0.primary);
-        let s = st.attributes.strength.to_int();
-        let a = st.attributes.agility.to_int();
-        let i = st.attributes.intelligence.to_int();
-        match primary {
-            Some(Attribute::Strength) => StatDelta {
-                str_tenths: -(((s * stat_pct / 100) * 10).clamp(0, i16::MAX as i32) as i16),
-                ..StatDelta::ZERO
-            },
-            Some(Attribute::Agility) => StatDelta {
-                agi_tenths: -(((a * stat_pct / 100) * 10).clamp(0, i16::MAX as i32) as i16),
-                ..StatDelta::ZERO
-            },
-            Some(Attribute::Intelligence) => StatDelta {
-                int_tenths: -(((i * stat_pct / 100) * 10).clamp(0, i16::MAX as i32) as i16),
-                ..StatDelta::ZERO
-            },
-            None => StatDelta {
-                str_tenths: -(((s * stat_univ / 100) * 10).clamp(0, i16::MAX as i32) as i16),
-                agi_tenths: -(((a * stat_univ / 100) * 10).clamp(0, i16::MAX as i32) as i16),
-                int_tenths: -(((i * stat_univ / 100) * 10).clamp(0, i16::MAX as i32) as i16),
-                ..StatDelta::ZERO
-            },
-        }
+        let values = self.caster_values(caster);
+        let laying = Laying::new(level, &values).with_wearer_attributes(st.attributes, primary);
+        Self::effect_stat(EffectId::WHIRLING_DEATH_DEBUFF, &laying).delta
     }
 
     pub(crate) fn is_timber_chaining(&self, caster: Entity) -> bool {
@@ -355,17 +333,10 @@ impl World {
         let cap = self
             .lv_int(unit, &SHREDDER_REACTIVE_ARMOR_V.stack_limit, idx)
             .clamp(1, u16::MAX as i32) as u16;
-        let armor_milli = self.lv(unit, &SHREDDER_REACTIVE_ARMOR_V.bonus_armor, idx).0;
-        let regen_milli = self
-            .lv(unit, &SHREDDER_REACTIVE_ARMOR_V.bonus_hp_regen, idx)
-            .0;
         let dur_ticks = self.lv_ticks(unit, &SHREDDER_REACTIVE_ARMOR_V.stack_duration, idx);
-        let per_stack = StatDelta {
-            armor_tenths: ((armor_milli + 50) / 100) as i16,
-            hp_regen_tenths: (regen_milli / 100) as i16,
-            hp_regen_hundredths: (regen_milli % 100 / 10) as i16,
-            ..StatDelta::ZERO
-        };
+        let per_stack = self
+            .laid_stat(EffectId::REACTIVE_ARMOR_STACK, unit, idx)
+            .delta;
         self.add_modifier_stacks(
             unit,
             Some(unit),
@@ -443,7 +414,11 @@ impl World {
         let dur_ticks = self.lv_ticks(caster, &SHREDDER_FLAMETHROWER_V.duration, 0);
         let width = self.lv_int(caster, &SHREDDER_FLAMETHROWER_V.width, 0);
         let length = self.lv_int(caster, &SHREDDER_FLAMETHROWER_V.length, 0);
-        let slow_pct = self.lv_int(caster, &SHREDDER_FLAMETHROWER_V.move_slow_pct, 0);
+        let slow_pct = -i32::from(
+            self.laid_stat(EffectId::FLAMETHROWER_DAMAGE, caster, 0)
+                .delta
+                .move_speed_pct,
+        );
         let building_dmg_pct = self.lv_int(caster, &SHREDDER_FLAMETHROWER_V.building_dmg_pct, 0);
         let linger_ticks =
             self.lv_ticks(caster, &SHREDDER_FLAMETHROWER_V.debuff_linger_duration, 0);
@@ -1134,18 +1109,17 @@ impl World {
                     let missing = (max_hp - i64::from(health.hp.raw)).clamp(0, max_hp);
                     (missing * 100 / max_hp) as i32
                 });
-        let steps = missing_pct / slow_hp_step.max(1);
-        let slow = (steps * slow_per_step).clamp(0, 100) as i16;
+        let slow = {
+            let kept = [slow_per_step, slow_hp_step];
+            let values = self.caster_values(caster);
+            let laying = Laying::new(0, &values)
+                .with_kept(&kept)
+                .with_stacks(missing_pct as u16);
+            Self::effect_stat(EffectId::CHAKRAM_DEBUFF, &laying).delta
+        };
         self.apply_ability_stat_mod(
             enemy,
-            ModifierKind::stat_mod(
-                EffectId::CHAKRAM_DEBUFF,
-                StatDelta {
-                    move_speed_pct: -slow,
-                    ..StatDelta::ZERO
-                },
-                ModFlags::NONE,
-            ),
+            ModifierKind::stat_mod(EffectId::CHAKRAM_DEBUFF, slow, ModFlags::NONE),
             Some(caster),
             AbilityId::CHAKRAM,
             Some(dur_ticks),

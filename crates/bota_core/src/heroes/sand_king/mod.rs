@@ -2,6 +2,7 @@
 //! Epicenter, and Caustic Finale (innate).
 
 pub mod data;
+pub mod stats;
 
 use bota_proto::{AbilityId, EffectId, HeroId};
 

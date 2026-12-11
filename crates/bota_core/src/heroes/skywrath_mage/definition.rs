@@ -23,10 +23,10 @@ pub const ABILITIES: &[AbilityDef] = &[
 ];
 
 pub const EFFECTS: &[EffectDef] = &[
-    effect!(dispellable_debuff, CONCUSSIVE_SHOT_SLOW),
-    effect!(dispellable_debuff, ANCIENT_SEAL),
+    effect!(dispellable_debuff, CONCUSSIVE_SHOT_SLOW).with_stat(stats::concussive_shot_slow),
+    effect!(dispellable_debuff, ANCIENT_SEAL).with_stat(stats::ancient_seal),
     EffectDef { stack: crate::StackPolicy::Multiple, ..effect!(fleeting, SHIELD_OF_THE_SCION_BARRIER) },
-    effect!(buff, SHIELD_OF_THE_SCION_STACK).with_stack_policy(crate::StackPolicy::Multiple),
+    effect!(buff, SHIELD_OF_THE_SCION_STACK).with_stat(stats::shield_of_the_scion_stack).with_stack_policy(crate::StackPolicy::Multiple),
 ];
 
 pub const HERO_DEF: HeroDef = hero_def!(registry, imported, SHIELD_OF_THE_SCION, None,);

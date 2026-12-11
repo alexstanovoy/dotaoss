@@ -193,11 +193,6 @@ impl World {
         let speed = self.lv_int(caster, &SKYWRATH_MAGE_CONCUSSIVE_SHOT_V.speed, level);
         let damage = self.lv_int(caster, &SKYWRATH_MAGE_CONCUSSIVE_SHOT_V.damage, level);
         let slow_r = self.lv_int(caster, &SKYWRATH_MAGE_CONCUSSIVE_SHOT_V.slow_radius, level);
-        let slow_pct = self.lv_int(
-            caster,
-            &SKYWRATH_MAGE_CONCUSSIVE_SHOT_V.movement_speed_pct,
-            level,
-        );
         let slow_ticks = self.lv_ticks(
             caster,
             &SKYWRATH_MAGE_CONCUSSIVE_SHOT_V.slow_duration,
@@ -205,10 +200,8 @@ impl World {
         );
         let slow_mod = Some(ModifierKind::stat_mod(
             EffectId::CONCUSSIVE_SHOT_SLOW,
-            StatDelta {
-                move_speed_pct: -(slow_pct as i16),
-                ..StatDelta::ZERO
-            },
+            self.laid_stat(EffectId::CONCUSSIVE_SHOT_SLOW, caster, level)
+                .delta,
             ModFlags::NONE,
         ));
 
@@ -301,7 +294,7 @@ impl World {
         else {
             return false;
         };
-        let resist_debuff = self.lv_int(caster, &SKYWRATH_MAGE_ANCIENT_SEAL_V.resist_debuff, level);
+        let resist_debuff = self.laid_stat(EffectId::ANCIENT_SEAL, caster, level).delta;
         let duration = self.lv_ticks(caster, &SKYWRATH_MAGE_ANCIENT_SEAL_V.seal_duration, level);
         let extras = if self.has_scepter(caster) {
             let scepter_r =
@@ -319,10 +312,11 @@ impl World {
             self.area_targets_from([])
         };
         for unit in std::iter::once(uc.target).chain(extras) {
-            let mut delta = StatDelta::ZERO;
-            if self.is_hero_or_creep_hero(unit) {
-                delta.magic_resist_pct = resist_debuff as i16;
-            }
+            let delta = if self.is_hero_or_creep_hero(unit) {
+                resist_debuff
+            } else {
+                StatDelta::ZERO
+            };
             let seal = ModifierKind::stat_mod(EffectId::ANCIENT_SEAL, delta, ModFlags::SILENCED);
             self.apply_ability_stat_mod(
                 unit,
@@ -373,11 +367,6 @@ impl World {
                 Some(barrier_ticks),
             );
 
-            let bonus_int = self.lv_int(
-                by,
-                &SKYWRATH_MAGE_SHIELD_OF_THE_SCION_V.bonus_intelligence,
-                0,
-            );
             let stack_ticks =
                 self.lv_ticks(by, &SKYWRATH_MAGE_SHIELD_OF_THE_SCION_V.stack_duration, 0);
             self.apply_ability_stat_mod(
@@ -387,10 +376,9 @@ impl World {
                     dispel: Dispel::No,
                     stacks: 1,
                     max_stacks: 1,
-                    per_stack: StatDelta {
-                        int_tenths: (bonus_int * 10) as i16,
-                        ..StatDelta::ZERO
-                    },
+                    per_stack: self
+                        .laid_stat(EffectId::SHIELD_OF_THE_SCION_STACK, by, 0)
+                        .delta,
                 },
                 Some(by),
                 AbilityId::SHIELD_OF_THE_SCION,

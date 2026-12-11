@@ -2,6 +2,7 @@
 //! Flamethrower (Aghanim's Shard), Chakram / Return Chakram, and Exposure Therapy (innate).
 
 pub mod data;
+pub mod stats;
 
 use bota_proto::{AbilityId, EffectId, HeroId};
 

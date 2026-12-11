@@ -255,10 +255,8 @@ impl World {
         let fade_delay = self
             .lv_ticks(caster, &data.fade_delay, idx)
             .clamp(1, u32::from(u16::MAX)) as u16;
-        let slow_pct = self
-            .lv_int(caster, &data.sand_storm_slow, idx)
-            .clamp(0, 100) as i16;
-        let blind_pct = self.lv_int(caster, &data.blind_pct, idx).clamp(0, 100) as i16;
+        let debuff = self.laid_stat(EffectId::SAND_STORM_SLOW, caster, idx).delta;
+        let (slow_pct, blind_pct) = (-debuff.move_speed_pct, -debuff.evasion_pct);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
 
         self.disjoint(caster);
@@ -430,19 +428,14 @@ impl World {
             reveal_attacker: true,
             ..InstantAttackSpec::with_procs(caster, v)
         });
-        let slow_pct = self.lv_int(caster, &data.strike_slow, idx).clamp(0, 100) as i16;
+        let slow = self
+            .laid_stat(EffectId::SCORPION_STRIKE_SLOW, caster, idx)
+            .delta;
         let slow_ticks = self.lv_ticks(caster, &data.debuff_duration, idx);
-        if self.alive(v) && slow_pct > 0 && slow_ticks > 0 {
+        if self.alive(v) && slow.move_speed_pct < 0 && slow_ticks > 0 {
             self.apply_ability_stat_mod(
                 v,
-                ModifierKind::stat_mod(
-                    EffectId::SCORPION_STRIKE_SLOW,
-                    StatDelta {
-                        move_speed_pct: -slow_pct,
-                        ..StatDelta::ZERO
-                    },
-                    ModFlags::NONE,
-                ),
+                ModifierKind::stat_mod(EffectId::SCORPION_STRIKE_SLOW, slow, ModFlags::NONE),
                 Some(caster),
                 ab,
                 Some(slow_ticks),
@@ -537,8 +530,8 @@ impl World {
         let damage = self.lv_int(caster, &data.epicenter_damage, idx);
         let base_radius = self.lv_int(caster, &data.epicenter_radius_base, idx);
         let radius_inc = self.lv_int(caster, &data.epicenter_radius_increment, idx);
-        let slow_ms = self.lv_int(caster, &data.epicenter_slow, idx) as i16;
-        let slow_as = self.lv_int(caster, &data.epicenter_slow_as, idx) as i16;
+        let slow = self.laid_stat(EffectId::EPICENTER_SLOW, caster, idx).delta;
+        let (slow_ms, slow_as) = (slow.move_speed_pct, slow.attack_speed);
         let slow_ticks = self.lv_ticks(caster, &data.linger_duration, idx).max(1);
         let total_ticks = self.lv_ticks(caster, &data.ability_duration, idx).max(1);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
@@ -800,8 +793,8 @@ impl World {
             if trigger && let Some(pos) = self.pos(owner) {
                 let rad = self.lv_int(owner, &data.shard_radius, idx);
                 let dmg = self.lv_int(owner, &data.epicenter_damage, idx);
-                let slow_ms = self.lv_int(owner, &data.epicenter_slow, idx) as i16;
-                let slow_as = self.lv_int(owner, &data.epicenter_slow_as, idx) as i16;
+                let slow = self.laid_stat(EffectId::EPICENTER_SLOW, owner, idx).delta;
+                let (slow_ms, slow_as) = (slow.move_speed_pct, slow.attack_speed);
                 let slow_ticks = self.lv_ticks(owner, &data.linger_duration, idx).max(1);
                 let amp = self.outgoing_spell_amp_bp(Some(owner), DamageKind::Magical);
                 self.emit_epicenter_pulse(owner, pos, rad, dmg, amp, slow_ms, slow_as, slow_ticks);

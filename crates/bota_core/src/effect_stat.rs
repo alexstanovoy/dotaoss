@@ -8,7 +8,7 @@
 //! wearer holds, for a change that grows, fades or deepens. What the world decides — whether an
 //! effect is laid at all, and for how long — stays with the world.
 
-use bota_proto::{EffectId, Fixed};
+use bota_proto::{Attribute, Attributes, EffectId, Fixed};
 
 use crate::{Dec, Lv, StatDelta, effect_def, fixed};
 
@@ -66,6 +66,9 @@ pub struct Laying<'a> {
     pub wearer_strength_tenths: i32,
     /// The share of its most health the wearer holds: for a change that deepens as it runs low.
     pub wearer_health: Fixed,
+    /// The wearer's attributes as the effect is laid, and the one its unit definition names
+    /// primary: for a change that is a share of them.
+    pub wearer_attributes: (Attributes, Option<Attribute>),
     /// The caster's agility in whole points, without what the effect itself gives: for a change
     /// that is a share of it.
     pub caster_agility: i32,
@@ -99,6 +102,7 @@ impl<'a> Laying<'a> {
             wearer_mana: (Fixed::ZERO, Fixed::ZERO),
             wearer_strength_tenths: 0,
             wearer_health: Fixed::ONE,
+            wearer_attributes: (Attributes::ZERO, None),
             caster_agility: 0,
             caster_level: 1,
             wearer_base_agility: Fixed::ZERO,
@@ -149,6 +153,19 @@ impl<'a> Laying<'a> {
     pub fn with_wearer_health(self, share: Fixed) -> Self {
         Self {
             wearer_health: share,
+            ..self
+        }
+    }
+
+    /// The same laying on a wearer holding `attributes`, of which `primary` is its primary one.
+    #[must_use]
+    pub fn with_wearer_attributes(
+        self,
+        attributes: Attributes,
+        primary: Option<Attribute>,
+    ) -> Self {
+        Self {
+            wearer_attributes: (attributes, primary),
             ..self
         }
     }

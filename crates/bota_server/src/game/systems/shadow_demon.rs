@@ -4,7 +4,8 @@
 
 use bota_core::heroes::shadow_demon::data::SHADOW_DEMON_SHADOW_POISON;
 use bota_core::{
-    DamageFlags, Dispel as CoreDispel, ItemPotency, ModFlags, ModifierKind as Mk, StatDelta, rules,
+    DamageFlags, Dispel as CoreDispel, ItemPotency, Laying, ModFlags, ModifierKind as Mk,
+    StatDelta, rules,
 };
 use bota_proto::{AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target};
 
@@ -96,13 +97,10 @@ impl DemonicPurgeEntry {
         }
     }
 
-    fn modifier(self, slow: i16) -> Mk {
+    fn modifier(self, delta: StatDelta) -> Mk {
         Mk::stat_mod(
             self.effect(),
-            StatDelta {
-                move_speed_pct: -slow,
-                ..StatDelta::ZERO
-            },
+            delta,
             if self.applies_break {
                 ModFlags::BROKEN
             } else {
@@ -151,8 +149,6 @@ impl World {
         if !self.has_ability_or_innate(owner, Ab::SHADOW_DEMON_MENACE) {
             return;
         }
-        let raw = self.lv(owner, &SHADOW_DEMON_MENACE_V.stack, 0);
-        let basis_points = raw.0 / 10;
         let dur = self
             .lv_ticks(owner, &SHADOW_DEMON_MENACE_V.duration, 0)
             .max(1);
@@ -164,10 +160,7 @@ impl World {
             CoreDispel::No,
             1,
             255,
-            StatDelta {
-                incoming_damage_bp: basis_points,
-                ..StatDelta::ZERO
-            },
+            self.laid_stat(Ef::SHADOW_DEMON_MENACE, owner, 0).delta,
             Some(dur),
         );
     }
@@ -582,7 +575,7 @@ impl World {
             + i32::from(self.item_wave_c.reflect_debuff_amp_pct);
         let resisted = super::modifiers::resisted_with_amp(
             self.stats.get(on),
-            purge.modifier(purge.max_slow),
+            purge.modifier(self.purge_delta(purge, (0, 0))),
             duration,
             amp,
         )
@@ -742,13 +735,26 @@ impl World {
         self.shadow_demon.purges = purges;
     }
 
+    /// What `entry` does to its target's stats at `age` (ticks gone, ticks in all): Demonic
+    /// Purge's slow from the numbers it took at the cast; a Cleanse changes nothing.
+    fn purge_delta(&self, entry: DemonicPurgeEntry, age: (u32, u32)) -> StatDelta {
+        if entry.is_cleanse {
+            return StatDelta::ZERO;
+        }
+        let kept = [i32::from(entry.max_slow), i32::from(entry.min_slow)];
+        let values = self.caster_values(entry.caster);
+        let laying = Laying::new(0, &values)
+            .with_kept(&kept)
+            .with_age(age.0, age.1);
+        Self::effect_stat(Ef::SHADOW_DEMON_PURGE_SLOW, &laying).delta
+    }
+
     fn update_purge_modifier(&mut self, entry: DemonicPurgeEntry) {
-        let span = i32::from(entry.max_slow - entry.min_slow);
-        let slow = entry.min_slow
-            + (span * i32::from(entry.ticks_left) / i32::from(entry.total_ticks)) as i16;
+        let elapsed = u32::from(entry.total_ticks - entry.ticks_left);
+        let age = (elapsed, u32::from(entry.total_ticks));
         self.apply_ability_stat_mod(
             entry.target,
-            entry.modifier(slow),
+            entry.modifier(self.purge_delta(entry, age)),
             Some(entry.caster),
             entry.ability(),
             None,

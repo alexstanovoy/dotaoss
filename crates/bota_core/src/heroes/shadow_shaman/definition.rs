@@ -82,10 +82,10 @@ const EFFECTS: &[EffectDef] = &[
         strong_dispellable: true,
         ..effect!(debuff, SHADOW_SHAMAN_SHACKLES)
     },
-    effect!(buff, FOWL_PLAY_CHICKEN),
-    effect!(buff, FOWL_PLAY_DAMAGE_REDUCTION),
+    effect!(buff, FOWL_PLAY_CHICKEN).with_stat(stats::fowl_play_chicken),
+    effect!(buff, FOWL_PLAY_DAMAGE_REDUCTION).with_stat(stats::fowl_play_damage_reduction),
     effect!(buff, FOWL_PLAY_INVULN),
-    effect!(buff, SERPENT_WARD),
+    effect!(buff, SERPENT_WARD).with_stat(stats::serpent_ward),
 ];
 
 hero_entry!(

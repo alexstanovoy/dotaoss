@@ -34,14 +34,14 @@ pub const ABILITIES: &[AbilityDef] = &[
 ];
 
 pub const EFFECTS: &[EffectDef] = &[
-    effect!(dispellable_debuff, WHIRLING_DEATH_DEBUFF),
+    effect!(dispellable_debuff, WHIRLING_DEATH_DEBUFF).with_stat(stats::whirling_death_debuff),
     effect!(buff, TIMBER_CHAIN),
-    effect!(buff, REACTIVE_ARMOR_STACK),
+    effect!(buff, REACTIVE_ARMOR_STACK).with_stat(stats::reactive_armor_stack),
     effect!(buff, REACTIVE_ARMOR_BOMB),
     effect!(buff, FLAMETHROWER),
-    effect!(dispellable_debuff, FLAMETHROWER_DAMAGE),
+    effect!(dispellable_debuff, FLAMETHROWER_DAMAGE).with_stat(stats::flamethrower_damage),
     effect!(buff, CHAKRAM_DISARM),
-    effect!(debuff, CHAKRAM_DEBUFF),
+    effect!(debuff, CHAKRAM_DEBUFF).with_stat(stats::chakram_debuff),
 ];
 
 pub const HERO_DEF: HeroDef = hero_def!(registry, imported, EXPOSURE_THERAPY, None);

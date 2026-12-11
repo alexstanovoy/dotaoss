@@ -3,7 +3,7 @@
 
 use bota_core::heroes::shadow_shaman::SERPENT_WARD_UNIT;
 use bota_core::{
-    ModFlags, ModifierKind as Mk, StatDelta, isqrt64, move_towards, per_tick, point_ahead, rules,
+    ModFlags, ModifierKind as Mk, isqrt64, move_towards, per_tick, point_ahead, rules,
 };
 use bota_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Vec2,
@@ -423,23 +423,15 @@ impl World {
         self.cancel_action(hero);
         self.dispel(hero, Dispel::Debuffs, DispelPower::Strong);
         let hex_ticks = self.lv_ticks(hero, &FOWL_PLAY_V.hex_duration, 0).max(1);
-        let ms_bonus = self
-            .lv_int(hero, &FOWL_PLAY_V.movespeed_bonus_pct, 0)
-            .clamp(-100, 300) as i16;
         let dr_ticks = self
             .lv_ticks(hero, &FOWL_PLAY_V.damage_reduction_duration, 0)
             .max(1);
-        let dr_pct = self
-            .lv_int(hero, &FOWL_PLAY_V.damage_reduction_pct, 0)
-            .clamp(0, 100) as i16;
         self.apply_ability_mod(
             hero,
             Mk::stat_mod(
                 Ef::FOWL_PLAY_DAMAGE_REDUCTION,
-                StatDelta {
-                    incoming_damage_pct: -dr_pct,
-                    ..StatDelta::ZERO
-                },
+                self.laid_stat(Ef::FOWL_PLAY_DAMAGE_REDUCTION, hero, 0)
+                    .delta,
                 ModFlags::NONE,
             ),
             Some(hero),
@@ -448,10 +440,7 @@ impl World {
         );
         let chicken = Mk::stat_mod(
             Ef::FOWL_PLAY_CHICKEN,
-            StatDelta {
-                move_speed_pct: ms_bonus,
-                ..StatDelta::ZERO
-            },
+            self.laid_stat(Ef::FOWL_PLAY_CHICKEN, hero, 0).delta,
             ModFlags::HEXED
                 .and(ModFlags::SILENCED)
                 .and(ModFlags::DISARMED)
@@ -589,9 +578,6 @@ impl World {
         let hits = (base_hp.saturating_mul(mega_mult)).clamp(1, i32::from(u16::MAX)) as u16;
         let base_dmg = self.lv_int(owner, &MASS_SERPENT_WARD_V.ward_damage_tooltip, level);
         let total_dmg = base_dmg.saturating_mul(mega_mult);
-        let bonus_range = self
-            .lv_int(owner, &MASS_SERPENT_WARD_V.bonus_attack_range, level)
-            .clamp(0, i32::from(i16::MAX)) as i16;
 
         let ward = self.spawn_timed_summon(
             owner,
@@ -618,10 +604,7 @@ impl World {
             ward,
             Mk::stat_mod(
                 Ef::SERPENT_WARD,
-                StatDelta {
-                    attack_range: bonus_range,
-                    ..StatDelta::ZERO
-                },
+                self.laid_stat(Ef::SERPENT_WARD, owner, level).delta,
                 ModFlags::NONE,
             ),
             Some(owner),
