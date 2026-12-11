@@ -190,12 +190,20 @@ fn shukuchi_unslowable_haste_invis_contact_once_shard_mark_and_geminate() {
         .until_effect(host, Ef::WEAVER_SWARM_DEBUFF);
     s2.hero(w2).toggle_auto(Ab::GEMINATE_ATTACK);
     let gem_log = s2.measure(w2, |s| {
-        s.hero(w2).attack(foe2).until_hit().stop();
+        s.hero(w2).attack(foe2);
+        s.wait_until(1.s(), "Geminate starts its cooldown", |s| {
+            !s.view(w2).ability_ready(Ab::GEMINATE_ATTACK)
+        });
+        assert_eq!(
+            s.view(w2).ability_cooldown_remaining(Ab::GEMINATE_ATTACK),
+            3.s()
+        );
+        s.wait_for_damage_on(w2, foe2, 1.s());
+        s.hero(w2).stop();
         s.advance(1.s());
     });
     assert!(gem_log.damaged(foe2).total() > 110);
     assert!(gem_log.damaged(host).total() > 40);
-    assert_cd(&s2, w2, Ab::GEMINATE_ATTACK, 1.5, 3.1);
 }
 
 #[test]
@@ -221,8 +229,8 @@ fn time_lapse_rewinds_pos_hp_mana_dispels_and_scepter_targets_ally() {
     s.hero(foe).drop_item("item_diffusal_blade", foe_drop);
     s.hero(w).cast(Ab::TIME_LAPSE).until_cast();
     assert_eq!(s.view(w).pos, start_pos);
-    assert!((s.view(w).hp - start_hp).abs() < 10);
-    assert!((s.view(w).mana - start_mana).abs() < 15);
+    assert_eq!(s.view(w).hp, start_hp);
+    assert_eq!(s.view(w).mana, start_mana);
     assert!(!s.view(w).is_stunned());
 
     // Scepter Ally Time Lapse restores ally's 5s-ago HP.
@@ -231,7 +239,7 @@ fn time_lapse_rewinds_pos_hp_mana_dispels_and_scepter_targets_ally() {
     s.advance(5.s());
     s.hero(ally).set_pools(20, 100);
     s.hero(w).cast_on(Ab::TIME_LAPSE_ALLY, ally).until_cast();
-    assert!((s.view(ally).hp - ally_hp0).abs() < 10);
+    assert_eq!(s.view(ally).hp, ally_hp0);
 }
 
 #[test]
@@ -245,26 +253,31 @@ fn time_lapse_rewinds_to_living_history_after_buyback_and_aegis() {
             pudge_at(1000),
         );
         let before_pos = s.view(w).pos;
+        let start = s.game_time();
         s.hero(w).set_pools(50, 100);
-        let sampled_hp = s.view(w).hp;
+        let half = s.view(w).max_hp / 2;
+        let regen = s.view(w).hp_regen;
         s.advance(5.1.s());
         s.hero(w).at(east(before_pos, 450));
         s.deal_damage(foe, w, 10_000, Dk::Pure);
         s.wait_death(w);
+        let died = s.game_time();
         if aegis {
             s.wait_for_respawn(w, 6.s());
         } else {
             s.hero(w).buyback();
             s.wait_for_respawn(w, 1.s());
         }
+        let respawn = s.game_time();
         assert_ne!(s.view(w).pos, before_pos);
         s.hero(w).cast(Ab::TIME_LAPSE).until_cast();
         assert_eq!(s.view(w).pos, before_pos);
-        assert!(
-            (s.view(w).hp - sampled_hp).abs() < 25,
-            "aegis={aegis}: expected ~{sampled_hp}, got {}",
-            s.view(w).hp
-        );
+        // Time Lapse counts only living time. The 50% snapshot regenerates
+        // until the point five living seconds before cast completion.
+        let living = bota_e2e::frames(died - start) + bota_e2e::frames(s.game_time() - respawn);
+        let at = living - 5 * 30;
+        let sampled_hp = half + regen.mul_ratio(at, 30).to_int();
+        assert_eq!(s.view(w).hp, sampled_hp, "aegis={aegis}, age={at}");
     }
 }
 

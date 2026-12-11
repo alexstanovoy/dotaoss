@@ -26,6 +26,7 @@ fn poison_attack_autocast_stacking_dot_slow_mr_and_shard_building_targeting() {
     s.hero(v).toggle_auto(Ab::POISON_ATTACK);
     assert!(s.view(v).ability(Ab::POISON_ATTACK).on);
     let mana0 = s.view(v).mana;
+    let mark = s.checkpoint();
     s.hero(v).attack(foe);
     s.advance(2.s());
     assert!(s.view(v).mana < mana0);
@@ -34,7 +35,9 @@ fn poison_attack_autocast_stacking_dot_slow_mr_and_shard_building_targeting() {
         .effect_stacks(Ef::VIPER_POISON_ATTACK_SLOW)
         .unwrap();
     // L4 Poison Attack caps at six stacks. Each landed attack applies one.
-    assert!((1..=6).contains(&stacks));
+    let landed = s.events_for(v).since(mark).damaged(foe).by_attack().count();
+    assert!(landed > 0);
+    assert_eq!(stacks as usize, landed.min(6));
     let expected_ms = Fixed::from_int(280)
         .mul_ratio(100 - 12 * (stacks as i32), 100)
         .max(Fixed::from_int(100));
@@ -420,7 +423,9 @@ fn viper_illusion_deals_scaled_predator_damage() {
         .by(Ab::PREDATOR)
         .amounts();
     assert!(
-        !dmgs.is_empty() && (1..=6).contains(&dmgs[0]),
+        // The level 10 bonus is 0.84 per missing percent. At 40% HP,
+        // both the ranged Manta attack and illusion damage scale to a quarter.
+        dmgs.first() == Some(&((84 * 60 / 100) / 4 / 4)),
         "dmgs={dmgs:?}"
     );
 }
