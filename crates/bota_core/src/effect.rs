@@ -3,7 +3,7 @@
 
 use bota_proto::{EffectId, Team};
 
-use crate::{TickSchedule, heroes::REGISTERED_HEROES};
+use crate::{StateRow, TickSchedule, heroes::REGISTERED_HEROES};
 
 /// How newly applied instances of an effect interact with existing active instances on a target.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -54,6 +54,16 @@ impl EffectAudience {
             Self::WearerOrCasterSide => wearer == Some(viewer) || caster() == Some(viewer),
         }
     }
+}
+
+/// How status resistance and debuff amplification treat the duration of an effect.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Resist {
+    /// The target's status resistance and the caster's debuff amplification scale it.
+    #[default]
+    Scaled,
+    /// It lasts as long as it was given.
+    Fixed,
 }
 
 /// One entry of the effect list.
@@ -111,6 +121,8 @@ pub struct EffectDef {
     pub no_cancel: bool,
     /// How it changes the stats of whatever wears it ([`crate::effect_stat`]).
     pub stat: Option<crate::StatTable>,
+    /// The states it holds on whatever wears it, as Dota's modifier declares them.
+    pub states: StateRow,
 }
 
 impl EffectDef {
@@ -143,6 +155,16 @@ impl EffectDef {
     pub(crate) const fn with_stat(mut self, table: crate::StatTable) -> Self {
         self.stat = Some(table);
         self
+    }
+
+    /// How status resistance and debuff amplification treat its duration. Until a row says it itself, this is
+    /// read off the two flags that say it today: [`Self::fixed_duration`] and [`Self::ignore_status_resistance`].
+    pub const fn resist(&self) -> Resist {
+        if self.fixed_duration || self.ignore_status_resistance {
+            Resist::Fixed
+        } else {
+            Resist::Scaled
+        }
     }
 
     /// Effective stacking policy, folding legacy `per_source: true` into [`StackPolicy::PerSource`].
@@ -181,6 +203,7 @@ pub(crate) const fn buff(id: u16, key: &'static str) -> EffectDef {
         sighted_only: false,
         no_cancel: false,
         stat: None,
+        states: StateRow::NONE,
     }
 }
 
@@ -671,4 +694,35 @@ pub const fn keeps_dot_interval(id: EffectId) -> bool {
             | EffectId::LICH_ICE_SPIRE
             | EffectId::DARK_SEER_ION_SHELL
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_effect_with_no_row_holds_no_state() {
+        assert_eq!(buff(1, "modifier_test").states, StateRow::NONE);
+    }
+
+    #[test]
+    fn a_plain_debuff_has_its_duration_scaled() {
+        let stun = effect_def(EffectId::STUNNED).expect("the generic stun is an effect");
+        assert_eq!(stun.resist(), Resist::Scaled);
+    }
+
+    #[test]
+    fn an_effect_with_a_fixed_duration_keeps_its_duration() {
+        let cyclone = effect_def(EffectId::CYCLONE).expect("Eul's cyclone is an effect");
+        assert!(cyclone.fixed_duration);
+        assert_eq!(cyclone.resist(), Resist::Fixed);
+    }
+
+    #[test]
+    fn an_effect_ignoring_status_resistance_keeps_its_duration() {
+        let dust =
+            effect_def(EffectId::DUST_OF_APPEARANCE).expect("Dust of Appearance is an effect");
+        assert!(dust.ignore_status_resistance);
+        assert_eq!(dust.resist(), Resist::Fixed);
+    }
 }
