@@ -288,9 +288,6 @@ impl World {
             });
             return true;
         }
-        let ms_pct = self.lv_int(caster, &data.bonus_movement_speed_pct, idx) as i16;
-        let hp_regen_milli = self.lv(caster, &data.bonus_health_regen, idx).0;
-        let hp_regen_tenths = ((hp_regen_milli + 50) / 100) as i16;
         let dur = if is_perm {
             None
         } else {
@@ -299,11 +296,7 @@ impl World {
         let m = Modifier::new(
             ModifierKind::stat_mod(
                 EffectId::SCORCHED_EARTH,
-                StatDelta {
-                    move_speed_pct: ms_pct,
-                    hp_regen_tenths,
-                    ..StatDelta::ZERO
-                },
+                self.laid_stat(EffectId::SCORCHED_EARTH, caster, idx).delta,
                 ModFlags::NONE,
             ),
             Some(caster),

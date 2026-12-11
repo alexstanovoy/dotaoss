@@ -4,9 +4,10 @@
 
 use bota_core::heroes::dazzle::NOTHL_PROJECTION_BODY_UNIT;
 use bota_core::heroes::dazzle::data::{DAZZLE_POISON_TOUCH, DAZZLE_SHALLOW_GRAVE};
+use bota_core::heroes::dazzle::stats::ALLY;
 use bota_core::{
-    Dispel as CoreDispel, ModFlags, ModifierKind, StatDelta, clamp_to_map, isqrt64, kind_def,
-    move_towards, per_tick, point_along, rules,
+    Dispel as CoreDispel, Laying, ModFlags, ModifierKind, StatDelta, clamp_to_map, isqrt64,
+    kind_def, move_towards, per_tick, point_along, rules,
 };
 use bota_proto::{
     AbilityId, DamageKind, EffectId, Fixed, Inflictor, RelocationCause, Target, UnitKind, Vec2,
@@ -162,10 +163,13 @@ impl World {
             return;
         }
         let data = &DAZZLE_INNATE_WEAVE_V;
-        let armor_tenths = (self.lv(caster, &data.armor_change, 0).0 / 100) as i16;
         let dur_ticks = self.lv_ticks(caster, &data.duration, 0);
         let ally = self.team.get(caster) == self.team.get(target);
-        let signed_armor = if ally { armor_tenths } else { -armor_tenths };
+        let armor = {
+            let values = self.caster_values(caster);
+            let laying = Laying::new(0, &values).with_form(if ally { ALLY } else { 0 });
+            Self::effect_stat(EffectId::INNATE_WEAVE_ARMOR, &laying).delta
+        };
         self.add_modifier_stacks(
             target,
             Some(caster),
@@ -174,10 +178,7 @@ impl World {
             CoreDispel::Unstated,
             1,
             255,
-            StatDelta {
-                armor_tenths: signed_armor,
-                ..StatDelta::ZERO
-            },
+            armor,
             Some(dur_ticks),
         );
         if let Some(body) = self.nothl_body_of(target) {
@@ -213,7 +214,7 @@ impl World {
         let end_distance = self.lv_int(caster, &values.end_distance, level);
         let max_targets = self.lv_int(caster, &values.targets, level).max(1) as usize;
         let dps = self.lv_int(caster, &values.damage, level);
-        let slow = self.lv_int(caster, &values.slow, level) as i16;
+        let slow = self.laid_stat(EffectId::POISON_TOUCH, caster, level).delta;
         let speed = self.lv_int(caster, &values.projectile_speed, level).max(1);
         let dur = self.lv_ticks(caster, &values.duration, level);
         let undispellable = self.lv_int(caster, &values.undispellable, level) > 0;
@@ -246,10 +247,7 @@ impl World {
             is_heal: false,
             lethal: true,
             since: self.tick,
-            delta: bota_core::PeriodicStats {
-                move_speed_pct: slow,
-                ..bota_core::PeriodicStats::ZERO
-            },
+            delta: bota_core::PeriodicStats::of(slow),
             flags: ModFlags::UNDISPELLABLE.when(undispellable),
         };
 
@@ -395,20 +393,11 @@ impl World {
         }
 
         let dur = self.lv_ticks(caster, &DAZZLE_SHALLOW_GRAVE_V.duration, level);
-        let heal_amp_per_10 = self.lv_int(caster, &DAZZLE_SHALLOW_GRAVE_V.heal_amplify, level);
-        let missing_tens = self.missing_hp_tens(on);
-        let init_heal_amp = (missing_tens * heal_amp_per_10) as i16;
+        let amp = self.shallow_grave_amp(caster, level, on);
         let projected_at_cast = i32::from(self.is_in_nothl_projection(caster));
 
         let grave = Modifier::new(
-            ModifierKind::stat_mod(
-                EffectId::SHALLOW_GRAVE,
-                StatDelta {
-                    heal_amp_pct: init_heal_amp,
-                    ..StatDelta::ZERO
-                },
-                ModFlags::NONE,
-            ),
+            ModifierKind::stat_mod(EffectId::SHALLOW_GRAVE, amp, ModFlags::NONE),
             Some(caster),
             Some(Inflictor::Ability(AbilityId::SHALLOW_GRAVE)),
             Some(dur),
@@ -449,6 +438,14 @@ impl World {
         if end_heal > 0 {
             self.heal_dazzle_target(caster, unit, end_heal);
         }
+    }
+
+    /// Shallow Grave's heal amplification on `unit` as it stands now.
+    fn shallow_grave_amp(&self, caster: Entity, rank: usize, unit: Entity) -> StatDelta {
+        let missing_tens = self.missing_hp_tens(unit).clamp(0, i32::from(u16::MAX)) as u16;
+        let values = self.caster_values(caster);
+        let laying = Laying::new(rank, &values).with_stacks(missing_tens);
+        Self::effect_stat(EffectId::SHALLOW_GRAVE, &laying).delta
     }
 
     fn missing_hp_tens(&self, unit: Entity) -> i32 {
@@ -1011,12 +1008,10 @@ impl World {
             return;
         };
 
-        let heal_amp_per_10 = {
-            let lvl = self.carried_level(caster, AbilityId::SHALLOW_GRAVE).max(1);
-            let idx = usize::from(lvl - 1);
-            self.lv_int(caster, &DAZZLE_SHALLOW_GRAVE_V.heal_amplify, idx)
-        };
-        let new_amp = (self.missing_hp_tens(unit) * heal_amp_per_10) as i16;
+        let lvl = self.carried_level(caster, AbilityId::SHALLOW_GRAVE).max(1);
+        let new_amp = self
+            .shallow_grave_amp(caster, usize::from(lvl - 1), unit)
+            .heal_amp_pct;
         if old_amp != new_amp
             && let Some(mods) = self.modifiers.get_mut(unit)
             && let Some(h) = mods

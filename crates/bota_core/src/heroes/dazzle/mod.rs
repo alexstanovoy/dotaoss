@@ -3,6 +3,7 @@
 //! and Nothl Projection / End Projection.
 
 pub mod data;
+pub mod stats;
 
 use bota_proto::{AbilityId, EffectId, HeroId, UnitKind};
 

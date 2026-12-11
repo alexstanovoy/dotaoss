@@ -1,9 +1,10 @@
 //! Dawnbreaker (`npc_dota_hero_dawnbreaker`) abilities: Break of Dawn (innate),
 //! Starbreaker, Celestial Hammer & Converge, Luminosity, and Solar Guardian & Land.
 
+use bota_core::heroes::dawnbreaker::stats::FLOORED;
 use bota_core::{
-    Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, facing_towards,
-    isqrt64, move_towards, per_tick, point_ahead, rules, segment_distance_squared,
+    Dispel as CoreDispel, Laying, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map,
+    facing_towards, isqrt64, move_towards, per_tick, point_ahead, rules, segment_distance_squared,
 };
 use bota_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, RelocationCause, Target,
@@ -18,7 +19,6 @@ use crate::game::{
     SolarDay, SolarGuardianFlight, StarbreakerCombo, World, level_of, plain,
 };
 use bota_core::heroes::dawnbreaker::data::{
-    DAWNBREAKER_BREAK_OF_DAWN_V as BREAK_OF_DAWN_V,
     DAWNBREAKER_CELESTIAL_HAMMER_V as CELESTIAL_HAMMER_V,
     DAWNBREAKER_FIRE_WREATH_V as STARBREAKER_V, DAWNBREAKER_LUMINOSITY_V as LUMINOSITY_V,
     DAWNBREAKER_SOLAR_GUARDIAN_V as SOLAR_GUARDIAN_V,
@@ -124,12 +124,6 @@ impl World {
         shard: bool,
         total_ticks: u16,
     ) {
-        let shard_mr = self
-            .lv_int(caster, &STARBREAKER_V.immunity_resist, level)
-            .clamp(0, 100) as i16;
-        let shard_slow = self
-            .lv_int(caster, &STARBREAKER_V.shard_movement_penalty, level)
-            .clamp(0, 100) as i16;
         if shard {
             self.ensure_stats(caster);
             let before_ms = self.stats.get(caster).map_or(0, |s| s.move_speed.to_int());
@@ -142,11 +136,7 @@ impl World {
                 caster,
                 Mk::stat_mod(
                     Ef::STARBREAKER_CASTER,
-                    StatDelta {
-                        magic_resist_pct: shard_mr,
-                        move_speed_pct: -shard_slow,
-                        ..StatDelta::ZERO
-                    },
+                    self.laid_stat(Ef::STARBREAKER_CASTER, caster, level).delta,
                     flags,
                 ),
                 Some(caster),
@@ -156,18 +146,17 @@ impl World {
             self.ensure_stats(caster);
             let after_ms = self.stats.get(caster).map_or(0, |s| s.move_speed.to_int());
             if after_ms < floor {
-                let flat_cut = (before_ms - floor).max(0).min(i32::from(i16::MAX)) as i16;
+                let flat_cut = (before_ms - floor).max(0).min(i32::from(i16::MAX)) as u16;
+                let floored = {
+                    let values = self.caster_values(caster);
+                    let laying = Laying::new(level, &values)
+                        .with_form(FLOORED)
+                        .with_stacks(flat_cut);
+                    Self::effect_stat(Ef::STARBREAKER_CASTER, &laying).delta
+                };
                 self.apply_ability_stat_mod(
                     caster,
-                    Mk::stat_mod(
-                        Ef::STARBREAKER_CASTER,
-                        StatDelta {
-                            magic_resist_pct: shard_mr,
-                            move_speed: -flat_cut,
-                            ..StatDelta::ZERO
-                        },
-                        flags,
-                    ),
+                    Mk::stat_mod(Ef::STARBREAKER_CASTER, floored, flags),
                     Some(caster),
                     Ab::STARBREAKER,
                     Some(u32::from(total_ticks) + 1),
@@ -235,9 +224,10 @@ impl World {
             .lv_ticks(caster, &CELESTIAL_HAMMER_V.flare_debuff_duration, level)
             .max(1);
         let flare_radius = self.lv_int(caster, &CELESTIAL_HAMMER_V.flare_radius, level);
-        let move_slow_pct = self
-            .lv_int(caster, &CELESTIAL_HAMMER_V.move_slow, level)
-            .clamp(0, 100) as i16;
+        let move_slow_pct = -self
+            .laid_stat(Ef::CELESTIAL_HAMMER_BURN, caster, level)
+            .delta
+            .move_speed_pct;
         let targets_allies = self.lv_int(caster, &CELESTIAL_HAMMER_V.targets_allies, level) > 0;
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
@@ -839,10 +829,7 @@ impl World {
         let slow_ticks = self
             .lv_ticks(caster, &STARBREAKER_V.sweep_stun_duration, level)
             .max(1);
-        let slow_pct = self
-            .lv_int(caster, &STARBREAKER_V.swipe_slow, level)
-            .abs()
-            .clamp(0, 100) as i16;
+        let slow = self.laid_stat(Ef::STARBREAKER_SLOW, caster, level).delta;
         let victims = self.enemy_area_targets(caster, pos, crate::game::Radius::aoe(radius), true);
         for victim in victims {
             self.perform_instant_attack(InstantAttackSpec {
@@ -857,14 +844,7 @@ impl World {
                 self.put_stat_modifier(
                     victim,
                     Modifier::new(
-                        Mk::stat_mod(
-                            Ef::STARBREAKER_SLOW,
-                            StatDelta {
-                                move_speed_pct: -slow_pct,
-                                ..StatDelta::ZERO
-                            },
-                            ModFlags::NONE,
-                        ),
+                        Mk::stat_mod(Ef::STARBREAKER_SLOW, slow, ModFlags::NONE),
                         Some(caster),
                         Some(Inflictor::Ability(Ab::STARBREAKER)),
                         Some(slow_ticks),
@@ -1195,28 +1175,16 @@ impl World {
                 }
                 continue;
             };
-            let max_pct = self
-                .lv_int(unit, &BREAK_OF_DAWN_V.max_dmg_pct, 0)
-                .clamp(0, 500);
-            let (left, length) = (i64::from(day_share.0), i64::from(day_share.1));
-            let dmg_pct = ((i64::from(max_pct) * left + length - 1) / length) as i16;
-            // The Scepter turns the bonus into healing amplification of the same size.
-            let heal_amp_pct = if self.lv_int(unit, &BREAK_OF_DAWN_V.heal_amp, 0) > 0 {
-                dmg_pct
-            } else {
-                0
+            let (left, length) = day_share;
+            let dawn = {
+                let values = self.caster_values(unit);
+                let laying = Laying::new(0, &values).with_age(length.saturating_sub(left), length);
+                Self::effect_stat(Ef::BREAK_OF_DAWN, &laying).delta
             };
+            let dmg_pct = dawn.damage_pct;
             self.apply_ability_mod(
                 unit,
-                Mk::stat_mod(
-                    Ef::BREAK_OF_DAWN,
-                    StatDelta {
-                        damage_pct: dmg_pct,
-                        heal_amp_pct,
-                        ..StatDelta::ZERO
-                    },
-                    ModFlags::NONE,
-                ),
+                Mk::stat_mod(Ef::BREAK_OF_DAWN, dawn, ModFlags::NONE),
                 Some(unit),
                 Ab::BREAK_OF_DAWN,
                 Some(2),

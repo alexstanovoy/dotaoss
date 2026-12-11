@@ -53,13 +53,13 @@ pub const ABILITIES: &[AbilityDef] = &[
 ];
 
 pub const EFFECTS: &[EffectDef] = &[
-    effect!(dispellable_debuff, POISON_TOUCH),
+    effect!(dispellable_debuff, POISON_TOUCH).with_stat(stats::poison_touch),
     EffectDef {
         strong_dispellable: true,
         ..effect!(debuff, POISON_TOUCH_HEX)
     },
-    effect!(buff, SHALLOW_GRAVE),
-    effect!(debuff, INNATE_WEAVE_ARMOR),
+    effect!(buff, SHALLOW_GRAVE).with_stat(stats::shallow_grave),
+    effect!(debuff, INNATE_WEAVE_ARMOR).with_stat(stats::innate_weave_armor),
     effect!(buff, NOTHL_PROJECTION_SOUL),
     effect!(buff, NOTHL_PROJECTION_BODY),
 ];

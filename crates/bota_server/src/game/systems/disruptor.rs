@@ -243,7 +243,10 @@ impl World {
             center,
             radius: number(&strike.radius).clamp(1, i32::from(u16::MAX)) as u16,
             damage: number(&strike.strike_damage).clamp(0, i32::from(u16::MAX)),
-            slow_pct: number(&strike.slow_amount).clamp(0, 100) as u8,
+            slow_pct: -self
+                .laid_stat(Ef::THUNDER_STRIKE_SLOW, caster, level)
+                .delta
+                .move_speed_pct as u8,
             slow_ticks: self
                 .lv_ticks(caster, &strike.slow_duration, level)
                 .clamp(1, u32::from(u16::MAX)) as u16,

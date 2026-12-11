@@ -9,9 +9,10 @@
 
 use bota_core::heroes::clinkz::SKELETON_ARCHER_UNIT;
 use bota_core::heroes::clinkz::data::CLINKZ_BURNING_BARRAGE;
+use bota_core::heroes::clinkz::stats::ARCHER;
 use bota_core::{
-    Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, facing_towards, move_towards,
-    per_tick, point_ahead, point_along, rules as r, segment_distance_squared,
+    Dispel as CoreDispel, Laying, ModFlags, ModifierKind as Mk, StatDelta, facing_towards,
+    move_towards, per_tick, point_ahead, point_along, rules as r, segment_distance_squared,
 };
 use bota_proto::{
     AbilityId as Ab, Angle, EffectId as Ef, Fixed, Inflictor, Target, UnitKind, Vec2,
@@ -174,10 +175,9 @@ impl World {
         let Some(origin) = self.pos(caster).filter(|_| self.alive(caster)) else {
             return false;
         };
-        let speed = self.lv_int(caster, &data.attack_speed_bonus, level) as i16;
-        let range = self.lv_int(caster, &data.attack_range_bonus, level) as i16;
+        let strafe = self.laid_stat(Ef::CLINKZ_STRAFE, caster, level).delta;
         let duration = self.lv_ticks(caster, &data.duration, level);
-        self.apply_strafe(caster, caster, speed, range, duration);
+        self.apply_strafe(caster, caster, strafe, duration);
         let radius = self.widened_of(
             caster,
             self.lv_int(caster, &data.strafe_skeleton_radius, level),
@@ -209,24 +209,21 @@ impl World {
             return;
         };
         if let (Mk::StatMod { delta, .. }, Some(duration)) = (buff.kind, buff.ticks_left) {
-            let pct = self.lv_int(owner, &CLINKZ_STRAFE_V.archer_attack_speed_pct, 0);
-            let speed = (i32::from(delta.attack_speed) * pct / 100) as i16;
-            self.apply_strafe(owner, archer, speed, 0, duration);
+            let share = {
+                let values = self.caster_values(owner);
+                let laying = Laying::new(0, &values)
+                    .with_form(ARCHER)
+                    .with_stacks(delta.attack_speed.max(0) as u16);
+                Self::effect_stat(Ef::CLINKZ_STRAFE, &laying).delta
+            };
+            self.apply_strafe(owner, archer, share, duration);
         }
     }
 
-    fn apply_strafe(&mut self, owner: Entity, unit: Entity, speed: i16, range: i16, ticks: u32) {
+    fn apply_strafe(&mut self, owner: Entity, unit: Entity, strafe: StatDelta, ticks: u32) {
         self.apply_ability_stat_mod(
             unit,
-            Mk::stat_mod(
-                Ef::CLINKZ_STRAFE,
-                StatDelta {
-                    attack_speed: speed,
-                    attack_range: range,
-                    ..StatDelta::ZERO
-                },
-                ModFlags::NONE,
-            ),
+            Mk::stat_mod(Ef::CLINKZ_STRAFE, strafe, ModFlags::NONE),
             Some(owner),
             Ab::STRAFE,
             Some(ticks),
@@ -571,15 +568,11 @@ impl World {
         let fade = self.lv_ticks(c, &d.fade_time, lvl);
         self.clinkz.walk_fades.retain(|&(unit, _)| unit != c);
         self.clinkz.walk_fades.push((c, self.tick + fade));
-        let ms_pct = self.lv_int(c, &d.move_speed_bonus_pct, lvl);
         self.apply_ability_stat_mod(
             c,
             Mk::stat_mod(
                 Ef::CLINKZ_WIND_WALK,
-                StatDelta {
-                    move_speed_pct: ms_pct as i16,
-                    ..StatDelta::ZERO
-                },
+                self.laid_stat(Ef::CLINKZ_WIND_WALK, c, lvl).delta,
                 ModFlags::PHASED,
             ),
             Some(c),

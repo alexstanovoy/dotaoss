@@ -42,9 +42,9 @@ abilities!(
 pub const HERO_DEF: HeroDef = hero_def!(registry, imported, INFERNAL_SHRED, None);
 
 const EFFECTS: &[EffectDef] = &[
-    effect!(fleeting, CLINKZ_STRAFE),
+    effect!(fleeting, CLINKZ_STRAFE).with_stat(stats::strafe),
     effect!(buff, CLINKZ_DEATH_PACT),
-    effect!(buff, CLINKZ_WIND_WALK),
+    effect!(buff, CLINKZ_WIND_WALK).with_stat(stats::wind_walk),
     EffectDef {
         per_source: true,
         ..effect!(debuff, CLINKZ_INFERNAL_SHRED)

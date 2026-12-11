@@ -21,7 +21,7 @@ pub const ABILITIES: &[AbilityDef] = &[DEVOUR, SCORCHED_EARTH, INFERNAL_BLADE, D
 
 pub const EFFECTS: &[EffectDef] = &[
     effect!(buff, DEVOUR),
-    effect!(buff, SCORCHED_EARTH),
+    effect!(buff, SCORCHED_EARTH).with_stat(stats::scorched_earth),
     effect!(dispellable_debuff, INFERNAL_BLADE_BURN),
     effect!(debuff, DOOM).with_tick_schedule(crate::TickSchedule::ImmediateNoFinal),
     effect!(buff, DOOM_AURA_SELF),

@@ -56,8 +56,8 @@ const ABILITIES: &[AbilityDef] = &[
 ];
 
 const EFFECTS: &[EffectDef] = &[
-    effect!(buff, STARBREAKER_CASTER),
-    effect!(dispellable_debuff, STARBREAKER_SLOW),
+    effect!(buff, STARBREAKER_CASTER).with_stat(stats::starbreaker_caster),
+    effect!(dispellable_debuff, STARBREAKER_SLOW).with_stat(stats::starbreaker_slow),
     EffectDef {
         strong_dispellable: true,
         ..effect!(debuff, STARBREAKER_SMASH_STUN)
@@ -65,9 +65,10 @@ const EFFECTS: &[EffectDef] = &[
     EffectDef {
         dynamic_allegiance: true,
         ..effect!(dispellable_debuff, CELESTIAL_HAMMER_BURN)
-    },
+    }
+    .with_stat(stats::celestial_hammer_burn),
     effect!(buff, LUMINOSITY_BUFF),
-    effect!(buff, BREAK_OF_DAWN),
+    effect!(buff, BREAK_OF_DAWN).with_stat(stats::break_of_dawn),
     effect!(buff, SOLAR_GUARDIAN_AIR),
     EffectDef {
         strong_dispellable: true,
