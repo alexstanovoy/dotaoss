@@ -326,6 +326,7 @@ fn bota_bug_bare_natures_grasp_does_not_grant_natures_guise_speed() {
     s.hero(treant)
         .cast_on(Ab::NATURES_GRASP, Vec2::from_ints(12048, 14948))
         .until_cast();
+    s.observe(treant).mana.assert_lt(279);
     s.advance(1.s());
     s.observe(treant)
         .move_speed
