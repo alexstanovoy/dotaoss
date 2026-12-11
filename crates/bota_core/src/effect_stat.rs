@@ -69,6 +69,8 @@ pub struct Laying<'a> {
     /// The caster's agility in whole points, without what the effect itself gives: for a change
     /// that is a share of it.
     pub caster_agility: i32,
+    /// The caster's hero level: for a change that grows with it.
+    pub caster_level: i32,
     /// The agility the wearer's unit definition holds at its level, without anything gained: for
     /// a change that is a share of it.
     pub wearer_base_agility: Fixed,
@@ -98,6 +100,7 @@ impl<'a> Laying<'a> {
             wearer_strength_tenths: 0,
             wearer_health: Fixed::ONE,
             caster_agility: 0,
+            caster_level: 1,
             wearer_base_agility: Fixed::ZERO,
             age: (0, 0),
             form: 0,
@@ -164,6 +167,15 @@ impl<'a> Laying<'a> {
     pub fn with_caster_agility(self, points: i32) -> Self {
         Self {
             caster_agility: points,
+            ..self
+        }
+    }
+
+    /// The same laying by a caster at hero level `level`.
+    #[must_use]
+    pub fn with_caster_level(self, level: i32) -> Self {
+        Self {
+            caster_level: level,
             ..self
         }
     }

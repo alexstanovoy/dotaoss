@@ -56,8 +56,8 @@ const EFFECTS: &[EffectDef] = &[
         strong_dispellable: true,
         ..effect!(debuff, TELEKINESIS_STUN)
     },
-    effect!(dispellable_debuff, FADE_BOLT_DEBUFF),
-    effect!(hidden, ARCANE_SUPREMACY),
+    effect!(dispellable_debuff, FADE_BOLT_DEBUFF).with_stat(stats::fade_bolt_debuff),
+    effect!(hidden, ARCANE_SUPREMACY).with_stat(stats::arcane_supremacy),
     effect!(buff, CURIOSITY),
 ];
 

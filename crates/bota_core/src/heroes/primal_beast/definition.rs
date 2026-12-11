@@ -60,10 +60,10 @@ const ABILITIES: &[AbilityDef] = &[
 const EFFECTS: &[EffectDef] = &[
     effect!(buff, ONSLAUGHT_WINDUP),
     effect!(buff, ONSLAUGHT_RUSH),
-    effect!(buff, TRAMPLE),
+    effect!(buff, TRAMPLE).with_stat(stats::trample),
     effect!(buff, UPROAR_STACKS),
-    effect!(buff, UPROAR_ROAR),
-    effect!(dispellable_debuff, UPROAR_SLOW),
+    effect!(buff, UPROAR_ROAR).with_stat(stats::uproar_roar),
+    effect!(dispellable_debuff, UPROAR_SLOW).with_stat(stats::uproar_slow),
     effect!(dispellable_debuff, UPROAR_BREAK),
     effect!(buff, PULVERIZE_SELF),
     EffectDef {

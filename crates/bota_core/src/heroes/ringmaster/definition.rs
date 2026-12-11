@@ -38,15 +38,15 @@ pub const ABILITIES: &[AbilityDef] = &[
 
 pub const EFFECTS: &[EffectDef] = &[
     effect!(dispellable_debuff, RINGMASTER_WHIP_FEAR),
-    effect!(buff, RINGMASTER_WHIP_CHANNEL),
-    effect!(fleeting, RINGMASTER_ESCAPE_ACT),
+    effect!(buff, RINGMASTER_WHIP_CHANNEL).with_stat(stats::whip_channel),
+    effect!(fleeting, RINGMASTER_ESCAPE_ACT).with_stat(stats::escape_act),
     effect!(dispellable_debuff, RINGMASTER_IMPALEMENT_BLEED),
-    effect!(dispellable_debuff, RINGMASTER_IMPALEMENT_SLOW),
-    effect!(debuff, RINGMASTER_SPOTLIGHT_DEBUFF),
+    effect!(dispellable_debuff, RINGMASTER_IMPALEMENT_SLOW).with_stat(stats::impalement_slow),
+    effect!(debuff, RINGMASTER_SPOTLIGHT_DEBUFF).with_stat(stats::spotlight_debuff),
     effect!(debuff, RINGMASTER_WHEEL_MESMERIZE),
-    effect!(debuff, RINGMASTER_WHEEL_SLOW),
-    effect!(fleeting, RINGMASTER_STRONGMAN_TONIC),
-    effect!(debuff, RINGMASTER_WHOOPEE_CUSHION_SLOW),
+    effect!(debuff, RINGMASTER_WHEEL_SLOW).with_stat(stats::wheel_slow),
+    effect!(fleeting, RINGMASTER_STRONGMAN_TONIC).with_stat(stats::strongman_tonic),
+    effect!(debuff, RINGMASTER_WHOOPEE_CUSHION_SLOW).with_stat(stats::whoopee_cushion_slow),
     effect!(buff, RINGMASTER_UNICYCLE),
     effect!(gathered, RINGMASTER_SOUVENIR_CHARGES),
 ];

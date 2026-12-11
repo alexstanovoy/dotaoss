@@ -3,7 +3,7 @@
 
 use bota_core::heroes::pugna::NETHER_WARD_UNIT;
 use bota_core::heroes::pugna::data::PUGNA_LIFE_DRAIN;
-use bota_core::{GoldRange, ModFlags, ModifierKind, StatDelta, kind_def, rules};
+use bota_core::{GoldRange, ModFlags, ModifierKind, kind_def, rules};
 use bota_proto::{
     AbilityId, AbilitySlot, DamageKind, EffectId, Fixed, Inflictor, ItemSlot, Target, Team,
     UnitKind, Vec2,
@@ -316,33 +316,16 @@ impl World {
         let duration = self
             .lv_ticks(caster, &PUGNA_DECREPIFY_V.ability_duration, idx)
             .max(1);
-        let delta = if ally {
-            let heal_amp = self.lv_int(caster, &PUGNA_DECREPIFY_V.bonus_heal_amp_pct_allies, idx);
-            let ally_ms = self.lv_int(caster, &PUGNA_DECREPIFY_V.bonus_movement_speed_allies, idx);
-            StatDelta {
-                heal_amp_pct: heal_amp as i16,
-                outgoing_heal_amp_pct: heal_amp as i16,
-                move_speed_pct: ally_ms as i16,
-                ..StatDelta::ZERO
-            }
+        let effect = if ally {
+            EffectId::PUGNA_DECREPIFY_ALLY
         } else {
-            let mr_cut = self.lv_int(caster, &PUGNA_DECREPIFY_V.bonus_spell_damage_pct, idx);
-            let slow = self.lv_int(caster, &PUGNA_DECREPIFY_V.bonus_movement_speed, idx);
-            StatDelta {
-                magic_resist_pct: mr_cut as i16,
-                move_speed_pct: slow as i16,
-                ..StatDelta::ZERO
-            }
+            EffectId::PUGNA_DECREPIFY
         };
         self.apply_ability_stat_mod(
             uc.target,
             ModifierKind::stat_mod(
-                if ally {
-                    EffectId::PUGNA_DECREPIFY_ALLY
-                } else {
-                    EffectId::PUGNA_DECREPIFY
-                },
-                delta,
+                effect,
+                self.laid_stat(effect, caster, idx).delta,
                 if ally {
                     ModFlags::NONE
                 } else {

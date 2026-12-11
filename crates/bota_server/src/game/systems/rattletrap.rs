@@ -8,9 +8,10 @@
 //! - Innate — Armor Power (`rattletrap_armor_power`)
 
 use bota_core::heroes::rattletrap::POWER_COG_UNIT;
+use bota_core::heroes::rattletrap::stats::JetpackForm;
 use bota_core::{
-    Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, facing_towards,
-    move_towards, per_tick, point_ahead, point_along, rules as r,
+    Dispel as CoreDispel, Laying, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map,
+    facing_towards, move_towards, per_tick, point_ahead, point_along, rules as r,
 };
 use bota_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, ItemId, Target,
@@ -20,9 +21,8 @@ use bota_proto::{
 use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{CooldownAdjust, Def, Modifier, Purpose, RemovalReason, WaveArrival, World};
 use bota_core::heroes::rattletrap::data::{
-    RATTLETRAP_ARMOR_POWER_V, RATTLETRAP_BATTERY_ASSAULT_V, RATTLETRAP_HOOKSHOT_V,
-    RATTLETRAP_JETPACK_V, RATTLETRAP_OVERCLOCKING_V, RATTLETRAP_POWER_COGS_V,
-    RATTLETRAP_ROCKET_FLARE_V,
+    RATTLETRAP_BATTERY_ASSAULT_V, RATTLETRAP_HOOKSHOT_V, RATTLETRAP_JETPACK_V,
+    RATTLETRAP_OVERCLOCKING_V, RATTLETRAP_POWER_COGS_V, RATTLETRAP_ROCKET_FLARE_V,
 };
 
 const COG_COUNT: usize = 8;
@@ -141,7 +141,7 @@ impl World {
     }
 
     pub(crate) fn consume_chainmail(&mut self, unit: Entity) {
-        let armor = self.lv_int(unit, &RATTLETRAP_ARMOR_POWER_V.armor_per_chainmail, 0);
+        let per_chainmail = self.laid_stat(Ef::ARMOR_POWER_CHAINMAIL, unit, 0).delta;
         self.add_modifier_stacks(
             unit,
             Some(unit),
@@ -150,10 +150,7 @@ impl World {
             CoreDispel::No,
             1,
             u16::MAX,
-            StatDelta {
-                armor_tenths: (armor * 10) as i16,
-                ..StatDelta::ZERO
-            },
+            per_chainmail,
             None,
         );
     }
@@ -289,7 +286,10 @@ impl World {
         let mut impact = RocketImpact {
             radius: self.lv_int(caster, &d.radius, level),
             damage: self.lv_int(caster, &d.damage, level),
-            slow_pct: self.lv_int(caster, &d.slow_pct, level) as i16,
+            slow_pct: -self
+                .laid_stat(Ef::ROCKET_FLARE_SLOW, caster, level)
+                .delta
+                .move_speed_pct,
             slow_ticks: self.lv_ticks(caster, &d.slow_duration, level),
             vision_ticks: self.lv_ticks(caster, &d.duration, level),
             flight_vision_radius: self.lv_int(caster, &d.projectile_vision_radius, level),
@@ -370,11 +370,7 @@ impl World {
                 unit,
                 Mk::stat_mod(
                     Ef::OVERCLOCKING_DEBUFF,
-                    StatDelta {
-                        move_speed_pct: -100,
-                        attack_speed: -100,
-                        ..StatDelta::ZERO
-                    },
+                    self.laid_stat(Ef::OVERCLOCKING_DEBUFF, unit, 0).delta,
                     ModFlags::NONE,
                 ),
                 Some(unit),
@@ -395,17 +391,20 @@ impl World {
     }
 
     fn jetpack_modifier(&self, unit: Entity, flying: bool) -> Mk {
-        let speed = if self.has_overclocking(unit) {
-            self.lv_int(unit, &RATTLETRAP_OVERCLOCKING_V.jetpack_bonus_speed, 0)
+        let delta = if flying {
+            let values = self.caster_values(unit);
+            let laying = Laying::new(0, &values).with_form(if self.has_overclocking(unit) {
+                JetpackForm::Overclocked
+            } else {
+                JetpackForm::Plain
+            });
+            Self::effect_stat(Ef::JETPACK, &laying).delta
         } else {
-            self.lv_int(unit, &RATTLETRAP_JETPACK_V.bonus_speed, 0)
+            StatDelta::ZERO
         };
         Mk::stat_mod(
             Ef::JETPACK,
-            StatDelta {
-                move_speed_pct: if flying { speed as i16 } else { 0 },
-                ..StatDelta::ZERO
-            },
+            delta,
             if flying {
                 ModFlags::FLIES
                     .and(ModFlags::FLYING_VISION)

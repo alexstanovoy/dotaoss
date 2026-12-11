@@ -3,8 +3,8 @@
 //! and Wheel of Wonder.
 
 use bota_core::{
-    Dispel, ItemPotency, ModFlags, ModifierKind, StatDelta, facing_gap, facing_towards, isqrt64,
-    point_ahead, rules,
+    Dispel, ItemPotency, Laying, ModFlags, ModifierKind, StatDelta, facing_gap, facing_towards,
+    isqrt64, point_ahead, rules,
 };
 use bota_proto::{
     AbilityId, Angle, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind, Vec2,
@@ -245,15 +245,12 @@ impl World {
             lvl,
         ) > 0
         {
-            let mr = self.lv_int(caster, &RINGMASTER_TAME_THE_BEASTS_V.magic_resist, lvl);
             self.apply_ability_stat_mod(
                 caster,
                 ModifierKind::stat_mod(
                     EffectId::RINGMASTER_WHIP_CHANNEL,
-                    StatDelta {
-                        magic_resist_pct: mr as i16,
-                        ..StatDelta::ZERO
-                    },
+                    self.laid_stat(EffectId::RINGMASTER_WHIP_CHANNEL, caster, lvl)
+                        .delta,
                     ModFlags::DEBUFF_IMMUNE,
                 ),
                 Some(caster),
@@ -394,8 +391,6 @@ impl World {
 
     fn apply_escape_act_buff(&mut self, caster: Entity, ally: Entity, level: usize) {
         let dur = self.lv_ticks(caster, &RINGMASTER_THE_BOX_V.invis_duration, level);
-        let ms_pct = self.lv_int(caster, &RINGMASTER_THE_BOX_V.move_speed, level);
-        let mr_pct = self.lv_int(caster, &RINGMASTER_THE_BOX_V.magic_resist, level);
         let mut flags = ModFlags::PHASED
             .and(ModFlags::UNSLOWABLE)
             .and(ModFlags::SILENCED)
@@ -411,11 +406,8 @@ impl World {
             ally,
             ModifierKind::stat_mod(
                 EffectId::RINGMASTER_ESCAPE_ACT,
-                StatDelta {
-                    move_speed_pct: ms_pct as i16,
-                    magic_resist_pct: mr_pct as i16,
-                    ..StatDelta::ZERO
-                },
+                self.laid_stat(EffectId::RINGMASTER_ESCAPE_ACT, caster, level)
+                    .delta,
                 flags,
             ),
             Some(caster),
@@ -544,16 +536,13 @@ impl World {
             DamageKind::Magical,
             amp,
         );
-        let slow_pct = self.lv_int(caster, &RINGMASTER_IMPALEMENT_V.slow_percent, level);
         let slow_dur = self.lv_ticks(caster, &RINGMASTER_IMPALEMENT_V.slow_duration, level);
         self.apply_ability_mod(
             victim,
             ModifierKind::stat_mod(
                 EffectId::RINGMASTER_IMPALEMENT_SLOW,
-                StatDelta {
-                    move_speed_pct: -(slow_pct as i16),
-                    ..StatDelta::ZERO
-                },
+                self.laid_stat(EffectId::RINGMASTER_IMPALEMENT_SLOW, caster, level)
+                    .delta,
                 ModFlags::NONE,
             ),
             Some(caster),
@@ -645,7 +634,9 @@ impl World {
         let beams = self.spotlight_beams(zone);
         let radius = self.lv_int(zone.caster, &RINGMASTER_SPOTLIGHT_V.radius, 0);
         let linger = self.lv_ticks(zone.caster, &RINGMASTER_SPOTLIGHT_V.linger_duration, 0);
-        let miss = self.lv_int(zone.caster, &RINGMASTER_SPOTLIGHT_V.miss_chance, 0);
+        let blinding = self
+            .laid_stat(EffectId::RINGMASTER_SPOTLIGHT_DEBUFF, zone.caster, 0)
+            .delta;
         for beam in beams {
             for enemy in
                 self.enemy_area_targets(zone.caster, beam, crate::game::Radius::aoe(radius), true)
@@ -662,10 +653,7 @@ impl World {
                     enemy,
                     ModifierKind::stat_mod(
                         EffectId::RINGMASTER_SPOTLIGHT_DEBUFF,
-                        StatDelta {
-                            evasion_pct: -(miss as i16),
-                            ..StatDelta::ZERO
-                        },
+                        blinding,
                         ModFlags::NONE,
                     ),
                     Some(zone.caster),
@@ -1093,21 +1081,17 @@ impl World {
         {
             return false;
         }
-        let base_str = self.lv_int(caster, &RINGMASTER_STRONGMAN_TONIC_V.strength_bonus_base, 0);
-        let per_lvl = self.lv_int(
-            caster,
-            &RINGMASTER_STRONGMAN_TONIC_V.strength_bonus_per_level,
-            0,
-        );
-        let lvl = i32::from(self.level.get(caster).map_or(1, |l| l.0));
+        let hero_level = i32::from(self.level.get(caster).map_or(1, |l| l.0));
+        let strength = {
+            let values = self.caster_values(caster);
+            let laying = Laying::new(0, &values).with_caster_level(hero_level);
+            Self::effect_stat(EffectId::RINGMASTER_STRONGMAN_TONIC, &laying).delta
+        };
         let dur = self.lv_ticks(caster, &RINGMASTER_STRONGMAN_TONIC_V.duration, 0);
         let speed = self.lv_int(caster, &RINGMASTER_STRONGMAN_TONIC_V.projectile_speed, 0);
         let buff = ModifierKind::stat_mod(
             EffectId::RINGMASTER_STRONGMAN_TONIC,
-            StatDelta {
-                str_tenths: ((base_str + per_lvl * lvl) * 10) as i16,
-                ..StatDelta::ZERO
-            },
+            strength,
             ModFlags::NONE,
         );
         self.spawn_spell_projectile(
@@ -1203,7 +1187,6 @@ impl World {
         self.place_unit(caster, landed, bota_proto::RelocationCause::Blink);
         let cloud_r = self.lv_int(caster, &RINGMASTER_WHOOPEE_CUSHION_V.fart_cloud_radius, 0);
         let cloud_dur = self.lv_ticks(caster, &RINGMASTER_WHOOPEE_CUSHION_V.fart_cloud_duration, 0);
-        let slow = self.lv_int(caster, &RINGMASTER_WHOOPEE_CUSHION_V.fart_cloud_slow, 0);
         let linger = self.lv_ticks(
             caster,
             &RINGMASTER_WHOOPEE_CUSHION_V.fart_cloud_aura_linger_duration,
@@ -1214,10 +1197,8 @@ impl World {
             affect_enemies: true,
             modifier: Some(ModifierKind::stat_mod(
                 EffectId::RINGMASTER_WHOOPEE_CUSHION_SLOW,
-                StatDelta {
-                    move_speed_pct: slow as i16,
-                    ..StatDelta::ZERO
-                },
+                self.laid_stat(EffectId::RINGMASTER_WHOOPEE_CUSHION_SLOW, caster, 0)
+                    .delta,
                 ModFlags::NONE,
             )),
             modifier_ticks: linger,
@@ -1567,7 +1548,9 @@ impl World {
             .lv_ticks(w.caster, &RINGMASTER_WHEEL_V.aura_tick_interval, lvl)
             .max(1) as u16;
         let aura_dps = self.lv_int(w.caster, &RINGMASTER_WHEEL_V.aura_damage, lvl);
-        let aura_slow = self.lv_int(w.caster, &RINGMASTER_WHEEL_V.aura_slow, lvl);
+        let aura_slow = self
+            .laid_stat(EffectId::RINGMASTER_WHEEL_SLOW, w.caster, lvl)
+            .delta;
         let face_req = self
             .lv_ticks(w.caster, &RINGMASTER_WHEEL_V.face_duration, lvl)
             .max(1) as u16;
@@ -1612,7 +1595,13 @@ impl World {
         explode
     }
 
-    fn apply_wheel_aura(&mut self, w: &WheelBeacon, enemy: Entity, aura_slow: i32, beat_dmg: i32) {
+    fn apply_wheel_aura(
+        &mut self,
+        w: &WheelBeacon,
+        enemy: Entity,
+        aura_slow: StatDelta,
+        beat_dmg: i32,
+    ) {
         let amp = self.outgoing_spell_amp_bp(Some(w.caster), DamageKind::Magical);
         if w.aura_targets.contains(&enemy) && !self.blocks_instant_effect(enemy, false) {
             self.put_modifier(
@@ -1620,10 +1609,7 @@ impl World {
                 crate::game::Modifier::new(
                     ModifierKind::stat_mod(
                         EffectId::RINGMASTER_WHEEL_SLOW,
-                        StatDelta {
-                            move_speed_pct: aura_slow as i16,
-                            ..StatDelta::ZERO
-                        },
+                        aura_slow,
                         ModFlags::NONE,
                     ),
                     Some(w.caster),

@@ -2,9 +2,7 @@
 //! Arcane Supremacy. Spell Steal lives in `rubick_steal.rs`, the innate Curiosity in
 //! `rubick_curiosity.rs`.
 
-use bota_core::heroes::rubick::data::{
-    RUBICK_ARCANE_SUPREMACY_V, RUBICK_FADE_BOLT_V, RUBICK_TELEKINESIS_V,
-};
+use bota_core::heroes::rubick::data::{RUBICK_FADE_BOLT_V, RUBICK_TELEKINESIS_V};
 use bota_core::{ModFlags, ModifierKind, StatDelta, UnitTargets, move_towards, rules};
 use bota_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, RelocationCause, Target};
 
@@ -223,7 +221,10 @@ impl World {
             jump_cut_pct: self.lv_int(caster, &data.jump_damage_reduction_pct, level),
             radius: self.lv_aoe(caster, &data.radius, level),
             damage_amp_bp: self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical),
-            reduction_pct: self.lv_int(caster, &data.damage_reduction, level) as i16,
+            reduction_pct: -self
+                .laid_stat(Ef::FADE_BOLT_DEBUFF, caster, level)
+                .delta
+                .outgoing_damage_pct,
             debuff_ticks: self.lv_ticks(caster, &data.duration, level),
         };
         self.strike_fade_bolt(&mut chain, uc.target);
@@ -297,13 +298,8 @@ impl World {
         for &unit in &holders {
             let level = self.carried_level(unit, Ab::ARCANE_SUPREMACY);
             let delta = (level > 0 && self.alive(unit) && !self.broken(unit)).then(|| {
-                let at = usize::from(level - 1);
-                let data = &RUBICK_ARCANE_SUPREMACY_V;
-                StatDelta {
-                    cast_range: self.lv_int(unit, &data.cast_range, at) as i16,
-                    spell_amp_pct: self.lv_int(unit, &data.spell_amp, at) as i16,
-                    ..StatDelta::ZERO
-                }
+                self.laid_stat(Ef::ARCANE_SUPREMACY, unit, usize::from(level - 1))
+                    .delta
             });
             self.keep_rubick_passive(unit, Ab::ARCANE_SUPREMACY, Ef::ARCANE_SUPREMACY, delta);
         }

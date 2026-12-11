@@ -66,7 +66,7 @@ pub const ABILITIES: &[AbilityDef] = &[
 ];
 
 pub const EFFECTS: &[EffectDef] = &[
-    effect!(dispellable_debuff, PUGNA_DECREPIFY),
+    effect!(dispellable_debuff, PUGNA_DECREPIFY).with_stat(stats::decrepify),
     effect!(buff, PUGNA_NETHER_WARD),
     effect!(debuff, PUGNA_NETHER_WARD_AURA),
     effect!(buff, PUGNA_LIFE_DRAIN_CASTER),
@@ -76,7 +76,7 @@ pub const EFFECTS: &[EffectDef] = &[
     },
     EffectDef {
         dispellable: true,
-        ..effect!(buff, PUGNA_DECREPIFY_ALLY)
+        ..effect!(buff, PUGNA_DECREPIFY_ALLY).with_stat(stats::decrepify_ally)
     },
 ];
 

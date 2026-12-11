@@ -4,8 +4,8 @@
 
 use bota_core::heroes::primal_beast::ROCK_THROW_DATA;
 use bota_core::{
-    Buff, Dispel as CoreDispel, ModFlags, ModifierKind as Mk, Stat, StatDelta, clamp_to_map,
-    facing_towards, isqrt64, per_tick, point_ahead, rules,
+    Buff, Dispel as CoreDispel, Laying, ModFlags, ModifierKind as Mk, Stat, StatDelta,
+    clamp_to_map, facing_towards, isqrt64, per_tick, point_ahead, rules,
 };
 use bota_proto::{AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Target, Vec2};
 
@@ -233,9 +233,6 @@ impl World {
         let dur = self
             .lv_ticks(caster, &TRAMPLE_V.duration, level)
             .clamp(1, u32::from(u16::MAX)) as u16;
-        let bonus_mr = self
-            .lv_int(caster, &TRAMPLE_V.bonus_magic_resistance, level)
-            .clamp(0, 100) as i16;
         let unslowable = self.lv_int(caster, &TRAMPLE_V.unslowable, level) > 0;
         let mut flags = ModFlags::DISARMED.and(ModFlags::PHASED);
         if unslowable {
@@ -245,10 +242,7 @@ impl World {
             caster,
             Mk::stat_mod(
                 Ef::TRAMPLE,
-                StatDelta {
-                    magic_resist_pct: bonus_mr,
-                    ..StatDelta::ZERO
-                },
+                self.laid_stat(Ef::TRAMPLE, caster, level).delta,
                 flags,
             ),
             Some(caster),
@@ -293,23 +287,13 @@ impl World {
             );
         }
 
-        let dmg_per = self.lv_int(caster, &UPROAR_V.bonus_damage_per_stack, level);
-        let armor_per = self.lv_int(caster, &UPROAR_V.roared_bonus_armor, level);
         let roar_ticks = self.lv_ticks(caster, &UPROAR_V.roar_duration, level).max(1);
-
-        let total_dmg = (i32::from(stacks) * dmg_per).clamp(0, i32::from(i16::MAX)) as i16;
-        let total_armor_tenths =
-            (i32::from(stacks) * armor_per * 10).clamp(0, i32::from(i16::MAX)) as i16;
 
         self.apply_ability_stat_mod(
             caster,
             Mk::stat_mod(
                 Ef::UPROAR_ROAR,
-                StatDelta {
-                    damage: total_dmg,
-                    armor_tenths: total_armor_tenths,
-                    ..StatDelta::ZERO
-                },
+                self.uproar_stat(Ef::UPROAR_ROAR, caster, level, stacks),
                 ModFlags::NONE,
             ),
             Some(caster),
@@ -324,11 +308,17 @@ impl World {
         Some(CooldownAdjust::Set(roar_ticks))
     }
 
+    /// What `effect` does for the `stacks` Uproar stacks a roar consumed.
+    fn uproar_stat(&self, effect: Ef, caster: Entity, level: usize, stacks: u16) -> StatDelta {
+        let values = self.caster_values(caster);
+        let laying = Laying::new(level, &values).with_stacks(stacks);
+        Self::effect_stat(effect, &laying).delta
+    }
+
     fn slow_with_uproar(&mut self, caster: Entity, level: usize, stacks: u16) {
-        let slow_per = self.lv_int(caster, &UPROAR_V.move_slow_per_stack, level);
         let slow_ticks = self.lv_ticks(caster, &UPROAR_V.slow_duration, level).max(1);
         let radius = self.lv_int(caster, &UPROAR_V.radius, level);
-        let total_slow = (i32::from(stacks) * slow_per).clamp(0, 100) as i16;
+        let slow = self.uproar_stat(Ef::UPROAR_SLOW, caster, level, stacks);
 
         if let Some(pos) = self.pos(caster) {
             let victims =
@@ -336,14 +326,7 @@ impl World {
             for victim in victims {
                 self.apply_ability_stat_mod(
                     victim,
-                    Mk::stat_mod(
-                        Ef::UPROAR_SLOW,
-                        StatDelta {
-                            move_speed_pct: -total_slow,
-                            ..StatDelta::ZERO
-                        },
-                        ModFlags::NONE,
-                    ),
+                    Mk::stat_mod(Ef::UPROAR_SLOW, slow, ModFlags::NONE),
                     Some(caster),
                     Ab::UPROAR,
                     Some(slow_ticks),

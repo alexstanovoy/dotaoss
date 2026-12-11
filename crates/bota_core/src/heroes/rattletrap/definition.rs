@@ -36,12 +36,12 @@ const EFFECTS: &[EffectDef] = &[
         strong_dispellable: true,
         ..effect!(debuff, POWER_COG_PUSH)
     },
-    effect!(dispellable_debuff, ROCKET_FLARE_SLOW),
+    effect!(dispellable_debuff, ROCKET_FLARE_SLOW).with_stat(stats::rocket_flare_slow),
     effect!(buff, OVERCLOCKING),
-    effect!(debuff, OVERCLOCKING_DEBUFF),
-    effect!(fleeting, JETPACK),
+    effect!(debuff, OVERCLOCKING_DEBUFF).with_stat(stats::overclocking_debuff),
+    effect!(fleeting, JETPACK).with_stat(stats::jetpack),
     effect!(buff, HOOKSHOT),
-    effect!(gathered, ARMOR_POWER_CHAINMAIL),
+    effect!(gathered, ARMOR_POWER_CHAINMAIL).with_stat(stats::armor_power_chainmail),
 ];
 
 hero_entry!(HERO_DEF, declared, EFFECTS);
