@@ -5,6 +5,7 @@
 //! ([`LevelKey`]), never at a rank of their own.
 
 pub mod data;
+pub mod stats;
 
 use bota_proto::{AbilityId, EffectId, HeroId, UnitKind};
 

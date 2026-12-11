@@ -2,7 +2,7 @@
 //! `invoker_ticks`.
 
 use bota_core::heroes::invoker::{FORGED_SPIRIT_UNITS, data as d};
-use bota_core::{ModFlags, ModifierKind, StatDelta, rules};
+use bota_core::{ModFlags, ModifierKind, rules};
 use bota_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, Target, Vec2};
 
 use crate::engine::Entity;
@@ -82,15 +82,7 @@ impl World {
             return false;
         }
         let data = &d::INVOKER_GHOST_WALK_V;
-        let tenths = |dec: bota_core::Dec| i16::try_from(dec.0 / 100).unwrap_or(i16::MAX);
-        let delta = StatDelta {
-            move_speed_pct: i16::try_from(self.invoked_int(caster, &data.self_slow)).unwrap_or(0),
-            hp_regen_tenths: tenths(self.invoked_value(caster, &data.health_regen)),
-            mana_regen_hundredths: (self.invoked_value(caster, &data.mana_regen).0 / 10)
-                .clamp(i32::from(i16::MIN), i32::from(i16::MAX))
-                as i16,
-            ..StatDelta::ZERO
-        };
+        let delta = self.invoked_stat(Ef::GHOST_WALK, caster).delta;
         let walk = ModifierKind::stat_mod(Ef::GHOST_WALK, delta, ModFlags::INVISIBLE);
         let duration = self.invoked_ticks(caster, &data.duration);
         self.apply_ability_mod(caster, walk, Some(caster), Ab::GHOST_WALK, Some(duration));
@@ -168,16 +160,10 @@ impl World {
             return false;
         };
         let data = &d::INVOKER_ALACRITY_V;
-        let narrow = |value: i32| i16::try_from(value).unwrap_or(i16::MAX);
         let buff = ModifierKind::StatMod {
             effect: Ef::ALACRITY,
             stackable: false,
-            delta: StatDelta {
-                attack_speed: narrow(self.invoked_int(caster, &data.bonus_attack_speed)),
-                damage: narrow(self.invoked_int(caster, &data.bonus_damage)),
-                attack_range: narrow(self.invoked_int(caster, &data.bonus_attack_range)),
-                ..StatDelta::ZERO
-            },
+            delta: self.invoked_stat(Ef::ALACRITY, caster).delta,
             flags: ModFlags::NONE,
         };
         let duration = self.invoked_ticks(caster, &data.duration);
@@ -435,7 +421,11 @@ impl World {
             remaining: self.invoked_ticks(caster, &data.duration),
             next_pulse: 0,
             damage: pulse,
-            slow_pct: self.invoked_int(caster, &data.slow),
+            slow_pct: i32::from(
+                self.invoked_stat(Ef::ICE_WALL_SLOW, caster)
+                    .delta
+                    .move_speed_pct,
+            ),
             slow_ticks: self.invoked_ticks(caster, &data.slow_duration),
             root_delay: self.invoked_ticks(caster, &data.root_delay),
             root_ticks: self.invoked_ticks(caster, &data.root_duration),

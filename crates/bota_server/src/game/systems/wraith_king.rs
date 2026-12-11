@@ -39,7 +39,6 @@ impl World {
         let stun = self.lv_ticks(wk, &HELLFIRE_BLAST_V.blast_stun_duration, lvl) as u16;
         let dot_ticks = self.lv_ticks(wk, &HELLFIRE_BLAST_V.blast_dot_duration, lvl);
         let dot_dmg = self.lv_int(wk, &HELLFIRE_BLAST_V.blast_dot_damage, lvl);
-        let slow_pct = self.lv_int(wk, &HELLFIRE_BLAST_V.blast_slow, lvl) as i16;
         let dot_mod = Mk::Periodic {
             effect: Ef::WRAITHFIRE_BLAST_DOT,
             interval_ticks: rules::TICKS_PER_SECOND as u16,
@@ -48,10 +47,9 @@ impl World {
             is_heal: false,
             lethal: true,
             since: self.tick,
-            delta: bota_core::PeriodicStats {
-                move_speed_pct: slow_pct,
-                ..bota_core::PeriodicStats::ZERO
-            },
+            delta: bota_core::PeriodicStats::of(
+                self.laid_stat(Ef::WRAITHFIRE_BLAST_DOT, wk, lvl).delta,
+            ),
             flags: ModFlags::NONE,
         };
         self.spawn_spell_projectile(
@@ -72,11 +70,8 @@ impl World {
         let buff_ticks = u32::from(stun).saturating_add(dot_ticks).max(30);
         let skel_buff = Mk::stat_mod(
             Ef::WRAITHFIRE_BLAST_SKELETON_BUFF,
-            StatDelta {
-                attack_speed: 25,
-                move_speed: 25,
-                ..StatDelta::ZERO
-            },
+            self.laid_stat(Ef::WRAITHFIRE_BLAST_SKELETON_BUFF, wk, lvl)
+                .delta,
             ModFlags::NONE,
         );
         let to = self.pos(on).unwrap_or(Vec2::ZERO);
@@ -650,8 +645,6 @@ impl World {
 
     fn trigger_wk_reincarnation_at(&mut self, wk: Entity, seat: usize, lvl: usize, at: Vec2) {
         let radius = self.lv_int(wk, &REINCARNATION_V.slow_radius, lvl);
-        let ms_slow = self.lv_int(wk, &REINCARNATION_V.movespeed, lvl) as i16;
-        let as_slow = self.lv_int(wk, &REINCARNATION_V.attackslow, lvl) as i16;
         let slow_ticks = self.lv_ticks(wk, &REINCARNATION_V.slow_duration, lvl);
         let skel_per_hero = self
             .lv_int(wk, &REINCARNATION_V.shard_skeleton_count, lvl)
@@ -661,11 +654,7 @@ impl World {
         let wraithfire = self.learned_rank(wk, Ab::WRAITHFIRE_BLAST);
         let slow_mod = Mk::stat_mod(
             Ef::REINCARNATE_SLOW,
-            StatDelta {
-                move_speed_pct: ms_slow,
-                attack_speed: as_slow,
-                ..StatDelta::ZERO
-            },
+            self.laid_stat(Ef::REINCARNATE_SLOW, wk, lvl).delta,
             ModFlags::NONE,
         );
         for enemy in self.enemy_area_targets(wk, at, crate::game::Radius::aoe(radius), false) {

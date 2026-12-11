@@ -20,39 +20,20 @@ use syn::{Expr, ExprStruct, Member};
 
 /// The effects the world still lays with a stat change written in place, not yet on a table.
 const INLINE: &[&str] = &[
-    "ALACRITY",
     "ARCANE_CURSE",
-    "ARCTIC_BURN_FLIGHT",
-    "ARCTIC_BURN_SLOW",
-    "COLD_EMBRACE_DAMAGE_BUFF",
     "ECHO_SABRE_HASTE",
-    "ELDWURMS_EDDA",
     "FIRE_SPIRIT_BURN",
-    "GHOST_WALK_SLOW",
     "HARPY_TAKE_OFF",
     "HEALING_WARD_HEAL",
     "ICARUS_DIVE_BURN",
-    "ICE_WALL_SLOW",
     "LICH_SINISTER_GAZE",
     "LIQUID_FIRE_BURN",
     "LIQUID_ICE_DEBUFF",
-    "MELTING_STRIKE",
     "OGRE_IGNITE",
     "PHASED",
-    "REINCARNATE_SLOW",
     "SLOWED",
-    "SPLINTER_BLAST_SLOW",
     "VENOMANCER_NOXIOUS_PLAGUE_PRIMARY",
     "VENOMANCER_VENOMOUS_GALE",
-    "WINTERS_CURSE_TAUNT",
-    "WISP_OVERCHARGE",
-    "WISP_SPIRITS_SLOW",
-    "WISP_TETHER_HASTE",
-    "WISP_TETHER_SLOW",
-    "WRAITHFIRE_BLAST_DOT",
-    "WRAITHFIRE_BLAST_SKELETON_BUFF",
-    "ZEUS_LIGHTNING_HANDS",
-    "ZEUS_STATIC_FIELD_SLOW",
 ];
 
 /// The effects laid with a change written in place from numbers their table gave at the cast and
@@ -110,9 +91,6 @@ const SNAPSHOT: &[&str] = &[
 const LITERALS: &[(&str, usize)] = &[
     ("systems/aura.rs", 1),
     ("systems/furion.rs", 1),
-    ("systems/invoker.rs", 3),
-    ("systems/invoker_spells.rs", 2),
-    ("systems/invoker_ticks.rs", 4),
     ("systems/item_runtime/attacks.rs", 1),
     ("systems/item_runtime/neutral.rs", 2),
     ("systems/lich.rs", 1),
@@ -120,10 +98,6 @@ const LITERALS: &[(&str, usize)] = &[
     ("systems/spell.rs", 1),
     ("systems/spell_tick.rs", 1),
     ("systems/strike.rs", 1),
-    ("systems/winter_wyvern.rs", 5),
-    ("systems/wisp.rs", 4),
-    ("systems/wraith_king.rs", 2),
-    ("systems/zeus.rs", 2),
 ];
 
 fn game_root() -> PathBuf {

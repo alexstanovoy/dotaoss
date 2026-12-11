@@ -2,7 +2,7 @@
 //! Tornado landings, Cold Snap freezes, the Ghost Walk aura and Melting Strike.
 
 use bota_core::heroes::invoker::data as d;
-use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta, rules, segment_distance_squared};
+use bota_core::{Dispel, Laying, ModFlags, ModifierKind, rules, segment_distance_squared};
 use bota_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, Inflictor, Vec2};
 
 use crate::engine::Entity;
@@ -232,7 +232,6 @@ impl World {
             .iter()
             .find(|s| s.entity == spirit)
             .map_or(spirit, |s| s.owner);
-        let each = self.lv_talented(owner, &data.armor_removed, rank).0.max(1);
         let most = data.max_armor_removed.at(0).0;
         let max_stacks = u16::try_from((most / 1000).max(1)).unwrap_or(u16::MAX);
         let duration = data.duration.at(0).secs().ticks();
@@ -252,10 +251,7 @@ impl World {
             dispel: Dispel::No,
             stacks: stacks.map_or(1, |held| (held + 1).min(max_stacks)),
             max_stacks,
-            per_stack: StatDelta {
-                armor_tenths: i16::try_from(-each / 100).unwrap_or(i16::MIN),
-                ..StatDelta::ZERO
-            },
+            per_stack: self.laid_stat(Ef::MELTING_STRIKE, owner, rank).delta,
         };
         self.apply_ability_mod(
             target,
@@ -598,10 +594,11 @@ impl World {
         let amp = self.outgoing_spell_amp_bp(Some(wall.owner), DamageKind::Magical);
         let slow = ModifierKind::stat_mod(
             Ef::ICE_WALL_SLOW,
-            StatDelta {
-                move_speed_pct: i16::try_from(wall.slow_pct).unwrap_or(i16::MIN),
-                ..StatDelta::ZERO
-            },
+            Self::effect_stat(
+                Ef::ICE_WALL_SLOW,
+                &Laying::unbonused(0).with_kept(&[wall.slow_pct]),
+            )
+            .delta,
             ModFlags::NONE,
         );
         for &victim in victims.iter() {
@@ -691,11 +688,7 @@ impl World {
         let linger = self.invoked_ticks(walker, &data.aura_fade_time);
         let slow = ModifierKind::stat_mod(
             Ef::GHOST_WALK_SLOW,
-            StatDelta {
-                move_speed_pct: i16::try_from(self.invoked_int(walker, &data.enemy_slow))
-                    .unwrap_or(0),
-                ..StatDelta::ZERO
-            },
+            self.invoked_stat(Ef::GHOST_WALK_SLOW, walker).delta,
             ModFlags::NONE,
         );
         let shard = self.invoked_int(walker, &data.apply_ice_wall_debuff) > 0;
@@ -713,10 +706,7 @@ impl World {
         let wall = &d::INVOKER_ICE_WALL_V;
         let slow = ModifierKind::stat_mod(
             Ef::ICE_WALL_SLOW,
-            StatDelta {
-                move_speed_pct: i16::try_from(self.invoked_int(walker, &wall.slow)).unwrap_or(0),
-                ..StatDelta::ZERO
-            },
+            self.invoked_stat(Ef::ICE_WALL_SLOW, walker).delta,
             ModFlags::NONE,
         );
         self.apply_ability_mod(victim, slow, Some(walker), Ab::GHOST_WALK, Some(linger));

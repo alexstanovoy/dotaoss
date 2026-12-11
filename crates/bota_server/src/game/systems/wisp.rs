@@ -265,7 +265,6 @@ impl World {
         if self.wisp.tethers.len() >= MAX_WISP_TETHERS {
             self.break_wisp_tether(self.wisp.tethers[0].caster);
         }
-        let ms_bonus = self.lv_int(caster, &WISP_TETHER_V.movespeed, idx) as i16;
         let latch_dist = self.lv_int(caster, &WISP_TETHER_V.latch_distance, idx);
         let needs_latch = match (self.pos(caster), self.pos(ally)) {
             (Some(a), Some(b)) => dist_units(a, b) > latch_dist,
@@ -299,10 +298,8 @@ impl World {
             ally,
             ModifierKind::stat_mod(
                 EffectId::WISP_TETHER_HASTE,
-                StatDelta {
-                    move_speed_pct: ms_bonus,
-                    ..StatDelta::ZERO
-                },
+                self.laid_stat(EffectId::WISP_TETHER_HASTE, caster, idx)
+                    .delta,
                 ModFlags::NONE,
             ),
             Some(caster),
@@ -479,7 +476,9 @@ impl World {
         let data = &WISP_SPIRITS_V;
         let explode_r = self.lv_int(caster, &data.explode_radius, level_idx);
         let hero_dmg = self.lv_int(caster, &data.hero_damage, level_idx);
-        let slow_pct = self.lv_int(caster, &data.scepter_slow_pct, level_idx) as i16;
+        let slow = self
+            .laid_stat(EffectId::WISP_SPIRITS_SLOW, caster, level_idx)
+            .delta;
         let slow_dur = self.lv_ticks(caster, &data.scepter_slow_duration, level_idx);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         for enemy in self.wisp_enemies_near(
@@ -497,21 +496,14 @@ impl World {
                 DamageKind::Magical,
                 amp,
             );
-            if slow_pct > 0
+            if slow.move_speed_pct < 0
                 && slow_dur > 0
                 && self.is_hero_or_creep_hero(enemy)
                 && !self.wears_illusion(enemy)
             {
                 self.apply_ability_stat_mod(
                     enemy,
-                    ModifierKind::stat_mod(
-                        EffectId::WISP_SPIRITS_SLOW,
-                        StatDelta {
-                            move_speed_pct: -slow_pct,
-                            ..StatDelta::ZERO
-                        },
-                        ModFlags::NONE,
-                    ),
+                    ModifierKind::stat_mod(EffectId::WISP_SPIRITS_SLOW, slow, ModFlags::NONE),
                     Some(caster),
                     AbilityId::WISP_SPIRITS,
                     Some(slow_dur),
@@ -569,8 +561,6 @@ impl World {
         let idx = level.min(3);
         let data = &WISP_OVERCHARGE_V;
         let dur = self.lv_ticks(caster, &data.duration, idx);
-        let bonus_as = self.lv_int(caster, &data.bonus_attack_speed, idx) as i16;
-        let bonus_amp = self.lv_int(caster, &data.bonus_spell_amp, idx) as i16;
         let hp_regen_milli_pct = self.lv(caster, &data.hp_regen, idx).0;
         let flags = if self.lv_int(caster, &data.unslowable, idx) > 0 {
             ModFlags::UNSLOWABLE
@@ -582,11 +572,7 @@ impl World {
             Modifier::new(
                 ModifierKind::stat_mod(
                     EffectId::WISP_OVERCHARGE,
-                    StatDelta {
-                        attack_speed: bonus_as,
-                        spell_amp_pct: bonus_amp,
-                        ..StatDelta::ZERO
-                    },
+                    self.laid_stat(EffectId::WISP_OVERCHARGE, caster, idx).delta,
                     flags,
                 ),
                 Some(caster),
@@ -785,7 +771,9 @@ impl World {
         let reach = Fixed::from_int(dist_units(start, end) / 2 + TETHER_BEAM_HALF_WIDTH as i32 + 2);
         let enemies = self.wisp_enemies_near(link.caster, middle, reach, candidates, false);
         let level = usize::from(link.level.saturating_sub(1)).min(3);
-        let slow = self.lv_int(link.caster, &WISP_TETHER_V.slow, level) as i16;
+        let slow = self
+            .laid_stat(EffectId::WISP_TETHER_SLOW, link.caster, level)
+            .delta;
         let slow_ticks = self
             .lv_ticks(link.caster, &WISP_TETHER_V.slow_duration, level)
             .max(1);
@@ -820,18 +808,16 @@ impl World {
         }
     }
 
-    fn slow_tether_beam_enemy(&mut self, caster: Entity, enemy: Entity, slow: i16, duration: u32) {
+    fn slow_tether_beam_enemy(
+        &mut self,
+        caster: Entity,
+        enemy: Entity,
+        slow: StatDelta,
+        duration: u32,
+    ) {
         self.apply_ability_stat_mod(
             enemy,
-            ModifierKind::stat_mod(
-                EffectId::WISP_TETHER_SLOW,
-                StatDelta {
-                    move_speed_pct: -slow,
-                    attack_speed: -slow,
-                    ..StatDelta::ZERO
-                },
-                ModFlags::NONE,
-            ),
+            ModifierKind::stat_mod(EffectId::WISP_TETHER_SLOW, slow, ModFlags::NONE),
             Some(caster),
             AbilityId::WISP_TETHER,
             Some(duration),

@@ -3,7 +3,8 @@
 //! and Winter's Curse.
 
 use bota_core::heroes::winter_wyvern::data::WINTER_WYVERN_SPLINTER_BLAST;
-use bota_core::{ModFlags, ModifierKind, StatDelta, isqrt64, rules};
+use bota_core::heroes::winter_wyvern::stats::ArcticBurnForm;
+use bota_core::{Laying, ModFlags, ModifierKind, isqrt64, rules};
 use bota_proto::{
     AbilityId, DamageKind, EffectId, Fixed, Inflictor, ItemId, RejectReason, Target, Team, UnitKind,
 };
@@ -79,11 +80,10 @@ impl World {
         self.winter_wyvern
             .arctic_burn_hits
             .retain(|&(c, _)| c != caster);
-        let range_bonus = self.lv_int(caster, &data.attack_range_bonus, idx) as i16;
-        let ms_pct = if scepter {
-            self.lv_int(caster, &data.movement_scepter, idx) as i16
-        } else {
-            0
+        let flight = {
+            let values = self.caster_values(caster);
+            let laying = Laying::new(idx, &values).with_form(ArcticBurnForm::of_scepter(scepter));
+            Self::effect_stat(EffectId::ARCTIC_BURN_FLIGHT, &laying).delta
         };
         let dur = if scepter {
             None
@@ -94,11 +94,7 @@ impl World {
             caster,
             ModifierKind::stat_mod(
                 EffectId::ARCTIC_BURN_FLIGHT,
-                StatDelta {
-                    attack_range: range_bonus,
-                    move_speed_pct: ms_pct,
-                    ..StatDelta::ZERO
-                },
+                flight,
                 ModFlags::FLIES
                     .and(ModFlags::FLYING_VISION)
                     .and(ModFlags::FREE_PATHING),
@@ -151,7 +147,6 @@ impl World {
         let data = &WINTER_WYVERN_ARCTIC_BURN_V;
         let pct_dmg = self.lv_int(by, &data.percent_damage, idx);
         let tick_rate = self.lv_ticks(by, &data.tick_rate, idx).max(1) as u16;
-        let slow = self.lv_int(by, &data.move_slow, idx) as i16;
         let dur = self.lv_ticks(by, &data.damage_duration, idx).max(1);
 
         // Attach unconditionally: `modifier_suppressed_by_immunity` keeps slow dormant under BKB
@@ -166,10 +161,9 @@ impl World {
                 is_heal: false,
                 lethal: false,
                 since: self.tick,
-                delta: bota_core::PeriodicStats {
-                    move_speed_pct: -slow,
-                    ..bota_core::PeriodicStats::ZERO
-                },
+                delta: bota_core::PeriodicStats::of(
+                    self.laid_stat(EffectId::ARCTIC_BURN_SLOW, by, idx).delta,
+                ),
                 flags: ModFlags::NONE,
             },
             Some(by),
@@ -345,7 +339,6 @@ impl World {
         let data = &WINTER_WYVERN_SPLINTER_BLAST_V;
         let split_r = self.lv_int(caster, &data.split_radius, idx);
         let damage = self.lv_int(caster, &data.damage, idx).max(1);
-        let slow = self.lv_int(caster, &data.bonus_movespeed, idx) as i16;
         let slow_dur = self.lv_ticks(caster, &data.slow_duration, idx);
         let stun_ticks = self.lv_ticks(caster, &data.stun_duration, idx) as u16;
         let sec_speed = self
@@ -354,10 +347,8 @@ impl World {
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         let slow_mod = Some(ModifierKind::stat_mod(
             EffectId::SPLINTER_BLAST_SLOW,
-            StatDelta {
-                move_speed_pct: slow,
-                ..StatDelta::ZERO
-            },
+            self.laid_stat(EffectId::SPLINTER_BLAST_SLOW, caster, idx)
+                .delta,
             ModFlags::NONE,
         ));
 
@@ -497,10 +488,8 @@ impl World {
                 unit,
                 ModifierKind::stat_mod(
                     EffectId::COLD_EMBRACE_DAMAGE_BUFF,
-                    StatDelta {
-                        damage_pct: dmg_pct as i16,
-                        ..StatDelta::ZERO
-                    },
+                    self.laid_stat(EffectId::COLD_EMBRACE_DAMAGE_BUFF, caster, 0)
+                        .delta,
                     ModFlags::NONE,
                 ),
                 Some(caster),
@@ -575,7 +564,9 @@ impl World {
         let data = &WINTER_WYVERN_WINTERS_CURSE_V;
         let radius = self.lv_int(caster, &data.radius, idx);
         let wide_r = self.widened_of(caster, radius);
-        let bonus_as = self.lv_int(caster, &data.bonus_attack_speed, idx) as i16;
+        let taunt = self
+            .laid_stat(EffectId::WINTERS_CURSE_TAUNT, caster, idx)
+            .delta;
 
         let allies: Vec<Entity> =
             self.entities
@@ -609,14 +600,7 @@ impl World {
             self.apply_modifier(
                 super::modifiers::ApplyCtx::fixed(ally),
                 Modifier::new(
-                    ModifierKind::stat_mod(
-                        EffectId::WINTERS_CURSE_TAUNT,
-                        StatDelta {
-                            attack_speed: bonus_as,
-                            ..StatDelta::ZERO
-                        },
-                        ModFlags::TAUNTED,
-                    ),
+                    ModifierKind::stat_mod(EffectId::WINTERS_CURSE_TAUNT, taunt, ModFlags::TAUNTED),
                     Some(cursed),
                     Some(Inflictor::Ability(AbilityId::WINTERS_CURSE)),
                     Some(3),
@@ -890,10 +874,11 @@ impl World {
             hero,
             ModifierKind::stat_mod(
                 EffectId::ELDWURMS_EDDA,
-                StatDelta {
-                    int_tenths: bonus_int.saturating_mul(10),
-                    ..StatDelta::ZERO
-                },
+                Self::effect_stat(
+                    EffectId::ELDWURMS_EDDA,
+                    &Laying::unbonused(0).with_kept(&[i32::from(bonus_int)]),
+                )
+                .delta,
                 ModFlags::NONE,
             ),
             Some(hero),

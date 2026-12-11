@@ -5,7 +5,7 @@
 use core::num::NonZeroU8;
 
 use bota_core::heroes::invoker::{INVOKED_SPELLS, ORBS, data as d, invoked_spell, orb_of};
-use bota_core::{Dec, Lv, ModFlags, ModifierKind, StatDelta, rules};
+use bota_core::{Dec, EffectStat, Laying, Lv, ModFlags, ModifierKind, StatDelta, rules};
 use bota_proto::{AbilityId as Ab, EffectId as Ef, Fixed, RejectReason, UpgradeKind, Vec2};
 
 use super::cast_helpers::{step_in_direction, unit_direction};
@@ -273,38 +273,16 @@ impl World {
     fn orb_delta(&self, unit: Entity, at: usize, count: u8) -> StatDelta {
         let level = self.orb_level(unit, ORBS[at]);
         let index = usize::from(level.max(1) - 1);
-        let levels = i32::from(level);
-        let each = |value: &Lv| self.lv_talented(unit, value, index).0;
-        let count = i32::from(count);
-        let narrow = |value: i32| i16::try_from(value).unwrap_or(i16::MAX);
-        match at {
-            0 => {
-                let quas = &d::INVOKER_QUAS_V;
-                StatDelta {
-                    hp_regen_tenths: narrow(count * each(&quas.hp_regen_per_instance) / 100),
-                    str_tenths: narrow((levels * each(&quas.strength_bonus) / 1000) * 10),
-                    ..StatDelta::ZERO
-                }
-            }
-            1 => {
-                let wex = &d::INVOKER_WEX_V;
-                StatDelta {
-                    // Thousandths of a percent in, basis points out: 0.6% steps stay whole.
-                    move_speed_bp: narrow(count * each(&wex.move_speed_per_instance) / 10),
-                    attack_speed: narrow(count * each(&wex.attack_speed_per_instance) / 1000),
-                    agi_tenths: narrow((levels * each(&wex.agility_bonus) / 1000) * 10),
-                    ..StatDelta::ZERO
-                }
-            }
-            _ => {
-                let exort = &d::INVOKER_EXORT_V;
-                StatDelta {
-                    damage: narrow(count * each(&exort.bonus_damage_per_instance) / 1000),
-                    int_tenths: narrow((levels * each(&exort.intelligence_bonus) / 1000) * 10),
-                    ..StatDelta::ZERO
-                }
-            }
-        }
+        let values = self.caster_values(unit);
+        let laying = Laying::new(index, &values).with_stacks(u16::from(count));
+        Self::effect_stat(ORB_EFFECTS[at], &laying).delta
+    }
+
+    /// What `effect` does to stats, laid by `caster`'s invoked spell: each number at the level of
+    /// the orb its `levelkey` names ([`World::invoked_value`]).
+    pub(super) fn invoked_stat(&self, effect: Ef, caster: Entity) -> EffectStat {
+        let values = |value: &Lv, _rank: usize| self.invoked_value(caster, value);
+        Self::effect_stat(effect, &Laying::new(0, &values))
     }
 
     /// The numbered Aghanim's Scepter and Shard options `unit` chose; none for an upgrade it has

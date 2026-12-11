@@ -57,18 +57,18 @@ const ABILITIES: &[AbilityDef] = &[
 ];
 
 const EFFECTS: &[EffectDef] = &[
-    effect!(dispellable_debuff, WRAITHFIRE_BLAST_DOT),
+    effect!(dispellable_debuff, WRAITHFIRE_BLAST_DOT).with_stat(stats::wraithfire_blast_dot),
     effect!(gathered, BONE_GUARD),
     effect!(buff, BONE_GUARD_SUMMON),
     EffectDef {
         dispellable: true,
-        ..effect!(buff, WRAITHFIRE_BLAST_SKELETON_BUFF)
+        ..effect!(buff, WRAITHFIRE_BLAST_SKELETON_BUFF).with_stat(stats::wraithfire_blast_skeleton_buff)
     },
     EffectDef {
         ignore_status_resistance: true,
         ..effect!(dispellable_debuff, MORTAL_STRIKE_CURSE)
     },
-    effect!(dispellable_debuff, REINCARNATE_SLOW),
+    effect!(dispellable_debuff, REINCARNATE_SLOW).with_stat(stats::reincarnate_slow),
     effect!(buff, WRAITH_DELAY),
 ];
 

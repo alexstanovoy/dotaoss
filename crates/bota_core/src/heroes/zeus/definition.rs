@@ -59,8 +59,8 @@ pub const HERO_DEF: HeroDef = hero_def!(
 
 const EFFECTS: &[EffectDef] = &[
     effect!(buff, ZEUS_HEAVENLY_JUMP),
-    effect!(dispellable_debuff, ZEUS_STATIC_FIELD_SLOW),
-    effect!(gathered, ZEUS_LIGHTNING_HANDS),
+    effect!(dispellable_debuff, ZEUS_STATIC_FIELD_SLOW).with_stat(stats::static_field_slow),
+    effect!(gathered, ZEUS_LIGHTNING_HANDS).with_stat(stats::lightning_hands),
     effect!(buff, ZEUS_CLOUD),
 ];
 

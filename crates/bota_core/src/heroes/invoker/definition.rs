@@ -190,20 +190,20 @@ const fn orb_effect(id: u16, key: &'static str) -> EffectDef {
 }
 
 const EFFECTS: &[EffectDef] = &[
-    effect!(orb_effect, INVOKER_QUAS_INSTANCE),
-    effect!(orb_effect, INVOKER_WEX_INSTANCE),
-    effect!(orb_effect, INVOKER_EXORT_INSTANCE),
+    effect!(orb_effect, INVOKER_QUAS_INSTANCE).with_stat(stats::quas_instance),
+    effect!(orb_effect, INVOKER_WEX_INSTANCE).with_stat(stats::wex_instance),
+    effect!(orb_effect, INVOKER_EXORT_INSTANCE).with_stat(stats::exort_instance),
     effect!(dispellable_debuff, COLD_SNAP),
-    effect!(buff, GHOST_WALK),
-    effect!(crate::effect::debuff, GHOST_WALK_SLOW),
+    effect!(buff, GHOST_WALK).with_stat(stats::ghost_walk),
+    effect!(crate::effect::debuff, GHOST_WALK_SLOW).with_stat(stats::ghost_walk_slow),
     effect!(dispellable_debuff, INVOKER_TORNADO),
     EffectDef {
         dispellable: true,
-        ..effect!(buff, ALACRITY)
+        ..effect!(buff, ALACRITY).with_stat(stats::alacrity)
     },
     effect!(dispellable_debuff, CHAOS_METEOR_BURN),
-    effect!(crate::effect::debuff, ICE_WALL_SLOW),
-    effect!(crate::effect::debuff, MELTING_STRIKE),
+    effect!(crate::effect::debuff, ICE_WALL_SLOW).with_stat(stats::ice_wall_slow),
+    effect!(crate::effect::debuff, MELTING_STRIKE).with_stat(stats::melting_strike),
     effect!(dispellable_debuff, DEAFENING_BLAST_DISARM),
 ];
 

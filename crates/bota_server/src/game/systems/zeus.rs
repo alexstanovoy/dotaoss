@@ -1,7 +1,7 @@
 //! Zeus's abilities: Arc Lightning, Lightning Bolt, Heavenly Jump, Nimbus (Scepter),
 //! Lightning Hands (Shard), Thundergod's Wrath, and Static Field innate.
 
-use bota_core::{ModFlags, ModifierKind, StatDelta, UnitTargets, kind_def, rules};
+use bota_core::{ModFlags, ModifierKind, UnitTargets, kind_def, rules};
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Target, Team, UnitKind, Vec2};
 
 use crate::engine::Entity;
@@ -290,16 +290,11 @@ impl World {
         let max_targets = self.lv_int(caster, &jump.targets, lvl).max(1) as usize;
         let dmg = self.lv_int(caster, &jump.damage, lvl);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
-        let ms_slow = self.lv_int(caster, &jump.move_slow, lvl);
-        let as_slow = self.lv_int(caster, &jump.aspd_slow, lvl);
         let slow_dur = self.lv_ticks(caster, &jump.duration, lvl);
         let slow_mod = ModifierKind::stat_mod(
             EffectId::ZEUS_STATIC_FIELD_SLOW,
-            StatDelta {
-                move_speed_pct: -(ms_slow.clamp(0, 100) as i16),
-                attack_speed: -(as_slow.clamp(0, 1000) as i16),
-                ..StatDelta::ZERO
-            },
+            self.laid_stat(EffectId::ZEUS_STATIC_FIELD_SLOW, caster, lvl)
+                .delta,
             ModFlags::NONE,
         );
         let mut cands = self.enemy_area_targets(caster, pos, crate::game::Radius::aoe(range), true);
@@ -397,13 +392,10 @@ impl World {
     }
 
     pub(crate) fn enable_lightning_hands(&mut self, caster: Entity) {
-        let as_bonus = self.lv_int(caster, &ZUUS_LIGHTNING_HANDS_V.attack_speed_bonus, 0) as i16;
         let kind = ModifierKind::stat_mod(
             EffectId::ZEUS_LIGHTNING_HANDS,
-            StatDelta {
-                attack_speed: as_bonus,
-                ..StatDelta::ZERO
-            },
+            self.laid_stat(EffectId::ZEUS_LIGHTNING_HANDS, caster, 0)
+                .delta,
             ModFlags::NONE,
         );
         self.apply_ability_mod(caster, kind, Some(caster), AbilityId::LIGHTNING_HANDS, None);

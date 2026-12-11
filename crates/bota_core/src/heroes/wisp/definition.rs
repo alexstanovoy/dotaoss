@@ -24,11 +24,11 @@ pub const HERO_DEF: HeroDef = hero_def!(data, imported, WISP_EQUILIBRIUM, None);
 
 const EFFECTS: &[EffectDef] = &[
     effect!(buff, WISP_TETHER),
-    effect!(buff, WISP_TETHER_HASTE),
-    effect!(dispellable_debuff, WISP_TETHER_SLOW),
+    effect!(buff, WISP_TETHER_HASTE).with_stat(stats::tether_haste),
+    effect!(dispellable_debuff, WISP_TETHER_SLOW).with_stat(stats::tether_slow),
     effect!(buff, WISP_SPIRITS),
-    effect!(dispellable_debuff, WISP_SPIRITS_SLOW),
-    effect!(buff, WISP_OVERCHARGE),
+    effect!(dispellable_debuff, WISP_SPIRITS_SLOW).with_stat(stats::spirits_slow),
+    effect!(buff, WISP_OVERCHARGE).with_stat(stats::overcharge),
     effect!(buff, WISP_RELOCATE_RETURN),
 ];
 

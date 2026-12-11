@@ -31,14 +31,14 @@ pub fn edda_can_upgrade(id: AbilityId) -> bool {
 }
 
 pub const EFFECTS: &[EffectDef] = &[
-    effect!(buff, ARCTIC_BURN_FLIGHT),
-    effect!(dispellable_debuff, ARCTIC_BURN_SLOW),
-    effect!(dispellable_debuff, SPLINTER_BLAST_SLOW),
+    effect!(buff, ARCTIC_BURN_FLIGHT).with_stat(stats::arctic_burn_flight),
+    effect!(dispellable_debuff, ARCTIC_BURN_SLOW).with_stat(stats::arctic_burn_slow),
+    effect!(dispellable_debuff, SPLINTER_BLAST_SLOW).with_stat(stats::splinter_blast_slow),
     effect!(buff, COLD_EMBRACE),
-    effect!(fleeting, COLD_EMBRACE_DAMAGE_BUFF),
+    effect!(fleeting, COLD_EMBRACE_DAMAGE_BUFF).with_stat(stats::cold_embrace_damage_buff),
     effect!(debuff, WINTERS_CURSE_AURA).with_caster_sight(data::WINTER_WYVERN_WINTERS_CURSE_V.radius.first().int() as u16, true),
-    effect!(debuff, WINTERS_CURSE_TAUNT),
-    effect!(gathered, ELDWURMS_EDDA),
+    effect!(debuff, WINTERS_CURSE_TAUNT).with_stat(stats::winters_curse_taunt),
+    effect!(gathered, ELDWURMS_EDDA).with_stat(stats::eldwurms_edda),
 ];
 
 pub const HERO_DEF: HeroDef = hero_def!(
