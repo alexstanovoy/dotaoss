@@ -1,7 +1,7 @@
-//! Gameplay divergences from the client-lane leads, verified against live Dota 7.42a
+//! Gameplay divergences verified against live Dota 7.42a
 //! (build 6997) through the VScript oracle. Expected values come from Dota's data.
 
-use bota_proto::{AbilityId as Ab, EventKind, HeroId, fixed};
+use bota_proto::{AbilityId as Ab, EffectId, EventKind, HeroId, fixed};
 use bota_testkit::{DurationExt, Seat, TestServer, arena_east, arena_offset};
 
 /// Drow Ranger's Glacier has a 0.1 s cast point (`AbilityCastPoint 0.1`). Dota starts the
@@ -160,3 +160,29 @@ fn bota_bug_level_four_wolves_attack_every_0_9_seconds() {
         assert_eq!(pair[1] - pair[0], 900.ms(), "wolf swings: {times:?}");
     }
 }
+
+/// Thunder Strike's four strikes are spaced two seconds apart. Status resistance affects
+/// the brief strike slow, without ending the six-second strike sequence early.
+#[test]
+fn bota_bug_thunder_strike_keeps_its_strike_sequence_under_status_resistance() {
+    let (mut s, [disruptor, ursa]) = TestServer::arena([
+        Seat::rad(HeroId::DISRUPTOR)
+            .level(7)
+            .learn(Ab::THUNDER_STRIKE, 4)
+            .passive(),
+        Seat::dire(HeroId::URSA)
+            .level(18)
+            .learn(Ab::URSA_ENRAGE, 3)
+            .item("item_sange_and_yasha")
+            .east(300)
+            .passive(),
+    ])
+    .build();
+    s.hero(ursa).cast(Ab::URSA_ENRAGE).until_cast();
+    s.hero(disruptor)
+        .cast_on(Ab::THUNDER_STRIKE, ursa)
+        .until_damage_on(ursa);
+    s.advance(3.s());
+    s.observe(ursa).has_effect(EffectId::THUNDER_STRIKE).assert_true();
+}
+
