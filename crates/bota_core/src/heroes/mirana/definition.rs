@@ -20,8 +20,8 @@ const ABILITIES: &[AbilityDef] = &[
 
 const EFFECTS: &[EffectDef] = &[
     effect!(buff, MIRANA_LEAP),
-    effect!(fleeting, MIRANA_LEAP_BUFF),
-    effect!(buff, MOONLIGHT_SHADOW),
+    effect!(fleeting, MIRANA_LEAP_BUFF).with_stat(stats::leap_buff),
+    effect!(buff, MOONLIGHT_SHADOW).with_stat(stats::moonlight_shadow),
     effect!(buff, CELESTIAL_QUIVER),
 ];
 

@@ -1,6 +1,7 @@
 //! Meepo (`npc_dota_hero_meepo`), Dota 7.42a.
 
 pub mod data;
+pub mod stats;
 
 use bota_proto::{AbilityId, EffectId, HeroId};
 

@@ -44,14 +44,14 @@ const EFFECTS: &[EffectDef] = &[
         true_sight_target: true,
         ..effect!(debuff, MARS_SPEAR_STUN)
     },
-    effect!(dispellable_debuff, MARS_SPEAR_BURN),
-    effect!(dispellable_debuff, MARS_GODS_REBUKE_SLOW),
-    effect!(buff, MARS_BULWARK_ACTIVE),
-    effect!(buff, MARS_DAUNTLESS),
-    effect!(buff, MARS_ARENA_REGEN),
+    effect!(dispellable_debuff, MARS_SPEAR_BURN).with_stat(stats::spear_burn),
+    effect!(dispellable_debuff, MARS_GODS_REBUKE_SLOW).with_stat(stats::gods_rebuke_slow),
+    effect!(buff, MARS_BULWARK_ACTIVE).with_stat(stats::bulwark_active),
+    effect!(buff, MARS_DAUNTLESS).with_stat(stats::dauntless),
+    effect!(buff, MARS_ARENA_REGEN).with_stat(stats::arena_regen),
     EffectDef {
         dispellable: true,
-        ..effect!(buff, MARS_ARENA_KILL_BUFF)
+        ..effect!(buff, MARS_ARENA_KILL_BUFF).with_stat(stats::arena_kill_buff)
     },
 ];
 

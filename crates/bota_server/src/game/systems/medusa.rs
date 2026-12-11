@@ -45,15 +45,11 @@ impl World {
             });
             return true;
         }
-        let dmg_mod = self.lv_int(caster, &SPLIT_SHOT_V.damage_modifier, level);
         self.apply_ability_stat_mod(
             caster,
             Mk::stat_mod(
                 Ef::MEDUSA_SPLIT_SHOT,
-                StatDelta {
-                    outgoing_damage_pct: dmg_mod as i16,
-                    ..StatDelta::ZERO
-                },
+                self.laid_stat(Ef::MEDUSA_SPLIT_SHOT, caster, level).delta,
                 ModFlags::NONE,
             ),
             Some(caster),
@@ -93,13 +89,9 @@ impl World {
         if arrow_count == 0 {
             return;
         }
-        let dmg_mod = self.lv_int(attacker, &SPLIT_SHOT_V.damage_modifier, level);
         let expected_mod = Mk::stat_mod(
             Ef::MEDUSA_SPLIT_SHOT,
-            StatDelta {
-                outgoing_damage_pct: dmg_mod as i16,
-                ..StatDelta::ZERO
-            },
+            self.laid_stat(Ef::MEDUSA_SPLIT_SHOT, attacker, level).delta,
             ModFlags::NONE,
         );
         if self.modifiers.get(attacker).is_some_and(|m| {
@@ -377,10 +369,10 @@ impl World {
         }
         let duration = self.lv_ticks(caster, &STONE_GAZE_V.duration, level).max(1);
         let radius = self.lv_int(caster, &STONE_GAZE_V.radius, level);
-        let speed_boost = self
-            .lv_int(caster, &STONE_GAZE_V.speed_boost, level)
-            .clamp(0, 300) as i16;
-        let slow_pct = self.lv_int(caster, &STONE_GAZE_V.slow, level).clamp(0, 100) as i16;
+        let slow_pct = -self
+            .laid_stat(Ef::STONE_GAZE_FACING, caster, level)
+            .delta
+            .move_speed_pct;
         let face_ticks_needed = self
             .lv_ticks(caster, &STONE_GAZE_V.face_duration, level)
             .clamp(1, u32::from(u16::MAX)) as u16;
@@ -392,10 +384,7 @@ impl World {
             caster,
             Mk::stat_mod(
                 Ef::STONE_GAZE,
-                StatDelta {
-                    move_speed_pct: speed_boost,
-                    ..StatDelta::ZERO
-                },
+                self.laid_stat(Ef::STONE_GAZE, caster, level).delta,
                 ModFlags::NONE,
             ),
             Some(caster),

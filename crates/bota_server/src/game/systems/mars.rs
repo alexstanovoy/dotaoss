@@ -2,7 +2,7 @@
 //! Dauntless (innate), and Arena of Blood.
 
 use bota_core::{
-    ModFlags, ModifierKind as Mk, StatDelta, facing_gap, facing_towards, isqrt64, kind_def,
+    Laying, ModFlags, ModifierKind as Mk, StatDelta, facing_gap, facing_towards, isqrt64, kind_def,
     move_towards, per_tick, point_ahead, rules, segment_distance_squared,
 };
 use bota_proto::{
@@ -88,9 +88,10 @@ impl World {
         let shard_trail = shard_trail_ticks > 0;
         let shard_trail_radius = self.lv_int(caster, &MARS_SPEAR_V.shard_trail_radius, level);
         let shard_dps = self.lv_int(caster, &MARS_SPEAR_V.shard_dps, level);
-        let shard_slow_pct = self
-            .lv_int(caster, &MARS_SPEAR_V.shard_move_slow_pct, level)
-            .clamp(0, 100) as i16;
+        let shard_slow_pct = -self
+            .laid_stat(Ef::MARS_SPEAR_BURN, caster, level)
+            .delta
+            .move_speed_pct;
         let shard_linger_ticks =
             self.lv_ticks(caster, &MARS_SPEAR_V.shard_debuff_linger_duration, level);
         let shard_interval = self
@@ -188,9 +189,9 @@ impl World {
         let kb_ticks = self
             .lv_ticks(caster, &GODS_REBUKE_V.knockback_duration, level)
             .max(1);
-        let slow_pct = self
-            .lv_int(caster, &GODS_REBUKE_V.knockback_slow, level)
-            .clamp(0, 100) as i16;
+        let slow = self
+            .laid_stat(Ef::MARS_GODS_REBUKE_SLOW, caster, level)
+            .delta;
         let slow_ticks = self.lv_ticks(caster, &GODS_REBUKE_V.knockback_slow_duration, level);
 
         let mut victims =
@@ -220,14 +221,7 @@ impl World {
             if self.alive(victim) {
                 self.apply_ability_stat_mod(
                     victim,
-                    Mk::stat_mod(
-                        Ef::MARS_GODS_REBUKE_SLOW,
-                        StatDelta {
-                            move_speed_pct: -slow_pct,
-                            ..StatDelta::ZERO
-                        },
-                        ModFlags::NONE,
-                    ),
+                    Mk::stat_mod(Ef::MARS_GODS_REBUKE_SLOW, slow, ModFlags::NONE),
                     Some(caster),
                     Ab::GODS_REBUKE,
                     Some(slow_ticks),
@@ -259,17 +253,11 @@ impl World {
         {
             t.facing = facing_towards(from, to);
         }
-        let slow_pct = self
-            .lv_int(caster, &BULWARK_V.redirect_speed_penatly, level)
-            .clamp(0, 100) as i16;
         self.apply_ability_stat_mod(
             caster,
             Mk::stat_mod(
                 Ef::MARS_BULWARK_ACTIVE,
-                StatDelta {
-                    move_speed_pct: -slow_pct,
-                    ..StatDelta::ZERO
-                },
+                self.laid_stat(Ef::MARS_BULWARK_ACTIVE, caster, level).delta,
                 ModFlags::DISARMED.and(ModFlags::PHASED),
             ),
             Some(caster),
@@ -403,14 +391,17 @@ impl World {
         let spear_interval = self
             .lv_ticks(caster, &ARENA_OF_BLOOD_V.spear_attack_interval, level)
             .max(1) as u16;
-        let hp_regen = self.lv_int(caster, &ARENA_OF_BLOOD_V.health_regen, level);
-        let health_regen_tenths = (hp_regen * 10).clamp(0, i32::from(i16::MAX)) as i16;
+        let health_regen_tenths = self
+            .laid_stat(Ef::MARS_ARENA_REGEN, caster, level)
+            .delta
+            .hp_regen_tenths;
         let scepter = self.has_scepter(caster);
         let kill_buff_ticks =
             self.lv_ticks(caster, &ARENA_OF_BLOOD_V.arena_kill_buff_duration, level);
         let kill_buff_dmg_pct = self
-            .lv_int(caster, &ARENA_OF_BLOOD_V.arena_kill_buff_damage_pct, level)
-            .clamp(0, 500) as i16;
+            .laid_stat(Ef::MARS_ARENA_KILL_BUFF, caster, level)
+            .delta
+            .damage_pct;
         let kill_buff_heal_pct = self
             .lv_int(caster, &ARENA_OF_BLOOD_V.arena_kill_buff_heal_pct, level)
             .clamp(0, 500) as i16;
@@ -1031,19 +1022,15 @@ impl World {
                 });
                 continue;
             }
-            let amp_pct = (i64::from(self.lv_int(unit, &DAUNTLESS_V.health_regen_per_enemy, 0))
-                * excess as i64)
-                .clamp(0, i64::from(i16::MAX)) as i16;
+            let amplified = {
+                let values = self.caster_values(unit);
+                let outnumbered =
+                    Laying::new(0, &values).with_stacks(u16::try_from(excess).unwrap_or(u16::MAX));
+                Self::effect_stat(Ef::MARS_DAUNTLESS, &outnumbered).delta
+            };
             self.apply_ability_stat_mod(
                 unit,
-                Mk::stat_mod(
-                    Ef::MARS_DAUNTLESS,
-                    StatDelta {
-                        hp_regen_amp_pct: amp_pct,
-                        ..StatDelta::ZERO
-                    },
-                    ModFlags::NONE,
-                ),
+                Mk::stat_mod(Ef::MARS_DAUNTLESS, amplified, ModFlags::NONE),
                 Some(unit),
                 Ab::DAUNTLESS,
                 None,

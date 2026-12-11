@@ -37,11 +37,11 @@ const EFFECTS: &[EffectDef] = &[
     EffectDef {
         inherited_by_illusions: true,
         break_policy: crate::BreakPolicy::SuppressEffect,
-        ..effect!(buff, MEDUSA_SPLIT_SHOT)
+        ..effect!(buff, MEDUSA_SPLIT_SHOT).with_stat(stats::split_shot)
     },
     effect!(dispellable_debuff, GORGON_GRASP_ROOT),
-    effect!(buff, STONE_GAZE),
-    effect!(debuff, STONE_GAZE_FACING),
+    effect!(buff, STONE_GAZE).with_stat(stats::stone_gaze),
+    effect!(debuff, STONE_GAZE_FACING).with_stat(stats::stone_gaze_facing),
     effect!(debuff, STONE_GAZE_STONE),
 ];
 

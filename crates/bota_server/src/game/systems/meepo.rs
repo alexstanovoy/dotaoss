@@ -541,11 +541,7 @@ impl World {
         let damage = self.lv_int(caster, &MEEPO_FLING_RELEASE_V.fling_damage, level);
         let slow = ModifierKind::stat_mod(
             EffectId::FLING_SLOW,
-            StatDelta {
-                move_speed_pct: self.lv_int(caster, &MEEPO_FLING_RELEASE_V.movement_slow, level)
-                    as i16,
-                ..StatDelta::ZERO
-            },
+            self.laid_stat(EffectId::FLING_SLOW, caster, level).delta,
             ModFlags::NONE,
         );
         let duration = self.lv_ticks(caster, &MEEPO_FLING_RELEASE_V.fling_slow_duration, level);

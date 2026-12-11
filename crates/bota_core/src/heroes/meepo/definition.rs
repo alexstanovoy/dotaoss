@@ -45,7 +45,7 @@ pub const HERO_DEF: HeroDef = hero_def!(data, imported, GEOMANCY, None,);
 const EFFECTS: &[EffectDef] = &[
     effect!(dispellable_debuff, EARTHBIND),
     effect!(buff, MEEPO_PETRIFY),
-    effect!(dispellable_debuff, FLING_SLOW),
+    effect!(dispellable_debuff, FLING_SLOW).with_stat(stats::fling_slow),
     effect!(buff, FLING_CARRIER),
     effect!(buff, FLING_CARRIED),
 ];

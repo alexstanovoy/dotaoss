@@ -42,14 +42,14 @@ pub const EFFECTS: &[EffectDef] = &[
         strong_dispellable: true,
         ..effect!(debuff, TREE_DANCE_UNPERCHED_STUN)
     },
-    effect!(dispellable_debuff, PRIMAL_SPRING_SLOW),
+    effect!(dispellable_debuff, PRIMAL_SPRING_SLOW).with_stat(stats::primal_spring_slow),
     EffectDef {
         per_source: true,
         ..effect!(debuff, JINGU_MASTERY_COUNTER)
     },
-    effect!(fleeting, JINGU_MASTERY_BUFF),
-    effect!(buff, MISCHIEF_TRANSFORM),
-    effect!(buff, WUKONGS_COMMAND_BUFF),
+    effect!(fleeting, JINGU_MASTERY_BUFF).with_stat(stats::jingu_mastery_buff),
+    effect!(buff, MISCHIEF_TRANSFORM).with_stat(stats::mischief_transform),
+    effect!(buff, WUKONGS_COMMAND_BUFF).with_stat(stats::wukongs_command_buff),
     effect!(buff, WUKONGS_COMMAND_SOLDIER),
 ];
 

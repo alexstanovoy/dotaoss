@@ -5,8 +5,9 @@ use bota_core::heroes::mirana::CELESTIAL_QUIVER;
 use bota_core::heroes::mirana::data::{
     MIRANA_ARROW_V, MIRANA_CELESTIAL_QUIVER_V, MIRANA_INVIS_V, MIRANA_LEAP_V, MIRANA_STARFALL_V,
 };
+use bota_core::heroes::mirana::stats::MoonlightForm;
 use bota_core::{
-    ItemPotency, Lv, ModFlags, ModifierKind as Mk, StatDelta, facing_towards, per_tick,
+    ItemPotency, Laying, Lv, ModFlags, ModifierKind as Mk, StatDelta, facing_towards, per_tick,
     point_ahead, rules, segment_distance_squared,
 };
 use bota_proto::{
@@ -383,12 +384,6 @@ impl World {
 
     fn apply_leap_buff(&mut self, caster: Entity, lvl: usize) {
         let already_buffed = self.has_leap_buff(caster);
-        let move_speed_pct = self
-            .lv_int(caster, &MIRANA_LEAP_V.leap_speedbonus, lvl)
-            .clamp(0, i32::from(i16::MAX)) as i16;
-        let attack_speed = self
-            .lv_int(caster, &MIRANA_LEAP_V.leap_speedbonus_as, lvl)
-            .clamp(0, i32::from(i16::MAX)) as i16;
         let duration = self
             .lv_ticks(caster, &MIRANA_LEAP_V.leap_bonus_duration, lvl)
             .max(1);
@@ -396,11 +391,7 @@ impl World {
             caster,
             Mk::stat_mod(
                 Ef::MIRANA_LEAP_BUFF,
-                StatDelta {
-                    move_speed_pct,
-                    attack_speed,
-                    ..StatDelta::ZERO
-                },
+                self.laid_stat(Ef::MIRANA_LEAP_BUFF, caster, lvl).delta,
                 ModFlags::NONE,
             ),
             Some(caster),
@@ -553,15 +544,11 @@ impl World {
         let duration = self
             .lv_ticks(caster, &MIRANA_INVIS_V.duration, lvl)
             .clamp(1, u32::from(u16::MAX)) as u16;
-        let move_pct = self
-            .lv_int(caster, &MIRANA_INVIS_V.bonus_movement_speed, lvl)
-            .clamp(0, i32::from(i16::MAX)) as i16;
-        let evasion_pct = self
-            .lv_int(caster, &MIRANA_INVIS_V.evasion, lvl)
-            .clamp(0, 100) as i16;
-        let outgoing_dmg_pct = self
-            .lv_int(caster, &MIRANA_INVIS_V.bonus_outgoing_damage_pct, lvl)
-            .clamp(0, i32::from(i16::MAX)) as i16;
+        let [ally_bonus, own_bonus] = [MoonlightForm::Ally, MoonlightForm::Own].map(|form| {
+            let values = self.caster_values(caster);
+            let laying = Laying::new(lvl, &values).with_form(form);
+            Self::effect_stat(Ef::MOONLIGHT_SHADOW, &laying).delta
+        });
 
         let allies: Vec<Entity> = self
             .entities
@@ -580,9 +567,13 @@ impl World {
                 fade_delay,
                 fade_left: fade_delay,
                 remaining: duration,
-                move_pct,
-                evasion_pct,
-                outgoing_dmg_pct: if ally == caster { outgoing_dmg_pct } else { 0 },
+                move_pct: ally_bonus.move_speed_pct,
+                evasion_pct: ally_bonus.evasion_pct,
+                outgoing_dmg_pct: if ally == caster {
+                    own_bonus.outgoing_damage_pct
+                } else {
+                    ally_bonus.outgoing_damage_pct
+                },
             };
             if let Some(existing) = self.mirana.moonlight.iter_mut().find(|m| m.unit == ally) {
                 *existing = buff;

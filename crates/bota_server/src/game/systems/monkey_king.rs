@@ -3,8 +3,8 @@
 //! and Transfiguration.
 
 use bota_core::{
-    Dispel, ModFlags, ModifierKind, StatDelta, facing_towards, per_tick, point_ahead, point_along,
-    rules, segment_distance_squared,
+    Dispel, Laying, ModFlags, ModifierKind, StatDelta, facing_towards, per_tick, point_ahead,
+    point_along, rules, segment_distance_squared,
 };
 use bota_proto::{
     AbilityId, Angle, DamageKind, EffectId, Fixed, Inflictor, RelocationCause, Target, Team,
@@ -681,8 +681,11 @@ impl World {
         let data = &MONKEY_KING_PRIMAL_SPRING_V;
         let full_dmg = self.lv_int(caster, &data.impact_damage, idx);
         let dmg = ((i64::from(full_dmg) * i64::from(channel_bp)) / 10_000) as i32;
-        let full_slow = self.lv_int(caster, &data.impact_movement_slow, idx);
-        let slow = ((i64::from(full_slow) * i64::from(channel_bp)) / 10_000).clamp(0, 100) as i16;
+        let slow = {
+            let values = self.caster_values(caster);
+            let channeled = Laying::new(idx, &values).with_stacks(channel_bp);
+            Self::effect_stat(EffectId::PRIMAL_SPRING_SLOW, &channeled).delta
+        };
         let slow_ticks = self
             .lv_ticks(caster, &data.impact_slow_duration, idx)
             .max(1);
@@ -699,17 +702,10 @@ impl World {
                     amp,
                 );
             }
-            if slow > 0 {
+            if slow.move_speed_pct < 0 {
                 self.apply_ability_stat_mod(
                     enemy,
-                    ModifierKind::stat_mod(
-                        EffectId::PRIMAL_SPRING_SLOW,
-                        StatDelta {
-                            move_speed_pct: -slow,
-                            ..StatDelta::ZERO
-                        },
-                        ModFlags::NONE,
-                    ),
+                    ModifierKind::stat_mod(EffectId::PRIMAL_SPRING_SLOW, slow, ModFlags::NONE),
                     Some(caster),
                     AbilityId::PRIMAL_SPRING,
                     Some(slow_ticks),
@@ -806,7 +802,6 @@ impl World {
         self.remove_modifiers_where(on, RemovalReason::Consumed, |h| {
             h.source == Some(by) && h.kind.effect_id() == EffectId::JINGU_MASTERY_COUNTER
         });
-        let bonus_dmg = self.lv_int(by, &data.bonus_damage, idx) as i16;
         let charges = self.lv_int(by, &data.charges, idx).max(1);
         let max_dur = self.lv_ticks(by, &data.max_duration, idx).max(1);
         self.put_stat_modifier(
@@ -814,10 +809,7 @@ impl World {
             Modifier::new(
                 ModifierKind::stat_mod(
                     EffectId::JINGU_MASTERY_BUFF,
-                    StatDelta {
-                        damage: bonus_dmg,
-                        ..StatDelta::ZERO
-                    },
+                    self.laid_stat(EffectId::JINGU_MASTERY_BUFF, by, idx).delta,
                     ModFlags::UNDISPELLABLE
                         .when(self.lv_int(by, &data.buff_is_undispellable, idx) > 0),
                 ),
@@ -871,7 +863,6 @@ impl World {
             return true;
         }
         let data = &MONKEY_KING_MISCHIEF_V;
-        let ms_pct = self.lv_int(caster, &data.movespeed, 0).clamp(0, 100) as i16;
         let invul_ticks = self.lv_ticks(caster, &data.invul_duration, 0).max(1);
         self.disjoint(caster);
         self.apply_ability_mod(
@@ -885,10 +876,8 @@ impl World {
             caster,
             ModifierKind::stat_mod(
                 EffectId::MISCHIEF_TRANSFORM,
-                StatDelta {
-                    move_speed_pct: ms_pct,
-                    ..StatDelta::ZERO
-                },
+                self.laid_stat(EffectId::MISCHIEF_TRANSFORM, caster, 0)
+                    .delta,
                 ModFlags::NONE,
             ),
             Some(caster),
@@ -1032,15 +1021,12 @@ impl World {
     }
 
     fn sync_wukong_armor_buff(&mut self, caster: Entity, idx: usize, ticks: u32) {
-        let armor = self.lv_int(caster, &MONKEY_KING_WUKONGS_COMMAND_V.bonus_armor, idx);
         self.apply_ability_stat_mod(
             caster,
             ModifierKind::stat_mod(
                 EffectId::WUKONGS_COMMAND_BUFF,
-                StatDelta {
-                    armor_tenths: (armor * 10) as i16,
-                    ..StatDelta::ZERO
-                },
+                self.laid_stat(EffectId::WUKONGS_COMMAND_BUFF, caster, idx)
+                    .delta,
                 ModFlags::NONE,
             ),
             Some(caster),
