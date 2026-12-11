@@ -181,8 +181,8 @@ paths = [
     "crates/bota_server/src/game/systems/mod.rs",
     "crates/bota_server/src/game/systems/spawn.rs",
     "crates/bota_server/src/game/systems/actions.rs",
-    "crates/bota_server/src/game/systems/modifiers.rs",
-    "crates/bota_server/src/game/systems/stats.rs",
+    "crates/bota_server/src/game/systems/modifiers/**",
+    "crates/bota_server/src/game/systems/stats/**",
     "crates/bota_server/src/game/components/mod.rs",
     "crates/bota_server/src/game/components/action.rs",
     "crates/bota_server/src/game/components/def.rs",
@@ -233,7 +233,12 @@ paths = [
 groups = ["server_net", "server_launch", "server_transport", "server_matches", "server_practice", "radovid"]
 
 [[route]]
-paths = ["crates/bota_server/src/game/systems/cast.rs"]
+paths = [
+    "crates/bota_server/src/game/systems/cast.rs",
+    "crates/bota_server/src/game/systems/cast_admission.rs",
+    "crates/bota_server/src/game/systems/cast_resolve.rs",
+    "crates/bota_server/src/game/systems/cast_settle.rs",
+]
 groups = ["game_abilities", "game_heroes", "game_items", "game_neutrals"]
 
 [[route]]
