@@ -988,7 +988,7 @@ fn contested_shrine_regresses_at_2x_and_shares_countdown() {
     let shrine_pos = s.unit_view(shrine).pos;
     s.hero(axe).at(shrine_pos + pt(500, 0));
     s.wait_until(4.s(), "Shrine ready at 7:00", |s| {
-        s.unit_view(shrine).has_effect(EffectId::SHRINE_READY)
+        s.unit_view(shrine).has_effect(EffectId::XP_FOUNTAIN_AURA)
     });
     s.hero(axe).at(shrine_pos + pt(50, 0));
     s.advance(2.s());

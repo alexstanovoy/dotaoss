@@ -2,7 +2,6 @@
 //! Reality, Desolate (innate), and Haunt.
 
 use bota_core::heroes::spectre::data::SPECTRE_SPECTRAL_DAGGER;
-use bota_core::heroes::spectre::stats::FreePathingForm;
 use bota_core::{
     ItemPotency, Laying, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, facing_towards,
     move_towards, point_ahead, rules,
@@ -371,20 +370,21 @@ impl World {
         }) else {
             return;
         };
-        let delta = {
+        let (effect, delta) = if haunt.is_none() {
             let values = self.caster_values(owner);
-            let laying = Laying::new(lvl, &values).with_form(if haunt.is_none() {
-                FreePathingForm::ShadowStepIllusion
-            } else {
-                FreePathingForm::Trail
-            });
-            Self::effect_stat(Ef::SPECTRAL_DAGGER_FREE_PATHING, &laying).delta
+            let laying = Laying::new(lvl, &values);
+            (
+                Ef::SHADOW_STEP_ILLUSION,
+                Self::effect_stat(Ef::SHADOW_STEP_ILLUSION, &laying).delta,
+            )
+        } else {
+            (Ef::HAUNT, StatDelta::ZERO)
         };
         self.apply_spectral_path_effect(
             illusion,
             owner,
             ability,
-            Ef::SPECTRAL_DAGGER_FREE_PATHING,
+            effect,
             delta,
             ModFlags::FREE_PATHING,
             duration,
@@ -483,7 +483,7 @@ impl World {
         self.apply_ability_stat_mod(
             caster,
             Mk::state(
-                Ef::SPECTRAL_DAGGER_FREE_PATHING,
+                Ef::REALITY,
                 ModFlags::INVULNERABLE
                     .and(ModFlags::STUNNED)
                     .and(ModFlags::PHASED),
@@ -848,8 +848,8 @@ impl World {
             unit,
             caster,
             Ab::SPECTRAL_DAGGER,
-            Ef::SPECTRAL_DAGGER_FREE_PATHING,
-            self.trail_stat(Ef::SPECTRAL_DAGGER_FREE_PATHING, caster, speed),
+            Ef::SPECTRAL_DAGGER_PATH_PHASED,
+            StatDelta::ZERO,
             ModFlags::FREE_PATHING,
             grace,
         );

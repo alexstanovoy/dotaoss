@@ -4,17 +4,7 @@ use super::data::{
     SPECTRE_HAUNT_V as HAUNT, SPECTRE_SHADOW_STEP_V as SHADOW_STEP,
     SPECTRE_SPECTRAL_DAGGER_V as SPECTRAL_DAGGER,
 };
-use crate::effect_stat::effect_forms;
 use crate::{EffectStat, Laying, StatDelta};
-
-effect_forms! {
-    /// The free pathing a Spectral Dagger's trail gives, or the one a Shadow Step illusion has,
-    /// which runs faster besides.
-    FreePathingForm {
-        Trail,
-        ShadowStepIllusion,
-    }
-}
 
 /// The slow of the fear Haunt's Scepter lays.
 pub fn haunt_fear(laying: &Laying<'_>) -> EffectStat {
@@ -47,16 +37,10 @@ pub fn spectral_dagger_path(laying: &Laying<'_>) -> EffectStat {
     })
 }
 
-/// The speed that comes with a unit's free pathing: none on a trail, a Shadow Step illusion's
-/// own on an illusion.
-pub fn spectral_dagger_free_pathing(laying: &Laying<'_>) -> EffectStat {
+/// The speed a Shadow Step illusion runs with besides the free pathing it has.
+pub fn shadow_step_illusion(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
-        move_speed_pct: match laying.form::<FreePathingForm>() {
-            FreePathingForm::Trail => 0,
-            FreePathingForm::ShadowStepIllusion => {
-                laying.int(&SHADOW_STEP.bonus_move_speed_illusion_pct) as i16
-            }
-        },
+        move_speed_pct: laying.int(&SHADOW_STEP.bonus_move_speed_illusion_pct) as i16,
         ..StatDelta::ZERO
     })
 }

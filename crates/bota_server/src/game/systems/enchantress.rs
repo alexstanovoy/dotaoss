@@ -464,6 +464,7 @@ impl World {
             ability: Ab::ENCHANT,
             fixed_hits: None,
             explosion_radius: None,
+            invisible_again_at: None,
         });
     }
 

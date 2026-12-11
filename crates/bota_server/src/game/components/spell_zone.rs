@@ -144,6 +144,10 @@ pub struct TimedSummon {
     pub fixed_hits: Option<u16>,
     #[state_hash(ext = 0xEF)]
     pub explosion_radius: Option<bota_proto::Fixed>,
+    /// The tick a Lycan wolf whose invisibility broke goes invisible again: the fade of Dota's
+    /// `modifier_lycan_summon_wolves_invisibility`, which has no modifier of its own.
+    #[state_hash(ext = 0xEE)]
+    pub invisible_again_at: Option<u32>,
 }
 
 /// Match-wide pool of tracked [`TimedSummon`]s. Emits zero bytes to `StateHash` when empty.

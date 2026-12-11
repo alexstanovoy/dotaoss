@@ -1382,8 +1382,9 @@ modifier_markers! {
     LampOff => (EffectId::LAMP_OFF, 40);
     /// An Outpost the other side may not capture yet (`modifier_watch_tower_invulnerable`).
     CaptureGuard => (EffectId::CAPTURE_GUARD, 41);
-    /// A Shrine of Wisdom holding experience for whoever gathers it.
-    ShrineReady => (EffectId::SHRINE_READY, 42);
+    /// A Shrine of Wisdom holding experience for whoever gathers it: Dota keeps one stack of
+    /// `modifier_xp_fountain_aura` on the Shrine's thinker for as long.
+    ShrineReady => (EffectId::XP_FOUNTAIN_AURA, 42);
     /// A Haste Rune (`modifier_rune_haste`).
     RuneHaste => (EffectId::RUNE_HASTE, 43);
     /// An Amplify Damage Rune (`modifier_rune_doubledamage`).
@@ -1396,8 +1397,9 @@ modifier_markers! {
     HookFollowthrough => (EffectId::HOOK_FOLLOWTHROUGH, 56);
     /// A Twin Gate a warp is channelled through (`modifier_twin_gate_fx`).
     TwinGateActive => (EffectId::TWIN_GATE_ACTIVE, 57);
-    /// A timed form of the simulator's spell-immunity predicate.
-    SpellImmunity => (EffectId(122), 66);
+    /// The spell immunity a cheat grants, which is the one of Black King Bar
+    /// (`modifier_black_king_bar_immune`).
+    SpellImmunity => (crate::ITEM_DEBUFF_IMMUNITY_EFFECT, 66);
     /// The Invisibility Rune's separate protection from True Sight.
     RuneDisguise => (EffectId::RUNE_DISGUISE, 67);
     /// Sven's Wrath of God innate (`modifier_sven_wrath_of_god`).
@@ -1499,7 +1501,7 @@ impl ModifierKind {
             ModifierKind::Mending { effect, .. } | ModifierKind::Clarity { effect, .. } => effect,
             ModifierKind::Fountain { .. } => EffectId::FOUNTAIN,
             ModifierKind::Haste { .. } => EffectId::HASTENED,
-            ModifierKind::Burning { .. } => EffectId::BURNING,
+            ModifierKind::Burning { .. } => EffectId::ICE_SHAMAN_INCENDIARY_BOMB,
             ModifierKind::FountainDamage { .. } => EffectId::FOUNTAIN_DAMAGE,
             ModifierKind::ArmorBroken { .. } => EffectId::ARMOR_BROKEN,
             ModifierKind::Guarded { .. } => EffectId::GUARDED,

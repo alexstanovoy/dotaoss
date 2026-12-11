@@ -703,7 +703,6 @@ mod tests {
         assert_eq!(WIRE_VERSION, 10);
         assert_eq!(EffectId::MANA_DRAUGHT, EffectId(1071));
         assert_eq!(EffectId::HARPY_TAKE_OFF, EffectId(1072));
-        assert_eq!(EffectId::MUTED, EffectId(1073));
     }
 
     #[test]
@@ -717,5 +716,16 @@ mod tests {
         assert_eq!(EffectId::PHASED, EffectId(1080));
         assert_eq!(EffectId::PHASE_BOOTS_ACTIVE, EffectId(9));
         assert_eq!(EffectId::REQUIEM_SLOW, EffectId(18));
+    }
+
+    #[test]
+    fn effects_that_took_over_an_effect_with_no_dota_modifier_are_appended_after_it() {
+        assert_eq!(EffectId::ICE_SHAMAN_INCENDIARY_BOMB, EffectId(1081));
+        assert_eq!(EffectId::MUTED, EffectId(1082));
+        assert_eq!(EffectId::XP_FOUNTAIN_AURA, EffectId(1083));
+        assert_eq!(EffectId::SPECTRAL_DAGGER_PATH_PHASED, EffectId(1084));
+        assert_eq!(EffectId::SHADOW_STEP_ILLUSION, EffectId(1085));
+        assert_eq!(EffectId::HAUNT, EffectId(1086));
+        assert_eq!(EffectId::REALITY, EffectId(1087));
     }
 }

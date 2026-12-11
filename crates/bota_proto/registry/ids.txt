@@ -334,7 +334,7 @@ effect 2 live modifier_clarity_potion
 effect 3 live modifier_fountain_aura_buff
 effect 4 live modifier_stunned
 effect 5 retired bota_slowed
-effect 6 live bota_burning
+effect 6 retired bota_burning
 effect 7 live modifier_courier_burst
 effect 8 live modifier_courier_shield
 effect 9 live modifier_item_phase_boots_active
@@ -398,7 +398,7 @@ effect 66 live modifier_fountain_fury_swipes_damage_increase
 effect 67 live modifier_lamp_on
 effect 68 live modifier_lamp_off
 effect 69 live modifier_watch_tower_invulnerable
-effect 70 live bota_shrine_ready
+effect 70 retired bota_shrine_ready
 effect 71 live modifier_rune_haste
 effect 72 live modifier_rune_doubledamage
 effect 73 live modifier_rune_arcane
@@ -539,7 +539,7 @@ effect 118 live modifier_item_shivas_guard_blast
 effect 119 live modifier_item_boots_of_bearing_aura
 effect 120 live modifier_item_boots_of_bearing_active
 effect 121 retired modifier_item_boots_of_bearing_active_bonus
-effect 122 live bota_spell_immunity
+effect 122 retired bota_spell_immunity
 
 effect 123 live modifier_item_crellas_crozier_debuff
 effect 124 live modifier_item_crellas_crozier_active
@@ -1886,7 +1886,7 @@ effect 733 live modifier_spectre_spectral_dagger_in_path
 effect 734 live modifier_spectre_dispersion_boost
 effect 735 live modifier_spectre_haunt_fear
 effect 736 live modifier_spectre_spectral_dagger_haste
-effect 737 live bota_spectral_dagger_free_pathing
+effect 737 retired bota_spectral_dagger_free_pathing
 hero 88 live npc_dota_hero_templar_assassin
 ability 604 live templar_assassin_refraction
 ability 605 live templar_assassin_meld
@@ -2152,7 +2152,7 @@ ability 721 live lycan_summon_wolves_critical_strike
 ability 722 live lycan_summon_wolves_invisibility
 effect 864 live modifier_lycan_summon_wolves_hightail
 effect 865 live modifier_lycan_summon_wolves_critical_strike
-effect 866 live bota_lycan_wolf_fade
+effect 866 retired bota_lycan_wolf_fade
 effect 867 live modifier_lycan_shapeshift_transform
 ability 723 live naga_siren_reel_in_ad
 hero 106 live npc_dota_hero_beastmaster
@@ -2590,7 +2590,7 @@ effect 1069 live modifier_disruptor_electromagnetic_repulsion_touch_lockout
 effect 1070 live modifier_lone_druid_summon_druid_death_deferral
 effect 1071 live modifier_item_mana_draught_regeneration
 effect 1072 live modifier_harpy_scout_take_off
-effect 1073 live bota_muted
+effect 1073 retired bota_muted
 effect 1074 live modifier_item_stormcrafter_slow
 effect 1075 live modifier_item_rattlecage_slow
 effect 1076 live modifier_ogre_magi_frost_armor_slow
@@ -2598,6 +2598,13 @@ effect 1077 live modifier_meepo_geostrike_debuff
 effect 1078 live modifier_creep_slow
 effect 1079 live modifier_creep_haste
 effect 1080 live modifier_phased
+effect 1081 live modifier_ice_shaman_incendiary_bomb
+effect 1082 live modifier_muted
+effect 1083 live modifier_xp_fountain_aura
+effect 1084 live modifier_spectre_spectral_dagger_path_phased
+effect 1085 live modifier_spectre_shadow_step_illusion
+effect 1086 live modifier_spectre_haunt
+effect 1087 live modifier_spectre_reality
 
 unit 0 live npc_dota_hero_pudge
 unit 1 live npc_dota_hero_nevermore

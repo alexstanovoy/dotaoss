@@ -769,7 +769,11 @@ const NAMED: &[(IdSpace, u16, &str)] = &[
         "modifier_fountain_aura_buff",
     ),
     (IdSpace::Effect, EffectId::STUNNED.0, "modifier_stunned"),
-    (IdSpace::Effect, EffectId::BURNING.0, "bota_burning"),
+    (
+        IdSpace::Effect,
+        EffectId::ICE_SHAMAN_INCENDIARY_BOMB.0,
+        "modifier_ice_shaman_incendiary_bomb",
+    ),
     (
         IdSpace::Effect,
         EffectId::HASTENED.0,
@@ -883,8 +887,8 @@ const NAMED: &[(IdSpace, u16, &str)] = &[
     ),
     (
         IdSpace::Effect,
-        EffectId::SHRINE_READY.0,
-        "bota_shrine_ready",
+        EffectId::XP_FOUNTAIN_AURA.0,
+        "modifier_xp_fountain_aura",
     ),
     (
         IdSpace::Effect,
@@ -903,6 +907,20 @@ fn every_named_id_constant_sits_on_its_registry_line() {
             .unwrap_or_else(|| panic!("{space:?} {id} is not in registry/ids.txt"));
         assert_eq!(entry.name, key, "{space:?} {id} names another thing");
         assert!(!entry.retired, "{space:?} {id} ({key}) is retired");
+    }
+}
+
+/// An effect mirrors a modifier of Dota's under Dota's name: the `bota_` keys the registry once
+/// gave effects Dota has no modifier for are all retired, and no new one is taken.
+#[test]
+fn no_live_effect_has_a_key_of_our_own() {
+    for entry in registered(IdSpace::Effect).filter(|entry| !entry.retired) {
+        assert!(
+            !entry.name.starts_with("bota_"),
+            "effect {} ({}) is not a Dota modifier: give it the modifier that causes it",
+            entry.id,
+            entry.name
+        );
     }
 }
 

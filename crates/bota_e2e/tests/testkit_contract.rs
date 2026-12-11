@@ -801,6 +801,11 @@ fn actor_cheat_order_and_staging_wrappers_execute_cleanly_over_wire() {
     s.wait_for_status_end(axe, StatusFlags::STUNNED, 1.s());
     s.hero(sven).spell_immune(0.4.s());
     assert!(s.view(sven).is_debuff_immune());
+    // The cheat grants the immunity as Dota's own modifier, the one the live oracle applies.
+    assert!(
+        s.view(sven)
+            .has_effect(bota_core::ITEM_DEBUFF_IMMUNITY_EFFECT)
+    );
     s.hero(sven).apply_modifier(
         Target::None,
         ModifierSpec {
@@ -1013,6 +1018,7 @@ fn v2_staging_cheats_controls_waits_and_expectations() {
 
     s.hero(axe).mute(1.s());
     s.expect_status(axe, StatusFlags::MUTED);
+    s.expect_effect(axe, EffectId::MUTED);
     s.hero(axe).hex(1.s());
     s.expect_status(axe, StatusFlags::HEXED);
     s.hero(axe).ethereal(1.s());

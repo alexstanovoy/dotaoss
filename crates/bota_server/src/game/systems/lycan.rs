@@ -290,18 +290,29 @@ impl World {
             held.kind.effect_id() == EffectId::LYCAN_WOLF_INVIS
         });
         let fade = LYCAN_WOLF_INVISIBILITY_V.fade_delay.first().secs().ticks();
-        self.apply_ability_stat_mod(
-            wolf,
-            lycan_buff(EffectId::LYCAN_WOLF_FADE, ModFlags::NONE),
-            Some(wolf),
-            AbilityId::LYCAN_WOLF_INVISIBILITY,
-            Some(fade),
-        );
+        let at = self.tick + fade;
+        if let Some(summon) = self.timed_summons.0.iter_mut().find(|s| s.entity == wolf) {
+            summon.invisible_again_at = Some(at);
+        }
+    }
+
+    /// Wolves whose fade has run out go invisible again.
+    fn restore_faded_lycan_wolves(&mut self) {
+        let now = self.tick;
+        let mut faded = Vec::new();
+        for summon in self.timed_summons.0.iter_mut() {
+            if summon.invisible_again_at.is_some_and(|at| at <= now) {
+                summon.invisible_again_at = None;
+                faded.push(summon.entity);
+            }
+        }
+        for wolf in faded {
+            self.restore_lycan_wolf_invisibility(wolf);
+        }
     }
 
     pub(super) fn lycan_modifier_expired(&mut self, unit: Entity, held: &Modifier) {
         match held.kind.effect_id() {
-            EffectId::LYCAN_WOLF_FADE => self.restore_lycan_wolf_invisibility(unit),
             EffectId::SHAPESHIFT_TRANSFORM if self.alive(unit) => {
                 self.finish_shapeshift(
                     unit,
@@ -591,6 +602,7 @@ impl World {
     /// Per-tick pass for Lycan: pulses Feral Impulse aura (owner + all owned units, respects Break)
     /// and Shapeshift speed/crit aura to owned units (zero full-entity scans when inactive).
     pub(crate) fn tick_lycan(&mut self) {
+        self.restore_faded_lycan_wolves();
         self.sync_wolf_hightail();
         let mut feral_carriers: Vec<(Entity, usize)> = Vec::new();
         let mut shapeshifted: Vec<(Entity, usize)> = Vec::new();

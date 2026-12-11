@@ -83,7 +83,6 @@ const EFFECTS: &[EffectDef] = &[
     effect!(buff, WOLF_BITE),
     effect!(buff, LYCAN_WOLF_HIGHTAIL).with_stat(stats::wolf_hightail),
     effect!(dispellable_debuff, LYCAN_WOLF_CRIPPLE).with_stat(stats::wolf_cripple),
-    effect!(hidden, LYCAN_WOLF_FADE),
     effect!(hidden, SHAPESHIFT_TRANSFORM),
 ];
 

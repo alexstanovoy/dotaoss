@@ -1219,6 +1219,7 @@ impl World {
             ability,
             fixed_hits: fixed_hits.filter(|&h| h > 0),
             explosion_radius,
+            invisible_again_at: None,
         });
         self.ensure_stats(entity);
         self.fill_pools(entity);

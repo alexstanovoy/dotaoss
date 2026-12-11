@@ -29,8 +29,10 @@ const EFFECTS: &[EffectDef] = &[
     effect!(dispellable_debuff, SPECTRAL_DAGGER_TRACK),
     effect!(dispellable_debuff, SPECTRAL_DAGGER_PATH).with_stat(stats::spectral_dagger_path),
     effect!(buff, SPECTRAL_DAGGER_HASTE).with_stat(stats::spectral_dagger_haste),
-    effect!(crate::effect::hidden, SPECTRAL_DAGGER_FREE_PATHING)
-        .with_stat(stats::spectral_dagger_free_pathing),
+    effect!(crate::effect::hidden, SPECTRAL_DAGGER_PATH_PHASED),
+    effect!(crate::effect::hidden, SHADOW_STEP_ILLUSION).with_stat(stats::shadow_step_illusion),
+    effect!(crate::effect::hidden, HAUNT),
+    effect!(crate::effect::hidden, REALITY),
     effect!(buff, DISPERSION_BOOST),
     effect!(dispellable_debuff, HAUNT_FEAR).with_stat(stats::haunt_fear),
 ];

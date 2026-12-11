@@ -247,7 +247,11 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         retired: true,
         ..dispellable_debuff(5, "bota_slowed")
     },
-    debuff(6, "bota_burning"),
+    // Retired: the burn of the Ice Shaman's bomb is Dota's `modifier_ice_shaman_incendiary_bomb`.
+    EffectDef {
+        retired: true,
+        ..debuff(6, "bota_burning")
+    },
     fleeting(7, "modifier_courier_burst"),
     buff(8, "modifier_courier_shield"),
     buff(9, "modifier_item_phase_boots_active").with_stat(crate::item_stats::phase_boots_active),
@@ -320,8 +324,9 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         ..buff(68, "modifier_lamp_off")
     },
     buff(69, "modifier_watch_tower_invulnerable"),
+    // Retired: a Shrine holding its experience wears Dota's `modifier_xp_fountain_aura`.
     EffectDef {
-        sighted_only: true,
+        retired: true,
         ..buff(70, "bota_shrine_ready")
     },
     fleeting(71, "modifier_rune_haste"),
@@ -401,7 +406,11 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         retired: true,
         ..buff(121, "modifier_item_boots_of_bearing_active_bonus")
     },
-    hidden(122, "bota_spell_immunity"),
+    // Retired: the spell immunity a cheat grants is Dota's `modifier_black_king_bar_immune`.
+    EffectDef {
+        retired: true,
+        ..hidden(122, "bota_spell_immunity")
+    },
     debuff(123, "modifier_item_crellas_crozier_debuff"),
     buff(124, "modifier_item_crellas_crozier_active"),
     dispellable_debuff(125, "modifier_item_crellas_crozier_movespeed_debuff"),
@@ -558,7 +567,11 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
     buff(1068, "modifier_necronomicon_archer_aura").with_stack_policy(StackPolicy::Replace),
     fleeting(1071, "modifier_item_mana_draught_regeneration"),
     buff(1072, "modifier_harpy_scout_take_off").with_stat(crate::neutral_stats::harpy_take_off),
-    dispellable_debuff(1073, "bota_muted"),
+    // Retired: Dota's own generic `modifier_muted` takes its place.
+    EffectDef {
+        retired: true,
+        ..dispellable_debuff(1073, "bota_muted")
+    },
     dispellable_debuff(1074, "modifier_item_stormcrafter_slow")
         .with_stat(crate::item_stats::stormcrafter_slow),
     dispellable_debuff(1075, "modifier_item_rattlecage_slow")
@@ -568,6 +581,26 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
     dispellable_debuff(1078, "modifier_creep_slow").with_stat(crate::creep_stats::creep_slow),
     buff(1079, "modifier_creep_haste").with_stat(crate::creep_stats::creep_haste),
     buff(1080, "modifier_phased"),
+    debuff(1081, "modifier_ice_shaman_incendiary_bomb"),
+    dispellable_debuff(1082, "modifier_muted"),
+    // The Shrine itself wears it while it holds experience (Dota keeps the modifier on the
+    // Shrine's thinker for good, with one stack while the Shrine holds experience).
+    EffectDef {
+        sighted_only: true,
+        ..buff(1083, "modifier_xp_fountain_aura")
+    },
+    // Retired: Spectre's free pathing is worn as `modifier_spectre_spectral_dagger_path_phased`,
+    // `modifier_spectre_shadow_step_illusion`, `modifier_spectre_haunt` and
+    // `modifier_spectre_reality`, as Dota names it.
+    EffectDef {
+        retired: true,
+        ..hidden(737, "bota_spectral_dagger_free_pathing")
+    },
+    // Retired: the wolf's invisibility breaking is the wolf's own state, not an effect of Dota's.
+    EffectDef {
+        retired: true,
+        ..hidden(866, "bota_lycan_wolf_fade")
+    },
 ];
 
 const fn hero_effect_count() -> usize {
