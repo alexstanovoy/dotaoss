@@ -292,12 +292,12 @@ const EFFECTS: &[EffectDef] = &[
     effect!(buff, LONE_DRUID_ENTANGLE_BUFF),
     EffectDef {
         dynamic_allegiance: true,
-        ..effect!(dispellable_debuff, LONE_DRUID_SAVAGE_ROAR_FEAR)
+        ..effect!(dispellable_debuff, LONE_DRUID_SAVAGE_ROAR_FEAR).with_stat(stats::savage_roar)
     },
-    effect!(buff, LONE_DRUID_SPIRIT_LINK_SPEED),
+    effect!(buff, LONE_DRUID_SPIRIT_LINK_SPEED).with_stat(stats::spirit_link_speed),
     EffectDef {
         inherited_by_illusions: true,
-        ..effect!(buff, LONE_DRUID_TRUE_FORM)
+        ..effect!(buff, LONE_DRUID_TRUE_FORM).with_stat(stats::true_form)
     },
     effect!(buff, SPIRIT_BEAR_RETURN),
     effect!(buff, LONE_DRUID_STORED_SPIRIT),

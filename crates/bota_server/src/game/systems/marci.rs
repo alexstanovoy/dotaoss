@@ -6,8 +6,8 @@
 //! - R — Unleash (`marci_unleash`)
 
 use bota_core::{
-    ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, isqrt64, move_towards, point_ahead,
-    point_along, rules as r,
+    ModFlags, ModifierKind as Mk, clamp_to_map, isqrt64, move_towards, point_ahead, point_along,
+    rules as r,
 };
 use bota_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, RelocationCause,
@@ -340,18 +340,13 @@ impl World {
         };
         let d = &MARCI_BODYGUARD_V;
         let dur = self.lv_ticks(marci, &d.bodyguard_duration, lvl);
-        let bonus_dmg = self.lv_int(marci, &d.bonus_damage, lvl);
-        let share_pct = self.lv_int(marci, &d.max_partner_penalty, lvl);
         if self.lv_int(marci, &d.strong_dispel, lvl) > 0 {
             self.dispel(uc.target, Dispel::Debuffs, DispelPower::Strong);
             self.dispel(marci, Dispel::Debuffs, DispelPower::Strong);
         }
         let guarded = Mk::stat_mod(
             Ef::MARCI_BODYGUARDED,
-            StatDelta {
-                damage_pct: (bonus_dmg * share_pct / 100) as i16,
-                ..StatDelta::ZERO
-            },
+            self.laid_stat(Ef::MARCI_BODYGUARDED, marci, lvl).delta,
             ModFlags::NONE,
         );
         self.start_bodyguard_barrier(marci, uc.target, lvl, dur);
@@ -439,17 +434,13 @@ impl World {
         }
         let d = &MARCI_UNLEASH_V;
         let dur = self.lv_ticks(marci, &d.duration, lvl);
-        let bonus_ms = self.lv_int(marci, &d.bonus_movespeed, lvl);
         let charges = self.lv_int(marci, &d.charges_per_flurry, lvl).max(1) as u8;
         if self.lv_int(marci, &d.dispel, lvl) > 0 {
             self.dispel(marci, Dispel::Debuffs, DispelPower::Basic);
         }
         let unleash_mod = Mk::stat_mod(
             Ef::MARCI_UNLEASH,
-            StatDelta {
-                move_speed_pct: bonus_ms as i16,
-                ..StatDelta::ZERO
-            },
+            self.laid_stat(Ef::MARCI_UNLEASH, marci, lvl).delta,
             ModFlags::NONE,
         );
         self.remove_modifiers_where(marci, RemovalReason::Replaced, |h| {
@@ -480,13 +471,9 @@ impl World {
     }
 
     fn apply_unleash_flurry(&mut self, unit: Entity, level: usize, duration: u32) {
-        let speed = self.lv_int(unit, &MARCI_UNLEASH_V.flurry_bonus_attack_speed, level);
         let flurry = Mk::stat_mod(
             Ef::MARCI_UNLEASH_FLURRY,
-            StatDelta {
-                attack_speed: speed as i16,
-                ..StatDelta::ZERO
-            },
+            self.laid_stat(Ef::MARCI_UNLEASH_FLURRY, unit, level).delta,
             ModFlags::NONE,
         );
         self.apply_ability_stat_mod(unit, flurry, Some(unit), Ab::MARCI_UNLEASH, Some(duration));
@@ -497,17 +484,12 @@ impl World {
         let radius = self.lv_int(marci, &d.pulse_radius, lvl);
         let dmg = self.lv_int(marci, &d.pulse_damage, lvl);
         let debuff_dur = self.lv_ticks(marci, &d.pulse_debuff_duration, lvl);
-        let ms_slow = self.lv_int(marci, &d.pulse_move_slow_pct, lvl).abs();
-        let as_slow = self.lv_int(marci, &d.pulse_attack_slow_pct, lvl).abs();
         let silence_dur = self.lv_ticks(marci, &d.pulse_silence_duration, lvl);
         let amp = self.outgoing_spell_amp_bp(Some(marci), Dk::Magical);
         let slow_mod = Mk::stat_mod(
             Ef::MARCI_UNLEASH_PULSE_DEBUFF,
-            StatDelta {
-                move_speed_pct: -(ms_slow as i16),
-                attack_speed: -(as_slow as i16),
-                ..StatDelta::ZERO
-            },
+            self.laid_stat(Ef::MARCI_UNLEASH_PULSE_DEBUFF, marci, lvl)
+                .delta,
             ModFlags::NONE,
         );
         let silence_mod = (silence_dur > 0).then_some(Mk::state(
@@ -588,15 +570,10 @@ impl World {
                 self.widened_units_of(push.source, radius),
                 push.source,
             );
-            let slow = self
-                .lv_int(push.source, &MARCI_GRAPPLE_V.movement_slow_pct, level)
-                .abs();
             Mk::stat_mod(
                 Ef::MARCI_DISPOSE_SLOW,
-                StatDelta {
-                    move_speed_pct: -(slow as i16),
-                    ..StatDelta::ZERO
-                },
+                self.laid_stat(Ef::MARCI_DISPOSE_SLOW, push.source, level)
+                    .delta,
                 ModFlags::NONE,
             )
         } else {
@@ -627,13 +604,9 @@ impl World {
     fn grant_rebound_speed(&mut self, caster: Entity, anchor: Entity, lvl: usize) {
         let d = &MARCI_COMPANION_RUN_V;
         let buff_dur = self.lv_ticks(caster, &d.ally_buff_duration, lvl);
-        let ms_pct = self.lv_int(caster, &d.ally_movespeed_pct, lvl);
         let ms_mod = Mk::stat_mod(
             Ef::MARCI_REBOUND_SPEED,
-            StatDelta {
-                move_speed_pct: ms_pct as i16,
-                ..StatDelta::ZERO
-            },
+            self.laid_stat(Ef::MARCI_REBOUND_SPEED, caster, lvl).delta,
             ModFlags::NONE,
         );
         if self.team.get(caster) == self.team.get(anchor) {
@@ -727,16 +700,11 @@ impl World {
         let lvl = usize::from(st.level);
         let d = &MARCI_UNLEASH_V;
         let debuff_dur = self.lv_ticks(by, &d.pulse_debuff_duration, lvl);
-        let ms_slow = self.lv_int(by, &d.pulse_move_slow_pct, lvl).abs();
-        let as_slow = self.lv_int(by, &d.pulse_attack_slow_pct, lvl).abs();
         if self.alive(on) && self.foes(by, on) {
             let slow_mod = Mk::stat_mod(
                 Ef::MARCI_UNLEASH_PULSE_DEBUFF,
-                StatDelta {
-                    move_speed_pct: -(ms_slow as i16),
-                    attack_speed: -(as_slow as i16),
-                    ..StatDelta::ZERO
-                },
+                self.laid_stat(Ef::MARCI_UNLEASH_PULSE_DEBUFF, by, lvl)
+                    .delta,
                 ModFlags::NONE,
             );
             self.apply_ability_stat_mod(

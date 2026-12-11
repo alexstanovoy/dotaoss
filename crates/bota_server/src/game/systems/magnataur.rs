@@ -164,9 +164,10 @@ impl World {
             .max(1);
         let width = self.lv_aoe(caster, &MAGNATAUR_SHOCKWAVE_V.shock_width, level);
         let damage = self.lv_int(caster, &MAGNATAUR_SHOCKWAVE_V.shock_damage, level);
-        let slow_pct = self
-            .lv_int(caster, &MAGNATAUR_SHOCKWAVE_V.movement_slow, level)
-            .clamp(0, 100) as i16;
+        let slow_pct = -self
+            .laid_stat(Ef::MAGNATAUR_SHOCKWAVE, caster, level)
+            .delta
+            .move_speed_pct;
         let slow_ticks = self
             .lv_ticks(caster, &MAGNATAUR_SHOCKWAVE_V.basic_slow_duration, level)
             .max(1);
@@ -241,7 +242,6 @@ impl World {
         if !valid_kind {
             return false;
         }
-        let base_dmg_pct = self.lv_int(caster, &MAGNATAUR_EMPOWER_V.bonus_damage_pct, level);
         let dur = self
             .lv_ticks(caster, &MAGNATAUR_EMPOWER_V.empower_duration, level)
             .max(1);
@@ -249,10 +249,7 @@ impl World {
             on,
             Mk::stat_mod(
                 Ef::MAGNATAUR_EMPOWER,
-                StatDelta {
-                    damage_pct: base_dmg_pct.clamp(0, i32::from(i16::MAX)) as i16,
-                    ..StatDelta::ZERO
-                },
+                self.laid_stat(Ef::MAGNATAUR_EMPOWER, caster, level).delta,
                 ModFlags::NONE,
             ),
             Some(caster),
@@ -381,7 +378,10 @@ impl World {
             tree_radius: self.lv_aoe(caster, &data.tree_radius, level),
             base_damage: self.lv_int(caster, &data.skewer_damage, level),
             damage_distance_pct: self.lv_int(caster, &data.damage_distance_pct, level),
-            slow_pct: self.lv_int(caster, &data.slow_pct, level).clamp(0, 100) as i16,
+            slow_pct: -self
+                .laid_stat(Ef::MAGNATAUR_SKEWER_SLOW, caster, level)
+                .delta
+                .move_speed_pct,
             slow_ticks: self.lv_ticks(caster, &data.slow_duration, level).max(1),
             tree_hit_damage: self.lv_int(caster, &data.tree_hit_damage, level),
             cliff_hit_damage: self.lv_int(caster, &data.cliff_hit_damage, level),
@@ -425,9 +425,10 @@ impl World {
             .lv_ticks(caster, &data.air_duration, level)
             .clamp(1, u32::from(u16::MAX)) as u16;
         let stun_ticks = self.lv_ticks(caster, &data.stun_duration, level).max(1);
-        let slow_pct = self
-            .lv_int(caster, &data.horn_toss_slow_pct, level)
-            .clamp(0, 100) as i16;
+        let slow_pct = -self
+            .laid_stat(Ef::MAGNATAUR_HORN_TOSS_SLOW, caster, level)
+            .delta
+            .move_speed_pct;
         let slow_ticks = self.lv_ticks(caster, &data.slow_duration, level).max(1);
         let pull_offset = rules::units(self.lv_int(caster, &data.pull_offset, level));
         let dest_offset = rules::units(self.lv_int(caster, &data.destination_offset, level));
@@ -516,7 +517,6 @@ impl World {
             .lv_ticks(caster, &data.hero_stun_duration, level)
             .max(1);
         let stat_dur = self.lv_ticks(caster, &data.stat_buff_duration, level);
-        let stats_per_stack = self.lv_int(caster, &data.stats_per_stack, level);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
         let pull_spot = bota_core::clamp_to_map(point_ahead(
             t.pos,
@@ -539,7 +539,7 @@ impl World {
                 Some(Inflictor::Ability(Ab::REVERSE_POLARITY)),
             );
         }
-        self.grant_reverse_polarity_stats(caster, heroes_hit, stats_per_stack, stat_dur);
+        self.grant_reverse_polarity_stats(caster, level, heroes_hit, stat_dur);
         true
     }
 
@@ -567,14 +567,14 @@ impl World {
     fn grant_reverse_polarity_stats(
         &mut self,
         caster: Entity,
+        level: usize,
         heroes_hit: u16,
-        stats_per_stack: i32,
         duration: u32,
     ) {
-        if heroes_hit == 0 || stats_per_stack <= 0 || duration == 0 {
+        let per_stack = self.laid_stat(Ef::MAGNATAUR_RP_STATS, caster, level).delta;
+        if heroes_hit == 0 || per_stack.str_tenths <= 0 || duration == 0 {
             return;
         }
-        let per = stats_per_stack.clamp(0, i32::from(i16::MAX)) as i16;
         self.apply_ability_stat_mod(
             caster,
             Mk::Stacks {
@@ -582,12 +582,7 @@ impl World {
                 dispel: CoreDispel::Basic,
                 stacks: heroes_hit,
                 max_stacks: 10,
-                per_stack: StatDelta {
-                    str_tenths: per.saturating_mul(10),
-                    agi_tenths: per.saturating_mul(10),
-                    int_tenths: per.saturating_mul(10),
-                    ..StatDelta::ZERO
-                },
+                per_stack,
             },
             Some(caster),
             Ab::REVERSE_POLARITY,

@@ -19,18 +19,20 @@ pub const ABILITIES: &[AbilityDef] = &[
 ];
 
 pub const EFFECTS: &[EffectDef] = &[
-    effect!(dispellable_debuff, MAGNATAUR_SHOCKWAVE),
+    effect!(dispellable_debuff, MAGNATAUR_SHOCKWAVE).with_stat(stats::shockwave_slow),
     effect!(dispellable_debuff, MAGNATAUR_SHOCKWAVE_PULL),
-    effect!(fleeting, MAGNATAUR_EMPOWER),
+    effect!(fleeting, MAGNATAUR_EMPOWER).with_stat(stats::empower),
     effect!(debuff, MAGNATAUR_SKEWER_IMPACT),
-    effect!(dispellable_debuff, MAGNATAUR_SKEWER_SLOW),
+    effect!(dispellable_debuff, MAGNATAUR_SKEWER_SLOW).with_stat(stats::skewer_slow),
     effect!(strong_debuff, MAGNATAUR_HORN_TOSS),
-    effect!(dispellable_debuff, MAGNATAUR_HORN_TOSS_SLOW),
+    effect!(dispellable_debuff, MAGNATAUR_HORN_TOSS_SLOW).with_stat(stats::horn_toss_slow),
     EffectDef {
         strong_dispellable: true,
         ..effect!(debuff, MAGNATAUR_RP_STUN)
     },
-    effect!(buff, MAGNATAUR_RP_STATS).with_stack_policy(crate::StackPolicy::Multiple),
+    effect!(buff, MAGNATAUR_RP_STATS)
+        .with_stack_policy(crate::StackPolicy::Multiple)
+        .with_stat(stats::reverse_polarity_stats),
 ];
 
 pub const HERO_DEF: HeroDef = hero_def!(

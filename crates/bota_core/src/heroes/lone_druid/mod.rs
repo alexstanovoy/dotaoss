@@ -1,6 +1,7 @@
 //! Lone Druid (`npc_dota_hero_lone_druid`) and his Spirit Bear, Dota 7.42a.
 
 pub mod data;
+pub mod stats;
 
 use bota_proto::{AbilityId, Attributes, EffectId, Fixed, HeroId, UnitKind};
 

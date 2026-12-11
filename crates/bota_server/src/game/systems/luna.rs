@@ -1,7 +1,8 @@
 //! Luna (`npc_dota_hero_luna`) abilities: Lucent Beam, Lunar Orbit, Moon Glaives,
 //! Lunar Blessing (innate), and Eclipse.
 
-use bota_core::{Damage, ItemPotency, ModFlags, ModifierKind, StatDelta, UnitTargets, rules};
+use bota_core::heroes::luna::stats::LunarBlessingForm;
+use bota_core::{Damage, ItemPotency, Laying, ModFlags, ModifierKind, UnitTargets, rules};
 use bota_proto::{AbilityId, Angle, DamageKind, EffectId, Fixed, Inflictor, Target, Team, Vec2};
 
 use crate::engine::{Entity, Specimen, StateHash};
@@ -122,21 +123,11 @@ impl World {
             return false;
         }
         let duration = self.lv_ticks(caster, &LUNA_LUNAR_ORBIT_V.rotating_glaives_duration, level);
-        let dmg_red = self.lv_int(
-            caster,
-            &LUNA_LUNAR_ORBIT_V.rotating_glaives_damage_reduction,
-            level,
-        );
-        let bonus_ms = self.lv_int(caster, &LUNA_LUNAR_ORBIT_V.bonus_movement_speed, level);
         self.apply_ability_stat_mod(
             caster,
             ModifierKind::stat_mod(
                 EffectId::LUNAR_ORBIT,
-                StatDelta {
-                    incoming_damage_pct: -(dmg_red as i16),
-                    move_speed_pct: bonus_ms as i16,
-                    ..StatDelta::ZERO
-                },
+                self.laid_stat(EffectId::LUNAR_ORBIT, caster, level).delta,
                 ModFlags::NONE,
             ),
             Some(caster),
@@ -579,8 +570,12 @@ impl World {
         let global = self.time_of_day().night;
         for (luna, side, from) in lunas {
             let reach = rules::units(self.lv_aoe(luna, &LUNA_LUNAR_BLESSING_V.radius, 0));
-            let ally_dmg = self.lv_int(luna, &LUNA_LUNAR_BLESSING_V.bonus_damage, 0);
-            let self_dmg = self.lv_int(luna, &LUNA_LUNAR_BLESSING_V.self_bonus_damage, 0);
+            let [ally_bonus, own_bonus] =
+                [LunarBlessingForm::Ally, LunarBlessingForm::Own].map(|form| {
+                    let values = self.caster_values(luna);
+                    let laying = Laying::new(0, &values).with_form(form);
+                    Self::effect_stat(EffectId::LUNAR_BLESSING, &laying).delta
+                });
             let query = AreaQuery::allies(
                 side,
                 from,
@@ -592,16 +587,9 @@ impl World {
                 if !global && self.pos(u).is_none_or(|at| !at.within(from, reach)) {
                     continue;
                 }
-                let dmg = if u == luna { self_dmg } else { ally_dmg };
+                let bonus = if u == luna { own_bonus } else { ally_bonus };
                 let fresh = Modifier::new(
-                    ModifierKind::stat_mod(
-                        EffectId::LUNAR_BLESSING,
-                        StatDelta {
-                            damage: dmg as i16,
-                            ..StatDelta::ZERO
-                        },
-                        ModFlags::NONE,
-                    ),
+                    ModifierKind::stat_mod(EffectId::LUNAR_BLESSING, bonus, ModFlags::NONE),
                     Some(luna),
                     Some(Inflictor::Ability(AbilityId::LUNAR_BLESSING)),
                     Some(rules::AURA_LINGER_TICKS),

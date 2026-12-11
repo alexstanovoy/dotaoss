@@ -21,17 +21,17 @@ pub const HERO_DEF: HeroDef = hero_def!(registry, imported, MARCI_SPECIAL_DELIVE
 
 const EFFECTS: &[EffectDef] = &[
     effect!(debuff, MARCI_DISPOSE_MOTION),
-    effect!(dispellable_debuff, MARCI_DISPOSE_SLOW),
-    effect!(fleeting, MARCI_REBOUND_SPEED),
-    effect!(fleeting, MARCI_BODYGUARDED),
+    effect!(dispellable_debuff, MARCI_DISPOSE_SLOW).with_stat(stats::dispose_slow),
+    effect!(fleeting, MARCI_REBOUND_SPEED).with_stat(stats::rebound_speed),
+    effect!(fleeting, MARCI_BODYGUARDED).with_stat(stats::bodyguarded),
     EffectDef {
         per_source: true,
         ..effect!(fleeting, MARCI_BODYGUARD_BARRIER)
     },
-    effect!(buff, MARCI_UNLEASH),
-    effect!(buff, MARCI_UNLEASH_FLURRY),
+    effect!(buff, MARCI_UNLEASH).with_stat(stats::unleash),
+    effect!(buff, MARCI_UNLEASH_FLURRY).with_stat(stats::unleash_flurry),
     effect!(buff, MARCI_UNLEASH_FLURRY_CD),
-    effect!(dispellable_debuff, MARCI_UNLEASH_PULSE_DEBUFF),
+    effect!(dispellable_debuff, MARCI_UNLEASH_PULSE_DEBUFF).with_stat(stats::unleash_pulse_debuff),
     effect!(dispellable_debuff, MARCI_UNLEASH_PULSE_SILENCE),
 ];
 

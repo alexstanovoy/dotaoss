@@ -13,14 +13,14 @@ use bota_core::heroes::lone_druid::data::{
     LONE_DRUID_ENTANGLE_V, LONE_DRUID_SAVAGE_ROAR_V, LONE_DRUID_SPIRIT_BEAR_V,
     LONE_DRUID_SPIRIT_LINK_V, LONE_DRUID_TRUE_FORM_V,
 };
+use bota_core::heroes::lone_druid::stats::{SavageRoarForm, SpiritLinkForm};
 use bota_core::heroes::lone_druid::{
-    LONE_DRUID_SAVAGE_ROAR_BEAR_BONUS_SPEED, LONE_DRUID_SAVAGE_ROAR_BEAR_DURATION,
-    LONE_DRUID_SAVAGE_ROAR_BEAR_RADIUS, LONE_DRUID_SPIRIT_BEAR_DEMOLISH_BONUS,
-    LONE_DRUID_SPIRIT_BEAR_ENTANGLED_BONUS,
+    LONE_DRUID_SAVAGE_ROAR_BEAR_DURATION, LONE_DRUID_SAVAGE_ROAR_BEAR_RADIUS,
+    LONE_DRUID_SPIRIT_BEAR_DEMOLISH_BONUS, LONE_DRUID_SPIRIT_BEAR_ENTANGLED_BONUS,
     LONE_DRUID_SPIRIT_BEAR_SUMMON_DRUID as SUMMON_DRUID_DATA,
     SPIRIT_BEAR_SUMMON_DRUID as SUMMON_DRUID, SPIRIT_BEAR_TALENTS, SPIRIT_BEAR_UNIT,
 };
-use bota_core::{Lv, ModFlags, ModifierKind, StatDelta, clamp_to_map, rules};
+use bota_core::{Laying, Lv, ModFlags, ModifierKind, StatDelta, clamp_to_map, rules};
 use bota_proto::RelocationCause;
 use bota_proto::{
     AbilityId, DamageKind, EffectId, Fixed, Inflictor, RejectReason, TalentSlot, Talents, Target,
@@ -78,23 +78,24 @@ impl World {
     }
 }
 
-/// The numbers of one Savage Roar: the druid's own, or his bear's at his rank.
+/// The numbers of one Savage Roar: the druid's own, or his bear's at his rank, and the form of
+/// the haste its victims flee with.
 struct Roar {
     radius: &'static Lv,
     duration: &'static Lv,
-    bonus_speed: &'static Lv,
+    fear: SavageRoarForm,
 }
 
 const DRUID_ROAR: Roar = Roar {
     radius: &LONE_DRUID_SAVAGE_ROAR_V.radius,
     duration: &LONE_DRUID_SAVAGE_ROAR_V.duration,
-    bonus_speed: &LONE_DRUID_SAVAGE_ROAR_V.bonus_speed,
+    fear: SavageRoarForm::DruidFear,
 };
 
 const BEAR_ROAR: Roar = Roar {
     radius: &LONE_DRUID_SAVAGE_ROAR_BEAR_RADIUS,
     duration: &LONE_DRUID_SAVAGE_ROAR_BEAR_DURATION,
-    bonus_speed: &LONE_DRUID_SAVAGE_ROAR_BEAR_BONUS_SPEED,
+    fear: SavageRoarForm::BearFear,
 };
 
 /// How long after an enemy hero hurt the bear its Return stays refused.
@@ -875,15 +876,9 @@ impl World {
             );
         }
         let radius = self.lv_int(druid, &v.shard_radius, level);
-        let ms_pct = self.lv_int(druid, &v.shard_movement_speed_pct, level) as i16;
-        let as_bonus = self.lv_int(druid, &v.shard_attack_speed, level) as i16;
         let buff = ModifierKind::stat_mod(
             EffectId::LONE_DRUID_SAVAGE_ROAR_FEAR,
-            StatDelta {
-                move_speed_pct: ms_pct,
-                attack_speed: as_bonus,
-                ..StatDelta::ZERO
-            },
+            self.savage_roar_stat(druid, SavageRoarForm::ShardHaste, level),
             ModFlags::NONE,
         );
         let mut centers = Vec::new();
@@ -921,7 +916,7 @@ impl World {
         };
         let radius = self.lv_int(druid, values.radius, level);
         let fear = self.lv_ticks(druid, values.duration, level);
-        let speed = self.lv_int(druid, values.bonus_speed, level);
+        let speed = self.savage_roar_stat(druid, values.fear, level);
         let Some(query) =
             self.enemy_area_query(roarer, center, crate::game::Radius::aoe(radius), false)
         else {
@@ -935,14 +930,24 @@ impl World {
         true
     }
 
+    /// What Savage Roar of the `form` gives, at `level`, with the talents `druid` holds.
+    fn savage_roar_stat(&self, druid: Entity, form: SavageRoarForm, level: usize) -> StatDelta {
+        let values = self.caster_values(druid);
+        let laying = Laying::new(level, &values).with_form(form);
+        Self::effect_stat(EffectId::LONE_DRUID_SAVAGE_ROAR_FEAR, &laying).delta
+    }
+
     /// The feared flee with increased movement speed (`modifier_lone_druid_savage_roar`).
-    fn fear_toward_fountain(&mut self, roarer: Entity, enemy: Entity, pct: i32, ticks: u32) {
+    fn fear_toward_fountain(
+        &mut self,
+        roarer: Entity,
+        enemy: Entity,
+        speed: StatDelta,
+        ticks: u32,
+    ) {
         let kind = ModifierKind::stat_mod(
             EffectId::LONE_DRUID_SAVAGE_ROAR_FEAR,
-            StatDelta {
-                move_speed_pct: i16::try_from(pct).unwrap_or(0),
-                ..StatDelta::ZERO
-            },
+            speed,
             ModFlags::FEARED,
         );
         self.apply_ability_stat_mod(
@@ -1036,21 +1041,13 @@ impl World {
         let level = usize::from(run.level);
         let data = &LONE_DRUID_TRUE_FORM_V;
         let hp = self.lv_int(druid, &data.bonus_hp, level);
-        let armor = self.lv_int(druid, &data.bonus_armor, level);
-        let damage = self.lv_int(druid, &data.bonus_attack_damage, level);
-        let slow_resist_pct = self.lv_int(druid, &data.bonus_slow_resistance, level);
-        let slow_resist_bp = i16::try_from(slow_resist_pct * 100).unwrap_or(0);
-        let delta = StatDelta {
-            armor_tenths: i16::try_from(armor * 10).unwrap_or(0),
-            damage: i16::try_from(damage).unwrap_or(0),
-            ..StatDelta::ZERO
-        };
+        let stat = self.laid_stat(EffectId::LONE_DRUID_TRUE_FORM, druid, level);
         self.wear_true_form(
             druid,
-            delta,
+            stat.delta,
             run.ends_at.saturating_sub(self.tick).max(1),
             true,
-            slow_resist_bp,
+            i16::try_from(stat.slow_resist_bp).unwrap_or(0),
         );
         let bonus = self
             .stat_bonus
@@ -1145,18 +1142,10 @@ impl World {
         let level = self.carried_level(druid, AbilityId::LONE_DRUID_SPIRIT_LINK);
         let linked = bear.is_some() && self.alive(druid) && !self.broken(druid);
         let at = usize::from(level.max(1) - 1);
-        let (for_druid, for_bear) = if linked && level > 0 {
-            let data = &LONE_DRUID_SPIRIT_LINK_V;
-            (
-                self.lv_int(druid, &data.bonus_movement_speed_druid, at),
-                self.lv_int(druid, &data.bonus_movement_speed_bear, at),
-            )
-        } else {
-            (0, 0)
-        };
-        self.sync_link_speed(druid, for_druid);
+        let link = (linked && level > 0).then_some(at);
+        self.sync_link_speed(druid, druid, SpiritLinkForm::Druid, link);
         if let Some(bear) = bear {
-            self.sync_link_speed(bear, for_bear);
+            self.sync_link_speed(bear, druid, SpiritLinkForm::Bear, link);
         }
     }
 
@@ -1199,8 +1188,21 @@ impl World {
         self.ensure_stats(bear);
     }
 
-    fn sync_link_speed(&mut self, unit: Entity, bonus: i32) {
-        let want = i16::try_from(bonus).unwrap_or(0);
+    /// Gives `unit` the haste of Spirit Link at the rank `link` names, or none, with the talents
+    /// `druid` holds.
+    fn sync_link_speed(
+        &mut self,
+        unit: Entity,
+        druid: Entity,
+        form: SpiritLinkForm,
+        link: Option<usize>,
+    ) {
+        let speed = link.map_or(StatDelta::ZERO, |rank| {
+            let values = self.caster_values(druid);
+            let laying = Laying::new(rank, &values).with_form(form);
+            Self::effect_stat(EffectId::LONE_DRUID_SPIRIT_LINK_SPEED, &laying).delta
+        });
+        let want = speed.move_speed;
         let held = self.modifiers.get(unit).and_then(|on_it| {
             on_it.active().find_map(|held| match held.kind {
                 ModifierKind::StatMod {
@@ -1220,10 +1222,7 @@ impl World {
         if want > 0 {
             let kind = ModifierKind::stat_mod(
                 EffectId::LONE_DRUID_SPIRIT_LINK_SPEED,
-                StatDelta {
-                    move_speed: want,
-                    ..StatDelta::ZERO
-                },
+                speed,
                 ModFlags::NONE,
             );
             self.apply_ability_mod(

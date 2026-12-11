@@ -7,7 +7,7 @@ use bota_core::heroes::lycan::data::{
     LYCAN_SUMMON_WOLVES_HIGHTAIL_V as LYCAN_WOLF_HIGHTAIL_V,
     LYCAN_SUMMON_WOLVES_INVISIBILITY_V as LYCAN_WOLF_INVISIBILITY_V,
 };
-use bota_core::{ModFlags, ModifierKind, Odds, StatDelta, rules};
+use bota_core::{ModFlags, ModifierKind, Odds, rules};
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind, Vec2};
 
 use crate::engine::Entity;
@@ -16,8 +16,7 @@ use crate::game::{
     Stats, World, wire_id,
 };
 use bota_core::heroes::lycan::data::{
-    LYCAN_FERAL_IMPULSE_V, LYCAN_HOWL_V, LYCAN_PACK_HUNTER_V, LYCAN_SHAPESHIFT_V,
-    LYCAN_SUMMON_WOLVES_V,
+    LYCAN_HOWL_V, LYCAN_PACK_HUNTER_V, LYCAN_SHAPESHIFT_V, LYCAN_SUMMON_WOLVES_V,
 };
 
 /// Hard per-owner cap on active Lycan Summon Wolves.
@@ -259,11 +258,7 @@ impl World {
             wolf,
             ModifierKind::stat_mod(
                 EffectId::LYCAN_WOLF_HIGHTAIL,
-                StatDelta {
-                    evasion_pct: data.evasion.first().int() as i16,
-                    attack_speed: data.bonus_attack_speed.first().int() as i16,
-                    ..StatDelta::ZERO
-                },
+                self.laid_stat(EffectId::LYCAN_WOLF_HIGHTAIL, wolf, 0).delta,
                 ModFlags::PHASED.and(ModFlags::UNBOUNDED_SPEED),
             ),
             Some(wolf),
@@ -324,24 +319,12 @@ impl World {
             return false;
         };
         let dur = self.lv_ticks(caster, &LYCAN_HOWL_V.howl_duration, level);
-        let dmg_red = self.lv_int(caster, &LYCAN_HOWL_V.attack_damage_reduction, level);
-        let total_red = self.lv_int(caster, &LYCAN_HOWL_V.total_attack_damage_reduction, level) > 0;
-        let armor = self.lv_int(caster, &LYCAN_HOWL_V.armor, level);
         let radius = self.lv_int(caster, &LYCAN_HOWL_V.radius, level);
-        let delta = if total_red {
-            StatDelta {
-                armor_tenths: -(armor * 10) as i16,
-                outgoing_damage_pct: -(dmg_red as i16),
-                ..StatDelta::ZERO
-            }
-        } else {
-            StatDelta {
-                armor_tenths: -(armor * 10) as i16,
-                damage_pct: -(dmg_red as i16),
-                ..StatDelta::ZERO
-            }
-        };
-        let howl_mod = ModifierKind::stat_mod(EffectId::HOWL, delta, ModFlags::NONE);
+        let howl_mod = ModifierKind::stat_mod(
+            EffectId::HOWL,
+            self.laid_stat(EffectId::HOWL, caster, level).delta,
+            ModFlags::NONE,
+        );
         let victims = self.howl_victims(caster, pos, radius, self.time_of_day().night);
         for victim in victims {
             self.apply_ability_stat_mod(victim, howl_mod, Some(caster), AbilityId::HOWL, Some(dur));
@@ -525,11 +508,9 @@ impl World {
             lethal: true,
             since: self.tick,
             effect: EffectId::LYCAN_WOLF_CRIPPLE,
-            delta: bota_core::PeriodicStats {
-                move_speed_pct: -self.lv_int(owner, &data.maim_movement_speed, 0) as i16,
-                attack_speed: -data.maim_attack_speed.first().int() as i16,
-                ..bota_core::PeriodicStats::ZERO
-            },
+            delta: bota_core::PeriodicStats::of(
+                self.laid_stat(EffectId::LYCAN_WOLF_CRIPPLE, owner, 0).delta,
+            ),
             flags: ModFlags::NONE,
         };
         self.apply_ability_stat_mod(
@@ -660,13 +641,11 @@ impl World {
     }
 
     fn pulse_feral_impulse(&mut self, caster: Entity, level: usize) {
-        let delta = StatDelta {
-            damage_pct: self.lv_int(caster, &LYCAN_FERAL_IMPULSE_V.bonus_damage, level) as i16,
-            hp_regen_tenths: (self.lv_int(caster, &LYCAN_FERAL_IMPULSE_V.bonus_hp_regen, level)
-                * 10) as i16,
-            ..StatDelta::ZERO
-        };
-        let modifier = ModifierKind::stat_mod(EffectId::FERAL_IMPULSE, delta, ModFlags::NONE);
+        let modifier = ModifierKind::stat_mod(
+            EffectId::FERAL_IMPULSE,
+            self.laid_stat(EffectId::FERAL_IMPULSE, caster, level).delta,
+            ModFlags::NONE,
+        );
         for unit in self.lycan_owned_units(caster) {
             self.apply_ability_stat_mod(
                 unit,

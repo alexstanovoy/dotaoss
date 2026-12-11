@@ -15,8 +15,8 @@ pub const ABILITIES: &[AbilityDef] = &[
 ];
 
 pub const EFFECTS: &[EffectDef] = &[
-    effect!(buff, LUNAR_ORBIT),
-    effect!(buff, LUNAR_BLESSING),
+    effect!(buff, LUNAR_ORBIT).with_stat(stats::lunar_orbit),
+    effect!(buff, LUNAR_BLESSING).with_stat(stats::lunar_blessing),
     effect!(buff, ECLIPSE),
 ];
 
