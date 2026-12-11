@@ -1798,6 +1798,10 @@ const fn team_bucket(team: Team) -> usize {
 struct Converter {
     stats: ConvertStats,
     unit_observations: FxHashMap<UnitKind, u64>,
+    /// Handles of the unowned creeps Source has drawn at least once. Source creates a wave's
+    /// lane creeps and a camp's neutrals undrawn ahead of their spawn; until it first draws one,
+    /// the creep is not yet in the match, as no unit of the live server is before it spawns.
+    drawn_creeps: FxHashSet<u32>,
     anonymize_names: bool,
     layouts: FxHashMap<u32, UnitClassLayout>,
     name_idx_paths: std::cell::RefCell<Vec<Option<Option<FieldPath>>>>,
@@ -1953,6 +1957,7 @@ impl Converter {
         Self {
             stats: ConvertStats::default(),
             unit_observations: FxHashMap::default(),
+            drawn_creeps: FxHashSet::default(),
             anonymize_names: options.anonymize_names,
             layouts: FxHashMap::default(),
             name_idx_paths: std::cell::RefCell::new(Vec::new()),
@@ -4156,12 +4161,16 @@ impl Converter {
         // Determine which units will actually appear in `view.units` FIRST, so modifier casters
         // are guaranteed to reference only visible units in `view.units`!
         let mut candidate_units = Vec::new();
+        let mut live_creeps = FxHashSet::default();
         for &ent in &active_entities {
             let idx = ent.index();
             let handle = ent.handle();
             let Some(layout) = self.layouts.get(&ent.class_id()) else {
                 continue;
             };
+            if !has_spawned(ent, layout, &mut self.drawn_creeps, &mut live_creeps) {
+                continue;
+            }
             match layout.kind {
                 ClassKind::Ignore | ClassKind::PlayerController => continue,
                 ClassKind::GroundItem
@@ -4272,6 +4281,9 @@ impl Converter {
                 candidate_units.push((ent, source_pos, effects_bits, state64, max_hp));
             }
         }
+
+        self.drawn_creeps
+            .retain(|handle| live_creeps.contains(handle));
 
         // Truncate candidate units to `MAX_VIEW_UNITS` BEFORE building the visible unit sets so
         // modifier casters, teleports, and spirits never reference a truncated unit.
@@ -7625,6 +7637,33 @@ impl Converter {
             }
         }
     }
+}
+
+/// Whether `ent` has entered the match: anything but an unowned creep always has; a pooled
+/// creep enters once Source first draws it. Records the live unowned creeps in `live_creeps`.
+fn has_spawned(
+    ent: &Entity,
+    layout: &UnitClassLayout,
+    drawn_creeps: &mut FxHashSet<u32>,
+    live_creeps: &mut FxHashSet<u32>,
+) -> bool {
+    if !matches!(
+        layout.kind,
+        ClassKind::LaneCreep | ClassKind::SiegeCreep | ClassKind::NeutralCreep
+    ) || layout
+        .owner_entity
+        .as_ref()
+        .and_then(|path| ent.handle_at(path))
+        .is_some_and(|owner| owner.is_valid())
+    {
+        return true;
+    }
+    let handle = ent.handle().raw();
+    live_creeps.insert(handle);
+    if read_u32(ent, layout.effects.as_ref()).unwrap_or(0) & unit_state::EF_NODRAW == 0 {
+        drawn_creeps.insert(handle);
+    }
+    drawn_creeps.contains(&handle)
 }
 
 fn neutral_enchantment_level(tier_idx: usize, item: ItemId) -> u8 {

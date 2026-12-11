@@ -198,8 +198,8 @@ fn an_earthshock_slow_lowers_the_victims_move_speed() {
     );
 }
 
-#[test]
-fn a_pooled_lane_creep_is_announced_where_and_when_it_is_drawn() {
+/// A Radiant melee creep Source creates undrawn on tick 3002 and first draws on tick 3006.
+fn pooled_creep_replay() -> DecodedReplay {
     let mut demo = SyntheticMatch::new(CLS_HERO_ANTIMAGE, CLS_HERO_LINA);
     let name = demo.add_unit_name(RADIANT_MELEE);
     let mut creep = NpcSpec::new(25, CLS_CREEP_LANE, TEAM_RADIANT, (-2000.0, -2000.0));
@@ -225,7 +225,35 @@ fn a_pooled_lane_creep_is_announced_where_and_when_it_is_drawn() {
             msgs: vec![],
         },
     ]);
-    let replay = convert_and_validate(demo.build());
+    convert_and_validate(demo.build())
+}
+
+#[test]
+fn a_pooled_lane_creep_is_in_no_view_before_it_is_drawn() {
+    let replay = pooled_creep_replay();
+
+    let views = replay
+        .snapshots
+        .iter()
+        .chain(replay.team_snapshots.iter().flatten());
+    let early: Vec<_> = views
+        .filter(|view| view.tick < 3006)
+        .filter(|view| {
+            view.units
+                .iter()
+                .any(|unit| unit.kind == bota_proto::UnitKind::CreepMelee)
+        })
+        .map(|view| (view.tick, view.viewer))
+        .collect();
+    assert!(
+        early.is_empty(),
+        "a creep Source has not drawn yet has not spawned and belongs to no view; held by {early:?}"
+    );
+}
+
+#[test]
+fn a_pooled_lane_creep_is_announced_where_and_when_it_is_drawn() {
+    let replay = pooled_creep_replay();
 
     let (drawn_tick, spawn_point) = replay
         .snapshots
