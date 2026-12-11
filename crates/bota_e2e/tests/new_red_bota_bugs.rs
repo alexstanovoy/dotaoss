@@ -1,8 +1,8 @@
 //! Gameplay divergences from the client-lane leads, verified against live Dota 7.42a
 //! (build 6997) through the VScript oracle. Expected values come from Dota's data.
 
-use bota_proto::{AbilityId as Ab, EventKind, HeroId, fixed};
-use bota_testkit::{DurationExt, Seat, TestServer, arena_east, arena_offset};
+use bota_proto::{AbilityId as Ab, EventKind, HeroId, Vec2, fixed};
+use bota_testkit::{DurationExt, Seat, TestServer, arena_east};
 
 /// Drow Ranger's Glacier has a 0.1 s cast point (`AbilityCastPoint 0.1`). Dota starts the
 /// cooldown after it; bota casts Glacier on the order.
@@ -79,11 +79,13 @@ fn bota_bug_meat_hook_drag_starts_without_a_jump() {
         .cast_on(Ab::MEAT_HOOK, arena_east(800))
         .until_damage_on(sven);
     s.advance(33.ms());
-    s.observe(sven).pos.assert_near(arena_east(800), fixed!(54));
+    s.observe(sven)
+        .pos
+        .assert_near(arena_east(800), fixed!(0.01));
 }
 
 /// Wandering Waters adds its bonus after percentage slows. An east-facing unit at
-/// `arena_east(500)` gets 150 * ((cos - 0.1) / 0.8) = 48.5586 from the stream segment (160, -416)
+/// (8500, 5000), in the river's stream, gets 150 * ((cos - 0.1) / 0.8) = 48.5586 from the stream segment (160, -416)
 /// (cos = 160 / |(160, -416)|), so Pudge under Chain Frost (65%) moves 280 * 0.35 + 48.5586 =
 /// 146.5586; Dota reports 146.55859. bota slows the bonus too and rounds it to whole units
 /// (114.8 = (280 + 48) * 0.35). The tolerance is float rounding only.
@@ -92,12 +94,13 @@ fn bota_bug_meat_hook_drag_starts_without_a_jump() {
 fn bota_bug_wandering_waters_bonus_is_added_after_percentage_slows() {
     let (mut s, [lich, pudge]) = TestServer::arena([
         Seat::rad(HeroId::LICH)
+            .at(Vec2::from_ints(8300, 5000))
             .level(6)
             .learn(Ab::CHAIN_FROST, 1)
             .passive(),
         Seat::dire(HeroId::PUDGE)
-            .east(500)
-            .facing(arena_offset(1500, 0))
+            .at(Vec2::from_ints(8500, 5000))
+            .facing(Vec2::from_ints(9500, 5000))
             .passive(),
     ])
     .build();

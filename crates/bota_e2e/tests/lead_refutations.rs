@@ -34,7 +34,9 @@ fn wolf_bite_leaves_lycan_where_he_cast_it() {
     .build();
     s.hero(lycan).cast_on(Ab::WOLF_BITE, ally).until_cast();
     s.advance(500.ms());
-    s.observe(lycan).pos.assert_near(arena_east(0), fixed!(16));
+    s.observe(lycan)
+        .pos
+        .assert_near(arena_east(0), fixed!(0.01));
 }
 
 #[test]

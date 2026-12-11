@@ -28,7 +28,7 @@ fn control_move_order_arrives_at_its_target() {
     s.advance(500.ms());
     s.observe(sven)
         .pos
-        .assert_near(Vec2::from_ints(8400, 4084), fixed!(1));
+        .assert_near(Vec2::from_ints(8400, 4084), fixed!(0.01));
 }
 
 #[test]
@@ -99,7 +99,7 @@ fn control_blink_dagger_lands_on_its_point_and_starts_its_cooldown() {
         .until_cast();
     s.observe(sven)
         .pos
-        .assert_near(east_of_base(900), fixed!(1));
+        .assert_near(east_of_base(900), fixed!(0.01));
     s.observe(sven)
         .item(Item::BLINK_DAGGER)
         .cooldown
@@ -169,7 +169,7 @@ fn control_move_speed_matches_distance_walked() {
             x: fixed!(8735.833),
             y: fixed!(4384),
         },
-        fixed!(1),
+        fixed!(0.01),
     );
 }
 

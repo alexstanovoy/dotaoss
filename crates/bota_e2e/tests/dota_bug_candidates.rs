@@ -25,5 +25,5 @@ fn dota_bug_crystal_clone_slides_its_hop_distance() {
         .cast_on(Ab::CRYSTAL_CLONE, arena_east(600))
         .until_cast();
     s.advance(600.ms());
-    s.observe(cm).pos.assert_near(arena_east(275), fixed!(16));
+    s.observe(cm).pos.assert_near(arena_east(275), fixed!(0.01));
 }

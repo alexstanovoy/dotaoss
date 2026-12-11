@@ -205,6 +205,7 @@ fn solomid_spawns_mid_only_waves_and_none_before_horn() {
     assert_eq!((rad_c.len(), dire_c.len()), (per_side, per_side));
     for c in rad_c.iter().chain(&dire_c) {
         let p = s.unit_view(*c).pos;
+        // Mid runs along the diagonal; the side lanes lie over 9000 off it.
         assert!((p.x.to_int() - p.y.to_int()).abs() < 2500);
     }
 }
@@ -370,7 +371,9 @@ fn solomid_immortal_heroes_survive_lethal_blows() {
             .cast_on(Ab::FINGER_OF_DEATH, cm)
             .until_cast();
         s.advance(1.s());
-        assert!(s.is_alive(cm) && (1..=25).contains(&s.view(cm).hp));
+        // Kept at 1 health, then up to a second of her regeneration.
+        let regen = s.view(cm).hp_regen.to_f32().ceil() as i32;
+        assert!(s.is_alive(cm) && (1..=1 + regen).contains(&s.view(cm).hp));
         assert!(s.player(cm).deaths == 0 && !s.is_match_over());
     }
 }
@@ -736,7 +739,8 @@ fn net_worth_and_buyback_track_half_price_sales_ground_items_and_charges() {
     let (g0, nw0) = (s.player(r).gold(), s.player(r).current_net_worth.unwrap());
     s.hero(r).sell(ItemId::BOOTS);
     let refund = price_of(ItemId::BOOTS) * rules::SELL_PCT / 100;
-    assert!((s.player(r).gold() - g0 - refund).abs() <= 1);
+    // Passive income pays at most one gold in the tick the sale takes.
+    assert!((0..=1).contains(&(s.player(r).gold() - g0 - refund)));
     assert!(
         (nw0 - s.player(r).current_net_worth.unwrap() - (price_of(ItemId::BOOTS) - refund)).abs()
             <= 2
@@ -781,11 +785,12 @@ fn net_worth_and_buyback_track_half_price_sales_ground_items_and_charges() {
     let (nw_pre, g_pre) = (s.player(r).current_net_worth.unwrap(), s.player(r).gold());
     s.hero(r).suicide();
     let loss = nw_pre / rules::DEATH_GOLD_LOSS_SHARE;
-    assert!((s.player(r).gold() - (g_pre - loss)).abs() <= 2);
+    // Passive income pays at most one gold in the tick the death takes.
+    assert!((0..=1).contains(&(s.player(r).gold() - (g_pre - loss))));
     let bb_cost = buyback_cost(nw_pre - loss);
     let g_bb = s.player(r).gold();
     s.hero(r).buyback();
-    assert!(s.is_alive(r) && (s.player(r).gold() - (g_bb - bb_cost)).abs() <= 2);
+    assert!(s.is_alive(r) && (0..=1).contains(&(s.player(r).gold() - (g_bb - bb_cost))));
 }
 
 #[test]

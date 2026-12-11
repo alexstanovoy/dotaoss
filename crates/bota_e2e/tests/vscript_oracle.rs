@@ -11,7 +11,7 @@ use bota_testkit::vscript::{
     UnsupportedReason, VscriptOptions, WaitEventIr, catalog, compile_to_vscript,
     emit_bota_testkit_rust, generate_calibrated_scenario, run_in_bota, shrink_scenario,
 };
-use bota_testkit::{ARENA_EAST, ARENA_WEST, DurationExt, ScenarioBuilder, Seat};
+use bota_testkit::{ARENA_EAST, ARENA_WEST, DurationExt, ScenarioBuilder, Seat, fixed};
 
 fn sven_vs_pudge_scenario() -> ScenarioIr {
     let mut sc = ScenarioIr::new("sven_storm_bolt_and_bkb_vs_pudge");
@@ -202,7 +202,7 @@ fn catalog_maps_all_127_heroes_and_coordinates_bijectively() {
 
     let east_deg = catalog::angle_to_deg(Angle { brads: 0 });
     let (fx, fy) = catalog::deg_to_forward_xy(east_deg);
-    assert!(fx > 0.99 && fy.abs() < 0.01);
+    assert!((fx - 1.0).abs() < 1e-9 && fy.abs() < 1e-9);
 }
 
 #[test]
@@ -377,13 +377,16 @@ fn unified_observe_non_macro_assertions_and_deltas_work() {
         .has
         .assert_true();
     s.observe(sven).ability(storm_bolt).level.assert_eq(4);
-    s.observe(pudge)
-        .pos
-        .assert_near(ARENA_EAST, Fixed::from_int(16));
+    s.observe(pudge).pos.assert_near(ARENA_EAST, fixed!(0.01));
     s.observe(sven).disarmed.assert_false();
     s.observe(pudge).disarmed.assert_false();
     s.observe(pudge).stunned.assert_false();
 
+    // Storm Hammer level 4 deals `AbilityDamage` 320 Magical through Pudge's resistance: the
+    // product, rounded either way.
+    let bolt = (Fixed::ONE - s.view(pudge).magic_resist).mul_ratio(320, 1);
+    let least = bolt.to_int();
+    let bolt = least..=least + i32::from(bolt != Fixed::from_int(least));
     let mark = s.checkpoint();
     s.hero(sven).cast_on(storm_bolt, pudge).until_hit();
 
@@ -393,7 +396,7 @@ fn unified_observe_non_macro_assertions_and_deltas_work() {
     (hp_before - hp_after).assert_gt(180);
     s.observe_damage_since(mark, pudge)
         .by_ability(storm_bolt)
-        .assert_in(180..=320);
+        .assert_in(bolt);
 
     s.hero(sven).use_item("item_black_king_bar");
     s.advance(100.ms());

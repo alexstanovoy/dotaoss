@@ -137,16 +137,16 @@ fn assert_tower_tier_cadence(tier: u8, hp: i32, armor: i32, low: i32, high: i32)
             _ => None,
         })
         .collect();
-    assert!(
-        (36..=37).contains(&(shots.len() - 1)),
-        "tier {tier}: got {}",
-        shots.len() - 1
-    );
+    // 9/11 s apart, 37 shots fit in 30 s (the 37th after the first is due at 30.27 s).
+    assert_eq!(shots.len() - 1, 36, "tier {tier}: got {}", shots.len() - 1);
     for (k, &(t, dmg)) in shots.iter().enumerate() {
         let elapsed_ms = t.saturating_sub(first_t).as_millis() as i64;
         let expected_ms = ((k as i64) * 9000 + 5) / 11;
+        // A shot lands on the first tick at or after its time on the 9/11 s schedule, and the
+        // first shot's own rounding shifts the rest: within one 33.3 ms tick either way, plus
+        // the millisecond rounding.
         assert!(
-            (elapsed_ms - expected_ms).abs() <= 40,
+            (elapsed_ms - expected_ms).abs() <= 34,
             "tier {tier} shot {k}: {elapsed_ms}ms vs {expected_ms}ms"
         );
         if k < 15 {
@@ -350,6 +350,7 @@ fn fountain_fury_swipes_stacks_splash_and_twelve_second_expiry() {
         );
     }
     for (&sp, &full) in splashes.iter().zip(&shots) {
+        // A quarter of the unrounded shot; the shot and the splash each round to whole health.
         assert!((sp - (full * 25) / 100).abs() <= 1);
     }
     assert_eq!(
@@ -744,7 +745,11 @@ fn backdoor_protection_tiers_damage_reduction_heal_rate_and_creep_linger() {
     assert!(after_hit < s.unit_view(t2).max_hp);
     s.advance(1.s());
     let healed = s.unit_view(t2).hp - after_hit;
-    assert!((85..=95).contains(&healed) || s.unit_view(t2).hp == s.unit_view(t2).max_hp);
+    // 90 health a second, up to the maximum.
+    assert_eq!(
+        healed,
+        rules::BACKDOOR_HEAL_PER_SECOND.min(s.unit_view(t2).max_hp - after_hit)
+    );
 
     s.hero(dire).destroy(t2).destroy(t3);
     let rax = s.barracks(rad, Team::Radiant, rules::LANE_MID, false);

@@ -547,7 +547,8 @@ fn modifier_cheat_validation_targeting_expiry_replace_and_mana_scaling() {
     );
     let m0 = s.view(rad).mana;
     s.hero(rad).cast(Ab::RAZE_NEAR).until_cast();
-    assert!((m0 - s.view(rad).mana - full_mana / 2).abs() <= 2);
+    // Half the cost is spent; the cast point's regeneration gives back under one mana.
+    assert!((full_mana / 2 - 1..=full_mana / 2).contains(&(m0 - s.view(rad).mana)));
 
     s.hero(rad).suicide();
     assert_eq!(
@@ -587,14 +588,18 @@ fn modifier_cheat_gold_income_scales_kill_and_assist_only() {
     let g_sell0 = s.player(killer).gold();
     s.hero(killer).sell(ItemId::BUTTERFLY);
     let bfly_cost = ITEMS[usize::from(ItemId::BUTTERFLY.0)].cost;
-    assert!((s.player(killer).gold() - g_sell0 - bfly_cost * rules::SELL_PCT / 100).abs() <= 2);
+    // Half the price back; passive income pays a gold every 20 ticks, at most one in the tick
+    // the sale takes.
+    assert!(
+        (0..=1).contains(&(s.player(killer).gold() - g_sell0 - bfly_cost * rules::SELL_PCT / 100))
+    );
 
     // Kill bounty + assist share scaled 1.5x.
     s.hero(killer).at(ARENA_WEST);
     s.hero(victim)
         .at(offset(ARENA_WEST, 150, 0))
         .set_pools(1, 0);
-    let g_kill0 = s.player(killer).gold();
+    let (g_kill0, t_kill0) = (s.player(killer).gold(), s.game_time());
     let k_nw = s.player(killer).current_net_worth.unwrap();
     let v_nw = s.player(victim).current_net_worth.unwrap();
     let loss = (v_nw / rules::DEATH_GOLD_LOSS_SHARE).min(s.player(victim).gold());
@@ -605,10 +610,16 @@ fn modifier_cheat_gold_income_scales_kill_and_assist_only() {
     let mark = s.checkpoint();
     s.hero(killer).attack(victim).until_hit();
     s.wait_death(victim);
-    assert!((s.player(killer).gold() - g_kill0 - expected).abs() <= 2);
+    // On top of the bounty, the unscaled passive gold of the ticks the kill took: one gold every
+    // `PASSIVE_GOLD_INTERVAL` ticks, the first after up to that many.
+    let ticks = ((s.game_time() - t_kill0).as_secs_f64() * f64::from(rules::TICKS_PER_SECOND))
+        .round() as i32;
+    let interval = rules::PASSIVE_GOLD_INTERVAL as i32;
+    let passive = ticks / interval..=(ticks + interval - 1) / interval;
+    assert!(passive.contains(&(s.player(killer).gold() - g_kill0 - expected)));
     assert!(has_ev(&s, killer, mark, |ev| matches!(
         ev,
-        EventKind::Died { bounty: Some(b), .. } if (*b - expected).abs() <= 2
+        EventKind::Died { bounty: Some(b), .. } if *b == expected
     )));
 }
 
