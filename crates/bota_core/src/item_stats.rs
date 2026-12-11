@@ -13,8 +13,11 @@ effect_forms! {
     PhaseBootsForm { Melee, Ranged }
 }
 
-/// The attack speed of the swing Echo Sabre's strike gives its wearer: a number of bota's own,
-/// the script of the item holds none.
+/// The attack speed of the swing Echo Sabre's strike gives its wearer: a number of bota's own.
+/// Dota gives it on its generic `modifier_temp_attack_speed_boosted`, and the number is in its
+/// code alone: the item's script holds none, no tooltip names it, and the `attack_speed` the
+/// modifier's entry in a real replay carries is zero. To settle it, time the two strikes of a
+/// wearer in live Dota 7.42a and compare.
 const ECHO_STRIKE_ATTACK_SPEED: i16 = 490;
 
 /// Echo Sabre's strike: the wearer's follow-up swing comes quickly.
