@@ -4,7 +4,7 @@
 //! Dota runs: `wip/leads-verify/o3/oracle.json` (tests), `o2/oracle.json` and `o3` (probes).
 
 use bota_proto::{AbilityId as Ab, EventKind, HeroId, Vec2, fixed};
-use bota_testkit::{DurationExt, Seat, TestServer, arena_east, arena_offset};
+use bota_testkit::{DurationExt, Seat, TestServer, arena_east};
 
 /// Drow Ranger's Glacier has a 0.1 s cast point (`AbilityCastPoint 0.1`). Dota starts the
 /// cooldown after it; bota casts Glacier on the order.

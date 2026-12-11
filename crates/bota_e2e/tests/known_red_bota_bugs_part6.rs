@@ -2,7 +2,7 @@
 //! Source: rule-parity hunter amber, branch ruleparity-amber ca2c30ee.
 
 use bota_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, HeroId, Vec2, fixed};
-use bota_testkit::{DurationExt, Seat, TestServer, arena_east};
+use bota_testkit::{ARENA_WEST, DurationExt, Seat, TestServer, arena_east};
 
 /// Dota phases the thrown unit throughout Toss. bota stuns it and leaves collision enabled.
 /// The Toss modifier at `crates/bota_server/src/game/systems/tiny.rs:389` omits phasing.
@@ -52,7 +52,7 @@ fn bota_bug_malefice_keeps_pulsing_under_status_resistance() {
 /// for every enemy in range, so bota excludes the idle hero from the aura.
 #[test]
 fn bota_bug_event_horizon_slows_an_idle_enemy_facing_enigma() {
-    let enigma_position = Vec2::from_ints(11248, 14948);
+    let enigma_position = ARENA_WEST;
     let (mut s, [_, sven]) = TestServer::arena([
         Seat::rad(HeroId::ENIGMA).at(enigma_position).passive(),
         Seat::dire(HeroId::SVEN)
@@ -254,7 +254,7 @@ fn bota_bug_infused_raindrop_blocks_magical_damage_before_resistance() {
 /// `crates/bota_server/src/game/systems/monkey_king.rs:1282` omits the disarm.
 #[test]
 fn bota_bug_tree_dance_disarms_monkey_king_on_the_perch() {
-    let origin = Vec2::from_ints(11248, 14948);
+    let origin = ARENA_WEST;
     let tree = origin + Vec2::from_ints(145, 0);
     let (mut s, [monkey_king, _]) = TestServer::arena([
         Seat::rad(HeroId::MONKEY_KING)
@@ -355,7 +355,7 @@ fn bota_bug_famango_accepts_an_explicit_self_target() {
 /// `crates/bota_server/src/game/systems/broodmother.rs:217` requires a web.
 #[test]
 fn bota_bug_sticky_snare_can_be_placed_without_a_web() {
-    let origin = Vec2::from_ints(11248, 14948);
+    let origin = ARENA_WEST;
     let (mut s, [broodmother, _]) = TestServer::arena([
         Seat::rad(HeroId::BROODMOTHER)
             .at(origin)
@@ -428,7 +428,7 @@ fn bota_bug_euls_accepts_a_debuff_immune_enemy_target() {
 /// flat armor changes on illusions.
 #[test]
 fn bota_bug_acid_spray_leaves_illusion_armor_intact() {
-    let origin = Vec2::from_ints(11248, 14948);
+    let origin = ARENA_WEST;
     let spray_at = origin + Vec2::from_ints(145, 0);
     let (mut s, [alchemist, sven]) = TestServer::arena([
         Seat::rad(HeroId::ALCHEMIST)
@@ -444,7 +444,17 @@ fn bota_bug_acid_spray_leaves_illusion_armor_intact() {
     .build();
     s.hero(sven).use_item("item_manta").until_cast();
     s.advance(300.ms());
-    let illusion = s.bind_nearest_illusion(sven).expect("Manta created a copy");
+    let sven_at = s.observe(sven).pos.into_inner();
+    let illusion = s
+        .illusions_of(sven)
+        .into_iter()
+        .min_by_key(|&copy| {
+            s.observe_unit(copy)
+                .pos
+                .into_inner()
+                .distance_squared(sven_at)
+        })
+        .expect("Manta created a copy");
     s.unit(illusion).at(spray_at).hold();
 
     let before = s.checkpoint();
@@ -465,7 +475,7 @@ fn bota_bug_acid_spray_leaves_illusion_armor_intact() {
 /// `crates/bota_server/src/game/systems/chaos_knight.rs:235` exits before the cast takes effect.
 #[test]
 fn bota_bug_reality_rift_casts_against_a_debuff_immune_target() {
-    let origin = Vec2::from_ints(11248, 14948);
+    let origin = ARENA_WEST;
     let (mut s, [knight, lifestealer]) = TestServer::arena([
         Seat::rad(HeroId::CHAOS_KNIGHT)
             .at(origin)

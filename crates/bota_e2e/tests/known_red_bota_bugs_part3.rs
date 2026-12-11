@@ -1,7 +1,7 @@
 //! Gameplay divergences verified against live Dota 7.42a (build 6997).
 
 use bota_proto::{AbilityId as Ab, EffectId as Ef, HeroId, Vec2, fixed};
-use bota_testkit::{DurationExt, Seat, TestServer, arena_east, arena_offset};
+use bota_testkit::{DurationExt, Seat, TestServer, arena_east};
 
 /// Dota 7.42a phases an enemy while Bushwhack holds it. `bota` leaves collision enabled.
 /// `crates/bota_server/src/game/systems/hoodwink.rs:573` omits the phased flag from the trap.

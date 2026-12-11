@@ -657,7 +657,9 @@ fn bota_bug_holy_locket_can_spend_a_charge_on_an_allied_illusion() {
     s.hero(ally).use_item("item_manta").until_cast();
     s.advance(400.ms());
     let illusion = s
-        .find_illusion_of(ally)
+        .illusions_of(ally)
+        .into_iter()
+        .next()
         .expect("Manta Style spawned an illusion");
     s.observe(holder)
         .item("item_holy_locket")
@@ -746,7 +748,9 @@ fn bota_bug_bodyguard_refuses_an_allied_illusion() {
     s.hero(ally).use_item("item_manta").until_cast();
     s.advance(400.ms());
     let illusion = s
-        .find_illusion_of(ally)
+        .illusions_of(ally)
+        .into_iter()
+        .next()
         .expect("Manta Style spawned an illusion");
     let _ = s.hero(marci).try_cast_on(Ab::MARCI_BODYGUARD, illusion);
     s.advance(600.ms());

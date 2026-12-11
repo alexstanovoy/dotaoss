@@ -11,7 +11,7 @@
 use bota_core::{hero_by_key, item_by_key};
 use bota_proto::{AbilityId, EffectId, Fixed, HeroId, ItemId, Vec2};
 use bota_testkit::vscript::catalog;
-use bota_testkit::{ARENA_WEST, Seat, TestServer, arena_east, arena_offset, ms, secs};
+use bota_testkit::{ARENA_WEST, DurationExt, Seat, TestServer, arena_east, arena_offset};
 
 fn hero(key: &str) -> HeroId {
     hero_by_key(key).unwrap_or_else(|| panic!("unknown hero key: {key}"))
@@ -53,9 +53,9 @@ fn bota_bug_abaddon_borrowed_time_passive_trigger_takes_triggering_hit() {
     .build();
 
     s.hero(abaddon).set_vitals(Some(500), None);
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(lina).cast_on(ab("lina_laguna_blade"), abaddon);
-    s.advance(secs(1.0));
+    s.advance(1.0.s());
 
     s.observe(abaddon).alive.assert_true();
     s.observe(abaddon).disarmed.assert_false();
@@ -93,15 +93,15 @@ fn bota_bug_abaddon_borrowed_time_heals_pre_mitigation_damage() {
     .build();
 
     s.hero(abaddon).set_vitals(Some(300), None);
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(abaddon).cast(ab("abaddon_borrowed_time"));
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(slardar).cast(ab("slardar_slithereen_crush"));
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
     s.observe(abaddon).hp.assert_in(570..=660);
 
     s.hero(lina).cast_on(ab("lina_laguna_blade"), abaddon);
-    s.advance(secs(0.9));
+    s.advance(0.9.s());
     s.observe(abaddon).hp.assert_in(1240..=1380);
 }
 
@@ -125,9 +125,9 @@ fn bota_bug_lycan_shapeshift_transform_sets_stunned() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(lycan).cast(ab("lycan_shapeshift"));
-    s.advance(secs(0.5));
+    s.advance(0.5.s());
 
     s.observe(lycan).stunned.assert_true();
 }
@@ -153,10 +153,10 @@ fn bota_bug_snapfire_mortimer_kisses_sets_phased() {
     .facing_each_other()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(snap)
         .cast_on(ab("snapfire_mortimer_kisses"), arena_east(900));
-    s.advance(secs(1.0));
+    s.advance(1.0.s());
 
     s.observe(snap).phased.assert_true();
 }
@@ -182,9 +182,9 @@ fn bota_bug_pangolier_rollup_sets_phased() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(pango).cast(ab("pangolier_rollup"));
-    s.advance(secs(0.5));
+    s.advance(0.5.s());
 
     s.observe(pango).debuff_immune.assert_true();
     s.observe(pango).disarmed.assert_true();
@@ -212,10 +212,10 @@ fn bota_bug_ringmaster_tame_the_beasts_fear_sets_phased() {
     .facing_each_other()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(rm)
         .cast_on(ab("ringmaster_tame_the_beasts"), arena_east(250));
-    s.advance(secs(1.5));
+    s.advance(1.5.s());
 
     s.observe(axe).silenced.assert_true();
     s.observe(axe).muted.assert_true();
@@ -250,17 +250,17 @@ fn bota_bug_shallow_grave_ice_blast_shatter_bone_chill_stack_spam() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.observe(sven).attack_damage.assert_in(100..=112);
 
     s.hero(sven).set_pools(10, 100);
     s.hero(dazzle).cast_on(ab("dazzle_shallow_grave"), sven);
-    s.advance(secs(0.5));
+    s.advance(0.5.s());
     s.hero(aa)
         .cast_on(ab("ancient_apparition_ice_blast"), arena_east(200));
-    s.advance(secs(0.45));
+    s.advance(0.45.s());
     s.hero(aa).cast(ab("ancient_apparition_ice_blast_release"));
-    s.advance(secs(1.2));
+    s.advance(1.2.s());
 
     s.observe(sven).alive.assert_true();
     s.observe(sven).hp.assert_eq(1);
@@ -289,13 +289,13 @@ fn bota_bug_lion_finger_of_death_counterspell_finger_punch_owner() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     let am_hp0 = s.observe(am).hp;
     let lion_hp0 = s.observe(lion).hp;
     s.hero(am).cast(ab("antimage_counterspell"));
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(lion).cast_on(ab("lion_finger_of_death"), am);
-    s.advance(secs(0.7));
+    s.advance(0.7.s());
 
     (am_hp0 - s.observe(am).hp).assert_eq(0);
     (lion_hp0 - s.observe(lion).hp).assert_gt(400);
@@ -325,14 +325,14 @@ fn bota_bug_kez_shodo_sai_parry_persists_after_first_parry() {
     .facing_each_other()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     let kez_hp0 = s.observe(kez).hp;
     s.hero(kez).cast(ab("kez_switch_weapons"));
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(kez).cast_on(ab("kez_shodo_sai"), arena_east(140));
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(sven).attack(kez);
-    s.advance(secs(0.8));
+    s.advance(0.8.s());
 
     (kez_hp0 - s.observe(kez).hp).assert_eq(0);
     s.observe(kez)
@@ -362,10 +362,10 @@ fn bota_bug_queen_of_pain_sonic_wave_knockback_sets_phased() {
     .facing_each_other()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(qop)
         .cast_on(ab("queenofpain_sonic_wave"), arena_east(250));
-    s.advance(secs(1.0));
+    s.advance(1.0.s());
 
     s.observe(axe).phased.assert_true();
 }
@@ -392,9 +392,9 @@ fn bota_bug_primal_beast_pulverize_pulls_victim_to_caster() {
     .facing_each_other()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(pb).cast_on(ab("primal_beast_pulverize"), axe);
-    s.advance(secs(0.8));
+    s.advance(0.8.s());
 
     s.observe(axe).stunned.assert_true();
     s.observe(axe)
@@ -424,10 +424,10 @@ fn bota_bug_dawnbreaker_starbreaker_not_silenced_and_phased() {
     .facing_each_other()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(db)
         .cast_on(ab("dawnbreaker_fire_wreath"), arena_east(250));
-    s.advance(secs(0.5));
+    s.advance(0.5.s());
 
     let obs = s.observe(db);
     obs.disarmed.assert_true();
@@ -456,9 +456,9 @@ fn bota_bug_marci_dispose_airborne_sets_phased() {
     .facing_each_other()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(marci).cast_on(ab("marci_grapple"), axe);
-    s.advance(secs(0.35));
+    s.advance(0.35.s());
 
     let obs = s.observe(axe);
     obs.stunned.assert_true();
@@ -474,13 +474,13 @@ fn bota_bug_marci_dispose_airborne_sets_phased() {
 #[test]
 fn bota_bug_slardar_water_puddle_triggers_wandering_waters_speed() {
     let (mut s, [sven, slardar]) = TestServer::arena([
-        // By the river's stream, where a hero stands in Dota.
+        // On the arena's dry land, away from any river stream.
         Seat::rad(hero("npc_dota_hero_sven"))
-            .at(Vec2::from_ints(8350, 5000))
+            .at(arena_east(350))
             .level(18)
             .disarmed(),
         Seat::dire(hero("npc_dota_hero_slardar"))
-            .at(Vec2::from_ints(8480, 5000))
+            .at(arena_east(480))
             .level(18)
             .learn(ab("slardar_slithereen_crush"), 4)
             .disarmed(),
@@ -489,13 +489,13 @@ fn bota_bug_slardar_water_puddle_triggers_wandering_waters_speed() {
     .facing_each_other()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.observe(sven)
         .move_speed
         .assert_near(Fixed::from_int(325), Fixed::from_int(2));
 
     s.hero(slardar).cast(ab("slardar_slithereen_crush"));
-    s.advance(secs(0.9));
+    s.advance(0.9.s());
 
     s.observe(sven)
         .move_speed
@@ -525,12 +525,12 @@ fn bota_bug_venomous_gale_status_resist_compresses_dot_and_slow() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(sb).cast(ab("spirit_breaker_bulldoze"));
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(veno)
         .cast_on(ab("venomancer_venomous_gale"), ARENA_WEST);
-    s.advance(secs(1.9));
+    s.advance(1.9.s());
 
     s.observe(sb)
         .move_speed
@@ -559,9 +559,9 @@ fn bota_bug_largo_catchy_lick_overpulls_onto_caster() {
     .facing_each_other()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(largo).cast_on(ab("largo_catchy_lick"), axe);
-    s.advance(secs(0.9));
+    s.advance(0.9.s());
 
     s.observe(axe)
         .pos
@@ -593,10 +593,10 @@ fn bota_bug_ringmaster_wheel_of_wonder_knocks_enemies_sideways_not_forward() {
     .facing_each_other()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     let hp0 = s.observe(axe).hp;
     s.hero(rm).cast_on(ab("ringmaster_wheel"), arena_east(150));
-    s.advance(secs(3.5));
+    s.advance(3.5.s());
 
     (hp0 - s.observe(axe).hp).assert_eq(0);
     s.observe(axe)
@@ -630,9 +630,9 @@ fn bota_bug_pangolier_gyroshell_sets_forward_move_speed() {
     .facing_each_other()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(pango).cast(ab("pangolier_gyroshell"));
-    s.advance(secs(1.5));
+    s.advance(1.5.s());
 
     s.observe(pango)
         .move_speed
@@ -666,10 +666,10 @@ fn bota_bug_astral_imprisonment_not_invisible_and_ms_100() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(od)
         .cast_on(ab("obsidian_destroyer_astral_imprisonment"), od);
-    s.advance(secs(0.5));
+    s.advance(0.5.s());
 
     let obs = s.observe(od);
     obs.invulnerable.assert_true();
@@ -699,9 +699,9 @@ fn bota_bug_puck_phase_shift_no_debuff_immune_or_invisible() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(puck).cast(ab("puck_phase_shift"));
-    s.advance(secs(0.5));
+    s.advance(0.5.s());
 
     let obs = s.observe(puck);
     obs.invulnerable.assert_true();
@@ -732,10 +732,10 @@ fn bota_bug_dazzle_nothl_projection_body_flags() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(dazzle)
         .cast_on(ab("dazzle_nothl_projection"), arena_east(250));
-    s.advance(secs(0.8));
+    s.advance(0.8.s());
 
     let obs = s.observe(dazzle);
     obs.stunned.assert_true();
@@ -766,9 +766,9 @@ fn bota_bug_void_spirit_dissimilate_status_flags() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(vs).cast(ab("void_spirit_dissimilate"));
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
 
     let obs = s.observe(vs);
     obs.invulnerable.assert_true();
@@ -800,9 +800,9 @@ fn bota_bug_tusk_snowball_sets_debuff_immune_and_muted_not_invisible() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(tusk).cast_on(ab("tusk_snowball"), axe);
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
 
     let obs = s.observe(tusk);
     obs.invulnerable.assert_true();
@@ -832,9 +832,9 @@ fn bota_bug_brewmaster_primal_split_sets_stunned_not_invisible() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(brew).cast(ab("brewmaster_primal_split"));
-    s.advance(secs(1.2));
+    s.advance(1.2.s());
 
     let obs = s.observe(brew);
     obs.invulnerable.assert_true();
@@ -868,10 +868,10 @@ fn bota_bug_dawnbreaker_solar_guardian_airborne_flags() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(db)
         .cast_on(ab("dawnbreaker_solar_guardian"), arena_east(600));
-    s.advance(secs(2.0));
+    s.advance(2.0.s());
 
     let obs = s.observe(db);
     obs.debuff_immune.assert_true();
@@ -905,12 +905,12 @@ fn bota_bug_juggernaut_bladeform_hero_relative_timer() {
     .build();
 
     // Advance to t=1.2s, then hit Jugg with Laguna Blade (clears Bladeform at ~t=1.7s).
-    s.advance(secs(1.2));
+    s.advance(1.2.s());
     let base_ms = s.observe(jugg).move_speed.into_inner();
     s.hero(lina).cast_on(ab("lina_laguna_blade"), jugg);
     // By t=2.2s (~0.5s after damage landed), Dota has 0 Bladeform stacks (base MS 300).
     // bota fires a global tick % 60 == 0 stack at t=2.0s, boosting MS above base.
-    s.advance(secs(1.0));
+    s.advance(1.0.s());
 
     s.observe(jugg)
         .move_speed
@@ -941,12 +941,12 @@ fn bota_bug_glimmer_cape_cast_while_fading_triggers_secondary_fade() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(oracle)
         .use_item_on(item("item_glimmer_cape"), oracle);
-    s.advance(ms(133));
+    s.advance(133.ms());
     s.hero(oracle).cast_on(ab("oracle_fates_edict"), oracle);
-    s.advance(ms(800));
+    s.advance(800.ms());
 
     s.observe(oracle).invisible.assert_false();
 }
@@ -972,7 +972,7 @@ fn bota_bug_meepo_geomancy_no_dirt_bonus_in_forest() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     // Dota 7.42a: Meepo base MS is 330 (or 305 in 7.42a); Forest tile grants ZERO Dirt bonus.
     // bota grants +2%..+3% Dirt bonus on Forest tile `(11500, 2500)` (311.1 vs 305.0).
     s.observe(meepo)
@@ -1001,10 +1001,10 @@ fn bota_bug_faceless_void_chronosphere_sets_1000_ms_not_plus_1000() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(fv)
         .cast_on(ab("faceless_void_chronosphere"), ARENA_WEST);
-    s.advance(secs(0.7));
+    s.advance(0.7.s());
 
     s.observe(fv)
         .move_speed
@@ -1032,9 +1032,9 @@ fn bota_bug_lich_sinister_gaze_ms_and_status_flags() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(lich).cast_on(ab("lich_sinister_gaze"), axe);
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
 
     let obs = s.observe(axe);
     obs.stunned.assert_false();
@@ -1069,9 +1069,9 @@ fn bota_bug_brewmaster_drunken_brawler_toggle_does_not_trigger_brewed_up() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(brew).cast(ab("brewmaster_drunken_brawler"));
-    s.advance(secs(0.3));
+    s.advance(0.3.s());
 
     // Dota 7.42a: 1x Storm stance (+10% MS = 341). bota triggers Brewed Up (3x = 403 MS).
     s.observe(brew)
@@ -1100,9 +1100,9 @@ fn bota_bug_naga_siren_song_of_the_siren_sleep_sets_rooted() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(naga).cast(ab("naga_siren_song_of_the_siren"));
-    s.advance(secs(1.5));
+    s.advance(1.5.s());
 
     let obs = s.observe(axe);
     obs.invulnerable.assert_true();
@@ -1132,11 +1132,11 @@ fn bota_bug_wind_waker_cyclone_preserves_elder_titan_momentum_armor() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     let ms_before = s.observe(et).move_speed.into_inner();
     let arm_before = s.observe(et).armor.into_inner();
     s.hero(et).use_item_on(item("item_wind_waker"), et);
-    s.advance(secs(0.5));
+    s.advance(0.5.s());
 
     s.observe(et).invulnerable.assert_true();
     // Dota 7.42a: MS stays at ms_before (~330+) and Momentum armor stays at arm_before.
@@ -1171,10 +1171,10 @@ fn bota_bug_disruptor_electromagnetic_repulsion_sets_phased_not_stunned() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     // Trigger Disruptor's Electromagnetic Repulsion innate (>250 damage from close enemy).
     s.hero(axe).use_item_on(item("item_dagon"), disr);
-    s.advance(secs(0.15));
+    s.advance(0.15.s());
 
     // Dota 7.42a: Axe is pushed without stun (stunned == false).
     // bota sets stunned == true via PushKind::Carry.
@@ -1202,11 +1202,11 @@ fn bota_bug_mirana_moonlight_shadow_no_speed_bonus_during_fade() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     let base_ms = s.observe(mirana).move_speed.into_inner();
     s.hero(mirana).cast(ab("mirana_invis"));
     // 0.8s after cast: still inside Lv1 2.0s fade delay (not invisible yet).
-    s.advance(secs(0.8));
+    s.advance(0.8.s());
 
     s.observe(mirana).invisible.assert_false();
     s.observe(mirana)
@@ -1236,13 +1236,13 @@ fn bota_bug_undying_decay_steals_strength_through_debuff_immunity() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     let und_max0 = s.observe(undying).max_hp.into_inner();
     s.hero(axe).use_item(item("item_black_king_bar"));
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(undying)
         .cast_on(ab("undying_decay"), arena_east(250));
-    s.advance(secs(0.7));
+    s.advance(0.7.s());
 
     s.observe(axe).debuff_immune.assert_true();
     // Dota 7.42a: Undying steals 4 STR -> +88 max HP; bota steals 0 STR.
@@ -1272,11 +1272,11 @@ fn bota_bug_tidehunter_gush_reflected_by_lotus_orb() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(axe).use_item_on(item("item_lotus_orb"), axe);
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(tide).cast_on(ab("tidehunter_gush"), axe);
-    s.advance(secs(0.8));
+    s.advance(0.8.s());
 
     // Dota 7.42a: reflected Gush slows Tidehunter by 40% (~180 MS vs 300 MS).
     // bota never reflects Gush (Tidehunter stays at 300 MS).
@@ -1308,11 +1308,11 @@ fn bota_bug_juggernaut_omnislash_reflected_by_lotus_orb() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(ds).use_item_on(item("item_lotus_orb"), ds);
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(jugg).cast_on(ab("juggernaut_omni_slash"), ds);
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
 
     // Dota 7.42a: reflected Omnislash makes Dark Seer invulnerable; bota leaves invulnerable == false.
     s.observe(ds).invulnerable.assert_true();
@@ -1341,9 +1341,9 @@ fn bota_bug_juggernaut_omnislash_continues_after_linkens_block() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(jugg).cast_on(ab("juggernaut_omni_slash"), mirana);
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
 
     // Dota 7.42a: Juggernaut is still invulnerable inside Omnislash; bota cancels the cast.
     s.observe(jugg).invulnerable.assert_true();
@@ -1371,9 +1371,9 @@ fn bota_bug_juggernaut_blade_fury_scepter_does_not_disarm() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(jugg).cast(ab("juggernaut_blade_fury"));
-    s.advance(secs(0.5));
+    s.advance(0.5.s());
 
     s.observe(jugg).debuff_immune.assert_true();
     s.observe(jugg).disarmed.assert_false();
@@ -1411,15 +1411,15 @@ fn bota_bug_lotus_orb_reflected_projectile_drops_caster_scepter() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(alch).use_item_on(item("item_lotus_orb"), alch);
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(veno).cast_on(ab("venomancer_noxious_plague"), alch);
     // Wait 1.2s so the reflected Noxious Plague projectile has landed in both bota and Dota.
-    s.advance(secs(1.2));
+    s.advance(1.2.s());
     let hp_before_lb = s.observe(veno).hp;
     s.hero(lina).cast_on(ab("lina_laguna_blade"), veno);
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
 
     // Dota 7.42a: Scepter -20% MR drops Venomancer MR to ~0.188 -> Laguna Blade + 0.6s DoT deals ~570+ dmg.
     // bota omits -20% MR (MR stays ~0.324) -> deals ~480 dmg.
@@ -1450,9 +1450,9 @@ fn bota_bug_harpoon_pull_does_not_drop_subsequent_spell_cast() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(sven).use_item_on(item("item_harpoon"), axe);
-    s.advance(secs(0.25));
+    s.advance(0.25.s());
 
     // Dota 7.42a: Sven is NOT stunned during Harpoon pull (and can cast Storm Bolt freely).
     // bota sets STUNNED via PushKind::Carry, rejecting subsequent spell casts with [Disabled].
@@ -1481,10 +1481,10 @@ fn bota_bug_wraith_king_bone_guard_castable_at_zero_charges() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     let mp0 = s.observe(wk).mana.into_inner();
     s.hero(wk).cast(ab("skeleton_king_bone_guard"));
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
 
     // Dota 7.42a: spends Bone Guard mana (70 -> mp0 - ~70); bota refuses cast (mana == mp0).
     s.observe(wk).mana.assert_lt(mp0 - 40);
@@ -1514,15 +1514,15 @@ fn bota_bug_all_vision_does_not_allow_targeting_invisible_enemy() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(axe).use_item_on(item("item_glimmer_cape"), axe);
     // Wait past Glimmer Cape 0.5s fade so Axe is fully invisible.
-    s.advance(secs(0.7));
+    s.advance(0.7.s());
     s.observe(axe).invisible.assert_true();
 
     let pudge_mp0 = s.observe(pudge).mana.into_inner();
     s.hero(pudge).cast_on(ab("pudge_dismember"), axe);
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
 
     // Dota 7.42a: Pudge cannot target invisible Axe (Dismember fails, Axe not stunned, mana unchanged).
     // bota lets Pudge cast Dismember through invisibility (Axe stunned, mana spent).
@@ -1559,12 +1559,12 @@ fn bota_bug_puck_dream_coil_ignores_status_resistance() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(ursa).cast(ab("ursa_enrage"));
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(puck).cast_on(ab("puck_dream_coil"), arena_east(250));
     // 3.2s after cast: still coiled in Dota 7.42a (5.0s fixed duration), expired at ~2.1s in bota.
-    s.advance(secs(3.2));
+    s.advance(3.2.s());
 
     s.observe(ursa)
         .has_effect(EffectId::DREAM_COIL)
@@ -1596,13 +1596,13 @@ fn bota_bug_dark_willow_cursed_crown_delay_ignores_status_resistance() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(ursa).cast(ab("ursa_enrage"));
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(dw).cast_on(ab("dark_willow_cursed_crown"), ursa);
     // 2.2s after cast: countdown is still running (4.0s fixed) in Dota 7.42a -> NOT stunned yet.
     // bota compressed countdown to ~1.7s, so Cursed Crown already popped and stunned Ursa!
-    s.advance(secs(2.2));
+    s.advance(2.2.s());
 
     s.observe(ursa)
         .has_effect(EffectId::CURSED_CROWN)
@@ -1634,11 +1634,11 @@ fn bota_bug_assault_cuirass_aura_persists_while_invulnerable() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     let arm_before = s.observe(spectre).armor.into_inner();
     s.hero(naga).cast(ab("naga_siren_song_of_the_siren"));
     // Wait > 0.5s aura linger so bota's dropped AC aura expires.
-    s.advance(secs(1.5));
+    s.advance(1.5.s());
 
     s.observe(spectre).invulnerable.assert_true();
     // Dota 7.42a: Assault Cuirass +5 armor aura stays active (armor == arm_before).

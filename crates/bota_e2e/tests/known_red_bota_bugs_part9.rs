@@ -17,7 +17,9 @@ fn bota_bug_tidal_wave_strikes_a_hero_460_to_the_side() {
     .passive()
     .build();
     let mark = s.checkpoint();
-    s.hero(kunkka).cast_on(Ab::TIDAL_WAVE, arena_east(500)).until_cast();
+    s.hero(kunkka)
+        .cast_on(Ab::TIDAL_WAVE, arena_east(500))
+        .until_cast();
     s.advance(3.s());
     s.observe_damage_since(mark, aside)
         .by_ability(Ab::TIDAL_WAVE)

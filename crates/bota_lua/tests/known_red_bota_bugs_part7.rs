@@ -5,7 +5,7 @@
 //! Dota 7.42a (build 6997) answers `COURIER_ACTION_RETURN` with `false` in every courier state, a Valve
 //! bug the owner ruled not to repeat (11.12). The passing sibling covers the courier at its base.
 
-use crate::support;
+mod support;
 
 use bota_lua::{ScriptKind, TeamTurn};
 use bota_proto::{HeroId, SlotId, Team, UnitKind};
@@ -15,7 +15,11 @@ use bota_proto::{HeroId, SlotId, Team, UnitKind};
 fn courier_return_during_secret_shop_errand(at_shop: bool) -> TeamTurn {
     let (_, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let mut lua = support::default_team(Team::Radiant, SlotId(0), HeroId::SHADOW_FIEND);
-    let place = if at_shop { "at the secret shop" } else { "on the way to the secret shop" };
+    let place = if at_shop {
+        "at the secret shop"
+    } else {
+        "on the way to the secret shop"
+    };
     let source = format!(
         r#"
         local frames = 0
@@ -37,8 +41,13 @@ fn courier_return_during_secret_shop_errand(at_shop: bool) -> TeamTurn {
         end
         "#
     );
-    lua.add_script(SlotId(0), ScriptKind::Takeover, "wsb_courier_return_errand", source.as_bytes())
-        .expect("script");
+    lua.add_script(
+        SlotId(0),
+        ScriptKind::Takeover,
+        "wsb_courier_return_errand",
+        source.as_bytes(),
+    )
+    .expect("script");
     support::assert_ran_clean(&lua.think(&sessions[0]).expect("errand ordered"));
     support::advance(&mut sessions[0], |view| {
         if at_shop {

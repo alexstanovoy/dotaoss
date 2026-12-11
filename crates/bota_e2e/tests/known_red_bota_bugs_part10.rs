@@ -4,18 +4,18 @@
 //! (same result at timescale 1 and 10, one case per session and 40 per session).
 
 use bota_proto::{AbilityId as Ab, HeroId, ItemId, Vec2};
-use bota_testkit::{DurationExt, Seat, TestServer, fixed};
+use bota_testkit::{ARENA_WEST, DurationExt, Seat, TestServer, arena_east, fixed};
 
 /// Storm Bolt (`AbilityCastRange` 600) on Pudge 900 away, Sven walking 325/30 per tick: Dota
-/// casts from x 8681.7, 618.3 from Pudge (the first tick inside a reach between 618.3 and 629.2);
-/// bota adds both hulls to the range and casts from 640 (x 8660), two ticks early.
+/// casts 281.7 east of the start, 618.3 from Pudge (the first tick inside a reach between 618.3 and 629.2);
+/// bota adds both hulls to the range and casts from 640 (260 east of the start), two ticks early.
 #[test]
 fn bota_bug_unit_target_cast_starts_from_too_far_away() {
     let (mut s, [sven, pudge]) = TestServer::arena([
         Seat::rad(HeroId::SVEN)
-            .at(Vec2::from_ints(8400, 4384))
+            .at(ARENA_WEST)
             .learn(Ab::STORM_BOLT, 1),
-        Seat::dire(HeroId::PUDGE).at(Vec2::from_ints(9300, 4384)),
+        Seat::dire(HeroId::PUDGE).at(arena_east(900)),
     ])
     .facing_each_other()
     .passive()
@@ -23,8 +23,8 @@ fn bota_bug_unit_target_cast_starts_from_too_far_away() {
     s.hero(sven).cast_on(Ab::STORM_BOLT, pudge).until_cast();
     s.observe(sven).pos.assert_near(
         Vec2 {
-            x: fixed!(8681.667),
-            y: fixed!(4384),
+            x: ARENA_WEST.x + fixed!(281.667),
+            y: ARENA_WEST.y,
         },
         fixed!(1),
     );
@@ -46,7 +46,9 @@ fn bota_bug_blink_onto_a_cliff_edge_keeps_the_hull_overlapping_it() {
         .use_item_on(ItemId::BLINK_DAGGER, Vec2::from_ints(8000, 5000))
         .until_cast();
     s.advance(100.ms());
-    s.observe(axe).pos.assert_near(Vec2::from_ints(8032, 5024), fixed!(0.01));
+    s.observe(axe)
+        .pos
+        .assert_near(Vec2::from_ints(8032, 5024), fixed!(0.01));
 }
 
 /// The same with a tree: aimed at (8250, 5000), 8 units above the tree at (8192, 4928) whose
@@ -68,4 +70,3 @@ fn bota_bug_blink_next_to_a_tree_keeps_the_hull_overlapping_it() {
         .pos
         .assert_near(Vec2::from_ints(8308, 5000), fixed!(0.01));
 }
-

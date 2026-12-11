@@ -9,9 +9,9 @@
 //!   classified as `xfail` (confirmed Valve bug), and passing as `xpass` if Valve later fixes it.
 
 use bota_core::hero_by_key;
-use bota_proto::{AbilityId, HeroId, Vec2};
+use bota_proto::{AbilityId, HeroId};
 use bota_testkit::vscript::catalog;
-use bota_testkit::{Seat, TestServer, secs};
+use bota_testkit::{ARENA_WEST, DurationExt, Seat, TestServer, arena_east};
 
 fn hero(key: &str) -> HeroId {
     hero_by_key(key).unwrap_or_else(|| panic!("unknown hero key: {key}"))
@@ -35,12 +35,12 @@ fn ab(key: &str) -> AbilityId {
 fn dota_bug_mars_arena_of_blood_exact_center_takes_zero_wall_spear_damage() {
     let (mut s, [mars, doom]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_mars"))
-            .at(Vec2::from_ints(11500, 2500))
+            .at(ARENA_WEST)
             .level(20)
             .learn(ab("mars_arena_of_blood"), 1)
             .disarmed(),
         Seat::dire(hero("npc_dota_hero_doom_bringer"))
-            .at(Vec2::from_ints(11820, 2500))
+            .at(arena_east(320))
             .level(11)
             .disarmed(),
     ])
@@ -51,11 +51,11 @@ fn dota_bug_mars_arena_of_blood_exact_center_takes_zero_wall_spear_damage() {
     )
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     let center = s.observe(doom).pos.into_inner();
     let hp0 = s.observe(doom).hp;
     s.hero(mars).cast_on(ab("mars_arena_of_blood"), center);
-    s.advance(secs(1.5));
+    s.advance(1.5.s());
 
     (hp0 - s.observe(doom).hp)
         .expect_dota_bug(

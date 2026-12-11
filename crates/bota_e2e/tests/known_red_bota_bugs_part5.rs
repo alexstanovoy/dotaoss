@@ -20,10 +20,16 @@ fn bota_bug_ascending_ramp_target_is_visible_from_below_by_day() {
     .with_fog()
     .build();
     s.advance(166.ms());
-    s.observe(sven).visible_to(kunkka).assert_true();
+    assert!(
+        s.can_see(kunkka, sven),
+        "Kunkka sees Sven at the ramp's approach"
+    );
     s.hero(sven).at(ramp);
     s.advance(166.ms());
-    s.observe(sven).visible_to(kunkka).assert_true();
+    assert!(
+        s.can_see(kunkka, sven),
+        "Kunkka sees Sven partway up the ramp"
+    );
 }
 
 /// Dota disarms Ember Spirit during Sleight of Fist. The caster modifier in
@@ -75,9 +81,11 @@ fn bota_bug_jetpack_moves_forward_without_a_move_order() {
     s.hero(clockwerk).cast(Ab::JETPACK).until_cast();
     s.advance(1.s());
     s.observe(clockwerk).disarmed.assert_true();
-    s.observe(clockwerk)
-        .pos
-        .assert_farther_than(ARENA_WEST, fixed!(1));
+    let pos = s.observe(clockwerk).pos.into_inner();
+    assert!(
+        !pos.within(ARENA_WEST, fixed!(1)),
+        "Jetpack moves Clockwerk farther than 1u from {ARENA_WEST:?}, got {pos:?}"
+    );
 }
 
 /// In Dota the Burrowstrike stun begins before its damage. In

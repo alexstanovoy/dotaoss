@@ -8,9 +8,9 @@
 //!   `assertions_passed == assertions_total >= 1`.
 
 use bota_core::{hero_by_key, item_by_key};
-use bota_proto::{AbilityId, EffectId, Fixed, HeroId, ItemId, Vec2};
+use bota_proto::{AbilityId, EffectId, Fixed, HeroId, ItemId};
 use bota_testkit::vscript::catalog;
-use bota_testkit::{ARENA_WEST, Seat, TestServer, arena_east, arena_offset, ms, secs};
+use bota_testkit::{ARENA_WEST, DurationExt, Seat, TestServer, arena_east, arena_offset};
 
 fn hero(key: &str) -> HeroId {
     hero_by_key(key).unwrap_or_else(|| panic!("unknown hero key: {key}"))
@@ -56,11 +56,11 @@ fn bota_bug_nyx_spiked_carapace_double_mitigates_reflected_damage() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(nyx).cast(ab("nyx_assassin_spiked_carapace"));
-    s.advance(secs(0.15));
+    s.advance(0.15.s());
     s.hero(lina).cast_on(ab("lina_laguna_blade"), nyx);
-    s.advance(secs(0.8));
+    s.advance(0.8.s());
 
     let obs = s.observe(lina);
     obs.stunned.assert_true();
@@ -97,11 +97,11 @@ fn bota_bug_visage_gravekeepers_cloak_not_disabled_by_break() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(viper).cast_on(ab("viper_viper_strike"), visage);
-    s.advance(secs(0.8));
+    s.advance(0.8.s());
     s.hero(lina).cast_on(ab("lina_laguna_blade"), visage);
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
 
     let obs = s.observe(visage);
     obs.broken.assert_true();
@@ -136,13 +136,13 @@ fn bota_bug_bane_brain_sap_heals_before_aphotic_shield_burst() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(abaddon)
         .cast_on(ab("abaddon_aphotic_shield"), abaddon);
-    s.advance(secs(0.4));
+    s.advance(0.4.s());
     s.hero(abaddon).hold();
     s.hero(bane).cast_on(ab("bane_brain_sap"), abaddon);
-    s.advance(secs(0.8));
+    s.advance(0.8.s());
 
     s.observe(bane).hp.assert_ge(1400);
 }
@@ -177,9 +177,9 @@ fn bota_bug_io_equilibrium_does_not_amplify_self_heals() {
     .build();
 
     s.hero(io).set_vitals(Some(400), None);
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(io).use_item(item("item_mekansm"));
-    s.advance(secs(0.4));
+    s.advance(0.4.s());
 
     s.observe(io).hp.assert_ge(684);
 }
@@ -220,11 +220,11 @@ fn bota_bug_oracle_false_promise_settlement_ignores_holy_locket() {
     .build();
 
     s.hero(sven).set_vitals(Some(500), None);
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(oracle).cast_on(ab("oracle_false_promise"), sven);
-    s.advance(secs(0.5));
+    s.advance(0.5.s());
     s.hero(omni).cast_on(ab("omniknight_purification"), sven);
-    s.advance(secs(7.5));
+    s.advance(7.5.s());
 
     s.observe(sven).hp.assert_ge(1280);
 }
@@ -253,9 +253,9 @@ fn bota_bug_phoenix_supernova_does_not_restore_mana_on_cast() {
     .build();
 
     s.hero(phx).set_vitals(Some(300), None);
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(phx).cast(ab("phoenix_supernova"));
-    s.advance(secs(0.8));
+    s.advance(0.8.s());
 
     s.observe(phx).mana.assert_ge(600);
 }
@@ -285,9 +285,9 @@ fn bota_bug_meepo_dig_scepter_flags_and_heal_cadence() {
     .build();
 
     s.hero(meepo).set_vitals(Some(500), None);
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(meepo).cast(ab("meepo_petrify"));
-    s.advance(secs(1.5));
+    s.advance(1.5.s());
 
     let obs = s.observe(meepo);
     obs.stunned.assert_true();
@@ -329,13 +329,13 @@ fn bota_bug_cast_lotus_reflection_executes_after_original_spell() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(axe).use_item_on(item("item_lotus_orb"), axe);
-    s.advance(secs(0.1));
+    s.advance(0.1.s());
     s.hero(axe).hold();
-    s.advance(secs(0.1));
+    s.advance(0.1.s());
     s.hero(vs).cast_on(ab("vengefulspirit_nether_swap"), axe);
-    s.advance(secs(0.8));
+    s.advance(0.8.s());
 
     s.observe(vs).hp.assert_le(1300);
 }
@@ -365,11 +365,11 @@ fn bota_bug_gyrocopter_homing_missile_not_reflected_by_lotus_orb() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(gyro).cast_on(ab("gyrocopter_homing_missile"), axe);
-    s.advance(secs(2.0));
+    s.advance(2.0.s());
     s.hero(axe).use_item_on(item("item_lotus_orb"), axe);
-    s.advance(secs(4.5));
+    s.advance(4.5.s());
 
     let obs = s.observe(gyro);
     obs.stunned.assert_true();
@@ -401,12 +401,12 @@ fn bota_bug_tusk_snowball_lotus_reflection_negates_incoming_damage() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(tusk).cast_on(ab("tusk_snowball"), axe);
-    s.advance(secs(0.3));
+    s.advance(0.3.s());
     s.hero(axe).use_item_on(item("item_lotus_orb"), axe);
     s.hero(tusk).cast(ab("tusk_launch_snowball"));
-    s.advance(secs(1.5));
+    s.advance(1.5.s());
 
     s.observe(axe).hp.assert_le(1700);
 }
@@ -437,13 +437,13 @@ fn bota_bug_tracking_lotus_reflection_reuses_original_caster_damage() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(axe).use_item_on(item("item_lotus_orb"), axe);
-    s.advance(secs(0.1));
+    s.advance(0.1.s());
     s.hero(axe).hold();
-    s.advance(secs(0.1));
+    s.advance(0.1.s());
     s.hero(sky).cast_on(ab("skywrath_mage_arcane_bolt"), axe);
-    s.advance(secs(1.5));
+    s.advance(1.5.s());
 
     s.observe(sky).hp.assert_ge(1205);
 }
@@ -476,13 +476,13 @@ fn bota_bug_huskar_life_break_reflects_on_cast_instead_of_impact() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(axe).use_item_on(item("item_lotus_orb"), axe);
-    s.advance(secs(0.1));
+    s.advance(0.1.s());
     s.hero(axe).hold();
-    s.advance(secs(0.1));
+    s.advance(0.1.s());
     s.hero(huskar).cast_on(ab("huskar_life_break"), axe);
-    s.advance(secs(0.8));
+    s.advance(0.8.s());
 
     s.observe(huskar)
         .pos
@@ -517,13 +517,13 @@ fn bota_bug_oracle_fortunes_end_lotus_reflection_cancels_channel_immediately() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(axe).use_item_on(item("item_lotus_orb"), axe);
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(oracle).cast_on(ab("oracle_fortunes_end"), axe);
-    s.advance(secs(0.4));
+    s.advance(0.4.s());
     s.hero(oracle).stop();
-    s.advance(secs(3.5));
+    s.advance(3.5.s());
 
     s.observe(oracle).rooted.assert_true();
 }
@@ -553,13 +553,13 @@ fn bota_bug_shadow_shaman_shackles_lotus_reflection_deals_zero_damage() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(axe).use_item_on(item("item_lotus_orb"), axe);
-    s.advance(secs(0.1));
+    s.advance(0.1.s());
     s.hero(axe).hold();
-    s.advance(secs(0.1));
+    s.advance(0.1.s());
     s.hero(ss).cast_on(ab("shadow_shaman_shackles"), axe);
-    s.advance(secs(1.5));
+    s.advance(1.5.s());
 
     let obs = s.observe(ss);
     obs.stunned.assert_true();
@@ -591,13 +591,13 @@ fn bota_bug_lion_mana_drain_lotus_reflection_never_ticks() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(axe).use_item_on(item("item_lotus_orb"), axe);
-    s.advance(secs(0.1));
+    s.advance(0.1.s());
     s.hero(axe).hold();
-    s.advance(secs(0.1));
+    s.advance(0.1.s());
     s.hero(lion).cast_on(ab("lion_mana_drain"), axe);
-    s.advance(secs(1.5));
+    s.advance(1.5.s());
 
     s.observe(axe).mana.assert_ge(660);
 }
@@ -638,11 +638,11 @@ fn bota_bug_grimstroke_soulbind_shadow_shaman_shackles_cancels_both() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(grim).cast_on(ab("grimstroke_soul_chain"), axe);
-    s.advance(secs(0.5));
+    s.advance(0.5.s());
     s.hero(ss).cast_on(ab("shadow_shaman_shackles"), axe);
-    s.advance(secs(1.2));
+    s.advance(1.2.s());
 
     s.observe(axe).stunned.assert_true();
     s.observe(sven).stunned.assert_true();
@@ -681,11 +681,11 @@ fn bota_bug_grimstroke_soulbind_lion_mana_drain_drops_primary_target() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(grim).cast_on(ab("grimstroke_soul_chain"), axe);
-    s.advance(secs(0.5));
+    s.advance(0.5.s());
     s.hero(lion).cast_on(ab("lion_mana_drain"), axe);
-    s.advance(secs(1.2));
+    s.advance(1.2.s());
 
     let obs = s.observe(axe);
     obs.mana.assert_le(560);
@@ -726,11 +726,11 @@ fn bota_bug_grimstroke_soulbind_pudge_dismember_does_not_pull_secondary() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(grim).cast_on(ab("grimstroke_soul_chain"), axe);
-    s.advance(secs(0.5));
+    s.advance(0.5.s());
     s.hero(pudge).cast_on(ab("pudge_dismember"), axe);
-    s.advance(secs(1.2));
+    s.advance(1.2.s());
 
     s.observe(sven)
         .pos
@@ -767,11 +767,11 @@ fn bota_bug_silencer_last_word_delay_scales_with_status_resistance() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(ursa).cast(ab("ursa_enrage"));
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(sil).cast_on(ab("silencer_last_word"), ursa);
-    s.advance(secs(2.3));
+    s.advance(2.3.s());
 
     let obs = s.observe(ursa);
     obs.silenced.assert_false();
@@ -804,11 +804,11 @@ fn bota_bug_ancient_apparition_cold_feet_countdown_scales_with_status_resistance
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(ursa).cast(ab("ursa_enrage"));
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(aa).cast_on(ab("ancient_apparition_cold_feet"), ursa);
-    s.advance(secs(2.3));
+    s.advance(2.3.s());
 
     s.observe(ursa).stunned.assert_false();
 }
@@ -840,16 +840,16 @@ fn bota_bug_invoker_cold_snap_duration_scales_with_status_resistance() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(inv).cast(ab("invoker_quas"));
     s.hero(inv).cast(ab("invoker_quas"));
     s.hero(inv).cast(ab("invoker_quas"));
     s.hero(inv).cast(ab("invoker_invoke"));
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(sb).cast(ab("spirit_breaker_bulldoze"));
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(inv).cast_on(ab("invoker_cold_snap"), sb);
-    s.advance(secs(3.2));
+    s.advance(3.2.s());
 
     s.observe(sb).has_effect(EffectId::COLD_SNAP).assert_true();
 }
@@ -880,11 +880,11 @@ fn bota_bug_doom_duration_and_dot_scale_with_status_resistance() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(sb).cast(ab("spirit_breaker_bulldoze"));
-    s.advance(secs(0.1));
+    s.advance(0.1.s());
     s.hero(doom).cast_on(ab("doom_bringer_doom"), sb);
-    s.advance(secs(9.0));
+    s.advance(9.0.s());
 
     let obs = s.observe(sb);
     obs.silenced.assert_true();
@@ -921,11 +921,11 @@ fn bota_bug_winter_wyvern_winters_curse_scales_with_status_resistance() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(sb).cast(ab("spirit_breaker_bulldoze"));
-    s.advance(secs(0.1));
+    s.advance(0.1.s());
     s.hero(ww).cast_on(ab("winter_wyvern_winters_curse"), sb);
-    s.advance(secs(3.5));
+    s.advance(3.5.s());
 
     s.observe(axe).taunted.assert_true();
 }
@@ -957,13 +957,13 @@ fn bota_bug_grimstroke_phantoms_embrace_ignores_status_resistance() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(sb).cast(ab("spirit_breaker_bulldoze"));
-    s.advance(secs(0.1));
+    s.advance(0.1.s());
     s.hero(sb).hold();
-    s.advance(secs(0.1));
+    s.advance(0.1.s());
     s.hero(grim).cast_on(ab("grimstroke_ink_creature"), sb);
-    s.advance(secs(3.2));
+    s.advance(3.2.s());
 
     s.observe(sb).hp.assert_le(2050);
 }
@@ -1002,13 +1002,13 @@ fn bota_bug_oracle_cannot_cast_purifying_flames_on_bkb_ally() {
     .build();
 
     s.hero(sven).set_vitals(Some(600), None);
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     let mp0 = s.observe(oracle).mana.into_inner();
     s.hero(oracle).cast_on(ab("oracle_purifying_flames"), sven);
     // Activate BKB mid-cast-point (Purifying Flames cast point is 0.1s = 3 ticks).
-    s.advance(ms(33));
+    s.advance(33.ms());
     s.hero(sven).use_item(item("item_black_king_bar"));
-    s.advance(secs(2.0));
+    s.advance(2.0.s());
 
     s.observe(oracle).mana.assert_lt(mp0 - 40);
 }
@@ -1037,11 +1037,11 @@ fn bota_bug_forced_relocation_does_not_cancel_move_order() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(kunkka).cast_on(ab("kunkka_x_marks_the_spot"), axe);
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
     s.hero(axe).move_to(arena_east(950));
-    s.advance(secs(3.5));
+    s.advance(3.5.s());
 
     s.observe(axe)
         .pos
@@ -1073,9 +1073,9 @@ fn bota_bug_cast_ignores_dont_resume_attack_behavior_flag() {
     .build();
 
     s.hero(tb).set_vitals(Some(400), None);
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(tb).cast_on(ab("terrorblade_sunder"), axe);
-    s.advance(secs(1.0));
+    s.advance(1.0.s());
 
     s.observe(tb)
         .pos
@@ -1109,9 +1109,9 @@ fn bota_bug_visage_shard_stone_form_works_without_familiars_learned() {
     .build();
 
     s.hero(visage).set_vitals(Some(500), None);
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(visage).cast(ab("visage_gravekeepers_cloak"));
-    s.advance(secs(1.2));
+    s.advance(1.2.s());
 
     let obs = s.observe(visage);
     obs.stunned.assert_false();
@@ -1141,9 +1141,9 @@ fn bota_bug_kez_raptor_dance_windup_stuns_and_spends_mana_early() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(kez).cast(ab("kez_raptor_dance"));
-    s.advance(secs(0.4));
+    s.advance(0.4.s());
 
     let obs = s.observe(kez);
     obs.stunned.assert_false();
@@ -1178,11 +1178,11 @@ fn bota_bug_bane_nightmare_missing_rooted_and_phased_flags() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(ursa).cast(ab("ursa_enrage"));
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(bane).cast_on(ab("bane_nightmare"), ursa);
-    s.advance(secs(1.5));
+    s.advance(1.5.s());
 
     let obs = s.observe(ursa);
     obs.stunned.assert_true();
@@ -1216,9 +1216,9 @@ fn bota_bug_lifestealer_scepter_infest_enemy_missing_rooted_and_ethereal() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(ls).cast_on(ab("life_stealer_infest"), axe);
-    s.advance(secs(1.5));
+    s.advance(1.5.s());
 
     let obs = s.observe(ls);
     obs.invulnerable.assert_true();
@@ -1248,9 +1248,9 @@ fn bota_bug_earth_spirit_enchant_remnant_missing_ethereal_and_phased() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(es).cast_on(ab("earth_spirit_petrify"), axe);
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
 
     let obs = s.observe(axe);
     obs.stunned.assert_true();
@@ -1282,10 +1282,10 @@ fn bota_bug_earth_spirit_rolling_boulder_missing_rooted_and_phased() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(es)
         .cast_on(ab("earth_spirit_rolling_boulder"), arena_east(700));
-    s.advance(secs(0.8));
+    s.advance(0.8.s());
 
     let obs = s.observe(es);
     obs.invulnerable.assert_true();
@@ -1321,9 +1321,9 @@ fn bota_bug_snapfire_gobble_up_wrong_flags_and_stale_position() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(snap).cast_on(ab("snapfire_gobble_up"), sven);
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
 
     let obs = s.observe(sven);
     obs.stunned.assert_false();
@@ -1362,11 +1362,11 @@ fn bota_bug_centaur_work_horse_cart_missing_rooted_ethereal_phased() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(cent).cast(ab("centaur_work_horse"));
-    s.advance(secs(0.3));
+    s.advance(0.3.s());
     s.hero(cent).cast_on(ab("centaur_mount"), sven);
-    s.advance(secs(0.6));
+    s.advance(0.6.s());
 
     let obs = s.observe(sven);
     obs.invulnerable.assert_true();
@@ -1400,9 +1400,9 @@ fn bota_bug_chaos_knight_phantasm_invuln_missing_stunned_and_disarmed() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(ck).cast(ab("chaos_knight_phantasm"));
-    s.advance(secs(0.55));
+    s.advance(0.55.s());
 
     let obs = s.observe(ck);
     obs.invulnerable.assert_true();
@@ -1433,9 +1433,9 @@ fn bota_bug_naga_siren_mirror_image_invuln_missing_disarmed() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(naga).cast(ab("naga_siren_mirror_image"));
-    s.advance(secs(0.55));
+    s.advance(0.55.s());
 
     let obs = s.observe(naga);
     obs.invulnerable.assert_true();
@@ -1466,10 +1466,10 @@ fn bota_bug_phantom_lancer_doppelganger_missing_stunned_and_ethereal() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(pl)
         .cast_on(ab("phantom_lancer_doppelwalk"), ARENA_WEST);
-    s.advance(secs(0.5));
+    s.advance(0.5.s());
 
     let obs = s.observe(pl);
     obs.invulnerable.assert_true();
@@ -1499,10 +1499,10 @@ fn bota_bug_morphling_waveform_missing_phased() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(morph)
         .cast_on(ab("morphling_waveform"), arena_east(800));
-    s.advance(secs(0.3));
+    s.advance(0.3.s());
 
     let obs = s.observe(morph);
     obs.invulnerable.assert_true();
@@ -1532,13 +1532,13 @@ fn bota_bug_void_spirit_aether_remnant_pull_wrongly_sets_stunned() {
     .passive()
     .build();
 
-    s.advance(secs(0.2));
+    s.advance(0.2.s());
     s.hero(vs).cast_vector(
         ab("void_spirit_aether_remnant"),
         arena_east(250),
         arena_east(400),
     );
-    s.advance(secs(1.4));
+    s.advance(1.4.s());
 
     let obs = s.observe(axe);
     obs.hp.assert_le(1560);

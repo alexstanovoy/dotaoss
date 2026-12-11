@@ -575,12 +575,16 @@ impl<'a> ActorCmd<'a> {
         origin: impl IntoTarget,
         end: Vec2,
     ) -> OrderReceipt<'a> {
-        let target = match self.resolve(origin) {
+        let target = self.vector_target(origin, end);
+        self.cast_on(ab, target)
+    }
+    #[track_caller]
+    fn vector_target(&self, origin: impl IntoTarget, end: Vec2) -> Target {
+        match self.resolve(origin) {
             Target::Unit(unit) => Target::VectorUnit { unit, end },
             Target::Pos(start) => Target::Vector { start, end },
             other => panic!("cast_vector requires unit or Vec2 origin, got {other:?}"),
-        };
-        self.cast_on(ab, target)
+        }
     }
     #[track_caller]
     pub fn use_item(self, item: impl IntoItem) -> OrderReceipt<'a> {
@@ -683,6 +687,11 @@ impl<'a> ActorCmd<'a> {
     pub fn try_cast_on(self, ab: AbilityId, target: impl IntoTarget) -> TryOrder {
         let order = self.cast_order(ab, target);
         self.try_order(order)
+    }
+    #[track_caller]
+    pub fn try_cast_vector(self, ab: AbilityId, origin: impl IntoTarget, end: Vec2) -> TryOrder {
+        let target = self.vector_target(origin, end);
+        self.try_cast_on(ab, target)
     }
     #[track_caller]
     pub fn try_use_item(self, item: impl IntoItem) -> TryOrder {
