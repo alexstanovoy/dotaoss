@@ -356,17 +356,22 @@ pub(crate) struct EventContext<'a> {
 /// `combat_log::DEATH` hero kills with same-batch `combat_log::GOLD` (`gold_reason == 12`)
 /// kill bounties and assist gold so `EventKind::Died::{bounty, awards}` populate accurately,
 /// and tagging `Damaged::critical` from same-batch `combat_log::CRITICAL_DAMAGE`.
+/// Returns the event indices of attack damage, which can be corroborated by impact cues.
 pub(crate) fn project_combat_log_batch(
     entries: &[CombatLogEntry<'_>],
     names: &CombatLogNames<'_>,
     ctx: &EventContext<'_>,
     out: &mut Vec<EventKind>,
-) {
+) -> Vec<usize> {
     let criticals = critical_attacks(entries);
     let mut deaths = Vec::new();
+    let mut attack_events = Vec::new();
     for (index, entry) in entries.iter().enumerate() {
         let len = out.len();
         project_combat_log_entry_inner(entry, names, ctx, criticals.contains(&index), out);
+        if entry.damage_category == Some(1) && matches!(&out[len..], [EventKind::Damaged { .. }]) {
+            attack_events.push(len);
+        }
         if let [
             EventKind::Died {
                 credited_hero,
@@ -394,6 +399,7 @@ pub(crate) fn project_combat_log_batch(
     if !deaths.is_empty() {
         award_kill_gold(entries, names, ctx, &deaths, out);
     }
+    attack_events
 }
 
 pub(crate) fn combat_time(entry: &CombatLogEntry<'_>) -> Option<u32> {

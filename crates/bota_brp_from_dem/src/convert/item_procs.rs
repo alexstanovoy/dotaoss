@@ -179,6 +179,8 @@ struct CriticalHit {
     target: EntityId,
     item: ItemId,
     tick: u32,
+    event: usize,
+    marked_critical: bool,
 }
 
 impl ItemProcs {
@@ -366,26 +368,26 @@ impl ItemProcs {
                 events.push(event);
             }
         }
-        self.project_criticals(view, &resolve, events);
     }
 
-    fn project_criticals(
+    pub(super) fn project_criticals(
         &mut self,
         view: &WorldView,
-        resolve: &impl Fn(Handle) -> Option<EntityId>,
+        resolve: impl Fn(Handle) -> Option<EntityId>,
+        attack_events: &[usize],
         events: &mut Vec<EventKind>,
     ) {
         let recent = |tick| view.tick.saturating_sub(tick) <= BROADCAST_TICKS;
         self.critical_hits.retain(|hit| recent(hit.tick));
-        for event in events.iter() {
+        for &event in attack_events {
             let EventKind::Damaged {
                 source: Some(carrier),
                 target,
                 kind: DamageKind::Physical,
-                critical: true,
+                critical,
                 removal: false,
                 ..
-            } = *event
+            } = events[event]
             else {
                 continue;
             };
@@ -395,6 +397,8 @@ impl ItemProcs {
                     target,
                     item,
                     tick: view.tick,
+                    event,
+                    marked_critical: critical,
                 });
             }
         }
@@ -402,19 +406,28 @@ impl ItemProcs {
             if !recent(*cue.observed_at.get_or_insert(view.tick)) {
                 return false;
             }
-            let Some(target) = cue.target.and_then(resolve) else {
+            let Some(target) = cue.target.and_then(&resolve) else {
                 return true;
             };
-            let mut hits = self
+            let hits = self
                 .critical_hits
                 .iter()
                 .enumerate()
                 .filter(|(_, hit)| hit.target == target);
+            // The combat log omits critical markers on some struck bodies. Only use
+            // the sound in that case when it identifies one possible attack.
+            let marked = hits.clone().any(|(_, hit)| hit.marked_critical);
+            let mut hits = hits.filter(|(_, hit)| !marked || hit.marked_critical);
             let Some((index, _)) = hits.next() else {
                 return true;
             };
             if hits.next().is_none() {
                 let hit = self.critical_hits.remove(index);
+                if hit.tick == view.tick
+                    && let EventKind::Damaged { critical, .. } = &mut events[hit.event]
+                {
+                    *critical = true;
+                }
                 events.push(EventKind::ItemProc {
                     item: hit.item,
                     carrier: Some(hit.carrier),

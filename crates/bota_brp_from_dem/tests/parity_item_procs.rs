@@ -414,7 +414,12 @@ fn critical_sound(guid: i32) -> (u32, Vec<u8>) {
     )
 }
 
-fn critical_item_replay(item: Option<&'static str>, delayed_cue: bool) -> DecodedReplay {
+fn critical_item_replay(
+    item: Option<&'static str>,
+    delayed_cue: bool,
+    marker: bool,
+    damage_category: i32,
+) -> DecodedReplay {
     let mut demo = SyntheticMatch::new(CLS_HERO_LINA, CLS_HERO_ANTIMAGE);
     if let Some(item_key) = item {
         let item = demo.add_entity_name(item_key);
@@ -438,14 +443,19 @@ fn critical_item_replay(item: Option<&'static str>, delayed_cue: bool) -> Decode
                 pb_f32(24, 3002.0 / 30.0),
                 pb_i32(28, TEAM_RADIANT),
                 pb_i32(29, TEAM_DIRE),
-                pb_i32(51, 1),
+                pb_i32(51, damage_category),
             ]),
         )
     };
-    let mut msgs = vec![
-        combat(dotadem::kinds::combat_log::CRITICAL_DAMAGE, 1000, 260),
-        combat(dotadem::kinds::combat_log::DAMAGE, 800, 200),
-    ];
+    let mut msgs = Vec::new();
+    if marker {
+        msgs.push(combat(
+            dotadem::kinds::combat_log::CRITICAL_DAMAGE,
+            1000,
+            260,
+        ));
+    }
+    msgs.push(combat(dotadem::kinds::combat_log::DAMAGE, 800, 200));
     let cue = critical_sound(921);
     if !delayed_cue {
         msgs.push(cue.clone());
@@ -465,7 +475,7 @@ fn critical_item_replay(item: Option<&'static str>, delayed_cue: bool) -> Decode
 
 #[test]
 fn a_delayed_item_critical_cue_recovers_the_impact_parties() {
-    let replay = critical_item_replay(Some("item_greater_crit"), true);
+    let replay = critical_item_replay(Some("item_greater_crit"), true, true, 1);
     assert_eq!(
         item_procs(&replay),
         [(
@@ -478,12 +488,45 @@ fn a_delayed_item_critical_cue_recovers_the_impact_parties() {
 
 #[test]
 fn a_repeated_item_critical_cue_does_not_duplicate_the_impact() {
-    let replay = critical_item_replay(Some("item_greater_crit"), false);
+    let replay = critical_item_replay(Some("item_greater_crit"), false, true, 1);
     assert_eq!(item_procs(&replay).len(), 1);
 }
 
 #[test]
 fn a_critical_cue_without_a_matching_carried_item_stays_unattributed() {
-    let replay = critical_item_replay(None, false);
+    let replay = critical_item_replay(None, false, true, 1);
     assert!(item_procs(&replay).is_empty());
+}
+
+#[test]
+fn item_critical_cue_confirms_a_physical_attack_without_a_combat_marker() {
+    let replay = critical_item_replay(Some("item_greater_crit"), false, false, 1);
+    assert_eq!(
+        item_procs(&replay),
+        [(
+            ItemId::DAEDALUS,
+            Some(replay_body(&replay, bota_proto::Team::Radiant)),
+            Some(replay_body(&replay, bota_proto::Team::Dire)),
+        )]
+    );
+    assert!(
+        replay
+            .events
+            .iter()
+            .flat_map(|(_, events)| events)
+            .any(|event| matches!(event, EventKind::Damaged { critical: true, .. }))
+    );
+}
+
+#[test]
+fn item_critical_cue_does_not_turn_physical_spell_damage_into_an_attack() {
+    let replay = critical_item_replay(Some("item_greater_crit"), false, false, 0);
+    assert!(item_procs(&replay).is_empty());
+    assert!(
+        replay
+            .events
+            .iter()
+            .flat_map(|(_, events)| events)
+            .all(|event| !matches!(event, EventKind::Damaged { critical: true, .. }))
+    );
 }

@@ -2941,6 +2941,7 @@ impl Converter {
         self.aggro.observe_orders(bota_tick, &view, &tick_orders);
 
         // Drain combat log entries for this tick.
+        let mut attack_events = Vec::new();
         if !combat_log_buf.is_empty() || !self.pause_economy.is_empty() {
             let names = CombatLogNames::new(tables);
             let mut decoded_entries: Vec<CombatLogEntry<'_>> =
@@ -2965,7 +2966,7 @@ impl Converter {
                 &hero_by_key,
                 &hero_levels,
             );
-            self.project_combat_entries(
+            attack_events = self.project_combat_entries(
                 &decoded_entries,
                 &names,
                 &self.died_structures_this_tick,
@@ -2987,6 +2988,14 @@ impl Converter {
             );
             combat_log_buf.clear();
         }
+        let serials = &self.slot_serial;
+        let generations = &self.slot_generation;
+        self.source_events.item_procs.project_criticals(
+            &view,
+            |handle| replay_entity_id(handle, serials, generations),
+            &attack_events,
+            &mut events,
+        );
         let hook_map = bota_core::map_of(bota_core::DOTA_ID);
         let hook_map_data = dota_map_data();
         let mut tethers = std::mem::take(&mut view.tethers);
@@ -3263,7 +3272,7 @@ impl Converter {
         names: &CombatLogNames<'_>,
         died_structures: &BTreeSet<EntityId>,
         events: &mut Vec<EventKind>,
-    ) {
+    ) -> Vec<usize> {
         let hero_key_map = &self.hero_key_map;
         let summon_owner_map = &self.summon_owner_map;
         let structure_index = &self.structure_index;
@@ -3310,7 +3319,7 @@ impl Converter {
             slot_from_player_id: &slot_from_player_id,
             units: &self.combat_units,
         };
-        project_combat_log_batch(entries, names, &ctx, events);
+        project_combat_log_batch(entries, names, &ctx, events)
     }
 
     /// What a pause's first frame holds that the frozen frames would lose: combat log deaths
