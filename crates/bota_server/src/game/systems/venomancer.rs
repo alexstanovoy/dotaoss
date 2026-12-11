@@ -289,10 +289,6 @@ impl World {
         let dur = self.lv_ticks(owner, &POISON_STING_V.duration, 0).max(1);
         let raw_dps = self.lv_int(owner, &POISON_STING_V.damage, 0);
         let dps = (i64::from(raw_dps) * i64::from(potency) / 100) as i32;
-        let raw_slow = self.lv_int(owner, &POISON_STING_V.movement_speed, 0);
-        let slow = ((i64::from(raw_slow) * i64::from(potency) / 100).clamp(0, 100)) as i16;
-        let raw_regen = self.lv_int(owner, &POISON_STING_V.hp_regen_reduction, 0);
-        let regen_cut = ((i64::from(raw_regen) * i64::from(potency) / 100).clamp(0, 100)) as i16;
 
         let effect = if from_ward {
             Ef::VENOMANCER_POISON_STING_WARD
@@ -308,11 +304,7 @@ impl World {
                 kind: Dk::Magical,
                 is_heal: false,
                 lethal: !from_ward,
-                delta: bota_core::PeriodicStats {
-                    move_speed_pct: -slow,
-                    heal_amp_pct: -regen_cut,
-                    ..bota_core::PeriodicStats::ZERO
-                },
+                delta: bota_core::PeriodicStats::of(self.laid_stat(effect, owner, 0).delta),
                 flags: ModFlags::NONE,
                 since: self.tick,
             },

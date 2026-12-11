@@ -129,12 +129,13 @@ pub(crate) struct TimeDilationParams {
 }
 
 impl TimeDilationParams {
+    /// What the dilation of one enemy with `stacks` abilities on cooldown (and one) slows.
     fn delta(self, stacks: i32) -> bota_core::PeriodicStats {
-        bota_core::PeriodicStats {
-            move_speed_pct: -((self.ms_slow_per * stacks) as i16),
-            attack_speed: -((self.as_slow_per * stacks) as i16),
-            ..bota_core::PeriodicStats::ZERO
-        }
+        let kept = [self.ms_slow_per, self.as_slow_per];
+        let laying = Laying::unbonused(0)
+            .with_stacks(stacks.clamp(0, i32::from(u16::MAX)) as u16)
+            .with_kept(&kept);
+        bota_core::PeriodicStats::of(World::effect_stat(Ef::TIME_DILATION_SLOW, &laying).delta)
     }
 }
 
@@ -295,9 +296,10 @@ impl World {
         let d = &FACELESS_VOID_TIME_DILATION_V;
         let radius = self.lv_int(fv, &d.radius, lvl);
         let duration = self.lv_ticks(fv, &d.duration, lvl);
+        let slow = self.laid_stat(Ef::TIME_DILATION_SLOW, fv, lvl).delta;
         let params = TimeDilationParams {
-            ms_slow_per: self.lv_int(fv, &d.slow, lvl).max(0),
-            as_slow_per: self.lv_int(fv, &d.attack_slow, lvl).max(0),
+            ms_slow_per: -i32::from(slow.move_speed_pct),
+            as_slow_per: -i32::from(slow.attack_speed),
             cd_slow_pct: self.lv_int(fv, &d.cooldown_percentage, lvl).clamp(0, 99) as u8,
             dps_per: self.lv_int(fv, &d.damage_per_stack, lvl).max(0),
         };

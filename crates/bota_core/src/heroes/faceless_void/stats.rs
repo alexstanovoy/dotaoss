@@ -45,3 +45,16 @@ pub fn chronosphere_selfbuff(laying: &Laying<'_>) -> EffectStat {
         ..StatDelta::ZERO
     })
 }
+
+/// The slow of movement and attacks, and the damage, Time Dilation lays on one enemy: the numbers
+/// per cooldown its cast kept (move and attack speed, in that order), else the script's, for
+/// each ability of the enemy on cooldown, and one (the stacks).
+pub fn time_dilation_slow(laying: &Laying<'_>) -> EffectStat {
+    let stacks = i32::from(laying.stacks);
+    let per = |at, value| laying.kept(at).unwrap_or_else(|| laying.int(value).max(0));
+    EffectStat::of(StatDelta {
+        move_speed_pct: -((per(0, &TIME_DILATION.slow) * stacks) as i16),
+        attack_speed: -((per(1, &TIME_DILATION.attack_slow) * stacks) as i16),
+        ..StatDelta::ZERO
+    })
+}
