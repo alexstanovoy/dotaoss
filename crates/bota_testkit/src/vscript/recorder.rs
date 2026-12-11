@@ -87,6 +87,9 @@ pub(crate) struct ScenarioRecorder {
     seen_views: BTreeSet<(u32, String)>,
     seen_asserts: BTreeSet<(u32, String, String)>,
     damage_marks: BTreeMap<u32, String>,
+    last_try_step: Option<usize>,
+    /// The tick each cheat-spawned unit appeared on.
+    spawn_ticks: Vec<(EntityId, u32)>,
     disabled: bool,
     pub(crate) suppress_depth: Cell<u32>,
 }
@@ -161,6 +164,8 @@ impl ScenarioRecorder {
             last_tick: 0,
             seat_actors,
             unit_actors: Vec::new(),
+            spawn_ticks: Vec::new(),
+            last_try_step: None,
             next_unit_idx: 0,
             next_assert_idx: 0,
             next_cp_idx: 0,
@@ -364,11 +369,29 @@ impl ScenarioRecorder {
                 self.last_tick = tick_after;
             }
             other => {
+                if let Some(unit) = order_unit_target(other)
+                    && self
+                        .spawn_ticks
+                        .iter()
+                        .any(|&(spawned, tick)| spawned == unit && tick == tick_before)
+                {
+                    self.mark_unsupported(UnsupportedReason::Other(
+                        "orders a unit on the tick a cheat spawned it: Dota lets an order target \
+                         such a unit only from the next tick"
+                            .to_string(),
+                    ));
+                    self.last_tick = tick_after;
+                    return;
+                }
                 if let Some(ir_order) = lower_order(actor_view, other, resolve_entity, seat_hero) {
+                    // A tried order's outcome is an expectation only when the test asserts it
+                    // (`TryOrder::expect_*`): bota's own answer is not Dota's rule.
+                    let _ = rejected;
+                    self.last_try_step = was_try.then_some(self.scenario.steps.len());
                     self.scenario.steps.push(StepIr::Order {
                         actor: actor_name.to_string(),
                         order: ir_order,
-                        expect_rejected: was_try.then_some(rejected),
+                        expect_rejected: None,
                     });
                     // Preserve the 1-tick execution step so immediate post-order reads wait for
                     // ExecuteOrderFromTable to dispatch in Dota 7.42a.
@@ -601,6 +624,7 @@ impl ScenarioRecorder {
         };
         self.sync_ticks(current_tick);
         let id = self.register_unit(entity);
+        self.spawn_ticks.push((entity, current_tick));
         let spec = UnitSetupIr {
             id,
             team: team_to_ir(team),
@@ -615,6 +639,77 @@ impl ScenarioRecorder {
             self.scenario.steps.push(StepIr::Cheat {
                 op: CheatOpIr::SpawnUnit { unit: spec },
             });
+        }
+    }
+
+    /// Records the binding of `owner`'s `ordinal`-th live summon `unit_key` from `ability_key`.
+    pub(crate) fn record_bind_summon(
+        &mut self,
+        current_tick: u32,
+        owner_seat: usize,
+        entity: EntityId,
+        ability_key: &str,
+        unit_key: &str,
+        ordinal: u8,
+    ) {
+        if self.is_suppressed() || self.scenario.unsupported.is_some() {
+            return;
+        }
+        let Some(owner) = self.seat_name(owner_seat).map(str::to_string) else {
+            self.mark_unsupported(UnsupportedReason::Other(format!(
+                "summon owner seat {owner_seat} has no actor"
+            )));
+            return;
+        };
+        self.sync_ticks(current_tick);
+        let actor = self.register_unit(entity);
+        self.scenario.steps.push(StepIr::BindSummon {
+            actor,
+            owner,
+            ability_key: ability_key.to_string(),
+            unit_key: unit_key.to_string(),
+            ordinal,
+        });
+    }
+
+    /// Records the binding of `owner`'s `ordinal`-th live illusion (by entity id) as an actor.
+    pub(crate) fn record_bind_illusion(
+        &mut self,
+        current_tick: u32,
+        owner_seat: usize,
+        entity: EntityId,
+        ordinal: u8,
+    ) {
+        if self.is_suppressed()
+            || self.scenario.unsupported.is_some()
+            || self.unit_actors.iter().any(|(e, _)| *e == entity)
+        {
+            return;
+        }
+        let Some(owner) = self.seat_name(owner_seat).map(str::to_string) else {
+            return;
+        };
+        self.sync_ticks(current_tick);
+        let actor = self.register_unit(entity);
+        self.scenario.steps.push(StepIr::BindIllusion {
+            actor,
+            owner,
+            ordinal,
+        });
+    }
+
+    /// The step of the order the last `try_*` call recorded, taken once.
+    pub(crate) fn take_last_try_step(&mut self) -> Option<usize> {
+        self.last_try_step.take()
+    }
+
+    /// Exports the outcome a test asserted for the tried order recorded at `step`.
+    pub(crate) fn expect_order_rejected(&mut self, step: usize, rejected: bool) {
+        if let Some(StepIr::Order {
+            expect_rejected, ..
+        }) = self.scenario.steps.get_mut(step)
+        {
+            *expect_rejected = Some(rejected);
         }
     }
 
@@ -1091,6 +1186,28 @@ impl ScenarioRecorder {
     }
 }
 
+/// The unit an order targets, if any.
+fn order_unit_target(order: Order) -> Option<EntityId> {
+    match order {
+        Order::Attack {
+            target: Target::Unit(id),
+        }
+        | Order::Cast {
+            target: Target::Unit(id) | Target::VectorUnit { unit: id, .. },
+            ..
+        }
+        | Order::Use {
+            target: Target::Unit(id),
+            ..
+        }
+        | Order::Put {
+            target: Target::Unit(id),
+            ..
+        } => Some(id),
+        _ => None,
+    }
+}
+
 fn lower_order(
     actor_view: Option<&UnitView>,
     order: Order,
@@ -1203,6 +1320,13 @@ fn lower_order(
         } => Some(OrderIr::DropItem {
             item_key: item_at(slot)?,
             pos: Pos2::from_vec2(p),
+        }),
+        Order::Put {
+            slot,
+            target: Target::Unit(id),
+        } => Some(OrderIr::GiveItem {
+            item_key: item_at(slot)?,
+            target: resolve_entity(id)?,
         }),
         Order::Swap { from, to } => Some(OrderIr::SwapItems {
             from_slot: from.0,

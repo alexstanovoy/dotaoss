@@ -1,6 +1,8 @@
 //! Copy actor handles (`SeatHandle`, `UnitHandle`), fluent causal commands (`ActorCmd`),
 //! bounded causal receipts (`OrderReceipt`), and scoped [`ActionResult`] captures.
 
+use std::cell::RefCell;
+use std::rc::Rc;
 use std::time::Duration;
 
 use bota_client_core::order_legality::Verdict;
@@ -16,6 +18,7 @@ use crate::server::TestServer;
 use crate::view::{DamageQuery, DeliveredEvent, EventLog, UnitSnap};
 use crate::vscript::catalog::{ability_key, item_key};
 use crate::vscript::ir::{Pos2, WaitEventIr};
+use crate::vscript::recorder::ScenarioRecorder;
 use crate::{
     ActorRef, Checkpoint, DEFAULT_WAIT, DurationExt, IntoActor, IntoItem, IntoTalent, IntoTarget,
 };
@@ -65,13 +68,30 @@ impl UnitHandle {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone)]
 #[must_use]
 pub struct TryOrder {
     order: Order,
     rejected: Vec<RejectReason>,
+    /// The recorded order step, so that an asserted outcome is exported to the Dota oracle.
+    recorded: Option<(Rc<RefCell<ScenarioRecorder>>, usize)>,
+}
+impl core::fmt::Debug for TryOrder {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("TryOrder")
+            .field("order", &self.order)
+            .field("rejected", &self.rejected)
+            .finish_non_exhaustive()
+    }
 }
 impl TryOrder {
+    fn export_expectation(&self, rejected: bool) {
+        if let Some((rec, step)) = &self.recorded
+            && let Ok(mut r) = rec.try_borrow_mut()
+        {
+            r.expect_order_rejected(*step, rejected);
+        }
+    }
     #[must_use]
     pub fn rejected(&self) -> &[RejectReason] {
         &self.rejected
@@ -82,6 +102,7 @@ impl TryOrder {
     }
     #[track_caller]
     pub fn expect_accepted(self) {
+        self.export_expectation(false);
         assert!(
             self.rejected.is_empty(),
             "bota_testkit: expected {:?} accepted, got {:?}",
@@ -91,6 +112,7 @@ impl TryOrder {
     }
     #[track_caller]
     pub fn expect_any_rejected(self) {
+        self.export_expectation(true);
         assert!(
             !self.rejected.is_empty(),
             "bota_testkit: expected {:?} rejected, but accepted",
@@ -99,6 +121,7 @@ impl TryOrder {
     }
     #[track_caller]
     pub fn expect_rejected(self, expected: RejectReason) {
+        self.export_expectation(true);
         assert!(
             self.rejected.contains(&expected),
             "bota_testkit: expected {:?} rejected with {expected:?}, got {:?}",
@@ -650,7 +673,15 @@ impl<'a> ActorCmd<'a> {
     pub fn try_order(self, order: Order) -> TryOrder {
         let uid = self.unit_entity_id();
         let rejected = self.server.issue_raw(self.seat.index(), uid, order, false);
-        TryOrder { order, rejected }
+        let recorded = self.server.recorder.as_ref().and_then(|rec| {
+            let step = rec.try_borrow_mut().ok()?.take_last_try_step()?;
+            Some((Rc::clone(rec), step))
+        });
+        TryOrder {
+            order,
+            rejected,
+            recorded,
+        }
     }
     #[track_caller]
     pub fn try_order_with_parity(self, order: Order) -> (Verdict, TryOrder) {

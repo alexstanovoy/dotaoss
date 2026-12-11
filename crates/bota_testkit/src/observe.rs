@@ -213,6 +213,40 @@ impl<T> Observed<T> {
     }
 }
 
+thread_local! {
+    static SOFT_FAILURES: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+}
+
+/// `BOTA_EXPORT_VSCRIPT_SOFT=1` keeps a test running past a failed assertion, so that a red
+/// test's export carries every later step and assertion for the live-Dota oracle; the test
+/// still fails, when its [`TestServer`] drops, naming the first failed assertion.
+fn soft_assertions() -> bool {
+    static SOFT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *SOFT.get_or_init(|| {
+        std::env::var_os("BOTA_EXPORT_VSCRIPT_SOFT").is_some_and(|v| !v.is_empty() && v != "0")
+    })
+}
+
+#[track_caller]
+fn verdict(holds: bool, message: impl FnOnce() -> String) {
+    if holds {
+        return;
+    }
+    let message = message();
+    if soft_assertions() {
+        let at = core::panic::Location::caller();
+        eprintln!("bota_testkit: SOFT FAIL at {at}: {message}");
+        SOFT_FAILURES.with(|failures| failures.borrow_mut().push(format!("{at}: {message}")));
+        return;
+    }
+    panic!("{message}");
+}
+
+/// The assertions that failed in soft mode since the last call, in order.
+pub(crate) fn take_soft_failures() -> Vec<String> {
+    SOFT_FAILURES.with(|failures| std::mem::take(&mut *failures.borrow_mut()))
+}
+
 // --- Sub support for exact delta observations, e.g. `(hp_before - hp_after).assert_eq(200)` ---
 
 impl Sub for Observed<i32> {
@@ -352,6 +386,7 @@ pub(crate) const POSITION_ROUNDING: f64 = 0.5;
 
 fn lower_i32_eq(prop: &PropKind, expected: i32) -> Option<AssertionKind> {
     match prop {
+        PropKind::MaxHp | PropKind::MaxMana => lower_i32_range(prop, expected, expected),
         PropKind::Hp { .. } => Some(AssertionKind::HpEq { expected }),
         PropKind::HpDelta {
             from_checkpoint,
@@ -378,6 +413,8 @@ fn lower_i32_eq(prop: &PropKind, expected: i32) -> Option<AssertionKind> {
 
 fn lower_i32_range(prop: &PropKind, lo: i32, hi: i32) -> Option<AssertionKind> {
     match prop {
+        PropKind::MaxHp => Some(AssertionKind::MaxHpRange { min: lo, max: hi }),
+        PropKind::MaxMana => Some(AssertionKind::MaxManaRange { min: lo, max: hi }),
         PropKind::Hp { .. } => Some(AssertionKind::HpRange { min: lo, max: hi }),
         PropKind::HpDelta {
             from_checkpoint,
@@ -570,25 +607,25 @@ impl AssertEq<i32> for Observed<i32> {
                 .and_then(|m| lower_i32_eq(&m.prop, expected)),
             "assert_eq",
         );
-        assert_eq!(
-            self.value,
-            expected,
-            "bota_testkit: {} expected == {expected}, got {}",
-            self.prop_label(),
-            self.value
-        );
+        verdict(self.value == expected, || {
+            format!(
+                "bota_testkit: {} expected == {expected}, got {}",
+                self.prop_label(),
+                self.value,
+            )
+        });
     }
 
     #[track_caller]
     fn assert_ne(&self, unexpected: i32) {
         self.record_lowered(None, "assert_ne");
-        assert_ne!(
-            self.value,
-            unexpected,
-            "bota_testkit: {} expected != {unexpected}, got {}",
-            self.prop_label(),
-            self.value
-        );
+        verdict(self.value != unexpected, || {
+            format!(
+                "bota_testkit: {} expected != {unexpected}, got {}",
+                self.prop_label(),
+                self.value,
+            )
+        });
     }
 }
 
@@ -601,12 +638,13 @@ impl AssertOrd<i32> for Observed<i32> {
                 .and_then(|m| lower_i32_range(&m.prop, i32::MIN / 2, bound.saturating_sub(1))),
             "assert_lt",
         );
-        assert!(
-            self.value < bound,
-            "bota_testkit: {} expected < {bound}, got {}",
-            self.prop_label(),
-            self.value
-        );
+        verdict(self.value < bound, || {
+            format!(
+                "bota_testkit: {} expected < {bound}, got {}",
+                self.prop_label(),
+                self.value,
+            )
+        });
     }
 
     #[track_caller]
@@ -617,12 +655,13 @@ impl AssertOrd<i32> for Observed<i32> {
                 .and_then(|m| lower_i32_range(&m.prop, i32::MIN / 2, bound)),
             "assert_le",
         );
-        assert!(
-            self.value <= bound,
-            "bota_testkit: {} expected <= {bound}, got {}",
-            self.prop_label(),
-            self.value
-        );
+        verdict(self.value <= bound, || {
+            format!(
+                "bota_testkit: {} expected <= {bound}, got {}",
+                self.prop_label(),
+                self.value,
+            )
+        });
     }
 
     #[track_caller]
@@ -633,12 +672,13 @@ impl AssertOrd<i32> for Observed<i32> {
                 .and_then(|m| lower_i32_range(&m.prop, bound.saturating_add(1), i32::MAX / 2)),
             "assert_gt",
         );
-        assert!(
-            self.value > bound,
-            "bota_testkit: {} expected > {bound}, got {}",
-            self.prop_label(),
-            self.value
-        );
+        verdict(self.value > bound, || {
+            format!(
+                "bota_testkit: {} expected > {bound}, got {}",
+                self.prop_label(),
+                self.value,
+            )
+        });
     }
 
     #[track_caller]
@@ -649,12 +689,13 @@ impl AssertOrd<i32> for Observed<i32> {
                 .and_then(|m| lower_i32_range(&m.prop, bound, i32::MAX / 2)),
             "assert_ge",
         );
-        assert!(
-            self.value >= bound,
-            "bota_testkit: {} expected >= {bound}, got {}",
-            self.prop_label(),
-            self.value
-        );
+        verdict(self.value >= bound, || {
+            format!(
+                "bota_testkit: {} expected >= {bound}, got {}",
+                self.prop_label(),
+                self.value,
+            )
+        });
     }
 
     #[track_caller]
@@ -665,14 +706,15 @@ impl AssertOrd<i32> for Observed<i32> {
                 .and_then(|m| lower_i32_range(&m.prop, *range.start(), *range.end())),
             "assert_in",
         );
-        assert!(
-            range.contains(&self.value),
-            "bota_testkit: {} expected in {}..={}, got {}",
-            self.prop_label(),
-            range.start(),
-            range.end(),
-            self.value
-        );
+        verdict(range.contains(&self.value), || {
+            format!(
+                "bota_testkit: {} expected in {}..={}, got {}",
+                self.prop_label(),
+                range.start(),
+                range.end(),
+                self.value,
+            )
+        });
     }
 }
 
@@ -686,12 +728,13 @@ impl AssertNum<i32, i32> for Observed<i32> {
             "assert_near",
         );
         let diff = (i64::from(self.value) - i64::from(expected)).abs();
-        assert!(
-            diff <= i64::from(tol.abs()),
-            "bota_testkit: {} expected {expected} +/- {tol}, got {} (diff={diff})",
-            self.prop_label(),
-            self.value
-        );
+        verdict(diff <= i64::from(tol.abs()), || {
+            format!(
+                "bota_testkit: {} expected {expected} +/- {tol}, got {} (diff={diff})",
+                self.prop_label(),
+                self.value,
+            )
+        });
     }
 }
 
@@ -706,25 +749,25 @@ impl AssertEq<u8> for Observed<u8> {
                 .and_then(|m| lower_u8_eq(&m.prop, expected)),
             "assert_eq",
         );
-        assert_eq!(
-            self.value,
-            expected,
-            "bota_testkit: {} expected == {expected}, got {}",
-            self.prop_label(),
-            self.value
-        );
+        verdict(self.value == expected, || {
+            format!(
+                "bota_testkit: {} expected == {expected}, got {}",
+                self.prop_label(),
+                self.value,
+            )
+        });
     }
 
     #[track_caller]
     fn assert_ne(&self, unexpected: u8) {
         self.record_lowered(None, "assert_ne");
-        assert_ne!(
-            self.value,
-            unexpected,
-            "bota_testkit: {} expected != {unexpected}, got {}",
-            self.prop_label(),
-            self.value
-        );
+        verdict(self.value != unexpected, || {
+            format!(
+                "bota_testkit: {} expected != {unexpected}, got {}",
+                self.prop_label(),
+                self.value,
+            )
+        });
     }
 }
 
@@ -732,53 +775,58 @@ impl AssertOrd<u8> for Observed<u8> {
     #[track_caller]
     fn assert_lt(&self, bound: u8) {
         self.record_lowered(None, "assert_lt");
-        assert!(
-            self.value < bound,
-            "bota_testkit: {} expected < {bound}, got {}",
-            self.prop_label(),
-            self.value
-        );
+        verdict(self.value < bound, || {
+            format!(
+                "bota_testkit: {} expected < {bound}, got {}",
+                self.prop_label(),
+                self.value,
+            )
+        });
     }
     #[track_caller]
     fn assert_le(&self, bound: u8) {
         self.record_lowered(None, "assert_le");
-        assert!(
-            self.value <= bound,
-            "bota_testkit: {} expected <= {bound}, got {}",
-            self.prop_label(),
-            self.value
-        );
+        verdict(self.value <= bound, || {
+            format!(
+                "bota_testkit: {} expected <= {bound}, got {}",
+                self.prop_label(),
+                self.value,
+            )
+        });
     }
     #[track_caller]
     fn assert_gt(&self, bound: u8) {
         self.record_lowered(None, "assert_gt");
-        assert!(
-            self.value > bound,
-            "bota_testkit: {} expected > {bound}, got {}",
-            self.prop_label(),
-            self.value
-        );
+        verdict(self.value > bound, || {
+            format!(
+                "bota_testkit: {} expected > {bound}, got {}",
+                self.prop_label(),
+                self.value,
+            )
+        });
     }
     #[track_caller]
     fn assert_ge(&self, bound: u8) {
         self.record_lowered(None, "assert_ge");
-        assert!(
-            self.value >= bound,
-            "bota_testkit: {} expected >= {bound}, got {}",
-            self.prop_label(),
-            self.value
-        );
+        verdict(self.value >= bound, || {
+            format!(
+                "bota_testkit: {} expected >= {bound}, got {}",
+                self.prop_label(),
+                self.value,
+            )
+        });
     }
     #[track_caller]
     fn assert_in(&self, range: RangeInclusive<u8>) {
         self.record_lowered(None, "assert_in");
-        assert!(
-            range.contains(&self.value),
-            "bota_testkit: {} expected in {:?}, got {}",
-            self.prop_label(),
-            range,
-            self.value
-        );
+        verdict(range.contains(&self.value), || {
+            format!(
+                "bota_testkit: {} expected in {:?}, got {}",
+                self.prop_label(),
+                range,
+                self.value,
+            )
+        });
     }
 }
 
@@ -793,13 +841,13 @@ impl AssertEq<bool> for Observed<bool> {
                 .and_then(|m| lower_bool_eq(&m.prop, expected)),
             "assert_eq",
         );
-        assert_eq!(
-            self.value,
-            expected,
-            "bota_testkit: {} expected == {expected}, got {}",
-            self.prop_label(),
-            self.value
-        );
+        verdict(self.value == expected, || {
+            format!(
+                "bota_testkit: {} expected == {expected}, got {}",
+                self.prop_label(),
+                self.value,
+            )
+        });
     }
 
     #[track_caller]
@@ -831,25 +879,25 @@ impl AssertEq<Fixed> for Observed<Fixed> {
                 .and_then(|m| lower_fixed_eq(&m.prop, expected)),
             "assert_eq",
         );
-        assert_eq!(
-            self.value,
-            expected,
-            "bota_testkit: {} expected == {expected:?}, got {:?}",
-            self.prop_label(),
-            self.value
-        );
+        verdict(self.value == expected, || {
+            format!(
+                "bota_testkit: {} expected == {expected:?}, got {:?}",
+                self.prop_label(),
+                self.value,
+            )
+        });
     }
 
     #[track_caller]
     fn assert_ne(&self, unexpected: Fixed) {
         self.record_lowered(None, "assert_ne");
-        assert_ne!(
-            self.value,
-            unexpected,
-            "bota_testkit: {} expected != {unexpected:?}, got {:?}",
-            self.prop_label(),
-            self.value
-        );
+        verdict(self.value != unexpected, || {
+            format!(
+                "bota_testkit: {} expected != {unexpected:?}, got {:?}",
+                self.prop_label(),
+                self.value,
+            )
+        });
     }
 }
 
@@ -868,12 +916,13 @@ impl AssertOrd<Fixed> for Observed<Fixed> {
             }),
             "assert_lt",
         );
-        assert!(
-            self.value < bound,
-            "bota_testkit: {} expected < {bound:?}, got {:?}",
-            self.prop_label(),
-            self.value
-        );
+        verdict(self.value < bound, || {
+            format!(
+                "bota_testkit: {} expected < {bound:?}, got {:?}",
+                self.prop_label(),
+                self.value,
+            )
+        });
     }
     #[track_caller]
     fn assert_le(&self, bound: Fixed) {
@@ -883,12 +932,13 @@ impl AssertOrd<Fixed> for Observed<Fixed> {
                 .and_then(|m| lower_fixed_range(&m.prop, Fixed::MIN, bound)),
             "assert_le",
         );
-        assert!(
-            self.value <= bound,
-            "bota_testkit: {} expected <= {bound:?}, got {:?}",
-            self.prop_label(),
-            self.value
-        );
+        verdict(self.value <= bound, || {
+            format!(
+                "bota_testkit: {} expected <= {bound:?}, got {:?}",
+                self.prop_label(),
+                self.value,
+            )
+        });
     }
     #[track_caller]
     fn assert_gt(&self, bound: Fixed) {
@@ -904,12 +954,13 @@ impl AssertOrd<Fixed> for Observed<Fixed> {
             }),
             "assert_gt",
         );
-        assert!(
-            self.value > bound,
-            "bota_testkit: {} expected > {bound:?}, got {:?}",
-            self.prop_label(),
-            self.value
-        );
+        verdict(self.value > bound, || {
+            format!(
+                "bota_testkit: {} expected > {bound:?}, got {:?}",
+                self.prop_label(),
+                self.value,
+            )
+        });
     }
     #[track_caller]
     fn assert_ge(&self, bound: Fixed) {
@@ -919,12 +970,13 @@ impl AssertOrd<Fixed> for Observed<Fixed> {
                 .and_then(|m| lower_fixed_range(&m.prop, bound, Fixed::MAX)),
             "assert_ge",
         );
-        assert!(
-            self.value >= bound,
-            "bota_testkit: {} expected >= {bound:?}, got {:?}",
-            self.prop_label(),
-            self.value
-        );
+        verdict(self.value >= bound, || {
+            format!(
+                "bota_testkit: {} expected >= {bound:?}, got {:?}",
+                self.prop_label(),
+                self.value,
+            )
+        });
     }
     #[track_caller]
     fn assert_in(&self, range: RangeInclusive<Fixed>) {
@@ -934,13 +986,14 @@ impl AssertOrd<Fixed> for Observed<Fixed> {
                 .and_then(|m| lower_fixed_range(&m.prop, *range.start(), *range.end())),
             "assert_in",
         );
-        assert!(
-            range.contains(&self.value),
-            "bota_testkit: {} expected in {:?}, got {:?}",
-            self.prop_label(),
-            range,
-            self.value
-        );
+        verdict(range.contains(&self.value), || {
+            format!(
+                "bota_testkit: {} expected in {:?}, got {:?}",
+                self.prop_label(),
+                range,
+                self.value,
+            )
+        });
     }
 }
 
@@ -955,12 +1008,13 @@ impl AssertNum<Fixed, Fixed> for Observed<Fixed> {
         );
         let diff = (i64::from(self.value.raw) - i64::from(expected.raw)).abs();
         let bound = i64::from(tol.raw).abs();
-        assert!(
-            diff <= bound,
-            "bota_testkit: {} expected {expected:?} +/- {tol:?}, got {:?}",
-            self.prop_label(),
-            self.value
-        );
+        verdict(diff <= bound, || {
+            format!(
+                "bota_testkit: {} expected {expected:?} +/- {tol:?}, got {:?}",
+                self.prop_label(),
+                self.value,
+            )
+        });
     }
 }
 
@@ -975,25 +1029,25 @@ impl AssertEq<Duration> for Observed<Duration> {
                 .and_then(|m| lower_dur_eq(&m.prop, expected)),
             "assert_eq",
         );
-        assert_eq!(
-            self.value,
-            expected,
-            "bota_testkit: {} expected == {expected:?}, got {:?}",
-            self.prop_label(),
-            self.value
-        );
+        verdict(self.value == expected, || {
+            format!(
+                "bota_testkit: {} expected == {expected:?}, got {:?}",
+                self.prop_label(),
+                self.value,
+            )
+        });
     }
 
     #[track_caller]
     fn assert_ne(&self, unexpected: Duration) {
         self.record_lowered(None, "assert_ne");
-        assert_ne!(
-            self.value,
-            unexpected,
-            "bota_testkit: {} expected != {unexpected:?}, got {:?}",
-            self.prop_label(),
-            self.value
-        );
+        verdict(self.value != unexpected, || {
+            format!(
+                "bota_testkit: {} expected != {unexpected:?}, got {:?}",
+                self.prop_label(),
+                self.value,
+            )
+        });
     }
 }
 
@@ -1010,12 +1064,13 @@ impl AssertOrd<Duration> for Observed<Duration> {
             }),
             "assert_lt",
         );
-        assert!(
-            self.value < bound,
-            "bota_testkit: {} expected < {bound:?}, got {:?}",
-            self.prop_label(),
-            self.value
-        );
+        verdict(self.value < bound, || {
+            format!(
+                "bota_testkit: {} expected < {bound:?}, got {:?}",
+                self.prop_label(),
+                self.value,
+            )
+        });
     }
     #[track_caller]
     fn assert_le(&self, bound: Duration) {
@@ -1025,12 +1080,13 @@ impl AssertOrd<Duration> for Observed<Duration> {
                 .and_then(|m| lower_dur_range(&m.prop, Duration::ZERO, bound)),
             "assert_le",
         );
-        assert!(
-            self.value <= bound,
-            "bota_testkit: {} expected <= {bound:?}, got {:?}",
-            self.prop_label(),
-            self.value
-        );
+        verdict(self.value <= bound, || {
+            format!(
+                "bota_testkit: {} expected <= {bound:?}, got {:?}",
+                self.prop_label(),
+                self.value,
+            )
+        });
     }
     #[track_caller]
     fn assert_gt(&self, bound: Duration) {
@@ -1044,12 +1100,13 @@ impl AssertOrd<Duration> for Observed<Duration> {
             }),
             "assert_gt",
         );
-        assert!(
-            self.value > bound,
-            "bota_testkit: {} expected > {bound:?}, got {:?}",
-            self.prop_label(),
-            self.value
-        );
+        verdict(self.value > bound, || {
+            format!(
+                "bota_testkit: {} expected > {bound:?}, got {:?}",
+                self.prop_label(),
+                self.value,
+            )
+        });
     }
     #[track_caller]
     fn assert_ge(&self, bound: Duration) {
@@ -1059,12 +1116,13 @@ impl AssertOrd<Duration> for Observed<Duration> {
                 .and_then(|m| lower_dur_range(&m.prop, bound, DURATION_CEILING)),
             "assert_ge",
         );
-        assert!(
-            self.value >= bound,
-            "bota_testkit: {} expected >= {bound:?}, got {:?}",
-            self.prop_label(),
-            self.value
-        );
+        verdict(self.value >= bound, || {
+            format!(
+                "bota_testkit: {} expected >= {bound:?}, got {:?}",
+                self.prop_label(),
+                self.value,
+            )
+        });
     }
     #[track_caller]
     fn assert_in(&self, range: RangeInclusive<Duration>) {
@@ -1074,13 +1132,14 @@ impl AssertOrd<Duration> for Observed<Duration> {
                 .and_then(|m| lower_dur_range(&m.prop, *range.start(), *range.end())),
             "assert_in",
         );
-        assert!(
-            range.contains(&self.value),
-            "bota_testkit: {} expected in {:?}, got {:?}",
-            self.prop_label(),
-            range,
-            self.value
-        );
+        verdict(range.contains(&self.value), || {
+            format!(
+                "bota_testkit: {} expected in {:?}, got {:?}",
+                self.prop_label(),
+                range,
+                self.value,
+            )
+        });
     }
 }
 
@@ -1094,12 +1153,13 @@ impl AssertNum<Duration, Duration> for Observed<Duration> {
             "assert_near",
         );
         let diff = self.value.abs_diff(expected);
-        assert!(
-            diff <= tol,
-            "bota_testkit: {} expected {expected:?} +/- {tol:?}, got {:?} (diff={diff:?})",
-            self.prop_label(),
-            self.value
-        );
+        verdict(diff <= tol, || {
+            format!(
+                "bota_testkit: {} expected {expected:?} +/- {tol:?}, got {:?} (diff={diff:?})",
+                self.prop_label(),
+                self.value,
+            )
+        });
     }
 }
 
@@ -1116,25 +1176,25 @@ impl AssertEq<Vec2> for Observed<Vec2> {
             }),
             "assert_eq",
         );
-        assert_eq!(
-            self.value,
-            expected,
-            "bota_testkit: {} expected == {expected:?}, got {:?}",
-            self.prop_label(),
-            self.value
-        );
+        verdict(self.value == expected, || {
+            format!(
+                "bota_testkit: {} expected == {expected:?}, got {:?}",
+                self.prop_label(),
+                self.value,
+            )
+        });
     }
 
     #[track_caller]
     fn assert_ne(&self, unexpected: Vec2) {
         self.record_lowered(None, "assert_ne");
-        assert_ne!(
-            self.value,
-            unexpected,
-            "bota_testkit: {} expected != {unexpected:?}, got {:?}",
-            self.prop_label(),
-            self.value
-        );
+        verdict(self.value != unexpected, || {
+            format!(
+                "bota_testkit: {} expected != {unexpected:?}, got {:?}",
+                self.prop_label(),
+                self.value,
+            )
+        });
     }
 }
 
@@ -1149,14 +1209,15 @@ impl AssertPos for Observed<Vec2> {
             }),
             "assert_near",
         );
-        assert!(
-            self.value.within(target, radius),
-            "bota_testkit: {} expected within {:?}u of {target:?}, got {:?} (dist={}u)",
-            self.prop_label(),
-            radius,
-            self.value,
-            dist_units(self.value, target)
-        );
+        verdict(self.value.within(target, radius), || {
+            format!(
+                "bota_testkit: {} expected within {:?}u of {target:?}, got {:?} (dist={}u)",
+                self.prop_label(),
+                radius,
+                self.value,
+                dist_units(self.value, target),
+            )
+        });
     }
 }
 

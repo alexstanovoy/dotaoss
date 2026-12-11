@@ -51,6 +51,15 @@ impl Drop for TestServer {
         if let Some(rec) = self.recorder.take() {
             rec.borrow_mut().export_on_drop();
         }
+        let failures = crate::observe::take_soft_failures();
+        if let Some(first) = failures.first()
+            && !std::thread::panicking()
+        {
+            panic!(
+                "bota_testkit: {} soft assertion failures, the first at {first}",
+                failures.len()
+            );
+        }
     }
 }
 
@@ -817,9 +826,26 @@ impl TestServer {
     ) -> UnitHandle {
         let index = usize::from(ordinal);
         let unit = self.wait_summons(owner, ability, index + 1)[index];
-        self.mark_export_unsupported(format!(
-            "binds summon `{unit_key}` #{ordinal} of {ability:?}, which the export cannot bind"
-        ));
+        match crate::vscript::catalog::ability_key(ability) {
+            Some(ability_key) => {
+                if !self.is_recording_suppressed()
+                    && let Some(rec) = &self.recorder
+                    && let Ok(mut r) = rec.try_borrow_mut()
+                {
+                    r.record_bind_summon(
+                        self.current_tick(),
+                        owner.index(),
+                        unit.id,
+                        ability_key,
+                        unit_key,
+                        ordinal,
+                    );
+                }
+            }
+            None => self.mark_export_unsupported(format!(
+                "binds summon `{unit_key}` of {ability:?}, which has no Dota ability key"
+            )),
+        }
         unit
     }
 
@@ -854,7 +880,11 @@ impl TestServer {
         min_count: usize,
         timeout: Duration,
     ) -> Vec<UnitHandle> {
-        let (inf, slot) = (inflictor.resolve_inflictor(), self.player(owner).slot);
+        let slot = self
+            .own_player_view(owner.index())
+            .expect("bota_testkit: own PlayerView")
+            .slot;
+        let inf = inflictor.resolve_inflictor();
         let pred = |u: &UnitView| u.owner == Some(slot) && u.summoned_by == Some(inf) && u.hp > 0;
         self.wait_until(
             timeout,
@@ -1642,6 +1672,10 @@ impl TestServer {
                         ..
                     }
                     | Order::Use {
+                        target: Target::Unit(id),
+                        ..
+                    }
+                    | Order::Put {
                         target: Target::Unit(id),
                         ..
                     }

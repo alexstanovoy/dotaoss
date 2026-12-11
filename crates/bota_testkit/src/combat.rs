@@ -202,7 +202,12 @@ impl TestServer {
         unit: DemoUnit,
         at: Vec2,
     ) -> UnitHandle {
-        let before: Vec<EntityId> = self.view_of(controller).units().map(|u| u.id).collect();
+        let before: Vec<EntityId> = self
+            .raw_view(controller.index())
+            .units
+            .iter()
+            .map(|u| u.id)
+            .collect();
         let spec_before: Vec<EntityId> = self
             .spectator
             .as_ref()
@@ -369,9 +374,27 @@ impl TestServer {
     #[must_use]
     pub fn illusions_of(&self, owner: SeatHandle) -> Vec<UnitHandle> {
         let slot = self.player(owner).slot;
-        self.find_units(owner, |u| {
+        let mut illusions = self.find_units(owner, |u| {
             u.owner == Some(slot) && u.is_illusion && u.hp > 0
-        })
+        });
+        illusions.sort_by_key(|u| u.id());
+        // The export binds each illusion the test gets hold of by its order of creation.
+        if !self.is_recording_suppressed()
+            && let Some(rec) = &self.recorder
+            && let Ok(mut r) = rec.try_borrow_mut()
+        {
+            for (ordinal, illusion) in illusions.iter().enumerate() {
+                if let Ok(ordinal) = u8::try_from(ordinal) {
+                    r.record_bind_illusion(
+                        self.current_tick(),
+                        owner.index(),
+                        illusion.id(),
+                        ordinal,
+                    );
+                }
+            }
+        }
+        illusions
     }
 
     #[must_use]

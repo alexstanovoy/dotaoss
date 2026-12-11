@@ -197,6 +197,28 @@ pub fn emit_bota_testkit_rust(scenario: &ScenarioIr, evidence: &OracleEvidence) 
             StepIr::Cheat { op } => {
                 emit_rust_cheat(&mut out, viewer, op, &usage);
             }
+            StepIr::BindIllusion {
+                actor,
+                owner,
+                ordinal,
+            } => {
+                let _ = writeln!(
+                    out,
+                    "    // bind {actor}: {owner}'s illusion #{ordinal} (no Rust form yet)"
+                );
+            }
+            StepIr::BindSummon {
+                actor,
+                owner,
+                unit_key,
+                ordinal,
+                ..
+            } => {
+                let _ = writeln!(
+                    out,
+                    "    // bind {actor}: {owner}'s summon {unit_key} #{ordinal} (no Rust form yet)"
+                );
+            }
             StepIr::Checkpoint(cp) => {
                 if !cp.assertions.is_empty()
                     || usage
@@ -298,6 +320,7 @@ fn scan_usage(scenario: &ScenarioIr) -> EmitUsage {
 
     for step in &scenario.steps {
         match step {
+            StepIr::BindSummon { .. } | StepIr::BindIllusion { .. } => {}
             StepIr::AdvanceTicks { .. } => {
                 u.testkit_imports.insert("DurationExt");
             }
@@ -819,6 +842,13 @@ fn emit_rust_order(
                 "    s.{actor_method}({actor}).move_item(ItemSlot({from_slot}), ItemSlot({to_slot}));"
             );
         }
+        OrderIr::GiveItem { item_key, target } => {
+            let _ = writeln!(
+                out,
+                "    s.{actor_method}({actor}).put_item({item_key:?}, {});",
+                sanitize_ident(target)
+            );
+        }
     }
 }
 
@@ -1085,6 +1115,18 @@ fn emit_rust_assertion(out: &mut String, a: &AssertionIr) {
             let _ = writeln!(
                 out,
                 "    s.observe({var}).hp{bug}.assert_in({min}..={max});"
+            );
+        }
+        AssertionKind::MaxHpRange { min, max } => {
+            let _ = writeln!(
+                out,
+                "    s.observe({var}).max_hp{bug}.assert_in({min}..={max});"
+            );
+        }
+        AssertionKind::MaxManaRange { min, max } => {
+            let _ = writeln!(
+                out,
+                "    s.observe({var}).max_mana{bug}.assert_in({min}..={max});"
             );
         }
         AssertionKind::HpDeltaEq {

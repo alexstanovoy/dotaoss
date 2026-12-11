@@ -462,6 +462,22 @@ pub enum StepIr {
         op: CheatOpIr,
     },
     Checkpoint(CheckpointIr),
+    /// Binds `owner`'s `ordinal`-th live summon named `unit_key` (from `ability_key`) as `actor`
+    /// after a bounded wait; the oracle never spawns a substitute.
+    BindSummon {
+        actor: String,
+        owner: String,
+        ability_key: String,
+        unit_key: String,
+        ordinal: u8,
+    },
+    /// Binds `owner`'s `ordinal`-th live illusion (by entity index) as `actor` after a bounded
+    /// wait.
+    BindIllusion {
+        actor: String,
+        owner: String,
+        ordinal: u8,
+    },
 }
 
 /// Player/unit orders supported identically in `bota` and Dota 7.42a VScript.
@@ -528,6 +544,11 @@ pub enum OrderIr {
     },
     SellItem {
         item_key: String,
+    },
+    /// Hands an item to an allied unit with a bag (`DOTA_UNIT_ORDER_GIVE_ITEM`).
+    GiveItem {
+        item_key: String,
+        target: String,
     },
     DropItem {
         item_key: String,
@@ -845,6 +866,14 @@ pub enum AssertionKind {
     },
     OrderRejected {
         expected: bool,
+    },
+    MaxHpRange {
+        min: i32,
+        max: i32,
+    },
+    MaxManaRange {
+        min: i32,
+        max: i32,
     },
 }
 

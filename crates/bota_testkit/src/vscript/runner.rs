@@ -233,6 +233,14 @@ pub fn run_in_bota(scenario: &ScenarioIr) -> Result<BotaRunResult, String> {
             StepIr::Cheat { op } => {
                 apply_ir_cheat(&mut server, viewer, op, &mut actors, &mut damage_windows)?;
             }
+            StepIr::BindIllusion { .. } => {
+                return Err("the native runner cannot bind an illusion yet".to_string());
+            }
+            StepIr::BindSummon { unit_key, .. } => {
+                return Err(format!(
+                    "the native runner cannot bind the summon {unit_key} yet"
+                ));
+            }
             StepIr::Checkpoint(cp) => {
                 let mut hp_map = BTreeMap::new();
                 for (name, &aref) in &actors {
@@ -530,6 +538,21 @@ fn apply_ir_order(
                 target: Target::Pos(pos.to_vec2()),
             })
         }
+        OrderIr::GiveItem { item_key, target } => {
+            let it =
+                resolve_item_key(item_key).ok_or_else(|| format!("unknown item '{item_key}'"))?;
+            let Some(slot) = server.try_actor_view(actor).and_then(|u| u.slot_of(it)) else {
+                return Ok(true);
+            };
+            let to = resolve_actor(target)?;
+            let Some(id) = server.try_actor_view(to).map(|u| u.id) else {
+                return Ok(true);
+            };
+            server.actor(actor).try_order(Order::Put {
+                slot,
+                target: Target::Unit(id),
+            })
+        }
         OrderIr::SwapItems { from_slot, to_slot } => server.actor(actor).try_order(Order::Swap {
             from: ItemSlot(*from_slot),
             to: ItemSlot(*to_slot),
@@ -802,6 +825,22 @@ fn eval_bota_assertion(
         }
         AssertionKind::HpRange { min, max } => {
             let cur = snap.map_or(0, |u| u.hp);
+            (
+                cur >= *min && cur <= *max,
+                format!("[{min}, {max}]"),
+                cur.to_string(),
+            )
+        }
+        AssertionKind::MaxHpRange { min, max } => {
+            let cur = snap.map_or(0, |u| u.max_hp);
+            (
+                cur >= *min && cur <= *max,
+                format!("[{min}, {max}]"),
+                cur.to_string(),
+            )
+        }
+        AssertionKind::MaxManaRange { min, max } => {
+            let cur = snap.map_or(0, |u| u.max_mana);
             (
                 cur >= *min && cur <= *max,
                 format!("[{min}, {max}]"),
