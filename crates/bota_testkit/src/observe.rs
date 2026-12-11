@@ -26,7 +26,9 @@ use crate::server::TestServer;
 use crate::vscript::catalog::{
     ability_key, damage_kind_to_ir, effect_key, item_key, status_flag_from_bit,
 };
-use crate::vscript::ir::{AssertionKind, DamageKindIr, DotaBugRef, StatusFlagKind};
+use crate::vscript::ir::{
+    AssertionKind, DamageKindIr, DotaBugRef, StatusFlagKind, UnsupportedReason,
+};
 use crate::vscript::recorder::{ActorRecId, ScenarioRecorder};
 use crate::{ActorRef, Checkpoint, IntoActor, IntoInflictor, IntoItem, dist_units};
 
@@ -184,13 +186,29 @@ impl<T> Observed<T> {
             .map_or_else(|| "value".into(), |m| m.prop.label())
     }
 
-    fn record_kind(&self, kind: AssertionKind) {
-        if let Some(meta) = &self.meta
-            && let Some(ctx) = &meta.rec
-            && ctx.active()
-            && let Ok(mut rec) = ctx.recorder.try_borrow_mut()
-        {
-            rec.record_explicit_assertion(meta.tick, meta.actor, kind, meta.dota_bug.clone());
+    /// Records the Dota form of an assertion, or, when it has none, marks the export unsupported:
+    /// an assertion the oracle cannot check must never pass there silently.
+    fn record_lowered(&self, lowered: Option<AssertionKind>, op: &str) {
+        let Some(meta) = &self.meta else {
+            return;
+        };
+        let Some(ctx) = &meta.rec else {
+            return;
+        };
+        if !ctx.active() {
+            return;
+        }
+        let Ok(mut rec) = ctx.recorder.try_borrow_mut() else {
+            return;
+        };
+        match lowered {
+            Some(kind) => {
+                rec.record_explicit_assertion(meta.tick, meta.actor, kind, meta.dota_bug.clone());
+            }
+            None => rec.mark_unsupported(UnsupportedReason::Other(format!(
+                "`{}.{op}` has no Dota check",
+                meta.prop.label()
+            ))),
         }
     }
 }
@@ -328,6 +346,9 @@ pub trait AssertPos {
 }
 
 // --- Lowering helpers from Observed properties to AssertionKind ---
+
+/// bota positions are fixed point, Dota's floats: an exact position compares within half a unit.
+pub(crate) const POSITION_ROUNDING: f64 = 0.5;
 
 fn lower_i32_eq(prop: &PropKind, expected: i32) -> Option<AssertionKind> {
     match prop {
@@ -497,6 +518,31 @@ fn lower_dur_eq(prop: &PropKind, expected: Duration) -> Option<AssertionKind> {
     }
 }
 
+/// Upper bound standing in for "no upper bound" in a duration range lowered to Dota.
+const DURATION_CEILING: Duration = Duration::from_secs(1_000_000);
+
+#[allow(
+    clippy::float_arithmetic,
+    reason = "an inclusive duration range lowered to its centre and half width in seconds"
+)]
+fn lower_dur_range(prop: &PropKind, lo: Duration, hi: Duration) -> Option<AssertionKind> {
+    let (lo, hi) = (lo.as_secs_f64(), hi.as_secs_f64());
+    let (expected, tol) = ((lo + hi) / 2.0, (hi - lo) / 2.0);
+    match prop {
+        PropKind::AbilityCooldown(k) => Some(AssertionKind::AbilityCooldownNear {
+            ability_key: k.clone(),
+            expected,
+            tol,
+        }),
+        PropKind::ItemCooldown(k) => Some(AssertionKind::ItemCooldownNear {
+            item_key: k.clone(),
+            expected,
+            tol,
+        }),
+        _ => None,
+    }
+}
+
 fn lower_dur_near(prop: &PropKind, expected: Duration, tol: Duration) -> Option<AssertionKind> {
     match prop {
         PropKind::AbilityCooldown(k) => Some(AssertionKind::AbilityCooldownNear {
@@ -518,11 +564,12 @@ fn lower_dur_near(prop: &PropKind, expected: Duration, tol: Duration) -> Option<
 impl AssertEq<i32> for Observed<i32> {
     #[track_caller]
     fn assert_eq(&self, expected: i32) {
-        if let Some(meta) = &self.meta
-            && let Some(kind) = lower_i32_eq(&meta.prop, expected)
-        {
-            self.record_kind(kind);
-        }
+        self.record_lowered(
+            self.meta
+                .as_ref()
+                .and_then(|m| lower_i32_eq(&m.prop, expected)),
+            "assert_eq",
+        );
         assert_eq!(
             self.value,
             expected,
@@ -534,6 +581,7 @@ impl AssertEq<i32> for Observed<i32> {
 
     #[track_caller]
     fn assert_ne(&self, unexpected: i32) {
+        self.record_lowered(None, "assert_ne");
         assert_ne!(
             self.value,
             unexpected,
@@ -547,11 +595,12 @@ impl AssertEq<i32> for Observed<i32> {
 impl AssertOrd<i32> for Observed<i32> {
     #[track_caller]
     fn assert_lt(&self, bound: i32) {
-        if let Some(meta) = &self.meta
-            && let Some(kind) = lower_i32_range(&meta.prop, i32::MIN / 2, bound.saturating_sub(1))
-        {
-            self.record_kind(kind);
-        }
+        self.record_lowered(
+            self.meta
+                .as_ref()
+                .and_then(|m| lower_i32_range(&m.prop, i32::MIN / 2, bound.saturating_sub(1))),
+            "assert_lt",
+        );
         assert!(
             self.value < bound,
             "bota_testkit: {} expected < {bound}, got {}",
@@ -562,11 +611,12 @@ impl AssertOrd<i32> for Observed<i32> {
 
     #[track_caller]
     fn assert_le(&self, bound: i32) {
-        if let Some(meta) = &self.meta
-            && let Some(kind) = lower_i32_range(&meta.prop, i32::MIN / 2, bound)
-        {
-            self.record_kind(kind);
-        }
+        self.record_lowered(
+            self.meta
+                .as_ref()
+                .and_then(|m| lower_i32_range(&m.prop, i32::MIN / 2, bound)),
+            "assert_le",
+        );
         assert!(
             self.value <= bound,
             "bota_testkit: {} expected <= {bound}, got {}",
@@ -577,11 +627,12 @@ impl AssertOrd<i32> for Observed<i32> {
 
     #[track_caller]
     fn assert_gt(&self, bound: i32) {
-        if let Some(meta) = &self.meta
-            && let Some(kind) = lower_i32_range(&meta.prop, bound.saturating_add(1), i32::MAX / 2)
-        {
-            self.record_kind(kind);
-        }
+        self.record_lowered(
+            self.meta
+                .as_ref()
+                .and_then(|m| lower_i32_range(&m.prop, bound.saturating_add(1), i32::MAX / 2)),
+            "assert_gt",
+        );
         assert!(
             self.value > bound,
             "bota_testkit: {} expected > {bound}, got {}",
@@ -592,11 +643,12 @@ impl AssertOrd<i32> for Observed<i32> {
 
     #[track_caller]
     fn assert_ge(&self, bound: i32) {
-        if let Some(meta) = &self.meta
-            && let Some(kind) = lower_i32_range(&meta.prop, bound, i32::MAX / 2)
-        {
-            self.record_kind(kind);
-        }
+        self.record_lowered(
+            self.meta
+                .as_ref()
+                .and_then(|m| lower_i32_range(&m.prop, bound, i32::MAX / 2)),
+            "assert_ge",
+        );
         assert!(
             self.value >= bound,
             "bota_testkit: {} expected >= {bound}, got {}",
@@ -607,11 +659,12 @@ impl AssertOrd<i32> for Observed<i32> {
 
     #[track_caller]
     fn assert_in(&self, range: RangeInclusive<i32>) {
-        if let Some(meta) = &self.meta
-            && let Some(kind) = lower_i32_range(&meta.prop, *range.start(), *range.end())
-        {
-            self.record_kind(kind);
-        }
+        self.record_lowered(
+            self.meta
+                .as_ref()
+                .and_then(|m| lower_i32_range(&m.prop, *range.start(), *range.end())),
+            "assert_in",
+        );
         assert!(
             range.contains(&self.value),
             "bota_testkit: {} expected in {}..={}, got {}",
@@ -626,11 +679,12 @@ impl AssertOrd<i32> for Observed<i32> {
 impl AssertNum<i32, i32> for Observed<i32> {
     #[track_caller]
     fn assert_near(&self, expected: i32, tol: i32) {
-        if let Some(meta) = &self.meta
-            && let Some(kind) = lower_i32_near(&meta.prop, expected, tol.abs())
-        {
-            self.record_kind(kind);
-        }
+        self.record_lowered(
+            self.meta
+                .as_ref()
+                .and_then(|m| lower_i32_near(&m.prop, expected, tol.abs())),
+            "assert_near",
+        );
         let diff = (i64::from(self.value) - i64::from(expected)).abs();
         assert!(
             diff <= i64::from(tol.abs()),
@@ -646,11 +700,12 @@ impl AssertNum<i32, i32> for Observed<i32> {
 impl AssertEq<u8> for Observed<u8> {
     #[track_caller]
     fn assert_eq(&self, expected: u8) {
-        if let Some(meta) = &self.meta
-            && let Some(kind) = lower_u8_eq(&meta.prop, expected)
-        {
-            self.record_kind(kind);
-        }
+        self.record_lowered(
+            self.meta
+                .as_ref()
+                .and_then(|m| lower_u8_eq(&m.prop, expected)),
+            "assert_eq",
+        );
         assert_eq!(
             self.value,
             expected,
@@ -662,6 +717,7 @@ impl AssertEq<u8> for Observed<u8> {
 
     #[track_caller]
     fn assert_ne(&self, unexpected: u8) {
+        self.record_lowered(None, "assert_ne");
         assert_ne!(
             self.value,
             unexpected,
@@ -675,6 +731,7 @@ impl AssertEq<u8> for Observed<u8> {
 impl AssertOrd<u8> for Observed<u8> {
     #[track_caller]
     fn assert_lt(&self, bound: u8) {
+        self.record_lowered(None, "assert_lt");
         assert!(
             self.value < bound,
             "bota_testkit: {} expected < {bound}, got {}",
@@ -684,6 +741,7 @@ impl AssertOrd<u8> for Observed<u8> {
     }
     #[track_caller]
     fn assert_le(&self, bound: u8) {
+        self.record_lowered(None, "assert_le");
         assert!(
             self.value <= bound,
             "bota_testkit: {} expected <= {bound}, got {}",
@@ -693,6 +751,7 @@ impl AssertOrd<u8> for Observed<u8> {
     }
     #[track_caller]
     fn assert_gt(&self, bound: u8) {
+        self.record_lowered(None, "assert_gt");
         assert!(
             self.value > bound,
             "bota_testkit: {} expected > {bound}, got {}",
@@ -702,6 +761,7 @@ impl AssertOrd<u8> for Observed<u8> {
     }
     #[track_caller]
     fn assert_ge(&self, bound: u8) {
+        self.record_lowered(None, "assert_ge");
         assert!(
             self.value >= bound,
             "bota_testkit: {} expected >= {bound}, got {}",
@@ -711,6 +771,7 @@ impl AssertOrd<u8> for Observed<u8> {
     }
     #[track_caller]
     fn assert_in(&self, range: RangeInclusive<u8>) {
+        self.record_lowered(None, "assert_in");
         assert!(
             range.contains(&self.value),
             "bota_testkit: {} expected in {:?}, got {}",
@@ -726,11 +787,12 @@ impl AssertOrd<u8> for Observed<u8> {
 impl AssertEq<bool> for Observed<bool> {
     #[track_caller]
     fn assert_eq(&self, expected: bool) {
-        if let Some(meta) = &self.meta
-            && let Some(kind) = lower_bool_eq(&meta.prop, expected)
-        {
-            self.record_kind(kind);
-        }
+        self.record_lowered(
+            self.meta
+                .as_ref()
+                .and_then(|m| lower_bool_eq(&m.prop, expected)),
+            "assert_eq",
+        );
         assert_eq!(
             self.value,
             expected,
@@ -763,11 +825,12 @@ impl AssertBool for Observed<bool> {
 impl AssertEq<Fixed> for Observed<Fixed> {
     #[track_caller]
     fn assert_eq(&self, expected: Fixed) {
-        if let Some(meta) = &self.meta
-            && let Some(kind) = lower_fixed_eq(&meta.prop, expected)
-        {
-            self.record_kind(kind);
-        }
+        self.record_lowered(
+            self.meta
+                .as_ref()
+                .and_then(|m| lower_fixed_eq(&m.prop, expected)),
+            "assert_eq",
+        );
         assert_eq!(
             self.value,
             expected,
@@ -779,6 +842,7 @@ impl AssertEq<Fixed> for Observed<Fixed> {
 
     #[track_caller]
     fn assert_ne(&self, unexpected: Fixed) {
+        self.record_lowered(None, "assert_ne");
         assert_ne!(
             self.value,
             unexpected,
@@ -792,17 +856,18 @@ impl AssertEq<Fixed> for Observed<Fixed> {
 impl AssertOrd<Fixed> for Observed<Fixed> {
     #[track_caller]
     fn assert_lt(&self, bound: Fixed) {
-        if let Some(meta) = &self.meta
-            && let Some(kind) = lower_fixed_range(
-                &meta.prop,
-                Fixed::MIN,
-                Fixed {
-                    raw: bound.raw.saturating_sub(1),
-                },
-            )
-        {
-            self.record_kind(kind);
-        }
+        self.record_lowered(
+            self.meta.as_ref().and_then(|m| {
+                lower_fixed_range(
+                    &m.prop,
+                    Fixed::MIN,
+                    Fixed {
+                        raw: bound.raw.saturating_sub(1),
+                    },
+                )
+            }),
+            "assert_lt",
+        );
         assert!(
             self.value < bound,
             "bota_testkit: {} expected < {bound:?}, got {:?}",
@@ -812,11 +877,12 @@ impl AssertOrd<Fixed> for Observed<Fixed> {
     }
     #[track_caller]
     fn assert_le(&self, bound: Fixed) {
-        if let Some(meta) = &self.meta
-            && let Some(kind) = lower_fixed_range(&meta.prop, Fixed::MIN, bound)
-        {
-            self.record_kind(kind);
-        }
+        self.record_lowered(
+            self.meta
+                .as_ref()
+                .and_then(|m| lower_fixed_range(&m.prop, Fixed::MIN, bound)),
+            "assert_le",
+        );
         assert!(
             self.value <= bound,
             "bota_testkit: {} expected <= {bound:?}, got {:?}",
@@ -826,17 +892,18 @@ impl AssertOrd<Fixed> for Observed<Fixed> {
     }
     #[track_caller]
     fn assert_gt(&self, bound: Fixed) {
-        if let Some(meta) = &self.meta
-            && let Some(kind) = lower_fixed_range(
-                &meta.prop,
-                Fixed {
-                    raw: bound.raw.saturating_add(1),
-                },
-                Fixed::MAX,
-            )
-        {
-            self.record_kind(kind);
-        }
+        self.record_lowered(
+            self.meta.as_ref().and_then(|m| {
+                lower_fixed_range(
+                    &m.prop,
+                    Fixed {
+                        raw: bound.raw.saturating_add(1),
+                    },
+                    Fixed::MAX,
+                )
+            }),
+            "assert_gt",
+        );
         assert!(
             self.value > bound,
             "bota_testkit: {} expected > {bound:?}, got {:?}",
@@ -846,11 +913,12 @@ impl AssertOrd<Fixed> for Observed<Fixed> {
     }
     #[track_caller]
     fn assert_ge(&self, bound: Fixed) {
-        if let Some(meta) = &self.meta
-            && let Some(kind) = lower_fixed_range(&meta.prop, bound, Fixed::MAX)
-        {
-            self.record_kind(kind);
-        }
+        self.record_lowered(
+            self.meta
+                .as_ref()
+                .and_then(|m| lower_fixed_range(&m.prop, bound, Fixed::MAX)),
+            "assert_ge",
+        );
         assert!(
             self.value >= bound,
             "bota_testkit: {} expected >= {bound:?}, got {:?}",
@@ -860,11 +928,12 @@ impl AssertOrd<Fixed> for Observed<Fixed> {
     }
     #[track_caller]
     fn assert_in(&self, range: RangeInclusive<Fixed>) {
-        if let Some(meta) = &self.meta
-            && let Some(kind) = lower_fixed_range(&meta.prop, *range.start(), *range.end())
-        {
-            self.record_kind(kind);
-        }
+        self.record_lowered(
+            self.meta
+                .as_ref()
+                .and_then(|m| lower_fixed_range(&m.prop, *range.start(), *range.end())),
+            "assert_in",
+        );
         assert!(
             range.contains(&self.value),
             "bota_testkit: {} expected in {:?}, got {:?}",
@@ -878,11 +947,12 @@ impl AssertOrd<Fixed> for Observed<Fixed> {
 impl AssertNum<Fixed, Fixed> for Observed<Fixed> {
     #[track_caller]
     fn assert_near(&self, expected: Fixed, tol: Fixed) {
-        if let Some(meta) = &self.meta
-            && let Some(kind) = lower_fixed_near(&meta.prop, expected, tol)
-        {
-            self.record_kind(kind);
-        }
+        self.record_lowered(
+            self.meta
+                .as_ref()
+                .and_then(|m| lower_fixed_near(&m.prop, expected, tol)),
+            "assert_near",
+        );
         let diff = (i64::from(self.value.raw) - i64::from(expected.raw)).abs();
         let bound = i64::from(tol.raw).abs();
         assert!(
@@ -899,11 +969,12 @@ impl AssertNum<Fixed, Fixed> for Observed<Fixed> {
 impl AssertEq<Duration> for Observed<Duration> {
     #[track_caller]
     fn assert_eq(&self, expected: Duration) {
-        if let Some(meta) = &self.meta
-            && let Some(kind) = lower_dur_eq(&meta.prop, expected)
-        {
-            self.record_kind(kind);
-        }
+        self.record_lowered(
+            self.meta
+                .as_ref()
+                .and_then(|m| lower_dur_eq(&m.prop, expected)),
+            "assert_eq",
+        );
         assert_eq!(
             self.value,
             expected,
@@ -915,6 +986,7 @@ impl AssertEq<Duration> for Observed<Duration> {
 
     #[track_caller]
     fn assert_ne(&self, unexpected: Duration) {
+        self.record_lowered(None, "assert_ne");
         assert_ne!(
             self.value,
             unexpected,
@@ -928,6 +1000,16 @@ impl AssertEq<Duration> for Observed<Duration> {
 impl AssertOrd<Duration> for Observed<Duration> {
     #[track_caller]
     fn assert_lt(&self, bound: Duration) {
+        self.record_lowered(
+            self.meta.as_ref().and_then(|m| {
+                lower_dur_range(
+                    &m.prop,
+                    Duration::ZERO,
+                    bound.saturating_sub(Duration::from_nanos(1)),
+                )
+            }),
+            "assert_lt",
+        );
         assert!(
             self.value < bound,
             "bota_testkit: {} expected < {bound:?}, got {:?}",
@@ -937,6 +1019,12 @@ impl AssertOrd<Duration> for Observed<Duration> {
     }
     #[track_caller]
     fn assert_le(&self, bound: Duration) {
+        self.record_lowered(
+            self.meta
+                .as_ref()
+                .and_then(|m| lower_dur_range(&m.prop, Duration::ZERO, bound)),
+            "assert_le",
+        );
         assert!(
             self.value <= bound,
             "bota_testkit: {} expected <= {bound:?}, got {:?}",
@@ -946,6 +1034,16 @@ impl AssertOrd<Duration> for Observed<Duration> {
     }
     #[track_caller]
     fn assert_gt(&self, bound: Duration) {
+        self.record_lowered(
+            self.meta.as_ref().and_then(|m| {
+                lower_dur_range(
+                    &m.prop,
+                    bound.saturating_add(Duration::from_nanos(1)),
+                    DURATION_CEILING,
+                )
+            }),
+            "assert_gt",
+        );
         assert!(
             self.value > bound,
             "bota_testkit: {} expected > {bound:?}, got {:?}",
@@ -955,6 +1053,12 @@ impl AssertOrd<Duration> for Observed<Duration> {
     }
     #[track_caller]
     fn assert_ge(&self, bound: Duration) {
+        self.record_lowered(
+            self.meta
+                .as_ref()
+                .and_then(|m| lower_dur_range(&m.prop, bound, DURATION_CEILING)),
+            "assert_ge",
+        );
         assert!(
             self.value >= bound,
             "bota_testkit: {} expected >= {bound:?}, got {:?}",
@@ -964,6 +1068,12 @@ impl AssertOrd<Duration> for Observed<Duration> {
     }
     #[track_caller]
     fn assert_in(&self, range: RangeInclusive<Duration>) {
+        self.record_lowered(
+            self.meta
+                .as_ref()
+                .and_then(|m| lower_dur_range(&m.prop, *range.start(), *range.end())),
+            "assert_in",
+        );
         assert!(
             range.contains(&self.value),
             "bota_testkit: {} expected in {:?}, got {:?}",
@@ -977,11 +1087,12 @@ impl AssertOrd<Duration> for Observed<Duration> {
 impl AssertNum<Duration, Duration> for Observed<Duration> {
     #[track_caller]
     fn assert_near(&self, expected: Duration, tol: Duration) {
-        if let Some(meta) = &self.meta
-            && let Some(kind) = lower_dur_near(&meta.prop, expected, tol)
-        {
-            self.record_kind(kind);
-        }
+        self.record_lowered(
+            self.meta
+                .as_ref()
+                .and_then(|m| lower_dur_near(&m.prop, expected, tol)),
+            "assert_near",
+        );
         let diff = self.value.abs_diff(expected);
         assert!(
             diff <= tol,
@@ -997,11 +1108,14 @@ impl AssertNum<Duration, Duration> for Observed<Duration> {
 impl AssertEq<Vec2> for Observed<Vec2> {
     #[track_caller]
     fn assert_eq(&self, expected: Vec2) {
-        self.record_kind(AssertionKind::PosNear {
-            x: f64::from(expected.x.to_f32()),
-            y: f64::from(expected.y.to_f32()),
-            tol: 16.0,
-        });
+        self.record_lowered(
+            Some(AssertionKind::PosNear {
+                x: f64::from(expected.x.to_f32()),
+                y: f64::from(expected.y.to_f32()),
+                tol: POSITION_ROUNDING,
+            }),
+            "assert_eq",
+        );
         assert_eq!(
             self.value,
             expected,
@@ -1013,6 +1127,7 @@ impl AssertEq<Vec2> for Observed<Vec2> {
 
     #[track_caller]
     fn assert_ne(&self, unexpected: Vec2) {
+        self.record_lowered(None, "assert_ne");
         assert_ne!(
             self.value,
             unexpected,
@@ -1026,11 +1141,14 @@ impl AssertEq<Vec2> for Observed<Vec2> {
 impl AssertPos for Observed<Vec2> {
     #[track_caller]
     fn assert_near(&self, target: Vec2, radius: Fixed) {
-        self.record_kind(AssertionKind::PosNear {
-            x: f64::from(target.x.to_f32()),
-            y: f64::from(target.y.to_f32()),
-            tol: f64::from(radius.to_f32()).max(16.0),
-        });
+        self.record_lowered(
+            Some(AssertionKind::PosNear {
+                x: f64::from(target.x.to_f32()),
+                y: f64::from(target.y.to_f32()),
+                tol: f64::from(radius.to_f32()).max(POSITION_ROUNDING),
+            }),
+            "assert_near",
+        );
         assert!(
             self.value.within(target, radius),
             "bota_testkit: {} expected within {:?}u of {target:?}, got {:?} (dist={}u)",
@@ -1491,15 +1609,21 @@ impl<'a> ObservedDamage<'a> {
             q.total()
         };
 
+        // Damage from a map rule has no ability or item key Dota could filter by.
+        let prop = if matches!(self.inflictor_filter, Some(Inflictor::MapRule(_))) {
+            PropKind::Plain("damage_by_map_rule")
+        } else {
+            PropKind::DamageTaken {
+                window,
+                damage_kind: self.kind_filter.map(damage_kind_to_ir),
+                inflictor: inflictor_key,
+            }
+        };
         Observed::new(
             amount,
             Some(ObservedMeta {
                 actor: rec_actor,
-                prop: PropKind::DamageTaken {
-                    window,
-                    damage_kind: self.kind_filter.map(damage_kind_to_ir),
-                    inflictor: inflictor_key,
-                },
+                prop,
                 tick,
                 rec: rec_ctx,
                 dota_bug: self.dota_bug.clone(),
@@ -1554,6 +1678,103 @@ mod fixed_ord_recording_tests {
     use crate::vscript::recorder::ScenarioRecorder;
     use crate::vscript::{VscriptOptions, compile_to_vscript};
     use crate::{ARENA_WEST, ScenarioBuilder, Seat};
+
+    fn recorded_sven() -> (crate::TestServer, crate::SeatHandle) {
+        let seat_spec = Seat::rad(HeroId::SVEN).at(ARENA_WEST).level(10).passive();
+        let (mut s, [sven]) = ScenarioBuilder::new()
+            .no_creeps()
+            .all_vision(true)
+            .seats([seat_spec.clone()])
+            .build();
+        let seats_slice = [seat_spec];
+        let mut rec = ScenarioRecorder::new(
+            PathBuf::new(),
+            1,
+            DOTA_ID,
+            RulePreset::default(),
+            false,
+            false,
+            false,
+            Some(true),
+            true,
+            None,
+            None,
+            false,
+            false,
+            false,
+            &seats_slice,
+        );
+        let views = vec![s.own_hero_view(0)];
+        rec.finalize_setup(
+            s.current_tick(),
+            &seats_slice,
+            &views,
+            &[false],
+            &[false],
+            &[0],
+            false,
+            false,
+        );
+        s.attach_vscript_recorder(rec);
+        (s, sven)
+    }
+
+    fn recorded_ir(mut s: crate::TestServer) -> crate::vscript::ScenarioIr {
+        let rec_rc = s.recorder.take().expect("attached recorder");
+        rec_rc.borrow().scenario_clone()
+    }
+
+    #[test]
+    fn an_assertion_without_a_dota_check_marks_the_export_unsupported() {
+        let (s, sven) = recorded_sven();
+        s.observe(sven)
+            .ability(bota_proto::AbilityId::STORM_BOLT)
+            .level
+            .assert_ge(0);
+        let ir = recorded_ir(s);
+        let reason = format!("{:?}", ir.unsupported.expect("loud, not silent"));
+        assert!(
+            reason.contains("ability_level.sven_storm_bolt.assert_ge"),
+            "{reason}"
+        );
+    }
+
+    #[test]
+    fn assert_ne_marks_the_export_unsupported() {
+        let (s, sven) = recorded_sven();
+        s.observe(sven).hp.assert_ne(1);
+        let ir = recorded_ir(s);
+        let reason = format!("{:?}", ir.unsupported.expect("loud, not silent"));
+        assert!(reason.contains("hp.assert_ne"), "{reason}");
+    }
+
+    #[test]
+    fn a_cooldown_bound_lowers_to_a_dota_cooldown_range() {
+        let (s, sven) = recorded_sven();
+        s.observe(sven)
+            .ability(bota_proto::AbilityId::STORM_BOLT)
+            .cooldown
+            .assert_le(std::time::Duration::from_secs(1));
+        let ir = recorded_ir(s);
+        assert!(ir.unsupported.is_none(), "{:?}", ir.unsupported);
+        let kinds: Vec<_> = ir
+            .steps
+            .iter()
+            .filter_map(|step| match step {
+                StepIr::Checkpoint(cp) => Some(cp.assertions.iter().map(|a| a.kind.clone())),
+                _ => None,
+            })
+            .flatten()
+            .collect();
+        assert_eq!(
+            kinds,
+            vec![AssertionKind::AbilityCooldownNear {
+                ability_key: "sven_storm_bolt".into(),
+                expected: 0.5,
+                tol: 0.5,
+            }]
+        );
+    }
 
     #[test]
     fn assert_ord_fixed_records_move_speed_and_armor_ranges_into_vscript() {

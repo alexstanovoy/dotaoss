@@ -229,11 +229,39 @@ impl TestServer {
         ObservedDamage::new(self, victim, Some(mark))
     }
 
+    /// Notes a read made by the test itself (not by testkit's own helpers) outside the `observe`
+    /// API; returns whether it was the test's.
+    #[track_caller]
+    pub(crate) fn note_raw_read(&self, what: impl FnOnce() -> String) -> bool {
+        let by_test = !std::panic::Location::caller()
+            .file()
+            .contains("bota_testkit");
+        if by_test
+            && !self.is_recording_suppressed()
+            && let Some(rec) = &self.recorder
+            && let Ok(mut r) = rec.try_borrow_mut()
+        {
+            r.note_raw_read(what());
+        }
+        by_test
+    }
+
     pub(crate) fn vscript_owned_rec(&self, actor: ActorRef) -> Option<OwnedRecHandle> {
         let rec = self.recorder.as_ref()?;
         let rec_actor = match actor {
-            ActorRef::Seat(seat) => ActorRecId::Seat(u8::try_from(seat.index()).ok()?),
-            ActorRef::Unit(unit) => self.unit_rec_id(unit.id())?,
+            ActorRef::Seat(seat) => u8::try_from(seat.index()).ok().map(ActorRecId::Seat),
+            ActorRef::Unit(unit) => self.unit_rec_id(unit.id()),
+        };
+        let Some(rec_actor) = rec_actor else {
+            // An observation of a unit the export does not know cannot be checked on Dota.
+            if !self.is_recording_suppressed()
+                && let Ok(mut r) = rec.try_borrow_mut()
+            {
+                r.mark_unsupported(UnsupportedReason::Other(format!(
+                    "observes {actor:?}, a unit the export does not track"
+                )));
+            }
+            return None;
         };
         Some((Rc::clone(rec), Rc::clone(&self.suppress_depth), rec_actor))
     }
@@ -322,6 +350,7 @@ impl TestServer {
     #[track_caller]
     #[must_use]
     pub fn full_view(&self) -> TeamView<'_> {
+        self.note_raw_read(|| "spectator view".to_string());
         TeamView::with_rate(
             self.spectator()
                 .current()
@@ -330,8 +359,10 @@ impl TestServer {
         )
     }
 
+    #[track_caller]
     #[must_use]
     pub fn history(&self, seat: SeatHandle) -> &[WorldView] {
+        self.note_raw_read(|| format!("view history of seat {}", seat.seat));
         &self.history[seat.index()]
     }
 
@@ -981,6 +1012,7 @@ impl TestServer {
             ActorRef::Unit(u) => self.unit(u),
         }
     }
+    #[track_caller]
     #[must_use]
     pub fn try_actor_view(&self, actor: impl IntoActor) -> Option<UnitSnap<'_>> {
         match actor.into_actor() {
@@ -996,13 +1028,16 @@ impl TestServer {
             ActorRef::Unit(u) => self.unit_view(u),
         }
     }
+    #[track_caller]
     #[must_use]
     pub fn try_view(&self, seat: SeatHandle) -> Option<HeroSnap<'_>> {
         let raw = self.own_hero_view(seat.index())?;
         let tick = self.current_tick();
         let actor_id = ActorRecId::Seat(seat.seat);
+        let by_test = self.note_raw_read(|| format!("view of seat {}", seat.seat));
         let rec_ctx = self.recorder.as_ref().map(|recorder| {
-            if !self.is_recording_suppressed()
+            if by_test
+                && !self.is_recording_suppressed()
                 && let Ok(mut r) = recorder.try_borrow_mut()
             {
                 r.record_unit_view_read(tick, actor_id, raw);
@@ -1118,19 +1153,23 @@ impl TestServer {
             )
         })
     }
+    #[track_caller]
     #[must_use]
     pub fn try_unit_view(&self, unit: UnitHandle) -> Option<UnitSnap<'_>> {
         self.try_unit_view_for(unit.controller, unit)
     }
+    #[track_caller]
     #[must_use]
     pub fn try_unit_view_for(&self, viewer: SeatHandle, unit: UnitHandle) -> Option<UnitSnap<'_>> {
         let idx = viewer.index();
         let id = self.try_resolve_unit_entity(idx, unit)?;
         let raw = self.raw_view(idx).unit(id)?;
+        let by_test = self.note_raw_read(|| format!("view of unit {:?}", unit.id()));
         let rec_ctx = self.recorder.as_ref().and_then(|recorder| {
             let actor_id = recorder.try_borrow().ok()?.unit_rec_id(unit.id())?;
             let tick = self.current_tick();
-            if !self.is_recording_suppressed()
+            if by_test
+                && !self.is_recording_suppressed()
                 && let Ok(mut r) = recorder.try_borrow_mut()
             {
                 r.record_unit_view_read(tick, actor_id, raw);
@@ -1157,10 +1196,12 @@ impl TestServer {
                 format_duration(self.game_time())
             )
         });
+        let by_test = self.note_raw_read(|| format!("view of unit {:?}", unit.id()));
         let rec_ctx = self.recorder.as_ref().and_then(|recorder| {
             let actor_id = recorder.try_borrow().ok()?.unit_rec_id(unit.id())?;
             let tick = self.current_tick();
-            if !self.is_recording_suppressed()
+            if by_test
+                && !self.is_recording_suppressed()
                 && let Ok(mut r) = recorder.try_borrow_mut()
             {
                 r.record_unit_view_read(tick, actor_id, view);
@@ -1174,21 +1215,26 @@ impl TestServer {
         });
         UnitSnap::with_rec(view, self.tick_rate(), rec_ctx)
     }
+    #[track_caller]
     #[must_use]
     pub fn view_of(&self, seat: SeatHandle) -> TeamView<'_> {
+        self.note_raw_read(|| format!("world view of seat {}", seat.seat));
         TeamView::with_rate(self.raw_view(seat.index()), self.tick_rate())
     }
     #[track_caller]
     #[must_use]
     pub fn player(&self, seat: SeatHandle) -> PlayerSnap<'_> {
+        self.note_raw_read(|| format!("player state of seat {}", seat.seat));
         PlayerSnap::new(
             self.own_player_view(seat.index()).expect("own PlayerView"),
             self.raw_view(seat.index()).tick,
             self.tick_rate(),
         )
     }
+    #[track_caller]
     #[must_use]
     pub fn events_for(&self, seat: SeatHandle) -> EventLog<'_> {
+        self.note_raw_read(|| format!("event log of seat {}", seat.seat));
         EventLog::new(self, seat)
     }
 

@@ -1314,7 +1314,14 @@ impl<'a> DamageQuery<'a> {
     #[must_use]
     pub fn total(&self) -> i32 {
         let total: i32 = self.amounts().into_iter().sum();
-        if !self.server.is_recording_suppressed()
+        // Dota's damage events name the victim and the ability or item only: a total filtered by
+        // source, criticals, removal or a map rule has no Dota counterpart and stays a raw read.
+        let representable = matches!(self.filter.source, EntityFilter::Any)
+            && !self.filter.critical
+            && self.filter.removal.is_none()
+            && !matches!(self.filter.inflictor, Some(Inflictor::MapRule(_)));
+        if representable
+            && !self.server.is_recording_suppressed()
             && let Some(rec_cell) = self.server.recorder.as_ref()
             && let Some(actor_id) = self.filter.recorded_target
             && let Ok(mut rec) = rec_cell.try_borrow_mut()

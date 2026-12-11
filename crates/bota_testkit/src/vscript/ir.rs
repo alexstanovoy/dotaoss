@@ -43,6 +43,10 @@ pub struct ScenarioIr {
     pub steps: Vec<StepIr>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unsupported: Option<UnsupportedReason>,
+    /// Reads the test made outside the `observe` API (`view`, `player`, event logs): whatever it
+    /// asserted on them is invisible to the export, so a run on Dota can at best be partial.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub raw_reads: Vec<String>,
 }
 
 impl ScenarioIr {
@@ -57,6 +61,7 @@ impl ScenarioIr {
             setup: SetupIr::default(),
             steps: Vec::new(),
             unsupported: None,
+            raw_reads: Vec::new(),
         }
     }
 

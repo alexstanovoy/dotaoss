@@ -180,6 +180,14 @@ impl ScenarioRecorder {
         self.disabled || self.suppress_depth.get() > 0
     }
 
+    /// Notes a read the test made outside the `observe` API (once per kind of read).
+    pub(crate) fn note_raw_read(&mut self, what: String) {
+        if self.is_suppressed() || self.scenario.raw_reads.contains(&what) {
+            return;
+        }
+        self.scenario.raw_reads.push(what);
+    }
+
     pub(crate) fn mark_unsupported(&mut self, reason: UnsupportedReason) {
         if self.scenario.unsupported.is_none() {
             self.scenario.unsupported = Some(reason);
@@ -780,7 +788,7 @@ impl ScenarioRecorder {
             AssertionKind::PosNear {
                 x: pos.x,
                 y: pos.y,
-                tol: 64.0,
+                tol: crate::observe::POSITION_ROUNDING,
             },
         );
         self.push_assertion(
