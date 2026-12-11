@@ -14,7 +14,7 @@ use bota_proto::{
 };
 
 use super::record::{
-    self, MatchRulesMeta, MetaHeader, MetaRecord, Origin, SeatIdentity, Who, stat,
+    self, DotaShowcase, MatchRulesMeta, MetaHeader, MetaRecord, Origin, SeatIdentity, Who, stat,
 };
 use super::write::Writer;
 use crate::limits::{MAX_MINUTES, MAX_TRACKED};
@@ -383,6 +383,15 @@ impl Recorder {
         if self.running() && self.origin == Origin::DotaDem {
             self.out
                 .push(&MetaRecord::DotaHighlight { tick, demo_tick }, false);
+        }
+    }
+
+    pub(crate) fn dota_showcase(&mut self, showcase: DotaShowcase) {
+        if self.running()
+            && self.origin == Origin::DotaDem
+            && showcase.end_demo_tick > showcase.start_demo_tick
+        {
+            self.out.push(&MetaRecord::DotaShowcase(showcase), false);
         }
     }
 

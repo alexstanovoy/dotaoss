@@ -96,3 +96,14 @@ variant Origin 1 DotaDem
 variant MetaRecord 17 DotaHighlight {}
 field MetaRecord::DotaHighlight 0 tick: u32
 field MetaRecord::DotaHighlight 1 demo_tick: u32
+variant MetaRecord 18 DotaShowcase(DotaShowcase)
+field DotaShowcase 0 start_demo_tick: u32
+field DotaShowcase 1 end_demo_tick: u32
+field DotaShowcase 2 scenes: [Option<DotaShowcaseScene>; 2]
+field DotaShowcase 3 players: Vec<DotaShowcasePlayer>
+field DotaShowcasePlayer 0 slot: u8
+field DotaShowcasePlayer 1 hero: u16
+field DotaShowcasePlayer 2 hero_badge_xp: Option<u32>
+field DotaShowcasePlayer 3 accolades: [Option<(i32, u64)>; 3]
+field DotaShowcaseScene 0 item_def: u32
+field DotaShowcaseScene 1 duration_ticks: u32

@@ -336,6 +336,13 @@ impl ReplayWriter {
         }
     }
 
+    /// Records the demo's team showcase facts after the converted `MatchStart`.
+    pub fn record_dota_showcase(&mut self, showcase: crate::meta::DotaShowcase) {
+        if let Some(meta) = self.meta.as_mut() {
+            meta.recorder.dota_showcase(showcase);
+        }
+    }
+
     /// Whether the writer has closed its stream early due to a cap or write error.
     pub fn is_truncated(&self) -> bool {
         self.truncated

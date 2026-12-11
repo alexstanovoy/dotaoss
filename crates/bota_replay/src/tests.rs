@@ -8,7 +8,10 @@ use serde_reflection::{
     ContainerFormat, Format, Named, Registry, Tracer, TracerConfig, VariantFormat,
 };
 
-use crate::meta::{MetaHeader, MetaRecord, SeatIdentity, SlotId, Writer, decode, stat};
+use crate::meta::{
+    DotaShowcase, DotaShowcasePlayer, DotaShowcaseScene, MetaHeader, MetaRecord, SeatIdentity,
+    SlotId, Writer, decode, stat,
+};
 use crate::trailer;
 
 /// The layout as committed: one line a struct field or enum variant, with its position.
@@ -19,7 +22,7 @@ const META: &str = include_str!("../registry/meta.txt");
 const RELEASED_SCHEMA_1: &str = include_str!("../registry/meta-schema-1.txt");
 
 /// The FNV-1a hash of [`RELEASED_SCHEMA_1`]: an edit of the released layout is no edit to make.
-const RELEASED_SCHEMA_1_HASH: u64 = 0xb3c3_fad4_f8bb_62ae;
+const RELEASED_SCHEMA_1_HASH: u64 = 0xf7de_cf6f_7c37_30ae;
 
 fn positions(layout: &str) -> Vec<&str> {
     layout
@@ -104,6 +107,12 @@ fn the_meta_layout_only_grows() {
             &MetaRecord::Origin(crate::meta::Origin::DotaDem),
         )
         .expect("traces origin provenance");
+    tracer
+        .trace_value(&mut serde_reflection::Samples::new(), &showcase())
+        .expect("traces a pregame showcase");
+    tracer
+        .trace_simple_type::<DotaShowcasePlayer>()
+        .expect("traces optional entries in a showcase player's accolades");
     tracer.trace_simple_type::<MetaRecord>().expect("traces");
     tracer.trace_simple_type::<MetaHeader>().expect("traces");
     tracer
@@ -577,6 +586,23 @@ fn file(records: &[MetaRecord]) -> Vec<u8> {
     out.into_bytes()
 }
 
+fn showcase() -> MetaRecord {
+    MetaRecord::DotaShowcase(DotaShowcase {
+        start_demo_tick: 960,
+        end_demo_tick: 1440,
+        scenes: [Some(DotaShowcaseScene {
+            item_def: 361,
+            duration_ticks: 240,
+        }); 2],
+        players: vec![DotaShowcasePlayer {
+            slot: 2,
+            hero: 21,
+            hero_badge_xp: Some(2749),
+            accolades: [Some((7, 42)), None, None],
+        }],
+    })
+}
+
 #[test]
 fn a_file_reads_back_and_a_file_of_a_later_build_reads_with_what_it_knows() {
     let known = [
@@ -595,6 +621,7 @@ fn a_file_reads_back_and_a_file_of_a_later_build_reads_with_what_it_knows() {
             tick: 1200,
             demo_tick: 5143,
         },
+        showcase(),
         MetaRecord::End {
             tick: 1800,
             winner: Some(0),

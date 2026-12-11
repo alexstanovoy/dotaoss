@@ -65,6 +65,7 @@ use crate::{ConvertError, ConvertOptions};
 mod combat_state;
 mod item_procs;
 mod projection;
+mod showcase;
 mod source_events;
 mod tether_visibility;
 use combat_state::{
@@ -92,6 +93,7 @@ const BROADCAST_TICKS: u32 = 3;
 const DOTA_STATE_PRE_GAME: i32 = 4;
 const DOTA_STATE_GAME_IN_PROGRESS: i32 = 5;
 const DOTA_STATE_POST_GAME: i32 = 6;
+const DOTA_STATE_TEAM_SHOWCASE: i32 = 8;
 const DOTA_CONNECTION_ABANDONED: i32 = 4;
 const SCAN_TEAMS: [Team; 2] = [Team::Radiant, Team::Dire];
 const STATIC_REMNANT_MARKER: &str = "npc_dota_stormspirit_remnant";
@@ -1963,6 +1965,7 @@ struct Converter {
 
     // Match lifecycle state.
     current_game_state: i32,
+    showcase: Option<bota_replay::meta::DotaShowcase>,
     post_game_emitted: bool,
     file_info_match_id: Option<u64>,
     file_info_winner: Option<Team>,
@@ -2081,6 +2084,7 @@ impl Converter {
             abandoned_slots: BTreeSet::new(),
             leaves: Vec::new(),
             current_game_state: 0,
+            showcase: None,
             post_game_emitted: false,
             file_info_match_id: None,
             file_info_winner: None,
@@ -2764,6 +2768,7 @@ impl Converter {
 
         let game_state = read_i32(gr_ent, self.gamerules.game_state.as_ref()).unwrap_or(0);
         self.current_game_state = game_state;
+        self.observe_showcase(demo_tick, game_state, entities, gr_ent);
         let paused = read_bool(gr_ent, self.gamerules.game_paused.as_ref()).unwrap_or(false);
         let total_paused =
             read_i32(gr_ent, self.gamerules.total_paused_ticks.as_ref()).unwrap_or(0);
@@ -3551,6 +3556,9 @@ impl Converter {
 
         let info = build_match_info(match_id, self.active_picks.clone());
         writer.record(&ReplayRecord::Msg(ServerMsg::MatchStart { info }));
+        if let Some(showcase) = self.showcase.take() {
+            writer.record_dota_showcase(showcase);
+        }
         for pick in &self.active_picks {
             let name = if self.anonymize_names {
                 match pick.team {

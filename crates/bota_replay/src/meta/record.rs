@@ -172,6 +172,37 @@ pub enum MetaRecord {
         tick: u32,
         demo_tick: u32,
     },
+    /// The original demo's team showcase preceding the first converted gameplay snapshot.
+    DotaShowcase(DotaShowcase),
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct DotaShowcase {
+    pub start_demo_tick: u32,
+    /// The first demo tick after the showcase.
+    pub end_demo_tick: u32,
+    /// Radiant then Dire. A missing scene is not replaced with a different item.
+    pub scenes: [Option<DotaShowcaseScene>; 2],
+    #[serde(deserialize_with = "bota_proto::deserialize_bounded_seq::<_, _, 10>")]
+    pub players: Vec<DotaShowcasePlayer>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DotaShowcaseScene {
+    /// The installed game's economy item defining the team's scene.
+    pub item_def: u32,
+    /// The recorded team showcase duration, in demo ticks.
+    pub duration_ticks: u32,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DotaShowcasePlayer {
+    pub slot: u8,
+    /// The hero selected when the showcase began, before any later pregame swaps.
+    pub hero: u16,
+    pub hero_badge_xp: Option<u32>,
+    /// The demo's three accolade type and data pairs, in their authored order.
+    pub accolades: [Option<(i32, u64)>; 3],
 }
 
 /// Durable primitive encoding of `bota_proto::MatchRules` so a later wire
@@ -302,7 +333,7 @@ fn read_version<'de, D: serde::Deserializer<'de>>(
 
 impl MetaRecord {
     /// Kept in step with the append-only registry by the layout contract.
-    pub(crate) const LAST_KIND: u32 = 17;
+    pub(crate) const LAST_KIND: u32 = 18;
     /// Wire discriminant of [`MetaRecord::Origin`], checked for forward-compatible future origins.
     pub(crate) const ORIGIN_KIND: u32 = 16;
 }
