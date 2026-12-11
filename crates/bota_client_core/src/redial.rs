@@ -168,6 +168,7 @@ impl Rejoin {
             | ClientMsg::SetCaptain { .. }
             | ClientMsg::CmBan { .. }
             | ClientMsg::CmPick { .. }
+            | ClientMsg::Camera(_)
             | ClientMsg::Say(_) => {
                 return msg;
             }

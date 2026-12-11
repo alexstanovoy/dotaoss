@@ -1,8 +1,8 @@
 //! The messages themselves, and the lobby types they carry.
 
 use crate::{
-    AbilityId, AbilitySlot, EntityId, EventKind, Heard, HeroId, ItemId, ItemSlot, Line, MapId,
-    MatchRules, Order, PlayerId, SayRefusal, SeatKey, SlotId, Team, Vec2, WorldView,
+    AbilityId, AbilitySlot, EntityId, EventKind, Fixed, Heard, HeroId, ItemId, ItemSlot, Line,
+    MapId, MatchRules, Order, PlayerId, SayRefusal, SeatKey, SlotId, Team, Vec2, WorldView,
 };
 use serde::{Deserialize, Serialize};
 
@@ -483,6 +483,14 @@ impl ClientMsg {
     }
 }
 
+/// A client's rendered look-at point and camera distance in the map's render coordinates.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CameraTarget {
+    pub position: Vec2,
+    pub height: Fixed,
+    pub distance: Fixed,
+}
+
 /// Anything a participant can say to the server.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 pub enum ClientMsg {
@@ -610,6 +618,8 @@ pub enum ClientMsg {
     CmBan { hero: HeroId },
     /// Draft a hero into the sender's team pool during its Captains Mode pick turn.
     CmPick { hero: HeroId },
+    /// Report the camera for this seat's recording. It never changes the match or another view.
+    Camera(CameraTarget),
 }
 
 /// The first `items` item ids of a build's catalogue and a digest of what
@@ -891,6 +901,20 @@ impl ReplayHeader {
     }
 }
 
+/// What the recorder knows about a player's view.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReplayCamera {
+    Target(CameraTarget),
+    /// Dota records the pawn's eye position on the plane and its ground height in the map's
+    /// render coordinates, along with the controller's zoom amount. Its client calculates
+    /// the remaining camera transform.
+    DotaEye {
+        eye: Vec2,
+        ground: Fixed,
+        zoom: Fixed,
+    },
+}
+
 /// One frame of a replay file.
 ///
 /// A replay file is a sequence of frames, framed exactly like the socket, each
@@ -942,6 +966,12 @@ pub enum ReplayRecord {
     /// A stream without it, such as one converted from a Dota replay, is projected from the
     /// snapshot alone.
     SideFacts(SideFacts),
+    /// The camera of one seat at this tick. It never reaches a live spectator stream.
+    Camera {
+        tick: u32,
+        slot: SlotId,
+        view: ReplayCamera,
+    },
 }
 
 /// The facts of one tick that a side's replay needs and the snapshot of everything cannot give

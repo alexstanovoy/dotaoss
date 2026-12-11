@@ -1280,3 +1280,16 @@ field WorkshopCastability 0 abilities: u8
 field WorkshopCastability 1 items: u32
 variant Order 26 DebugPause
 field EventKind::BossFell 2 killer: Option<EntityId>
+field CameraTarget 0 position: Vec2
+field CameraTarget 1 height: Fixed
+field CameraTarget 2 distance: Fixed
+variant ClientMsg 18 Camera(CameraTarget)
+variant ReplayCamera 0 Target(CameraTarget)
+variant ReplayCamera 1 DotaEye {}
+field ReplayCamera::DotaEye 0 eye: Vec2
+field ReplayCamera::DotaEye 1 ground: Fixed
+field ReplayCamera::DotaEye 2 zoom: Fixed
+variant ReplayRecord 7 Camera {}
+field ReplayRecord::Camera 0 tick: u32
+field ReplayRecord::Camera 1 slot: SlotId
+field ReplayRecord::Camera 2 view: ReplayCamera

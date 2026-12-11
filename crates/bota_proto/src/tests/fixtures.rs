@@ -1055,6 +1055,11 @@ pub fn all_client_msgs() -> Vec<ClientMsg> {
         ClientMsg::SetCaptain { slot: SlotId(0) },
         ClientMsg::CmBan { hero: HeroId(1) },
         ClientMsg::CmPick { hero: HeroId(2) },
+        ClientMsg::Camera(CameraTarget {
+            position: Vec2::from_ints(8192, 7424),
+            height: Fixed::from_int(128),
+            distance: Fixed::from_int(1200),
+        }),
         ClientMsg::Probe { id: 4_000_000_007 },
         ClientMsg::Catalogue(CataloguePrefix {
             items: 55,
@@ -1281,6 +1286,15 @@ pub fn all_replay_records() -> Vec<ReplayRecord> {
                 vec![AbilityId(780), AbilityId(781), AbilityId(784)],
             )],
         }),
+        ReplayRecord::Camera {
+            tick: 5400,
+            slot: SlotId(0),
+            view: ReplayCamera::DotaEye {
+                eye: Vec2::from_ints(8192, 7424),
+                ground: Fixed::from_int(128),
+                zoom: Fixed::from_ratio(1, 2),
+            },
+        },
     ]
 }
 
@@ -1306,6 +1320,7 @@ pub fn client_msg_name(msg: &ClientMsg) -> &'static str {
         ClientMsg::SetCaptain { .. } => "SetCaptain",
         ClientMsg::CmBan { .. } => "CmBan",
         ClientMsg::CmPick { .. } => "CmPick",
+        ClientMsg::Camera(_) => "Camera",
     }
 }
 

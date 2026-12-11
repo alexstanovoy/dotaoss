@@ -547,7 +547,7 @@ fn validate_brp_end_to_end(brp_path: &Path, standalone_meta: Option<&Path>) {
                     "default seat names must be anonymized, got {name:?}"
                 );
             }
-            ReplayRecord::Leave { .. } | ReplayRecord::Heard(_) => {}
+            ReplayRecord::Leave { .. } | ReplayRecord::Heard(_) | ReplayRecord::Camera { .. } => {}
             ReplayRecord::SideFacts(ref facts) => {
                 assert!(!facts.is_empty());
                 pending_facts = Some(facts.tick);

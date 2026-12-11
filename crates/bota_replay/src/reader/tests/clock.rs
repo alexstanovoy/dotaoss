@@ -2,8 +2,8 @@ use std::io::Cursor;
 use std::sync::atomic::Ordering;
 
 use bota_proto::{
-    AbilityId, EntityId, EventKind, MatchStats, Order, ReplayRecord, ServerMsg, SideFacts, SlotId,
-    SlotOrder, Target, Team,
+    AbilityId, EntityId, EventKind, Fixed, MatchStats, Order, ReplayCamera, ReplayRecord,
+    ServerMsg, SideFacts, SlotId, SlotOrder, Target, Team, Vec2,
 };
 
 use super::fixtures::{counted, match_start, message, snapshot, wire};
@@ -108,6 +108,51 @@ fn first_snapshot_anchors_a_nonzero_recording_start() {
     assert_eq!(player.poll(60.0), vec![message(snapshot(900))]);
     assert!(player.poll(60.0).is_empty());
     assert_eq!(player.poll(1.0 / 30.0), vec![message(snapshot(901))]);
+}
+
+#[test]
+fn a_camera_sample_waits_for_its_tick_and_only_changes_its_seat() {
+    let camera = ReplayCamera::DotaEye {
+        eye: Vec2::from_ints(8192, 7424),
+        ground: Fixed::from_int(128),
+        zoom: Fixed { raw: 32768 },
+    };
+    let records = [
+        snapshot(0),
+        snapshot(1),
+        snapshot(2),
+        ReplayRecord::Camera {
+            tick: 2,
+            slot: SlotId(0),
+            view: camera,
+        },
+    ];
+    let mut player = ReplayPlayer::from_bytes(wire(&records));
+    player.poll(0.0);
+    player.poll(0.0);
+    player.poll(1.0 / 30.0);
+    assert_eq!(player.camera(SlotId(0)), None);
+    player.poll(1.0 / 30.0);
+    assert_eq!(player.camera(SlotId(0)), Some(camera));
+    assert_eq!(player.camera(SlotId(1)), None);
+}
+
+#[test]
+fn a_camera_sample_for_an_out_of_range_seat_names_the_error() {
+    let mut player = ReplayPlayer::from_bytes(wire(&[ReplayRecord::Camera {
+        tick: 0,
+        slot: SlotId(u8::MAX),
+        view: ReplayCamera::DotaEye {
+            eye: Vec2::ZERO,
+            ground: Fixed::ZERO,
+            zoom: Fixed::ONE,
+        },
+    }]));
+    player.poll(0.0);
+    assert_eq!(
+        player.error().unwrap().to_string(),
+        "replay camera at tick 0 names invalid seat 255"
+    );
 }
 
 fn tick_records(tick: u32) -> Vec<ReplayRecord> {

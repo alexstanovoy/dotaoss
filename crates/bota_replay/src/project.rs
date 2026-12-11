@@ -2445,7 +2445,8 @@ impl TeamProjector {
             }
             ReplayRecord::Header(_)
             | ReplayRecord::Leave { .. }
-            | ReplayRecord::SeatName { .. } => None,
+            | ReplayRecord::SeatName { .. }
+            | ReplayRecord::Camera { .. } => None,
         }
     }
 

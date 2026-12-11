@@ -13,8 +13,8 @@ use std::time::Duration;
 
 use bota_core::WIRE_FINGERPRINT;
 use bota_proto::{
-    LEN_PREFIX, MAX_PAYLOAD_LEN, ReplayHeader, ReplayRecord, ServerMsg, SideFacts, decode_payload,
-    fingerprint_to_hex,
+    LEN_PREFIX, MAX_PAYLOAD_LEN, ReplayCamera, ReplayHeader, ReplayRecord, ServerMsg, SideFacts,
+    SlotId, decode_payload, fingerprint_to_hex, limits::MAX_SEATS,
 };
 
 mod file;
@@ -135,7 +135,7 @@ pub enum ReplayStatus {
 
 /// Feeds bounded batches of recorded messages out on the recorded clock.
 ///
-/// Snapshots, side facts and order records wait for their ticks. Messages between them
+/// Snapshots, side facts, camera samples and orders wait for their ticks. Messages between them
 /// retain file order. Order records become [`ServerMsg::Orders`], line records
 /// [`ServerMsg::Heard`].
 pub struct ReplayPlayer {
@@ -148,6 +148,7 @@ pub struct ReplayPlayer {
     catching_up: bool,
     clock_ticks: f64,
     tick_rate: f64,
+    cameras: [Option<ReplayCamera>; MAX_SEATS],
     /// Whether elapsed time is kept off the clock; records already due still
     /// come out.
     pub paused: bool,
@@ -192,6 +193,7 @@ impl ReplayPlayer {
             catching_up: false,
             clock_ticks: 0.0,
             tick_rate: 30.0,
+            cameras: [None; MAX_SEATS],
             paused: false,
             speed: 1.0,
         }
@@ -200,6 +202,11 @@ impl ReplayPlayer {
     /// Plays packed or plain replay frames held in memory.
     pub fn from_bytes(bytes: Vec<u8>) -> Self {
         Self::from_reader(Cursor::new(bytes))
+    }
+
+    /// The most recent due camera sample for this seat.
+    pub fn camera(&self, seat: SlotId) -> Option<ReplayCamera> {
+        self.cameras.get(usize::from(seat.0)).copied().flatten()
     }
 
     /// Require this build's exact wire before any header has been consumed.
@@ -234,7 +241,7 @@ impl ReplayPlayer {
 
     /// As [`Self::poll_elapsed`], with the side facts that stand before the snapshots of their
     /// ticks: the records a team projection is made from, in file order, each a
-    /// [`ReplayRecord::Msg`] or a [`ReplayRecord::SideFacts`].
+    /// A [`ReplayRecord::Msg`], [`ReplayRecord::SideFacts`] or [`ReplayRecord::Camera`].
     pub fn poll_played(&mut self, elapsed: Duration) -> Vec<ReplayRecord> {
         self.poll_seconds(elapsed.as_secs_f64())
     }
@@ -328,6 +335,7 @@ impl ReplayPlayer {
             let tick = match &record {
                 ReplayRecord::Orders { tick, .. }
                 | ReplayRecord::Leave { tick, .. }
+                | ReplayRecord::Camera { tick, .. }
                 | ReplayRecord::SideFacts(SideFacts { tick, .. })
                 | ReplayRecord::Msg(
                     ServerMsg::Events { tick, .. }
@@ -355,6 +363,19 @@ impl ReplayPlayer {
                 ReplayRecord::Heard(heard) => ServerMsg::Heard(heard),
                 ReplayRecord::SideFacts(facts) => {
                     due.push(ReplayRecord::SideFacts(facts));
+                    continue;
+                }
+                ReplayRecord::Camera { tick, slot, view } => {
+                    let Some(camera) = self.cameras.get_mut(usize::from(slot.0)) else {
+                        self.paused = true;
+                        self.error = Some(io::Error::new(
+                            io::ErrorKind::InvalidData,
+                            format!("replay camera at tick {tick} names invalid seat {}", slot.0),
+                        ));
+                        return due;
+                    };
+                    *camera = Some(view);
+                    due.push(ReplayRecord::Camera { tick, slot, view });
                     continue;
                 }
                 // The stream takes the one header in before any record comes out.

@@ -1017,6 +1017,8 @@ struct Inbox {
     /// claimant may still depart; holding a greeted seat authorizes its LeaveGame.
     seated: Vec<bool>,
     pause: pause::MatchPause,
+    /// The last camera recorded for each seat. Reports are independent of orders and visibility.
+    cameras: [Option<(u32, bota_proto::CameraTarget)>; bota_proto::limits::MAX_SEATS],
     /// The storage every tick's views are projected into.
     views: TickViews,
 }
@@ -2063,6 +2065,7 @@ impl Server {
             ClientMsg::Order { .. }
             | ClientMsg::Ack { .. }
             | ClientMsg::ViewAs { .. }
+            | ClientMsg::Camera(_)
             | ClientMsg::Pong
             | ClientMsg::Probe { .. }
             | ClientMsg::Pause
@@ -2455,6 +2458,7 @@ impl Server {
                 .expect("check_opts checked the order delays"),
             acks: AckLedger::new(self.roster.seats.len()),
             pause: Default::default(),
+            cameras: [None; bota_proto::limits::MAX_SEATS],
             handles: Handles::new(cfg, world),
             seated: self
                 .roster
@@ -3202,6 +3206,21 @@ impl Server {
             ClientMsg::Ack { tick } => {
                 if let Some(seat) = self.roster.seat_of(id) {
                     let _ = inbox.acks.record(seat.slot, tick);
+                }
+            }
+            ClientMsg::Camera(camera) => {
+                if let Some(seat) = self.roster.seat_of(id)
+                    && !self.has_left(seat.slot)
+                    && camera.distance.raw > 0
+                    && let Some(previous) = inbox.cameras.get_mut(usize::from(seat.slot.0))
+                    && previous.is_none_or(|(tick, old)| tick != world.tick && old != camera)
+                {
+                    *previous = Some((world.tick, camera));
+                    replay.record(&ReplayRecord::Camera {
+                        tick: world.tick,
+                        slot: seat.slot,
+                        view: bota_proto::ReplayCamera::Target(camera),
+                    });
                 }
             }
             ClientMsg::ViewAs { seat } => {
@@ -4211,6 +4230,7 @@ mod tests {
             line: crate::game::DelayLine::new(&cfg, &[]).expect("delay line"),
             acks: super::AckLedger::new(2),
             pause: check_inbox_pause,
+            cameras: [None; bota_proto::limits::MAX_SEATS],
             handles: crate::game::Handles::new(&cfg, &check_world),
             seated: vec![true, true],
             views: super::TickViews::default(),
