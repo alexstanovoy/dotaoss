@@ -149,6 +149,24 @@ fn poison_touch_hits_cone_refreshes_and_increases_slow_on_attack_and_respects_l2
     s.expect_effect(foe, Ef::POISON_TOUCH);
 }
 
+// Whole HP differences can only floor or ceil the sum of the heal and regeneration.
+fn check_wave(
+    s: &TestServer,
+    target: SeatHandle,
+    start: std::time::Duration,
+    before: i32,
+    heal: Fixed,
+) {
+    let frames = ((s.game_time() - start).as_nanos() * 30 + 500_000_000) / 1_000_000_000;
+    let unit = s.view(target);
+    let gain = heal + unit.hp_regen.mul_ratio(frames as i32, 30);
+    assert!(
+        (gain.to_int()..=-(-gain).to_int()).contains(&(unit.hp - before)),
+        "gain={gain:?}, delta={}",
+        unit.hp - before
+    );
+}
+
 #[test]
 fn shallow_grave_rejects_enemies_prevents_death_at_1hp_amplifies_healing_and_dies_to_culling_blade()
 {
@@ -178,11 +196,13 @@ fn shallow_grave_rejects_enemies_prevents_death_at_1hp_amplifies_healing_and_die
 
     s.deal_damage(foe, d, 5000, DamageKind::Pure);
     s.advance(60.ms());
-    assert!((1..=5).contains(&s.view(d).hp));
+    assert_eq!(s.view(d).hp, 1);
 
-    let hp0 = s.view(d).hp;
+    let before = s.view(d).hp;
+    let start = s.game_time();
     s.hero(d).cast_on(Ab::SHADOW_WAVE, d).until_cast();
-    assert!((152..=158).contains(&(s.view(d).hp - hp0)));
+    // Nine whole 10% missing-HP brackets grant 9% each on the 85 heal.
+    check_wave(&s, d, start, before, Fixed::from_ratio(85 * 181, 100));
 
     s.deal_damage(foe, d, 5000, DamageKind::Pure);
     s.advance(50.ms());
@@ -212,25 +232,26 @@ fn shadow_wave_heals_allies_deals_overlapping_physical_damage_and_scepter_bounce
     s.hero(d)
         .try_cast_on(Ab::SHADOW_WAVE, foe)
         .expect_any_rejected();
-    let (dhp0, ahp0) = (s.view(d).hp, s.view(ally).hp);
+    let (start, dhp0, ahp0) = (s.game_time(), s.view(d).hp, s.view(ally).hp);
     assert_eq!(
         cast_on_hits(&mut s, d, Ab::SHADOW_WAVE, ally, foe),
         [129, 129]
     );
     let cd0 = s.view(d).ability_cooldown_remaining(Ab::SHADOW_WAVE);
-    assert!((s.view(d).hp - dhp0 - 145).abs() <= 3 && (s.view(ally).hp - ahp0 - 145).abs() <= 3);
+    check_wave(&s, d, start, dhp0, fx(145));
+    check_wave(&s, ally, start, ahp0, fx(145));
 
     // Scepter: unchanged CD, targets enemy directly, single heal on Dazzle, 3 bounces + instant attack.
     s.wait_status_end(d, StatusFlags::DISARMED);
     s.hero(foe).set_pools(100, 100);
     s.hero(d).scepter().refresh_hero(true, true).hold();
     s.set_hp(d, 100);
-    let (dhp1, fhp0, m) = (s.view(d).hp, s.view(foe).hp, s.checkpoint());
+    let (start, dhp1, fhp0, m) = (s.game_time(), s.view(d).hp, s.view(foe).hp, s.checkpoint());
     s.hero(d).cast_on(Ab::SHADOW_WAVE, foe).until_cast();
     let cd1 = s.view(d).ability_cooldown_remaining(Ab::SHADOW_WAVE);
     s.hero(d).hold();
     assert_eq!(cd1, cd0);
-    assert!((s.view(d).hp - dhp1 - 145).abs() <= 3);
+    check_wave(&s, d, start, dhp1, fx(145));
     s.wait_until(1.s(), "Scepter instant attack", |s| {
         s.events_for(d).since(m).damaged(foe).by_attack().any()
     });
@@ -270,7 +291,7 @@ fn nothl_projection_spawns_attackable_physical_body_with_shared_hp_and_supports_
     let hp0 = s.view(d).hp;
     s.hero(foe).damage_on(body, 200, DamageKind::Pure);
     s.advance(50.ms());
-    assert!((hp0 - s.view(d).hp - 200).abs() <= 2);
+    assert_eq!(hp0 - s.view(d).hp, 200);
 
     // End refused during first 1.0s min_duration; Poison Touch hexes; Shadow Wave 50% CD; Grave heals 375 on end.
     s.hero(d).cast(Ab::NOTHL_PROJECTION_END);
@@ -513,7 +534,8 @@ fn dazzle_nothl_projection_travels_at_1700_speed_not_instant_blink() {
     s.hero(d)
         .cast_on(Ab::NOTHL_PROJECTION, dest)
         .until_effect(d, Ef::NOTHL_PROJECTION_SOUL);
-    assert!((1..120).contains(&dist_units(s.view(d).pos, p0)));
+    // One frame of projection at 1700 units/s, floored by dist_units.
+    assert_eq!(dist_units(s.view(d).pos, p0), 1700 / 30);
     s.advance(0.35.s());
     assert_eq!(s.view(d).pos, dest);
 }

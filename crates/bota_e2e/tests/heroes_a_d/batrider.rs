@@ -147,7 +147,7 @@ fn firefly_ramps_speed_and_burns_the_start_of_a_long_path_after_death() {
     s.hero(b).move_to(east(start, 4100));
     s.advance(6.67.s());
     assert!(
-        (s.view(b).move_speed.to_f32() - 350.3).abs() < 2.0
+        s.view(b).move_speed == bota_proto::Fixed::from_ratio(3503, 10)
             && dist_units(s.view(b).pos, start) > 1600
     );
 
@@ -198,12 +198,16 @@ fn flaming_lasso_delivers_the_listed_total_and_recast_keeps_the_new_tether() {
         );
         s.hero(b).cast_on(Ab::FLAMING_LASSO, foe).until_cast();
         s.wait_effect_end(foe, Ef::FLAMING_LASSO);
-        let total = ab_dmg(&s, b, m, foe, Ab::FLAMING_LASSO);
-        assert!(
-            (total - raw_total * keep / r::NOMINAL_BP).abs() <= 10,
-            "L{lvl}: {total}"
-        );
-
+        let hits = crate::support::ab_hits(&s, b, m, foe, Ab::FLAMING_LASSO);
+        // 0.5 s pulses. Divide the remaining whole damage over the remaining pulses,
+        // carrying the remainder to the end. Each mitigated hit rounds up on the wire.
+        let mut remaining = raw_total;
+        for (i, &hit) in hits.iter().enumerate() {
+            let raw = remaining / (hits.len() - i) as i32;
+            remaining -= raw;
+            assert_eq!(hit, (raw * keep + r::NOMINAL_BP - 1) / r::NOMINAL_BP);
+        }
+        assert_eq!(remaining, 0);
         s.hero(b).cast_on(Ab::FLAMING_LASSO, foe).until_cast();
         s.expect_effect(foe, Ef::FLAMING_LASSO);
         s.hero(b).cast_on(Ab::FLAMING_LASSO, foe).until_cast();

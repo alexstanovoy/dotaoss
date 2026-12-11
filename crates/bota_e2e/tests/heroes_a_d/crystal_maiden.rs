@@ -10,7 +10,7 @@ use bota_proto::{
 };
 use bota_testkit::{
     ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, SeatSpec, TestServer, UnitHandle,
-    arena_east, assert_duration_approx, assert_fixed_near, dist_units, east, offset,
+    arena_east, assert_duration_approx, dist_units, east, offset,
 };
 
 use super::support::{ab_hits, cast_on_hits, duel, fx, pduel, vs_pudge, wait_ab_hits};
@@ -335,7 +335,7 @@ fn crystal_clone_slide_during_channel_shatter_expiry_and_item_refusals() {
         .cast_on(Ab::CRYSTAL_CLONE, offset(start, 0, 500))
         .until_cast();
     s.advance(0.5.s());
-    assert!(s.view(c).is_channeling() && (dist_units(s.view(c).pos, start) - 275).abs() <= 15);
+    assert!(s.view(c).is_channeling() && dist_units(s.view(c).pos, start) == 275);
     s.hero(c).stop();
 
     let clone = find_clone(&s, c).unwrap_or_else(|| {
@@ -508,11 +508,10 @@ fn crystal_maiden_arcane_aura_grants_mana_regen_to_allied_lane_creeps() {
     });
     let close = [12, 18, 24, 30].map(|n| Fixed::from_ratio(n, 10));
     let lvl = usize::from(s.view(c).ability_level(Ab::BRILLIANCE_AURA).unwrap());
-    assert_fixed_near(
+    // Aura MP/s is paid in thirty truncated Q16.16 steps.
+    assert_eq!(
         s.unit_view(ranged).mana_regen - mr0,
-        close[lvl - 1],
-        Fixed::from_ratio(1, 1000),
-        "close regen",
+        close[lvl - 1].mul_ratio(1, 30).mul_ratio(30, 1)
     );
 }
 

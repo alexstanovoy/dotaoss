@@ -37,7 +37,7 @@ fn dark_seer_base_stats_and_aggrandize_innate_level_up_restore_and_break() {
     // Level-up restores 11.5% of new max HP & MP; Break removes +INT AS and level-up restore.
     s.set_hp(d, 100);
     s.hero(d).experience(rules::XP_THRESHOLDS[1] as u32);
-    assert!(s.view(d).level == 2 && (s.view(d).hp - 180).abs() <= 4);
+    assert!(s.view(d).level == 2 && s.view(d).hp == 180);
 
     s.hero(d).set_pools(100, 100);
     s.apply_silver_edge_break(d);
@@ -49,7 +49,7 @@ fn dark_seer_base_stats_and_aggrandize_innate_level_up_restore_and_break() {
     );
     s.set_hp(d, 100);
     s.hero(d).experience(400);
-    assert!(s.view(d).level == 3 && (s.view(d).hp - 109).abs() <= 4);
+    assert!(s.view(d).level == 3 && s.view(d).hp == 109);
 }
 
 #[test]
@@ -59,11 +59,12 @@ fn vacuum_pulls_damages_destroys_trees_bkb_and_l15_cooldown_talent() {
     s.plant_tree(d, center);
     let (trees0, m1) = (s.view_of(d).planted_trees.len(), s.checkpoint());
     s.hero(d).cast_on(Ab::VACUUM, center).until_cast();
+    // Read both cooldowns before the 0.6s pull.
+    let cd0 = s.view(d).ability_cooldown_remaining(Ab::VACUUM);
     assert_eq!(wait_ab_hits(&mut s, d, m1, foe, Ab::VACUUM, 1.5.s()), [183]);
     assert!(s.view(foe).pos == center && s.view_of(d).planted_trees.len() < trees0);
 
     // L15R (-4s CD) + BKB: Magical damage (73) still hits BKB'd enemy, NO pull/stun.
-    let cd0 = s.view(d).ability_cooldown_remaining(Ab::VACUUM);
     s.hero(d).talent(TalentSlot(3)).refresh_hero(true, true);
     s.hero(foe).at(east(center, 250));
     s.activate_bkb(foe);
@@ -71,7 +72,7 @@ fn vacuum_pulls_damages_destroys_trees_bkb_and_l15_cooldown_talent() {
     let (fpos, m2) = (s.view(foe).pos, s.checkpoint());
     s.hero(d).cast_on(Ab::VACUUM, center).until_cast();
     let cd1 = s.view(d).ability_cooldown_remaining(Ab::VACUUM);
-    assert_duration_approx(cd0.saturating_sub(cd1), 4.s(), 0.8.s(), "L15R -4s CD");
+    assert_eq!(cd0 - cd1, 4.s());
     assert_eq!(wait_ab_hits(&mut s, d, m2, foe, Ab::VACUUM, 1.s()), [73]);
     assert_eq!(s.view(foe).pos, fpos);
     s.expect_no_effect(foe, Ef::DARK_SEER_VACUUM);

@@ -210,7 +210,10 @@ fn electromagnetic_repulsion_triggers_on_threshold_knocks_back_and_starts_cooldo
     s.hero(bane).cast_on(Ab::BRAIN_SAP, d).until_cast();
     s.advance(0.35.s());
     let hits = ab_hits(&s, d, m, bane, Ab::ELECTROMAGNETIC_REPULSION);
-    assert!(hits.len() == 1 && (70..=82).contains(&hits[0]), "{hits:?}");
+    // Repulsion deals 1.5 damage per whole point of intelligence, then magic resistance.
+    let raw = s.view(d).attributes.intelligence.to_int() * 3 / 2;
+    let retained = 10000 - s.view(bane).magic_resist_bp();
+    assert_eq!(hits, [(raw * retained + 9999) / 10000]);
     assert!(dist_units(s.view(bane).pos, s.view(d).pos) > dist0 + 50);
     let cd = s
         .view(d)

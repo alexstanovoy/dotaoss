@@ -112,7 +112,11 @@ fn ice_vortex_slow_mr_drag_dot_and_bkb() {
         .until_effect(foe, Ef::ICE_VORTEX);
     s.advance(1.5.s());
     assert_eq!(s.view(foe).move_speed.to_int(), ms0 * 75 / 100);
-    assert!((s.view(foe).magic_resist_bp() - (10_000 - (10_000 - mr0) * 120 / 100)).abs() <= 5);
+    // Vortex increases the unresisted share by 20%, in whole basis points.
+    assert_eq!(
+        s.view(foe).magic_resist_bp(),
+        10_000 - (10_000 - mr0) * 120 / 100
+    );
     assert!(s.view(foe).hp < hp0 && s.view(foe).pos == p0);
 
     let (mut s2, [a2, f2]) = aa(400, 10, &[(Ab::ICE_VORTEX, 4)]);

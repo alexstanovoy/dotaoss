@@ -512,7 +512,7 @@ fn beastmaster_shard_wild_axes_attack_duration_accounts_for_status_resistance() 
     assert_eq!(s.view(ursa).status_resist, Fixed::from_ratio(1, 2));
     s.hero(b).attack(ursa).until_effect(ursa, Ef::WILD_AXES_AMP);
     let dur = s.view(ursa).effect_duration(Ef::WILD_AXES_AMP).unwrap();
-    assert!((dur.as_secs_f64() - 5.0).abs() < 0.15, "got {dur:?}");
+    assert_eq!(dur, 5.s());
 }
 
 #[test]
@@ -586,5 +586,5 @@ fn beastmaster_primal_roar_shove_pierces_debuff_immunity() {
         .until_cast();
     s.advance(0.65.s());
     let d = dist_units(s.view(lion).pos, p0);
-    assert!((295..=305).contains(&d), "got {d}");
+    assert_eq!(d, 300);
 }

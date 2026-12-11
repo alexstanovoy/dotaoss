@@ -339,7 +339,27 @@ fn infernal_shred_reduces_armor_only_for_its_source_even_during_break() {
     s.apply_silver_edge_break(c);
     let ally1 = land_attack(&mut s, ally, foe);
     let c1 = land_attack(&mut s, c, foe);
-    assert!(c1 > c0 && (ally1 - ally0).abs() <= 15);
+    assert!(c1 > c0);
+    // Pudge can block 16 before positive armor. Sven's two base rolls are independent.
+    let v = s.view(ally);
+    let armor = s.view(foe).armor;
+    let physical = |raw| {
+        bota_core::Damage::whole(raw)
+            .mitigate(bota_proto::DamageKind::Physical, armor, 0)
+            .ceil()
+    };
+    for hit in [ally0, ally1] {
+        assert!(
+            [0, 16]
+                .into_iter()
+                .any(|block| (physical(v.attack_damage_min - block)
+                    ..=physical(v.attack_damage_max - block))
+                    .contains(&hit)),
+            "{hit} vs {:?}..{:?}",
+            v.attack_damage_min,
+            v.attack_damage_max
+        );
+    }
 }
 
 #[test]

@@ -70,12 +70,16 @@ fn enfeeble_damage_cast_range_reduction_dot_bkb_and_talents() {
             .held(),
     ])
     .build();
-    let dmg0 = s.view(foe).attack_damage;
+    let (min, max) = (s.view(foe).attack_damage_min, s.view(foe).attack_damage_max);
     let m = s.checkpoint();
     s.hero(b).cast_on(Ab::ENFEEBLE, foe).until_cast();
     s.advance(1.4.s());
     s.expect_effect(foe, Ef::BANE_ENFEEBLE);
-    assert!((s.view(foe).attack_damage - dmg0 * 30 / 100).abs() <= 1);
+    // Enfeeble leaves 30% of the minimum and spread separately. The displayed midpoint floors.
+    assert_eq!(
+        s.view(foe).attack_damage,
+        min * 30 / 100 + (max - min) * 30 / 100 / 2
+    );
     let blows = ab_hits(&s, b, m, foe, Ab::ENFEEBLE);
     assert!(
         !blows.is_empty() && blows.iter().all(|&x| x == 30),
@@ -171,7 +175,7 @@ fn brain_sap_pure_damage_heal_bkb_pierce_shard_aoe_and_talents() {
     s.hero(b).cast_on(Ab::BRAIN_SAP, foe).until_cast();
     assert_eq!(ab_hits(&s, b, m2, foe2, Ab::BRAIN_SAP), [575]);
     let healed = s.healed_on_by(b, b, Inflictor::Ability(Ab::BRAIN_SAP), m2);
-    assert!((healed - (575 + 172)).abs() <= 2, "got {healed}");
+    assert_eq!(healed, 575 + 575 * 30 / 100);
 }
 
 #[test]

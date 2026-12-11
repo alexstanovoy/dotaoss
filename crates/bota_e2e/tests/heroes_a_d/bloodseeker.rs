@@ -47,11 +47,16 @@ fn bloodseeker_base_stats_sanguivore_kill_and_nearby_assist_heal_and_break() {
     s.set_hp(b, 200);
     s.set_hp(foe, 1);
     s.hero(foe).hold();
+    let mark = s.checkpoint();
     let hp_pre = s.view(b).hp;
     s.hero(b).attack(foe);
     s.wait_death(foe);
     let exp = 30 + fmax * 30 / 100;
-    assert!((s.view(b).hp - hp_pre - exp).abs() <= 15);
+    assert_eq!(
+        s.healed_on_by(b, b, Inflictor::Ability(Ab::SANGUIVORE), mark),
+        exp
+    );
+    assert!(s.view(b).hp >= hp_pre + exp);
 
     // Break disables Sanguivore kill healing.
     let (mut s2, [b2, f2, _]) = TestServer::arena([
@@ -80,7 +85,10 @@ fn bloodseeker_base_stats_sanguivore_kill_and_nearby_assist_heal_and_break() {
     let m = s.checkpoint();
     s.hero(ally).at(arena_east(280)).attack(foe);
     s.wait_death(foe);
-    assert!((s.healed_on_by(b, b, Inflictor::Ability(Ab::SANGUIVORE), m) - exp / 2).abs() <= 5);
+    assert_eq!(
+        s.healed_on_by(b, b, Inflictor::Ability(Ab::SANGUIVORE), m),
+        exp / 2
+    );
 }
 
 #[test]
@@ -357,7 +365,7 @@ fn bloodseeker_bloodrage_unamplified_hp_drain_and_no_magic_stick_proc() {
     let hp0 = s.view(b).hp;
     s.advance(2.s());
     let exp = hp0 - max_hp * 24 / 1000 + (reg * fx(2)).to_int();
-    assert!((s.view(b).hp - exp).abs() <= 4);
+    assert_eq!(s.view(b).hp, exp);
 }
 
 #[test]

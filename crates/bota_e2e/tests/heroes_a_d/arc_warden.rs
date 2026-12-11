@@ -540,13 +540,12 @@ fn tempest_double_cloning_hp_mp_abilities_duration_recast_and_reset() {
         .learn(Ab::TEMPEST_DOUBLE, 1)
         .refresh_hero(true, false);
     s.set_hp(arc, 350);
-    let (hp_main, mp_main) = (s.view(arc).hp, s.view(arc).mana);
     let d_low = summon_double(&mut s, arc);
     assert!(s.try_unit_view(d_full).is_none());
-    assert!(
-        (s.unit_view(d_low).hp - hp_main).abs() <= 15
-            && (s.unit_view(d_low).mana - mp_main).abs() <= 15
-    );
+    // Compare contemporaneous pools so regeneration during the cast is included on both sides.
+    let main = s.view(arc);
+    let copy = s.unit_view(d_low);
+    assert_eq!((copy.hp, copy.mana), (main.hp, main.mana));
 
     // Rank 3 lasts 24s, despawns cleanly.
     s.advance(23.2.s());
@@ -722,9 +721,10 @@ fn tempest_double_death_pays_level_bounty_without_hero_kill_or_death() {
     s.set_hp(d, 50);
     s.hero(foe).attack(d);
     s.wait_gone(d);
-    let drift = (s.game_time().saturating_sub(t0).as_secs_f64() * 2.0) as i32;
+    // The killer earns 350 plus one passive gold per 20 frames, starting at unknown phase.
+    let frames = ((s.game_time() - t0).as_nanos() * 30 + 500_000_000) / 1_000_000_000;
     let gained = s.player(foe).gold() - foe_g0;
-    assert!(gained >= 350 && gained <= 350 + drift + 5, "got {gained}");
+    assert!((350 + (frames / 20) as i32..=350 + frames.div_ceil(20) as i32).contains(&gained));
     assert_eq!((s.player(arc).deaths, s.player(foe).kills), (0, 0));
     assert!(s.is_alive(arc));
 }
@@ -864,22 +864,24 @@ fn tempest_penalty_slow_miss_distance_independence_and_landed_damage() {
         let (mut s, arc, _) = arc_duel(0, 0, 0, 3);
         s.hero(arc).item(ItemId::TRAVEL_BOOTS);
         let d = summon_double(&mut s, arc);
-        let base_ms = s.unit_view(d).move_speed;
         s.expect_effect(d, Ef::TEMPEST_DOUBLE_PENALTY);
         s.hero(arc).at(arena_east(-distance)).hold();
         s.advance(seconds.s());
-        (base_ms, s.unit_view(d).move_speed)
+        s.unit_view(d).move_speed
     };
-    for sec in [6.0, 12.0, 18.0] {
-        let (base, ms_near) = speed_at(sec, 100);
-        let (_, ms_far) = speed_at(sec, 3500);
-        assert_eq!(ms_near, ms_far);
-        let exp = 1.0 - 0.35 * (sec / 24.0);
-        let act = f64::from(ms_near.to_f32()) / f64::from(base.to_f32());
-        assert!((act - exp).abs() < 0.03, "at {sec}s: {act:.3} vs {exp:.3}");
+    // The penalty grows linearly to 35% in 24 seconds. Spawn, hold on the copy, teleport
+    // and hold on the main each spend one frame before the observation window.
+    for sec in [6.0, 12.0, 18.0, 23.2] {
+        let ms_near = speed_at(sec, 100);
+        assert_eq!(ms_near, speed_at(sec, 3500));
+        let frames = (sec * 30.0) as i32 + 4;
+        let slow_bp = 3500 * frames / (24 * 30);
+        // Arc Warden's 300 base speed plus 90 from Boots of Travel.
+        assert_eq!(
+            ms_near,
+            bota_proto::Fixed::from_int(390).mul_ratio(10000 - slow_bp, 10000)
+        );
     }
-    let (base_end, ms_end) = speed_at(23.2, 100);
-    assert!((f64::from(ms_end.to_f32()) / f64::from(base_end.to_f32()) - 0.65).abs() < 0.04);
 
     // Landed hit from aged Double deals full damage (same as main).
     let (mut s, [arc, foe]) = TestServer::arena([
@@ -898,6 +900,7 @@ fn tempest_penalty_slow_miss_distance_independence_and_landed_damage() {
     let d = summon_double(&mut s, arc);
     s.hero(arc).hold();
     s.advance(12.s());
+    let spread = s.view(arc).attack_damage_max - s.view(arc).attack_damage_min;
     let main_hit = land_attack(&mut s, arc, foe);
     let dbl_hit = s
         .unit(d)
@@ -906,7 +909,8 @@ fn tempest_penalty_slow_miss_distance_independence_and_landed_damage() {
         .until_hit_on(foe)
         .amounts_on(foe)[0];
     assert!(
-        (dbl_hit - main_hit).abs() <= 10,
+        // Independent base rolls. Positive armor can only shrink their spread.
+        (dbl_hit - main_hit).abs() <= spread,
         "main={main_hit}, dbl={dbl_hit}"
     );
 }

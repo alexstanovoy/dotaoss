@@ -3,7 +3,7 @@
 use std::cell::Cell;
 
 use bota_proto::{
-    AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, HeroId, Inflictor, ItemId, StatusFlags,
+    AbilityId as Ab, DamageKind, EffectId as Ef, HeroId, Inflictor, ItemId, StatusFlags,
     TalentSlot, Team,
 };
 use bota_testkit::{
@@ -37,11 +37,16 @@ fn break_of_dawn_daytime_decay_solar_day_and_break() {
     s.set_game_time(150);
     s.advance(150.ms());
     assert_eq!(s.view(d).vision_radius.map(|v| v.to_int()), Some(1935));
-    assert!((86..100).contains(&s.view(d).attack_damage_min));
+    // At noon the bonus has decayed to 9% of the base minimum.
+    assert_eq!(s.view(d).attack_damage_min, 85 + 85 * 9 / 100);
 
     s.set_game_time(298);
     s.advance(150.ms());
-    assert!((1800..1935).contains(&s.view(d).vision_radius.unwrap().to_int()));
+    // Two seconds remain of the 300s daytime. The vision bonus rounds to whole units.
+    assert_eq!(
+        s.view(d).vision_radius.unwrap().to_int(),
+        1800 + (270 * 2 + 150) / 300
+    );
 
     // Break suppresses Break of Dawn at next sunrise (601s).
     s.set_game_time(601);
@@ -296,10 +301,7 @@ fn dawnbreaker_l10_celestial_hammer_ally_trail_grants_movespeed_not_heal() {
         |s| s.game_time() >= stop,
     );
     let heals = s.healed_on_by(axe, axe, Inflictor::Ability(Ab::CELESTIAL_HAMMER), m);
-    assert!(
-        (max_ms.get().raw - Fixed::from_ratio(ms0.to_int() * 124, 100).raw).abs() <= 1
-            && heals == 0
-    );
+    assert!(max_ms.get() == ms0.mul_ratio(124, 100) && heals == 0);
 }
 
 #[test]
@@ -435,7 +437,7 @@ fn dawnbreaker_converge_movement_capped_at_celestial_hammer_cast_range() {
     let p0 = s.view(d).pos;
     s.hero(d).cast(Ab::CONVERGE);
     s.advance(3.s());
-    assert!((699..=701).contains(&dist_units(p0, s.view(d).pos)));
+    assert_eq!(dist_units(p0, s.view(d).pos), 700);
 }
 
 #[test]

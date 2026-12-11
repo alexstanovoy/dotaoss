@@ -423,20 +423,13 @@ fn brewlings_carry_their_npc_units_resistances_and_mana_regeneration() {
     let (s, _, [earth, storm, fire]) = split_at(18, 3);
     assert_eq!(s.unit_view(earth).magic_resist, Fixed::from_ratio(6, 10));
     assert_eq!(s.unit_view(storm).magic_resist, Fixed::from_ratio(1, 4));
-    let eps = Fixed::from_ratio(1, 1000);
-    assert_fixed_near(s.unit_view(earth).mana_regen, fx(2), eps, "earth regen");
-    assert_fixed_near(
-        s.unit_view(storm).mana_regen,
-        Fixed::from_ratio(3, 2),
-        eps,
-        "storm regen",
-    );
-    assert_fixed_near(
-        s.unit_view(fire).mana_regen,
-        Fixed::from_ratio(3, 2),
-        eps,
-        "fire regen",
-    );
+    // npc_units gives 2/1.5/1.5 MP per second. Q16.16 truncates the per-frame grant.
+    for (unit, halves) in [(earth, 4), (storm, 3), (fire, 3)] {
+        assert_eq!(
+            s.unit_view(unit).mana_regen,
+            Fixed::from_ratio(halves, 2 * 30) * fx(30)
+        );
+    }
 }
 
 #[test]
@@ -646,18 +639,19 @@ fn the_shard_makes_liquid_courage_a_castable_unit_target_ability_of_range_800_fo
 #[test]
 fn a_drink_spends_50_mana_and_15_seconds_at_once_and_buffs_the_ally_when_the_missile_lands() {
     let (mut s, b, _, ally) = drink_scenario(790);
-    let (mana0, t0) = (s.view(b).mana, s.game_time());
+    let mana0 = s.view(b).mana;
     s.hero(b).cast_on(Ab::LIQUID_COURAGE, ally).until_cast();
     let cd = s.view(b).ability_cooldown_remaining(Ab::LIQUID_COURAGE);
-    assert!(cd > 14.5.s() && cd <= 15.s());
-    assert!((48..=51).contains(&(mana0 - s.view(b).mana)));
+    assert_eq!(cd, 15.s());
+    assert_eq!(mana0 - s.view(b).mana, 50);
+    let launched = s.game_time();
     s.expect_no_effect(ally, Ef::LIQUID_COURAGE);
     s.wait_effect(ally, Ef::LIQUID_COURAGE);
-    assert_duration_approx(
-        s.game_time().saturating_sub(t0),
-        0.79.s(),
-        120.ms(),
-        "790u at 1000u/s",
+    // Flight starts at cast completion. Cover 790 units at 1000/s, rounding up to a frame.
+    let flight_frames = (790_u32 * 30).div_ceil(1000);
+    assert_eq!(
+        s.game_time() - launched,
+        std::time::Duration::from_millis(u64::from(flight_frames) * 1000 / 30)
     );
 }
 
@@ -674,11 +668,10 @@ fn a_drink_gives_the_ally_25_percent_status_resistance_3_percent_regeneration_an
         .until_effect(ally, Ef::LIQUID_COURAGE);
     assert_eq!(s.view(ally).status_resist, Fixed::from_ratio(1, 4));
     assert_eq!(s.view(ally).move_speed, ms0.mul_ratio(150, 100));
-    assert_fixed_near(
+    // Liquid Courage grants 3% of max HP per second, truncated per frame.
+    assert_eq!(
         s.view(ally).hp_regen - r0,
-        fx(hp0) * Fixed::from_ratio(3, 100),
-        Fixed::from_ratio(1, 4),
-        "3% regen",
+        Fixed::from_ratio(hp0 * 3, 100 * 30) * fx(30)
     );
     s.advance(1.s());
     assert_eq!(s.view(ally).move_speed, ms0.mul_ratio(90, 100));
@@ -909,12 +902,8 @@ fn earth_element_resists_eighty_percent_of_thunder_clap_slow() {
         .at(east(at, 150))
         .cast(Ab::THUNDER_CLAP)
         .until_effect(earth, Ef::THUNDER_CLAP);
-    assert_fixed_near(
-        s.unit_view(earth).move_speed,
-        base * Fixed::from_ratio(90, 100),
-        Fixed::from_ratio(1, 100),
-        "80% slow resist",
-    );
+    // Thunder Clap slows by 50%. Earth resists 80% of the slow.
+    assert_eq!(s.unit_view(earth).move_speed, base.mul_ratio(90, 100));
 }
 
 #[test]
