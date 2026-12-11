@@ -9,6 +9,7 @@ use dotadem::name_hash::{resource_id, soundevent_hash};
 use parity_support::*;
 
 const SPHERE_BLOCK_PARTICLE: &str = "particles/items_fx/immunity_sphere.vpcf";
+const IMPACT_GAME_TIME: f32 = 100.066_666;
 
 fn particle_message(kind: i32, index: i32, field: u32, body: &[u8]) -> (u32, Vec<u8>) {
     (
@@ -303,7 +304,7 @@ fn modifier_trigger(
         serial_num: 1,
         modifier_class: class,
         ability_level: 1,
-        creation_time: 3002.0 / 30.0,
+        creation_time: IMPACT_GAME_TIME,
         duration: 1.2,
         caster_handle: Some(Handle::new(10, 1).raw()),
         ability_handle: Some(Handle::new(20, 1).raw()),
@@ -440,7 +441,7 @@ fn critical_item_replay(
                 pb_varint(10, 1),
                 pb_varint(13, value),
                 pb_i32(14, health),
-                pb_f32(24, 3002.0 / 30.0),
+                pb_f32(24, IMPACT_GAME_TIME),
                 pb_i32(28, TEAM_RADIANT),
                 pb_i32(29, TEAM_DIRE),
                 pb_i32(51, damage_category),
