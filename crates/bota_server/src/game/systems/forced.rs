@@ -4,7 +4,7 @@ use crate::game::{
     ActionState, AreaQuery, Entity, FollowControl, Hit, HitEffect, Landing, Leaping, Obstacles,
     Pierce, Push, PushKind, PushPhase, RelocateOutcome, RelocateSpec, World, wire_id,
 };
-use bota_core::{Act, Grab, NeutralAbility, Spell, point_ahead, rules, ticks_of_ms};
+use bota_core::{Act, Grab, NeutralAbility, Spell, State, point_ahead, rules, ticks_of_ms};
 use bota_proto::{DamageKind, EffectId, Fixed, Inflictor, Target, Team, Vec2};
 
 impl World {
@@ -133,6 +133,16 @@ impl World {
         self.stats
             .get(unit)
             .is_some_and(|stats| stats.forced_move_immune)
+    }
+
+    /// The states a unit's forced motion holds it in: a push that carries it through the air holds it
+    /// as a stun does.
+    pub(crate) fn motion_states(&self, unit: Entity) -> State {
+        if self.push.get(unit).is_some_and(|push| push.carries()) {
+            State::STUNNED
+        } else {
+            State::NONE
+        }
     }
 
     pub(super) fn can_carry_ally(&self, caster: Entity, ally: Entity) -> bool {

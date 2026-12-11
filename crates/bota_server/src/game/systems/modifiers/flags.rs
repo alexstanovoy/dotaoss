@@ -53,7 +53,10 @@ impl World {
     }
 
     pub fn held(&self, entity: Entity) -> bool {
-        self.held_without_push(entity) || self.push.get(entity).is_some_and(|push| push.carries())
+        self.held_without_push(entity)
+            || self
+                .motion_states(entity)
+                .contains(bota_core::State::STUNNED)
     }
 
     fn has_hookshot_grip(&self, entity: Entity) -> bool {
