@@ -306,6 +306,7 @@ fn trace_wire() -> Registry {
     trace::<ClientMsg>(&mut tracer, &mut enums);
     trace::<ServerMsg>(&mut tracer, &mut enums);
     trace::<ReplayRecord>(&mut tracer, &mut enums);
+    trace::<ReplayCamera>(&mut tracer, &mut enums);
     trace::<MatchReport>(&mut tracer, &mut enums);
     trace::<Order>(&mut tracer, &mut enums);
     trace::<Target>(&mut tracer, &mut enums);
