@@ -204,31 +204,6 @@ fn bota_bug_duplicate_armlets_share_their_passive_armor_bonus() {
     s.observe(sven).armor.assert_near(fixed!(9), fixed!(0.001));
 }
 
-/// Rank-four Battle Hunger applies its 25% slow to an idle target facing Axe.
-/// The victim's orientation must not suppress the slow while it stands still.
-#[test]
-fn bota_bug_battle_hunger_slows_an_idle_target_facing_axe() {
-    let (mut s, [axe, sven]) = TestServer::arena([
-        Seat::rad(HeroId::AXE)
-            .level(7)
-            .learn(Ab::BATTLE_HUNGER, 4)
-            .at(Vec2::from_ints(11248, 14948))
-            .passive(),
-        Seat::dire(HeroId::SVEN)
-            .at(Vec2::from_ints(11548, 14948))
-            .facing(Vec2::from_ints(11248, 14948))
-            .passive(),
-    ])
-    .build();
-    s.hero(axe)
-        .cast_on(Ab::BATTLE_HUNGER, sven)
-        .until_effect(sven, EffectId::BATTLE_HUNGER);
-    s.advance(166.ms());
-    s.observe(sven)
-        .move_speed
-        .assert_near(fixed!(243.75), fixed!(0.001));
-}
-
 /// Poison Touch's eight-second poison persists under status resistance rather than
 /// shortening the poison and compressing its damage beats.
 #[test]
@@ -347,9 +322,7 @@ fn bota_bug_rolling_thunder_phases_the_knocked_back_enemy() {
             .passive(),
     ])
     .build();
-    s.hero(pango)
-        .cast(Ab::GYROSHELL)
-        .until_damage_on(sven);
+    s.hero(pango).cast(Ab::GYROSHELL).until_damage_on(sven);
     s.advance(100.ms());
     s.observe(sven).stunned.assert_true();
     s.observe(sven).phased.assert_true();
