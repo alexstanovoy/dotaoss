@@ -1,7 +1,7 @@
 //! Gameplay divergences verified against live Dota 7.42a
 //! (build 6997) through the VScript oracle. Expected values come from Dota's data.
 
-use bota_proto::{AbilityId as Ab, EffectId, EventKind, HeroId, fixed};
+use bota_proto::{AbilityId as Ab, EffectId, EventKind, HeroId, Vec2, fixed};
 use bota_testkit::{DurationExt, Seat, TestServer, arena_east, arena_offset};
 
 /// Drow Ranger's Glacier has a 0.1 s cast point (`AbilityCastPoint 0.1`). Dota starts the
@@ -202,3 +202,50 @@ fn bota_bug_duplicate_armlets_share_their_passive_armor_bonus() {
     s.observe(sven).armor.assert_eq(fixed!(9));
 }
 
+/// Rank-four Battle Hunger applies its 25% slow to an idle target facing Axe.
+/// The victim's orientation must not suppress the slow while it stands still.
+#[test]
+fn bota_bug_battle_hunger_slows_an_idle_target_facing_axe() {
+    let (mut s, [axe, sven]) = TestServer::arena([
+        Seat::rad(HeroId::AXE)
+            .level(7)
+            .learn(Ab::BATTLE_HUNGER, 4)
+            .at(Vec2::from_ints(11248, 14948))
+            .passive(),
+        Seat::dire(HeroId::SVEN)
+            .at(Vec2::from_ints(11548, 14948))
+            .facing(Vec2::from_ints(11248, 14948))
+            .passive(),
+    ])
+    .build();
+    s.hero(axe)
+        .cast_on(Ab::BATTLE_HUNGER, sven)
+        .until_effect(sven, EffectId::BATTLE_HUNGER);
+    s.advance(166.ms());
+    s.observe(sven).move_speed.assert_eq(fixed!(243.75));
+}
+
+/// Poison Touch's eight-second poison persists under status resistance rather than
+/// shortening the poison and compressing its damage beats.
+#[test]
+fn bota_bug_poison_touch_keeps_its_duration_under_status_resistance() {
+    let (mut s, [dazzle, ursa]) = TestServer::arena([
+        Seat::rad(HeroId::DAZZLE)
+            .level(7)
+            .learn(Ab::POISON_TOUCH, 4)
+            .passive(),
+        Seat::dire(HeroId::URSA)
+            .level(18)
+            .learn(Ab::URSA_ENRAGE, 3)
+            .item("item_sange_and_yasha")
+            .east(300)
+            .passive(),
+    ])
+    .build();
+    s.hero(ursa).cast(Ab::URSA_ENRAGE).until_cast();
+    s.hero(dazzle)
+        .cast_on(Ab::POISON_TOUCH, ursa)
+        .until_effect(ursa, EffectId::POISON_TOUCH);
+    s.advance(4.s());
+    s.observe(ursa).has_effect(EffectId::POISON_TOUCH).assert_true();
+}
