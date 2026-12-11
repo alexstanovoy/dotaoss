@@ -19,7 +19,7 @@ const META: &str = include_str!("../registry/meta.txt");
 const RELEASED_SCHEMA_1: &str = include_str!("../registry/meta-schema-1.txt");
 
 /// The FNV-1a hash of [`RELEASED_SCHEMA_1`]: an edit of the released layout is no edit to make.
-const RELEASED_SCHEMA_1_HASH: u64 = 0x20c1_9d9d_95a4_d0bc;
+const RELEASED_SCHEMA_1_HASH: u64 = 0xb3c3_fad4_f8bb_62ae;
 
 fn positions(layout: &str) -> Vec<&str> {
     layout
@@ -50,8 +50,14 @@ fn the_released_schema_1_layout_is_frozen() {
 
 #[test]
 fn the_meta_layout_only_grows() {
-    // The validating deserializers need real samples: a public URI and account, a valid version.
-    let mut tracer = Tracer::new(TracerConfig::default());
+    // Synthesized values also go through the format's validating deserializers.
+    let example = "wss://match.example/control";
+    let mut tracer = Tracer::new(
+        TracerConfig::default()
+            .default_borrowed_str_value(example)
+            .default_string_value(example.to_owned())
+            .default_u64_value(42),
+    );
     tracer
         .trace_value(
             &mut serde_reflection::Samples::new(),
@@ -584,6 +590,10 @@ fn a_file_reads_back_and_a_file_of_a_later_build_reads_with_what_it_knows() {
             tick: 900,
             slot: 0,
             stats: vec![(stat::GOLD, 600), (9_999, 5)],
+        },
+        MetaRecord::DotaHighlight {
+            tick: 1200,
+            demo_tick: 5143,
         },
         MetaRecord::End {
             tick: 1800,

@@ -379,6 +379,13 @@ impl Recorder {
         }
     }
 
+    pub(crate) fn dota_highlight(&mut self, tick: u32, demo_tick: u32) {
+        if self.running() && self.origin == Origin::DotaDem {
+            self.out
+                .push(&MetaRecord::DotaHighlight { tick, demo_tick }, false);
+        }
+    }
+
     // Snapshot records precede their same-tick event batches.
     fn close_minute(&mut self) {
         if let Some(minute) = self.pending_minute.take() {

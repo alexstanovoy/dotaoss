@@ -17,6 +17,7 @@ mod combat_units;
 mod convert;
 mod events;
 mod fields;
+mod highlights;
 mod kit;
 mod map_data;
 mod modifiers;
@@ -35,6 +36,7 @@ use rayon::prelude::*;
 use thiserror::Error;
 
 pub use convert::{convert_buffered, convert_file, convert_reader};
+pub use highlights::DotaHighlightReceipt;
 pub use stats::{BatchFileResult, BatchReport, ConvertStats, OrderCoverage, VisibilityStats};
 
 /// Default hard cap on compressed/raw input file size (512 MiB).
@@ -61,6 +63,8 @@ pub struct ConvertOptions {
     pub meta_path: Option<PathBuf>,
     /// Replace player display names with anonymous team/seat labels (default `true`).
     pub anonymize_names: bool,
+    /// Optional seek destinations witnessed in Dota for these exact input bytes.
+    pub dota_highlights: Option<DotaHighlightReceipt>,
 }
 
 impl Default for ConvertOptions {
@@ -73,6 +77,7 @@ impl Default for ConvertOptions {
             trailer: true,
             meta_path: None,
             anonymize_names: true,
+            dota_highlights: None,
         }
     }
 }
@@ -105,6 +110,8 @@ pub enum ConvertError {
     Decompress(String),
     #[error("Source 2 demo decode error: {0}")]
     Demo(String),
+    #[error("Dota highlight receipt: {0}")]
+    Highlights(String),
     #[error("demo contained no playable match roster or ticks")]
     NoMatchData,
     #[error("thread pool error: {0}")]

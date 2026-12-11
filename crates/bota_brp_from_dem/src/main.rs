@@ -6,7 +6,8 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use bota_brp_from_dem::{
-    BatchOptions, ConvertOptions, convert_batch, convert_file, discover_dem_files, output_brp_path,
+    BatchOptions, ConvertOptions, DotaHighlightReceipt, convert_batch, convert_file,
+    discover_dem_files, output_brp_path,
 };
 use clap::Parser;
 
@@ -49,6 +50,10 @@ struct Cli {
     #[arg(long = "no-trailer", default_value_t = false)]
     no_trailer: bool,
 
+    /// Embed seek destinations recorded from Dota for the exact input replay.
+    #[arg(long, requires = "input", conflicts_with_all = ["input_dir", "no_trailer"])]
+    highlight_receipt: Option<PathBuf>,
+
     /// Optional JSON summary output path (conversion metrics & coverage stats).
     #[arg(long = "stats-json")]
     stats_json: Option<PathBuf>,
@@ -77,6 +82,12 @@ fn run(cli: Cli) -> Result<(), String> {
         trailer: !cli.no_trailer,
         meta_path: cli.meta.clone(),
         max_brp_bytes: cli.max_brp_mib.map(|m| m.saturating_mul(1 << 20)),
+        dota_highlights: cli
+            .highlight_receipt
+            .as_deref()
+            .map(DotaHighlightReceipt::open)
+            .transpose()
+            .map_err(|error| error.to_string())?,
         ..ConvertOptions::default()
     };
     if let Some(max_ticks) = cli.max_ticks {

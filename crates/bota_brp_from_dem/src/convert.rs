@@ -48,6 +48,7 @@ use crate::fields::{
     read_u32, resolve_horn_time, secs_to_ticks, source2_to_vec2, team_from_dota, unit_name,
     unit_name_in, unit_state,
 };
+use crate::highlights::{HighlightIndex, HighlightInput};
 use crate::kit::{
     BackpackHistory, DerivedUnit, KitFieldCache, SourceStatFacts, StatInputs, StatModifier,
     compute_derived_stats, read_controllable_unit_kit, read_courier_kit, read_hero_kit,
@@ -219,6 +220,21 @@ fn record_output(stats: &mut ConvertStats, written: ReplayWriteStats, start: Ins
 }
 
 fn convert_stream<R: Read>(
+    reader: R,
+    options: &ConvertOptions,
+    open_writer: &mut dyn FnMut() -> Result<ReplayWriter, ConvertError>,
+) -> Result<(ConvertStats, ReplayWriter), ConvertError> {
+    if let Some(receipt) = &options.dota_highlights {
+        let mut input = HighlightInput::new(reader, options.max_input_bytes);
+        let converted = convert_encoded(&mut input, options, open_writer)?;
+        input.verify(receipt)?;
+        Ok(converted)
+    } else {
+        convert_encoded(reader, options, open_writer)
+    }
+}
+
+fn convert_encoded<R: Read>(
     mut reader: R,
     options: &ConvertOptions,
     open_writer: &mut dyn FnMut() -> Result<ReplayWriter, ConvertError>,
@@ -323,7 +339,14 @@ fn run_conversion<R: Read>(
                     } else {
                         ended.tick as u32
                     };
-                    conv.on_tick_end(tick_arg, ents, &tables, &mut combat_log_buf, &mut writer)?;
+                    conv.on_tick_end(
+                        ended.tick as u32,
+                        tick_arg,
+                        ents,
+                        &tables,
+                        &mut combat_log_buf,
+                        &mut writer,
+                    )?;
                 }
             }
         }
@@ -413,7 +436,14 @@ fn run_conversion<R: Read>(
         } else {
             last.tick as u32
         };
-        conv.on_tick_end(tick_arg, ents, &tables, &mut combat_log_buf, &mut writer)?;
+        conv.on_tick_end(
+            last.tick as u32,
+            tick_arg,
+            ents,
+            &tables,
+            &mut combat_log_buf,
+            &mut writer,
+        )?;
     }
 
     // Finalize buffered pregame if the replay ended before the 0:00 horn, then write MatchOver /
@@ -1545,6 +1575,7 @@ struct SeatInfo {
 /// recovery).
 struct BufferedTick {
     tick: u32,
+    demo_tick: u32,
     cameras: [Option<ReplayCamera>; MAX_SEATS],
     orders: Vec<SlotOrder>,
     side_facts: Option<SideFacts>,
@@ -1941,6 +1972,7 @@ struct Converter {
     active_seats: Vec<SeatInfo>,
     player_id_to_slot: FxHashMap<i32, SlotId>,
     recorded_cameras: [Option<ReplayCamera>; MAX_SEATS],
+    highlights: HighlightIndex,
     pregame_buffer: Vec<PregameItem>,
     // Ticks accepted for output, buffered or written. `admit_tick` is the only way a tick reaches
     // the output, so `max_ticks` also bounds the pregame buffer that `flush_match_start` writes in
@@ -2058,6 +2090,7 @@ impl Converter {
             active_seats: Vec::new(),
             player_id_to_slot: FxHashMap::default(),
             recorded_cameras: [None; MAX_SEATS],
+            highlights: HighlightIndex::new(options.dota_highlights.as_ref()),
             pregame_buffer: Vec::new(),
             admitted_ticks: 0,
             max_ticks: options.max_ticks,
@@ -2699,6 +2732,7 @@ impl Converter {
 
     fn on_tick_end(
         &mut self,
+        demo_tick: u32,
         server_tick: u32,
         entities: &Entities,
         tables: &StringTables,
@@ -3172,6 +3206,7 @@ impl Converter {
 
         let tick = BufferedTick {
             tick: bota_tick,
+            demo_tick,
             cameras: crate::camera::samples(
                 entities,
                 &self.controller_to_player_id,
@@ -3548,6 +3583,7 @@ impl Converter {
     fn write_tick(&mut self, frame: BufferedTick, writer: &mut ReplayWriter) {
         let BufferedTick {
             tick,
+            demo_tick,
             cameras,
             orders,
             side_facts,
@@ -3587,6 +3623,7 @@ impl Converter {
         }
         self.stats.snapshots_emitted += 1;
         writer.record(&ReplayRecord::Msg(ServerMsg::Snapshot { view }));
+        self.highlights.snapshot(demo_tick, tick, writer);
         self.stats.events_emitted += events.len() as u64;
         writer.record(&ReplayRecord::Msg(ServerMsg::Events { tick, events }));
         for line in heard {
@@ -9440,6 +9477,7 @@ mod tests {
     fn empty_tick(tick: u32) -> BufferedTick {
         BufferedTick {
             tick,
+            demo_tick: tick,
             cameras: [None; MAX_SEATS],
             orders: Vec::new(),
             side_facts: None,

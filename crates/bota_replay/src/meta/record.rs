@@ -166,6 +166,12 @@ pub enum MetaRecord {
     /// Provenance of the recording. Older files omit this record and default to
     /// [`Origin::LiveServer`].
     Origin(Origin),
+    /// A seek target observed from Dota's replay transport, and the converted snapshot that
+    /// presents the corresponding demo state.
+    DotaHighlight {
+        tick: u32,
+        demo_tick: u32,
+    },
 }
 
 /// Durable primitive encoding of `bota_proto::MatchRules` so a later wire
@@ -296,7 +302,7 @@ fn read_version<'de, D: serde::Deserializer<'de>>(
 
 impl MetaRecord {
     /// Kept in step with the append-only registry by the layout contract.
-    pub(crate) const LAST_KIND: u32 = 16;
+    pub(crate) const LAST_KIND: u32 = 17;
     /// Wire discriminant of [`MetaRecord::Origin`], checked for forward-compatible future origins.
     pub(crate) const ORIGIN_KIND: u32 = 16;
 }

@@ -93,3 +93,6 @@ field MatchRulesMeta 17 needs_cheats: bool
 variant MetaRecord 16 Origin(Origin)
 variant Origin 0 LiveServer
 variant Origin 1 DotaDem
+variant MetaRecord 17 DotaHighlight {}
+field MetaRecord::DotaHighlight 0 tick: u32
+field MetaRecord::DotaHighlight 1 demo_tick: u32

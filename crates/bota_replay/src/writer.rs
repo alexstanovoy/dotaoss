@@ -329,6 +329,13 @@ impl ReplayWriter {
         }
     }
 
+    /// Records an observed Dota transport target alongside the converted timeline tick.
+    pub fn record_dota_highlight(&mut self, tick: u32, demo_tick: u32) {
+        if let Some(meta) = self.meta.as_mut() {
+            meta.recorder.dota_highlight(tick, demo_tick);
+        }
+    }
+
     /// Whether the writer has closed its stream early due to a cap or write error.
     pub fn is_truncated(&self) -> bool {
         self.truncated
