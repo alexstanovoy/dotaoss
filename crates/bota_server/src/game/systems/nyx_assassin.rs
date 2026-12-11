@@ -1,9 +1,7 @@
 //! Nyx Assassin (`npc_dota_hero_nyx_assassin`) abilities: Impale, Mind Flare,
 //! Spiked Carapace, Burrow / Unburrow (Scepter), Vendetta, and Scarab Metabolism (innate).
 
-use bota_core::{
-    ModFlags, ModifierKind as Mk, StatDelta, per_tick, rules, segment_distance_squared,
-};
+use bota_core::{ModFlags, ModifierKind as Mk, per_tick, rules, segment_distance_squared};
 use bota_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team, Vec2,
 };
@@ -283,18 +281,12 @@ impl World {
             return false;
         }
         self.break_vendetta(caster);
-        let dmg_red = self
-            .lv_int(caster, &NYX_ASSASSIN_BURROW_V.damage_reduction, 0)
-            .clamp(0, 100) as i16;
         self.forget_walk(caster);
         self.apply_ability_stat_mod(
             caster,
             Mk::stat_mod(
                 Ef::NYX_BURROW,
-                StatDelta {
-                    incoming_damage_pct: -dmg_red,
-                    ..StatDelta::ZERO
-                },
+                self.laid_stat(Ef::NYX_BURROW, caster, 0).delta,
                 ModFlags::ROOTED
                     .and(ModFlags::DISARMED)
                     .and(ModFlags::INVISIBLE),
@@ -332,21 +324,11 @@ impl World {
         let dur = self
             .lv_ticks(caster, &NYX_ASSASSIN_VENDETTA_V.duration, level)
             .max(1);
-        let ms_pct = self
-            .lv_int(caster, &NYX_ASSASSIN_VENDETTA_V.movement_speed, level)
-            .clamp(0, 100) as i16;
-        let atk_range = self
-            .lv_int(caster, &NYX_ASSASSIN_VENDETTA_V.attack_range_bonus, level)
-            .clamp(0, i32::from(i16::MAX)) as i16;
         self.apply_ability_mod(
             caster,
             Mk::stat_mod(
                 Ef::NYX_VENDETTA,
-                StatDelta {
-                    move_speed_pct: ms_pct,
-                    attack_range: atk_range,
-                    ..StatDelta::ZERO
-                },
+                self.laid_stat(Ef::NYX_VENDETTA, caster, level).delta,
                 ModFlags::INVISIBLE.and(ModFlags::PHASED),
             ),
             Some(caster),
@@ -358,21 +340,11 @@ impl World {
             &NYX_ASSASSIN_VENDETTA_V.free_pathing_duration,
             level,
         );
-        let shard_ms = self
-            .lv_int(
-                caster,
-                &NYX_ASSASSIN_VENDETTA_V.free_pathing_movement_speed_bonus,
-                level,
-            )
-            .clamp(0, i32::from(i16::MAX)) as i16;
         if shard_dur > 0 {
             let fast = Modifier::new(
                 Mk::stat_mod(
                     Ef::NYX_VENDETTA_FAST,
-                    StatDelta {
-                        move_speed_pct: shard_ms,
-                        ..StatDelta::ZERO
-                    },
+                    self.laid_stat(Ef::NYX_VENDETTA_FAST, caster, level).delta,
                     ModFlags::FREE_PATHING,
                 ),
                 Some(caster),

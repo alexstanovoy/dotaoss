@@ -195,14 +195,10 @@ impl World {
         let adjust = self.consume_ability_charge(caster, Ab::DEAD_SHOT)?;
         let speed = self.lv_int(caster, &MUERTA_DEAD_SHOT_V.speed, lvl);
         let damage = self.lv_int(caster, &MUERTA_DEAD_SHOT_V.damage, lvl);
-        let slow_pct = self.lv_int(caster, &MUERTA_DEAD_SHOT_V.impact_slow_percent, lvl) as i16;
         let slow_ticks = self.lv_ticks(caster, &MUERTA_DEAD_SHOT_V.impact_slow_duration, lvl);
         let slow_mod = Mk::stat_mod(
             Ef::DEAD_SHOT_SLOW,
-            StatDelta {
-                move_speed_pct: slow_pct,
-                ..StatDelta::ZERO
-            },
+            self.laid_stat(Ef::DEAD_SHOT_SLOW, caster, lvl).delta,
             ModFlags::NONE,
         );
         let missile = self.spawn_spell_projectile(
@@ -397,7 +393,10 @@ impl World {
         let num_rev = self
             .lv_int(caster, &MUERTA_THE_CALLING_V.num_revenants, lvl)
             .clamp(1, 16) as u8;
-        let slow_pct = self.lv_int(caster, &MUERTA_THE_CALLING_V.aura_movespeed_slow, lvl) as i16;
+        let slow_pct = self
+            .laid_stat(Ef::THE_CALLING_SLOW, caster, lvl)
+            .delta
+            .move_speed_pct;
         let silence_ticks = self.lv_ticks(caster, &MUERTA_THE_CALLING_V.silence_duration, lvl);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
         // Convert rad/s (milli-rad/s from Dec) to milli-brads/tick:
@@ -558,16 +557,9 @@ impl World {
         let speed = self.lv_int(caster, &MUERTA_SPECTRAL_SLUG_V.projectile_speed, 0);
         let damage = self.lv_int(caster, &MUERTA_SPECTRAL_SLUG_V.damage, 0);
         let dur = self.lv_ticks(caster, &MUERTA_SPECTRAL_SLUG_V.duration, 0);
-        let slow_pct = self.lv_int(caster, &MUERTA_SPECTRAL_SLUG_V.slow_pct, 0) as i16;
-        let mr_delta =
-            self.lv_int(caster, &MUERTA_SPECTRAL_SLUG_V.bonus_spell_damage_pct, 0) as i16;
         let eth_mod = Mk::stat_mod(
             Ef::SPECTRAL_SLUG_ETHEREAL,
-            StatDelta {
-                move_speed_pct: slow_pct,
-                magic_resist_pct: mr_delta,
-                ..StatDelta::ZERO
-            },
+            self.laid_stat(Ef::SPECTRAL_SLUG_ETHEREAL, caster, 0).delta,
             ModFlags::ETHEREAL,
         );
         self.spawn_spell_projectile(
@@ -638,16 +630,11 @@ impl World {
         let dur = self.lv_ticks(caster, &MUERTA_PIERCE_THE_VEIL_V.duration, lvl);
         let transform = self.lv_ticks(caster, &MUERTA_PIERCE_THE_VEIL_V.transform_duration, lvl);
         let total_dur = dur.saturating_add(transform);
-        let dmg_pct =
-            self.lv_int(caster, &MUERTA_PIERCE_THE_VEIL_V.base_damage_percent, lvl) as i16;
         self.apply_ability_stat_mod(
             caster,
             Mk::stat_mod(
                 Ef::PIERCE_THE_VEIL,
-                StatDelta {
-                    damage_pct: dmg_pct,
-                    ..StatDelta::ZERO
-                },
+                self.laid_stat(Ef::PIERCE_THE_VEIL, caster, lvl).delta,
                 ModFlags::ETHEREAL.and(ModFlags::PHASED),
             ),
             Some(caster),
@@ -721,9 +708,6 @@ impl World {
         let max_stacks = self
             .lv_int(bearer, &MUERTA_SUPERNATURAL_V.max_stacks, 0)
             .clamp(1, i32::from(u16::MAX)) as u16;
-        let amp_per = self
-            .lv_int(bearer, &MUERTA_SUPERNATURAL_V.spell_amp_per_stack, 0)
-            .clamp(0, i32::from(i16::MAX)) as i16;
         let prev = self
             .modifiers
             .get(bearer)
@@ -746,10 +730,7 @@ impl World {
                 dispel: CoreDispel::No,
                 stacks: next,
                 max_stacks,
-                per_stack: StatDelta {
-                    spell_amp_pct: amp_per,
-                    ..StatDelta::ZERO
-                },
+                per_stack: self.laid_stat(Ef::SUPERNATURAL_STACKS, bearer, 0).delta,
             },
             Some(bearer),
             Ab::SUPERNATURAL,

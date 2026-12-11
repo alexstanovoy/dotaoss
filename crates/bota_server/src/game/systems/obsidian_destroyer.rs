@@ -2,7 +2,8 @@
 //! Objurgation (active + passive max mana + Scepter auto-barrier), Essence Flux (innate),
 //! and Sanity's Eclipse.
 
-use bota_core::{BarrierKind, Dispel, ModFlags, ModifierKind, StatDelta, kind_def, rules};
+use bota_core::heroes::obsidian_destroyer::stats::PrisonForm;
+use bota_core::{BarrierKind, Dispel, Laying, ModFlags, ModifierKind, kind_def, rules};
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind};
 
 use crate::engine::{Entity, Specimen, StateHash};
@@ -294,18 +295,25 @@ impl World {
         let damage_radius = self.lv_int(caster, &data.damage_radius, level);
         let allied_ms_pct = self.lv_int(caster, &data.allied_movement_speed_pct, level);
         // Shard allows banished allies to move at `allied_movement_speed_pct`% speed.
-        let (flags, ms_delta) = if same_team && allied_ms_pct > 0 {
-            let slow = -(100 - allied_ms_pct).clamp(0, 100) as i16;
+        let (flags, form) = if same_team && allied_ms_pct > 0 {
             (
                 ModFlags::OUT_OF_WORLD
                     .and(ModFlags::VISIBLE_OUT_OF_WORLD)
                     .and(ModFlags::DISARMED)
                     .and(ModFlags::SILENCED)
                     .and(ModFlags::MUTED),
-                slow,
+                PrisonForm::Ally,
             )
         } else {
-            (ModFlags::OUT_OF_WORLD.and(ModFlags::STUNNED), 0)
+            (
+                ModFlags::OUT_OF_WORLD.and(ModFlags::STUNNED),
+                PrisonForm::Enemy,
+            )
+        };
+        let prison_stat = {
+            let values = self.caster_values(caster);
+            let laying = Laying::new(level, &values).with_form(form);
+            Self::effect_stat(EffectId::ASTRAL_IMPRISONMENT_PRISON, &laying).delta
         };
 
         self.handoff_forced_motion_to_owner(on);
@@ -324,14 +332,7 @@ impl World {
         self.put_modifier_allegiant(
             on,
             Modifier::new(
-                ModifierKind::stat_mod(
-                    EffectId::ASTRAL_IMPRISONMENT_PRISON,
-                    StatDelta {
-                        move_speed_pct: ms_delta,
-                        ..StatDelta::ZERO
-                    },
-                    flags,
-                ),
+                ModifierKind::stat_mod(EffectId::ASTRAL_IMPRISONMENT_PRISON, prison_stat, flags),
                 Some(caster),
                 Some(Inflictor::Ability(AbilityId::ASTRAL_IMPRISONMENT)),
                 Some(prison_ticks),

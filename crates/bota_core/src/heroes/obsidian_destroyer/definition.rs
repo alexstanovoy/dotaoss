@@ -24,6 +24,7 @@ pub const EFFECTS: &[EffectDef] = &[
     EffectDef {
         ignore_status_resistance: true,
         ..effect!(debuff, ASTRAL_IMPRISONMENT_PRISON)
+            .with_stat(stats::astral_imprisonment_prison)
     },
     EffectDef {
         harmful: true,

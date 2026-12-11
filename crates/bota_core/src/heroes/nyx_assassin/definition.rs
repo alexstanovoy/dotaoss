@@ -29,9 +29,9 @@ pub const EFFECTS: &[EffectDef] = &[
         ..effect!(debuff, NYX_IMPALE)
     },
     effect!(buff, NYX_SPIKED_CARAPACE),
-    effect!(buff, NYX_BURROW),
-    effect!(buff, NYX_VENDETTA),
-    effect!(buff, NYX_VENDETTA_FAST),
+    effect!(buff, NYX_BURROW).with_stat(stats::burrow),
+    effect!(buff, NYX_VENDETTA).with_stat(stats::vendetta),
+    effect!(buff, NYX_VENDETTA_FAST).with_stat(stats::vendetta_fast),
     effect!(debuff, NYX_VENDETTA_BREAK),
     effect!(buff, NYX_SCARAB_METABOLISM),
 ];

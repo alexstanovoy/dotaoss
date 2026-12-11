@@ -1,7 +1,7 @@
 //! Naga Siren (`npc_dota_hero_naga_siren`) abilities: Mirror Image, Ensnare, Rip Tide,
 //! Reel In, Eelskin (innate), Song of the Siren, and Song of the Siren Cancel.
 
-use bota_core::{ItemPotency, ModFlags, ModifierKind, StatDelta, move_towards, per_tick, rules};
+use bota_core::{ItemPotency, ModFlags, ModifierKind, move_towards, per_tick, rules};
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind};
 
 use super::illusion::{IllusionLifetime, IllusionSpec};
@@ -466,9 +466,6 @@ impl World {
         victims.dedup();
         let dmg = self.lv_int(carrier, &NAGA_SIREN_RIP_TIDE_V.damage, idx);
         let dur = self.lv_ticks(carrier, &NAGA_SIREN_RIP_TIDE_V.duration, idx);
-        let armor_milli = self
-            .lv(carrier, &NAGA_SIREN_RIP_TIDE_V.armor_reduction, idx)
-            .0;
         let credit = if self.alive(group_owner) && self.team.get(group_owner).copied() == side {
             group_owner
         } else {
@@ -477,10 +474,7 @@ impl World {
         let amp = self.outgoing_spell_amp_bp(Some(credit), DamageKind::Magical);
         let debuff = ModifierKind::stat_mod(
             EffectId::RIP_TIDE,
-            StatDelta {
-                armor_tenths: (armor_milli / 100) as i16,
-                ..StatDelta::ZERO
-            },
+            self.laid_stat(EffectId::RIP_TIDE, carrier, idx).delta,
             ModFlags::NONE,
         );
         for enemy in victims {

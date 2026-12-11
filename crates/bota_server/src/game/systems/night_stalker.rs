@@ -1,7 +1,7 @@
 //! Night Stalker (`npc_dota_hero_night_stalker`) abilities: Void, Crippling Fear,
 //! Midnight Feast, Hunter in the Night (innate), and Dark Ascension.
 
-use bota_core::{ModFlags, ModifierKind, StatDelta, ability_def, rules};
+use bota_core::{ModFlags, ModifierKind, ability_def, rules};
 use bota_proto::{AbilityId, DamageKind, EffectId, Inflictor, Target, UnitKind};
 
 use crate::engine::Entity;
@@ -60,8 +60,6 @@ impl World {
             amp,
         );
 
-        let slow_ms = self.lv_int(caster, &NIGHT_STALKER_VOID_V.movespeed_slow, level);
-        let slow_as = self.lv_int(caster, &NIGHT_STALKER_VOID_V.attackspeed_slow, level);
         let duration = if night {
             &NIGHT_STALKER_VOID_V.duration_night
         } else {
@@ -70,11 +68,8 @@ impl World {
         let dur = self.lv_ticks(caster, duration, level);
         let slow = ModifierKind::stat_mod(
             EffectId::NIGHT_STALKER_VOID,
-            StatDelta {
-                move_speed_pct: -(slow_ms as i16),
-                attack_speed: -(slow_as as i16),
-                ..StatDelta::ZERO
-            },
+            self.laid_stat(EffectId::NIGHT_STALKER_VOID, caster, level)
+                .delta,
             ModFlags::NONE,
         );
         self.apply_ability_mod(victim, slow, Some(caster), AbilityId::VOID, Some(dur));
@@ -241,15 +236,12 @@ impl World {
             .dark_ascension_until
             .0
             .max(self.tick.saturating_add(dur));
-        let bonus_dmg = self.lv_int(caster, &NIGHT_STALKER_DARKNESS_V.bonus_damage, level);
         self.apply_ability_mod(
             caster,
             ModifierKind::stat_mod(
                 EffectId::DARK_ASCENSION,
-                StatDelta {
-                    damage: bonus_dmg as i16,
-                    ..StatDelta::ZERO
-                },
+                self.laid_stat(EffectId::DARK_ASCENSION, caster, level)
+                    .delta,
                 ModFlags::FLIES
                     .and(ModFlags::FLYING_VISION)
                     .and(ModFlags::FREE_PATHING),

@@ -24,10 +24,10 @@ abilities!(
 pub const HERO_DEF: HeroDef = hero_def!(data, imported, HUNTER_IN_THE_NIGHT, None,);
 
 const EFFECTS: &[EffectDef] = &[
-    effect!(dispellable_debuff, NIGHT_STALKER_VOID),
+    effect!(dispellable_debuff, NIGHT_STALKER_VOID).with_stat(stats::void),
     effect!(buff, CRIPPLING_FEAR_AURA),
     effect!(debuff, CRIPPLING_FEAR),
-    effect!(buff, DARK_ASCENSION),
+    effect!(buff, DARK_ASCENSION).with_stat(stats::dark_ascension),
 ];
 
 hero_entry!(HERO_DEF, declared, EFFECTS);

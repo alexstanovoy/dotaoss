@@ -34,7 +34,7 @@ const EFFECTS: &[EffectDef] = &[
         ..effect!(dispellable_debuff, ENSNARE)
     },
     effect!(debuff, REEL_IN),
-    effect!(dispellable_debuff, RIP_TIDE),
+    effect!(dispellable_debuff, RIP_TIDE).with_stat(stats::rip_tide),
     effect!(buff, SONG_OF_THE_SIREN_AURA),
     EffectDef {
         per_source: true,

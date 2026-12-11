@@ -23,13 +23,13 @@ pub const ABILITIES: &[AbilityDef] = &[
 ];
 
 pub const EFFECTS: &[EffectDef] = &[
-    effect!(dispellable_debuff, DEAD_SHOT_SLOW),
+    effect!(dispellable_debuff, DEAD_SHOT_SLOW).with_stat(stats::dead_shot_slow),
     effect!(dispellable_debuff, DEAD_SHOT_FEAR),
-    effect!(debuff, THE_CALLING_SLOW),
+    effect!(debuff, THE_CALLING_SLOW).with_stat(stats::the_calling_slow),
     effect!(dispellable_debuff, THE_CALLING_SILENCE),
-    effect!(dispellable_debuff, SPECTRAL_SLUG_ETHEREAL),
-    effect!(buff, PIERCE_THE_VEIL),
-    effect!(gathered, SUPERNATURAL_STACKS),
+    effect!(dispellable_debuff, SPECTRAL_SLUG_ETHEREAL).with_stat(stats::spectral_slug_ethereal),
+    effect!(buff, PIERCE_THE_VEIL).with_stat(stats::pierce_the_veil),
+    effect!(gathered, SUPERNATURAL_STACKS).with_stat(stats::supernatural_stacks),
 ];
 
 pub const HERO_DEF: HeroDef = hero_def!(registry, imported, SUPERNATURAL, None,);
