@@ -248,6 +248,26 @@ impl PeriodicStats {
         magic_resist_pct: 0,
     };
 
+    /// The part of `delta` a periodic effect holds; a debug build fails for a change it cannot
+    /// hold, which would otherwise be lost.
+    pub fn of(delta: StatDelta) -> Self {
+        let stats = Self {
+            move_speed_pct: delta.move_speed_pct,
+            attack_speed: delta.attack_speed,
+            damage_pct: delta.damage_pct,
+            incoming_damage_pct: delta.incoming_damage_pct,
+            hp_regen_tenths: delta.hp_regen_tenths,
+            heal_amp_pct: delta.heal_amp_pct,
+            magic_resist_pct: delta.magic_resist_pct,
+        };
+        debug_assert_eq!(
+            stats.delta(),
+            delta,
+            "a periodic effect holds no such stat change"
+        );
+        stats
+    }
+
     pub const fn delta(self) -> StatDelta {
         StatDelta {
             move_speed_pct: self.move_speed_pct,

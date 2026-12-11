@@ -1,0 +1,112 @@
+//! What an effect does to the stats of whatever wears it, from the rank of the ability that laid
+//! it and the bonuses its caster holds: the one table the live server lays its effects with and a
+//! recording re-derives stats from.
+//!
+//! A table is a function of the laying ([`Laying`]): the rank, the stacks, whether the effect
+//! sits on its caster, and the caster's values with its talents, Scepter, Shard and hero level.
+//! What the world decides — whether an effect is laid at all, and for how long — stays with the
+//! world; how a laid change fades over the effect's lifetime is the wearer's
+//! ([`effect_stat`] gives the change at its full strength).
+
+use bota_proto::{EffectId, Fixed};
+
+use crate::{Dec, Lv, StatDelta, effect_def, fixed};
+
+/// How one effect changes the stats of one wearer.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EffectStat {
+    /// Every change whole points hold.
+    pub delta: StatDelta,
+    /// Flat attack speed finer than the whole points of [`StatDelta::attack_speed`]: Curse of
+    /// Avernus's 22.5 for its owner.
+    pub attack_speed: Fixed,
+    /// Slow resistance, in basis points, resisted multiplicatively across sources.
+    pub slow_resist_bp: i32,
+}
+
+impl EffectStat {
+    /// No change.
+    pub const ZERO: Self = Self {
+        delta: StatDelta::ZERO,
+        attack_speed: Fixed::ZERO,
+        slow_resist_bp: 0,
+    };
+
+    /// A change whole points hold.
+    pub const fn of(delta: StatDelta) -> Self {
+        Self {
+            delta,
+            ..Self::ZERO
+        }
+    }
+}
+
+/// One laying of an effect: everything its stat change reads.
+#[derive(Clone, Copy)]
+pub struct Laying<'a> {
+    /// The rank, counted from zero, of the ability that laid it.
+    pub rank: usize,
+    /// How many stacks it holds: one for an effect that does not stack.
+    pub stacks: u16,
+    /// Whether it sits on whoever laid it.
+    pub on_caster: bool,
+    /// A value of the caster's at a rank counted from zero, with every bonus the caster holds.
+    values: &'a dyn Fn(&Lv, usize) -> Dec,
+}
+
+impl<'a> Laying<'a> {
+    /// A laying at `rank` by a caster whose values `values` gives: one stack, on another unit.
+    pub fn new(rank: usize, values: &'a dyn Fn(&Lv, usize) -> Dec) -> Self {
+        Self {
+            rank,
+            stacks: 1,
+            on_caster: false,
+            values,
+        }
+    }
+
+    /// A laying at `rank` by a caster holding no bonus: its values as the script has them.
+    pub fn unbonused(rank: usize) -> Laying<'static> {
+        Laying::new(rank, &script_value)
+    }
+
+    /// The same laying holding `stacks` stacks.
+    #[must_use]
+    pub fn with_stacks(self, stacks: u16) -> Self {
+        Self { stacks, ..self }
+    }
+
+    /// The same laying, on its caster or not.
+    #[must_use]
+    pub fn with_on_caster(self, on_caster: bool) -> Self {
+        Self { on_caster, ..self }
+    }
+
+    /// The caster's `value` at the laying's rank.
+    pub fn value(&self, value: &Lv) -> Dec {
+        (self.values)(value, self.rank)
+    }
+
+    /// [`Laying::value`] as a truncated integer.
+    pub fn int(&self, value: &Lv) -> i32 {
+        self.value(value).trunc()
+    }
+
+    /// [`Laying::value`] as a [`Fixed`] number.
+    pub fn fixed(&self, value: &Lv) -> Fixed {
+        fixed(self.value(value))
+    }
+}
+
+fn script_value(value: &Lv, rank: usize) -> Dec {
+    value.at(rank)
+}
+
+/// The stat table of one effect.
+pub type StatTable = fn(&Laying<'_>) -> EffectStat;
+
+/// How `effect`, laid as `laying` says, changes its wearer's stats; `None` for an effect without
+/// a stat table.
+pub fn effect_stat(effect: EffectId, laying: &Laying<'_>) -> Option<EffectStat> {
+    effect_def(effect)?.stat.map(|table| table(laying))
+}

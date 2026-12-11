@@ -54,7 +54,7 @@ use bota_core::heroes::troll_warlord::data::{
     TROLL_WARLORD_BATTLE_TRANCE_V, TROLL_WARLORD_BERSERKERS_RAGE_V, TROLL_WARLORD_SWITCH_STANCE_V,
 };
 use bota_core::heroes::undying::data::UNDYING_FLESH_GOLEM_V;
-use bota_core::heroes::ursa::data::{URSA_MAUL_V, URSA_OVERPOWER_V};
+use bota_core::heroes::ursa::data::URSA_MAUL_V;
 use bota_core::heroes::visage::data::VISAGE_SUMMON_FAMILIARS_V;
 use bota_core::heroes::void_spirit::data::VOID_SPIRIT_INTRINSIC_EDGE_V;
 use bota_core::heroes::warlock::data::WARLOCK_RAIN_OF_CHAOS_V;
@@ -3930,9 +3930,13 @@ fn fold_modifier(
                 }
                 add_stat_delta(now, sums, scaled, bota_core::ModFlags::NONE, wearer);
             }
-            if effect == EffectId::OVERPOWER && stacks > 0 {
+            if effect == EffectId::OVERPOWER {
+                let stat = crate::game::World::effect_stat(
+                    effect,
+                    &bota_core::Laying::unbonused(0).with_stacks(stacks),
+                );
                 now.attack_speed +=
-                    Fixed::from_int(URSA_OVERPOWER_V.attack_speed_bonus_pct.first().int());
+                    Fixed::from_int(i32::from(stat.delta.attack_speed)) + stat.attack_speed;
             } else if effect == EffectId::ELECTRIC_RAVE && stacks > 0 {
                 let bonus_as = STORM_SPIRIT_OVERLOAD_V
                     .shard_attack_speed_bonus
@@ -5383,13 +5387,17 @@ fn resistance_values(held: &Modifier, modifiers: &crate::game::ModifierTable) ->
             per_stack,
             ..
         } => {
-            let slow = if effect == EffectId::OVERPOWER && stacks > 0 {
-                URSA_OVERPOWER_V.slow_resist.first().int()
+            let slow_bp = if effect == EffectId::OVERPOWER {
+                crate::game::World::effect_stat(
+                    effect,
+                    &bota_core::Laying::unbonused(0).with_stacks(stacks),
+                )
+                .slow_resist_bp
             } else {
                 0
             };
             let delta = per_stack.scaled(stacks);
-            [slow * 100, i32::from(delta.status_resist_pct) * 100, 0]
+            [slow_bp, i32::from(delta.status_resist_pct) * 100, 0]
         }
         _ => [0; 3],
     };

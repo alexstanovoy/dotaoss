@@ -62,18 +62,11 @@ impl World {
         };
         let radius = self.lv_int(caster, &URSA_EARTHSHOCK_V.shock_radius, lvl);
         let damage = self.lv_int(caster, &URSA_EARTHSHOCK_V.ability_damage, lvl);
-        let slow_pct = self.lv_int(caster, &URSA_EARTHSHOCK_V.movement_slow, lvl);
         let slow_ticks = self.lv_ticks(caster, &URSA_EARTHSHOCK_V.ability_duration, lvl);
         let shard_swipes = self.lv_int(caster, &URSA_EARTHSHOCK_V.fury_swipe_stacks_on_hit, lvl);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
-        let slow_mod = Mk::stat_mod(
-            Ef::EARTHSHOCK_SLOW,
-            StatDelta {
-                move_speed_pct: slow_pct as i16,
-                ..StatDelta::ZERO
-            },
-            ModFlags::NONE,
-        );
+        let slow = self.laid_stat(Ef::EARTHSHOCK_SLOW, caster, lvl);
+        let slow_mod = Mk::stat_mod(Ef::EARTHSHOCK_SLOW, slow.delta, ModFlags::NONE);
         let has_swipes = self.carried_level(caster, Ab::FURY_SWIPES) > 0;
         for enemy in self.enemy_area_targets(caster, origin, crate::game::Radius::aoe(radius), true)
         {
@@ -268,18 +261,12 @@ impl World {
             return false;
         }
         self.dispel(caster, Dispel::Debuffs, DispelPower::Strong);
-        let dmg_red = self.lv_int(caster, &URSA_ENRAGE_V.damage_reduction, lvl);
-        let status_res = self.lv_int(caster, &URSA_ENRAGE_V.status_resistance, lvl);
         let dur = self.lv_ticks(caster, &URSA_ENRAGE_V.duration, lvl);
         self.apply_ability_stat_mod(
             caster,
             Mk::stat_mod(
                 Ef::URSA_ENRAGE,
-                StatDelta {
-                    incoming_damage_pct: -(dmg_red as i16),
-                    status_resist_pct: status_res as i16,
-                    ..StatDelta::ZERO
-                },
+                self.laid_stat(Ef::URSA_ENRAGE, caster, lvl).delta,
                 ModFlags::NONE,
             ),
             Some(caster),

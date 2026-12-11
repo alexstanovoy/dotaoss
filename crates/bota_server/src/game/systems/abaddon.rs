@@ -2,7 +2,7 @@
 //! Withering Mist (innate), and Borrowed Time.
 
 use bota_core::{
-    BarrierKind, Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, rules,
+    BarrierKind, Dispel as CoreDispel, EffectStat, Laying, ModFlags, ModifierKind as Mk, rules,
 };
 use bota_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind, Vec2,
@@ -82,9 +82,6 @@ impl World {
         let level = usize::from(self.carried_level(caster, Ab::MIST_COIL).max(1) - 1);
         let base_val = self.lv_int(caster, &MIST_COIL_V.damage_heal, level);
         let effect_dur = self.lv_ticks(caster, &MIST_COIL_V.duration, level);
-        let ms_pct = self
-            .lv_int(caster, &MIST_COIL_V.movement_speed_pct, level)
-            .clamp(0, 100) as i16;
         let aoe_radius = self.lv_int(caster, &MIST_COIL_V.effect_radius, level);
         let perform_attack = self.lv_int(caster, &MIST_COIL_V.perform_attack, level) > 0;
         let potency = self.lv_int(caster, &MIST_COIL_V.potency, level);
@@ -106,7 +103,7 @@ impl World {
             base_val,
             amp,
             effect_dur,
-            ms_pct,
+            level,
             perform_attack,
             attack_pct,
             item_potency_pct,
@@ -133,7 +130,7 @@ impl World {
                     base_val,
                     amp,
                     effect_dur,
-                    ms_pct,
+                    level,
                     perform_attack,
                     attack_pct,
                     item_potency_pct,
@@ -151,7 +148,7 @@ impl World {
         amount: i32,
         amp: i32,
         effect_dur: u32,
-        ms_pct: i16,
+        level: usize,
         perform_attack: bool,
         attack_pct: i32,
         item_potency_pct: i32,
@@ -163,17 +160,11 @@ impl World {
             if amount > 0 {
                 self.heal_from_ability(caster, target, Ab::MIST_COIL, Fixed::from_int(amount));
             }
-            if effect_dur > 0 && ms_pct > 0 {
+            let haste = self.laid_stat(Ef::MIST_COIL_ALLY_BUFF, caster, level);
+            if effect_dur > 0 && haste != EffectStat::ZERO {
                 self.apply_ability_stat_mod(
                     target,
-                    Mk::stat_mod(
-                        Ef::MIST_COIL_ALLY_BUFF,
-                        StatDelta {
-                            move_speed_pct: ms_pct,
-                            ..StatDelta::ZERO
-                        },
-                        ModFlags::NONE,
-                    ),
+                    Mk::stat_mod(Ef::MIST_COIL_ALLY_BUFF, haste.delta, ModFlags::NONE),
                     Some(caster),
                     Ab::MIST_COIL,
                     Some(effect_dur),
@@ -191,17 +182,11 @@ impl World {
                 amp,
             );
         }
-        if effect_dur > 0 && ms_pct > 0 {
+        let slow = self.laid_stat(Ef::MIST_COIL_EFFECT, caster, level);
+        if effect_dur > 0 && slow != EffectStat::ZERO {
             self.apply_ability_stat_mod(
                 target,
-                Mk::stat_mod(
-                    Ef::MIST_COIL_EFFECT,
-                    StatDelta {
-                        move_speed_pct: -ms_pct,
-                        ..StatDelta::ZERO
-                    },
-                    ModFlags::NONE,
-                ),
+                Mk::stat_mod(Ef::MIST_COIL_EFFECT, slow.delta, ModFlags::NONE),
                 Some(caster),
                 Ab::MIST_COIL,
                 Some(effect_dur),
@@ -430,9 +415,7 @@ impl World {
             let dur = self
                 .lv_ticks(by, &CURSE_OF_AVERNUS_V.curse_duration, idx)
                 .max(1);
-            let slow_pct = self
-                .lv_int(by, &CURSE_OF_AVERNUS_V.curse_slow, idx)
-                .clamp(0, 100) as i16;
+            let slow = self.laid_stat(Ef::CURSE_OF_AVERNUS_DEBUFF, by, idx);
             let interval = self
                 .lv_ticks(by, &CURSE_OF_AVERNUS_V.curse_interval, idx)
                 .max(1) as u16;
@@ -463,10 +446,7 @@ impl World {
                 is_heal: false,
                 lethal: true,
                 since: prev_since.unwrap_or(self.tick),
-                delta: bota_core::PeriodicStats {
-                    move_speed_pct: -slow_pct,
-                    ..bota_core::PeriodicStats::ZERO
-                },
+                delta: bota_core::PeriodicStats::of(slow.delta),
                 flags: ModFlags::NONE,
             };
             self.apply_ability_stat_mod(on, kind, Some(by), Ab::CURSE_OF_AVERNUS, Some(dur + 1));
@@ -487,14 +467,13 @@ impl World {
             let dur = self
                 .lv_ticks(owner, &CURSE_OF_AVERNUS_V.curse_duration, idx)
                 .max(1);
-            let speed_value = if by == owner {
-                &CURSE_OF_AVERNUS_V.curse_self_attack_speed
-            } else {
-                &CURSE_OF_AVERNUS_V.curse_attack_speed
+            let haste = {
+                let values = self.caster_values(owner);
+                let laying = Laying::new(idx, &values).with_on_caster(by == owner);
+                Self::effect_stat(Ef::CURSE_OF_AVERNUS_BUFF, &laying)
             };
-            let attack_speed_flat = self.lv_fixed(owner, speed_value, idx);
-            if attack_speed_flat > Fixed::ZERO {
-                let kind = Mk::stat_mod(Ef::CURSE_OF_AVERNUS_BUFF, StatDelta::ZERO, ModFlags::NONE);
+            if haste.attack_speed > Fixed::ZERO {
+                let kind = Mk::stat_mod(Ef::CURSE_OF_AVERNUS_BUFF, haste.delta, ModFlags::NONE);
                 let modifier = Modifier::new(
                     kind,
                     Some(owner),
@@ -502,7 +481,7 @@ impl World {
                     Some(dur),
                 )
                 .with_extra(ModifierExtra {
-                    attack_speed_flat,
+                    attack_speed_flat: haste.attack_speed,
                     ..ModifierExtra::default()
                 });
                 self.put_stat_modifier(by, modifier);
@@ -539,9 +518,8 @@ impl World {
             {
                 continue;
             }
-            let min_cut = self
-                .lv_int(by, &WITHERING_MIST_V.min_heal_reduction_pct, 0)
-                .clamp(0, 100);
+            let cut = self.laid_stat(Ef::WITHERING_MIST, by, 0);
+            let min_cut = -i32::from(cut.delta.heal_amp_pct);
             let max_cut = self
                 .lv_int(by, &WITHERING_MIST_V.max_heal_reduction_pct, 0)
                 .clamp(min_cut, 100);
@@ -549,14 +527,7 @@ impl World {
             self.put_stat_modifier(
                 blow.target,
                 crate::game::Modifier::new(
-                    Mk::stat_mod(
-                        Ef::WITHERING_MIST,
-                        StatDelta {
-                            heal_amp_pct: -(min_cut as i16),
-                            ..StatDelta::ZERO
-                        },
-                        ModFlags::NONE,
-                    ),
+                    Mk::stat_mod(Ef::WITHERING_MIST, cut.delta, ModFlags::NONE),
                     Some(by),
                     Some(Inflictor::Ability(Ab::WITHERING_MIST)),
                     Some(dur),

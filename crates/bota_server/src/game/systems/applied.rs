@@ -1,10 +1,11 @@
 //! Applied stat changes: their countdown and the rates they leave.
 
 use bota_core::{
-    AbilityValue, BonusRef, BonusSet, Dec, Lv, ability_cooldown, ability_cooldown_ranks,
-    ability_data, ability_def, ability_mana_cost, edda_value, item_def, rules,
+    AbilityValue, BonusRef, BonusSet, Dec, EffectStat, Laying, Lv, ability_cooldown,
+    ability_cooldown_ranks, ability_data, ability_def, ability_mana_cost, edda_value, item_def,
+    rules,
 };
-use bota_proto::{AbilityId, DamageKind, Fixed, ItemId, TalentSlot};
+use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, ItemId, TalentSlot};
 
 use crate::game::{Entity, MAX_COMBINED_MODIFIER_SCALE, Stats, World};
 use bota_core::heroes::bristleback::data::BRISTLEBACK_BRISTLEBACK_V as BRISTLEBACK_V;
@@ -479,6 +480,26 @@ impl World {
         Dec(edda_value(value.ranks(), level, |rank| {
             i64::from(value.held(rank, |bonus| self.holds(unit, set, bonus)).0)
         }) as i32)
+    }
+
+    /// The values of `caster`'s abilities as an effect's stat table reads them: [`World::lv`].
+    pub(crate) fn caster_values(&self, caster: Entity) -> impl Fn(&Lv, usize) -> Dec + '_ {
+        move |value, rank| self.lv(caster, value, rank)
+    }
+
+    /// What `effect` does to stats, laid by `caster` from its ability at `rank` (counted from
+    /// zero) on another unit, with one stack.
+    pub(crate) fn laid_stat(&self, effect: EffectId, caster: Entity, rank: usize) -> EffectStat {
+        let values = self.caster_values(caster);
+        Self::effect_stat(effect, &Laying::new(rank, &values))
+    }
+
+    /// What `effect`, laid as `laying` says, does to stats. Every effect the world lays with
+    /// a stat change has a stat table: a debug build fails for one without.
+    pub(crate) fn effect_stat(effect: EffectId, laying: &Laying<'_>) -> EffectStat {
+        let stat = bota_core::effect_stat(effect, laying);
+        debug_assert!(stat.is_some(), "{effect:?} has no stat table");
+        stat.unwrap_or_default()
     }
 
     /// [`World::lv`] as a truncated integer.

@@ -43,12 +43,13 @@ const ABILITIES: &[AbilityDef] = &[
 ];
 
 const EFFECTS: &[EffectDef] = &[
-    effect!(dispellable_debuff, MIST_COIL_EFFECT),
-    effect!(fleeting, MIST_COIL_ALLY_BUFF),
+    effect!(dispellable_debuff, MIST_COIL_EFFECT).with_stat(stats::mist_coil_effect),
+    effect!(fleeting, MIST_COIL_ALLY_BUFF).with_stat(stats::mist_coil_ally_buff),
     effect!(fleeting, APHOTIC_SHIELD),
-    effect!(dispellable_debuff, CURSE_OF_AVERNUS_DEBUFF),
-    effect!(fleeting, CURSE_OF_AVERNUS_BUFF),
-    effect!(dispellable_debuff, WITHERING_MIST),
+    effect!(dispellable_debuff, CURSE_OF_AVERNUS_DEBUFF)
+        .with_stat(stats::curse_of_avernus_debuff),
+    effect!(fleeting, CURSE_OF_AVERNUS_BUFF).with_stat(stats::curse_of_avernus_buff),
+    effect!(dispellable_debuff, WITHERING_MIST).with_stat(stats::withering_mist),
     effect!(buff, BORROWED_TIME),
 ];
 

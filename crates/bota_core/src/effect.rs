@@ -57,7 +57,7 @@ impl EffectAudience {
 }
 
 /// One entry of the effect list.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug)]
 pub struct EffectDef {
     /// The id it answers to on the wire, which [`EFFECTS`] places it at.
     pub id: EffectId,
@@ -109,6 +109,8 @@ pub struct EffectDef {
     /// Whether periodic damage ticks from this effect carry `NO_CANCEL`
     /// (do not mute Blink Dagger or cancel breakable consumables).
     pub no_cancel: bool,
+    /// How it changes the stats of whatever wears it ([`crate::effect_stat`]).
+    pub stat: Option<crate::StatTable>,
 }
 
 impl EffectDef {
@@ -135,6 +137,11 @@ impl EffectDef {
 
     pub(crate) const fn with_no_cancel(mut self) -> Self {
         self.no_cancel = true;
+        self
+    }
+
+    pub(crate) const fn with_stat(mut self, table: crate::StatTable) -> Self {
+        self.stat = Some(table);
         self
     }
 
@@ -173,6 +180,7 @@ pub(crate) const fn buff(id: u16, key: &'static str) -> EffectDef {
         ends_its_wearer: false,
         sighted_only: false,
         no_cancel: false,
+        stat: None,
     }
 }
 
