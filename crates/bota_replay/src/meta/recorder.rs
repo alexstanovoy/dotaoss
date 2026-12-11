@@ -14,7 +14,7 @@ use bota_proto::{
 };
 
 use super::record::{
-    self, DotaShowcase, MatchRulesMeta, MetaHeader, MetaRecord, Origin, SeatIdentity, Who, stat,
+    self, MatchRulesMeta, MetaHeader, MetaRecord, Origin, SeatIdentity, Who, stat,
 };
 use super::write::Writer;
 use crate::limits::{MAX_MINUTES, MAX_TRACKED};
@@ -379,6 +379,7 @@ impl Recorder {
         }
     }
 
+    #[cfg(all(feature = "writer", not(target_arch = "wasm32")))]
     pub(crate) fn dota_highlight(&mut self, tick: u32, demo_tick: u32) {
         if self.running() && self.origin == Origin::DotaDem {
             self.out
@@ -386,7 +387,8 @@ impl Recorder {
         }
     }
 
-    pub(crate) fn dota_showcase(&mut self, showcase: DotaShowcase) {
+    #[cfg(all(feature = "writer", not(target_arch = "wasm32")))]
+    pub(crate) fn dota_showcase(&mut self, showcase: record::DotaShowcase) {
         if self.running()
             && self.origin == Origin::DotaDem
             && showcase.end_demo_tick > showcase.start_demo_tick
@@ -395,6 +397,7 @@ impl Recorder {
         }
     }
 
+    #[cfg(all(feature = "writer", not(target_arch = "wasm32")))]
     pub(crate) fn dota_showcase_wearable(
         &mut self,
         slot: u8,
