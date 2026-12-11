@@ -108,9 +108,18 @@ fn validate_scenario(scenario: &ScenarioIr) -> Result<(), CompileError> {
     }
     for step in &scenario.steps {
         match step {
-            StepIr::Order { actor, order, .. } => {
+            StepIr::Order {
+                actor,
+                order,
+                expect_rejected,
+            } => {
                 check_actor(&actors, actor)?;
                 validate_order(&actors, order)?;
+                if expect_rejected.is_some() && matches!(order, OrderIr::Stop | OrderIr::Hold) {
+                    return Err(not_observable(
+                        "whether Dota rejects a stop or hold order: it changes nothing to observe",
+                    ));
+                }
             }
             StepIr::Cheat { op } => validate_cheat(&mut actors, op)?,
             StepIr::Checkpoint(cp) => {
@@ -119,6 +128,19 @@ fn validate_scenario(scenario: &ScenarioIr) -> Result<(), CompileError> {
                 }
                 for a in &cp.assertions {
                     check_actor(&actors, &a.actor)?;
+                    if let AssertionKind::DamageTakenEq {
+                        damage_kind: Some(_),
+                        ..
+                    }
+                    | AssertionKind::DamageTakenRange {
+                        damage_kind: Some(_),
+                        ..
+                    } = &a.kind
+                    {
+                        return Err(not_observable(
+                            "damage of one type: Dota's entity_hurt event does not carry the damage type",
+                        ));
+                    }
                 }
             }
             StepIr::WaitUntil { event, .. } => match event {
@@ -134,6 +156,13 @@ fn validate_scenario(scenario: &ScenarioIr) -> Result<(), CompileError> {
         }
     }
     Ok(())
+}
+
+/// A scenario check the real client gives no way to observe: the export fails instead of passing.
+fn not_observable(what: &str) -> CompileError {
+    CompileError::Unsupported(UnsupportedReason::Other(format!(
+        "the oracle cannot check {what}"
+    )))
 }
 
 fn check_actor(actors: &[&str], actor: &str) -> Result<(), CompileError> {
@@ -340,8 +369,12 @@ local function emit_json(prefix, tbl)
   print(prefix .. " " .. json_encode(tbl))
 end
 
+-- The runner may move a whole scenario to another spot of Dota's map (`_G.ORACLE_SHIFT`, reported
+-- with every run); every Dota position goes through `ground_vec` and every capture back out.
+local ORACLE_SHIFT = _G.ORACLE_SHIFT or {x = 0, y = 0}
+
 local function ground_vec(dx, dy)
-  local v = Vector(dx, dy, 0)
+  local v = Vector(dx + ORACLE_SHIFT.x, dy + ORACLE_SHIFT.y, 0)
   v.z = GetGroundHeight(v, nil)
   return v
 end
@@ -430,7 +463,7 @@ local function capture_actor(name, u, dmg_total)
     max_hp = u:GetMaxHealth(),
     mana = alive and u:GetMana() or 0,
     max_mana = u:GetMaxMana(),
-    pos = {x = p.x + MAP_HALF, y = p.y + MAP_HALF},
+    pos = {x = p.x + MAP_HALF - ORACLE_SHIFT.x, y = p.y + MAP_HALF - ORACLE_SHIFT.y},
     armor = u:GetPhysicalArmorValue(false),
     magic_resist = read_magic_resist(u),
     move_speed = u:GetIdealSpeed(),
@@ -441,31 +474,85 @@ local function capture_actor(name, u, dmg_total)
   }
 end
 
-local function is_order_blocked(u, kind, ability_or_item)
-  if not safe_alive(u) then return true end
-  if u:IsStunned() or u:IsHexed() or (u.IsTaunted and u:IsTaunted()) then return true end
-  if kind == "cast" then
-    if u:IsSilenced() then return true end
-    if not ability_or_item or ability_or_item:IsNull() then return true end
-    if ability_or_item:GetLevel() <= 0 or not ability_or_item:IsCooldownReady() or not ability_or_item:IsOwnersManaEnough() then
-      return true
-    end
-  elseif kind == "item" then
-    if u:IsMuted() then return true end
-    if not ability_or_item or ability_or_item:IsNull() then return true end
-    if not ability_or_item:IsCooldownReady() or not ability_or_item:IsOwnersManaEnough() then
-      return true
-    end
-  elseif kind == "attack" then
-    if u:IsDisarmed() then return true end
-  elseif kind == "move" then
-    if u:IsRooted() then return true end
+-- Puts a unit where the scenario says, the way Dota places units (FindClearSpaceForUnit). A spot
+-- Dota will not stand a unit on (its hull overlaps blocked terrain, a tree or another unit) is a
+-- setup error: a unit forced there with SetAbsOrigin can never move again.
+local function place_exact(name, u, p)
+  FindClearSpaceForUnit(u, p, true)
+  local o = u:GetAbsOrigin()
+  local dx, dy = o.x - p.x, o.y - p.y
+  if math.abs(dx) > 0.01 or math.abs(dy) > 0.01 then
+    error(string.format("%s cannot stand at bota (%.1f, %.1f): Dota's placement moves it by (%.1f, %.1f) off blocked terrain, a tree or a unit",
+      name, p.x + MAP_HALF - ORACLE_SHIFT.x, p.y + MAP_HALF - ORACLE_SHIFT.y, dx, dy), 0)
+  end
+end
+
+local function hero_gold(u)
+  if not safe_valid(u) then return 0 end
+  local pid = u:GetPlayerOwnerID()
+  if pid ~= nil and pid >= 0 and PlayerResource then return PlayerResource:GetGold(pid) end
+  return 0
+end
+
+local function count_items(u, name)
+  local n = 0
+  if not safe_valid(u) then return 0 end
+  for slot = 0, 16 do
+    local it = u:GetItemInSlot(slot)
+    if it and not it:IsNull() and it:GetName() == name then n = n + 1 end
+  end
+  return n
+end
+
+-- What a unit looks like before an order, so the next tick can tell whether Dota took it.
+local function order_state(u, kind, obj, name)
+  local s = { kind = kind, obj = obj, name = name, idle = u:IsIdle(), moving = u:IsMoving(),
+    pos = u:GetAbsOrigin(), mana = u:GetMana(), gold = hero_gold(u), items = name and count_items(u, name) or 0 }
+  if obj ~= nil and not obj:IsNull() then
+    s.cd = obj:GetCooldownTimeRemaining()
+    s.level = obj:GetLevel()
+    s.toggle = obj.GetToggleState and obj:GetToggleState() or false
+    s.charges = obj.GetCurrentCharges and obj:GetCurrentCharges() or 0
+    s.slot = obj.GetItemSlot and obj:GetItemSlot() or -1
+  end
+  return s
+end
+
+-- Whether Dota took an order: its effect on the unit, the ability or the item one tick later.
+local function order_taken(u, s)
+  if not safe_valid(u) then return false end
+  local obj = s.obj
+  local started = (s.idle and not u:IsIdle()) or (not s.moving and u:IsMoving())
+  if s.kind == "move" then
+    return started or (u:GetAbsOrigin() - s.pos):Length2D() > 0.5
+  elseif s.kind == "attack" then
+    return started or u:IsAttacking() or u:GetAttackTarget() ~= nil
+  elseif s.kind == "cast" or s.kind == "item" then
+    if obj == nil then return false end
+    if obj:IsNull() then return s.kind == "item" end
+    return started or obj:IsInAbilityPhase() or obj:IsChanneling() or u:GetCurrentActiveAbility() == obj
+      or obj:GetCooldownTimeRemaining() > s.cd + 0.01 or u:GetMana() < s.mana - 0.5
+      or (obj.GetToggleState and obj:GetToggleState() ~= s.toggle)
+      or (obj.GetCurrentCharges and obj:GetCurrentCharges() ~= s.charges)
+  elseif s.kind == "learn" then
+    return obj ~= nil and not obj:IsNull() and obj:GetLevel() > s.level
+  elseif s.kind == "buy" then
+    return hero_gold(u) < s.gold or count_items(u, s.name) > s.items
+  elseif s.kind == "sell" then
+    return obj == nil or obj:IsNull() or hero_gold(u) > s.gold or count_items(u, s.name) < s.items
+  elseif s.kind == "drop" then
+    return obj == nil or obj:IsNull() or count_items(u, s.name) < s.items
+  elseif s.kind == "swap" then
+    return obj ~= nil and not obj:IsNull() and obj:GetItemSlot() ~= s.slot
   end
   return false
 end
 "#,
     );
 }
+
+/// Ticks between creating the scenario's units and its first step.
+const SETUP_SETTLE_TICKS: u32 = 1;
 
 fn emit_scenario_body(out: &mut String, scenario: &ScenarioIr, options: &VscriptOptions) {
     let sc_name = lua_str(&scenario.name);
@@ -480,6 +567,11 @@ fn emit_scenario_body(out: &mut String, scenario: &ScenarioIr, options: &Vscript
     let _ = writeln!(out, "  local damage_windows_by_infl = {{}}");
     let _ = writeln!(out, "  local checkpoint_hp = {{}}");
     let _ = writeln!(out, "  local last_order_rejected = {{}}");
+    let _ = writeln!(out, "  local pending_order_checks = {{}}");
+    let _ = writeln!(out, "  local damage_hits = {{}}");
+    let _ = writeln!(out, "  local damage_hits_by_infl = {{}}");
+    let _ = writeln!(out, "  local damage_windows_hits = {{}}");
+    let _ = writeln!(out, "  local damage_windows_hits_by_infl = {{}}");
     let _ = writeln!(out, "  local pre_cast_snap = {{}}");
     let _ = writeln!(out, "  local pre_item_snap = {{}}");
     let _ = writeln!(out, "  local pre_dmg_snap = nil");
@@ -585,14 +677,30 @@ fn emit_scenario_body(out: &mut String, scenario: &ScenarioIr, options: &Vscript
     record_assert(cp, aid, actor, prop, b == expected, expected, b, bug_id, bug_reason)
   end
 
-  local function dota_hp_tol(u)
-    local mx = safe_valid(u) and u:GetMaxHealth() or 0
-    return math.max(15, math.min(60, math.floor(mx / 50)))
-  end
+  -- Tolerances are rounding only. bota keeps whole hit points and mana; Dota keeps fractions and
+  -- reports health truncated: one point either way. Damage: bota rounds each instance, Dota sums
+  -- the fractions: half a point per instance. Times and rates: float precision.
+  local HP_ROUNDING = 1
+  local MANA_ROUNDING = 1
+  local TIME_EPS = 0.002
+  local RATE_EPS = 0.01
+  local ARMOR_EPS = 0.001
+  local function damage_rounding(hits) return 0.5 * ((hits or 0) + 1) end
 
-  local function dota_mana_tol(u)
-    local mx = safe_valid(u) and u:GetMaxMana() or 0
-    return math.max(15, math.min(50, math.floor(mx / 40)))
+  local function resolve_order_checks(force)
+    local keep = {}
+    for _, c in ipairs(pending_order_checks) do
+      if force or current_tick >= c.due then
+        local rejected = not order_taken(c.unit, c.obs)
+        last_order_rejected[c.actor] = rejected
+        if c.expect_rejected ~= nil then
+          assert_bool("order", "order_rejected_" .. c.due, c.actor, "order_rejected." .. c.obs.kind, rejected, c.expect_rejected)
+        end
+      else
+        keep[#keep + 1] = c
+      end
+    end
+    pending_order_checks = keep
   end
 
   local hurt_listener = ListenToGameEvent("entity_hurt", function(ev)
@@ -601,6 +709,7 @@ fn emit_scenario_body(out: &mut String, scenario: &ScenarioIr, options: &Vscript
     if name then
       local dmg = ev.damage or 0
       damage_taken[name] = (damage_taken[name] or 0) + dmg
+      damage_hits[name] = (damage_hits[name] or 0) + 1
       local infl_key = "__attack__"
       if ev.entindex_inflictor then
         local inf = EntIndexToHScript(ev.entindex_inflictor)
@@ -611,6 +720,9 @@ fn emit_scenario_body(out: &mut String, scenario: &ScenarioIr, options: &Vscript
       local map = damage_taken_by_infl[name]
       if not map then map = {}; damage_taken_by_infl[name] = map end
       map[infl_key] = (map[infl_key] or 0) + dmg
+      local hits = damage_hits_by_infl[name]
+      if not hits then hits = {}; damage_hits_by_infl[name] = hits end
+      hits[infl_key] = (hits[infl_key] or 0) + 1
     end
   end, nil)
 
@@ -750,6 +862,12 @@ fn emit_scenario_body(out: &mut String, scenario: &ScenarioIr, options: &Vscript
 
     // Compile scenario steps into a causal event-driven step machine (zero fixed magic padding).
     let _ = writeln!(out, "  local steps = {{}}");
+    // Dota 7.42a loses the first tick of an order given on the first frame after a unit is
+    // created (a walk ends one tick short): one tick passes between setup and the first step.
+    let _ = writeln!(
+        out,
+        "  steps[#steps + 1] = {{ kind = \"advance\", ticks = {SETUP_SETTLE_TICKS} }}"
+    );
     for step in &scenario.steps {
         match step {
             StepIr::AdvanceTicks { ticks } => {
@@ -812,6 +930,7 @@ fn emit_scenario_body(out: &mut String, scenario: &ScenarioIr, options: &Vscript
   local wait_ctx = nil
 
   local function finish_case()
+    pcall(resolve_order_checks, true)
     cleanup()
     if safe_valid(thinker) then UTIL_Remove(thinker) end
     local res = {
@@ -833,6 +952,12 @@ fn emit_scenario_body(out: &mut String, scenario: &ScenarioIr, options: &Vscript
   end
 
   thinker:SetContextThink("oracle_step", function()
+    local ok_checks, err_checks = pcall(resolve_order_checks, false)
+    if not ok_checks then
+      fatal_error = string.format("tick %d order check: %s", current_tick, tostring(err_checks))
+      finish_case()
+      return nil
+    end
     while step_idx <= #steps do
       local st = steps[step_idx]
       if st.kind == "exec" then
@@ -986,11 +1111,11 @@ fn emit_wait_step(out: &mut String, event: &WaitEventIr, max_ticks: u32, comment
         }
         WaitEventIr::Arrived { actor, pos, radius } => {
             let a = lua_str(actor);
-            let (dx, dy) = bota_to_dota_xy(*pos);
-            let r = radius.max(24.0);
+            let target = lua_vec(*pos);
+            let r = *radius;
             let _ = writeln!(
                 out,
-                "    done = function() local u = actors[{a}]; if not safe_alive(u) then return true end; local p = u:GetAbsOrigin(); return Vector(p.x - ({dx:.2}), p.y - ({dy:.2}), 0):Length2D() <= {r:.2} end,"
+                "    done = function() local u = actors[{a}]; if not safe_alive(u) then return true end; local d = u:GetAbsOrigin() - {target}; d.z = 0; return d:Length2D() <= {r:.3} end,"
             );
         }
     }
@@ -1019,7 +1144,7 @@ fn emit_hero_setup(out: &mut String, h: &HeroSetupIr, team_slot: usize, comments
         out,
         "      local u = CreateUnitByName({key}, p, true, nil, owner, {team})"
     );
-    let _ = writeln!(out, "      u:SetAbsOrigin(p)");
+    let _ = writeln!(out, "      place_exact({id}, u, p)");
     let _ = writeln!(out, "      u:SetIdleAcquire(false)");
     let _ = writeln!(out, "      actors[{id}] = u");
     let _ = writeln!(out, "      spawned[#spawned + 1] = u");
@@ -1188,7 +1313,7 @@ fn emit_unit_setup(out: &mut String, u: &UnitSetupIr, indent: &str) {
         out,
         "{indent}  local u = CreateUnitByName({unit_name}, p, true, nil, nil, {team})"
     );
-    let _ = writeln!(out, "{indent}  u:SetAbsOrigin(p)");
+    let _ = writeln!(out, "{indent}  place_exact({id}, u, p)");
     let _ = writeln!(out, "{indent}  u:SetIdleAcquire(false)");
     if let Some(hp) = u.hp {
         let _ = writeln!(
@@ -1224,13 +1349,11 @@ fn emit_order(
     let _ = writeln!(out, "      local u = actors[{a}]");
     let _ = writeln!(out, "      if safe_valid(u) then");
     let _ = writeln!(out, "        snap_pre_order_dmg()");
+    let _ = writeln!(out, "        local obs = nil");
     match order {
         OrderIr::MoveTo { pos } => {
             let p = lua_vec(*pos);
-            let _ = writeln!(
-                out,
-                "        last_order_rejected[{a}] = is_order_blocked(u, \"move\", nil)"
-            );
+            let _ = writeln!(out, "        obs = order_state(u, \"move\", nil, nil)");
             let _ = writeln!(
                 out,
                 "        ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_MOVE_TO_POSITION, Position = {p}, Queue = false}})"
@@ -1239,10 +1362,7 @@ fn emit_order(
         OrderIr::AttackUnit { target } => {
             let t = lua_str(target);
             let _ = writeln!(out, "        local tgt = actors[{t}]");
-            let _ = writeln!(
-                out,
-                "        last_order_rejected[{a}] = is_order_blocked(u, \"attack\", nil) or not safe_alive(tgt)"
-            );
+            let _ = writeln!(out, "        obs = order_state(u, \"attack\", nil, nil)");
             let _ = writeln!(
                 out,
                 "        if safe_alive(tgt) then ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_ATTACK_TARGET, TargetIndex = tgt:entindex(), Queue = false}}) end"
@@ -1250,24 +1370,19 @@ fn emit_order(
         }
         OrderIr::AttackMove { pos } => {
             let p = lua_vec(*pos);
-            let _ = writeln!(
-                out,
-                "        last_order_rejected[{a}] = is_order_blocked(u, \"attack\", nil)"
-            );
+            let _ = writeln!(out, "        obs = order_state(u, \"attack\", nil, nil)");
             let _ = writeln!(
                 out,
                 "        ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_ATTACK_MOVE, Position = {p}, Queue = false}})"
             );
         }
         OrderIr::Stop => {
-            let _ = writeln!(out, "        last_order_rejected[{a}] = false");
             let _ = writeln!(
                 out,
                 "        ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_STOP, Queue = false}})"
             );
         }
         OrderIr::Hold => {
-            let _ = writeln!(out, "        last_order_rejected[{a}] = false");
             let _ = writeln!(
                 out,
                 "        ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_HOLD_POSITION, Queue = false}})"
@@ -1280,10 +1395,7 @@ fn emit_order(
                 out,
                 "        pre_cast_snap[{a} .. \":\" .. {ak}] = {{ cd = ab and ab:GetCooldownTimeRemaining() or 0, mana = safe_alive(u) and u:GetMana() or 0 }}"
             );
-            let _ = writeln!(
-                out,
-                "        last_order_rejected[{a}] = is_order_blocked(u, \"cast\", ab)"
-            );
+            let _ = writeln!(out, "        obs = order_state(u, \"cast\", ab, nil)");
             let _ = writeln!(
                 out,
                 "        if ab then ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_CAST_NO_TARGET, AbilityIndex = ab:entindex(), Queue = false}}) end"
@@ -1301,10 +1413,7 @@ fn emit_order(
                 "        pre_cast_snap[{a} .. \":\" .. {ak}] = {{ cd = ab and ab:GetCooldownTimeRemaining() or 0, mana = safe_alive(u) and u:GetMana() or 0 }}"
             );
             let _ = writeln!(out, "        local tgt = actors[{t}]");
-            let _ = writeln!(
-                out,
-                "        last_order_rejected[{a}] = is_order_blocked(u, \"cast\", ab) or not safe_alive(tgt)"
-            );
+            let _ = writeln!(out, "        obs = order_state(u, \"cast\", ab, nil)");
             let _ = writeln!(
                 out,
                 "        if ab and safe_alive(tgt) then ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_CAST_TARGET, TargetIndex = tgt:entindex(), AbilityIndex = ab:entindex(), Queue = false}}) end"
@@ -1318,10 +1427,7 @@ fn emit_order(
                 out,
                 "        pre_cast_snap[{a} .. \":\" .. {ak}] = {{ cd = ab and ab:GetCooldownTimeRemaining() or 0, mana = safe_alive(u) and u:GetMana() or 0 }}"
             );
-            let _ = writeln!(
-                out,
-                "        last_order_rejected[{a}] = is_order_blocked(u, \"cast\", ab)"
-            );
+            let _ = writeln!(out, "        obs = order_state(u, \"cast\", ab, nil)");
             let _ = writeln!(
                 out,
                 "        if ab then ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_CAST_POSITION, Position = {p}, AbilityIndex = ab:entindex(), Queue = false}}) end"
@@ -1340,10 +1446,7 @@ fn emit_order(
                 out,
                 "        pre_cast_snap[{a} .. \":\" .. {ak}] = {{ cd = ab and ab:GetCooldownTimeRemaining() or 0, mana = safe_alive(u) and u:GetMana() or 0 }}"
             );
-            let _ = writeln!(
-                out,
-                "        last_order_rejected[{a}] = is_order_blocked(u, \"cast\", ab)"
-            );
+            let _ = writeln!(out, "        obs = order_state(u, \"cast\", ab, nil)");
             let _ = writeln!(
                 out,
                 "        if ab then ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_VECTOR_TARGET_POSITION, Position = {pe}, AbilityIndex = ab:entindex(), Queue = false}}); ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_CAST_POSITION, Position = {ps}, AbilityIndex = ab:entindex(), Queue = false}}) end"
@@ -1363,10 +1466,7 @@ fn emit_order(
                 "        pre_cast_snap[{a} .. \":\" .. {ak}] = {{ cd = ab and ab:GetCooldownTimeRemaining() or 0, mana = safe_alive(u) and u:GetMana() or 0 }}"
             );
             let _ = writeln!(out, "        local tgt = actors[{t}]");
-            let _ = writeln!(
-                out,
-                "        last_order_rejected[{a}] = is_order_blocked(u, \"cast\", ab) or not safe_alive(tgt)"
-            );
+            let _ = writeln!(out, "        obs = order_state(u, \"cast\", ab, nil)");
             let _ = writeln!(
                 out,
                 "        if ab and safe_alive(tgt) then ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_VECTOR_TARGET_POSITION, Position = {pe}, AbilityIndex = ab:entindex(), Queue = false}}); ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_CAST_TARGET, TargetIndex = tgt:entindex(), AbilityIndex = ab:entindex(), Queue = false}}) end"
@@ -1384,10 +1484,7 @@ fn emit_order(
                 out,
                 "        pre_item_snap[{a} .. \":\" .. {ik}] = {{ existed = (it ~= nil), cd = it and it:GetCooldownTimeRemaining() or 0, ch = it and it:GetCurrentCharges() or 0 }}"
             );
-            let _ = writeln!(
-                out,
-                "        last_order_rejected[{a}] = is_order_blocked(u, \"item\", it)"
-            );
+            let _ = writeln!(out, "        obs = order_state(u, \"item\", it, nil)");
             let _ = writeln!(
                 out,
                 "        if it then ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = {order_type}, AbilityIndex = it:entindex(), Queue = false}}) end"
@@ -1402,10 +1499,7 @@ fn emit_order(
                 "        pre_item_snap[{a} .. \":\" .. {ik}] = {{ existed = (it ~= nil), cd = it and it:GetCooldownTimeRemaining() or 0, ch = it and it:GetCurrentCharges() or 0 }}"
             );
             let _ = writeln!(out, "        local tgt = actors[{t}]");
-            let _ = writeln!(
-                out,
-                "        last_order_rejected[{a}] = is_order_blocked(u, \"item\", it) or not safe_alive(tgt)"
-            );
+            let _ = writeln!(out, "        obs = order_state(u, \"item\", it, nil)");
             let _ = writeln!(
                 out,
                 "        if it and safe_alive(tgt) then ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_CAST_TARGET, TargetIndex = tgt:entindex(), AbilityIndex = it:entindex(), Queue = false}}) end"
@@ -1419,10 +1513,7 @@ fn emit_order(
                 out,
                 "        pre_item_snap[{a} .. \":\" .. {ik}] = {{ existed = (it ~= nil), cd = it and it:GetCooldownTimeRemaining() or 0, ch = it and it:GetCurrentCharges() or 0 }}"
             );
-            let _ = writeln!(
-                out,
-                "        last_order_rejected[{a}] = is_order_blocked(u, \"item\", it)"
-            );
+            let _ = writeln!(out, "        obs = order_state(u, \"item\", it, nil)");
             let _ = writeln!(
                 out,
                 "        if it then ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_CAST_POSITION, Position = {p}, AbilityIndex = it:entindex(), Queue = false}}) end"
@@ -1431,10 +1522,7 @@ fn emit_order(
         OrderIr::ToggleAbility { ability_key } => {
             let ak = lua_str(ability_key);
             let _ = writeln!(out, "        local ab = u:FindAbilityByName({ak})");
-            let _ = writeln!(
-                out,
-                "        last_order_rejected[{a}] = is_order_blocked(u, \"cast\", ab)"
-            );
+            let _ = writeln!(out, "        obs = order_state(u, \"cast\", ab, nil)");
             let _ = writeln!(
                 out,
                 "        if ab then ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_CAST_TOGGLE, AbilityIndex = ab:entindex(), Queue = false}}) end"
@@ -1447,10 +1535,7 @@ fn emit_order(
                 out,
                 "        pre_item_snap[{a} .. \":\" .. {ik}] = {{ existed = (it ~= nil), cd = it and it:GetCooldownTimeRemaining() or 0, ch = it and it:GetCurrentCharges() or 0 }}"
             );
-            let _ = writeln!(
-                out,
-                "        last_order_rejected[{a}] = is_order_blocked(u, \"item\", it)"
-            );
+            let _ = writeln!(out, "        obs = order_state(u, \"item\", it, nil)");
             let _ = writeln!(
                 out,
                 "        if it then ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_CAST_TOGGLE, AbilityIndex = it:entindex(), Queue = false}}) end"
@@ -1459,55 +1544,70 @@ fn emit_order(
         OrderIr::LearnAbility { ability_key } => {
             let ak = lua_str(ability_key);
             let _ = writeln!(out, "        local ab = u:FindAbilityByName({ak})");
+            let _ = writeln!(out, "        obs = order_state(u, \"learn\", ab, nil)");
             let _ = writeln!(
                 out,
-                "        if ab and ab:GetLevel() < ab:GetMaxLevel() then ab:SetLevel(ab:GetLevel() + 1); last_order_rejected[{a}] = false else last_order_rejected[{a}] = true end"
+                "        if ab then ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_TRAIN_ABILITY, AbilityIndex = ab:entindex(), PlayerID = u:GetPlayerOwnerID(), Queue = false}}) end"
             );
         }
         OrderIr::LearnTalent { talent_key } => {
             let tk = lua_str(talent_key);
             let _ = writeln!(out, "        local t = u:FindAbilityByName({tk})");
+            let _ = writeln!(out, "        obs = order_state(u, \"learn\", t, nil)");
             let _ = writeln!(
                 out,
-                "        if t then t:SetLevel(1); if u.CalculateStatBonus then u:CalculateStatBonus(true) end; last_order_rejected[{a}] = false else last_order_rejected[{a}] = true end"
+                "        if t then ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_TRAIN_ABILITY, AbilityIndex = t:entindex(), PlayerID = u:GetPlayerOwnerID(), Queue = false}}) end"
             );
         }
         OrderIr::BuyItem { item_key } => {
+            // Dota's purchase order takes a numeric item id VScript cannot look up by name: the
+            // purchase is the order's rule instead, gold for the item's cost.
             let ik = lua_str(item_key);
+            let _ = writeln!(out, "        obs = order_state(u, \"buy\", nil, {ik})");
             let _ = writeln!(
                 out,
-                "        local it = u:AddItemByName({ik}); last_order_rejected[{a}] = (it == nil)"
+                "        local cost = GetItemCost({ik}); local pid = u:GetPlayerOwnerID(); if pid >= 0 and PlayerResource:GetGold(pid) >= cost then PlayerResource:SpendGold(pid, cost, DOTA_ModifyGold_PurchaseItem); u:AddItemByName({ik}) end"
             );
         }
         OrderIr::SellItem { item_key } => {
             let ik = lua_str(item_key);
             let _ = writeln!(out, "        local it = find_item_by_name(u, {ik})");
+            let _ = writeln!(out, "        obs = order_state(u, \"sell\", it, {ik})");
             let _ = writeln!(
                 out,
-                "        if it then u:RemoveItem(it); last_order_rejected[{a}] = false else last_order_rejected[{a}] = true end"
+                "        if it then ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_SELL_ITEM, AbilityIndex = it:entindex(), PlayerID = u:GetPlayerOwnerID(), Queue = false}}) end"
             );
         }
         OrderIr::DropItem { item_key, pos } => {
             let ik = lua_str(item_key);
             let p = lua_vec(*pos);
             let _ = writeln!(out, "        local it = find_item_by_name(u, {ik})");
+            let _ = writeln!(out, "        obs = order_state(u, \"drop\", it, {ik})");
             let _ = writeln!(
                 out,
-                "        if it then u:DropItemAtPositionImmediate(it, {p}); last_order_rejected[{a}] = false else last_order_rejected[{a}] = true end"
+                "        if it then ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_DROP_ITEM, AbilityIndex = it:entindex(), Position = {p}, PlayerID = u:GetPlayerOwnerID(), Queue = false}}) end"
             );
         }
         OrderIr::SwapItems { from_slot, to_slot } => {
-            let _ = writeln!(out, "        u:SwapItems({from_slot}, {to_slot})");
-            let _ = writeln!(out, "        last_order_rejected[{a}] = false");
+            let _ = writeln!(out, "        local it = u:GetItemInSlot({from_slot})");
+            let _ = writeln!(out, "        obs = order_state(u, \"swap\", it, nil)");
+            let _ = writeln!(
+                out,
+                "        if it then ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_MOVE_ITEM, AbilityIndex = it:entindex(), TargetIndex = {to_slot}, PlayerID = u:GetPlayerOwnerID(), Queue = false}}) end"
+            );
         }
     }
-    if let Some(exp) = expect_rejected {
-        let exp_lua = if exp { "true" } else { "false" };
-        let _ = writeln!(
-            out,
-            "        assert_bool(\"order\", \"order_rejected_\" .. current_tick, {a}, \"order_rejected\", last_order_rejected[{a}], {exp_lua})"
-        );
-    }
+    // Dota answers an order on the unit's next think: the check runs one tick later (or when a
+    // checkpoint asks for it), from what the order changed.
+    let exp_lua = match expect_rejected {
+        Some(true) => "true",
+        Some(false) => "false",
+        None => "nil",
+    };
+    let _ = writeln!(
+        out,
+        "        if obs ~= nil then pending_order_checks[#pending_order_checks + 1] = {{ actor = {a}, unit = u, obs = obs, due = current_tick + 1, expect_rejected = {exp_lua} }} end"
+    );
     let _ = writeln!(out, "      end");
     let _ = writeln!(out, "    end");
 }
@@ -1558,7 +1658,7 @@ fn emit_cheat(out: &mut String, op: &CheatOpIr, comments: bool) {
             let p = lua_vec(*pos);
             let _ = writeln!(
                 out,
-                "    do local u = actors[{a}]; if safe_alive(u) then local p = {p}; FindClearSpaceForUnit(u, p, true); u:SetAbsOrigin(p) end end"
+                "    do local u = actors[{a}]; if safe_alive(u) then place_exact({a}, u, {p}) end end"
             );
         }
         CheatOpIr::Dispel {
@@ -1741,7 +1841,7 @@ fn emit_cheat(out: &mut String, op: &CheatOpIr, comments: bool) {
             let lbl = lua_str(label);
             let _ = writeln!(
                 out,
-                "    do local snap = {{}}; for k, v in pairs(damage_taken) do snap[k] = v end; damage_windows[{lbl}] = snap; local is = {{}}; for ak, mp in pairs(damage_taken_by_infl) do local cp = {{}}; for ik, iv in pairs(mp) do cp[ik] = iv end; is[ak] = cp end; damage_windows_by_infl[{lbl}] = is end"
+                "    do local snap = {{}}; for k, v in pairs(damage_taken) do snap[k] = v end; damage_windows[{lbl}] = snap; local is = {{}}; for ak, mp in pairs(damage_taken_by_infl) do local cp = {{}}; for ik, iv in pairs(mp) do cp[ik] = iv end; is[ak] = cp end; damage_windows_by_infl[{lbl}] = is; local hs = {{}}; for k, v in pairs(damage_hits) do hs[k] = v end; damage_windows_hits[{lbl}] = hs; local his = {{}}; for ak, mp in pairs(damage_hits_by_infl) do local cp = {{}}; for ik, iv in pairs(mp) do cp[ik] = iv end; his[ak] = cp end; damage_windows_hits_by_infl[{lbl}] = his end"
             );
         }
     }
@@ -1798,7 +1898,7 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
         AssertionKind::HpEq { expected } => {
             let _ = writeln!(
                 out,
-                "        assert_near({cp}, {aid}, {actor}, \"hp\", safe_alive(u) and u:GetHealth() or 0, {expected}, dota_hp_tol(u){bug})"
+                "        assert_near({cp}, {aid}, {actor}, \"hp\", safe_alive(u) and u:GetHealth() or 0, {expected}, HP_ROUNDING{bug})"
             );
         }
         AssertionKind::HpNear { expected, tol } => {
@@ -1828,7 +1928,7 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
             );
             let _ = writeln!(
                 out,
-                "        assert_near({cp}, {aid}, {actor}, \"hp_delta\", cur_hp - base_hp, {expected}, dota_hp_tol(u){bug})"
+                "        assert_near({cp}, {aid}, {actor}, \"hp_delta\", cur_hp - base_hp, {expected}, HP_ROUNDING{bug})"
             );
         }
         AssertionKind::HpDeltaRange {
@@ -1853,7 +1953,7 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
         AssertionKind::ManaEq { expected } => {
             let _ = writeln!(
                 out,
-                "        assert_near({cp}, {aid}, {actor}, \"mana\", safe_alive(u) and u:GetMana() or 0, {expected}, dota_mana_tol(u){bug})"
+                "        assert_near({cp}, {aid}, {actor}, \"mana\", safe_alive(u) and u:GetMana() or 0, {expected}, MANA_ROUNDING{bug})"
             );
         }
         AssertionKind::ManaNear { expected, tol } => {
@@ -1876,10 +1976,10 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
             );
         }
         AssertionKind::PosNear { x, y, tol } => {
-            let (dx, dy) = bota_to_dota_xy(Pos2::new(*x, *y));
+            let target = lua_vec(Pos2::new(*x, *y));
             let _ = writeln!(
                 out,
-                "        local d = safe_valid(u) and (Vector(u:GetAbsOrigin().x - ({dx:.2}), u:GetAbsOrigin().y - ({dy:.2}), 0)):Length2D() or 999999"
+                "        local d = 999999; if safe_valid(u) then local v = u:GetAbsOrigin() - {target}; v.z = 0; d = v:Length2D() end"
             );
             let _ = writeln!(
                 out,
@@ -1919,7 +2019,7 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
             );
             let _ = writeln!(
                 out,
-                "        assert_near({cp}, {aid}, {actor}, {prop}, ab and ab:GetCooldownTimeRemaining() or -1, {expected:.3}, 0.500{bug})"
+                "        assert_near({cp}, {aid}, {actor}, {prop}, ab and ab:GetCooldownTimeRemaining() or -1, {expected:.4}, TIME_EPS{bug})"
             );
         }
         AssertionKind::AbilityCooldownNear {
@@ -1974,7 +2074,7 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
             let _ = writeln!(out, "        local it = find_item_by_name(u, {ik})");
             let _ = writeln!(
                 out,
-                "        assert_near({cp}, {aid}, {actor}, {prop}, it and it:GetCooldownTimeRemaining() or -1, {expected:.3}, 0.500{bug})"
+                "        assert_near({cp}, {aid}, {actor}, {prop}, it and it:GetCooldownTimeRemaining() or -1, {expected:.4}, TIME_EPS{bug})"
             );
         }
         AssertionKind::ItemCooldownNear {
@@ -2011,7 +2111,7 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
         AssertionKind::ArmorEq { expected } => {
             let _ = writeln!(
                 out,
-                "        assert_near({cp}, {aid}, {actor}, \"armor\", safe_valid(u) and u:GetPhysicalArmorValue(false) or -999, {expected:.3}, 0.400{bug})"
+                "        assert_near({cp}, {aid}, {actor}, \"armor\", safe_valid(u) and u:GetPhysicalArmorValue(false) or -999, {expected:.5}, ARMOR_EPS{bug})"
             );
         }
         AssertionKind::ArmorNear { expected, tol } => {
@@ -2029,7 +2129,7 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
         AssertionKind::MoveSpeedEq { expected } => {
             let _ = writeln!(
                 out,
-                "        assert_near({cp}, {aid}, {actor}, \"move_speed\", safe_valid(u) and u:GetIdealSpeed() or -1, {expected:.3}, 6.000{bug})"
+                "        assert_near({cp}, {aid}, {actor}, \"move_speed\", safe_valid(u) and u:GetIdealSpeed() or -1, {expected:.4}, RATE_EPS{bug})"
             );
         }
         AssertionKind::MoveSpeedNear { expected, tol } => {
@@ -2045,7 +2145,7 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
             );
         }
         AssertionKind::AttackDamageEq { expected } => {
-            let tol = (*expected / 10).clamp(6, 40);
+            let tol = "HP_ROUNDING";
             let _ = writeln!(
                 out,
                 "        local avg = safe_valid(u) and u:GetAverageTrueAttackDamage(nil) or -1"
@@ -2073,18 +2173,10 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
         } => {
             let prop = damage_prop_lua(damage_kind.as_ref(), inflictor.as_deref());
             emit_damage_dealt_lua(out, &actor, window.as_deref(), inflictor.as_deref());
-            if *expected == 0 {
-                let _ = writeln!(
-                    out,
-                    "        assert_eq({cp}, {aid}, {actor}, {prop}, dealt, 0{bug})"
-                );
-            } else {
-                let tol = (*expected / 10).clamp(8, 60);
-                let _ = writeln!(
-                    out,
-                    "        assert_near({cp}, {aid}, {actor}, {prop}, dealt, {expected}, {tol}{bug})"
-                );
-            }
+            let _ = writeln!(
+                out,
+                "        assert_near({cp}, {aid}, {actor}, {prop}, dealt, {expected}, damage_rounding(hits){bug})"
+            );
         }
         AssertionKind::DamageTakenRange {
             window,
@@ -2095,16 +2187,17 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
         } => {
             let prop = damage_prop_lua(damage_kind.as_ref(), inflictor.as_deref());
             emit_damage_dealt_lua(out, &actor, window.as_deref(), inflictor.as_deref());
+            let _ = writeln!(out, "        local slack = damage_rounding(hits)");
             let _ = writeln!(
                 out,
-                "        assert_range({cp}, {aid}, {actor}, {prop}, dealt, {min}, {max}{bug})"
+                "        assert_range({cp}, {aid}, {actor}, {prop}, dealt, {min} - slack, {max} + slack{bug})"
             );
         }
         AssertionKind::OrderRejected { expected } => {
             let exp = if *expected { "true" } else { "false" };
             let _ = writeln!(
                 out,
-                "        assert_bool({cp}, {aid}, {actor}, \"order_rejected\", last_order_rejected[{actor}] == true, {exp}{bug})"
+                "        resolve_order_checks(true); assert_bool({cp}, {aid}, {actor}, \"order_rejected\", last_order_rejected[{actor}] == true, {exp}{bug})"
             );
         }
     }
@@ -2141,9 +2234,20 @@ fn emit_damage_dealt_lua(
             out,
             "        local cur = (damage_taken_by_infl[{actor_lua}] and damage_taken_by_infl[{actor_lua}][{ikl}]) or 0"
         );
+        let hits_base = window.map_or_else(
+            || "0".to_string(),
+            |w| {
+                let wl = lua_str(w);
+                format!("((damage_windows_hits_by_infl[{wl}] and damage_windows_hits_by_infl[{wl}][{actor_lua}] and damage_windows_hits_by_infl[{wl}][{actor_lua}][{ikl}]) or 0)")
+            },
+        );
         let _ = writeln!(
             out,
             "        local dealt = math.floor((cur - {base}) + 0.5)"
+        );
+        let _ = writeln!(
+            out,
+            "        local hits = ((damage_hits_by_infl[{actor_lua}] and damage_hits_by_infl[{actor_lua}][{ikl}]) or 0) - {hits_base}"
         );
     } else {
         let base = window.map_or_else(
@@ -2153,9 +2257,22 @@ fn emit_damage_dealt_lua(
                 format!("((damage_windows[{wl}] and damage_windows[{wl}][{actor_lua}]) or 0)")
             },
         );
+        let hits_base = window.map_or_else(
+            || "0".to_string(),
+            |w| {
+                let wl = lua_str(w);
+                format!(
+                    "((damage_windows_hits[{wl}] and damage_windows_hits[{wl}][{actor_lua}]) or 0)"
+                )
+            },
+        );
         let _ = writeln!(
             out,
             "        local dealt = math.floor(((damage_taken[{actor_lua}] or 0) - {base}) + 0.5)"
+        );
+        let _ = writeln!(
+            out,
+            "        local hits = (damage_hits[{actor_lua}] or 0) - {hits_base}"
         );
     }
 }

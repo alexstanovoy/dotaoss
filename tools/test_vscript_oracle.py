@@ -23,30 +23,35 @@ class VscriptOracleTests(unittest.TestCase):
         self.assertEqual(len(asserts["s1"]), 1)
         self.assertEqual(len(caps["s1"]), 1)
 
-    def test_compare_captures_detects_real_diffs_and_accepts_tolerance(self) -> None:
+    def test_compare_captures_accepts_rounding_only(self) -> None:
         bota_caps = [{
             "label": "after",
             "actors": [{
                 "actor": "dire_1", "alive": True, "hp": 468, "max_hp": 700,
-                "mana": 200.0, "max_mana": 300.0, "armor": 2.2, "move_speed": 280.0,
+                "mana": 200.0, "max_mana": 300.0, "armor": 2.1667, "move_speed": 280.0,
                 "statuses": ["stunned"],
             }],
         }]
-        close_dota = [{
+        rounded_dota = [{
             "checkpoint": "after",
             "actors": [{
-                "actor": "dire_1", "alive": True, "hp": 465, "max_hp": 700,
-                "mana": 198.0, "max_mana": 300.0, "armor": 2.17, "move_speed": 280.0,
+                "actor": "dire_1", "alive": True, "hp": 467, "max_hp": 700,
+                "mana": 200.6, "max_mana": 300.0, "armor": 2.16666, "move_speed": 280.0,
                 "statuses": ["stunned"],
             }],
         }]
-        self.assertEqual(oracle.compare_captures(bota_caps, close_dota), [])
+        self.assertEqual(oracle.compare_captures(bota_caps, rounded_dota), [])
+        three_hp_off = json.loads(json.dumps(rounded_dota))
+        three_hp_off[0]["actors"][0]["hp"] = 465
+        self.assertEqual(
+            [d["property"] for d in oracle.compare_captures(bota_caps, three_hp_off)], ["hp"]
+        )
 
         diverged_dota = [{
             "checkpoint": "after",
             "actors": [{
                 "actor": "dire_1", "alive": True, "hp": 600, "max_hp": 740,
-                "mana": 198.0, "max_mana": 300.0, "armor": 2.17, "magic_resist": 0.40, "move_speed": 280.0,
+                "mana": 200.0, "max_mana": 300.0, "armor": 2.1667, "magic_resist": 0.40, "move_speed": 280.0,
                 "statuses": [],
             }],
         }]
@@ -108,6 +113,40 @@ class VscriptOracleTests(unittest.TestCase):
         )
         self.assertEqual(st3, "mismatch")
         self.assertEqual(len(failed3), 1)
+
+    def test_case_with_unchecked_reads_or_no_checks_is_partial_not_pass(self) -> None:
+        passed = [{"id": "a_0", "passed": True}]
+        self.assertEqual(oracle.classify_case_outcome({}, passed, [], [])[0], "pass")
+        self.assertEqual(
+            oracle.classify_case_outcome({}, passed, [], ["view of seat 0"])[0], "partial"
+        )
+        self.assertEqual(oracle.classify_case_outcome({}, [], [], [])[0], "partial")
+        failed = [{"id": "a_0", "passed": False}]
+        self.assertEqual(
+            oracle.classify_case_outcome({}, failed, [], ["view of seat 0"])[0], "mismatch"
+        )
+
+    def test_raw_reads_come_from_the_exported_scenario(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            lua = Path(td) / "wd__walk.lua"
+            lua.write_text("-- Scenario: wd::walk\n", encoding="utf-8")
+            self.assertEqual(oracle.scenario_raw_reads(lua), [])
+            (Path(td) / "wd__walk.scenario.json").write_text(
+                json.dumps({"name": "wd::walk", "raw_reads": ["player state of seat 0"]}),
+                encoding="utf-8",
+            )
+            self.assertEqual(oracle.scenario_raw_reads(lua), ["player state of seat 0"])
+
+    def test_batch_driver_sets_the_shift_and_settles_between_cases(self) -> None:
+        lua = oracle.build_batch_driver_lua("b01", [("s1", "b01/case_0001")], 45.0, (0.0, -616.0))
+        self.assertIn("_G.ORACLE_SHIFT = { x = 0.0, y = -616.0 }", lua)
+        self.assertIn(f"wait_ticks = {oracle.SETTLE_TICKS_BETWEEN_CASES}", lua)
+        self.assertNotIn("wait_ticks = 3", lua)
+
+    def test_batch_driver_reports_done_after_a_last_case_that_ends_in_setup(self) -> None:
+        lua = oracle.build_batch_driver_lua("b01", [("s1", "b01/case_0001")], 45.0)
+        self.assertNotIn("if idx > total and not running then", lua)
+        self.assertIn("if launch_next() then", lua)
 
     def test_no_hardcoded_local_paths_in_script(self) -> None:
         src = Path(oracle.__file__).read_text(encoding="utf-8")

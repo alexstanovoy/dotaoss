@@ -187,13 +187,24 @@ class NetConsole:
                 pass
 
 
-def build_batch_driver_lua(batch_id: str, modules: list[tuple[str, str]], per_case_game_timeout: float) -> str:
+# Game ticks between two cases of a batch: projectiles, thinkers and delayed effects of the case
+# before land on nothing instead of on the next case's units.
+SETTLE_TICKS_BETWEEN_CASES = 60
+
+
+def build_batch_driver_lua(
+    batch_id: str,
+    modules: list[tuple[str, str]],
+    per_case_game_timeout: float,
+    shift: tuple[float, float] = (0.0, 0.0),
+) -> str:
     entries = ",\n".join(
         f'  {{ name = {json.dumps(name)}, mod = {json.dumps(mod)} }}'
         for name, mod in modules
     )
     return f"""-- Auto-generated Dota 7.42a VScript batch runner ({batch_id})
 _G.ORACLE_BATCH_MODE = true
+_G.ORACLE_SHIFT = {{ x = {shift[0]:.1f}, y = {shift[1]:.1f} }}
 local CASES = {{
 {entries}
 }}
@@ -212,8 +223,7 @@ end
 local function launch_next()
   if idx > total then
     print(string.format('ORACLE_BATCH_DONE {{"batch":"%s","total":%d}}', {json.dumps(batch_id)}, total))
-    if driver and not driver:IsNull() then UTIL_Remove(driver) end
-    return
+    return true
   end
   local entry = CASES[idx]
   idx = idx + 1
@@ -229,7 +239,7 @@ local function launch_next()
   end
   local ok_run, err_run = pcall(mod.run, function()
     running = false
-    wait_ticks = 3
+    wait_ticks = {SETTLE_TICKS_BETWEEN_CASES}
   end)
   if not ok_run then
     emit_err(entry.name, "run failed: " .. tostring(err_run))
@@ -246,7 +256,7 @@ driver:SetContextThink("oracle_batch_loop", function()
         emit_err(failed_case.name, "game-time watchdog timeout")
       end
       running = false
-      wait_ticks = 3
+      wait_ticks = {SETTLE_TICKS_BETWEEN_CASES}
     end
     return 1.0 / 30.0
   end
@@ -254,8 +264,10 @@ driver:SetContextThink("oracle_batch_loop", function()
     wait_ticks = wait_ticks - 1
     return 1.0 / 30.0
   end
-  launch_next()
-  if idx > total and not running then
+  -- Done only once ORACLE_BATCH_DONE is out: a last case that fails in setup finishes inside
+  -- launch_next, and stopping then left the runner waiting for the line until its deadline.
+  if launch_next() then
+    if driver and not driver:IsNull() then UTIL_Remove(driver) end
     return nil
   end
   return 1.0 / 30.0
@@ -305,6 +317,7 @@ def run_dota_batch(
     boot_timeout: float,
     case_timeout: float,
     map_name: str,
+    shift: tuple[float, float] = (0.0, 0.0),
 ) -> tuple[dict[str, dict[str, Any]], dict[str, list[dict[str, Any]]], dict[str, list[dict[str, Any]]], float]:
     vscripts_dir = mirror_game / "dota" / "scripts" / "vscripts"
     batch_tag = f"oracle_batch_{batch_idx:03d}"
@@ -322,7 +335,7 @@ def run_dota_batch(
     driver_name = f"oracle_driver_{batch_idx:03d}.lua"
     per_case_game_timeout = max(40.0, case_timeout * max(timescale, 1.0))
     (vscripts_dir / driver_name).write_text(
-        build_batch_driver_lua(batch_tag, modules, per_case_game_timeout),
+        build_batch_driver_lua(batch_tag, modules, per_case_game_timeout, shift),
         encoding="utf-8",
     )
 
@@ -388,6 +401,12 @@ def run_dota_batch(
         console.close()
 
 
+HP_ROUNDING = 1
+MANA_ROUNDING = 1.0
+FLOAT_EPS = 0.001
+RATE_EPS = 0.01
+
+
 def compare_captures(
     bota_caps: list[dict[str, Any]],
     dota_caps: list[dict[str, Any]],
@@ -413,7 +432,8 @@ def compare_captures(
                 continue
             if not ba.get("alive"):
                 continue
-            hp_tol = max(15, int(ba.get("max_hp", 700)) // 50)
+            # Rounding only: bota keeps whole points, Dota truncates its fractions.
+            hp_tol = HP_ROUNDING
             if abs(int(ba["hp"]) - int(da["hp"])) > hp_tol:
                 diffs.append({
                     "checkpoint": label, "actor": name, "property": "hp",
@@ -424,13 +444,13 @@ def compare_captures(
                     "checkpoint": label, "actor": name, "property": "max_hp",
                     "bota_value": str(ba["max_hp"]), "dota_value": str(da["max_hp"]),
                 })
-            mp_tol = max(15.0, float(ba.get("max_mana", 300)) / 40.0)
+            mp_tol = MANA_ROUNDING
             if float(ba.get("max_mana", 0)) > 0 and abs(float(ba["mana"]) - float(da["mana"])) > mp_tol:
                 diffs.append({
                     "checkpoint": label, "actor": name, "property": "mana",
                     "bota_value": f"{float(ba['mana']):.1f}", "dota_value": f"{float(da['mana']):.1f}",
                 })
-            if abs(float(ba["armor"]) - float(da["armor"])) > 0.4:
+            if abs(float(ba["armor"]) - float(da["armor"])) > FLOAT_EPS:
                 diffs.append({
                     "checkpoint": label, "actor": name, "property": "armor",
                     "bota_value": f"{float(ba['armor']):.2f}", "dota_value": f"{float(da['armor']):.2f}",
@@ -438,14 +458,14 @@ def compare_captures(
             if (
                 "magic_resist" in ba
                 and "magic_resist" in da
-                and abs(float(ba["magic_resist"]) - float(da["magic_resist"])) > 0.025
+                and abs(float(ba["magic_resist"]) - float(da["magic_resist"])) > FLOAT_EPS
             ):
                 diffs.append({
                     "checkpoint": label, "actor": name, "property": "magic_resist",
                     "bota_value": f"{float(ba['magic_resist']):.3f}",
                     "dota_value": f"{float(da['magic_resist']):.3f}",
                 })
-            if abs(float(ba["move_speed"]) - float(da["move_speed"])) > 6.0:
+            if abs(float(ba["move_speed"]) - float(da["move_speed"])) > RATE_EPS:
                 diffs.append({
                     "checkpoint": label, "actor": name, "property": "move_speed",
                     "bota_value": f"{float(ba['move_speed']):.1f}", "dota_value": f"{float(da['move_speed']):.1f}",
@@ -458,6 +478,15 @@ def compare_captures(
                     "bota_value": ",".join(b_st) or "none", "dota_value": ",".join(d_st) or "none",
                 })
     return diffs
+
+
+def scenario_raw_reads(lua_path: Path) -> list[str]:
+    """Reads the test made outside the observe API, from the `.scenario.json` exported beside the Lua."""
+    ir_path = lua_path.with_name(lua_path.name[: -len(".lua")] + ".scenario.json")
+    try:
+        return list(json.loads(ir_path.read_text(encoding="utf-8")).get("raw_reads", []))
+    except (OSError, json.JSONDecodeError):
+        return []
 
 
 def extract_scenario_name(lua_path: Path) -> str:
@@ -510,8 +539,13 @@ def classify_case_outcome(
     res: dict[str, Any],
     dota_asserts: list[dict[str, Any]],
     prop_diffs: list[dict[str, Any]],
+    raw_reads: list[str] | None = None,
 ) -> tuple[str, list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
-    """Classifies one executed scenario into error / mismatch / xfail / xpass / pass."""
+    """Classifies one executed scenario into error / mismatch / xfail / xpass / partial / pass.
+
+    `partial`: nothing failed, but the test also read state outside the observe API, so some of
+    what it asserted was never checked on Dota. A scenario with no checks at all is `partial` too.
+    """
     err = res.get("error")
     sc_bug = res.get("expected_dota_bug")
     unexpected_failed = [
@@ -533,6 +567,8 @@ def classify_case_outcome(
         status = "xfail"
     elif has_bug_expectation:
         status = "xpass"
+    elif raw_reads or not dota_asserts:
+        status = "partial"
     else:
         status = "pass"
     return status, unexpected_failed, xfail_asserts, xpass_asserts
@@ -555,8 +591,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--case-timeout", type=float, default=20.0, help="Per-case wall-clock timeout in seconds.")
     parser.add_argument("--map", default="dota", help="Map name to load (default: dota).")
     parser.add_argument("--limit", type=int, default=0, help="Optional cap on number of scenarios to execute (0 = all).")
+    parser.add_argument(
+        "--dota-shift", default="0,0",
+        help="Diagnostic: move every scenario by DX,DY on Dota's map (e.g. off blocked terrain); "
+             "the terrain then differs from bota's, so a shifted run is evidence, not a verdict.",
+    )
     args = parser.parse_args(argv)
 
+    try:
+        shift_x, shift_y = (float(v) for v in args.dota_shift.split(","))
+    except ValueError:
+        print(f"error: --dota-shift wants DX,DY, got {args.dota_shift!r}", file=sys.stderr)
+        return 2
     work_dir = Path(args.work_dir).resolve()
     home_dir = Path(args.home_dir).resolve() if args.home_dir else (work_dir / "home")
     mirror_game = work_dir / "mirror" / "game"
@@ -592,6 +638,7 @@ def main(argv: list[str] | None = None) -> int:
             boot_timeout=args.boot_timeout,
             case_timeout=args.case_timeout,
             map_name=args.map,
+            shift=(shift_x, shift_y),
         )
         total_wall += elapsed
 
@@ -619,8 +666,9 @@ def main(argv: list[str] | None = None) -> int:
                 if bota_res is not None
                 else []
             )
+            raw_reads = scenario_raw_reads(lua_path)
             status, failed_asserts, xfail_asserts, xpass_asserts = classify_case_outcome(
-                res, dota_asserts, prop_diffs
+                res, dota_asserts, prop_diffs, raw_reads
             )
 
             case_entry: dict[str, Any] = {
@@ -639,6 +687,7 @@ def main(argv: list[str] | None = None) -> int:
                 "xpass_assertions": xpass_asserts,
                 "captures": dota_caps,
                 "diffs": prop_diffs,
+                "raw_reads": raw_reads,
             }
             if res.get("expected_dota_bug"):
                 case_entry["expected_dota_bug"] = res["expected_dota_bug"]
@@ -648,6 +697,7 @@ def main(argv: list[str] | None = None) -> int:
         "pass": sum(1 for r in all_case_reports if r["status"] == "pass"),
         "xfail": sum(1 for r in all_case_reports if r["status"] == "xfail"),
         "xpass": sum(1 for r in all_case_reports if r["status"] == "xpass"),
+        "partial": sum(1 for r in all_case_reports if r["status"] == "partial"),
         "mismatch": sum(1 for r in all_case_reports if r["status"] == "mismatch"),
         "error": sum(1 for r in all_case_reports if r["status"] == "error"),
         "unsupported": len(unsupported),
@@ -661,6 +711,7 @@ def main(argv: list[str] | None = None) -> int:
         "wall_secs": round(total_wall, 3),
         "scenarios_per_min": round(spm, 2),
         "timescale": args.timescale,
+        "dota_shift": [shift_x, shift_y],
         "batch_size": batch_size,
         "run_dir": str(run_dir),
         "cases": all_case_reports,
@@ -673,7 +724,7 @@ def main(argv: list[str] | None = None) -> int:
 
     print(
         f"vscript_oracle: executed={executed} pass={counts['pass']} xfail={counts['xfail']} "
-        f"xpass={counts['xpass']} mismatch={counts['mismatch']} "
+        f"xpass={counts['xpass']} partial={counts['partial']} mismatch={counts['mismatch']} "
         f"error={counts['error']} unsupported={counts['unsupported']} "
         f"wall={total_wall:.2f}s throughput={spm:.1f} scenarios/min -> {out_path}"
     )

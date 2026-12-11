@@ -117,7 +117,7 @@ fn sven_vs_pudge_scenario() -> ScenarioIr {
                     "dire_1",
                     AssertionKind::DamageTakenRange {
                         window: Some("bolt".into()),
-                        damage_kind: Some(DamageKindIr::Magical),
+                        damage_kind: None,
                         inflictor: Some("sven_storm_bolt".into()),
                         min: 180,
                         max: 300,
@@ -237,6 +237,62 @@ fn compiler_rejects_unsupported_and_invalid_scenarios_cleanly() {
         compile_to_vscript(&empty, &VscriptOptions::default()),
         Err(CompileError::EmptyScenario)
     );
+}
+
+fn first_checkpoint_assertions(sc: &mut ScenarioIr) -> &mut Vec<AssertionIr> {
+    sc.steps
+        .iter_mut()
+        .find_map(|step| match step {
+            StepIr::Checkpoint(cp) => Some(&mut cp.assertions),
+            _ => None,
+        })
+        .expect("fixture has a checkpoint")
+}
+
+#[test]
+fn compiler_refuses_checks_dota_gives_no_way_to_observe() {
+    let mut typed_damage = sven_vs_pudge_scenario();
+    first_checkpoint_assertions(&mut typed_damage).push(AssertionIr::new(
+        "magical_only",
+        "dire_1",
+        AssertionKind::DamageTakenEq {
+            window: None,
+            damage_kind: Some(DamageKindIr::Magical),
+            inflictor: None,
+            expected: 0,
+        },
+    ));
+    let err = compile_to_vscript(&typed_damage, &VscriptOptions::default())
+        .expect_err("a damage-type filter cannot be checked on Dota");
+    assert!(err.to_string().contains("damage of one type"), "{err}");
+
+    let mut rejected_stop = sven_vs_pudge_scenario();
+    rejected_stop.steps.push(StepIr::Order {
+        actor: "rad_0".into(),
+        order: OrderIr::Stop,
+        expect_rejected: Some(true),
+    });
+    let err = compile_to_vscript(&rejected_stop, &VscriptOptions::default())
+        .expect_err("a stop order changes nothing Dota could show");
+    assert!(err.to_string().contains("stop or hold"), "{err}");
+}
+
+#[test]
+fn compiled_scenario_places_units_like_dota_and_reads_orders_from_their_effect() {
+    let lua = compile_to_vscript(&sven_vs_pudge_scenario(), &VscriptOptions::default())
+        .expect("compile lua");
+    assert!(lua.contains("place_exact(\"rad_0\", u, p)"));
+    assert!(
+        !lua.contains("u:SetAbsOrigin("),
+        "a forced position leaves a unit stuck in Dota"
+    );
+    assert!(lua.contains("pending_order_checks[#pending_order_checks + 1]"));
+    assert!(
+        !lua.contains("is_order_blocked"),
+        "rejections are observed, not predicted"
+    );
+    assert!(!lua.contains("dota_hp_tol"), "no fitted tolerances");
+    assert!(lua.contains("damage_rounding(hits)"));
 }
 
 #[test]
