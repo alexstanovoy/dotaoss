@@ -397,8 +397,11 @@ fn roshans_npc_level_attack_speed_and_bounty_are_the_boss_rows() {
         (s.player(rad).xp - rad_xp0, s.player(dire).xp - dire_xp0),
         (400, 0)
     );
-    assert!((325..=420).contains(&(s.player(rad).gold() - rad_g0)));
-    assert!(s.player(dire).gold() - dire_g0 < 5);
+    // Both players receive the same passive gold. Roshan pays 200..290 to
+    // the killer in addition to the team's 125.
+    let passive = s.player(dire).gold() - dire_g0;
+    assert!((0..=1).contains(&passive));
+    assert!((200..=290).contains(&(s.player(rad).gold() - rad_g0 - passive - 125)));
 }
 
 #[test]

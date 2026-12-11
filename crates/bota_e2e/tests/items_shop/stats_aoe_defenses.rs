@@ -195,6 +195,7 @@ fn morbid_mask_lifesteal_on_hero_and_zero_on_courier() {
     ])
     .build();
     let hp0 = s.view(hero).hp;
+    let start = s.game_time();
     let dmg = s
         .measure(hero, |s| {
             s.hero(hero).attack(foe).until_hit();
@@ -202,7 +203,13 @@ fn morbid_mask_lifesteal_on_hero_and_zero_on_courier() {
         .damaged(foe)
         .by_attack()
         .total();
-    assert!(((s.view(hero).hp - hp0) as f32 - dmg as f32 * 0.18).abs() < 8.0);
+    bota_e2e::assert_lifesteal(
+        s.view(hero).hp - hp0,
+        dmg,
+        18,
+        s.view(hero).hp_regen.raw,
+        s.game_time() - start,
+    );
 
     let foe_cour = s.courier_unit(foe);
     s.unit(foe_cour).at(offset(ARENA_WEST, 0, 90));
@@ -226,13 +233,20 @@ fn voodoo_mask_spell_lifesteal_on_magical_damage() {
     .facing_each_other()
     .build();
     let hp0 = s.view(sf).hp;
+    let start = s.game_time();
     let dmg = s
         .measure(sf, |s| {
             s.hero(sf).cast(AbilityId::RAZE_NEAR).until_cast();
         })
         .damaged(pudge)
         .total();
-    assert!(((s.view(sf).hp - hp0) as f32 - dmg as f32 * 0.15).abs() < 6.0);
+    bota_e2e::assert_lifesteal(
+        s.view(sf).hp - hp0,
+        dmg,
+        15,
+        s.view(sf).hp_regen.raw,
+        s.game_time() - start,
+    );
 }
 
 #[test]
@@ -714,11 +728,21 @@ fn holy_locket_heal_amp_does_not_amplify_physical_lifesteal() {
         s.deal_damage(sven, axe, 1000, DamageKind::Pure);
         s.hero(sven).stop();
         let hp_before = s.view(axe).hp;
-        s.hero(axe).attack(sven).until_hit_on(sven);
-        s.view(axe).hp - hp_before
+        let start = s.game_time();
+        let damage = s.hero(axe).attack(sven).until_hit_on(sven).damage_on(sven);
+        let gain = s.view(axe).hp - hp_before;
+        // Locket also changes strength. Test the same 18% rule on each actual hit.
+        bota_e2e::assert_lifesteal(
+            gain,
+            damage,
+            18,
+            s.view(axe).hp_regen.raw,
+            s.game_time() - start,
+        );
+        gain
     };
-    let (heal_plain, heal_locket) = (run_lifesteal(false), run_lifesteal(true));
-    assert!(heal_plain >= 20 && (heal_locket - heal_plain).abs() <= 4);
+    assert!(run_lifesteal(false) >= 20);
+    assert!(run_lifesteal(true) >= 20);
 }
 
 #[test]

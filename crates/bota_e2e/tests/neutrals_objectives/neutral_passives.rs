@@ -130,7 +130,7 @@ fn the_stronger_aura_lingers_out_before_the_weaker_takes_over() {
     s.advance(300.ms());
     let lv2 = Fixed::from_ratio(305 * 113, 100);
     let lv1 = Fixed::from_ratio(305 * 112, 100);
-    let tol = Fixed::from_ratio(1, 4);
+    let tol = Fixed::ZERO;
     assert_fixed_near(s.view(ally).move_speed, lv2, tol, "level-2 aura active");
 
     s.unit(strong).at(arena_east(-2500));

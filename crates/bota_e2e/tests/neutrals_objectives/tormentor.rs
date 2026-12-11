@@ -248,7 +248,11 @@ fn respawns_ten_minutes_after_death_directly_on_current_phase_chasm() {
         full_tormentor(s).is_some()
     });
     assert_eq!(torm_pos(&s), NW);
-    assert!((5240..=5275).contains(&shield_left(&s)));
+    // 4000 base plus 50 per minute. The clock reports complete seconds,
+    // so include only the 30 possible subsecond phases.
+    let elapsed = s.clock_secs() as u32 * 30;
+    let shield = |frames| 4000 + frames * 50 / 1800;
+    assert!((shield(elapsed)..=shield(elapsed + 29)).contains(&shield_left(&s)));
 }
 
 #[test]
@@ -864,8 +868,9 @@ fn the_shining_pulses_every_6_ticks_for_10_seconds_and_clears_on_the_next_tick()
         });
     });
     let pulses = ev.damaged(axe).kind(DamageKind::Magical).count();
-    assert!((9.9.s()..=10.2.s()).contains(&(s.game_time() - start_time)));
-    assert!((48..=51).contains(&pulses), "pulses={pulses}");
+    // The 10s timer includes the last pulse, then clears on the next frame.
+    assert_eq!(bota_e2e::frames(s.game_time() - start_time), 10 * 30 + 1);
+    assert_eq!(pulses, 10 * 30 / 6);
 }
 
 #[test]
@@ -952,6 +957,11 @@ fn alleviation_heals_both_teams_2_25_pct_max_hp_within_924u_for_15_seconds() {
             s.view(pudge_out).hp - h0[2],
         ]
     };
+    // The kill helper uses Dagon 5. Equip it before the baseline so the
+    // max HP and strength regeneration stay constant across the two windows.
+    s.hero(sven_900).item("item_dagon_5");
+    let units = [sven_900, lina_924, pudge_out];
+    let regen = units.map(|h| s.view(h).hp_regen);
     let base = measure_1s(&mut s);
 
     slay_tormentor_as(&mut s, sven_900);
@@ -961,9 +971,18 @@ fn alleviation_heals_both_teams_2_25_pct_max_hp_within_924u_for_15_seconds() {
     s.expect_no_effect(pudge_out, EffectId::MINIBOSS_ALLEVIATION_ACTIVE);
 
     let boosted = measure_1s(&mut s);
-    assert!(((boosted[0] - base[0]) - (s.view(sven_900).max_hp * 225) / 10_000).abs() <= 2);
-    assert!(((boosted[1] - base[1]) - (s.view(lina_924).max_hp * 225) / 10_000).abs() <= 2);
-    assert!((boosted[2] - base[2]).abs() <= 1);
+    for (i, h) in units.into_iter().enumerate() {
+        let v = s.view(h);
+        let bonus = if i == 2 {
+            Fixed::ZERO
+        } else {
+            Fixed::from_ratio(v.max_hp * 225, 10000 * 30).mul_ratio(30, 1)
+        };
+        assert_eq!(v.hp_regen, regen[i] + bonus);
+        for (gain, rate) in [(base[i], regen[i]), (boosted[i], v.hp_regen)] {
+            assert!((rate.to_int()..=-(-rate).to_int()).contains(&gain));
+        }
+    }
 
     s.hero(lina_924).at(NW + pt(925, 0));
     assert_eq!(s.view(lina_924).pos, NW + pt(925, 0));

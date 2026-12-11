@@ -182,9 +182,26 @@ fn mekansm_lockout_and_arcane_boots_restore_with_replay_parity() {
     for h in [c2, ally2, foe2] {
         s2.hero(h).set_pools(100, 0);
     }
-    let (mp_a0, mp_f0) = (s2.view(ally2).mana, s2.view(foe2).mana);
+    // A positive fraction displays as one mana. The restore event reports the
+    // actual amount without the starting fraction or passive mana regeneration.
+    let mark = s2.checkpoint();
+    let enemy_mana = s2.view(foe2).mana;
     s2.hero(c2).use_item("item_arcane_boots").until_cast();
-    assert!(s2.view(ally2).mana - mp_a0 >= 149 && s2.view(foe2).mana - mp_f0 <= 5);
+    assert_eq!(
+        s2.events_for(ally2)
+            .since(mark)
+            .heals()
+            .on(ally2)
+            .total_mana(),
+        150
+    );
+    s2.events_for(foe2)
+        .since(mark)
+        .heals()
+        .on(foe2)
+        .assert_none();
+    assert_eq!(s2.view(ally2).mana, 150);
+    assert_eq!(s2.view(foe2).mana, enemy_mana);
     let ms_arc = s2.view(c2).move_speed;
     s2.hero(c2).item("item_boots");
     assert_eq!(s2.view(c2).move_speed, ms_arc);
