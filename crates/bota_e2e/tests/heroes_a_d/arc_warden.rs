@@ -316,9 +316,15 @@ fn magnetic_field_draws_a_visible_haste_rune_from_outside_its_evasion_radius() {
     // 45 ticks = 1.5s pulls 115 units; still outside 300+30 activation buffer.
     s.advance(1.5.s());
     let cur = *s.view_of(arc).rune_of_kind(RuneKind::Haste).unwrap();
-    let exp = east(rune.pos, 115);
+    // Acceleration is 100 u/s². Each of the 45 updates truncates velocity/30 in Q16.16.
+    let step = Fixed::from_ratio(100, 30);
+    let travel = (1..=45).fold(Fixed::ZERO, |sum, i| sum + step.mul_ratio(i, 30));
+    let exp = Vec2 {
+        x: rune.pos.x + travel,
+        y: rune.pos.y,
+    };
     assert_eq!(cur.pos.y, exp.y);
-    assert!((cur.pos.x - exp.x).abs() <= Fixed::from_ratio(1, 1000));
+    assert_eq!(cur.pos.x, exp.x);
 
     // Next pull activates the Haste rune on Arc Warden.
     s.advance(34.ms());

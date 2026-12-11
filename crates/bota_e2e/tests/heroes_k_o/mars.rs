@@ -461,7 +461,7 @@ fn mars_dauntless_keeps_the_same_regen_when_an_allied_hero_arrives() {
     let without_ally = s.view(mars).hp_regen;
     s.hero(ally).at(arena_offset(-250, 0));
     s.advance(0.15.s());
-    assert!((s.view(mars).hp_regen - without_ally).abs() <= Fixed::from_ratio(1, 100));
+    assert_eq!(s.view(mars).hp_regen, without_ally);
 }
 
 #[test]

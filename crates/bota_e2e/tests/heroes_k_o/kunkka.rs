@@ -319,9 +319,7 @@ fn tidal_wave_shard_pushes_and_damages_and_hits_bkb_for_magical_damage() {
     s.wait_until(3.s(), "Tidal Wave push settles at +600u", |s| {
         s.view(foe).pos.x >= foe_start.x + Fixed::from_int(590)
     });
-    assert!(
-        (s.view(foe).pos.x - (foe_start.x + Fixed::from_int(600))).abs() <= Fixed::from_int(12)
-    );
+    assert_eq!(s.view(foe).pos.x, foe_start.x + Fixed::from_int(600));
 
     // 7.42 BKB: magical damage hits BKB'd enemy, knockback is suppressed.
     s.hero(kunkka).refresh();
@@ -486,8 +484,7 @@ fn admirals_rum_l6_adds_bonus_move_speed() {
             .effect_from(Inflictor::Ability(Ab::ADMIRALS_RUM))
             .is_some_and(|e| e.id == Ef::GHOSTSHIP_RUM_ABSORB)
     });
-    let expected = base_ms * Fixed::from_ratio(10_925, 10_000);
-    assert!((s.view(kunkka).move_speed - expected).abs() < Fixed::from_ratio(1, 100));
+    assert_eq!(s.view(kunkka).move_speed, base_ms.mul_ratio(10925, 10000));
 }
 
 #[test]

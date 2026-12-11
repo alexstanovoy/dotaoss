@@ -324,7 +324,7 @@ fn manual_poison_attack_matches_attack_windup_and_cadence() {
         }
         s.game_time() - t0
     };
-    assert!(measure(false).abs_diff(measure(true)) <= 0.05.s());
+    assert_eq!(measure(false), measure(true));
 }
 
 #[test]

@@ -238,7 +238,7 @@ fn mirana_celestial_quiver_empowers_items_only_on_its_own_attack() {
         } else {
             Fixed::from_int(6)
         };
-        assert!((base_armor - s.view(foe).armor - expected).abs() <= Fixed::from_ratio(1, 50));
+        assert_eq!(base_armor - s.view(foe).armor, expected);
     }
 }
 

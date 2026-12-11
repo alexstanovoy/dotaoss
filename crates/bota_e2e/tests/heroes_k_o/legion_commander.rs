@@ -388,8 +388,10 @@ fn press_the_attack_keeps_each_overlapping_casts_movement_bonus() {
         .refresh_hero(true, false)
         .cast_on(Ab::PRESS_THE_ATTACK, axe)
         .until_cast();
-    let expected = single + (single - base);
-    assert!((s.view(axe).move_speed - expected).abs() <= Fixed::from_ratio(1, 100));
+    // Combine both 22% bonuses before truncating to Q16.16.
+    assert_eq!(single, base.mul_ratio(122, 100));
+    let expected = base.mul_ratio(144, 100);
+    assert_eq!(s.view(axe).move_speed, expected);
 }
 
 #[test]

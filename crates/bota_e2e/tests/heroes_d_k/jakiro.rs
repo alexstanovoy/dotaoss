@@ -334,9 +334,7 @@ fn liquid_courage_alternates_faster_and_slower_after_four_hundred_damage() {
     s.hero(axe)
         .use_item_on(ItemId::DAGON_5, brew)
         .until_effect(brew, Ef::LIQUID_COURAGE);
-    let ms_near = |s: &TestServer, want: i32| {
-        (s.view(brew).move_speed - Fixed::from_int(want)).abs() < Fixed::from_ratio(1, 100)
-    };
+    let ms_near = |s: &TestServer, want: i32| s.view(brew).move_speed == Fixed::from_int(want);
     assert!(ms_near(&s, 403), "starts fast (403 MS)");
     s.advance(900.ms());
     assert!(ms_near(&s, 403));

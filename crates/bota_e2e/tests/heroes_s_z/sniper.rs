@@ -457,14 +457,7 @@ fn assassinate_lands_its_attack_at_each_ranks_item_potency() {
             .cast_on(Ab::ASSASSINATE, foe)
             .until_effect(foe, Ef::DESOLATOR_CORRUPTION);
         let drop = armor0 - s.view(foe).armor;
-        if rank == 3 {
-            assert_eq!(drop, expected_minus);
-        } else {
-            assert!(
-                (drop - expected_minus).abs().raw <= 8,
-                "Rank {rank} Desolator armor drop: expected {expected_minus:?}, got {drop:?}"
-            );
-        }
+        assert_eq!(drop, expected_minus, "rank {rank}");
     }
 }
 

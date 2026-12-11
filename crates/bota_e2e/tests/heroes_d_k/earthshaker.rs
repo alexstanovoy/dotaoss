@@ -102,7 +102,7 @@ fn fissure_damage_stun_push_wall_blocking_and_talents() {
     s.hero(es)
         .cast_on(Ab::FISSURE, arena_east(1700))
         .until_effect(foe, Ef::FISSURE_STUN);
-    assert!((s.view(es).pos.x - es_pos0.x).abs() < Fixed::from_int(10));
+    assert_eq!(s.view(es).pos.x, es_pos0.x);
     assert_eq!(
         s.ability_damage_since(foe, mark2, Ab::FISSURE, foe),
         on_pudge(175)

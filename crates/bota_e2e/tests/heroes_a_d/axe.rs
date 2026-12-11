@@ -42,8 +42,9 @@ fn axe_base_stats_one_man_army_solo_linger_illusions_break_and_armor_feed() {
     // Real ally within 700u lingers 3.0s (half at 1.5s, 0 after 3.0s), then refreshes when leaving.
     s.hero(ally).at(arena_east(200)).hold();
     s.advance(1.5.s());
-    let half = fx(25) + (exp_str - fx(25)) * Fixed::from_ratio(1, 2);
-    assert!((s.view(a).attributes.strength - half).abs() <= Fixed::from_ratio(1, 8));
+    // The arrival, hold and first active frame precede the 45-frame window.
+    let half = fx(25) + (exp_str - fx(25)).mul_ratio(90 - 3 - 45, 90);
+    assert_eq!(s.view(a).attributes.strength, half);
     s.advance(1.7.s());
     assert_eq!(s.view(a).attributes.strength, fx(25));
     s.hero(ally).at(arena_east(900)).hold();
@@ -64,7 +65,7 @@ fn axe_base_stats_one_man_army_solo_linger_illusions_break_and_armor_feed() {
     let d_reg = (rules::HP_REGEN_PER_STRENGTH * called.attributes.strength
         - rules::HP_REGEN_PER_STRENGTH * str0)
         * fx(rules::TICKS_PER_SECOND as i32);
-    assert!((called.hp_regen - reg0 - d_reg).abs() <= Fixed::from_ratio(1, 50));
+    assert_eq!(called.hp_regen - reg0, d_reg);
 
     // Wait for Call expiry, then Break disables OMA; L20R +15 STR applies cleanly.
     s.wait_until(4.s(), "Call armor ends", |s| s.view(a).armor == arm0);

@@ -1599,7 +1599,7 @@ fn lone_druid_savage_roar_shard_dispels_and_buffs_allies() {
     let expected_ms = ms_before.mul_ratio(110, 100);
     s.expect_no_effect(ld, Ef::SLARDAR_AMPLIFY_DAMAGE);
     assert_eq!(s.view(sven).attack_speed, as_before + 40);
-    assert!((s.view(sven).move_speed.raw - expected_ms.raw).abs() <= Fixed::from_int(1).raw);
+    assert_eq!(s.view(sven).move_speed.raw, expected_ms.raw);
 }
 
 #[test]

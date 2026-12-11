@@ -161,7 +161,7 @@ fn broodmother_incapacitating_bite_slow_blind_bonus_dmg_and_break() {
     .build();
     land_attack(&mut s, b, foe);
     s.expect_effect(foe, Ef::INCAPACITATING_BITE);
-    assert!((s.view(foe).move_speed - fx(196)).abs().raw <= 16);
+    assert_eq!(s.view(foe).move_speed, fx(196));
 
     s.hero(foe).at(arena_east(500)).hold();
     s.activate_lotus(foe);

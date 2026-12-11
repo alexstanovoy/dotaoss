@@ -297,9 +297,7 @@ fn tusk_drinking_buddies_grants_30_pct_move_speed() {
     s.hero(tusk)
         .cast_on(Ab::DRINKING_BUDDIES, sven)
         .until_effect(sven, Ef::TUSK_DRINKING_BUDDIES_BUFF);
-    assert!(
-        (s.view(sven).move_speed - base_ms.mul_ratio(130, 100)).abs() <= Fixed::from_ratio(1, 100)
-    );
+    assert!(s.view(sven).move_speed == base_ms.mul_ratio(130, 100));
 }
 
 #[test]

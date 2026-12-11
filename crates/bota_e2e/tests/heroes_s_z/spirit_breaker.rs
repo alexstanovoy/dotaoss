@@ -240,8 +240,8 @@ fn planar_pocket_redirects_enemy_offensive_spells_ignores_enemy_friendly_spells_
     s.hero(hero)
         .cast_on(Ab::PLANAR_POCKET, ally)
         .until_effect(ally, Ef::PLANAR_POCKET_AURA);
-    let expected_mr = base_mr + (Fixed::ONE - base_mr).mul_ratio(50, 100);
-    assert!((s.view(hero).magic_resist - expected_mr).abs().raw <= 16);
+    let keep = 10000 - bota_core::magic_resist_bp(base_mr);
+    assert_eq!(s.view(hero).magic_resist_bp(), 10000 - keep / 2);
 
     // Enemy Dazzle casting friendly Shallow Grave on enemy Sven must NOT redirect.
     s.hero(enemy_dazzle)

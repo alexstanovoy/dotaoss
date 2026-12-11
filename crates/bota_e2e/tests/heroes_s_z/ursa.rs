@@ -113,10 +113,7 @@ fn overpower_attack_speed_slow_resist_missed_charge_building_charge_and_l25_tale
         .use_item("item_shivas_guard")
         .until_effect(ursa, Ef::SHIVAS_GUARD_BLAST);
     let ms_slowed = s.view(ursa).move_speed;
-    assert!(
-        ms_slowed > ms0.mul_ratio(73, 100)
-            && (ms_slowed - ms0.mul_ratio(775, 1000)).abs() <= Fixed::from_int(2)
-    );
+    assert!(ms_slowed > ms0.mul_ratio(73, 100) && ms_slowed == ms0.mul_ratio(775, 1000));
     s.dispel(ursa, false, false);
 
     // Missed attack (Windrun 100% evasion) still consumes an Overpower charge.

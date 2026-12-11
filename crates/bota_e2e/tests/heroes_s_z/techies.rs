@@ -116,7 +116,7 @@ fn techies_reactive_tazer_ms_retaliation_disarm_and_early_detonate() {
         s.view(hero).effect_duration(Ef::REACTIVE_TAZER),
         Some(7.5.s())
     );
-    assert!((s.view(hero).move_speed.to_int() - ms0 * 130 / 100).abs() <= 1);
+    assert_eq!(s.view(hero).move_speed.to_int(), ms0 * 130 / 100);
 
     // Enemy attacking Techies takes Magical retaliation and is disarmed.
     let hp0 = s.view(foe).hp;

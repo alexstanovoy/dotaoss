@@ -906,12 +906,7 @@ fn divided_we_stand_apportions_flat_item_bonuses_across_meepo_bodies() {
     assert_eq!((m1.attack_speed - m0.0, c1.attack_speed - c0.0), (30, 30));
     let (d_m_hp, d_c_hp) = (m1.hp_regen - m0.1, c1.hp_regen - c0.1);
     let (d_m_mp, d_c_mp) = (m1.mana_regen - m0.2, c1.mana_regen - c0.2);
-    assert!(
-        d_m_hp > Fixed::ZERO
-            && (d_m_hp - d_c_hp).abs() <= Fixed::from_ratio(1, 20)
-            && d_m_mp > Fixed::ZERO
-            && (d_m_mp - d_c_mp).abs() <= Fixed::from_ratio(1, 20)
-    );
+    assert!(d_m_hp > Fixed::ZERO && d_m_hp == d_c_hp && d_m_mp > Fixed::ZERO && d_m_mp == d_c_mp);
 }
 
 #[test]
@@ -927,9 +922,7 @@ fn meepo_geomancy_slows_enemies_when_attacking_from_the_river() {
         .root_self(10.s())
         .disarm_self(10.s());
     s.hero(meepo).at(river).attack(axe).until_hit();
-    assert!(
-        (s.view(axe).move_speed - Fixed::from_ratio(3087, 10)).abs() < Fixed::from_ratio(1, 1000)
-    );
+    assert!(s.view(axe).move_speed == Fixed::from_ratio(3087, 10));
 }
 
 #[test]

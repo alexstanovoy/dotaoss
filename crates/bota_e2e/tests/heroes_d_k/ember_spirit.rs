@@ -602,8 +602,8 @@ fn ember_sleight_scales_devastator_magic_corruption() {
     s.hero(ember)
         .cast_on(Ab::SLEIGHT_OF_FIST, origin)
         .until_effect(axe, Ef::DEVASTATOR_MAGIC_RESIST);
-    let expected = baseline - (Fixed::ONE - baseline) * Fixed::from_ratio(12, 100);
-    assert!((s.view(axe).magic_resist.raw - expected.raw).abs() <= Fixed::from_ratio(1, 1000).raw);
+    let keep = 10000 - bota_core::magic_resist_bp(baseline);
+    assert_eq!(s.view(axe).magic_resist_bp(), 10000 - keep * 112 / 100);
 }
 
 #[test]
