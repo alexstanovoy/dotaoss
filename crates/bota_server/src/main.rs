@@ -199,8 +199,8 @@ struct Args {
     #[arg(long, value_delimiter = ',')]
     heroes: Option<Vec<u16>>,
     /// Seconds the seats have to pick once all are held (Dota's default). After that a seat
-    /// without a hero loses 2 starting gold per second until it picks, and is given the map's
-    /// default hero (Shadow Fiend under Solo Mid rules) or a random allowed hero after 30 more seconds.
+    /// without a hero loses 2 starting gold per second until it picks, and is given a random
+    /// allowed hero after 30 more seconds.
     #[arg(long, default_value_t = bota_core::rules::PICK_SECS)]
     pick_secs: u64,
     /// Seconds of tactical phase after the picks (Dota's default): the seats plan their start

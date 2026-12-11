@@ -602,7 +602,7 @@
 //! error.
 //!
 //! Once every seat is held the selection clock runs (`--pick-secs`, Dota's
-//! 60 s): [`LobbyState::pick`](crate::ServerMsg::LobbyState) says how many
+//! 75 s): [`LobbyState::pick`](crate::ServerMsg::LobbyState) says how many
 //! milliseconds are left when it is sent, and is sent again whenever the
 //! lobby changes, to a reconnecting client too, which counts down from the
 //! time it was told. A seat that has picked and been ready with its pick is

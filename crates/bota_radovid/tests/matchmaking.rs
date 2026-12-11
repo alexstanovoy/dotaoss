@@ -264,13 +264,13 @@ fn the_shipped_config_pairs_ranked_and_unranked_mid_and_full_queues() {
 
 #[test]
 fn accepted_human_matches_open_an_unpicked_draft_before_strategy() {
-    let env = start_shipped_queues();
     for (ruleset, seats) in [
         ("solo_mid", 2),
         ("solo_mid_unranked", 2),
         ("full", 10),
         ("full_unranked", 10),
     ] {
+        let env = start_shipped_queues();
         let mode = RulesetId(ruleset.to_owned());
         let mut accounts: Vec<_> = (0..seats)
             .map(|seat| env.account(&format!("{ruleset}_{seat}"), AccountKind::Human))
@@ -287,7 +287,10 @@ fn accepted_human_matches_open_an_unpicked_draft_before_strategy() {
         settle(&mut accounts, |account| account.proposal().is_some());
         for account in &mut accounts {
             let offer = account.proposal().expect("offer");
-            let seq = account.client.accept(offer.proposal).expect("accept request");
+            let seq = account
+                .client
+                .accept(offer.proposal)
+                .expect("accept request");
             assert_eq!(account.reply(seq), Ok(Reply::Done));
         }
         let handoffs = found(&mut accounts);
@@ -297,31 +300,46 @@ fn accepted_human_matches_open_an_unpicked_draft_before_strategy() {
             let mut link = bota_radovid::connect(handoff, &env.tls).expect("game link");
             let hello = bota_radovid::seat_hello(handoff, bota_proto::Role::Player).expect("hello");
             link.send(&hello).expect("claim seat");
-            link.send(&bota_client_core::catalogue_after(&hello)).expect("catalogue");
+            link.send(&bota_client_core::catalogue_after(&hello))
+                .expect("catalogue");
             links.push(link);
         }
 
-        let (rows, pool) = game_message(&mut links[0], |message| match message {
-            ServerMsg::LobbyState { slots, heroes, .. }
-                if slots.iter().all(|slot| slot.role.is_some()) => Some((slots, heroes)),
-            _ => None,
-        });
+        let (rows, pool, pick, same_heroes) =
+            game_message(&mut links[0], |message| match message {
+                ServerMsg::LobbyState {
+                    slots,
+                    heroes,
+                    pick,
+                    same_heroes,
+                    ..
+                } if slots.iter().all(|slot| slot.role.is_some()) => {
+                    Some((slots, heroes, pick, same_heroes))
+                }
+                _ => None,
+            });
         assert!(
             rows.iter().all(|row| row.hero.is_none() && !row.ready),
             "{ruleset} must offer a draft before it assigns a hero: {rows:?}"
         );
         assert!(pool.len() >= seats, "{ruleset} offers a choice: {pool:?}");
-        game_message(&mut links[0], |message| {
-            matches!(message, ServerMsg::LobbyState { pick: bota_proto::PickPhase::Selecting { left_ms: 1.. }, .. })
-                .then_some(())
-        });
+        assert_eq!(same_heroes, seats == 2, "{ruleset} mirror picks");
+        assert!(
+            matches!(pick, bota_proto::PickPhase::Selecting { left_ms: 1.. }),
+            "{ruleset} {pick:?}"
+        );
 
         for (index, link) in links.iter_mut().enumerate() {
-            link.send(&ClientMsg::PickHero { hero: pool[index] }).expect("pick hero");
+            link.send(&ClientMsg::PickHero { hero: pool[index] })
+                .expect("pick hero");
             link.send(&ClientMsg::SetReady(true)).expect("lock hero");
         }
         let locked = game_message(&mut links[0], |message| match message {
-            ServerMsg::LobbyState { slots, pick: bota_proto::PickPhase::Tactical { left_ms: 1.. }, .. } => Some(slots),
+            ServerMsg::LobbyState {
+                slots,
+                pick: bota_proto::PickPhase::Tactical { left_ms: 1.. },
+                ..
+            } => Some(slots),
             _ => None,
         });
         for (index, handoff) in handoffs.iter().enumerate() {
@@ -335,10 +353,6 @@ fn accepted_human_matches_open_an_unpicked_draft_before_strategy() {
         for (index, handoff) in handoffs.iter().enumerate() {
             assert_eq!(picks[usize::from(handoff.slot)].hero, pool[index]);
         }
-        for link in &mut links {
-            link.send(&ClientMsg::LeaveGame).expect("leave match");
-        }
-        settle(&mut accounts, |account| account.result().is_some());
     }
 }
 

@@ -116,8 +116,7 @@ pub fn start_shipped_queues() -> Env {
             }
             // Use the real launcher rules with loopback transport and shorter strategy time.
             game_args.extend(
-                ["--bind", "127.0.0.1", "--port", "0", "--ws-port", "{port}"]
-                    .map(str::to_owned),
+                ["--bind", "127.0.0.1", "--port", "0", "--ws-port", "{port}"].map(str::to_owned),
             );
             if rule.has_queue() {
                 game_args.extend(["--tactical-secs", "1"].map(str::to_owned));

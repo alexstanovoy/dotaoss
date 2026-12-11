@@ -57,6 +57,38 @@ fn a_timeout_gives_each_seat_the_same_hero_whenever_the_seed_is_the_same() {
 }
 
 #[test]
+fn an_open_solo_mid_draft_randoms_after_the_late_pick_clock() {
+    let pool = [HeroId::SHADOW_FIEND, HeroId::PUDGE];
+    let mut drawn = Vec::new();
+    for seed in 33..37 {
+        let mut opts = quick(seed);
+        opts.rules = bota_proto::RulePreset::SoloMid;
+        opts.heroes = Some(pool.to_vec());
+        let (selection, penalty) = (opts.pick_time, opts.pick_penalty_time);
+        let (addr, clock) = start_clocked_server(opts);
+        let mut first = greeted(addr, Role::Bot);
+        first.recv_until(|msg| matches!(lobby(msg), Some((_, PickPhase::Waiting))).then_some(()));
+        let _second = greeted(addr, Role::Bot);
+        clock.advance(crate::game_loop::LOBBY_BROADCAST_INTERVAL);
+        first.recv_until(|msg| {
+            matches!(lobby(msg), Some((_, PickPhase::Selecting { .. }))).then_some(())
+        });
+        clock.advance(selection);
+        first.recv_until(|msg| {
+            matches!(lobby(msg), Some((_, PickPhase::Late { .. }))).then_some(())
+        });
+        clock.advance(penalty);
+        let picks = match_start_picks_of(&mut first);
+        assert!(picks.iter().all(|(_, hero)| pool.contains(hero)));
+        drawn.extend(picks.into_iter().map(|(_, hero)| hero));
+    }
+    assert!(
+        drawn.contains(&HeroId::PUDGE),
+        "the draw ignored the open pool: {drawn:?}"
+    );
+}
+
+#[test]
 fn a_timeout_draws_among_the_allowed_heroes_and_never_a_hero_taken_when_duplicates_are_off() {
     let mut opts = quick(78);
     opts.same_heroes = false;

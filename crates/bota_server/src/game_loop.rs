@@ -1838,7 +1838,8 @@ impl Server {
                 }
                 self.sync_cm_roster();
             }
-            self.draw_missing_picks(self.pick_clock.late_secs(now));
+            let default = self.opts.resolved_rules().default_hero;
+            self.draw_missing_picks(self.pick_clock.late_secs(now), default);
             return Some(self.close_lobby());
         }
         None
@@ -2172,7 +2173,7 @@ impl Server {
                     let late = self
                         .pick_clock
                         .late_secs(self.pick_clock.due().unwrap_or(now));
-                    self.draw_missing_picks(late);
+                    self.draw_missing_picks(late, None);
                     self.begin_tactical(now);
                 }
                 PickClock::Tactical { ends } if now >= ends || self.roster.only_bots() => {
@@ -2308,15 +2309,11 @@ impl Server {
         self.force_flush_lobby_for(clock);
     }
 
-    /// Gives every seat still without a pick the match rules' default hero
-    /// (`MatchRules::default_hero`) while it
-    /// may pick it, else a random one of the heroes it may pick, as Dota
-    /// does for a player who picks nothing; locked, and ready when somebody
-    /// holds the seat. Each seat reads one draw whether it needs it or not,
-    /// so a seat's hero does not depend on the others' picks.
-    fn draw_missing_picks(&mut self, late_secs: u32) {
+    /// Resolves unpicked seats from the allowed heroes that are still free. An operator-forced
+    /// start can prefer the rules' default hero. Each seat consumes one draw, including seats
+    /// with a pick, so skipping a draw never shifts the next seat's result.
+    fn draw_missing_picks(&mut self, late_secs: u32, default: Option<HeroId>) {
         let mut rng = self.secrets.hero_stream();
-        let default = self.opts.resolved_rules().default_hero;
         for at in 0..self.roster.seats.len() {
             let draw = rng.next_u32() as usize;
             if self.roster.seats[at].hero.is_some() {
