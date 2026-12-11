@@ -170,7 +170,12 @@ pub fn hero_demo_cheats(effect: &AddonEffect<'_>, state: &DemoState) -> Vec<Chea
         return vec![Cheat::DemoSwapTeam];
     }
     if effect.calls("UpgradeAbility") && effect.calls("HeroLevelUp") {
-        return vec![Cheat::Levels { count: 30 }, Cheat::MaxAbilities];
+        return vec![
+            Cheat::Levels {
+                count: bota_core::rules::HERO_MAX_LEVEL,
+            },
+            Cheat::MaxAbilities,
+        ];
     }
     if effect.calls("HeroLevelUp") {
         return vec![Cheat::Levels { count: 1 }];
@@ -204,10 +209,18 @@ pub fn hero_demo_cheats(effect: &AddonEffect<'_>, state: &DemoState) -> Vec<Chea
     if spells || health {
         return vec![Cheat::RefreshHero { spells, health }];
     }
+    // The game's console commands the addon's handlers send, but only those that are the demo
+    // panel's own rules: a handler's words never stand for any other cheat.
     effect
         .strings
         .iter()
-        .find_map(|line| crate::parse_command(line, &crate::Plain).ok())
+        .filter_map(|line| crate::parse_command(line, &crate::Plain).ok())
+        .find(|cheat| {
+            matches!(
+                cheat,
+                Cheat::SpawnCreeps | Cheat::Refresh | Cheat::Levels { count: 1 }
+            )
+        })
         .into_iter()
         .collect()
 }

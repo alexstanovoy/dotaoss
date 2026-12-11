@@ -598,6 +598,33 @@ fn hero_demo_addon_buttons_in_the_addons_own_words_drive_the_demo_rules() {
     }
     assert!(!s.lane_creeps(hero, Team::Radiant).is_empty());
 
+    // A handler's console line stands only for the demo panel's own rules, never any cheat.
+    let calls = words(&["SendToServerConsole"]);
+    let level = words(&["dota_dev hero_level 1"]);
+    let level_up = addon("LevelUpButtonPressed", &calls, &level, &none, None);
+    assert_eq!(
+        hero_demo_cheats(&level_up, &state(&s)),
+        [Cheat::Levels { count: 1 }]
+    );
+    let gold = words(&[
+        "dota_dev player_givegold 99999",
+        "dota_create_item item_rapier",
+    ]);
+    let foreign = addon("Unknown", &calls, &gold, &none, None);
+    assert_eq!(hero_demo_cheats(&foreign, &state(&s)), []);
+    // OnMaxLevelUpHero levels the hero to the game's highest level and learns every ability.
+    let calls = words(&["EntIndexToHScript", "HeroLevelUp", "UpgradeAbility"]);
+    let max = addon("MaxLevelUpHero", &calls, &none, &none, Some("0"));
+    assert_eq!(
+        hero_demo_cheats(&max, &state(&s)),
+        [
+            Cheat::Levels {
+                count: rules::HERO_MAX_LEVEL
+            },
+            Cheat::MaxAbilities
+        ]
+    );
+
     // Settings and commands the demo rules have nothing for answer nothing.
     for strings in [
         words(&["dota_enable_xp_gain"]),
