@@ -3531,10 +3531,9 @@ pub(crate) fn compute_derived_stats(
     let wears = |name: &str| modifiers.iter().any(|modifier| modifier.name == name);
     active.apply_passives(&context, attributes, source.current_mana, wears);
     if source.geomancy_dry_bodies > 0 {
-        let geomancy = &bota_core::heroes::meepo::data::MEEPO_GEOMANCY;
-        active.pace_bonus += geomancy.value("dirt_move_speed").at(0).int()
-            * i32::from(source.geomancy_dry_bodies)
-            * 100;
+        let geomancy = &bota_core::heroes::meepo::data::MEEPO_GEOMANCY_V;
+        active.pace_bonus +=
+            geomancy.dirt_move_speed.at(0).int() * i32::from(source.geomancy_dry_bodies) * 100;
     }
     if let Some(stops) = source.roshan_stops {
         let migration = &bota_core::ROSHAN_MIGRATION;

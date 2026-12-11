@@ -213,6 +213,19 @@ fn frost_shield_pulses_at_first_tenth_second_then_every_second() {
     }
 }
 
+/// Dota's `modifier_lich_sinister_gaze` stuns and pulls; it carries no movement speed (its
+/// tooltip names none), so the pull never shows in the victim's speed.
+#[test]
+fn sinister_gaze_does_not_change_the_move_speed_of_the_unit_it_pulls() {
+    let (mut s, [lich, foe]) = lich_p(15, &[(Ab::SINISTER_GAZE, 4)], 400);
+    let move_speed = s.view(foe).move_speed;
+    s.hero(lich)
+        .cast_on(Ab::SINISTER_GAZE, foe)
+        .until_effect(foe, Ef::LICH_SINISTER_GAZE);
+    s.advance(0.3.s());
+    assert_eq!(s.view(foe).move_speed, move_speed);
+}
+
 #[test]
 fn sinister_gaze_pull_mana_drain_l15_talent_and_scepter_aoe_cast_while_channeling() {
     let (mut s, [lich, foe]) = lich_p(15, &[(Ab::FROST_BLAST, 4), (Ab::SINISTER_GAZE, 4)], 400);

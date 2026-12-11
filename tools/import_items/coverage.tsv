@@ -201,9 +201,6 @@ ability_value	meepo_divided_we_stand.xp_penalty_time	left_out:unmodelled	1
 ability_value	meepo_earthbind.megameepo_net_offset	left_out:unmodelled	1
 ability_value	meepo_fling_release.fling_movespeed	left_out:unmodelled	1
 ability_value	meepo_fling_release.vision_radius	left_out:unmodelled	1
-ability_value	meepo_geomancy.dirt_move_speed	left_out:unmodelled	1
-ability_value	meepo_geomancy.tree_radius	left_out:unmodelled	1
-ability_value	meepo_geomancy.tree_regen	left_out:unmodelled	1
 ability_value	ancient_apparition_ice_vortex.drag_speed	left_out:unmodelled	1
 ability_value	bounty_hunter_shuriken_toss.scepter_cooldown	left_out:unmodelled	1
 ability_value	chaos_knight_chaos_strike.creep_multiplier	left_out:unmodelled	1

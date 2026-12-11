@@ -2,11 +2,11 @@
 //! clones, the Scepter's Dig, and the Shard's Fling.
 
 use bota_core::heroes::meepo::data::{
-    MEEPO_DIVIDED_WE_STAND_V, MEEPO_EARTHBIND_V, MEEPO_FLING_RELEASE_V, MEEPO_GEOMANCY,
-    MEEPO_GEOMANCY_V, MEEPO_PETRIFY_V, MEEPO_POOF_V, MEEPO_RANSACK_V,
+    MEEPO_DIVIDED_WE_STAND_V, MEEPO_EARTHBIND_V, MEEPO_FLING_RELEASE_V, MEEPO_GEOMANCY_V,
+    MEEPO_PETRIFY_V, MEEPO_POOF_V, MEEPO_RANSACK_V,
 };
 use bota_core::{
-    Buff, Control, Lv, ModFlags, ModifierKind, Stat, clamp_to_map, kind_def, point_along, rules,
+    Buff, Control, ModFlags, ModifierKind, Stat, clamp_to_map, kind_def, point_along, rules,
 };
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind, Vec2};
 
@@ -15,10 +15,6 @@ use crate::game::{
     DeathGroup, EarthbindNet, FlingHold, HeroBodyRole, InventoryRole, Level, MAX_EARTHBIND_NETS,
     Modifier, RemovalReason, World, level_of,
 };
-
-const GEOMANCY_TREE_RADIUS: Lv = Lv::plain(&MEEPO_GEOMANCY.values[0]);
-pub(super) const GEOMANCY_TREE_REGEN: Lv = Lv::plain(&MEEPO_GEOMANCY.values[1]);
-pub(super) const GEOMANCY_DIRT_MOVE_SPEED: Lv = Lv::plain(&MEEPO_GEOMANCY.values[2]);
 
 /// Where Divided We Stand's clones step out, around the main Meepo (up to 4 clones at max level).
 const CLONE_OFFSETS: [(i32, i32); 4] = [(150, 0), (-150, 0), (0, 150), (0, -150)];
@@ -679,7 +675,7 @@ impl World {
 
     /// Innate (Geomancy): grants bonus HP regeneration while within 250 units of a standing tree.
     fn tick_meepo_geomancy(&mut self) {
-        let radius = rules::units(GEOMANCY_TREE_RADIUS.at(0).int());
+        let radius = rules::units(MEEPO_GEOMANCY_V.tree_radius.at(0).int());
         let mut next: Vec<Entity> = self
             .entities
             .iter()

@@ -1926,12 +1926,19 @@ impl<'a, 'data> Derivation<'a, 'data> {
             && transform.is_some()
             && !in_water
         {
-            let pct = super::meepo::GEOMANCY_DIRT_MOVE_SPEED.at(0).int();
+            let pct = bota_core::heroes::meepo::data::MEEPO_GEOMANCY_V
+                .dirt_move_speed
+                .at(0)
+                .int();
             self.sums.pace.change(pct);
         }
         if !wearer.broken && self.cx.meepo.near_trees.contains(&self.entity) {
-            self.sums.extra_hp_regen +=
-                Fixed::from_int(super::meepo::GEOMANCY_TREE_REGEN.at(0).int());
+            self.sums.extra_hp_regen += Fixed::from_int(
+                bota_core::heroes::meepo::data::MEEPO_GEOMANCY_V
+                    .tree_regen
+                    .at(0)
+                    .int(),
+            );
         }
         let rush_speed = self
             .working

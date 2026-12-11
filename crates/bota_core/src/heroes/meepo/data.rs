@@ -282,6 +282,12 @@ pub const MEEPO_GEOMANCY: AbilityData = AbilityData {
 /// The values of [`MEEPO_GEOMANCY`], one field a key.
 #[derive(Clone, Copy, Debug)]
 pub struct MeepoGeomancyValues {
+    /// `tree_radius`.
+    pub tree_radius: Lv,
+    /// `tree_regen`.
+    pub tree_regen: Lv,
+    /// `dirt_move_speed`.
+    pub dirt_move_speed: Lv,
     /// `water_move_slow`.
     pub water_move_slow: Lv,
     /// `water_slow_duration`.
@@ -290,6 +296,9 @@ pub struct MeepoGeomancyValues {
 
 /// The values of [`MEEPO_GEOMANCY`].
 pub const MEEPO_GEOMANCY_V: MeepoGeomancyValues = MeepoGeomancyValues {
+    tree_radius: Lv::plain(&MEEPO_GEOMANCY.values[0]),
+    tree_regen: Lv::plain(&MEEPO_GEOMANCY.values[1]),
+    dirt_move_speed: Lv::plain(&MEEPO_GEOMANCY.values[2]),
     water_move_slow: Lv::plain(&MEEPO_GEOMANCY.values[3]),
     water_slow_duration: Lv::plain(&MEEPO_GEOMANCY.values[4]),
 };

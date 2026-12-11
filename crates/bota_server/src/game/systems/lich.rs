@@ -1,7 +1,7 @@
 //! Lich's abilities: Frost Blast, Frost Shield, Sinister Gaze, Ice Spire (Shard),
 //! Chain Frost, and Death Charge innate.
 
-use bota_core::{ModFlags, ModifierKind, StatDelta, facing_towards, isqrt64, move_towards, rules};
+use bota_core::{ModFlags, ModifierKind, facing_towards, isqrt64, move_towards, rules};
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind, Vec2};
 
 use crate::engine::Entity;
@@ -280,16 +280,18 @@ impl World {
             let dist = self
                 .pos(v)
                 .map_or(0, |p| (isqrt64(cpos.distance_squared(p)) >> 16) as i32);
-            let total_pull = (dist * dest_pct / 100).clamp(0, i32::from(i16::MAX)) as i16;
-            let kind = ModifierKind::stat_mod(
-                EffectId::LICH_SINISTER_GAZE,
-                StatDelta {
-                    move_speed: total_pull,
-                    ..StatDelta::ZERO
-                },
-                ModFlags::STUNNED,
+            let total_pull = (dist * dest_pct / 100).clamp(0, i32::from(i16::MAX));
+            // The whole pull rides beside the modifier: it is no stat of its wearer.
+            self.put_modifier(
+                v,
+                Modifier::new(
+                    ModifierKind::state(EffectId::LICH_SINISTER_GAZE, ModFlags::STUNNED),
+                    Some(caster),
+                    Some(Inflictor::Ability(AbilityId::SINISTER_GAZE)),
+                    Some(dur),
+                )
+                .with_cached_radius(Some(total_pull)),
             );
-            self.apply_ability_mod(v, kind, Some(caster), AbilityId::SINISTER_GAZE, Some(dur));
             if !self.blocks_instant_effect(v, false) {
                 self.cancel_action(v);
                 self.forget_walk(v);
@@ -309,15 +311,16 @@ impl World {
         let entities: Vec<Entity> = self.entities.iter().collect();
         for v in entities {
             let Some((total_pull, left, total)) = self.modifiers.get(v).and_then(|m| {
-                m.active().find_map(|h| match h.kind {
-                    ModifierKind::StatMod {
-                        effect: EffectId::LICH_SINISTER_GAZE,
-                        delta,
-                        ..
-                    } if h.source == Some(caster) => {
-                        Some((i32::from(delta.move_speed), h.ticks_left?, h.ticks_total?))
-                    }
-                    _ => None,
+                m.active().find_map(|h| {
+                    (h.kind.effect_id() == EffectId::LICH_SINISTER_GAZE && h.source == Some(caster))
+                        .then(|| {
+                            Some((
+                                self.modifiers.cached_radius(h)?,
+                                h.ticks_left?,
+                                h.ticks_total?,
+                            ))
+                        })
+                        .flatten()
                 })
             }) else {
                 continue;
