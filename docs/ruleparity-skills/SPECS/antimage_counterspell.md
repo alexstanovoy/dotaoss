@@ -2,7 +2,7 @@
 
 Ability key: `antimage_counterspell`. Source READ: `scripts/npc/heroes/npc_dota_hero_antimage.txt` in the installed build’s `pak01_dir.vpk`.
 
-Status: READ data; runtime rules and interaction matrix await scenario verification. Unverified statements below are explicitly labelled.
+Status: data values are READ. Behavior is RAN only where a named executed scenario is cited; other runtime clauses and edge cases are UNVERIFIED.
 
 ## Cast and data values (READ)
 
@@ -33,7 +33,7 @@ Status: READ data; runtime rules and interaction matrix await scenario verificat
 
 ## Related definitions and linked values (READ)
 
-Presence in the data file does not establish membership in the active kit; the slot list below is authoritative for the kit. Runtime effects remain UNVERIFIED.
+Presence in the data file does not establish membership in the active kit; the declared slot list below does not prove every live swap or upgrade gate. Runtime effects remain UNVERIFIED.
 
 | ability | values |
 |---|---|
@@ -46,9 +46,20 @@ Presence in the data file does not establish membership in the active kit; the s
 | `antimage_mana_overload` | `duration=7`; `outgoing_damage=-25`; `incoming_damage=100` |
 | `antimage_mana_thirst` | `thirst_range.value=2000`; `thirst_range.affected_by_aoe_increase=1`; `threshold_pct.value=15`; `min_bonus_pct.value=60`; `max_bonus_pct.value=15`; `bonus_attack_damage.hero_levelup=+3`; `bonus_attack_damage.CalculateSpellDamageTooltip=0`; `bonus_attack_damage.DamageTypeTooltip=DAMAGE_TYPE_PHYSICAL`; `linger_duration.value=4.0` |
 
-Active kit slots (READ): `Ability1: antimage_mana_break`, `Ability2: antimage_blink`, `Ability3: antimage_counterspell`, `Ability4: generic_hidden`, `Ability5: antimage_persectur`, `Ability6: antimage_mana_void`.
+Declared hero slots (READ): `Ability1: antimage_mana_break`, `Ability2: antimage_blink`, `Ability3: antimage_counterspell`, `Ability4: generic_hidden`, `Ability5: antimage_persectur`, `Ability6: antimage_mana_void`.
 
 Facets (READ): `antimage_magebanes_mirror` (deprecated), `antimage_mana_thirst` (deprecated).
+
+## Linked action cast declarations (READ)
+
+Only keys present in the installed hero definitions are listed. Missing declarations and live swap/upgrade gates remain UNVERIFIED; these rows do not supply engine defaults.
+
+| action | declarations |
+|---|---|
+| `antimage_mana_break` | `AbilityBehavior=DOTA_ABILITY_BEHAVIOR_PASSIVE; SpellImmunityType=SPELL_IMMUNITY_ENEMIES_NO; AbilityUnitDamageType=DAMAGE_TYPE_PHYSICAL; HasScepterUpgrade=1` |
+| `antimage_blink` | `AbilityBehavior=DOTA_ABILITY_BEHAVIOR_POINT \| DOTA_ABILITY_BEHAVIOR_ROOT_DISABLES \| DOTA_ABILITY_BEHAVIOR_OVERSHOOT; AbilityCastPoint=0.4 0.4 0.4 0.4; AbilityManaCost=60 55 50 45; HasScepterUpgrade=1` |
+| `antimage_persectur` | `AbilityBehavior=DOTA_ABILITY_BEHAVIOR_PASSIVE \| DOTA_ABILITY_BEHAVIOR_INNATE_UI \| DOTA_ABILITY_BEHAVIOR_NOT_LEARNABLE; SpellImmunityType=SPELL_IMMUNITY_ENEMIES_NO; MaxLevel=1; Innate=1` |
+| `antimage_mana_void` | `AbilityBehavior=DOTA_ABILITY_BEHAVIOR_UNIT_TARGET \| DOTA_ABILITY_BEHAVIOR_AOE; AbilityUnitTargetTeam=DOTA_UNIT_TARGET_TEAM_ENEMY; AbilityUnitTargetType=DOTA_UNIT_TARGET_HERO \| DOTA_UNIT_TARGET_BASIC; AbilityType=ABILITY_TYPE_ULTIMATE; SpellImmunityType=SPELL_IMMUNITY_ENEMIES_NO; AbilityUnitDamageType=DAMAGE_TYPE_MAGICAL; AbilityCastPoint=0.3 0.3 0.3 0.3; AbilityCastRange=600; AbilityManaCost=100 150 200` |
 
 ## Runtime contract and evidence
 
@@ -62,3 +73,31 @@ Facets (READ): `antimage_magebanes_mirror` (deprecated), `antimage_mana_thirst` 
 | damage/healing pipeline, vision, movement, economy/objectives when affected | UNVERIFIED |
 
 No runtime claim is established merely by a raw snapshot. Scenario assertions must be recorded and executed in both engines.
+
+## Executed baseline contract
+
+RAN `skills_counterspell_reflects_fireblast_without_stunning_antimage`: Counterspell reflects Fireblast: Anti-Mage is unstunned and the original caster is stunned after impact.
+
+Native: passing (`scratch/basics-2-bota.log`). Live Dota: 2/2 recorded assertions pass (`scratch/basics-2-dota.json`). This verifies only the listed contract; the remaining interaction matrix stays UNVERIFIED.
+
+## State machine and interaction contract
+
+The following clauses paraphrase the installed descriptions/notes and the candidate implementation contract. They are **UNVERIFIED except for the specific behaviors linked to RAN scenarios elsewhere in this file**; a data declaration alone is not an oracle result.
+
+| stage / decision | rule |
+|---|---|
+| Commit | No target and no cast point. Spend AbilityManaCost, start the rank cooldown, and attach the active reflection shell for duration. The passive magic-resistance component remains distinct from this timed shell. |
+| During | For each eligible hostile unit-targeted spell, block its original effect and resolve an eligible reflection against its caster. Reflection eligibility and spell-block eligibility are separate decisions; an unreflectable spell can still be blocked. |
+| End | Expiry or a permitted buff dispel removes the shell. Break disables the passive resistance, rather than cancelling an already active spell merely because the passive broke. |
+| Shard | Each eligible reflected targeted spell creates an Anti-Mage fragment beside that spell’s caster. The fragment attacks that caster; lifetime is duration_illusion, outgoing multiplier is 100 + outgoing_damage percent, and incoming multiplier is 100 + incoming_damage percent. |
+| Interactions | Reflection ownership must be tracked separately from original-cast side effects. In particular, the pre-existing Finger of Death / Finger Punch ownership discrepancy is outside this hunt. Item spells, tracking-projectile impact timing, caster death between cast and impact, multiple simultaneous shells and illusion caps remain individually UNVERIFIED. |
+
+Facet resources may include legacy/deprecated entries. Selection and non-default facet behavior are UNVERIFIED by this scenario setup. Unlisted item/ability pairings remain UNVERIFIED rather than silently inheriting another spell’s exceptions.
+
+## Additional executed interactions
+
+| scenario | behavior and live result |
+|---|---|
+| `skills_extra_counterspell_is_dispellable_as_its_data_defines` | RAN: A strong positive-buff dispel removes the active Counterspell shell; this build’s data marks it dispellable. 2/2 recorded assertions pass; `scratch/extras-2-dota.json`. |
+| `skills_extra_counterspell_shard_illusion_attacks_and_expires` | RAN: The reflected spell produces Shard illusion attacks on its original caster, and those attacks cease after the finite fragment lifetime. 2/2 recorded assertions pass; `scratch/extras-2-dota.json`. |
+| `skills_extra_counterspell_blocks_spell_steal_without_reflecting_it` | RAN: Counterspell blocks Spell Steal without reflecting the previously cast Fade Bolt back onto Rubick’s kit. 3/3 recorded assertions pass; `scratch/extras-2-dota.json`. |

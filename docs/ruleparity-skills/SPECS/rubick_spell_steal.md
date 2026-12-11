@@ -2,7 +2,7 @@
 
 Ability key: `rubick_spell_steal`. Source READ: `scripts/npc/heroes/npc_dota_hero_rubick.txt` in the installed build’s `pak01_dir.vpk`.
 
-Status: READ data; runtime rules and interaction matrix await scenario verification. Unverified statements below are explicitly labelled.
+Status: data values are READ. Behavior is RAN only where a named executed scenario is cited; other runtime clauses and edge cases are UNVERIFIED.
 
 ## Cast and data values (READ)
 
@@ -34,7 +34,7 @@ Status: READ data; runtime rules and interaction matrix await scenario verificat
 
 ## Related definitions and linked values (READ)
 
-Presence in the data file does not establish membership in the active kit; the slot list below is authoritative for the kit. Runtime effects remain UNVERIFIED.
+Presence in the data file does not establish membership in the active kit; the declared slot list below does not prove every live swap or upgrade gate. Runtime effects remain UNVERIFIED.
 
 | ability | values |
 |---|---|
@@ -47,9 +47,29 @@ Presence in the data file does not establish membership in the active kit; the s
 | `rubick_might_and_magus` | `aoe_bonus=15`; `magic_resist_bonus=0`; `aoe_bonus_duration=20` |
 | `rubick_curiosity` | `curiosity_per_spell_cast=2`; `curiosity_duration=20`; `curiosity_per_level=1`; `curiosity_attack_damage=1`; `curiosity_modifier_amp=0.3`; `curiosity_aoe_bonus=2`; `curiosity_per_kill=1`; `grace_period=3`; `curiosity_factor.value=0`; `curiosity_factor.special_bonus_unique_rubick_curiosity_factor=+1.5`; `charge_radius.value=1200`; `charge_radius.affected_by_aoe_increase=1`; `curiosity_permanent_gain.dynamic_value=true`; `current_debuff_amp.dynamic_value=true`; `current_aoe_bonus.dynamic_value=true` |
 
-Active kit slots (READ): `Ability1: rubick_telekinesis`, `Ability2: rubick_fade_bolt`, `Ability3: rubick_arcane_supremacy`, `Ability4: rubick_empty1`, `Ability5: rubick_empty2`, `Ability6: rubick_spell_steal`, `Ability7: rubick_telekinesis_land`, `Ability8: rubick_hidden1`, `Ability9: rubick_hidden2`.
+Declared hero slots (READ): `Ability1: rubick_telekinesis`, `Ability2: rubick_fade_bolt`, `Ability3: rubick_arcane_supremacy`, `Ability4: rubick_empty1`, `Ability5: rubick_empty2`, `Ability6: rubick_spell_steal`, `Ability7: rubick_telekinesis_land`, `Ability8: rubick_hidden1`, `Ability9: rubick_hidden2`.
 
 Facets (READ): `rubick_frugal_filch` (deprecated), `rubick_arcane_accumulation` (deprecated).
+
+## Linked action cast declarations (READ)
+
+Only keys present in the installed hero definitions are listed. Missing declarations and live swap/upgrade gates remain UNVERIFIED; these rows do not supply engine defaults.
+
+| action | declarations |
+|---|---|
+| `rubick_telekinesis` | `AbilityBehavior=DOTA_ABILITY_BEHAVIOR_IGNORE_BACKSWING \| DOTA_ABILITY_BEHAVIOR_UNIT_TARGET; AbilityUnitTargetTeam=DOTA_UNIT_TARGET_TEAM_ENEMY; AbilityUnitTargetType=DOTA_UNIT_TARGET_HERO \| DOTA_UNIT_TARGET_BASIC; SpellImmunityType=SPELL_IMMUNITY_ENEMIES_NO; SpellDispellableType=SPELL_DISPELLABLE_YES_STRONG; AbilityCastPoint=0.1 0.1 0.1 0.1; AbilityCastRange=550 575 600 625; AbilityManaCost=110; HasShardUpgrade=1` |
+| `rubick_fade_bolt` | `AbilityBehavior=DOTA_ABILITY_BEHAVIOR_UNIT_TARGET; AbilityUnitTargetTeam=DOTA_UNIT_TARGET_TEAM_ENEMY; AbilityUnitTargetType=DOTA_UNIT_TARGET_HERO \| DOTA_UNIT_TARGET_BASIC; SpellImmunityType=SPELL_IMMUNITY_ENEMIES_NO; SpellDispellableType=SPELL_DISPELLABLE_YES; AbilityUnitDamageType=DAMAGE_TYPE_MAGICAL; AbilityCastPoint=0.1 0.1 0.1 0.1; AbilityCastRange=800 800 800 800; AbilityManaCost=110 125 140 155` |
+| `rubick_arcane_supremacy` | `AbilityBehavior=DOTA_ABILITY_BEHAVIOR_PASSIVE` |
+| `rubick_empty1` | `AbilityBehavior=DOTA_ABILITY_BEHAVIOR_PASSIVE \| DOTA_ABILITY_BEHAVIOR_NOT_LEARNABLE; MaxLevel=0` |
+| `rubick_empty2` | `AbilityBehavior=DOTA_ABILITY_BEHAVIOR_PASSIVE \| DOTA_ABILITY_BEHAVIOR_NOT_LEARNABLE; MaxLevel=0` |
+| `rubick_telekinesis_land` | `AbilityBehavior=DOTA_ABILITY_BEHAVIOR_POINT \| DOTA_ABILITY_BEHAVIOR_HIDDEN \| DOTA_ABILITY_BEHAVIOR_IMMEDIATE \| DOTA_ABILITY_BEHAVIOR_AOE \| DOTA_ABILITY_BEHAVIOR_DONT_CANCEL_CHANNEL \| DOTA_ABILITY_BEHAVIOR_DONT_CANCEL_MOVEMENT \| DOTA_ABILITY_BEHAVIOR_IGNORE_CHANNEL; MaxLevel=1` |
+| `rubick_hidden1` | `AbilityBehavior=DOTA_ABILITY_BEHAVIOR_HIDDEN \| DOTA_ABILITY_BEHAVIOR_NOT_LEARNABLE; MaxLevel=0` |
+| `rubick_hidden2` | `AbilityBehavior=DOTA_ABILITY_BEHAVIOR_HIDDEN \| DOTA_ABILITY_BEHAVIOR_NOT_LEARNABLE; MaxLevel=0` |
+| `rubick_curiosity` | `AbilityBehavior=DOTA_ABILITY_BEHAVIOR_PASSIVE \| DOTA_ABILITY_BEHAVIOR_FORCE_NO_INNATE_UI \| DOTA_ABILITY_BEHAVIOR_HIDDEN; MaxLevel=1; Innate=1` |
+| `rubick_telekinesis_land_self` | `AbilityBehavior=DOTA_ABILITY_BEHAVIOR_POINT \| DOTA_ABILITY_BEHAVIOR_HIDDEN \| DOTA_ABILITY_BEHAVIOR_AOE \| DOTA_ABILITY_BEHAVIOR_IMMEDIATE \| DOTA_ABILITY_BEHAVIOR_IGNORE_PSEUDO_QUEUE; MaxLevel=1` |
+| `rubick_hidden3` | `AbilityBehavior=DOTA_ABILITY_BEHAVIOR_HIDDEN \| DOTA_ABILITY_BEHAVIOR_NOT_LEARNABLE; MaxLevel=0` |
+| `rubick_hidden4` | `AbilityBehavior=DOTA_ABILITY_BEHAVIOR_HIDDEN \| DOTA_ABILITY_BEHAVIOR_NOT_LEARNABLE; MaxLevel=0` |
+| `rubick_hidden5` | `AbilityBehavior=DOTA_ABILITY_BEHAVIOR_HIDDEN \| DOTA_ABILITY_BEHAVIOR_NOT_LEARNABLE; MaxLevel=0` |
 
 ## Runtime contract and evidence
 
@@ -63,3 +83,39 @@ Facets (READ): `rubick_frugal_filch` (deprecated), `rubick_arcane_accumulation` 
 | damage/healing pipeline, vision, movement, economy/objectives when affected | UNVERIFIED |
 
 No runtime claim is established merely by a raw snapshot. Scenario assertions must be recorded and executed in both engines.
+
+## Executed baseline contract
+
+RAN `skills_spell_steal_grants_the_last_cast_basic_at_the_donors_rank`: After the return projectile arrives, Spell Steal supplies the donor’s last cast Warcry at rank one.
+
+Native: passing (`scratch/basics-2-bota.log`). Live Dota: 1/1 recorded assertions pass (`scratch/basics-2-dota.json`). This verifies only the listed contract; the remaining interaction matrix stays UNVERIFIED.
+
+## State machine and interaction contract
+
+The following clauses paraphrase the installed descriptions/notes and the candidate implementation contract. They are **UNVERIFIED except for the specific behaviors linked to RAN scenarios elsewhere in this file**; a data declaration alone is not an oracle result.
+
+| stage / decision | rule |
+|---|---|
+| History | Remember each hero’s latest eligible ability cast. Item activations are not eligible spell history. Passive, innate, structural-copy and non-stealable actions need explicit exclusion handling; a companion action must resolve to the spell it belongs to rather than an unrelated kit bundle. |
+| Commit and flight | A successful targeted cast sends the return projectile from the donor toward Rubick at projectile_speed. Store the selected spell and donor rank for that flight; grant it when the projectile arrives. |
+| Grant | Without Scepter, replace the existing stolen spell. With Scepter, preserve up to two stolen spells and their companion controls. Use Rubick’s Shard/Scepter ownership for upgraded versions; the donor’s item inventory is not transferred. |
+| Use | Use the stolen spell as Rubick’s spell, with its specified stolen cast-point policy and stolen-spell cooldown reduction. Preserve charge/cooldown history when a spell is replaced and stolen again, rather than refreshing by changing slots. |
+| End | The stolen grant expires after duration or on Rubick’s death. Clean up companion actions and form-specific state with the grant. A projectile still in flight, donor death, repeated stealing of an already held spell and the exact history-retention count remain UNVERIFIED unless covered below. |
+| Interactions | Spell Steal does not reflect, but ordinary spell block still applies. It can therefore be blocked by Counterspell without granting the reflector a stolen spell. Linken’s no-history ordering is a pre-existing catalogued bug. Item-only abilities, innate exclusions, invoked spells and long-channel exceptions need individual eligibility checks. |
+
+Facet resources may include legacy/deprecated entries. Selection and non-default facet behavior are UNVERIFIED by this scenario setup. Unlisted item/ability pairings remain UNVERIFIED rather than silently inheriting another spell’s exceptions.
+
+## Additional executed interactions
+
+| scenario | behavior and live result |
+|---|---|
+| `skills_extra_counterspell_blocks_spell_steal_without_reflecting_it` | RAN: Reflection immunity does not imply ordinary spell-block immunity. 3/3 recorded assertions pass; `scratch/extras-2-dota.json`. |
+| `skills_extra_spell_steal_keeps_two_spells_only_with_scepter` | RAN: The second steal replaces the old spell without Scepter and preserves both with Scepter. The paired fixture __2 checks the upgraded case. 3/3 recorded assertions pass; `scratch/extras-1-dota.json`. |
+| `skills_extra_spell_steal_keeps_two_spells_only_with_scepter__2` | RAN: paired setup, 3/3 assertions pass; `scratch/extras-1-dota.json`. |
+
+## Additional admission and lifetime checks
+
+| scenario | executed rule |
+|---|---|
+| `skills_edges_stolen_laser_uses_rubicks_scepter` | RAN both engines: Stolen Laser uses Rubick’s own Scepter. Without it Sven retains 680 max HP; with it the 9% reduction gives floor(680 × 0.91) = 618. Both parameter cases pass. Live 4/4 assertions pass; `scratch/edges-final-dota.json`. |
+| `skills_edges_spell_steal_loses_the_stolen_spell_on_death` | RAN both engines: The stolen Warcry is present before Rubick dies and absent afterward. Live 3/3 assertions pass; `scratch/edges-final-dota.json`. |

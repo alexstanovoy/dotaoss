@@ -1260,6 +1260,9 @@ pub struct ObservedActor<'a> {
     pub alive: Observed<bool>,
     pub hp: Observed<i32>,
     pub max_hp: Observed<i32>,
+    /// `hp / max_hp` as the client sees it (zero for a unit without health); the export has no
+    /// Dota form for it yet, so asserting it marks a recorded scenario unsupported.
+    pub health_fraction: Observed<Fixed>,
     pub mana: Observed<i32>,
     pub max_mana: Observed<i32>,
     pub armor: Observed<Fixed>,
@@ -1362,6 +1365,14 @@ impl<'a> ObservedActor<'a> {
                 }),
             ),
             max_hp: Observed::new(max_hp, mk(PropKind::MaxHp)),
+            health_fraction: Observed::new(
+                if max_hp > 0 {
+                    Fixed::from_ratio(hp, max_hp)
+                } else {
+                    Fixed::ZERO
+                },
+                mk(PropKind::Plain("health_fraction")),
+            ),
             mana: Observed::new(mana, mk(PropKind::Mana)),
             max_mana: Observed::new(max_mana, mk(PropKind::MaxMana)),
             armor: Observed::new(armor, mk(PropKind::Armor)),

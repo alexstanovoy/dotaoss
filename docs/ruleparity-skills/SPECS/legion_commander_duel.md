@@ -2,7 +2,7 @@
 
 Ability key: `legion_commander_duel`. Source READ: `scripts/npc/heroes/npc_dota_hero_legion_commander.txt` in the installed build’s `pak01_dir.vpk`.
 
-Status: READ data; runtime rules and interaction matrix await scenario verification. Unverified statements below are explicitly labelled.
+Status: data values are READ. Behavior is RAN only where a named executed scenario is cited; other runtime clauses and edge cases are UNVERIFIED.
 
 ## Cast and data values (READ)
 
@@ -39,7 +39,7 @@ Status: READ data; runtime rules and interaction matrix await scenario verificat
 
 ## Related definitions and linked values (READ)
 
-Presence in the data file does not establish membership in the active kit; the slot list below is authoritative for the kit. Runtime effects remain UNVERIFIED.
+Presence in the data file does not establish membership in the active kit; the declared slot list below does not prove every live swap or upgrade gate. Runtime effects remain UNVERIFIED.
 
 | ability | values |
 |---|---|
@@ -49,9 +49,20 @@ Presence in the data file does not establish membership in the active kit; the s
 | `legion_commander_outfight_them` | `radius=1200`; `duration=6.0`; `armor.value=1`; `armor.hero_levelup=+0.1`; `armor.special_bonus_unique_legion_commander_outfight_them_armor=+1`; `ally_factor=50` |
 | `legion_commander_intimidate` | `hp_cost_perc=0`; `angle=120`; `radius.value=600`; `radius.affected_by_aoe_increase=1`; `slow_duration=1.0`; `damage=0`; `movement_slow=100`; `debuff_duration.value=4`; `debuff_duration.hero_levelup=+0.1`; `reduction.value=20`; `reduction.hero_levelup=+1`; `stuns.value=0`; `stuns.special_bonus_scepter=0`; `grants_restore_amp.value=0`; `grants_restore_amp.special_bonus_scepter=0` |
 
-Active kit slots (READ): `Ability1: legion_commander_overwhelming_odds`, `Ability2: legion_commander_press_the_attack`, `Ability3: legion_commander_moment_of_courage`, `Ability4: legion_commander_outfight_them`, `Ability5: generic_hidden`, `Ability6: legion_commander_duel`.
+Declared hero slots (READ): `Ability1: legion_commander_overwhelming_odds`, `Ability2: legion_commander_press_the_attack`, `Ability3: legion_commander_moment_of_courage`, `Ability4: legion_commander_outfight_them`, `Ability5: generic_hidden`, `Ability6: legion_commander_duel`.
 
 Facets (READ): `legion_commander_stonehall_plate` (deprecated), `legion_commander_spoils_of_war` (deprecated).
+
+## Linked action cast declarations (READ)
+
+Only keys present in the installed hero definitions are listed. Missing declarations and live swap/upgrade gates remain UNVERIFIED; these rows do not supply engine defaults.
+
+| action | declarations |
+|---|---|
+| `legion_commander_overwhelming_odds` | `AbilityBehavior=DOTA_ABILITY_BEHAVIOR_AOE \| DOTA_ABILITY_BEHAVIOR_NO_TARGET \| DOTA_ABILITY_BEHAVIOR_IGNORE_BACKSWING; SpellImmunityType=SPELL_IMMUNITY_ENEMIES_NO; SpellDispellableType=SPELL_DISPELLABLE_YES; AbilityUnitDamageType=DAMAGE_TYPE_MAGICAL; AbilityCastPoint=0.3 0.3 0.3 0.3; AbilityCastRange=0; AbilityManaCost=90 105 120 135; HasShardUpgrade=1` |
+| `legion_commander_press_the_attack` | `AbilityBehavior=DOTA_ABILITY_BEHAVIOR_UNIT_TARGET; AbilityUnitTargetTeam=DOTA_UNIT_TARGET_TEAM_FRIENDLY; AbilityUnitTargetType=DOTA_UNIT_TARGET_HERO \| DOTA_UNIT_TARGET_BASIC; AbilityUnitTargetFlags=DOTA_UNIT_TARGET_FLAG_NOT_MAGIC_IMMUNE_ALLIES; SpellImmunityType=SPELL_IMMUNITY_ALLIES_NO; SpellDispellableType=SPELL_DISPELLABLE_YES; AbilityCastPoint=0.2; AbilityCastRange=700; AbilityCooldown=16.0 15.0 14.0 13.0; AbilityManaCost=90; HasScepterUpgrade=1` |
+| `legion_commander_moment_of_courage` | `AbilityBehavior=DOTA_ABILITY_BEHAVIOR_PASSIVE; AbilityCooldown=0.3` |
+| `legion_commander_outfight_them` | `AbilityBehavior=DOTA_ABILITY_BEHAVIOR_PASSIVE \| DOTA_ABILITY_BEHAVIOR_NOT_LEARNABLE \| DOTA_ABILITY_BEHAVIOR_FORCE_NO_INNATE_UI \| DOTA_ABILITY_BEHAVIOR_HIDDEN; MaxLevel=1; Innate=1` |
 
 ## Runtime contract and evidence
 
@@ -65,3 +76,23 @@ Facets (READ): `legion_commander_stonehall_plate` (deprecated), `legion_commande
 | damage/healing pipeline, vision, movement, economy/objectives when affected | UNVERIFIED |
 
 No runtime claim is established merely by a raw snapshot. Scenario assertions must be recorded and executed in both engines.
+
+## Executed baseline contract
+
+RAN `skills_duel_mutes_both_and_taunts_only_the_challenged_target`: Duel mutes both participants. Its challenged target is silenced and taunted; Legion Commander is neither silenced nor taunted.
+
+Native: passing (`scratch/basics-2-bota.log`). Live Dota: 6/6 recorded assertions pass (`scratch/basics-2-dota.json`). This verifies only the listed contract; the remaining interaction matrix stays UNVERIFIED.
+
+## State machine and interaction contract
+
+The following clauses paraphrase the installed descriptions/notes and the candidate implementation contract. They are **UNVERIFIED except for the specific behaviors linked to RAN scenarios elsewhere in this file**; a data declaration alone is not an oracle result.
+
+| stage / decision | rule |
+|---|---|
+| Admission | Target a legal enemy hero. The Duel effect pierces debuff immunity, subject to ordinary targeting and spell-block rules. |
+| Start | Cancel prior actions and force both participants to attack each other for duration. Mute both participants. Silence and taunt the challenged target; the initiating Legion Commander is not generally silenced or taunted. |
+| During | Reject ordinary movement/retarget commands that would replace the forced duel. Keep legal initiating-caster abilities available; item use remains muted. Follow the challenged target’s status-resistance rule for the shared deadline, not two independently drifting duels. |
+| End/reward | End on timeout, qualifying participant death or separation of 2000 units. A surviving winner of a qualifying hero Duel receives permanent reward_damage; do not grant rewards for every illusion/copy or secondary linked death. |
+| Scepter/talents | A victorious Scepter Legion Commander triggers Press the Attack around herself. Apply the explicit cooldown/reward talents from the data table. Exact Duel/Overwhelming Odds permission, reflected-duel participant roles, simultaneous death, linked clones, banish and Aegis remain UNVERIFIED. |
+
+Facet resources may include legacy/deprecated entries. Selection and non-default facet behavior are UNVERIFIED by this scenario setup. Unlisted item/ability pairings remain UNVERIFIED rather than silently inheriting another spell’s exceptions.

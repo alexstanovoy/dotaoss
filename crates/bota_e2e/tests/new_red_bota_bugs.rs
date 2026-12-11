@@ -1,7 +1,7 @@
 //! Gameplay divergences verified against live Dota 7.42a
 //! (build 6997) through the VScript oracle. Expected values come from Dota's data.
 
-use bota_proto::{AbilityId as Ab, EffectId, EventKind, HeroId, Vec2, fixed};
+use bota_proto::{AbilityId as Ab, EffectId, EffectId as Ef, EventKind, HeroId, Vec2, fixed};
 use bota_testkit::{DurationExt, Seat, TestServer, arena_east, arena_offset};
 
 /// Drow Ranger's Glacier has a 0.1 s cast point (`AbilityCastPoint 0.1`). Dota starts the
@@ -326,4 +326,240 @@ fn bota_bug_rolling_thunder_phases_the_knocked_back_enemy() {
     s.advance(100.ms());
     s.observe(sven).stunned.assert_true();
     s.observe(sven).phased.assert_true();
+}
+
+/// Morph copies the donor's base movement speed. Sven's 325 exceeds Morphling's 285 by 40;
+/// At level 6, 33 + 5 * 4.2 = 54 agility adds 54 * 0.15 = 8.1 movement speed.
+#[test]
+fn skills_bota_bug_morph_copies_the_donors_base_movement_speed() {
+    let (mut s, [morph, sven]) = TestServer::arena([
+        Seat::rad(HeroId::MORPHLING)
+            .level(6)
+            .learn(Ab::MORPH, 1)
+            .passive(),
+        Seat::dire(HeroId::SVEN).east(300).passive(),
+    ])
+    .build();
+    s.observe(morph)
+        .move_speed
+        .assert_near(fixed!(293.1), fixed!(0.001));
+    s.hero(morph).cast_on(Ab::MORPH, sven).until_cast();
+    s.advance(166.ms());
+    s.observe(morph)
+        .move_speed
+        .assert_near(fixed!(333.1), fixed!(0.001));
+}
+
+/// Geomancy's bonuses stack: each Meepo grants its terrain bonus to the other Meepos.
+/// Two bodies on dirt give 2 * 2% movement speed: 305 * 1.04 = 317.2.
+#[test]
+fn skills_bota_bug_geomancy_shares_each_clones_dirt_bonus() {
+    let (mut s, [meepo, _]) = TestServer::arena([
+        Seat::rad(HeroId::MEEPO)
+            .level(4)
+            .learn(Ab::DIVIDED_WE_STAND, 1)
+            .at(bota_proto::Vec2::from_ints(11248, 14948))
+            .passive(),
+        Seat::dire(HeroId::SVEN)
+            .at(bota_proto::Vec2::from_ints(12748, 14948))
+            .passive(),
+    ])
+    .build();
+    let _clone = s.summoned(meepo, Ab::DIVIDED_WE_STAND, "npc_dota_hero_meepo", 0);
+    s.advance(2.s());
+    s.observe(meepo)
+        .move_speed
+        .assert_near(fixed!(317.2), fixed!(0.001));
+}
+
+/// Scepter Laser's Shrink Ray is suppressed by debuff immunity. Black King Bar adds
+/// 10 Strength (200 HP) to level-one Sven's 680 HP. It must keep 880 maximum HP
+/// after immunity ends too: Laser must not bank a reduction that activates later.
+#[test]
+fn skills_bota_bug_shrink_ray_respects_debuff_immunity() {
+    let (mut s, [tinker, sven]) = TestServer::arena([
+        Seat::rad(HeroId::TINKER)
+            .level(6)
+            .learn(Ab::LASER, 1)
+            .scepter()
+            .passive(),
+        Seat::dire(HeroId::SVEN)
+            .item("item_black_king_bar")
+            .east(300)
+            .passive(),
+    ])
+    .build();
+    s.hero(sven).use_item("item_black_king_bar").until_cast();
+    s.observe(sven).debuff_immune.assert_true();
+    s.observe(sven).max_hp.assert_eq(880);
+    s.hero(tinker).cast_on(Ab::LASER, sven).until_cast();
+    s.hero(tinker).stop();
+    s.advance(166.ms());
+    s.observe(sven).max_hp.assert_eq(880);
+    s.wait_status_end(sven, bota_proto::StatusFlags::DEBUFF_IMMUNE);
+    s.observe(sven).debuff_immune.assert_false();
+    s.observe(sven).max_hp.assert_eq(880);
+}
+
+/// When the bear's Scepter saves Lone Druid, the stored spirit is out of the game without
+/// the stunned flag. The stored-body modifier must not project a conventional stun.
+#[test]
+fn skills_bota_bug_spirit_bear_does_not_stun_the_stored_druid() {
+    let (mut s, [druid, bane]) = TestServer::arena([
+        Seat::rad(HeroId::LONE_DRUID).passive(),
+        Seat::dire(HeroId::BANE)
+            .level(7)
+            .learn(Ab::BRAIN_SAP, 4)
+            .east(300)
+            .passive(),
+    ])
+    .build();
+    s.hero(druid).cast(Ab::SPIRIT_BEAR).until_cast();
+    let bear = s.summoned(druid, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
+    s.unit(bear).at(arena_east(80)).hold();
+    s.hero(druid)
+        .item("item_ultimate_scepter")
+        .put_item("item_ultimate_scepter", bear);
+    s.advance(7.s());
+    s.set_hp(druid, 100);
+    s.hero(bane).cast_on(Ab::BRAIN_SAP, druid).until_cast();
+    s.advance(166.ms());
+    s.observe(druid).alive.assert_true();
+    s.observe(druid).stunned.assert_false();
+}
+
+/// A hero's hull intersects the data-defined 500-unit Chronosphere at 510 units.
+#[test]
+fn skills_bota_bug_chronosphere_includes_the_targets_hull() {
+    let (mut s, [void, sven, outside]) = TestServer::arena([
+        Seat::rad(HeroId::FACELESS_VOID)
+            .level(6)
+            .learn(Ab::CHRONOSPHERE, 1)
+            .at(bota_proto::Vec2::from_ints(11248, 14948))
+            .passive(),
+        Seat::dire(HeroId::SVEN)
+            .at(bota_proto::Vec2::from_ints(11758, 14948))
+            .passive(),
+        Seat::dire(HeroId::SVEN)
+            .at(bota_proto::Vec2::from_ints(10648, 14948))
+            .passive(),
+    ])
+    .build();
+    s.hero(void)
+        .cast_on(Ab::CHRONOSPHERE, bota_proto::Vec2::from_ints(11248, 14948))
+        .until_cast();
+    s.advance(166.ms());
+    s.observe(outside).stunned.assert_false();
+    s.observe(sven).stunned.assert_true();
+}
+
+/// Rank-one burst is 150; blood adds 30% of the consumed creep's 400 HP in total.
+/// Sven has 27% magic resistance. Reported damage is ceil(150*0.73) +
+/// 3*ceil(40*0.73) = 200. Capture host health before removing its Infest bonus.
+#[test]
+fn skills_bota_bug_shard_infest_uses_the_hosts_health_before_exiting() {
+    let (mut s, [naix, sven]) = TestServer::arena([
+        Seat::rad(HeroId::LIFE_STEALER)
+            .level(6)
+            .learn(Ab::INFEST, 1)
+            .shard()
+            .passive(),
+        Seat::dire(HeroId::SVEN).east(300).passive(),
+    ])
+    .build();
+    let host = s.spawn_demo_neutral_at(naix, bota_core::NeutralKind::Kobold, arena_east(100));
+    s.hero(naix).cast_on(Ab::INFEST, host).until_cast();
+    s.unit(host).hold();
+    s.set_hp(host, 400);
+    s.observe(host).hp.assert_near(400, 0);
+    let before = s.checkpoint();
+    s.hero(naix).try_cast(Ab::CONSUME).expect_accepted();
+    s.wait_status_end(naix, bota_proto::StatusFlags::INVULNERABLE);
+    s.hero(naix).stop();
+    s.observe(sven).has_effect(Ef::INFEST_DOT).assert_true();
+    s.wait_effect_end(sven, Ef::INFEST_DOT);
+    s.observe_damage_since(before, sven)
+        .by_ability(Ab::INFEST)
+        .assert_near(200, 0);
+}
+
+/// False Promise's ordinary allied-hero filter excludes invulnerable targets.
+#[test]
+fn skills_bota_bug_false_promise_refuses_an_invulnerable_ally() {
+    let (mut s, [oracle, ally]) = TestServer::arena([
+        Seat::rad(HeroId::ORACLE)
+            .level(6)
+            .learn(Ab::FALSE_PROMISE, 1)
+            .passive(),
+        Seat::rad(HeroId::SVEN).east(100).passive(),
+    ])
+    .build();
+    s.hero(ally).invulnerable(true);
+    s.observe(ally).invulnerable.assert_true();
+    let _ = s.hero(oracle).try_cast_on(Ab::FALSE_PROMISE, ally);
+    s.advance(1.s());
+    s.observe(oracle)
+        .ability(Ab::FALSE_PROMISE)
+        .cooldown
+        .assert_near(0.ms(), 0.ms());
+}
+
+/// Scepter changes Supernova to a unit-target ability, including an explicit self target.
+/// A no-target order must leave the spell ready rather than creating an egg.
+#[test]
+fn skills_bota_bug_scepter_supernova_requires_a_unit_target() {
+    let (mut s, [phoenix, _]) = TestServer::arena([
+        Seat::rad(HeroId::PHOENIX)
+            .level(6)
+            .learn(Ab::SUPERNOVA, 1)
+            .scepter()
+            .passive(),
+        Seat::dire(HeroId::SVEN).east(1500).passive(),
+    ])
+    .build();
+    let _ = s.hero(phoenix).try_cast(Ab::SUPERNOVA);
+    s.advance(1.s());
+    s.observe(phoenix)
+        .ability(Ab::SUPERNOVA)
+        .cooldown
+        .assert_near(0.ms(), 0.ms());
+}
+
+/// Infest cannot select an invulnerable host, including an allied hero.
+#[test]
+fn skills_bota_bug_infest_refuses_an_invulnerable_allied_host() {
+    let (mut s, [naix, ally]) = TestServer::arena([
+        Seat::rad(HeroId::LIFE_STEALER)
+            .level(6)
+            .learn(Ab::INFEST, 1)
+            .passive(),
+        Seat::rad(HeroId::SVEN).east(100).passive(),
+    ])
+    .build();
+    s.hero(ally).invulnerable(true);
+    s.observe(ally).invulnerable.assert_true();
+    let _ = s.hero(naix).try_cast_on(Ab::INFEST, ally);
+    s.advance(1.s());
+    s.observe(naix)
+        .ability(Ab::INFEST)
+        .cooldown
+        .assert_near(0.ms(), 0.ms());
+}
+
+/// Trance phases Troll only while it controls an eligible attack target.
+#[test]
+fn skills_bota_bug_battle_trance_does_not_phase_without_an_eligible_target() {
+    let (mut s, [troll, enemy]) = TestServer::arena([
+        Seat::rad(HeroId::TROLL_WARLORD)
+            .level(6)
+            .learn(Ab::BATTLE_TRANCE, 1)
+            .passive(),
+        Seat::dire(HeroId::SVEN).east(300).passive(),
+    ])
+    .build();
+    s.hero(enemy).invulnerable(true);
+    s.hero(troll).cast(Ab::BATTLE_TRANCE).until_cast();
+    s.advance(166.ms());
+    s.observe(troll).has_effect(Ef::BATTLE_TRANCE).assert_true();
+    s.observe(troll).phased.assert_false();
 }

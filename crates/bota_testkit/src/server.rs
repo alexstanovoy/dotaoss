@@ -18,7 +18,7 @@ use bota_server::local::LocalMatch;
 
 use crate::actor::{ActorCmd, SeatHandle, UnitHandle};
 use crate::diag::{format_duration, format_unit_summary, status_names};
-use crate::observe::{ObservedActor, ObservedDamage};
+use crate::observe::{Observed, ObservedActor, ObservedDamage};
 use crate::view::{DeliveredEvent, EventLog, HeroSnap, PlayerSnap, TeamView, UnitRecCtx, UnitSnap};
 use crate::vscript::catalog::status_flag_from_bit;
 use crate::vscript::ir::{DotaBugRef, UnsupportedReason, WaitEventIr};
@@ -804,6 +804,48 @@ impl TestServer {
     ) -> Vec<UnitHandle> {
         self.wait_summons_within(owner, inflictor, min_count, DEFAULT_WAIT)
     }
+    /// Waits for `owner`'s `ordinal`-th live summon from `ability`; `unit_key` is the summon's
+    /// Dota unit name. The export cannot bind a summon yet, so a recorded scenario is marked
+    /// unsupported rather than run against Dota without it.
+    #[track_caller]
+    pub fn summoned(
+        &mut self,
+        owner: SeatHandle,
+        ability: AbilityId,
+        unit_key: &str,
+        ordinal: u8,
+    ) -> UnitHandle {
+        let index = usize::from(ordinal);
+        let unit = self.wait_summons(owner, ability, index + 1)[index];
+        self.mark_export_unsupported(format!(
+            "binds summon `{unit_key}` #{ordinal} of {ability:?}, which the export cannot bind"
+        ));
+        unit
+    }
+
+    /// Waits until `actor`'s health drops below the `baseline` observation.
+    #[track_caller]
+    pub fn wait_health_decrease(&mut self, actor: impl IntoActor, baseline: Observed<i32>) {
+        let actor = actor.into_actor();
+        let bound = baseline.value();
+        self.wait_until(
+            DEFAULT_WAIT,
+            &format!("{actor:?} health below {bound}"),
+            |s| s.try_actor_view(actor).map_or(0, |u| u.hp) < bound,
+        );
+        self.mark_export_unsupported(format!(
+            "waits for {actor:?} health to drop, which the export has no wait for"
+        ));
+    }
+
+    fn mark_export_unsupported(&self, what: String) {
+        if let Some(rec) = &self.recorder
+            && let Ok(mut r) = rec.try_borrow_mut()
+        {
+            r.mark_unsupported(UnsupportedReason::Other(what));
+        }
+    }
+
     #[track_caller]
     pub fn wait_summons_within(
         &mut self,

@@ -2,7 +2,7 @@
 
 Ability key: `life_stealer_infest`. Source READ: `scripts/npc/heroes/npc_dota_hero_life_stealer.txt` in the installed build’s `pak01_dir.vpk`.
 
-Status: READ data; runtime rules and interaction matrix await scenario verification. Unverified statements below are explicitly labelled.
+Status: data values are READ. Behavior is RAN only where a named executed scenario is cited; other runtime clauses and edge cases are UNVERIFIED.
 
 ## Cast and data values (READ)
 
@@ -53,7 +53,7 @@ Status: READ data; runtime rules and interaction matrix await scenario verificat
 
 ## Related definitions and linked values (READ)
 
-Presence in the data file does not establish membership in the active kit; the slot list below is authoritative for the kit. Runtime effects remain UNVERIFIED.
+Presence in the data file does not establish membership in the active kit; the declared slot list below does not prove every live swap or upgrade gate. Runtime effects remain UNVERIFIED.
 
 | ability | values |
 |---|---|
@@ -66,9 +66,21 @@ Presence in the data file does not establish membership in the active kit; the s
 | `life_stealer_assimilate_eject` | `damage_tooltip.value=300`; `radius_tooltip.value=700 700 700` |
 | `life_stealer_corpse_eater` | `bonus_hp_per_hero=15`; `bonus_hp_per_creep=1` |
 
-Active kit slots (READ): `Ability1: life_stealer_rage`, `Ability2: life_stealer_open_wounds`, `Ability3: life_stealer_feast`, `Ability4: life_stealer_ghoul_frenzy`, `Ability5: generic_hidden`, `Ability6: life_stealer_infest`, `Ability7: life_stealer_consume`.
+Declared hero slots (READ): `Ability1: life_stealer_rage`, `Ability2: life_stealer_open_wounds`, `Ability3: life_stealer_feast`, `Ability4: life_stealer_ghoul_frenzy`, `Ability5: generic_hidden`, `Ability6: life_stealer_infest`, `Ability7: life_stealer_consume`.
 
 Facets (READ): `life_stealer_maxhp_gain` (deprecated), `life_stealer_rage` (deprecated), `life_stealer_rage_dispell` (deprecated), `life_stealer_fleshfeast` (deprecated), `life_stealer_gorestorm` (deprecated).
+
+## Linked action cast declarations (READ)
+
+Only keys present in the installed hero definitions are listed. Missing declarations and live swap/upgrade gates remain UNVERIFIED; these rows do not supply engine defaults.
+
+| action | declarations |
+|---|---|
+| `life_stealer_rage` | `AbilityBehavior=DOTA_ABILITY_BEHAVIOR_NO_TARGET \| DOTA_ABILITY_BEHAVIOR_IMMEDIATE; SpellDispellableType=SPELL_DISPELLABLE_NO; AbilityCastPoint=0; AbilityCastRange=0; AbilityCooldown=21 20 19 18; AbilityManaCost=80 100 120 140` |
+| `life_stealer_open_wounds` | `AbilityBehavior=DOTA_ABILITY_BEHAVIOR_UNIT_TARGET; AbilityUnitTargetTeam=DOTA_UNIT_TARGET_TEAM_ENEMY; AbilityUnitTargetType=DOTA_UNIT_TARGET_HERO \| DOTA_UNIT_TARGET_BASIC; SpellImmunityType=SPELL_IMMUNITY_ENEMIES_NO; SpellDispellableType=SPELL_DISPELLABLE_YES; AbilityCastPoint=0.2; AbilityCastRange=300 400 500 600; AbilityCooldown=30 25 20 15; AbilityManaCost=90; MaxLevel=4` |
+| `life_stealer_feast` | `AbilityBehavior=DOTA_ABILITY_BEHAVIOR_PASSIVE; SpellImmunityType=SPELL_IMMUNITY_ENEMIES_YES; SpellDispellableType=SPELL_DISPELLABLE_NO; AbilityUnitDamageType=DAMAGE_TYPE_PHYSICAL` |
+| `life_stealer_ghoul_frenzy` | `AbilityBehavior=DOTA_ABILITY_BEHAVIOR_PASSIVE \| DOTA_ABILITY_BEHAVIOR_NOT_LEARNABLE \| DOTA_ABILITY_BEHAVIOR_FORCE_NO_INNATE_UI \| DOTA_ABILITY_BEHAVIOR_HIDDEN; AbilityUnitTargetTeam=DOTA_UNIT_TARGET_TEAM_ENEMY; AbilityUnitTargetType=DOTA_UNIT_TARGET_HERO \| DOTA_UNIT_TARGET_BASIC; SpellImmunityType=SPELL_IMMUNITY_ENEMIES_NO; SpellDispellableType=SPELL_DISPELLABLE_YES; MaxLevel=1; Innate=1` |
+| `life_stealer_consume` | `AbilityBehavior=DOTA_ABILITY_BEHAVIOR_HIDDEN \| DOTA_ABILITY_BEHAVIOR_NO_TARGET \| DOTA_ABILITY_BEHAVIOR_UNRESTRICTED \| DOTA_ABILITY_BEHAVIOR_IMMEDIATE; AbilityType=ABILITY_TYPE_ULTIMATE; AbilityCastPoint=0.0` |
 
 ## Runtime contract and evidence
 
@@ -82,3 +94,48 @@ Facets (READ): `life_stealer_maxhp_gain` (deprecated), `life_stealer_rage` (depr
 | damage/healing pipeline, vision, movement, economy/objectives when affected | UNVERIFIED |
 
 No runtime claim is established merely by a raw snapshot. Scenario assertions must be recorded and executed in both engines.
+
+## Executed baseline contract
+
+RAN `skills_infest_boosts_allied_movement_until_consume`: Rank-one Infest makes Lifestealer invulnerable and gives allied Sven 15% movement speed (325 × 1.15 = 373.75). Consume removes both the protection and the host’s movement bonus.
+
+Native: passing (`scratch/basics-2-bota.log`). Live Dota: 4/4 recorded assertions pass (`scratch/basics-2-dota.json`). This verifies only the listed contract; the remaining interaction matrix stays UNVERIFIED.
+
+## State machine and interaction contract
+
+The following clauses paraphrase the installed descriptions/notes and the candidate implementation contract. They are **UNVERIFIED except for the specific behaviors linked to RAN scenarios elsewhere in this file**; a data declaration alone is not an oracle result.
+
+| stage / decision | rule |
+|---|---|
+| Admission | Use a legal allied hero or a legal creep, including permitted Ancient creeps. Enemy heroes require Scepter and its finite enemy-host duration. A debuff-immune enemy hero is refused even with Scepter. |
+| Entry | Apply the entry basic debuff dispel to Lifestealer, hide and protect his body, attach it to the host and enable Consume. Distinguish hiding/protection from debuff immunity; the known caster-status-profile discrepancy is not a new finding here. |
+| Allied/control host | Give a friendly or controlled host bonus_health and bonus_movement_speed. While inside, restore self_regen percent of Lifestealer’s maximum health per second. Lifestealer continues receiving experience. Controlling a hostile/neutral creep changes command custody without replacing its identity. |
+| Enemy hero | Scepter supplies the listed range, cooldown, regeneration multiplier and infest_duration_enemy. Perform internal attacks at attack_rate_enemy; leave the enemy’s normal disarmed flag clear in this build. End this host state when its duration elapses. |
+| Creep drain | During a creep infestation, drain creep_max_hp_drain_pct_per_second of the host’s maximum health each second. A controlled creep’s movement/attack commands belong to the infesting player until release; exact original-owner restoration remains UNVERIFIED. |
+| Consume/end | Consume exits at the host and deals damage in radius. Consuming a controlled creep kills that host. Host death and invalidated host state must release the passenger coherently. Remove host-only speed/health bonuses when the infestation ends. |
+| Shard | The explosion applies the specified short Open Wounds and the consumed-creep blood damage-over-time effect. Use the host’s remaining health and the listed percentage/interval/duration rather than total max HP. Exact damage ordering, aura hosts, illusion eligibility and Consume attribution still require individual oracle verification. |
+
+Facet resources may include legacy/deprecated entries. Selection and non-default facet behavior are UNVERIFIED by this scenario setup. Unlisted item/ability pairings remain UNVERIFIED rather than silently inheriting another spell’s exceptions.
+
+## Additional executed interactions
+
+| scenario | behavior and live result |
+|---|---|
+| `skills_extra_infest_survives_a_strong_buff_dispel` | RAN: A strong positive-buff dispel does not eject Lifestealer from an allied host. 2/2 recorded assertions pass; `scratch/extras-1-dota.json`. |
+| `skills_extra_scepter_infest_refuses_a_debuff_immune_enemy` | RAN: Scepter Infest stays ready and does not hide Lifestealer when an enemy BKB hero is targeted. 3/3 recorded assertions pass; `scratch/extras-1-dota.json`. |
+| `skills_rules_scepter_infest_uses_a_four_second_enemy_host` | RAN: An unprotected enemy hero can host Scepter Infest; its disarmed flag stays false and Lifestealer exits after the finite enemy-host interval. 3/3 recorded assertions pass; `scratch/verify-4-dota.json`. |
+
+## Verified discrepancy
+
+RAN `skills_bota_bug_shard_infest_uses_the_hosts_health_before_exiting`: after staging the controlled Kobold at 400 HP, rank-one Consume deals 150 raw burst plus 30% of 400 as total blood damage in three ticks. Against 27% magic resistance, integer damage reports are ceil(109.5) + 3*ceil(29.2) = 200. Dota passes all four assertions (`scratch/blood-final-dota.json`); bota reports 146 and fails the exact damage check (`scratch/blood-final-bota-red.log`). Root READ: `crates/bota_server/src/game/systems/life_stealer.rs:584` removes the host health bonus and refreshes its stats before `consume_infest_host` snapshots remaining health at line 617.
+
+## Additional admission and lifetime checks
+
+| scenario | executed rule |
+|---|---|
+| `skills_edges_infest_refuses_an_enemy_hero_without_scepter` | RAN both engines: An ordinary enemy hero is refused without Scepter: Lifestealer stays outside and Infest stays ready. Live 3/3 assertions pass; `scratch/exact-zero-dota.json`. |
+| `skills_edges_infest_releases_lifestealer_when_the_host_dies` | RAN both engines: A lethal pure hit kills the controlled host and releases a living, no-longer-invulnerable Lifestealer. Live 5/5 assertions pass; `scratch/edges-dota.json`. |
+
+## Verified invulnerable-host admission discrepancy
+
+RAN `skills_bota_bug_infest_refuses_an_invulnerable_allied_host`: an invulnerable allied Sven is refused and Infest remains exactly ready. Dota passes all three assertions (`scratch/admission-minimal-dota.json`); bota starts the cooldown and fails the exact-zero assertion (`scratch/admission-minimal-bota-red.log`). Root READ: `crates/bota_server/src/game/systems/life_stealer.rs:295` passes `true` for the common validator’s invulnerability override. This admission bug is separate from the known enemy-host caster-status-profile discrepancy.

@@ -2,7 +2,7 @@
 
 Ability key: `lone_druid_spirit_bear`. Source READ: `scripts/npc/heroes/npc_dota_hero_lone_druid.txt` in the installed build’s `pak01_dir.vpk`.
 
-Status: READ data; runtime rules and interaction matrix await scenario verification. Unverified statements below are explicitly labelled.
+Status: data values are READ. Behavior is RAN only where a named executed scenario is cited; other runtime clauses and edge cases are UNVERIFIED.
 
 ## Cast and data values (READ)
 
@@ -36,7 +36,7 @@ Status: READ data; runtime rules and interaction matrix await scenario verificat
 
 ## Related definitions and linked values (READ)
 
-Presence in the data file does not establish membership in the active kit; the slot list below is authoritative for the kit. Runtime effects remain UNVERIFIED.
+Presence in the data file does not establish membership in the active kit; the declared slot list below does not prove every live swap or upgrade gate. Runtime effects remain UNVERIFIED.
 
 | ability | values |
 |---|---|
@@ -58,9 +58,27 @@ Presence in the data file does not establish membership in the active kit; the s
 | `lone_druid_spirit_bear_fetch` | `duration=2.5`; `drag_distance=200`; `break_distance=425`; `damage=300`; `self_slow=0`; `AbilityCooldown=30`; `tick_rate=0.5` |
 | `lone_druid_spirit_bear_demolish` | `bonus_building_damage.value=20`; `bonus_building_damage.special_bonus_unique_lone_druid_spirit_bear_demolish=+15`; `bonus_damage_against_entangled.special_bonus_unique_lone_druid_spirit_bear_damage_against_entangled=15` |
 
-Active kit slots (READ): `Ability1: lone_druid_entangle`, `Ability2: lone_druid_spirit_link`, `Ability3: lone_druid_savage_roar`, `Ability4: lone_druid_spirit_bear`, `Ability5: generic_hidden`, `Ability6: lone_druid_true_form`, `Ability9: generic_hidden`.
+Declared hero slots (READ): `Ability1: lone_druid_entangle`, `Ability2: lone_druid_spirit_link`, `Ability3: lone_druid_savage_roar`, `Ability4: lone_druid_spirit_bear`, `Ability5: generic_hidden`, `Ability6: lone_druid_true_form`, `Ability9: generic_hidden`.
 
 Facets (READ): `lone_druid_bear_with_me`, `lone_druid_unbearable`, `lone_druid_bear_necessities`, `lone_druid_lone_druid` (deprecated).
+
+## Linked action cast declarations (READ)
+
+Only keys present in the installed hero definitions are listed. Missing declarations and live swap/upgrade gates remain UNVERIFIED; these rows do not supply engine defaults.
+
+| action | declarations |
+|---|---|
+| `lone_druid_entangle` | `AbilityBehavior=DOTA_ABILITY_BEHAVIOR_POINT \| DOTA_ABILITY_BEHAVIOR_AOE; AbilityUnitTargetTeam=DOTA_UNIT_TARGET_TEAM_ENEMY; AbilityUnitTargetType=DOTA_UNIT_TARGET_HERO \| DOTA_UNIT_TARGET_BASIC; SpellImmunityType=SPELL_IMMUNITY_ENEMIES_YES; SpellDispellableType=SPELL_DISPELLABLE_NO; AbilityUnitDamageType=DAMAGE_TYPE_MAGICAL; AbilityCastPoint=0.3; AbilityCastRange=700; AbilityManaCost=60; HasScepterUpgrade=1` |
+| `lone_druid_spirit_link` | `AbilityBehavior=DOTA_ABILITY_BEHAVIOR_PASSIVE` |
+| `lone_druid_savage_roar` | `AbilityBehavior=DOTA_ABILITY_BEHAVIOR_NO_TARGET; SpellImmunityType=SPELL_IMMUNITY_ENEMIES_NO; SpellDispellableType=SPELL_DISPELLABLE_YES; AbilityCastPoint=0.1; AbilityManaCost=50; HasShardUpgrade=1` |
+| `lone_druid_true_form` | `AbilityBehavior=DOTA_ABILITY_BEHAVIOR_NO_TARGET; AbilityType=ABILITY_TYPE_ULTIMATE; SpellDispellableType=SPELL_DISPELLABLE_NO; AbilityCastPoint=0 0 0; AbilityManaCost=80` |
+| `lone_druid_spirit_bear_spirit_link` | `AbilityBehavior=DOTA_ABILITY_BEHAVIOR_PASSIVE \| DOTA_ABILITY_BEHAVIOR_NOT_LEARNABLE` |
+| `lone_druid_spirit_bear_return` | `AbilityBehavior=DOTA_ABILITY_BEHAVIOR_NO_TARGET \| DOTA_ABILITY_BEHAVIOR_ROOT_DISABLES \| DOTA_ABILITY_BEHAVIOR_CHANNELLED; AbilityCastPoint=0; AbilityManaCost=0; MaxLevel=1` |
+| `lone_druid_spirit_bear_summon_druid` | `AbilityBehavior=DOTA_ABILITY_BEHAVIOR_NO_TARGET; AbilityCastPoint=0.5; AbilityManaCost=100; MaxLevel=1` |
+| `lone_druid_spirit_bear_entangle` | `AbilityBehavior=DOTA_ABILITY_BEHAVIOR_PASSIVE \| DOTA_ABILITY_BEHAVIOR_NOT_LEARNABLE; SpellImmunityType=SPELL_IMMUNITY_ENEMIES_YES; SpellDispellableType=SPELL_DISPELLABLE_YES; AbilityUnitDamageType=DAMAGE_TYPE_MAGICAL` |
+| `lone_druid_spirit_bear_defender` | `AbilityBehavior=DOTA_ABILITY_BEHAVIOR_PASSIVE` |
+| `lone_druid_spirit_bear_fetch` | `AbilityBehavior=DOTA_ABILITY_BEHAVIOR_UNIT_TARGET \| DOTA_ABILITY_BEHAVIOR_RUNE_TARGET; AbilityUnitTargetTeam=DOTA_UNIT_TARGET_TEAM_ENEMY \| DOTA_UNIT_TARGET_TEAM_FRIENDLY; AbilityUnitTargetType=DOTA_UNIT_TARGET_HERO \| DOTA_UNIT_TARGET_BASIC \| DOTA_UNIT_TARGET_CUSTOM; SpellImmunityType=SPELL_IMMUNITY_ENEMIES_NO; SpellDispellableType=SPELL_DISPELLABLE_YES; AbilityUnitDamageType=DAMAGE_TYPE_MAGICAL; AbilityCastPoint=0.2 0.2 0.2 0.2; AbilityCastRange=200; AbilityManaCost=75; MaxLevel=1` |
+| `lone_druid_spirit_bear_demolish` | `AbilityBehavior=DOTA_ABILITY_BEHAVIOR_PASSIVE \| DOTA_ABILITY_BEHAVIOR_NOT_LEARNABLE; MaxLevel=1; Innate=1` |
 
 ## Runtime contract and evidence
 
@@ -74,3 +92,38 @@ Facets (READ): `lone_druid_bear_with_me`, `lone_druid_unbearable`, `lone_druid_b
 | damage/healing pipeline, vision, movement, economy/objectives when affected | UNVERIFIED |
 
 No runtime claim is established merely by a raw snapshot. Scenario assertions must be recorded and executed in both engines.
+
+## Executed baseline contract
+
+RAN `skills_spirit_bear_starts_with_1500_health_and_310_speed`: The level-one Spirit Bear has 1500 maximum HP, 300 maximum mana and 310 movement speed. All three are recorded assertions against the actual summoned bear.
+
+Native: passing (`scratch/basics-2-bota.log`). Live Dota: 3/3 recorded assertions pass (`scratch/basics-2-dota.json`). This verifies only the listed contract; the remaining interaction matrix stays UNVERIFIED.
+
+## State machine and interaction contract
+
+The following clauses paraphrase the installed descriptions/notes and the candidate implementation contract. They are **UNVERIFIED except for the specific behaviors linked to RAN scenarios elsewhere in this file**; a data declaration alone is not an oracle result.
+
+| stage / decision | rule |
+|---|---|
+| Summon | The innate is a no-target summon with the listed cast point/cost/cooldown. Summon the bear beside Lone Druid. Resummoning a living bear relocates and fills its pools; recreating a dead bear preserves the retained inventory/state that the rule carries through death. |
+| Body | Use bear_hp, bear_bat, bear_armor, bear_movespeed and bear_magic_resistance. The bear starts without base attributes and gains the listed Strength/Agility/Intelligence per druid level. It is a creep hero with its own inventory and talents, not an illusion or a second independent player. |
+| Link/leash | The bear tracks the druid’s level and gets Spirit Link/Entangling Claws/Savage Roar behavior from the corresponding learned kit. Beyond bear_attack_leash_range it cannot attack. Its death deals backlash_damage percent of the druid’s max health. |
+| Return | Return channels for its listed time, then relocates to the druid. Root/interrupt/death boundaries must cancel or invalidate the correct channel without refilling pools as resummon would. |
+| Inventory | Carry normal eligible combat items. Copy the druid’s neutral item with an independent cooldown. Bear-specific talents and upgrades belong to the bear. Moving Scepter between the pair starts scepter_gained_cooldown unless the shop exception applies. |
+| Scepter rescue | With a ready Scepter on the nearby living bear, a fatal hit stores Lone Druid’s spirit rather than awarding a normal death. Drop Rapier/Gem on going down. After summon_lockout the bear may restore the druid with summon_health_pct/summon_mana_pct; killing the storing bear kills the druid too. |
+| Stored state | The saved body remains alive and protected, but the stored spirit is not conventionally stunned. Do not infer its complete status mask from another banish effect. Other stored-body flags, exact ability/item permissions, shared cooldowns, neutral inheritance and full bounty/XP treatment still need individual verification. |
+
+Facet resources may include legacy/deprecated entries. Selection and non-default facet behavior are UNVERIFIED by this scenario setup. Unlisted item/ability pairings remain UNVERIFIED rather than silently inheriting another spell’s exceptions.
+
+## Additional executed interactions
+
+| scenario | behavior and live result |
+|---|---|
+| `skills_bear_receives_a_scepter_and_starts_its_six_second_cooldown` | RAN: A real item transfer to the nearby bear starts the Scepter cooldown; it later becomes ready. 3/3 recorded assertions pass; `scratch/bear-3-dota.json`. |
+| `skills_bear_stored_spirit_is_invulnerable` | RAN: A ready bear Scepter saves the druid from fatal Brain Sap; the stored body remains alive and invulnerable. 2/2 recorded assertions pass; `scratch/bear-3-dota.json`. |
+
+## Verified discrepancy
+
+RAN `skills_bota_bug_spirit_bear_does_not_stun_the_stored_druid`: the saved druid is alive with stunned=false in Dota (2/2 assertions pass, `scratch/stored-1-dota.json`), while bota fails at stunned=true (`scratch/stored-1-bota-red.log`). Root READ: `crates/bota_server/src/game/systems/lone_druid.rs:269` explicitly adds STUNNED to the stored-spirit modifier.
+
+UNVERIFIED leash execution: a dedicated beyond-1100 / return-near probe could not establish the positive control because the live fixture’s bear stayed disarmed. No gameplay bug is accepted from this probe; see the report’s fixture limits.

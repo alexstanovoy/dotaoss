@@ -2,7 +2,7 @@
 
 Ability key: `abaddon_borrowed_time`. Source READ: `scripts/npc/heroes/npc_dota_hero_abaddon.txt` in the installed build’s `pak01_dir.vpk`.
 
-Status: READ data; runtime rules and interaction matrix await scenario verification. Unverified statements below are explicitly labelled.
+Status: data values are READ. Behavior is RAN only where a named executed scenario is cited; other runtime clauses and edge cases are UNVERIFIED.
 
 ## Cast and data values (READ)
 
@@ -26,7 +26,7 @@ Status: READ data; runtime rules and interaction matrix await scenario verificat
 
 ## Related definitions and linked values (READ)
 
-Presence in the data file does not establish membership in the active kit; the slot list below is authoritative for the kit. Runtime effects remain UNVERIFIED.
+Presence in the data file does not establish membership in the active kit; the declared slot list below does not prove every live swap or upgrade gate. Runtime effects remain UNVERIFIED.
 
 | ability | values |
 |---|---|
@@ -35,9 +35,20 @@ Presence in the data file does not establish membership in the active kit; the s
 | `abaddon_withering_mist` | `min_heal_reduction_pct.value=10.0`; `min_heal_reduction_pct.special_bonus_unique_abaddon_6=+10`; `max_heal_reduction_pct.value=35.0`; `max_heal_reduction_pct.hero_levelup=+1.0`; `max_heal_reduction_pct.special_bonus_unique_abaddon_6=+10`; `duration=5.0` |
 | `abaddon_frostmourne` | `curse_duration=3.0`; `curse_slow=10 15 20 25`; `curse_attack_speed.value=15 20 25 30`; `curse_attack_speed.special_bonus_unique_abaddon_3=+50`; `curse_self_attack_speed.value=22.5 30 37.5 45`; `curse_self_attack_speed.special_bonus_unique_abaddon_3=+75`; `curse_self_attack_speed_multiplier_tooltip_only=1.5`; `curse_dps.value=12 20 28 36`; `curse_dps.special_bonus_unique_abaddon_5=+20`; `tower_dps_penalty_pct=100`; `curse_interval=0.5` |
 
-Active kit slots (READ): `Ability1: abaddon_death_coil`, `Ability2: abaddon_aphotic_shield`, `Ability3: abaddon_frostmourne`, `Ability4: abaddon_withering_mist`, `Ability5: generic_hidden`, `Ability6: abaddon_borrowed_time`.
+Declared hero slots (READ): `Ability1: abaddon_death_coil`, `Ability2: abaddon_aphotic_shield`, `Ability3: abaddon_frostmourne`, `Ability4: abaddon_withering_mist`, `Ability5: generic_hidden`, `Ability6: abaddon_borrowed_time`.
 
 Facets (READ): `abaddon_death_dude` (deprecated), `abaddon_mephitic_shroud` (deprecated), `abaddon_mists_of_fate` (deprecated).
+
+## Linked action cast declarations (READ)
+
+Only keys present in the installed hero definitions are listed. Missing declarations and live swap/upgrade gates remain UNVERIFIED; these rows do not supply engine defaults.
+
+| action | declarations |
+|---|---|
+| `abaddon_death_coil` | `AbilityBehavior=DOTA_ABILITY_BEHAVIOR_UNIT_TARGET; AbilityUnitTargetTeam=DOTA_UNIT_TARGET_TEAM_BOTH; AbilityUnitTargetType=DOTA_UNIT_TARGET_HERO \| DOTA_UNIT_TARGET_CREEP; SpellImmunityType=SPELL_IMMUNITY_ALLIES_YES_ENEMIES_NO; AbilityUnitDamageType=DAMAGE_TYPE_MAGICAL; AbilityCastPoint=0.25; AbilityCooldown=8 7 6 5; AbilityManaCost=50 55 60 65; HasScepterUpgrade=1` |
+| `abaddon_aphotic_shield` | `AbilityBehavior=DOTA_ABILITY_BEHAVIOR_UNIT_TARGET; AbilityUnitTargetTeam=DOTA_UNIT_TARGET_TEAM_FRIENDLY; AbilityUnitTargetType=DOTA_UNIT_TARGET_HERO \| DOTA_UNIT_TARGET_BASIC; AbilityUnitTargetFlags=DOTA_UNIT_TARGET_FLAG_NOT_MAGIC_IMMUNE_ALLIES; SpellImmunityType=SPELL_IMMUNITY_ALLIES_NO; SpellDispellableType=SPELL_DISPELLABLE_YES; AbilityUnitDamageType=DAMAGE_TYPE_MAGICAL; AbilityCastPoint=0.3; AbilityCastRange=550; AbilityManaCost=110 120 130 140; HasShardUpgrade=1` |
+| `abaddon_frostmourne` | `AbilityBehavior=DOTA_ABILITY_BEHAVIOR_PASSIVE; SpellImmunityType=SPELL_IMMUNITY_ENEMIES_NO; SpellDispellableType=SPELL_DISPELLABLE_YES; AbilityUnitDamageType=DAMAGE_TYPE_MAGICAL; MaxLevel=4` |
+| `abaddon_withering_mist` | `AbilityBehavior=DOTA_ABILITY_BEHAVIOR_PASSIVE \| DOTA_ABILITY_BEHAVIOR_NOT_LEARNABLE \| DOTA_ABILITY_BEHAVIOR_HIDDEN \| DOTA_ABILITY_BEHAVIOR_FORCE_NO_INNATE_UI; MaxLevel=1; Innate=1` |
 
 ## Runtime contract and evidence
 
@@ -51,3 +62,29 @@ Facets (READ): `abaddon_death_dude` (deprecated), `abaddon_mephitic_shroud` (dep
 | damage/healing pipeline, vision, movement, economy/objectives when affected | UNVERIFIED |
 
 No runtime claim is established merely by a raw snapshot. Scenario assertions must be recorded and executed in both engines.
+
+## Executed baseline contract
+
+RAN `skills_borrowed_time_strong_dispels_a_stun_and_expires`: Borrowed Time can be cast while stunned, immediately strongly dispels the stun, and is absent five seconds after its rank-one activation.
+
+Native: passing (`scratch/basics-2-bota.log`). Live Dota: 3/3 recorded assertions pass (`scratch/basics-2-dota.json`). This verifies only the listed contract; the remaining interaction matrix stays UNVERIFIED.
+
+## State machine and interaction contract
+
+The following clauses paraphrase the installed descriptions/notes and the candidate implementation contract. They are **UNVERIFIED except for the specific behaviors linked to RAN scenarios elsewhere in this file**; a data declaration alone is not an oracle result.
+
+| stage / decision | rule |
+|---|---|
+| Manual start | An off-cooldown cast applies a strong debuff dispel and the timed conversion state. It can be used while disabled, but silence prevents the manual cast. |
+| Passive start | If ready and not broken, a qualifying hit that lowers health below hp_threshold automatically activates the ability, including while silenced. The triggering nonlethal hit is taken before the passive state starts; this ordering is already catalogued as an open discrepancy. |
+| Conversion | While active, incoming damage heals rather than lowering health. The pre-mitigation conversion rule and triggering-hit ordering are pre-existing known bugs and are not re-reported here. Aphotic Shield must not absorb the damage that is supposed to feed Borrowed Time. |
+| End | The conversion lasts duration, with the explicit duration talent if learned, then ends without erasing unrelated modifiers. Ordinary or strong positive-buff dispels do not remove the protected ultimate state. |
+| Boundaries | Break suppresses automatic activation rather than disabling the learned manual button. Lethal single hits, executions, HP costs, False Promise, anti-heal and reflection ownership remain individually UNVERIFIED. Scepter in this kit upgrades Mist Coil; do not assume an obsolete Borrowed Time ally-redirect upgrade. |
+
+Facet resources may include legacy/deprecated entries. Selection and non-default facet behavior are UNVERIFIED by this scenario setup. Unlisted item/ability pairings remain UNVERIFIED rather than silently inheriting another spell’s exceptions.
+
+## Additional executed interactions
+
+| scenario | behavior and live result |
+|---|---|
+| `skills_extra_borrowed_time_survives_a_strong_buff_dispel` | RAN: A strong positive-buff dispel does not remove Borrowed Time. 1/1 recorded assertions pass; `scratch/extras-1-dota.json`. |
