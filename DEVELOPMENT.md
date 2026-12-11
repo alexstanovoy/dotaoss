@@ -299,8 +299,8 @@ The metadata file (`--meta FILE`), like Dota's `.meta`, is a small log of the ma
 every minute, kills, purchases, levels, buildings, final items) in the `bota_replay` format, outside the wire
 fingerprint. Its records are append-only (`crates/bota_replay/registry/meta.txt`), and readers skip what they don't
 know, so every later build reads every earlier file. `bota_replay::reader::meta_of_replay` rebuilds the same bytes from a
-replay. `--meta-trailer` appends it to the replay as a Zstandard skippable frame; it stays off by default because
-older players refuse bytes after the stream.
+replay. A replay carries it as a Zstandard skippable frame after its stream (`--no-meta-trailer` leaves it out), so a
+player knows the match's length, result and kills on opening it.
 
 Chat never enters the simulation or a tick's hash. A client may ask for its connection to be compressed
 (`ClientMsg::Compress`, one DEFLATE stream). `bota_proto::contract` has the rules of both.

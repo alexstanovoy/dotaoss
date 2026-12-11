@@ -82,11 +82,10 @@ pub struct ServerOpts {
     /// records as the replay. Absent writes none (it is recorded whenever a replay is, for the
     /// replay's trailer).
     pub meta: Option<PathBuf>,
-    /// Whether the replay carries the metadata file at its end, after its compressed stream.
-    /// A player built before the trailer was understood refuses such a replay at its end, after
-    /// it has played every record, so it is off. It is switched on by default in the same change
-    /// as the next change of the wire fingerprint, because builds from before it refuse a replay
-    /// of the new wire up front: none can then meet a trailer it does not know.
+    /// Whether the replay carries the metadata file at its end, after its compressed stream, so
+    /// a player knows the match's length, result and kills before it reads the stream. On by
+    /// default since the wire fingerprint of the recorded cameras: builds from before the trailer
+    /// refuse a replay of that wire up front, so none meets a trailer it does not know.
     pub meta_trailer: bool,
     /// Seed of the match randomness. Drawn from the operating system when
     /// absent, and then never known to anyone.

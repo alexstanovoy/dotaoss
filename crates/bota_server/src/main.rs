@@ -142,10 +142,9 @@ struct Args {
     /// created.
     #[arg(long)]
     meta: Option<PathBuf>,
-    /// Carry metadata in a replay trailer explicitly. Off by default until the replay
-    /// compatibility decision described in ServerOpts::meta_trailer.
+    /// Leave the metadata trailer out of the replay (see ServerOpts::meta_trailer).
     #[arg(long, requires = "replay")]
-    meta_trailer: bool,
+    no_meta_trailer: bool,
     /// Public matchmaker identity retained as text in replay metadata; never credentials.
     #[arg(long, env = "BOTA_MATCHMAKER", value_parser = public_matchmaker)]
     matchmaker: Option<String>,
@@ -685,7 +684,7 @@ fn server_opts(args: &Args) -> std::io::Result<ServerOpts> {
         replay: args.replay.clone(),
         replay_max_bytes: replay_max_bytes(args.replay_max_mib),
         meta: args.meta.clone(),
-        meta_trailer: args.meta_trailer,
+        meta_trailer: !args.no_meta_trailer,
         seed: args.seed,
         match_id: args.match_id,
         reserved,
@@ -1014,6 +1013,25 @@ mod aborted_tests {
         let cap = replay_max_bytes(args.replay_max_mib)
             .expect("default replay cap must produce a concrete byte bound");
         assert!(cap <= bota_replay::limits::DEFAULT_REPLAY_MAX_BYTES);
+    }
+
+    /// Every player of the current wire reads the trailer, so a replay carries its metadata file
+    /// (duration, result, kills) unless asked not to; players show it before they read the stream.
+    #[test]
+    fn a_recorded_replay_carries_its_metadata_trailer_unless_refused() {
+        let default = Args::try_parse_from(["bota_server", "--replay", "match.brp"])
+            .expect("default replay CLI parses");
+        assert!(
+            server_opts(&default).expect("options").meta_trailer,
+            "a replay must carry its metadata trailer by default"
+        );
+        let refused =
+            Args::try_parse_from(["bota_server", "--replay", "match.brp", "--no-meta-trailer"])
+                .expect("--no-meta-trailer parses");
+        assert!(
+            !server_opts(&refused).expect("options").meta_trailer,
+            "--no-meta-trailer must leave the trailer out"
+        );
     }
 
     #[test]
