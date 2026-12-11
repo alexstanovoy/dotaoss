@@ -38,6 +38,7 @@ pub(crate) enum PropKind {
     Hp {
         checkpoint_label: Option<String>,
     },
+    HealthFraction,
     MaxHp,
     HpDelta {
         from_checkpoint: String,
@@ -71,6 +72,7 @@ impl PropKind {
     fn label(&self) -> String {
         match self {
             Self::Hp { .. } => "hp".into(),
+            Self::HealthFraction => "health_fraction".into(),
             Self::MaxHp => "max_hp".into(),
             Self::HpDelta { .. } => "hp_delta".into(),
             Self::Mana => "mana".into(),
@@ -164,6 +166,13 @@ impl<T> Observed<T> {
     #[must_use]
     pub fn into_inner(self) -> T {
         self.value
+    }
+
+    pub(crate) fn hp_checkpoint_label(&self) -> Option<String> {
+        match self.meta.as_ref()?.prop.clone() {
+            PropKind::Hp { checkpoint_label } => checkpoint_label,
+            _ => None,
+        }
     }
 
     /// Tags this specific observation as asserting an intended rule where Valve's Dota 7.42a
@@ -466,6 +475,10 @@ fn fixed_to_f64(value: Fixed) -> f64 {
 
 fn lower_fixed_eq(prop: &PropKind, expected: Fixed) -> Option<AssertionKind> {
     match prop {
+        PropKind::HealthFraction => Some(AssertionKind::HealthFractionNear {
+            expected: fixed_to_f64(expected),
+            tol: 0.0,
+        }),
         PropKind::Armor => Some(AssertionKind::ArmorEq {
             expected: fixed_to_f64(expected),
         }),
@@ -478,6 +491,10 @@ fn lower_fixed_eq(prop: &PropKind, expected: Fixed) -> Option<AssertionKind> {
 
 fn lower_fixed_near(prop: &PropKind, expected: Fixed, tol: Fixed) -> Option<AssertionKind> {
     match prop {
+        PropKind::HealthFraction => Some(AssertionKind::HealthFractionNear {
+            expected: fixed_to_f64(expected),
+            tol: fixed_to_f64(tol),
+        }),
         PropKind::Armor => Some(AssertionKind::ArmorNear {
             expected: fixed_to_f64(expected),
             tol: fixed_to_f64(tol),
@@ -1303,6 +1320,23 @@ impl Observed<bool> {
 
 impl Observed<Vec2> {
     #[track_caller]
+    pub fn assert_outside(&self, center: Vec2, radius: Fixed) {
+        self.record_lowered(
+            Some(AssertionKind::PositionOutside {
+                x: fixed_to_f64(center.x),
+                y: fixed_to_f64(center.y),
+                radius: fixed_to_f64(radius),
+            }),
+            "assert_outside",
+        );
+        assert!(
+            !self.value.within(center, radius),
+            "expected {:?} to lie outside {radius:?} of {center:?}",
+            self.value
+        );
+    }
+
+    #[track_caller]
     pub fn assert_near(&self, target: Vec2, radius: Fixed) {
         <Self as AssertPos>::assert_near(self, target, radius);
     }
@@ -1321,8 +1355,7 @@ pub struct ObservedActor<'a> {
     pub alive: Observed<bool>,
     pub hp: Observed<i32>,
     pub max_hp: Observed<i32>,
-    /// `hp / max_hp` as the client sees it (zero for a unit without health); the export has no
-    /// Dota form for it yet, so asserting it marks a recorded scenario unsupported.
+    /// `hp / max_hp` as the client sees it (zero for a unit without health).
     pub health_fraction: Observed<Fixed>,
     pub mana: Observed<i32>,
     pub max_mana: Observed<i32>,
@@ -1432,7 +1465,7 @@ impl<'a> ObservedActor<'a> {
                 } else {
                     Fixed::ZERO
                 },
-                mk(PropKind::Plain("health_fraction")),
+                mk(PropKind::HealthFraction),
             ),
             mana: Observed::new(mana, mk(PropKind::Mana)),
             max_mana: Observed::new(max_mana, mk(PropKind::MaxMana)),

@@ -7,7 +7,7 @@ use bota_testkit::{DurationExt, Seat, TestServer, arena_east};
 /// `crates/bota_server/src/game/systems/hoodwink.rs:573` omits the phased flag from the trap.
 /// Bug class: disable state.
 #[test]
-#[ignore = "pv3 RED: W17 hero lane (layers of G-ARCH-1..8)"]
+#[ignore = "pv3 RED: W20 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_bushwhack_phases_trapped_enemy() {
     let (mut s, [hoodwink, pudge]) = TestServer::arena([
         Seat::rad(HeroId::HOODWINK)
@@ -29,7 +29,7 @@ fn bota_bug_bushwhack_phases_trapped_enemy() {
 /// `crates/bota_server/src/game/systems/huskar.rs:110` uses the generic linear push on the victim.
 /// Bug class: forced-movement state.
 #[test]
-#[ignore = "pv3 RED: W16 hero lane (layers of G-ARCH-1..8)"]
+#[ignore = "pv3 RED: W21 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_inner_fire_phases_knocked_back_enemy() {
     let (mut s, [huskar, sven]) = TestServer::arena([
         Seat::rad(HeroId::HUSKAR)
@@ -64,7 +64,7 @@ fn bota_bug_harpoon_draw_forth_slows_its_target() {
 /// immediately from `crates/bota_server/src/game/systems/lich.rs:640`.
 /// Bug class: tracking projectile bounce cadence.
 #[test]
-#[ignore = "pv3 RED: W17 hero lane (layers of G-ARCH-1..8)"]
+#[ignore = "pv3 RED: W23 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_chain_frost_waits_before_bouncing() {
     let (mut s, [lich, axe, sven]) = TestServer::arena([
         Seat::rad(HeroId::LICH)
@@ -88,7 +88,7 @@ fn bota_bug_chain_frost_waits_before_bouncing() {
 /// positions with zero initial cooldown in `crates/bota_server/src/game/systems/monkey_king.rs:203`.
 /// Bug class: summon activation timing.
 #[test]
-#[ignore = "pv3 RED: W11 hero lane (layers of G-ARCH-1..8)"]
+#[ignore = "pv3 RED: W14 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_wukongs_command_soldiers_do_not_attack_immediately() {
     let (mut s, [monkey, beast]) = TestServer::arena([
         Seat::rad(HeroId::MONKEY_KING)
@@ -113,7 +113,7 @@ fn bota_bug_wukongs_command_soldiers_do_not_attack_immediately() {
 /// the caster via `PULVERIZE_SELF` in `crates/bota_server/src/game/systems/primal_beast.rs:570`.
 /// Bug class: caster channel state.
 #[test]
-#[ignore = "pv3 RED: W15 hero lane (layers of G-ARCH-1..8)"]
+#[ignore = "pv3 RED: W23 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_pulverize_does_not_disarm_its_caster() {
     let (mut s, [beast, axe]) = TestServer::arena([
         Seat::rad(HeroId::PRIMAL_BEAST)
@@ -191,9 +191,7 @@ fn bota_bug_wandering_waters_speed_stays_inside_stream() {
     s.advance(500.ms());
     s.hero(axe).face_toward(Vec2::from_ints(8300, 4800));
     s.advance(330.ms());
-    s.observe(axe)
-        .move_speed
-        .assert_near(fixed!(315), fixed!(0.1));
+    s.observe(axe).move_speed.assert_eq(fixed!(315));
 }
 
 /// Dota 7.42a lets Shadow Wave's physical spell damage bypass Resonant Pulse's attack barrier.
@@ -202,7 +200,7 @@ fn bota_bug_wandering_waters_speed_stays_inside_stream() {
 /// `crates/bota_server/src/game/systems/hitting.rs:3336` absorbs physical spells too.
 /// Bug class: barrier damage eligibility.
 #[test]
-#[ignore = "pv3 RED: W03 G-ARCH-5 damage stages"]
+#[ignore = "pv3 RED: W26 rulings on Dota-bug pins"]
 fn bota_bug_resonant_pulse_lets_physical_spell_damage_through() {
     let (mut s, [void_spirit, dazzle]) = TestServer::arena([
         Seat::rad(HeroId::VOID_SPIRIT)
@@ -231,7 +229,7 @@ fn bota_bug_resonant_pulse_lets_physical_spell_damage_through() {
 /// `crates/bota_server/src/game/systems/bane.rs:490` stores separate victim grips without
 /// applying the caster disarm. Bug class: state for a duplicated channel.
 #[test]
-#[ignore = "pv3 RED: W14 hero lane (layers of G-ARCH-1..8)"]
+#[ignore = "pv3 RED: W17 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_soulbind_fiends_grip_disarms_caster() {
     let (mut s, [grim, bane, axe, pudge]) = TestServer::arena([
         Seat::rad(HeroId::GRIMSTROKE)
@@ -265,7 +263,7 @@ fn bota_bug_soulbind_fiends_grip_disarms_caster() {
 /// the leap at `crates/bota_server/src/game/systems/huskar.rs:512` without an attack follow-up.
 /// Bug class: attack order after forced movement.
 #[test]
-#[ignore = "pv3 RED: W16 hero lane (layers of G-ARCH-1..8)"]
+#[ignore = "pv3 RED: W21 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_life_break_starts_attacking_on_landing() {
     let (mut s, [huskar, axe]) = TestServer::arena([
         Seat::rad(HeroId::HUSKAR)

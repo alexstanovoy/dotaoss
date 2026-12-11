@@ -50,27 +50,6 @@ fn bota_bug_malefice_keeps_pulsing_under_status_resistance() {
         .assert_gt(0);
 }
 
-/// Dota slows an idle enemy who faces Enigma. `enigma.rs:762` tests the unit's facing
-/// for every enemy in range, so bota excludes the idle hero from the aura.
-#[test]
-#[ignore = "pv3 RED: W07 G-ARCH-2 status resistance"]
-fn bota_bug_event_horizon_slows_an_idle_enemy_facing_enigma() {
-    let enigma_position = ARENA_WEST;
-    let (mut s, [_, sven]) = TestServer::arena([
-        Seat::rad(HeroId::ENIGMA).at(enigma_position).passive(),
-        Seat::dire(HeroId::SVEN)
-            .at(enigma_position + Vec2::from_ints(500, 0))
-            .facing(enigma_position)
-            .passive(),
-    ])
-    .build();
-    s.advance(500.ms());
-    // Level 1 Event Horizon reduces Sven's base 325 movement speed by 6%.
-    s.observe(sven)
-        .move_speed
-        .assert_near(fixed!(305.5), fixed!(0.001));
-}
-
 /// The caster phases on Glacier's hill. The hilltop modifier omits phasing
 /// at `crates/bota_server/src/game/systems/drow_ranger.rs:626`.
 #[test]
@@ -162,7 +141,7 @@ fn bota_bug_disruption_does_not_phase_the_banished_target() {
 /// a nearby enemy. `crates/bota_server/src/game/systems/primal_beast.rs:489`
 /// aborts the cast at short aim points.
 #[test]
-#[ignore = "pv3 RED: W15 hero lane (layers of G-ARCH-1..8)"]
+#[ignore = "pv3 RED: W23 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_rock_throw_casts_at_nearby_aim_points() {
     let (mut s, [primal_beast, foe]) = TestServer::arena([
         Seat::rad(HeroId::PRIMAL_BEAST).level(18).shard().passive(),
@@ -182,7 +161,7 @@ fn bota_bug_rock_throw_casts_at_nearby_aim_points() {
 /// Dota shows a cooldown while Spirit Breaker is charging. The cast returns
 /// a zero cooldown at `crates/bota_server/src/game/systems/spirit_breaker.rs:124`.
 #[test]
-#[ignore = "pv3 RED: W16 hero lane (layers of G-ARCH-1..8)"]
+#[ignore = "pv3 RED: W23 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_charge_of_darkness_shows_its_cooldown_during_the_charge() {
     let (mut s, [spirit_breaker, foe]) = TestServer::arena([
         Seat::rad(HeroId::SPIRIT_BREAKER)
@@ -206,7 +185,7 @@ fn bota_bug_charge_of_darkness_shows_its_cooldown_during_the_charge() {
 /// movement floor. The rush state at `crates/bota_server/src/game/systems/primal_beast.rs:203`
 /// leaves bota's walking speed unchanged.
 #[test]
-#[ignore = "pv3 RED: W15 hero lane (layers of G-ARCH-1..8)"]
+#[ignore = "pv3 RED: W23 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_onslaught_suppresses_walking_speed_during_the_rush() {
     let (mut s, [primal_beast, _]) = TestServer::arena([
         Seat::rad(HeroId::PRIMAL_BEAST)
@@ -222,13 +201,13 @@ fn bota_bug_onslaught_suppresses_walking_speed_during_the_rush() {
     // The walk speed exported by build 6997 has a 0.001 positive floor.
     s.observe(primal_beast)
         .move_speed
-        .assert_near(fixed!(0), fixed!(0.002));
+        .assert_near(fixed!(0.001), bota_proto::Fixed::from_ratio(1, 65536));
 }
 
 /// Dota stuns Alchemist during Chemical Rage's 350 ms transformation.
 /// `crates/bota_server/src/game/systems/alchemist.rs:562` grants the rage buff immediately.
 #[test]
-#[ignore = "pv3 RED: W12 hero lane (layers of G-ARCH-1..8)"]
+#[ignore = "pv3 RED: W15 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_chemical_rage_stuns_alchemist_during_transformation() {
     let (mut s, [alchemist, _]) = TestServer::arena([
         Seat::rad(HeroId::ALCHEMIST)
@@ -266,7 +245,7 @@ fn bota_bug_infused_raindrop_blocks_magical_damage_before_resistance() {
 /// Tree Dance disarms Monkey King while he perches. The perch modifier in
 /// `crates/bota_server/src/game/systems/monkey_king.rs:1282` omits the disarm.
 #[test]
-#[ignore = "pv3 RED: W11 hero lane (layers of G-ARCH-1..8)"]
+#[ignore = "pv3 RED: W14 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_tree_dance_disarms_monkey_king_on_the_perch() {
     let origin = ARENA_WEST;
     let tree = origin + Vec2::from_ints(145, 0);
@@ -293,7 +272,7 @@ fn bota_bug_tree_dance_disarms_monkey_king_on_the_perch() {
 /// state at `crates/bota_server/src/game/systems/keeper_of_the_light.rs:28`
 /// applies control flags without changing the movement speed.
 #[test]
-#[ignore = "pv3 RED: W17 hero lane (layers of G-ARCH-1..8)"]
+#[ignore = "pv3 RED: W20 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_will_o_wisp_limits_movement_speed_during_hypnosis() {
     let (mut s, [keeper, foe]) = TestServer::arena([
         Seat::rad(HeroId::KEEPER_OF_THE_LIGHT).scepter().passive(),
@@ -372,7 +351,7 @@ fn bota_bug_famango_accepts_an_explicit_self_target() {
 /// Dota places Sticky Snare on bare ground. The placement check in
 /// `crates/bota_server/src/game/systems/broodmother.rs:217` requires a web.
 #[test]
-#[ignore = "pv3 RED: W13 hero lane (layers of G-ARCH-1..8)"]
+#[ignore = "pv3 RED: W16 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_sticky_snare_can_be_placed_without_a_web() {
     let origin = ARENA_WEST;
     let (mut s, [broodmother, _]) = TestServer::arena([
@@ -466,17 +445,7 @@ fn bota_bug_acid_spray_leaves_illusion_armor_intact() {
     .build();
     s.hero(sven).use_item("item_manta").until_cast();
     s.advance(300.ms());
-    let sven_at = s.observe(sven).pos.into_inner();
-    let illusion = s
-        .illusions_of(sven)
-        .into_iter()
-        .min_by_key(|&copy| {
-            s.observe_unit(copy)
-                .pos
-                .into_inner()
-                .distance_squared(sven_at)
-        })
-        .expect("Manta created a copy");
+    let illusion = s.illusion(sven, 0);
     s.unit(illusion).at(spray_at).hold();
 
     let before = s.checkpoint();
@@ -496,7 +465,7 @@ fn bota_bug_acid_spray_leaves_illusion_armor_intact() {
 /// Dota completes Reality Rift while the target has Rage and starts its cooldown.
 /// `crates/bota_server/src/game/systems/chaos_knight.rs:235` exits before the cast takes effect.
 #[test]
-#[ignore = "pv3 RED: W12 hero lane (layers of G-ARCH-1..8)"]
+#[ignore = "pv3 RED: W15 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_reality_rift_casts_against_a_debuff_immune_target() {
     let origin = ARENA_WEST;
     let (mut s, [knight, lifestealer]) = TestServer::arena([
@@ -524,7 +493,7 @@ fn bota_bug_reality_rift_casts_against_a_debuff_immune_target() {
 /// Dota grants Spirit Breaker the Planar Pocket buff when he targets an enemy with Rage.
 /// `spirit_breaker.rs:508` rejects that target before giving the caster his buff.
 #[test]
-#[ignore = "pv3 RED: W16 hero lane (layers of G-ARCH-1..8)"]
+#[ignore = "pv3 RED: W23 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_planar_pocket_buffs_the_caster_against_debuff_immunity() {
     let (mut s, [spirit_breaker, lifestealer]) = TestServer::arena([
         Seat::rad(HeroId::SPIRIT_BREAKER).shard().passive(),
@@ -594,7 +563,7 @@ fn bota_bug_horn_toss_damages_the_airborne_target() {
 /// Dota starts Invoke's cooldown when Invoker casts with no active orbs.
 /// `crates/bota_server/src/game/systems/invoker.rs:416` exits on the missing orb ring.
 #[test]
-#[ignore = "pv3 RED: W15 hero lane (layers of G-ARCH-1..8)"]
+#[ignore = "pv3 RED: W18 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_invoke_starts_cooldown_with_no_orbs() {
     let (mut s, [invoker, _]) = TestServer::arena([
         Seat::rad(HeroId::INVOKER).passive(),
@@ -643,7 +612,7 @@ fn bota_bug_shadow_strike_keeps_late_pulses_under_status_resistance() {
 /// Burrow triples Scarab Metabolism's movement speed bonus in Dota.
 /// `crates/bota_server/src/game/systems/stats.rs:1883` uses the unburrowed multiplier.
 #[test]
-#[ignore = "pv3 RED: W17 hero lane (layers of G-ARCH-1..8)"]
+#[ignore = "pv3 RED: W22 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_burrow_triples_scarab_metabolism_movement_bonus() {
     let (mut s, [nyx, _]) = TestServer::arena([
         Seat::rad(HeroId::NYX_ASSASSIN)
@@ -668,7 +637,7 @@ fn bota_bug_burrow_triples_scarab_metabolism_movement_bonus() {
 /// `crates/bota_server/src/game/systems/nyx_assassin.rs:170` uses zero max mana to
 /// compute zero damage while still allowing the cast to spend its cooldown.
 #[test]
-#[ignore = "pv3 RED: W17 hero lane (layers of G-ARCH-1..8)"]
+#[ignore = "pv3 RED: W22 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_mind_flare_refuses_a_creep_without_a_mana_pool() {
     let (mut s, [nyx, _]) = TestServer::arena([
         Seat::rad(HeroId::NYX_ASSASSIN)
@@ -748,7 +717,7 @@ fn bota_bug_scepter_shadow_strike_requires_a_point_order() {
 /// Dota starts Liquid Ice's cooldown when the empowered attack is released.
 /// `crates/bota_server/src/game/systems/jakiro.rs:187` spends it at the order's execution.
 #[test]
-#[ignore = "pv3 RED: W16 hero lane (layers of G-ARCH-1..8)"]
+#[ignore = "pv3 RED: W19 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_liquid_ice_waits_for_attack_windup_before_cooldown() {
     let (mut s, [jakiro, sven]) = TestServer::arena([
         Seat::rad(HeroId::JAKIRO)

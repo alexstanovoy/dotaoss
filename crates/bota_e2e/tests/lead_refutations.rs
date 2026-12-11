@@ -48,7 +48,9 @@ fn wolf_bite_leaves_lycan_where_he_cast_it() {
     .build();
     s.hero(lycan).cast_on(Ab::WOLF_BITE, ally).until_cast();
     s.advance(500.ms());
-    s.observe(lycan).pos.assert_near(arena_east(0), fixed!(16));
+    s.observe(lycan)
+        .pos
+        .assert_near(arena_east(0), fixed!(0.01));
 }
 
 #[test]
@@ -316,9 +318,11 @@ fn largo_catchy_lick_overpulls_onto_caster() {
     s.hero(largo).cast_on(ab("largo_catchy_lick"), axe);
     s.advance(0.9.s());
 
-    s.observe(axe)
-        .pos
-        .assert_near(arena_east(93), Fixed::from_int(75));
+    // Rank four pulls up to 325 of 350. Clearance may move the landing by
+    // a grid cell (64), but it must stay in front of Largo outside his hull.
+    let landing = s.observe(axe).pos;
+    landing.assert_outside(ARENA_WEST, Fixed::from_int(24));
+    landing.assert_near(arena_east(25), Fixed::from_int(64));
 }
 
 /// Catalog case bota already matches: it passes in bota and in live Dota 7.42a (build 6997).
@@ -347,16 +351,15 @@ fn slardar_water_puddle_triggers_wandering_waters_speed() {
     .build();
 
     s.advance(0.2.s());
-    s.observe(sven)
-        .move_speed
-        .assert_near(Fixed::from_int(325), Fixed::from_int(2));
+    s.observe(sven).move_speed.assert_eq(Fixed::from_int(325));
 
     s.hero(slardar).cast(ab("slardar_slithereen_crush"));
     s.advance(0.9.s());
 
     s.observe(sven)
         .move_speed
-        .assert_near(Fixed::from_int(211), Fixed::from_int(8));
+        // Crush slows 35%, so 325 × 0.65 = 211.25.
+        .assert_near(Fixed::from_ratio(845, 4), Fixed::from_ratio(1, 1000));
 }
 
 /// Catalog case bota already matches: it passes in bota and in live Dota 7.42a (build 6997).
@@ -390,9 +393,7 @@ fn cast_ignores_dont_resume_attack_behavior_flag() {
     s.hero(tb).cast_on(ab("terrorblade_sunder"), axe);
     s.advance(1.0.s());
 
-    s.observe(tb)
-        .pos
-        .assert_near(ARENA_WEST, Fixed::from_int(30));
+    s.observe(tb).pos.assert_eq(ARENA_WEST);
 }
 
 /// Catalog case bota already matches: it passes in bota and in live Dota 7.42a (build 6997).
@@ -432,4 +433,40 @@ fn tracking_lotus_reflection_reuses_original_caster_damage() {
     s.advance(1.5.s());
 
     s.observe(sky).hp.assert_ge(1205);
+}
+
+/// Refutes the red case that Event Horizon slows an idle enemy facing Enigma: Dota 7.42a slows by
+/// the level-one 6 % only an enemy facing away from him (325 -> 305.5); one facing him keeps 325,
+/// as in bota. The red case asked for a facing the oracle did not keep (the hero faced away).
+#[test]
+fn event_horizon_leaves_an_idle_enemy_facing_enigma_at_full_speed() {
+    let (mut s, [_, sven]) = TestServer::arena([
+        Seat::rad(HeroId::ENIGMA).at(arena_east(500)).passive(),
+        Seat::dire(HeroId::SVEN)
+            .at(arena_east(0))
+            .facing(arena_east(1000))
+            .passive(),
+    ])
+    .build();
+    s.advance(500.ms());
+    s.observe(sven)
+        .move_speed
+        .assert_near(fixed!(325), fixed!(0.001));
+}
+
+/// The other half of the Event Horizon rule: an idle enemy facing away from Enigma is slowed by 6 %.
+#[test]
+fn event_horizon_slows_an_idle_enemy_facing_away_from_enigma() {
+    let (mut s, [_, sven]) = TestServer::arena([
+        Seat::rad(HeroId::ENIGMA).at(arena_east(0)).passive(),
+        Seat::dire(HeroId::SVEN)
+            .at(arena_east(500))
+            .facing(arena_east(1000))
+            .passive(),
+    ])
+    .build();
+    s.advance(500.ms());
+    s.observe(sven)
+        .move_speed
+        .assert_near(fixed!(305.5), fixed!(0.001));
 }

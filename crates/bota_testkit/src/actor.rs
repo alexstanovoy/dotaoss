@@ -1168,7 +1168,11 @@ impl<'a> OrderReceipt<'a> {
                 PendingKind::Move(_) => panic!("until_hit_on requires Attack, Cast, or UseItem"),
             })
         });
-        if let Some(victim) = r.cmd.server.resolve_entity_rec_name(seat_idx, tgt_id) {
+        let victim = match target.target_actor() {
+            Some(actor) => r.cmd.server.resolve_actor_rec_name(actor),
+            None => r.cmd.server.resolve_entity_rec_name(seat_idx, tgt_id),
+        };
+        if let Some(victim) = victim {
             let inflictor = match r.kind {
                 PendingKind::Attack => Some("__attack__".to_string()),
                 PendingKind::Cast(ab) => ability_key(ab).map(str::to_string),

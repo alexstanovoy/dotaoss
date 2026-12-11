@@ -1,16 +1,9 @@
-//! Dual-verified RED regression suite for newly discovered `bota` parity bugs against Dota `7.42a`
-//! (`build 6997`).
-//!
-//! Every test in this file:
-//! - uses only recorded `TestServer::observe(...)` assertions (never raw `assert!`),
-//! - FAILS cleanly on current `bota` with zero order-rejection panics, and
-//! - PASSES cleanly on live headless Dota `7.42a` with `error=0`, `mismatch=0`, and
-//!   `assertions_passed == assertions_total >= 1`.
+//! Regression candidates for build 6997. Retain passing controls when moving the cases.
 
 use bota_core::{hero_by_key, item_by_key};
 use bota_proto::{AbilityId, EffectId, Fixed, HeroId, ItemId};
 use bota_testkit::vscript::catalog;
-use bota_testkit::{ARENA_WEST, DurationExt, Seat, TestServer, arena_east, arena_offset};
+use bota_testkit::{ARENA_WEST, DurationExt, Seat, TestServer, arena_east};
 
 fn hero(key: &str) -> HeroId {
     hero_by_key(key).unwrap_or_else(|| panic!("unknown hero key: {key}"))
@@ -77,7 +70,7 @@ fn bota_bug_nyx_spiked_carapace_double_mitigates_reflected_damage() {
 /// - Root cause: `crates/bota_server/src/game/systems/visage.rs:880-905`.
 /// - Bug class: Break / passive disable handling.
 #[test]
-#[ignore = "pv3 RED: W11 hero lane (layers of G-ARCH-1..8)"]
+#[ignore = "pv3 RED: W14 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_visage_gravekeepers_cloak_not_disabled_by_break() {
     let (mut s, [visage, viper, lina]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_visage"))
@@ -244,7 +237,7 @@ fn bota_bug_oracle_false_promise_settlement_ignores_holy_locket() {
 /// - Root cause: `crates/bota_server/src/game/systems/phoenix.rs:673`.
 /// - Bug class: Ability cast state / mana restoration timing.
 #[test]
-#[ignore = "pv3 RED: W12 hero lane (layers of G-ARCH-1..8)"]
+#[ignore = "pv3 RED: W15 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_phoenix_supernova_does_not_restore_mana_on_cast() {
     let (mut s, [phx, _axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_phoenix"))
@@ -277,7 +270,7 @@ fn bota_bug_phoenix_supernova_does_not_restore_mana_on_cast() {
 /// - Root cause: `crates/bota_server/src/game/systems/meepo.rs:272-299`.
 /// - Bug class: Status flags & periodic healing cadence.
 #[test]
-#[ignore = "pv3 RED: W16 hero lane (layers of G-ARCH-1..8)"]
+#[ignore = "pv3 RED: W18 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_meepo_dig_scepter_flags_and_heal_cadence() {
     let (mut s, [meepo, _axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_meepo"))
@@ -359,7 +352,7 @@ fn bota_bug_cast_lotus_reflection_executes_after_original_spell() {
 /// - Root cause: `crates/bota_server/src/game/systems/gyrocopter.rs:367`.
 /// - Bug class: Missing Lotus Orb reflection on impact projectile.
 #[test]
-#[ignore = "pv3 RED: W16 hero lane (layers of G-ARCH-1..8)"]
+#[ignore = "pv3 RED: W23 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_gyrocopter_homing_missile_not_reflected_by_lotus_orb() {
     let (mut s, [gyro, axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_gyrocopter"))
@@ -396,7 +389,7 @@ fn bota_bug_gyrocopter_homing_missile_not_reflected_by_lotus_orb() {
 /// - Root cause: `crates/bota_server/src/game/systems/tusk.rs:776-785`.
 /// - Bug class: Spell reflection vs impact damage ordering.
 #[test]
-#[ignore = "pv3 RED: W16 hero lane (layers of G-ARCH-1..8)"]
+#[ignore = "pv3 RED: W19 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_tusk_snowball_lotus_reflection_negates_incoming_damage() {
     let (mut s, [tusk, axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_tusk"))
@@ -435,7 +428,7 @@ fn bota_bug_tusk_snowball_lotus_reflection_negates_incoming_damage() {
 ///   `crates/bota_server/src/game/systems/huskar.rs:610-635`.
 /// - Bug class: Spell block/reflection timing (BlockTiming::Cast vs Impact).
 #[test]
-#[ignore = "pv3 RED: W16 hero lane (layers of G-ARCH-1..8)"]
+#[ignore = "pv3 RED: W21 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_huskar_life_break_reflects_on_cast_instead_of_impact() {
     let (mut s, [huskar, axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_huskar"))
@@ -457,15 +450,21 @@ fn bota_bug_huskar_life_break_reflects_on_cast_instead_of_impact() {
     s.advance(0.1.s());
     s.hero(axe).hold();
     s.advance(0.1.s());
-    s.hero(huskar).cast_on(ab("huskar_life_break"), axe);
-    s.advance(0.8.s());
-
+    s.hero(huskar)
+        .cast_on(ab("huskar_life_break"), axe)
+        .until_cast();
+    // 1200 / 30 = 40 per tick. Five ticks into the charge the original
+    // cannot have reached the target 450 away. A reflected jump has not begun.
+    s.advance(166.ms());
+    s.observe(axe).pos.assert_eq(arena_east(450));
+    s.advance(600.ms());
+    // Both finish at the target end, inside one impact radius of the cast target.
     s.observe(huskar)
         .pos
-        .assert_near(arena_offset(371, 7), Fixed::from_int(70));
+        .assert_near(arena_east(450), Fixed::from_int(128));
     s.observe(axe)
         .pos
-        .assert_near(arena_offset(429, 7), Fixed::from_int(70));
+        .assert_near(arena_east(450), Fixed::from_int(48));
 }
 
 /// Lotus-reflected Oracle Fortune's End must channel rather than releasing at 0s.
@@ -477,7 +476,7 @@ fn bota_bug_huskar_life_break_reflects_on_cast_instead_of_impact() {
 /// - Root cause: `crates/bota_server/src/game/systems/oracle.rs:197-199`.
 /// - Bug class: Reflected channeled ability immediate release.
 #[test]
-#[ignore = "pv3 RED: W14 hero lane (layers of G-ARCH-1..8)"]
+#[ignore = "pv3 RED: W17 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_oracle_fortunes_end_lotus_reflection_cancels_channel_immediately() {
     let (mut s, [oracle, axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_oracle"))
@@ -514,7 +513,7 @@ fn bota_bug_oracle_fortunes_end_lotus_reflection_cancels_channel_immediately() {
 /// - Root cause: `crates/bota_server/src/game/systems/shadow_shaman.rs:231-235`.
 /// - Bug class: Reflected channeled ability damage link omitted.
 #[test]
-#[ignore = "pv3 RED: W14 hero lane (layers of G-ARCH-1..8)"]
+#[ignore = "pv3 RED: W17 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_shadow_shaman_shackles_lotus_reflection_deals_zero_damage() {
     let (mut s, [ss, axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_shadow_shaman"))
@@ -593,7 +592,7 @@ fn bota_bug_lion_mana_drain_lotus_reflection_never_ticks() {
 /// - Root cause: `crates/bota_server/src/game/systems/shadow_shaman.rs:192`.
 /// - Bug class: Soulbind duplicate overwrites single-slot channel state.
 #[test]
-#[ignore = "pv3 RED: W14 hero lane (layers of G-ARCH-1..8)"]
+#[ignore = "pv3 RED: W17 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_grimstroke_soulbind_shadow_shaman_shackles_cancels_both() {
     let (mut s, [grim, ss, axe, sven]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_grimstroke"))
@@ -637,7 +636,7 @@ fn bota_bug_grimstroke_soulbind_shadow_shaman_shackles_cancels_both() {
 /// - Root cause: `crates/bota_server/src/game/systems/lion.rs:229, 287`.
 /// - Bug class: Soulbind duplicate tears down primary channel target.
 #[test]
-#[ignore = "pv3 RED: W14 hero lane (layers of G-ARCH-1..8)"]
+#[ignore = "pv3 RED: W17 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_grimstroke_soulbind_lion_mana_drain_drops_primary_target() {
     let (mut s, [grim, lion, axe, _sven]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_grimstroke"))
@@ -671,7 +670,7 @@ fn bota_bug_grimstroke_soulbind_lion_mana_drain_drops_primary_target() {
     let obs = s.observe(axe);
     obs.mana.assert_le(560);
     obs.move_speed
-        .assert_near(Fixed::from_ratio(2205, 10), Fixed::from_int(15));
+        .assert_near(Fixed::from_ratio(2205, 10), Fixed::from_ratio(1, 1000));
 }
 
 /// Grimstroke Soulbind + Pudge Dismember must also pull the Soulbound secondary target.
@@ -683,7 +682,7 @@ fn bota_bug_grimstroke_soulbind_lion_mana_drain_drops_primary_target() {
 /// - Root cause: `crates/bota_server/src/game/systems/pudge.rs:351`.
 /// - Bug class: Soulbind channel tick ignores secondary bound target.
 #[test]
-#[ignore = "pv3 RED: W14 hero lane (layers of G-ARCH-1..8)"]
+#[ignore = "pv3 RED: W17 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_grimstroke_soulbind_pudge_dismember_does_not_pull_secondary() {
     let (mut s, [grim, pudge, axe, sven]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_grimstroke"))
@@ -711,12 +710,20 @@ fn bota_bug_grimstroke_soulbind_pudge_dismember_does_not_pull_secondary() {
     s.advance(0.2.s());
     s.hero(grim).cast_on(ab("grimstroke_soul_chain"), axe);
     s.advance(0.5.s());
-    s.hero(pudge).cast_on(ab("pudge_dismember"), axe);
-    s.advance(1.2.s());
-
-    s.observe(sven)
-        .pos
-        .assert_near(arena_offset(470, 0), Fixed::from_int(30));
+    s.hero(pudge)
+        .cast_on(ab("pudge_dismember"), axe)
+        .until_cast();
+    s.advance(1.s());
+    // Pull 75 units/s. Thirty steps after release plus the release step
+    // if the pull ran on it: x in [550 − 31 × 2.5, 550 − 30 × 2.5].
+    s.observe(sven).pos.assert_near(
+        arena_east(475)
+            - bota_proto::Vec2 {
+                x: Fixed::from_ratio(5, 4),
+                y: Fixed::ZERO,
+            },
+        Fixed::from_ratio(5, 4),
+    );
 }
 
 // =============================================================================
@@ -969,7 +976,7 @@ fn bota_bug_grimstroke_phantoms_embrace_ignores_status_resistance() {
 /// - Root cause: `crates/bota_server/src/game/systems/oracle.rs:169-173, 400-404`.
 /// - Bug class: Cast targeting / Debuff Immunity ally restriction.
 #[test]
-#[ignore = "pv3 RED: W14 hero lane (layers of G-ARCH-1..8)"]
+#[ignore = "pv3 RED: W17 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_oracle_cannot_cast_purifying_flames_on_bkb_ally() {
     let (mut s, [oracle, sven, _axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_oracle"))
@@ -1033,9 +1040,7 @@ fn bota_bug_forced_relocation_does_not_cancel_move_order() {
     s.hero(axe).move_to(arena_east(950));
     s.advance(3.5.s());
 
-    s.observe(axe)
-        .pos
-        .assert_near(arena_offset(289, 6), Fixed::from_int(80));
+    s.observe(axe).pos.assert_eq(arena_east(300));
 }
 
 /// Visage Shard Stone Form on Gravekeeper's Cloak must not activate when Summon Familiars is unlearned.
@@ -1048,7 +1053,7 @@ fn bota_bug_forced_relocation_does_not_cancel_move_order() {
 /// - Root cause: `crates/bota_server/src/game/systems/visage.rs:227-231`.
 /// - Bug class: Shard ability prerequisite / unlearned dependency check.
 #[test]
-#[ignore = "pv3 RED: W11 hero lane (layers of G-ARCH-1..8)"]
+#[ignore = "pv3 RED: W14 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_visage_shard_stone_form_works_without_familiars_learned() {
     let (mut s, [visage, _axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_visage"))
@@ -1083,7 +1088,7 @@ fn bota_bug_visage_shard_stone_form_works_without_familiars_learned() {
 /// - Root cause: `crates/bota_server/src/game/systems/kez.rs:633-659`.
 /// - Bug class: Ability cast-point windup state & mana spend timing.
 #[test]
-#[ignore = "pv3 RED: W15 hero lane (layers of G-ARCH-1..8)"]
+#[ignore = "pv3 RED: W22 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_kez_raptor_dance_windup_stuns_and_spends_mana_early() {
     let (mut s, [kez, _axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_kez"))
@@ -1119,7 +1124,7 @@ fn bota_bug_kez_raptor_dance_windup_stuns_and_spends_mana_early() {
 /// - Root cause: `crates/bota_server/src/game/systems/bane.rs:321-325` (`begin_nightmare`).
 /// - Bug class: Hero ability ModFlags omission.
 #[test]
-#[ignore = "pv3 RED: W14 hero lane (layers of G-ARCH-1..8)"]
+#[ignore = "pv3 RED: W17 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_bane_nightmare_missing_rooted_and_phased_flags() {
     let (mut s, [bane, ursa]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_bane"))
@@ -1159,7 +1164,7 @@ fn bota_bug_bane_nightmare_missing_rooted_and_phased_flags() {
 ///   `crates/bota_server/src/game/systems/stats.rs:4508-4511`.
 /// - Bug class: Hero ability ModFlags omission & early stats return.
 #[test]
-#[ignore = "pv3 RED: W13 hero lane (layers of G-ARCH-1..8)"]
+#[ignore = "pv3 RED: W16 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_lifestealer_scepter_infest_enemy_missing_rooted_and_ethereal() {
     let (mut s, [ls, axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_life_stealer"))
@@ -1193,7 +1198,7 @@ fn bota_bug_lifestealer_scepter_infest_enemy_missing_rooted_and_ethereal() {
 /// - Root cause: `crates/bota_server/src/game/systems/earth_spirit.rs:850-852`.
 /// - Bug class: Hero ability ModFlags omission.
 #[test]
-#[ignore = "pv3 RED: W12 hero lane (layers of G-ARCH-1..8)"]
+#[ignore = "pv3 RED: W15 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_earth_spirit_enchant_remnant_missing_ethereal_and_phased() {
     let (mut s, [es, axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_earth_spirit"))
@@ -1228,7 +1233,7 @@ fn bota_bug_earth_spirit_enchant_remnant_missing_ethereal_and_phased() {
 /// - Root cause: `crates/bota_server/src/game/systems/earth_spirit.rs:1221`.
 /// - Bug class: Hero ability ModFlags omission.
 #[test]
-#[ignore = "pv3 RED: W12 hero lane (layers of G-ARCH-1..8)"]
+#[ignore = "pv3 RED: W15 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_earth_spirit_rolling_boulder_missing_rooted_and_phased() {
     let (mut s, [es, _axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_earth_spirit"))
@@ -1294,7 +1299,7 @@ fn bota_bug_snapfire_gobble_up_wrong_flags_and_stale_position() {
     obs.rooted.assert_true();
     obs.muted.assert_true();
     obs.ethereal.assert_true();
-    obs.pos.assert_near(ARENA_WEST, Fixed::from_int(30));
+    obs.pos.assert_eq(ARENA_WEST);
 }
 
 /// Centaur Warrunner Scepter Work Horse (Hitch a Ride) must set `rooted`, `ethereal`, and `phased`.
@@ -1306,7 +1311,7 @@ fn bota_bug_snapfire_gobble_up_wrong_flags_and_stale_position() {
 /// - Root cause: `crates/bota_server/src/game/systems/centaur.rs:484`.
 /// - Bug class: Hero ability ModFlags omission.
 #[test]
-#[ignore = "pv3 RED: W16 hero lane (layers of G-ARCH-1..8)"]
+#[ignore = "pv3 RED: W19 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_centaur_work_horse_cart_missing_rooted_ethereal_phased() {
     let (mut s, [cent, sven, _axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_centaur"))
@@ -1349,7 +1354,7 @@ fn bota_bug_centaur_work_horse_cart_missing_rooted_ethereal_phased() {
 ///   `crates/bota_server/src/game/systems/stats.rs:4508-4511`.
 /// - Bug class: Hero ability ModFlags omission & early stats return.
 #[test]
-#[ignore = "pv3 RED: W12 hero lane (layers of G-ARCH-1..8)"]
+#[ignore = "pv3 RED: W15 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_chaos_knight_phantasm_invuln_missing_stunned_and_disarmed() {
     let (mut s, [ck, _axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_chaos_knight"))
@@ -1383,7 +1388,7 @@ fn bota_bug_chaos_knight_phantasm_invuln_missing_stunned_and_disarmed() {
 /// - Root cause: `crates/bota_server/src/game/systems/naga_siren.rs:124-127`.
 /// - Bug class: Hero ability ModFlags omission.
 #[test]
-#[ignore = "pv3 RED: W12 hero lane (layers of G-ARCH-1..8)"]
+#[ignore = "pv3 RED: W15 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_naga_siren_mirror_image_invuln_missing_disarmed() {
     let (mut s, [naga, _axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_naga_siren"))
@@ -1417,7 +1422,7 @@ fn bota_bug_naga_siren_mirror_image_invuln_missing_disarmed() {
 /// - Root cause: `crates/bota_server/src/game/systems/phantom_lancer.rs:413-416`.
 /// - Bug class: Hero ability ModFlags omission.
 #[test]
-#[ignore = "pv3 RED: W11 hero lane (layers of G-ARCH-1..8)"]
+#[ignore = "pv3 RED: W14 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_phantom_lancer_doppelganger_missing_stunned_and_ethereal() {
     let (mut s, [pl, _axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_phantom_lancer"))
@@ -1451,7 +1456,7 @@ fn bota_bug_phantom_lancer_doppelganger_missing_stunned_and_ethereal() {
 /// - Root cause: `crates/bota_server/src/game/systems/morphling.rs:119`.
 /// - Bug class: Hero ability ModFlags omission.
 #[test]
-#[ignore = "pv3 RED: W17 hero lane (layers of G-ARCH-1..8)"]
+#[ignore = "pv3 RED: W20 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_morphling_waveform_missing_phased() {
     let (mut s, [morph, _axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_morphling"))
@@ -1490,7 +1495,7 @@ fn bota_bug_morphling_waveform_missing_phased() {
 /// east of Void Spirit and gazes 450 further east, 130 wide; Axe walks south across it 246 units
 /// in front of the remnant, on ground Dota keeps (x 14144, y 4750..5500).
 #[test]
-#[ignore = "pv3 RED: W18 G-ARCH-4 motion (wire)"]
+#[ignore = "pv3 RED: W24 G-ARCH-4 motion (wire)"]
 fn bota_bug_void_spirit_aether_remnant_pull_wrongly_sets_stunned() {
     let (mut s, [vs, axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_void_spirit"))

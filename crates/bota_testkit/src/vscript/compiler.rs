@@ -173,7 +173,8 @@ fn validate_scenario(scenario: &ScenarioIr) -> Result<(), CompileError> {
                 | WaitEventIr::Death { actor }
                 | WaitEventIr::CastComplete { actor, .. }
                 | WaitEventIr::ItemUsed { actor, .. }
-                | WaitEventIr::Arrived { actor, .. } => check_actor(&actors, actor)?,
+                | WaitEventIr::Arrived { actor, .. }
+                | WaitEventIr::HealthDecreased { actor, .. } => check_actor(&actors, actor)?,
             },
             StepIr::AdvanceTicks { .. } => {}
         }
@@ -540,6 +541,7 @@ local function order_state(u, kind, obj, name)
   if obj ~= nil and not obj:IsNull() then
     s.cd = obj:GetCooldownTimeRemaining()
     s.level = obj:GetLevel()
+    s.hidden = obj.IsHidden and obj:IsHidden() or false
     s.toggle = obj.GetToggleState and obj:GetToggleState() or false
     s.charges = obj.GetCurrentCharges and obj:GetCurrentCharges() or 0
     s.slot = obj.GetItemSlot and obj:GetItemSlot() or -1
@@ -561,6 +563,7 @@ local function order_taken(u, s)
     if obj:IsNull() then return s.kind == "item" end
     return started or obj:IsInAbilityPhase() or obj:IsChanneling() or u:GetCurrentActiveAbility() == obj
       or obj:GetCooldownTimeRemaining() > s.cd + 0.01 or u:GetMana() < s.mana - 0.5
+      or (obj.IsHidden and obj:IsHidden() ~= s.hidden)
       or (obj.GetToggleState and obj:GetToggleState() ~= s.toggle)
       or (obj.GetCurrentCharges and obj:GetCurrentCharges() ~= s.charges)
   elseif s.kind == "learn" then
@@ -1051,7 +1054,12 @@ fn emit_scenario_body(out: &mut String, scenario: &ScenarioIr, options: &Vscript
           finish_case()
           return nil
         end
-        if satisfied or wait_elapsed >= st.max_ticks then
+        if not satisfied and wait_elapsed >= st.max_ticks then
+          fatal_error = string.format("tick %d step %d: wait timed out after %d ticks", current_tick, step_idx, wait_elapsed)
+          finish_case()
+          return nil
+        end
+        if satisfied then
           wait_ctx = nil
           step_idx = step_idx + 1
         else
@@ -1162,6 +1170,16 @@ fn emit_wait_step(out: &mut String, event: &WaitEventIr, max_ticks: u32, comment
         "  steps[#steps + 1] = {{ kind = \"wait\", max_ticks = {max_ticks},"
     );
     match event {
+        WaitEventIr::HealthDecreased {
+            actor,
+            from_checkpoint,
+        } => {
+            let (actor, checkpoint) = (lua_str(actor), lua_str(from_checkpoint));
+            let _ = writeln!(
+                out,
+                "    done = function(ctx) local u = actors[{actor}]; local base = checkpoint_hp[{checkpoint}] and checkpoint_hp[{checkpoint}][{actor}]; if base == nil then error(\"missing HP snapshot\") end; return (safe_alive(u) and u:GetHealth() or 0) < base end,"
+            );
+        }
         WaitEventIr::Damage { victim, inflictor } => {
             let v = lua_str(victim);
             if let Some(ik) = inflictor {
@@ -2070,6 +2088,16 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
     let bug = lua_bug_args(a.expected_dota_bug.as_ref());
     let _ = writeln!(out, "      do local u = actors[{actor}]");
     match &a.kind {
+        AssertionKind::HealthFractionNear { expected, tol } => {
+            let _ = writeln!(
+                out,
+                "        local fraction = safe_valid(u) and u:GetMaxHealth() > 0 and u:GetHealth() / u:GetMaxHealth() or 0"
+            );
+            let _ = writeln!(
+                out,
+                "        assert_near({cp}, {aid}, {actor}, \"health_fraction\", fraction, {expected}, {tol}{bug})"
+            );
+        }
         AssertionKind::HpEq { expected } => {
             let _ = writeln!(
                 out,
@@ -2162,6 +2190,13 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
                 "        assert_bool({cp}, {aid}, {actor}, \"alive\", safe_alive(u), {exp}{bug})"
             );
         }
+        AssertionKind::PositionOutside { x, y, radius } => {
+            let target = lua_vec(Pos2::new(*x, *y));
+            let _ = writeln!(
+                out,
+                "        assert_bool({cp}, {aid}, {actor}, \"outside\", safe_valid(u) and (u:GetAbsOrigin() - {target}):Length2D() > {radius}, true{bug})"
+            );
+        }
         AssertionKind::PosNear { x, y, tol } => {
             let target = lua_vec(Pos2::new(*x, *y));
             let _ = writeln!(
@@ -2222,7 +2257,7 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
             );
             let _ = writeln!(
                 out,
-                "        assert_near({cp}, {aid}, {actor}, {prop}, ab and ab:GetCooldownTimeRemaining() or -1, {expected:.3}, {tol:.3}{bug})"
+                "        assert_near({cp}, {aid}, {actor}, {prop}, ab and ab:GetCooldownTimeRemaining() or -1, {expected:.9}, {tol:.9}{bug})"
             );
         }
         AssertionKind::AbilityChargesEq {
@@ -2274,7 +2309,7 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
             let _ = writeln!(out, "        local it = find_item_by_name(u, {ik})");
             let _ = writeln!(
                 out,
-                "        assert_near({cp}, {aid}, {actor}, {prop}, it and it:GetCooldownTimeRemaining() or -1, {expected:.3}, {tol:.3}{bug})"
+                "        assert_near({cp}, {aid}, {actor}, {prop}, it and it:GetCooldownTimeRemaining() or -1, {expected:.9}, {tol:.9}{bug})"
             );
         }
         AssertionKind::ItemChargesEq { item_key, expected } => {
@@ -2304,7 +2339,7 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
         AssertionKind::ArmorNear { expected, tol } => {
             let _ = writeln!(
                 out,
-                "        assert_near({cp}, {aid}, {actor}, \"armor\", safe_valid(u) and u:GetPhysicalArmorValue(false) or -999, {expected:.3}, {tol:.3}{bug})"
+                "        assert_near({cp}, {aid}, {actor}, \"armor\", safe_valid(u) and u:GetPhysicalArmorValue(false) or -999, {expected:.9}, {tol:.9}{bug})"
             );
         }
         AssertionKind::ArmorRange { min, max } => {
@@ -2322,7 +2357,7 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
         AssertionKind::MoveSpeedNear { expected, tol } => {
             let _ = writeln!(
                 out,
-                "        assert_near({cp}, {aid}, {actor}, \"move_speed\", safe_valid(u) and u:GetIdealSpeed() or -1, {expected:.3}, {tol:.3}{bug})"
+                "        assert_near({cp}, {aid}, {actor}, \"move_speed\", safe_valid(u) and u:GetIdealSpeed() or -1, {expected:.9}, {tol:.9}{bug})"
             );
         }
         AssertionKind::MoveSpeedRange { min, max } => {

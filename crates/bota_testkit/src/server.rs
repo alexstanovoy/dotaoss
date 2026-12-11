@@ -813,9 +813,7 @@ impl TestServer {
     ) -> Vec<UnitHandle> {
         self.wait_summons_within(owner, inflictor, min_count, DEFAULT_WAIT)
     }
-    /// Waits for `owner`'s `ordinal`-th live summon from `ability`; `unit_key` is the summon's
-    /// Dota unit name. The export cannot bind a summon yet, so a recorded scenario is marked
-    /// unsupported rather than run against Dota without it.
+    /// Finds a real owned summon and records its identity for native/VScript assertions.
     #[track_caller]
     pub fn summoned(
         &mut self,
@@ -849,19 +847,39 @@ impl TestServer {
         unit
     }
 
-    /// Waits until `actor`'s health drops below the `baseline` observation.
+    /// Bind an existing illusion of this hero in both simulations.
+    #[track_caller]
+    pub fn illusion(&self, owner: SeatHandle, ordinal: u8) -> UnitHandle {
+        // `illusions_of` binds each illusion for the export by its order of creation.
+        self.illusions_of(owner)[usize::from(ordinal)]
+    }
+
+    /// Waits for health loss relative to a recorded snapshot, independent of raw HP scale.
     #[track_caller]
     pub fn wait_health_decrease(&mut self, actor: impl IntoActor, baseline: Observed<i32>) {
         let actor = actor.into_actor();
-        let bound = baseline.value();
-        self.wait_until(
-            DEFAULT_WAIT,
-            &format!("{actor:?} health below {bound}"),
-            |s| s.try_actor_view(actor).map_or(0, |u| u.hp) < bound,
-        );
-        self.mark_export_unsupported(format!(
-            "waits for {actor:?} health to drop, which the export has no wait for"
-        ));
+        let before = self.current_tick();
+        self.wait_until(DEFAULT_WAIT, "health decreases", |server| {
+            server.try_actor_view(actor).map_or(0, |u| u.hp) < baseline.value()
+        });
+        if let (Some(name), Some(checkpoint)) = (
+            self.resolve_actor_rec_name(actor),
+            baseline.hp_checkpoint_label(),
+        ) {
+            self.record_causal_wait(
+                before,
+                self.current_tick(),
+                WaitEventIr::HealthDecreased {
+                    actor: name,
+                    from_checkpoint: checkpoint,
+                },
+                self.duration_to_ticks_min1(DEFAULT_WAIT),
+            );
+        } else {
+            self.mark_export_unsupported(
+                "health wait needs a recorded actor HP snapshot".to_string(),
+            );
+        }
     }
 
     fn mark_export_unsupported(&self, what: String) {

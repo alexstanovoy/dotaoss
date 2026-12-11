@@ -320,6 +320,86 @@ fn run_in_bota_executes_scenario_ir_and_checks_all_assertions() {
 }
 
 #[test]
+fn an_unmet_causal_wait_fails_before_the_next_assertion() {
+    let mut scenario = sven_vs_pudge_scenario();
+    scenario.steps.insert(
+        0,
+        StepIr::WaitUntil {
+            event: WaitEventIr::Death {
+                actor: "dire_1".into(),
+            },
+            max_ticks: 2,
+        },
+    );
+    let error = run_in_bota(&scenario).expect_err("Pudge is alive");
+    assert!(error.contains("wait timed out after 2 ticks"), "{error}");
+}
+
+#[test]
+fn an_owned_bear_has_its_own_pools_in_the_scenario() {
+    let mut scenario = ScenarioIr::new("owned_bear");
+    let mut druid = HeroSetupIr::new(
+        "druid",
+        TeamIr::Radiant,
+        "npc_dota_hero_lone_druid",
+        Pos2::from_vec2(ARENA_WEST),
+    );
+    let ability = "lone_druid_spirit_bear";
+    druid.abilities.push(LearnedAbilityIr {
+        ability_key: ability.into(),
+        level: 1,
+    });
+    scenario.setup.heroes.push(druid);
+    scenario.steps = vec![
+        StepIr::Order {
+            actor: "druid".into(),
+            order: OrderIr::CastNoTarget {
+                ability_key: ability.into(),
+            },
+            expect_rejected: Some(false),
+        },
+        StepIr::BindSummon {
+            actor: "bear".into(),
+            owner: "druid".into(),
+            ability_key: ability.into(),
+            unit_key: "npc_dota_lone_druid_bear1".into(),
+            ordinal: 0,
+        },
+        StepIr::Checkpoint(CheckpointIr {
+            label: "bear_ready".into(),
+            capture_actors: vec!["bear".into()],
+            assertions: vec![
+                AssertionIr::new(
+                    "health",
+                    "bear",
+                    AssertionKind::MaxHpRange {
+                        min: 1500,
+                        max: 1500,
+                    },
+                ),
+                AssertionIr::new(
+                    "mana",
+                    "bear",
+                    AssertionKind::MaxManaRange { min: 300, max: 300 },
+                ),
+                AssertionIr::new(
+                    "fraction",
+                    "bear",
+                    AssertionKind::HealthFractionNear {
+                        expected: 1.0,
+                        tol: 0.0,
+                    },
+                ),
+            ],
+        }),
+    ];
+    compile_to_vscript(&scenario, &VscriptOptions::default()).expect("supported summon");
+    let run = run_in_bota(&scenario).expect("bear should spawn");
+    assert_eq!(run.assertions.len(), 4);
+    assert!(run.passed, "{:?}", run.assertions);
+}
+
+#[test]
 fn emit_bota_testkit_rust_produces_idiomatic_black_box_test() {
     let sc = sven_vs_pudge_scenario();
     let ev = OracleEvidence {

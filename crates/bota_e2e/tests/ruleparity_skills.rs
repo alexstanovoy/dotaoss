@@ -99,7 +99,8 @@ fn skills_infest_boosts_allied_movement_until_consume() {
     s.observe(ally)
         .move_speed
         .assert_near(fixed!(373.75), fixed!(0.001));
-    s.hero(naix).cast(Ab::CONSUME).until_cast();
+    s.hero(naix).cast(Ab::CONSUME);
+    s.wait_status_end(naix, bota_proto::StatusFlags::INVULNERABLE);
     s.advance(166.ms());
     s.observe(naix).invulnerable.assert_false();
     s.observe(ally)

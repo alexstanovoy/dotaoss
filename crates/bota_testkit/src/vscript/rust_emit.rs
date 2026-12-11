@@ -202,21 +202,20 @@ pub fn emit_bota_testkit_rust(scenario: &ScenarioIr, evidence: &OracleEvidence) 
                 owner,
                 ordinal,
             } => {
-                let _ = writeln!(
-                    out,
-                    "    // bind {actor}: {owner}'s illusion #{ordinal} (no Rust form yet)"
-                );
+                let (actor, owner) = (sanitize_ident(actor), sanitize_ident(owner));
+                let _ = writeln!(out, "    let {actor} = s.illusion({owner}, {ordinal});");
             }
             StepIr::BindSummon {
                 actor,
                 owner,
+                ability_key,
                 unit_key,
                 ordinal,
-                ..
             } => {
+                let (actor, owner) = (sanitize_ident(actor), sanitize_ident(owner));
                 let _ = writeln!(
                     out,
-                    "    // bind {actor}: {owner}'s summon {unit_key} #{ordinal} (no Rust form yet)"
+                    "    let {actor} = s.summoned({owner}, ability({ability_key:?}), {unit_key:?}, {ordinal});"
                 );
             }
             StepIr::Checkpoint(cp) => {
@@ -320,13 +319,20 @@ fn scan_usage(scenario: &ScenarioIr) -> EmitUsage {
 
     for step in &scenario.steps {
         match step {
-            StepIr::BindSummon { .. } | StepIr::BindIllusion { .. } => {}
             StepIr::AdvanceTicks { .. } => {
                 u.testkit_imports.insert("DurationExt");
             }
             StepIr::WaitUntil { event, .. } => {
                 u.testkit_imports.insert("DurationExt");
                 match event {
+                    WaitEventIr::HealthDecreased {
+                        actor,
+                        from_checkpoint,
+                    } => {
+                        u.used_actors.insert(actor.clone());
+                        u.hp_snapshots
+                            .insert((from_checkpoint.clone(), actor.clone()));
+                    }
                     WaitEventIr::Damage { victim, .. } => {
                         mark_viewer(&mut u);
                         u.used_actors.insert(victim.clone());
@@ -358,7 +364,9 @@ fn scan_usage(scenario: &ScenarioIr) -> EmitUsage {
             StepIr::Order { actor, order, .. } => {
                 u.used_actors.insert(actor.clone());
                 match order {
-                    OrderIr::AttackUnit { target } | OrderIr::UseItemTarget { target, .. } => {
+                    OrderIr::AttackUnit { target }
+                    | OrderIr::UseItemTarget { target, .. }
+                    | OrderIr::GiveItem { target, .. } => {
                         u.used_actors.insert(target.clone());
                     }
                     OrderIr::CastTarget { target, .. } | OrderIr::CastVectorUnit { target, .. } => {
@@ -436,6 +444,15 @@ fn scan_usage(scenario: &ScenarioIr) -> EmitUsage {
                 }
                 CheatOpIr::TimeOfDay { .. } | CheatOpIr::MarkDamageWindow { .. } => {}
             },
+            StepIr::BindSummon { actor, owner, .. } => {
+                u.testkit_imports.insert("ability");
+                u.used_actors.insert(actor.clone());
+                u.used_actors.insert(owner.clone());
+            }
+            StepIr::BindIllusion { actor, owner, .. } => {
+                u.used_actors.insert(actor.clone());
+                u.used_actors.insert(owner.clone());
+            }
             StepIr::Checkpoint(cp) => {
                 for a in &cp.assertions {
                     u.used_actors.insert(a.actor.clone());
@@ -449,7 +466,9 @@ fn scan_usage(scenario: &ScenarioIr) -> EmitUsage {
                             u.hp_snapshots
                                 .insert((from_checkpoint.clone(), a.actor.clone()));
                         }
-                        AssertionKind::PosNear { .. }
+                        AssertionKind::HealthFractionNear { .. }
+                        | AssertionKind::PositionOutside { .. }
+                        | AssertionKind::PosNear { .. }
                         | AssertionKind::ArmorEq { .. }
                         | AssertionKind::ArmorNear { .. }
                         | AssertionKind::ArmorRange { .. }
@@ -1078,6 +1097,16 @@ fn emit_rust_wait(out: &mut String, viewer: &str, event: &WaitEventIr, timeout_m
                 rust_ms(timeout_ms)
             );
         }
+        WaitEventIr::HealthDecreased {
+            actor,
+            from_checkpoint,
+        } => {
+            let (actor, checkpoint) = (sanitize_ident(actor), sanitize_ident(from_checkpoint));
+            let _ = writeln!(
+                out,
+                "    s.wait_health_decrease({actor}, hp_{checkpoint}_{actor}.clone());"
+            );
+        }
         WaitEventIr::Arrived { actor, pos, radius } => {
             let a = sanitize_ident(actor);
             let r = radius.ceil().max(1.0) as i32;
@@ -1102,6 +1131,14 @@ fn emit_rust_assertion(out: &mut String, a: &AssertionIr) {
     let var = sanitize_ident(&a.actor);
     let bug = bug_chain(a.expected_dota_bug.as_ref());
     match &a.kind {
+        AssertionKind::HealthFractionNear { expected, tol } => {
+            let _ = writeln!(
+                out,
+                "    s.observe({var}).health_fraction{bug}.assert_near({}, {});",
+                rust_fixed(*expected),
+                rust_fixed(*tol)
+            );
+        }
         AssertionKind::HpEq { expected } => {
             let _ = writeln!(out, "    s.observe({var}).hp{bug}.assert_eq({expected});");
         }
@@ -1172,6 +1209,14 @@ fn emit_rust_assertion(out: &mut String, a: &AssertionIr) {
                 "assert_false"
             };
             let _ = writeln!(out, "    s.observe({var}).alive{bug}.{method}();");
+        }
+        AssertionKind::PositionOutside { x, y, radius } => {
+            let _ = writeln!(
+                out,
+                "    s.observe({var}).pos{bug}.assert_outside({}, {});",
+                rust_vec2(Pos2::new(*x, *y)),
+                rust_fixed(*radius)
+            );
         }
         AssertionKind::PosNear { x, y, tol } => {
             let radius = tol.ceil().max(1.0) as i32;

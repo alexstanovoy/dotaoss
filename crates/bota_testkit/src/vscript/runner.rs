@@ -204,8 +204,14 @@ pub fn run_in_bota(scenario: &ScenarioIr) -> Result<BotaRunResult, String> {
                 virtual_tick = virtual_tick.saturating_add(*ticks);
             }
             StepIr::WaitUntil { event, max_ticks } => {
-                let waited =
-                    run_bota_wait_until(&mut server, viewer, event, (*max_ticks).max(1), &actors)?;
+                let waited = run_bota_wait_until(
+                    &mut server,
+                    viewer,
+                    event,
+                    (*max_ticks).max(1),
+                    &actors,
+                    &checkpoint_hp,
+                )?;
                 virtual_tick = virtual_tick.saturating_add(waited);
             }
             StepIr::Order {
@@ -233,13 +239,39 @@ pub fn run_in_bota(scenario: &ScenarioIr) -> Result<BotaRunResult, String> {
             StepIr::Cheat { op } => {
                 apply_ir_cheat(&mut server, viewer, op, &mut actors, &mut damage_windows)?;
             }
-            StepIr::BindIllusion { .. } => {
-                return Err("the native runner cannot bind an illusion yet".to_string());
+            StepIr::BindIllusion {
+                actor,
+                owner,
+                ordinal,
+            } => {
+                let Some(ActorRef::Seat(seat)) = actors.get(owner).copied() else {
+                    return Err(format!("illusion owner '{owner}' must be a hero seat"));
+                };
+                let Some(unit) = server
+                    .illusions_of(seat)
+                    .get(usize::from(*ordinal))
+                    .copied()
+                else {
+                    return Err(format!("'{owner}' has no illusion #{ordinal}"));
+                };
+                actors.insert(actor.clone(), ActorRef::Unit(unit));
             }
-            StepIr::BindSummon { unit_key, .. } => {
-                return Err(format!(
-                    "the native runner cannot bind the summon {unit_key} yet"
-                ));
+            StepIr::BindSummon {
+                actor,
+                owner,
+                ability_key,
+                unit_key,
+                ordinal,
+            } => {
+                let Some(ActorRef::Seat(seat)) = actors.get(owner).copied() else {
+                    return Err(format!("summon owner '{owner}' must be a hero seat"));
+                };
+                let ability = resolve_ability_key(ability_key)
+                    .ok_or_else(|| format!("unknown summon ability '{ability_key}'"))?;
+                let before = server.current_tick();
+                let unit = server.summoned(seat, ability, unit_key, *ordinal);
+                virtual_tick = virtual_tick.saturating_add(server.current_tick() - before);
+                actors.insert(actor.clone(), ActorRef::Unit(unit));
             }
             StepIr::Checkpoint(cp) => {
                 let mut hp_map = BTreeMap::new();
@@ -811,6 +843,20 @@ fn eval_bota_assertion(
         .ok_or_else(|| format!("unknown actor '{}'", a.actor))?;
     let snap = server.try_actor_view(aref);
     let (passed, expected, actual) = match &a.kind {
+        AssertionKind::HealthFractionNear { expected, tol } => {
+            let current = snap.as_ref().map_or(0.0, |u| {
+                if u.max_hp > 0 {
+                    f64::from(bota_proto::Fixed::from_ratio(u.hp, u.max_hp).to_f32())
+                } else {
+                    0.0
+                }
+            });
+            (
+                (current - expected).abs() <= *tol,
+                format!("{expected} +/- {tol}"),
+                current.to_string(),
+            )
+        }
         AssertionKind::HpEq { expected } => {
             let cur = snap.map_or(0, |u| u.hp);
             (cur == *expected, expected.to_string(), cur.to_string())
@@ -899,6 +945,13 @@ fn eval_bota_assertion(
         AssertionKind::Alive { expected } => {
             let cur = snap.is_some();
             (cur == *expected, expected.to_string(), cur.to_string())
+        }
+        AssertionKind::PositionOutside { x, y, radius } => {
+            let d = snap.map_or(0.0, |u| {
+                let p = Pos2::from_vec2(u.pos);
+                (p.x - *x).hypot(p.y - *y)
+            });
+            (d > *radius, format!("dist > {radius}"), d.to_string())
         }
         AssertionKind::PosNear { x, y, tol } => {
             let d = snap.map_or(f64::INFINITY, |u| {
@@ -1175,6 +1228,7 @@ fn run_bota_wait_until(
     event: &WaitEventIr,
     max_ticks: u32,
     actors: &BTreeMap<String, ActorRef>,
+    checkpoint_hp: &BTreeMap<String, BTreeMap<String, i32>>,
 ) -> Result<u32, String> {
     let get = |name: &str| -> Result<ActorRef, String> {
         actors
@@ -1277,6 +1331,16 @@ fn run_bota_wait_until(
                     None => true,
                 }
             }
+            WaitEventIr::HealthDecreased {
+                actor,
+                from_checkpoint,
+            } => {
+                let baseline = checkpoint_hp
+                    .get(from_checkpoint)
+                    .and_then(|hp| hp.get(actor))
+                    .ok_or_else(|| format!("missing HP snapshot {from_checkpoint}/{actor}"))?;
+                server.try_actor_view(get(actor)?).map_or(0, |u| u.hp) < *baseline
+            }
             WaitEventIr::Arrived { actor, pos, radius } => {
                 let a = get(actor)?;
                 server.try_actor_view(a).is_none_or(|u| {
@@ -1285,8 +1349,11 @@ fn run_bota_wait_until(
                 })
             }
         };
-        if done || waited >= max_ticks {
+        if done {
             break;
+        }
+        if waited >= max_ticks {
+            return Err(format!("wait timed out after {max_ticks} ticks: {event:?}"));
         }
         server.step_ticks(1);
         waited += 1;

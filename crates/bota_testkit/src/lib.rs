@@ -258,6 +258,9 @@ impl IntoTarget for ActorRef {
             Self::Unit(u) => u.resolve_target(server, acting_seat),
         }
     }
+    fn target_actor(self) -> Option<ActorRef> {
+        Some(self)
+    }
 }
 
 /// Converts a compile-time [`ItemId`] or catalogued item key (`"item_abyssal_blade"`) to [`ItemId`].
@@ -354,6 +357,11 @@ impl IntoTalent for &str {
 /// fog-of-war handle namespace.
 pub trait IntoTarget: Copy {
     fn resolve_target(self, server: &TestServer, acting_seat: usize) -> Target;
+    /// The handle the test names the target by. The acting seat may know a unit of the other team
+    /// under an id of its own, so the export names such a target by its handle, not by that id.
+    fn target_actor(self) -> Option<ActorRef> {
+        None
+    }
 }
 
 impl IntoTarget for Target {
@@ -379,11 +387,17 @@ impl IntoTarget for SeatHandle {
     fn resolve_target(self, server: &TestServer, acting_seat: usize) -> Target {
         Target::Unit(server.resolve_seat_entity(acting_seat, self))
     }
+    fn target_actor(self) -> Option<ActorRef> {
+        Some(ActorRef::Seat(self))
+    }
 }
 
 impl IntoTarget for UnitHandle {
     #[track_caller]
     fn resolve_target(self, server: &TestServer, acting_seat: usize) -> Target {
         Target::Unit(server.resolve_unit_entity(acting_seat, self))
+    }
+    fn target_actor(self) -> Option<ActorRef> {
+        Some(ActorRef::Unit(self))
     }
 }

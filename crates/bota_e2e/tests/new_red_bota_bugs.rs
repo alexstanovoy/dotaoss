@@ -1,7 +1,9 @@
 //! Gameplay divergences verified against live Dota 7.42a
 //! (build 6997) through the VScript oracle. Expected values come from Dota's data.
 
-use bota_proto::{AbilityId as Ab, EffectId, EffectId as Ef, HeroId, Vec2, fixed};
+use bota_proto::{
+    AbilityId as Ab, EffectId, EffectId as Ef, Fixed, HeroId, UnitTemplateId, Vec2, fixed,
+};
 use bota_testkit::{DurationExt, Seat, TestServer, arena_east};
 
 /// Thunder Strike's four strikes are spaced two seconds apart. Status resistance affects
@@ -112,7 +114,7 @@ fn bota_bug_airborne_torrent_victim_is_phased() {
 
 /// Walrus PUNCH! disables unit collision on its victim during the airborne stun.
 #[test]
-#[ignore = "pv3 RED: W16 hero lane (layers of G-ARCH-1..8)"]
+#[ignore = "pv3 RED: W19 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_airborne_walrus_punch_victim_is_phased() {
     let (mut s, [tusk, sven]) = TestServer::arena([
         Seat::rad(HeroId::TUSK)
@@ -133,7 +135,7 @@ fn bota_bug_airborne_walrus_punch_victim_is_phased() {
 /// Nature's Grasp on bare ground does not count as a nearby tree for Nature's Guise.
 /// Treant keeps his data-defined 280 movement speed while standing on those vines.
 #[test]
-#[ignore = "pv3 RED: W16 hero lane (layers of G-ARCH-1..8)"]
+#[ignore = "pv3 RED: W18 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_bare_natures_grasp_does_not_grant_natures_guise_speed() {
     let (mut s, [treant, _]) = TestServer::arena([
         Seat::rad(HeroId::TREANT)
@@ -159,7 +161,7 @@ fn bota_bug_bare_natures_grasp_does_not_grant_natures_guise_speed() {
 }
 /// Rolling Thunder disables unit collision on an enemy during its collision knockback.
 #[test]
-#[ignore = "pv3 RED: W15 hero lane (layers of G-ARCH-1..8)"]
+#[ignore = "pv3 RED: W18 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_rolling_thunder_phases_the_knocked_back_enemy() {
     let (mut s, [pango, sven]) = TestServer::arena([
         Seat::rad(HeroId::PANGOLIER)
@@ -182,7 +184,7 @@ fn bota_bug_rolling_thunder_phases_the_knocked_back_enemy() {
 /// Morph copies the donor's base movement speed. Sven's 325 exceeds Morphling's 285 by 40;
 /// At level 6, 33 + 5 * 4.2 = 54 agility adds 54 * 0.15 = 8.1 movement speed.
 #[test]
-#[ignore = "pv3 RED: W17 hero lane (layers of G-ARCH-1..8)"]
+#[ignore = "pv3 RED: W20 hero lane (layers of G-ARCH-1..8)"]
 fn skills_bota_bug_morph_copies_the_donors_base_movement_speed() {
     let (mut s, [morph, sven]) = TestServer::arena([
         Seat::rad(HeroId::MORPHLING)
@@ -205,7 +207,7 @@ fn skills_bota_bug_morph_copies_the_donors_base_movement_speed() {
 /// Geomancy's bonuses stack: each Meepo grants its terrain bonus to the other Meepos.
 /// Two bodies on dirt give 2 * 2% movement speed: 305 * 1.04 = 317.2.
 #[test]
-#[ignore = "pv3 RED: W16 hero lane (layers of G-ARCH-1..8)"]
+#[ignore = "pv3 RED: W18 hero lane (layers of G-ARCH-1..8)"]
 fn skills_bota_bug_geomancy_shares_each_clones_dirt_bonus() {
     let (mut s, [meepo, _]) = TestServer::arena([
         Seat::rad(HeroId::MEEPO)
@@ -229,7 +231,7 @@ fn skills_bota_bug_geomancy_shares_each_clones_dirt_bonus() {
 /// 10 Strength (200 HP) to level-one Sven's 680 HP. It must keep 880 maximum HP
 /// after immunity ends too: Laser must not bank a reduction that activates later.
 #[test]
-#[ignore = "pv3 RED: W13 hero lane (layers of G-ARCH-1..8)"]
+#[ignore = "pv3 RED: W16 hero lane (layers of G-ARCH-1..8)"]
 fn skills_bota_bug_shrink_ray_respects_debuff_immunity() {
     let (mut s, [tinker, sven]) = TestServer::arena([
         Seat::rad(HeroId::TINKER)
@@ -313,7 +315,7 @@ fn skills_bota_bug_chronosphere_includes_the_targets_hull() {
 /// Sven has 27% magic resistance. Reported damage is ceil(150*0.73) +
 /// 3*ceil(40*0.73) = 200. Capture host health before removing its Infest bonus.
 #[test]
-#[ignore = "pv3 RED: W13 hero lane (layers of G-ARCH-1..8)"]
+#[ignore = "pv3 RED: W16 hero lane (layers of G-ARCH-1..8)"]
 fn skills_bota_bug_shard_infest_uses_the_hosts_health_before_exiting() {
     let (mut s, [naix, sven]) = TestServer::arena([
         Seat::rad(HeroId::LIFE_STEALER)
@@ -427,4 +429,61 @@ fn skills_bota_bug_battle_trance_does_not_phase_without_an_eligible_target() {
     s.advance(166.ms());
     s.observe(troll).has_effect(Ef::BATTLE_TRANCE).assert_true();
     s.observe(troll).phased.assert_false();
+}
+
+/// Precision Aura at level one gives Drow (10 + 1)% of her 24 agility: 26.64. Dota 7.42a reports
+/// 26.64 (GetAgility); bota truncates the bonus to whole points (26).
+#[test]
+#[ignore = "pv3 RED: W06 G-ARCH-6 speed and folds"]
+fn drow_rangers_precision_aura_gives_her_the_agility_the_data_says() {
+    let (s, [drow]) = TestServer::builder()
+        .arena_defaults()
+        .day()
+        .seats([Seat::rad(HeroId::DROW_RANGER)])
+        .build();
+    // Dota shows it in her armor too: 26.64 agility / 6 = 4.44 (bota: 26 / 6 = 4.333).
+    s.observe(drow)
+        .armor
+        .assert_near(fixed!(4.44), fixed!(0.001));
+    // One Q16.16 division can drop less than one low bit from the exact 26.64.
+    let value = i64::from(s.view(drow).attributes.agility.raw) * 100;
+    let exact = i64::from(Fixed::ONE.raw) * 2664;
+    assert!(
+        (exact - 100..=exact).contains(&value),
+        "agility × 100 in fixed-point units was {value}"
+    );
+}
+
+/// Book of the Dead (rank three) summons two rank-three archers (1300 HP) and two rank-three
+/// warriors (1600 HP), as Dota 7.42a does; bota publishes the rank-one templates.
+#[test]
+#[ignore = "pv3 RED: W25 private: unit template ids"]
+fn book_of_the_dead_publishes_the_rank_three_unit_templates() {
+    let (mut s, [sven, _]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .level(6)
+            .item("item_demonicon")
+            .disarmed()
+            .held(),
+        Seat::dire(HeroId::PUDGE)
+            .level(25)
+            .east(300)
+            .disarmed()
+            .held(),
+    ])
+    .build();
+    s.hero(sven).use_item("item_demonicon").until_cast();
+    s.advance(100.ms());
+    let mut units: Vec<_> = s
+        .summons_of(sven)
+        .into_iter()
+        .map(|body| {
+            let u = s.unit_view(body);
+            (u.template.and_then(UnitTemplateId::key), u.max_hp)
+        })
+        .collect();
+    units.sort_unstable();
+    let archer = (Some("npc_dota_necronomicon_archer_3"), 1300);
+    let warrior = (Some("npc_dota_necronomicon_warrior_3"), 1600);
+    assert_eq!(units, [archer, archer, warrior, warrior]);
 }

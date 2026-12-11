@@ -73,6 +73,8 @@ impl ScenarioIr {
             .filter_map(|s| match s {
                 StepIr::AdvanceTicks { ticks } => Some(*ticks),
                 StepIr::WaitUntil { max_ticks, .. } => Some(*max_ticks),
+                StepIr::BindSummon { .. } => Some(90),
+                StepIr::BindIllusion { .. } => Some(30),
                 _ => None,
             })
             .fold(0u32, u32::saturating_add)
@@ -85,6 +87,10 @@ impl ScenarioIr {
             .iter()
             .filter_map(|s| match s {
                 StepIr::Checkpoint(cp) => Some(cp.assertions.len()),
+                StepIr::Order {
+                    expect_rejected: Some(_),
+                    ..
+                } => Some(1),
                 _ => None,
             })
             .sum()
@@ -438,6 +444,10 @@ pub enum WaitEventIr {
         actor: String,
         pos: Pos2,
         radius: f64,
+    },
+    HealthDecreased {
+        actor: String,
+        from_checkpoint: String,
     },
 }
 
@@ -874,6 +884,17 @@ pub enum AssertionKind {
     MaxManaRange {
         min: i32,
         max: i32,
+    },
+    /// The actor stands farther than `radius` from the point.
+    PositionOutside {
+        x: f64,
+        y: f64,
+        radius: f64,
+    },
+    /// `hp / max_hp` within `tol` of `expected`.
+    HealthFractionNear {
+        expected: f64,
+        tol: f64,
     },
 }
 
