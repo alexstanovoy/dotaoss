@@ -186,3 +186,19 @@ fn bota_bug_thunder_strike_keeps_its_strike_sequence_under_status_resistance() {
     s.observe(ursa).has_effect(EffectId::THUNDER_STRIKE).assert_true();
 }
 
+/// Multiple Armlets share their intrinsic passive bonuses. Sven has 18 agility / 6 = 3
+/// base armor, and the inactive Armlet contributes its `bonus_armor` of 6 once.
+#[test]
+fn bota_bug_duplicate_armlets_share_their_passive_armor_bonus() {
+    let (mut s, [sven, _]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .item("item_armlet")
+            .item("item_armlet")
+            .passive(),
+        Seat::dire(HeroId::AXE).east(900).passive(),
+    ])
+    .build();
+    s.advance(166.ms());
+    s.observe(sven).armor.assert_eq(fixed!(9));
+}
+
