@@ -26,7 +26,7 @@ fn tiny_l1_stats_and_innate_insurmountable_match_742_vpk_and_replay() {
     assert_fixed_near(
         st.status_resist,
         Fixed::from_ratio(3, 100),
-        fixed!(0.00012),
+        Fixed::ZERO,
         "Insurmountable 3% status resist",
     );
 
@@ -48,7 +48,7 @@ fn tiny_insurmountable_reduces_percentage_movement_slows_until_broken() {
     assert_fixed_near(
         s.view(hero).move_speed,
         Fixed::from_ratio(275 * 618, 1000),
-        fixed!(0.00012),
+        Fixed::ZERO,
         "Insurmountable reduces 40% slow by 4.5%",
     );
 

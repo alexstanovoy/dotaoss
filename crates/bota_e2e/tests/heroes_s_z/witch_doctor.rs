@@ -100,8 +100,10 @@ fn paralyzing_cask_non_disjointable_lone_hit_and_l15_cd() {
     let lone_dmg = s
         .measure(wd, |s| {
             s.hero(wd).cast_on(Ab::PARALYZING_CASK, foe).until_cast();
-            // The ability's cooldown from its data, read on the tick it starts.
-            assert_cd(s, wd, Ab::PARALYZING_CASK, 17.0, 17.0);
+            assert_eq!(
+                s.view(wd).ability_cooldown_remaining(Ab::PARALYZING_CASK),
+                17.0.s()
+            );
             s.hero(foe)
                 .use_item_on(Item::BLINK_DAGGER, away)
                 .until_cast();

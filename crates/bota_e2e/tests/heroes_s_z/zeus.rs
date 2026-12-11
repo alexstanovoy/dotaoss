@@ -35,8 +35,10 @@ fn arc_lightning_bounces_static_field_talents_linkens_and_reset() {
 
     let log = s.measure(z, |s| {
         s.hero(z).cast_on(Ab::ARC_LIGHTNING, foe).until_cast();
-        // The ability's cooldown from its data, read on the tick it starts.
-        assert_cd(s, z, Ab::ARC_LIGHTNING, 1.6, 1.6);
+        assert_eq!(
+            s.view(z).ability_cooldown_remaining(Ab::ARC_LIGHTNING),
+            1.6.s()
+        );
         assert_eq!(s.view(z).ability(Ab::ARC_LIGHTNING).mana_cost, Some(100));
         s.advance(0.9.s());
     });

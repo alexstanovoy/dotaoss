@@ -170,7 +170,7 @@ fn ancient_seal_silence_mr_reduction_scepter_and_talents() {
     assert_fixed_near(
         s.view(foe).magic_resist,
         Fixed::from_ratio(27, 100),
-        fixed!(0.00012),
+        Fixed::ZERO,
         "Pudge base 27% MR",
     );
 
@@ -182,7 +182,7 @@ fn ancient_seal_silence_mr_reduction_scepter_and_talents() {
     assert_fixed_near(
         s.view(foe).magic_resist,
         Fixed::from_ratio(656, 10_000),
-        fixed!(0.00024),
+        Fixed::ZERO,
         "L4 Ancient Seal MR",
     );
 
@@ -201,7 +201,7 @@ fn ancient_seal_silence_mr_reduction_scepter_and_talents() {
     assert_fixed_near(
         s.view(foe).magic_resist,
         Fixed::from_ratio(72, 10_000),
-        fixed!(0.00024),
+        Fixed::ZERO,
         "L20L Ancient Seal MR",
     );
 }

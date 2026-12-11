@@ -80,8 +80,10 @@ fn venomous_gale_damage_slow_decay_dot_bkb_talent_cast_range_and_shard_wards() {
         .refresh_hero(true, true)
         .cast_on(Ab::VENOMOUS_GALE, foe_pos)
         .until_cast();
-    // The ability's cooldown from its data, read on the tick it starts.
-    assert_cd(&s, v, Ab::VENOMOUS_GALE, 13.0, 13.0);
+    assert_eq!(
+        s.view(v).ability_cooldown_remaining(Ab::VENOMOUS_GALE),
+        13.0.s()
+    );
 
     // Cast range: 800 base, 1000 with Shard (tested while rooted at 900u).
     s.hero(v)
@@ -210,8 +212,10 @@ fn plague_ward_summon_talents_cap_and_poison_sting_innate() {
     s.hero(v).talent(TalentSlot(4)).talent(TalentSlot(6));
     let spot = arena_east(150);
     s.hero(v).cast_on(Ab::PLAGUE_WARD, spot).until_cast();
-    // The ability's cooldown from its data, read on the tick it starts.
-    assert_cd(&s, v, Ab::PLAGUE_WARD, 3.0, 3.0);
+    assert_eq!(
+        s.view(v).ability_cooldown_remaining(Ab::PLAGUE_WARD),
+        3.0.s()
+    );
 
     let ward = s.wait_summons(v, Ab::PLAGUE_WARD, 1)[0];
     assert_eq!(
@@ -259,8 +263,10 @@ fn noxious_plague_dot_spread_scepter_and_lotus_reflection_dedup() {
     let impact = s
         .measure(v, |s| {
             s.hero(v).cast_on(Ab::NOXIOUS_PLAGUE, foe).until_cast();
-            // The ability's cooldown from its data, read on the tick it starts.
-            assert_cd(s, v, Ab::NOXIOUS_PLAGUE, 45.0, 45.0);
+            assert_eq!(
+                s.view(v).ability_cooldown_remaining(Ab::NOXIOUS_PLAGUE),
+                45.0.s()
+            );
             s.wait_effect(foe, Ef::VENOMANCER_NOXIOUS_PLAGUE_PRIMARY);
         })
         .damaged(foe)

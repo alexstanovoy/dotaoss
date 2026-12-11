@@ -58,7 +58,7 @@ fn reflection_spawns_invulnerable_illusion_slows_enemy_and_despawns_on_dispel() 
     assert_fixed_near(
         s.view(foe).move_speed,
         Fixed::from_int(196),
-        fixed!(0.00006),
+        Fixed::ZERO,
         "Reflection 30% slow",
     );
     let refls: Vec<_> = s.view(hero).allied_illusions_of(Hero::PUDGE).collect();
@@ -145,7 +145,7 @@ fn sunder_swaps_hp_with_floor_works_on_allies_and_respects_bkb() {
         .cast_on(Ab::SUNDER, foe)
         .until_cast();
     assert_eq!(s.view(hero).hp, tb_max);
-    assert!((s.view(foe).hp - foe_max * 25 / 100).abs() <= 2);
+    assert_eq!(s.view(foe).hp, foe_max * 25 / 100);
 
     // Ally Sunder heals low-HP ally to TB's HP% without triggering spell block.
     s.hero(hero).refresh();
@@ -365,7 +365,7 @@ fn reflection_activates_if_bkb_expires_before_its_own_slow() {
     assert_fixed_near(
         s.view(foe).move_speed,
         speed.mul_ratio(70, 100),
-        fixed!(0.00006),
+        Fixed::ZERO,
         "Reflection slow activates after BKB",
     );
 

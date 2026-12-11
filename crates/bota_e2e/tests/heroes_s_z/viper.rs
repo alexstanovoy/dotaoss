@@ -44,7 +44,7 @@ fn poison_attack_autocast_stacking_dot_slow_mr_and_shard_building_targeting() {
     assert_fixed_near(
         s.view(foe).move_speed,
         expected_ms,
-        fixed!(0.00006),
+        Fixed::ZERO,
         "Poison Attack slow",
     );
     assert!(s.view(foe).magic_resist < base_mr);
@@ -203,8 +203,10 @@ fn viper_strike_pierces_bkb_breaks_undispellable_decays_slow_and_l25_talent() {
     let dmg = s
         .measure(v, |s| {
             s.hero(v).cast_on(Ab::VIPER_STRIKE, foe).until_cast();
-            // The ability's cooldown from its data, read on the tick it starts.
-            assert_cd(s, v, Ab::VIPER_STRIKE, 15.0, 15.0);
+            assert_eq!(
+                s.view(v).ability_cooldown_remaining(Ab::VIPER_STRIKE),
+                15.0.s()
+            );
             s.wait_effect(foe, Ef::VIPER_STRIKE_SLOW);
             assert!(s.view(foe).is_broken());
             let ms_early = s.view(foe).move_speed;
