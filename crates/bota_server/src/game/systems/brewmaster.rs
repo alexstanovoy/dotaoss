@@ -5,8 +5,9 @@ use bota_core::heroes::brewmaster::data::{
     BREWMASTER_CINDER_BREW_V, BREWMASTER_DRUNKEN_BRAWLER_V, BREWMASTER_LIQUID_COURAGE_V,
     BREWMASTER_PRIMAL_SPLIT_V, BREWMASTER_THUNDER_CLAP_V,
 };
+use bota_core::heroes::brewmaster::stats::{BREWED_UP, COURAGE_DRUNK};
 use bota_core::{
-    BREWLING_KITS, BREWLING_UNITS, Lv, ModFlags, ModifierKind, Odds, StatDelta, clamp_to_map,
+    BREWLING_KITS, BREWLING_UNITS, Laying, ModFlags, ModifierKind, Odds, StatDelta, clamp_to_map,
     move_towards, rules, segment_distance_squared,
 };
 use bota_proto::game_limits::MAX_ABILITY_SLOTS;
@@ -40,19 +41,7 @@ impl World {
         let damage = self.lv_int(caster, &BREWMASTER_THUNDER_CLAP_V.damage, level);
         let slow = ModifierKind::StatMod {
             effect: EffectId::THUNDER_CLAP,
-            delta: StatDelta {
-                move_speed_pct: -(self.lv_int(
-                    caster,
-                    &BREWMASTER_THUNDER_CLAP_V.movement_slow,
-                    level,
-                ) as i16),
-                attack_speed: -(self.lv_int(
-                    caster,
-                    &BREWMASTER_THUNDER_CLAP_V.attack_speed_slow,
-                    level,
-                ) as i16),
-                ..StatDelta::ZERO
-            },
+            delta: self.laid_stat(EffectId::THUNDER_CLAP, caster, level).delta,
             flags: ModFlags::NONE,
             stackable: false,
         };
@@ -167,12 +156,7 @@ impl World {
         let duration = self.lv_ticks(caster, &data.duration, level);
         let doused = ModifierKind::StatMod {
             effect: EffectId::CINDER_BREW,
-            delta: StatDelta {
-                move_speed_pct: -self
-                    .lv_int(caster, &data.movement_slow, level)
-                    .clamp(0, 100) as i16,
-                ..StatDelta::ZERO
-            },
+            delta: self.laid_stat(EffectId::CINDER_BREW, caster, level).delta,
             flags: ModFlags::NONE,
             stackable: false,
         };
@@ -368,32 +352,12 @@ impl World {
     fn brawler_delta(&self, unit: Entity) -> Option<StatDelta> {
         let (stance, brewed) = self.brawler_stance(unit)?;
         debug_assert!(stance < BRAWLER_STANCES, "a stance past Fire");
-        let unit = self.brawler_owner(unit);
-        let level = level_of(self, unit, AbilityId::DRUNKEN_BRAWLER);
-        let stance_v = &BREWMASTER_DRUNKEN_BRAWLER_V;
-        let pct = self.brawler_boost_pct(unit, level, brewed);
-        let value = |value: &Lv| (self.lv_int(unit, value, level) * pct / 100) as i16;
-        let armor_tenths = (i64::from(self.lv(unit, &stance_v.bonus_armor, level).0)
-            * i64::from(pct)
-            / 10_000) as i16;
-        Some(match stance {
-            0 => StatDelta {
-                magic_resist_pct: value(&stance_v.magic_resist),
-                armor_tenths,
-                ..StatDelta::ZERO
-            },
-            1 => StatDelta {
-                evasion_pct: value(&stance_v.dodge_chance),
-                move_speed_pct: value(&stance_v.bonus_move_speed),
-                ..StatDelta::ZERO
-            },
-            // The Fire stance's crit rolls on attack; its attack speed is a stat.
-            FIRE_STANCE => StatDelta {
-                attack_speed: value(&stance_v.attack_speed),
-                ..StatDelta::ZERO
-            },
-            _ => StatDelta::ZERO,
-        })
+        let owner = self.brawler_owner(unit);
+        let level = level_of(self, owner, AbilityId::DRUNKEN_BRAWLER);
+        let form = if brewed { stance | BREWED_UP } else { stance };
+        let values = self.caster_values(owner);
+        let laying = Laying::new(level, &values).with_form(form);
+        Some(Self::effect_stat(EffectId::DRUNKEN_BRAWLER, &laying).delta)
     }
 
     /// Keeps a brawler's stance modifier in step with its stance and Brewed Up.
@@ -525,20 +489,12 @@ impl World {
     /// caster's level) and the speed bonus that toggles every second, and with the Shard's
     /// drink the regeneration of a share of the unit's maximum health.
     fn courage_window(&self, caster: Entity, drunk: bool) -> ModifierKind {
-        let data = &BREWMASTER_LIQUID_COURAGE_V;
-        let regen_pct = if drunk {
-            self.lv_int(caster, &data.max_hp_regen, 0) as i16 * 100
-        } else {
-            0
-        };
+        let values = self.caster_values(caster);
+        let form = if drunk { COURAGE_DRUNK } else { 0 };
+        let laying = Laying::new(0, &values).with_form(form);
         ModifierKind::StatMod {
             effect: EffectId::LIQUID_COURAGE,
-            delta: StatDelta {
-                status_resist_pct: self.lv_int(caster, &data.status_resist, 0) as i16,
-                move_speed_pct: self.lv_int(caster, &data.max_speed, 0) as i16,
-                hp_regen_pct: regen_pct,
-                ..StatDelta::ZERO
-            },
+            delta: Self::effect_stat(EffectId::LIQUID_COURAGE, &laying).delta,
             flags: ModFlags::NONE,
             stackable: false,
         }

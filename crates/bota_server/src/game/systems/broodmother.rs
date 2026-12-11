@@ -2,7 +2,9 @@
 //! Incapacitating Bite, Spinner's Snare (Scepter), Spider's Milk (innate), and Spawn Spiderlings.
 
 use bota_core::heroes::broodmother::{SPIDERLING_UNITS, WEB_UNIT};
-use bota_core::{ModFlags, ModifierKind, StatDelta, clamp_to_map, rules, segment_distance_squared};
+use bota_core::{
+    Laying, ModFlags, ModifierKind, StatDelta, clamp_to_map, rules, segment_distance_squared,
+};
 use bota_proto::{AbilityId, DamageKind, EffectId, Inflictor, Target, Team, UnitKind, Vec2};
 
 use crate::engine::{Specimen, StateHash};
@@ -28,8 +30,6 @@ const MAX_SNARES_PER_OWNER: usize = 5;
 /// Proximity threshold (world units) for an enemy hero triggering a Spinner's Snare tripwire.
 const SNARE_TRIGGER_RADIUS: i32 = 80;
 
-/// Spiderling Poison Sting slow % by Spawn Spiderlings level (VPK 6989 `broodmother_poison_sting`).
-const POISON_STING_SLOW: [i16; 3] = [-6, -8, -10];
 const POISON_STING_HERO_TICKS: u32 = 2 * rules::TICKS_PER_SECOND;
 const POISON_STING_CREEP_TICKS: u32 = 6 * rules::TICKS_PER_SECOND;
 const SPIDERITE_DEBUFF_TICKS: u32 = 2 * rules::TICKS_PER_SECOND;
@@ -108,7 +108,10 @@ pub struct BroodmotherState {
 impl World {
     pub(crate) fn cast_insatiable_hunger(&mut self, caster: Entity, level: usize) -> bool {
         let data = &BROODMOTHER_INSATIABLE_HUNGER_V;
-        let damage_pct = self.lv_int(caster, &data.bonus_damage, level) as i16;
+        let damage_pct = self
+            .laid_stat(EffectId::INSATIABLE_HUNGER, caster, level)
+            .delta
+            .damage_pct;
         let lifesteal = self.lv_int(caster, &data.lifesteal_pct, level);
         let bat_cut_ms = self.lv(caster, &data.bat_bonus, level).0.max(0) as u32;
         let duration = self.lv_ticks(caster, &data.duration, level);
@@ -295,7 +298,10 @@ impl World {
             health_bonus: self.lv_int(caster, &data.hp_bonus, level),
             mark_ticks: self.lv_ticks(caster, &data.buff_duration, level),
             slow_ticks: self.lv_ticks(caster, &data.slow_duration, level),
-            slow_pct: self.lv_int(caster, &data.movement_speed, level) as i16,
+            slow_pct: -self
+                .laid_stat(EffectId::SPAWN_SPIDERLINGS_SLOW, caster, level)
+                .delta
+                .move_speed_pct,
         };
         self.spawn_tracking_projectile(
             uc.from,
@@ -340,12 +346,13 @@ impl World {
         }
         self.apply_ability_stat_mod(
             victim,
-            brood_debuff(
+            ModifierKind::stat_mod(
                 EffectId::SPAWN_SPIDERLINGS_SLOW,
                 StatDelta {
                     move_speed_pct: -payload.slow_pct,
                     ..StatDelta::ZERO
                 },
+                ModFlags::NONE,
             ),
             Some(owner),
             AbilityId::SPAWN_SPIDERLINGS,
@@ -400,17 +407,11 @@ impl World {
             return;
         }
         let idx = usize::from(bite_lvl - 1);
-        let miss = self.lv_int(by, &BROODMOTHER_INCAPACITATING_BITE_V.miss_chance, idx) as i16;
-        let slow = self.lv_int(by, &BROODMOTHER_INCAPACITATING_BITE_V.bonus_movespeed, idx) as i16;
         let dur = self.lv_ticks(by, &BROODMOTHER_INCAPACITATING_BITE_V.duration, idx);
         let damage = self.lv_int(by, &BROODMOTHER_INCAPACITATING_BITE_V.attack_damage, idx);
         let kind = brood_debuff(
             EffectId::INCAPACITATING_BITE,
-            StatDelta {
-                move_speed_pct: slow,
-                evasion_pct: -miss,
-                ..StatDelta::ZERO
-            },
+            self.laid_stat(EffectId::INCAPACITATING_BITE, by, idx).delta,
         );
         self.put_stat_modifier(
             on,
@@ -435,10 +436,11 @@ impl World {
         };
         let debuff = brood_debuff(
             EffectId::SPIDERLING_POISON_STING,
-            StatDelta {
-                move_speed_pct: POISON_STING_SLOW[usize::from(level)],
-                ..StatDelta::ZERO
-            },
+            Self::effect_stat(
+                EffectId::SPIDERLING_POISON_STING,
+                &Laying::unbonused(usize::from(level)),
+            )
+            .delta,
         );
         let duration = if self.is_hero(on) {
             POISON_STING_HERO_TICKS
@@ -726,8 +728,6 @@ impl World {
             return;
         }
         let idx = usize::from(web_lvl - 1);
-        let base_ms = self.lv_int(owner, &BROODMOTHER_SPIN_WEB_V.bonus_movespeed, idx);
-        let regen = self.lv_int(owner, &BROODMOTHER_SPIN_WEB_V.health_regen, idx);
         let break_cap = self.lv_int(owner, &BROODMOTHER_SPIN_WEB_V.break_move_cap, idx) > 0;
         let mut flags = ModFlags::FREE_PATHING.and(ModFlags::PHASED);
         if break_cap {
@@ -737,11 +737,7 @@ impl World {
             unit,
             ModifierKind::stat_mod(
                 EffectId::SPIN_WEB,
-                StatDelta {
-                    move_speed_pct: base_ms as i16,
-                    hp_regen_tenths: (regen * 10) as i16,
-                    ..StatDelta::ZERO
-                },
+                self.laid_stat(EffectId::SPIN_WEB, owner, idx).delta,
                 flags,
             ),
             Some(owner),

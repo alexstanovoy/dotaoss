@@ -139,8 +139,6 @@ impl World {
         if count == 0 || !self.alive(victim) || self.is_spell_blocked(victim, false) {
             return;
         }
-        let armor_per_stack = self.lv_int(caster, &VISCOUS_NASAL_GOO_V.armor_per_stack, level);
-        let slow_per_stack = self.lv_int(caster, &VISCOUS_NASAL_GOO_V.move_slow_per_stack, level);
         let max_stacks = self
             .lv_int(caster, &VISCOUS_NASAL_GOO_V.stack_limit, level)
             .clamp(1, 255) as u16;
@@ -155,11 +153,8 @@ impl World {
             CoreDispel::Basic,
             count,
             max_stacks,
-            StatDelta {
-                armor_tenths: -(armor_per_stack * 10) as i16,
-                move_speed_pct: -(slow_per_stack as i16),
-                ..StatDelta::ZERO
-            },
+            self.laid_stat(Ef::BRISTLEBACK_VISCOUS_NASAL_GOO, caster, level)
+                .delta,
             Some(duration),
         );
     }
@@ -328,17 +323,11 @@ impl World {
     }
 
     fn begin_bristleback_barrage(&mut self, caster: Entity, level: usize, total_dur: u32) {
-        let ms_pct = self
-            .lv_int(caster, &BRISTLEBACK_V.activation_movement_speed_pct, level)
-            .clamp(-100, 100) as i16;
         self.apply_ability_stat_mod(
             caster,
             Mk::stat_mod(
                 Ef::BRISTLEBACK_ACTIVE,
-                StatDelta {
-                    move_speed_pct: ms_pct,
-                    ..StatDelta::ZERO
-                },
+                self.laid_stat(Ef::BRISTLEBACK_ACTIVE, caster, level).delta,
                 ModFlags::DISARMED,
             ),
             Some(caster),
@@ -388,11 +377,6 @@ impl World {
             return;
         }
         let idx = usize::from(lvl - 1);
-        let dmg_per_stack = self.lv_int(caster, &WARPATH_V.damage_per_stack, idx) as i16;
-        // `move_speed_per_stack` is `2 / 2.5 / 3`: held in basis points (the value's thousandths
-        // over ten) so rank two's half percent survives.
-        let ms_bp_per_stack = (self.lv(caster, &WARPATH_V.move_speed_per_stack, idx).0 / 10)
-            .clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16;
         let max_stacks = self
             .lv_int(caster, &WARPATH_V.max_stacks, idx)
             .clamp(1, 255) as u16;
@@ -405,11 +389,7 @@ impl World {
             CoreDispel::No,
             1,
             max_stacks,
-            StatDelta {
-                damage: dmg_per_stack,
-                move_speed_bp: ms_bp_per_stack,
-                ..StatDelta::ZERO
-            },
+            self.laid_stat(Ef::BRISTLEBACK_WARPATH, caster, idx).delta,
             Some(duration),
         );
     }

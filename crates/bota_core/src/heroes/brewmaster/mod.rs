@@ -1,6 +1,7 @@
 //! Brewmaster (`npc_dota_hero_brewmaster`), Dota 7.42a.
 
 pub mod data;
+pub mod stats;
 
 use bota_proto::{AbilityId, EffectId, HeroId, UnitKind};
 

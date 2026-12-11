@@ -34,9 +34,10 @@ impl World {
         };
         let speed = self.lv_int(caster, &SHURIKEN_TOSS_V.speed, level).max(1);
         let damage = self.lv_int(caster, &SHURIKEN_TOSS_V.bonus_damage, level);
-        let slow_pct = self
-            .lv_int(caster, &SHURIKEN_TOSS_V.slow, level)
-            .clamp(0, 100) as i16;
+        let slow_pct = -self
+            .laid_stat(Ef::BOUNTY_HUNTER_WIND_WALK_SLOW, caster, level)
+            .delta
+            .move_speed_pct;
         let slow_ticks = self.lv_ticks(caster, &SHURIKEN_TOSS_V.slow_duration, level);
         let bounce_aoe = self.lv_int(caster, &SHURIKEN_TOSS_V.bounce_aoe, level);
         let scepter_jinada = self.has_scepter(caster) && self.carried_level(caster, Ab::JINADA) > 0;
@@ -297,23 +298,13 @@ impl World {
         let dur = self
             .lv_ticks(caster, &WIND_WALK_V.duration, ww_level)
             .max(1);
-        let ms_pct = self
-            .lv_int(caster, &WIND_WALK_V.bonus_move_speed_pct, ww_level)
-            .clamp(0, 200) as i16;
-        let dr_pct = self
-            .lv_int(caster, &WIND_WALK_V.damage_reduction_pct, ww_level)
-            .clamp(0, 100) as i16;
+        let walk = self
+            .laid_stat(Ef::BOUNTY_HUNTER_WIND_WALK, caster, ww_level)
+            .delta;
         let stun_ticks = self.lv_ticks(caster, &WIND_WALK_V.stun_duration, ww_level);
         let faded = fade_ticks == 0;
         let (flags, delta) = if faded {
-            (
-                ModFlags::INVISIBLE.and(ModFlags::PHASED),
-                StatDelta {
-                    move_speed_pct: ms_pct,
-                    incoming_damage_pct: -dr_pct,
-                    ..StatDelta::ZERO
-                },
-            )
+            (ModFlags::INVISIBLE.and(ModFlags::PHASED), walk)
         } else {
             (ModFlags::NONE, StatDelta::ZERO)
         };
@@ -333,8 +324,8 @@ impl World {
             caster,
             fade_left: fade_ticks,
             faded,
-            move_speed_pct: ms_pct,
-            damage_reduction_pct: dr_pct,
+            move_speed_pct: walk.move_speed_pct,
+            damage_reduction_pct: -walk.incoming_damage_pct,
             stun_ticks,
         });
         self.ensure_stats(target);
@@ -531,20 +522,18 @@ impl World {
                     w.faded = true;
                     if let Some(mods) = self.modifiers.get_mut(w.unit) {
                         for m in &mut mods.0 {
-                            if let Mk::StatMod {
-                                effect,
-                                delta,
-                                flags,
-                                ..
-                            } = &mut m.kind
-                                && *effect == Ef::BOUNTY_HUNTER_WIND_WALK
+                            if matches!(m.kind, Mk::StatMod { effect, .. }
+                                if effect == Ef::BOUNTY_HUNTER_WIND_WALK)
                             {
-                                *flags = ModFlags::INVISIBLE.and(ModFlags::PHASED);
-                                *delta = StatDelta {
-                                    move_speed_pct: w.move_speed_pct,
-                                    incoming_damage_pct: -w.damage_reduction_pct,
-                                    ..StatDelta::ZERO
-                                };
+                                m.kind = Mk::stat_mod(
+                                    Ef::BOUNTY_HUNTER_WIND_WALK,
+                                    StatDelta {
+                                        move_speed_pct: w.move_speed_pct,
+                                        incoming_damage_pct: -w.damage_reduction_pct,
+                                        ..StatDelta::ZERO
+                                    },
+                                    ModFlags::INVISIBLE.and(ModFlags::PHASED),
+                                );
                             }
                         }
                     }

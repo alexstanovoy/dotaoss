@@ -185,16 +185,16 @@ pub const HERO_DEF: HeroDef = hero_def!(
 );
 
 const EFFECTS: &[EffectDef] = &[
-    effect!(dispellable_debuff, THUNDER_CLAP),
-    effect!(dispellable_debuff, CINDER_BREW),
+    effect!(dispellable_debuff, THUNDER_CLAP).with_stat(stats::thunder_clap),
+    effect!(dispellable_debuff, CINDER_BREW).with_stat(stats::cinder_brew),
     effect!(dispellable_debuff, CINDER_BREW_IGNITE).with_tick_schedule(crate::TickSchedule::OverPulses),
-    effect!(buff, DRUNKEN_BRAWLER),
+    effect!(buff, DRUNKEN_BRAWLER).with_stat(stats::drunken_brawler),
     effect!(buff, BREWED_UP),
-    effect!(buff, LIQUID_COURAGE),
-    effect!(buff, EARTH_ELEMENT),
+    effect!(buff, LIQUID_COURAGE).with_stat(stats::liquid_courage),
+    effect!(buff, EARTH_ELEMENT).with_stat(stats::earth_element),
     effect!(dispellable_debuff, STORM_CYCLONE),
     effect!(buff, WIND_WALK),
-    effect!(buff, PERMANENT_PHASE),
+    effect!(buff, PERMANENT_PHASE).with_stat(stats::permanent_phase),
 ];
 
 hero_entry!(HERO_DEF, declared, EFFECTS);

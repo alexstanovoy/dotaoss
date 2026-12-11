@@ -120,17 +120,17 @@ pub const HERO_DEF: HeroDef = hero_def!(
 );
 
 const EFFECTS: &[EffectDef] = &[
-    effect!(buff, INSATIABLE_HUNGER),
-    effect!(buff, SPIN_WEB),
-    effect!(dispellable_debuff, INCAPACITATING_BITE),
+    effect!(buff, INSATIABLE_HUNGER).with_stat(stats::insatiable_hunger),
+    effect!(buff, SPIN_WEB).with_stat(stats::spin_web),
+    effect!(dispellable_debuff, INCAPACITATING_BITE).with_stat(stats::incapacitating_bite),
     effect!(dispellable_debuff, STICKY_SNARE_ROOT),
     effect!(buff, SPIDERS_MILK_HEAL),
     EffectDef {
         per_source: true,
         ..effect!(dispellable_debuff, SPAWN_SPIDERLINGS)
     },
-    effect!(dispellable_debuff, SPAWN_SPIDERLINGS_SLOW),
-    effect!(dispellable_debuff, SPIDERLING_POISON_STING),
+    effect!(dispellable_debuff, SPAWN_SPIDERLINGS_SLOW).with_stat(stats::spawn_spiderlings_slow),
+    effect!(dispellable_debuff, SPIDERLING_POISON_STING).with_stat(stats::spiderling_poison_sting),
     EffectDef {
         per_source: true,
         ..effect!(dispellable_debuff, SPAWN_SPIDERITE_DEBUFF)

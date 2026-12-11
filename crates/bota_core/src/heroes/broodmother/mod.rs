@@ -1,6 +1,7 @@
 //! Broodmother (`npc_dota_hero_broodmother`), Dota 7.42.
 
 pub mod data;
+pub mod stats;
 
 use bota_proto::{AbilityId, Aim, EffectId, Fixed, HeroId, UnitKind};
 

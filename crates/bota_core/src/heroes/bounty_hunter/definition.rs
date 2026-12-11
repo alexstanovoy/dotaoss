@@ -40,8 +40,8 @@ const ABILITIES: &[AbilityDef] = &[
 ];
 
 const EFFECTS: &[EffectDef] = &[
-    effect!(buff, BOUNTY_HUNTER_WIND_WALK),
-    effect!(dispellable_debuff, BOUNTY_HUNTER_WIND_WALK_SLOW),
+    effect!(buff, BOUNTY_HUNTER_WIND_WALK).with_stat(stats::wind_walk),
+    effect!(dispellable_debuff, BOUNTY_HUNTER_WIND_WALK_SLOW).with_stat(stats::wind_walk_slow),
     effect!(dispellable_debuff, BOUNTY_HUNTER_TRACK).with_caster_sight(400, true),
 ];
 

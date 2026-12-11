@@ -56,6 +56,9 @@ pub struct Laying<'a> {
     /// How many ticks the effect has been worn, and how many it lasts in all: for a change that
     /// grows or fades over the effect's lifetime.
     pub age: (u32, u32),
+    /// Which of its forms the effect is laid in, for an effect whose change hangs on a state the
+    /// world keeps (Drunken Brawler's stance): zero but where a table says otherwise.
+    pub form: u8,
     /// A value of the caster's at a rank counted from zero, with every bonus the caster holds.
     values: &'a dyn Fn(&Lv, usize) -> Dec,
 }
@@ -69,6 +72,7 @@ impl<'a> Laying<'a> {
             on_caster: false,
             wearer_mana: (Fixed::ZERO, Fixed::ZERO),
             age: (0, 0),
+            form: 0,
             values,
         }
     }
@@ -106,6 +110,12 @@ impl<'a> Laying<'a> {
             age: (elapsed, lifetime),
             ..self
         }
+    }
+
+    /// The same laying in its `form`.
+    #[must_use]
+    pub fn with_form(self, form: u8) -> Self {
+        Self { form, ..self }
     }
 
     /// The caster's `value` at the laying's rank.
