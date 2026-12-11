@@ -688,6 +688,8 @@ def main(argv: list[str] | None = None) -> int:
                 "captures": dota_caps,
                 "diffs": prop_diffs,
                 "raw_reads": raw_reads,
+                # False: the step thinker thought after the units, the case's timing may be a tick off.
+                "think_order_ok": res.get("think_order_ok", True),
             }
             if res.get("expected_dota_bug"):
                 case_entry["expected_dota_bug"] = res["expected_dota_bug"]

@@ -778,6 +778,14 @@ fn emit_scenario_body(out: &mut String, scenario: &ScenarioIr, options: &Vscript
     );
 
     // Arena setup (tree regrow, vision, time of day, heroes, units, trees).
+    // The step thinker exists before the scenario's units: Dota thinks entities in index order,
+    // and a thinker that thinks before the units lands every order in the same tick of the
+    // units' movement in every run. A thinker given a higher index (an index an earlier case
+    // freed is reused) is reported, the run's timing may then be a tick off.
+    let _ = writeln!(
+        out,
+        "  local thinker = SpawnEntityFromTableSynchronous(\"info_target\", {{targetname = \"oracle_thinker\"}})"
+    );
     let _ = writeln!(out, "  local setup_ok, setup_err = pcall(function()");
     let _ = writeln!(
         out,
@@ -849,6 +857,7 @@ fn emit_scenario_body(out: &mut String, scenario: &ScenarioIr, options: &Vscript
         r#"  if not setup_ok then
     fatal_error = "setup: " .. tostring(setup_err)
     cleanup()
+    if safe_valid(thinker) then UTIL_Remove(thinker) end
     emit_json("ORACLE_CASE_RESULT", {
       scenario = scenario_name, passed = false,
       assertions_total = assertions_total, assertions_passed = assertions_passed,
@@ -919,12 +928,12 @@ fn emit_scenario_body(out: &mut String, scenario: &ScenarioIr, options: &Vscript
         );
     }
 
-    let _ = writeln!(
-        out,
-        "  local thinker = SpawnEntityFromTableSynchronous(\"info_target\", {{targetname = \"oracle_thinker\"}})"
-    );
     out.push_str(
-        r#"  local step_idx = 1
+        r#"  local think_order_ok = true
+  for _, u in pairs(actors) do
+    if safe_valid(u) and u:entindex() < thinker:entindex() then think_order_ok = false end
+  end
+  local step_idx = 1
   local wait_rem = 0
   local wait_elapsed = 0
   local wait_ctx = nil
@@ -943,6 +952,7 @@ fn emit_scenario_body(out: &mut String, scenario: &ScenarioIr, options: &Vscript
       assertions_xpass = assertions_xpass,
       ticks = current_tick,
       error = fatal_error,
+      think_order_ok = think_order_ok,
     }
     if scenario_dota_bug ~= nil then
       res.expected_dota_bug = scenario_dota_bug
