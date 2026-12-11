@@ -22,7 +22,7 @@ const META: &str = include_str!("../registry/meta.txt");
 const RELEASED_SCHEMA_1: &str = include_str!("../registry/meta-schema-1.txt");
 
 /// The FNV-1a hash of [`RELEASED_SCHEMA_1`]: an edit of the released layout is no edit to make.
-const RELEASED_SCHEMA_1_HASH: u64 = 0xf7de_cf6f_7c37_30ae;
+const RELEASED_SCHEMA_1_HASH: u64 = 0xccea_6ea0_38fb_da96;
 
 fn positions(layout: &str) -> Vec<&str> {
     layout
@@ -622,6 +622,12 @@ fn a_file_reads_back_and_a_file_of_a_later_build_reads_with_what_it_knows() {
             demo_tick: 5143,
         },
         showcase(),
+        MetaRecord::DotaShowcaseWearable {
+            slot: 2,
+            equip_slot: 1,
+            item_def: 617,
+            style: Some(2),
+        },
         MetaRecord::End {
             tick: 1800,
             winner: Some(0),

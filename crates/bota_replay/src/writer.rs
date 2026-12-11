@@ -343,6 +343,20 @@ impl ReplayWriter {
         }
     }
 
+    /// Records a cosmetic worn when a Dota demo entered its team showcase.
+    pub fn record_dota_showcase_wearable(
+        &mut self,
+        slot: u8,
+        equip_slot: u32,
+        item_def: u32,
+        style: Option<u32>,
+    ) {
+        if let Some(meta) = self.meta.as_mut() {
+            meta.recorder
+                .dota_showcase_wearable(slot, equip_slot, item_def, style);
+        }
+    }
+
     /// Whether the writer has closed its stream early due to a cap or write error.
     pub fn is_truncated(&self) -> bool {
         self.truncated

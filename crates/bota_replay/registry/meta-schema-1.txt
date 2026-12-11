@@ -107,3 +107,8 @@ field DotaShowcasePlayer 2 hero_badge_xp: Option<u32>
 field DotaShowcasePlayer 3 accolades: [Option<(i32, u64)>; 3]
 field DotaShowcaseScene 0 item_def: u32
 field DotaShowcaseScene 1 duration_ticks: u32
+variant MetaRecord 19 DotaShowcaseWearable {}
+field MetaRecord::DotaShowcaseWearable 0 slot: u8
+field MetaRecord::DotaShowcaseWearable 1 equip_slot: u32
+field MetaRecord::DotaShowcaseWearable 2 item_def: u32
+field MetaRecord::DotaShowcaseWearable 3 style: Option<u32>

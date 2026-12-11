@@ -395,6 +395,26 @@ impl Recorder {
         }
     }
 
+    pub(crate) fn dota_showcase_wearable(
+        &mut self,
+        slot: u8,
+        equip_slot: u32,
+        item_def: u32,
+        style: Option<u32>,
+    ) {
+        if self.running() && self.origin == Origin::DotaDem {
+            self.out.push(
+                &MetaRecord::DotaShowcaseWearable {
+                    slot,
+                    equip_slot,
+                    item_def,
+                    style,
+                },
+                false,
+            );
+        }
+    }
+
     // Snapshot records precede their same-tick event batches.
     fn close_minute(&mut self) {
         if let Some(minute) = self.pending_minute.take() {

@@ -174,6 +174,13 @@ pub enum MetaRecord {
     },
     /// The original demo's team showcase preceding the first converted gameplay snapshot.
     DotaShowcase(DotaShowcase),
+    /// A cosmetic worn by a showcased hero. Economy account and instance IDs stay in the demo.
+    DotaShowcaseWearable {
+        slot: u8,
+        equip_slot: u32,
+        item_def: u32,
+        style: Option<u32>,
+    },
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -333,7 +340,7 @@ fn read_version<'de, D: serde::Deserializer<'de>>(
 
 impl MetaRecord {
     /// Kept in step with the append-only registry by the layout contract.
-    pub(crate) const LAST_KIND: u32 = 18;
+    pub(crate) const LAST_KIND: u32 = 19;
     /// Wire discriminant of [`MetaRecord::Origin`], checked for forward-compatible future origins.
     pub(crate) const ORIGIN_KIND: u32 = 16;
 }

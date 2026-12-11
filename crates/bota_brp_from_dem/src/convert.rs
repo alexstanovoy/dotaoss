@@ -1965,7 +1965,7 @@ struct Converter {
 
     // Match lifecycle state.
     current_game_state: i32,
-    showcase: Option<bota_replay::meta::DotaShowcase>,
+    showcase: Option<showcase::Capture>,
     post_game_emitted: bool,
     file_info_match_id: Option<u64>,
     file_info_winner: Option<Team>,
@@ -2768,7 +2768,7 @@ impl Converter {
 
         let game_state = read_i32(gr_ent, self.gamerules.game_state.as_ref()).unwrap_or(0);
         self.current_game_state = game_state;
-        self.observe_showcase(demo_tick, game_state, entities, gr_ent);
+        self.observe_showcase(demo_tick, game_state, entities, gr_ent, tables);
         let paused = read_bool(gr_ent, self.gamerules.game_paused.as_ref()).unwrap_or(false);
         let total_paused =
             read_i32(gr_ent, self.gamerules.total_paused_ticks.as_ref()).unwrap_or(0);
@@ -3557,7 +3557,7 @@ impl Converter {
         let info = build_match_info(match_id, self.active_picks.clone());
         writer.record(&ReplayRecord::Msg(ServerMsg::MatchStart { info }));
         if let Some(showcase) = self.showcase.take() {
-            writer.record_dota_showcase(showcase);
+            showcase.record(writer);
         }
         for pick in &self.active_picks {
             let name = if self.anonymize_names {

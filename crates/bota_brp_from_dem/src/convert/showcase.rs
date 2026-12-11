@@ -1,10 +1,43 @@
 //! The demo's authored team presentation, before the playable tick range begins.
 
-use bota_replay::meta::{DotaShowcase, DotaShowcasePlayer, DotaShowcaseScene};
-use dotadem::{Entities, Entity, Value};
+use std::collections::BTreeMap;
 
-use super::{Converter, DOTA_STATE_TEAM_SHOWCASE};
+use bota_replay::meta::{DotaShowcase, DotaShowcasePlayer, DotaShowcaseScene};
+use bota_replay::writer::ReplayWriter;
+use dotadem::{Entities, Entity, StringTables, Value};
+
+use super::{Converter, DOTA_STATE_TEAM_SHOWCASE, SeatInfo};
 use crate::fields::secs_to_ticks;
+
+pub(super) struct Capture {
+    showcase: DotaShowcase,
+    wearables: Vec<Wearable>,
+}
+
+impl Capture {
+    pub(super) fn record(self, writer: &mut ReplayWriter) {
+        if self.showcase.end_demo_tick <= self.showcase.start_demo_tick {
+            return;
+        }
+        writer.record_dota_showcase(self.showcase);
+        for wearable in self.wearables {
+            writer.record_dota_showcase_wearable(
+                wearable.slot,
+                wearable.equip_slot,
+                wearable.item_def,
+                wearable.style,
+            );
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Wearable {
+    slot: u8,
+    equip_slot: u32,
+    item_def: u32,
+    style: Option<u32>,
+}
 
 impl Converter {
     pub(super) fn observe_showcase(
@@ -13,11 +46,13 @@ impl Converter {
         game_state: i32,
         entities: &Entities,
         rules: &Entity,
+        tables: &StringTables,
     ) {
         if self.match_started {
             return;
         }
-        if let Some(showcase) = self.showcase.as_mut() {
+        if let Some(capture) = self.showcase.as_mut() {
+            let showcase = &mut capture.showcase;
             if game_state != DOTA_STATE_TEAM_SHOWCASE
                 && showcase.end_demo_tick == showcase.start_demo_tick
             {
@@ -30,48 +65,106 @@ impl Converter {
         }
 
         let scenes = [2, 3].map(|team| scene(entities, rules, team));
-        let players = self.showcase_players(entities);
-        self.showcase = Some(DotaShowcase {
-            start_demo_tick: demo_tick,
-            end_demo_tick: demo_tick,
-            scenes,
-            players,
-        });
-    }
-
-    fn showcase_players(&self, entities: &Entities) -> Vec<DotaShowcasePlayer> {
+        let mut players = Vec::new();
+        let mut wearables = Vec::new();
         let resource = self
             .player_resource
             .handle
             .and_then(|handle| entities.by_handle(handle));
-        let Some((resource, roster)) = resource.zip(self.read_roster(entities)) else {
-            return Vec::new();
-        };
-        roster
-            .into_iter()
-            .filter_map(|seat| {
-                let player = seat.player_id;
-                let team_data = format!("m_vecPlayerTeamData.{player:04}");
-                let profile = format!("m_vecPlayerData.{player:04}");
-                let field = |name: String| field(entities, resource, &name);
-                let hero_badge_xp =
-                    field(format!("{team_data}.m_unSelectedHeroBadgeXP")).and_then(Value::as_u32);
-                let accolades = std::array::from_fn(|index| {
-                    let kind = field(format!("{profile}.m_eAccoladeType.{index:04}"))?.as_i32()?;
-                    let data = field(format!("{profile}.m_unAccoladeData.{index:04}"))?.as_u64()?;
-                    (kind > 0).then_some((kind, data))
-                });
-                (hero_badge_xp.is_some() || accolades.iter().any(Option::is_some)).then_some(
-                    DotaShowcasePlayer {
-                        slot: seat.slot.0,
-                        hero: seat.hero.0,
-                        hero_badge_xp,
-                        accolades,
-                    },
-                )
-            })
-            .collect()
+        if let Some((resource, roster)) = resource.zip(self.read_roster(entities)) {
+            for seat in roster {
+                players.push(showcase_player(entities, resource, &seat));
+                wearables.extend(equipped(entities, resource, tables, &seat));
+            }
+        }
+        self.showcase = Some(Capture {
+            showcase: DotaShowcase {
+                start_demo_tick: demo_tick,
+                end_demo_tick: demo_tick,
+                scenes,
+                players,
+            },
+            wearables,
+        });
     }
+}
+
+fn showcase_player(entities: &Entities, resource: &Entity, seat: &SeatInfo) -> DotaShowcasePlayer {
+    let player = seat.player_id;
+    let team_data = format!("m_vecPlayerTeamData.{player:04}");
+    let profile = format!("m_vecPlayerData.{player:04}");
+    let read = |name: String| field(entities, resource, &name);
+    let hero_badge_xp =
+        read(format!("{team_data}.m_unSelectedHeroBadgeXP")).and_then(Value::as_u32);
+    let accolades = std::array::from_fn(|index| {
+        let kind = read(format!("{profile}.m_eAccoladeType.{index:04}"))?.as_i32()?;
+        let data = read(format!("{profile}.m_unAccoladeData.{index:04}"))?.as_u64()?;
+        (kind > 0).then_some((kind, data))
+    });
+    DotaShowcasePlayer {
+        slot: seat.slot.0,
+        hero: seat.hero.0,
+        hero_badge_xp,
+        accolades,
+    }
+}
+
+fn equipped(
+    entities: &Entities,
+    resource: &Entity,
+    tables: &StringTables,
+    seat: &SeatInfo,
+) -> Vec<Wearable> {
+    let player = seat.player_id;
+    // EconItems keys owners by the low account word of the Steam ID.
+    let owner = field(
+        entities,
+        resource,
+        &format!("m_vecPlayerData.{player:04}.m_iPlayerSteamID"),
+    )
+    .and_then(Value::as_u64)
+    .map(|id| id as u32)
+    .filter(|&account| account != 0);
+    let hero = field(
+        entities,
+        resource,
+        &format!("m_vecPlayerTeamData.{player:04}.m_nSelectedHeroID"),
+    )
+    .and_then(Value::as_u32)
+    .filter(|&hero| hero != 0);
+    let Some((owner, hero)) = owner.zip(hero) else {
+        return Vec::new();
+    };
+    let mut items = BTreeMap::new();
+    for (_, item) in tables.econ_items() {
+        let Ok(item) = item else { continue };
+        let Some(item_def) = item.def_index.filter(|&definition| definition != 0) else {
+            continue;
+        };
+        if item.account_id != Some(owner) {
+            continue;
+        }
+        for state in item.equipped_state().filter_map(Result::ok) {
+            let Some(equip_slot) = state.new_slot.filter(|_| state.new_class == Some(hero)) else {
+                continue;
+            };
+            let wearable = Some(Wearable {
+                slot: seat.slot.0,
+                equip_slot,
+                item_def,
+                style: item.style,
+            });
+            items
+                .entry(equip_slot)
+                .and_modify(|known| {
+                    if *known != wearable {
+                        *known = None;
+                    }
+                })
+                .or_insert(wearable);
+        }
+    }
+    items.into_values().flatten().collect()
 }
 
 fn scene(entities: &Entities, rules: &Entity, team: u8) -> Option<DotaShowcaseScene> {
