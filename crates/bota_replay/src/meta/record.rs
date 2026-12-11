@@ -187,6 +187,13 @@ pub enum MetaRecord {
         tick: u32,
         offset: u64,
     },
+    /// The name a Dota demo gives one side (`team` 0 for Radiant, 1 for Dire): a registered
+    /// team's name, which its victory is announced by.
+    DotaTeamName {
+        team: u8,
+        #[serde(deserialize_with = "read_team_name")]
+        name: String,
+    },
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -279,6 +286,29 @@ pub fn valid_seat_version(version: &str) -> bool {
             .all(|byte| byte.is_ascii_graphic() || byte == b' ')
 }
 
+/// The longest team name schema 1 holds, in bytes: Dota's `m_szTeamname` is a `char[129]`.
+pub const MAX_TEAM_NAME_BYTES: usize = 128;
+
+/// A team name, refused by its length before its bytes are copied.
+fn read_team_name<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    use serde::de::{Error, Visitor};
+    use std::fmt;
+    struct Name;
+    impl Visitor<'_> for Name {
+        type Value = String;
+        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            write!(f, "a team name of at most {MAX_TEAM_NAME_BYTES} bytes")
+        }
+        fn visit_str<E: Error>(self, value: &str) -> Result<String, E> {
+            if value.len() > MAX_TEAM_NAME_BYTES {
+                return Err(E::invalid_length(value.len(), &self));
+            }
+            Ok(value.to_owned())
+        }
+    }
+    deserializer.deserialize_str(Name)
+}
+
 /// A seat name, refused by its length before its bytes are copied.
 fn read_seat_name<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
     use serde::de::{Error, Visitor};
@@ -346,7 +376,7 @@ fn read_version<'de, D: serde::Deserializer<'de>>(
 
 impl MetaRecord {
     /// Kept in step with the append-only registry by the layout contract.
-    pub(crate) const LAST_KIND: u32 = 20;
+    pub(crate) const LAST_KIND: u32 = 21;
     /// Wire discriminant of [`MetaRecord::Origin`], checked for forward-compatible future origins.
     pub(crate) const ORIGIN_KIND: u32 = 16;
 }

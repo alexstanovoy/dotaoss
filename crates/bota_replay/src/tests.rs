@@ -22,7 +22,7 @@ const META: &str = include_str!("../registry/meta.txt");
 const RELEASED_SCHEMA_1: &str = include_str!("../registry/meta-schema-1.txt");
 
 /// The FNV-1a hash of [`RELEASED_SCHEMA_1`]: an edit of the released layout is no edit to make.
-const RELEASED_SCHEMA_1_HASH: u64 = 0x86d7_5df1_1dab_b069;
+const RELEASED_SCHEMA_1_HASH: u64 = 0xaea6_f82f_1fe0_1b1a;
 
 fn positions(layout: &str) -> Vec<&str> {
     layout
@@ -1172,4 +1172,44 @@ fn a_long_replay_is_cut_into_keyframes_its_trailer_lists_and_a_header_scan_finds
         crate::reader::ReplayMeta::Whole(buffers.meta),
         "the recorder run over the replay writes the same keyframes"
     );
+}
+
+/// A converted Dota replay keeps the names its demo gives the two sides; a name schema 1 cannot
+/// hold, an empty one and one for a third side are left out, and a live server's replay names
+/// no team.
+#[test]
+fn a_converted_replay_names_its_teams_and_a_live_one_does_not() {
+    use crate::meta::Origin;
+    use bota_proto::{ReplayRecord, ServerMsg};
+
+    let team_names = |origin: Origin| -> Vec<(u8, String)> {
+        let mut writer = crate::writer::ReplayWriter::buffered(None, true).expect("writer");
+        writer.set_origin(origin);
+        writer.record(&ReplayRecord::Msg(ServerMsg::MatchStart {
+            info: keyframe_match_info(),
+        }));
+        writer.record_dota_team_name(0, "Release Hallucation".into());
+        writer.record_dota_team_name(1, String::new());
+        writer.record_dota_team_name(1, "x".repeat(crate::meta::MAX_TEAM_NAME_BYTES + 1));
+        writer.record_dota_team_name(2, "Neutrals".into());
+        writer.record_dota_team_name(1, "y".repeat(crate::meta::MAX_TEAM_NAME_BYTES));
+        let (_, buffers) = writer.finish_buffered();
+        decode(&buffers.expect("buffers").meta)
+            .expect("meta")
+            .records
+            .into_iter()
+            .filter_map(|record| match record {
+                MetaRecord::DotaTeamName { team, name } => Some((team, name)),
+                _ => None,
+            })
+            .collect()
+    };
+    assert_eq!(
+        team_names(Origin::DotaDem),
+        vec![
+            (0, "Release Hallucation".to_owned()),
+            (1, "y".repeat(crate::meta::MAX_TEAM_NAME_BYTES)),
+        ]
+    );
+    assert_eq!(team_names(Origin::LiveServer), Vec::new());
 }

@@ -352,6 +352,14 @@ impl ReplayWriter {
         }
     }
 
+    /// Records the name a Dota demo gives one side (0 Radiant, 1 Dire) after the converted
+    /// `MatchStart`; an empty or overlong name is left out.
+    pub fn record_dota_team_name(&mut self, team: u8, name: String) {
+        if let Some(meta) = self.meta.as_mut() {
+            meta.recorder.dota_team_name(team, name);
+        }
+    }
+
     /// Records the demo's team showcase facts after the converted `MatchStart`.
     pub fn record_dota_showcase(&mut self, showcase: crate::meta::DotaShowcase) {
         if let Some(meta) = self.meta.as_mut() {

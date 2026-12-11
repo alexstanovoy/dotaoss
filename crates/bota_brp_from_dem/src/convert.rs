@@ -33,7 +33,7 @@ use dotadem::combat_log::{CombatLogBuffer, CombatLogNames};
 use dotadem::message::dota::{ChatEventType, LocationPing, PingSource};
 use dotadem::{
     Classes, CombatLogEntry, DemoMessage, DemoReader, Entities, Entity, FieldPath, FrameKind,
-    Handle, Limits, Message, Serializers, StringTables, TickClock,
+    Handle, Limits, Message, Serializers, StringTables, TickClock, Value,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -1848,6 +1848,8 @@ struct Converter {
     dire_data: TeamDataPaths,
     spectator_data: TeamDataPaths,
     forecast_permissions: [ForecastPermissions; 2],
+    /// The names the demo gives Radiant and Dire (`CDOTATeam::m_szTeamname`), when it has them.
+    team_names: [Option<String>; 2],
     player_resource: PlayerResourcePaths,
     modifiers: ModifierTracker,
     projectiles: ProjectileTracker,
@@ -2006,6 +2008,7 @@ impl Converter {
             dire_data: TeamDataPaths::default(),
             spectator_data: TeamDataPaths::default(),
             forecast_permissions: Default::default(),
+            team_names: Default::default(),
             player_resource: PlayerResourcePaths::default(),
             modifiers: ModifierTracker::new(),
             projectiles: ProjectileTracker::new(),
@@ -2259,6 +2262,15 @@ impl Converter {
                                     read_i32(ent, team_path.as_ref()).and_then(team_from_dota);
                                 if let Some(team @ (Team::Radiant | Team::Dire)) = team {
                                     self.forecast_permissions[team_bucket(team)].observe(ents, ent);
+                                    let name_path = ents.path(ent.class_id(), "m_szTeamname").ok();
+                                    self.team_names[team_bucket(team)] = name_path
+                                        .and_then(|path| match ent.get(&path) {
+                                            Some(Value::String(bytes)) => {
+                                                std::str::from_utf8(bytes).ok().map(str::to_owned)
+                                            }
+                                            _ => None,
+                                        })
+                                        .filter(|name| !name.is_empty());
                                 }
                             }
                             "CDOTA_PlayerResource" => self.player_resource.observe(ents, ent),
@@ -3558,6 +3570,11 @@ impl Converter {
         writer.record(&ReplayRecord::Msg(ServerMsg::MatchStart { info }));
         if let Some(showcase) = self.showcase.take() {
             showcase.record(writer);
+        }
+        for (team, name) in self.team_names.iter().enumerate() {
+            if let Some(name) = name {
+                writer.record_dota_team_name(team as u8, name.clone());
+            }
         }
         for pick in &self.active_picks {
             let name = if self.anonymize_names {

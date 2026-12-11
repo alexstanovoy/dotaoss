@@ -394,6 +394,19 @@ impl Recorder {
     }
 
     #[cfg(all(feature = "writer", not(target_arch = "wasm32")))]
+    pub(crate) fn dota_team_name(&mut self, team: u8, name: String) {
+        if self.running()
+            && self.origin == Origin::DotaDem
+            && team < 2
+            && !name.is_empty()
+            && name.len() <= record::MAX_TEAM_NAME_BYTES
+        {
+            self.out
+                .push(&MetaRecord::DotaTeamName { team, name }, false);
+        }
+    }
+
+    #[cfg(all(feature = "writer", not(target_arch = "wasm32")))]
     pub(crate) fn dota_showcase(&mut self, showcase: record::DotaShowcase) {
         if self.running()
             && self.origin == Origin::DotaDem
