@@ -1,5 +1,6 @@
 //! Causal, protocol-only E2E tests for Abaddon.
 
+use bota_core::heroes::abaddon::data::ABADDON_WITHERING_MIST_V;
 use bota_proto::{
     AbilityId as Ab, ControlKind, DamageKind, EffectId as Ef, Fixed, HeroId, Inflictor, ItemId,
     ObjectiveKind, ObjectiveSet, Order, StatusFlags, TalentSlot, Team,
@@ -587,4 +588,38 @@ fn abaddon_scepter_mist_coil_heals_allies_and_shard_shield_reflects_on_absorb() 
     s.hero(lina).attack(a).until_hit();
     s.expect_damaged_by(lina, m, lina, Ab::APHOTIC_SHIELD);
     s.expect_effect(a, Ef::APHOTIC_SHIELD);
+}
+
+#[test]
+fn withering_mist_cuts_a_heal_by_its_cut_at_the_wearers_missing_health() {
+    let (mut s, [abaddon, lina]) = TestServer::arena([
+        Seat::rad(HeroId::ABADDON).passive(),
+        Seat::dire(HeroId::LINA)
+            .east(150)
+            .item("item_faerie_fire")
+            .passive(),
+    ])
+    .build();
+    s.hero(abaddon)
+        .attack(lina)
+        .until_effect(lina, Ef::WITHERING_MIST)
+        .stop();
+    s.hero(lina).set_pools(50, 100);
+    let before = s.observe(lina).hp;
+
+    s.hero(lina).use_item("item_faerie_fire").until_cast();
+    // The cut runs from its least on a wearer at full health to its most, which grows with the
+    // bearer's level, on one with none left: half way at half health.
+    let least = ABADDON_WITHERING_MIST_V
+        .min_heal_reduction_pct
+        .first()
+        .int();
+    let most = ABADDON_WITHERING_MIST_V
+        .max_heal_reduction_pct
+        .first()
+        .int()
+        + 1;
+    let cut = f64::from(least) + f64::from(most - least) / 2.0;
+    let heal = 85.0 * (100.0 - cut) / 100.0;
+    (before - s.observe(lina).hp).assert_near(-(heal.round() as i32), 1);
 }

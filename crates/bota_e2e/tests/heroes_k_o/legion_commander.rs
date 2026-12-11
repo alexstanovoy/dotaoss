@@ -1,5 +1,8 @@
 //! Legion Commander (`npc_dota_hero_legion_commander`, Dota 7.42a) black-box causal E2E tests.
 
+use bota_core::heroes::legion_commander::data::{
+    LEGION_COMMANDER_OUTFIGHT_THEM_V, LEGION_COMMANDER_OVERWHELMING_ODDS_V,
+};
 use bota_proto::{
     AbilityId as Ab, BarrierKind, ControlKind, DraftedKit, EffectId as Ef, Fixed, HeroId, ItemId,
     ModifierSpec, RejectReason, SlotId, StatusFlags as Sf, TalentSlot, Team,
@@ -518,4 +521,58 @@ fn legion_commander_duel_status_flags_caster_and_target() {
     s.observe(lc).muted.assert_true();
     s.observe(axe).muted.assert_true();
     s.observe(axe).silenced.assert_true();
+}
+
+/// Outfight Them!'s armor: the innate's armor, which grows with her level, on Legion Commander
+/// when she casts, and its ally factor of it on an allied hero casting near her.
+#[test]
+fn outfight_them_armor_is_whole_on_legion_commander_and_halved_on_an_ally() {
+    let (mut s, [lc, sven, _]) = TestServer::arena([
+        Seat::rad(HeroId::LEGION_COMMANDER)
+            .level(10)
+            .learn(Ab::OVERWHELMING_ODDS, 1)
+            .passive(),
+        ally(HeroId::SVEN, 150, 6, &[(Ab::GODS_STRENGTH, 1)]).passive(),
+        Seat::dire(HeroId::AXE).east(900).passive(),
+    ])
+    .build();
+    let outfit = LEGION_COMMANDER_OUTFIGHT_THEM_V;
+    // Its armor gains a tenth of a point a level of hers: level 10.
+    let whole = Fixed::from_int(outfit.armor.first().int()) + Fixed::from_int(1);
+    let ally_factor = outfit.ally_factor.first().int();
+
+    let lc_armor = s.observe(lc).armor;
+    s.hero(lc)
+        .cast(Ab::OVERWHELMING_ODDS)
+        .until_effect(lc, Ef::OUTFIGHT_THEM_BUFF);
+    (s.observe(lc).armor - lc_armor).assert_near(whole, Fixed::from_ratio(1, 100));
+
+    let sven_armor = s.observe(sven).armor;
+    s.hero(sven)
+        .cast(Ab::GODS_STRENGTH)
+        .until_effect(sven, Ef::OUTFIGHT_THEM_BUFF);
+    (s.observe(sven).armor - sven_armor)
+        .assert_near(whole.mul_ratio(ally_factor, 100), Fixed::from_ratio(1, 100));
+}
+
+#[test]
+fn overwhelming_odds_slows_its_victims_to_the_least_move_speed() {
+    let (mut s, [lc, axe]) = TestServer::arena([
+        Seat::rad(HeroId::LEGION_COMMANDER)
+            .learn(Ab::OVERWHELMING_ODDS, 1)
+            .passive(),
+        Seat::dire(HeroId::AXE).east(300).passive(),
+    ])
+    .build();
+    assert_eq!(
+        LEGION_COMMANDER_OVERWHELMING_ODDS_V
+            .movement_slow
+            .first()
+            .int(),
+        100,
+        "a whole slow leaves its victim at the least move speed"
+    );
+
+    s.hero(lc).cast(Ab::OVERWHELMING_ODDS).until_damage_on(axe);
+    s.observe(axe).move_speed.assert_eq(Fixed::from_int(100));
 }

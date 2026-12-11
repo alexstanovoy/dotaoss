@@ -1,5 +1,6 @@
 //! Lich (`npc_dota_hero_lich`, Dota 7.42a) black-box causal E2E tests.
 
+use bota_core::heroes::lich::data::{LICH_CHAIN_FROST_V, LICH_FROST_SHIELD_V, LICH_ICE_SPIRE_V};
 use bota_proto::{
     AbilityId as Ab, Attribute, DamageKind, EffectId as Ef, EventKind, Fixed, HeroId, Inflictor,
     ItemId, RejectReason, StatusFlags as Sf, TalentSlot, Team, Vec2,
@@ -489,4 +490,105 @@ fn lich_chain_frost_bounces_to_a_new_target_during_its_linger_window() {
     s.hero(lich).cast_on(Ab::CHAIN_FROST, axe).until_hit_on(axe);
     s.hero(sven).at(arena_east(480)).hold();
     wait_ab_hit(&mut s, lich, mark, sven, Ab::CHAIN_FROST, 1.5.s());
+}
+
+/// What a unit walking at `walk` walks at under a `slow_pct` (negative) percentage slow. The
+/// victims of these tests stand west of the caster, out of the Wandering Waters east of the arena,
+/// whose flat speed Dota adds after slows.
+fn slowed(walk: Fixed, slow_pct: i32) -> Fixed {
+    walk.mul_ratio(100 + slow_pct, 100)
+}
+
+#[test]
+fn chain_frost_slows_its_victim_by_its_movement_slow() {
+    let (mut s, [lich, sven]) = TestServer::arena([
+        Seat::rad(HeroId::LICH)
+            .level(6)
+            .learn(Ab::CHAIN_FROST, 1)
+            .passive(),
+        Seat::dire(HeroId::SVEN).at(arena_offset(-500, 0)).passive(),
+    ])
+    .build();
+    // A walk the slow keeps above the least move speed.
+    let walk = s.observe(sven).move_speed.into_inner();
+    let slow = LICH_CHAIN_FROST_V.slow_movement_speed.first().int();
+
+    s.hero(lich)
+        .cast_on(Ab::CHAIN_FROST, sven)
+        .until_damage_on(sven);
+    s.advance(100.ms());
+    s.observe(sven)
+        .move_speed
+        .assert_near(slowed(walk, slow), Fixed::ONE);
+}
+
+#[test]
+fn a_frost_shield_pulse_slows_nearby_enemies_by_its_movement_slow() {
+    let (mut s, [lich, pudge]) = TestServer::arena([
+        Seat::rad(HeroId::LICH).learn(Ab::FROST_SHIELD, 1).passive(),
+        Seat::dire(HeroId::PUDGE)
+            .at(arena_offset(-300, 0))
+            .passive(),
+    ])
+    .build();
+    let walk = s.observe(pudge).move_speed.into_inner();
+    let slow = LICH_FROST_SHIELD_V.movement_slow.first().int();
+
+    s.hero(lich)
+        .cast_on(Ab::FROST_SHIELD, lich)
+        .until_damage_on(pudge);
+    s.advance(100.ms());
+    s.observe(pudge)
+        .move_speed
+        .assert_near(slowed(walk, -slow), Fixed::ONE);
+}
+
+#[test]
+fn frost_shield_cuts_the_damage_of_an_attack_by_its_damage_reduction() {
+    let (mut s, [lich, pudge]) = TestServer::arena([
+        Seat::rad(HeroId::LICH).learn(Ab::FROST_SHIELD, 1).passive(),
+        Seat::dire(HeroId::PUDGE).east(150).passive(),
+    ])
+    .build();
+    let cut = LICH_FROST_SHIELD_V.damage_reduction.first().int();
+    s.hero(lich)
+        .cast_on(Ab::FROST_SHIELD, lich)
+        .until_effect(lich, Ef::LICH_FROST_SHIELD);
+    // An attack rolls its damage evenly between the attacker's least and most; the shield keeps
+    // what is left of either end after the target's armor.
+    let (least, most) = (
+        s.view(pudge).attack_damage_min,
+        s.view(pudge).attack_damage_max,
+    );
+    let armor = s.view(lich).armor.to_f32();
+    let kept = 1.0 - 0.06 * armor / (1.0 + 0.06 * armor.abs());
+    let after = |damage: i32| f64::from(damage) * f64::from(kept) * f64::from(100 - cut) / 100.0;
+
+    let mark = s.checkpoint();
+    s.hero(pudge).attack(lich).until_hit().stop();
+    s.observe_damage_since(mark, lich)
+        .by_attack()
+        .total()
+        .assert_in(after(least).floor() as i32..=after(most).ceil() as i32);
+}
+
+#[test]
+fn ice_spire_slows_enemies_near_it_by_its_movement_slow() {
+    let (mut s, [lich, pudge]) = TestServer::arena([
+        Seat::rad(HeroId::LICH).level(6).shard().passive(),
+        Seat::dire(HeroId::PUDGE)
+            .at(arena_offset(-500, 0))
+            .passive(),
+    ])
+    .build();
+    let walk = s.observe(pudge).move_speed.into_inner();
+    let slow = LICH_ICE_SPIRE_V.bonus_movespeed.first().int();
+
+    s.hero(lich)
+        .cast_on(Ab::ICE_SPIRE, arena_offset(-320, 0))
+        .until_cast();
+    s.wait_effect(pudge, Ef::LICH_ICE_SPIRE_DEBUFF);
+    s.observe(pudge)
+        .move_speed
+        .assert_near(slowed(walk, slow), Fixed::ONE);
 }
