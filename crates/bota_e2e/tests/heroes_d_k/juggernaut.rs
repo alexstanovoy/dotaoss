@@ -611,7 +611,7 @@ fn juggernaut_bladeform_fades_on_creep_damage() {
 fn bota_bug_bladeform_keeps_fractional_agility_during_linger() {
     let (mut s, [jugg, nyx]) = TestServer::arena([
         Seat::rad(HeroId::JUGGERNAUT).level(10),
-        Seat::dire(HeroId::NYX_ASSASSIN).east(450),
+        Seat::dire(HeroId::NYX_ASSASSIN).east(120),
     ])
     .passive()
     .build();
@@ -619,7 +619,7 @@ fn bota_bug_bladeform_keeps_fractional_agility_during_linger() {
         s.view(jugg).effect_stacks(Ef::BLADEFORM) == Some(12)
     });
     let before = s.view(jugg).attributes.agility;
-    s.deal_damage(nyx, jugg, 100, DamageKind::Pure);
+    s.hero(nyx).attack(jugg).until_hit().stop();
     s.wait_effect(jugg, Ef::BLADEFORM_LINGER);
     assert_eq!(s.view(jugg).attributes.agility, before);
 }
