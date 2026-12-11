@@ -2,6 +2,7 @@
 //! Hunter's Boomerang (Aghanim's Shard), Sharpshooter / Release, and Mistwoods Wayfarer (innate).
 
 pub mod data;
+pub mod stats;
 
 use bota_proto::{AbilityId, Aim, EffectId, HeroId};
 

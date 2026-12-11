@@ -35,17 +35,17 @@ pub const ABILITIES: &[AbilityDef] = &[
 ];
 
 pub const EFFECTS: &[EffectDef] = &[
-    effect!(dispellable_debuff, HOODWINK_ACORN_SHOT_SLOW),
+    effect!(dispellable_debuff, HOODWINK_ACORN_SHOT_SLOW).with_stat(stats::acorn_shot_slow),
     EffectDef {
         strong_dispellable: true,
         ..effect!(debuff, HOODWINK_BUSHWHACK_TRAP)
     },
-    effect!(fleeting, HOODWINK_SCURRY_ACTIVE),
-    effect!(fleeting, HOODWINK_DECOY_INVIS),
+    effect!(fleeting, HOODWINK_SCURRY_ACTIVE).with_stat(stats::scurry_active),
+    effect!(fleeting, HOODWINK_DECOY_INVIS).with_stat(stats::decoy_invis),
     effect!(buff, HOODWINK_DECOY_ILLUSION),
     effect!(dispellable_debuff, HOODWINK_BOOMERANG_MARK),
     effect!(buff, HOODWINK_SHARPSHOOTER_WINDUP),
-    effect!(dispellable_debuff, HOODWINK_SHARPSHOOTER_DEBUFF),
+    effect!(dispellable_debuff, HOODWINK_SHARPSHOOTER_DEBUFF).with_stat(stats::sharpshooter_debuff),
     effect!(buff, HOODWINK_SHARPSHOOTER_RECOIL),
 ];
 

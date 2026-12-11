@@ -471,14 +471,11 @@ impl World {
         spec.true_strike = true;
         self.perform_instant_attack(spec);
 
-        let slow = self.lv_int(caster, &HOODWINK_ACORN_SHOT_V.slow, lvl) as i16;
         let dur = self.lv_ticks(caster, &HOODWINK_ACORN_SHOT_V.debuff_duration, lvl);
         let slow_mod = Mk::stat_mod(
             Ef::HOODWINK_ACORN_SHOT_SLOW,
-            StatDelta {
-                move_speed_pct: -slow,
-                ..StatDelta::ZERO
-            },
+            self.laid_stat(Ef::HOODWINK_ACORN_SHOT_SLOW, caster, lvl)
+                .delta,
             ModFlags::NONE,
         );
         self.apply_ability_mod(
@@ -677,16 +674,13 @@ impl World {
         let idx = lvl.min(3);
         let adjust = self.consume_ability_charge(caster, Ab::HOODWINK_SCURRY)?;
 
-        let ms_pct = self.lv_int(caster, &HOODWINK_SCURRY_V.movement_speed_pct, idx) as i16;
         let dur = self.lv_ticks(caster, &HOODWINK_SCURRY_V.duration, idx);
         self.apply_ability_stat_mod(
             caster,
             Mk::stat_mod(
                 Ef::HOODWINK_SCURRY_ACTIVE,
-                StatDelta {
-                    move_speed_pct: ms_pct,
-                    ..StatDelta::ZERO
-                },
+                self.laid_stat(Ef::HOODWINK_SCURRY_ACTIVE, caster, idx)
+                    .delta,
                 ModFlags::PHASED.and(ModFlags::TREE_WALKING),
             ),
             Some(caster),
@@ -706,7 +700,6 @@ impl World {
             return false;
         };
         let dur = self.lv_ticks(caster, &HOODWINK_DECOY_V.duration, 0).max(1);
-        let ms = self.lv_int(caster, &HOODWINK_DECOY_V.movement_speed, 0) as i16;
         let radius = self.lv_int(caster, &HOODWINK_DECOY_V.decoy_detonate_radius, 0);
         let stun_ticks = self
             .lv_ticks(caster, &HOODWINK_DECOY_V.decoy_stun_duration, 0)
@@ -718,10 +711,7 @@ impl World {
             caster,
             Mk::stat_mod(
                 Ef::HOODWINK_DECOY_INVIS,
-                StatDelta {
-                    move_speed_pct: ms,
-                    ..StatDelta::ZERO
-                },
+                self.laid_stat(Ef::HOODWINK_DECOY_INVIS, caster, 0).delta,
                 ModFlags::INVISIBLE.and(ModFlags::PHASED),
             ),
             Some(caster),
@@ -1156,7 +1146,10 @@ impl World {
         let width = self.lv_aoe(caster, &HOODWINK_SHARPSHOOTER_V.arrow_width, lvl);
         let range = self.lv_int(caster, &HOODWINK_SHARPSHOOTER_V.arrow_range, lvl);
         let vision = self.lv_aoe(caster, &HOODWINK_SHARPSHOOTER_V.arrow_vision, lvl);
-        let slow_pct = self.lv_int(caster, &HOODWINK_SHARPSHOOTER_V.slow_move_pct, lvl) as i16;
+        let slow_pct = -self
+            .laid_stat(Ef::HOODWINK_SHARPSHOOTER_DEBUFF, caster, lvl)
+            .delta
+            .move_speed_pct;
 
         if self.hoodwink.bolts.len() >= MAX_BOLTS {
             self.hoodwink.bolts.remove(0);

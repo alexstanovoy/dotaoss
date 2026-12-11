@@ -39,10 +39,10 @@ abilities!(
 pub const HERO_DEF: HeroDef = hero_def!(registry, imported, INK_TRAIL, None,);
 
 const EFFECTS: &[EffectDef] = &[
-    effect!(dispellable_debuff, STROKE_OF_FATE_SLOW),
+    effect!(dispellable_debuff, STROKE_OF_FATE_SLOW).with_stat(stats::stroke_of_fate_slow),
     effect!(debuff, PHANTOMS_EMBRACE_DEBUFF),
-    effect!(fleeting, INK_SWELL_BUFF),
-    effect!(buff, DARK_PORTRAIT_BUFF),
+    effect!(fleeting, INK_SWELL_BUFF).with_stat(stats::ink_swell_buff),
+    effect!(buff, DARK_PORTRAIT_BUFF).with_stat(stats::dark_portrait_buff),
     effect!(debuff, SOULBIND).with_caster_sight(1, false),
     EffectDef {
         per_source: true,

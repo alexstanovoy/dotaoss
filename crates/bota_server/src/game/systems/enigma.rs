@@ -5,8 +5,7 @@ use bota_core::heroes::enigma::{
     DEMONIC_CONVERSION_HEALTH_COST, EIDOLON_UNITS, EVENT_HORIZON_VISION_CONE,
 };
 use bota_core::{
-    Lv, ModFlags, ModifierKind as Mk, StatDelta, heading_of, move_towards, per_tick, point_ahead,
-    rules,
+    Lv, ModFlags, ModifierKind as Mk, heading_of, move_towards, per_tick, point_ahead, rules,
 };
 use bota_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team, Vec2,
@@ -331,16 +330,7 @@ impl World {
         let damage = value(&conversion.eidelon_base_damage) - spread
             + value(&conversion.eidolon_bonus_damage)
             - def.damage;
-        let stat_delta = |level_value: i32, base: i32| {
-            (level_value - base).clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16
-        };
-        let delta = StatDelta {
-            move_speed: stat_delta(value(&conversion.eidelon_base_movespeed), def.move_speed),
-            attack_speed: value(&conversion.eidolon_bonus_attack_speed)
-                .clamp(0, i32::from(i16::MAX)) as i16,
-            attack_range: stat_delta(value(&conversion.eidolon_attack_range), def.attack_range),
-            ..StatDelta::ZERO
-        };
+        let delta = self.laid_stat(Ef::ENIGMA_EIDOLON, owner, lvl).delta;
         if max_hp != 0 || damage != 0 {
             self.stat_bonus.insert(
                 eidolon,
@@ -742,10 +732,8 @@ impl World {
                 continue;
             };
             let radius = self.lv_int(bearer, &ENIGMA_EVENT_HORIZON_V.radius, 0);
-            let slow_pct = self
-                .lv_int(bearer, &ENIGMA_EVENT_HORIZON_V.speed_bonus, 0)
-                .clamp(0, 100) as i16;
-            if radius <= 0 || slow_pct <= 0 {
+            let slow = self.laid_stat(Ef::ENIGMA_EVENT_HORIZON, bearer, 0).delta;
+            if radius <= 0 || slow.move_speed_pct >= 0 {
                 continue;
             }
             let enemies =
@@ -767,14 +755,7 @@ impl World {
                 {
                     self.apply_ability_stat_mod(
                         enemy,
-                        Mk::stat_mod(
-                            Ef::ENIGMA_EVENT_HORIZON,
-                            StatDelta {
-                                move_speed_pct: -slow_pct,
-                                ..StatDelta::ZERO
-                            },
-                            ModFlags::NONE,
-                        ),
+                        Mk::stat_mod(Ef::ENIGMA_EVENT_HORIZON, slow, ModFlags::NONE),
                         Some(bearer),
                         Ab::EVENT_HORIZON,
                         Some(15),

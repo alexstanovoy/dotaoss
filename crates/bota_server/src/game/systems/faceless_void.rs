@@ -6,8 +6,7 @@
 //! - R — Chronosphere (`faceless_void_chronosphere`)
 
 use bota_core::{
-    Laying, ModFlags, ModifierKind as Mk, Odds, StatDelta, move_towards, point_ahead, point_along,
-    rules as r,
+    Laying, ModFlags, ModifierKind as Mk, Odds, move_towards, point_ahead, point_along, rules as r,
 };
 use bota_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind,
@@ -464,7 +463,6 @@ impl World {
             .widened_of(fv, self.lv_int(fv, &d.vision_radius, lvl))
             .to_int();
         let dur = self.lv_ticks(fv, &d.duration, lvl);
-        let bonus_as = self.lv_int(fv, &d.bonus_attack_speed, lvl) as i16;
         self.owned_effects
             .records
             .ground_zones
@@ -476,11 +474,7 @@ impl World {
             true_sight_radius: radius,
             modifier: Some(Mk::stat_mod(
                 Ef::CHRONOSPHERE_SELFBUFF,
-                StatDelta {
-                    move_speed: 1000,
-                    attack_speed: bonus_as,
-                    ..StatDelta::ZERO
-                },
+                self.laid_stat(Ef::CHRONOSPHERE_SELFBUFF, fv, lvl).delta,
                 ModFlags::PHASED.and(ModFlags::UNBOUNDED_SPEED),
             )),
             ..GroundZone::new(fv, side, Ab::CHRONOSPHERE, to, radius, dur)

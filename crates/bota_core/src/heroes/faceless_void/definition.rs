@@ -29,7 +29,7 @@ const EFFECTS: &[EffectDef] = &[
         ..effect!(debuff, TIME_LOCK_FREEZE)
     },
     effect!(debuff, CHRONOSPHERE_FREEZE),
-    effect!(buff, CHRONOSPHERE_SELFBUFF),
+    effect!(buff, CHRONOSPHERE_SELFBUFF).with_stat(stats::chronosphere_selfbuff),
 ];
 
 hero_entry!(HERO_DEF, ABILITIES, EFFECTS);

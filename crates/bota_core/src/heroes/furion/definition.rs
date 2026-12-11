@@ -77,7 +77,7 @@ const EFFECTS: &[EffectDef] = &[
     effect!(buff, TELEPORTATION_SHIELD),
     EffectDef {
         per_source: true,
-        ..effect!(dispellable_debuff, CURSE_OF_THE_FOREST)
+        ..effect!(dispellable_debuff, CURSE_OF_THE_FOREST).with_stat(stats::curse_of_the_forest)
     },
     effect!(dispellable_debuff, WRATH_OF_NATURE_ENTANGLE),
     effect!(buff, WRATH_OF_NATURE_BUFF),

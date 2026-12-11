@@ -7,8 +7,9 @@
 //! - R — Wrath of Nature (`furion_wrath_of_nature`)
 
 use bota_core::heroes::furion::TREANT_UNIT;
+use bota_core::heroes::furion::stats::CurseForm;
 use bota_core::{
-    BarrierKind, Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, rules as r,
+    BarrierKind, Dispel as CoreDispel, Laying, ModFlags, ModifierKind as Mk, StatDelta, rules as r,
 };
 use bota_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, EventKind, Fixed, MAX_PLANTED_TREES, Target,
@@ -525,13 +526,21 @@ impl World {
     fn apply_curse_of_the_forest(&mut self, caster: Entity, attacker: Entity, target: Entity) {
         let d = &FURION_CURSE_OF_THE_FOREST_V;
         let dur = self.lv_ticks(caster, &d.duration, 0);
-        let (damage, slow) = if caster == attacker {
-            (&d.damage_per_second, &d.slow)
+        let form = if caster == attacker {
+            CurseForm::Prophet
         } else {
-            (&d.treant_damage_per_second, &d.treant_slow)
+            CurseForm::Treant
+        };
+        let damage = match form {
+            CurseForm::Prophet => &d.damage_per_second,
+            CurseForm::Treant => &d.treant_damage_per_second,
         };
         let dps = self.lv_int(caster, damage, 0);
-        let slow = self.lv_int(caster, slow, 0);
+        let slow = {
+            let values = self.caster_values(caster);
+            let laying = Laying::new(0, &values).with_form(form);
+            Self::effect_stat(Ef::CURSE_OF_THE_FOREST, &laying).delta
+        };
         let since = self
             .modifiers
             .get(target)
@@ -554,10 +563,7 @@ impl World {
             is_heal: false,
             lethal: true,
             since,
-            delta: bota_core::PeriodicStats {
-                move_speed_pct: -(slow as i16),
-                ..bota_core::PeriodicStats::ZERO
-            },
+            delta: bota_core::PeriodicStats::of(slow),
             flags: ModFlags::NONE,
         };
         self.apply_ability_stat_mod(

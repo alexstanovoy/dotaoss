@@ -1,6 +1,7 @@
 //! Nature's Prophet (`npc_dota_hero_furion`) at Dota 7.42a's numbers.
 
 pub mod data;
+pub mod stats;
 
 use bota_proto::{AbilityId, EffectId, HeroId, UnitKind};
 

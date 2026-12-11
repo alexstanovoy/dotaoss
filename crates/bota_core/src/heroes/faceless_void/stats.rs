@@ -1,6 +1,8 @@
 //! What Faceless Void's effects do to stats.
 
-use super::data::FACELESS_VOID_TIME_DILATION_V as TIME_DILATION;
+use super::data::{
+    FACELESS_VOID_CHRONOSPHERE_V as CHRONOSPHERE, FACELESS_VOID_TIME_DILATION_V as TIME_DILATION,
+};
 use crate::{EffectStat, Laying, StatDelta};
 
 /// The Shard's Time Dilation haste on Faceless Void: move and attack speed for each cooldown it
@@ -26,6 +28,20 @@ pub fn time_dilation_selfbuff(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
         move_speed_pct: fade(move_speed_pct),
         attack_speed: fade(attack_speed),
+        ..StatDelta::ZERO
+    })
+}
+
+/// The speed Chronosphere lets the units of its caster's side run at, which the effect lifts
+/// the cap for.
+const CHRONOSPHERE_MOVE_SPEED: i16 = 1000;
+
+/// Chronosphere's haste for Faceless Void and what he owns, and the attack speed the talent
+/// adds.
+pub fn chronosphere_selfbuff(laying: &Laying<'_>) -> EffectStat {
+    EffectStat::of(StatDelta {
+        move_speed: CHRONOSPHERE_MOVE_SPEED,
+        attack_speed: laying.int(&CHRONOSPHERE.bonus_attack_speed) as i16,
         ..StatDelta::ZERO
     })
 }

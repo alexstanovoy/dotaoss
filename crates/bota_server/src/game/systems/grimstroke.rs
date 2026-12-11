@@ -212,7 +212,11 @@ impl World {
         let base_damage = self.lv_int(grim, &d.damage, lvl);
         let bonus_hero = self.lv_int(grim, &d.bonus_damage_per_hero, lvl);
         let bonus_creep = self.lv_int(grim, &d.bonus_damage_per_creep, lvl);
-        let slow_pct = self.lv_int(grim, &d.movement_slow_pct, lvl).abs();
+        let slow_pct = -i32::from(
+            self.laid_stat(Ef::STROKE_OF_FATE_SLOW, grim, lvl)
+                .delta
+                .move_speed_pct,
+        );
         let slow_ticks = self.lv_ticks(grim, &d.slow_duration, lvl);
         let dir = if to == from {
             let facing = self
@@ -336,17 +340,13 @@ impl World {
         }
         let d = &GRIMSTROKE_SPIRIT_WALK_V;
         let dur = self.lv_ticks(grim, &d.buff_duration, lvl).max(1);
-        let ms_pct = self.lv_int(grim, &d.movespeed_bonus_pct, lvl);
         let tick_rate = self.lv_ticks(grim, &d.tick_rate, lvl).max(1) as u16;
         if self.has_shard(grim) {
             self.dispel(uc.target, Dispel::Debuffs, DispelPower::Basic);
         }
         let buff = Mk::stat_mod(
             Ef::INK_SWELL_BUFF,
-            StatDelta {
-                move_speed_pct: ms_pct as i16,
-                ..StatDelta::ZERO
-            },
+            self.laid_stat(Ef::INK_SWELL_BUFF, grim, lvl).delta,
             ModFlags::NONE,
         );
         self.apply_ability_stat_mod(
@@ -400,22 +400,10 @@ impl World {
         });
     }
 
-    fn finish_dark_portrait(
-        &mut self,
-        grim: Entity,
-        illusion: Entity,
-        uc: UnitCast,
-        dur: u32,
-        ms_bonus: i32,
-        mr_pct: i32,
-    ) {
+    fn finish_dark_portrait(&mut self, grim: Entity, illusion: Entity, uc: UnitCast, dur: u32) {
         let buff = Mk::stat_mod(
             Ef::DARK_PORTRAIT_BUFF,
-            StatDelta {
-                move_speed_pct: ms_bonus as i16,
-                magic_resist_pct: mr_pct as i16,
-                ..StatDelta::ZERO
-            },
+            self.laid_stat(Ef::DARK_PORTRAIT_BUFF, grim, 0).delta,
             ModFlags::DEBUFF_IMMUNE,
         );
         self.apply_ability_mod(illusion, buff, Some(grim), Ab::DARK_PORTRAIT, Some(dur));
@@ -463,8 +451,6 @@ impl World {
         let dur = self.lv_ticks(grim, &d.illusion_duration, 0).max(1);
         let dealt_bp = (100 + self.lv_int(grim, &d.images_do_damage_percent, 0)) * 100;
         let taken_bp = (100 + self.lv_int(grim, &d.images_take_damage_percent, 0)) * 100;
-        let ms_bonus = self.lv_int(grim, &d.images_movespeed_bonus, 0);
-        let mr_pct = self.lv_int(grim, &d.immunity_resist, 0);
         let spawn_pos = self.resolve_landing_for(uc.target, uc.to).at;
         let facing = self
             .transform
@@ -487,7 +473,7 @@ impl World {
         }) else {
             return false;
         };
-        self.finish_dark_portrait(grim, illusion, uc, dur, ms_bonus, mr_pct);
+        self.finish_dark_portrait(grim, illusion, uc, dur);
         true
     }
 
