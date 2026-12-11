@@ -265,3 +265,38 @@ fn bota_bug_requiem_phases_shadow_fiend_during_its_cast_point() {
     s.advance(500.ms());
     s.observe(fiend).phased.assert_true();
 }
+/// Torrent disables unit collision on the lifted victim while its stun is active.
+#[test]
+fn bota_bug_airborne_torrent_victim_is_phased() {
+    let (mut s, [kunkka, sven]) = TestServer::arena([
+        Seat::rad(HeroId::KUNKKA).learn(Ab::TORRENT, 1).passive(),
+        Seat::dire(HeroId::SVEN).east(300).passive(),
+    ])
+    .build();
+    s.hero(kunkka)
+        .cast_on(Ab::TORRENT, arena_east(300))
+        .until_damage_on(sven);
+    s.advance(100.ms());
+    s.observe(sven).stunned.assert_true();
+    s.observe(sven).phased.assert_true();
+}
+
+/// Walrus PUNCH! disables unit collision on its victim during the airborne stun.
+#[test]
+fn bota_bug_airborne_walrus_punch_victim_is_phased() {
+    let (mut s, [tusk, sven]) = TestServer::arena([
+        Seat::rad(HeroId::TUSK)
+            .level(6)
+            .learn(Ab::WALRUS_PUNCH, 1)
+            .passive(),
+        Seat::dire(HeroId::SVEN).east(140).passive(),
+    ])
+    .build();
+    s.hero(tusk)
+        .cast_on(Ab::WALRUS_PUNCH, sven)
+        .until_damage_on(sven);
+    s.advance(100.ms());
+    s.observe(sven).stunned.assert_true();
+    s.observe(sven).phased.assert_true();
+}
+
