@@ -159,6 +159,7 @@ struct BlockCue {
     carrier: Handle,
     particle: Option<u32>,
     sound: Option<i32>,
+    observed_at: Option<u32>,
 }
 
 impl ItemProcs {
@@ -238,6 +239,7 @@ impl ItemProcs {
                 carrier,
                 particle,
                 sound,
+                observed_at: None,
             });
         }
     }
@@ -254,15 +256,20 @@ impl ItemProcs {
         resolve: impl Fn(Handle) -> Option<EntityId>,
         events: &mut Vec<EventKind>,
     ) {
-        for cue in self.blocks.drain(..) {
+        let spheres = &mut self.spheres;
+        self.blocks.retain_mut(|cue| {
+            let observed_at = *cue.observed_at.get_or_insert(view.tick);
+            if view.tick.saturating_sub(observed_at) > BROADCAST_TICKS {
+                return false;
+            }
             let Some(carrier) = resolve(cue.carrier) else {
-                continue;
+                return false;
             };
-            let Some(before) = self.spheres.get_mut(&carrier) else {
-                continue;
+            let Some(before) = spheres.get_mut(&carrier) else {
+                return false;
             };
             let Some(unit) = view.unit(carrier) else {
-                continue;
+                return false;
             };
             let after = SphereState::read(unit);
             // The cue identifies a block. The spent shield distinguishes Linken's from
@@ -282,14 +289,17 @@ impl ItemProcs {
                 before.ready -= 1;
                 before.cooling += 1;
             } else {
-                continue;
+                // The cue can precede the replicated removal or cooldown by one broadcast.
+                return (before.transferred && after.transferred)
+                    || (before.ready > 0 && after.ready > 0);
             }
             events.push(EventKind::ItemProc {
                 item: ItemId::LINKENS_SPHERE,
                 carrier: Some(carrier),
                 target: None,
             });
-        }
+            false
+        });
         self.spheres.clear();
         self.spheres.extend(view.units.iter().filter_map(|unit| {
             if unit.kind != UnitKind::Hero {

@@ -88,27 +88,38 @@ fn passive_linkens_block_emits_one_item_proc_for_its_carrier() {
 
 #[test]
 fn transferred_linkens_block_names_the_protected_hero() {
-    assert_transferred_linkens_block(vec![create_particle(
-        80,
-        SPHERE_BLOCK_PARTICLE,
-        Handle::new(10, 1),
-    )]);
+    assert_transferred_linkens_block(
+        vec![create_particle(
+            80,
+            SPHERE_BLOCK_PARTICLE,
+            Handle::new(10, 1),
+        )],
+        false,
+    );
 }
 
 #[test]
 fn transferred_linkens_block_can_be_reported_by_sound() {
-    assert_transferred_linkens_block(vec![sphere_block_sound()]);
+    assert_transferred_linkens_block(vec![sphere_block_sound()], false);
 }
 
 #[test]
 fn paired_linkens_sound_and_particle_report_one_block() {
-    assert_transferred_linkens_block(vec![
-        sphere_block_sound(),
-        create_particle(80, SPHERE_BLOCK_PARTICLE, Handle::new(10, 1)),
-    ]);
+    assert_transferred_linkens_block(
+        vec![
+            sphere_block_sound(),
+            create_particle(80, SPHERE_BLOCK_PARTICLE, Handle::new(10, 1)),
+        ],
+        false,
+    );
 }
 
-fn assert_transferred_linkens_block(mut msgs: Vec<(u32, Vec<u8>)>) {
+#[test]
+fn a_transferred_linkens_cue_survives_a_delayed_shield_removal() {
+    assert_transferred_linkens_block(vec![sphere_block_sound()], true);
+}
+
+fn assert_transferred_linkens_block(mut msgs: Vec<(u32, Vec<u8>)>, delayed_removal: bool) {
     let mut demo = SyntheticMatch::new(CLS_HERO_LINA, CLS_HERO_ANTIMAGE);
     let recipient = Handle::new(10, 1);
     let name = demo.add_modifier_name("modifier_item_sphere_target");
@@ -123,15 +134,25 @@ fn assert_transferred_linkens_block(mut msgs: Vec<(u32, Vec<u8>)>) {
         caster_handle: None,
         ability_handle: None,
     });
-    msgs.push((
+    let removal = (
         SVC_UPDATE_STRING_TABLE,
         update_string_table(ST_ACTIVE_MODIFIERS, &[(0, "0", None)]),
-    ));
+    );
+    if !delayed_removal {
+        msgs.push(removal.clone());
+    }
     demo.extra_ticks.push(ExtraTick {
         server_tick: 3002,
         ops: vec![],
         msgs,
     });
+    if delayed_removal {
+        demo.extra_ticks.push(ExtraTick {
+            server_tick: 3004,
+            ops: vec![],
+            msgs: vec![removal],
+        });
+    }
     let replay = convert_and_validate(demo.build());
     let hero = replay.snapshots[0].player(SlotId(0)).unwrap().unit.unwrap();
     let has_block = |index: usize| {
@@ -143,7 +164,10 @@ fn assert_transferred_linkens_block(mut msgs: Vec<(u32, Vec<u8>)>) {
             .any(|effect| effect.id == EffectId::SPHERE_TARGET)
     };
     assert!(has_block(0));
-    assert!(!has_block(1));
+    assert_eq!(has_block(1), delayed_removal);
+    if delayed_removal {
+        assert!(!has_block(2));
+    }
     assert_eq!(sphere_procs(&replay), [(Some(hero), None)]);
 }
 
