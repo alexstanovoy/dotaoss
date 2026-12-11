@@ -52,9 +52,9 @@ pub const HERO_DEF: HeroDef = hero_def!(
 
 const EFFECTS: &[EffectDef] = &[
     effect!(buff, ICARUS_DIVE),
-    effect!(dispellable_debuff, ICARUS_DIVE_BURN),
+    effect!(dispellable_debuff, ICARUS_DIVE_BURN).with_stat(stats::icarus_dive_burn),
     effect!(buff, FIRE_SPIRIT_COUNT),
-    effect!(dispellable_debuff, FIRE_SPIRIT_BURN),
+    effect!(dispellable_debuff, FIRE_SPIRIT_BURN).with_stat(stats::fire_spirit_burn),
     effect!(buff, SUN_RAY),
     effect!(debuff, DYING_LIGHT_DEBUFF),
     effect!(buff, SUPERNOVA_HIDING),

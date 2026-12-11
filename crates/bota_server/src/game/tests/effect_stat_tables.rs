@@ -20,20 +20,11 @@ use syn::{Expr, ExprStruct, Member};
 
 /// The effects the world still lays with a stat change written in place, not yet on a table.
 const INLINE: &[&str] = &[
-    "ARCANE_CURSE",
     "ECHO_SABRE_HASTE",
-    "FIRE_SPIRIT_BURN",
     "HARPY_TAKE_OFF",
-    "HEALING_WARD_HEAL",
-    "ICARUS_DIVE_BURN",
     "LICH_SINISTER_GAZE",
-    "LIQUID_FIRE_BURN",
-    "LIQUID_ICE_DEBUFF",
-    "OGRE_IGNITE",
     "PHASED",
     "SLOWED",
-    "VENOMANCER_NOXIOUS_PLAGUE_PRIMARY",
-    "VENOMANCER_VENOMOUS_GALE",
 ];
 
 /// The effects laid with a change written in place from numbers their table gave at the cast and
@@ -89,14 +80,12 @@ const SNAPSHOT: &[&str] = &[
 /// whatever effect they end up on, but for the changes of a [`SNAPSHOT`] laying: the change a
 /// laying above cannot name keeps its count here.
 const LITERALS: &[(&str, usize)] = &[
-    ("systems/aura.rs", 1),
     ("systems/furion.rs", 1),
     ("systems/item_runtime/attacks.rs", 1),
     ("systems/item_runtime/neutral.rs", 2),
     ("systems/lich.rs", 1),
     ("systems/meepo.rs", 1),
     ("systems/spell.rs", 1),
-    ("systems/spell_tick.rs", 1),
     ("systems/strike.rs", 1),
 ];
 

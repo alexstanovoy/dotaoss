@@ -285,7 +285,6 @@ impl World {
         let base_dps = self.lv_int(caster, &LIQUID_FIRE_V.damage, level);
         let bldg_pct = self.lv_int(caster, &LIQUID_FIRE_V.building_dmg_pct, level);
         let pct_hp_milli = self.lv(caster, &LIQUID_FIRE_V.pct_health_damage, level).0;
-        let as_slow = self.lv_int(caster, &LIQUID_FIRE_V.slow_attack_speed_pct, level);
         let interval = self
             .lv_ticks(caster, &LIQUID_FIRE_V.tick_rate, level)
             .max(1) as u16;
@@ -317,10 +316,9 @@ impl World {
                     is_heal: false,
                     lethal: true,
                     since: self.tick,
-                    delta: bota_core::PeriodicStats {
-                        attack_speed: as_slow as i16,
-                        ..bota_core::PeriodicStats::ZERO
-                    },
+                    delta: bota_core::PeriodicStats::of(
+                        self.laid_stat(Ef::LIQUID_FIRE_BURN, caster, level).delta,
+                    ),
                     flags: ModFlags::NONE,
                 },
                 Some(caster),
@@ -381,7 +379,6 @@ impl World {
             .map_or(Fixed::ZERO, |stats| stats.max_hp);
         let instance = base + max_hp.mul_ratio(pct_hp_milli, 100_000);
         let (amount, fraction) = Modifier::split_damage_amount(bota_core::Damage::fixed(instance));
-        let ms_slow = self.lv_int(caster, &LIQUID_ICE_V.movement_slow, level);
         let interval = self.lv_ticks(caster, &LIQUID_ICE_V.tick_rate, level).max(1) as u16;
         let dur_ticks = self.lv_ticks(caster, &LIQUID_ICE_V.duration, level).max(1);
         let kind = Mk::Periodic {
@@ -392,10 +389,9 @@ impl World {
             is_heal: false,
             lethal: true,
             since: self.tick,
-            delta: bota_core::PeriodicStats {
-                move_speed_pct: -(ms_slow as i16),
-                ..bota_core::PeriodicStats::ZERO
-            },
+            delta: bota_core::PeriodicStats::of(
+                self.laid_stat(Ef::LIQUID_ICE_DEBUFF, caster, level).delta,
+            ),
             flags: ModFlags::NONE,
         };
         self.put_stat_modifier(

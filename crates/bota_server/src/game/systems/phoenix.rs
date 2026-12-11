@@ -831,7 +831,6 @@ impl World {
         let burn_dur = self.lv_ticks(caster, &d.burn_duration, lvl);
         let dps = self.lv_int(caster, &d.damage_per_second, lvl);
         let tick_iv = self.lv_ticks(caster, &d.burn_tick_interval, lvl).max(1) as u16;
-        let slow = self.lv_int(caster, &d.slow_movement_speed_pct, lvl).abs();
         let per_beat = (dps * i32::from(tick_iv)) / (r::TICKS_PER_SECOND as i32);
         let enemies = self.enemy_area_targets(caster, pos, crate::game::Radius::aoe(hit_r), true);
         for v in enemies {
@@ -849,10 +848,9 @@ impl World {
                 is_heal: false,
                 lethal: true,
                 since: self.tick,
-                delta: bota_core::PeriodicStats {
-                    move_speed_pct: -(slow as i16),
-                    ..bota_core::PeriodicStats::ZERO
-                },
+                delta: bota_core::PeriodicStats::of(
+                    self.laid_stat(Ef::ICARUS_DIVE_BURN, caster, lvl).delta,
+                ),
                 flags: ModFlags::NONE,
             };
             self.apply_ability_mod(v, burn, Some(caster), Ab::ICARUS_DIVE, Some(burn_dur));
@@ -920,7 +918,6 @@ impl World {
         }
         let dur = self.lv_ticks(p.caster, &d.duration, p.lvl);
         let dps = self.lv_int(p.caster, &d.damage_per_second, p.lvl);
-        let as_slow = self.lv_int(p.caster, &d.attackspeed_slow, p.lvl);
         let tick_iv = self.lv_ticks(p.caster, &d.tick_interval, p.lvl).max(1) as u16;
         let per_beat = (dps * i32::from(tick_iv)) / (r::TICKS_PER_SECOND as i32);
         let enemies =
@@ -934,10 +931,9 @@ impl World {
                 is_heal: false,
                 lethal: true,
                 since: self.tick,
-                delta: bota_core::PeriodicStats {
-                    attack_speed: as_slow as i16,
-                    ..bota_core::PeriodicStats::ZERO
-                },
+                delta: bota_core::PeriodicStats::of(
+                    self.laid_stat(Ef::FIRE_SPIRIT_BURN, p.caster, p.lvl).delta,
+                ),
                 flags: ModFlags::NONE,
             };
             self.apply_ability_mod(v, burn, Some(p.caster), Ab::FIRE_SPIRITS, Some(dur));

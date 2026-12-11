@@ -2,6 +2,7 @@
 //! Brain Drain (innate), and Global Silence.
 
 pub mod data;
+pub mod stats;
 
 use bota_proto::{AbilityId, EffectId, HeroId};
 

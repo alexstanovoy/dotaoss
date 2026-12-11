@@ -106,7 +106,6 @@ impl World {
             level,
         );
         let dps = self.lv_int(caster, &SILENCER_CURSE_OF_THE_SILENT_V.damage, level);
-        let slow = self.lv_int(caster, &SILENCER_CURSE_OF_THE_SILENT_V.movespeed, level);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
 
         if app_dmg > 0 {
@@ -128,10 +127,9 @@ impl World {
                 kind: DamageKind::Magical,
                 is_heal: false,
                 lethal: true,
-                delta: bota_core::PeriodicStats {
-                    move_speed_pct: slow as i16,
-                    ..bota_core::PeriodicStats::ZERO
-                },
+                delta: bota_core::PeriodicStats::of(
+                    self.laid_stat(EffectId::ARCANE_CURSE, caster, level).delta,
+                ),
                 flags: ModFlags::NONE,
                 since: self.tick,
             },

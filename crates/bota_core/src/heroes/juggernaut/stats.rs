@@ -1,6 +1,6 @@
 //! What Juggernaut's effects do to stats.
 
-use super::data::JUGGERNAUT_BLADEFORM_V as BLADEFORM;
+use super::data::{JUGGERNAUT_BLADEFORM_V as BLADEFORM, JUGGERNAUT_HEALING_WARD_V as HEALING_WARD};
 use bota_proto::Fixed;
 
 use crate::{EffectStat, Laying, StatDelta};
@@ -20,4 +20,13 @@ pub fn bladeform(laying: &Laying<'_>) -> EffectStat {
         agility: laying.wearer_base_agility * Fixed::from_ratio(share_milli, 100_000),
         ..EffectStat::ZERO
     }
+}
+
+/// The share of its health, in tenths of a percent, a healing ward gives each ally it covers
+/// every second.
+pub fn healing_ward_heal(laying: &Laying<'_>) -> EffectStat {
+    EffectStat::of(StatDelta {
+        hp_regen_pct: (laying.value(&HEALING_WARD.healing_ward_heal_amount).0 / 10) as i16,
+        ..StatDelta::ZERO
+    })
 }

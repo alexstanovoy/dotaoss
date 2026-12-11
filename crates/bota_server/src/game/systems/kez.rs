@@ -522,7 +522,11 @@ impl World {
             target,
             land_distance: self.lv_int(caster, &data.land_distance, level),
             break_distance: self.lv_int(caster, &data.max_distance_break, level),
-            slow_pct: self.lv_int(caster, &data.katana_ms_slow_pct, level),
+            slow_pct: -i32::from(
+                self.laid_stat(Ef::GRAPPLING_CLAW_SLOW, caster, level)
+                    .delta
+                    .move_speed_pct,
+            ),
             slow_ticks: self.lv_ticks(caster, &data.debuff_duration, level),
         };
         if self.item_wave_c.grapple_pulls.len() >= MAX_GRAPPLES {

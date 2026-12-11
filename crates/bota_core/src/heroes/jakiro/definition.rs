@@ -55,8 +55,8 @@ const EFFECTS: &[EffectDef] = &[
         strong_dispellable: true,
         ..effect!(debuff, ICE_PATH_STUN)
     },
-    effect!(dispellable_debuff, LIQUID_FIRE_BURN),
-    effect!(dispellable_debuff, LIQUID_ICE_DEBUFF),
+    effect!(dispellable_debuff, LIQUID_FIRE_BURN).with_stat(stats::liquid_fire_burn),
+    effect!(dispellable_debuff, LIQUID_ICE_DEBUFF).with_stat(stats::liquid_ice_debuff),
     effect!(debuff, MACROPYRE_BURN),
     effect!(debuff, MACROPYRE_ICE_SLOW).with_stat(stats::macropyre_ice_slow),
 ];

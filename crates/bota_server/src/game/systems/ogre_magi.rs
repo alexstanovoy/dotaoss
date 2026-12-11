@@ -320,7 +320,6 @@ impl World {
         let lvl = usize::from(self.carried_level(owner, Ab::IGNITE).max(1) - 1);
         let dur = self.lv_ticks(owner, &IGNITE_V.duration, lvl);
         let burn = self.lv_int(owner, &IGNITE_V.burn_damage, lvl);
-        let slow = self.lv_int(owner, &IGNITE_V.slow_movement_speed_pct, lvl) as i16;
         if let Some(mods) = self.modifiers.get_mut(target)
             && let Some(existing) = mods
                 .0
@@ -343,10 +342,7 @@ impl World {
             is_heal: false,
             lethal: true,
             since: self.tick,
-            delta: bota_core::PeriodicStats {
-                move_speed_pct: slow,
-                ..bota_core::PeriodicStats::ZERO
-            },
+            delta: bota_core::PeriodicStats::of(self.laid_stat(Ef::OGRE_IGNITE, owner, lvl).delta),
             flags: ModFlags::NONE,
         };
         self.apply_ability_stat_mod(target, kind, Some(owner), Ab::IGNITE, Some(dur));

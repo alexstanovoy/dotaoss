@@ -105,10 +105,9 @@ impl World {
                 .carried_level(summon.owner, AbilityId::HEALING_WARD)
                 .max(1);
             let rank = usize::from(level - 1);
-            let regen = (self
-                .lv(summon.owner, &data.healing_ward_heal_amount, rank)
-                .0
-                / 10) as i16;
+            let regen = self
+                .laid_stat(EffectId::HEALING_WARD_HEAL, summon.owner, rank)
+                .delta;
             sources.push(Source {
                 carrier: summon.entity,
                 aura: Aura {
@@ -122,10 +121,7 @@ impl World {
                     water: false,
                     modifier: AuraModifier::Kind(ModifierKind::stat_mod(
                         EffectId::HEALING_WARD_HEAL,
-                        bota_core::StatDelta {
-                            hp_regen_pct: regen,
-                            ..bota_core::StatDelta::ZERO
-                        },
+                        regen,
                         bota_core::ModFlags::NONE,
                     )),
                 },

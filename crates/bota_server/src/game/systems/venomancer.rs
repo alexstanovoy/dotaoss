@@ -3,8 +3,8 @@
 
 use bota_core::heroes::venomancer::PLAGUE_WARD_UNIT;
 use bota_core::{
-    GoldRange, ModFlags, ModifierKind as Mk, clamp_to_map, isqrt64, per_tick, point_ahead, rules,
-    segment_distance_squared,
+    GoldRange, Laying, ModFlags, ModifierKind as Mk, clamp_to_map, isqrt64, per_tick, point_ahead,
+    rules, segment_distance_squared,
 };
 use bota_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind,
@@ -58,8 +58,9 @@ impl World {
             .lv_ticks(caster, &VENOMOUS_GALE_V.tick_interval, level)
             .clamp(1, u32::from(u16::MAX)) as u16;
         let slow_pct = self
-            .lv_int(caster, &VENOMOUS_GALE_V.movement_slow, level)
-            .clamp(-100, 0) as i16;
+            .laid_stat(Ef::VENOMANCER_VENOMOUS_GALE, caster, level)
+            .delta
+            .move_speed_pct;
         let duration = self
             .lv_ticks(caster, &VENOMOUS_GALE_V.duration, level)
             .max(1);
@@ -410,13 +411,10 @@ impl World {
                 kind: Dk::Magical,
                 is_heal: false,
                 lethal: false,
-                delta: bota_core::PeriodicStats {
-                    move_speed_pct: -self.lv_int(caster, &data.movement_slow, lvl).clamp(0, 100)
-                        as i16,
-                    magic_resist_pct: -self.lv_int(caster, &data.mres_reduce, lvl).clamp(0, 100)
-                        as i16,
-                    ..bota_core::PeriodicStats::ZERO
-                },
+                delta: bota_core::PeriodicStats::of(
+                    self.laid_stat(Ef::VENOMANCER_NOXIOUS_PLAGUE_PRIMARY, caster, lvl)
+                        .delta,
+                ),
                 flags: ModFlags::UNDISPELLABLE,
                 since: self.tick,
             },
@@ -529,10 +527,13 @@ impl World {
                             kind: Dk::Magical,
                             is_heal: false,
                             lethal: true,
-                            delta: bota_core::PeriodicStats {
-                                move_speed_pct: wave.slow_pct,
-                                ..bota_core::PeriodicStats::ZERO
-                            },
+                            delta: bota_core::PeriodicStats::of(
+                                Self::effect_stat(
+                                    Ef::VENOMANCER_VENOMOUS_GALE,
+                                    &Laying::unbonused(0).with_kept(&[i32::from(wave.slow_pct)]),
+                                )
+                                .delta,
+                            ),
                             flags: ModFlags::NONE,
                             since: self.tick,
                         },

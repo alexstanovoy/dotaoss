@@ -378,10 +378,11 @@ impl World {
         owner: Entity,
         pull: crate::game::systems::item_runtime::GrapplePull,
     ) {
-        let slow = bota_core::StatDelta {
-            move_speed_pct: -i16::try_from(pull.slow_pct).unwrap_or(0),
-            ..bota_core::StatDelta::ZERO
-        };
+        let slow = Self::effect_stat(
+            bota_proto::EffectId::GRAPPLING_CLAW_SLOW,
+            &bota_core::Laying::unbonused(0).with_kept(&[pull.slow_pct]),
+        )
+        .delta;
         let kind = ModifierKind::stat_mod(
             bota_proto::EffectId::GRAPPLING_CLAW_SLOW,
             slow,

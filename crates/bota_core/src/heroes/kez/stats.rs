@@ -2,8 +2,8 @@
 
 use super::data::{
     KEZ_ECHO_SLASH_V as ECHO_SLASH, KEZ_FALCON_RUSH_V as FALCON_RUSH,
-    KEZ_RAVENS_VEIL_V as RAVENS_VEIL, KEZ_SHODO_SAI_V as SHODO_SAI,
-    KEZ_SWITCH_WEAPONS_V as SWITCH_WEAPONS,
+    KEZ_GRAPPLING_CLAW_V as GRAPPLING_CLAW, KEZ_RAVENS_VEIL_V as RAVENS_VEIL,
+    KEZ_SHODO_SAI_V as SHODO_SAI, KEZ_SWITCH_WEAPONS_V as SWITCH_WEAPONS,
 };
 use crate::rules::NOMINAL_BP;
 use crate::{EffectStat, Laying, StatDelta};
@@ -69,6 +69,16 @@ pub fn ravens_veil(laying: &Laying<'_>) -> EffectStat {
 pub fn echo_slash_slow(laying: &Laying<'_>) -> EffectStat {
     EffectStat::of(StatDelta {
         move_speed_pct: -narrow_or_nothing(laying.int(&ECHO_SLASH.tag_slow)),
+        ..StatDelta::ZERO
+    })
+}
+
+/// The slow a Grappling Claw lays as its pull lands: the number the pull kept as it was cast,
+/// else the script's.
+pub fn grappling_claw_slow(laying: &Laying<'_>) -> EffectStat {
+    let slow = laying.kept_or(0, &GRAPPLING_CLAW.katana_ms_slow_pct);
+    EffectStat::of(StatDelta {
+        move_speed_pct: -i16::try_from(slow).unwrap_or(0),
         ..StatDelta::ZERO
     })
 }

@@ -69,7 +69,7 @@ const EFFECTS: &[EffectDef] = &[
     effect!(buff, KEZ_SAI_SWAP).with_stat(stats::sai_swap),
     effect!(buff, KEZ_SWITCH_AGHS),
     effect!(dispellable_debuff, ECHO_SLASH_SLOW).with_stat(stats::echo_slash_slow),
-    effect!(dispellable_debuff, GRAPPLING_CLAW_SLOW),
+    effect!(dispellable_debuff, GRAPPLING_CLAW_SLOW).with_stat(stats::grappling_claw_slow),
     effect!(dispellable_debuff, KAZURAI_BLEED),
     effect!(buff, RAPTOR_DANCE),
     EffectDef {
