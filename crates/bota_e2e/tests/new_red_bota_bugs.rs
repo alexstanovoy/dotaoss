@@ -82,9 +82,11 @@ fn bota_bug_meat_hook_drag_starts_without_a_jump() {
     s.observe(sven).pos.assert_near(arena_east(800), fixed!(54));
 }
 
-/// Wandering Waters adds its bonus after percentage slows: Dota reports 280 * 0.35 + 48.56 =
-/// 146.56 for an east-facing Pudge in the stream under Chain Frost (65%). bota slows the bonus
-/// too and reports 114.8. The tolerance covers bota's whole-unit stream bonus (48 vs 48.56).
+/// Wandering Waters adds its bonus after percentage slows. An east-facing unit at
+/// `arena_east(500)` gets 150 * ((cos - 0.1) / 0.8) = 48.5586 from the stream segment (160, -416)
+/// (cos = 160 / |(160, -416)|), so Pudge under Chain Frost (65%) moves 280 * 0.35 + 48.5586 =
+/// 146.5586; Dota reports 146.55859. bota slows the bonus too and rounds it to whole units
+/// (114.8 = (280 + 48) * 0.35). The tolerance is float rounding only.
 #[test]
 #[ignore = "RED: open bota bug, catalog part 8"]
 fn bota_bug_wandering_waters_bonus_is_added_after_percentage_slows() {
@@ -106,7 +108,7 @@ fn bota_bug_wandering_waters_bonus_is_added_after_percentage_slows() {
     s.advance(100.ms());
     s.observe(pudge)
         .move_speed
-        .assert_near(fixed!(146.56), fixed!(1));
+        .assert_near(fixed!(146.5586), fixed!(0.001));
 }
 
 /// Level-four Feral wolves attack every `wolf_bat` = 0.9 s (27 ticks), as the level-four wolf
