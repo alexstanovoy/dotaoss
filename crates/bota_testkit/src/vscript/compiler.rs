@@ -101,6 +101,13 @@ fn validate_scenario(scenario: &ScenarioIr) -> Result<(), CompileError> {
                 return Err(CompileError::UnknownItem(it.clone()));
             }
         }
+        if let Some(neutral) = &h.neutral_item {
+            for key in core::iter::once(&neutral.artifact_key).chain(&neutral.enchantment_key) {
+                if resolve_item_key(key).is_none() {
+                    return Err(CompileError::UnknownItem(key.clone()));
+                }
+            }
+        }
         actors.push(h.id.as_str());
     }
     for u in &scenario.setup.units {
@@ -1203,6 +1210,27 @@ fn emit_hero_setup(out: &mut String, h: &HeroSetupIr, team_slot: usize, comments
     if let Some(n) = &h.neutral_item {
         let ak = lua_str(&n.artifact_key);
         let _ = writeln!(out, "      u:AddItemByName({ak})");
+        let enchantment = match &n.enchantment_key {
+            Some(key) => resolve_item_key(key).and_then(|item| {
+                bota_core::neutral_enchantment_level(n.tier, item)
+                    .map(|level| bota_core::NeutralEnchantment::of(item, level))
+            }),
+            None => bota_core::default_neutral_enchantment(n.tier),
+        };
+        if let Some(enchantment) = enchantment {
+            let key = lua_str(
+                bota_core::item_def(enchantment.item)
+                    .expect("catalogued enchantment")
+                    .key,
+            );
+            let level = enchantment.level;
+            // Intrinsic modifiers cache their values when attached; changing the level after
+            // AddItemByName leaves the first-level bonuses active.
+            let _ = writeln!(
+                out,
+                "      do local enchantment = CreateItem({key}, u, u); if enchantment then enchantment:SetLevel({level}); u:AddItem(enchantment) end end"
+            );
+        }
     }
     if h.shard {
         let _ = writeln!(out, "      u:AddItemByName(\"item_aghanims_shard\")");

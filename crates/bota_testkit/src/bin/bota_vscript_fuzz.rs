@@ -24,6 +24,11 @@ use bota_testkit::vscript::{
 };
 use serde::{Deserialize, Serialize};
 
+use bota_testkit::vscript::fuzzer::{
+    generate_hero_ability_scenario, generate_item_passive_scenario,
+    generate_neutral_passive_scenario,
+};
+
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
     if args.is_empty() || args[0] == "-h" || args[0] == "--help" {
@@ -54,6 +59,7 @@ fn print_usage() {
          \x20 bota_vscript_fuzz fuzz --seed <u64> [--count <N> | --infinite] --batch-size <K> --out-dir <dir>\n\
          \x20   [--dota-game-dir <dir>] [--work-dir <dir>] [--home-dir <dir>] [--steamclient-so <path>]\n\
          \x20   [--oracle-script <path>] [--timescale <f64>] [--port <u16>] [--netcon-port <u16>] [--bota-only]\n\
+         \x20   [--item-passives | --hero-abilities | --neutral-passives] [--start-index <N>]\n\
          \x20 bota_vscript_fuzz compile <in-file-or-dir> <out-dir>\n\
          \x20 bota_vscript_fuzz run-bota <in-file-or-dir> <out-json>\n\
          \x20 bota_vscript_fuzz emit-test <scenario.json> <evidence.json> <out.rs>"
@@ -75,6 +81,10 @@ struct FuzzCli {
     port: u16,
     netcon_port: u16,
     bota_only: bool,
+    item_passives: bool,
+    hero_abilities: bool,
+    neutral_passives: bool,
+    start_index: usize,
 }
 
 fn parse_fuzz_cli(args: &[String]) -> Result<FuzzCli, String> {
@@ -92,6 +102,10 @@ fn parse_fuzz_cli(args: &[String]) -> Result<FuzzCli, String> {
     let mut port = 0u16;
     let mut netcon_port = 0u16;
     let mut bota_only = false;
+    let mut item_passives = false;
+    let mut hero_abilities = false;
+    let mut neutral_passives = false;
+    let mut start_index = 0usize;
 
     let mut i = 0;
     while i < args.len() {
@@ -145,12 +159,28 @@ fn parse_fuzz_cli(args: &[String]) -> Result<FuzzCli, String> {
                     .map_err(|e| format!("bad --netcon-port: {e}"))?
             }
             "--bota-only" => bota_only = true,
+            "--item-passives" => item_passives = true,
+            "--hero-abilities" => hero_abilities = true,
+            "--neutral-passives" => neutral_passives = true,
+            "--start-index" => {
+                start_index = next(&mut i, "--start-index")?
+                    .parse()
+                    .map_err(|e| format!("bad --start-index: {e}"))?;
+            }
             other => return Err(format!("unknown flag '{other}'")),
         }
         i += 1;
     }
 
     let out_dir = out_dir.ok_or_else(|| "--out-dir is required".to_string())?;
+    if [item_passives, hero_abilities, neutral_passives]
+        .into_iter()
+        .filter(|&enabled| enabled)
+        .count()
+        > 1
+    {
+        return Err("choose only one catalogue".into());
+    }
     Ok(FuzzCli {
         seed,
         count: count.max(1),
@@ -166,6 +196,10 @@ fn parse_fuzz_cli(args: &[String]) -> Result<FuzzCli, String> {
         port,
         netcon_port,
         bota_only,
+        item_passives,
+        hero_abilities,
+        neutral_passives,
+        start_index,
     })
 }
 
@@ -241,7 +275,7 @@ fn cmd_fuzz(args: &[String]) -> Result<(), String> {
     let mut dota_errors = 0usize;
     let mut dota_wall = 0.0f64;
     let mut mismatch_files: Vec<String> = Vec::new();
-    let mut next_index = 0usize;
+    let mut next_index = cli.start_index;
     let mut batch_idx = 0usize;
 
     let cfg = FuzzConfig {
@@ -266,7 +300,16 @@ fn cmd_fuzz(args: &[String]) -> Result<(), String> {
             let idx = next_index;
             next_index += 1;
             attempts += 1;
-            match generate_calibrated_scenario(idx, &cfg) {
+            let generated = if cli.item_passives {
+                generate_item_passive_scenario(idx, &cfg)
+            } else if cli.hero_abilities {
+                generate_hero_ability_scenario(idx, &cfg)
+            } else if cli.neutral_passives {
+                generate_neutral_passive_scenario(idx, &cfg)
+            } else {
+                generate_calibrated_scenario(idx, &cfg)
+            };
+            match generated {
                 Ok((sc, res)) => {
                     if let Ok(lua) = compile_to_vscript(&sc, &VscriptOptions::default()) {
                         let json_path = batch_dir.join(format!("{}.scenario.json", sc.name));
@@ -280,8 +323,20 @@ fn cmd_fuzz(args: &[String]) -> Result<(), String> {
                         batch_scenarios.push((sc, res));
                     }
                 }
+                Err(error)
+                    if (cli.item_passives || cli.hero_abilities || cli.neutral_passives)
+                        && error.starts_with("end of ") =>
+                {
+                    break;
+                }
+                Err(error) if cli.item_passives || cli.hero_abilities || cli.neutral_passives => {
+                    eprintln!("  [skip] catalogue index {idx}: {error}");
+                }
                 Err(_) => continue,
             }
+        }
+        if batch_scenarios.is_empty() {
+            break;
         }
         bota_wall += t_bota.elapsed().as_secs_f64();
         total_generated += batch_scenarios.len();

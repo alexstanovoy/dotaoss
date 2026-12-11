@@ -8,8 +8,8 @@ use bota_proto::Aim;
 use super::catalog::{is_toggle_item, resolve_ability_key};
 use super::ir::{
     ActorProps, AssertionIr, AssertionKind, BotaRunResult, CheatOpIr, CheckpointIr, ControlKindIr,
-    DamageKindIr, HeroSetupIr, LearnedAbilityIr, OrderIr, Pos2, ScenarioIr, StatusFlagKind, StepIr,
-    TeamIr,
+    DamageKindIr, HeroSetupIr, LearnedAbilityIr, NeutralItemIr, OrderIr, Pos2, ScenarioIr,
+    StatusFlagKind, StepIr, TeamIr,
 };
 use super::runner::run_in_bota;
 
@@ -667,6 +667,216 @@ pub fn generate_calibrated_scenario(
     Err(format!(
         "failed to generate runnable scenario {index} after 20 attempts: {last_err}"
     ))
+}
+
+/// Enumerates purchasable items, one and two copies, under each damage type. This covers
+/// passive stacking, regeneration, mitigation, spell lifesteal, and damage-triggered effects
+/// independently of the random spell catalogue. Indices beyond the catalogue return an error.
+pub fn generate_item_passive_scenario(
+    index: usize,
+    cfg: &FuzzConfig,
+) -> Result<(ScenarioIr, BotaRunResult), String> {
+    let item = bota_core::ITEMS
+        .iter()
+        .filter(|item| !item.retired && !item.unbuyable && item.cost > 0)
+        .filter(|item| !item.key.starts_with("item_recipe_"))
+        .nth(index / 2)
+        .ok_or_else(|| "end of item passive catalogue".to_string())?;
+    let copies = 1 + index % 2;
+    let mut scenario = passive_duel(format!("item_passive_{}_{copies}", item.key), cfg);
+    for hero in &mut scenario.setup.heroes {
+        hero.items = vec![item.key.to_string(); copies];
+    }
+    calibrate_catalogue_scenario(scenario)
+}
+
+/// Enumerates every current neutral artifact and each tier's legal enchantments.
+pub fn generate_neutral_passive_scenario(
+    index: usize,
+    cfg: &FuzzConfig,
+) -> Result<(ScenarioIr, BotaRunResult), String> {
+    let mut entries = Vec::new();
+    for (tier_index, tier) in bota_core::NEUTRAL_CRAFTING.tiers.iter().enumerate() {
+        let tier_number = (tier_index + 1) as u8;
+        let artifacts: Vec<_> = tier
+            .artifact_pools
+            .iter()
+            .flat_map(|pool| pool.artifacts.iter())
+            .map(|artifact| artifact.item)
+            .collect();
+        let default =
+            bota_core::default_neutral_enchantment(tier_number).map(|enchantment| enchantment.item);
+        for &artifact in &artifacts {
+            entries.push((tier_number, artifact, default));
+        }
+        let Some(&artifact) = artifacts.first() else {
+            continue;
+        };
+        for item in &bota_core::ITEMS {
+            if Some(item.id) != default
+                && bota_core::neutral_enchantment_level(tier_number, item.id).is_some()
+            {
+                entries.push((tier_number, artifact, Some(item.id)));
+            }
+        }
+    }
+    let &(tier, artifact, enchantment) = entries
+        .get(index)
+        .ok_or_else(|| "end of neutral passive catalogue".to_string())?;
+    let artifact_key = bota_core::item_def(artifact)
+        .expect("catalogued artifact")
+        .key;
+    let enchantment_key = enchantment.map(|id| {
+        bota_core::item_def(id)
+            .expect("catalogued enchantment")
+            .key
+            .to_string()
+    });
+    let mut scenario = passive_duel(
+        format!(
+            "neutral_passive_{tier}_{artifact_key}_{}",
+            enchantment_key.as_deref().unwrap_or("none")
+        ),
+        cfg,
+    );
+    for hero in &mut scenario.setup.heroes {
+        hero.neutral_item = Some(NeutralItemIr {
+            tier,
+            artifact_key: artifact_key.into(),
+            enchantment_key: enchantment_key.clone(),
+        });
+    }
+    calibrate_catalogue_scenario(scenario)
+}
+
+fn passive_duel(name: String, cfg: &FuzzConfig) -> ScenarioIr {
+    let mut scenario = ScenarioIr::new(name);
+    scenario.source = Some(format!("passive-catalogue:seed={}", cfg.seed));
+    scenario.setup.anchor = FUZZ_ARENA_ANCHOR;
+    scenario.setup.seed = cfg.seed;
+    scenario.setup.night = Some(false);
+    let mut attacker = make_hero(
+        "attacker",
+        TeamIr::Radiant,
+        "npc_dota_hero_sven",
+        18,
+        FUZZ_ARENA_ANCHOR,
+        0.0,
+    );
+    attacker.hp = Some(500);
+    let mut defender = make_hero(
+        "defender",
+        TeamIr::Dire,
+        "npc_dota_hero_lina",
+        18,
+        fuzz_offset_x(300),
+        180.0,
+    );
+    defender.hp = Some(1000);
+    defender.mana = Some(100);
+    scenario.setup.heroes = vec![attacker, defender];
+    for (label, damage) in [
+        ("before", None),
+        ("physical", Some(DamageKindIr::Physical)),
+        ("magical", Some(DamageKindIr::Magical)),
+        ("pure", Some(DamageKindIr::Pure)),
+    ] {
+        if let Some(kind) = damage {
+            scenario.steps.push(StepIr::Cheat {
+                op: CheatOpIr::Hit {
+                    attacker: Some("attacker".into()),
+                    target: "defender".into(),
+                    amount: 240,
+                    kind,
+                    attributed: true,
+                },
+            });
+        }
+        scenario.steps.push(StepIr::AdvanceTicks { ticks: 6 });
+        scenario.steps.push(StepIr::Checkpoint(CheckpointIr {
+            label: label.into(),
+            capture_actors: vec!["attacker".into(), "defender".into()],
+            assertions: Vec::new(),
+        }));
+    }
+    scenario
+}
+
+/// Enumerates the active spell catalogue in base, upgraded, and status-resistant duels.
+/// Prerequisite-dependent spells can remain inert; the checkpoints expose that outcome.
+pub fn generate_hero_ability_scenario(
+    index: usize,
+    cfg: &FuzzConfig,
+) -> Result<(ScenarioIr, BotaRunResult), String> {
+    let candidates = collect_candidate_abilities();
+    let candidate = candidates
+        .get(index / 3)
+        .ok_or_else(|| "end of hero ability catalogue".to_string())?;
+    let variant = index % 3;
+    let mut rng = FuzzRng::new(cfg.seed.wrapping_add(index as u64));
+    let mut scenario = build_spell_duel(
+        index,
+        &mut rng,
+        std::slice::from_ref(candidate),
+        &[],
+        &FuzzConfig {
+            include_items: false,
+            include_dispels: false,
+            include_statuses: false,
+            ..*cfg
+        },
+    );
+    scenario.name = format!("ability_{}_{variant}", candidate.ability_key);
+    scenario.setup.night = Some(false);
+    let caster = &mut scenario.setup.heroes[0];
+    caster.level = 25;
+    caster.scepter = variant == 1;
+    caster.shard = variant == 1;
+    caster.abilities[0].level = candidate.max_level;
+    let target = &mut scenario.setup.heroes[1];
+    target.hero_key = "npc_dota_hero_ursa".into();
+    target.level = 18;
+    if variant == 2 {
+        target.items.push("item_sange_and_yasha".into());
+        target.abilities.push(LearnedAbilityIr {
+            ability_key: "ursa_enrage".into(),
+            level: 3,
+        });
+        scenario.steps.insert(
+            0,
+            StepIr::Order {
+                actor: "dire_1".into(),
+                order: OrderIr::CastNoTarget {
+                    ability_key: "ursa_enrage".into(),
+                },
+                expect_rejected: None,
+            },
+        );
+    }
+    for label in ["after_three_seconds", "after_four_seconds"] {
+        scenario.steps.push(StepIr::AdvanceTicks {
+            ticks: if label == "after_three_seconds" {
+                45
+            } else {
+                30
+            },
+        });
+        scenario.steps.push(StepIr::Checkpoint(CheckpointIr {
+            label: label.into(),
+            capture_actors: vec!["rad_0".into(), "dire_1".into()],
+            assertions: Vec::new(),
+        }));
+    }
+    calibrate_catalogue_scenario(scenario)
+}
+
+fn calibrate_catalogue_scenario(
+    mut scenario: ScenarioIr,
+) -> Result<(ScenarioIr, BotaRunResult), String> {
+    let probe = run_in_bota_safe(&scenario)?;
+    attach_calibrated_assertions(&mut scenario, &probe);
+    let result = run_in_bota_safe(&scenario)?;
+    Ok((scenario, result))
 }
 
 fn build_spell_duel(
