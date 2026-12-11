@@ -206,11 +206,10 @@ fn write_typed_values(out: &mut String, row: &Item) {
                 .map(|(key, _)| format!("apply_curio_bonus_{key}")),
         )
         .collect();
-    let names: Vec<(String, String)> =
-        emit_values::field_names(keys.iter().map(String::as_str))
-            .into_iter()
-            .zip(keys)
-            .collect();
+    let names: Vec<(String, String)> = emit_values::field_names(keys.iter().map(String::as_str))
+        .into_iter()
+        .zip(keys)
+        .collect();
     if names.is_empty() {
         return;
     }
