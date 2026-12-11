@@ -49,7 +49,7 @@ const ABILITIES: &[AbilityDef] = &[
 ];
 
 const EFFECTS: &[EffectDef] = &[
-    effect!(dispellable_debuff, DUAL_BREATH_SLOW),
+    effect!(dispellable_debuff, DUAL_BREATH_SLOW).with_stat(stats::dual_breath_slow),
     effect!(dispellable_debuff, DUAL_BREATH_BURN),
     EffectDef {
         strong_dispellable: true,
@@ -58,7 +58,7 @@ const EFFECTS: &[EffectDef] = &[
     effect!(dispellable_debuff, LIQUID_FIRE_BURN),
     effect!(dispellable_debuff, LIQUID_ICE_DEBUFF),
     effect!(debuff, MACROPYRE_BURN),
-    effect!(debuff, MACROPYRE_ICE_SLOW),
+    effect!(debuff, MACROPYRE_ICE_SLOW).with_stat(stats::macropyre_ice_slow),
 ];
 
 hero_entry!(

@@ -4,8 +4,7 @@
 
 use bota_core::heroes::keeper_of_the_light::WILL_O_WISP_UNIT;
 use bota_core::{
-    ModFlags, ModifierKind, StatDelta, ability_def, isqrt64, kind_def, rules,
-    segment_distance_squared,
+    ModFlags, ModifierKind, ability_def, isqrt64, kind_def, rules, segment_distance_squared,
 };
 use bota_proto::{
     AbilityId, Angle, DamageKind, EffectId, Fixed, Inflictor, Target, Team, UnitKind, Vec2,
@@ -411,7 +410,6 @@ impl World {
         let data = &KEEPER_OF_THE_LIGHT_BLINDING_LIGHT_V;
         let radius = self.lv_int(caster, &data.radius, idx);
         let damage = self.lv_int(caster, &data.damage, idx);
-        let miss_rate = self.lv_int(caster, &data.miss_rate, idx).clamp(0, 100) as i16;
         let blind_ticks = self.lv_ticks(caster, &data.duration, idx);
         let kb_dist = self.lv_aoe(caster, &data.knockback_distance, idx);
         let kb_ticks = self
@@ -421,10 +419,7 @@ impl World {
 
         let blind_mod = ModifierKind::stat_mod(
             EffectId::BLINDING_LIGHT,
-            StatDelta {
-                evasion_pct: -miss_rate,
-                ..StatDelta::ZERO
-            },
+            self.laid_stat(EffectId::BLINDING_LIGHT, caster, idx).delta,
             ModFlags::NONE,
         );
         for enemy in self.enemy_area_targets(caster, aim, crate::game::Radius::aoe(radius), true) {
@@ -627,15 +622,9 @@ impl World {
         let data = &KEEPER_OF_THE_LIGHT_RADIANT_BIND_V;
         let duration = self.lv_ticks(caster, &data.duration, index);
         let slow_per_100 = self.lv_int(caster, &data.slow, index).clamp(0, 100) as i16;
-        let mr = self
-            .lv_int(caster, &data.magic_resistance, index)
-            .clamp(0, 100) as i16;
         let bind = ModifierKind::stat_mod(
             EffectId::SOLAR_BIND,
-            StatDelta {
-                magic_resist_pct: -mr,
-                ..StatDelta::ZERO
-            },
+            self.laid_stat(EffectId::SOLAR_BIND, caster, index).delta,
             ModFlags::NONE,
         );
         self.kotl.solar_binds.retain(|track| track.victim != victim);
@@ -739,15 +728,11 @@ impl World {
         let idx = level.min(2);
         let data = &KEEPER_OF_THE_LIGHT_SPIRIT_FORM_V;
         let dur = self.lv_ticks(caster, &data.duration, idx);
-        let cast_range = self.lv_int(caster, &data.cast_range, idx) as i16;
         self.apply_ability_stat_mod(
             caster,
             ModifierKind::stat_mod(
                 EffectId::SPIRIT_FORM,
-                StatDelta {
-                    cast_range,
-                    ..StatDelta::ZERO
-                },
+                self.laid_stat(EffectId::SPIRIT_FORM, caster, idx).delta,
                 ModFlags::NONE,
             ),
             Some(caster),

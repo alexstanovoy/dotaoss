@@ -285,38 +285,28 @@ impl World {
     fn apply_discipline(&mut self, caster: Entity, to_sai: bool) {
         let data = &d::KEZ_SWITCH_WEAPONS_V;
         let swap_ticks = self.lv_ticks(caster, &data.sai_swap_duration, 0);
-        let narrow = |value: i32| i16::try_from(value).unwrap_or(i16::MAX);
         let laid_out = self
             .abilities
             .get(caster)
             .and_then(shown_discipline)
             .is_some();
-        let (effect, delta) = if to_sai {
-            let ms = narrow(self.lv_int(caster, &data.sai_swap_bonus_movement_speed, 0));
+        let effect = if to_sai {
             if !laid_out {
                 let stance = kez_mod(Ef::KEZ_SAI_STANCE, StatDelta::ZERO, ModFlags::NONE);
                 self.apply_ability_mod(caster, stance, Some(caster), Ab::SWITCH_DISCIPLINE, None);
             }
-            let delta = StatDelta {
-                move_speed_pct: ms,
-                ..StatDelta::ZERO
-            };
-            (Ef::KEZ_SAI_SWAP, delta)
+            Ef::KEZ_SAI_SWAP
         } else {
             self.remove_modifiers_where(caster, crate::game::RemovalReason::Replaced, |m| {
                 m.kind.effect_id() == Ef::KEZ_SAI_STANCE
             });
-            let bonus_pct = narrow(self.lv_int(caster, &data.katana_swap_bonus_damage, 0));
-            (
-                Ef::KEZ_KATANA_SWAP,
-                StatDelta {
-                    outgoing_damage_pct: bonus_pct,
-                    spell_amp_pct: bonus_pct,
-                    ..StatDelta::ZERO
-                },
-            )
+            Ef::KEZ_KATANA_SWAP
         };
-        let bonus = kez_mod(effect, delta, ModFlags::NONE);
+        let bonus = kez_mod(
+            effect,
+            self.laid_stat(effect, caster, 0).delta,
+            ModFlags::NONE,
+        );
         self.apply_ability_mod(
             caster,
             bonus,
@@ -686,22 +676,16 @@ impl World {
             return false;
         }
         let data = &d::KEZ_FALCON_RUSH_V;
-        let delta = StatDelta {
-            attack_speed: i16::try_from(self.lv_int(caster, &data.bonus_attack_speed, level))
-                .unwrap_or(0),
-            ..StatDelta::ZERO
-        };
-        let rush = ModifierKind::stat_mod(Ef::FALCON_RUSH, delta, ModFlags::PHASED);
+        let stat = self.laid_stat(Ef::FALCON_RUSH, caster, level);
+        let rush = ModifierKind::stat_mod(Ef::FALCON_RUSH, stat.delta, ModFlags::PHASED);
         let duration = self.lv_ticks(caster, &data.duration, level);
-        let resist = self.lv_int(caster, &data.slow_resist, level);
-        let resist_bp = (resist * rules::NOMINAL_BP / 100).clamp(0, rules::NOMINAL_BP);
         let mut input = crate::game::ModifierWithExtra::from(crate::game::Modifier::new(
             rush,
             Some(caster),
             Some(Inflictor::Ability(Ab::FALCON_RUSH)),
             Some(duration.max(1)),
         ));
-        input.extra.slow_resist_bp = i16::try_from(resist_bp).unwrap_or(0);
+        input.extra.slow_resist_bp = i16::try_from(stat.slow_resist_bp).unwrap_or(0);
         self.put_modifier(caster, input);
         self.ensure_stats(caster);
         true
@@ -760,11 +744,7 @@ impl World {
         let dir = Self::facing_dir(facing);
         self.kez.parries.push(Parry { owner: caster, dir });
         let data = &d::KEZ_SHODO_SAI_V;
-        let penalty = i16::try_from(self.lv_int(caster, &data.speed_penalty, level)).unwrap_or(0);
-        let delta = StatDelta {
-            move_speed_pct: -penalty,
-            ..StatDelta::ZERO
-        };
+        let delta = self.laid_stat(Ef::SHODO_SAI_PARRY, caster, level).delta;
         let parry = kez_mod(Ef::SHODO_SAI_PARRY, delta, ModFlags::DISARMED);
         let duration = self.lv_ticks(caster, &data.parry_duration, level);
         self.apply_ability_mod(caster, parry, Some(caster), Ab::SHODO_SAI, Some(duration));
@@ -831,13 +811,9 @@ impl World {
                 crate::game::DispelPower::Basic,
             );
         }
-        let ms = i16::try_from(self.lv_int(caster, &data.bonus_ms, level)).unwrap_or(0);
         let veil = kez_mod(
             Ef::RAVENS_VEIL,
-            StatDelta {
-                move_speed_pct: ms,
-                ..StatDelta::ZERO
-            },
+            self.laid_stat(Ef::RAVENS_VEIL, caster, level).delta,
             ModFlags::INVISIBLE,
         );
         let lasts = self.lv_ticks(caster, &data.buff_duration, level);
@@ -917,7 +893,6 @@ impl World {
     pub(crate) fn strike_echo_line(&mut self, slash: &EchoSlash, base_damage: i32) {
         self.fell_trees_along(slash.start, slash.end, slash.radius, slash.owner);
         let data = &d::KEZ_ECHO_SLASH_V;
-        let slow_pct = i16::try_from(self.lv_int(slash.owner, &data.tag_slow, 0)).unwrap_or(0);
         let slow_ticks = self
             .lv_ticks(slash.owner, &data.tag_slow_duration, 0)
             .max(1);
@@ -929,10 +904,7 @@ impl World {
         let victims = self.area_targets_along(query, slash.end);
         let slow = ModifierKind::stat_mod(
             Ef::ECHO_SLASH_SLOW,
-            StatDelta {
-                move_speed_pct: -slow_pct,
-                ..StatDelta::ZERO
-            },
+            self.laid_stat(Ef::ECHO_SLASH_SLOW, slash.owner, 0).delta,
             ModFlags::NONE,
         );
         let echo_scale_bp =

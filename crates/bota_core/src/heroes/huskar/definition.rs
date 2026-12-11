@@ -38,8 +38,8 @@ const EFFECTS: &[EffectDef] = &[
     effect!(dispellable_debuff, HUSKAR_INNER_FIRE_DISARM),
     effect!(debuff, HUSKAR_BURNING_SPEAR),
     effect!(buff, HUSKAR_BERSERKERS_BLOOD_SHARD),
-    effect!(buff, HUSKAR_LIFE_BREAK_CHARGE),
-    effect!(dispellable_debuff, HUSKAR_LIFE_BREAK_SLOW),
+    effect!(buff, HUSKAR_LIFE_BREAK_CHARGE).with_stat(stats::life_break_charge),
+    effect!(dispellable_debuff, HUSKAR_LIFE_BREAK_SLOW).with_stat(stats::life_break_slow),
     effect!(debuff, HUSKAR_LIFE_BREAK_TAUNT),
 ];
 

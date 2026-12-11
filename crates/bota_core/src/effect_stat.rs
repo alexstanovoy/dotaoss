@@ -20,6 +20,9 @@ pub struct EffectStat {
     /// Flat attack speed finer than the whole points of [`StatDelta::attack_speed`]: Curse of
     /// Avernus's 22.5 for its owner.
     pub attack_speed: Fixed,
+    /// Flat agility finer than the whole points of [`StatDelta::agi_tenths`]: Bladeform's share
+    /// of its wearer's base agility.
+    pub agility: Fixed,
     /// Slow resistance, in basis points, resisted multiplicatively across sources.
     pub slow_resist_bp: i32,
     /// A cut of the healing and regeneration the wearer receives, in basis points: Withering
@@ -32,6 +35,7 @@ impl EffectStat {
     pub const ZERO: Self = Self {
         delta: StatDelta::ZERO,
         attack_speed: Fixed::ZERO,
+        agility: Fixed::ZERO,
         slow_resist_bp: 0,
         restoration_cut_bp: 0,
     };
@@ -65,6 +69,9 @@ pub struct Laying<'a> {
     /// The caster's agility in whole points, without what the effect itself gives: for a change
     /// that is a share of it.
     pub caster_agility: i32,
+    /// The agility the wearer's unit definition holds at its level, without anything gained: for
+    /// a change that is a share of it.
+    pub wearer_base_agility: Fixed,
     /// How many ticks the effect has been worn, and how many it lasts in all: for a change that
     /// grows or fades over the effect's lifetime. A lifetime of zero asks for the change
     /// unshaped, as the effect keeps it.
@@ -91,6 +98,7 @@ impl<'a> Laying<'a> {
             wearer_strength_tenths: 0,
             wearer_health: Fixed::ONE,
             caster_agility: 0,
+            wearer_base_agility: Fixed::ZERO,
             age: (0, 0),
             form: 0,
             kept: &[],
@@ -138,6 +146,15 @@ impl<'a> Laying<'a> {
     pub fn with_wearer_health(self, share: Fixed) -> Self {
         Self {
             wearer_health: share,
+            ..self
+        }
+    }
+
+    /// The same laying on a wearer whose unit definition holds `agility` at its level.
+    #[must_use]
+    pub fn with_wearer_base_agility(self, agility: Fixed) -> Self {
+        Self {
+            wearer_base_agility: agility,
             ..self
         }
     }

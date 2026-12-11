@@ -2,8 +2,8 @@
 
 use bota_core::heroes::juggernaut::HEALING_WARD_UNIT;
 use bota_core::{
-    Dispel as CoreDispel, ItemPotency, ModFlags, ModifierKind as Mk, StatDelta, attack_gain, beats,
-    facing_towards, point_ahead, rules,
+    Dispel as CoreDispel, ItemPotency, Laying, ModFlags, ModifierKind as Mk, StatDelta,
+    attack_gain, beats, facing_towards, point_ahead, rules,
 };
 use bota_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, RejectReason,
@@ -157,26 +157,24 @@ impl World {
         if stacks == 0 {
             return StatDelta::ZERO;
         }
-        let s = i32::from(stacks);
-        let ms_pct = (self.lv_int(unit, &BLADEFORM_V.movement_speed_pct_per_stack, 0) * s)
-            .clamp(0, i32::from(i16::MAX)) as i16;
-        let agi_delta = self.def.get(unit).map_or(0, |def| {
+        let base_agility = self.def.get(unit).map_or(Fixed::ZERO, |def| {
             let lvls = self
                 .level
                 .get(unit)
                 .map_or(0, |l| i32::from(l.0.saturating_sub(1)));
-            let base = def.0.attributes.agility
-                + def.0.per_level.attributes.agility * Fixed::from_int(lvls);
-            let pct_milli = (2500 + 100 * (lvls + 1).max(1)) * s;
-            (base * Fixed::from_ratio(pct_milli, 100_000))
-                .to_int()
-                .clamp(0, i32::from(i16::MAX)) as i16
+            def.0.attributes.agility + def.0.per_level.attributes.agility * Fixed::from_int(lvls)
         });
-        StatDelta {
-            move_speed_pct: ms_pct,
-            agi_tenths: agi_delta.saturating_mul(10),
-            ..StatDelta::ZERO
-        }
+        let stat = {
+            let values = self.caster_values(unit);
+            let laying = Laying::new(0, &values)
+                .with_stacks(stacks)
+                .with_wearer_base_agility(base_agility);
+            Self::effect_stat(Ef::BLADEFORM_LINGER, &laying)
+        };
+        let agility = stat.agility.to_int().clamp(0, i32::from(i16::MAX)) as i16;
+        let mut delta = stat.delta;
+        delta.agi_tenths = agility.saturating_mul(10);
+        delta
     }
 
     /// Hostile non-HP-removal damage resets Bladeform stacks into a non-refreshing 2.0s linger.
@@ -492,8 +490,6 @@ impl World {
                 if self.tick > 0 && self.tick.is_multiple_of(gain_ticks) {
                     let max_stacks =
                         self.lv_int(unit, &BLADEFORM_V.max_stacks, 0).clamp(1, 100) as u16;
-                    let ms_pct =
-                        self.lv_int(unit, &BLADEFORM_V.movement_speed_pct_per_stack, 0) as i16;
                     self.add_modifier_stacks(
                         unit,
                         Some(unit),
@@ -502,10 +498,7 @@ impl World {
                         CoreDispel::No,
                         1,
                         max_stacks,
-                        StatDelta {
-                            move_speed_pct: ms_pct,
-                            ..StatDelta::ZERO
-                        },
+                        self.laid_stat(Ef::BLADEFORM, unit, 0).delta,
                         None,
                     );
                 }

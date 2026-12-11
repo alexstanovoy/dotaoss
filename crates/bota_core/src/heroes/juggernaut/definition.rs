@@ -51,8 +51,8 @@ const ABILITIES: &[AbilityDef] = &[BLADE_FURY, HEALING_WARD, BLADE_DANCE, BLADEF
 const EFFECTS: &[EffectDef] = &[
     effect!(buff, BLADE_FURY),
     effect!(buff, HEALING_WARD_HEAL),
-    effect!(buff, BLADEFORM),
-    effect!(buff, BLADEFORM_LINGER),
+    effect!(buff, BLADEFORM).with_stat(stats::bladeform),
+    effect!(buff, BLADEFORM_LINGER).with_stat(stats::bladeform),
     effect!(buff, OMNISLASH),
 ];
 

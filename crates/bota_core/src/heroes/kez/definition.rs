@@ -65,24 +65,24 @@ const EFFECTS: &[EffectDef] = &[
         kept_through_death: true,
         ..effect!(buff, KEZ_SAI_STANCE)
     },
-    effect!(buff, KEZ_KATANA_SWAP),
-    effect!(buff, KEZ_SAI_SWAP),
+    effect!(buff, KEZ_KATANA_SWAP).with_stat(stats::katana_swap),
+    effect!(buff, KEZ_SAI_SWAP).with_stat(stats::sai_swap),
     effect!(buff, KEZ_SWITCH_AGHS),
-    effect!(dispellable_debuff, ECHO_SLASH_SLOW),
+    effect!(dispellable_debuff, ECHO_SLASH_SLOW).with_stat(stats::echo_slash_slow),
     effect!(dispellable_debuff, GRAPPLING_CLAW_SLOW),
     effect!(dispellable_debuff, KAZURAI_BLEED),
     effect!(buff, RAPTOR_DANCE),
     EffectDef {
         dispellable: true,
-        ..effect!(buff, FALCON_RUSH)
+        ..effect!(buff, FALCON_RUSH).with_stat(stats::falcon_rush)
     },
     effect!(dispellable_debuff, TALON_TOSS_SILENCE),
     EffectDef {
         strong_dispellable: true,
         ..effect!(crate::effect::debuff, SHODO_SAI_MARK)
     },
-    effect!(buff, SHODO_SAI_PARRY),
-    effect!(buff, RAVENS_VEIL),
+    effect!(buff, SHODO_SAI_PARRY).with_stat(stats::shodo_sai_parry),
+    effect!(buff, RAVENS_VEIL).with_stat(stats::ravens_veil),
     effect!(dispellable_debuff, RAVENS_VEIL_BLIND),
 ];
 

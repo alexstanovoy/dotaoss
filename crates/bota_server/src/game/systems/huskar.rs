@@ -356,19 +356,14 @@ impl World {
         let speed = self
             .lv_int(caster, &LIFE_BREAK_V.charge_speed, level)
             .max(1);
-        let imm_resist = self
-            .lv_int(caster, &LIFE_BREAK_V.immunity_resist, level)
-            .clamp(0, 100) as i16;
         // Basic dispel on self at cast start.
         self.dispel(caster, Dispel::Debuffs, DispelPower::Basic);
         self.apply_ability_stat_mod(
             caster,
             Mk::stat_mod(
                 Ef::HUSKAR_LIFE_BREAK_CHARGE,
-                StatDelta {
-                    magic_resist_pct: imm_resist,
-                    ..StatDelta::ZERO
-                },
+                self.laid_stat(Ef::HUSKAR_LIFE_BREAK_CHARGE, caster, level)
+                    .delta,
                 ModFlags::DEBUFF_IMMUNE.and(ModFlags::FREE_PATHING),
             ),
             Some(caster),
@@ -568,14 +563,6 @@ impl World {
             return;
         }
         let lvl = usize::from(leap.level);
-        let slow_pct = self
-            .lv_int(leap.caster, &LIFE_BREAK_V.movespeed, lvl)
-            .abs()
-            .clamp(0, 100) as i16;
-        let as_slow = self
-            .lv_int(leap.caster, &LIFE_BREAK_V.attack_speed, lvl)
-            .abs()
-            .clamp(0, 500) as i16;
         let slow_dur = self
             .lv_ticks(leap.caster, &LIFE_BREAK_V.ability_duration, lvl)
             .max(1);
@@ -587,11 +574,8 @@ impl World {
             leap.target,
             Mk::stat_mod(
                 Ef::HUSKAR_LIFE_BREAK_SLOW,
-                StatDelta {
-                    move_speed_pct: -slow_pct,
-                    attack_speed: -as_slow,
-                    ..StatDelta::ZERO
-                },
+                self.laid_stat(Ef::HUSKAR_LIFE_BREAK_SLOW, leap.caster, lvl)
+                    .delta,
                 ModFlags::NONE,
             ),
             Some(leap.caster),

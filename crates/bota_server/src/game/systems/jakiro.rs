@@ -64,17 +64,11 @@ impl World {
     fn launch_dual_breath_ice(&mut self, fire: &PendingDualBreathFire, level: usize) {
         let caster = fire.owner;
         let speed = self.lv_int(caster, &DUAL_BREATH_V.speed, level).max(1);
-        let move_slow = self.lv_int(caster, &DUAL_BREATH_V.slow_movement_speed_pct, level);
-        let attack_slow = self.lv_int(caster, &DUAL_BREATH_V.slow_attack_speed_pct, level);
         let mut spell = WaveSpell::magical(Ab::DUAL_BREATH, 0, rules::NOMINAL_BP);
         spell.modifier = Some((
             Mk::stat_mod(
                 Ef::DUAL_BREATH_SLOW,
-                StatDelta {
-                    move_speed_pct: move_slow as i16,
-                    attack_speed: attack_slow as i16,
-                    ..StatDelta::ZERO
-                },
+                self.laid_stat(Ef::DUAL_BREATH_SLOW, caster, level).delta,
                 ModFlags::NONE,
             ),
             fire.duration_ticks,
@@ -531,8 +525,10 @@ impl World {
         let ice_edge_offset = self.lv_int(caster, &MACROPYRE_V.ice_edge_path_offset, level);
         let ice_edge_linger_ticks =
             self.lv_ticks(caster, &MACROPYRE_V.ice_edge_linger_duration, level);
-        let ice_edge_slow_pct =
-            -(self.lv_int(caster, &MACROPYRE_V.ice_edge_movement_slow, level) as i16);
+        let ice_edge_slow_pct = self
+            .laid_stat(Ef::MACROPYRE_ICE_SLOW, caster, level)
+            .delta
+            .move_speed_pct;
 
         self.register_owned_record(MacropyreZone {
             owner: caster,

@@ -48,9 +48,9 @@ abilities!(
 pub const HERO_DEF: HeroDef = hero_def!(data, imported, BRIGHT_SPEED, None);
 
 const EFFECTS: &[EffectDef] = &[
-    effect!(dispellable_debuff, BLINDING_LIGHT),
-    effect!(dispellable_debuff, SOLAR_BIND),
-    effect!(buff, SPIRIT_FORM),
+    effect!(dispellable_debuff, BLINDING_LIGHT).with_stat(stats::blinding_light),
+    effect!(dispellable_debuff, SOLAR_BIND).with_stat(stats::solar_bind),
+    effect!(buff, SPIRIT_FORM).with_stat(stats::spirit_form),
     EffectDef {
         per_source: true,
         ..effect!(dispellable_debuff, WILL_O_WISP)
