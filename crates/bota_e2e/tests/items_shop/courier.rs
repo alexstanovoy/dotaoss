@@ -69,7 +69,7 @@ fn courier_spawn_fetch_deliver_handoff_400_retrieve_transfer_and_return_home() {
         })
         .expect_any_rejected();
 
-    s.unit(cour).at(arena_east(-550));
+    s.unit(cour).at(arena_east(550));
     s.courier_cast(hero, AbilityId::DELIVER);
     s.wait_for_item(hero, ItemId::MANGO, 5.s());
     assert_eq!(s.view(hero).item_charges(ItemId::MANGO), 2);

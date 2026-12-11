@@ -6,7 +6,7 @@ use bota_proto::{
 };
 use bota_replay::project::TeamProjector;
 use bota_testkit::{
-    ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east,
+    ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, arena_offset,
     assert_duration_approx, dist_units, east, offset,
 };
 
@@ -641,9 +641,7 @@ fn bane_fiends_grip_first_damage_occurs_on_cast_tick() {
 fn bane_nightmare_transfers_full_duration_to_attacking_hero() {
     let (mut s, [b, lina, sven]) = TestServer::arena([
         Seat::rad(HeroId::BANE).learn(Ab::NIGHTMARE, 1).passive(),
-        Seat::rad(HeroId::LINA)
-            .at(Vec2::from_ints(8560, 5150))
-            .held(),
+        Seat::rad(HeroId::LINA).at(arena_offset(560, 150)).held(),
         Seat::dire(HeroId::SVEN).at(ARENA_EAST).passive(),
     ])
     .build();

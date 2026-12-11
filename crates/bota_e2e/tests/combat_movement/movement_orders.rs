@@ -864,7 +864,7 @@ fn iron_branch_tree_footprint_and_overlap_push() {
         Seat::dire(HeroId::SVEN).at(ARENA_EAST),
     ])
     .build();
-    let tree_spot = Vec2::from_ints(8032, 5024);
+    let tree_spot = arena_offset(32, 24);
     s.hero(axe)
         .at(offset(tree_spot, -120, 68))
         .use_item_on(ItemId::IRON_BRANCH, tree_spot)
@@ -874,7 +874,7 @@ fn iron_branch_tree_footprint_and_overlap_push() {
     s.hero(axe).move_to(goal);
     s.wait_within_timeout(axe, goal, 10, 2.s());
 
-    s.hero(axe).at(Vec2::from_ints(7600, 5000)).refresh();
+    s.hero(axe).at(arena_offset(-400, 0)).refresh();
     let before = s.view(axe).pos;
     s.hero(axe)
         .use_item_on(ItemId::IRON_BRANCH, offset(before, 20, 0))

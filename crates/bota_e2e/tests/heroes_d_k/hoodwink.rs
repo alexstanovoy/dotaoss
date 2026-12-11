@@ -555,7 +555,7 @@ fn hoodwink_decoy_does_not_counter_trigger_on_shivas_guard_area_damage() {
 
 #[test]
 fn hoodwink_bushwhack_ignores_enemies_invisible_from_shadow_blade() {
-    let center = Vec2::from_ints(8250, 5000);
+    let center = arena_offset(250, 0);
     let (mut s, [hw, axe]) = TestServer::arena([
         Seat::rad(HeroId::HOODWINK)
             .at(center + Vec2::from_ints(0, -230))
@@ -581,7 +581,7 @@ fn hoodwink_bushwhack_ignores_enemies_invisible_from_shadow_blade() {
 
 #[test]
 fn hoodwink_bushwhack_pulls_each_enemy_to_its_nearest_tree() {
-    let center = Vec2::from_ints(8250, 5000);
+    let center = arena_offset(250, 0);
     let (west, east) = (
         center + Vec2::from_ints(-95, 0),
         center + Vec2::from_ints(175, 0),
@@ -614,7 +614,7 @@ fn hoodwink_decoy_aims_and_fires_sharpshooter_without_player_input() {
             .level(18)
             .max_abilities()
             .scepter(),
-        Seat::dire(HeroId::AXE).at(Vec2::from_ints(8650, 5000)),
+        Seat::dire(HeroId::AXE).at(arena_offset(650, 0)),
     ])
     .passive()
     .build();

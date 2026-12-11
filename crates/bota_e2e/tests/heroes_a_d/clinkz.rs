@@ -218,7 +218,7 @@ fn skeleton_walk_invis_break_spawns_archers_burning_barrage_army_and_expiry() {
         .map(|h| h.id())
         .collect();
     s.hero(c)
-        .cast_vector(Ab::BURNING_ARMY, fpos, offset(fpos, 0, 300))
+        .cast_vector(Ab::BURNING_ARMY, fpos, offset(fpos, 300, 0))
         .until_cast();
     s.wait_until(2.s(), "10 archers total", |s| {
         skeleton_archers(s, c).len() == 10
@@ -227,7 +227,7 @@ fn skeleton_walk_invis_break_spawns_archers_burning_barrage_army_and_expiry() {
         skeleton_archers(&s, c)
             .into_iter()
             .filter(|h| !ids0.contains(&h.id()))
-            .any(|a| dist_units(s.unit_view(a).pos, offset(fpos, 0, 900)) <= 10)
+            .any(|a| dist_units(s.unit_view(a).pos, offset(fpos, 900, 0)) <= 10)
     );
     s.hero(c).reset_hero();
     assert!(skeleton_archers(&s, c).is_empty());

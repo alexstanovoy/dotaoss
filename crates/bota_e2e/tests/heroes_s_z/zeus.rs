@@ -2,6 +2,7 @@
 
 use crate::common::*;
 use bota_proto::EntityId;
+use bota_testkit::arena_offset;
 
 fn me() -> Seat {
     Seat::rad(Hero::ZEUS)
@@ -400,7 +401,7 @@ fn zeus_thundergods_wrath_damages_invisible_enemy_heroes() {
     let (mut s, [zeus, riki]) = TestServer::arena([
         me().level(18).max_abilities(),
         Seat::dire(Hero::RIKI)
-            .at(Vec2::from_ints(9500, 5000))
+            .at(arena_offset(1500, 0))
             .level(18)
             .max_abilities(),
     ])

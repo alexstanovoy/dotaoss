@@ -210,8 +210,8 @@ fn meat_hook_cost_cooldown_pure_damage_and_drags_to_throw_origin() {
     );
     assert!(foe_hp_before - s.view(foe).hp >= 148);
 
-    // Freed by latch, Pudge walks north while foe is still dragged to the original cast spot.
-    s.hero(p).move_to(home + pt(0, 700));
+    // Freed by latch, Pudge walks south while foe is still dragged to the original cast spot.
+    s.hero(p).move_to(home + pt(0, -200));
     wait_hook_returned(&mut s);
     assert!(s.view(foe).pos.within(home + pt(50, 0), fx(30)));
     assert!(!s.view(p).pos.within(home, fx(80)));

@@ -3,10 +3,11 @@
 use bota_core::{Talent, rules};
 use bota_proto::{
     AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, HeroId, ItemId, RejectReason, StatusFlags,
-    Team, UnitKind, Vec2,
+    Team, UnitKind,
 };
 use bota_testkit::{
-    ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, east,
+    ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, arena_offset,
+    east,
 };
 
 use super::support::{ab_dmg, ab_hits_over, duel, fx, land_attack, vs_pudge, wait_ab_hits};
@@ -490,12 +491,12 @@ fn culling_blade_starts_full_cooldown_at_cast_commit() {
 fn axe_counter_helix_scepter_keeps_enemy_attacks_against_other_heroes_intact() {
     let (mut s, [a, tiny, lina]) = TestServer::arena([
         Seat::rad(HeroId::AXE)
-            .at(Vec2::from_ints(8130, 5000))
+            .at(arena_offset(130, 0))
             .level(18)
             .max_abilities()
             .scepter()
             .refresh(),
-        Seat::rad(HeroId::TINY).at(Vec2::from_ints(8250, 5150)),
+        Seat::rad(HeroId::TINY).at(arena_offset(250, 150)),
         Seat::dire(HeroId::LINA).at(ARENA_EAST),
     ])
     .seed(7)

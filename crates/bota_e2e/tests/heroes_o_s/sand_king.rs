@@ -76,8 +76,8 @@ fn burrowstrike_scepter_delayed_stinger_trail_without_sand_storm() {
         pudge(1500),
     ]);
     let from = s.view(sk).pos;
-    let inside = s.spawn_demo_neutral_at(sk, NeutralKind::CentaurKhan, from + pt(300, 175));
-    let outside = s.spawn_demo_neutral_at(sk, NeutralKind::CentaurKhan, from + pt(300, 225));
+    let inside = s.spawn_demo_neutral_at(sk, NeutralKind::CentaurKhan, from + pt(300, -175));
+    let outside = s.spawn_demo_neutral_at(sk, NeutralKind::CentaurKhan, from + pt(300, -225));
     s.hero(sk).stun(inside, 5.s()).stun(outside, 5.s());
     let m = s.checkpoint();
     s.hero(sk)

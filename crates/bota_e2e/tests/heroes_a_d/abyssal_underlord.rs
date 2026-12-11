@@ -3,10 +3,11 @@
 use bota_core::{DOTA_ID, map_of};
 use bota_proto::{
     AbilityId as Ab, EffectId as Ef, HeroId, ItemId, Order, StatusFlags, TalentSlot, Target, Team,
-    UnitKind, Vec2,
+    UnitKind,
 };
 use bota_testkit::{
-    ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, dist_units, east, offset,
+    ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, arena_offset, dist_units,
+    east, offset,
 };
 
 use super::support::{ab_hits, duel, fx, pduel, vs_pudge, wait_ab_hits};
@@ -284,7 +285,7 @@ fn underlord_invading_force_applies_after_natures_prophet_teleportation() {
         Seat::dire(HeroId::LINA).east(1200),
     ])
     .build();
-    let dest = Vec2::from_ints(7600, 5000);
+    let dest = arena_offset(-400, 0);
     s.hero(np).cast_on(Ab::TELEPORTATION, dest).until_cast();
     s.wait_within(np, dest, 1);
     s.expect_effect(np, Ef::RAID_BOSS_BARRIER);

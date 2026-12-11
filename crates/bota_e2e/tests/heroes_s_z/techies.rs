@@ -2,6 +2,7 @@
 
 use crate::common::*;
 use bota_proto::{AbilitySlot, DraftedKit, EventKind, MAX_ABILITY_SLOTS, Order, SlotId, Target};
+use bota_testkit::arena_offset;
 use bota_testkit::assert_duration_approx;
 
 fn me() -> Seat {
@@ -549,7 +550,7 @@ fn techies_shard_mad_stays_hidden_from_enemies_before_detonation() {
             .with_fog()
             .build();
     assert!(s.entity_of(axe, tech).is_some());
-    let site = Vec2::from_ints(8130, 5000);
+    let site = arena_offset(130, 0);
     s.hero(tech)
         .cast_on(Ab::MUTUALLY_ASSURED_DESTRUCTION, site)
         .until_cast_within(1.5.s());

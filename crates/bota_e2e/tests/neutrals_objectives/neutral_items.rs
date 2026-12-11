@@ -739,7 +739,10 @@ fn foraged_consumable_is_ready_during_the_harvest_cooldown() {
         ])
         .seed(seed)
         .build();
-        s.plant_tree(rad, arena_east(50));
+        // The kit picks the trees it forages from when it starts, the map tree nearest the
+        // arena among them; stand 200 from that tree, inside its 250 `tree_radius`.
+        let (_, tree) = s.nearest_tree(ARENA_WEST);
+        s.hero(rad).at(tree + Vec2::from_ints(0, 200));
         s.wait_until(3.s(), "Forager's Kit completes harvest by tree", |s| {
             s.view(rad).neutral_cooldown_remaining() > Duration::ZERO
         });

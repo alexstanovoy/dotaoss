@@ -12,7 +12,8 @@ use bota_proto::{
     Target, Team, UnitKind as Uk, Vec2,
 };
 use bota_testkit::{
-    ARENA_EAST, ARENA_WEST, Checkpoint, DurationExt, Seat, SeatHandle, TestServer, dist_units,
+    ARENA_EAST, ARENA_WEST, Checkpoint, DurationExt, Seat, SeatHandle, TestServer, arena_offset,
+    dist_units,
 };
 
 const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
@@ -702,7 +703,7 @@ fn sentry_ward_blocks_a_second_allied_sentry_within_300_units_for_one_second() {
     ])
     .passive()
     .build();
-    let (p1, p2) = (Vec2::from_ints(8150, 5000), Vec2::from_ints(8020, 5000));
+    let (p1, p2) = (arena_offset(150, 0), arena_offset(20, 0));
     plant(&mut s, sven, SEN, p1);
     assert_eq!(s.sentry_wards(sven, Team::Radiant).len(), 1);
     let _ = s.hero(luna).try_use_item_on(SEN, p2);

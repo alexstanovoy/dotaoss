@@ -446,7 +446,8 @@ fn scan_detection_matrix_hull_boundary_roshan_pit_and_negative_controls() {
     let pit_pos = s.view(dire).pos;
     assert!(scan_once(&mut s, pit_pos));
 
-    s.hero(dire).at(ARENA_EAST);
+    // 1500 apart, beyond auto-attack acquisition: an attack would break the invisibility.
+    s.hero(dire).at(offset(ARENA_WEST, 1500, 0));
     s.hero(rad).at(ARENA_WEST);
     s.grant_rune(dire, RuneKind::Invisibility);
     s.wait_until(3.s(), "Dire invisible", |s| !s.can_see(rad, dire));

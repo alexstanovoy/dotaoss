@@ -564,7 +564,11 @@ fn creep_chase_1600u_leap_drop_and_neutral_courier_smoke_flee() {
     let creep = s.spawn_wave_creep_at(rad, false, offset(ARENA_WEST, 50, 0));
     let dire_id = s.entity_of(rad, dire);
     wait_aggro(&mut s, rad, creep, dire_id);
-    let (jump_near, jump_far) = (offset(ARENA_WEST, 1550, 0), offset(ARENA_WEST, 1550, 1650));
+    // The second leap is 1650 long, beyond the 1600 a lane creep keeps chasing through.
+    let (jump_near, jump_far) = (
+        offset(ARENA_WEST, 1400, -200),
+        offset(ARENA_WEST, 1400, 1450),
+    );
     s.hero(rad)
         .at(jump_near)
         .use_item_on(ItemId::OBSERVER_WARD, jump_near)

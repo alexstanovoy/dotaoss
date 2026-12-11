@@ -56,10 +56,15 @@ pub use view::{
 };
 pub use world::{GlyphState, ScanRadar, ScanState};
 
-/// Open, flat, tower-free Radiant side of the standard test arena on `DOTA_ID`.
-pub const ARENA_WEST: Vec2 = Vec2::from_ints(8000, 5000);
-/// Open, flat, tower-free Dire side of the standard test arena on `DOTA_ID` (250 units east).
-pub const ARENA_EAST: Vec2 = Vec2::from_ints(8250, 5000);
+/// Radiant side of the standard test arena on `DOTA_ID`: a dry, level clearing of the Radiant
+/// jungle by the bottom river. On the line from 400 west to 1600 east of it a hero stands in
+/// Dota 7.42a exactly where it is put (`FindClearSpaceForUnit` keeps the spot), and from 400
+/// west to 1900 east every tower is over 2000 away, beyond its 1900 day vision.
+/// On the 64-unit cell grid as the old arena (8000, 5000) was, so cell-snapped offsets keep
+/// their meaning.
+pub const ARENA_WEST: Vec2 = Vec2::from_ints(13_248, 5_000);
+/// Dire side of the standard test arena on `DOTA_ID` (250 units east).
+pub const ARENA_EAST: Vec2 = Vec2::from_ints(13_498, 5_000);
 /// Default upper bound for bounded causal wait helpers.
 pub const DEFAULT_WAIT: Duration = Duration::from_secs(10);
 

@@ -5,7 +5,7 @@ use std::cell::Cell;
 use bota_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, HeroId, ItemId, StatusFlags};
 use bota_testkit::{
     ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, arena_offset,
-    assert_duration_approx, assert_fixed_near, dist_units,
+    assert_duration_approx, assert_fixed_near,
 };
 
 use super::{arena, fx};
@@ -428,10 +428,9 @@ fn phantom_lancer_scepter_phantom_rush_illusions_do_not_spawn_juxtapose() {
             .item(ItemId::MANTA),
         Seat::dire(HeroId::AXE).east(1050),
     ]);
-    let axe_spot = arena_east(1050);
     let ills = s.spawn_manta_illusions(pl);
     s.hero(axe).stun_self(4.s());
-    s.hero(pl).at(arena_east(-2500));
+    s.hero(pl).at(arena_east(-400));
     let (ill, init_ills) = (ills[0], ills.len());
     let max_ills = Cell::new(init_ills);
     let _ = s.unit(ill).attack(axe);
@@ -444,7 +443,7 @@ fn phantom_lancer_scepter_phantom_rush_illusions_do_not_spawn_juxtapose() {
         },
         |s| {
             s.try_unit_view(ill)
-                .is_none_or(|u| dist_units(u.pos, axe_spot) < 200)
+                .is_none_or(|u| u.action_phase.is_some())
         },
     );
     assert!(rushed && max_ills.get() == init_ills);

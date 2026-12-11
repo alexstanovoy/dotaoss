@@ -121,7 +121,8 @@ fn rank_four_persuasion_takes_the_same_centaur_like_the_b17_control() {
 #[test]
 fn a_persuaded_centaur_pays_its_creep_gold_and_withholds_chens_xp_share() {
     for persuaded in [true, false] {
-        let (mut s, [c, foe]) = chen(520, 7, &[(Ab::HOLY_PERSUASION, 4)]);
+        // The foe stands west of the Large camp's spawn box east of the arena, or it never spawns.
+        let (mut s, [c, foe]) = chen(250, 7, &[(Ab::HOLY_PERSUASION, 4)]);
         s.hero(c).control(c, ControlKind::Disarm, 60.s());
         s.hero(foe).items(&[ItemId::RAPIER; 2]);
         s.start_game();

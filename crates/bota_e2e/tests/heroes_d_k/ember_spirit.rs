@@ -240,7 +240,8 @@ fn sleight_of_fist_skips_a_victim_that_turns_invisible_mid_sleight() {
 
 #[test]
 fn a_move_order_mid_dash_adds_no_walking_to_activate_fire_remnant() {
-    let (mut s, [ember, _]) = ember_duel(18, &[(Ab::FIRE_REMNANT, 3)], HeroId::PUDGE, -900);
+    // Pudge stands beyond Ember's attack acquisition, or Ember walks to him before the dash.
+    let (mut s, [ember, _]) = ember_duel(18, &[(Ab::FIRE_REMNANT, 3)], HeroId::PUDGE, 1600);
     let remnant_pos = arena_east(900);
     place_remnant(&mut s, ember, remnant_pos);
 
@@ -251,7 +252,7 @@ fn a_move_order_mid_dash_adds_no_walking_to_activate_fire_remnant() {
         .move_to(arena_offset(0, 2000));
     let drifted = s.observe_until(
         "Fire Remnant dash completes without Y drift",
-        |s| s.view(ember).pos.y != line_y,
+        |s| s.view(ember).has_effect(Ef::FIRE_REMNANT_DASH) && s.view(ember).pos.y != line_y,
         |s| !s.view(ember).has_effect(Ef::FIRE_REMNANT_DASH),
     );
     assert!(!drifted, "Ember must not walk mid-dash");

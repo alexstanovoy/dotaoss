@@ -690,7 +690,7 @@ fn chaos_knight_armageddon_teleports_nearby_illusions_and_destroys_trees() {
         &[(Ab::PHANTASM, 1)],
     );
     cast_phantasm(&mut s, ck);
-    s.hero(ck).move_to(arena_east(-500)).until_arrived();
+    s.hero(ck).move_to(arena_east(-300)).until_arrived();
     s.plant_tree(ck, east(s.view(ck).pos, 120));
     assert!(!s.view_of(ck).planted_trees.is_empty());
 

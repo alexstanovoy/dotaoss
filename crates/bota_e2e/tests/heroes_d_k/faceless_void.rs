@@ -444,7 +444,7 @@ fn chronosphere_freezes_buildings_spares_distortion_field_and_detects_for_caster
 
 #[test]
 fn distortion_field_checks_the_target_and_both_distances() {
-    let base = Vec2::from_ints(7600, 5000);
+    let base = arena_offset(-400, 0);
     let (mut s, [fv, near_ally, far_ally, lina]) = TestServer::arena([
         Seat::rad(HeroId::FACELESS_VOID).at(base).passive(),
         Seat::rad(HeroId::SVEN)

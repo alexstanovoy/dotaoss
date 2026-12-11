@@ -11,8 +11,8 @@ use bota_proto::{
     ModifierSpec, Order, RulePreset, StatusFlags, Target, Team, UnitKind, Vec2,
 };
 use bota_testkit::{
-    ARENA_EAST, ARENA_WEST, DurationExt, Seat, TestServer, arena_east, dist_units, east, item,
-    neutral_tier_of, offset,
+    ARENA_EAST, ARENA_WEST, DurationExt, Seat, TestServer, arena_east, arena_offset, dist_units,
+    east, item, neutral_tier_of, offset,
 };
 
 const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
@@ -676,7 +676,7 @@ fn smoke_of_deceit_spread_break_and_ward_placement_cooldowns() {
 fn harpoon_from_rooted_caster_pulls_enemy_without_moving_caster() {
     let (mut s, [sven, axe]) = TestServer::arena([
         Seat::rad(HeroId::SVEN)
-            .at(Vec2::from_ints(8000, 5000))
+            .at(arena_offset(0, 0))
             .item(ItemId::HARPOON),
         Seat::dire(HeroId::AXE).east(500),
     ])
@@ -824,7 +824,7 @@ fn lotus_orb_reflects_life_drain_as_a_sustained_link() {
 
 #[test]
 fn force_staff_pushes_rooted_target_but_not_non_bkb_pounce_leash() {
-    let arena = Vec2::from_ints(8000, 5000);
+    let arena = arena_offset(0, 0);
     let (mut s, [rad, dire]) = TestServer::arena([
         Seat::rad(HeroId::AXE).at(arena).item(ItemId::FORCE_STAFF),
         Seat::dire(HeroId::AXE).east(400).item("item_rod_of_atos"),

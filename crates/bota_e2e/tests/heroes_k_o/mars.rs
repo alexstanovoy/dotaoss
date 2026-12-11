@@ -450,13 +450,13 @@ fn mars_dauntless_keeps_the_same_regen_when_an_allied_hero_arrives() {
         Seat::rad(HeroId::MARS),
         Seat::rad(HeroId::AXE).at(Vec2::from_ints(6500, 5000)),
         Seat::dire(HeroId::SVEN).at(ARENA_EAST),
-        Seat::dire(HeroId::LION).at(Vec2::from_ints(8500, 5000)),
+        Seat::dire(HeroId::LION).at(arena_offset(500, 0)),
     ])
     .build();
     s.advance(0.15.s());
     s.expect_effect(mars, Ef::MARS_DAUNTLESS);
     let without_ally = s.view(mars).hp_regen;
-    s.hero(ally).at(Vec2::from_ints(7750, 5000));
+    s.hero(ally).at(arena_offset(-250, 0));
     s.advance(0.15.s());
     assert!((s.view(mars).hp_regen - without_ally).abs() <= Fixed::from_ratio(1, 100));
 }
@@ -470,17 +470,16 @@ fn mars_spear_of_mars_impales_spirit_bear() {
     .build();
     s.hero(ld).cast(Ab::SPIRIT_BEAR).until_cast();
     let bear = s.require_unit(ld, |u| u.kind == UnitKind::CreepHero);
+    s.hero(ld).at(arena_offset(0, 300)).stop();
+    s.unit(bear).stop();
+    s.advance(150.ms());
+    // The tree stands on the spear's line, half again as far beyond the bear.
     let bear_pos = s.unit_view(bear).pos;
-    s.hero(ld).at(arena_offset(0, 800)).stop();
     let tree_spot = Vec2::from_ints(
         bear_pos.x.to_int() + (bear_pos.x.to_int() - ARENA_WEST.x.to_int()) / 2,
         bear_pos.y.to_int() + (bear_pos.y.to_int() - ARENA_WEST.y.to_int()) / 2,
     );
-    s.hero(mars).at(bear_pos);
     s.plant_tree(mars, tree_spot);
-    s.hero(mars).at(ARENA_WEST).stop();
-    s.unit(bear).stop();
-    s.advance(150.ms());
 
     let (hp0, bpos) = (s.unit_view(bear).hp, s.unit_view(bear).pos);
     s.hero(mars)

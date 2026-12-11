@@ -1,6 +1,7 @@
 //! Protocol-only causal E2E tests for Warlock (`npc_dota_hero_warlock`).
 
 use crate::common::*;
+use bota_testkit::arena_offset;
 use std::time::Duration;
 
 use bota_core::rules;
@@ -412,7 +413,7 @@ fn chaotic_offering_fells_a_planted_tree_in_its_impact_area() {
         me().learn(Ab::CHAOTIC_OFFERING, 1),
         Seat::dire(Hero::AXE).at(ARENA_EAST),
     ]);
-    let tree = Vec2::from_ints(8032, 5024);
+    let tree = arena_offset(32, 24);
     s.plant_tree(wl, tree);
     assert!(s.view_of(wl).planted_trees.contains(&tree));
     s.hero(wl).cast_on(Ab::CHAOTIC_OFFERING, tree).until_cast();

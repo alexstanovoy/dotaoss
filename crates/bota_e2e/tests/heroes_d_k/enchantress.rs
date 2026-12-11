@@ -7,7 +7,7 @@ use bota_proto::{
 };
 use bota_testkit::{
     ARENA_WEST, DurationExt, ScenarioBuilder, Seat, SeatHandle, SeatSpec, TestServer, arena_east,
-    arena_offset, east, offset,
+    arena_offset, east,
 };
 
 fn ench_duel(lvl: u8, skills: &[(Ab, u8)], foe: HeroId, dx: i32) -> (TestServer, [SeatHandle; 2]) {
@@ -339,14 +339,17 @@ fn natures_attendants_rank_two_heals_on_all_eighteen_pulses() {
 
 #[test]
 fn sproink_moves_exactly_five_hundred_units_and_can_be_interrupted_by_banish() {
+    // Sproink hops 500 back (west): start 600 east so the hop lands inside the arena.
+    let home = arena_east(600);
     let (mut s, [ench, sd]) = TestServer::arena([
         Seat::rad(HeroId::ENCHANTRESS)
+            .at(home)
             .level(12)
             .skills(&[(Ab::IMPETUS, 4), (Ab::UNTOUCHABLE, 1)])
             .shard()
-            .facing(arena_east(500)),
+            .facing(east(home, 500)),
         Seat::dire(HeroId::SHADOW_DEMON)
-            .east(1200)
+            .at(east(home, 1200))
             .level(7)
             .learn(Ab::DISRUPTION, 1)
             .passive(),
@@ -363,18 +366,15 @@ fn sproink_moves_exactly_five_hundred_units_and_can_be_interrupted_by_banish() {
     );
 
     // Banishing mid-hop via Disruption (0.3s cast point) started 150ms before Sproink halts hop.
-    s.hero(ench)
-        .at(ARENA_WEST)
-        .face_toward(arena_east(500))
-        .refresh();
+    s.hero(ench).at(home).face_toward(east(home, 500)).refresh();
     s.hero(sd)
-        .at(arena_east(250))
+        .at(east(home, 250))
         .face_toward(ench)
         .cast_on(Ab::DISRUPTION, ench);
     s.advance(150.ms());
     s.hero(ench).cast(Ab::BUNNY_HOP).until_cast();
     s.advance(3.2.s());
-    assert!(s.view(ench).pos.x > ARENA_WEST.x - Fixed::from_int(420));
+    assert!(s.view(ench).pos.x > home.x - Fixed::from_int(420));
 }
 
 #[test]
@@ -749,8 +749,8 @@ fn enchantress_rabblerouser_amplifies_enchanted_neutral_creep_damage() {
         s.wait_until(1.s(), "Wildkin Enchanted", |s| {
             s.unit_view(wildkin).owner == Some(SlotId(ench.index() as u8))
         });
-        s.hero(ench).at(east(ARENA_WEST, -1500));
-        s.unit(wildkin).move_to(offset(pos, 0, 900)).until_arrived();
+        s.hero(ench).at(east(ARENA_WEST, -400));
+        s.unit(wildkin).move_to(east(pos, 1120)).until_arrived();
         let iso = s.unit_view(wildkin).pos;
         s.hero(axe).at(east(iso, 110));
         let hp0 = s.view(axe).hp;

@@ -13,7 +13,7 @@ use bota_proto::{
 };
 use bota_testkit::{
     ARENA_EAST, ARENA_WEST, DeliveredEvent, DurationExt, Seat, SeatHandle, SeatSpec, TestServer,
-    neutral_duel,
+    arena_offset, neutral_duel,
 };
 
 const ARENA: Vec2 = ARENA_WEST;
@@ -1117,7 +1117,7 @@ fn invoker_sun_strike_reveals_remote_enemies_before_impact() {
 
 #[test]
 fn hoodwink_bushwhack_prevents_a_trapped_hero_from_granting_vision() {
-    let center = Vec2::from_ints(8250, 5000);
+    let center = arena_offset(250, 0);
     let (mut s, [hoodwink, axe]) = arena_fog([
         Seat::rad(HeroId::HOODWINK)
             .at(center + Vec2::from_ints(0, -230))
@@ -1137,7 +1137,7 @@ fn hoodwink_bushwhack_prevents_a_trapped_hero_from_granting_vision() {
 
 #[test]
 fn grimstroke_soulbind_grants_vision_of_both_latched_heroes_in_fog() {
-    let center = Vec2::from_ints(8350, 5350);
+    let center = arena_offset(350, 0);
     let (mut s, [grim, axe, sven]) = arena_fog([
         Seat::rad(HeroId::GRIMSTROKE)
             .level(18)
@@ -1164,14 +1164,14 @@ fn grimstroke_soulbind_grants_vision_of_both_latched_heroes_in_fog() {
 fn hoodwink_sharpshooter_vision_talent_reveals_invisible_heroes_during_charge() {
     let (mut s, [hoodwink, axe]) = arena_fog([
         Seat::rad(HeroId::HOODWINK)
-            .at(Vec2::from_ints(8600, 5600))
+            .at(arena_offset(600, 600))
             .level(18)
             .max_abilities()
             .level(20)
             .talent(TalentSlot(5))
             .refresh(),
         Seat::dire(HeroId::AXE)
-            .at(Vec2::from_ints(9200, 5600))
+            .at(arena_offset(1200, 600))
             .item("item_invis_sword"),
     ]);
     s.hero(axe)

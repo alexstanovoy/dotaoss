@@ -58,9 +58,9 @@ fn blink_dagger_1200_clamp_aether_lens_and_item_used_event() {
         .at(p0)
         .refresh()
         .item(ItemId::AETHER_LENS)
-        .use_item_on(ItemId::BLINK_DAGGER, offset(p0, -1300, 0))
+        .use_item_on(ItemId::BLINK_DAGGER, offset(p0, 1300, 0))
         .until_cast();
-    assert!((1295..=1305).contains(&(p0.x - s.view(hero).pos.x).to_int()));
+    assert!((1295..=1305).contains(&(s.view(hero).pos.x - p0.x).to_int()));
 }
 
 #[test]

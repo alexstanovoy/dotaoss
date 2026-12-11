@@ -2070,6 +2070,8 @@ fn ogre_frostmage_ice_armor_slows_a_ranged_attacker_on_a_landed_hit() {
 fn neutral_froglet_does_not_cast_arm_of_the_deep_against_single_hero() {
     let (mut s, [axe, _]) =
         TestServer::arena([Seat::rad(HeroId::AXE), Seat::dire(HeroId::SVEN).east(2000)])
+            // Froglets spawn only in flooded camps, out of the arena's sight: found by the spectator.
+            .with_spectator()
             .at_game_time(65)
             .build();
     let (frog, frog_pos) = s.spawn_camp_neutral(axe, NeutralKind::Froglet);
@@ -2240,6 +2242,8 @@ fn froglet_mage_water_bubble_cannot_target_debuff_immune_ally() {
         Seat::rad(HeroId::AXE).item("item_black_king_bar"),
         Seat::dire(HeroId::SVEN).east(2000),
     ])
+    // Froglet Mages spawn only in flooded camps, out of the arena's sight: found by the spectator.
+    .with_spectator()
     .at_game_time(0)
     .build();
     let frog = dominate_camp(

@@ -318,7 +318,8 @@ fn concussive_grenade_shard_damages_disarms_slows_and_self_knocks_back() {
     assert_eq!(rules::CONCUSSIVE_GRENADE_SPEED, 2500);
     assert_eq!(rules::CONCUSSIVE_GRENADE_FOW_RADIUS, 375);
 
-    let (mut s, [hero, foe]) = arena_facing([me().level(10), pudge_at(200)]);
+    // Both are knocked 475 apart: start 300 east so Sniper lands inside the arena.
+    let (mut s, [hero, foe]) = arena_facing([me().at(arena_east(300)).level(10), pudge_at(500)]);
     s.hero(foe).root_self(1.s());
     assert_eq!(s.view(hero).ability_level(Ab::CONCUSSIVE_GRENADE), None);
     s.hero(hero).shard();
@@ -327,7 +328,7 @@ fn concussive_grenade_shard_damages_disarms_slows_and_self_knocks_back() {
     let (sniper_x0, foe_x0) = (s.view(hero).pos.x, s.view(foe).pos.x);
     let log = s.measure(hero, |s| {
         s.hero(hero)
-            .cast_on(Ab::CONCUSSIVE_GRENADE, arena_east(100))
+            .cast_on(Ab::CONCUSSIVE_GRENADE, arena_east(400))
             .until_effect(foe, Ef::CONCUSSIVE_GRENADE_SLOW)
             .stop();
         s.hero(foe).stop();

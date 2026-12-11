@@ -469,7 +469,7 @@ fn marci_dispose_fells_the_tree_at_the_thrown_enemy_landing() {
         Seat::dire(HeroId::AXE).east(1500),
     ])
     .build();
-    s.plant_tree(marci, Vec2::from_ints(8032, 5024));
+    s.plant_tree(marci, arena_offset(32, 24));
     let tree = *s.view_of(marci).planted_trees.last().unwrap();
     s.hero(marci).at(tree + Vec2::from_ints(250, 0)).stop();
     s.hero(axe)

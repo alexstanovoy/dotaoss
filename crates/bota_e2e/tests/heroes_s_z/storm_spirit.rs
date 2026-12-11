@@ -465,14 +465,15 @@ fn static_remnant_and_ball_lightning_grant_unobstructed_vision() {
         .at(loot_spot)
         .drop_item("item_branches", loot_spot);
     s.wait_for_loot(axe, "item_branches", 2.s());
-    s.hero(axe).at(arena_east(3000));
+    s.hero(axe).at(arena_east(-400));
 
     s.hero(storm)
         .at(remnant_spot)
         .cast_on(Ab::STATIC_REMNANT, remnant_spot)
         .until_cast();
     s.advance(150.ms());
-    s.hero(storm).at(arena_offset(-4000, 0));
+    // Beyond Storm's 1800 day vision from the loot: only the remnant sees it.
+    s.hero(storm).at(east(loot_spot, 1900));
     s.advance(350.ms());
     assert!(
         s.view_of(storm)
@@ -484,17 +485,17 @@ fn static_remnant_and_ball_lightning_grant_unobstructed_vision() {
     // Ball Lightning grants 400u unobstructed vision during flight.
     s.hero(storm).learn(Ab::BALL_LIGHTNING, 1);
     s.time_of_day(true);
-    let zip_loot = arena_offset(-1500, 250);
+    let zip_loot = arena_offset(1500, 250);
     s.hero(axe)
         .item("item_branches")
         .at(zip_loot)
         .drop_item("item_branches", zip_loot);
     s.wait_for_loot(axe, "item_branches", 2.s());
-    s.hero(axe).at(arena_east(3000));
+    s.hero(axe).at(arena_east(-400));
     s.hero(storm)
-        .at(arena_offset(-2000, 0))
+        .at(arena_east(2000))
         .refresh()
-        .cast_on(Ab::BALL_LIGHTNING, arena_offset(-1000, 0))
+        .cast_on(Ab::BALL_LIGHTNING, arena_east(1000))
         .until_cast();
     s.wait_until(1.5.s(), "Ball Lightning flight reveals loot", |s| {
         s.view_of(storm)

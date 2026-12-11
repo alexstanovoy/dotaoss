@@ -3,6 +3,7 @@
 use crate::common::*;
 use bota_core::Talent;
 use bota_proto::{EntityId, EventKind, ItemSlot, Order, Target};
+use bota_testkit::arena_offset;
 
 fn me() -> Seat {
     Seat::rad(Hero::WITCH_DOCTOR)
@@ -417,7 +418,7 @@ fn witch_doctor_l20_maledict_spread_talent_hits_nearby_enemy() {
             .level(21)
             .max_abilities()
             .item("item_vitality_booster"),
-        Seat::dire(Hero::SVEN).at(Vec2::from_ints(8740, 5000)),
+        Seat::dire(Hero::SVEN).at(arena_offset(740, 0)),
     ]);
     let center = s.view(axe).pos;
     s.hero(wd)
@@ -438,7 +439,7 @@ fn death_ward_can_be_ordered_to_attack_a_specific_enemy_hero() {
     let (mut s, [wd, axe, sven]) = arena_of([
         me().level(19).max_abilities().refresh(),
         Seat::dire(Hero::AXE).at(ARENA_EAST),
-        Seat::dire(Hero::SVEN).at(Vec2::from_ints(8400, 5000)),
+        Seat::dire(Hero::SVEN).at(arena_offset(400, 0)),
     ]);
     let before: Vec<_> = s.view_of(wd).units().map(|u| u.id).collect();
     s.measure(wd, |s| {
@@ -493,12 +494,12 @@ fn death_ward_scepter_bounces_from_a_hero_to_enemy_lane_creeps() {
 fn witch_doctor_scepter_death_ward_bounces_prioritize_heroes_over_creeps() {
     let (mut s, [wd, axe, lich]) = TestServer::arena([
         me().level(6).scepter().learn(Ab::DEATH_WARD, 1),
-        Seat::dire(Hero::AXE).at(Vec2::from_ints(8400, 5000)),
-        Seat::dire(Hero::LICH).at(Vec2::from_ints(8750, 5000)),
+        Seat::dire(Hero::AXE).at(arena_offset(400, 0)),
+        Seat::dire(Hero::LICH).at(arena_offset(750, 0)),
     ])
     .passive()
     .build();
-    s.create_creeps(wd, true, Vec2::from_ints(8550, 5000));
+    s.create_creeps(wd, true, arena_offset(550, 0));
     let creeps: Vec<EntityId> = s
         .view_of(wd)
         .units()
@@ -513,7 +514,7 @@ fn witch_doctor_scepter_death_ward_bounces_prioritize_heroes_over_creeps() {
 
     let axe_id = s.entity_of(wd, axe).unwrap();
     let lich_id = s.entity_of(wd, lich).unwrap();
-    let ward_pos = Vec2::from_ints(8100, 5000);
+    let ward_pos = arena_offset(100, 0);
     let mark = s.checkpoint();
     s.hero(wd)
         .face_toward(ward_pos)
@@ -543,8 +544,8 @@ fn witch_doctor_scepter_death_ward_bounces_prioritize_heroes_over_creeps() {
 /// S11-14: Witch Doctor L20 Maledict spread talent launches disjointable projectiles dodged by Blink.
 #[test]
 fn witch_doctor_maledict_spread_talent_is_disjointable() {
-    let axe_pos = Vec2::from_ints(8250, 5000);
-    let lich_pos = Vec2::from_ints(8650, 5000);
+    let axe_pos = arena_offset(250, 0);
+    let lich_pos = arena_offset(650, 0);
     let (mut s, [wd, axe, lich]) = TestServer::arena([
         me().level(20).learn(Ab::MALEDICT, 1).talent(TalentSlot(5)),
         Seat::dire(Hero::AXE).at(axe_pos),
@@ -553,7 +554,7 @@ fn witch_doctor_maledict_spread_talent_is_disjointable() {
     .passive()
     .build();
 
-    let blink_dest = Vec2::from_ints(9600, 5000);
+    let blink_dest = arena_offset(1600, 0);
     s.hero(lich).face_toward(blink_dest).hold();
     let lich_hp0 = s.view(lich).hp;
     s.hero(wd)

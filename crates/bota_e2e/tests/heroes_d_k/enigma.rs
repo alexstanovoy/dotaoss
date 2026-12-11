@@ -333,7 +333,7 @@ fn enigma_midnight_pulse_overlap_deals_damage_once_per_interval() {
 
 #[test]
 fn enigma_event_horizon_uses_an_85_degree_cone() {
-    let dry = Vec2::from_ints(8000, 5600);
+    let dry = ARENA_WEST;
     let fpos = dry + Vec2::from_ints(350, 0);
     let (mut s, [_, foe]) = TestServer::arena([
         Seat::rad(HeroId::ENIGMA).at(dry),

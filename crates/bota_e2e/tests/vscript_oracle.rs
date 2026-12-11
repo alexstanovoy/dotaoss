@@ -188,7 +188,15 @@ fn catalog_maps_all_127_heroes_and_coordinates_bijectively() {
 
     let pos = Pos2::from_vec2(ARENA_WEST);
     let (dx, dy) = catalog::bota_to_dota_xy(pos);
-    assert_eq!((dx.round() as i32, dy.round() as i32), (-1216, -4216));
+    // Dota's world origin is the map centre, bota's its corner: half of the 18432-unit map apart.
+    let centre = bota_core::rules::MAP_SIZE / 2;
+    assert_eq!(
+        (dx.round() as i32, dy.round() as i32),
+        (
+            ARENA_WEST.x.to_int() - centre,
+            ARENA_WEST.y.to_int() - centre
+        )
+    );
     let back = catalog::dota_to_bota_pos(dx, dy);
     assert_eq!(back.to_vec2(), ARENA_WEST);
 

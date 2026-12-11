@@ -434,7 +434,7 @@ fn last_word_vision_follows_the_enchantment_without_revealing_invisibility() {
     s.hero(sil)
         .cast_on(Ab::LAST_WORD, foe)
         .until_effect(foe, Ef::LAST_WORD);
-    let remote = arena_east(3100);
+    let remote = arena_east(2100);
     s.hero(foe).at(remote);
     assert!(s.can_see(sil, foe));
 

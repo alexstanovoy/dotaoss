@@ -142,7 +142,7 @@ fn elder_titan_echo_stomp_dual_damage_sleep_wake_and_shard_teleport() {
 #[test]
 fn elder_titan_astral_spirit_move_return_buffs_and_scepter_immunity() {
     // Dry ground north of stream so Wandering Waters stream bonus does not alter MS.
-    let base_pos = Vec2::from_ints(8000, 5600);
+    let base_pos = arena_offset(0, 600);
     let (mut s, [et, foe]) = TestServer::arena([
         Seat::rad(HeroId::ELDER_TITAN)
             .at(base_pos)

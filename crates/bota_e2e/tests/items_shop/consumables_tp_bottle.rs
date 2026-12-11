@@ -10,7 +10,8 @@ use bota_proto::{
     UnitKind, Vec2,
 };
 use bota_testkit::{
-    ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, item, offset,
+    ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, arena_offset,
+    item, offset,
 };
 
 const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
@@ -1136,7 +1137,7 @@ fn center_targeted_tp_lands_closer_to_ancient() {
 #[test]
 fn interrupted_tp_scroll_clears_prior_standing_move_order() {
     let (mut s, [axe, _]) = TestServer::arena([
-        Seat::rad(HeroId::AXE).at(Vec2::from_ints(8000, 5000)),
+        Seat::rad(HeroId::AXE).at(arena_offset(0, 0)),
         Seat::dire(HeroId::PUDGE).east(300),
     ])
     .build();

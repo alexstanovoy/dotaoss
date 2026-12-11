@@ -3,6 +3,7 @@
 use crate::common::*;
 use bota_core::exact_attack_speed;
 use bota_proto::{DraftedKit, SlotId};
+use bota_testkit::arena_offset;
 
 fn me() -> Seat {
     Seat::rad(Hero::WISP)
@@ -495,8 +496,8 @@ fn wisp_tether_uses_320_base_speed_floor_with_slower_ally() {
 fn io_tether_latch_stops_pulling_when_io_is_stunned() {
     let (mut s, [io, axe, _sven]) = arena_of([
         me().level(18).max_abilities().refresh(),
-        Seat::rad(Hero::AXE).at(Vec2::from_ints(9050, 5000)),
-        Seat::dire(Hero::SVEN).at(Vec2::from_ints(9850, 5000)),
+        Seat::rad(Hero::AXE).at(arena_offset(1050, 0)),
+        Seat::dire(Hero::SVEN).at(arena_offset(1850, 0)),
     ]);
     let origin = s.view(io).pos;
     s.hero(io).cast_on(Ab::WISP_TETHER, axe);

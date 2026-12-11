@@ -683,7 +683,7 @@ fn voodoo_mask_heals_pure_sonic_wave_via_qop_succubus() {
 fn bloodthorn_soul_rend_gives_lycan_wolves_true_strike() {
     let (mut s, [lycan, axe]) = TestServer::arena([
         Seat::rad(HeroId::LYCAN)
-            .at(Vec2::from_ints(8000, 5000))
+            .at(arena_offset(0, 0))
             .learn(AbilityId::SUMMON_WOLVES, 1)
             .item("item_bloodthorn"),
         Seat::dire(HeroId::AXE)
@@ -722,9 +722,9 @@ fn bloodthorn_does_not_give_true_strike_to_another_players_hero() {
                 .item("item_bloodthorn")
                 .refresh(),
             Seat::dire(HeroId::SVEN)
-                .at(Vec2::from_ints(8380, 5000))
+                .at(arena_offset(380, 0))
                 .items([ItemId::BUTTERFLY; 3]),
-            Seat::rad(HeroId::JUGGERNAUT).at(Vec2::from_ints(8250, 5050)),
+            Seat::rad(HeroId::JUGGERNAUT).at(arena_offset(250, 50)),
         ])
         .build();
         s.hero(jugg).apply_modifier(
@@ -970,7 +970,7 @@ fn skypiercer_riposte_activates_from_enemy_hero_in_fog_of_war() {
 fn soul_ring_replacement_deducts_previous_temporary_mana() {
     let (mut s, [axe, _]) = TestServer::arena([
         Seat::rad(HeroId::AXE)
-            .at(Vec2::from_ints(8000, 5000))
+            .at(arena_offset(0, 0))
             .level(16)
             .item("item_soul_ring")
             .pools(100, 20),

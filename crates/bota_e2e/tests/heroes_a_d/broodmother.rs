@@ -237,7 +237,8 @@ fn broodmother_spawn_spiderlings_nuke_summons_spiderites_cap_lotus_bkb_and_reset
         Seat::rad(HeroId::BROODMOTHER)
             .level(20)
             .learn(Ab::SPAWN_SPIDERLINGS, 3)
-            .held(),
+            .held()
+            .no_auto_attack(),
         Seat::dire(HeroId::PUDGE).east(400).held(),
         Seat::dire(HeroId::LION).east(300).held(),
         Seat::dire(HeroId::LION).east(360).held(),
@@ -523,7 +524,7 @@ fn broodmother_spinners_snare_casts_globally_on_distant_web() {
         .scepter()
         .cast_on(Ab::SPIN_WEB, ARENA_WEST)
         .until_cast();
-    let far = arena_east(-1600);
+    let far = arena_east(1600);
     s.hero(b).at(far).cast_vector(
         Ab::STICKY_SNARE,
         arena_offset(0, -150),

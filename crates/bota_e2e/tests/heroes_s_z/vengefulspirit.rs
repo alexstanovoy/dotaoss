@@ -298,7 +298,7 @@ fn drafted_vengeance_illusion_from_clone_death_belongs_to_main_and_sets_respawn(
     let clone = s.wait_spawn(vs, "Meepo clone", |u| {
         u.id != main_id && u.hero == Some(Hero::VENGEFUL_SPIRIT) && !u.is_illusion
     });
-    let death_spot = arena_east(-1500);
+    let death_spot = arena_east(1500);
     s.unit(clone).at(death_spot);
     s.kill_credited(killer, clone);
     s.wait_death(vs);

@@ -874,7 +874,7 @@ fn kez_raptor_dance_does_not_cleave_through_battle_fury() {
 
 #[test]
 fn kez_echo_slash_fells_iron_branch_tree_in_its_path() {
-    let tree_at = Vec2::from_ints(8032, 5024);
+    let tree_at = arena_offset(32, 24);
     let (mut s, [kez, _]) = kez_duel(1500);
     s.plant_tree(kez, tree_at);
     s.hero(kez)
@@ -889,7 +889,7 @@ fn kez_echo_slash_fells_iron_branch_tree_in_its_path() {
 
 #[test]
 fn kez_grappling_claw_destroys_the_targeted_iron_branch_tree() {
-    let tree = Vec2::from_ints(8032, 5024);
+    let tree = arena_offset(32, 24);
     let (mut s, [kez, _]) = kez_duel(1500);
     s.plant_tree(kez, tree);
     s.hero(kez).at(tree + Vec2::from_ints(-500, 0)).stop();

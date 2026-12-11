@@ -418,10 +418,11 @@ fn dawnbreaker_celestial_hammer_fire_trail_does_not_stack_overlapping_burn() {
 
 #[test]
 fn dawnbreaker_converge_movement_capped_at_celestial_hammer_cast_range() {
+    // Axe stands west, off Dawnbreaker's flight back from the east.
     let (mut s, [d, _]) = duel(
         HeroId::DAWNBREAKER,
         HeroId::AXE,
-        1500,
+        -300,
         1,
         &[(Ab::CELESTIAL_HAMMER, 1)],
     );
@@ -429,7 +430,8 @@ fn dawnbreaker_converge_movement_capped_at_celestial_hammer_cast_range() {
         .cast_on(Ab::CELESTIAL_HAMMER, arena_east(700))
         .until_cast();
     s.advance(0.7.s());
-    s.hero(d).at(arena_east(-2400));
+    // 1500 from the hammer: the two would meet 750 out, beyond the 700 she may fly.
+    s.hero(d).at(arena_east(2200));
     let p0 = s.view(d).pos;
     s.hero(d).cast(Ab::CONVERGE);
     s.advance(3.s());

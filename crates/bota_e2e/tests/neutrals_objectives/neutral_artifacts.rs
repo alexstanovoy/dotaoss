@@ -19,8 +19,8 @@ use bota_proto::{
     Vec2,
 };
 use bota_testkit::{
-    ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, assert_fixed_near, dist,
-    dist_units, item,
+    ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, arena_offset,
+    assert_fixed_near, dist, dist_units, item,
 };
 
 use crate::{craft_other_neutral, sf_neutral, sf_neutral_at, sf_neutral_with, try_use_neutral};
@@ -2389,7 +2389,7 @@ fn ceremonial_robe_aura_reduces_magic_resistance_on_enemy_creeps() {
     ])
     .build();
     let creep = s.spawn_demo_melee_creep(lina, Team::Dire, s.view(lina).pos);
-    s.hero(lina).at(Vec2::from_ints(9500, 5000)).stop();
+    s.hero(lina).at(arena_offset(1500, 0)).stop();
     s.wait_until(2.s(), "Ceremonial Robe aura fades out of range", |s| {
         !s.unit_view(creep)
             .has_effect_from(Inflictor::Item(item("item_ceremonial_robe")))
@@ -2411,10 +2411,10 @@ fn ceremonial_robe_aura_reduces_magic_resistance_on_enemy_creeps() {
 fn dezun_bloodrite_aoe_pct_widens_dust_of_appearance_radius() {
     let (mut s, [lina, axe]) = TestServer::arena([
         Seat::rad(HeroId::LINA)
-            .at(Vec2::from_ints(7500, 5000))
+            .at(arena_offset(-500, 0))
             .neutral(4, "item_dezun_bloodrite", None)
             .item(ItemId::DUST_OF_APPEARANCE),
-        Seat::dire(HeroId::AXE).at(Vec2::from_ints(8620, 5000)),
+        Seat::dire(HeroId::AXE).at(arena_offset(620, 0)),
     ])
     .passive()
     .build();

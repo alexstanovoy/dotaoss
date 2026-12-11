@@ -843,8 +843,9 @@ fn neutral_creep_kill_enforces_minimum_26s_respawn_timer() {
     let home = s
         .full_view()
         .units()
-        .find(|u| u.kind == Uk::CreepNeutral)
-        .unwrap()
+        .filter(|u| u.kind == Uk::CreepNeutral)
+        .min_by_key(|u| u.pos.distance_squared(ARENA_WEST))
+        .expect("a camp spawned")
         .pos;
     s.hero(r).at(offset(home, 80, 0)).set_pools(1, 0);
     let neut = s.require_unit(r, |u| u.kind == Uk::CreepNeutral);

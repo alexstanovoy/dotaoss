@@ -1,7 +1,7 @@
 //! Causal protocol-only E2E test suite for `heroes_o_s`.
 
 use bota_proto::{AbilityId as Ab, DraftedKit, Fixed, RulePreset, SlotId, Vec2};
-use bota_testkit::{Seat, SeatHandle, TestServer};
+use bota_testkit::{Seat, SeatHandle, TestServer, arena_offset};
 
 mod ogre_magi;
 mod omniknight;
@@ -25,7 +25,7 @@ mod shadow_demon;
 mod shadow_shaman;
 mod shredder;
 
-pub(crate) const HOME: Vec2 = Vec2::from_ints(8000, 5200);
+pub(crate) const HOME: Vec2 = arena_offset(0, 200);
 pub(crate) const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
 pub(crate) const PUDGE_DRAFT: ([Ab; 3], Ab) =
     ([Ab::MEAT_HOOK, Ab::ROT, Ab::MEAT_SHIELD], Ab::DISMEMBER);

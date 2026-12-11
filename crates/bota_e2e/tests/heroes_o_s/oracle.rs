@@ -245,8 +245,13 @@ fn diviners_deck_scepter_rotates_tarot_cards_and_card_returns_on_buyback() {
 #[test]
 fn diviners_deck_the_fool_doubles_bounty_rune_gold() {
     let (mut s, oracle, _, _) = oracle_with_card(Ef::ORACLE_DECK_THE_FOOL);
-    let rune_pos = arena_east(80);
-    s.hero(oracle).at(ARENA_WEST);
+    // The rune appears at the rune spot nearest the arena; Oracle waits beside it, in sight of it.
+    let rune_pos = bota_core::DOTA_RUNE_SPOTS
+        .iter()
+        .map(|spot| spot.at)
+        .min_by_key(|at| at.distance_squared(ARENA_WEST))
+        .expect("the Dota map has rune spots");
+    s.hero(oracle).at(rune_pos + pt(-80, 0));
     let gold0 = s.player(oracle).gold();
     s.spawn_rune(RuneKind::Bounty, rune_pos);
     let rune = *s

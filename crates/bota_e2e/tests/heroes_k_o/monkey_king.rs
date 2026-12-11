@@ -144,6 +144,7 @@ fn boundless_strike_shard_alt_cast_stops_at_staff_range() {
 fn tree_dance_perch_cut_tree_stun_damage_cooldown_and_primal_spring_early_bkb() {
     let (mut s, [mk, foe]) = mk_p(15, &[(Ab::TREE_DANCE, 4)], 300);
     let (tree_pos, far_tree) = (arena_offset(300, 150), arena_east(1150));
+    s.time_of_day(false);
     s.plant_tree(mk, tree_pos);
     s.plant_tree(mk, far_tree);
 
