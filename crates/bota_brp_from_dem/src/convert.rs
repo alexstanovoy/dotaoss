@@ -10,7 +10,7 @@ use std::time::Instant;
 use bota_core::{PointSight, SightBlock, UnitIdentity, rules};
 use bota_proto::limits::{
     HERO_ITEM_SLOTS, MAX_EVENTS_PER_BATCH, MAX_LOTUS_POOLS, MAX_NEUTRAL_ARTIFACTS,
-    MAX_NEUTRAL_ENCHANTMENTS, MAX_PLANTED_TREES, MAX_SIDE_IMAGES, MAX_SNAPSHOT_LOOT,
+    MAX_NEUTRAL_ENCHANTMENTS, MAX_PLANTED_TREES, MAX_SEATS, MAX_SIDE_IMAGES, MAX_SNAPSHOT_LOOT,
     MAX_SNAPSHOT_RUNES, MAX_VIEW_UNITS, STASH_SLOTS,
 };
 use bota_proto::{
@@ -18,9 +18,10 @@ use bota_proto::{
     CreepScore, CreepTier, EffectId, EntityId, EventKind, Fixed, GlyphView, HeroId, Inflictor,
     ItemId, ItemSlot, Kit, LairView, LootView, MAX_SCAN_RADARS, MatchLeave, MatchStats,
     NeutralCraftingView, NeutralEnchantmentView, NeutralId, ObjectiveKind, Order, PauseView, Pick,
-    PlantedTreeView, PlayerView, PoolView, RadarView, ReplayRecord, RuneKind, RuneView, SeenBy,
-    ServerMsg, SideFacts, SkippedTick, SlotId, SlotOrder, SlotStats, StatusFlags, StockView,
-    TalentSlot, Talents, Team, TeleportView, TreeKind, UnitKind, UnitView, Vec2, WorldView,
+    PlantedTreeView, PlayerView, PoolView, RadarView, ReplayCamera, ReplayRecord, RuneKind,
+    RuneView, SeenBy, ServerMsg, SideFacts, SkippedTick, SlotId, SlotOrder, SlotStats, StatusFlags,
+    StockView, TalentSlot, Talents, Team, TeleportView, TreeKind, UnitKind, UnitView, Vec2,
+    WorldView,
 };
 use bota_proto::{
     Audience, Body, Heard, Line, NeutralEquipmentView, Ping, PingAt, PingKind, Speaker,
@@ -1544,6 +1545,7 @@ struct SeatInfo {
 /// recovery).
 struct BufferedTick {
     tick: u32,
+    cameras: [Option<ReplayCamera>; MAX_SEATS],
     orders: Vec<SlotOrder>,
     side_facts: Option<SideFacts>,
     view: WorldView,
@@ -1938,6 +1940,7 @@ struct Converter {
     active_picks: Vec<Pick>,
     active_seats: Vec<SeatInfo>,
     player_id_to_slot: FxHashMap<i32, SlotId>,
+    recorded_cameras: [Option<ReplayCamera>; MAX_SEATS],
     pregame_buffer: Vec<PregameItem>,
     // Ticks accepted for output, buffered or written. `admit_tick` is the only way a tick reaches
     // the output, so `max_ticks` also bounds the pregame buffer that `flush_match_start` writes in
@@ -2054,6 +2057,7 @@ impl Converter {
             active_picks: Vec::new(),
             active_seats: Vec::new(),
             player_id_to_slot: FxHashMap::default(),
+            recorded_cameras: [None; MAX_SEATS],
             pregame_buffer: Vec::new(),
             admitted_ticks: 0,
             max_ticks: options.max_ticks,
@@ -3168,6 +3172,11 @@ impl Converter {
 
         let tick = BufferedTick {
             tick: bota_tick,
+            cameras: crate::camera::samples(
+                entities,
+                &self.controller_to_player_id,
+                &self.player_id_to_slot,
+            ),
             orders: tick_orders,
             side_facts,
             heard: self.project_pings(entities, &view),
@@ -3539,6 +3548,7 @@ impl Converter {
     fn write_tick(&mut self, frame: BufferedTick, writer: &mut ReplayWriter) {
         let BufferedTick {
             tick,
+            cameras,
             orders,
             side_facts,
             view,
@@ -3560,6 +3570,19 @@ impl Converter {
             && !facts.is_empty()
         {
             writer.record(&ReplayRecord::SideFacts(facts));
+        }
+        for (slot, (previous, current)) in self.recorded_cameras.iter_mut().zip(cameras).enumerate()
+        {
+            if let Some(view) = current
+                && Some(view) != *previous
+            {
+                *previous = Some(view);
+                writer.record(&ReplayRecord::Camera {
+                    tick,
+                    slot: SlotId(slot as u8),
+                    view,
+                });
+            }
         }
         self.stats.snapshots_emitted += 1;
         writer.record(&ReplayRecord::Msg(ServerMsg::Snapshot { view }));
@@ -9416,6 +9439,7 @@ mod tests {
     fn empty_tick(tick: u32) -> BufferedTick {
         BufferedTick {
             tick,
+            cameras: [None; MAX_SEATS],
             orders: Vec::new(),
             side_facts: None,
             view: WorldView::default(),

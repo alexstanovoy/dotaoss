@@ -11,6 +11,7 @@
 
 #![forbid(unsafe_code)]
 
+mod camera;
 mod catalogue;
 mod combat_units;
 mod convert;

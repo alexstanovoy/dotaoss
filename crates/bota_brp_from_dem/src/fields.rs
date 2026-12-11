@@ -20,6 +20,10 @@ const CELL_SIZE: f64 = 128.0;
 const FIXED_SCALE: f64 = 65536.0;
 const TICKS_PER_SECOND_F: f64 = 30.0;
 
+pub(crate) fn source2_cell_coordinate(cell: u32, fraction: f32) -> f64 {
+    (f64::from(cell) - CELL_CENTER) * CELL_SIZE + f64::from(fraction)
+}
+
 /// Maximum valid raw coordinate inside the 288-cell bota map (`18432 * 65536 - 1`).
 const MAP_MAX_RAW: i32 = (rules::GRID_CELLS as i32 * rules::GRID_CELL_SIZE) * 65536 - 1;
 /// Projectile margin outside the map edge (matches `bota_client_core::limits::PROJECTILE_MAP_MARGIN`).
@@ -347,8 +351,8 @@ impl PosPaths {
         let cy = entity.u32(self.cell_y.as_ref()?)?;
         let vx = entity.f32(self.vec_x.as_ref()?)?;
         let vy = entity.f32(self.vec_y.as_ref()?)?;
-        let x = (f64::from(cx) - CELL_CENTER) * CELL_SIZE + f64::from(vx);
-        let y = (f64::from(cy) - CELL_CENTER) * CELL_SIZE + f64::from(vy);
+        let x = source2_cell_coordinate(cx, vx);
+        let y = source2_cell_coordinate(cy, vy);
         if x.is_finite() && y.is_finite() {
             Some((x, y))
         } else {
