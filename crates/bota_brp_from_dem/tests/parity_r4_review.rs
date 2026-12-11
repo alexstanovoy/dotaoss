@@ -230,7 +230,6 @@ fn antimage_wearing(modifier: Option<&'static str>) -> bota_proto::UnitView {
 }
 
 #[test]
-#[ignore = "pv3 RED: derived stats leave out ability buffs and slows the live server applies (Curse of Avernus attack speed); red until derived stats share the native effect stat source"]
 fn curse_of_avernus_attack_speed_counts_in_an_allied_attackers_attack_speed() {
     let plain = antimage_wearing(None).attack_speed;
     let cursed = antimage_wearing(Some("modifier_abaddon_frostmourne_buff")).attack_speed;
@@ -248,7 +247,6 @@ fn curse_of_avernus_attack_speed_counts_in_an_allied_attackers_attack_speed() {
 }
 
 #[test]
-#[ignore = "pv3 RED: derived stats leave out ability buffs and slows the live server applies (Earthshock slow); red until derived stats share the native effect stat source"]
 fn an_earthshock_slow_lowers_the_victims_move_speed() {
     let plain = antimage_wearing(None).move_speed;
     let slowed = antimage_wearing(Some("modifier_ursa_earthshock")).move_speed;

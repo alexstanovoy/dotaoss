@@ -408,6 +408,36 @@ fn script_value(value: &Lv, rank: usize) -> Dec {
     value.at(rank)
 }
 
+/// What lays an effect whose stat table reads the numbers of an item's row or of a neutral
+/// creep's ability: the one place that says which.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EffectSource {
+    /// An item: the table reads its row ([`Laying::item`]).
+    Item(ItemId),
+    /// A neutral creep's ability: the table reads its typed numbers.
+    Neutral(NeutralAbility),
+}
+
+/// Whether the change `effect`'s table gives depends on the form its laying is in, which a
+/// recording cannot tell: a table that reads a form reads it of the laying that names one.
+pub fn depends_on_form(effect: EffectId, laying: &Laying<'_>) -> bool {
+    let at = |form| effect_stat(effect, &Laying { form, ..*laying });
+    at(0) != at(1) || at(0) != at(2)
+}
+
+/// What lays `effect`, if its table needs to know.
+pub const fn effect_source(effect: EffectId) -> Option<EffectSource> {
+    Some(match effect {
+        EffectId::FORAGERS_KIT => EffectSource::Item(ItemId::FORAGERS_STATS),
+        EffectId::RATTLECAGE_SLOW => EffectSource::Item(ItemId::RATTLECAGE),
+        EffectId::STORMCRAFTER_SLOW => EffectSource::Item(ItemId::STORMCRAFTER),
+        EffectId::PHASE_BOOTS_ACTIVE => EffectSource::Item(ItemId::PHASE_BOOTS),
+        EffectId::HARPY_TAKE_OFF => EffectSource::Neutral(NeutralAbility::TakeOff),
+        EffectId::OGRE_MAGI_FROST_ARMOR_SLOW => EffectSource::Neutral(NeutralAbility::IceArmor),
+        _ => return None,
+    })
+}
+
 /// The stat table of one effect.
 pub type StatTable = fn(&Laying<'_>) -> EffectStat;
 
@@ -456,6 +486,30 @@ mod tests {
     fn a_fade_out_counts_the_ticks_left_from_the_age() {
         assert_eq!(laid_at(60, 90).fade_out(-30, 30), -30);
         assert_eq!(laid_at(75, 90).fade_out(-30, 30), -15);
+    }
+
+    #[test]
+    fn an_effect_whose_table_reads_a_form_depends_on_it_and_one_that_does_not_is_independent() {
+        use bota_proto::EffectId;
+        let laying = Laying::unbonused(0);
+        assert!(super::depends_on_form(EffectId::CLINKZ_STRAFE, &laying));
+        assert!(!super::depends_on_form(EffectId::EARTHSHOCK_SLOW, &laying));
+    }
+
+    #[test]
+    fn the_effects_that_read_an_items_row_or_a_neutral_abilitys_numbers_name_what_lays_them() {
+        use super::{EffectSource, effect_source};
+        use crate::NeutralAbility;
+        use bota_proto::{EffectId, ItemId};
+        assert_eq!(
+            effect_source(EffectId::RATTLECAGE_SLOW),
+            Some(EffectSource::Item(ItemId::RATTLECAGE))
+        );
+        assert_eq!(
+            effect_source(EffectId::OGRE_MAGI_FROST_ARMOR_SLOW),
+            Some(EffectSource::Neutral(NeutralAbility::IceArmor))
+        );
+        assert_eq!(effect_source(EffectId::EARTHSHOCK_SLOW), None);
     }
 
     #[test]

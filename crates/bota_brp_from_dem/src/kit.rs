@@ -2168,6 +2168,91 @@ pub(crate) struct StatModifier<'a> {
     pub brew_stance: Option<i32>,
 }
 
+/// The Source modifiers the hand list below still works out itself, not from an effect's stat
+/// table: each needs state a stat table cannot give (a speed floor, an unbounded or an uncapped
+/// speed, a base range), a number the replay holds otherwise than the table reads it, or has no
+/// effect of its own to name.
+const HAND_LISTED: &[&str] = &[
+    "modifier_invisible",
+    "modifier_terrorblade_demon_zeal",
+    "modifier_monkey_king_transform",
+    "modifier_phantom_assassin_blur_active",
+    "modifier_chen_zealot_creep",
+    "modifier_bristleback_warpath",
+    "modifier_bristleback_warpath_stack",
+    "modifier_bloodseeker_thirst",
+    "modifier_necronomicon_archer_aura",
+    "modifier_doom_bringer_scorched_earth_effect",
+    "modifier_treant_natures_guise_tree_walking",
+    "modifier_brewmaster_drunken_brawler_passive",
+    "modifier_brewmaster_liquid_courage",
+    "modifier_brewmaster_liquid_courage_passive",
+    "modifier_neutral_upgrade",
+    "modifier_elder_titan_ancestral_spirit_buff",
+    "modifier_elder_titan_natural_order_armor",
+    "modifier_elder_titan_natural_order_magic_resistance",
+    "modifier_item_consecrated_wraps_speed_buff",
+    "modifier_disperser_movespeed_buff",
+    "modifier_item_disperser_movespeed_buff",
+    "modifier_item_diffusal_blade_slow",
+    "modifier_item_disperser_slow",
+    "modifier_chaos_knight_armageddon",
+    "modifier_night_stalker_hunter_in_the_night",
+    "modifier_lina_fiery_soul",
+    "bota_lina_fiery_soul",
+    "modifier_bounty_hunter_wind_walk",
+    "modifier_bounty_hunter_wind_walk_ally",
+    "modifier_ogre_magi_bloodlust",
+    "modifier_spectre_spectral_dagger_haste",
+    "modifier_spectre_spectral_dagger_in_path",
+    "modifier_juggernaut_bladeform",
+    "modifier_juggernaut_bladeform_linger",
+    "modifier_broodmother_spin_web",
+    "modifier_largo_song_speed_burst",
+    "modifier_wisp_tether_haste",
+    "modifier_slark_shadow_dance_passive_regen",
+    "modifier_nyx_assassin_scarab_metabolism",
+    "modifier_nyx_assassin_vendetta",
+    "modifier_death_prophet_witchcraft",
+    "modifier_phantom_lancer_phantom_edge_boost",
+    "modifier_windrunner_tailwind_counter",
+    "modifier_lone_druid_spirit_link",
+    "modifier_slardar_seaborn_sentinel_river",
+    "modifier_slardar_sprint",
+    "modifier_dragon_knight_dragon_form",
+    "modifier_terrorblade_metamorphosis",
+    "modifier_tower_armor_bonus",
+    "modifier_tower_aura_bonus",
+    "modifier_flagbearer_creep_aura_effect",
+    "modifier_razor_unstable_current",
+    "modifier_special_bonus_unique_beastmaster_5",
+    "modifier_special_bonus_unique_beastmaster_5_aura",
+    "modifier_courier_burst",
+    "modifier_fountain_aura_buff",
+    "modifier_rune_haste",
+    "modifier_centaur_stampede",
+    "modifier_rune_arcane",
+    "modifier_dark_seer_surge",
+    "modifier_weaver_shukuchi",
+    "modifier_spirit_breaker_charge_of_darkness",
+    "modifier_spirit_breaker_bulldoze",
+    "modifier_windrunner_focusfire",
+    "modifier_ursa_overpower",
+    "modifier_sven_warcry",
+    "modifier_sven_warcry_barrier",
+    "modifier_troll_warlord_battle_trance",
+    "modifier_troll_warlord_switch_stance",
+    "modifier_alchemist_chemical_rage",
+    "modifier_lone_druid_true_form",
+    "modifier_lycan_shapeshift",
+    "modifier_lycan_wolf_bite",
+    "modifier_lycan_shapeshift_speed",
+    "modifier_lycan_summon_wolves_hightail",
+    "modifier_venomancer_venomous_gale",
+    "modifier_kez_ravens_veil_blind",
+    "modifier_bane_nightmare",
+];
+
 struct ModifierContext<'a> {
     ranged: bool,
     kind: UnitKind,
@@ -2216,6 +2301,7 @@ struct ActiveStats {
     unslowable: bool,
     unbounded: bool,
     uncapped_attack_speed: bool,
+    attack_speed_fraction: Fixed,
     ravens_blind: bool,
     nightmare: bool,
 }
@@ -2453,7 +2539,81 @@ impl ActiveStats {
                 }
             }
         }
+        if by_effect.is_none()
+            && !HAND_LISTED.contains(&modifier.name)
+            && self.add_tabled(modifier, context)
+        {
+            return;
+        }
         self.add_scripted_modifier(modifier, context);
+    }
+
+    /// What a Source modifier does to its wearer, from the stat table of the effect it names:
+    /// the one table the live server lays the effect with. Whether a table took the modifier.
+    /// The caster's values are the wearer's talents and the caster's Scepter, as the hand list
+    /// reads them (the replay does not give a caster's talents).
+    fn add_tabled(&mut self, modifier: StatModifier<'_>, context: &ModifierContext<'_>) -> bool {
+        let Some(&effect) = catalogue().effects_by_key.get(modifier.name) else {
+            return false;
+        };
+        if bota_core::effect_def(effect).is_none_or(|def| def.stat.is_none()) {
+            return false;
+        }
+        let ability = match modifier.inflictor {
+            Some(bota_proto::Inflictor::Ability(ability)) => Some(ability),
+            _ => None,
+        };
+        let rank = if modifier.level > 0 {
+            modifier.level
+        } else if let Some(rank) = modifier.caster_ability_rank {
+            rank
+        } else {
+            ability.map_or(1, |ability| (context.ability_rank)(ability))
+        };
+        let hero_level = modifier.caster_level.unwrap_or(context.level);
+        let scepter = modifier.caster_scepter || (modifier.self_cast && context.scepter);
+        let shard = modifier.self_cast && context.shard;
+        let values = |value: &Lv, at: usize| {
+            value.held_at_hero_level(at, hero_level, |grantor| match grantor {
+                bota_core::BonusRef::Talent { key, .. } => (context.learned)(key),
+                bota_core::BonusRef::Scepter => scepter,
+                bota_core::BonusRef::Shard => shard,
+                _ => false,
+            })
+        };
+        let age = modifier
+            .ticks_total
+            .zip(modifier.ticks_left)
+            .map_or((0, 0), |(total, left)| (total.saturating_sub(left), total));
+        let mut laying = bota_core::Laying::new(usize::from(rank.max(1) - 1), &values)
+            .with_stacks(modifier.stacks.clamp(1, u32::from(u16::MAX)) as u16)
+            .with_on_caster(modifier.self_cast)
+            .with_caster_level(i32::from(hero_level))
+            .with_age(age.0, age.1);
+        laying = match bota_core::effect_source(effect) {
+            Some(bota_core::EffectSource::Item(item)) => {
+                let laying = laying.with_item(item, rank.max(1), 1);
+                if effect == EffectId::PHASE_BOOTS_ACTIVE && context.ranged {
+                    laying.with_form(bota_core::item_stats::PhaseBootsForm::Ranged)
+                } else {
+                    laying
+                }
+            }
+            Some(bota_core::EffectSource::Neutral(ability)) => {
+                laying.with_neutral(ability, rank.max(1))
+            }
+            None => laying,
+        };
+        if bota_core::depends_on_form(effect, &laying) {
+            return false;
+        }
+        let Some(stat) = bota_core::effect_stat(effect, &laying) else {
+            return false;
+        };
+        self.add_delta(stat.delta);
+        self.attack_speed_fraction += stat.attack_speed;
+        self.slow_resist = bota_core::resist_both(self.slow_resist, stat.slow_resist_bp);
+        true
     }
 
     fn apply_passives(
@@ -2522,19 +2682,13 @@ impl ActiveStats {
             broodmother::data::BROODMOTHER_SPIN_WEB_V as SPIN_WEB,
             chaos_knight::data::CHAOS_KNIGHT_ARMAGEDDON_V as ARMAGEDDON,
             chen::data::CHEN_ZEALOT_V as ZEALOT,
-            clinkz::data::CLINKZ_WIND_WALK_V as SKELETON_WALK,
             dark_seer::data::DARK_SEER_SURGE_V as SURGE,
             death_prophet::data::DEATH_PROPHET_WITCHCRAFT_V as WITCHCRAFT,
             doom_bringer::data::DOOM_BRINGER_SCORCHED_EARTH_V as SCORCHED_EARTH,
             dragon_knight::data::DRAGON_KNIGHT_ELDER_DRAGON_FORM_V as ELDER_DRAGON_FORM,
             elder_titan::data::ELDER_TITAN_NATURAL_ORDER_V as NATURAL_ORDER,
-            grimstroke::data::GRIMSTROKE_SPIRIT_WALK_V as INK_SWELL,
-            hoodwink::data::HOODWINK_SCURRY_V as SCURRY,
-            invoker::data::INVOKER_WEX_V as WEX,
             juggernaut::data::JUGGERNAUT_BLADEFORM_V as BLADEFORM,
-            largo::data::{
-                LARGO_FROGSTOMP_V as FROGSTOMP, LARGO_SONG_DOUBLE_TIME_V as DOUBLE_TIME,
-            },
+            largo::data::LARGO_SONG_DOUBLE_TIME_V as DOUBLE_TIME,
             lina::data::LINA_FIERY_SOUL_V as FIERY_SOUL,
             lone_druid::data::{
                 LONE_DRUID_SPIRIT_LINK_V as SPIRIT_LINK, LONE_DRUID_TRUE_FORM_V as TRUE_FORM,
@@ -2571,16 +2725,11 @@ impl ActiveStats {
                 TROLL_WARLORD_BERSERKERS_RAGE_V as BERSERKERS_RAGE,
                 TROLL_WARLORD_SWITCH_STANCE_V as SWITCH_STANCE,
             },
-            ursa::data::{URSA_ENRAGE_V as ENRAGE, URSA_OVERPOWER_V as OVERPOWER},
+            ursa::data::URSA_OVERPOWER_V as OVERPOWER,
             venomancer::data::VENOMANCER_VENOMOUS_GALE_V as GALE,
-            visage::data::{
-                VISAGE_GRAVE_CHILL_V as GRAVE_CHILL,
-                VISAGE_SILENT_AS_THE_GRAVE_V as SILENT_AS_THE_GRAVE,
-            },
             weaver::data::WEAVER_SHUKUCHI_V as SHUKUCHI,
             windrunner::data::{
                 WINDRUNNER_FOCUSFIRE_V as FOCUS_FIRE, WINDRUNNER_TAILWIND_V as TAILWIND,
-                WINDRUNNER_WINDRUN_V as WINDRUN,
             },
             wisp::data::WISP_TETHER_V as WISP_TETHER,
         };
@@ -2665,30 +2814,6 @@ impl ActiveStats {
                     }
                 }
                 delta.move_speed = (milli / 1_000) as i16;
-            }
-            "modifier_grimstroke_spirit_walk_buff" => {
-                delta.move_speed_pct =
-                    value(&INK_SWELL.movespeed_bonus_pct, AbilityId::INK_SWELL).trunc() as i16;
-            }
-            "modifier_visage_grave_chill_buff" | "modifier_visage_grave_chill_debuff" => {
-                let sign = if modifier.name.ends_with("_debuff") {
-                    -1
-                } else {
-                    1
-                };
-                delta.move_speed_pct = sign
-                    * value(&GRAVE_CHILL.movespeed_bonus, AbilityId::GRAVE_CHILL).trunc() as i16;
-                delta.attack_speed = sign
-                    * value(&GRAVE_CHILL.attackspeed_bonus, AbilityId::GRAVE_CHILL).trunc() as i16;
-            }
-            "modifier_visage_silent_as_the_grave" => {
-                delta.move_speed_pct = SILENT_AS_THE_GRAVE
-                    .movespeed_bonus
-                    .value
-                    .talented(0, |key| {
-                        key == "special_bonus_scepter" && modifier.caster_scepter
-                    })
-                    .int() as i16;
             }
             "modifier_bristleback_warpath" | "modifier_bristleback_warpath_stack"
                 if !context.broken =>
@@ -2854,20 +2979,9 @@ impl ActiveStats {
                 .trunc()
                     * stacks as i32) as i16;
             }
-            "modifier_clinkz_wind_walk" => {
-                delta.move_speed_pct = value(
-                    &SKELETON_WALK.move_speed_bonus_pct,
-                    AbilityId::SKELETON_WALK,
-                )
-                .trunc() as i16
-            }
             "modifier_bounty_hunter_wind_walk" | "modifier_bounty_hunter_wind_walk_ally" => {
                 delta.move_speed_pct =
                     value(&SHADOW_WALK.bonus_move_speed_pct, AbilityId::SHADOW_WALK).trunc() as i16;
-            }
-            "modifier_largo_frogstomp_debuff" => {
-                delta.move_speed_pct =
-                    -value(&FROGSTOMP.slow, AbilityId::FROGSTOMP).trunc().abs() as i16
             }
             "modifier_ogre_magi_bloodlust" => {
                 delta.move_speed_bp =
@@ -2948,12 +3062,6 @@ impl ActiveStats {
                 delta.move_speed_bp =
                     (hero_level_value(&WITCHCRAFT.movement_speed_pct) / 10) as i16;
             }
-            "modifier_invoker_wex_instance" => {
-                delta.move_speed_bp =
-                    (value(&WEX.move_speed_per_instance, AbilityId::WEX).0 / 10) as i16;
-                delta.attack_speed =
-                    value(&WEX.attack_speed_per_instance, AbilityId::WEX).trunc() as i16;
-            }
             "modifier_phantom_lancer_phantom_edge_boost" => {
                 self.pace_override = Some(PHANTOM_RUSH.bonus_speed.first().int());
             }
@@ -3012,10 +3120,6 @@ impl ActiveStats {
                 delta.magic_resist_pct =
                     (rules::FLAGBEARER_AURA_MAGIC_RESIST_PCT * steps as i32) as i16;
             }
-            "modifier_hoodwink_scurry_active" => {
-                delta.move_speed_pct =
-                    value(&SCURRY.movement_speed_pct, AbilityId::HOODWINK_SCURRY).trunc() as i16
-            }
             "modifier_razor_unstable_current" if !context.broken => {
                 delta.move_speed_bp =
                     (hero_level_value(&UNSTABLE_CURRENT.movespeed_pct) / 10) as i16;
@@ -3070,11 +3174,6 @@ impl ActiveStats {
                 delta.status_resist_pct =
                     value(&BULLDOZE.status_resistance, AbilityId::BULLDOZE).trunc() as i16;
             }
-            "modifier_windrunner_windrun" => {
-                delta.move_speed_pct =
-                    value(&WINDRUN.movespeed_bonus_pct, AbilityId::WINDRUN).trunc() as i16;
-                delta.evasion_pct = WINDRUN.evasion_pct_tooltip.first().int() as i16;
-            }
             "modifier_windrunner_focusfire" => {
                 delta.attack_speed =
                     value(&FOCUS_FIRE.bonus_attack_speed, AbilityId::FOCUSFIRE).trunc() as i16;
@@ -3088,10 +3187,6 @@ impl ActiveStats {
                     OVERPOWER.slow_resist.first().int() * 100,
                 );
                 self.uncapped_attack_speed = true;
-            }
-            "modifier_ursa_enrage" => {
-                delta.status_resist_pct =
-                    value(&ENRAGE.status_resistance, AbilityId::URSA_ENRAGE).trunc() as i16
             }
             "modifier_sven_warcry" | "modifier_sven_warcry_barrier" => {
                 delta.move_speed_pct = value(&WARCRY.movespeed, AbilityId::WARCRY).trunc() as i16;
@@ -3549,7 +3644,8 @@ pub(crate) fn compute_derived_stats(
     };
     let raw_as = base_and_agi
         + base_pct_bonus
-        + Fixed::from_int(carried.attack_speed + moon_as + tal_as + active.attack_speed);
+        + Fixed::from_int(carried.attack_speed + moon_as + tal_as + active.attack_speed)
+        + active.attack_speed_fraction;
     let max_as_cap = if active.uncapped_attack_speed {
         Fixed::from_int(1_000)
     } else {
@@ -4453,6 +4549,48 @@ pub(crate) fn compute_hero_derived_stats(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The Source names the arms of the hand list match.
+    fn hand_arm_names() -> Vec<String> {
+        let source = include_str!("kit.rs");
+        let from = source
+            .find("fn add_scripted_modifier")
+            .expect("the hand list");
+        let to = source
+            .find("fn ancestral_spirit_speed_bonus")
+            .expect("its end");
+        let list = &source[from..to];
+        let arms = &list[list.find("match modifier.name {").expect("its match")..];
+        let mut names = Vec::new();
+        for line in arms.lines() {
+            let indent = line.len() - line.trim_start().len();
+            if indent == 12
+                && (line.trim_start().starts_with('"') || line.trim_start().starts_with("| \""))
+            {
+                let pattern = line.split("=>").next().unwrap_or(line);
+                let pattern = pattern.split(" if ").next().unwrap_or(pattern);
+                names.extend(pattern.split('"').skip(1).step_by(2).map(str::to_owned));
+            }
+        }
+        names
+    }
+
+    #[test]
+    fn every_arm_of_the_hand_list_is_listed_and_every_listed_name_has_an_arm() {
+        let arms = hand_arm_names();
+        for name in &arms {
+            assert!(
+                HAND_LISTED.contains(&name.as_str()),
+                "{name} has an arm but is not in HAND_LISTED: a stat table would take it first"
+            );
+        }
+        for name in HAND_LISTED {
+            assert!(
+                arms.iter().any(|arm| arm == name),
+                "{name} is in HAND_LISTED but has no arm"
+            );
+        }
+    }
 
     #[test]
     fn gem_passive_works_while_active_reveal_is_on_cooldown() {
