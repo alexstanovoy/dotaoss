@@ -8,9 +8,9 @@
 
 use bota_core::heroes::arc_warden::data::{
     ARC_WARDEN_FLUX_V, ARC_WARDEN_MAGNETIC_FIELD, ARC_WARDEN_MAGNETIC_FIELD_V,
-    ARC_WARDEN_RUNIC_INFUSION_V, ARC_WARDEN_SPARK_WRAITH_V, ARC_WARDEN_TEMPEST_DOUBLE_V,
+    ARC_WARDEN_SPARK_WRAITH_V, ARC_WARDEN_TEMPEST_DOUBLE_V,
 };
-use bota_core::{GoldRange, ModFlags, ModifierKind, StatDelta, UnitTargets, rules};
+use bota_core::{GoldRange, Laying, ModFlags, ModifierKind, StatDelta, UnitTargets, rules};
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, RuneKind, Target};
 
 use super::fight::other_side;
@@ -572,24 +572,17 @@ impl World {
     }
 
     fn wear_infusion(&mut self, body: Entity, stacks: u16) {
-        let each = self.lv(
-            body,
-            &ARC_WARDEN_RUNIC_INFUSION_V.all_attribute_bonus_per_stack,
-            0,
-        );
-        let bonus =
-            (i64::from(stacks) * i64::from(each.0) / 100).clamp(0, i64::from(i16::MAX)) as i16;
+        let attributes = {
+            let values = self.caster_values(body);
+            let laying = Laying::new(0, &values).with_stacks(stacks);
+            Self::effect_stat(EffectId::RUNIC_INFUSION_STACKS, &laying)
+        };
         self.put_modifier(
             body,
             Modifier::new(
                 ModifierKind::StatMod {
                     effect: EffectId::RUNIC_INFUSION_STACKS,
-                    delta: StatDelta {
-                        str_tenths: bonus,
-                        agi_tenths: bonus,
-                        int_tenths: bonus,
-                        ..StatDelta::ZERO
-                    },
+                    delta: attributes.delta,
                     flags: ModFlags::NONE,
                     stackable: false,
                 },

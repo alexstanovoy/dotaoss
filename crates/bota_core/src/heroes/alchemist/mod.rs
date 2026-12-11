@@ -1,6 +1,7 @@
 //! Alchemist (`npc_dota_hero_alchemist`) — Dota 7.42 hero definition.
 
 pub mod data;
+pub mod stats;
 
 use bota_proto::{AbilityId, EffectId, HeroId};
 

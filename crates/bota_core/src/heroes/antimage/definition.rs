@@ -31,7 +31,7 @@ const EFFECTS: &[EffectDef] = &[
     effect!(fleeting, COUNTERSPELL),
     effect!(fleeting, EMPOWERED_MANA_BREAK),
     effect!(debuff, EMPOWERED_MANA_BREAK_DEBUFF),
-    effect!(dispellable_debuff, PERSECUTOR_SLOW),
+    effect!(dispellable_debuff, PERSECUTOR_SLOW).with_stat(stats::persecutor_slow),
 ];
 
 hero_entry!(HERO_DEF, declared, EFFECTS);

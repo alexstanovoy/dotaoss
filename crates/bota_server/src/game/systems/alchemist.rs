@@ -110,7 +110,6 @@ impl World {
         let explosion = self
             .lv_ticks(caster, &ALCHEMIST_UNSTABLE_CONCOCTION_V.brew_explosion, lvl)
             .clamp(u32::from(brew_time), u32::from(u16::MAX)) as u16;
-        let ms_pct = self.lv_int(caster, &ALCHEMIST_UNSTABLE_CONCOCTION_V.move_speed, lvl) as i16;
         if self.alchemist.brews.len() >= MAX_BREWS {
             self.alchemist.brews.remove(0);
         }
@@ -125,10 +124,8 @@ impl World {
             caster,
             Mk::stat_mod(
                 Ef::UNSTABLE_CONCOCTION_BREW,
-                StatDelta {
-                    move_speed_pct: ms_pct,
-                    ..StatDelta::ZERO
-                },
+                self.laid_stat(Ef::UNSTABLE_CONCOCTION_BREW, caster, lvl)
+                    .delta,
                 ModFlags::NONE,
             ),
             Some(caster),
@@ -482,18 +479,10 @@ impl World {
         }
         let speed = self.lv_int(caster, &ALCHEMIST_BERSERK_POTION_V.projectile_speed, 0);
         let dur = self.lv_ticks(caster, &ALCHEMIST_BERSERK_POTION_V.duration, 0);
-        let bonus_as = self.lv_int(caster, &ALCHEMIST_BERSERK_POTION_V.attack_speed, 0) as i16;
-        let bonus_ms = self.lv_int(caster, &ALCHEMIST_BERSERK_POTION_V.move_speed, 0) as i16;
-        let hp_regen = self.lv_int(caster, &ALCHEMIST_BERSERK_POTION_V.hp_regen, 0);
         let buff = Mk::StatMod {
             effect: Ef::BERSERK_POTION,
             stackable: false,
-            delta: StatDelta {
-                attack_speed: bonus_as,
-                move_speed: bonus_ms,
-                hp_regen_tenths: (hp_regen * 10) as i16,
-                ..StatDelta::ZERO
-            },
+            delta: self.laid_stat(Ef::BERSERK_POTION, caster, 0).delta,
             flags: ModFlags::NONE,
         };
         self.spawn_spell_projectile(
@@ -557,17 +546,11 @@ impl World {
         self.disjoint(caster);
         self.dispel(caster, Dispel::Debuffs, DispelPower::Basic);
         let dur = self.lv_ticks(caster, &ALCHEMIST_CHEMICAL_RAGE_V.duration, lvl);
-        let regen = self.lv_int(caster, &ALCHEMIST_CHEMICAL_RAGE_V.bonus_health_regen, lvl);
-        let ms = self.lv_int(caster, &ALCHEMIST_CHEMICAL_RAGE_V.bonus_movespeed, lvl) as i16;
         self.apply_ability_stat_mod(
             caster,
             Mk::stat_mod(
                 Ef::CHEMICAL_RAGE,
-                StatDelta {
-                    hp_regen_tenths: (regen * 10) as i16,
-                    move_speed: ms,
-                    ..StatDelta::ZERO
-                },
+                self.laid_stat(Ef::CHEMICAL_RAGE, caster, lvl).delta,
                 ModFlags::NONE,
             ),
             Some(caster),
@@ -590,7 +573,6 @@ impl World {
         let step_gold = self.lv_int(killer, &ALCHEMIST_GOBLINS_GREED_V.bonus_bonus_gold, 0);
         let cap_gold = self.lv_int(killer, &ALCHEMIST_GOBLINS_GREED_V.bonus_gold_cap, 0);
         let dur = self.lv_ticks(killer, &ALCHEMIST_GOBLINS_GREED_V.duration, 0);
-        let dmg_per_stack = self.lv_int(killer, &ALCHEMIST_GOBLINS_GREED_V.damage, 0) as i16;
         let synth_count = self.scepter_synth_count(killer);
         let per_scepter = self.lv_int(killer, &ALCHEMIST_GOBLINS_GREED_V.bonus_gold_per_scepter, 0);
 
@@ -626,10 +608,7 @@ impl World {
                 dispel: CoreDispel::No,
                 stacks: next_stacks,
                 max_stacks,
-                per_stack: StatDelta {
-                    damage: dmg_per_stack,
-                    ..StatDelta::ZERO
-                },
+                per_stack: self.laid_stat(Ef::GOBLINS_GREED, killer, 0).delta,
             },
             Some(killer),
             Ab::GOBLINS_GREED,

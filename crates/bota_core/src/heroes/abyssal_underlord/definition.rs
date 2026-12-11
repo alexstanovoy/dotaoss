@@ -30,13 +30,14 @@ const EFFECTS: &[EffectDef] = &[
         ..effect!(dispellable_debuff, FIRESTORM_BURN)
     },
     effect!(dispellable_debuff, PIT_OF_MALICE_ROOT),
-    effect!(dispellable_debuff, PIT_OF_MALICE_SLOW),
+    effect!(dispellable_debuff, PIT_OF_MALICE_SLOW).with_stat(stats::pit_of_malice_slow),
     EffectDef {
         per_source: true,
         ..effect!(debuff, ATROPHY_AURA_DEBUFF)
-    },
-    effect!(buff, ATROPHY_AURA_DAMAGE),
-    effect!(fleeting, RAID_BOSS_BUFF),
+    }
+    .with_stat(stats::atrophy_aura_debuff),
+    effect!(buff, ATROPHY_AURA_DAMAGE).with_stat(stats::atrophy_aura_damage),
+    effect!(fleeting, RAID_BOSS_BUFF).with_stat(stats::raid_boss_buff),
     effect!(buff, RAID_BOSS_BARRIER),
 ];
 

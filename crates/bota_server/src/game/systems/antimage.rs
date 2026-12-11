@@ -2,8 +2,8 @@
 
 use bota_core::rules::units;
 use bota_core::{
-    Control, ItemPotency, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, facing_towards,
-    move_towards, point_ahead,
+    Control, ItemPotency, Laying, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map,
+    facing_towards, move_towards, point_ahead,
 };
 use bota_proto::{
     AbilityId as Ab, Angle, DamageKind, EffectId as Ef, Fixed, Inflictor, Target, UnitKind,
@@ -254,23 +254,15 @@ impl World {
 
         if self.has_ability_or_innate(src, Ab::PERSECUTOR) && self.alive(on) {
             let now_mana = self.mana.get(on).map_or(Fixed::ZERO, |m| m.mana);
-            let thresh_pct = i64::from(self.lv_int(src, &PER_V.mana_threshold, 0));
-            let thresh_raw = i64::from(max_mana.raw) * thresh_pct / 100;
-            if thresh_raw > 0 && i64::from(now_mana.raw) < thresh_raw {
-                let min_milli = i64::from(self.lv(src, &PER_V.move_slow_min, 0).0);
-                let max_milli = i64::from(self.lv(src, &PER_V.move_slow_max, 0).0);
-                let below = thresh_raw - i64::from(now_mana.raw).max(0);
-                let slow_pct =
-                    ((min_milli + (max_milli - min_milli) * below / thresh_raw) / 1000) as i16;
-                let dur = self.lv_ticks(src, &PER_V.slow_duration, 0);
-                if slow_pct > 0 && dur > 0 {
-                    let delta = StatDelta {
-                        move_speed_pct: -slow_pct,
-                        ..StatDelta::ZERO
-                    };
-                    let slow = Mk::stat_mod(Ef::PERSECUTOR_SLOW, delta, ModFlags::NONE);
-                    self.apply_ability_stat_mod(on, slow, Some(by), Ab::PERSECUTOR, Some(dur));
-                }
+            let slow = {
+                let values = self.caster_values(src);
+                let laying = Laying::new(0, &values).with_wearer_mana(now_mana, max_mana);
+                Self::effect_stat(Ef::PERSECUTOR_SLOW, &laying)
+            };
+            let dur = self.lv_ticks(src, &PER_V.slow_duration, 0);
+            if slow.delta.move_speed_pct < 0 && dur > 0 {
+                let slow = Mk::stat_mod(Ef::PERSECUTOR_SLOW, slow.delta, ModFlags::NONE);
+                self.apply_ability_stat_mod(on, slow, Some(by), Ab::PERSECUTOR, Some(dur));
             }
         }
     }

@@ -447,9 +447,6 @@ impl World {
             self.push_spell_hit(Some(by), Ab::CHILLING_TOUCH, on, dmg, Dk::Magical, amp);
         }
         if self.alive(on) {
-            let slow = self
-                .lv_int(by, &ANCIENT_APPARITION_CHILLING_TOUCH_V.slow, lvl)
-                .clamp(0, 100) as i16;
             let slow_ticks = self
                 .lv_ticks(by, &ANCIENT_APPARITION_CHILLING_TOUCH_V.slow_duration, lvl)
                 .max(1);
@@ -457,10 +454,7 @@ impl World {
                 on,
                 Mk::stat_mod(
                     Ef::CHILLING_TOUCH_SLOW,
-                    StatDelta {
-                        move_speed_pct: -slow,
-                        ..StatDelta::ZERO
-                    },
+                    self.laid_stat(Ef::CHILLING_TOUCH_SLOW, by, lvl).delta,
                     ModFlags::NONE,
                 ),
                 Some(by),

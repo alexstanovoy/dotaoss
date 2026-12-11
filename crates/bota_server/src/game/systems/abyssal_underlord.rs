@@ -6,7 +6,7 @@
 //! - Innate — Invading Force / Raid Boss (`abyssal_underlord_raid_boss`)
 
 use bota_core::{
-    BarrierKind, Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map,
+    BarrierKind, Dispel as CoreDispel, Laying, ModFlags, ModifierKind as Mk, clamp_to_map,
     facing_towards, isqrt64, kind_def, point_ahead, point_along, rules as r,
 };
 use bota_proto::{
@@ -319,7 +319,7 @@ impl World {
         let interval = self.lv_ticks(pit.owner, &d.pit_interval, idx).max(1);
         let dmg = self.lv_int(pit.owner, &d.pit_damage, idx);
         let root_dur = self.lv_ticks(pit.owner, &d.ensnare_duration, idx);
-        let slow_pct = self.lv_int(pit.owner, &d.speed_bonus, idx).abs();
+        let slow = self.laid_stat(Ef::PIT_OF_MALICE_SLOW, pit.owner, idx);
         let amp = self.outgoing_spell_amp_bp(Some(pit.owner), Dk::Magical);
 
         pit.root_ready
@@ -331,18 +331,10 @@ impl World {
             crate::game::Radius::aoe(pit.radius),
             true,
         ) {
-            if slow_pct > 0 {
-                let slow = Mk::stat_mod(
-                    Ef::PIT_OF_MALICE_SLOW,
-                    StatDelta {
-                        move_speed_pct: -(slow_pct as i16),
-                        ..StatDelta::ZERO
-                    },
-                    ModFlags::NONE,
-                );
+            if slow.delta.move_speed_pct < 0 {
                 self.apply_ability_stat_mod(
                     enemy,
-                    slow,
+                    Mk::stat_mod(Ef::PIT_OF_MALICE_SLOW, slow.delta, ModFlags::NONE),
                     Some(pit.owner),
                     Ab::PIT_OF_MALICE,
                     Some(15),
@@ -544,7 +536,6 @@ impl World {
         };
         let d = &ABYSSAL_UNDERLORD_RAID_BOSS_V;
         let barrier_pct_milli = self.lv(owner, &d.barrier_max_health_pct, 0).0;
-        let ms_milli = self.lv(owner, &d.bonus_ms, 0).0;
         let mult = if from_dark_portal {
             self.lv_int(owner, &d.dark_portal_multiplier, 0).max(1)
         } else {
@@ -554,16 +545,13 @@ impl World {
         let max_hp = self.stats.get(hero).map_or(0, |s| s.max_hp.to_int());
         let barrier_hp =
             ((i64::from(max_hp) * i64::from(barrier_pct_milli) * i64::from(mult)) / 100_000) as i32;
-        let ms_pct = ((i64::from(ms_milli) * i64::from(mult)) / 1000) as i16;
-
-        let ms_buff = Mk::stat_mod(
-            Ef::RAID_BOSS_BUFF,
-            StatDelta {
-                move_speed_pct: ms_pct,
-                ..StatDelta::ZERO
-            },
-            ModFlags::NONE,
-        );
+        let haste = {
+            let values = self.caster_values(owner);
+            let laying =
+                Laying::new(0, &values).with_stacks(mult.clamp(1, i32::from(u16::MAX)) as u16);
+            Self::effect_stat(Ef::RAID_BOSS_BUFF, &laying)
+        };
+        let ms_buff = Mk::stat_mod(Ef::RAID_BOSS_BUFF, haste.delta, ModFlags::NONE);
         self.apply_ability_mod(hero, ms_buff, Some(owner), Ab::RAID_BOSS, Some(dur));
         if barrier_hp > 0 {
             let barrier = Mk::Barrier {
@@ -671,14 +659,13 @@ impl World {
             }
         }
         if total > 0 && self.alive(owner) {
-            let buff = Mk::stat_mod(
-                Ef::ATROPHY_AURA_DAMAGE,
-                StatDelta {
-                    damage: total.min(i32::from(i16::MAX)) as i16,
-                    ..StatDelta::ZERO
-                },
-                ModFlags::NONE,
-            );
+            let damage = {
+                let values = self.caster_values(owner);
+                let laying =
+                    Laying::new(0, &values).with_stacks(total.min(i32::from(i16::MAX)) as u16);
+                Self::effect_stat(Ef::ATROPHY_AURA_DAMAGE, &laying)
+            };
+            let buff = Mk::stat_mod(Ef::ATROPHY_AURA_DAMAGE, damage.delta, ModFlags::NONE);
             self.apply_ability_mod(
                 owner,
                 buff,
@@ -726,15 +713,9 @@ impl World {
         for (owner, lvl, pos) in aura_holders {
             let idx = usize::from(lvl - 1).min(3);
             let radius = self.lv_int(owner, &aura_data.radius, idx);
-            let red = self
-                .lv_int(owner, &aura_data.damage_reduction_pct, idx)
-                .abs();
             let debuff = Mk::stat_mod(
                 Ef::ATROPHY_AURA_DEBUFF,
-                StatDelta {
-                    damage_pct: -(red as i16),
-                    ..StatDelta::ZERO
-                },
+                self.laid_stat(Ef::ATROPHY_AURA_DEBUFF, owner, idx).delta,
                 ModFlags::NONE,
             );
             for enemy in

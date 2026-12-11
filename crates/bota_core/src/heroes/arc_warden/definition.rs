@@ -18,7 +18,7 @@ const EFFECTS: &[EffectDef] = &[
     effect!(buff, MAGNETIC_FIELD_BUFF),
     effect!(dispellable_debuff, SPARK_WRAITH_SLOW),
     effect!(debuff, TEMPEST_DOUBLE_PENALTY),
-    effect!(gathered, RUNIC_INFUSION_STACKS),
+    effect!(gathered, RUNIC_INFUSION_STACKS).with_stat(stats::runic_infusion_stacks),
 ];
 
 hero_entry!(HERO_DEF, declared, EFFECTS);

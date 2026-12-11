@@ -50,6 +50,9 @@ pub struct Laying<'a> {
     pub stacks: u16,
     /// Whether it sits on whoever laid it.
     pub on_caster: bool,
+    /// The wearer's mana as it is laid, and its most: for a change that grows as the wearer's
+    /// mana runs low.
+    pub wearer_mana: (Fixed, Fixed),
     /// A value of the caster's at a rank counted from zero, with every bonus the caster holds.
     values: &'a dyn Fn(&Lv, usize) -> Dec,
 }
@@ -61,6 +64,7 @@ impl<'a> Laying<'a> {
             rank,
             stacks: 1,
             on_caster: false,
+            wearer_mana: (Fixed::ZERO, Fixed::ZERO),
             values,
         }
     }
@@ -80,6 +84,15 @@ impl<'a> Laying<'a> {
     #[must_use]
     pub fn with_on_caster(self, on_caster: bool) -> Self {
         Self { on_caster, ..self }
+    }
+
+    /// The same laying on a wearer holding `mana` of its `most`.
+    #[must_use]
+    pub fn with_wearer_mana(self, mana: Fixed, most: Fixed) -> Self {
+        Self {
+            wearer_mana: (mana, most),
+            ..self
+        }
     }
 
     /// The caster's `value` at the laying's rank.

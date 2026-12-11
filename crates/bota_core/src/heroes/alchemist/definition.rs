@@ -24,11 +24,11 @@ pub const ABILITIES: &[AbilityDef] = &[
 
 pub const EFFECTS: &[EffectDef] = &[
     effect!(debuff, ACID_SPRAY),
-    effect!(buff, UNSTABLE_CONCOCTION_BREW),
+    effect!(buff, UNSTABLE_CONCOCTION_BREW).with_stat(stats::unstable_concoction_brew),
     effect!(dispellable_debuff, CORROSIVE_WEAPONRY),
-    effect!(buff, BERSERK_POTION),
-    effect!(buff, GOBLINS_GREED),
-    effect!(buff, CHEMICAL_RAGE),
+    effect!(buff, BERSERK_POTION).with_stat(stats::berserk_potion),
+    effect!(buff, GOBLINS_GREED).with_stat(stats::goblins_greed),
+    effect!(buff, CHEMICAL_RAGE).with_stat(stats::chemical_rage),
     effect!(gathered, ALCHEMIST_SCEPTER_SYNTH),
 ];
 

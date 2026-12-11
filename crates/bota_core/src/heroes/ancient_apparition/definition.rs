@@ -31,7 +31,7 @@ pub const EFFECTS: &[EffectDef] = &[
         ..effect!(debuff, COLD_FEET_FREEZE)
     },
     effect!(debuff, ICE_VORTEX),
-    effect!(dispellable_debuff, CHILLING_TOUCH_SLOW),
+    effect!(dispellable_debuff, CHILLING_TOUCH_SLOW).with_stat(stats::chilling_touch_slow),
     effect!(debuff, ICE_BLAST),
 ];
 
