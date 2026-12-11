@@ -74,7 +74,7 @@ fn stout_shield_melee_block_and_orb_of_corrosion_debuffs() {
     sc.hero(hero).hold();
     sc.expect_effect(target, EffectId(171));
     assert_eq!(sc.view(target).armor, arm0 - Fixed::from_int(2));
-    assert!((sc.view(target).move_speed.to_f32() - ms0.to_f32() * 0.92).abs() < 1.5);
+    assert!((sc.view(target).move_speed.raw - ms0.mul_ratio(92, 100).raw).abs() <= 1);
     sc.hero(target).set_pools(25, 100);
     let healed = sc
         .measure(target, |s| {
@@ -930,7 +930,9 @@ fn item_nullifier_allied_forced_movement_reduction_misses_hero_abilities() {
         dist_units(s.view(sven).pos, start)
     };
     let (normal, nullified) = (measure(false), measure(true));
-    assert!(normal >= 350 && (nullified - normal * 40 / 100).abs() <= 2);
+    // Nullifier's `knockback_reduction` 60 leaves 40% of the hop; distances count whole units
+    // (truncated), so 40% of the truncated hop or one more.
+    assert!(normal >= 350 && (normal * 40 / 100..=normal * 40 / 100 + 1).contains(&nullified));
 }
 
 #[test]

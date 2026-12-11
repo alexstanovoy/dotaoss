@@ -32,10 +32,10 @@ fn headdress_basilius_and_buckler_auras_linger_dedup_and_backpack() {
     let (ally_reg0, foe_reg0) = (s.view(ally).hp_regen, s.view(foe).hp_regen);
     s.hero(c).item("item_headdress");
     s.advance(100.ms());
-    assert!(((s.view(ally).hp_regen - ally_reg0).to_f32() - 2.0).abs() < 0.08);
+    assert!(((s.view(ally).hp_regen - ally_reg0).to_f32() - 2.0).abs() < 1e-3);
     assert_eq!(s.view(foe).hp_regen, foe_reg0);
     s.hero(ally).at(arena_east(-2500));
-    assert!(((s.view(ally).hp_regen - ally_reg0).to_f32() - 2.0).abs() < 0.08);
+    assert!(((s.view(ally).hp_regen - ally_reg0).to_f32() - 2.0).abs() < 1e-3);
     s.advance(0.6.s());
     assert_eq!(s.view(ally).hp_regen, ally_reg0);
 
@@ -44,7 +44,7 @@ fn headdress_basilius_and_buckler_auras_linger_dedup_and_backpack() {
     s2.hero(c2).item("item_ring_of_basilius");
     s2.advance(100.ms());
     let shared_mreg = s2.view(ally2).mana_regen;
-    assert!(((shared_mreg - mreg0).to_f32() - 1.0).abs() < 0.08);
+    assert!(((shared_mreg - mreg0).to_f32() - 1.0).abs() < 1e-3);
     s2.hero(c2).item("item_ring_of_basilius");
     s2.advance(100.ms());
     assert_eq!(s2.view(ally2).mana_regen, shared_mreg);
@@ -123,7 +123,7 @@ fn aura_aoe_expansion_with_shivas_and_vladmirs_offering_lifesteal() {
     assert_eq!(s.view(ally).hp_regen, reg0);
     s.hero(c).item("item_shivas_guard");
     s.advance(100.ms());
-    assert!(((s.view(ally).hp_regen - reg0).to_f32() - 2.0).abs() < 0.08);
+    assert!(((s.view(ally).hp_regen - reg0).to_f32() - 2.0).abs() < 1e-3);
     s.hero(c).backpack("item_shivas_guard", 0);
     s.advance(0.6.s());
     assert_eq!(s.view(ally).hp_regen, reg0);
@@ -138,7 +138,7 @@ fn aura_aoe_expansion_with_shivas_and_vladmirs_offering_lifesteal() {
     sv.advance(100.ms());
     assert!(sv.view(ally_v).attack_damage > d0);
     assert_eq!(sv.view(ally_v).armor - ar0, Fixed::ONE);
-    assert!(((sv.view(ally_v).mana_regen - mr0).to_f32() - 1.0).abs() < 0.08);
+    assert!(((sv.view(ally_v).mana_regen - mr0).to_f32() - 1.0).abs() < 1e-3);
     let fpos = sv.view(foe_v).pos;
     sv.hero(ally_v).at(offset(fpos, -250, 0)).set_pools(25, 100);
     let hp0 = sv.view(ally_v).hp;
@@ -359,7 +359,7 @@ fn drums_and_boots_of_bearing_buffs_slow_immunity_and_shared_cooldown() {
     let (ms0, as0) = (s.view(ally).move_speed, s.view(ally).attack_speed);
     s.hero(c).use_item("item_ancient_janggo").until_cast();
     assert_eq!(s.view(ally).attack_speed - as0, 35);
-    assert!((s.view(ally).move_speed.to_f32() - ms0.to_f32() * 1.13).abs() < 1.5);
+    assert!((s.view(ally).move_speed.raw - ms0.mul_ratio(113, 100).raw).abs() <= 1);
     s.advance(6.2.s());
     assert_eq!(s.view(ally).attack_speed, as0);
 
@@ -405,7 +405,8 @@ fn radiance_toggle_non_stacking_fog_tp_safe_and_illusion_yield() {
         .damaged(foe)
         .by_item("item_radiance")
         .total();
-    assert!((pair - single).abs() <= 2);
+    // Two Radiances burn once: the same beats.
+    assert_eq!(pair, single);
     s.hero(ally).use_item("item_radiance").until_cast();
 
     // Toggling Radiance while invisible hides ItemUsed from enemy and never emits RetiredItemState.
@@ -501,7 +502,7 @@ fn shivas_guard_wave_sr_halving_and_bkb_piercing_aura_and_damage() {
     s.hero(c).use_item("item_shivas_guard").until_cast();
     s.wait_for_effect(foe, shiva_slow, 3.s());
     assert!(s.view(foe).effect_remaining(shiva_slow).unwrap() <= 2.1.s());
-    assert!((s.view(foe).move_speed.to_f32() - foe_ms0.to_f32() * 0.70).abs() < 2.0);
+    assert!((s.view(foe).move_speed.raw - foe_ms0.mul_ratio(70, 100).raw).abs() <= 1);
     s.advance(1.5.s());
     assert_eq!(
         s.events_for(c)
@@ -538,13 +539,14 @@ fn tranquil_boots_break_repair_illusions_and_stash_disassembly() {
     let base_reg = s.view(c).hp_regen;
     s.hero(c).item("item_tranquil_boots");
     let (ok_ms, ok_reg) = (s.view(c).move_speed, s.view(c).hp_regen);
-    assert!(((ok_reg - base_reg).to_f32() - 14.0).abs() < 0.2);
+    // Rates kept per tick in fixed point: exact to under a thousandth.
+    assert!(((ok_reg - base_reg).to_f32() - 14.0).abs() < 1e-3);
 
     s.hero(f).damage_on(c, 40, DamageKind::Magical);
     assert_eq!(s.view(c).hp_regen, ok_reg);
     s.hero(f).attack(c).until_hit();
     s.hero(f).at(arena_east(1200)).hold();
-    assert!(((s.view(c).hp_regen - base_reg).to_f32() - 2.0).abs() < 0.2);
+    assert!(((s.view(c).hp_regen - base_reg).to_f32() - 2.0).abs() < 1e-3);
     assert_eq!(ok_ms - s.view(c).move_speed, Fixed::from_int(25));
 
     s.hero(c).refresh();
@@ -599,7 +601,10 @@ fn illusion_monkey_king_bar_pierce_uses_illusion_magic_value() {
         .damaged(f)
         .by_item("item_monkey_king_bar")
         .amounts()[0];
-    assert!((18..=25).contains(&dmg), "got {dmg}");
+    // `bonus_chance_damage_illu` 30 Magical through the target's resistance, rounded.
+    let pierce = Fixed::from_int(30) - s.view(f).magic_resist.mul_ratio(30, 1);
+    let floor = pierce.to_int();
+    assert!((floor..=floor + 1).contains(&dmg), "got {dmg}");
 }
 
 // =============================================================================

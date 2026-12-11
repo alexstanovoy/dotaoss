@@ -154,8 +154,10 @@ fn eye_of_skadi_stats_bkb_pierce_slow_and_heal_reduction() {
     let (ms0, fas0) = (s.view(foe).move_speed, s.view(foe).attack_speed);
     s.hero(sf).attack(foe).until_hit().hold();
     s.expect_effect(foe, EffectId::SKADI_SLOW);
-    assert!((s.view(foe).move_speed.to_f32() - ms0.to_f32() * 0.60).abs() < 2.0);
-    assert!((s.view(foe).attack_speed - fas0 * 75 / 100).abs() <= 2);
+    // Skadi's -40% movement and -25 attack speed in percent: to one fixed-point step, and the
+    // whole attack speed.
+    assert!((s.view(foe).move_speed.raw - ms0.mul_ratio(60, 100).raw).abs() <= 1);
+    assert_eq!(s.view(foe).attack_speed, fas0 * 75 / 100);
 
     // -50% heal cut via Mekansm (250 -> 125).
     s.hero(foe).item("item_mekansm").set_pools(25, 100);
@@ -282,7 +284,8 @@ fn mage_slayer_spell_amp_cut_six_physical_beats_and_lethality() {
         .cast_on(AbilityId::FINGER_OF_DEATH, sven)
         .until_hit_on(sven)
         .damage_on(sven);
-    assert!((spell_cut - spell_clean * 60 / 100).abs() <= 2);
+    // 60% of the unrounded clean hit, each total rounded: within one.
+    assert!((spell_cut - spell_clean * 60 / 100).abs() <= 1);
 
     s.advance(3.2.s());
     let ms_q = s
@@ -481,9 +484,12 @@ fn devastator_witch_blade_deals_reduced_periodic_damage_to_towers() {
         .amounts();
     let tower_mr = s.view_of(axe).unit(tower).unwrap().magic_resist;
     let raw = s.view(drow).attributes.intelligence * Fixed::from_ratio(85 * 40, 10_000);
-    let expected = (raw * (Fixed::ONE - tower_mr)).to_int();
+    // A beat is the product rounded: its floor or its ceiling.
+    let product = raw * (Fixed::ONE - tower_mr);
+    let floor = product.to_int();
+    let expected = floor..=floor + i32::from(product != Fixed::from_int(floor));
     assert!(beats.iter().any(|&a| a > 0));
-    assert!(beats.iter().all(|&a| (a - expected).abs() <= 1));
+    assert!(beats.iter().all(|a| expected.contains(a)));
 }
 
 #[test]
@@ -622,7 +628,8 @@ fn parasma_illusions_apply_magic_corruption_debuff() {
             .value_int("illusion_effectiveness") as u8,
     );
     let expected = mr_before - (1.0 - mr_before) * f64::from(potency.scale(15)) / 100.0;
-    assert!((mr_after - expected).abs() < 0.001);
+    // Resistances combine in fixed point: to a few steps of 1/65536.
+    assert!((mr_after - expected).abs() < 1e-4);
 }
 
 #[test]
