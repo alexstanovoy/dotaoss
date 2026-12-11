@@ -84,9 +84,9 @@ const SOURCES: &[ControlSource] = control_sources! {
     "systems/lone_druid.rs" => FEARED 1, LONE_DRUID_SAVAGE_ROAR_FEAR: F::FEARED;
     "systems/lone_druid.rs" => MUTED 1, LONE_DRUID_STORED_SPIRIT: F::MUTED.and(F::STUNNED);
     // Feared comparisons and generic hex/taunt factories. The callers supply the effect.
-    "systems/modifiers.rs" => Hexed 1;
-    "systems/modifiers.rs" => Taunted 1;
-    "systems/modifiers.rs" => apply_hex_kind 1;
+    "systems/modifiers/mod.rs" => Hexed 1;
+    "systems/modifiers/mod.rs" => Taunted 1;
+    "systems/modifiers/mod.rs" => apply_hex_kind 1;
     "systems/monkey_king.rs" => MUTED 1, WUKONGS_COMMAND_SOLDIER: F::MUTED;
     "systems/muerta.rs" => FEARED 1, DEAD_SHOT_FEAR: F::FEARED;
     "systems/obsidian_destroyer.rs" => MUTED 1, ASTRAL_IMPRISONMENT_PRISON: F::MUTED;
