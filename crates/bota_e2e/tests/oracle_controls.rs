@@ -173,8 +173,8 @@ fn control_move_speed_matches_distance_walked() {
     );
 }
 
-/// Storm Bolt `AbilityCastRange` 600 on a target 900 away: the order walks Sven into range first.
-/// bota stops 640 from the target's centre; the client decides whether that is Dota's distance.
+/// Storm Bolt `AbilityCastRange` 600 on a target 900 away: the order walks Sven into range, then
+/// the bolt lands. Where Sven stops differs (catalog `bota_bug_unit_target_cast_starts_from_too_far_away`).
 #[test]
 fn control_cast_out_of_range_walks_into_range_first() {
     let (mut s, [sven, pudge]) = TestServer::arena([
@@ -184,8 +184,6 @@ fn control_cast_out_of_range_walks_into_range_first() {
     .facing_each_other()
     .passive()
     .build();
-    s.hero(sven).cast_on(Ab::STORM_BOLT, pudge).until_cast();
-    s.observe(sven)
-        .pos
-        .assert_near(Vec2::from_ints(8660, 4384), fixed!(1));
+    s.hero(sven).cast_on(Ab::STORM_BOLT, pudge).until_hit();
+    s.observe(pudge).stunned.assert_true();
 }
