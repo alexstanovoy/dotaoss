@@ -20,13 +20,13 @@ pub const HERO_DEF: HeroDef = hero_def!(data, imported, DARK_UNITY, None,);
 const EFFECTS: &[EffectDef] = &[
     EffectDef {
         per_source: true,
-        ..effect!(dispellable_debuff, REFLECTION_SLOW)
+        ..effect!(dispellable_debuff, REFLECTION_SLOW).with_stat(stats::reflection_slow)
     },
     effect!(buff, REFLECTION_ILLUSION),
-    effect!(buff, METAMORPHOSIS),
-    effect!(buff, DEMON_ZEAL),
+    effect!(buff, METAMORPHOSIS).with_stat(stats::metamorphosis),
+    effect!(buff, DEMON_ZEAL).with_stat(stats::demon_zeal),
     effect!(dispellable_debuff, TERROR_WAVE_FEAR),
-    effect!(buff, DARK_UNITY),
+    effect!(buff, DARK_UNITY).with_stat(stats::dark_unity),
 ];
 
 hero_entry!(HERO_DEF, declared, EFFECTS);

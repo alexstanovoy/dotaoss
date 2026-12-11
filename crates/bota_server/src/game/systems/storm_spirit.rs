@@ -3,8 +3,8 @@
 
 use bota_core::heroes::storm_spirit::data::STORM_SPIRIT_STATIC_REMNANT;
 use bota_core::{
-    Dispel as CoreDispel, ModFlags, ModifierKind, StatDelta, clamp_to_map, isqrt64, move_towards,
-    rules,
+    Dispel as CoreDispel, Laying, ModFlags, ModifierKind, StatDelta, clamp_to_map, isqrt64,
+    move_towards, rules,
 };
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind, Vec2};
 
@@ -466,8 +466,7 @@ impl World {
         let data = &STORM_SPIRIT_OVERLOAD_V;
         let aoe = self.lv_int(owner, &data.overload_aoe, lvl);
         let dmg = self.lv_int(owner, &data.overload_damage, lvl);
-        let move_slow = self.lv_int(owner, &data.overload_move_slow, lvl) as i16;
-        let atk_slow = self.lv_int(owner, &data.overload_attack_slow, lvl) as i16;
+        let slow = self.laid_stat(EffectId::OVERLOAD_DEBUFF, owner, lvl).delta;
         let slow_dur = self.lv_ticks(owner, &data.ability_duration, lvl).max(1);
         let amp_bp = self.outgoing_spell_amp_bp(Some(attacker), DamageKind::Magical);
 
@@ -486,15 +485,8 @@ impl World {
                 amp_bp,
             );
             if self.kind.get(enemy) != Some(&UnitKind::Courier) {
-                let slow_kind = ModifierKind::stat_mod(
-                    EffectId::OVERLOAD_DEBUFF,
-                    StatDelta {
-                        move_speed_pct: move_slow,
-                        attack_speed: atk_slow,
-                        ..StatDelta::ZERO
-                    },
-                    ModFlags::NONE,
-                );
+                let slow_kind =
+                    ModifierKind::stat_mod(EffectId::OVERLOAD_DEBUFF, slow, ModFlags::NONE);
                 self.apply_ability_stat_mod(
                     enemy,
                     slow_kind,
@@ -708,22 +700,15 @@ impl World {
         else {
             return;
         };
-        let data = &STORM_SPIRIT_GALVANIZED_V;
-        let perma_milli = self.lv(unit, &data.perma_mp_per_kill, 0).0;
-        let temp_milli = self.lv(unit, &data.mp_per_kill, 0).0;
-        let total_milli = i64::from(rec.permanent) * i64::from(perma_milli)
-            + i64::from(rec.temp) * i64::from(temp_milli);
-        let regen_hundredths = ((total_milli + 5) / 10).clamp(0, i64::from(i16::MAX)) as i16;
+        let regen = {
+            let kept = [i32::from(rec.permanent), i32::from(rec.temp)];
+            let values = self.caster_values(unit);
+            let laying = Laying::new(0, &values).with_kept(&kept);
+            Self::effect_stat(EffectId::GALVANIZED, &laying).delta
+        };
 
         let mut m = Modifier::new(
-            ModifierKind::stat_mod(
-                EffectId::GALVANIZED,
-                StatDelta {
-                    mana_regen_hundredths: regen_hundredths,
-                    ..StatDelta::ZERO
-                },
-                ModFlags::NONE,
-            ),
+            ModifierKind::stat_mod(EffectId::GALVANIZED, regen, ModFlags::NONE),
             Some(unit),
             Some(Inflictor::Ability(AbilityId::GALVANIZED)),
             None,

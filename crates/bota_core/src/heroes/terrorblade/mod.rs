@@ -1,6 +1,7 @@
 //! Terrorblade (`npc_dota_hero_terrorblade`), Dota 7.42.
 
 pub mod data;
+pub mod stats;
 
 use bota_proto::{AbilityId, EffectId, HeroId, UnitKind};
 

@@ -18,13 +18,13 @@ pub const ABILITIES: &[AbilityDef] = &[
 ];
 
 pub const EFFECTS: &[EffectDef] = &[
-    effect!(gathered, GALVANIZED),
+    effect!(gathered, GALVANIZED).with_stat(stats::galvanized),
     EffectDef {
         strong_dispellable: true,
         ..effect!(debuff, ELECTRIC_VORTEX_PULL)
     },
     effect!(fleeting, OVERLOAD),
-    effect!(dispellable_debuff, OVERLOAD_DEBUFF),
+    effect!(dispellable_debuff, OVERLOAD_DEBUFF).with_stat(stats::overload_debuff),
     effect!(fleeting, ELECTRIC_RAVE),
     effect!(buff, BALL_LIGHTNING),
 ];

@@ -9,7 +9,7 @@
 
 use bota_core::heroes::templar_assassin::PSIONIC_TRAP_UNIT;
 use bota_core::{
-    BarrierKind, Control, Dispel as CoreDispel, Lv, ModFlags, ModifierKind as Mk, StatDelta,
+    BarrierKind, Control, Dispel as CoreDispel, Laying, ModFlags, ModifierKind as Mk, StatDelta,
     rules as r,
 };
 use bota_proto::{
@@ -206,18 +206,13 @@ impl World {
         let Some(pos) = self.pos(caster) else {
             return false;
         };
-        let d = &TEMPLAR_ASSASSIN_MELD_V;
-        let range_bonus = self.lv_int(caster, &d.attack_range_bonus, lvl);
         // Meld stops movement and attack orders (`DONT_RESUME_MOVEMENT | DONT_RESUME_ATTACK`).
         self.set_order(caster, crate::game::UnitOrder::Idle);
         self.apply_ability_mod(
             caster,
             Mk::stat_mod(
                 Ef::MELD,
-                StatDelta {
-                    attack_range: range_bonus.clamp(0, i32::from(i16::MAX)) as i16,
-                    ..StatDelta::ZERO
-                },
+                self.laid_stat(Ef::MELD, caster, lvl).delta,
                 ModFlags::INVISIBLE,
             ),
             Some(caster),
@@ -463,9 +458,11 @@ impl World {
         } else {
             u32::from(trap.age_ticks).min(max_charge)
         };
-        let slow_min = self.lv_int(owner, &d.movement_speed_min, lvl);
-        let slow_max = self.lv_int(owner, &d.movement_speed_max, lvl);
-        let slow = slow_min + (slow_max - slow_min) * charge as i32 / max_charge as i32;
+        let slow = {
+            let values = self.caster_values(owner);
+            let laying = Laying::new(lvl, &values).with_age(charge, max_charge);
+            Self::effect_stat(Ef::PSIONIC_TRAP_SLOW, &laying).delta
+        };
         let damage = if charge == max_charge {
             self.lv_int(owner, &d.trap_bonus_damage, lvl) / (duration / interval).max(1) as i32
         } else {
@@ -482,10 +479,7 @@ impl World {
             is_heal: false,
             lethal: true,
             since: self.tick,
-            delta: bota_core::PeriodicStats {
-                move_speed_pct: -(slow as i16),
-                ..bota_core::PeriodicStats::ZERO
-            },
+            delta: bota_core::PeriodicStats::of(slow),
             flags: ModFlags::NONE,
         };
         (slow_dot, duration, silence)
@@ -805,30 +799,12 @@ impl World {
             self.clear_inner_peace(unit);
             return;
         }
-        let ramp = self
-            .lv_ticks(
-                unit,
-                &TEMPLAR_ASSASSIN_INNER_PEACE_V.time_until_max_bonus,
-                0,
-            )
-            .max(1);
-        let elapsed = (still_ticks - delay).min(ramp);
-        let scaled_regen = |regen: &Lv, units: i64| {
-            let max = self.lv(unit, regen, 0).0.max(0);
-            (i64::from(max) * i64::from(elapsed) / (i64::from(ramp) * units)) as i16
+        let regen = {
+            let values = self.caster_values(unit);
+            let laying = Laying::new(0, &values).with_age(still_ticks - delay, 0);
+            Self::effect_stat(Ef::INNER_PEACE, &laying).delta
         };
-        let peace = Mk::stat_mod(
-            Ef::INNER_PEACE,
-            StatDelta {
-                hp_regen_tenths: scaled_regen(&TEMPLAR_ASSASSIN_INNER_PEACE_V.max_hp_regen, 100),
-                mana_regen_hundredths: scaled_regen(
-                    &TEMPLAR_ASSASSIN_INNER_PEACE_V.max_mana_regen,
-                    10,
-                ),
-                ..StatDelta::ZERO
-            },
-            ModFlags::NONE,
-        );
+        let peace = Mk::stat_mod(Ef::INNER_PEACE, regen, ModFlags::NONE);
         // The regen is the same tick after tick once ramped: putting it on
         // again would only re-derive the meditating unit.
         let held = self.modifiers.get(unit).is_some_and(|on_it| {
@@ -901,13 +877,12 @@ impl World {
 }
 
 pub(super) fn meld_armor(reduction: i16) -> Mk {
+    let kept = [i32::from(reduction)];
+    let laying = Laying::unbonused(0).with_kept(&kept);
     Mk::StatMod {
         effect: Ef::MELD_ARMOR,
         stackable: true,
-        delta: StatDelta {
-            armor_tenths: -reduction.saturating_mul(10),
-            ..StatDelta::ZERO
-        },
+        delta: World::effect_stat(Ef::MELD_ARMOR, &laying).delta,
         flags: ModFlags::NONE,
     }
 }

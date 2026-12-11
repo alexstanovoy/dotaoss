@@ -226,7 +226,6 @@ impl World {
             return false;
         }
         let dur = self.lv_ticks(caster, &TECHIES_REACTIVE_TAZER_V.duration, level);
-        let bonus_ms = self.lv_int(caster, &TECHIES_REACTIVE_TAZER_V.bonus_ms, level);
         if let Some(old) = self
             .techies
             .tazer_trackers
@@ -241,10 +240,7 @@ impl World {
             Modifier::new(
                 Mk::stat_mod(
                     Ef::REACTIVE_TAZER,
-                    StatDelta {
-                        move_speed_pct: bonus_ms as i16,
-                        ..StatDelta::ZERO
-                    },
+                    self.laid_stat(Ef::REACTIVE_TAZER, caster, level).delta,
                     ModFlags::NONE,
                 ),
                 Some(caster),
@@ -807,15 +803,11 @@ impl World {
 
     fn latch_sticky_bomb(&mut self, b: &StickyBombFlight, victim: Entity) {
         let lvl = usize::from(b.level);
-        let slow = self.lv_int(b.owner, &TECHIES_STICKY_BOMB_V.slow, lvl);
         self.apply_ability_stat_mod(
             victim,
             Mk::stat_mod(
                 Ef::STICKY_BOMB_SLOW,
-                StatDelta {
-                    move_speed_pct: -(slow as i16),
-                    ..StatDelta::ZERO
-                },
+                self.laid_stat(Ef::STICKY_BOMB_SLOW, b.owner, lvl).delta,
                 ModFlags::NONE,
             ),
             Some(b.owner),
@@ -836,7 +828,9 @@ impl World {
         }
         let exp_r = self.lv_int(b.owner, &TECHIES_STICKY_BOMB_V.explosion_radius, lvl);
         let dmg = self.lv_int(b.owner, &TECHIES_STICKY_BOMB_V.damage, lvl);
-        let sec_slow = self.lv_int(b.owner, &TECHIES_STICKY_BOMB_V.secondary_slow, lvl);
+        let sec_slow = self
+            .laid_stat(Ef::STICKY_BOMB_SLOW_SECONDARY, b.owner, lvl)
+            .delta;
         let sec_dur = self.lv_ticks(b.owner, &TECHIES_STICKY_BOMB_V.secondary_slow_duration, lvl);
         let do_stun = self.lv_int(b.owner, &TECHIES_STICKY_BOMB_V.stun_on_explosion, lvl) > 0;
         let stun_ticks =
@@ -847,14 +841,7 @@ impl World {
             self.push_spell_hit(Some(b.owner), Ab::STICKY_BOMB, enemy, dmg, Dk::Magical, amp);
             self.apply_ability_mod(
                 enemy,
-                Mk::stat_mod(
-                    Ef::STICKY_BOMB_SLOW_SECONDARY,
-                    StatDelta {
-                        move_speed_pct: -(sec_slow as i16),
-                        ..StatDelta::ZERO
-                    },
-                    ModFlags::NONE,
-                ),
+                Mk::stat_mod(Ef::STICKY_BOMB_SLOW_SECONDARY, sec_slow, ModFlags::NONE),
                 Some(b.owner),
                 Ab::STICKY_BOMB,
                 Some(sec_dur),
@@ -1032,7 +1019,7 @@ impl World {
         let bldg_pct = self.lv_int(m.owner, &TECHIES_LAND_MINES_V.building_damage_pct, lvl);
         let min_dist = self.lv_int(m.owner, &TECHIES_LAND_MINES_V.min_distance, lvl);
         let outer_pct = self.lv_int(m.owner, &TECHIES_LAND_MINES_V.outer_damage, lvl);
-        let mres_red = self.lv_int(m.owner, &TECHIES_LAND_MINES_V.mres_reduction, lvl);
+        let burn = self.laid_stat(Ef::PROXIMITY_MINE_BURN, m.owner, lvl).delta;
         let burn_dur = self.lv_ticks(m.owner, &TECHIES_LAND_MINES_V.burn_duration, lvl);
         let amp = self.outgoing_spell_amp_bp(Some(m.owner), Dk::Magical);
 
@@ -1047,7 +1034,7 @@ impl World {
                 100 - (100 - outer_pct) * (dist_units - min_dist).clamp(0, span) / span
             };
             let dmg = base_dmg * pct / 100;
-            self.hit_with_proximity_mine(m.owner, enemy, dmg, bldg_pct, mres_red, burn_dur, amp);
+            self.hit_with_proximity_mine(m.owner, enemy, dmg, bldg_pct, burn, burn_dur, amp);
         }
         self.despawn(m.unit);
     }
@@ -1059,7 +1046,7 @@ impl World {
         enemy: Entity,
         damage: i32,
         building_pct: i32,
-        resist_cut: i32,
+        burn: StatDelta,
         burn_duration: u32,
         amp: i32,
     ) {
@@ -1086,14 +1073,7 @@ impl World {
         );
         self.apply_ability_stat_mod(
             enemy,
-            Mk::stat_mod(
-                Ef::PROXIMITY_MINE_BURN,
-                StatDelta {
-                    magic_resist_pct: -(resist_cut as i16),
-                    ..StatDelta::ZERO
-                },
-                ModFlags::NONE,
-            ),
+            Mk::stat_mod(Ef::PROXIMITY_MINE_BURN, burn, ModFlags::NONE),
             Some(owner),
             Ab::PROXIMITY_MINES,
             Some(burn_duration),

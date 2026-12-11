@@ -7,7 +7,8 @@
 //! - R — Sunder (`terrorblade_sunder`)
 //! - Innate — Dark Unity (`terrorblade_dark_unity`)
 
-use bota_core::{ItemPotency, ModFlags, ModifierKind as Mk, StatDelta, point_ahead, rules as r};
+use bota_core::heroes::terrorblade::stats::DarkUnityForm;
+use bota_core::{ItemPotency, Laying, ModFlags, ModifierKind as Mk, point_ahead, rules as r};
 use bota_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team,
     UnitKind, Vec2,
@@ -97,13 +98,9 @@ impl World {
                 held.kind.effect_id() == Ef::DEMON_ZEAL
             });
         }
-        let bonus_range = self.lv_int(source, &TERRORBLADE_METAMORPHOSIS_V.bonus_range, lvl);
         let meta = Mk::stat_mod(
             Ef::METAMORPHOSIS,
-            StatDelta {
-                attack_range: bonus_range as i16,
-                ..StatDelta::ZERO
-            },
+            self.laid_stat(Ef::METAMORPHOSIS, source, lvl).delta,
             ModFlags::NONE,
         );
         self.renew_or_put_stat_modifier(
@@ -131,11 +128,7 @@ impl World {
         let potency_pct = self.lv_int(caster, &d.illusion_effectiveness, lvl) as u8;
         let slow_mod = Mk::stat_mod(
             Ef::REFLECTION_SLOW,
-            StatDelta {
-                move_speed_pct: -(self.lv_int(caster, &d.move_slow, lvl) as i16),
-                attack_speed: -(self.lv_int(caster, &d.attack_slow, lvl) as i16),
-                ..StatDelta::ZERO
-            },
+            self.laid_stat(Ef::REFLECTION_SLOW, caster, lvl).delta,
             ModFlags::NONE,
         );
         let mut enemies =
@@ -426,12 +419,7 @@ impl World {
         let buff = Mk::StatMod {
             effect: Ef::DEMON_ZEAL,
             stackable: false,
-            delta: StatDelta {
-                attack_speed: self.lv_int(caster, &d.berserk_bonus_attack_speed, 0) as i16,
-                move_speed: self.lv_int(caster, &d.berserk_bonus_movement_speed, 0) as i16,
-                hp_regen_tenths: (self.lv_int(caster, &d.hp_regen, 0) * 10) as i16,
-                ..StatDelta::ZERO
-            },
+            delta: self.laid_stat(Ef::DEMON_ZEAL, caster, 0).delta,
             flags: ModFlags::NONE,
         };
         self.apply_ability_stat_mod(caster, buff, Some(caster), Ab::DEMON_ZEAL, Some(dur));
@@ -625,24 +613,20 @@ impl World {
         };
         let d = &TERRORBLADE_DARK_UNITY_V;
         let reach = self.widened_of(caster, self.lv_int(caster, &d.radius, 0));
-        let inside_pct = self.lv_int(caster, &d.inside_radius_bonus_damage_pct, 0);
-        let outside_pct = self.lv_int(caster, &d.outside_radius_bonus_damage_pct, 0);
+        let [inside, outside] = [DarkUnityForm::Near, DarkUnityForm::Far].map(|form| {
+            let values = self.caster_values(caster);
+            let laying = Laying::new(0, &values).with_form(form);
+            Self::effect_stat(Ef::DARK_UNITY, &laying).delta
+        });
         let illusions: Vec<_> = self
             .owned_illusions(caster)
             .filter(|&unit| self.alive(unit))
             .map(|unit| (unit, self.pos(unit).is_some_and(|at| at.within(pos, reach))))
             .collect();
         for (ill, near) in illusions {
-            let pct = if near { inside_pct } else { outside_pct };
-            if pct != 0 {
-                let aura = Mk::stat_mod(
-                    Ef::DARK_UNITY,
-                    StatDelta {
-                        outgoing_damage_pct: pct as i16,
-                        ..StatDelta::ZERO
-                    },
-                    ModFlags::NONE,
-                );
+            let bonus = if near { inside } else { outside };
+            if bonus.outgoing_damage_pct != 0 {
+                let aura = Mk::stat_mod(Ef::DARK_UNITY, bonus, ModFlags::NONE);
                 self.renew_or_put_stat_modifier(
                     ill,
                     Modifier::new(

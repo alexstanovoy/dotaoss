@@ -218,10 +218,10 @@ impl World {
         }
         let dmg = self.lv_int(caster, &TINKER_LASER_V.laser_damage, level);
         let blind_ticks = self.lv_ticks(caster, &TINKER_LASER_V.duration, level);
-        let miss = self.lv_int(caster, &TINKER_LASER_V.miss_rate, level);
+        let blind = self.laid_stat(Ef::TINKER_LASER_BLIND, caster, level).delta;
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Pure);
 
-        self.apply_laser_hit(caster, uc.target, dmg, miss, blind_ticks, amp);
+        self.apply_laser_hit(caster, uc.target, dmg, blind, blind_ticks, amp);
         self.apply_shrink_ray(caster, uc.target, level);
 
         let aoe = self.lv_int(caster, &TINKER_LASER_V.radius_explosion, level);
@@ -231,7 +231,7 @@ impl World {
             for enemy in self.enemy_area_targets(caster, uc.to, crate::game::Radius::aoe(aoe), true)
             {
                 if enemy != uc.target {
-                    self.apply_laser_hit(caster, enemy, splash_dmg, miss, blind_ticks, amp);
+                    self.apply_laser_hit(caster, enemy, splash_dmg, blind, blind_ticks, amp);
                 }
             }
         }
@@ -243,21 +243,14 @@ impl World {
         caster: Entity,
         victim: Entity,
         hit_dmg: i32,
-        miss: i32,
+        blind: StatDelta,
         blind_ticks: u32,
         amp: i32,
     ) {
         self.push_spell_hit(Some(caster), Ab::LASER, victim, hit_dmg, Dk::Pure, amp);
         self.apply_ability_stat_mod(
             victim,
-            Mk::stat_mod(
-                Ef::TINKER_LASER_BLIND,
-                StatDelta {
-                    evasion_pct: -(miss as i16),
-                    ..StatDelta::ZERO
-                },
-                ModFlags::NONE,
-            ),
+            Mk::stat_mod(Ef::TINKER_LASER_BLIND, blind, ModFlags::NONE),
             Some(caster),
             Ab::LASER,
             Some(blind_ticks),
@@ -464,19 +457,12 @@ impl World {
     }
 
     fn apply_warp_debuff(&mut self, owner: Entity, target: Entity, warp: WarpFlare) {
-        let slow = self.lv_int(
-            owner,
-            &TINKER_WARP_GRENADE_V.movement_slow_pct,
-            usize::from(warp.level),
-        );
         self.apply_ability_stat_mod(
             target,
             Mk::stat_mod(
                 Ef::TINKER_WARP_GRENADE,
-                StatDelta {
-                    move_speed_pct: -(slow as i16),
-                    ..StatDelta::ZERO
-                },
+                self.laid_stat(Ef::TINKER_WARP_GRENADE, owner, usize::from(warp.level))
+                    .delta,
                 ModFlags::NONE,
             ),
             Some(owner),

@@ -37,14 +37,14 @@ const EFFECTS: &[EffectDef] = &[
         ..effect!(buff, REFRACTION_ABSORB)
     },
     effect!(buff, REFRACTION_DAMAGE),
-    effect!(buff, MELD),
+    effect!(buff, MELD).with_stat(stats::meld),
     EffectDef {
         stack: crate::StackPolicy::Multiple,
-        ..effect!(debuff, MELD_ARMOR)
+        ..effect!(debuff, MELD_ARMOR).with_stat(stats::meld_armor)
     },
     effect!(buff, PSIONIC_TRAP_UNIT),
-    effect!(dispellable_debuff, PSIONIC_TRAP_SLOW),
-    effect!(buff, INNER_PEACE),
+    effect!(dispellable_debuff, PSIONIC_TRAP_SLOW).with_stat(stats::psionic_trap_slow),
+    effect!(buff, INNER_PEACE).with_stat(stats::inner_peace),
 ];
 
 hero_entry!(HERO_DEF, declared, EFFECTS);
