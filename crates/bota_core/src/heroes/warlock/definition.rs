@@ -118,14 +118,14 @@ pub const HERO_DEF: HeroDef = hero_def!(data, imported, ELDRITCH_SUMMONING, None
 
 const EFFECTS: &[EffectDef] = &[
     effect!(dispellable_debuff, FATAL_BONDS),
-    effect!(dispellable_debuff, SHADOW_WORD),
-    effect!(dispellable_debuff, UPHEAVAL),
+    effect!(dispellable_debuff, SHADOW_WORD).with_stat(stats::shadow_word),
+    effect!(dispellable_debuff, UPHEAVAL).with_stat(stats::upheaval),
     EffectDef {
         dispellable: true,
-        ..effect!(buff, UPHEAVAL_ALLY)
+        ..effect!(buff, UPHEAVAL_ALLY).with_stat(stats::upheaval_ally)
     },
-    effect!(buff, WARLOCK_GOLEM_IMMOLATION),
-    effect!(buff, WARLOCK_IMP_SPEED),
+    effect!(buff, WARLOCK_GOLEM_IMMOLATION).with_stat(stats::golem_immolation),
+    effect!(buff, WARLOCK_IMP_SPEED).with_stat(stats::imp_speed),
 ];
 
 hero_entry!(HERO_DEF, declared, EFFECTS);

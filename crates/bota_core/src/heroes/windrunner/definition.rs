@@ -25,10 +25,10 @@ pub const ABILITIES: &[AbilityDef] = &[
 
 pub const EFFECTS: &[EffectDef] = &[
     effect!(strong_debuff, SHACKLESHOT),
-    effect!(dispellable_debuff, POWERSHOT_SLOW),
-    effect!(fleeting, WINDRUN),
+    effect!(dispellable_debuff, POWERSHOT_SLOW).with_stat(stats::powershot_slow),
+    effect!(fleeting, WINDRUN).with_stat(stats::windrun),
     effect!(buff, FOCUSFIRE),
-    effect!(fleeting, TAILWIND),
+    effect!(fleeting, TAILWIND).with_stat(stats::tailwind),
 ];
 
 pub const HERO_DEF: HeroDef = hero_def!(registry, imported, TAILWIND, None,);

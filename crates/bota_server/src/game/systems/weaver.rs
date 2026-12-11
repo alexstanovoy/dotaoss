@@ -6,7 +6,7 @@ use std::collections::VecDeque;
 use bota_core::heroes::weaver::SWARM_BEETLE_UNIT;
 use bota_core::heroes::weaver::data::{WEAVER_THE_SWARM, WEAVER_TIME_LAPSE_ALLY};
 use bota_core::{
-    Dispel as CoreDispel, ItemPotency, Lv, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map,
+    Dispel as CoreDispel, ItemPotency, Laying, Lv, ModFlags, ModifierKind as Mk, clamp_to_map,
     move_towards, per_tick, point_along, rules,
 };
 use bota_proto::{
@@ -198,8 +198,10 @@ impl World {
             attack_cd: 0,
             attack_interval: self.lv_ticks(caster, &WEAVER_THE_SWARM_V.attack_rate, idx) as u16,
             damage: self.lv_int(caster, &WEAVER_THE_SWARM_V.damage, idx),
-            armor_tenths: (self.lv(caster, &WEAVER_THE_SWARM_V.armor_reduction, idx).0 / 100)
-                as i16,
+            armor_tenths: -self
+                .laid_stat(Ef::WEAVER_SWARM_DEBUFF, caster, idx)
+                .delta
+                .armor_tenths,
             destroy_attacks: self.lv_int(caster, &WEAVER_THE_SWARM_V.destroy_attacks, idx) as u16,
             duration_ticks: self.lv_ticks(caster, &WEAVER_THE_SWARM_V.duration, idx) as u16,
         }
@@ -232,15 +234,11 @@ impl World {
         if invisible {
             flags = flags.and(ModFlags::INVISIBLE);
         }
-        let speed = self.lv_int(caster, &WEAVER_SHUKUCHI_V.speed, idx) as i16;
         self.apply_ability_stat_mod(
             caster,
             Mk::stat_mod(
                 Ef::WEAVER_SHUKUCHI,
-                StatDelta {
-                    move_speed: speed,
-                    ..StatDelta::ZERO
-                },
+                self.laid_stat(Ef::WEAVER_SHUKUCHI, caster, idx).delta,
                 flags,
             ),
             Some(caster),
@@ -598,10 +596,11 @@ impl World {
                 CoreDispel::No,
                 1,
                 255,
-                StatDelta {
-                    armor_tenths: -beetle.armor_tenths,
-                    ..StatDelta::ZERO
-                },
+                Self::effect_stat(
+                    Ef::WEAVER_SWARM_DEBUFF,
+                    &Laying::unbonused(0).with_kept(&[i32::from(beetle.armor_tenths)]),
+                )
+                .delta,
                 Some(u32::from(beetle.ticks_left).max(1)),
             );
         }
@@ -901,16 +900,12 @@ impl World {
 
     fn slow_fate_thread(&mut self, thread: FateThread) {
         let data = &WEAVER_THREADS_OF_FATE_V;
-        let slow = self.lv_int(thread.caster, &data.slow_percent, 0) as i16;
         let duration = self.lv_ticks(thread.caster, &data.slow_duration, 0);
         self.apply_ability_mod(
             thread.target,
             Mk::stat_mod(
                 Ef::SHUKUCHI_SLOW,
-                StatDelta {
-                    move_speed_pct: -slow,
-                    ..StatDelta::ZERO
-                },
+                self.laid_stat(Ef::SHUKUCHI_SLOW, thread.caster, 0).delta,
                 ModFlags::NONE,
             ),
             Some(thread.caster),

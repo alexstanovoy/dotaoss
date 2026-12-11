@@ -2,6 +2,7 @@
 //! Time Lapse (+ Scepter Ally Time Lapse), and Threads of Fate innate.
 
 pub mod data;
+pub mod stats;
 
 use bota_proto::{AbilityId, EffectId, HeroId, UnitKind};
 

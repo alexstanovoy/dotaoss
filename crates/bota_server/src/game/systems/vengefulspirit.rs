@@ -10,7 +10,7 @@ use bota_core::heroes::vengefulspirit::data::{
     VENGEFULSPIRIT_WAVE_OF_TERROR_V as WAVE_OF_TERROR_V,
 };
 use bota_core::{
-    BarrierKind, Dispel, ItemPotency, ModFlags, ModifierKind as Mk, StatDelta, isqrt64, point_ahead,
+    BarrierKind, Dispel, ItemPotency, Laying, ModFlags, ModifierKind as Mk, isqrt64, point_ahead,
 };
 use bota_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team, Vec2,
@@ -161,8 +161,6 @@ impl World {
             .max(1);
         let width = self.lv_int(caster, &WAVE_OF_TERROR_V.wave_width, level);
         let damage = self.lv_int(caster, &WAVE_OF_TERROR_V.damage, level);
-        let armor_red = self.lv_int(caster, &WAVE_OF_TERROR_V.armor_reduction, level);
-        let atk_red = self.lv_int(caster, &WAVE_OF_TERROR_V.attack_reduction, level);
         let dur_ticks = self
             .lv_ticks(caster, &WAVE_OF_TERROR_V.ability_duration, level)
             .max(1);
@@ -177,12 +175,7 @@ impl World {
         let debuff = Mk::StatMod {
             effect: Ef::WAVE_OF_TERROR,
             stackable: false,
-            delta: StatDelta {
-                armor_tenths: (armor_red * 10).clamp(i32::from(i16::MIN), i32::from(i16::MAX))
-                    as i16,
-                outgoing_damage_pct: -(atk_red.clamp(0, 100) as i16),
-                ..StatDelta::ZERO
-            },
+            delta: self.laid_stat(Ef::WAVE_OF_TERROR, caster, level).delta,
             flags: ModFlags::NONE,
         };
         let mut spell = WaveSpell::magical(Ab::WAVE_OF_TERROR, damage, amp);
@@ -220,26 +213,14 @@ impl World {
         if steal_pct <= 0 {
             return;
         }
-        let armor_red = self
-            .lv_int(owner, &WAVE_OF_TERROR_V.armor_reduction, lvl)
-            .abs();
-        let atk_red = self
-            .lv_int(owner, &WAVE_OF_TERROR_V.attack_reduction, lvl)
-            .abs();
         let dur_ticks = self
             .lv_ticks(owner, &WAVE_OF_TERROR_V.ability_duration, lvl)
             .max(1);
-        let stolen_armor_tenths = (armor_red * 10 * steal_pct / 100) as i16;
-        let stolen_dmg_pct = (atk_red * steal_pct / 100) as i16;
         self.apply_ability_stat_mod(
             owner,
             Mk::stat_mod(
                 Ef::WAVE_OF_TERROR_BUFF,
-                StatDelta {
-                    armor_tenths: stolen_armor_tenths,
-                    outgoing_damage_pct: stolen_dmg_pct,
-                    ..StatDelta::ZERO
-                },
+                self.laid_stat(Ef::WAVE_OF_TERROR_BUFF, owner, lvl).delta,
                 ModFlags::NONE,
             ),
             Some(owner),
@@ -336,9 +317,11 @@ impl World {
         for (carrier, lvl_1, from, side) in carriers {
             let lvl = usize::from(lvl_1 - 1);
             let radius = self.lv_int(carrier, &VENGEANCE_AURA_V.aura_radius, lvl);
-            let bonus = self.lv_int(carrier, &VENGEANCE_AURA_V.bonus_base_damage, lvl);
-            let self_mult = self.lv_int(carrier, &VENGEANCE_AURA_V.self_multiplier, lvl);
-            let self_bonus = (bonus * (100 + self_mult)) / 100;
+            let [others, own] = [false, true].map(|on_caster| {
+                let values = self.caster_values(carrier);
+                let laying = Laying::new(lvl, &values).with_on_caster(on_caster);
+                Self::effect_stat(Ef::VENGEANCE_AURA, &laying).delta
+            });
             let reach = self.widened_of(carrier, radius);
             let allies: Vec<Entity> = self
                 .entities
@@ -352,17 +335,10 @@ impl World {
                 })
                 .collect();
             for ally in allies {
-                let pct = if ally == carrier { self_bonus } else { bonus };
+                let bonus = if ally == carrier { own } else { others };
                 self.apply_ability_mod(
                     ally,
-                    Mk::stat_mod(
-                        Ef::VENGEANCE_AURA,
-                        StatDelta {
-                            damage_pct: pct as i16,
-                            ..StatDelta::ZERO
-                        },
-                        ModFlags::NONE,
-                    ),
+                    Mk::stat_mod(Ef::VENGEANCE_AURA, bonus, ModFlags::NONE),
                     Some(carrier),
                     Ab::VENGEANCE_AURA,
                     Some(VENGEANCE_AURA_LINGER_TICKS),

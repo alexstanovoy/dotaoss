@@ -2,7 +2,7 @@
 //! Gale Force (Shard), Focus Fire (+ Cancel), and Tailwind (innate).
 
 use bota_core::{
-    Dispel as CoreDispel, Lv, ModFlags, ModifierKind as Mk, StatDelta, kind_def, rules,
+    Dispel as CoreDispel, Laying, Lv, ModFlags, ModifierKind as Mk, kind_def, rules,
     segment_distance_squared,
 };
 use bota_proto::{
@@ -432,7 +432,12 @@ impl World {
             vision_ticks: ticks(&shot.vision_duration).min(u32::from(u16::MAX)) as u16,
             base_damage: scale(i64::from(int(&shot.powershot_damage))) as i32,
             damage_reduction_pct: int(&shot.damage_reduction).clamp(0, 100),
-            slow_pct: (i64::from(int(&shot.slow)) * charge / 100) as i32,
+            slow_pct: (-i64::from(
+                self.laid_stat(Ef::POWERSHOT_SLOW, caster, level)
+                    .delta
+                    .move_speed_pct,
+            ) * charge
+                / 100) as i32,
             slow_ticks: scale(i64::from(ticks(&shot.slow_duration))) as u32,
             execute_pct,
             amp_bp: self.outgoing_spell_amp_bp(Some(caster), Dk::Magical),
@@ -446,19 +451,13 @@ impl World {
         if !self.alive(caster) {
             return false;
         }
-        let ms_pct = self.lv_int(caster, &WINDRUNNER_WINDRUN_V.movespeed_bonus_pct, lvl) as i16;
-        let evasion = self.lv_int(caster, &WINDRUNNER_WINDRUN_V.evasion_pct_tooltip, lvl) as i16;
         let undispellable = self.lv_int(caster, &WINDRUNNER_WINDRUN_V.cannot_be_dispelled, lvl) > 0;
         let dur = self.lv_ticks(caster, &WINDRUNNER_WINDRUN_V.ability_duration, lvl);
         self.apply_ability_stat_mod(
             caster,
             Mk::stat_mod(
                 Ef::WINDRUN,
-                StatDelta {
-                    move_speed_pct: ms_pct,
-                    evasion_pct: evasion,
-                    ..StatDelta::ZERO
-                },
+                self.laid_stat(Ef::WINDRUN, caster, lvl).delta,
                 ModFlags::UNDISPELLABLE.when(undispellable),
             ),
             Some(caster),
@@ -569,7 +568,6 @@ impl World {
         {
             return;
         }
-        let ms_bonus = self.lv_int(caster, &WINDRUNNER_TAILWIND_V.movespeed_bonus, 0) as i16;
         let dur = self.lv_ticks(caster, &WINDRUNNER_TAILWIND_V.duration, 0);
         let undispellable = self.lv_int(caster, &WINDRUNNER_TAILWIND_V.undispellable, 0) > 0;
         let dispel = if undispellable {
@@ -599,10 +597,7 @@ impl World {
                 dispel,
                 stacks: next_stacks,
                 max_stacks: MAX_TAILWIND_STACKS,
-                per_stack: StatDelta {
-                    move_speed_pct: ms_bonus,
-                    ..StatDelta::ZERO
-                },
+                per_stack: self.laid_stat(Ef::TAILWIND, caster, 0).delta,
             },
             Some(caster),
             Ab::TAILWIND,
@@ -784,18 +779,15 @@ impl World {
         let damage = damage.max(0) as i32;
         let execute_pct = (execute_bp / 100).max(0) as i32;
         self.queue_powershot_hit(arrow, target, damage, execute_pct);
-        let slow_pct = (slow / 100) as i16;
-        if arrow.slow_ticks > 0 && slow_pct > 0 {
+        let slow_delta = Self::effect_stat(
+            Ef::POWERSHOT_SLOW,
+            &Laying::unbonused(0).with_kept(&[slow as i32]),
+        )
+        .delta;
+        if arrow.slow_ticks > 0 && slow_delta.move_speed_pct < 0 {
             self.apply_ability_stat_mod(
                 target,
-                Mk::stat_mod(
-                    Ef::POWERSHOT_SLOW,
-                    StatDelta {
-                        move_speed_pct: -slow_pct,
-                        ..StatDelta::ZERO
-                    },
-                    ModFlags::NONE,
-                ),
+                Mk::stat_mod(Ef::POWERSHOT_SLOW, slow_delta, ModFlags::NONE),
                 Some(arrow.caster),
                 Ab::POWERSHOT,
                 Some(arrow.slow_ticks),

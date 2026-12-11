@@ -53,8 +53,8 @@ pub const ABILITIES: &[AbilityDef] = &[
 ];
 
 pub const EFFECTS: &[EffectDef] = &[
-    effect!(debuff, WEAVER_SWARM_DEBUFF),
-    effect!(buff, WEAVER_SHUKUCHI),
+    effect!(debuff, WEAVER_SWARM_DEBUFF).with_stat(stats::swarm_debuff),
+    effect!(buff, WEAVER_SHUKUCHI).with_stat(stats::shukuchi),
     EffectDef {
         per_source: true,
         ..effect!(dispellable_debuff, SHUKUCHI_GEMINATE_MARK)
@@ -65,7 +65,7 @@ pub const EFFECTS: &[EffectDef] = &[
     },
     EffectDef {
         per_source: true,
-        ..effect!(dispellable_debuff, SHUKUCHI_SLOW)
+        ..effect!(dispellable_debuff, SHUKUCHI_SLOW).with_stat(stats::shukuchi_slow)
     },
 ];
 

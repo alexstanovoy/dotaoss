@@ -132,16 +132,16 @@ pub const HERO_DEF: HeroDef = hero_def!(
 const EFFECTS: &[EffectDef] = &[
     EffectDef {
         dispellable: true,
-        ..effect!(buff, GRAVE_CHILL_BUFF)
+        ..effect!(buff, GRAVE_CHILL_BUFF).with_stat(stats::grave_chill_buff)
     },
-    effect!(dispellable_debuff, GRAVE_CHILL_DEBUFF),
-    effect!(buff, GRAVEKEEPERS_CLOAK),
-    effect!(buff, GRAVEKEEPERS_CLOAK_AURA),
-    effect!(buff, VISAGE_STONE_FORM),
-    effect!(buff, SILENT_AS_THE_GRAVE),
-    effect!(buff, SILENT_AS_THE_GRAVE_BONUS),
-    effect!(buff, FAMILIAR_STONE_FORM),
-    effect!(dispellable_debuff, VISAGE_ARMOR_REDUCTION),
+    effect!(dispellable_debuff, GRAVE_CHILL_DEBUFF).with_stat(stats::grave_chill_debuff),
+    effect!(buff, GRAVEKEEPERS_CLOAK).with_stat(stats::gravekeepers_cloak),
+    effect!(buff, GRAVEKEEPERS_CLOAK_AURA).with_stat(stats::gravekeepers_cloak),
+    effect!(buff, VISAGE_STONE_FORM).with_stat(stats::cloak_stone_form),
+    effect!(buff, SILENT_AS_THE_GRAVE).with_stat(stats::silent_as_the_grave),
+    effect!(buff, SILENT_AS_THE_GRAVE_BONUS).with_stat(stats::silent_as_the_grave_bonus),
+    effect!(buff, FAMILIAR_STONE_FORM).with_stat(stats::familiar_stone_form),
+    effect!(dispellable_debuff, VISAGE_ARMOR_REDUCTION).with_stat(stats::armor_reduction),
 ];
 
 const ABILITY_DATA: [&AbilityData; data::ABILITY_ROWS.len() + 2] = {

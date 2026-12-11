@@ -5,7 +5,7 @@
 use bota_core::heroes::visage::{
     VISAGE_CLOAK_STONE_FORM_V, VISAGE_FAMILIAR_UNITS, VISAGE_SUMMON_FAMILIARS_RECALL_DURATION,
 };
-use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta, clamp_to_map, rules};
+use bota_core::{Dispel, Laying, ModFlags, ModifierKind, StatDelta, clamp_to_map, rules};
 use bota_proto::{
     AbilityId, AbilitySlot, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind, Vec2,
 };
@@ -77,19 +77,14 @@ impl World {
             return true;
         }
         let dur = self.lv_ticks(caster, &VISAGE_GRAVE_CHILL_V.chill_duration, level);
-        let ms = self.lv_int(caster, &VISAGE_GRAVE_CHILL_V.movespeed_bonus, level) as i16;
-        let aspd = self.lv_int(caster, &VISAGE_GRAVE_CHILL_V.attackspeed_bonus, level) as i16;
         let rad = self.lv_aoe(caster, &VISAGE_GRAVE_CHILL_V.radius, level);
 
         self.apply_ability_stat_mod(
             uc.target,
             ModifierKind::stat_mod(
                 EffectId::GRAVE_CHILL_DEBUFF,
-                StatDelta {
-                    move_speed_pct: -ms,
-                    attack_speed: -aspd,
-                    ..StatDelta::ZERO
-                },
+                self.laid_stat(EffectId::GRAVE_CHILL_DEBUFF, caster, level)
+                    .delta,
                 ModFlags::NONE,
             ),
             Some(caster),
@@ -99,11 +94,8 @@ impl World {
 
         let buff = ModifierKind::stat_mod(
             EffectId::GRAVE_CHILL_BUFF,
-            StatDelta {
-                move_speed_pct: ms,
-                attack_speed: aspd,
-                ..StatDelta::ZERO
-            },
+            self.laid_stat(EffectId::GRAVE_CHILL_BUFF, caster, level)
+                .delta,
             ModFlags::NONE,
         );
         self.apply_grave_chill_buff(caster, caster, buff, dur);
@@ -244,6 +236,15 @@ impl World {
         true
     }
 
+    /// The effect a Stone Form of `ability` wears: Visage's own, or a familiar's.
+    fn stone_form_effect(ability: AbilityId) -> EffectId {
+        if ability == AbilityId::CLOAK_STONE_FORM {
+            EffectId::VISAGE_STONE_FORM
+        } else {
+            EffectId::FAMILIAR_STONE_FORM
+        }
+    }
+
     fn stone_form(
         &self,
         owner: Entity,
@@ -251,29 +252,25 @@ impl World {
         ability: AbilityId,
         level: usize,
     ) -> PendingStoneForm {
-        let (radius, delay, damage, stun, stone, hp_regen) =
-            if ability == AbilityId::CLOAK_STONE_FORM {
-                let d = &VISAGE_CLOAK_STONE_FORM_V;
-                (
-                    &d.stun_radius,
-                    &d.stun_delay,
-                    &d.stun_damage,
-                    &d.stun_duration,
-                    &d.stone_duration,
-                    &d.hp_regen,
-                )
-            } else {
-                let d = &VISAGE_SUMMON_FAMILIARS_STONE_FORM_V;
-                (
-                    &d.stun_radius,
-                    &d.stun_delay,
-                    &d.stun_damage,
-                    &d.stun_duration,
-                    &d.stone_duration,
-                    &d.hp_regen,
-                )
-            };
-        let regen = self.lv_int(owner, hp_regen, level);
+        let (radius, delay, damage, stun, stone) = if ability == AbilityId::CLOAK_STONE_FORM {
+            let d = &VISAGE_CLOAK_STONE_FORM_V;
+            (
+                &d.stun_radius,
+                &d.stun_delay,
+                &d.stun_damage,
+                &d.stun_duration,
+                &d.stone_duration,
+            )
+        } else {
+            let d = &VISAGE_SUMMON_FAMILIARS_STONE_FORM_V;
+            (
+                &d.stun_radius,
+                &d.stun_delay,
+                &d.stun_damage,
+                &d.stun_duration,
+                &d.stone_duration,
+            )
+        };
         PendingStoneForm {
             owner,
             unit,
@@ -284,7 +281,10 @@ impl World {
             damage_amp_bp: self.outgoing_spell_amp_bp(Some(owner), DamageKind::Magical),
             stun_ticks: self.lv_ticks(owner, stun, level),
             stone_ticks: self.lv_ticks(owner, stone, level),
-            hp_regen_tenths: (regen * 10).clamp(0, i32::from(i16::MAX)) as i16,
+            hp_regen_tenths: self
+                .laid_stat(Self::stone_form_effect(ability), owner, level)
+                .delta
+                .hp_regen_tenths,
         }
     }
 
@@ -305,7 +305,6 @@ impl World {
             return false;
         }
         let dur = self.lv_ticks(caster, &VISAGE_SILENT_AS_THE_GRAVE_V.flight_duration, 0);
-        let ms_pct = self.lv_int(caster, &VISAGE_SILENT_AS_THE_GRAVE_V.movespeed_bonus, 0) as i16;
         let invis = self.lv_int(caster, &VISAGE_SILENT_AS_THE_GRAVE_V.invis, 0) > 0;
         let flags = if invis {
             ModFlags::FLIES
@@ -316,10 +315,8 @@ impl World {
         };
         let buff = ModifierKind::stat_mod(
             EffectId::SILENT_AS_THE_GRAVE,
-            StatDelta {
-                move_speed_pct: ms_pct,
-                ..StatDelta::ZERO
-            },
+            self.laid_stat(EffectId::SILENT_AS_THE_GRAVE, caster, 0)
+                .delta,
             flags,
         );
         self.apply_silent_as_the_grave(caster, buff, dur);
@@ -372,19 +369,15 @@ impl World {
     }
 
     fn grant_silent_as_the_grave_bonus(&mut self, caster: Entity, unit: Entity) {
-        let bonus_dmg = self.lv_int(caster, &VISAGE_SILENT_AS_THE_GRAVE_V.bonus_damage, 0) as i16;
+        let bonus = self
+            .laid_stat(EffectId::SILENT_AS_THE_GRAVE_BONUS, caster, 0)
+            .delta;
         let bonus_dur = self.lv_ticks(caster, &VISAGE_SILENT_AS_THE_GRAVE_V.bonus_duration, 0);
-        if bonus_dmg <= 0 || bonus_dur == 0 {
+        if bonus.damage_pct <= 0 || bonus_dur == 0 {
             return;
         }
-        let bonus_mod = ModifierKind::stat_mod(
-            EffectId::SILENT_AS_THE_GRAVE_BONUS,
-            StatDelta {
-                damage_pct: bonus_dmg,
-                ..StatDelta::ZERO
-            },
-            ModFlags::NONE,
-        );
+        let bonus_mod =
+            ModifierKind::stat_mod(EffectId::SILENT_AS_THE_GRAVE_BONUS, bonus, ModFlags::NONE);
         self.apply_ability_stat_mod(
             unit,
             bonus_mod,
@@ -487,7 +480,7 @@ impl World {
                 ..AbilityBook::default()
             },
         );
-        self.apply_familiar_cloak(familiar, caster, 0);
+        self.apply_familiar_cloak(familiar, caster, StatDelta::ZERO);
     }
 
     pub(crate) fn cast_stone_form_self_cast(
@@ -803,10 +796,9 @@ impl World {
                 dispel: Dispel::Basic,
                 stacks: cur.saturating_add(1).min(20),
                 max_stacks: 20,
-                per_stack: StatDelta {
-                    armor_tenths: -(red * 10) as i16,
-                    ..StatDelta::ZERO
-                },
+                per_stack: self
+                    .laid_stat(EffectId::VISAGE_ARMOR_REDUCTION, owner, lvl)
+                    .delta,
             },
             Some(owner),
             AbilityId::SUMMON_FAMILIARS,
@@ -879,14 +871,6 @@ impl World {
         let max_layers = self
             .lv_int(owner, &VISAGE_GRAVEKEEPERS_CLOAK_V.max_layers, lvl)
             .clamp(0, MAX_CLOAK_RECOVERIES_PER_OWNER as i32);
-        let dr_per_layer = self.lv_int(owner, &VISAGE_GRAVEKEEPERS_CLOAK_V.damage_reduction, lvl);
-        let max_dr = self
-            .lv_int(
-                owner,
-                &VISAGE_GRAVEKEEPERS_CLOAK_V.max_damage_reduction,
-                lvl,
-            )
-            .clamp(0, 99);
         let rad = self.lv_aoe(owner, &VISAGE_GRAVEKEEPERS_CLOAK_V.radius, lvl);
         let lost = self
             .visage
@@ -895,12 +879,27 @@ impl World {
             .filter(|r| r.owner == owner)
             .count() as i32;
         let layers = (max_layers - lost).max(0);
-        let total_dr = (layers * dr_per_layer).min(max_dr) as i16;
-        self.sync_cloak_protection(owner, layers, total_dr);
-        self.sync_familiar_cloak_aura(owner, rad, total_dr);
+        let protection = self.cloak_layers_stat(EffectId::GRAVEKEEPERS_CLOAK, owner, lvl, layers);
+        let aura = self.cloak_layers_stat(EffectId::GRAVEKEEPERS_CLOAK_AURA, owner, lvl, layers);
+        self.sync_cloak_protection(owner, layers, protection);
+        self.sync_familiar_cloak_aura(owner, rad, aura);
     }
 
-    fn sync_cloak_protection(&mut self, owner: Entity, layers: i32, total_dr: i16) {
+    /// What `effect` takes off the damage its wearer takes while `owner`'s cloak holds `layers`.
+    fn cloak_layers_stat(
+        &self,
+        effect: EffectId,
+        owner: Entity,
+        lvl: usize,
+        layers: i32,
+    ) -> StatDelta {
+        let values = self.caster_values(owner);
+        let laying = Laying::new(lvl, &values).with_stacks(layers as u16);
+        Self::effect_stat(effect, &laying).delta
+    }
+
+    fn sync_cloak_protection(&mut self, owner: Entity, layers: i32, protection: StatDelta) {
+        let total_dr = -protection.incoming_damage_pct;
         let cur_cached = self.modifiers.get(owner).and_then(|m| {
             m.active().find_map(|h| {
                 (h.kind.effect_id() == EffectId::GRAVEKEEPERS_CLOAK)
@@ -914,10 +913,7 @@ impl World {
                 Modifier::new(
                     ModifierKind::stat_mod(
                         EffectId::GRAVEKEEPERS_CLOAK,
-                        StatDelta {
-                            incoming_damage_pct: -total_dr,
-                            ..StatDelta::ZERO
-                        },
+                        protection,
                         ModFlags::NONE,
                     ),
                     Some(owner),
@@ -933,43 +929,36 @@ impl World {
         }
     }
 
-    fn sync_familiar_cloak_aura(&mut self, owner: Entity, rad: i32, total_dr: i16) {
+    fn sync_familiar_cloak_aura(&mut self, owner: Entity, rad: i32, aura: StatDelta) {
         let opos = self.pos(owner);
         let lim = rules::units(rad.max(0));
         for fam in self.visage_familiars_of(owner) {
             let in_range = opos
                 .zip(self.pos(fam))
                 .is_some_and(|(a, b)| a.within(b, lim));
-            let fam_dr = if in_range { total_dr } else { 0 };
+            let fam_aura = if in_range { aura } else { StatDelta::ZERO };
             let cur = self.modifiers.get(fam).and_then(|m| {
                 m.active().find_map(|h| {
                     (h.kind.effect_id() == EffectId::GRAVEKEEPERS_CLOAK_AURA)
                         .then_some(self.modifiers.cached_radius(h).unwrap_or(-1))
                 })
             });
-            if cur != Some(i32::from(fam_dr)) {
-                self.apply_familiar_cloak(fam, owner, fam_dr);
+            if cur != Some(i32::from(-fam_aura.incoming_damage_pct)) {
+                self.apply_familiar_cloak(fam, owner, fam_aura);
             }
         }
     }
 
-    fn apply_familiar_cloak(&mut self, familiar: Entity, owner: Entity, reduction: i16) {
+    fn apply_familiar_cloak(&mut self, familiar: Entity, owner: Entity, aura: StatDelta) {
         self.put_stat_modifier(
             familiar,
             Modifier::new(
-                ModifierKind::stat_mod(
-                    EffectId::GRAVEKEEPERS_CLOAK_AURA,
-                    StatDelta {
-                        incoming_damage_pct: -reduction,
-                        ..StatDelta::ZERO
-                    },
-                    ModFlags::NONE,
-                ),
+                ModifierKind::stat_mod(EffectId::GRAVEKEEPERS_CLOAK_AURA, aura, ModFlags::NONE),
                 Some(owner),
                 Some(Inflictor::Ability(AbilityId::GRAVEKEEPERS_CLOAK)),
                 None,
             )
-            .with_cached_radius(Some(i32::from(reduction))),
+            .with_cached_radius(Some(i32::from(-aura.incoming_damage_pct))),
         );
     }
 
@@ -1021,19 +1010,16 @@ impl World {
                 );
             }
         }
-        let effect = if p.ability == AbilityId::CLOAK_STONE_FORM {
-            EffectId::VISAGE_STONE_FORM
-        } else {
-            EffectId::FAMILIAR_STONE_FORM
-        };
+        let effect = Self::stone_form_effect(p.ability);
         self.apply_ability_stat_mod(
             p.unit,
             ModifierKind::stat_mod(
                 effect,
-                StatDelta {
-                    hp_regen_tenths: p.hp_regen_tenths,
-                    ..StatDelta::ZERO
-                },
+                Self::effect_stat(
+                    effect,
+                    &Laying::unbonused(0).with_kept(&[i32::from(p.hp_regen_tenths)]),
+                )
+                .delta,
                 ModFlags::INVULNERABLE.and(ModFlags::STUNNED),
             ),
             Some(p.owner),

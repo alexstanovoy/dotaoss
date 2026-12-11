@@ -5,10 +5,11 @@ use bota_core::heroes::warlock::data::{
     WARLOCK_ELDRITCH_SUMMONING_V, WARLOCK_FATAL_BONDS_V, WARLOCK_RAIN_OF_CHAOS_V,
     WARLOCK_SHADOW_WORD_V, WARLOCK_UPHEAVAL_V,
 };
+use bota_core::heroes::warlock::stats::ShadowWordForm;
 use bota_core::heroes::warlock::{
     WARLOCK_GOLEM_SCEPTER_UNITS, WARLOCK_GOLEM_UNITS, WARLOCK_IMP_UNIT,
 };
-use bota_core::{DamageFlags, ModFlags, ModifierKind, StatDelta, clamp_to_map, rules};
+use bota_core::{DamageFlags, Laying, ModFlags, ModifierKind, clamp_to_map, rules};
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind, Vec2};
 
 use crate::engine::Entity;
@@ -191,13 +192,13 @@ impl World {
         let dps = self.lv_int(caster, &WARLOCK_SHADOW_WORD_V.damage, level);
         let dur = self.lv_ticks(caster, &WARLOCK_SHADOW_WORD_V.duration, level);
         let aoe = self.lv_int(caster, &WARLOCK_SHADOW_WORD_V.spell_aoe, level);
-        let ms_pct = self.lv_int(
-            caster,
-            &WARLOCK_SHADOW_WORD_V.shard_movement_speed_pct,
-            level,
-        );
         let on = uc.target;
         let ally = self.team.get(on) == Some(&uc.side);
+        let word = {
+            let values = self.caster_values(caster);
+            let laying = Laying::new(level, &values).with_form(ShadowWordForm::on(ally));
+            Self::effect_stat(EffectId::SHADOW_WORD, &laying).delta
+        };
         let interval = rules::TICKS_PER_SECOND as u16 / 2;
         let kind = ModifierKind::Periodic {
             effect: EffectId::SHADOW_WORD,
@@ -207,14 +208,7 @@ impl World {
             is_heal: ally,
             lethal: !ally,
             since: self.tick,
-            delta: bota_core::PeriodicStats {
-                move_speed_pct: if ally {
-                    ms_pct as i16
-                } else {
-                    -(ms_pct as i16)
-                },
-                ..bota_core::PeriodicStats::ZERO
-            },
+            delta: bota_core::PeriodicStats::of(word),
             flags: ModFlags::NONE,
         };
         self.put_stat_modifier(
@@ -250,7 +244,14 @@ impl World {
         if self.is_out_of_world(carrier) {
             return;
         }
-        let speed = delta.move_speed_pct.abs();
+        let speed = i32::from(delta.move_speed_pct.abs());
+        let kept = [speed];
+        let [enemy_slow, ally_haste] = [false, true].map(|ally| {
+            let laying = Laying::unbonused(0)
+                .with_form(ShadowWordForm::on(ally))
+                .with_kept(&kept);
+            Self::effect_stat(EffectId::SHADOW_WORD, &laying).delta
+        });
         let interval = u32::from(interval_ticks.max(1));
         let before = elapsed.saturating_sub(interval);
         let paid =
@@ -270,10 +271,7 @@ impl World {
                     target,
                     ModifierKind::stat_mod(
                         EffectId::SHADOW_WORD,
-                        StatDelta {
-                            move_speed_pct: if ally { speed } else { -speed },
-                            ..StatDelta::ZERO
-                        },
+                        if ally { ally_haste } else { enemy_slow },
                         ModFlags::NONE,
                     ),
                     Some(caster),
@@ -449,18 +447,13 @@ impl World {
             None,
             MAX_WARLOCK_GOLEMS_PER_OWNER,
         );
-        let bonus_armor = self.lv_int(owner, &WARLOCK_RAIN_OF_CHAOS_V.bonus_armor, lvl);
-        let bonus_resist = self.lv_int(owner, &WARLOCK_RAIN_OF_CHAOS_V.bonus_damage_resist, lvl);
         self.put_stat_modifier(
             golem,
             Modifier::new(
                 ModifierKind::stat_mod(
                     EffectId::WARLOCK_GOLEM_IMMOLATION,
-                    StatDelta {
-                        armor_tenths: (bonus_armor * 10) as i16,
-                        incoming_damage_pct: -(bonus_resist as i16),
-                        ..StatDelta::ZERO
-                    },
+                    self.laid_stat(EffectId::WARLOCK_GOLEM_IMMOLATION, owner, lvl)
+                        .delta,
                     ModFlags::NONE,
                 ),
                 Some(owner),
@@ -476,7 +469,6 @@ impl World {
     pub(crate) fn spawn_warlock_imp(&mut self, owner: Entity, pos: Vec2) -> Entity {
         let dur = self.lv_ticks(owner, &WARLOCK_ELDRITCH_SUMMONING_V.minor_imp_duration, 0);
         let hp = self.lv_int(owner, &WARLOCK_ELDRITCH_SUMMONING_V.imp_health, 0);
-        let speed = self.lv_int(owner, &WARLOCK_ELDRITCH_SUMMONING_V.imp_speed, 0);
         let imp = self.spawn_timed_summon(
             owner,
             AbilityId::ELDRITCH_SUMMONING,
@@ -497,18 +489,11 @@ impl World {
                 },
             );
         }
-        let extra_ms = speed - WARLOCK_IMP_UNIT.move_speed;
-        if extra_ms != 0 {
+        let extra_speed = self.laid_stat(EffectId::WARLOCK_IMP_SPEED, owner, 0).delta;
+        if extra_speed.move_speed != 0 {
             self.apply_ability_mod(
                 imp,
-                ModifierKind::stat_mod(
-                    EffectId::WARLOCK_IMP_SPEED,
-                    StatDelta {
-                        move_speed: extra_ms as i16,
-                        ..StatDelta::ZERO
-                    },
-                    ModFlags::NONE,
-                ),
+                ModifierKind::stat_mod(EffectId::WARLOCK_IMP_SPEED, extra_speed, ModFlags::NONE),
                 Some(owner),
                 AbilityId::ELDRITCH_SUMMONING,
                 Some(dur),
@@ -705,23 +690,15 @@ impl World {
         radius: i32,
         elapsed: u32,
     ) {
-        let slow_per_sec = self.lv_int(owner, &WARLOCK_UPHEAVAL_V.slow_per_second, lvl);
-        let max_slow = self.lv_int(owner, &WARLOCK_UPHEAVAL_V.max_slow, lvl);
         let linger = self
             .lv_ticks(owner, &WARLOCK_UPHEAVAL_V.duration, lvl)
             .max(1);
-        let slow_pct = (((elapsed as i64 * i64::from(slow_per_sec))
-            / i64::from(rules::TICKS_PER_SECOND)) as i32)
-            .max(slow_per_sec / 2)
-            .min(max_slow);
-        let slow_mod = ModifierKind::stat_mod(
-            EffectId::UPHEAVAL,
-            StatDelta {
-                move_speed_pct: -(slow_pct as i16),
-                ..StatDelta::ZERO
-            },
-            ModFlags::NONE,
-        );
+        let [slow, haste] = [EffectId::UPHEAVAL, EffectId::UPHEAVAL_ALLY].map(|effect| {
+            let values = self.caster_values(owner);
+            let laying = Laying::new(lvl, &values).with_age(elapsed, 0);
+            Self::effect_stat(effect, &laying).delta
+        });
+        let slow_mod = ModifierKind::stat_mod(EffectId::UPHEAVAL, slow, ModFlags::NONE);
         for enemy in self.enemy_area_targets(owner, center, crate::game::Radius::aoe(radius), true)
         {
             self.apply_ability_mod(
@@ -735,18 +712,7 @@ impl World {
 
         let aspd_per_sec = self.lv_int(owner, &WARLOCK_UPHEAVAL_V.aspd_per_second, lvl);
         if aspd_per_sec > 0 {
-            let aspd = (((elapsed as i64 * i64::from(aspd_per_sec))
-                / i64::from(rules::TICKS_PER_SECOND)) as i32)
-                .max(aspd_per_sec / 2)
-                .min(aspd_per_sec * 16);
-            let ally_mod = ModifierKind::stat_mod(
-                EffectId::UPHEAVAL_ALLY,
-                StatDelta {
-                    attack_speed: aspd as i16,
-                    ..StatDelta::ZERO
-                },
-                ModFlags::NONE,
-            );
+            let ally_mod = ModifierKind::stat_mod(EffectId::UPHEAVAL_ALLY, haste, ModFlags::NONE);
             for ally in self.allies_in_radius(owner, center, radius, true) {
                 self.apply_ability_mod(
                     ally,
