@@ -4,7 +4,7 @@ use std::io;
 use std::task::Waker;
 use std::time::Duration;
 
-use bota_proto::{ClientMsg, ServerMsg};
+use bota_proto::{ClientMsg, ReplayCamera, ServerMsg, SlotId};
 
 #[cfg(feature = "replay")]
 use crate::{ReplayPlayer, ReplayStatus};
@@ -190,6 +190,11 @@ pub trait MatchSource {
     fn playback(&mut self) -> Option<&mut dyn Playback> {
         None
     }
+
+    /// The recording's due camera for this seat, if it carries one.
+    fn replay_camera(&self, _slot: SlotId) -> Option<ReplayCamera> {
+        None
+    }
 }
 
 /// Connection or playback state as of the last poll.
@@ -255,6 +260,14 @@ impl MatchSource for Source {
             Self::Live(link) => link.status(),
             #[cfg(feature = "replay")]
             Self::Replay(player) => SourceStatus::Replay(player.status()),
+        }
+    }
+
+    fn replay_camera(&self, slot: SlotId) -> Option<ReplayCamera> {
+        match self {
+            Self::Live(link) => link.replay_camera(slot),
+            #[cfg(feature = "replay")]
+            Self::Replay(player) => player.camera(slot),
         }
     }
 

@@ -3,7 +3,7 @@
 use std::io;
 use std::time::Duration;
 
-use bota_proto::{ClientMsg, ServerMsg};
+use bota_proto::{ClientMsg, ReplayCamera, ServerMsg, SlotId};
 
 use crate::{MatchSource, Playback, ReplayPlayer, SourceStatus};
 
@@ -25,6 +25,10 @@ impl MatchSource for ReplayPlayer {
 
     fn playback(&mut self) -> Option<&mut dyn Playback> {
         Some(self)
+    }
+
+    fn replay_camera(&self, slot: SlotId) -> Option<ReplayCamera> {
+        self.camera(slot)
     }
 }
 
