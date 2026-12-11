@@ -78,13 +78,17 @@ impl ScenarioIr {
             .fold(0u32, u32::saturating_add)
     }
 
-    /// Returns total number of compiled assertions across all checkpoints.
+    /// Returns number of checkpoint and order assertions executed by each runner.
     #[must_use]
     pub fn assertion_count(&self) -> usize {
         self.steps
             .iter()
             .filter_map(|s| match s {
                 StepIr::Checkpoint(cp) => Some(cp.assertions.len()),
+                StepIr::Order {
+                    expect_rejected: Some(_),
+                    ..
+                } => Some(1),
                 _ => None,
             })
             .sum()

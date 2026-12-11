@@ -235,7 +235,7 @@ impl TestServer {
     pub(crate) fn note_raw_read(&self, what: impl FnOnce() -> String) -> bool {
         let by_test = !std::panic::Location::caller()
             .file()
-            .contains("bota_testkit");
+            .contains("bota_testkit/src/");
         if by_test
             && !self.is_recording_suppressed()
             && let Some(rec) = &self.recorder
@@ -488,11 +488,13 @@ impl TestServer {
 
     // --- Causal Waits & Combinators ---
 
+    #[track_caller]
     pub fn wait_until_opt(
         &mut self,
         timeout: Duration,
         pred: impl Fn(&TestServer) -> bool,
     ) -> bool {
+        self.note_raw_read(|| "custom wait predicate".into());
         self.suppress_depth
             .set(self.suppress_depth.get().saturating_add(1));
         let max_steps = self.duration_to_ticks_ceil(timeout);
@@ -551,6 +553,7 @@ impl TestServer {
         observe: impl Fn(&Self) -> bool,
         stop: impl Fn(&Self) -> bool,
     ) -> bool {
+        self.note_raw_read(|| "custom observation predicate".into());
         self.suppress_depth
             .set(self.suppress_depth.get().saturating_add(1));
         let (seq, time) = (self.current_seq(), self.game_time());
@@ -1031,10 +1034,10 @@ impl TestServer {
     #[track_caller]
     #[must_use]
     pub fn try_view(&self, seat: SeatHandle) -> Option<HeroSnap<'_>> {
+        let by_test = self.note_raw_read(|| format!("view of seat {}", seat.seat));
         let raw = self.own_hero_view(seat.index())?;
         let tick = self.current_tick();
         let actor_id = ActorRecId::Seat(seat.seat);
-        let by_test = self.note_raw_read(|| format!("view of seat {}", seat.seat));
         let rec_ctx = self.recorder.as_ref().map(|recorder| {
             if by_test
                 && !self.is_recording_suppressed()
@@ -1069,11 +1072,15 @@ impl TestServer {
         alive
     }
     #[must_use]
+    #[track_caller]
     pub fn entity_of(&self, viewer: SeatHandle, target: SeatHandle) -> Option<EntityId> {
+        self.note_raw_read(|| "entity visibility".into());
         self.try_resolve_seat_entity(viewer.index(), target)
     }
     #[must_use]
+    #[track_caller]
     pub fn courier(&self, seat: SeatHandle) -> Option<UnitHandle> {
+        self.note_raw_read(|| "courier".into());
         Some(UnitHandle::new(
             seat,
             self.sessions[seat.index()].own_courier()?.id,
@@ -1083,6 +1090,7 @@ impl TestServer {
     #[track_caller]
     #[must_use]
     pub fn unit_handle(&self, controller: SeatHandle, id: EntityId) -> UnitHandle {
+        self.note_raw_read(|| "unit handle".into());
         assert!(
             self.raw_view(controller.index()).unit(id).is_some(),
             "bota_testkit: entity {id:?} not visible to seat {} at t={}",
@@ -1092,11 +1100,13 @@ impl TestServer {
         UnitHandle::new(controller, id, false)
     }
     #[must_use]
+    #[track_caller]
     pub fn find_unit(
         &self,
         viewer: SeatHandle,
         pred: impl Fn(&UnitView) -> bool,
     ) -> Option<UnitHandle> {
+        self.note_raw_read(|| "unit search".into());
         let id = self
             .raw_view(viewer.index())
             .units
@@ -1117,11 +1127,13 @@ impl TestServer {
         })
     }
     #[must_use]
+    #[track_caller]
     pub fn find_units(
         &self,
         viewer: SeatHandle,
         pred: impl Fn(&UnitView) -> bool,
     ) -> Vec<UnitHandle> {
+        self.note_raw_read(|| "units search".into());
         self.raw_view(viewer.index())
             .units
             .iter()
@@ -1162,9 +1174,9 @@ impl TestServer {
     #[must_use]
     pub fn try_unit_view_for(&self, viewer: SeatHandle, unit: UnitHandle) -> Option<UnitSnap<'_>> {
         let idx = viewer.index();
+        let by_test = self.note_raw_read(|| format!("view of unit {:?}", unit.id()));
         let id = self.try_resolve_unit_entity(idx, unit)?;
         let raw = self.raw_view(idx).unit(id)?;
-        let by_test = self.note_raw_read(|| format!("view of unit {:?}", unit.id()));
         let rec_ctx = self.recorder.as_ref().and_then(|recorder| {
             let actor_id = recorder.try_borrow().ok()?.unit_rec_id(unit.id())?;
             let tick = self.current_tick();
@@ -1853,7 +1865,9 @@ impl TestServer {
     }
 
     #[must_use]
+    #[track_caller]
     pub fn recorded_tape(&self) -> &[ReplayRecord] {
+        self.note_raw_read(|| "recorded tape".into());
         &self.recorded_tape
     }
 
@@ -1884,6 +1898,7 @@ impl TestServer {
     }
 
     #[must_use]
+    #[track_caller]
     pub fn healed_on(&self, viewer: SeatHandle, target: SeatHandle, mark: Checkpoint) -> i32 {
         self.events_for(viewer)
             .since(mark)
@@ -1892,6 +1907,7 @@ impl TestServer {
             .total()
     }
     #[must_use]
+    #[track_caller]
     pub fn healed_on_by(
         &self,
         viewer: SeatHandle,
@@ -1907,6 +1923,7 @@ impl TestServer {
             .total()
     }
     #[must_use]
+    #[track_caller]
     pub fn ability_damage_since(
         &self,
         viewer: SeatHandle,
@@ -1921,6 +1938,7 @@ impl TestServer {
             .total()
     }
     #[must_use]
+    #[track_caller]
     pub fn attack_damage_since(
         &self,
         viewer: SeatHandle,

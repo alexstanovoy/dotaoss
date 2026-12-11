@@ -35,9 +35,9 @@ fn control_move_order_arrives_at_its_target() {
 fn control_pure_hit_lowers_hp_by_its_amount() {
     let (mut s, [sven, pudge]) = sven_and_pudge(Seat::rad(Hero::SVEN));
     let mark = s.checkpoint();
-    let max_hp = s.observe(pudge).max_hp.value();
+    let hp = s.observe(pudge).hp;
     s.deal_damage(sven, pudge, 150, Dk::Pure);
-    s.observe(pudge).hp.assert_eq(max_hp - 150);
+    (hp - s.observe(pudge).hp).assert_eq(150);
     s.observe_damage_since(mark, pudge).assert_eq(150);
 }
 
@@ -58,7 +58,9 @@ fn control_storm_bolt_damage_by_source_after_magic_resistance() {
 #[test]
 fn control_storm_bolt_spends_mana_and_starts_its_cooldown() {
     let (mut s, [sven, pudge]) = sven_and_pudge(Seat::rad(Hero::SVEN).learn(Ab::STORM_BOLT, 1));
-    let mana_before = s.observe(sven).mana.value();
+    // Level 1 Sven has 75 base mana plus 16 intelligence at 12 mana each.
+    let mana_before = 75 + 16 * 12;
+    s.observe(sven).mana.assert_eq(mana_before);
     s.hero(sven).cast_on(Ab::STORM_BOLT, pudge).until_cast();
     s.observe(sven).mana.assert_eq(mana_before - 110);
     s.observe(sven)
@@ -111,9 +113,9 @@ fn control_blink_dagger_lands_on_its_point_and_starts_its_cooldown() {
 fn control_faerie_fire_heals_its_amount_and_is_consumed() {
     let (mut s, [sven, pudge]) = sven_and_pudge(Seat::rad(Hero::SVEN).item(Item::FAERIE_FIRE));
     s.deal_damage(pudge, sven, 300, Dk::Pure);
-    let hp_before = s.observe(sven).hp.value();
+    let hp_before = s.observe(sven).hp;
     s.hero(sven).use_item(Item::FAERIE_FIRE).until_cast();
-    s.observe(sven).hp.assert_eq(hp_before + 85);
+    (hp_before - s.observe(sven).hp).assert_eq(-85);
     s.observe(sven).item(Item::FAERIE_FIRE).has.assert_false();
 }
 

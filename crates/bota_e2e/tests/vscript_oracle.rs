@@ -304,6 +304,19 @@ fn compiled_scenario_places_units_like_dota_and_reads_orders_from_their_effect()
 }
 
 #[test]
+fn compiled_scenario_requires_order_checks_and_causal_waits_to_finish() {
+    let mut sc = sven_vs_pudge_scenario();
+    sc.steps
+        .retain(|step| !matches!(step, StepIr::Checkpoint(_)));
+    assert_eq!(sc.assertion_count(), 2);
+    let lua = compile_to_vscript(&sc, &VscriptOptions::default()).unwrap();
+    assert!(lua.contains("local expected_checks = 2"));
+    assert!(lua.contains("assertions_total ~= expected_checks"));
+    assert!(lua.contains("wait timed out"));
+    assert!(!lua.contains("satisfied or wait_elapsed"));
+}
+
+#[test]
 fn run_in_bota_executes_scenario_ir_and_checks_all_assertions() {
     let sc = sven_vs_pudge_scenario();
     let res = run_in_bota(&sc).expect("run_in_bota succeeds");

@@ -126,6 +126,25 @@ class VscriptOracleTests(unittest.TestCase):
             oracle.classify_case_outcome({}, failed, [], ["view of seat 0"])[0], "mismatch"
         )
 
+    def test_case_cannot_pass_with_a_missing_assertion_record(self) -> None:
+        passed = [{"id": "a_0", "passed": True}]
+        for summary in [
+            {"passed": False, "assertions_total": 2, "assertions_failed": 1},
+            {"passed": True, "assertions_total": 2, "assertions_failed": 0},
+            {"passed": False, "assertions_total": 1, "assertions_failed": 1},
+        ]:
+            self.assertEqual(oracle.classify_case_outcome(summary, passed, [])[0], "error")
+
+    def test_bad_think_order_or_unchecked_reads_preclude_pass(self) -> None:
+        passed = [{"id": "a_0", "passed": True}]
+        for summary in [{"think_order_ok": False}, {"raw_read_count": 1}]:
+            self.assertEqual(oracle.classify_case_outcome(summary, passed, [])[0], "partial")
+
+    def test_missing_capture_or_actor_is_a_difference(self) -> None:
+        expected = [{"label": "start", "actors": [{"actor": "sven"}]}]
+        for captures in [[], [{"checkpoint": "start", "actors": []}]]:
+            self.assertTrue(oracle.compare_captures(expected, captures))
+
     def test_raw_reads_come_from_the_exported_scenario(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             lua = Path(td) / "wd__walk.lua"

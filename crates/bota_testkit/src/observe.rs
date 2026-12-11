@@ -151,18 +151,31 @@ impl<T> Observed<T> {
         Self { value, meta: None }
     }
 
+    fn note_raw_read(&self) {
+        if let Some(meta) = &self.meta
+            && let Some(ctx) = &meta.rec
+            && ctx.active()
+        {
+            ctx.recorder
+                .borrow_mut()
+                .note_raw_read(format!("raw {}", meta.prop.label()));
+        }
+    }
+
     /// Returns the underlying value by copy.
     #[must_use]
-    pub const fn value(&self) -> T
+    pub fn value(&self) -> T
     where
         T: Copy,
     {
+        self.note_raw_read();
         self.value
     }
 
     /// Consumes the wrapper and returns the underlying value.
     #[must_use]
     pub fn into_inner(self) -> T {
+        self.note_raw_read();
         self.value
     }
 
@@ -347,8 +360,8 @@ pub trait AssertPos {
 
 // --- Lowering helpers from Observed properties to AssertionKind ---
 
-/// bota positions are fixed point, Dota's floats: an exact position compares within half a unit.
-pub(crate) const POSITION_ROUNDING: f64 = 0.5;
+/// Up to 18432 map units: the coarsest f32 step is 2^-9, or 2^-10 at Dota's centred origin.
+pub(crate) const POSITION_ROUNDING: f64 = 1.0 / 512.0;
 
 fn lower_i32_eq(prop: &PropKind, expected: i32) -> Option<AssertionKind> {
     match prop {
@@ -1145,7 +1158,7 @@ impl AssertPos for Observed<Vec2> {
             Some(AssertionKind::PosNear {
                 x: f64::from(target.x.to_f32()),
                 y: f64::from(target.y.to_f32()),
-                tol: f64::from(radius.to_f32()).max(POSITION_ROUNDING),
+                tol: f64::from(radius.to_f32()),
             }),
             "assert_near",
         );
@@ -1722,6 +1735,17 @@ mod fixed_ord_recording_tests {
     fn recorded_ir(mut s: crate::TestServer) -> crate::vscript::ScenarioIr {
         let rec_rc = s.recorder.take().expect("attached recorder");
         rec_rc.borrow().scenario_clone()
+    }
+
+    #[test]
+    fn raw_observations_are_reported_alongside_real_checks() {
+        let (s, sven) = recorded_sven();
+        s.observe(sven).alive.assert_true();
+        assert!(s.observe(sven).max_hp.value() > 0);
+        assert!(s.observe(sven).mana.into_inner() > 0);
+        let ir = recorded_ir(s);
+        assert_eq!(ir.assertion_count(), 1);
+        assert_eq!(ir.raw_reads.len(), 2, "{:?}", ir.raw_reads);
     }
 
     #[test]
