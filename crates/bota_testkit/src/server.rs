@@ -495,6 +495,10 @@ impl TestServer {
         pred: impl Fn(&TestServer) -> bool,
     ) -> bool {
         self.note_raw_read(|| "custom wait predicate".into());
+        self.poll_condition(timeout, pred)
+    }
+
+    fn poll_condition(&mut self, timeout: Duration, pred: impl Fn(&TestServer) -> bool) -> bool {
         self.suppress_depth
             .set(self.suppress_depth.get().saturating_add(1));
         let max_steps = self.duration_to_ticks_ceil(timeout);
@@ -520,8 +524,21 @@ impl TestServer {
         desc: &str,
         pred: impl Fn(&TestServer) -> bool,
     ) {
+        self.note_raw_read(|| "custom wait predicate".into());
+        self.wait_for_condition(timeout, desc, pred);
+    }
+
+    // A built-in causal wait records its event separately. Caller tracking
+    // would otherwise misclassify its inner predicate as a raw test read.
+    #[track_caller]
+    fn wait_for_condition(
+        &mut self,
+        timeout: Duration,
+        desc: &str,
+        pred: impl Fn(&TestServer) -> bool,
+    ) {
         let (seq, time) = (self.current_seq(), self.game_time());
-        if !self.wait_until_opt(timeout, pred) {
+        if !self.poll_condition(timeout, pred) {
             self.fail_diag(
                 &format!(
                     "timed out after {} waiting for: {desc}",
@@ -642,7 +659,7 @@ impl TestServer {
         let tick_before = self.current_tick();
         let (a, mark) = (actor.into_actor(), self.checkpoint());
         let max_ticks = self.duration_to_ticks_min1(timeout);
-        self.wait_until(timeout, &format!("{a:?} dies"), |s| match a {
+        self.wait_for_condition(timeout, &format!("{a:?} dies"), |s| match a {
             ActorRef::Seat(seat) => {
                 !s.is_alive(seat)
                     || (!s.known_entities_of_seat(seat.index(), seat).is_empty()
@@ -664,6 +681,8 @@ impl TestServer {
                 WaitEventIr::Death { actor: name },
                 max_ticks,
             );
+        } else {
+            self.note_raw_read(|| "unmapped causal wait".into());
         }
     }
 
@@ -703,7 +722,7 @@ impl TestServer {
             "{a:?} {verb} {:?}",
             status_names(StatusFlags { bits: flag })
         );
-        self.wait_until(timeout, &desc, |s| {
+        self.wait_for_condition(timeout, &desc, |s| {
             let has = s.try_actor_view(a).is_some_and(|u| u.has_status(flag));
             has == expected
         });
@@ -720,6 +739,8 @@ impl TestServer {
                 },
                 max_ticks,
             );
+        } else {
+            self.note_raw_read(|| "unmapped causal wait".into());
         }
     }
 
@@ -756,7 +777,7 @@ impl TestServer {
         let max_ticks = self.duration_to_ticks_min1(timeout);
         let verb = if expected { "gains" } else { "loses" };
         let desc = format!("{a:?} {verb} {eff:?}");
-        self.wait_until(timeout, &desc, |s| {
+        self.wait_for_condition(timeout, &desc, |s| {
             let has = s.try_actor_view(a).is_some_and(|u| u.has_effect(eff));
             has == expected
         });
@@ -774,6 +795,8 @@ impl TestServer {
                 },
                 max_ticks,
             );
+        } else {
+            self.note_raw_read(|| "unmapped causal wait".into());
         }
     }
 
@@ -864,7 +887,7 @@ impl TestServer {
         let tick_before = self.current_tick();
         let mark = self.checkpoint();
         let max_ticks = self.duration_to_ticks_min1(timeout);
-        self.wait_until(
+        self.wait_for_condition(
             timeout,
             &format!(
                 "seat {} observes damage on seat {}",
@@ -885,6 +908,8 @@ impl TestServer {
                 },
                 max_ticks,
             );
+        } else {
+            self.note_raw_read(|| "unmapped causal wait".into());
         }
     }
 
