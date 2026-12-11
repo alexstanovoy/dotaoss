@@ -3566,11 +3566,6 @@ impl Converter {
             self.stats.orders_emitted += orders.len() as u64;
             writer.record(&ReplayRecord::Orders { tick, orders });
         }
-        if let Some(facts) = side_facts
-            && !facts.is_empty()
-        {
-            writer.record(&ReplayRecord::SideFacts(facts));
-        }
         for (slot, (previous, current)) in self.recorded_cameras.iter_mut().zip(cameras).enumerate()
         {
             if let Some(view) = current
@@ -3583,6 +3578,12 @@ impl Converter {
                     view,
                 });
             }
+        }
+        // Keep the projection facts beside the snapshot they describe.
+        if let Some(facts) = side_facts
+            && !facts.is_empty()
+        {
+            writer.record(&ReplayRecord::SideFacts(facts));
         }
         self.stats.snapshots_emitted += 1;
         writer.record(&ReplayRecord::Msg(ServerMsg::Snapshot { view }));
