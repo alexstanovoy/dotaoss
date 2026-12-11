@@ -129,6 +129,26 @@ fn validate_scenario(scenario: &ScenarioIr) -> Result<(), CompileError> {
                 }
             }
             StepIr::Cheat { op } => validate_cheat(&mut actors, op)?,
+            StepIr::BindSummon {
+                actor,
+                owner,
+                ability_key,
+                ordinal,
+                ..
+            } => {
+                check_actor(&actors, owner)?;
+                if let Some(ability_key) = ability_key
+                    && resolve_ability_key(ability_key).is_none()
+                {
+                    return Err(CompileError::UnknownAbility(ability_key.clone()));
+                }
+                if *ordinal >= 32 {
+                    return Err(CompileError::Unsupported(UnsupportedReason::Other(
+                        "summon ordinal exceeds 31".into(),
+                    )));
+                }
+                actors.push(actor);
+            }
             StepIr::Checkpoint(cp) => {
                 for a in &cp.capture_actors {
                     check_actor(&actors, a)?;
@@ -157,7 +177,8 @@ fn validate_scenario(scenario: &ScenarioIr) -> Result<(), CompileError> {
                 | WaitEventIr::Death { actor }
                 | WaitEventIr::CastComplete { actor, .. }
                 | WaitEventIr::ItemUsed { actor, .. }
-                | WaitEventIr::Arrived { actor, .. } => check_actor(&actors, actor)?,
+                | WaitEventIr::Arrived { actor, .. }
+                | WaitEventIr::HealthDecreased { actor, .. } => check_actor(&actors, actor)?,
             },
             StepIr::AdvanceTicks { .. } => {}
         }
@@ -218,7 +239,7 @@ fn validate_order(actors: &[&str], order: &OrderIr) -> Result<(), CompileError> 
             }
             Ok(())
         }
-        OrderIr::UseItemTarget { item_key, target } => {
+        OrderIr::UseItemTarget { item_key, target } | OrderIr::GiveItem { item_key, target } => {
             if resolve_item_key(item_key).is_none() {
                 return Err(CompileError::UnknownItem(item_key.clone()));
             }
@@ -518,6 +539,7 @@ local function order_state(u, kind, obj, name)
   if obj ~= nil and not obj:IsNull() then
     s.cd = obj:GetCooldownTimeRemaining()
     s.level = obj:GetLevel()
+    s.hidden = obj.IsHidden and obj:IsHidden() or false
     s.toggle = obj.GetToggleState and obj:GetToggleState() or false
     s.charges = obj.GetCurrentCharges and obj:GetCurrentCharges() or 0
     s.slot = obj.GetItemSlot and obj:GetItemSlot() or -1
@@ -539,6 +561,7 @@ local function order_taken(u, s)
     if obj:IsNull() then return s.kind == "item" end
     return started or obj:IsInAbilityPhase() or obj:IsChanneling() or u:GetCurrentActiveAbility() == obj
       or obj:GetCooldownTimeRemaining() > s.cd + 0.01 or u:GetMana() < s.mana - 0.5
+      or (obj.IsHidden and obj:IsHidden() ~= s.hidden)
       or (obj.GetToggleState and obj:GetToggleState() ~= s.toggle)
       or (obj.GetCurrentCharges and obj:GetCurrentCharges() ~= s.charges)
   elseif s.kind == "learn" then
@@ -916,6 +939,23 @@ fn emit_scenario_body(out: &mut String, scenario: &ScenarioIr, options: &Vscript
                 );
                 emit_cheat(out, op, options.comments);
                 let _ = writeln!(out, "  end }}");
+                // SpawnUnit consumes a simulation step. The new unit must enter vision
+                // before a following cast can address it.
+                if matches!(op, CheatOpIr::SpawnUnit { .. }) {
+                    let _ = writeln!(
+                        out,
+                        "  steps[#steps + 1] = {{ kind = \"advance\", ticks = 1 }}"
+                    );
+                }
+            }
+            StepIr::BindSummon {
+                actor,
+                owner,
+                unit_key,
+                ordinal,
+                ability_key,
+            } => {
+                emit_summon_binding(out, actor, owner, unit_key, *ordinal, ability_key.is_none());
             }
             StepIr::Checkpoint(cp) => {
                 let _ = writeln!(
@@ -1017,7 +1057,12 @@ fn emit_scenario_body(out: &mut String, scenario: &ScenarioIr, options: &Vscript
           finish_case()
           return nil
         end
-        if satisfied or wait_elapsed >= st.max_ticks then
+        if not satisfied and wait_elapsed >= st.max_ticks then
+          fatal_error = string.format("tick %d step %d: wait timed out after %d ticks", current_tick, step_idx, wait_elapsed)
+          finish_case()
+          return nil
+        end
+        if satisfied then
           wait_ctx = nil
           step_idx = step_idx + 1
         else
@@ -1037,6 +1082,52 @@ end
     );
 }
 
+fn emit_summon_binding(
+    out: &mut String,
+    actor: &str,
+    owner: &str,
+    unit_key: &str,
+    ordinal: u8,
+    illusion: bool,
+) {
+    let (actor, owner, key) = (lua_str(actor), lua_str(owner), lua_str(unit_key));
+    let index = u16::from(ordinal) + 1;
+    let _ = writeln!(
+        out,
+        "  steps[#steps + 1] = {{ kind = \"wait\", max_ticks = 90,"
+    );
+    let _ = writeln!(out, "    done = function(ctx)");
+    let _ = writeln!(out, "      local owner = actors[{owner}]");
+    let _ = writeln!(out, "      local matches = {{}}");
+    let _ = writeln!(
+        out,
+        "      for _, u in ipairs(FindUnitsInRadius(owner:GetTeamNumber(), owner:GetAbsOrigin(), nil, FIND_UNITS_EVERYWHERE, DOTA_UNIT_TARGET_TEAM_FRIENDLY, DOTA_UNIT_TARGET_ALL, DOTA_UNIT_TARGET_FLAG_INVULNERABLE + DOTA_UNIT_TARGET_FLAG_OUT_OF_WORLD, FIND_ANY_ORDER, false)) do"
+    );
+    let _ = writeln!(
+        out,
+        "        if u ~= owner and u:GetUnitName() == {key} and (not {illusion} or u:IsIllusion()) and (u:GetOwnerEntity() == owner or (owner:GetPlayerOwnerID() >= 0 and u:GetPlayerOwnerID() == owner:GetPlayerOwnerID())) then matches[#matches + 1] = u end"
+    );
+    let _ = writeln!(out, "      end");
+    let _ = writeln!(
+        out,
+        "      table.sort(matches, function(a, b) return a:entindex() < b:entindex() end)"
+    );
+    let _ = writeln!(
+        out,
+        "      local u = matches[{index}]; if not safe_alive(u) then return false end"
+    );
+    let _ = writeln!(
+        out,
+        "      actors[{actor}] = u; ent_to_actor[u:entindex()] = {actor}; damage_taken[{actor}] = 0; spawned[#spawned + 1] = u"
+    );
+    let _ = writeln!(out, "      return true");
+    let _ = writeln!(out, "    end }}");
+    let _ = writeln!(
+        out,
+        "  steps[#steps + 1] = {{ kind = \"exec\", fn = function() if not safe_alive(actors[{actor}]) then error(\"owned summon binding failed: \" .. {key}) end end }}"
+    );
+}
+
 fn emit_wait_step(out: &mut String, event: &WaitEventIr, max_ticks: u32, comments: bool) {
     if comments {
         let _ = writeln!(out, "  -- Causal wait (max {max_ticks}t): {event:?}");
@@ -1046,6 +1137,16 @@ fn emit_wait_step(out: &mut String, event: &WaitEventIr, max_ticks: u32, comment
         "  steps[#steps + 1] = {{ kind = \"wait\", max_ticks = {max_ticks},"
     );
     match event {
+        WaitEventIr::HealthDecreased {
+            actor,
+            from_checkpoint,
+        } => {
+            let (actor, checkpoint) = (lua_str(actor), lua_str(from_checkpoint));
+            let _ = writeln!(
+                out,
+                "    done = function(ctx) local u = actors[{actor}]; local base = checkpoint_hp[{checkpoint}] and checkpoint_hp[{checkpoint}][{actor}]; if base == nil then error(\"missing HP snapshot\") end; return (safe_alive(u) and u:GetHealth() or 0) < base end,"
+            );
+        }
         WaitEventIr::Damage { victim, inflictor } => {
             let v = lua_str(victim);
             if let Some(ik) = inflictor {
@@ -1466,10 +1567,32 @@ fn emit_order(
                 "        pre_cast_snap[{a} .. \":\" .. {ak}] = {{ cd = ab and ab:GetCooldownTimeRemaining() or 0, mana = safe_alive(u) and u:GetMana() or 0 }}"
             );
             let _ = writeln!(out, "        obs = order_state(u, \"cast\", ab, nil)");
-            let _ = writeln!(
-                out,
-                "        if ab then ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_CAST_POSITION, Position = {p}, AbilityIndex = ab:entindex(), Queue = false}}) end"
-            );
+            if resolve_ability_key(ability_key)
+                .and_then(bota_core::ability_def)
+                .is_some_and(|def| def.aim == bota_proto::Aim::Tree)
+            {
+                let _ = writeln!(
+                    out,
+                    "        local trees = GridNav:GetAllTreesAroundPoint({p}, 1, false)"
+                );
+                let _ = writeln!(
+                    out,
+                    "        if #trees ~= 1 then error(\"expected one tree at target\") end"
+                );
+                let _ = writeln!(
+                    out,
+                    "        local tree_id = GetTreeIdForEntityIndex(trees[1]:entindex())"
+                );
+                let _ = writeln!(
+                    out,
+                    "        if ab then ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_CAST_TARGET_TREE, TargetIndex = tree_id, AbilityIndex = ab:entindex(), Queue = false}}) end"
+                );
+            } else {
+                let _ = writeln!(
+                    out,
+                    "        if ab then ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_CAST_POSITION, Position = {p}, AbilityIndex = ab:entindex(), Queue = false}}) end"
+                );
+            }
         }
         OrderIr::CastVector {
             ability_key,
@@ -1614,6 +1737,18 @@ fn emit_order(
             let _ = writeln!(
                 out,
                 "        if it then ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_SELL_ITEM, AbilityIndex = it:entindex(), PlayerID = u:GetPlayerOwnerID(), Queue = false}}) end"
+            );
+        }
+        OrderIr::GiveItem { item_key, target } => {
+            let (key, target) = (lua_str(item_key), lua_str(target));
+            let _ = writeln!(
+                out,
+                "        local it, target = find_item_by_name(u, {key}), actors[{target}]"
+            );
+            let _ = writeln!(out, "        obs = order_state(u, \"drop\", it, {key})");
+            let _ = writeln!(
+                out,
+                "        if it and safe_valid(target) then ExecuteOrderFromTable({{ UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_GIVE_ITEM, TargetIndex = target:entindex(), AbilityIndex = it:entindex(), Queue = false }}) end"
             );
         }
         OrderIr::DropItem { item_key, pos } => {
@@ -1933,6 +2068,28 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
     let bug = lua_bug_args(a.expected_dota_bug.as_ref());
     let _ = writeln!(out, "      do local u = actors[{actor}]");
     match &a.kind {
+        AssertionKind::HealthFractionNear { expected, tol } => {
+            let _ = writeln!(
+                out,
+                "        local fraction = safe_valid(u) and u:GetMaxHealth() > 0 and u:GetHealth() / u:GetMaxHealth() or 0"
+            );
+            let _ = writeln!(
+                out,
+                "        assert_near({cp}, {aid}, {actor}, \"health_fraction\", fraction, {expected}, {tol}{bug})"
+            );
+        }
+        AssertionKind::MaxHpEq { expected } => {
+            let _ = writeln!(
+                out,
+                "        assert_near({cp}, {aid}, {actor}, \"max_hp\", safe_valid(u) and u:GetMaxHealth() or 0, {expected}, 0{bug})"
+            );
+        }
+        AssertionKind::MaxManaEq { expected } => {
+            let _ = writeln!(
+                out,
+                "        assert_near({cp}, {aid}, {actor}, \"max_mana\", safe_valid(u) and math.floor(u:GetMaxMana()) or 0, {expected}, 0{bug})"
+            );
+        }
         AssertionKind::HpEq { expected } => {
             let _ = writeln!(
                 out,
@@ -2013,6 +2170,13 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
                 "        assert_bool({cp}, {aid}, {actor}, \"alive\", safe_alive(u), {exp}{bug})"
             );
         }
+        AssertionKind::PositionOutside { x, y, radius } => {
+            let target = lua_vec(Pos2::new(*x, *y));
+            let _ = writeln!(
+                out,
+                "        assert_bool({cp}, {aid}, {actor}, \"outside\", safe_valid(u) and (u:GetAbsOrigin() - {target}):Length2D() > {radius}, true{bug})"
+            );
+        }
         AssertionKind::PosNear { x, y, tol } => {
             let target = lua_vec(Pos2::new(*x, *y));
             let _ = writeln!(
@@ -2073,7 +2237,7 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
             );
             let _ = writeln!(
                 out,
-                "        assert_near({cp}, {aid}, {actor}, {prop}, ab and ab:GetCooldownTimeRemaining() or -1, {expected:.3}, {tol:.3}{bug})"
+                "        assert_near({cp}, {aid}, {actor}, {prop}, ab and ab:GetCooldownTimeRemaining() or -1, {expected:.9}, {tol:.9}{bug})"
             );
         }
         AssertionKind::AbilityChargesEq {
@@ -2103,7 +2267,7 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
             );
             let _ = writeln!(
                 out,
-                "        assert_eq({cp}, {aid}, {actor}, {prop}, ab and ab:GetLevel() or -1, {expected}{bug})"
+                "        assert_eq({cp}, {aid}, {actor}, {prop}, ab and ab:GetLevel() or 0, {expected}{bug})"
             );
         }
         AssertionKind::ItemCooldownEq { item_key, expected } => {
@@ -2125,7 +2289,7 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
             let _ = writeln!(out, "        local it = find_item_by_name(u, {ik})");
             let _ = writeln!(
                 out,
-                "        assert_near({cp}, {aid}, {actor}, {prop}, it and it:GetCooldownTimeRemaining() or -1, {expected:.3}, {tol:.3}{bug})"
+                "        assert_near({cp}, {aid}, {actor}, {prop}, it and it:GetCooldownTimeRemaining() or -1, {expected:.9}, {tol:.9}{bug})"
             );
         }
         AssertionKind::ItemChargesEq { item_key, expected } => {
@@ -2155,7 +2319,7 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
         AssertionKind::ArmorNear { expected, tol } => {
             let _ = writeln!(
                 out,
-                "        assert_near({cp}, {aid}, {actor}, \"armor\", safe_valid(u) and u:GetPhysicalArmorValue(false) or -999, {expected:.3}, {tol:.3}{bug})"
+                "        assert_near({cp}, {aid}, {actor}, \"armor\", safe_valid(u) and u:GetPhysicalArmorValue(false) or -999, {expected:.9}, {tol:.9}{bug})"
             );
         }
         AssertionKind::ArmorRange { min, max } => {
@@ -2173,7 +2337,7 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
         AssertionKind::MoveSpeedNear { expected, tol } => {
             let _ = writeln!(
                 out,
-                "        assert_near({cp}, {aid}, {actor}, \"move_speed\", safe_valid(u) and u:GetIdealSpeed() or -1, {expected:.3}, {tol:.3}{bug})"
+                "        assert_near({cp}, {aid}, {actor}, \"move_speed\", safe_valid(u) and u:GetIdealSpeed() or -1, {expected:.9}, {tol:.9}{bug})"
             );
         }
         AssertionKind::MoveSpeedRange { min, max } => {

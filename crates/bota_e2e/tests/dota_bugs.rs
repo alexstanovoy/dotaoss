@@ -14,9 +14,7 @@ use bota_proto::{
     AbilityId as Ab, CreepTier, EffectId as Ef, EventKind, Fixed, HeroId, ItemId, ItemSlot, Order,
     StatusFlags as Sf, Target, Team, UnitKind, Vec2,
 };
-use bota_testkit::{
-    ARENA_WEST, DurationExt, Seat, TestServer, arena_east, arena_offset, dist_units, offset,
-};
+use bota_testkit::{ARENA_WEST, DurationExt, Seat, TestServer, arena_east, arena_offset, offset};
 
 fn item(key: &str) -> ItemId {
     item_by_key(key).unwrap_or_else(|| panic!("unknown item key: {key}"))
@@ -43,25 +41,21 @@ fn dota_bug_lich_frost_shield_heals_ice_spire_pip() {
     s.hero(lich)
         .cast_on(Ab::ICE_SPIRE, arena_east(320))
         .until_cast();
-    let spire = s.wait_spawn(lich, "Ice Spire stands", |u| {
-        u.effects.iter().any(|e| e.id == Ef::LICH_ICE_SPIRE)
-    });
-    let full = s.unit_view(spire).hit_health.expect("Ice Spire pip health");
+    let spire = s.summoned(lich, Ab::ICE_SPIRE, "npc_dota_lich_ice_spire", 0);
+    let full = s.observe(spire).hp;
+    s.observe(spire).health_fraction.assert_eq(Fixed::ONE);
     s.hero(drow).attack(spire);
-    s.wait_until(2.5.s(), "Drow removes 1 pip", |s| {
-        s.unit_view(spire).hit_health.unwrap() < full
-    });
+    s.wait_health_decrease(spire, full);
     s.hero(drow).stop();
-    assert_eq!(
-        s.unit_view(spire).hit_health,
-        Some(full - Fixed::from_int(4))
-    );
+    // The data gives four hero attacks (16 creep attacks), so one removes a quarter.
+    s.observe(spire)
+        .health_fraction
+        .assert_eq(Fixed::from_ratio(3, 4));
     s.hero(lich)
         .cast_on(Ab::FROST_SHIELD, spire)
         .until_effect(spire, Ef::LICH_FROST_SHIELD);
-    s.wait_until(2.s(), "Frost Shield restores Ice Spire pip", |s| {
-        s.unit_view(spire).hit_health == Some(full)
-    });
+    s.advance(2.s());
+    s.observe(spire).health_fraction.assert_eq(Fixed::ONE);
 }
 
 /// Known Dota 7.42a bug: Grimstroke Soulbind misses Ink Trail on Soulbind trigger in Dota 7.42a.
@@ -198,11 +192,11 @@ fn dota_bug_vile_phial_scales_heal_reduction_by_illusion_potency() {
     )
     .build();
     s.hero(tb).cast(Ab::CONJURE_IMAGE).until_cast();
-    let ill = s.require_unit(tb, |u| u.is_illusion);
-    s.hero(tb).at(arena_east(-1500)).stop();
+    let ill = s.illusion(tb, 0);
+    s.hero(tb).at(arena_east(1500)).stop();
     s.unit(ill).attack(axe);
     s.wait_effect(axe, Ef::VILE_PHIAL_POISON);
-    s.unit(ill).move_to(arena_east(-1500));
+    s.unit(ill).move_to(arena_east(1500));
     s.hero(axe).set_pools(40, 100);
     let healed = s
         .measure(axe, |s| {
@@ -261,9 +255,10 @@ fn dota_bug_leshrac_split_earth_stuns_exact_1_7s() {
         .cast_on(Ab::SPLIT_EARTH, arena_east(300))
         .until_cast();
     s.wait_status(axe, Sf::STUNNED);
-    s.advance(1.6.s());
+    // 1666 ms rounds up to 50 ticks and 33 ms to one. The stun ends at 51.
+    s.advance(1666.ms());
     s.observe(axe).stunned.assert_true();
-    s.advance(150.ms());
+    s.advance(33.ms());
     s.observe(axe)
         .stunned
         .expect_dota_bug(
@@ -461,13 +456,13 @@ fn dota_bug_meepo_shard_carried_creep_no_damage_share() {
         "Meepo Shard Divided We Stand does not share damage with carried allied creep (Dota 7.42a defect)",
     )
     .build();
-    let creep = s.spawn_demo_melee_creep(meepo, Team::Radiant, arena_east(80));
+    let creep = s.spawn_demo_melee_creep(meepo, Team::Radiant, arena_offset(0, 145));
     let creep_hp0 = s.observe_unit(creep).hp.value();
     s.hero(meepo)
         .cast_on(Ab::DIVIDED_WE_STAND, creep)
         .until_cast();
     s.observe(meepo).has_effect(Ef::FLING_CARRIER).assert_true();
-    s.expect_effect(creep, Ef::FLING_CARRIED);
+    s.observe(creep).has_effect(Ef::FLING_CARRIED).assert_true();
 
     let mark = s.checkpoint();
     s.hero(foe).use_item_on(ItemId::DAGON, meepo).until_hit();
@@ -565,7 +560,8 @@ fn dota_bug_nullifier_reduces_allied_hero_forced_movement() {
     s.hero(sven).move_to(arena_east(30));
     s.advance(170.ms());
     s.hero(sven).stop();
-    let start = s.observe(sven).pos.value();
+    let start = arena_east(30);
+    s.observe(sven).pos.assert_eq(start);
 
     s.hero(axe)
         .use_item_on("item_nullifier", sven)
@@ -573,20 +569,19 @@ fn dota_bug_nullifier_reduces_allied_hero_forced_movement() {
     s.hero(snap).cast_on(Ab::FIRESNAP_COOKIE, sven).until_cast();
     s.advance(1.5.s());
 
-    // Normal Firesnap Cookie hops ~425u east; 60% Nullifier reduction shortens it to ~170u.
-    let reduced_target = offset(start, 170, 0);
+    // 425 × (1 − 0.60) = 170 units. Face east by walking before the cast.
+    // The walk may finish after a turn. Check the hop length, independent of yaw.
+    // Q16.16 heading, speed and per-step rounding are below 0.01 units over the hop.
+    let reduced = Fixed::from_int(170);
+    let quantum = Fixed::from_ratio(1, 100);
     s.observe(sven)
         .pos
         .expect_dota_bug(
             "dota-742a-nullifier-allied-forced-move",
             "Nullifier reduces allied forced movement from hero abilities (~170u vs Dota 7.42a unreduced ~425u)",
         )
-        .assert_near(reduced_target, Fixed::from_int(60));
-    assert!(
-        dist_units(s.view(sven).pos, start) <= 210,
-        "Sven hopped too far under Nullifier: {}",
-        dist_units(s.view(sven).pos, start)
-    );
+        .assert_near(start, reduced + quantum);
+    s.observe(sven).pos.assert_outside(start, reduced - quantum);
 }
 
 /// Known Dota 7.42a bug: Grimstroke Manta illusion fails to apply Ink Trail debuff in Dota 7.42a.
@@ -606,10 +601,10 @@ fn dota_bug_manta_grimstroke_illusion_applies_ink_trail() {
     .build();
     s.hero(grim).use_item(ItemId::MANTA).until_cast();
     s.advance(150.ms());
-    let ill = s.require_unit(grim, |u| u.is_illusion);
-    s.hero(grim).at(arena_east(-900)).hold();
+    let ill = s.illusion(grim, 0);
+    s.hero(grim).at(arena_east(1500)).hold();
     s.unit(ill).attack(sven);
-    s.wait_for_effect(sven, Ef::INK_TRAIL_DEBUFF, 2.5.s());
+    s.advance(2.5.s());
     s.observe(sven)
         .has_effect(Ef::INK_TRAIL_DEBUFF)
         .expect_dota_bug(
@@ -651,8 +646,8 @@ fn dota_bug_siege_creep_vs_tower_damage() {
     // Dire mid T1 has 12 armor -> multiplier = 1 - (0.06*12)/(1 + 0.06*12) = 1/1.72 ≈ 0.5814.
     // Siege creep (35..46) * 2.5 * 0.5814 ≈ 51..67 exact (Dota truncates intermediate integer steps).
     assert!(
-        (50..=70).contains(&dmg),
-        "expected exact 250% Siege vs T1 damage in 50..=70, got {dmg}"
+        (51..=67).contains(&dmg),
+        "expected exact 250% Siege vs T1 damage in 51..=67, got {dmg}"
     );
 }
 
@@ -769,12 +764,12 @@ fn dota_bug_void_spirit_resonant_pulse_absorbs_physical_spells() {
 fn dota_bug_mars_arena_of_blood_exact_center_takes_zero_wall_spear_damage() {
     let (mut s, [mars, doom]) = TestServer::arena([
         Seat::rad(HeroId::MARS)
-            .at(Vec2::from_ints(11500, 2500))
+            .at(ARENA_WEST)
             .level(20)
             .learn(Ab::ARENA_OF_BLOOD, 1)
             .disarmed(),
         Seat::dire(HeroId::DOOM_BRINGER)
-            .at(Vec2::from_ints(11820, 2500))
+            .at(arena_east(320))
             .level(11)
             .disarmed(),
     ])

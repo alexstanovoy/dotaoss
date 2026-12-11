@@ -26,7 +26,8 @@ fn bota_bug_unit_target_cast_starts_from_too_far_away() {
             x: ARENA_WEST.x + fixed!(281.667),
             y: ARENA_WEST.y,
         },
-        fixed!(1),
+        // 26 steps of 325/30. Round only the vector arithmetic.
+        fixed!(0.01),
     );
 }
 
@@ -52,8 +53,7 @@ fn bota_bug_blink_onto_a_cliff_edge_keeps_the_hull_overlapping_it() {
 }
 
 /// The same with a tree: aimed at (8250, 5000), 8 units above the tree at (8192, 4928) whose
-/// GridNav square spans (8128..8256, 4864..4992), Dota lands the hero at (8308, 5000)
-/// (`wip/bota-oracle-fix/scratch/job1/cat1_ts10_b40.json`); bota leaves it at the aim,
+/// GridNav square spans (8128..8256, 4864..4992). Dota resolves the overlap. bota leaves it at the aim,
 /// overlapping the tree.
 #[test]
 fn bota_bug_blink_next_to_a_tree_keeps_the_hull_overlapping_it() {
@@ -66,7 +66,12 @@ fn bota_bug_blink_next_to_a_tree_keeps_the_hull_overlapping_it() {
         .use_item_on(ItemId::BLINK_DAGGER, Vec2::from_ints(8250, 5000))
         .until_cast();
     s.advance(100.ms());
-    s.observe(axe)
-        .pos
-        .assert_near(Vec2::from_ints(8308, 5000), fixed!(0.01));
+    // The nearest point on the blocked square must be outside the open
+    // 24-unit hull. The search may select either adjacent clear cell.
+    let landing = s.observe(axe).pos;
+    landing.assert_outside(
+        Vec2::from_ints(8250, 4992),
+        fixed!(24) - bota_proto::Fixed::from_ratio(1, 65536),
+    );
+    landing.assert_near(Vec2::from_ints(8250, 5000), fixed!(64));
 }

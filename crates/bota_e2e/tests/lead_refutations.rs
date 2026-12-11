@@ -1,7 +1,7 @@
 //! Client-lane leads that live Dota 7.42a (build 6997) refutes: bota already matches Dota.
 //! Each test passed in bota and in the VScript oracle on live Dota.
 
-use bota_proto::{AbilityId as Ab, HeroId, Team, UnitKind, Vec2, fixed};
+use bota_proto::{AbilityId as Ab, HeroId, Team, Vec2, fixed};
 use bota_testkit::{DurationExt, Seat, TestServer, arena_east};
 
 #[test]
@@ -34,7 +34,9 @@ fn wolf_bite_leaves_lycan_where_he_cast_it() {
     .build();
     s.hero(lycan).cast_on(Ab::WOLF_BITE, ally).until_cast();
     s.advance(500.ms());
-    s.observe(lycan).pos.assert_near(arena_east(0), fixed!(16));
+    s.observe(lycan)
+        .pos
+        .assert_near(arena_east(0), fixed!(0.01));
 }
 
 #[test]
@@ -137,7 +139,7 @@ fn drow_does_not_resume_her_attack_order_after_gust() {
     s.observe_damage_since(gust, sven).by_attack().assert_eq(0);
 }
 
-/// `StatusMana 300` in Dota's unit data (the oracle cannot address summons).
+/// `StatusMana 300` in Dota's unit data.
 #[test]
 fn spirit_bear_has_a_300_mana_pool() {
     let (mut s, [druid, _]) = TestServer::arena([
@@ -146,8 +148,6 @@ fn spirit_bear_has_a_300_mana_pool() {
     ])
     .build();
     s.hero(druid).cast(Ab::SPIRIT_BEAR).until_cast();
-    let bear = s.wait_spawn(druid, "Spirit Bear spawns", |u| {
-        u.team == Team::Radiant && u.kind == UnitKind::CreepHero
-    });
-    assert_eq!(s.unit_view(bear).max_mana, 300);
+    let bear = s.summoned(druid, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
+    s.observe(bear).max_mana.assert_eq(300);
 }

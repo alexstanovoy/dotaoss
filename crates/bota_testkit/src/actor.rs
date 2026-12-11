@@ -65,23 +65,37 @@ impl UnitHandle {
     }
 }
 
+/// Only a receipt consumed by an explicit assertion supplies an oracle expectation.
+/// A dropped try-order still dispatches, so the test can check its consequences.
+pub(crate) type OrderCheck = std::sync::Arc<std::sync::OnceLock<Result<bool, &'static str>>>;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[must_use]
 pub struct TryOrder {
     order: Order,
     rejected: Vec<RejectReason>,
+    check: Option<OrderCheck>,
 }
 impl TryOrder {
+    fn record(&self, expected: Result<bool, &'static str>) {
+        if let Some(check) = &self.check {
+            let _ = check.set(expected);
+        }
+    }
+
     #[must_use]
     pub fn rejected(&self) -> &[RejectReason] {
+        self.record(Err("raw order rejection reasons"));
         &self.rejected
     }
     #[must_use]
     pub fn is_accepted(&self) -> bool {
+        self.record(Err("raw order acceptance"));
         self.rejected.is_empty()
     }
     #[track_caller]
     pub fn expect_accepted(self) {
+        self.record(Ok(false));
         assert!(
             self.rejected.is_empty(),
             "bota_testkit: expected {:?} accepted, got {:?}",
@@ -91,6 +105,7 @@ impl TryOrder {
     }
     #[track_caller]
     pub fn expect_any_rejected(self) {
+        self.record(Ok(true));
         assert!(
             !self.rejected.is_empty(),
             "bota_testkit: expected {:?} rejected, but accepted",
@@ -99,6 +114,7 @@ impl TryOrder {
     }
     #[track_caller]
     pub fn expect_rejected(self, expected: RejectReason) {
+        self.record(Err("specific order rejection reason"));
         assert!(
             self.rejected.contains(&expected),
             "bota_testkit: expected {:?} rejected with {expected:?}, got {:?}",
@@ -649,8 +665,15 @@ impl<'a> ActorCmd<'a> {
 
     pub fn try_order(self, order: Order) -> TryOrder {
         let uid = self.unit_entity_id();
-        let rejected = self.server.issue_raw(self.seat.index(), uid, order, false);
-        TryOrder { order, rejected }
+        let check = self.server.recorder.as_ref().map(|_| OrderCheck::default());
+        let rejected = self
+            .server
+            .issue_raw(self.seat.index(), uid, order, false, check.clone());
+        TryOrder {
+            order,
+            rejected,
+            check,
+        }
     }
     #[track_caller]
     pub fn try_order_with_parity(self, order: Order) -> (Verdict, TryOrder) {

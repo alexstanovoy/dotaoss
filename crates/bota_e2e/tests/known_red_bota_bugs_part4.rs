@@ -1,7 +1,7 @@
 //! Gameplay divergences verified against live Dota 7.42a (build 6997).
 //! Source: rule-parity hunter cobalt, branch ruleparity-cobalt 3592a016.
 
-use bota_proto::{AbilityId as Ab, ControlKind, EffectId as Ef, HeroId, fixed};
+use bota_proto::{AbilityId as Ab, ControlKind, EffectId as Ef, HeroId};
 use bota_testkit::{DurationExt, Seat, TestServer, arena_east, arena_offset, neutral_tier_of};
 
 /// Dota disarms enemies for the Echo Stomp sleep. The sleep modifier at
@@ -197,7 +197,7 @@ fn bota_bug_fissure_leaves_nearby_allies_outside_its_wall_in_place() {
         .cast_on(Ab::FISSURE, arena_east(400))
         .until_cast();
     s.advance(166.ms());
-    s.observe(axe).pos.assert_near(at, fixed!(0.1));
+    s.observe(axe).pos.assert_eq(at);
 }
 
 /// Dota leaves Scepter Enchant Totem ready after a no-target order.
@@ -428,12 +428,12 @@ fn bota_bug_death_seeker_does_not_move_necrophos_without_death_pulse() {
         Seat::dire(HeroId::AXE).east(250).passive(),
     ])
     .build();
-    let origin = s.view(necro).pos;
+    let origin = s.observe(necro).pos.value();
     s.hero(necro).cast_on(Ab::DEATH_SEEKER, axe).until_cast();
     s.advance(1.s());
     let caster = s.observe(necro);
     caster.ability(Ab::DEATH_SEEKER).cooldown.assert_gt(0.s());
-    caster.pos.assert_near(origin, fixed!(0.1));
+    caster.pos.assert_eq(origin);
 }
 
 /// Dota's Death Seeker lands and emits Death Pulse while its enemy target stays corporeal.
@@ -656,11 +656,7 @@ fn bota_bug_holy_locket_can_spend_a_charge_on_an_allied_illusion() {
     .build();
     s.hero(ally).use_item("item_manta").until_cast();
     s.advance(400.ms());
-    let illusion = s
-        .illusions_of(ally)
-        .into_iter()
-        .next()
-        .expect("Manta Style spawned an illusion");
+    let illusion = s.illusion(ally, 0);
     s.observe(holder)
         .item("item_holy_locket")
         .charges
@@ -747,11 +743,7 @@ fn bota_bug_bodyguard_refuses_an_allied_illusion() {
     .build();
     s.hero(ally).use_item("item_manta").until_cast();
     s.advance(400.ms());
-    let illusion = s
-        .illusions_of(ally)
-        .into_iter()
-        .next()
-        .expect("Manta Style spawned an illusion");
+    let illusion = s.illusion(ally, 0);
     let _ = s.hero(marci).try_cast_on(Ab::MARCI_BODYGUARD, illusion);
     s.advance(600.ms());
     s.observe(marci)

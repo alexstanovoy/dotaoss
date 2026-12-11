@@ -48,24 +48,23 @@ fn bota_bug_malefice_keeps_pulsing_under_status_resistance() {
         .assert_gt(0);
 }
 
-/// Dota slows an idle enemy who faces Enigma. `enigma.rs:762` tests the unit's facing
-/// for every enemy in range, so bota excludes the idle hero from the aura.
+/// Event Horizon checks whether the enemy faces away from its source. Stage
+/// both orientations with the same eastward heading, which the oracle preserves.
 #[test]
-fn bota_bug_event_horizon_slows_an_idle_enemy_facing_enigma() {
-    let enigma_position = ARENA_WEST;
-    let (mut s, [_, sven]) = TestServer::arena([
-        Seat::rad(HeroId::ENIGMA).at(enigma_position).passive(),
-        Seat::dire(HeroId::SVEN)
-            .at(enigma_position + Vec2::from_ints(500, 0))
-            .facing(enigma_position)
-            .passive(),
-    ])
-    .build();
-    s.advance(500.ms());
-    // Level 1 Event Horizon reduces Sven's base 325 movement speed by 6%.
-    s.observe(sven)
-        .move_speed
-        .assert_near(fixed!(305.5), fixed!(0.001));
+fn event_horizon_slows_an_idle_enemy_only_when_facing_away() {
+    for (source, target, speed) in [(500, 0, fixed!(325)), (0, 500, fixed!(305.5))] {
+        let (mut s, [_, sven]) = TestServer::arena([
+            Seat::rad(HeroId::ENIGMA).at(arena_east(source)).passive(),
+            Seat::dire(HeroId::SVEN)
+                .at(arena_east(target))
+                .facing(arena_east(1000))
+                .passive(),
+        ])
+        .build();
+        s.advance(500.ms());
+        // Level one reduces Sven's 325 by 6% when facing away.
+        s.observe(sven).move_speed.assert_near(speed, fixed!(0.001));
+    }
 }
 
 /// The caster phases on Glacier's hill. The hilltop modifier omits phasing
@@ -211,7 +210,7 @@ fn bota_bug_onslaught_suppresses_walking_speed_during_the_rush() {
     // The walk speed exported by build 6997 has a 0.001 positive floor.
     s.observe(primal_beast)
         .move_speed
-        .assert_near(fixed!(0), fixed!(0.002));
+        .assert_near(fixed!(0.001), bota_proto::Fixed::from_ratio(1, 65536));
 }
 
 /// Dota stuns Alchemist during Chemical Rage's 350 ms transformation.
@@ -444,17 +443,7 @@ fn bota_bug_acid_spray_leaves_illusion_armor_intact() {
     .build();
     s.hero(sven).use_item("item_manta").until_cast();
     s.advance(300.ms());
-    let sven_at = s.observe(sven).pos.into_inner();
-    let illusion = s
-        .illusions_of(sven)
-        .into_iter()
-        .min_by_key(|&copy| {
-            s.observe_unit(copy)
-                .pos
-                .into_inner()
-                .distance_squared(sven_at)
-        })
-        .expect("Manta created a copy");
+    let illusion = s.illusion(sven, 0);
     s.unit(illusion).at(spray_at).hold();
 
     let before = s.checkpoint();

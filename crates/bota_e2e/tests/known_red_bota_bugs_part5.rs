@@ -81,11 +81,9 @@ fn bota_bug_jetpack_moves_forward_without_a_move_order() {
     s.hero(clockwerk).cast(Ab::JETPACK).until_cast();
     s.advance(1.s());
     s.observe(clockwerk).disarmed.assert_true();
-    let pos = s.observe(clockwerk).pos.into_inner();
-    assert!(
-        !pos.within(ARENA_WEST, fixed!(1)),
-        "Jetpack moves Clockwerk farther than 1u from {ARENA_WEST:?}, got {pos:?}"
-    );
+    s.observe(clockwerk)
+        .pos
+        .assert_outside(ARENA_WEST, fixed!(1));
 }
 
 /// In Dota the Burrowstrike stun begins before its damage. In
@@ -476,6 +474,7 @@ fn bota_bug_fountain_respawn_protection_disarms_the_hero() {
     s.advance(166.ms());
     s.observe(antimage).invulnerable.assert_true();
     s.observe(antimage).disarmed.assert_true();
+    s.observe(antimage).ethereal.assert_true();
 }
 
 /// Dota applies Bite's silence after Undying lunges. The relocation in

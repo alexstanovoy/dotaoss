@@ -1,16 +1,9 @@
-//! Dual-verified RED regression suite for newly discovered `bota` parity bugs against Dota `7.42a`
-//! (`build 6997`).
-//!
-//! Every test in this file:
-//! - uses only recorded `TestServer::observe(...)` assertions (never raw `assert!`),
-//! - FAILS cleanly on current `bota` with zero order-rejection panics, and
-//! - PASSES cleanly on live headless Dota `7.42a` with `error=0`, `mismatch=0`, and
-//!   `assertions_passed == assertions_total >= 1`.
+//! Regression candidates for build 6997. Retain passing controls when moving the cases.
 
 use bota_core::{hero_by_key, item_by_key};
 use bota_proto::{AbilityId, EffectId, Fixed, HeroId, ItemId};
 use bota_testkit::vscript::catalog;
-use bota_testkit::{ARENA_WEST, DurationExt, Seat, TestServer, arena_east, arena_offset};
+use bota_testkit::{ARENA_WEST, DurationExt, Seat, TestServer, arena_east};
 
 fn hero(key: &str) -> HeroId {
     hero_by_key(key).unwrap_or_else(|| panic!("unknown hero key: {key}"))
@@ -100,7 +93,9 @@ fn bota_bug_visage_gravekeepers_cloak_not_disabled_by_break() {
     s.advance(0.2.s());
     s.hero(viper).cast_on(ab("viper_viper_strike"), visage);
     s.advance(0.8.s());
-    s.hero(lina).cast_on(ab("lina_laguna_blade"), visage);
+    s.hero(lina)
+        .cast_on(ab("lina_laguna_blade"), visage)
+        .until_cast();
     s.advance(0.6.s());
 
     let obs = s.observe(visage);
@@ -481,15 +476,21 @@ fn bota_bug_huskar_life_break_reflects_on_cast_instead_of_impact() {
     s.advance(0.1.s());
     s.hero(axe).hold();
     s.advance(0.1.s());
-    s.hero(huskar).cast_on(ab("huskar_life_break"), axe);
-    s.advance(0.8.s());
-
+    s.hero(huskar)
+        .cast_on(ab("huskar_life_break"), axe)
+        .until_cast();
+    // 1200 / 30 = 40 per tick. Five ticks into the charge the original
+    // cannot have reached the target 450 away. A reflected jump has not begun.
+    s.advance(166.ms());
+    s.observe(axe).pos.assert_eq(arena_east(450));
+    s.advance(600.ms());
+    // Both finish at the target end, inside one impact radius of the cast target.
     s.observe(huskar)
         .pos
-        .assert_near(arena_offset(371, 7), Fixed::from_int(70));
+        .assert_near(arena_east(450), Fixed::from_int(128));
     s.observe(axe)
         .pos
-        .assert_near(arena_offset(429, 7), Fixed::from_int(70));
+        .assert_near(arena_east(450), Fixed::from_int(48));
 }
 
 /// Lotus-reflected Oracle Fortune's End must channel rather than releasing at 0s.
@@ -690,7 +691,7 @@ fn bota_bug_grimstroke_soulbind_lion_mana_drain_drops_primary_target() {
     let obs = s.observe(axe);
     obs.mana.assert_le(560);
     obs.move_speed
-        .assert_near(Fixed::from_ratio(2205, 10), Fixed::from_int(15));
+        .assert_near(Fixed::from_ratio(2205, 10), Fixed::from_ratio(1, 1000));
 }
 
 /// Grimstroke Soulbind + Pudge Dismember must also pull the Soulbound secondary target.
@@ -729,12 +730,20 @@ fn bota_bug_grimstroke_soulbind_pudge_dismember_does_not_pull_secondary() {
     s.advance(0.2.s());
     s.hero(grim).cast_on(ab("grimstroke_soul_chain"), axe);
     s.advance(0.5.s());
-    s.hero(pudge).cast_on(ab("pudge_dismember"), axe);
-    s.advance(1.2.s());
-
-    s.observe(sven)
-        .pos
-        .assert_near(arena_offset(470, 0), Fixed::from_int(30));
+    s.hero(pudge)
+        .cast_on(ab("pudge_dismember"), axe)
+        .until_cast();
+    s.advance(1.s());
+    // Pull 75 units/s. Thirty steps after release plus the release step
+    // if the pull ran on it: x in [550 − 31 × 2.5, 550 − 30 × 2.5].
+    s.observe(sven).pos.assert_near(
+        arena_east(475)
+            - bota_proto::Vec2 {
+                x: Fixed::from_ratio(5, 4),
+                y: Fixed::ZERO,
+            },
+        Fixed::from_ratio(5, 4),
+    );
 }
 
 // =============================================================================
@@ -1043,9 +1052,7 @@ fn bota_bug_forced_relocation_does_not_cancel_move_order() {
     s.hero(axe).move_to(arena_east(950));
     s.advance(3.5.s());
 
-    s.observe(axe)
-        .pos
-        .assert_near(arena_offset(289, 6), Fixed::from_int(80));
+    s.observe(axe).pos.assert_eq(arena_east(300));
 }
 
 /// Casting a `Behavior::DONT_RESUME_ATTACK` spell (Terrorblade Sunder) must not chase the target.
@@ -1077,9 +1084,7 @@ fn bota_bug_cast_ignores_dont_resume_attack_behavior_flag() {
     s.hero(tb).cast_on(ab("terrorblade_sunder"), axe);
     s.advance(1.0.s());
 
-    s.observe(tb)
-        .pos
-        .assert_near(ARENA_WEST, Fixed::from_int(30));
+    s.observe(tb).pos.assert_eq(ARENA_WEST);
 }
 
 /// Visage Shard Stone Form on Gravekeeper's Cloak must not activate when Summon Familiars is unlearned.
@@ -1331,7 +1336,7 @@ fn bota_bug_snapfire_gobble_up_wrong_flags_and_stale_position() {
     obs.rooted.assert_true();
     obs.muted.assert_true();
     obs.ethereal.assert_true();
-    obs.pos.assert_near(ARENA_WEST, Fixed::from_int(30));
+    obs.pos.assert_eq(ARENA_WEST);
 }
 
 /// Centaur Warrunner Scepter Work Horse (Hitch a Ride) must set `rooted`, `ethereal`, and `phased`.
@@ -1533,13 +1538,15 @@ fn bota_bug_void_spirit_aether_remnant_pull_wrongly_sets_stunned() {
     .build();
 
     s.advance(0.2.s());
-    s.hero(vs).cast_vector(
-        ab("void_spirit_aether_remnant"),
-        arena_east(250),
-        arena_east(400),
-    );
-    s.advance(1.4.s());
-
+    s.hero(vs)
+        .cast_vector(
+            ab("void_spirit_aether_remnant"),
+            arena_east(150),
+            arena_east(600),
+        )
+        .until_damage_on(axe);
+    // Inside the 1.6 s pull, after the 240 magical impact.
+    s.advance(100.ms());
     let obs = s.observe(axe);
     obs.hp.assert_le(1560);
     obs.stunned.assert_false();

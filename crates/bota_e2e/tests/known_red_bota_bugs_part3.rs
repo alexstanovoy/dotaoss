@@ -182,9 +182,7 @@ fn bota_bug_wandering_waters_speed_stays_inside_stream() {
     s.advance(500.ms());
     s.hero(axe).face_toward(Vec2::from_ints(8300, 4800));
     s.advance(330.ms());
-    s.observe(axe)
-        .move_speed
-        .assert_near(fixed!(315), fixed!(0.1));
+    s.observe(axe).move_speed.assert_eq(fixed!(315));
 }
 
 /// Dota 7.42a lets Shadow Wave's physical spell damage bypass Resonant Pulse's attack barrier.

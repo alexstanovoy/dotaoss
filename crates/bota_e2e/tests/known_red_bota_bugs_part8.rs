@@ -77,6 +77,7 @@ fn bota_bug_meat_hook_drag_starts_without_a_jump() {
         .cast_on(Ab::MEAT_HOOK, arena_east(800))
         .until_damage_on(sven);
     s.advance(33.ms());
+    // One 30 Hz step covers at most 1600/30, rounded up to whole units.
     s.observe(sven).pos.assert_near(arena_east(800), fixed!(54));
 }
 

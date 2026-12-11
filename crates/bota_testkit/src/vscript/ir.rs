@@ -73,6 +73,7 @@ impl ScenarioIr {
             .filter_map(|s| match s {
                 StepIr::AdvanceTicks { ticks } => Some(*ticks),
                 StepIr::WaitUntil { max_ticks, .. } => Some(*max_ticks),
+                StepIr::BindSummon { .. } => Some(90),
                 _ => None,
             })
             .fold(0u32, u32::saturating_add)
@@ -85,6 +86,10 @@ impl ScenarioIr {
             .iter()
             .filter_map(|s| match s {
                 StepIr::Checkpoint(cp) => Some(cp.assertions.len()),
+                StepIr::Order {
+                    expect_rejected: Some(_),
+                    ..
+                } => Some(1),
                 _ => None,
             })
             .sum()
@@ -439,6 +444,10 @@ pub enum WaitEventIr {
         pos: Pos2,
         radius: f64,
     },
+    HealthDecreased {
+        actor: String,
+        from_checkpoint: String,
+    },
 }
 
 /// One ordered timeline event in a [`ScenarioIr`].
@@ -462,6 +471,15 @@ pub enum StepIr {
         op: CheatOpIr,
     },
     Checkpoint(CheckpointIr),
+    /// Binds an actual owned summon after a bounded causal wait; never spawns a substitute.
+    BindSummon {
+        actor: String,
+        owner: String,
+        /// None binds an owned illusion of the hero.
+        ability_key: Option<String>,
+        unit_key: String,
+        ordinal: u8,
+    },
 }
 
 /// Player/unit orders supported identically in `bota` and Dota 7.42a VScript.
@@ -536,6 +554,10 @@ pub enum OrderIr {
     SwapItems {
         from_slot: u8,
         to_slot: u8,
+    },
+    GiveItem {
+        item_key: String,
+        target: String,
     },
 }
 
@@ -845,6 +867,21 @@ pub enum AssertionKind {
     },
     OrderRejected {
         expected: bool,
+    },
+    PositionOutside {
+        x: f64,
+        y: f64,
+        radius: f64,
+    },
+    HealthFractionNear {
+        expected: f64,
+        tol: f64,
+    },
+    MaxHpEq {
+        expected: i32,
+    },
+    MaxManaEq {
+        expected: i32,
     },
 }
 

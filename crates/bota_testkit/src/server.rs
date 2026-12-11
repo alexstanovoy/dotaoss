@@ -804,9 +804,7 @@ impl TestServer {
     ) -> Vec<UnitHandle> {
         self.wait_summons_within(owner, inflictor, min_count, DEFAULT_WAIT)
     }
-    /// Waits for `owner`'s `ordinal`-th live summon from `ability`; `unit_key` is the summon's
-    /// Dota unit name. The export cannot bind a summon yet, so a recorded scenario is marked
-    /// unsupported rather than run against Dota without it.
+    /// Finds a real owned summon and records its identity for native/VScript assertions.
     #[track_caller]
     pub fn summoned(
         &mut self,
@@ -815,34 +813,71 @@ impl TestServer {
         unit_key: &str,
         ordinal: u8,
     ) -> UnitHandle {
-        let index = usize::from(ordinal);
-        let unit = self.wait_summons(owner, ability, index + 1)[index];
-        self.mark_export_unsupported(format!(
-            "binds summon `{unit_key}` #{ordinal} of {ability:?}, which the export cannot bind"
-        ));
+        assert!(ordinal < 32, "summon ordinal exceeds the testkit bound");
+        let before = self.current_tick();
+        let units = self.wait_summons(owner, ability, usize::from(ordinal) + 1);
+        let unit = units[usize::from(ordinal)];
+        if let Some(rec) = &self.recorder {
+            rec.borrow_mut().record_summon_binding(
+                before,
+                self.current_tick(),
+                owner.index(),
+                unit.id(),
+                Some(ability),
+                unit_key,
+                ordinal,
+            );
+        }
         unit
     }
 
-    /// Waits until `actor`'s health drops below the `baseline` observation.
+    /// Bind an existing illusion of this hero in both simulations.
+    #[track_caller]
+    pub fn illusion(&self, owner: SeatHandle, ordinal: u8) -> UnitHandle {
+        let unit = self.illusions_of(owner)[usize::from(ordinal)];
+        if let Some(rec) = &self.recorder {
+            let key = crate::vscript::catalog::hero_key(owner.hero()).expect("hero key");
+            let now = self.current_tick();
+            rec.borrow_mut().record_summon_binding(
+                now,
+                now,
+                owner.index(),
+                unit.id(),
+                None,
+                key,
+                ordinal,
+            );
+        }
+        unit
+    }
+
+    /// Waits for health loss relative to a recorded snapshot, independent of raw HP scale.
     #[track_caller]
     pub fn wait_health_decrease(&mut self, actor: impl IntoActor, baseline: Observed<i32>) {
         let actor = actor.into_actor();
-        let bound = baseline.value();
-        self.wait_until(
-            DEFAULT_WAIT,
-            &format!("{actor:?} health below {bound}"),
-            |s| s.try_actor_view(actor).map_or(0, |u| u.hp) < bound,
-        );
-        self.mark_export_unsupported(format!(
-            "waits for {actor:?} health to drop, which the export has no wait for"
-        ));
-    }
-
-    fn mark_export_unsupported(&self, what: String) {
-        if let Some(rec) = &self.recorder
-            && let Ok(mut r) = rec.try_borrow_mut()
-        {
-            r.mark_unsupported(UnsupportedReason::Other(what));
+        let before = self.current_tick();
+        self.wait_until(DEFAULT_WAIT, "health decreases", |server| {
+            server.try_actor_view(actor).map_or(0, |u| u.hp) < baseline.value()
+        });
+        if let (Some(name), Some(checkpoint)) = (
+            self.resolve_actor_rec_name(actor),
+            baseline.hp_checkpoint_label(),
+        ) {
+            self.record_causal_wait(
+                before,
+                self.current_tick(),
+                WaitEventIr::HealthDecreased {
+                    actor: name,
+                    from_checkpoint: checkpoint,
+                },
+                self.duration_to_ticks_min1(DEFAULT_WAIT),
+            );
+        } else if let Some(recorder) = &self.recorder {
+            recorder
+                .borrow_mut()
+                .mark_unsupported(UnsupportedReason::Other(
+                    "health wait needs a recorded actor HP snapshot".into(),
+                ));
         }
     }
 
@@ -854,7 +889,12 @@ impl TestServer {
         min_count: usize,
         timeout: Duration,
     ) -> Vec<UnitHandle> {
-        let (inf, slot) = (inflictor.resolve_inflictor(), self.player(owner).slot);
+        let (inf, slot) = (
+            inflictor.resolve_inflictor(),
+            self.own_player_view(owner.index())
+                .expect("own PlayerView")
+                .slot,
+        );
         let pred = |u: &UnitView| u.owner == Some(slot) && u.summoned_by == Some(inf) && u.hp > 0;
         self.wait_until(
             timeout,
@@ -1602,17 +1642,7 @@ impl TestServer {
         unit: Option<EntityId>,
         order: Order,
         queue: bool,
-    ) -> Vec<RejectReason> {
-        self.issue_raw_impl(seat, unit, order, queue, true)
-    }
-
-    pub(crate) fn issue_raw_impl(
-        &mut self,
-        seat: usize,
-        unit: Option<EntityId>,
-        order: Order,
-        queue: bool,
-        was_try: bool,
+        check: Option<crate::actor::OrderCheck>,
     ) -> Vec<RejectReason> {
         let tick_before = self.current_tick();
         let pre_snapshot =
@@ -1642,6 +1672,10 @@ impl TestServer {
                         ..
                     }
                     | Order::Use {
+                        target: Target::Unit(id),
+                        ..
+                    }
+                    | Order::Put {
                         target: Target::Unit(id),
                         ..
                     }
@@ -1718,8 +1752,7 @@ impl TestServer {
                     }
                 },
                 seat_hero,
-                was_try,
-                !rejected.is_empty(),
+                check,
             );
         }
         rejected
@@ -1734,7 +1767,7 @@ impl TestServer {
         queue: bool,
     ) {
         let (seq, time) = (self.current_seq(), self.game_time());
-        let rejected = self.issue_raw_impl(seat, unit, order, queue, false);
+        let rejected = self.issue_raw(seat, unit, order, queue, None);
         if !rejected.is_empty() {
             self.fail_diag(
                 &format!("order {order:?} (queue={queue}) for seat {seat} rejected: {rejected:?}"),

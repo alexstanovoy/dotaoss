@@ -84,6 +84,7 @@ pub(crate) struct ScenarioRecorder {
     next_unit_idx: u16,
     next_assert_idx: u32,
     next_cp_idx: u32,
+    order_checks: Vec<(usize, crate::actor::OrderCheck)>,
     seen_views: BTreeSet<(u32, String)>,
     seen_asserts: BTreeSet<(u32, String, String)>,
     damage_marks: BTreeMap<u32, String>,
@@ -164,6 +165,7 @@ impl ScenarioRecorder {
             next_unit_idx: 0,
             next_assert_idx: 0,
             next_cp_idx: 0,
+            order_checks: Vec::new(),
             seen_views: BTreeSet::new(),
             seen_asserts: BTreeSet::new(),
             damage_marks: BTreeMap::new(),
@@ -351,8 +353,7 @@ impl ScenarioRecorder {
         order: Order,
         resolve_entity: &dyn Fn(EntityId) -> Option<String>,
         seat_hero: bota_proto::HeroId,
-        was_try: bool,
-        rejected: bool,
+        check: Option<crate::actor::OrderCheck>,
     ) {
         if self.is_suppressed() || self.scenario.unsupported.is_some() {
             return;
@@ -365,10 +366,13 @@ impl ScenarioRecorder {
             }
             other => {
                 if let Some(ir_order) = lower_order(actor_view, other, resolve_entity, seat_hero) {
+                    if let Some(check) = check {
+                        self.order_checks.push((self.scenario.steps.len(), check));
+                    }
                     self.scenario.steps.push(StepIr::Order {
                         actor: actor_name.to_string(),
                         order: ir_order,
-                        expect_rejected: was_try.then_some(rejected),
+                        expect_rejected: None,
                     });
                     // Preserve the 1-tick execution step so immediate post-order reads wait for
                     // ExecuteOrderFromTable to dispatch in Dota 7.42a.
@@ -582,6 +586,44 @@ impl ScenarioRecorder {
             }
         };
         self.scenario.steps.push(StepIr::Cheat { op });
+    }
+
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "identity and causal timing of a bound summon"
+    )]
+    pub(crate) fn record_summon_binding(
+        &mut self,
+        before: u32,
+        after: u32,
+        owner: usize,
+        entity: EntityId,
+        ability: Option<AbilityId>,
+        unit_key: &str,
+        ordinal: u8,
+    ) {
+        if self.is_suppressed() || self.unit_rec_id(entity).is_some() {
+            return;
+        }
+        let Some(owner) = self.seat_name(owner).map(str::to_owned) else {
+            self.mark_unsupported(UnsupportedReason::Other("unbound summon owner".into()));
+            return;
+        };
+        let key = ability.and_then(ability_key);
+        if ability.is_some() && key.is_none() {
+            self.mark_unsupported(UnsupportedReason::Other("unknown summon ability".into()));
+            return;
+        };
+        self.sync_ticks(before);
+        let actor = self.register_unit(entity);
+        self.scenario.steps.push(StepIr::BindSummon {
+            actor,
+            owner,
+            ability_key: key.map(str::to_owned),
+            unit_key: unit_key.into(),
+            ordinal,
+        });
+        self.last_tick = after;
     }
 
     pub(crate) fn record_spawn_unit(
@@ -1061,6 +1103,21 @@ impl ScenarioRecorder {
                 "bug assertion relies on non-VScript queries (trees, heals, or economy)".into(),
             ));
         }
+        for (index, check) in std::mem::take(&mut self.order_checks) {
+            match check.get() {
+                None => {}
+                Some(Err(what)) => self.note_raw_read((*what).into()),
+                Some(Ok(expected)) => {
+                    let StepIr::Order {
+                        expect_rejected, ..
+                    } = &mut self.scenario.steps[index]
+                    else {
+                        unreachable!("recorded receipt must refer to its own order");
+                    };
+                    *expect_rejected = Some(*expected);
+                }
+            }
+        }
         let stem = sanitize_filename(&self.scenario.name);
         if self.scenario.unsupported.is_some() {
             let path = self.export_dir.join(format!("{stem}.unsupported.json"));
@@ -1196,6 +1253,13 @@ fn lower_order(
         }),
         Order::Sell { slot } => Some(OrderIr::SellItem {
             item_key: item_at(slot)?,
+        }),
+        Order::Put {
+            slot,
+            target: Target::Unit(id),
+        } => Some(OrderIr::GiveItem {
+            item_key: item_at(slot)?,
+            target: resolve_entity(id)?,
         }),
         Order::Put {
             slot,

@@ -1,12 +1,4 @@
-//! Dual-verified RED regression tests for confirmed deduplicated `bota` bugs vs. live Dota 2
-//! `7.42a` (build `6997`) across Track 1 (`neon-vscript-scenario-hunter` audit), Track 2
-//! (Fuzz Swarm Run #1 484 clusters + Run #2 delta), and Track 3 (independent adversarial hunt).
-//!
-//! Every test in this suite is dual-verified:
-//! - FAILS in `bota` on the exact documented bug assertion (never a setup panic), AND
-//! - PASSES in live headless Dota `7.42a` (`tools/vscript_oracle.py`, `passed=true`, `error=0`).
-//!
-//! Kept out of `tools/test_groups.toml` while production fixes remain out of scope for this audit.
+//! Regression candidates for build 6997. Retain passing controls when moving the cases.
 
 use bota_core::{hero_by_key, item_by_key};
 use bota_proto::{AbilityId, EffectId, Fixed, HeroId, ItemId, Vec2};
@@ -59,7 +51,9 @@ fn bota_bug_abaddon_borrowed_time_passive_trigger_takes_triggering_hit() {
 
     s.observe(abaddon).alive.assert_true();
     s.observe(abaddon).disarmed.assert_false();
-    s.observe(abaddon).hp.assert_in(1..=120);
+    // 690 magical at 25% + (19 + 17 × 2) / 800 resistance. Regen is
+    // (1 + 65.2 × 0.1)/s over the setup and cast. Bound whole HP at both ends.
+    s.observe(abaddon).hp.assert_in(37..=38);
 }
 
 /// [Track 1 / Hunter #8] Abaddon Borrowed Time active heal uses pre-mitigation damage.
@@ -98,11 +92,13 @@ fn bota_bug_abaddon_borrowed_time_heals_pre_mitigation_damage() {
     s.advance(0.2.s());
     s.hero(slardar).cast(ab("slardar_slithereen_crush"));
     s.advance(0.6.s());
-    s.observe(abaddon).hp.assert_in(570..=660);
+    // 300 initial + 300 Crush + (1 + 65.2 × 0.1) regen/s over 33–34 ticks.
+    s.observe(abaddon).hp.assert_in(608..=609);
 
     s.hero(lina).cast_on(ab("lina_laguna_blade"), abaddon);
     s.advance(0.9.s());
-    s.observe(abaddon).hp.assert_in(1240..=1380);
+    // Add 690 Laguna and another 28 ticks of regen, with whole-HP truncation.
+    s.observe(abaddon).hp.assert_in(1305..=1306);
 }
 
 /// [Track 1 / Hunter #2] Lycan Shapeshift transformation windup sets `stunned`.
@@ -251,7 +247,9 @@ fn bota_bug_shallow_grave_ice_blast_shatter_bone_chill_stack_spam() {
     .build();
 
     s.advance(0.2.s());
-    s.observe(sven).attack_damage.assert_in(100..=112);
+    // Level ten: 38 average + floor(24 + 9 × 3.5) STR + floor(55 × 25%) Wrath.
+    let initial = 38 + 55 + 13;
+    s.observe(sven).attack_damage.assert_eq(initial);
 
     s.hero(sven).set_pools(10, 100);
     s.hero(dazzle).cast_on(ab("dazzle_shallow_grave"), sven);
@@ -264,7 +262,7 @@ fn bota_bug_shallow_grave_ice_blast_shatter_bone_chill_stack_spam() {
 
     s.observe(sven).alive.assert_true();
     s.observe(sven).hp.assert_eq(1);
-    s.observe(sven).attack_damage.assert_in(98..=110);
+    s.observe(sven).attack_damage.assert_eq(initial - 1);
 }
 
 /// [Track 1 / Hunter #7] Lion Finger of Death reflected by Counterspell grants Finger Punch to Lion, not AM.
@@ -294,7 +292,9 @@ fn bota_bug_lion_finger_of_death_counterspell_finger_punch_owner() {
     let lion_hp0 = s.observe(lion).hp;
     s.hero(am).cast(ab("antimage_counterspell"));
     s.advance(0.2.s());
-    s.hero(lion).cast_on(ab("lion_finger_of_death"), am);
+    s.hero(lion)
+        .cast_on(ab("lion_finger_of_death"), am)
+        .until_cast();
     s.advance(0.7.s());
 
     (am_hp0 - s.observe(am).hp).assert_eq(0);
@@ -337,7 +337,8 @@ fn bota_bug_kez_shodo_sai_parry_persists_after_first_parry() {
     (kez_hp0 - s.observe(kez).hp).assert_eq(0);
     s.observe(kez)
         .move_speed
-        .assert_near(Fixed::from_ratio(2697, 10), Fixed::from_int(10));
+        // 310 × (100 + 12 from Sai swap − 25 from parry) / 100.
+        .assert_near(Fixed::from_ratio(2697, 10), Fixed::from_ratio(1, 1000));
 }
 
 /// [Track 1 / Hunter #10] Queen of Pain Sonic Wave knockback sets `phased`.
@@ -397,9 +398,7 @@ fn bota_bug_primal_beast_pulverize_pulls_victim_to_caster() {
     s.advance(0.8.s());
 
     s.observe(axe).stunned.assert_true();
-    s.observe(axe)
-        .pos
-        .assert_near(ARENA_WEST, Fixed::from_int(48));
+    s.observe(axe).pos.assert_eq(ARENA_WEST);
 }
 
 /// [Track 1 / Undocumented Hunter #12] Dawnbreaker Starbreaker (no Shard) is NOT silenced and IS phased.
@@ -432,6 +431,7 @@ fn bota_bug_dawnbreaker_starbreaker_not_silenced_and_phased() {
     let obs = s.observe(db);
     obs.disarmed.assert_true();
     obs.silenced.assert_false();
+    obs.phased.assert_true();
 }
 
 /// [Track 1 / Undocumented Hunter #13] Marci Dispose airborne victim has `phased == true`.
@@ -490,16 +490,15 @@ fn bota_bug_slardar_water_puddle_triggers_wandering_waters_speed() {
     .build();
 
     s.advance(0.2.s());
-    s.observe(sven)
-        .move_speed
-        .assert_near(Fixed::from_int(325), Fixed::from_int(2));
+    s.observe(sven).move_speed.assert_eq(Fixed::from_int(325));
 
     s.hero(slardar).cast(ab("slardar_slithereen_crush"));
     s.advance(0.9.s());
 
     s.observe(sven)
         .move_speed
-        .assert_near(Fixed::from_int(211), Fixed::from_int(8));
+        // Crush slows 35%, so 325 × 0.65 = 211.25.
+        .assert_near(Fixed::from_ratio(845, 4), Fixed::from_ratio(1, 1000));
 }
 
 /// [Track 1 / Undocumented Hunter #15] Venomous Gale under high SR must not compress DoT/slow.
@@ -529,12 +528,18 @@ fn bota_bug_venomous_gale_status_resist_compresses_dot_and_slow() {
     s.hero(sb).cast(ab("spirit_breaker_bulldoze"));
     s.advance(0.2.s());
     s.hero(veno)
-        .cast_on(ab("venomancer_venomous_gale"), ARENA_WEST);
-    s.advance(1.9.s());
+        .cast_on(ab("venomancer_venomous_gale"), ARENA_WEST)
+        .until_damage_on(sb);
+    s.advance(1.7.s());
 
+    // Gale fades from 50% over 450 ticks. 30% slow resistance, +20% Bulldoze,
+    // +10% Sange and Yasha. Sample 51 ticks after damage. The damage listener
+    // runs before or after the unit think, so the effect age is 51 or 52.
+    let speed = |age: i32| Fixed::from_ratio(295 * (130 * 450 - 35 * (450 - age)), 45000);
+    let epsilon = Fixed::from_ratio(1, 1000);
     s.observe(sb)
         .move_speed
-        .assert_near(Fixed::from_int(293), Fixed::from_int(14));
+        .assert_in(speed(51) - epsilon..=speed(52) + epsilon);
 }
 
 /// [Track 1 / Undocumented Hunter #16] Largo Catchy Lick over-pulls target onto caster tile.
@@ -563,9 +568,11 @@ fn bota_bug_largo_catchy_lick_overpulls_onto_caster() {
     s.hero(largo).cast_on(ab("largo_catchy_lick"), axe);
     s.advance(0.9.s());
 
-    s.observe(axe)
-        .pos
-        .assert_near(arena_east(93), Fixed::from_int(75));
+    // Rank four pulls up to 325 of 350. Clearance may move the landing by
+    // a grid cell (64), but it must stay in front of Largo outside his hull.
+    let landing = s.observe(axe).pos;
+    landing.assert_outside(ARENA_WEST, Fixed::from_int(24));
+    landing.assert_near(arena_east(25), Fixed::from_int(64));
 }
 
 /// [Track 1 / batch4 p4_25 NEW] Ringmaster Wheel of Wonder knocks enemies sideways (perpendicular), NOT forward along its path.
@@ -599,12 +606,8 @@ fn bota_bug_ringmaster_wheel_of_wonder_knocks_enemies_sideways_not_forward() {
     s.advance(3.5.s());
 
     (hp0 - s.observe(axe).hp).assert_eq(0);
-    s.observe(axe)
-        .move_speed
-        .assert_near(Fixed::from_int(315), Fixed::from_int(15));
-    s.observe(axe)
-        .pos
-        .assert_near(arena_offset(150, 100), Fixed::from_int(48));
+    s.observe(axe).move_speed.assert_eq(Fixed::from_int(315));
+    s.observe(axe).pos.assert_eq(arena_offset(150, 100));
 }
 
 /// [Track 1 / batch4 NEW] Pangolier Rolling Thunder zeroes walk move speed (`0.001`) while rolling via motion controller.
@@ -636,7 +639,7 @@ fn bota_bug_pangolier_gyroshell_sets_forward_move_speed() {
 
     s.observe(pango)
         .move_speed
-        .assert_near(Fixed::ZERO, Fixed::from_int(10));
+        .assert_near(Fixed::from_ratio(1, 1000), Fixed::from_ratio(1, 65536));
 }
 
 // =============================================================================
@@ -674,8 +677,7 @@ fn bota_bug_astral_imprisonment_not_invisible_and_ms_100() {
     let obs = s.observe(od);
     obs.invulnerable.assert_true();
     obs.invisible.assert_false();
-    obs.move_speed
-        .assert_near(Fixed::from_int(100), Fixed::from_int(5));
+    obs.move_speed.assert_eq(Fixed::from_int(100));
 }
 
 /// [Track 2 / Run #1 C0032, C0156] Puck Phase Shift must not set `debuff_immune` or `invisible`.
@@ -914,7 +916,7 @@ fn bota_bug_juggernaut_bladeform_hero_relative_timer() {
 
     s.observe(jugg)
         .move_speed
-        .assert_near(base_ms, Fixed::from_int(2));
+        .assert_near(base_ms, Fixed::from_ratio(1, 1000));
 }
 
 /// [Track 2 / Run #1 C0066 (947 hits)] Casting a spell while Glimmer Cape is still fading triggers `secondary_fade_delay`.
@@ -951,21 +953,16 @@ fn bota_bug_glimmer_cape_cast_while_fading_triggers_secondary_fade() {
     s.observe(oracle).invisible.assert_false();
 }
 
-/// [Track 2 / Run #1 C0003 + Run #2 C0003] Meepo Geomancy grants +3% Dirt MS on Forest terrain.
-///
-/// - Dota `7.42a`: at Forest tile `(11500, 2500)` (outside Dirt biomes), Lv10 Meepo has base
-///   330 MS (`305`? Wait: base 330 MS for Lv10 Meepo? Checking exact MS at `(11500, 2500)` vs `(8000, 5000)`).
-/// - `bota`: `stats.rs:1960-1967` maps Forest terrain to Dirt (+3% MS -> +9.9 MS).
-/// - Root cause: `crates/bota_server/src/game/systems/stats.rs:1960-1967`.
+/// Forest should not grant the dirt speed bonus. Use the walkable tile at the tree line.
 #[test]
 fn bota_bug_meepo_geomancy_no_dirt_bonus_in_forest() {
     let (mut s, [meepo, _axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_meepo"))
-            .at(Vec2::from_ints(11500, 2500))
+            .at(Vec2::from_ints(11453, 2534))
             .level(10)
             .disarmed(),
         Seat::dire(hero("npc_dota_hero_axe"))
-            .at(Vec2::from_ints(11900, 2500))
+            .at(Vec2::from_ints(11248, 14948))
             .level(10)
             .disarmed(),
     ])
@@ -973,11 +970,8 @@ fn bota_bug_meepo_geomancy_no_dirt_bonus_in_forest() {
     .build();
 
     s.advance(0.2.s());
-    // Dota 7.42a: Meepo base MS is 330 (or 305 in 7.42a); Forest tile grants ZERO Dirt bonus.
-    // bota grants +2%..+3% Dirt bonus on Forest tile `(11500, 2500)` (311.1 vs 305.0).
-    s.observe(meepo)
-        .move_speed
-        .assert_near(Fixed::from_int(305), Fixed::from_int(2));
+    // Geomancy grants no bonus here, leaving Meepo at his base 305.
+    s.observe(meepo).move_speed.assert_eq(Fixed::from_int(305));
 }
 
 /// [Track 2 / Run #1 C0084] Faceless Void Chronosphere sets caster MS to 1000 instead of adding +1000.
@@ -1006,9 +1000,7 @@ fn bota_bug_faceless_void_chronosphere_sets_1000_ms_not_plus_1000() {
         .cast_on(ab("faceless_void_chronosphere"), ARENA_WEST);
     s.advance(0.7.s());
 
-    s.observe(fv)
-        .move_speed
-        .assert_near(Fixed::from_int(1000), Fixed::from_int(15));
+    s.observe(fv).move_speed.assert_eq(Fixed::from_int(1000));
 }
 
 /// [Track 2 / Run #1 C0079, C0157] Lich Sinister Gaze sets victim MS to ~90 and `silenced, muted, disarmed, phased` (NOT +200 MS / `stunned`).
@@ -1043,7 +1035,8 @@ fn bota_bug_lich_sinister_gaze_ms_and_status_flags() {
     obs.disarmed.assert_true();
     obs.phased.assert_true();
     obs.move_speed
-        .assert_near(Fixed::from_int(90), Fixed::from_int(25));
+        // Rank four covers 50% of 350 in two seconds, truncated to whole speed.
+        .assert_eq(Fixed::from_int(87));
 }
 
 /// [Track 2 / Run #1 C0072] Brewmaster Drunken Brawler stance toggle must NOT trigger Brewed Up.
@@ -1074,9 +1067,7 @@ fn bota_bug_brewmaster_drunken_brawler_toggle_does_not_trigger_brewed_up() {
     s.advance(0.3.s());
 
     // Dota 7.42a: 1x Storm stance (+10% MS = 341). bota triggers Brewed Up (3x = 403 MS).
-    s.observe(brew)
-        .move_speed
-        .assert_near(Fixed::from_int(341), Fixed::from_int(8));
+    s.observe(brew).move_speed.assert_eq(Fixed::from_int(341));
 }
 
 /// [Track 2 / Run #1 C0091] Naga Siren Song of the Siren sleep sets `rooted == true`.
@@ -1143,10 +1134,10 @@ fn bota_bug_wind_waker_cyclone_preserves_elder_titan_momentum_armor() {
     // bota resets MS to 300, dropping Momentum armor.
     s.observe(et)
         .move_speed
-        .assert_near(ms_before, Fixed::from_int(5));
+        .assert_near(ms_before, Fixed::from_ratio(1, 1000));
     s.observe(et)
         .armor
-        .assert_near(arm_before, Fixed::from_ratio(5, 10));
+        .assert_near(arm_before, Fixed::from_ratio(1, 1000));
 }
 
 /// [Track 2 / Run #1 C0094] Disruptor Electromagnetic Repulsion pushes with `phased`, NOT `stunned`.
@@ -1211,7 +1202,7 @@ fn bota_bug_mirana_moonlight_shadow_no_speed_bonus_during_fade() {
     s.observe(mirana).invisible.assert_false();
     s.observe(mirana)
         .move_speed
-        .assert_near(base_ms, Fixed::from_int(2));
+        .assert_near(base_ms, Fixed::from_ratio(1, 1000));
 }
 
 /// [Track 2 / Run #1 C0078] Undying Decay Strength steal pierces Debuff Immunity (BKB).
@@ -1245,8 +1236,8 @@ fn bota_bug_undying_decay_steals_strength_through_debuff_immunity() {
     s.advance(0.7.s());
 
     s.observe(axe).debuff_immune.assert_true();
-    // Dota 7.42a: Undying steals 4 STR -> +88 max HP; bota steals 0 STR.
-    s.observe(undying).max_hp.assert_gt(und_max0 + 50);
+    // Dota 7.42a: Undying steals 4 STR × 20 HP -> +80 max HP; bota steals 0 STR.
+    s.observe(undying).max_hp.assert_eq(und_max0 + 80);
 }
 
 /// [Track 2 / Run #1 C0102] Tidehunter Gush is reflected by Lotus Orb.
@@ -1280,9 +1271,7 @@ fn bota_bug_tidehunter_gush_reflected_by_lotus_orb() {
 
     // Dota 7.42a: reflected Gush slows Tidehunter by 40% (~180 MS vs 300 MS).
     // bota never reflects Gush (Tidehunter stays at 300 MS).
-    s.observe(tide)
-        .move_speed
-        .assert_near(Fixed::from_int(180), Fixed::from_int(30));
+    s.observe(tide).move_speed.assert_eq(Fixed::from_int(180));
 }
 
 /// [Track 2 / Run #1 C0077] Juggernaut Omnislash is reflected by Lotus Orb.
@@ -1418,10 +1407,12 @@ fn bota_bug_lotus_orb_reflected_projectile_drops_caster_scepter() {
     // Wait 1.2s so the reflected Noxious Plague projectile has landed in both bota and Dota.
     s.advance(1.2.s());
     let hp_before_lb = s.observe(veno).hp;
-    s.hero(lina).cast_on(ab("lina_laguna_blade"), veno);
-    s.advance(0.6.s());
+    s.hero(lina)
+        .cast_on(ab("lina_laguna_blade"), veno)
+        .until_cast();
+    s.advance(0.5.s());
 
-    // Dota 7.42a: Scepter -20% MR drops Venomancer MR to ~0.188 -> Laguna Blade + 0.6s DoT deals ~570+ dmg.
+    // After the cast point, even the 690 magical hit alone exceeds 530 through 18.8% MR.
     // bota omits -20% MR (MR stays ~0.324) -> deals ~480 dmg.
     (hp_before_lb - s.observe(veno).hp).assert_gt(530);
 }
@@ -1527,7 +1518,7 @@ fn bota_bug_all_vision_does_not_allow_targeting_invisible_enemy() {
     // Dota 7.42a: Pudge cannot target invisible Axe (Dismember fails, Axe not stunned, mana unchanged).
     // bota lets Pudge cast Dismember through invisibility (Axe stunned, mana spent).
     s.observe(axe).stunned.assert_false();
-    s.observe(pudge).mana.assert_near(pudge_mp0, 15);
+    s.observe(pudge).mana.assert_eq(pudge_mp0);
 }
 
 // =============================================================================
@@ -1645,5 +1636,5 @@ fn bota_bug_assault_cuirass_aura_persists_while_invulnerable() {
     // bota strips AC aura after 0.5s linger (armor drops by -5).
     s.observe(spectre)
         .armor
-        .assert_near(arm_before, Fixed::from_ratio(5, 10));
+        .assert_near(arm_before, Fixed::from_ratio(1, 1000));
 }

@@ -202,7 +202,12 @@ impl TestServer {
         unit: DemoUnit,
         at: Vec2,
     ) -> UnitHandle {
-        let before: Vec<EntityId> = self.view_of(controller).units().map(|u| u.id).collect();
+        let before: Vec<EntityId> = self
+            .raw_view(controller.index())
+            .units
+            .iter()
+            .map(|u| u.id)
+            .collect();
         let spec_before: Vec<EntityId> = self
             .spectator
             .as_ref()
