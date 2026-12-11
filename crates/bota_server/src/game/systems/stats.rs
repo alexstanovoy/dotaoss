@@ -86,16 +86,9 @@ use super::grenade::grenade_of;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum StatCurve {
     Flat,
-    LinearFade {
-        fade_ticks: u16,
-    },
-    FadeAfterHalf {
-        duration: u32,
-    },
-    Alternating {
-        phase_ticks: u32,
-        alternate_pct: i16,
-    },
+    LinearFade { fade_ticks: u16 },
+    FadeAfterHalf { duration: u32 },
+    Alternating { phase_ticks: u32 },
     CarrierHpFrac,
     CasterMaxHp,
 }
@@ -137,9 +130,7 @@ impl StatCurve {
                     .first()
                     .secs()
                     .ticks(),
-                alternate_pct: -(BREWMASTER_LIQUID_COURAGE.value("min_speed").first().int() as i16),
             },
-            EffectId::WITHERING_MIST => Self::CarrierHpFrac,
             _ if matches!(
                 held.kind,
                 ModifierKind::UnholyStrength {
@@ -191,16 +182,6 @@ impl StatCurve {
                 percent.mul_ratio(left.saturating_mul(2).min(duration) as i32, duration as i32)
             }
             _ => percent,
-        }
-    }
-
-    fn alternate_pct(self, held: &Modifier) -> Option<i16> {
-        match self {
-            Self::Alternating {
-                phase_ticks,
-                alternate_pct,
-            } if (held_elapsed(held) / phase_ticks) % 2 == 1 => Some(alternate_pct),
-            _ => None,
         }
     }
 
@@ -3873,13 +3854,15 @@ fn fold_modifier(
             flags,
             ..
         } => {
-            if StatCurve::of(held) == StatCurve::CarrierHpFrac
-                && let Some(max_cut) = modifiers.cached_radius(held)
+            if effect == EffectId::WITHERING_MIST
+                && let Some(most) = modifiers.cached_radius(held)
             {
-                let min_cut = -i32::from(delta.heal_amp_pct) * 100;
-                let extra = Fixed::from_int(max_cut * 100 - min_cut)
-                    * (Fixed::ONE - wearer.health_fraction);
-                sums.add_restoration_mod(-(min_cut + extra.to_int()));
+                let kept = [-i32::from(delta.heal_amp_pct), most];
+                let laying = bota_core::Laying::unbonused(0)
+                    .with_kept(&kept)
+                    .with_wearer_health(wearer.health_fraction);
+                let cut = crate::game::World::effect_stat(effect, &laying);
+                sums.add_restoration_mod(-cut.restoration_cut_bp);
                 delta.heal_amp_pct = 0;
             }
             fold_stat_mod(now, bat, sums, held, effect, delta, flags, wearer);
@@ -4504,10 +4487,16 @@ fn fold_stat_mod(
     flags: bota_core::ModFlags,
     wearer: Wearer,
 ) {
-    if effect == EffectId::LIQUID_COURAGE
-        && let Some(percent) = StatCurve::of(held).alternate_pct(held)
-    {
-        delta.move_speed_pct = percent;
+    if effect == EffectId::LIQUID_COURAGE {
+        let kept = [
+            i32::from(delta.status_resist_pct),
+            i32::from(delta.move_speed_pct),
+            i32::from(delta.hp_regen_pct),
+        ];
+        let laying = bota_core::Laying::unbonused(0)
+            .with_kept(&kept)
+            .with_age(held_elapsed(held), held.ticks_total.unwrap_or_default());
+        delta = crate::game::World::effect_stat(effect, &laying).delta;
     }
     match effect {
         EffectId::PHANTASM_INVULN | EffectId::INFEST => {
@@ -4537,16 +4526,24 @@ fn fold_stat_mod(
             now.pure_amp_bp += bonus;
         }
         EffectId::TIME_DILATION_SELFBUFF => {
-            let left = held.ticks_left.unwrap_or(0) as i32;
-            let total = held.ticks_total.unwrap_or(1).max(1) as i32;
-            delta.move_speed_pct = (i32::from(delta.move_speed_pct) * left / total) as i16;
-            delta.attack_speed = (i32::from(delta.attack_speed) * left / total) as i16;
+            let left = held.ticks_left.unwrap_or(0);
+            let total = held.ticks_total.unwrap_or(1).max(1);
+            let kept = [
+                i32::from(delta.move_speed_pct),
+                i32::from(delta.attack_speed),
+            ];
+            let laying = bota_core::Laying::unbonused(0)
+                .with_kept(&kept)
+                .with_age(total.saturating_sub(left), total);
+            delta = crate::game::World::effect_stat(effect, &laying).delta;
         }
         EffectId::FIREFLY => {
             if let (Some(left), Some(total)) = (held.ticks_left, held.ticks_total) {
-                delta.move_speed_pct = (i32::from(delta.move_speed_pct)
-                    * total.saturating_sub(left) as i32
-                    / total.max(1) as i32) as i16;
+                let kept = [i32::from(delta.move_speed_pct)];
+                let laying = bota_core::Laying::unbonused(0)
+                    .with_kept(&kept)
+                    .with_age(total.saturating_sub(left), total.max(1));
+                delta = crate::game::World::effect_stat(effect, &laying).delta;
             }
         }
         EffectId::PHASE_SHIFT => {

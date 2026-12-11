@@ -4,20 +4,25 @@ use super::data::{
     DAZZLE_INNATE_WEAVE_V as INNATE_WEAVE, DAZZLE_POISON_TOUCH_V as POISON_TOUCH,
     DAZZLE_SHALLOW_GRAVE_V as SHALLOW_GRAVE,
 };
+use crate::effect_stat::effect_forms;
 use crate::{EffectStat, Laying, StatDelta};
 
-/// The form of Weave on an ally of Dazzle's, whose armor it raises where it cuts an enemy's.
-pub const ALLY: u8 = 1;
+effect_forms! {
+    /// Weave on an enemy of Dazzle's, whose armor it cuts, or on an ally, whose armor it raises.
+    WeaveForm {
+        Enemy,
+        Ally,
+    }
+}
 
 /// Weave's armor, a share a stack: raised on allies, cut on enemies.
 pub fn innate_weave_armor(laying: &Laying<'_>) -> EffectStat {
     let armor_tenths = (laying.value(&INNATE_WEAVE.armor_change).0 / 100) as i16;
     EffectStat::of(
         StatDelta {
-            armor_tenths: if laying.form == ALLY {
-                armor_tenths
-            } else {
-                -armor_tenths
+            armor_tenths: match laying.form::<WeaveForm>() {
+                WeaveForm::Enemy => -armor_tenths,
+                WeaveForm::Ally => armor_tenths,
             },
             ..StatDelta::ZERO
         }

@@ -5,7 +5,7 @@ use bota_core::heroes::brewmaster::data::{
     BREWMASTER_CINDER_BREW_V, BREWMASTER_DRUNKEN_BRAWLER_V, BREWMASTER_LIQUID_COURAGE_V,
     BREWMASTER_PRIMAL_SPLIT_V, BREWMASTER_THUNDER_CLAP_V,
 };
-use bota_core::heroes::brewmaster::stats::{BREWED_UP, COURAGE_DRUNK};
+use bota_core::heroes::brewmaster::stats::{DrunkenBrawlerForm, LiquidCourageForm};
 use bota_core::{
     BREWLING_KITS, BREWLING_UNITS, Laying, ModFlags, ModifierKind, Odds, StatDelta, clamp_to_map,
     move_towards, rules, segment_distance_squared,
@@ -354,7 +354,7 @@ impl World {
         debug_assert!(stance < BRAWLER_STANCES, "a stance past Fire");
         let owner = self.brawler_owner(unit);
         let level = level_of(self, owner, AbilityId::DRUNKEN_BRAWLER);
-        let form = if brewed { stance | BREWED_UP } else { stance };
+        let form = DrunkenBrawlerForm::stance(stance, brewed);
         let values = self.caster_values(owner);
         let laying = Laying::new(level, &values).with_form(form);
         Some(Self::effect_stat(EffectId::DRUNKEN_BRAWLER, &laying).delta)
@@ -490,7 +490,11 @@ impl World {
     /// drink the regeneration of a share of the unit's maximum health.
     fn courage_window(&self, caster: Entity, drunk: bool) -> ModifierKind {
         let values = self.caster_values(caster);
-        let form = if drunk { COURAGE_DRUNK } else { 0 };
+        let form = if drunk {
+            LiquidCourageForm::Drunk
+        } else {
+            LiquidCourageForm::Triggered
+        };
         let laying = Laying::new(0, &values).with_form(form);
         ModifierKind::StatMod {
             effect: EffectId::LIQUID_COURAGE,

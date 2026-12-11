@@ -218,7 +218,6 @@ const INLINE: &[&str] = &[
     "TAILWIND",
     "THE_CALLING_SLOW",
     "TIDEBRINGER_SLOW",
-    "TIME_DILATION_SELFBUFF",
     "TINKER_LASER_BLIND",
     "TINKER_WARP_GRENADE",
     "TINY_GROW_LAND_SLOW",
@@ -275,6 +274,7 @@ const SNAPSHOT: &[&str] = &[
     "SPARK_WRAITH_SLOW",
     "SPAWN_SPIDERLINGS_SLOW",
     "THUNDER_STRIKE_SLOW",
+    "WITHERING_MIST",
 ];
 
 /// The stat-change literals (`StatDelta { .. }` with a field of its own) each file still writes,
@@ -288,7 +288,7 @@ const LITERALS: &[(&str, usize)] = &[
     ("systems/elder_titan.rs", 3),
     ("systems/enchantress.rs", 5),
     ("systems/enigma.rs", 2),
-    ("systems/faceless_void.rs", 2),
+    ("systems/faceless_void.rs", 1),
     ("systems/furion.rs", 1),
     ("systems/grimstroke.rs", 3),
     ("systems/hoodwink.rs", 4),

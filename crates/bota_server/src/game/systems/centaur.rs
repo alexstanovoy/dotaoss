@@ -1,7 +1,7 @@
 //! Centaur Warrunner (`npc_dota_hero_centaur`) abilities: Hoof Stomp, Double Edge,
 //! Retaliate, Work Horse & Hitch a Ride (Scepter), Stampede, and Horsepower (innate).
 
-use bota_core::heroes::centaur::stats::MELEE_PASSENGER;
+use bota_core::heroes::centaur::stats::CartForm;
 use bota_core::{
     Dispel as CoreDispel, Laying, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map,
     point_ahead, rules,
@@ -459,8 +459,11 @@ impl World {
             .is_some_and(|s| s.projectile_speed.is_none());
         let ride = {
             let values = self.caster_values(caster);
-            let laying =
-                Laying::new(0, &values).with_form(if is_melee { MELEE_PASSENGER } else { 0 });
+            let laying = Laying::new(0, &values).with_form(if is_melee {
+                CartForm::MeleePassenger
+            } else {
+                CartForm::RangedPassenger
+            });
             Self::effect_stat(Ef::CENTAUR_CART, &laying).delta
         };
 

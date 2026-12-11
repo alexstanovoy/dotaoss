@@ -1,7 +1,7 @@
 //! Dawnbreaker (`npc_dota_hero_dawnbreaker`) abilities: Break of Dawn (innate),
 //! Starbreaker, Celestial Hammer & Converge, Luminosity, and Solar Guardian & Land.
 
-use bota_core::heroes::dawnbreaker::stats::FLOORED;
+use bota_core::heroes::dawnbreaker::stats::StarbreakerForm;
 use bota_core::{
     Dispel as CoreDispel, Laying, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map,
     facing_towards, isqrt64, move_towards, per_tick, point_ahead, rules, segment_distance_squared,
@@ -150,7 +150,7 @@ impl World {
                 let floored = {
                     let values = self.caster_values(caster);
                     let laying = Laying::new(level, &values)
-                        .with_form(FLOORED)
+                        .with_form(StarbreakerForm::Floored)
                         .with_stacks(flat_cut);
                     Self::effect_stat(Ef::STARBREAKER_CASTER, &laying).delta
                 };

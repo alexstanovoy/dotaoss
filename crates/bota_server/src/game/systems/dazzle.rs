@@ -4,7 +4,7 @@
 
 use bota_core::heroes::dazzle::NOTHL_PROJECTION_BODY_UNIT;
 use bota_core::heroes::dazzle::data::{DAZZLE_POISON_TOUCH, DAZZLE_SHALLOW_GRAVE};
-use bota_core::heroes::dazzle::stats::ALLY;
+use bota_core::heroes::dazzle::stats::WeaveForm;
 use bota_core::{
     Dispel as CoreDispel, Laying, ModFlags, ModifierKind, StatDelta, clamp_to_map, isqrt64,
     kind_def, move_towards, per_tick, point_along, rules,
@@ -167,7 +167,11 @@ impl World {
         let ally = self.team.get(caster) == self.team.get(target);
         let armor = {
             let values = self.caster_values(caster);
-            let laying = Laying::new(0, &values).with_form(if ally { ALLY } else { 0 });
+            let laying = Laying::new(0, &values).with_form(if ally {
+                WeaveForm::Ally
+            } else {
+                WeaveForm::Enemy
+            });
             Self::effect_stat(EffectId::INNATE_WEAVE_ARMOR, &laying).delta
         };
         self.add_modifier_stacks(

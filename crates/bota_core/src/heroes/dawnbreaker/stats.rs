@@ -4,20 +4,31 @@ use super::data::{
     DAWNBREAKER_BREAK_OF_DAWN_V as BREAK_OF_DAWN,
     DAWNBREAKER_CELESTIAL_HAMMER_V as CELESTIAL_HAMMER, DAWNBREAKER_FIRE_WREATH_V as STARBREAKER,
 };
+use crate::effect_stat::effect_forms;
 use crate::{EffectStat, Laying, StatDelta};
 
-/// The form of the Shard's Starbreaker on Dawnbreaker that its slow would take below the
-/// swing's floor of move speed: a flat cut, which the laying holds as its stacks, in its stead.
-pub const FLOORED: u8 = 1;
+effect_forms! {
+    /// The Shard's Starbreaker on Dawnbreaker: its slow, or below the swing's floor of move
+    /// speed a flat cut in its stead, which the laying holds as its stacks.
+    StarbreakerForm {
+        Slowed,
+        Floored,
+    }
+}
 
-/// The form of Celestial Hammer's flare on an ally, which the Scepter's hammer hastens.
-pub const ALLY: u8 = 1;
+effect_forms! {
+    /// Celestial Hammer's flare on an enemy, or on an ally the Scepter's hammer hastens.
+    CelestialHammerForm {
+        Enemy,
+        Ally,
+    }
+}
 
 /// The Shard's Starbreaker on Dawnbreaker: magic resistance and a slow, or the flat cut in its
 /// floored form.
 pub fn starbreaker_caster(laying: &Laying<'_>) -> EffectStat {
     let magic_resist_pct = laying.int(&STARBREAKER.immunity_resist).clamp(0, 100) as i16;
-    if laying.form == FLOORED {
+    if laying.form::<StarbreakerForm>() == StarbreakerForm::Floored {
         return EffectStat::of(StatDelta {
             magic_resist_pct,
             move_speed: -(laying.stacks.min(i16::MAX as u16) as i16),
@@ -45,7 +56,10 @@ pub fn starbreaker_slow(laying: &Laying<'_>) -> EffectStat {
 pub fn celestial_hammer_burn(laying: &Laying<'_>) -> EffectStat {
     let slow = laying.int(&CELESTIAL_HAMMER.move_slow).clamp(0, 100) as i16;
     EffectStat::of(StatDelta {
-        move_speed_pct: if laying.form == ALLY { slow } else { -slow },
+        move_speed_pct: match laying.form::<CelestialHammerForm>() {
+            CelestialHammerForm::Enemy => -slow,
+            CelestialHammerForm::Ally => slow,
+        },
         ..StatDelta::ZERO
     })
 }

@@ -6,7 +6,7 @@
 //! - R — Chronosphere (`faceless_void_chronosphere`)
 
 use bota_core::{
-    ModFlags, ModifierKind as Mk, Odds, StatDelta, move_towards, point_ahead, point_along,
+    Laying, ModFlags, ModifierKind as Mk, Odds, StatDelta, move_towards, point_ahead, point_along,
     rules as r,
 };
 use bota_proto::{
@@ -307,17 +307,13 @@ impl World {
             stacks += self.apply_time_dilation_target(fv, target, duration, params);
         }
         if self.lv_int(fv, &d.self_buff, lvl) > 0 && stacks > 0 {
-            let self_ms = self.lv_int(fv, &d.self_movespeed_tooltip, lvl);
-            let self_as = self.lv_int(fv, &d.self_attackspeed_tooltip, lvl);
-            let self_buff = Mk::stat_mod(
-                Ef::TIME_DILATION_SELFBUFF,
-                StatDelta {
-                    move_speed_pct: (self_ms * stacks).min(i32::from(i16::MAX)) as i16,
-                    attack_speed: (self_as * stacks).min(i32::from(i16::MAX)) as i16,
-                    ..StatDelta::ZERO
-                },
-                ModFlags::NONE,
-            );
+            let haste = {
+                let values = self.caster_values(fv);
+                let stacks = stacks.min(i32::from(u16::MAX)) as u16;
+                let laying = Laying::new(lvl, &values).with_stacks(stacks);
+                Self::effect_stat(Ef::TIME_DILATION_SELFBUFF, &laying).delta
+            };
+            let self_buff = Mk::stat_mod(Ef::TIME_DILATION_SELFBUFF, haste, ModFlags::NONE);
             self.apply_ability_stat_mod(fv, self_buff, Some(fv), Ab::TIME_DILATION, Some(duration));
         }
         true

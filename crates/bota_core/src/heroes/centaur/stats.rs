@@ -3,10 +3,16 @@
 use super::data::{
     CENTAUR_DOUBLE_EDGE_V as DOUBLE_EDGE, CENTAUR_MOUNT_V as MOUNT, CENTAUR_STAMPEDE_V as STAMPEDE,
 };
+use crate::effect_stat::effect_forms;
 use crate::{EffectStat, Laying, StatDelta};
 
-/// The form of Hitch a Ride's cart holding a melee passenger, who reaches farther.
-pub const MELEE_PASSENGER: u8 = 1;
+effect_forms! {
+    /// Hitch a Ride's passenger, who reaches farther if it attacks in melee.
+    CartForm {
+        RangedPassenger,
+        MeleePassenger,
+    }
+}
 
 /// The Shard's Double Edge strength: a share of the wearer's strength a stack.
 pub fn double_edge_buff(laying: &Laying<'_>) -> EffectStat {
@@ -39,7 +45,7 @@ pub fn stampede_slow(laying: &Laying<'_>) -> EffectStat {
 
 /// Hitch a Ride's cart: more attack range for a melee passenger.
 pub fn cart(laying: &Laying<'_>) -> EffectStat {
-    if laying.form != MELEE_PASSENGER {
+    if laying.form::<CartForm>() != CartForm::MeleePassenger {
         return EffectStat::ZERO;
     }
     EffectStat::of(StatDelta {

@@ -5,7 +5,7 @@ use bota_core::heroes::chen::data::{
     CHEN_DIVINE_FAVOR_V, CHEN_HAND_OF_GOD_V, CHEN_HOLY_PERSUASION, CHEN_HOLY_PERSUASION_V,
     CHEN_PENITENCE_V, CHEN_ZEALOT_V,
 };
-use bota_core::heroes::chen::stats::ANOINTED;
+use bota_core::heroes::chen::stats::ZealotForm;
 use bota_core::{
     Laying, ModFlags, ModifierKind, StatDelta, UnitDef, clamp_to_map, rules, ticks_of_ms,
 };
@@ -334,7 +334,11 @@ impl World {
     /// damage amplification; his Anointed Zealot adds flat base damage.
     fn zealot_delta(&self, caster: Entity, anointed: bool) -> StatDelta {
         let values = self.caster_values(caster);
-        let laying = Laying::new(0, &values).with_form(if anointed { ANOINTED } else { 0 });
+        let laying = Laying::new(0, &values).with_form(if anointed {
+            ZealotForm::Anointed
+        } else {
+            ZealotForm::Convert
+        });
         Self::effect_stat(EffectId::HOLY_PERSUASION, &laying).delta
     }
 

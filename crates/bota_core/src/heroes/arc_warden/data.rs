@@ -448,6 +448,8 @@ pub struct ArcWardenTempestDoubleValues {
     pub bounty_xp: Lv,
     /// `duration`.
     pub duration: Lv,
+    /// `max_blind_chance`.
+    pub max_blind_chance: Lv,
     /// `max_slow`.
     pub max_slow: Lv,
     /// `rune_duration`.
@@ -466,6 +468,7 @@ pub const ARC_WARDEN_TEMPEST_DOUBLE_V: ArcWardenTempestDoubleValues =
         bounty_gold: Lv::new(&ARC_WARDEN_TEMPEST_DOUBLE.values[0], &[R::HeroLevel]),
         bounty_xp: Lv::new(&ARC_WARDEN_TEMPEST_DOUBLE.values[1], &[R::HeroLevel]),
         duration: Lv::plain(&ARC_WARDEN_TEMPEST_DOUBLE.values[2]),
+        max_blind_chance: Lv::plain(&ARC_WARDEN_TEMPEST_DOUBLE.values[3]),
         max_slow: Lv::plain(&ARC_WARDEN_TEMPEST_DOUBLE.values[4]),
         rune_duration: Lv::new(&ARC_WARDEN_TEMPEST_DOUBLE.values[6], &[R::Shard]),
         invis_rune: Lv::new(&ARC_WARDEN_TEMPEST_DOUBLE.values[7], &[R::Shard]),

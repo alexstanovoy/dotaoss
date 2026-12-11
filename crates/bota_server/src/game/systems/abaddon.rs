@@ -2,7 +2,8 @@
 //! Withering Mist (innate), and Borrowed Time.
 
 use bota_core::{
-    BarrierKind, Dispel as CoreDispel, EffectStat, Laying, ModFlags, ModifierKind as Mk, rules,
+    BarrierKind, Dispel as CoreDispel, EffectStat, Laying, ModFlags, ModifierKind as Mk, StatDelta,
+    rules,
 };
 use bota_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind, Vec2,
@@ -518,21 +519,31 @@ impl World {
             {
                 continue;
             }
-            let cut = self.laid_stat(Ef::WITHERING_MIST, by, 0);
-            let min_cut = -i32::from(cut.delta.heal_amp_pct);
-            let max_cut = self
-                .lv_int(by, &WITHERING_MIST_V.max_heal_reduction_pct, 0)
-                .clamp(min_cut, 100);
+            let (least, most) = {
+                let values = self.caster_values(by);
+                let cut = |health| {
+                    let laying = Laying::new(0, &values).with_wearer_health(health);
+                    Self::effect_stat(Ef::WITHERING_MIST, &laying).restoration_cut_bp / 100
+                };
+                (cut(Fixed::ONE), cut(Fixed::ZERO))
+            };
             let dur = self.lv_ticks(by, &WITHERING_MIST_V.duration, 0).max(1);
             self.put_stat_modifier(
                 blow.target,
                 crate::game::Modifier::new(
-                    Mk::stat_mod(Ef::WITHERING_MIST, cut.delta, ModFlags::NONE),
+                    Mk::stat_mod(
+                        Ef::WITHERING_MIST,
+                        StatDelta {
+                            heal_amp_pct: -(least as i16),
+                            ..StatDelta::ZERO
+                        },
+                        ModFlags::NONE,
+                    ),
                     Some(by),
                     Some(Inflictor::Ability(Ab::WITHERING_MIST)),
                     Some(dur),
                 )
-                .with_cached_radius(Some(max_cut)),
+                .with_cached_radius(Some(most)),
             );
         }
     }

@@ -158,7 +158,6 @@ pub const POLICY: Policy = Policy {
             UNMODELLED,
         ),
         ("arc_warden_tempest_double.has_debuff", ELSEWHERE),
-        ("arc_warden_tempest_double.max_blind_chance", ELSEWHERE),
         // Lone Druid: Entangle's Scepter root on cast, the bear's Scepter cooldown, Spirit Link's
         // active and the zero numbers the script keeps for the bear are not modelled; the bear's
         // gains are its unit's, the tooltips are the client's, and the player-unit roar and

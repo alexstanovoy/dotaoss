@@ -4,10 +4,16 @@ use super::data::{
     CHEN_DIVINE_FAVOR_V as DIVINE_FAVOR, CHEN_HAND_OF_GOD_V as HAND_OF_GOD,
     CHEN_PENITENCE_V as PENITENCE, CHEN_ZEALOT_V as ZEALOT,
 };
+use crate::effect_stat::effect_forms;
 use crate::{EffectStat, Laying, StatDelta};
 
-/// The form of a convert that is Chen's Anointed Zealot, which adds flat base damage.
-pub const ANOINTED: u8 = 1;
+effect_forms! {
+    /// A convert of Chen's, or his Anointed Zealot, which adds flat base damage.
+    ZealotForm {
+        Convert,
+        Anointed,
+    }
+}
 
 /// Penitence's slow.
 pub fn penitence(laying: &Laying<'_>) -> EffectStat {
@@ -58,7 +64,7 @@ pub fn hand_of_god_scepter(laying: &Laying<'_>) -> EffectStat {
 /// Anointed Zealot adds flat base damage.
 pub fn holy_persuasion(laying: &Laying<'_>) -> EffectStat {
     let amp = laying.int(&ZEALOT.damage_bonus) as i16;
-    let flat = if laying.form == ANOINTED {
+    let flat = if laying.form::<ZealotForm>() == ZealotForm::Anointed {
         laying.int(&ZEALOT.damage) as i16
     } else {
         0

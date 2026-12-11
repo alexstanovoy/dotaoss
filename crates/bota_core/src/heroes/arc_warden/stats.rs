@@ -37,10 +37,11 @@ pub fn tempest_double_penalty(laying: &Laying<'_>) -> EffectStat {
     let (elapsed, lifetime) = laying.age;
     let lifetime = i64::from(lifetime).max(1);
     let age = i64::from(elapsed).min(lifetime);
-    let most = i64::from(laying.int(&TEMPEST_DOUBLE.max_slow) as i16);
+    let blind = i64::from(laying.int(&TEMPEST_DOUBLE.max_blind_chance) as i16);
+    let slow = i64::from(laying.int(&TEMPEST_DOUBLE.max_slow) as i16);
     EffectStat::of(StatDelta {
-        evasion_pct: -((most * age / lifetime) as i16),
-        move_speed_bp: -((most * 100 * age / lifetime) as i16),
+        evasion_pct: -((blind * age / lifetime) as i16),
+        move_speed_bp: -((slow * 100 * age / lifetime) as i16),
         ..StatDelta::ZERO
     })
 }

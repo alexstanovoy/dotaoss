@@ -4,6 +4,8 @@ use super::data::{
     ABADDON_DEATH_COIL_V as MIST_COIL, ABADDON_FROSTMOURNE_V as CURSE_OF_AVERNUS,
     ABADDON_WITHERING_MIST_V as WITHERING_MIST,
 };
+use bota_proto::Fixed;
+
 use crate::{EffectStat, Laying, StatDelta};
 
 /// Mist Coil's haste on an ally.
@@ -48,13 +50,18 @@ pub fn curse_of_avernus_buff(laying: &Laying<'_>) -> EffectStat {
     }
 }
 
-/// Withering Mist's cut of health restoration at its least: a wearer at full health. How the
-/// cut deepens as the wearer's health falls is the wearer's.
+/// Withering Mist's cut of health restoration, from its least on a wearer at full health to its
+/// most on one with none. It keeps its least and most, in percent.
 pub fn withering_mist(laying: &Laying<'_>) -> EffectStat {
-    EffectStat::of(StatDelta {
-        heal_amp_pct: -(laying
-            .int(&WITHERING_MIST.min_heal_reduction_pct)
-            .clamp(0, 100) as i16),
-        ..StatDelta::ZERO
-    })
+    let least = laying
+        .kept_or(0, &WITHERING_MIST.min_heal_reduction_pct)
+        .clamp(0, 100);
+    let most = laying
+        .kept_or(1, &WITHERING_MIST.max_heal_reduction_pct)
+        .clamp(least, 100);
+    let deeper = Fixed::from_int(most * 100 - least * 100) * (Fixed::ONE - laying.wearer_health);
+    EffectStat {
+        restoration_cut_bp: least * 100 + deeper.to_int(),
+        ..EffectStat::ZERO
+    }
 }

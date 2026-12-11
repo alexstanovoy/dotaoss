@@ -3,10 +3,10 @@
 //! recording re-derives stats from.
 //!
 //! A table is a function of the laying ([`Laying`]): the rank, the stacks, whether the effect
-//! sits on its caster, and the caster's values with its talents, Scepter, Shard and hero level.
-//! What the world decides — whether an effect is laid at all, and for how long — stays with the
-//! world; how a laid change fades over the effect's lifetime is the wearer's
-//! ([`effect_stat`] gives the change at its full strength).
+//! sits on its caster, and the caster's values with its talents, Scepter, Shard and hero level,
+//! or the numbers the effect kept as it was laid; how far into its lifetime it is and what its
+//! wearer holds, for a change that grows, fades or deepens. What the world decides — whether an
+//! effect is laid at all, and for how long — stays with the world.
 
 use bota_proto::{EffectId, Fixed};
 
@@ -22,6 +22,9 @@ pub struct EffectStat {
     pub attack_speed: Fixed,
     /// Slow resistance, in basis points, resisted multiplicatively across sources.
     pub slow_resist_bp: i32,
+    /// A cut of the healing and regeneration the wearer receives, in basis points: Withering
+    /// Mist's, which deepens as the wearer's health runs low.
+    pub restoration_cut_bp: i32,
 }
 
 impl EffectStat {
@@ -30,6 +33,7 @@ impl EffectStat {
         delta: StatDelta::ZERO,
         attack_speed: Fixed::ZERO,
         slow_resist_bp: 0,
+        restoration_cut_bp: 0,
     };
 
     /// A change whole points hold.
@@ -56,12 +60,19 @@ pub struct Laying<'a> {
     /// The wearer's strength in tenths as the effect is laid, without what the effect itself
     /// gives: for a change that is a share of it.
     pub wearer_strength_tenths: i32,
+    /// The share of its most health the wearer holds: for a change that deepens as it runs low.
+    pub wearer_health: Fixed,
     /// How many ticks the effect has been worn, and how many it lasts in all: for a change that
-    /// grows or fades over the effect's lifetime.
+    /// grows or fades over the effect's lifetime. A lifetime of zero asks for the change
+    /// unshaped, as the effect keeps it.
     pub age: (u32, u32),
-    /// Which of its forms the effect is laid in, for an effect whose change hangs on a state the
-    /// world keeps (Drunken Brawler's stance): zero but where a table says otherwise.
-    pub form: u8,
+    /// Which of its forms the effect is laid in ([`EffectForm`]), for an effect whose change
+    /// hangs on a state the world keeps: Drunken Brawler's stance. Zero is each effect's first.
+    form: u8,
+    /// The numbers the effect took as it was laid and keeps, as its table names them, which a
+    /// table shaping the change over the effect's age or its wearer's health reads in place of
+    /// the caster's values: Dota's modifiers keep the values they were made with.
+    kept: &'a [i32],
     /// A value of the caster's at a rank counted from zero, with every bonus the caster holds.
     values: &'a dyn Fn(&Lv, usize) -> Dec,
 }
@@ -75,8 +86,10 @@ impl<'a> Laying<'a> {
             on_caster: false,
             wearer_mana: (Fixed::ZERO, Fixed::ZERO),
             wearer_strength_tenths: 0,
+            wearer_health: Fixed::ONE,
             age: (0, 0),
             form: 0,
+            kept: &[],
             values,
         }
     }
@@ -116,6 +129,31 @@ impl<'a> Laying<'a> {
         }
     }
 
+    /// The same laying on a wearer holding `share` of its most health.
+    #[must_use]
+    pub fn with_wearer_health(self, share: Fixed) -> Self {
+        Self {
+            wearer_health: share,
+            ..self
+        }
+    }
+
+    /// The same laying holding the numbers `kept` the effect took as it was laid.
+    #[must_use]
+    pub fn with_kept(self, kept: &'a [i32]) -> Self {
+        Self { kept, ..self }
+    }
+
+    /// The `at`-th number the effect kept, if it keeps its numbers.
+    pub fn kept(&self, at: usize) -> Option<i32> {
+        self.kept.get(at).copied()
+    }
+
+    /// The `at`-th number the effect kept, or else `value` as the caster holds it now.
+    pub fn kept_or(&self, at: usize, value: &Lv) -> i32 {
+        self.kept(at).unwrap_or_else(|| self.int(value))
+    }
+
     /// The same laying `elapsed` ticks into an effect lasting `lifetime` ticks.
     #[must_use]
     pub fn with_age(self, elapsed: u32, lifetime: u32) -> Self {
@@ -127,8 +165,17 @@ impl<'a> Laying<'a> {
 
     /// The same laying in its `form`.
     #[must_use]
-    pub fn with_form(self, form: u8) -> Self {
-        Self { form, ..self }
+    pub fn with_form<F: EffectForm>(self, form: F) -> Self {
+        Self {
+            form: form.into(),
+            ..self
+        }
+    }
+
+    /// The form the laying names, as the effect's table tells its forms apart; the first where
+    /// it names none of them.
+    pub fn form<F: EffectForm>(&self) -> F {
+        F::of(self.form).unwrap_or_default()
     }
 
     /// The caster's `value` at the laying's rank.
@@ -146,6 +193,45 @@ impl<'a> Laying<'a> {
         fixed(self.value(value))
     }
 }
+
+/// The forms of one effect a table tells apart, each a byte a laying carries.
+pub trait EffectForm: Copy + Default + Into<u8> {
+    /// The form `byte` names, if it is one of these.
+    fn of(byte: u8) -> Option<Self>;
+}
+
+/// Declares an effect's forms: an [`EffectForm`] enum whose first variant is the default.
+macro_rules! effect_forms {
+    (
+        $(#[$meta:meta])*
+        $name:ident { $(#[$first_meta:meta])* $first:ident $(, $(#[$vmeta:meta])* $variant:ident)* $(,)? }
+    ) => {
+        $(#[$meta])*
+        #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+        #[repr(u8)]
+        pub enum $name {
+            $(#[$first_meta])*
+            #[default]
+            $first,
+            $($(#[$vmeta])* $variant,)*
+        }
+
+        impl From<$name> for u8 {
+            fn from(form: $name) -> u8 {
+                form as u8
+            }
+        }
+
+        impl $crate::EffectForm for $name {
+            fn of(byte: u8) -> Option<Self> {
+                [Self::$first $(, Self::$variant)*]
+                    .into_iter()
+                    .find(|form| *form as u8 == byte)
+            }
+        }
+    };
+}
+pub(crate) use effect_forms;
 
 fn script_value(value: &Lv, rank: usize) -> Dec {
     value.at(rank)

@@ -9,7 +9,7 @@
 
 use bota_core::heroes::clinkz::SKELETON_ARCHER_UNIT;
 use bota_core::heroes::clinkz::data::CLINKZ_BURNING_BARRAGE;
-use bota_core::heroes::clinkz::stats::ARCHER;
+use bota_core::heroes::clinkz::stats::StrafeForm;
 use bota_core::{
     Dispel as CoreDispel, Laying, ModFlags, ModifierKind as Mk, StatDelta, facing_towards,
     move_towards, per_tick, point_ahead, point_along, rules as r, segment_distance_squared,
@@ -212,7 +212,7 @@ impl World {
             let share = {
                 let values = self.caster_values(owner);
                 let laying = Laying::new(0, &values)
-                    .with_form(ARCHER)
+                    .with_form(StrafeForm::Archer)
                     .with_stacks(delta.attack_speed.max(0) as u16);
                 Self::effect_stat(Ef::CLINKZ_STRAFE, &laying).delta
             };
