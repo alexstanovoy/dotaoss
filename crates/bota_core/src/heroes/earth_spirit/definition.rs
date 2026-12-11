@@ -24,7 +24,7 @@ abilities!(
 pub const HERO_DEF: HeroDef = hero_def!(data, imported, STONE_CALLER, None,);
 
 const EFFECTS: &[EffectDef] = &[
-    effect!(dispellable_debuff, BOULDER_SMASH_SLOW),
+    effect!(dispellable_debuff, BOULDER_SMASH_SLOW).with_stat(stats::boulder_smash_slow),
     effect!(buff, ROLLING_BOULDER_CASTER),
     effect!(dispellable_debuff, GEOMAGNETIC_GRIP_SILENCE),
     effect!(buff, STONE_CALLER_BUFF),

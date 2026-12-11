@@ -388,7 +388,10 @@ impl World {
         let params = KickParams {
             radius: self.lv_int(caster, &data.radius, level),
             damage: self.lv_int(caster, &data.rock_damage, level),
-            slow_pct: self.lv_int(caster, &data.move_slow, level) as i16,
+            slow_pct: -self
+                .laid_stat(EffectId::BOULDER_SMASH_SLOW, caster, level)
+                .delta
+                .move_speed_pct,
             slow_ticks: self.lv_ticks(caster, &data.duration, level),
             speed: self.lv_int(caster, &data.speed, level).max(1),
             rock_dist: self.lv_int(caster, &data.rock_distance, level),

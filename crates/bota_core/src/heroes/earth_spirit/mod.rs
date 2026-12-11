@@ -1,6 +1,7 @@
 //! Earth Spirit (`npc_dota_hero_earth_spirit`), Dota 7.42.
 
 pub mod data;
+pub mod stats;
 
 use bota_proto::{AbilityId, Aim, EffectId, HeroId, UnitKind};
 

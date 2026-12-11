@@ -10,11 +10,11 @@ abilities!(
 pub const HERO_DEF: HeroDef = hero_def!(registry, imported, DRAGON_BLOOD, None,);
 
 const EFFECTS: &[EffectDef] = &[
-    effect!(dispellable_debuff, BREATHE_FIRE_REDUCTION),
+    effect!(dispellable_debuff, BREATHE_FIRE_REDUCTION).with_stat(stats::breathe_fire_reduction),
     effect!(dispellable_debuff, FIREBALL_BURN),
-    effect!(buff, ELDER_DRAGON_FORM),
+    effect!(buff, ELDER_DRAGON_FORM).with_stat(stats::elder_dragon_form),
     effect!(dispellable_debuff, CORROSIVE_BREATH_DOT),
-    effect!(dispellable_debuff, FROST_BREATH_SLOW),
+    effect!(dispellable_debuff, FROST_BREATH_SLOW).with_stat(stats::frost_breath_slow),
 ];
 
 hero_entry!(HERO_DEF, declared, EFFECTS);

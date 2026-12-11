@@ -8,8 +8,7 @@
 //! - Innate — Rabble-Rouser (`enchantress_rabblerouser`)
 
 use bota_core::{
-    ModFlags, ModifierKind as Mk, StatDelta, beats, clamp_to_map, isqrt64, kind_def, point_ahead,
-    rules as r,
+    ModFlags, ModifierKind as Mk, beats, clamp_to_map, isqrt64, kind_def, point_ahead, rules as r,
 };
 use bota_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team, UnitKind,
@@ -328,14 +327,10 @@ impl World {
             self.dispel(on, Dispel::Buffs, DispelPower::Basic);
         }
         let data = &ENCHANTRESS_ENCHANT_V;
-        let slow = self.lv_int(caster, &data.slow_movement_speed, level).abs();
         let duration = self.lv_ticks(caster, &data.slow_duration, level);
         let debuff = Mk::stat_mod(
             Ef::ENCHANT_SLOW,
-            StatDelta {
-                move_speed_pct: -(slow as i16),
-                ..StatDelta::ZERO
-            },
+            self.laid_stat(Ef::ENCHANT_SLOW, caster, level).delta,
             ModFlags::NONE,
         );
         self.apply_ability_stat_mod(on, debuff, Some(caster), Ab::ENCHANT, Some(duration));
@@ -380,10 +375,6 @@ impl World {
         let dom_dur = self.lv_ticks(c, &d.dominate_duration, lvl);
         let bonus_hp =
             self.lv_int(c, &d.enchant_health, lvl) + self.lv_int(c, &d.bonus_health, lvl);
-        let bonus_dmg =
-            self.lv_int(c, &d.enchant_damage, lvl) + self.lv_int(c, &d.bonus_damage, lvl);
-        let bonus_armor = self.lv_int(c, &d.bonus_armor, lvl);
-        let bonus_as = self.lv_int(c, &d.bonus_attackspeed, lvl);
         self.evict_excess_enchanted_creeps(c, creep, max_creeps);
 
         let hp_before = self.health.get(creep).map_or(Fixed::ZERO, |h| h.hp);
@@ -415,12 +406,7 @@ impl World {
         let buff = Mk::StatMod {
             effect: Ef::ENCHANT_DOMINATE,
             stackable: false,
-            delta: StatDelta {
-                damage: bonus_dmg.clamp(i16::MIN as i32, i16::MAX as i32) as i16,
-                armor_tenths: (bonus_armor * 10).clamp(i16::MIN as i32, i16::MAX as i32) as i16,
-                attack_speed: bonus_as.clamp(i16::MIN as i32, i16::MAX as i32) as i16,
-                ..StatDelta::ZERO
-            },
+            delta: self.laid_stat(Ef::ENCHANT_DOMINATE, c, lvl).delta,
             flags: ModFlags::NONE,
         };
         self.apply_ability_mod(creep, buff, Some(c), Ab::ENCHANT, Some(dom_dur));
@@ -503,13 +489,9 @@ impl World {
         let d = &ENCHANTRESS_NATURES_ATTENDANTS_V;
         let dur = self.lv_ticks(c, &d.heal_duration, lvl);
         let interval = self.lv_ticks(c, &d.heal_interval, lvl).max(1);
-        let ms = self.lv_int(c, &d.movespeed, lvl);
         let buff = Mk::stat_mod(
             Ef::NATURES_ATTENDANTS,
-            StatDelta {
-                move_speed: ms as i16,
-                ..StatDelta::ZERO
-            },
+            self.laid_stat(Ef::NATURES_ATTENDANTS, c, lvl).delta,
             ModFlags::NONE,
         );
         // Dota 7.42a: the buff lasts `heal_duration + heal_interval` so the final scheduled pulse
@@ -685,11 +667,7 @@ impl World {
         let dur = self.lv_ticks(c, &d.duration, 0);
         let frenzy = Mk::stat_mod(
             Ef::LITTLE_FRIENDS,
-            StatDelta {
-                attack_speed: self.lv_int(c, &d.bonus_attack_speed, 0) as i16,
-                move_speed: self.lv_int(c, &d.bonus_move_speed, 0) as i16,
-                ..StatDelta::ZERO
-            },
+            self.laid_stat(Ef::LITTLE_FRIENDS, c, 0).delta,
             ModFlags::NONE,
         );
         let until_tick = self.tick + dur;
@@ -769,14 +747,10 @@ impl World {
         }
         let d = &ENCHANTRESS_UNTOUCHABLE_V;
         let idx = usize::from(lvl - 1).min(2);
-        let slow = self.lv_int(target, &d.slow_attack_speed, idx).abs();
         let dur = self.lv_ticks(target, &d.slow_duration, idx);
         let debuff = Mk::stat_mod(
             Ef::UNTOUCHABLE_SLOW,
-            StatDelta {
-                attack_speed: -(slow as i16),
-                ..StatDelta::ZERO
-            },
+            self.laid_stat(Ef::UNTOUCHABLE_SLOW, target, idx).delta,
             ModFlags::NONE,
         );
         self.apply_ability_stat_mod(attacker, debuff, Some(target), Ab::UNTOUCHABLE, Some(dur));

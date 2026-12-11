@@ -17,13 +17,13 @@ abilities!(
 pub const HERO_DEF: HeroDef = hero_def!(registry, imported, RABBLEROUSER, None);
 
 const EFFECTS: &[EffectDef] = &[
-    effect!(buff, ENCHANT_DOMINATE),
-    effect!(dispellable_debuff, ENCHANT_SLOW),
-    effect!(buff, NATURES_ATTENDANTS),
+    effect!(buff, ENCHANT_DOMINATE).with_stat(stats::enchant_dominate),
+    effect!(dispellable_debuff, ENCHANT_SLOW).with_stat(stats::enchant_slow),
+    effect!(buff, NATURES_ATTENDANTS).with_stat(stats::natures_attendants),
     effect!(buff, BUNNY_HOP),
-    effect!(buff, LITTLE_FRIENDS),
+    effect!(buff, LITTLE_FRIENDS).with_stat(stats::little_friends),
     effect!(debuff, LITTLE_FRIENDS_ROOT),
-    effect!(dispellable_debuff, UNTOUCHABLE_SLOW),
+    effect!(dispellable_debuff, UNTOUCHABLE_SLOW).with_stat(stats::untouchable_slow),
     effect!(buff, RABBLEROUSER),
 ];
 

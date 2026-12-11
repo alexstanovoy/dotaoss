@@ -2,9 +2,10 @@
 //! Glacier (Shard), Precision Aura (innate), and Marksmanship.
 
 use bota_core::heroes::drow_ranger::MULTISHOT_DATA;
+use bota_core::heroes::drow_ranger::stats::PrecisionAuraForm;
 use bota_core::{
-    Dispel as CoreDispel, ModFlags, ModifierKind as Mk, Odds, StatDelta, facing_towards, isqrt64,
-    kind_def, point_ahead, point_along, rules,
+    Dispel as CoreDispel, Laying, ModFlags, ModifierKind as Mk, Odds, StatDelta, facing_towards,
+    isqrt64, kind_def, point_ahead, point_along, rules,
 };
 use bota_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind,
@@ -142,22 +143,13 @@ impl World {
         if !self.alive(on) {
             return;
         }
-        let slow_pct = self
-            .lv_int(caster, &FROST_ARROWS_V.frost_arrows_movement_speed, lvl)
-            .clamp(-100, 0) as i16;
+        let slow = self.laid_stat(Ef::FROST_ARROWS_SLOW, caster, lvl).delta;
         let dur = self
             .lv_ticks(caster, &FROST_ARROWS_V.ability_duration, lvl)
             .max(1);
         self.apply_ability_mod(
             on,
-            Mk::stat_mod(
-                Ef::FROST_ARROWS_SLOW,
-                StatDelta {
-                    move_speed_pct: slow_pct,
-                    ..StatDelta::ZERO
-                },
-                ModFlags::NONE,
-            ),
+            Mk::stat_mod(Ef::FROST_ARROWS_SLOW, slow, ModFlags::NONE),
             Some(caster),
             Ab::FROST_ARROWS,
             Some(dur),
@@ -166,13 +158,9 @@ impl World {
             let max_stacks = self
                 .lv_int(caster, &FROST_ARROWS_V.shard_max_stacks, lvl)
                 .clamp(0, 255) as u16;
-            let regen_cut = self
-                .lv_int(
-                    caster,
-                    &FROST_ARROWS_V.shard_regen_reduction_pct_per_stack,
-                    lvl,
-                )
-                .clamp(0, 100) as i16;
+            let per_stack = self
+                .laid_stat(Ef::FROST_ARROWS_HYPOTHERMIA, caster, lvl)
+                .delta;
             let stack_dur = self
                 .lv_ticks(caster, &FROST_ARROWS_V.shard_stack_duration, lvl)
                 .max(1);
@@ -185,10 +173,7 @@ impl World {
                     CoreDispel::Basic,
                     1,
                     max_stacks,
-                    StatDelta {
-                        heal_amp_pct: -regen_cut,
-                        ..StatDelta::ZERO
-                    },
+                    per_stack,
                     Some(stack_dur),
                 );
             }
@@ -209,9 +194,9 @@ impl World {
         let radius = self.lv_int(caster, &FROST_ARROWS_V.shard_burst_radius, lvl);
         let dmg_per = self.lv_int(caster, &FROST_ARROWS_V.shard_burst_damage_per_stack, lvl);
         let burst_dmg = i32::from(stacks).saturating_mul(dmg_per);
-        let slow_pct = self
-            .lv_int(caster, &FROST_ARROWS_V.shard_burst_move_slow_pct, lvl)
-            .clamp(0, 100) as i16;
+        let slow = self
+            .laid_stat(Ef::FROST_ARROWS_HYPOTHERMIA_SLOW, caster, lvl)
+            .delta;
         let slow_dur = self.lv_ticks(caster, &FROST_ARROWS_V.shard_burst_slow_duration, lvl);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
@@ -227,17 +212,10 @@ impl World {
                     amp,
                 );
             }
-            if slow_pct > 0 && slow_dur > 0 && self.alive(enemy) {
+            if slow.move_speed_pct < 0 && slow_dur > 0 && self.alive(enemy) {
                 self.apply_ability_stat_mod(
                     enemy,
-                    Mk::stat_mod(
-                        Ef::FROST_ARROWS_HYPOTHERMIA_SLOW,
-                        StatDelta {
-                            move_speed_pct: -slow_pct,
-                            ..StatDelta::ZERO
-                        },
-                        ModFlags::NONE,
-                    ),
+                    Mk::stat_mod(Ef::FROST_ARROWS_HYPOTHERMIA_SLOW, slow, ModFlags::NONE),
                     Some(caster),
                     Ab::FROST_ARROWS,
                     Some(slow_dur),
@@ -288,21 +266,12 @@ impl World {
             .lv_ticks(caster, &GUST_V.knockback_duration_min, level)
             .max(1);
         let reveals_invis = self.lv_int(caster, &GUST_V.gust_reveals_invis, level) > 0;
-        let bonus_ms = self
-            .lv_int(caster, &GUST_V.bonus_movespeed, level)
-            .clamp(0, 200) as i16;
+        let haste = self.laid_stat(Ef::GUST_SELF_BUFF, caster, level).delta;
 
-        if bonus_ms > 0 {
+        if haste.move_speed_pct > 0 {
             self.apply_ability_stat_mod(
                 caster,
-                Mk::stat_mod(
-                    Ef::GUST_SELF_BUFF,
-                    StatDelta {
-                        move_speed_pct: bonus_ms,
-                        ..StatDelta::ZERO
-                    },
-                    ModFlags::NONE,
-                ),
+                Mk::stat_mod(Ef::GUST_SELF_BUFF, haste, ModFlags::NONE),
                 Some(caster),
                 Ab::GUST,
                 Some(silence_ticks),
@@ -535,8 +504,9 @@ impl World {
         let dur = self.lv_ticks(caster, &GLACIER_V.shard_duration, 0).max(1);
         let ramp_r = self.lv_int(caster, &GLACIER_V.ramp_radius, 0);
         let atk_range_bonus = self
-            .lv_int(caster, &GLACIER_V.attack_range_bonus, 0)
-            .clamp(0, i32::from(i16::MAX)) as i16;
+            .laid_stat(Ef::GLACIER_HILLTOP, caster, 0)
+            .delta
+            .attack_range;
         let dmg_bonus = self
             .lv_int(caster, &GLACIER_V.damage_bonus, 0)
             .clamp(0, i32::from(i16::MAX)) as i16;
@@ -579,7 +549,6 @@ impl World {
             caster,
             caster,
             if caster_ranged { atk_range_bonus } else { 0 },
-            0,
         );
         self.ensure_stats(caster);
         true
@@ -607,20 +576,13 @@ impl World {
         self.drow_ranger.glaciers.push(glacier);
     }
 
-    fn apply_glacier_hilltop_buff(
-        &mut self,
-        unit: Entity,
-        owner: Entity,
-        attack_range: i16,
-        damage_pct: i16,
-    ) {
+    fn apply_glacier_hilltop_buff(&mut self, unit: Entity, owner: Entity, attack_range: i16) {
         self.apply_ability_mod(
             unit,
             Mk::stat_mod(
                 Ef::GLACIER_HILLTOP,
                 StatDelta {
                     attack_range,
-                    damage_pct,
                     ..StatDelta::ZERO
                 },
                 ModFlags::NONE,
@@ -793,7 +755,7 @@ impl World {
         }
         let glaciers = std::mem::take(&mut self.drow_ranger.glaciers);
         let mut kept = Vec::with_capacity(glaciers.len());
-        let mut buffs: Vec<(Entity, Entity, i16, i16)> = Vec::new();
+        let mut buffs: Vec<(Entity, Entity, i16)> = Vec::new();
         for mut g in glaciers {
             if g.remaining_ticks == 0 {
                 continue;
@@ -815,7 +777,7 @@ impl World {
                         .is_some_and(|d| d.0.projectile_speed.is_some());
                     let range_bonus = if ranged { g.attack_range_bonus } else { 0 };
                     if range_bonus > 0 || e == g.owner {
-                        buffs.push((e, g.owner, range_bonus, 0));
+                        buffs.push((e, g.owner, range_bonus));
                     }
                 }
             }
@@ -824,8 +786,8 @@ impl World {
             }
         }
         self.drow_ranger.glaciers = kept;
-        for (unit, owner, atk_range, dmg) in buffs {
-            self.apply_glacier_hilltop_buff(unit, owner, atk_range, dmg);
+        for (unit, owner, atk_range) in buffs {
+            self.apply_glacier_hilltop_buff(unit, owner, atk_range);
         }
     }
 
@@ -865,11 +827,14 @@ impl World {
         self.recycle_entity_snapshot(candidates);
     }
 
-    fn precision_aura_grants(&self, hero: Entity, agi_grants: &mut Vec<(Entity, Entity, i16)>) {
+    fn precision_aura_grants(
+        &self,
+        hero: Entity,
+        agi_grants: &mut Vec<(Entity, Entity, StatDelta)>,
+    ) {
         if self.carried_level(hero, Ab::PRECISION_AURA) == 0 || self.broken(hero) {
             return;
         }
-        let agi_pct = self.lv_int(hero, &PRECISION_AURA_V.trueshot_agi_bonus, 0);
         let cur_agi = self
             .stats
             .get(hero)
@@ -889,15 +854,18 @@ impl World {
             })
             .unwrap_or(0);
         let agi_without_aura = (cur_agi - prev_aura_agi).max(0);
-        let self_agi = ((i64::from(agi_without_aura) * i64::from(agi_pct)) / 100)
-            .clamp(0, i64::from(i16::MAX)) as i16;
-        if self_agi > 0 {
-            agi_grants.push((hero, hero, self_agi));
+        let values = self.caster_values(hero);
+        let laying = Laying::new(0, &values).with_caster_agility(agi_without_aura);
+        let own = Self::effect_stat(Ef::PRECISION_AURA_BUFF, &laying).delta;
+        if own.agi_tenths > 0 {
+            agi_grants.push((hero, hero, own));
         }
-        let allies_pct = self.lv_int(hero, &PRECISION_AURA_V.trueshot_agi_bonus_allies_pct, 0);
-        let ally_agi =
-            (i32::from(self_agi) * allies_pct / 100).clamp(0, i32::from(i16::MAX)) as i16;
-        if ally_agi > 0
+        let ally_delta = Self::effect_stat(
+            Ef::PRECISION_AURA_BUFF,
+            &laying.with_form(PrecisionAuraForm::Ally),
+        )
+        .delta;
+        if ally_delta.agi_tenths > 0
             && let Some(pos) = self.pos(hero)
         {
             let radius = self.lv_int(hero, &PRECISION_AURA_V.radius, 0);
@@ -909,7 +877,7 @@ impl World {
                         .get(ally)
                         .is_some_and(|d| d.0.projectile_speed.is_some())
                 {
-                    agi_grants.push((ally, hero, ally_agi));
+                    agi_grants.push((ally, hero, ally_delta));
                 }
             }
         }
@@ -917,7 +885,7 @@ impl World {
 
     /// Refreshes Precision Aura (innate) and Marksmanship active indicator every tick.
     fn tick_drow_passives(&mut self) {
-        let mut agi_grants: Vec<(Entity, Entity, i16)> = Vec::new();
+        let mut agi_grants: Vec<(Entity, Entity, StatDelta)> = Vec::new();
         let mut marks_active: Vec<Entity> = Vec::new();
         for hero in self.kit_carrying_heroes() {
             if !self.alive(hero) || self.wears_illusion(hero) {
@@ -928,17 +896,10 @@ impl World {
                 marks_active.push(hero);
             }
         }
-        for (target, owner, agi) in agi_grants {
+        for (target, owner, delta) in agi_grants {
             self.apply_ability_mod(
                 target,
-                Mk::stat_mod(
-                    Ef::PRECISION_AURA_BUFF,
-                    StatDelta {
-                        agi_tenths: agi.saturating_mul(10),
-                        ..StatDelta::ZERO
-                    },
-                    ModFlags::NONE,
-                ),
+                Mk::stat_mod(Ef::PRECISION_AURA_BUFF, delta, ModFlags::NONE),
                 Some(owner),
                 Ab::PRECISION_AURA,
                 Some(2),

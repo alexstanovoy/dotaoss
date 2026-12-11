@@ -54,14 +54,14 @@ const ABILITIES: &[AbilityDef] = &[
 ];
 
 const EFFECTS: &[EffectDef] = &[
-    effect!(dispellable_debuff, FROST_ARROWS_SLOW),
-    effect!(dispellable_debuff, FROST_ARROWS_HYPOTHERMIA),
-    effect!(dispellable_debuff, FROST_ARROWS_HYPOTHERMIA_SLOW),
+    effect!(dispellable_debuff, FROST_ARROWS_SLOW).with_stat(stats::frost_arrows_slow),
+    effect!(dispellable_debuff, FROST_ARROWS_HYPOTHERMIA).with_stat(stats::frost_arrows_hypothermia),
+    effect!(dispellable_debuff, FROST_ARROWS_HYPOTHERMIA_SLOW).with_stat(stats::frost_arrows_hypothermia_slow),
     effect!(dispellable_debuff, GUST_SILENCE),
-    effect!(fleeting, GUST_SELF_BUFF),
+    effect!(fleeting, GUST_SELF_BUFF).with_stat(stats::gust_self_buff),
     effect!(buff, MULTISHOT_CHANNEL),
-    effect!(buff, GLACIER_HILLTOP),
-    effect!(buff, PRECISION_AURA_BUFF),
+    effect!(buff, GLACIER_HILLTOP).with_stat(stats::glacier_hilltop),
+    effect!(buff, PRECISION_AURA_BUFF).with_stat(stats::precision_aura_buff),
     effect!(buff, MARKSMANSHIP_ACTIVE),
 ];
 

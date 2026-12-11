@@ -128,9 +128,9 @@ const EFFECTS: &[EffectDef] = &[
     },
     EffectDef {
         dispellable: true,
-        ..effect!(buff, ANCESTRAL_SPIRIT_BUFF)
+        ..effect!(buff, ANCESTRAL_SPIRIT_BUFF).with_stat(stats::ancestral_spirit_buff)
     },
-    effect!(buff, ANCESTRAL_SPIRIT_IMMUNITY),
+    effect!(buff, ANCESTRAL_SPIRIT_IMMUNITY).with_stat(stats::ancestral_spirit_immunity),
     EffectDef {
         per_source: true,
         ..effect!(debuff, NATURAL_ORDER_ARMOR)
@@ -139,7 +139,7 @@ const EFFECTS: &[EffectDef] = &[
         per_source: true,
         ..effect!(debuff, NATURAL_ORDER_MAGIC_RESIST)
     },
-    effect!(dispellable_debuff, EARTH_SPLITTER),
+    effect!(dispellable_debuff, EARTH_SPLITTER).with_stat(stats::earth_splitter),
 ];
 
 hero_entry!(

@@ -62,6 +62,9 @@ pub struct Laying<'a> {
     pub wearer_strength_tenths: i32,
     /// The share of its most health the wearer holds: for a change that deepens as it runs low.
     pub wearer_health: Fixed,
+    /// The caster's agility in whole points, without what the effect itself gives: for a change
+    /// that is a share of it.
+    pub caster_agility: i32,
     /// How many ticks the effect has been worn, and how many it lasts in all: for a change that
     /// grows or fades over the effect's lifetime. A lifetime of zero asks for the change
     /// unshaped, as the effect keeps it.
@@ -87,6 +90,7 @@ impl<'a> Laying<'a> {
             wearer_mana: (Fixed::ZERO, Fixed::ZERO),
             wearer_strength_tenths: 0,
             wearer_health: Fixed::ONE,
+            caster_agility: 0,
             age: (0, 0),
             form: 0,
             kept: &[],
@@ -134,6 +138,15 @@ impl<'a> Laying<'a> {
     pub fn with_wearer_health(self, share: Fixed) -> Self {
         Self {
             wearer_health: share,
+            ..self
+        }
+    }
+
+    /// The same laying by a caster holding `points` of agility besides the effect's own.
+    #[must_use]
+    pub fn with_caster_agility(self, points: i32) -> Self {
+        Self {
+            caster_agility: points,
             ..self
         }
     }

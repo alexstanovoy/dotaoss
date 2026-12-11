@@ -6,7 +6,7 @@
 //! - Innate — Dragon Blood (`dragon_knight_dragon_blood`)
 //! - R — Elder Dragon Form (`dragon_knight_elder_dragon_form`)
 
-use bota_core::{ModFlags, ModifierKind as Mk, StatDelta, rules as r};
+use bota_core::{ModFlags, ModifierKind as Mk, rules as r};
 use bota_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind,
 };
@@ -46,14 +46,10 @@ impl World {
         let range = self.lv_int(dk, &d.range, lvl);
         let speed = self.lv_int(dk, &d.speed, lvl).max(1);
         let dmg = self.lv_int(dk, &d.damage, lvl);
-        let red = self.lv_int(dk, &d.reduction, lvl).abs();
         let dur = self.lv_ticks(dk, &d.duration, lvl);
         let debuff = Mk::stat_mod(
             Ef::BREATHE_FIRE_REDUCTION,
-            StatDelta {
-                outgoing_damage_pct: -(red as i16),
-                ..StatDelta::ZERO
-            },
+            self.laid_stat(Ef::BREATHE_FIRE_REDUCTION, dk, lvl).delta,
             ModFlags::NONE,
         );
         let mut spell = WaveSpell::magical(
@@ -183,9 +179,6 @@ impl World {
         let d = &DRAGON_KNIGHT_ELDER_DRAGON_FORM_V;
         let eff_lvl = self.elder_dragon_form_level(dk);
         let dur = self.lv_ticks(dk, &d.duration, eff_lvl);
-        let bonus_ms = self.lv_int(dk, &d.bonus_movement_speed, eff_lvl);
-        let bonus_range = self.lv_int(dk, &d.bonus_attack_range, eff_lvl);
-        let mr_pct = self.lv_int(dk, &d.magic_resistance, eff_lvl);
         let flying = self.lv_int(dk, &d.flying_movement, eff_lvl) > 0;
         let flags = if flying {
             ModFlags::FREE_PATHING
@@ -195,12 +188,7 @@ impl World {
         let form = Mk::StatMod {
             effect: Ef::ELDER_DRAGON_FORM,
             stackable: false,
-            delta: StatDelta {
-                move_speed: bonus_ms as i16,
-                attack_range: bonus_range as i16,
-                magic_resist_pct: mr_pct as i16,
-                ..StatDelta::ZERO
-            },
+            delta: self.laid_stat(Ef::ELDER_DRAGON_FORM, dk, eff_lvl).delta,
             flags,
         };
         self.apply_ability_stat_mod(dk, form, Some(dk), Ab::ELDER_DRAGON_FORM, Some(dur));
@@ -289,10 +277,7 @@ impl World {
         let eff_lvl = self.elder_dragon_form_level(by);
         let corrosive_dps = self.lv_int(by, &d.corrosive_damage_per_second, eff_lvl);
         let corrosive_dur = self.lv_ticks(by, &d.corrosive_duration, eff_lvl);
-        let frost_ms = self
-            .lv_int(by, &d.frost_bonus_movement_speed, eff_lvl)
-            .abs();
-        let frost_as = self.lv_int(by, &d.frost_bonus_attack_speed, eff_lvl).abs();
+        let frost_slow = self.laid_stat(Ef::FROST_BREATH_SLOW, by, eff_lvl).delta;
         let frost_dur = self.lv_ticks(by, &d.frost_duration, eff_lvl);
 
         let corrosive = (corrosive_dps > 0 && corrosive_dur > 0).then_some(Mk::Periodic {
@@ -306,15 +291,13 @@ impl World {
             delta: bota_core::PeriodicStats::ZERO,
             flags: ModFlags::NONE,
         });
-        let frost = ((frost_ms > 0 || frost_as > 0) && frost_dur > 0).then_some(Mk::stat_mod(
-            Ef::FROST_BREATH_SLOW,
-            StatDelta {
-                move_speed_pct: -(frost_ms as i16),
-                attack_speed: -(frost_as as i16),
-                ..StatDelta::ZERO
-            },
-            ModFlags::NONE,
-        ));
+        let frost = ((frost_slow.move_speed_pct < 0 || frost_slow.attack_speed < 0)
+            && frost_dur > 0)
+            .then_some(Mk::stat_mod(
+                Ef::FROST_BREATH_SLOW,
+                frost_slow,
+                ModFlags::NONE,
+            ));
 
         for &v in affected {
             if !self.alive(v) {

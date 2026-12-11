@@ -3,7 +3,7 @@
 //! Natural Order, Earth Splitter, and Momentum (innate).
 
 use bota_core::heroes::elder_titan::ELDER_TITAN_ECHO_STOMP_SPIRIT_V;
-use bota_core::{Lv, ModFlags, ModifierKind, StatDelta, clamp_to_map, move_towards, rules};
+use bota_core::{Laying, Lv, ModFlags, ModifierKind, StatDelta, clamp_to_map, move_towards, rules};
 use bota_proto::{
     AbilityId, Angle, DamageKind, EffectId, Fixed, Inflictor, RelocationCause, Target, Team,
     UnitKind, Vec2,
@@ -527,36 +527,16 @@ impl World {
         let idx = usize::from(sp.level).min(3);
         let data = &ELDER_TITAN_ANCESTRAL_SPIRIT_V;
         let buff_ticks = self.lv_ticks(sp.caster, &data.buff_duration, idx);
-        let dmg_creeps = self.lv_int(sp.caster, &data.damage_creeps, idx);
-        let dmg_heroes = self.lv_int(sp.caster, &data.damage_heroes, idx);
-        let bonus_dmg = (i32::from(sp.creeps_hit) * dmg_creeps
-            + i32::from(sp.heroes_hit) * dmg_heroes)
-            .clamp(0, i32::from(i16::MAX)) as i16;
-
-        let ms_creeps_milli = self.lv(sp.caster, &data.move_pct_creeps, idx).0;
-        let ms_heroes_milli = self.lv(sp.caster, &data.move_pct_heroes, idx).0;
-        let ms_cap = self.lv_int(sp.caster, &data.move_pct_cap, idx).max(0);
-        let bonus_ms_bp = ((i64::from(sp.creeps_hit) * i64::from(ms_creeps_milli)
-            + i64::from(sp.heroes_hit) * i64::from(ms_heroes_milli))
-            / 10)
-            .clamp(0, i64::from(ms_cap) * 100) as i16;
-
-        let armor_creeps_milli = self.lv(sp.caster, &data.armor_creeps, idx).0;
-        let armor_heroes_milli = self.lv(sp.caster, &data.armor_heroes, idx).0;
-        let armor_tenths = ((i64::from(sp.creeps_hit) * i64::from(armor_creeps_milli)
-            + i64::from(sp.heroes_hit) * i64::from(armor_heroes_milli))
-            / 100)
-            .clamp(0, i64::from(i16::MAX)) as i16;
-
-        let buff_mod = ModifierKind::stat_mod(
-            EffectId::ANCESTRAL_SPIRIT_BUFF,
-            StatDelta {
-                damage: bonus_dmg,
-                armor_tenths,
-                ..StatDelta::ZERO
-            },
-            ModFlags::NONE,
-        );
+        let mut delta = {
+            let kept = [i32::from(sp.creeps_hit), i32::from(sp.heroes_hit)];
+            let values = self.caster_values(sp.caster);
+            let laying = Laying::new(idx, &values).with_kept(&kept);
+            Self::effect_stat(EffectId::ANCESTRAL_SPIRIT_BUFF, &laying).delta
+        };
+        // The haste rides on the modifier's extra state, as the stat sums read it there.
+        let move_speed_bp = std::mem::take(&mut delta.move_speed_bp);
+        let buff_mod =
+            ModifierKind::stat_mod(EffectId::ANCESTRAL_SPIRIT_BUFF, delta, ModFlags::NONE);
         self.put_modifier(
             sp.caster,
             Modifier::new(
@@ -566,7 +546,7 @@ impl World {
                 Some(buff_ticks),
             )
             .with_extra(crate::game::ModifierExtra {
-                move_speed_bp: bonus_ms_bp,
+                move_speed_bp,
                 ..Default::default()
             }),
         );
@@ -586,15 +566,10 @@ impl World {
             return;
         }
         let imm_ticks = scepter_per_hero.saturating_mul(u32::from(heroes_hit));
-        let mr = self
-            .lv_int(caster, &data.immunity_resist, idx)
-            .clamp(0, 100) as i16;
         let imm_mod = ModifierKind::stat_mod(
             EffectId::ANCESTRAL_SPIRIT_IMMUNITY,
-            StatDelta {
-                magic_resist_pct: mr,
-                ..StatDelta::ZERO
-            },
+            self.laid_stat(EffectId::ANCESTRAL_SPIRIT_IMMUNITY, caster, idx)
+                .delta,
             ModFlags::DEBUFF_IMMUNE,
         );
         self.apply_ability_mod(
@@ -630,7 +605,10 @@ impl World {
             .lv_ticks(caster, &data.crack_time, idx)
             .clamp(1, u32::from(u16::MAX)) as u16;
         let damage_pct = self.lv_int(caster, &data.damage_pct, idx);
-        let slow_pct = self.lv_int(caster, &data.slow_pct, idx).clamp(0, 100) as i16;
+        let slow_pct = -self
+            .laid_stat(EffectId::EARTH_SPLITTER, caster, idx)
+            .delta
+            .move_speed_pct;
         let slow_ticks = self.lv_ticks(caster, &data.slow_duration, idx);
         let fallback = self
             .transform

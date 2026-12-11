@@ -1,0 +1,89 @@
+//! What Drow Ranger's effects do to stats.
+
+use super::data::{
+    DROW_RANGER_FROST_ARROWS_V as FROST_ARROWS, DROW_RANGER_GLACIER_V as GLACIER,
+    DROW_RANGER_TRUESHOT_V as PRECISION_AURA, DROW_RANGER_WAVE_OF_SILENCE_V as GUST,
+};
+use crate::effect_stat::effect_forms;
+use crate::{EffectStat, Laying, StatDelta};
+
+effect_forms! {
+    /// Precision Aura on Drow Ranger herself, or on an ally in its reach, who gets a share of
+    /// what she gives herself.
+    PrecisionAuraForm {
+        Owner,
+        Ally,
+    }
+}
+
+/// Frost Arrows' slow.
+pub fn frost_arrows_slow(laying: &Laying<'_>) -> EffectStat {
+    EffectStat::of(StatDelta {
+        move_speed_pct: laying
+            .int(&FROST_ARROWS.frost_arrows_movement_speed)
+            .clamp(-100, 0) as i16,
+        ..StatDelta::ZERO
+    })
+}
+
+/// The cut of healing and regeneration one Hypothermia stack brings.
+pub fn frost_arrows_hypothermia(laying: &Laying<'_>) -> EffectStat {
+    let cut = laying
+        .int(&FROST_ARROWS.shard_regen_reduction_pct_per_stack)
+        .clamp(0, 100) as i16;
+    EffectStat::of(
+        StatDelta {
+            heal_amp_pct: -cut,
+            ..StatDelta::ZERO
+        }
+        .scaled(laying.stacks),
+    )
+}
+
+/// The slow Hypothermia's burst leaves.
+pub fn frost_arrows_hypothermia_slow(laying: &Laying<'_>) -> EffectStat {
+    EffectStat::of(StatDelta {
+        move_speed_pct: -(laying
+            .int(&FROST_ARROWS.shard_burst_move_slow_pct)
+            .clamp(0, 100) as i16),
+        ..StatDelta::ZERO
+    })
+}
+
+/// The haste Gust gives Drow Ranger.
+pub fn gust_self_buff(laying: &Laying<'_>) -> EffectStat {
+    EffectStat::of(StatDelta {
+        move_speed_pct: laying.int(&GUST.bonus_movespeed).clamp(0, 200) as i16,
+        ..StatDelta::ZERO
+    })
+}
+
+/// The reach the Glacier's hilltop gives. The damage it gives is no stat: Marksmanship adds it
+/// to the blows it lands from high ground.
+pub fn glacier_hilltop(laying: &Laying<'_>) -> EffectStat {
+    EffectStat::of(StatDelta {
+        attack_range: laying
+            .int(&GLACIER.attack_range_bonus)
+            .clamp(0, i32::from(i16::MAX)) as i16,
+        ..StatDelta::ZERO
+    })
+}
+
+/// Precision Aura's agility: a share of the caster's agility, and for an ally a share of that.
+pub fn precision_aura_buff(laying: &Laying<'_>) -> EffectStat {
+    let own = (i64::from(laying.caster_agility)
+        * i64::from(laying.int(&PRECISION_AURA.trueshot_agi_bonus))
+        / 100)
+        .clamp(0, i64::from(i16::MAX)) as i16;
+    let points = match laying.form::<PrecisionAuraForm>() {
+        PrecisionAuraForm::Owner => own,
+        PrecisionAuraForm::Ally => {
+            (i32::from(own) * laying.int(&PRECISION_AURA.trueshot_agi_bonus_allies_pct) / 100)
+                .clamp(0, i32::from(i16::MAX)) as i16
+        }
+    };
+    EffectStat::of(StatDelta {
+        agi_tenths: points.saturating_mul(10),
+        ..StatDelta::ZERO
+    })
+}
