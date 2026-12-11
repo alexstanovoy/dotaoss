@@ -45,7 +45,7 @@ pub const DOTA_UM_COMBAT_LOG_DATA_HLTV: u32 = 554;
 /// String table ID of `ActiveModifiers` created in `SyntheticMatch::build`.
 pub const ST_ACTIVE_MODIFIERS: i32 = 5;
 
-pub const MAX_CLASSES: i32 = 43;
+pub const MAX_CLASSES: i32 = 44;
 pub const CLASS_ID_BITS: u32 = 6;
 
 pub const CLS_GAMERULES: u32 = 0;
@@ -91,6 +91,7 @@ pub const CLS_HERO_DOOM: u32 = 39;
 pub const CLS_HERO_ORACLE: u32 = 40;
 pub const CLS_DOTA_TEAM: u32 = 41;
 pub const CLS_POWER_RUNE_SPAWNER: u32 = 42;
+pub const CLS_DATA_SPECTATOR: u32 = 43;
 
 pub const S2_ATTACK_IMMUNE: u64 = 1 << 2;
 pub const S2_INVULNERABLE: u64 = 1 << 8;
@@ -620,7 +621,7 @@ fn build_schema() -> (Vec<u8>, Vec<u8>) {
             ),
         ],
     );
-    for side in ["CDOTA_DataRadiant", "CDOTA_DataDire"] {
+    for side in ["CDOTA_DataRadiant", "CDOTA_DataDire", "CDOTA_DataSpectator"] {
         sb.serializer(
             side,
             &[
@@ -792,6 +793,7 @@ fn build_schema() -> (Vec<u8>, Vec<u8>) {
         (CLS_HERO_ORACLE, "CDOTA_Unit_Hero_Oracle"),
         (CLS_DOTA_TEAM, "CDOTATeam"),
         (CLS_POWER_RUNE_SPAWNER, "CDOTA_Item_RuneSpawner_Powerup"),
+        (CLS_DATA_SPECTATOR, "CDOTA_DataSpectator"),
     ];
 
     for &(cid, cname) in classes {

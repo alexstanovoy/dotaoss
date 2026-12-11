@@ -13,10 +13,19 @@ use bota_proto::{
 use dotadem::Handle;
 use parity_support::*;
 
-fn prognosticate_replay(can_see_rune: bool, can_see_roshan: bool) -> DecodedReplay {
-    let mut demo = SyntheticMatch::new(CLS_HERO_ORACLE, CLS_HERO_ANTIMAGE);
+fn prognosticate_replay(
+    has_oracle: bool,
+    can_see_rune: bool,
+    can_see_roshan: bool,
+) -> DecodedReplay {
+    let radiant = if has_oracle {
+        CLS_HERO_ORACLE
+    } else {
+        CLS_HERO_LINA
+    };
+    let mut demo = SyntheticMatch::new(radiant, CLS_HERO_ANTIMAGE);
     let rune_spawner = Handle::new(30, 1);
-    let mut spawner_fields = vec![(&[0][..], Val::Bool(true))];
+    let mut spawner_fields: Vec<FieldWrite> = vec![(&[0], Val::Bool(true))];
     spawner_fields.extend(pos_updates(128.0, -128.0));
     demo.extra_ticks.push(ExtraTick {
         server_tick: 3002,
@@ -40,6 +49,11 @@ fn prognosticate_replay(can_see_rune: bool, can_see_roshan: bool) -> DecodedRepl
                 ],
             ),
             DeltaEnt::Create(30, CLS_POWER_RUNE_SPAWNER, spawner_fields),
+            DeltaEnt::Create(
+                31,
+                CLS_DATA_SPECTATOR,
+                vec![(&[4], Val::U32(1)), (&[5], Val::F32(580.0))],
+            ),
         ],
         msgs: vec![],
     });
@@ -48,18 +62,22 @@ fn prognosticate_replay(can_see_rune: bool, can_see_roshan: bool) -> DecodedRepl
         ops: vec![
             DeltaEnt::Update(3, vec![(&[4], Val::U32(2)), (&[5], Val::F32(140.0))]),
             DeltaEnt::Update(4, vec![(&[4], Val::U32(2)), (&[5], Val::F32(280.0))]),
+            DeltaEnt::Update(31, vec![(&[4], Val::U32(2)), (&[5], Val::F32(140.0))]),
         ],
         msgs: vec![],
     });
     demo.extra_ticks.push(ExtraTick {
         server_tick: 3006,
-        ops: vec![DeltaEnt::Update(
-            3,
-            vec![
-                (&[3], Val::U32(Handle::new(30, 2).raw())),
-                (&[4], Val::U32(0)),
-            ],
-        )],
+        ops: vec![
+            DeltaEnt::Update(
+                3,
+                vec![
+                    (&[3], Val::U32(Handle::new(30, 2).raw())),
+                    (&[4], Val::U32(0)),
+                ],
+            ),
+            DeltaEnt::Update(31, vec![(&[4], Val::U32(0))]),
+        ],
         msgs: vec![],
     });
     convert_and_validate(demo.build())
@@ -67,7 +85,7 @@ fn prognosticate_replay(can_see_rune: bool, can_see_roshan: bool) -> DecodedRepl
 
 #[test]
 fn oracle_rune_forecast_resolves_its_spawner_and_stays_on_oracles_side() {
-    let replay = prognosticate_replay(true, true);
+    let replay = prognosticate_replay(true, true, true);
     let position = bota_proto::Vec2::from_ints(9344, 9088);
     assert_eq!(replay.snapshots[1].predicted_power_rune, Some(position));
     assert_eq!(
@@ -84,7 +102,7 @@ fn oracle_rune_forecast_resolves_its_spawner_and_stays_on_oracles_side() {
 
 #[test]
 fn oracle_roshan_forecast_uses_the_exact_window_and_replay_clock() {
-    let replay = prognosticate_replay(true, true);
+    let replay = prognosticate_replay(true, true, true);
     assert_eq!(replay.snapshots[1].lairs[0].predicted_respawn_at, None);
     assert_eq!(
         replay.team_snapshots[0][2].lairs[0].predicted_respawn_at,
@@ -100,16 +118,34 @@ fn oracle_roshan_forecast_uses_the_exact_window_and_replay_clock() {
 
 #[test]
 fn source_team_permissions_gate_each_forecast_independently() {
-    let replay = prognosticate_replay(false, true);
+    let replay = prognosticate_replay(true, false, true);
     assert_eq!(replay.snapshots[2].predicted_power_rune, None);
     assert_eq!(
         replay.snapshots[2].lairs[0].predicted_respawn_at,
         Some(4200)
     );
 
-    let replay = prognosticate_replay(true, false);
+    let replay = prognosticate_replay(true, true, false);
     assert!(replay.snapshots[2].predicted_power_rune.is_some());
     assert_eq!(replay.snapshots[2].lairs[0].predicted_respawn_at, None);
+}
+
+#[test]
+fn spectator_roshan_countdown_uses_its_own_exact_forecast() {
+    let replay = prognosticate_replay(false, false, false);
+    assert_eq!(replay.snapshots[1].lairs[0].predicted_respawn_at, None);
+    assert_eq!(
+        replay.snapshots[2].lairs[0].predicted_respawn_at,
+        Some(4200)
+    );
+    assert_eq!(replay.snapshots[3].lairs[0].predicted_respawn_at, None);
+    assert!(
+        replay
+            .team_snapshots
+            .iter()
+            .flatten()
+            .all(|view| view.lairs[0].predicted_respawn_at.is_none())
+    );
 }
 
 #[test]

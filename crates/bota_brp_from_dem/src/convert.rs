@@ -1249,20 +1249,20 @@ impl TeamDataPaths {
             indexed::<VISIBILITY_WORDS>(entities, cls, "m_bNPCVisibleState", "").to_vec();
         self.world_tree_words =
             indexed::<WORLD_TREE_WORDS>(entities, cls, "m_bWorldTreeState", "").to_vec();
-        if with_team_vec {
+        [
+            self.next_power_rune_spawner,
+            self.roshan_phase,
+            self.roshan_phase_end,
+        ] = paths(
+            entities,
+            cls,
             [
-                self.next_power_rune_spawner,
-                self.roshan_phase,
-                self.roshan_phase_end,
-            ] = paths(
-                entities,
-                cls,
-                [
-                    "m_hNextPowerRuneSpawner",
-                    "m_eRoshanPhase",
-                    "m_flRoshanPhaseEndTime",
-                ],
-            );
+                "m_hNextPowerRuneSpawner",
+                "m_eRoshanPhase",
+                "m_flRoshanPhaseEndTime",
+            ],
+        );
+        if with_team_vec {
             self.wisdom_shrines_taken =
                 indexed(entities, cls, "m_vecDataTeam", "m_iWisdomShrinesTaken");
             self.reliable_gold =
@@ -6445,6 +6445,7 @@ impl Converter {
         ]
         .into_iter()
         .filter(|(team, _)| bota_core::visibility::team_knows_prognosticate(view, *team));
+        let can_tell_team = entitled.clone().next().is_some();
         let forecasts = entitled.map(|(team, paths)| {
             let Some((power_rune, roshan)) =
                 self.forecast_permissions[team_bucket(team)].read(entities)
@@ -6466,7 +6467,15 @@ impl Converter {
         // The full view holds one forecast. Every team that the projector can tell
         // must have the same forecast in its own Source data.
         let rune = common_forecast(forecasts.clone().map(|(rune, _)| rune));
-        let respawn = common_forecast(forecasts.map(|(_, roshan)| roshan));
+        let respawn = if can_tell_team {
+            common_forecast(forecasts.map(|(_, roshan)| roshan))
+        } else {
+            let paths = &self.spectator_data;
+            paths
+                .handle
+                .and_then(|handle| entities.by_handle(handle))
+                .and_then(|data| paths.roshan_forecast(data, now_secs, view.tick))
+        };
         view.predicted_power_rune = rune;
         if let Some(lair) = view.lairs.first_mut() {
             lair.predicted_respawn_at = respawn;
