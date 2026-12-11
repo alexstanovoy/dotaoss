@@ -364,11 +364,11 @@ fn snapfire_boomstick_amplifies_abilities_and_ignores_buildings() {
             .total()
     };
     let (d480, d680) = (scatter(480), scatter(680));
-    let expected = (i64::from(d680) * 11_101 / 10_000) as i32;
-    assert!(
-        (d480 - expected).abs() <= 2,
-        "d480={d480}, d680={d680}, expected={expected}"
-    );
+    // L25 Boomstick falls linearly from 35% at 175 to zero at 620.
+    // Level 1 Axe has 27.25% resistance. Round the final magical hit up.
+    let amp_bp = 3500 * (620 - 480) / (620 - 175);
+    let packet = |amp: i64| (((280 + 280 * amp / 10000) * 7275 + 9999) / 10000) as i32;
+    assert_eq!((d480, d680), (packet(i64::from(amp_bp)), packet(0)));
 
     let tower_hit = |dist: i32| -> i32 {
         let (mut s, [snap, _axe]) = arena_of([
