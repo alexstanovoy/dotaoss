@@ -875,6 +875,24 @@ impl ScenarioBuilder {
             if let Some(bug) = self.expected_dota_bug {
                 rec.set_expected_dota_bug(bug);
             }
+            // Builder options the Dota export does not reproduce: a run without them would check
+            // a different scenario, so the export says so instead.
+            let untranslated: Vec<&str> = [
+                (self.immortal_heroes, "immortal_heroes"),
+                (self.fixed_respawn_override.is_some(), "fixed_respawn"),
+                (self.death_limit_override.is_some(), "death_limit"),
+                (self.at_game_time.is_some(), "at_game_time"),
+                (self.catalogue != Catalogue::FULL, "catalogue"),
+            ]
+            .into_iter()
+            .filter_map(|(set, name)| set.then_some(name))
+            .collect();
+            if !untranslated.is_empty() {
+                rec.mark_unsupported(crate::vscript::UnsupportedReason::Other(format!(
+                    "builder options with no Dota counterpart in the export: {}",
+                    untranslated.join(", ")
+                )));
+            }
             server.attach_vscript_recorder(rec);
         }
         (server, handles)
