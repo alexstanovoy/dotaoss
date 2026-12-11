@@ -53,16 +53,17 @@ abilities!(
 pub const HERO_DEF: HeroDef = hero_def!(data, imported, DEATH_CHARGE, None,);
 
 const EFFECTS: &[EffectDef] = &[
-    effect!(dispellable_debuff, LICH_FROSTNOVA_SLOW),
+    effect!(dispellable_debuff, LICH_FROSTNOVA_SLOW).with_stat(stats::frost_nova_slow),
     EffectDef {
         dispellable: true,
         ..effect!(buff, LICH_FROST_SHIELD)
-    },
-    effect!(dispellable_debuff, LICH_FROST_SHIELD_SLOW),
+    }
+    .with_stat(stats::frost_shield),
+    effect!(dispellable_debuff, LICH_FROST_SHIELD_SLOW).with_stat(stats::frost_shield_slow),
     effect!(dispellable_debuff, LICH_SINISTER_GAZE),
-    effect!(dispellable_debuff, LICH_CHAINFROST_SLOW),
+    effect!(dispellable_debuff, LICH_CHAINFROST_SLOW).with_stat(stats::chain_frost_slow),
     effect!(buff, LICH_ICE_SPIRE),
-    effect!(dispellable_debuff, LICH_ICE_SPIRE_DEBUFF),
+    effect!(dispellable_debuff, LICH_ICE_SPIRE_DEBUFF).with_stat(stats::ice_spire_debuff),
 ];
 
 hero_entry!(HERO_DEF, declared, EFFECTS);

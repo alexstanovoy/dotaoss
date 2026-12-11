@@ -2,7 +2,7 @@
 //! Press the Attack, Moment of Courage, Outfight Them! (innate), and Duel.
 
 use bota_core::{
-    BarrierKind, Control, Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta,
+    BarrierKind, Control, Dispel as CoreDispel, Laying, ModFlags, ModifierKind as Mk, StatDelta,
     ability_def, kind_def, rules,
 };
 use bota_proto::{
@@ -125,11 +125,7 @@ impl World {
             &LEGION_COMMANDER_OVERWHELMING_ODDS_V.slow_duration,
             lvl,
         );
-        let slow_pct = self.lv_int(
-            caster,
-            &LEGION_COMMANDER_OVERWHELMING_ODDS_V.movement_slow,
-            lvl,
-        );
+        let slow = self.laid_stat(Ef::OVERWHELMING_ODDS_SLOW, caster, lvl);
         let count_non_hero = self.lv_int(
             caster,
             &LEGION_COMMANDER_OVERWHELMING_ODDS_V.shield_counts_non_hero_damage,
@@ -137,14 +133,7 @@ impl World {
         ) > 0;
         let amp_dmg = (i64::from(total_dmg) * i64::from(amp) / i64::from(rules::NOMINAL_BP)) as i32;
         let mut eligible_post_mr: i64 = 0;
-        let slow_mod = Mk::stat_mod(
-            Ef::OVERWHELMING_ODDS_SLOW,
-            StatDelta {
-                move_speed_pct: -(slow_pct as i16),
-                ..StatDelta::ZERO
-            },
-            ModFlags::NONE,
-        );
+        let slow_mod = Mk::stat_mod(Ef::OVERWHELMING_ODDS_SLOW, slow.delta, ModFlags::NONE);
         for &victim in enemies {
             if count_non_hero || self.is_non_illusion_hero(victim) {
                 let post_mr = self.stats.get(victim).map_or(amp_dmg, |st| {
@@ -164,7 +153,7 @@ impl World {
                 Dk::Magical,
                 amp,
             );
-            if slow_ticks > 0 && slow_pct > 0 {
+            if slow_ticks > 0 && slow.delta.move_speed_pct < 0 {
                 self.apply_ability_stat_mod(
                     victim,
                     slow_mod,
@@ -183,23 +172,12 @@ impl World {
         lvl: usize,
         eligible_post_mr: i64,
     ) {
-        let bonus_as = self.lv_int(
-            caster,
-            &LEGION_COMMANDER_OVERWHELMING_ODDS_V.bonus_attack_speed,
-            lvl,
-        );
+        let haste = self.laid_stat(Ef::OVERWHELMING_ODDS, caster, lvl);
         let dur = self.lv_ticks(caster, &LEGION_COMMANDER_OVERWHELMING_ODDS_V.duration, lvl);
-        if bonus_as > 0 && dur > 0 {
+        if haste.delta.attack_speed > 0 && dur > 0 {
             self.apply_ability_mod(
                 caster,
-                Mk::stat_mod(
-                    Ef::OVERWHELMING_ODDS,
-                    StatDelta {
-                        attack_speed: bonus_as as i16,
-                        ..StatDelta::ZERO
-                    },
-                    ModFlags::NONE,
-                ),
+                Mk::stat_mod(Ef::OVERWHELMING_ODDS, haste.delta, ModFlags::NONE),
                 Some(caster),
                 Ab::OVERWHELMING_ODDS,
                 Some(dur),
@@ -281,36 +259,21 @@ impl World {
             allies.push(caster);
         }
         let dur = self.lv_ticks(caster, &LEGION_COMMANDER_PRESS_THE_ATTACK_V.duration, lvl);
-        let move_speed =
-            self.lv_int(caster, &LEGION_COMMANDER_PRESS_THE_ATTACK_V.move_speed, lvl) as i16;
-        let hp_regen = self.lv_int(caster, &LEGION_COMMANDER_PRESS_THE_ATTACK_V.hp_regen, lvl);
         let immunity_dur = self.lv_ticks(
             caster,
             &LEGION_COMMANDER_PRESS_THE_ATTACK_V.immunity_duration,
             lvl,
         );
-        let immunity_resist = self.lv_int(
-            caster,
-            &LEGION_COMMANDER_PRESS_THE_ATTACK_V.immunity_resist,
-            lvl,
-        ) as i16;
         let buff = Mk::StatMod {
             effect: Ef::PRESS_THE_ATTACK,
             stackable: true,
-            delta: StatDelta {
-                move_speed_pct: move_speed,
-                hp_regen_tenths: (hp_regen * 10).clamp(i32::from(i16::MIN), i32::from(i16::MAX))
-                    as i16,
-                ..StatDelta::ZERO
-            },
+            delta: self.laid_stat(Ef::PRESS_THE_ATTACK, caster, lvl).delta,
             flags: ModFlags::NONE,
         };
         let immunity_mod = (immunity_dur > 0).then_some(Mk::stat_mod(
             Ef::PRESS_THE_ATTACK_IMMUNITY,
-            StatDelta {
-                magic_resist_pct: immunity_resist,
-                ..StatDelta::ZERO
-            },
+            self.laid_stat(Ef::PRESS_THE_ATTACK_IMMUNITY, caster, lvl)
+                .delta,
             ModFlags::DEBUFF_IMMUNE,
         ));
         for ally in allies {
@@ -360,19 +323,13 @@ impl World {
             })
             .collect();
         for bearer in bearers {
-            let armor_milli = self
-                .lv(bearer, &LEGION_COMMANDER_OUTFIGHT_THEM_V.armor, 0)
-                .0;
-            let base_tenths = (armor_milli / 100).clamp(0, i32::from(i16::MAX)) as i16;
-            let armor_tenths = if caster == bearer {
-                base_tenths
-            } else {
-                let ally_factor =
-                    self.lv_int(bearer, &LEGION_COMMANDER_OUTFIGHT_THEM_V.ally_factor, 0);
-                ((i32::from(base_tenths) * ally_factor) / 100).clamp(0, i32::from(i16::MAX)) as i16
+            let armor = {
+                let values = self.caster_values(bearer);
+                let laying = Laying::new(0, &values).with_on_caster(caster == bearer);
+                Self::effect_stat(Ef::OUTFIGHT_THEM_BUFF, &laying)
             };
             let dur = self.lv_ticks(bearer, &LEGION_COMMANDER_OUTFIGHT_THEM_V.duration, 0);
-            if armor_tenths <= 0 || dur == 0 {
+            if armor.delta.armor_tenths <= 0 || dur == 0 {
                 continue;
             }
             self.apply_ability_stat_mod(
@@ -380,10 +337,7 @@ impl World {
                 Mk::StatMod {
                     effect: Ef::OUTFIGHT_THEM_BUFF,
                     stackable: true,
-                    delta: StatDelta {
-                        armor_tenths,
-                        ..StatDelta::ZERO
-                    },
+                    delta: armor.delta,
                     flags: ModFlags::NONE,
                 },
                 Some(bearer),
