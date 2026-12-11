@@ -469,6 +469,7 @@ fn addon<'a>(
         calls,
         strings,
         constants,
+        other_team: None,
         argument,
     }
 }
@@ -618,13 +619,17 @@ fn hero_demo_addon_buttons_in_the_addons_own_words_drive_the_demo_rules() {
     // SpawnEnemy() sends the picker's hero id and facet; the handler creates it on the other side.
     let calls = words(&["DebugCreateHeroWithVariant", "GetHeroUnitNameByID"]);
     let pudge_facet = format!("{}:0", HeroId::PUDGE.0);
-    let enemy = addon(
+    let mut enemy = addon(
         "SpawnEnemyButtonPressed",
         &calls,
         &none,
         &none,
         Some(&pudge_facet),
     );
+    // Without the team the handler computes, there is no side to create the hero on; its event
+    // name says nothing.
+    assert_eq!(hero_demo_cheats(&enemy, &state(&s)), []);
+    enemy.other_team = Some(true);
     assert_eq!(
         hero_demo_cheats(&enemy, &state(&s)),
         [Cheat::CreateHero {
@@ -633,7 +638,17 @@ fn hero_demo_addon_buttons_in_the_addons_own_words_drive_the_demo_rules() {
             at: spot,
         }]
     );
-    // SpawnSelf() sends Panorama's own event with the hero's key.
+    // The same handler computing the player's own team creates an ally.
+    enemy.other_team = Some(false);
+    assert_eq!(
+        hero_demo_cheats(&enemy, &state(&s)),
+        [Cheat::CreateHero {
+            hero: HeroId::PUDGE,
+            enemy: false,
+            at: spot,
+        }]
+    );
+    // SpawnSelf() hands the game itself the hero's key, with no handler of the addon's.
     let change = addon(
         "DOTADemoHeroEquippedItems",
         &none,

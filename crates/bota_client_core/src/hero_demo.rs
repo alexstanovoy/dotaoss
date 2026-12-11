@@ -23,6 +23,9 @@ pub struct AddonEffect<'a> {
     pub strings: &'a [String],
     /// The game's constants the handler names (`DOTA_RUNE_HASTE`).
     pub constants: &'a [String],
+    /// Whether the team the handler passes on is the other one than the player's (`Some(true)`) or
+    /// the player's own (`Some(false)`), as it computes it from the player's team.
+    pub other_team: Option<bool>,
     /// What the button sends with the event: the unit a spawn button spawns, the hero (its id and
     /// facet, `"14:0"`) a hero button creates, or the entity a selection button acts on.
     pub argument: Option<&'a str>,
@@ -142,11 +145,9 @@ pub fn hero_demo_cheats(effect: &AddonEffect<'_>, state: &DemoState) -> Vec<Chea
         };
     }
     if effect.calls("DebugCreateHeroWithVariant") {
-        // The addon's two spawn buttons differ only in the side their handler picks.
-        let enemy = match effect.event {
-            "SpawnAllyButtonPressed" => false,
-            "SpawnEnemyButtonPressed" => true,
-            _ => return Vec::new(),
+        // The side is the one the handler computes from the player's own.
+        let Some(enemy) = effect.other_team else {
+            return Vec::new();
         };
         return argument_hero(effect.argument)
             .map(|hero| Cheat::CreateHero {
@@ -157,12 +158,13 @@ pub fn hero_demo_cheats(effect: &AddonEffect<'_>, state: &DemoState) -> Vec<Chea
             .into_iter()
             .collect();
     }
-    // Panorama's own event for the hero the player plays, which the game answers by changing it.
-    if effect.event == "DOTADemoHeroEquippedItems" {
-        return argument_hero(effect.argument)
-            .map(|hero| Cheat::DemoChangeHero { hero })
-            .into_iter()
-            .collect();
+    // A button that hands the game itself a hero by its key, with no handler of the addon's in
+    // between (SpawnSelf's Panorama event): the game makes it the player's hero.
+    if effect.calls.is_empty()
+        && effect.strings.is_empty()
+        && let Some(hero) = effect.argument.and_then(bota_core::hero_by_key)
+    {
+        return vec![Cheat::DemoChangeHero { hero }];
     }
     if effect.calls("DebugChangeTeam") {
         return vec![Cheat::DemoSwapTeam];
