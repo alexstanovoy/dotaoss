@@ -110,6 +110,14 @@ pub const HERO_NETWORK_ACTIVITY: &[u16] = &[21];
 pub const HERO_LAST_ATTACK_TIME: &[u16] = &[22];
 pub const HERO_REINCARNATING: &[u16] = &[30];
 
+/// Named non-hero unit field paths for delta entity updates.
+pub const NPC_LIFE_STATE: &[u16] = &[5];
+pub const NPC_HP: &[u16] = &[6];
+pub const NPC_EFFECTS: &[u16] = &[18];
+
+/// Source 2 `EF_NODRAW` in `m_fEffects`: the entity is networked but not drawn.
+pub const S2_EF_NODRAW: u32 = 1 << 5;
+
 pub fn varint(mut value: u64) -> Vec<u8> {
     let mut out = Vec::new();
     while value >= 0x80 {
@@ -709,6 +717,7 @@ fn build_schema() -> (Vec<u8>, Vec<u8>) {
         ("CHandle< CBaseEntity >[16]", "m_hItems", None),
         ("int32", "m_iDayTimeVisionRange", None),
         ("int32", "m_iNightTimeVisionRange", None),
+        ("uint32", "m_fEffects", None),
     ];
 
     let hero_fields: &[(&'static str, &'static str, Option<&'static str>)] = &[
