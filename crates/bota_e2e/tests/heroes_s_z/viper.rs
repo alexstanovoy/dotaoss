@@ -33,6 +33,7 @@ fn poison_attack_autocast_stacking_dot_slow_mr_and_shard_building_targeting() {
         .view(foe)
         .effect_stacks(Ef::VIPER_POISON_ATTACK_SLOW)
         .unwrap();
+    // L4 Poison Attack caps at six stacks. Each landed attack applies one.
     assert!((1..=6).contains(&stacks));
     let expected_ms = Fixed::from_int(280)
         .mul_ratio(100 - 12 * (stacks as i32), 100)
@@ -137,13 +138,14 @@ fn corrosive_skin_passive_mr_retaliation_break_and_scepter() {
     );
 
     // Passive +25% multiplicative MR at L4 (~4703bp).
-    let mr_bp = |s: &TestServer| (s.view(v).magic_resist * Fixed::from_int(10_000)).to_int();
-    let mr_with_cs = mr_bp(&s);
-    assert!((mr_with_cs - 4703).abs() <= 1, "mr={mr_with_cs}");
-
-    // Break disables passive MR (~2937bp).
+    // Use basis points directly to avoid flooring the displayed Q16.16 fraction twice.
+    let base = 2500 + s.view(v).attributes.intelligence.mul_ratio(25, 2).to_int();
+    assert_eq!(
+        s.view(v).magic_resist_bp(),
+        10000 - (10000 - base) * 75 / 100
+    );
     s.break_passives(v, 1.5.s());
-    assert!((mr_bp(&s) - 2937).abs() <= 1);
+    assert_eq!(s.view(v).magic_resist_bp(), base);
     s.wait_status_end(v, Sf::BROKEN);
 
     // Enemy damaging Viper within 1200 receives Corrosive Skin (-36 AS + Magical DoT).
@@ -174,7 +176,7 @@ fn corrosive_skin_passive_mr_retaliation_break_and_scepter() {
     let v_pos = s.view(v).pos;
     s.hero(v).cast_on(Ab::NETHERTOXIN, v_pos).until_cast();
     s.advance(4.2.s());
-    assert!(mr_bp(&s) > mr_with_cs);
+    assert!(s.view(v).magic_resist_bp() > 10000 - (10000 - base) * 75 / 100);
 }
 
 #[test]

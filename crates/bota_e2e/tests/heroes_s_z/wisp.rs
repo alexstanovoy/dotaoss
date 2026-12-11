@@ -41,10 +41,10 @@ fn wisp_l1_stats_and_equilibrium_innate_scales_with_hp_and_self_heal_once() {
         })
         .damaged(foe)
         .total();
-    assert!(
-        dmg_full > dmg_low + 8 && dmg_full >= 303 && dmg_low <= 296,
-        "full={dmg_full}, low={dmg_low}"
-    );
+    // Level 1 Pudge keeps 73%. Dagon 1 deals 400. Equilibrium scales the
+    // 430 basis-point bonus with Io's health share.
+    let hit = |amp: i64| ((400 * (10000 + amp) * 73 + 999999) / 1_000_000) as i32;
+    assert_eq!((dmg_full, dmg_low), (hit(430), hit(43)));
 
     // L30 at 50% HP: Equilibrium is 13% -> +6.5% self-healing (once, not double-amped).
     let (mut s2, [io2, _foe2]) = duel(
@@ -58,7 +58,7 @@ fn wisp_l1_stats_and_equilibrium_innate_scales_with_hp_and_self_heal_once() {
         .heals()
         .on(io2)
         .total();
-    assert!((262..=270).contains(&healed), "healed={healed}");
+    assert_eq!(healed, 250 * 1065 / 1000);
 }
 
 #[test]

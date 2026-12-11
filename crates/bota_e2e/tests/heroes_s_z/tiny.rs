@@ -475,7 +475,7 @@ fn tiny_insurmountable_slow_resistance_reduces_enemy_attack_speed_slows() {
     let str_val = f64::from(s.view(tiny).attributes.strength.raw) / f64::from(Fixed::ONE.raw);
     let insurm_sr = (str_val * 0.0015).clamp(0.0, 1.0);
     let total_sr = 1.0 - (1.0 - insurm_sr) * (1.0 - 0.30);
-    let expected_lost = (140.0 * (1.0 - total_sr)).round() as i32;
+    let expected_lost = (140.0 * (1.0 - total_sr)).ceil() as i32;
     let as0 = s.view(tiny).attack_speed;
 
     s.hero(phoenix).cast(Ab::FIRE_SPIRITS).until_cast();
@@ -489,10 +489,8 @@ fn tiny_insurmountable_slow_resistance_reduces_enemy_attack_speed_slows() {
         .cast_on(Ab::LAUNCH_FIRE_SPIRIT, pos)
         .until_effect(tiny, Ef::FIRE_SPIRIT_BURN);
     let as_lost = as0 - s.view(tiny).attack_speed;
-    assert!(
-        (as_lost - expected_lost).abs() <= 2,
-        "lost={as_lost}, exp={expected_lost}"
-    );
+    // Flooring the reduced attack speed rounds a loss from an integral speed up.
+    assert_eq!(as_lost, expected_lost);
 }
 
 #[test]

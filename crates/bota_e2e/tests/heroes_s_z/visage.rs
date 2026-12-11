@@ -169,12 +169,15 @@ fn gravekeepers_cloak_layers_aura_break_and_recovery_talent() {
     s.expect_effect(v, Ef::GRAVEKEEPERS_CLOAK);
     s.expect_effect(fam, Ef::GRAVEKEEPERS_CLOAK_AURA);
 
-    // 4 layers (80% DR): Dagon 5 (800 Magical * 0.73 * 0.20 = ~117 >= 40) sheds 1 layer -> 3 layers.
+    // 4 layers (80% DR): Dagon 5 (800 magical × 20% × unresisted share) sheds 1 layer -> 3 layers.
     let d1 = s
         .measure(v, |s| s.hit_with_dagon(foe, v))
         .damaged(v)
         .total();
-    assert!((100..=130).contains(&d1), "d1={d1}");
+    assert_eq!(
+        d1,
+        (160 * (10000 - s.view(v).magic_resist_bp()) + 9999) / 10000
+    );
 
     let probe = |s: &mut TestServer, dmg: u16| {
         total_dmg(s, v, v, |s| {

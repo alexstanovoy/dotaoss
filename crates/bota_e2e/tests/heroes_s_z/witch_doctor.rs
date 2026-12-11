@@ -110,7 +110,11 @@ fn paralyzing_cask_non_disjointable_lone_hit_and_l15_cd() {
         .damaged(foe)
         .by(Ab::PARALYZING_CASK)
         .total();
-    assert!((30..=55).contains(&lone_dmg), "lone_dmg={lone_dmg}");
+    // Level 1 Cask hits once for 55 magical.
+    assert_eq!(
+        lone_dmg,
+        (55 * (10000 - s.view(foe).magic_resist_bp()) + 9999) / 10000
+    );
 }
 
 #[test]
@@ -245,7 +249,7 @@ fn voodoo_restoration_edda_rank5_upkeep_drains_extra_mana() {
         before - s.view(wd).mana
     };
     let diff = drained(Ab::VOODOO_RESTORATION) - drained(Ab::MALEDICT);
-    assert!((diff - 15).abs() < 2, "diff={diff}");
+    assert_eq!(diff, 15);
 }
 
 #[test]
@@ -653,5 +657,5 @@ fn voodoo_restoration_toggle_does_not_stop_a_walk() {
     s.advance(0.5.s());
     s.hero(wd).cast(Ab::VOODOO_RESTORATION);
     s.advance(4.s());
-    s.observe(wd).pos.assert_near(target, fixed!(1));
+    s.observe(wd).pos.assert_eq(target);
 }

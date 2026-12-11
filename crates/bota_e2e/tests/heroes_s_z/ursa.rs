@@ -39,7 +39,7 @@ fn earthshock_hop_root_in_place_stun_interrupt_bkb_shard_l25_charges_and_refresh
         .by(Ab::EARTHSHOCK)
         .amounts();
     let hopped = dist_units(start_pos, s.view(ursa).pos);
-    assert!((200..=260).contains(&hopped), "hopped {hopped}u");
+    assert_eq!(hopped, 250);
     assert_eq!(hits, [190]);
     assert_fixed_near(
         s.view(foe).move_speed,

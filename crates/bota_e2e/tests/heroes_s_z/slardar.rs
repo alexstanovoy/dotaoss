@@ -68,13 +68,13 @@ fn slardar_base_stats_seaborn_sentinel_puddle_scepter_talent_and_break() {
     assert_fixed_near(
         wet.armor - dry_armor,
         Fixed::from_ratio(29, 5),
-        fixed!(0.00012),
+        Fixed::ZERO,
         "puddle armor 1.8 + 0.2 * 20 = 5.8",
     );
     assert_fixed_near(
         wet.hp_regen - dry_regen,
-        Fixed::from_ratio(675, 100),
-        fixed!(0.00049),
+        Fixed::from_ratio(675, 100 * 30).mul_ratio(30, 1),
+        Fixed::ZERO,
         "puddle hp_regen +6.75/s at L20",
     );
     assert!(wet.attack_damage > dry_dmg);
@@ -96,13 +96,13 @@ fn slardar_base_stats_seaborn_sentinel_puddle_scepter_talent_and_break() {
     assert_fixed_near(
         wet_scepter.armor - wet_armor,
         Fixed::from_int(8),
-        fixed!(0.00012),
+        Fixed::ZERO,
         "Scepter puddle +8 armor",
     );
     assert_fixed_near(
         wet_scepter.status_resist,
         Fixed::from_ratio(4, 10),
-        fixed!(0.00012),
+        Fixed::ZERO,
         "Scepter puddle +40% status resist",
     );
 

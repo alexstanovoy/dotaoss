@@ -55,7 +55,11 @@ fn arc_lightning_bounces_static_field_talents_linkens_and_reset() {
     let hits2 = s
         .measure(z, |s| {
             s.hero(z).cast_on(Ab::ARC_LIGHTNING, c3).until_cast();
-            assert_cd(s, z, Ab::ARC_LIGHTNING, 1.1, 1.35);
+            // 1.6s is 48 frames. Truncate the remaining 80% after the talent.
+            assert_eq!(
+                s.view(z).ability(Ab::ARC_LIGHTNING).cooldown_left,
+                48 * 80 / 100
+            );
         })
         .damaged(c3)
         .by(Ab::ARC_LIGHTNING)
