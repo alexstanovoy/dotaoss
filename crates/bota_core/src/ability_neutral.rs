@@ -74,13 +74,22 @@ impl NeutralAbility {
     }
 }
 
+/// The slow an Ogre Magi's Ice Armor lays on whoever strikes its bearer at `level`: the
+/// movement speed and the attack speed it takes (negative percents of the script), and how many
+/// ticks it lasts.
 pub fn ogre_ice_armor_slow(level: u8) -> (i32, i32, u32) {
-    let data = script::OGRE_MAGI_FROST_ARMOR;
+    let data = script::OGRE_MAGI_FROST_ARMOR_V;
+    let level = usize::from(level);
     (
-        at_level(&data.lv("movespeed_slow"), level),
-        at_level(&data.lv("attackspeed_slow"), level),
-        ticks_of_ms(data.ms("slow_duration")),
+        data.movespeed_slow.at(level).trunc(),
+        data.attackspeed_slow.at(level).trunc(),
+        ogre_ice_armor_slow_ticks(),
     )
+}
+
+/// How many ticks the slow of an Ogre Magi's Ice Armor lasts.
+pub fn ogre_ice_armor_slow_ticks() -> u32 {
+    ticks_of_ms(script::OGRE_MAGI_FROST_ARMOR_V.slow_duration.first().0)
 }
 
 /// A value by ability level, one to four.

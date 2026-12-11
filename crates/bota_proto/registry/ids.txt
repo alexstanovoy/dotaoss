@@ -2591,6 +2591,9 @@ effect 1070 live modifier_lone_druid_summon_druid_death_deferral
 effect 1071 live modifier_item_mana_draught_regeneration
 effect 1072 live modifier_harpy_scout_take_off
 effect 1073 live bota_muted
+effect 1074 live modifier_item_stormcrafter_slow
+effect 1075 live modifier_item_rattlecage_slow
+effect 1076 live modifier_ogre_magi_frost_armor_slow
 
 unit 0 live npc_dota_hero_pudge
 unit 1 live npc_dota_hero_nevermore

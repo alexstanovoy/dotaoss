@@ -2290,22 +2290,22 @@ impl World {
         let Some(source) = source else {
             return;
         };
-        let (move_speed_pct, attack_speed, ticks) =
-            bota_core::ogre_ice_armor_slow(self.carried_level(source, OGRE_ICE_ARMOR));
+        let delta = Self::neutral_stat(
+            bota_proto::EffectId::OGRE_MAGI_FROST_ARMOR_SLOW,
+            NeutralAbility::IceArmor,
+            self.carried_level(source, OGRE_ICE_ARMOR),
+        )
+        .delta;
         self.apply_ability_stat_mod(
             attacker,
             ModifierKind::stat_mod(
-                bota_proto::EffectId::SLOWED,
-                bota_core::StatDelta {
-                    move_speed_pct: move_speed_pct as i16,
-                    attack_speed: attack_speed as i16,
-                    ..bota_core::StatDelta::ZERO
-                },
+                bota_proto::EffectId::OGRE_MAGI_FROST_ARMOR_SLOW,
+                delta,
                 bota_core::ModFlags::NONE,
             ),
             Some(source),
             OGRE_ICE_ARMOR,
-            Some(ticks),
+            Some(bota_core::ogre_ice_armor_slow_ticks()),
         );
     }
 

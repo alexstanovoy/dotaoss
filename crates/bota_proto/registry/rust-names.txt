@@ -371,6 +371,8 @@ item item_madstone_bundle
 item item_foragers_health
 item item_foragers_stats
 item item_foragers_mana
+item item_rattlecage
+item item_stormcrafter
 
 # Effect symbols
 item item_psychic_headband
@@ -876,7 +878,7 @@ effect modifier_largo_frogling -
 effect modifier_largo_amphibian_rhapsody_encore -
 effect modifier_silencer_brain_drain_permanent_debuff -
 effect modifier_ringmaster_dark_carnival_souvenirs -
-effect modifier_foragers_kit -
+effect modifier_foragers_kit FORAGERS_KIT
 effect modifier_frogmen_arm_of_the_deep_stun -
 effect modifier_dawnbreaker_luminosity -
 effect modifier_undying_bite UNDYING_BITE
@@ -885,3 +887,6 @@ effect modifier_disruptor_electromagnetic_repulsion_touch_lockout DISRUPTOR_REPU
 effect modifier_item_mana_draught_regeneration MANA_DRAUGHT
 effect modifier_harpy_scout_take_off HARPY_TAKE_OFF
 effect bota_muted MUTED
+effect modifier_item_stormcrafter_slow STORMCRAFTER_SLOW
+effect modifier_item_rattlecage_slow RATTLECAGE_SLOW
+effect modifier_ogre_magi_frost_armor_slow OGRE_MAGI_FROST_ARMOR_SLOW

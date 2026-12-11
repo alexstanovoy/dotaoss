@@ -494,6 +494,23 @@ impl World {
         Self::effect_stat(effect, &Laying::new(rank, &values))
     }
 
+    /// What `effect`, laid by `item` (at its first level, holding the charges it is bought with),
+    /// does to stats.
+    pub(crate) fn item_stat(effect: EffectId, item: ItemId) -> EffectStat {
+        let charges = item_def(item).map_or(0, |def| def.charges);
+        Self::effect_stat(effect, &Laying::unbonused(0).with_item(item, 1, charges))
+    }
+
+    /// What `effect`, laid by the neutral ability `ability` at `level` (counted from one), does
+    /// to stats.
+    pub(crate) fn neutral_stat(
+        effect: EffectId,
+        ability: bota_core::NeutralAbility,
+        level: u8,
+    ) -> EffectStat {
+        Self::effect_stat(effect, &Laying::unbonused(0).with_neutral(ability, level))
+    }
+
     /// What `effect`, laid as `laying` says, does to stats: no change for an effect without a
     /// table, which the game's tests rule out for every effect a call names
     /// (`tests/effect_stat_tables.rs`).

@@ -503,6 +503,37 @@ impl ScriptData {
     }
 }
 
+/// One number of an item's or a neutral ability's script, a number for each of its levels: what
+/// a rule reads in place of the number's key. `tools/import_items` writes one beside every row
+/// (`ITEM_X_V`, `ABILITY_V`), a field for each key, so a number is named by a field the compiler
+/// checks.
+#[derive(Clone, Copy, Debug)]
+pub struct ScriptValue(&'static [Dec]);
+
+impl ScriptValue {
+    /// The levels of one number of a script.
+    pub const fn of(levels: &'static [Dec]) -> Self {
+        assert!(!levels.is_empty(), "a number without a level");
+        Self(levels)
+    }
+
+    /// The number at `level`, counted from one: the last level's for a level beyond them, as
+    /// Dota's scripts hold it, and the first for level zero.
+    pub const fn at(&self, level: usize) -> Dec {
+        let at = if level == 0 { 0 } else { level - 1 };
+        self.0[if at < self.0.len() {
+            at
+        } else {
+            self.0.len() - 1
+        }]
+    }
+
+    /// The number of the first level.
+    pub const fn first(&self) -> Dec {
+        self.0[0]
+    }
+}
+
 /// Item script restrictions. Catalogue rows opt into these mechanics explicitly so adding a
 /// row does not change any previously published catalogue prefix.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

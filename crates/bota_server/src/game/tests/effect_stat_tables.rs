@@ -19,13 +19,7 @@ use syn::visit_mut::{self, VisitMut};
 use syn::{Expr, ExprStruct, Member};
 
 /// The effects the world still lays with a stat change written in place, not yet on a table.
-const INLINE: &[&str] = &[
-    "ECHO_SABRE_HASTE",
-    "HARPY_TAKE_OFF",
-    "LICH_SINISTER_GAZE",
-    "PHASED",
-    "SLOWED",
-];
+const INLINE: &[&str] = &["LICH_SINISTER_GAZE", "PHASED", "SLOWED"];
 
 /// The effects laid with a change written in place from numbers their table gave at the cast and
 /// a system kept: each has a table, which some table call names.
@@ -81,12 +75,8 @@ const SNAPSHOT: &[&str] = &[
 /// laying above cannot name keeps its count here.
 const LITERALS: &[(&str, usize)] = &[
     ("systems/furion.rs", 1),
-    ("systems/item_runtime/attacks.rs", 1),
-    ("systems/item_runtime/neutral.rs", 2),
     ("systems/lich.rs", 1),
     ("systems/meepo.rs", 1),
-    ("systems/spell.rs", 1),
-    ("systems/strike.rs", 1),
 ];
 
 fn game_root() -> PathBuf {
@@ -174,7 +164,7 @@ impl VisitMut for Scan {
                 };
                 let mut args = call.args.iter();
                 match callee.as_deref() {
-                    Some("effect_stat" | "laid_stat") => {
+                    Some("effect_stat" | "laid_stat" | "item_stat" | "neutral_stat") => {
                         self.tabled.extend(args.next().and_then(effect_name));
                     }
                     Some("stat_mod") => {

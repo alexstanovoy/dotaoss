@@ -512,7 +512,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
     fleeting(1041, "modifier_item_balmhook_protection"),
     buff(1042, "modifier_royale_with_cheese"),
     buff(1043, "modifier_item_seeds_of_serenity_active"),
-    buff(1044, "modifier_temp_attack_speed_boosted"),
+    buff(1044, "modifier_temp_attack_speed_boosted").with_stat(crate::item_stats::echo_sabre_haste),
     buff(1045, "modifier_kez_katana"),
     buff(1046, "modifier_largo_frogling"),
     buff(1047, "modifier_largo_amphibian_rhapsody_encore"),
@@ -521,7 +521,9 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         ..debuff(1048, "modifier_silencer_brain_drain_permanent_debuff")
     },
     gathered(1049, "modifier_ringmaster_dark_carnival_souvenirs"),
-    gathered(1050, "modifier_foragers_kit").with_stack_policy(StackPolicy::Multiple),
+    gathered(1050, "modifier_foragers_kit")
+        .with_stack_policy(StackPolicy::Multiple)
+        .with_stat(crate::item_stats::foragers_stats),
     debuff(1051, "modifier_frogmen_arm_of_the_deep_stun"),
     buff(1052, "modifier_dawnbreaker_luminosity"),
     strong_debuff(1053, "modifier_skypiercer_debuff"),
@@ -551,8 +553,14 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
     },
     buff(1068, "modifier_necronomicon_archer_aura").with_stack_policy(StackPolicy::Replace),
     fleeting(1071, "modifier_item_mana_draught_regeneration"),
-    buff(1072, "modifier_harpy_scout_take_off"),
+    buff(1072, "modifier_harpy_scout_take_off").with_stat(crate::neutral_stats::harpy_take_off),
     dispellable_debuff(1073, "bota_muted"),
+    dispellable_debuff(1074, "modifier_item_stormcrafter_slow")
+        .with_stat(crate::item_stats::stormcrafter_slow),
+    dispellable_debuff(1075, "modifier_item_rattlecage_slow")
+        .with_stat(crate::item_stats::rattlecage_slow),
+    dispellable_debuff(1076, "modifier_ogre_magi_frost_armor_slow")
+        .with_stat(crate::neutral_stats::ogre_frost_armor_slow),
 ];
 
 const fn hero_effect_count() -> usize {

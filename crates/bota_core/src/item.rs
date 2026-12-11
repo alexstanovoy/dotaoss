@@ -7,7 +7,7 @@
 
 use bota_proto::{Aim, Attribute, Attributes, Fixed, ItemId};
 
-use crate::{Behavior, Dec, ITEMS, Odds, Strike, rules};
+use crate::{Behavior, Dec, ITEMS, Odds, ScriptValue, Strike, rules};
 
 /// Which pool an item mends.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -903,6 +903,16 @@ pub enum PickupEligibility {
     RealHero,
 }
 
+/// The attribute points a used-up Forager's Stats gives, in the script's units (points, not
+/// tenths).
+#[derive(Clone, Copy, Debug)]
+pub struct ForagedStats {
+    /// Points of the user's primary attribute.
+    pub primary: ScriptValue,
+    /// Points of each attribute for a user without a primary one.
+    pub universal: ScriptValue,
+}
+
 /// One entry of the catalog.
 #[derive(Clone, Copy, Debug)]
 pub struct ItemDef {
@@ -1079,6 +1089,12 @@ pub struct ItemDef {
     pub magic_block: Option<MagicBlock>,
     /// Passive melee double-strike (Echo Sabre, Harpoon).
     pub echo_strike: Option<EchoStrike>,
+    /// The percent of movement speed a neutral item slows its enemies by, a number for each of
+    /// its levels (Rattlecage, Stormcrafter): what its slow effect's stat table reads.
+    pub slow_pct: Option<ScriptValue>,
+    /// What a Forager's Stats gives its user when it is used up: what the table of its effect
+    /// reads.
+    pub foraged_stats: Option<ForagedStats>,
     /// Passive unit-targeted spell-cast proc (Phylactery, Caduceus).
     pub spell_cast_proc: Option<SpellCastProc>,
     /// Passive carried True Sight radius (Gem of True Sight).
@@ -1841,6 +1857,8 @@ pub(crate) const PLAIN: ItemDef = ItemDef {
     neutral_passive: None,
     magic_block: None,
     echo_strike: None,
+    slow_pct: None,
+    foraged_stats: None,
     spell_cast_proc: None,
     passive_true_sight: 0,
     tempest_clonable: true,

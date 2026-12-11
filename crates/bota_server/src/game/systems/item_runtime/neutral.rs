@@ -3,7 +3,7 @@
 //! Uses shared push, projectile, modifier, hit, and illusion primitives.
 
 use bota_core::{
-    Control, ItemDef, ItemPotency, ModifierKind, NeutralActive, NeutralAttack, NeutralCast,
+    Control, ItemDef, ItemPotency, Laying, ModifierKind, NeutralActive, NeutralAttack, NeutralCast,
     NeutralPassive, UseSpec, clamp_to_map, item_def, point_ahead, rules, ticks_of_ms,
 };
 use bota_proto::{
@@ -934,26 +934,16 @@ impl World {
                 );
             }
             ItemId::FORAGERS_STATS => {
-                let primary = (def.value_int("bonus_stat") * 10) as i16;
-                let universal = def.value("bonus_stat_uni")?.first()?.0 / 100;
-                let (str_tenths, agi_tenths, int_tenths) = match stats.primary {
-                    Some(bota_proto::Attribute::Strength) => (primary, 0, 0),
-                    Some(bota_proto::Attribute::Agility) => (0, primary, 0),
-                    Some(bota_proto::Attribute::Intelligence) => (0, 0, primary),
-                    None => (universal as i16, universal as i16, universal as i16),
-                };
+                let laying = Laying::unbonused(0)
+                    .with_item(def.id, 1, def.charges)
+                    .with_wearer_attributes(stats.attributes, stats.primary);
                 self.put_stat_modifier(
                     on,
                     Modifier::new(
                         ModifierKind::StatMod {
-                            effect: EffectId(1050),
+                            effect: EffectId::FORAGERS_KIT,
                             stackable: true,
-                            delta: bota_core::StatDelta {
-                                str_tenths,
-                                agi_tenths,
-                                int_tenths,
-                                ..bota_core::StatDelta::ZERO
-                            },
+                            delta: Self::effect_stat(EffectId::FORAGERS_KIT, &laying).delta,
                             flags: bota_core::ModFlags::UNDISPELLABLE,
                         },
                         Some(user),
@@ -1584,9 +1574,11 @@ impl World {
         let damage = self.neutral_value(source, def, "damage");
         let reach = self.widened_of(source, def.value_int("range"));
         let count = def.value_int("max_targets").max(1) as usize;
-        let slow = ModifierKind::Slowed {
-            pct: def.value_int("slow"),
-        };
+        let slow = ModifierKind::stat_mod(
+            EffectId::STORMCRAFTER_SLOW,
+            Self::item_stat(EffectId::STORMCRAFTER_SLOW, def.id).delta,
+            bota_core::ModFlags::NONE,
+        );
         let duration = def.value_ticks("slow_duration").max(1);
         let foes =
             self.area_targets(AreaQuery::enemies(side, at, reach, Pierce::NoBkb).seen_by(side));
@@ -1632,14 +1624,9 @@ impl World {
     }
 
     fn land_rattlecage(&mut self, source: Entity, target: Entity, def: &ItemDef) {
-        let slow = i16::try_from(def.value_int("slow").clamp(0, 100)).unwrap_or(0);
         let kind = ModifierKind::stat_mod(
-            EffectId::SLOWED,
-            bota_core::StatDelta {
-                move_speed_pct: -slow,
-                attack_speed: -slow,
-                ..bota_core::StatDelta::ZERO
-            },
+            EffectId::RATTLECAGE_SLOW,
+            Self::item_stat(EffectId::RATTLECAGE_SLOW, def.id).delta,
             bota_core::ModFlags::NONE,
         );
         let duration = def.value_ticks("slow_duration").max(1);

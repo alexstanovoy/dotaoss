@@ -149,9 +149,7 @@ impl World {
             Act::Vex { speed, .. } => {
                 self.launch_neutral_tracking(cast, target, at_level(&speed, level))
             }
-            Act::TakeOff {
-                move_penalty_pct, ..
-            } => self.neutral_take_off(cast, move_penalty_pct),
+            Act::TakeOff { .. } => self.neutral_take_off(cast),
         };
         if went && let Some(shared) = shared {
             self.hold_others(caster, shared);
@@ -392,7 +390,7 @@ impl World {
         }
     }
 
-    fn neutral_take_off(&mut self, cast: Cast, move_penalty_pct: bota_core::FourLevels) -> bool {
+    fn neutral_take_off(&mut self, cast: Cast) -> bool {
         let active = |held: &Modifier| held.inflictor == cast.inflictor();
         if self.remove_modifiers_where(cast.caster, crate::game::RemovalReason::Removed, active)
             == 0
@@ -402,10 +400,12 @@ impl World {
                 Modifier::new(
                     ModifierKind::stat_mod(
                         EffectId::HARPY_TAKE_OFF,
-                        bota_core::StatDelta {
-                            move_speed_pct: -(at_level(&move_penalty_pct, cast.level) as i16),
-                            ..bota_core::StatDelta::ZERO
-                        },
+                        Self::neutral_stat(
+                            EffectId::HARPY_TAKE_OFF,
+                            NeutralAbility::TakeOff,
+                            cast.level,
+                        )
+                        .delta,
                         bota_core::ModFlags::FLIES
                             .and(bota_core::ModFlags::FLYING_VISION)
                             .and(bota_core::ModFlags::FREE_PATHING)

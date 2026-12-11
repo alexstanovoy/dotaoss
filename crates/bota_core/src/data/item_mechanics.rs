@@ -9,13 +9,13 @@ use super::items::*;
 use crate::{
     ActiveBlock, Affects, AllyUse, AreaEffectSpec, AreaSupport, AreaWaveSpec, BlinkLand,
     Bloodslinger, Buff, Carried, ChargeBarrier, Control, DamageBlock, DamagePulse, DeathCharge,
-    Dec, Dispel, Drink, EchoStrike, EffectDamage, ForceKind, Grenade, HeroUpgrade, HolyLocket,
-    Immunity, InvisSpec, ItemAura, ItemBarrier, ItemData, ItemDef, ItemModifier, ItemTargetTeam,
-    LOTUS_TAKE_RANGE, MagicBlock, Mend, ModFlags, MovementSteal, NOTHING, NeutralActive,
-    NeutralAttack, NeutralCast, NeutralPassive, Odds, OnAttack, PLAIN, PermanentItem, Pool,
-    ProcTargets, ProximityCooldown, PurgeSpec, Reach, Recipe, RestorationAura, Scroll, SoulRelease,
-    SpellCastProc, SpellShieldSpec, Spends, Stat, StatDelta, Stock, Strike, TargetEffectSpec,
-    UpgradeOn, UseSpec, hundredths_per_second, points, points_with, rules,
+    Dec, Dispel, Drink, EchoStrike, EffectDamage, ForagedStats, ForceKind, Grenade, HeroUpgrade,
+    HolyLocket, Immunity, InvisSpec, ItemAura, ItemBarrier, ItemData, ItemDef, ItemModifier,
+    ItemTargetTeam, LOTUS_TAKE_RANGE, MagicBlock, Mend, ModFlags, MovementSteal, NOTHING,
+    NeutralActive, NeutralAttack, NeutralCast, NeutralPassive, Odds, OnAttack, PLAIN,
+    PermanentItem, Pool, ProcTargets, ProximityCooldown, PurgeSpec, Reach, Recipe, RestorationAura,
+    Scroll, SoulRelease, SpellCastProc, SpellShieldSpec, Spends, Stat, StatDelta, Stock, Strike,
+    TargetEffectSpec, UpgradeOn, UseSpec, hundredths_per_second, points, points_with, rules,
 };
 
 const ASSAULT_ARMOR_AURA: EffectId = EffectId::ASSAULT_POSITIVE_ARMOR;
@@ -1904,8 +1904,14 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         &ITEM_BALMHOOK,
         NeutralPassive::OnCast(NeutralCast::HealOnRestoration),
     ),
-    neutral_from(&ITEM_RATTLECAGE),
-    neutral_passive(&ITEM_STORMCRAFTER, NeutralPassive::Lightning),
+    ItemDef {
+        slow_pct: Some(ITEM_RATTLECAGE_V.slow),
+        ..neutral_from(&ITEM_RATTLECAGE)
+    },
+    ItemDef {
+        slow_pct: Some(ITEM_STORMCRAFTER_V.slow),
+        ..neutral_passive(&ITEM_STORMCRAFTER, NeutralPassive::Lightning)
+    },
     neutral_from(&ITEM_ENCHANTERS_BAUBLE),
     ItemDef {
         auras: &[ItemAura::enemies(
@@ -3547,15 +3553,21 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         Aim::Unit,
         Some(AllyUse::Effect { percent: 100 }),
     ),
-    foraged_food(
-        &ITEM_FORAGERS_STATS,
-        Carried {
-            flat_move_speed: int(&ITEM_FORAGERS_STATS, "bonus_move_speed"),
-            ..NOTHING
-        },
-        Aim::Own,
-        None,
-    ),
+    ItemDef {
+        foraged_stats: Some(ForagedStats {
+            primary: ITEM_FORAGERS_STATS_V.bonus_stat,
+            universal: ITEM_FORAGERS_STATS_V.bonus_stat_uni,
+        }),
+        ..foraged_food(
+            &ITEM_FORAGERS_STATS,
+            Carried {
+                flat_move_speed: int(&ITEM_FORAGERS_STATS, "bonus_move_speed"),
+                ..NOTHING
+            },
+            Aim::Own,
+            None,
+        )
+    },
     foraged_food(
         &ITEM_FORAGERS_MANA,
         Carried {

@@ -8,9 +8,9 @@
 //! wearer holds, for a change that grows, fades or deepens. What the world decides — whether an
 //! effect is laid at all, and for how long — stays with the world.
 
-use bota_proto::{Attribute, Attributes, EffectId, Fixed};
+use bota_proto::{Attribute, Attributes, EffectId, Fixed, ItemId};
 
-use crate::{Dec, Lv, StatDelta, effect_def, fixed};
+use crate::{Dec, ItemDef, Lv, NeutralAbility, StatDelta, effect_def, fixed, item_def};
 
 /// How one effect changes the stats of one wearer.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -85,6 +85,12 @@ pub struct Laying<'a> {
     /// grows or fades over the effect's lifetime. A lifetime of zero asks for the change
     /// unshaped, as the effect keeps it.
     pub age: (u32, u32),
+    /// The item that laid it, with the level it is at (counted from one) and the charges it
+    /// holds, for an effect an item lays: the item's row and its numbers are the table's.
+    item: Option<(ItemId, u8, u8)>,
+    /// The neutral creep ability that laid it; its level is the rank (counted from zero) plus
+    /// one.
+    neutral: Option<NeutralAbility>,
     /// Which of its forms the effect is laid in ([`EffectForm`]), for an effect whose change
     /// hangs on a state the world keeps: Drunken Brawler's stance. Zero is each effect's first.
     form: u8,
@@ -111,6 +117,8 @@ impl<'a> Laying<'a> {
             caster_level: 1,
             wearer_base_agility: Fixed::ZERO,
             age: (0, 0),
+            item: None,
+            neutral: None,
             form: 0,
             kept: &[],
             values,
@@ -224,6 +232,54 @@ impl<'a> Laying<'a> {
             age: (elapsed, lifetime),
             ..self
         }
+    }
+
+    /// The same laying by `item`, at `level` (counted from one) and holding `charges`.
+    #[must_use]
+    pub fn with_item(self, item: ItemId, level: u8, charges: u8) -> Self {
+        Self {
+            item: Some((item, level, charges)),
+            ..self
+        }
+    }
+
+    /// The row of the item the effect was laid by, which must be `item`: a table is of one
+    /// effect, and an effect is laid by one item.
+    pub fn item(&self, item: ItemId) -> &'static ItemDef {
+        let (held, ..) = self.item.expect("an effect laid by an item names it");
+        assert_eq!(held, item, "an effect laid by another item");
+        item_def(item).expect("a registered item")
+    }
+
+    /// The level of the item the laying names, counted from one.
+    pub fn item_level(&self) -> usize {
+        usize::from(self.item.expect("an effect laid by an item names it").1)
+    }
+
+    /// The charges the item the laying names holds.
+    pub fn item_charges(&self) -> u8 {
+        self.item.expect("an effect laid by an item names it").2
+    }
+
+    /// The same laying by the neutral creep ability `ability`, at `level` (counted from one).
+    #[must_use]
+    pub fn with_neutral(self, ability: NeutralAbility, level: u8) -> Self {
+        Self {
+            rank: usize::from(level.max(1) - 1),
+            neutral: Some(ability),
+            ..self
+        }
+    }
+
+    /// The level (counted from one) of the neutral ability that laid the effect, which must be
+    /// `ability`.
+    pub fn neutral_level(&self, ability: NeutralAbility) -> usize {
+        assert_eq!(
+            self.neutral,
+            Some(ability),
+            "an effect laid by another neutral ability"
+        );
+        self.rank + 1
     }
 
     /// The same laying in its `form`.

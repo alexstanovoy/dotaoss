@@ -416,7 +416,7 @@ fn header() -> String {
     out.push_str(&overrides::describe());
     out.push_str(&overrides::describe_retired());
     out.push_str(
-        "\nuse crate::{AbilityData, Behavior as B, Dec as D, Ms, NeutralUnitData, ScriptData, TargetFlags as F, TargetTeam, UnitAttack, UnitHull, UnitMovement, UnitTargets as T};\n\n\
+        "\nuse crate::{AbilityData, Behavior as B, Dec as D, Ms, NeutralUnitData, ScriptData, ScriptValue, TargetFlags as F, TargetTeam, UnitAttack, UnitHull, UnitMovement, UnitTargets as T};\n\n\
          macro_rules! ability {\n    \
          ($name:ident = $key:literal, $behavior:expr; $(($k:literal, [$($v:expr),* $(,)?])),* $(,)?) => {\n        \
          pub(crate) const $name: ScriptData = ScriptData::new($key, &[$(($k, &[$(D($v)),*])),*]).with_behavior($behavior);\n    \
@@ -1033,7 +1033,39 @@ fn write_row(
         let _ = writeln!(out, "    (\"{name}\", [{}]),", levels.join(", "));
     }
     out.push_str("}\n");
+    write_typed_values(out, key, numbers);
     Ok(())
+}
+
+/// The row's numbers as typed values: one struct an ability with one field a number, named for
+/// its key, so a rule names a number by a field the compiler checks rather than by a key matched
+/// while the game runs.
+fn write_typed_values(out: &mut String, key: &str, numbers: &[(String, Vec<i64>)]) {
+    if numbers.is_empty() {
+        return;
+    }
+    let fields = crate::emit_values::field_names(numbers.iter().map(|(name, _)| name.as_str()));
+    let structure = crate::emit_values::struct_name(key);
+    let _ = writeln!(
+        out,
+        "\n/// The numbers of `{key}`, one field a key of its script.\n#[allow(dead_code)]\npub(crate) struct {structure} {{"
+    );
+    for field in &fields {
+        let _ = writeln!(out, "    pub {field}: ScriptValue,");
+    }
+    let _ = writeln!(
+        out,
+        "}}\n\n#[allow(dead_code)]\npub(crate) const {}: {structure} = {structure} {{",
+        crate::emit_values::const_name(key)
+    );
+    for (field, (name, _)) in fields.iter().zip(numbers) {
+        let _ = writeln!(
+            out,
+            "    {field}: ScriptValue::of({}.value({name:?})),",
+            key.to_uppercase()
+        );
+    }
+    out.push_str("};\n");
 }
 
 #[cfg(test)]

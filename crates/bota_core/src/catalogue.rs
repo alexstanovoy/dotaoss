@@ -770,6 +770,9 @@ pub(crate) const fn item_digest(def: &ItemDef) -> u64 {
     digest_struct!(Fnv::NEW, *def, ItemDef {
         // What it shares is digested as `wait_key`, which the group works out.
         skip wait_group,
+        // Read from `values`, which are digested.
+        skip slow_pct,
+        skip foraged_stats,
         id => |h| h.u64(id.0 as u64).u64(item_identifier_digest(id.0)),
         key: text, cost: int,
         u64 [charges, stack_limit, cast_charges, cooldown],
@@ -868,10 +871,10 @@ mod digest_pin_tests {
                 // These prefixes contain Buckler (PlayerCombatants aura), Harmonizer
                 // (dynamic spell lifesteal per cooling ability), and Hydra's Breath
                 // (no illusion/Roshan Miasma).
-                0x7a43_cc41_78d4_928c,
-                0xfb61_70d8_9fb5_3427,
-                0x8f13_b5a8_f604_a848,
-                0xdb38_96b2_abfe_b770,
+                0x7819_0bea_549a_aa7a,
+                0x1e2a_a6c3_190a_2411,
+                0x2cb0_7579_9476_c902,
+                0x1b24_5353_fa47_cfaa,
             ]
         );
     }
