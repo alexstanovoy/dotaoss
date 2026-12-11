@@ -2,17 +2,31 @@
 //! feed. His presence is an aura ([`World::tick_auras`]).
 
 use bota_core::{
-    ModifierKind, SHADOW_FIEND_RAZES, Talent, kind_def, move_towards, per_tick, point_ahead,
-    raze_damage, raze_landing, raze_stack_damage, requiem_death_lines, requiem_fear_ticks,
-    requiem_line_damage, requiem_lines, requiem_width, rules, soul_cap,
+    Laying, ModFlags, ModifierKind, SHADOW_FIEND_RAZES, Talent, kind_def, move_towards, per_tick,
+    point_ahead, raze_damage, raze_landing, raze_stack_damage, requiem_death_lines,
+    requiem_fear_ticks, requiem_line_damage, requiem_lines, requiem_width, rules, soul_cap,
 };
-use bota_proto::{AbilityId, Angle, DamageKind, Fixed, Inflictor};
+use bota_proto::{AbilityId, Angle, DamageKind, EffectId, Fixed, Inflictor};
 
 use crate::game::{Fear, Hit, HitEffect, RequiemLine, RequiemPhase, World};
 
 use crate::engine::Entity;
 
 impl World {
+    /// What a line of Requiem of `level` lays on whoever it burns: the slow of its table, with
+    /// the resistance the line tears (`tear`), and the fear.
+    pub(crate) fn requiem_holds(level: usize, tear: i32) -> [ModifierKind; 2] {
+        let torn = [tear];
+        let slow = Self::effect_stat(
+            EffectId::REQUIEM_SLOW,
+            &Laying::unbonused(level).with_kept(&torn),
+        );
+        [
+            ModifierKind::stat_mod(EffectId::REQUIEM_SLOW, slow.delta, ModFlags::NONE),
+            ModifierKind::Feared,
+        ]
+    }
+
     /// Burns everything hostile an area spell strikes standing where a raze
     /// lands, see [`World::burns`].
     ///

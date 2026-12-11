@@ -1,8 +1,8 @@
 //! Taking blows off the health they landed on.
 
 use bota_core::{
-    BarrierKind, Damage, DamageFlags, ItemPotency, Laying, ModFlags, ModifierKind, Odds, bite,
-    bite_share, cooldown_after, item_def, kind_def, rules,
+    BarrierKind, Damage, DamageFlags, ItemPotency, ModifierKind, Odds, bite, bite_share,
+    cooldown_after, item_def, kind_def, rules,
 };
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Team, UnitKind, Vec2};
 
@@ -4069,15 +4069,7 @@ fn frighten(
         return;
     };
     let attacker_amp = attacker_debuff_amp(stats, blow.source);
-    let torn = [fear.tear_pct];
-    let slow = crate::game::World::effect_stat(
-        EffectId::REQUIEM_SLOW,
-        &Laying::unbonused(level).with_kept(&torn),
-    );
-    for kind in [
-        ModifierKind::stat_mod(EffectId::REQUIEM_SLOW, slow.delta, ModFlags::NONE),
-        ModifierKind::Feared,
-    ] {
+    for kind in World::requiem_holds(level, fear.tear_pct) {
         let held = modifiers
             .get(blow.target)
             .unwrap()

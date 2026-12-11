@@ -674,7 +674,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
                 let curve = StatCurve::of(held);
                 if held.kind.effect_id() == EffectId::SLARDAR_SPRINT {
                     let stat = crate::game::World::effect_stat(
-                        EffectId::SLARDAR_SPRINT,
+                        held.kind.effect_id(),
                         &bota_core::Laying::unbonused(0)
                             .with_age(held_elapsed(held), held.ticks_total.unwrap_or_default()),
                     );
@@ -1662,7 +1662,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
                     let laying = bota_core::Laying::unbonused(0)
                         .with_wearer_armor(self.now.armor)
                         .with_age(lingers.saturating_sub(u32::from(linger_ticks)), lingers);
-                    Some(crate::game::World::effect_stat(EffectId::ONE_MAN_ARMY, &laying).strength)
+                    Some(crate::game::World::effect_stat(held.kind.effect_id(), &laying).strength)
                 })
                 .max()
                 .unwrap_or_default();
@@ -3868,7 +3868,7 @@ fn fold_modifier(
             if effect == EffectId::LICH_FROST_SHIELD {
                 delta.incoming_damage_pct = 0;
             }
-            if effect == EffectId::VENOMANCER_VENOMOUS_GALE {
+            if matches!(StatCurve::of(held), StatCurve::LinearFade { .. }) {
                 let kept = [i32::from(delta.move_speed_pct)];
                 let laying = bota_core::Laying::unbonused(0)
                     .with_kept(&kept)
@@ -4487,12 +4487,14 @@ fn fold_stat_mod(
             .with_age(held_elapsed(held), held.ticks_total.unwrap_or_default());
         delta = crate::game::World::effect_stat(effect, &laying).delta;
     }
+    if held.inflictor == Some(bota_proto::Inflictor::Item(ItemId::PHASE_BOOTS))
+        && flags.has(bota_core::ModFlags::PHASED)
+        && !wearer.ranged
+        && now.turn_rate > 0
+    {
+        now.turn_rate = now.turn_rate.max(rules::TOWER_TURN_RATE_BRADS);
+    }
     match effect {
-        EffectId::PHASE_BOOTS_ACTIVE => {
-            if !wearer.ranged && now.turn_rate > 0 {
-                now.turn_rate = now.turn_rate.max(rules::TOWER_TURN_RATE_BRADS);
-            }
-        }
         EffectId::PHANTASM_INVULN | EffectId::INFEST => {
             banish_out_of_world(now, true);
             return;
