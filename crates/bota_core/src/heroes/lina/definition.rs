@@ -38,7 +38,7 @@ const ABILITIES: &[AbilityDef] = &[
 
 const EFFECTS: &[EffectDef] = &[
     effect!(buff, LINA_FIERY_SOUL).with_break_policy(crate::BreakPolicy::SuppressEffect),
-    effect!(buff, LINA_FLAME_CLOAK),
+    effect!(buff, LINA_FLAME_CLOAK).with_stat(stats::flame_cloak),
     EffectDef {
         stack: crate::StackPolicy::Multiple,
         ..effect!(debuff, LINA_SLOW_BURN)

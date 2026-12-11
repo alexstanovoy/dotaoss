@@ -31,11 +31,11 @@ pub const EFFECTS: &[EffectDef] = &[
         strong_dispellable: true,
         ..effect!(debuff, TORRENT_STUN)
     },
-    effect!(dispellable_debuff, TORRENT_SLOW),
-    effect!(dispellable_debuff, TIDEBRINGER_SLOW),
+    effect!(dispellable_debuff, TORRENT_SLOW).with_stat(stats::torrent_slow),
+    effect!(dispellable_debuff, TIDEBRINGER_SLOW).with_stat(stats::tidebringer_slow),
     effect!(debuff, TIDEBRINGER_ARMOR_PIERCE),
     effect!(debuff, X_MARKS_THE_SPOT),
-    effect!(buff, GHOSTSHIP_RUM_ABSORB),
+    effect!(buff, GHOSTSHIP_RUM_ABSORB).with_stat(stats::ghostship_rum_absorb),
     effect!(debuff, GHOSTSHIP_RUM_DELAY),
     EffectDef {
         strong_dispellable: true,

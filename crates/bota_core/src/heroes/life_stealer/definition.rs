@@ -24,10 +24,10 @@ abilities!(
 pub const ABILITIES: &[AbilityDef] = &[RAGE, OPEN_WOUNDS, FEAST, INFEST, CONSUME, GHOUL_FRENZY];
 
 pub const EFFECTS: &[EffectDef] = &[
-    effect!(buff, RAGE),
-    effect!(dispellable_debuff, OPEN_WOUNDS),
+    effect!(buff, RAGE).with_stat(stats::rage),
+    effect!(dispellable_debuff, OPEN_WOUNDS).with_stat(stats::open_wounds),
     effect!(gathered, FEAST),
-    effect!(buff, INFEST),
+    effect!(buff, INFEST).with_stat(stats::infest),
     EffectDef {
         audience: crate::EffectAudience::WearerOrCasterSide,
         ..effect!(buff, INFEST_EFFECT)

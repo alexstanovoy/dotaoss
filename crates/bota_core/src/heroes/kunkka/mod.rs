@@ -2,6 +2,7 @@
 //! Admiral's Rum (innate), Tidal Wave (Aghanim's Shard), and Ghostship.
 
 pub mod data;
+pub mod stats;
 
 use bota_proto::{AbilityId, EffectId, HeroId, UnitKind};
 

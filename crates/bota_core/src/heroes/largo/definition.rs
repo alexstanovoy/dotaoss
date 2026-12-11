@@ -47,18 +47,18 @@ pub const ABILITIES: &[AbilityDef] = &[
 ];
 
 pub const EFFECTS: &[EffectDef] = &[
-    effect!(fleeting, LARGO_CATCHY_LICK_BUFF),
-    effect!(dispellable_debuff, LARGO_FROGSTOMP_SLOW),
+    effect!(fleeting, LARGO_CATCHY_LICK_BUFF).with_stat(stats::catchy_lick_buff),
+    effect!(dispellable_debuff, LARGO_FROGSTOMP_SLOW).with_stat(stats::frogstomp_slow),
     effect!(fleeting, LARGO_CROAK_OF_GENIUS_BUFF),
     EffectDef {
         stack: crate::StackPolicy::Multiple,
         ..effect!(dispellable_debuff, LARGO_CROAK_OF_GENIUS_DEBUFF)
     },
     effect!(buff, LARGO_AMPHIBIAN_RHAPSODY),
-    effect!(buff, LARGO_GROOVIN),
-    effect!(buff, LARGO_GROOVIN_ALLY_ARMOR),
-    effect!(fleeting, LARGO_FIGHT_SONG_BUFF),
-    effect!(fleeting, LARGO_DOUBLE_TIME_BUFF),
+    effect!(buff, LARGO_GROOVIN).with_stat(stats::groovin),
+    effect!(buff, LARGO_GROOVIN_ALLY_ARMOR).with_stat(stats::groovin_ally_armor),
+    effect!(fleeting, LARGO_FIGHT_SONG_BUFF).with_stat(stats::fight_song_buff),
+    effect!(fleeting, LARGO_DOUBLE_TIME_BUFF).with_stat(stats::double_time_buff),
     effect!(fleeting, LARGO_DOUBLE_TIME_SLOWRES),
 ];
 

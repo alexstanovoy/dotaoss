@@ -1,6 +1,7 @@
 //! Leshrac (`npc_dota_hero_leshrac`) at Dota 7.42's numbers.
 
 pub mod data;
+pub mod stats;
 
 use bota_proto::{AbilityId, EffectId, HeroId};
 

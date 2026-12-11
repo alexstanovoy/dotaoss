@@ -3,8 +3,8 @@
 
 use bota_core::heroes::kunkka::data::KUNKKA_TIDAL_WAVE;
 use bota_core::{
-    Damage, Lv, ModFlags, ModifierKind, StatDelta, clamp_to_map, facing_towards, isqrt64, per_tick,
-    point_ahead, rules, segment_distance_squared,
+    Damage, Laying, Lv, ModFlags, ModifierKind, StatDelta, clamp_to_map, facing_towards, isqrt64,
+    per_tick, point_ahead, rules, segment_distance_squared,
 };
 use bota_proto::{AbilityId, Angle, DamageKind, EffectId, Fixed, Inflictor, Target, Team, Vec2};
 
@@ -211,7 +211,10 @@ impl World {
         let total_damage = self.lv_int(caster, &data.torrent_damage, idx);
         let stun_ticks = self.lv_ticks(caster, &data.stun_duration, idx).max(1);
         let slow_ticks = self.lv_ticks(caster, &data.slow_duration, idx);
-        let slow_pct = self.lv_int(caster, &data.movespeed_bonus, idx) as i16;
+        let slow_pct = self
+            .laid_stat(EffectId::TORRENT_SLOW, caster, idx)
+            .delta
+            .move_speed_pct;
         let tick_interval = self
             .lv_ticks(caster, &data.damage_tick_interval, idx)
             .clamp(1, u32::from(u16::MAX)) as u16;
@@ -326,7 +329,7 @@ impl World {
         let start_w = self.lv_int(by, &data.cleave_starting_width, idx);
         let end_w = self.lv_int(by, &data.cleave_ending_width, idx);
         let dist = self.lv_int(by, &data.cleave_distance, idx);
-        let slow_pct = self.lv_int(by, &data.movespeed_slow, idx) as i16;
+        let slow = self.laid_stat(EffectId::TIDEBRINGER_SLOW, by, idx).delta;
         let slow_ticks = self.lv_ticks(by, &data.movespeed_slow_duration, idx);
         let cleaved = self.cleave_cone(
             by,
@@ -337,7 +340,7 @@ impl World {
         );
 
         // L10L Tidebringer slow on primary target + all cleaved units.
-        if slow_pct < 0 && slow_ticks > 0 {
+        if slow.move_speed_pct < 0 && slow_ticks > 0 {
             let mut slow_targets = cleaved;
             if self.alive(on) {
                 slow_targets.push(on);
@@ -345,14 +348,7 @@ impl World {
             for victim in slow_targets {
                 self.apply_ability_stat_mod(
                     victim,
-                    ModifierKind::stat_mod(
-                        EffectId::TIDEBRINGER_SLOW,
-                        StatDelta {
-                            move_speed_pct: slow_pct,
-                            ..StatDelta::ZERO
-                        },
-                        ModFlags::NONE,
-                    ),
+                    ModifierKind::stat_mod(EffectId::TIDEBRINGER_SLOW, slow, ModFlags::NONE),
                     Some(by),
                     ab,
                     Some(slow_ticks),
@@ -622,12 +618,14 @@ impl World {
         let base_rum_dur = self
             .lv_ticks(caster, &KUNKKA_ADMIRALS_RUM_V.buff_duration, 0)
             .max(1);
-        let base_rum_absorb = self.lv_int(caster, &KUNKKA_ADMIRALS_RUM_V.ghostship_absorb, 0);
-        let base_rum_ms = self.lv(caster, &KUNKKA_ADMIRALS_RUM_V.movespeed_bonus, 0);
         let rum_duration = base_rum_dur.saturating_mul(rum_factor as u32);
-        let rum_absorb_pct = (base_rum_absorb * rum_factor).clamp(0, 80) as i16;
-        let rum_ms_bp = (base_rum_ms.hundredths() * rum_factor).clamp(0, rules::NOMINAL_BP) as i16;
-        (rum_duration, rum_absorb_pct, rum_ms_bp)
+        let rum = {
+            let values = self.caster_values(caster);
+            let factor = rum_factor.clamp(1, i32::from(u16::MAX)) as u16;
+            let laying = Laying::new(0, &values).with_stacks(factor);
+            Self::effect_stat(EffectId::GHOSTSHIP_RUM_ABSORB, &laying).delta
+        };
+        (rum_duration, -rum.incoming_damage_pct, rum.move_speed_bp)
     }
 
     /// Applies Admiral's Rum / Ghostship Rum damage-absorb buff to `target`.

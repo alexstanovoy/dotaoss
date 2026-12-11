@@ -1,0 +1,32 @@
+//! What Lifestealer's effects do to stats.
+
+use super::data::{
+    LIFE_STEALER_INFEST_V as INFEST, LIFE_STEALER_OPEN_WOUNDS_V as OPEN_WOUNDS,
+    LIFE_STEALER_RAGE_V as RAGE,
+};
+use crate::{EffectStat, Laying, StatDelta};
+
+/// Rage's magic resistance and haste.
+pub fn rage(laying: &Laying<'_>) -> EffectStat {
+    EffectStat::of(StatDelta {
+        magic_resist_pct: laying.int(&RAGE.magic_resist) as i16,
+        move_speed_pct: laying.int(&RAGE.movespeed_bonus) as i16,
+        ..StatDelta::ZERO
+    })
+}
+
+/// Open Wounds' slow as it is laid, its first step: it ebbs from there in steps.
+pub fn open_wounds(_laying: &Laying<'_>) -> EffectStat {
+    EffectStat::of(StatDelta {
+        move_speed_pct: OPEN_WOUNDS.slow_steps.at(0).int() as i16,
+        ..StatDelta::ZERO
+    })
+}
+
+/// The health regeneration, a share of most health, Lifestealer has while he infests.
+pub fn infest(laying: &Laying<'_>) -> EffectStat {
+    EffectStat::of(StatDelta {
+        hp_regen_pct: laying.int(&INFEST.self_regen) as i16 * 100,
+        ..StatDelta::ZERO
+    })
+}

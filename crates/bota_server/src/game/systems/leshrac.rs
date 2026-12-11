@@ -144,9 +144,10 @@ impl World {
         let jump_delay = self
             .lv_ticks(caster, &LIGHTNING_STORM_V.jump_delay, level)
             .max(1);
-        let slow_pct = self
-            .lv_int(caster, &LIGHTNING_STORM_V.movespeed_slow, level)
-            .clamp(0, 100) as i16;
+        let slow_pct = -self
+            .laid_stat(Ef::LESHRAC_LIGHTNING_STORM_SLOW, caster, level)
+            .delta
+            .move_speed_pct;
         let slow_ticks = self.lv_ticks(caster, &LIGHTNING_STORM_V.slow_duration, level);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
@@ -221,22 +222,12 @@ impl World {
         let duration = self
             .lv_ticks(caster, &GREATER_LIGHTNING_STORM_V.duration, 0)
             .max(1);
-        let self_ms = self
-            .lv_int(
-                caster,
-                &GREATER_LIGHTNING_STORM_V.self_movement_speed_bonus_pct,
-                0,
-            )
-            .clamp(-100, 100) as i16;
         self.dispel(caster, Dispel::Debuffs, DispelPower::Basic);
         self.apply_ability_stat_mod(
             caster,
             Mk::stat_mod(
                 Ef::LESHRAC_NIHILISM,
-                StatDelta {
-                    move_speed_pct: self_ms,
-                    ..StatDelta::ZERO
-                },
+                self.laid_stat(Ef::LESHRAC_NIHILISM, caster, 0).delta,
                 ModFlags::NONE,
             ),
             Some(caster),
@@ -286,15 +277,9 @@ impl World {
 
     /// Pulse Nova's damage resistance at `level` with the talents `caster` holds now.
     fn pulse_nova_resistance(&self, caster: Entity, level: usize) -> Mk {
-        let resisted = self
-            .lv_int(caster, &PULSE_NOVA_V.damage_resistance, level)
-            .clamp(0, 100) as i16;
         Mk::stat_mod(
             Ef::LESHRAC_PULSE_NOVA,
-            StatDelta {
-                incoming_damage_pct: -resisted,
-                ..StatDelta::ZERO
-            },
+            self.laid_stat(Ef::LESHRAC_PULSE_NOVA, caster, level).delta,
             ModFlags::NONE,
         )
     }

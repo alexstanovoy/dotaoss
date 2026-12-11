@@ -2,7 +2,7 @@
 //! Encore (innate + Shard), and Amphibian Rhapsody (+ Bullbelly Blitz, Hotfeet Hustle,
 //! Island Elixir rhythm songs).
 
-use bota_core::{Dispel, ModFlags, ModifierKind, StatDelta, rules};
+use bota_core::{Dispel, Laying, ModFlags, ModifierKind, rules};
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind, Vec2};
 
 use crate::engine::{Entity, Specimen, StateHash};
@@ -484,18 +484,13 @@ impl World {
     }
 
     fn grant_catchy_lick_regen(&mut self, caster: Entity, level: usize) {
-        let regen_milli = self
-            .lv(caster, &LARGO_CATCHY_LICK_V.dispel_hp_regen, level)
-            .0;
         let dur = self.lv_ticks(caster, &LARGO_CATCHY_LICK_V.buff_duration, level);
         self.apply_ability_stat_mod(
             caster,
             ModifierKind::stat_mod(
                 EffectId::LARGO_CATCHY_LICK_BUFF,
-                StatDelta {
-                    hp_regen_tenths: (regen_milli / 100) as i16,
-                    ..StatDelta::ZERO
-                },
+                self.laid_stat(EffectId::LARGO_CATCHY_LICK_BUFF, caster, level)
+                    .delta,
                 ModFlags::NONE,
             ),
             Some(caster),
@@ -601,11 +596,13 @@ impl World {
     }
 
     fn refresh_frogstomp_slow(&mut self, zone: FrogstompZone) {
-        let slow = self.lv_int(
-            zone.caster,
-            &LARGO_FROGSTOMP_V.slow,
-            usize::from(zone.level),
-        );
+        let slow = self
+            .laid_stat(
+                EffectId::LARGO_FROGSTOMP_SLOW,
+                zone.caster,
+                usize::from(zone.level),
+            )
+            .delta;
         for enemy in self.enemy_area_targets(
             zone.caster,
             zone.center,
@@ -614,14 +611,7 @@ impl World {
         ) {
             self.apply_ability_stat_mod(
                 enemy,
-                ModifierKind::stat_mod(
-                    EffectId::LARGO_FROGSTOMP_SLOW,
-                    StatDelta {
-                        move_speed_pct: -(slow as i16),
-                        ..StatDelta::ZERO
-                    },
-                    ModFlags::NONE,
-                ),
+                ModifierKind::stat_mod(EffectId::LARGO_FROGSTOMP_SLOW, slow, ModFlags::NONE),
                 Some(zone.caster),
                 AbilityId::FROGSTOMP,
                 Some(2),
@@ -859,7 +849,6 @@ impl World {
             return;
         }
         let max_stacks = self.lv_int(caster, &LARGO_AMPHIBIAN_RHAPSODY_V.max_stacks, level) as u16;
-        let armor_per = self.lv_int(caster, &LARGO_AMPHIBIAN_RHAPSODY_V.armor_per_stack, level);
         let linger = self.lv_ticks(caster, &LARGO_AMPHIBIAN_RHAPSODY_V.stack_duration, level);
         self.apply_ability_stat_mod(
             caster,
@@ -868,10 +857,7 @@ impl World {
                 dispel: Dispel::No,
                 stacks: stacks.min(max_stacks.max(1)),
                 max_stacks: max_stacks.max(1),
-                per_stack: StatDelta {
-                    armor_tenths: (armor_per * 10) as i16,
-                    ..StatDelta::ZERO
-                },
+                per_stack: self.laid_stat(EffectId::LARGO_GROOVIN, caster, level).delta,
             },
             Some(caster),
             AbilityId::AMPHIBIAN_RHAPSODY,
@@ -943,7 +929,9 @@ impl World {
     fn apply_fight_song(&mut self, caster: Entity, pos: Vec2, radius: i32, lvl: usize) {
         let burst = self.lv_int(caster, &LARGO_SONG_FIGHT_SONG_V.burst_damage, lvl);
         self.fight_song_damage(caster, pos, radius, burst);
-        let spell_amp = self.lv_int(caster, &LARGO_SONG_FIGHT_SONG_V.spell_amp_bonus, lvl);
+        let spell_amp = self
+            .laid_stat(EffectId::LARGO_FIGHT_SONG_BUFF, caster, lvl)
+            .delta;
         let dur = self.lv_ticks(caster, &LARGO_SONG_FIGHT_SONG_V.battle_burst_duration, lvl);
         for ally in self.allies_in_radius(caster, pos, radius, true) {
             if self.kind.get(ally) != Some(&UnitKind::Hero) {
@@ -954,10 +942,7 @@ impl World {
                 Modifier::new(
                     ModifierKind::stat_mod(
                         EffectId::LARGO_FIGHT_SONG_BUFF,
-                        StatDelta {
-                            spell_amp_pct: spell_amp as i16,
-                            ..StatDelta::ZERO
-                        },
+                        spell_amp,
                         ModFlags::NONE,
                     ),
                     Some(caster),
@@ -987,7 +972,9 @@ impl World {
     }
 
     fn apply_double_time(&mut self, caster: Entity, pos: Vec2, radius: i32, lvl: usize) {
-        let ms_pct = self.lv_int(caster, &LARGO_SONG_DOUBLE_TIME_V.movespeed_bonus_burst, lvl);
+        let haste = self
+            .laid_stat(EffectId::LARGO_DOUBLE_TIME_BUFF, caster, lvl)
+            .delta;
         let dur = self.lv_ticks(
             caster,
             &LARGO_SONG_DOUBLE_TIME_V.movement_burst_duration,
@@ -1001,14 +988,7 @@ impl World {
         for ally in self.allies_in_radius(caster, pos, radius, true) {
             self.apply_ability_mod(
                 ally,
-                ModifierKind::stat_mod(
-                    EffectId::LARGO_DOUBLE_TIME_BUFF,
-                    StatDelta {
-                        move_speed_pct: ms_pct as i16,
-                        ..StatDelta::ZERO
-                    },
-                    ModFlags::NONE,
-                ),
+                ModifierKind::stat_mod(EffectId::LARGO_DOUBLE_TIME_BUFF, haste, ModFlags::NONE),
                 Some(caster),
                 AbilityId::LARGO_SONG_DOUBLE_TIME,
                 Some(dur),
@@ -1177,18 +1157,18 @@ impl World {
         let Some(pos) = self.pos(caster) else {
             return;
         };
-        let armor_per = self.lv_int(caster, &LARGO_AMPHIBIAN_RHAPSODY_V.armor_per_stack, lvl);
-        let ally_armor_tenths = (armor_per * stacks * 10 * ally_pct / 100) as i16;
+        let ally_armor = {
+            let values = self.caster_values(caster);
+            let laying = Laying::new(lvl, &values).with_stacks(stacks as u16);
+            Self::effect_stat(EffectId::LARGO_GROOVIN_ALLY_ARMOR, &laying).delta
+        };
         let radius = self.lv_int(caster, &LARGO_AMPHIBIAN_RHAPSODY_V.radius, lvl);
         for ally in self.allies_in_radius(caster, pos, radius, false) {
             self.apply_ability_stat_mod(
                 ally,
                 ModifierKind::stat_mod(
                     EffectId::LARGO_GROOVIN_ALLY_ARMOR,
-                    StatDelta {
-                        armor_tenths: ally_armor_tenths,
-                        ..StatDelta::ZERO
-                    },
+                    ally_armor,
                     ModFlags::NONE,
                 ),
                 Some(caster),

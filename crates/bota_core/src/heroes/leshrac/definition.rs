@@ -37,10 +37,10 @@ const ABILITIES: &[AbilityDef] = &[
 
 const EFFECTS: &[EffectDef] = &[
     effect!(buff, LESHRAC_DIABOLIC_EDICT),
-    effect!(dispellable_debuff, LESHRAC_LIGHTNING_STORM_SLOW),
-    effect!(buff, LESHRAC_NIHILISM),
+    effect!(dispellable_debuff, LESHRAC_LIGHTNING_STORM_SLOW).with_stat(stats::lightning_storm_slow),
+    effect!(buff, LESHRAC_NIHILISM).with_stat(stats::nihilism),
     effect!(debuff, LESHRAC_NIHILISM_DEBUFF),
-    effect!(buff, LESHRAC_PULSE_NOVA),
+    effect!(buff, LESHRAC_PULSE_NOVA).with_stat(stats::pulse_nova),
 ];
 
 hero_entry!(

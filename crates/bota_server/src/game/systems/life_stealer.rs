@@ -1,7 +1,7 @@
 //! Lifestealer (`npc_dota_hero_life_stealer`) abilities: Rage, Open Wounds, Feast,
 //! Ghoul Frenzy (innate), Infest, and Consume.
 
-use bota_core::{Damage, ModFlags, ModifierKind as Mk, StatDelta, rules};
+use bota_core::{Damage, ModFlags, ModifierKind as Mk, rules};
 use bota_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, RelocationCause, SlotId, Target,
     Team, UnitKind, Vec2,
@@ -105,17 +105,11 @@ impl World {
         }
         self.dispel(caster, Dispel::Debuffs, DispelPower::Basic);
         let dur = self.lv_ticks(caster, &LIFE_STEALER_RAGE_V.duration, lvl);
-        let mr = self.lv_int(caster, &LIFE_STEALER_RAGE_V.magic_resist, lvl) as i16;
-        let ms = self.lv_int(caster, &LIFE_STEALER_RAGE_V.movespeed_bonus, lvl) as i16;
         self.apply_ability_stat_mod(
             caster,
             Mk::stat_mod(
                 Ef::RAGE,
-                StatDelta {
-                    magic_resist_pct: mr,
-                    move_speed_pct: ms,
-                    ..StatDelta::ZERO
-                },
+                self.laid_stat(Ef::RAGE, caster, lvl).delta,
                 ModFlags::DEBUFF_IMMUNE,
             ),
             Some(caster),
@@ -139,15 +133,11 @@ impl World {
     }
 
     fn apply_open_wounds(&mut self, caster: Entity, target: Entity, dur: u32) {
-        let init_slow = LIFE_STEALER_OPEN_WOUNDS_V.slow_steps.at(0).int() as i16;
         self.apply_ability_stat_mod(
             target,
             Mk::stat_mod(
                 Ef::OPEN_WOUNDS,
-                StatDelta {
-                    move_speed_pct: init_slow,
-                    ..StatDelta::ZERO
-                },
+                self.laid_stat(Ef::OPEN_WOUNDS, caster, 0).delta,
                 ModFlags::NONE,
             ),
             Some(caster),
@@ -470,16 +460,11 @@ impl World {
             ..
         } = link;
         let level = usize::from(level);
-        let hp_regen_pct =
-            self.lv_int(caster, &LIFE_STEALER_INFEST_V.self_regen, level) as i16 * 100;
         self.apply_ability_stat_mod(
             caster,
             Mk::stat_mod(
                 Ef::INFEST,
-                StatDelta {
-                    hp_regen_pct,
-                    ..StatDelta::ZERO
-                },
+                self.laid_stat(Ef::INFEST, caster, level).delta,
                 ModFlags::INVULNERABLE,
             ),
             Some(caster),

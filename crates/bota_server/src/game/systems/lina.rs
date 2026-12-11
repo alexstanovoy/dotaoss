@@ -108,17 +108,11 @@ impl World {
             return false;
         }
         let duration = self.lv_ticks(caster, &FLAME_CLOAK_V.flame_cloak_duration, 0);
-        let mr = self.lv_int(caster, &FLAME_CLOAK_V.magic_resistance, 0);
-        let spell_amp = self.lv_int(caster, &FLAME_CLOAK_V.spell_amp, 0);
         self.apply_ability_mod(
             caster,
             ModifierKind::stat_mod(
                 EffectId::LINA_FLAME_CLOAK,
-                StatDelta {
-                    magic_resist_pct: mr as i16,
-                    spell_amp_pct: spell_amp as i16,
-                    ..StatDelta::ZERO
-                },
+                self.laid_stat(EffectId::LINA_FLAME_CLOAK, caster, 0).delta,
                 ModFlags::FREE_PATHING,
             ),
             Some(caster),
