@@ -1,11 +1,11 @@
-//! Passive item events corroborated by Source 2 particles and replicated state.
+//! Passive item events corroborated by Source 2 impact cues and replicated state.
 
 use std::sync::LazyLock;
 
 use bota_core::{Strike, item_def, rules, segment_distance_below};
 use bota_proto::limits::MAX_EVENTS_PER_BATCH;
 use bota_proto::{
-    EffectId, EntityId, EventKind, Fixed, ItemId, UnitKind, UnitView, Vec2, WorldView,
+    DamageKind, EffectId, EntityId, EventKind, Fixed, ItemId, UnitKind, UnitView, Vec2, WorldView,
 };
 use dotadem::Handle;
 use dotadem::kinds::particle_messages;
@@ -15,11 +15,14 @@ use rustc_hash::FxHashMap;
 
 use super::BROADCAST_TICKS;
 use crate::fields::source2_to_vec2;
+use crate::modifiers::LiveModifier;
 
 static SPELL_BLOCK_PARTICLE: LazyLock<u64> =
     LazyLock::new(|| dotadem::name_hash::resource_id("particles/items_fx/immunity_sphere.vpcf"));
 static SPELL_BLOCK_SOUND: LazyLock<u32> =
     LazyLock::new(|| dotadem::name_hash::soundevent_hash("DOTA_Item.LinkensSphere.Activate"));
+static ITEM_CRITICAL_SOUND: LazyLock<u32> =
+    LazyLock::new(|| dotadem::name_hash::soundevent_hash("DOTA_Item.Daedelus.Crit"));
 static ITEM_CHAIN_PARTICLE: LazyLock<u64> =
     LazyLock::new(|| dotadem::name_hash::resource_id("particles/items_fx/chain_lightning.vpcf"));
 
@@ -153,6 +156,9 @@ pub(super) struct ItemProcs {
     blocks: Vec<BlockCue>,
     spheres: FxHashMap<EntityId, SphereState>,
     chains: Vec<ChainLink>,
+    modifiers: Vec<(EffectId, LiveModifier)>,
+    critical_cues: Vec<CriticalCue>,
+    critical_hits: Vec<CriticalHit>,
 }
 
 struct BlockCue {
@@ -160,6 +166,19 @@ struct BlockCue {
     particle: Option<u32>,
     sound: Option<i32>,
     observed_at: Option<u32>,
+}
+
+struct CriticalCue {
+    guid: i32,
+    target: Option<Handle>,
+    observed_at: Option<u32>,
+}
+
+struct CriticalHit {
+    carrier: EntityId,
+    target: EntityId,
+    item: ItemId,
+    tick: u32,
 }
 
 impl ItemProcs {
@@ -208,14 +227,39 @@ impl ItemProcs {
         message: &SoundEventStart<'_>,
         handle: impl Fn(u32) -> Option<Handle>,
     ) {
-        if message.soundevent_hash == Some(*SPELL_BLOCK_SOUND)
-            && let Some(index) = message
-                .source_entity_index
-                .and_then(|index| u32::try_from(index).ok())
-            && let Some(carrier) = handle(index)
-            && let Some(guid) = message.soundevent_guid
+        let Some(hash) = message.soundevent_hash else {
+            return;
+        };
+        if hash != *SPELL_BLOCK_SOUND && hash != *ITEM_CRITICAL_SOUND {
+            return;
+        }
+        let Some((unit, guid)) = message
+            .source_entity_index
+            .and_then(|index| u32::try_from(index).ok())
+            .and_then(handle)
+            .zip(message.soundevent_guid)
+        else {
+            return;
+        };
+        if hash == *SPELL_BLOCK_SOUND {
+            self.note_block(unit, None, Some(guid));
+        } else if self.critical_cues.len() < MAX_EVENTS_PER_BATCH
+            && !self.critical_cues.iter().any(|cue| cue.guid == guid)
         {
-            self.note_block(carrier, None, Some(guid));
+            // The sound is attached to the struck body, even for a ranged hit.
+            self.critical_cues.push(CriticalCue {
+                guid,
+                target: Some(unit),
+                observed_at: None,
+            });
+        }
+    }
+
+    pub(super) fn observe_modifier(&mut self, effect: EffectId, modifier: LiveModifier) {
+        if matches!(effect, EffectId::BASHED | EffectId::AEON_DISK_BUFF)
+            && self.modifiers.len() < MAX_EVENTS_PER_BATCH
+        {
+            self.modifiers.push((effect, modifier));
         }
     }
 
@@ -247,6 +291,9 @@ impl ItemProcs {
     pub(super) fn clear_pending(&mut self) {
         self.blocks.clear();
         self.chains.clear();
+        self.modifiers.clear();
+        self.critical_cues.clear();
+        self.critical_hits.clear();
     }
 
     pub(super) fn project(
@@ -254,6 +301,7 @@ impl ItemProcs {
         view: &WorldView,
         sample_ticks: u32,
         resolve: impl Fn(Handle) -> Option<EntityId>,
+        mut resolve_item: impl FnMut(Handle) -> Option<ItemId>,
         events: &mut Vec<EventKind>,
     ) {
         let spheres = &mut self.spheres;
@@ -313,5 +361,124 @@ impl ItemProcs {
                 events.push(event);
             }
         }
+        for (effect, modifier) in self.modifiers.drain(..) {
+            if let Some(event) = modifier_proc(effect, modifier, &resolve, &mut resolve_item) {
+                events.push(event);
+            }
+        }
+        self.project_criticals(view, &resolve, events);
     }
+
+    fn project_criticals(
+        &mut self,
+        view: &WorldView,
+        resolve: &impl Fn(Handle) -> Option<EntityId>,
+        events: &mut Vec<EventKind>,
+    ) {
+        let recent = |tick| view.tick.saturating_sub(tick) <= BROADCAST_TICKS;
+        self.critical_hits.retain(|hit| recent(hit.tick));
+        for event in events.iter() {
+            let EventKind::Damaged {
+                source: Some(carrier),
+                target,
+                kind: DamageKind::Physical,
+                critical: true,
+                removal: false,
+                ..
+            } = *event
+            else {
+                continue;
+            };
+            if let Some(item) = view.unit(carrier).and_then(carried_critical_item) {
+                self.critical_hits.push(CriticalHit {
+                    carrier,
+                    target,
+                    item,
+                    tick: view.tick,
+                });
+            }
+        }
+        self.critical_cues.retain_mut(|cue| {
+            if !recent(*cue.observed_at.get_or_insert(view.tick)) {
+                return false;
+            }
+            let Some(target) = cue.target.and_then(resolve) else {
+                return true;
+            };
+            let mut hits = self
+                .critical_hits
+                .iter()
+                .enumerate()
+                .filter(|(_, hit)| hit.target == target);
+            let Some((index, _)) = hits.next() else {
+                return true;
+            };
+            if hits.next().is_none() {
+                let hit = self.critical_hits.remove(index);
+                events.push(EventKind::ItemProc {
+                    item: hit.item,
+                    carrier: Some(hit.carrier),
+                    target: Some(target),
+                });
+            }
+            // Remember the GUID through the matching window, including a re-sent sound.
+            cue.target = None;
+            true
+        });
+    }
+}
+
+fn modifier_proc(
+    effect: EffectId,
+    modifier: LiveModifier,
+    resolve: &impl Fn(Handle) -> Option<EntityId>,
+    resolve_item: &mut impl FnMut(Handle) -> Option<ItemId>,
+) -> Option<EventKind> {
+    let item = resolve_item(Handle::from_raw(modifier.ability_handle?))?;
+    let target = resolve(Handle::from_raw(modifier.parent_handle))?;
+    let (carrier, target) = match effect {
+        EffectId::BASHED
+            if item_def(item)?.carried.strikes.iter().any(|strike| {
+                matches!(
+                    strike,
+                    Strike::Bash {
+                        effect: EffectId::BASHED,
+                        ..
+                    }
+                )
+            }) =>
+        {
+            (
+                resolve(Handle::from_raw(modifier.caster_handle?))?,
+                Some(target),
+            )
+        }
+        EffectId::AEON_DISK_BUFF if item == ItemId::AEON_DISK => (target, None),
+        _ => return None,
+    };
+    Some(EventKind::ItemProc {
+        item,
+        carrier: Some(carrier),
+        target,
+    })
+}
+
+fn carried_critical_item(unit: &UnitView) -> Option<ItemId> {
+    let mut crits = unit
+        .items
+        .iter()
+        .take(rules::INVENTORY_SLOTS)
+        .flatten()
+        .filter(|item| item.mute_left == 0)
+        .map(|item| item.id)
+        .filter(|&id| {
+            item_def(id).is_some_and(|def| {
+                def.carried
+                    .strikes
+                    .iter()
+                    .any(|strike| matches!(strike, Strike::Crit { magic: false, .. }))
+            })
+        });
+    let item = crits.next()?;
+    (item == ItemId::DAEDALUS && crits.all(|other| other == item)).then_some(item)
 }

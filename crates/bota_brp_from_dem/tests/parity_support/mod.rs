@@ -45,7 +45,7 @@ pub const DOTA_UM_COMBAT_LOG_DATA_HLTV: u32 = 554;
 /// String table ID of `ActiveModifiers` created in `SyntheticMatch::build`.
 pub const ST_ACTIVE_MODIFIERS: i32 = 5;
 
-pub const MAX_CLASSES: i32 = 40;
+pub const MAX_CLASSES: i32 = 43;
 pub const CLASS_ID_BITS: u32 = 6;
 
 pub const CLS_GAMERULES: u32 = 0;
@@ -88,6 +88,9 @@ pub const CLS_LARGO_FROGLING: u32 = 36;
 pub const CLS_CREEP_GENERIC: u32 = 37;
 pub const CLS_HERO_CHEN: u32 = 38;
 pub const CLS_HERO_DOOM: u32 = 39;
+pub const CLS_HERO_ORACLE: u32 = 40;
+pub const CLS_DOTA_TEAM: u32 = 41;
+pub const CLS_POWER_RUNE_SPAWNER: u32 = 42;
 
 pub const S2_ATTACK_IMMUNE: u64 = 1 << 2;
 pub const S2_INVULNERABLE: u64 = 1 << 8;
@@ -624,9 +627,24 @@ fn build_schema() -> (Vec<u8>, Vec<u8>) {
                 ("uint64[16]", "m_iWorldTreeState", None),
                 ("uint64[16]", "m_bNPCVisibleState", None),
                 ("DataTeamPlayer[2]", "m_vecDataTeam", Some("DataTeamPlayer")),
+                ("CHandle< CBaseEntity >", "m_hNextPowerRuneSpawner", None),
+                ("uint32", "m_eRoshanPhase", None),
+                ("GameTime_t", "m_flRoshanPhaseEndTime", None),
             ],
         );
     }
+    sb.serializer(
+        "CDOTATeam",
+        &[
+            ("uint32", "m_iTeamNum", None),
+            ("bool", "m_bTeamCanSeeNextPowerRune", None),
+            ("bool", "m_bTeamCanSeeExactRoshanTimer", None),
+        ],
+    );
+    sb.serializer(
+        "CDOTA_Item_RuneSpawner_Powerup",
+        &[("CBodyComponent*", "CBodyComponent", Some("CBodyComponent"))],
+    );
     sb.serializer(
         "CDOTAPlayerController",
         &[
@@ -771,6 +789,9 @@ fn build_schema() -> (Vec<u8>, Vec<u8>) {
         (CLS_CREEP_GENERIC, "CDOTA_BaseNPC_Creep"),
         (CLS_HERO_CHEN, "CDOTA_Unit_Hero_Chen"),
         (CLS_HERO_DOOM, "CDOTA_Unit_Hero_DoomBringer"),
+        (CLS_HERO_ORACLE, "CDOTA_Unit_Hero_Oracle"),
+        (CLS_DOTA_TEAM, "CDOTATeam"),
+        (CLS_POWER_RUNE_SPAWNER, "CDOTA_Item_RuneSpawner_Powerup"),
     ];
 
     for &(cid, cname) in classes {
@@ -781,7 +802,7 @@ fn build_schema() -> (Vec<u8>, Vec<u8>) {
             )
         {
             sb.serializer(cname, npc_fields);
-        } else if cid >= CLS_HERO_ANTIMAGE {
+        } else if cname.starts_with("CDOTA_Unit_Hero_") {
             sb.serializer(cname, hero_fields);
         }
     }
@@ -1300,6 +1321,7 @@ impl SyntheticMatch {
             CLS_HERO_NYX => 88,
             CLS_HERO_SHREDDER => 98,
             CLS_HERO_EARTH_SPIRIT => 107,
+            CLS_HERO_ORACLE => 111,
             CLS_HERO_MONKEY_KING => 114,
             CLS_HERO_LARGO => 155,
             _ => 1,

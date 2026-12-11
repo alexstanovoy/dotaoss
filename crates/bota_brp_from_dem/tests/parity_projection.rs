@@ -13,6 +13,105 @@ use bota_proto::{
 use dotadem::Handle;
 use parity_support::*;
 
+fn prognosticate_replay(can_see_rune: bool, can_see_roshan: bool) -> DecodedReplay {
+    let mut demo = SyntheticMatch::new(CLS_HERO_ORACLE, CLS_HERO_ANTIMAGE);
+    let rune_spawner = Handle::new(30, 1);
+    let mut spawner_fields = vec![(&[0][..], Val::Bool(true))];
+    spawner_fields.extend(pos_updates(128.0, -128.0));
+    demo.extra_ticks.push(ExtraTick {
+        server_tick: 3002,
+        ops: vec![
+            DeltaEnt::Update(
+                3,
+                vec![
+                    (&[3], Val::U32(rune_spawner.raw())),
+                    (&[4], Val::U32(1)),
+                    (&[5], Val::F32(580.0)),
+                ],
+            ),
+            DeltaEnt::Update(4, vec![(&[4], Val::U32(1)), (&[5], Val::F32(580.0))]),
+            DeltaEnt::Create(
+                23,
+                CLS_DOTA_TEAM,
+                vec![
+                    (&[0], Val::U32(TEAM_RADIANT as u32)),
+                    (&[1], Val::Bool(can_see_rune)),
+                    (&[2], Val::Bool(can_see_roshan)),
+                ],
+            ),
+            DeltaEnt::Create(30, CLS_POWER_RUNE_SPAWNER, spawner_fields),
+        ],
+        msgs: vec![],
+    });
+    demo.extra_ticks.push(ExtraTick {
+        server_tick: 3004,
+        ops: vec![
+            DeltaEnt::Update(3, vec![(&[4], Val::U32(2)), (&[5], Val::F32(140.0))]),
+            DeltaEnt::Update(4, vec![(&[4], Val::U32(2)), (&[5], Val::F32(280.0))]),
+        ],
+        msgs: vec![],
+    });
+    demo.extra_ticks.push(ExtraTick {
+        server_tick: 3006,
+        ops: vec![DeltaEnt::Update(
+            3,
+            vec![
+                (&[3], Val::U32(Handle::new(30, 2).raw())),
+                (&[4], Val::U32(0)),
+            ],
+        )],
+        msgs: vec![],
+    });
+    convert_and_validate(demo.build())
+}
+
+#[test]
+fn oracle_rune_forecast_resolves_its_spawner_and_stays_on_oracles_side() {
+    let replay = prognosticate_replay(true, true);
+    let position = bota_proto::Vec2::from_ints(9344, 9088);
+    assert_eq!(replay.snapshots[1].predicted_power_rune, Some(position));
+    assert_eq!(
+        replay.team_snapshots[0][1].predicted_power_rune,
+        Some(position)
+    );
+    assert_eq!(replay.snapshots[3].predicted_power_rune, None);
+    assert!(
+        replay.team_snapshots[1]
+            .iter()
+            .all(|view| view.predicted_power_rune.is_none())
+    );
+}
+
+#[test]
+fn oracle_roshan_forecast_uses_the_exact_window_and_replay_clock() {
+    let replay = prognosticate_replay(true, true);
+    assert_eq!(replay.snapshots[1].lairs[0].predicted_respawn_at, None);
+    assert_eq!(
+        replay.team_snapshots[0][2].lairs[0].predicted_respawn_at,
+        Some(4200)
+    );
+    assert_eq!(replay.snapshots[3].lairs[0].predicted_respawn_at, None);
+    assert!(
+        replay.team_snapshots[1]
+            .iter()
+            .all(|view| view.lairs[0].predicted_respawn_at.is_none())
+    );
+}
+
+#[test]
+fn source_team_permissions_gate_each_forecast_independently() {
+    let replay = prognosticate_replay(false, true);
+    assert_eq!(replay.snapshots[2].predicted_power_rune, None);
+    assert_eq!(
+        replay.snapshots[2].lairs[0].predicted_respawn_at,
+        Some(4200)
+    );
+
+    let replay = prognosticate_replay(true, false);
+    assert!(replay.snapshots[2].predicted_power_rune.is_some());
+    assert_eq!(replay.snapshots[2].lairs[0].predicted_respawn_at, None);
+}
+
 #[test]
 fn player_death_cost_and_death_time_match_economy_rules() {
     let mut m = SyntheticMatch::new(CLS_HERO_ANTIMAGE, CLS_HERO_LINA);

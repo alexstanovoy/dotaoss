@@ -285,3 +285,205 @@ fn a_chain_start_during_a_carrier_speed_change_emits_the_trigger() {
 fn a_chain_link_across_a_carrier_relocation_omits_the_item_proc() {
     assert!(recorded_chain(Some("item_maelstrom"), Some((1000.0, 2000.0))).is_empty());
 }
+
+fn modifier_trigger(
+    item_key: &'static str,
+    modifier_key: &'static str,
+    on_self: bool,
+) -> DecodedReplay {
+    let mut demo = SyntheticMatch::new(CLS_HERO_LINA, CLS_HERO_ANTIMAGE);
+    let item = demo.add_entity_name(item_key);
+    demo.items.push(ItemSpec::new(20, item, 0));
+    demo.rad_hero.items.push((0, Handle::new(20, 1).raw()));
+    let class = demo.add_modifier_name(modifier_key);
+    let parent = Handle::new(if on_self { 10 } else { 11 }, 1);
+    let modifier = ModSpec {
+        parent_handle: parent.raw(),
+        index: 6,
+        serial_num: 1,
+        modifier_class: class,
+        ability_level: 1,
+        creation_time: 3002.0 / 30.0,
+        duration: 1.2,
+        caster_handle: Some(Handle::new(10, 1).raw()),
+        ability_handle: Some(Handle::new(20, 1).raw()),
+    };
+    let report = (
+        SVC_UPDATE_STRING_TABLE,
+        update_string_table(ST_ACTIVE_MODIFIERS, &[(0, "0", Some(&modifier.encode()))]),
+    );
+    for server_tick in [3002, 3004] {
+        demo.extra_ticks.push(ExtraTick {
+            server_tick,
+            ops: Vec::new(),
+            msgs: vec![report.clone()],
+        });
+    }
+    convert_and_validate(demo.build())
+}
+
+fn item_procs(replay: &DecodedReplay) -> Vec<(ItemId, Option<EntityId>, Option<EntityId>)> {
+    replay
+        .events
+        .iter()
+        .flat_map(|(_, events)| events)
+        .filter_map(|event| match *event {
+            EventKind::ItemProc {
+                item,
+                carrier,
+                target,
+            } => Some((item, carrier, target)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn replay_body(replay: &DecodedReplay, team: bota_proto::Team) -> EntityId {
+    replay.snapshots[0]
+        .players
+        .iter()
+        .find(|player| player.team == team)
+        .unwrap()
+        .unit
+        .unwrap()
+}
+
+#[test]
+fn basher_modifier_uses_the_exact_item_and_bodies_once() {
+    let replay = modifier_trigger("item_basher", "modifier_bashed", false);
+    assert_eq!(
+        item_procs(&replay),
+        [(
+            ItemId::SKULL_BASHER,
+            Some(replay_body(&replay, bota_proto::Team::Radiant)),
+            Some(replay_body(&replay, bota_proto::Team::Dire)),
+        )]
+    );
+}
+
+#[test]
+fn abyssal_passive_bash_is_attributed_to_its_own_item() {
+    let replay = modifier_trigger("item_abyssal_blade", "modifier_bashed", false);
+    assert_eq!(
+        item_procs(&replay),
+        [(
+            bota_core::item_by_key("item_abyssal_blade").unwrap(),
+            Some(replay_body(&replay, bota_proto::Team::Radiant)),
+            Some(replay_body(&replay, bota_proto::Team::Dire)),
+        )]
+    );
+}
+
+#[test]
+fn aeon_protection_starts_one_reactive_item_proc() {
+    let replay = modifier_trigger("item_aeon_disk", "modifier_item_aeon_disk_buff", true);
+    assert_eq!(
+        item_procs(&replay),
+        [(
+            ItemId::AEON_DISK,
+            Some(replay_body(&replay, bota_proto::Team::Radiant)),
+            None,
+        )]
+    );
+}
+
+#[test]
+fn permanent_aeon_modifier_does_not_announce_a_trigger() {
+    let replay = modifier_trigger("item_aeon_disk", "modifier_item_aeon_disk", true);
+    assert!(item_procs(&replay).is_empty());
+}
+
+#[test]
+fn active_abyssal_stun_does_not_announce_a_passive_bash() {
+    let replay = modifier_trigger(
+        "item_abyssal_blade",
+        "modifier_item_abyssal_blade_stun",
+        false,
+    );
+    assert!(item_procs(&replay).is_empty());
+}
+
+fn critical_sound(guid: i32) -> (u32, Vec<u8>) {
+    (
+        base_game_events::SOS_START_SOUND_EVENT,
+        pb_msg(&[
+            pb_i32(1, guid),
+            pb_fixed32(2, soundevent_hash("DOTA_Item.Daedelus.Crit")),
+            pb_i32(3, 11),
+        ]),
+    )
+}
+
+fn critical_item_replay(item: Option<&'static str>, delayed_cue: bool) -> DecodedReplay {
+    let mut demo = SyntheticMatch::new(CLS_HERO_LINA, CLS_HERO_ANTIMAGE);
+    if let Some(item_key) = item {
+        let item = demo.add_entity_name(item_key);
+        demo.items.push(ItemSpec::new(20, item, 0));
+        demo.rad_hero.items.push((0, Handle::new(20, 1).raw()));
+    }
+    demo.add_combat_log_name("");
+    let source = demo.add_combat_log_name("npc_dota_hero_lina");
+    let target = demo.add_combat_log_name("npc_dota_hero_antimage");
+    let combat = |kind, health, value| {
+        (
+            DOTA_UM_COMBAT_LOG_DATA_HLTV,
+            pb_msg(&[
+                pb_i32(1, kind),
+                pb_varint(2, u64::from(target)),
+                pb_varint(4, u64::from(source)),
+                pb_varint(8, 1),
+                pb_varint(10, 1),
+                pb_varint(13, value),
+                pb_i32(14, health),
+                pb_f32(24, 3002.0 / 30.0),
+                pb_i32(28, TEAM_RADIANT),
+                pb_i32(29, TEAM_DIRE),
+                pb_i32(51, 1),
+            ]),
+        )
+    };
+    let mut msgs = vec![
+        combat(dotadem::kinds::combat_log::CRITICAL_DAMAGE, 1000, 260),
+        combat(dotadem::kinds::combat_log::DAMAGE, 800, 200),
+    ];
+    let cue = critical_sound(921);
+    if !delayed_cue {
+        msgs.push(cue.clone());
+    }
+    demo.extra_ticks.push(ExtraTick {
+        server_tick: 3002,
+        ops: Vec::new(),
+        msgs,
+    });
+    demo.extra_ticks.push(ExtraTick {
+        server_tick: 3004,
+        ops: Vec::new(),
+        msgs: vec![cue],
+    });
+    convert_and_validate(demo.build())
+}
+
+#[test]
+fn a_delayed_item_critical_cue_recovers_the_impact_parties() {
+    let replay = critical_item_replay(Some("item_greater_crit"), true);
+    assert_eq!(
+        item_procs(&replay),
+        [(
+            ItemId::DAEDALUS,
+            Some(replay_body(&replay, bota_proto::Team::Radiant)),
+            Some(replay_body(&replay, bota_proto::Team::Dire)),
+        )]
+    );
+}
+
+#[test]
+fn a_repeated_item_critical_cue_does_not_duplicate_the_impact() {
+    let replay = critical_item_replay(Some("item_greater_crit"), false);
+    assert_eq!(item_procs(&replay).len(), 1);
+}
+
+#[test]
+fn a_critical_cue_without_a_matching_carried_item_stays_unattributed() {
+    let replay = critical_item_replay(None, false);
+    assert!(item_procs(&replay).is_empty());
+}

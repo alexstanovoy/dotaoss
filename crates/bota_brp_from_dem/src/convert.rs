@@ -1223,6 +1223,9 @@ struct TeamDataPaths {
     buyback_cd: Vec<Option<FieldPath>>,
     hero_damage: Vec<Option<FieldPath>>,
     tower_damage: Vec<Option<FieldPath>>,
+    next_power_rune_spawner: Option<FieldPath>,
+    roshan_phase: Option<FieldPath>,
+    roshan_phase_end: Option<FieldPath>,
     courier_handle: Vec<Option<FieldPath>>,
     lotuses_taken: Vec<Option<FieldPath>>,
     wisdom_shrines_taken: [Option<FieldPath>; TEAM_DATA_SLOTS],
@@ -1247,6 +1250,19 @@ impl TeamDataPaths {
         self.world_tree_words =
             indexed::<WORLD_TREE_WORDS>(entities, cls, "m_bWorldTreeState", "").to_vec();
         if with_team_vec {
+            [
+                self.next_power_rune_spawner,
+                self.roshan_phase,
+                self.roshan_phase_end,
+            ] = paths(
+                entities,
+                cls,
+                [
+                    "m_hNextPowerRuneSpawner",
+                    "m_eRoshanPhase",
+                    "m_flRoshanPhaseEndTime",
+                ],
+            );
             self.wisdom_shrines_taken =
                 indexed(entities, cls, "m_vecDataTeam", "m_iWisdomShrinesTaken");
             self.reliable_gold =
@@ -1359,6 +1375,70 @@ impl TeamDataPaths {
             .and_then(|p| entity.u64(p))
             .is_some_and(|w| w & (1u64 << bit) != 0)
     }
+
+    fn power_rune_forecast(&self, data: &Entity, entities: &Entities) -> Option<Vec2> {
+        let handle = data.handle_at(self.next_power_rune_spawner.as_ref()?)?;
+        let spawner = entities
+            .by_handle(handle)
+            .filter(|entity| entity.is_active())?;
+        if entities.class_of(spawner)?.name() != "CDOTA_Item_RuneSpawner_Powerup" {
+            return None;
+        }
+        let (x, y) = PosPaths::resolve(entities, spawner.class_id()).read_source2(spawner)?;
+        Some(source2_to_vec2(x, y))
+    }
+
+    fn roshan_forecast(&self, data: &Entity, now_secs: f32, tick: u32) -> Option<u32> {
+        // Phase 2 is the respawn window. Earlier phases also transmit end times for
+        // the public minimum wait and the Aegis timer.
+        const ROSHAN_RESPAWN_WINDOW: u32 = 2;
+        if read_u32(data, self.roshan_phase.as_ref())? != ROSHAN_RESPAWN_WINDOW {
+            return None;
+        }
+        let deadline = read_f32(data, self.roshan_phase_end.as_ref())?;
+        let left = deadline_to_ticks_left(deadline, now_secs);
+        (left > 0).then(|| tick.saturating_add(left))
+    }
+}
+
+/// CDOTATeam states whether the corresponding private team-data forecast is exact.
+#[derive(Default)]
+struct ForecastPermissions {
+    handle: Option<Handle>,
+    power_rune: Option<FieldPath>,
+    roshan: Option<FieldPath>,
+}
+
+impl ForecastPermissions {
+    fn observe(&mut self, entities: &Entities, entity: &Entity) {
+        if self.handle == Some(entity.handle()) {
+            return;
+        }
+        self.handle = Some(entity.handle());
+        [self.power_rune, self.roshan] = paths(
+            entities,
+            entity.class_id(),
+            [
+                "m_bTeamCanSeeNextPowerRune",
+                "m_bTeamCanSeeExactRoshanTimer",
+            ],
+        );
+    }
+
+    fn read(&self, entities: &Entities) -> Option<(bool, bool)> {
+        let team = entities.by_handle(self.handle?)?;
+        Some((
+            read_bool(team, self.power_rune.as_ref()).unwrap_or_default(),
+            read_bool(team, self.roshan.as_ref()).unwrap_or_default(),
+        ))
+    }
+}
+
+fn common_forecast<T: Copy + Eq>(mut forecasts: impl Iterator<Item = Option<T>>) -> Option<T> {
+    let first = forecasts.next()??;
+    forecasts
+        .all(|forecast| forecast == Some(first))
+        .then_some(first)
 }
 
 /// Cached paths on `CDOTA_PlayerResource`.
@@ -1728,6 +1808,7 @@ struct Converter {
     radiant_data: TeamDataPaths,
     dire_data: TeamDataPaths,
     spectator_data: TeamDataPaths,
+    forecast_permissions: [ForecastPermissions; 2],
     player_resource: PlayerResourcePaths,
     modifiers: ModifierTracker,
     projectiles: ProjectileTracker,
@@ -1881,6 +1962,7 @@ impl Converter {
             radiant_data: TeamDataPaths::default(),
             dire_data: TeamDataPaths::default(),
             spectator_data: TeamDataPaths::default(),
+            forecast_permissions: Default::default(),
             player_resource: PlayerResourcePaths::default(),
             modifiers: ModifierTracker::new(),
             projectiles: ProjectileTracker::new(),
@@ -2086,7 +2168,11 @@ impl Converter {
                 }
                 tables
                     .apply_message(msg, |table, idx| {
-                        self.modifiers.observe(table, idx);
+                        if let Some((effect, modifier)) = self.modifiers.observe(table, idx) {
+                            self.source_events
+                                .item_procs
+                                .observe_modifier(effect, modifier);
+                        }
                     })
                     .map_err(|e| ConvertError::Demo(e.to_string()))?;
             }
@@ -2121,6 +2207,14 @@ impl Converter {
                             "CDOTA_DataRadiant" => self.radiant_data.observe(ents, ent, true),
                             "CDOTA_DataDire" => self.dire_data.observe(ents, ent, true),
                             "CDOTA_DataSpectator" => self.spectator_data.observe(ents, ent, false),
+                            "CDOTATeam" => {
+                                let team_path = ents.path(ent.class_id(), "m_iTeamNum").ok();
+                                let team =
+                                    read_i32(ent, team_path.as_ref()).and_then(team_from_dota);
+                                if let Some(team @ (Team::Radiant | Team::Dire)) = team {
+                                    self.forecast_permissions[team_bucket(team)].observe(ents, ent);
+                                }
+                            }
                             "CDOTA_PlayerResource" => self.player_resource.observe(ents, ent),
                             "CDOTAPlayerController" => {
                                 let layout =
@@ -2947,10 +3041,16 @@ impl Converter {
             .step(&view, dt_secs, still_alive, &mut events);
         let serials = &self.slot_serial;
         let generations = &self.slot_generation;
+        let kits = &mut self.kit_cache;
         self.source_events.item_procs.project(
             &view,
             dt_ticks,
             |handle| replay_entity_id(handle, serials, generations),
+            |handle| {
+                let item = entities.by_handle(handle)?;
+                let paths = kits.item_paths(entities, item.class_id());
+                resolve_item_id(item, paths, entities, tables)
+            },
             &mut events,
         );
         for ev in &events {
@@ -6236,13 +6336,6 @@ impl Converter {
         // Talents sorted by SlotId.
         let talents: Vec<bota_proto::TalentView> = hero_talents.into_values().collect();
 
-        // Match `bota_server::World::view_full()`: spectator snapshots (`viewer: None`) never
-        // expose Oracle's side-private Prognosticate predictions (`predicted_power_rune` /
-        // `predicted_respawn_at`), and Source 2's `m_eRoshanPhase` / `m_flRoshanPhaseEndTime`
-        // tracks the general Roshan respawn window rather than Prognosticate.
-        let predicted_power_rune = None;
-        let predicted_respawn_at = None;
-
         // Roshan LairView (index 0 on DOTA map).
         let lairs = vec![LairView {
             lair: 0,
@@ -6253,7 +6346,7 @@ impl Converter {
             } else {
                 0
             },
-            predicted_respawn_at,
+            predicted_respawn_at: None,
         }];
 
         // Match `bota_server`: `WorldView::clock` only encodes permanent cheat shifts (`-day` /
@@ -6289,7 +6382,7 @@ impl Converter {
             team_of_handle,
         );
 
-        let view = WorldView {
+        let mut view = WorldView {
             tick: bota_tick,
             viewer: None,
             units,
@@ -6311,13 +6404,14 @@ impl Converter {
             lairs,
             tethers: Vec::new(),
             cheats: None,
-            predicted_power_rune,
+            predicted_power_rune: None,
             relocate_warnings,
             ground_zones,
             pause: None,
             planted_tree_states,
             time_of_day_override,
         };
+        self.project_forecasts(entities, now_secs, &mut view);
 
         side_images.sort_unstable();
         side_images.dedup_by_key(|(illusion, _)| *illusion);
@@ -6341,6 +6435,41 @@ impl Converter {
             last_attack_times,
             meat_hook_caught,
             team_vision_sources,
+        }
+    }
+
+    fn project_forecasts(&self, entities: &Entities, now_secs: f32, view: &mut WorldView) {
+        let entitled = [
+            (Team::Radiant, &self.radiant_data),
+            (Team::Dire, &self.dire_data),
+        ]
+        .into_iter()
+        .filter(|(team, _)| bota_core::visibility::team_knows_prognosticate(view, *team));
+        let forecasts = entitled.map(|(team, paths)| {
+            let Some((power_rune, roshan)) =
+                self.forecast_permissions[team_bucket(team)].read(entities)
+            else {
+                return (None, None);
+            };
+            let Some(data) = paths.handle.and_then(|handle| entities.by_handle(handle)) else {
+                return (None, None);
+            };
+            (
+                power_rune
+                    .then(|| paths.power_rune_forecast(data, entities))
+                    .flatten(),
+                roshan
+                    .then(|| paths.roshan_forecast(data, now_secs, view.tick))
+                    .flatten(),
+            )
+        });
+        // The full view holds one forecast. Every team that the projector can tell
+        // must have the same forecast in its own Source data.
+        let rune = common_forecast(forecasts.clone().map(|(rune, _)| rune));
+        let respawn = common_forecast(forecasts.map(|(_, roshan)| roshan));
+        view.predicted_power_rune = rune;
+        if let Some(lair) = view.lairs.first_mut() {
+            lair.predicted_respawn_at = respawn;
         }
     }
 

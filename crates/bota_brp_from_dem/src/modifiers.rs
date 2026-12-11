@@ -421,10 +421,14 @@ impl ModifierTracker {
     }
 
     /// Observes one write to any string table; tracks `"ActiveModifiers"` and caches `"ModifierNames"`.
-    pub(crate) fn observe(&mut self, table: &Table, index: usize) {
+    pub(crate) fn observe(
+        &mut self,
+        table: &Table,
+        index: usize,
+    ) -> Option<(EffectId, LiveModifier)> {
         if table.name() == "ModifierNames" {
             if index >= MAX_ACTIVE_MODIFIER_SLOTS {
-                return;
+                return None;
             }
             if index >= self.class_cache.len() {
                 self.class_cache.resize(index + 1, None);
@@ -433,21 +437,17 @@ impl ModifierTracker {
                 .get(index)
                 .and_then(|entry| std::str::from_utf8(entry.key).ok())
                 .map(CachedModClass::from_name);
-            return;
+            return None;
         }
         if table.name() != "ActiveModifiers" || index >= MAX_ACTIVE_MODIFIER_SLOTS {
-            return;
+            return None;
         }
-        let Some(write) = table.get(index) else {
-            return;
-        };
+        let write = table.get(index)?;
         let Some(bytes) = write.value else {
             self.remove_slot(index);
-            return;
+            return None;
         };
-        let Ok(entry) = ModifierEntry::decode(bytes) else {
-            return;
-        };
+        let entry = ModifierEntry::decode(bytes).ok()?;
         match entry.entry_type.unwrap_or(ModifierEntryType::ACTIVE) {
             ModifierEntryType::ACTIVE => {
                 // Mischief's self modifier carries stats with the display-active bit clear.
@@ -461,18 +461,25 @@ impl ModifierTracker {
                         || entry.movement_speed.is_none())
                 {
                     self.remove_slot(index);
-                    return;
+                    return None;
                 }
-                let Some(key) = key else {
-                    return;
-                };
+                let key = key?;
                 let parent_raw = key.parent_handle;
                 let parent_handle = Handle::from_raw(parent_raw);
                 if !parent_handle.is_valid() {
                     self.remove_slot(index);
-                    return;
+                    return None;
                 }
                 let parent_index = parent_handle.index();
+                let new_application =
+                    self.slots
+                        .get(index)
+                        .and_then(Option::as_ref)
+                        .is_none_or(|prior| {
+                            prior.parent_handle != parent_raw
+                                || prior.mod_index != key.index
+                                || prior.serial_num != key.serial_num
+                        });
                 self.remove_slot(index);
                 if index >= self.slots.len() {
                     self.slots.resize(index + 1, None);
@@ -509,12 +516,17 @@ impl ModifierTracker {
                 };
                 self.slots[index] = Some(live);
                 self.by_parent.entry(parent_index).or_default().push(index);
+                if new_application && !stats_only {
+                    let effect = self.cached_class(live.modifier_class)?.effect?;
+                    return Some((effect, live));
+                }
             }
             ModifierEntryType::REMOVED => {
                 self.remove_slot(index);
             }
             _ => {}
         }
+        None
     }
 
     fn remove_slot(&mut self, index: usize) {
@@ -2473,7 +2485,9 @@ mod tests {
         );
         let mut tracker = ModifierTracker::new();
         tables
-            .apply_message(&msg, |tbl, idx| tracker.observe(tbl, idx))
+            .apply_message(&msg, |tbl, idx| {
+                tracker.observe(tbl, idx);
+            })
             .expect("apply table");
 
         assert_eq!(
