@@ -6,6 +6,7 @@ use bota_core::heroes::alchemist::data::{
 use bota_core::heroes::antimage::data::ANTIMAGE_COUNTERSPELL_V as CS_V;
 use bota_core::heroes::batrider::data::BATRIDER_STICKY_NAPALM_V;
 use bota_core::heroes::brewmaster::data::BREWMASTER_LIQUID_COURAGE;
+use bota_core::heroes::bristleback::data::BRISTLEBACK_VISCOUS_NASAL_GOO_V;
 use bota_core::heroes::centaur::data::CENTAUR_HORSEPOWER_V as HORSEPOWER_V;
 use bota_core::heroes::dark_seer::data::{
     DARK_SEER_AGGRANDIZE_V as AGGRANDIZE_V, DARK_SEER_SURGE_V as SURGE_V,
@@ -41,6 +42,7 @@ use bota_core::heroes::phantom_assassin::data::PHANTOM_ASSASSIN_IMMATERIAL_V as 
 use bota_core::heroes::primal_beast::data::PRIMAL_BEAST_COLOSSAL_V as COLOSSAL_V;
 use bota_core::heroes::pugna::data::PUGNA_OBLIVION_SAVANT_V;
 use bota_core::heroes::rattletrap::data::{RATTLETRAP_JETPACK_V, RATTLETRAP_OVERCLOCKING_V};
+use bota_core::heroes::snapfire::data::SNAPFIRE_LIL_SHREDDER_V;
 use bota_core::heroes::storm_spirit::data::STORM_SPIRIT_OVERLOAD_V;
 use bota_core::heroes::techies::data::TECHIES_MUTUALLY_ASSURED_DESTRUCTION_V;
 use bota_core::heroes::templar_assassin::data::{
@@ -2790,9 +2792,14 @@ fn stacked_attributes(
     if effect == EffectId::BLADEFORM && stacks > 0 && !suppress_on_break {
         let base_agi =
             kind.attributes.agility + kind.per_level.attributes.agility * Fixed::from_int(levels);
-        let hero_lvl = (levels + 1).max(1);
-        let pct_milli = (2500 + 100 * hero_lvl) * i32::from(stacks);
-        now.attributes.agility += base_agi * Fixed::from_ratio(pct_milli, 100_000);
+        let hero_level = (levels + 1).clamp(1, i32::from(u8::MAX)) as u8;
+        let values = |value: &bota_core::Lv, rank: usize| {
+            value.held_at_hero_level(rank, hero_level, |_| false)
+        };
+        let laying = bota_core::Laying::new(0, &values)
+            .with_stacks(stacks)
+            .with_wearer_base_agility(base_agi);
+        now.attributes.agility += crate::game::World::effect_stat(effect, &laying).agility;
     }
 }
 
@@ -3900,7 +3907,10 @@ fn fold_modifier(
                 if effect == EffectId::BRISTLEBACK_VISCOUS_NASAL_GOO && stacks > 0 {
                     scaled.armor_tenths =
                         scaled.armor_tenths.saturating_add(per_stack.armor_tenths);
-                    scaled.move_speed_pct = scaled.move_speed_pct.saturating_sub(12);
+                    let base_slow = BRISTLEBACK_VISCOUS_NASAL_GOO_V.base_move_slow.first().int();
+                    scaled.move_speed_pct = scaled
+                        .move_speed_pct
+                        .saturating_sub(base_slow.clamp(0, i32::from(i16::MAX)) as i16);
                 }
                 add_stat_delta(now, sums, scaled, bota_core::ModFlags::NONE, wearer);
             }
@@ -4550,7 +4560,9 @@ fn fold_stat_mod(
         EffectId::CENTAUR_STAMPEDE => {
             sums.min_pace_floor = sums.min_pace_floor.max(HASTE_RUNE_SPEED);
         }
-        EffectId::SNAPFIRE_LIL_SHREDDER_BUFF => bat.override_base = Some(1000),
+        EffectId::SNAPFIRE_LIL_SHREDDER_BUFF => {
+            bat.override_base = Some(SNAPFIRE_LIL_SHREDDER_V.base_attack_time.first().secs().0);
+        }
         EffectId::MOMENT_OF_COURAGE_LIFESTEAL => now.attack_speed += Fixed::from_int(1000),
         other => {
             if let Some(delta) = super::drow_ranger::multishot_move_speed_delta(other) {
