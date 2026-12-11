@@ -750,8 +750,12 @@ fn is_non_learnable_sub_or_extra(id: AbilityId) -> bool {
 /// Maps a hidden cancel / contextual replacement sub-ability back to its shared slot's parent
 /// ability on the hero bar (matching `bota_server`'s `contextual_ability` / `contextual_replacement`).
 pub(crate) fn hidden_sub_ability_parent(id: AbilityId) -> Option<AbilityId> {
+    if let Some((base, action)) = bota_core::disclosure::own_side_ability_swap(id)
+        && id == action
+    {
+        return Some(base);
+    }
     match id {
-        AbilityId::RETURN_CHAKRAM => Some(AbilityId::CHAKRAM),
         AbilityId::SONG_OF_THE_SIREN_CANCEL => Some(AbilityId::SONG_OF_THE_SIREN),
         AbilityId::FREEZING_FIELD_STOP => Some(AbilityId::FREEZING_FIELD),
         AbilityId::NOTHL_PROJECTION_END => Some(AbilityId::NOTHL_PROJECTION),
@@ -766,9 +770,6 @@ pub(crate) fn hidden_sub_ability_parent(id: AbilityId) -> Option<AbilityId> {
         AbilityId::FOCUSED_DETONATE => Some(AbilityId::MUTUALLY_ASSURED_DESTRUCTION),
         AbilityId::RETURN_SPIRIT => Some(AbilityId::ANCESTRAL_SPIRIT),
         AbilityId::TAME_THE_BEASTS_CRACK => Some(AbilityId::TAME_THE_BEASTS),
-        AbilityId::LARGO_SONG_FIGHT_SONG => Some(AbilityId::CATCHY_LICK),
-        AbilityId::LARGO_SONG_DOUBLE_TIME => Some(AbilityId::FROGSTOMP),
-        AbilityId::LARGO_SONG_GOOD_VIBRATIONS => Some(AbilityId::CROAK_OF_GENIUS),
         AbilityId::WISP_TETHER_BREAK => Some(AbilityId::WISP_TETHER),
         AbilityId::ONSLAUGHT_RELEASE => Some(AbilityId::ONSLAUGHT),
         AbilityId::CONVERGE => Some(AbilityId::CELESTIAL_HAMMER),
@@ -789,7 +790,6 @@ pub(crate) fn hidden_sub_ability_parent(id: AbilityId) -> Option<AbilityId> {
         AbilityId::GYROSHELL_STOP => Some(AbilityId::GYROSHELL),
         AbilityId::ROLLUP_STOP => Some(AbilityId::ROLLUP),
         AbilityId::MORPH_REPLICATE => Some(AbilityId::MORPH),
-        AbilityId::UNBURROW => Some(AbilityId::BURROW),
         AbilityId::LAUNCH_SNOWBALL => Some(AbilityId::SNOWBALL),
         _ => None,
     }

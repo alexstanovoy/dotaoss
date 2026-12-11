@@ -1,6 +1,9 @@
 //! The world as a side is allowed to see it.
 
-use bota_core::{ModifierKind, ability_mana_cost, effect_def, kind_def, phase_ticks_left, rules};
+use bota_core::{
+    ModifierKind, ability_mana_cost, disclosure::own_side_ability_swap, effect_def, kind_def,
+    phase_ticks_left, rules,
+};
 use bota_proto::{
     AbilityId, AbilityView, AggroView, BarrierView, CastView, CreepTier, EffectView, Fixed,
     Inflictor, ItemView, Order, PlayerView, ProjectileView, SideFacts, StatusFlags, SwingView,
@@ -2823,26 +2826,21 @@ impl World {
         let ability = |index: usize| &book.slots[index];
         if own_side
             && self.is_burrowed(entity)
-            && let Some(button) = shown
-                .iter_mut()
-                .find(|index| ability(**index).id == AbilityId::BURROW)
+            && let Some((base, action)) = own_side_ability_swap(AbilityId::BURROW)
+            && let Some(button) = shown.iter_mut().find(|index| ability(**index).id == base)
             && let Some(exit) = book
                 .slots
                 .iter()
-                .position(|a| a.id == AbilityId::UNBURROW && a.level > 0)
+                .position(|a| a.id == action && a.level > 0)
         {
             *button = exit;
         }
         self.trim_visible_ability_slots(entity, book, shown);
         if own_side
             && self.can_recall_chakram(entity)
-            && let Some(chakram) = shown
-                .iter_mut()
-                .find(|index| ability(**index).id == AbilityId::CHAKRAM)
-            && let Some(recall) = book
-                .slots
-                .iter()
-                .position(|held| held.id == AbilityId::RETURN_CHAKRAM)
+            && let Some((base, action)) = own_side_ability_swap(AbilityId::CHAKRAM)
+            && let Some(chakram) = shown.iter_mut().find(|index| ability(**index).id == base)
+            && let Some(recall) = book.slots.iter().position(|held| held.id == action)
         {
             *chakram = recall;
         }
@@ -3071,12 +3069,9 @@ impl World {
                 (index < 3 && original.id != AbilityId::AMPHIBIAN_RHAPSODY)
                     .then(|| crate::game::LARGO_SONGS[index])
             } else {
-                match original.id {
-                    AbilityId::CATCHY_LICK => Some(AbilityId::LARGO_SONG_FIGHT_SONG),
-                    AbilityId::FROGSTOMP => Some(AbilityId::LARGO_SONG_DOUBLE_TIME),
-                    AbilityId::CROAK_OF_GENIUS => Some(AbilityId::LARGO_SONG_GOOD_VIBRATIONS),
-                    _ => None,
-                }
+                own_side_ability_swap(original.id).and_then(|(base, action)| {
+                    (base == original.id && Self::is_largo_song(action)).then_some(action)
+                })
             };
             if let Some(song) = song
                 && let Some(found) = book

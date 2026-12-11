@@ -32,6 +32,22 @@ pub fn attack_target(target: &mut Option<EntityId>, visible: impl FnOnce(EntityI
     *target = target.filter(|&id| visible(id));
 }
 
+/// The base button and the contextual action shown only to its own side.
+/// Either member of the pair can identify the swap.
+pub const fn own_side_ability_swap(id: AbilityId) -> Option<(AbilityId, AbilityId)> {
+    use AbilityId as A;
+    Some(match id {
+        A::CATCHY_LICK | A::LARGO_SONG_FIGHT_SONG => (A::CATCHY_LICK, A::LARGO_SONG_FIGHT_SONG),
+        A::FROGSTOMP | A::LARGO_SONG_DOUBLE_TIME => (A::FROGSTOMP, A::LARGO_SONG_DOUBLE_TIME),
+        A::CROAK_OF_GENIUS | A::LARGO_SONG_GOOD_VIBRATIONS => {
+            (A::CROAK_OF_GENIUS, A::LARGO_SONG_GOOD_VIBRATIONS)
+        }
+        A::CHAKRAM | A::RETURN_CHAKRAM => (A::CHAKRAM, A::RETURN_CHAKRAM),
+        A::BURROW | A::UNBURROW => (A::BURROW, A::UNBURROW),
+        _ => return None,
+    })
+}
+
 /// Whether an effect contributes a stun disclosed only to the wearer's side.
 pub fn wearer_only_stun(effect: EffectId) -> bool {
     effect == EffectId::HOOK_FOLLOWTHROUGH

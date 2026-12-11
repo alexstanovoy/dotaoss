@@ -2,7 +2,7 @@
 //! deny eligibility, objective readiness, standing-zone gathering, unit templates,
 //! summon attribution, action phases, derived animation activity, and spatial cast events.
 
-use bota_core::{UnitIdentity, rules};
+use bota_core::{UnitIdentity, disclosure::own_side_ability_swap, rules};
 use bota_proto::{
     AbilityId, ActionPhaseView, ActivityView, CastView, ChannelView, DenyEligibility, EffectId,
     EffectView, EntityId, EventKind, Fixed, ForcedPhase, ForcedView, GatheringView, HeroId,
@@ -15,7 +15,6 @@ use crate::catalogue::DOOM_SHARD_GOLEM;
 use crate::convert::DEFAULT_ZEALOT;
 use crate::convert::combat_state::RecentCastPointTracker;
 use crate::fields::secs_to_ticks;
-use crate::kit::hidden_sub_ability_parent;
 use crate::map_data::classify_structure;
 use crate::modifiers::UnitModifierFlags;
 
@@ -30,16 +29,10 @@ pub(super) fn opposing_ability_bar(unit: &UnitView) -> Option<Vec<AbilityId>> {
     let native = bota_core::hero_def(unit.hero?)?.abilities;
     let shown = unit.abilities.iter().map(|ability| ability.id);
     let opposing = shown.clone().filter_map(|id| {
-        let base = match id {
-            AbilityId::LARGO_SONG_FIGHT_SONG
-            | AbilityId::LARGO_SONG_DOUBLE_TIME
-            | AbilityId::LARGO_SONG_GOOD_VIBRATIONS
-            | AbilityId::RETURN_CHAKRAM
-            | AbilityId::UNBURROW => hidden_sub_ability_parent(id)
-                .filter(|parent| native.contains(parent))
-                .unwrap_or(id),
-            _ => id,
-        };
+        let base = own_side_ability_swap(id)
+            .map(|(base, _)| base)
+            .filter(|base| native.contains(base))
+            .unwrap_or(id);
         let private_grant = native.contains(&base)
             && bota_core::ability_def(base)
                 .is_some_and(|def| def.granted_by_scepter || def.granted_by_shard);
