@@ -792,7 +792,9 @@ fn an_amplify_damage_rune_adds_eighty_percent_of_base_damage_and_fifteen_percent
     s.hero(dire).refresh_hero(true, true).clear_modifiers(dire);
     take_spawned_rune(&mut s, rad, RuneKind::AmplifyDamage, spot);
     s.wait_for_effect(rad, EffectId::RUNE_AMPLIFY_DAMAGE, 1.s());
-    assert!((s.view(rad).attack_damage - (base_dmg + base_dmg * 80 / 100)).abs() <= 1);
+    // +80% of the base damage; the shown base is rounded, so the true one is within half a point.
+    let amped = s.view(rad).attack_damage;
+    assert!(((base_dmg * 18 - 9) / 10..=(base_dmg * 18 + 9 + 9) / 10).contains(&amped));
 
     let amped = s
         .measure(rad, |s| {
@@ -1522,7 +1524,10 @@ fn illusion_rune_replaces_its_family_and_snapshots_the_heros_current_pools() {
     assert_eq!(created.len(), 2);
     for ill in created {
         let u = s.view_of(rad).unit(ill).unwrap();
-        assert!((u.hp - exp_hp).abs() <= 5 && (u.mana - exp_mana).abs() <= 5);
+        // Copied from the hero's pools, which regenerate up to one point in the tick the rune takes.
+        assert!(
+            (exp_hp..=exp_hp + 1).contains(&u.hp) && (exp_mana..=exp_mana + 1).contains(&u.mana)
+        );
     }
 }
 

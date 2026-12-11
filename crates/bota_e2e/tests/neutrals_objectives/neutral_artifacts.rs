@@ -172,8 +172,9 @@ fn artifact02_chipped_vest_returns_its_hero_damage_to_a_hero_attacker() {
     let expected = Damage::whole(value("item_chipped_vest", "damage_return_hero"))
         .mitigate(DamageKind::Physical, s.view(dire).armor, 0)
         .ceil();
+    // `expected` is the ceiling of the mitigated return; the packet is it or its floor.
     assert!(
-        (pkts[0] - expected).abs() <= 1,
+        (expected - 1..=expected).contains(&pkts[0]),
         "Chipped Vest physical hero return: got {}, expected ~{expected}",
         pkts[0]
     );
@@ -831,8 +832,10 @@ fn demonic_archers_haste_allied_lane_creeps_within_their_aura_without_stacking()
     });
     let hasted_ms = s.unit_view(creep).move_speed;
     let ratio_pct = (hasted_ms.raw as i64 * 100) / (base_ms.raw as i64);
+    // One +9% aura: 109% of the base, to a fixed-point step.
+    assert!((hasted_ms.raw - base_ms.mul_ratio(109, 100).raw).abs() <= 1);
     assert!(
-        (106..=112).contains(&ratio_pct),
+        ratio_pct == 109,
         "two Archers' haste aura does not stack (single +9%): ratio={ratio_pct}%"
     );
 }

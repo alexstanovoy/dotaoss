@@ -284,7 +284,8 @@ fn shield_capacity_is_clock_continuous_and_growth_adds_when_wounded() {
     let (s0, tid) = (shield_left(&s), viewer_tormentor_id(&s, sven));
     s.hero(sven).damage_on(tid, 1000, DamageKind::Pure);
     let s1 = shield_left(&s);
-    assert!((995..=1005).contains(&(s0 - s1)));
+    // 1000 Pure taken off the shield, nothing else in that tick.
+    assert_eq!(s0 - s1, 1000);
     s.advance(3.s());
     assert!(shield_left(&s) > s1 + 50, "wounded shield regens and grows");
 }
@@ -319,7 +320,7 @@ fn zero_status_resistance_keeps_full_storm_bolt_stun_duration() {
     let a_start = s.game_time();
     s.wait_for_status_end(axe, StatusFlags::STUNNED, 3.s());
     let a_dur = s.game_time() - a_start;
-    assert!(t_dur.abs_diff(a_dur) <= 0.05.s(), "{t_dur:?} vs {a_dur:?}");
+    assert_eq!(t_dur, a_dur);
 }
 
 #[test]
@@ -474,7 +475,8 @@ fn force_staff_spends_mana_and_exact_cooldown_with_zero_displacement_while_captu
     s.hero(clinkz)
         .use_item_on("item_force_staff", tid_c)
         .until_cast_within(1.s());
-    assert!((145..=155).contains(&(mana0 - s.view(clinkz).mana)));
+    // Force Staff `AbilityManaCost` 150.
+    assert_eq!(mana0 - s.view(clinkz).mana, 150);
     let fs_cd = s.view(clinkz).item_cooldown(item("item_force_staff"));
     assert!(
         (18.5.s()..=19.2.s()).contains(&fs_cd),

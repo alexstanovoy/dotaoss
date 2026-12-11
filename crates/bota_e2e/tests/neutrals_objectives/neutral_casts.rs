@@ -1333,8 +1333,9 @@ fn a_foe_in_two_fires_of_one_trail_burns_once_a_half_second() {
         .damaged(dire)
         .by_ability(NeutralAbility::SearingSwoop.id())
         .count();
+    // One burn each 0.5 s however many fires overlap: four in 2 s.
     assert!(
-        (3..=5).contains(&pulses),
+        pulses == 4,
         "overlapping fires burn once per 0.5s: pulses={pulses}"
     );
 }
@@ -2335,8 +2336,12 @@ fn harpy_scout_take_off_drains_four_percent_max_mana_per_second() {
     let mana0 = s.unit_view(harpy).mana;
     s.advance(5.s());
     let net_loss = mana0 - s.unit_view(harpy).mana;
+    // Take Off drains 4% of 200 a second, 40 in 5 s, less the harpy's own regeneration over
+    // the same 5 s; the pool shows whole mana, so within one either way.
+    let regen = s.unit_view(harpy).mana_regen.mul_ratio(5, 1);
+    let drained = Fixed::from_int(40) - regen;
     assert!(
-        (34..=36).contains(&net_loss),
+        (drained.to_int() - 1..=drained.to_int() + 1).contains(&net_loss),
         "4% max mana/s over 5s: net_loss={net_loss}"
     );
 }

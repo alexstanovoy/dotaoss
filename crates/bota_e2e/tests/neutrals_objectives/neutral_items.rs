@@ -1558,7 +1558,7 @@ fn enhancement_tough_knockback_resist_is_not_double_applied_on_gust() {
     };
     let (clean, with_tough) = (measure(false), measure(true));
     assert!(
-        clean >= 200.0 && (with_tough - clean * 0.60).abs() <= 2.0,
+        clean >= 200.0 && (with_tough - clean * 0.60).abs() <= 1e-3,
         "clean={clean}, tough={with_tough}"
     );
 }
