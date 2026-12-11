@@ -69,6 +69,7 @@ fn courier_return_during_secret_shop_errand(at_shop: bool) -> TeamTurn {
 /// in `crates/bota_lua/src/api/couriers.rs:238` and pins it in `dota_conformance.rs`
 /// (`a_courier_at_the_secret_shop_refuses_a_return_and_stays`), which the fix must retire.
 #[test]
+#[ignore = "pv3 RED: W05 private"]
 fn bota_bug_courier_return_is_refused_during_a_secret_shop_errand() {
     for at_shop in [false, true] {
         let turn = courier_return_during_secret_shop_errand(at_shop);

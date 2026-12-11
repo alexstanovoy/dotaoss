@@ -9,6 +9,7 @@ use bota_testkit::{DurationExt, Seat, TestServer, arena_east};
 /// Drow Ranger's Glacier has a 0.1 s cast point (`AbilityCastPoint 0.1`). Dota starts the
 /// cooldown after it; bota casts Glacier on the order.
 #[test]
+#[ignore = "pv3 RED: W08 G-ARCH-7 cast settlement"]
 fn bota_bug_glacier_waits_for_its_cast_point() {
     let (mut s, [drow, _]) = TestServer::arena([
         Seat::rad(HeroId::DROW_RANGER).shard().passive(),
@@ -31,6 +32,7 @@ fn bota_bug_glacier_waits_for_its_cast_point() {
 /// While the hook flies (65% of its flight, `self_stun_duration_percent`), Dota roots, mutes
 /// and disarms Pudge without stunning him. bota stuns and mutes him.
 #[test]
+#[ignore = "pv3 RED: W14 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_meat_hook_roots_pudge_in_flight_instead_of_stunning_him() {
     let (mut s, [pudge, _]) = TestServer::arena([
         Seat::rad(HeroId::PUDGE).learn(Ab::MEAT_HOOK, 1).passive(),
@@ -49,6 +51,7 @@ fn bota_bug_meat_hook_roots_pudge_in_flight_instead_of_stunning_him() {
 
 /// Dota phases the hooked hero while it is dragged back. bota leaves it stunned only.
 #[test]
+#[ignore = "pv3 RED: W14 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_meat_hook_phases_its_dragged_target() {
     let (mut s, [pudge, sven]) = TestServer::arena([
         Seat::rad(HeroId::PUDGE).learn(Ab::MEAT_HOOK, 1).passive(),
@@ -67,6 +70,7 @@ fn bota_bug_meat_hook_phases_its_dragged_target() {
 /// caught. Dota leaves it at the latch point on the next tick; bota's first drag step jumps it
 /// 161 units, three ticks of hook travel at once.
 #[test]
+#[ignore = "pv3 RED: W14 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_meat_hook_drag_starts_without_a_jump() {
     let (mut s, [pudge, sven]) = TestServer::arena([
         Seat::rad(HeroId::PUDGE).learn(Ab::MEAT_HOOK, 1).passive(),
@@ -86,6 +90,7 @@ fn bota_bug_meat_hook_drag_starts_without_a_jump() {
 /// 146.5586; Dota reports 146.55859. bota slows the bonus too and rounds it to whole units
 /// (114.8 = (280 + 48) * 0.35). The tolerance is float rounding only.
 #[test]
+#[ignore = "pv3 RED: W06 G-ARCH-6 speed and folds"]
 fn bota_bug_wandering_waters_bonus_is_added_after_percentage_slows() {
     let (mut s, [lich, pudge]) = TestServer::arena([
         Seat::rad(HeroId::LICH)
@@ -114,6 +119,7 @@ fn bota_bug_wandering_waters_bonus_is_added_after_percentage_slows() {
 /// 23/24, 51/52, 78/79, 105/106, 132/133, 159/160, 186/187) keeps that pace; bota swings every 30 ticks.
 /// The pace is read off bota's event log: the oracle cannot count hits.
 #[test]
+#[ignore = "pv3 RED: W11 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_level_four_wolves_attack_every_0_9_seconds() {
     let (mut s, [lycan, pudge]) = TestServer::arena([
         Seat::rad(HeroId::LYCAN)

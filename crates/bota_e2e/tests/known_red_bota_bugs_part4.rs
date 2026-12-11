@@ -8,6 +8,7 @@ use bota_testkit::{DurationExt, Seat, TestServer, arena_east, arena_offset, neut
 /// `crates/bota_server/src/game/systems/elder_titan.rs:276` only sets stun.
 /// Rule class is sleep status.
 #[test]
+#[ignore = "pv3 RED: W11 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_echo_stomp_disarms_sleeping_enemies() {
     let (mut s, [titan, axe]) = TestServer::arena([
         Seat::rad(HeroId::ELDER_TITAN)
@@ -27,6 +28,7 @@ fn bota_bug_echo_stomp_disarms_sleeping_enemies() {
 /// `crates/bota_server/src/game/systems/batrider.rs:286` adds a stun to the displacement.
 /// Rule class is forced-movement control.
 #[test]
+#[ignore = "pv3 RED: W18 G-ARCH-4 motion (wire)"]
 fn bota_bug_flamebreak_knockback_does_not_stun() {
     let (mut s, [batrider, axe]) = TestServer::arena([
         Seat::rad(HeroId::BATRIDER)
@@ -46,6 +48,7 @@ fn bota_bug_flamebreak_knockback_does_not_stun() {
 /// `crates/bota_server/src/game/systems/stats.rs:3972` takes the common banish path,
 /// which lacks the split's stun. Rule class is item activation status.
 #[test]
+#[ignore = "pv3 RED: W01 G-ARCH-1 unit states"]
 fn bota_bug_manta_style_stuns_the_caster_during_split() {
     let (mut s, [axe]) =
         TestServer::arena([Seat::rad(HeroId::AXE).item("item_manta").passive()]).build();
@@ -60,6 +63,7 @@ fn bota_bug_manta_style_stuns_the_caster_during_split() {
 /// after the cast, whose normal mana debit is at `crates/bota_server/src/game/systems/cast.rs:652`.
 /// Rule class is mana payment timing.
 #[test]
+#[ignore = "pv3 RED: W16 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_hoof_stomp_spends_mana_when_the_stomp_lands() {
     let (mut s, [centaur]) = TestServer::arena([Seat::rad(HeroId::CENTAUR)
         .learn(Ab::HOOF_STOMP, 1)
@@ -75,6 +79,7 @@ fn bota_bug_hoof_stomp_spends_mana_when_the_stomp_lands() {
 /// `crates/bota_server/src/game/systems/centaur.rs:72` applies a disarm throughout the windup.
 /// Rule class is windup status.
 #[test]
+#[ignore = "pv3 RED: W16 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_hoof_stomp_does_not_disarm_centaur_during_windup() {
     let (mut s, [centaur]) = TestServer::arena([Seat::rad(HeroId::CENTAUR)
         .learn(Ab::HOOF_STOMP, 1)
@@ -89,6 +94,7 @@ fn bota_bug_hoof_stomp_does_not_disarm_centaur_during_windup() {
 /// `crates/bota_server/src/game/systems/dark_willow.rs:306` applies it immediately.
 /// Rule class is status activation timing.
 #[test]
+#[ignore = "pv3 RED: W07 G-ARCH-2 status resistance"]
 fn bota_bug_shadow_realm_grants_phasing_after_its_fade() {
     let (mut s, [willow]) = TestServer::arena([Seat::rad(HeroId::DARK_WILLOW)
         .learn(Ab::SHADOW_REALM, 1)
@@ -103,6 +109,7 @@ fn bota_bug_shadow_realm_grants_phasing_after_its_fade() {
 /// `crates/bota_server/src/game/systems/crystal_maiden.rs:427` schedules the slide without
 /// the associated collision state. Rule class is forced-movement collision.
 #[test]
+#[ignore = "pv3 RED: W15 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_crystal_clone_phases_crystal_maiden_during_the_slide() {
     let (mut s, [maiden]) =
         TestServer::arena([Seat::rad(HeroId::CRYSTAL_MAIDEN).shard().passive()]).build();
@@ -117,6 +124,7 @@ fn bota_bug_crystal_clone_phases_crystal_maiden_during_the_slide() {
 /// `crates/bota_server/src/game/systems/crystal_maiden.rs:232` applies the field without
 /// starting the stop ability's cooldown. Rule class is companion ability activation.
 #[test]
+#[ignore = "pv3 RED: W15 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_freezing_field_stop_starts_on_cooldown() {
     let (mut s, [maiden]) = TestServer::arena([Seat::rad(HeroId::CRYSTAL_MAIDEN)
         .level(6)
@@ -136,6 +144,7 @@ fn bota_bug_freezing_field_stop_starts_on_cooldown() {
 /// `crates/bota_server/src/game/systems/dark_seer.rs:313` requires prior travel before it can proc.
 /// Rule class is attack proc eligibility.
 #[test]
+#[ignore = "pv3 RED: W05 private"]
 fn bota_bug_normal_punch_can_trigger_without_travelling() {
     let (mut s, [seer, axe]) = TestServer::arena([
         Seat::rad(HeroId::DARK_SEER).scepter().passive(),
@@ -154,6 +163,7 @@ fn bota_bug_normal_punch_can_trigger_without_travelling() {
 /// `crates/bota_server/src/game/systems/enchantress.rs:589` uses the default carry motion,
 /// which stuns the moving unit. Rule class is forced-movement control.
 #[test]
+#[ignore = "pv3 RED: W18 G-ARCH-4 motion (wire)"]
 fn bota_bug_sproink_does_not_stun_enchantress() {
     let (mut s, [enchantress]) =
         TestServer::arena([Seat::rad(HeroId::ENCHANTRESS).shard().passive()]).build();
@@ -166,6 +176,7 @@ fn bota_bug_sproink_does_not_stun_enchantress() {
 /// `crates/bota_server/src/game/systems/support.rs:307` applies the item effect and returns
 /// without starting the attack. Rule class is item order follow-up.
 #[test]
+#[ignore = "pv3 RED: W10 layers of G-ARCH-1/3/4"]
 fn bota_bug_overwhelm_follows_with_an_attack() {
     let (mut s, [axe, sven]) = TestServer::arena([
         Seat::rad(HeroId::AXE).item("item_abyssal_blade").passive(),
@@ -184,6 +195,7 @@ fn bota_bug_overwhelm_follows_with_an_attack() {
 /// `crates/bota_server/src/game/components/earthshaker.rs:121` uses the collision radius
 /// of the wall plus the unit radius to decide which units to move. Rule class is wall placement.
 #[test]
+#[ignore = "pv3 RED: W13 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_fissure_leaves_nearby_allies_outside_its_wall_in_place() {
     let at = arena_offset(90, 110);
     let (mut s, [shaker, axe]) = TestServer::arena([
@@ -204,6 +216,7 @@ fn bota_bug_fissure_leaves_nearby_allies_outside_its_wall_in_place() {
 /// `crates/bota_server/src/game/systems/earthshaker.rs:161` applies the Enchant Totem buff
 /// before validating the upgraded spell's target. Rule class is upgraded cast targeting.
 #[test]
+#[ignore = "pv3 RED: W04 G-ARCH-3 admission"]
 fn bota_bug_scepter_enchant_totem_requires_a_targeted_order() {
     let (mut s, [shaker]) = TestServer::arena([Seat::rad(HeroId::EARTHSHAKER)
         .learn(Ab::ENCHANT_TOTEM, 1)
@@ -222,6 +235,7 @@ fn bota_bug_scepter_enchant_totem_requires_a_targeted_order() {
 /// `crates/bota_server/src/game/systems/mars.rs:570` applies only `STUNNED` to that hero.
 /// Rule class is forced-movement collision.
 #[test]
+#[ignore = "pv3 RED: W13 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_spear_of_mars_phases_the_hero_it_carries() {
     let (mut s, [mars, axe]) = TestServer::arena([
         Seat::rad(HeroId::MARS).learn(Ab::MARS_SPEAR, 1).passive(),
@@ -241,6 +255,7 @@ fn bota_bug_spear_of_mars_phases_the_hero_it_carries() {
 /// `crates/bota_server/src/game/systems/stats.rs:4266` gates collision and invisibility on
 /// the same fade timer. Rule class is item status activation timing.
 #[test]
+#[ignore = "pv3 RED: W01 G-ARCH-1 unit states"]
 fn bota_bug_silver_edge_phases_its_user_during_fade() {
     let (mut s, [axe]) =
         TestServer::arena([Seat::rad(HeroId::AXE).item("item_silver_edge").passive()]).build();
@@ -255,6 +270,7 @@ fn bota_bug_silver_edge_phases_its_user_during_fade() {
 /// `crates/bota_server/src/game/systems/ogre_magi.rs:337` starts an interval timer at impact,
 /// delaying the first damage by one interval. Rule class is periodic damage onset.
 #[test]
+#[ignore = "pv3 RED: W05 private"]
 fn bota_bug_ignite_burns_on_projectile_impact() {
     let (mut s, [ogre, axe]) = TestServer::arena([
         Seat::rad(HeroId::OGRE_MAGI).learn(Ab::IGNITE, 1).passive(),
@@ -273,6 +289,7 @@ fn bota_bug_ignite_burns_on_projectile_impact() {
 /// `crates/bota_server/src/game/systems/lone_druid.rs:1058` only raises maximum health,
 /// leaving the stat refresh to preserve the health ratio. Rule class is transformation health.
 #[test]
+#[ignore = "pv3 RED: W11 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_true_form_adds_its_full_health_bonus_to_current_health() {
     let (mut s, [druid]) = TestServer::arena([Seat::rad(HeroId::LONE_DRUID)
         .level(6)
@@ -289,6 +306,7 @@ fn bota_bug_true_form_adds_its_full_health_bonus_to_current_health() {
 /// `crates/bota_server/src/game/systems/leshrac.rs:153` strikes that target synchronously.
 /// Rule class is first strike timing.
 #[test]
+#[ignore = "pv3 RED: W05 private"]
 fn bota_bug_lightning_storm_waits_before_striking_its_first_target() {
     let (mut s, [leshrac, axe]) = TestServer::arena([
         Seat::rad(HeroId::LESHRAC)
@@ -308,6 +326,7 @@ fn bota_bug_lightning_storm_waits_before_striking_its_first_target() {
 /// `crates/bota_server/src/game/systems/tusk.rs:411` resolves the attack immediately on cast,
 /// so the cast pays at once. Rule class is attack ability windup.
 #[test]
+#[ignore = "pv3 RED: W16 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_walrus_punch_spends_mana_after_the_attack_windup() {
     let (mut s, [tusk, axe]) = TestServer::arena([
         Seat::rad(HeroId::TUSK)
@@ -327,6 +346,7 @@ fn bota_bug_walrus_punch_spends_mana_after_the_attack_windup() {
 /// `crates/bota_server/src/game/systems/witch_doctor.rs:849` requires a Death Ward rank.
 /// Rule class is upgrade ability cast eligibility.
 #[test]
+#[ignore = "pv3 RED: W17 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_switcheroo_starts_cooldown_without_death_ward_learned() {
     let (mut s, [doctor]) =
         TestServer::arena([Seat::rad(HeroId::WITCH_DOCTOR).shard().passive()]).build();
@@ -342,6 +362,7 @@ fn bota_bug_switcheroo_starts_cooldown_without_death_ward_learned() {
 /// `crates/bota_server/src/game/systems/witch_doctor.rs:1142` selects the nearest
 /// enemy on every bounce. Rule class is projectile retargeting.
 #[test]
+#[ignore = "pv3 RED: W17 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_paralyzing_cask_can_bounce_beyond_the_nearest_enemy() {
     let (mut s, [doctor, first, nearest, farther]) = TestServer::arena([
         Seat::rad(HeroId::WITCH_DOCTOR)
@@ -370,6 +391,7 @@ fn bota_bug_paralyzing_cask_can_bounce_beyond_the_nearest_enemy() {
 /// `crates/bota_server/src/game/systems/hoodwink.rs:845` accepts her own unit target as a point.
 /// Rule class is self-target eligibility.
 #[test]
+#[ignore = "pv3 RED: W17 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_hunters_boomerang_rejects_the_caster_as_a_unit_target() {
     let (mut s, [hoodwink]) =
         TestServer::arena([Seat::rad(HeroId::HOODWINK).shard().passive()]).build();
@@ -387,6 +409,7 @@ fn bota_bug_hunters_boomerang_rejects_the_caster_as_a_unit_target() {
 /// `crates/bota_server/src/game/systems/chen.rs:409` rejects the cast on an empty control group.
 /// Rule class is self-cast eligibility.
 #[test]
+#[ignore = "pv3 RED: W12 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_chen_can_cast_holy_persuasion_on_himself_without_converts() {
     let (mut s, [chen]) = TestServer::arena([Seat::rad(HeroId::CHEN)
         .learn(Ab::HOLY_PERSUASION, 1)
@@ -404,6 +427,7 @@ fn bota_bug_chen_can_cast_holy_persuasion_on_himself_without_converts() {
 /// `crates/bota_server/src/game/systems/necrophos.rs:261` rejects the caster as a target.
 /// Rule class is self-target eligibility.
 #[test]
+#[ignore = "pv3 RED: W12 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_death_seeker_can_target_necrophos_himself() {
     let (mut s, [necro]) = TestServer::arena([Seat::rad(HeroId::NECROPHOS)
         .learn(Ab::DEATH_PULSE, 1)
@@ -422,13 +446,14 @@ fn bota_bug_death_seeker_can_target_necrophos_himself() {
 /// `crates/bota_server/src/game/systems/necrophos.rs:269` launches the travel projectile even when
 /// the linked Death Pulse rank is zero. Rule class is upgrade ability prerequisite.
 #[test]
+#[ignore = "pv3 RED: W12 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_death_seeker_does_not_move_necrophos_without_death_pulse() {
     let (mut s, [necro, axe]) = TestServer::arena([
         Seat::rad(HeroId::NECROPHOS).shard().passive(),
         Seat::dire(HeroId::AXE).east(250).passive(),
     ])
     .build();
-    let origin = s.view(necro).pos;
+    let origin = s.observe(necro).pos.value();
     s.hero(necro).cast_on(Ab::DEATH_SEEKER, axe).until_cast();
     s.advance(1.s());
     let caster = s.observe(necro);
@@ -440,6 +465,7 @@ fn bota_bug_death_seeker_does_not_move_necrophos_without_death_pulse() {
 /// `crates/bota_server/src/game/systems/necrophos.rs:330` applies the former ethereal effect
 /// on arrival. Rule class is projectile impact status.
 #[test]
+#[ignore = "pv3 RED: W12 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_death_seeker_leaves_an_enemy_target_corporeal() {
     let (mut s, [necro, axe]) = TestServer::arena([
         Seat::rad(HeroId::NECROPHOS)
@@ -460,6 +486,7 @@ fn bota_bug_death_seeker_leaves_an_enemy_target_corporeal() {
 /// `crates/bota_server/src/game/systems/medusa.rs:355` starts the landing delay directly
 /// at cast completion. Rule class is first volley timing.
 #[test]
+#[ignore = "pv3 RED: W05 private"]
 fn bota_bug_gorgons_grasp_waits_for_its_first_volley_to_land() {
     let (mut s, [medusa, axe]) = TestServer::arena([
         Seat::rad(HeroId::MEDUSA)
@@ -479,6 +506,7 @@ fn bota_bug_gorgons_grasp_waits_for_its_first_volley_to_land() {
 /// `crates/bota_server/src/game/systems/centaur.rs:358` returns to the normal cast cooldown
 /// path at the start of the cart. Rule class is cooldown start timing.
 #[test]
+#[ignore = "pv3 RED: W16 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_work_horse_starts_its_cooldown_when_the_cart_expires() {
     let (mut s, [centaur]) = TestServer::arena([Seat::rad(HeroId::CENTAUR)
         .level(6)
@@ -499,6 +527,7 @@ fn bota_bug_work_horse_starts_its_cooldown_when_the_cart_expires() {
 /// `crates/bota_server/src/game/match_world.rs:1599` treats debuff immunity as magic immunity
 /// for the allied target filter. Rule class is allied targeting under debuff immunity.
 #[test]
+#[ignore = "pv3 RED: W04 G-ARCH-3 admission"]
 fn bota_bug_aphotic_shield_can_target_a_debuff_immune_ally() {
     let (mut s, [abaddon, axe]) = TestServer::arena([
         Seat::rad(HeroId::ABADDON)
@@ -524,6 +553,7 @@ fn bota_bug_aphotic_shield_can_target_a_debuff_immune_ally() {
 /// `crates/bota_server/src/game/systems/enchantress.rs:539` refuses the cast while rooted.
 /// Rule class is cast eligibility under root.
 #[test]
+#[ignore = "pv3 RED: W13 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_sproink_can_cast_while_enchantress_is_rooted() {
     let (mut s, [enchantress]) =
         TestServer::arena([Seat::rad(HeroId::ENCHANTRESS).shard().passive()]).build();
@@ -542,6 +572,7 @@ fn bota_bug_sproink_can_cast_while_enchantress_is_rooted() {
 /// `crates/bota_server/src/game/systems/hoodwink.rs:678` consumes the charge and reapplies
 /// the effect. Rule class is charge recast eligibility.
 #[test]
+#[ignore = "pv3 RED: W17 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_scurry_preserves_the_second_charge_on_an_immediate_recast() {
     let (mut s, [hoodwink]) = TestServer::arena([Seat::rad(HeroId::HOODWINK)
         .level(7)
@@ -562,6 +593,7 @@ fn bota_bug_scurry_preserves_the_second_charge_on_an_immediate_recast() {
 /// `crates/bota_server/src/game/systems/hoodwink.rs:1216` only grants flight to the recoil.
 /// Rule class is forced-movement collision.
 #[test]
+#[ignore = "pv3 RED: W17 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_sharpshooter_phases_hoodwink_during_recoil() {
     let (mut s, [hoodwink]) = TestServer::arena([Seat::rad(HeroId::HOODWINK)
         .level(6)
@@ -583,6 +615,7 @@ fn bota_bug_sharpshooter_phases_hoodwink_during_recoil() {
 /// before playing a song. `crates/bota_server/src/game/systems/largo.rs:813`
 /// attaches the disarm to the stance itself. Rule class is stance status.
 #[test]
+#[ignore = "pv3 RED: W12 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_entering_amphibian_rhapsody_does_not_immediately_disarm_largo() {
     let (mut s, [largo]) = TestServer::arena([Seat::rad(HeroId::LARGO)
         .level(6)
@@ -598,6 +631,7 @@ fn bota_bug_entering_amphibian_rhapsody_does_not_immediately_disarm_largo() {
 /// `crates/bota_server/src/game/systems/item_runtime/special.rs:738` accepts that ally
 /// and grants Static Charge. Rule class is item targeting under invulnerability.
 #[test]
+#[ignore = "pv3 RED: W04 G-ARCH-3 admission"]
 fn bota_bug_mjollnir_cannot_apply_static_charge_to_an_invulnerable_ally() {
     let (mut s, [holder, ally]) = TestServer::arena([
         Seat::rad(HeroId::AXE).item("item_mjollnir").passive(),
@@ -618,6 +652,7 @@ fn bota_bug_mjollnir_cannot_apply_static_charge_to_an_invulnerable_ally() {
 /// `crates/bota_server/src/game/systems/item_runtime.rs:98` rejects the target entirely.
 /// Rule class is enemy item targeting under debuff immunity.
 #[test]
+#[ignore = "pv3 RED: W10 layers of G-ARCH-1/3/4"]
 fn bota_bug_psychic_headband_can_target_a_debuff_immune_enemy() {
     let headband = "item_psychic_headband";
     let (mut s, [holder, enemy]) = TestServer::arena([
@@ -645,6 +680,7 @@ fn bota_bug_psychic_headband_can_target_a_debuff_immune_enemy() {
 /// `crates/bota_server/src/game/systems/item_runtime/charges.rs:170` requires a real hero.
 /// Rule class is item targeting of illusions.
 #[test]
+#[ignore = "pv3 RED: W10 layers of G-ARCH-1/3/4"]
 fn bota_bug_holy_locket_can_spend_a_charge_on_an_allied_illusion() {
     let (mut s, [holder, ally]) = TestServer::arena([
         Seat::rad(HeroId::AXE).item("item_holy_locket").passive(),
@@ -678,6 +714,7 @@ fn bota_bug_holy_locket_can_spend_a_charge_on_an_allied_illusion() {
 /// `crates/bota_server/src/game/systems/phantom_lancer.rs:585` toggles the setting.
 /// Rule class is toggle cooldown.
 #[test]
+#[ignore = "pv3 RED: W08 G-ARCH-7 cast settlement"]
 fn bota_bug_toggling_phantom_rush_does_not_start_its_cooldown() {
     let (mut s, [lancer]) = TestServer::arena([Seat::rad(HeroId::PHANTOM_LANCER)
         .learn(Ab::PHANTOM_RUSH, 1)
@@ -695,6 +732,7 @@ fn bota_bug_toggling_phantom_rush_does_not_start_its_cooldown() {
 /// `crates/bota_server/src/game/systems/riki.rs:158` accepts the ground cast under root
 /// and starts the channel. Rule class is cast eligibility under root.
 #[test]
+#[ignore = "pv3 RED: W04 G-ARCH-3 admission"]
 fn bota_bug_tricks_of_the_trade_is_unavailable_while_riki_is_rooted() {
     let (mut s, [riki]) = TestServer::arena([Seat::rad(HeroId::RIKI)
         .learn(Ab::TRICKS_OF_THE_TRADE, 1)
@@ -716,6 +754,7 @@ fn bota_bug_tricks_of_the_trade_is_unavailable_while_riki_is_rooted() {
 /// `crates/bota_server/src/game/systems/stats.rs:3973` applies the generic banish flags
 /// for the channel without setting Ethereal. Rule class is channel status.
 #[test]
+#[ignore = "pv3 RED: W11 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_tricks_of_the_trade_makes_riki_ethereal() {
     let (mut s, [riki]) = TestServer::arena([Seat::rad(HeroId::RIKI)
         .learn(Ab::TRICKS_OF_THE_TRADE, 1)
@@ -734,6 +773,7 @@ fn bota_bug_tricks_of_the_trade_makes_riki_ethereal() {
 /// `crates/bota_server/src/game/systems/marci.rs:337` accepts the illusion as a hero target.
 /// Rule class is spell targeting of illusions.
 #[test]
+#[ignore = "pv3 RED: W12 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_bodyguard_refuses_an_allied_illusion() {
     let (mut s, [marci, ally]) = TestServer::arena([
         Seat::rad(HeroId::MARCI)

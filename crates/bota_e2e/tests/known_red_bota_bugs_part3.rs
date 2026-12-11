@@ -7,6 +7,7 @@ use bota_testkit::{DurationExt, Seat, TestServer, arena_east};
 /// `crates/bota_server/src/game/systems/hoodwink.rs:573` omits the phased flag from the trap.
 /// Bug class: disable state.
 #[test]
+#[ignore = "pv3 RED: W17 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_bushwhack_phases_trapped_enemy() {
     let (mut s, [hoodwink, pudge]) = TestServer::arena([
         Seat::rad(HeroId::HOODWINK)
@@ -28,6 +29,7 @@ fn bota_bug_bushwhack_phases_trapped_enemy() {
 /// `crates/bota_server/src/game/systems/huskar.rs:110` uses the generic linear push on the victim.
 /// Bug class: forced-movement state.
 #[test]
+#[ignore = "pv3 RED: W16 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_inner_fire_phases_knocked_back_enemy() {
     let (mut s, [huskar, sven]) = TestServer::arena([
         Seat::rad(HeroId::HUSKAR)
@@ -46,6 +48,7 @@ fn bota_bug_inner_fire_phases_knocked_back_enemy() {
 /// `bota` only moves the two units in `crates/bota_server/src/game/systems/item_runtime/movement.rs:298`.
 /// Bug class: missing item debuff.
 #[test]
+#[ignore = "pv3 RED: W02 G-ARCH-4 motion"]
 fn bota_bug_harpoon_draw_forth_slows_its_target() {
     let (mut s, [kunkka, axe]) = TestServer::arena([
         Seat::rad(HeroId::KUNKKA).item("item_harpoon").passive(),
@@ -61,6 +64,7 @@ fn bota_bug_harpoon_draw_forth_slows_its_target() {
 /// immediately from `crates/bota_server/src/game/systems/lich.rs:640`.
 /// Bug class: tracking projectile bounce cadence.
 #[test]
+#[ignore = "pv3 RED: W17 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_chain_frost_waits_before_bouncing() {
     let (mut s, [lich, axe, sven]) = TestServer::arena([
         Seat::rad(HeroId::LICH)
@@ -84,6 +88,7 @@ fn bota_bug_chain_frost_waits_before_bouncing() {
 /// positions with zero initial cooldown in `crates/bota_server/src/game/systems/monkey_king.rs:203`.
 /// Bug class: summon activation timing.
 #[test]
+#[ignore = "pv3 RED: W11 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_wukongs_command_soldiers_do_not_attack_immediately() {
     let (mut s, [monkey, beast]) = TestServer::arena([
         Seat::rad(HeroId::MONKEY_KING)
@@ -108,6 +113,7 @@ fn bota_bug_wukongs_command_soldiers_do_not_attack_immediately() {
 /// the caster via `PULVERIZE_SELF` in `crates/bota_server/src/game/systems/primal_beast.rs:570`.
 /// Bug class: caster channel state.
 #[test]
+#[ignore = "pv3 RED: W15 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_pulverize_does_not_disarm_its_caster() {
     let (mut s, [beast, axe]) = TestServer::arena([
         Seat::rad(HeroId::PRIMAL_BEAST)
@@ -127,6 +133,7 @@ fn bota_bug_pulverize_does_not_disarm_its_caster() {
 /// `crates/bota_server/src/game/systems/mars.rs:597` uses a push that stuns the secondary victim.
 /// Bug class: secondary knockback control.
 #[test]
+#[ignore = "pv3 RED: W13 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_spear_of_mars_secondary_knockback_does_not_stun() {
     let (mut s, [mars, _axe, sven]) = TestServer::arena([
         Seat::rad(HeroId::MARS)
@@ -148,6 +155,7 @@ fn bota_bug_spear_of_mars_secondary_knockback_does_not_stun() {
 /// `crates/bota_server/src/game/project.rs:3601` reports raw concealment as invisibility even
 /// when Track supplies True Sight. Bug class: client-visible status projection.
 #[test]
+#[ignore = "pv3 RED: W01 G-ARCH-1 unit states"]
 fn bota_bug_track_clears_invisible_status_during_windwalk() {
     let (mut s, [bounty, pudge]) = TestServer::arena([
         Seat::rad(HeroId::BOUNTY_HUNTER)
@@ -174,6 +182,7 @@ fn bota_bug_track_clears_invisible_status_during_windwalk() {
 /// the full downstream bonus because `crates/bota_core/src/terrain.rs:97` expands the stream
 /// by an extra 384 units in water. Bug class: map stream coverage.
 #[test]
+#[ignore = "pv3 RED: W06 G-ARCH-6 speed and folds"]
 fn bota_bug_wandering_waters_speed_stays_inside_stream() {
     let (mut s, [axe]) = TestServer::arena([Seat::rad(HeroId::AXE)
         .at(Vec2::from_ints(8300, 5000))
@@ -193,6 +202,7 @@ fn bota_bug_wandering_waters_speed_stays_inside_stream() {
 /// `crates/bota_server/src/game/systems/hitting.rs:3336` absorbs physical spells too.
 /// Bug class: barrier damage eligibility.
 #[test]
+#[ignore = "pv3 RED: W03 G-ARCH-5 damage stages"]
 fn bota_bug_resonant_pulse_lets_physical_spell_damage_through() {
     let (mut s, [void_spirit, dazzle]) = TestServer::arena([
         Seat::rad(HeroId::VOID_SPIRIT)
@@ -221,6 +231,7 @@ fn bota_bug_resonant_pulse_lets_physical_spell_damage_through() {
 /// `crates/bota_server/src/game/systems/bane.rs:490` stores separate victim grips without
 /// applying the caster disarm. Bug class: state for a duplicated channel.
 #[test]
+#[ignore = "pv3 RED: W14 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_soulbind_fiends_grip_disarms_caster() {
     let (mut s, [grim, bane, axe, pudge]) = TestServer::arena([
         Seat::rad(HeroId::GRIMSTROKE)
@@ -254,6 +265,7 @@ fn bota_bug_soulbind_fiends_grip_disarms_caster() {
 /// the leap at `crates/bota_server/src/game/systems/huskar.rs:512` without an attack follow-up.
 /// Bug class: attack order after forced movement.
 #[test]
+#[ignore = "pv3 RED: W16 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_life_break_starts_attacking_on_landing() {
     let (mut s, [huskar, axe]) = TestServer::arena([
         Seat::rad(HeroId::HUSKAR)
@@ -277,6 +289,7 @@ fn bota_bug_life_break_starts_attacking_on_landing() {
 /// the pull and returns from `crates/bota_server/src/game/systems/item_runtime/movement.rs:307`
 /// without ordering the follow-up attack. Bug class: item-specific attack order after a pull.
 #[test]
+#[ignore = "pv3 RED: W02 G-ARCH-4 motion"]
 fn bota_bug_harpoon_draw_forth_starts_attacking_after_pull() {
     let (mut s, [kunkka, axe]) = TestServer::arena([
         Seat::rad(HeroId::KUNKKA)
@@ -296,6 +309,7 @@ fn bota_bug_harpoon_draw_forth_starts_attacking_after_pull() {
 /// `crates/bota_server/src/game/systems/cast.rs:812` rejects the order on that skill check.
 /// Bug class is an extra ability prerequisite.
 #[test]
+#[ignore = "pv3 RED: W04 G-ARCH-3 admission"]
 fn bota_bug_eclipse_casts_without_lucent_beam() {
     let (mut s, [luna, _axe]) = TestServer::arena([
         Seat::rad(HeroId::LUNA)

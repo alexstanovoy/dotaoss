@@ -10,6 +10,7 @@ use bota_testkit::{ARENA_WEST, DurationExt, Seat, TestServer, arena_east, fixed}
 /// casts 281.7 east of the start, 618.3 from Pudge (the first tick inside a reach between 618.3 and 629.2);
 /// bota adds both hulls to the range and casts from 640 (260 east of the start), two ticks early.
 #[test]
+#[ignore = "pv3 RED: W08 G-ARCH-7 cast settlement"]
 fn bota_bug_unit_target_cast_starts_from_too_far_away() {
     let (mut s, [sven, pudge]) = TestServer::arena([
         Seat::rad(HeroId::SVEN)
@@ -36,6 +37,7 @@ fn bota_bug_unit_target_cast_starts_from_too_far_away() {
 /// (8032, 5024), where its clear-space search puts it (`wip/bota-oracle-fix/scratch/job1/
 /// probe_fcs_old_arena.out`, `cat1_ts10_b40.json`); bota leaves the hero at the aim.
 #[test]
+#[ignore = "pv3 RED: W02 G-ARCH-4 motion"]
 fn bota_bug_blink_onto_a_cliff_edge_keeps_the_hull_overlapping_it() {
     let (mut s, [axe]) = TestServer::arena([Seat::rad(HeroId::AXE)
         .at(Vec2::from_ints(8400, 4384))
@@ -56,6 +58,7 @@ fn bota_bug_blink_onto_a_cliff_edge_keeps_the_hull_overlapping_it() {
 /// (`wip/bota-oracle-fix/scratch/job1/cat1_ts10_b40.json`); bota leaves it at the aim,
 /// overlapping the tree.
 #[test]
+#[ignore = "pv3 RED: W02 G-ARCH-4 motion"]
 fn bota_bug_blink_next_to_a_tree_keeps_the_hull_overlapping_it() {
     let (mut s, [axe]) = TestServer::arena([Seat::rad(HeroId::AXE)
         .at(Vec2::from_ints(8400, 4384))

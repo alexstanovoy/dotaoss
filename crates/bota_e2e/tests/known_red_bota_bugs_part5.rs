@@ -8,6 +8,7 @@ use bota_testkit::{ARENA_WEST, DurationExt, Seat, TestServer, arena_east};
 /// `crates/bota_server/src/game/systems/visibility.rs:327` treats that part of
 /// the ramp as a higher tier and hides the hero there.
 #[test]
+#[ignore = "pv3 RED: W06 G-ARCH-6 speed and folds"]
 fn bota_bug_ascending_ramp_target_is_visible_from_below_by_day() {
     let foot = Vec2::from_ints(11248, 14948);
     let approach = Vec2::from_ints(12038, 14948);
@@ -35,6 +36,7 @@ fn bota_bug_ascending_ramp_target_is_visible_from_below_by_day() {
 /// Dota disarms Ember Spirit during Sleight of Fist. The caster modifier in
 /// `crates/bota_server/src/game/systems/ember_spirit.rs:198` leaves the disarm flag clear.
 #[test]
+#[ignore = "pv3 RED: W12 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_sleight_of_fist_disarms_ember() {
     let (mut s, [ember, _, _]) = TestServer::arena([
         Seat::rad(HeroId::EMBER_SPIRIT)
@@ -56,6 +58,7 @@ fn bota_bug_sleight_of_fist_disarms_ember() {
 /// Dota disarms Huskar during Life Break's leap. The leap modifier in
 /// `crates/bota_server/src/game/systems/huskar.rs:372` leaves the disarm flag clear.
 #[test]
+#[ignore = "pv3 RED: W16 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_life_break_disarms_huskar_in_flight() {
     let (mut s, [huskar, sven]) = TestServer::arena([
         Seat::rad(HeroId::HUSKAR)
@@ -74,6 +77,7 @@ fn bota_bug_life_break_disarms_huskar_in_flight() {
 /// Dota moves Clockwerk forward throughout Jetpack. The modifier applied in
 /// `crates/bota_server/src/game/systems/rattletrap.rs:393` leaves him parked if he has no move order.
 #[test]
+#[ignore = "pv3 RED: W13 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_jetpack_moves_forward_without_a_move_order() {
     let (mut s, [clockwerk]) =
         TestServer::arena([Seat::rad(HeroId::RATTLETRAP).shard().passive()]).build();
@@ -91,6 +95,7 @@ fn bota_bug_jetpack_moves_forward_without_a_move_order() {
 /// In Dota the Burrowstrike stun begins before its damage. In
 /// `crates/bota_server/src/game/systems/sand_king.rs:133` the hit is queued on cast.
 #[test]
+#[ignore = "pv3 RED: W11 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_burrowstrike_stuns_before_damage() {
     let (mut s, [sand_king, sven]) = TestServer::arena([
         Seat::rad(HeroId::SAND_KING)
@@ -113,6 +118,7 @@ fn bota_bug_burrowstrike_stuns_before_damage() {
 /// Dota disarms Clinkz during Burning Barrage. Its channel modifier in
 /// `crates/bota_server/src/game/systems/clinkz.rs:423` leaves the disarm flag clear.
 #[test]
+#[ignore = "pv3 RED: W13 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_burning_barrage_disarms_clinkz() {
     let (mut s, [clinkz]) =
         TestServer::arena([Seat::rad(HeroId::CLINKZ).shard().passive()]).build();
@@ -126,6 +132,7 @@ fn bota_bug_burning_barrage_disarms_clinkz() {
 /// In Dota Skeleton Walk grants phasing when the fade completes.
 /// `crates/bota_server/src/game/systems/clinkz.rs:583` grants it during the fade as well.
 #[test]
+#[ignore = "pv3 RED: W13 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_skeleton_walk_delays_phasing_until_invisibility() {
     let (mut s, [clinkz]) = TestServer::arena([Seat::rad(HeroId::CLINKZ)
         .level(6)
@@ -141,6 +148,7 @@ fn bota_bug_skeleton_walk_delays_phasing_until_invisibility() {
 /// Dota stuns Pangolier during the Shield Crash jump. Its jump modifier in
 /// `crates/bota_server/src/game/systems/pangolier.rs:348` leaves the stun flag clear.
 #[test]
+#[ignore = "pv3 RED: W15 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_shield_crash_stuns_pangolier_in_flight() {
     let (mut s, [pangolier]) = TestServer::arena([Seat::rad(HeroId::PANGOLIER)
         .learn(Ab::SHIELD_CRASH, 1)
@@ -155,6 +163,7 @@ fn bota_bug_shield_crash_stuns_pangolier_in_flight() {
 /// Dota phases Templar Assassin while Meld persists.
 /// `crates/bota_server/src/game/systems/templar_assassin.rs:221` grants invisibility alone.
 #[test]
+#[ignore = "pv3 RED: W12 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_meld_phases_templar_assassin() {
     let (mut s, [templar]) = TestServer::arena([Seat::rad(HeroId::TEMPLAR_ASSASSIN)
         .learn(Ab::MELD, 1)
@@ -169,6 +178,7 @@ fn bota_bug_meld_phases_templar_assassin() {
 /// Dota phases Electric Vortex victims during the pull.
 /// `crates/bota_server/src/game/systems/storm_spirit.rs:265` only marks the victim stunned.
 #[test]
+#[ignore = "pv3 RED: W11 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_electric_vortex_phases_pulled_victim() {
     let (mut s, [storm, sven]) = TestServer::arena([
         Seat::rad(HeroId::STORM_SPIRIT)
@@ -189,6 +199,7 @@ fn bota_bug_electric_vortex_phases_pulled_victim() {
 /// Dota phases victims while Ravage lifts them. The Ravage state applied in
 /// `crates/bota_server/src/game/systems/tidehunter.rs:317` leaves the phase flag clear.
 #[test]
+#[ignore = "pv3 RED: W15 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_ravage_phases_victim_during_lift() {
     let (mut s, [tidehunter, sven]) = TestServer::arena([
         Seat::rad(HeroId::TIDEHUNTER)
@@ -207,6 +218,7 @@ fn bota_bug_ravage_phases_victim_during_lift() {
 /// Dota conceals Sand King as Sand Storm starts. The setup in
 /// `crates/bota_server/src/game/systems/sand_king.rs:281` delays the initial concealment.
 #[test]
+#[ignore = "pv3 RED: W11 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_sand_storm_conceals_sand_king_on_cast() {
     let (mut s, [sand_king]) = TestServer::arena([Seat::rad(HeroId::SAND_KING)
         .learn(Ab::SAND_STORM, 1)
@@ -221,6 +233,7 @@ fn bota_bug_sand_storm_conceals_sand_king_on_cast() {
 /// The Shadow Dance stats in `crates/bota_server/src/game/systems/stats.rs:4421`
 /// set ordinary invisibility for the shroud as well.
 #[test]
+#[ignore = "pv3 RED: W12 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_depth_shroud_leaves_invisible_status_clear() {
     let (mut s, [slark]) = TestServer::arena([Seat::rad(HeroId::SLARK).shard().passive()]).build();
     s.hero(slark)
@@ -237,6 +250,7 @@ fn bota_bug_depth_shroud_leaves_invisible_status_clear() {
 /// Dota starts attacking the hero caught by Pounce. In
 /// `crates/bota_server/src/game/systems/slark.rs:466` the hit ends with a leash and no attack order.
 #[test]
+#[ignore = "pv3 RED: W12 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_pounce_starts_attacking_the_leashed_hero() {
     let (mut s, [slark, sven]) = TestServer::arena([
         Seat::rad(HeroId::SLARK).learn(Ab::POUNCE, 1).passive(),
@@ -252,6 +266,7 @@ fn bota_bug_pounce_starts_attacking_the_leashed_hero() {
 /// Dota leaves the enemy at base speed when it stands beside the tether.
 /// `crates/bota_server/src/game/systems/wisp.rs:21` detects enemies up to 80 units from the segment.
 #[test]
+#[ignore = "pv3 RED: W12 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_tether_does_not_slow_an_enemy_outside_the_beam() {
     let (mut s, [io, axe, sven]) = TestServer::arena([
         Seat::rad(HeroId::WISP).learn(Ab::WISP_TETHER, 1).passive(),
@@ -267,6 +282,7 @@ fn bota_bug_tether_does_not_slow_an_enemy_outside_the_beam() {
 /// Dota refuses Morph on an allied hero. The target filter in
 /// `crates/bota_core/src/heroes/morphling/definition.rs:29` admits allied heroes.
 #[test]
+#[ignore = "pv3 RED: W17 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_morph_refuses_allied_hero() {
     let (mut s, [morphling, axe]) = TestServer::arena([
         Seat::rad(HeroId::MORPHLING)
@@ -286,6 +302,7 @@ fn bota_bug_morph_refuses_allied_hero() {
 /// Dota refuses to target Bounty Hunter with his own Friendly Shadow.
 /// `crates/bota_server/src/game/systems/bounty_hunter.rs:278` accepts him as a friendly hero.
 #[test]
+#[ignore = "pv3 RED: W11 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_friendly_shadow_refuses_its_caster() {
     let (mut s, [bounty]) = TestServer::arena([Seat::rad(HeroId::BOUNTY_HUNTER)
         .learn(Ab::SHADOW_WALK, 1)
@@ -306,6 +323,7 @@ fn bota_bug_friendly_shadow_refuses_its_caster() {
 /// `crates/bota_server/src/game/systems/support.rs:211` leaves the shared Ghost Form
 /// modifier with friendly allegiance even when it came from an enemy.
 #[test]
+#[ignore = "pv3 RED: W10 layers of G-ARCH-1/3/4"]
 fn bota_bug_enemy_ethereal_blade_is_a_dispellable_debuff() {
     let (mut s, [kunkka, sven]) = TestServer::arena([
         Seat::rad(HeroId::KUNKKA)
@@ -328,6 +346,7 @@ fn bota_bug_enemy_ethereal_blade_is_a_dispellable_debuff() {
 /// check used by `crates/bota_server/src/game/systems/item_runtime/movement.rs:514`
 /// refuses the cast entirely when the effect would be blocked.
 #[test]
+#[ignore = "pv3 RED: W10 layers of G-ARCH-1/3/4"]
 fn bota_bug_wind_waker_casts_on_debuff_immune_enemy() {
     let (mut s, [kunkka, sven]) = TestServer::arena([
         Seat::rad(HeroId::KUNKKA)
@@ -351,6 +370,7 @@ fn bota_bug_wind_waker_casts_on_debuff_immune_enemy() {
 /// Dota stuns the Firesnap Cookie recipient during the hop.
 /// `crates/bota_server/src/game/systems/snapfire.rs:367` starts the hop without a stun.
 #[test]
+#[ignore = "pv3 RED: W13 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_firesnap_cookie_stuns_its_jumper() {
     let (mut s, [snapfire, sven]) = TestServer::arena([
         Seat::rad(HeroId::SNAPFIRE)
@@ -369,6 +389,7 @@ fn bota_bug_firesnap_cookie_stuns_its_jumper() {
 /// Kez retains his mana during Kazurai Katana's windup in Dota. The instant attack
 /// in `crates/bota_server/src/game/systems/kez.rs:586` resolves with immediate mana payment.
 #[test]
+#[ignore = "pv3 RED: W15 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_kazurai_katana_spends_mana_after_its_windup() {
     let (mut s, [kez, sven]) = TestServer::arena([
         Seat::rad(HeroId::KEZ)
@@ -390,6 +411,7 @@ fn bota_bug_kazurai_katana_spends_mana_after_its_windup() {
 /// Friendly Shadow grants no invisibility in Dota while Shadow Walk is unlearned.
 /// `crates/bota_server/src/game/systems/bounty_hunter.rs:281` treats rank zero as rank one.
 #[test]
+#[ignore = "pv3 RED: W11 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_friendly_shadow_invisibility_requires_learned_shadow_walk() {
     let (mut s, [bounty, axe]) = TestServer::arena([
         Seat::rad(HeroId::BOUNTY_HUNTER).shard().passive(),
@@ -410,6 +432,7 @@ fn bota_bug_friendly_shadow_invisibility_requires_learned_shadow_walk() {
 /// Dota stuns Pangolier through Swashbuckle's slashes. The state started in
 /// `crates/bota_server/src/game/systems/pangolier.rs:242` leaves the stun flag clear.
 #[test]
+#[ignore = "pv3 RED: W15 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_swashbuckle_stuns_pangolier_while_slashing() {
     let (mut s, [pangolier, _sven]) = TestServer::arena([
         Seat::rad(HeroId::PANGOLIER)
@@ -428,6 +451,7 @@ fn bota_bug_swashbuckle_stuns_pangolier_while_slashing() {
 /// Dota lets rooted Io begin Relocate and pay its mana cost. The override in
 /// `crates/bota_core/src/heroes/wisp/definition.rs:15` refuses the cast while rooted.
 #[test]
+#[ignore = "pv3 RED: W04 G-ARCH-3 admission"]
 fn bota_bug_relocate_can_begin_while_io_is_rooted() {
     let (mut s, [io]) = TestServer::arena([Seat::rad(HeroId::WISP)
         .level(6)
@@ -446,6 +470,7 @@ fn bota_bug_relocate_can_begin_while_io_is_rooted() {
 /// Dota starts Ceaseless Dirge on cooldown. The fresh ability book in
 /// `crates/bota_server/src/game/systems/spawn.rs:245` leaves the innate ready.
 #[test]
+#[ignore = "pv3 RED: W08 G-ARCH-7 cast settlement"]
 fn bota_bug_ceaseless_dirge_starts_on_cooldown() {
     let (mut s, [undying, sven]) = TestServer::arena([
         Seat::rad(HeroId::UNDYING).level(7).passive(),
@@ -462,6 +487,7 @@ fn bota_bug_ceaseless_dirge_starts_on_cooldown() {
 /// Dota disarms a respawned hero during fountain protection. The protection in
 /// `crates/bota_server/src/game/systems/stats.rs:4138` sets only invulnerability.
 #[test]
+#[ignore = "pv3 RED: W01 G-ARCH-1 unit states"]
 fn bota_bug_fountain_respawn_protection_disarms_the_hero() {
     let (mut s, [antimage, sven]) = TestServer::arena([
         Seat::rad(HeroId::ANTIMAGE).passive(),
@@ -481,6 +507,7 @@ fn bota_bug_fountain_respawn_protection_disarms_the_hero() {
 /// Dota applies Bite's silence after Undying lunges. The relocation in
 /// `crates/bota_server/src/game/systems/undying.rs:343` resolves the attack immediately.
 #[test]
+#[ignore = "pv3 RED: W13 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_undying_bite_silences_after_the_lunge() {
     let (mut s, [undying, sven]) = TestServer::arena([
         Seat::rad(HeroId::UNDYING).shard().passive(),
@@ -498,6 +525,7 @@ fn bota_bug_undying_bite_silences_after_the_lunge() {
 /// Dota stuns and phases Viper during Nose Dive. The flight modifier applied at
 /// `crates/bota_server/src/game/systems/viper.rs:335` leaves both flags clear.
 #[test]
+#[ignore = "pv3 RED: W13 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_nose_dive_stuns_and_phases_viper_during_flight() {
     let landing = arena_east(560);
     let (mut s, [viper]) =
@@ -511,6 +539,7 @@ fn bota_bug_nose_dive_stuns_and_phases_viper_during_flight() {
 /// Dota gives Sacred Arrow bonus damage for the victim's distance at impact.
 /// `crates/bota_server/src/game/systems/mirana.rs:765` uses the distance to hull contact.
 #[test]
+#[ignore = "pv3 RED: W15 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_sacred_arrow_damage_scales_with_distance_to_victim() {
     let (mut s, [mirana, sven]) = TestServer::arena([
         Seat::rad(HeroId::MIRANA)

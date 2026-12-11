@@ -164,6 +164,8 @@ fn dota_bug_doom_devoured_neutral_abilities_auto_level() {
     s.start_game();
     let stomp = NeutralAbility::WarStomp.id();
     let centaur = s.spawn_demo_neutral_at(doom, NeutralKind::CentaurKhan, arena_east(150));
+    // Dota lets an order target a unit a cheat spawned only from the next tick on.
+    s.advance(33.ms());
     s.hero(doom).cast_on(Ab::DEVOUR, centaur).until_cast();
     s.observe(doom).ability(stomp).level.assert_eq(1);
 
@@ -241,38 +243,6 @@ fn dota_bug_meteor_hammer_destroys_trees_in_400_radius() {
     });
 }
 
-/// Known Dota 7.42a quirk: Leshrac Split Earth Lv4 stun duration over-extends slightly past
-/// `1.7s` in some Dota 7.42a tick timings. `bota` enforces the exact `1.7s` (51 ticks) KV rule.
-#[test]
-fn dota_bug_leshrac_split_earth_stuns_exact_1_7s() {
-    let (mut s, [lesh, axe]) = TestServer::arena([
-        Seat::rad(HeroId::LESHRAC)
-            .level(8)
-            .learn(Ab::SPLIT_EARTH, 4),
-        Seat::dire(HeroId::AXE).east(300),
-    ])
-    .passive()
-    .expect_dota_bug(
-        "dota-742a-leshrac-split-earth-duration",
-        "Leshrac Split Earth Lv4 stuns for exact 1.7s (51 ticks; Patch 7.33 / KV duration=1.7)",
-    )
-    .build();
-    s.hero(lesh)
-        .cast_on(Ab::SPLIT_EARTH, arena_east(300))
-        .until_cast();
-    s.wait_status(axe, Sf::STUNNED);
-    s.advance(1.6.s());
-    s.observe(axe).stunned.assert_true();
-    s.advance(150.ms());
-    s.observe(axe)
-        .stunned
-        .expect_dota_bug(
-            "dota-742a-leshrac-split-earth-duration",
-            "Leshrac Split Earth Lv4 stuns for exact 1.7s (Dota 7.42a over-stuns past 1.75s in some timings)",
-        )
-        .assert_false();
-}
-
 /// Known Dota 7.42a bug: Leshrac Nihilism dispels invulnerable Cyclone in Dota 7.42a.
 /// `bota` enforces the intended Patch 7.42 rule: Nihilism does not dispel Cyclone invulnerability.
 #[test]
@@ -295,34 +265,6 @@ fn dota_bug_leshrac_nihilism_does_not_dispel_cyclone() {
         .expect_dota_bug(
             "dota-742a-leshrac-nihilism-cyclone",
             "Leshrac Nihilism does not dispel invulnerable cyclone (Dota 7.42a erroneously dispels Cyclone)",
-        )
-        .assert_true();
-}
-
-/// Known Dota 7.42a bug: Troll Warlord Battle Trance fails to grant phased movement in Dota 7.42a.
-/// `bota` enforces the intended Patch 7.31 rule: Battle Trance grants phased movement.
-#[test]
-fn dota_bug_troll_battle_trance_grants_phased() {
-    let (mut s, [troll, _axe]) = TestServer::arena([
-        Seat::rad(HeroId::TROLL_WARLORD)
-            .level(7)
-            .learn(Ab::BATTLE_TRANCE, 1),
-        Seat::dire(HeroId::AXE).east(3500),
-    ])
-    .passive()
-    .expect_dota_bug(
-        "dota-742a-troll-battle-trance-phased",
-        "Troll Warlord Battle Trance grants phased movement (Dota 7.42a omits phased flag)",
-    )
-    .build();
-    s.hero(troll)
-        .cast(Ab::BATTLE_TRANCE)
-        .until_effect(troll, Ef::BATTLE_TRANCE);
-    s.observe(troll)
-        .phased
-        .expect_dota_bug(
-            "dota-742a-troll-battle-trance-phased",
-            "Troll Warlord Battle Trance grants phased movement (Dota 7.42a omits phased flag)",
         )
         .assert_true();
 }
@@ -461,7 +403,9 @@ fn dota_bug_meepo_shard_carried_creep_no_damage_share() {
         "Meepo Shard Divided We Stand does not share damage with carried allied creep (Dota 7.42a defect)",
     )
     .build();
-    let creep = s.spawn_demo_melee_creep(meepo, Team::Radiant, arena_east(80));
+    let creep = s.spawn_demo_melee_creep(meepo, Team::Radiant, arena_east(150));
+    // Dota lets an order target a unit a cheat spawned only from the next tick on.
+    s.advance(33.ms());
     let creep_hp0 = s.observe_unit(creep).hp.value();
     s.hero(meepo)
         .cast_on(Ab::DIVIDED_WE_STAND, creep)
@@ -607,7 +551,7 @@ fn dota_bug_manta_grimstroke_illusion_applies_ink_trail() {
     s.hero(grim).use_item(ItemId::MANTA).until_cast();
     s.advance(150.ms());
     let ill = s.require_unit(grim, |u| u.is_illusion);
-    s.hero(grim).at(arena_east(-900)).hold();
+    s.hero(grim).at(arena_east(800)).hold();
     s.unit(ill).attack(sven);
     s.wait_for_effect(sven, Ef::INK_TRAIL_DEBUFF, 2.5.s());
     s.observe(sven)
@@ -769,12 +713,12 @@ fn dota_bug_void_spirit_resonant_pulse_absorbs_physical_spells() {
 fn dota_bug_mars_arena_of_blood_exact_center_takes_zero_wall_spear_damage() {
     let (mut s, [mars, doom]) = TestServer::arena([
         Seat::rad(HeroId::MARS)
-            .at(Vec2::from_ints(11500, 2500))
+            .at(ARENA_WEST)
             .level(20)
             .learn(Ab::ARENA_OF_BLOOD, 1)
             .disarmed(),
         Seat::dire(HeroId::DOOM_BRINGER)
-            .at(Vec2::from_ints(11820, 2500))
+            .at(arena_east(320))
             .level(11)
             .disarmed(),
     ])

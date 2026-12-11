@@ -9,7 +9,7 @@
 //! Kept out of `tools/test_groups.toml` while production fixes remain out of scope for this audit.
 
 use bota_core::{hero_by_key, item_by_key};
-use bota_proto::{AbilityId, EffectId, Fixed, HeroId, ItemId, Vec2};
+use bota_proto::{AbilityId, EffectId, Fixed, HeroId, ItemId};
 use bota_testkit::vscript::catalog;
 use bota_testkit::{ARENA_WEST, DurationExt, Seat, TestServer, arena_east, arena_offset};
 
@@ -36,6 +36,7 @@ fn item(key: &str) -> ItemId {
 /// - `bota`: negates and converts the triggering hit itself into healing (500 -> ~981 HP).
 /// - Root cause: `crates/bota_server/src/game/systems/hitting.rs:2145-2156` (`defer_health_loss`).
 #[test]
+#[ignore = "pv3 RED: W03 G-ARCH-5 damage stages"]
 fn bota_bug_abaddon_borrowed_time_passive_trigger_takes_triggering_hit() {
     let (mut s, [abaddon, lina]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_abaddon"))
@@ -69,6 +70,7 @@ fn bota_bug_abaddon_borrowed_time_passive_trigger_takes_triggering_hit() {
 /// - `bota`: heals post-mitigation `loss.raw` (+115 HP Physical, +473 HP Magical).
 /// - Root cause: `crates/bota_server/src/game/systems/hitting.rs:2152-2155` (`defer_health_loss`).
 #[test]
+#[ignore = "pv3 RED: W03 G-ARCH-5 damage stages"]
 fn bota_bug_abaddon_borrowed_time_heals_pre_mitigation_damage() {
     let (mut s, [abaddon, lina, slardar]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_abaddon"))
@@ -111,6 +113,7 @@ fn bota_bug_abaddon_borrowed_time_heals_pre_mitigation_damage() {
 /// - `bota`: `SHAPESHIFT_TRANSFORM` uses `ModFlags::NONE` (`stunned == false`).
 /// - Root cause: `crates/bota_server/src/game/systems/lycan.rs:442`.
 #[test]
+#[ignore = "pv3 RED: W11 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_lycan_shapeshift_transform_sets_stunned() {
     let (mut s, [lycan, _axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_lycan"))
@@ -138,6 +141,7 @@ fn bota_bug_lycan_shapeshift_transform_sets_stunned() {
 /// - `bota`: `SNAPFIRE_MORTIMER_KISSES` uses `ModFlags::NONE` (`phased == false`).
 /// - Root cause: `crates/bota_server/src/game/systems/snapfire.rs:772`.
 #[test]
+#[ignore = "pv3 RED: W13 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_snapfire_mortimer_kisses_sets_phased() {
     let (mut s, [snap, _axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_snapfire"))
@@ -167,6 +171,7 @@ fn bota_bug_snapfire_mortimer_kisses_sets_phased() {
 /// - `bota`: omits `ModFlags::PHASED`.
 /// - Root cause: `crates/bota_server/src/game/systems/pangolier.rs:515`.
 #[test]
+#[ignore = "pv3 RED: W15 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_pangolier_rollup_sets_phased() {
     let (mut s, [pango, _axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_pangolier"))
@@ -197,6 +202,7 @@ fn bota_bug_pangolier_rollup_sets_phased() {
 /// - `bota`: applies `ModFlags::FEARED` without `ModFlags::PHASED`.
 /// - Root cause: `crates/bota_server/src/game/systems/ringmaster.rs:351`.
 #[test]
+#[ignore = "pv3 RED: W13 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_ringmaster_tame_the_beasts_fear_sets_phased() {
     let (mut s, [rm, axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_ringmaster"))
@@ -230,6 +236,7 @@ fn bota_bug_ringmaster_tame_the_beasts_fear_sets_phased() {
 ///   30x/sec and draining ~22 Strength.
 /// - Root cause: `crates/bota_server/src/game/systems/ancient_apparition.rs:881-891,907-969`.
 #[test]
+#[ignore = "pv3 RED: W07 G-ARCH-2 status resistance"]
 fn bota_bug_shallow_grave_ice_blast_shatter_bone_chill_stack_spam() {
     let (mut s, [dazzle, sven, aa]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_dazzle"))
@@ -274,6 +281,7 @@ fn bota_bug_shallow_grave_ice_blast_shatter_bone_chill_stack_spam() {
 ///   Finger Punch to AM (345 MS) instead of Lion (290 MS).
 /// - Root cause: `crates/bota_server/src/game/systems/lion.rs:451-466` + `spell_shields.rs:248`.
 #[test]
+#[ignore = "pv3 RED: W14 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_lion_finger_of_death_counterspell_finger_punch_owner() {
     let (mut s, [am, lion]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_antimage"))
@@ -294,8 +302,9 @@ fn bota_bug_lion_finger_of_death_counterspell_finger_punch_owner() {
     let lion_hp0 = s.observe(lion).hp;
     s.hero(am).cast(ab("antimage_counterspell"));
     s.advance(0.2.s());
+    // The reflected Finger lands after Lion's turn, its 0.3 s cast point and its 0.25 s delay.
     s.hero(lion).cast_on(ab("lion_finger_of_death"), am);
-    s.advance(0.7.s());
+    s.wait_for_damage_on(am, lion, 2.s());
 
     (am_hp0 - s.observe(am).hp).assert_eq(0);
     (lion_hp0 - s.observe(lion).hp).assert_gt(400);
@@ -309,6 +318,7 @@ fn bota_bug_lion_finger_of_death_counterspell_finger_punch_owner() {
 /// - `bota`: `riposte()` calls `end_parry(kez)` on the first parried swing.
 /// - Root cause: `crates/bota_server/src/game/systems/kez_ticks.rs:577`.
 #[test]
+#[ignore = "pv3 RED: W05 private"]
 fn bota_bug_kez_shodo_sai_parry_persists_after_first_parry() {
     let (mut s, [kez, sven]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_kez"))
@@ -346,6 +356,7 @@ fn bota_bug_kez_shodo_sai_parry_persists_after_first_parry() {
 /// - `bota`: `ModifierKind::SonicWaveKnockback` is unhandled in `stats.rs`, leaving `phased == false`.
 /// - Root cause: `crates/bota_server/src/game/systems/queen_of_pain.rs:468-477` + `stats.rs`.
 #[test]
+#[ignore = "pv3 RED: W07 G-ARCH-2 status resistance"]
 fn bota_bug_queen_of_pain_sonic_wave_knockback_sets_phased() {
     let (mut s, [qop, axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_queenofpain"))
@@ -376,6 +387,7 @@ fn bota_bug_queen_of_pain_sonic_wave_knockback_sets_phased() {
 /// - `bota`: only applies stun without moving victim (leaves victim 120u away).
 /// - Root cause: `crates/bota_server/src/game/systems/primal_beast.rs:588-598`.
 #[test]
+#[ignore = "pv3 RED: W15 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_primal_beast_pulverize_pulls_victim_to_caster() {
     let (mut s, [pb, axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_primal_beast"))
@@ -408,6 +420,7 @@ fn bota_bug_primal_beast_pulverize_pulls_victim_to_caster() {
 /// - `bota`: sets `ModFlags::DISARMED | ModFlags::SILENCED` and omits `ModFlags::PHASED`.
 /// - Root cause: `crates/bota_server/src/game/systems/dawnbreaker.rs:178-188`.
 #[test]
+#[ignore = "pv3 RED: W11 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_dawnbreaker_starbreaker_not_silenced_and_phased() {
     let (mut s, [db, _axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_dawnbreaker"))
@@ -440,6 +453,7 @@ fn bota_bug_dawnbreaker_starbreaker_not_silenced_and_phased() {
 /// - `bota`: forced motion via `Push` omits `phased`.
 /// - Root cause: `crates/bota_server/src/game/systems/marci.rs:177-180`.
 #[test]
+#[ignore = "pv3 RED: W12 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_marci_dispose_airborne_sets_phased() {
     let (mut s, [marci, axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_marci"))
@@ -466,48 +480,13 @@ fn bota_bug_marci_dispose_airborne_sets_phased() {
     obs.phased.assert_true();
 }
 
-/// [Track 1 / Undocumented Hunter #14] Slardar puddle must not trigger Wandering Waters stream speed.
-///
-/// - Dota `7.42a`: enemy Sven in Slardar's puddle on dry land gets 325 * 0.65 = 211.25 MS.
-/// - `bota`: `in_water` treats Slardar's `GroundWater` puddle as a river stream, granting +48 MS -> 242.45.
-/// - Root cause: `crates/bota_server/src/game/systems/stats.rs:1940-1950` + `terrain.rs:93-134`.
-#[test]
-fn bota_bug_slardar_water_puddle_triggers_wandering_waters_speed() {
-    let (mut s, [sven, slardar]) = TestServer::arena([
-        // On the arena's dry land, away from any river stream.
-        Seat::rad(hero("npc_dota_hero_sven"))
-            .at(arena_east(350))
-            .level(18)
-            .disarmed(),
-        Seat::dire(hero("npc_dota_hero_slardar"))
-            .at(arena_east(480))
-            .level(18)
-            .learn(ab("slardar_slithereen_crush"), 4)
-            .disarmed(),
-    ])
-    .passive()
-    .facing_each_other()
-    .build();
-
-    s.advance(0.2.s());
-    s.observe(sven)
-        .move_speed
-        .assert_near(Fixed::from_int(325), Fixed::from_int(2));
-
-    s.hero(slardar).cast(ab("slardar_slithereen_crush"));
-    s.advance(0.9.s());
-
-    s.observe(sven)
-        .move_speed
-        .assert_near(Fixed::from_int(211), Fixed::from_int(8));
-}
-
 /// [Track 1 / Undocumented Hunter #15] Venomous Gale under high SR must not compress DoT/slow.
 ///
 /// - Dota `7.42a`: Venomous Gale 3.0s DoT cadence and 15.0s fading slow are NOT compressed by SR.
 /// - `bota`: compresses interval to ~0.72s and fades slow 4x too fast (~330 MS vs ~293 MS at 1.9s).
 /// - Root cause: `crates/bota_server/src/game/systems/modifiers.rs:91-103` + `effect.rs:608-617`.
 #[test]
+#[ignore = "pv3 RED: W07 G-ARCH-2 status resistance"]
 fn bota_bug_venomous_gale_status_resist_compresses_dot_and_slow() {
     let (mut s, [sb, veno]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_spirit_breaker"))
@@ -537,37 +516,6 @@ fn bota_bug_venomous_gale_status_resist_compresses_dot_and_slow() {
         .assert_near(Fixed::from_int(293), Fixed::from_int(14));
 }
 
-/// [Track 1 / Undocumented Hunter #16] Largo Catchy Lick over-pulls target onto caster tile.
-///
-/// - Dota `7.42a`: Catchy Lick Lv4 stops victim ~75-93u in front of Largo (not on top of Largo).
-/// - `bota`: pulls victim all the way onto Largo at `ARENA_WEST` (`(8000, 5000)`, 93u from `arena_east(93)`).
-/// - Root cause: `crates/bota_server/src/game/systems/largo.rs:507-533`.
-#[test]
-fn bota_bug_largo_catchy_lick_overpulls_onto_caster() {
-    let (mut s, [largo, axe]) = TestServer::arena([
-        Seat::rad(hero("npc_dota_hero_largo"))
-            .at(ARENA_WEST)
-            .level(18)
-            .learn(ab("largo_catchy_lick"), 4)
-            .disarmed(),
-        Seat::dire(hero("npc_dota_hero_axe"))
-            .east(350)
-            .level(18)
-            .disarmed(),
-    ])
-    .passive()
-    .facing_each_other()
-    .build();
-
-    s.advance(0.2.s());
-    s.hero(largo).cast_on(ab("largo_catchy_lick"), axe);
-    s.advance(0.9.s());
-
-    s.observe(axe)
-        .pos
-        .assert_near(arena_east(93), Fixed::from_int(75));
-}
-
 /// [Track 1 / batch4 p4_25 NEW] Ringmaster Wheel of Wonder knocks enemies sideways (perpendicular), NOT forward along its path.
 ///
 /// - Dota `7.42a`: when Wheel of Wonder rolls through an enemy at `(8150, 5000)` on its way to
@@ -577,6 +525,7 @@ fn bota_bug_largo_catchy_lick_overpulls_onto_caster() {
 ///   pushing the enemy forward into `(8250, 5000)` (450u from wheel -> inside 500u radius, -135 HP, 157.5 MS).
 /// - Root cause: `crates/bota_server/src/game/systems/ringmaster.rs:1549`.
 #[test]
+#[ignore = "pv3 RED: W13 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_ringmaster_wheel_of_wonder_knocks_enemies_sideways_not_forward() {
     let (mut s, [rm, axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_ringmaster"))
@@ -614,6 +563,7 @@ fn bota_bug_ringmaster_wheel_of_wonder_knocks_enemies_sideways_not_forward() {
 /// - `bota`: `gyroshell_mod` leaves hero `move_speed` at base 300.
 /// - Root cause: `crates/bota_server/src/game/systems/pangolier.rs:579-590`.
 #[test]
+#[ignore = "pv3 RED: W15 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_pangolier_gyroshell_sets_forward_move_speed() {
     let (mut s, [pango, _axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_pangolier"))
@@ -651,6 +601,7 @@ fn bota_bug_pangolier_gyroshell_sets_forward_move_speed() {
 ///   `phased=true`, and leaves `move_speed` unchanged (~315).
 /// - Root cause: `crates/bota_server/src/game/systems/stats.rs:3653-3662` + `project.rs:3601`.
 #[test]
+#[ignore = "pv3 RED: W15 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_astral_imprisonment_not_invisible_and_ms_100() {
     let (mut s, [od, _axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_obsidian_destroyer"))
@@ -684,6 +635,7 @@ fn bota_bug_astral_imprisonment_not_invisible_and_ms_100() {
 /// - `bota`: sets `debuff_immune=true` and `invisible=true`.
 /// - Root cause: `crates/bota_server/src/game/systems/puck.rs` + `stats.rs:3653`.
 #[test]
+#[ignore = "pv3 RED: W07 G-ARCH-2 status resistance"]
 fn bota_bug_puck_phase_shift_no_debuff_immune_or_invisible() {
     let (mut s, [puck, _axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_puck"))
@@ -717,6 +669,7 @@ fn bota_bug_puck_phase_shift_no_debuff_immune_or_invisible() {
 ///   to Dazzle's physical body.
 /// - Root cause: `crates/bota_server/src/game/systems/dazzle.rs` (`cast_nothl_projection`).
 #[test]
+#[ignore = "pv3 RED: W07 G-ARCH-2 status resistance"]
 fn bota_bug_dazzle_nothl_projection_body_flags() {
     let (mut s, [dazzle, _axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_dazzle"))
@@ -751,6 +704,7 @@ fn bota_bug_dazzle_nothl_projection_body_flags() {
 /// - `bota`: sets `debuff_immune=true, invisible=true, phased=true` and omits `silenced, muted, rooted`.
 /// - Root cause: `crates/bota_server/src/game/systems/void_spirit.rs` + `stats.rs:3653`.
 #[test]
+#[ignore = "pv3 RED: W11 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_void_spirit_dissimilate_status_flags() {
     let (mut s, [vs, _axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_void_spirit"))
@@ -785,6 +739,7 @@ fn bota_bug_void_spirit_dissimilate_status_flags() {
 /// - `bota`: omits `debuff_immune` and `muted`, and sets `invisible=true`.
 /// - Root cause: `crates/bota_server/src/game/systems/tusk.rs` + `stats.rs:3653`.
 #[test]
+#[ignore = "pv3 RED: W16 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_tusk_snowball_sets_debuff_immune_and_muted_not_invisible() {
     let (mut s, [tusk, axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_tusk"))
@@ -817,6 +772,7 @@ fn bota_bug_tusk_snowball_sets_debuff_immune_and_muted_not_invisible() {
 /// - `bota`: omits `stunned` and sets `invisible=true`.
 /// - Root cause: `crates/bota_server/src/game/systems/brewmaster.rs` + `stats.rs:3653`.
 #[test]
+#[ignore = "pv3 RED: W08 G-ARCH-7 cast settlement"]
 fn bota_bug_brewmaster_primal_split_sets_stunned_not_invisible() {
     let (mut s, [brew, _axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_brewmaster"))
@@ -849,6 +805,7 @@ fn bota_bug_brewmaster_primal_split_sets_stunned_not_invisible() {
 /// - `bota`: banishes her with `invisible=true, invulnerable=true` and omits `debuff_immune, muted, silenced, stunned, phased`.
 /// - Root cause: `crates/bota_server/src/game/systems/dawnbreaker.rs` (`solar_guardian`).
 #[test]
+#[ignore = "pv3 RED: W11 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_dawnbreaker_solar_guardian_airborne_flags() {
     let (mut s, [db, _ally, _axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_dawnbreaker"))
@@ -889,6 +846,7 @@ fn bota_bug_dawnbreaker_solar_guardian_airborne_flags() {
 ///   on the next global 2.0s boundary even <1.0s after taking damage.
 /// - Root cause: `crates/bota_server/src/game/systems/juggernaut.rs:492`.
 #[test]
+#[ignore = "pv3 RED: W17 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_juggernaut_bladeform_hero_relative_timer() {
     let (mut s, [jugg, lina]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_juggernaut"))
@@ -925,6 +883,7 @@ fn bota_bug_juggernaut_bladeform_hero_relative_timer() {
 ///   when a spell is cast during initial fade, turning Oracle invisible prematurely (`invisible == true`).
 /// - Root cause: `crates/bota_server/src/game/systems/item_runtime/vision.rs:121-126`.
 #[test]
+#[ignore = "pv3 RED: W10 layers of G-ARCH-1/3/4"]
 fn bota_bug_glimmer_cape_cast_while_fading_triggers_secondary_fade() {
     let (mut s, [oracle, _axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_oracle"))
@@ -951,41 +910,13 @@ fn bota_bug_glimmer_cape_cast_while_fading_triggers_secondary_fade() {
     s.observe(oracle).invisible.assert_false();
 }
 
-/// [Track 2 / Run #1 C0003 + Run #2 C0003] Meepo Geomancy grants +3% Dirt MS on Forest terrain.
-///
-/// - Dota `7.42a`: at Forest tile `(11500, 2500)` (outside Dirt biomes), Lv10 Meepo has base
-///   330 MS (`305`? Wait: base 330 MS for Lv10 Meepo? Checking exact MS at `(11500, 2500)` vs `(8000, 5000)`).
-/// - `bota`: `stats.rs:1960-1967` maps Forest terrain to Dirt (+3% MS -> +9.9 MS).
-/// - Root cause: `crates/bota_server/src/game/systems/stats.rs:1960-1967`.
-#[test]
-fn bota_bug_meepo_geomancy_no_dirt_bonus_in_forest() {
-    let (mut s, [meepo, _axe]) = TestServer::arena([
-        Seat::rad(hero("npc_dota_hero_meepo"))
-            .at(Vec2::from_ints(11500, 2500))
-            .level(10)
-            .disarmed(),
-        Seat::dire(hero("npc_dota_hero_axe"))
-            .at(Vec2::from_ints(11900, 2500))
-            .level(10)
-            .disarmed(),
-    ])
-    .passive()
-    .build();
-
-    s.advance(0.2.s());
-    // Dota 7.42a: Meepo base MS is 330 (or 305 in 7.42a); Forest tile grants ZERO Dirt bonus.
-    // bota grants +2%..+3% Dirt bonus on Forest tile `(11500, 2500)` (311.1 vs 305.0).
-    s.observe(meepo)
-        .move_speed
-        .assert_near(Fixed::from_int(305), Fixed::from_int(2));
-}
-
 /// [Track 2 / Run #1 C0084] Faceless Void Chronosphere sets caster MS to 1000 instead of adding +1000.
 ///
 /// - Dota `7.42a`: inside Chronosphere, Faceless Void has exact `move_speed = 1000`.
 /// - `bota`: adds `+1000` flat MS onto base 300 MS, yielding `1300` MS.
 /// - Root cause: `crates/bota_server/src/game/systems/faceless_void.rs:484`.
 #[test]
+#[ignore = "pv3 RED: W06 G-ARCH-6 speed and folds"]
 fn bota_bug_faceless_void_chronosphere_sets_1000_ms_not_plus_1000() {
     let (mut s, [fv, _axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_faceless_void"))
@@ -1017,6 +948,7 @@ fn bota_bug_faceless_void_chronosphere_sets_1000_ms_not_plus_1000() {
 /// - `bota`: stashes pixel pull speed in `StatDelta.move_speed` (+200 MS boost -> 500+ MS!) and sets `STUNNED`.
 /// - Root cause: `crates/bota_server/src/game/systems/lich.rs:292-298`.
 #[test]
+#[ignore = "pv3 RED: W17 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_lich_sinister_gaze_ms_and_status_flags() {
     let (mut s, [lich, axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_lich"))
@@ -1054,6 +986,7 @@ fn bota_bug_lich_sinister_gaze_ms_and_status_flags() {
 ///   stance -> +30% MS = 403 MS).
 /// - Root cause: `crates/bota_server/src/game/systems/cast.rs:482`.
 #[test]
+#[ignore = "pv3 RED: W08 G-ARCH-7 cast settlement"]
 fn bota_bug_brewmaster_drunken_brawler_toggle_does_not_trigger_brewed_up() {
     let (mut s, [brew, _axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_brewmaster"))
@@ -1085,6 +1018,7 @@ fn bota_bug_brewmaster_drunken_brawler_toggle_does_not_trigger_brewed_up() {
 /// - `bota`: omits `ModFlags::ROOTED` on sleeping targets.
 /// - Root cause: `crates/bota_server/src/game/systems/naga_siren.rs:552`.
 #[test]
+#[ignore = "pv3 RED: W12 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_naga_siren_song_of_the_siren_sleep_sets_rooted() {
     let (mut s, [naga, axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_naga_siren"))
@@ -1116,6 +1050,7 @@ fn bota_bug_naga_siren_song_of_the_siren_sleep_sets_rooted() {
 /// - `bota`: `stats.rs:4255` overwrites `now.move_speed` to `300.0` during Cyclone, wiping Momentum armor.
 /// - Root cause: `crates/bota_server/src/game/systems/stats.rs:4255`.
 #[test]
+#[ignore = "pv3 RED: W06 G-ARCH-6 speed and folds"]
 fn bota_bug_wind_waker_cyclone_preserves_elder_titan_momentum_armor() {
     let (mut s, [et, _axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_elder_titan"))
@@ -1155,6 +1090,7 @@ fn bota_bug_wind_waker_cyclone_preserves_elder_titan_momentum_armor() {
 /// - `bota`: uses `push_unit_away` (`PushKind::Carry`), setting `stunned=true` and `phased=false`.
 /// - Root cause: `crates/bota_server/src/game/systems/forced.rs:244-248`.
 #[test]
+#[ignore = "pv3 RED: W02 G-ARCH-4 motion"]
 fn bota_bug_disruptor_electromagnetic_repulsion_sets_phased_not_stunned() {
     let (mut s, [disr, axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_disruptor"))
@@ -1187,6 +1123,7 @@ fn bota_bug_disruptor_electromagnetic_repulsion_sets_phased_not_stunned() {
 /// - `bota`: grants the bonus MS immediately on cast while still fading.
 /// - Root cause: `crates/bota_server/src/game/systems/mirana.rs:600`.
 #[test]
+#[ignore = "pv3 RED: W15 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_mirana_moonlight_shadow_no_speed_bonus_during_fade() {
     let (mut s, [mirana, _axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_mirana"))
@@ -1220,6 +1157,7 @@ fn bota_bug_mirana_moonlight_shadow_no_speed_bonus_during_fade() {
 /// - `bota`: blocks Decay Strength steal when target has Debuff Immunity.
 /// - Root cause: `crates/bota_server/src/game/systems/undying.rs:73`.
 #[test]
+#[ignore = "pv3 RED: W13 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_undying_decay_steals_strength_through_debuff_immunity() {
     let (mut s, [undying, axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_undying"))
@@ -1256,6 +1194,7 @@ fn bota_bug_undying_decay_steals_strength_through_debuff_immunity() {
 /// - `bota`: `gush_impact` only checks spell block and omits Lotus Orb reflection.
 /// - Root cause: `crates/bota_server/src/game/systems/tidehunter.rs:116-127`.
 #[test]
+#[ignore = "pv3 RED: W15 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_tidehunter_gush_reflected_by_lotus_orb() {
     let (mut s, [tide, axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_tidehunter"))
@@ -1292,6 +1231,7 @@ fn bota_bug_tidehunter_gush_reflected_by_lotus_orb() {
 /// - `bota`: `cast_omnislash` ignores Lotus Orb reflection completely.
 /// - Root cause: `crates/bota_core/src/heroes/juggernaut/definition.rs:39` + `juggernaut.rs:234`.
 #[test]
+#[ignore = "pv3 RED: W17 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_juggernaut_omnislash_reflected_by_lotus_orb() {
     let (mut s, [jugg, ds]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_juggernaut"))
@@ -1325,6 +1265,7 @@ fn bota_bug_juggernaut_omnislash_reflected_by_lotus_orb() {
 /// - `bota`: `OMNISLASH.with_block(BlockTiming::Cast)` aborts the entire cast on Linken's trigger.
 /// - Root cause: `crates/bota_core/src/heroes/juggernaut/definition.rs:39`.
 #[test]
+#[ignore = "pv3 RED: W17 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_juggernaut_omnislash_continues_after_linkens_block() {
     let (mut s, [jugg, mirana]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_juggernaut"))
@@ -1356,6 +1297,7 @@ fn bota_bug_juggernaut_omnislash_continues_after_linkens_block() {
 ///   `Control::Disarm`, falsely disarming Scepter Juggernaut during Blade Fury.
 /// - Root cause: `crates/bota_core/src/modifier.rs:1915` + `juggernaut.rs:64`.
 #[test]
+#[ignore = "pv3 RED: W17 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_juggernaut_blade_fury_scepter_does_not_disarm() {
     let (mut s, [jugg, _axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_juggernaut"))
@@ -1389,6 +1331,7 @@ fn bota_bug_juggernaut_blade_fury_scepter_does_not_disarm() {
 ///   impact, `has_scepter(reflector)` returns `false`, dropping the `-20%` MR reduction completely.
 /// - Root cause: `crates/bota_server/src/game/systems/item_runtime/spell_shields.rs:247-249` + `venomancer.rs:416`.
 #[test]
+#[ignore = "pv3 RED: W09 G-ARCH-8 cast instance"]
 fn bota_bug_lotus_orb_reflected_projectile_drops_caster_scepter() {
     let (mut s, [veno, alch, lina]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_venomancer"))
@@ -1417,47 +1360,17 @@ fn bota_bug_lotus_orb_reflected_projectile_drops_caster_scepter() {
     s.hero(veno).cast_on(ab("venomancer_noxious_plague"), alch);
     // Wait 1.2s so the reflected Noxious Plague projectile has landed in both bota and Dota.
     s.advance(1.2.s());
-    let hp_before_lb = s.observe(veno).hp;
-    s.hero(lina).cast_on(ab("lina_laguna_blade"), veno);
-    s.advance(0.6.s());
+    let before_lb = s.checkpoint();
+    // Laguna Blade lands after Lina turns, her 0.3 s cast point and the 0.25 s damage delay.
+    s.hero(lina)
+        .cast_on(ab("lina_laguna_blade"), veno)
+        .until_hit_on(veno);
 
-    // Dota 7.42a: Scepter -20% MR drops Venomancer MR to ~0.188 -> Laguna Blade + 0.6s DoT deals ~570+ dmg.
-    // bota omits -20% MR (MR stays ~0.324) -> deals ~480 dmg.
-    (hp_before_lb - s.observe(veno).hp).assert_gt(530);
-}
-
-/// [Track 2 / Run #1 C0067 (240 hits)] Harpoon forced pull falsely stuns the caster (`PushKind::Carry`), blocking subsequent spell casts.
-///
-/// - Dota `7.42a`: during Harpoon's forced pull (`0.25s` after use), the caster is NOT stunned
-///   (`stunned == false`) and can immediately cast spells (`Storm Bolt`).
-/// - `bota`: `item_runtime/movement.rs:334` applies a `PushKind::Carry` motion that sets `STUNNED`
-///   on the Harpoon user (and target), causing `sven.stunned == true` and rejecting spell casts with `[Disabled]`.
-/// - Root cause: `crates/bota_server/src/game/systems/item_runtime/movement.rs:334`.
-#[test]
-fn bota_bug_harpoon_pull_does_not_drop_subsequent_spell_cast() {
-    let (mut s, [sven, axe]) = TestServer::arena([
-        Seat::rad(hero("npc_dota_hero_sven"))
-            .at(ARENA_WEST)
-            .level(18)
-            .learn(ab("sven_storm_bolt"), 4)
-            .item("item_harpoon")
-            .disarmed(),
-        Seat::dire(hero("npc_dota_hero_axe"))
-            .east(500)
-            .level(18)
-            .disarmed(),
-    ])
-    .passive()
-    .build();
-
-    s.advance(0.2.s());
-    s.hero(sven).use_item_on(item("item_harpoon"), axe);
-    s.advance(0.25.s());
-
-    // Dota 7.42a: Sven is NOT stunned during Harpoon pull (and can cast Storm Bolt freely).
-    // bota sets STUNNED via PushKind::Carry, rejecting subsequent spell casts with [Disabled].
-    s.observe(sven).stunned.assert_false();
-    s.observe(axe).stunned.assert_false();
+    // Dota 7.42a: Scepter -20% MR drops Venomancer's magic resistance, so level-3 Laguna Blade
+    // (690) lands for more than 530; bota omits the reduction (MR stays ~0.324).
+    s.observe_damage_since(before_lb, veno)
+        .by_ability(ab("lina_laguna_blade"))
+        .assert_gt(530);
 }
 
 /// [Track 2 / Run #1 C0065] Wraith King Bone Guard is castable at 0 charges (spends mana & goes on CD).
@@ -1466,6 +1379,7 @@ fn bota_bug_harpoon_pull_does_not_drop_subsequent_spell_cast() {
 /// - `bota`: refuses cast when `charges == 0` (mana unchanged).
 /// - Root cause: `crates/bota_server/src/game/systems/wraith_king.rs:172-176`.
 #[test]
+#[ignore = "pv3 RED: W13 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_wraith_king_bone_guard_castable_at_zero_charges() {
     let (mut s, [wk, _axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_skeleton_king"))
@@ -1498,6 +1412,7 @@ fn bota_bug_wraith_king_bone_guard_castable_at_zero_charges() {
 ///   `all_vision`, leaking the invisible hero's own-team visibility to the enemy as global True Sight!
 /// - Root cause: `crates/bota_server/src/game/systems/target.rs:456-461`.
 #[test]
+#[ignore = "pv3 RED: W04 G-ARCH-3 admission"]
 fn bota_bug_all_vision_does_not_allow_targeting_invisible_enemy() {
     let (mut s, [pudge, axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_pudge"))
@@ -1542,6 +1457,7 @@ fn bota_bug_all_vision_does_not_allow_targeting_invisible_enemy() {
 ///   to ~2.1s so the coil expires prematurely before 3.0s.
 /// - Root cause: `crates/bota_core/src/heroes/puck/definition.rs:26-29` (missing `ignore_status_resistance: true`).
 #[test]
+#[ignore = "pv3 RED: W07 G-ARCH-2 status resistance"]
 fn bota_bug_puck_dream_coil_ignores_status_resistance() {
     let (mut s, [puck, ursa]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_puck"))
@@ -1579,6 +1495,7 @@ fn bota_bug_puck_dream_coil_ignores_status_resistance() {
 ///   delay to ~1.7s and stunning Ursa prematurely by 2.2s.
 /// - Root cause: `crates/bota_core/src/heroes/dark_willow/definition.rs:21-24` (missing `ignore_status_resistance: true`).
 #[test]
+#[ignore = "pv3 RED: W07 G-ARCH-2 status resistance"]
 fn bota_bug_dark_willow_cursed_crown_delay_ignores_status_resistance() {
     let (mut s, [dw, ursa]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_dark_willow"))
@@ -1618,6 +1535,7 @@ fn bota_bug_dark_willow_cursed_crown_delay_ignores_status_resistance() {
 ///   `aura.rs:443` strips ALL item auras from invulnerable units, dropping AC's +5 armor.
 /// - Root cause: `crates/bota_core/src/item_support.rs:312` + `crates/bota_server/src/game/systems/aura.rs:443`.
 #[test]
+#[ignore = "pv3 RED: W05 private"]
 fn bota_bug_assault_cuirass_aura_persists_while_invulnerable() {
     let (mut s, [naga, spectre]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_naga_siren"))

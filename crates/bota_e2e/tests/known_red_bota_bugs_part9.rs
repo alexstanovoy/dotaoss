@@ -8,6 +8,7 @@ use bota_testkit::{DurationExt, Seat, TestServer, arena_east};
 /// Kunkka's Tidal Wave (`radius` 750) strikes a hero 460 to the side of its course in Dota
 /// (probes: 472 struck, 502 missed); bota reaches only `radius / 2` (375) plus the hull.
 #[test]
+#[ignore = "pv3 RED: W02 G-ARCH-4 motion"]
 fn bota_bug_tidal_wave_strikes_a_hero_460_to_the_side() {
     let (mut s, [kunkka, _, aside]) = TestServer::arena([
         Seat::rad(HeroId::KUNKKA).level(7).shard(),

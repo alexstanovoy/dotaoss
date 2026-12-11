@@ -190,6 +190,8 @@ fn skills_holy_persuasion_converts_a_lane_creep_and_applies_its_modifier() {
     ])
     .build();
     let creep = s.spawn_demo_melee_creep(chen, Team::Dire, arena_east(100));
+    // Dota lets an order target a unit a cheat spawned only from the next tick on.
+    s.advance(33.ms());
     s.hero(chen)
         .cast_on(Ab::HOLY_PERSUASION, creep)
         .until_cast();
@@ -988,6 +990,8 @@ fn skills_edges_infest_releases_lifestealer_when_the_host_dies() {
     ])
     .build();
     let host = s.spawn_demo_neutral_at(naix, bota_core::NeutralKind::Kobold, arena_east(100));
+    // Dota lets an order target a unit a cheat spawned only from the next tick on.
+    s.advance(33.ms());
     s.hero(naix).cast_on(Ab::INFEST, host).until_cast();
     s.observe(naix).invulnerable.assert_true();
     s.deal_damage(sven, host, 1000, DamageKind::Pure);
@@ -1027,6 +1031,8 @@ fn skills_edges_persuaded_creeps_survive_chens_death() {
     ])
     .build();
     let creep = s.spawn_demo_neutral_at(chen, bota_core::NeutralKind::Kobold, arena_east(100));
+    // Dota lets an order target a unit a cheat spawned only from the next tick on.
+    s.advance(33.ms());
     s.hero(chen)
         .cast_on(Ab::HOLY_PERSUASION, creep)
         .until_cast();
