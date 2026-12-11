@@ -5,9 +5,10 @@
 use bota_core::heroes::spirit_breaker::data::{
     SPIRIT_BREAKER_NETHER_STRIKE, SPIRIT_BREAKER_PLANAR_POCKET,
 };
+use bota_core::heroes::spirit_breaker::stats::BullRushForm;
 use bota_core::{
-    BarrierKind, Dispel as CoreDispel, ModFlags, ModifierKind, Odds, StatDelta, clamp_to_map,
-    facing_towards, isqrt64, kind_def, move_towards, per_tick, point_along, rules,
+    BarrierKind, Dispel as CoreDispel, Laying, ModFlags, ModifierKind, Odds, StatDelta,
+    clamp_to_map, facing_towards, isqrt64, kind_def, move_towards, per_tick, point_along, rules,
 };
 use bota_proto::{
     AbilityId, DamageKind, EffectId, Fixed, Inflictor, RelocationCause, Target, UnitKind, Vec2,
@@ -66,9 +67,6 @@ impl World {
         self.end_charge_of_darkness(caster);
 
         let data = &SPIRIT_BREAKER_CHARGE_OF_DARKNESS_V;
-        let max_bonus = self.lv_int(caster, &data.movement_speed, level);
-        let min_pct = self.lv_int(caster, &data.min_movespeed_bonus_pct, level);
-        let init_bonus = (max_bonus * min_pct / 100) as i16;
 
         // Pre-bump active Empowering Haste (`BULL_RUSH`) durations by +1 tick so `tick_modifiers`
         // (which runs before `tick_spirit_breaker`) never expires a 1-tick buff during Charge.
@@ -85,10 +83,7 @@ impl World {
         let charge_mod = Modifier::new(
             ModifierKind::stat_mod(
                 EffectId::CHARGE_OF_DARKNESS,
-                StatDelta {
-                    move_speed: init_bonus,
-                    ..StatDelta::ZERO
-                },
+                self.charge_stat(caster, level, 0),
                 ModFlags::FREE_PATHING.and(ModFlags::UNBOUNDED_SPEED),
             ),
             Some(on),
@@ -282,8 +277,6 @@ impl World {
             return false;
         }
         let data = &SPIRIT_BREAKER_BULLDOZE_V;
-        let ms_pct = self.lv_int(caster, &data.movement_speed, level) as i16;
-        let sr_pct = self.lv_int(caster, &data.status_resistance, level) as i16;
         let dur = self.lv_ticks(caster, &data.duration, level);
         let barrier = self.lv_int(caster, &data.damage_barrier, level);
 
@@ -291,11 +284,7 @@ impl World {
             caster,
             ModifierKind::stat_mod(
                 EffectId::BULLDOZE,
-                StatDelta {
-                    move_speed_pct: ms_pct,
-                    status_resist_pct: sr_pct,
-                    ..StatDelta::ZERO
-                },
+                self.laid_stat(EffectId::BULLDOZE, caster, level).delta,
                 ModFlags::NONE,
             ),
             Some(caster),
@@ -391,7 +380,9 @@ impl World {
         let stun_ticks = self.lv_ticks(caster, &data.duration, idx).max(1);
         let raw_kb = self.lv_int(caster, &data.knockback_distance, idx) * knockback_mult.max(1);
         let kb_dist = self.scale_knockback_distance(caster, target, raw_kb).max(0);
-        let speed_pct = self.lv_int(caster, &data.bonus_movespeed_pct, idx) as i16;
+        let speed = self
+            .laid_stat(EffectId::GREATER_BASH_SPEED, caster, idx)
+            .delta;
         let speed_ticks = self.lv_ticks(caster, &data.movespeed_duration, idx);
 
         let kb_mod = Modifier::new(
@@ -417,17 +408,10 @@ impl World {
             self.hits.push_back(hit);
         }
 
-        if speed_pct > 0 && speed_ticks > 0 {
+        if speed.move_speed_pct > 0 && speed_ticks > 0 {
             self.apply_ability_mod(
                 caster,
-                ModifierKind::stat_mod(
-                    EffectId::GREATER_BASH_SPEED,
-                    StatDelta {
-                        move_speed_pct: speed_pct,
-                        ..StatDelta::ZERO
-                    },
-                    ModFlags::NONE,
-                ),
+                ModifierKind::stat_mod(EffectId::GREATER_BASH_SPEED, speed, ModFlags::NONE),
                 Some(caster),
                 AbilityId::GREATER_BASH,
                 Some(speed_ticks),
@@ -450,18 +434,21 @@ impl World {
         }
         let data = &SPIRIT_BREAKER_BULL_RUSH_V;
         let is_hero = self.kind.get(target) == Some(&UnitKind::Hero);
-        let (pct, mut dur) = if is_hero {
-            (
-                self.lv_int(caster, &data.hero_movespeed_percent, 0) as i16,
-                self.lv_ticks(caster, &data.hero_duration, 0),
-            )
+        let mut dur = if is_hero {
+            self.lv_ticks(caster, &data.hero_duration, 0)
         } else {
-            (
-                self.lv_int(caster, &data.creep_movespeed_percent, 0) as i16,
-                self.lv_ticks(caster, &data.creep_duration, 0),
-            )
+            self.lv_ticks(caster, &data.creep_duration, 0)
         };
-        if pct > 0 && dur > 0 {
+        let speed = {
+            let values = self.caster_values(caster);
+            let laying = Laying::new(0, &values).with_form(if is_hero {
+                BullRushForm::Hero
+            } else {
+                BullRushForm::Creep
+            });
+            Self::effect_stat(EffectId::BULL_RUSH, &laying).delta
+        };
+        if speed.move_speed_pct > 0 && dur > 0 {
             if self.is_charging_of_darkness(caster) {
                 dur = dur.saturating_add(1);
             }
@@ -471,10 +458,7 @@ impl World {
                     ModifierKind::StatMod {
                         effect: EffectId::BULL_RUSH,
                         stackable: true,
-                        delta: StatDelta {
-                            move_speed_pct: pct,
-                            ..StatDelta::ZERO
-                        },
+                        delta: speed,
                         flags: ModFlags::UNBOUNDED_SPEED,
                     },
                     Some(caster),
@@ -509,18 +493,13 @@ impl World {
             return false;
         }
         let dur = self.lv_ticks(caster, &SPIRIT_BREAKER_PLANAR_POCKET_V.duration, 0);
-        let mr_pct =
-            self.lv_int(caster, &SPIRIT_BREAKER_PLANAR_POCKET_V.magic_resistance, 0) as i16;
 
         self.put_modifier(
             caster,
             Modifier::new(
                 ModifierKind::stat_mod(
                     EffectId::PLANAR_POCKET,
-                    StatDelta {
-                        magic_resist_pct: mr_pct,
-                        ..StatDelta::ZERO
-                    },
+                    self.laid_stat(EffectId::PLANAR_POCKET, caster, 0).delta,
                     ModFlags::NONE,
                 ),
                 Some(on),
@@ -815,6 +794,14 @@ impl World {
         self.advance_charge_of_darkness(caster, target, idx);
     }
 
+    /// What Charge of Darkness gives `caster` at `level` (counted from zero) `elapsed` ticks into
+    /// the charge.
+    fn charge_stat(&self, caster: Entity, level: usize, elapsed: u32) -> StatDelta {
+        let values = self.caster_values(caster);
+        let laying = Laying::new(level, &values).with_age(elapsed, 0);
+        Self::effect_stat(EffectId::CHARGE_OF_DARKNESS, &laying).delta
+    }
+
     fn update_charge_speed(&mut self, caster: Entity, start_tick: u32) -> usize {
         // Pause Empowering Haste (`BULL_RUSH`) durations during Charge of Darkness.
         if let Some(mods) = self.modifiers.get_mut(caster) {
@@ -831,13 +818,7 @@ impl World {
             .carried_level(caster, AbilityId::CHARGE_OF_DARKNESS)
             .max(1);
         let idx = usize::from(lvl - 1);
-        let data = &SPIRIT_BREAKER_CHARGE_OF_DARKNESS_V;
-        let max_bonus = self.lv_int(caster, &data.movement_speed, idx);
-        let min_pct = self.lv_int(caster, &data.min_movespeed_bonus_pct, idx);
-        let windup_ticks = self.lv_ticks(caster, &data.windup_time, idx).max(1);
-        let elapsed = self.tick.saturating_sub(start_tick).min(windup_ticks) as i32;
-        let cur_pct = min_pct + (100 - min_pct) * elapsed / (windup_ticks as i32);
-        let cur_bonus = (max_bonus * cur_pct / 100) as i16;
+        let charge = self.charge_stat(caster, idx, self.tick.saturating_sub(start_tick));
 
         if let Some(mods) = self.modifiers.get_mut(caster)
             && let Some(h) = mods
@@ -846,7 +827,7 @@ impl World {
                 .find(|h| h.kind.effect_id() == EffectId::CHARGE_OF_DARKNESS)
             && let ModifierKind::StatMod { ref mut delta, .. } = h.kind
         {
-            delta.move_speed = cur_bonus;
+            *delta = charge;
         }
         self.ensure_stats(caster);
         idx

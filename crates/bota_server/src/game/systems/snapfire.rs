@@ -1,9 +1,10 @@
 //! Snapfire (`npc_dota_hero_snapfire`) abilities: Scatterblast, Firesnap Cookie, Lil' Shredder,
 //! Gobble Up / Spit Out (Scepter), Mortimer Kisses, and Boomstick (innate).
 
+use bota_core::heroes::snapfire::stats::{MagmaBurnForm, ScatterblastForm};
 use bota_core::heroes::snapfire::{MORTIMER_KISSES_DATA, SCATTERBLAST_DATA};
 use bota_core::{
-    Dispel as CoreDispel, Lv, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map,
+    Dispel as CoreDispel, Laying, Lv, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map,
     facing_towards, isqrt64, move_towards, point_ahead, rules,
 };
 use bota_proto::{
@@ -230,11 +231,15 @@ impl World {
             &SCATTERBLAST_V.point_blank_debuff_duration_pct,
             level,
         );
-        let scale = 100 + if point_blank { pb_debuff_pct } else { 0 };
-        let slow =
-            |value, max| (self.lv_int(caster, value, level) * scale / 100).clamp(0, max) as i16;
-        let ms_slow = slow(&SCATTERBLAST_V.movement_slow_pct, 100);
-        let as_slow = slow(&SCATTERBLAST_V.attack_slow_pct, 500);
+        let slow = {
+            let values = self.caster_values(caster);
+            let laying = Laying::new(level, &values).with_form(if point_blank {
+                ScatterblastForm::PointBlank
+            } else {
+                ScatterblastForm::Far
+            });
+            Self::effect_stat(Ef::SNAPFIRE_SCATTERBLAST_SLOW, &laying).delta
+        };
         let slow_ticks = if point_blank {
             debuff_ticks * (100 + pb_debuff_pct.max(0) as u32) / 100
         } else {
@@ -242,15 +247,7 @@ impl World {
         };
         self.apply_ability_mod(
             v,
-            Mk::stat_mod(
-                Ef::SNAPFIRE_SCATTERBLAST_SLOW,
-                StatDelta {
-                    move_speed_pct: -ms_slow,
-                    attack_speed: -as_slow,
-                    ..StatDelta::ZERO
-                },
-                ModFlags::NONE,
-            ),
+            Mk::stat_mod(Ef::SNAPFIRE_SCATTERBLAST_SLOW, slow, ModFlags::NONE),
             Some(caster),
             Ab::SCATTERBLAST,
             Some(slow_ticks),
@@ -409,16 +406,10 @@ impl World {
             .clamp(1, 30) as u8;
         let base_damage = self.lv_int(caster, &LIL_SHREDDER_V.damage, level);
         let damage_pct = self.lv_int(caster, &LIL_SHREDDER_V.damage_pct, level);
-        let as_bonus = self
-            .lv_int(caster, &LIL_SHREDDER_V.attack_speed_bonus, level)
-            .clamp(0, 1000) as i16;
-        let range_bonus = self
-            .lv_int(caster, &LIL_SHREDDER_V.attack_range_bonus, level)
-            .clamp(0, 2000) as i16;
-        let armor_milli = self
-            .lv(caster, &LIL_SHREDDER_V.armor_reduction_per_attack, level)
-            .0;
-        let armor_tenths = -((armor_milli + 50) / 100).clamp(0, 100) as i16;
+        let armor_tenths = self
+            .laid_stat(Ef::SNAPFIRE_LIL_SHREDDER_DEBUFF, caster, level)
+            .delta
+            .armor_tenths;
         let armor_ticks = self
             .lv_ticks(caster, &LIL_SHREDDER_V.armor_duration, level)
             .max(1);
@@ -430,11 +421,8 @@ impl World {
             caster,
             Mk::stat_mod(
                 Ef::SNAPFIRE_LIL_SHREDDER_BUFF,
-                StatDelta {
-                    attack_speed: as_bonus,
-                    attack_range: range_bonus,
-                    ..StatDelta::ZERO
-                },
+                self.laid_stat(Ef::SNAPFIRE_LIL_SHREDDER_BUFF, caster, level)
+                    .delta,
                 ModFlags::NONE,
             ),
             Some(caster),
@@ -688,9 +676,7 @@ impl World {
             burn_linger_ticks: self
                 .lv_ticks(caster, &SPIT_CREEP_V.burn_linger_duration, 0)
                 .max(1),
-            move_slow_pct: self
-                .lv_int(caster, &SPIT_CREEP_V.move_slow_pct, 0)
-                .clamp(0, 100) as i16,
+            move_slow_pct: self.magma_burn_slow(caster, 0, MagmaBurnForm::Spit),
             passenger: Some(belly.passenger),
             from_spit: true,
             ..self.magma_glob(caster, (side, to), self.kisses_rank(caster), amp, 100)
@@ -857,6 +843,15 @@ impl World {
         usize::from(self.carried_level(caster, Ab::MORTIMER_KISSES).clamp(1, 3) - 1)
     }
 
+    /// The slow the ground of a lob of `form` burns with, as `owner` has it at `level`.
+    fn magma_burn_slow(&self, owner: Entity, level: usize, form: MagmaBurnForm) -> i16 {
+        let values = self.caster_values(owner);
+        let laying = Laying::new(level, &values).with_form(form);
+        -Self::effect_stat(Ef::SNAPFIRE_MAGMA_BURN_SLOW, &laying)
+            .delta
+            .move_speed_pct
+    }
+
     fn magma_glob(
         &self,
         owner: Entity,
@@ -884,7 +879,7 @@ impl World {
             burn_linger_ticks: self
                 .lv_ticks(owner, &data.burn_linger_duration, level)
                 .max(1),
-            move_slow_pct: self.lv_int(owner, &data.move_slow_pct, level).clamp(0, 100) as i16,
+            move_slow_pct: self.magma_burn_slow(owner, level, MagmaBurnForm::Kisses),
             passenger: None,
             from_spit: false,
         }

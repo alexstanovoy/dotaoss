@@ -2,8 +2,9 @@
 //! Reality, Desolate (innate), and Haunt.
 
 use bota_core::heroes::spectre::data::SPECTRE_SPECTRAL_DAGGER;
+use bota_core::heroes::spectre::stats::FreePathingForm;
 use bota_core::{
-    ItemPotency, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, facing_towards,
+    ItemPotency, Laying, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, facing_towards,
     move_towards, point_ahead, rules,
 };
 use bota_proto::{
@@ -370,21 +371,21 @@ impl World {
         }) else {
             return;
         };
-        let speed = if haunt.is_none() {
-            self.lv_int(
-                owner,
-                &SPECTRE_SHADOW_STEP_V.bonus_move_speed_illusion_pct,
-                lvl,
-            ) as i16
-        } else {
-            0
+        let delta = {
+            let values = self.caster_values(owner);
+            let laying = Laying::new(lvl, &values).with_form(if haunt.is_none() {
+                FreePathingForm::ShadowStepIllusion
+            } else {
+                FreePathingForm::Trail
+            });
+            Self::effect_stat(Ef::SPECTRAL_DAGGER_FREE_PATHING, &laying).delta
         };
         self.apply_spectral_path_effect(
             illusion,
             owner,
             ability,
             Ef::SPECTRAL_DAGGER_FREE_PATHING,
-            speed,
+            delta,
             ModFlags::FREE_PATHING,
             duration,
         );
@@ -397,22 +398,13 @@ impl World {
         if fear_ticks == 0 || fear_aoe <= 0 {
             return;
         }
-        let slow = self
-            .lv_int(caster, &SPECTRE_HAUNT_V.fear_movespeed_slow, lvl)
-            .clamp(0, 100) as i16;
+        let slow = self.laid_stat(Ef::HAUNT_FEAR, caster, lvl).delta;
         for enemy in
             self.enemy_area_targets(caster, center, crate::game::Radius::aoe(fear_aoe), true)
         {
             self.apply_ability_stat_mod(
                 enemy,
-                Mk::stat_mod(
-                    Ef::HAUNT_FEAR,
-                    StatDelta {
-                        move_speed_pct: -slow,
-                        ..StatDelta::ZERO
-                    },
-                    ModFlags::FEARED,
-                ),
+                Mk::stat_mod(Ef::HAUNT_FEAR, slow, ModFlags::FEARED),
                 Some(caster),
                 Ab::HAUNT,
                 Some(fear_ticks),
@@ -831,7 +823,7 @@ impl World {
                 caster,
                 Ab::SPECTRAL_DAGGER,
                 Ef::SPECTRAL_DAGGER_PATH,
-                -speed,
+                self.trail_stat(Ef::SPECTRAL_DAGGER_PATH, caster, speed),
                 ModFlags::NONE,
                 15,
             );
@@ -848,7 +840,7 @@ impl World {
             caster,
             Ab::SPECTRAL_DAGGER,
             Ef::SPECTRAL_DAGGER_HASTE,
-            speed,
+            self.trail_stat(Ef::SPECTRAL_DAGGER_HASTE, caster, speed),
             ModFlags::NONE,
             haste,
         );
@@ -857,11 +849,20 @@ impl World {
             caster,
             Ab::SPECTRAL_DAGGER,
             Ef::SPECTRAL_DAGGER_FREE_PATHING,
-            0,
+            self.trail_stat(Ef::SPECTRAL_DAGGER_FREE_PATHING, caster, speed),
             ModFlags::FREE_PATHING,
             grace,
         );
         self.ensure_stats(unit);
+    }
+
+    /// What `effect` does for the trail of a Spectral Dagger of `caster` whose speed number is
+    /// `speed`, which the trail took as the dagger flew.
+    fn trail_stat(&self, effect: Ef, caster: Entity, speed: i16) -> StatDelta {
+        let kept = [i32::from(speed)];
+        let values = self.caster_values(caster);
+        let laying = Laying::new(0, &values).with_kept(&kept);
+        Self::effect_stat(effect, &laying).delta
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -871,20 +872,13 @@ impl World {
         caster: Entity,
         ability: Ab,
         effect: Ef,
-        speed: i16,
+        delta: StatDelta,
         flags: ModFlags,
         ticks: u32,
     ) {
         self.apply_ability_mod(
             target,
-            Mk::stat_mod(
-                effect,
-                StatDelta {
-                    move_speed_pct: speed,
-                    ..StatDelta::ZERO
-                },
-                flags,
-            ),
+            Mk::stat_mod(effect, delta, flags),
             Some(caster),
             ability,
             Some(ticks),

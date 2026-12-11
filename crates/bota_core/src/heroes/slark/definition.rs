@@ -28,6 +28,7 @@ hero_entry!(
             kept_through_death: true,
             stack: crate::StackPolicy::Multiple,
             ..debuff(284, "modifier_slark_essence_shift_debuff_counter")
+                .with_stat(stats::essence_shift_debuff)
         },
         gathered(285, "modifier_slark_essence_shift_permanent_buff"),
         buff(286, "modifier_slark_shadow_dance"),

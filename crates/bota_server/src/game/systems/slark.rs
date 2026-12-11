@@ -222,10 +222,7 @@ impl World {
                 bota_core::Dispel::No,
                 1,
                 u16::MAX,
-                bota_core::StatDelta {
-                    agi_tenths: -10,
-                    ..bota_core::StatDelta::ZERO
-                },
+                self.laid_stat(EffectId::ESSENCE_SHIFT_DEBUFF, s, 0).delta,
                 None,
             );
             self.ensure_stats(s);

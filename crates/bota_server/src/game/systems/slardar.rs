@@ -14,7 +14,6 @@ use crate::game::{
 };
 use bota_core::heroes::slardar::data::{
     SLARDAR_AMPLIFY_DAMAGE_V as CORROSIVE_HAZE_V, SLARDAR_BASH_V as BASH_OF_THE_DEEP_V,
-    SLARDAR_SEABORN_SENTINEL_V as SEABORN_SENTINEL_V,
     SLARDAR_SLITHEREEN_CRUSH_V as SLITHEREEN_CRUSH_V, SLARDAR_SPRINT_V as GUARDIAN_SPRINT_V,
 };
 
@@ -53,18 +52,12 @@ impl World {
         if !self.alive(caster) {
             return false;
         }
-        let bonus_speed = self
-            .lv_int(caster, &GUARDIAN_SPRINT_V.bonus_speed, lvl)
-            .clamp(0, i32::from(i16::MAX)) as i16;
         let duration = self
             .lv_ticks(caster, &GUARDIAN_SPRINT_V.duration, lvl)
             .max(1);
         let buff = Mk::stat_mod(
             Ef::SLARDAR_SPRINT,
-            StatDelta {
-                move_speed_pct: bonus_speed,
-                ..StatDelta::ZERO
-            },
+            self.laid_stat(Ef::SLARDAR_SPRINT, caster, lvl).delta,
             ModFlags::PHASED,
         );
         self.apply_ability_mod(
@@ -139,12 +132,6 @@ impl World {
         let extra_slow_ticks =
             self.lv_ticks(caster, &SLITHEREEN_CRUSH_V.crush_extra_slow_duration, lvl);
         let total_slow_ticks = stun_ticks.saturating_add(extra_slow_ticks);
-        let move_slow = self
-            .lv_int(caster, &SLITHEREEN_CRUSH_V.crush_extra_slow, lvl)
-            .clamp(-100, 0) as i16;
-        let attack_slow = self
-            .lv_int(caster, &SLITHEREEN_CRUSH_V.crush_attack_slow_tooltip, lvl)
-            .clamp(-500, 0) as i16;
         if stun_ticks > 0 {
             let stun = Mk::Control {
                 control: Control::Stun,
@@ -161,11 +148,7 @@ impl World {
         if total_slow_ticks > 0 {
             let slow = Mk::stat_mod(
                 Ef::SLITHEREEN_CRUSH_SLOW,
-                StatDelta {
-                    move_speed_pct: move_slow,
-                    attack_speed: attack_slow,
-                    ..StatDelta::ZERO
-                },
+                self.laid_stat(Ef::SLITHEREEN_CRUSH_SLOW, caster, lvl).delta,
                 ModFlags::NONE,
             );
             self.apply_ability_mod(
@@ -210,15 +193,11 @@ impl World {
         if !self.alive(on) {
             return;
         }
-        let armor_red = self.lv_int(caster, &CORROSIVE_HAZE_V.armor_reduction, lvl);
-        let armor_tenths = (armor_red * 10).clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16;
         let undispellable = self.lv_int(caster, &CORROSIVE_HAZE_V.undispellable, lvl) > 0;
         let debuff = Mk::stat_mod(
             Ef::SLARDAR_AMPLIFY_DAMAGE,
-            StatDelta {
-                armor_tenths,
-                ..StatDelta::ZERO
-            },
+            self.laid_stat(Ef::SLARDAR_AMPLIFY_DAMAGE, caster, lvl)
+                .delta,
             ModFlags::UNDISPELLABLE.when(undispellable),
         );
         let mut incoming = Modifier::new(
@@ -389,27 +368,11 @@ impl World {
             }
             let active = !self.broken(u) && self.pos(u).is_some_and(|pos| self.in_water(pos));
             if active {
-                let speed = self
-                    .lv_int(u, &SEABORN_SENTINEL_V.river_speed, 0)
-                    .clamp(0, i32::from(i16::MAX)) as i16;
-                let regen = self.lv_fixed(u, &SEABORN_SENTINEL_V.puddle_regen, 0);
-                let armor_tenths = (self.lv(u, &SEABORN_SENTINEL_V.puddle_armor, 0).0 / 100)
-                    .clamp(0, i32::from(i16::MAX)) as i16;
-                let status_resist = self
-                    .lv_int(u, &SEABORN_SENTINEL_V.puddle_status_resistance, 0)
-                    .clamp(0, 100) as i16;
-                let dmg_pct = (self.lv(u, &SEABORN_SENTINEL_V.river_damage_pct, 0).0 / 1000)
-                    .clamp(0, i32::from(i16::MAX)) as i16;
+                let river = self.laid_stat(Ef::SLARDAR_SEABORN_SENTINEL_RIVER, u, 0);
                 let buff = Mk::StatMod {
                     effect: Ef::SLARDAR_SEABORN_SENTINEL_RIVER,
                     stackable: false,
-                    delta: StatDelta {
-                        move_speed_pct: speed,
-                        armor_tenths,
-                        status_resist_pct: status_resist,
-                        damage_pct: dmg_pct,
-                        ..StatDelta::ZERO
-                    },
+                    delta: river.delta,
                     flags: ModFlags::NONE,
                 };
                 let modifier = Modifier::new(
@@ -419,7 +382,7 @@ impl World {
                     Some(2),
                 )
                 .with_extra(ModifierExtra {
-                    hp_regen: regen,
+                    hp_regen: river.hp_regen,
                     ..ModifierExtra::default()
                 });
                 self.put_modifier(u, modifier);

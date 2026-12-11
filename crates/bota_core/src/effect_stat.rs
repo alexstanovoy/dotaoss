@@ -23,6 +23,9 @@ pub struct EffectStat {
     /// Flat agility finer than the whole points of [`StatDelta::agi_tenths`]: Bladeform's share
     /// of its wearer's base agility.
     pub agility: Fixed,
+    /// Flat health regeneration per second, finer than the tenths and hundredths of
+    /// [`StatDelta`]: what Seaborn Sentinel's river keeps as its wearer's extra regeneration.
+    pub hp_regen: Fixed,
     /// Slow resistance, in basis points, resisted multiplicatively across sources.
     pub slow_resist_bp: i32,
     /// A cut of the healing and regeneration the wearer receives, in basis points: Withering
@@ -36,6 +39,7 @@ impl EffectStat {
         delta: StatDelta::ZERO,
         attack_speed: Fixed::ZERO,
         agility: Fixed::ZERO,
+        hp_regen: Fixed::ZERO,
         slow_resist_bp: 0,
         restoration_cut_bp: 0,
     };

@@ -4,6 +4,7 @@ pub mod data;
 pub mod formulas;
 pub mod kit;
 pub mod numbers;
+pub mod stats;
 
 pub use formulas::{dark_pact_pulse_damage, essence_shift_duration_ticks, pounce_step_per_tick};
 pub use kit::{

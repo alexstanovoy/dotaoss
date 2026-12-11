@@ -27,11 +27,13 @@ const ABILITIES: &[AbilityDef] = &[
 ];
 
 const EFFECTS: &[EffectDef] = &[
-    effect!(fleeting, SLARDAR_SPRINT),
-    effect!(dispellable_debuff, SLITHEREEN_CRUSH_SLOW),
+    effect!(fleeting, SLARDAR_SPRINT).with_stat(stats::guardian_sprint),
+    effect!(dispellable_debuff, SLITHEREEN_CRUSH_SLOW).with_stat(stats::slithereen_crush_slow),
     effect!(buff, SLARDAR_BASH_COUNTER),
-    effect!(buff, SLARDAR_SEABORN_SENTINEL_RIVER),
-    effect!(dispellable_debuff, SLARDAR_AMPLIFY_DAMAGE).with_caster_sight(200, true),
+    effect!(buff, SLARDAR_SEABORN_SENTINEL_RIVER).with_stat(stats::seaborn_sentinel_river),
+    effect!(dispellable_debuff, SLARDAR_AMPLIFY_DAMAGE)
+        .with_caster_sight(200, true)
+        .with_stat(stats::corrosive_haze),
 ];
 
 hero_entry!(

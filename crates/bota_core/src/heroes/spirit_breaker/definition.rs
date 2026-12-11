@@ -30,27 +30,27 @@ pub const ABILITIES: &[AbilityDef] = &[
 ];
 
 pub const EFFECTS: &[EffectDef] = &[
-    effect!(buff, CHARGE_OF_DARKNESS),
+    effect!(buff, CHARGE_OF_DARKNESS).with_stat(stats::charge_of_darkness),
     EffectDef {
         audience: crate::EffectAudience::CasterSide,
         ..effect!(buff, CHARGE_OF_DARKNESS_TARGET)
     },
-    effect!(fleeting, BULLDOZE),
+    effect!(fleeting, BULLDOZE).with_stat(stats::bulldoze),
     effect!(fleeting, BULLDOZE_BARRIER),
     EffectDef {
         strong_dispellable: true,
         ..effect!(debuff, GREATER_BASH_KNOCKBACK)
     },
-    effect!(fleeting, GREATER_BASH_SPEED),
+    effect!(fleeting, GREATER_BASH_SPEED).with_stat(stats::greater_bash_speed),
     EffectDef {
         strong_dispellable: true,
-        ..effect!(buff, PLANAR_POCKET)
+        ..effect!(buff, PLANAR_POCKET).with_stat(stats::planar_pocket)
     },
     EffectDef {
         strong_dispellable: true,
         ..effect!(buff, PLANAR_POCKET_AURA)
     },
-    effect!(buff, BULL_RUSH),
+    effect!(buff, BULL_RUSH).with_stat(stats::bull_rush),
 ];
 
 hero_entry!(HERO_DEF, ABILITIES, EFFECTS);

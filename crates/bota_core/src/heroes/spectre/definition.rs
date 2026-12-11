@@ -27,11 +27,12 @@ pub const HERO_DEF: HeroDef = hero_def!(
 
 const EFFECTS: &[EffectDef] = &[
     effect!(dispellable_debuff, SPECTRAL_DAGGER_TRACK),
-    effect!(dispellable_debuff, SPECTRAL_DAGGER_PATH),
-    effect!(buff, SPECTRAL_DAGGER_HASTE),
-    effect!(crate::effect::hidden, SPECTRAL_DAGGER_FREE_PATHING),
+    effect!(dispellable_debuff, SPECTRAL_DAGGER_PATH).with_stat(stats::spectral_dagger_path),
+    effect!(buff, SPECTRAL_DAGGER_HASTE).with_stat(stats::spectral_dagger_haste),
+    effect!(crate::effect::hidden, SPECTRAL_DAGGER_FREE_PATHING)
+        .with_stat(stats::spectral_dagger_free_pathing),
     effect!(buff, DISPERSION_BOOST),
-    effect!(dispellable_debuff, HAUNT_FEAR),
+    effect!(dispellable_debuff, HAUNT_FEAR).with_stat(stats::haunt_fear),
 ];
 
 hero_entry!(HERO_DEF, declared, EFFECTS);

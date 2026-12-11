@@ -54,16 +54,16 @@ const ABILITIES: &[AbilityDef] = &[
 ];
 
 const EFFECTS: &[EffectDef] = &[
-    effect!(dispellable_debuff, SNAPFIRE_SCATTERBLAST_SLOW),
+    effect!(dispellable_debuff, SNAPFIRE_SCATTERBLAST_SLOW).with_stat(stats::scatterblast_slow),
     EffectDef {
         dispellable: true,
-        ..effect!(buff, SNAPFIRE_LIL_SHREDDER_BUFF)
+        ..effect!(buff, SNAPFIRE_LIL_SHREDDER_BUFF).with_stat(stats::lil_shredder_buff)
     },
-    effect!(dispellable_debuff, SNAPFIRE_LIL_SHREDDER_DEBUFF),
+    effect!(dispellable_debuff, SNAPFIRE_LIL_SHREDDER_DEBUFF).with_stat(stats::lil_shredder_debuff),
     effect!(debuff, SNAPFIRE_GOBBLE_UP_UNIT),
     effect!(buff, SNAPFIRE_GOBBLE_UP_BELLY),
     effect!(buff, SNAPFIRE_MORTIMER_KISSES),
-    effect!(dispellable_debuff, SNAPFIRE_MAGMA_BURN_SLOW),
+    effect!(dispellable_debuff, SNAPFIRE_MAGMA_BURN_SLOW).with_stat(stats::magma_burn_slow),
 ];
 
 hero_entry!(
