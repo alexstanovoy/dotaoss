@@ -1,0 +1,71 @@
+//! Divergences found by the oracle lane (bota-oracle-fix), verified against live Dota 7.42a
+//! (build 6997) through the VScript oracle with exact checks (rounding only), on terrain that is
+//! clear in Dota. Dota runs: `wip/bota-oracle-fix/scratch/ctl3_ts1_b1.json`, `ctl3_ts10_b40.json`
+//! (same result at timescale 1 and 10, one case per session and 40 per session).
+
+use bota_proto::{AbilityId as Ab, HeroId, ItemId, Vec2};
+use bota_testkit::{DurationExt, Seat, TestServer, fixed};
+
+/// Storm Bolt (`AbilityCastRange` 600) on Pudge 900 away, Sven walking 325/30 per tick: Dota
+/// casts from x 8681.7, 618.3 from Pudge (the first tick inside a reach between 618.3 and 629.2);
+/// bota adds both hulls to the range and casts from 640 (x 8660), two ticks early.
+#[test]
+fn bota_bug_unit_target_cast_starts_from_too_far_away() {
+    let (mut s, [sven, pudge]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .at(Vec2::from_ints(8400, 4384))
+            .learn(Ab::STORM_BOLT, 1),
+        Seat::dire(HeroId::PUDGE).at(Vec2::from_ints(9300, 4384)),
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.hero(sven).cast_on(Ab::STORM_BOLT, pudge).until_cast();
+    s.observe(sven).pos.assert_near(
+        Vec2 {
+            x: fixed!(8681.667),
+            y: fixed!(4384),
+        },
+        fixed!(1),
+    );
+}
+
+/// A Blink Dagger landing where a hero's hull overlaps closed ground: Dota puts the hero on the
+/// nearest spot it fits (`FindClearSpaceForUnit`), bota keeps the aimed point. Aimed at
+/// (8000, 5000), next to the cliff ring at (7808..8064, 4800..5056), Dota lands the hero at
+/// (8032, 5024), where its clear-space search puts it (`wip/bota-oracle-fix/scratch/job1/
+/// probe_fcs_old_arena.out`, `cat1_ts10_b40.json`); bota leaves the hero at the aim.
+#[test]
+fn bota_bug_blink_onto_a_cliff_edge_keeps_the_hull_overlapping_it() {
+    let (mut s, [axe]) = TestServer::arena([Seat::rad(HeroId::AXE)
+        .at(Vec2::from_ints(8400, 4384))
+        .item(ItemId::BLINK_DAGGER)
+        .passive()])
+    .build();
+    s.hero(axe)
+        .use_item_on(ItemId::BLINK_DAGGER, Vec2::from_ints(8000, 5000))
+        .until_cast();
+    s.advance(100.ms());
+    s.observe(axe).pos.assert_near(Vec2::from_ints(8032, 5024), fixed!(0.01));
+}
+
+/// The same with a tree: aimed at (8250, 5000), 8 units above the tree at (8192, 4928) whose
+/// GridNav square spans (8128..8256, 4864..4992), Dota lands the hero at (8308, 5000)
+/// (`wip/bota-oracle-fix/scratch/job1/cat1_ts10_b40.json`); bota leaves it at the aim,
+/// overlapping the tree.
+#[test]
+fn bota_bug_blink_next_to_a_tree_keeps_the_hull_overlapping_it() {
+    let (mut s, [axe]) = TestServer::arena([Seat::rad(HeroId::AXE)
+        .at(Vec2::from_ints(8400, 4384))
+        .item(ItemId::BLINK_DAGGER)
+        .passive()])
+    .build();
+    s.hero(axe)
+        .use_item_on(ItemId::BLINK_DAGGER, Vec2::from_ints(8250, 5000))
+        .until_cast();
+    s.advance(100.ms());
+    s.observe(axe)
+        .pos
+        .assert_near(Vec2::from_ints(8308, 5000), fixed!(0.01));
+}
+
