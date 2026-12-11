@@ -758,3 +758,112 @@ fn dota_bug_void_spirit_resonant_pulse_absorbs_physical_spells() {
         )
         .assert_eq(0);
 }
+
+/// Known Dota 7.42a bug: Arena of Blood (`radius 550`, `spear_distance_from_wall 160`) cast
+/// centred on the exact position of an enemy hero makes Dota 7.42a fire the wall-spear modifier
+/// at that hero once a second (net -106 HP over 1.5 s), while an identical hero standing 11 to
+/// 100 units off-centre, closer to the wall, takes nothing. `bota` enforces the intended rule: the
+/// spear only reaches heroes within 160 units of the wall, so a hero at the centre, 550 units from
+/// it, takes no wall-spear damage.
+#[test]
+fn dota_bug_mars_arena_of_blood_exact_center_takes_zero_wall_spear_damage() {
+    let (mut s, [mars, doom]) = TestServer::arena([
+        Seat::rad(HeroId::MARS)
+            .at(Vec2::from_ints(11500, 2500))
+            .level(20)
+            .learn(Ab::ARENA_OF_BLOOD, 1)
+            .disarmed(),
+        Seat::dire(HeroId::DOOM_BRINGER)
+            .at(Vec2::from_ints(11820, 2500))
+            .level(11)
+            .disarmed(),
+    ])
+    .passive()
+    .expect_dota_bug(
+        "dota-742a-mars-arena-center-zero-vec-spear",
+        "Enemy at the exact centre of a 550u Arena of Blood takes no wall-spear damage (Dota 7.42a spears the hero standing exactly at the centre)",
+    )
+    .build();
+
+    s.advance(0.2.s());
+    let center = s.observe(doom).pos.into_inner();
+    let hp_before = s.observe(doom).hp;
+    s.hero(mars).cast_on(Ab::ARENA_OF_BLOOD, center);
+    s.advance(1.5.s());
+
+    (hp_before - s.observe(doom).hp)
+        .expect_dota_bug(
+            "dota-742a-mars-arena-center-zero-vec-spear",
+            "Enemy at the exact centre of a 550u Arena of Blood takes no wall-spear damage (Dota 7.42a spears the hero standing exactly at the centre for roughly 106)",
+        )
+        .assert_eq(0);
+}
+
+/// Known Dota 7.42a bug: Echo Shell (Lotus Orb) reflects Terrorblade's Sunder back onto him although
+/// he is debuff-immune (Black King Bar), so Dota 7.42a swaps the health back and leaves Terrorblade
+/// at full health. Patch 7.33c rules a debuff-immune unit out as a target of the reflected spell.
+/// `bota` enforces that rule: the reflected Sunder finds no valid target, only the original swap is
+/// settled and Terrorblade keeps the low health he took from the Axe.
+#[test]
+fn dota_bug_echo_shell_sunder_respects_debuff_immunity() {
+    let (mut s, [terrorblade, axe]) = TestServer::arena([
+        Seat::rad(HeroId::TERRORBLADE)
+            .level(18)
+            .learn(Ab::SUNDER, 3)
+            .item("item_black_king_bar")
+            .passive(),
+        Seat::dire(HeroId::AXE)
+            .east(220)
+            .level(18)
+            .hp(400)
+            .item("item_lotus_orb")
+            .passive(),
+    ])
+    .build();
+    s.hero(terrorblade)
+        .use_item("item_black_king_bar")
+        .until_cast();
+    s.hero(axe).use_item_on("item_lotus_orb", axe).until_cast();
+    s.hero(terrorblade).cast_on(Ab::SUNDER, axe).until_cast();
+    s.advance(450.ms());
+    s.observe(terrorblade).debuff_immune.assert_true();
+    s.observe(axe)
+        .hp
+        .assert_gt(s.observe(axe).max_hp.value() / 2);
+    s.observe(terrorblade)
+        .hp
+        .expect_dota_bug(
+            "dota-742a-echo-shell-sunder-debuff-immunity",
+            "Echo Shell applies Sunder to a debuff-immune enemy and changes the original swap",
+        )
+        .assert_lt(s.observe(terrorblade).max_hp.value() / 2);
+}
+
+/// Known Dota 7.42a bug: Scorched Earth lands no damage pulses on an enemy hero inside its
+/// radius, although the stock ability data and the 7.42 patch notes give every rank nonzero
+/// damage. `bota` enforces the intended rule: every enemy inside the radius takes the pulses.
+#[test]
+fn dota_bug_scorched_earth_damages_enemy_heroes_in_its_radius() {
+    let (mut s, [doom, sven]) = TestServer::arena([
+        Seat::rad(HeroId::DOOM_BRINGER)
+            .level(7)
+            .learn(Ab::SCORCHED_EARTH, 4)
+            .passive(),
+        Seat::dire(HeroId::SVEN).east(130).passive(),
+    ])
+    .build();
+    s.hero(doom).cast(Ab::SCORCHED_EARTH).until_cast();
+    s.advance(2.s());
+    s.observe(doom)
+        .ability(Ab::SCORCHED_EARTH)
+        .cooldown
+        .assert_gt(0.ms());
+
+    s.observe_damage(sven)
+        .by_ability(Ab::SCORCHED_EARTH)
+        .expect_dota_bug(
+            "dota-742a-scorched-earth-enemy-damage",
+            "Scorched Earth must damage the enemy hero standing in its radius",
+        )
+        .assert_gt(0);
+}
