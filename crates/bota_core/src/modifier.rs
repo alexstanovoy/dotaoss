@@ -378,22 +378,12 @@ macro_rules! with_modifier_kinds {
                 hp_pct: i32,
                 mana_pct: i32,
             },
-            5 =>
-            /// Walks slower, by `pct` percent of what it would.
-            Slowed {
-                pct: i32,
-            },
             6 =>
             /// Losing health over time to whoever put it on.
             Burning {
                 amount: i32,
                 kind: DamageKind,
                 lethal: bool,
-            },
-            7 =>
-            /// Walks faster, by `pct` percent of what it would.
-            Hastened {
-                pct: i32,
             },
             10 =>
             /// Wears less armor, and keeps less magic out, for standing near a dark presence.
@@ -424,11 +414,6 @@ macro_rules! with_modifier_kinds {
             Rot {
                 level: u8,
                 since: u32,
-            },
-            16 =>
-            /// Keeps less magic out for having been crossed by a requiem.
-            MagicBroken {
-                pct: i32,
             },
             17 =>
             /// Walks slower and takes periodic magical damage from Blood Grenade.
@@ -1513,12 +1498,10 @@ impl ModifierKind {
             ModifierKind::Recovery { .. } => EffectId::AEGIS_REGENERATION,
             ModifierKind::Mending { effect, .. } | ModifierKind::Clarity { effect, .. } => effect,
             ModifierKind::Fountain { .. } => EffectId::FOUNTAIN,
-            ModifierKind::Slowed { .. } => EffectId::SLOWED,
-            ModifierKind::Hastened { .. } | ModifierKind::Haste { .. } => EffectId::HASTENED,
+            ModifierKind::Haste { .. } => EffectId::HASTENED,
             ModifierKind::Burning { .. } => EffectId::BURNING,
             ModifierKind::FountainDamage { .. } => EffectId::FOUNTAIN_DAMAGE,
             ModifierKind::ArmorBroken { .. } => EffectId::ARMOR_BROKEN,
-            ModifierKind::MagicBroken { .. } => EffectId::MAGIC_BROKEN,
             ModifierKind::Guarded { .. } => EffectId::GUARDED,
             ModifierKind::Inspired { .. } => EffectId::INSPIRED,
             ModifierKind::Shadowraze { .. } => EffectId::SHADOWRAZE,
@@ -2008,8 +1991,7 @@ impl ModifierKind {
             | ModifierKind::ManaDrainImmunity { .. }
             | ModifierKind::BladeFury { .. }
             | ModifierKind::Omnislash { .. } => StatusFlags::MAGIC_IMMUNE,
-            ModifierKind::Slowed { .. }
-            | ModifierKind::ManaDrain { ally: false, .. }
+            ModifierKind::ManaDrain { ally: false, .. }
             | ModifierKind::DustRevealed { .. }
             | ModifierKind::CaduceusSlow { .. }
             | ModifierKind::EchoSabreSlow { .. } => StatusFlags::SLOWED,

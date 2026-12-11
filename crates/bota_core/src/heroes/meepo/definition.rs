@@ -48,6 +48,7 @@ const EFFECTS: &[EffectDef] = &[
     effect!(dispellable_debuff, FLING_SLOW).with_stat(stats::fling_slow),
     effect!(buff, FLING_CARRIER),
     effect!(buff, FLING_CARRIED),
+    effect!(dispellable_debuff, GEOSTRIKE_DEBUFF).with_stat(stats::geostrike_debuff),
 ];
 
 hero_entry!(

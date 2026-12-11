@@ -769,7 +769,6 @@ const NAMED: &[(IdSpace, u16, &str)] = &[
         "modifier_fountain_aura_buff",
     ),
     (IdSpace::Effect, EffectId::STUNNED.0, "modifier_stunned"),
-    (IdSpace::Effect, EffectId::SLOWED.0, "bota_slowed"),
     (IdSpace::Effect, EffectId::BURNING.0, "bota_burning"),
     (
         IdSpace::Effect,
@@ -783,7 +782,7 @@ const NAMED: &[(IdSpace, u16, &str)] = &[
     ),
     (
         IdSpace::Effect,
-        EffectId::PHASED.0,
+        EffectId::PHASE_BOOTS_ACTIVE.0,
         "modifier_item_phase_boots_active",
     ),
     (
@@ -824,7 +823,7 @@ const NAMED: &[(IdSpace, u16, &str)] = &[
     ),
     (
         IdSpace::Effect,
-        EffectId::MAGIC_BROKEN.0,
+        EffectId::REQUIEM_SLOW.0,
         "modifier_nevermore_requiem_slow",
     ),
     (

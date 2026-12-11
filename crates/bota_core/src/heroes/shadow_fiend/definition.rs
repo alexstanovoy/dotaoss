@@ -18,7 +18,7 @@ hero_entry!(
             strong_dispellable: true,
             ..debuff(17, "modifier_nevermore_requiem_fear")
         },
-        dispellable_debuff(18, "modifier_nevermore_requiem_slow"),
+        dispellable_debuff(18, "modifier_nevermore_requiem_slow").with_stat(stats::requiem_slow),
         fleeting(19, "modifier_nevermore_frenzy"),
         buff(20, "modifier_nevermore_feast_of_souls_linger"),
     ],

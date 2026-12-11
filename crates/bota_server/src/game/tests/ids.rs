@@ -102,14 +102,11 @@ fn every_modifier() -> Vec<ModifierKind> {
         ModifierKind::Phased,
         ModifierKind::Flying,
         ModifierKind::FountainInvulnerable,
-        ModifierKind::Slowed { pct: 0 },
-        ModifierKind::Hastened { pct: 0 },
         ModifierKind::Haste { pct: 0 },
         ModifierKind::ArmorBroken {
             armor: Fixed::ZERO,
             magic_pct: 0,
         },
-        ModifierKind::MagicBroken { pct: 0 },
         ModifierKind::Guarded {
             armor: 0,
             hp_per_second: 0,
@@ -1488,6 +1485,13 @@ fn every_modifier() -> Vec<ModifierKind> {
             EffectId::SEEDS_OF_SERENITY_AURA,
             EffectId::DESOLATOR_SOUL_STEALER,
             EffectId::ECHO_SABRE_HASTE,
+            EffectId::PHASE_BOOTS_ACTIVE,
+            EffectId::REQUIEM_SLOW,
+            EffectId::STORMCRAFTER_SLOW,
+            EffectId::RATTLECAGE_SLOW,
+            EffectId::OGRE_MAGI_FROST_ARMOR_SLOW,
+            EffectId::CREEP_SLOW,
+            EffectId::CREEP_HASTE,
         ]
         .into_iter()
         .map(|effect| ModifierKind::StatMod {
@@ -1510,11 +1514,8 @@ fn every_modifier() -> Vec<ModifierKind> {
             | ModifierKind::Clarity { .. }
             | ModifierKind::Fountain { .. }
             | ModifierKind::FountainDamage { .. }
-            | ModifierKind::Slowed { .. }
-            | ModifierKind::Hastened { .. }
             | ModifierKind::Haste { .. }
             | ModifierKind::ArmorBroken { .. }
-            | ModifierKind::MagicBroken { .. }
             | ModifierKind::Guarded { .. }
             | ModifierKind::Inspired { .. }
             | ModifierKind::Burning { .. }
@@ -1702,6 +1703,7 @@ fn every_specialist_modifier() -> Vec<ModifierKind> {
             EffectId::FLING_SLOW,
             EffectId::FLING_CARRIER,
             EffectId::FLING_CARRIED,
+            EffectId::GEOSTRIKE_DEBUFF,
         ]
         .into_iter()
         .map(|effect| ModifierKind::StatMod {
@@ -1752,11 +1754,9 @@ const MODIFIER_KEYS: &[(&str, &str)] = &[
     ("Clarity", "modifier_clarity_potion"),
     ("Fountain", "modifier_fountain_aura_buff"),
     ("Stunned", "modifier_stunned"),
-    ("Slowed", "bota_slowed"),
     ("Burning", "bota_burning"),
-    ("Hastened", "modifier_courier_burst"),
     ("Shielded", "modifier_courier_shield"),
-    ("Phased", "modifier_item_phase_boots_active"),
+    ("Phased", "modifier_phased"),
     ("FleshHeap", "modifier_pudge_innate_graft_flesh"),
     ("Souls", "modifier_nevermore_necromastery"),
     ("ArmorBroken", "modifier_nevermore_presence"),
@@ -1765,7 +1765,6 @@ const MODIFIER_KEYS: &[(&str, &str)] = &[
     ("Shadowraze", "modifier_nevermore_shadowraze_debuff"),
     ("Rot", "modifier_pudge_rot"),
     ("Feared", "modifier_nevermore_requiem_fear"),
-    ("MagicBroken", "modifier_nevermore_requiem_slow"),
     ("Feasting", "modifier_nevermore_frenzy"),
     ("FeastLinger", "modifier_nevermore_feast_of_souls_linger"),
     ("BloodGrenade", "modifier_item_blood_grenade_debuff"),

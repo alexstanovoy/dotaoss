@@ -9,7 +9,7 @@
 use bota_core::heroes::furion::TREANT_UNIT;
 use bota_core::heroes::furion::stats::CurseForm;
 use bota_core::{
-    BarrierKind, Dispel as CoreDispel, Laying, ModFlags, ModifierKind as Mk, StatDelta, rules as r,
+    BarrierKind, Dispel as CoreDispel, Laying, ModFlags, ModifierKind as Mk, rules as r,
 };
 use bota_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, EventKind, Fixed, MAX_PLANTED_TREES, Target,
@@ -75,8 +75,8 @@ struct TreantSpawnSpec {
     dur: u32,
     hp_delta: i32,
     dmg_delta: i32,
-    armor_delta: i16,
-    ms_delta: i16,
+    armor_delta: i32,
+    ms_delta: i32,
 }
 
 impl World {
@@ -221,8 +221,8 @@ impl World {
             dur: self.lv_ticks(np, &d.treant_duration, lvl),
             hp_delta: self.lv_int(np, &d.treant_health, lvl) - TREANT_UNIT.max_hp,
             dmg_delta: self.lv_int(np, &d.treant_damage, lvl) - TREANT_UNIT.damage,
-            armor_delta: ((self.lv_int(np, &d.treant_armor, lvl) - TREANT_UNIT.armor) * 10) as i16,
-            ms_delta: (self.lv_int(np, &d.treant_movespeed, lvl) - TREANT_UNIT.move_speed) as i16,
+            armor_delta: self.lv_int(np, &d.treant_armor, lvl) - TREANT_UNIT.armor,
+            ms_delta: self.lv_int(np, &d.treant_movespeed, lvl) - TREANT_UNIT.move_speed,
         };
         for spot in spots {
             self.spawn_treant_at(np, spot, &spec);
@@ -324,27 +324,18 @@ impl World {
             None,
             0,
         );
-        if spec.hp_delta != 0 || spec.dmg_delta != 0 {
+        if spec.hp_delta != 0 || spec.dmg_delta != 0 || spec.armor_delta != 0 || spec.ms_delta != 0
+        {
             self.stat_bonus.insert(
                 treant,
                 StatBonus {
                     max_hp: spec.hp_delta,
                     damage: spec.dmg_delta,
-                    ..Default::default()
+                    armor: spec.armor_delta,
+                    move_speed: (spec.ms_delta != 0)
+                        .then_some(TREANT_UNIT.move_speed + spec.ms_delta),
                 },
             );
-        }
-        if spec.armor_delta != 0 || spec.ms_delta != 0 {
-            let buff = Mk::stat_mod(
-                Ef::PHASED,
-                StatDelta {
-                    armor_tenths: spec.armor_delta,
-                    move_speed: spec.ms_delta,
-                    ..StatDelta::ZERO
-                },
-                ModFlags::UNDISPELLABLE,
-            );
-            self.apply_ability_mod(treant, buff, Some(np), Ab::FORCE_OF_NATURE, Some(spec.dur));
         }
         self.ensure_stats(treant);
         self.fill_pools(treant);

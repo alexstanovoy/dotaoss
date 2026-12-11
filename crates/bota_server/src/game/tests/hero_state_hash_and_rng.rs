@@ -3,10 +3,10 @@
 /// Internal engine-only unit tests for Shadow Fiend (`KEPT_INTERNAL`).
 /// All behavioral Shadow Fiend tests live in `crates/bota_e2e/tests/heroes_d_k/fiend.rs`.
 mod fiend {
-    use bota_core::{MELEE_CREEP, ModifierKind, rules};
+    use bota_core::{MELEE_CREEP, rules};
     use bota_proto::{AbilityId, EventKind, Fixed, HeroId, Inflictor, SlotId, Target, Team, Vec2};
 
-    use super::super::support::{carries, cast};
+    use super::super::support::cast;
     use crate::game::{UnitOrder, wire_id};
 
     const REQUIEM_SLOT: u8 = 5;
@@ -48,7 +48,7 @@ mod fiend {
         world.step();
         let torn = rules::NOMINAL_BP - (rules::NOMINAL_BP - own) * 105 / 100;
         assert_eq!(world.stats.get(foe).expect("settled").magic_resist_bp, torn);
-        assert!(carries(&world, foe, ModifierKind::MagicBroken { pct: 0 }));
+        assert!(world.has_effect(foe, bota_proto::EffectId::REQUIEM_SLOW));
     }
 
     /// A Scepter requiem of twenty souls flies out and back through rings of foes and friends, a

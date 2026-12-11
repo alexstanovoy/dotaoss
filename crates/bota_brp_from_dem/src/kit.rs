@@ -3234,7 +3234,7 @@ fn stat_modifier_catalogue() -> &'static FxHashMap<&'static str, Vec<CataloguedM
             }
             let effect = match item.effect {
                 bota_core::UseSpec::Invisibility(spec) => Some(spec.effect),
-                bota_core::UseSpec::Phase { .. } => Some(EffectId::PHASED),
+                bota_core::UseSpec::Phase { .. } => Some(EffectId::PHASE_BOOTS_ACTIVE),
                 bota_core::UseSpec::Blink {
                     on_land: Some(bota_core::BlinkLand::Swift { .. }),
                     ..
@@ -5642,7 +5642,7 @@ mod tests {
     fn phase_boots_not_double_counted_and_slows_and_uncapped_haste_apply() {
         let phase_eff = EffectView {
             effective_controls: 0,
-            id: EffectId::PHASED,
+            id: EffectId::PHASE_BOOTS_ACTIVE,
             ticks_left: Some(90),
             stacks: None,
             caster: None,

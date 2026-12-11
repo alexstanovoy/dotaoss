@@ -230,16 +230,12 @@ impl World {
             UseSpec::Dispense => self.dispense_ward(user, slot, target),
             UseSpec::Teleport(scroll) => self.begin_teleport(user, target, scroll, def.duration),
             UseSpec::SwitchMode => self.switch_mode(user, slot),
-            UseSpec::Phase {
-                pct,
-                ranged_pct,
-                ticks,
-            } => {
+            UseSpec::Phase { ticks, .. } => {
                 let ranged = self
                     .stats
                     .get(user)
                     .is_some_and(|stats| stats.projectile_speed.is_some());
-                self.walk_through(user, if ranged { ranged_pct } else { pct }, ticks, with)
+                self.walk_through(user, ranged, ticks, with)
             }
             UseSpec::Blink { range, on_land } => {
                 self.use_blink_with_land(user, item, target, self.reach_of(user, range), on_land)

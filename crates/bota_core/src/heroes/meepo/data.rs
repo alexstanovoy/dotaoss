@@ -279,6 +279,21 @@ pub const MEEPO_GEOMANCY: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+/// The values of [`MEEPO_GEOMANCY`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct MeepoGeomancyValues {
+    /// `water_move_slow`.
+    pub water_move_slow: Lv,
+    /// `water_slow_duration`.
+    pub water_slow_duration: Lv,
+}
+
+/// The values of [`MEEPO_GEOMANCY`].
+pub const MEEPO_GEOMANCY_V: MeepoGeomancyValues = MeepoGeomancyValues {
+    water_move_slow: Lv::plain(&MEEPO_GEOMANCY.values[3]),
+    water_slow_duration: Lv::plain(&MEEPO_GEOMANCY.values[4]),
+};
+
 pub const MEEPO_DIVIDED_WE_STAND: AbilityData = AbilityData {
     key: "meepo_divided_we_stand",
     behavior: B::PASSIVE,

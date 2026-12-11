@@ -780,7 +780,7 @@ fn phase_boots_increase_melee_turn_rate_while_active() {
         .build();
         if active {
             s.hero(pudge).use_item("item_phase_boots");
-            s.expect_effect(pudge, EffectId::PHASED);
+            s.expect_effect(pudge, EffectId::PHASE_BOOTS_ACTIVE);
         }
         let old = s.view(pudge).facing;
         let behind = east(s.view(pudge).pos, -600);

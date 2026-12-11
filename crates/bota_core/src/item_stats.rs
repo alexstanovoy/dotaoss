@@ -4,7 +4,14 @@
 
 use bota_proto::{Attribute, ItemId};
 
-use crate::{EffectStat, Laying, StatDelta};
+use crate::effect_stat::effect_forms;
+use crate::{EffectStat, Laying, StatDelta, UseSpec};
+
+effect_forms! {
+    /// Who wears Phase Boots' active: a hero that fights up close or from afar, each with a speed
+    /// of its own.
+    PhaseBootsForm { Melee, Ranged }
+}
 
 /// The attack speed of the swing Echo Sabre's strike gives its wearer: a number of bota's own,
 /// the script of the item holds none.
@@ -38,6 +45,24 @@ pub fn foragers_stats(laying: &Laying<'_>) -> EffectStat {
         str_tenths,
         agi_tenths,
         int_tenths,
+        ..StatDelta::ZERO
+    })
+}
+
+/// Phase Boots' active: the speed it gives, and the phasing the modifier carries as a flag.
+pub fn phase_boots_active(laying: &Laying<'_>) -> EffectStat {
+    let UseSpec::Phase {
+        pct, ranged_pct, ..
+    } = laying.item(ItemId::PHASE_BOOTS).effect
+    else {
+        panic!("Phase Boots' active is a phase");
+    };
+    let pct = match laying.form() {
+        PhaseBootsForm::Melee => pct,
+        PhaseBootsForm::Ranged => ranged_pct,
+    };
+    EffectStat::of(StatDelta {
+        move_speed_pct: pct as i16,
         ..StatDelta::ZERO
     })
 }

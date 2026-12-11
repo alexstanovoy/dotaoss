@@ -20,6 +20,9 @@ pub struct StatBonus {
     pub damage: i32,
     #[state_hash(ext = 0x01)]
     pub move_speed: Option<i32>,
+    /// Whole points of armor it has beyond its kind's.
+    #[state_hash(ext = 0x02)]
+    pub armor: i32,
 }
 
 /// Which tier a building is, from one up.

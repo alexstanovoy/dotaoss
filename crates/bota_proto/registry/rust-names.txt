@@ -471,7 +471,7 @@ effect modifier_clarity_potion CLARITY
 effect modifier_fountain_aura_buff FOUNTAIN
 effect modifier_courier_burst HASTENED
 effect modifier_courier_shield SHIELDED
-effect modifier_item_phase_boots_active PHASED
+effect modifier_item_phase_boots_active PHASE_BOOTS_ACTIVE
 effect modifier_pudge_innate_graft_flesh FLESH_HEAP
 effect modifier_nevermore_necromastery SOULS
 effect modifier_nevermore_presence ARMOR_BROKEN
@@ -480,7 +480,7 @@ effect modifier_flagbearer_creep_aura_effect INSPIRED
 effect modifier_nevermore_shadowraze_debuff SHADOWRAZE
 effect modifier_pudge_rot ROT
 effect modifier_nevermore_requiem_fear FEARED
-effect modifier_nevermore_requiem_slow MAGIC_BROKEN
+effect modifier_nevermore_requiem_slow REQUIEM_SLOW
 effect modifier_nevermore_frenzy FEASTING
 effect modifier_nevermore_feast_of_souls_linger FEAST_LINGER
 effect modifier_item_blood_grenade_debuff BLOOD_GRENADE
@@ -890,3 +890,7 @@ effect bota_muted MUTED
 effect modifier_item_stormcrafter_slow STORMCRAFTER_SLOW
 effect modifier_item_rattlecage_slow RATTLECAGE_SLOW
 effect modifier_ogre_magi_frost_armor_slow OGRE_MAGI_FROST_ARMOR_SLOW
+effect modifier_meepo_geostrike_debuff GEOSTRIKE_DEBUFF
+effect modifier_creep_slow CREEP_SLOW
+effect modifier_creep_haste CREEP_HASTE
+effect modifier_phased PHASED

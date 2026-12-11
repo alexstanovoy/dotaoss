@@ -293,15 +293,6 @@ pub(crate) fn cast(world: &mut World, slot: u8, target: Target) -> Vec<Event> {
     seat_order(world, Order::Cast { slot, target })
 }
 
-/// Whether a unit carries an effect of one kind right now, whatever there is
-/// of it.
-pub(crate) fn carries(world: &World, entity: Entity, kind: ModifierKind) -> bool {
-    world
-        .modifiers
-        .get(entity)
-        .is_some_and(|on_it| on_it.active().any(|held| held.kind.same_kind(kind)))
-}
-
 /// A spot with nothing standing within 800 units, and hero-sized room from
 /// 100 west to 700 east of it, 200 either side.
 pub(crate) fn an_empty_spot(world: &World) -> Vec2 {

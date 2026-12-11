@@ -231,9 +231,9 @@ pub const POLICY: Policy = Policy {
         ),
         ("brewmaster_primal_split.tooltip_storm_brewling_hp", TOOLTIP),
         // Meepo: the clones' damage and experience penalties, the zero numbers kept for them,
-        // Earthbind's Megameepo offset, Fling's flight and vision, and Geomancy's terrain bonuses
-        // are not modelled; Divided We Stand's learn levels are the core's schedule, and the
-        // radius and clone count the tooltips show are the client's.
+        // Earthbind's Megameepo offset, Fling's flight and vision, and Geomancy's tree and dirt
+        // bonuses are not modelled (its water slow is); Divided We Stand's learn levels are the
+        // core's schedule, and the radius and clone count the tooltips show are the client's.
         ("meepo_divided_we_stand.AbilityDamage", UNMODELLED),
         ("meepo_divided_we_stand.attribute_penalty_pct", UNMODELLED),
         ("meepo_divided_we_stand.dps_penalty_pct", UNMODELLED),
@@ -250,8 +250,6 @@ pub const POLICY: Policy = Policy {
         ("meepo_geomancy.dirt_move_speed", UNMODELLED),
         ("meepo_geomancy.tree_radius", UNMODELLED),
         ("meepo_geomancy.tree_regen", UNMODELLED),
-        ("meepo_geomancy.water_move_slow", UNMODELLED),
-        ("meepo_geomancy.water_slow_duration", UNMODELLED),
         // Obsolete pre-7.42a ability values kept in Valve's KV scripts after mechanics changed or
         // were removed in 7.42a, values read from unit data instead of ability KVs, plus
         // tooltip-only counts/ranges.

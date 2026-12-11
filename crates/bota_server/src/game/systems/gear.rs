@@ -1,14 +1,15 @@
 //! Items carried and abilities held: what they add, and what they cost.
 
+use bota_core::item_stats::PhaseBootsForm;
 use bota_core::{
-    AllyUse, Berth, Carried, CarriedItem, Catalogue, DisassembleRule, ITEMS, ItemDef,
-    MAX_COMPONENTS, Mend, ModifierKind, Pool, PurchaseCarrier, PurchaseContext, Spends,
+    AllyUse, Berth, Carried, CarriedItem, Catalogue, DisassembleRule, ITEMS, ItemDef, Laying,
+    MAX_COMPONENTS, Mend, ModFlags, ModifierKind, Pool, PurchaseCarrier, PurchaseContext, Spends,
     clamp_to_map, hero_def, item_def, move_towards, place_shop_purchase, purchase_pool, rules,
     shop_access,
 };
 use bota_proto::{
-    AbilityId, Aim, Attribute, EventKind, Fixed, HeroId, Inflictor, ItemId, RejectReason, SlotId,
-    Target, Vec2,
+    AbilityId, Aim, Attribute, EffectId, EventKind, Fixed, HeroId, Inflictor, ItemId, RejectReason,
+    SlotId, Target, Vec2,
 };
 
 use crate::game::{
@@ -1674,14 +1675,32 @@ impl World {
         (restored, refilled)
     }
 
-    /// Walks whoever used an item faster, and through whatever is in the way.
-    pub fn walk_through(&mut self, user: Entity, pct: i32, ticks: u32, with: Inflictor) -> bool {
-        for kind in [ModifierKind::Hastened { pct }, ModifierKind::Phased] {
-            self.put_modifier(
-                user,
-                Modifier::new(kind, Some(user), Some(with), Some(ticks)),
-            );
-        }
+    /// Walks whoever used Phase Boots faster, and through whatever is in the way: one modifier,
+    /// as Dota lays it, whose speed depends on whether the user attacks from afar.
+    pub fn walk_through(
+        &mut self,
+        user: Entity,
+        ranged: bool,
+        ticks: u32,
+        with: Inflictor,
+    ) -> bool {
+        let form = if ranged {
+            PhaseBootsForm::Ranged
+        } else {
+            PhaseBootsForm::Melee
+        };
+        let laying = Laying::unbonused(0)
+            .with_item(ItemId::PHASE_BOOTS, 1, 0)
+            .with_form(form);
+        let kind = ModifierKind::stat_mod(
+            EffectId::PHASE_BOOTS_ACTIVE,
+            Self::effect_stat(EffectId::PHASE_BOOTS_ACTIVE, &laying).delta,
+            ModFlags::PHASED,
+        );
+        self.put_modifier(
+            user,
+            Modifier::new(kind, Some(user), Some(with), Some(ticks)),
+        );
         true
     }
 

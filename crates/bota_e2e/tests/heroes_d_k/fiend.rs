@@ -499,7 +499,8 @@ fn requiem_lines_point_blank_fear_no_mr_tear_and_zero_souls() {
         foe_mr0,
         "7.42a Requiem tears no MR"
     );
-    s.expect_no_effect(foe, Ef::MAGIC_BROKEN);
+    // The slow rides on Dota's `modifier_nevermore_requiem_slow`, which tears no resistance.
+    s.expect_effect(foe, Ef::REQUIEM_SLOW);
     assert!(s.view(foe).pos.x > arena_east(100).x);
     assert_eq!(
         s.events_for(sf)

@@ -242,11 +242,15 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
     fleeting(2, "modifier_clarity_potion"),
     buff(3, "modifier_fountain_aura_buff"),
     strong_debuff(4, "modifier_stunned"),
-    dispellable_debuff(5, "bota_slowed"),
+    // Retired: no Dota modifier is a slow in general; each slow is its source's own.
+    EffectDef {
+        retired: true,
+        ..dispellable_debuff(5, "bota_slowed")
+    },
     debuff(6, "bota_burning"),
     fleeting(7, "modifier_courier_burst"),
     buff(8, "modifier_courier_shield"),
-    buff(9, "modifier_item_phase_boots_active"),
+    buff(9, "modifier_item_phase_boots_active").with_stat(crate::item_stats::phase_boots_active),
     buff(13, "modifier_tower_armor_bonus"),
     buff(14, "modifier_flagbearer_creep_aura_effect"),
     dispellable_debuff(21, "modifier_item_blood_grenade_debuff")
@@ -561,6 +565,9 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         .with_stat(crate::item_stats::rattlecage_slow),
     dispellable_debuff(1076, "modifier_ogre_magi_frost_armor_slow")
         .with_stat(crate::neutral_stats::ogre_frost_armor_slow),
+    dispellable_debuff(1078, "modifier_creep_slow").with_stat(crate::creep_stats::creep_slow),
+    buff(1079, "modifier_creep_haste").with_stat(crate::creep_stats::creep_haste),
+    buff(1080, "modifier_phased"),
 ];
 
 const fn hero_effect_count() -> usize {

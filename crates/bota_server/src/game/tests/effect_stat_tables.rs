@@ -19,7 +19,7 @@ use syn::visit_mut::{self, VisitMut};
 use syn::{Expr, ExprStruct, Member};
 
 /// The effects the world still lays with a stat change written in place, not yet on a table.
-const INLINE: &[&str] = &["LICH_SINISTER_GAZE", "PHASED", "SLOWED"];
+const INLINE: &[&str] = &["LICH_SINISTER_GAZE"];
 
 /// The effects laid with a change written in place from numbers their table gave at the cast and
 /// a system kept: each has a table, which some table call names.
@@ -73,11 +73,7 @@ const SNAPSHOT: &[&str] = &[
 /// The stat-change literals (`StatDelta { .. }` with a field of its own) each file still writes,
 /// whatever effect they end up on, but for the changes of a [`SNAPSHOT`] laying: the change a
 /// laying above cannot name keeps its count here.
-const LITERALS: &[(&str, usize)] = &[
-    ("systems/furion.rs", 1),
-    ("systems/lich.rs", 1),
-    ("systems/meepo.rs", 1),
-];
+const LITERALS: &[(&str, usize)] = &[("systems/lich.rs", 1)];
 
 fn game_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("src/game")

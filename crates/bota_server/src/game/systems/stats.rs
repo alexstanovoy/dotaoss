@@ -70,9 +70,7 @@ use bota_core::{
     intelligence_magic_resist_bp, item_def, rules, scaled_primary_damage, soul_damage, spell_buff,
     stat_talent,
 };
-use bota_proto::{
-    AbilityId, Attributes, EffectId, Fixed, Inflictor, ItemId, ModifierSpec, TalentSlot,
-};
+use bota_proto::{AbilityId, Attributes, EffectId, Fixed, ItemId, ModifierSpec, TalentSlot};
 
 use crate::game::{
     AbilityBook, AppliedModifiers, Def, Entity, EntityAllocator, Health, Illusion, Inventory,
@@ -2614,6 +2612,7 @@ fn base_stat_block(
     if let Some(bonus) = cx.bonus.get(entity) {
         now.max_hp = sat_fixed_add(now.max_hp, sat_fixed_int(bonus.max_hp));
         now.damage = now.damage.saturating_add(bonus.damage);
+        now.armor += Fixed::from_int(bonus.armor);
         if let Some(speed) = bonus.move_speed {
             now.move_speed = Fixed::from_int(speed);
         }
@@ -3929,10 +3928,7 @@ fn fold_modifier(
                 now.attack_speed += Fixed::from_int(bonus_as);
             }
         }
-        ModifierKind::Slowed { pct } => sums.pace.change(-pct.clamp(0, 100)),
-        ModifierKind::Hastened { pct } | ModifierKind::Haste { pct } => {
-            sums.pace.change(pct.max(0));
-        }
+        ModifierKind::Haste { pct } => sums.pace.change(pct.max(0)),
         ModifierKind::Shadowraze { stacks, slow_pct } if slow_pct > 0 => {
             sums.pace.change(
                 -i32::from(stacks)
@@ -4083,7 +4079,6 @@ fn fold_modifier(
             );
             sums.pace.change(pct.max(0));
         }
-        ModifierKind::MagicBroken { pct } => let_more_magic_through(now, pct),
         ModifierKind::Ethereal { pct } => {
             sums.ethereal_pct = Some(sums.ethereal_pct.map_or(pct, |had| had.max(pct)));
         }
@@ -4127,15 +4122,7 @@ fn fold_modifier(
             now.invulnerable = true;
             sums.min_pace_floor = sums.min_pace_floor.max(rules::COURIER_FOUNTAIN_SPEED);
         }
-        ModifierKind::Phased => {
-            now.phased = true;
-            if !wearer.ranged
-                && held.inflictor == Some(Inflictor::Item(ItemId::PHASE_BOOTS))
-                && now.turn_rate > 0
-            {
-                now.turn_rate = now.turn_rate.max(rules::TOWER_TURN_RATE_BRADS);
-            }
-        }
+        ModifierKind::Phased => now.phased = true,
         ModifierKind::Flying => {
             now.flies = true;
             now.flying_vision = true;
@@ -4499,6 +4486,11 @@ fn fold_stat_mod(
         delta = crate::game::World::effect_stat(effect, &laying).delta;
     }
     match effect {
+        EffectId::PHASE_BOOTS_ACTIVE => {
+            if !wearer.ranged && now.turn_rate > 0 {
+                now.turn_rate = now.turn_rate.max(rules::TOWER_TURN_RATE_BRADS);
+            }
+        }
         EffectId::PHANTASM_INVULN | EffectId::INFEST => {
             banish_out_of_world(now, true);
             return;

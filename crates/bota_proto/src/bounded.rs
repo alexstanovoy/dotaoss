@@ -705,4 +705,17 @@ mod tests {
         assert_eq!(EffectId::HARPY_TAKE_OFF, EffectId(1072));
         assert_eq!(EffectId::MUTED, EffectId(1073));
     }
+
+    #[test]
+    fn effects_that_took_over_a_generic_slow_or_phase_are_appended_after_it() {
+        assert_eq!(EffectId::STORMCRAFTER_SLOW, EffectId(1074));
+        assert_eq!(EffectId::RATTLECAGE_SLOW, EffectId(1075));
+        assert_eq!(EffectId::OGRE_MAGI_FROST_ARMOR_SLOW, EffectId(1076));
+        assert_eq!(EffectId::GEOSTRIKE_DEBUFF, EffectId(1077));
+        assert_eq!(EffectId::CREEP_SLOW, EffectId(1078));
+        assert_eq!(EffectId::CREEP_HASTE, EffectId(1079));
+        assert_eq!(EffectId::PHASED, EffectId(1080));
+        assert_eq!(EffectId::PHASE_BOOTS_ACTIVE, EffectId(9));
+        assert_eq!(EffectId::REQUIEM_SLOW, EffectId(18));
+    }
 }

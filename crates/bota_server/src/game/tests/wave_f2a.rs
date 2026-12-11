@@ -660,7 +660,15 @@ fn dormant_bkb_debuffs_do_not_emit_wire_status_flags() {
     let (mut world, hero, foe) = arena_heroes(HeroId::SVEN, HeroId::LION, 400);
     put_from(&mut world, hero, ModifierKind::SpellImmunity, hero, 60);
     put_from(&mut world, hero, ModifierKind::Stunned, foe, 90);
-    put_from(&mut world, hero, ModifierKind::Slowed { pct: 40 }, foe, 90);
+    let slow = ModifierKind::stat_mod(
+        EffectId::STORMCRAFTER_SLOW,
+        bota_core::StatDelta {
+            move_speed_pct: -40,
+            ..bota_core::StatDelta::ZERO
+        },
+        bota_core::ModFlags::NONE,
+    );
+    put_from(&mut world, hero, slow, foe, 90);
     put_from(&mut world, hero, ModifierKind::Feared, foe, 90);
     world.put_modifier(
         hero,

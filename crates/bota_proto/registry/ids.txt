@@ -333,7 +333,7 @@ effect 1 live modifier_flask_healing
 effect 2 live modifier_clarity_potion
 effect 3 live modifier_fountain_aura_buff
 effect 4 live modifier_stunned
-effect 5 live bota_slowed
+effect 5 retired bota_slowed
 effect 6 live bota_burning
 effect 7 live modifier_courier_burst
 effect 8 live modifier_courier_shield
@@ -2594,6 +2594,10 @@ effect 1073 live bota_muted
 effect 1074 live modifier_item_stormcrafter_slow
 effect 1075 live modifier_item_rattlecage_slow
 effect 1076 live modifier_ogre_magi_frost_armor_slow
+effect 1077 live modifier_meepo_geostrike_debuff
+effect 1078 live modifier_creep_slow
+effect 1079 live modifier_creep_haste
+effect 1080 live modifier_phased
 
 unit 0 live npc_dota_hero_pudge
 unit 1 live npc_dota_hero_nevermore

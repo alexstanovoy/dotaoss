@@ -1,12 +1,13 @@
 //! Waves: putting them on the map and walking them down their lane.
 
 use bota_core::{
-    FLAGBEARER_CREEP, MEGA_FLAGBEARER_CREEP, MEGA_MELEE_CREEP, MEGA_RANGED_CREEP, MEGA_SIEGE_CREEP,
-    MELEE_CREEP, ModifierKind, RANGED_CREEP, SIEGE_CREEP, SUPER_FLAGBEARER_CREEP,
-    SUPER_MELEE_CREEP, SUPER_RANGED_CREEP, SUPER_SIEGE_CREEP, StructureId, UnitDef, WavePlan,
-    creep_spawn_pos, latest_wave, rules, spawn_offsets, team_index, wave_at, wave_plan,
+    FLAGBEARER_CREEP, Laying, MEGA_FLAGBEARER_CREEP, MEGA_MELEE_CREEP, MEGA_RANGED_CREEP,
+    MEGA_SIEGE_CREEP, MELEE_CREEP, ModFlags, ModifierKind, RANGED_CREEP, SIEGE_CREEP,
+    SUPER_FLAGBEARER_CREEP, SUPER_MELEE_CREEP, SUPER_RANGED_CREEP, SUPER_SIEGE_CREEP, StructureId,
+    UnitDef, WavePlan, creep_spawn_pos, latest_wave, rules, spawn_offsets, team_index, wave_at,
+    wave_plan,
 };
-use bota_proto::{CreepTier, Team, Vec2};
+use bota_proto::{CreepTier, EffectId, Team, Vec2};
 
 use crate::game::{
     Entity, LandingBody, March, Modifier, Purpose, UnitOrder, World, advance_waypoint,
@@ -432,19 +433,13 @@ fn early_creep_speed_modifier(wave: u32, team: Team, lane: u8) -> Option<Modifie
     if wave > rules::EARLY_CREEP_SPEED_LAST_WAVE {
         return None;
     }
-    match (team, lane) {
-        (Team::Radiant, rules::LANE_BOT) | (Team::Dire, rules::LANE_TOP) => {
-            Some(ModifierKind::Hastened {
-                pct: rules::EARLY_CREEP_SAFE_HASTE_PCT,
-            })
-        }
-        (Team::Radiant, rules::LANE_TOP) | (Team::Dire, rules::LANE_BOT) => {
-            Some(ModifierKind::Slowed {
-                pct: rules::EARLY_CREEP_OFFLANE_SLOW_PCT,
-            })
-        }
-        _ => None,
-    }
+    let effect = match (team, lane) {
+        (Team::Radiant, rules::LANE_BOT) | (Team::Dire, rules::LANE_TOP) => EffectId::CREEP_HASTE,
+        (Team::Radiant, rules::LANE_TOP) | (Team::Dire, rules::LANE_BOT) => EffectId::CREEP_SLOW,
+        _ => return None,
+    };
+    let stat = World::effect_stat(effect, &Laying::unbonused(0));
+    Some(ModifierKind::stat_mod(effect, stat.delta, ModFlags::NONE))
 }
 
 /// The kinds a wave is made of, in the order they are placed.

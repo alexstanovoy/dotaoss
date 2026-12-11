@@ -3,11 +3,10 @@
 
 use bota_core::heroes::meepo::data::{
     MEEPO_DIVIDED_WE_STAND_V, MEEPO_EARTHBIND_V, MEEPO_FLING_RELEASE_V, MEEPO_GEOMANCY,
-    MEEPO_PETRIFY_V, MEEPO_POOF_V, MEEPO_RANSACK_V,
+    MEEPO_GEOMANCY_V, MEEPO_PETRIFY_V, MEEPO_POOF_V, MEEPO_RANSACK_V,
 };
 use bota_core::{
-    Buff, Control, Lv, ModFlags, ModifierKind, Stat, StatDelta, clamp_to_map, kind_def,
-    point_along, rules,
+    Buff, Control, Lv, ModFlags, ModifierKind, Stat, clamp_to_map, kind_def, point_along, rules,
 };
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind, Vec2};
 
@@ -20,8 +19,6 @@ use crate::game::{
 const GEOMANCY_TREE_RADIUS: Lv = Lv::plain(&MEEPO_GEOMANCY.values[0]);
 pub(super) const GEOMANCY_TREE_REGEN: Lv = Lv::plain(&MEEPO_GEOMANCY.values[1]);
 pub(super) const GEOMANCY_DIRT_MOVE_SPEED: Lv = Lv::plain(&MEEPO_GEOMANCY.values[2]);
-const GEOMANCY_WATER_MOVE_SLOW: Lv = Lv::plain(&MEEPO_GEOMANCY.values[3]);
-const GEOMANCY_WATER_SLOW_DURATION: Lv = Lv::plain(&MEEPO_GEOMANCY.values[4]);
 
 /// Where Divided We Stand's clones step out, around the main Meepo (up to 4 clones at max level).
 const CLONE_OFFSETS: [(i32, i32); 4] = [(150, 0), (-150, 0), (0, 150), (0, -150)];
@@ -236,11 +233,8 @@ impl World {
             && self.pos(by).is_some_and(|at| self.in_water(at))
         {
             let slow = ModifierKind::stat_mod(
-                EffectId::SLOWED,
-                StatDelta {
-                    move_speed_pct: -GEOMANCY_WATER_MOVE_SLOW.at(0).int() as i16,
-                    ..StatDelta::ZERO
-                },
+                EffectId::GEOSTRIKE_DEBUFF,
+                self.laid_stat(EffectId::GEOSTRIKE_DEBUFF, by, 0).delta,
                 ModFlags::NONE,
             );
             self.apply_ability_stat_mod(
@@ -248,7 +242,7 @@ impl World {
                 slow,
                 Some(by),
                 AbilityId::GEOMANCY,
-                Some(GEOMANCY_WATER_SLOW_DURATION.at(0).secs().ticks()),
+                Some(MEEPO_GEOMANCY_V.water_slow_duration.at(0).secs().ticks()),
             );
         }
         let Some(rank) = self.learned_rank(by, AbilityId::RANSACK) else {
