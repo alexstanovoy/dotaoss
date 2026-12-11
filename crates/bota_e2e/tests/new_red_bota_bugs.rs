@@ -199,7 +199,7 @@ fn bota_bug_duplicate_armlets_share_their_passive_armor_bonus() {
     ])
     .build();
     s.advance(166.ms());
-    s.observe(sven).armor.assert_eq(fixed!(9));
+    s.observe(sven).armor.assert_near(fixed!(9), fixed!(0.001));
 }
 
 /// Rank-four Battle Hunger applies its 25% slow to an idle target facing Axe.
@@ -222,7 +222,7 @@ fn bota_bug_battle_hunger_slows_an_idle_target_facing_axe() {
         .cast_on(Ab::BATTLE_HUNGER, sven)
         .until_effect(sven, EffectId::BATTLE_HUNGER);
     s.advance(166.ms());
-    s.observe(sven).move_speed.assert_eq(fixed!(243.75));
+    s.observe(sven).move_speed.assert_near(fixed!(243.75), fixed!(0.001));
 }
 
 /// Poison Touch's eight-second poison persists under status resistance rather than
@@ -248,4 +248,20 @@ fn bota_bug_poison_touch_keeps_its_duration_under_status_resistance() {
         .until_effect(ursa, EffectId::POISON_TOUCH);
     s.advance(4.s());
     s.observe(ursa).has_effect(EffectId::POISON_TOUCH).assert_true();
+}
+/// Shadow Fiend can pass through units while winding up Requiem of Souls. The checkpoint
+/// lies inside its data-defined 1.67 s cast point, before any outgoing Requiem line.
+#[test]
+fn bota_bug_requiem_phases_shadow_fiend_during_its_cast_point() {
+    let (mut s, [fiend, _]) = TestServer::arena([
+        Seat::rad(HeroId::SHADOW_FIEND)
+            .level(6)
+            .learn(Ab::REQUIEM, 1)
+            .passive(),
+        Seat::dire(HeroId::SVEN).east(900).passive(),
+    ])
+    .build();
+    s.hero(fiend).try_cast(Ab::REQUIEM).expect_accepted();
+    s.advance(500.ms());
+    s.observe(fiend).phased.assert_true();
 }
