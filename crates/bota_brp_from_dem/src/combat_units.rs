@@ -5,7 +5,7 @@
 //! from the druid's own. The index remembers what the state samples showed under each name, so
 //! the projection can give a recipient or a healer its own entity instead of its owner's.
 
-use bota_proto::{EntityId, SlotId, Team};
+use bota_proto::{EntityId, SlotId, Team, Vec2};
 use rustc_hash::FxHashMap;
 
 /// How long a unit stays nameable after a sample last showed it. A line may describe a unit that
@@ -61,20 +61,62 @@ pub(crate) struct CombatUnit {
     pub owner: Option<SlotId>,
 }
 
+/// Where a sample showed a unit and the health it had then.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Sighting {
+    pub pos: Vec2,
+    /// Its health on the latest sample.
+    pub health: i32,
+    /// Its health on the sample before, the health a line of the latest sample's stretch may
+    /// still report.
+    pub previous_health: i32,
+}
+
 #[derive(Clone, Copy)]
 struct Seen {
     unit: CombatUnit,
     tick: u32,
+    sighting: Option<Sighting>,
 }
+
+/// What a combat log line tells of the unit it names, besides its name and side.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Clue {
+    /// Nothing more: a standing unit, the one nearest to `near` when several share the name.
+    Standing,
+    /// Its health right after the line, as a damage or heal line reports it.
+    Health(i32),
+    /// It fell to a blow of this much damage: the unit of that name the latest samples stopped
+    /// showing standing, or one still standing with no more health than the blow took.
+    Fell(i32),
+}
+
+/// How recently a fallen unit must have stood to be the one a death line speaks of: two samples.
+const FALL_WINDOW: u32 = 4;
+
+/// How far from the other party of a line a same-named unit may stand and still be taken for the
+/// one the line speaks of: past the longest attack and cast reach of a creep or summon.
+const MAX_REACH: i64 = 1_600;
+
+/// Health a unit may regain or lose to regeneration between two samples while a line reports it.
+const HEALTH_SLACK: i32 = 8;
 
 /// Units by NPC name and side, from the latest state samples.
 #[derive(Default)]
 pub(crate) struct CombatUnits {
-    sides: [FxHashMap<Box<str>, Vec<Seen>>; 2],
+    /// Radiant, Dire and the neutral side.
+    sides: [FxHashMap<Box<str>, Vec<Seen>>; 3],
+    /// The latest sample's tick: the units it showed stand now.
+    latest: u32,
+    /// Units a death line was already taken to speak of: a unit falls once.
+    fallen: std::cell::RefCell<rustc_hash::FxHashSet<EntityId>>,
 }
 
 fn side(team: Team) -> Option<usize> {
-    bota_core::side_index(team)
+    match team {
+        Team::Neutral => Some(2),
+        team => bota_core::side_index(team),
+    }
 }
 
 /// The name a unit is looked up by: its level or copy number is left out, since a line names the
@@ -87,23 +129,176 @@ fn kind_of(name: &str) -> &str {
 impl CombatUnits {
     pub(crate) fn clear(&mut self) {
         self.sides.iter_mut().for_each(FxHashMap::clear);
+        self.fallen.get_mut().clear();
     }
 
     /// A sample at `tick` shows `unit` standing under `name`.
+    #[cfg(test)]
     pub(crate) fn observe(&mut self, tick: u32, name: &str, team: Team, unit: CombatUnit) {
+        self.observe_at(tick, name, team, unit, None);
+    }
+
+    /// A sample at `tick` shows `unit` standing under `name` at `pos` with `health`.
+    pub(crate) fn observe_at(
+        &mut self,
+        tick: u32,
+        name: &str,
+        team: Team,
+        unit: CombatUnit,
+        at: Option<(Vec2, i32)>,
+    ) {
         let Some(side) = side(team) else {
             return;
         };
+        self.latest = self.latest.max(tick);
         let (map, name) = (&mut self.sides[side], kind_of(name));
         if !map.contains_key(name) {
             map.insert(name.into(), Vec::new());
         }
         let seen = map.get_mut(name).expect("inserted above");
-        if let Some(held) = seen.iter_mut().find(|held| held.unit.id == unit.id) {
-            *held = Seen { unit, tick };
+        let held = seen.iter_mut().find(|held| held.unit.id == unit.id);
+        let previous = held.as_deref().and_then(|held| {
+            let before = held.sighting?;
+            Some(if held.tick < tick {
+                before.health
+            } else {
+                before.previous_health
+            })
+        });
+        let sighting = at.map(|(pos, health)| Sighting {
+            pos,
+            health,
+            previous_health: previous.unwrap_or(health),
+        });
+        let next = Seen {
+            unit,
+            tick,
+            sighting,
+        };
+        if let Some(held) = held {
+            *held = next;
         } else if seen.len() < MAX_PER_NAME {
-            seen.push(Seen { unit, tick });
+            seen.push(next);
         }
+    }
+
+    /// Where the latest sample that showed `id` saw it.
+    pub(crate) fn position(&self, id: EntityId) -> Option<Vec2> {
+        self.sides
+            .iter()
+            .flat_map(FxHashMap::values)
+            .flatten()
+            .find(|seen| seen.unit.id == id)
+            .and_then(|seen| seen.sighting)
+            .map(|sighting| sighting.pos)
+    }
+
+    /// The unit a line speaks of, as the state tells it apart from others of its name: the only
+    /// one of `wanted` kind under `name` (and `owner`, when known), or else the one `clue` and
+    /// the line's other party at `near` single out. `None` while the state cannot tell.
+    pub(crate) fn resolve(
+        &self,
+        name: &str,
+        team: Team,
+        wanted: Wanted,
+        owner: Option<SlotId>,
+        clue: Clue,
+        near: Option<Vec2>,
+    ) -> Option<EntityId> {
+        let candidates: Vec<&Seen> = self.sides[side(team)?]
+            .get(kind_of(name))?
+            .iter()
+            .filter(|seen| {
+                wanted.admits(seen.unit.role)
+                    && owner.is_none_or(|slot| seen.unit.owner == Some(slot))
+            })
+            .collect();
+        if let [only] = candidates.as_slice()
+            && !self.fallen.borrow().contains(&only.unit.id)
+        {
+            if matches!(clue, Clue::Fell(_)) {
+                self.fallen.borrow_mut().insert(only.unit.id);
+            }
+            return Some(only.unit.id);
+        }
+        let standing = |seen: &&&Seen| seen.tick == self.latest;
+        let narrowed: Vec<&Seen> = match clue {
+            Clue::Standing => candidates.iter().filter(standing).copied().collect(),
+            Clue::Health(health) if health > 0 => {
+                let exact: Vec<&Seen> = candidates
+                    .iter()
+                    .filter(standing)
+                    .filter(|seen| seen.sighting.is_some_and(|at| at.health == health))
+                    .copied()
+                    .collect();
+                if exact.is_empty() {
+                    candidates
+                        .iter()
+                        .filter(standing)
+                        .filter(|seen| {
+                            seen.sighting.is_some_and(|at| {
+                                let low = at.health.min(at.previous_health) - HEALTH_SLACK;
+                                let high = at.health.max(at.previous_health) + HEALTH_SLACK;
+                                (low..=high).contains(&health)
+                            })
+                        })
+                        .copied()
+                        .collect()
+                } else {
+                    exact
+                }
+            }
+            Clue::Health(_) => self.fell_candidates(&candidates, 0),
+            Clue::Fell(blow) => self.fell_candidates(&candidates, blow),
+        };
+        let found = match (narrowed.as_slice(), near) {
+            ([only], _) => Some(only.unit.id),
+            (_, Some(near)) => narrowed
+                .iter()
+                .filter_map(|seen| {
+                    let at = seen.sighting?.pos;
+                    let dx = i64::from(at.x.to_int() - near.x.to_int());
+                    let dy = i64::from(at.y.to_int() - near.y.to_int());
+                    let distance_sq = dx * dx + dy * dy;
+                    (distance_sq <= MAX_REACH * MAX_REACH).then_some((distance_sq, seen.unit.id))
+                })
+                .min()
+                .map(|(_, id)| id),
+            _ => None,
+        };
+        if matches!(clue, Clue::Fell(_))
+            && let Some(id) = found
+        {
+            self.fallen.borrow_mut().insert(id);
+        }
+        found
+    }
+
+    /// The units of `candidates` a death line may speak of: those not yet taken to have fallen
+    /// that the latest samples stopped showing standing, or else the standing ones with no more
+    /// health than the lethal `blow`.
+    fn fell_candidates<'a>(&self, candidates: &[&'a Seen], blow: i32) -> Vec<&'a Seen> {
+        let fallen = self.fallen.borrow();
+        let open = || {
+            candidates
+                .iter()
+                .filter(|seen| !fallen.contains(&seen.unit.id))
+                .copied()
+        };
+        let gone: Vec<&Seen> = open()
+            .filter(|seen| seen.tick < self.latest && seen.tick + FALL_WINDOW >= self.latest)
+            .collect();
+        if !gone.is_empty() {
+            return gone;
+        }
+        open()
+            .filter(|seen| {
+                seen.tick == self.latest
+                    && seen
+                        .sighting
+                        .is_some_and(|at| at.health <= blow.max(0) + HEALTH_SLACK)
+            })
+            .collect()
     }
 
     /// Forgets what no sample has shown for a second.
@@ -111,6 +306,14 @@ impl CombatUnits {
         for seen in self.sides.iter_mut().flat_map(FxHashMap::values_mut) {
             seen.retain(|held| tick.saturating_sub(held.tick) <= RETAIN_TICKS);
         }
+        let sides = &self.sides;
+        self.fallen.get_mut().retain(|id| {
+            sides
+                .iter()
+                .flat_map(FxHashMap::values)
+                .flatten()
+                .any(|held| held.unit.id == *id)
+        });
     }
 
     /// The unit a line most likely speaks of: of those of `wanted` kind under `name`, the one
@@ -138,25 +341,6 @@ impl CombatUnits {
                 )
             })
             .map(|held| held.unit)
-    }
-
-    /// Identifies a physical body only when the name, side, role and known owner name one unit.
-    pub(crate) fn unique(
-        &self,
-        name: &str,
-        team: Team,
-        wanted: Wanted,
-        owner: Option<SlotId>,
-    ) -> Option<EntityId> {
-        let mut matching = self.sides[side(team)?]
-            .get(kind_of(name))?
-            .iter()
-            .filter(|seen| {
-                wanted.admits(seen.unit.role)
-                    && owner.is_none_or(|slot| seen.unit.owner == Some(slot))
-            });
-        let found = matching.next()?.unit.id;
-        matching.next().is_none().then_some(found)
     }
 }
 

@@ -81,6 +81,72 @@ fn a_heroes_last_hit_on_a_lane_creep_reports_the_creeps_death() {
 }
 
 #[test]
+fn a_last_hits_gold_is_the_creep_deaths_bounty() {
+    let mut demo = SyntheticMatch::new(CLS_HERO_ANTIMAGE, CLS_HERO_LINA);
+    two_dire_creeps(&mut demo);
+    let antimage = demo.add_combat_log_name("npc_dota_hero_antimage");
+    let creep = demo.add_combat_log_name(DIRE_MELEE);
+    let gold = pb_msg(&[
+        pb_i32(1, combat_log::GOLD),
+        pb_varint(2, u64::from(antimage)),
+        pb_i32(13, 39),
+        pb_f32(15, 100.05),
+        pb_i32(23, 13),
+    ]);
+    let mut death = combat_line(combat_log::DEATH, antimage, creep, TEAM_RADIANT);
+    death.extend([pb_varint(8, 1), pb_i32(14, 0), pb_f32(15, 100.05)]);
+    demo.extra_ticks.push(ExtraTick {
+        server_tick: 3002,
+        ops: vec![DeltaEnt::Update(
+            25,
+            vec![(NPC_LIFE_STATE, Val::I32(1)), (NPC_HP, Val::I32(0))],
+        )],
+        msgs: vec![
+            (DOTA_UM_COMBAT_LOG_DATA_HLTV, gold),
+            (DOTA_UM_COMBAT_LOG_DATA_HLTV, pb_msg(&death)),
+        ],
+    });
+    let replay = convert_and_validate(demo.build());
+
+    let deaths: Vec<_> = events(&replay)
+        .filter(|event| matches!(event, EventKind::Died { .. }))
+        .collect();
+    assert!(
+        deaths.iter().any(|event| matches!(event,
+            EventKind::Died { unit, bounty: Some(39), .. } if unit.idx == 25
+        )),
+        "the 39 gold the last hit paid is the fall's bounty, as the live server reports it; got \
+         {deaths:?}"
+    );
+}
+
+#[test]
+fn roshans_fall_names_its_physical_killer() {
+    let mut demo = SyntheticMatch::new(CLS_HERO_ANTIMAGE, CLS_HERO_LINA);
+    let antimage = demo.add_combat_log_name("npc_dota_hero_antimage");
+    let roshan = demo.add_combat_log_name("npc_dota_roshan");
+    let death = pb_msg(&[
+        pb_i32(1, combat_log::DEATH),
+        pb_varint(2, u64::from(roshan)),
+        pb_varint(4, u64::from(antimage)),
+        pb_i32(28, TEAM_RADIANT),
+        pb_i32(29, TEAM_NEUTRAL),
+        pb_varint(8, 1),
+    ]);
+    demo.tick1_msgs.push((DOTA_UM_COMBAT_LOG_DATA_HLTV, death));
+    let replay = convert_and_validate(demo.build());
+
+    let falls: Vec<_> = events(&replay)
+        .filter(|event| matches!(event, EventKind::BossFell { .. }))
+        .collect();
+    assert!(
+        matches!(falls.as_slice(), [EventKind::BossFell { killer: Some(killer), .. }] if killer.idx == 10),
+        "Roshan's fall names the hero that dealt the killing blow, as the live server does; got \
+         {falls:?}"
+    );
+}
+
+#[test]
 fn a_heroes_attack_on_a_lane_creep_reports_the_damage() {
     let mut demo = SyntheticMatch::new(CLS_HERO_ANTIMAGE, CLS_HERO_LINA);
     two_dire_creeps(&mut demo);

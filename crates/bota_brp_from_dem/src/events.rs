@@ -11,7 +11,7 @@ use dotadem::message::dota::{ChatEvent, ChatEventType};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::catalogue::catalogue;
-use crate::combat_units::{CombatUnit, CombatUnits, UnitRole, Wanted};
+use crate::combat_units::{Clue, CombatUnit, CombatUnits, UnitRole, Wanted};
 use crate::fields::{source2_to_vec2, team_from_dota};
 use crate::kit::rune_from_dota;
 use crate::map_data::classify_structure;
@@ -366,9 +366,24 @@ pub(crate) fn project_combat_log_batch(
     let criticals = critical_attacks(entries);
     let mut deaths = Vec::new();
     let mut attack_events = Vec::new();
+    let mut unit_falls = Vec::new();
     for (index, entry) in entries.iter().enumerate() {
         let len = out.len();
         project_combat_log_entry_inner(entry, names, ctx, criticals.contains(&index), out);
+        if entry
+            .kind
+            .is_some_and(|kind| kind.raw() == combat_log::DEATH)
+            && (entry.is_target_illusion == Some(true)
+                || names
+                    .get(entry.target_name)
+                    .and_then(ctx.hero_slot_by_key)
+                    .is_none())
+            && let Some(offset) = out[len..]
+                .iter()
+                .position(|event| matches!(event, EventKind::Died { .. }))
+        {
+            unit_falls.push((len + offset, index));
+        }
         if entry.damage_category == Some(1) && matches!(&out[len..], [EventKind::Damaged { .. }]) {
             attack_events.push(len);
         }
@@ -399,7 +414,72 @@ pub(crate) fn project_combat_log_batch(
     if !deaths.is_empty() {
         award_kill_gold(entries, names, ctx, &deaths, out);
     }
+    award_unit_kill_gold(entries, names, ctx, &unit_falls, out);
     attack_events
+}
+
+/// Gold reasons of a kill that is no hero's: a building, a lane or neutral creep, Roshan, a
+/// courier and a ward (`DOTA_ModifyGold_*`).
+const UNIT_KILL_GOLD_REASONS: [u32; 7] = [11, 13, 14, 15, 16, 20, 21];
+
+/// Pays each non-hero `Died` (`falls`: its event and the DEATH line it came from) the gold its
+/// killer's seat earned for it: a same-stretch GOLD line of a unit-kill reason to the killing
+/// hero, or the hero owning the killing unit, each line paying one fall, in order.
+fn award_unit_kill_gold(
+    entries: &[CombatLogEntry<'_>],
+    names: &CombatLogNames<'_>,
+    ctx: &EventContext<'_>,
+    falls: &[(usize, usize)],
+    out: &mut [EventKind],
+) {
+    let mut paid = vec![false; entries.len()];
+    for &(event, line) in falls {
+        let death = &entries[line];
+        let recipient = names
+            .get(death.attacker_name)
+            .and_then(ctx.hero_slot_by_key)
+            .or_else(|| {
+                names
+                    .get(death.damage_source_name)
+                    .and_then(ctx.hero_slot_by_key)
+            })
+            .map(|(slot, _, _)| slot);
+        let Some(recipient) = recipient else {
+            continue;
+        };
+        let gold = entries.iter().enumerate().position(|(index, entry)| {
+            !paid[index]
+                && entry
+                    .kind
+                    .is_some_and(|kind| kind.raw() == combat_log::GOLD)
+                && entry
+                    .gold_reason
+                    .is_some_and(|reason| UNIT_KILL_GOLD_REASONS.contains(&reason))
+                && combat_time(entry) == combat_time(death)
+                && names
+                    .get(entry.target_name)
+                    .and_then(ctx.hero_slot_by_key)
+                    .is_some_and(|(slot, _, _)| slot == recipient)
+        });
+        let (
+            Some(index),
+            EventKind::Died {
+                bounty,
+                bounty_gross,
+                ..
+            },
+        ) = (gold, &mut out[event])
+        else {
+            continue;
+        };
+        paid[index] = true;
+        let amount = entries[index]
+            .value
+            .and_then(|value| i32::try_from(value).ok())
+            .unwrap_or(0);
+        *bounty = Some(amount);
+        *bounty_gross = Some(u16::try_from(amount).unwrap_or(u16::MAX));
+    }
 }
 
 pub(crate) fn combat_time(entry: &CombatLogEntry<'_>) -> Option<u32> {
@@ -772,30 +852,20 @@ fn project_combat_log_entry_inner(
     let target_hero = target_name
         .filter(|_| !entry.is_target_illusion.unwrap_or(false))
         .and_then(|n| (ctx.hero_slot_by_key)(n));
-    let physical_attacker = || {
-        let name = attacker_name?;
-        let team = attacker_team.or_else(|| attacker_hero.map(|(_, _, team)| team));
-        let owner = attacker_hero.map(|(seat, _, _)| seat);
-        if entry.is_attacker_illusion == Some(true) {
-            return ctx.units.unique(name, team?, Wanted::Illusion, owner);
-        }
-        if let Some((_, unit, _)) = named_attacker {
-            return Some(unit);
-        }
-        let team = team.unwrap_or(Team::Neutral);
-        ctx.units
-            .unique(name, team, Wanted::Companion, owner)
-            .or_else(|| (ctx.structure_by_name_team)(name, team).map(|(unit, _, _)| unit))
-            .or(match name {
-                "npc_dota_roshan" => ctx.roshan_entity,
-                "npc_dota_miniboss" => ctx.tormentor_entity,
-                _ => None,
-            })
+    // A line names units by NPC name and side alone. The state tells same-named units apart:
+    // the target by the health the line reports (or by having fallen, for a death), the
+    // attacker by standing nearest to its target.
+    let target_clue = match kind.raw() {
+        combat_log::DAMAGE | combat_log::HEAL => entry.health.map_or(Clue::Standing, Clue::Health),
+        combat_log::DEATH => Clue::Fell(
+            entry
+                .value
+                .map_or(0, |value| value.min(i32::MAX as u32) as i32),
+        ),
+        _ => Clue::Standing,
     };
-    let physical_target = || {
-        if let Some((_, unit, _)) = target_hero {
-            return Some(unit);
-        }
+    let named_attacker_at = named_attacker.and_then(|(_, unit, _)| ctx.units.position(unit));
+    let target_unit = target_hero.map(|(_, unit, _)| unit).or_else(|| {
         let name = target_name?;
         let team = entry
             .target_team
@@ -805,8 +875,46 @@ fn project_combat_log_entry_inner(
         } else {
             Wanted::Companion
         };
-        ctx.units.unique(name, team, wanted, None)
-    };
+        ctx.units
+            .resolve(name, team, wanted, None, target_clue, named_attacker_at)
+    });
+    let target_at = target_unit.and_then(|unit| ctx.units.position(unit));
+    let attacker_unit = (|| {
+        let name = attacker_name?;
+        let team = attacker_team.or_else(|| attacker_hero.map(|(_, _, team)| team));
+        let owner = attacker_hero.map(|(seat, _, _)| seat);
+        if entry.is_attacker_illusion == Some(true) {
+            return ctx.units.resolve(
+                name,
+                team?,
+                Wanted::Illusion,
+                owner,
+                Clue::Standing,
+                target_at,
+            );
+        }
+        if let Some((_, unit, _)) = named_attacker {
+            return Some(unit);
+        }
+        let team = team.unwrap_or(Team::Neutral);
+        ctx.units
+            .resolve(
+                name,
+                team,
+                Wanted::Companion,
+                owner,
+                Clue::Standing,
+                target_at,
+            )
+            .or_else(|| (ctx.structure_by_name_team)(name, team).map(|(unit, _, _)| unit))
+            .or(match name {
+                "npc_dota_roshan" => ctx.roshan_entity,
+                "npc_dota_miniboss" => ctx.tormentor_entity,
+                _ => None,
+            })
+    })();
+    let physical_attacker = || attacker_unit;
+    let physical_target = || target_unit;
     let inflictor = inflictor_name.and_then(|name| {
         if let Some(item) = cat.item_by_key(name) {
             Some(Inflictor::Item(item))
@@ -950,12 +1058,29 @@ fn project_combat_log_entry_inner(
                 return;
             }
 
+            // Any other unit's death is a `Died` as the live server tells every fall: a creep's,
+            // a courier's, a ward's, an illusion's or a summon's, and a building's or a boss's
+            // ahead of its own announcement. Its gold is paired from the same stretch's lines.
+            let denied = attacker_team == Some(target_team);
+            let fall = |unit| EventKind::Died {
+                unit,
+                killer: physical_attacker(),
+                denied,
+                gold: 0,
+                bounty: Some(0),
+                assists: 0,
+                awards: None,
+                credited_hero: None,
+                bounty_gross: Some(0),
+            };
+
             // Structure death -> `EventKind::StructureDestroyed` (triggers `MetaRecord::Structure`).
             if entry.is_target_building.unwrap_or(false)
                 && let Some(tname) = target_name
                 && let Some((eid, ukind, pos)) = (ctx.structure_by_name_team)(tname, target_team)
             {
                 let (lane, tier, ranged) = classify_structure(target_team, ukind, pos);
+                out.push(fall(eid));
                 out.push(EventKind::StructureDestroyed {
                     unit: eid,
                     team: target_team,
@@ -968,18 +1093,25 @@ fn project_combat_log_entry_inner(
             }
 
             // Roshan / Tormentor death -> `EventKind::BossFell`.
-            if target_name == Some("npc_dota_roshan") {
+            let boss = match target_name {
+                Some("npc_dota_roshan") => Some((ObjectiveKind::Roshan, ctx.roshan_entity)),
+                Some("npc_dota_miniboss") => Some((ObjectiveKind::Tormentor, ctx.tormentor_entity)),
+                _ => None,
+            };
+            if let Some((objective, unit)) = boss {
+                if let Some(unit) = unit.or_else(physical_target) {
+                    out.push(fall(unit));
+                }
                 out.push(EventKind::BossFell {
-                    objective: ObjectiveKind::Roshan,
+                    objective,
                     team: attacker_team,
-                    killer: None,
+                    // The live server names Roshan's physical killer and no Tormentor's.
+                    killer: (objective == ObjectiveKind::Roshan)
+                        .then(physical_attacker)
+                        .flatten(),
                 });
-            } else if target_name == Some("npc_dota_miniboss") {
-                out.push(EventKind::BossFell {
-                    objective: ObjectiveKind::Tormentor,
-                    team: attacker_team,
-                    killer: None,
-                });
+            } else if let Some(unit) = physical_target() {
+                out.push(fall(unit));
             }
         }
         combat_log::ABILITY => {

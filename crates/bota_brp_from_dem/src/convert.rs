@@ -3146,7 +3146,9 @@ impl Converter {
         for ev in &events {
             match ev {
                 EventKind::StructureDestroyed { .. } => self.stats.structures_destroyed += 1,
-                EventKind::Died { .. } => {
+                EventKind::Died { unit, .. }
+                    if self.hero_entity_id.values().any(|id| id == unit) =>
+                {
                     self.stats.hero_deaths += 1;
                 }
                 EventKind::BossFell { objective, .. } => {
@@ -5608,8 +5610,9 @@ impl Converter {
                 UnitKind::Hero if is_primary_hero => Some(UnitRole::Hero),
                 UnitKind::Hero if is_illusion_body => Some(UnitRole::Illusion),
                 UnitKind::Hero => Some(UnitRole::Clone),
-                UnitKind::CreepHero => Some(UnitRole::Companion),
-                _ => owner_opt.map(|_| UnitRole::Companion),
+                // Every other body: lane and neutral creeps, couriers, wards and summons alike,
+                // which a line tells apart from their namesakes by health and place.
+                _ => Some(UnitRole::Companion),
             };
             let combat_name = if unit_kind == UnitKind::Hero {
                 hero_opt.and_then(bota_core::hero_def).map(|def| def.key)
@@ -5622,7 +5625,9 @@ impl Converter {
                     role,
                     owner: owner_opt,
                 };
-                self.combat_units.observe(bota_tick, name, team, unit);
+                let health = base.hp.unwrap_or(max_hp);
+                self.combat_units
+                    .observe_at(bota_tick, name, team, unit, Some((pos, health)));
             }
 
             let u_vec_idx = units.len();
