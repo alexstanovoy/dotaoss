@@ -7,8 +7,7 @@ use bota_proto::{
 };
 use bota_testkit::{
     ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, UnitHandle, arena_east,
-    arena_offset, assert_duration_approx,
-};
+    arena_offset, };
 
 use crate::{ab_amounts, arena_facing, dire, hit_dmg, passive_vs_pudge, rad, wait_ab_hit};
 
@@ -130,12 +129,7 @@ fn frost_blast_primary_and_aoe_damage_slow_and_l10_l15_talents() {
         .cast_on(Ab::FROST_BLAST, foe)
         .until_hit();
     // On the 30 Hz tick grid the duration is exact.
-    assert_duration_approx(
-        s.view(lich).ability_cooldown_remaining(Ab::FROST_BLAST),
-        3.5.s(),
-        0.ms(),
-        "L15L Frost Blast CD is 3.5s",
-    );
+    assert_eq!(s.view(lich).ability_cooldown_remaining(Ab::FROST_BLAST), 3.5.s(), "L15L Frost Blast CD is 3.5s");
     assert!(s.unit_view(outer_creep).hp < creep_hp0 - 300);
 
     // 3. Debuff-Immune enemy in AoE still takes reduced Magical damage.
@@ -211,7 +205,7 @@ fn frost_shield_pulses_at_first_tenth_second_then_every_second() {
         .times();
     for (&t, expected) in times[..4].iter().zip([0.1.s(), 1.1.s(), 2.1.s(), 3.1.s()]) {
         // On the 30 Hz tick grid the duration is exact.
-        assert_duration_approx(t - held_time, expected, 0.ms(), "Frost Shield cadence");
+        assert_eq!(t - held_time, expected, "Frost Shield cadence");
     }
 }
 
@@ -239,12 +233,7 @@ fn sinister_gaze_pull_mana_drain_l15_talent_and_scepter_aoe_cast_while_channelin
         .cast_on(Ab::SINISTER_GAZE, foe)
         .until_effect(foe, Ef::LICH_SINISTER_GAZE);
     // On the 30 Hz tick grid the duration is exact.
-    assert_duration_approx(
-        s.view(foe).effect_duration(Ef::LICH_SINISTER_GAZE).unwrap(),
-        2.3.s(),
-        0.ms(),
-        "L15R Sinister Gaze duration is 2.3s",
-    );
+    assert_eq!(s.view(foe).effect_duration(Ef::LICH_SINISTER_GAZE).unwrap(), 2.3.s(), "L15R Sinister Gaze duration is 2.3s");
     s.advance(0.8.s());
     // Dota 7.42a build 6997: Sinister Gaze hypnotizes with silenced/muted/disarmed/phased, not stunned.
     assert!(!s.view(foe).is_stunned());

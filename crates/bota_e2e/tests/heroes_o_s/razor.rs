@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use bota_core::NeutralKind;
 use bota_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, StatusFlags, Team};
-use bota_testkit::{DurationExt, Seat, TestServer, assert_fixed_near};
+use bota_testkit::{DurationExt, Seat, TestServer};
 
 use super::{
     HOME, RIVER, arena, assert_dmg_by, assert_no_dmg_by, dmg_by, fx, home_at, home_dx,
@@ -429,10 +429,5 @@ fn razor_eye_of_the_storm_armor_reduction_pierces_debuff_immunity() {
     s.advance(2.s()); // 4 strikes at 0.5s interval while BKB stays active
     s.expect_status(axe, StatusFlags::MAGIC_IMMUNE);
     // Fixed-point arithmetic gives the value exactly.
-    assert_fixed_near(
-        armor0 - s.view(axe).armor,
-        fx(4),
-        Fixed::ZERO,
-        "Eye of the Storm reduces armor during BKB",
-    );
+    assert_eq!(armor0 - s.view(axe).armor, fx(4), "Eye of the Storm reduces armor during BKB");
 }

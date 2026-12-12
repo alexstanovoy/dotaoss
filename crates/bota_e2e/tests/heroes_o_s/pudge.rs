@@ -10,7 +10,7 @@ use bota_proto::{
 };
 use bota_testkit::{
     ARENA_WEST, DurationExt, IntoItem, PlayerSnap, Seat, SeatHandle, TeamView, TestServer,
-    arena_east, assert_duration_approx, dist_units,
+    arena_east, dist_units,
 };
 
 use crate::{HOME, RIVER, arena, assert_no_dmg_by, dmg_by, fx, home_at, home_dx, pt, solo_mid};
@@ -217,13 +217,8 @@ fn meat_hook_cost_cooldown_pure_damage_and_drags_to_throw_origin() {
     assert!(s.view(foe).pos.within(home + pt(50, 0), fx(30)));
     assert!(!s.view(p).pos.within(home, fx(80)));
     // On the 30 Hz tick grid the duration is exact.
-    assert_duration_approx(
-        s.view(p).ability_cooldown_remaining(Ab::MEAT_HOOK)
-            + s.game_time().saturating_sub(thrown_at),
-        18.s(),
-        0.ms(),
-        "L1 Meat Hook cooldown is 18s from throw",
-    );
+    assert_eq!(s.view(p).ability_cooldown_remaining(Ab::MEAT_HOOK)
+            + s.game_time().saturating_sub(thrown_at), 18.s(), "L1 Meat Hook cooldown is 18s from throw");
 }
 
 #[test]
@@ -402,13 +397,8 @@ fn meat_hook_saves_ally_hero_and_creep_without_damage_stun_or_shard_refund() {
     assert!(!ever_stunned.get() && s.view(ally).hp >= ally_hp0);
     assert!(s.view(ally).pos.within(home + pt(50, 0), fx(30)));
     // On the 30 Hz tick grid the duration is exact.
-    assert_duration_approx(
-        s.view(p).ability_cooldown_remaining(Ab::MEAT_HOOK)
-            + s.game_time().saturating_sub(thrown_at),
-        18.s(),
-        0.ms(),
-        "Shard ally hook must NOT refund 50% cooldown in 7.42a",
-    );
+    assert_eq!(s.view(p).ability_cooldown_remaining(Ab::MEAT_HOOK)
+            + s.game_time().saturating_sub(thrown_at), 18.s(), "Shard ally hook must NOT refund 50% cooldown in 7.42a");
 
     s.hero(ally).at(home_dx(3000));
     let (ally_creep, c_pos0) = spawn_isolated_lane_creep(&mut s, p, false, home_dx(600));
@@ -1257,12 +1247,7 @@ fn pudge_talents_hook_damage_and_cooldown() {
     let _ = sc.hero(pc).cast_on(Ab::MEAT_HOOK, home_dx(600));
     wait_hook_launched(&mut sc);
     // On the 30 Hz tick grid the duration is exact.
-    assert_duration_approx(
-        sc.view(pc).ability_cooldown_remaining(Ab::MEAT_HOOK),
-        14.s(),
-        0.ms(),
-        "-4s Hook cooldown talent gives 14s CD at L1",
-    );
+    assert_eq!(sc.view(pc).ability_cooldown_remaining(Ab::MEAT_HOOK), 14.s(), "-4s Hook cooldown talent gives 14s CD at L1");
 }
 
 #[test]

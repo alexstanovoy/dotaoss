@@ -5,8 +5,7 @@ use bota_proto::{
     AbilityId, ControlKind, DamageKind, EntityId, Fixed, HeroId, ItemId, StatusFlags, Team, Vec2,
 };
 use bota_testkit::{
-    ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, assert_fixed_near,
-};
+    ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, };
 
 use super::spell_fx;
 
@@ -84,12 +83,7 @@ fn an_aura_reaches_allies_as_far_as_a_neutral_camp_aura_does_and_never_stacks() 
         s2.unit(u).stop();
     }
     s2.wait_effect(near, spell_fx(NeutralAbility::SpeedAura));
-    assert_fixed_near(
-        s2.unit_view(near).move_speed,
-        Fixed::from_ratio(3248, 10),
-        Fixed::from_ratio(1, 5),
-        "12% speed aura (~324.8)",
-    );
+    assert_eq!(s2.unit_view(near).move_speed, Fixed::from_ratio(3248, 10), "12% speed aura (~324.8)");
     assert_eq!(
         s2.unit_view(far).move_speed,
         Fixed::from_int(290),
@@ -130,19 +124,13 @@ fn the_stronger_aura_lingers_out_before_the_weaker_takes_over() {
     s.advance(300.ms());
     let lv2 = Fixed::from_ratio(305 * 113, 100);
     let lv1 = Fixed::from_ratio(305 * 112, 100);
-    let tol = Fixed::ZERO;
-    assert_fixed_near(s.view(ally).move_speed, lv2, tol, "level-2 aura active");
+    assert_eq!(s.view(ally).move_speed, lv2, "level-2 aura active");
 
     s.unit(strong).at(arena_east(-2500));
     s.advance(150.ms());
-    assert_fixed_near(s.view(ally).move_speed, lv2, tol, "stronger aura lingers");
+    assert_eq!(s.view(ally).move_speed, lv2, "stronger aura lingers");
     s.advance(550.ms());
-    assert_fixed_near(
-        s.view(ally).move_speed,
-        lv1,
-        tol,
-        "weaker aura holds after linger",
-    );
+    assert_eq!(s.view(ally).move_speed, lv1, "weaker aura holds after linger");
 }
 
 #[test]
@@ -162,12 +150,7 @@ fn of_two_foremen_the_higher_level_holds_whichever_reaches_last() {
     let _weak = s.dominate_neutral(dom, NeutralKind::KoboldTaskmaster, arena_east(-150));
     s.hero(ally).stop();
     s.advance(300.ms());
-    assert_fixed_near(
-        s.view(ally).move_speed,
-        Fixed::from_ratio(305 * 113, 100),
-        Fixed::from_ratio(1, 4),
-        "higher level aura holds despite weaker reaching last",
-    );
+    assert_eq!(s.view(ally).move_speed, Fixed::from_ratio(305 * 113, 100), "higher level aura holds despite weaker reaching last");
 }
 
 #[test]
@@ -225,12 +208,7 @@ fn a_broken_bearers_aura_stays_on_its_allies_doing_nothing_until_the_break_lifts
 
     s.wait_status_end(foreman, StatusFlags::BROKEN);
     s.advance(200.ms());
-    assert_fixed_near(
-        s.unit_view(ally).move_speed,
-        Fixed::from_ratio(3248, 10),
-        Fixed::from_ratio(1, 5),
-        "aura resumes after Break lifts",
-    );
+    assert_eq!(s.unit_view(ally).move_speed, Fixed::from_ratio(3248, 10), "aura resumes after Break lifts");
 }
 
 #[test]
@@ -664,12 +642,7 @@ fn a_ghost_chills_whoever_it_strikes() {
     let ghost = s.spawn_demo_neutral_at(rad, NeutralKind::Ghost, arena_east(300));
     s.unit(ghost).attack(rad);
     s.wait_effect(rad, spell_fx(NeutralAbility::FrostAttack));
-    assert_fixed_near(
-        s.view(rad).move_speed,
-        Fixed::from_ratio(22875, 100),
-        Fixed::from_ratio(1, 5),
-        "25% chill slow",
-    );
+    assert_eq!(s.view(rad).move_speed, Fixed::from_ratio(22875, 100), "25% chill slow");
     s.expect_status(rad, StatusFlags::SLOWED);
 }
 
@@ -842,12 +815,7 @@ fn an_ogre_seal_pup_slows_the_enemies_near_it_by_fifteen_percent() {
     let pup = s.spawn_demo_neutral_at(rad, NeutralKind::OgreSealPup, arena_east(400));
     s.unit(pup).stop();
     s.wait_effect(rad, spell_fx(NeutralAbility::SealDisapprovalAura));
-    assert_fixed_near(
-        s.view(rad).move_speed,
-        Fixed::from_ratio(25925, 100),
-        Fixed::from_ratio(1, 100),
-        "15% slow",
-    );
+    assert_eq!(s.view(rad).move_speed, Fixed::from_ratio(25925, 100), "15% slow");
 }
 
 #[test]
@@ -873,12 +841,7 @@ fn controlled_seal_pups_slow_once_within_range_and_leave_an_immune_hero_at_full_
         1,
         "non-stacking slow"
     );
-    assert_fixed_near(
-        slowed_two,
-        Fixed::from_ratio(305 * 83, 100),
-        Fixed::from_ratio(1, 3),
-        "L4 slow",
-    );
+    assert_eq!(slowed_two, Fixed::from_ratio(305 * 83, 100), "L4 slow");
 
     s.hero(dire).destroy(near_pup);
     s.advance(700.ms());

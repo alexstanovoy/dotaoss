@@ -41,12 +41,7 @@ fn poison_attack_autocast_stacking_dot_slow_mr_and_shard_building_targeting() {
     let expected_ms = Fixed::from_int(280)
         .mul_ratio(100 - 12 * (stacks as i32), 100)
         .max(Fixed::from_int(100));
-    assert_fixed_near(
-        s.view(foe).move_speed,
-        expected_ms,
-        Fixed::ZERO,
-        "Poison Attack slow",
-    );
+    assert_eq!(s.view(foe).move_speed, expected_ms, "Poison Attack slow");
     assert!(s.view(foe).magic_resist < base_mr);
 
     // Shard + L15 +15% -> stacks to 8 with -1 armor/stack.

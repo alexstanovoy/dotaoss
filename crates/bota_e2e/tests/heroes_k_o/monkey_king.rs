@@ -11,8 +11,7 @@ use bota_proto::{
 use bota_replay::project::TeamProjector;
 use bota_testkit::{
     ARENA_WEST, Checkpoint, DurationExt, Seat, SeatHandle, TestServer, arena_east, arena_offset,
-    assert_duration_approx,
-};
+    };
 
 use crate::{arena_facing, arena_passive, dire, passive_vs_pudge, rad};
 
@@ -188,12 +187,7 @@ fn tree_dance_perch_cut_tree_stun_damage_cooldown_and_primal_spring_early_bkb() 
         .use_item_on(ItemId::DAGON, mk)
         .until_hit();
     // On the 30 Hz tick grid the duration is exact.
-    assert_duration_approx(
-        s.view(mk).ability_cooldown_remaining(Ab::TREE_DANCE),
-        3.s(),
-        0.ms(),
-        "ground hero damage applies 3s Tree Dance CD",
-    );
+    assert_eq!(s.view(mk).ability_cooldown_remaining(Ab::TREE_DANCE), 3.s(), "ground hero damage applies 3s Tree Dance CD");
 
     // Perch again and fell the tree with Quelling Blade -> 3s unperched stun.
     s.hero(mk)

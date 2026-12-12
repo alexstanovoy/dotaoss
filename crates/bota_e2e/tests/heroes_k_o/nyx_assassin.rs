@@ -5,9 +5,7 @@ use bota_proto::{
     StatusFlags as Sf, TalentSlot, Team,
 };
 use bota_testkit::{
-    ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, assert_duration_approx,
-    assert_fixed_near,
-};
+    ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, };
 
 use crate::{ad_duel, arena_facing, arena_passive, cast_dmg, dire, passive_vs_pudge, rad};
 
@@ -47,12 +45,7 @@ fn scarab_metabolism_ooc_regen_ms_combat_break_l25r_and_break() {
     s.advance(0.1.s());
     s.expect_effect(nyx, Ef::NYX_SCARAB_METABOLISM);
     // Fixed-point arithmetic gives the value exactly.
-    assert_fixed_near(
-        s.view(nyx).hp_regen,
-        hp_regen_l25_doubled,
-        Fixed::ZERO,
-        "L25R keeps doubled Scarab Metabolism regen under damage",
-    );
+    assert_eq!(s.view(nyx).hp_regen, hp_regen_l25_doubled, "L25R keeps doubled Scarab Metabolism regen under damage");
     assert!(scarab_regen_25 > scarab_regen);
 }
 
@@ -96,12 +89,7 @@ fn mind_flare_max_mana_damage_burn_linkens_lotus_and_l15l_cooldown() {
     assert_eq!(cast_dmg(&mut s, nyx, Ab::MIND_FLARE, foe, foe).len(), 1);
     assert!(s.view(foe).mana < mp_before);
     // On the 30 Hz tick grid the duration is exact.
-    assert_duration_approx(
-        s.view(nyx).ability_cooldown_remaining(Ab::MIND_FLARE),
-        4500.ms(),
-        0.ms(),
-        "L15L reduces Mind Flare CD to 4.5s",
-    );
+    assert_eq!(s.view(nyx).ability_cooldown_remaining(Ab::MIND_FLARE), 4500.ms(), "L15L reduces Mind Flare CD to 4.5s");
 
     s.hero(foe).item(ItemId::LINKENS_SPHERE);
     s.hero(nyx).refresh_hero(true, true);

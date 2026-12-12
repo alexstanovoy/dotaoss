@@ -3,7 +3,6 @@
 use crate::common::*;
 use bota_proto::{AbilitySlot, DraftedKit, EventKind, MAX_ABILITY_SLOTS, Order, SlotId, Target};
 use bota_testkit::arena_offset;
-use bota_testkit::assert_duration_approx;
 
 fn me() -> Seat {
     Seat::rad(Hero::TECHIES)
@@ -42,12 +41,7 @@ fn techies_l1_stats_and_mad_passive_mana_regen_break_and_death_barrel() {
     // Break disables M.A.D. passive mana regen (+0.4125 mana/sec = 0.0011 * 375, paid as thirty truncated grants).
     let regen_normal = st.mana_regen;
     s.break_passives(hero, 1.s());
-    assert_fixed_near(
-        regen_normal - s.view(hero).mana_regen,
-        Fixed::from_ratio(4125, 10_000 * 30).mul_ratio(30, 1),
-        Fixed::ZERO,
-        "Break disables M.A.D. passive mana regen",
-    );
+    assert_eq!(regen_normal - s.view(hero).mana_regen, Fixed::from_ratio(4125, 10_000 * 30).mul_ratio(30, 1), "Break disables M.A.D. passive mana regen");
 
     // Dying drops a M.A.D. death barrel that explodes and damages nearby foe.
     s.wait_status_end(hero, Sf::BROKEN);
@@ -533,7 +527,7 @@ fn techies_shard_mad_does_no_damage_until_the_detonation_fuse_runs_out() {
         .assert_none();
     s.wait_for_damage_on(tech, axe, 150.ms());
     // On the 30 Hz tick grid the duration is exact.
-    assert_duration_approx(s.game_time() - t0, 1.5.s(), 0.ms(), "1.5s M.A.D. fuse");
+    assert_eq!(s.game_time() - t0, 1.5.s(), "1.5s M.A.D. fuse");
     assert_eq!(
         s.events_for(tech)
             .since(mark)

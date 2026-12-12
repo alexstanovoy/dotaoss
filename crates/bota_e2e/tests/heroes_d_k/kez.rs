@@ -12,8 +12,7 @@ use bota_proto::{
 };
 use bota_testkit::{
     ARENA_WEST, DurationExt, ScenarioBuilder, Seat, SeatHandle, SeatSpec, TestServer, arena_east,
-    arena_offset, assert_duration_approx,
-};
+    arena_offset, };
 
 fn kez_duel(dx: i32) -> (TestServer, [SeatHandle; 2]) {
     let (mut s, [kez, foe]) = TestServer::arena([
@@ -1010,12 +1009,7 @@ fn kez_shodo_sai_shard_adds_bonus_stun_to_mark_trigger_not_parry() {
     s.hero(axe).hold();
     s.wait_status_end(axe, StatusFlags::STUNNED);
     // On the 30 Hz tick grid the duration is exact.
-    assert_duration_approx(
-        s.game_time() - parry_start,
-        0.4.s(),
-        0.ms(),
-        "Shard must not extend Parry counter-stun past 0.4s",
-    );
+    assert_eq!(s.game_time() - parry_start, 0.4.s(), "Shard must not extend Parry counter-stun past 0.4s");
 
     s.wait_status_end(kez, StatusFlags::DISARMED);
     s.hero(kez).attack(axe);
@@ -1024,12 +1018,7 @@ fn kez_shodo_sai_shard_adds_bonus_stun_to_mark_trigger_not_parry() {
     s.hero(kez).hold();
     s.wait_status_end(axe, StatusFlags::STUNNED);
     // On the 30 Hz tick grid the duration is exact.
-    assert_duration_approx(
-        s.game_time() - mark_start,
-        1.s(),
-        0.ms(),
-        "Shard Shodo Sai mark trigger stun must be 1.0s (0.8s + 0.2s)",
-    );
+    assert_eq!(s.game_time() - mark_start, 1.s(), "Shard Shodo Sai mark trigger stun must be 1.0s (0.8s + 0.2s)");
 }
 
 #[test]

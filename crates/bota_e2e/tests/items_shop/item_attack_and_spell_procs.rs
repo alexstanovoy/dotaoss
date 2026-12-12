@@ -11,7 +11,7 @@ use bota_proto::{
 };
 use bota_testkit::{
     ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east,
-    assert_fixed_near, item, offset,
+    item, offset,
 };
 
 const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
@@ -681,12 +681,7 @@ fn echo_sabre_does_not_apply_slow_on_missed_attack() {
     .build();
 
     s.hero(wr).cast(AbilityId::WINDRUN).until_cast();
-    assert_fixed_near(
-        s.view(wr).evasion,
-        Fixed::ONE,
-        Fixed::from_ratio(1, 1000),
-        "Windrun grants 100% evasion",
-    );
+    assert_eq!(s.view(wr).evasion, Fixed::ONE, "Windrun grants 100% evasion");
     let mark = s.checkpoint();
     s.hero(sven).attack(wr);
     let ever_slowed = s.observe_until(
@@ -709,12 +704,7 @@ fn orb_of_corrosion_armor_reduction_does_not_stack_with_desolator() {
     .build();
     let base_armor = s.view(axe).armor;
     s.hero(sven).attack(axe).until_hit_on(axe);
-    assert_fixed_near(
-        base_armor - s.view(axe).armor,
-        Fixed::from_int(6),
-        Fixed::from_ratio(1, 1000),
-        "Orb of Corrosion must not stack with Desolator",
-    );
+    assert_eq!(base_armor - s.view(axe).armor, Fixed::from_int(6), "Orb of Corrosion must not stack with Desolator");
 }
 
 #[test]

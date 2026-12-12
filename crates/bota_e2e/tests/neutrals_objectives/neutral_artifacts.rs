@@ -20,7 +20,7 @@ use bota_proto::{
 };
 use bota_testkit::{
     ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, arena_offset,
-    assert_fixed_near, dist, dist_units, item,
+    dist, dist_units, item,
 };
 
 use crate::{craft_other_neutral, sf_neutral, sf_neutral_at, sf_neutral_with, try_use_neutral};
@@ -1858,12 +1858,7 @@ fn polliwog_charm_grants_water_movespeed_inside_slardar_puddle() {
         "Polliwog Charm water MS inside Slardar puddle",
         |s| s.view(axe).move_speed > dry_ms,
     );
-    assert_fixed_near(
-        s.view(axe).move_speed,
-        Fixed::from_ratio(3465, 10),
-        Fixed::from_ratio(1, 1000),
-        "Polliwog Charm +10% water MS in Slardar puddle",
-    );
+    assert_eq!(s.view(axe).move_speed, Fixed::from_ratio(3465, 10), "Polliwog Charm +10% water MS in Slardar puddle");
 }
 
 #[test]
@@ -2617,12 +2612,7 @@ fn metamorphic_mandible_reduces_total_armor_not_only_base() {
     .build();
     let armor0 = s.view(sven).armor;
     s.hero(sven).use_neutral().until_cast();
-    assert_fixed_near(
-        armor0 - s.view(sven).armor,
-        armor0.scale_pct(30),
-        Fixed::from_ratio(1, 1000),
-        "Metamorphic Mandible reduces 30% of total armor",
-    );
+    assert_eq!(armor0 - s.view(sven).armor, armor0.scale_pct(30), "Metamorphic Mandible reduces 30% of total armor");
 }
 
 #[test]
@@ -2647,12 +2637,7 @@ fn polliwog_charm_grants_bonus_movespeed_in_water() {
     );
     let ms0 = s.view(sven).move_speed;
     s.hero(sven).use_neutral_on(sven).until_cast();
-    assert_fixed_near(
-        s.view(sven).move_speed,
-        ms0.scale_pct(110),
-        Fixed::from_ratio(1, 100),
-        "Polliwog Charm +10% water movement speed",
-    );
+    assert_eq!(s.view(sven).move_speed, ms0.scale_pct(110), "Polliwog Charm +10% water movement speed");
 }
 
 #[test]

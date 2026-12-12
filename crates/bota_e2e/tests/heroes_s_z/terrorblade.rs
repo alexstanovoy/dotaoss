@@ -55,12 +55,7 @@ fn reflection_spawns_invulnerable_illusion_slows_enemy_and_despawns_on_dispel() 
         .cast_on(Ab::REFLECTION, foe_pos)
         .until_effect(foe, Ef::REFLECTION_SLOW);
     // Pudge 280 MS, rank 4 move_slow 30% -> 196.
-    assert_fixed_near(
-        s.view(foe).move_speed,
-        Fixed::from_int(196),
-        Fixed::ZERO,
-        "Reflection 30% slow",
-    );
+    assert_eq!(s.view(foe).move_speed, Fixed::from_int(196), "Reflection 30% slow");
     let refls: Vec<_> = s.view(hero).allied_illusions_of(Hero::PUDGE).collect();
     assert_eq!(refls.len(), 1);
     assert!(refls[0].is_invulnerable() && refls[0].team == Team::Radiant);
@@ -362,12 +357,7 @@ fn reflection_activates_if_bkb_expires_before_its_own_slow() {
         !s.view(foe).is_debuff_immune()
             && s.view(hero).allied_illusions_of(Hero::PUDGE).count() == 1
     });
-    assert_fixed_near(
-        s.view(foe).move_speed,
-        speed.mul_ratio(70, 100),
-        Fixed::ZERO,
-        "Reflection slow activates after BKB",
-    );
+    assert_eq!(s.view(foe).move_speed, speed.mul_ratio(70, 100), "Reflection slow activates after BKB");
 
     s.dispel(foe, false, false);
     s.wait_until(1.s(), "Reflection cleared on dispel", |s| {

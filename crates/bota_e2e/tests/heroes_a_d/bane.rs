@@ -7,7 +7,7 @@ use bota_proto::{
 use bota_replay::project::TeamProjector;
 use bota_testkit::{
     ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, arena_offset,
-    assert_duration_approx, dist_units, east, offset,
+    dist_units, east, offset,
 };
 
 use super::support::{ab_dmg, ab_hits, cast_on_hits, duel, fx, vs_pudge};
@@ -554,7 +554,7 @@ fn nightmare_transfer_uses_base_duration_despite_prior_victims_status_resistance
         .effect_duration(Ef::BANE_NIGHTMARE)
         .expect("initial");
     // On the 30 Hz tick grid the duration is exact.
-    assert_duration_approx(d0, 1.5.s(), 0.ms(), "50% SR halves 3s Nightmare");
+    assert_eq!(d0, 1.5.s(), "50% SR halves 3s Nightmare");
 
     s.wait_effect_end(ursa, Ef::BANE_NIGHTMARE_INVULN);
     s.hero(ally)
@@ -565,7 +565,7 @@ fn nightmare_transfer_uses_base_duration_despite_prior_victims_status_resistance
         .effect_duration(Ef::BANE_NIGHTMARE)
         .expect("transferred");
     // On the 30 Hz tick grid the duration is exact.
-    assert_duration_approx(d1, 3.s(), 0.ms(), "transferred uses full 3.0s base");
+    assert_eq!(d1, 3.s(), "transferred uses full 3.0s base");
 }
 
 #[test]
@@ -664,7 +664,7 @@ fn bane_nightmare_transfers_full_duration_to_attacking_hero() {
         .effect_duration(Ef::BANE_NIGHTMARE)
         .expect("duration");
     // On the 30 Hz tick grid the duration is exact.
-    assert_duration_approx(dur, 3.s(), 0.ms(), "R1 transfers full 3.0s");
+    assert_eq!(dur, 3.s(), "R1 transfers full 3.0s");
 }
 
 #[test]

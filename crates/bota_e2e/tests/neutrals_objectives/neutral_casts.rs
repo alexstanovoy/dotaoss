@@ -12,7 +12,7 @@ use bota_proto::{
 };
 use bota_testkit::{
     ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, UnitHandle, arena_east,
-    assert_duration_approx, dist_units, item,
+    dist_units, item,
 };
 
 use super::spell_fx;
@@ -1664,12 +1664,7 @@ fn wildkin_tornado_channels_10s_and_lingers_10s_after_stop_or_completion() {
             "Tornado still lingers at 9.9s after Stop"
         );
         s.wait_gone_within(tornado, 0.3.s());
-        assert_duration_approx(
-            s.game_time() - stopped,
-            10.s(),
-            100.ms(),
-            "post-stop linger",
-        );
+        assert_eq!(s.game_time() - stopped, 10.s(), "post-stop linger");
     }
     {
         let (mut s, wildkin, tornado) = summon_tornado();
@@ -1683,12 +1678,7 @@ fn wildkin_tornado_channels_10s_and_lingers_10s_after_stop_or_completion() {
             "Tornado lingers at 9.9s after completion"
         );
         s.wait_gone_within(tornado, 0.3.s());
-        assert_duration_approx(
-            s.game_time() - completed,
-            10.s(),
-            100.ms(),
-            "post-completion linger",
-        );
+        assert_eq!(s.game_time() - completed, 10.s(), "post-completion linger");
     }
 }
 

@@ -5,8 +5,7 @@ use bota_proto::{
     Inflictor, ItemId, Order, RejectReason, StatusFlags as Sf, Target, Vec2,
 };
 use bota_testkit::{
-    ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, assert_duration_approx,
-};
+    ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, };
 
 use super::{ad_duel, ally, arena_passive, cast_dmg, dire, passive_vs_pudge, rad};
 
@@ -326,12 +325,7 @@ fn the_morph_duration_talent_lengthens_the_form() {
         .cast_on(Ab::MORPH, sven)
         .until_cast();
     // On the 30 Hz tick grid the duration is exact.
-    assert_duration_approx(
-        s.view(morph).effect_duration(Ef::MORPH).expect("Morph"),
-        36.s(),
-        0.ms(),
-        "Morph duration talent adds +12s",
-    );
+    assert_eq!(s.view(morph).effect_duration(Ef::MORPH).expect("Morph"), 36.s(), "Morph duration talent adds +12s");
 }
 
 #[test]

@@ -7,7 +7,7 @@ use bota_proto::{
 };
 use bota_testkit::{
     ARENA_WEST, DurationExt, Seat, SeatHandle, SeatSpec, TestServer, UnitHandle, arena_east,
-    arena_offset, assert_fixed_near, dist_units, east, offset,
+    arena_offset, dist_units, east, offset,
 };
 
 use super::support::{duel, fx, land_attack, vs_pudge};
@@ -194,12 +194,7 @@ fn skeleton_walk_invis_break_spawns_archers_burning_barrage_army_and_expiry() {
     s.expect_effect(c, Ef::CLINKZ_WIND_WALK);
     s.wait_until(1.s(), "Skeleton Walk invis", |s| s.view(c).is_invisible());
     // Fixed-point arithmetic gives the value exactly.
-    assert_fixed_near(
-        s.view(c).move_speed,
-        Fixed::from_ratio(41325, 100),
-        Fixed::ZERO,
-        "SW MS",
-    );
+    assert_eq!(s.view(c).move_speed, Fixed::from_ratio(41325, 100), "SW MS");
 
     // Attack breaks invis and spawns 4 archers; Shard Burning Barrage damages foe.
     s.hero(foe).at(arena_east(400)).hold();

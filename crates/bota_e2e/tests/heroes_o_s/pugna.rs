@@ -5,7 +5,7 @@ use bota_proto::{
     StatusFlags, Target, Team, UnitKind,
 };
 use bota_testkit::{
-    ARENA_EAST, ARENA_WEST, DurationExt, Seat, TestServer, arena_east, assert_duration_approx, item,
+    ARENA_EAST, ARENA_WEST, DurationExt, Seat, TestServer, arena_east, item,
 };
 
 use crate::{
@@ -118,12 +118,7 @@ fn nether_blast_delay_bkb_structures_talents_and_edda_fifth_rank() {
             .cast_on(Ab::NETHER_BLAST, arena_east(350))
             .until_cast();
         // On the 30 Hz tick grid the duration is exact.
-        assert_duration_approx(
-            s.view(pugna).ability_cooldown_remaining(Ab::NETHER_BLAST),
-            4.s(),
-            0.ms(),
-            "L10R Nether Blast CD (4s)",
-        );
+        assert_eq!(s.view(pugna).ability_cooldown_remaining(Ab::NETHER_BLAST), 4.s(), "L10R Nether Blast CD (4s)");
         s.wait_for_damage_on(pugna, foe, 1.2.s());
     });
     assert!(edda_dmg > dmg);

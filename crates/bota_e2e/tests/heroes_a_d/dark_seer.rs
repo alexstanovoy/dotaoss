@@ -8,7 +8,7 @@ use bota_proto::{
 };
 use bota_testkit::{
     ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, arena_offset,
-    assert_duration_approx, dist_units, east, offset,
+    dist_units, east, offset,
 };
 
 use super::support::{ab_dmg, ab_hits, duel, fx, pickup_rune, pvs_pudge, vs_pudge, wait_ab_hits};
@@ -144,7 +144,7 @@ fn ion_shell_on_friendly_summon_has_full_26s_duration() {
         .effect_duration(Ef::DARK_SEER_ION_SHELL)
         .unwrap();
     // On the 30 Hz tick grid the duration is exact.
-    assert_duration_approx(dur, 26.s(), 0.ms(), "26s Ion Shell");
+    assert_eq!(dur, 26.s(), "26s Ion Shell");
 }
 
 #[test]
@@ -252,7 +252,7 @@ fn wall_of_replica_bkb_slow_replica_sheet_and_no_fog_leak() {
         .until_cast();
     let cd1 = s.view(d).ability_cooldown_remaining(Ab::WALL_OF_REPLICA);
     // On the 30 Hz tick grid the duration is exact.
-    assert_duration_approx(cd0.saturating_sub(cd1), 40.s(), 0.ms(), "L20R -40s Wall CD");
+    assert_eq!(cd0.saturating_sub(cd1), 40.s(), "L20R -40s Wall CD");
 
     s.wait_until(1.s(), "Sven replica spawns", |s| {
         s.illusions_of(d)

@@ -6,8 +6,7 @@ use bota_proto::{
 };
 use bota_testkit::{
     ARENA_EAST, ARENA_WEST, CausalEvent, DurationExt, Seat, SeatHandle, TestServer, arena_east,
-    arena_offset, assert_duration_approx, assert_fixed_near,
-};
+    arena_offset, };
 
 use crate::{ad_duel, arena_facing, arena_passive, passive_vs_pudge, rad, wait_ab_hit};
 
@@ -140,12 +139,7 @@ fn gods_rebuke_cone_crit_true_strike_knockback_slow_and_talents() {
         .cast_on(Ab::GODS_REBUKE, aim)
         .until_cast();
     // On the 30 Hz tick grid the duration is exact.
-    assert_duration_approx(
-        cd_before.saturating_sub(s.view(mars).ability_cooldown_remaining(Ab::GODS_REBUKE)),
-        1.5.s(),
-        0.ms(),
-        "L15R -1.5s CD",
-    );
+    assert_eq!(cd_before.saturating_sub(s.view(mars).ability_cooldown_remaining(Ab::GODS_REBUKE)), 1.5.s(), "L15R -1.5s CD");
 }
 
 #[test]
@@ -191,12 +185,7 @@ fn bulwark_directional_reduction_break_facing_lock_and_projectile_redirect() {
     s.hero(mars).cast(Ab::BULWARK).until_cast();
     s.expect_status(mars, Sf::DISARMED);
     // Fixed-point arithmetic gives the value exactly.
-    assert_fixed_near(
-        s.view(mars).move_speed,
-        Fixed::from_ratio(2542, 10),
-        Fixed::ZERO,
-        "-18% MS",
-    );
+    assert_eq!(s.view(mars).move_speed, Fixed::from_ratio(2542, 10), "-18% MS");
     s.hero(mars).move_to(arena_east(-300));
     s.advance(0.35.s());
     assert_eq!(s.view(mars).facing, facing_before);
@@ -296,12 +285,7 @@ fn dauntless_innate_regen_when_outnumbered_and_respects_break() {
     s.unit(extra).hold();
     s.wait_effect(mars, Ef::MARS_DAUNTLESS);
     // Fixed-point arithmetic gives the value exactly.
-    assert_fixed_near(
-        s.view(mars).hp_regen,
-        regen_1v1 * Fixed::from_ratio(3, 2),
-        Fixed::ZERO,
-        "+50% regen",
-    );
+    assert_eq!(s.view(mars).hp_regen, regen_1v1 * Fixed::from_ratio(3, 2), "+50% regen");
 
     s.break_passives(mars, 4.s());
     s.wait_effect_end(mars, Ef::MARS_DAUNTLESS);

@@ -9,7 +9,7 @@ use bota_proto::{
 };
 use bota_testkit::{
     ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, SeatSpec, TestServer, arena_east,
-    arena_offset, assert_fixed_near, dist_units, east, offset,
+    arena_offset, dist_units, east, offset,
 };
 
 use super::support::{ab_hits, duel, fx, pvs_pudge, vs_pudge, wait_ab_hits};
@@ -152,18 +152,8 @@ fn witchcraft_ms_scales_with_level_and_attacks_launch_healing_ghosts() {
     let ms1 = s.view(d).move_speed;
     s.hero(d).level(25).talent(Talent::WitchcraftSpirit);
     let ms25 = s.view(d).move_speed;
-    assert_fixed_near(
-        ms1,
-        Fixed::from_ratio(296_475, 1000),
-        Fixed::ZERO,
-        "L1 Witchcraft MS",
-    );
-    assert_fixed_near(
-        ms25,
-        Fixed::from_ratio(331_875, 1000),
-        Fixed::ZERO,
-        "L25 Witchcraft MS",
-    );
+    assert_eq!(ms1, Fixed::from_ratio(296_475, 1000), "L1 Witchcraft MS");
+    assert_eq!(ms25, Fixed::from_ratio(331_875, 1000), "L25 Witchcraft MS");
 
     s.hero(nyx)
         .at(arena_east(110))
@@ -172,12 +162,7 @@ fn witchcraft_ms_scales_with_level_and_attacks_launch_healing_ghosts() {
         .attack(d);
     s.wait_status(d, StatusFlags::BROKEN);
     s.hero(nyx).at(arena_east(350)).hold();
-    assert_fixed_near(
-        s.view(d).move_speed,
-        fx(295),
-        Fixed::ZERO,
-        "Break suspends Witchcraft",
-    );
+    assert_eq!(s.view(d).move_speed, fx(295), "Break suspends Witchcraft");
     s.wait_status_end(d, StatusFlags::BROKEN);
 
     let max_hp = s.view(d).max_hp;

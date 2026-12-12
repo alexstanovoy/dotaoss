@@ -7,7 +7,7 @@ use bota_proto::{
 };
 use bota_testkit::{
     ARENA_EAST, ARENA_WEST, DurationExt, IntoItem, Seat, SeatHandle, TestServer, TryOrder,
-    UnitHandle, arena_east, assert_duration_approx, east,
+    UnitHandle, arena_east, east,
 };
 
 use super::{ab_amounts, ad_duel};
@@ -748,12 +748,7 @@ fn diffusal_blade_active_on_the_bear_slows_and_starts_a_fifteen_second_cooldown(
         .until_completed();
     assert!(s.view(foe).move_speed < speed);
     // On the 30 Hz tick grid the duration is exact.
-    assert_duration_approx(
-        s.unit_view(bear).item_cooldown(ItemId::DIFFUSAL_BLADE),
-        15.s(),
-        0.ms(),
-        "Diffusal CD",
-    );
+    assert_eq!(s.unit_view(bear).item_cooldown(ItemId::DIFFUSAL_BLADE), 15.s(), "Diffusal CD");
 }
 
 #[test]
@@ -787,12 +782,7 @@ fn abyssal_blade_active_on_the_bear_stuns_and_starts_a_thirty_five_second_cooldo
         .until_completed();
     s.expect_status(foe, Sf::STUNNED);
     // On the 30 Hz tick grid the duration is exact.
-    assert_duration_approx(
-        s.unit_view(bear).item_cooldown("item_abyssal_blade"),
-        35.s(),
-        0.ms(),
-        "Abyssal CD",
-    );
+    assert_eq!(s.unit_view(bear).item_cooldown("item_abyssal_blade"), 35.s(), "Abyssal CD");
 }
 
 #[test]
@@ -922,7 +912,7 @@ fn the_druids_savage_roar_puts_the_bears_savage_roar_on_the_same_cooldown() {
         .view(druid)
         .ability_cooldown_remaining(Ab::LONE_DRUID_SAVAGE_ROAR);
     // On the 30 Hz tick grid the duration is exact.
-    assert_duration_approx(druid_cd, 29.s(), 0.ms(), "L1 Druid Savage Roar CD 29s");
+    assert_eq!(druid_cd, 29.s(), "L1 Druid Savage Roar CD 29s");
     assert_eq!(
         s.unit_view(bear)
             .ability_cooldown_remaining(Ab::SAVAGE_ROAR_BEAR),
@@ -940,7 +930,7 @@ fn the_bears_savage_roar_puts_the_druids_savage_roar_on_the_same_cooldown() {
         .unit_view(bear)
         .ability_cooldown_remaining(Ab::SAVAGE_ROAR_BEAR);
     // On the 30 Hz tick grid the duration is exact.
-    assert_duration_approx(bear_cd, 38.s(), 0.ms(), "L1 Bear Savage Roar CD 38s");
+    assert_eq!(bear_cd, 38.s(), "L1 Bear Savage Roar CD 38s");
     assert_eq!(
         s.view(druid)
             .ability_cooldown_remaining(Ab::LONE_DRUID_SAVAGE_ROAR),
@@ -1128,13 +1118,8 @@ fn the_return_talent_channels_two_and_a_half_seconds_and_recharges_in_a_fifth() 
         .hold()
         .cast(Ab::SPIRIT_BEAR_RETURN);
     // On the 30 Hz tick grid the duration is exact.
-    assert_duration_approx(
-        s.unit_view(bear)
-            .ability_cooldown_remaining(Ab::SPIRIT_BEAR_RETURN),
-        0.2.s(),
-        0.ms(),
-        "Return talent 0.2s CD",
-    );
+    assert_eq!(s.unit_view(bear)
+            .ability_cooldown_remaining(Ab::SPIRIT_BEAR_RETURN), 0.2.s(), "Return talent 0.2s CD");
     s.advance(2.2.s());
     assert!(
         !s.unit_view(bear)
@@ -1281,12 +1266,7 @@ fn stashed_bear_bag_respects_backpack_pause_half_rate_and_bottle_rune_expiry() {
     let v = s.unit_view(reborn);
     assert_eq!(v.item_cooldown(ItemId::DIFFUSAL_BLADE), 0.s());
     // On the 30 Hz tick grid the duration is exact.
-    assert_duration_approx(
-        v.item_cooldown("item_refresher"),
-        ref_cd_before,
-        0.ms(),
-        "Refresher paused",
-    );
+    assert_eq!(v.item_cooldown("item_refresher"), ref_cd_before, "Refresher paused");
     // The bag is stashed by the death order. Every complete pair of stashed frames
     // advances BKB once, including time spent casting the summon.
     let elapsed = bota_e2e::frames(s.game_time() - start) - 1;
@@ -1378,12 +1358,7 @@ fn spirit_bear_neutral_copy_syncs_on_summon_keeps_independent_cd_and_ticks_while
 
     s.unit(bear).use_neutral().until_completed();
     // On the 30 Hz tick grid the duration is exact.
-    assert_duration_approx(
-        s.unit_view(bear).neutral_cooldown_remaining(),
-        40.s(),
-        0.ms(),
-        "Kobold Cup CD",
-    );
+    assert_eq!(s.unit_view(bear).neutral_cooldown_remaining(), 40.s(), "Kobold Cup CD");
     assert_eq!(s.view(druid).neutral_cooldown_remaining(), 0.s());
 
     s.set_game_time(15 * 60 + 5);
@@ -1408,12 +1383,7 @@ fn spirit_bear_neutral_copy_syncs_on_summon_keeps_independent_cd_and_ticks_while
 fn spirit_bear_scepter_saves_and_releases_lone_druid() {
     let (mut s, ld, bane, bear) = setup_ld_bear_scepter();
     // On the 30 Hz tick grid the duration is exact.
-    assert_duration_approx(
-        s.unit_view(bear).item_cooldown("item_ultimate_scepter"),
-        6.s(),
-        0.ms(),
-        "Scepter 6s CD",
-    );
+    assert_eq!(s.unit_view(bear).item_cooldown("item_ultimate_scepter"), 6.s(), "Scepter 6s CD");
     s.advance(6.1.s());
     s.hero(ld).set_pools(1, 1);
     let ld_id = s.view(ld).id;
@@ -1432,13 +1402,8 @@ fn spirit_bear_scepter_saves_and_releases_lone_druid() {
     assert_eq!((r.id, r.hp, r.mana), (ld_id, r.max_hp, r.max_mana));
     assert_eq!(s.unit_view(bear).mana, bear_mana0 - 100);
     // On the 30 Hz tick grid the duration is exact.
-    assert_duration_approx(
-        s.unit_view(bear)
-            .ability_cooldown_remaining(Ab::SPIRIT_BEAR_SUMMON_DRUID),
-        120.s(),
-        0.ms(),
-        "Summon Lone Druid 120s CD",
-    );
+    assert_eq!(s.unit_view(bear)
+            .ability_cooldown_remaining(Ab::SPIRIT_BEAR_SUMMON_DRUID), 120.s(), "Summon Lone Druid 120s CD");
 }
 
 #[test]

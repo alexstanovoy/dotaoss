@@ -6,7 +6,7 @@ use bota_proto::{
 };
 use bota_testkit::{
     ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east,
-    assert_fixed_near, dist, dist_units,
+    dist, dist_units,
 };
 
 use crate::{arena_facing, arena_passive, passive_vs_pudge, rad};
@@ -31,12 +31,7 @@ fn solid_core_slow_resistance_knockback_reduction_and_break() {
     let (base_ms, mpos) = (s.view(magnus).move_speed, s.view(magnus).pos);
     s.hero(foe).cast_on(Ab::CRYSTAL_NOVA, mpos).until_cast();
     // Fixed-point arithmetic gives the value exactly.
-    assert_fixed_near(
-        s.view(magnus).move_speed,
-        base_ms.mul_ratio(67, 100),
-        Fixed::ZERO,
-        "L10 Solid Core 34% slow resist",
-    );
+    assert_eq!(s.view(magnus).move_speed, base_ms.mul_ratio(67, 100), "L10 Solid Core 34% slow resist");
 
     // Break disables both slow resistance and knockback reduction (Force Staff pushes full 600u).
     s.advance(5.5.s());
@@ -48,12 +43,7 @@ fn solid_core_slow_resistance_knockback_reduction_and_break() {
         .cast_on(Ab::CRYSTAL_NOVA, mpos)
         .until_cast();
     // Fixed-point arithmetic gives the value exactly.
-    assert_fixed_near(
-        s.view(magnus).move_speed,
-        base_ms.mul_ratio(50, 100),
-        Fixed::ZERO,
-        "Break removes slow resist",
-    );
+    assert_eq!(s.view(magnus).move_speed, base_ms.mul_ratio(50, 100), "Break removes slow resist");
 
     let before_push = s.view(magnus).pos;
     s.hero(foe)

@@ -6,7 +6,7 @@ use bota_proto::{
 };
 use bota_testkit::{
     ARENA_WEST, DurationExt, Seat, SeatHandle, SeatSpec, TestServer, arena_east,
-    assert_duration_approx, dist_units, east,
+    dist_units, east,
 };
 
 use super::support::{
@@ -89,12 +89,7 @@ fn bramble_maze_bushes_root_dot_bkb_and_l20_cooldown_talent() {
         .cast_on(Ab::BRAMBLE_MAZE, center)
         .until_cast();
     // On the 30 Hz tick grid the duration is exact.
-    assert_duration_approx(
-        s.view(d).ability_cooldown_remaining(Ab::BRAMBLE_MAZE),
-        15.s(),
-        0.ms(),
-        "L20L CD",
-    );
+    assert_eq!(s.view(d).ability_cooldown_remaining(Ab::BRAMBLE_MAZE), 15.s(), "L20L CD");
 
     // BKB: Bramble Maze damages with dormant root, then roots once BKB expires.
     let (mut s2, [d2, f2]) = pdw(500, 7, &[(Ab::BRAMBLE_MAZE, 4)]);
@@ -267,12 +262,7 @@ fn cursed_crown_delayed_stun_status_resist_linkens_and_shard_brambles() {
         .cast_on(Ab::CURSED_CROWN, foe)
         .until_cast();
     // On the 30 Hz tick grid the duration is exact.
-    assert_duration_approx(
-        s.view(d).ability_cooldown_remaining(Ab::CURSED_CROWN),
-        9.5.s(),
-        0.ms(),
-        "Shard CD",
-    );
+    assert_eq!(s.view(d).ability_cooldown_remaining(Ab::CURSED_CROWN), 9.5.s(), "Shard CD");
     s.expect_effect(foe, Ef::CURSED_CROWN);
     let center = s.view(foe).pos;
     s.activate_lotus(foe);

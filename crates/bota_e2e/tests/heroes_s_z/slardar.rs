@@ -65,18 +65,8 @@ fn slardar_base_stats_seaborn_sentinel_puddle_scepter_talent_and_break() {
         .until_effect(hero, Ef::SLARDAR_SEABORN_SENTINEL_RIVER);
     let wet = s.view(hero);
     assert_eq!(wet.move_speed, Fixed::from_int(354));
-    assert_fixed_near(
-        wet.armor - dry_armor,
-        Fixed::from_ratio(29, 5),
-        Fixed::ZERO,
-        "puddle armor 1.8 + 0.2 * 20 = 5.8",
-    );
-    assert_fixed_near(
-        wet.hp_regen - dry_regen,
-        Fixed::from_ratio(675, 100 * 30).mul_ratio(30, 1),
-        Fixed::ZERO,
-        "puddle hp_regen +6.75/s at L20",
-    );
+    assert_eq!(wet.armor - dry_armor, Fixed::from_ratio(29, 5), "puddle armor 1.8 + 0.2 * 20 = 5.8");
+    assert_eq!(wet.hp_regen - dry_regen, Fixed::from_ratio(675, 100 * 30).mul_ratio(30, 1), "puddle hp_regen +6.75/s at L20");
     assert!(wet.attack_damage > dry_dmg);
     let (wet_armor, wet_dmg) = (wet.armor, wet.attack_damage);
 
@@ -93,18 +83,8 @@ fn slardar_base_stats_seaborn_sentinel_puddle_scepter_talent_and_break() {
         s.view(hero).status_resist > Fixed::ZERO
     });
     let wet_scepter = s.view(hero);
-    assert_fixed_near(
-        wet_scepter.armor - wet_armor,
-        Fixed::from_int(8),
-        Fixed::ZERO,
-        "Scepter puddle +8 armor",
-    );
-    assert_fixed_near(
-        wet_scepter.status_resist,
-        Fixed::from_ratio(4, 10),
-        Fixed::ZERO,
-        "Scepter puddle +40% status resist",
-    );
+    assert_eq!(wet_scepter.armor - wet_armor, Fixed::from_int(8), "Scepter puddle +8 armor");
+    assert_eq!(wet_scepter.status_resist, Fixed::from_ratio(4, 10), "Scepter puddle +40% status resist");
 
     // Break disables Seaborn Sentinel even inside a puddle.
     s.break_passives(hero, 5.s());
