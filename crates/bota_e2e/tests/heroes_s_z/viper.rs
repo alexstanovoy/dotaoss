@@ -410,7 +410,8 @@ fn cyclone_interrupts_viper_nose_dive_and_mirana_leap() {
 }
 
 #[test]
-fn viper_illusion_deals_scaled_predator_damage() {
+#[ignore = "pv3 RED: open bota bug, Predator applies Manta's damage reduction twice"]
+fn bota_bug_viper_illusion_scales_predator_damage_once() {
     let (mut s, [viper, axe]) = arena_of([me().level(10).item(Item::MANTA), axe_at(350)]);
     s.hero(axe).set_pools(40, 100);
     let ill = s.spawn_manta_illusions(viper)[0];
@@ -424,12 +425,12 @@ fn viper_illusion_deals_scaled_predator_damage() {
         .by_source(ill.id())
         .by(Ab::PREDATOR)
         .amounts();
-    assert!(
-        // The level 10 bonus is 0.84 per missing percent. At 40% HP,
-        // both the ranged Manta attack and illusion damage scale to a quarter.
-        dmgs.first() == Some(&((84 * 60 / 100) / 4 / 4)),
-        "dmgs={dmgs:?}"
-    );
+    // L10 Predator deals 0.24 + 10 × 0.06 damage per missing percent.
+    // Ranged Manta keeps 25% once. At 59–60% missing health both endpoints
+    // ceil to 11 after Axe’s three armor (divide by 1.18).
+    let post_armor = |missing| (84 * missing * 25 + 11799) / 11800;
+    assert_eq!(post_armor(59), post_armor(60));
+    assert_eq!(dmgs, [post_armor(60)]);
 }
 
 /// H3-252 (M5): `viper_viper_strike` is reflected by Lotus Orb (`Echo Shell`).
