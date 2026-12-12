@@ -3,25 +3,25 @@
 use std::path::Path;
 #[doc(hidden)]
 pub mod cli;
-mod lobby;
+mod selection;
 #[cfg(feature = "local-arena")]
 #[path = "local_arena.rs"]
 pub mod local_arena;
-pub use lobby::{LobbyLink, prepare_team_lobby};
+pub use selection::{LobbyLink, prepare_team_lobby};
 mod output;
 pub use output::AtomicOutput;
-mod play;
+mod live;
 mod refeed;
 pub use refeed::{RefeedOutcome, refeed, refeed_fixed_team, refeed_team};
 mod worker;
-pub use play::{TeamOutcome, play_team, play_team_recorded};
+pub use live::{TeamOutcome, play_team, play_team_recorded};
 pub use worker::{
     DEFAULT_INITIALIZATION_FUEL, FailureLedger, HeroSelection, MAX_INITIALIZATION_FUEL,
     NativeConfig, NativeError, NativeTeam,
 };
 
 use crate::{BindingError, BotSeat, Limits, ModuleBank};
-use bota_client_core::{ClientSession, IssuedOrder, Seated};
+use bota_client_core::Seated;
 
 const WORKER_STACK_SIZE: usize = 16 << 20;
 
@@ -46,32 +46,7 @@ fn validate_seat_slots<T>(
     Ok(())
 }
 
-/// What a seat does with an order its script issued. Every host filters through this one rule, so a live match, its
-/// re-feed and a local arena keep the same request ledger and predictions.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Delivery {
-    Send,
-    /// The order needs the seat's hero, which the seat does not have now.
-    Bodiless,
-    /// The ledger already holds this request, so sending it again changes nothing.
-    Repeat,
-}
-
-fn delivery(session: &ClientSession, order: IssuedOrder) -> Delivery {
-    let retained_body = session
-        .own_player()
-        .is_some_and(|player| player.unit.is_some());
-    if session.own_hero().is_none()
-        && order.unit.is_none()
-        && bota_core::order_waits_for_hero(order.order, retained_body)
-    {
-        Delivery::Bodiless
-    } else if session.ledger().repeats(order) {
-        Delivery::Repeat
-    } else {
-        Delivery::Send
-    }
-}
+use bota_bot::orders::{Delivery, delivery};
 
 #[cfg(target_os = "linux")]
 mod files;

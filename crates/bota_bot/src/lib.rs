@@ -1,6 +1,7 @@
 //! Deterministic bots over the filtered client sessions of a single side.
 #![forbid(unsafe_code)]
 
+pub mod draft;
 pub mod estimate;
 pub mod geometry;
 pub mod lanes;
@@ -8,6 +9,10 @@ pub mod memory;
 pub mod orders;
 pub mod shop;
 pub mod stock;
+#[cfg(all(feature = "play", not(target_arch = "wasm32")))]
+pub mod play;
+#[cfg(all(feature = "play", not(target_arch = "wasm32")))]
+pub use play::play;
 
 use std::{error::Error, fmt, num::NonZeroU64};
 use bota_client_core::{ClientSession, IssuedOrder};

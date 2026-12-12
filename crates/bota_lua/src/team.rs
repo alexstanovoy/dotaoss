@@ -29,11 +29,7 @@ const MAX_LOAD_RETRY_TICKS: u32 = 900;
 /// Maximum configurable fuel budget for one-time script chunk initialization.
 pub const MAX_INITIALIZATION_FUEL: u64 = 10_000_000;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct BotSeat {
-    pub slot: SlotId,
-    pub hero: HeroId,
-}
+pub use bota_bot::draft::BotSeat;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ScriptKind {

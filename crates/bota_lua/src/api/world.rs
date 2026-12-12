@@ -16,9 +16,7 @@ use crate::{
     vector,
 };
 
-pub(crate) const SELECTION_TICKS: u32 = (bota_core::rules::PICK_SECS
-    + bota_core::rules::PICK_PENALTY_SECS) as u32
-    * bota_core::rules::TICKS_PER_SECOND;
+pub(crate) use bota_bot::draft::SELECTION_TICKS;
 
 /// Points of a circle's rim tested besides its centre in `IsRadiusVisible`.
 const RIM_POINTS: usize = 8;

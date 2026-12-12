@@ -213,7 +213,7 @@ impl Refeed {
         orders: &mut impl FnMut(u32, &TeamTurn),
     ) -> io::Result<()> {
         if self.session.is_none() && matches!(message, ServerMsg::LobbyState { .. }) {
-            if self.draft_frames.len() >= super::lobby::MAX_FRAMES as usize {
+            if self.draft_frames.len() >= bota_bot::draft::MAX_FRAMES as usize {
                 return Err(io::Error::other(
                     "recording exceeds the Lua draft frame limit",
                 ));

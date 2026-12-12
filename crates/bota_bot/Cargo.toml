@@ -9,6 +9,10 @@ readme.workspace = true
 keywords.workspace = true
 categories.workspace = true
 
+[features]
+default = []
+play = ["bota_client_core/replay"]
+
 [dependencies]
 bota_client_core.workspace = true
 bota_core.workspace = true

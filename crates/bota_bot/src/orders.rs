@@ -1,6 +1,6 @@
 //! Persistent Workshop action queues, bound to the bodies a seat controls.
 use crate::memory::{KnownUnit, Snapshot};
-use bota_client_core::{IssuedOrder, bot_actions::BotActions};
+use bota_client_core::{ClientSession, IssuedOrder, bot_actions::BotActions};
 use bota_proto::{EntityId, SlotId, UnitKind, limits::MAX_ORDERS_PER_TICK};
 
 /// Action controllers of a bot: its hero, its courier, and the other units it owns and
@@ -164,3 +164,31 @@ impl Controllers {
         }
     }
 }
+
+/// What a seat does with an order its script issued. Every host filters through this one rule, so a live match, its
+/// re-feed and a local arena keep the same request ledger and predictions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Delivery {
+    Send,
+    /// The order needs the seat's hero, which the seat does not have now.
+    Bodiless,
+    /// The ledger already holds this request, so sending it again changes nothing.
+    Repeat,
+}
+
+pub fn delivery(session: &ClientSession, order: IssuedOrder) -> Delivery {
+    let retained_body = session
+        .own_player()
+        .is_some_and(|player| player.unit.is_some());
+    if session.own_hero().is_none()
+        && order.unit.is_none()
+        && bota_core::order_waits_for_hero(order.order, retained_body)
+    {
+        Delivery::Bodiless
+    } else if session.ledger().repeats(order) {
+        Delivery::Repeat
+    } else {
+        Delivery::Send
+    }
+}
+

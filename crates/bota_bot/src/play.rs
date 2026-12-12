@@ -1,17 +1,15 @@
-use super::NativeTeam;
-use crate::{HookActivity, TeamTurn};
+//! Joined-seat driver for one team. Only this feature performs wire I/O.
+pub mod lobby;
+use crate::{Bot, BotRng, Commands, Turn, orders::{Delivery, delivery}};
 use bota_client_core::IssuedOrder;
 use bota_client_core::{ClientSession, Ingested, Outcome, Seat, Seated, SessionOptions, Transport};
 use bota_proto::{AbortReason, ClientMsg, Order, ServerMsg, Target};
 use std::io;
 
 #[derive(Debug, Default)]
-pub struct TeamOutcome {
-    pub hook_activity: HookActivity,
+pub struct Played {
     pub outcomes: Vec<Outcome>,
     pub orders_sent: u64,
-    pub script_failures: u64,
-    pub retired: bool,
     pub aborted: Option<AbortReason>,
     pub last_tick: Option<u32>,
 }
@@ -24,35 +22,57 @@ struct Connection<T> {
     unsent: u32,
 }
 
-/// Drives all joined seats of one team directly over their transports; no relay or simulation access.
-pub fn play_team<T: Transport>(
-    connections: Vec<(T, Seated)>,
-    worker: &mut NativeTeam,
-) -> io::Result<TeamOutcome> {
-    play_team_recorded(connections, worker, None)
+
+/// Play a lossless stream with one connection per controlled seat.
+pub fn play<T: Transport>(connections: Vec<(T, Seated)>, bot: &mut dyn Bot, seed: u64) -> io::Result<Played> {
+    let mut rng = BotRng::new(seed);
+    let mut expected = None;
+    drive(connections, &[], None, |sessions, commands| {
+        let tick = sessions[0].current().expect("completed tick").tick;
+        if expected.is_some_and(|next| next != tick) {
+            return Err(io::Error::other("repeated or missing bot turn"));
+        }
+        expected = tick.checked_add(1);
+        let turn = Turn { tick, sessions, rng: &mut rng };
+        turn.validate(bot.seats(), commands).map_err(io::Error::other)?;
+        bot.think(turn, commands).map_err(io::Error::other)?;
+        if commands.seats() != bot.seats() {
+            return Err(io::Error::other("bot changed its seats"));
+        }
+        Ok(false)
+    })
 }
 
-/// Optionally records the first seat's already-filtered stream in the existing replay framing.
-pub fn play_team_recorded<T: Transport>(
+/// A deadline host may retire its controller. Returning true stops its bodies.
+pub fn drive<T: Transport>(
     connections: Vec<(T, Seated)>,
-    worker: &mut NativeTeam,
+    draft_frames: &[ServerMsg],
     recording: Option<&mut dyn io::Write>,
-) -> io::Result<TeamOutcome> {
+    mut decide: impl FnMut(&[&ClientSession], &mut Commands) -> io::Result<bool>,
+) -> io::Result<Played> {
+    let mut seats: Vec<_> = connections.iter().map(|(_, seat)| seat.slot).collect();
+    seats.sort_unstable();
+    let mut commands = Commands::for_seats(&seats).map_err(io::Error::other)?;
     let mut recording = recording.map(Recording::new);
     if let Some(writer) = recording.as_mut() {
         writer.record(&bota_proto::ReplayRecord::Header(
             bota_proto::ReplayHeader::new(bota_core::WIRE_FINGERPRINT),
         ))?;
-        for frame in worker.draft_frames() {
+        for frame in draft_frames {
             writer.record(&bota_proto::ReplayRecord::Msg(frame.clone()))?;
         }
     }
-    let mut connections = prepare_connections(connections, worker)?;
-    let mut result = TeamOutcome::default();
-    // The worker counts every turn it settled; this call reports those of its own turns.
-    let failures_before = worker.failures().accepted;
+    let mut connections: Vec<_> = connections.into_iter().map(|(transport, seated)| Connection {
+            transport,
+            seat: Seat::new(seated, SessionOptions::default()),
+            seated,
+            outcome: None,
+            rejections: 0,
+            unsent: 0,
+        }).collect();
+    let mut result = Played::default();
     let mut last = None;
-    let mut warned = false;
+    let mut retired = false;
     for _ in 0..u32::MAX {
         for (index, connection) in connections.iter_mut().enumerate() {
             if connection.outcome.is_none() {
@@ -63,7 +83,6 @@ pub fn play_team_recorded<T: Transport>(
                 };
                 if let Some(reason) = aborted {
                     result.aborted = Some(reason);
-                    result.retired = worker.retired();
                     return Ok(result);
                 }
             }
@@ -76,7 +95,6 @@ pub fn play_team_recorded<T: Transport>(
                 .into_iter()
                 .map(|connection| connection.outcome.expect("all seats ended"))
                 .collect();
-            result.retired = worker.retired();
             return Ok(result);
         }
         if connections
@@ -85,122 +103,59 @@ pub fn play_team_recorded<T: Transport>(
         {
             continue;
         }
-        let newest = newest_session(&connections)?;
-        let tick = newest.current().expect("a complete tick").tick;
+        let mut sessions = connections.iter().map(|connection| connection.seat.session()
+            .ok_or_else(|| io::Error::other("tick without a session"))).collect::<io::Result<Vec<_>>>()?;
+        let first = sessions[0];
+        if sessions.iter().any(|session| session.team() != first.team() || session.statics() != first.statics()) {
+            return Err(io::Error::other("connections belong to different teams or matches"));
+        }
+        let tick = sessions.iter().filter_map(|session| session.current().map(|view| view.tick))
+            .max().ok_or_else(|| io::Error::other("missing bot snapshot"))?;
         result.last_tick = Some(tick);
-        let turn = if last.is_none_or(|last| tick > last) {
+        commands.clear();
+        if last.is_none_or(|last| tick > last) {
             last = Some(tick);
-            decide(worker, newest, (&mut result, failures_before), &mut warned)
-        } else {
-            None
-        };
+            sessions.sort_unstable_by_key(|session| session.slot());
+            retired = decide(&sessions, &mut commands)?;
+            if commands.seats() != seats {
+                return Err(io::Error::other("bot changed its seats"));
+            }
+        }
         for connection in &mut connections {
-            send_turn(connection, turn.as_ref(), &mut result, worker.retired())?;
+            send_turn(connection, &commands, &mut result, retired)?;
         }
     }
     Err(io::Error::other("match exceeded the protocol tick range"))
 }
 
-fn prepare_connections<T: Transport>(
-    connections: Vec<(T, Seated)>,
-    worker: &NativeTeam,
-) -> io::Result<Vec<Connection<T>>> {
-    super::validate_seat_slots(
-        &connections,
-        worker.seats(),
-        "connections do not match Lua seats",
-        "connections name duplicate or foreign seats",
-    )?;
-    Ok(connections
-        .into_iter()
-        .map(|(transport, seated)| Connection {
-            transport,
-            seat: Seat::new(seated, SessionOptions::default()),
-            seated,
-            outcome: None,
-            rejections: 0,
-            unsent: 0,
-        })
-        .collect())
-}
-
-fn newest_session<T>(connections: &[Connection<T>]) -> io::Result<&ClientSession> {
-    connections
-        .iter()
-        .filter_map(|connection| connection.seat.session())
-        .rev()
-        .max_by_key(|session| session.current().map_or(0, |view| view.tick))
-        .ok_or_else(|| io::Error::other("tick without a session"))
-}
-
-fn decide(
-    worker: &mut NativeTeam,
-    session: &ClientSession,
-    (result, failures_before): (&mut TeamOutcome, u64),
-    warned: &mut bool,
-) -> Option<TeamTurn> {
-    let tick = session.current().expect("a complete tick").tick;
-    match worker.think(session) {
-        Ok(turn) => {
-            result.hook_activity += turn.hook_activity;
-            result.script_failures = worker.failures().accepted - failures_before;
-            for failure in &turn.failures {
-                if failure.report {
-                    eprintln!(
-                        "WARN pack=lua slot={} tick={} suppressed_team_errors={} suppressed_callback_errors={} error={:?}",
-                        failure.slot.0,
-                        tick,
-                        turn.hook_activity.suppressed_team_errors,
-                        turn.hook_activity.suppressed_callback_errors,
-                        failure.error.to_string()
-                    );
-                }
-            }
-            Some(turn)
-        }
-        Err(error) => {
-            if !*warned {
-                eprintln!("WARN pack=lua tick={tick} error={error:?}");
-                *warned = true;
-            }
-            None
-        }
-    }
-}
-
 fn send_turn<T: Transport>(
     connection: &mut Connection<T>,
-    turn: Option<&TeamTurn>,
-    result: &mut TeamOutcome,
+    commands: &Commands,
+    result: &mut Played,
     retired: bool,
 ) -> io::Result<()> {
     let session = connection.seat.session_mut().expect("a complete tick");
     if retired {
         stand(&mut connection.transport, session, result)?;
     }
-    if let Some(bot) = turn.and_then(|turn| {
-        turn.bots
-            .iter()
-            .find(|bot| bot.slot == connection.seated.slot)
-    }) {
-        for line in &bot.chat {
-            connection.transport.send(&ClientMsg::Say(line.clone()))?;
-        }
-        for &order in &bot.orders {
-            match super::delivery(session, order) {
-                super::Delivery::Send => {}
-                super::Delivery::Bodiless => {
+    let slot = connection.seated.slot;
+    for (_, line) in commands.lines().filter(|(seat, _)| *seat == slot) {
+        connection.transport.send(&ClientMsg::Say(line.clone()))?;
+    }
+    for (_, &order) in commands.iter().filter(|(seat, _)| *seat == slot) {
+            match delivery(session, order) {
+                Delivery::Send => {}
+                Delivery::Bodiless => {
                     connection.unsent = connection.unsent.saturating_add(1);
                     continue;
                 }
-                super::Delivery::Repeat => continue,
+                Delivery::Repeat => continue,
             }
             let outgoing = session
                 .issue(order)
                 .map_err(|error| io::Error::other(error.to_string()))?;
             connection.transport.send(&outgoing.message())?;
             result.orders_sent += 1;
-        }
     }
     if let Some(tick) = session.end_turn() {
         connection.transport.send(&ClientMsg::Ack { tick })?;
@@ -264,7 +219,7 @@ fn collect_tick<T: Transport>(
 fn stand(
     transport: &mut impl Transport,
     session: &mut ClientSession,
-    result: &mut TeamOutcome,
+    result: &mut Played,
 ) -> io::Result<()> {
     let stop = Order::Move {
         target: Target::None,

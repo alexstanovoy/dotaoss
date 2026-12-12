@@ -1,7 +1,8 @@
 use std::sync::Arc;
+use bota_bot::draft::{MAX_FRAMES, cm_captain_for as cm_captain, cm_hero_available, cm_team_picks, fallback};
 
 use bota_client_core::Lobby;
-use bota_proto::{CaptainsModePhase, CaptainsModeState, HeroId, ServerMsg, SlotId, Team};
+use bota_proto::{CaptainsModePhase, CaptainsModeState, ServerMsg, Team};
 use bota_server::local::LocalLobby;
 
 use super::{Result, TEAMS, binding, options::Options};
@@ -10,7 +11,6 @@ use crate::{
     modules::Sources,
     native::{
         HeroSelection,
-        lobby::MAX_FRAMES,
         worker::{draft_frame, replay_draft_frames},
     },
 };
@@ -295,18 +295,12 @@ fn cm_fallback_step(server: &mut LocalLobby, pack: &Pack, public: &Lobby) -> boo
                 return false;
             };
             let preferred = pack.seats.first().map(|seat| seat.hero);
-            preferred
-                .into_iter()
-                .chain(public.heroes.iter().copied())
+            fallback(preferred, &public.heroes)
                 .find(|&hero| cm_hero_available(cm, hero))
                 .is_some_and(|hero| server.cm_pick(cap, hero))
         }
         CaptainsModePhase::HeroAssign => {
-            let pool = match team {
-                Team::Radiant => &cm.radiant_picks,
-                Team::Dire => &cm.dire_picks,
-                _ => return false,
-            };
+            let pool = cm_team_picks(cm, team);
             let mut acted = false;
             for seat in &pack.seats {
                 let assigned = public
@@ -327,18 +321,6 @@ fn cm_fallback_step(server: &mut LocalLobby, pack: &Pack, public: &Lobby) -> boo
         }
         _ => false,
     }
-}
-
-fn cm_captain(cm: &CaptainsModeState, team: Team) -> Option<SlotId> {
-    match team {
-        Team::Radiant => cm.radiant_captain,
-        Team::Dire => cm.dire_captain,
-        _ => None,
-    }
-}
-
-fn cm_hero_available(cm: &CaptainsModeState, hero: HeroId) -> bool {
-    !cm.bans.contains(&hero) && !cm.radiant_picks.contains(&hero) && !cm.dire_picks.contains(&hero)
 }
 
 fn select_packs(server: &mut LocalLobby, packs: &mut [Pack; 2], options: &Options) -> Result<()> {
@@ -407,8 +389,7 @@ fn submit(
             continue;
         }
         if fallback
-            && !std::iter::once(seat.hero)
-                .chain(public.heroes.iter().copied())
+            && !bota_bot::draft::fallback(Some(seat.hero), &public.heroes)
                 .any(|hero| server.pick_and_ready(seat.slot, hero))
         {
             return Err(format!(

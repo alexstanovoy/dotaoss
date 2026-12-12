@@ -32,16 +32,7 @@ pub(crate) use bota_bot::stock::{BotState, Lane, LaneDesires, TeamDesires, NEUTR
 #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
 pub(crate) use bota_bot::stock::HostCheckpoint;
 
-/// A Captains Mode lobby action emitted by `hero_selection.lua` during a selection frame.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CmAction {
-    /// Claim `slot` as captain for the script's team (`SetCMCaptain`).
-    SetCaptain { slot: SlotId },
-    /// Ban `hero` as the active banning team's captain (`CMBanHero`).
-    Ban { hero: HeroId },
-    /// Draft-pick `hero` as the active picking team's captain (`CMPickHero`).
-    Pick { hero: HeroId },
-}
+pub use bota_bot::draft::CmAction;
 
 pub(crate) const MAX_CM_ACTIONS_PER_FRAME: usize = 8;
 
