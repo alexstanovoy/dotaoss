@@ -82,7 +82,6 @@ fn bota_bug_tidal_wave_phases_the_displaced_target() {
 
 /// Tumbler's Toy phases its user without stunning them during the hop.
 #[test]
-#[ignore = "pv3 RED: W10 layers of G-ARCH-1/3/4"]
 fn bota_bug_pogo_stick_keeps_the_user_unstunned_while_hopping() {
     let (mut s, [axe, _]) = TestServer::arena([
         Seat::rad(HeroId::AXE).item("item_pogo_stick").passive(),
@@ -413,6 +412,7 @@ fn bota_bug_euls_accepts_a_debuff_immune_enemy_target() {
     s.observe(foe).has_effect(Ef::CYCLONE).assert_true();
     s.observe(foe).invulnerable.assert_false();
     s.observe(foe).stunned.assert_false();
+    s.observe(foe).phased.assert_false();
 }
 
 /// Acid Spray damages an illusion while its armor stays at its attribute-derived value.

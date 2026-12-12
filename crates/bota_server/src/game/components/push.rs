@@ -243,19 +243,11 @@ impl Push {
     }
 
     /// The states this push holds its unit in ([`bota_core::forced_motion_states`]): phased
-    /// always, stunned where the client bounds pin a stun for what it is told as. An item's
-    /// carry (Force Staff and its kin) keeps the stun it has always held until its own states
-    /// are checked against Dota: a unit let act mid-push changes who sees it and where it ends.
+    /// always, stunned where the client bounds pin a stun for what it is told as.
     pub fn states(self) -> bota_core::State {
-        let states = bota_core::forced_motion_states(
-            self.forced_view(0).map(|view| (view.ability, view.phase)),
-        );
-        if self.carries() && matches!(self.inflictor, Inflictor::Item(_)) {
-            states | bota_core::State::STUNNED
-        } else {
-            states
-        }
+        bota_core::forced_motion_states(self.forced_view(0).map(|view| (view.ability, view.phase)))
     }
+
     /// What a client is told while this push moves its unit, and nothing during a rebound dash,
     /// which shows as the dash. An item has no ability to name, so the wire says `AbilityId(0)`
     /// as Cyclone does.
