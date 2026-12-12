@@ -282,7 +282,6 @@ fn skills_bota_bug_spirit_bear_does_not_stun_the_stored_druid() {
 
 /// A hero's hull intersects the data-defined 500-unit Chronosphere at 510 units.
 #[test]
-#[ignore = "pv3 RED: W11 hero lane (layers of G-ARCH-1..8)"]
 fn skills_bota_bug_chronosphere_includes_the_targets_hull() {
     let (mut s, [void, sven, outside]) = TestServer::arena([
         Seat::rad(HeroId::FACELESS_VOID)

@@ -265,7 +265,7 @@ impl World {
         self.disjoint(fv);
         self.cancel_action(fv);
         self.order_cast_off(fv);
-        let invuln = Mk::state(Ef::TIME_WALK, ModFlags::INVULNERABLE.and(ModFlags::PHASED));
+        let invuln = Mk::Marker { effect: Ef::TIME_WALK };
         self.apply_ability_mod(fv, invuln, Some(fv), ability, Some(60));
         self.faceless_void.dashes.retain(|d| d.unit != fv);
         if self.faceless_void.dashes.len() >= MAX_TIME_WALK_DASHES {
@@ -477,7 +477,7 @@ impl World {
             modifier: Some(Mk::stat_mod(
                 Ef::CHRONOSPHERE_SELFBUFF,
                 self.laid_stat(Ef::CHRONOSPHERE_SELFBUFF, fv, lvl).delta,
-                ModFlags::PHASED.and(ModFlags::UNBOUNDED_SPEED),
+                ModFlags::UNBOUNDED_SPEED,
             )),
             ..GroundZone::new(fv, side, Ab::CHRONOSPHERE, to, radius, dur)
         };
@@ -486,9 +486,15 @@ impl World {
         true
     }
 
+    // Chronosphere includes wards and buildings as well as ordinary spell targets.
+    fn within_chronosphere(&self, unit: Entity, zone: &GroundZone) -> bool {
+        self.pos(unit).is_some_and(|at| {
+            at.within(zone.center, r::units(zone.radius) + self.area_bound(unit))
+        })
+    }
+
     pub(super) fn apply_chronosphere(&mut self, zone: &GroundZone) {
-        let reach = r::units(zone.radius);
-        let freeze = Mk::state(Ef::CHRONOSPHERE_FREEZE, ModFlags::STUNNED);
+        let freeze = Mk::Marker { effect: Ef::CHRONOSPHERE_FREEZE };
         let buff = zone.modifier.expect("chronosphere caster buff");
         let owner_slot = self.owner.get(zone.owner).copied();
         let units: Vec<Entity> = self
@@ -498,7 +504,7 @@ impl World {
                 self.alive(e)
                     && !self.is_out_of_world(e)
                     && self.stats.get(e).is_none_or(|s| !s.invulnerable)
-                    && self.pos(e).is_some_and(|p| p.within(zone.center, reach))
+                    && self.within_chronosphere(e, zone)
             })
             .collect();
         for u in units {
@@ -520,13 +526,11 @@ impl World {
     pub(crate) fn time_dilation_paused(&self, unit: Entity) -> bool {
         (self.has_effect(unit, Ef::TIME_DILATION_SLOW)
             || self.has_effect(unit, Ef::TIME_DILATION_SELFBUFF))
-            && self.pos(unit).is_some_and(|at| {
-                self.owned_effects.records.ground_zones.iter().any(|zone| {
-                    // Modifier clocks run before the ground zone spends this tick.
-                    zone.ability == Ab::CHRONOSPHERE
-                        && zone.remaining_ticks > 1
-                        && at.within(zone.center, r::units(zone.radius))
-                })
+            && self.owned_effects.records.ground_zones.iter().any(|zone| {
+                // Modifier clocks run before the ground zone spends this tick.
+                zone.ability == Ab::CHRONOSPHERE
+                    && zone.remaining_ticks > 1
+                    && self.within_chronosphere(unit, zone)
             })
     }
 
@@ -575,7 +579,7 @@ impl World {
         let delay_ticks = self.lv_ticks(by, &d.delay, idx).max(1);
         let amp = self.outgoing_spell_amp_bp(Some(by), Dk::Magical);
 
-        let stun = Mk::state(Ef::TIME_LOCK_FREEZE, ModFlags::STUNNED);
+        let stun = Mk::Marker { effect: Ef::TIME_LOCK_FREEZE };
         self.apply_ability_mod(on, stun, Some(by), Ab::TIME_LOCK, Some(stun_ticks));
         if bonus_dmg > 0 {
             self.push_piercing_spell_hit(Some(by), Ab::TIME_LOCK, on, bonus_dmg, Dk::Magical, amp);
@@ -741,7 +745,7 @@ impl World {
                     origin: dash.origin,
                     expires_tick: now.saturating_add(REVERSE_WINDOW_TICKS),
                 });
-            let ready = Mk::state(Ef::TIME_WALK_REVERSE_READY, ModFlags::NONE);
+            let ready = Mk::Marker { effect: Ef::TIME_WALK_REVERSE_READY };
             self.apply_ability_mod(
                 dash.unit,
                 ready,
