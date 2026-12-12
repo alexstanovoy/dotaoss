@@ -481,7 +481,7 @@ where
         Ok(Split {
             source: Box::new(source),
             sink: Box::new(sink),
-            socket: Some(socket),
+            socket,
         })
     }
 }

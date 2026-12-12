@@ -347,3 +347,27 @@ fn coalescing_keeps_castability_with_its_snapshot() {
     }
     assert!(link.poll_transmit(now).unwrap().is_none());
 }
+
+#[test]
+fn a_recorded_peer_preserves_frames_and_reports_a_bad_prefix_after_the_greeting() {
+    let hello = ClientMsg::hello(Role::Bot, "recorded", None, crate::test_config().wire);
+    let ready = ClientMsg::SetReady(true);
+    let mut bytes = encode_frame_to_vec(&hello).unwrap();
+    bytes.extend(encode_frame_to_vec(&ready).unwrap());
+    let len = bota_proto::MAX_CLIENT_PAYLOAD_LEN + 1;
+    bytes.extend((len as u32).to_le_bytes());
+    let start = Instant::now();
+    let (host, mut link) = pair(start);
+    let mut remaining = bytes.as_slice();
+    for expected in [hello, ready] {
+        let Some(NetEvent::Msg(who, msg)) = link.receive(start, &mut remaining) else {
+            panic!("expected a client message");
+        };
+        assert_eq!(who, host.id);
+        assert_eq!(msg.into_message(), expected);
+        host.seat();
+    }
+    assert!(matches!(link.receive(start, &mut remaining),
+        Some(NetEvent::Breached(who, Breach::Oversized { len: reported })) if who == host.id && reported == len));
+    host.close_and_wait();
+}

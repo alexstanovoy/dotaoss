@@ -1,22 +1,15 @@
-//! The real host consumes up to four in-memory byte streams, including
-//! raw fragments and framed messages. Each stream ends at EOF. No port,
-//! SIGPIPE handler or reader threads in the harness.
-//!
-//! In each piece, bits 0–1 select the peer and bit 2 selects raw bytes.
-//! Bit 3 delays the following bytes and EOF until MatchStart.
+//! Drive a seeded host with four ordered byte streams. In each piece
+//! bits 0–1 select the peer, bit 2 selects raw bytes, and bit 3 holds
+//! the following bytes and EOF until that peer receives MatchStart.
 #![no_main]
 
-use std::io::{self, Cursor};
 use std::num::NonZeroU32;
-use std::sync::mpsc;
 use std::time::Duration;
 
 use bota_proto::{
     ClientMsg, MapId, PlayerId, SeatKey, ServerMsg, TickMode, decode_payload, encode_frame_to_vec,
 };
-use bota_server::game_loop::{MatchEnd, ServerOpts, run_with};
-use bota_server::net::{FrameSink, FrameSource, FrameStream, Listeners, ReadEnd, Split};
-use bota_server::outside::{Outside, StopRequest, TimeLimit};
+use bota_server::game_loop::{MemoryHost, ServerOpts};
 use bota_server::spectators::Spectators;
 use libfuzzer_sys::fuzz_target;
 
@@ -25,6 +18,8 @@ use libfuzzer_sys::fuzz_target;
 const REFEREE: [u8; 32] = [7; 32];
 /// Pieces one input may send.
 const MAX_PIECES: usize = 48;
+const LOBBY: Duration = Duration::from_millis(30);
+const STEP: Duration = Duration::from_millis(1);
 
 fn opts() -> ServerOpts {
     ServerOpts {
@@ -43,7 +38,7 @@ fn opts() -> ServerOpts {
         match_id: None,
         reserved: Vec::new(),
         referee_key: Some(SeatKey(REFEREE)),
-        start_after: Some(Duration::from_millis(30)),
+        start_after: Some(LOBBY),
         max_connections: Some(8),
         map: MapId(0),
         rules: bota_proto::RulePreset::SoloMid,
@@ -82,83 +77,20 @@ fn wire(raw: bool, body: &[u8]) -> Option<Vec<u8>> {
     encode_frame_to_vec(&msg).ok()
 }
 
-/// A finite stream may have one barrier, after a complete lobby frame.
-/// Both halves still go through the production length and payload checks.
+fn deliver(host: &mut MemoryHost, peer: PlayerId, mut input: &[u8]) {
+    while !input.is_empty() {
+        let before = input.len();
+        if !host.input(peer, &mut input) {
+            break;
+        }
+        assert!(input.len() < before, "a live stream must consume bytes");
+    }
+}
+
 #[derive(Default)]
 struct Script {
     lobby: Vec<u8>,
     playing: Option<Vec<u8>>,
-}
-
-impl FrameStream for Script {
-    fn split(self: Box<Self>, id: PlayerId, timeout: Option<Duration>) -> io::Result<Split> {
-        let first = Box::new(Cursor::new(self.lobby)).split(id, timeout)?;
-        let Some(playing) = self.playing else {
-            return Ok(first);
-        };
-        let second = Box::new(Cursor::new(playing)).split(id, timeout)?;
-        let (signal, ready) = mpsc::channel();
-        Ok(Split {
-            source: Box::new(Input {
-                source: first.source,
-                after: Some((ready, second.source)),
-            }),
-            sink: Box::new(Output {
-                stream: Default::default(),
-                signal: Some(signal),
-            }),
-            socket: None,
-        })
-    }
-}
-
-struct Input {
-    source: Box<dyn FrameSource>,
-    after: Option<(mpsc::Receiver<()>, Box<dyn FrameSource>)>,
-}
-
-impl FrameSource for Input {
-    fn next_frame(&mut self) -> Result<Vec<u8>, ReadEnd> {
-        match self.source.next_frame() {
-            Err(ReadEnd::Gone) if self.after.is_some() => {
-                let (ready, next) = self.after.take().ok_or(ReadEnd::Gone)?;
-                ready.recv().map_err(|_| ReadEnd::Gone)?;
-                self.source = next;
-                self.source.next_frame()
-            }
-            result => result,
-        }
-    }
-}
-
-struct Output {
-    stream: bota_wire::client::Stream,
-    signal: Option<mpsc::Sender<()>>,
-}
-
-impl FrameSink for Output {
-    fn send_frames(&mut self, bytes: Vec<u8>) -> io::Result<()> {
-        let mut input = bytes.as_slice();
-        while self.signal.is_some() {
-            match self.stream.next(&mut input)? {
-                Some(ServerMsg::MatchStart { .. }) => {
-                    if let Some(signal) = self.signal.take() {
-                        let _ = signal.send(());
-                    }
-                }
-                Some(_) => {}
-                None => break,
-            }
-        }
-        Ok(())
-    }
-
-    fn hang_up(&mut self) {
-        self.signal = None;
-    }
-    fn shut_read(&mut self) {
-        self.signal = None;
-    }
 }
 
 fuzz_target!(|data: &[u8]| {
@@ -178,17 +110,46 @@ fuzz_target!(|data: &[u8]| {
             }
         }
     }
-    let streams = peers
-        .into_iter()
-        .filter(|peer| !peer.lobby.is_empty())
-        .map(|peer| Box::new(peer) as Box<dyn FrameStream>)
-        .collect();
-    let listeners = Listeners::in_memory(streams).expect("four peers fit");
-    let guard = TimeLimit::new(Duration::from_secs(20), Duration::ZERO);
-    let end = run_with(listeners, opts(), Outside::new(guard, StopRequest::NEVER))
-        .expect("the match ends cleanly after EOF");
-    assert!(
-        !matches!(end, MatchEnd::Aborted { .. }),
-        "the server never ended"
-    );
+    let mut host = MemoryHost::new(opts()).expect("valid seeded host");
+    let mut waiting = Vec::new();
+    for script in peers {
+        if script.lobby.is_empty() {
+            continue;
+        }
+        let Ok(peer) = host.connect() else { continue };
+        deliver(&mut host, peer, &script.lobby);
+        match script.playing {
+            Some(bytes) => waiting.push((peer, bytes)),
+            None => host.disconnect(peer),
+        }
+    }
+    if host.advance(LOBBY).expect("lobby deadline").is_some() {
+        return;
+    }
+    for (peer, bytes) in &waiting {
+        while let Some(msg) = host.recv(*peer).expect("server frame") {
+            if matches!(msg, ServerMsg::MatchStart { .. }) {
+                deliver(&mut host, *peer, bytes);
+                break;
+            }
+        }
+    }
+    if host
+        .advance(STEP)
+        .expect("play the submitted orders")
+        .is_some()
+    {
+        return;
+    }
+    for (peer, _) in waiting {
+        host.disconnect(peer);
+    }
+    // Empty seats expire after 50 ms. Even a paused host polls the empty
+    // deadline every 100 ms. Cap the whole run in virtual time.
+    for _ in 0..300 {
+        if host.advance(STEP).expect("advance empty match").is_some() {
+            return;
+        }
+    }
+    panic!("host failed to end after every peer disconnected");
 });

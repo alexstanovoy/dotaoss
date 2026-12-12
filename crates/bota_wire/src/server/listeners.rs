@@ -4,27 +4,20 @@ use std::net::TcpListener;
 use std::sync::mpsc::Sender;
 use std::thread;
 
-use crate::server::{
-    FrameStream, MAX_PENDING_CONNECTIONS, NetEvent, conn::accept_pending,
-    pending::PendingAdmissions,
-};
+use crate::server::{NetEvent, conn::accept_pending, pending::PendingAdmissions};
 
-/// The connections of one match, from listeners or a finite set of byte streams.
+/// The listeners of one server: TCP always, and with the `websocket` feature
+/// a WebSocket listener on a port of its own beside it.
 pub struct Listeners {
-    incoming: Incoming,
+    tcp: TcpListener,
     #[cfg(feature = "tokio")]
     ws: Option<crate::server::WsListener>,
-}
-
-enum Incoming {
-    Tcp(TcpListener),
-    Streams(Vec<Box<dyn FrameStream>>),
 }
 
 impl From<TcpListener> for Listeners {
     fn from(tcp: TcpListener) -> Listeners {
         Listeners {
-            incoming: Incoming::Tcp(tcp),
+            tcp,
             #[cfg(feature = "tokio")]
             ws: None,
         }
@@ -32,32 +25,10 @@ impl From<TcpListener> for Listeners {
 }
 
 impl Listeners {
-    /// Feed a bounded batch through the same admission path as accepted sockets.
-    /// The host consumes each stream independently until its input ends.
-    pub fn in_memory(streams: Vec<Box<dyn FrameStream>>) -> std::io::Result<Self> {
-        if streams.len() > MAX_PENDING_CONNECTIONS {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                format!(
-                    "{} streams exceed the pending limit {MAX_PENDING_CONNECTIONS}",
-                    streams.len()
-                ),
-            ));
-        }
-        Ok(Self {
-            incoming: Incoming::Streams(streams),
-            #[cfg(feature = "tokio")]
-            ws: None,
-        })
-    }
-
     /// The TCP listener with a WebSocket listener beside it.
     #[cfg(feature = "tokio")]
     pub fn with_websocket(tcp: TcpListener, ws: crate::server::WsListener) -> Listeners {
-        Listeners {
-            incoming: Incoming::Tcp(tcp),
-            ws: Some(ws),
-        }
+        Listeners { tcp, ws: Some(ws) }
     }
 
     /// Starts accepting on every listener; each connection is handed to the
@@ -76,21 +47,8 @@ impl Listeners {
         if let Some(ws) = self.ws {
             ws.start(events.clone(), pending.clone())?;
         }
-        match self.incoming {
-            Incoming::Tcp(listener) => {
-                let events = events.clone();
-                thread::Builder::new().spawn(move || accept_pending(listener, events, pending))?;
-            }
-            Incoming::Streams(streams) => {
-                for stream in streams {
-                    if let Some(admission) = pending.take(stream.peer()) {
-                        events
-                            .send(NetEvent::Connected(admission.stream(stream)))
-                            .map_err(|_| std::io::Error::from(std::io::ErrorKind::BrokenPipe))?;
-                    }
-                }
-            }
-        }
+        let events = events.clone();
+        thread::Builder::new().spawn(move || accept_pending(self.tcp, events, pending))?;
         Ok(())
     }
 }

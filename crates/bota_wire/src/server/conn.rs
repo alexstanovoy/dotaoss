@@ -54,7 +54,6 @@ pub struct Connection {
     ticks_sent: Arc<AtomicU32>,
     hello: Weak<HelloWindow>,
     hello_deadline: Instant,
-    threaded: bool,
 }
 
 /// The global limit on connections that have not yet been welcomed.
@@ -181,7 +180,7 @@ impl Connection {
         })?;
         let outbox = Outbox::new(terms.linger);
         let budget = terms.inbound.peer(terms.idle_timeout);
-        let socket = Arc::new(Mutex::new(socket));
+        let socket = Arc::new(Mutex::new(Some(socket)));
         let hard_stop = Arc::clone(&socket);
         let blocked_writer = Arc::clone(&outbox);
         let blocked_reader = Arc::clone(&budget);
@@ -224,7 +223,6 @@ impl Connection {
             ticks_sent,
             hello: Arc::downgrade(&hello),
             hello_deadline,
-            threaded: true,
         };
         if let Err(error) = thread::Builder::new().spawn(move || {
             let _held = hello;
@@ -262,7 +260,6 @@ impl Connection {
             ticks_sent,
             hello: Arc::downgrade(&hello),
             hello_deadline,
-            threaded: false,
         };
         let link = Conn {
             receiver,
@@ -370,7 +367,12 @@ impl Connection {
     pub fn close_and_wait(&self) {
         self.budget.close();
         self.outbox.close(Parting::MatchOver);
-        if self.threaded {
+        if self
+            .socket
+            .lock()
+            .expect("connection socket lock")
+            .is_some()
+        {
             self.outbox.wait_sent();
         }
     }
@@ -676,10 +678,10 @@ pub(super) fn accept_pending(
 
 /// For test transports that carry their data in memory but need a socket for the abort handle.
 #[cfg(any(test, feature = "test-support"))]
-pub fn test_socket_pair() -> (TcpStream, Option<TcpStream>) {
+pub fn test_socket_pair() -> (TcpStream, TcpStream) {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
     let client = TcpStream::connect(listener.local_addr().expect("address")).expect("connect");
-    (client, Some(listener.accept().expect("accept").0))
+    (client, listener.accept().expect("accept").0)
 }
 
 #[cfg(test)]
@@ -703,14 +705,8 @@ mod tests {
         };
         let id = PlayerId(1);
         let (_client, socket) = test_socket_pair();
-        let conn = Connection::spawn(
-            id,
-            Box::new(socket.expect("TCP socket")),
-            &terms,
-            &deadlines,
-            HELLO_DEADLINE,
-        )
-        .unwrap();
+        let conn =
+            Connection::spawn(id, Box::new(socket), &terms, &deadlines, HELLO_DEADLINE).unwrap();
         let cutoff = conn.opened + HELLO_DEADLINE + super::super::STRANGER_CLOSE_GRACE;
         deadlines.expire_at(cutoff - Duration::from_nanos(1));
         assert!(conn.socket.lock().unwrap().is_some());
