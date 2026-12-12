@@ -109,15 +109,6 @@ pub const DEATH_SEEKER_SPEED: i32 = DEATH_PULSE_SPEED
             .first()
             .int())
     / 100;
-/// Ethereal duration applied to Death Seeker's target, in ticks (`2.5s` = 75 ticks).
-pub const DEATH_SEEKER_ETHEREAL_TICKS: u32 = NECROLYTE_DEATH_SEEKER
-    .value("ethereal_duration")
-    .ticks::<1>()[0];
-/// Magic resistance reduction percent on Death Seeker's ethereal target (`25%`).
-pub const DEATH_SEEKER_MAGIC_RESIST_CUT: i32 = NECROLYTE_DEATH_SEEKER
-    .value("magic_resistance_reduction")
-    .first()
-    .int();
 
 /// Base Sadist HP/Mana regen per stack in thousandths (`3300` = `3.3/s`).
 pub const SADIST_REGEN_BASE_MILLI: i32 = NECROLYTE_SADIST.value("regen").first().0;
