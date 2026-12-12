@@ -2,7 +2,7 @@
 //! Encore (innate + Shard), and Amphibian Rhapsody (+ Bullbelly Blitz, Hotfeet Hustle,
 //! Island Elixir rhythm songs).
 
-use bota_core::{Dispel, Laying, ModFlags, ModifierKind, rules};
+use bota_core::{Dispel, Laying, ModifierKind, rules};
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind, Vec2};
 
 use crate::engine::{Entity, Specimen, StateHash};
@@ -356,9 +356,6 @@ impl World {
         level: usize,
         target: Target,
     ) -> Option<CooldownAdjust> {
-        if self.is_in_amphibian_rhapsody(caster) {
-            return None;
-        }
         if let Some(rune) = self.lick_rune_target(caster, target) {
             let adjust = self.consume_ability_charge(caster, AbilityId::CATCHY_LICK)?;
             self.start_lick_rune_pull(caster, rune, level)?;
@@ -491,7 +488,7 @@ impl World {
                 EffectId::LARGO_CATCHY_LICK_BUFF,
                 self.laid_stat(EffectId::LARGO_CATCHY_LICK_BUFF, caster, level)
                     .delta,
-                ModFlags::NONE,
+                Default::default(),
             ),
             Some(caster),
             AbilityId::CATCHY_LICK,
@@ -513,16 +510,10 @@ impl World {
         } else {
             &LARGO_CATCHY_LICK_V.pull_distance
         };
-        let pull_dist = self.lv_int(caster, pull, level);
-        let distance = rules::units(pull_dist);
         if from == to {
             return;
         }
-        let aim = if to.within(from, distance) {
-            from
-        } else {
-            bota_core::point_ahead(to, bota_core::facing_towards(to, from), distance)
-        };
+        let aim = bota_core::move_towards(to, from, rules::units(self.lv_int(caster, pull, level)));
         let duration = self.lv_ticks(caster, &LARGO_CATCHY_LICK_V.pull_duration, level);
         self.start_ability_motion(on, caster, AbilityId::CATCHY_LICK, aim, duration, 0);
     }
@@ -532,9 +523,6 @@ impl World {
     // -------------------------------------------------------------------------
 
     pub(crate) fn cast_frogstomp(&mut self, caster: Entity, level: usize, target: Target) -> bool {
-        if self.is_in_amphibian_rhapsody(caster) {
-            return false;
-        }
         let Some((_, center, _)) =
             self.validate_point_cast(caster, AbilityId::FROGSTOMP, target, None)
         else {
@@ -611,7 +599,7 @@ impl World {
         ) {
             self.apply_ability_stat_mod(
                 enemy,
-                ModifierKind::stat_mod(EffectId::LARGO_FROGSTOMP_SLOW, slow, ModFlags::NONE),
+                ModifierKind::stat_mod(EffectId::LARGO_FROGSTOMP_SLOW, slow, Default::default()),
                 Some(zone.caster),
                 AbilityId::FROGSTOMP,
                 Some(2),
@@ -629,17 +617,11 @@ impl World {
         level: usize,
         target: Target,
     ) -> bool {
-        if self.is_in_amphibian_rhapsody(caster) {
-            return false;
-        }
         let Some(uc) =
             self.validate_unit_cast(caster, AbilityId::CROAK_OF_GENIUS, target, None, false)
         else {
             return false;
         };
-        if self.team.get(uc.target) != self.team.get(caster) {
-            return false;
-        }
         self.apply_croak_buff(caster, uc.target, level);
         true
     }
@@ -649,7 +631,9 @@ impl World {
         self.put_stat_modifier(
             recipient,
             Modifier::new(
-                ModifierKind::state(EffectId::LARGO_CROAK_OF_GENIUS_BUFF, ModFlags::NONE),
+                ModifierKind::Marker {
+                    effect: EffectId::LARGO_CROAK_OF_GENIUS_BUFF,
+                },
                 Some(caster),
                 Some(Inflictor::Ability(AbilityId::CROAK_OF_GENIUS)),
                 Some(dur),
@@ -759,7 +743,7 @@ impl World {
                 ModifierKind::Periodic {
                     effect: EffectId::LARGO_CROAK_OF_GENIUS_DEBUFF,
                     delta: bota_core::PeriodicStats::ZERO,
-                    flags: ModFlags::NONE,
+                    flags: Default::default(),
                     interval_ticks: rules::TICKS_PER_SECOND as u16,
                     amount: per_sec,
                     kind: DamageKind::Magical,
@@ -800,7 +784,9 @@ impl World {
             .max(1) as u16;
         self.apply_ability_mod(
             caster,
-            ModifierKind::state(EffectId::LARGO_AMPHIBIAN_RHAPSODY, ModFlags::DISARMED),
+            ModifierKind::Marker {
+                effect: EffectId::LARGO_AMPHIBIAN_RHAPSODY,
+            },
             Some(caster),
             AbilityId::AMPHIBIAN_RHAPSODY,
             None,
@@ -943,7 +929,7 @@ impl World {
                     ModifierKind::stat_mod(
                         EffectId::LARGO_FIGHT_SONG_BUFF,
                         spell_amp,
-                        ModFlags::NONE,
+                        Default::default(),
                     ),
                     Some(caster),
                     Some(Inflictor::Ability(AbilityId::LARGO_SONG_FIGHT_SONG)),
@@ -988,7 +974,7 @@ impl World {
         for ally in self.allies_in_radius(caster, pos, radius, true) {
             self.apply_ability_mod(
                 ally,
-                ModifierKind::stat_mod(EffectId::LARGO_DOUBLE_TIME_BUFF, haste, ModFlags::NONE),
+                ModifierKind::stat_mod(EffectId::LARGO_DOUBLE_TIME_BUFF, haste, Default::default()),
                 Some(caster),
                 AbilityId::LARGO_SONG_DOUBLE_TIME,
                 Some(dur),
@@ -996,7 +982,7 @@ impl World {
             self.put_stat_modifier(
                 ally,
                 Modifier::new(
-                    ModifierKind::state(EffectId::LARGO_DOUBLE_TIME_SLOWRES, ModFlags::NONE),
+                    ModifierKind::state(EffectId::LARGO_DOUBLE_TIME_SLOWRES, Default::default()),
                     Some(caster),
                     Some(Inflictor::Ability(AbilityId::LARGO_SONG_DOUBLE_TIME)),
                     Some(sr_dur),
@@ -1169,7 +1155,7 @@ impl World {
                 ModifierKind::stat_mod(
                     EffectId::LARGO_GROOVIN_ALLY_ARMOR,
                     ally_armor,
-                    ModFlags::NONE,
+                    Default::default(),
                 ),
                 Some(caster),
                 AbilityId::AMPHIBIAN_RHAPSODY,

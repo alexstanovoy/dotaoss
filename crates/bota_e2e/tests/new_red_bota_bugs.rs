@@ -413,7 +413,6 @@ fn skills_bota_bug_infest_refuses_an_invulnerable_allied_host() {
 
 /// Trance phases Troll only while it controls an eligible attack target.
 #[test]
-#[ignore = "pv3 RED: W12 hero lane (layers of G-ARCH-1..8)"]
 fn skills_bota_bug_battle_trance_does_not_phase_without_an_eligible_target() {
     let (mut s, [troll, enemy]) = TestServer::arena([
         Seat::rad(HeroId::TROLL_WARLORD)

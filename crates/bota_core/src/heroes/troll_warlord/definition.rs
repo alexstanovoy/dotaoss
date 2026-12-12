@@ -24,7 +24,8 @@ pub const ABILITIES: &[AbilityDef] = &[
 
 pub const EFFECTS: &[EffectDef] = &[
     effect!(buff, TROLL_MELEE_STANCE),
-    effect!(dispellable_debuff, BERSERKERS_RAGE_ENSNARE),
+    effect!(dispellable_debuff, BERSERKERS_RAGE_ENSNARE)
+        .with_states(crate::StateRow::always(crate::State::ROOTED)),
     effect!(dispellable_debuff, BERSERKERS_RAGE_MAIM).with_stat(stats::berserkers_rage_maim),
     effect!(dispellable_debuff, WHIRLING_AXES_SLOW).with_stat(stats::whirling_axes_slow),
     effect!(dispellable_debuff, WHIRLING_AXES_BLIND).with_stat(stats::whirling_axes_blind),

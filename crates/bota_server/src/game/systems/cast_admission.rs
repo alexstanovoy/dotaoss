@@ -64,6 +64,7 @@ impl World {
             };
             let facts = admission::TargetFacts {
                 self_target: caster == Some(on),
+                illusion: Some(self.wears_illusion(on)),
                 invulnerable: Some(self.invulnerable_to(def.id, on)),
                 debuff_immune: Some(self.is_debuff_immune(on)),
                 magic_immune: Some(self.magic_immune(on)),
@@ -96,6 +97,7 @@ impl World {
         let spec = admission::TargetSpec::of_ability(def);
         let facts = admission::TargetFacts {
             self_target: on == caster,
+            illusion: Some(self.wears_illusion(on)),
             allied: self.team.get(on).is_some() && self.team.get(on) == self.team.get(caster),
             invulnerable: Some(self.invulnerable_to(def.id, on)),
             debuff_immune: Some(self.is_debuff_immune(on)),
@@ -114,6 +116,7 @@ impl World {
     ) -> Option<RejectReason> {
         let facts = admission::TargetFacts {
             self_target: on == user,
+            illusion: Some(self.wears_illusion(on)),
             allied: self.team.get(on).is_some() && self.team.get(on) == self.team.get(user),
             invulnerable: Some(self.stats.get(on).is_some_and(|stats| stats.invulnerable)),
             debuff_immune: Some(self.is_debuff_immune(on)),

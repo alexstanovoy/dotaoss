@@ -3721,8 +3721,11 @@ impl World {
         let mut bits = held | worn;
         // A forced motion's own states (phased, and a stun only where the motion is pinned to stun).
         bits |= self.motion_states(entity).status_flags().bits;
+        // Concealment and invisibility both hide a unit from sight. Only invisibility sets the bit.
+        let invisible = stats.hides
+            && (!states.contains(State::CONCEALED) || states.contains(State::INVISIBLE));
         for (set, flag) in [
-            (stats.hides, StatusFlags::INVISIBLE),
+            (invisible, StatusFlags::INVISIBLE),
             (stats.invulnerable, StatusFlags::INVULNERABLE),
             (stats.song_sleep_only, StatusFlags::SONG_SLEEP_ONLY),
             (stats.spell_immune, StatusFlags::MAGIC_IMMUNE),

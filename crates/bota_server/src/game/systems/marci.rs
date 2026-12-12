@@ -6,12 +6,11 @@
 //! - R — Unleash (`marci_unleash`)
 
 use bota_core::{
-    ModFlags, ModifierKind as Mk, clamp_to_map, isqrt64, move_towards, point_ahead, point_along,
-    rules as r,
+    ModifierKind as Mk, clamp_to_map, isqrt64, move_towards, point_ahead, point_along, rules as r,
 };
 use bota_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, RelocationCause,
-    Target, UnitKind, Vec2,
+    Target, Vec2,
 };
 
 use crate::engine::{Specimen, StateHash};
@@ -114,10 +113,7 @@ impl MarciState {
 impl World {
     fn dispose_landing_pos(&self, marci: Entity, from: Vec2, to: Vec2, dist: i32) -> Vec2 {
         if from == to {
-            let facing = self
-                .transform
-                .get(marci)
-                .map_or(Angle::default(), |t| t.facing);
+            let facing = self.facing_of(marci);
             let opp = Angle {
                 brads: facing.brads.wrapping_add(32_768),
             };
@@ -128,45 +124,11 @@ impl World {
         }
     }
 
-    pub(crate) fn marci_unit_target_allowed(
-        &self,
-        caster: Entity,
-        ability: Ab,
-        on: Entity,
-    ) -> bool {
-        match ability {
-            Ab::MARCI_BODYGUARD => {
-                on != caster && self.is_hero(on) && self.team.get(caster) == self.team.get(on)
-            }
-            Ab::MARCI_DISPOSE | Ab::MARCI_REBOUND => {
-                on != caster
-                    && self.kind.get(on).is_some_and(|&kind| {
-                        !bota_core::kind_def(kind).structure
-                            && !matches!(kind, UnitKind::Ward | UnitKind::Courier)
-                    })
-                    && (ability != Ab::MARCI_REBOUND
-                        || self.team.get(caster) == self.team.get(on)
-                        || self.has_shard(caster))
-            }
-            _ => true,
-        }
-    }
-
-    fn can_start_marci_motion(&self, on: Entity) -> bool {
-        self.alive(on)
-            && !self.held_by_hook(on)
-            && !self.is_out_of_world(on)
-            && self.stats.get(on).is_some_and(|s| !s.forced_move_immune)
-    }
-
     pub(crate) fn cast_marci_dispose(&mut self, marci: Entity, lvl: usize, target: Target) -> bool {
         let Some(uc) = self.validate_unit_cast(marci, Ab::MARCI_DISPOSE, target, None, false)
         else {
             return false;
         };
-        if !self.can_start_marci_motion(uc.target) {
-            return false;
-        }
         if self.foes(marci, uc.target) && self.blocks_instant_effect(uc.target, false) {
             return true;
         }
@@ -188,9 +150,6 @@ impl World {
         else {
             return false;
         };
-        if !self.can_start_marci_motion(marci) || self.rooted(marci) || self.leashed(marci) {
-            return false;
-        }
         if self.foes(marci, uc.target)
             && (self.blocks_instant_effect(uc.target, false)
                 || self.try_spell_block(uc.target, uc.side))
@@ -285,11 +244,7 @@ impl World {
             self.finish_push_position(marci, at);
             return;
         };
-        let next = move_towards(
-            at,
-            to,
-            push.speed / Fixed::from_int(r::TICKS_PER_SECOND as i32),
-        );
+        let next = move_towards(at, to, bota_core::per_tick(push.speed));
         if next != to {
             push.aim = to;
             self.move_pushed_unit(marci, next);
@@ -305,9 +260,7 @@ impl World {
             self.marci_arc(marci, Ab::MARCI_REBOUND, to, aim, duration, Some(lvl)),
         );
         if carry
-            && self.can_start_marci_motion(anchor)
-            && !self.rooted(anchor)
-            && !self.leashed(anchor)
+            && !self.rooted_or_leashed(anchor)
             && self.start_forced_motion(
                 anchor,
                 self.marci_arc(marci, Ab::MARCI_REBOUND, to, aim, duration, None),
@@ -347,7 +300,7 @@ impl World {
         let guarded = Mk::stat_mod(
             Ef::MARCI_BODYGUARDED,
             self.laid_stat(Ef::MARCI_BODYGUARDED, marci, lvl).delta,
-            ModFlags::NONE,
+            Default::default(),
         );
         self.start_bodyguard_barrier(marci, uc.target, lvl, dur);
         self.apply_ability_stat_mod(
@@ -381,7 +334,7 @@ impl World {
         for on in [caster, ally] {
             self.apply_ability_mod(
                 on,
-                Mk::state(Ef::MARCI_BODYGUARD_BARRIER, ModFlags::NONE),
+                Mk::state(Ef::MARCI_BODYGUARD_BARRIER, Default::default()),
                 Some(caster),
                 Ab::MARCI_BODYGUARD,
                 Some(duration),
@@ -417,10 +370,16 @@ impl World {
         if self.at_shop(courier) {
             self.transfer_courier_stash(seat_idx, courier);
         }
-        let dest = self.resolve_landing_for(courier, pos).at;
-        self.place_unit(courier, dest, RelocationCause::Teleport);
-        self.forget_walk(courier);
-        self.set_order(courier, crate::game::UnitOrder::Stand);
+        self.relocate_unit(
+            courier,
+            pos,
+            crate::game::RelocateSpec {
+                cause: RelocationCause::Teleport,
+                order: bota_core::OrderAfter::Stop,
+                ..Default::default()
+            },
+        )
+        .landing()?;
         self.errand.insert(courier, Errand::Whistled);
         let base = self.lv_ticks(marci, &MARCI_SPECIAL_DELIVERY_V.ability_cooldown, 0);
         Some(CooldownAdjust::Set(self.cooldown_after_rate(marci, base)))
@@ -441,7 +400,7 @@ impl World {
         let unleash_mod = Mk::stat_mod(
             Ef::MARCI_UNLEASH,
             self.laid_stat(Ef::MARCI_UNLEASH, marci, lvl).delta,
-            ModFlags::NONE,
+            Default::default(),
         );
         self.remove_modifiers_where(marci, RemovalReason::Replaced, |h| {
             h.kind.effect_id() == Ef::MARCI_UNLEASH_FLURRY_CD
@@ -474,7 +433,7 @@ impl World {
         let flurry = Mk::stat_mod(
             Ef::MARCI_UNLEASH_FLURRY,
             self.laid_stat(Ef::MARCI_UNLEASH_FLURRY, unit, level).delta,
-            ModFlags::NONE,
+            Default::default(),
         );
         self.apply_ability_stat_mod(unit, flurry, Some(unit), Ab::MARCI_UNLEASH, Some(duration));
     }
@@ -490,12 +449,11 @@ impl World {
             Ef::MARCI_UNLEASH_PULSE_DEBUFF,
             self.laid_stat(Ef::MARCI_UNLEASH_PULSE_DEBUFF, marci, lvl)
                 .delta,
-            ModFlags::NONE,
+            Default::default(),
         );
-        let silence_mod = (silence_dur > 0).then_some(Mk::state(
-            Ef::MARCI_UNLEASH_PULSE_SILENCE,
-            ModFlags::SILENCED,
-        ));
+        let silence_mod = (silence_dur > 0).then_some(Mk::Marker {
+            effect: Ef::MARCI_UNLEASH_PULSE_SILENCE,
+        });
         for v in self.enemy_area_targets(marci, center, crate::game::Radius::aoe(radius), true) {
             self.apply_ability_mod(
                 v,
@@ -520,7 +478,9 @@ impl World {
         self.remove_modifiers_where(unit, RemovalReason::Replaced, |h| {
             h.kind.effect_id() == Ef::MARCI_UNLEASH_FLURRY
         });
-        let cd_mod = Mk::state(Ef::MARCI_UNLEASH_FLURRY_CD, ModFlags::NONE);
+        let cd_mod = Mk::Marker {
+            effect: Ef::MARCI_UNLEASH_FLURRY_CD,
+        };
         self.apply_ability_stat_mod(unit, cd_mod, Some(unit), Ab::MARCI_UNLEASH, Some(cd_ticks));
         cd_until
     }
@@ -574,7 +534,7 @@ impl World {
                 Ef::MARCI_DISPOSE_SLOW,
                 self.laid_stat(Ef::MARCI_DISPOSE_SLOW, push.source, level)
                     .delta,
-                ModFlags::NONE,
+                Default::default(),
             )
         } else {
             Mk::Stunned
@@ -607,7 +567,7 @@ impl World {
         let ms_mod = Mk::stat_mod(
             Ef::MARCI_REBOUND_SPEED,
             self.laid_stat(Ef::MARCI_REBOUND_SPEED, caster, lvl).delta,
-            ModFlags::NONE,
+            Default::default(),
         );
         if self.team.get(caster) == self.team.get(anchor) {
             self.apply_ability_stat_mod(
@@ -705,7 +665,7 @@ impl World {
                 Ef::MARCI_UNLEASH_PULSE_DEBUFF,
                 self.laid_stat(Ef::MARCI_UNLEASH_PULSE_DEBUFF, by, lvl)
                     .delta,
-                ModFlags::NONE,
+                Default::default(),
             );
             self.apply_ability_stat_mod(
                 on,

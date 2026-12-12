@@ -244,7 +244,8 @@ fn amphibian_rhapsody_stance_songs_groovin_scepter_and_reset() {
 
     let base_armor = s.view(largo).armor;
     s.hero(largo).cast(Ab::AMPHIBIAN_RHAPSODY).until_cast();
-    s.expect_status(largo, Sf::DISARMED);
+    // Dota 7.42a build 6997: entering the stance leaves Disarm clear before the first song.
+    s.expect_no_status(largo, Sf::DISARMED);
     assert_eq!(
         s.view(largo).ability_bar(),
         [

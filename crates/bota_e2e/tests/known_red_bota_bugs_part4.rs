@@ -193,10 +193,7 @@ fn bota_bug_overwhelm_follows_with_an_attack() {
 }
 
 /// Dota leaves the ally 110 units to the side of Fissure in place.
-/// `crates/bota_server/src/game/components/earthshaker.rs:121` uses the collision radius
-/// of the wall plus the unit radius to decide which units to move. Rule class is wall placement.
 #[test]
-#[ignore = "pv3 RED: W12 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_fissure_leaves_nearby_allies_outside_its_wall_in_place() {
     let at = arena_offset(90, 110);
     let (mut s, [shaker, axe]) = TestServer::arena([
@@ -439,10 +436,7 @@ fn bota_bug_chen_can_cast_holy_persuasion_on_himself_without_converts() {
 }
 
 /// Dota starts Death Seeker's cooldown on an explicit self-cast.
-/// `crates/bota_server/src/game/systems/necrophos.rs:261` rejects the caster as a target.
-/// Rule class is self-target eligibility.
 #[test]
-#[ignore = "pv3 RED: W12 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_death_seeker_can_target_necrophos_himself() {
     let (mut s, [necro]) = TestServer::arena([Seat::rad(HeroId::NECROPHOS)
         .learn(Ab::DEATH_PULSE, 1)
@@ -458,10 +452,7 @@ fn bota_bug_death_seeker_can_target_necrophos_himself() {
 }
 
 /// Dota spends Death Seeker's cooldown and leaves Necrophos in place when Death Pulse is unlearned.
-/// `crates/bota_server/src/game/systems/necrophos.rs:269` launches the travel projectile even when
-/// the linked Death Pulse rank is zero. Rule class is upgrade ability prerequisite.
 #[test]
-#[ignore = "pv3 RED: W12 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_death_seeker_does_not_move_necrophos_without_death_pulse() {
     let (mut s, [necro, axe]) = TestServer::arena([
         Seat::rad(HeroId::NECROPHOS).shard().passive(),
@@ -477,10 +468,7 @@ fn bota_bug_death_seeker_does_not_move_necrophos_without_death_pulse() {
 }
 
 /// Dota's Death Seeker lands and emits Death Pulse while its enemy target stays corporeal.
-/// `crates/bota_server/src/game/systems/necrophos.rs:330` applies the former ethereal effect
-/// on arrival. Rule class is projectile impact status.
 #[test]
-#[ignore = "pv3 RED: W12 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_death_seeker_leaves_an_enemy_target_corporeal() {
     let (mut s, [necro, axe]) = TestServer::arena([
         Seat::rad(HeroId::NECROPHOS)
@@ -633,11 +621,8 @@ fn bota_bug_sharpshooter_phases_hoodwink_during_recoil() {
     recoil.phased.assert_true();
 }
 
-/// Dota leaves Largo's disarmed flag clear after entering Amphibian Rhapsody
-/// before playing a song. `crates/bota_server/src/game/systems/largo.rs:813`
-/// attaches the disarm to the stance itself. Rule class is stance status.
+/// Largo stays free of disarm on entering Amphibian Rhapsody, before playing a song.
 #[test]
-#[ignore = "pv3 RED: W12 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_entering_amphibian_rhapsody_does_not_immediately_disarm_largo() {
     let (mut s, [largo]) = TestServer::arena([Seat::rad(HeroId::LARGO)
         .level(6)
@@ -777,10 +762,7 @@ fn bota_bug_tricks_of_the_trade_makes_riki_ethereal() {
 }
 
 /// Dota leaves Bodyguard ready when Marci targets an allied illusion.
-/// `crates/bota_server/src/game/systems/marci.rs:337` accepts the illusion as a hero target.
-/// Rule class is spell targeting of illusions.
 #[test]
-#[ignore = "pv3 RED: W12 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_bodyguard_refuses_an_allied_illusion() {
     let (mut s, [marci, ally]) = TestServer::arena([
         Seat::rad(HeroId::MARCI)

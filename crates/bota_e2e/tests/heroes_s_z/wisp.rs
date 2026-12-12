@@ -327,6 +327,8 @@ fn relocate_leash_cancels_outbound_and_manta_banish_prevents_return() {
         .face_toward(io)
         .cast(Ab::POUNCE)
         .until_effect(io, Ef::POUNCE_LEASH);
+    // In Dota 7.42a build 6997 Slark keeps attacking after Pounce. Keep Io alive for Relocate.
+    s.hero(slark).stop();
     s.advance(3.8.s());
     assert!(s.view(io).pos.within(orig, Fixed::from_int(350)));
 

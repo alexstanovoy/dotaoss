@@ -331,7 +331,7 @@ fn sadist_innate_grants_stacking_regen_on_kills_4x_on_hero_breakable_and_l10_dur
 }
 
 #[test]
-fn death_seeker_shard_travels_ethereals_target_emits_death_pulse_and_root_disables() {
+fn root_blocks_death_seeker_and_impact_emits_death_pulse_without_ethereal() {
     let (mut s, [necro, foe]) = necro_p(12, &[(Ab::DEATH_PULSE, 4)], 500);
     s.hero(necro).shard();
 
@@ -348,8 +348,9 @@ fn death_seeker_shard_travels_ethereals_target_emits_death_pulse_and_root_disabl
     s.expect_status(necro, Sf::INVULNERABLE);
     s.wait_status_end(necro, Sf::OUT_OF_GAME);
 
-    s.expect_status(foe, Sf::ETHEREAL);
-    assert!((s.view(foe).magic_resist_bp() - 875).abs() <= 5);
+    // Dota 7.42a build 6997: the target stays corporeal and keeps its original resistance.
+    s.expect_no_status(foe, Sf::ETHEREAL);
+    assert_eq!(s.view(foe).magic_resist_bp(), 2700);
     wait_ab_hit(&mut s, necro, mark, foe, Ab::DEATH_PULSE, 1.s());
 }
 
@@ -452,7 +453,8 @@ fn death_seeker_is_not_reflected_by_lotus_orb() {
     s.wait_status_end(necro, Sf::OUT_OF_GAME);
     s.expect_no_status(necro, Sf::ETHEREAL);
     assert_eq!(s.view(necro).hp, necro_hp0);
-    s.expect_status(foe, Sf::ETHEREAL);
+    // Dota 7.42a build 6997: Death Seeker leaves the enemy corporeal on impact.
+    s.expect_no_status(foe, Sf::ETHEREAL);
 }
 
 #[test]

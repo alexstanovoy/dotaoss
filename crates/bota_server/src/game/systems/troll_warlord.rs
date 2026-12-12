@@ -3,7 +3,7 @@
 //! and Battle Trance.
 
 use bota_core::{
-    Dispel, Lv, ModFlags, ModifierKind, StatDelta, facing_towards, per_tick, point_ahead, rules,
+    Dispel, Lv, ModFlags, ModifierKind, facing_towards, per_tick, point_ahead, rules,
     segment_distance_squared,
 };
 use bota_proto::{
@@ -163,11 +163,9 @@ impl World {
         } else {
             self.apply_ability_mod(
                 caster,
-                ModifierKind::stat_mod(
-                    EffectId::TROLL_MELEE_STANCE,
-                    StatDelta::ZERO,
-                    ModFlags::NONE,
-                ),
+                ModifierKind::Marker {
+                    effect: EffectId::TROLL_MELEE_STANCE,
+                },
                 Some(caster),
                 AbilityId::SWITCH_STANCE,
                 None,
@@ -291,7 +289,7 @@ impl World {
             ModifierKind::stat_mod(
                 effect,
                 self.laid_stat(effect, caster, index).delta,
-                ModFlags::NONE,
+                Default::default(),
             ),
             Some(caster),
             Some(Inflictor::Ability(ability)),
@@ -377,7 +375,7 @@ impl World {
                 let dur = self.lv_ticks(by, &data.ensnare_duration, idx).max(1);
                 self.apply_ability_stat_mod(
                     on,
-                    ModifierKind::state(EffectId::BERSERKERS_RAGE_ENSNARE, ModFlags::ROOTED),
+                    ModifierKind::state(EffectId::BERSERKERS_RAGE_ENSNARE, Default::default()),
                     Some(by),
                     AbilityId::BERSERKERS_RAGE,
                     Some(dur),
@@ -408,7 +406,7 @@ impl World {
                 EffectId::BERSERKERS_RAGE_MAIM,
                 self.laid_stat(EffectId::BERSERKERS_RAGE_MAIM, by, idx)
                     .delta,
-                ModFlags::NONE,
+                Default::default(),
             ),
             Some(by),
             AbilityId::BERSERKERS_RAGE,
@@ -549,7 +547,7 @@ impl World {
         for ally in allies {
             self.apply_ability_stat_mod(
                 ally,
-                ModifierKind::stat_mod(EffectId::BATTLE_TRANCE_ALLY, shared, ModFlags::NONE),
+                ModifierKind::stat_mod(EffectId::BATTLE_TRANCE_ALLY, shared, Default::default()),
                 Some(caster),
                 AbilityId::BATTLE_TRANCE,
                 Some(dur),
@@ -574,12 +572,11 @@ impl World {
         let dur = self.lv_ticks(caster, &data.trance_duration, idx).max(1);
         self.apply_ability_stat_mod(
             caster,
-            ModifierKind::StatMod {
-                effect: EffectId::BATTLE_TRANCE,
-                delta: self.laid_stat(EffectId::BATTLE_TRANCE, caster, idx).delta,
-                flags: ModFlags::PHASED,
-                stackable: false,
-            },
+            ModifierKind::stat_mod(
+                EffectId::BATTLE_TRANCE,
+                self.laid_stat(EffectId::BATTLE_TRANCE, caster, idx).delta,
+                Default::default(),
+            ),
             Some(caster),
             AbilityId::BATTLE_TRANCE,
             Some(dur),
@@ -678,7 +675,7 @@ impl World {
             if lock.target.is_none() {
                 self.clear_trance_attack(unit, previous);
             }
-            self.set_trance_slow_immunity(unit, lock.target.is_some());
+            self.set_trance_attack_states(unit, lock.target.is_some());
             if let Some(target) = lock.target {
                 let last_seen = self.pos(target).unwrap_or(Vec2::ZERO);
                 if let Some(orders) = self.orders.get_mut(unit) {
@@ -700,7 +697,7 @@ impl World {
         }
     }
 
-    fn set_trance_slow_immunity(&mut self, unit: Entity, attacking: bool) {
+    fn set_trance_attack_states(&mut self, unit: Entity, attacking: bool) {
         if let Some(mods) = self.modifiers.get_mut(unit) {
             for held in &mut mods.0 {
                 if let ModifierKind::StatMod {
@@ -709,11 +706,7 @@ impl World {
                     ..
                 } = &mut held.kind
                 {
-                    *flags = if attacking {
-                        ModFlags::PHASED.and(ModFlags::UNSLOWABLE)
-                    } else {
-                        ModFlags::PHASED
-                    };
+                    *flags = ModFlags::PHASED.and(ModFlags::UNSLOWABLE).when(attacking);
                 }
             }
         }

@@ -1,14 +1,14 @@
 //! Slark's abilities (Dota 7.42): Dark Pact, Pounce, Saltwater Shiv,
 //! Depth Shroud (Shard), Essence Shift (Innate), and Shadow Dance (Barracuda + Active).
 
-use bota_core::{AbilityValue, ModifierKind, kind_def, move_towards, rules};
+use bota_core::{AbilityValue, ModifierKind, UnitTargets, kind_def, move_towards, rules};
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Team, Vec2};
 
 use crate::engine::Entity;
 use crate::game::carriers::Carrier;
 use crate::game::{
     AreaQuery, CooldownAdjust, DepthShroudCloud, Dispel, DispelPower, Landed, Pierce, SlarkState,
-    World,
+    UnitOrder, World,
 };
 
 impl World {
@@ -25,9 +25,6 @@ impl World {
     }
 
     pub(crate) fn cast_pounce(&mut self, c: Entity, lvl: usize) -> Option<CooldownAdjust> {
-        if !self.alive(c) || self.rooted(c) || self.leashed(c) {
-            return None;
-        }
         let (at, facing, scepter) = (
             self.pos(c)?,
             self.transform.get(c)?.facing,
@@ -175,11 +172,7 @@ impl World {
             return;
         }
         let cd = self.ability_cooldown(by, ab, lvl);
-        if let Some(b) = self.abilities.get_mut(by)
-            && let Some(s) = b.slots.get_mut(idx)
-        {
-            s.cooldown = cd;
-        }
+        self.set_ability_cooldown(by, idx, ab, Some(cd));
         self.apply_saltwater_shiv(by, on, usize::from(lvl - 1));
     }
 
@@ -250,16 +243,11 @@ impl World {
     }
 
     pub(crate) fn cast_depth_shroud(&mut self, c: Entity, target: Target) -> bool {
-        let Target::Pos(at) = target else {
+        let Some((_, at, team)) =
+            self.validate_point_cast(c, AbilityId::DEPTH_SHROUD, target, None)
+        else {
             return false;
         };
-        let (Some(from), Some(team)) = (self.pos(c), self.team.get(c).copied()) else {
-            return false;
-        };
-        let reach = rules::units(self.reach_of(c, rules::DEPTH_SHROUD_RANGE));
-        if !self.alive(c) || !from.within(at, reach) {
-            return false;
-        }
         let cloud = DepthShroudCloud {
             owner: c,
             team,
@@ -419,7 +407,6 @@ impl World {
                 Some((e, p.0, p.1))
             })
             .collect();
-        let base_latch_r = rules::units(rules::POUNCE_RADIUS);
         for (s, dest, level) in leapers {
             let interrupted = self.held(s)
                 || self.held_by_hook(s)
@@ -432,36 +419,44 @@ impl World {
             };
             let step = bota_core::pounce_step_per_tick(self.has_scepter(s));
             let next = move_towards(from, dest, step);
-            if let Some(t) = self.transform.get_mut(s) {
-                t.step_to(next);
+            let victim = self.pounce_target(s, next);
+            if victim.is_none() && next != dest {
+                self.move_pushed_unit(s, next);
+                continue;
             }
-            let victim = self
-                .entities
-                .iter()
-                .filter(|&e| self.is_hero(e) && self.foes(s, e) && !self.is_spell_blocked(e, false))
-                .filter_map(|e| {
-                    let bound = self.hull.get(e).map_or(Fixed::ZERO, |h| h.bound);
-                    self.pos(e)
-                        .filter(|p| p.within(next, base_latch_r + bound))
-                        .map(|p| (e, p))
-                })
-                .min_by_key(|&(e, p)| SlarkState::pounce_key(p, next, self.wears_illusion(e)))
-                .map(|(e, _)| e);
-            if victim.is_some() || next == dest {
-                self.clear_mod(s, |k| matches!(k, ModifierKind::Pounce { .. }));
-                self.fell_trees_along(next, next, rules::POUNCE_TREE_RADIUS, s);
+            self.clear_mod(s, |k| matches!(k, ModifierKind::Pounce { .. }));
+            self.fell_trees_along(next, next, rules::POUNCE_TREE_RADIUS, s);
+            self.finish_push_position(s, next);
+            if let Some(target) = victim {
+                self.latch_pounce(s, target, usize::from(level));
             }
-            if let Some(v) = victim {
-                let idx = usize::from(level);
-                self.apply_essence_shift(
-                    s,
-                    v,
-                    bota_core::ability_rank_value(&rules::POUNCE_ESSENCE_STACKS, idx) as u8,
-                );
-                let ticks = self.tal_ticks(s, rules::POUNCE_LEASH_DURATION_VALUE, idx);
-                let leash = SlarkState::pounce_leash_mod(self.pos(v).unwrap_or(next));
-                self.put_mod(v, leash, s, AbilityId::POUNCE, Some(ticks));
-            }
+        }
+    }
+
+    fn pounce_target(&self, slark: Entity, at: Vec2) -> Option<Entity> {
+        let side = *self.team.get(slark)?;
+        let query = AreaQuery::enemies(side, at, rules::units(rules::POUNCE_RADIUS), Pierce::NoBkb)
+            .of_kinds(UnitTargets::HERO)
+            .nearest()
+            .seeking(slark);
+        // Prefer real heroes, retaining distance order within each class.
+        self.area_targets(query)
+            .into_iter()
+            .min_by_key(|&unit| self.wears_illusion(unit))
+    }
+
+    fn latch_pounce(&mut self, slark: Entity, target: Entity, level: usize) {
+        let Some(last_seen) = self.pos(target) else {
+            return;
+        };
+        let stacks = bota_core::ability_rank_value(&rules::POUNCE_ESSENCE_STACKS, level);
+        self.apply_essence_shift(slark, target, stacks as u8);
+        let ticks = self.tal_ticks(slark, rules::POUNCE_LEASH_DURATION_VALUE, level);
+        let leash = SlarkState::pounce_leash_mod(last_seen);
+        self.put_mod(target, leash, slark, AbilityId::POUNCE, Some(ticks));
+        if self.may_attack_on_order(slark, target) {
+            self.set_order(slark, UnitOrder::Attack { target, last_seen });
+            self.set_target(slark, target);
         }
     }
 

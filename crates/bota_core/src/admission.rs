@@ -93,13 +93,24 @@ pub struct NativeFilter {
     pub needs: Option<Need>,
 }
 
+impl AbilityDef {
+    /// Target flags the ability's native filter adds to its script row.
+    pub(crate) const fn with_target_flags(mut self, flags: TargetFlags) -> Self {
+        self.target_flags = self.target_flags.and(flags);
+        self
+    }
+}
+
 /// The native filter of an ability, in addition to its script data.
 #[must_use]
 pub const fn native_filter(def: &AbilityDef) -> NativeFilter {
     let self_target = match def.id {
-        AbilityId::MANA_DRAIN | AbilityId::BLINK_STRIKE | AbilityId::PHANTOM_STRIKE => {
-            Native::Refuse
-        }
+        AbilityId::MANA_DRAIN
+        | AbilityId::BLINK_STRIKE
+        | AbilityId::PHANTOM_STRIKE
+        | AbilityId::MARCI_BODYGUARD
+        | AbilityId::MARCI_DISPOSE
+        | AbilityId::MARCI_REBOUND => Native::Refuse,
         _ => Native::Default,
     };
     // A map objective's interaction is cast at the objective, which no attack or spell harms.
@@ -274,6 +285,8 @@ pub fn effective_targeting(
 pub struct TargetFacts {
     pub self_target: bool,
     pub allied: bool,
+    /// An enemy illusion may be indistinguishable from its original.
+    pub illusion: Option<bool>,
     /// Invulnerable as far as this spell is concerned (see
     /// [`ability_blocked_by_invulnerability`](crate::ability_blocked_by_invulnerability)).
     pub invulnerable: Option<bool>,
@@ -333,6 +346,9 @@ pub const fn admit_target(spec: TargetSpec, facts: TargetFacts) -> Verdict {
     } else {
         Verdict::unless(facts.invulnerable, WRONG)
     };
+    if spec.flags.has(TargetFlags::NOT_ILLUSIONS) {
+        verdict = verdict.and(Verdict::unless(facts.illusion, WRONG));
+    }
     // Since 7.33 `NOT_MAGIC_IMMUNE_ALLIES` reads debuff immunity (Black King Bar) as well as a
     // kind's magic immunity (couriers), unless the spell's code takes such an ally.
     if facts.allied && spec.flags.has(TargetFlags::NOT_MAGIC_IMMUNE_ALLIES) {
@@ -379,6 +395,7 @@ mod tests {
     const ALLY: TargetFacts = TargetFacts {
         self_target: false,
         allied: true,
+        illusion: Some(false),
         invulnerable: Some(false),
         debuff_immune: Some(false),
         magic_immune: Some(false),

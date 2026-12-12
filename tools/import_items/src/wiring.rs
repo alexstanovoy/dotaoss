@@ -2009,6 +2009,10 @@ const RETIRED_VALUES: &[&str] = &[
     // Live Dota 7.42a (build 6997) Ghoul Frenzy grants attack speed only
     // (0% passive move speed); movement_speed_bonus is a deprecated KV leftover.
     "LIFE_STEALER_GHOUL_FRENZY_V.movement_speed_bonus",
+    // Dota 7.42a build 6997 still ships these Death Seeker values but no longer
+    // uses the mechanic: the target stays corporeal and keeps its magic resistance.
+    "NECROLYTE_DEATH_SEEKER_V.ethereal_duration",
+    "NECROLYTE_DEATH_SEEKER_V.magic_resistance_reduction",
 ];
 
 /// Every active value no hand source wires, as `ROW_V.field`, the files of `overrides` read as given.

@@ -7,28 +7,13 @@ use bota_proto::{
 
 use crate::engine::Entity;
 use crate::game::{
-    AreaQuery, Hit, LandingBody, Modifier, Pierce, Radius, TrackingPayload as Tp,
-    TrackingProjectile as Proj, World, disabled_in,
+    AreaQuery, Hit, Modifier, Pierce, Radius, TrackingPayload as Tp, TrackingProjectile as Proj,
+    World, disabled_in,
 };
 
 impl World {
     pub(crate) fn is_death_seeker_hidden(&self, unit: Entity) -> bool {
         self.wears(unit, Mk::DeathSeekerHide)
-    }
-
-    fn necro_heal(&mut self, caster: Entity, target: Entity, amount: i32) {
-        if amount > 0 && self.alive(target) {
-            let amt = Fixed::from_int(amount);
-            super::restoration::heal_from(
-                Some(caster),
-                target,
-                amt,
-                None,
-                &self.stats,
-                &mut self.health,
-                &mut self.modifiers,
-            );
-        }
     }
 
     pub(crate) fn emit_death_pulse(&mut self, caster: Entity, level: usize, origin: Vec2) -> bool {
@@ -41,7 +26,7 @@ impl World {
             .trunc();
         let reach = self.widened_of(caster, r::DEATH_PULSE_RADIUS);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
-        self.necro_heal(caster, caster, heal);
+        self.heal_from_ability(caster, caster, Ab::DEATH_PULSE, Fixed::from_int(heal));
 
         let enemies =
             self.area_targets(AreaQuery::enemies(side, origin, reach, Pierce::NoBkb).seen_by(side));
@@ -96,7 +81,7 @@ impl World {
             return;
         }
         if ally {
-            self.necro_heal(proj.owner, t, heal);
+            self.heal_from_ability(proj.owner, t, ab, Fixed::from_int(heal));
         } else if !self.is_spell_blocked(t, false) && damage > 0 {
             self.push_spell_hit(Some(proj.owner), ab, t, damage, DamageKind::Magical, amp);
         }
@@ -243,32 +228,23 @@ impl World {
     }
 
     pub(crate) fn cast_death_seeker(&mut self, caster: Entity, target: Target) -> bool {
-        if !self.has_shard(caster) && !self.item_wave_c.reflecting {
-            return false;
-        }
         let ab = Ab::DEATH_SEEKER;
-        let rng = Some(r::DEATH_SEEKER_RANGE);
-        let Some((on, _)) = self.resolve_ability_unit_target(caster, ab, target, rng, false) else {
+        let Some(cast) = self.validate_unit_cast(caster, ab, target, None, false) else {
             return false;
         };
-        let (Some(from), Some(to), Some(side)) = (
-            self.pos(caster),
-            self.pos(on),
-            self.team.get(caster).copied(),
-        ) else {
-            return false;
-        };
-        if on == caster {
-            return false;
+        // The Shard grants a cast even at rank zero. Only a learned Pulse can carry the caster.
+        let level = self.carried_level(caster, Ab::DEATH_PULSE);
+        if level == 0 {
+            return true;
         }
         let arrival = crate::game::WaveArrival::DeathSeeker {
-            target: on,
-            level: self.carried_level(caster, Ab::DEATH_PULSE),
+            target: cast.target,
+            level,
             reflected: self.item_wave_c.reflecting,
         };
         self.spawn_ground_missile(
             caster,
-            (from, to, side),
+            (cast.from, cast.to, cast.side),
             ab,
             r::DEATH_SEEKER_SPEED,
             self.tick,
@@ -281,23 +257,19 @@ impl World {
     }
 
     pub(crate) fn release_death_seeker(&mut self, necro: Entity, at: Vec2) {
-        self.remove_modifiers_where(necro, crate::game::RemovalReason::Replaced, |h| {
+        self.remove_stat_modifiers_where(necro, crate::game::RemovalReason::Replaced, |h| {
             h.kind == Mk::DeathSeekerHide
         });
-        if !self.alive(necro) {
-            return;
+        if self.alive(necro) {
+            self.relocate_unit(
+                necro,
+                at,
+                crate::game::RelocateSpec {
+                    ends_motion: true,
+                    ..Default::default()
+                },
+            );
         }
-        if let (Some(def), Some(side)) =
-            (self.def.get(necro).copied(), self.team.get(necro).copied())
-        {
-            let landed = self
-                .resolve_landing_as(LandingBody::of_def(def.0, side), at)
-                .at;
-            if let Some(t) = self.transform.get_mut(necro) {
-                t.step_to(landed);
-            }
-        }
-        self.ensure_stats(necro);
     }
 
     pub(super) fn death_seeker_impact(
@@ -313,34 +285,15 @@ impl World {
         let source_team = self.team.get(missile).copied().unwrap_or(Team::Neutral);
         self.emit_point_projectile_landed(missile, Inflictor::Ability(ab), owner, at, source_team);
         self.release_death_seeker(owner, at);
-        if self.alive(t) && !self.stats.get(t).is_some_and(|s| s.invulnerable) {
-            let ally = self.team.get(owner) == self.team.get(t);
-            if !ally
-                && self.resolve_projectile_spell_shield(
-                    missile,
-                    owner,
-                    t,
-                    ab,
-                    source_team,
-                    reflected,
-                )
-            {
-                return;
-            }
-            if ally || !self.is_spell_blocked(t, false) {
-                let kind = Mk::Ethereal {
-                    pct: r::DEATH_SEEKER_MAGIC_RESIST_CUT,
-                };
-                self.apply_ability_stat_mod(
-                    t,
-                    kind,
-                    Some(owner),
-                    ab,
-                    Some(r::DEATH_SEEKER_ETHEREAL_TICKS),
-                );
-            }
+        if self.alive(t)
+            && self.foes(owner, t)
+            && !self.stats.get(t).is_some_and(|s| s.invulnerable)
+            && self.resolve_projectile_spell_shield(missile, owner, t, ab, source_team, reflected)
+        {
+            return;
         }
-        if level > 0 && self.alive(owner) {
+        // In 7.42a the impact emits Death Pulse without applying the old ethereal debuff.
+        if self.alive(owner) {
             let origin = self.pos(owner).unwrap_or(at);
             self.emit_death_pulse(owner, usize::from(level - 1), origin);
         }

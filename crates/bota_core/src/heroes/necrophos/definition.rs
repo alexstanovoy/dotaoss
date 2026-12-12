@@ -1,3 +1,5 @@
+use crate::{State, StateRow};
+
 hero_entry!(
     HERO_DEF,
     &[
@@ -11,6 +13,7 @@ hero_entry!(
     &[
         EffectDef {
             dispellable: true,
+            states: StateRow::always(State::ETHEREAL),
             ..buff(242, "modifier_necrolyte_ghost_shroud_active")
         },
         debuff(243, "modifier_necrolyte_ghost_shroud_aura_effect"),
@@ -20,6 +23,7 @@ hero_entry!(
         },
         EffectDef {
             resist: crate::Resist::Fixed,
+            states: StateRow::always(State::STUNNED),
             ..debuff(245, "modifier_necrolyte_reapers_scythe")
         },
         gathered(246, "modifier_necrolyte_reapers_scythe_kill_counter"),
@@ -27,6 +31,14 @@ hero_entry!(
             stack: crate::StackPolicy::Multiple,
             ..buff(247, "modifier_necrolyte_sadist_counter")
         },
-        buff(248, "modifier_necrolyte_death_seeker"),
+        buff(248, "modifier_necrolyte_death_seeker").with_states(StateRow::always(
+            State::STUNNED
+                .union(State::OUT_OF_GAME)
+                .union(State::INVULNERABLE)
+                .union(State::PHASED)
+                .union(State::HIDDEN_BODY)
+                .union(State::CONCEALED)
+                .union(State::TRUESIGHT_IMMUNE),
+        )),
     ],
 );
