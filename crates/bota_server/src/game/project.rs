@@ -3507,10 +3507,10 @@ impl World {
             return Some(view);
         }
         // Cyclone (Eul's Scepter / Wind Waker) vertical lift arc (0..=250u).
-        if let Some(held) = self.modifiers.get(entity).and_then(|mods| {
-            mods.active()
-                .find(|m| matches!(m.kind, ModifierKind::Cyclone { .. }))
-        }) {
+        if let Some(held) = self
+            .working_modifiers(entity)
+            .find(|m| matches!(m.kind, ModifierKind::Cyclone { .. }))
+        {
             const CYCLONE_HEIGHT: i32 = bota_core::CYCLONE_FORCED_HEIGHT;
             debug_assert!(
                 bota_core::lifts_as_cyclone(held.kind.effect_id()),

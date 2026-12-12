@@ -393,7 +393,10 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         per_source: true,
         ..hidden(97, "modifier_roshan_moving_knockback_timeout")
     },
-    fleeting(98, "modifier_ghost_state"),
+    EffectDef {
+        dynamic_allegiance: true,
+        ..fleeting(98, "modifier_ghost_state")
+    },
     // Both gates glow while a warp is channelled through either [Liquipedia
     // and the Dota 2 Wiki, Twin Gate: "the other Twin Gate plays its
     // channeling animation and channeling sounds as well"]; each glow is seen

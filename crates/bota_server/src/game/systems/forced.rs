@@ -222,10 +222,9 @@ impl World {
     /// horizontal ability dashes such as Viper Nose Dive and Mirana Leap.
     pub(crate) fn motion_interrupted_by_cyclone(&self, unit: Entity) -> bool {
         self.is_out_of_world(unit)
-            || self.modifiers.get(unit).is_some_and(|mods| {
-                mods.active()
-                    .any(|held| bota_core::lifts_as_cyclone(held.kind.effect_id()))
-            })
+            || self
+                .working_modifiers(unit)
+                .any(|held| bota_core::lifts_as_cyclone(held.kind.effect_id()))
     }
 
     /// Pushes `victim` radially away from `from` over `duration_ticks`, routing knockback

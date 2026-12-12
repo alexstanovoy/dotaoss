@@ -871,15 +871,8 @@ fn bota_bug_juggernaut_bladeform_hero_relative_timer() {
         .assert_near(base_ms, Fixed::from_ratio(1, 1000));
 }
 
-/// [Track 2 / Run #1 C0066 (947 hits)] Casting a spell while Glimmer Cape is still fading triggers `secondary_fade_delay`.
-///
-/// - Dota `7.42a`: casting `oracle_fates_edict` 133ms into Glimmer Cape's initial 0.5s fade resets
-///   the fade to `secondary_fade_delay` (1.0s), so 800ms later Oracle is NOT yet invisible (`invisible == false`).
-/// - `bota`: `item_runtime/vision.rs:122` guards with `&& *fade_left == 0`, skipping secondary fade
-///   when a spell is cast during initial fade, turning Oracle invisible prematurely (`invisible == true`).
-/// - Root cause: `crates/bota_server/src/game/systems/item_runtime/vision.rs:121-126`.
+/// Glimmer's secondary fade starts at spell release even during its initial fade.
 #[test]
-#[ignore = "pv3 RED: W10 layers of G-ARCH-1/3/4"]
 fn bota_bug_glimmer_cape_cast_while_fading_triggers_secondary_fade() {
     let (mut s, [oracle, _axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_oracle"))
@@ -901,9 +894,12 @@ fn bota_bug_glimmer_cape_cast_while_fading_triggers_secondary_fade() {
         .use_item_on(item("item_glimmer_cape"), oracle);
     s.advance(133.ms());
     s.hero(oracle).cast_on(ab("oracle_fates_edict"), oracle);
+    // Edict's 0.3 s cast point plus the 0.5 s secondary fade ends at tick 9 + 15.
+    // Glimmer is still fading at that boundary and hides the wearer afterwards.
     s.advance(800.ms());
 
     s.observe(oracle).invisible.assert_false();
+    s.wait_status(oracle, bota_proto::StatusFlags::INVISIBLE);
 }
 
 /// [Track 2 / Run #1 C0084] Faceless Void Chronosphere sets caster MS to 1000 instead of adding +1000.
@@ -1508,15 +1504,8 @@ fn bota_bug_dark_willow_cursed_crown_delay_ignores_status_resistance() {
     s.observe(ursa).stunned.assert_false();
 }
 
-/// [Track 3 / NEW #3] Assault Cuirass positive armor aura persists on invulnerable units (Song of the Siren).
-///
-/// - Dota `7.42a`: Assault Cuirass's +5 ally armor aura has `CanAffectInvulnerable = true`, so a hero
-///   sleeping under Naga Siren Song of the Siren retains full armor (no -5 armor drop).
-/// - `bota`: `ItemAura::emitter` (`item_support.rs:312`) hardcodes `invulnerable: false` and
-///   `aura.rs:443` strips ALL item auras from invulnerable units, dropping AC's +5 armor.
-/// - Root cause: `crates/bota_core/src/item_support.rs:312` + `crates/bota_server/src/game/systems/aura.rs:443`.
+/// Assault Cuirass's positive armor aura keeps reaching units asleep under Song of the Siren.
 #[test]
-#[ignore = "pv3 RED: W10 layers of G-ARCH-1/3/4"]
 fn bota_bug_assault_cuirass_aura_persists_while_invulnerable() {
     let (mut s, [naga, spectre]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_naga_siren"))
@@ -1536,13 +1525,9 @@ fn bota_bug_assault_cuirass_aura_persists_while_invulnerable() {
     s.advance(0.2.s());
     let arm_before = s.observe(spectre).armor.into_inner();
     s.hero(naga).cast(ab("naga_siren_song_of_the_siren"));
-    // Wait > 0.5s aura linger so bota's dropped AC aura expires.
+    // Observe after the aura linger has elapsed. Song changes neither agility nor
+    // the +5 armor aura, so the same fixed-point inputs must give exactly zero change.
     s.advance(1.5.s());
-
     s.observe(spectre).invulnerable.assert_true();
-    // Dota 7.42a: Assault Cuirass +5 armor aura stays active (armor == arm_before).
-    // bota strips AC aura after 0.5s linger (armor drops by -5).
-    s.observe(spectre)
-        .armor
-        .assert_near(arm_before, Fixed::from_ratio(1, 1000));
+    s.observe(spectre).armor.assert_eq(arm_before);
 }

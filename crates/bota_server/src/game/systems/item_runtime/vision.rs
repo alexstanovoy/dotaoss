@@ -6,11 +6,17 @@ use bota_proto::{EffectId, Inflictor, ItemId, SlotId, Target, Team, UnitKind, Ve
 use super::push_bounded;
 use crate::game::{Entity, Modifier, World};
 
-/// Glimmer Cape's fade back after its holder attacks or casts: `secondary_fade_delay`.
-fn glimmer_secondary_fade_ticks() -> u16 {
-    let def = item_def(ItemId::GLIMMER_CAPE).expect("Glimmer Cape is catalogued");
-    u16::try_from(def.value_ticks("secondary_fade_delay")).unwrap_or(u16::MAX)
+/// Glimmer keeps its wearer visible through the fade deadline. The countdown reaches
+/// zero on the first tick after that deadline, for both the initial and secondary fades.
+fn fade_countdown(effect: EffectId, delay: u32) -> u16 {
+    let delay = u16::try_from(delay).unwrap_or(u16::MAX);
+    if effect == EffectId::GLIMMER_CAPE_FADE {
+        delay.saturating_add(1)
+    } else {
+        delay
+    }
 }
+
 /// Vision radius granted by a dropped Gem of True Sight on the ground.
 pub(crate) const DROPPED_GEM_VISION_RADIUS: i32 = 300;
 
@@ -96,7 +102,7 @@ impl World {
             on,
             ModifierKind::ItemInvis {
                 effect: spec.effect,
-                fade_left: spec.fade_ticks as u16,
+                fade_left: fade_countdown(spec.effect, spec.fade_ticks),
                 move_pct: spec.move_pct,
                 backstab_damage: spec.backstab_damage,
                 break_ticks: spec.break_ticks as u16,
@@ -109,39 +115,11 @@ impl World {
         true
     }
 
-    /// Breaks item invisibility when `unit` casts an ability or item.
-    /// Glimmer Cape restarts its secondary fade delay so the magic barrier stays intact.
     pub(crate) fn reveal_item_invis(&mut self, unit: Entity) {
-        let mut changed = false;
-        if let Some(mods) = self.modifiers.get_mut(unit) {
-            for m in &mut mods.0 {
-                if let ModifierKind::ItemInvis {
-                    effect, fade_left, ..
-                } = &mut m.kind
-                    && *effect == EffectId::GLIMMER_CAPE_FADE
-                    && *fade_left == 0
-                {
-                    *fade_left = glimmer_secondary_fade_ticks();
-                    changed = true;
-                }
-            }
-        }
-        if self.remove_modifiers_where(unit, crate::game::RemovalReason::Consumed, |m| {
-            matches!(
-                m.kind,
-                ModifierKind::ItemInvis { effect, .. } if effect != EffectId::GLIMMER_CAPE_FADE
-            )
-        }) > 0
-        {
-            changed = true;
-        }
-        if changed {
-            self.ensure_stats(unit);
-        }
+        self.break_item_invis(unit, false);
         self.reveal_wind_walk(unit);
     }
 
-    /// Consumes item invisibility (and Smoke of Deceit) on attack, returning optional
     pub(in crate::game::systems) fn apply_item_backstab(
         &mut self,
         attacker: Entity,
@@ -175,47 +153,65 @@ impl World {
         &mut self,
         attacker: Entity,
     ) -> Option<(i32, u32, Option<ItemId>)> {
-        let mut result: Option<(i32, u32, Option<ItemId>)> = None;
-        let mut changed = false;
-        if let Some(mods) = self.modifiers.get_mut(attacker) {
-            for m in &mut mods.0 {
+        self.break_item_invis(attacker, true)
+    }
+
+    /// Every cast or attack restarts Glimmer's secondary fade, even during a fade.
+    /// Its barrier and remaining duration survive. Only attacks spend Smoke or earn a backstab.
+    fn break_item_invis(
+        &mut self,
+        unit: Entity,
+        attack: bool,
+    ) -> Option<(i32, u32, Option<ItemId>)> {
+        let mut fading = false;
+        if let Some(mods) = self.modifiers.get_mut(unit) {
+            for held in &mut mods.0 {
                 if let ModifierKind::ItemInvis {
-                    effect,
+                    effect: EffectId::GLIMMER_CAPE_FADE,
                     fade_left,
-                    backstab_damage,
-                    break_ticks,
                     ..
-                } = &mut m.kind
+                } = &mut held.kind
                 {
-                    if *effect == EffectId::GLIMMER_CAPE_FADE {
-                        if *fade_left == 0 {
-                            *fade_left = glimmer_secondary_fade_ticks();
-                            changed = true;
-                        }
-                    } else if *fade_left == 0 && (*backstab_damage > 0 || *break_ticks > 0) {
-                        let item = match m.inflictor {
-                            Some(Inflictor::Item(id)) => Some(id),
-                            _ => None,
-                        };
-                        result = Some((*backstab_damage, u32::from(*break_ticks), item));
-                    }
+                    let def = item_def(ItemId::GLIMMER_CAPE).expect("Glimmer Cape is catalogued");
+                    *fade_left = fade_countdown(
+                        EffectId::GLIMMER_CAPE_FADE,
+                        def.value_ticks("secondary_fade_delay"),
+                    );
+                    fading = true;
                 }
             }
         }
-        if self.remove_modifiers_where(attacker, crate::game::RemovalReason::Consumed, |m| {
-            matches!(m.kind, ModifierKind::SmokeOfDeceit { .. })
-                || matches!(
-                    m.kind,
-                    ModifierKind::ItemInvis { effect, .. } if effect != EffectId::GLIMMER_CAPE_FADE
-                )
-        }) > 0
-        {
-            changed = true;
+        let mut backstab = None;
+        let removed =
+            self.remove_modifiers_where(unit, crate::game::RemovalReason::Consumed, |held| {
+                let ModifierKind::ItemInvis {
+                    effect,
+                    backstab_damage,
+                    break_ticks,
+                    ..
+                } = held.kind
+                else {
+                    return attack && is_smoke(held);
+                };
+                if effect == EffectId::GLIMMER_CAPE_FADE {
+                    return false;
+                }
+                if attack
+                    && held.kind.phase() == bota_core::Phase::Held
+                    && (backstab_damage > 0 || break_ticks > 0)
+                {
+                    let item = match held.inflictor {
+                        Some(Inflictor::Item(id)) => Some(id),
+                        _ => None,
+                    };
+                    backstab = Some((backstab_damage, u32::from(break_ticks), item));
+                }
+                true
+            });
+        if fading || removed > 0 {
+            self.ensure_stats(unit);
         }
-        if changed {
-            self.ensure_stats(attacker);
-        }
-        result
+        backstab
     }
 
     #[allow(clippy::too_many_arguments)]

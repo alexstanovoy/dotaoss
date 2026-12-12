@@ -317,11 +317,8 @@ fn bota_bug_friendly_shadow_refuses_its_caster() {
     s.observe(bounty).mana.assert_ge(200);
 }
 
-/// In Dota a basic debuff dispel removes the enemy Ethereal Blade's ethereal state.
-/// `crates/bota_server/src/game/systems/support.rs:211` leaves the shared Ghost Form
-/// modifier with friendly allegiance even when it came from an enemy.
+/// A basic debuff dispel removes Ghost Form when an enemy inflicted it with Ethereal Blade.
 #[test]
-#[ignore = "pv3 RED: W10 layers of G-ARCH-1/3/4"]
 fn bota_bug_enemy_ethereal_blade_is_a_dispellable_debuff() {
     let (mut s, [kunkka, sven]) = TestServer::arena([
         Seat::rad(HeroId::KUNKKA)
@@ -340,11 +337,8 @@ fn bota_bug_enemy_ethereal_blade_is_a_dispellable_debuff() {
     s.observe(sven).ethereal.assert_false();
 }
 
-/// Wind Waker spends mana when cast on a debuff-immune enemy in Dota. The target
-/// check used by `crates/bota_server/src/game/systems/item_runtime/movement.rs:514`
-/// refuses the cast entirely when the effect would be blocked.
+/// Wind Waker spends mana and leaves the lift dormant during enemy debuff immunity.
 #[test]
-#[ignore = "pv3 RED: W10 layers of G-ARCH-1/3/4"]
 fn bota_bug_wind_waker_casts_on_debuff_immune_enemy() {
     let (mut s, [kunkka, sven]) = TestServer::arena([
         Seat::rad(HeroId::KUNKKA)
@@ -363,6 +357,9 @@ fn bota_bug_wind_waker_casts_on_debuff_immune_enemy() {
     s.observe(sven).debuff_immune.assert_true();
     s.observe(sven).invulnerable.assert_false();
     s.observe(kunkka).mana.assert_lt(300);
+    s.observe(sven)
+        .has_effect(bota_proto::EffectId::WIND_WAKER)
+        .assert_true();
 }
 
 /// Dota stuns the Firesnap Cookie recipient during the hop.

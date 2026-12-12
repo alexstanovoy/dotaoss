@@ -305,6 +305,10 @@ impl World {
             return true;
         }
         self.apply_target_effect(user, on, item, def, spec, ally);
+        // A reflected or copied effect carries no player order.
+        if spec.attack_after_use && !ally && !self.unrestricted_cast_target() {
+            self.resume_item_attack(user, on);
+        }
         true
     }
 

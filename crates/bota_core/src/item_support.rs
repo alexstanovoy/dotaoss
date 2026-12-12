@@ -77,6 +77,8 @@ pub struct TargetEffectSpec {
     /// Optional separate templates when cast on self (e.g. Solar Crest 50% self efficacy).
     pub self_grants: &'static [u8],
     pub enemy_damage: Option<EffectDamage>,
+    /// A successful use on an enemy orders the user to attack it (Overwhelm).
+    pub attack_after_use: bool,
 }
 
 impl TargetEffectSpec {
@@ -98,6 +100,7 @@ impl TargetEffectSpec {
             ally_grants: grants,
             self_grants: &[],
             enemy_damage: None,
+            attack_after_use: false,
         }
     }
 }
@@ -279,6 +282,7 @@ pub struct ItemAura {
     pub whom: Whom,
     pub reaches: Reach,
     pub health_below_pct: Option<i32>,
+    pub affects_invulnerable: bool,
 }
 
 impl ItemAura {
@@ -289,6 +293,7 @@ impl ItemAura {
             whom: Whom::Allies,
             reaches: Reach::Combatants,
             health_below_pct: None,
+            affects_invulnerable: false,
         }
     }
 
@@ -307,7 +312,7 @@ impl ItemAura {
             radius: self.radius,
             linger,
             breakable: false,
-            invulnerable: false,
+            invulnerable: self.affects_invulnerable,
             water: false,
             modifier: AuraModifier::Kind(modifier),
         }

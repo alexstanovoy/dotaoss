@@ -177,10 +177,7 @@ fn bota_bug_sproink_does_not_stun_enchantress() {
 }
 
 /// Dota follows Abyssal Blade's Overwhelm with an attack against its target.
-/// `crates/bota_server/src/game/systems/support.rs:307` applies the item effect and returns
-/// without starting the attack. Rule class is item order follow-up.
 #[test]
-#[ignore = "pv3 RED: W10 layers of G-ARCH-1/3/4"]
 fn bota_bug_overwhelm_follows_with_an_attack() {
     let (mut s, [axe, sven]) = TestServer::arena([
         Seat::rad(HeroId::AXE).item("item_abyssal_blade").passive(),
@@ -671,11 +668,8 @@ fn bota_bug_mjollnir_cannot_apply_static_charge_to_an_invulnerable_ally() {
         .assert_eq(0.s());
 }
 
-/// Dota starts Psychic Headband's cooldown on a debuff-immune enemy and suppresses the push.
-/// `crates/bota_server/src/game/systems/item_runtime.rs:98` rejects the target entirely.
-/// Rule class is enemy item targeting under debuff immunity.
+/// Psychic Headband goes on cooldown even when debuff immunity suppresses the push.
 #[test]
-#[ignore = "pv3 RED: W10 layers of G-ARCH-1/3/4"]
 fn bota_bug_psychic_headband_can_target_a_debuff_immune_enemy() {
     let headband = "item_psychic_headband";
     let (mut s, [holder, enemy]) = TestServer::arena([
@@ -697,13 +691,11 @@ fn bota_bug_psychic_headband_can_target_a_debuff_immune_enemy() {
     let _ = s.hero(holder).try_use_item_on(headband, enemy);
     s.advance(300.ms());
     s.observe(holder).item(headband).cooldown.assert_gt(0.s());
+    s.observe(enemy).pos.assert_eq(arena_east(150));
 }
 
 /// Dota spends a Holy Locket charge on a living allied illusion.
-/// `crates/bota_server/src/game/systems/item_runtime/charges.rs:170` requires a real hero.
-/// Rule class is item targeting of illusions.
 #[test]
-#[ignore = "pv3 RED: W10 layers of G-ARCH-1/3/4"]
 fn bota_bug_holy_locket_can_spend_a_charge_on_an_allied_illusion() {
     let (mut s, [holder, ally]) = TestServer::arena([
         Seat::rad(HeroId::AXE).item("item_holy_locket").passive(),

@@ -1,7 +1,7 @@
 //! Charge-based recovery, death-charge passives, and their ground effects.
 
 use bota_core::{HolyLocket, ModifierKind, SoulRelease, clamp_to_map, item_def, rules};
-use bota_proto::{EffectId, Inflictor, ItemId, Target, Team, UnitKind, Vec2};
+use bota_proto::{EffectId, Inflictor, ItemId, Target, Team, Vec2};
 
 use super::push_bounded;
 use crate::engine::{Fnv, Specimen, StateHash};
@@ -68,7 +68,7 @@ impl World {
         }
         let reach = self.item_cast_reach(user, item);
         match target {
-            Target::Unit(id) => self.release_soul_to_unit(user, item, id, spec, side, reach),
+            Target::Unit(id) => self.release_soul_to_unit(user, item, id, spec, reach),
             Target::Pos(aim) if spec.ground_duration_ticks > 0 => {
                 let aim = clamp_to_map(aim);
                 if !from.within(aim, rules::units(reach)) {
@@ -106,49 +106,32 @@ impl World {
         item: ItemId,
         id: bota_proto::EntityId,
         spec: SoulRelease,
-        side: Team,
         reach: i32,
     ) -> bool {
         let Some(mark) = self.of_wire(id) else {
             return false;
         };
-        if !self.alive(mark)
-            || !self.can_see_of(user, mark)
-            || self.kind.get(mark) != Some(&UnitKind::Hero)
-            || self.stats.get(mark).is_some_and(|s| s.invulnerable)
-            || (mark != user
-                && !self.unrestricted_cast_target()
-                && !self.item_in_reach(user, mark, reach))
-        {
+        let Some(enemy) = self.item_combat_target(user, item, mark, reach) else {
             return false;
-        }
-        let is_ally = self.team.get(mark) == Some(&side);
-        if !is_ally && self.blocks_instant_effect(mark, false) {
-            return false;
-        }
-        let (kind, duration) = if is_ally {
-            (
-                ModifierKind::SoulHeal {
-                    effect: spec.heal_effect,
-                    heal_per_second: spec.heal_per_second,
-                },
-                spec.duration_ticks,
-            )
-        } else {
-            (
-                ModifierKind::SoulDamage {
-                    effect: spec.damage_effect,
-                    dps: spec.damage_per_second,
-                    current_hp_pct: spec.current_hp_drain_pct,
-                    restoration_cut_pct: spec.restoration_cut_pct,
-                    true_sight_and_vision: spec.true_sight_and_vision,
-                    since: self.tick,
-                    damage_amp_bp: self.item_magic_amp(user),
-                },
-                spec.duration_ticks,
-            )
         };
-        self.put_item_modifier(user, item, mark, kind, duration);
+        // The hostile modifier ticks even during Debuff Immunity. Its stat effects are dormant.
+        let kind = if enemy {
+            ModifierKind::SoulDamage {
+                effect: spec.damage_effect,
+                dps: spec.damage_per_second,
+                current_hp_pct: spec.current_hp_drain_pct,
+                restoration_cut_pct: spec.restoration_cut_pct,
+                true_sight_and_vision: spec.true_sight_and_vision,
+                since: self.tick,
+                damage_amp_bp: self.item_magic_amp(user),
+            }
+        } else {
+            ModifierKind::SoulHeal {
+                effect: spec.heal_effect,
+                heal_per_second: spec.heal_per_second,
+            }
+        };
+        self.put_item_modifier(user, item, mark, kind, spec.duration_ticks);
         true
     }
 
@@ -165,11 +148,7 @@ impl World {
             return false;
         };
         let reach = self.item_cast_reach(user, item);
-        if !self.alive(user)
-            || !self.alive(mark)
-            || !self.is_non_illusion_hero(mark)
-            || !self.item_ally_in_reach(user, mark, reach)
-        {
+        if !self.alive(user) || self.item_combat_target(user, item, mark, reach).is_none() {
             return false;
         }
         let charges = i32::from(self.charges_in(user, slot));
