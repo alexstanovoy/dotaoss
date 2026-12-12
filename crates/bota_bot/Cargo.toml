@@ -21,6 +21,8 @@ rand_chacha = { version = "=0.10.0", default-features = false }
 
 [dev-dependencies]
 bota_dev_features.workspace = true
+# Match the server's ChaCha features in test builds only.
+rand_chacha = { version = "=0.10.0", default-features = false, features = ["default"] }
 
 [lints]
 workspace = true
