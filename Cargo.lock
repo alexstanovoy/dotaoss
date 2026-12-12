@@ -185,6 +185,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "bota_bot"
+version = "0.1.0"
+dependencies = [
+ "bota_client_core",
+ "bota_core",
+ "bota_dev_features",
+ "bota_proto",
+ "rand_chacha",
+]
+
+[[package]]
 name = "bota_brp_from_dem"
 version = "0.1.0"
 dependencies = [
@@ -289,19 +300,24 @@ dependencies = [
 name = "bota_gym"
 version = "0.1.0"
 dependencies = [
+ "bota_bot",
  "bota_client_core",
  "bota_core",
  "bota_dev_features",
+ "bota_lua",
  "bota_proto",
  "bota_replay",
  "bota_server",
  "rustix",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
 name = "bota_lua"
 version = "0.1.0"
 dependencies = [
+ "bota_bot",
  "bota_client_core",
  "bota_core",
  "bota_dev_features",

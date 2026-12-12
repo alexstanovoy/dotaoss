@@ -34,6 +34,9 @@ features = ["e2e"]
 wasm_only_features = ["web"]
 
 [crate.bota_gym]
+[crate.bota_bot]
+features = ["play"]
+
 [crate.bota_brp_from_dem]
 
 # Development-only feature set of every crate's test builds (crates/bota_dev_features/Cargo.toml): no tests; a change to it
@@ -108,7 +111,7 @@ tests = [{ crate = "bota_client_core" }]
 [[group]]
 name = "gym"
 about = "in-process training and evaluation: real matches through the drivers, determinism over worker counts"
-tests = [{ crate = "bota_gym", args = ["--include-ignored"] }]
+tests = [{ crate = "bota_gym", args = ["--include-ignored"] }, { crate = "bota_bot" }]
 
 [[group]]
 name = "brp_from_dem"
