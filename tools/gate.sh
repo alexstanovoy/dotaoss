@@ -9,7 +9,7 @@
 # is named with the reason; none is left out quietly.
 # Steps: ignored-audit (every #[ignore]d test has a step that runs it), feature-forks (every test build resolves each
 # dependency with the same features), test-groups (every test in exactly one group, every
-# file routed, at most 30 groups), fuzz-check and fuzz-check-NAME (the fuzz targets of every fuzz crate compile: fuzz/ and crates/*/fuzz/), clippy,
+# file routed, at most 30 groups), fuzz-check and fuzz-check-NAME (each fuzz crate compiles and runs a bounded smoke test: fuzz/ and crates/*/fuzz/), clippy,
 # clippy-radovid, clippy-lua, clippy-ui, wasm, wasm-lua, wasm-radovid, wasm-web, test (the groups: their tests in profile test-release, bota_proto as the product builds it,
 # bota_radovid's end-to-end tests against the release bota_server, the dummy bench's digest checks, the item importer's
 # checks against a Dota 2 install, which must be there when they run), pending-contracts (the groups' pending parity
@@ -118,7 +118,7 @@ step crate-graph python3 tools/crate_graph.py
 step feature-forks python3 tools/feature_forks.py
 # shellcheck disable=SC2086
 step test-groups python3 tools/test_groups.py check "${selection[@]}"
-run_steps < <(fuzz_steps "$fuzz")
+run_steps < <(fuzz_matrix "$fuzz")
 run_steps < <(lint_steps "$crates")
 run_steps < <(wasm_steps "$crates")
 for importer in import_items import_map; do

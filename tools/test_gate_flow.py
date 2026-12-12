@@ -68,6 +68,13 @@ class GateFlow(unittest.TestCase):
         self.write("tools/crate_graph.py", 'import os, sys\nsys.exit(int("FLOW_GRAPH_FAILS" in os.environ))\n')
         self.write("tools/feature_forks.py", "import sys\nsys.exit(0)\n")
         self.write("tools/ignored_audit.sh", "#!/bin/sh\n", executable=True)
+        self.write("tools/fuzz_smoke.py", """import os, sys
+with open(os.environ['FLOW_TRACE'], 'a') as trace:
+    print('smoke', sys.argv[1], file=trace)
+sys.exit(int('FLOW_SMOKE_FAILS' in os.environ))
+""")
+        self.write("fuzz/Cargo.toml", "")
+        self.write("crates/bota_lua/fuzz/Cargo.toml", "")
         self.write("fuzz/fuzz.sh", '#!/bin/sh\necho "fuzz.sh $*" >> "$FLOW_TRACE"\n[ -z "$FLOW_FUZZ_FAILS" ]\n', executable=True)
         self.write("crates/bota_lua/fuzz/fuzz.sh", '#!/bin/sh\necho "lua-fuzz.sh $*" >> "$FLOW_TRACE"\n[ -z "$FLOW_LUA_FUZZ_FAILS" ]\n', executable=True)
         self.write("tools/import_items/src/main.rs", "fn main() {}\n")
@@ -171,6 +178,13 @@ class GateFlow(unittest.TestCase):
 
     def fuzz_checks(self):
         return [line for line in self.trace.read_text().splitlines() if line.startswith("fuzz.sh")]
+
+    def test_both_gates_run_the_seed_corpus_of_each_affected_fuzz_workspace(self):
+        self.passes("precheck")
+        self.assertEqual(self.traced("smoke"), [])
+        self.passes("precheck", FLOW_FUZZ="1")
+        self.assertEqual(self.traced("smoke"), ["smoke fuzz/Cargo.toml", "smoke crates/bota_lua/fuzz/Cargo.toml"])
+        self.refused("gate", 1, "GATE-FAIL fuzz-smoke", FLOW_FUZZ="1", FLOW_SMOKE_FAILS="1")
 
     def test_the_precheck_compiles_the_fuzz_targets_when_the_plan_says_so(self):
         self.passes("precheck", FLOW_FUZZ="1")

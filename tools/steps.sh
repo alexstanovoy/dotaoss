@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The build checks a change needs, by the crates it touches (sourced by gate.sh and precheck.sh; not run on its own).
-# `lint_steps` and `wasm_steps` take the plan's crates (the changed ones and every crate building on them) and `fuzz_steps`
+# `lint_steps` and `wasm_steps` take the plan's crates (the changed ones and every crate building on them) and `fuzz_matrix`
 # the plan's fuzz flag; each prints one line per step, tab separated: its name, 1 when the change needs it and 0 otherwise,
 # why it is not needed, its command (words without quoting). The gate names every step and runs the needed ones; the
 # precheck runs the needed ones.
@@ -44,15 +44,16 @@ lint_steps() { # crates
         "cargo clippy -p bota_client_core --all-targets --features ui -- -D warnings"
 }
 
-fuzz_steps() { # the plan's fuzz flag (0 or 1): the fuzz targets of every fuzz crate compile, nothing is fuzzed
-    # A fuzz crate is a workspace of its own, so nothing else builds it: each one the repository has (fuzz/ and the
-    # crates' own, crates/*/fuzz/) is found here, so that a new one is covered and one cannot go red unnoticed.
-    local script crate name
-    for script in fuzz/fuzz.sh crates/*/fuzz/fuzz.sh; do
-        [ -e "$script" ] || continue
-        crate=${script%/fuzz/fuzz.sh}
-        if [ "$script" = fuzz/fuzz.sh ]; then name=fuzz-check; else name=fuzz-check-${crate#crates/}; fi
-        printf '%s\t%s\t%s\t%s\n' "$name" "$1" "no crate the fuzz targets build on and no fuzz target changed" "$script check"
+fuzz_matrix() { # the plan's fuzz flag (0 or 1)
+    local manifest directory suffix reason="no fuzz target or dependency changed"
+    for manifest in fuzz/Cargo.toml crates/*/fuzz/Cargo.toml; do
+        [ -e "$manifest" ] || continue
+        directory=${manifest%/Cargo.toml}
+        suffix=${directory%/fuzz}
+        if [ "$directory" = fuzz ]; then suffix=""; else suffix="-${suffix#crates/}"; fi
+        printf '%s\t%s\t%s\t%s\n' \
+            "fuzz-check$suffix" "$1" "$reason" "$directory/fuzz.sh check" \
+            "fuzz-smoke$suffix" "$1" "$reason" "python3 tools/fuzz_smoke.py $manifest"
     done
 }
 

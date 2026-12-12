@@ -11,7 +11,7 @@
 #   feature-forks  every test build resolves each dependency with the same features (tools/feature_forks.py; reads Cargo's
 #                graph, builds nothing)
 #   test-groups  every test in exactly one group and every file routed (source-level --no-build check; the gate runs the compiled check)
-#   fuzz-check   the fuzz targets of every fuzz crate (fuzz/, crates/*/fuzz/) compile (compile only, as in the gate), when a
+#   fuzz-check   the fuzz targets of every fuzz crate (fuzz/, crates/*/fuzz/) compile and run a fixed smoke budget, when a
 #                crate they build on or they changed
 #   test         the test groups the change runs; the groups that failed in the last run go first, and the run stops at the
 #                first failure (defaults to --profile test-fast for inner-loop speed; set PRECHECK_FAST=0 for test-release)
@@ -34,7 +34,7 @@ if [ "${PRECHECK_ALL:-0}" = 1 ]; then selection=(--all); else selection=(--base 
 record=$(git rev-parse --git-path precheck-failed)
 started=$SECONDS
 step() { local name=$1 t=$SECONDS; shift; echo "== $name"; "$@" < /dev/null || { echo "PRECHECK-FAIL $name ($((SECONDS - t)) s)"; return 1; }; echo "   $name $((SECONDS - t)) s"; }
-run_steps() { # the lines of lint_steps, fuzz_steps or wasm_steps (tools/steps.sh) on stdin: the needed steps
+run_steps() { # the lines of lint_steps, fuzz_matrix or wasm_steps (tools/steps.sh) on stdin: the needed steps
     local name need reason command words
     while IFS=$'\t' read -r name need reason command; do
         read -ra words <<< "$command"
@@ -59,7 +59,7 @@ run_steps < <(lint_steps "$crates") || exit 1
 step crate-graph python3 tools/crate_graph.py || exit 1
 step feature-forks python3 tools/feature_forks.py || exit 1
 step test-groups python3 tools/test_groups.py check --no-build "${selection[@]}" || exit 1
-run_steps < <(fuzz_steps "$fuzz") || exit 1
+run_steps < <(fuzz_matrix "$fuzz") || exit 1
 
 run_profile=()
 [ "${PRECHECK_FAST:-1}" != 0 ] && run_profile=(--profile test-fast)

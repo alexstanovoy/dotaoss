@@ -421,7 +421,8 @@ def plan(router: Router, paths: list[str] | None) -> tuple[set[str], set[str], b
     for crate in touched:
         crates |= router.above(crate, launched=False) & workspace
     # `crates` holds every crate above a changed one, so it meets the fuzz targets' crates exactly when one of them is affected
-    return groups, crates, bool(crates & fuzz_dependencies()) or any(re.match(r"(crates/[^/]+/)?fuzz/", p) for p in paths)
+    fuzz_changed = "tools/fuzz_smoke.py" in paths or any(re.match(r"(crates/[^/]+/)?fuzz/", p) for p in paths)
+    return groups, crates, fuzz_changed or bool(crates & fuzz_dependencies())
 
 
 def plan_report(router: Router, merge_base: str | None, paths: list[str] | None) -> list[str]:
