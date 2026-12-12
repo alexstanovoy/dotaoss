@@ -74,7 +74,7 @@ fn stout_shield_melee_block_and_orb_of_corrosion_debuffs() {
     sc.hero(hero).hold();
     sc.expect_effect(target, EffectId(171));
     assert_eq!(sc.view(target).armor, arm0 - Fixed::from_int(2));
-    assert!((sc.view(target).move_speed.raw - ms0.mul_ratio(92, 100).raw).abs() <= 1);
+    assert_eq!(sc.view(target).move_speed, ms0.scale_pct(92));
     sc.hero(target).set_pools(25, 100);
     let healed = sc
         .measure(target, |s| {
@@ -162,10 +162,7 @@ fn black_king_bar_dispels_root_adds_mr_and_decays_9_8_7() {
                 .until_cast();
         }
         let rem = s.view(hero).effect_remaining(EffectId(173)).unwrap();
-        assert!(
-            rem.abs_diff(f64::from(want_s).s()) <= 150.ms(),
-            "step {i}: {rem:?}"
-        );
+        assert_eq!(rem, f64::from(want_s).s(), "BKB use {i}");
     }
 }
 

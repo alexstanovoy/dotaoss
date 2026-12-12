@@ -24,17 +24,8 @@ fn phase_boots_melee_vs_ranged_speed_bonus() {
     assert!(m_base > m_ms0 && r_base > r_ms0);
     s.hero(melee).use_item("item_phase_boots").until_cast();
     s.hero(ranged).use_item("item_phase_boots").until_cast();
-    let m_pct = (s.view(melee).move_speed - m_base).to_f32() / m_base.to_f32();
-    let r_pct = (s.view(ranged).move_speed - r_base).to_f32() / r_base.to_f32();
-    // Phase Boots: +20% melee, +10% ranged, of the speed with the boots.
-    assert!(
-        (m_pct - 0.20).abs() < 1e-4,
-        "melee phase ~+20%, got {m_pct}"
-    );
-    assert!(
-        (r_pct - 0.10).abs() < 1e-4,
-        "ranged phase ~+10%, got {r_pct}"
-    );
+    assert_eq!(s.view(melee).move_speed, m_base.scale_pct(120));
+    assert_eq!(s.view(ranged).move_speed, r_base.scale_pct(110));
 }
 
 #[test]
@@ -85,7 +76,7 @@ fn yasha_sny_movement_speed_non_stacking_lineage() {
         Seat::dire(HeroId::PUDGE).east(200),
     ])
     .build();
-    let base_ms = s.view(hero).move_speed.to_f32();
+    let base_ms = s.view(hero).move_speed;
     s.hero(hero).item("item_yasha");
     let ms_y1 = s.view(hero).move_speed;
     s.hero(hero).item("item_yasha");
@@ -93,7 +84,8 @@ fn yasha_sny_movement_speed_non_stacking_lineage() {
     s.hero(hero).item(ItemId::SANGE_AND_YASHA);
     let ms_sny = s.view(hero).move_speed;
     // Sange and Yasha +10% of the base 305: 335.5.
-    assert!(ms_sny > ms_y1 && (ms_sny.to_f32() / base_ms - 1.10).abs() < 1e-5);
+    assert!(ms_sny > ms_y1);
+    assert_eq!(ms_sny, base_ms.scale_pct(110));
 }
 
 #[test]

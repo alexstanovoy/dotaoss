@@ -156,7 +156,7 @@ fn eye_of_skadi_stats_bkb_pierce_slow_and_heal_reduction() {
     s.expect_effect(foe, EffectId::SKADI_SLOW);
     // Skadi's -40% movement and -25 attack speed in percent: to one fixed-point step, and the
     // whole attack speed.
-    assert!((s.view(foe).move_speed.raw - ms0.mul_ratio(60, 100).raw).abs() <= 1);
+    assert_eq!(s.view(foe).move_speed, ms0.scale_pct(60));
     assert_eq!(s.view(foe).attack_speed, fas0 * 75 / 100);
 
     // -50% heal cut via Mekansm (250 -> 125).
@@ -284,8 +284,10 @@ fn mage_slayer_spell_amp_cut_six_physical_beats_and_lethality() {
         .cast_on(AbilityId::FINGER_OF_DEATH, sven)
         .until_hit_on(sven)
         .damage_on(sven);
-    // 60% of the unrounded clean hit, each total rounded: within one.
-    assert!((spell_cut - spell_clean * 60 / 100).abs() <= 1);
+    // Level-one Finger deals 570 before resistance. Apply the 40% cut before rounding.
+    let kept = 10_000 - s.view(sven).magic_resist_bp();
+    assert_eq!(spell_clean, (570 * kept + 9999) / 10_000);
+    assert_eq!(spell_cut, (570 * 60 / 100 * kept + 9999) / 10_000);
 
     s.advance(3.2.s());
     let ms_q = s
