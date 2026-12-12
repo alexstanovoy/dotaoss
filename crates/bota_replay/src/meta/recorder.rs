@@ -250,6 +250,37 @@ impl Recorder {
         }
     }
 
+    // A prefix can end before MatchStart. In that case no map or clock is known:
+    // use the unassigned map number and zero the absent match and catalogue fields.
+    fn write_header(
+        &mut self,
+        match_start: Option<(
+            &MatchInfo,
+            bota_proto::TickRate,
+            bota_core::rules::MatchSchedule,
+        )>,
+    ) {
+        let header = MetaHeader {
+            magic: MetaHeader::MAGIC,
+            schema: MetaHeader::SCHEMA,
+            wire_fingerprint: bota_core::WIRE_FINGERPRINT,
+            rules_version: 0,
+            match_id: match_start.map_or(0, |(info, _, _)| info.match_id),
+            map: match_start.map_or(u16::MAX, |(info, _, _)| info.map.0),
+            tick_rate: match_start.map_or(0, |(_, rate, _)| rate.per_second()),
+            pregame_ticks: match_start.map_or(0, |(_, _, schedule)| schedule.pregame().count()),
+            catalogue_items: match_start.map_or(0, |(info, _, _)| info.catalogue.items),
+            catalogue_digest: match_start.map_or(0, |(info, _, _)| info.catalogue.digest),
+        };
+        self.out.push(&MetaRecord::Header(header), false);
+        self.out.push(
+            &MetaRecord::RulesIdentity {
+                identity: bota_core::RULES_IDENTITY,
+            },
+            false,
+        );
+    }
+
     /// The match begins.
     pub fn start(&mut self, info: &MatchInfo) {
         if self.phase != Phase::Waiting {
@@ -260,25 +291,7 @@ impl Recorder {
             return;
         };
         self.phase = Phase::Running(schedule);
-        let header = MetaHeader {
-            magic: MetaHeader::MAGIC,
-            schema: MetaHeader::SCHEMA,
-            wire_fingerprint: bota_core::WIRE_FINGERPRINT,
-            rules_version: 0,
-            match_id: info.match_id,
-            map: info.map.0,
-            tick_rate: rate.per_second(),
-            pregame_ticks: schedule.pregame().count(),
-            catalogue_items: info.catalogue.items,
-            catalogue_digest: info.catalogue.digest,
-        };
-        self.out.push(&MetaRecord::Header(header), false);
-        self.out.push(
-            &MetaRecord::RulesIdentity {
-                identity: bota_core::RULES_IDENTITY,
-            },
-            false,
-        );
+        self.write_header(Some((info, rate, schedule)));
         self.out.push(
             &MetaRecord::MatchRules(MatchRulesMeta {
                 preset: info.rules.preset as u8,
@@ -752,7 +765,12 @@ impl Recorder {
 
     /// The file. A match that was not decided is ended without an `End` record.
     pub fn finish(mut self) -> Vec<u8> {
-        self.conclude(None, None);
+        if self.phase == Phase::Waiting {
+            self.write_header(None);
+            self.out.push(&MetaRecord::Origin(self.origin), false);
+        } else {
+            self.conclude(None, None);
+        }
         self.out.into_bytes()
     }
 }

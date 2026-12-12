@@ -45,6 +45,35 @@ fn an_unpacked_replay_gives_the_metadata_a_packed_one_does() {
 }
 
 #[test]
+fn header_only_replay_yields_decodable_metadata_without_a_match_result() {
+    // replay_meta crash-02 selects metadata extraction with no bytes after the replay header.
+    let replay = header();
+    for bytes in [replay.clone(), packed(&replay)] {
+        let recorded = meta_of_replay(Cursor::new(bytes)).expect("valid header-only replay");
+        assert!(recorded.is_whole());
+        let meta = crate::meta::decode(recorded.bytes()).expect("recorded metadata must decode");
+        assert_eq!(meta.header.wire_fingerprint, bota_core::WIRE_FINGERPRINT);
+        assert!(!meta.complete);
+        assert!(!meta.damaged);
+        assert_eq!(meta.skipped, 0);
+        assert_eq!(meta.header.catalogue_items, 0);
+        assert_eq!(meta.header.tick_rate, 0);
+        assert_eq!(meta.header.map, u16::MAX);
+    }
+}
+
+#[test]
+fn a_prefix_cut_before_match_start_still_has_a_decodable_metadata_header() {
+    let mut replay = header();
+    replay.extend([10, 0]);
+    let recorded = meta_of_replay(Cursor::new(replay)).expect("a cut replay");
+    assert!(!recorded.is_whole());
+    let meta = crate::meta::decode(recorded.bytes()).expect("partial metadata must decode");
+    assert!(!meta.complete);
+    assert!(!meta.damaged);
+}
+
+#[test]
 fn metadata_rejects_a_second_replay_header() {
     let frames = [header(), header()].concat();
     for file in [packed(&frames), frames] {
