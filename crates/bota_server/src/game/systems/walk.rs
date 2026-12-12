@@ -741,6 +741,13 @@ impl World {
                 self.touching_distance(entity, on)
                     .max(rules::units(FOLLOW_RANGE) + self.collision(entity) + self.collision(on)),
             ),
+            // An attack order given after this tick's targeting (one a forced motion's landing
+            // gives) closes to attack reach, as targeting will set it on that unit.
+            (None, Some((on, _, false)))
+                if self.can_attack(entity) && self.may_attack_on_order(entity, on) =>
+            {
+                (on, self.attack_reach(entity, on))
+            }
             (None, Some((on, _, false))) => (on, self.touching_distance(entity, on)),
             (None, None) => return None,
         };
