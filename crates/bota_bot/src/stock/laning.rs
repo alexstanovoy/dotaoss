@@ -1,8 +1,8 @@
 //! The ordinary, no-creep pregame movement slice. See native_laning.md for behaviour and coverage.
 
 use super::COMMAND_RETRY_TICKS;
+use super::{Budget, Seat};
 use crate::memory::Snapshot;
-use super::{Seat, Budget};
 use bota_client_core::IssuedOrder;
 use bota_proto::{EntityId, Fixed, Order, Target, Team, UnitKind, UnitView, Vec2};
 use std::sync::OnceLock;

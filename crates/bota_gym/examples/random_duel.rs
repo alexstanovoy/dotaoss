@@ -15,7 +15,7 @@ use std::time::Instant;
 use bota_client_core::IssuedOrder;
 use bota_core::{DOTA_ID, map_of, rules_for};
 use bota_gym::{
-    GameId, MAX_SEATS, MatchSpec, SeatEpisode, EpisodeConfig, SeatOrders, SplitMix64, Lockstep,
+    EpisodeConfig, GameId, Lockstep, MAX_SEATS, MatchSpec, SeatEpisode, SeatOrders, SplitMix64,
     WorkerConfig, Workers,
 };
 use bota_proto::{HeroId, Order, Pick, RulePreset, SlotId, Target, Team, Vec2};

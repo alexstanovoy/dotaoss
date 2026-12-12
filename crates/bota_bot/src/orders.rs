@@ -66,13 +66,17 @@ impl Controllers {
 
     /// Workshop handles couriers separately. Only pass minions with a live controller.
     pub fn driven_units(&self, view: &Snapshot, slot: SlotId, workshop: bool) -> Vec<EntityId> {
-        let mut units: Vec<_> = view.units.iter()
+        let mut units: Vec<_> = view
+            .units
+            .iter()
             .filter(|known| view.drives(slot, known))
             .filter(|known| {
                 if known.unit.kind == UnitKind::Courier {
                     !workshop
                 } else {
-                    self.0[FIRST_MINION_BODY..].iter().any(|c| c.owner() == Some(known.unit.id))
+                    self.0[FIRST_MINION_BODY..]
+                        .iter()
+                        .any(|c| c.owner() == Some(known.unit.id))
                 }
             })
             .map(|known| (known.unit.kind != UnitKind::Courier, known.unit.id))
@@ -83,7 +87,9 @@ impl Controllers {
 
     /// Publications still owed if the caller replaces one body's action.
     pub fn pending(&self, replacing: Option<usize>) -> usize {
-        self.0.iter().enumerate()
+        self.0
+            .iter()
+            .enumerate()
             .filter(|(at, controller)| Some(*at) != replacing && controller.needs_start())
             .count()
     }
@@ -91,7 +97,9 @@ impl Controllers {
     /// Keeps each minion controller on the unit it drives while that unit stays driven, and
     /// gives free controllers to newly driven units, so no queue moves to another body.
     fn bind_minion_controllers(&mut self, view: &Snapshot, slot: SlotId) {
-        let minions: Vec<_> = view.units.iter()
+        let minions: Vec<_> = view
+            .units
+            .iter()
             .filter(|known| {
                 known.unit.kind != bota_proto::UnitKind::Courier && view.drives(slot, known)
             })
@@ -122,7 +130,13 @@ impl Controllers {
         }
     }
 
-    pub fn flush(&mut self, snapshot: &Snapshot, slot: SlotId, observe: bool, orders: &mut Vec<IssuedOrder>) {
+    pub fn flush(
+        &mut self,
+        snapshot: &Snapshot,
+        slot: SlotId,
+        observe: bool,
+        orders: &mut Vec<IssuedOrder>,
+    ) {
         self.bind_minion_controllers(snapshot, slot);
         let hero = snapshot.hero_id(slot);
         let courier = snapshot
@@ -191,4 +205,3 @@ pub fn delivery(session: &ClientSession, order: IssuedOrder) -> Delivery {
         Delivery::Send
     }
 }
-

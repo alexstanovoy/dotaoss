@@ -1,5 +1,5 @@
 //! Lobby driver for the current synchronous transport. The lobby remains authoritative.
-use crate::draft::{BotSeat, CmAction, MAX_FRAMES, cm_captain_for, cm_team_picks, cm_fallback};
+use crate::draft::{BotSeat, CmAction, MAX_FRAMES, cm_captain_for, cm_fallback, cm_team_picks};
 use bota_client_core::{Lobby, Net, Seated, Transport};
 use bota_proto::{
     CaptainsModePhase, CaptainsModeState, ClientMsg, HeroId, MapId, MatchInfo, PickPhase,
@@ -39,19 +39,19 @@ impl Transport for LobbyLink {
 
 impl LobbyLink {
     pub fn resume(connections: Vec<(Net, Seated)>, info: MatchInfo) -> Vec<(LobbyLink, Seated)> {
-    let mut start = Some(ServerMsg::MatchStart { info });
-    connections
-        .into_iter()
-        .map(|(link, seated)| {
-            (
-                LobbyLink {
-                    link,
-                    start: start.take(),
-                },
-                seated,
-            )
-        })
-        .collect()
+        let mut start = Some(ServerMsg::MatchStart { info });
+        connections
+            .into_iter()
+            .map(|(link, seated)| {
+                (
+                    LobbyLink {
+                        link,
+                        start: start.take(),
+                    },
+                    seated,
+                )
+            })
+            .collect()
     }
 }
 
@@ -62,7 +62,14 @@ pub struct DraftConfig<'a> {
 
 pub trait Selection {
     fn has_script(&self) -> bool;
-    fn propose(&mut self, map: MapId, rules: bota_proto::RulePreset, lobby: &Lobby, tick: u32, prior_failures: &mut u32) -> io::Result<Proposals>;
+    fn propose(
+        &mut self,
+        map: MapId,
+        rules: bota_proto::RulePreset,
+        lobby: &Lobby,
+        tick: u32,
+        prior_failures: &mut u32,
+    ) -> io::Result<Proposals>;
 }
 
 pub struct Proposals {
@@ -116,13 +123,19 @@ impl<'a> LiveDraft<'a> {
         map: Option<MapId>,
         rules: Option<bota_proto::RulePreset>,
     ) -> io::Result<MatchInfo> {
-        if connections.is_empty() || connections.len() != config.seats.len()
+        if connections.is_empty()
+            || connections.len() != config.seats.len()
             || connections.iter().enumerate().any(|(index, (_, seat))| {
                 usize::from(seat.slot.0) >= bota_proto::limits::MAX_SEATS
                     || !config.seats.iter().any(|owned| owned.slot == seat.slot)
-                    || connections[..index].iter().any(|(_, other)| other.slot == seat.slot)
-            }) {
-            return Err(io::Error::other("lobby connections do not match controlled seats"));
+                    || connections[..index]
+                        .iter()
+                        .any(|(_, other)| other.slot == seat.slot)
+            })
+        {
+            return Err(io::Error::other(
+                "lobby connections do not match controlled seats",
+            ));
         }
         loop {
             let timeout = self.began
@@ -405,15 +418,24 @@ impl<'a> LiveDraft<'a> {
     ) -> io::Result<()> {
         let team = config.team;
         if cm.phase == CaptainsModePhase::HeroAssign {
-            return self.apply_cm_hero_assign(connections,team,cm,&[],true);
+            return self.apply_cm_hero_assign(connections, team, cm, &[], true);
         }
-        let all_bots = self.lobby.slots.iter().filter(|row| row.team==team)
-            .all(|row|connections.iter().any(|(_,s)|s.slot==row.slot));
-        let captain = connections.first().filter(|_| all_bots || cm.phase_left_ms <= 2_000)
-            .map(|(_,s)| s.slot);
-        let preferred = config.seats.get(cm_team_picks(cm,team).len()).map(|s|s.hero);
+        let all_bots = self
+            .lobby
+            .slots
+            .iter()
+            .filter(|row| row.team == team)
+            .all(|row| connections.iter().any(|(_, s)| s.slot == row.slot));
+        let captain = connections
+            .first()
+            .filter(|_| all_bots || cm.phase_left_ms <= 2_000)
+            .map(|(_, s)| s.slot);
+        let preferred = config
+            .seats
+            .get(cm_team_picks(cm, team).len())
+            .map(|s| s.hero);
         if let Some(action) = cm_fallback(cm, team, &self.lobby.heroes, captain, preferred) {
-            self.apply_cm_actions(connections,team,cm,&[action])?;
+            self.apply_cm_actions(connections, team, cm, &[action])?;
         }
         Ok(())
     }
@@ -424,11 +446,9 @@ impl<'a> LiveDraft<'a> {
         rules: Option<bota_proto::RulePreset>,
     ) -> io::Result<(Vec<BotSeat>, bool)> {
         let mut proposals = Vec::new();
-        let mut fallback = self.policy.is_none() || self.draft_abandoned || self.frames >= MAX_FRAMES;
-        if self.policy.is_some()
-            && !self.draft_abandoned
-            && self.frames < MAX_FRAMES
-        {
+        let mut fallback =
+            self.policy.is_none() || self.draft_abandoned || self.frames >= MAX_FRAMES;
+        if self.policy.is_some() && !self.draft_abandoned && self.frames < MAX_FRAMES {
             let (map, rules) = (
                 map.unwrap_or(bota_core::DOTA_ID),
                 rules.unwrap_or(if map.is_none() && self.lobby.slots.len() <= 2 {
@@ -446,15 +466,27 @@ impl<'a> LiveDraft<'a> {
 
     fn propose(&mut self, map: MapId, rules: bota_proto::RulePreset) -> io::Result<Proposals> {
         let policy = self.policy.as_mut().expect("checked for a draft policy");
-        let outcome = policy.propose(map, rules, &self.lobby, self.frames * 2, &mut self.draft_failures)?;
+        let outcome = policy.propose(
+            map,
+            rules,
+            &self.lobby,
+            self.frames * 2,
+            &mut self.draft_failures,
+        )?;
         self.draft_abandoned |= outcome.fallback;
-        if outcome.initialized && let Some(recorded) = &mut self.recorded {
+        if outcome.initialized
+            && let Some(recorded) = &mut self.recorded
+        {
             recorded.push(ServerMsg::LobbyState {
                 slots: self.lobby.slots.clone(),
                 heroes: self.lobby.heroes.clone(),
                 same_heroes: self.lobby.same_heroes,
                 pick: self.lobby.pick.clone(),
-                catalogue: self.lobby.catalogue.unwrap_or(bota_core::Catalogue::FULL).prefix(),
+                catalogue: self
+                    .lobby
+                    .catalogue
+                    .unwrap_or(bota_core::Catalogue::FULL)
+                    .prefix(),
             });
         }
         self.frames += 1;
@@ -509,7 +541,13 @@ mod tests {
         }
         let ours = SlotId(0);
         draft.lobby.heroes = vec![HeroId::PUDGE, HeroId::SHADOW_FIEND];
-        let config = DraftConfig { team: Team::Radiant, seats: &[BotSeat {slot: ours, hero: HeroId::PUDGE}] };
+        let config = DraftConfig {
+            team: Team::Radiant,
+            seats: &[BotSeat {
+                slot: ours,
+                hero: HeroId::PUDGE,
+            }],
+        };
         draft.pending[0] = Some(HeroId::PUDGE);
         assert!(!draft.confirm_pick(ours).unwrap());
         assert_eq!(draft.pending[0], Some(HeroId::PUDGE));
@@ -528,5 +566,4 @@ mod tests {
         assert!(draft.confirm_pick(ours).unwrap());
         assert_eq!(draft.pending[0], None);
     }
-
 }

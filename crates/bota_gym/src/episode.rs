@@ -5,7 +5,7 @@ use bota_proto::{Line, MatchStats};
 use bota_replay::meta::Meta;
 
 use crate::game::{Access, Advance, MAX_ORDERS_PER_TICK, MAX_SEATS, Player, Privileged, Truth};
-use crate::{Episode, Seated, GameId, GymError, MatchSpec};
+use crate::{Episode, GameId, GymError, MatchSpec, Seated};
 
 /// One order per seat, or none: what a [`SeatEpisode`] step takes by default.
 pub type SeatOrders = [Option<IssuedOrder>; MAX_SEATS];
@@ -196,4 +196,3 @@ impl<P: Clone + Send, A: Access, Act: SeatActions> Episode for SeatEpisode<P, A,
         self.id
     }
 }
-

@@ -4,7 +4,10 @@
     reason = "the API returns normalized geometry of the configured lane"
 )]
 
-use bota_bot::{geometry::point, lanes::{along_point, cached_front, lane_length, lane_position, offset_position}};
+use bota_bot::{
+    geometry::point,
+    lanes::{along_point, cached_front, lane_length, lane_position, offset_position},
+};
 use bota_proto::Team;
 use luagee::{Args, Lua, LuaError, Value, Vm};
 

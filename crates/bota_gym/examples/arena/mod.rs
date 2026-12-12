@@ -7,8 +7,8 @@ use std::{
     time::Instant,
 };
 
+use bota_gym::{LocalLobby, Privileged, Seated};
 use bota_proto::Team;
-use bota_gym::{LocalLobby, Seated, Privileged};
 use serde_json::json;
 
 use bota_lua::{
@@ -22,7 +22,7 @@ mod summary;
 #[cfg(test)]
 mod tests;
 
-use bota_bot::{Bot,BotError,Commands,Turn};
+use bota_bot::{Bot, BotError, Commands, Turn};
 use options::Options;
 use summary::{Measurements, Summary};
 
@@ -94,10 +94,14 @@ fn play(options: &Options, modules: [ModuleBank; 2]) -> Result<Summary> {
     let packs = draft::select(&mut lobby, options, modules)?;
     let cm_summary = draft::CmDraftSummary::from_lobby(&lobby);
     let draft_stats = [packs[0].draft_stats(), packs[1].draft_stats()];
-    let (mut game, info) = Seated::<Privileged>::from_lobby(lobby, options.seed, options.max_ticks)?;
-    let [left,right] = packs;
-    let teams = [Measured::new(left.gameplay(options)?), Measured::new(right.gameplay(options)?)];
-    let mut metrics = Measurements::new(draft_stats,cm_summary);
+    let (mut game, info) =
+        Seated::<Privileged>::from_lobby(lobby, options.seed, options.max_ticks)?;
+    let [left, right] = packs;
+    let teams = [
+        Measured::new(left.gameplay(options)?),
+        Measured::new(right.gameplay(options)?),
+    ];
+    let mut metrics = Measurements::new(draft_stats, cm_summary);
     let totals = game.play_teams(teams, options.parallel, |teams| {
         metrics.record(teams);
     })?;
@@ -116,24 +120,33 @@ struct Measured {
 
 impl Measured {
     fn new(lua: bota_lua::LuaTeam) -> Box<Self> {
-        Box::new(Self {lua, fuel:0, exhaustions:0, exhaustions_by_class:Default::default(),failures:0,cpu_ns:0})
+        Box::new(Self {
+            lua,
+            fuel: 0,
+            exhaustions: 0,
+            exhaustions_by_class: Default::default(),
+            failures: 0,
+            cpu_ns: 0,
+        })
     }
 }
 
 impl Bot for Measured {
-    fn seats(&self) -> &[bota_proto::SlotId] { self.lua.seats() }
-    fn think(&mut self, turn:Turn<'_>, out:&mut Commands) -> std::result::Result<(),BotError> {
+    fn seats(&self) -> &[bota_proto::SlotId] {
+        self.lua.seats()
+    }
+    fn think(&mut self, turn: Turn<'_>, out: &mut Commands) -> std::result::Result<(), BotError> {
         use bota_lua::statistics::cpu_now;
         let began = cpu_now();
-        let (_,before) = self.lua.turn_fuel();
+        let (_, before) = self.lua.turn_fuel();
         let classes = self.lua.fuel_exhaustions();
-        Bot::think(&mut self.lua,turn,out)?;
-        let (fuel,total) = self.lua.turn_fuel();
+        Bot::think(&mut self.lua, turn, out)?;
+        let (fuel, total) = self.lua.turn_fuel();
         self.fuel = fuel;
-        self.exhaustions = total-before;
+        self.exhaustions = total - before;
         self.exhaustions_by_class = self.lua.fuel_exhaustions().saturating_sub(classes);
         self.failures = self.lua.last_turn().failure_count();
-        self.cpu_ns = cpu_now()-began;
+        self.cpu_ns = cpu_now() - began;
         Ok(())
     }
 }

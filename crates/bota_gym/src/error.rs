@@ -22,31 +22,57 @@ pub enum GymError {
     /// The match ended while its setup cheats were still being applied.
     SetupEnded,
     /// A step was given orders for a different number of seats than the match has.
-    OrderCount { expected: usize, got: usize },
+    OrderCount {
+        expected: usize,
+        got: usize,
+    },
     /// The line batches do not match the seats.
-    LineCount { expected: usize, got: usize },
+    LineCount {
+        expected: usize,
+        got: usize,
+    },
     /// A seat's batch for one tick holds more orders than the server lets take effect for one
     /// seat on one tick ([`MAX_ORDERS_PER_TICK`](crate::MAX_ORDERS_PER_TICK)); nothing was given.
-    OrderBatch { seat: usize, len: usize },
+    OrderBatch {
+        seat: usize,
+        len: usize,
+    },
     /// A seat's tactical line batch for one tick exceeds `MAX_LINES_PER_TICK`.
-    LineBatch { seat: usize, len: usize },
+    LineBatch {
+        seat: usize,
+        len: usize,
+    },
     /// A step was asked of a match that already ended.
     MatchOver,
     /// A step was asked of a match standing on its tick limit.
-    TickLimit { tick: u32, limit: u32 },
+    TickLimit {
+        tick: u32,
+        limit: u32,
+    },
     /// A seat's stream broke the contract a client relies on; a simulator bug.
-    Stream { seat: usize, problem: &'static str },
+    Stream {
+        seat: usize,
+        problem: &'static str,
+    },
     /// A seat's client session refused its stream or an order.
-    Session { seat: usize, error: String },
+    Session {
+        seat: usize,
+        error: String,
+    },
     /// The match metadata could not be read back.
     Meta(String),
     /// An episode started or resumed as a different game than the driver asked for.
     GameMismatch,
     /// A driver was handed a different number of actions than it has episodes.
-    ActionCount { expected: usize, got: usize },
+    ActionCount {
+        expected: usize,
+        got: usize,
+    },
     /// Caller code panicked on a worker while running the episode at this driver position
     /// (or the job at this index); the episode is gone.
-    Panicked { position: usize },
+    Panicked {
+        position: usize,
+    },
     /// An earlier step of this driver failed and lost an episode; the driver cannot go on.
     Poisoned,
     /// The workers stopped before answering.

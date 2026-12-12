@@ -4,11 +4,13 @@
     reason = "the API returns normalized geometry of the configured lane"
 )]
 
-use bota_proto::{Team, UnitKind, UnitView, Vec2, WorldView, MatchRules};
-use bota_core::{MapDef, lane_polyline, rules};
 use crate::memory::Snapshot;
-pub use bota_client_core::lanes::{LANES, LaneProgress, along_point, lane_location, lane_progress, nearest_lane};
 use bota_client_core::lanes::along_polyline as along;
+pub use bota_client_core::lanes::{
+    LANES, LaneProgress, along_point, lane_location, lane_progress, nearest_lane,
+};
+use bota_core::{MapDef, lane_polyline, rules};
+use bota_proto::{MatchRules, Team, UnitKind, UnitView, Vec2, WorldView};
 
 pub fn distance(a: Vec2, b: Vec2) -> f64 {
     bota_core::isqrt64(a.distance_squared(b)) as f64 / 65536.0
@@ -20,8 +22,8 @@ pub fn lane_length(line: &[Vec2]) -> f64 {
         .sum()
 }
 
-pub fn lane_position(line:&[Vec2],remaining:f64) -> Vec2 {
-    bota_client_core::lanes::position_along_polyline(line,remaining,distance)
+pub fn lane_position(line: &[Vec2], remaining: f64) -> Vec2 {
+    bota_client_core::lanes::position_along_polyline(line, remaining, distance)
 }
 
 pub struct Front {
@@ -41,7 +43,11 @@ pub fn cached_front<E>(
 ) -> Result<Front, E> {
     let viewer = snapshot.team;
     if lane >= snapshot.map.lanes.min(3) {
-        return Ok(Front {amount:0.0,line:Vec::new(),uncached:None});
+        return Ok(Front {
+            amount: 0.0,
+            line: Vec::new(),
+            uncached: None,
+        });
     }
     let index =
         6 * usize::from(team == Team::Dire) + 2 * usize::from(lane) + usize::from(ignore_towers);
@@ -59,13 +65,9 @@ pub fn cached_front<E>(
         });
     }
     let wave_lanes = snapshot.rules().wave_lanes;
-    let other_lanes = [
-        rules::LANE_MID,
-        rules::LANE_TOP,
-        rules::LANE_BOT,
-    ]
-    .into_iter()
-    .filter(|&other| wave_lanes.has_lane(lane) && wave_lanes.has_lane(other) && other != lane);
+    let other_lanes = [rules::LANE_MID, rules::LANE_TOP, rules::LANE_BOT]
+        .into_iter()
+        .filter(|&other| wave_lanes.has_lane(lane) && wave_lanes.has_lane(other) && other != lane);
     charge(128 * (1 + other_lanes.clone().count() as u64))?;
     let line = bota_core::lane_polyline(snapshot.map, lane);
     let mut other_lines: Vec<_> = other_lanes
@@ -105,12 +107,21 @@ pub fn cached_front<E>(
         towers.len(),
     );
     charge(work)?;
-    other_lines.push((lane,line));
+    other_lines.push((lane, line));
     let value = observed_fronts(
-        snapshot.units.iter().filter(|known| known.visible && known.unit.team == team).map(|known| &known.unit),
-        snapshot.map, snapshot.rules(), viewer, ignore_towers, &other_lines,
-    ).get(viewer,team,lane);
-    let (_,line) = other_lines.pop().expect("the queried lane was appended");
+        snapshot
+            .units
+            .iter()
+            .filter(|known| known.visible && known.unit.team == team)
+            .map(|known| &known.unit),
+        snapshot.map,
+        snapshot.rules(),
+        viewer,
+        ignore_towers,
+        &other_lines,
+    )
+    .get(viewer, team, lane);
+    let (_, line) = other_lines.pop().expect("the queried lane was appended");
 
     Ok(Front {
         amount: value,
@@ -210,42 +221,64 @@ pub fn lane_fronts(
     viewer: Team,
     ignore_towers: bool,
 ) -> LaneFronts {
-    let lines: Vec<_> = (0..map.lanes.min(3)).map(|lane|(lane,lane_polyline(map,lane))).collect();
-    observed_fronts(view.units.iter(), map, match_rules, viewer, ignore_towers, &lines)
+    let lines: Vec<_> = (0..map.lanes.min(3))
+        .map(|lane| (lane, lane_polyline(map, lane)))
+        .collect();
+    observed_fronts(
+        view.units.iter(),
+        map,
+        match_rules,
+        viewer,
+        ignore_towers,
+        &lines,
+    )
 }
 
 fn observed_fronts<'a>(
-    units: impl Iterator<Item=&'a UnitView>, map:&MapDef, match_rules:MatchRules, viewer:Team,
-    ignore_towers:bool, lines:&[(u8,Vec<Vec2>)]
+    units: impl Iterator<Item = &'a UnitView>,
+    map: &MapDef,
+    match_rules: MatchRules,
+    viewer: Team,
+    ignore_towers: bool,
+    lines: &[(u8, Vec<Vec2>)],
 ) -> LaneFronts {
     let mut own = [0.0f64; 3];
     let mut foe = [0.0f64; 3];
     foe[..usize::from(map.lanes).min(3)].fill(1.0);
-    for unit in units.filter(|u| u.hp>0 && (u.team==viewer || u.team==viewer.enemy())) {
+    for unit in units.filter(|u| u.hp > 0 && (u.team == viewer || u.team == viewer.enemy())) {
         let projection = if bota_core::kind_def(unit.kind).lane_creep {
-            lines.iter()
-                .filter(|(lane, line)| match_rules.wave_lanes.has_lane(*lane) && line.len()>=2)
+            lines
+                .iter()
+                .filter(|(lane, line)| match_rules.wave_lanes.has_lane(*lane) && line.len() >= 2)
                 .map(|(lane, line)| (*lane, along(line, unit.pos)))
-                .min_by(|(left,(_,d)),(right,(_,e))| d.total_cmp(e).then(left.cmp(right)))
-                .filter(|(_,(_,distance))| *distance < 1000.0 * 1000.0)
-                .map(|(lane,(amount,_))| (lane,amount))
+                .min_by(|(left, (_, d)), (right, (_, e))| d.total_cmp(e).then(left.cmp(right)))
+                .filter(|(_, (_, distance))| *distance < 1000.0 * 1000.0)
+                .map(|(lane, (amount, _))| (lane, amount))
         } else if !ignore_towers && unit.kind == UnitKind::Tower {
-            let towers = if unit.team == Team::Radiant { map.radiant_towers } else { map.dire_towers };
-            towers.iter().find_map(|&(lane,tier,pos)| {
-                if tier > 3 || unit.pos != pos { return None; }
-                let (_,line) = lines.iter().find(|(at,_)| *at==lane)?;
-                Some((lane,along(line,pos).0))
+            let towers = if unit.team == Team::Radiant {
+                map.radiant_towers
+            } else {
+                map.dire_towers
+            };
+            towers.iter().find_map(|&(lane, tier, pos)| {
+                if tier > 3 || unit.pos != pos {
+                    return None;
+                }
+                let (_, line) = lines.iter().find(|(at, _)| *at == lane)?;
+                Some((lane, along(line, pos).0))
             })
         } else {
             None
         };
-        let Some((lane, raw))=projection else {continue};
-        let progress=if viewer==Team::Dire {1.0-raw} else {raw}.clamp(0.0,1.0);
-        let i=usize::from(lane);
-        if unit.team==viewer {
-            own[i]=own[i].max(progress);
+        let Some((lane, raw)) = projection else {
+            continue;
+        };
+        let progress = if viewer == Team::Dire { 1.0 - raw } else { raw }.clamp(0.0, 1.0);
+        let i = usize::from(lane);
+        if unit.team == viewer {
+            own[i] = own[i].max(progress);
         } else {
-            foe[i]=foe[i].min(progress);
+            foe[i] = foe[i].min(progress);
         }
     }
     LaneFronts { own, enemy: foe }
@@ -454,9 +487,21 @@ mod tests {
             })
             .expect("full-map lanes approach each other in base");
         let mut view = empty_view(Team::Radiant);
-        view.units.push(stub_unit(1, UnitKind::CreepMelee, Team::Radiant, position, 550));
-        let fronts = lane_fronts(&view, map, rules_for(map.id,RulePreset::Default), Team::Radiant, true);
-        assert!(fronts.get(Team::Radiant,Team::Radiant,top)>0.0);
-        assert_eq!(fronts.get(Team::Radiant,Team::Radiant,mid),0.0);
+        view.units.push(stub_unit(
+            1,
+            UnitKind::CreepMelee,
+            Team::Radiant,
+            position,
+            550,
+        ));
+        let fronts = lane_fronts(
+            &view,
+            map,
+            rules_for(map.id, RulePreset::Default),
+            Team::Radiant,
+            true,
+        );
+        assert!(fronts.get(Team::Radiant, Team::Radiant, top) > 0.0);
+        assert_eq!(fronts.get(Team::Radiant, Team::Radiant, mid), 0.0);
     }
 }

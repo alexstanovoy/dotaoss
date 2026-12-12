@@ -57,30 +57,31 @@
 
 #![forbid(unsafe_code)]
 
+mod episode;
 mod error;
 mod game;
+mod lockstep;
 pub mod opponents;
 mod parallel;
 mod seated;
-mod episode;
 pub mod seed;
 mod spec;
 pub mod topology;
 mod tournament;
-mod lockstep;
 pub mod workers;
 
 pub use bota_server::local::{LocalLobby, LocalMessage};
+pub use episode::{
+    EpisodeConfig, Finished, SeatActions, SeatBatches, SeatEpisode, SeatOrders, SpecFn,
+};
 pub use error::GymError;
 pub use game::{
     Access, Advance, Game, MAX_ADVANCE_TICKS, MAX_LINES_PER_TICK, MAX_ORDERS_PER_TICK, MAX_SEATS,
     Player, Privileged, Truth,
 };
+pub use lockstep::Lockstep;
 pub use parallel::run_indexed;
-pub use seated::{Seated, Stepped, MatchResult, TeamStats, play_match};
-pub use episode::{
-    Finished, SeatEpisode, EpisodeConfig, SeatActions, SeatBatches, SeatOrders, SpecFn,
-};
+pub use seated::{MatchResult, Seated, Stepped, TeamStats, play_match};
 pub use seed::{
     GameId, MAX_PLANS, MAX_SLOTS, Pairing, SplitMix64, derive_seed, paired_games, seat_seed,
 };
@@ -89,5 +90,4 @@ pub use spec::{
     MatchSpec, SOLO_MID_TRAINING_TICK_CAP, SetupCheat,
 };
 pub use tournament::{MAX_PARALLEL, Tournament};
-pub use lockstep::Lockstep;
 pub use workers::{Episode, MAX_QUEUE, MAX_THREADS, WorkerConfig, Workers};

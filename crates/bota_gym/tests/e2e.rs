@@ -5,8 +5,8 @@ mod support;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use bota_gym::{
-    Episode, Finished, Game, GameId, GymError, MAX_SEATS, MatchSpec, SeatEpisode, Privileged,
-    SetupCheat, Tournament, Lockstep, WorkerConfig, Workers, paired_games,
+    Episode, Finished, Game, GameId, GymError, Lockstep, MAX_SEATS, MatchSpec, Privileged,
+    SeatEpisode, SetupCheat, Tournament, WorkerConfig, Workers, paired_games,
 };
 use bota_proto::{Cheat, ItemId, RejectReason, ServerMsg, Team};
 use bota_replay::meta::{MetaRecord, stat};
@@ -73,7 +73,8 @@ fn a_cut_game_reports_its_end_and_its_slot_plays_the_next_game() {
     let limit = support::after_horn(5);
     std::thread::scope(|scope| {
         let workers = Workers::spawn(scope, worker_config(1, 1), &config).expect("workers");
-        let mut env: Lockstep<SeatEpisode<()>> = Lockstep::start(workers, vec![7], &()).expect("a game");
+        let mut env: Lockstep<SeatEpisode<()>> =
+            Lockstep::start(workers, vec![7], &()).expect("a game");
         let mut ended = None;
         while ended.is_none() {
             let actions: Vec<_> = env.episodes().iter().map(|e| to_the_middle(e)).collect();
@@ -417,7 +418,8 @@ fn a_player_game_refuses_to_record_the_whole_map() {
 #[test]
 fn a_cut_player_game_reports_no_result_and_no_metadata() {
     let config = config(1);
-    let mut env = SeatEpisode::<()>::start(&config, GameId { slot: 0, game: 0 }, ()).expect("a game");
+    let mut env =
+        SeatEpisode::<()>::start(&config, GameId { slot: 0, game: 0 }, ()).expect("a game");
     let finished = loop {
         if let Some(finished) = env.step(&config, [None; MAX_SEATS]).expect("a step") {
             break finished;

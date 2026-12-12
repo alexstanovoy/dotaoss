@@ -3,8 +3,15 @@ use bota_gym::{GymError, MatchSpec, Player, Privileged, Seated, play_match};
 use bota_proto::{HeroId, Pick, SlotId, Team};
 
 fn match_spec() -> MatchSpec {
-    let picks = [Team::Radiant, Team::Dire].into_iter().enumerate()
-        .map(|(slot, team)| Pick {slot: SlotId(slot as u8), hero: HeroId::SHADOW_FIEND, team}).collect();
+    let picks = [Team::Radiant, Team::Dire]
+        .into_iter()
+        .enumerate()
+        .map(|(slot, team)| Pick {
+            slot: SlotId(slot as u8),
+            hero: HeroId::SHADOW_FIEND,
+            team,
+        })
+        .collect();
     MatchSpec::solo_mid(picks, 123, 12)
 }
 
@@ -16,12 +23,18 @@ struct Probe {
 
 impl Probe {
     fn single(slot: u8) -> Self {
-        Self {seats: vec![SlotId(slot)], draws: vec![], fail:false}
+        Self {
+            seats: vec![SlotId(slot)],
+            draws: vec![],
+            fail: false,
+        }
     }
 }
 
 impl Bot for Probe {
-    fn seats(&self) -> &[SlotId] { &self.seats }
+    fn seats(&self) -> &[SlotId] {
+        &self.seats
+    }
     fn think(&mut self, turn: Turn<'_>, out: &mut Commands) -> Result<(), BotError> {
         let session = turn.validate(&self.seats, out)?;
         assert_eq!(turn.sessions.len(), 1);
@@ -40,12 +53,18 @@ fn invalid_ownership_is_refused_before_any_policy_runs() {
     let mut left = Probe::single(0);
     let mut right = Probe::single(0);
     let tick = game.tick();
-    assert!(matches!(game.step_with(&mut [&mut left, &mut right]),Err(GymError::Config("bot seats overlap"))));
+    assert!(matches!(
+        game.step_with(&mut [&mut left, &mut right]),
+        Err(GymError::Config("bot seats overlap"))
+    ));
     assert!(left.draws.is_empty());
     assert!(right.draws.is_empty());
     left.seats.push(SlotId(1));
-    assert!(matches!(game.step_with(&mut [&mut left]),Err(GymError::Config("a bot cannot control both teams"))));
-    assert_eq!(game.tick(),tick);
+    assert!(matches!(
+        game.step_with(&mut [&mut left]),
+        Err(GymError::Config("a bot cannot control both teams"))
+    ));
+    assert_eq!(game.tick(), tick);
 }
 
 #[test]
@@ -71,37 +90,44 @@ fn controller_sequences_fork_with_the_match_and_remain_independent() {
     let mut a = Probe::single(0);
     let mut b = Probe::single(1);
     game.step_with(&mut [&mut left, &mut right]).unwrap();
-    other.step_with(&mut [&mut a,&mut b]).unwrap();
-    assert_eq!(game.hash(),other.hash());
-    assert_eq!(&left.draws[1..],a.draws);
-    assert_eq!(&right.draws[1..],b.draws);
-    assert_ne!(left.draws,right.draws);
+    other.step_with(&mut [&mut a, &mut b]).unwrap();
+    assert_eq!(game.hash(), other.hash());
+    assert_eq!(&left.draws[1..], a.draws);
+    assert_eq!(&right.draws[1..], b.draws);
+    assert_ne!(left.draws, right.draws);
 }
 
 #[test]
 fn a_match_cap_has_no_fictitious_draw() {
     let mut left = StockBot::new(vec![SlotId(0)]).unwrap();
     let mut right = StockBot::new(vec![SlotId(1)]).unwrap();
-    assert_eq!(play_match(&match_spec(),&mut [&mut left,&mut right]).unwrap_err(), GymError::TickLimit {tick:12,limit:12});
+    assert_eq!(
+        play_match(&match_spec(), &mut [&mut left, &mut right]).unwrap_err(),
+        GymError::TickLimit {
+            tick: 12,
+            limit: 12
+        }
+    );
 }
 
 #[test]
 fn sparse_slots_send_orders_to_their_own_session() {
     use bota_client_core::IssuedOrder;
-    use bota_proto::{ItemId,Order};
-    let mut spec=match_spec();
-    spec.picks[0].slot=SlotId(2);
-    spec.picks[1].slot=SlotId(7);
+    use bota_proto::{ItemId, Order};
+    let mut spec = match_spec();
+    spec.picks[0].slot = SlotId(2);
+    spec.picks[1].slot = SlotId(7);
     let mut game = Seated::<Player>::new(&spec).unwrap();
     let item = ItemId::IRON_BRANCH;
-    game.issue(SlotId(7), IssuedOrder::hero(Order::Buy {item})).unwrap();
+    game.issue(SlotId(7), IssuedOrder::hero(Order::Buy { item }))
+        .unwrap();
     game.step().unwrap();
-    for (slot, held) in [(2,false),(7,true)] {
-        let hero=game.session(SlotId(slot)).unwrap().own_hero().unwrap();
-        assert_eq!(hero.items.iter().flatten().any(|row| row.id==item),held);
+    for (slot, held) in [(2, false), (7, true)] {
+        let hero = game.session(SlotId(slot)).unwrap().own_hero().unwrap();
+        assert_eq!(hero.items.iter().flatten().any(|row| row.id == item), held);
     }
-    let mut bots = [Probe::single(2),Probe::single(7)];
-    let [left,right]=&mut bots;
-    game.step_with(&mut [left,right]).unwrap();
-    assert!(bots.iter().all(|bot|bot.draws.len()==1));
+    let mut bots = [Probe::single(2), Probe::single(7)];
+    let [left, right] = &mut bots;
+    game.step_with(&mut [left, right]).unwrap();
+    assert!(bots.iter().all(|bot| bot.draws.len() == 1));
 }

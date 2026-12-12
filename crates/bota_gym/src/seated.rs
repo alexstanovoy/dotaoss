@@ -1,10 +1,18 @@
 //! One client session per seat. The owner supplies orders or asks bots to do so.
-use std::sync::Arc;
-use bota_bot::{Bot, BotRng, Commands, Turn, orders::{Delivery, delivery}};
-use bota_client_core::{AckPolicy, ClientSession, IssuedOrder, MatchStatic, SessionOptions, SharedTeamView};
+use crate::{
+    Access, Advance, Game, GymError, MAX_ORDERS_PER_TICK, MAX_SEATS, MatchSpec, Player, Privileged,
+    Truth, seat_seed,
+};
+use bota_bot::{
+    Bot, BotRng, Commands, Turn,
+    orders::{Delivery, delivery},
+};
+use bota_client_core::{
+    AckPolicy, ClientSession, IssuedOrder, MatchStatic, SessionOptions, SharedTeamView,
+};
 use bota_proto::{Line, MatchInfo, MatchStats, OutgoingOrder, ServerMsg, SlotId, Team};
 use bota_server::local::{LocalMatch, LocalMessage};
-use crate::{Access, Advance, Game, GymError, MatchSpec, MAX_ORDERS_PER_TICK, MAX_SEATS, Player, Privileged, Truth, seat_seed};
+use std::sync::Arc;
 
 /// Every seat receives only its projected stream, including order rejections and chat.
 pub struct Seated<A: Access = Player> {
@@ -37,12 +45,20 @@ impl<A: Access> Seated<A> {
         Self::open(game, opening, spec.seed).map(|(seated, _)| seated)
     }
 
-    pub fn from_lobby(lobby: crate::LocalLobby, seed: u64, limit: u32) -> Result<(Self, MatchInfo), GymError> {
+    pub fn from_lobby(
+        lobby: crate::LocalLobby,
+        seed: u64,
+        limit: u32,
+    ) -> Result<(Self, MatchInfo), GymError> {
         let (game, opening) = Game::from_lobby(lobby, limit)?;
         Self::open(game, opening, seed)
     }
 
-    fn open(game: Game<A>, mut opening: Vec<Vec<LocalMessage>>, seed: u64) -> Result<(Self, MatchInfo), GymError> {
+    fn open(
+        game: Game<A>,
+        mut opening: Vec<Vec<LocalMessage>>,
+        seed: u64,
+    ) -> Result<(Self, MatchInfo), GymError> {
         let info = match opening
             .first()
             .and_then(|stream| stream.first())
@@ -81,12 +97,18 @@ impl<A: Access> Seated<A> {
         }
         fold_local(&mut sessions, &mut opening)?;
         let seats = sessions.len();
-        Ok((Self {
-            game, sessions,
-            orders: vec![Vec::new(); seats],
-            lines: vec![Vec::new(); seats],
-            seed, controllers: Vec::new(), poisoned: false,
-        }, info))
+        Ok((
+            Self {
+                game,
+                sessions,
+                orders: vec![Vec::new(); seats],
+                lines: vec![Vec::new(); seats],
+                seed,
+                controllers: Vec::new(),
+                poisoned: false,
+            },
+            info,
+        ))
     }
 
     pub fn tick(&self) -> u32 {
@@ -105,72 +127,106 @@ impl<A: Access> Seated<A> {
         Ok(&self.sessions[self.position(slot)?])
     }
 
-    pub(crate) fn seat_at(&self, position:usize) -> &ClientSession {
+    pub(crate) fn seat_at(&self, position: usize) -> &ClientSession {
         &self.sessions[position]
     }
 
     // Streams are in roster order. Missing slots do not leave holes in the roster.
-    fn position(&self, slot: SlotId) -> Result<usize,GymError> {
-        self.sessions.iter().position(|s| s.slot()==Some(slot))
+    fn position(&self, slot: SlotId) -> Result<usize, GymError> {
+        self.sessions
+            .iter()
+            .position(|s| s.slot() == Some(slot))
             .ok_or(GymError::Config("unknown match seat"))
     }
 
     pub fn issue(&mut self, slot: SlotId, order: IssuedOrder) -> Result<u32, GymError> {
         self.ready()?;
-        let seat=self.position(slot)?;
+        let seat = self.position(slot)?;
         if self.orders[seat].len() >= MAX_ORDERS_PER_TICK {
-            return Err(GymError::OrderBatch {seat, len: self.orders[seat].len() + 1});
+            return Err(GymError::OrderBatch {
+                seat,
+                len: self.orders[seat].len() + 1,
+            });
         }
-        let sent = self.sessions[seat].issue(order).map_err(|e| session_error(seat,e))?;
+        let sent = self.sessions[seat]
+            .issue(order)
+            .map_err(|e| session_error(seat, e))?;
         self.orders[seat].push(sent);
         Ok(sent.seq)
     }
 
     fn ready(&self) -> Result<(), GymError> {
-        if self.poisoned {return Err(GymError::Poisoned);}
-        if self.game.is_over() {return Err(GymError::MatchOver);}
-        if let Some(limit) = self.game.tick_limit() && self.tick() >= limit {
-            return Err(GymError::TickLimit {tick:self.tick(),limit});
+        if self.poisoned {
+            return Err(GymError::Poisoned);
+        }
+        if self.game.is_over() {
+            return Err(GymError::MatchOver);
+        }
+        if let Some(limit) = self.game.tick_limit()
+            && self.tick() >= limit
+        {
+            return Err(GymError::TickLimit {
+                tick: self.tick(),
+                limit,
+            });
         }
         Ok(())
     }
 
     pub fn step(&mut self) -> Result<Stepped, GymError> {
         let advance = self.advance(1, |_| {})?;
-        Ok(Stepped {tick: self.tick(), outcome: advance.winner, limited: advance.limited})
+        Ok(Stepped {
+            tick: self.tick(),
+            outcome: advance.winner,
+            limited: advance.limited,
+        })
     }
 
-    pub(crate) fn act(&mut self, action: &impl crate::SeatActions, ticks: u32) -> Result<Advance, GymError> {
+    pub(crate) fn act(
+        &mut self,
+        action: &impl crate::SeatActions,
+        ticks: u32,
+    ) -> Result<Advance, GymError> {
         for seat in 0..self.sessions.len() {
             for order in action.seat(seat).iter().flatten() {
                 self.issue(self.sessions[seat].slot().expect("seated session"), *order)?;
             }
             let lines = action.lines(seat);
             if lines.len() > crate::MAX_LINES_PER_TICK {
-                return Err(GymError::LineBatch {seat, len:lines.len()});
+                return Err(GymError::LineBatch {
+                    seat,
+                    len: lines.len(),
+                });
             }
             self.lines[seat].extend_from_slice(lines);
         }
         self.advance(ticks, |_| {})
     }
 
-    fn advance(&mut self, ticks: u32, mut record: impl FnMut(&bota_server::local::LocalSharedStep)) -> Result<Advance, GymError> {
+    fn advance(
+        &mut self,
+        ticks: u32,
+        mut record: impl FnMut(&bota_server::local::LocalSharedStep),
+    ) -> Result<Advance, GymError> {
         self.ready()?;
         let seats = self.seat_count();
-        let batches: [&[OutgoingOrder]; MAX_SEATS] = std::array::from_fn(|i| self.orders.get(i).map_or(&[][..],Vec::as_slice));
-        let lines: [&[Line]; MAX_SEATS] = std::array::from_fn(|i| self.lines.get(i).map_or(&[][..],Vec::as_slice));
-        let result = self.game.advance_ticks(
-            &batches[..seats], &lines[..seats], ticks, |step, local| {
-                record(&step);
-                fold_tick(&mut self.sessions, step.streams, local)
-            });
+        let batches: [&[OutgoingOrder]; MAX_SEATS] =
+            std::array::from_fn(|i| self.orders.get(i).map_or(&[][..], Vec::as_slice));
+        let lines: [&[Line]; MAX_SEATS] =
+            std::array::from_fn(|i| self.lines.get(i).map_or(&[][..], Vec::as_slice));
+        let result =
+            self.game
+                .advance_ticks(&batches[..seats], &lines[..seats], ticks, |step, local| {
+                    record(&step);
+                    fold_tick(&mut self.sessions, step.streams, local)
+                });
         self.orders.iter_mut().for_each(Vec::clear);
         self.lines.iter_mut().for_each(Vec::clear);
         result
     }
 
     /// Validate every seat before invoking any policy. A failed decision never reaches a ledger.
-    pub fn step_with(&mut self, bots: &mut [&mut dyn Bot]) -> Result<Stepped,GymError> {
+    pub fn step_with(&mut self, bots: &mut [&mut dyn Bot]) -> Result<Stepped, GymError> {
         self.ready()?;
         self.validate(bots)?;
         self.decide(bots)?;
@@ -187,10 +243,12 @@ impl<A: Access> Seated<A> {
 
     /// One match loop for all controllers. The caller can request the cutoff observation
     /// for diagnostics. No order can reach the world after the last step.
-    fn run(&mut self, mut decide: impl FnMut(&mut Self) -> Result<(),GymError>,
+    fn run(
+        &mut self,
+        mut decide: impl FnMut(&mut Self) -> Result<(), GymError>,
         mut record: impl FnMut(&bota_server::local::LocalSharedStep),
         observe_cutoff: bool,
-    ) -> Result<(),GymError> {
+    ) -> Result<(), GymError> {
         for _ in 0..=crate::MAX_TICK_LIMIT {
             match self.ready() {
                 Ok(()) => {}
@@ -202,15 +260,25 @@ impl<A: Access> Seated<A> {
                 return Ok(());
             }
         }
-        Err(GymError::TickLimit {tick:self.tick(), limit:crate::MAX_TICK_LIMIT})
+        Err(GymError::TickLimit {
+            tick: self.tick(),
+            limit: crate::MAX_TICK_LIMIT,
+        })
     }
 
     fn validate(&mut self, bots: &[&mut dyn Bot]) -> Result<(), GymError> {
         if bots.is_empty() || bots.len() > self.seat_count() {
-            return Err(GymError::Config("expected between one controller and the number of seats"));
+            return Err(GymError::Config(
+                "expected between one controller and the number of seats",
+            ));
         }
         if !self.controllers.is_empty() {
-            if bots.len()!=self.controllers.len() || bots.iter().zip(&self.controllers).any(|(bot, controller)| bot.seats()!=controller.commands.seats()) {
+            if bots.len() != self.controllers.len()
+                || bots
+                    .iter()
+                    .zip(&self.controllers)
+                    .any(|(bot, controller)| bot.seats() != controller.commands.seats())
+            {
                 return Err(GymError::Config("bot seat plan changed"));
             }
             return Ok(());
@@ -219,7 +287,8 @@ impl<A: Access> Seated<A> {
         let mut controllers = Vec::with_capacity(bots.len());
         for bot in bots {
             let slots = bot.seats();
-            let commands = Commands::for_seats(slots).map_err(|_| GymError::Config("invalid bot seat set"))?;
+            let commands =
+                Commands::for_seats(slots).map_err(|_| GymError::Config("invalid bot seat set"))?;
             let team = self.session(slots[0])?.team();
             for &slot in slots {
                 if self.session(slot)?.team() != team {
@@ -229,8 +298,11 @@ impl<A: Access> Seated<A> {
                     return Err(GymError::Config("bot seats overlap"));
                 }
             }
-            let seed = seat_seed(self.seed,usize::from(slots[0].0));
-            controllers.push(Controller {commands,rng:BotRng::new(seed)});
+            let seed = seat_seed(self.seed, usize::from(slots[0].0));
+            controllers.push(Controller {
+                commands,
+                rng: BotRng::new(seed),
+            });
         }
         self.controllers = controllers;
         Ok(())
@@ -239,7 +311,7 @@ impl<A: Access> Seated<A> {
     fn submit(&mut self) -> Result<(), GymError> {
         for controller in &self.controllers {
             for &slot in controller.commands.seats() {
-                let seat=self.position(slot)?;
+                let seat = self.position(slot)?;
                 if !self.orders[seat].is_empty() || !self.lines[seat].is_empty() {
                     return Err(GymError::Config("cannot issue for a bot-controlled seat"));
                 }
@@ -247,14 +319,14 @@ impl<A: Access> Seated<A> {
         }
         for controller in &self.controllers {
             for (slot, line) in controller.commands.lines() {
-                let seat=self.position(slot)?;
+                let seat = self.position(slot)?;
                 self.lines[seat].push(line.clone());
             }
             for (slot, &order) in controller.commands.iter() {
                 let seat = self.position(slot)?;
                 let session = &mut self.sessions[seat];
                 if delivery(session, order) == Delivery::Send {
-                    let sent = session.issue(order).map_err(|e| session_error(seat,e))?;
+                    let sent = session.issue(order).map_err(|e| session_error(seat, e))?;
                     self.orders[seat].push(sent);
                 }
             }
@@ -271,17 +343,37 @@ struct Controller {
 }
 
 impl Controller {
-    fn think(&mut self, bot: &mut dyn Bot, sessions: &[ClientSession], tick: u32) -> Result<(), GymError> {
+    fn think(
+        &mut self,
+        bot: &mut dyn Bot,
+        sessions: &[ClientSession],
+        tick: u32,
+    ) -> Result<(), GymError> {
         self.commands.clear();
-        let mut controlled = [&sessions[0]; MAX_SEATS/2];
+        let mut controlled = [&sessions[0]; MAX_SEATS / 2];
         let count = self.commands.seats().len();
         for (view, &slot) in controlled.iter_mut().zip(self.commands.seats()) {
-            *view = sessions.iter().find(|s| s.slot()==Some(slot)).ok_or(GymError::Config("missing controlled seat"))?;
+            *view = sessions
+                .iter()
+                .find(|s| s.slot() == Some(slot))
+                .ok_or(GymError::Config("missing controlled seat"))?;
         }
-        let turn = Turn { tick, sessions: &controlled[..count], rng: &mut self.rng };
+        let turn = Turn {
+            tick,
+            sessions: &controlled[..count],
+            rng: &mut self.rng,
+        };
         let seats = &controlled[..count];
-        bot.think(turn, &mut self.commands).map_err(|e| GymError::Bot(e.to_string()))?;
-        if bot.seats() != self.commands.seats() || bot.seats().iter().copied().map(Some).ne(seats.iter().map(|session| session.slot())) {
+        bot.think(turn, &mut self.commands)
+            .map_err(|e| GymError::Bot(e.to_string()))?;
+        if bot.seats() != self.commands.seats()
+            || bot
+                .seats()
+                .iter()
+                .copied()
+                .map(Some)
+                .ne(seats.iter().map(|session| session.slot()))
+        {
             return Err(GymError::Config("bot seat plan changed"));
         }
         Ok(())
@@ -293,27 +385,49 @@ mod teams;
 pub use teams::TeamStats;
 
 impl Seated<Privileged> {
-    pub fn truth(&self) -> Truth<'_> { self.game.truth() }
-    pub fn hash(&self) -> u64 { self.truth().world().hash() }
+    pub fn truth(&self) -> Truth<'_> {
+        self.game.truth()
+    }
+    pub fn hash(&self) -> u64 {
+        self.truth().world().hash()
+    }
     pub fn fork(&self) -> Self {
         Self {
-            game: self.game.clone(), sessions: self.sessions.clone(), orders: self.orders.clone(),
-            lines: self.lines.clone(), seed: self.seed, controllers: self.controllers.clone(), poisoned:self.poisoned,
+            game: self.game.clone(),
+            sessions: self.sessions.clone(),
+            orders: self.orders.clone(),
+            lines: self.lines.clone(),
+            seed: self.seed,
+            controllers: self.controllers.clone(),
+            poisoned: self.poisoned,
         }
     }
 }
 
-pub fn play_match(spec: &MatchSpec, bots: &mut [&mut dyn Bot]) -> Result<MatchResult,GymError> {
+pub fn play_match(spec: &MatchSpec, bots: &mut [&mut dyn Bot]) -> Result<MatchResult, GymError> {
     let mut game = Seated::<Player>::new(spec)?;
     game.validate(bots)?;
-    if game.controllers.iter().map(|controller| controller.commands.seats().len()).sum::<usize>() != game.seat_count() {
+    if game
+        .controllers
+        .iter()
+        .map(|controller| controller.commands.seats().len())
+        .sum::<usize>()
+        != game.seat_count()
+    {
         return Err(GymError::Config("every match seat needs a bot"));
     }
     game.run(|game| game.decide(bots), |_| {}, false)?;
     let ticks = game.tick();
     match game.game.result() {
-        Some((outcome,stats)) => Ok(MatchResult {outcome, stats:stats.clone(), ticks}),
-        None => Err(GymError::TickLimit {tick:ticks, limit:ticks}),
+        Some((outcome, stats)) => Ok(MatchResult {
+            outcome,
+            stats: stats.clone(),
+            ticks,
+        }),
+        None => Err(GymError::TickLimit {
+            tick: ticks,
+            limit: ticks,
+        }),
     }
 }
 

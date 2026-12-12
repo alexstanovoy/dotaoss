@@ -18,9 +18,9 @@ const MAX_DIAGNOSTICS: usize = 64;
 // Keep bounded diagnostics, including with a hostile received minion roster.
 const MAX_CALLBACK_FAILURES: usize = 64;
 const MAX_DIAGNOSTIC_BYTES: usize = 2048;
-use bota_bot::stock::{arbitration_wait, BOT_MODES};
 #[cfg(test)]
 use bota_bot::stock::MODE_INTERVAL;
+use bota_bot::stock::{BOT_MODES, arbitration_wait};
 const WARNING_INTERVAL: u32 = 30;
 /// The longest wait before a source whose load failed is loaded again: 30 seconds.
 const MAX_LOAD_RETRY_TICKS: u32 = 900;
@@ -285,11 +285,20 @@ impl bota_bot::Bot for LuaTeam {
         &self.slots
     }
 
-    fn think(&mut self, turn: bota_bot::Turn<'_>, out: &mut bota_bot::Commands) -> Result<(), bota_bot::BotError> {
+    fn think(
+        &mut self,
+        turn: bota_bot::Turn<'_>,
+        out: &mut bota_bot::Commands,
+    ) -> Result<(), bota_bot::BotError> {
         use bota_bot::BotError;
         let session = turn.validate(&self.slots, out)?;
-        if self.last_tick.is_some_and(|tick| tick.checked_add(1) != Some(turn.tick)) {
-            return Err(BotError::new(bota_bot::memory::MemoryError("repeated or missing bot turn")));
+        if self
+            .last_tick
+            .is_some_and(|tick| tick.checked_add(1) != Some(turn.tick))
+        {
+            return Err(BotError::new(bota_bot::memory::MemoryError(
+                "repeated or missing bot turn",
+            )));
         }
         self.last_turn = self.think(session).map_err(BotError::new)?;
         for bot in &self.last_turn.bots {

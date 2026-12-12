@@ -1,11 +1,12 @@
+use super::{Budget, NativeCourierCommand, Seat};
 use super::{COMMAND_RETRY_TICKS, is_blocked, supported};
-use super::{Seat, NativeCourierCommand, Budget};
 use bota_client_core::IssuedOrder;
 use bota_proto::{AbilityId, AbilitySlot, Fixed, Order, Target, UnitKind};
 
 pub fn run<B: Budget>(meter: &mut B, state: &mut Seat<'_>) -> Result<(), B::Error> {
     let workshop = super::workshop_full_map(state);
-    let Some(snapshot) = state.snapshot
+    let Some(snapshot) = state
+        .snapshot
         .filter(|snapshot| workshop || supported(snapshot))
     else {
         return Ok(());

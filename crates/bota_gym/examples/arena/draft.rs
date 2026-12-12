@@ -1,11 +1,14 @@
 use bota_bot::draft::{MAX_FRAMES, cm_captain_for as cm_captain, cm_fallback, cm_team_picks};
 
 use bota_client_core::Lobby;
-use bota_proto::{CaptainsModePhase, CaptainsModeState, ServerMsg, Team};
 use bota_gym::LocalLobby;
+use bota_proto::{CaptainsModePhase, CaptainsModeState, ServerMsg, Team};
 
 use super::{Result, TEAMS, binding, options::Options};
-use bota_lua::{BotSeat, CmAction, Keys, LuaTeam, ModuleBank, native::{HeroSelection, Pack as Scripts}};
+use bota_lua::{
+    BotSeat, CmAction, Keys, LuaTeam, ModuleBank,
+    native::{HeroSelection, Pack as Scripts},
+};
 
 const CM_STEP_MS: u32 = 500;
 const MAX_CM_ARENA_STEPS: u32 = 3_000;
@@ -75,7 +78,7 @@ impl Pack {
         Ok(Self {
             side,
             seats,
-            sources: Scripts::new(modules,options.limits).map_err(binding)?,
+            sources: Scripts::new(modules, options.limits).map_err(binding)?,
             frames: Vec::new(),
             draft_stats: DraftStats::default(),
         })
@@ -86,7 +89,15 @@ impl Pack {
             hash: options.hash[self.side],
             random: options.seed,
         };
-        Ok(self.sources.team(TEAMS[self.side], &self.seats, options.initialization_fuel, keys).map_err(binding)?)
+        Ok(self
+            .sources
+            .team(
+                TEAMS[self.side],
+                &self.seats,
+                options.initialization_fuel,
+                keys,
+            )
+            .map_err(binding)?)
     }
 
     pub(super) fn gameplay(&self, options: &Options) -> Result<LuaTeam> {
@@ -174,7 +185,13 @@ fn select_captains_mode(
                 && let Some(drafts) = drafts.as_mut()
             {
                 let draft = &mut drafts[side];
-                let outcome = draft.draft(options.map, options.rules, &public, side_frames[side] * 2, &mut prior_failures[side])?;
+                let outcome = draft.draft(
+                    options.map,
+                    options.rules,
+                    &public,
+                    side_frames[side] * 2,
+                    &mut prior_failures[side],
+                )?;
                 side_frames[side] += 1;
                 packs[side].draft_stats.failures += u64::from(outcome.failures);
                 packs[side].draft_stats.fuel_exhaustions += u64::from(outcome.fuel_exhaustions);
@@ -204,7 +221,9 @@ fn select_captains_mode(
         }
     }
     for _ in 0..MAX_CM_ARENA_STEPS {
-        if server.cm_is_complete() { break; }
+        if server.cm_is_complete() {
+            break;
+        }
         let Some(step) = server
             .cm_draft()
             .and_then(bota_core::CaptainsModeDraft::next_clock_boundary_ms)
@@ -250,18 +269,25 @@ fn cm_fallback_step(server: &mut LocalLobby, pack: &Pack, public: &Lobby) -> boo
         return false;
     };
     let team = TEAMS[pack.side];
-    let first=pack.seats[0];
-    if let Some(action) = cm_fallback(cm,team,&public.heroes,Some(first.slot),Some(first.hero)) {
-        return apply_local_cm_actions(server,pack,cm,&[action]);
+    let first = pack.seats[0];
+    if let Some(action) = cm_fallback(cm, team, &public.heroes, Some(first.slot), Some(first.hero))
+    {
+        return apply_local_cm_actions(server, pack, cm, &[action]);
     }
-    if cm.phase!=CaptainsModePhase::HeroAssign {
+    if cm.phase != CaptainsModePhase::HeroAssign {
         return false;
     }
-    let pool=cm_team_picks(cm,team);
-    let mut acted=false;
+    let pool = cm_team_picks(cm, team);
+    let mut acted = false;
     for seat in &pack.seats {
-        if !public.slots.iter().any(|row|row.slot==seat.slot && row.hero.is_some()) {
-            acted |= pool.iter().any(|&hero|server.pick_and_ready(seat.slot,hero));
+        if !public
+            .slots
+            .iter()
+            .any(|row| row.slot == seat.slot && row.hero.is_some())
+        {
+            acted |= pool
+                .iter()
+                .any(|&hero| server.pick_and_ready(seat.slot, hero));
         }
     }
     acted
@@ -288,7 +314,13 @@ fn select_packs(server: &mut LocalLobby, packs: &mut [Pack; 2], options: &Option
             {
                 continue;
             }
-            let outcome = draft.draft(options.map, options.rules, &public, frame * 2, &mut prior_failures[pack.side])?;
+            let outcome = draft.draft(
+                options.map,
+                options.rules,
+                &public,
+                frame * 2,
+                &mut prior_failures[pack.side],
+            )?;
             pack.draft_stats.failures += u64::from(outcome.failures);
             pack.draft_stats.fuel_exhaustions += u64::from(outcome.fuel_exhaustions);
             let frame_cap = frame + 1 == MAX_FRAMES;

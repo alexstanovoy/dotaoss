@@ -9,7 +9,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 
 use bota_client_core::{ClientSession, IssuedOrder};
 use bota_core::{DOTA_ID, map_of, rules_for};
-use bota_gym::{GameId, MAX_SEATS, MatchSpec, SeatEpisode, EpisodeConfig, SeatOrders, derive_seed};
+use bota_gym::{EpisodeConfig, GameId, MAX_SEATS, MatchSpec, SeatEpisode, SeatOrders, derive_seed};
 use bota_proto::{HeroId, Order, Pick, RulePreset, SlotId, Target, Team, Vec2};
 
 pub const MATCH_DOMAIN: u64 = u64::from_le_bytes(*b"testgame");

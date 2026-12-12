@@ -1,6 +1,6 @@
+use super::{Budget, Seat};
 use super::{distance, enemy, hero_context, is_blocked, mode_is, pending_cast_or_use};
 use crate::memory::{KnownUnit, Snapshot};
-use super::{Budget, Seat};
 use bota_client_core::IssuedOrder;
 use bota_proto::{
     AbilityId, AbilitySlot, EffectId, Fixed, Order, StatusFlags, TalentSlot, Target, Team,
@@ -23,36 +23,37 @@ impl AuxiliaryHook {
         Self::Purchase,
         Self::Courier,
     ];
-
 }
 
-pub fn auxiliary<B: Budget>(meter: &mut B, state: &mut Seat<'_>, hook: AuxiliaryHook) -> Result<(), B::Error> {
+pub fn auxiliary<B: Budget>(
+    meter: &mut B,
+    state: &mut Seat<'_>,
+    hook: AuxiliaryHook,
+) -> Result<(), B::Error> {
     if hook == AuxiliaryHook::Courier {
         return super::courier::run(meter, state);
     }
-            let Some((snapshot, own)) = hero_context(state, hook == AuxiliaryHook::Level) else {
-                return Ok(());
-            };
-            let book = state.ability_book(own.id).unwrap_or(&[]);
-            let work = match hook {
-                AuxiliaryHook::Level => {
-                    snapshot.units.len() + book.len() + snapshot.talents.len() * 8
-                }
-                AuxiliaryHook::Item => {
-                    snapshot.units.len() * (bota_proto::limits::INVENTORY_SLOTS + 1)
-                        + bota_proto::limits::INVENTORY_SLOTS * (own.effects.len() + 1)
-                }
-                _ => snapshot.units.len() * (book.len() + 3) + book.len(),
-            };
-            meter.charge(8 + work as u64 + state.orders.len() as u64)?;
-            let order = match hook {
-                AuxiliaryHook::Level => learning(state, snapshot, own),
-                AuxiliaryHook::Item => super::items::use_item(state, snapshot, own),
-                _ => casting(state, snapshot, own),
-            };
-            if let Some(order) = order {
-                state.order(meter, IssuedOrder::hero(order))?;
-            }
+    let Some((snapshot, own)) = hero_context(state, hook == AuxiliaryHook::Level) else {
+        return Ok(());
+    };
+    let book = state.ability_book(own.id).unwrap_or(&[]);
+    let work = match hook {
+        AuxiliaryHook::Level => snapshot.units.len() + book.len() + snapshot.talents.len() * 8,
+        AuxiliaryHook::Item => {
+            snapshot.units.len() * (bota_proto::limits::INVENTORY_SLOTS + 1)
+                + bota_proto::limits::INVENTORY_SLOTS * (own.effects.len() + 1)
+        }
+        _ => snapshot.units.len() * (book.len() + 3) + book.len(),
+    };
+    meter.charge(8 + work as u64 + state.orders.len() as u64)?;
+    let order = match hook {
+        AuxiliaryHook::Level => learning(state, snapshot, own),
+        AuxiliaryHook::Item => super::items::use_item(state, snapshot, own),
+        _ => casting(state, snapshot, own),
+    };
+    if let Some(order) = order {
+        state.order(meter, IssuedOrder::hero(order))?;
+    }
     Ok(())
 }
 

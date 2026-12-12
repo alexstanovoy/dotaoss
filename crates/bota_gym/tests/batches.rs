@@ -4,8 +4,8 @@ mod support;
 
 use bota_client_core::{AckPolicy, ClientSession, IssuedOrder, MatchStatic, SessionOptions};
 use bota_gym::{
-    Episode, Game, GameId, GymError, MAX_ORDERS_PER_TICK, MAX_SEATS, SeatEpisode, EpisodeConfig,
-    Privileged, SeatBatches,
+    Episode, EpisodeConfig, Game, GameId, GymError, MAX_ORDERS_PER_TICK, MAX_SEATS, Privileged,
+    SeatBatches, SeatEpisode,
 };
 use bota_proto::{
     AbilitySlot, ItemId, Order, OutgoingOrder, RejectReason, ServerMsg, SlotId, Target, TickMode,

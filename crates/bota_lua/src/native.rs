@@ -3,9 +3,9 @@
 use std::path::Path;
 #[doc(hidden)]
 pub mod cli;
-mod selection;
 mod pack;
-pub use pack::{Pack, DraftOutcome, prepare_activity_profiles};
+mod selection;
+pub use pack::{DraftOutcome, Pack, prepare_activity_profiles};
 pub use selection::{LobbyLink, prepare_team_lobby};
 mod output;
 pub use output::AtomicOutput;

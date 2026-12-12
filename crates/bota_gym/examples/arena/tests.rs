@@ -129,7 +129,7 @@ fn solo_mid_lobby_refuses_a_duplicate_and_a_change_after_ready() {
     assert!(!lobby.pick_and_ready(SlotId(0), HeroId::LINA));
     assert!(!lobby.pick_and_ready(SlotId(1), HeroId::AXE));
     assert!(lobby.pick_and_ready(SlotId(1), HeroId::LINA));
-    let (_, info) = bota_gym::Seated::<bota_gym::Player>::from_lobby(lobby,1,2).unwrap();
+    let (_, info) = bota_gym::Seated::<bota_gym::Player>::from_lobby(lobby, 1, 2).unwrap();
     assert_eq!(
         info.picks
             .iter()
@@ -247,7 +247,9 @@ fn init_fuel_option_enforces_max_initialization_fuel() {
         },
     )
     .err()
-    .expect("isolated initialization must reject initialization_fuel above MAX_INITIALIZATION_FUEL");
+    .expect(
+        "isolated initialization must reject initialization_fuel above MAX_INITIALIZATION_FUEL",
+    );
     assert!(
         arena_err
             .to_string()

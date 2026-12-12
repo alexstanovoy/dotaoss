@@ -1,7 +1,8 @@
 //! Draft proposals and fallback choices over the public lobby.
-use bota_proto::{HeroId, SlotId, Team, CaptainsModeState, CaptainsModePhase};
+use bota_proto::{CaptainsModePhase, CaptainsModeState, HeroId, SlotId, Team};
 
-pub const SELECTION_TICKS: u32 = (bota_core::rules::PICK_SECS + bota_core::rules::PICK_PENALTY_SECS) as u32
+pub const SELECTION_TICKS: u32 = (bota_core::rules::PICK_SECS + bota_core::rules::PICK_PENALTY_SECS)
+    as u32
     * bota_core::rules::TICKS_PER_SECOND;
 pub const MAX_FRAMES: u32 = SELECTION_TICKS / 2;
 
@@ -42,7 +43,6 @@ pub fn cm_hero_available(cm: &CaptainsModeState, hero: HeroId) -> bool {
     !cm.bans.contains(&hero) && !cm.radiant_picks.contains(&hero) && !cm.dire_picks.contains(&hero)
 }
 
-
 /// Try the seat's requested hero first and then the disclosed roster in order.
 pub fn fallback(preferred: Option<HeroId>, heroes: &[HeroId]) -> impl Iterator<Item = HeroId> + '_ {
     preferred.into_iter().chain(heroes.iter().copied())
@@ -58,12 +58,19 @@ pub fn cm_fallback(
     preferred: Option<HeroId>,
 ) -> Option<CmAction> {
     match cm.phase {
-        CaptainsModePhase::CaptainPick if cm_captain_for(cm,team).is_none() =>
-            captain.map(|slot| CmAction::SetCaptain {slot}),
-        CaptainsModePhase::Ban {team:active,..} if active==team =>
-            heroes.iter().copied().find(|&hero|cm_hero_available(cm,hero)).map(|hero|CmAction::Ban{hero}),
-        CaptainsModePhase::Pick {team:active,..} if active==team =>
-            fallback(preferred,heroes).find(|&hero|cm_hero_available(cm,hero)).map(|hero|CmAction::Pick{hero}),
-        _ => None
+        CaptainsModePhase::CaptainPick if cm_captain_for(cm, team).is_none() => {
+            captain.map(|slot| CmAction::SetCaptain { slot })
+        }
+        CaptainsModePhase::Ban { team: active, .. } if active == team => heroes
+            .iter()
+            .copied()
+            .find(|&hero| cm_hero_available(cm, hero))
+            .map(|hero| CmAction::Ban { hero }),
+        CaptainsModePhase::Pick { team: active, .. } if active == team => {
+            fallback(preferred, heroes)
+                .find(|&hero| cm_hero_available(cm, hero))
+                .map(|hero| CmAction::Pick { hero })
+        }
+        _ => None,
     }
 }

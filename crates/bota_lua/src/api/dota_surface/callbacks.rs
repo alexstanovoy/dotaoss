@@ -2,9 +2,7 @@
 
 use std::sync::Arc;
 
-use bota_proto::{
-    EntityId, Inflictor, ItemSlot, SlotId, UnitActionPhase, UnitKind,
-};
+use bota_proto::{EntityId, Inflictor, ItemSlot, SlotId, UnitActionPhase, UnitKind};
 use luagee::{Args, Lua, LuaError, TableId, Value, Vm};
 
 use crate::{
@@ -31,26 +29,26 @@ pub(crate) struct Callbacks {
 use bota_bot::memory::Event;
 
 fn event_key(event: Event, state: &State) -> Option<usize> {
-        match event {
-            Event::Damage { unit, .. } | Event::Cast { unit, .. } => {
-                // Dota registers casts and damage received by hero bodies, including illusions.
-                // An owned non-hero can still be an attacker with its owner's player ID.
-                if state.unit(unit)?.kind != UnitKind::Hero {
-                    return None;
-                }
-                let key = player_key(i64::from(player_id(state, unit)?))?;
-                Some(if matches!(event, Event::Cast { .. }) {
-                    key + PLAYERS
-                } else {
-                    key
-                })
+    match event {
+        Event::Damage { unit, .. } | Event::Cast { unit, .. } => {
+            // Dota registers casts and damage received by hero bodies, including illusions.
+            // An owned non-hero can still be an attacker with its owner's player ID.
+            if state.unit(unit)?.kind != UnitKind::Hero {
+                return None;
             }
-            Event::Death { unit, .. } => {
-                (state.known_unit(unit)?.unit.kind == UnitKind::Courier).then_some(COURIER_DEATH)
-            }
-            Event::RoshanDeath { .. } => Some(ROSHAN_DEATH),
+            let key = player_key(i64::from(player_id(state, unit)?))?;
+            Some(if matches!(event, Event::Cast { .. }) {
+                key + PLAYERS
+            } else {
+                key
+            })
         }
+        Event::Death { unit, .. } => {
+            (state.known_unit(unit)?.unit.kind == UnitKind::Courier).then_some(COURIER_DEATH)
+        }
+        Event::RoshanDeath { .. } => Some(ROSHAN_DEATH),
     }
+}
 
 pub(crate) fn deliveries(state: &State, after: u32) -> Vec<usize> {
     let (Some(callbacks), Some(snapshot), Some(seat)) = (
@@ -68,7 +66,9 @@ pub(crate) fn deliveries(state: &State, after: u32) -> Vec<usize> {
         .iter()
         .enumerate()
         .filter_map(|(index, observed)| {
-            if observed.tick <= after || callbacks.seats[event_key(observed.event, state)?] != Some(seat) {
+            if observed.tick <= after
+                || callbacks.seats[event_key(observed.event, state)?] != Some(seat)
+            {
                 return None;
             }
             Some(index)

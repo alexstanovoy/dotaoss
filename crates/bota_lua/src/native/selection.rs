@@ -2,19 +2,28 @@
 use super::worker::{WorkerPermit, prepare_draft, setup, validate_config};
 use super::{HeroSelection, NativeConfig, NativeError, NativeTeam};
 use crate::{BotSeat, LuaTeam, ModuleBank};
+pub use bota_bot::play::lobby::LobbyLink;
+use bota_bot::play::lobby::{DraftConfig, LiveDraft, Proposals, Selection};
 use bota_client_core::{Lobby, Net, Seated};
 use bota_proto::{MapId, MatchInfo};
 use std::io;
-pub use bota_bot::play::lobby::LobbyLink;
-use bota_bot::play::lobby::{DraftConfig, LiveDraft, Selection, Proposals};
 
 impl Selection for LuaTeam {
     fn has_script(&self) -> bool {
         self.has_hero_selection_script()
     }
 
-    fn propose(&mut self, map: MapId, rules: bota_proto::RulePreset, lobby: &Lobby, tick: u32, prior_failures: &mut u32) -> io::Result<Proposals> {
-        let outcome = self.draft(map, rules, lobby, tick, prior_failures).map_err(io::Error::other)?;
+    fn propose(
+        &mut self,
+        map: MapId,
+        rules: bota_proto::RulePreset,
+        lobby: &Lobby,
+        tick: u32,
+        prior_failures: &mut u32,
+    ) -> io::Result<Proposals> {
+        let outcome = self
+            .draft(map, rules, lobby, tick, prior_failures)
+            .map_err(io::Error::other)?;
         Ok(Proposals {
             seats: self.selection_proposals(),
             actions: self.take_cm_actions(),
@@ -61,7 +70,15 @@ pub fn prepare_team_lobby(
                     .map_err(io::Error::other)?;
                 let mut draft = LiveDraft::new(lua.as_mut().map(|lua| lua as &mut dyn Selection));
                 draft.recorded = carry_draft.then(Vec::new);
-                let info = draft.run(connections, &DraftConfig {team: config.team, seats: &config.seats}, map, rules)?;
+                let info = draft.run(
+                    connections,
+                    &DraftConfig {
+                        team: config.team,
+                        seats: &config.seats,
+                    },
+                    map,
+                    rules,
+                )?;
                 Ok::<_, io::Error>((info, draft.recorded.unwrap_or_default()))
             })?
             .join()
@@ -103,7 +120,7 @@ fn confirmed_seats(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bota_proto::{HeroId, SlotId, LobbySlot, Team};
+    use bota_proto::{HeroId, LobbySlot, SlotId, Team};
 
     #[test]
     fn explicit_map_without_rules_in_1v1_lobby_keeps_default_rules() {

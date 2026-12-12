@@ -1,10 +1,10 @@
 //! Damage queries on Workshop handles.
-use bota_proto::{EntityId, StatusFlags, UnitView};
 use super::{
     abilities::{self, Identity},
     context::{ApiContext, register_abilities, register_unit},
     *,
 };
+use bota_proto::{EntityId, StatusFlags, UnitView};
 
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
     register_unit(lua, context, "GetEstimatedDamageToTarget", estimate)?;
@@ -39,8 +39,9 @@ fn estimate(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaE
             + actor.abilities.len() as u64 * actor.effects.len() as u64 * 2
             + 2 * target.effects.len() as u64,
     )?;
-    let damage = bota_bot::estimate::damage_to(snapshot, actor, target, seconds, mask, available, true)
-        .map_err(|error| vm.error(error))?;
+    let damage =
+        bota_bot::estimate::damage_to(snapshot, actor, target, seconds, mask, available, true)
+            .map_err(|error| vm.error(error))?;
     vm.results(&[Value::Number(f64::from(damage))])
 }
 
@@ -97,8 +98,9 @@ fn ability_estimate(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usi
         32 + (lone.abilities.len() + lone.items.len() + lone.effects.len()) as u64 * 16
             + 2 * target.effects.len() as u64,
     )?;
-    let damage = bota_bot::estimate::damage_to(snapshot, &lone, target, seconds, mask, false, false)
-        .map_err(|error| vm.error(error))?;
+    let damage =
+        bota_bot::estimate::damage_to(snapshot, &lone, target, seconds, mask, false, false)
+            .map_err(|error| vm.error(error))?;
     vm.results(&[Value::Number(f64::from(damage))])
 }
 
@@ -117,12 +119,12 @@ fn estimate_body<'a>(
 mod tests {
     #![allow(clippy::float_arithmetic, reason = "fractional mitigation")]
     use super::*;
-    use bota_bot::estimate::{magic_reaches, spell_reaches, mitigated, spell_damage};
+    use crate::test_support as support;
+    use bota_bot::estimate::{magic_reaches, mitigated, spell_damage, spell_reaches};
     use bota_client_core::{AbilityEvalContext, AbilityObservation};
     use bota_core::{ITEM_DEBUFF_IMMUNITY_EFFECT, rules};
-    use bota_proto::DamageKind;
-    use crate::test_support as support;
     use bota_proto::AbilityId;
+    use bota_proto::DamageKind;
 
     fn project(id: AbilityId, kind: bota_proto::UnitKind, immune: bool) -> f64 {
         let (_, sessions) = support::local(&[Team::Radiant, Team::Dire]);

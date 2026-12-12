@@ -1,9 +1,9 @@
 //! Two-team scheduling. A parallel match keeps one worker for the opposing team.
-use std::sync::mpsc::sync_channel;
+use crate::{GymError, Privileged, Seated, seated::Controller};
 use bota_bot::Bot;
 use bota_client_core::ClientSession;
 use bota_proto::{EventKind, ServerMsg, Team, UnitKind};
-use crate::{GymError, Privileged, Seated, seated::Controller};
+use std::sync::mpsc::sync_channel;
 
 /// Authoritative totals for an arena observer. Never passed to a controller.
 #[derive(Clone, Copy, Default)]
@@ -32,14 +32,18 @@ impl Seated<Privileged> {
         self.validate(&[radiant.as_mut(), dire.as_mut()])?;
         let split = radiant.seats().len();
         if split + dire.seats().len() != self.seat_count()
-            || self.sessions.iter().enumerate().any(|(i,s)| {
-                s.team() != if i < split {Team::Radiant} else {Team::Dire}
-            })
+            || self
+                .sessions
+                .iter()
+                .enumerate()
+                .any(|(i, s)| s.team() != if i < split { Team::Radiant } else { Team::Dire })
             || self.session(radiant.seats()[0])?.team() != Team::Radiant
         {
-            return Err(GymError::Config("two complete teams in Radiant, Dire order required"));
+            return Err(GymError::Config(
+                "two complete teams in Radiant, Dire order required",
+            ));
         }
-        let dire_seats=dire.seats().to_vec();
+        let dire_seats = dire.seats().to_vec();
         std::thread::scope(|scope| {
             let (dispatch, jobs) = sync_channel::<Job<B>>(1);
             let (results, receive) = sync_channel(1);
@@ -50,7 +54,8 @@ impl Seated<Privileged> {
                     .spawn_scoped(scope, move || {
                         for mut job in jobs {
                             let tick = job.sessions[0].current().expect("seated turn").tick;
-                            let result = job.controller.think(job.bot.as_mut(), &job.sessions, tick);
+                            let result =
+                                job.controller.think(job.bot.as_mut(), &job.sessions, tick);
                             if results.send((job, result)).is_err() {
                                 break;
                             }
@@ -61,54 +66,84 @@ impl Seated<Privileged> {
             let mut totals = [TeamStats::default(); 2];
             let mut dire = Some(dire);
             let mut issued = [0; 2];
-            self.run(|game| {
-                let tick = game.tick();
-                game.poisoned = true;
-                if parallel {
-                    let job = Job {
-                        bot: dire.take().expect("one pending decision"),
-                        controller: game.controllers.pop().expect("validated team pair"),
-                        sessions: game.sessions.split_off(split),
-                    };
-                    dispatch.send(job).map_err(|_| GymError::Stopped)?;
-                    let left = game.controllers[0].think(radiant.as_mut(), &game.sessions, tick);
-                    let (mut job, right) = receive.recv().map_err(|_| GymError::Stopped)?;
-                    game.sessions.append(&mut job.sessions);
-                    game.controllers.push(job.controller);
-                    dire = Some(job.bot);
-                    left?;
-                    right?;
-                } else {
-                    game.controllers[0].think(radiant.as_mut(), &game.sessions[..split], tick)?;
-                    game.controllers[1].think(dire.as_deref_mut().expect("sequential controller"), &game.sessions[split..], tick)?;
-                }
-                observe([&radiant, dire.as_deref().expect("joined opposing controller")]);
-                if game.game.tick_limit().is_some_and(|limit| tick >= limit) {
-                    game.poisoned=false;
-                    return Ok(());
-                }
-                game.submit()?;
-                for (seat,batch) in game.orders.iter().enumerate() {
-                    issued[usize::from(seat >= split)] += batch.len() as u64;
-                }
-                Ok(())
-            }, |step| {
+            self.run(
+                |game| {
+                    let tick = game.tick();
+                    game.poisoned = true;
+                    if parallel {
+                        let job = Job {
+                            bot: dire.take().expect("one pending decision"),
+                            controller: game.controllers.pop().expect("validated team pair"),
+                            sessions: game.sessions.split_off(split),
+                        };
+                        dispatch.send(job).map_err(|_| GymError::Stopped)?;
+                        let left =
+                            game.controllers[0].think(radiant.as_mut(), &game.sessions, tick);
+                        let (mut job, right) = receive.recv().map_err(|_| GymError::Stopped)?;
+                        game.sessions.append(&mut job.sessions);
+                        game.controllers.push(job.controller);
+                        dire = Some(job.bot);
+                        left?;
+                        right?;
+                    } else {
+                        game.controllers[0].think(
+                            radiant.as_mut(),
+                            &game.sessions[..split],
+                            tick,
+                        )?;
+                        game.controllers[1].think(
+                            dire.as_deref_mut().expect("sequential controller"),
+                            &game.sessions[split..],
+                            tick,
+                        )?;
+                    }
+                    observe([
+                        &radiant,
+                        dire.as_deref().expect("joined opposing controller"),
+                    ]);
+                    if game.game.tick_limit().is_some_and(|limit| tick >= limit) {
+                        game.poisoned = false;
+                        return Ok(());
+                    }
+                    game.submit()?;
+                    for (seat, batch) in game.orders.iter().enumerate() {
+                        issued[usize::from(seat >= split)] += batch.len() as u64;
+                    }
+                    Ok(())
+                },
+                |step| {
                     for command in &step.orders {
                         totals[usize::from(dire_seats.contains(&command.slot))].released += 1;
                     }
                     for (seat, stream) in step.streams.iter().enumerate() {
-                        totals[usize::from(seat >= split)].rejected += stream.iter().filter(|m| matches!(m.as_wire(),Some(ServerMsg::OrderRejected {..}))).count() as u64;
+                        totals[usize::from(seat >= split)].rejected += stream
+                            .iter()
+                            .filter(|m| {
+                                matches!(m.as_wire(), Some(ServerMsg::OrderRejected { .. }))
+                            })
+                            .count()
+                            as u64;
                     }
                     for event in &step.events {
                         if let bota_server::game::Event::Fact {
-                            kind: EventKind::StructureDestroyed { team,kind: UnitKind::Tower,.. },..
-                        } = event && let Some(loser) = bota_core::side_index(*team) {
-                            totals[1-loser].towers += 1;
+                            kind:
+                                EventKind::StructureDestroyed {
+                                    team,
+                                    kind: UnitKind::Tower,
+                                    ..
+                                },
+                            ..
+                        } = event
+                            && let Some(loser) = bota_core::side_index(*team)
+                        {
+                            totals[1 - loser].towers += 1;
                         }
                     }
-            },true)?;
-            for (team,count) in totals.iter_mut().zip(issued) {
-                team.issued=count;
+                },
+                true,
+            )?;
+            for (team, count) in totals.iter_mut().zip(issued) {
+                team.issued = count;
             }
             Ok(totals)
         })

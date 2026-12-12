@@ -1,8 +1,8 @@
 //! Full-map native mode execution for Workshop packs that delegate modes to the default bot.
+use super::{Budget, Lane, LaneDesires, Seat};
 use bota_client_core::IssuedOrder;
 use bota_core::rules::{LANE_BOT, LANE_MID, LANE_TOP, TICKS_PER_SECOND};
 use bota_proto::{EntityId, Fixed, Order, StatusFlags, Target, Team, UnitKind, UnitView, Vec2};
-use super::{Budget, Lane, LaneDesires, Seat};
 
 use crate::memory::{KnownUnit, Snapshot};
 
@@ -167,11 +167,7 @@ pub(super) fn callback<B: Budget>(
         return Ok(Some(0.0));
     };
     let empty = || {
-        if thinking {
-            Ok(None)
-        } else {
-            Ok(Some(0.0))
-        }
+        if thinking { Ok(None) } else { Ok(Some(0.0)) }
     };
     let Some(snapshot) = state.snapshot else {
         return empty();
@@ -198,7 +194,7 @@ pub(super) fn callback<B: Budget>(
         .filter(|unit| unit.hp > 0 && unit.max_hp > 0)
     else {
         if thinking && matches!(mode, WorkshopMode::Attack) && state.bot.default_target {
-                state.bot.target = None;
+            state.bot.target = None;
             state.bot.default_target = false;
         }
         return empty();

@@ -1,9 +1,9 @@
 //! An explicit baseline equipment policy; purchase rules remain in the shared binding.
 
 use super::hero_context;
-use super::{Seat, Budget};
-use bota_proto::{EntityId, ItemId, ItemSlot, ItemView, Order, UnitKind};
+use super::{Budget, Seat};
 use crate::memory::Snapshot;
+use bota_proto::{EntityId, ItemId, ItemSlot, ItemView, Order, UnitKind};
 
 const GOALS: &[(&str, u16)] = &[
     ("item_branches", 2),
@@ -25,32 +25,35 @@ const WORKSHOP_GOALS: &[(&str, u16)] = &[
 ];
 const RECIPE_WORK: usize = 1024;
 
-pub fn purchase<B: Budget>(meter: &mut B, state: &Seat<'_>) -> Result<Option<(EntityId, ItemId)>, B::Error> {
-        let workshop = super::workshop_full_map(state);
-        let Some((snapshot, own)) = hero_context(state, workshop) else {
-            return Ok(None);
-        };
-        if state
-            .orders
-            .iter()
-            .any(|order| matches!(order.order, Order::Buy { .. }))
-            || state
-                .player(own.id)
-                .and_then(|player| player.gold)
-                .is_none_or(|gold| gold <= 0)
-        {
-            return Ok(None);
-        }
-        meter.charge(if workshop {
-            64 + snapshot.units.len() as u64 * 2
-        } else {
-            64 + snapshot.units.len() as u64 * 18
-        })?;
-        let goals = if workshop { WORKSHOP_GOALS } else { GOALS };
-        let Some(item) = goal(meter, state, snapshot, own.id, goals)? else {
-            return Ok(None);
-        };
-    Ok(Some((own.id,item)))
+pub fn purchase<B: Budget>(
+    meter: &mut B,
+    state: &Seat<'_>,
+) -> Result<Option<(EntityId, ItemId)>, B::Error> {
+    let workshop = super::workshop_full_map(state);
+    let Some((snapshot, own)) = hero_context(state, workshop) else {
+        return Ok(None);
+    };
+    if state
+        .orders
+        .iter()
+        .any(|order| matches!(order.order, Order::Buy { .. }))
+        || state
+            .player(own.id)
+            .and_then(|player| player.gold)
+            .is_none_or(|gold| gold <= 0)
+    {
+        return Ok(None);
+    }
+    meter.charge(if workshop {
+        64 + snapshot.units.len() as u64 * 2
+    } else {
+        64 + snapshot.units.len() as u64 * 18
+    })?;
+    let goals = if workshop { WORKSHOP_GOALS } else { GOALS };
+    let Some(item) = goal(meter, state, snapshot, own.id, goals)? else {
+        return Ok(None);
+    };
+    Ok(Some((own.id, item)))
 }
 
 fn goal<B: Budget>(

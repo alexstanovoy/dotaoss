@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::channel;
 use std::time::Duration;
 
-use bota_gym::{Episode, GameId, GymError, Tournament, Lockstep, WorkerConfig, Workers};
+use bota_gym::{Episode, GameId, GymError, Lockstep, Tournament, WorkerConfig, Workers};
 
 #[derive(Debug, PartialEq, Eq)]
 struct Error(GymError);

@@ -1,11 +1,11 @@
 //! Metered bindings for the SDK's stock modes and fallback callbacks.
-use crate::{BindingError, api::Shared, };
+use crate::{BindingError, api::Shared};
 use bota_bot::stock::{self, BOT_MODES};
 use luagee::{Lua, LuaError, Value, Vm};
 
-pub(crate) use stock::{AuxiliaryHook, baseline_lane_desires};
 #[cfg(test)]
 pub(crate) use stock::laning::goal_on_line;
+pub(crate) use stock::{AuxiliaryHook, baseline_lane_desires};
 
 struct Meter<'a>(&'a mut Vm);
 impl stock::Budget for Meter<'_> {
@@ -64,7 +64,8 @@ fn purchase(vm: &mut Vm, shared: &Shared) -> Result<usize, LuaError> {
     let call = {
         let mut state = shared.borrow_mut();
         let index = state.bot_index();
-        let Some((unit,item)) = stock::economy::purchase(&mut Meter(vm), &state.policy(index))? else {
+        let Some((unit, item)) = stock::economy::purchase(&mut Meter(vm), &state.policy(index))?
+        else {
             return Ok(0);
         };
         let name = bota_core::item_def(item)
@@ -87,9 +88,9 @@ fn purchase(vm: &mut Vm, shared: &Shared) -> Result<usize, LuaError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bota_proto::{ItemId, Order};
-    use bota_bot::stock::economy::components;
     use crate::test_support as support;
+    use bota_bot::stock::economy::components;
+    use bota_proto::{ItemId, Order};
     use luagee::{Error, Limit, Limits, Lua};
     use std::sync::Arc;
     #[test]
@@ -126,7 +127,10 @@ mod tests {
                 .function(
                     "component_projection",
                     Arc::new(move |vm, _| {
-                        assert_eq!(components(&mut Meter(vm), held, ItemId::IRON_BRANCH, &mut 10)?, Some(1));
+                        assert_eq!(
+                            components(&mut Meter(vm), held, ItemId::IRON_BRANCH, &mut 10)?,
+                            Some(1)
+                        );
                         Ok(0)
                     }),
                 )
@@ -169,7 +173,10 @@ mod tests {
             .function(
                 "bounded_projection",
                 Arc::new(move |vm, _| {
-                    assert_eq!(components(&mut Meter(vm), held, ItemId::IRON_BRANCH, &mut 0)?, None);
+                    assert_eq!(
+                        components(&mut Meter(vm), held, ItemId::IRON_BRANCH, &mut 0)?,
+                        None
+                    );
                     Ok(0)
                 }),
             )

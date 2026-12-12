@@ -5,7 +5,7 @@
     reason = "circle intersection candidates and line projections use finite binary64 coordinates"
 )]
 
-use bota_bot::geometry::{extrapolated, point, Point, AoeQuery};
+use bota_bot::geometry::{AoeQuery, Point, extrapolated, point};
 
 use bota_client_core::VelocityEstimate;
 use bota_proto::Vec2;
@@ -81,10 +81,16 @@ fn aoe(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError>
     let snapshot = state.snapshot(vm)?;
     vm.charge_fuel(1 + snapshot.units.len() as u64 / 4)?;
     let query = AoeQuery {
-        origin:base, range, radius, delay, health, enemies, heroes,
+        origin: base,
+        range,
+        radius,
+        delay,
+        health,
+        enemies,
+        heroes,
         include_self: state.workshop_layout,
     };
-    let (target, count) = query.best(snapshot,unit,|fuel| vm.charge_fuel(fuel))?;
+    let (target, count) = query.best(snapshot, unit, |fuel| vm.charge_fuel(fuel))?;
     aoe_result(vm, context.vectors, count, target)
 }
 

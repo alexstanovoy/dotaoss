@@ -10,12 +10,14 @@
 
 use bota_core::{Behavior, TargetTeam, UseSpec, rules};
 use bota_proto::{
-    AbilityId, DamageKind, Fixed, Inflictor, ProjectileView, StatusFlags, Team,
-    UnitKind, UnitView, Vec2, WorldView,
+    AbilityId, DamageKind, Fixed, Inflictor, ProjectileView, StatusFlags, Team, UnitKind, UnitView,
+    Vec2, WorldView,
 };
 
 pub use bota_client_core::tactics::{BarrierTotals, barrier_totals, is_attack_immune};
-use bota_client_core::{AbilityEvalContext, MissileTrack, ability_area_radius, ability_base_damage};
+use bota_client_core::{
+    AbilityEvalContext, MissileTrack, ability_area_radius, ability_base_damage,
+};
 
 /// Observed displacement and elapsed match ticks. Subtract in a wider type since a path can
 /// span both ends of the coordinate range.
@@ -449,7 +451,9 @@ fn ability_float_value(view: &WorldView, proj: &ProjectileView, keys: &[&str]) -
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bota_proto::{Angle, Attributes, BarrierKind, BarrierView, EntityId, GroundZoneView, ItemId};
+    use bota_proto::{
+        Angle, Attributes, BarrierKind, BarrierView, EntityId, GroundZoneView, ItemId,
+    };
 
     fn empty_view() -> WorldView {
         WorldView {

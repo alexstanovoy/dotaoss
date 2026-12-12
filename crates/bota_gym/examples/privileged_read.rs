@@ -13,7 +13,7 @@
 use bota_client_core::{ClientSession, IssuedOrder};
 use bota_core::{DOTA_ID, map_of, rules_for};
 use bota_gym::{
-    Episode, GameId, MAX_SEATS, MatchSpec, SeatEpisode, EpisodeConfig, Privileged, SeatOrders,
+    Episode, EpisodeConfig, GameId, MAX_SEATS, MatchSpec, Privileged, SeatEpisode, SeatOrders,
 };
 use bota_proto::{HeroId, Order, Pick, RulePreset, SlotId, Target, Team, Vec2};
 

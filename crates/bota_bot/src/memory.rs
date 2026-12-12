@@ -1,8 +1,8 @@
 //! Bounded observations derived exclusively from a seat's projected stream.
 use bota_client_core::{ClientSession, VelocityEstimate};
 use bota_proto::{
-    AbilityView, Audience, Body, EntityId, EventKind, Inflictor, Vec2, HeroId, ItemView, Kit, PingAt, PingKind,
-    SlotId, Speaker, StockView, TalentView, Team, UnitView,
+    AbilityView, Audience, Body, EntityId, EventKind, HeroId, Inflictor, ItemView, Kit, PingAt,
+    PingKind, SlotId, Speaker, StockView, TalentView, Team, UnitView, Vec2,
 };
 
 const MAX_SNAPSHOT_BYTES: usize = 4 << 20;
@@ -404,9 +404,7 @@ fn validate_capture(
         || view.players.len() > 10
         || snapshot_bytes(session, view).is_none_or(|bytes| bytes > MAX_SNAPSHOT_BYTES)
     {
-        return Err(MemoryError(
-            "Lua snapshot storage limit exceeded",
-        ));
+        return Err(MemoryError("Lua snapshot storage limit exceeded"));
     }
     Ok(())
 }
@@ -530,9 +528,7 @@ fn snapshot_bytes(session: &ClientSession, view: &bota_proto::WorldView) -> Opti
         .checked_add(rows::<bota_client_core::bot_actions::BotActionImpact>(
             session.recent_events().len(),
         )?)?
-        .checked_add(rows::<Observed>(
-            session.recent_events().len() + 1,
-        )?)?
+        .checked_add(rows::<Observed>(session.recent_events().len() + 1)?)?
         .checked_add(rows::<bota_proto::RuneView>(view.runes.len())?)?
         .checked_add(rows::<bota_proto::LootView>(view.loot.len())?)?
         .checked_add(rows::<bota_proto::LairView>(view.lairs.len())?)?
@@ -735,7 +731,6 @@ fn observed_events(session: &ClientSession) -> Vec<Observed> {
         .collect()
 }
 
-
 /// The projected history of one seat. Reset by constructing a new memory on a new match.
 #[derive(Default)]
 pub struct Memory {
@@ -751,13 +746,19 @@ impl Memory {
     /// Accept one complete baseline followed by contiguous turns. A bad frame leaves the last
     /// accepted observation intact.
     pub fn observe(&mut self, session: &ClientSession) -> Result<&Snapshot, MemoryError> {
-        let slot = session.slot().ok_or(MemoryError("expected a player's session"))?;
-        let tick = session.current().ok_or(MemoryError("missing bot snapshot"))?.tick;
+        let slot = session
+            .slot()
+            .ok_or(MemoryError("expected a player's session"))?;
+        let tick = session
+            .current()
+            .ok_or(MemoryError("missing bot snapshot"))?
+            .tick;
         if session.last_event_tick() != Some(tick) {
             return Err(MemoryError("incomplete bot turn"));
         }
         if let Some(previous) = &self.latest {
-            if self.slot != Some(slot) || previous.team != session.team()
+            if self.slot != Some(slot)
+                || previous.team != session.team()
                 || !std::sync::Arc::ptr_eq(&previous.statics, session.statics())
             {
                 return Err(MemoryError("bot seat or match changed"));

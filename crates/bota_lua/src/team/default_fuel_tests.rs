@@ -86,10 +86,7 @@ fn pregame_geometry_and_its_oracle_follow_a_bent_polyline() {
     ];
     let front = line[3];
     let expected = bota_proto::Vec2::from_ints(400, 0);
-    assert_eq!(
-        crate::defaults::goal_on_line(&line, front),
-        Some(expected)
-    );
+    assert_eq!(crate::defaults::goal_on_line(&line, front), Some(expected));
     assert_eq!(support::pregame_laning_goal_on_line(&line, front), expected);
     assert_ne!(
         bota_core::point_along(front, line[2], bota_proto::Fixed::from_int(300)),

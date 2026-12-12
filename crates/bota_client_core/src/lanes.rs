@@ -114,7 +114,11 @@ fn polyline_length(line: &[Vec2]) -> f64 {
 
 /// Walk a lane using the caller's distance units. Workshop measures segment lengths
 /// on the protocol grid while map queries use continuous world distances.
-pub fn position_along_polyline(line: &[Vec2], mut remaining: f64, distance: impl Fn(Vec2,Vec2)->f64) -> Vec2 {
+pub fn position_along_polyline(
+    line: &[Vec2],
+    mut remaining: f64,
+    distance: impl Fn(Vec2, Vec2) -> f64,
+) -> Vec2 {
     for pair in line.windows(2) {
         let len = distance(pair[0], pair[1]);
         if remaining <= len && len > 0.0 {
@@ -143,7 +147,7 @@ pub fn along_polyline(line: &[Vec2], pos: Vec2) -> (f64, f64) {
 }
 
 /// Project a point that may lie outside the coordinate range of the map.
-pub fn along_point(line: &[Vec2], p: [f64;2]) -> (f64, f64) {
+pub fn along_point(line: &[Vec2], p: [f64; 2]) -> (f64, f64) {
     let mut total = 0.0;
     let mut nearest = (f64::MAX, 0.0);
     for segment in line.windows(2) {

@@ -1,12 +1,11 @@
-use bota_proto::{MatchInfo, Team};
 use bota_gym::{Privileged, Seated, TeamStats};
+use bota_proto::{MatchInfo, Team};
 use serde::Serialize;
 use serde_json::{Number, Value, json};
 
 use super::{
-    TEAMS,
+    Measured, TEAMS,
     draft::{CmDraftSummary, DraftStats, team_name},
-    Measured,
     options::Options,
 };
 use bota_lua::{FuelExhaustionsByClass, statistics::Histogram};
@@ -62,23 +61,28 @@ impl Measurements {
 
     pub fn record(&mut self, replies: [&Measured; 2]) {
         for (index, (team, reply)) in self.teams.iter_mut().zip(replies).enumerate() {
-
-                team.callback_failures += reply.failures;
-                team.fuel_exhaustions += reply.exhaustions;
-                team.fuel_exhaustions_by_class += reply.exhaustions_by_class;
-                team.turns_with_fuel_exhaustion += u32::from(reply.exhaustions != 0);
-                team.fuel_per_turn.record(reply.fuel);
-                self.cpu[index].record(reply.cpu_ns);
+            team.callback_failures += reply.failures;
+            team.fuel_exhaustions += reply.exhaustions;
+            team.fuel_exhaustions_by_class += reply.exhaustions_by_class;
+            team.turns_with_fuel_exhaustion += u32::from(reply.exhaustions != 0);
+            team.fuel_per_turn.record(reply.fuel);
+            self.cpu[index].record(reply.cpu_ns);
         }
 
-            self.turns += 1;
-            self.turns_without_fuel_exhaustion +=
-                u32::from(replies.iter().all(|reply| reply.exhaustions == 0));
-            self.fuel
-                .record(replies.iter().map(|reply| reply.fuel).sum());
+        self.turns += 1;
+        self.turns_without_fuel_exhaustion +=
+            u32::from(replies.iter().all(|reply| reply.exhaustions == 0));
+        self.fuel
+            .record(replies.iter().map(|reply| reply.fuel).sum());
     }
 
-    pub fn finish(mut self, game: &Seated<Privileged>, info: &MatchInfo, options: &Options, totals: [TeamStats;2]) -> Summary {
+    pub fn finish(
+        mut self,
+        game: &Seated<Privileged>,
+        info: &MatchInfo,
+        options: &Options,
+        totals: [TeamStats; 2],
+    ) -> Summary {
         for (team, facts) in self.teams.iter_mut().zip(totals) {
             team.orders = facts.issued;
             team.orders_released = facts.released;
