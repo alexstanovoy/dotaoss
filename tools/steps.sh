@@ -5,6 +5,20 @@
 # why it is not needed, its command (words without quoting). The gate names every step and runs the needed ones; the
 # precheck runs the needed ones.
 
+# Read the four ordered rows from plan_report. An incomplete plan cannot authorize a stamp.
+read_plan() {
+    local plan rows
+    plan=$(python3 tools/test_groups.py plan "$@") || return 1
+    mapfile -t rows <<< "$plan"
+    [[ ${#rows[@]} == 4 && ${rows[0]} =~ ^groups(\ [a-zA-Z0-9_-]+)*\ ?$ &&
+       ${rows[1]} =~ ^crates(\ [a-zA-Z0-9_-]+)*\ ?$ && ${rows[2]} =~ ^fuzz\ [01]$ &&
+       ${rows[3]} =~ ^scope\ (full|affected-[0-9a-f]{16})$ ]] || return 1
+    read -r _ groups <<< "${rows[0]}"
+    read -r _ crates <<< "${rows[1]}"
+    fuzz=${rows[2]#fuzz }
+    scope=${rows[3]#scope }
+}
+
 has() { # list word: success when word is in the space separated list
     case " $1 " in *" $2 "*) return 0 ;; esac
     return 1

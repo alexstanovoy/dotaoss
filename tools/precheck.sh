@@ -29,7 +29,7 @@ cd -- "$(git rev-parse --show-toplevel)" || exit 2
 # shellcheck source=tools/steps.sh
 . "$(dirname -- "${BASH_SOURCE[0]}")/steps.sh"
 base=${1:-${PRECHECK_BASE:-$(default_base)}}
-if [ "${PRECHECK_ALL:-0}" = 1 ]; then selection=--all; else selection="--base $base"; fi
+if [ "${PRECHECK_ALL:-0}" = 1 ]; then selection=(--all); else selection=(--base "$base"); fi
 
 record=$(git rev-parse --git-path precheck-failed)
 started=$SECONDS
@@ -43,12 +43,7 @@ run_steps() { # the lines of lint_steps, fuzz_steps or wasm_steps (tools/steps.s
     done
 }
 
-# shellcheck disable=SC2086
-plan=$(python3 tools/test_groups.py plan $selection) || { echo "PRECHECK-FAIL plan" >&2; exit 2; }
-groups=$(sed -n 's/^groups *//p' <<< "$plan")
-crates=$(sed -n 's/^crates *//p' <<< "$plan")
-fuzz=$(sed -n 's/^fuzz //p' <<< "$plan")
-scope=$(sed -n 's/^scope //p' <<< "$plan")
+read_plan "${selection[@]}" || { echo "PRECHECK-FAIL plan (tools/test_groups.py plan ${selection[*]})" >&2; exit 2; }
 # the stamp names the tree checked and the selection it was checked with (tools/stamp.sh)
 tree=$(tree_key) || exit 2
 if [ -z "$groups" ] && [ -z "$crates" ] && [ "$fuzz" != 1 ]; then
@@ -62,7 +57,7 @@ echo "precheck: crates ${crates:-none}; groups ${groups:-none}; fuzz targets $([
 run_steps < <(lint_steps "$crates") || exit 1
 # shellcheck disable=SC2086
 step feature-forks python3 tools/feature_forks.py || exit 1
-step test-groups python3 tools/test_groups.py check --no-build $selection || exit 1
+step test-groups python3 tools/test_groups.py check --no-build "${selection[@]}" || exit 1
 run_steps < <(fuzz_steps "$fuzz") || exit 1
 
 run_profile=()

@@ -35,16 +35,8 @@ mkdir -p "$logs"
 # shellcheck source=tools/steps.sh
 . "$here/tools/steps.sh"
 base=${GATE_BASE:-$(default_base)}
-if [ "${GATE_FULL:-0}" = 1 ]; then mode=gate-full what=full selection=--all; else mode=gate what=affected selection="--base $base"; fi
-# shellcheck disable=SC2086
-if ! plan=$(python3 tools/test_groups.py plan $selection); then
-    echo "GATE-FAIL plan (tools/test_groups.py plan $selection)" >&2
-    exit 2
-fi
-groups=$(sed -n 's/^groups *//p' <<< "$plan")
-crates=$(sed -n 's/^crates *//p' <<< "$plan")
-fuzz=$(sed -n 's/^fuzz //p' <<< "$plan")
-scope=$(sed -n 's/^scope //p' <<< "$plan")
+if [ "${GATE_FULL:-0}" = 1 ]; then mode=gate-full what=full selection=(--all); else mode=gate what=affected selection=(--base "$base"); fi
+read_plan "${selection[@]}" || { echo "GATE-FAIL plan (tools/test_groups.py plan ${selection[*]})" >&2; exit 2; }
 # The gate confirms; the precheck finds. It starts only on a tree tools/precheck.sh has passed with the same selection (or
 # in full), and not again on a tree that already passed (formatting is left out of both; a full pass stands for an
 # affected one too). A stamp names the tree and the selection: what it was compared with and what that selected.
@@ -67,7 +59,7 @@ if [ "$mode" = gate ] && only_docs_changed "$base"; then
     stamp_put "$key" "$mode"
     exit 0
 fi
-echo "gate: $what ($selection): groups ${groups:-none}; crates ${crates:-none}"
+echo "gate: $what (${selection[*]}): groups ${groups:-none}; crates ${crates:-none}"
 skip=" ${GATE_SKIP:-} "
 # leaving anything out, even a step this change does not run or one that does not exist, is not a pass
 skipped=0
@@ -124,7 +116,7 @@ run_steps() { # the lines of lint_steps or wasm_steps (tools/steps.sh) on stdin:
 step ignored-audit tools/ignored_audit.sh
 step feature-forks python3 tools/feature_forks.py
 # shellcheck disable=SC2086
-step test-groups python3 tools/test_groups.py check $selection
+step test-groups python3 tools/test_groups.py check "${selection[@]}"
 run_steps < <(fuzz_steps "$fuzz")
 run_steps < <(lint_steps "$crates")
 run_steps < <(wasm_steps "$crates")

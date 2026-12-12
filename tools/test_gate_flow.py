@@ -119,6 +119,10 @@ class GateFlow(unittest.TestCase):
         self.assertEqual(result.returncode, code, result.stdout + result.stderr)
         self.assertIn(message, result.stdout + result.stderr)
 
+    def test_both_scripts_refuse_an_invalid_plan_before_stamping(self):
+        for script in ("precheck", "gate"):
+            self.refused(script, 2, "FAIL plan", FLOW_FUZZ="unknown")
+
     def test_the_gate_starts_only_after_a_precheck_and_runs_once_per_tree(self):
         self.refused("gate", 3, "no passing precheck")
         self.passes("precheck")
