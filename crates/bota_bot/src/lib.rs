@@ -9,6 +9,7 @@ pub mod memory;
 pub mod orders;
 pub mod shop;
 pub mod stock;
+pub mod tactics;
 #[cfg(all(feature = "play", not(target_arch = "wasm32")))]
 pub mod play;
 #[cfg(all(feature = "play", not(target_arch = "wasm32")))]

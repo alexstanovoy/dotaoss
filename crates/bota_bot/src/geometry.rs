@@ -8,7 +8,7 @@
 use std::cmp::Ordering;
 
 use bota_client_core::VelocityEstimate;
-use bota_proto::{Fixed, Vec2};
+use bota_proto::{Fixed, Vec2,UnitKind,UnitView};
 
 pub fn fixed_f64(value: Fixed) -> f64 {
     f64::from(value.raw) / 65536.0
@@ -54,7 +54,7 @@ pub fn extrapolated(
     [position[0] + x * delay, position[1] + y * delay]
 }
 
-pub fn squared(a: Point, b: Point) -> f64 {
+fn squared(a: Point, b: Point) -> f64 {
     (a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)
 }
 
@@ -120,7 +120,7 @@ impl CircleSearch<'_> {
     }
 }
 
-pub fn best_circle<E>(
+fn best_circle<E>(
     origin: Point,
     range: f64,
     radius: f64,
@@ -168,3 +168,46 @@ pub fn best_circle<E>(
     Ok(search.best)
 }
 
+
+/// A bounded area search over a filtered snapshot. Only eligible visible units contribute.
+pub struct AoeQuery {
+    pub origin: Point,
+    pub range: f64,
+    pub radius: f64,
+    pub delay: f64,
+    pub health: i64,
+    pub enemies: bool,
+    pub heroes: bool,
+    pub include_self: bool,
+}
+
+impl AoeQuery {
+    pub fn best<E>(&self, snapshot:&crate::memory::Snapshot, unit:&UnitView,
+        mut charge: impl FnMut(u64) -> Result<(),E>
+    ) -> Result<(Point, usize), E> {
+        let Self {origin:base,range,radius,delay,health,enemies,heroes,include_self} = *self;
+    let mut points = Vec::with_capacity(snapshot.units.len());
+    for known in &snapshot.units {
+        let other = &known.unit;
+        let kind = if heroes {
+            other.kind == UnitKind::Hero
+        } else {
+            bota_core::kind_def(other.kind).creep
+        };
+        if !known.visible
+            || (!include_self && other.id == unit.id)
+            || other.hp <= 0
+            || (other.team != unit.team) != enemies
+            || !kind
+            || (health > 0 && i64::from(other.hp) > health)
+        {
+            continue;
+        }
+        let position = extrapolated(known.last_visible.1, known.velocity, delay);
+        if squared(base, position) <= (range + radius).powi(2) {
+            points.push(position);
+        }
+    }
+        best_circle(base,range,radius,&points,&mut charge)
+    }
+}

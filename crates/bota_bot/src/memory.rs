@@ -339,21 +339,12 @@ fn capture_linear_velocities(
             .iter()
             .filter(|proj| !proj.homing)
             .filter_map(|proj| {
-                if let Ok(at) = missiles.binary_search_by_key(&proj.id, |track| track.id) {
-                    let track = missiles[at];
-                    if let Some(prev) = track.previous_tick
-                        && track.last_tick > prev
-                        && track.position != track.previous_position
-                    {
-                        let dt = f64::from(track.last_tick - prev) / tick_rate;
-                        let dx = (f64::from(track.position.x.raw)
-                            - f64::from(track.previous_position.x.raw))
-                            / 65536.0;
-                        let dy = (f64::from(track.position.y.raw)
-                            - f64::from(track.previous_position.y.raw))
-                            / 65536.0;
-                        return Some((proj.id, [dx / dt, dy / dt]));
-                    }
+                if let Ok(at) = missiles.binary_search_by_key(&proj.id, |track| track.id)
+                    && let Some((delta, ticks)) = crate::tactics::displacement(&missiles[at])
+                    && delta != [0, 0]
+                {
+                    let dt = f64::from(ticks) / tick_rate;
+                    return Some((proj.id, delta.map(|raw| raw as f64 / 65536.0 / dt)));
                 }
                 let speed =
                     session

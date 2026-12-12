@@ -10,6 +10,7 @@ use bota_core::{ITEM_DEBUFF_IMMUNITY_EFFECT, UseSpec, rules};
 use bota_proto::{DamageKind, StatusFlags, UnitKind, UnitView};
 
 use crate::memory::Snapshot;
+pub use crate::tactics::effective_hp;
 use bota_client_core::order_legality::{UnknownReason, Verdict};
 
 // This targetless boolean is a readiness hint. Unexposed body controls do not
@@ -282,4 +283,3 @@ fn item_damage(
         })
         .sum()
 }
-

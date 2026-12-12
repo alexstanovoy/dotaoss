@@ -56,3 +56,39 @@ fn memory_refuses_repeated_missing_and_foreign_observations() {
     }
     assert_eq!(memory.observe(&sessions[0]).err().unwrap().0, repeated);
 }
+
+#[test]
+fn a_full_map_workshop_pack_without_overrides_shares_the_stock_teams_orders() {
+    let teams = std::array::from_fn::<_,10,_>(|i| if i<5 {Team::Radiant} else {Team::Dire});
+    let (mut game, mut sessions) = support::local_on_map(&teams,bota_core::DOTA_ID);
+    let slots:Vec<_>=(0..5).map(SlotId).collect();
+    let mut stock = StockBot::new(slots.clone()).unwrap();
+    let seats:Vec<_>=slots.iter().map(|&slot|BotSeat{slot,hero:HeroId::SHADOW_FIEND}).collect();
+    let mut lua=LuaTeam::new(Team::Radiant,&seats,SCRIPT_LIMITS,support::DEFAULT_KEYS).unwrap();
+    let mut bank=bota_lua::ModuleBank::new(SCRIPT_LIMITS);
+    bank.prepare_workshop();
+    lua.set_modules(bank).unwrap();
+    lua.load_pack().unwrap();
+    let mut rng = BotRng::new(7);
+    for _ in 0..12 {
+        let controlled:Vec<_>=sessions[..5].iter().collect();
+        let mut decide=|bot:&mut dyn Bot| {
+            let mut out=Commands::for_seats(&slots).unwrap();
+            bot.think(Turn{tick:controlled[0].current().unwrap().tick,sessions:&controlled,rng:&mut rng},&mut out).unwrap();
+            out.iter().map(|(slot,order)|(slot,*order)).collect::<Vec<_>>()
+        };
+        let orders=decide(&mut stock);
+        assert_eq!(orders,decide(&mut lua));
+        assert_eq!(lua.last_turn().failure_count(),0);
+        let mut outgoing = vec![Vec::new();10];
+        for (slot,order) in orders {
+            let seat=usize::from(slot.0);
+            outgoing[seat].push(sessions[seat].issue(order).unwrap());
+        }
+        let batches:Vec<_>=outgoing.iter().map(Vec::as_slice).collect();
+        let streams=game.step(&batches).unwrap();
+        for (session,stream) in sessions.iter_mut().zip(streams) {
+            support::fold(session,stream);
+        }
+    }
+}

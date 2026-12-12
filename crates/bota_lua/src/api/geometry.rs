@@ -5,10 +5,10 @@
     reason = "circle intersection candidates and line projections use finite binary64 coordinates"
 )]
 
-use bota_bot::geometry::{extrapolated, best_circle, point, Point, squared};
+use bota_bot::geometry::{extrapolated, point, Point, AoeQuery};
 
 use bota_client_core::VelocityEstimate;
-use bota_proto::{UnitKind, Vec2};
+use bota_proto::Vec2;
 use luagee::{Args, Lua, LuaError, Value, Vm};
 
 use super::{
@@ -80,31 +80,11 @@ fn aoe(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaError>
     };
     let snapshot = state.snapshot(vm)?;
     vm.charge_fuel(1 + snapshot.units.len() as u64 / 4)?;
-    let mut points = Vec::with_capacity(snapshot.units.len());
-    for known in &snapshot.units {
-        let other = &known.unit;
-        let kind = if heroes {
-            other.kind == UnitKind::Hero
-        } else {
-            bota_core::kind_def(other.kind).creep
-        };
-        if !known.visible
-            || (!state.workshop_layout && other.id == own)
-            || other.hp <= 0
-            || (other.team != unit.team) != enemies
-            || !kind
-            || (health > 0 && i64::from(other.hp) > health)
-        {
-            continue;
-        }
-        let position = extrapolated(known.last_visible.1, known.velocity, delay);
-        if squared(base, position) <= (range + radius).powi(2) {
-            points.push(position);
-        }
-    }
-    let (target, count) = best_circle(base, range, radius, &points, &mut |fuel| {
-        vm.charge_fuel(fuel)
-    })?;
+    let query = AoeQuery {
+        origin:base, range, radius, delay, health, enemies, heroes,
+        include_self: state.workshop_layout,
+    };
+    let (target, count) = query.best(snapshot,unit,|fuel| vm.charge_fuel(fuel))?;
     aoe_result(vm, context.vectors, count, target)
 }
 
