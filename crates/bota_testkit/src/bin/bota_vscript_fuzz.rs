@@ -13,6 +13,7 @@
 
 use std::env;
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::time::Instant;
@@ -28,6 +29,32 @@ use bota_testkit::vscript::fuzzer::{
     generate_hero_ability_scenario, generate_item_passive_scenario,
     generate_neutral_passive_scenario,
 };
+
+// Per-case documents and aggregate reports share the Python runner's byte budgets.
+const MAX_SCENARIO_BYTES: u64 = 16 << 20;
+const MAX_REPORT_BYTES: u64 = 64 << 20;
+
+fn read_json<T: serde::de::DeserializeOwned>(path: &Path, limit: u64) -> Result<T, String> {
+    let file = fs::File::open(path).map_err(|error| format!("read {}: {error}", path.display()))?;
+    decode_json(path, file, limit)
+}
+
+fn decode_json<T: serde::de::DeserializeOwned>(
+    path: &Path,
+    reader: impl Read,
+    limit: u64,
+) -> Result<T, String> {
+    // Limit the stream itself. A stat alone would miss growth and non-regular files.
+    let mut bytes = Vec::new();
+    reader
+        .take(limit + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|error| format!("read {}: {error}", path.display()))?;
+    if bytes.len() as u64 > limit {
+        return Err(format!("{} exceeds {limit} bytes", path.display()));
+    }
+    serde_json::from_slice(&bytes).map_err(|error| format!("parse {}: {error}", path.display()))
+}
 
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
@@ -388,10 +415,7 @@ fn cmd_fuzz(args: &[String]) -> Result<(), String> {
             if !status.success() {
                 return Err(format!("vscript_oracle.py exited with {status}"));
             }
-            let report_text = fs::read_to_string(&oracle_out)
-                .map_err(|e| format!("read {}: {e}", oracle_out.display()))?;
-            let report: OracleReport = serde_json::from_str(&report_text)
-                .map_err(|e| format!("parse {}: {e}", oracle_out.display()))?;
+            let report: OracleReport = read_json(&oracle_out, MAX_REPORT_BYTES)?;
             dota_wall += report.wall_secs;
 
             for case in &report.cases {
@@ -531,10 +555,7 @@ fn cmd_compile(args: &[String]) -> Result<(), String> {
     let mut ok_count = 0usize;
     let mut skip_count = 0usize;
     for file in files {
-        let text =
-            fs::read_to_string(&file).map_err(|e| format!("read {}: {e}", file.display()))?;
-        let sc: ScenarioIr =
-            serde_json::from_str(&text).map_err(|e| format!("parse {}: {e}", file.display()))?;
+        let sc: ScenarioIr = read_json(&file, MAX_SCENARIO_BYTES)?;
         match compile_to_vscript(&sc, &VscriptOptions::default()) {
             Ok(lua) => {
                 let stem = file
@@ -560,10 +581,7 @@ fn cmd_run_bota(args: &[String]) -> Result<(), String> {
     let files = collect_scenario_files(Path::new(&args[0]))?;
     let mut results = Vec::new();
     for file in files {
-        let text =
-            fs::read_to_string(&file).map_err(|e| format!("read {}: {e}", file.display()))?;
-        let sc: ScenarioIr =
-            serde_json::from_str(&text).map_err(|e| format!("parse {}: {e}", file.display()))?;
+        let sc: ScenarioIr = read_json(&file, MAX_SCENARIO_BYTES)?;
         if let Ok(res) = run_in_bota(&sc) {
             results.push(res);
         }
@@ -594,16 +612,35 @@ fn cmd_emit_test(args: &[String]) -> Result<(), String> {
                 .to_string(),
         );
     }
-    let sc: ScenarioIr = serde_json::from_str(
-        &fs::read_to_string(&args[0]).map_err(|e| format!("read scenario: {e}"))?,
-    )
-    .map_err(|e| format!("parse scenario: {e}"))?;
-    let ev: OracleEvidence = serde_json::from_str(
-        &fs::read_to_string(&args[1]).map_err(|e| format!("read evidence: {e}"))?,
-    )
-    .map_err(|e| format!("parse evidence: {e}"))?;
+    let sc: ScenarioIr = read_json(Path::new(&args[0]), MAX_SCENARIO_BYTES)?;
+    let ev: OracleEvidence = read_json(Path::new(&args[1]), MAX_SCENARIO_BYTES)?;
     let code = emit_bota_testkit_rust(&sc, &ev);
     fs::write(&args[2], code).map_err(|e| format!("write {}: {e}", args[2]))?;
     println!("emitted Rust test -> {}", args[2]);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn valid_json_at_the_limit_is_accepted_and_extra_bytes_are_charged_before_parsing() {
+        let path = Path::new("input.json");
+        let value: u32 = decode_json(path, &b"42"[..], 2).expect("exactly at the byte limit");
+        assert_eq!(value, 42);
+        let mut input = &b"not json"[..];
+        let error = decode_json::<u32>(path, &mut input, 2).unwrap_err();
+        assert_eq!(error, "input.json exceeds 2 bytes");
+        assert_eq!(input, b" json");
+    }
+
+    #[test]
+    fn a_short_invalid_document_has_a_parse_error_with_its_path() {
+        let error = decode_json::<u32>(Path::new("report.json"), &b"!"[..], 2).unwrap_err();
+        assert!(
+            error.starts_with("parse report.json: expected value"),
+            "{error}"
+        );
+    }
 }
