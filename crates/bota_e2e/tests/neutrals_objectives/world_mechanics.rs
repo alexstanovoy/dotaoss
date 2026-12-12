@@ -432,7 +432,8 @@ fn count_misses(o: &MissOutcome) -> usize {
 fn a_ranged_hero_swinging_up_from_the_river_misses_a_quarter_and_both_seats_are_told() {
     let played = play_miss_scene(RIVER, BANK, &[]);
     let misses = count_misses(&played);
-    assert!((4..=18).contains(&misses), "misses={misses}");
+    // Central 99% of Binomial(40, 1/4). Uphill misses are independent.
+    assert!((4..=17).contains(&misses), "misses={misses}");
     assert_eq!(played.target_blows, played.attacker_blows);
 }
 
@@ -508,7 +509,10 @@ fn the_same_swings_across_level_river_ground_never_miss() {
 fn a_butterfly_on_the_target_makes_level_swings_miss_and_both_seats_are_told() {
     let played = play_miss_scene(RIVER, RIVER_TOO, &[ItemId::BUTTERFLY]);
     let misses = count_misses(&played);
-    assert!((5..=20).contains(&misses), "misses={misses}");
+    // Butterfly has 30% evasion. Central 99% of 40 PRD attempts, starting
+    // at n=1 with P(evade) = min(1, n * 0.118949193). Each evade resets
+    // n to one and each hit advances it.
+    assert!((8..=16).contains(&misses), "misses={misses}");
     assert_eq!(played.target_blows, played.attacker_blows);
 }
 
