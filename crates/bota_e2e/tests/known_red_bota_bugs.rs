@@ -321,7 +321,8 @@ fn bota_bug_kez_shodo_sai_parry_persists_after_first_parry() {
         Seat::dire(hero("npc_dota_hero_sven"))
             .east(140)
             .level(18)
-            .held(),
+            // Hold alone lets Sven attack during the weapon swap, before the parry.
+            .passive(),
     ])
     .facing_each_other()
     .build();
@@ -330,14 +331,20 @@ fn bota_bug_kez_shodo_sai_parry_persists_after_first_parry() {
     let kez_hp0 = s.observe(kez).hp;
     s.hero(kez).cast(ab("kez_switch_weapons"));
     s.advance(0.2.s());
+    (kez_hp0.clone() - s.observe(kez).hp).assert_eq(0);
     s.hero(kez).cast_on(ab("kez_shodo_sai"), arena_east(140));
     s.advance(0.2.s());
     s.hero(sven).attack(kez);
     s.advance(0.8.s());
 
     (kez_hp0 - s.observe(kez).hp).assert_eq(0);
+    s.observe(sven)
+        .has_effect(EffectId::SHODO_SAI_MARK)
+        .assert_true();
     // 310 × (100 + 12 from Sai swap − 25 from parry) / 100, truncated once to Q16.16.
-    s.observe(kez).move_speed.assert_eq(Fixed::from_ratio(2697, 10));
+    s.observe(kez)
+        .move_speed
+        .assert_eq(Fixed::from_ratio(2697, 10));
 }
 
 /// [Track 1 / Hunter #10] Queen of Pain Sonic Wave knockback sets `phased`.
