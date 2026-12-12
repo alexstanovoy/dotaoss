@@ -1,7 +1,11 @@
 """Unit tests for tools/vscript_oracle.py (zero external Dota binary needed)."""
 from __future__ import annotations
 
+import io
 import json
+import socket
+from types import SimpleNamespace
+from unittest.mock import patch
 import tempfile
 import unittest
 from pathlib import Path
@@ -10,6 +14,53 @@ import vscript_oracle as oracle
 
 
 class VscriptOracleTests(unittest.TestCase):
+    def console(self, data=b""):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        process = SimpleNamespace(stdout=io.BytesIO(data), poll=lambda: None)
+        console = oracle.NetConsole(process, Path(folder.name) / "server.log", 0)
+        self.addCleanup(console.close)
+        return console
+
+    def test_stdout_budget_error_wakes_ready_waiter(self):
+        with patch.object(oracle, "MAX_LINE_BYTES", 8):
+            console = self.console(b"012345678")
+            with self.assertRaisesRegex(ValueError, "out line exceeds 8 bytes"):
+                console.wait("READY", timeout=2)
+
+    def test_fragmented_netcon_line_cannot_reset_the_budget(self):
+        console = self.console()
+        reader, writer = socket.socketpair()
+        with reader, writer, patch.object(oracle, "MAX_LINE_BYTES", 8):
+            console.sock = reader
+            writer.sendall(b"hello\n12345")
+            writer.sendall(b"6789")
+            writer.shutdown(socket.SHUT_WR)
+            console._pump_net()
+            with self.assertRaisesRegex(ValueError, "net line exceeds 8 bytes"):
+                console.net_lines()
+
+    def test_console_charges_all_complete_lines_to_one_budget(self):
+        with patch.object(oracle, "MAX_CONSOLE_BYTES", 8):
+            console = self.console(b"ok\nready\n")
+            with self.assertRaisesRegex(ValueError, "console exceeds 8 bytes"):
+                console.wait("ready", timeout=2)
+
+    def test_net_wait_ignores_command_echoes_and_sees_already_buffered_output(self):
+        console = self.console()
+        console.record("send", "ready")
+        self.assertFalse(console.wait("ready", timeout=0, source="net"))
+        console.record("net", "ready")
+        self.assertTrue(console.wait("ready", timeout=0, source="net"))
+
+    def test_oversized_scenario_cannot_hide_raw_reads(self):
+        with tempfile.TemporaryDirectory() as directory:
+            lua = Path(directory) / "one.lua"
+            lua.with_suffix(".scenario.json").write_bytes(b"{} ")
+            with patch.object(oracle, "MAX_SCENARIO_BYTES", 2):
+                with self.assertRaisesRegex(ValueError, "one.scenario.json exceeds 2 bytes"):
+                    oracle.scenario_raw_reads(lua)
+
     def test_parse_oracle_output_collects_results_assertions_and_captures(self) -> None:
         lines = [
             'noise line',

@@ -21,7 +21,7 @@ import sys
 import threading
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 
 WRITABLE_DIRS = {"cfg", "save", "rpt", "replays", "screenshots", "logs", "demos"}
 
@@ -99,92 +99,137 @@ def prepare_mirror(dota_game_dir: Path, mirror_game: Path, home_dir: Path, steam
         shutil.copy2(steamclient_so, sdk_target)
 
 
+# The two streams share one budget per dedicated session, including incomplete and empty lines.
+MAX_LINE_BYTES = 1 << 20
+MAX_CONSOLE_BYTES = 32 << 20
+MAX_CONSOLE_LINES = 200_000
+MAX_SCENARIO_BYTES = 16 << 20
+MAX_REPORT_BYTES = 64 << 20
+
+
+def read_limited(path: Path, limit: int) -> bytes:
+    with path.open("rb") as stream:
+        data = stream.read(limit + 1)
+    if len(data) > limit:
+        raise ValueError(f"{path} exceeds {limit} bytes")
+    return data
+
+
 class NetConsole:
     """Streams stdout + netcon from a headless `dota2 -dedicated` server."""
 
     def __init__(self, process: subprocess.Popen[bytes], log_path: Path, netcon_port: int) -> None:
         self.process = process
         self.netcon_port = netcon_port
-        self.log = open(log_path, "w", encoding="utf-8")
+        self.log = log_path.open("w", encoding="utf-8")
         self.lines: list[tuple[str, str]] = []
-        self.lock = threading.Lock()
+        self.remaining = MAX_CONSOLE_BYTES
+        self.changed = threading.Condition()
+        self.ended: set[str] = set()
+        self.error: str | None = None
         self.sock: socket.socket | None = None
         self.t0 = time.monotonic()
-        self._closed = False
-        threading.Thread(target=self._pump_stdout, daemon=True).start()
+        assert process.stdout is not None
+        threading.Thread(target=self._pump, args=("out", process.stdout), daemon=True).start()
 
-    def record(self, source: str, text: str) -> None:
-        with self.lock:
-            self.lines.append((source, text))
-            if not self._closed:
+    def record(self, source: str, text: str, size: int | None = None) -> None:
+        with self.changed:
+            if self.log.closed or self.error:
+                return
+            self.remaining -= len(text.encode()) if size is None else size
+            if self.remaining < 0:
+                self.error = f"console exceeds {MAX_CONSOLE_BYTES} bytes"
+            elif len(self.lines) >= MAX_CONSOLE_LINES:
+                self.error = f"console exceeds {MAX_CONSOLE_LINES} lines"
+            else:
+                self.lines.append((source, text))
                 self.log.write(f"{time.monotonic() - self.t0:9.3f} {source} {text}\n")
                 self.log.flush()
+            self.changed.notify_all()
 
-    def _pump_stdout(self) -> None:
-        assert self.process.stdout is not None
-        for raw in self.process.stdout:
-            self.record("out", raw.decode("utf-8", "replace").rstrip("\r\n"))
+    def _pump(self, source: str, stream: BinaryIO) -> None:
+        try:
+            while raw := stream.readline(MAX_LINE_BYTES + 1):
+                if len(raw) > MAX_LINE_BYTES:
+                    raise ValueError(f"{source} line exceeds {MAX_LINE_BYTES} bytes")
+                self.record(source, raw.decode("utf-8", "replace").rstrip("\r\n"), len(raw))
+                if self.error or self.log.closed:
+                    break
+        except (OSError, ValueError) as error:
+            with self.changed:
+                self.error = self.error or str(error)
+        finally:
+            with self.changed:
+                self.ended.add(source)
+                self.changed.notify_all()
 
     def _pump_net(self) -> None:
         assert self.sock is not None
-        tail = b""
-        while True:
-            try:
-                data = self.sock.recv(1 << 16)
-            except OSError:
-                return
-            if not data:
-                return
-            parts = (tail + data).split(b"\n")
-            tail = parts.pop()
-            for raw in parts:
-                self.record("net", raw.decode("utf-8", "replace").rstrip("\r"))
+        with self.sock.makefile("rb") as stream:
+            self._pump("net", stream)
 
     def connect(self, timeout: float = 30.0) -> bool:
         deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
-            if self.process.poll() is not None:
-                return False
+        while (remaining := deadline - time.monotonic()) > 0:
+            with self.changed:
+                self._check()
+                if "out" in self.ended:
+                    return False
+                mark = len(self.lines)
             try:
-                self.sock = socket.create_connection(("127.0.0.1", self.netcon_port), timeout=1.0)
-                self.sock.settimeout(None)
-                threading.Thread(target=self._pump_net, daemon=True).start()
-                return True
+                self.sock = socket.create_connection(("127.0.0.1", self.netcon_port), timeout=remaining)
             except OSError:
-                time.sleep(0.15)
+                # Retry only as startup advances, or wake on EOF or a budget failure.
+                with self.changed:
+                    self.changed.wait_for(lambda: len(self.lines) != mark or self.error or self.ended,
+                                          deadline - time.monotonic())
+                continue
+            self.sock.settimeout(None)
+            threading.Thread(target=self._pump_net, daemon=True).start()
+            return True
         return False
 
     def send(self, line: str) -> None:
-        if self.sock is None:
-            return
-        self.record("send", line)
-        self.sock.sendall(f"{line}\r\n".encode())
+        if self.sock is not None:
+            self.record("send", line)
+            self.sock.sendall(f"{line}\r\n".encode())
+
+    def _check(self) -> None:
+        if self.error:
+            raise ValueError(self.error)
 
     def wait(self, pattern: str, timeout: float, source: str | None = None) -> bool:
         regex = re.compile(pattern)
         deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
-            with self.lock:
-                if any(regex.search(text) for src, text in self.lines if source is None or src == source):
-                    return True
-            if self.process.poll() is not None:
-                return False
-            time.sleep(0.05)
-        return False
+        cursor = 0
+        with self.changed:
+            while True:
+                self._check()
+                while cursor < len(self.lines):
+                    src, text = self.lines[cursor]
+                    cursor += 1
+                    if (source is None or src == source) and regex.search(text):
+                        return True
+                if (source or "out") in self.ended or self.log.closed:
+                    return False
+                if not self.changed.wait(deadline - time.monotonic()):
+                    return False
 
     def net_lines(self) -> list[str]:
-        with self.lock:
+        with self.changed:
+            self._check()
             return [text for src, text in self.lines if src == "net"]
 
     def close(self) -> None:
-        with self.lock:
-            self._closed = True
+        with self.changed:
             self.log.close()
+            self.changed.notify_all()
         if self.sock is not None:
             try:
-                self.sock.close()
+                self.sock.shutdown(socket.SHUT_RDWR)
             except OSError:
                 pass
+            self.sock.close()
 
 
 # Game ticks between two cases of a batch: projectiles, thinkers and delayed effects of the case
@@ -489,14 +534,14 @@ def scenario_raw_reads(lua_path: Path) -> list[str]:
     """Reads the test made outside the observe API, from the `.scenario.json` exported beside the Lua."""
     ir_path = lua_path.with_name(lua_path.name[: -len(".lua")] + ".scenario.json")
     try:
-        return list(json.loads(ir_path.read_text(encoding="utf-8")).get("raw_reads", []))
+        return list(json.loads(read_limited(ir_path, MAX_SCENARIO_BYTES)).get("raw_reads", []))
     except (OSError, json.JSONDecodeError):
         return []
 
 
 def extract_scenario_name(lua_path: Path) -> str:
     try:
-        for line in lua_path.read_text(encoding="utf-8", errors="replace").splitlines()[:10]:
+        for line in read_limited(lua_path, MAX_SCENARIO_BYTES).decode(errors="replace").split("\n", 10)[:10]:
             if line.startswith("-- Scenario: "):
                 return line[len("-- Scenario: "):].strip()
     except OSError:
@@ -524,7 +569,7 @@ def discover_inputs(paths: list[str]) -> tuple[list[tuple[str, Path]], list[dict
                 lua_cases.append((extract_scenario_name(f), f))
         for u in markers:
             try:
-                data = json.loads(u.read_text(encoding="utf-8"))
+                data = json.loads(read_limited(u, MAX_SCENARIO_BYTES))
                 unsupported.append({
                     "scenario": data.get("name", u.stem),
                     "status": "unsupported",
@@ -538,7 +583,7 @@ def discover_inputs(paths: list[str]) -> tuple[list[tuple[str, Path]], list[dict
 def load_bota_results(path: str | None) -> dict[str, dict[str, Any]]:
     if not path:
         return {}
-    raw = json.loads(Path(path).read_text(encoding="utf-8"))
+    raw = json.loads(read_limited(Path(path), MAX_REPORT_BYTES))
     if isinstance(raw, list):
         return {str(item["scenario"]): item for item in raw}
     if isinstance(raw, dict) and "results" in raw:
@@ -767,4 +812,7 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except ValueError as error:
+        sys.exit(f"vscript_oracle: {error}")
