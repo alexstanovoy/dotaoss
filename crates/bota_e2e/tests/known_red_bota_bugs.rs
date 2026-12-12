@@ -451,7 +451,6 @@ fn bota_bug_dawnbreaker_starbreaker_not_silenced_and_phased() {
 /// - `bota`: forced motion via `Push` omits `phased`.
 /// - Root cause: `crates/bota_server/src/game/systems/marci.rs:177-180`.
 #[test]
-#[ignore = "pv3 RED: W12 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_marci_dispose_airborne_sets_phased() {
     let (mut s, [marci, axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_marci"))
