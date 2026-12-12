@@ -823,6 +823,8 @@ fn sand_king_burrowstrike_ignores_linkens_sphere() {
         res.expect_accepted();
     }
     s.wait_for_effect(axe, EffectId::BURROWSTRIKE_STUN, 1.5.s());
+    // oracle/shields.json and oracle/validation.json show damage 16 ticks after the stun.
+    s.wait_for_damage_on(sk, axe, 1.s());
     assert!(s.view(axe).hp < hp0 && s.view(axe).item_ready("item_sphere"));
 }
 
@@ -847,6 +849,8 @@ fn sand_king_burrowstrike_ignores_lotus_orb() {
         res.expect_accepted();
     }
     s.wait_for_effect(axe, EffectId::BURROWSTRIKE_STUN, 1.5.s());
+    // Check reflection through impact, 16 ticks after the stun in oracle/shields.json.
+    s.wait_for_damage_on(sk, axe, 1.s());
     s.expect_no_effect(sk, EffectId::BURROWSTRIKE_STUN);
     assert_eq!(s.view(sk).hp, hp0);
 }
