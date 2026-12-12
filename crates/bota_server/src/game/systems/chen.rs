@@ -406,7 +406,9 @@ impl World {
             .lv_ticks(caster, &CHEN_HOLY_PERSUASION_V.teleport_delay, level)
             .max(1);
         for &unit in &converts {
-            let kind = ModifierKind::Marker { effect: EffectId::HOLY_PERSUASION_TELEPORT };
+            let kind = ModifierKind::Marker {
+                effect: EffectId::HOLY_PERSUASION_TELEPORT,
+            };
             let inflictor = Some(Inflictor::Ability(AbilityId::HOLY_PERSUASION));
             self.apply_modifier(
                 super::modifiers::ApplyCtx::fixed(unit),
@@ -427,7 +429,9 @@ impl World {
             .partition(|recall| recall.at_tick <= tick);
         self.chen.recalls = waiting;
         for recall in due {
-            let ChenRecall { caster, converts, .. } = recall;
+            let ChenRecall {
+                caster, converts, ..
+            } = recall;
             let (Some(aim), Some(seat)) = (self.pos(caster), self.owner_seat_of(caster)) else {
                 continue;
             };
@@ -509,7 +513,9 @@ impl World {
                 held.kind.effect_id() == EffectId::ANOINT
             });
         }
-        let kind = ModifierKind::Marker { effect: EffectId::ANOINT };
+        let kind = ModifierKind::Marker {
+            effect: EffectId::ANOINT,
+        };
         let inflictor = Some(Inflictor::Ability(AbilityId::ANOINT));
         self.apply_modifier(
             super::modifiers::ApplyCtx::fixed(unit),
@@ -835,9 +841,7 @@ impl World {
                 zealot.unit = None;
             }
         }
-        self.chen
-            .recalls
-            .retain(|recall| recall.caster != entity);
+        self.chen.recalls.retain(|recall| recall.caster != entity);
         self.chen
             .channels
             .retain(|channel| channel.caster != entity);

@@ -30,8 +30,7 @@ use bota_proto::{
 use crate::game::{
     AbilityBook, AbilityState, BAG_SLOTS, BearHurt, BearSlot, EntangleCounter, Entity,
     HeroBodyRole, Inventory, InventoryRole, ItemStack, Landed, Level, MAX_BEAR_SLOTS,
-    MAX_ENTANGLE_COUNTERS, MAX_TRUE_FORMS, Radius, RemovalReason, Stats, TrueFormRun,
-    World,
+    MAX_ENTANGLE_COUNTERS, MAX_TRUE_FORMS, Radius, RemovalReason, Stats, TrueFormRun, World,
 };
 
 /// True Form on derived [`Stats`]: whoever is in it fights at the bear's melee range, losing
@@ -43,10 +42,15 @@ pub(crate) fn true_form_melee_stats(
     _table: &crate::game::ModifierTable,
 ) {
     if modifiers.is_some_and(|mods| {
-        mods.active().any(|held| matches!(held.kind, ModifierKind::StatMod {
-            effect: EffectId::LONE_DRUID_TRUE_FORM,
-            ..
-        }))
+        mods.active().any(|held| {
+            matches!(
+                held.kind,
+                ModifierKind::StatMod {
+                    effect: EffectId::LONE_DRUID_TRUE_FORM,
+                    ..
+                }
+            )
+        })
     }) {
         now.projectile_speed = None;
         now.attack_range = now.attack_range.min(rules::units(TRUE_FORM_ATTACK_RANGE));
@@ -814,7 +818,9 @@ impl World {
     }
 
     fn empower_with_entangle(&mut self, caster: Entity, ticks: u32) {
-        let buff = ModifierKind::Marker { effect: EffectId::LONE_DRUID_ENTANGLE_BUFF };
+        let buff = ModifierKind::Marker {
+            effect: EffectId::LONE_DRUID_ENTANGLE_BUFF,
+        };
         self.apply_ability_mod(
             caster,
             buff,
@@ -1063,7 +1069,12 @@ impl World {
     /// health back, and his bear's slot goes with its bag, carried or stashed by a dead bear
     /// (the bear's body is retired with the druid's), with every counter and mark on either.
     pub(crate) fn teardown_lone_druid(&mut self, druid: Entity) {
-        if let Some(index) = self.lone_druid.forms.iter().position(|run| run.druid == druid) {
+        if let Some(index) = self
+            .lone_druid
+            .forms
+            .iter()
+            .position(|run| run.druid == druid)
+        {
             self.end_true_form(index);
         }
         let state = &mut self.lone_druid;

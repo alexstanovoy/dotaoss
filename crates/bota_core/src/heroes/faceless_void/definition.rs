@@ -21,7 +21,9 @@ const ABILITIES: &[AbilityDef] = &[
 
 const EFFECTS: &[EffectDef] = &[
     effect!(buff, TIME_WALK).with_states(crate::StateRow::always(
-        crate::State::INVULNERABLE.union(crate::State::MAGIC_IMMUNE).union(crate::State::PHASED),
+        crate::State::INVULNERABLE
+            .union(crate::State::MAGIC_IMMUNE)
+            .union(crate::State::PHASED),
     )),
     effect!(buff, TIME_WALK_REVERSE_READY),
     effect!(dispellable_debuff, TIME_DILATION_SLOW)
@@ -30,9 +32,11 @@ const EFFECTS: &[EffectDef] = &[
     effect!(fleeting, TIME_DILATION_SELFBUFF).with_stat(stats::time_dilation_selfbuff),
     EffectDef {
         strong_dispellable: true,
-        ..effect!(debuff, TIME_LOCK_FREEZE).with_states(crate::StateRow::always(crate::State::STUNNED))
+        ..effect!(debuff, TIME_LOCK_FREEZE)
+            .with_states(crate::StateRow::always(crate::State::STUNNED))
     },
-    effect!(debuff, CHRONOSPHERE_FREEZE).with_states(crate::StateRow::always(crate::State::STUNNED)),
+    effect!(debuff, CHRONOSPHERE_FREEZE)
+        .with_states(crate::StateRow::always(crate::State::STUNNED)),
     effect!(buff, CHRONOSPHERE_SELFBUFF)
         .with_stat(stats::chronosphere_selfbuff)
         .with_states(crate::StateRow::always(crate::State::PHASED)),

@@ -249,7 +249,9 @@ impl World {
         self.disjoint(fv);
         self.cancel_action(fv);
         self.order_cast_off(fv);
-        let invuln = Mk::Marker { effect: Ef::TIME_WALK };
+        let invuln = Mk::Marker {
+            effect: Ef::TIME_WALK,
+        };
         self.apply_ability_mod(fv, invuln, Some(fv), ability, Some(60));
         self.faceless_void.dashes.retain(|d| d.unit != fv);
         if self.faceless_void.dashes.len() >= MAX_TIME_WALK_DASHES {
@@ -470,13 +472,14 @@ impl World {
 
     // Chronosphere includes wards and buildings as well as ordinary spell targets.
     fn within_chronosphere(&self, unit: Entity, zone: &GroundZone) -> bool {
-        self.pos(unit).is_some_and(|at| {
-            at.within(zone.center, r::units(zone.radius) + self.area_bound(unit))
-        })
+        self.pos(unit)
+            .is_some_and(|at| at.within(zone.center, r::units(zone.radius) + self.area_bound(unit)))
     }
 
     pub(super) fn apply_chronosphere(&mut self, zone: &GroundZone) {
-        let freeze = Mk::Marker { effect: Ef::CHRONOSPHERE_FREEZE };
+        let freeze = Mk::Marker {
+            effect: Ef::CHRONOSPHERE_FREEZE,
+        };
         let buff = zone.modifier.expect("chronosphere caster buff");
         let owner_slot = self.owner.get(zone.owner).copied();
         let units: Vec<Entity> = self
@@ -561,7 +564,9 @@ impl World {
         let delay_ticks = self.lv_ticks(by, &d.delay, idx).max(1);
         let amp = self.outgoing_spell_amp_bp(Some(by), Dk::Magical);
 
-        let stun = Mk::Marker { effect: Ef::TIME_LOCK_FREEZE };
+        let stun = Mk::Marker {
+            effect: Ef::TIME_LOCK_FREEZE,
+        };
         self.apply_ability_mod(on, stun, Some(by), Ab::TIME_LOCK, Some(stun_ticks));
         if bonus_dmg > 0 {
             self.push_piercing_spell_hit(Some(by), Ab::TIME_LOCK, on, bonus_dmg, Dk::Magical, amp);
@@ -677,7 +682,10 @@ impl World {
     }
 
     fn finish_time_walk_dash(&mut self, dash: TimeWalkDash, now: u32) {
-        let spec = crate::game::RelocateSpec { ends_motion: true, ..Default::default() };
+        let spec = crate::game::RelocateSpec {
+            ends_motion: true,
+            ..Default::default()
+        };
         let landing = self.relocate_unit(dash.unit, dash.dest, spec).landing();
         self.remove_stat_modifiers_where(dash.unit, RemovalReason::Expired, |h| {
             h.kind.effect_id() == Ef::TIME_WALK
@@ -710,7 +718,9 @@ impl World {
                     origin: dash.origin,
                     expires_tick: now.saturating_add(REVERSE_WINDOW_TICKS),
                 });
-            let ready = Mk::Marker { effect: Ef::TIME_WALK_REVERSE_READY };
+            let ready = Mk::Marker {
+                effect: Ef::TIME_WALK_REVERSE_READY,
+            };
             self.apply_ability_mod(
                 dash.unit,
                 ready,

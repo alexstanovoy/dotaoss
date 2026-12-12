@@ -4,12 +4,11 @@
 use bota_core::heroes::tiny::TOSS_TARGETS;
 use bota_core::heroes::tiny::data::TINY_TREE_GRAB;
 use bota_core::{
-    Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, isqrt64, kind_def,
-    move_towards, per_tick, rules,
+    Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, isqrt64, kind_def, move_towards,
+    per_tick, rules,
 };
 use bota_proto::{
-    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team,
-    Vec2,
+    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team, Vec2,
 };
 
 use super::ground_wave::unit_dir_milli;
@@ -175,7 +174,9 @@ impl World {
                 continue;
             }
             let amp = self.outgoing_spell_amp_bp(Some(wave.caster), Dk::Magical);
-            let stun_mod = Mk::Marker { effect: Ef::TINY_AVALANCHE_STUN };
+            let stun_mod = Mk::Marker {
+                effect: Ef::TINY_AVALANCHE_STUN,
+            };
             for enemy in self.enemy_area_targets(
                 wave.caster,
                 wave.center,
@@ -261,7 +262,12 @@ impl World {
             let on = self.of_wire(id)?;
             if self.rune.contains(on) {
                 let at = self.pos(on).filter(|_| self.can_see_of(caster, on))?;
-                let range = self.ability_cast_range(caster, Ab::TINY_TOSS, self.carried_level(caster, Ab::TINY_TOSS), false);
+                let range = self.ability_cast_range(
+                    caster,
+                    Ab::TINY_TOSS,
+                    self.carried_level(caster, Ab::TINY_TOSS),
+                    false,
+                );
                 let reach = self.reach_of(caster, range) + rules::CAST_RANGE_MOTION_BUFFER;
                 return from.within(at, rules::units(reach)).then_some((None, at));
             }
@@ -282,7 +288,10 @@ impl World {
                 u != caster
                     && self.alive(u)
                     && !self.is_tossed(u)
-                    && self.kind.get(u).is_some_and(|&k| TOSS_TARGETS.takes(k, !self.foes(caster, u)))
+                    && self
+                        .kind
+                        .get(u)
+                        .is_some_and(|&k| TOSS_TARGETS.takes(k, !self.foes(caster, u)))
                     && (!self.foes(caster, u) || !self.blocks_instant_effect(u, false))
                     && self.stats.get(u).is_some_and(|s| {
                         !s.out_of_world && !s.invulnerable && !s.forced_move_immune
@@ -324,7 +333,9 @@ impl World {
         self.put_modifier_allegiant(
             grabbed,
             Modifier::new(
-                Mk::Marker { effect: Ef::TINY_TOSS },
+                Mk::Marker {
+                    effect: Ef::TINY_TOSS,
+                },
                 Some(caster),
                 Some(Inflictor::Ability(Ab::TINY_TOSS)),
                 Some(u32::from(dur).saturating_add(1)),
@@ -383,7 +394,10 @@ impl World {
         self.remove_stat_modifiers_where(grabbed, RemovalReason::Removed, |held| {
             held.kind.effect_id() == Ef::TINY_TOSS
         });
-        let spec = crate::game::RelocateSpec { ends_motion: true, ..Default::default() };
+        let spec = crate::game::RelocateSpec {
+            ends_motion: true,
+            ..Default::default()
+        };
         self.relocate_unit(grabbed, at, spec)
             .landing()
             .or_else(|| self.pos(grabbed))

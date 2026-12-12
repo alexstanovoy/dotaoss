@@ -231,7 +231,9 @@ fn bota_bug_sand_storm_conceals_sand_king_on_cast() {
     s.hero(sand_king).use_item("item_phase_boots").until_cast();
     let revealed = s.observe(sand_king);
     revealed.invisible.assert_false();
-    revealed.has_effect(bota_proto::EffectId::SAND_STORM).assert_true();
+    revealed
+        .has_effect(bota_proto::EffectId::SAND_STORM)
+        .assert_true();
     // Only a reveal makes the caster wait the 0.7 s fade delay (21 ticks).
     s.advance(700.ms());
     s.observe(sand_king).invisible.assert_true();

@@ -2,8 +2,8 @@
 
 use bota_core::rules::*;
 use bota_core::{
-    Buff, ItemPotency, ModifierKind as Mk, Stat, Talent, facing_gap, facing_towards,
-    kind_def, point_ahead,
+    Buff, ItemPotency, ModifierKind as Mk, Stat, Talent, facing_gap, facing_towards, kind_def,
+    point_ahead,
 };
 use bota_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Inflictor, Target, Team, UnitKind,
@@ -39,7 +39,9 @@ impl World {
 
     pub(crate) fn cast_smoke_screen(&mut self, caster: Entity, lvl: usize, target: Target) -> bool {
         assert!(lvl <= SMOKE_SCREEN_MISS_PCT.len());
-        let Some((_, spot, team)) = self.validate_point_cast(caster, Ab::SMOKE_SCREEN, target, None) else {
+        let Some((_, spot, team)) =
+            self.validate_point_cast(caster, Ab::SMOKE_SCREEN, target, None)
+        else {
             return false;
         };
         let val = |v| self.talented(caster, v, lvl).trunc();

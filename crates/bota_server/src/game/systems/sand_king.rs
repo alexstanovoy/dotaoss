@@ -9,7 +9,9 @@ use bota_proto::RelocationCause;
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Team, Vec2};
 
 use crate::engine::{Specimen, StateHash, TeardownPolicy};
-use crate::game::{Entity, Hit, InstantAttackSpec, OwnedEffect, OwnedLifetime, RelocateSpec, RemovalReason, World};
+use crate::game::{
+    Entity, Hit, InstantAttackSpec, OwnedEffect, OwnedLifetime, RelocateSpec, RemovalReason, World,
+};
 use bota_core::heroes::sand_king::data::{
     SANDKING_BURROWSTRIKE_V, SANDKING_CAUSTIC_FINALE_V, SANDKING_EPICENTER_V,
     SANDKING_SAND_STORM_V, SANDKING_SCORPION_STRIKE_V,
@@ -160,7 +162,9 @@ impl World {
         for e in victims {
             self.apply_ability_stat_mod(
                 e,
-                ModifierKind::Marker { effect: EffectId::BURROWSTRIKE_STUN },
+                ModifierKind::Marker {
+                    effect: EffectId::BURROWSTRIKE_STUN,
+                },
                 Some(caster),
                 ab,
                 Some(stun_ticks),

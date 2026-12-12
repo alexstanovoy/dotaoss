@@ -15,8 +15,8 @@ hero_entry!(
         dispellable_debuff(273, "modifier_riki_blinkstrike_slow"),
         EffectDef {
             dispellable: false,
-            ..buff(274, "modifier_riki_tricks_of_the_trade_phase")
-                .with_states(crate::StateRow::always(
+            ..buff(274, "modifier_riki_tricks_of_the_trade_phase").with_states(
+                crate::StateRow::always(
                     crate::State::ETHEREAL
                         .union(crate::State::INVULNERABLE)
                         .union(crate::State::OUT_OF_GAME)
@@ -24,7 +24,8 @@ hero_entry!(
                         .union(crate::State::CONCEALED)
                         .union(crate::State::TRUESIGHT_IMMUNE)
                         .union(crate::State::PHASED),
-                ))
+                )
+            )
         },
         EffectDef {
             dispellable: false,

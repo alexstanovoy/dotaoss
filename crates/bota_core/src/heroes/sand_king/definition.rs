@@ -14,10 +14,9 @@ pub const HERO_DEF: HeroDef = hero_def!(
 );
 
 abilities!(
-    BURROWSTRIKE
-        .with_cast_range(CastRange::Value(
-            &data::SANDKING_BURROWSTRIKE_V.ability_cast_range,
-        )),
+    BURROWSTRIKE.with_cast_range(CastRange::Value(
+        &data::SANDKING_BURROWSTRIKE_V.ability_cast_range,
+    )),
     SAND_STORM,
     SCORPION_STRIKE,
     EPICENTER,
@@ -38,7 +37,8 @@ pub const EFFECTS: &[EffectDef] = &[
         ..effect!(debuff, BURROWSTRIKE_STUN)
             .with_states(crate::StateRow::always(crate::State::STUNNED))
     },
-    effect!(buff, SAND_STORM).with_states(crate::StateRow::NONE.after_fade(crate::State::INVISIBLE)),
+    effect!(buff, SAND_STORM)
+        .with_states(crate::StateRow::NONE.after_fade(crate::State::INVISIBLE)),
     effect!(dispellable_debuff, SAND_STORM_SLOW).with_stat(stats::sand_storm_slow),
     effect!(dispellable_debuff, SCORPION_STRIKE_SLOW).with_stat(stats::scorpion_strike_slow),
     effect!(dispellable_debuff, CAUSTIC_FINALE_ORB),
