@@ -25,8 +25,12 @@ impl Confirmations {
         true
     }
 
+    pub fn full(&self) -> bool {
+        self.sent.len() == MAX_REQUESTS
+    }
+
     pub fn record(&mut self, sequence: u32, seen: u32) {
-        if self.sent.len() == MAX_REQUESTS {
+        if self.full() {
             self.sent.pop_front();
         }
         self.sent.push_back((sequence, seen));

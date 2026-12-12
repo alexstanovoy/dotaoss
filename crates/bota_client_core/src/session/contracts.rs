@@ -300,3 +300,145 @@ fn a_thousand_heroes_of_one_seat_leave_one_memory_after_expiry() {
         1
     );
 }
+
+#[test]
+fn only_a_seat_with_a_snapshot_in_an_open_match_can_submit() {
+    use crate::{ClientSession, IssueError, MatchStatic};
+    use bota_proto::MatchStats;
+    let mut watcher = spectator();
+    assert!(matches!(watcher.seated(), Err(IssueError::NotSeated)));
+    let statics = MatchStatic::new(&test_match_info()).unwrap();
+    let mut player =
+        ClientSession::seat(statics, SlotId(0), None, SessionOptions::default()).unwrap();
+    assert!(matches!(player.seated(), Err(IssueError::NoBaseline)));
+    player
+        .ingest_snapshot(view_at(1, vec![unit_row(1, UnitKind::Hero, 600)]), &mut ())
+        .unwrap();
+    player.ingest_events(1, &[], &mut ()).unwrap();
+    assert!(player.seated().is_ok());
+    player
+        .ingest(
+            ServerMsg::MatchOver {
+                winner: Team::Radiant,
+                stats: MatchStats {
+                    duration: 1,
+                    slots: vec![],
+                    leaves: vec![],
+                },
+            },
+            &mut (),
+        )
+        .unwrap();
+    assert!(matches!(player.seated(), Err(IssueError::Ended)));
+}
+
+#[test]
+fn refusal_and_failed_enqueue_leave_the_next_order_number_available() {
+    use crate::{ClientSession, IssueError, IssuedOrder, MatchStatic, SubmitError};
+    use bota_proto::{Order, RejectReason, Target};
+    let statics = MatchStatic::new(&test_match_info()).unwrap();
+    let mut player =
+        ClientSession::seat(statics, SlotId(0), None, SessionOptions::default()).unwrap();
+    player
+        .ingest_snapshot(view_at(1, vec![unit_row(1, UnitKind::Hero, 600)]), &mut ())
+        .unwrap();
+    let unowned = IssuedOrder::hero(Order::Use {
+        slot: bota_proto::ItemSlot(0),
+        target: Target::None,
+    });
+    assert_eq!(
+        player
+            .seated()
+            .unwrap()
+            .issue(unowned, |_| -> Result<(), ()> {
+                panic!("a refused order reached the sender")
+            }),
+        Err(SubmitError::Issue(IssueError::Refused(
+            RejectReason::EmptySlot
+        )))
+    );
+    let walk = IssuedOrder::hero(Order::Move {
+        target: Target::Pos(Vec2::from_ints(900, 900)),
+    });
+    let mut attempted = None;
+    assert_eq!(
+        player.seated().unwrap().issue(walk, |order| {
+            attempted = Some(*order);
+            Err("full")
+        }),
+        Err(SubmitError::Enqueue("full"))
+    );
+    assert_eq!(player.ledger().last_seq(), None);
+    assert_eq!(player.ledger().standing(None), None);
+    let mut sent = None;
+    assert_eq!(
+        player.seated().unwrap().issue(walk, |order| {
+            sent = Some(*order);
+            Ok::<_, ()>(())
+        }),
+        Ok(1)
+    );
+    assert_eq!(sent, attempted);
+    assert_eq!(sent.unwrap().seen, 1);
+    assert_eq!(player.ledger().standing(None), Some((1, walk)));
+    let glyph = IssuedOrder::hero(Order::Glyph);
+    let mut seat = player.seated().unwrap();
+    assert_eq!(seat.check(&glyph), bota_core::admission::Verdict::Unknown);
+    assert_eq!(seat.issue(glyph, |_| Ok::<_, ()>(())), Ok(2));
+}
+
+#[test]
+fn a_settlement_releases_capacity_for_another_order() {
+    use crate::{ClientSession, IssueError, IssuedOrder, MatchStatic, SubmitError};
+    use bota_proto::{
+        MAX_ORDER_DELAY_TICKS, MAX_ORDERS_PER_TICK, Order, OrderDelayView, OrderSettlement, Target,
+    };
+    let statics = MatchStatic::new(&test_match_info()).unwrap();
+    let mut player =
+        ClientSession::seat(statics, SlotId(0), None, SessionOptions::default()).unwrap();
+    let hero = unit_row(1, UnitKind::Hero, 600);
+    let order = IssuedOrder::hero(Order::Move {
+        target: Target::None,
+    });
+    let mut last = None;
+    for tick in 0..=MAX_ORDER_DELAY_TICKS {
+        player
+            .ingest_snapshot(view_at(tick, vec![hero.clone()]), &mut ())
+            .unwrap();
+        player.ingest_events(tick, &[], &mut ()).unwrap();
+        let mut seat = player.seated().unwrap();
+        for _ in 0..MAX_ORDERS_PER_TICK {
+            seat.issue(order, |sent| {
+                last = Some(*sent);
+                Ok::<_, ()>(())
+            })
+            .unwrap();
+        }
+    }
+    assert_eq!(
+        player
+            .seated()
+            .unwrap()
+            .issue(order, |_| -> Result<(), ()> {
+                panic!("cannot commit when full")
+            }),
+        Err(SubmitError::Issue(IssueError::TooManyPending))
+    );
+    let last = last.unwrap();
+    let mut snapshot = view_at(last.seen + 1, vec![hero]);
+    snapshot.order_delays.push(OrderDelayView {
+        slot: SlotId(0),
+        ticks: 0,
+        settled: Some(OrderSettlement {
+            connection: None,
+            sequence: last.seq,
+            seen: Some(last.seen),
+            tick: snapshot.tick,
+        }),
+    });
+    player.ingest_snapshot(snapshot, &mut ()).unwrap();
+    assert_eq!(
+        player.seated().unwrap().issue(order, |_| Ok::<_, ()>(())),
+        Ok(last.seq + 1)
+    );
+}

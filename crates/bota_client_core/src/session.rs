@@ -8,6 +8,8 @@
 
 mod activity;
 mod confirmations;
+mod submit;
+pub use submit::{IssueError, ReadySeat, SubmitError};
 #[cfg(test)]
 mod contracts;
 mod damage;
@@ -32,9 +34,8 @@ use std::sync::Arc;
 
 use bota_core::{MapDef, map_of};
 use bota_proto::{
-    AbortReason, Body, EntityId, EventKind, Heard, HeroId, MatchInfo, MatchStats, Order,
-    OutgoingOrder, PlayerView, RejectReason, ServerMsg, SlotId, Talents, Team, TickMode, UnitView,
-    WorldView,
+    AbortReason, Body, EntityId, EventKind, Heard, HeroId, MatchInfo, MatchStats, OutgoingOrder,
+    PlayerView, RejectReason, ServerMsg, SlotId, Talents, Team, TickMode, UnitView, WorldView,
 };
 
 pub use error::{IngestError, SessionError};
@@ -218,7 +219,6 @@ pub struct ClientSession {
     last_event_tick: Option<u32>,
     skipped_ticks: u32,
     ledger: OrderLedger,
-    next_seq: u32,
     confirmations: confirmations::Confirmations,
     item_uses: item_uses::ItemUses,
     pending_learning: Option<u32>,
@@ -287,7 +287,6 @@ impl ClientSession {
             last_event_tick: None,
             skipped_ticks: 0,
             ledger: OrderLedger::default(),
-            next_seq: 0,
             confirmations: confirmations::Confirmations::default(),
             item_uses: item_uses::ItemUses::default(),
             pending_learning: None,
@@ -751,41 +750,15 @@ impl ClientSession {
         ]
     }
 
-    /// Numbers an order and records it as given on the current snapshot. The
-    /// caller transmits the result.
+    /// Numbers and records an order for a caller that owns admission and delivery.
+    /// Use [`Self::seated`] for checked, fallible submission.
     pub fn issue(&mut self, order: IssuedOrder) -> Result<OutgoingOrder, SessionError> {
-        let seen = self.current.as_ref().ok_or(SessionError::NoSnapshot)?.tick;
-        let seq = self
-            .next_seq
-            .checked_add(1)
+        let seen = self.tick().ok_or(SessionError::NoSnapshot)?;
+        let sent = self
+            .prepare(order, seen)
             .ok_or(SessionError::SequenceExhausted)?;
-        let ends_body = crate::ends_body(self, order);
-        self.ledger.record(seq, order, ends_body)?;
-        self.confirmations.record(seq, seen);
-        if matches!(order.order, Order::Use { .. }) && !order.waits() {
-            let bodies = self.item_bodies();
-            self.item_uses.bind(bodies);
-            let source = order.unit.or(bodies[0]);
-            if let Some(source) = source {
-                self.item_uses.record(seq, seen, order, source);
-            }
-        }
-        if order.unit.is_none()
-            && matches!(
-                order.order,
-                Order::LearnTalent { .. } | Order::LearnAttributeBonus
-            )
-        {
-            self.pending_learning = Some(seq);
-        }
-        self.next_seq = seq;
-        Ok(OutgoingOrder {
-            seq,
-            unit: order.unit,
-            order: order.order,
-            seen,
-            queue: order.queue,
-        })
+        self.commit(sent, order);
+        Ok(sent)
     }
 
     /// Under [`AckPolicy::AfterTurn`], the tick to acknowledge now that the
@@ -1022,6 +995,11 @@ impl ClientSession {
         self.previous.as_ref()
     }
 
+    /// The tick of the latest snapshot, absent before the first one.
+    pub fn tick(&self) -> Option<u32> {
+        self.current().map(|view| view.tick)
+    }
+
     /// Own scoreboard row from the current snapshot.
     #[inline]
     pub fn own_player(&self) -> Option<&PlayerView> {
@@ -1245,7 +1223,7 @@ impl ClientSession {
         equipment.mana_cost.map(|_| equipment.active)
     }
 
-    /// Whether this seat may issue [`Order::Use`] for [`bota_proto::ItemSlot::NEUTRAL`] right now, using the
+    /// Whether this seat may issue [`bota_proto::Order::Use`] for [`bota_proto::ItemSlot::NEUTRAL`] right now, using the
     /// shared [`crate::order_legality::OrderContext`] and [`bota_core`] item-use rules.
     pub fn can_use_neutral(&self, target: bota_proto::Target) -> Verdict {
         if !self.statics.metadata().neutral_items {

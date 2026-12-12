@@ -56,7 +56,7 @@ mod ability_read;
 pub mod bot_actions;
 pub mod candidate_table;
 mod catalog;
-mod chat;
+pub mod chat;
 mod commands;
 mod connection;
 pub mod courier;
@@ -83,6 +83,7 @@ use bota_wire::receipts;
 #[cfg(not(target_arch = "wasm32"))]
 use bota_wire::redial;
 mod seat;
+pub mod select;
 mod session;
 pub mod shop;
 pub mod tactics;
