@@ -308,13 +308,8 @@ fn bota_bug_lion_finger_of_death_counterspell_finger_punch_owner() {
     s.observe(lion).move_speed.assert_eq(Fixed::from_int(320));
 }
 
-/// [Track 1 / Hunter #9] Kez Shodo Sai parry persists for full 1.5s after parrying first attack.
-///
-/// - Dota `7.42a`: parry stays active for full duration (-25% MS -> ~269.7, parries follow-ups).
-/// - `bota`: `riposte()` calls `end_parry(kez)` on the first parried swing.
-/// - Root cause: `crates/bota_server/src/game/systems/kez_ticks.rs:577`.
+/// [Track 1 / Hunter #9] The first riposte leaves Shodo Sai's 1.5 s parry active.
 #[test]
-#[ignore = "pv3 RED: W05 private"]
 fn bota_bug_kez_shodo_sai_parry_persists_after_first_parry() {
     let (mut s, [kez, sven]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_kez"))
@@ -341,10 +336,8 @@ fn bota_bug_kez_shodo_sai_parry_persists_after_first_parry() {
     s.advance(0.8.s());
 
     (kez_hp0 - s.observe(kez).hp).assert_eq(0);
-    s.observe(kez)
-        .move_speed
-        // 310 × (100 + 12 from Sai swap − 25 from parry) / 100.
-        .assert_near(Fixed::from_ratio(2697, 10), Fixed::from_ratio(1, 1000));
+    // 310 × (100 + 12 from Sai swap − 25 from parry) / 100, truncated once to Q16.16.
+    s.observe(kez).move_speed.assert_eq(Fixed::from_ratio(2697, 10));
 }
 
 /// [Track 1 / Hunter #10] Queen of Pain Sonic Wave knockback sets `phased`.
