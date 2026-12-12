@@ -524,6 +524,19 @@ impl Shared {
     }
 }
 
+/// The native driver's local monotonic timeline. Other drivers can
+/// supply a virtual elapsed duration through the same interface.
+pub fn monotonic_clock() -> impl Fn() -> Duration {
+    let origin = Instant::now();
+    move || origin.elapsed()
+}
+
+impl<B: Build> crate::TimedTransport for Net<B> {
+    fn recv_timeout(&mut self, wait: Duration) -> std::io::Result<Option<ServerMsg>> {
+        Net::recv_timeout(self, wait)
+    }
+}
+
 impl<B: Build> Net<B> {
     /// Receives one message, or returns None if the wait expired. A closed connection is an error.
     pub fn recv_timeout(&mut self, wait: Duration) -> std::io::Result<Option<ServerMsg>> {

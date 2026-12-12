@@ -1,6 +1,8 @@
 //! How the threaded [`Net`] ends: a clean close is no message, a broken
 //! connection is an error.
 
+mod lobby;
+
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::sync::mpsc;
@@ -755,7 +757,7 @@ mod weight {
 
     use bota_wire::message_weight;
 
-    fn empty_match_info() -> MatchInfo {
+    pub(super) fn empty_match_info() -> MatchInfo {
         MatchInfo {
             match_id: 1,
             map: MapId(0),

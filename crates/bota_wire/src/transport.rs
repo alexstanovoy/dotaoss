@@ -24,3 +24,54 @@ pub trait Transport {
         None
     }
 }
+
+/// A receive with a bounded wait. None means the interval expired.
+/// EOF and broken connections return errors.
+pub trait TimedTransport: Transport {
+    fn recv_timeout(&mut self, wait: Duration) -> std::io::Result<Option<ServerMsg>>;
+}
+
+/// Hands the first seat's already-consumed MatchStart to the session exactly
+/// once. Every other seat reads its own untouched stream.
+pub struct LobbyLink<T> {
+    link: T,
+    start: Option<Box<bota_proto::MatchInfo>>,
+}
+
+impl<T> LobbyLink<T> {
+    pub fn resume(
+        connections: Vec<(T, crate::Seated)>,
+        info: bota_proto::MatchInfo,
+    ) -> Vec<(Self, crate::Seated)> {
+        let mut start = Some(Box::new(info));
+        connections
+            .into_iter()
+            .map(|(link, seat)| {
+                (
+                    Self {
+                        link,
+                        start: start.take(),
+                    },
+                    seat,
+                )
+            })
+            .collect()
+    }
+}
+
+impl<T: Transport> Transport for LobbyLink<T> {
+    fn recv(&mut self) -> std::io::Result<Option<ServerMsg>> {
+        match self.start.take() {
+            Some(info) => Ok(Some(ServerMsg::MatchStart { info: *info })),
+            None => self.link.recv(),
+        }
+    }
+
+    fn send(&mut self, message: &ClientMsg) -> std::io::Result<()> {
+        self.link.send(message)
+    }
+
+    fn take_receive_wait(&mut self) -> Option<Duration> {
+        self.link.take_receive_wait()
+    }
+}

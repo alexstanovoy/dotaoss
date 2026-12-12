@@ -1,6 +1,8 @@
 //! Bind the wire driver to this build's catalogue and the session's errors.
 //! Keep the existing entry points for callers and the bot play loop.
 
+pub mod lobby;
+
 use bota_proto::{ClientMsg, HeroId, Role, SeatKey};
 use bota_wire::{Build, ClientConfig, Greeting, HandshakeError, Transport};
 

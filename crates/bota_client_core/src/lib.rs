@@ -113,6 +113,7 @@ pub use bota_replay::unit_definition;
 pub use catalog::*;
 pub use chat::*;
 pub use commands::*;
+pub use connection::lobby::{LobbyEvent, LobbyTiming, join_seat, wait_for_start};
 pub use connection::{
     catalogue, catalogue_after, greet, greet_on, greet_on_with_version, join, join_on,
     join_on_with_version,
@@ -142,6 +143,8 @@ pub use shop::*;
 pub type SightGround = bota_replay::sight::SightGround<MatchStatic>;
 #[cfg(all(target_arch = "wasm32", feature = "web"))]
 pub use bota_wire::WebSocketLink;
+#[cfg(not(target_arch = "wasm32"))]
+pub use bota_wire::monotonic_clock;
 #[cfg(not(target_arch = "wasm32"))]
 pub use socket::*;
 #[cfg(feature = "transport")]
