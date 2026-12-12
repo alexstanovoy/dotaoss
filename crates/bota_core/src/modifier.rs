@@ -2410,7 +2410,3 @@ pub const fn buff_at_percent(mut buff: crate::Buff, percent: i32) -> crate::Buff
     }
     buff
 }
-
-#[cfg(test)]
-#[path = "modifier_legacy_states.rs"]
-mod legacy_states;
