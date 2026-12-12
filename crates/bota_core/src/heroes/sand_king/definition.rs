@@ -36,6 +36,7 @@ pub const EFFECTS: &[EffectDef] = &[
     EffectDef {
         strong_dispellable: true,
         ..effect!(debuff, BURROWSTRIKE_STUN)
+            .with_states(crate::StateRow::always(crate::State::STUNNED))
     },
     effect!(buff, SAND_STORM).with_states(crate::StateRow::NONE.after_fade(crate::State::INVISIBLE)),
     effect!(dispellable_debuff, SAND_STORM_SLOW).with_stat(stats::sand_storm_slow),

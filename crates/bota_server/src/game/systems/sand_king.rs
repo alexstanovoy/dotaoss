@@ -8,8 +8,8 @@ use bota_core::{
 use bota_proto::RelocationCause;
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Team, Vec2};
 
-use crate::engine::{Specimen, StateHash};
-use crate::game::{Entity, Hit, InstantAttackSpec, RemovalReason, World};
+use crate::engine::{Specimen, StateHash, TeardownPolicy};
+use crate::game::{Entity, Hit, InstantAttackSpec, OwnedEffect, OwnedLifetime, RelocateSpec, RemovalReason, World};
 use bota_core::heroes::sand_king::data::{
     SANDKING_BURROWSTRIKE_V, SANDKING_CAUSTIC_FINALE_V, SANDKING_EPICENTER_V,
     SANDKING_SAND_STORM_V, SANDKING_SCORPION_STRIKE_V,
@@ -117,15 +117,18 @@ impl World {
         } else {
             clamp_to_map(move_towards(from, raw_to, rules::units(max_range)))
         };
-        let landing = self.resolve_landing_for(caster, clamped_to).at;
-
+        let blink = RelocateSpec {
+            cause: RelocationCause::Blink,
+            ..Default::default()
+        };
+        let Some(landing) = self.relocate_unit(caster, clamped_to, blink).landing() else {
+            return false;
+        };
         if let Some(tr) = self.transform.get_mut(caster)
             && landing != from
         {
             tr.facing = facing_towards(from, landing);
         }
-        self.place_unit(caster, landing, RelocationCause::Blink);
-        self.forget_walk(caster);
         self.finish_burrowstrike_sand_storm(caster, landing);
 
         self.hit_burrowstrike_targets(caster, side, idx, from, landing);
@@ -145,6 +148,7 @@ impl World {
         let data = &SANDKING_BURROWSTRIKE_V;
         let width = self.lv_int(caster, &data.burrow_width, idx);
         let stun_ticks = self.lv_ticks(caster, &data.burrow_duration, idx).max(1);
+        let air_ticks = self.lv_ticks(caster, &data.burrow_anim_time, idx);
         let damage = self.lv_int(caster, &data.ability_damage, idx);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         let widened_w = self.widened_of(caster, width);
@@ -154,23 +158,31 @@ impl World {
             landing,
         );
         for e in victims {
-            if damage > 0 {
-                self.hits.push_back(Hit::spell(
+            self.apply_ability_stat_mod(
+                e,
+                ModifierKind::Marker { effect: EffectId::BURROWSTRIKE_STUN },
+                Some(caster),
+                ab,
+                Some(stun_ticks),
+            );
+            // The impact clock belongs to the victim and is independent of stun resistance.
+            let entity = self.spawn();
+            let impact = OwnedEffect::Lifetime(OwnedLifetime {
+                entity,
+                fires_at: self.tick.saturating_add(air_ticks),
+                on_fire: Some(Hit::spell(
                     Some(caster),
                     Some(Inflictor::Ability(ab)),
                     e,
                     damage,
                     DamageKind::Magical,
                     amp,
-                ));
+                )),
+            });
+            let team = self.team.get(e).copied().unwrap_or(Team::Neutral);
+            if !self.register_owned_effect(e, team, TeardownPolicy::UNTIL_DEATH, impact) {
+                self.despawn(entity);
             }
-            self.apply_ability_stat_mod(
-                e,
-                ModifierKind::state(EffectId::BURROWSTRIKE_STUN, ModFlags::STUNNED),
-                Some(caster),
-                ab,
-                Some(stun_ticks),
-            );
             if self.is_hero_or_creep_hero(e) {
                 self.apply_caustic_finale(caster, e);
             }

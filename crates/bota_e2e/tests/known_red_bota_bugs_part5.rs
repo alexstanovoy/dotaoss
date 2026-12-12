@@ -90,10 +90,8 @@ fn bota_bug_jetpack_moves_forward_without_a_move_order() {
         .assert_outside(ARENA_WEST, fixed!(1));
 }
 
-/// In Dota the Burrowstrike stun begins before its damage. In
-/// `crates/bota_server/src/game/systems/sand_king.rs:133` the hit is queued on cast.
+/// Burrowstrike stuns on contact and damages the victim when the knock-up ends.
 #[test]
-#[ignore = "pv3 RED: W11 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_burrowstrike_stuns_before_damage() {
     let (mut s, [sand_king, sven]) = TestServer::arena([
         Seat::rad(HeroId::SAND_KING)
@@ -111,6 +109,12 @@ fn bota_bug_burrowstrike_stuns_before_damage() {
     s.observe_damage(sven)
         .by_ability(Ab::BURROWSTRIKE)
         .assert_eq(0);
+    // The 0.52 s knock-up lasts ceil(0.52 × 30) = 16 ticks. Rank four deals
+    // 290 magical damage against Sven's 27% resistance, rounded up to 212.
+    s.advance(500.ms());
+    s.observe_damage(sven)
+        .by_ability(Ab::BURROWSTRIKE)
+        .assert_eq(212);
 }
 
 /// Dota disarms Clinkz during Burning Barrage. Its channel modifier in
