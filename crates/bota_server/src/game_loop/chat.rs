@@ -84,7 +84,7 @@ impl Server {
         let talker = self.talker(id);
         match (seat, live) {
             (Some(seat), Some((world, _))) => self.rates.seats.take_text(seat.slot, world.tick)?,
-            _ => self.rates.take(id, talker, Instant::now())?,
+            _ => self.rates.take(id, talker, self.clock.live_now())?,
         }
         if !self.opts.chat.allows(talker, line.to) {
             return Err(SayRefusal::NotAllowed);

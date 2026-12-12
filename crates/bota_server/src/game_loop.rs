@@ -44,10 +44,8 @@ mod transport_tests;
 /// WebSocket control replies count as traffic even while the client app is busy.
 pub const DEFAULT_IDLE_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// How long a connection has to say Hello. One that has not by then is let
-/// go: a stranger answering pings would otherwise hold one of the server's
-/// connections for ever.
-pub const HELLO_DEADLINE: Duration = Duration::from_secs(10);
+use bota_wire::Greeting;
+pub use bota_wire::server::HELLO_DEADLINE;
 
 /// The share of [`ServerOpts::max_connections`] that connections which have not said Hello may
 /// hold at most, so that the rest is always room for those that did. One source holds at most
@@ -357,11 +355,13 @@ pub(crate) struct TestHooks {
     pub hold: Option<std::sync::Arc<Hold>>,
 }
 
-/// Where the lobby's time comes from: the wall clock, or a test's that moves only when told.
+/// Only a driven host uses the injected time for both lobby and play.
+/// Socket tests can still hold just the lobby while I/O uses real time.
 #[derive(Clone, Debug, Default)]
 pub(crate) enum Clock {
     #[default]
     Wall,
+    Driven(Instant),
     #[cfg(test)]
     Manual(std::sync::Arc<std::sync::Mutex<Instant>>),
 }
@@ -370,8 +370,16 @@ impl Clock {
     fn now(&self) -> Instant {
         match self {
             Clock::Wall => Instant::now(),
+            Clock::Driven(now) => *now,
             #[cfg(test)]
             Clock::Manual(now) => *now.lock().expect("the test clock"),
+        }
+    }
+
+    fn live_now(&self) -> Instant {
+        match self {
+            Self::Driven(now) => *now,
+            _ => Instant::now(),
         }
     }
 
@@ -379,7 +387,7 @@ impl Clock {
     /// which therefore looks at it again soon.
     fn poll(&self) -> Option<Duration> {
         match self {
-            Clock::Wall => None,
+            Clock::Wall | Clock::Driven(_) => None,
             #[cfg(test)]
             Clock::Manual(_) => Some(Duration::from_millis(2)),
         }
@@ -491,7 +499,7 @@ fn configured_server(
     }
     Server {
         scenery: scenery(opts.map),
-        rates: Rates::new(Instant::now()),
+        rates: Rates::new(clock.live_now()),
         heard: Vec::new(),
         lobby_dirty: false,
         last_lobby_flush: None,
@@ -532,6 +540,216 @@ fn configured_server(
             .hello_deadline
             .unwrap_or(HELLO_DEADLINE)
             .clamp(Duration::from_nanos(1), HELLO_DEADLINE),
+    }
+}
+
+/// An in-process match with the same admission, lobby and tick turns as
+/// the listening server. The caller supplies elapsed time and framed bytes.
+/// No listener, per-peer worker, file writer or timer thread is started.
+pub struct MemoryHost {
+    server: Server,
+    peers: std::collections::BTreeMap<PlayerId, bota_wire::memory::Link>,
+    phase: MemoryPhase,
+}
+
+enum MemoryPhase {
+    Lobby {
+        start: Option<Instant>,
+        abandon: Option<Instant>,
+    },
+    Playing(Box<Running>),
+    Finished,
+}
+
+struct Running {
+    cfg: MatchConfig,
+    world: World,
+    pace: Pace,
+    inbox: Inbox,
+    progress: TurnState,
+    replay: ReplayWriter,
+}
+
+impl MemoryHost {
+    /// A seeded host with no file output. The monotonic origin is local
+    /// and only durations passed to [`Self::advance`] move its clock.
+    pub fn new(opts: ServerOpts) -> std::io::Result<Self> {
+        use crate::outside::{LimitClock, StopRequest};
+        let invalid = |message| std::io::Error::new(std::io::ErrorKind::InvalidInput, message);
+        check_opts(&opts).map_err(std::io::Error::other)?;
+        if opts.seed.is_none() {
+            return Err(invalid("in-memory matches require a seed"));
+        }
+        if opts.replay.is_some() || opts.meta.is_some() {
+            return Err(invalid("in-memory matches have no replay files"));
+        }
+        let secrets = draw_secrets(opts.seed, opts.match_id)?;
+        let mut server = configured_server(
+            opts,
+            secrets,
+            ReplayWriter::disabled(),
+            channel(),
+            Outside::on_clock(
+                None,
+                StopRequest::NEVER,
+                LimitClock::Manual(Default::default()),
+            ),
+            AdmissionDeadlines::default(),
+            #[cfg(test)]
+            TestHooks::default(),
+        );
+        server.clock = Clock::Driven(server.started);
+        server.rates = Rates::new(server.started);
+        let (start, abandon) = server.lobby_deadlines(server.started);
+        Ok(Self {
+            server,
+            peers: Default::default(),
+            phase: MemoryPhase::Lobby { start, abandon },
+        })
+    }
+
+    pub fn connect(&mut self) -> std::io::Result<PlayerId> {
+        if matches!(self.phase, MemoryPhase::Finished) {
+            return Err(std::io::ErrorKind::NotConnected.into());
+        }
+        if self.peers.len() >= crate::net::MAX_PENDING_CONNECTIONS {
+            return Err(std::io::ErrorKind::WouldBlock.into());
+        }
+        let id = self
+            .server
+            .reserve_peer(None)
+            .ok_or(std::io::ErrorKind::WouldBlock)?;
+        let (conn, link) = bota_wire::memory::Link::pair(
+            id,
+            &self.server.connection_terms(),
+            self.server.clock.now(),
+        )?;
+        self.server.conns.push(conn);
+        self.peers.insert(id, link);
+        Ok(id)
+    }
+
+    /// Consume up to one frame, returning false when this peer can send
+    /// no more. A partial frame stays with its connection.
+    pub fn input(&mut self, peer: PlayerId, input: &mut &[u8]) -> bool {
+        let Some(link) = self.peers.get_mut(&peer) else {
+            return false;
+        };
+        if matches!(self.phase, MemoryPhase::Finished) || self.server.conn(peer).is_none() {
+            return false;
+        }
+        if let Some(event) = link.server.receive(self.server.clock.now(), input) {
+            self.event(event);
+        }
+        self.server.conn(peer).is_some()
+    }
+
+    /// Poll a reply without advancing time. Drain any final replies after
+    /// the match result, including a queued refusal for an evicted peer.
+    pub fn recv(&mut self, peer: PlayerId) -> std::io::Result<Option<ServerMsg>> {
+        self.peers
+            .get_mut(&peer)
+            .ok_or(std::io::ErrorKind::NotConnected)?
+            .recv(self.server.clock.now())
+    }
+
+    pub fn disconnect(&mut self, peer: PlayerId) {
+        if let Some(mut link) = self.peers.remove(&peer)
+            && let Some(event) = link.server.disconnect()
+        {
+            self.event(event);
+        }
+    }
+
+    fn event(&mut self, event: NetEvent) {
+        match &mut self.phase {
+            MemoryPhase::Lobby { .. } => self.server.hear_in_lobby(event),
+            MemoryPhase::Playing(game) => {
+                self.server.match_event(
+                    event,
+                    &game.world,
+                    &game.cfg,
+                    &mut game.inbox,
+                    &mut game.replay,
+                );
+            }
+            MemoryPhase::Finished => {}
+        }
+    }
+
+    /// The last published tick, while a match is running.
+    pub fn tick(&self) -> Option<u32> {
+        match &self.phase {
+            MemoryPhase::Playing(game) => Some(game.world.tick),
+            _ => None,
+        }
+    }
+
+    /// Process due connection deadlines and at most one lobby transition
+    /// or simulation tick. Never wait for another peer or the wall clock.
+    pub fn advance(&mut self, elapsed: Duration) -> std::io::Result<Option<MatchEnd>> {
+        let now = self
+            .server
+            .clock
+            .now()
+            .checked_add(elapsed)
+            .filter(|at| at.checked_add(MAX_PICK_TIME).is_some())
+            .ok_or_else(|| {
+                std::io::Error::new(std::io::ErrorKind::InvalidInput, "host clock overflow")
+            })?;
+        self.server.clock = Clock::Driven(now);
+        let expired: Vec<_> = self
+            .peers
+            .values_mut()
+            .filter_map(|link| link.server.on_timeout(now))
+            .collect();
+        for event in expired {
+            self.event(event);
+        }
+        let end = match &mut self.phase {
+            MemoryPhase::Lobby { start, abandon } => {
+                let Some(lobby) = self
+                    .server
+                    .lobby_turn()
+                    .or_else(|| self.server.expire_lobby(now, *start, abandon))
+                else {
+                    return Ok(None);
+                };
+                if let Lobby::Match(mut cfg) = lobby {
+                    let world = self.server.create_world(&mut cfg)?;
+                    let mut replay = ReplayWriter::disabled();
+                    let (pace, inbox) = self.server.begin_match(&cfg, &world, &mut replay);
+                    self.phase = MemoryPhase::Playing(Box::new(Running {
+                        cfg: *cfg,
+                        world,
+                        pace,
+                        inbox,
+                        progress: TurnState::default(),
+                        replay,
+                    }));
+                    return Ok(None);
+                }
+                self.server.after_lobby(lobby)?
+            }
+            MemoryPhase::Playing(game) => {
+                game.pace.now = Some(now);
+                let Some(end) = self.server.tick_turn(
+                    &game.cfg,
+                    &mut game.world,
+                    &mut game.replay,
+                    &mut game.pace,
+                    &mut game.inbox,
+                    &mut game.progress,
+                ) else {
+                    return Ok(None);
+                };
+                self.server.close_all();
+                end
+            }
+            MemoryPhase::Finished => return Err(std::io::ErrorKind::NotConnected.into()),
+        };
+        self.phase = MemoryPhase::Finished;
+        Ok(Some(end))
     }
 }
 
@@ -843,47 +1061,6 @@ enum Admission {
     Referee,
 }
 
-struct Greeting {
-    role: Role,
-    name: String,
-    key: Option<SeatKey>,
-    wire_fingerprint: u64,
-    version: Option<String>,
-}
-
-impl Greeting {
-    fn from_message(message: ClientMsg) -> Result<Self, ClientMsg> {
-        match message {
-            ClientMsg::Hello {
-                role,
-                name,
-                key,
-                wire_fingerprint,
-            } => Ok(Self {
-                role,
-                name,
-                key,
-                wire_fingerprint,
-                version: None,
-            }),
-            ClientMsg::HelloVersion {
-                role,
-                name,
-                key,
-                wire_fingerprint,
-                version,
-            } => Ok(Self {
-                role,
-                name,
-                key,
-                wire_fingerprint,
-                version,
-            }),
-            other => Err(other),
-        }
-    }
-}
-
 struct Server {
     opts: ServerOpts,
     /// The map and its trees, told to whoever joins before the match starts.
@@ -1029,6 +1206,15 @@ struct Told<'a> {
     views: &'a mut TickViews,
 }
 
+#[derive(Default)]
+struct TurnState {
+    refused: Vec<RefusedOrder>,
+    empty_since: Option<Instant>,
+    waiting_since: Option<Instant>,
+    recorded_leaves: usize,
+    applied_leaves: usize,
+}
+
 /// The wall-clock timing of the tick loop.
 struct Pace {
     /// When the first tick began.
@@ -1037,7 +1223,6 @@ struct Pace {
     period: Duration,
     /// Lockstep: how long to wait for a straggler's acknowledgement.
     ack_timeout: Duration,
-    #[cfg(test)]
     now: Option<Instant>,
 }
 
@@ -1047,7 +1232,6 @@ impl Pace {
     }
 
     fn now(&self) -> Instant {
-        #[cfg(test)]
         if let Some(now) = self.now {
             return now;
         }
@@ -1263,12 +1447,11 @@ impl Server {
     /// Lets go of every connection that has not said Hello within
     /// [`HELLO_DEADLINE`].
     fn drop_strangers(&mut self, now: Instant) {
-        let timeout = self.hello_deadline();
-        let late: Vec<PlayerId> = self
+        let late: Vec<_> = self
             .conns
             .iter()
-            .filter(|c| now.saturating_duration_since(c.opened) >= timeout && !self.greeted(c.id))
-            .map(|c| c.id)
+            .filter(|conn| conn.hello_due().is_some_and(|due| due <= now))
+            .map(|conn| conn.id)
             .collect();
         for id in late {
             self.drop_conn(id);
@@ -1277,12 +1460,7 @@ impl Server {
 
     /// When the next connection still without a Hello runs out of time.
     fn next_stranger_deadline(&self) -> Option<Instant> {
-        let timeout = self.hello_deadline();
-        self.conns
-            .iter()
-            .filter(|c| !self.greeted(c.id))
-            .map(|c| c.opened + timeout)
-            .min()
+        self.conns.iter().filter_map(Connection::hello_due).min()
     }
 
     /// Reserves the next unique connection id, returning `None` instead of wrapping.
@@ -1297,24 +1475,31 @@ impl Server {
     /// ([`STRANGERS_SHARE_DIVISOR`]), lets a stranger go to make room (see
     /// [`Server::make_room`]), never a connection that said Hello; with none,
     /// the stream is let go.
-    fn adopt(&mut self, stream: Box<dyn FrameStream>) {
-        if let Some(peer) = stream.peer() {
+    fn reserve_peer(&mut self, source: Option<std::net::IpAddr>) -> Option<PlayerId> {
+        if let Some(peer) = source {
             let strangers = self.strangers().filter_map(|c| c.peer);
             if crate::net::over_bound(peer, strangers) {
-                return;
+                return None;
             }
         }
         if let Some(most) = self.opts.max_connections {
             let strangers = self.strangers().count();
             let full = self.conns.len().max(self.live.count()) >= most;
             let crowded = strangers >= (most / STRANGERS_SHARE_DIVISOR).max(1);
-            let from = stream.peer().map(crate::net::source);
+            let from = source.map(crate::net::source);
             if (full || crowded) && !self.make_room(most, from) {
-                return;
+                return None;
             }
         }
         let Some(id) = self.allocate_player_id() else {
             eprintln!("bota_server: player id space exhausted; refusing connection");
+            return None;
+        };
+        Some(id)
+    }
+
+    fn adopt(&mut self, stream: Box<dyn FrameStream>) {
+        let Some(id) = self.reserve_peer(stream.peer()) else {
             return;
         };
         let spawned = Connection::spawn(
@@ -1490,21 +1675,6 @@ impl Server {
         }
     }
 
-    /// Tells a peer built with another wire so, and the operator too, and
-    /// closes its connection.
-    fn refuse_wire(&mut self, id: PlayerId, theirs: u64) {
-        eprintln!(
-            "bota_server: player {} speaks wire {theirs:016x}, this server {WIRE_FINGERPRINT:016x}; closing its connection",
-            id.0
-        );
-        if let Some(conn) = self.conn(id) {
-            conn.send(&ServerMsg::WireMismatch {
-                server_fingerprint: WIRE_FINGERPRINT,
-            });
-        }
-        self.drop_conn(id);
-    }
-
     /// A Hello: seats players and bots, registers spectators and referees.
     ///
     /// Returns whether the peer was accepted; one that was not is told why
@@ -1514,8 +1684,15 @@ impl Server {
         if self.greeted(id) {
             return true; // a second Hello changes nothing
         }
-        if !bota_core::admits_wire(hello.wire_fingerprint) {
-            self.refuse_wire(id, hello.wire_fingerprint);
+        if let Err(mismatch) = hello.check_wire(WIRE_FINGERPRINT, bota_core::admits_wire) {
+            eprintln!(
+                "bota_server: player {} speaks wire {:016x}, this server {WIRE_FINGERPRINT:016x}; closing its connection",
+                id.0, hello.wire_fingerprint
+            );
+            if let Some(conn) = self.conn(id) {
+                conn.send(&mismatch);
+            }
+            self.drop_conn(id);
             return false;
         }
         let admitted = self.admit_greeting(id, hello, info.is_some());
@@ -1775,18 +1952,14 @@ impl Server {
                 let held = hold.held.load(SeqCst);
                 hold.holding.store(held, SeqCst);
                 if held {
-                    self.drop_strangers(Instant::now());
+                    self.drop_strangers(self.clock.live_now());
                     std::thread::sleep(Duration::from_millis(1));
                     continue;
                 }
             }
-            if let Some(reason) = self.outside_ends() {
-                return Lobby::Aborted(reason);
+            if let Some(ended) = self.lobby_turn() {
+                return ended;
             }
-            if self.run_pick_clock(self.clock.now()) {
-                return self.close_lobby();
-            }
-            self.flush_lobby();
             let now = self.clock.now();
             let deadline = start_by
                 .into_iter()
@@ -1807,6 +1980,20 @@ impl Server {
                 return ended;
             }
         }
+    }
+
+    fn lobby_turn(&mut self) -> Option<Lobby> {
+        if let Some(reason) = self.outside_ends() {
+            return Some(Lobby::Aborted(reason));
+        }
+        if self.left_during_picks() {
+            return Some(Lobby::Abandoned { absent: Vec::new() });
+        }
+        if self.run_pick_clock(self.clock.now()) {
+            return Some(self.close_lobby());
+        }
+        self.flush_lobby();
+        None
     }
 
     fn expire_lobby(
@@ -2084,7 +2271,7 @@ impl Server {
     /// meanwhile.
     fn lobby_event(&mut self, deadline: Option<Instant>) -> Option<NetEvent> {
         loop {
-            self.drop_strangers(Instant::now());
+            self.drop_strangers(self.clock.live_now());
             let now = self.clock.now();
             if deadline.is_some_and(|deadline| now >= deadline) {
                 return None;
@@ -2095,7 +2282,7 @@ impl Server {
                 .into_iter()
                 .chain(
                     self.next_stranger_deadline()
-                        .map(|due| due.saturating_duration_since(Instant::now())),
+                        .map(|due| due.saturating_duration_since(self.clock.live_now())),
                 )
                 .chain(self.poll())
                 .min();
@@ -2385,19 +2572,8 @@ impl Server {
     /// Runs the match to its end; a setup the match rules refuse ends the server with that
     /// refusal, before anything is told or recorded.
     fn match_phase(&mut self, mut cfg: MatchConfig) -> std::io::Result<MatchEnd> {
-        cfg.validate().map_err(|error| {
-            std::io::Error::other(format!("the match setup was refused: {error}"))
-        })?;
+        let mut world = self.create_world(&mut cfg)?;
         let mut replay = std::mem::replace(&mut self.replay, ReplayWriter::disabled());
-        let mut world = if self.ability_draft {
-            let kits =
-                crate::game::apply_auto_ability_draft(&mut cfg).map_err(std::io::Error::other)?;
-            World::new_ability_draft(&cfg, &kits).map_err(|error| {
-                std::io::Error::other(format!("the match setup was refused: {error}"))
-            })?
-        } else {
-            World::for_match(&cfg, cfg.rng())
-        };
         let end = self.play_match(&cfg, &mut world, &mut replay);
         let replay_truncated = replay.finish();
         let end = with_truncated(end, replay_truncated);
@@ -2419,6 +2595,20 @@ impl Server {
         }
         self.close_all();
         Ok(end)
+    }
+
+    fn create_world(&self, cfg: &mut MatchConfig) -> std::io::Result<World> {
+        cfg.validate().map_err(|error| {
+            std::io::Error::other(format!("the match setup was refused: {error}"))
+        })?;
+        if self.ability_draft {
+            let kits = crate::game::apply_auto_ability_draft(cfg).map_err(std::io::Error::other)?;
+            World::new_ability_draft(cfg, &kits).map_err(|error| {
+                std::io::Error::other(format!("the match setup was refused: {error}"))
+            })
+        } else {
+            Ok(World::for_match(cfg, cfg.rng()))
+        }
     }
 
     fn play_match(
@@ -2443,10 +2633,9 @@ impl Server {
         self.record_identities(replay);
         let period = Duration::from_nanos(1_000_000_000 / u64::from(self.opts.tick_rate.max(1)));
         let pace = Pace {
-            started: Instant::now(),
+            started: self.clock.live_now(),
             period,
             ack_timeout: period * self.opts.ack_timeout_ticks.max(1),
-            #[cfg(test)]
             now: None,
         };
         let inbox = Inbox {
@@ -2475,59 +2664,75 @@ impl Server {
         pace: &mut Pace,
         inbox: &mut Inbox,
     ) -> MatchEnd {
-        let mut refused = Vec::new();
-        let mut empty_since = None;
-        let mut recorded_leaves = 0;
-        let mut applied_leaves = 0;
+        let mut state = TurnState::default();
         loop {
-            if let Some(slot) = world.debug_pause_request.take()
-                && let Some(team) = world.seat(slot).map(|seat| seat.team)
-            {
-                inbox.pause.start_debug(slot, team, pace.now());
-                self.update_pause(world, &mut inbox.pause, pace, replay);
-            }
-            if let Some(reason) = self.gather_input(world, cfg, inbox, pace, replay) {
-                break self.abort_match(reason, world, cfg, replay);
-            }
-            self.record_heard(replay);
-            for left in &self.left[recorded_leaves..] {
-                replay.record(&ReplayRecord::Leave {
-                    tick: left.tick,
-                    slot: left.slot,
-                });
-            }
-            recorded_leaves = self.left.len();
-            let forfeit = self.forfeit(inbox);
-            if world.victor().is_none()
-                && forfeit.is_none()
-                && self.deserted(&mut empty_since, pace.now())
-            {
-                eprintln!("bota_server: every seat is empty; the match is abandoned");
-                break MatchEnd::Abandoned {
-                    leaves: self.left.clone(),
-                    absent: Vec::new(),
-                };
-            }
-            let was_paused = inbox.pause.active.is_some();
-            let paused = self.update_pause(world, &mut inbox.pause, pace, replay);
-            if (paused || was_paused) && forfeit.is_none() {
-                continue;
-            }
-            for left in &self.left[applied_leaves..] {
-                world.abandon_seat(left.slot);
-            }
-            applied_leaves = self.left.len();
-            if !paused {
-                self.advance_match_tick(world, inbox, replay, &mut refused);
-            }
-            let decided = world
-                .victor()
-                .map(|winner| (winner, None))
-                .or_else(|| forfeit.map(|(winner, slot)| (winner, Some(slot))));
-            if let Some((winner, left)) = decided {
-                break self.finish_match(world, cfg, replay, winner, left);
+            if let Some(end) = self.tick_turn(cfg, world, replay, pace, inbox, &mut state) {
+                return end;
             }
         }
+    }
+
+    fn tick_turn(
+        &mut self,
+        cfg: &MatchConfig,
+        world: &mut World,
+        replay: &mut ReplayWriter,
+        pace: &mut Pace,
+        inbox: &mut Inbox,
+        state: &mut TurnState,
+    ) -> Option<MatchEnd> {
+        if let Some(slot) = world.debug_pause_request.take()
+            && let Some(team) = world.seat(slot).map(|seat| seat.team)
+        {
+            inbox.pause.start_debug(slot, team, pace.now());
+            self.update_pause(world, &mut inbox.pause, pace, replay);
+        }
+        if matches!(self.clock, Clock::Driven(_)) {
+            let since = state.waiting_since.unwrap_or(pace.started);
+            let due = self.gather_deadline(world, inbox, pace, since);
+            if !self.turn_ready(world, inbox, pace.now(), due) {
+                return None;
+            }
+            state.waiting_since = Some(pace.now());
+        } else if let Some(reason) = self.gather_input(world, cfg, inbox, pace, replay) {
+            return Some(self.abort_match(reason, world, cfg, replay));
+        }
+        self.record_heard(replay);
+        for left in &self.left[state.recorded_leaves..] {
+            replay.record(&ReplayRecord::Leave {
+                tick: left.tick,
+                slot: left.slot,
+            });
+        }
+        state.recorded_leaves = self.left.len();
+        let forfeit = self.forfeit(inbox);
+        if world.victor().is_none()
+            && forfeit.is_none()
+            && self.deserted(&mut state.empty_since, pace.now())
+        {
+            eprintln!("bota_server: every seat is empty; the match is abandoned");
+            return Some(MatchEnd::Abandoned {
+                leaves: self.left.clone(),
+                absent: Vec::new(),
+            });
+        }
+        let was_paused = inbox.pause.active.is_some();
+        let paused = self.update_pause(world, &mut inbox.pause, pace, replay);
+        if (paused || was_paused) && forfeit.is_none() {
+            return None;
+        }
+        for left in &self.left[state.applied_leaves..] {
+            world.abandon_seat(left.slot);
+        }
+        state.applied_leaves = self.left.len();
+        if !paused {
+            self.advance_match_tick(world, inbox, replay, &mut state.refused);
+        }
+        let decided = world
+            .victor()
+            .map(|winner| (winner, None))
+            .or_else(|| forfeit.map(|(winner, slot)| (winner, Some(slot))));
+        decided.map(|(winner, left)| self.finish_match(world, cfg, replay, winner, left))
     }
 
     fn advance_match_tick(
@@ -3031,6 +3236,13 @@ impl Server {
         }
     }
 
+    fn turn_ready(&self, world: &World, inbox: &Inbox, now: Instant, deadline: Instant) -> bool {
+        now >= deadline
+            || (inbox.pause.active.is_none()
+                && self.opts.mode == TickMode::Lockstep
+                && self.all_acked(world.tick, &inbox.acks))
+    }
+
     /// Waits out the tick according to the mode, handling messages meanwhile. The wait is never
     /// longer than the outside's next look ([`Self::outside_looks_again`]), so a request to stop
     /// or a limit that falls due ends the match from here, within that look, even while a
@@ -3058,14 +3270,7 @@ impl Server {
             if let Some(reason) = self.outside_ends() {
                 return Some(reason);
             }
-            if inbox.pause.active.is_none()
-                && self.opts.mode == TickMode::Lockstep
-                && self.all_acked(world.tick, &inbox.acks)
-            {
-                return None;
-            }
-            let now = pace.now();
-            if now >= deadline {
+            if self.turn_ready(world, inbox, pace.now(), deadline) {
                 return None;
             }
             #[cfg(test)]
@@ -3128,7 +3333,7 @@ impl Server {
         else {
             return false;
         };
-        let now = Instant::now();
+        let now = self.clock.live_now();
         if matches!(msg, ClientMsg::Pause) {
             let any_dc = self.has_disconnected(Team::Radiant) || self.has_disconnected(Team::Dire);
             let early_banned = !any_dc
@@ -3326,7 +3531,7 @@ impl Server {
         {
             conn.send(&ServerMsg::PauseChanged {
                 tick: world.tick,
-                pause: active.view(self.has_disconnected(active.team), Instant::now()),
+                pause: active.view(self.has_disconnected(active.team), self.clock.live_now()),
             });
         }
     }

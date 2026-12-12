@@ -277,6 +277,10 @@ impl PeerBudget {
         Standing::from_u8(self.standing.load(Ordering::Acquire))
     }
 
+    pub(super) fn awaiting_hello(&self) -> bool {
+        self.standing() == Standing::Handshake
+    }
+
     pub(super) fn is_closed(&self) -> bool {
         self.closed.load(Ordering::Acquire)
     }

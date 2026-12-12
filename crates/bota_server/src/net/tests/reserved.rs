@@ -602,142 +602,81 @@ fn a_referee_reaches_the_lobby_over_tcp() {
     clock.advance(deadline);
 }
 
-/// The referee stays connected until the host parts. There is no live
-/// socket or wall-clock receive loop in this scenario.
-struct Referee {
-    hello: Option<Vec<u8>>,
-    closed: mpsc::Receiver<()>,
-}
-
-impl crate::net::FrameSource for Referee {
-    fn next_frame(&mut self) -> Result<Vec<u8>, crate::net::ReadEnd> {
-        if let Some(hello) = self.hello.take() {
-            return Ok(hello);
-        }
-        let _ = self.closed.recv();
-        Err(crate::net::ReadEnd::Gone)
-    }
-}
-
-struct Report {
-    clock: crate::game_loop::Clock,
-    start_after: Duration,
-    messages: mpsc::SyncSender<ServerMsg>,
-    closed: mpsc::Sender<()>,
-}
-
-impl crate::net::FrameSink for Report {
-    fn send_frames(&mut self, bytes: Vec<u8>) -> std::io::Result<()> {
-        let mut frames = FrameReader::new();
-        frames.push(&bytes);
-        while let Some(message) = frames.next_message::<ServerMsg>().expect("server frame") {
-            if matches!(message, ServerMsg::Ping) {
-                continue;
-            }
-            let lobby = matches!(message, ServerMsg::LobbyState { .. });
-            self.messages
-                .try_send(message)
-                .expect("bounded referee transcript");
-            if lobby {
-                self.clock.advance(self.start_after);
-            }
-        }
-        assert!(frames.is_empty());
-        Ok(())
-    }
-
-    fn hang_up(&mut self) {
-        let _ = self.closed.send(());
-    }
-
-    fn shut_read(&mut self) {
-        self.hang_up();
-    }
-}
-
-#[test]
-fn an_unjoined_match_reports_its_result_but_no_ticks_to_the_referee() {
-    use crate::game_loop::{Clock, TestHooks, run_hooked};
-    use crate::net::Split;
-
+fn unjoined_match() -> (crate::game_loop::MemoryHost, PlayerId, u32) {
+    use crate::game_loop::MemoryHost;
     let mut opts = reserved(8);
     opts.mode = TickMode::Lockstep;
     opts.map = bota_core::DOTA_ID;
     opts.rules = bota_proto::RulePreset::SoloMid;
-    let start_after = Duration::from_millis(300);
-    opts.start_after = Some(start_after);
-    let clock = Clock::manual();
+    let deadline = Duration::from_millis(300);
+    opts.start_after = Some(deadline);
+    let mut host = MemoryHost::new(opts).expect("seeded match");
+    let peer = host.connect().expect("referee link");
     let hello = ClientMsg::hello(
         Role::Referee,
         "referee",
         Some(REFEREE),
         bota_core::WIRE_FINGERPRINT,
     );
-    let (messages, transcript) = mpsc::sync_channel(16);
-    let (closed, wait) = mpsc::channel();
-    let stream = Split {
-        source: Box::new(Referee {
-            hello: Some(encode_frame_to_vec(&hello).unwrap()),
-            closed: wait,
-        }),
-        sink: Box::new(Report {
-            clock: clock.clone(),
-            start_after,
-            messages,
-            closed,
-        }),
-        socket: None,
+    let frame = encode_frame_to_vec(&hello).unwrap();
+    for byte in &frame {
+        assert!(host.input(peer, &mut std::slice::from_ref(byte)));
+    }
+    let mut read = || host.recv(peer).expect("decodable referee message");
+    assert!(matches!(
+        read(),
+        Some(ServerMsg::Welcome { slot: None, .. })
+    ));
+    assert!(matches!(read(), Some(ServerMsg::Scenery { .. })));
+    assert!(matches!(read(), Some(ServerMsg::LobbyState { slots, .. }) if slots.len() == 2));
+    assert!(read().is_none());
+    let before = deadline - Duration::from_micros(1);
+    assert!(host.advance(before).unwrap().is_none());
+    assert!(host.recv(peer).unwrap().is_none(), "still in the lobby");
+    assert!(host.advance(deadline - before).unwrap().is_none());
+    let Some(ServerMsg::MatchStart { info }) = host.recv(peer).unwrap() else {
+        panic!("start at the lobby deadline");
     };
-    let links = Listeners::in_memory(vec![Box::new(stream)]).unwrap();
-    let hooks = TestHooks {
-        clock,
-        ..Default::default()
-    };
-    let (finished, result) = mpsc::channel();
-    thread::spawn(move || {
-        let _ = finished.send(run_hooked(links, opts, hooks));
-    });
-    let end = result
-        .recv_timeout(HANG_GUARD)
-        .expect("one guard for the whole host run")
-        .expect("clean end");
-    let MatchEnd::Over {
+    assert_eq!(info.picks.len(), 2, "the host chose both heroes");
+    (host, peer, u32::from(info.tick_rate))
+}
+
+#[test]
+fn the_host_yields_at_the_tick_limit_while_the_match_is_still_running() {
+    let (mut host, peer, _) = unjoined_match();
+    assert!(host.advance(Duration::ZERO).unwrap().is_none());
+    assert_eq!(host.tick(), Some(1));
+    assert!(host.recv(peer).unwrap().is_none());
+}
+
+#[test]
+fn an_unjoined_match_reports_its_result_but_no_ticks_to_the_referee() {
+    let (mut host, peer, rate) = unjoined_match();
+    // No seat owes an acknowledgement. Each turn consumes at most one
+    // lockstep tick, even if the match never reaches a result.
+    let tick_limit = 3600 * rate;
+    let end = (0..tick_limit).find_map(|_| host.advance(Duration::ZERO).unwrap());
+    let Some(MatchEnd::Over {
         winner,
         report,
         left: None,
         ..
-    } = end
+    }) = end
     else {
-        panic!("an unjoined Solo Mid match plays to a result: {end:?}");
+        panic!("expected a winner in {tick_limit} ticks, got {end:?}");
     };
-
-    let messages: Vec<_> = transcript.try_iter().collect();
-    let [
-        ServerMsg::Welcome { slot: None, .. },
-        ServerMsg::Scenery { .. },
-        ServerMsg::LobbyState { slots, .. },
-        ServerMsg::MatchStart { info },
-        ServerMsg::MatchOver {
-            winner: told,
-            stats,
-        },
-    ] = messages.as_slice()
-    else {
-        panic!("the referee must hear the lobby and the result but no ticks: {messages:?}");
-    };
-    assert_eq!(slots.len(), 2);
-    assert_eq!(info.picks.len(), 2, "the host chose both heroes");
-    assert_eq!(*told, winner);
-    assert_eq!(*stats, report.stats);
+    let stats = report.stats;
     assert_ne!(winner, Team::Neutral, "one side's mid tower fell first");
     assert!(stats.slots.iter().all(|slot| slot.deaths == 0));
     assert!(stats.duration > bota_core::rules::SOLO_MID_PREGAME_TICKS);
-    let tick_limit = 3600 * u32::from(info.tick_rate);
-    assert!(
-        stats.duration <= tick_limit,
-        "one simulated hour is the test budget"
-    );
+    assert!(stats.duration <= tick_limit);
     assert_eq!(stats.slots.len(), 2);
+    assert_eq!(
+        host.recv(peer).unwrap(),
+        Some(ServerMsg::MatchOver { winner, stats }),
+        "no snapshots, orders or events before the result"
+    );
+    assert!(host.recv(peer).unwrap().is_none());
 }
 
 /// A lobby started below its seats: one reserved seat on Map2 and nobody against it. The match

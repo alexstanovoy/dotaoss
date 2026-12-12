@@ -53,6 +53,7 @@ pub struct Connection {
     /// Ticks queued for the peer; each adds to its allowance.
     ticks_sent: Arc<AtomicU32>,
     hello: Weak<HelloWindow>,
+    hello_deadline: Instant,
     threaded: bool,
 }
 
@@ -175,6 +176,9 @@ impl Connection {
             socket,
         } = stream.split(id, terms.idle_timeout)?;
         let opened = Instant::now();
+        let hello_deadline = opened.checked_add(hello_window).ok_or_else(|| {
+            io::Error::new(io::ErrorKind::InvalidInput, "hello deadline overflows")
+        })?;
         let outbox = Outbox::new(terms.linger);
         let budget = terms.inbound.peer(terms.idle_timeout);
         let socket = Arc::new(Mutex::new(socket));
@@ -184,7 +188,11 @@ impl Connection {
         // Normally the server sends a graceful close at the Hello deadline. A peer that will
         // not read it, or a paused server, cannot extend the socket's lifetime indefinitely.
         let deadline = deadlines.arm(
-            opened + hello_window + super::STRANGER_CLOSE_GRACE,
+            hello_deadline
+                .checked_add(super::STRANGER_CLOSE_GRACE)
+                .ok_or_else(|| {
+                    io::Error::new(io::ErrorKind::InvalidInput, "close deadline overflows")
+                })?,
             move || {
                 blocked_reader.close();
                 blocked_writer.abort();
@@ -215,6 +223,7 @@ impl Connection {
             budget,
             ticks_sent,
             hello: Arc::downgrade(&hello),
+            hello_deadline,
             threaded: true,
         };
         if let Err(error) = thread::Builder::new().spawn(move || {
@@ -230,6 +239,9 @@ impl Connection {
     /// Adopt an ordered byte link driven by the caller. No socket, worker
     /// or timer is created. Deliver each returned event before reading on.
     pub fn in_memory(id: PlayerId, terms: &Terms<'_>, now: Instant) -> io::Result<(Self, Conn)> {
+        let hello_deadline = now.checked_add(super::HELLO_DEADLINE).ok_or_else(|| {
+            io::Error::new(io::ErrorKind::InvalidInput, "hello deadline overflows")
+        })?;
         let socket = Arc::new(Mutex::new(None));
         let hello = Arc::new(HelloWindow {
             deadline: None,
@@ -249,6 +261,7 @@ impl Connection {
             budget,
             ticks_sent,
             hello: Arc::downgrade(&hello),
+            hello_deadline,
             threaded: false,
         };
         let link = Conn {
@@ -259,6 +272,7 @@ impl Connection {
             last_read: now,
             now,
             hello: Some(hello),
+            hello_deadline,
             bytes: Vec::new(),
             written: 0,
             closed: false,
@@ -284,6 +298,11 @@ impl Connection {
     #[cfg(any(test, feature = "test-support"))]
     pub fn test_output(&self) -> Option<Vec<u8>> {
         self.outbox.take_for_test()
+    }
+
+    /// The first successful grant cancels the greeting deadline.
+    pub fn hello_due(&self) -> Option<Instant> {
+        self.budget.awaiting_hello().then_some(self.hello_deadline)
     }
 
     /// Promotes a greeted non-seat peer (spectator or referee) from its one-frame handshake slot
@@ -510,6 +529,7 @@ pub struct Conn {
     last_read: Instant,
     now: Instant,
     hello: Option<Arc<HelloWindow>>,
+    hello_deadline: Instant,
     bytes: Vec<u8>,
     written: usize,
     closed: bool,
@@ -551,11 +571,12 @@ impl Conn {
     }
 
     fn expires(&self) -> Option<Instant> {
-        let hello = self.hello.as_ref()?;
-        let unwelcomed = hello.hold.ungreeted.load(Ordering::Acquire);
-        let admission = unwelcomed
-            .then(|| self.receiver.opened.checked_add(super::HELLO_DEADLINE))
-            .flatten();
+        self.hello.as_ref()?;
+        let admission = self
+            .receiver
+            .budget
+            .awaiting_hello()
+            .then_some(self.hello_deadline);
         let idle = self
             .idle_timeout
             .and_then(|limit| self.last_read.checked_add(limit));

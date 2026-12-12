@@ -52,6 +52,20 @@ impl Greeting {
         }
     }
 
+    /// The host supplies its compatibility policy. A rejection names
+    /// the host's fingerprint for the client's single negotiation attempt.
+    pub fn check_wire(
+        &self,
+        server_fingerprint: u64,
+        admits: impl FnOnce(u64) -> bool,
+    ) -> Result<(), Box<ServerMsg>> {
+        if admits(self.wire_fingerprint) {
+            Ok(())
+        } else {
+            Err(Box::new(ServerMsg::WireMismatch { server_fingerprint }))
+        }
+    }
+
     fn message(self) -> ClientMsg {
         ClientMsg::hello_with_version(
             self.role,

@@ -6,6 +6,8 @@ mod frame;
 mod unpack;
 pub use unpack::Unpacker;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod memory;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod server;
 
 pub mod client;
