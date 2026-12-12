@@ -20,7 +20,6 @@ bota_replay = { path = "../crates/bota_replay", features = ["reader"] }
 bota_server = { path = "../crates/bota_server" }
 libfuzzer-sys = "0.4"
 serde = "1"
-signal-hook = "0.3"
 
 [workspace]
 members = ["."]

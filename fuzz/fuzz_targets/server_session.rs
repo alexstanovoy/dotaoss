@@ -1,26 +1,19 @@
-//! A whole server, lobby then match, fed what hostile connections send over
-//! real loopback sockets: Hellos of every role (a referee key the server
-//! knows among them), picks, readiness, orders, acknowledgements, views and
-//! raw bytes that are no message.
+//! The real host consumes up to four in-memory byte streams, including
+//! raw fragments and framed messages. Each stream ends at EOF. No port,
+//! SIGPIPE handler or reader threads in the harness.
 //!
-//! An input is pieces: the first byte picks the connection (low two bits)
-//! and whether the rest goes out as raw bytes (bit 2) rather than as one
-//! framed message. Then every connection hangs up and the server must end
-//! the match by itself, soon: a panic or a server that hangs fails the run.
-//! Seat claims are taken out of Hellos, since a claimed seat keeps an empty
-//! match going to its end.
+//! In each piece, bits 0–1 select the peer and bit 2 selects raw bytes.
+//! Keep the corpus format compatible with the session seed generator.
 #![no_main]
 
-use std::io::{Read, Write};
-use std::net::{Shutdown, TcpListener, TcpStream};
+use std::io::Cursor;
 use std::num::NonZeroU32;
-use std::sync::atomic::AtomicBool;
-use std::sync::{Arc, OnceLock};
-use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use bota_proto::{ClientMsg, MapId, SeatKey, TickMode, decode_payload, encode_frame_to_vec};
-use bota_server::game_loop::{ServerOpts, run};
+use bota_server::game_loop::{MatchEnd, ServerOpts, run_with};
+use bota_server::net::{FrameStream, Listeners};
+use bota_server::outside::{Outside, StopRequest, TimeLimit};
 use bota_server::spectators::Spectators;
 use libfuzzer_sys::fuzz_target;
 
@@ -29,8 +22,6 @@ use libfuzzer_sys::fuzz_target;
 const REFEREE: [u8; 32] = [7; 32];
 /// Pieces one input may send.
 const MAX_PIECES: usize = 48;
-/// How long the server may take to end once everyone hung up.
-const END_WITHIN: Duration = Duration::from_secs(20);
 
 fn opts() -> ServerOpts {
     ServerOpts {
@@ -74,18 +65,6 @@ fn opts() -> ServerOpts {
     }
 }
 
-/// A connection whose incoming bytes a thread of its own reads and drops, so
-/// the server never waits on it.
-fn dial(address: &str) -> Option<TcpStream> {
-    let stream = TcpStream::connect(address).ok()?;
-    let mut reader = stream.try_clone().ok()?;
-    thread::spawn(move || {
-        let mut sink = [0u8; 16 * 1024];
-        while matches!(reader.read(&mut sink), Ok(read) if read > 0) {}
-    });
-    Some(stream)
-}
-
 /// The bytes one piece puts on the wire.
 fn wire(raw: bool, body: &[u8]) -> Option<Vec<u8>> {
     if raw {
@@ -100,51 +79,27 @@ fn wire(raw: bool, body: &[u8]) -> Option<Vec<u8>> {
     encode_frame_to_vec(&msg).ok()
 }
 
-/// libFuzzer's `main` is not Rust's, which ignores SIGPIPE: without a
-/// handler a write to a connection the other side closed ends the run.
-fn handle_sigpipe() {
-    static HANDLED: OnceLock<Arc<AtomicBool>> = OnceLock::new();
-    HANDLED.get_or_init(|| {
-        let flag = Arc::new(AtomicBool::new(false));
-        signal_hook::flag::register(signal_hook::consts::SIGPIPE, Arc::clone(&flag))
-            .expect("a SIGPIPE handler");
-        flag
-    });
-}
-
 fuzz_target!(|data: &[u8]| {
-    handle_sigpipe();
-    let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
-    let address = listener.local_addr().expect("bound").to_string();
-    let server = thread::spawn(move || run(listener, opts()));
-    let mut conns: Vec<Option<TcpStream>> = (0..4).map(|_| None).collect();
+    let mut peers: [Vec<u8>; 4] = std::array::from_fn(|_| Vec::new());
     for piece in bota_fuzz::frames(data).take(MAX_PIECES) {
         let Some((&head, body)) = piece.split_first() else {
             continue;
         };
-        let at = usize::from(head & 3);
-        let Some(bytes) = wire(head & 4 != 0, body) else {
-            continue;
-        };
-        if conns[at].is_none() {
-            conns[at] = dial(&address);
-        }
-        if let Some(conn) = conns[at].as_mut()
-            && conn.write_all(&bytes).is_err()
-        {
-            conns[at] = None;
+        if let Some(bytes) = wire(head & 4 != 0, body) {
+            peers[usize::from(head & 3)].extend_from_slice(&bytes);
         }
     }
-    for conn in conns.into_iter().flatten() {
-        let _ = conn.shutdown(Shutdown::Both);
-    }
-    let hung_up = Instant::now();
-    while !server.is_finished() {
-        assert!(hung_up.elapsed() < END_WITHIN, "the server never ended");
-        thread::sleep(Duration::from_millis(1));
-    }
-    server
-        .join()
-        .expect("the server thread")
-        .expect("a clean end");
+    let streams = peers
+        .into_iter()
+        .filter(|input| !input.is_empty())
+        .map(|input| Box::new(Cursor::new(input)) as Box<dyn FrameStream>)
+        .collect();
+    let listeners = Listeners::in_memory(streams).expect("four peers fit");
+    let guard = TimeLimit::new(Duration::from_secs(20), Duration::ZERO);
+    let end = run_with(listeners, opts(), Outside::new(guard, StopRequest::NEVER))
+        .expect("the match ends cleanly after EOF");
+    assert!(
+        !matches!(end, MatchEnd::Aborted { .. }),
+        "the server never ended"
+    );
 });

@@ -122,7 +122,6 @@ dependencies = [
  "bota_server",
  "libfuzzer-sys",
  "serde",
- "signal-hook",
 ]
 
 [[package]]
