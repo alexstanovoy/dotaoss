@@ -4,10 +4,8 @@
 use bota_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, HeroId, Vec2, fixed};
 use bota_testkit::{ARENA_WEST, DurationExt, Seat, TestServer, arena_east};
 
-/// Dota phases the thrown unit throughout Toss. bota stuns it and leaves collision enabled.
-/// The Toss modifier at `crates/bota_server/src/game/systems/tiny.rs:389` omits phasing.
+/// Toss stuns and phases the grabbed unit for its flight.
 #[test]
-#[ignore = "pv3 RED: W11 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_tiny_toss_phases_the_airborne_unit() {
     let (mut s, [tiny, foe]) = TestServer::arena([
         Seat::rad(HeroId::TINY).learn(Ab::TINY_TOSS, 1).passive(),

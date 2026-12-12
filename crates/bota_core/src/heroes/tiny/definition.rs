@@ -1,5 +1,17 @@
 unit!(400);
 
+pub const TOSS_TARGETS: TargetFilter = TargetFilter::of(
+    &[
+        bota_proto::UnitKind::Hero,
+        bota_proto::UnitKind::CreepMelee,
+        bota_proto::UnitKind::CreepFlagbearer,
+        bota_proto::UnitKind::CreepRanged,
+        bota_proto::UnitKind::CreepSiege,
+        bota_proto::UnitKind::CreepNeutral,
+    ],
+    true,
+);
+
 pub const HERO_DEF: HeroDef = hero_def!(
     registry,
     [
@@ -20,7 +32,7 @@ abilities!(
     TINY_TOSS
         .with_aim(Aim::Unit)
         .with_at_an_enemy(false)
-        .with_targets(TargetFilter::HEROES_AND_BASIC)
+        .with_targets(TOSS_TARGETS)
         .with_cast_range(CastRange::Levels(data::TINY_TOSS.cast_range)),
     TINY_TREE_GRAB
         .with_aim(Aim::Point)
@@ -50,8 +62,13 @@ pub const EFFECTS: &[EffectDef] = &[
         strong_dispellable: true,
         resist: crate::Resist::Fixed,
         ..effect!(debuff, TINY_AVALANCHE_STUN)
+            .with_states(crate::StateRow::always(crate::State::STUNNED))
     },
-    effect!(debuff, TINY_TOSS),
+    effect!(debuff, TINY_TOSS).with_states(crate::StateRow::always(
+        crate::State::STUNNED
+            .union(crate::State::PHASED)
+            .union(crate::State::FLYING_MOVEMENT),
+    )),
     effect!(buff, TINY_TREE_GRAB),
     effect!(dispellable_debuff, TINY_GROW_LAND_SLOW).with_stat(stats::grow_land_slow),
 ];

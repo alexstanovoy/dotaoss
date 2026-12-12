@@ -1,13 +1,14 @@
 //! Tiny (`npc_dota_hero_tiny`) abilities: Avalanche, Toss, Tree Grab / Tree Throw,
 //! Tree Volley (Aghanim's Scepter), Grow, and Insurmountable (innate).
 
-use bota_core::heroes::tiny::data::{TINY_TOSS, TINY_TREE_GRAB};
+use bota_core::heroes::tiny::TOSS_TARGETS;
+use bota_core::heroes::tiny::data::TINY_TREE_GRAB;
 use bota_core::{
-    Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, clamp_to_map, isqrt64, kind_def,
+    Dispel as CoreDispel, ModFlags, ModifierKind as Mk, StatDelta, isqrt64, kind_def,
     move_towards, per_tick, rules,
 };
 use bota_proto::{
-    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team, UnitKind,
+    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team,
     Vec2,
 };
 
@@ -107,25 +108,10 @@ fn dist_units(a: Vec2, b: Vec2) -> i32 {
     (isqrt64(a.distance_squared(b)) >> Fixed::FRAC_BITS) as i32
 }
 
-#[inline]
-fn is_tossable_kind(kind: UnitKind) -> bool {
-    matches!(
-        kind,
-        UnitKind::Hero
-            | UnitKind::CreepMelee
-            | UnitKind::CreepFlagbearer
-            | UnitKind::CreepRanged
-            | UnitKind::CreepSiege
-            | UnitKind::CreepNeutral
-    )
-}
-
 impl World {
     /// Whether `unit` is currently airborne from Tiny's Toss.
     pub(crate) fn is_tossed(&self, unit: Entity) -> bool {
-        self.modifiers
-            .get(unit)
-            .is_some_and(|m| m.active().any(|h| h.kind.effect_id() == Ef::TINY_TOSS))
+        self.wears_effect(unit, Ef::TINY_TOSS)
     }
 
     /// Q — Avalanche: launches a rockslide to target point dealing 5 waves of Magical damage
@@ -189,7 +175,7 @@ impl World {
                 continue;
             }
             let amp = self.outgoing_spell_amp_bp(Some(wave.caster), Dk::Magical);
-            let stun_mod = Mk::state(Ef::TINY_AVALANCHE_STUN, ModFlags::STUNNED);
+            let stun_mod = Mk::Marker { effect: Ef::TINY_AVALANCHE_STUN };
             for enemy in self.enemy_area_targets(
                 wave.caster,
                 wave.center,
@@ -244,9 +230,7 @@ impl World {
         let idx = lvl.min(3);
         let from = self.pos(caster)?;
         let side = self.team.get(caster).copied()?;
-        let range = TINY_TOSS.cast_range[idx.min(TINY_TOSS.cast_range.len() - 1)];
-
-        let (target_unit, dest) = self.tiny_toss_destination(caster, target, from, range)?;
+        let (target_unit, dest) = self.tiny_toss_destination(caster, target, from)?;
         let grabbed = self.tiny_toss_grab(caster, from, idx)?;
         // Charge handling for L25L `+2 Toss Charges`.
         let adjust = self.consume_ability_charge(caster, Ab::TINY_TOSS)?;
@@ -272,65 +256,20 @@ impl World {
         caster: Entity,
         target: Target,
         from: Vec2,
-        range: i32,
     ) -> Option<(Option<Entity>, Vec2)> {
-        Some(match target {
-            Target::Unit(id) => {
-                let on = self.of_wire(id)?;
-                if self.rune.contains(on) {
-                    let at = self.pos(on).filter(|_| self.can_see_of(caster, on))?;
-                    let reach = self.reach_of(caster, range) + rules::CAST_RANGE_MOTION_BUFFER;
-                    return from.within(at, rules::units(reach)).then_some((None, at));
-                }
-                if !self.alive(on) || on == caster {
-                    return None;
-                }
-                if !self.item_wave_c.reflecting && !self.can_see_of(caster, on) {
-                    return None;
-                }
-                let kind = self.kind.get(on).copied()?;
-                if !is_tossable_kind(kind) {
-                    return None;
-                }
-                if self
-                    .stats
-                    .get(on)
-                    .is_none_or(|s| s.out_of_world || s.invulnerable)
-                {
-                    return None;
-                }
-                if !self.item_wave_c.reflecting
-                    && !self.within_reach(
-                        caster,
-                        on,
-                        rules::units(
-                            self.reach_of(caster, range) + rules::CAST_RANGE_MOTION_BUFFER,
-                        ),
-                    )
-                {
-                    return None;
-                }
-                let to = self.pos(on)?;
-                (Some(on), to)
+        if let Target::Unit(id) = target {
+            let on = self.of_wire(id)?;
+            if self.rune.contains(on) {
+                let at = self.pos(on).filter(|_| self.can_see_of(caster, on))?;
+                let range = self.ability_cast_range(caster, Ab::TINY_TOSS, self.carried_level(caster, Ab::TINY_TOSS), false);
+                let reach = self.reach_of(caster, range) + rules::CAST_RANGE_MOTION_BUFFER;
+                return from.within(at, rules::units(reach)).then_some((None, at));
             }
-            Target::Pos(raw_to) => {
-                let has_no_target = self
-                    .abilities
-                    .get(caster)
-                    .is_some_and(|b| b.has_talent_key("special_bonus_unique_tiny_5"));
-                if !has_no_target {
-                    return None;
-                }
-                let to = clamp_to_map(raw_to);
-                if !self.item_wave_c.reflecting
-                    && !from.within(to, rules::units(self.reach_of(caster, range)))
-                {
-                    return None;
-                }
-                (None, to)
-            }
-            Target::None | Target::Vector { .. } | Target::VectorUnit { .. } => return None,
-        })
+            let cast = self.validate_unit_cast(caster, Ab::TINY_TOSS, target, None, false)?;
+            return (cast.target != caster).then_some((Some(cast.target), cast.to));
+        }
+        let (_, dest, _) = self.validate_point_cast(caster, Ab::TINY_TOSS, target, None)?;
+        Some((None, dest))
     }
 
     fn tiny_toss_grab(&self, caster: Entity, from: Vec2, idx: usize) -> Option<Entity> {
@@ -343,7 +282,7 @@ impl World {
                 u != caster
                     && self.alive(u)
                     && !self.is_tossed(u)
-                    && self.kind.get(u).is_some_and(|&k| is_tossable_kind(k))
+                    && self.kind.get(u).is_some_and(|&k| TOSS_TARGETS.takes(k, !self.foes(caster, u)))
                     && (!self.foes(caster, u) || !self.blocks_instant_effect(u, false))
                     && self.stats.get(u).is_some_and(|s| {
                         !s.out_of_world && !s.invulnerable && !s.forced_move_immune
@@ -385,7 +324,7 @@ impl World {
         self.put_modifier_allegiant(
             grabbed,
             Modifier::new(
-                Mk::state(Ef::TINY_TOSS, ModFlags::STUNNED.and(ModFlags::FLIES)),
+                Mk::Marker { effect: Ef::TINY_TOSS },
                 Some(caster),
                 Some(Inflictor::Ability(Ab::TINY_TOSS)),
                 Some(u32::from(dur).saturating_add(1)),
@@ -434,10 +373,7 @@ impl World {
                     usize::from(flight.level),
                 );
             } else {
-                if let Some(tr) = self.transform.get_mut(flight.grabbed) {
-                    tr.step_to(next);
-                }
-                self.forget_walk(flight.grabbed);
+                self.move_pushed_unit(flight.grabbed, next);
                 idx += 1;
             }
         }
@@ -447,12 +383,11 @@ impl World {
         self.remove_stat_modifiers_where(grabbed, RemovalReason::Removed, |held| {
             held.kind.effect_id() == Ef::TINY_TOSS
         });
-        let landed = self.resolve_landing_for(grabbed, at).at;
-        if let Some(transform) = self.transform.get_mut(grabbed) {
-            transform.step_to(landed);
-        }
-        self.forget_walk(grabbed);
-        landed
+        let spec = crate::game::RelocateSpec { ends_motion: true, ..Default::default() };
+        self.relocate_unit(grabbed, at, spec)
+            .landing()
+            .or_else(|| self.pos(grabbed))
+            .unwrap_or(at)
     }
 
     fn land_tiny_toss(&mut self, caster: Entity, grabbed: Entity, landing: Vec2, lvl: usize) {
