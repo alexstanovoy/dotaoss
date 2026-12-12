@@ -736,11 +736,8 @@ fn bota_bug_tricks_of_the_trade_is_unavailable_while_riki_is_rooted() {
         .assert_eq(0.s());
 }
 
-/// Dota gives Riki the ethereal flag during Tricks of the Trade.
-/// `crates/bota_server/src/game/systems/stats.rs:3973` applies the generic banish flags
-/// for the channel without setting Ethereal. Rule class is channel status.
+/// Riki is ethereal and invulnerable during Tricks of the Trade.
 #[test]
-#[ignore = "pv3 RED: W11 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_tricks_of_the_trade_makes_riki_ethereal() {
     let (mut s, [riki]) = TestServer::arena([Seat::rad(HeroId::RIKI)
         .learn(Ab::TRICKS_OF_THE_TRADE, 1)

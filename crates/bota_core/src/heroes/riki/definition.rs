@@ -16,6 +16,7 @@ hero_entry!(
         EffectDef {
             dispellable: false,
             ..buff(274, "modifier_riki_tricks_of_the_trade_phase")
+                .with_states(crate::StateRow::always(crate::State::ETHEREAL))
         },
         EffectDef {
             dispellable: false,

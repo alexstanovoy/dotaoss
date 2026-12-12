@@ -2,7 +2,7 @@
 
 use bota_core::rules::*;
 use bota_core::{
-    Buff, ItemPotency, ModifierKind as Mk, Stat, Talent, clamp_to_map, facing_gap, facing_towards,
+    Buff, ItemPotency, ModifierKind as Mk, Stat, Talent, facing_gap, facing_towards,
     kind_def, point_ahead,
 };
 use bota_proto::{
@@ -39,17 +39,9 @@ impl World {
 
     pub(crate) fn cast_smoke_screen(&mut self, caster: Entity, lvl: usize, target: Target) -> bool {
         assert!(lvl <= SMOKE_SCREEN_MISS_PCT.len());
-        let Target::Pos(spot) = target else {
+        let Some((_, spot, team)) = self.validate_point_cast(caster, Ab::SMOKE_SCREEN, target, None) else {
             return false;
         };
-        let (Some(from), Some(team)) = (self.pos(caster), self.team.get(caster).copied()) else {
-            return false;
-        };
-        if !self.alive(caster)
-            || !from.within(spot, units(self.reach_of(caster, SMOKE_SCREEN_RANGE)))
-        {
-            return false;
-        }
         let val = |v| self.talented(caster, v, lvl).trunc();
         let zone = GroundZone {
             modifier: Some(Mk::SmokeScreen {
@@ -62,7 +54,7 @@ impl World {
                 caster,
                 team,
                 Ab::SMOKE_SCREEN,
-                clamp_to_map(spot),
+                spot,
                 self.widened_units_of(caster, val(SMOKE_SCREEN_RADIUS_VALUE)),
                 bota_core::ability_rank_value(&SMOKE_SCREEN_DURATION_TICKS, lvl),
             )
@@ -101,26 +93,20 @@ impl World {
         else {
             return false;
         };
-        let Some(ttf) = (on != caster)
-            .then(|| self.transform.get(on).copied())
-            .flatten()
-        else {
+        let Some(ttf) = self.transform.get(on).copied() else {
             return false;
         };
         let behind = Angle {
             brads: ttf.facing.brads.wrapping_add(32_768),
         };
-        let raw = clamp_to_map(point_ahead(
-            ttf.pos,
-            behind,
-            units(BLINK_STRIKE_BEHIND_OFFSET),
-        ));
-        let dest = if self.clearance.walkable(raw) {
-            raw
-        } else {
-            ttf.pos
+        let aim = point_ahead(ttf.pos, behind, units(BLINK_STRIKE_BEHIND_OFFSET));
+        let blink = crate::game::RelocateSpec {
+            cause: bota_proto::RelocationCause::Blink,
+            ..Default::default()
         };
-        self.place_unit(caster, dest, bota_proto::RelocationCause::Blink);
+        let Some(dest) = self.relocate_unit(caster, aim, blink).landing() else {
+            return false;
+        };
         if let Some(tf) = self.transform.get_mut(caster) {
             tf.facing = facing_towards(dest, ttf.pos);
         }
@@ -149,32 +135,13 @@ impl World {
         target: Target,
     ) -> Option<CooldownAdjust> {
         let ab = Ab::TRICKS_OF_THE_TRADE;
-        let from = self.alive(caster).then(|| self.pos(caster)).flatten()?;
-        let team = self.team.get(caster).copied()?;
-        let lvl = usize::from(self.carried_level(caster, ab).max(1) - 1);
-        let scepter = self.has_scepter(caster);
-        let rng = self.ability_cast_range(caster, ab, (lvl + 1) as u8, false);
-        let reach = units(self.reach_of(caster, rng));
-        let (center, ally) = match target {
-            Target::Pos(spot) if from.within(spot, reach) => (clamp_to_map(spot), None),
-            Target::Unit(id) if scepter => {
-                let on = self.of_wire(id).filter(|&u| u != caster && self.alive(u))?;
-                let def = bota_core::ability_def(ab)?;
-                let ok = self.team.get(on) == Some(&team)
-                    && self
-                        .kind
-                        .get(on)
-                        .is_some_and(|&k| def.targets.takes(k, true))
-                    && self.within_reach(
-                        caster,
-                        on,
-                        units(
-                            self.reach_of(caster, rng) + bota_core::rules::CAST_RANGE_MOTION_BUFFER,
-                        ),
-                    );
-                ok.then(|| self.pos(on).map(|p| (p, Some(on)))).flatten()?
-            }
-            _ => return None,
+        let lvl = usize::from(self.carried_level(caster, ab).checked_sub(1)?);
+        let (center, team, ally) = if matches!(target, Target::Unit(_)) {
+            let cast = self.validate_unit_cast(caster, ab, target, None, false)?;
+            (cast.to, cast.side, Some(cast.target))
+        } else {
+            let (_, point, team) = self.validate_point_cast(caster, ab, target, None)?;
+            (point, team, None)
         };
         let dur = TRICKS_OF_THE_TRADE_CHANNEL_TICKS
             + if ally.is_some() {
