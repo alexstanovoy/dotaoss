@@ -402,17 +402,14 @@ fn bota_bug_hunters_boomerang_rejects_the_caster_as_a_unit_target() {
         .assert_eq(0.s());
 }
 
-/// Dota starts Holy Persuasion's recall cooldown when Chen casts it on himself with no converts.
-/// `crates/bota_server/src/game/systems/chen.rs:409` rejects the cast on an empty control group.
-/// Rule class is self-cast eligibility.
+/// Holy Persuasion starts its recall cooldown even when Chen has no converts.
 #[test]
-#[ignore = "pv3 RED: W11 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_chen_can_cast_holy_persuasion_on_himself_without_converts() {
     let (mut s, [chen]) = TestServer::arena([Seat::rad(HeroId::CHEN)
         .learn(Ab::HOLY_PERSUASION, 1)
         .passive()])
     .build();
-    let _ = s.hero(chen).try_cast_on(Ab::HOLY_PERSUASION, chen);
+    s.hero(chen).cast_on(Ab::HOLY_PERSUASION, chen).until_cast();
     s.advance(800.ms());
     s.observe(chen)
         .ability(Ab::HOLY_PERSUASION)

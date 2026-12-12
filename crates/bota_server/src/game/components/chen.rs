@@ -12,7 +12,6 @@ pub const MAX_CHEN_PENDING: usize = 64;
 #[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct ChenRecall {
     pub caster: Entity,
-    pub hero: Entity,
     pub at_tick: u32,
     pub converts: Vec<Entity>,
 }

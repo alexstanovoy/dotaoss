@@ -164,7 +164,7 @@ impl World {
         let cast =
             self.validate_unit_cast(caster, AbilityId::HOLY_PERSUASION, target, None, false)?;
         if cast.target == caster {
-            self.queue_chen_recall(caster, level).then_some(())?;
+            self.queue_chen_recall(caster, level);
             return Some(CooldownAdjust::Set(self.recall_cooldown(caster, level)));
         }
         let foe = self.team.get(cast.target) != Some(&cast.side) && !self.is_hero(cast.target);
@@ -393,33 +393,31 @@ impl World {
         }
     }
 
-    fn queue_chen_recall(&mut self, caster: Entity, level: usize) -> bool {
+    fn queue_chen_recall(&mut self, caster: Entity, level: usize) {
         let Some(seat) = self.owner_seat_of(caster) else {
-            return false;
+            return;
         };
+        self.chen.recalls.retain(|recall| recall.caster != caster);
         let converts = self.controlled_units(seat);
         if converts.is_empty() || self.chen.recalls.len() >= MAX_CHEN_PENDING {
-            return false;
+            return;
         }
         let delay = self
             .lv_ticks(caster, &CHEN_HOLY_PERSUASION_V.teleport_delay, level)
             .max(1);
-        self.chen.recalls.retain(|recall| recall.caster != caster);
-        self.chen.recalls.push(ChenRecall {
-            caster,
-            hero: caster,
-            at_tick: self.tick.saturating_add(delay),
-            converts: converts.clone(),
-        });
-        for unit in converts {
-            let kind = ModifierKind::state(EffectId::HOLY_PERSUASION_TELEPORT, ModFlags::NONE);
+        for &unit in &converts {
+            let kind = ModifierKind::Marker { effect: EffectId::HOLY_PERSUASION_TELEPORT };
             let inflictor = Some(Inflictor::Ability(AbilityId::HOLY_PERSUASION));
             self.apply_modifier(
                 super::modifiers::ApplyCtx::fixed(unit),
                 Modifier::new(kind, Some(caster), inflictor, Some(delay)),
             );
         }
-        true
+        self.chen.recalls.push(ChenRecall {
+            caster,
+            at_tick: self.tick.saturating_add(delay),
+            converts,
+        });
     }
 
     fn tick_chen_recalls(&mut self) {
@@ -429,16 +427,11 @@ impl World {
             .partition(|recall| recall.at_tick <= tick);
         self.chen.recalls = waiting;
         for recall in due {
-            let ChenRecall {
-                caster,
-                hero,
-                converts,
-                ..
-            } = recall;
-            let (Some(aim), Some(seat)) = (self.pos(hero), self.owner_seat_of(caster)) else {
+            let ChenRecall { caster, converts, .. } = recall;
+            let (Some(aim), Some(seat)) = (self.pos(caster), self.owner_seat_of(caster)) else {
                 continue;
             };
-            if !self.alive(hero) {
+            if !self.alive(caster) {
                 continue;
             }
             let controlled = self.controlled_units(seat);
@@ -516,7 +509,7 @@ impl World {
                 held.kind.effect_id() == EffectId::ANOINT
             });
         }
-        let kind = ModifierKind::state(EffectId::ANOINT, ModFlags::NONE);
+        let kind = ModifierKind::Marker { effect: EffectId::ANOINT };
         let inflictor = Some(Inflictor::Ability(AbilityId::ANOINT));
         self.apply_modifier(
             super::modifiers::ApplyCtx::fixed(unit),
@@ -844,7 +837,7 @@ impl World {
         }
         self.chen
             .recalls
-            .retain(|recall| recall.caster != entity && recall.hero != entity);
+            .retain(|recall| recall.caster != entity);
         self.chen
             .channels
             .retain(|channel| channel.caster != entity);
