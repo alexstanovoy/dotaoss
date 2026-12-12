@@ -474,24 +474,32 @@ fn bota_bug_death_seeker_leaves_an_enemy_target_corporeal() {
     s.observe(axe).ethereal.assert_false();
 }
 
-/// Dota leaves the target unrooted while Gorgon's Grasp's first volley is in flight.
+/// The first volley lands behind the aim point. The second lands on it.
 #[test]
 fn bota_bug_gorgons_grasp_waits_for_its_first_volley_to_land() {
-    let (mut s, [medusa, axe]) = TestServer::arena([
+    // With 170% spread and radii 150, 200, 250 the centers are
+    // 120 - 150 × 1.7, 120, and 120 + 200 × 1.7.
+    let (mut s, [medusa, axe, sven, pudge]) = TestServer::arena([
         Seat::rad(HeroId::MEDUSA)
             .learn(Ab::GORGON_GRASP, 1)
             .passive(),
         Seat::dire(HeroId::AXE).east(120).passive(),
+        Seat::dire(HeroId::SVEN).east(-135).passive(),
+        Seat::dire(HeroId::PUDGE).east(460).passive(),
     ])
     .build();
     s.hero(medusa)
         .cast_on(Ab::GORGON_GRASP, arena_east(120))
         .until_cast();
+    // delay = 0.8 s, then volley_interval = 0.25 s between impacts.
     s.advance(900.ms());
+    s.observe(sven).rooted.assert_true();
     s.observe(axe).rooted.assert_false();
-    // The first volley lands after delay + volley_interval = 0.8 + 0.25 s.
     s.advance(150.ms());
     s.observe(axe).rooted.assert_true();
+    s.observe(pudge).rooted.assert_false();
+    s.advance(250.ms());
+    s.observe(pudge).rooted.assert_true();
 }
 
 /// Dota starts Work Horse's cooldown when the cart disappears.
