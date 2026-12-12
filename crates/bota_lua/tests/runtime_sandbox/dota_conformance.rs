@@ -1098,53 +1098,6 @@ fn a_courier_that_stands_again_after_its_death_reads_at_base() {
     );
 }
 
-#[test]
-fn a_courier_at_the_secret_shop_refuses_a_return_and_stays() {
-    // Dota 7.42a (round-5 runs probe11 and probe12): ActionImmediate_Courier(courier, COURIER_ACTION_RETURN) answered
-    // false on the way to the secret shop and twice once there; the courier stayed AT_SECRET_SHOP for the next 90 s.
-    // bota accepts the order and walks the courier home. The courier starts outside the shop's zone: one placed inside
-    // it wanders about the shopkeeper's footprint, which is a different matter.
-    let (mut local, mut sessions) = courier_trip(secret_shop() + Vec2::from_ints(-1200, 0));
-    let mut lua = workshop_team(
-        Team::Radiant,
-        SlotId(0),
-        HeroId::SHADOW_FIEND,
-        r#"
-        local frames, returned = 0, nil
-        function Think()
-            frames = frames + 1
-            local courier = GetCourierForPlayer(GetBot():GetPlayerID())
-            if frames == 1 then
-                assert(GetBot():ActionImmediate_Courier(courier, COURIER_ACTION_SECRET_SHOP))
-            elseif returned == nil and GetCourierState(courier) == COURIER_STATE_AT_SECRET_SHOP then
-                returned = frames
-                local accepted = GetBot():ActionImmediate_Courier(courier, COURIER_ACTION_RETURN)
-                assert(accepted == false, 'RETURN at the secret shop answered ' .. tostring(accepted))
-            elseif returned ~= nil then
-                assert(GetCourierState(courier) == COURIER_STATE_AT_SECRET_SHOP, 'the courier left: ' .. GetCourierState(courier))
-            end
-        end
-        "#,
-    );
-    let mut reached = false;
-    for _ in 0..600 {
-        let turn = lua.think(&sessions[0]).expect("think");
-        support::assert_ran_clean(&turn);
-        let orders: Vec<_> = turn.bots[0]
-            .orders
-            .iter()
-            .map(|&order| sessions[0].issue(order).expect("issue"))
-            .collect();
-        support::step_accepted(&mut local, &mut sessions, &[&orders, &[]]);
-        reached |= sessions[0].own_courier().is_some_and(|courier| {
-            courier
-                .pos
-                .within(secret_shop(), bota_proto::Fixed::from_int(400))
-        });
-    }
-    assert!(reached, "the courier reached the secret shop");
-}
-
 /// One `Think` of `body` for the Dire Shadow Fiend at the opening, finished by a move that proves `body` returned.
 #[track_caller]
 fn assert_body_completes_for_dire(body: &str) {

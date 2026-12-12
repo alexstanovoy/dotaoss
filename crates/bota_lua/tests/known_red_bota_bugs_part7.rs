@@ -1,9 +1,4 @@
-//! Workshop Bot API divergences from the owner's ruling on `COURIER_ACTION_RETURN`.
-//! Lives beside `wsb_dota_bug_courier_return_works_cleanly` in `crates/bota_lua/tests/api/dota_bugs.rs`
-//! (that file's `use` lines are enough); verified RED on bota main dcc5f08a.
-//!
-//! Dota 7.42a (build 6997) answers `COURIER_ACTION_RETURN` with `false` in every courier state, a Valve
-//! bug the owner ruled not to repeat (11.12). The passing sibling covers the courier at its base.
+//! Workshop Bot API coverage for returning a courier during a secret-shop errand.
 
 mod support;
 
@@ -63,19 +58,23 @@ fn courier_return_during_secret_shop_errand(at_shop: bool) -> TeamTurn {
     lua.think(&sessions[0]).expect("return ordered")
 }
 
-/// Dota 7.42a refuses `COURIER_ACTION_RETURN` everywhere, a Valve bug the owner ruled not to
-/// repeat, so the courier must come home from the secret-shop errand too. bota keeps a refusal for
-/// a courier bound for or standing at the secret shop (`GOING_TO_SECRET_SHOP` / `AT_SECRET_SHOP`)
-/// in `crates/bota_lua/src/api/couriers.rs:238` and pins it in `dota_conformance.rs`
-/// (`a_courier_at_the_secret_shop_refuses_a_return_and_stays`), which the fix must retire.
+/// Dota 7.42a wrongly refuses RETURN in every state. The courier must accept it
+/// both on the way to the secret shop and after arriving.
 #[test]
-#[ignore = "pv3 RED: W05 private"]
 fn bota_bug_courier_return_is_refused_during_a_secret_shop_errand() {
+    let home = bota_core::fountain_pos(bota_core::map_of(bota_core::DOTA_ID), Team::Radiant);
     for at_shop in [false, true] {
         let turn = courier_return_during_secret_shop_errand(at_shop);
         support::assert_ran_clean(&turn);
-        assert!(
-            !turn.bots[0].orders.is_empty(),
+        let [order] = turn.bots[0].orders.as_slice() else {
+            panic!("expected one return order (at_shop = {at_shop})");
+        };
+        assert!(order.unit.is_some());
+        assert_eq!(
+            order.order,
+            bota_proto::Order::Move {
+                target: bota_proto::Target::Pos(home),
+            },
             "COURIER_ACTION_RETURN must emit a courier move-to-fountain order (at_shop = {at_shop})"
         );
     }
