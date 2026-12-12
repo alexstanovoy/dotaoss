@@ -2366,13 +2366,10 @@ impl World {
     }
 
     pub(super) fn blink_on_line(&mut self, user: Entity, from: Vec2, aim: Vec2) -> Option<Vec2> {
-        let desired = if self.landing_clear(user, aim) {
-            aim
-        } else {
-            self.find_clear_space_radial(user, aim, true)
-                .or_else(|| self.find_clear_space_radial(user, aim, false))
-                .or_else(|| self.open_ground_back(user, from, aim))?
-        };
+        let desired = self
+            .find_clear_space_for(user, aim, true)
+            .or_else(|| self.find_clear_space_for(user, aim, false))
+            .or_else(|| self.open_ground_back(user, from, aim))?;
         let landed = self
             .relocate_unit(user, desired, crate::game::RelocateSpec::TELEPORT)
             .landing()?;
@@ -2382,35 +2379,26 @@ impl World {
         Some(landed)
     }
 
-    /// Radial `FindClearSpaceForUnit` search around `aim` on 32u concentric rings.
-    pub(crate) fn find_clear_space_radial(
+    /// [`World::find_clear_space`] for `unit`, kept off the other bodies standing when
+    /// `avoid_bodies`.
+    pub(crate) fn find_clear_space_for(
         &self,
         unit: Entity,
         aim: Vec2,
         avoid_bodies: bool,
     ) -> Option<Vec2> {
-        let radius = self.hull.get(unit).map_or(Fixed::ZERO, |h| h.collision);
-        let clear = |spot: Vec2| -> bool {
-            if !self.landing_clear(unit, spot)
-                || (radius > Fixed::ZERO && !self.clearance.point_clear(spot, radius))
-            {
-                return false;
-            }
-            if !avoid_bodies || radius <= Fixed::ZERO {
-                return true;
-            }
+        let body = self.landing_body(unit);
+        self.find_clear_space(body, aim, |spot| {
             let mut blocked = false;
-            self.bodies.near(spot, radius, |body| {
-                blocked |= body.entity != unit
-                    && !self.phased(body.entity)
-                    && spot.within(body.at, radius + body.radius);
-            });
+            if avoid_bodies && body.radius > Fixed::ZERO {
+                self.bodies.near(spot, body.radius, |other| {
+                    blocked |= other.entity != unit
+                        && !self.phased(other.entity)
+                        && spot.within(other.at, body.radius + other.radius);
+                });
+            }
             !blocked
-        };
-        if clear(aim) {
-            return Some(aim);
-        }
-        super::teleport::search_rings(aim, 1..=16, 32, clear)
+        })
     }
 
     /// Valve `ResolveNPCOverlaps(center, radius)`: radially pushes units within `radius` whose hull
@@ -2443,7 +2431,7 @@ impl World {
         let mut moved = false;
         for (u, at) in candidates {
             if let Some(spot) = self
-                .find_clear_space_radial(u, at, false)
+                .find_clear_space_for(u, at, false)
                 .or_else(|| self.open_landing_for(u, at))
                 && spot != at
             {

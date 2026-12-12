@@ -68,7 +68,6 @@ fn bota_bug_glacier_phases_drow_on_the_hill() {
 /// Tidal Wave phases the disarmed target during displacement. The modifier at
 /// `crates/bota_server/src/game/systems/kunkka.rs:1014` sets only the disarm.
 #[test]
-#[ignore = "pv3 RED: W02 G-ARCH-4 motion"]
 fn bota_bug_tidal_wave_phases_the_displaced_target() {
     let (mut s, [kunkka, foe]) = TestServer::arena([
         Seat::rad(HeroId::KUNKKA).shard().passive(),

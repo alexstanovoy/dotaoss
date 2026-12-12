@@ -251,6 +251,40 @@ impl World {
         self.clearance.stands_clear(at) && self.field_placement_clear(body, at)
     }
 
+    /// Whether a motion may set the body down at `at`: [`World::landing_clear`] and, unless it
+    /// flies over the ground, its whole hull clear of every closed cell, tree and structure.
+    fn hull_clear_as(&self, body: LandingBody, at: Vec2) -> bool {
+        self.landing_clear_as(body, at)
+            && (body.pathing_flight
+                || body.radius <= Fixed::ZERO
+                || self.clearance.point_clear(at, body.radius))
+    }
+
+    /// Dota's `FindClearSpaceForUnit`, where a motion sets a body down: `aim` when the hull fits
+    /// there, else the first of [`bota_core::clear_space_candidates`] it fits on, and `None` when
+    /// none is clear.
+    pub(crate) fn find_clear_space(
+        &self,
+        body: LandingBody,
+        aim: Vec2,
+        clear: impl Fn(Vec2) -> bool,
+    ) -> Option<Vec2> {
+        let fits = |at: Vec2| self.hull_clear_as(body, at) && clear(at);
+        std::iter::once(aim)
+            .chain(bota_core::clear_space_candidates(aim))
+            .map(clamp_to_map)
+            .find(|&at| fits(at))
+    }
+
+    /// Where a motion sets `unit` down when aimed at `aim`: [`World::find_clear_space`], and once
+    /// its candidates are spent, [`World::resolve_landing_for`].
+    pub(crate) fn settle_landing_for(&self, unit: Entity, aim: Vec2) -> LandingResolution {
+        match self.find_clear_space(self.landing_body(unit), aim, |_| true) {
+            Some(at) => LandingResolution { at, cleared: true },
+            None => self.resolve_landing_for(unit, aim),
+        }
+    }
+
     /// Whether `unit` can stand at `at` while retaining tree-walking (ignoring trees, but still
     /// rejecting cliffs, walls, structures, and kinetic barriers).
     pub(crate) fn tree_walk_landing_clear(&self, unit: Entity, at: Vec2) -> bool {

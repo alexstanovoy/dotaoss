@@ -38,7 +38,6 @@ fn bota_bug_unit_target_cast_starts_from_too_far_away() {
 /// (8032, 5024), where its clear-space search puts it (`wip/bota-oracle-fix/scratch/job1/
 /// probe_fcs_old_arena.out`, `cat1_ts10_b40.json`); bota leaves the hero at the aim.
 #[test]
-#[ignore = "pv3 RED: W02 G-ARCH-4 motion"]
 fn bota_bug_blink_onto_a_cliff_edge_keeps_the_hull_overlapping_it() {
     let (mut s, [axe]) = TestServer::arena([Seat::rad(HeroId::AXE)
         .at(Vec2::from_ints(8400, 4384))
@@ -58,7 +57,6 @@ fn bota_bug_blink_onto_a_cliff_edge_keeps_the_hull_overlapping_it() {
 /// GridNav square spans (8128..8256, 4864..4992). Dota resolves the overlap. bota leaves it at the aim,
 /// overlapping the tree.
 #[test]
-#[ignore = "pv3 RED: W02 G-ARCH-4 motion"]
 fn bota_bug_blink_next_to_a_tree_keeps_the_hull_overlapping_it() {
     let (mut s, [axe]) = TestServer::arena([Seat::rad(HeroId::AXE)
         .at(Vec2::from_ints(8400, 4384))

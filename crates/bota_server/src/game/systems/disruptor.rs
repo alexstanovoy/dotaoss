@@ -551,6 +551,7 @@ impl World {
             };
             let spec = crate::game::RelocateSpec {
                 interrupt_channel: true,
+                order: bota_core::OrderAfter::Stop,
                 ..Default::default()
             };
             let Some(landing) = self

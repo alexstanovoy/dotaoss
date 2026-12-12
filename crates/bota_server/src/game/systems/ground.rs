@@ -119,7 +119,9 @@ impl World {
 
     pub fn phased(&self, entity: Entity) -> bool {
         self.stats.get(entity).is_some_and(|stats| stats.phased)
-            || self.push.get(entity).is_some_and(|push| push.carries())
+            || self
+                .motion_states(entity)
+                .contains(bota_core::State::PHASED)
             || self.landing_hold.binary_search(&entity).is_ok()
     }
 

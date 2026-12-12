@@ -405,6 +405,40 @@ impl World {
         self.start_linear_push_to(source, on, inflictor, aim, duration, None)
     }
 
+    /// What an item's pull does where it sets `on` down, pulled by `by`. Harpoon's Draw Forth
+    /// slows the foe with its strike's slow, and a melee puller takes the foe on.
+    pub(in crate::game::systems) fn end_item_motion(
+        &mut self,
+        on: Entity,
+        by: Entity,
+        item: ItemId,
+    ) {
+        let Some(def) = item_def(item) else {
+            return;
+        };
+        if on == by
+            || !self.alive(on)
+            || !matches!(def.effect, UseSpec::ForcePush(ForceKind::Harpoon { .. }))
+        {
+            return;
+        }
+        self.on_attack_landed_echo_sabre(by, on, item);
+        let melee = self
+            .stats
+            .get(by)
+            .is_some_and(|stats| stats.projectile_speed.is_none());
+        if melee && self.alive(by) && !self.disarmed(by) {
+            let last_seen = self.pos(on).unwrap_or_default();
+            self.set_order(
+                by,
+                crate::game::UnitOrder::Attack {
+                    target: on,
+                    last_seen,
+                },
+            );
+        }
+    }
+
     /// Whether `attacker` currently has Hurricane Pike's unlimited-range buff against enemy `target`.
     pub(crate) fn has_pike_unlimited_range(&self, attacker: Entity, target: Entity) -> bool {
         if self.team.get(attacker) == self.team.get(target) {

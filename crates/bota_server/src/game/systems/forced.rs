@@ -44,7 +44,15 @@ impl World {
         } else {
             aim
         };
-        let landing = self.resolve_landing_for(unit, aim);
+        // A jump puts its unit where the hull fits. A scroll's teleport keeps its own rings of
+        // open ground, and the last step of a push the point rule until its landings are
+        // verified against Dota (Force Staff and Hurricane end on spots a hull search moves
+        // them off).
+        let landing = if spec.ends_motion || spec.cause == bota_proto::RelocationCause::Teleport {
+            self.resolve_landing_for(unit, aim)
+        } else {
+            self.settle_landing_for(unit, aim)
+        };
         if !landing.cleared
             || (spec.clamp_to_walls
                 && !self.forced_path_clear(unit, from, landing.at, spec.skip_fissure))
@@ -82,6 +90,9 @@ impl World {
         }
         let moved = self.pos(unit) != Some(at);
         self.move_pushed_unit(unit, at);
+        if spec.order == bota_core::OrderAfter::Stop {
+            self.clear_displaced_orders(unit);
+        }
         if moved {
             if let Some(motion) = self.motion.get_mut(unit) {
                 motion.delta = Vec2::ZERO;
@@ -135,14 +146,13 @@ impl World {
             .is_some_and(|stats| stats.forced_move_immune)
     }
 
-    /// The states a unit's forced motion holds it in: a push that carries it through the air holds it
-    /// as a stun does.
+    /// The states the forced motions moving a unit hold it in ([`Push::states`]), both the one
+    /// that carries it and one that runs beside it on the other axis.
     pub(crate) fn motion_states(&self, unit: Entity) -> State {
-        if self.push.get(unit).is_some_and(|push| push.carries()) {
-            State::STUNNED
-        } else {
-            State::NONE
-        }
+        [self.push.get(unit), self.horizontal_push.get(unit)]
+            .into_iter()
+            .flatten()
+            .fold(State::NONE, |held, push| held | push.states())
     }
 
     pub(super) fn can_carry_ally(&self, caster: Entity, ally: Entity) -> bool {
@@ -1080,7 +1090,22 @@ impl World {
         }
     }
 
+    /// Sets down a unit its push has carried to `aim`, then does what the push does where it ends.
     pub(super) fn finish_push_position(&mut self, on: Entity, aim: Vec2) -> Vec2 {
+        let push = self.push.get(on).copied();
+        let landed = self.set_down_pushed_unit(on, aim);
+        if let Some(Push {
+            source,
+            inflictor: Inflictor::Item(item),
+            ..
+        }) = push
+        {
+            self.end_item_motion(on, source, item);
+        }
+        landed
+    }
+
+    fn set_down_pushed_unit(&mut self, on: Entity, aim: Vec2) -> Vec2 {
         let push = self.push.remove(on);
         if let Some(horiz) = self.horizontal_push.remove(on) {
             self.move_pushed_unit(on, aim);

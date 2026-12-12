@@ -1086,7 +1086,6 @@ fn bota_bug_wind_waker_cyclone_preserves_elder_titan_momentum_armor() {
 /// - `bota`: uses `push_unit_away` (`PushKind::Carry`), setting `stunned=true` and `phased=false`.
 /// - Root cause: `crates/bota_server/src/game/systems/forced.rs:244-248`.
 #[test]
-#[ignore = "pv3 RED: W02 G-ARCH-4 motion"]
 fn bota_bug_disruptor_electromagnetic_repulsion_sets_phased_not_stunned() {
     let (mut s, [disr, axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_disruptor"))

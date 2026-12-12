@@ -3377,7 +3377,7 @@ impl World {
                     .filter(|by| self.carried(viewer, *by))
                     .map(wire_id),
                 inflictor: Some(push.inflictor),
-                effective_controls: u32::from(push.carries()) * StatusFlags::STUNNED,
+                effective_controls: push.states().status_flags().bits & StatusFlags::CONTROLS,
             });
         }
         assert!(effects.len() <= bota_core::rules::MAX_EFFECTS_PER_UNIT);
@@ -3696,11 +3696,8 @@ impl World {
             }
             bits |= held.kind.statuses();
         }
+        bits |= self.motion_states(entity).status_flags().bits;
         for (set, flag) in [
-            (
-                self.push.get(entity).is_some_and(|p| p.carries()),
-                StatusFlags::STUNNED,
-            ),
             (stats.hides, StatusFlags::INVISIBLE),
             (stats.invulnerable, StatusFlags::INVULNERABLE),
             (stats.song_sleep_only, StatusFlags::SONG_SLEEP_ONLY),

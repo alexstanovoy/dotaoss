@@ -1018,7 +1018,6 @@ fn bota_bug_oracle_cannot_cast_purifying_flames_on_bkb_ally() {
 /// - Root cause: `crates/bota_server/src/game/systems/forced.rs:74-79`.
 /// - Bug class: Forced relocation order cancellation.
 #[test]
-#[ignore = "pv3 RED: W02 G-ARCH-4 motion"]
 fn bota_bug_forced_relocation_does_not_cancel_move_order() {
     let (mut s, [kunkka, axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_kunkka"))
