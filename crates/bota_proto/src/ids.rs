@@ -2,6 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::{IdSpace, RegisteredId, registered};
+
 /// A handle to an entity in the world: a unit, a projectile or an item on the
 /// ground.
 ///
@@ -22,6 +24,45 @@ pub struct EntityId {
 /// Fixed for the whole match, so it is usable as an array index.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SlotId(pub u8);
+
+impl EntityId {
+    pub const fn index(self) -> u32 {
+        self.idx
+    }
+    pub const fn generation(self) -> u32 {
+        self.generation
+    }
+}
+
+macro_rules! slot {
+    ($ty:ident, $count:expr) => {
+        impl $ty {
+            /// Checks the protocol bound. The current roster or unit may have fewer slots.
+            pub const fn new(index: u8) -> Option<Self> {
+                if (index as usize) < $count {
+                    Some(Self(index))
+                } else {
+                    None
+                }
+            }
+
+            pub const fn index(self) -> u8 {
+                self.0
+            }
+        }
+    };
+}
+
+slot!(SlotId, crate::MAX_SEATS);
+slot!(AbilitySlot, crate::MAX_ABILITY_SLOTS);
+slot!(ItemSlot, crate::NEUTRAL_SLOT + 1);
+slot!(TalentSlot, TalentSlot::COUNT as usize);
+
+impl SlotId {
+    pub fn all() -> impl Iterator<Item = Self> {
+        (0..crate::MAX_SEATS as u8).map(Self)
+    }
+}
 
 /// A side of the map, or nobody's side.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -73,41 +114,86 @@ impl UnitTemplateId {
     /// The template Dota's `key` names, if the registry has one.
     #[must_use]
     pub fn of_key(key: &str) -> Option<Self> {
-        let by_key = &templates().by_key;
-        by_key
-            .binary_search_by(|&(held, _)| held.cmp(key))
-            .ok()
-            .map(|at| Self(by_key[at].1))
-    }
-
-    /// Dota's key of this template, if the registry has the id.
-    #[must_use]
-    pub fn key(self) -> Option<&'static str> {
-        templates().by_id.get(usize::from(self.0)).copied()
+        Self::from_key(key)
     }
 }
 
-/// The registry's unit space, by id and by key, read once.
-struct Templates {
-    by_id: Vec<&'static str>,
+/// The registry is append-only but rows can arrive out of numeric order.
+struct RegistryIndex {
+    by_number: Vec<RegisteredId>,
     by_key: Vec<(&'static str, u16)>,
 }
 
-fn templates() -> &'static Templates {
-    static TEMPLATES: std::sync::OnceLock<Templates> = std::sync::OnceLock::new();
-    TEMPLATES.get_or_init(|| {
-        let mut by_key: Vec<(&'static str, u16)> =
-            crate::registry::registered(crate::IdSpace::Unit)
-                .map(|entry| (entry.name, entry.id))
-                .collect();
+impl RegistryIndex {
+    fn new(space: IdSpace) -> Self {
+        let mut by_number: Vec<_> = registered(space).collect();
+        by_number.sort_unstable_by_key(|entry| entry.id);
+        let mut by_key: Vec<_> = by_number
+            .iter()
+            .map(|entry| (entry.name, entry.id))
+            .collect();
         by_key.sort_unstable();
-        let mut by_id = vec![""; by_key.len()];
-        for &(name, id) in &by_key {
-            by_id[usize::from(id)] = name;
-        }
-        Templates { by_id, by_key }
-    })
+        Self { by_number, by_key }
+    }
 }
+
+macro_rules! registered_id {
+    ($ty:ident, $space:ident) => {
+        impl $ty {
+            fn registry() -> &'static RegistryIndex {
+                static INDEX: std::sync::OnceLock<RegistryIndex> = std::sync::OnceLock::new();
+                INDEX.get_or_init(|| RegistryIndex::new(IdSpace::$space))
+            }
+
+            /// Look up a live or retired number. Availability in a match is a separate check.
+            pub fn from_number(number: u16) -> Option<Self> {
+                Self::registry()
+                    .by_number
+                    .get(usize::from(number))
+                    .map(|entry| Self(entry.id))
+            }
+
+            pub const fn number(self) -> u16 {
+                self.0
+            }
+
+            pub fn from_key(key: &str) -> Option<Self> {
+                let keys = &Self::registry().by_key;
+                keys.binary_search_by(|&(held, _)| held.cmp(key))
+                    .ok()
+                    .map(|at| Self(keys[at].1))
+            }
+
+            pub fn key(self) -> Option<&'static str> {
+                Self::registry()
+                    .by_number
+                    .get(usize::from(self.0))
+                    .map(|entry| entry.name)
+            }
+
+            pub fn is_retired(self) -> bool {
+                Self::registry()
+                    .by_number
+                    .get(usize::from(self.0))
+                    .is_some_and(|entry| entry.retired)
+            }
+
+            pub fn all() -> impl Iterator<Item = Self> {
+                Self::registry()
+                    .by_number
+                    .iter()
+                    .map(|entry| Self(entry.id))
+            }
+        }
+    };
+}
+
+registered_id!(HeroId, Hero);
+registered_id!(AbilityId, Ability);
+registered_id!(ItemId, Item);
+registered_id!(EffectId, Effect);
+registered_id!(NeutralId, Neutral);
+registered_id!(UnitTemplateId, Unit);
 
 /// Selects one specific ability, independent of which hero owns it.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -223,21 +309,21 @@ impl TalentSlot {
     }
 }
 
-/// One of a hero's sixteen item slots.
+/// One of a hero's seventeen item slots.
 ///
 /// Slots 0-5 are the inventory, where items work; 6-8 the backpack, where
 /// they are carried inert; 9-14 the stash waiting at the home shop; 15 the
-/// town portal slot, which holds Town Portal Scrolls and nothing else.
+/// town portal slot, which holds Town Portal Scrolls. Slot 16 holds a neutral item.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ItemSlot(pub u8);
 
 impl ItemSlot {
     /// Dota's dedicated town portal slot beside the inventory: scrolls work
     /// from it and never leave it but to be read.
-    pub const TOWN_PORTAL: ItemSlot = ItemSlot(15);
+    pub const TOWN_PORTAL: ItemSlot = ItemSlot(crate::TOWN_PORTAL_SLOT as u8);
     /// Dota's dedicated neutral item slot: holds the hero's crafted neutral
     /// artifact and enchantment, never dropped, sold, or backpacked.
-    pub const NEUTRAL: ItemSlot = ItemSlot(16);
+    pub const NEUTRAL: ItemSlot = ItemSlot(crate::NEUTRAL_SLOT as u8);
 }
 
 /// Selects the terrain and building geometry a match is played on.
@@ -247,6 +333,22 @@ impl ItemSlot {
 /// be reused; game modes live in [`crate::MatchRules`].
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct MapId(pub u16);
+
+impl MapId {
+    pub const DOTA: Self = Self(0);
+    pub const DEMO: Self = Self(1);
+
+    pub const fn from_number(number: u16) -> Option<Self> {
+        match Self(number) {
+            id @ (Self::DOTA | Self::DEMO) => Some(id),
+            _ => None,
+        }
+    }
+
+    pub const fn number(self) -> u16 {
+        self.0
+    }
+}
 
 /// What kind of thing a unit in a view is.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -323,4 +425,64 @@ pub enum CreepTier {
     Super,
     /// Spawned once every enemy barracks has fallen.
     Mega,
+}
+
+#[cfg(test)]
+mod checked_ids {
+    use super::*;
+
+    #[test]
+    fn registered_numbers_and_keys_round_trip_including_retired_entries() {
+        macro_rules! check {
+            ($id:ident, $space:ident) => {{
+                let mut entries: Vec<_> = registered(IdSpace::$space).collect();
+                entries.sort_by_key(|entry| entry.id);
+                assert_eq!($id::all().count(), entries.len());
+                for (entry, id) in entries.into_iter().zip($id::all()) {
+                    assert_eq!(id.number(), entry.id);
+                    assert_eq!($id::from_number(entry.id), Some(id));
+                    assert_eq!($id::from_key(entry.name), Some(id));
+                    assert_eq!(id.key(), Some(entry.name));
+                    assert_eq!(id.is_retired(), entry.retired);
+                    assert_eq!(postcard::to_allocvec(&id), postcard::to_allocvec(&entry.id));
+                }
+                assert_eq!($id::from_number(u16::MAX), None);
+                assert_eq!($id::from_key(""), None);
+            }};
+        }
+        check!(HeroId, Hero);
+        check!(NeutralId, Neutral);
+        check!(AbilityId, Ability);
+        check!(ItemId, Item);
+        check!(EffectId, Effect);
+        check!(UnitTemplateId, Unit);
+    }
+
+    #[test]
+    fn slots_and_maps_accept_only_their_number_space() {
+        for index in 0..=u8::MAX {
+            let i = usize::from(index);
+            assert_eq!(
+                SlotId::new(index).map(SlotId::index),
+                (i < crate::MAX_SEATS).then_some(index)
+            );
+            assert_eq!(
+                AbilitySlot::new(index).map(AbilitySlot::index),
+                (i < crate::MAX_ABILITY_SLOTS).then_some(index)
+            );
+            assert_eq!(
+                ItemSlot::new(index).map(ItemSlot::index),
+                (i <= crate::NEUTRAL_SLOT).then_some(index)
+            );
+            assert_eq!(
+                TalentSlot::new(index).map(TalentSlot::index),
+                (index < TalentSlot::COUNT).then_some(index)
+            );
+        }
+        assert_eq!(SlotId::all().count(), crate::MAX_SEATS);
+        assert_eq!(MapId::from_number(0), Some(MapId::DOTA));
+        assert_eq!(MapId::from_number(1), Some(MapId::DEMO));
+        assert_eq!(MapId::from_number(2), None);
+        assert_eq!(MapId::from_number(3), None);
+    }
 }
