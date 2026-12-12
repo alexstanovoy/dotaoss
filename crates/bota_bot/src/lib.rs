@@ -1,4 +1,25 @@
-#![doc = include_str!("../README.md")]
+//! Deterministic bot turns over filtered client sessions.
+//!
+//! ```rust
+//! use bota_bot::{Bot, BotError, Commands, Turn};
+//! use bota_client_core::IssuedOrder;
+//! use bota_proto::{Order, SlotId, Target};
+//!
+//! struct Advance([SlotId; 1]);
+//!
+//! impl Bot for Advance {
+//!     fn seats(&self) -> &[SlotId] {
+//!         &self.0
+//!     }
+//!
+//!     fn think(&mut self, turn: Turn<'_>, out: &mut Commands) -> Result<(), BotError> {
+//!         let session = turn.validate(self.seats(), out)?;
+//!         let target = bota_core::fountain_pos(session.map(), session.enemy());
+//!         let order = Order::Attack { target: Target::Pos(target) };
+//!         out.push(self.0[0], IssuedOrder::hero(order)).map_err(BotError::new)
+//!     }
+//! }
+//! ```
 #![forbid(unsafe_code)]
 
 pub mod draft;
