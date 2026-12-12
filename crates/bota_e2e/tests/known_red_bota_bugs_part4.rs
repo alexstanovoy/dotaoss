@@ -261,10 +261,7 @@ fn bota_bug_silver_edge_phases_its_user_during_fade() {
 }
 
 /// Dota deals the first Ignite burn when the projectile hits.
-/// `crates/bota_server/src/game/systems/ogre_magi.rs:337` starts an interval timer at impact,
-/// delaying the first damage by one interval. Rule class is periodic damage onset.
 #[test]
-#[ignore = "pv3 RED: W05 private"]
 fn bota_bug_ignite_burns_on_projectile_impact() {
     let (mut s, [ogre, axe]) = TestServer::arena([
         Seat::rad(HeroId::OGRE_MAGI).learn(Ab::IGNITE, 1).passive(),
@@ -275,8 +272,9 @@ fn bota_bug_ignite_burns_on_projectile_impact() {
     s.hero(ogre)
         .cast_on(Ab::IGNITE, axe)
         .until_effect(axe, Ef::OGRE_IGNITE);
-    s.advance(166.ms());
-    s.observe_damage_since(before, axe).assert_gt(0);
+    s.observe_damage_since(before, axe)
+        .by_ability(Ab::IGNITE)
+        .assert_gt(0);
 }
 
 /// Dota adds True Form's full health bonus to the druid's current health.

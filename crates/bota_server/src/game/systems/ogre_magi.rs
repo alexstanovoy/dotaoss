@@ -345,7 +345,16 @@ impl World {
             delta: bota_core::PeriodicStats::of(self.laid_stat(Ef::OGRE_IGNITE, owner, lvl).delta),
             flags: ModFlags::NONE,
         };
-        self.apply_ability_stat_mod(target, kind, Some(owner), Ab::IGNITE, Some(dur));
+        let mut ignite = crate::game::Modifier::new(
+            kind,
+            Some(owner),
+            Some(bota_proto::Inflictor::Ability(Ab::IGNITE)),
+            Some(dur),
+        );
+        // Ignite burns on impact and through expiry. Further hits extend this same clock.
+        ignite.flags = ignite.flags.with_tick_schedule(bota_core::TickSchedule::ImmediateAndFinal);
+        self.put_modifier(target, ignite);
+        self.ensure_stats(target);
     }
 
     fn apply_bloodlust_to(&mut self, caster: Entity, lvl: usize, on: Entity) {
