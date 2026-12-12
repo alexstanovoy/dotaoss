@@ -464,3 +464,114 @@ fn buy_checks_payment_and_placement_before_relying_on_private_stock() {
     view.players[0].stash = Some(vec![filler; bota_core::rules::STASH_SLOTS]);
     assert_eq!(check(&view), Verdict::Illegal(RejectReason::InventoryFull));
 }
+
+#[test]
+fn order_legality_ledger_replaces_same_tick_orders_and_forgets_rejections() {
+    use crate::order_legality::pseudo_queue::PseudoQueue;
+    use crate::{ControlledUnit, IssuedOrder};
+    let mut unit = crate::session::tests::unit_row(1, UnitKind::Hero, 600);
+    unit.abilities
+        .push(sample_ability_slot(AbilityId::MEAT_HOOK, 1, 4, false, None));
+    unit.cast = Some(bota_proto::CastView {
+        ability: Some(AbilityId::MEAT_HOOK),
+        goes_off_in: 10,
+    });
+    let cast = IssuedOrder::hero(Order::Cast {
+        slot: AbilitySlot(0),
+        target: Target::Pos(unit.pos),
+    });
+    let mut ledger = PseudoQueue::default();
+    ledger.observe(Some(&unit), None);
+    ledger.give(1, cast, 10, &unit);
+    ledger.give(2, cast, 10, &unit);
+    assert!(
+        !ledger.waits(1),
+        "same-tick replacement must roll back the earlier issue"
+    );
+    assert!(ledger.waits(2));
+    assert_eq!(ledger.owed(ControlledUnit::Hero).len(), 1);
+    ledger.reject(2);
+    assert!(ledger.owed(ControlledUnit::Hero).is_empty());
+    ledger.give(3, cast, 11, &unit);
+    unit.hp = 0;
+    ledger.observe(Some(&unit), None);
+    assert!(!ledger.waits(3), "death clears the previous body's debt");
+}
+
+#[test]
+fn order_legality_reservations_keep_pending_mana_and_item_slots_until_a_halt() {
+    use crate::order_legality::{Reservations, pseudo_queue::PseudoQueue};
+    use crate::{ControlledUnit, IssuedOrder};
+    let mut unit = crate::session::tests::unit_row(1, UnitKind::Hero, 600);
+    let mut first = sample_ability_slot(AbilityId::RAZE_NEAR, 1, 4, false, None);
+    first.mana_cost = Some(100);
+    unit.abilities.push(first);
+    unit.cast = Some(bota_proto::CastView {
+        ability: Some(first.id),
+        goes_off_in: 10,
+    });
+    let mut ledger = PseudoQueue::default();
+    ledger.observe(Some(&unit), None);
+    ledger.give(
+        1,
+        IssuedOrder::hero(Order::Put {
+            slot: ItemSlot(2),
+            target: Target::None,
+        }),
+        1,
+        &unit,
+    );
+    let reserved = Reservations::of(&unit, ledger.owed(ControlledUnit::Hero));
+    assert!(reserved.names(2));
+    assert!(!reserved.allows_take());
+    assert!(!reserved.allows_cast(149, AbilityId::MEAT_HOOK, 50, true));
+    assert!(reserved.allows_cast(150, AbilityId::MEAT_HOOK, 50, true));
+    assert!(
+        !reserved.allows_cast(300, first.id, 100, false),
+        "the spell in hand is ahead of itself"
+    );
+    ledger.give(
+        2,
+        IssuedOrder::hero(Order::Move {
+            target: Target::None,
+        }),
+        2,
+        &unit,
+    );
+    unit.cast = None;
+    ledger.observe(Some(&unit), None);
+    let free = Reservations::of(&unit, ledger.owed(ControlledUnit::Hero));
+    assert!(!free.names(2));
+    assert!(free.allows_take());
+    assert!(free.allows_cast(50, AbilityId::MEAT_HOOK, 50, true));
+}
+
+#[test]
+fn order_legality_slot_hints_require_proven_resources_and_accept_a_stored_rune() {
+    let mut ability = sample_ability_slot(AbilityId::MEAT_HOOK, 1, 4, false, None);
+    ability.mana_cost = Some(1);
+    assert_eq!(
+        ability_resources(&ability, 1),
+        Verdict::Unknown(UnknownReason::RoundedMana)
+    );
+    assert_eq!(ability_resources(&ability, 2), Verdict::Legal);
+    ability.mana_cost = Some(-1);
+    assert_eq!(
+        ability_resources(&ability, 100),
+        Verdict::Unknown(UnknownReason::MalformedView)
+    );
+    let mut bottle = shop_view(bota_core::map_of(MapId(0))).units[0].items[0].unwrap();
+    bottle.id = ItemId::BOTTLE;
+    bottle.aim = Some(Aim::Own);
+    bottle.charges = Some(0);
+    bottle.rune = Some(StoredRune {
+        kind: RuneKind::Haste,
+        ticks_left: Some(100),
+    });
+    assert_eq!(item_resources(&bottle, ItemSlot(0), 0), Verdict::Legal);
+    bottle.rune = None;
+    assert_eq!(
+        item_resources(&bottle, ItemSlot(0), 0),
+        Verdict::Illegal(RejectReason::NoCharges)
+    );
+}

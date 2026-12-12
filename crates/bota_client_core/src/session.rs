@@ -8,6 +8,8 @@
 
 mod activity;
 mod confirmations;
+#[cfg(test)]
+mod contracts;
 mod damage;
 pub use damage::{DamageSource, RecentDamage};
 mod error;

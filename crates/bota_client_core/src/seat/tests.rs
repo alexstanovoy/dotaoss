@@ -516,3 +516,71 @@ fn a_stream_error_ends_the_stream_before_a_later_valid_snapshot() {
         "server stream already broke the match rules"
     );
 }
+
+#[test]
+fn a_lobby_past_its_bounds_breaks_the_stream_and_is_not_kept() {
+    let row = |slot: u8, name: String| bota_proto::LobbySlot {
+        slot: SlotId(slot),
+        team: Team::Radiant,
+        name,
+        role: None,
+        hero: None,
+        ready: false,
+    };
+    let state = |slots| bota_proto::ServerMsg::LobbyState {
+        slots,
+        same_heroes: true,
+        pick: bota_proto::PickPhase::Waiting,
+        heroes: Vec::new(),
+        catalogue: bota_core::Catalogue::FULL.prefix(),
+    };
+    let crowded = (0..=crate::MAX_SEATS as u8)
+        .map(|slot| row(slot, "seat".to_owned()))
+        .collect();
+    let long = vec![row(
+        0,
+        "n".repeat(bota_core::rules::MAX_SHOWN_NAME_BYTES + 1),
+    )];
+    let lobby = |heroes| ServerMsg::LobbyState {
+        slots: Vec::new(),
+        same_heroes: true,
+        pick: bota_proto::PickPhase::Waiting,
+        heroes,
+        catalogue: bota_core::Catalogue::FULL.prefix(),
+    };
+    let every: Vec<_> = (0..bota_core::HEROES.len() as u16).map(HeroId).collect();
+    let mut seat = Seat::watching(SessionOptions::default());
+    let all = lobby(every.clone());
+    assert_eq!(
+        seat.ingest(all.clone(), &mut ()),
+        Ok(Ingested::Passed(Box::new(all)))
+    );
+    for (msg, field, limit) in [
+        (state(crowded), "LobbyState.slots", crate::MAX_SEATS),
+        (
+            state(long),
+            "LobbySlot.name",
+            bota_core::rules::MAX_SHOWN_NAME_BYTES,
+        ),
+        (
+            lobby(vec![HeroId::PUDGE; every.len() + 1]),
+            "LobbyState.heroes",
+            every.len(),
+        ),
+    ] {
+        let mut seat = Seat::watching(SessionOptions::default());
+        assert_eq!(
+            seat.ingest(msg, &mut ()),
+            Err(IngestError::Session(SessionError::LimitExceeded {
+                field,
+                actual: limit + 1,
+                limit
+            }))
+        );
+        assert!(seat.session().is_none());
+        assert_eq!(
+            refusal(&mut seat, welcome()),
+            "server stream already broke the match rules"
+        );
+    }
+}
