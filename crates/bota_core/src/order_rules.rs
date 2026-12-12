@@ -706,13 +706,10 @@ pub fn cheat_refusal(
 ) -> Result<(), RejectReason> {
     use bota_proto::Cheat;
     cheat_access(enabled)?;
+    cheat.modifier_duration()?;
     let valid = match cheat {
-        Cheat::ApplyModifier { spec, ticks, .. } => {
-            spec.is_bounded() && bota_proto::modifier_ticks_bounded(ticks)
-        }
-        Cheat::Stun { ticks, .. }
-        | Cheat::Control { ticks, .. }
-        | Cheat::SpellImmunity { ticks, .. } => bota_proto::modifier_ticks_bounded(ticks),
+        Cheat::ApplyModifier { spec, .. } => spec.is_bounded(),
+        Cheat::Stun { .. } | Cheat::Control { .. } | Cheat::SpellImmunity { .. } => true,
         Cheat::Item { item } => catalogue.item(item).is_some(),
         Cheat::DemoChangeHero { hero, .. } | Cheat::CreateHero { hero, .. } => {
             crate::hero_def(hero).is_some()
@@ -723,15 +720,8 @@ pub fn cheat_refusal(
         Cheat::Madstone { amount } => (1..=bota_proto::MAX_CHEAT_MADSTONE).contains(&amount),
         Cheat::SetGameTime { seconds } => seconds <= bota_proto::MAX_CHEAT_GAME_TIME_SECS,
         Cheat::Restore {
-            health_bp,
-            mana_bp,
-            ticks,
-        } => {
-            health_bp <= 10_000
-                && mana_bp <= 10_000
-                && health_bp.max(mana_bp) > 0
-                && bota_proto::modifier_ticks_bounded(ticks)
-        }
+            health_bp, mana_bp, ..
+        } => health_bp <= 10_000 && mana_bp <= 10_000 && health_bp.max(mana_bp) > 0,
         Cheat::SetPools { health, mana } => (1..=100).contains(&health) && mana <= 100,
         Cheat::Damage { amount, .. } => (1..=1000).contains(&amount),
         // This indexes the server's full 32-entry ability book, including hidden entries.

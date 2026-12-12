@@ -69,9 +69,7 @@ impl Cadence {
     /// counted from zero, if one does.
     pub fn firing_at(self, clock: u32, schedule: impl Into<MatchSchedule>) -> Option<u32> {
         let schedule = schedule.into();
-        let Some(first) = schedule.horn().index().checked_add(self.first) else {
-            return None;
-        };
+        let first = schedule.horn().index().checked_add(self.first)?;
         if self.period == 0 || clock < first || !(clock - first).is_multiple_of(self.period) {
             return None;
         }
@@ -83,24 +81,14 @@ impl Cadence {
     fn next_after(self, clock: u32, schedule: impl Into<MatchSchedule>) -> Option<(u32, u32)> {
         let schedule = schedule.into();
         assert!(self.period > 0, "a cadence needs a positive period");
-        let Some(first) = schedule.horn().index().checked_add(self.first) else {
-            return None;
-        };
+        let first = schedule.horn().index().checked_add(self.first)?;
         let index = if clock < first {
             0
         } else {
-            let Some(index) = ((clock - first) / self.period).checked_add(1) else {
-                return None;
-            };
-            index
+            ((clock - first) / self.period).checked_add(1)?
         };
-        let Some(offset) = index.checked_mul(self.period) else {
-            return None;
-        };
-        let Some(tick) = first.checked_add(offset) else {
-            return None;
-        };
-        Some((index, tick))
+        let offset = index.checked_mul(self.period)?;
+        Some((index, first.checked_add(offset)?))
     }
 }
 
@@ -149,15 +137,10 @@ pub fn rune_expires_at(
         Some((index, tick)) if index < WATER_RUNE_SPAWNS => Some(tick),
         _ => None,
     };
-    let power = match power_runes(schedule.tick_rate()).next_after(clock, schedule) {
-        Some((_, tick)) => Some(tick),
-        None => None,
-    };
-    match (water, power) {
-        (Some(water), Some(power)) => Some(if water < power { water } else { power }),
-        (water, None) => water,
-        (None, power) => power,
-    }
+    let power = power_runes(schedule.tick_rate())
+        .next_after(clock, schedule)
+        .map(|(_, tick)| tick);
+    water.into_iter().chain(power).min()
 }
 
 /// Power Runes: `dota_powerup_rune_spawn_time_initial` 360 and
@@ -209,10 +192,9 @@ pub fn runes_due(clock: u32, schedule: impl Into<MatchSchedule>, opening: bool) 
         jungle_bounty: bounty_runes(schedule.tick_rate())
             .firing_at(clock, schedule)
             .is_some(),
-        water: match water_runes(schedule.tick_rate()).firing_at(clock, schedule) {
-            Some(n) => n < WATER_RUNE_SPAWNS && (opening || n > 0),
-            None => false,
-        },
+        water: water_runes(schedule.tick_rate())
+            .firing_at(clock, schedule)
+            .is_some_and(|n| n < WATER_RUNE_SPAWNS && (opening || n > 0)),
         power: power_runes(schedule.tick_rate())
             .firing_at(clock, schedule)
             .is_some(),

@@ -29,9 +29,10 @@ pub fn time_of_day(tick: u32, schedule: impl Into<rules::MatchSchedule>) -> Time
             ticks_left: schedule.horn().index() - tick,
         };
     };
+    let half_day = schedule.ticks(rules::HALF_DAY);
     TimeOfDay {
-        night: (since_horn / schedule.ticks(rules::HALF_DAY)) % 2 == 1,
-        ticks_left: schedule.ticks(rules::HALF_DAY) - since_horn % schedule.ticks(rules::HALF_DAY),
+        night: (since_horn / half_day) % 2 == 1,
+        ticks_left: half_day - since_horn % half_day,
     }
 }
 

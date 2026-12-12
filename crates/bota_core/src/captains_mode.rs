@@ -7,7 +7,7 @@
 use core::fmt;
 
 use bota_proto::{
-    CaptainsModePhase, CaptainsModeState, HeroId, SlotId, Team,
+    CaptainsModePhase, CaptainsModeState, GameSpan, HeroId, SlotId, Team,
     limits::{MAX_CM_BANS, MAX_CM_TEAM_PICKS},
 };
 
@@ -311,9 +311,9 @@ pub struct CaptainsModeDraft {
     bans: Vec<HeroId>,
     radiant_picks: Vec<HeroId>,
     dire_picks: Vec<HeroId>,
-    phase_left_ms: u32,
-    radiant_reserve_ms: u32,
-    dire_reserve_ms: u32,
+    phase_left: GameSpan,
+    radiant_reserve: GameSpan,
+    dire_reserve: GameSpan,
 }
 
 impl CaptainsModeDraft {
@@ -401,9 +401,9 @@ impl CaptainsModeDraft {
             bans: Vec::with_capacity(CM_BANS_TOTAL),
             radiant_picks: Vec::with_capacity(CM_TEAM_PICKS),
             dire_picks: Vec::with_capacity(CM_TEAM_PICKS),
-            phase_left_ms,
-            radiant_reserve_ms: config.reserve_ms,
-            dire_reserve_ms: config.reserve_ms,
+            phase_left: GameSpan::from_millis(phase_left_ms),
+            radiant_reserve: GameSpan::from_millis(config.reserve_ms),
+            dire_reserve: GameSpan::from_millis(config.reserve_ms),
         })
     }
 
@@ -439,9 +439,9 @@ impl CaptainsModeDraft {
             bans: self.bans.clone(),
             radiant_picks: self.radiant_picks.clone(),
             dire_picks: self.dire_picks.clone(),
-            phase_left_ms: self.phase_left_ms,
-            radiant_reserve_ms: self.radiant_reserve_ms,
-            dire_reserve_ms: self.dire_reserve_ms,
+            phase_left_ms: self.phase_left.millis(),
+            radiant_reserve_ms: self.radiant_reserve.millis(),
+            dire_reserve_ms: self.dire_reserve.millis(),
         })
     }
 
@@ -520,13 +520,13 @@ impl CaptainsModeDraft {
     /// Milliseconds until the next automatic timeout transition (`None` once complete).
     pub const fn next_deadline_ms(&self) -> Option<u32> {
         match self.stage {
-            Stage::Intro | Stage::CaptainPick | Stage::HeroAssign => Some(self.phase_left_ms),
+            Stage::Intro | Stage::CaptainPick | Stage::HeroAssign => Some(self.phase_left.millis()),
             Stage::DraftStep(step) => {
                 let reserve = match CM_DRAFT_ORDER[step].side.team(self.config.first_pick) {
-                    Team::Radiant => self.radiant_reserve_ms,
-                    _ => self.dire_reserve_ms,
+                    Team::Radiant => self.radiant_reserve.millis(),
+                    _ => self.dire_reserve.millis(),
                 };
-                Some(self.phase_left_ms.saturating_add(reserve))
+                Some(self.phase_left.millis().saturating_add(reserve))
             }
             Stage::Complete => None,
         }
@@ -535,14 +535,14 @@ impl CaptainsModeDraft {
     /// Milliseconds until the next clock boundary (`phase_left_ms` reaching 0 or timeout).
     pub const fn next_clock_boundary_ms(&self) -> Option<u32> {
         match self.stage {
-            Stage::Intro | Stage::CaptainPick | Stage::HeroAssign => Some(self.phase_left_ms),
+            Stage::Intro | Stage::CaptainPick | Stage::HeroAssign => Some(self.phase_left.millis()),
             Stage::DraftStep(step) => {
-                if self.phase_left_ms > 0 {
-                    Some(self.phase_left_ms)
+                if self.phase_left.millis() > 0 {
+                    Some(self.phase_left.millis())
                 } else {
                     let reserve = match CM_DRAFT_ORDER[step].side.team(self.config.first_pick) {
-                        Team::Radiant => self.radiant_reserve_ms,
-                        _ => self.dire_reserve_ms,
+                        Team::Radiant => self.radiant_reserve.millis(),
+                        _ => self.dire_reserve.millis(),
                     };
                     Some(reserve)
                 }
@@ -641,7 +641,7 @@ impl CaptainsModeDraft {
         self.seats[index].hero = Some(hero);
         if self.seats.iter().all(|seat| seat.hero.is_some()) {
             self.stage = Stage::Complete;
-            self.phase_left_ms = 0;
+            self.phase_left = GameSpan::ZERO;
         }
         true
     }
@@ -649,71 +649,53 @@ impl CaptainsModeDraft {
     /// Advances the draft timers by `delta_ms` milliseconds.
     ///
     /// Returns `true` if any phase transition or automatic timeout action occurred.
-    pub fn advance(&mut self, mut delta_ms: u32) -> bool {
-        if delta_ms == 0 || self.is_complete() {
-            return false;
+    pub fn advance(&mut self, delta_ms: u32) -> bool {
+        self.advance_by(GameSpan::from_millis(delta_ms))
+    }
+
+    /// Spend the base timer before reserve, carrying any unused time into the next phase.
+    pub fn advance_by(&mut self, mut elapsed: GameSpan) -> bool {
+        fn expired(left: &mut GameSpan, elapsed: &mut GameSpan) -> bool {
+            let used = left.millis().min(elapsed.millis());
+            *elapsed = GameSpan::from_millis(elapsed.millis() - used);
+            *left = GameSpan::from_millis(left.millis() - used);
+            *left == GameSpan::ZERO
         }
+
         let mut transitioned = false;
-        while delta_ms > 0 && !self.is_complete() {
+        while elapsed != GameSpan::ZERO && !self.is_complete() {
+            if !expired(&mut self.phase_left, &mut elapsed) {
+                break;
+            }
             match self.stage {
                 Stage::Intro => {
-                    let take = delta_ms.min(self.phase_left_ms);
-                    self.phase_left_ms -= take;
-                    delta_ms -= take;
-                    if self.phase_left_ms == 0 {
-                        self.stage = Stage::CaptainPick;
-                        self.phase_left_ms = self.config.captain_pick_ms;
-                        transitioned = true;
-                    }
+                    self.stage = Stage::CaptainPick;
+                    self.phase_left = GameSpan::from_millis(self.config.captain_pick_ms);
                 }
                 Stage::CaptainPick => {
-                    let take = delta_ms.min(self.phase_left_ms);
-                    self.phase_left_ms -= take;
-                    delta_ms -= take;
-                    if self.phase_left_ms == 0 {
-                        self.auto_assign_captains();
-                        self.enter_draft_step(0);
-                        transitioned = true;
-                    }
+                    self.auto_assign_captains();
+                    self.enter_draft_step(0);
                 }
                 Stage::DraftStep(step_idx) => {
-                    let take_base = delta_ms.min(self.phase_left_ms);
-                    self.phase_left_ms -= take_base;
-                    delta_ms -= take_base;
-                    if self.phase_left_ms == 0 {
-                        let step = CM_DRAFT_ORDER[step_idx];
-                        let team = step.side.team(self.config.first_pick);
-                        let reserve = self.reserve_mut(team);
-                        let take_reserve = delta_ms.min(*reserve);
-                        *reserve -= take_reserve;
-                        delta_ms -= take_reserve;
-                        if *reserve == 0 {
-                            self.resolve_step_timeout(step_idx);
-                            transitioned = true;
-                        }
+                    let team = CM_DRAFT_ORDER[step_idx].side.team(self.config.first_pick);
+                    let reserve = match team {
+                        Team::Radiant => &mut self.radiant_reserve,
+                        _ => &mut self.dire_reserve,
+                    };
+                    if !expired(reserve, &mut elapsed) {
+                        break;
                     }
+                    self.resolve_step_timeout(step_idx);
                 }
                 Stage::HeroAssign => {
-                    let take = delta_ms.min(self.phase_left_ms);
-                    self.phase_left_ms -= take;
-                    delta_ms -= take;
-                    if self.phase_left_ms == 0 {
-                        self.auto_assign_remaining_heroes();
-                        self.stage = Stage::Complete;
-                        transitioned = true;
-                    }
+                    self.auto_assign_remaining_heroes();
+                    self.stage = Stage::Complete;
                 }
                 Stage::Complete => break,
             }
+            transitioned = true;
         }
         transitioned
-    }
-
-    fn reserve_mut(&mut self, team: Team) -> &mut u32 {
-        match team {
-            Team::Radiant => &mut self.radiant_reserve_ms,
-            _ => &mut self.dire_reserve_ms,
-        }
     }
 
     fn push_team_pick(&mut self, team: Team, hero: HeroId) {
@@ -727,7 +709,7 @@ impl CaptainsModeDraft {
 
     fn enter_draft_step(&mut self, step_idx: usize) {
         self.stage = Stage::DraftStep(step_idx);
-        self.phase_left_ms = self.config.step_base_ms(CM_DRAFT_ORDER[step_idx]);
+        self.phase_left = GameSpan::from_millis(self.config.step_base_ms(CM_DRAFT_ORDER[step_idx]));
     }
 
     fn advance_after_step(&mut self, step_idx: usize) {
@@ -735,7 +717,7 @@ impl CaptainsModeDraft {
             self.enter_draft_step(step_idx + 1);
         } else {
             self.stage = Stage::HeroAssign;
-            self.phase_left_ms = self.config.hero_assign_ms;
+            self.phase_left = GameSpan::from_millis(self.config.hero_assign_ms);
         }
     }
 
