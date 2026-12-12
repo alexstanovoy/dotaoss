@@ -165,11 +165,7 @@ impl World {
             return false;
         };
         let reach = self.item_cast_reach(user, item);
-        if !self.alive(user)
-            || !self.alive(mark)
-            || !self.is_non_illusion_hero(mark)
-            || !self.item_ally_in_reach(user, mark, reach)
-        {
+        if !self.alive(user) || self.item_combat_target(user, item, mark, reach).is_none() {
             return false;
         }
         let charges = i32::from(self.charges_in(user, slot));

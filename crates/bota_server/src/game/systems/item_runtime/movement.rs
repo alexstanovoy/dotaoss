@@ -3,7 +3,7 @@
 use bota_core::{BlinkLand, ForceKind, ModifierKind, UseSpec, item_def, rules};
 use bota_proto::{EffectId, Fixed, Inflictor, ItemId, Target, Team, UnitKind, Vec2};
 
-use crate::game::{Dispel, DispelPower, Entity, Modifier, World, wire_id};
+use crate::game::{Dispel, DispelPower, Entity, World, wire_id};
 
 /// Beat interval in ticks for Overwhelming Blink's Strength-scaled DoT (0.5s).
 const OVERWHELMING_DOT_BEAT_TICKS: u16 = 15;
@@ -161,48 +161,22 @@ impl World {
             }
             return true;
         }
-        let Some(on) = self
-            .item_unit_target(target)
-            .filter(|&u| self.living_unit(u))
-        else {
+        let Some(on) = self.item_unit_target(target) else {
             return false;
         };
-        let Some(enemy) = self.item_enemies(user, on) else {
+        let Some(def) = item_def(item) else {
             return false;
         };
-        let enemy_ok = if matches!(kind, ForceKind::Pike { .. }) {
-            // Hurricane Pike can target debuff-immune (BKB) enemies in Dota 7.42a: the caster
-            // still pushes back and gains the unlimited-range buff while the BKB enemy stays put.
-            (self.unrestricted_cast_target() || self.can_see_of(user, on))
-                && !self.is_spell_blocked(on, false)
-        } else {
-            self.can_target_enemy_with_item(user, on)
+        let reach = self.reach_of(user, self.item_range_at(user, def, on));
+        let Some(enemy) = self.item_combat_target(user, item, on, reach) else {
+            return false;
         };
-        if self.stats.get(on).is_none_or(|s| s.invulnerable)
-            || (enemy && !enemy_ok)
-            || (!enemy && on != user && self.blocks_ally_targeting(on))
+        if matches!(kind, ForceKind::Force { .. } | ForceKind::Pike { .. })
+            && self.force_item_body_blocked(on)
         {
             return false;
         }
-        let effective_reach = match kind {
-            ForceKind::Harpoon { .. } if !enemy => return false,
-            ForceKind::Force { .. } | ForceKind::Pike { .. }
-                if self.force_item_body_blocked(on) =>
-            {
-                return false;
-            }
-            ForceKind::Force { .. } | ForceKind::Pike { .. } if enemy => item_def(item)
-                .map_or(reach, |def| {
-                    self.reach_of(user, self.item_range_at(user, def, on))
-                }),
-            _ => reach,
-        };
-        if !self.unrestricted_cast_target() && !self.item_in_reach(user, on, effective_reach) {
-            return false;
-        }
-        if matches!(kind, ForceKind::Harpoon { .. })
-            && let Some(def) = item_def(item)
-            && def.value_int("projectile_speed") > 0
+        if matches!(kind, ForceKind::Harpoon { .. }) && def.value_int("projectile_speed") > 0
         {
             return self.spawn_unit_tracking(
                 user,
@@ -253,11 +227,10 @@ impl World {
                 let Some((from, to)) = self.pos(user).zip(self.pos(on)) else {
                     return false;
                 };
-                let enemy_leg = (!self.blocks_instant_effect(on, false)).then_some(on);
                 self.push_item_pair(
                     user,
                     item,
-                    [enemy_leg, Some(user)],
+                    [Some(on), Some(user)],
                     (from, to),
                     enemy_length,
                     enemy_push_ticks,
@@ -362,6 +335,11 @@ impl World {
         distance: i32,
         duration: u32,
     ) -> bool {
+        // Immunity stops only the hostile displacement. The cast still succeeds and any
+        // movement of the user (Hurricane Pike) is independent of the victim's immunity.
+        if self.foes(source, on) && self.blocks_instant_effect(on, false) {
+            return true;
+        }
         if item_def(item).is_some_and(|def| {
             matches!(
                 def.effect,
@@ -427,15 +405,17 @@ impl World {
             .stats
             .get(by)
             .is_some_and(|stats| stats.projectile_speed.is_none());
-        if melee && self.alive(by) && !self.disarmed(by) {
-            let last_seen = self.pos(on).unwrap_or_default();
-            self.set_order(
-                by,
-                crate::game::UnitOrder::Attack {
-                    target: on,
-                    last_seen,
-                },
-            );
+        if melee {
+            self.resume_item_attack(by, on);
+        }
+    }
+
+    /// A follow-up is a standing attack order. Range, windup and the attack timer still apply.
+    pub(in crate::game::systems) fn resume_item_attack(&mut self, user: Entity, target: Entity) {
+        if self.alive(user) && !self.disarmed(user) && self.hostile(user, target)
+            && let Some(last_seen) = self.pos(target)
+        {
+            self.set_order(user, crate::game::UnitOrder::Attack { target, last_seen });
         }
     }
 
@@ -534,26 +514,13 @@ impl World {
         let Some(on) = self.item_unit_or_self(user, target) else {
             return false;
         };
-        if !self.living_unit(on)
-            || self
-                .stats
-                .get(on)
-                .is_none_or(|s| s.out_of_world || s.invulnerable)
-        {
-            return false;
-        }
-        let Some(enemy) = self.item_enemies(user, on) else {
+        let Some(enemy) = self.item_combat_target(user, item, on, reach) else {
             return false;
         };
-        if (enemy && !self.can_target_enemy_with_item(user, on))
-            || (!enemy && on != user && (!ally_castable || self.blocks_ally_targeting(on)))
-            || (on != user
-                && !self.unrestricted_cast_target()
-                && !self.item_in_reach(user, on, reach))
-        {
+        if !enemy && on != user && !ally_castable {
             return false;
         }
-        if enemy && self.check_item_spell_shield(user, on, item) {
+        if enemy && (self.check_item_spell_shield(user, on, item) || self.blocks_instant_effect(on, false)) {
             return true;
         }
 
@@ -572,23 +539,12 @@ impl World {
         } else {
             EffectId::CYCLONE
         };
-        let allegiance = if enemy {
-            crate::game::ModifierAllegiance::Hostile
-        } else {
-            crate::game::ModifierAllegiance::Friendly
-        };
-        let modifier = Modifier::new(
-            ModifierKind::Cyclone {
-                effect,
-                drop_damage: if enemy { drop_damage } else { 0 },
-                movable_speed: if on == user { movable_speed } else { 0 },
-                damage_amp_bp: self.item_magic_amp(user),
-            },
-            Some(user),
-            Some(Inflictor::Item(item)),
-            Some(ticks),
-        );
-        self.put_modifier_allegiant(on, modifier, allegiance);
+        self.put_item_modifier(user, item, on, ModifierKind::Cyclone {
+            effect,
+            drop_damage: if enemy { drop_damage } else { 0 },
+            movable_speed: if on == user { movable_speed } else { 0 },
+            damage_amp_bp: self.item_magic_amp(user),
+        }, ticks);
         self.ensure_stats(on);
         true
     }

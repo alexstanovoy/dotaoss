@@ -628,17 +628,20 @@ impl World {
                 .use_seeds_of_serenity(user, def, target, reach)
                 .is_some(),
             NeutralActive::RestoreMana => self.use_mana_draught(user, def, target, reach).is_some(),
-            NeutralActive::Push => self
-                .neutral_push_target(user, target, reach)
-                .filter(|&on| {
-                    self.kind
-                        .get(on)
-                        .is_some_and(|&kind| bota_core::item_reaches_kind(def.id, kind))
-                })
-                .is_some_and(|on| self.push_headband_target(user, on, def)),
-            NeutralActive::Projectile => self
-                .neutral_enemy_target(user, target, reach)
-                .is_some_and(|on| self.launch_neutral_missile(user, on, def)),
+            // Both artifacts bypass spell shields. Headband can also push another ally.
+            NeutralActive::Push | NeutralActive::Projectile => {
+                let Some(on) = self.item_unit_target(target).filter(|&on| on != user) else {
+                    return false;
+                };
+                if self.item_combat_target(user, item, on, reach).is_none() {
+                    return false;
+                }
+                if active == NeutralActive::Projectile {
+                    self.launch_neutral_missile(user, on, def)
+                } else {
+                    self.push_headband_target(user, on, def)
+                }
+            }
             NeutralActive::Pollen => self.use_jidi_pollen_bag(user, def).is_some(),
             NeutralActive::DispelBlink => self.use_flicker(user, def).is_some(),
             NeutralActive::MeteorBlink => self.use_fallen_sky(user, def, target, reach).is_some(),
@@ -1054,31 +1057,6 @@ impl World {
             ticks,
         );
         Some(())
-    }
-
-    /// Brick and Psychic Headband bypass Linken's Sphere and Lotus Orb (build 6997).
-    fn neutral_enemy_target(&self, user: Entity, target: Target, reach: i32) -> Option<Entity> {
-        let on = self.item_unit_target(target)?;
-        (self.item_enemies(user, on) == Some(true)
-            && self.living_unit(on)
-            && self.can_target_enemy_with_item(user, on)
-            && (self.unrestricted_cast_target() || self.item_in_reach(user, on, reach)))
-        .then_some(on)
-    }
-
-    /// Psychic Headband's target, of either side (its row aims at both): an enemy as for any
-    /// enemy-targeted artifact, or another living friendly unit within reach.
-    fn neutral_push_target(&self, user: Entity, target: Target, reach: i32) -> Option<Entity> {
-        let on = self.item_unit_target(target)?;
-        if self.team.get(on) != self.team.get(user) {
-            return self.neutral_enemy_target(user, target, reach);
-        }
-        (on != user
-            && self.living_unit(on)
-            && !self.structure(on)
-            && !self.blocks_ally_targeting(on)
-            && self.item_in_reach(user, on, reach))
-        .then_some(on)
     }
 
     fn push_headband_target(&mut self, user: Entity, on: Entity, def: &ItemDef) -> bool {

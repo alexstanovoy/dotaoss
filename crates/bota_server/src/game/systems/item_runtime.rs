@@ -21,7 +21,7 @@ pub(crate) use state::{GrapplePull, PathingCapState};
 pub(crate) use vision::SmokeScratch;
 pub use vision::{DustZone, MAX_DUST_ZONES, MAX_SMOKE_SPREADS, SmokeSpread};
 
-use bota_core::{ForceKind, ItemDef, ModifierKind, UseSpec, item_def, rules};
+use bota_core::{ForceKind, ItemDef, ModifierKind, TargetTeam, UnitTargets, UseSpec, item_def, rules};
 use bota_proto::{DamageKind, Fixed, Inflictor, ItemId, Target, Team, Vec2};
 
 use crate::game::{Entity, ItemStack, Modifier, TrackingPayload, TrackingProjectile, World};
@@ -92,10 +92,38 @@ impl World {
         Some(self.team.get(user)? != self.team.get(on)?)
     }
 
-    pub(super) fn can_target_enemy_with_item(&self, user: Entity, on: Entity) -> bool {
-        (self.unrestricted_cast_target() || self.can_see_of(user, on))
-            && !self.is_spell_blocked(on, false)
-            && !self.blocks_instant_effect(on, false)
+    /// Recheck a combatant at the cast point and return whether it is an enemy.
+    /// Debuff immunity may suppress what lands without refusing the order.
+    fn item_combat_target(
+        &self,
+        user: Entity,
+        item: ItemId,
+        on: Entity,
+        reach: i32,
+    ) -> Option<bool> {
+        let def = item_def(item)?;
+        let enemy = self.item_enemies(user, on)?;
+        if !self.living_unit(on)
+            || !bota_core::item_reaches_kind(item, *self.kind.get(on)?)
+            || (def.target_types == UnitTargets::HERO && !self.is_hero(on))
+            || self.stats.get(on)?.out_of_world
+            || self.item_target_refusal(user, def, on).is_some()
+        {
+            return None;
+        }
+        if enemy {
+            if (def.target_team == Some(TargetTeam::Friendly) && !self.planar_item_redirect)
+                || self.magic_immune(on)
+                || (!self.unrestricted_cast_target() && !self.can_see_of(user, on))
+            {
+                return None;
+            }
+        } else if def.target_team == Some(TargetTeam::Enemy)
+            || (user != on && self.blocks_ally_targeting(on))
+        {
+            return None;
+        }
+        (user == on || self.item_in_reach(user, on, reach)).then_some(enemy)
     }
 
     /// The cast range an item aimed at `on` has, before cast range bonuses: Force Staff,
