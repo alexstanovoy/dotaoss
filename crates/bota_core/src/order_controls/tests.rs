@@ -82,7 +82,6 @@ const SOURCES: &[ControlSource] = control_sources! {
     "systems/legion_commander.rs" => TAUNTED 1, DUEL: F::TAUNTED;
     "systems/lion.rs" => apply_hex 1, LION_VOODOO: F::HEXED.and(F::MUTED);
     "systems/lone_druid.rs" => FEARED 1, LONE_DRUID_SAVAGE_ROAR_FEAR: F::FEARED;
-    "systems/lone_druid.rs" => MUTED 1, LONE_DRUID_STORED_SPIRIT: F::MUTED.and(F::STUNNED);
     // Feared comparisons and generic hex/taunt factories. The callers supply the effect.
     "systems/modifiers/mod.rs" => Hexed 1;
     "systems/modifiers/mod.rs" => Taunted 1;
@@ -106,6 +105,26 @@ const SOURCES: &[ControlSource] = control_sources! {
 
 #[test]
 fn projected_controls_cover_server_producers() {
+    // Data-driven producers are visible in the compiled rows, including the hero declarations.
+    for effect in crate::EFFECTS.iter().filter(|row| !row.retired) {
+        let projected = crate::State::from(projected_order_controls(effect.id));
+        for phase in [
+            crate::Phase::Windup,
+            crate::Phase::Fading,
+            crate::Phase::Held,
+        ] {
+            let states = effect.states.at(phase).with_implied();
+            assert!(
+                !states.without(projected).intersects(crate::State::CONTROLS),
+                "{:?} lacks controls for {phase:?}",
+                effect.id
+            );
+        }
+    }
+    let stored = EffectId::LONE_DRUID_STORED_SPIRIT;
+    assert_controls(stored, F::MUTED.and(F::DISARMED).and(F::ROOTED));
+    assert!(!projected_order_controls(stored).has(F::STUNNED));
+
     let game = Path::new(env!("CARGO_MANIFEST_DIR")).join("../bota_server/src/game");
     let mut actual = BTreeMap::new();
     for path in source_files(&game) {
