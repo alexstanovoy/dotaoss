@@ -238,12 +238,7 @@ pub(crate) fn complete_selection(state: &mut State) -> Result<(), BindingError> 
 }
 
 pub(crate) fn validate_team_size(count: usize) -> Result<(), BindingError> {
-    if count > 5 {
-        return Err(BindingError::Configuration(
-            "bot API supports at most five players per side",
-        ));
-    }
-    Ok(())
+    bota_bot::memory::validate_team_size(count).map_err(BindingError::from)
 }
 
 pub(crate) fn bot_declarations(slots: &[SlotId]) -> Result<[bool; 10], BindingError> {

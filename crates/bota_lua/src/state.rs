@@ -1,23 +1,23 @@
-use bota_client_core::{ClientSession, IssuedOrder, VelocityEstimate};
-use bota_proto::{
-    AbilityView, Audience, Body, EntityId, HeroId, ItemSlot, ItemView, Kit, PingAt, PingKind,
-    SlotId, Speaker, StockView, TalentView, Team, TickRate, UnitView,
-};
+use bota_client_core::IssuedOrder;
+use bota_proto::{AbilityView, EntityId, HeroId, ItemSlot, ItemView, SlotId, Team, UnitView};
 use luagee::{LuaError, TableId, Value, Vm};
 
 use crate::{BindingError, BotSeat};
 
-pub(crate) const MAX_ORDERS: usize = 64;
+pub(crate) const MAX_ORDERS: usize = bota_proto::limits::MAX_ORDERS_PER_TICK;
 /// Workshop inventory index for the enchantment paired with the neutral artifact.
 pub(crate) const NEUTRAL_ENCHANTMENT_SLOT: ItemSlot = ItemSlot(17);
-/// Action controllers of a bot: its hero, its courier, and the other units it owns and
-/// controls (summons, illusions, dominated creeps), up to [`MINION_BODIES`] of them at once.
-pub(crate) const CONTROLLED_BODIES: usize = 2 + MINION_BODIES;
-/// Minions a bot may drive through persistent actions at once; covers Broodmother spiderlings,
-/// Phantom Lancer illusions, and multi-summon zoo lineups without overflowing controllers.
-pub(crate) const MINION_BODIES: usize = 32;
-const FIRST_MINION_BODY: usize = 2;
-pub(crate) const MAX_HANDLES: usize = 8192;
+use bota_bot::orders::Controllers;
+pub(crate) use bota_bot::memory::{KnownUnit, MAX_HANDLES, PendingOnce, Player, Snapshot, UnitStatistics};
+#[cfg(test)]
+pub(crate) use bota_bot::memory::AttackFact;
+
+impl From<bota_bot::memory::MemoryError> for BindingError {
+    fn from(error: bota_bot::memory::MemoryError) -> Self {
+        Self::Configuration(error.0)
+    }
+}
+
 /// Resolving a handle or a tracked unit is an indexed lookup: its price does not grow with the
 /// handles pinned or the units tracked.
 pub(crate) const HANDLE_FUEL: u64 = 1;
@@ -26,584 +26,10 @@ pub(crate) const INVALID_UNIT: EntityId = EntityId {
     idx: u32::MAX,
     generation: u32::MAX,
 };
-const MAX_SNAPSHOT_BYTES: usize = 4 << 20;
 /// Script-only handles for non-targetable base blocker bodies.
 const BASE_THINKER_FIRST: u32 = 1 << 31;
 // Covers two snapshots during replacement, handle storage, callback captures and bounded seat bookkeeping.
 pub(crate) const HOST_STORAGE_BYTES: usize = 16 << 20;
-
-pub(crate) struct Player {
-    pub slot: SlotId,
-    pub team: Team,
-    pub hero: HeroId,
-    pub level: u8,
-    /// Experience gathered over the whole match, on the terms of `level`.
-    pub xp: i32,
-    pub deaths: u16,
-    pub kills: u16,
-    pub assists: u16,
-    /// Absent for the opposing team.
-    pub creep_score: Option<bota_proto::CreepScore>,
-    pub last_seen: Option<(u32, bota_proto::Vec2)>,
-    pub statistics: Option<UnitStatistics>,
-    pub unit: Option<EntityId>,
-    /// The seat's courier, where it was last seen, and its collision bound, kept while it lies
-    /// dead: a courier is the same unit when it stands again. Own side only.
-    pub courier: Option<(EntityId, bota_proto::Vec2, bota_proto::Fixed)>,
-    pub gold: Option<i32>,
-    pub net_worth: Option<i32>,
-    pub kit: Option<Kit>,
-    pub stash: Option<Vec<Option<ItemView>>>,
-    pub respawn_left: u32,
-    /// The seat's buyback, as its own side is told it.
-    pub buyback: Option<bota_proto::BuybackView>,
-    pub scepter_active: Option<bool>,
-    pub upgrades: Option<bota_proto::HeroUpgrades>,
-}
-
-impl Player {
-    pub fn owner_upgrades(&self, talents: &[TalentView]) -> bota_client_core::OwnerUpgrades {
-        bota_client_core::OwnerUpgrades {
-            scepter_active: self.scepter_active,
-            upgrades: self.upgrades,
-            talents: talents
-                .iter()
-                .find(|row| row.slot == self.slot)
-                .map(|row| row.learned),
-        }
-    }
-}
-
-/// Scalar statistics received for a body; no inventory, effects or new hidden state.
-#[derive(Clone, Copy)]
-pub(crate) struct UnitStatistics {
-    pub max_hp: i32,
-    pub mana: i32,
-    pub max_mana: i32,
-    pub hp_regen: bota_proto::Fixed,
-    pub mana_regen: bota_proto::Fixed,
-    pub armor: bota_proto::Fixed,
-    pub attack_damage: i32,
-    pub attack_range: bota_proto::Fixed,
-    pub attack_time: u32,
-    pub attack_point: u32,
-    /// The attack speed the server times with, its fraction included.
-    pub attack_speed: bota_proto::Fixed,
-    pub move_speed: bota_proto::Fixed,
-    pub bound: bota_proto::Fixed,
-    pub evasion: bota_proto::Fixed,
-    pub facing: bota_proto::Angle,
-    pub attributes: bota_proto::Attributes,
-    pub primary: Option<bota_proto::Attribute>,
-}
-
-impl From<&UnitView> for UnitStatistics {
-    fn from(unit: &UnitView) -> Self {
-        Self {
-            max_hp: unit.max_hp,
-            mana: unit.mana,
-            max_mana: unit.max_mana,
-            hp_regen: unit.hp_regen,
-            mana_regen: unit.mana_regen,
-            armor: unit.armor,
-            attack_damage: unit.attack_damage,
-            attack_range: unit.attack_range,
-            attack_time: unit.attack_time,
-            attack_point: unit.attack_point,
-            attack_speed: bota_core::exact_attack_speed(unit),
-            move_speed: unit.move_speed,
-            bound: unit.bound,
-            evasion: unit.evasion,
-            facing: unit.facing,
-            attributes: unit.attributes,
-            primary: unit.primary,
-        }
-    }
-}
-
-pub(crate) struct KnownUnit {
-    pub unit: UnitView,
-    pub visible: bool,
-    pub last_visible: (u32, bota_proto::Vec2),
-    pub velocity: Option<VelocityEstimate>,
-    pub activity: bota_client_core::ActivityClock,
-    pub recent_damage: bota_client_core::RecentDamage,
-    pub attack_target: Option<EntityId>,
-    pub last_attack_at: Option<u32>,
-    pub damage_dealt_at: Option<u32>,
-    pub last_item_use: Option<bota_client_core::ItemUseObservation>,
-    pub direction_history: bota_client_core::DirectionHistory,
-    pub offensive_power: f64,
-}
-
-/// The latest ping a teammate's seat made, as this seat heard it.
-pub(crate) struct HeardPing {
-    pub from: SlotId,
-    /// The tick the sender was watching when it spoke.
-    pub tick: u32,
-    pub normal: bool,
-    /// Where it points; none for a ping at a unit the session no longer tracks.
-    pub at: Option<bota_proto::Vec2>,
-}
-
-pub(crate) struct AttackFact {
-    pub tick: u32,
-    pub source: EntityId,
-    pub target: Option<EntityId>,
-}
-
-#[derive(Clone, Copy)]
-pub(crate) struct PendingOnce {
-    pub source: EntityId,
-    pub target: EntityId,
-    pub tick: u32,
-    pub launched: bool,
-    /// Native policy requests expire; explicit script requests have no host lease.
-    pub expires_at: Option<u32>,
-}
-
-pub(crate) struct Snapshot {
-    pub ended: Option<bota_client_core::SessionEnd>,
-    pub statics: std::sync::Arc<bota_client_core::MatchStatic>,
-    pub felled_trees: Vec<u32>,
-    pub planted_trees: Vec<bota_proto::Vec2>,
-    pub team: Team,
-    pub tick: u32,
-    pub game_tick: u32,
-    pub day_tick: u32,
-    pub time_of_day_override: Option<bota_proto::TimeOfDayOverride>,
-    pub horn: u32,
-    pub map: &'static bota_core::MapDef,
-    pub players: Vec<Player>,
-    pub units: Vec<KnownUnit>,
-    pub talents: Vec<TalentView>,
-    pub stock: Vec<StockView>,
-    pub catalogue: bota_core::Catalogue,
-    pub glyph_cooldown: Option<u32>,
-    pub attacks: Vec<AttackFact>,
-    pub workshop_events: Vec<crate::api::callbacks::Observed>,
-    pub workshop_castability: Vec<(EntityId, bota_proto::WorkshopCastability)>,
-    pub action_impacts: Vec<bota_client_core::bot_actions::BotActionImpact>,
-    pub item_refusals: [Option<bota_client_core::ItemUseRefusal>; 2],
-    pub projectiles: Vec<bota_proto::ProjectileView>,
-    /// Observed velocity (world units/sec) for visible non-homing projectiles, sorted by id.
-    pub linear_velocities: Vec<(EntityId, [f64; 2])>,
-    pub teleports: Vec<bota_proto::TeleportView>,
-    /// At most one per teammate seat.
-    pub pings: Vec<HeardPing>,
-    pub runes: Vec<bota_proto::RuneView>,
-    pub loot: Vec<bota_proto::LootView>,
-    pub lairs: Vec<bota_proto::LairView>,
-    pub ground_zones: Vec<bota_proto::GroundZoneView>,
-    pub lane_fronts: std::cell::Cell<[Option<f64>; 12]>,
-}
-
-impl Snapshot {
-    pub(crate) fn tick_rate(&self) -> TickRate {
-        self.statics.geometry().schedule().tick_rate()
-    }
-
-    /// The authoritative match rules for this match.
-    pub(crate) fn rules(&self) -> bota_proto::MatchRules {
-        self.statics.metadata().rules
-    }
-
-    pub(crate) fn base_thinkers(
-        &self,
-    ) -> impl Iterator<Item = (bota_proto::Vec2, bota_proto::Fixed)> + '_ {
-        bota_core::active_base_blockers(self.map, &self.rules())
-            .iter()
-            .filter(move |blocker| blocker.team == self.team)
-            .flat_map(|blocker| blocker.bodies().map(move |(pos, _)| (pos, blocker.height)))
-    }
-
-    /// The tracked unit of this id. Units are in id order, as the session tracks them.
-    pub(crate) fn known_unit(&self, id: EntityId) -> Option<&KnownUnit> {
-        let at = self
-            .units
-            .binary_search_by_key(&id, |known| known.unit.id)
-            .ok()?;
-        Some(&self.units[at])
-    }
-
-    #[expect(
-        clippy::float_arithmetic,
-        reason = "Dota publishes a smoothed attack estimate to Lua"
-    )]
-    pub(crate) fn smooth_offensive_power(&mut self, previous: Option<&Self>) {
-        let rate = u64::from(self.tick_rate().per_second());
-        let samples_at = |tick: u32| u64::from(tick) * 3 / rate;
-        let mut samples = samples_at(self.tick)
-            .saturating_sub(previous.map_or(0, |snapshot| samples_at(snapshot.tick)));
-        // Compute (9/10)^samples in integer fixed point, rounding each product to the
-        // nearest multiple of 2^-53. Both the final integer and the scale fit exactly in f64.
-        const SCALE: u128 = 1 << 53;
-        let multiply = |a, b| (a * b + SCALE / 2) / SCALE;
-        let mut factor = (9 * SCALE + 5) / 10;
-        let mut retained = SCALE;
-        while samples != 0 {
-            if samples & 1 != 0 {
-                retained = multiply(retained, factor);
-            }
-            samples >>= 1;
-            factor = multiply(factor, factor);
-        }
-        let retained = retained as f64 / SCALE as f64;
-        for known in &mut self.units {
-            let unit = &known.unit;
-            let old = previous.and_then(|snapshot| snapshot.known_unit(unit.id));
-            let previous_power = old.map_or(0.0, |known| known.offensive_power);
-            let power = 4_000.0 * f64::from(unit.attack_damage.max(0))
-                / f64::from(unit.attack_time().millis().max(1));
-            known.offensive_power = previous_power * retained + power * (1.0 - retained);
-        }
-    }
-
-    pub(crate) fn capture(session: &ClientSession) -> Result<Self, BindingError> {
-        let view = session
-            .current()
-            .ok_or(BindingError::Configuration("a current view is required"))?;
-        validate_capture(session, view)?;
-        let units = capture_units(session, view);
-        Ok(Self {
-            ended: session.ended(),
-            statics: session.statics().clone(),
-            felled_trees: view.felled_trees.clone(),
-            planted_trees: view.planted_trees.clone(),
-            team: session.team(),
-            tick: view.tick,
-            game_tick: view.game_tick(),
-            day_tick: view.day_tick(),
-            time_of_day_override: view.time_of_day_override,
-            horn: session.statics().geometry().schedule().pregame().count(),
-            map: session.map(),
-            players: view
-                .players
-                .iter()
-                .map(|player| capture_player(session, view.tick, player))
-                .collect(),
-            talents: view
-                .talents
-                .iter()
-                .filter(|talents| {
-                    view.players
-                        .iter()
-                        .any(|player| player.slot == talents.slot && player.team == session.team())
-                })
-                .copied()
-                .collect(),
-            stock: view.stock.clone(),
-            catalogue: session.statics().catalogue(),
-            glyph_cooldown: view
-                .glyphs
-                .iter()
-                .find(|glyph| glyph.team == session.team())
-                .and_then(|glyph| glyph.ready_after),
-            attacks: attack_facts(session, view),
-            workshop_events: crate::api::callbacks::capture(session),
-            workshop_castability: session.workshop_castability().to_vec(),
-            item_refusals: session.item_use_refusals(),
-            action_impacts: action_impacts(session),
-            projectiles: view.projectiles.clone(),
-            linear_velocities: capture_linear_velocities(session, view),
-            teleports: view.teleports.clone(),
-            lane_fronts: std::cell::Cell::new([None; 12]),
-            runes: visible_runes(session.team(), view),
-            loot: visible_loot(session.team(), view),
-            lairs: view.lairs.clone(),
-            ground_zones: view.ground_zones.clone(),
-            pings: capture_pings(session, &units),
-            units,
-        })
-    }
-}
-
-fn action_impacts(session: &ClientSession) -> Vec<bota_client_core::bot_actions::BotActionImpact> {
-    session
-        .recent_events()
-        .iter()
-        .filter_map(|event| {
-            bota_client_core::bot_actions::BotActionImpact::observed(event.tick, &event.kind)
-        })
-        .collect()
-}
-
-#[expect(
-    clippy::float_arithmetic,
-    reason = "linear projectile velocity is exposed to Lua in world units per second"
-)]
-fn capture_linear_velocities(
-    session: &ClientSession,
-    view: &bota_proto::WorldView,
-) -> Vec<(EntityId, [f64; 2])> {
-    let rate = session.statics().geometry().schedule().tick_rate();
-    let tick_rate = f64::from(rate.per_second());
-    let missiles = session.missiles();
-    let mut out: Vec<(EntityId, [f64; 2])> =
-        view.projectiles
-            .iter()
-            .filter(|proj| !proj.homing)
-            .filter_map(|proj| {
-                if let Ok(at) = missiles.binary_search_by_key(&proj.id, |track| track.id) {
-                    let track = missiles[at];
-                    if let Some(prev) = track.previous_tick
-                        && track.last_tick > prev
-                        && track.position != track.previous_position
-                    {
-                        let dt = f64::from(track.last_tick - prev) / tick_rate;
-                        let dx = (f64::from(track.position.x.raw)
-                            - f64::from(track.previous_position.x.raw))
-                            / 65536.0;
-                        let dy = (f64::from(track.position.y.raw)
-                            - f64::from(track.previous_position.y.raw))
-                            / 65536.0;
-                        return Some((proj.id, [dx / dt, dy / dt]));
-                    }
-                }
-                let speed =
-                    session
-                        .recent_events()
-                        .iter()
-                        .rev()
-                        .find_map(|event| match event.kind {
-                            bota_proto::EventKind::ProjectileLaunched {
-                                missile, speed, ..
-                            } if missile == proj.id && speed.raw > 0 => Some(speed),
-                            _ => None,
-                        })?;
-                let delta = bota_core::point_ahead(bota_proto::Vec2::ZERO, proj.facing, speed);
-                Some((
-                    proj.id,
-                    [
-                        f64::from(delta.x.raw) / 65536.0,
-                        f64::from(delta.y.raw) / 65536.0,
-                    ],
-                ))
-            })
-            .collect();
-    out.sort_unstable_by_key(|&(id, _)| id);
-    out
-}
-
-fn visible_runes(team: Team, view: &bota_proto::WorldView) -> Vec<bota_proto::RuneView> {
-    view.runes
-        .iter()
-        .copied()
-        .filter(|rune| rune.seen_by.is_none_or(|seen| seen.by(team)))
-        .collect()
-}
-
-fn visible_loot(team: Team, view: &bota_proto::WorldView) -> Vec<bota_proto::LootView> {
-    view.loot
-        .iter()
-        .copied()
-        .filter(|loot| loot.seen_by.is_none_or(|seen| seen.by(team)))
-        .collect()
-}
-
-fn validate_capture(
-    session: &ClientSession,
-    view: &bota_proto::WorldView,
-) -> Result<(), BindingError> {
-    for side in [Team::Radiant, Team::Dire] {
-        crate::api::players::validate_team_size(
-            view.players
-                .iter()
-                .filter(|player| player.team == side)
-                .count(),
-        )?;
-    }
-    if session.recent_events().len() > 16384
-        || session.entities().len() > MAX_HANDLES
-        || view.players.len() > 10
-        || snapshot_bytes(session, view).is_none_or(|bytes| bytes > MAX_SNAPSHOT_BYTES)
-    {
-        return Err(BindingError::Configuration(
-            "Lua snapshot storage limit exceeded",
-        ));
-    }
-    Ok(())
-}
-
-fn capture_player(session: &ClientSession, tick: u32, player: &bota_proto::PlayerView) -> Player {
-    let own = player.team == session.team();
-    let unit = session.body_of(player.slot);
-    let known = unit.and_then(|id| session.known(id));
-    Player {
-        slot: player.slot,
-        team: player.team,
-        hero: player.hero,
-        level: player.level,
-        xp: player.xp,
-        deaths: player.deaths,
-        kills: player.kills,
-        assists: player.assists,
-        creep_score: own.then_some(player.creep_score).flatten(),
-        last_seen: known.map(|(unit, age)| (tick.saturating_sub(age), unit.pos)),
-        statistics: if own {
-            known.map(|(unit, _)| UnitStatistics::from(unit))
-        } else {
-            None
-        },
-        unit,
-        courier: own
-            .then(|| session.courier_of(player.slot))
-            .flatten()
-            .and_then(|id| {
-                let unit = session.known(id)?.0;
-                Some((id, unit.pos, unit.bound))
-            }),
-        gold: own.then_some(player.gold).flatten(),
-        net_worth: own.then_some(player.current_net_worth).flatten(),
-        kit: own.then(|| player.kit.clone()).flatten(),
-        stash: own.then(|| player.stash.clone()).flatten(),
-        respawn_left: player.respawn_left,
-        buyback: own.then_some(player.buyback).flatten(),
-        scepter_active: own.then_some(player.scepter_active).flatten(),
-        upgrades: own.then_some(player.upgrades).flatten(),
-    }
-}
-
-fn capture_units(session: &ClientSession, view: &bota_proto::WorldView) -> Vec<KnownUnit> {
-    let units: Vec<KnownUnit> = session
-        .entities()
-        .iter()
-        .map(|track| capture_unit(view, track))
-        .collect();
-    assert!(
-        units.is_sorted_by_key(|known| known.unit.id),
-        "tracked units are in id order"
-    );
-    units
-}
-
-fn capture_unit(view: &bota_proto::WorldView, track: &bota_client_core::EntityTrack) -> KnownUnit {
-    KnownUnit {
-        unit: track.unit.clone(),
-        visible: view
-            .units
-            .binary_search_by_key(&track.unit.id, |unit| unit.id)
-            .is_ok(),
-        last_visible: (track.last_seen_tick, track.unit.pos),
-        velocity: track.velocity,
-        activity: track.activity,
-        recent_damage: track.recent_damage,
-        attack_target: track.attack_target(),
-        last_attack_at: track.last_attack_launched.map(|attack| attack.tick),
-        damage_dealt_at: track.last_damage_dealt.map(|damage| damage.tick),
-        last_item_use: track.last_item_use,
-        direction_history: track.direction_history,
-        offensive_power: 0.0,
-    }
-}
-
-/// The latest ping of each teammate seat among the pings and calls this seat heard last, newest first.
-fn capture_pings(session: &ClientSession, units: &[KnownUnit]) -> Vec<HeardPing> {
-    let mut latest: Vec<HeardPing> = Vec::new();
-    for heard in session.recent_team_lines().rev() {
-        let (Speaker::Seat(from), Body::Ping(ping), Audience::Team, Some(tick)) =
-            (&heard.from, &heard.line.body, heard.line.to, heard.tick)
-        else {
-            continue;
-        };
-        let teammate = session
-            .statics()
-            .pick(*from)
-            .is_some_and(|pick| pick.team == session.team());
-        if !teammate || latest.iter().any(|known| known.from == *from) {
-            continue;
-        }
-        let at = match ping.at {
-            PingAt::Spot(spot) => Some(spot),
-            PingAt::Unit(id) => units
-                .binary_search_by_key(&id, |known| known.unit.id)
-                .ok()
-                .map(|at| units[at].unit.pos),
-        };
-        latest.push(HeardPing {
-            from: *from,
-            tick,
-            normal: ping.kind == PingKind::Regular,
-            at,
-        });
-    }
-    latest
-}
-
-fn snapshot_bytes(session: &ClientSession, view: &bota_proto::WorldView) -> Option<usize> {
-    fn rows<T>(rows: usize) -> Option<usize> {
-        rows.checked_mul(std::mem::size_of::<T>())
-    }
-    let bytes = std::mem::size_of::<Snapshot>()
-        .checked_add(rows::<TalentView>(view.talents.len())?)?
-        .checked_add(rows::<StockView>(view.stock.len())?)?
-        .checked_add(rows::<AttackFact>(session.entities().len())?)?
-        .checked_add(rows::<(u32, EntityId, EntityId)>(
-            session.recent_events().len(),
-        )?)?
-        .checked_add(rows::<bota_client_core::bot_actions::BotActionImpact>(
-            session.recent_events().len(),
-        )?)?
-        .checked_add(rows::<crate::api::callbacks::Observed>(
-            session.recent_events().len() + 1,
-        )?)?
-        .checked_add(rows::<bota_proto::RuneView>(view.runes.len())?)?
-        .checked_add(rows::<bota_proto::LootView>(view.loot.len())?)?
-        .checked_add(rows::<bota_proto::LairView>(view.lairs.len())?)?
-        .checked_add(rows::<bota_proto::GroundZoneView>(view.ground_zones.len())?)?
-        .checked_add(rows::<bota_proto::ProjectileView>(view.projectiles.len())?)?
-        .checked_add(rows::<(EntityId, [f64; 2])>(view.projectiles.len())?)?
-        .checked_add(rows::<bota_proto::TeleportView>(view.teleports.len())?)?
-        .checked_add(rows::<HeardPing>(session.recent_team_lines().count())?)?
-        .checked_add(rows::<u32>(view.felled_trees.len())?)?
-        .checked_add(rows::<bota_proto::Vec2>(view.planted_trees.len())?)?;
-    let bytes = view.players.iter().try_fold(bytes, |bytes, player| {
-        bytes
-            .checked_add(std::mem::size_of::<Player>())?
-            .checked_add(rows::<Option<ItemView>>(
-                player.stash.as_ref().map_or(0, Vec::len),
-            )?)?
-            .checked_add(rows::<AbilityView>(
-                player.kit.as_ref().map_or(0, |kit| kit.abilities.len()),
-            )?)?
-            .checked_add(rows::<Option<ItemView>>(
-                player.kit.as_ref().map_or(0, |kit| kit.items.len()),
-            )?)
-    })?;
-    session.entities().iter().try_fold(bytes, |bytes, track| {
-        let unit = &track.unit;
-        bytes
-            .checked_add(std::mem::size_of::<KnownUnit>())?
-            .checked_add(rows::<AbilityView>(unit.abilities.len())?)?
-            .checked_add(rows::<Option<ItemView>>(unit.items.len())?)?
-            .checked_add(rows::<bota_proto::EffectView>(unit.effects.len())?)?
-            .checked_add(rows::<bota_proto::Order>(unit.queue.len())?)
-    })
-}
-
-fn attack_facts(session: &ClientSession, view: &bota_proto::WorldView) -> Vec<AttackFact> {
-    let owned = |source| {
-        view.unit(source)
-            .is_some_and(|unit| unit.team == session.team())
-            || view
-                .players
-                .iter()
-                .any(|player| player.team == session.team() && player.unit == Some(source))
-    };
-    let mut facts = Vec::with_capacity(session.entities().len());
-    for track in session.entities() {
-        if owned(track.id)
-            && let Some(launch) = track.last_attack_launched
-        {
-            facts.push(AttackFact {
-                tick: launch.tick,
-                source: track.id,
-                target: launch.target,
-            });
-        }
-    }
-    facts
-}
 
 #[derive(Default)]
 pub(crate) struct BotState {
@@ -644,7 +70,7 @@ pub(crate) struct HostCheckpoint {
     pub native_courier: Option<NativeCourierCommand>,
     pub courier_command: Option<(u8, u32)>,
     pub native_laning: Option<crate::default_bot::LaningMovement>,
-    pub actions: [bota_client_core::bot_actions::BotActions; CONTROLLED_BODIES],
+    pub actions: Controllers,
 }
 
 impl Default for HostCheckpoint {
@@ -655,7 +81,7 @@ impl Default for HostCheckpoint {
             native_courier: None,
             courier_command: None,
             native_laning: None,
-            actions: std::array::from_fn(|_| bota_client_core::bot_actions::BotActions::default()),
+            actions: Controllers::default(),
         }
     }
 }
@@ -1239,7 +665,7 @@ impl State {
         if self.snapshot.is_none() || self.orders.iter().any(|issued| issued.order == pause) {
             return Ok(());
         }
-        if self.orders.len() + self.pending_action_orders() >= MAX_ORDERS {
+        if self.orders.len() + self.active_bot_index().map_or(0, |index| self.bots[index].actions.pending(None)) >= MAX_ORDERS {
             return Err(vm.error("order limit exceeded"));
         }
         self.orders.push(IssuedOrder::hero(pause));
@@ -1250,7 +676,7 @@ impl State {
         let Some(index) = self.active_bot_index() else {
             return Err(vm.error("action requires the active bot"));
         };
-        if self.orders.len() + self.pending_action_orders() >= MAX_ORDERS {
+        if self.orders.len() + self.bots[index].actions.pending(None) >= MAX_ORDERS {
             return Err(vm.error("order limit exceeded"));
         }
         let source = order.unit.or_else(|| self.own_id());
@@ -1325,154 +751,16 @@ impl State {
     }
 }
 
-impl bota_client_core::bot_actions::BotActionView for Snapshot {
-    fn item_use_refusal(&self, id: EntityId) -> Option<bota_client_core::ItemUseRefusal> {
-        self.item_refusals
-            .iter()
-            .flatten()
-            .copied()
-            .find(|fact| fact.source == id)
-    }
-    fn item_use_observation(&self, id: EntityId) -> Option<bota_client_core::ItemUseObservation> {
-        self.known_unit(id)?.last_item_use
-    }
-    fn deaths(&self, id: EntityId) -> Option<u16> {
-        self.players
-            .iter()
-            .find(|player| player.unit == Some(id))
-            .map(|player| player.deaths)
-    }
-    fn tick(&self) -> u32 {
-        self.tick
-    }
-    fn visible_unit(&self, id: EntityId) -> Option<&UnitView> {
-        self.known_unit(id)
-            .filter(|known| known.visible)
-            .map(|known| &known.unit)
-    }
-    fn damage_dealt_at(&self, id: EntityId) -> Option<u32> {
-        self.known_unit(id).and_then(|known| known.damage_dealt_at)
-    }
-    fn impacts(&self) -> impl Iterator<Item = bota_client_core::bot_actions::BotActionImpact> {
-        self.action_impacts.iter().copied()
-    }
-    fn visible_loot(&self, id: EntityId) -> bool {
-        self.loot.iter().any(|loot| loot.id == id)
-    }
-    fn visible_rune(&self, id: EntityId) -> bool {
-        self.runes.iter().any(|rune| rune.id == id)
-    }
-}
 impl State {
     pub(crate) fn controller_body(&self, id: EntityId) -> Option<usize> {
-        if Some(id) == self.own_id() {
-            return Some(0);
-        }
-        let known = self.snapshot.as_ref()?.known_unit(id)?;
-        if !self.drives(known) {
-            return None;
-        }
-        if known.unit.kind == bota_proto::UnitKind::Courier {
-            return Some(1);
-        }
-        let controllers = &self.bots[self.bot_index()].actions;
-        (FIRST_MINION_BODY..CONTROLLED_BODIES).find(|&body| controllers[body].owner() == Some(id))
+        let index = self.active_bot_index()?;
+        self.bots[index].actions.body(self.snapshot.as_ref()?, self.seats[index].slot, id)
     }
 
-    /// Whether the current seat drives a unit other than its hero through orders naming it: a
-    /// visible living unit of its own side that it owns, as the world admits an addressed order.
-    pub(crate) fn drives(&self, known: &KnownUnit) -> bool {
-        self.current_slot
-            .is_some_and(|slot| self.seat_drives(slot, known))
-    }
-
-    fn seat_drives(&self, slot: SlotId, known: &KnownUnit) -> bool {
-        let hero = self.snapshot.as_ref().and_then(|snapshot| {
-            snapshot
-                .players
-                .iter()
-                .find(|player| player.slot == slot)
-                .and_then(|player| player.unit)
-        });
-        known.visible
-            && known.unit.owner == Some(slot)
-            && known.unit.team == self.team
-            && known.unit.hp > 0
-            && Some(known.unit.id) != hero
-    }
-
-    /// The units a seat drives besides its hero:
-    /// - In Dota 2 Workshop packs (`workshop_layout`), couriers are NEVER passed to `MinionThink`
-    ///   (matching live Dota 7.42a); couriers are managed by `CourierUsageThink` / native courier.
-    /// - Non-courier minions are filtered to units that actually have a bound minion controller,
-    ///   so overflow summons above `MINION_BODIES` are never passed into `MinionThink` to fail.
     pub(crate) fn driven_units(&self, slot: SlotId) -> Vec<EntityId> {
-        let bot_index = self.seat_index(slot);
-        let has_controller = |id: EntityId| {
-            bot_index.is_some_and(|index| {
-                self.bots[index].actions[FIRST_MINION_BODY..]
-                    .iter()
-                    .any(|controller| controller.owner() == Some(id))
-            })
-        };
-        let mut units: Vec<_> = self
-            .snapshot
-            .iter()
-            .flat_map(|snapshot| &snapshot.units)
-            .filter(|known| {
-                self.seat_drives(slot, known)
-                    && if known.unit.kind == bota_proto::UnitKind::Courier {
-                        !self.workshop_layout
-                    } else {
-                        has_controller(known.unit.id)
-                    }
-            })
-            .map(|known| {
-                (
-                    known.unit.kind != bota_proto::UnitKind::Courier,
-                    known.unit.id,
-                )
-            })
-            .collect();
-        units.sort_unstable();
-        units.into_iter().map(|(_, id)| id).collect()
-    }
-
-    /// Keeps each minion controller on the unit it drives while that unit stays driven, and
-    /// gives free controllers to newly driven units, so no queue moves to another body.
-    fn bind_minion_controllers(&mut self, index: usize) {
-        let slot = self.seats[index].slot;
-        let minions: Vec<_> = self
-            .snapshot
-            .iter()
-            .flat_map(|snapshot| &snapshot.units)
-            .filter(|known| {
-                known.unit.kind != bota_proto::UnitKind::Courier && self.seat_drives(slot, known)
-            })
-            .map(|known| known.unit.id)
-            .collect();
-        let controllers = &mut self.bots[index].actions[FIRST_MINION_BODY..];
-        for controller in controllers.iter_mut() {
-            if controller
-                .owner()
-                .is_some_and(|owner| !minions.contains(&owner))
-            {
-                controller.bind(None);
-            }
-        }
-        for minion in minions {
-            if controllers
-                .iter()
-                .any(|controller| controller.owner() == Some(minion))
-            {
-                continue;
-            }
-            if let Some(free) = controllers
-                .iter_mut()
-                .find(|controller| controller.owner().is_none())
-            {
-                free.bind(Some(minion));
-            }
+        match (self.seat_index(slot), &self.snapshot) {
+            (Some(index), Some(snapshot)) => self.bots[index].actions.driven_units(snapshot, slot, self.workshop_layout),
+            _ => Vec::new(),
         }
     }
 
@@ -1530,7 +818,7 @@ impl State {
         if !changed {
             return Ok(());
         }
-        let pending = usize::from(next.needs_start()) + self.pending_beside(index, body);
+        let pending = usize::from(next.needs_start()) + self.bots[index].actions.pending(Some(body));
         if self.orders.len() + pending > MAX_ORDERS {
             return Err(vm.error("order limit exceeded"));
         }
@@ -1556,7 +844,7 @@ impl State {
         let mut next = self.bots[index].actions[body];
         next.bind(Some(id));
         let order = next.clear(stop);
-        if self.orders.len() + usize::from(order.is_some()) + self.pending_beside(index, body)
+        if self.orders.len() + usize::from(order.is_some()) + self.bots[index].actions.pending(Some(body))
             > MAX_ORDERS
         {
             return Err(vm.error("order limit exceeded"));
@@ -1589,71 +877,9 @@ impl State {
             _ => {}
         }
     }
-    /// Controller publications a bot still owes besides the one of `body`.
-    fn pending_beside(&self, index: usize, body: usize) -> usize {
-        self.bots[index]
-            .actions
-            .iter()
-            .enumerate()
-            .filter(|&(at, controller)| at != body && controller.needs_start())
-            .count()
-    }
-    fn pending_action_orders(&self) -> usize {
-        self.active_bot_index().map_or(0, |index| {
-            self.bots[index]
-                .actions
-                .iter()
-                .filter(|controller| controller.needs_start())
-                .count()
-        })
-    }
     pub(crate) fn flush_actions(&mut self, index: usize, observe: bool) {
-        self.bind_minion_controllers(index);
-        let Some(snapshot) = &self.snapshot else {
-            return;
-        };
-        let slot = self.seats[index].slot;
-        let hero = snapshot
-            .players
-            .iter()
-            .find(|player| player.slot == slot)
-            .and_then(|player| player.unit);
-        let courier = snapshot
-            .units
-            .iter()
-            .find(|known| {
-                known.visible
-                    && known.unit.kind == bota_proto::UnitKind::Courier
-                    && known.unit.owner == Some(slot)
-            })
-            .map(|known| known.unit.id);
-        let mut sources = [None; CONTROLLED_BODIES];
-        sources[0] = hero;
-        sources[1] = courier;
-        for (body, source) in sources.iter_mut().enumerate().skip(FIRST_MINION_BODY) {
-            *source = self.bots[index].actions[body].owner();
-        }
-        for (body, source) in sources.into_iter().enumerate() {
-            let controller = &mut self.bots[index].actions[body];
-            controller.bind(source);
-            let order = if observe {
-                controller.update(snapshot)
-            } else {
-                controller.start_ready(snapshot)
-            };
-            if let Some(order) = order {
-                assert!(
-                    self.orders.len() < MAX_ORDERS,
-                    "controller publication reserved at request time"
-                );
-                self.orders.push(IssuedOrder {
-                    unit: if body == 0 { None } else { source },
-                    order,
-                    queue: controller
-                        .running()
-                        .is_some_and(|running| running.behind_cast),
-                });
-            }
+        if let Some(snapshot) = &self.snapshot {
+            self.bots[index].actions.flush(snapshot, self.seats[index].slot, observe, &mut self.orders);
         }
     }
 }

@@ -527,12 +527,7 @@ fn allied_action(state: &State, id: EntityId) -> Option<BotActionType> {
         .unit
         .owner
         .and_then(|owner| state.seat_index(owner))
-        .and_then(|index| {
-            state.bots[index]
-                .actions
-                .iter()
-                .find(|action| action.owner() == Some(id))
-        })
+        .and_then(|index| state.bots[index].actions.for_unit(id))
         .map(bota_client_core::bot_actions::BotActions::current_type)
         .filter(|&kind| kind != BotActionType::Idle)
     {

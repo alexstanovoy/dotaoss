@@ -1,9 +1,8 @@
 //! Bounded reservations for purchases issued before the next received snapshot.
 
-use super::{Buyer, Purchase};
-use crate::state::{Player, Snapshot};
+use crate::memory::{Player, Snapshot};
 use bota_core::{Berth, Counts, HeldItem, PurchaseCarrier, PurchaseContext, Shelf, ShopAccess};
-use bota_proto::{Attribute, ItemId, ItemView, RejectReason, SlotId, StockView, Team, UnitKind};
+use bota_proto::{Attribute, ItemId, ItemView, RejectReason, SlotId, StockView, Team, UnitKind, UnitView};
 
 #[derive(Clone, Copy)]
 struct StoredItem {
@@ -173,10 +172,10 @@ impl Inventory {
             ),
             hero_shop: hero
                 .filter(|known| known.visible && known.unit.hp > 0 && player.respawn_left == 0)
-                .map(|known| super::carrier(snapshot.map, &snapshot.rules(), &known.unit).shops),
+                .map(|known| carrier(snapshot.map, &snapshot.rules(), &known.unit).shops),
             courier_shop: courier
                 .filter(|known| known.visible && known.unit.hp > 0)
-                .map(|known| super::carrier(snapshot.map, &snapshot.rules(), &known.unit).shops),
+                .map(|known| carrier(snapshot.map, &snapshot.rules(), &known.unit).shops),
         })
     }
 
@@ -269,21 +268,21 @@ impl Inventory {
     }
 }
 
-pub(super) struct Plan {
+pub struct Plan {
     parts: Vec<ItemId>,
     berths: Vec<Berth>,
     cost: i32,
 }
 
 #[derive(Clone)]
-pub(crate) struct Projection {
+pub struct Projection {
     inventories: Vec<Inventory>,
     stock: Vec<StockView>,
     team: Team,
 }
 
 impl Projection {
-    pub(super) fn observed(snapshot: &Snapshot) -> Self {
+    pub fn observed(snapshot: &Snapshot) -> Self {
         Self {
             inventories: snapshot
                 .players
@@ -296,7 +295,7 @@ impl Projection {
         }
     }
 
-    pub(crate) fn gold(&self, slot: SlotId) -> Option<i32> {
+    pub fn gold(&self, slot: SlotId) -> Option<i32> {
         self.inventories
             .iter()
             .find(|inventory| inventory.slot == slot)
@@ -304,7 +303,7 @@ impl Projection {
     }
 
     /// Validates a purchase by `buyer` without cloning the team projection or mutating any state.
-    pub(super) fn plan_buy(
+    pub fn plan_buy(
         &self,
         snapshot: &Snapshot,
         slot: SlotId,
@@ -338,7 +337,7 @@ impl Projection {
     }
 
     /// Applies an already-validated plan in place for `slot` and decrements team stock.
-    pub(super) fn commit_buy(&mut self, slot: SlotId, plan: Plan) -> Purchase {
+    pub fn commit_buy(&mut self, slot: SlotId, plan: Plan) -> Purchase {
         let Some(inventory) = self
             .inventories
             .iter_mut()
@@ -368,3 +367,47 @@ const _: () = assert!(
         + bota_proto::limits::MAX_VIEW_STOCK * std::mem::size_of::<StockView>())
         < 1 << 20
 );
+
+/// The unit a script buys through: the shops it touches and the bag it carries decide the purchase.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Buyer {
+    Hero,
+    Courier,
+    DeadCourier,
+}
+
+/// Purchase result codes from Dota's bot API.
+#[derive(Clone, Copy)]
+#[repr(i16)]
+pub enum Purchase {
+    Success = -1,
+    OutOfStock = 82,
+    Disallowed = 78,
+    ForeignCourier = 68,
+    InsufficientGold = 63,
+    NotAtSecretShop = 62,
+    InvalidName = 33,
+}
+
+/// What a unit may buy from where it stands, by the world's shop rules: a hero at either base
+/// shop or a secret shop, a courier within its authored home-shop trigger or a secret shop.
+pub fn carrier<'a>(
+    map: &bota_core::MapDef,
+    rules: &bota_proto::MatchRules,
+    unit: &'a UnitView,
+) -> PurchaseCarrier<'a, bota_proto::ItemView> {
+    let shop = bota_core::MapShop::new(map, rules);
+    PurchaseCarrier {
+        bag: Shelf {
+            slots: &unit.items,
+            town_portal: (unit.kind == UnitKind::Hero).then_some(&unit.town_portal),
+            combines: true,
+        },
+        shops: if unit.kind == UnitKind::Courier {
+            bota_core::courier_shop_access(&shop, unit.pos, unit.bound)
+        } else {
+            bota_core::shop_access(&shop, unit.pos, unit.bound)
+        },
+    }
+}
+

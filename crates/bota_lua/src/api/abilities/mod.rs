@@ -1,7 +1,7 @@
 use std::cmp::Ordering;
 
 use bota_client_core::AbilityEvalContext;
-use bota_client_core::order_legality::{UnknownReason, Verdict};
+pub(super) use bota_bot::estimate::fully_castable;
 use bota_proto::{
     AbilityId, AbilitySlot, AbilityView, EntityId, ItemId, ItemSlot, Order, TalentSlot, Target,
 };
@@ -591,16 +591,6 @@ fn item_view(
         charge_restore_left: 0,
         hidden: false,
     })
-}
-
-// This targetless boolean is a readiness hint. Unexposed body controls do not
-// permanently disable every handle capable of such a control; unproven resource
-// budgets, unlike body controls, cannot establish that an ability is fully ready.
-pub(super) fn fully_castable(verdict: Verdict) -> bool {
-    matches!(
-        verdict,
-        Verdict::Legal | Verdict::Unknown(UnknownReason::HiddenState | UnknownReason::RootState)
-    )
 }
 
 pub(crate) fn valid(state: &State, identity: Identity) -> bool {

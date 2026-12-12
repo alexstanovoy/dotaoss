@@ -80,9 +80,7 @@ pub(super) fn push_unit_handles(
     vm.results(&[Value::Table(table)])
 }
 
-pub(super) fn fixed_f64(value: bota_proto::Fixed) -> f64 {
-    f64::from(value.raw) / 65536.0
-}
+pub(super) use bota_bot::geometry::fixed_f64;
 
 pub(super) fn millis_f64(millis: impl Into<f64>) -> f64 {
     millis.into() / 1000.0
@@ -112,9 +110,7 @@ pub(super) fn clamped_radius_fixed(
     })
 }
 
-pub(super) fn distance(a: bota_proto::Vec2, b: bota_proto::Vec2) -> f64 {
-    bota_core::isqrt64(a.distance_squared(b)) as f64 / 65536.0
-}
+pub(super) use bota_bot::lanes::distance;
 
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
     register_named_globals(

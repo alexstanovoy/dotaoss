@@ -6,7 +6,7 @@ use luagee::{Args, Lua, LuaError, Value, Vm};
 use super::{
     context::{ApiContext, register_global, register_tagged_globals},
     globals::{bounded_integer, integer},
-    lanes::lane_id,
+    lane_queries::lane_id,
 };
 use crate::{BindingError, state::Snapshot};
 

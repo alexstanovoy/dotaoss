@@ -1,0 +1,801 @@
+//! Bounded observations derived exclusively from a seat's projected stream.
+use bota_client_core::{ClientSession, VelocityEstimate};
+use bota_proto::{
+    AbilityView, Audience, Body, EntityId, EventKind, Inflictor, Vec2, HeroId, ItemView, Kit, PingAt, PingKind,
+    SlotId, Speaker, StockView, TalentView, Team, UnitView,
+};
+
+const MAX_SNAPSHOT_BYTES: usize = 4 << 20;
+pub const MAX_HANDLES: usize = 8192;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MemoryError(pub &'static str);
+
+impl std::fmt::Display for MemoryError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.0)
+    }
+}
+impl std::error::Error for MemoryError {}
+
+pub fn validate_team_size(count: usize) -> Result<(), MemoryError> {
+    if count > 5 {
+        return Err(MemoryError(
+            "bot API supports at most five players per side",
+        ));
+    }
+    Ok(())
+}
+
+pub struct Player {
+    pub slot: SlotId,
+    pub team: Team,
+    pub hero: HeroId,
+    pub level: u8,
+    /// Experience gathered over the whole match, on the terms of `level`.
+    pub xp: i32,
+    pub deaths: u16,
+    pub kills: u16,
+    pub assists: u16,
+    /// Absent for the opposing team.
+    pub creep_score: Option<bota_proto::CreepScore>,
+    pub last_seen: Option<(u32, bota_proto::Vec2)>,
+    pub statistics: Option<UnitStatistics>,
+    pub unit: Option<EntityId>,
+    /// The seat's courier, where it was last seen, and its collision bound, kept while it lies
+    /// dead: a courier is the same unit when it stands again. Own side only.
+    pub courier: Option<(EntityId, bota_proto::Vec2, bota_proto::Fixed)>,
+    pub gold: Option<i32>,
+    pub net_worth: Option<i32>,
+    pub kit: Option<Kit>,
+    pub stash: Option<Vec<Option<ItemView>>>,
+    pub respawn_left: u32,
+    /// The seat's buyback, as its own side is told it.
+    pub buyback: Option<bota_proto::BuybackView>,
+    pub scepter_active: Option<bool>,
+    pub upgrades: Option<bota_proto::HeroUpgrades>,
+}
+
+impl Player {
+    pub fn owner_upgrades(&self, talents: &[TalentView]) -> bota_client_core::OwnerUpgrades {
+        bota_client_core::OwnerUpgrades {
+            scepter_active: self.scepter_active,
+            upgrades: self.upgrades,
+            talents: talents
+                .iter()
+                .find(|row| row.slot == self.slot)
+                .map(|row| row.learned),
+        }
+    }
+}
+
+/// Scalar statistics received for a body; no inventory, effects or new hidden state.
+#[derive(Clone, Copy)]
+pub struct UnitStatistics {
+    pub max_hp: i32,
+    pub mana: i32,
+    pub max_mana: i32,
+    pub hp_regen: bota_proto::Fixed,
+    pub mana_regen: bota_proto::Fixed,
+    pub armor: bota_proto::Fixed,
+    pub attack_damage: i32,
+    pub attack_range: bota_proto::Fixed,
+    pub attack_time: u32,
+    pub attack_point: u32,
+    /// The attack speed the server times with, its fraction included.
+    pub attack_speed: bota_proto::Fixed,
+    pub move_speed: bota_proto::Fixed,
+    pub bound: bota_proto::Fixed,
+    pub evasion: bota_proto::Fixed,
+    pub facing: bota_proto::Angle,
+    pub attributes: bota_proto::Attributes,
+    pub primary: Option<bota_proto::Attribute>,
+}
+
+impl From<&UnitView> for UnitStatistics {
+    fn from(unit: &UnitView) -> Self {
+        Self {
+            max_hp: unit.max_hp,
+            mana: unit.mana,
+            max_mana: unit.max_mana,
+            hp_regen: unit.hp_regen,
+            mana_regen: unit.mana_regen,
+            armor: unit.armor,
+            attack_damage: unit.attack_damage,
+            attack_range: unit.attack_range,
+            attack_time: unit.attack_time,
+            attack_point: unit.attack_point,
+            attack_speed: bota_core::exact_attack_speed(unit),
+            move_speed: unit.move_speed,
+            bound: unit.bound,
+            evasion: unit.evasion,
+            facing: unit.facing,
+            attributes: unit.attributes,
+            primary: unit.primary,
+        }
+    }
+}
+
+pub struct KnownUnit {
+    pub unit: UnitView,
+    pub visible: bool,
+    pub last_visible: (u32, bota_proto::Vec2),
+    pub velocity: Option<VelocityEstimate>,
+    pub activity: bota_client_core::ActivityClock,
+    pub recent_damage: bota_client_core::RecentDamage,
+    pub attack_target: Option<EntityId>,
+    pub last_attack_at: Option<u32>,
+    pub damage_dealt_at: Option<u32>,
+    pub last_item_use: Option<bota_client_core::ItemUseObservation>,
+    pub direction_history: bota_client_core::DirectionHistory,
+    pub offensive_power: f64,
+}
+
+/// The latest ping a teammate's seat made, as this seat heard it.
+pub struct HeardPing {
+    pub from: SlotId,
+    /// The tick the sender was watching when it spoke.
+    pub tick: u32,
+    pub normal: bool,
+    /// Where it points; none for a ping at a unit the session no longer tracks.
+    pub at: Option<bota_proto::Vec2>,
+}
+
+pub struct AttackFact {
+    pub tick: u32,
+    pub source: EntityId,
+    pub target: Option<EntityId>,
+}
+
+#[derive(Clone, Copy)]
+pub struct PendingOnce {
+    pub source: EntityId,
+    pub target: EntityId,
+    pub tick: u32,
+    pub launched: bool,
+    /// Native policy requests expire; explicit script requests have no host lease.
+    pub expires_at: Option<u32>,
+}
+
+pub struct Snapshot {
+    pub ended: Option<bota_client_core::SessionEnd>,
+    pub statics: std::sync::Arc<bota_client_core::MatchStatic>,
+    pub felled_trees: Vec<u32>,
+    pub planted_trees: Vec<bota_proto::Vec2>,
+    pub team: Team,
+    pub tick: u32,
+    pub game_tick: u32,
+    pub day_tick: u32,
+    pub time_of_day_override: Option<bota_proto::TimeOfDayOverride>,
+    pub horn: u32,
+    pub map: &'static bota_core::MapDef,
+    pub players: Vec<Player>,
+    pub units: Vec<KnownUnit>,
+    pub talents: Vec<TalentView>,
+    pub stock: Vec<StockView>,
+    pub catalogue: bota_core::Catalogue,
+    pub glyph_cooldown: Option<u32>,
+    pub attacks: Vec<AttackFact>,
+    pub workshop_events: Vec<Observed>,
+    pub workshop_castability: Vec<(EntityId, bota_proto::WorkshopCastability)>,
+    pub action_impacts: Vec<bota_client_core::bot_actions::BotActionImpact>,
+    pub item_refusals: [Option<bota_client_core::ItemUseRefusal>; 2],
+    pub projectiles: Vec<bota_proto::ProjectileView>,
+    /// Observed velocity (world units/sec) for visible non-homing projectiles, sorted by id.
+    pub linear_velocities: Vec<(EntityId, [f64; 2])>,
+    pub teleports: Vec<bota_proto::TeleportView>,
+    /// At most one per teammate seat.
+    pub pings: Vec<HeardPing>,
+    pub runes: Vec<bota_proto::RuneView>,
+    pub loot: Vec<bota_proto::LootView>,
+    pub lairs: Vec<bota_proto::LairView>,
+    pub ground_zones: Vec<bota_proto::GroundZoneView>,
+    pub lane_fronts: std::cell::Cell<[Option<f64>; 12]>,
+}
+
+impl Snapshot {
+    pub fn tick_rate(&self) -> bota_proto::TickRate {
+        self.statics.geometry().schedule().tick_rate()
+    }
+
+    /// The authoritative match rules for this match.
+    pub fn rules(&self) -> bota_proto::MatchRules {
+        self.statics.metadata().rules
+    }
+
+    pub fn base_thinkers(
+        &self,
+    ) -> impl Iterator<Item = (bota_proto::Vec2, bota_proto::Fixed)> + '_ {
+        bota_core::active_base_blockers(self.map, &self.rules())
+            .iter()
+            .filter(move |blocker| blocker.team == self.team)
+            .flat_map(|blocker| blocker.bodies().map(move |(pos, _)| (pos, blocker.height)))
+    }
+
+    /// The tracked unit of this id. Units are in id order, as the session tracks them.
+    pub fn known_unit(&self, id: EntityId) -> Option<&KnownUnit> {
+        let at = self
+            .units
+            .binary_search_by_key(&id, |known| known.unit.id)
+            .ok()?;
+        Some(&self.units[at])
+    }
+
+    #[expect(
+        clippy::float_arithmetic,
+        reason = "Dota publishes a smoothed attack estimate to Lua"
+    )]
+    pub fn smooth_offensive_power(&mut self, previous: Option<&Self>) {
+        let rate = u64::from(self.tick_rate().per_second());
+        let samples_at = |tick: u32| u64::from(tick) * 3 / rate;
+        let mut samples = samples_at(self.tick)
+            .saturating_sub(previous.map_or(0, |snapshot| samples_at(snapshot.tick)));
+        // Compute (9/10)^samples in integer fixed point, rounding each product to the
+        // nearest multiple of 2^-53. Both the final integer and the scale fit exactly in f64.
+        const SCALE: u128 = 1 << 53;
+        let multiply = |a, b| (a * b + SCALE / 2) / SCALE;
+        let mut factor = (9 * SCALE + 5) / 10;
+        let mut retained = SCALE;
+        while samples != 0 {
+            if samples & 1 != 0 {
+                retained = multiply(retained, factor);
+            }
+            samples >>= 1;
+            factor = multiply(factor, factor);
+        }
+        let retained = retained as f64 / SCALE as f64;
+        for known in &mut self.units {
+            let unit = &known.unit;
+            let old = previous.and_then(|snapshot| snapshot.known_unit(unit.id));
+            let previous_power = old.map_or(0.0, |known| known.offensive_power);
+            let power = 4_000.0 * f64::from(unit.attack_damage.max(0))
+                / f64::from(unit.attack_time().millis().max(1));
+            known.offensive_power = previous_power * retained + power * (1.0 - retained);
+        }
+    }
+
+    pub fn capture(session: &ClientSession) -> Result<Self, MemoryError> {
+        let view = session
+            .current()
+            .ok_or(MemoryError("a current view is required"))?;
+        validate_capture(session, view)?;
+        let units = capture_units(session, view);
+        Ok(Self {
+            ended: session.ended(),
+            statics: session.statics().clone(),
+            felled_trees: view.felled_trees.clone(),
+            planted_trees: view.planted_trees.clone(),
+            team: session.team(),
+            tick: view.tick,
+            game_tick: view.game_tick(),
+            day_tick: view.day_tick(),
+            time_of_day_override: view.time_of_day_override,
+            horn: session.statics().geometry().schedule().pregame().count(),
+            map: session.map(),
+            players: view
+                .players
+                .iter()
+                .map(|player| capture_player(session, view.tick, player))
+                .collect(),
+            talents: view
+                .talents
+                .iter()
+                .filter(|talents| {
+                    view.players
+                        .iter()
+                        .any(|player| player.slot == talents.slot && player.team == session.team())
+                })
+                .copied()
+                .collect(),
+            stock: view.stock.clone(),
+            catalogue: session.statics().catalogue(),
+            glyph_cooldown: view
+                .glyphs
+                .iter()
+                .find(|glyph| glyph.team == session.team())
+                .and_then(|glyph| glyph.ready_after),
+            attacks: attack_facts(session, view),
+            workshop_events: observed_events(session),
+            workshop_castability: session.workshop_castability().to_vec(),
+            item_refusals: session.item_use_refusals(),
+            action_impacts: action_impacts(session),
+            projectiles: view.projectiles.clone(),
+            linear_velocities: capture_linear_velocities(session, view),
+            teleports: view.teleports.clone(),
+            lane_fronts: std::cell::Cell::new([None; 12]),
+            runes: visible_runes(session.team(), view),
+            loot: visible_loot(session.team(), view),
+            lairs: view.lairs.clone(),
+            ground_zones: view.ground_zones.clone(),
+            pings: capture_pings(session, &units),
+            units,
+        })
+    }
+}
+
+fn action_impacts(session: &ClientSession) -> Vec<bota_client_core::bot_actions::BotActionImpact> {
+    session
+        .recent_events()
+        .iter()
+        .filter_map(|event| {
+            bota_client_core::bot_actions::BotActionImpact::observed(event.tick, &event.kind)
+        })
+        .collect()
+}
+
+#[expect(
+    clippy::float_arithmetic,
+    reason = "linear projectile velocity is exposed to Lua in world units per second"
+)]
+fn capture_linear_velocities(
+    session: &ClientSession,
+    view: &bota_proto::WorldView,
+) -> Vec<(EntityId, [f64; 2])> {
+    let rate = session.statics().geometry().schedule().tick_rate();
+    let tick_rate = f64::from(rate.per_second());
+    let missiles = session.missiles();
+    let mut out: Vec<(EntityId, [f64; 2])> =
+        view.projectiles
+            .iter()
+            .filter(|proj| !proj.homing)
+            .filter_map(|proj| {
+                if let Ok(at) = missiles.binary_search_by_key(&proj.id, |track| track.id) {
+                    let track = missiles[at];
+                    if let Some(prev) = track.previous_tick
+                        && track.last_tick > prev
+                        && track.position != track.previous_position
+                    {
+                        let dt = f64::from(track.last_tick - prev) / tick_rate;
+                        let dx = (f64::from(track.position.x.raw)
+                            - f64::from(track.previous_position.x.raw))
+                            / 65536.0;
+                        let dy = (f64::from(track.position.y.raw)
+                            - f64::from(track.previous_position.y.raw))
+                            / 65536.0;
+                        return Some((proj.id, [dx / dt, dy / dt]));
+                    }
+                }
+                let speed =
+                    session
+                        .recent_events()
+                        .iter()
+                        .rev()
+                        .find_map(|event| match event.kind {
+                            bota_proto::EventKind::ProjectileLaunched {
+                                missile, speed, ..
+                            } if missile == proj.id && speed.raw > 0 => Some(speed),
+                            _ => None,
+                        })?;
+                let delta = bota_core::point_ahead(bota_proto::Vec2::ZERO, proj.facing, speed);
+                Some((
+                    proj.id,
+                    [
+                        f64::from(delta.x.raw) / 65536.0,
+                        f64::from(delta.y.raw) / 65536.0,
+                    ],
+                ))
+            })
+            .collect();
+    out.sort_unstable_by_key(|&(id, _)| id);
+    out
+}
+
+fn visible_runes(team: Team, view: &bota_proto::WorldView) -> Vec<bota_proto::RuneView> {
+    view.runes
+        .iter()
+        .copied()
+        .filter(|rune| rune.seen_by.is_none_or(|seen| seen.by(team)))
+        .collect()
+}
+
+fn visible_loot(team: Team, view: &bota_proto::WorldView) -> Vec<bota_proto::LootView> {
+    view.loot
+        .iter()
+        .copied()
+        .filter(|loot| loot.seen_by.is_none_or(|seen| seen.by(team)))
+        .collect()
+}
+
+fn validate_capture(
+    session: &ClientSession,
+    view: &bota_proto::WorldView,
+) -> Result<(), MemoryError> {
+    for side in [Team::Radiant, Team::Dire] {
+        validate_team_size(
+            view.players
+                .iter()
+                .filter(|player| player.team == side)
+                .count(),
+        )?;
+    }
+    if session.recent_events().len() > 16384
+        || session.entities().len() > MAX_HANDLES
+        || view.players.len() > 10
+        || snapshot_bytes(session, view).is_none_or(|bytes| bytes > MAX_SNAPSHOT_BYTES)
+    {
+        return Err(MemoryError(
+            "Lua snapshot storage limit exceeded",
+        ));
+    }
+    Ok(())
+}
+
+fn capture_player(session: &ClientSession, tick: u32, player: &bota_proto::PlayerView) -> Player {
+    let own = player.team == session.team();
+    let unit = session.body_of(player.slot);
+    let known = unit.and_then(|id| session.known(id));
+    Player {
+        slot: player.slot,
+        team: player.team,
+        hero: player.hero,
+        level: player.level,
+        xp: player.xp,
+        deaths: player.deaths,
+        kills: player.kills,
+        assists: player.assists,
+        creep_score: own.then_some(player.creep_score).flatten(),
+        last_seen: known.map(|(unit, age)| (tick.saturating_sub(age), unit.pos)),
+        statistics: if own {
+            known.map(|(unit, _)| UnitStatistics::from(unit))
+        } else {
+            None
+        },
+        unit,
+        courier: own
+            .then(|| session.courier_of(player.slot))
+            .flatten()
+            .and_then(|id| {
+                let unit = session.known(id)?.0;
+                Some((id, unit.pos, unit.bound))
+            }),
+        gold: own.then_some(player.gold).flatten(),
+        net_worth: own.then_some(player.current_net_worth).flatten(),
+        kit: own.then(|| player.kit.clone()).flatten(),
+        stash: own.then(|| player.stash.clone()).flatten(),
+        respawn_left: player.respawn_left,
+        buyback: own.then_some(player.buyback).flatten(),
+        scepter_active: own.then_some(player.scepter_active).flatten(),
+        upgrades: own.then_some(player.upgrades).flatten(),
+    }
+}
+
+fn capture_units(session: &ClientSession, view: &bota_proto::WorldView) -> Vec<KnownUnit> {
+    let units: Vec<KnownUnit> = session
+        .entities()
+        .iter()
+        .map(|track| capture_unit(view, track))
+        .collect();
+    assert!(
+        units.is_sorted_by_key(|known| known.unit.id),
+        "tracked units are in id order"
+    );
+    units
+}
+
+fn capture_unit(view: &bota_proto::WorldView, track: &bota_client_core::EntityTrack) -> KnownUnit {
+    KnownUnit {
+        unit: track.unit.clone(),
+        visible: view
+            .units
+            .binary_search_by_key(&track.unit.id, |unit| unit.id)
+            .is_ok(),
+        last_visible: (track.last_seen_tick, track.unit.pos),
+        velocity: track.velocity,
+        activity: track.activity,
+        recent_damage: track.recent_damage,
+        attack_target: track.attack_target(),
+        last_attack_at: track.last_attack_launched.map(|attack| attack.tick),
+        damage_dealt_at: track.last_damage_dealt.map(|damage| damage.tick),
+        last_item_use: track.last_item_use,
+        direction_history: track.direction_history,
+        offensive_power: 0.0,
+    }
+}
+
+/// The latest ping of each teammate seat among the pings and calls this seat heard last, newest first.
+fn capture_pings(session: &ClientSession, units: &[KnownUnit]) -> Vec<HeardPing> {
+    let mut latest: Vec<HeardPing> = Vec::new();
+    for heard in session.recent_team_lines().rev() {
+        let (Speaker::Seat(from), Body::Ping(ping), Audience::Team, Some(tick)) =
+            (&heard.from, &heard.line.body, heard.line.to, heard.tick)
+        else {
+            continue;
+        };
+        let teammate = session
+            .statics()
+            .pick(*from)
+            .is_some_and(|pick| pick.team == session.team());
+        if !teammate || latest.iter().any(|known| known.from == *from) {
+            continue;
+        }
+        let at = match ping.at {
+            PingAt::Spot(spot) => Some(spot),
+            PingAt::Unit(id) => units
+                .binary_search_by_key(&id, |known| known.unit.id)
+                .ok()
+                .map(|at| units[at].unit.pos),
+        };
+        latest.push(HeardPing {
+            from: *from,
+            tick,
+            normal: ping.kind == PingKind::Regular,
+            at,
+        });
+    }
+    latest
+}
+
+fn snapshot_bytes(session: &ClientSession, view: &bota_proto::WorldView) -> Option<usize> {
+    fn rows<T>(rows: usize) -> Option<usize> {
+        rows.checked_mul(std::mem::size_of::<T>())
+    }
+    let bytes = std::mem::size_of::<Snapshot>()
+        .checked_add(rows::<TalentView>(view.talents.len())?)?
+        .checked_add(rows::<StockView>(view.stock.len())?)?
+        .checked_add(rows::<AttackFact>(session.entities().len())?)?
+        .checked_add(rows::<(u32, EntityId, EntityId)>(
+            session.recent_events().len(),
+        )?)?
+        .checked_add(rows::<bota_client_core::bot_actions::BotActionImpact>(
+            session.recent_events().len(),
+        )?)?
+        .checked_add(rows::<Observed>(
+            session.recent_events().len() + 1,
+        )?)?
+        .checked_add(rows::<bota_proto::RuneView>(view.runes.len())?)?
+        .checked_add(rows::<bota_proto::LootView>(view.loot.len())?)?
+        .checked_add(rows::<bota_proto::LairView>(view.lairs.len())?)?
+        .checked_add(rows::<bota_proto::GroundZoneView>(view.ground_zones.len())?)?
+        .checked_add(rows::<bota_proto::ProjectileView>(view.projectiles.len())?)?
+        .checked_add(rows::<(EntityId, [f64; 2])>(view.projectiles.len())?)?
+        .checked_add(rows::<bota_proto::TeleportView>(view.teleports.len())?)?
+        .checked_add(rows::<HeardPing>(session.recent_team_lines().count())?)?
+        .checked_add(rows::<u32>(view.felled_trees.len())?)?
+        .checked_add(rows::<bota_proto::Vec2>(view.planted_trees.len())?)?;
+    let bytes = view.players.iter().try_fold(bytes, |bytes, player| {
+        bytes
+            .checked_add(std::mem::size_of::<Player>())?
+            .checked_add(rows::<Option<ItemView>>(
+                player.stash.as_ref().map_or(0, Vec::len),
+            )?)?
+            .checked_add(rows::<AbilityView>(
+                player.kit.as_ref().map_or(0, |kit| kit.abilities.len()),
+            )?)?
+            .checked_add(rows::<Option<ItemView>>(
+                player.kit.as_ref().map_or(0, |kit| kit.items.len()),
+            )?)
+    })?;
+    session.entities().iter().try_fold(bytes, |bytes, track| {
+        let unit = &track.unit;
+        bytes
+            .checked_add(std::mem::size_of::<KnownUnit>())?
+            .checked_add(rows::<AbilityView>(unit.abilities.len())?)?
+            .checked_add(rows::<Option<ItemView>>(unit.items.len())?)?
+            .checked_add(rows::<bota_proto::EffectView>(unit.effects.len())?)?
+            .checked_add(rows::<bota_proto::Order>(unit.queue.len())?)
+    })
+}
+
+fn attack_facts(session: &ClientSession, view: &bota_proto::WorldView) -> Vec<AttackFact> {
+    let owned = |source| {
+        view.unit(source)
+            .is_some_and(|unit| unit.team == session.team())
+            || view
+                .players
+                .iter()
+                .any(|player| player.team == session.team() && player.unit == Some(source))
+    };
+    let mut facts = Vec::with_capacity(session.entities().len());
+    for track in session.entities() {
+        if owned(track.id)
+            && let Some(launch) = track.last_attack_launched
+        {
+            facts.push(AttackFact {
+                tick: launch.tick,
+                source: track.id,
+                target: launch.target,
+            });
+        }
+    }
+    facts
+}
+
+impl bota_client_core::bot_actions::BotActionView for Snapshot {
+    fn item_use_refusal(&self, id: EntityId) -> Option<bota_client_core::ItemUseRefusal> {
+        self.item_refusals
+            .iter()
+            .flatten()
+            .copied()
+            .find(|fact| fact.source == id)
+    }
+    fn item_use_observation(&self, id: EntityId) -> Option<bota_client_core::ItemUseObservation> {
+        self.known_unit(id)?.last_item_use
+    }
+    fn deaths(&self, id: EntityId) -> Option<u16> {
+        self.players
+            .iter()
+            .find(|player| player.unit == Some(id))
+            .map(|player| player.deaths)
+    }
+    fn tick(&self) -> u32 {
+        self.tick
+    }
+    fn visible_unit(&self, id: EntityId) -> Option<&UnitView> {
+        self.known_unit(id)
+            .filter(|known| known.visible)
+            .map(|known| &known.unit)
+    }
+    fn damage_dealt_at(&self, id: EntityId) -> Option<u32> {
+        self.known_unit(id).and_then(|known| known.damage_dealt_at)
+    }
+    fn impacts(&self) -> impl Iterator<Item = bota_client_core::bot_actions::BotActionImpact> {
+        self.action_impacts.iter().copied()
+    }
+    fn visible_loot(&self, id: EntityId) -> bool {
+        self.loot.iter().any(|loot| loot.id == id)
+    }
+    fn visible_rune(&self, id: EntityId) -> bool {
+        self.runes.iter().any(|rune| rune.id == id)
+    }
+}
+#[derive(Clone, Copy)]
+pub struct Observed {
+    pub tick: u32,
+    pub event: Event,
+}
+
+#[derive(Clone, Copy)]
+pub enum Event {
+    Damage {
+        unit: EntityId,
+        attacker: Option<EntityId>,
+        inflictor: Option<Inflictor>,
+        amount: i32,
+    },
+    Cast {
+        unit: EntityId,
+        ability: Inflictor,
+        target: Option<EntityId>,
+        location: Option<Vec2>,
+    },
+    Death {
+        unit: EntityId,
+        killer: Option<EntityId>,
+    },
+    RoshanDeath {
+        killer: Option<EntityId>,
+    },
+}
+
+fn capture_public_roshan_death(snapshot: &mut Snapshot, previous: &Snapshot) {
+    let falls = |snapshot: &Snapshot| snapshot.lairs.first().map_or(0, |lair| lair.falls);
+    if falls(snapshot) <= falls(previous) {
+        return;
+    }
+    let observed = snapshot.workshop_events.iter().any(|observed| {
+        observed.tick > previous.tick && matches!(observed.event, Event::RoshanDeath { .. })
+    });
+    if !observed {
+        snapshot.workshop_events.push(Observed {
+            tick: snapshot.tick,
+            event: Event::RoshanDeath { killer: None },
+        });
+    }
+}
+
+fn observed_events(session: &ClientSession) -> Vec<Observed> {
+    session
+        .recent_events()
+        .iter()
+        .filter_map(|observed| {
+            let event = match &observed.kind {
+                EventKind::Damaged {
+                    target,
+                    source,
+                    inflictor,
+                    amount,
+                    removal: false,
+                    ..
+                } => Event::Damage {
+                    unit: *target,
+                    attacker: *source,
+                    inflictor: *inflictor,
+                    amount: *amount,
+                },
+                EventKind::AbilityCast {
+                    caster,
+                    ability,
+                    point,
+                    target,
+                    ..
+                } => Event::Cast {
+                    unit: *caster,
+                    ability: Inflictor::Ability(*ability),
+                    target: target.as_deref().copied(),
+                    location: *point,
+                },
+                EventKind::ItemUsed {
+                    caster: Some(caster),
+                    item,
+                    target,
+                    at,
+                } => Event::Cast {
+                    unit: *caster,
+                    ability: Inflictor::Item(*item),
+                    target: *target,
+                    location: *at,
+                },
+                EventKind::Died { unit, killer, .. } => Event::Death {
+                    unit: *unit,
+                    killer: *killer,
+                },
+                EventKind::BossFell {
+                    objective: bota_proto::ObjectiveKind::Roshan,
+                    killer,
+                    ..
+                } => Event::RoshanDeath { killer: *killer },
+                _ => return None,
+            };
+            Some(Observed {
+                tick: observed.tick,
+                event,
+            })
+        })
+        .collect()
+}
+
+
+/// The projected history of one seat. Reset by constructing a new memory on a new match.
+#[derive(Default)]
+pub struct Memory {
+    latest: Option<Snapshot>,
+    slot: Option<SlotId>,
+}
+
+impl Memory {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Accept one complete baseline followed by contiguous turns. A bad frame leaves the last
+    /// accepted observation intact.
+    pub fn observe(&mut self, session: &ClientSession) -> Result<&Snapshot, MemoryError> {
+        let slot = session.slot().ok_or(MemoryError("expected a player's session"))?;
+        let tick = session.current().ok_or(MemoryError("missing bot snapshot"))?.tick;
+        if session.last_event_tick() != Some(tick) {
+            return Err(MemoryError("incomplete bot turn"));
+        }
+        if let Some(previous) = &self.latest {
+            if self.slot != Some(slot) || previous.team != session.team()
+                || !std::sync::Arc::ptr_eq(&previous.statics, session.statics())
+            {
+                return Err(MemoryError("bot seat or match changed"));
+            }
+            if previous.tick.checked_add(1) != Some(tick) {
+                return Err(MemoryError("repeated or missing bot turn"));
+            }
+        }
+        let mut frame = Snapshot::capture(session)?;
+        frame.remember(self.latest.as_ref());
+        self.slot = Some(slot);
+        Ok(self.latest.insert(frame))
+    }
+
+    pub fn last_seen(&self, id: EntityId) -> Option<(u32, Vec2)> {
+        Some(self.latest.as_ref()?.known_unit(id)?.last_visible)
+    }
+
+    pub fn velocity(&self, id: EntityId) -> Option<VelocityEstimate> {
+        self.latest.as_ref()?.known_unit(id)?.velocity
+    }
+}
+
+impl Snapshot {
+    /// Also used when the host has captured the filtered snapshot on a different thread.
+    pub fn remember(&mut self, previous: Option<&Self>) {
+        self.smooth_offensive_power(previous);
+        if let Some(previous) = previous {
+            capture_public_roshan_death(self, previous);
+        }
+    }
+}

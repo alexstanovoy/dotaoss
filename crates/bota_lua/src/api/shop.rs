@@ -1,8 +1,7 @@
 //! Purchase validation from received inventory, public shops and core recipes.
 
 use bota_client_core::IssuedOrder;
-use bota_core::{PurchaseCarrier, Shelf};
-use bota_proto::{Order, UnitKind, UnitView};
+use bota_proto::{Order, UnitKind};
 
 use super::{
     context::{ApiContext, register_units},
@@ -10,29 +9,8 @@ use super::{
     *,
 };
 
-mod projection;
-pub(crate) use projection::Projection;
-
-/// The unit a script buys through: the shops it touches and the bag it carries decide the purchase.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Buyer {
-    Hero,
-    Courier,
-    DeadCourier,
-}
-
-/// Purchase result codes from Dota's bot API.
-#[derive(Clone, Copy)]
-#[repr(i16)]
-enum Purchase {
-    Success = -1,
-    OutOfStock = 82,
-    Disallowed = 78,
-    ForeignCourier = 68,
-    InsufficientGold = 63,
-    NotAtSecretShop = 62,
-    InvalidName = 33,
-}
+pub(crate) use bota_bot::shop::Projection;
+use bota_bot::shop::{Buyer, Purchase};
 
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
     register_units(
@@ -135,31 +113,9 @@ fn purchase(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaE
     vm.results(&[Value::Number(f64::from(result as i16))])
 }
 
-/// What a unit may buy from where it stands, by the world's shop rules: a hero at either base
-/// shop or a secret shop, a courier within its authored home-shop trigger or a secret shop.
-fn carrier<'a>(
-    map: &bota_core::MapDef,
-    rules: &bota_proto::MatchRules,
-    unit: &'a UnitView,
-) -> PurchaseCarrier<'a, bota_proto::ItemView> {
-    let shop = bota_core::MapShop::new(map, rules);
-    PurchaseCarrier {
-        bag: Shelf {
-            slots: &unit.items,
-            town_portal: (unit.kind == UnitKind::Hero).then_some(&unit.town_portal),
-            combines: true,
-        },
-        shops: if unit.kind == UnitKind::Courier {
-            bota_core::courier_shop_access(&shop, unit.pos, unit.bound)
-        } else {
-            bota_core::shop_access(&shop, unit.pos, unit.bound)
-        },
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::carrier;
+    use bota_bot::shop::carrier;
     use crate::test_support as support;
     use bota_proto::{Fixed, Team, UnitKind, Vec2};
 

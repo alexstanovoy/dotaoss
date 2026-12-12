@@ -841,11 +841,7 @@ impl LuaTeam {
                 self.record_callback_error(error);
             }
             let mut state = self.state.borrow_mut();
-            if state.bots[index]
-                .actions
-                .iter()
-                .any(bota_client_core::bot_actions::BotActions::needs_start)
-            {
+            if state.bots[index].actions.pending(None) > 0 {
                 state.flush_actions(index, false);
             }
             if state.bots[index]
@@ -908,10 +904,7 @@ impl LuaTeam {
             api::runes::observe(&mut state, &snapshot);
             api::trees::prune(&mut state, &snapshot);
             if state.workshop_layout {
-                snapshot.smooth_offensive_power(state.snapshot.as_ref());
-                if let Some(previous) = state.snapshot.as_ref() {
-                    api::callbacks::capture_public_roshan_death(&mut snapshot, previous);
-                }
+                snapshot.remember(state.snapshot.as_ref());
             }
             state.snapshot = Some(snapshot);
             state.purchases = None;

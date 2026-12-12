@@ -1,0 +1,147 @@
+//! Deterministic bots over the filtered client sessions of a single side.
+#![forbid(unsafe_code)]
+
+pub mod estimate;
+pub mod geometry;
+pub mod lanes;
+pub mod memory;
+pub mod orders;
+pub mod shop;
+
+use std::{error::Error, fmt, num::NonZeroU64};
+use bota_client_core::{ClientSession, IssuedOrder};
+use bota_proto::{Line, SlotId, limits::{MAX_ORDERS_PER_TICK, MAX_SEATS}};
+use rand_chacha::{ChaCha12Rng, rand_core::{Rng, SeedableRng}};
+
+/// A controller owns the same nonempty, ascending list of seats throughout a match.
+pub trait Bot {
+    fn seats(&self) -> &[SlotId];
+    fn think(&mut self, turn: Turn<'_>, out: &mut Commands) -> Result<(), BotError>;
+}
+
+/// The runner supplies only the controller's seats, in the order returned by [`Bot::seats`].
+pub struct Turn<'a> {
+    pub tick: u32,
+    pub sessions: &'a [&'a ClientSession],
+    pub rng: &'a mut BotRng,
+}
+
+/// One independent, reproducible stream per controller.
+#[derive(Clone)]
+pub struct BotRng(ChaCha12Rng);
+
+impl BotRng {
+    pub fn new(seed: u64) -> Self {
+        Self(ChaCha12Rng::seed_from_u64(seed))
+    }
+
+    pub fn next_u64(&mut self) -> u64 {
+        self.0.next_u64()
+    }
+
+    pub fn below(&mut self, bound: NonZeroU64) -> u64 {
+        let bound = bound.get();
+        // Reject the incomplete residue class before taking the remainder.
+        let threshold = bound.wrapping_neg() % bound;
+        for _ in 0..128 {
+            let draw = self.next_u64();
+            if draw >= threshold {
+                return draw % bound;
+            }
+        }
+        unreachable!("128 consecutive rejected ChaCha draws")
+    }
+}
+
+/// Orders and tactical lines staged until every controller finishes its turn.
+pub struct Commands {
+    seats: Vec<SlotId>,
+    orders: Vec<(SlotId, IssuedOrder)>,
+    lines: Vec<(SlotId, Line)>,
+}
+
+impl Commands {
+    pub fn for_seats(seats: &[SlotId]) -> Result<Self, CommandError> {
+        if seats.is_empty() || seats.len() > MAX_SEATS / 2
+            || seats.iter().any(|seat| usize::from(seat.0) >= MAX_SEATS)
+            || seats.windows(2).any(|pair| pair[0].0 >= pair[1].0)
+        {
+            return Err(CommandError::InvalidSeatSet);
+        }
+        Ok(Self { seats: seats.to_vec(), orders: Vec::new(), lines: Vec::new() })
+    }
+
+    pub fn seats(&self) -> &[SlotId] {
+        &self.seats
+    }
+
+    pub fn push(&mut self, seat: SlotId, order: IssuedOrder) -> Result<(), CommandError> {
+        Self::stage(&self.seats, &mut self.orders, seat, order)
+    }
+
+    pub fn say(&mut self, seat: SlotId, line: Line) -> Result<(), CommandError> {
+        Self::stage(&self.seats, &mut self.lines, seat, line)
+    }
+
+    fn stage<T>(seats: &[SlotId], batch: &mut Vec<(SlotId, T)>, seat: SlotId, entry: T) -> Result<(), CommandError> {
+        if !seats.contains(&seat) {
+            return Err(CommandError::NotControlled);
+        }
+        if batch.iter().filter(|(id, _)| *id == seat).count() >= MAX_ORDERS_PER_TICK {
+            return Err(CommandError::Full);
+        }
+        batch.push((seat, entry));
+        Ok(())
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = (SlotId, &IssuedOrder)> {
+        self.orders.iter().map(|(slot, order)| (*slot, order))
+    }
+
+    pub fn lines(&self) -> impl Iterator<Item = (SlotId, &Line)> {
+        self.lines.iter().map(|(slot, line)| (*slot, line))
+    }
+
+    pub fn clear(&mut self) {
+        self.orders.clear();
+        self.lines.clear();
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CommandError {
+    InvalidSeatSet,
+    NotControlled,
+    Full,
+}
+
+impl fmt::Display for CommandError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::InvalidSeatSet => "a bot needs one to five distinct seats in ascending order",
+            Self::NotControlled => "the bot does not control this seat",
+            Self::Full => "seat command limit exceeded",
+        })
+    }
+}
+impl Error for CommandError {}
+
+#[derive(Debug)]
+pub struct BotError(Box<dyn Error + Send + Sync>);
+
+impl BotError {
+    pub fn new(error: impl Error + Send + Sync + 'static) -> Self {
+        Self(Box::new(error))
+    }
+}
+
+impl fmt::Display for BotError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(&self.0, f)
+    }
+}
+impl Error for BotError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        Some(self.0.as_ref())
+    }
+}

@@ -2,9 +2,8 @@
 
 use std::sync::Arc;
 
-use bota_client_core::ClientSession;
 use bota_proto::{
-    EntityId, EventKind, Inflictor, ItemSlot, SlotId, UnitActionPhase, UnitKind, Vec2,
+    EntityId, Inflictor, ItemSlot, SlotId, UnitActionPhase, UnitKind,
 };
 use luagee::{Args, Lua, LuaError, TableId, Value, Vm};
 
@@ -16,7 +15,7 @@ use crate::{
         globals::integer,
         players, team_number,
     },
-    state::{Snapshot, State},
+    state::State,
 };
 
 const PLAYERS: usize = 10;
@@ -29,135 +28,29 @@ pub(crate) struct Callbacks {
     seats: [Option<SlotId>; ROSHAN_DEATH + 1],
 }
 
-#[derive(Clone, Copy)]
-pub(crate) struct Observed {
-    tick: u32,
-    event: Event,
-}
+use bota_bot::memory::Event;
 
-#[derive(Clone, Copy)]
-enum Event {
-    Damage {
-        unit: EntityId,
-        attacker: Option<EntityId>,
-        inflictor: Option<Inflictor>,
-        amount: i32,
-    },
-    Cast {
-        unit: EntityId,
-        ability: Inflictor,
-        target: Option<EntityId>,
-        location: Option<Vec2>,
-    },
-    Death {
-        unit: EntityId,
-        killer: Option<EntityId>,
-    },
-    RoshanDeath {
-        killer: Option<EntityId>,
-    },
-}
-
-impl Event {
-    fn key(self, state: &State) -> Option<usize> {
-        match self {
-            Self::Damage { unit, .. } | Self::Cast { unit, .. } => {
+fn event_key(event: Event, state: &State) -> Option<usize> {
+        match event {
+            Event::Damage { unit, .. } | Event::Cast { unit, .. } => {
                 // Dota registers casts and damage received by hero bodies, including illusions.
                 // An owned non-hero can still be an attacker with its owner's player ID.
                 if state.unit(unit)?.kind != UnitKind::Hero {
                     return None;
                 }
                 let key = player_key(i64::from(player_id(state, unit)?))?;
-                Some(if matches!(self, Self::Cast { .. }) {
+                Some(if matches!(event, Event::Cast { .. }) {
                     key + PLAYERS
                 } else {
                     key
                 })
             }
-            Self::Death { unit, .. } => {
+            Event::Death { unit, .. } => {
                 (state.known_unit(unit)?.unit.kind == UnitKind::Courier).then_some(COURIER_DEATH)
             }
-            Self::RoshanDeath { .. } => Some(ROSHAN_DEATH),
+            Event::RoshanDeath { .. } => Some(ROSHAN_DEATH),
         }
     }
-}
-
-pub(crate) fn capture_public_roshan_death(snapshot: &mut Snapshot, previous: &Snapshot) {
-    let falls = |snapshot: &Snapshot| snapshot.lairs.first().map_or(0, |lair| lair.falls);
-    if falls(snapshot) <= falls(previous) {
-        return;
-    }
-    let observed = snapshot.workshop_events.iter().any(|observed| {
-        observed.tick > previous.tick && matches!(observed.event, Event::RoshanDeath { .. })
-    });
-    if !observed {
-        snapshot.workshop_events.push(Observed {
-            tick: snapshot.tick,
-            event: Event::RoshanDeath { killer: None },
-        });
-    }
-}
-
-pub(crate) fn capture(session: &ClientSession) -> Vec<Observed> {
-    session
-        .recent_events()
-        .iter()
-        .filter_map(|observed| {
-            let event = match &observed.kind {
-                EventKind::Damaged {
-                    target,
-                    source,
-                    inflictor,
-                    amount,
-                    removal: false,
-                    ..
-                } => Event::Damage {
-                    unit: *target,
-                    attacker: *source,
-                    inflictor: *inflictor,
-                    amount: *amount,
-                },
-                EventKind::AbilityCast {
-                    caster,
-                    ability,
-                    point,
-                    target,
-                    ..
-                } => Event::Cast {
-                    unit: *caster,
-                    ability: Inflictor::Ability(*ability),
-                    target: target.as_deref().copied(),
-                    location: *point,
-                },
-                EventKind::ItemUsed {
-                    caster: Some(caster),
-                    item,
-                    target,
-                    at,
-                } => Event::Cast {
-                    unit: *caster,
-                    ability: Inflictor::Item(*item),
-                    target: *target,
-                    location: *at,
-                },
-                EventKind::Died { unit, killer, .. } => Event::Death {
-                    unit: *unit,
-                    killer: *killer,
-                },
-                EventKind::BossFell {
-                    objective: bota_proto::ObjectiveKind::Roshan,
-                    killer,
-                    ..
-                } => Event::RoshanDeath { killer: *killer },
-                _ => return None,
-            };
-            Some(Observed {
-                tick: observed.tick,
-                event,
-            })
-        })
-        .collect()
-}
 
 pub(crate) fn deliveries(state: &State, after: u32) -> Vec<usize> {
     let (Some(callbacks), Some(snapshot), Some(seat)) = (
@@ -175,7 +68,7 @@ pub(crate) fn deliveries(state: &State, after: u32) -> Vec<usize> {
         .iter()
         .enumerate()
         .filter_map(|(index, observed)| {
-            if observed.tick <= after || callbacks.seats[observed.event.key(state)?] != Some(seat) {
+            if observed.tick <= after || callbacks.seats[event_key(observed.event, state)?] != Some(seat) {
                 return None;
             }
             Some(index)
@@ -250,7 +143,7 @@ fn dispatch_event(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize
     let index = integer(vm, args, 0)? as usize;
     let mut state = context.state.borrow_mut();
     let observed = state.snapshot(vm)?.workshop_events[index];
-    let Some(key) = observed.event.key(&state) else {
+    let Some(key) = event_key(observed.event, &state) else {
         return Ok(0);
     };
     let callbacks = state
