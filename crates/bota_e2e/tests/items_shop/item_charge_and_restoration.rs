@@ -239,7 +239,7 @@ fn spirit_vessel_inherits_urn_charges_on_upgrade() {
 }
 
 #[test]
-fn holy_locket_heal_amp_passive_recharge_illusion_reject_and_cyclone_restore() {
+fn holy_locket_amplifies_heals_recharges_and_accepts_illusions_but_not_cycloned_allies() {
     let (mut s, [l_hero, ally, _foe]) = TestServer::arena([
         Seat::rad(HeroId::OMNIKNIGHT)
             .level(10)
@@ -273,29 +273,26 @@ fn holy_locket_heal_amp_passive_recharge_illusion_reject_and_cyclone_restore() {
     s.advance(10.2.s());
     assert_eq!(s.view(l_hero).item_charges("item_holy_locket"), chg0 + 1);
 
-    // Rejects illusions while keeping charges intact and 0 CD.
+    // Dota 7.42a spends the entire recharged stack on an allied Manta illusion.
     let ill = s.spawn_manta_illusions(ally)[0];
     let l_slot = s.view(l_hero).item_slot("item_holy_locket");
-    let chg_pre = s.view(l_hero).item_charges("item_holy_locket");
     s.hero(l_hero).order(Order::Use {
         slot: l_slot,
         target: Target::Unit(ill.id()),
     });
-    s.advance(200.ms());
-    assert_eq!(s.view(l_hero).item_charges("item_holy_locket"), chg_pre);
-    assert_eq!(
-        s.view(l_hero).item_cooldown("item_holy_locket"),
-        Duration::ZERO
-    );
+    s.wait_effect(ill, EffectId::HOLY_LOCKET_BUFF);
+    assert_eq!(s.view(l_hero).item_charges("item_holy_locket"), 0);
+    assert!(s.view(l_hero).item_cooldown("item_holy_locket") > Duration::ZERO);
 
-    // A Cycloned ally is invulnerable: Holy Locket's script does not reach one, so the use is
-    // refused and spends nothing (Dota's default target rule; to be confirmed by the oracle).
+    // A ready Locket still refuses an invulnerable ally.
+    s.wait_for_item_ready(l_hero, "item_holy_locket", 15.s());
     s.hero(ally)
         .set_pools(25, 60)
         .use_item_on(ItemId::CYCLONE, ally)
         .until_cast();
     s.expect_effect(ally, EffectId::CYCLONE);
     let charges0 = s.view(l_hero).item_charges("item_holy_locket");
+    assert!(charges0 > 0);
     let _ = s.hero(l_hero).try_use_item_on("item_holy_locket", ally);
     s.advance(300.ms());
     assert_eq!(s.view(l_hero).item_charges("item_holy_locket"), charges0);
