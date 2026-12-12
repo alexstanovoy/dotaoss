@@ -1221,7 +1221,6 @@ fn bota_bug_tidehunter_gush_reflected_by_lotus_orb() {
 /// - `bota`: `cast_omnislash` ignores Lotus Orb reflection completely.
 /// - Root cause: `crates/bota_core/src/heroes/juggernaut/definition.rs:39` + `juggernaut.rs:234`.
 #[test]
-#[ignore = "pv3 RED: W22 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_juggernaut_omnislash_reflected_by_lotus_orb() {
     let (mut s, [jugg, ds]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_juggernaut"))
