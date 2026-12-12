@@ -337,7 +337,11 @@ pub struct Holding {
 /// however many effects give it, and a denial outranks every grant, so the order matters to nothing but the
 /// reading.
 #[must_use]
-pub fn unit_states(effects: impl IntoIterator<Item = Holding>, motion: State, immune: bool) -> State {
+pub fn unit_states(
+    effects: impl IntoIterator<Item = Holding>,
+    motion: State,
+    immune: bool,
+) -> State {
     let (held, cleared) = effects
         .into_iter()
         .filter(|holding| !(immune && holding.dormant))
@@ -487,8 +491,14 @@ mod tests {
     fn a_denied_state_is_not_held_whichever_effect_comes_first() {
         let reveal = holding(State::NONE, State::INVISIBLE, false);
         let fade = holding(State::INVISIBLE | State::PHASED, State::NONE, false);
-        assert_eq!(unit_states([reveal, fade], State::NONE, false), State::PHASED);
-        assert_eq!(unit_states([fade, reveal], State::NONE, false), State::PHASED);
+        assert_eq!(
+            unit_states([reveal, fade], State::NONE, false),
+            State::PHASED
+        );
+        assert_eq!(
+            unit_states([fade, reveal], State::NONE, false),
+            State::PHASED
+        );
     }
 
     #[test]

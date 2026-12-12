@@ -3690,7 +3690,12 @@ impl World {
     /// immunities its effects hold it in; what its stat block keeps of the states that change how it is
     /// seen, hit and moved, which shims of hero kinds still set there too; whether its modifiers slow it or
     /// hurt it over time; and whether it channels or casts.
-    fn statuses_of(&self, entity: Entity, stats: &crate::game::Stats, states: bota_core::State) -> u32 {
+    fn statuses_of(
+        &self,
+        entity: Entity,
+        stats: &crate::game::Stats,
+        states: bota_core::State,
+    ) -> u32 {
         use bota_core::State;
         let held = states
             .without(

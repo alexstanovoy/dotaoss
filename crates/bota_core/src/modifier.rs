@@ -3,8 +3,8 @@
 use bota_proto::{DamageKind, EffectId, Fixed, ItemId, StatusFlags, Team};
 
 use crate::{
-    Act, Buff, Holding, NeutralAbility, Phase, Spell, State, StateRow, Strike, Then, Throe, WATER_BUBBLE_EFFECT,
-    rules,
+    Act, Buff, Holding, NeutralAbility, Phase, Spell, State, StateRow, Strike, Then, Throe,
+    WATER_BUBBLE_EFFECT, rules,
 };
 
 /// What a registered control modifier prevents; shared with the bounded control cheat.
@@ -1896,7 +1896,9 @@ impl ModifierKind {
                 StateRow::always(State::HEXED.union(State::BROKEN.when(breaks)))
             }
             ModifierKind::SmokeScreen { .. } => StateRow::always(State::SILENCED),
-            ModifierKind::Frostbite { .. } => StateRow::always(State::ROOTED.union(State::DISARMED)),
+            ModifierKind::Frostbite { .. } => {
+                StateRow::always(State::ROOTED.union(State::DISARMED))
+            }
             ModifierKind::BladeFury { .. } => StateRow::always(
                 State::DISARMED
                     .union(State::MAGIC_IMMUNE)
@@ -1908,9 +1910,9 @@ impl ModifierKind {
                     .union(State::MAGIC_IMMUNE),
             ),
             ModifierKind::InfestHost { disarmed: true, .. } => StateRow::always(State::DISARMED),
-            ModifierKind::Broken | ModifierKind::SilverEdgeBreak | ModifierKind::ViperStrike { .. } => {
-                StateRow::always(State::BROKEN)
-            }
+            ModifierKind::Broken
+            | ModifierKind::SilverEdgeBreak
+            | ModifierKind::ViperStrike { .. } => StateRow::always(State::BROKEN),
             // The courier's shield. Monkey King's Mischief wears the same effect with only damage
             // immunity, so the shield's states are the marker's, not a row of the effect.
             ModifierKind::Shielded => {
@@ -1928,14 +1930,15 @@ impl ModifierKind {
                 None => StateRow::NONE,
             },
             ModifierKind::StatMod { flags, .. } | ModifierKind::Periodic { flags, .. } => {
-                let shown_immune = flags.has(ModFlags::DEBUFF_IMMUNE) || flags.has(ModFlags::INVULNERABLE);
+                let shown_immune =
+                    flags.has(ModFlags::DEBUFF_IMMUNE) || flags.has(ModFlags::INVULNERABLE);
                 StateRow::always(flag_states(flags).union(State::MAGIC_IMMUNE.when(shown_immune)))
             }
             _ => StateRow::NONE,
         }
-        .union(StateRow::always(State::STUNNED.when(crate::control::is_grip_effect(
-            self.effect_id(),
-        ))))
+        .union(StateRow::always(
+            State::STUNNED.when(crate::control::is_grip_effect(self.effect_id())),
+        ))
     }
 
     /// What wearing it holds and denies its bearer, as [`crate::unit_states`] folds it. Whether debuff
@@ -1984,9 +1987,10 @@ impl ModifierKind {
     pub fn wears_down(self) -> u32 {
         match self {
             ModifierKind::AstralStepMark { .. } => StatusFlags::SLOWED,
-            ModifierKind::StatMod { delta, .. } => {
-                status_if(delta.move_speed < 0 || delta.move_speed_pct < 0, StatusFlags::SLOWED)
-            }
+            ModifierKind::StatMod { delta, .. } => status_if(
+                delta.move_speed < 0 || delta.move_speed_pct < 0,
+                StatusFlags::SLOWED,
+            ),
             ModifierKind::Periodic {
                 amount,
                 is_heal,
@@ -2041,7 +2045,10 @@ impl ModifierKind {
             ModifierKind::Laid { item, .. } => match crate::ITEMS[item.0 as usize].on_attack {
                 Some(laid) => {
                     status_if(laid.has_periodic_damage(), StatusFlags::DOT)
-                        | status_if(laid.slow_pct > 0 || laid.ranged_slow_pct > 0, StatusFlags::SLOWED)
+                        | status_if(
+                            laid.slow_pct > 0 || laid.ranged_slow_pct > 0,
+                            StatusFlags::SLOWED,
+                        )
                 }
                 None => 0,
             },
@@ -2055,7 +2062,10 @@ impl ModifierKind {
                         d.move_speed < 0 || d.move_speed_pct < 0 || d.move_speed_bp < 0
                     });
                 status_if(slow, StatusFlags::SLOWED)
-                    | status_if(template.is_some_and(|t| t.pulse.is_some()), StatusFlags::DOT)
+                    | status_if(
+                        template.is_some_and(|t| t.pulse.is_some()),
+                        StatusFlags::DOT,
+                    )
             }
             ModifierKind::Spell {
                 ability,

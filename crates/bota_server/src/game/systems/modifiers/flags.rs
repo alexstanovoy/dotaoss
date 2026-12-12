@@ -227,8 +227,7 @@ impl World {
     }
 
     pub(crate) fn taunt_source(&self, held: &Modifier, immune: bool) -> Option<Entity> {
-        if !kind_taunts(held.kind) || crate::game::modifier_suppressed_by_immunity(held, immune)
-        {
+        if !kind_taunts(held.kind) || crate::game::modifier_suppressed_by_immunity(held, immune) {
             return None;
         }
         held.source.filter(|&taunter| {
@@ -251,7 +250,11 @@ impl World {
         if held.ticks_left == Some(0) {
             return 0;
         }
-        let states = bota_core::unit_states([self.holding(held, bearer_immune)], State::NONE, bearer_immune);
+        let states = bota_core::unit_states(
+            [self.holding(held, bearer_immune)],
+            State::NONE,
+            bearer_immune,
+        );
         states.status_flags().bits & bota_proto::StatusFlags::CONTROLS
     }
 }
