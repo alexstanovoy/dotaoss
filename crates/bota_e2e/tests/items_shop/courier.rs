@@ -561,6 +561,13 @@ fn courier_speed_burst_castable_while_hasted() {
         ])
         .build();
     let cour = s.courier_unit(ds);
+    // The fountain's aura keeps a courier invulnerable, which Surge cannot target: both stand
+    // outside it.
+    s.hero(ds).at(Vec2::from_ints(7500, 7500));
+    s.unit(cour).at(Vec2::from_ints(7600, 7500));
+    s.wait_until(3.s(), "courier left the fountain's shelter", |s| {
+        s.unit_view(cour).statuses.bits & StatusFlags::INVULNERABLE == 0
+    });
     s.hero(ds).cast_on(AbilityId::SURGE, cour);
     s.wait_until(1.s(), "courier hasted by Surge", |s| {
         s.unit_view(cour).activity.modifiers.bits & ActivityFlags::HASTE != 0

@@ -1,6 +1,6 @@
 //! Whether a cast may begin: which targets, states and ability-specific rules refuse it.
 
-use bota_core::ability_def;
+use bota_core::{ability_def, admission};
 use bota_proto::{AbilityId, RejectReason, Target};
 
 use crate::game::{Entity, World};
@@ -33,24 +33,102 @@ impl World {
         true
     }
 
+    /// Whether the unit a cast names is refused when the cast commits: invulnerable unless its
+    /// data reaches one, or debuff immune for a spell that refuses that. Callers without a
+    /// caster at hand ask this; [`World::cast_target_refusal`] asks the whole target stage.
     pub(crate) fn refuses_immune_target(
         &self,
         def: &bota_core::AbilityDef,
         target: Target,
     ) -> bool {
+        self.refuses_target_on_commit(None, def, target)
+    }
+
+    /// [`World::refuses_immune_target`] for a cast by `caster`, which may always name itself.
+    pub(crate) fn refuses_target_on_commit(
+        &self,
+        caster: Option<Entity>,
+        def: &bota_core::AbilityDef,
+        target: Target,
+    ) -> bool {
+        let def = caster.map_or(*def, |caster| self.targeting(caster, def, false));
         self.unit_aimed_at(target).is_some_and(|on| {
-            (def.refuses_debuff_immune && self.blocks_instant_effect(on, false))
-                || (def.id == AbilityId::FORTUNES_END
-                    && self.stats.get(on).is_some_and(|s| {
-                        bota_core::ability_blocked_by_invulnerability(
-                            def.id,
-                            s.invulnerable,
-                            s.song_sleep_only,
-                        )
-                    }))
+            let spec = admission::TargetSpec::of_ability(&def);
+            let spec = admission::TargetSpec {
+                native: admission::NativeFilter {
+                    self_target: admission::Native::Default,
+                    needs: None,
+                    ..spec.native
+                },
+                ..spec
+            };
+            let facts = admission::TargetFacts {
+                self_target: caster == Some(on),
+                invulnerable: Some(self.invulnerable_to(def.id, on)),
+                debuff_immune: Some(self.is_debuff_immune(on)),
+                magic_immune: Some(self.magic_immune(on)),
+                ..admission::TargetFacts::default()
+            };
+            admission::admit_target(spec, facts).refusal().is_some()
         })
     }
 
+    /// Whether a unit is invulnerable to a cast of `ability`.
+    fn invulnerable_to(&self, ability: AbilityId, on: Entity) -> bool {
+        !self.can_target_disrupted(ability, on)
+            && self.stats.get(on).is_some_and(|stats| {
+                bota_core::ability_blocked_by_invulnerability(
+                    ability,
+                    stats.invulnerable,
+                    stats.song_sleep_only,
+                )
+            })
+    }
+
+    /// The target stage of admission for a unit a cast of `def` names: Dota's target flags
+    /// and the spell's native filter, read from exact facts.
+    pub(crate) fn cast_target_refusal(
+        &self,
+        caster: Entity,
+        def: &bota_core::AbilityDef,
+        on: Entity,
+    ) -> Option<RejectReason> {
+        let spec = admission::TargetSpec::of_ability(def);
+        let facts = admission::TargetFacts {
+            self_target: on == caster,
+            allied: self.team.get(on).is_some() && self.team.get(on) == self.team.get(caster),
+            invulnerable: Some(self.invulnerable_to(def.id, on)),
+            debuff_immune: Some(self.is_debuff_immune(on)),
+            magic_immune: Some(self.magic_immune(on)),
+            steal_history: Some(self.rubick.source_of(on).is_some()),
+        };
+        admission::admit_target(spec, facts).refusal()
+    }
+
+    /// The target stage of admission for a unit an item use names.
+    pub(crate) fn item_target_refusal(
+        &self,
+        user: Entity,
+        def: &bota_core::ItemDef,
+        on: Entity,
+    ) -> Option<RejectReason> {
+        let facts = admission::TargetFacts {
+            self_target: on == user,
+            allied: self.team.get(on).is_some() && self.team.get(on) == self.team.get(user),
+            invulnerable: Some(self.stats.get(on).is_some_and(|stats| stats.invulnerable)),
+            debuff_immune: Some(self.is_debuff_immune(on)),
+            magic_immune: Some(self.magic_immune(on)),
+            steal_history: None,
+        };
+        admission::admit_target(admission::TargetSpec::of_item(def), facts).refusal()
+    }
+
+    /// Magic immune by its kind (couriers), as opposed to debuff immune by a modifier.
+    pub(crate) fn magic_immune(&self, on: Entity) -> bool {
+        self.def.get(on).is_some_and(|def| def.0.spell_immune)
+    }
+
+    /// The re-check of a pending cast's target on the authoritative commit.
     pub(crate) fn pending_refuses_immune_target(
         &self,
         caster: Entity,
@@ -59,8 +137,12 @@ impl World {
         let crate::game::PendingCast::Ability { slot, target } = pending else {
             return false;
         };
-        ability_def(self.ability_in(caster, slot))
-            .is_some_and(|def| self.refuses_immune_target(def, target))
+        let Some(def) = ability_def(self.ability_in(caster, slot)) else {
+            return false;
+        };
+        let def = self.targeting(caster, def, false);
+        self.unit_aimed_at(target)
+            .is_some_and(|on| self.cast_target_refusal(caster, &def, on).is_some())
     }
 
     /// What keeps an ability in a slot from going off at all right now,
@@ -177,6 +259,9 @@ impl World {
         if ability == AbilityId::MUTUALLY_ASSURED_DESTRUCTION && !self.has_shard(entity) {
             return Some(RejectReason::NotCastable);
         }
+        // Dota 7.42a casts Eclipse without Lucent Beam (oracle-confirmed); the refusal stays
+        // while `cast_eclipse` (luna.rs) still vetoes the cast, so that nothing is admitted that
+        // its hook refuses.
         if ability == AbilityId::ECLIPSE
             && !self.drafted_kits.enabled
             && self.carried_level(entity, AbilityId::LUCENT_BEAM) == 0
@@ -197,9 +282,6 @@ impl World {
         }
         if ability == AbilityId::DISPERSION && !self.has_shard(entity) {
             return Some(RejectReason::NotLearned);
-        }
-        if ability == AbilityId::WISP_RELOCATE && !self.can_teleport(entity) {
-            return Some(RejectReason::Disabled);
         }
         if ability == AbilityId::WISP_TETHER_BREAK && !self.is_wisp_tethered(entity) {
             return Some(RejectReason::NotCastable);

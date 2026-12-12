@@ -15,7 +15,7 @@ impl World {
         target: Target,
         redirected: bool,
     ) -> Option<SpellShield> {
-        if self.refuses_immune_target(def, target) {
+        if self.refuses_target_on_commit(Some(caster), def, target) {
             return None;
         }
         let def = self.targeting(caster, def, false);

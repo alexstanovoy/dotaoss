@@ -333,7 +333,6 @@ fn bota_bug_wolf_bite_requires_a_learned_shapeshift_to_transform_its_target() {
 /// Dota accepts an explicit self target for Famango. The ordinary aim check in
 /// `crates/bota_core/src/order_rules.rs:251` refuses the optional unit target.
 #[test]
-#[ignore = "pv3 RED: W04 G-ARCH-3 admission"]
 fn bota_bug_famango_accepts_an_explicit_self_target() {
     let (mut s, [axe, _]) = TestServer::arena([
         Seat::rad(HeroId::AXE)
@@ -379,7 +378,6 @@ fn bota_bug_sticky_snare_can_be_placed_without_a_web() {
 /// Dota refuses Shallow Grave on an invulnerable ally. The target checks at
 /// `crates/bota_server/src/game/systems/dazzle.rs:370` omit invulnerability.
 #[test]
-#[ignore = "pv3 RED: W04 G-ARCH-3 admission"]
 fn bota_bug_shallow_grave_rejects_an_invulnerable_ally() {
     let (mut s, [dazzle, ally]) = TestServer::arena([
         Seat::rad(HeroId::DAZZLE)
@@ -662,7 +660,6 @@ fn bota_bug_mind_flare_refuses_a_creep_without_a_mana_pool() {
 /// `crates/bota_server/src/game/systems/cast.rs:268` checks the shield before
 /// `rubick_steal.rs:254` checks the donor's spell history.
 #[test]
-#[ignore = "pv3 RED: W04 G-ARCH-3 admission"]
 fn bota_bug_spell_steal_checks_donor_history_before_spell_block() {
     let (mut s, [rubick, sven]) = TestServer::arena([
         Seat::rad(HeroId::RUBICK)
@@ -688,7 +685,6 @@ fn bota_bug_spell_steal_checks_donor_history_before_spell_block() {
 /// `crates/bota_server/src/game/systems/queen_of_pain.rs:40` keeps the unit-target path
 /// available after the Scepter adds an area of effect.
 #[test]
-#[ignore = "pv3 RED: W04 G-ARCH-3 admission"]
 fn bota_bug_scepter_shadow_strike_requires_a_point_order() {
     let (mut s, [queen, sven]) = TestServer::arena([
         Seat::rad(HeroId::QUEEN_OF_PAIN)

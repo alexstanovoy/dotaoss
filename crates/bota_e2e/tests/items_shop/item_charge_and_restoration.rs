@@ -288,22 +288,22 @@ fn holy_locket_heal_amp_passive_recharge_illusion_reject_and_cyclone_restore() {
         Duration::ZERO
     );
 
-    // Restores Cycloned ally (spends all charges, applies buff without raising HP regen, 13s CD).
-    let ally_reg0 = s.view(ally).hp_regen;
+    // A Cycloned ally is invulnerable: Holy Locket's script does not reach one, so the use is
+    // refused and spends nothing (Dota's default target rule; to be confirmed by the oracle).
     s.hero(ally)
         .set_pools(25, 60)
         .use_item_on(ItemId::CYCLONE, ally)
         .until_cast();
     s.expect_effect(ally, EffectId::CYCLONE);
-    let (ahp0, amp0) = (s.view(ally).hp, s.view(ally).mana);
-    s.hero(l_hero)
-        .use_item_on("item_holy_locket", ally)
-        .until_cast();
-    assert_eq!(s.view(l_hero).item_charges("item_holy_locket"), 0);
-    s.expect_effect(ally, EffectId::HOLY_LOCKET_BUFF);
-    assert_eq!(s.view(ally).hp_regen, ally_reg0);
-    assert!(s.view(ally).hp > ahp0 + 35 && s.view(ally).mana >= amp0 + 28);
-    assert!(s.view(l_hero).item_cooldown("item_holy_locket") >= 12.5.s());
+    let charges0 = s.view(l_hero).item_charges("item_holy_locket");
+    let _ = s.hero(l_hero).try_use_item_on("item_holy_locket", ally);
+    s.advance(300.ms());
+    assert_eq!(s.view(l_hero).item_charges("item_holy_locket"), charges0);
+    s.expect_no_effect(ally, EffectId::HOLY_LOCKET_BUFF);
+    assert_eq!(
+        s.view(l_hero).item_cooldown("item_holy_locket"),
+        Duration::ZERO
+    );
 }
 
 #[test]

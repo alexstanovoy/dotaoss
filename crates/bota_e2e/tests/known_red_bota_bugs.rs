@@ -1406,7 +1406,6 @@ fn bota_bug_wraith_king_bone_guard_castable_at_zero_charges() {
 ///   `all_vision`, leaking the invisible hero's own-team visibility to the enemy as global True Sight!
 /// - Root cause: `crates/bota_server/src/game/systems/target.rs:456-461`.
 #[test]
-#[ignore = "pv3 RED: W04 G-ARCH-3 admission"]
 fn bota_bug_all_vision_does_not_allow_targeting_invisible_enemy() {
     let (mut s, [pudge, axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_pudge"))
@@ -1430,7 +1429,9 @@ fn bota_bug_all_vision_does_not_allow_targeting_invisible_enemy() {
     s.observe(axe).invisible.assert_true();
 
     let pudge_mp0 = s.observe(pudge).mana.into_inner();
-    s.hero(pudge).cast_on(ab("pudge_dismember"), axe);
+    // Radiant's view no longer shows Axe, so the order names his handle as Dire knows it.
+    let axe_id = s.entity_of(axe, axe).expect("Axe's own side sees him");
+    let _ = s.hero(pudge).try_cast_on(ab("pudge_dismember"), axe_id);
     s.advance(0.6.s());
 
     // Dota 7.42a: Pudge cannot target invisible Axe (Dismember fails, Axe not stunned, mana unchanged).

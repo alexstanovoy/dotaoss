@@ -418,7 +418,11 @@ fn nyx_vendetta_shard_holds_550_ms_under_slow() {
     .passive()
     .build();
     s.hero(nyx).cast(Ab::VENDETTA).until_cast();
-    s.hero(cm).cast_on(Ab::CRYSTAL_NOVA, ARENA_WEST).until_hit();
+    // Vendetta hides Nyx from Crystal Maiden (all-vision lifts no invisibility): the slow is
+    // seen on Nyx's own side.
+    s.hero(cm)
+        .cast_on(Ab::CRYSTAL_NOVA, ARENA_WEST)
+        .until_effect(nyx, Ef::CRYSTAL_NOVA);
     assert_eq!(s.view(nyx).move_speed.to_int(), 550);
 }
 

@@ -586,7 +586,9 @@ fn deny_eligibility_creeps_wards_and_towers_own_side_only() {
         .use_item_on(ItemId::OBSERVER_WARD, offset(ARENA_WEST, 150, 150))
         .until_cast();
     let ward = s.require_unit(axe, |u| u.kind == Uk::Ward && u.team == Team::Radiant);
-    assert_own_deny(&s, dire, ward, Some(De::AnyAlly));
+    // All-vision lifts the fog, not invisibility: Dire sees no ward, let alone its deny state.
+    assert_eq!(s.unit_view(ward).deny, Some(De::AnyAlly));
+    assert!(s.try_unit_view_for(dire, ward).is_none());
 
     let tower = s.tower(axe, Team::Radiant, rules::RADIANT_TOWERS[0].0, 1);
     let t_max = s.unit_view(tower).max_hp;

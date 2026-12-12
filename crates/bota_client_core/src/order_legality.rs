@@ -1185,7 +1185,11 @@ impl OrderContext<'_> {
         if !fits {
             return Verdict::Illegal(RejectReason::WrongTargetKind);
         }
-        let ready = mark.map_or(ready, |mark| ready.and(ally_block_verdict(body, mark)));
+        let ready = mark.map_or(ready, |mark| {
+            ready
+                .and(ally_block_verdict(body, mark))
+                .and(targeting::item_unit_target(body, mark, def, gives))
+        });
         let ready = if def.mana_deficit {
             let receiver = match target {
                 Target::Unit(id) if id != body.id => self.unit(id),

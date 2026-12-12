@@ -256,7 +256,7 @@ fn spell_steal_orb_jaunt_scepter_slots_replacement_flight_death_and_expiry() {
     ]);
 
     // 1. Stealing from a hero who cast nothing refuses cleanly (no cooldown spent).
-    let _ = s.hero(rubick).cast_on(Ab::SPELL_STEAL, sf);
+    let _ = s.hero(rubick).try_cast_on(Ab::SPELL_STEAL, sf);
     s.advance(1.s());
     assert_eq!(
         (
@@ -558,7 +558,7 @@ fn spell_steal_ignores_lotus_and_counterspell_and_refuses_duplicate_or_structura
     let _ = s
         .hero(rubick)
         .refresh_hero(true, true)
-        .cast_on(Ab::SPELL_STEAL, am);
+        .try_cast_on(Ab::SPELL_STEAL, am);
     s.advance(1.s());
     assert!(s.illusions_of(am).is_empty());
 
@@ -567,7 +567,7 @@ fn spell_steal_ignores_lotus_and_counterspell_and_refuses_duplicate_or_structura
     let _ = s
         .hero(rubick)
         .refresh_hero(true, true)
-        .cast_on(Ab::SPELL_STEAL, invoker);
+        .try_cast_on(Ab::SPELL_STEAL, invoker);
     s.advance(1.s());
     assert!(s.view(rubick).try_ability(Ab::QUAS).is_none());
     for _ in 0..3 {
@@ -602,7 +602,7 @@ fn spell_steal_ignores_lotus_and_counterspell_and_refuses_duplicate_or_structura
     let _ = s
         .hero(rubick)
         .refresh_hero(true, true)
-        .cast_on(Ab::SPELL_STEAL, meepo);
+        .try_cast_on(Ab::SPELL_STEAL, meepo);
     s.advance(1.s());
     assert!(s.view(rubick).try_ability(Ab::DIVIDED_WE_STAND).is_none());
 }

@@ -177,7 +177,8 @@ pub fn assert_cast_on_refused(
     dur: Duration,
 ) {
     let m = s.checkpoint();
-    s.hero(caster).cast_on(ab, target);
+    // Refused on admission or when the cast would begin: no cast either way.
+    let _ = s.hero(caster).try_cast_on(ab, target);
     s.advance(dur);
     s.events_for(caster)
         .since(m)

@@ -6,7 +6,7 @@
 use crate::common::*;
 
 use bota_core::DOTA_ID;
-use bota_proto::{AbilitySlot, BarrierKind, Order, Target};
+use bota_proto::{AbilitySlot, BarrierKind, ItemId, Order, Target};
 
 fn me() -> Seat {
     Seat::rad(Hero::TEMPLAR_ASSASSIN)
@@ -357,8 +357,11 @@ fn psionic_trap_does_not_block_camps_and_has_fragile_pips() {
             .any(|u| u.kind == UnitKind::CreepNeutral && u.pos.within(at, Fixed::from_int(500)))
     );
 
-    // One melee attack from Sven destroys the fragile trap.
-    s.hero(foe).clear_modifiers(foe).at(east(at, 80));
+    // One melee attack from Sven destroys the fragile trap; his Gem shows him the hidden trap.
+    s.hero(foe)
+        .clear_modifiers(foe)
+        .item(ItemId::GEM_OF_TRUE_SIGHT)
+        .at(east(at, 80));
     s.advance(100.ms());
     s.hero(foe).attack(trap).until_hit();
     s.wait_gone(trap);

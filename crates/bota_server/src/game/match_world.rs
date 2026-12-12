@@ -1531,10 +1531,13 @@ impl World {
         use bota_proto::AbilityId as Ab;
         let scepter = self.has_scepter(unit);
         let id = ability.id;
-        let scepter_totem = id == Ab::ENCHANT_TOTEM
-            && scepter
-            && (matches!(target, Target::None | Target::Pos(_))
-                || matches!(target, Target::Unit(u) if *u == wire_id(unit)));
+        let scepter_totem = id == Ab::ENCHANT_TOTEM && scepter;
+        if scepter_totem
+            && !matches!(target, Target::Pos(_))
+            && *target != Target::Unit(wire_id(unit))
+        {
+            return Err(RejectReason::WrongTargetKind);
+        }
         let tricks_ally_cast =
             id == Ab::TRICKS_OF_THE_TRADE && scepter && matches!(target, Target::Unit(_));
         let scepter_eclipse = id == Ab::ECLIPSE && scepter;
@@ -1593,8 +1596,10 @@ impl World {
                 .then_some(())
                 .ok_or(RejectReason::Disabled);
         }
-        if self.refuses_immune_target(def, Target::Unit(target))
-            || !self.marci_unit_target_allowed(unit, ability.id, mark)
+        if let Some(reason) = self.cast_target_refusal(unit, def, mark) {
+            return Err(reason);
+        }
+        if !self.marci_unit_target_allowed(unit, ability.id, mark)
             || !self.valid_disruption_target(unit, ability.id, mark)
             || bota_core::cast_unit_refusal(ability.id, mark == unit, false, Default::default())
                 .is_some()
@@ -1609,19 +1614,10 @@ impl World {
         {
             return Err(RejectReason::WrongTargetKind);
         }
-        if (def
-            .target_flags
-            .has(bota_core::TargetFlags::NOT_MAGIC_IMMUNE_ALLIES)
-            && self.team.get(unit) == self.team.get(mark)
-            && self.blocks_instant_effect(mark, false))
-            || (ability.id == bota_proto::AbilityId::SUNDER && self.sunder_target_immune(mark))
+        if (ability.id == bota_proto::AbilityId::SUNDER && self.sunder_target_immune(mark))
             || (ability.id == bota_proto::AbilityId::SPROUT
                 && self.def.get(mark).is_some_and(|def| def.0.ancient))
-            || ((ability.id == bota_proto::AbilityId::MANA_DRAIN
-                || ability.id == bota_proto::AbilityId::BLINK_STRIKE
-                || ability.id == bota_proto::AbilityId::PHANTOM_STRIKE
-                || flags.tricks_ally_cast)
-                && mark == unit)
+            || (flags.tricks_ally_cast && mark == unit)
             || (mark != unit
                 && self.team.get(mark) == Some(&seat.team)
                 && self.blocks_ally_targeting(mark))
@@ -2025,6 +2021,12 @@ impl World {
                 && self.blocks_ally_targeting(mark)
             {
                 return Err(RejectReason::WrongTargetKind);
+            }
+            // What is given away is no cast at the unit: only a use is admitted by its data.
+            if !matches!(ally, Some(AllyUse::Give { .. }))
+                && let Some(reason) = self.item_target_refusal(unit, def, mark)
+            {
+                return Err(reason);
             }
         }
         Ok(())

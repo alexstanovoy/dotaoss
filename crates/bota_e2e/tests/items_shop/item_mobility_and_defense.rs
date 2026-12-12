@@ -393,7 +393,8 @@ fn nullifier_vs_bkb_friendly_force_staff_and_cyclone() {
     s.expect_effect(v, EffectId::CYCLONE);
     let n_slot = s.view(c).slot_of("item_nullifier").unwrap();
     let v_ent = s.entity_of(c, v).unwrap();
-    s.hero(c).refresh_hero(true, true).order(Order::Use {
+    // A Cycloned unit is invulnerable: the order is refused (Dota's default target rule).
+    let _ = s.hero(c).refresh_hero(true, true).try_order(Order::Use {
         slot: n_slot,
         target: Target::Unit(v_ent),
     });

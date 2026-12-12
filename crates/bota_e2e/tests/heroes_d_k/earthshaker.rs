@@ -184,9 +184,10 @@ fn enchant_totem_scepter_leap_self_cast_and_cleave() {
     );
     s.hero(es).scepter();
 
-    // Self-cast stays in place without leaping.
+    // Self-cast stays in place without leaping. Dota 7.42a refuses the Scepter spell a
+    // no-target order: the self-cast names Earthshaker.
     let start = s.view(es).pos;
-    s.hero(es).cast(Ab::ENCHANT_TOTEM).until_cast();
+    s.hero(es).cast_on(Ab::ENCHANT_TOTEM, es).until_cast();
     assert_eq!(s.view(es).pos, start);
     s.expect_effect(es, Ef::ENCHANT_TOTEM);
 
