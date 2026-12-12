@@ -160,7 +160,6 @@ fn bota_bug_bare_natures_grasp_does_not_grant_natures_guise_speed() {
 }
 /// Rolling Thunder disables unit collision on an enemy during its collision knockback.
 #[test]
-#[ignore = "pv3 RED: W18 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_rolling_thunder_phases_the_knocked_back_enemy() {
     let (mut s, [pango, sven]) = TestServer::arena([
         Seat::rad(HeroId::PANGOLIER)
