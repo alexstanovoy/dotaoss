@@ -29,6 +29,7 @@ struct EmitUsage {
 /// black-box causal API (zero `bota_server` imports, zero raw tick calls, zero helper boilerplate).
 #[must_use]
 pub fn emit_bota_testkit_rust(scenario: &ScenarioIr, evidence: &OracleEvidence) -> String {
+    let tick_rate = TickRate::DOTA;
     let usage = scan_usage(scenario);
     let mut out = String::with_capacity(4096);
     let fn_name = sanitize_ident(&scenario.name);
@@ -169,11 +170,11 @@ pub fn emit_bota_testkit_rust(scenario: &ScenarioIr, evidence: &OracleEvidence) 
     for step in &scenario.steps {
         match step {
             StepIr::AdvanceTicks { ticks } => {
-                let millis = ticks_to_ms(*ticks);
+                let millis = ticks_to_ms(*ticks, tick_rate);
                 let _ = writeln!(out, "    s.advance({});", rust_ms(millis));
             }
             StepIr::WaitUntil { event, max_ticks } => {
-                let millis = ticks_to_ms(*max_ticks);
+                let millis = ticks_to_ms(*max_ticks, tick_rate);
                 emit_rust_wait(&mut out, viewer, event, millis);
             }
             StepIr::Order {
@@ -235,7 +236,7 @@ pub fn emit_bota_testkit_rust(scenario: &ScenarioIr, evidence: &OracleEvidence) 
                     }
                 }
                 for assertion in &cp.assertions {
-                    emit_rust_assertion(&mut out, assertion);
+                    emit_rust_assertion(&mut out, assertion, tick_rate);
                 }
             }
         }
@@ -1170,9 +1171,9 @@ fn grid_interval(
     }
 }
 
-fn cooldown_interval(expected: f64, tolerance: f64) -> Option<String> {
-    let rate = rules::TICKS_PER_SECOND as u16;
-    let seconds = |ticks: i64| crate::ticks_to_duration(ticks as u32, rate).as_secs_f64();
+fn cooldown_interval(expected: f64, tolerance: f64, rate: TickRate) -> Option<String> {
+    let seconds =
+        |ticks: i64| crate::ticks_to_duration(Ticks::new(ticks as u32), rate).as_secs_f64();
     grid_interval(
         0,
         i64::from(u32::MAX),
@@ -1216,7 +1217,7 @@ fn floor_radius(radius: f64) -> String {
     rust_fixed((radius * scale).floor() / scale)
 }
 
-fn emit_rust_assertion(out: &mut String, a: &AssertionIr) {
+fn emit_rust_assertion(out: &mut String, a: &AssertionIr, tick_rate: TickRate) {
     let var = sanitize_ident(&a.actor);
     let bug = bug_chain(a.expected_dota_bug.as_ref());
     let interval = |out: &mut String, field: &str, lattice: &str, check: Option<String>| {
@@ -1362,7 +1363,7 @@ fn emit_rust_assertion(out: &mut String, a: &AssertionIr) {
                 out,
                 &format!("ability(ability({ability_key:?})).cooldown"),
                 "the cooldown tick grid",
-                cooldown_interval(*expected, *tol),
+                cooldown_interval(*expected, *tol, tick_rate),
             );
         }
         AssertionKind::AbilityChargesEq {
@@ -1399,7 +1400,7 @@ fn emit_rust_assertion(out: &mut String, a: &AssertionIr) {
                 out,
                 &format!("item({item_key:?}).cooldown"),
                 "the cooldown tick grid",
-                cooldown_interval(*expected, *tol),
+                cooldown_interval(*expected, *tol, tick_rate),
             );
         }
         AssertionKind::ItemChargesEq { item_key, expected } => {
@@ -1570,9 +1571,9 @@ fn rust_vec2(pos: Pos2) -> String {
     )
 }
 
-fn ticks_to_ms(ticks: u32) -> u64 {
-    // Oracle scenarios run on Dota's grid. Floor to ms so the generated wait rounds back up.
-    crate::ticks_to_duration(Ticks::new(ticks), TickRate::DOTA).as_millis() as u64
+fn ticks_to_ms(ticks: u32, tick_rate: TickRate) -> u64 {
+    // The scenario driver rounds elapsed time up to a tick, so round down here.
+    crate::ticks_to_duration(Ticks::new(ticks), tick_rate).as_millis() as u64
 }
 
 fn sanitize_ident(raw: &str) -> String {
@@ -1668,7 +1669,11 @@ mod margins {
 
     fn assertion(kind: AssertionKind) -> String {
         let mut rust = String::new();
-        emit_rust_assertion(&mut rust, &AssertionIr::new("source", "unit", kind));
+        emit_rust_assertion(
+            &mut rust,
+            &AssertionIr::new("source", "unit", kind),
+            TickRate::DOTA,
+        );
         rust
     }
 
@@ -1691,6 +1696,16 @@ mod margins {
         assert!(rust.contains("fixed!(0.5)"), "{rust}");
         assert!(rust.contains("fixed!(-0.25)"), "{rust}");
         assert!(rust.contains("fixed!(0.125)"), "{rust}");
+    }
+
+    #[test]
+    fn one_twentieth_of_a_second_is_not_a_whole_tick_at_thirty_hz() {
+        let twenty = TickRate::new(20).expect("20 Hz is a valid tick rate");
+        assert_eq!(cooldown_interval(0.05, 0.0, TickRate::DOTA), None);
+        assert_eq!(
+            cooldown_interval(0.05, 0.0, twenty).as_deref(),
+            Some("assert_eq(0.05.s())")
+        );
     }
 
     #[test]
