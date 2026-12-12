@@ -197,11 +197,6 @@ impl World {
             || self.transform_inputs_changed(entity, &self.dirty_stats)
     }
 
-    fn in_water_stream(&self, pos: bota_proto::Vec2) -> bool {
-        !self.map.water_streams.is_empty()
-            && bota_core::stream_dir(self.map.water_streams, pos, true).is_some()
-    }
-
     fn transform_inputs_changed(&self, entity: Entity, dirty: &DirtyStats) -> bool {
         let slot = entity.index();
         if !dirty.water_changed && !self.transform.stat_changed(slot) {
@@ -220,7 +215,7 @@ impl World {
         (
             pos.is_some(),
             water,
-            water && pos.is_some_and(|at| self.in_water_stream(at)),
+            pos.is_some_and(|at| self.stream_flow(at).is_some()),
         )
     }
 

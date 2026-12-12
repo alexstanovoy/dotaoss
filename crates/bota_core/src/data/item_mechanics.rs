@@ -3440,7 +3440,10 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
     ItemDef {
         immediate: true,
         cooldown: ticks(&ITEM_ARMLET, "toggle_cooldown"),
-        carried: bonuses(&ITEM_ARMLET, &[Damage, Armor, AttackSpeed, HealthRegen]),
+        carried: Carried {
+            unique: true,
+            ..bonuses(&ITEM_ARMLET, &[Damage, Armor, AttackSpeed, HealthRegen])
+        },
         effect: UseSpec::UnholyToggle,
         ..from(&ITEM_ARMLET)
     },

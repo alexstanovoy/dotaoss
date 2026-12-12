@@ -37,7 +37,6 @@ fn bota_bug_thunder_strike_keeps_its_strike_sequence_under_status_resistance() {
 /// Multiple Armlets share their intrinsic passive bonuses. Sven has 18 agility / 6 = 3
 /// base armor, and the inactive Armlet contributes its `bonus_armor` of 6 once.
 #[test]
-#[ignore = "pv3 RED: W06 G-ARCH-6 speed and folds"]
 fn bota_bug_duplicate_armlets_share_their_passive_armor_bonus() {
     let (mut s, [sven, _]) = TestServer::arena([
         Seat::rad(HeroId::SVEN)
@@ -429,7 +428,6 @@ fn skills_bota_bug_battle_trance_does_not_phase_without_an_eligible_target() {
 /// Precision Aura at level one gives Drow (10 + 1)% of her 24 agility: 26.64. Dota 7.42a reports
 /// 26.64 (GetAgility); bota truncates the bonus to whole points (26).
 #[test]
-#[ignore = "pv3 RED: W06 G-ARCH-6 speed and folds"]
 fn drow_rangers_precision_aura_gives_her_the_agility_the_data_says() {
     let (s, [drow]) = TestServer::builder()
         .arena_defaults()

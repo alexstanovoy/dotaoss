@@ -256,6 +256,10 @@ impl StatsCx<'_> {
         self.ground
             .in_water(pos, self.water_tick, self.ground_zones.iter())
     }
+
+    fn stream_flow(&self, pos: bota_proto::Vec2) -> Option<bota_proto::Vec2> {
+        self.ground.stream_flow(self.water_streams, pos)
+    }
 }
 
 /// Rewrites every entity's [`Stats`] from the kind of unit it is, how far it
@@ -853,6 +857,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
         let held = |of: fn(u32) -> ModifierKind| self.modifiers.map_or(0, |mods| mods.count_of(of));
         // A Break leaves the flesh heap whole, and the souls held work on.
         add_heap(&mut self.now, held(ModifierKind::flesh_heap), self.book);
+        let mut own_share = None;
         for m in self.working.iter() {
             if let Some(crate::game::ModifierRuntime::AttributeShift(points)) =
                 self.cx.modifiers.runtime(m)
@@ -870,6 +875,14 @@ impl<'a, 'data> Derivation<'a, 'data> {
                 } => {
                     self.now.attributes.strength +=
                         bota_core::unholy_strength_bonus_str(item, ramp_ticks);
+                }
+                // An effect a unit lays on itself as a share of its own agility (Drow's
+                // Precision Aura) takes it of what everything else adds up to: below.
+                ModifierKind::StatMod { effect, .. }
+                    if m.source == Some(self.entity)
+                        && let Some(share) = bota_core::own_agility_share(effect) =>
+                {
+                    own_share = Some(share);
                 }
                 ModifierKind::StatMod { effect, delta, .. } => {
                     add_attributes(&mut self.now.attributes, delta);
@@ -929,6 +942,27 @@ impl<'a, 'data> Derivation<'a, 'data> {
                 _ => apply_intelligence_modifier(&mut self.now, self.cx, self.entity, m),
             }
         }
+        if let Some(share) = own_share {
+            self.now.attributes.agility += self.own_agility_share(share);
+        }
+    }
+
+    /// The agility an effect the unit laid on itself gives it, of the agility it has without it.
+    fn own_agility_share(&self, share: fn(&bota_core::Laying<'_>, Fixed) -> Fixed) -> Fixed {
+        let hero_level = (self.levels + 1).clamp(1, i32::from(u8::MAX)) as u8;
+        let book = self.book;
+        let values = |value: &bota_core::Lv, rank: usize| {
+            value.held_at_hero_level(rank, hero_level, |bonus| match bonus {
+                bota_core::BonusRef::Talent { key, .. } => {
+                    book.is_some_and(|book| book.has_talent_key(key))
+                }
+                _ => false,
+            })
+        };
+        share(
+            &bota_core::Laying::new(0, &values),
+            self.now.attributes.agility,
+        )
     }
 
     fn apply_attribute_overrides_and_turn_rate(&mut self) {
@@ -3111,10 +3145,9 @@ struct Sums {
     boots_speed: Fixed,
     /// Minimum move speed floor (`MOVESPEED_ABSOLUTE_MIN`: Fountain aura on couriers, Haste, Surge, Shukuchi).
     min_pace_floor: i32,
-    /// The pace something sets outright, as Dota's
-    /// `MODIFIER_PROPERTY_MOVESPEED_ABSOLUTE`: what else changes the pace
-    /// counts for nothing while it holds.
-    absolute_pace: Option<i32>,
+    /// What the effects on the unit set its pace to outright, hold it above or below: Dota's
+    /// `MOVESPEED_ABSOLUTE`, `MOVESPEED_ABSOLUTE_MIN` and `MOVESPEED_LIMIT`.
+    move_rule: bota_core::MoveRule,
     /// Base movement speed override set by Hex (`MODIFIER_PROPERTY_MOVESPEED_BASE_OVERRIDE`).
     hex_base_speed: Option<i32>,
     /// Percent added to the main attack damage.
@@ -3170,7 +3203,7 @@ impl Sums {
             pace: Pace::of(on_it),
             boots_speed: Fixed::ZERO,
             min_pace_floor: 0,
-            absolute_pace: None,
+            move_rule: bota_core::MoveRule::NONE,
             hex_base_speed: None,
             damage_pct: 0,
             fractional_damage_bp: 0,

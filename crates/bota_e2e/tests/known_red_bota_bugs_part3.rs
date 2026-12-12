@@ -178,7 +178,6 @@ fn bota_bug_track_clears_invisible_status_during_windwalk() {
 /// the full downstream bonus because `crates/bota_core/src/terrain.rs:97` expands the stream
 /// by an extra 384 units in water. Bug class: map stream coverage.
 #[test]
-#[ignore = "pv3 RED: W06 G-ARCH-6 speed and folds"]
 fn bota_bug_wandering_waters_speed_stays_inside_stream() {
     let (mut s, [axe]) = TestServer::arena([Seat::rad(HeroId::AXE)
         .at(Vec2::from_ints(8300, 5000))

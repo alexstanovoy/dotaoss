@@ -13,6 +13,12 @@ impl World {
             self.owned_effects.records.ground_zones.iter(),
         )
     }
+
+    /// The way the river's Wandering Waters flow under a position, if they do: the one stream
+    /// predicate the speed fold and the dirty-stats gate share.
+    pub(super) fn stream_flow(&self, pos: Vec2) -> Option<Vec2> {
+        self.ground.stream_flow(self.map.water_streams, pos)
+    }
 }
 
 /// The decoded terrain, one byte per passability cell.
@@ -57,6 +63,17 @@ impl Ground {
         cell_is_water(self.cell(pos))
     }
 
+    /// The way a Wandering Waters stream flows under a position: only in the map's river water
+    /// and inside a stream's tube. A puddle a spell leaves is water but no stream.
+    pub(super) fn stream_flow(
+        &self,
+        streams: &[&[bota_core::StreamNode]],
+        pos: Vec2,
+    ) -> Option<Vec2> {
+        bota_core::stream_dir(streams, pos, self.water(pos))
+    }
+
+    /// Whether a position lies in water: the river's, or a puddle a spell leaves while it lasts.
     pub(super) fn in_water<'a>(
         &self,
         pos: Vec2,

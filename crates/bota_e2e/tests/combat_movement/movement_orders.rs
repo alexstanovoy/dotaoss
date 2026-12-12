@@ -608,6 +608,7 @@ fn wandering_waters_downstream_grants_move_speed_bonus() {
     let base_ms = s.view(axe).move_speed;
     let statics = s.session(axe).statics().clone();
     let terrain = statics.terrain();
+    let streams = bota_core::map_of(bota_proto::MapId(0)).water_streams;
     let spot = (0..GRID_CELLS)
         .flat_map(|cy| (0..GRID_CELLS).map(move |cx| (cx, cy)))
         .find_map(|(cx, cy)| {
@@ -615,9 +616,11 @@ fn wandering_waters_downstream_grants_move_speed_bonus() {
             let in_stream = (p.x.to_int() < 3500 && p.y.to_int() > 11_000)
                 || (p.x.to_int() > 14_500 && p.y.to_int() < 6500);
             let cell = terrain[cy * GRID_CELLS + cx];
-            (in_stream && cell_is_walkable(cell) && cell_is_water(cell)).then_some(p)
+            // Dota's Wandering Waters flow only inside a stream's tube, not on every river cell.
+            let flows = bota_core::stream_dir(streams, p, cell_is_water(cell)).is_some();
+            (in_stream && cell_is_walkable(cell) && flows).then_some(p)
         })
-        .expect("walkable side-lane water cell");
+        .expect("walkable side-lane water cell in a stream");
     s.hero(axe).at(spot);
     let mut max_ms = base_ms;
     for (dx, dy) in [

@@ -412,6 +412,7 @@ impl Fnv {
             nz 0x104 => outgoing_heal_amp_bp,
             nz 0x10E => [attack_speed_pct, cast_time_reduction_pct],
             nz 0x111 => all_knockback_resist_bp,
+            when 0x117 => unique,
         })
     }
 
@@ -870,11 +871,12 @@ mod digest_pin_tests {
                 0xc6a6_f31b_ae50_051e,
                 // These prefixes contain Buckler (PlayerCombatants aura), Harmonizer
                 // (dynamic spell lifesteal per cooling ability), and Hydra's Breath
-                // (no illusion/Roshan Miasma).
-                0x7819_0bea_549a_aa7a,
-                0x1e2a_a6c3_190a_2411,
-                0x2cb0_7579_9476_c902,
-                0x1b24_5353_fa47_cfaa,
+                // (no illusion/Roshan Miasma); from 361 on the Armlet, whose passive bonuses
+                // several carried give once.
+                0x08d1_8d31_0c30_6689,
+                0x5f38_94a9_c0e6_532e,
+                0xd034_ab3c_3350_dc89,
+                0xbbb8_4f5e_cb76_f52d,
             ]
         );
     }

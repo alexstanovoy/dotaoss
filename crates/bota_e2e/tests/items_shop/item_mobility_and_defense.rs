@@ -257,7 +257,9 @@ fn euls_scepter_and_wind_waker_targeting_invuln_drop_damage_and_move() {
     s.wait_effect_end(foe, EffectId::CYCLONE);
     assert!(s.view(foe).hp < f_hp0);
 
-    // Wind Waker casts on allies and moves at 300 MS during self-cyclone.
+    // Wind Waker casts on allies, and its own carrier steers the self-cyclone at its own speed:
+    // Dota 7.42a reports Elder Titan's unchanged speed inside it (known_red_bota_bugs.rs,
+    // bota_bug_wind_waker_cyclone_preserves_elder_titan_momentum_armor).
     let (mut sw, [lw, _, aw]) = TestServer::arena([
         Seat::rad(HeroId::LION).level(15).item("item_wind_waker"),
         Seat::dire(HeroId::PUDGE).at(ARENA_EAST),
@@ -266,11 +268,12 @@ fn euls_scepter_and_wind_waker_targeting_invuln_drop_damage_and_move() {
     .build();
     sw.hero(lw).use_item_on("item_wind_waker", aw).until_cast();
     sw.expect_status(aw, StatusFlags::INVULNERABLE);
+    let own_speed = sw.view(lw).move_speed;
     sw.hero(lw)
         .refresh_hero(true, true)
         .use_item_on("item_wind_waker", lw)
         .until_cast();
-    assert_eq!(sw.view(lw).move_speed, Fixed::from_int(300));
+    assert_eq!(sw.view(lw).move_speed, own_speed);
     let start = sw.view(lw).pos;
     sw.hero(lw).move_to(offset(start, -400, 0));
     sw.advance(1.s());

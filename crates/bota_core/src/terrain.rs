@@ -12,8 +12,6 @@ const WATER_BIT: u8 = 0x40;
 /// The bit of a terrain cell that marks ground a body may stand on.
 const WALKABLE_BIT: u8 = 0x80;
 
-/// Extra bank margin (world units) for walkable water cells along a Wandering Waters stream.
-const STREAM_WATER_BANK_MARGIN: i32 = 384;
 /// Maximum Wandering Waters downstream movement speed and speed cap bonus (7.41+).
 pub const WANDERING_WATERS_MAX_BONUS: i32 = 150;
 
@@ -85,25 +83,25 @@ pub fn point_in_stream_corridors(corridors: &[&[StreamNode]], pos: Vec2) -> bool
     false
 }
 
-/// Downstream tangent direction of the Wandering Waters stream containing `pos`, if any.
+/// Downstream tangent direction of the Wandering Waters stream containing `pos`, if any: Dota's
+/// `CDOTA_Modifier_PathMoveSpeed` holds inside a path's tube (its radius interpolated along each
+/// segment) and nowhere else, so a bank outside the tube gets no flow (7.42a: a hero at (8300,
+/// 5000), 429 units from the nearest segment of radius 320, moves at its own speed).
 ///
 /// Returned as a non-zero direction vector `(b.at - a.at)` of the nearest matching stream segment.
-/// When `is_water` is true, allows a small flooded-bank margin so every water cell in the stream
-/// channel receives the stream's flow without reaching the central mid river.
-pub fn stream_dir(streams: &[&[StreamNode]], pos: Vec2, is_water: bool) -> Option<Vec2> {
+/// `in_river` says whether the map's river water lies under `pos`: the streams flow in the river
+/// alone, so on dry ground or in a puddle a spell leaves (Slardar's) there is no flow.
+pub fn stream_dir(streams: &[&[StreamNode]], pos: Vec2, in_river: bool) -> Option<Vec2> {
+    if !in_river {
+        return None;
+    }
     let (px64, py64) = (i64::from(pos.x.raw), i64::from(pos.y.raw));
     let (px, py) = (i128::from(pos.x.raw), i128::from(pos.y.raw));
-    let bank_units = if is_water {
-        STREAM_WATER_BANK_MARGIN
-    } else {
-        0
-    };
-    let bank = i128::from(bank_units) << Fixed::FRAC_BITS;
     let mut best: Option<(i128, Vec2)> = None;
     for stream in streams {
         for seg in stream.windows(2) {
             let (a, b) = (seg[0], seg[1]);
-            let r_max = i64::from((a.radius.max(b.radius) + bank_units).max(0)) << Fixed::FRAC_BITS;
+            let r_max = i64::from(a.radius.max(b.radius).max(0)) << Fixed::FRAC_BITS;
             let (ax64, bx64) = (i64::from(a.at.x.raw), i64::from(b.at.x.raw));
             if px64 < ax64.min(bx64) - r_max || px64 > ax64.max(bx64) + r_max {
                 continue;
@@ -122,8 +120,7 @@ pub fn stream_dir(streams: &[&[StreamNode]], pos: Vec2, is_water: bool) -> Optio
             let cx = ax + dx * t_num / len_sq;
             let cy = ay + dy * t_num / len_sq;
             let r_raw = (i128::from(a.radius) << Fixed::FRAC_BITS)
-                + (i128::from(b.radius - a.radius) << Fixed::FRAC_BITS) * t_num / len_sq
-                + bank;
+                + (i128::from(b.radius - a.radius) << Fixed::FRAC_BITS) * t_num / len_sq;
             let dist_sq = (px - cx) * (px - cx) + (py - cy) * (py - cy);
             if dist_sq <= r_raw * r_raw && best.is_none_or(|(d, _)| dist_sq < d) {
                 best = Some((dist_sq, b.at - a.at));
@@ -133,18 +130,27 @@ pub fn stream_dir(streams: &[&[StreamNode]], pos: Vec2, is_water: bool) -> Optio
     best.map(|(_, dir)| dir)
 }
 
-/// Wandering Waters move speed (and max speed cap) bonus in whole units (`0..=150`), matching
-/// Dota 7.42a `CDOTA_Modifier_PathMoveSpeed`: `clamp((dot - 0.1) / 0.8, 0, 1) * 150`.
-pub fn wandering_waters_bonus_speed(facing: Angle, stream: Vec2) -> i32 {
+/// Wandering Waters move speed (and max speed cap) bonus (`0..=150`), matching Dota 7.42a
+/// `CDOTA_Modifier_PathMoveSpeed`: `clamp((dot - 0.1) / 0.8, 0, 1) * 150`, with `dot` the cosine
+/// between the unit's facing and the stream's flow. The fraction is kept: an east-facing unit on
+/// a segment flowing (160, -416) gets 48.5586, not 49.
+pub fn wandering_waters_bonus(facing: Angle, stream: Vec2) -> Fixed {
     let heading = crate::heading_of(facing);
     let (hx, hy) = (i128::from(heading.x.raw), i128::from(heading.y.raw));
     let h_len = (hx * hx + hy * hy).isqrt();
     let (sx, sy) = (i128::from(stream.x.raw), i128::from(stream.y.raw));
     let s_len = (sx * sx + sy * sy).isqrt();
     if h_len == 0 || s_len == 0 {
-        return 0;
+        return Fixed::ZERO;
     }
-    let dot_milli = (hx * sx + hy * sy) * 1000 / (h_len * s_len);
-    let num = (dot_milli - 100).clamp(0, 800);
-    ((num * i128::from(WANDERING_WATERS_MAX_BONUS) + 400) / 800) as i32
+    // bonus = 150 * (dot - 0.1) / 0.8 = 150 * (10 * h.s - |h||s|) / (8 * |h||s|), in raw units.
+    let lengths = h_len * s_len;
+    let most = i128::from(WANDERING_WATERS_MAX_BONUS) << Fixed::FRAC_BITS;
+    let raw = (most * (10 * (hx * sx + hy * sy) - lengths) / (8 * lengths)).clamp(0, most);
+    Fixed { raw: raw as i32 }
+}
+
+/// [`wandering_waters_bonus`] rounded to whole units, for a reader that keeps whole speeds.
+pub fn wandering_waters_bonus_speed(facing: Angle, stream: Vec2) -> i32 {
+    (wandering_waters_bonus(facing, stream).raw + (1 << (Fixed::FRAC_BITS - 1))) >> Fixed::FRAC_BITS
 }

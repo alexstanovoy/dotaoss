@@ -62,9 +62,14 @@ fn a_heros_view_shows_the_attributes_and_least_damage_the_core_computes_for_its_
                 innate_bonus += expected_attributes.strength.to_int() - old_str.to_int();
             }
             if id == bota_proto::HeroId::DROW_RANGER {
-                let bonus = expected_attributes.agility.to_int() * (10 + i32::from(level)) / 100;
-                expected_attributes.agility += Fixed::from_int(bonus);
-                innate_bonus += bonus;
+                // Precision Aura: (10 + level)% of her agility, kept to the last fixed-point bit
+                // (Dota 7.42a: 26.64 agility at level one, new_red_bota_bugs.rs).
+                let old_agi = expected_attributes.agility;
+                let pct = i64::from(10 + i32::from(level));
+                expected_attributes.agility += Fixed {
+                    raw: (i64::from(old_agi.raw) * pct / 100) as i32,
+                };
+                innate_bonus += expected_attributes.agility.to_int() - old_agi.to_int();
             }
             assert_eq!(
                 shown.attributes, expected_attributes,

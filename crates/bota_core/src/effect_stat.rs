@@ -447,6 +447,18 @@ pub fn effect_stat(effect: EffectId, laying: &Laying<'_>) -> Option<EffectStat> 
     effect_def(effect)?.stat.map(|table| table(laying))
 }
 
+/// The agility an effect gives the unit that laid it on itself as a share of the agility that unit
+/// has without it, in full fixed-point precision, from the laying and that agility: Drow
+/// Ranger's Precision Aura. None for an effect whose agility is whole points of its table.
+pub fn own_agility_share(effect: EffectId) -> Option<fn(&Laying<'_>, Fixed) -> Fixed> {
+    match effect {
+        EffectId::PRECISION_AURA_BUFF => {
+            Some(crate::heroes::drow_ranger::stats::precision_aura_share)
+        }
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use bota_proto::Fixed;

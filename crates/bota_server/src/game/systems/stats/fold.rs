@@ -571,13 +571,14 @@ fn fold_modifier(
             sums.pace.change(-move_slow);
             now.attack_speed -= Fixed::from_int(attack_slow);
         }
+        // A cyclone its wearer may steer (Wind Waker's) leaves the wearer's own speed as it is:
+        // Dota 7.42a reports Elder Titan's 330 inside it and keeps his Momentum armor.
         ModifierKind::Cyclone { movable_speed, .. } => {
             now.cyclone = true;
             now.invulnerable = true;
             now.phased = true;
             if movable_speed > 0 {
                 now.unobstructed_movement = true;
-                sums.absolute_pace = Some(movable_speed);
             }
         }
         ModifierKind::ItemInvis {
@@ -638,12 +639,14 @@ fn fold_modifier(
         ModifierKind::ConsecratedSpeed { move_pct } if move_pct > 0 => {
             sums.pace.change(i32::from(move_pct));
         }
-        ModifierKind::UnholyStrength { item, .. } => {
+        ModifierKind::UnholyStrength {
+            item, ramp_ticks, ..
+        } => {
             if let Some(def) = item_def(item) {
                 sums.bonus_damage += kept(wearer.illusion, def.value_int("unholy_bonus_damage"));
                 now.armor += kept(
                     wearer.illusion,
-                    Fixed::from_int(def.value_int("unholy_bonus_armor")),
+                    bota_core::unholy_strength_bonus_armor(item, ramp_ticks),
                 );
                 if item == bota_proto::ItemId::BERSERKERS_SABATONS {
                     now.phased = true;
@@ -814,6 +817,9 @@ fn fold_stat_mod(
     flags: bota_core::ModFlags,
     wearer: Wearer,
 ) {
+    sums.move_rule = sums
+        .move_rule
+        .and(bota_core::move_speed::effect_move_rule(effect));
     if effect == EffectId::LIQUID_COURAGE {
         let kept = [
             i32::from(delta.status_resist_pct),

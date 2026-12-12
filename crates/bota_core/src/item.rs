@@ -59,6 +59,9 @@ pub struct Carried {
     /// Whether several of this item carried pierce as one: Dota's Monkey
     /// King Bar.
     pub pierce_unique: bool,
+    /// Whether several of this item carried give their passive bonuses once: Dota 7.42a shows
+    /// two Armlets of Mordiggian giving one `bonus_armor` (Sven with both: 3 + 6 = 9 armor).
+    pub unique: bool,
     /// Attack range added to a melee carrier and to nobody else.
     pub melee_range: i32,
     /// Percent added to the carrier's maximum mana, attributes included.
@@ -295,6 +298,7 @@ pub(crate) const NOTHING: Carried = Carried {
     pierce: Odds::NEVER,
     pierce_damage: 0,
     pierce_unique: false,
+    unique: false,
     melee_range: 0,
     mana_pct: 0,
     magic_resist_bp: 0,
@@ -1922,6 +1926,21 @@ pub fn unholy_strength_bonus_str(item: ItemId, ramp_ticks: u8) -> Fixed {
     )
 }
 
+/// Items whose Unholy Strength grants its armor only once the strength ramp completes: Dota
+/// 7.42a shows a level 18 Axe 5 ticks into Berserker's Sabatons' toggle with 17.25 armor, its
+/// passive armor alone. Armlet of Mordiggian is not one: nothing shows its armor waiting.
+const UNHOLY_ARMOR_AFTER_RAMP: &[ItemId] = &[ItemId::BERSERKERS_SABATONS];
+
+/// The armor Unholy Strength of `item` grants after `ramp_ticks` of its ramp: its
+/// `unholy_bonus_armor`, at once or once the ramp completes ([`UNHOLY_RAMP_TICKS`]).
+pub fn unholy_strength_bonus_armor(item: ItemId, ramp_ticks: u8) -> Fixed {
+    let waits = UNHOLY_ARMOR_AFTER_RAMP.contains(&item);
+    if waits && ramp_ticks < UNHOLY_RAMP_TICKS {
+        return Fixed::ZERO;
+    }
+    Fixed::from_int(item_def(item).map_or(0, |def| def.value_int("unholy_bonus_armor")))
+}
+
 /// The health Unholy Strength of `item` has lent its bearer after `ramp_ticks`: what each
 /// ramp tick added, and what turning it off takes back.
 pub fn unholy_borrowed_hp(item: ItemId, ramp_ticks: u8) -> Fixed {
@@ -2188,6 +2207,7 @@ pub fn carried_bonus_with_forms(
     let mut total = Carried::default();
     let mut lineages = [Lineages::NONE; STACKING_STATS.len()];
     let lineage_ranged = ranged && !melee;
+    let mut uniques = [None; UNIQUE_CARRIED_KINDS];
     for stack in items {
         let Some(def) = item_def(stack.id) else {
             continue;
@@ -2197,6 +2217,9 @@ pub fn carried_bonus_with_forms(
             _ => def.carried_for_forms(melee, ranged, stack.level),
         };
         let carried = &adjust(def, carried);
+        if carried.unique && !first_of_kind(&mut uniques, stack.id) {
+            continue;
+        }
         // A client passes the charges a view shows; a stream it cannot trust
         // must not panic it, and the server never exceeds the limit.
         let stack_charges = if def.stack_limit > 0 {
@@ -2222,6 +2245,22 @@ pub fn carried_bonus_with_forms(
         (stat.set)(&mut total, value);
     }
     total
+}
+
+/// The most kinds of unique items one inventory tells apart: more than a carrier's slots, its
+/// neutral slot's two included. A list longer than any inventory (a stream that cannot be
+/// trusted) counts every kind past these.
+const UNIQUE_CARRIED_KINDS: usize = 16;
+
+/// Whether `id` is the first of its kind `seen` meets, which then remembers it.
+fn first_of_kind(seen: &mut [Option<ItemId>; UNIQUE_CARRIED_KINDS], id: ItemId) -> bool {
+    if seen.contains(&Some(id)) {
+        return false;
+    }
+    if let Some(free) = seen.iter_mut().find(|slot| slot.is_none()) {
+        *free = Some(id);
+    }
+    true
 }
 
 fn sum_carried(total: &mut Carried, carried: &Carried, stack_charges: i32) {

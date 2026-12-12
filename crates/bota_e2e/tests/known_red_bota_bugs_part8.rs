@@ -91,7 +91,6 @@ fn bota_bug_meat_hook_drag_starts_without_a_jump() {
 /// 146.5586; Dota reports 146.55859. bota slows the bonus too and rounds it to whole units
 /// (114.8 = (280 + 48) * 0.35). The tolerance is float rounding only.
 #[test]
-#[ignore = "pv3 RED: W06 G-ARCH-6 speed and folds"]
 fn bota_bug_wandering_waters_bonus_is_added_after_percentage_slows() {
     let (mut s, [lich, pudge]) = TestServer::arena([
         Seat::rad(HeroId::LICH)

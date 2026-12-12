@@ -4,58 +4,12 @@ use bota_core::heroes::dark_seer::data::DARK_SEER_SURGE_V as SURGE_V;
 use bota_core::heroes::treant::data::TREANT_OVERGROWTH_V as OVERGROWTH_V;
 use bota_core::heroes::weaver::data::WEAVER_SHUKUCHI_V;
 use bota_core::heroes::windrunner::data::WINDRUNNER_TAILWIND_V;
-use bota_core::{ModifierKind, item_def, rules};
+use bota_core::{HASTE_RUNE_SPEED, ModifierKind, MoveFold, MoveRule, item_def, rules};
 use bota_proto::{AbilityId, EffectId, Fixed};
 
 use crate::game::AbilityBook;
 
-use super::{Derivation, Pace, scaled_bp, stat_talent_learned, super_bloom_value};
-
-/// Movement speed as Dota works it out: the flat pace (the unit's own, its
-/// boots and what else adds whole units) times one plus every percent change
-/// summed, held within [`rules::MIN_MOVE_SPEED`] and
-/// [`rules::MAX_MOVE_SPEED`], both at the pace scale applied to the unit
-/// (nominal unless its world's paces are scaled); a unit whose pace is
-/// `unbounded` (Dota's courier) keeps only the lower limit. A unit with no
-/// pace of its own (a building, a ward) stays still.
-fn paced(
-    flat: Fixed,
-    pace: &Pace,
-    scale_bp: i32,
-    unbounded: bool,
-    slow_resist_bp: i32,
-    max_move_speed: i32,
-) -> Fixed {
-    if flat <= Fixed::ZERO {
-        return flat;
-    }
-    let limit = |speed: i32| scaled_bp(Fixed::from_int(speed), scale_bp);
-    let minimum = scaled_bp(
-        limit(rules::MIN_MOVE_SPEED),
-        rules::NOMINAL_BP + slow_resist_bp,
-    );
-    let multiplier_bp = rules::NOMINAL_BP + pace.pct_bp;
-    let speed = if pace.fractional_pct == Fixed::ZERO {
-        scaled_bp(flat, multiplier_bp.max(0))
-    } else {
-        // Keep the fractional percentage through multiplication. An odd number
-        // of duration ticks still has a midpoint at exactly half the duration.
-        let one = i64::from(Fixed::ONE.raw);
-        let multiplier =
-            (i64::from(multiplier_bp) * one + i64::from(pace.fractional_pct.raw) * 100).max(0);
-        let raw = i128::from(flat.raw) * i128::from(multiplier)
-            / i128::from(i64::from(rules::NOMINAL_BP) * one);
-        Fixed {
-            raw: raw.min(i128::from(i32::MAX)) as i32,
-        }
-    };
-    let pace = speed.max(minimum);
-    if unbounded {
-        pace
-    } else {
-        pace.min(limit(max_move_speed))
-    }
-}
+use super::{Derivation, scaled_bp, stat_talent_learned, super_bloom_value};
 
 /// A speed taken to a percent of itself, worked out in `i64` and clamped
 /// to what a [`Fixed`] holds.
@@ -78,23 +32,13 @@ fn tailwind_speed_cap(has_tailwind: bool, book: Option<&AbilityBook>) -> i32 {
 }
 
 impl<'a, 'data> Derivation<'a, 'data> {
+    /// Folds what the unit's sources added up to into the speed it moves at, in Dota's order
+    /// ([`bota_core::move_speed::fold`]): every limit at the pace scale applied to the unit
+    /// (nominal unless its world's paces are scaled).
     pub(super) fn settle_movement_speed(&mut self) {
         let wearer = self.intermediate.wearer;
-        let tailwind_cap =
-            tailwind_speed_cap(self.ranks.learned(AbilityId::TAILWIND).is_some(), self.book);
-        let max_ms = rules::MAX_MOVE_SPEED;
         let transform = self.cx.transform.get(self.entity);
         let in_water = transform.is_some_and(|t| self.cx.in_water(t.pos));
-        let stream_bonus = if in_water
-            && self.kind.move_speed > 0
-            && let Some(t) = transform
-            && let Some(dir) = bota_core::stream_dir(self.cx.water_streams, t.pos, true)
-        {
-            bota_core::wandering_waters_bonus_speed(t.facing, dir)
-        } else {
-            0
-        };
-        self.now.move_speed += Fixed::from_int(stream_bonus);
         if in_water
             && self.working.effect(EffectId::MENDING).any(|held| {
                 held.inflictor == Some(bota_proto::Inflictor::Item(bota_proto::ItemId(170)))
@@ -123,59 +67,9 @@ impl<'a, 'data> Derivation<'a, 'data> {
                     .int(),
             );
         }
-        let rush_speed = self
-            .working
-            .effect(EffectId::PHANTOM_RUSH_BOOST)
-            .next()
-            .and_then(|held| self.cx.modifiers.cached_radius(held));
-        self.now.move_speed = match rush_speed.or(self.sums.absolute_pace) {
-            Some(pace) => Fixed::from_int(pace),
-            None => paced(
-                self.now.move_speed,
-                &self.sums.pace,
-                self.pace_scale_bp,
-                self.kind.unbounded_pace
-                    || self.working.iter().any(|m| {
-                        matches!(m.kind, ModifierKind::Journey { .. })
-                            || matches!(
-                                m.kind,
-                                ModifierKind::StatMod { flags, .. }
-                                    | ModifierKind::Periodic { flags, .. }
-                                    if flags.has(bota_core::ModFlags::UNBOUNDED_SPEED)
-                            )
-                    })
-                    || (!wearer.broken && self.ranks.learned(AbilityId::THIRST).is_some()),
-                self.now.slow_resist_bp,
-                max_ms.max(tailwind_cap) + stream_bonus,
-            ),
-        };
-        let mut floor = self.sums.min_pace_floor;
-        if self.working.has(EffectId::DARK_SEER_SURGE) {
-            let surge = SURGE_V
-                .speed_boost
-                .value
-                .levels
-                .first()
-                .map_or(550, |d| d.int());
-            floor = floor.max(surge);
-        }
-        if self.working.has(EffectId::WEAVER_SHUKUCHI) {
-            let shukuchi = WEAVER_SHUKUCHI_V
-                .min_movespeed_override
-                .value
-                .talented(0, |key| {
-                    stat_talent_learned(self.cx.seats, self.entity, self.book, key)
-                })
-                .int();
-            floor = floor.max(shukuchi);
-        }
-        if floor > 0 {
-            self.now.move_speed = self
-                .now
-                .move_speed
-                .max(scaled_bp(Fixed::from_int(floor), self.pace_scale_bp));
-        }
-        self.now.hasted = self.sums.pace.hasted || floor >= bota_core::HASTE_RUNE_SPEED;
+        let parts = self.move_fold(transform);
+        self.now.move_speed = bota_core::move_speed::fold(&parts);
+        self.now.hasted = self.sums.pace.hasted || self.sums.min_pace_floor >= HASTE_RUNE_SPEED;
         if self.working.has(EffectId::SUPER_BLOOM) {
             self.now.move_speed = Fixed::from_int(super_bloom_value(&OVERGROWTH_V.movement_speed));
         }
@@ -205,5 +99,82 @@ impl<'a, 'data> Derivation<'a, 'data> {
         if super::super::phoenix::sun_ray_locks_move_speed(self.modifiers) {
             self.now.move_speed = Fixed::ZERO;
         }
+    }
+
+    /// The parts of the unit's speed: the flat pace its sources summed into its stat block, the
+    /// percent changes, the river's flow, the limits and what sets the speed outright.
+    fn move_fold(&mut self, transform: Option<&crate::game::Transform>) -> MoveFold {
+        let scale = self.pace_scale_bp;
+        let limit = |speed: i32| scaled_bp(Fixed::from_int(speed), scale);
+        let flowing = self.kind.move_speed > 0;
+        let post_flat = transform
+            .filter(|_| flowing)
+            .and_then(|t| Some((t, self.cx.stream_flow(t.pos)?)))
+            .map_or(Fixed::ZERO, |(t, flow)| {
+                bota_core::wandering_waters_bonus(t.facing, flow)
+            });
+        let tailwind_cap =
+            tailwind_speed_cap(self.ranks.learned(AbilityId::TAILWIND).is_some(), self.book);
+        let unbounded = self.kind.unbounded_pace
+            || self.working.iter().any(|m| {
+                matches!(m.kind, ModifierKind::Journey { .. })
+                    || matches!(
+                        m.kind,
+                        ModifierKind::StatMod { flags, .. }
+                            | ModifierKind::Periodic { flags, .. }
+                            if flags.has(bota_core::ModFlags::UNBOUNDED_SPEED)
+                    )
+            })
+            || (!self.intermediate.wearer.broken
+                && self.ranks.learned(AbilityId::THIRST).is_some());
+        let mut parts = MoveFold {
+            pct_bp: self.sums.pace.pct_bp,
+            fractional_pct: self.sums.pace.fractional_pct,
+            post_flat,
+            lowest: scaled_bp(
+                limit(rules::MIN_MOVE_SPEED),
+                rules::NOMINAL_BP + self.now.slow_resist_bp,
+            ),
+            highest: (!unbounded).then(|| limit(rules::MAX_MOVE_SPEED.max(tailwind_cap))),
+            ..MoveFold::of(self.now.move_speed)
+        };
+        let rush_speed = self
+            .working
+            .effect(EffectId::PHANTOM_RUSH_BOOST)
+            .next()
+            .and_then(|held| self.cx.modifiers.cached_radius(held));
+        parts.add_rule(self.sums.move_rule, rules::NOMINAL_BP);
+        if let Some(speed) = rush_speed {
+            parts.absolute = Some(Fixed::from_int(speed));
+        }
+        let mut floor = self.sums.min_pace_floor;
+        if self.working.has(EffectId::DARK_SEER_SURGE) {
+            let surge = SURGE_V
+                .speed_boost
+                .value
+                .levels
+                .first()
+                .map_or(550, |d| d.int());
+            floor = floor.max(surge);
+        }
+        if self.working.has(EffectId::WEAVER_SHUKUCHI) {
+            let shukuchi = WEAVER_SHUKUCHI_V
+                .min_movespeed_override
+                .value
+                .talented(0, |key| {
+                    stat_talent_learned(self.cx.seats, self.entity, self.book, key)
+                })
+                .int();
+            floor = floor.max(shukuchi);
+        }
+        self.sums.min_pace_floor = floor;
+        parts.add_rule(
+            MoveRule {
+                min: (floor > 0).then_some(floor),
+                ..MoveRule::NONE
+            },
+            scale,
+        );
+        parts
     }
 }

@@ -289,7 +289,6 @@ fn bota_bug_will_o_wisp_limits_movement_speed_during_hypnosis() {
 /// Berserker's Sabatons add active armor once their strength ramp completes.
 /// `crates/bota_server/src/game/systems/stats.rs:4332` applies it at toggle time.
 #[test]
-#[ignore = "pv3 RED: W06 G-ARCH-6 speed and folds"]
 fn bota_bug_berserkers_sabatons_delay_the_bonus_armor() {
     let (mut s, [axe, _]) = TestServer::arena([
         Seat::rad(HeroId::AXE)

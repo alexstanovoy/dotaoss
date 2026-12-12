@@ -5,6 +5,8 @@ use super::data::{
     DROW_RANGER_TRUESHOT_V as PRECISION_AURA, DROW_RANGER_WAVE_OF_SILENCE_V as GUST,
 };
 use crate::effect_stat::effect_forms;
+use bota_proto::Fixed;
+
 use crate::{EffectStat, Laying, StatDelta};
 
 effect_forms! {
@@ -69,7 +71,9 @@ pub fn glacier_hilltop(laying: &Laying<'_>) -> EffectStat {
     })
 }
 
-/// Precision Aura's agility: a share of the caster's agility, and for an ally a share of that.
+/// Precision Aura's agility: a share of the caster's agility, and for an ally a share of that,
+/// in whole points for a reader that keeps whole attributes. Drow herself takes hers in full
+/// precision from [`precision_aura_share`].
 pub fn precision_aura_buff(laying: &Laying<'_>) -> EffectStat {
     let own = (i64::from(laying.caster_agility)
         * i64::from(laying.int(&PRECISION_AURA.trueshot_agi_bonus))
@@ -86,4 +90,15 @@ pub fn precision_aura_buff(laying: &Laying<'_>) -> EffectStat {
         agi_tenths: points.saturating_mul(10),
         ..StatDelta::ZERO
     })
+}
+
+/// The agility Precision Aura gives Drow herself: its `trueshot_agi_bonus` percent of the
+/// `agility` she has without it, kept to the last fixed-point bit. Dota 7.42a: 11% of 24 is 2.64,
+/// so she has 26.64 agility (`GetAgility`) and 4.44 armor from it, not 26 and 4.333.
+pub fn precision_aura_share(laying: &Laying<'_>, agility: Fixed) -> Fixed {
+    let pct = i64::from(laying.int(&PRECISION_AURA.trueshot_agi_bonus).max(0));
+    let raw = i64::from(agility.raw.max(0)) * pct / 100;
+    Fixed {
+        raw: raw.min(i64::from(i32::MAX)) as i32,
+    }
 }

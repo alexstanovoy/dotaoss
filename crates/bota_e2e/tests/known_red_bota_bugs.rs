@@ -912,7 +912,6 @@ fn bota_bug_glimmer_cape_cast_while_fading_triggers_secondary_fade() {
 /// - `bota`: adds `+1000` flat MS onto base 300 MS, yielding `1300` MS.
 /// - Root cause: `crates/bota_server/src/game/systems/faceless_void.rs:484`.
 #[test]
-#[ignore = "pv3 RED: W06 G-ARCH-6 speed and folds"]
 fn bota_bug_faceless_void_chronosphere_sets_1000_ms_not_plus_1000() {
     let (mut s, [fv, _axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_faceless_void"))
@@ -1043,7 +1042,6 @@ fn bota_bug_naga_siren_song_of_the_siren_sleep_sets_rooted() {
 /// - `bota`: `stats.rs:4255` overwrites `now.move_speed` to `300.0` during Cyclone, wiping Momentum armor.
 /// - Root cause: `crates/bota_server/src/game/systems/stats.rs:4255`.
 #[test]
-#[ignore = "pv3 RED: W06 G-ARCH-6 speed and folds"]
 fn bota_bug_wind_waker_cyclone_preserves_elder_titan_momentum_armor() {
     let (mut s, [et, _axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_elder_titan"))
@@ -1068,13 +1066,10 @@ fn bota_bug_wind_waker_cyclone_preserves_elder_titan_momentum_armor() {
 
     s.observe(et).invulnerable.assert_true();
     // Dota 7.42a: MS stays at ms_before (~330+) and Momentum armor stays at arm_before.
-    // bota resets MS to 300, dropping Momentum armor.
-    s.observe(et)
-        .move_speed
-        .assert_near(ms_before, Fixed::from_ratio(1, 1000));
-    s.observe(et)
-        .armor
-        .assert_near(arm_before, Fixed::from_ratio(1, 1000));
+    // bota resets MS to 300, dropping Momentum armor. Nothing about either changes inside the
+    // cyclone, so both stay to the last fixed-point bit.
+    s.observe(et).move_speed.assert_eq(ms_before);
+    s.observe(et).armor.assert_eq(arm_before);
 }
 
 /// [Track 2 / Run #1 C0094] Disruptor Electromagnetic Repulsion pushes with `phased`, NOT `stunned`.
