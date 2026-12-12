@@ -11,11 +11,11 @@ use crate::{Episode, GameId, GymError, MAX_SLOTS, Workers};
 /// costs no round of its own), so a slot never idles. The caller reads observations straight
 /// from the episodes between steps ([`Self::episodes_mut`]); nothing is copied.
 ///
-/// One `VecEnv` belongs to one thread; several, each on its own thread, may share one
+/// One `Lockstep` belongs to one thread; several, each on its own thread, may share one
 /// `Workers`. A step allocates nothing of its own: the episodes move to the workers and back.
 /// Each slot's job carries its own clone of the next plan, since any of them may start a game
 /// with it, so a plan that holds allocations should share them behind an `Arc`.
-pub struct VecEnv<'scope, E: Episode> {
+pub struct Lockstep<'scope, E: Episode> {
     workers: Workers<'scope, E>,
     slots: Vec<usize>,
     episodes: Vec<Box<E>>,
@@ -23,7 +23,7 @@ pub struct VecEnv<'scope, E: Episode> {
     poisoned: bool,
 }
 
-impl<'scope, E: Episode + 'scope> VecEnv<'scope, E> {
+impl<'scope, E: Episode + 'scope> Lockstep<'scope, E> {
     /// Starts game 0 on each of `slots` (distinct, each below [`MAX_SLOTS`]; at most
     /// `MAX_SLOTS` of them), every one from a copy of `plan`.
     pub fn start(
@@ -69,12 +69,12 @@ impl<'scope, E: Episode + 'scope> VecEnv<'scope, E> {
 
     fn empty(workers: Workers<'scope, E>, slots: Vec<usize>) -> Result<Self, GymError> {
         if slots.is_empty() || slots.len() > MAX_SLOTS {
-            return Err(GymError::Config("a VecEnv needs 1..=MAX_SLOTS slots"));
+            return Err(GymError::Config("a Lockstep needs 1..=MAX_SLOTS slots"));
         }
         for (index, &slot) in slots.iter().enumerate() {
             if slot >= MAX_SLOTS || slots[..index].contains(&slot) {
                 return Err(GymError::Config(
-                    "VecEnv slots must be distinct and below MAX_SLOTS",
+                    "Lockstep slots must be distinct and below MAX_SLOTS",
                 ));
             }
         }

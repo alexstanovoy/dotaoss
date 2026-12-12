@@ -25,7 +25,7 @@
 //! ```
 //!
 //! ```compile_fail
-//! # fn read(env: &bota_gym::PlayerEnv<()>) {
+//! # fn read(env: &bota_gym::SeatEpisode<()>) {
 //! let _ = env.truth(); // a player environment has no truth either
 //! # }
 //! ```
@@ -174,6 +174,26 @@ impl Clone for Game<Privileged> {
 const SETUP_SEQ: u32 = u32::MAX - MAX_SETUP_CHEATS as u32;
 
 impl<A: Access> Game<A> {
+    /// A lobby has already fixed the match identifiers, picks and disclosed rules.
+    pub(crate) fn from_lobby(
+        lobby: bota_server::local::LocalLobby,
+        limit: u32,
+    ) -> Result<(Self, Vec<Vec<LocalMessage>>), GymError> {
+        if !(1..=MAX_TICK_LIMIT).contains(&limit) {
+            return Err(GymError::Config("tick limit outside arena bounds"));
+        }
+        let (local, opening) = lobby.start().map_err(local_error)?;
+        let game = Self {
+            seats: local.seat_count(),
+            local: local.with_tick_limit(Some(limit)),
+            recorded: false,
+            result: None,
+            recorder: None,
+            access: PhantomData,
+        };
+        Ok((game, opening))
+    }
+
     /// Builds the match and advances it to its first visible tick, then through its setup
     /// cheats; returns each seat's stream so far: `MatchStart`, the first `Snapshot` and
     /// `Events`, then every setup tick's stream as the seat's connection would carry it.

@@ -9,7 +9,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 
 use bota_client_core::{ClientSession, IssuedOrder};
 use bota_core::{DOTA_ID, map_of, rules_for};
-use bota_gym::{GameId, MAX_SEATS, MatchSpec, PlayerEnv, PlayerEnvConfig, SeatOrders, derive_seed};
+use bota_gym::{GameId, MAX_SEATS, MatchSpec, SeatEpisode, EpisodeConfig, SeatOrders, derive_seed};
 use bota_proto::{HeroId, Order, Pick, RulePreset, SlotId, Target, Team, Vec2};
 
 pub const MATCH_DOMAIN: u64 = u64::from_le_bytes(*b"testgame");
@@ -40,8 +40,8 @@ pub fn duel(seed: u64, seconds: u32) -> MatchSpec {
 }
 
 /// Duels cut `seconds` after the horn, seeded by game id; decisions every three ticks.
-pub fn config(seconds: u32) -> PlayerEnvConfig<()> {
-    PlayerEnvConfig {
+pub fn config(seconds: u32) -> EpisodeConfig<()> {
+    EpisodeConfig {
         decision_ticks: 3,
         spec: Box::new(move |game: GameId, _: &()| {
             duel(
@@ -55,7 +55,7 @@ pub fn config(seconds: u32) -> PlayerEnvConfig<()> {
 
 /// A bot that reads only its own seat's client: on a seeded tenth of decisions it attack-moves
 /// to a seeded spot between the fountains. Its draws depend on the game, seat and tick alone.
-pub fn random_orders<P, A: bota_gym::Access>(env: &PlayerEnv<P, A>, game: GameId) -> SeatOrders {
+pub fn random_orders<P, A: bota_gym::Access>(env: &SeatEpisode<P, A>, game: GameId) -> SeatOrders {
     let [radiant, dire] = map_of(DOTA_ID).fountains;
     let mut orders: SeatOrders = [None; MAX_SEATS];
     for (seat, order) in orders.iter_mut().enumerate().take(env.seat_count()) {
@@ -84,7 +84,7 @@ pub fn random_orders<P, A: bota_gym::Access>(env: &PlayerEnv<P, A>, game: GameId
 
 /// Every seat attack-moves to the middle of the map, again every ten seconds (a hero that fell
 /// walks back): enough to farm and fight.
-pub fn to_the_middle<P, A: bota_gym::Access>(env: &PlayerEnv<P, A>) -> SeatOrders {
+pub fn to_the_middle<P, A: bota_gym::Access>(env: &SeatEpisode<P, A>) -> SeatOrders {
     let [radiant, dire] = map_of(DOTA_ID).fountains;
     let mut orders: SeatOrders = [None; MAX_SEATS];
     for (seat, order) in orders.iter_mut().enumerate().take(env.seat_count()) {

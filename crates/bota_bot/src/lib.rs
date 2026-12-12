@@ -60,6 +60,7 @@ impl BotRng {
 }
 
 /// Orders and tactical lines staged until every controller finishes its turn.
+#[derive(Clone)]
 pub struct Commands {
     seats: Vec<SlotId>,
     orders: Vec<(SlotId, IssuedOrder)>,

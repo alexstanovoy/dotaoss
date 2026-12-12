@@ -1,0 +1,86 @@
+use bota_bot::{Bot, BotError, Commands, Turn, stock::StockBot};
+use bota_gym::{GymError, MatchSpec, Player, Privileged, Seated, play_match};
+use bota_proto::{HeroId, Pick, SlotId, Team};
+
+fn match_spec() -> MatchSpec {
+    let picks = [Team::Radiant, Team::Dire].into_iter().enumerate()
+        .map(|(slot, team)| Pick {slot: SlotId(slot as u8), hero: HeroId::SHADOW_FIEND, team}).collect();
+    MatchSpec::solo_mid(picks, 123, 12)
+}
+
+struct Probe {
+    seats: Vec<SlotId>,
+    draws: Vec<u64>,
+    fail: bool,
+}
+
+impl Probe {
+    fn single(slot: u8) -> Self {
+        Self {seats: vec![SlotId(slot)], draws: vec![], fail:false}
+    }
+}
+
+impl Bot for Probe {
+    fn seats(&self) -> &[SlotId] { &self.seats }
+    fn think(&mut self, turn: Turn<'_>, out: &mut Commands) -> Result<(), BotError> {
+        let session = turn.validate(&self.seats, out)?;
+        assert_eq!(turn.sessions.len(), 1);
+        assert_eq!(session.slot(), Some(self.seats[0]));
+        self.draws.push(turn.rng.next_u64());
+        if self.fail {
+            return Err(BotError::new(std::io::Error::other("turn refused")));
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn invalid_ownership_is_refused_before_any_policy_runs() {
+    let mut game = Seated::<Player>::new(&match_spec()).unwrap();
+    let mut left = Probe::single(0);
+    let mut right = Probe::single(0);
+    let tick = game.tick();
+    assert!(matches!(game.step_with(&mut [&mut left, &mut right]),Err(GymError::Config("bot seats overlap"))));
+    assert!(left.draws.is_empty());
+    assert!(right.draws.is_empty());
+    left.seats.push(SlotId(1));
+    assert!(matches!(game.step_with(&mut [&mut left]),Err(GymError::Config("a bot cannot control both teams"))));
+    assert_eq!(game.tick(),tick);
+}
+
+#[test]
+fn failed_bot_discards_the_turn_and_ends_the_episode() {
+    let mut game = Seated::<Player>::new(&match_spec()).unwrap();
+    let before = game.session(SlotId(0)).unwrap().clone();
+    let mut stock = StockBot::new(vec![SlotId(0)]).unwrap();
+    let mut right = Probe::single(1);
+    right.fail = true;
+    let error = game.step_with(&mut [&mut stock, &mut right]).unwrap_err();
+    assert!(error.to_string().contains("turn refused"));
+    assert_eq!(game.session(SlotId(0)).unwrap(), &before);
+    assert_eq!(game.step().unwrap_err(), GymError::Poisoned);
+}
+
+#[test]
+fn controller_sequences_fork_with_the_match_and_remain_independent() {
+    let mut game = Seated::<Privileged>::new(&match_spec()).unwrap();
+    let mut left = Probe::single(0);
+    let mut right = Probe::single(1);
+    game.step_with(&mut [&mut left, &mut right]).unwrap();
+    let mut other = game.fork();
+    let mut a = Probe::single(0);
+    let mut b = Probe::single(1);
+    game.step_with(&mut [&mut left, &mut right]).unwrap();
+    other.step_with(&mut [&mut a,&mut b]).unwrap();
+    assert_eq!(game.hash(),other.hash());
+    assert_eq!(&left.draws[1..],a.draws);
+    assert_eq!(&right.draws[1..],b.draws);
+    assert_ne!(left.draws,right.draws);
+}
+
+#[test]
+fn a_match_cap_has_no_fictitious_draw() {
+    let mut left = StockBot::new(vec![SlotId(0)]).unwrap();
+    let mut right = StockBot::new(vec![SlotId(1)]).unwrap();
+    assert_eq!(play_match(&match_spec(),&mut [&mut left,&mut right]).unwrap_err(), GymError::TickLimit {tick:12,limit:12});
+}

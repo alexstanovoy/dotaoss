@@ -15,7 +15,7 @@ use std::time::Instant;
 use bota_client_core::IssuedOrder;
 use bota_core::{DOTA_ID, map_of, rules_for};
 use bota_gym::{
-    GameId, MAX_SEATS, MatchSpec, PlayerEnv, PlayerEnvConfig, SeatOrders, SplitMix64, VecEnv,
+    GameId, MAX_SEATS, MatchSpec, SeatEpisode, EpisodeConfig, SeatOrders, SplitMix64, Lockstep,
     WorkerConfig, Workers,
 };
 use bota_proto::{HeroId, Order, Pick, RulePreset, SlotId, Target, Team, Vec2};
@@ -26,7 +26,7 @@ const POLICY_DOMAIN: u64 = u64::from_le_bytes(*b"policy!!");
 
 fn main() {
     let (slots, workers, decisions, seed) = arguments();
-    let config = PlayerEnvConfig {
+    let config = EpisodeConfig {
         // Ten decisions a second.
         decision_ticks: 3,
         spec: Box::new(move |game: GameId, _: &()| {
@@ -62,8 +62,8 @@ fn main() {
             &config,
         )
         .expect("workers");
-        let mut env: VecEnv<PlayerEnv<()>> =
-            VecEnv::start(pool, (0..slots).collect(), &()).expect("the first games");
+        let mut env: Lockstep<SeatEpisode<()>> =
+            Lockstep::start(pool, (0..slots).collect(), &()).expect("the first games");
         let started = Instant::now();
         let mut ticks = 0u64;
         for _ in 0..decisions {

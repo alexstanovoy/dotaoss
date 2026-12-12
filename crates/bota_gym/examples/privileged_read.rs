@@ -6,19 +6,19 @@
 //!
 //! A critic may learn from the whole truth (the enemy's health behind the fog, say) while the
 //! policy it trains must act on what a real client would know. In the gym the two are different
-//! types: the policy below reads `PlayerEnv::seat`, a client session; the signal reads
-//! `PlayerEnv::truth`, which only a `PlayerEnv<_, Privileged>` has. Swap `Privileged` for
+//! types: the policy below reads `SeatEpisode::seat`, a client session; the signal reads
+//! `SeatEpisode::truth`, which only a `SeatEpisode<_, Privileged>` has. Swap `Privileged` for
 //! `Player` and the signal no longer compiles, while the policy still does.
 
 use bota_client_core::{ClientSession, IssuedOrder};
 use bota_core::{DOTA_ID, map_of, rules_for};
 use bota_gym::{
-    Episode, GameId, MAX_SEATS, MatchSpec, PlayerEnv, PlayerEnvConfig, Privileged, SeatOrders,
+    Episode, GameId, MAX_SEATS, MatchSpec, SeatEpisode, EpisodeConfig, Privileged, SeatOrders,
 };
 use bota_proto::{HeroId, Order, Pick, RulePreset, SlotId, Target, Team, Vec2};
 
 fn main() {
-    let config = PlayerEnvConfig {
+    let config = EpisodeConfig {
         decision_ticks: 3,
         spec: Box::new(|game: GameId, _: &()| {
             let pick = |slot, team, hero| Pick {
@@ -37,7 +37,7 @@ fn main() {
             MatchSpec::solo_mid(picks, seed, two_minutes)
         }),
     };
-    let mut env = PlayerEnv::<(), Privileged>::start(&config, GameId { slot: 0, game: 0 }, ())
+    let mut env = SeatEpisode::<(), Privileged>::start(&config, GameId { slot: 0, game: 0 }, ())
         .expect("a game");
     let (mut decisions, mut hidden, mut hidden_health) = (0u64, 0u64, 0i64);
     loop {

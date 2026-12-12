@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::channel;
 use std::time::Duration;
 
-use bota_gym::{Episode, GameId, GymError, Tournament, VecEnv, WorkerConfig, Workers};
+use bota_gym::{Episode, GameId, GymError, Tournament, Lockstep, WorkerConfig, Workers};
 
 #[derive(Debug, PartialEq, Eq)]
 struct Error(GymError);
@@ -77,7 +77,7 @@ fn one_worker() -> WorkerConfig {
     }
 }
 
-fn steps(env: &VecEnv<'_, Steps>) -> Vec<u64> {
+fn steps(env: &Lockstep<'_, Steps>) -> Vec<u64> {
     env.episodes().iter().map(|episode| episode.steps).collect()
 }
 
@@ -99,15 +99,15 @@ fn a_panic_whose_payload_panics_when_dropped_is_answered_and_the_worker_lives_on
     within_a_minute(|| {
         std::thread::scope(|scope| {
             let workers = Workers::spawn(scope, one_worker(), &()).expect("workers");
-            let mut failing: VecEnv<Steps> =
-                VecEnv::start(workers.clone(), vec![0, 1], &100).expect("started");
+            let mut failing: Lockstep<Steps> =
+                Lockstep::start(workers.clone(), vec![0, 1], &100).expect("started");
             assert_eq!(
                 failing.step([Act::Count, Act::Bomb], &100, |_, _| {}),
                 Err(Error(GymError::Panicked { position: 1 }))
             );
             // The only worker still serves another driver.
-            let mut healthy: VecEnv<Steps> =
-                VecEnv::start(workers, vec![2], &100).expect("started");
+            let mut healthy: Lockstep<Steps> =
+                Lockstep::start(workers, vec![2], &100).expect("started");
             healthy
                 .step([Act::Count], &100, |_, _| {})
                 .expect("the worker survived");
@@ -161,8 +161,8 @@ impl Episode for Quiet {
 fn a_successful_job_converts_no_error() {
     std::thread::scope(|scope| {
         let workers = Workers::spawn(scope, one_worker(), &()).expect("workers");
-        let mut env: VecEnv<Quiet> =
-            VecEnv::start(workers.clone(), vec![0, 1], &3).expect("started");
+        let mut env: Lockstep<Quiet> =
+            Lockstep::start(workers.clone(), vec![0, 1], &3).expect("started");
         let mut tournament: Tournament<Quiet> =
             Tournament::new(workers, 1, [2, 2, 2], 2).expect("started");
         for _ in 0..4 {
@@ -182,8 +182,8 @@ fn a_successful_job_converts_no_error() {
 fn a_wrong_action_count_steps_no_episode_and_leaves_the_driver_usable() {
     std::thread::scope(|scope| {
         let workers = Workers::spawn(scope, one_worker(), &()).expect("workers");
-        let mut env: VecEnv<Steps> =
-            VecEnv::start(workers.clone(), vec![0, 1], &100).expect("started");
+        let mut env: Lockstep<Steps> =
+            Lockstep::start(workers.clone(), vec![0, 1], &100).expect("started");
         let short = env.step([Act::Count], &100, |_, _| {});
         assert_eq!(
             short,
@@ -226,8 +226,8 @@ fn a_wrong_action_count_steps_no_episode_and_leaves_the_driver_usable() {
 fn a_failure_in_the_middle_of_a_step_spends_the_driver() {
     std::thread::scope(|scope| {
         let workers = Workers::spawn(scope, one_worker(), &()).expect("workers");
-        let mut env: VecEnv<Steps> =
-            VecEnv::start(workers.clone(), vec![0, 1], &100).expect("started");
+        let mut env: Lockstep<Steps> =
+            Lockstep::start(workers.clone(), vec![0, 1], &100).expect("started");
         assert_eq!(
             env.step([Act::Bomb, Act::Count], &100, |_, _| {}),
             Err(Error(GymError::Panicked { position: 0 }))
@@ -281,8 +281,8 @@ fn an_ordinary_panic_payload_is_freed_before_the_driver_hears_of_it() {
         for _ in 0..16 {
             let payload = std::sync::Arc::new(vec![7u8; 1 << 20]);
             let witness = std::sync::Arc::downgrade(&payload);
-            let mut env: VecEnv<Thrower> =
-                VecEnv::start(workers.clone(), vec![0], &()).expect("started");
+            let mut env: Lockstep<Thrower> =
+                Lockstep::start(workers.clone(), vec![0], &()).expect("started");
             assert_eq!(
                 env.step([payload], &(), |_, _| {}),
                 Err(Error(GymError::Panicked { position: 0 }))
@@ -358,14 +358,14 @@ fn a_destructors_ordinary_second_payload_is_dropped_too() {
     let (data, witnesses) = megabytes(16);
     std::thread::scope(|scope| {
         let workers = Workers::spawn(scope, one_worker(), &ran).expect("workers");
-        let mut env: VecEnv<Relay> =
-            VecEnv::start(workers.clone(), (0..16).collect(), &()).expect("started");
+        let mut env: Lockstep<Relay> =
+            Lockstep::start(workers.clone(), (0..16).collect(), &()).expect("started");
         assert_eq!(
             env.step(data, &(), |_, _| {}),
             Err(Error(GymError::Panicked { position: 0 }))
         );
         // Nothing was kept, so the pool still takes jobs.
-        assert!(VecEnv::<Relay>::start(workers, vec![0], &()).is_ok());
+        assert!(Lockstep::<Relay>::start(workers, vec![0], &()).is_ok());
     });
     assert_eq!(ran.load(Ordering::Relaxed), 16);
     assert_eq!(live(&witnesses), 0);
@@ -454,8 +454,8 @@ fn fuse(threads: usize, jobs: usize) -> (usize, usize) {
         };
         let workers = Workers::spawn(scope, config, &*gate).expect("workers");
         let ticket = Ticket(Arc::clone(&gate));
-        let mut env: VecEnv<Fuse> =
-            VecEnv::start(workers.clone(), (0..jobs).collect(), &ticket).expect("started");
+        let mut env: Lockstep<Fuse> =
+            Lockstep::start(workers.clone(), (0..jobs).collect(), &ticket).expect("started");
         gate.round.store(jobs, Ordering::SeqCst);
         gate.armed.store(true, Ordering::SeqCst);
         let actions = data
@@ -474,7 +474,7 @@ fn fuse(threads: usize, jobs: usize) -> (usize, usize) {
             assert_eq!(stepped, Err(Error(GymError::Panicked { position: 0 })));
         }
         assert_eq!(
-            VecEnv::<Fuse>::start(workers, vec![0], &ticket).err(),
+            Lockstep::<Fuse>::start(workers, vec![0], &ticket).err(),
             Some(Error(GymError::Undisposed))
         );
     });
@@ -568,8 +568,8 @@ fn a_driver_whose_callers_code_unwinds_mid_step_is_spent() {
     std::thread::scope(|scope| {
         let workers = Workers::spawn(scope, one_worker(), &()).expect("workers");
         // The conversion of the worker's panic report unwinds on the driver's thread.
-        let mut env: VecEnv<TouchySteps> =
-            VecEnv::start(workers.clone(), vec![0, 1], &100).expect("started");
+        let mut env: Lockstep<TouchySteps> =
+            Lockstep::start(workers.clone(), vec![0, 1], &100).expect("started");
         assert!(unwinds(|| drop(env.step(
             [Act::Bomb, Act::Count],
             &100,
@@ -589,8 +589,8 @@ fn a_driver_whose_callers_code_unwinds_mid_step_is_spent() {
             Err(Touchy(GymError::Poisoned))
         );
         // A completion callback unwinds.
-        let mut env: VecEnv<TouchySteps> =
-            VecEnv::start(workers.clone(), vec![0, 1], &1).expect("started");
+        let mut env: Lockstep<TouchySteps> =
+            Lockstep::start(workers.clone(), vec![0, 1], &1).expect("started");
         assert!(unwinds(|| {
             drop(env.step([Act::Count; 2], &1, |_, _: u64| -> () {
                 panic!("booking fails")
@@ -685,8 +685,8 @@ fn shut_down_with_captive_handles(fail: bool) {
                 pool: workers.clone(),
                 gate: &gate,
             };
-            let mut env: VecEnv<Captive> =
-                VecEnv::start(workers, vec![0, 1, 2], &plan).expect("started");
+            let mut env: Lockstep<Captive> =
+                Lockstep::start(workers, vec![0, 1, 2], &plan).expect("started");
             gate.round.store(3, Ordering::SeqCst);
             gate.armed.store(true, Ordering::SeqCst);
             let stepped = env.step([fail, false, false], &plan, |_, _| {});

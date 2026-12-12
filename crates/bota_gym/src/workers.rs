@@ -5,7 +5,7 @@
 //! scripted bots). [`Workers`] run them: `threads` threads take jobs from one bounded FIFO
 //! queue, each job owning one boxed episode, so which worker runs it never changes its result.
 //!
-//! Drivers ([`VecEnv`](crate::VecEnv), [`Tournament`](crate::Tournament)) submit their whole
+//! Drivers ([`Lockstep`](crate::Lockstep), [`Tournament`](crate::Tournament)) submit their whole
 //! batch, then wait for all of it; replies come back to the submitting driver's own channel and
 //! are put in position order. Any number of drivers, each on its own thread, may share one
 //! `Workers` (all workers serve every driver) or own one each (say, pinned to a cache domain):

@@ -16,10 +16,10 @@
 //!   different types. [`Game::step_shared`] tells the seats of a side one snapshot to share
 //!   instead of a copy each: the way to step in process.
 //! - [`Episode`]: the caller's code for one game of one slot (its match and whatever its seats'
-//!   clients make of their streams), run on the [`Workers`]. [`PlayerEnv`] is a ready-made one:
+//!   clients make of their streams), run on the [`Workers`]. [`SeatEpisode`] is a ready-made one:
 //!   each seat's [`ClientSession`](bota_client_core::ClientSession) folds its stream, the policy
 //!   reads the sessions and answers with one order per seat.
-//! - [`VecEnv`]: a fixed set of slots stepped together, each slot playing game after game
+//! - [`Lockstep`]: a fixed set of slots stepped together, each slot playing game after game
 //!   (the next one starts on the worker, in the same job that finished the last). For training.
 //! - [`Tournament`]: a finite plan of games, a batch at a time, finished games replaced from the
 //!   plan. For evaluation with a batched policy. [`paired_games`] plans every opponent on both
@@ -28,10 +28,6 @@
 //! - [`opponents`]: weighted opponent mixtures drawn per game from its seed, recent outcomes,
 //!   and prioritised scheduling by win rate.
 //! - [`seed`]: the seeding scheme.
-//!
-//! Everything but the matches themselves ([`Game`], [`MatchSpec`], [`PlayerEnv`]: the default
-//! `simulation` feature) is plain Rust over `std`, for a crate that wants the plumbing without the
-//! simulator.
 //!
 //! # Determinism
 //!
@@ -44,7 +40,7 @@
 //!
 //! Every collection and loop has a documented upper bound ([`MAX_SLOTS`], [`MAX_THREADS`],
 //! [`MAX_QUEUE`], [`MAX_PARALLEL`], [`MAX_PLANS`], [`MAX_ADVANCE_TICKS`], [`MAX_TICK_LIMIT`]…).
-//! Drivers allocate at start; a step only moves episodes and actions (and, in a [`VecEnv`], each
+//! Drivers allocate at start; a step only moves episodes and actions (and, in a [`Lockstep`], each
 //! slot's copy of the next plan) through pre-sized channels. Caller code must be bounded too: see
 //! [`workers`].
 //!
@@ -62,41 +58,36 @@
 #![forbid(unsafe_code)]
 
 mod error;
-#[cfg(feature = "simulation")]
 mod game;
 pub mod opponents;
 mod parallel;
-#[cfg(feature = "simulation")]
-mod player_env;
+mod seated;
+mod episode;
 pub mod seed;
-#[cfg(feature = "simulation")]
 mod spec;
 pub mod topology;
 mod tournament;
-mod vec_env;
+mod lockstep;
 pub mod workers;
 
-#[cfg(feature = "simulation")]
-pub use bota_server::local::LocalMessage;
+pub use bota_server::local::{LocalLobby, LocalMessage};
 pub use error::GymError;
-#[cfg(feature = "simulation")]
 pub use game::{
     Access, Advance, Game, MAX_ADVANCE_TICKS, MAX_LINES_PER_TICK, MAX_ORDERS_PER_TICK, MAX_SEATS,
     Player, Privileged, Truth,
 };
 pub use parallel::run_indexed;
-#[cfg(feature = "simulation")]
-pub use player_env::{
-    Finished, PlayerEnv, PlayerEnvConfig, SeatActions, SeatBatches, SeatOrders, SpecFn,
+pub use seated::{Seated, Stepped, MatchResult, TeamStats, play_match};
+pub use episode::{
+    Finished, SeatEpisode, EpisodeConfig, SeatActions, SeatBatches, SeatOrders, SpecFn,
 };
 pub use seed::{
     GameId, MAX_PLANS, MAX_SLOTS, Pairing, SplitMix64, derive_seed, paired_games, seat_seed,
 };
-#[cfg(feature = "simulation")]
 pub use spec::{
     FULL_MAP_TRAINING_TICK_CAP, MAX_DEATH_LIMIT_OVERRIDE, MAX_SETUP_CHEATS, MAX_TICK_LIMIT,
     MatchSpec, SOLO_MID_TRAINING_TICK_CAP, SetupCheat,
 };
 pub use tournament::{MAX_PARALLEL, Tournament};
-pub use vec_env::VecEnv;
+pub use lockstep::Lockstep;
 pub use workers::{Episode, MAX_QUEUE, MAX_THREADS, WorkerConfig, Workers};

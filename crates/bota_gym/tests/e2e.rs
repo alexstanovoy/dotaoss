@@ -5,8 +5,8 @@ mod support;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use bota_gym::{
-    Episode, Finished, Game, GameId, GymError, MAX_SEATS, MatchSpec, PlayerEnv, Privileged,
-    SetupCheat, Tournament, VecEnv, WorkerConfig, Workers, paired_games,
+    Episode, Finished, Game, GameId, GymError, MAX_SEATS, MatchSpec, SeatEpisode, Privileged,
+    SetupCheat, Tournament, Lockstep, WorkerConfig, Workers, paired_games,
 };
 use bota_proto::{Cheat, ItemId, RejectReason, ServerMsg, Team};
 use bota_replay::meta::{MetaRecord, stat};
@@ -22,7 +22,7 @@ fn worker_config(threads: usize, queue: usize) -> WorkerConfig {
     }
 }
 
-/// Everything a VecEnv run showed: every seat's digest after every step, and every game that
+/// Everything a Lockstep run showed: every seat's digest after every step, and every game that
 /// finished, by position.
 type Trace = (Vec<u64>, Vec<(usize, GameId, u32, Option<Team>)>);
 
@@ -31,8 +31,8 @@ fn play(threads: usize, queue: usize, slots: usize, decisions: usize, seconds: u
     std::thread::scope(|scope| {
         let workers =
             Workers::spawn(scope, worker_config(threads, queue), &config).expect("workers");
-        let mut env: VecEnv<PlayerEnv<()>> =
-            VecEnv::start(workers, (0..slots).collect(), &()).expect("the first games");
+        let mut env: Lockstep<SeatEpisode<()>> =
+            Lockstep::start(workers, (0..slots).collect(), &()).expect("the first games");
         let (mut digests, mut finished) = (Vec::new(), Vec::new());
         for _ in 0..decisions {
             let actions: Vec<_> = env
@@ -73,7 +73,7 @@ fn a_cut_game_reports_its_end_and_its_slot_plays_the_next_game() {
     let limit = support::after_horn(5);
     std::thread::scope(|scope| {
         let workers = Workers::spawn(scope, worker_config(1, 1), &config).expect("workers");
-        let mut env: VecEnv<PlayerEnv<()>> = VecEnv::start(workers, vec![7], &()).expect("a game");
+        let mut env: Lockstep<SeatEpisode<()>> = Lockstep::start(workers, vec![7], &()).expect("a game");
         let mut ended = None;
         while ended.is_none() {
             let actions: Vec<_> = env.episodes().iter().map(|e| to_the_middle(e)).collect();
@@ -104,13 +104,13 @@ fn a_cut_game_reports_its_end_and_its_slot_plays_the_next_game() {
 /// its end, in plan order.
 type Played = Vec<(u64, u32, String, Vec<u64>)>;
 
-fn play_tournament(config: &bota_gym::PlayerEnvConfig<u64>, parallel: usize, act: bool) -> Played {
+fn play_tournament(config: &bota_gym::EpisodeConfig<u64>, parallel: usize, act: bool) -> Played {
     let plans = paired_games(40, 2, 1)
         .expect("a plan")
         .map(|pairing| pairing.seed);
     std::thread::scope(|scope| {
         let workers = Workers::spawn(scope, worker_config(3, 4), config).expect("workers");
-        let mut tournament: Tournament<PlayerEnv<u64>> =
+        let mut tournament: Tournament<SeatEpisode<u64>> =
             Tournament::new(workers, 0, plans, parallel).expect("started");
         let mut results = Vec::new();
         while !tournament.is_over() {
@@ -155,8 +155,8 @@ fn a_tournament_gives_every_planned_game_the_same_result_at_any_batch_size() {
 }
 
 /// Configs of tournament games: the plan is the match seed.
-fn seeded(seconds: u32) -> bota_gym::PlayerEnvConfig<u64> {
-    bota_gym::PlayerEnvConfig {
+fn seeded(seconds: u32) -> bota_gym::EpisodeConfig<u64> {
+    bota_gym::EpisodeConfig {
         decision_ticks: 3,
         spec: Box::new(move |_, seed: &u64| duel(*seed, seconds)),
     }
@@ -196,10 +196,10 @@ fn a_panicking_episode_fails_its_own_driver_and_no_other() {
     let ran = AtomicBool::new(false);
     std::thread::scope(|scope| {
         let workers = Workers::spawn(scope, worker_config(2, 2), &ran).expect("workers");
-        let mut failing: VecEnv<Count> =
-            VecEnv::start(workers.clone(), (0..4).collect(), &100).expect("started");
-        let mut healthy: VecEnv<Count> =
-            VecEnv::start(workers, (4..8).collect(), &100).expect("started");
+        let mut failing: Lockstep<Count> =
+            Lockstep::start(workers.clone(), (0..4).collect(), &100).expect("started");
+        let mut healthy: Lockstep<Count> =
+            Lockstep::start(workers, (4..8).collect(), &100).expect("started");
         let failed = failing.step([1, 1, 13, 13], &100, |_, _| {});
         assert_eq!(failed, Err(GymError::Panicked { position: 2 }));
         assert_eq!(
@@ -216,7 +216,7 @@ fn a_panicking_episode_fails_its_own_driver_and_no_other() {
 }
 
 #[test]
-fn a_tournament_and_a_vec_env_sharing_one_slot_of_queue_both_finish() {
+fn a_tournament_and_a_lockstep_sharing_one_slot_of_queue_both_finish() {
     let ran = AtomicBool::new(false);
     // Games of 1..=7 steps; each finished game reports its plan's length through its action.
     let plans: Vec<u64> = (0..60).map(|index| 1 + index % 7).collect();
@@ -228,8 +228,8 @@ fn a_tournament_and_a_vec_env_sharing_one_slot_of_queue_both_finish() {
         let workers = Workers::spawn(scope, worker_config(1, 1), &ran).expect("workers");
         let env_workers = workers.clone();
         let busy = scope.spawn(move || {
-            let mut env: VecEnv<Count> =
-                VecEnv::start(env_workers, (0..16).collect(), &3).expect("started");
+            let mut env: Lockstep<Count> =
+                Lockstep::start(env_workers, (0..16).collect(), &3).expect("started");
             let mut games = 0;
             for _ in 0..300 {
                 env.step([1; 16], &3, |_, _| games += 1).expect("a step");
@@ -285,14 +285,14 @@ fn setup_cheats_reach_the_seats_before_the_first_decision() {
             },
         },
     ];
-    let config = bota_gym::PlayerEnvConfig {
+    let config = bota_gym::EpisodeConfig {
         decision_ticks: 3,
         spec: Box::new(move |_, _: &()| spec.clone()),
     };
-    let env = PlayerEnv::<()>::start(&config, GameId { slot: 0, game: 0 }, ()).expect("a game");
+    let env = SeatEpisode::<()>::start(&config, GameId { slot: 0, game: 0 }, ()).expect("a game");
     let plain =
-        PlayerEnv::<()>::start(&seeded_plain(), GameId { slot: 0, game: 0 }, ()).expect("a game");
-    let gold = |env: &PlayerEnv<()>, seat| env.seat(seat).own_player().and_then(|p| p.gold);
+        SeatEpisode::<()>::start(&seeded_plain(), GameId { slot: 0, game: 0 }, ()).expect("a game");
+    let gold = |env: &SeatEpisode<()>, seat| env.seat(seat).own_player().and_then(|p| p.gold);
     assert_eq!(gold(&env, 0), gold(&plain, 0).map(|gold| gold + 5000));
     let carries_clarity = env.seat(1).own_hero().is_some_and(|hero| {
         hero.items
@@ -310,8 +310,8 @@ fn setup_cheats_reach_the_seats_before_the_first_decision() {
     );
 }
 
-fn seeded_plain() -> bota_gym::PlayerEnvConfig<()> {
-    bota_gym::PlayerEnvConfig {
+fn seeded_plain() -> bota_gym::EpisodeConfig<()> {
+    bota_gym::EpisodeConfig {
         decision_ticks: 3,
         spec: Box::new(|_, _: &()| duel(5, 10)),
     }
@@ -349,11 +349,11 @@ fn recorded_metadata_agrees_with_the_scoreboard() {
     // recorded only by a match that ends, never by one cut at its tick limit.
     let mut spec: MatchSpec = duel(11, 600);
     spec.record_meta = true;
-    let config = bota_gym::PlayerEnvConfig {
+    let config = bota_gym::EpisodeConfig {
         decision_ticks: 3,
         spec: Box::new(move |_, _: &()| spec.clone()),
     };
-    let mut env = PlayerEnv::<(), Privileged>::start(&config, GameId { slot: 0, game: 0 }, ())
+    let mut env = SeatEpisode::<(), Privileged>::start(&config, GameId { slot: 0, game: 0 }, ())
         .expect("a game");
     let finished = loop {
         let orders = to_the_middle(&env);
@@ -417,7 +417,7 @@ fn a_player_game_refuses_to_record_the_whole_map() {
 #[test]
 fn a_cut_player_game_reports_no_result_and_no_metadata() {
     let config = config(1);
-    let mut env = PlayerEnv::<()>::start(&config, GameId { slot: 0, game: 0 }, ()).expect("a game");
+    let mut env = SeatEpisode::<()>::start(&config, GameId { slot: 0, game: 0 }, ()).expect("a game");
     let finished = loop {
         if let Some(finished) = env.step(&config, [None; MAX_SEATS]).expect("a step") {
             break finished;
@@ -566,12 +566,12 @@ fn drivers_and_matches_refuse_what_is_out_of_bounds() {
         );
         let workers = Workers::spawn(scope, worker_config(1, 1), &ran).expect("workers");
         assert_eq!(
-            VecEnv::<Count>::start(workers.clone(), vec![1, 1], &1).err(),
+            Lockstep::<Count>::start(workers.clone(), vec![1, 1], &1).err(),
             Some(GymError::Config(
-                "VecEnv slots must be distinct and below MAX_SLOTS"
+                "Lockstep slots must be distinct and below MAX_SLOTS"
             ))
         );
-        let mut env: VecEnv<Count> = VecEnv::start(workers, vec![0, 1], &5).expect("started");
+        let mut env: Lockstep<Count> = Lockstep::start(workers, vec![0, 1], &5).expect("started");
         assert_eq!(
             env.step([1], &5, |_, _| {}),
             Err(GymError::ActionCount {
@@ -744,12 +744,12 @@ fn the_tightest_accepted_limit_ends_as_a_cut_on_the_first_step() {
             .into_iter()
             .map(|cheat| SetupCheat { seat: 0, cheat })
             .collect();
-        let config = bota_gym::PlayerEnvConfig {
+        let config = bota_gym::EpisodeConfig {
             decision_ticks: 3,
             spec: Box::new(move |_, _: &()| spec.clone()),
         };
         let mut env =
-            PlayerEnv::<()>::start(&config, GameId { slot: 0, game: 0 }, ()).expect("a game");
+            SeatEpisode::<()>::start(&config, GameId { slot: 0, game: 0 }, ()).expect("a game");
         let finished = env
             .step(&config, [None; MAX_SEATS])
             .expect("a step")
@@ -760,7 +760,7 @@ fn the_tightest_accepted_limit_ends_as_a_cut_on_the_first_step() {
 }
 
 #[test]
-fn rosters_with_gaps_in_their_slot_ids_play_through_player_env() {
+fn rosters_with_gaps_in_their_slot_ids_play_through_seat_episode() {
     use bota_proto::{HeroId, Pick, SlotId};
     let pick = |slot, team| Pick {
         slot: SlotId(slot),
@@ -786,14 +786,14 @@ fn rosters_with_gaps_in_their_slot_ids_play_through_player_env() {
     ];
     for (map, preset, picks) in rosters {
         let slots: Vec<SlotId> = picks.iter().map(|pick| pick.slot).collect();
-        let config = bota_gym::PlayerEnvConfig {
+        let config = bota_gym::EpisodeConfig {
             decision_ticks: 3,
             spec: Box::new(move |_, _: &()| {
                 MatchSpec::with_preset(map, preset, picks.clone(), 9, 600)
             }),
         };
         let mut env =
-            PlayerEnv::<()>::start(&config, GameId { slot: 0, game: 0 }, ()).expect("a game");
+            SeatEpisode::<()>::start(&config, GameId { slot: 0, game: 0 }, ()).expect("a game");
         for _ in 0..5 {
             assert!(
                 env.step(&config, [None; MAX_SEATS])
@@ -1013,7 +1013,7 @@ fn lockstep_pings_and_calls_are_canonical_team_only_and_throttled_per_slot() {
 }
 
 #[test]
-fn player_env_folds_only_each_seats_delivered_tactical_lines() {
+fn seat_episode_folds_only_each_seats_delivered_tactical_lines() {
     use bota_gym::SeatActions;
     use bota_proto::{Audience, Body, Line, ResourceCall, TeamCall};
 
@@ -1036,7 +1036,7 @@ fn player_env_folds_only_each_seats_delivered_tactical_lines() {
 
     let cfg = config(10);
     let mut env =
-        PlayerEnv::<(), bota_gym::Player, Action>::start(&cfg, GameId { slot: 0, game: 0 }, ())
+        SeatEpisode::<(), bota_gym::Player, Action>::start(&cfg, GameId { slot: 0, game: 0 }, ())
             .unwrap();
     let line = Line {
         to: Audience::Team,

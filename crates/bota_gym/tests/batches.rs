@@ -4,7 +4,7 @@ mod support;
 
 use bota_client_core::{AckPolicy, ClientSession, IssuedOrder, MatchStatic, SessionOptions};
 use bota_gym::{
-    Episode, Game, GameId, GymError, MAX_ORDERS_PER_TICK, MAX_SEATS, PlayerEnv, PlayerEnvConfig,
+    Episode, Game, GameId, GymError, MAX_ORDERS_PER_TICK, MAX_SEATS, SeatEpisode, EpisodeConfig,
     Privileged, SeatBatches,
 };
 use bota_proto::{
@@ -224,12 +224,12 @@ fn in_a_mixed_batch_only_the_refused_order_is_answered_and_the_others_take_effec
 }
 
 #[test]
-fn a_player_env_issues_several_orders_per_seat_per_turn() {
-    let config = PlayerEnvConfig {
+fn a_seat_episode_issues_several_orders_per_seat_per_turn() {
+    let config = EpisodeConfig {
         decision_ticks: 3,
         spec: Box::new(|_, _: &()| duel(9, 60)),
     };
-    let mut env = PlayerEnv::<(), bota_gym::Player, SeatBatches<4>>::start(
+    let mut env = SeatEpisode::<(), bota_gym::Player, SeatBatches<4>>::start(
         &config,
         GameId { slot: 0, game: 0 },
         (),
@@ -339,12 +339,12 @@ fn a_game_applies_a_seats_batch_in_the_order_given() {
 }
 
 #[test]
-fn a_player_env_gives_a_seats_orders_in_the_order_pushed() {
-    let config = PlayerEnvConfig {
+fn a_seat_episode_gives_a_seats_orders_in_the_order_pushed() {
+    let config = EpisodeConfig {
         decision_ticks: 1,
         spec: Box::new(|_, _: &()| duel(13, 60)),
     };
-    let mut env = PlayerEnv::<(), bota_gym::Player, SeatBatches<2>>::start(
+    let mut env = SeatEpisode::<(), bota_gym::Player, SeatBatches<2>>::start(
         &config,
         GameId { slot: 0, game: 0 },
         (),
@@ -386,7 +386,7 @@ fn five_v_five() -> bota_gym::MatchSpec {
     bota_gym::MatchSpec::new(bota_proto::MapId(0), picks, 83, 120)
 }
 
-fn assert_shared_seats(env: &PlayerEnv<()>, wire: &[ClientSession]) {
+fn assert_shared_seats(env: &SeatEpisode<()>, wire: &[ClientSession]) {
     use std::collections::BTreeSet;
     let local_allocations: BTreeSet<_> = (0..10)
         .map(|seat| std::ptr::from_ref(env.seat(seat).current().unwrap()))
@@ -493,14 +493,14 @@ impl bota_gym::SeatActions for ActWithPing {
 }
 
 #[test]
-fn the_ten_seat_player_env_matches_wire_and_uses_two_view_allocations() {
+fn the_ten_seat_seat_episode_matches_wire_and_uses_two_view_allocations() {
     use bota_proto::{ItemSlot, LEN_PREFIX, decode_payload, encode_frame_to_vec};
 
-    let shared = PlayerEnvConfig {
+    let shared = EpisodeConfig {
         decision_ticks: 1,
         spec: Box::new(|_, _: &()| five_v_five()),
     };
-    let mut env = PlayerEnv::<()>::start(&shared, GameId { slot: 0, game: 0 }, ()).unwrap();
+    let mut env = SeatEpisode::<()>::start(&shared, GameId { slot: 0, game: 0 }, ()).unwrap();
     let (mut game, opening) = Game::<bota_gym::Player>::new(&five_v_five()).unwrap();
     let mut wire: Vec<_> = opening
         .iter()
@@ -546,20 +546,20 @@ fn the_ten_seat_player_env_matches_wire_and_uses_two_view_allocations() {
 }
 
 #[test]
-fn player_env_shared_step_matches_legacy_game_sessions_and_events() {
+fn seat_episode_shared_step_matches_legacy_game_sessions_and_events() {
     use bota_proto::{Audience, Body, Line, Ping, PingAt, PingKind};
 
     let seed = 41;
-    let config = PlayerEnvConfig {
+    let config = EpisodeConfig {
         decision_ticks: 2,
         spec: Box::new(move |_, _: &()| duel(seed, 60)),
     };
-    let mut env = PlayerEnv::<(), bota_gym::Player, ActWithPing>::start(
+    let mut env = SeatEpisode::<(), bota_gym::Player, ActWithPing>::start(
         &config,
         GameId { slot: 0, game: 0 },
         (),
     )
-    .expect("player_env");
+    .expect("seat_episode");
     let (mut legacy, opening) = Game::<Privileged>::new(&duel(seed, 60)).expect("legacy game");
     let mut legacy_sessions = [session(0, &opening[0]), session(1, &opening[1])];
 
@@ -615,7 +615,7 @@ fn player_env_shared_step_matches_legacy_game_sessions_and_events() {
 }
 
 #[test]
-fn player_env_shared_step_matches_legacy_rejections_and_match_over() {
+fn seat_episode_shared_step_matches_legacy_rejections_and_match_over() {
     use bota_proto::{Cheat, ItemSlot, Team};
 
     let mut spec = duel(41, 60);
@@ -623,11 +623,11 @@ fn player_env_shared_step_matches_legacy_rejections_and_match_over() {
     spec.death_limit_override = Some(1);
     let (mut legacy, opening) = Game::<Privileged>::new(&spec).expect("legacy game");
     let mut sessions = [session(0, &opening[0]), session(1, &opening[1])];
-    let config = PlayerEnvConfig {
+    let config = EpisodeConfig {
         decision_ticks: 1,
         spec: Box::new(move |_, _: &()| spec.clone()),
     };
-    let mut env = PlayerEnv::<(), bota_gym::Player, SeatBatches<2>>::start(
+    let mut env = SeatEpisode::<(), bota_gym::Player, SeatBatches<2>>::start(
         &config,
         GameId { slot: 0, game: 0 },
         (),
@@ -683,11 +683,11 @@ fn player_env_shared_step_matches_legacy_rejections_and_match_over() {
 }
 
 #[test]
-fn player_env_shares_world_view_arc_across_same_team_seats() {
+fn seat_episode_shares_world_view_arc_across_same_team_seats() {
     use bota_proto::{HeroId, Pick, Team};
     use std::sync::Arc;
 
-    let config = PlayerEnvConfig {
+    let config = EpisodeConfig {
         decision_ticks: 1,
         spec: Box::new(|_, _: &()| {
             let mut spec = duel(29, 60);
@@ -705,7 +705,7 @@ fn player_env_shares_world_view_arc_across_same_team_seats() {
             spec
         }),
     };
-    let mut env = PlayerEnv::<(), bota_gym::Player, SeatBatches<1>>::start(
+    let mut env = SeatEpisode::<(), bota_gym::Player, SeatBatches<1>>::start(
         &config,
         GameId { slot: 0, game: 0 },
         (),

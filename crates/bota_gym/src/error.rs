@@ -11,6 +11,7 @@ pub enum GymError {
     Config(&'static str),
     /// The simulator refused the match description.
     Match(String),
+    Bot(String),
     /// A scenario's setup cheat was rejected by the match.
     SetupRejected {
         seat: usize,
@@ -61,6 +62,7 @@ impl fmt::Display for GymError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Config(what) => write!(formatter, "gym configuration refused: {what}"),
+            Self::Bot(error) => write!(formatter, "bot turn failed: {error}"),
             Self::Match(message) => write!(formatter, "match setup refused: {message}"),
             Self::SetupRejected {
                 seat,
