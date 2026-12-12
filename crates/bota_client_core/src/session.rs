@@ -53,13 +53,11 @@ pub(crate) use validate::{
 
 use crate::chat::{Hearer, heard_fits};
 use crate::handshake::{Seated, check_match};
-use crate::latency::OrderLatency;
 use crate::limits::{MAX_MESSAGES_WITHOUT_SNAPSHOT, MAX_RECENT_EVENTS};
 use crate::match_static::{MatchStatic, seat_team};
 use crate::observer::{EventSource, Observer};
 use crate::order_legality::OrderContext;
 use crate::orders::{IssuedOrder, OrderLedger};
-use crate::readiness::{LocalWaits, wait_started_by};
 use memory::BodyMemory;
 use missiles::Missiles;
 use tracks::{Owner, Tracks};
@@ -216,7 +214,6 @@ pub struct ClientSession {
     last_event_tick: Option<u32>,
     skipped_ticks: u32,
     ledger: OrderLedger,
-    waits: LocalWaits,
     next_seq: u32,
     confirmations: confirmations::Confirmations,
     item_uses: item_uses::ItemUses,
@@ -286,7 +283,6 @@ impl ClientSession {
             last_event_tick: None,
             skipped_ticks: 0,
             ledger: OrderLedger::default(),
-            waits: LocalWaits::default(),
             next_seq: 0,
             confirmations: confirmations::Confirmations::default(),
             item_uses: item_uses::ItemUses::default(),
@@ -300,7 +296,6 @@ impl ClientSession {
 
     pub(crate) fn bind_connection(&mut self, player: bota_proto::PlayerId) {
         if self.confirmations.bind(player) {
-            self.waits.clear_swap_predictions();
             self.item_uses = Default::default();
             self.pending_learning = None;
         }
@@ -561,7 +556,7 @@ impl ClientSession {
     /// 3. Calls [`Observer::before_snapshot`] while [`Self::current`] still holds the previous view.
     /// 4. Resets team-scoped caches if `viewer` changed, then calls [`Observer::on_events`]
     ///    before folding each `skipped_ticks` batch.
-    /// 5. Folds tracks, memory, missiles, waits, and item uses, then updates [`Self::current`].
+    /// 5. Folds tracks, memory, missiles, and item uses, then updates [`Self::current`].
     /// 6. Calls [`Observer::after_snapshot`] with [`Self::current`] pointing to the new snapshot.
     ///
     /// Any error leaves the session unchanged. The observer owns any side effects of its hooks.
@@ -705,8 +700,6 @@ impl ClientSession {
         {
             self.pending_learning = None;
         }
-        let context = crate::readiness::backpack_context(self);
-        self.waits.synchronize(tick, &context);
         let ack = self.settle_stream(tick);
         Ingested::Snapshot {
             tick,
@@ -744,7 +737,6 @@ impl ClientSession {
         }
         self.item_uses.reject(seq, reason);
         self.ledger.reject(seq);
-        self.waits.reject(seq);
         Ingested::Rejected { seq, reason }
     }
 
@@ -782,15 +774,6 @@ impl ClientSession {
         {
             self.pending_learning = Some(seq);
         }
-        // A queued use starts its wait only when its unit takes it up.
-        if !order.waits()
-            && let Some(body) = wait_started_by(self, order)
-        {
-            self.waits.start(body, seq, seen);
-        }
-        let context = crate::readiness::backpack_context(self);
-        self.waits
-            .start_mutes(seq, order, seen, OrderLatency::measured(self), &context);
         self.next_seq = seq;
         Ok(OutgoingOrder {
             seq,
@@ -1174,11 +1157,6 @@ impl ClientSession {
     /// The orders standing after the server's answers.
     pub const fn ledger(&self) -> &OrderLedger {
         &self.ledger
-    }
-
-    /// The waits the orders given started.
-    pub const fn waits(&self) -> &LocalWaits {
-        &self.waits
     }
 
     /// Whether a live unit of the stream's own side stands in the target's
