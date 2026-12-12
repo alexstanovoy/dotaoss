@@ -45,7 +45,7 @@ fn burrowstrike_line_stun_linkens_bypass_and_scepter_range() {
     let creep_dmg = s
         .measure(sk, |s| {
             s.hero(sk).cast_on(Ab::BURROWSTRIKE, foe_pos).until_cast();
-            // oracle/validation.json (w11_burrow_500_500_landing) puts damage
+            // Dota 7.42a build 6997 deals the damage
             // at the end of the 0.52 s knock-up, after the line reaches the victim.
             s.wait_for_damage_on(sk, foe, 1.s());
         })
@@ -120,7 +120,7 @@ fn sand_storm_damages_fades_invis_l25_slow_phase_break_and_ends_on_leave() {
         s.hero(sk)
             .cast(Ab::SAND_STORM)
             .until_effect(sk, Ef::SAND_STORM);
-        // oracle/validation.json (w11_storm_reveal) shows immediate concealment.
+        // Dota 7.42a build 6997: Sand Storm conceals immediately.
         // Only a subsequent reveal starts the fade delay.
         assert!(s.view(sk).is_invisible());
         s.wait_for_damage_on(foe, foe, 1.s());

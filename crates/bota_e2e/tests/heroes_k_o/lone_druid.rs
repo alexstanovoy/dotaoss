@@ -634,7 +634,7 @@ fn true_form_makes_the_druid_melee_and_adds_the_full_rank_bonuses() {
         (hundredths(v.armor - base_armor), v.attack_damage - base_dmg),
         (1000, 50)
     );
-    // oracle/validation.json (w11_form_half) shows the full +500 at half health.
+    // Dota 7.42a build 6997: True Form adds the full +500 at half health.
     // Level six regenerates 0.25 + 33.5 × 0.1 HP/s, or 7 whole HP in two seconds.
     assert_eq!(v.hp, hp_before + 500 + 7);
 }
