@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet};
 
 use bota_proto::{
     EntityId, EventKind, MatchInfo, MatchStats, PlayerView, ReplayRecord, ServerMsg, SlotId, Team,
-    UnitKind, WorldView,
+    Tick, UnitKind, WorldView,
 };
 
 use super::record::{
@@ -21,8 +21,6 @@ use crate::limits::{MAX_MINUTES, MAX_TRACKED};
 
 #[cfg(test)]
 mod tests;
-
-const DEFAULT_MINUTE_TICKS: u32 = 60 * bota_core::rules::TICKS_PER_SECOND;
 
 /// Everything about one seat that the file counts up from events.
 #[derive(Clone, Copy, Default)]
@@ -46,7 +44,7 @@ struct Held {
 enum Phase {
     /// No `MatchStart` yet.
     Waiting,
-    Running,
+    Running(bota_core::rules::MatchSchedule),
     /// Decided, ended from outside, or finished: nothing more is recorded.
     Ended,
 }
@@ -54,8 +52,6 @@ enum Phase {
 #[derive(Clone)]
 pub struct Recorder {
     out: Writer,
-    pregame: u32,
-    minute_ticks: u32,
     /// The seats, in the order the first view lists them.
     seats: Vec<Held>,
     tallies: Vec<Tally>,
@@ -75,10 +71,10 @@ pub struct Recorder {
     recorded_leaves: [bool; bota_proto::limits::MAX_SEATS],
     recorded_names: [bool; bota_proto::limits::MAX_SEATS],
     identities: [Option<SeatIdentity>; bota_proto::limits::MAX_SEATS],
-    pending_leaves: [Option<u32>; bota_proto::limits::MAX_SEATS],
+    pending_leaves: [Option<Tick>; bota_proto::limits::MAX_SEATS],
     pending_names: [Option<(String, bool)>; bota_proto::limits::MAX_SEATS],
     pending_identities: [Option<SeatIdentity>; bota_proto::limits::MAX_SEATS],
-    tick: u32,
+    tick: Tick,
     next_minute: u32,
     pending_minute: Option<u32>,
     phase: Phase,
@@ -89,8 +85,6 @@ impl Default for Recorder {
     fn default() -> Self {
         Recorder {
             out: Writer::default(),
-            pregame: bota_core::rules::DOTA_PREGAME_TICKS,
-            minute_ticks: DEFAULT_MINUTE_TICKS,
             seats: Vec::new(),
             tallies: Vec::new(),
             bodies: HashMap::new(),
@@ -105,7 +99,7 @@ impl Default for Recorder {
             pending_leaves: [None; bota_proto::limits::MAX_SEATS],
             pending_names: std::array::from_fn(|_| None),
             pending_identities: std::array::from_fn(|_| None),
-            tick: 0,
+            tick: Tick::ZERO,
             next_minute: 0,
             pending_minute: None,
             phase: Phase::Waiting,
@@ -145,7 +139,9 @@ impl Recorder {
         match record {
             ReplayRecord::Msg(ServerMsg::MatchStart { info }) => self.start(info),
             ReplayRecord::Msg(ServerMsg::Snapshot { view }) => self.view(view),
-            ReplayRecord::Msg(ServerMsg::Events { tick, events }) => self.events(*tick, events),
+            ReplayRecord::Msg(ServerMsg::Events { tick, events }) => {
+                self.events(Tick::new(*tick), events)
+            }
             ReplayRecord::Msg(ServerMsg::MatchOver { winner, stats }) => {
                 self.conclude(Some(stats), Some(*winner));
             }
@@ -153,7 +149,7 @@ impl Recorder {
             ReplayRecord::Msg(ServerMsg::MatchAborted {
                 stats: Some(stats), ..
             }) => self.conclude(Some(stats), None),
-            ReplayRecord::Leave { tick, slot } => self.leave(*tick, slot.0),
+            ReplayRecord::Leave { tick, slot } => self.leave(Tick::new(*tick), slot.0),
             ReplayRecord::SeatName { slot, name, bot } => self.name(slot.0, name, *bot),
             ReplayRecord::Msg(ServerMsg::SeatIdentity(identity)) => self.identity(identity),
             _ => {}
@@ -161,10 +157,10 @@ impl Recorder {
     }
 
     fn running(&self) -> bool {
-        self.phase == Phase::Running
+        matches!(self.phase, Phase::Running(_))
     }
 
-    fn leave(&mut self, tick: u32, slot: u8) {
+    fn leave(&mut self, tick: Tick, slot: u8) {
         let Some(idx) = usize::from(slot)
             .lt(&bota_proto::limits::MAX_SEATS)
             .then_some(usize::from(slot))
@@ -182,7 +178,13 @@ impl Recorder {
         if !*recorded {
             // A permanent departure must survive a full normal budget, including in an
             // abandoned match with no result. At most MAX_SEATS facts use the end reserve.
-            *recorded = self.out.push(&MetaRecord::Leave { tick, slot }, true);
+            *recorded = self.out.push(
+                &MetaRecord::Leave {
+                    tick: tick.index(),
+                    slot,
+                },
+                true,
+            );
         }
     }
 
@@ -253,9 +255,11 @@ impl Recorder {
         if self.phase != Phase::Waiting {
             return;
         }
-        self.phase = Phase::Running;
-        self.pregame = info.rules.pregame_ticks;
-        self.minute_ticks = u32::from(info.tick_rate).max(1) * 60;
+        let Ok(rate) = info.tick_rate() else { return };
+        let Ok(schedule) = bota_core::rules::MatchSchedule::new(&info.rules, rate) else {
+            return;
+        };
+        self.phase = Phase::Running(schedule);
         let header = MetaHeader {
             magic: MetaHeader::MAGIC,
             schema: MetaHeader::SCHEMA,
@@ -263,8 +267,8 @@ impl Recorder {
             rules_version: 0,
             match_id: info.match_id,
             map: info.map.0,
-            tick_rate: info.tick_rate,
-            pregame_ticks: info.rules.pregame_ticks,
+            tick_rate: rate.per_second(),
+            pregame_ticks: schedule.pregame().count(),
             catalogue_items: info.catalogue.items,
             catalogue_digest: info.catalogue.digest,
         };
@@ -314,16 +318,16 @@ impl Recorder {
 
     /// The whole-map view of a tick.
     pub fn view(&mut self, view: &WorldView) {
-        if !self.running() {
+        let Phase::Running(schedule) = self.phase else {
             return;
-        }
+        };
         for skipped in &view.skipped_ticks {
-            self.events(skipped.tick, &skipped.events);
+            self.events(skipped.tick(), &skipped.events);
         }
-        if view.tick > self.tick {
+        if view.tick() > self.tick {
             self.close_minute();
         }
-        self.tick = view.tick;
+        self.tick = view.tick();
         if self.seats.is_empty() {
             self.seat_up(view);
         }
@@ -373,8 +377,10 @@ impl Recorder {
                 self.hold(view, player, at);
             }
         }
-        if view.game_tick() >= self.pregame {
-            let minute = (view.game_tick() - self.pregame) / self.minute_ticks;
+        if let Ok(clock) = view.game_time(schedule.pregame())
+            && let Ok(elapsed) = u32::try_from(clock.since_horn())
+        {
+            let minute = elapsed / schedule.tick_rate().ticks(bota_core::rules::MINUTE).count();
             self.pending_minute = Some(minute.min(MAX_MINUTES));
         }
     }
@@ -524,7 +530,7 @@ impl Recorder {
                 }
             }
             let record = MetaRecord::Sample {
-                tick: self.tick,
+                tick: self.tick.index(),
                 slot: held.slot,
                 stats: held.stats.clone(),
             };
@@ -533,7 +539,7 @@ impl Recorder {
     }
 
     /// A batch of events.
-    fn events(&mut self, tick: u32, events: &[EventKind]) {
+    fn events(&mut self, tick: Tick, events: &[EventKind]) {
         if !self.running() {
             return;
         }
@@ -541,7 +547,7 @@ impl Recorder {
             self.close_minute();
         }
         for event in events {
-            self.event(tick, event);
+            self.event(tick.index(), event);
         }
     }
 
@@ -695,7 +701,7 @@ impl Recorder {
         self.close_minute();
         if let Some(stats) = stats {
             for left in &stats.leaves {
-                self.leave(left.tick, left.slot.0);
+                self.leave(left.tick(), left.slot.0);
             }
         }
         self.phase = Phase::Ended;
@@ -727,7 +733,7 @@ impl Recorder {
         self.sample(true);
         for held in &self.seats {
             let record = MetaRecord::Inventory {
-                tick: self.tick,
+                tick: self.tick.index(),
                 slot: held.slot,
                 items: held.items.clone(),
             };
@@ -736,7 +742,7 @@ impl Recorder {
         if let Some(winner) = winner {
             self.out.push(
                 &MetaRecord::End {
-                    tick: self.tick,
+                    tick: self.tick.index(),
                     winner: side(winner),
                 },
                 true,

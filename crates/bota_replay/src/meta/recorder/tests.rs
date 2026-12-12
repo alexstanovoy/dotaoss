@@ -8,17 +8,16 @@ fn frames(bytes: &[u8]) -> Vec<MetaRecord> {
 
 #[test]
 fn skipped_structure_event_keeps_its_own_tick_in_metadata() {
-    let mut recorder = Recorder {
-        phase: Phase::Running,
-        ..Recorder::default()
-    };
+    let mut recorder = Recorder::new();
+    recorder.start(&test_info(bota_proto::TickRate::DOTA.per_second(), 0));
     let unit = EntityId {
         idx: 9,
         generation: 1,
     };
-    recorder
-        .structures
-        .insert(unit, (UnitKind::Tower, Team::Dire));
+    recorder.view(&WorldView {
+        units: vec![test_unit(unit, UnitKind::Tower, Team::Dire, None)],
+        ..WorldView::default()
+    });
     let mut view = WorldView {
         tick: 104,
         ..WorldView::default()
@@ -45,10 +44,8 @@ fn skipped_structure_event_keeps_its_own_tick_in_metadata() {
 
 #[test]
 fn permanent_departures_survive_the_normal_budget_in_a_match_without_a_result() {
-    let mut recorder = Recorder {
-        phase: Phase::Running,
-        ..Recorder::default()
-    };
+    let mut recorder = Recorder::new();
+    recorder.start(&test_info(bota_proto::TickRate::DOTA.per_second(), 0));
     let sample = MetaRecord::Sample {
         tick: 1,
         slot: 0,
@@ -84,16 +81,15 @@ fn permanent_departures_survive_the_normal_budget_in_a_match_without_a_result() 
 
 #[test]
 fn simultaneous_same_kind_building_falls_have_distinct_location_companions() {
-    let mut recorder = Recorder {
-        phase: Phase::Running,
-        ..Recorder::default()
-    };
+    let mut recorder = Recorder::new();
+    recorder.start(&test_info(bota_proto::TickRate::DOTA.per_second(), 0));
     let unit = |idx| EntityId { idx, generation: 1 };
-    for idx in [1, 2] {
-        recorder
-            .structures
-            .insert(unit(idx), (UnitKind::Tower, Team::Dire));
-    }
+    recorder.view(&WorldView {
+        units: [1, 2]
+            .map(|idx| test_unit(unit(idx), UnitKind::Tower, Team::Dire, None))
+            .into(),
+        ..WorldView::default()
+    });
     let fall = |idx, lane, tier| EventKind::StructureDestroyed {
         unit: unit(idx),
         team: Team::Dire,
@@ -102,14 +98,14 @@ fn simultaneous_same_kind_building_falls_have_distinct_location_companions() {
         tier: Some(tier),
         ranged: None,
     };
-    recorder.events(
-        900,
-        &[
+    recorder.push(&ReplayRecord::Msg(ServerMsg::Events {
+        tick: 900,
+        events: vec![
             fall(1, bota_core::rules::LANE_MID, 1),
             fall(999, bota_core::rules::LANE_BOT, 4), // Unknown to the first view; no legacy record.
             fall(2, bota_core::rules::LANE_TOP, 2),
         ],
-    );
+    }));
     let records = frames(&recorder.finish());
     assert_eq!(
         records
@@ -140,10 +136,8 @@ fn simultaneous_same_kind_building_falls_have_distinct_location_companions() {
 /// record every reader of the file refuses.
 #[test]
 fn an_identity_schema_1_cannot_hold_is_not_recorded() {
-    let mut recorder = Recorder {
-        phase: Phase::Running,
-        ..Recorder::default()
-    };
+    let mut recorder = Recorder::new();
+    recorder.start(&test_info(bota_proto::TickRate::DOTA.per_second(), 0));
     let identity = |name: &str, version: &str| {
         ReplayRecord::Msg(bota_proto::ServerMsg::SeatIdentity(
             bota_proto::SeatIdentity {
@@ -438,9 +432,9 @@ fn illusions_summons_and_wards_attribute_damage_healing_and_kills_to_owner_and_i
     };
     rec.view(&view);
 
-    rec.events(
-        10,
-        &[
+    rec.push(&ReplayRecord::Msg(ServerMsg::Events {
+        tick: 10,
+        events: vec![
             // PL illusion hits real enemy Axe -> counts as PL hero damage (400).
             EventKind::Damaged {
                 source: Some(pl_illu),
@@ -521,7 +515,7 @@ fn illusions_summons_and_wards_attribute_damage_healing_and_kills_to_owner_and_i
                 bounty_gross: None,
             },
         ],
-    );
+    }));
 
     let records = frames(&rec.finish());
     assert_eq!(final_stat(&records, 0, stat::HERO_DAMAGE), Some(400));
@@ -576,9 +570,9 @@ fn died_event_prefers_credited_hero_and_conclude_reconciles_match_stats() {
         ..WorldView::default()
     };
     rec.view(&view);
-    rec.events(
-        100,
-        &[EventKind::Died {
+    rec.push(&ReplayRecord::Msg(ServerMsg::Events {
+        tick: 100,
+        events: vec![EventKind::Died {
             unit: axe,
             killer: Some(rad_tower),
             denied: false,
@@ -589,7 +583,7 @@ fn died_event_prefers_credited_hero_and_conclude_reconciles_match_stats() {
             credited_hero: Some(Box::new(pl)),
             bounty_gross: None,
         }],
-    );
+    }));
 
     let stats = MatchStats {
         duration: 100,
@@ -775,7 +769,10 @@ fn healing_after(
         units,
         ..WorldView::default()
     });
-    rec.events(10, events);
+    rec.push(&ReplayRecord::Msg(ServerMsg::Events {
+        tick: 10,
+        events: events.to_vec(),
+    }));
     frames(&rec.finish())
 }
 

@@ -235,3 +235,44 @@ impl crate::WorldView {
             .map_err(|_| NumberError::Overflow)
     }
 }
+
+impl crate::MatchLeave {
+    pub const fn tick(&self) -> Tick {
+        Tick(self.tick)
+    }
+}
+
+impl crate::SkippedTick {
+    pub const fn tick(&self) -> Tick {
+        Tick(self.tick)
+    }
+}
+
+impl crate::ServerMsg {
+    /// The step carrying this observation. Acknowledgements, chat, and control messages
+    /// may refer to a tick without advancing the observation stream.
+    pub const fn step_tick(&self) -> Option<Tick> {
+        match self {
+            Self::Snapshot { view } => Some(view.tick()),
+            Self::Events { tick, .. }
+            | Self::Orders { tick, .. }
+            | Self::PauseChanged { tick, .. } => Some(Tick(*tick)),
+            Self::WorkshopCastability(view) => Some(Tick(view.tick)),
+            _ => None,
+        }
+    }
+}
+
+impl crate::ReplayRecord {
+    /// The recorded step. Keyframes restate earlier facts and do not advance the stream.
+    pub const fn step_tick(&self) -> Option<Tick> {
+        match self {
+            Self::Orders { tick, .. } | Self::Leave { tick, .. } | Self::Camera { tick, .. } => {
+                Some(Tick(*tick))
+            }
+            Self::SideFacts(facts) => Some(Tick(facts.tick)),
+            Self::Msg(message) => message.step_tick(),
+            _ => None,
+        }
+    }
+}

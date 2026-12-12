@@ -9,7 +9,7 @@ use bota_proto::limits::{
     MAX_TERRAIN_RUNS,
 };
 use bota_proto::{
-    CataloguePrefix, Fixed, ItemId, MapId, MatchInfo, MatchRules, Pick, ShopEntry, Vec2,
+    CataloguePrefix, Fixed, ItemId, MapId, MatchInfo, MatchRules, Pick, ShopEntry, TickRate, Vec2,
 };
 
 /// Maximum number of shop entries, one for each item there is.
@@ -24,6 +24,7 @@ pub const MAX_TERRAIN_AXIS: u32 = 512;
 pub struct MatchGeometry {
     map: MapId,
     rules: MatchRules,
+    schedule: rules::MatchSchedule,
     roster: Vec<Pick>,
     trees: Vec<Vec2>,
     terrain_cells: u32,
@@ -36,21 +37,30 @@ pub struct MatchGeometry {
 impl MatchGeometry {
     /// Validates the match opener before decoding its terrain or using its rules.
     pub fn new(info: &MatchInfo) -> Result<Arc<Self>, MatchInfoError> {
-        if info.tick_rate == 0 {
-            return Err(MatchInfoError::ZeroTickRate);
-        }
+        let rate = info.tick_rate().map_err(|_| {
+            if info.tick_rate == 0 {
+                return MatchInfoError::ZeroTickRate;
+            }
+            MatchInfoError::RuleOutOfRange(bota_core::RuleBoundError {
+                field: "tick_rate",
+                value: i64::from(info.tick_rate),
+                min: i64::from(TickRate::MIN),
+                max: i64::from(TickRate::MAX),
+            })
+        })?;
         bota_core::validate_map_id(info.map)
             .map_err(|_| MatchInfoError::UnsupportedMap(info.map))?;
         if info.picks.is_empty() || info.picks.len() > MAX_SEATS {
             return Err(MatchInfoError::SeatCount(info.picks.len()));
         }
         validate_picks(&info.picks)?;
-        let catalogue = validate_static_inputs(info)?;
+        let (catalogue, schedule) = validate_static_inputs(info, rate)?;
         let mut roster = info.picks.clone();
         roster.sort_by_key(|pick| pick.slot);
         Ok(Arc::new(Self {
             map: info.map,
             rules: info.rules,
+            schedule,
             roster,
             trees: info.trees.clone(),
             terrain_cells: info.terrain_cells,
@@ -59,6 +69,11 @@ impl MatchGeometry {
             terrain: decode_terrain(info),
             catalogue,
         }))
+    }
+
+    /// Validated game timing shared by live sessions and replay projection.
+    pub const fn schedule(&self) -> rules::MatchSchedule {
+        self.schedule
     }
 
     pub const fn map(&self) -> MapId {
@@ -317,7 +332,10 @@ fn validate_picks(picks: &[Pick]) -> Result<(), MatchInfoError> {
     Ok(())
 }
 
-fn validate_static_inputs(info: &MatchInfo) -> Result<Catalogue, MatchInfoError> {
+fn validate_static_inputs(
+    info: &MatchInfo,
+    rate: TickRate,
+) -> Result<(Catalogue, rules::MatchSchedule), MatchInfoError> {
     check_limit("MatchInfo.trees", info.trees.len(), MAX_STATIC_TREES)?;
     check_limit(
         "MatchInfo.terrain_rle",
@@ -370,7 +388,8 @@ fn validate_static_inputs(info: &MatchInfo) -> Result<Catalogue, MatchInfoError>
             "match rules name wave lanes absent from the map",
         ));
     }
-    bota_core::check_rule_bounds(&info.rules).map_err(MatchInfoError::RuleOutOfRange)?;
+    let schedule =
+        rules::MatchSchedule::new(&info.rules, rate).map_err(MatchInfoError::RuleOutOfRange)?;
     if info.terrain_cells == 0 || info.terrain_cells > MAX_TERRAIN_AXIS {
         return Err(MatchInfoError::TerrainAxis(info.terrain_cells));
     }
@@ -419,7 +438,7 @@ fn validate_static_inputs(info: &MatchInfo) -> Result<Catalogue, MatchInfoError>
         }
     }
     validate_recipes(&info.shop)?;
-    Ok(catalogue)
+    Ok((catalogue, schedule))
 }
 
 fn validate_shop_zones(info: &MatchInfo) -> Result<(), MatchInfoError> {

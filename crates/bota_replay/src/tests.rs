@@ -1213,3 +1213,56 @@ fn a_converted_replay_names_its_teams_and_a_live_one_does_not() {
     );
     assert_eq!(team_names(Origin::LiveServer), Vec::new());
 }
+
+#[test]
+fn match_setup_refuses_rates_outside_the_game_grid_before_terrain_decode() {
+    use crate::match_info::{MatchGeometry, MatchInfoError};
+    let mut info = keyframe_match_info();
+    for hz in [9, 241] {
+        info.tick_rate = hz;
+        assert_eq!(
+            MatchGeometry::new(&info).unwrap_err(),
+            MatchInfoError::RuleOutOfRange(bota_core::RuleBoundError {
+                field: "tick_rate",
+                value: i64::from(hz),
+                min: 10,
+                max: 240,
+            })
+        );
+    }
+    info.tick_rate = 0;
+    assert_eq!(
+        MatchGeometry::new(&info).unwrap_err(),
+        MatchInfoError::ZeroTickRate
+    );
+}
+
+#[test]
+fn replay_uses_the_recorded_rate_for_keyframes_and_refuses_a_rate_change() {
+    use bota_proto::{ReplayRecord, ServerMsg, WorldView};
+
+    let mut writer = crate::writer::ReplayWriter::buffered(None, true).unwrap();
+    let mut info = keyframe_match_info();
+    info.tick_rate = 23;
+    writer.record(&ReplayRecord::Msg(ServerMsg::MatchStart {
+        info: info.clone(),
+    }));
+    for tick in [7, 696, 697, 698] {
+        writer.record(&ReplayRecord::Msg(ServerMsg::Snapshot {
+            view: WorldView {
+                tick,
+                ..WorldView::default()
+            },
+        }));
+    }
+    info.tick_rate = 24;
+    writer.record(&ReplayRecord::Msg(ServerMsg::MatchStart { info }));
+    let (stats, buffers) = writer.finish_buffered();
+    assert!(stats.truncated);
+    let bytes = buffers.unwrap().replay;
+    let frames = crate::reader::scan_keyframes(&mut Cursor::new(&bytes)).unwrap();
+    assert_eq!(
+        frames.into_iter().map(|(tick, _)| tick).collect::<Vec<_>>(),
+        [7 + 30 * 23]
+    );
+}

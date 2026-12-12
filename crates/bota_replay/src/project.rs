@@ -188,10 +188,10 @@ impl<'a> SightOracle<'a> {
         }
     }
 
-    fn pregame_ticks(&self) -> Option<u32> {
+    fn schedule(&self) -> Option<bota_core::rules::MatchSchedule> {
         match self {
             Self::Geometric { ground, .. } | Self::Prepared { ground, .. } => {
-                Some(ground.geometry().rules().pregame_ticks)
+                Some(ground.geometry().schedule())
             }
             Self::Fallback { .. } => None,
         }
@@ -982,7 +982,7 @@ fn project_view_inner(
             st.id = idx as u32;
         }
     }
-    let schedule = oracle.pregame_ticks().map(bota_core::rules::Schedule::of);
+    let schedule = oracle.schedule();
     let clock = src.game_tick();
     let shift = src.clock.map_or(0, |shift| shift.game);
     let before = state.as_ref().and_then(|mem| mem.prev_clock).map_or_else(
