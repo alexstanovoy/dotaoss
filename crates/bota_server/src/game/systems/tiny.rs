@@ -174,9 +174,7 @@ impl World {
                 continue;
             }
             let amp = self.outgoing_spell_amp_bp(Some(wave.caster), Dk::Magical);
-            let stun_mod = Mk::Marker {
-                effect: Ef::TINY_AVALANCHE_STUN,
-            };
+            let stun_mod = Mk::state(Ef::TINY_AVALANCHE_STUN, ModFlags::NONE);
             for enemy in self.enemy_area_targets(
                 wave.caster,
                 wave.center,
@@ -333,9 +331,7 @@ impl World {
         self.put_modifier_allegiant(
             grabbed,
             Modifier::new(
-                Mk::Marker {
-                    effect: Ef::TINY_TOSS,
-                },
+                Mk::state(Ef::TINY_TOSS, ModFlags::NONE),
                 Some(caster),
                 Some(Inflictor::Ability(Ab::TINY_TOSS)),
                 Some(u32::from(dur).saturating_add(1)),

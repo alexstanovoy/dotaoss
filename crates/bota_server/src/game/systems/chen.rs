@@ -406,9 +406,7 @@ impl World {
             .lv_ticks(caster, &CHEN_HOLY_PERSUASION_V.teleport_delay, level)
             .max(1);
         for &unit in &converts {
-            let kind = ModifierKind::Marker {
-                effect: EffectId::HOLY_PERSUASION_TELEPORT,
-            };
+            let kind = ModifierKind::state(EffectId::HOLY_PERSUASION_TELEPORT, ModFlags::NONE);
             let inflictor = Some(Inflictor::Ability(AbilityId::HOLY_PERSUASION));
             self.apply_modifier(
                 super::modifiers::ApplyCtx::fixed(unit),
@@ -513,9 +511,7 @@ impl World {
                 held.kind.effect_id() == EffectId::ANOINT
             });
         }
-        let kind = ModifierKind::Marker {
-            effect: EffectId::ANOINT,
-        };
+        let kind = ModifierKind::state(EffectId::ANOINT, ModFlags::NONE);
         let inflictor = Some(Inflictor::Ability(AbilityId::ANOINT));
         self.apply_modifier(
             super::modifiers::ApplyCtx::fixed(unit),

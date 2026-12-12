@@ -818,9 +818,7 @@ impl World {
     }
 
     fn empower_with_entangle(&mut self, caster: Entity, ticks: u32) {
-        let buff = ModifierKind::Marker {
-            effect: EffectId::LONE_DRUID_ENTANGLE_BUFF,
-        };
+        let buff = ModifierKind::state(EffectId::LONE_DRUID_ENTANGLE_BUFF, ModFlags::NONE);
         self.apply_ability_mod(
             caster,
             buff,

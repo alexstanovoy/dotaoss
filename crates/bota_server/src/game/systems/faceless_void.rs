@@ -249,9 +249,7 @@ impl World {
         self.disjoint(fv);
         self.cancel_action(fv);
         self.order_cast_off(fv);
-        let invuln = Mk::Marker {
-            effect: Ef::TIME_WALK,
-        };
+        let invuln = Mk::state(Ef::TIME_WALK, ModFlags::NONE);
         self.apply_ability_mod(fv, invuln, Some(fv), ability, Some(60));
         self.faceless_void.dashes.retain(|d| d.unit != fv);
         if self.faceless_void.dashes.len() >= MAX_TIME_WALK_DASHES {
@@ -477,9 +475,7 @@ impl World {
     }
 
     pub(super) fn apply_chronosphere(&mut self, zone: &GroundZone) {
-        let freeze = Mk::Marker {
-            effect: Ef::CHRONOSPHERE_FREEZE,
-        };
+        let freeze = Mk::state(Ef::CHRONOSPHERE_FREEZE, ModFlags::NONE);
         let buff = zone.modifier.expect("chronosphere caster buff");
         let owner_slot = self.owner.get(zone.owner).copied();
         let units: Vec<Entity> = self
@@ -564,9 +560,7 @@ impl World {
         let delay_ticks = self.lv_ticks(by, &d.delay, idx).max(1);
         let amp = self.outgoing_spell_amp_bp(Some(by), Dk::Magical);
 
-        let stun = Mk::Marker {
-            effect: Ef::TIME_LOCK_FREEZE,
-        };
+        let stun = Mk::state(Ef::TIME_LOCK_FREEZE, ModFlags::NONE);
         self.apply_ability_mod(on, stun, Some(by), Ab::TIME_LOCK, Some(stun_ticks));
         if bonus_dmg > 0 {
             self.push_piercing_spell_hit(Some(by), Ab::TIME_LOCK, on, bonus_dmg, Dk::Magical, amp);
@@ -718,9 +712,7 @@ impl World {
                     origin: dash.origin,
                     expires_tick: now.saturating_add(REVERSE_WINDOW_TICKS),
                 });
-            let ready = Mk::Marker {
-                effect: Ef::TIME_WALK_REVERSE_READY,
-            };
+            let ready = Mk::state(Ef::TIME_WALK_REVERSE_READY, ModFlags::NONE);
             self.apply_ability_mod(
                 dash.unit,
                 ready,

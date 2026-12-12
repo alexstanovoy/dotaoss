@@ -230,9 +230,7 @@ impl World {
     fn configure_lycan_wolf(&mut self, caster: Entity, wolf: Entity, level: usize, duration: u32) {
         self.apply_ability_mod(
             wolf,
-            ModifierKind::Marker {
-                effect: EffectId::LYCAN_WOLF,
-            },
+            ModifierKind::state(EffectId::LYCAN_WOLF, ModFlags::NONE),
             Some(caster),
             AbilityId::SUMMON_WOLVES,
             Some(duration),
@@ -276,9 +274,7 @@ impl World {
         if self.alive(wolf) && self.has_ability_slot(wolf, AbilityId::LYCAN_WOLF_INVISIBILITY) {
             self.apply_ability_stat_mod(
                 wolf,
-                ModifierKind::Marker {
-                    effect: EffectId::LYCAN_WOLF_INVIS,
-                },
+                ModifierKind::state(EffectId::LYCAN_WOLF_INVIS, ModFlags::NONE),
                 Some(wolf),
                 AbilityId::LYCAN_WOLF_INVISIBILITY,
                 None,
@@ -437,9 +433,7 @@ impl World {
         self.put_modifier(
             caster,
             Modifier::new(
-                ModifierKind::Marker {
-                    effect: EffectId::SHAPESHIFT_TRANSFORM,
-                },
+                ModifierKind::state(EffectId::SHAPESHIFT_TRANSFORM, ModFlags::NONE),
                 Some(caster),
                 Some(Inflictor::Ability(AbilityId::SHAPESHIFT)),
                 Some(delay),

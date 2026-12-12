@@ -162,9 +162,7 @@ impl World {
         for e in victims {
             self.apply_ability_stat_mod(
                 e,
-                ModifierKind::Marker {
-                    effect: EffectId::BURROWSTRIKE_STUN,
-                },
+                ModifierKind::state(EffectId::BURROWSTRIKE_STUN, ModFlags::NONE),
                 Some(caster),
                 ab,
                 Some(stun_ticks),
