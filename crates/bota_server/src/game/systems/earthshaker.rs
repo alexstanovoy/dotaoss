@@ -1,16 +1,16 @@
 //! Earthshaker's abilities: Fissure, Enchant Totem, Aftershock, Echo Slam, and innate Slugger.
 
 use bota_core::{
-    Control, ModifierKind, facing_towards, kind_def, rules, segment_distance_squared,
+    ModifierKind, facing_towards, kind_def, move_towards, rules, segment_distance_squared,
     slugger_body_damage,
 };
 use bota_proto::{
-    AbilityId, DamageKind, EffectId, Inflictor, RelocationCause, Target, Team, UnitKind, Vec2,
+    AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Team, UnitKind, Vec2,
 };
 
 use crate::engine::Entity;
 use crate::game::{
-    AreaQuery, Fissure, Hit, MAX_ACTIVE_FISSURES, Pierce, Radius, TrackingPayload,
+    AreaQuery, Fissure, Landing, Leaping, MAX_ACTIVE_FISSURES, Pierce, Radius, TrackingPayload,
     TrackingProjectile, World,
 };
 
@@ -27,22 +27,11 @@ impl World {
     }
 
     fn es_hit(&mut self, by: Entity, id: AbilityId, on: Entity, dmg: i32, amp: i32) {
-        self.hits.push_back(Hit::spell(
-            Some(by),
-            Some(Inflictor::Ability(id)),
-            on,
-            dmg,
-            DamageKind::Magical,
-            amp,
-        ));
+        self.push_spell_hit(Some(by), id, on, dmg, DamageKind::Magical, amp);
     }
 
-    fn es_stun(&mut self, by: Entity, id: AbilityId, eff: EffectId, on: Entity, ticks: u32) {
-        let kind = ModifierKind::Control {
-            control: Control::Stun,
-            effect: eff,
-        };
-        self.apply_ability_mod(on, kind, Some(by), id, Some(ticks));
+    fn es_stun(&mut self, by: Entity, id: AbilityId, effect: EffectId, on: Entity, ticks: u32) {
+        self.apply_ability_mod(on, ModifierKind::Marker { effect }, Some(by), id, Some(ticks));
     }
 
     fn es_dir(&self, caster: Entity, from: Vec2, to: Vec2) -> (i32, i32, bota_proto::Angle) {
@@ -109,18 +98,23 @@ impl World {
             let Some(u_pos) = self.pos(unit) else {
                 continue;
             };
-            let r = self.hull.get(unit).map_or(24, |h| h.collision.to_int());
-            if let Some((pref, opp)) = wall.push_candidates(u_pos, (dx, dy), r)
-                && let Some(pushed) = self.safe_fissure_push(unit, u_pos, pref, opp, r)
-            {
-                self.place_unit(unit, pushed, RelocationCause::Forced);
-                self.forget_walk(unit);
+            let distance = segment_distance_squared(u_pos, start, end);
+            // Placement tests the centre. Only the landing must clear the wall by the entire hull.
+            if distance < rules::units(wall.wall_radius).squared_raw() {
+                let body = self.landing_body(unit);
+                let obstacles = self.walking_obstacles(unit, &[]);
+                let limit = rules::units(rules::FISSURE_MAX_PUSH);
+                if let Some(at) = self.find_clear_space(body, u_pos, |at| {
+                    at.within(u_pos, limit) && obstacles.fissure_fits(at, body.radius)
+                }) {
+                    self.relocate_unit(unit, at, Default::default());
+                }
             }
             let hull = self
                 .hull
                 .get(unit)
                 .map_or(bota_proto::Fixed::ZERO, |h| h.bound);
-            if segment_distance_squared(u_pos, start, end) <= (hit_r + hull).squared_raw()
+            if distance <= (hit_r + hull).squared_raw()
                 && self.team.get(unit).is_some_and(|&t| t != side)
                 && !self.is_spell_blocked(unit, false)
             {
@@ -146,7 +140,7 @@ impl World {
         level: usize,
         target: Target,
     ) -> bool {
-        let Some((origin, side)) = self.es_caster(caster) else {
+        let Some(origin) = self.pos(caster).filter(|_| self.alive(caster)) else {
             return false;
         };
         let scepter = self.has_scepter(caster);
@@ -174,16 +168,25 @@ impl World {
             && spot != origin
         {
             let max_d = self.reach_of(caster, rules::ENCHANT_TOTEM_SCEPTER_DISTANCE);
-            let aim = if origin.within(spot, rules::units(max_d)) {
-                bota_core::clamp_to_map(spot)
-            } else {
-                let (dx, dy, _) = self.es_dir(caster, origin, spot);
-                bota_core::clamp_to_map(offset_by_milli(origin, dx, dy, max_d))
-            };
+            let aim = bota_core::clamp_to_map(move_towards(origin, spot, rules::units(max_d)));
             if let Some(t) = self.transform.get_mut(caster) {
                 t.facing = facing_towards(origin, aim);
             }
-            let leap = Fissure::totem_leap(caster, side, origin, aim, self.tick, (level + 1) as u8);
+            let ability = AbilityId::ENCHANT_TOTEM;
+            let level = (level + 1) as u8;
+            let mut leap = self.push_from(caster, Inflictor::Ability(ability), [origin, aim], Fixed::ZERO)
+                .in_arc(self.tick, rules::ENCHANT_TOTEM_SCEPTER_LEAP_TICKS,
+                    rules::ENCHANT_TOTEM_SCEPTER_HEIGHT, 0, Some(Landing {
+                        damage: 0,
+                        health_growth: None,
+                        level,
+                        kind: DamageKind::Magical,
+                        stun: 0,
+                        damage_amp_bp: rules::NOMINAL_BP,
+                        leap: Some(Leaping { ability, level, leaps_left: 0 }),
+                        area_radius: 0,
+                    }));
+            leap.effect = Some(EffectId::ENCHANT_TOTEM_LEAP);
             let _ = self.start_forced_motion(caster, leap);
         } else {
             self.trigger_aftershock(caster);
@@ -421,33 +424,5 @@ impl World {
     pub(crate) fn tick_earthshaker(&mut self) {
         let now = self.tick;
         self.fissures.retain(|f| now < f.expires_at);
-    }
-
-    fn safe_fissure_push(
-        &self,
-        unit: Entity,
-        from: Vec2,
-        pref: Vec2,
-        opp: Vec2,
-        radius: i32,
-    ) -> Option<Vec2> {
-        let max_push = rules::units(rules::FISSURE_MAX_PUSH);
-        let r = bota_proto::Fixed::from_int(radius);
-        let ok = |at: Vec2| {
-            self.landing_clear(unit, at) && self.walking_obstacles(unit, &[]).fissure_fits(at, r)
-        };
-        if ok(pref) {
-            return Some(pref);
-        }
-        if ok(opp) {
-            return Some(opp);
-        }
-        for aim in [pref, opp] {
-            let res = self.resolve_landing_for(unit, aim);
-            if res.cleared && res.at.within(from, max_push) {
-                return Some(res.at);
-            }
-        }
-        None
     }
 }
