@@ -27,8 +27,8 @@ pub const DEMO_ID: MapId = MapId(1);
 
 /// Hero lives lost across a side's seats before that side loses a Solo Mid match.
 pub const SOLO_MID_DEATH_LIMIT: u16 = 2;
-/// Standard Solo Mid training duration in simulation ticks, excluding pregame.
-pub const SOLO_MID_GAME_TICKS: u32 = rules::dota_ticks(rules::seconds(20 * 60));
+/// Solo Mid duration on the default game grid, excluding pregame.
+pub const SOLO_MID_GAME_TICKS: u32 = 20 * 60 * rules::TICKS_PER_SECOND;
 /// Standard Solo Mid training limit, including pregame.
 pub const SOLO_MID_TICK_CAP: u32 = rules::SOLO_MID_PREGAME_TICKS + SOLO_MID_GAME_TICKS;
 
