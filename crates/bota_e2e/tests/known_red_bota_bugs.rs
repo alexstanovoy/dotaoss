@@ -1215,7 +1215,6 @@ fn bota_bug_tidehunter_gush_reflected_by_lotus_orb() {
 /// - `bota`: `cast_omnislash` ignores Lotus Orb reflection completely.
 /// - Root cause: `crates/bota_core/src/heroes/juggernaut/definition.rs:39` + `juggernaut.rs:234`.
 #[test]
-#[ignore = "pv3 RED: W22 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_juggernaut_omnislash_reflected_by_lotus_orb() {
     let (mut s, [jugg, ds]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_juggernaut"))
@@ -1315,7 +1314,6 @@ fn bota_bug_juggernaut_blade_fury_scepter_does_not_disarm() {
 ///   impact, `has_scepter(reflector)` returns `false`, dropping the `-20%` MR reduction completely.
 /// - Root cause: `crates/bota_server/src/game/systems/item_runtime/spell_shields.rs:247-249` + `venomancer.rs:416`.
 #[test]
-#[ignore = "pv3 RED: W09 G-ARCH-8 cast instance"]
 fn bota_bug_lotus_orb_reflected_projectile_drops_caster_scepter() {
     let (mut s, [veno, alch, lina]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_venomancer"))

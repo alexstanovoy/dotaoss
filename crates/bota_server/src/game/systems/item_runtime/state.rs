@@ -2,7 +2,7 @@
 
 #[cfg(test)]
 use bota_proto::Team;
-use bota_proto::{Fixed, ItemId, SlotId, Vec2};
+use bota_proto::{AbilityId, Fixed, ItemId, SlotId, Talents, Target, Vec2};
 
 use super::vision::{DustZone, SmokeSpread};
 use crate::engine::{Fnv, StateHash};
@@ -28,6 +28,72 @@ pub(crate) struct GrapplePull {
     pub slow_ticks: u32,
 }
 
+/// The upgrades and talents of a cast's caster as it cast: a copy reads them wherever it lands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct CasterUpgrades {
+    pub scepter: bool,
+    pub shard: bool,
+    pub tree: Option<&'static bota_core::TalentTree>,
+    pub talent_keys: Option<&'static [&'static str; 8]>,
+    pub talents: Talents,
+}
+
+/// The channel a cast's executor holds for it, ended by its ability's hooks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct InstanceChannel {
+    pub target: Target,
+    pub ends_at: u32,
+    /// Whether the channel has run a tick yet.
+    pub ticked: bool,
+}
+
+/// One cast as it carries on past the moment it was cast (G-ARCH-8): who cast it at what
+/// level with which upgrades, who executes it in which role, and what still holds it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct CastInstance {
+    pub id: u32,
+    pub caster: Entity,
+    /// The unit whose body runs the cast: the caster for its own cast, the shield's wearer for
+    /// a reflected copy.
+    pub executor: Entity,
+    pub ability: AbilityId,
+    pub level: u8,
+    pub role: bota_core::CastRole,
+    pub upgrades: CasterUpgrades,
+    /// The debuff duration bonus (%) of the shield that sent a reflected copy back.
+    pub debuff_amp_pct: i16,
+    /// Missiles in flight that land as this cast.
+    pub carriers: Vec<Entity>,
+    pub channel: Option<InstanceChannel>,
+}
+
+impl StateHash for CastInstance {
+    fn state_hash(&self, fnv: &mut Fnv) {
+        fnv.u32(self.id);
+        self.caster.state_hash(fnv);
+        self.executor.state_hash(fnv);
+        self.ability.state_hash(fnv);
+        fnv.u8(self.level);
+        fnv.u8(self.role.depth());
+        fnv.u8(u8::from(self.upgrades.scepter) | u8::from(self.upgrades.shard) << 1);
+        self.upgrades.talents.state_hash(fnv);
+        fnv.i32(i32::from(self.debuff_amp_pct));
+        fnv.u32(self.carriers.len() as u32);
+        for missile in &self.carriers {
+            missile.state_hash(fnv);
+        }
+        match &self.channel {
+            None => fnv.u8(0),
+            Some(channel) => {
+                fnv.u8(1);
+                channel.target.state_hash(fnv);
+                fnv.u32(channel.ends_at);
+                fnv.u8(u8::from(channel.ticked));
+            }
+        }
+    }
+}
+
 /// Match state for item cooldowns and persistent item effects.
 /// Empty by default, contributing zero bytes to the world fingerprint when unused.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -51,32 +117,31 @@ pub struct ItemWaveCState {
     /// Sorted per-unit share of a whole unit of temporary mana spent but not yet taken off its
     /// grant, kept only while a grant lasts.
     pub(crate) temp_mana_fractions: Vec<(Entity, Fixed)>,
-    /// Debuff duration bonus (%) a reflected tracking missile carries from the shield that sent
-    /// it back: an active Counterspell's, never a Lotus Orb's.
-    pub(crate) reflected_debuff_amps: Vec<(Entity, i16)>,
-    /// In-flight tracking missiles spawned by a spell reflection (never reflected a second time).
-    pub(crate) reflected_missiles: Vec<Entity>,
-    /// Re-entrancy guard preventing Lotus Orb infinite reflection loops.
+    /// Casts that carry on past their cast: a reflected copy, while a missile or a channel holds
+    /// it. In the order they were made.
+    pub(crate) cast_instances: Vec<CastInstance>,
+    /// The casts running now, innermost last: never left over at a tick's end.
+    pub(crate) executing: Vec<u32>,
+    /// Read by the hero code while a reflected copy is cast; mirrors [`Self::executing`] and
+    /// goes with it once the heroes read their cast instance.
     pub reflecting: bool,
-    /// True only while an Echo Shell or Counterspell ability copy runs.
+    /// True only while an Echo Shell or Counterspell copy is cast; goes with [`Self::reflecting`].
     pub echo_cast: bool,
-    /// Scoped reflected debuff duration amplification (%) active during `reflecting`.
+    /// The debuff duration bonus (%) of the shield that sent the running copy back.
     pub reflect_debuff_amp_pct: i16,
-    /// While `echo_cast` runs, `(reflector, original_caster)` so `has_scepter`/`has_shard`
-    /// inherit the original caster's upgrades (Dota 7.38+).
-    pub reflect_source: Option<(Entity, Entity)>,
 }
 
 impl StateHash for ItemWaveCState {
     fn state_hash(&self, fnv: &mut Fnv) {
-        // `reflecting` is a synchronous call-stack re-entrancy guard, always false at
-        // tick/hash boundaries, so it is never serialized into persistent state hash.
+        // The running casts and their mirrors live on the call stack only: none is left at a
+        // tick's end, so none is hashed.
         debug_assert!(
-            !self.reflecting
-                && !self.echo_cast
-                && self.reflect_debuff_amp_pct == 0
-                && self.reflect_source.is_none(),
-            "reflecting re-entrancy guard must be false at state_hash boundary"
+            self.executing.is_empty(),
+            "a cast instance still runs at a state hash"
+        );
+        debug_assert!(
+            !self.reflecting && !self.echo_cast && self.reflect_debuff_amp_pct == 0,
+            "a reflected copy still runs at a state hash"
         );
         if !self.attack_proc_waits.is_empty() {
             fnv.u8(0x6E);
@@ -178,19 +243,12 @@ impl ItemWaveCState {
                 at.state_hash(fnv);
             }
         }
-        if !self.reflected_debuff_amps.is_empty() {
-            fnv.u8(0x75);
-            fnv.u32(self.reflected_debuff_amps.len() as u32);
-            for &(missile, pct) in &self.reflected_debuff_amps {
-                missile.state_hash(fnv);
-                fnv.i32(i32::from(pct));
-            }
-        }
-        if !self.reflected_missiles.is_empty() {
-            fnv.u8(0x76);
-            fnv.u32(self.reflected_missiles.len() as u32);
-            for &missile in &self.reflected_missiles {
-                missile.state_hash(fnv);
+        // 0x75 and 0x76 held the reflected missiles before cast instances carried them.
+        if !self.cast_instances.is_empty() {
+            fnv.u8(0x7E);
+            fnv.u32(self.cast_instances.len() as u32);
+            for instance in &self.cast_instances {
+                instance.state_hash(fnv);
             }
         }
         if !self.temp_mana_fractions.is_empty() {
@@ -253,12 +311,32 @@ impl crate::engine::Specimen for ItemWaveCState {
             }],
             cast_last_seen: vec![(crate::engine::Specimen::high(), Vec2::from_ints(100, 200))],
             temp_mana_fractions: vec![(crate::engine::Specimen::high(), Fixed::from_ratio(1, 3))],
-            reflected_debuff_amps: vec![(crate::engine::Specimen::high(), 25)],
-            reflected_missiles: vec![crate::engine::Specimen::high()],
+            cast_instances: vec![CastInstance {
+                id: 7,
+                caster: crate::engine::Specimen::high(),
+                executor: crate::engine::Specimen::high(),
+                ability: AbilityId::NOXIOUS_PLAGUE,
+                level: 3,
+                role: bota_core::CastRole::Reflected,
+                upgrades: CasterUpgrades {
+                    scepter: true,
+                    shard: true,
+                    tree: None,
+                    talent_keys: None,
+                    talents: Talents { bits: 5 },
+                },
+                debuff_amp_pct: 25,
+                carriers: vec![crate::engine::Specimen::high()],
+                channel: Some(InstanceChannel {
+                    target: crate::engine::Specimen::high(),
+                    ends_at: 300,
+                    ticked: true,
+                }),
+            }],
+            executing: Vec::new(),
             reflecting: false,
             echo_cast: false,
             reflect_debuff_amp_pct: 0,
-            reflect_source: None,
         }
     }
 }

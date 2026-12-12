@@ -2,7 +2,7 @@
 use super::applied::cooldown_after;
 use crate::game::{AbilityBook, Entity, Modifiers, Stats, Table, World};
 use bota_core::heroes::chaos_knight::data::CHAOS_KNIGHT_REALITY_RIFT_V as RIFT_V;
-use bota_core::{NeutralAbility, ReflectPolicy, Spell, ability_cooldown, rules};
+use bota_core::{NeutralAbility, Spell, ability_cooldown, rules};
 use bota_proto::{AbilityId, Target, Team};
 
 #[derive(Clone, Copy, Debug)]
@@ -70,56 +70,6 @@ pub(crate) struct SpellShield {
 }
 
 impl World {
-    pub(crate) fn spell_reflection(
-        &self,
-        caster: Entity,
-        target: Entity,
-        source_team: Team,
-        policy: ReflectPolicy,
-        reflected: bool,
-    ) -> Option<SpellReflection> {
-        let side = self
-            .team
-            .get(target)
-            .copied()
-            .filter(|&team| team != source_team)?;
-        (policy == ReflectPolicy::Reflect
-            && !reflected
-            && !self.item_wave_c.reflecting
-            && self.alive(caster)
-            && self.alive(target)
-            && self.has_echo_shell(target))
-        .then(|| SpellReflection {
-            target,
-            side,
-            counterspell: self.has_effect(target, bota_proto::EffectId::COUNTERSPELL),
-        })
-    }
-
-    /// Resolves one hostile spell against the target's shields. The caller applies any return
-    /// cast at its own cast or impact phase.
-    pub(crate) fn resolve_spell_shield(
-        &mut self,
-        caster: Entity,
-        target: Entity,
-        source_team: Team,
-        policy: ReflectPolicy,
-        reflected: bool,
-    ) -> SpellShield {
-        let reflection = self.spell_reflection(caster, target, source_team, policy, reflected);
-        let blocked = (policy == ReflectPolicy::BlockOnly
-            && self
-                .team
-                .get(target)
-                .is_some_and(|&team| team != source_team)
-            && self.has_echo_shell(target))
-            || self.try_spell_block(target, source_team);
-        SpellShield {
-            blocked,
-            reflection,
-        }
-    }
-
     /// None means the target is no longer eligible at its cast point.
     pub(crate) fn block_cast_target(
         &mut self,
