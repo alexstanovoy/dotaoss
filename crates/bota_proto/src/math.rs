@@ -8,6 +8,25 @@ use core::ops::{Add, AddAssign, Div, Mul, Neg, Sub, SubAssign};
 
 use serde::{Deserialize, Serialize};
 
+/// Why a value could not be represented in Q16.16.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum NumberError {
+    ZeroDenominator,
+    Overflow,
+}
+
+impl fmt::Display for NumberError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::ZeroDenominator => "fixed-point ratio over zero",
+            Self::Overflow => "fixed-point overflow",
+        })
+    }
+}
+
+impl core::error::Error for NumberError {}
+
 /// A fixed-point scalar in Q16.16 format.
 ///
 /// The integral range is `-32768..=32767` and the resolution is `1/65536`.
@@ -38,6 +57,44 @@ impl Fixed {
     /// Smallest step between two distinct values.
     pub const EPSILON: Fixed = Fixed { raw: 1 };
 
+    pub const fn from_raw(raw: i32) -> Self {
+        Self { raw }
+    }
+
+    pub const fn to_raw(self) -> i32 {
+        self.raw
+    }
+
+    /// Whole units, rejecting values outside the integral range.
+    pub const fn try_from_int(units: i32) -> Result<Self, NumberError> {
+        Self::try_from_ratio(units, 1)
+    }
+
+    /// An integer ratio truncated toward zero.
+    pub const fn try_from_ratio(num: i32, den: i32) -> Result<Self, NumberError> {
+        Self::ONE.try_mul_ratio(num, den)
+    }
+
+    /// Keep the product wide until after division. Only the quotient has to fit.
+    pub const fn try_mul_ratio(self, num: i32, den: i32) -> Result<Self, NumberError> {
+        match self.wide_ratio(num, den) {
+            None => Err(NumberError::ZeroDenominator),
+            Some(wide) => match Self::checked_from_i64(wide) {
+                Some(value) => Ok(value),
+                None => Err(NumberError::Overflow),
+            },
+        }
+    }
+
+    pub const fn try_scale_pct(self, pct: i32) -> Result<Self, NumberError> {
+        self.try_mul_ratio(pct, 100)
+    }
+
+    const fn wide_ratio(self, num: i32, den: i32) -> Option<i64> {
+        // Two i32 factors cannot produce i64::MIN, so only a zero divisor fails.
+        (self.raw as i64 * num as i64).checked_div(den as i64)
+    }
+
     /// A whole number of world units.
     pub const fn from_int(units: i32) -> Fixed {
         Fixed::from_i64((units as i64) << Self::FRAC_BITS)
@@ -47,7 +104,7 @@ impl Fixed {
     ///
     /// Panics when `den` is zero.
     pub const fn from_ratio(num: i32, den: i32) -> Fixed {
-        Fixed::from_i64(((num as i64) << Self::FRAC_BITS) / den as i64)
+        Self::ONE.mul_ratio(num, den)
     }
 
     /// The value times `num / den` in one step, rounded towards zero as [`Div`] rounds.
@@ -56,9 +113,10 @@ impl Fixed {
     /// 2000 hit point pool's 20% is 400, where `pool * Fixed::from_int(20)` would already have
     /// overflowed on its way there.
     pub const fn mul_ratio(self, num: i32, den: i32) -> Fixed {
-        debug_assert!(den != 0, "fixed-point ratio over zero");
-        // Two 32-bit factors need at most 63 bits: the product is exact.
-        Fixed::from_i64(self.raw as i64 * num as i64 / den as i64)
+        Self::from_i64(
+            self.wide_ratio(num, den)
+                .expect("fixed-point ratio over zero"),
+        )
     }
 
     /// `pct` percent of the value, rounded towards zero: [`Fixed::mul_ratio`] over 100.
@@ -103,11 +161,10 @@ impl Fixed {
 
     /// The quotient, or `None` when it does not fit or `rhs` is zero.
     pub const fn checked_div(self, rhs: Fixed) -> Option<Fixed> {
-        if rhs.raw == 0 {
-            return None;
+        match self.wide_ratio(Self::ONE.raw, rhs.raw) {
+            Some(wide) => Self::checked_from_i64(wide),
+            None => None,
         }
-        let wide = ((self.raw as i64) << Self::FRAC_BITS) / rhs.raw as i64;
-        Fixed::checked_from_i64(wide)
     }
 
     /// The value as an `f32`, for rendering.
@@ -181,8 +238,7 @@ impl Mul for Fixed {
 impl Div for Fixed {
     type Output = Fixed;
     fn div(self, rhs: Fixed) -> Fixed {
-        let wide = ((self.raw as i64) << Fixed::FRAC_BITS) / rhs.raw as i64;
-        Fixed::from_i64(wide)
+        self.mul_ratio(Self::ONE.raw, rhs.raw)
     }
 }
 
@@ -231,6 +287,15 @@ pub struct Angle {
     pub brads: u16,
 }
 
+impl Angle {
+    pub const fn from_brads(brads: u16) -> Self {
+        Self { brads }
+    }
+    pub const fn brads(self) -> u16 {
+        self.brads
+    }
+}
+
 /// A position or offset on the map, in world units.
 ///
 /// The map spans `0..=18432` on both axes, with the Radiant fountain in the
@@ -277,9 +342,9 @@ impl Vec2 {
         saturate(dx * dx + dy * dy)
     }
 
-    /// Whether `other` is no further away than `radius`.
+    /// A closed disk includes its boundary. A negative radius denotes an empty disk.
     pub const fn within(self, other: Vec2, radius: Fixed) -> bool {
-        self.distance_squared(other) <= radius.squared_raw()
+        radius.raw >= 0 && self.distance_squared(other) <= radius.squared_raw()
     }
 }
 
@@ -341,5 +406,46 @@ impl AddAssign for Vec2 {
 impl SubAssign for Vec2 {
     fn sub_assign(&mut self, rhs: Vec2) {
         *self = *self - rhs;
+    }
+}
+
+#[cfg(test)]
+mod contracts {
+    use super::*;
+
+    #[test]
+    fn negative_radii_never_match_even_at_the_origin() {
+        for radius in [Fixed::MIN, -Fixed::ONE, -Fixed::EPSILON] {
+            assert!(!Vec2::ZERO.within(Vec2::ZERO, radius));
+        }
+        assert!(Vec2::ZERO.within(Vec2::ZERO, Fixed::ZERO));
+    }
+
+    #[test]
+    fn invalid_divisors_and_overflow_are_distinct() {
+        assert_eq!(
+            Fixed::try_from_ratio(1, 0),
+            Err(NumberError::ZeroDenominator)
+        );
+        assert_eq!(
+            Fixed::ONE.try_mul_ratio(0, 0),
+            Err(NumberError::ZeroDenominator)
+        );
+        assert_eq!(
+            Fixed::try_from_ratio(i32::MIN, -1),
+            Err(NumberError::Overflow)
+        );
+        assert_eq!(Fixed::try_from_int(32768), Err(NumberError::Overflow));
+        assert_eq!(Fixed::MAX.try_scale_pct(101), Err(NumberError::Overflow));
+        assert_eq!(Fixed::MIN.try_mul_ratio(i32::MIN, i32::MIN), Ok(Fixed::MIN));
+        assert_eq!(Fixed::try_from_ratio(1, -3).unwrap().to_raw(), -21845);
+    }
+
+    #[test]
+    fn raw_units_and_brads_round_trip_all_bits() {
+        for raw in [i32::MIN, -1, 0, 1, i32::MAX] {
+            assert_eq!(Fixed::from_raw(raw).to_raw(), raw);
+        }
+        assert_eq!(Angle::from_brads(u16::MAX).brads(), u16::MAX);
     }
 }
