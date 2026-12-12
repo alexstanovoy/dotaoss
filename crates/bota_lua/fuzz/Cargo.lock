@@ -80,6 +80,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bota_bot"
+version = "0.1.0"
+dependencies = [
+ "bota_client_core",
+ "bota_core",
+ "bota_proto",
+ "rand_chacha",
+]
+
+[[package]]
 name = "bota_client_core"
 version = "0.1.0"
 dependencies = [
@@ -115,6 +125,7 @@ dependencies = [
 name = "bota_lua"
 version = "0.1.0"
 dependencies = [
+ "bota_bot",
  "bota_client_core",
  "bota_core",
  "bota_proto",
