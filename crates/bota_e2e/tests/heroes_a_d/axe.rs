@@ -380,8 +380,8 @@ fn counter_helix_scepter_reduces_only_physical_damage_to_axe_after_block() {
     assert_eq!((quill(&mut s), dagon(&mut s)), (q0, d0));
     s.hero(ally).at(arena_east(260)).set_pools(100, 100).hold();
     // The two independent rolls span the base damage spread before positive armor.
-    let spread = s.view(bb).attack_damage_max - s.view(bb).attack_damage_min;
-    assert!(land_attack(&mut s, bb, ally).abs_diff(atk_ally0) <= spread as u32);
+    let difference = bota_testkit::Interval::attack_difference(&s.view(bb));
+    difference.assert_contains(land_attack(&mut s, bb, ally) - atk_ally0, "attack on ally");
 }
 
 #[test]

@@ -542,11 +542,7 @@ fn sniper_keen_scope_uses_flat_damage_and_applies_to_buildings() {
         dmg
     };
     let (tc, tf) = (hit_tower(&mut s, 150), hit_tower(&mut s, 900));
-    assert!(
-        // Independent rolls span the base damage spread before the tower reductions.
-        (tf - tc).abs() <= s.view(snip).attack_damage_max - s.view(snip).attack_damage_min,
-        "Keen Scope must not apply to buildings: close={tc}, far={tf}"
-    );
+    bota_testkit::Interval::attack_difference(&s.view(snip)).assert_contains(tf - tc, "Keen Scope must not apply to buildings");
 }
 
 #[test]

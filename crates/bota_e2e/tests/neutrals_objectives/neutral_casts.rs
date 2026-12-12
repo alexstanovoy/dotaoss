@@ -1204,7 +1204,7 @@ fn searing_swoop_flies_an_800_by_400_loop_in_1_9_seconds_and_lands_where_it_rose
         max_dy >= Fixed::from_int(175) && max_dy <= Fixed::from_int(215),
         "max_dy={max_dy:?}"
     );
-    s.expect_near(dragon, origin, 20);
+    s.observe(dragon).pos.assert_eq(origin);
 }
 
 #[test]
@@ -1266,7 +1266,7 @@ fn searing_swoop_burns_65_75_85_85_a_second_for_5_6_7_9_seconds() {
         .unwrap()
         .center;
     s.hero(dire).at(first_fire).stop();
-    s.expect_near(dire, first_fire, 150);
+    s.observe(dire).pos.assert_eq(first_fire);
     s.advance(8.s());
     let burns = s
         .events_for(rad)

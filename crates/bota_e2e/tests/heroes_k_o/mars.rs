@@ -129,7 +129,7 @@ fn gods_rebuke_cone_crit_true_strike_knockback_slow_and_talents() {
     assert!(hits.len() == 1 && hits[0] > 150);
     assert_eq!(s.unit_view(behind).hp, behind_hp);
     s.expect_effect(foe, Ef::MARS_GODS_REBUKE_SLOW);
-    s.expect_near(foe, foe_pos_before + Vec2::from_ints(150, 0), 2);
+    s.observe(foe).pos.assert_eq(foe_pos_before + Vec2::from_ints(150, 0));
 
     // L15R (-1.5s God's Rebuke cooldown).
     let aim = s.view(foe).pos;
@@ -233,7 +233,7 @@ fn arena_of_blood_traps_spears_wall_blocks_projectiles_scepter_and_reset() {
         .by_ability(Ab::ARENA_OF_BLOOD)
         .amounts();
     assert!(!spears.is_empty() && spears.iter().all(|&d| d == 190));
-    s.expect_near(foe, center, 550);
+    s.observe(foe).pos.assert_within(center, bota_testkit::Interval::data("Arena of Blood radius", bota_proto::Fixed::ZERO..=bota_proto::Fixed::from_int(550)));
 
     // Enemy ranged attack projectile crossing Arena wall is blocked.
     s.measure(mars, |s| {
@@ -398,7 +398,7 @@ fn arena_of_blood_lets_a_blink_out_and_holds_a_blink_in() {
         .until_completed()
         .move_to(out);
     s.advance(1.s());
-    s.expect_near(foe, center, 550);
+    s.observe(foe).pos.assert_within(center, bota_testkit::Interval::data("Arena of Blood radius", bota_proto::Fixed::ZERO..=bota_proto::Fixed::from_int(550)));
 }
 
 #[test]

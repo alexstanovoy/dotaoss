@@ -50,7 +50,7 @@ fn wolf_bite_leaves_lycan_where_he_cast_it() {
     s.advance(500.ms());
     s.observe(lycan)
         .pos
-        .assert_near(arena_east(0), fixed!(0.01));
+        .assert_eq(arena_east(0));
 }
 
 #[test]
@@ -91,7 +91,7 @@ fn radiant_base_spot_west_of_mid_tier_three_gets_tower_armor() {
     s.advance(1.s());
     s.observe(pudge)
         .armor
-        .assert_near(own + fixed!(5), fixed!(0.01));
+        .assert_eq(own + fixed!(5));
 }
 
 #[test]

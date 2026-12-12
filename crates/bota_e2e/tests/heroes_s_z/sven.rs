@@ -157,7 +157,7 @@ fn storm_bolt_scepter_default_flies_invulnerable_with_bonus_damage() {
         .by(Ab::STORM_BOLT)
         .total();
     s.expect_no_effect(hero, Ef::STORMBOLT_HIDE);
-    s.expect_near(hero, s.view(foe).pos, 200);
+    s.observe(hero).pos.assert_eq(s.view(foe).pos - Vec2::from_ints(24 + 24 + bota_core::rules::STORM_BOLT_SCEPTER_LANDING_MARGIN, 0));
     // Scepter flight deals +180 bonus magical damage (320 + 180 = 500 -> > 234 plain).
     assert!(
         dmg > 300,
@@ -371,7 +371,7 @@ fn storm_bolt_alt_cast_releases_sven_when_target_dies_or_scepter_lost_mid_flight
     s.wait_death(foe);
     s.wait_effect_end(hero, Ef::STORMBOLT_HIDE);
     s.expect_no_status(hero, Sf::INVULNERABLE);
-    s.expect_near(hero, last_pos, 200);
+    s.observe(hero).pos.assert_eq(last_pos - Vec2::from_ints(24 + 24 + bota_core::rules::STORM_BOLT_SCEPTER_LANDING_MARGIN, 0));
 
     // 2. Losing Scepter mid-flight immediately releases Sven cleanly.
     let (mut s2, [hero2, foe2]) = scepter_bolt_duel(740);

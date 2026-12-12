@@ -62,7 +62,7 @@ fn fissure_damage_stun_push_wall_blocking_and_talents() {
         target_pos,
         "unit on Fissure line must be pushed aside"
     );
-    s.expect_near(foe, target_pos, rules::FISSURE_MAX_PUSH + 1);
+    s.observe(foe).pos.assert_within(target_pos, bota_testkit::Interval::data("Fissure fissure_max_distance_moved", bota_proto::Fixed::ZERO..=bota_proto::Fixed::from_int(rules::FISSURE_MAX_PUSH)));
 
     // Basic dispel (Lotus Orb) does not remove Fissure stun; strong dispel (Aphotic Shield) does.
     s.hero(ally_disp)
@@ -339,7 +339,7 @@ fn fissure_push_next_to_cliff_never_shoves_unit_into_impassable_terrain() {
 
     s.hero(es).cast_on(Ab::FISSURE, placed).until_damage_on(foe);
     let after = s.view(foe).pos;
-    s.expect_near(foe, placed, rules::FISSURE_MAX_PUSH + 1);
+    s.observe(foe).pos.assert_within(placed, bota_testkit::Interval::data("Fissure fissure_max_distance_moved", bota_proto::Fixed::ZERO..=bota_proto::Fixed::from_int(rules::FISSURE_MAX_PUSH)));
 
     // Wait for stun to expire and confirm foe is on walkable ground and can move away cleanly.
     s.wait_effect_end(foe, Ef::FISSURE_STUN);

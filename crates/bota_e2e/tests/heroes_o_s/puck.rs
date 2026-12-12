@@ -157,7 +157,7 @@ fn waning_rift_blink_damage_silence_bkb_and_talents() {
     log.damaged(immune).by(Ab::WANING_RIFT).assert_any();
     // On the 30 Hz tick grid the duration is exact.
     assert_eq!(s.view(puck).ability_cooldown_remaining(Ab::WANING_RIFT), 10.s(), "L20R Waning Rift CD");
-    s.expect_near(puck, arena_east(500), 80);
+    s.observe(puck).pos.assert_eq(arena_east(500));
     s.expect_status(foe, StatusFlags::SILENCED);
     s.expect_effect(immune, Ef::SILENCED);
     s.expect_no_status(immune, StatusFlags::SILENCED);

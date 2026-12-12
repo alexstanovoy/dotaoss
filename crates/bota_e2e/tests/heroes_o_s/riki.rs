@@ -88,8 +88,8 @@ fn riki_base_stats_innate_backstab_angle_potency_illusion_break_and_talent() {
     let (ill_behind, ill_front) = (ill_hit(&mut s, home_dx(120)), ill_hit(&mut s, home_dx(280)));
     // Two independent rolls, reduced by Manta and positive armor. No backstab term.
     let v = s.unit_view(ill);
-    let spread = v.attack_damage_max - v.attack_damage_min;
-    assert!((ill_behind - ill_front).abs() <= spread);
+    let difference = bota_testkit::Interval::attack_difference(&v);
+    difference.assert_contains(ill_behind - ill_front, "independent attacks");
 }
 
 #[test]

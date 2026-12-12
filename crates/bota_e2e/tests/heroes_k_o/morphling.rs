@@ -93,7 +93,7 @@ fn waveform_into_the_forest_lands_on_the_nearest_clear_spot() {
     s.wait_effect(morph, Ef::WAVEFORM);
     s.wait_effect_end(morph, Ef::WAVEFORM);
     assert_ne!(s.view(morph).pos, tree);
-    s.expect_near(morph, tree, 250);
+    s.observe(morph).pos.assert_within(tree, bota_testkit::Interval::data("planted tree plus hero hull, rounded up to a walk cell", bota_proto::Fixed::ZERO..=bota_proto::Fixed::from_int(bota_core::rules::TREE_RADIUS + bota_core::rules::WALK_CELL_SIZE)));
 }
 
 #[test]
@@ -842,10 +842,9 @@ fn bota_bug_waveform_ends_on_the_last_complete_step_inside_range() {
     s.wait_effect_end(morph, Ef::WAVEFORM);
     let steps = 700 * 30 / 1250;
     let x = ARENA_WEST.x + Fixed::from_ratio(1250, 30).mul_ratio(steps, 1);
-    // Each centred f32 addition around x=4096 can lose half of a 2^-11 unit.
     s.observe(morph)
         .pos
-        .assert_near(Vec2 { x, y: ARENA_WEST.y }, Fixed::from_ratio(steps, 4096));
+        .assert_eq(Vec2 { x, y: ARENA_WEST.y });
 }
 
 #[test]

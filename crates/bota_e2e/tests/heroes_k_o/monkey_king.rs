@@ -136,7 +136,7 @@ fn boundless_strike_shard_alt_cast_stops_at_staff_range() {
     s.wait_until(1.s(), "alt-cast stops at 1100u staff range", |s| {
         s.view(mk).forced.is_none() && s.view(mk).pos != start
     });
-    s.expect_near(mk, start + Vec2::from_ints(1100, 0), 25);
+    s.observe(mk).pos.assert_eq(start + Vec2::from_ints(1100, 0));
 }
 
 #[test]
@@ -497,7 +497,7 @@ fn wukong_soldiers_keep_owner_jingu_and_transfiguration_uses_ultimate_button() {
         target: Target::Pos(soldier_spot),
     });
     s.wait_effect(mk, Ef::WUKONGS_COMMAND_SOLDIER);
-    s.expect_near(mk, soldier_spot, 80);
+    s.observe(mk).pos.assert_eq(soldier_spot);
     s.expect_status(mk, Sf::INVULNERABLE);
 }
 

@@ -906,7 +906,7 @@ fn tempest_penalty_slow_miss_distance_independence_and_landed_damage() {
     let d = summon_double(&mut s, arc);
     s.hero(arc).hold();
     s.advance(12.s());
-    let spread = s.view(arc).attack_damage_max - s.view(arc).attack_damage_min;
+    let difference = bota_testkit::Interval::attack_difference(&s.view(arc));
     let main_hit = land_attack(&mut s, arc, foe);
     let dbl_hit = s
         .unit(d)
@@ -914,11 +914,7 @@ fn tempest_penalty_slow_miss_distance_independence_and_landed_damage() {
         .attack(foe)
         .until_hit_on(foe)
         .amounts_on(foe)[0];
-    assert!(
-        // Independent base rolls. Positive armor can only shrink their spread.
-        (dbl_hit - main_hit).abs() <= spread,
-        "main={main_hit}, dbl={dbl_hit}"
-    );
+    difference.assert_contains(dbl_hit - main_hit, "Tempest Double vs original");
 }
 
 #[test]

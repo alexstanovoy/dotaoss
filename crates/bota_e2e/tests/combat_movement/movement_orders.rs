@@ -79,7 +79,7 @@ fn movement_turning_building_avoidance_flying_separation_and_directional_move() 
         .at(west_of_t1)
         .move_to(east_of_t1)
         .until_arrived();
-    s.expect_near(hero, east_of_t1, 30);
+    s.observe(hero).pos.assert_within(east_of_t1, bota_testkit::Interval::data("Move arrival inside the hero hull", bota_proto::Fixed::ZERO..=s.view(hero).bound));
 
     s.hero(hero).at(west_of_t1).move_direction(east_of_t1);
     s.advance(2.s());
@@ -92,7 +92,7 @@ fn movement_turning_building_avoidance_flying_separation_and_directional_move() 
         .until_cast()
         .move_to(east_of_t1)
         .until_arrived();
-    s.expect_near(ww, east_of_t1, 30);
+    s.observe(ww).pos.assert_within(east_of_t1, bota_testkit::Interval::data("Move arrival inside the hero hull", bota_proto::Fixed::ZERO..=s.view(ww).bound));
 
     // 4. Standard (27/24) vs small-hull heroes (18/8) and overlap separation.
     assert_eq!(
@@ -131,7 +131,7 @@ fn body_navigation_around_waves_blocking_creeps_and_towers() {
     }
     let dest = arena_east(420);
     s.hero(rad).move_to(dest).until_arrived_within(6.s());
-    s.expect_near(rad, dest, 30);
+    s.observe(rad).pos.assert_within(dest, bota_testkit::Interval::data("Move arrival inside the hero hull", bota_proto::Fixed::ZERO..=s.view(rad).bound));
 
     let dire_t1 = s.tower(rad, Team::Dire, 1, 1);
     let t1_pos = s.unit_view(dire_t1).pos;
@@ -153,9 +153,18 @@ fn blink_dagger_clamps_to_1200_and_aether_lens_extends_to_1400() {
         .face_toward(offset(mid, 500, 500))
         .use_item_on(ItemId::BLINK_DAGGER, offset(mid, 2500, 2500))
         .until_cast();
-    // Aimed past its range, Blink Dagger blinks the full `blink_range` 1200 (Dota 7.42a build
-    // 6997 lands there); only the fixed-point position rounds.
-    assert!((dist(s.view(rad).pos, mid) - 1200.0).abs() <= 1e-3);
+    // Dota 7.42a clamps to the full blink_range. Both axes truncate 1200 / sqrt(2) to Q16.16.
+    let diagonal = |range: i32| {
+        let raw = i64::from(Fixed::from_int(range).raw);
+        let component = Fixed {
+            raw: (raw * raw / 2).isqrt() as i32,
+        };
+        mid + Vec2 {
+            x: component,
+            y: component,
+        }
+    };
+    assert_eq!(s.view(rad).pos, diagonal(1200));
 
     s.hero(rad)
         .item(ItemId::AETHER_LENS)
@@ -165,7 +174,7 @@ fn blink_dagger_clamps_to_1200_and_aether_lens_extends_to_1400() {
         .use_item_on(ItemId::BLINK_DAGGER, offset(mid, 2500, 2500))
         .until_cast();
     // Aether Lens adds `cast_range_bonus` 200: 1400.
-    assert!((dist(s.view(rad).pos, mid) - 1400.0).abs() <= 1e-3);
+    assert_eq!(s.view(rad).pos, diagonal(1200 + 200));
 }
 
 #[test]
@@ -188,7 +197,7 @@ fn force_staff_pushes_600_hides_in_fog_and_hurricane_pike_separates_both() {
     assert!(s.view_of(dire).units().all(|u| u.forced.is_none()));
     s.wait_forced_move_end_within(rad, 1.s());
     // `push_length` 600 over `push_time` 0.5 s; only the fixed-point position rounds.
-    assert!((dist(s.view(rad).pos, ARENA_WEST) - 600.0).abs() <= 1e-3);
+    assert_eq!(s.view(rad).pos, arena_east(600));
 
     // Hurricane Pike pushes both heroes apart by ~425u.
     s.hero(rad).refresh_hero(true, true).at(ARENA_WEST);
@@ -200,8 +209,8 @@ fn force_staff_pushes_600_hides_in_fog_and_hurricane_pike_separates_both() {
     s.wait_forced_move_end_within(rad, 1.s());
     s.wait_forced_move_end_within(dire, 1.s());
     // Hurricane Pike on an enemy pushes both `enemy_length` 425 apart.
-    assert!((dist(s.view(rad).pos, r0) - 425.0).abs() <= 1e-3);
-    assert!((dist(s.view(dire).pos, d0) - 425.0).abs() <= 1e-3);
+    assert_eq!(s.view(rad).pos, offset(r0, -425, 0));
+    assert_eq!(s.view(dire).pos, offset(d0, 425, 0));
 }
 
 #[test]
@@ -229,7 +238,7 @@ fn time_walk_and_waning_rift_aether_lens_land_at_exact_distances() {
         .face_toward(pk_dest)
         .cast_on(AbilityId::WANING_RIFT, pk_dest)
         .until_cast();
-    s.expect_near(puck, pk_dest, 25);
+    s.observe(puck).pos.assert_eq(pk_dest);
 }
 
 #[test]
@@ -536,7 +545,7 @@ fn shift_queue_chains_walks_casts_runs_with_courier_and_waits_out_disables() {
             .ability(AbilityId::RAZE_NEAR)
             .any()
     });
-    s.expect_near(sf, p1, 30);
+    s.observe(sf).pos.assert_eq(p1);
 
     // Queued walk waits out a Stun that interrupted a cast.
     s.hero(sf)
@@ -914,10 +923,7 @@ fn force_staff_crosses_earthshaker_fissure_wall() {
     s.wait_forced_move_end_within(axe, 1.s());
     assert!(s.view(axe).pos.x.to_int() >= ARENA_WEST.x.to_int() + 450);
     // `push_length` 600 over `push_time` 0.5 s, the Fissure wall no obstacle to it.
-    assert!(
-        (dist(s.view(axe).pos, ARENA_WEST) - 600.0).abs() <= 1e-3,
-        "Force Staff crosses Fissure cleanly for 600u"
-    );
+    assert_eq!(s.view(axe).pos, arena_east(600), "Force Staff crosses Fissure");
 }
 
 #[test]
@@ -961,7 +967,7 @@ fn blink_dagger_finds_clear_space_radially_around_blocked_tree() {
     s.hero(axe)
         .use_item_on(ItemId::BLINK_DAGGER, tree)
         .until_cast();
-    s.expect_near(axe, tree, 120);
+    s.observe(axe).pos.assert_within(tree, bota_testkit::Interval::data("planted tree plus hero hull, rounded up to a walk cell", bota_proto::Fixed::ZERO..=bota_proto::Fixed::from_int(bota_core::rules::TREE_RADIUS + bota_core::rules::WALK_CELL_SIZE)));
 }
 
 #[test]

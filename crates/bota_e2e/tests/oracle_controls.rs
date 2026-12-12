@@ -31,7 +31,7 @@ fn control_move_order_arrives_at_its_target() {
     s.advance(500.ms());
     s.observe(sven)
         .pos
-        .assert_near(Vec2::from_ints(8400, 4084), fixed!(0.01));
+        .assert_eq(Vec2::from_ints(8400, 4084));
 }
 
 #[test]
@@ -104,7 +104,7 @@ fn control_blink_dagger_lands_on_its_point_and_starts_its_cooldown() {
         .until_cast();
     s.observe(sven)
         .pos
-        .assert_near(east_of_base(900), fixed!(0.01));
+        .assert_eq(east_of_base(900));
     s.observe(sven)
         .item(Item::BLINK_DAGGER)
         .cooldown
@@ -169,13 +169,7 @@ fn control_move_speed_matches_distance_walked() {
     .build();
     s.hero(sven).move_to(east_of_base(900));
     s.advance(1.s());
-    s.observe(sven).pos.assert_near(
-        Vec2 {
-            x: fixed!(8735.833),
-            y: fixed!(4384),
-        },
-        fixed!(0.01),
-    );
+    s.observe(sven).pos.assert_eq(BASE + Vec2 { x: bota_proto::Fixed::from_ratio(325, 30).mul_ratio(31, 1), y: fixed!(0) });
 }
 
 /// Storm Bolt `AbilityCastRange` 600 on a target 900 away: the order walks Sven into range, then

@@ -449,7 +449,7 @@ fn moon_glaives_bounces_do_not_inherit_primary_target_critical_strike() {
     };
     // Bounces draw from the same attack range regardless of crit. The falloff
     // and positive armor can only shrink the spread.
-    assert!((c - n).abs() <= s.view(luna).attack_damage_max - s.view(luna).attack_damage_min);
+    bota_testkit::Interval::attack_difference(&s.view(luna)).assert_contains(c - n, "Moon Glaives with and without crit");
 }
 
 /// H2-094: Luna Lunar Blessing aura is global ONLY at night (NOT during daytime).

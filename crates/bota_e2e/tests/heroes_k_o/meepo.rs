@@ -735,7 +735,7 @@ fn poof_rejects_an_enemy_hero_illusion_owned_by_meepo() {
     let before = s.view(meepo).pos;
     let _ = s.hero(meepo).try_cast_on(Ab::POOF, copy);
     s.advance(2.s());
-    s.expect_near(meepo, before, 32);
+    s.observe(meepo).pos.assert_eq(before);
 }
 
 #[test]

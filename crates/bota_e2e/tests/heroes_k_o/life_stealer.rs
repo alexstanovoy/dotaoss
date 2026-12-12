@@ -139,7 +139,7 @@ fn open_wounds_decaying_slow_allied_lifesteal_and_scaling_cast_range() {
     s.hero(ls)
         .cast_on(Ab::OPEN_WOUNDS, foe)
         .until_effect(foe, Ef::OPEN_WOUNDS);
-    s.expect_near(ls, l4_start, 30);
+    s.observe(ls).pos.assert_eq(l4_start);
     assert_eq!(s.view(foe).move_speed.to_int(), 140);
     s.advance(4.s());
     assert_eq!(s.view(foe).move_speed.to_int(), 224);

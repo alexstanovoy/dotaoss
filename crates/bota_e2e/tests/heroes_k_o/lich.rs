@@ -530,7 +530,7 @@ fn chain_frost_slows_its_victim_by_its_movement_slow() {
     s.advance(100.ms());
     s.observe(sven)
         .move_speed
-        .assert_near(slowed(walk, slow), Fixed::ONE);
+        .assert_eq(slowed(walk, slow));
 }
 
 #[test]
@@ -551,7 +551,7 @@ fn a_frost_shield_pulse_slows_nearby_enemies_by_its_movement_slow() {
     s.advance(100.ms());
     s.observe(pudge)
         .move_speed
-        .assert_near(slowed(walk, -slow), Fixed::ONE);
+        .assert_eq(slowed(walk, -slow));
 }
 
 #[test]
@@ -580,7 +580,7 @@ fn frost_shield_cuts_the_damage_of_an_attack_by_its_damage_reduction() {
     s.observe_damage_since(mark, lich)
         .by_attack()
         .total()
-        .assert_in(after(least).floor() as i32..=after(most).ceil() as i32);
+        .assert_in(bota_testkit::Interval::data("Frost Shield attack roll after armor and reduction", after(least).floor() as i32..=after(most).ceil() as i32));
 }
 
 #[test]
@@ -601,7 +601,7 @@ fn ice_spire_slows_enemies_near_it_by_its_movement_slow() {
     s.wait_effect(pudge, Ef::LICH_ICE_SPIRE_DEBUFF);
     s.observe(pudge)
         .move_speed
-        .assert_near(slowed(walk, slow), Fixed::ONE);
+        .assert_eq(slowed(walk, slow));
 }
 
 /// Lich Frost Shield restores `1` pip per pulse to Ice Spire (fixed in Dota 7.42a).

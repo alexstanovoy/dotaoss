@@ -310,7 +310,7 @@ fn dragon_tail_has_base_splash_without_wyrms_wrath() {
         .until_cast()
         .at(arena_offset(0, 40))
         .hold();
-    s.expect_near(sven, s.view(axe).pos, 50);
+    s.observe(sven).pos.assert_eq(arena_offset(0, 40));
 
     let mark = s.checkpoint();
     s.hero(dk).cast_on(Ab::DRAGON_TAIL, axe).until_hit_on(axe);
