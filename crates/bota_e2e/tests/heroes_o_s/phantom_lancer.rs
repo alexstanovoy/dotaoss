@@ -445,9 +445,20 @@ fn phantom_lancer_scepter_phantom_rush_illusions_do_not_spawn_juxtapose() {
                 .is_some_and(|u| u.has_effect(Ef::PHANTOM_RUSH_BOOST))
         },
         |s| {
-            s.try_unit_view(ill)
-                .is_none_or(|u| u.action_phase.is_some())
+            s.try_unit_view(ill).is_none_or(|u| {
+                u.action_phase
+                    .is_some_and(|phase| phase.phase == bota_proto::UnitActionPhase::AttackWindup)
+            })
         },
     );
     assert!(rushed && max_ills.get() == init_ills);
+    // An image with 225 attack range can start a swing without ever getting
+    // within 200 of Axe's centre. Require a living image in actual melee reach.
+    let image = s.unit_view(ill);
+    let target = s.view(axe);
+    assert!(
+        image
+            .pos
+            .within(target.pos, image.attack_range + image.bound + target.bound)
+    );
 }

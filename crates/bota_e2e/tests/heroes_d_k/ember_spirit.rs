@@ -241,21 +241,36 @@ fn sleight_of_fist_skips_a_victim_that_turns_invisible_mid_sleight() {
 #[test]
 fn a_move_order_mid_dash_adds_no_walking_to_activate_fire_remnant() {
     // Pudge stands beyond Ember's attack acquisition, or Ember walks to him before the dash.
-    let (mut s, [ember, _]) = ember_duel(18, &[(Ab::FIRE_REMNANT, 3)], HeroId::PUDGE, 1600);
-    let remnant_pos = arena_east(900);
-    place_remnant(&mut s, ember, remnant_pos);
-
-    let line_y = s.view(ember).pos.y;
-    s.hero(ember)
-        .cast_on(Ab::ACTIVATE_FIRE_REMNANT, remnant_pos)
-        .until_effect(ember, Ef::FIRE_REMNANT_DASH)
-        .move_to(arena_offset(0, 2000));
+    let (mut s, ember, _) = order_move_during_remnant();
+    let line_y = ARENA_WEST.y;
+    assert!(s.view(ember).has_effect(Ef::FIRE_REMNANT_DASH));
     let drifted = s.observe_until(
         "Fire Remnant dash completes without Y drift",
         |s| s.view(ember).has_effect(Ef::FIRE_REMNANT_DASH) && s.view(ember).pos.y != line_y,
         |s| !s.view(ember).has_effect(Ef::FIRE_REMNANT_DASH),
     );
     assert!(!drifted, "Ember must not walk mid-dash");
+}
+
+fn order_move_during_remnant() -> (TestServer, SeatHandle, Vec2) {
+    let (mut s, [ember, _]) = ember_duel(18, &[(Ab::FIRE_REMNANT, 3)], HeroId::PUDGE, 1600);
+    let dest = arena_east(900);
+    place_remnant(&mut s, ember, dest);
+    s.hero(ember)
+        .cast_on(Ab::ACTIVATE_FIRE_REMNANT, dest)
+        .until_effect(ember, Ef::FIRE_REMNANT_DASH)
+        .move_to(arena_offset(0, 2000));
+    (s, ember, dest)
+}
+
+/// In Dota 7.42a a pending walk starts one frame after the dash ends. The
+/// first frame without the dash still shows Ember at the remnant itself.
+#[test]
+#[ignore = "pv3 RED: open bota bug, Ember walks on the dash landing frame"]
+fn bota_bug_fire_remnant_lands_before_resuming_a_pending_move() {
+    let (mut s, ember, dest) = order_move_during_remnant();
+    s.wait_effect_end(ember, Ef::FIRE_REMNANT_DASH);
+    s.observe(ember).pos.assert_eq(dest);
 }
 
 #[test]
