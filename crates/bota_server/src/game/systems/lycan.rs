@@ -230,7 +230,7 @@ impl World {
     fn configure_lycan_wolf(&mut self, caster: Entity, wolf: Entity, level: usize, duration: u32) {
         self.apply_ability_mod(
             wolf,
-            lycan_buff(EffectId::LYCAN_WOLF, ModFlags::NONE),
+            ModifierKind::state(EffectId::LYCAN_WOLF, ModFlags::NONE),
             Some(caster),
             AbilityId::SUMMON_WOLVES,
             Some(duration),
@@ -259,7 +259,7 @@ impl World {
             ModifierKind::stat_mod(
                 EffectId::LYCAN_WOLF_HIGHTAIL,
                 self.laid_stat(EffectId::LYCAN_WOLF_HIGHTAIL, wolf, 0).delta,
-                ModFlags::PHASED.and(ModFlags::UNBOUNDED_SPEED),
+                ModFlags::UNBOUNDED_SPEED,
             ),
             Some(wolf),
             AbilityId::LYCAN_WOLF_HIGHTAIL,
@@ -274,7 +274,7 @@ impl World {
         if self.alive(wolf) && self.has_ability_slot(wolf, AbilityId::LYCAN_WOLF_INVISIBILITY) {
             self.apply_ability_stat_mod(
                 wolf,
-                lycan_buff(EffectId::LYCAN_WOLF_INVIS, ModFlags::INVISIBLE),
+                ModifierKind::state(EffectId::LYCAN_WOLF_INVIS, ModFlags::NONE),
                 Some(wolf),
                 AbilityId::LYCAN_WOLF_INVISIBILITY,
                 None,
@@ -392,15 +392,15 @@ impl World {
         target: Target,
     ) -> Option<CooldownAdjust> {
         let uc = self.validate_unit_cast(caster, AbilityId::WOLF_BITE, target, None, false)?;
-        if uc.target == caster || self.team.get(uc.target) != Some(&uc.side) {
+        if uc.target == caster {
             return None;
         }
-        let ss_lvl = usize::from(
-            self.carried_level(caster, AbilityId::SHAPESHIFT)
-                .max(1)
-                .saturating_sub(1),
-        )
-        .min(2);
+        let rank = self.carried_level(caster, AbilityId::SHAPESHIFT);
+        let Some(level) = rank.checked_sub(1) else {
+            // The cast still costs mana and starts Wolf Bite's own cooldown.
+            return Some(CooldownAdjust::None);
+        };
+        let ss_lvl = usize::from(level);
         let dur = self.lv_ticks(caster, &LYCAN_SHAPESHIFT_V.duration, ss_lvl);
         self.put_stat_modifier(
             uc.target,
@@ -418,7 +418,7 @@ impl World {
         Some(CooldownAdjust::Set(self.ability_cooldown(
             caster,
             AbilityId::SHAPESHIFT,
-            (ss_lvl + 1) as u8,
+            rank,
         )))
     }
 
@@ -433,7 +433,7 @@ impl World {
         self.put_modifier(
             caster,
             Modifier::new(
-                lycan_buff(EffectId::SHAPESHIFT_TRANSFORM, ModFlags::NONE),
+                ModifierKind::state(EffectId::SHAPESHIFT_TRANSFORM, ModFlags::NONE),
                 Some(caster),
                 Some(Inflictor::Ability(AbilityId::SHAPESHIFT)),
                 Some(delay),
@@ -668,10 +668,6 @@ impl World {
             );
         }
     }
-}
-
-fn lycan_buff(effect: EffectId, flags: ModFlags) -> ModifierKind {
-    ModifierKind::state(effect, flags)
 }
 
 fn wolf_ability(id: AbilityId) -> AbilityState {

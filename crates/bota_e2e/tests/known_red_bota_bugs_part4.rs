@@ -292,11 +292,8 @@ fn bota_bug_ignite_burns_on_projectile_impact() {
         .assert_eq(8);
 }
 
-/// Dota adds True Form's full health bonus to the druid's current health.
-/// `crates/bota_server/src/game/systems/lone_druid.rs:1058` only raises maximum health,
-/// leaving the stat refresh to preserve the health ratio. Rule class is transformation health.
+/// True Form adds the full health bonus to both current and maximum health.
 #[test]
-#[ignore = "pv3 RED: W11 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_true_form_adds_its_full_health_bonus_to_current_health() {
     let (mut s, [druid]) = TestServer::arena([Seat::rad(HeroId::LONE_DRUID)
         .level(6)
@@ -306,7 +303,14 @@ fn bota_bug_true_form_adds_its_full_health_bonus_to_current_health() {
     .build();
     s.hero(druid).cast(Ab::LONE_DRUID_TRUE_FORM).until_cast();
     s.advance(2.s());
-    s.observe(druid).hp.assert_ge(700);
+    // Rank one adds 500. Level-six Strength is 20 + 5 × 2.7, giving 0.25 + 3.35
+    // HP/s. Two seconds of regeneration add 7 whole HP after truncation.
+    s.observe(druid).hp.assert_eq(707);
+    // The 25 s form expires without taking back the current HP it granted.
+    // 200 + 500 + floor(27 × 3.6) = 797, below the restored maximum of 860.
+    s.advance(25.s());
+    s.observe(druid).max_hp.assert_eq(860);
+    s.observe(druid).hp.assert_eq(797);
 }
 
 /// Dota leaves the first target unharmed during Lightning Storm's initial jump delay.
@@ -419,17 +423,14 @@ fn bota_bug_hunters_boomerang_rejects_the_caster_as_a_unit_target() {
         .assert_eq(0.s());
 }
 
-/// Dota starts Holy Persuasion's recall cooldown when Chen casts it on himself with no converts.
-/// `crates/bota_server/src/game/systems/chen.rs:409` rejects the cast on an empty control group.
-/// Rule class is self-cast eligibility.
+/// Holy Persuasion starts its recall cooldown even when Chen has no converts.
 #[test]
-#[ignore = "pv3 RED: W11 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_chen_can_cast_holy_persuasion_on_himself_without_converts() {
     let (mut s, [chen]) = TestServer::arena([Seat::rad(HeroId::CHEN)
         .learn(Ab::HOLY_PERSUASION, 1)
         .passive()])
     .build();
-    let _ = s.hero(chen).try_cast_on(Ab::HOLY_PERSUASION, chen);
+    s.hero(chen).cast_on(Ab::HOLY_PERSUASION, chen).until_cast();
     s.advance(800.ms());
     s.observe(chen)
         .ability(Ab::HOLY_PERSUASION)
@@ -759,11 +760,8 @@ fn bota_bug_tricks_of_the_trade_is_unavailable_while_riki_is_rooted() {
         .assert_eq(0.s());
 }
 
-/// Dota gives Riki the ethereal flag during Tricks of the Trade.
-/// `crates/bota_server/src/game/systems/stats.rs:3973` applies the generic banish flags
-/// for the channel without setting Ethereal. Rule class is channel status.
+/// Riki is ethereal and invulnerable during Tricks of the Trade.
 #[test]
-#[ignore = "pv3 RED: W11 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_tricks_of_the_trade_makes_riki_ethereal() {
     let (mut s, [riki]) = TestServer::arena([Seat::rad(HeroId::RIKI)
         .learn(Ab::TRICKS_OF_THE_TRADE, 1)

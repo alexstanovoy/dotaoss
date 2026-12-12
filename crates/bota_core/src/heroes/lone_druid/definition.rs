@@ -288,7 +288,8 @@ pub const SPIRIT_BEAR_SPIRIT_LINK: AbilityDef = ability_from_data(
 pub const HERO_DEF: HeroDef = hero_def!(data, imported, SPIRIT_BEAR, None);
 
 const EFFECTS: &[EffectDef] = &[
-    effect!(dispellable_debuff, LONE_DRUID_ENTANGLED),
+    effect!(dispellable_debuff, LONE_DRUID_ENTANGLED)
+        .with_states(crate::StateRow::always(crate::State::ROOTED)),
     effect!(buff, LONE_DRUID_ENTANGLE_BUFF),
     EffectDef {
         dynamic_allegiance: true,
@@ -300,7 +301,18 @@ const EFFECTS: &[EffectDef] = &[
         ..effect!(buff, LONE_DRUID_TRUE_FORM).with_stat(stats::true_form)
     },
     effect!(buff, SPIRIT_BEAR_RETURN),
-    effect!(buff, LONE_DRUID_STORED_SPIRIT),
+    effect!(buff, LONE_DRUID_STORED_SPIRIT).with_states(crate::StateRow::always(
+        crate::State::OUT_OF_GAME
+            .union(crate::State::HIDDEN_BODY)
+            .union(crate::State::TRUESIGHT_IMMUNE)
+            .union(crate::State::INVISIBLE)
+            .union(crate::State::INVULNERABLE)
+            .union(crate::State::ETHEREAL)
+            .union(crate::State::PHASED)
+            .union(crate::State::DISARMED)
+            .union(crate::State::MUTED)
+            .union(crate::State::ROOTED),
+    )),
 ];
 
 const EXTRA_ROWS: [&AbilityData; 7] = [

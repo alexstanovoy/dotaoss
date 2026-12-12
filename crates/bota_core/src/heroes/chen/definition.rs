@@ -2,7 +2,7 @@ unit!(510);
 
 abilities!(PENITENCE.with_block(BlockTiming::Impact),);
 
-/// Aimed at a creep to convert it, or at an allied hero to bring the converts to it.
+/// Chen can convert a creep, dismiss a convert or recall his army to himself.
 abilities!(
     HOLY_PERSUASION.with_targets(TargetFilter::HEROES_AND_BASIC),
     DIVINE_FAVOR,

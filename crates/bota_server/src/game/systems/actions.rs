@@ -1575,7 +1575,10 @@ impl World {
                 };
             }
             ActionPhase::After { progress } => {
-                if cross(progress, beats(stats.attack_backswing)).is_none() {
+                // A long backswing cannot postpone the next attack beyond its period.
+                if action.attack_cooldown > 0
+                    && cross(progress, beats(stats.attack_backswing)).is_none()
+                {
                     return false;
                 }
                 action.state = ActionState::Ready;

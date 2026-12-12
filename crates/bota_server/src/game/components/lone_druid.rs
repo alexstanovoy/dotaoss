@@ -64,17 +64,14 @@ pub struct BearHurt {
     pub until: u32,
 }
 
-/// One True Form: transforming until `changes_at`, then melee until `ends_at`.
+/// True Form starts with a windup, then grants flat health until its modifier ends.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct TrueFormRun {
     pub druid: Entity,
     pub level: u8,
     pub changes_at: u32,
     pub ends_at: u32,
-    pub changed: bool,
-    /// The maximum health the change added, which its end takes back to the point, whatever
-    /// the druid learned or lost meanwhile.
-    pub added_hp: i32,
+    pub added_hp: Option<i32>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, StateHash, Specimen)]

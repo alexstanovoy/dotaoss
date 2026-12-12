@@ -255,7 +255,6 @@ fn skills_bota_bug_shrink_ray_respects_debuff_immunity() {
 /// When the bear's Scepter saves Lone Druid, the stored spirit is out of the game without
 /// the stunned flag. The stored-body modifier must not project a conventional stun.
 #[test]
-#[ignore = "pv3 RED: W11 hero lane (layers of G-ARCH-1..8)"]
 fn skills_bota_bug_spirit_bear_does_not_stun_the_stored_druid() {
     let (mut s, [druid, bane]) = TestServer::arena([
         Seat::rad(HeroId::LONE_DRUID).passive(),
@@ -276,13 +275,21 @@ fn skills_bota_bug_spirit_bear_does_not_stun_the_stored_druid() {
     s.set_hp(druid, 100);
     s.hero(bane).cast_on(Ab::BRAIN_SAP, druid).until_cast();
     s.advance(166.ms());
-    s.observe(druid).alive.assert_true();
-    s.observe(druid).stunned.assert_false();
+    let stored = s.observe(druid);
+    stored.alive.assert_true();
+    stored.stunned.assert_false();
+    stored.silenced.assert_false();
+    stored.rooted.assert_true();
+    stored.disarmed.assert_true();
+    stored.muted.assert_true();
+    stored.ethereal.assert_true();
+    stored.invulnerable.assert_true();
+    stored.invisible.assert_true();
+    stored.phased.assert_true();
 }
 
 /// A hero's hull intersects the data-defined 500-unit Chronosphere at 510 units.
 #[test]
-#[ignore = "pv3 RED: W11 hero lane (layers of G-ARCH-1..8)"]
 fn skills_bota_bug_chronosphere_includes_the_targets_hull() {
     let (mut s, [void, sven, outside]) = TestServer::arena([
         Seat::rad(HeroId::FACELESS_VOID)

@@ -90,10 +90,8 @@ fn bota_bug_jetpack_moves_forward_without_a_move_order() {
         .assert_outside(ARENA_WEST, fixed!(1));
 }
 
-/// In Dota the Burrowstrike stun begins before its damage. In
-/// `crates/bota_server/src/game/systems/sand_king.rs:133` the hit is queued on cast.
+/// Burrowstrike stuns on contact and damages the victim when the knock-up ends.
 #[test]
-#[ignore = "pv3 RED: W11 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_burrowstrike_stuns_before_damage() {
     let (mut s, [sand_king, sven]) = TestServer::arena([
         Seat::rad(HeroId::SAND_KING)
@@ -111,6 +109,12 @@ fn bota_bug_burrowstrike_stuns_before_damage() {
     s.observe_damage(sven)
         .by_ability(Ab::BURROWSTRIKE)
         .assert_eq(0);
+    // The 0.52 s knock-up lasts ceil(0.52 × 30) = 16 ticks. Rank four deals
+    // 290 magical damage against Sven's 27% resistance, rounded up to 212.
+    s.advance(500.ms());
+    s.observe_damage(sven)
+        .by_ability(Ab::BURROWSTRIKE)
+        .assert_eq(212);
 }
 
 /// Dota disarms Clinkz during Burning Barrage. Its channel modifier in
@@ -213,17 +217,25 @@ fn bota_bug_ravage_phases_victim_during_lift() {
     s.observe(sven).phased.assert_true();
 }
 
-/// Dota conceals Sand King as Sand Storm starts. The setup in
-/// `crates/bota_server/src/game/systems/sand_king.rs:281` delays the initial concealment.
+/// Sand Storm conceals its caster immediately. Its fade delay applies after revealing actions.
 #[test]
-#[ignore = "pv3 RED: W11 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_sand_storm_conceals_sand_king_on_cast() {
     let (mut s, [sand_king]) = TestServer::arena([Seat::rad(HeroId::SAND_KING)
         .learn(Ab::SAND_STORM, 1)
+        .item("item_phase_boots")
         .passive()])
     .build();
     s.hero(sand_king).cast(Ab::SAND_STORM).until_cast();
     s.advance(166.ms());
+    s.observe(sand_king).invisible.assert_true();
+    s.hero(sand_king).use_item("item_phase_boots").until_cast();
+    let revealed = s.observe(sand_king);
+    revealed.invisible.assert_false();
+    revealed
+        .has_effect(bota_proto::EffectId::SAND_STORM)
+        .assert_true();
+    // Only a reveal makes the caster wait the 0.7 s fade delay (21 ticks).
+    s.advance(700.ms());
     s.observe(sand_king).invisible.assert_true();
 }
 
