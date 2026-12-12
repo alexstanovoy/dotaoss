@@ -1,5 +1,5 @@
 //! Connect Workshop hero selection and the gameplay VM to the SDK runner.
-use super::worker::{WorkerPermit, draft_frame, prepare_draft, setup, validate_config};
+use super::worker::{WorkerPermit, prepare_draft, setup, validate_config};
 use super::{HeroSelection, NativeConfig, NativeError, NativeTeam};
 use crate::{BotSeat, LuaTeam, ModuleBank};
 use bota_client_core::{Lobby, Net, Seated};
@@ -14,8 +14,7 @@ impl Selection for LuaTeam {
     }
 
     fn propose(&mut self, map: MapId, rules: bota_proto::RulePreset, lobby: &Lobby, tick: u32, prior_failures: &mut u32) -> io::Result<Proposals> {
-        self.refresh_selection_lobby(map, rules, lobby).map_err(setup).map_err(io::Error::other)?;
-        let outcome = draft_frame(self, tick, prior_failures).map_err(io::Error::other)?;
+        let outcome = self.draft(map, rules, lobby, tick, prior_failures).map_err(io::Error::other)?;
         Ok(Proposals {
             seats: self.selection_proposals(),
             actions: self.take_cm_actions(),

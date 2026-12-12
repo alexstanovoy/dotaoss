@@ -252,7 +252,7 @@ fn clock_now(monotonic: bool) -> u64 {
         0
     }
 }
-pub(crate) fn cpu_now() -> u64 {
+pub fn cpu_now() -> u64 {
     clock_now(false)
 }
 /// The monotonic clock of the per-call timers. The thread's CPU clock is a system call on Linux,

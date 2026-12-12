@@ -1,19 +1,11 @@
-use std::sync::Arc;
-use bota_bot::draft::{MAX_FRAMES, cm_captain_for as cm_captain, cm_hero_available, cm_team_picks, fallback};
+use bota_bot::draft::{MAX_FRAMES, cm_captain_for as cm_captain, cm_fallback, cm_team_picks};
 
 use bota_client_core::Lobby;
 use bota_proto::{CaptainsModePhase, CaptainsModeState, ServerMsg, Team};
-use bota_server::local::LocalLobby;
+use bota_gym::LocalLobby;
 
 use super::{Result, TEAMS, binding, options::Options};
-use crate::{
-    BotSeat, CmAction, Keys, LuaTeam, ModuleBank,
-    modules::Sources,
-    native::{
-        HeroSelection,
-        worker::{draft_frame, replay_draft_frames},
-    },
-};
+use bota_lua::{BotSeat, CmAction, Keys, LuaTeam, ModuleBank, native::{HeroSelection, Pack as Scripts}};
 
 const CM_STEP_MS: u32 = 500;
 const MAX_CM_ARENA_STEPS: u32 = 3_000;
@@ -60,7 +52,7 @@ pub(super) struct DraftStats {
 pub(super) struct Pack {
     side: usize,
     seats: Vec<BotSeat>,
-    sources: Arc<Sources>,
+    sources: Scripts,
     frames: Vec<ServerMsg>,
     draft_stats: DraftStats,
 }
@@ -83,7 +75,7 @@ impl Pack {
         Ok(Self {
             side,
             seats,
-            sources: modules.freeze(options.limits).map_err(binding)?,
+            sources: Scripts::new(modules,options.limits).map_err(binding)?,
             frames: Vec::new(),
             draft_stats: DraftStats::default(),
         })
@@ -94,22 +86,13 @@ impl Pack {
             hash: options.hash[self.side],
             random: options.seed,
         };
-        let mut lua = LuaTeam::new_arena(
-            TEAMS[self.side],
-            &self.seats,
-            options.limits,
-            options.initialization_fuel,
-            keys,
-        )
-        .map_err(binding)?;
-        lua.set_sources(self.sources.clone()).map_err(binding)?;
-        Ok(lua)
+        Ok(self.sources.team(TEAMS[self.side], &self.seats, options.initialization_fuel, keys).map_err(binding)?)
     }
 
     pub(super) fn gameplay(&self, options: &Options) -> Result<LuaTeam> {
         let mut lua = self.lua(options)?;
         if !self.frames.is_empty() {
-            replay_draft_frames(&mut lua, options.map, options.rules, &self.frames)?;
+            lua.replay_selection(options.map, options.rules, &self.frames)?;
         }
         lua.load_pack().map_err(binding)?;
         Ok(lua)
@@ -191,10 +174,7 @@ fn select_captains_mode(
                 && let Some(drafts) = drafts.as_mut()
             {
                 let draft = &mut drafts[side];
-                draft
-                    .refresh_selection_lobby(options.map, options.rules, &public)
-                    .map_err(binding)?;
-                let outcome = draft_frame(draft, side_frames[side] * 2, &mut prior_failures[side])?;
+                let outcome = draft.draft(options.map, options.rules, &public, side_frames[side] * 2, &mut prior_failures[side])?;
                 side_frames[side] += 1;
                 packs[side].draft_stats.failures += u64::from(outcome.failures);
                 packs[side].draft_stats.fuel_exhaustions += u64::from(outcome.fuel_exhaustions);
@@ -202,7 +182,7 @@ fn select_captains_mode(
                     abandoned[side] = true;
                     packs[side].draft_stats.fallback = true;
                 }
-                if packs[side].sources.prepare && !outcome.init_failed {
+                if packs[side].sources.workshop() && !outcome.init_failed {
                     packs[side].frames.push(state.clone());
                 }
                 let actions = draft.take_cm_actions();
@@ -223,7 +203,8 @@ fn select_captains_mode(
             server.advance_cm(CM_STEP_MS);
         }
     }
-    while !server.cm_is_complete() {
+    for _ in 0..MAX_CM_ARENA_STEPS {
+        if server.cm_is_complete() { break; }
         let Some(step) = server
             .cm_draft()
             .and_then(bota_core::CaptainsModeDraft::next_clock_boundary_ms)
@@ -269,58 +250,21 @@ fn cm_fallback_step(server: &mut LocalLobby, pack: &Pack, public: &Lobby) -> boo
         return false;
     };
     let team = TEAMS[pack.side];
-    match cm.phase {
-        CaptainsModePhase::Intro => false,
-        CaptainsModePhase::CaptainPick => {
-            if cm_captain(cm, team).is_none() {
-                let first = pack.seats[0].slot;
-                server.cm_set_captain(first, first)
-            } else {
-                false
-            }
-        }
-        CaptainsModePhase::Ban { team: active, .. } if active == team => {
-            let Some(cap) = cm_captain(cm, team) else {
-                return false;
-            };
-            public
-                .heroes
-                .iter()
-                .copied()
-                .find(|&hero| cm_hero_available(cm, hero))
-                .is_some_and(|hero| server.cm_ban(cap, hero))
-        }
-        CaptainsModePhase::Pick { team: active, .. } if active == team => {
-            let Some(cap) = cm_captain(cm, team) else {
-                return false;
-            };
-            let preferred = pack.seats.first().map(|seat| seat.hero);
-            fallback(preferred, &public.heroes)
-                .find(|&hero| cm_hero_available(cm, hero))
-                .is_some_and(|hero| server.cm_pick(cap, hero))
-        }
-        CaptainsModePhase::HeroAssign => {
-            let pool = cm_team_picks(cm, team);
-            let mut acted = false;
-            for seat in &pack.seats {
-                let assigned = public
-                    .slots
-                    .iter()
-                    .any(|row| row.slot == seat.slot && row.hero.is_some());
-                if assigned {
-                    continue;
-                }
-                for &hero in pool {
-                    if server.pick_and_ready(seat.slot, hero) {
-                        acted = true;
-                        break;
-                    }
-                }
-            }
-            acted
-        }
-        _ => false,
+    let first=pack.seats[0];
+    if let Some(action) = cm_fallback(cm,team,&public.heroes,Some(first.slot),Some(first.hero)) {
+        return apply_local_cm_actions(server,pack,cm,&[action]);
     }
+    if cm.phase!=CaptainsModePhase::HeroAssign {
+        return false;
+    }
+    let pool=cm_team_picks(cm,team);
+    let mut acted=false;
+    for seat in &pack.seats {
+        if !public.slots.iter().any(|row|row.slot==seat.slot && row.hero.is_some()) {
+            acted |= pool.iter().any(|&hero|server.pick_and_ready(seat.slot,hero));
+        }
+    }
+    acted
 }
 
 fn select_packs(server: &mut LocalLobby, packs: &mut [Pack; 2], options: &Options) -> Result<()> {
@@ -344,15 +288,12 @@ fn select_packs(server: &mut LocalLobby, packs: &mut [Pack; 2], options: &Option
             {
                 continue;
             }
-            draft
-                .refresh_selection_lobby(options.map, options.rules, &public)
-                .map_err(binding)?;
-            let outcome = draft_frame(draft, frame * 2, &mut prior_failures[pack.side])?;
+            let outcome = draft.draft(options.map, options.rules, &public, frame * 2, &mut prior_failures[pack.side])?;
             pack.draft_stats.failures += u64::from(outcome.failures);
             pack.draft_stats.fuel_exhaustions += u64::from(outcome.fuel_exhaustions);
             let frame_cap = frame + 1 == MAX_FRAMES;
             pack.draft_stats.fallback |= outcome.fallback || (frame_cap && !outcome.complete);
-            if pack.sources.prepare && !outcome.init_failed {
+            if pack.sources.workshop() && !outcome.init_failed {
                 pack.frames.push(state.clone());
             }
             submit(

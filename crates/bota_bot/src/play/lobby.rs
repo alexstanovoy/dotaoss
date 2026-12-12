@@ -1,5 +1,5 @@
 //! Lobby driver for the current synchronous transport. The lobby remains authoritative.
-use crate::draft::{BotSeat, CmAction, MAX_FRAMES, cm_captain_for, cm_hero_available, cm_team_picks, fallback};
+use crate::draft::{BotSeat, CmAction, MAX_FRAMES, cm_captain_for, cm_team_picks, cm_fallback};
 use bota_client_core::{Lobby, Net, Seated, Transport};
 use bota_proto::{
     CaptainsModePhase, CaptainsModeState, ClientMsg, HeroId, MapId, MatchInfo, PickPhase,
@@ -404,67 +404,20 @@ impl<'a> LiveDraft<'a> {
         cm: &CaptainsModeState,
     ) -> io::Result<()> {
         let team = config.team;
-        match cm.phase {
-            CaptainsModePhase::Intro => {}
-            CaptainsModePhase::CaptainPick => {
-                if cm_captain_for(cm, team).is_none() && !self.cm_captain_sent {
-                    let all_team_bots = self
-                        .lobby
-                        .slots
-                        .iter()
-                        .filter(|row| row.team == team)
-                        .all(|row| connections.iter().any(|(_, s)| s.slot == row.slot));
-                    if (all_team_bots || cm.phase_left_ms <= 2_000)
-                        && let Some((link, seated)) = connections.first_mut()
-                    {
-                        link.send(&ClientMsg::SetCaptain { slot: seated.slot })?;
-                        self.cm_captain_sent = true;
-                    }
-                }
-            }
-            CaptainsModePhase::Ban { team: active, .. }
-                if active == team && self.cm_last_phase_sent != Some(cm.phase) =>
-            {
-                if let Some(captain) = cm_captain_for(cm, team)
-                    && let Some((link, _)) = connections
-                        .iter_mut()
-                        .find(|(_, seated)| seated.slot == captain)
-                    && let Some(hero) = self
-                        .lobby
-                        .heroes
-                        .iter()
-                        .copied()
-                        .find(|&h| cm_hero_available(cm, h))
-                {
-                    link.send(&ClientMsg::CmBan { hero })?;
-                    self.cm_last_phase_sent = Some(cm.phase);
-                }
-            }
-            CaptainsModePhase::Pick { team: active, .. }
-                if active == team && self.cm_last_phase_sent != Some(cm.phase) =>
-            {
-                if let Some(captain) = cm_captain_for(cm, team)
-                    && let Some((link, _)) = connections
-                        .iter_mut()
-                        .find(|(_, seated)| seated.slot == captain)
-                {
-                    let picked_so_far = cm_team_picks(cm, team).len();
-                    let preferred = config.seats.get(picked_so_far).map(|s| s.hero);
-                    let hero = fallback(preferred, &self.lobby.heroes)
-                        .find(|&h| cm_hero_available(cm, h));
-                    if let Some(hero) = hero {
-                        link.send(&ClientMsg::CmPick { hero })?;
-                        self.cm_last_phase_sent = Some(cm.phase);
-                    }
-                }
-            }
-            CaptainsModePhase::HeroAssign => {
-                self.apply_cm_hero_assign(connections, team, cm, &[], true)?;
-            }
-            _ => {}
+        if cm.phase == CaptainsModePhase::HeroAssign {
+            return self.apply_cm_hero_assign(connections,team,cm,&[],true);
+        }
+        let all_bots = self.lobby.slots.iter().filter(|row| row.team==team)
+            .all(|row|connections.iter().any(|(_,s)|s.slot==row.slot));
+        let captain = connections.first().filter(|_| all_bots || cm.phase_left_ms <= 2_000)
+            .map(|(_,s)| s.slot);
+        let preferred = config.seats.get(cm_team_picks(cm,team).len()).map(|s|s.hero);
+        if let Some(action) = cm_fallback(cm, team, &self.lobby.heroes, captain, preferred) {
+            self.apply_cm_actions(connections,team,cm,&[action])?;
         }
         Ok(())
     }
+
     pub fn proposals(
         &mut self,
         map: Option<MapId>,

@@ -3,7 +3,7 @@ use std::{ffi::OsString, path::PathBuf};
 use bota_proto::{HeroId, MapId, RulePreset};
 
 use super::Result;
-use crate::{
+use bota_lua::{
     Limits, SCRIPT_LIMITS,
     native::{HeroSelection, cli},
 };
@@ -56,7 +56,7 @@ impl Default for Options {
             same_heroes: true,
             selection: HeroSelection::Pack,
             limits: SCRIPT_LIMITS,
-            initialization_fuel: crate::native::DEFAULT_INITIALIZATION_FUEL,
+            initialization_fuel: bota_lua::native::DEFAULT_INITIALIZATION_FUEL,
             parallel: false,
             summary: None,
         }
@@ -123,7 +123,7 @@ impl Options {
             }
             "--init-fuel" => {
                 self.initialization_fuel =
-                    cli::parse_bounded(flag, value, crate::MAX_INITIALIZATION_FUEL)?;
+                    cli::parse_bounded(flag, value, bota_lua::MAX_INITIALIZATION_FUEL)?;
             }
             _ => return Err(format!("unknown option {flag}").into()),
         }

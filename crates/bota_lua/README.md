@@ -1,6 +1,6 @@
 # bota_lua
 
-Lua bot API bindings over filtered `ClientSession` observations. Language execution,
+Workshop bindings for `bota_bot`. Each `LuaTeam` implements `Bot` over filtered `ClientSession` observations. Language execution,
 collection, module-name validation and interpreter limits are provided by `luagee`.
 The binding issues ordinary `IssuedOrder`s; it changes no simulation rules.
 
@@ -146,7 +146,7 @@ assumes `dota` with `default` rules for larger lobbies and `solo_mid` for two-se
 `--selection fixed` skips draft `Think`. The default `--selection pack`
 runs it against the live lobby. Both use `--hero` as a fallback and load
 gameplay scripts after the server confirms the final picks.
-It connects directly using `bota_client_core`. `BOTA_SEATS` accepts
+The `bota_bot` runner drives the joined seats. `BOTA_SEATS` accepts
 server-style `key_hex:team:name[:kind]` reservations; only the selected team's bot
 seats are used. Without credentials it joins one unreserved seat. Keys never belong
 on the command line.
@@ -171,9 +171,11 @@ without copying source into the repository. `fuzz/fuzz_targets/lua_binding.rs` (
 a fuzz workspace of its own run with `fuzz/fuzz.sh`) drives Lua source, hostile arguments,
 collection modes and varied game states.
 
+For a local match run the [gym arena example](../bota_gym/README.md).
+
 ## Built-in fallback contracts
 
-The fallback uses catalogue data and received observations. Its fixed policy and work bounds are:
+The fallback shares `bota_bot::stock` with native bots and uses catalogue data and received observations. Its fixed policy and work bounds are:
 
 | Choice | Classification | Evidence or reason |
 |---|---|---|

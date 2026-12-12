@@ -556,7 +556,7 @@ fn build_from_sources(
 pub(super) const MAX_DRAFT_FAILURES: u32 = 3;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) struct DraftOutcome {
+pub struct DraftOutcome {
     pub complete: bool,
     pub failures: u32,
     pub fuel_exhaustions: u32,

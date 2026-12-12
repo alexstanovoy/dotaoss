@@ -1,5 +1,5 @@
 //! Draft proposals and fallback choices over the public lobby.
-use bota_proto::{HeroId, SlotId, Team, CaptainsModeState};
+use bota_proto::{HeroId, SlotId, Team, CaptainsModeState, CaptainsModePhase};
 
 pub const SELECTION_TICKS: u32 = (bota_core::rules::PICK_SECS + bota_core::rules::PICK_PENALTY_SECS) as u32
     * bota_core::rules::TICKS_PER_SECOND;
@@ -46,4 +46,24 @@ pub fn cm_hero_available(cm: &CaptainsModeState, hero: HeroId) -> bool {
 /// Try the seat's requested hero first and then the disclosed roster in order.
 pub fn fallback(preferred: Option<HeroId>, heroes: &[HeroId]) -> impl Iterator<Item = HeroId> + '_ {
     preferred.into_iter().chain(heroes.iter().copied())
+}
+
+/// Fallback for a side without an active selection callback. A host with human players may
+/// withhold the suggested captain until the end of the captain selection window.
+pub fn cm_fallback(
+    cm: &CaptainsModeState,
+    team: Team,
+    heroes: &[HeroId],
+    captain: Option<SlotId>,
+    preferred: Option<HeroId>,
+) -> Option<CmAction> {
+    match cm.phase {
+        CaptainsModePhase::CaptainPick if cm_captain_for(cm,team).is_none() =>
+            captain.map(|slot| CmAction::SetCaptain {slot}),
+        CaptainsModePhase::Ban {team:active,..} if active==team =>
+            heroes.iter().copied().find(|&hero|cm_hero_available(cm,hero)).map(|hero|CmAction::Ban{hero}),
+        CaptainsModePhase::Pick {team:active,..} if active==team =>
+            fallback(preferred,heroes).find(|&hero|cm_hero_available(cm,hero)).map(|hero|CmAction::Pick{hero}),
+        _ => None
+    }
 }

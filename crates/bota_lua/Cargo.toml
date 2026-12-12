@@ -14,7 +14,6 @@ bota_bot = { path = "../bota_bot", default-features = false }
 bota_client_core.workspace = true
 bota_core.workspace = true
 bota_proto.workspace = true
-bota_server = { workspace = true, optional = true }
 luagee.workspace = true
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
@@ -37,7 +36,7 @@ bota_testkit.workspace = true
 default = []
 native = ["bota_bot/play", "dep:rustix", "dep:getrandom", "dep:heatel", "dep:heatel_dota", "bota_client_core/replay", "bota_client_core/transport"]
 
-local-arena = ["native", "dep:bota_server"]
+local-arena = ["native"]
 
 [lints]
 workspace = true
@@ -46,8 +45,3 @@ workspace = true
 name = "bota_botscript"
 path = "src/bin/bota_botscript.rs"
 required-features = ["native"]
-
-[[bin]]
-name = "bota_arena"
-path = "src/bin/bota_arena.rs"
-required-features = ["local-arena"]

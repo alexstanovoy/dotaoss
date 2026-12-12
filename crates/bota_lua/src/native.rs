@@ -4,9 +4,8 @@ use std::path::Path;
 #[doc(hidden)]
 pub mod cli;
 mod selection;
-#[cfg(feature = "local-arena")]
-#[path = "local_arena.rs"]
-pub mod local_arena;
+mod pack;
+pub use pack::{Pack, DraftOutcome, prepare_activity_profiles};
 pub use selection::{LobbyLink, prepare_team_lobby};
 mod output;
 pub use output::AtomicOutput;
@@ -23,7 +22,7 @@ pub use worker::{
 use crate::{BindingError, BotSeat, Limits, ModuleBank};
 use bota_client_core::Seated;
 
-const WORKER_STACK_SIZE: usize = 16 << 20;
+pub const WORKER_STACK_SIZE: usize = 16 << 20;
 
 fn validate_seat_slots<T>(
     connections: &[(T, Seated)],

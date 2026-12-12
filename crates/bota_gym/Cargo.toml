@@ -29,3 +29,11 @@ workspace = true
 bota_client_core = { workspace = true, features = ["ui", "websocket"] }
 bota_server = { workspace = true, features = ["default", "websocket"] }
 bota_dev_features.workspace = true
+
+bota_lua = { path = "../bota_lua", default-features = false, features = ["native"] }
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true
+
+[[example]]
+name = "bota_arena"
+test = true

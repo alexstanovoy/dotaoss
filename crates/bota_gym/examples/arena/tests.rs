@@ -1,8 +1,8 @@
 use bota_proto::{HeroId, SlotId, Team};
 use serde_json::Value;
 
-use super::{LocalLobby, ModuleBank, Options, play, play_with_activity_profiles, start_info};
-use crate::{SCRIPT_LIMITS, native::HeroSelection};
+use super::{LocalLobby, ModuleBank, Options, play, play_with_activity_profiles};
+use bota_lua::{SCRIPT_LIMITS, native::HeroSelection};
 
 const WALK: &[u8] = b"
 function Think()
@@ -129,8 +129,7 @@ fn solo_mid_lobby_refuses_a_duplicate_and_a_change_after_ready() {
     assert!(!lobby.pick_and_ready(SlotId(0), HeroId::LINA));
     assert!(!lobby.pick_and_ready(SlotId(1), HeroId::AXE));
     assert!(lobby.pick_and_ready(SlotId(1), HeroId::LINA));
-    let (_, mut opening) = lobby.start().unwrap();
-    let info = start_info(&mut opening).unwrap();
+    let (_, info) = bota_gym::Seated::<bota_gym::Player>::from_lobby(lobby,1,2).unwrap();
     assert_eq!(
         info.picks
             .iter()
@@ -194,7 +193,7 @@ fn initialization_fuel_can_be_lower_than_callback_fuel() {
     let low = play(&options, [pack(script), pack(script)])
         .unwrap()
         .deterministic;
-    options.initialization_fuel = crate::MAX_INITIALIZATION_FUEL;
+    options.initialization_fuel = bota_lua::MAX_INITIALIZATION_FUEL;
     let high = play(&options, [pack(script), pack(script)])
         .unwrap()
         .deterministic;
@@ -211,12 +210,12 @@ fn init_fuel_option_enforces_max_initialization_fuel() {
         "dire",
         "--init-fuel",
     ];
-    let max_text = crate::MAX_INITIALIZATION_FUEL.to_string();
+    let max_text = bota_lua::MAX_INITIALIZATION_FUEL.to_string();
     let ok = Options::parse(base.into_iter().chain([max_text.as_str()]).map(Into::into))
         .expect("MAX_INITIALIZATION_FUEL must be accepted");
-    assert_eq!(ok.initialization_fuel, crate::MAX_INITIALIZATION_FUEL);
+    assert_eq!(ok.initialization_fuel, bota_lua::MAX_INITIALIZATION_FUEL);
 
-    let over_text = (crate::MAX_INITIALIZATION_FUEL + 1).to_string();
+    let over_text = (bota_lua::MAX_INITIALIZATION_FUEL + 1).to_string();
     for bad_value in ["0", over_text.as_str(), "16000000"] {
         let err = Options::parse(base.into_iter().chain([bad_value]).map(Into::into))
             .err()
@@ -225,30 +224,30 @@ fn init_fuel_option_enforces_max_initialization_fuel() {
             err.to_string(),
             format!(
                 "--init-fuel must be an integer in 1..={}",
-                crate::MAX_INITIALIZATION_FUEL
+                bota_lua::MAX_INITIALIZATION_FUEL
             )
         );
     }
     assert!(
-        super::options::HELP.contains(&format!("max {}", crate::MAX_INITIALIZATION_FUEL)),
+        super::options::HELP.contains(&format!("max {}", bota_lua::MAX_INITIALIZATION_FUEL)),
         "CLI help text must match MAX_INITIALIZATION_FUEL"
     );
 
-    let arena_err = crate::LuaTeam::new_arena(
+    let arena_err = bota_lua::LuaTeam::new_with_isolated_initialization(
         Team::Radiant,
-        &[crate::BotSeat {
+        &[bota_lua::BotSeat {
             slot: SlotId(0),
             hero: HeroId::SHADOW_FIEND,
         }],
         SCRIPT_LIMITS,
-        crate::MAX_INITIALIZATION_FUEL + 1,
-        crate::Keys {
+        bota_lua::MAX_INITIALIZATION_FUEL + 1,
+        bota_lua::Keys {
             hash: [17, 19],
             random: 1,
         },
     )
     .err()
-    .expect("new_arena must reject initialization_fuel above MAX_INITIALIZATION_FUEL");
+    .expect("isolated initialization must reject initialization_fuel above MAX_INITIALIZATION_FUEL");
     assert!(
         arena_err
             .to_string()

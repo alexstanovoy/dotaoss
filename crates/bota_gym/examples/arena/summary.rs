@@ -1,15 +1,15 @@
-use bota_proto::{EventKind, MatchInfo, Team, UnitKind};
-use bota_server::local::{LocalMatch, LocalSharedStep};
+use bota_proto::{MatchInfo, Team};
+use bota_gym::{Privileged, Seated, TeamStats};
 use serde::Serialize;
 use serde_json::{Number, Value, json};
 
 use super::{
     TEAMS,
     draft::{CmDraftSummary, DraftStats, team_name},
-    host::Reply,
+    Measured,
     options::Options,
 };
-use crate::{FuelExhaustionsByClass, statistics::Histogram};
+use bota_lua::{FuelExhaustionsByClass, statistics::Histogram};
 
 #[derive(Default, Serialize)]
 struct TeamSummary {
@@ -60,62 +60,32 @@ impl Measurements {
         metrics
     }
 
-    pub fn record(&mut self, replies: &[Reply; 2], terminal: bool) {
+    pub fn record(&mut self, replies: [&Measured; 2]) {
         for (index, (team, reply)) in self.teams.iter_mut().zip(replies).enumerate() {
-            team.orders_rejected += reply.rejections;
-            if !terminal {
+
                 team.callback_failures += reply.failures;
                 team.fuel_exhaustions += reply.exhaustions;
                 team.fuel_exhaustions_by_class += reply.exhaustions_by_class;
                 team.turns_with_fuel_exhaustion += u32::from(reply.exhaustions != 0);
                 team.fuel_per_turn.record(reply.fuel);
                 self.cpu[index].record(reply.cpu_ns);
-            }
         }
-        if !terminal {
+
             self.turns += 1;
             self.turns_without_fuel_exhaustion +=
                 u32::from(replies.iter().all(|reply| reply.exhaustions == 0));
             self.fuel
                 .record(replies.iter().map(|reply| reply.fuel).sum());
-        }
     }
 
-    pub fn record_step(
-        &mut self,
-        replies: &[Reply; 2],
-        step: &LocalSharedStep,
-        seats_per_side: usize,
-    ) {
-        for (team, reply) in self.teams.iter_mut().zip(replies) {
-            team.orders += reply
-                .seats
-                .iter()
-                .map(|seat| seat.orders.len() as u64)
-                .sum::<u64>();
+    pub fn finish(mut self, game: &Seated<Privileged>, info: &MatchInfo, options: &Options, totals: [TeamStats;2]) -> Summary {
+        for (team, facts) in self.teams.iter_mut().zip(totals) {
+            team.orders = facts.issued;
+            team.orders_released = facts.released;
+            team.orders_rejected = facts.rejected;
+            team.towers = facts.towers;
         }
-        for command in &step.orders {
-            self.teams[usize::from(command.slot.0) / seats_per_side].orders_released += 1;
-        }
-        for event in &step.events {
-            if let bota_server::game::Event::Fact {
-                kind:
-                    EventKind::StructureDestroyed {
-                        team,
-                        kind: UnitKind::Tower,
-                        ..
-                    },
-                ..
-            } = event
-                && let Some(loser) = bota_core::side_index(*team)
-            {
-                self.teams[1 - loser].towers += 1;
-            }
-        }
-    }
-
-    pub fn finish(mut self, game: &LocalMatch, info: &MatchInfo, options: &Options) -> Summary {
-        let world = game.world();
+        let world = game.truth().world();
         let stats = world.match_stats();
         for (index, side) in TEAMS.into_iter().enumerate() {
             let team = &mut self.teams[index];

@@ -12,8 +12,6 @@ use crate::{
 };
 
 mod chat;
-mod local;
-pub use local::LocalSeatTick;
 
 const MAX_SCRIPTS: usize = 192;
 const MAX_DIAGNOSTICS: usize = 64;
@@ -73,7 +71,7 @@ pub enum FuelBudgetClass {
 
 /// Per-class fuel exhaustion counters for structured diagnostics.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[cfg_attr(feature = "local-arena", derive(serde::Serialize))]
+#[cfg_attr(feature = "native", derive(serde::Serialize))]
 pub struct FuelExhaustionsByClass {
     pub initialization: u64,
     pub per_call: u64,
@@ -83,7 +81,7 @@ pub struct FuelExhaustionsByClass {
 }
 
 impl FuelExhaustionsByClass {
-    #[cfg(feature = "local-arena")]
+    #[cfg(feature = "native")]
     pub(crate) fn record(&mut self, class: FuelBudgetClass) {
         match class {
             FuelBudgetClass::Initialization => self.initialization += 1,
@@ -94,8 +92,8 @@ impl FuelExhaustionsByClass {
         }
     }
 
-    #[cfg(feature = "local-arena")]
-    pub(crate) fn saturating_sub(self, earlier: Self) -> Self {
+    #[cfg(feature = "native")]
+    pub fn saturating_sub(self, earlier: Self) -> Self {
         Self {
             initialization: self.initialization.saturating_sub(earlier.initialization),
             per_call: self.per_call.saturating_sub(earlier.per_call),
@@ -271,10 +269,10 @@ pub struct LuaTeam {
     /// Whether the current think has spent a script's one-time initialization fuel, which a tick's wall deadline is
     /// not sized for. Shared so that the native worker's caller can read it while the think runs.
     initializing: Arc<AtomicBool>,
-    #[cfg(feature = "local-arena")]
-    arena_fuel_exhaustions: u64,
-    #[cfg(feature = "local-arena")]
-    arena_fuel_by_class: FuelExhaustionsByClass,
+    #[cfg(feature = "native")]
+    fuel_exhaustions: u64,
+    #[cfg(feature = "native")]
+    exhaustions_by_class: FuelExhaustionsByClass,
 }
 
 const _: () = {
@@ -388,7 +386,7 @@ impl LuaTeam {
     }
 
     #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
-    pub(crate) fn selection_proposals(&self) -> Vec<BotSeat> {
+    pub fn selection_proposals(&self) -> Vec<BotSeat> {
         let state = self.state.borrow();
         state
             .seats
@@ -506,6 +504,40 @@ impl LuaTeam {
         )
     }
 
+    #[cfg(feature = "native")]
+    pub fn new_with_isolated_initialization(
+        team: bota_proto::Team,
+        seats: &[BotSeat],
+        limits: luagee::Limits,
+        initialization_fuel: u64,
+        keys: luagee::Keys,
+    ) -> Result<Self, BindingError> {
+        if initialization_fuel > MAX_INITIALIZATION_FUEL {
+            return Err(BindingError::Configuration(
+                "script initialization fuel exceeds host limit",
+            ));
+        }
+        Self::build(team, seats, limits, initialization_fuel, keys, false, true)
+    }
+
+    #[cfg(feature = "native")]
+    pub fn turn_fuel(&self) -> (u64, u64) {
+        (self.tick_fuel_spent(), self.fuel_exhaustions)
+    }
+
+    #[cfg(feature = "native")]
+    pub fn fuel_exhaustions(&self) -> FuelExhaustionsByClass {
+        self.exhaustions_by_class
+    }
+
+    #[cfg(feature = "native")]
+    fn record_fuel_failure(&mut self, class: Option<FuelBudgetClass>) {
+        if let Some(class) = class {
+            self.fuel_exhaustions += 1;
+            self.exhaustions_by_class.record(class);
+        }
+    }
+
     fn build(
         team: Team,
         seats: &[BotSeat],
@@ -565,10 +597,10 @@ impl LuaTeam {
             callback_errors: Vec::with_capacity(MAX_CALLBACK_FAILURES),
             failed_initializations: vec![false; MAX_SCRIPTS],
             initializing: Arc::default(),
-            #[cfg(feature = "local-arena")]
-            arena_fuel_exhaustions: 0,
-            #[cfg(feature = "local-arena")]
-            arena_fuel_by_class: FuelExhaustionsByClass::default(),
+            #[cfg(feature = "native")]
+            fuel_exhaustions: 0,
+            #[cfg(feature = "native")]
+            exhaustions_by_class: FuelExhaustionsByClass::default(),
         })
     }
 
@@ -1049,7 +1081,7 @@ impl LuaTeam {
             .is_some_and(|index| self.scripts[index].initialized)
     }
 
-    pub(crate) fn prepare_selection(&mut self) -> Result<(), BindingError> {
+    pub fn prepare_selection(&mut self) -> Result<(), BindingError> {
         if self.selection_syntax_error.is_none()
             && self.script_index(None, ScriptKind::HeroSelection).is_none()
         {
@@ -1213,8 +1245,8 @@ impl LuaTeam {
     }
 
     fn push_callback_failure(&mut self, failure: CallbackFailure) {
-        #[cfg(feature = "local-arena")]
-        self.record_arena_fuel_failure(failure.fuel_budget);
+        #[cfg(feature = "native")]
+        self.record_fuel_failure(failure.fuel_budget);
         if self.callback_errors.len() < MAX_CALLBACK_FAILURES {
             self.callback_errors.push(failure);
         } else {
@@ -1434,8 +1466,8 @@ impl LuaTeam {
         if first.is_none() {
             *first = Some(captured);
         } else {
-            #[cfg(feature = "local-arena")]
-            self.record_arena_fuel_failure(captured.fuel_budget);
+            #[cfg(feature = "native")]
+            self.record_fuel_failure(captured.fuel_budget);
             self.hook_activity.suppressed_team_errors =
                 self.hook_activity.suppressed_team_errors.saturating_add(1);
         }
