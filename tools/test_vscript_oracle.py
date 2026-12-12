@@ -78,6 +78,28 @@ class VscriptOracleTests(unittest.TestCase):
             self.assertEqual(len(unsup), 1)
             self.assertEqual(unsup[0]["scenario"], "my_test_b")
 
+    def test_unsupported_export_prevents_a_stale_script_from_running(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            lua = Path(td) / "case.lua"
+            lua.write_text("-- Scenario: case")
+            lua.with_suffix(".unsupported.json").write_text('{"name":"case","unsupported":"fog"}')
+            for path in (td, str(lua)):
+                cases, unsupported = oracle.discover_inputs([path])
+                self.assertFalse(cases)
+                self.assertEqual([r["scenario"] for r in unsupported], ["case"])
+
+    def test_second_result_cannot_replace_a_watchdog_error_with_success(self) -> None:
+        results, _, _ = oracle.parse_oracle_output([
+            'ORACLE_CASE_RESULT {"scenario":"s","error":"watchdog timeout","passed":false}',
+            'ORACLE_CASE_RESULT {"scenario":"s","assertions_total":1,"passed":true}',
+        ])
+        self.assertTrue(results["s"].get("error"))
+
+    def test_expected_bug_on_one_assertion_does_not_cover_other_differences(self) -> None:
+        known = {"id": "a", "expected_dota_bug": {"id": "known"}, "passed": False}
+        status = oracle.classify_case_outcome({}, [known], [{"property": "mana"}])[0]
+        self.assertEqual(status, "mismatch")
+
     def test_classify_case_outcome_xfail_and_xpass(self) -> None:
         bug = {"id": "dota-742a-troll-battle-trance-phased", "reason": "Battle Trance phased"}
         # Expected Dota bug fails in Dota -> XFAIL (confirmed Valve bug, green)

@@ -300,7 +300,10 @@ def parse_oracle_output(net_lines: list[str]) -> tuple[dict[str, dict[str, Any]]
             except json.JSONDecodeError:
                 continue
             sc = str(obj.get("scenario", ""))
-            results[sc] = obj
+            if sc in results:
+                results[sc]["error"] = results[sc].get("error") or "duplicate ORACLE_CASE_RESULT"
+            else:
+                results[sc] = obj
     return results, assertions_by_case, captures_by_case
 
 
@@ -507,20 +510,28 @@ def discover_inputs(paths: list[str]) -> tuple[list[tuple[str, Path]], list[dict
     for raw in paths:
         p = Path(raw)
         if p.is_dir():
-            for f in sorted(p.glob("*.lua")):
-                lua_cases.append((extract_scenario_name(f), f))
-            for u in sorted(p.glob("*.unsupported.json")):
-                try:
-                    data = json.loads(u.read_text(encoding="utf-8"))
-                    unsupported.append({
-                        "scenario": data.get("name", u.stem),
-                        "status": "unsupported",
-                        "unsupported": data.get("unsupported"),
-                    })
-                except (OSError, json.JSONDecodeError):
-                    unsupported.append({"scenario": u.stem, "status": "unsupported"})
+            scripts = sorted(p.glob("*.lua"))
+            markers = sorted(p.glob("*.unsupported.json"))
         elif p.suffix == ".lua" and p.exists():
-            lua_cases.append((extract_scenario_name(p), p))
+            scripts = [p]
+            marker = p.with_suffix(".unsupported.json")
+            markers = [marker] if marker.exists() else []
+        else:
+            continue
+        for f in scripts:
+            # An unsupported re-export may leave the previous successful Lua file behind.
+            if not f.with_suffix(".unsupported.json").exists():
+                lua_cases.append((extract_scenario_name(f), f))
+        for u in markers:
+            try:
+                data = json.loads(u.read_text(encoding="utf-8"))
+                unsupported.append({
+                    "scenario": data.get("name", u.stem),
+                    "status": "unsupported",
+                    "unsupported": data.get("unsupported"),
+                })
+            except (OSError, json.JSONDecodeError):
+                unsupported.append({"scenario": u.stem, "status": "unsupported"})
     return lua_cases, unsupported
 
 
@@ -583,7 +594,7 @@ def classify_case_outcome(
 
     if err:
         status = "error"
-    elif unexpected_failed or (prop_diffs and not has_bug_expectation):
+    elif unexpected_failed or (prop_diffs and not sc_bug):
         status = "mismatch"
     elif raw_reads or res.get("raw_read_count") or not dota_asserts or not res.get("think_order_ok", True):
         status = "partial"
