@@ -7,7 +7,7 @@ use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::sync::mpsc;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use bota_proto::{
     ClientMsg, HeroId, PlayerId, RejectReason, Role, SeatKey, ServerMsg, SlotId, TickMode,
@@ -20,8 +20,7 @@ fn hello() -> ClientMsg {
     ClientMsg::hello(Role::Bot, "net", None, bota_core::WIRE_FINGERPRINT)
 }
 
-#[test]
-fn an_inbound_message_and_link_end_wake_a_caller_without_polling() {
+fn wake_events(link: &Net) -> mpsc::Receiver<()> {
     use std::sync::Arc;
     use std::task::{Wake, Waker};
 
@@ -32,6 +31,16 @@ fn an_inbound_message_and_link_end_wake_a_caller_without_polling() {
         }
     }
 
+    let (notify, wakes) = mpsc::channel();
+    link.set_waker(Waker::from(Arc::new(Notify(notify))));
+    wakes
+        .recv_timeout(Duration::from_secs(10))
+        .expect("registration wakes for any queued data");
+    wakes
+}
+
+#[test]
+fn an_inbound_message_and_link_end_wake_a_caller_without_polling() {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
     let address = listener.local_addr().expect("address").to_string();
     let (advance, steps) = mpsc::channel();
@@ -46,11 +55,7 @@ fn an_inbound_message_and_link_end_wake_a_caller_without_polling() {
         steps.recv().expect("close after delivery");
     });
     let mut link = Net::connect_with(&address, Redial::OFF).expect("connect");
-    let (notify, wakes) = mpsc::channel();
-    link.set_waker(Waker::from(Arc::new(Notify(notify))));
-    wakes
-        .recv_timeout(Duration::from_secs(10))
-        .expect("registration wakes for any queued data");
+    let wakes = wake_events(&link);
     advance.send(()).expect("send a message");
     wakes
         .recv_timeout(Duration::from_secs(10))
@@ -129,12 +134,13 @@ fn a_redial_lasts_until_the_server_answers_on_the_fresh_connection() {
     net.send(&hello()).expect("send");
     hello_again.recv().expect("the fresh connection is greeted");
     assert!(net.is_redialing(), "no word from the fresh connection yet");
+    let wakes = wake_events(&net);
     answer.send(()).expect("the server waits");
-    let deadline = Instant::now() + Duration::from_secs(300);
-    while net.is_redialing() {
-        assert!(Instant::now() < deadline, "the server answered");
-        thread::sleep(Duration::from_millis(5));
-    }
+    wakes
+        .recv_timeout(Duration::from_secs(300))
+        .expect("the server answered");
+    assert!(!net.is_redialing());
+    assert!(!net.is_closed());
     drop(answer);
     server.join().expect("the server side ends");
 }
