@@ -9,7 +9,9 @@ import tomllib
 
 
 def exercise(target: Path, root: Path) -> None:
-    command = [str(target), "-seed=1", "-timeout=30", "-rss_limit_mb=2048"]
+    artifacts = root / "artifacts" / target.name
+    artifacts.mkdir(parents=True, exist_ok=True)
+    command = [str(target), "-seed=1", "-timeout=30", "-rss_limit_mb=2048", f"-artifact_prefix={artifacts}/"]
     seeds = sorted(p for p in (root / "seeds" / target.name).glob("*") if p.is_file())
     if seeds:
         subprocess.run([*command, *seeds], cwd=root, timeout=120, check=True)

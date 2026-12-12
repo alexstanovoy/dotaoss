@@ -22,6 +22,8 @@ class FuzzSmoke(unittest.TestCase):
             replay, campaign = (root / "log").read_text().splitlines()
             self.assertIn(str(seed), replay)
             self.assertIn("-seed=1", campaign)
+            self.assertIn(f"-artifact_prefix={root}/artifacts/sample/", campaign)
+            self.assertTrue((root / "artifacts/sample").is_dir())
             self.assertRegex(campaign, r"-runs=[1-9][0-9]*")
             self.assertEqual(list(seed.parent.iterdir()), [seed])
             target.write_text("#!/bin/sh\nexit 1\n")
