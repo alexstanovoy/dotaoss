@@ -798,17 +798,12 @@ impl World {
             .map_or_else(bota_proto::HeroUpgrades::default, |seat| seat.upgrades)
     }
 
-    fn reflect_upgrade_owner(&self, hero: Entity) -> Entity {
-        match self.item_wave_c.reflect_source {
-            Some((reflector, original)) if reflector == hero => original,
-            _ => hero,
-        }
-    }
-
     /// Whether the hero has a Scepter effect: the consumed blessing, or the item in an active slot,
     /// once the hero has chosen the numbered option its Scepter offers, if any.
     pub(crate) fn has_scepter(&self, hero: Entity) -> bool {
-        let hero = self.reflect_upgrade_owner(hero);
+        if let Some(borrowed) = self.borrowed_scepter(hero) {
+            return borrowed;
+        }
         self.holds_scepter(hero)
             && !self.awaits_upgrade_choice(hero, bota_proto::UpgradeKind::Scepter)
     }
@@ -851,7 +846,9 @@ impl World {
     /// Whether the hero has consumed an Aghanim's Shard, and chosen the numbered option it
     /// offers, if any.
     pub(crate) fn has_shard(&self, hero: Entity) -> bool {
-        let hero = self.reflect_upgrade_owner(hero);
+        if let Some(borrowed) = self.borrowed_shard(hero) {
+            return borrowed;
+        }
         self.holds_shard(hero) && !self.awaits_upgrade_choice(hero, bota_proto::UpgradeKind::Shard)
     }
 

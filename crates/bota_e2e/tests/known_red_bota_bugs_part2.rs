@@ -311,7 +311,6 @@ fn bota_bug_meepo_dig_scepter_flags_and_heal_cadence() {
 /// - Root cause: `crates/bota_server/src/game/systems/cast.rs:447-449`.
 /// - Bug class: Spell reflection execution ordering (cast-time Lotus Orb).
 #[test]
-#[ignore = "pv3 RED: W09 G-ARCH-8 cast instance"]
 fn bota_bug_cast_lotus_reflection_executes_after_original_spell() {
     let (mut s, [vs, axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_vengefulspirit"))
@@ -548,7 +547,6 @@ fn bota_bug_shadow_shaman_shackles_lotus_reflection_deals_zero_damage() {
 /// - Root cause: `crates/bota_server/src/game/systems/item_runtime/spell_shields.rs:377-431`.
 /// - Bug class: Reflected channeled ability channel lifecycle omitted.
 #[test]
-#[ignore = "pv3 RED: W09 G-ARCH-8 cast instance"]
 fn bota_bug_lion_mana_drain_lotus_reflection_never_ticks() {
     let (mut s, [lion, axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_lion"))

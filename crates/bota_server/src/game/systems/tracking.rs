@@ -194,9 +194,7 @@ impl World {
             self.naga_siren.nets.push((proj.owner, missile));
         }
         self.tracking.insert(missile, proj);
-        if self.item_wave_c.reflecting {
-            self.record_reflected_missile(missile);
-        }
+        self.carry_running_cast(missile);
         missile
     }
 
@@ -341,6 +339,7 @@ impl World {
     pub fn step_tracking_phase(&mut self) {
         self.disjoint_newly_hidden();
         self.tick_tracking_projectiles();
+        self.tick_cast_instances();
     }
 
     /// Advances all in-flight [`TrackingProjectile`] entities by one tick.
@@ -495,10 +494,14 @@ impl World {
     fn resolve_tracking_impact(&mut self, missile: Entity, proj: TrackingProjectile) {
         if let Some((ability, origin)) = self.tracking_cast_origin.get(missile).copied() {
             self.with_cast_origin(proj.owner, ability, origin, |world| {
-                world.dispatch_tracking_impact(missile, proj)
+                world.land_as_carried_cast(missile, |world| {
+                    world.dispatch_tracking_impact(missile, proj);
+                });
             });
         } else {
-            self.dispatch_tracking_impact(missile, proj);
+            self.land_as_carried_cast(missile, |world| {
+                world.dispatch_tracking_impact(missile, proj);
+            });
         }
     }
 
@@ -719,6 +722,9 @@ impl World {
                 ..proj
             },
         );
+        if let Inflictor::Ability(ability) = payload.inflictor() {
+            self.carry_reflected_cast(missile, proj.owner, proj.target, ability);
+        }
         self.finish_spell_reflection(proj.owner, reflection);
         Some(missile)
     }
@@ -785,8 +791,6 @@ impl World {
                 if ability == bota_proto::AbilityId::DEAD_SHOT {
                     self.copy_dead_shot_level(missile, reflected_missile);
                 }
-                let debuff_amp = self.reflected_debuff_amp_of(proj.target);
-                self.record_reflected_debuff_amp(reflected_missile, debuff_amp);
             }
             if shield.blocked {
                 if ability == bota_proto::AbilityId::DEAD_SHOT {
@@ -801,17 +805,6 @@ impl World {
                 .is_some_and(|def| def.block == bota_core::BlockTiming::Impact)
         {
             self.on_unit_spell_impact(proj.owner, proj.target, ability, reflected);
-        }
-
-        // The reflecting shield's bonus as it sent the missile back, not the reflector's now.
-        let reflect_amp_pct = if reflected {
-            self.take_reflected_debuff_amp(missile)
-        } else {
-            0
-        };
-        if reflect_amp_pct != 0 {
-            self.item_wave_c.reflecting = true;
-            self.item_wave_c.reflect_debuff_amp_pct = reflect_amp_pct;
         }
 
         match ability {
@@ -901,10 +894,6 @@ impl World {
                     }
                 }
             }
-        }
-        if reflect_amp_pct != 0 {
-            self.item_wave_c.reflecting = false;
-            self.item_wave_c.reflect_debuff_amp_pct = 0;
         }
     }
 

@@ -19,7 +19,8 @@ impl World {
             return None;
         }
         let def = self.targeting(caster, def, false);
-        if def.block != bota_core::BlockTiming::Cast {
+        let policy = bota_core::ShieldPolicy::of(&def);
+        if policy.timing != bota_core::BlockTiming::Cast {
             return Some(SpellShield::default());
         }
         if !redirected {
@@ -36,7 +37,7 @@ impl World {
             .get(caster)
             .copied()
             .unwrap_or(bota_proto::Team::Neutral);
-        Some(self.resolve_spell_shield(caster, on, side, def.reflect, true))
+        Some(self.resolve_spell_shield(caster, on, side, policy.reflect, true))
     }
 
     pub(super) fn finish_ability_cast(
@@ -67,6 +68,21 @@ impl World {
                 return CastOutcome::Applied;
             }
         }
+        // The cast is executed before anything of it lands: a Last Word on the caster goes off
+        // now, so the Last Word a shield sends back at Silencer waits for her next cast.
+        if def.procs_magic_stick
+            && !def.toggle()
+            && (blocked || self.ability_channel_duration(entity, ability, target) == 0)
+        {
+            self.trigger_last_word_on_cast(entity);
+        }
+        // The shield's copy lands first, then the original (Dota 7.42a: Nether Swap reflected
+        // by a Lotus Orb swaps and shields its wearer before the caster's own swap lands).
+        if let Some(reflection) = shield.reflection
+            && !self.ability_is_toggle(entity, ability.id)
+        {
+            self.reflect_ability(entity, ability.id, ability.level, target, reflection);
+        }
         let adjust = if blocked {
             if ability.id == AbilityId::ARC_LIGHTNING {
                 self.bounce_blocked_arc_lightning(
@@ -82,6 +98,16 @@ impl World {
         let Some(cooldown_adjust) = adjust else {
             return CastOutcome::Refused;
         };
+        // A channel whose caster is held as it begins lets go at once, before anything ticks
+        // (Dota 7.42a: the Fiend's Grip a Lotus Orb sends back stuns Bane, and his own grip
+        // releases its victim after one pulse while the wearer's copy holds on).
+        if !blocked
+            && self.channel_held(entity)
+            && self.ability_channel_duration(entity, ability, target) > 0
+            && let Some(hooks) = crate::game::ability_hooks(ability.id)
+        {
+            (hooks.on_cancel)(self, entity, target);
+        }
         let recall_familiars = ability.id == AbilityId::SUMMON_FAMILIARS && ability.auto_cast;
         let cooldown = if ability.cooldown > 0 && !def.toggle() && !recall_familiars {
             self.consume_oblivion_savant_charge(entity);
@@ -103,12 +129,6 @@ impl World {
         if !blocked {
             self.finish_successful_slot_cast(entity, ability.id, target);
         }
-        if def.procs_magic_stick
-            && !def.toggle()
-            && (blocked || self.ability_channel_duration(entity, ability, target) == 0)
-        {
-            self.trigger_last_word_on_cast(entity);
-        }
         if !self.ability_is_toggle(entity, ability.id) {
             self.on_ability_cast_warpath(entity);
             if !blocked
@@ -116,9 +136,6 @@ impl World {
                 && let Some(on) = committed.unit
             {
                 self.on_unit_spell_impact(entity, on, ability.id, false);
-            }
-            if let Some(reflection) = shield.reflection {
-                self.reflect_ability(entity, ability.id, ability.level, target, reflection);
             }
             self.maybe_duplicate_soulbind_ability(entity, ability.id, ability.level, target);
         }
