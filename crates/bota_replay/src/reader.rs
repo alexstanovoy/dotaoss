@@ -1,4 +1,4 @@
-//! Read a `.brp` stream and play its messages on the recorded clock.
+//! Read bounded batches of `.brp` records in file order.
 #![allow(
     clippy::float_arithmetic,
     reason = "playback time and the legacy speed setting use fractional ticks"
@@ -277,7 +277,7 @@ impl ReplayPlayer {
             .read_to_end(&mut head)?;
         let mut header = Self::from_bytes(head);
         while header.stream.records == 0 {
-            header.poll_played(Duration::ZERO);
+            header.read_through(0);
             if header.stream.records > 0 {
                 break;
             }
@@ -332,16 +332,7 @@ impl ReplayPlayer {
         messages_of(self.poll_seconds(f64::from(dt)))
     }
 
-    /// Advances the caller's clock and reads at most one bounded batch of messages.
-    ///
-    /// Like [`Self::poll`], this is the fogless stream.
-    pub fn poll_elapsed(&mut self, elapsed: Duration) -> Vec<ServerMsg> {
-        messages_of(self.poll_seconds(elapsed.as_secs_f64()))
-    }
-
-    /// As [`Self::poll_elapsed`], with the side facts that stand before the snapshots of their
-    /// ticks: the records a team projection is made from, in file order, each a
-    /// A [`ReplayRecord::Msg`], [`ReplayRecord::SideFacts`] or [`ReplayRecord::Camera`].
+    /// Like [`Self::poll`], with the side facts and camera records needed for projection.
     pub fn poll_played(&mut self, elapsed: Duration) -> Vec<ReplayRecord> {
         self.poll_seconds(elapsed.as_secs_f64())
     }
@@ -360,7 +351,26 @@ impl ReplayPlayer {
             self.advance_ticks(dt * f64::from(speed) * self.tick_rate);
         }
         self.discard_dt = false;
-        self.drain_due()
+        let loading = !self.started;
+        let through = if loading {
+            u32::MAX
+        } else {
+            self.clock_ticks as u32
+        };
+        let batch = self.read_batch(through, loading);
+        for record in &batch {
+            match record {
+                ReplayRecord::Msg(ServerMsg::MatchStart { info }) => {
+                    self.tick_rate = f64::from(info.tick_rate.max(1));
+                }
+                ReplayRecord::Msg(ServerMsg::Snapshot { view }) if loading => {
+                    self.discard_dt = true;
+                    self.advance_ticks(f64::from(view.tick));
+                }
+                _ => {}
+            }
+        }
+        batch
     }
 
     /// Queues a forward clock jump in ticks, paused or not; performs no I/O.
@@ -404,7 +414,23 @@ impl ReplayPlayer {
         }
     }
 
-    fn drain_due(&mut self) -> Vec<ReplayRecord> {
+    /// Read one bounded batch of messages for a spectator, through an inclusive tick.
+    pub fn read_messages_through(&mut self, tick: u32) -> Vec<ServerMsg> {
+        messages_of(self.read_through(tick))
+    }
+
+    /// Read one bounded batch through an absolute tick supplied by the consumer.
+    /// Repeat with the same tick while catching up. Pass `u32::MAX` for sequential
+    /// reads. Side facts and cameras retain their positions in the stream.
+    /// A later error leaves earlier records in the returned batch.
+    pub fn read_through(&mut self, through: u32) -> Vec<ReplayRecord> {
+        self.read_batch(through, false)
+    }
+
+    fn read_batch(&mut self, through: u32, stop_at_first_snapshot: bool) -> Vec<ReplayRecord> {
+        if self.eof || self.error.is_some() {
+            return Vec::new();
+        }
         let mut due = Vec::new();
         self.stream.reader.reset_read_budget();
         let mut budget = ReadBudget {
@@ -472,7 +498,7 @@ impl ReplayPlayer {
                 }
                 _ => None,
             };
-            if self.started && tick.is_some_and(|tick| f64::from(tick) > self.clock_ticks) {
+            if tick.is_some_and(|tick| tick > through) {
                 self.pending = Some(record);
                 return due;
             }
@@ -503,17 +529,12 @@ impl ReplayPlayer {
                 | ReplayRecord::SeatName { .. }
                 | ReplayRecord::Keyframe { .. } => continue,
             };
-            if let ServerMsg::MatchStart { info } = &message {
-                self.tick_rate = f64::from(info.tick_rate.max(1));
-            }
             let first_snapshot = !self.started && matches!(message, ServerMsg::Snapshot { .. });
             if first_snapshot {
                 self.started = true;
-                self.discard_dt = true;
-                self.advance_ticks(f64::from(tick.expect("snapshots carry a tick")));
             }
             due.push(ReplayRecord::Msg(message));
-            if first_snapshot {
+            if stop_at_first_snapshot && first_snapshot {
                 return due;
             }
         }

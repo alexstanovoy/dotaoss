@@ -82,8 +82,6 @@ mod play;
 use bota_wire::receipts;
 #[cfg(not(target_arch = "wasm32"))]
 use bota_wire::redial;
-#[cfg(all(feature = "replay", feature = "transport"))]
-mod replay;
 mod seat;
 mod session;
 pub mod shop;

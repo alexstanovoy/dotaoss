@@ -18,6 +18,8 @@ mod memory;
 pub use item_uses::ItemUseRefusal;
 mod missiles;
 mod neutral;
+#[cfg(all(test, feature = "replay"))]
+mod replay;
 mod scan;
 pub use activity::{
     Activity, ActivityClock, ActivityPhase, ActivityProfile, CurrentActivity, INSTANT_MOVE_DISTANCE,
