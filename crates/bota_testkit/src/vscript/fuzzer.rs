@@ -2890,18 +2890,16 @@ fn push_actor_assertions(
             expected: p.mana.round() as i32,
         });
     }
-    push(AssertionKind::ArmorEq { expected: p.armor });
+    push(AssertionKind::ArmorEq { expected: super::ir::fixed_from_f64(p.armor) });
     push(AssertionKind::MoveSpeedEq {
-        expected: p.move_speed,
+        expected: super::ir::fixed_from_f64(p.move_speed),
     });
     if matches!(
         cp.label.as_str(),
         "after_move" | "after_engage" | "after_save"
     ) {
-        push(AssertionKind::PosNear {
-            x: p.pos.x,
-            y: p.pos.y,
-            tol: 45.0,
+        push(AssertionKind::PosEq {
+            expected: p.pos.to_vec2(),
         });
     }
     for &flag in &StatusFlagKind::ALL {

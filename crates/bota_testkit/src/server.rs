@@ -1096,12 +1096,6 @@ impl TestServer {
             &format!("expected ability {ability:?} on cooldown"),
         );
     }
-    #[track_caller]
-    pub fn expect_near(&self, actor: impl IntoActor, pos: Vec2, radius: i32) {
-        self.observe(actor)
-            .pos
-            .assert_near(pos, Fixed::from_int(radius));
-    }
 
     // --- Match-Global Cheats ---
 

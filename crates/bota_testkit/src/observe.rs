@@ -15,7 +15,7 @@
 //! ```
 
 use core::fmt;
-use core::ops::{RangeInclusive, Sub};
+use core::ops::Sub;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
@@ -24,6 +24,7 @@ use bota_proto::{
     AbilityId, DamageKind, EffectId, Fixed, Inflictor, StatusFlags, TickRate, Ticks, Vec2,
 };
 
+use crate::Interval;
 use crate::server::TestServer;
 use crate::vscript::catalog::{
     ability_key, damage_kind_to_ir, effect_key, item_key, status_flag_from_bit,
@@ -124,7 +125,7 @@ pub(crate) struct ObservedMeta {
 }
 
 /// An observed value from a [`TestServer`] snapshot, supporting fluent non-macro assertions
-/// (`assert_eq`, `assert_near`, `assert_in`, `assert_true`, `assert_false`, `Sub` deltas) and
+/// (`assert_eq`, `assert_in`, `assert_true`, `assert_false`, `Sub` deltas) and
 /// automatic VScript assertion lowering when `BOTA_EXPORT_VSCRIPT` is set.
 ///
 /// `Observed<T>` does not hold a borrow on [`TestServer`], so snapshots like
@@ -213,6 +214,14 @@ impl<T> Observed<T> {
     /// Records the Dota form of an assertion, or, when it has none, marks the export unsupported:
     /// an assertion the oracle cannot check must never pass there silently.
     fn record_lowered(&self, lowered: Option<AssertionKind>, op: &str) {
+        self.record_check(lowered, op, None);
+    }
+
+    fn record_interval(&self, lowered: Option<AssertionKind>, derivation: &str) {
+        self.record_check(lowered, "assert_in", Some(derivation));
+    }
+
+    fn record_check(&self, lowered: Option<AssertionKind>, op: &str, derivation: Option<&str>) {
         let Some(meta) = &self.meta else {
             return;
         };
@@ -227,7 +236,7 @@ impl<T> Observed<T> {
         };
         match lowered {
             Some(kind) => {
-                rec.record_explicit_assertion(meta.tick, meta.actor, kind, meta.dota_bug.clone());
+                rec.record_explicit_assertion(meta.tick, meta.actor, kind, meta.dota_bug.clone(), derivation);
             }
             None => rec.mark_unsupported(UnsupportedReason::Other(format!(
                 "`{}.{op}` has no Dota check",
@@ -380,13 +389,7 @@ pub trait AssertOrd<Rhs = Self> {
     #[track_caller]
     fn assert_ge(&self, bound: Rhs);
     #[track_caller]
-    fn assert_in(&self, range: RangeInclusive<Rhs>);
-}
-
-/// Numeric proximity check on an [`Observed`] value (`|actual - expected| <= tol`).
-pub trait AssertNum<Val, Tol = Val> {
-    #[track_caller]
-    fn assert_near(&self, expected: Val, tol: Tol);
+    fn assert_in(&self, range: Interval<Rhs>);
 }
 
 /// Boolean truth assertions on an [`Observed<bool>`].
@@ -395,12 +398,6 @@ pub trait AssertBool {
     fn assert_true(&self);
     #[track_caller]
     fn assert_false(&self);
-}
-
-/// 2D world position proximity check on an [`Observed<Vec2>`].
-pub trait AssertPos {
-    #[track_caller]
-    fn assert_near(&self, target: Vec2, radius: Fixed);
 }
 
 // --- Lowering helpers from Observed properties to AssertionKind ---
@@ -468,81 +465,28 @@ fn lower_i32_range(prop: &PropKind, lo: i32, hi: i32) -> Option<AssertionKind> {
     }
 }
 
-fn lower_i32_near(prop: &PropKind, expected: i32, tol: i32) -> Option<AssertionKind> {
-    match prop {
-        PropKind::Hp { .. } => Some(AssertionKind::HpNear { expected, tol }),
-        PropKind::Mana => Some(AssertionKind::ManaNear { expected, tol }),
-        _ => lower_i32_range(
-            prop,
-            expected.saturating_sub(tol),
-            expected.saturating_add(tol),
-        ),
-    }
-}
-
 #[allow(
     clippy::float_arithmetic,
     reason = "exact Q16.16 Fixed -> f64 conversion for VScript IR assertions"
 )]
-fn fixed_to_f64(value: Fixed) -> f64 {
+pub(crate) fn fixed_to_f64(value: Fixed) -> f64 {
     f64::from(value.raw) / f64::from(1u32 << Fixed::FRAC_BITS)
 }
 
 fn lower_fixed_eq(prop: &PropKind, expected: Fixed) -> Option<AssertionKind> {
     match prop {
-        PropKind::HealthFraction => Some(AssertionKind::HealthFractionNear {
-            expected: fixed_to_f64(expected),
-            tol: 0.0,
-        }),
-        PropKind::Armor => Some(AssertionKind::ArmorEq {
-            expected: fixed_to_f64(expected),
-        }),
-        PropKind::MoveSpeed => Some(AssertionKind::MoveSpeedEq {
-            expected: fixed_to_f64(expected),
-        }),
+        PropKind::HealthFraction => Some(AssertionKind::HealthFractionEq { expected }),
+        PropKind::Armor => Some(AssertionKind::ArmorEq { expected }),
+        PropKind::MoveSpeed => Some(AssertionKind::MoveSpeedEq { expected }),
         _ => None,
     }
 }
 
-fn lower_fixed_near(prop: &PropKind, expected: Fixed, tol: Fixed) -> Option<AssertionKind> {
-    match prop {
-        PropKind::HealthFraction => Some(AssertionKind::HealthFractionNear {
-            expected: fixed_to_f64(expected),
-            tol: fixed_to_f64(tol),
-        }),
-        PropKind::Armor => Some(AssertionKind::ArmorNear {
-            expected: fixed_to_f64(expected),
-            tol: fixed_to_f64(tol),
-        }),
-        PropKind::MoveSpeed => Some(AssertionKind::MoveSpeedNear {
-            expected: fixed_to_f64(expected),
-            tol: fixed_to_f64(tol),
-        }),
-        _ => None,
-    }
-}
-
-#[allow(
-    clippy::float_arithmetic,
-    reason = "the half-step centre of two Q16.16 endpoints fits exactly in f64"
-)]
 fn lower_fixed_range(prop: &PropKind, lo: Fixed, hi: Fixed) -> Option<AssertionKind> {
     match prop {
-        PropKind::HealthFraction => {
-            let (lo, hi) = (fixed_to_f64(lo), fixed_to_f64(hi));
-            Some(AssertionKind::HealthFractionNear {
-                expected: (lo + hi) / 2.0,
-                tol: (hi - lo) / 2.0,
-            })
-        }
-        PropKind::Armor => Some(AssertionKind::ArmorRange {
-            min: fixed_to_f64(lo),
-            max: fixed_to_f64(hi),
-        }),
-        PropKind::MoveSpeed => Some(AssertionKind::MoveSpeedRange {
-            min: fixed_to_f64(lo),
-            max: fixed_to_f64(hi),
-        }),
+        PropKind::HealthFraction => Some(AssertionKind::HealthFractionRange { min: lo, max: hi }),
+        PropKind::Armor => Some(AssertionKind::ArmorRange { min: lo, max: hi }),
+        PropKind::MoveSpeed => Some(AssertionKind::MoveSpeedRange { min: lo, max: hi }),
         _ => None,
     }
 }
@@ -588,11 +532,11 @@ fn lower_dur_eq(prop: &PropKind, expected: Duration) -> Option<AssertionKind> {
     match prop {
         PropKind::AbilityCooldown(k) => Some(AssertionKind::AbilityCooldownEq {
             ability_key: k.clone(),
-            expected: expected.as_secs_f64(),
+            expected,
         }),
         PropKind::ItemCooldown(k) => Some(AssertionKind::ItemCooldownEq {
             item_key: k.clone(),
-            expected: expected.as_secs_f64(),
+            expected,
         }),
         _ => None,
     }
@@ -601,39 +545,13 @@ fn lower_dur_eq(prop: &PropKind, expected: Duration) -> Option<AssertionKind> {
 /// Upper bound standing in for "no upper bound" in a duration range lowered to Dota.
 const DURATION_CEILING: Duration = Duration::from_secs(1_000_000);
 
-#[allow(
-    clippy::float_arithmetic,
-    reason = "an inclusive duration range lowered to its centre and half width in seconds"
-)]
-fn lower_dur_range(prop: &PropKind, lo: Duration, hi: Duration) -> Option<AssertionKind> {
-    let (lo, hi) = (lo.as_secs_f64(), hi.as_secs_f64());
-    let (expected, tol) = ((lo + hi) / 2.0, (hi - lo) / 2.0);
+fn lower_dur_range(prop: &PropKind, min: Duration, max: Duration) -> Option<AssertionKind> {
     match prop {
-        PropKind::AbilityCooldown(k) => Some(AssertionKind::AbilityCooldownNear {
-            ability_key: k.clone(),
-            expected,
-            tol,
+        PropKind::AbilityCooldown(k) => Some(AssertionKind::AbilityCooldownRange {
+            ability_key: k.clone(), min, max,
         }),
-        PropKind::ItemCooldown(k) => Some(AssertionKind::ItemCooldownNear {
-            item_key: k.clone(),
-            expected,
-            tol,
-        }),
-        _ => None,
-    }
-}
-
-fn lower_dur_near(prop: &PropKind, expected: Duration, tol: Duration) -> Option<AssertionKind> {
-    match prop {
-        PropKind::AbilityCooldown(k) => Some(AssertionKind::AbilityCooldownNear {
-            ability_key: k.clone(),
-            expected: expected.as_secs_f64(),
-            tol: tol.as_secs_f64(),
-        }),
-        PropKind::ItemCooldown(k) => Some(AssertionKind::ItemCooldownNear {
-            item_key: k.clone(),
-            expected: expected.as_secs_f64(),
-            tol: tol.as_secs_f64(),
+        PropKind::ItemCooldown(k) => Some(AssertionKind::ItemCooldownRange {
+            item_key: k.clone(), min, max,
         }),
         _ => None,
     }
@@ -730,39 +648,19 @@ impl AssertOrd<i32> for Observed<i32> {
     }
 
     #[track_caller]
-    fn assert_in(&self, range: RangeInclusive<i32>) {
-        self.record_lowered(
+    fn assert_in(&self, range: Interval<i32>) {
+        let (lo, hi) = range.endpoints();
+        self.record_interval(
             self.meta
                 .as_ref()
-                .and_then(|m| lower_i32_range(&m.prop, *range.start(), *range.end())),
-            "assert_in",
+                .and_then(|m| lower_i32_range(&m.prop, lo, hi)),
+            range.derivation(),
         );
-        verdict(range.contains(&self.value), || {
+        verdict(range.contains(self.value), || {
             format!(
-                "bota_testkit: {} expected in {}..={}, got {}",
+                "{} expected {lo:?}..={hi:?} from {}, got {:?}",
                 self.prop_label(),
-                range.start(),
-                range.end(),
-                self.value,
-            )
-        });
-    }
-}
-
-impl AssertNum<i32, i32> for Observed<i32> {
-    #[track_caller]
-    fn assert_near(&self, expected: i32, tol: i32) {
-        self.record_lowered(
-            self.meta
-                .as_ref()
-                .and_then(|m| lower_i32_near(&m.prop, expected, tol.abs())),
-            "assert_near",
-        );
-        let diff = (i64::from(self.value) - i64::from(expected)).abs();
-        verdict(diff <= i64::from(tol.abs()), || {
-            format!(
-                "bota_testkit: {} expected {expected} +/- {tol}, got {} (diff={diff})",
-                self.prop_label(),
+                range.derivation(),
                 self.value,
             )
         });
@@ -848,13 +746,14 @@ impl AssertOrd<u8> for Observed<u8> {
         });
     }
     #[track_caller]
-    fn assert_in(&self, range: RangeInclusive<u8>) {
+    fn assert_in(&self, range: Interval<u8>) {
         self.record_lowered(None, "assert_in");
-        verdict(range.contains(&self.value), || {
+        let (lo, hi) = range.endpoints();
+        verdict(range.contains(self.value), || {
             format!(
-                "bota_testkit: {} expected in {:?}, got {}",
+                "{} expected {lo:?}..={hi:?} from {}, got {:?}",
                 self.prop_label(),
-                range,
+                range.derivation(),
                 self.value,
             )
         });
@@ -998,39 +897,19 @@ impl AssertOrd<Fixed> for Observed<Fixed> {
         });
     }
     #[track_caller]
-    fn assert_in(&self, range: RangeInclusive<Fixed>) {
-        self.record_lowered(
+    fn assert_in(&self, range: Interval<Fixed>) {
+        let (lo, hi) = range.endpoints();
+        self.record_interval(
             self.meta
                 .as_ref()
-                .and_then(|m| lower_fixed_range(&m.prop, *range.start(), *range.end())),
-            "assert_in",
+                .and_then(|m| lower_fixed_range(&m.prop, lo, hi)),
+            range.derivation(),
         );
-        verdict(range.contains(&self.value), || {
+        verdict(range.contains(self.value), || {
             format!(
-                "bota_testkit: {} expected in {:?}, got {:?}",
+                "{} expected {lo:?}..={hi:?} from {}, got {:?}",
                 self.prop_label(),
-                range,
-                self.value,
-            )
-        });
-    }
-}
-
-impl AssertNum<Fixed, Fixed> for Observed<Fixed> {
-    #[track_caller]
-    fn assert_near(&self, expected: Fixed, tol: Fixed) {
-        self.record_lowered(
-            self.meta
-                .as_ref()
-                .and_then(|m| lower_fixed_near(&m.prop, expected, tol)),
-            "assert_near",
-        );
-        let diff = (i64::from(self.value.raw) - i64::from(expected.raw)).abs();
-        let bound = i64::from(tol.raw).abs();
-        verdict(diff <= bound, || {
-            format!(
-                "bota_testkit: {} expected {expected:?} +/- {tol:?}, got {:?}",
-                self.prop_label(),
+                range.derivation(),
                 self.value,
             )
         });
@@ -1132,38 +1011,19 @@ impl AssertOrd<Duration> for Observed<Duration> {
         });
     }
     #[track_caller]
-    fn assert_in(&self, range: RangeInclusive<Duration>) {
-        self.record_lowered(
+    fn assert_in(&self, range: Interval<Duration>) {
+        let (lo, hi) = range.endpoints();
+        self.record_interval(
             self.meta
                 .as_ref()
-                .and_then(|m| lower_dur_range(&m.prop, *range.start(), *range.end())),
-            "assert_in",
+                .and_then(|m| lower_dur_range(&m.prop, lo, hi)),
+            range.derivation(),
         );
-        verdict(range.contains(&self.value), || {
+        verdict(range.contains(self.value), || {
             format!(
-                "bota_testkit: {} expected in {:?}, got {:?}",
+                "{} expected {lo:?}..={hi:?} from {}, got {:?}",
                 self.prop_label(),
-                range,
-                self.value,
-            )
-        });
-    }
-}
-
-impl AssertNum<Duration, Duration> for Observed<Duration> {
-    #[track_caller]
-    fn assert_near(&self, expected: Duration, tol: Duration) {
-        self.record_lowered(
-            self.meta
-                .as_ref()
-                .and_then(|m| lower_dur_near(&m.prop, expected, tol)),
-            "assert_near",
-        );
-        let diff = self.value.abs_diff(expected);
-        verdict(diff <= tol, || {
-            format!(
-                "bota_testkit: {} expected {expected:?} +/- {tol:?}, got {:?} (diff={diff:?})",
-                self.prop_label(),
+                range.derivation(),
                 self.value,
             )
         });
@@ -1176,10 +1036,8 @@ impl AssertEq<Vec2> for Observed<Vec2> {
     #[track_caller]
     fn assert_eq(&self, expected: Vec2) {
         self.record_lowered(
-            Some(AssertionKind::PosNear {
-                x: f64::from(expected.x.to_f32()),
-                y: f64::from(expected.y.to_f32()),
-                tol: POSITION_ROUNDING,
+            Some(AssertionKind::PosEq {
+                expected,
             }),
             "assert_eq",
         );
@@ -1200,29 +1058,6 @@ impl AssertEq<Vec2> for Observed<Vec2> {
                 "bota_testkit: {} expected != {unexpected:?}, got {:?}",
                 self.prop_label(),
                 self.value,
-            )
-        });
-    }
-}
-
-impl AssertPos for Observed<Vec2> {
-    #[track_caller]
-    fn assert_near(&self, target: Vec2, radius: Fixed) {
-        self.record_lowered(
-            Some(AssertionKind::PosNear {
-                x: f64::from(target.x.to_f32()),
-                y: f64::from(target.y.to_f32()),
-                tol: f64::from(radius.to_f32()),
-            }),
-            "assert_near",
-        );
-        verdict(self.value.within(target, radius), || {
-            format!(
-                "bota_testkit: {} expected within {:?}u of {target:?}, got {:?} (dist={}u)",
-                self.prop_label(),
-                radius,
-                self.value,
-                dist_units(self.value, target),
             )
         });
     }
@@ -1270,7 +1105,7 @@ where
     }
 
     #[track_caller]
-    pub fn assert_in(&self, range: RangeInclusive<T>) {
+    pub fn assert_in(&self, range: Interval<T>) {
         <Self as AssertOrd<T>>::assert_in(self, range);
     }
 }
@@ -1299,16 +1134,6 @@ impl<T: Copy + PartialEq + fmt::Debug> Observed<T> {
                 self.value
             )
         });
-    }
-}
-
-impl<T> Observed<T>
-where
-    Self: AssertNum<T, T>,
-{
-    #[track_caller]
-    pub fn assert_near(&self, expected: T, tolerance: T) {
-        <Self as AssertNum<T, T>>::assert_near(self, expected, tolerance);
     }
 }
 
@@ -1347,7 +1172,6 @@ impl Observed<Duration> {
         );
     }
 }
-
 impl Observed<bool> {
     #[track_caller]
     pub fn assert_true(&self) {
@@ -1364,23 +1188,38 @@ impl Observed<Vec2> {
     #[track_caller]
     pub fn assert_outside(&self, center: Vec2, radius: Fixed) {
         self.record_lowered(
-            Some(AssertionKind::PositionOutside {
-                x: fixed_to_f64(center.x),
-                y: fixed_to_f64(center.y),
-                radius: fixed_to_f64(radius),
-            }),
+            Some(AssertionKind::PositionOutside { center, radius }),
             "assert_outside",
         );
-        assert!(
-            !self.value.within(center, radius),
-            "expected {:?} to lie outside {radius:?} of {center:?}",
-            self.value
-        );
+        verdict(!self.value.within(center, radius), || {
+            format!(
+                "expected {:?} to lie outside {radius:?} of {center:?}",
+                self.value
+            )
+        });
     }
 
+    /// Membership in a game area, measured from its centre to the unit origin.
     #[track_caller]
-    pub fn assert_near(&self, target: Vec2, radius: Fixed) {
-        <Self as AssertPos>::assert_near(self, target, radius);
+    pub fn assert_within(&self, center: Vec2, area: Interval<Fixed>) {
+        let (lo, radius) = area.endpoints();
+        assert!(
+            lo <= Fixed::ZERO && radius >= Fixed::ZERO,
+            "area must include its centre"
+        );
+        self.record_interval(
+            Some(AssertionKind::PosWithin { center, radius }),
+            area.derivation(),
+        );
+        verdict(self.value.within(center, radius), || {
+            format!(
+                "{} expected within {radius:?} of {center:?} from {}, got {:?} (distance {})",
+                self.prop_label(),
+                area.derivation(),
+                self.value,
+                dist_units(self.value, center)
+            )
+        });
     }
 }
 
@@ -1784,7 +1623,7 @@ impl<'a> ObservedDamage<'a> {
     }
 
     #[track_caller]
-    pub fn assert_in(&self, range: RangeInclusive<i32>) {
+    pub fn assert_in(&self, range: Interval<i32>) {
         self.total().assert_in(range);
     }
 
@@ -1808,10 +1647,6 @@ impl<'a> ObservedDamage<'a> {
         self.total().assert_le(bound);
     }
 
-    #[track_caller]
-    pub fn assert_near(&self, expected: i32, tol: i32) {
-        self.total().assert_near(expected, tol);
-    }
 }
 
 #[cfg(test)]
@@ -1927,10 +1762,10 @@ mod fixed_ord_recording_tests {
             .collect();
         assert_eq!(
             kinds,
-            vec![AssertionKind::AbilityCooldownNear {
+            vec![AssertionKind::AbilityCooldownRange {
                 ability_key: "sven_storm_bolt".into(),
-                expected: 0.5,
-                tol: 0.5,
+                min: std::time::Duration::ZERO,
+                max: std::time::Duration::from_secs(1),
             }]
         );
     }
@@ -1981,13 +1816,13 @@ mod fixed_ord_recording_tests {
         s.observe(sven).move_speed.assert_ge(fixed!(250));
         s.observe(sven)
             .move_speed
-            .assert_in(fixed!(250)..=fixed!(400));
+            .assert_in(crate::Interval::data("speed fixture", fixed!(250)..=fixed!(400)));
 
         s.observe(sven).armor.assert_lt(fixed!(50));
         s.observe(sven).armor.assert_le(fixed!(40));
         s.observe(sven).armor.assert_gt(fixed!(0));
         s.observe(sven).armor.assert_ge(fixed!(1));
-        s.observe(sven).armor.assert_in(fixed!(1)..=fixed!(40));
+        s.observe(sven).armor.assert_in(crate::Interval::data("armor fixture", fixed!(1)..=fixed!(40)));
 
         let rec_rc = s.recorder.take().expect("attached recorder");
         let ir = rec_rc.borrow().scenario_clone();

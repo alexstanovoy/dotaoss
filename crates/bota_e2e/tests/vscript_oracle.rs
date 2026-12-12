@@ -11,7 +11,7 @@ use bota_testkit::vscript::{
     UnsupportedReason, VscriptOptions, WaitEventIr, catalog, compile_to_vscript,
     emit_bota_testkit_rust, generate_calibrated_scenario, run_in_bota, shrink_scenario,
 };
-use bota_testkit::{ARENA_EAST, ARENA_WEST, DurationExt, ScenarioBuilder, Seat, fixed};
+use bota_testkit::{ARENA_EAST, ARENA_WEST, DurationExt, ScenarioBuilder, Seat, Interval, fixed};
 
 fn sven_vs_pudge_scenario() -> ScenarioIr {
     let mut sc = ScenarioIr::new("sven_storm_bolt_and_bkb_vs_pudge");
@@ -126,10 +126,12 @@ fn sven_vs_pudge_scenario() -> ScenarioIr {
                 AssertionIr::new(
                     "bolt_on_cd",
                     "rad_0",
-                    AssertionKind::AbilityCooldownNear {
+                    AssertionKind::AbilityCooldownRange {
                         ability_key: "sven_storm_bolt".into(),
-                        expected: 11.4,
-                        tol: 1.0,
+                        // 12 s cooldown, 250 units at 1000/s. Relative to launch,
+                        // contact and the clock can straddle frames 7 and 8.
+                        min: 12.s() - std::time::Duration::from_nanos(266_666_667),
+                        max: 12.s() - std::time::Duration::from_nanos(233_333_333),
                     },
                 ),
             ],
@@ -202,7 +204,7 @@ fn catalog_maps_all_128_heroes_and_coordinates_bijectively() {
 
     let east_deg = catalog::angle_to_deg(Angle { brads: 0 });
     let (fx, fy) = catalog::deg_to_forward_xy(east_deg);
-    assert!((fx - 1.0).abs() < 1e-9 && fy.abs() < 1e-9);
+    assert_eq!((fx, fy), (1.0, 0.0));
 }
 
 #[test]
@@ -212,13 +214,17 @@ fn scenario_ir_roundtrips_json_and_compiles_with_inline_assertions() {
     let json = sc.to_json_pretty().expect("serialize scenario");
     let decoded = ScenarioIr::from_json(&json).expect("deserialize scenario");
     assert_eq!(sc, decoded);
+    let mut old = sc.clone();
+    old.schema_version = 1;
+    let error = ScenarioIr::from_json(&old.to_json_pretty().unwrap()).unwrap_err();
+    assert!(error.contains("unsupported scenario schema 1"), "{error}");
 
     let lua = compile_to_vscript(&decoded, &VscriptOptions::default()).expect("compile lua");
     assert!(lua.contains("CreateUnitByName(\"npc_dota_hero_sven\""));
     assert!(lua.contains("DOTA_UNIT_ORDER_CAST_TARGET"));
     assert!(lua.contains("assert_bool(\"after_bolt\", \"pudge_stunned\""));
     assert!(lua.contains("assert_range(\"after_bolt\", \"pudge_dmg_range\""));
-    assert!(lua.contains("assert_near(\"after_bolt\", \"bolt_on_cd\""));
+    assert!(lua.contains("assert_range(\"after_bolt\", \"bolt_on_cd\""));
     assert!(lua.contains("ORACLE_CASE_RESULT"));
     assert!(lua.contains("ORACLE_BATCH_MODE"));
     assert!(lua.contains("IsDebuffImmune"));
@@ -301,6 +307,8 @@ fn compiled_scenario_places_units_like_dota_and_reads_orders_from_their_effect()
     );
     assert!(!lua.contains("dota_hp_tol"), "no fitted tolerances");
     assert!(lua.contains("damage_rounding(hits)"));
+    assert!(lua.contains("float_step(GameRules:GetGameTime() + expected)"));
+    assert!(lua.contains("float_step(expected) + 1/65536"));
 }
 
 #[test]
@@ -398,9 +406,8 @@ fn an_owned_bear_has_its_own_pools_in_the_scenario() {
                 AssertionIr::new(
                     "fraction",
                     "bear",
-                    AssertionKind::HealthFractionNear {
-                        expected: 1.0,
-                        tol: 0.0,
+                    AssertionKind::HealthFractionEq {
+                        expected: Fixed::ONE,
                     },
                 ),
             ],
@@ -470,7 +477,7 @@ fn unified_observe_non_macro_assertions_and_deltas_work() {
         .has
         .assert_true();
     s.observe(sven).ability(storm_bolt).level.assert_eq(4);
-    s.observe(pudge).pos.assert_near(ARENA_EAST, fixed!(0.01));
+    s.observe(pudge).pos.assert_eq(ARENA_EAST);
     s.observe(sven).disarmed.assert_false();
     s.observe(pudge).disarmed.assert_false();
     s.observe(pudge).stunned.assert_false();
@@ -478,8 +485,7 @@ fn unified_observe_non_macro_assertions_and_deltas_work() {
     // Storm Hammer level 4 deals `AbilityDamage` 320 Magical through Pudge's resistance: the
     // product, rounded either way.
     let bolt = (Fixed::ONE - s.view(pudge).magic_resist).mul_ratio(320, 1);
-    let least = bolt.to_int();
-    let bolt = least..=least + i32::from(bolt != Fixed::from_int(least));
+    let bolt = Interval::whole_units("320 × (1 − Pudge magic resistance)", bolt);
     let mark = s.checkpoint();
     s.hero(sven).cast_on(storm_bolt, pudge).until_hit();
 
@@ -788,16 +794,16 @@ fn vscript_compiler_and_runner_enforce_harness_hygiene_fixes() {
                 "a1",
                 "rad_0",
                 AssertionKind::MoveSpeedRange {
-                    min: 200.0,
-                    max: 500.0,
+                    min: fixed!(200),
+                    max: fixed!(500),
                 },
             ),
             AssertionIr::new(
                 "a2",
                 "rad_0",
                 AssertionKind::ArmorRange {
-                    min: 1.0,
-                    max: 60.0,
+                    min: fixed!(1),
+                    max: fixed!(60),
                 },
             ),
         ],
@@ -846,8 +852,8 @@ fn vscript_compiler_and_runner_enforce_harness_hygiene_fixes() {
         diffs: Vec::new(),
     };
     let rust = emit_bota_testkit_rust(&sc, &ev);
-    assert!(rust.contains(".move_speed.assert_in(fixed!(200)..=fixed!(500))"));
-    assert!(rust.contains(".armor.assert_in(fixed!(1)..=fixed!(60))"));
+    assert!(rust.contains(".move_speed.assert_in(bota_testkit::Interval::data(\"a1\", fixed!(200)..=fixed!(500)))"));
+    assert!(rust.contains(".armor.assert_in(bota_testkit::Interval::data(\"a2\", fixed!(1)..=fixed!(60)))"));
 }
 
 #[test]
@@ -869,15 +875,54 @@ fn compiler_keeps_zero_damage_and_open_cooldown_bounds_strict() {
     checks.push(AssertionIr::new(
         "active",
         "rad_0",
-        AssertionKind::AbilityCooldownNear {
+        AssertionKind::AbilityCooldownRange {
             ability_key: "sven_storm_bolt".into(),
-            expected: 0.5000000005,
-            tol: 0.4999999995,
+            min: std::time::Duration::from_nanos(1),
+            max: 1.s(),
         },
     ));
+    let cooldown = checks.last_mut().unwrap();
+    cooldown.derivation = Some("positive cooldown through one second".into());
     let lua = compile_to_vscript(&sc, &VscriptOptions::default()).unwrap();
     let zero = lua.lines().find(|l| l.contains("\"zero\"")).unwrap();
     assert!(zero.contains("dealt, 0, 0)"), "{zero}");
     let active = lua.lines().find(|l| l.contains("\"active\"")).unwrap();
-    assert!(active.contains("0.5000000005, 0.4999999995"), "{active}");
+    assert!(active.contains("0.000000001, 1, nil, nil, \"positive cooldown through one second\")"), "{active}");
+    let ev = OracleEvidence { dota_build: "7.42a".into(), seed: None, summary: String::new(), diffs: Vec::new() };
+    let rust = emit_bota_testkit_rust(&sc, &ev);
+    assert!(rust.contains("1e-9.s()..=1.0.s()"), "{rust}");
+}
+
+#[test]
+fn oracle_equality_rejects_adjacent_fixed_values_and_preserves_fractional_targets() {
+    let mut sc = sven_vs_pudge_scenario();
+    let checks = first_checkpoint_assertions(&mut sc);
+    checks.push(AssertionIr::new(
+        "one_step_fast",
+        "rad_0",
+        AssertionKind::MoveSpeedEq { expected: fixed!(325) + Fixed::EPSILON },
+    ));
+    checks.push(AssertionIr::new(
+        "fractional",
+        "rad_0",
+        AssertionKind::PosEq { expected: Vec2 { x: fixed!(13248.25), y: fixed!(5000.5) } },
+    ));
+    checks.push(AssertionIr::new(
+        "one_nanosecond",
+        "rad_0",
+        AssertionKind::AbilityCooldownEq { ability_key: "sven_storm_bolt".into(), expected: std::time::Duration::from_nanos(1) },
+    ));
+    let res = run_in_bota(&sc).expect("run equality fixture");
+    for id in ["one_step_fast", "fractional", "one_nanosecond"] {
+        let outcome = res.assertions.iter().find(|a| a.id == id).expect("assertion was evaluated");
+        assert!(!outcome.passed, "{id} incorrectly passed");
+    }
+    let ev = OracleEvidence {
+        dota_build: "7.42a".into(),
+        seed: None,
+        summary: String::new(),
+        diffs: Vec::new(),
+    };
+    let rust = emit_bota_testkit_rust(&sc, &ev);
+    assert!(rust.contains(".pos.assert_eq(Vec2 { x: fixed!(13248.25), y: fixed!(5000.5) })"), "{rust}");
 }

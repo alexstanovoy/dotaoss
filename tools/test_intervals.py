@@ -38,8 +38,6 @@ def check(base):
     for path in sorted([*TESTS.parent.rglob("*.rs"), *KIT.rglob("*.rs")]):
         text = path.read_text()
         for kind, pattern in [("escape", ESCAPE), ("raw abs", ABS), ("legacy", LEGACY)]:
-            if kind != "escape" and path == KIT / "vscript/compiler.rs":
-                continue  # Lua's local float comparison, never a Rust assertion.
             for match in pattern.finditer(text):
                 if kind == "escape" and path == KIT / "interval.rs" and text[:match.start()].endswith("pub fn "):
                     continue

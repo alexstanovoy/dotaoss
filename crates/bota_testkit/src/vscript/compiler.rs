@@ -2,6 +2,7 @@
 //! structured `ORACLE_JSON` property captures, and clean arena isolation between batched runs.
 
 use core::fmt::{self, Write as _};
+use crate::observe::fixed_to_f64;
 
 use super::catalog::{
     MAP_HALF, bota_to_dota_xy, deg_to_forward_xy, dota_control_modifier, dota_damage_type_const,
@@ -329,7 +330,7 @@ fn lua_str(s: &str) -> String {
 
 fn lua_vec(pos: Pos2) -> String {
     let (dx, dy) = bota_to_dota_xy(pos);
-    format!("ground_vec({dx:.6}, {dy:.6})")
+    format!("ground_vec({dx}, {dy})")
 }
 
 fn emit_header(out: &mut String, scenario: &ScenarioIr) {
@@ -715,14 +716,11 @@ fn emit_scenario_body(out: &mut String, scenario: &ScenarioIr, options: &Vscript
     record_assert(cp, aid, actor, prop, actual == expected, expected, actual, bug_id, bug_reason)
   end
 
-  local function assert_near(cp, aid, actor, prop, actual, expected, tol, bug_id, bug_reason)
-    local ok = type(actual) == "number" and math.abs(actual - expected) <= tol
-    record_assert(cp, aid, actor, prop, ok, string.format("%.3f +/- %.3f", expected, tol), actual, bug_id, bug_reason)
-  end
-
-  local function assert_range(cp, aid, actor, prop, actual, lo, hi, bug_id, bug_reason)
+  local function assert_range(cp, aid, actor, prop, actual, lo, hi, bug_id, bug_reason, source)
     local ok = type(actual) == "number" and actual >= lo and actual <= hi
-    record_assert(cp, aid, actor, prop, ok, string.format("[%s, %s]", tostring(lo), tostring(hi)), actual, bug_id, bug_reason)
+    local expected = string.format("[%s, %s]", tostring(lo), tostring(hi))
+    if source then expected = expected .. " from " .. source end
+    record_assert(cp, aid, actor, prop, ok, expected, actual, bug_id, bug_reason)
   end
 
   local function assert_bool(cp, aid, actor, prop, actual, expected, bug_id, bug_reason)
@@ -730,14 +728,33 @@ fn emit_scenario_body(out: &mut String, scenario: &ScenarioIr, options: &Vscript
     record_assert(cp, aid, actor, prop, b == expected, expected, b, bug_id, bug_reason)
   end
 
-  -- Tolerances are rounding only. bota keeps whole hit points and mana; Dota keeps fractions and
-  -- reports health truncated: one point either way. Damage: bota rounds each instance, Dota sums
-  -- the fractions: half a point per instance. Times and rates: float precision.
-  local HP_ROUNDING = 1
-  local MANA_ROUNDING = 1
-  local TIME_EPS = 0.002
-  local RATE_EPS = 0.01
-  local ARMOR_EPS = 0.001
+  -- The Dota side sees floats. Keep the source of each rounding interval here,
+  -- so an exported case cannot supply a free margin.
+  local function float_step(value)
+    if value == 0 then return 0 end
+    local _, exponent = math.frexp(math.abs(value))
+    return 2^(exponent - 24)
+  end
+
+  local function assert_stat(cp, aid, actor, prop, actual, expected, ...)
+    -- One floating-point step and the truncation of the Q16.16 projection.
+    local step = float_step(expected) + 1/65536
+    assert_range(cp, aid, actor, prop, actual, expected - step, expected + step, ...)
+  end
+
+  local function assert_cooldown(cp, aid, actor, prop, actual, expected, ...)
+    -- The engine subtracts game time from a floating-point expiry. Ready is exact.
+    local step = expected == 0 and 0 or float_step(GameRules:GetGameTime() + expected)
+    assert_range(cp, aid, actor, prop, actual, expected - step, expected + step, ...)
+  end
+
+  local function assert_whole(cp, aid, actor, prop, actual, expected, ...)
+    -- Whole-number displays can differ by a final fractional point. Death is exact.
+    local step = (prop == "hp" and (actual == 0 or expected == 0)) and 0 or 1
+    assert_range(cp, aid, actor, prop, actual, expected - step, expected + step, ...)
+  end
+
+  -- Each hit and the final sum can round by half a point. Never absorb a missing hit.
   local function damage_rounding(hits) return 0.5 * ((hits or 0) + 1) end
 
   local function resolve_order_checks()
@@ -2122,29 +2139,41 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
     let cp = lua_str(cp_label);
     let aid = lua_str(&a.id);
     let actor = lua_str(&a.actor);
-    let bug = lua_bug_args(a.expected_dota_bug.as_ref());
+    let mut bug = lua_bug_args(a.expected_dota_bug.as_ref());
+    if let Some(source) = &a.derivation {
+        if bug.is_empty() {
+            bug.push_str(", nil, nil");
+        }
+        let _ = write!(bug, ", {}", lua_str(source));
+    }
     let _ = writeln!(out, "      do local u = actors[{actor}]");
     match &a.kind {
-        AssertionKind::HealthFractionNear { expected, tol } => {
+        AssertionKind::HealthFractionEq { expected } => {
+            let expected = fixed_to_f64(*expected);
             let _ = writeln!(
                 out,
                 "        local fraction = safe_valid(u) and u:GetMaxHealth() > 0 and u:GetHealth() / u:GetMaxHealth() or 0"
             );
             let _ = writeln!(
                 out,
-                "        assert_near({cp}, {aid}, {actor}, \"health_fraction\", fraction, {expected}, {tol}{bug})"
+                "        assert_stat({cp}, {aid}, {actor}, \"health_fraction\", fraction, {expected}{bug})"
+            );
+        }
+        AssertionKind::HealthFractionRange { min, max } => {
+            let (min, max) = (fixed_to_f64(*min), fixed_to_f64(*max));
+            let _ = writeln!(
+                out,
+                "        local fraction = safe_valid(u) and u:GetMaxHealth() > 0 and u:GetHealth() / u:GetMaxHealth() or 0"
+            );
+            let _ = writeln!(
+                out,
+                "        assert_range({cp}, {aid}, {actor}, \"health_fraction\", fraction, {min}, {max}{bug})"
             );
         }
         AssertionKind::HpEq { expected } => {
             let _ = writeln!(
                 out,
-                "        assert_near({cp}, {aid}, {actor}, \"hp\", safe_alive(u) and u:GetHealth() or 0, {expected}, (not safe_alive(u) or {expected} == 0) and 0 or HP_ROUNDING{bug})"
-            );
-        }
-        AssertionKind::HpNear { expected, tol } => {
-            let _ = writeln!(
-                out,
-                "        assert_near({cp}, {aid}, {actor}, \"hp\", safe_alive(u) and u:GetHealth() or 0, {expected}, {tol}{bug})"
+                "        assert_whole({cp}, {aid}, {actor}, \"hp\", safe_alive(u) and u:GetHealth() or 0, {expected}{bug})"
             );
         }
         AssertionKind::HpRange { min, max } => {
@@ -2180,7 +2209,7 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
             );
             let _ = writeln!(
                 out,
-                "        assert_near({cp}, {aid}, {actor}, \"hp_delta\", cur_hp - base_hp, {expected}, HP_ROUNDING{bug})"
+                "        assert_whole({cp}, {aid}, {actor}, \"hp_delta\", cur_hp - base_hp, {expected}{bug})"
             );
         }
         AssertionKind::HpDeltaRange {
@@ -2205,13 +2234,7 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
         AssertionKind::ManaEq { expected } => {
             let _ = writeln!(
                 out,
-                "        assert_near({cp}, {aid}, {actor}, \"mana\", safe_alive(u) and u:GetMana() or 0, {expected}, MANA_ROUNDING{bug})"
-            );
-        }
-        AssertionKind::ManaNear { expected, tol } => {
-            let _ = writeln!(
-                out,
-                "        assert_near({cp}, {aid}, {actor}, \"mana\", safe_alive(u) and u:GetMana() or 0, {expected}, {tol}{bug})"
+                "        assert_whole({cp}, {aid}, {actor}, \"mana\", safe_alive(u) and u:GetMana() or 0, {expected}{bug})"
             );
         }
         AssertionKind::ManaRange { min, max } => {
@@ -2227,22 +2250,27 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
                 "        assert_bool({cp}, {aid}, {actor}, \"alive\", safe_alive(u), {exp}{bug})"
             );
         }
-        AssertionKind::PositionOutside { x, y, radius } => {
-            let target = lua_vec(Pos2::new(*x, *y));
+        AssertionKind::PositionOutside { center, radius } => {
+            let target = lua_vec(Pos2::from_vec2(*center));
+            let radius = fixed_to_f64(*radius);
             let _ = writeln!(
                 out,
                 "        assert_bool({cp}, {aid}, {actor}, \"outside\", safe_valid(u) and (u:GetAbsOrigin() - {target}):Length2D() > {radius}, true{bug})"
             );
         }
-        AssertionKind::PosNear { x, y, tol } => {
-            let target = lua_vec(Pos2::new(*x, *y));
+        AssertionKind::PosEq { expected: center } | AssertionKind::PosWithin { center, .. } => {
+            let tol = match a.kind {
+                AssertionKind::PosWithin { radius, .. } => fixed_to_f64(radius),
+                _ => crate::observe::POSITION_ROUNDING,
+            };
+            let target = lua_vec(Pos2::from_vec2(*center));
             let _ = writeln!(
                 out,
                 "        local d = 999999; if safe_valid(u) then local v = u:GetAbsOrigin() - {target}; v.z = 0; d = v:Length2D() end"
             );
             let _ = writeln!(
                 out,
-                "        assert_near({cp}, {aid}, {actor}, \"pos_dist\", d, 0, {tol:.8}{bug})"
+                "        assert_range({cp}, {aid}, {actor}, \"pos_dist\", d, 0, {tol}{bug})"
             );
         }
         AssertionKind::StatusFlag { flag, expected } => {
@@ -2270,6 +2298,7 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
             ability_key,
             expected,
         } => {
+            let expected = expected.as_secs_f64();
             let ak = lua_str(ability_key);
             let prop = lua_str(&format!("ability_cd.{ability_key}"));
             let _ = writeln!(
@@ -2278,14 +2307,15 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
             );
             let _ = writeln!(
                 out,
-                "        assert_near({cp}, {aid}, {actor}, {prop}, ab and ab:GetCooldownTimeRemaining() or -1, {expected:.4}, TIME_EPS{bug})"
+                "        assert_cooldown({cp}, {aid}, {actor}, {prop}, ab and ab:GetCooldownTimeRemaining() or -1, {expected}{bug})"
             );
         }
-        AssertionKind::AbilityCooldownNear {
+        AssertionKind::AbilityCooldownRange {
             ability_key,
-            expected,
-            tol,
+            min,
+            max,
         } => {
+            let (min, max) = (min.as_secs_f64(), max.as_secs_f64());
             let ak = lua_str(ability_key);
             let prop = lua_str(&format!("ability_cd.{ability_key}"));
             let _ = writeln!(
@@ -2294,7 +2324,7 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
             );
             let _ = writeln!(
                 out,
-                "        assert_near({cp}, {aid}, {actor}, {prop}, ab and ab:GetCooldownTimeRemaining() or -1, {expected}, {tol}{bug})"
+                "        assert_range({cp}, {aid}, {actor}, {prop}, ab and ab:GetCooldownTimeRemaining() or -1, {min}, {max}{bug})"
             );
         }
         AssertionKind::AbilityChargesEq {
@@ -2328,25 +2358,27 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
             );
         }
         AssertionKind::ItemCooldownEq { item_key, expected } => {
+            let expected = expected.as_secs_f64();
             let ik = lua_str(item_key);
             let prop = lua_str(&format!("item_cd.{item_key}"));
             let _ = writeln!(out, "        local it = find_item_by_name(u, {ik})");
             let _ = writeln!(
                 out,
-                "        assert_near({cp}, {aid}, {actor}, {prop}, it and it:GetCooldownTimeRemaining() or -1, {expected:.4}, TIME_EPS{bug})"
+                "        assert_cooldown({cp}, {aid}, {actor}, {prop}, it and it:GetCooldownTimeRemaining() or -1, {expected}{bug})"
             );
         }
-        AssertionKind::ItemCooldownNear {
+        AssertionKind::ItemCooldownRange {
             item_key,
-            expected,
-            tol,
+            min,
+            max,
         } => {
+            let (min, max) = (min.as_secs_f64(), max.as_secs_f64());
             let ik = lua_str(item_key);
             let prop = lua_str(&format!("item_cd.{item_key}"));
             let _ = writeln!(out, "        local it = find_item_by_name(u, {ik})");
             let _ = writeln!(
                 out,
-                "        assert_near({cp}, {aid}, {actor}, {prop}, it and it:GetCooldownTimeRemaining() or -1, {expected}, {tol}{bug})"
+                "        assert_range({cp}, {aid}, {actor}, {prop}, it and it:GetCooldownTimeRemaining() or -1, {min}, {max}{bug})"
             );
         }
         AssertionKind::ItemChargesEq { item_key, expected } => {
@@ -2368,50 +2400,41 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
             );
         }
         AssertionKind::ArmorEq { expected } => {
+            let expected = fixed_to_f64(*expected);
             let _ = writeln!(
                 out,
-                "        assert_near({cp}, {aid}, {actor}, \"armor\", safe_valid(u) and u:GetPhysicalArmorValue(false) or -999, {expected:.5}, ARMOR_EPS{bug})"
-            );
-        }
-        AssertionKind::ArmorNear { expected, tol } => {
-            let _ = writeln!(
-                out,
-                "        assert_near({cp}, {aid}, {actor}, \"armor\", safe_valid(u) and u:GetPhysicalArmorValue(false) or -999, {expected:.9}, {tol:.9}{bug})"
+                "        assert_stat({cp}, {aid}, {actor}, \"armor\", safe_valid(u) and u:GetPhysicalArmorValue(false) or -999, {expected}{bug})"
             );
         }
         AssertionKind::ArmorRange { min, max } => {
+            let (min, max) = (fixed_to_f64(*min), fixed_to_f64(*max));
             let _ = writeln!(
                 out,
-                "        assert_range({cp}, {aid}, {actor}, \"armor\", safe_valid(u) and u:GetPhysicalArmorValue(false) or -999, {min:.5}, {max:.5}{bug})"
+                "        assert_range({cp}, {aid}, {actor}, \"armor\", safe_valid(u) and u:GetPhysicalArmorValue(false) or -999, {min}, {max}{bug})"
             );
         }
         AssertionKind::MoveSpeedEq { expected } => {
+            let expected = fixed_to_f64(*expected);
             let _ = writeln!(
                 out,
-                "        assert_near({cp}, {aid}, {actor}, \"move_speed\", safe_valid(u) and u:GetIdealSpeed() or -1, {expected:.4}, RATE_EPS{bug})"
-            );
-        }
-        AssertionKind::MoveSpeedNear { expected, tol } => {
-            let _ = writeln!(
-                out,
-                "        assert_near({cp}, {aid}, {actor}, \"move_speed\", safe_valid(u) and u:GetIdealSpeed() or -1, {expected:.9}, {tol:.9}{bug})"
+                "        assert_stat({cp}, {aid}, {actor}, \"move_speed\", safe_valid(u) and u:GetIdealSpeed() or -1, {expected}{bug})"
             );
         }
         AssertionKind::MoveSpeedRange { min, max } => {
+            let (min, max) = (fixed_to_f64(*min), fixed_to_f64(*max));
             let _ = writeln!(
                 out,
-                "        assert_range({cp}, {aid}, {actor}, \"move_speed\", safe_valid(u) and u:GetIdealSpeed() or -1, {min:.5}, {max:.5}{bug})"
+                "        assert_range({cp}, {aid}, {actor}, \"move_speed\", safe_valid(u) and u:GetIdealSpeed() or -1, {min}, {max}{bug})"
             );
         }
         AssertionKind::AttackDamageEq { expected } => {
-            let tol = "HP_ROUNDING";
             let _ = writeln!(
                 out,
                 "        local avg = safe_valid(u) and u:GetAverageTrueAttackDamage(nil) or -1"
             );
             let _ = writeln!(
                 out,
-                "        assert_near({cp}, {aid}, {actor}, \"attack_damage\", avg, {expected}, {tol}{bug})"
+                "        assert_whole({cp}, {aid}, {actor}, \"attack_damage\", avg, {expected}{bug})"
             );
         }
         AssertionKind::AttackDamageRange { min, max } => {
@@ -2434,7 +2457,7 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
             emit_damage_dealt_lua(out, &actor, window.as_deref(), inflictor.as_deref());
             let _ = writeln!(
                 out,
-                "        assert_near({cp}, {aid}, {actor}, {prop}, dealt, {expected}, ({expected} == 0 or dealt == 0) and 0 or damage_rounding(hits){bug})"
+                "        local step = ({expected} == 0 or dealt == 0) and 0 or damage_rounding(hits)\n        assert_range({cp}, {aid}, {actor}, {prop}, dealt, {expected} - step, {expected} + step{bug})"
             );
         }
         AssertionKind::DamageTakenRange {

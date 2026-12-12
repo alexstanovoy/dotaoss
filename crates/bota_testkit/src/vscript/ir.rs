@@ -1,13 +1,15 @@
 //! Typed, JSON-serializable scenario and assertion intermediate representation (`ScenarioIr`)
 //! bridging `bota_testkit`, Dota 7.42a VScript compilation, and Rust test generation.
 
+use std::time::Duration;
+
 use bota_proto::{Fixed, Vec2};
 use serde::{Deserialize, Serialize};
 
 use crate::ARENA_WEST;
 
 /// Current JSON schema version for [`ScenarioIr`].
-pub const SCENARIO_IR_SCHEMA_VERSION: u32 = 1;
+pub const SCENARIO_IR_SCHEMA_VERSION: u32 = 2;
 
 /// Documents a known Valve Dota 7.42a bug where `bota` intentionally enforces the intended rule.
 ///
@@ -33,6 +35,7 @@ impl DotaBugRef {
 /// Complete, self-contained deterministic scenario and assertion specification.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ScenarioIr {
+    #[serde(deserialize_with = "check_version")]
     pub schema_version: u32,
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -47,6 +50,16 @@ pub struct ScenarioIr {
     /// asserted on them is invisible to the export, so a run on Dota can at best be partial.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub raw_reads: Vec<String>,
+}
+
+fn check_version<'de, D: serde::Deserializer<'de>>(reader: D) -> Result<u32, D::Error> {
+    let version = u32::deserialize(reader)?;
+    if version != SCENARIO_IR_SCHEMA_VERSION {
+        return Err(serde::de::Error::custom(format!(
+            "unsupported scenario schema {version}, re-export for version {SCENARIO_IR_SCHEMA_VERSION}"
+        )));
+    }
+    Ok(version)
 }
 
 impl ScenarioIr {
@@ -142,29 +155,21 @@ impl Pos2 {
     #[must_use]
     pub fn from_vec2(v: Vec2) -> Self {
         Self {
-            x: f64::from(v.x.to_f32()),
-            y: f64::from(v.y.to_f32()),
+            x: crate::observe::fixed_to_f64(v.x),
+            y: crate::observe::fixed_to_f64(v.y),
         }
     }
 
     #[must_use]
-    #[allow(
-        clippy::float_arithmetic,
-        reason = "IR position conversion to fixed-point Vec2"
-    )]
     pub fn to_vec2(self) -> Vec2 {
-        let scale = f64::from(1u32 << Fixed::FRAC_BITS);
-        let x = (self.x * scale)
-            .round()
-            .clamp(i32::MIN as f64, i32::MAX as f64) as i32;
-        let y = (self.y * scale)
-            .round()
-            .clamp(i32::MIN as f64, i32::MAX as f64) as i32;
-        Vec2 {
-            x: Fixed { raw: x },
-            y: Fixed { raw: y },
-        }
+        Vec2 { x: fixed_from_f64(self.x), y: fixed_from_f64(self.y) }
     }
+}
+
+#[allow(clippy::float_arithmetic, reason = "convert an IR capture to a wire value")]
+pub(super) fn fixed_from_f64(value: f64) -> Fixed {
+    let raw = (value * f64::from(Fixed::ONE.raw)).round();
+    Fixed { raw: raw.clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32 }
 }
 
 /// Side allegiance for heroes and spawned units.
@@ -716,6 +721,8 @@ pub struct AssertionIr {
     pub actor: String,
     pub kind: AssertionKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub derivation: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expected_dota_bug: Option<DotaBugRef>,
 }
 
@@ -726,6 +733,7 @@ impl AssertionIr {
             id: id.into(),
             actor: actor.into(),
             kind,
+            derivation: None,
             expected_dota_bug: None,
         }
     }
@@ -748,10 +756,6 @@ pub enum AssertionKind {
     HpEq {
         expected: i32,
     },
-    HpNear {
-        expected: i32,
-        tol: i32,
-    },
     HpRange {
         min: i32,
         max: i32,
@@ -768,10 +772,6 @@ pub enum AssertionKind {
     ManaEq {
         expected: i32,
     },
-    ManaNear {
-        expected: i32,
-        tol: i32,
-    },
     ManaRange {
         min: i32,
         max: i32,
@@ -779,11 +779,8 @@ pub enum AssertionKind {
     Alive {
         expected: bool,
     },
-    PosNear {
-        x: f64,
-        y: f64,
-        tol: f64,
-    },
+    PosEq { expected: Vec2 },
+    PosWithin { center: Vec2, radius: Fixed },
     StatusFlag {
         flag: StatusFlagKind,
         expected: bool,
@@ -794,12 +791,12 @@ pub enum AssertionKind {
     },
     AbilityCooldownEq {
         ability_key: String,
-        expected: f64,
+        expected: Duration,
     },
-    AbilityCooldownNear {
+    AbilityCooldownRange {
         ability_key: String,
-        expected: f64,
-        tol: f64,
+        min: Duration,
+        max: Duration,
     },
     AbilityChargesEq {
         ability_key: String,
@@ -811,12 +808,12 @@ pub enum AssertionKind {
     },
     ItemCooldownEq {
         item_key: String,
-        expected: f64,
+        expected: Duration,
     },
-    ItemCooldownNear {
+    ItemCooldownRange {
         item_key: String,
-        expected: f64,
-        tol: f64,
+        min: Duration,
+        max: Duration,
     },
     ItemChargesEq {
         item_key: String,
@@ -827,26 +824,18 @@ pub enum AssertionKind {
         expected: bool,
     },
     ArmorEq {
-        expected: f64,
-    },
-    ArmorNear {
-        expected: f64,
-        tol: f64,
+        expected: Fixed,
     },
     ArmorRange {
-        min: f64,
-        max: f64,
+        min: Fixed,
+        max: Fixed,
     },
     MoveSpeedEq {
-        expected: f64,
-    },
-    MoveSpeedNear {
-        expected: f64,
-        tol: f64,
+        expected: Fixed,
     },
     MoveSpeedRange {
-        min: f64,
-        max: f64,
+        min: Fixed,
+        max: Fixed,
     },
     AttackDamageEq {
         expected: i32,
@@ -887,14 +876,17 @@ pub enum AssertionKind {
     },
     /// The actor stands farther than `radius` from the point.
     PositionOutside {
-        x: f64,
-        y: f64,
-        radius: f64,
+        center: Vec2,
+        radius: Fixed,
     },
-    /// `hp / max_hp` within `tol` of `expected`.
-    HealthFractionNear {
-        expected: f64,
-        tol: f64,
+    /// Exact `hp / max_hp` Q16.16 fraction.
+    HealthFractionEq {
+        expected: Fixed,
+    },
+    /// Inclusive `hp / max_hp` Q16.16 fraction range.
+    HealthFractionRange {
+        min: Fixed,
+        max: Fixed,
     },
 }
 
