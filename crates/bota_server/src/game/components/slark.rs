@@ -140,12 +140,7 @@ impl SlarkState {
 
     /// Clamped destination of a Pounce leap along `facing` for `dist` world units.
     pub fn pounce_dest(at: Vec2, facing: bota_proto::Angle, dist: i32) -> Vec2 {
-        let raw = bota_core::point_ahead(at, facing, bota_core::rules::units(dist));
-        let bound = bota_core::rules::units(bota_core::rules::MAP_SIZE);
-        Vec2 {
-            x: raw.x.clamp(bota_proto::Fixed::ZERO, bound),
-            y: raw.y.clamp(bota_proto::Fixed::ZERO, bound),
-        }
+        bota_core::clamp_to_map(bota_core::point_ahead(at, facing, bota_core::rules::units(dist)))
     }
 
     /// Builds the Saltwater Shiv `(debuff, buff)` `StatBuff` modifier pair for 0-based `level`.
@@ -282,13 +277,6 @@ impl SlarkState {
             )),
             _ => None,
         })
-    }
-
-    /// Latch priority key for Pounce: real heroes before illusions, then nearest squared distance.
-    pub fn pounce_key(pos: Vec2, at: Vec2, illusion: bool) -> (bool, i64) {
-        let dx = i64::from(pos.x.raw) - i64::from(at.x.raw);
-        let dy = i64::from(pos.y.raw) - i64::from(at.y.raw);
-        (illusion, dx * dx + dy * dy)
     }
 
     /// Whether `on_it` already carries a `ShadowDance` modifier with more than 2 ticks left.

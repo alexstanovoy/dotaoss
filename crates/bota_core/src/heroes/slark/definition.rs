@@ -1,3 +1,5 @@
+use crate::{State, StateRow};
+
 hero_entry!(
     HERO_DEF,
     &[
@@ -11,7 +13,7 @@ hero_entry!(
     &[
         buff(278, "modifier_slark_dark_pact"),
         buff(279, "modifier_slark_pounce"),
-        debuff(280, "modifier_slark_pounce_leash"),
+        debuff(280, "modifier_slark_pounce_leash").with_states(StateRow::always(State::LEASHED)),
         EffectDef {
             stack: crate::StackPolicy::Multiple,
             ..dispellable_debuff(281, "modifier_slark_saltwater_shiv_effect")
@@ -31,7 +33,9 @@ hero_entry!(
                 .with_stat(stats::essence_shift_debuff)
         },
         gathered(285, "modifier_slark_essence_shift_permanent_buff"),
-        buff(286, "modifier_slark_shadow_dance"),
+        buff(286, "modifier_slark_shadow_dance").with_states(StateRow::always(
+            State::CONCEALED.union(State::TRUESIGHT_IMMUNE),
+        )),
         buff(287, "modifier_slark_shadow_dance_passive_regen"),
     ],
 );
