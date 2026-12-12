@@ -101,11 +101,7 @@ impl DemonicPurgeEntry {
         Mk::stat_mod(
             self.effect(),
             delta,
-            if self.applies_break {
-                ModFlags::BROKEN
-            } else {
-                ModFlags::NONE
-            },
+            ModFlags::BROKEN.when(self.applies_break),
         )
     }
 }
@@ -225,10 +221,7 @@ impl World {
             let old = self.shadow_demon.disruptions.remove(0);
             self.remove_disruption(old, RemovalReason::Replaced);
         }
-        let kind = Mk::state(
-            Ef::SHADOW_DEMON_DISRUPTION,
-            ModFlags::STUNNED.and(ModFlags::PHASED),
-        );
+        let kind = Mk::state(Ef::SHADOW_DEMON_DISRUPTION, ModFlags::STUNNED);
         let duration = self.lv_ticks(caster, &SHADOW_DEMON_DISRUPTION_V.disruption_duration, idx);
         let modifier = Modifier::new(
             kind,
@@ -290,7 +283,7 @@ impl World {
         let idx = level.min(3);
         let data = &SHADOW_DEMON_DISSEMINATE_V;
         let mut modifier = Modifier::new(
-            Mk::state(Ef::SHADOW_DEMON_DISSEMINATE, ModFlags::NONE),
+            Mk::Marker { effect: Ef::SHADOW_DEMON_DISSEMINATE },
             Some(caster),
             Some(Inflictor::Ability(Ab::DISSEMINATE)),
             Some(self.lv_ticks(caster, &data.duration, idx)),
@@ -511,15 +504,9 @@ impl World {
         caster: Entity,
         target: Target,
     ) -> Option<CooldownAdjust> {
-        if !self.has_shard(caster) {
-            return None;
-        }
         let on = self
             .validate_unit_cast(caster, Ab::DEMONIC_CLEANSE, target, None, false)?
             .target;
-        if self.foes(caster, on) {
-            return None;
-        }
         let adjust = self.consume_ability_charge(caster, Ab::DEMONIC_CLEANSE)?;
         let data = &SHADOW_DEMON_DEMONIC_CLEANSE_V;
         let duration = self.lv_ticks(caster, &data.ability_duration, 0) as u16;
@@ -643,10 +630,7 @@ impl World {
         }
         self.ensure_stats(entry.target);
         if let Some(at) = self.pos(entry.target) {
-            let landing = self.resolve_landing_for(entry.target, at).at;
-            if let Some(tr) = self.transform.get_mut(entry.target) {
-                tr.step_to(landing);
-            }
+            self.relocate_unit(entry.target, at, Default::default());
         }
         if reason == RemovalReason::Expired && self.entities.contains(entry.caster) {
             self.spawn_disruption_illusions(entry);
