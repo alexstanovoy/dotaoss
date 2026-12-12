@@ -849,8 +849,7 @@ fn greater_horn_requires_all_six_enemy_barracks_down_before_spawning_mega_waves(
     }
 }
 
-#[test]
-fn the_shining_pulses_every_6_ticks_for_10_seconds_and_clears_on_the_next_tick() {
+fn trigger_shining_once() -> (TestServer, SeatHandle) {
     let (mut s, [sniper, axe]) = spawn_tormentor_at_nw([
         Seat::rad(HeroId::SNIPER)
             .at(NW + pt(1800, 0))
@@ -867,6 +866,12 @@ fn the_shining_pulses_every_6_ticks_for_10_seconds_and_clears_on_the_next_tick()
     s.hero(sniper)
         .cast_on(AbilityId::ASSASSINATE, tid)
         .until_hit_within(3.s());
+    (s, axe)
+}
+
+#[test]
+fn the_shining_pulses_every_6_ticks_for_10_seconds_and_clears_on_the_next_tick() {
+    let (mut s, axe) = trigger_shining_once();
     let start_time = s.game_time();
     assert!(torm_has_fx(&s, EffectId::MINIBOSS_RADIANCE));
 
@@ -879,6 +884,23 @@ fn the_shining_pulses_every_6_ticks_for_10_seconds_and_clears_on_the_next_tick()
     // The 10s timer includes the last pulse, then clears on the next frame.
     assert_eq!(bota_e2e::frames(s.game_time() - start_time), 10 * 30 + 1);
     assert_eq!(pulses, 10 * 30 / 6);
+}
+
+/// The damage aura on a stationary target lingers after the 10 s combat
+/// timer. Dota 7.42a delivers two further 0.2 s pulses within the 0.5 s linger.
+#[test]
+#[ignore = "pv3 RED: open bota bug, The Shining ends before the aura on its target"]
+fn bota_bug_shining_delivers_two_lingering_pulses_after_combat() {
+    let (mut s, axe) = trigger_shining_once();
+    s.advance(10.s());
+    // Start between the last active beat and the first lingering beat.
+    s.advance(100.ms());
+    let hits = s
+        .measure(axe, |s| s.advance(400.ms()))
+        .damaged(axe)
+        .by_ability(AbilityId::MINIBOSS_RADIANCE)
+        .count();
+    assert_eq!(hits, 2);
 }
 
 #[test]
