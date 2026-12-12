@@ -56,6 +56,7 @@ echo "precheck: crates ${crates:-none}; groups ${groups:-none}; fuzz targets $([
 
 run_steps < <(lint_steps "$crates") || exit 1
 # shellcheck disable=SC2086
+step crate-graph python3 tools/crate_graph.py || exit 1
 step feature-forks python3 tools/feature_forks.py || exit 1
 step test-groups python3 tools/test_groups.py check --no-build "${selection[@]}" || exit 1
 run_steps < <(fuzz_steps "$fuzz") || exit 1

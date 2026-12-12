@@ -65,6 +65,7 @@ class GateFlow(unittest.TestCase):
         for name in ("gate.sh", "precheck.sh", "stamp.sh", "steps.sh"):
             self.write(f"tools/{name}", (TOOLS / name).read_text(), executable=True)
         self.write("tools/test_groups.py", GROUPS)
+        self.write("tools/crate_graph.py", 'import os, sys\nsys.exit(int("FLOW_GRAPH_FAILS" in os.environ))\n')
         self.write("tools/feature_forks.py", "import sys\nsys.exit(0)\n")
         self.write("tools/ignored_audit.sh", "#!/bin/sh\n", executable=True)
         self.write("fuzz/fuzz.sh", '#!/bin/sh\necho "fuzz.sh $*" >> "$FLOW_TRACE"\n[ -z "$FLOW_FUZZ_FAILS" ]\n', executable=True)
@@ -118,6 +119,11 @@ class GateFlow(unittest.TestCase):
         result = self.run_script(script, **environment)
         self.assertEqual(result.returncode, code, result.stdout + result.stderr)
         self.assertIn(message, result.stdout + result.stderr)
+
+    def test_an_unapproved_edge_stops_both_checks(self):
+        self.refused("precheck", 1, "PRECHECK-FAIL crate-graph", FLOW_GRAPH_FAILS="1")
+        self.passes("precheck")
+        self.refused("gate", 1, "GATE-FAIL crate-graph", FLOW_GRAPH_FAILS="1")
 
     def test_both_scripts_refuse_an_invalid_plan_before_stamping(self):
         for script in ("precheck", "gate"):

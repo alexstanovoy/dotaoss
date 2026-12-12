@@ -114,6 +114,7 @@ run_steps() { # the lines of lint_steps or wasm_steps (tools/steps.sh) on stdin:
 }
 
 step ignored-audit tools/ignored_audit.sh
+step crate-graph python3 tools/crate_graph.py
 step feature-forks python3 tools/feature_forks.py
 # shellcheck disable=SC2086
 step test-groups python3 tools/test_groups.py check "${selection[@]}"
