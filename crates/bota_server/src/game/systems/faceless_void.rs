@@ -58,8 +58,6 @@ pub struct TimeWalkDash {
     pub dest: Vec2,
     pub speed_per_tick: Fixed,
     pub scepter_aoe: i32,
-    pub grant_reverse: bool,
-    pub reverse: bool,
 }
 
 /// Stored origin for casting Scepter Reverse Time Walk within the return window.
@@ -153,7 +151,6 @@ impl World {
         let speed = self.lv_int(fv, &d.speed, lvl).max(1);
         let backtrack_ticks = self.lv_ticks(fv, &d.backtrack_duration, lvl);
         let scepter_aoe = self.lv_int(fv, &d.radius, lvl);
-        let grant_reverse = self.has_scepter(fv);
 
         let aim = if to == from {
             let facing = self
@@ -166,18 +163,8 @@ impl World {
         } else {
             point_along(from, to, r::units(max_range))
         };
-        let dest = self.resolve_landing_for(fv, aim).at;
         self.backtrack_time_walk_damage(fv, backtrack_ticks);
-        self.start_time_walk_dash(
-            fv,
-            from,
-            dest,
-            speed,
-            scepter_aoe,
-            grant_reverse,
-            false,
-            Ab::TIME_WALK,
-        );
+        self.start_time_walk_dash(fv, from, aim, speed, scepter_aoe, Ab::TIME_WALK);
         true
     }
 
@@ -231,8 +218,7 @@ impl World {
         let speed = self
             .lv_int(fv, &FACELESS_VOID_TIME_WALK_REVERSE_V.speed, 0)
             .max(1);
-        let dest = self.resolve_landing_for(fv, anchor.origin).at;
-        self.start_time_walk_dash(fv, from, dest, speed, 0, false, true, Ab::TIME_WALK_REVERSE);
+        self.start_time_walk_dash(fv, from, anchor.origin, speed, 0, Ab::TIME_WALK_REVERSE);
         true
     }
 
@@ -250,7 +236,6 @@ impl World {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn start_time_walk_dash(
         &mut self,
         fv: Entity,
@@ -258,10 +243,9 @@ impl World {
         dest: Vec2,
         speed: i32,
         scepter_aoe: i32,
-        grant_reverse: bool,
-        reverse: bool,
         ability: Ab,
     ) {
+        let dest = self.settle_landing_for(fv, dest).at;
         self.disjoint(fv);
         self.cancel_action(fv);
         self.order_cast_off(fv);
@@ -277,8 +261,6 @@ impl World {
             dest,
             speed_per_tick: Fixed::from_ratio(speed, r::TICKS_PER_SECOND as i32),
             scepter_aoe,
-            grant_reverse,
-            reverse,
         });
         self.ensure_stats(fv);
     }
@@ -677,61 +659,44 @@ impl World {
     }
 
     fn tick_time_walk_dashes(&mut self, now: u32) {
-        if self.faceless_void.dashes.is_empty() {
-            return;
-        }
-        let mut dashes = std::mem::take(&mut self.faceless_void.dashes);
-        let mut finished = Vec::new();
-        dashes.retain(|dash| {
-            if !self.alive(dash.unit) {
-                return false;
-            }
-            let Some(cur) = self.pos(dash.unit) else {
-                return false;
+        let mut index = 0;
+        while let Some(&dash) = self.faceless_void.dashes.get(index) {
+            let Some(at) = self.pos(dash.unit).filter(|_| self.alive(dash.unit)) else {
+                self.faceless_void.dashes.remove(index);
+                continue;
             };
-            let next = move_towards(cur, dash.dest, dash.speed_per_tick);
-            if let Some(tr) = self.transform.get_mut(dash.unit) {
-                tr.step_to(next);
-            }
+            let next = move_towards(at, dash.dest, dash.speed_per_tick);
             if next == dash.dest {
-                finished.push(*dash);
-                false
+                self.faceless_void.dashes.remove(index);
+                self.finish_time_walk_dash(dash, now);
             } else {
-                true
+                self.move_pushed_unit(dash.unit, next);
+                index += 1;
             }
-        });
-        self.faceless_void.dashes = dashes;
-        for dash in finished {
-            self.finish_time_walk_dash(dash, now);
         }
     }
 
     fn finish_time_walk_dash(&mut self, dash: TimeWalkDash, now: u32) {
-        let land = self.resolve_landing_for(dash.unit, dash.dest).at;
-        if let Some(tr) = self.transform.get_mut(dash.unit) {
-            tr.step_to(land);
-        }
+        let spec = crate::game::RelocateSpec { ends_motion: true, ..Default::default() };
+        let landing = self.relocate_unit(dash.unit, dash.dest, spec).landing();
         self.remove_stat_modifiers_where(dash.unit, RemovalReason::Expired, |h| {
             h.kind.effect_id() == Ef::TIME_WALK
         });
-        if dash.reverse {
+        // Only a forward walk with Scepter has a landing radius and a return window.
+        let Some(land) = landing.filter(|_| dash.scepter_aoe > 0) else {
             return;
-        }
-        if dash.scepter_aoe > 0 {
-            let tl_lvl = self.carried_level(dash.unit, Ab::TIME_LOCK);
-            if tl_lvl > 0 {
-                let idx = usize::from(tl_lvl - 1).min(3);
-                for v in self.enemy_area_targets(
-                    dash.unit,
-                    land,
-                    crate::game::Radius::aoe(dash.scepter_aoe),
-                    true,
-                ) {
-                    self.trigger_time_lock(dash.unit, v, idx, 0);
-                }
+        };
+        if let Some(level) = self.carried_level(dash.unit, Ab::TIME_LOCK).checked_sub(1) {
+            for victim in self.enemy_area_targets(
+                dash.unit,
+                land,
+                crate::game::Radius::aoe(dash.scepter_aoe),
+                true,
+            ) {
+                self.trigger_time_lock(dash.unit, victim, usize::from(level).min(3), 0);
             }
         }
-        if dash.grant_reverse && self.has_scepter(dash.unit) {
+        if self.has_scepter(dash.unit) {
             self.faceless_void
                 .reverse_anchors
                 .retain(|a| a.unit != dash.unit);
