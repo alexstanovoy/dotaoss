@@ -309,8 +309,11 @@ fn beastmaster_primal_roar_bkb_pierce_knockback_haste_lotus_and_reset() {
         .refresh_hero(true, true)
         .hold();
     s.hero(foe).at(arena_east(750)).hold();
+    // Where the teleport cleared him a spot: the units the earlier roars knocked about may
+    // stand near the arena's west end.
+    let start = s.view(b).pos;
     s.hero(b).cast_on(Ab::PRIMAL_ROAR, foe).until_cast();
-    assert_eq!(s.view(b).pos, ARENA_WEST);
+    assert_eq!(s.view(b).pos, start);
     s.hero(b).reset_hero();
 }
 

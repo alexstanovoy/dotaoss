@@ -7,6 +7,7 @@
 //! and the attacker is looking near enough at it; a cast begins once what it
 //! is aimed at is in reach.
 
+use bota_core::cast_plan::HullRule;
 use bota_core::{
     BEATS_PER_TICK, Behavior, ItemPotency, ModifierKind, Striker, Talent, ability_def, attack_gain,
     beats, carried_pierces, cross, facing_gap, facing_towards, item_def, kind_def, rules,
@@ -638,8 +639,8 @@ impl World {
     }
 
     /// Whether an entity has a cast to make that it still has to walk in
-    /// for: one aimed somewhere further off than the cast reaches.
-    /// Unit-targeted casts include caster + target hull radii (`within_reach`).
+    /// for: one aimed somewhere further off than the cast reaches, a unit
+    /// measured to by its plan's [`HullRule`](bota_core::cast_plan::HullRule).
     pub fn cast_out_of_reach(&self, entity: Entity) -> bool {
         self.pending_cast(entity)
             .is_some_and(|pending| self.out_of_reach_for(entity, pending))
@@ -652,20 +653,39 @@ impl World {
             return false;
         }
         if let Some(on) = self.unit_aimed_at(pending.target()) {
-            if !self.cast_target_visible(entity, pending, on) {
-                if let Some(spot) = self.cast_spot(entity, pending)
-                    && let Some(at) = self.pos(entity)
-                {
-                    return !at.within(spot, rules::units(reach) + self.hulls(entity, on));
-                }
+            let spot = if self.cast_target_visible(entity, pending, on) {
+                self.pos(on)
+            } else {
+                self.cast_spot(entity, pending)
+            };
+            let (Some(spot), Some(at)) = (spot, self.pos(entity)) else {
                 return true;
-            }
-            return !self.within_reach(entity, on, rules::units(reach));
+            };
+            return !at.within(
+                spot,
+                rules::units(reach) + self.cast_hulls(entity, pending, on),
+            );
         }
         let (Some(spot), Some(at)) = (self.cast_spot(entity, pending), self.pos(entity)) else {
             return false;
         };
         !at.within(spot, rules::units(reach))
+    }
+
+    /// What a cast's reach adds to its range to reach `on`: the target's hull, or both hulls for
+    /// an item use and an attack modifier, which reach as an attack does.
+    fn cast_hulls(&self, entity: Entity, pending: PendingCast, on: Entity) -> Fixed {
+        let rule = match pending {
+            PendingCast::Ability { slot, .. } => ability_def(self.ability_in(entity, slot))
+                .map_or(HullRule::BothHulls, |def| {
+                    bota_core::cast_plan::cast_plan(def).reach
+                }),
+            PendingCast::Item { .. } => HullRule::BothHulls,
+        };
+        match rule {
+            HullRule::TargetHull => self.hull.get(on).map_or(Fixed::ZERO, |hull| hull.bound),
+            HullRule::BothHulls => self.hulls(entity, on),
+        }
     }
 
     /// Breaks off what the body is doing, the way an order does.
@@ -1413,7 +1433,10 @@ impl World {
     }
 
     fn has_attack_windup(&self, entity: Entity, slot: bota_proto::AbilitySlot) -> bool {
-        ability_def(self.ability_in(entity, slot)).is_some_and(|def| def.attack_windup)
+        ability_def(self.ability_in(entity, slot)).is_some_and(|def| {
+            bota_core::cast_plan::cast_plan(def).class
+                == bota_core::cast_plan::CastClass::AttackModifier
+        })
     }
 
     fn manual_orb_silenced(&self, entity: Entity, slot: bota_proto::AbilitySlot) -> bool {

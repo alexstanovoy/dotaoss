@@ -53,7 +53,6 @@ fn bota_bug_malefice_keeps_pulsing_under_status_resistance() {
 /// The caster phases on Glacier's hill. The hilltop modifier omits phasing
 /// at `crates/bota_server/src/game/systems/drow_ranger.rs:626`.
 #[test]
-#[ignore = "pv3 RED: W08 G-ARCH-7 cast settlement"]
 fn bota_bug_glacier_phases_drow_on_the_hill() {
     let (mut s, [drow, _]) = TestServer::arena([
         Seat::rad(HeroId::DROW_RANGER).shard().passive(),

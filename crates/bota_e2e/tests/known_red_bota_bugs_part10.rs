@@ -10,7 +10,6 @@ use bota_testkit::{ARENA_WEST, DurationExt, Seat, TestServer, arena_east, fixed}
 /// casts 281.7 east of the start, 618.3 from Pudge (the first tick inside a reach between 618.3 and 629.2);
 /// bota adds both hulls to the range and casts from 640 (260 east of the start), two ticks early.
 #[test]
-#[ignore = "pv3 RED: W08 G-ARCH-7 cast settlement"]
 fn bota_bug_unit_target_cast_starts_from_too_far_away() {
     let (mut s, [sven, pudge]) = TestServer::arena([
         Seat::rad(HeroId::SVEN)
@@ -28,6 +27,32 @@ fn bota_bug_unit_target_cast_starts_from_too_far_away() {
             y: ARENA_WEST.y,
         },
         // 26 steps of 325/30. Round only the vector arithmetic.
+        fixed!(0.01),
+    );
+}
+
+/// The same cast at a small-hull target (Phantom Lancer, `DOTA_HULL_SIZE_SMALL`, radius 8) tells
+/// the target's hull from the caster's: the reach is 600 + 8, so Sven walks 27 steps of 325/30 to
+/// 292.5 east of the start, 607.5 from Lancer (the caster's hull would stop him at 26 steps, both
+/// hulls at 25). Derived from the rule the case above verifies; not yet run in Dota.
+#[test]
+fn unit_target_cast_reaches_to_a_small_targets_hull() {
+    let (mut s, [sven, lancer]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .at(ARENA_WEST)
+            .learn(Ab::STORM_BOLT, 1),
+        Seat::dire(HeroId::PHANTOM_LANCER).at(arena_east(900)),
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+    s.hero(sven).cast_on(Ab::STORM_BOLT, lancer).until_cast();
+    s.observe(sven).pos.assert_near(
+        Vec2 {
+            x: ARENA_WEST.x + fixed!(292.5),
+            y: ARENA_WEST.y,
+        },
+        // 27 steps of 325/30. Round only the vector arithmetic.
         fixed!(0.01),
     );
 }

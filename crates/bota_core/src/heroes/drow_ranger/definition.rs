@@ -26,9 +26,7 @@ pub const MULTISHOT: AbilityDef = AbilityDef {
 
 pub const GLACIER: AbilityDef = ability_from_data(AbilityId::GLACIER, GLACIER_DATA)
     .with_shard(true)
-    .with_hidden(false)
-    .with_behavior_flags(crate::Behavior::IGNORE_CHANNEL)
-    .with_behavior_flags(crate::Behavior::IMMEDIATE);
+    .with_hidden(false);
 
 pub const PRECISION_AURA: AbilityDef =
     ability_from_data(AbilityId::PRECISION_AURA, PRECISION_AURA_DATA);
@@ -60,7 +58,10 @@ const EFFECTS: &[EffectDef] = &[
     effect!(dispellable_debuff, GUST_SILENCE),
     effect!(fleeting, GUST_SELF_BUFF).with_stat(stats::gust_self_buff),
     effect!(buff, MULTISHOT_CHANNEL),
-    effect!(buff, GLACIER_HILLTOP).with_stat(stats::glacier_hilltop),
+    // Dota phases Drow on her hill.
+    effect!(buff, GLACIER_HILLTOP)
+        .with_stat(stats::glacier_hilltop)
+        .with_states(crate::StateRow::always(crate::State::PHASED)),
     effect!(buff, PRECISION_AURA_BUFF).with_stat(stats::precision_aura_buff),
     effect!(buff, MARKSMANSHIP_ACTIVE),
 ];

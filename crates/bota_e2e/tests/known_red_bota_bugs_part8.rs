@@ -9,7 +9,6 @@ use bota_testkit::{DurationExt, Seat, TestServer, arena_east};
 /// Drow Ranger's Glacier has a 0.1 s cast point (`AbilityCastPoint 0.1`). Dota starts the
 /// cooldown after it; bota casts Glacier on the order.
 #[test]
-#[ignore = "pv3 RED: W08 G-ARCH-7 cast settlement"]
 fn bota_bug_glacier_waits_for_its_cast_point() {
     let (mut s, [drow, _]) = TestServer::arena([
         Seat::rad(HeroId::DROW_RANGER).shard().passive(),

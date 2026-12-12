@@ -341,7 +341,9 @@ fn phoenix_scepter_supernova_ally_cast_range_is_450() {
             .units()
             .any(|u| u.has_effect(Ef::PHOENIX_SUN))
     };
-    assert!(cast_at(490) && !cast_at(510));
+    // Range 450 to Axe's edge: 450 + his hull 24 = 474 (the cast reaches the target's hull,
+    // not the caster's; `bota_bug_unit_target_cast_starts_from_too_far_away`).
+    assert!(cast_at(470) && !cast_at(480));
 }
 
 #[test]

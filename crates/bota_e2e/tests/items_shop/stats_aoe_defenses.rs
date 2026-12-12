@@ -516,6 +516,9 @@ fn refresher_orb_skips_ceaseless_dirge_cooldown() {
         Seat::dire(HeroId::SVEN).at(ARENA_EAST).level(15),
     ])
     .build();
+    // Dota spawns Undying with Ceaseless Dirge on its 480 s cooldown
+    // (`bota_bug_ceaseless_dirge_starts_on_cooldown`): wait it out.
+    s.advance(480.s());
     s.hero(foe).destroy(undying);
     s.wait_until(6.s(), "Undying reincarnates via Ceaseless Dirge", |srv| {
         srv.is_alive(undying) && !srv.view(undying).ability_ready(AbilityId::CEASELESS_DIRGE)

@@ -8,8 +8,8 @@
 
 use bota_core::{ModifierKind, Scroll, Stat, effect_def, item_by_key, rules};
 use bota_proto::{
-    AbilityId, AbilitySlot, DamageKind, EffectId, HeroId, Inflictor, ItemId, ItemSlot,
-    ModifierSpec, Order, SlotId, Target, Team, Vec2,
+    AbilityId, AbilitySlot, DamageKind, EffectId, HeroId, Inflictor, ItemId, ModifierSpec, Order,
+    SlotId, Target, Team, Vec2,
 };
 
 use super::support::{cast_for, give_item, order_for, spawn_seated, stats_of};
@@ -636,22 +636,23 @@ fn roshan_respawn_decay_floors_converge_to_180_300() {
 }
 
 #[test]
-fn cast_out_of_reach_includes_unit_hulls() {
-    let (mut world, sven, foe) = arena_heroes(HeroId::SVEN, HeroId::AXE, 630);
-    set_level(&mut world, sven, 0, 1); // Storm Bolt range = 600, hero hulls = 24 + 24 = 48 -> edge reach 648
-    order_for(
-        &mut world,
-        0,
-        Order::Cast {
-            slot: AbilitySlot(0),
-            target: Target::Unit(wire_id(foe)),
-        },
-    );
-    assert!(
-        !world.cast_out_of_reach(sven),
-        "dist=630 is within Storm Bolt range 600 + 48u hulls"
-    );
-    let _ = ItemSlot(0);
+fn cast_out_of_reach_measures_to_the_target_hull() {
+    // Storm Bolt range 600 reaches Axe's edge: 600 + his hull 24 = 624 (Dota casts from 618.3 to
+    // 629.2 away; `known_red_bota_bugs_part10.rs`). Sven's own hull adds nothing. The order's tick
+    // walks him 325/30 closer: 640 leaves him 629.2 away, outside.
+    for (distance, out_of_reach) in [(610, false), (640, true)] {
+        let (mut world, sven, foe) = arena_heroes(HeroId::SVEN, HeroId::AXE, distance);
+        set_level(&mut world, sven, 0, 1);
+        order_for(
+            &mut world,
+            0,
+            Order::Cast {
+                slot: AbilitySlot(0),
+                target: Target::Unit(wire_id(foe)),
+            },
+        );
+        assert_eq!(world.cast_out_of_reach(sven), out_of_reach, "{distance}");
+    }
 }
 
 #[test]
