@@ -140,7 +140,7 @@ tests = [{ crate = "import_map", args = ["--include-ignored"] }]
 [[group]]
 name = "tooling"
 about = "the gate's own machinery: test groups, routing, stamps and the gate and precheck flow (Python unittest)"
-paths = ["tools/test_*.py", "tools/bot_api_census.py", "tools/bot_api_reference.tsv", "tools/feature_forks.py", "tools/crate_graph.py", "tools/fuzz_smoke.py", "tools/vscript_oracle.py"]
+paths = ["tools/test_*.py", "tools/bot_api_census.py", "tools/bot_api_reference.tsv", "tools/feature_forks.py", "tools/crate_graph.py", "tools/package_core.py", "tools/packaged_core.rs", "tools/fuzz_smoke.py", "tools/vscript_oracle.py"]
 also_paths = ["tools/generate_unit_facing.py", "crates/bota_core/data/unit_facing.tsv", "crates/bota_core/src/facing_policy_data.rs", "crates/bota_core/build.rs", "crates/bota_core/rules_source.rs", "crates/bota_core/generated_include.rs", "crates/bota_core/hero_codegen.rs", "crates/bota_core/neutral_codegen.rs", "crates/bota_proto/id_codegen.rs", "crates/bota_proto/registry/rust-names.txt"]
 tests = [{ unittest = "tools" }]
 

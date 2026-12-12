@@ -22,6 +22,9 @@ mod id_codegen;
 mod neutral_codegen;
 
 const PROTO_DIR: &str = "crates/bota_proto";
+const PROTO_MODULE: &str = "crates/bota_proto/src/lib.rs";
+const PROTO_SRC: &str = "crates/bota_proto/src/";
+const WORLD_SRC: &str = "crates/bota_server/src/";
 const IDS_MODULE: &str = "crates/bota_proto/src/ids.rs";
 const HEROES_DIR: &str = "crates/bota_core/src/heroes/";
 const HEROES_MODULE: &str = "crates/bota_core/src/heroes/mod.rs";
@@ -30,7 +33,7 @@ const NEUTRAL_UNITS: &str = "crates/bota_core/src/unit_neutral.rs";
 
 pub const SIM_ROOTS: [&str; 4] = [
     "crates/bota_core/src/lib.rs",
-    "crates/bota_proto/src/lib.rs",
+    PROTO_MODULE,
     "crates/bota_server/src/game/mod.rs",
     "crates/bota_server/src/engine/mod.rs",
 ];
@@ -579,7 +582,7 @@ fn input_path(root: &Path, relative: &Path) -> Result<Option<PathBuf>, String> {
     Ok(Some(path))
 }
 
-fn read(root: &Path, relative: &Path) -> Result<Vec<u8>, String> {
+pub(super) fn read(root: &Path, relative: &Path) -> Result<Vec<u8>, String> {
     let name = portable(relative)?;
     let path =
         input_path(root, relative)?.ok_or_else(|| format!("{name}: rule input not found"))?;
@@ -766,7 +769,7 @@ fn source_file(
     }
     if let Some(generation) = generation {
         generation.expand(name, &mut file)?;
-        if name.starts_with("crates/bota_proto/src/") {
+        if name.starts_with(PROTO_SRC) {
             generation.bindings.visit_file_mut(&mut file);
             if let Some(error) = &generation.bindings.error {
                 return Err(format!("{name}: {error}"));
@@ -1028,7 +1031,7 @@ impl Normalize<'_> {
             }
         }
         if root_module
-            && self.name == "crates/bota_proto/src/lib.rs"
+            && self.name == PROTO_MODULE
             && let Some(name) = &module
         {
             if PROTO_WIRE_MODULES.contains(&name.as_str()) {
@@ -1101,9 +1104,8 @@ impl VisitMut for Normalize<'_> {
     }
 
     fn visit_item_impl_mut(&mut self, item: &mut syn::ItemImpl) {
-        let item_ids = self.name.starts_with("crates/bota_proto/src/")
-            && item.trait_.is_none()
-            && item_type(&item.self_ty);
+        let item_ids =
+            self.name.starts_with(PROTO_SRC) && item.trait_.is_none() && item_type(&item.self_ty);
         item.items.retain(|item| match item {
             syn::ImplItem::Const(item) => {
                 !(item_ids && item_type(&item.ty)) && !test_only(&item.attrs)
@@ -1208,7 +1210,7 @@ impl VisitMut for Normalize<'_> {
     }
 
     fn visit_path_mut(&mut self, path: &mut syn::Path) {
-        if self.name.starts_with("crates/bota_server/src/")
+        if self.name.starts_with(WORLD_SRC)
             && path.segments.len() >= 2
             && path.segments[0].ident == "crate"
         {
@@ -1224,9 +1226,8 @@ impl VisitMut for Normalize<'_> {
 }
 
 fn declaration_macro(source: &str, path: &syn::Path) -> bool {
-    matches!(source,
-        "crates/bota_server/src/game/world.rs" if path_is(path, "world_tables"))
-        || matches!(source, "crates/bota_proto/src/match_rule.rs" if path_is(path, "kind_set"))
+    (source.strip_prefix(WORLD_SRC) == Some("game/world.rs") && path_is(path, "world_tables"))
+        || (source.strip_prefix(PROTO_SRC) == Some("match_rule.rs") && path_is(path, "kind_set"))
 }
 
 fn module_name(name: &syn::Ident) -> String {

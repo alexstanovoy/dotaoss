@@ -2,6 +2,7 @@
 
 import contextlib
 import fcntl
+import json
 import os
 from pathlib import Path
 import re
@@ -42,6 +43,7 @@ class RulesIdentityBuildTests(unittest.TestCase):
             initial = self.identity(tree)
             self.command(tree, "cargo", "fmt", "--all")
             self.assertEqual(self.identity(tree), initial, "cargo fmt must preserve the rules identity")
+            self.check_package(tree, initial)
             self.git(tree, "init", "-q", "-b", "base")
             self.git(tree, "add", ".")
             self.git(tree, "commit", "-qm", "Base rules")
@@ -138,6 +140,45 @@ class RulesIdentityBuildTests(unittest.TestCase):
             self.assertIn("expected expression", result.stderr)
             self.assertIn("map.rs", result.stderr)
             self.assertNotIn("failed to run custom build command", result.stderr)
+
+    def check_package(self, tree, expected):
+        import package_core
+
+        messages = self.command(tree, "cargo", "build", "--offline", "--message-format=json", "-p", "bota_core")
+        output = next(Path(row["out_dir"]) for row in map(json.loads, messages.splitlines())
+                      if row["reason"] == "build-script-executed" and "bota_core" in row["package_id"])
+        with tempfile.TemporaryDirectory(dir=tree) as directory:
+            scratch = Path(directory)
+            package = scratch / "package"
+            world = tree / "crates/bota_server/src/game/mod.rs"
+            before = world.read_bytes()
+            world.write_bytes(before + b"\nconst NEW_RULE: u8 = 7;\n")
+            with self.assertRaisesRegex(ValueError, "stale rules input: crates/bota_server/src/game/mod.rs"):
+                package_core.prepare(tree, output, package)
+            world.write_bytes(before)
+            package_core.prepare(tree, output, package)
+            # The only sibling visible to the prepared build is its Cargo dependency.
+            workspace = tree / "Cargo.toml"
+            previous = workspace.read_text()
+            workspace.write_text(previous + '\n[patch.crates-io]\nbota_proto = { path = "crates/bota_proto" }\n')
+            original = tree / "crates/bota_core"
+            server = tree / "crates/bota_server"
+            original.rename(scratch / "source")
+            server.rename(scratch / "world")
+            package.rename(original)
+            try:
+                self.assertEqual(self.identity(tree), expected)
+                changed = original / "src/map.rs"
+                changed.write_text(changed.read_text() + "\npub const NEW_RULE: u8 = 7;\n")
+                rejected = subprocess.run(["cargo", "build", "--offline", "-p", "bota_core"],
+                                          cwd=tree, env=self.cargo_env(tree), capture_output=True, text=True, timeout=300)
+                self.assertNotEqual(rejected.returncode, 0)
+                self.assertIn("stale rules package: src/map.rs", rejected.stderr)
+            finally:
+                workspace.write_text(previous)
+                original.rename(package)
+                (scratch / "source").rename(original)
+                (scratch / "world").rename(server)
 
     def append_item(self, tree, item_id):
         data = tree / "crates/bota_core/src/data/items.rs"
