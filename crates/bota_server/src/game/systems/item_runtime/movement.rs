@@ -171,6 +171,10 @@ impl World {
         let Some(enemy) = self.item_combat_target(user, item, on, reach) else {
             return false;
         };
+        // Force Staff and Caduceus refuse the enemy order itself in 7.42a.
+        if enemy && matches!(kind, ForceKind::Force { .. }) && self.is_debuff_immune(on) {
+            return false;
+        }
         if matches!(kind, ForceKind::Force { .. } | ForceKind::Pike { .. })
             && self.force_item_body_blocked(on)
         {
@@ -520,20 +524,19 @@ impl World {
         if !enemy && on != user && !ally_castable {
             return false;
         }
-        if enemy && (self.check_item_spell_shield(user, on, item) || self.blocks_instant_effect(on, false)) {
+        if enemy && self.check_item_spell_shield(user, on, item) {
             return true;
         }
 
-        // Basic dispel: debuffs on self/ally, buffs on enemy.
-        let dispel_kind = if enemy {
-            Dispel::Buffs
-        } else {
-            Dispel::Debuffs
-        };
-        self.dispel(on, dispel_kind, DispelPower::Basic);
-        self.cancel_action(on);
-        self.disjoint(on);
-        self.handoff_forced_motion_to_owner(on);
+        // The instant effects need a susceptible victim. The timed lift can outlast immunity
+        // and deals its drop damage on expiry even if it stayed dormant the whole time.
+        if !enemy || !self.blocks_instant_effect(on, false) {
+            let dispel = if enemy { Dispel::Buffs } else { Dispel::Debuffs };
+            self.dispel(on, dispel, DispelPower::Basic);
+            self.cancel_action(on);
+            self.disjoint(on);
+            self.handoff_forced_motion_to_owner(on);
+        }
         let effect = if ally_castable {
             EffectId::WIND_WAKER
         } else {
