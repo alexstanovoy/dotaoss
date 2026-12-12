@@ -529,7 +529,8 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
     fleeting(211, "modifier_item_shadow_amulet_fade"),
     fleeting(212, "modifier_item_glimmer_cape_fade"),
     buff(213, "modifier_item_invisibility_edge_windwalk"),
-    buff(214, "modifier_item_silver_edge_windwalk"),
+    // Silver Edge phases its user from the start of the fade; Shadow Blade only once it hides.
+    buff(214, "modifier_item_silver_edge_windwalk").with_states(StateRow::always(State::PHASED)),
     EffectDef {
         ignore_status_resistance: true,
         ..dispellable_debuff(215, "modifier_item_dustofappearance")

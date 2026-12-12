@@ -1923,7 +1923,7 @@ impl ModifierKind {
             }
             ModifierKind::Taunted { .. } => StateRow::always(State::TAUNTED),
             ModifierKind::ItemInvis { phased, .. } => {
-                StateRow::always(State::PHASED.when(phased)).after_fade(State::INVISIBLE)
+                StateRow::NONE.after_fade(State::INVISIBLE.union(State::PHASED.when(phased)))
             }
             ModifierKind::ItemBuff { .. } => match crate::item_modifier(self) {
                 Some(template) => StateRow::always(item_template_states(template)),
