@@ -56,7 +56,7 @@ use crate::handshake::{Seated, check_match};
 use crate::limits::{MAX_MESSAGES_WITHOUT_SNAPSHOT, MAX_RECENT_EVENTS};
 use crate::match_static::{MatchStatic, seat_team};
 use crate::observer::{EventSource, Observer};
-use crate::order_legality::OrderContext;
+use crate::order_legality::{OrderContext, UnknownReason, Verdict};
 use crate::orders::{IssuedOrder, OrderLedger};
 use memory::BodyMemory;
 use missiles::Missiles;
@@ -1241,67 +1241,31 @@ impl ClientSession {
         equipment.mana_cost.map(|_| equipment.active)
     }
 
-    /// Whether this seat may issue [`Order::Use`] for [`ItemSlot::NEUTRAL`] right now, using the
+    /// Whether this seat may issue [`Order::Use`] for [`bota_proto::ItemSlot::NEUTRAL`] right now, using the
     /// shared [`crate::order_legality::OrderContext`] and [`bota_core`] item-use rules.
-    pub fn can_use_neutral(&self, target: bota_proto::Target) -> crate::order_legality::Verdict {
-        let enabled = self.statics.metadata().neutral_items;
-        if !enabled {
-            return crate::order_legality::Verdict::Illegal(
-                bota_proto::RejectReason::NeutralItemsDisabled,
-            );
+    pub fn can_use_neutral(&self, target: bota_proto::Target) -> Verdict {
+        if !self.statics.metadata().neutral_items {
+            return Verdict::Illegal(RejectReason::NeutralItemsDisabled);
         }
-        let Some(slot) = self.slot() else {
-            return crate::order_legality::Verdict::Unknown(
-                crate::order_legality::UnknownReason::HiddenState,
-            );
+        let Some(context) = self.order_context() else {
+            return Verdict::Unknown(UnknownReason::HiddenState);
         };
-        let Some(view) = self.current.as_ref() else {
-            return crate::order_legality::Verdict::Unknown(
-                crate::order_legality::UnknownReason::HiddenState,
-            );
-        };
-        let Some(player) = view.players.iter().find(|p| p.slot == slot) else {
-            return crate::order_legality::Verdict::Unknown(
-                crate::order_legality::UnknownReason::HiddenState,
-            );
-        };
-        crate::order_legality::OrderContext::new(
-            view,
-            player,
-            map_of(self.statics.metadata().map),
-            self.statics.metadata().rules,
-            self.statics.catalogue(),
-            self.statics.metadata().cheats,
-        )
-        .check_use_neutral(enabled, None, target, false)
+        context.check_use_neutral(true, None, target, false)
     }
 
-    /// Whether this seat may craft `(artifact, enchantment)` right now, using the shared
-    /// [`bota_core::craft_neutral_refusal`] rule.
-    pub fn can_craft_neutral(
-        &self,
-        artifact: u8,
-        enchantment: u8,
-    ) -> crate::order_legality::Verdict {
-        let enabled = self.statics.metadata().neutral_items;
-        if !enabled {
-            return crate::order_legality::Verdict::Illegal(
-                bota_proto::RejectReason::NeutralItemsDisabled,
-            );
+    /// Whether the seat's offer and the current match clock permit this choice.
+    pub fn can_craft_neutral(&self, artifact: u8, enchantment: u8) -> Verdict {
+        let facts = self.statics.metadata();
+        if !facts.neutral_items {
+            return Verdict::Illegal(RejectReason::NeutralItemsDisabled);
         }
-        let Some(view) = self.current.as_ref() else {
-            return crate::order_legality::Verdict::Unknown(
-                crate::order_legality::UnknownReason::HiddenState,
-            );
+        let Some(view) = self.current() else {
+            return Verdict::Unknown(UnknownReason::HiddenState);
         };
-        let clock = view
-            .tick
-            .saturating_add(view.clock.map_or(0, |shift| shift.game));
-        let schedule = bota_core::rules::Schedule::of(self.statics.metadata().pregame_ticks);
-        let game_seconds = bota_core::neutral_game_seconds(clock, schedule);
+        let schedule = bota_core::rules::Schedule::of(facts.pregame_ticks);
         crate::order_legality::craft_neutral_legality(
-            enabled,
-            game_seconds,
+            facts.neutral_items,
+            bota_core::neutral_game_seconds(view.game_tick(), schedule),
             self.my_neutral_crafting(),
             artifact,
             enchantment,

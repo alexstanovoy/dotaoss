@@ -566,12 +566,8 @@ impl OrderContext<'_> {
     }
 
     fn craft_neutral(&self, artifact: u8, enchantment: u8) -> Verdict {
-        let clock = self
-            .view
-            .tick
-            .saturating_add(self.view.clock.map_or(0, |shift| shift.game));
         let game_seconds = bota_core::neutral_game_seconds(
-            clock,
+            self.view.game_tick(),
             bota_core::rules::Schedule::of(self.rules.pregame_ticks),
         );
         if let Some(reason) = bota_core::craft_neutral_observable(self.neutral_items, game_seconds)
@@ -849,21 +845,17 @@ impl OrderContext<'_> {
                 upgrades.map(|upgrades| upgrades.scepter_blessing)
             }
         };
-        let public_target = targeting::unit_target(body, mark, def, scepter, upgrades);
+        let blocked = bota_core::ability_blocked_by_invulnerability(
+            def.id,
+            mark.statuses.bits & StatusFlags::INVULNERABLE != 0,
+            mark.statuses.bits & StatusFlags::SONG_SLEEP_ONLY != 0,
+        );
+        let public_target = targeting::unit_target(body, mark, def, scepter, upgrades, blocked);
         if public_target.is_illegal() {
             return public_target;
         }
         if def.at_an_enemy
-            && !bota_core::hostile_body(
-                Some(body.team),
-                Some(mark.team),
-                mark.hp > 0,
-                bota_core::ability_blocked_by_invulnerability(
-                    def.id,
-                    mark.statuses.bits & StatusFlags::INVULNERABLE != 0,
-                    mark.statuses.bits & StatusFlags::SONG_SLEEP_ONLY != 0,
-                ),
-            )
+            && !bota_core::hostile_body(Some(body.team), Some(mark.team), mark.hp > 0, blocked)
         {
             return Verdict::Illegal(RejectReason::WrongTargetKind);
         }

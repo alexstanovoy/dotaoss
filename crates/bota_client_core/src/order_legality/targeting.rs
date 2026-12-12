@@ -101,6 +101,7 @@ pub(super) fn unit_target(
     def: &AbilityDef,
     scepter: impl FnOnce() -> Option<bool>,
     _upgrades: Option<HeroUpgrades>,
+    blocked: bool,
 ) -> Verdict {
     let allied = body.team == mark.team;
     let self_target = body.id == mark.id;
@@ -108,11 +109,7 @@ pub(super) fn unit_target(
         return Verdict::Illegal(reason);
     }
     let facts = admission::TargetFacts {
-        invulnerable: Some(bota_core::ability_blocked_by_invulnerability(
-            def.id,
-            mark.statuses.bits & StatusFlags::INVULNERABLE != 0,
-            mark.statuses.bits & StatusFlags::SONG_SLEEP_ONLY != 0,
-        )),
+        invulnerable: Some(blocked),
         ..view_facts(body, mark)
     };
     let admitted = view_verdict(admission::admit_target(
@@ -142,16 +139,8 @@ pub(super) fn unit_target(
             });
         }
         AbilityId::DOOM => allied,
-        AbilityId::SPROUT => {
-            mark.kind == UnitKind::Courier
-                || mark
-                    .neutral_creep
-                    .and_then(|id| bota_core::NEUTRALS.get(usize::from(id.0)))
-                    .is_some_and(|neutral| neutral.def.ancient)
-        }
-        AbilityId::DEATH_CHARGE => {
-            !allied
-                || self_target
+        AbilityId::SPROUT | AbilityId::DEATH_CHARGE => {
+            (def.id == AbilityId::DEATH_CHARGE && (!allied || self_target))
                 || mark.kind == UnitKind::Courier
                 || mark
                     .neutral_creep

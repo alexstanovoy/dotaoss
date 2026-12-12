@@ -195,7 +195,12 @@ pub(super) fn ability_readiness_with_owner(
     ) {
         return Verdict::Illegal(reason);
     }
-    let mut ready = ability_resources(ability, mana_for_costs(unit));
+    // The shared cast check already established rank, cooldown and passive state.
+    let mut ready = ability
+        .mana_cost
+        .map_or(Verdict::Unknown(UnknownReason::HiddenState), |cost| {
+            mana_affordability(mana_for_costs(unit), cost)
+        });
     if def.behavior.has(bota_core::Behavior::AFFECTED_BY_MUTE)
         && possible_control(unit, ModFlags::MUTED)
     {
@@ -255,7 +260,7 @@ pub(super) fn item_ready(unit: &UnitView, slot: ItemSlot, item: &ItemView, gives
     {
         return resources.and(Verdict::Unknown(UnknownReason::RootState));
     }
-    resources.and(item_control(unit))
+    resources.and(possible_item_control(unit))
 }
 
 pub(super) fn possible_control(unit: &UnitView, flags: ModFlags) -> bool {
@@ -269,6 +274,10 @@ pub(super) fn item_control(unit: &UnitView) -> Verdict {
     if !observed_control(unit).allows(Act::Item) {
         return Verdict::Illegal(RejectReason::Disabled);
     }
+    possible_item_control(unit)
+}
+
+fn possible_item_control(unit: &UnitView) -> Verdict {
     let flags = ModFlags::MUTED
         .and(ModFlags::STUNNED)
         .and(ModFlags::FEARED)
@@ -311,7 +320,9 @@ pub fn ability_resources(ability: &AbilityView, mana: i32) -> Verdict {
 /// Resource-only ordinary item use. A stored rune needs no charge. This says nothing
 /// about caster control, inventory copies or the recipient's mana deficit.
 pub fn item_resources(item: &ItemView, slot: ItemSlot, mana: i32) -> Verdict {
-    match item_in_usable_slot(item, slot) {
+    match item_in_usable_slot(item, slot)
+        .and_then(|_| bota_core::item_usability(item.aim, item.mute_left, false))
+    {
         Ok(_) => item_resource_check(item, mana, false),
         Err(reason) => Verdict::Illegal(reason),
     }
@@ -333,9 +344,6 @@ fn self_petrified_smash(unit: &UnitView, ability: &AbilityView) -> bool {
 }
 
 fn item_resource_check(item: &ItemView, mana: i32, gives: bool) -> Verdict {
-    if let Err(reason) = bota_core::item_usability(item.aim, item.mute_left, false) {
-        return Verdict::Illegal(reason);
-    }
     if let Err(reason) = bota_core::item_readiness(
         item.cooldown_left > 0,
         gives,
