@@ -296,12 +296,8 @@ impl World {
         let base_radius = self.lv_int(caster, &GORGON_GRASP_V.radius, level);
         let radius_grow = self.lv_int(caster, &GORGON_GRASP_V.radius_grow, level);
         let spread_pct = self.lv_int(caster, &GORGON_GRASP_V.volley_spread_pct, level);
-        let delay = self
-            .lv_ticks(caster, &GORGON_GRASP_V.delay, level)
-            .clamp(1, u32::from(u16::MAX)) as u16;
-        let volley_interval = self
-            .lv_ticks(caster, &GORGON_GRASP_V.volley_interval, level)
-            .clamp(1, u32::from(u16::MAX)) as u16;
+        let mut landing = self.lv(caster, &GORGON_GRASP_V.delay, level).secs();
+        let interval = self.lv(caster, &GORGON_GRASP_V.volley_interval, level).secs();
         let volley_count = self
             .lv_int(caster, &GORGON_GRASP_V.volley_count, level)
             .clamp(1, 16) as u8;
@@ -336,6 +332,9 @@ impl World {
             if self.medusa.grasps.len() >= MAX_GORGON_GRASPS {
                 self.medusa.grasps.remove(0);
             }
+            // The first volley also takes one interval to land. Round each
+            // landing once so the half-tick in a 250 ms interval never accumulates.
+            landing.0 = landing.0.saturating_add(interval.0);
             self.medusa.grasps.push(GorgonGraspVolley {
                 owner: caster,
                 team: side,
@@ -344,9 +343,8 @@ impl World {
                 radius_grow,
                 volleys_left: 1,
                 volleys_done: index,
-                next_volley_in: delay
-                    .saturating_add(u16::from(index).saturating_mul(volley_interval)),
-                volley_interval,
+                next_volley_in: landing.ticks().clamp(1, u32::from(u16::MAX)) as u16,
+                volley_interval: interval.ticks().clamp(1, u32::from(u16::MAX)) as u16,
                 burst_damage,
                 tick_damage: dps,
                 damage_interval,

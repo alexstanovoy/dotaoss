@@ -477,10 +477,7 @@ fn bota_bug_death_seeker_leaves_an_enemy_target_corporeal() {
 }
 
 /// Dota leaves the target unrooted while Gorgon's Grasp's first volley is in flight.
-/// `crates/bota_server/src/game/systems/medusa.rs:355` starts the landing delay directly
-/// at cast completion. Rule class is first volley timing.
 #[test]
-#[ignore = "pv3 RED: W05 private"]
 fn bota_bug_gorgons_grasp_waits_for_its_first_volley_to_land() {
     let (mut s, [medusa, axe]) = TestServer::arena([
         Seat::rad(HeroId::MEDUSA)
@@ -494,6 +491,9 @@ fn bota_bug_gorgons_grasp_waits_for_its_first_volley_to_land() {
         .until_cast();
     s.advance(900.ms());
     s.observe(axe).rooted.assert_false();
+    // The first volley lands after delay + volley_interval = 0.8 + 0.25 s.
+    s.advance(150.ms());
+    s.observe(axe).rooted.assert_true();
 }
 
 /// Dota starts Work Horse's cooldown when the cart disappears.
