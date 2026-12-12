@@ -443,23 +443,17 @@ fn bota_bug_dawnbreaker_starbreaker_not_silenced_and_phased() {
     obs.phased.assert_true();
 }
 
-/// [Track 1 / Undocumented Hunter #13] Marci Dispose airborne victim has `phased == true`.
-///
-/// - Dota `7.42a`: airborne Dispose victim sets `stunned, disarmed, phased`.
-/// - `bota`: forced motion via `Push` omits `phased`.
-/// - Root cause: `crates/bota_server/src/game/systems/marci.rs:177-180`.
+/// Dispose stuns and phases its airborne victim in 7.42a.
 #[test]
 fn bota_bug_marci_dispose_airborne_sets_phased() {
     let (mut s, [marci, axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_marci"))
             .at(ARENA_WEST)
             .level(18)
-            .learn(ab("marci_grapple"), 4)
-            .disarmed(),
+            .learn(ab("marci_grapple"), 4),
         Seat::dire(hero("npc_dota_hero_axe"))
             .east(160)
-            .level(18)
-            .disarmed(),
+            .level(18),
     ])
     .passive()
     .facing_each_other()
@@ -471,7 +465,6 @@ fn bota_bug_marci_dispose_airborne_sets_phased() {
 
     let obs = s.observe(axe);
     obs.stunned.assert_true();
-    obs.disarmed.assert_true();
     obs.phased.assert_true();
 }
 

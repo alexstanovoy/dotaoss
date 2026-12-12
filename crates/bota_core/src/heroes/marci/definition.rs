@@ -32,7 +32,8 @@ const EFFECTS: &[EffectDef] = &[
     effect!(buff, MARCI_UNLEASH_FLURRY).with_stat(stats::unleash_flurry),
     effect!(buff, MARCI_UNLEASH_FLURRY_CD),
     effect!(dispellable_debuff, MARCI_UNLEASH_PULSE_DEBUFF).with_stat(stats::unleash_pulse_debuff),
-    effect!(dispellable_debuff, MARCI_UNLEASH_PULSE_SILENCE),
+    effect!(dispellable_debuff, MARCI_UNLEASH_PULSE_SILENCE)
+        .with_states(crate::StateRow::always(crate::State::SILENCED)),
 ];
 
 hero_entry!(HERO_DEF, declared, EFFECTS);
