@@ -28,7 +28,8 @@ use std::time::Duration;
 
 use bota_core::{Talent, hero_def, hero_talent_keys};
 use bota_proto::{
-    AbilityId, EffectId, EntityId, HeroId, Inflictor, ItemId, TalentSlot, Target, Vec2,
+    AbilityId, EffectId, EntityId, HeroId, Inflictor, ItemId, TalentSlot, Target, Tick, TickRate,
+    Ticks, Vec2,
 };
 
 pub use actor::{ActionResult, ActorCmd, OrderReceipt, SeatHandle, TryOrder, UnitHandle};
@@ -144,30 +145,39 @@ impl DurationExt for f64 {
 }
 
 /// Converts a simulation tick count into elapsed simulation [`Duration`] at `tick_rate` Hz.
-pub(crate) fn ticks_to_duration(ticks: u32, tick_rate: u16) -> Duration {
-    let rate = u64::from(tick_rate.max(1));
-    let nanos = u64::from(ticks)
-        .saturating_mul(1_000_000_000)
-        .saturating_add(rate / 2)
-        / rate;
-    Duration::from_nanos(nanos)
+pub(crate) fn ticks_to_duration(ticks: Ticks, tick_rate: TickRate) -> Duration {
+    let rate = u64::from(tick_rate.per_second());
+    // A u32 tick count scaled to nanoseconds fits in u64, including the rounding term.
+    Duration::from_nanos((u64::from(ticks.count()) * 1_000_000_000 + rate / 2) / rate)
+}
+
+fn instant_to_duration(tick: Tick, rate: TickRate) -> Duration {
+    ticks_to_duration(Ticks::new(tick.index()), rate)
 }
 
 /// Converts a [`Duration`] to simulation ticks at `tick_rate` Hz, rounding up to guarantee at
 /// least `duration` elapses while preserving exact round-trips from [`ticks_to_duration`].
-pub(crate) fn duration_to_ticks_ceil(duration: Duration, tick_rate: u16) -> u32 {
+pub(crate) fn duration_to_ticks_ceil(duration: Duration, tick_rate: TickRate) -> u32 {
     if duration.is_zero() {
         return 0;
     }
-    let rate = u128::from(tick_rate.max(1));
-    let scaled = duration.as_nanos().saturating_mul(rate);
+    if duration.subsec_nanos().is_multiple_of(1_000_000)
+        && let Ok(ms) = u32::try_from(duration.as_millis())
+    {
+        return tick_rate
+            .ticks_ceil(bota_proto::GameSpan::from_millis(ms))
+            .count();
+    }
+    // Sub-millisecond waits also accept a tick rounded to the nearest nanosecond.
+    let rate = u128::from(tick_rate.per_second());
+    let scaled = duration.as_nanos() * rate;
     let ticks = scaled.saturating_sub(rate).div_ceil(1_000_000_000).max(1);
     u32::try_from(ticks).unwrap_or(u32::MAX)
 }
 
 /// Like [`duration_to_ticks_ceil`], requiring a non-zero duration (at least 1 tick).
 #[track_caller]
-pub(crate) fn duration_to_ticks_min1(duration: Duration, tick_rate: u16) -> u32 {
+pub(crate) fn duration_to_ticks_min1(duration: Duration, tick_rate: TickRate) -> u32 {
     assert!(
         !duration.is_zero(),
         "bota_testkit: duration must be greater than zero"
@@ -198,7 +208,7 @@ impl fmt::Display for EventSeq {
 pub struct Checkpoint {
     pub(crate) seq: EventSeq,
     pub(crate) time: Duration,
-    pub(crate) tick: u32,
+    pub(crate) tick: Tick,
     pub(crate) history_len: usize,
 }
 

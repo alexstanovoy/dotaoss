@@ -11,7 +11,8 @@ use bota_core::NeutralKind;
 use bota_proto::{
     AbilityId, Cheat, CreepSide, DraftedKit, EffectId, EntityId, EventKind, Fixed, Heard, HeroId,
     Inflictor, Line, MatchStats, Order, OutgoingOrder, PlayerView, RejectReason, ReplayRecord,
-    RuneKind, ServerMsg, SlotId, StatusFlags, Target, Team, UnitKind, UnitView, Vec2, WorldView,
+    RuneKind, ServerMsg, SlotId, StatusFlags, Target, Team, Tick, TickRate, Ticks, UnitKind,
+    UnitView, Vec2, WorldView,
 };
 use bota_server::game::{MatchConfig, OrderDelay};
 use bota_server::local::LocalMatch;
@@ -25,7 +26,7 @@ use crate::vscript::ir::{DotaBugRef, UnsupportedReason, WaitEventIr};
 use crate::vscript::recorder::{ActorRecId, ScenarioRecorder, SuppressGuard};
 use crate::{
     ActorRef, Checkpoint, DEFAULT_WAIT, EventSeq, IntoActor, IntoInflictor, duration_to_ticks_ceil,
-    duration_to_ticks_min1, ticks_to_duration,
+    duration_to_ticks_min1, instant_to_duration, ticks_to_duration,
 };
 
 pub struct TestServer {
@@ -105,7 +106,23 @@ impl TestServer {
         recorded: bool,
         with_spectator: bool,
     ) -> (Self, Vec<SeatHandle>) {
-        let statics = MatchStatic::new(&cfg.info()).expect("valid match statics");
+        let (local, opening) = match (ability_draft, recorded || with_spectator) {
+            (Some(kits), true) => LocalMatch::new_ability_draft_recorded(cfg, kits, delays),
+            (Some(kits), false) => LocalMatch::new_ability_draft(cfg, kits, delays),
+            (None, true) => LocalMatch::new_recorded(cfg, delays),
+            (None, false) => LocalMatch::new(cfg, delays),
+        }
+        .expect("bota_testkit: LocalMatch failed to start");
+
+        let info = opening[0]
+            .iter()
+            .find_map(|message| match message {
+                ServerMsg::MatchStart { info } => Some(info),
+                _ => None,
+            })
+            .expect("opening stream starts with MatchStart");
+        let statics = MatchStatic::new(info).expect("valid match statics");
+        let match_start = ServerMsg::MatchStart { info: info.clone() };
         let opts = SessionOptions {
             ack: AckPolicy::Never,
             ..SessionOptions::default()
@@ -129,19 +146,6 @@ impl TestServer {
             })
             .collect();
         let spectator = with_spectator.then(|| ClientSession::spectator(statics, opts));
-        let (local, opening) = match (ability_draft, recorded || with_spectator) {
-            (Some(kits), true) => LocalMatch::new_ability_draft_recorded(cfg, kits, delays),
-            (Some(kits), false) => LocalMatch::new_ability_draft(cfg, kits, delays),
-            (None, true) => LocalMatch::new_recorded(cfg, delays),
-            (None, false) => LocalMatch::new(cfg, delays),
-        }
-        .expect("bota_testkit: LocalMatch failed to start");
-
-        let match_start = opening[0]
-            .iter()
-            .find(|m| matches!(m, ServerMsg::MatchStart { .. }))
-            .expect("opening stream starts with MatchStart")
-            .clone();
         let n = seats.len();
         let mut server = Self {
             local,
@@ -332,15 +336,18 @@ impl TestServer {
 
     #[must_use]
     pub fn game_time(&self) -> Duration {
-        ticks_to_duration(self.current_tick(), self.tick_rate())
+        instant_to_duration(self.raw_view(0).tick(), self.tick_rate())
     }
 
     #[must_use]
     pub fn clock_secs(&self) -> i32 {
-        let game_tick = i64::from(self.raw_view(0).game_tick());
-        let horn = i64::from(self.sessions[0].statics().metadata().pregame_ticks);
-        let rate = i64::from(self.tick_rate().max(1));
-        i32::try_from((game_tick - horn).div_euclid(rate)).expect("clock seconds fit i32")
+        let schedule = self.sessions[0].statics().geometry().schedule();
+        let game = self
+            .raw_view(0)
+            .game_time(schedule.pregame())
+            .expect("game time fits");
+        game.since_horn()
+            .div_euclid(i32::from(schedule.tick_rate().per_second()))
     }
 
     #[must_use]
@@ -362,7 +369,7 @@ impl TestServer {
     #[must_use]
     pub fn full_view(&self) -> TeamView<'_> {
         self.note_raw_read(|| "spectator view".to_string());
-        TeamView::with_rate(
+        TeamView::new(
             self.spectator()
                 .current()
                 .expect("bota_testkit: spectator has no snapshot"),
@@ -389,7 +396,7 @@ impl TestServer {
         Checkpoint {
             seq: self.current_seq(),
             time: self.game_time(),
-            tick,
+            tick: Tick::new(tick),
             history_len: self.history.first().map_or(0, Vec::len),
         }
     }
@@ -1351,7 +1358,7 @@ impl TestServer {
     #[must_use]
     pub fn view_of(&self, seat: SeatHandle) -> TeamView<'_> {
         self.note_raw_read(|| format!("world view of seat {}", seat.seat));
-        TeamView::with_rate(self.raw_view(seat.index()), self.tick_rate())
+        TeamView::new(self.raw_view(seat.index()), self.tick_rate())
     }
     #[track_caller]
     #[must_use]
@@ -1359,7 +1366,7 @@ impl TestServer {
         self.note_raw_read(|| format!("player state of seat {}", seat.seat));
         PlayerSnap::new(
             self.own_player_view(seat.index()).expect("own PlayerView"),
-            self.raw_view(seat.index()).tick,
+            self.raw_view(seat.index()).tick(),
             self.tick_rate(),
         )
     }
@@ -1541,8 +1548,9 @@ impl TestServer {
 
     // --- crate-internal plumbing ---
 
-    pub(crate) fn tick_rate(&self) -> u16 {
-        self.sessions[0].statics().metadata().tick_rate.max(1)
+    #[must_use]
+    pub fn tick_rate(&self) -> TickRate {
+        self.sessions[0].statics().geometry().schedule().tick_rate()
     }
     pub(crate) fn current_tick(&self) -> u32 {
         self.raw_view(0).tick
@@ -1919,7 +1927,7 @@ impl TestServer {
                         self.history[seat].push(view.clone())
                     }
                     ServerMsg::Events { tick, events } => {
-                        let time = ticks_to_duration(*tick, rate);
+                        let time = instant_to_duration(Tick::new(*tick), rate);
                         for ev in events {
                             let seq = EventSeq(self.next_event_seq);
                             self.next_event_seq += 1;
@@ -1933,7 +1941,7 @@ impl TestServer {
                     ServerMsg::OrderRejected { reason, .. } => {
                         let time = self.sessions[seat]
                             .current()
-                            .map_or(Duration::ZERO, |v| ticks_to_duration(v.tick, rate));
+                            .map_or(Duration::ZERO, |v| instant_to_duration(v.tick(), rate));
                         self.rejections[seat].push((time, *reason));
                         rejected[seat].push(*reason);
                     }
@@ -1982,7 +1990,7 @@ impl TestServer {
 
     #[must_use]
     pub fn ticks_to_dur(&self, ticks: u32) -> Duration {
-        ticks_to_duration(ticks, self.tick_rate())
+        ticks_to_duration(Ticks::new(ticks), self.tick_rate())
     }
     #[must_use]
     pub fn match_start_msg(&self) -> ServerMsg {

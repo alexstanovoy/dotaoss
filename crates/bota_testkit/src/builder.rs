@@ -2,10 +2,10 @@
 
 use std::time::Duration;
 
-use bota_core::{Catalogue, DOTA_ID, rules, rules_for};
+use bota_core::{Catalogue, DOTA_ID, rules_for, rules_for_rate};
 use bota_proto::{
     AbilityId, Cheat, ControlKind, DraftedKit, HeroId, ItemId, MapId, MatchRules, ModifierSpec,
-    Pick, RulePreset, SlotId, TalentSlot, Team, TickMode, UnitKind, Vec2,
+    Pick, RulePreset, SlotId, TalentSlot, Team, TickMode, TickRate, UnitKind, Vec2,
 };
 use bota_server::game::{
     EconomyEvent as ServerEconomyEvent, MatchConfig, ModifierDuration as ServerModifierDuration,
@@ -47,7 +47,7 @@ impl SeatDelay {
         }
     }
 
-    fn to_server(self, tick_rate: u16) -> ServerOrderDelay {
+    fn to_server(self, tick_rate: TickRate) -> ServerOrderDelay {
         ServerOrderDelay {
             base: duration_to_ticks_ceil(self.base, tick_rate),
             jitter: duration_to_ticks_ceil(self.jitter, tick_rate),
@@ -158,7 +158,7 @@ impl SpawnModifier {
         }
     }
     #[track_caller]
-    fn to_server(&self, tick_rate: u16) -> ServerSpawnModifier {
+    fn to_server(&self, tick_rate: TickRate) -> ServerSpawnModifier {
         let duration = match self.duration {
             ModifierDuration::MatchLong => ServerModifierDuration::MatchLong,
             ModifierDuration::For(d) => {
@@ -200,7 +200,7 @@ impl EconomyEvent {
             items,
         }
     }
-    fn to_server(&self, tick_rate: u16) -> ServerEconomyEvent {
+    fn to_server(&self, tick_rate: TickRate) -> ServerEconomyEvent {
         ServerEconomyEvent {
             slot: self.slot,
             tick: duration_to_ticks_ceil(self.at, tick_rate),
@@ -636,11 +636,6 @@ impl ScenarioBuilder {
             || !self.spawn_modifiers.is_empty();
         let has_ability_draft = self.ability_draft.is_some();
 
-        let tick_rate = u16::try_from(rules::TICKS_PER_SECOND).expect("tick rate fits u16");
-        let mut match_rules = rules_for(self.map, self.preset);
-        for edit in self.rule_edits {
-            edit(&mut match_rules);
-        }
         let picks: Vec<Pick> = seats
             .iter()
             .enumerate()
@@ -657,6 +652,54 @@ impl ScenarioBuilder {
             }
             key
         });
+        let any_placed = seats.iter().any(|spec| spec.pos.is_some());
+        let any_neutral = seats
+            .iter()
+            .any(|s| s.setup.iter().any(|op| matches!(op, SetupOp::Neutral(..))));
+        let mut cfg = MatchConfig {
+            match_id: self.seed,
+            master_key,
+            stream: self.seed,
+            picks,
+            map: self.map,
+            mode: TickMode::Lockstep,
+            ack_timeout_ticks: 150,
+            cheats: self.cheats,
+            spawn_modifiers: Vec::new(),
+            immortal_structures: self.immortal_structures,
+            immortal_heroes: self.immortal_heroes,
+            starting_gold_lost: self.starting_gold_lost,
+            rules: rules_for(self.map, self.preset),
+            catalogue: self.catalogue,
+            economy_events: Vec::new(),
+            neutral_items: self.neutral_items || any_neutral,
+            death_limit_override: self.death_limit_override,
+            fixed_respawn_override: None,
+            skip_fountain_linger: self.cheats && any_placed && self.clear_fountain_linger,
+        };
+        // Resolve game durations from the server's settings. The lockstep acknowledgement
+        // timeout is on the host's scheduling clock.
+        let tick_rate = cfg
+            .info()
+            .tick_rate()
+            .expect("valid game rate in match config");
+        cfg.rules = rules_for_rate(self.map, self.preset, tick_rate);
+        for edit in self.rule_edits {
+            edit(&mut cfg.rules);
+        }
+        cfg.spawn_modifiers = self
+            .spawn_modifiers
+            .iter()
+            .map(|m| m.to_server(tick_rate))
+            .collect();
+        cfg.economy_events = self
+            .economy_events
+            .iter()
+            .map(|event| event.to_server(tick_rate))
+            .collect();
+        cfg.fixed_respawn_override = self
+            .fixed_respawn_override
+            .map(|delay| duration_to_ticks_min1(delay, tick_rate));
         let mut delays = vec![ServerOrderDelay::NONE; seats.len()];
         for (seat_idx, delay) in self.seat_delays {
             assert!(
@@ -667,41 +710,6 @@ impl ScenarioBuilder {
             delays[seat_idx] = delay.to_server(tick_rate);
         }
 
-        let any_placed = seats.iter().any(|spec| spec.pos.is_some());
-        let any_neutral = seats
-            .iter()
-            .any(|s| s.setup.iter().any(|op| matches!(op, SetupOp::Neutral(..))));
-        let cfg = MatchConfig {
-            match_id: self.seed,
-            master_key,
-            stream: self.seed,
-            picks,
-            map: self.map,
-            mode: TickMode::Lockstep,
-            ack_timeout_ticks: 150,
-            cheats: self.cheats,
-            spawn_modifiers: self
-                .spawn_modifiers
-                .iter()
-                .map(|m| m.to_server(tick_rate))
-                .collect(),
-            immortal_structures: self.immortal_structures,
-            immortal_heroes: self.immortal_heroes,
-            starting_gold_lost: self.starting_gold_lost,
-            rules: match_rules,
-            catalogue: self.catalogue,
-            economy_events: self
-                .economy_events
-                .iter()
-                .map(|ev| ev.to_server(tick_rate))
-                .collect(),
-            neutral_items: self.neutral_items || any_neutral,
-            death_limit_override: self.death_limit_override,
-            fixed_respawn_override: self
-                .fixed_respawn_override
-                .map(|d| duration_to_ticks_min1(d, tick_rate)),
-            skip_fountain_linger: self.cheats && any_placed && self.clear_fountain_linger,
-        };
         let (mut server, handles) = TestServer::start_internal(
             &cfg,
             self.ability_draft.as_deref(),
@@ -718,6 +726,7 @@ impl ScenarioBuilder {
         let pending_recorder = crate::vscript::export_dir().map(|dir| {
             crate::vscript::recorder::ScenarioRecorder::new(
                 dir.to_path_buf(),
+                server.tick_rate(),
                 self.seed,
                 self.map,
                 self.preset,

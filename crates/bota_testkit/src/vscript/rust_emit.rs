@@ -4,7 +4,7 @@
 use core::fmt::Write as _;
 use std::collections::BTreeSet;
 
-use bota_core::rules;
+use bota_proto::{TickRate, Ticks};
 
 use super::catalog::{deg_to_forward_xy, resolve_neutral_key};
 use super::ir::{
@@ -1487,9 +1487,8 @@ fn rust_vec2(pos: Pos2) -> String {
 }
 
 fn ticks_to_ms(ticks: u32) -> u64 {
-    let rate = u64::from(rules::TICKS_PER_SECOND);
-    // Floor-divide so `duration_to_ticks_ceil(ticks_to_ms(t).ms(), 30) == t` for every tick count `t`.
-    u64::from(ticks).saturating_mul(1000) / rate
+    // Oracle scenarios run on Dota's grid. Floor to ms so the generated wait rounds back up.
+    crate::ticks_to_duration(Ticks::new(ticks), TickRate::DOTA).as_millis() as u64
 }
 
 fn sanitize_ident(raw: &str) -> String {
