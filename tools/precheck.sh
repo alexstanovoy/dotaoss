@@ -43,6 +43,7 @@ run_steps() { # the lines of lint_steps, fuzz_matrix or wasm_steps (tools/steps.
     done
 }
 
+[ ! -d crates/bota_e2e/tests ] || step intervals python3 tools/test_intervals.py "$base" || exit 1
 read_plan "${selection[@]}" || { echo "PRECHECK-FAIL plan (tools/test_groups.py plan ${selection[*]})" >&2; exit 2; }
 # the stamp names the tree checked and the selection it was checked with (tools/stamp.sh)
 tree=$(tree_key) || exit 2
