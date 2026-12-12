@@ -335,7 +335,9 @@ impl TestServer {
     }
 
     #[must_use]
+    #[track_caller]
     pub fn session(&self, seat: SeatHandle) -> &ClientSession {
+        self.note_raw_read(|| format!("client session for seat {}", seat.seat));
         &self.sessions[seat.index()]
     }
 
@@ -453,6 +455,9 @@ impl TestServer {
 
     #[track_caller]
     pub fn step_orders_raw(&mut self, orders: &[&[OutgoingOrder]]) -> Vec<Vec<RejectReason>> {
+        if orders.iter().any(|batch| !batch.is_empty()) {
+            self.note_raw_read(|| "raw order batch".into());
+        }
         let streams = self
             .local
             .step(orders)
@@ -1354,6 +1359,7 @@ impl TestServer {
         order: Order,
         queue: bool,
     ) -> Result<(), RejectReason> {
+        self.note_raw_read(|| "server admission probe".into());
         let idx = seat.index();
         let outgoing = self.sessions[idx]
             .clone()
@@ -1693,10 +1699,22 @@ impl TestServer {
         batches[seat] = &single;
         let rejected = self.step_orders_raw(&batches).swap_remove(seat);
 
-        if let Some((Some(actor_name), actor_view, target_entity, resolved_target)) = pre_snapshot
+        if let Some((actor_name, actor_view, target_entity, resolved_target)) = pre_snapshot
             && let Some(rec) = &self.recorder
             && let Ok(mut r) = rec.try_borrow_mut()
         {
+            let Some(actor_name) = actor_name else {
+                r.mark_unsupported(UnsupportedReason::Other(
+                    "order issued by an untracked unit".into(),
+                ));
+                return rejected;
+            };
+            if queue {
+                r.mark_unsupported(UnsupportedReason::Other(
+                    "queued order has no VScript timeline equivalent".into(),
+                ));
+                return rejected;
+            }
             let tick_after = self.current_tick();
             let seat_hero = self.seats[seat].hero;
             r.record_order(

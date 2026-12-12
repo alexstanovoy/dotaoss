@@ -1,6 +1,8 @@
 //! Copy actor handles (`SeatHandle`, `UnitHandle`), fluent causal commands (`ActorCmd`),
 //! bounded causal receipts (`OrderReceipt`), and scoped [`ActionResult`] captures.
 
+use std::cell::RefCell;
+use std::rc::{Rc, Weak};
 use std::time::Duration;
 
 use bota_client_core::order_legality::Verdict;
@@ -16,6 +18,7 @@ use crate::server::TestServer;
 use crate::view::{DamageQuery, DeliveredEvent, EventLog, UnitSnap};
 use crate::vscript::catalog::{ability_key, item_key};
 use crate::vscript::ir::{Pos2, WaitEventIr};
+use crate::vscript::recorder::ScenarioRecorder;
 use crate::{
     ActorRef, Checkpoint, DEFAULT_WAIT, DurationExt, IntoActor, IntoItem, IntoTalent, IntoTarget,
 };
@@ -65,15 +68,35 @@ impl UnitHandle {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 #[must_use]
 pub struct TryOrder {
     order: Order,
     rejected: Vec<RejectReason>,
+    recorder: Weak<RefCell<ScenarioRecorder>>,
 }
+
+impl PartialEq for TryOrder {
+    fn eq(&self, other: &Self) -> bool {
+        self.order == other.order && self.rejected == other.rejected
+    }
+}
+impl Eq for TryOrder {}
+
 impl TryOrder {
+    fn note_reason_read(&self) {
+        // VScript can detect an outcome but provides no equivalent of the wire reason.
+        if !self.rejected.is_empty()
+            && let Some(rec) = self.recorder.upgrade()
+        {
+            rec.borrow_mut()
+                .note_raw_read("specific order rejection reason".into());
+        }
+    }
+
     #[must_use]
     pub fn rejected(&self) -> &[RejectReason] {
+        self.note_reason_read();
         &self.rejected
     }
     #[must_use]
@@ -99,6 +122,7 @@ impl TryOrder {
     }
     #[track_caller]
     pub fn expect_rejected(self, expected: RejectReason) {
+        self.note_reason_read();
         assert!(
             self.rejected.contains(&expected),
             "bota_testkit: expected {:?} rejected with {expected:?}, got {:?}",
@@ -116,10 +140,12 @@ pub struct ActionResult<'a> {
     pub elapsed: Duration,
 }
 impl<'a> ActionResult<'a> {
+    #[track_caller]
     #[must_use]
     pub fn events(&self) -> EventLog<'a> {
         self.server.events_for(self.viewer).since(self.issued_seq)
     }
+    #[track_caller]
     #[must_use]
     pub fn events_for(&self, viewer: SeatHandle) -> EventLog<'a> {
         self.server.events_for(viewer).since(self.issued_seq)
@@ -646,11 +672,22 @@ impl<'a> ActorCmd<'a> {
     pub fn try_order(self, order: Order) -> TryOrder {
         let uid = self.unit_entity_id();
         let rejected = self.server.issue_raw(self.seat.index(), uid, order, false);
-        TryOrder { order, rejected }
+        let recorder = self
+            .server
+            .recorder
+            .as_ref()
+            .map(Rc::downgrade)
+            .unwrap_or_default();
+        TryOrder {
+            order,
+            rejected,
+            recorder,
+        }
     }
     #[track_caller]
     pub fn try_order_with_parity(self, order: Order) -> (Verdict, TryOrder) {
         let uid = self.unit_entity_id();
+        self.server.note_raw_read(|| "client order legality".into());
         let verdict = self.server.sessions[self.seat.index()]
             .order_context()
             .expect("OrderContext")

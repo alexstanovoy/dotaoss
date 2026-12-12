@@ -769,3 +769,35 @@ fn vscript_compiler_and_runner_enforce_harness_hygiene_fixes() {
     assert!(rust.contains(".move_speed.assert_in(fixed!(200)..=fixed!(500))"));
     assert!(rust.contains(".armor.assert_in(fixed!(1)..=fixed!(60))"));
 }
+
+#[test]
+fn compiler_keeps_zero_damage_and_open_cooldown_bounds_strict() {
+    let mut sc = sven_vs_pudge_scenario();
+    let checks = first_checkpoint_assertions(&mut sc);
+    checks.push(AssertionIr::new(
+        "zero",
+        "dire_1",
+        AssertionKind::DamageTakenRange {
+            window: None,
+            damage_kind: None,
+            inflictor: None,
+            min: 0,
+            max: 0,
+        },
+    ));
+    // [1 ns, 1 s] is how a strict positive lower bound can be represented.
+    checks.push(AssertionIr::new(
+        "active",
+        "rad_0",
+        AssertionKind::AbilityCooldownNear {
+            ability_key: "sven_storm_bolt".into(),
+            expected: 0.5000000005,
+            tol: 0.4999999995,
+        },
+    ));
+    let lua = compile_to_vscript(&sc, &VscriptOptions::default()).unwrap();
+    let zero = lua.lines().find(|l| l.contains("\"zero\"")).unwrap();
+    assert!(zero.contains("dealt, 0, 0)"), "{zero}");
+    let active = lua.lines().find(|l| l.contains("\"active\"")).unwrap();
+    assert!(active.contains("0.5000000005, 0.4999999995"), "{active}");
+}

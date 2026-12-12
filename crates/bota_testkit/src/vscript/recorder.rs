@@ -364,6 +364,9 @@ impl ScenarioRecorder {
                 self.last_tick = tick_after;
             }
             other => {
+                if matches!(other, Order::Buy { .. }) {
+                    self.note_raw_read("VScript emulates purchases without a shop order".into());
+                }
                 if let Some(ir_order) = lower_order(actor_view, other, resolve_entity, seat_hero) {
                     self.scenario.steps.push(StepIr::Order {
                         actor: actor_name.to_string(),
@@ -1078,7 +1081,11 @@ impl ScenarioRecorder {
         match compile_to_vscript(&self.scenario, &VscriptOptions::default()) {
             Ok(lua) => {
                 let lua_path = self.export_dir.join(format!("{stem}.lua"));
-                let _ = fs::write(lua_path, lua);
+                if fs::write(lua_path, lua).is_ok() {
+                    // A supported re-export supersedes this scenario's earlier marker.
+                    let _ =
+                        fs::remove_file(self.export_dir.join(format!("{stem}.unsupported.json")));
+                }
             }
             Err(err) => {
                 self.scenario.unsupported = Some(UnsupportedReason::Other(err.to_string()));

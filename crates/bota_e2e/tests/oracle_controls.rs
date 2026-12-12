@@ -3,7 +3,10 @@
 //! clear terrain in Dota (`BASE` east to +1600), so a control that fails on the real client points
 //! at the oracle, not at the scenario's geometry.
 
-use bota_proto::{AbilityId as Ab, DamageKind as Dk, HeroId as Hero, ItemId as Item, Vec2};
+use bota_proto::{
+    AbilityId as Ab, AbilitySlot, DamageKind as Dk, HeroId as Hero, ItemId as Item, ItemSlot,
+    Order, RejectReason, Target, Vec2,
+};
 use bota_testkit::{DurationExt, Seat, SeatHandle, TestServer, fixed};
 
 const BASE: Vec2 = Vec2::from_ints(8400, 4384);
@@ -188,4 +191,65 @@ fn control_cast_out_of_range_walks_into_range_first() {
     .build();
     s.hero(sven).cast_on(Ab::STORM_BOLT, pudge).until_hit();
     s.observe(pudge).stunned.assert_true();
+}
+
+#[test]
+fn control_train_uses_the_level_one_skill_point_only_once() {
+    let (mut s, [hero]) = TestServer::arena([Seat::rad(Hero::SVEN).passive()]).build();
+    let learn = Order::Learn {
+        slot: AbilitySlot(0),
+    };
+    s.hero(hero).try_order(learn).expect_accepted();
+    s.observe(hero).ability(Ab::STORM_BOLT).level.assert_eq(1);
+    s.hero(hero).try_order(learn).expect_any_rejected();
+    s.observe(hero).ability(Ab::STORM_BOLT).level.assert_eq(1);
+}
+
+/// The client only exposes the outcome. The specific wire reason makes this partial.
+#[test]
+fn control_specific_rejection_reason_is_a_raw_read() {
+    let (mut s, [hero]) =
+        TestServer::arena([Seat::rad(Hero::SVEN).learn(Ab::STORM_BOLT, 1).passive()]).build();
+    s.hero(hero)
+        .try_order(Order::Learn {
+            slot: AbilitySlot(0),
+        })
+        .expect_rejected(RejectReason::CannotLearn);
+    s.observe(hero).ability(Ab::STORM_BOLT).level.assert_eq(1);
+}
+
+#[test]
+fn control_swap_then_drop_removes_only_the_swapped_item() {
+    let (mut s, [hero]) = TestServer::arena([Seat::rad(Hero::SVEN)
+        .at(BASE)
+        .items([Item::BOOTS, Item::IRON_BRANCH])
+        .passive()])
+    .build();
+    s.hero(hero)
+        .try_order(Order::Swap {
+            from: ItemSlot(0),
+            to: ItemSlot(1),
+        })
+        .expect_accepted();
+    s.hero(hero)
+        .try_order(Order::Put {
+            slot: ItemSlot(1),
+            target: Target::Pos(BASE),
+        })
+        .expect_accepted();
+    s.observe(hero).item(Item::BOOTS).has.assert_false();
+    s.observe(hero).item(Item::IRON_BRANCH).has.assert_true();
+}
+
+/// A legal sale at the Radiant shop. Without an observed removal the oracle
+/// cannot distinguish a rejected order from an unavailable VScript sale.
+#[test]
+fn control_shop_sale_removes_the_item() {
+    let shop = Vec2::from_ints(2100, 2350);
+    let (mut s, [hero]) =
+        TestServer::arena([Seat::rad(Hero::SVEN).at(shop).item(Item::BOOTS).passive()]).build();
+    s.hero(hero)
+        .try_order(Order::Sell { slot: ItemSlot(0) })
+        .expect_accepted();
+    s.observe(hero).item(Item::BOOTS).has.assert_false();
 }

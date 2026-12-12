@@ -511,6 +511,11 @@ local function order_state(u, kind, obj, name)
   end
   local s = { kind = kind, obj = obj, name = name, idle = u:IsIdle(), moving = u:IsMoving(),
     pos = u:GetAbsOrigin(), mana = u:GetMana(), gold = hero_gold(u), items = name and count_items(u, name) or 0 }
+  if kind == "attack" then
+    s.attacking, s.target = u:IsAttacking(), u:GetAttackTarget()
+  elseif kind == "cast" or kind == "item" then
+    s.active = obj:IsInAbilityPhase() or obj:IsChanneling() or u:GetCurrentActiveAbility() == obj
+  end
   if obj ~= nil and not obj:IsNull() then
     s.cd = obj:GetCooldownTimeRemaining()
     s.level = obj:GetLevel()
@@ -523,16 +528,21 @@ end
 
 -- Whether Dota took an order: its effect on the unit, the ability or the item one tick later.
 local function order_taken(u, s)
-  if not safe_valid(u) then return false end
+  if not safe_valid(u) then return nil end
   local obj = s.obj
   local started = (s.idle and not u:IsIdle()) or (not s.moving and u:IsMoving())
   if s.kind == "move" then
+    if s.moving and u:IsMoving() then return nil end
     return started or (u:GetAbsOrigin() - s.pos):Length2D() > 0.5
   elseif s.kind == "attack" then
-    return started or u:IsAttacking() or u:GetAttackTarget() ~= nil
+    local target = u:GetAttackTarget()
+    if (s.attacking or s.target ~= nil) and target == s.target then return nil end
+    return started or (not s.attacking and u:IsAttacking()) or (target ~= nil and target ~= s.target)
   elseif s.kind == "cast" or s.kind == "item" then
     if obj:IsNull() then return s.kind == "item" end
-    return started or obj:IsInAbilityPhase() or obj:IsChanneling() or u:GetCurrentActiveAbility() == obj
+    local active = obj:IsInAbilityPhase() or obj:IsChanneling() or u:GetCurrentActiveAbility() == obj
+    if s.active and active then return nil end
+    return started or active
       or obj:GetCooldownTimeRemaining() > s.cd + 0.01 or u:GetMana() < s.mana - 0.5
       or (obj.GetToggleState and obj:GetToggleState() ~= s.toggle)
       or (obj.GetCurrentCharges and obj:GetCurrentCharges() ~= s.charges)
@@ -541,7 +551,10 @@ local function order_taken(u, s)
   elseif s.kind == "buy" then
     return hero_gold(u) < s.gold or count_items(u, s.name) > s.items
   elseif s.kind == "sell" or s.kind == "drop" then
-    return obj:IsNull() or count_items(u, s.name) < s.items
+    if obj:IsNull() or count_items(u, s.name) < s.items then return true end
+    -- Even a legal in-shop sale can be a no-op on a dedicated server. An unchanged
+    -- item alone cannot prove the order was rejected. A drop may still be approaching.
+    return nil
   elseif s.kind == "swap" then
     return obj ~= nil and not obj:IsNull() and obj:GetItemSlot() ~= s.slot
   end
@@ -697,10 +710,17 @@ fn emit_scenario_body(out: &mut String, scenario: &ScenarioIr, options: &Vscript
     local keep = {}
     for _, c in ipairs(pending_order_checks) do
       if current_tick >= c.due then
-        local rejected = not order_taken(c.unit, c.obs)
-        last_order_rejected[c.actor] = rejected
-        if c.expect_rejected ~= nil then
-          assert_bool("order", "order_rejected_" .. c.due, c.actor, "order_rejected." .. c.obs.kind, rejected, c.expect_rejected)
+        local taken = order_taken(c.unit, c.obs)
+        if taken == nil then
+          if c.expect_rejected ~= nil then
+            error("cannot determine outcome of " .. c.obs.kind .. " order for " .. c.actor)
+          end
+          raw_read_count = raw_read_count + 1
+        else
+          last_order_rejected[c.actor] = not taken
+          if c.expect_rejected ~= nil then
+            assert_bool("order", "order_rejected_" .. c.due, c.actor, "order_rejected." .. c.obs.kind, not taken, c.expect_rejected)
+          end
         end
       else
         keep[#keep + 1] = c
@@ -1928,7 +1948,7 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
         AssertionKind::HpEq { expected } => {
             let _ = writeln!(
                 out,
-                "        assert_near({cp}, {aid}, {actor}, \"hp\", safe_alive(u) and u:GetHealth() or 0, {expected}, HP_ROUNDING{bug})"
+                "        assert_near({cp}, {aid}, {actor}, \"hp\", safe_alive(u) and u:GetHealth() or 0, {expected}, (not safe_alive(u) or {expected} == 0) and 0 or HP_ROUNDING{bug})"
             );
         }
         AssertionKind::HpNear { expected, tol } => {
@@ -2065,7 +2085,7 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
             );
             let _ = writeln!(
                 out,
-                "        assert_near({cp}, {aid}, {actor}, {prop}, ab and ab:GetCooldownTimeRemaining() or -1, {expected:.3}, {tol:.3}{bug})"
+                "        assert_near({cp}, {aid}, {actor}, {prop}, ab and ab:GetCooldownTimeRemaining() or -1, {expected}, {tol}{bug})"
             );
         }
         AssertionKind::AbilityChargesEq {
@@ -2117,7 +2137,7 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
             let _ = writeln!(out, "        local it = find_item_by_name(u, {ik})");
             let _ = writeln!(
                 out,
-                "        assert_near({cp}, {aid}, {actor}, {prop}, it and it:GetCooldownTimeRemaining() or -1, {expected:.3}, {tol:.3}{bug})"
+                "        assert_near({cp}, {aid}, {actor}, {prop}, it and it:GetCooldownTimeRemaining() or -1, {expected}, {tol}{bug})"
             );
         }
         AssertionKind::ItemChargesEq { item_key, expected } => {
@@ -2205,7 +2225,7 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
             emit_damage_dealt_lua(out, &actor, window.as_deref(), inflictor.as_deref());
             let _ = writeln!(
                 out,
-                "        assert_near({cp}, {aid}, {actor}, {prop}, dealt, {expected}, damage_rounding(hits){bug})"
+                "        assert_near({cp}, {aid}, {actor}, {prop}, dealt, {expected}, ({expected} == 0 or dealt == 0) and 0 or damage_rounding(hits){bug})"
             );
         }
         AssertionKind::DamageTakenRange {
@@ -2217,10 +2237,9 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
         } => {
             let prop = damage_prop_lua(damage_kind.as_ref(), inflictor.as_deref());
             emit_damage_dealt_lua(out, &actor, window.as_deref(), inflictor.as_deref());
-            let _ = writeln!(out, "        local slack = damage_rounding(hits)");
             let _ = writeln!(
                 out,
-                "        assert_range({cp}, {aid}, {actor}, {prop}, dealt, {min} - slack, {max} + slack{bug})"
+                "        assert_range({cp}, {aid}, {actor}, {prop}, dealt, {min}, {max}{bug})"
             );
         }
         AssertionKind::OrderRejected { expected } => {
