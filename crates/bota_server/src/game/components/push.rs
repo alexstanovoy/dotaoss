@@ -63,6 +63,8 @@ pub struct RelocateSpec {
     /// The move sets down a unit a forced motion carried step by step: its last step is part
     /// of that motion, no jump to tell.
     pub ends_motion: bool,
+    /// What becomes of the unit's orders where it is set down.
+    pub order: bota_core::OrderAfter,
 }
 
 impl RelocateSpec {
@@ -77,6 +79,7 @@ impl RelocateSpec {
         skip_fissure: false,
         cause: bota_proto::RelocationCause::Blink,
         ends_motion: false,
+        order: bota_core::OrderAfter::Keep,
     };
 }
 
@@ -238,6 +241,21 @@ impl Push {
     pub fn carries(self) -> bool {
         !matches!(self.phase, PushPhase::Ground)
     }
+
+    /// The states this push holds its unit in ([`bota_core::forced_motion_states`]): phased
+    /// always, stunned where the client bounds pin a stun for what it is told as. An item's
+    /// carry (Force Staff and its kin) keeps the stun it has always held until its own states
+    /// are checked against Dota: a unit let act mid-push changes who sees it and where it ends.
+    pub fn states(self) -> bota_core::State {
+        let states = bota_core::forced_motion_states(
+            self.forced_view(0).map(|view| (view.ability, view.phase)),
+        );
+        if self.carries() && matches!(self.inflictor, Inflictor::Item(_)) {
+            states | bota_core::State::STUNNED
+        } else {
+            states
+        }
+    }
     /// What a client is told while this push moves its unit, and nothing during a rebound dash,
     /// which shows as the dash. An item has no ability to name, so the wire says `AbilityId(0)`
     /// as Cyclone does.
@@ -262,7 +280,7 @@ impl Push {
 
     /// Whether every view of this push, through its whole arc, is one a client session accepts
     /// ([`bota_core::forced_movement_bounds`]): its ability may move a body in its phase, its peak
-    /// stays under the ability's height, and a carrying push stuns as the bound asks.
+    /// stays under the ability's height, and it stuns as the bound asks.
     pub fn fits_client_bounds(self) -> bool {
         let Some(view) = self.forced_view(0) else {
             return true;
@@ -272,7 +290,8 @@ impl Push {
             _ => 0,
         };
         bota_core::forced_movement_bounds(view.ability, view.phase, false).is_some_and(|bounds| {
-            peak <= bounds.max_height && (!bounds.needs_stun || self.carries())
+            peak <= bounds.max_height
+                && (!bounds.needs_stun || self.states().contains(bota_core::State::STUNNED))
         })
     }
     pub fn height(self, tick: u32) -> Fixed {

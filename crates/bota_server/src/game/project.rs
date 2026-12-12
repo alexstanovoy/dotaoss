@@ -3387,7 +3387,7 @@ impl World {
                     .filter(|by| self.carried(viewer, *by))
                     .map(wire_id),
                 inflictor: Some(push.inflictor),
-                effective_controls: u32::from(push.carries()) * StatusFlags::STUNNED,
+                effective_controls: push.states().status_flags().bits & StatusFlags::CONTROLS,
             });
         }
         assert!(effects.len() <= bota_core::rules::MAX_EFFECTS_PER_UNIT);
@@ -3719,6 +3719,8 @@ impl World {
             .flat_map(|on_it| on_it.working(immune))
             .fold(0, |bits, held| bits | held.kind.wears_down());
         let mut bits = held | worn;
+        // A forced motion's own states (phased, and a stun only where the motion is pinned to stun).
+        bits |= self.motion_states(entity).status_flags().bits;
         for (set, flag) in [
             (stats.hides, StatusFlags::INVISIBLE),
             (stats.invulnerable, StatusFlags::INVULNERABLE),

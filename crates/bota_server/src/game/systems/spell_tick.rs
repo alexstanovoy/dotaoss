@@ -432,24 +432,8 @@ impl World {
         } else {
             self.move_pushed_unit(on, to);
         }
-        if cog_push {
-            if done {
-                self.clear_cog_push(on);
-            }
-        } else if push.kind == crate::game::PushKind::Carry
-            && push.source != on
-            && !self.is_spell_blocked(on, false)
-            && !self.blocks_instant_effect(on, false)
-        {
-            self.put_modifier(
-                on,
-                crate::game::Modifier::new(
-                    ModifierKind::Stunned,
-                    Some(push.source),
-                    Some(push.inflictor),
-                    Some(2),
-                ),
-            );
+        if cog_push && done {
+            self.clear_cog_push(on);
         }
     }
 

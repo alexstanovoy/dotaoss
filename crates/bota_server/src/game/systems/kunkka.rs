@@ -466,6 +466,7 @@ impl World {
             rec.mark_pos,
             crate::game::RelocateSpec {
                 interrupt_channel: true,
+                order: bota_core::OrderAfter::Stop,
                 ..Default::default()
             },
         );
@@ -907,7 +908,11 @@ impl World {
             if !self.blocks_instant_effect(e, false) {
                 self.apply_ability_mod(
                     e,
-                    ModifierKind::state(EffectId::TORRENT_STUN, ModFlags::STUNNED),
+                    // The torrent lifts its victim: a lifted unit passes through others.
+                    ModifierKind::state(
+                        EffectId::TORRENT_STUN,
+                        ModFlags::STUNNED.and(ModFlags::PHASED),
+                    ),
                     Some(tor.owner),
                     AbilityId::TORRENT,
                     Some(tor.stun_ticks),

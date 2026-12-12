@@ -29,7 +29,6 @@ fn bota_bug_bushwhack_phases_trapped_enemy() {
 /// `crates/bota_server/src/game/systems/huskar.rs:110` uses the generic linear push on the victim.
 /// Bug class: forced-movement state.
 #[test]
-#[ignore = "pv3 RED: W21 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_inner_fire_phases_knocked_back_enemy() {
     let (mut s, [huskar, sven]) = TestServer::arena([
         Seat::rad(HeroId::HUSKAR)
@@ -48,7 +47,6 @@ fn bota_bug_inner_fire_phases_knocked_back_enemy() {
 /// `bota` only moves the two units in `crates/bota_server/src/game/systems/item_runtime/movement.rs:298`.
 /// Bug class: missing item debuff.
 #[test]
-#[ignore = "pv3 RED: W02 G-ARCH-4 motion"]
 fn bota_bug_harpoon_draw_forth_slows_its_target() {
     let (mut s, [kunkka, axe]) = TestServer::arena([
         Seat::rad(HeroId::KUNKKA).item("item_harpoon").passive(),
@@ -133,7 +131,6 @@ fn bota_bug_pulverize_does_not_disarm_its_caster() {
 /// `crates/bota_server/src/game/systems/mars.rs:597` uses a push that stuns the secondary victim.
 /// Bug class: secondary knockback control.
 #[test]
-#[ignore = "pv3 RED: W13 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_spear_of_mars_secondary_knockback_does_not_stun() {
     let (mut s, [mars, _axe, sven]) = TestServer::arena([
         Seat::rad(HeroId::MARS)
@@ -286,7 +283,6 @@ fn bota_bug_life_break_starts_attacking_on_landing() {
 /// the pull and returns from `crates/bota_server/src/game/systems/item_runtime/movement.rs:307`
 /// without ordering the follow-up attack. Bug class: item-specific attack order after a pull.
 #[test]
-#[ignore = "pv3 RED: W02 G-ARCH-4 motion"]
 fn bota_bug_harpoon_draw_forth_starts_attacking_after_pull() {
     let (mut s, [kunkka, axe]) = TestServer::arena([
         Seat::rad(HeroId::KUNKKA)
