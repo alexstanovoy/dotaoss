@@ -45,6 +45,7 @@ const PROTO_SIM_MODULES: &[&str] = &[
     "order",
     "status",
     "talents",
+    "time",
 ];
 const PROTO_WIRE_MODULES: &[&str] = &[
     "identity",

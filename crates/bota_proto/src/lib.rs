@@ -28,6 +28,7 @@ mod registry;
 mod report;
 mod status;
 mod talents;
+mod time;
 mod unpack;
 mod view;
 
@@ -60,6 +61,7 @@ pub use registry::*;
 pub use report::*;
 pub use status::*;
 pub use talents::*;
+pub use time::*;
 pub use unpack::*;
 pub use view::*;
 

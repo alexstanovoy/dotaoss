@@ -1,0 +1,237 @@
+//! Simulation time. A match has one game rate, independent of how often a host steps it.
+
+use core::{fmt, num::NonZeroU16};
+
+/// An instant counted from match creation.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Tick(u32);
+
+impl Tick {
+    pub const ZERO: Self = Self(0);
+
+    pub const fn new(index: u32) -> Self {
+        Self(index)
+    }
+
+    pub const fn index(self) -> u32 {
+        self.0
+    }
+
+    pub const fn next(self) -> Option<Self> {
+        self.after(Ticks(1))
+    }
+
+    pub const fn after(self, span: Ticks) -> Option<Self> {
+        match self.0.checked_add(span.0) {
+            Some(index) => Some(Self(index)),
+            None => None,
+        }
+    }
+
+    pub const fn since(self, earlier: Self) -> Option<Ticks> {
+        match self.0.checked_sub(earlier.0) {
+            Some(count) => Some(Ticks(count)),
+            None => None,
+        }
+    }
+}
+
+/// Signed reading of the game clock relative to the horn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct GameTick(i32);
+
+impl GameTick {
+    pub const fn since_horn(self) -> i32 {
+        self.0
+    }
+}
+
+/// Duration on the match's tick grid.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Ticks(u32);
+
+impl Ticks {
+    pub const ZERO: Self = Self(0);
+
+    pub const fn new(count: u32) -> Self {
+        Self(count)
+    }
+
+    pub const fn count(self) -> u32 {
+        self.0
+    }
+
+    #[must_use]
+    pub const fn saturating_sub(self, other: Self) -> Self {
+        Self(self.0.saturating_sub(other.0))
+    }
+}
+
+/// Exact game duration before quantization.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct GameSpan(u32);
+
+impl GameSpan {
+    pub const ZERO: Self = Self(0);
+
+    pub const fn from_millis(ms: u32) -> Self {
+        Self(ms)
+    }
+
+    pub const fn from_secs(secs: u32) -> Result<Self, NumberError> {
+        match secs.checked_mul(1000) {
+            Some(ms) => Ok(Self(ms)),
+            None => Err(NumberError::Overflow),
+        }
+    }
+
+    pub const fn millis(self) -> u32 {
+        self.0
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum NumberError {
+    Overflow,
+}
+
+impl fmt::Display for NumberError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Overflow => f.write_str("value exceeds the representable range"),
+        }
+    }
+}
+
+impl core::error::Error for NumberError {}
+
+/// Simulation steps per second of game time, announced at match start.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct TickRate(NonZeroU16);
+
+impl TickRate {
+    pub const MIN: u16 = 10;
+    pub const MAX: u16 = 240;
+    pub const DOTA: Self = Self(NonZeroU16::new(30).unwrap());
+
+    pub const fn new(per_second: u16) -> Result<Self, TickRateError> {
+        if per_second < Self::MIN {
+            return Err(TickRateError::TooLow(per_second));
+        }
+        if per_second > Self::MAX {
+            return Err(TickRateError::TooHigh(per_second));
+        }
+        Ok(Self(NonZeroU16::new(per_second).unwrap()))
+    }
+
+    pub const fn per_second(self) -> u16 {
+        self.0.get()
+    }
+
+    const fn rounded_ticks(self, millis: u64) -> u64 {
+        (millis * self.per_second() as u64 + 500) / 1000
+    }
+
+    /// Nearest tick, half up. Since MAX is below 1000, every GameSpan fits.
+    pub const fn ticks(self, span: GameSpan) -> Ticks {
+        Ticks(self.rounded_ticks(span.0 as u64) as u32)
+    }
+
+    /// For effects that must last at least one tick if they have a duration.
+    pub const fn ticks_min_one(self, span: GameSpan) -> Ticks {
+        let ticks = self.ticks(span);
+        if span.0 > 0 && ticks.0 == 0 {
+            Ticks(1)
+        } else {
+            ticks
+        }
+    }
+
+    /// First tick at or after a deadline, for waits that must never finish early.
+    pub const fn ticks_ceil(self, span: GameSpan) -> Ticks {
+        Ticks((span.0 as u64 * self.per_second() as u64).div_ceil(1000) as u32)
+    }
+
+    /// Quantize each periodic deadline from its cause. Equal instants retain occurrence order.
+    pub const fn deadline(self, cause: Tick, period: GameSpan, occurrence: u32) -> Option<Tick> {
+        if period.0 == 0 {
+            return None;
+        }
+        let ms = period.0 as u64 * occurrence as u64;
+        // Larger offsets cannot fit even at one tick per second.
+        if ms > u32::MAX as u64 * 1000 {
+            return None;
+        }
+        let offset = self.rounded_ticks(ms);
+        if offset > u32::MAX as u64 {
+            return None;
+        }
+        cause.after(Ticks(offset as u32))
+    }
+
+    /// Elapsed game time rounded down to the last complete millisecond.
+    pub const fn span(self, ticks: Ticks) -> Result<GameSpan, NumberError> {
+        let ms = ticks.0 as u64 * 1000 / self.per_second() as u64;
+        if ms > u32::MAX as u64 {
+            return Err(NumberError::Overflow);
+        }
+        Ok(GameSpan(ms as u32))
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum TickRateError {
+    TooLow(u16),
+    TooHigh(u16),
+}
+
+impl fmt::Display for TickRateError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let (Self::TooLow(hz) | Self::TooHigh(hz)) = self;
+        write!(
+            f,
+            "match rate {hz} Hz outside {}..={} Hz",
+            TickRate::MIN,
+            TickRate::MAX
+        )
+    }
+}
+
+impl core::error::Error for TickRateError {}
+
+impl crate::MatchInfo {
+    /// Check the numeric field at the protocol boundary.
+    pub const fn tick_rate(&self) -> Result<TickRate, TickRateError> {
+        TickRate::new(self.tick_rate)
+    }
+}
+
+impl crate::MatchRules {
+    pub const fn pregame(&self) -> Ticks {
+        Ticks(self.pregame_ticks)
+    }
+
+    pub fn fixed_respawn(&self) -> Option<Ticks> {
+        self.fixed_respawn_ticks.map(Ticks)
+    }
+}
+
+impl crate::WorldView {
+    pub const fn tick(&self) -> Tick {
+        Tick(self.tick)
+    }
+
+    /// Read the shifted game clock without wrapping either clock or losing the pregame sign.
+    pub fn game_time(&self, pregame: Ticks) -> Result<GameTick, NumberError> {
+        let shift = self.clock.map_or(0, |clock| clock.game);
+        let instant = self
+            .tick()
+            .after(Ticks(shift))
+            .ok_or(NumberError::Overflow)?;
+        i32::try_from(i64::from(instant.index()) - i64::from(pregame.count()))
+            .map(GameTick)
+            .map_err(|_| NumberError::Overflow)
+    }
+}

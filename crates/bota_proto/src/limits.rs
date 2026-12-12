@@ -37,7 +37,7 @@ limits! {
 
     /// Most ticks an order may wait past the earliest tick it could take
     /// effect on, base and jitter together.
-    MAX_ORDER_DELAY_TICKS: u32 = crate::game_limits::MAX_ORDER_DELAY_TICKS;
+    MAX_ORDER_DELAY_TICKS: u32 = crate::TickRate::DOTA.ticks(crate::MAX_ORDER_DELAY).count();
     /// Most orders one unit holds queued (Dota's Shift-queue) behind the one
     /// it carries out.
     MAX_QUEUED_ORDERS: usize = crate::game_limits::MAX_QUEUED_ORDERS;
@@ -94,10 +94,8 @@ limits! {
     MAX_STATIC_TREES: usize = crate::game_limits::MAX_STATIC_TREES;
     /// Most trees planted in a match at once.
     MAX_PLANTED_TREES: usize = crate::game_limits::MAX_PLANTED_TREES;
-    /// Most ticks one snapshot may tell were skipped: thirty seconds at 30
-    /// ticks a second, the bound past which the server closes the
-    /// connection.
-    MAX_SKIPPED_TICKS: usize = crate::game_limits::MAX_SKIPPED_TICKS;
+    /// Maximum skipped entries in one snapshot. This wire allocation bound is rate independent.
+    MAX_SKIPPED_TICKS: usize = 900;
     /// Most events in one batch: at most 56 bytes inline each, plus three times the
     /// payload reserved for nested credits, stay within 80 MiB. Fixed across
     /// architectures so clients and servers share the same wire limit.
@@ -143,8 +141,8 @@ limits! {
     MAX_NEUTRAL_ENCHANTMENTS: usize = crate::game_limits::MAX_NEUTRAL_ENCHANTMENTS;
     /// Most ground zones one view lists.
     MAX_GROUND_ZONES_VIEW: usize = crate::MAX_GROUND_ZONES_VIEW;
-    PAUSE_RESUME_TICKS: u16 = crate::PAUSE_RESUME_TICKS;
-    PAUSE_UNPAUSE_LOCK_TICKS: u16 = crate::PAUSE_UNPAUSE_LOCK_TICKS;
+    PAUSE_RESUME_TICKS: u16 = crate::TickRate::DOTA.ticks(crate::PAUSE_RESUME).count() as u16;
+    PAUSE_UNPAUSE_LOCK_TICKS: u16 = crate::TickRate::DOTA.ticks(crate::PAUSE_UNPAUSE_LOCK).count() as u16;
     /// Most illusions one tick's replay side facts name the hero of: any unit of a view may be one.
     MAX_SIDE_IMAGES: usize = crate::game_limits::MAX_VIEW_UNITS;
     /// Most units one tick's replay side facts give the enemy-facing ability bar of: any unit of a
