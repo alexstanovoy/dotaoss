@@ -192,7 +192,7 @@ fn doppelganger_dispels_banishes_spawns_two_illusions_extends_ungathered_and_cle
 
     // Reappear near dest, tree cleared, 1 ungathered + 2 new illusions (100% bright + 600% fragile).
     s.wait_status_end(pl, StatusFlags::OUT_OF_GAME);
-    s.expect_near(pl, dest, 325);
+    s.observe(pl).pos.assert_within(dest, bota_testkit::Interval::data("Doppelganger target_aoe", Fixed::ZERO..=Fixed::from_int(325)));
     assert!(s.view_of(pl).planted_trees.iter().all(|&t| t != dest));
     assert!(
         s.unit_view(far_ill).dist_to(settled_far) < 100.0
@@ -216,6 +216,8 @@ fn doppelganger_dispels_banishes_spawns_two_illusions_extends_ungathered_and_cle
     assert_eq!(taken, vec![100, 600]);
 
     // L10L (+125 cast range 575 -> 700): walks east at 680u without talent, casts immediately with it.
+    // Suppress idle pursuit while placing PL for the two cast-range checks.
+    s.set_seat_no_auto_attack(pl, true);
     let aim_680 = arena_east(680);
     s.hero(pl)
         .at(ARENA_WEST)
@@ -230,7 +232,7 @@ fn doppelganger_dispels_banishes_spawns_two_illusions_extends_ungathered_and_cle
         .talent("special_bonus_unique_phantom_lancer_doppelwalk_cast_range")
         .cast_on(Ab::DOPPELGANGER, aim_680)
         .until_cast();
-    s.expect_near(pl, ARENA_WEST, 20);
+    s.observe(pl).pos.assert_eq(ARENA_WEST);
     s.wait_status_end(pl, StatusFlags::OUT_OF_GAME);
 
     s.hero(pl).reset_hero();

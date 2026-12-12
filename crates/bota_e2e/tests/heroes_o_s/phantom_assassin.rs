@@ -151,7 +151,10 @@ fn phantom_assassin_phantom_strike_charges_ally_no_buff_lotus_and_dead_recharge(
 
     // Charge 2: blink to allied hero -> NO Phantom Strike AS buff, 0 charges left.
     s.hero(pa).cast_on(Ab::PHANTOM_STRIKE, ally).until_cast();
-    s.expect_near(pa, s.view(ally).pos, 120);
+    // Ally blink reaches contact distance. The precise landing has its own contract.
+    let contact = s.view(pa).collision + s.view(ally).collision + fx(2);
+    s.observe(pa).pos.assert_within(s.view(ally).pos,
+        bota_testkit::Interval::data("Phantom Strike collision radii + clearance", Fixed::ZERO..=contact));
     s.expect_no_effect(pa, Ef::PHANTOM_STRIKE);
     assert_eq!(s.view(pa).ability_charges(Ab::PHANTOM_STRIKE), 0);
 
@@ -168,6 +171,22 @@ fn phantom_assassin_phantom_strike_charges_ally_no_buff_lotus_and_dead_recharge(
         .view(pa)
         .ability_charge_restore_remaining(Ab::PHANTOM_STRIKE);
     assert!(restore1 < restore0 || s.view(pa).ability_charges(Ab::PHANTOM_STRIKE) > 0);
+}
+
+/// In Dota 7.42a (build 6997), from both 300 and 600 away, Phantom Strike
+/// leaves 56 to Sven and Axe, 47 to Hoodwink. Both collision radii plus 2.
+#[test]
+#[ignore = "pv3 RED: Phantom Strike ignores collision radii on ally blink"]
+fn phantom_strike_lands_outside_the_allied_targets_collision_hull() {
+    for ally_hero in [HeroId::SVEN, HeroId::HOODWINK] {
+        let (mut s, [pa, ally]) = TestServer::arena([
+            pa().level(7).learn(Ab::PHANTOM_STRIKE, 4).passive(),
+            Seat::rad(ally_hero).east(600).passive(),
+        ]).build();
+        let distance = s.view(pa).collision + s.view(ally).collision + fx(2);
+        s.hero(pa).cast_on(Ab::PHANTOM_STRIKE, ally).until_cast();
+        s.observe(pa).pos.assert_eq(arena_east(600 - distance.to_int()));
+    }
 }
 
 #[test]

@@ -496,7 +496,7 @@ fn slark_pounce_leash_clamps_walk_and_breaks_on_cross_map_displacement() {
     let anchor = s.view(foe).pos;
     s.hero(foe).move_to(offset(anchor, 1500, 0));
     s.advance(1.5.s());
-    s.expect_near(foe, anchor, 410);
+    s.observe(foe).pos.assert_within(anchor, bota_testkit::Interval::data("Pounce leash_radius", bota_proto::Fixed::ZERO..=bota_proto::Fixed::from_int(400)));
     s.expect_effect(foe, EffectId::POUNCE_LEASH);
 
     // Cross-map displacement breaks Pounce leash without rubber-banding.
@@ -504,12 +504,36 @@ fn slark_pounce_leash_clamps_walk_and_breaks_on_cross_map_displacement() {
     s.hero(foe).at(far);
     s.advance(100.ms());
     s.expect_no_effect(foe, EffectId::POUNCE_LEASH);
-    s.expect_near(foe, far, 60);
+    s.observe(foe).pos.assert_eq(far);
+}
+
+/// On Dota 7.42a (build 6997), stunning during the slide leaves the same
+/// landing as the unstunned control. Crystal Clone's hop_distance is 275.
+#[test]
+#[ignore = "pv3 RED: stun cancels the Crystal Clone slide in flight"]
+fn crystal_clone_finishes_its_hop_even_when_stunned_in_flight() {
+    let (mut s, [cm, pudge]) = TestServer::arena([
+        Seat::rad(HeroId::CRYSTAL_MAIDEN).level(12).shard().passive(),
+        Seat::dire(HeroId::PUDGE).east(1000).passive(),
+    ]).facing_each_other().build();
+    s.hero(cm).cast_on(AbilityId::CRYSTAL_CLONE, arena_east(400));
+    s.wait_until(0.5.s(), "Crystal Clone airborne and moving", |s| {
+        s.view(cm).pos.x > ARENA_WEST.x && s.view(cm).forced.is_some_and(|f| {
+            f.ability == AbilityId::CRYSTAL_CLONE && f.phase == ForcedPhase::Airborne
+        })
+    });
+    s.hero(pudge).stun(cm, 1.s());
+    s.advance(200.ms());
+    s.expect_status(cm, StatusFlags::STUNNED);
+    assert!(s.view(cm).is_forced_moving(), "stun must not cancel Crystal Clone");
+    s.wait_forced_move_end(cm);
+    s.expect_status(cm, StatusFlags::STUNNED);
+    s.observe(cm).pos.assert_eq(arena_east(275));
 }
 
 #[test]
-fn stun_and_meat_hook_interrupt_pounce_and_crystal_clone_leaps() {
-    let (mut s, [slark, pudge, cm]) = TestServer::arena([
+fn stun_and_meat_hook_interrupt_pounce() {
+    let (mut s, [slark, pudge]) = TestServer::arena([
         Seat::rad(HeroId::SLARK)
             .level(7)
             .learn(AbilityId::POUNCE, 4),
@@ -517,10 +541,6 @@ fn stun_and_meat_hook_interrupt_pounce_and_crystal_clone_leaps() {
             .east(1000)
             .level(7)
             .learn(AbilityId::MEAT_HOOK, 4),
-        Seat::rad(HeroId::CRYSTAL_MAIDEN)
-            .offset(0, 400)
-            .level(12)
-            .shard(),
     ])
     .facing_each_other()
     .build();
@@ -537,24 +557,7 @@ fn stun_and_meat_hook_interrupt_pounce_and_crystal_clone_leaps() {
     s.hero(pudge).stun(slark, 1.s());
     s.advance(200.ms());
     assert!(!s.view(slark).is_forced_moving(), "stun interrupts Pounce");
-    s.expect_near(slark, pos_at_stun, 30);
-
-    // CM Crystal Clone hop interrupted by stun.
-    s.hero(cm)
-        .cast_on(AbilityId::CRYSTAL_CLONE, arena_offset(400, 400));
-    s.wait_until(0.5.s(), "CM airborne in Crystal Clone", |s| {
-        s.view(cm).forced.is_some_and(|f| {
-            f.ability == AbilityId::CRYSTAL_CLONE && f.phase == ForcedPhase::Airborne
-        })
-    });
-    let cm_at_stun = s.view(cm).pos;
-    s.hero(pudge).stun(cm, 1.s());
-    s.advance(200.ms());
-    assert!(
-        !s.view(cm).is_forced_moving(),
-        "stun interrupts Crystal Clone"
-    );
-    s.expect_near(cm, cm_at_stun, 60);
+    s.observe(slark).pos.assert_eq(pos_at_stun);
 
     // Meat Hook interrupts Slark Pounce and pulls Slark east toward Pudge.
     s.wait_for_status_end(slark, StatusFlags::STUNNED, 1.5.s());
@@ -633,7 +636,7 @@ fn silence_during_relocate_delay_blocks_teleport_completion() {
         .until_cast();
     s.hero(enemy).control(io, ControlKind::Silence, 5.s());
     s.advance(4.2.s());
-    s.expect_near(io, origin, 20);
+    s.observe(io).pos.assert_eq(origin);
 }
 
 #[test]
@@ -717,6 +720,7 @@ fn kez_grappling_claw_unit_pull_cancels_on_banish_and_supernova_lands_safely() {
             .east(550)
             .items([ItemId::MANTA, ItemId::FORCE_STAFF]),
     ])
+    .passive()
     .build();
 
     s.hero(kez)
@@ -738,13 +742,17 @@ fn kez_grappling_claw_unit_pull_cancels_on_banish_and_supernova_lands_safely() {
         .face_toward(foe)
         .cast_on(AbilityId::GRAPPLING_CLAW, foe);
     s.wait_forced_move_within(kez, 0.5.s());
+    let egg = s.view(phoenix).pos;
     s.hero(phoenix)
         .cast_on(AbilityId::SUPERNOVA, kez)
         .until_cast();
     s.expect_status(kez, StatusFlags::OUT_OF_GAME);
     s.wait_for_status_end(kez, StatusFlags::OUT_OF_GAME, 8.s());
     let landed = s.view(kez).pos;
-    s.expect_near(kez, ARENA_WEST, 400);
+    // Both heroes emerge at the egg and start separating on the landing frame.
+    s.observe(kez).pos.assert_within(egg, bota_testkit::Interval::data(
+        "Kez and Phoenix contact distance", Fixed::ZERO..=s.view(kez).collision + s.view(phoenix).collision,
+    ));
     s.hero(kez).move_to(ARENA_WEST);
     s.advance(1.s());
     assert!(
