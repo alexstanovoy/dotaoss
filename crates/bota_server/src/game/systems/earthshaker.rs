@@ -4,9 +4,7 @@ use bota_core::{
     ModifierKind, facing_towards, kind_def, move_towards, rules, segment_distance_squared,
     slugger_body_damage,
 };
-use bota_proto::{
-    AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Team, UnitKind, Vec2,
-};
+use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Team, UnitKind, Vec2};
 
 use crate::engine::Entity;
 use crate::game::{
@@ -31,7 +29,13 @@ impl World {
     }
 
     fn es_stun(&mut self, by: Entity, id: AbilityId, effect: EffectId, on: Entity, ticks: u32) {
-        self.apply_ability_mod(on, ModifierKind::Marker { effect }, Some(by), id, Some(ticks));
+        self.apply_ability_mod(
+            on,
+            ModifierKind::Marker { effect },
+            Some(by),
+            id,
+            Some(ticks),
+        );
     }
 
     /// Casts Fissure: spawns an impassable wall, triggers Aftershock, pushes blocking units aside,
@@ -150,18 +154,33 @@ impl World {
             }
             let ability = AbilityId::ENCHANT_TOTEM;
             let level = (level + 1) as u8;
-            let mut leap = self.push_from(caster, Inflictor::Ability(ability), [origin, aim], Fixed::ZERO)
-                .in_arc(self.tick, rules::ENCHANT_TOTEM_SCEPTER_LEAP_TICKS,
-                    rules::ENCHANT_TOTEM_SCEPTER_HEIGHT, 0, Some(Landing {
+            let mut leap = self
+                .push_from(
+                    caster,
+                    Inflictor::Ability(ability),
+                    [origin, aim],
+                    Fixed::ZERO,
+                )
+                .in_arc(
+                    self.tick,
+                    rules::ENCHANT_TOTEM_SCEPTER_LEAP_TICKS,
+                    rules::ENCHANT_TOTEM_SCEPTER_HEIGHT,
+                    0,
+                    Some(Landing {
                         damage: 0,
                         health_growth: None,
                         level,
                         kind: DamageKind::Magical,
                         stun: 0,
                         damage_amp_bp: rules::NOMINAL_BP,
-                        leap: Some(Leaping { ability, level, leaps_left: 0 }),
+                        leap: Some(Leaping {
+                            ability,
+                            level,
+                            leaps_left: 0,
+                        }),
                         area_radius: 0,
-                    }));
+                    }),
+                );
             leap.effect = Some(EffectId::ENCHANT_TOTEM_LEAP);
             let _ = self.start_forced_motion(caster, leap);
         } else {

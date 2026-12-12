@@ -631,7 +631,9 @@ impl World {
         self.put_stat_modifier(
             recipient,
             Modifier::new(
-                ModifierKind::Marker { effect: EffectId::LARGO_CROAK_OF_GENIUS_BUFF },
+                ModifierKind::Marker {
+                    effect: EffectId::LARGO_CROAK_OF_GENIUS_BUFF,
+                },
                 Some(caster),
                 Some(Inflictor::Ability(AbilityId::CROAK_OF_GENIUS)),
                 Some(dur),
@@ -782,7 +784,9 @@ impl World {
             .max(1) as u16;
         self.apply_ability_mod(
             caster,
-            ModifierKind::Marker { effect: EffectId::LARGO_AMPHIBIAN_RHAPSODY },
+            ModifierKind::Marker {
+                effect: EffectId::LARGO_AMPHIBIAN_RHAPSODY,
+            },
             Some(caster),
             AbilityId::AMPHIBIAN_RHAPSODY,
             None,

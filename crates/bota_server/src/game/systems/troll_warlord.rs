@@ -163,7 +163,9 @@ impl World {
         } else {
             self.apply_ability_mod(
                 caster,
-                ModifierKind::Marker { effect: EffectId::TROLL_MELEE_STANCE },
+                ModifierKind::Marker {
+                    effect: EffectId::TROLL_MELEE_STANCE,
+                },
                 Some(caster),
                 AbilityId::SWITCH_STANCE,
                 None,

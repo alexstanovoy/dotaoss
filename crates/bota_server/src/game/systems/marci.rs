@@ -6,8 +6,7 @@
 //! - R — Unleash (`marci_unleash`)
 
 use bota_core::{
-    ModifierKind as Mk, clamp_to_map, isqrt64, move_towards, point_ahead, point_along,
-    rules as r,
+    ModifierKind as Mk, clamp_to_map, isqrt64, move_towards, point_ahead, point_along, rules as r,
 };
 use bota_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, RelocationCause,
@@ -395,11 +394,16 @@ impl World {
         if self.at_shop(courier) {
             self.transfer_courier_stash(seat_idx, courier);
         }
-        self.relocate_unit(courier, pos, crate::game::RelocateSpec {
-            cause: RelocationCause::Teleport,
-            order: bota_core::OrderAfter::Stop,
-            ..Default::default()
-        }).landing()?;
+        self.relocate_unit(
+            courier,
+            pos,
+            crate::game::RelocateSpec {
+                cause: RelocationCause::Teleport,
+                order: bota_core::OrderAfter::Stop,
+                ..Default::default()
+            },
+        )
+        .landing()?;
         self.errand.insert(courier, Errand::Whistled);
         let base = self.lv_ticks(marci, &MARCI_SPECIAL_DELIVERY_V.ability_cooldown, 0);
         Some(CooldownAdjust::Set(self.cooldown_after_rate(marci, base)))
@@ -498,7 +502,9 @@ impl World {
         self.remove_modifiers_where(unit, RemovalReason::Replaced, |h| {
             h.kind.effect_id() == Ef::MARCI_UNLEASH_FLURRY
         });
-        let cd_mod = Mk::Marker { effect: Ef::MARCI_UNLEASH_FLURRY_CD };
+        let cd_mod = Mk::Marker {
+            effect: Ef::MARCI_UNLEASH_FLURRY_CD,
+        };
         self.apply_ability_stat_mod(unit, cd_mod, Some(unit), Ab::MARCI_UNLEASH, Some(cd_ticks));
         cd_until
     }

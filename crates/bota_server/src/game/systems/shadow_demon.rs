@@ -283,7 +283,9 @@ impl World {
         let idx = level.min(3);
         let data = &SHADOW_DEMON_DISSEMINATE_V;
         let mut modifier = Modifier::new(
-            Mk::Marker { effect: Ef::SHADOW_DEMON_DISSEMINATE },
+            Mk::Marker {
+                effect: Ef::SHADOW_DEMON_DISSEMINATE,
+            },
             Some(caster),
             Some(Inflictor::Ability(Ab::DISSEMINATE)),
             Some(self.lv_ticks(caster, &data.duration, idx)),

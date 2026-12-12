@@ -243,7 +243,9 @@ impl World {
     }
 
     pub(crate) fn cast_depth_shroud(&mut self, c: Entity, target: Target) -> bool {
-        let Some((_, at, team)) = self.validate_point_cast(c, AbilityId::DEPTH_SHROUD, target, None) else {
+        let Some((_, at, team)) =
+            self.validate_point_cast(c, AbilityId::DEPTH_SHROUD, target, None)
+        else {
             return false;
         };
         let cloud = DepthShroudCloud {
@@ -437,11 +439,15 @@ impl World {
             .nearest()
             .seeking(slark);
         // Prefer real heroes, retaining distance order within each class.
-        self.area_targets(query).into_iter().min_by_key(|&unit| self.wears_illusion(unit))
+        self.area_targets(query)
+            .into_iter()
+            .min_by_key(|&unit| self.wears_illusion(unit))
     }
 
     fn latch_pounce(&mut self, slark: Entity, target: Entity, level: usize) {
-        let Some(last_seen) = self.pos(target) else { return };
+        let Some(last_seen) = self.pos(target) else {
+            return;
+        };
         let stacks = bota_core::ability_rank_value(&rules::POUNCE_ESSENCE_STACKS, level);
         self.apply_essence_shift(slark, target, stacks as u8);
         let ticks = self.tal_ticks(slark, rules::POUNCE_LEASH_DURATION_VALUE, level);

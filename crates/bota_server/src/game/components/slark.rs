@@ -140,7 +140,11 @@ impl SlarkState {
 
     /// Clamped destination of a Pounce leap along `facing` for `dist` world units.
     pub fn pounce_dest(at: Vec2, facing: bota_proto::Angle, dist: i32) -> Vec2 {
-        bota_core::clamp_to_map(bota_core::point_ahead(at, facing, bota_core::rules::units(dist)))
+        bota_core::clamp_to_map(bota_core::point_ahead(
+            at,
+            facing,
+            bota_core::rules::units(dist),
+        ))
     }
 
     /// Builds the Saltwater Shiv `(debuff, buff)` `StatBuff` modifier pair for 0-based `level`.

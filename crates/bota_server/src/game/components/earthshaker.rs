@@ -67,7 +67,6 @@ impl Fissure {
         wave.vision_radius = vision;
         wave
     }
-
 }
 
 /// Active Earthshaker Fissure walls. Emits zero bytes to `StateHash` when empty so

@@ -451,9 +451,7 @@ fn bota_bug_marci_dispose_airborne_sets_phased() {
             .at(ARENA_WEST)
             .level(18)
             .learn(ab("marci_grapple"), 4),
-        Seat::dire(hero("npc_dota_hero_axe"))
-            .east(160)
-            .level(18),
+        Seat::dire(hero("npc_dota_hero_axe")).east(160).level(18),
     ])
     .passive()
     .facing_each_other()

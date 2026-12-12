@@ -7,8 +7,8 @@ use bota_proto::{
 
 use crate::engine::Entity;
 use crate::game::{
-    AreaQuery, Hit, Modifier, Pierce, Radius, TrackingPayload as Tp,
-    TrackingProjectile as Proj, World, disabled_in,
+    AreaQuery, Hit, Modifier, Pierce, Radius, TrackingPayload as Tp, TrackingProjectile as Proj,
+    World, disabled_in,
 };
 
 impl World {
