@@ -163,15 +163,30 @@ dependencies = [
  "bota_derive",
  "bota_proto",
  "bota_replay",
+ "bota_wire",
  "clap",
  "futures-util",
  "getrandom 0.4.3",
- "miniz_oxide",
  "rand_chacha",
  "rustc-hash",
  "rustix",
  "rustls",
  "signal-hook",
+ "socket2",
+ "tokio",
+ "tokio-rustls",
+ "tokio-tungstenite",
+]
+
+[[package]]
+name = "bota_wire"
+version = "0.1.0"
+dependencies = [
+ "bota_proto",
+ "futures-util",
+ "getrandom 0.4.3",
+ "miniz_oxide",
+ "rustls",
  "socket2",
  "tokio",
  "tokio-rustls",

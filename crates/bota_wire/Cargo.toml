@@ -1,10 +1,13 @@
 [package]
 name = "bota_wire"
-version = "0.1.0"
-edition = "2024"
-rust-version = "1.100"
-license = "BSD-3-Clause"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
 description = "DotaOSS connection state, framing and transports for clients and match hosts."
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
 
 [features]
 default = []
@@ -14,12 +17,12 @@ websocket = ["dep:rustls", "rustls/tls12", "dep:tungstenite", "dep:webpki-roots"
 web = ["dep:js-sys", "dep:wasm-bindgen", "dep:web-sys"]
 
 [dependencies]
-bota_proto = { path = "../bota_proto", default-features = false }
+bota_proto.workspace = true
 miniz_oxide = { version = "0.9.1", default-features = false, features = ["with-alloc"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 socket2 = { version = "=0.6.5", default-features = false }
-getrandom = { version = "=0.4.3", default-features = false, features = ["sys_rng"] }
+getrandom = { workspace = true, features = ["sys_rng"] }
 tungstenite = { version = "0.30.0", default-features = false, features = ["handshake", "rustls-tls-webpki-roots"], optional = true }
 webpki-roots = { version = "1.0.9", default-features = false, optional = true }
 futures-util = { version = "0.3.34", default-features = false, features = ["sink", "std"], optional = true }
@@ -29,12 +32,12 @@ tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring
 tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["handshake"], optional = true }
 
 [dev-dependencies]
-bota_dev_features = { path = "../bota_dev_features" }
+bota_dev_features.workspace = true
 
+[lints]
+workspace = true
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 js-sys = { version = "0.3", optional = true }
 wasm-bindgen = { version = "0.2", optional = true }
 web-sys = { version = "0.3", optional = true, features = ["BinaryType", "CloseEvent", "Event", "MessageEvent", "Performance", "WebSocket"] }
-
-[workspace]

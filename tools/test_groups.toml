@@ -1204,7 +1204,5 @@ paths = ["crates/bota_server/src/game/systems/restoration.rs"]
 groups = ["game_items", "game_abilities", "game_heroes", "game_neutrals", "game_combat"]
 
 [crate.bota_wire]
-manifest = "crates/bota_wire/Cargo.toml"
-profile = "release"
 features = ["tokio", "websocket", "test-support"]
 wasm_only_features = ["web"]

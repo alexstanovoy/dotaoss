@@ -1,11 +1,7 @@
 //! The server speaks the protocol end to end over a real socket.
 
-mod inbound;
 mod inbound_roles;
 mod versions;
-
-#[cfg(feature = "websocket")]
-mod pending;
 
 #[macro_use]
 #[path = "../../tests/wire/mod.rs"]
@@ -1098,45 +1094,6 @@ fn a_slow_reader_skips_snapshots_but_no_tick_and_no_event() {
     drop(held);
     let skipped: Vec<(u32, Vec<EventKind>)> = (2..=5).map(|tick| (tick, events(tick))).collect();
     assert_eq!(seen, vec![(1, Vec::new()), (6, skipped)]);
-}
-
-#[test]
-fn coalescing_keeps_castability_with_its_snapshot() {
-    let outbox = crate::net::Outbox::new(&crate::net::Linger::SERVED);
-    for tick in 1..=3 {
-        let snapshot = ServerMsg::Snapshot {
-            view: WorldView {
-                tick,
-                viewer: Some(Team::Radiant),
-                ..WorldView::default()
-            },
-        };
-        let observation = ServerMsg::WorkshopCastability(bota_proto::WorkshopCastabilityView {
-            tick,
-            team: Team::Radiant,
-            units: Vec::new(),
-        });
-        outbox.push_tick(
-            encode_frame_to_vec(&snapshot).expect("snapshot encodes"),
-            tick,
-            Vec::new(),
-            Some(encode_frame_to_vec(&observation).expect("observation encodes")),
-        );
-    }
-    for (tick, skipped) in [(1, None), (3, Some(2))] {
-        let mut reader = FrameReader::new();
-        reader.push(&outbox.take_for_test().expect("queued tick"));
-        let messages: [Option<ServerMsg>; 4] =
-            core::array::from_fn(|_| reader.next_message().expect("decodable frame"));
-        assert!(matches!(messages, [
-            Some(ServerMsg::Snapshot { view }),
-            Some(ServerMsg::WorkshopCastability(workshop)),
-            Some(ServerMsg::Events { tick: events_tick, .. }),
-            None,
-        ] if view.tick == tick && workshop.tick == tick && events_tick == tick
-            && view.skipped_ticks.iter().map(|skipped| skipped.tick).eq(skipped)));
-    }
-    assert!(outbox.take_for_test().is_none());
 }
 
 /// Reads snapshots and events up to the snapshot of tick `until`, checking that every

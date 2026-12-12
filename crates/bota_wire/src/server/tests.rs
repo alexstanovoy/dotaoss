@@ -302,3 +302,48 @@ fn traffic_cannot_extend_a_greeting_deadline_but_a_grant_cancels_it() {
     assert!(admitted.on_timeout(deadline).is_none());
     assert!(!admitted.is_closed());
 }
+
+#[test]
+fn coalescing_keeps_castability_with_its_snapshot() {
+    use bota_proto::Team;
+    let now = Instant::now();
+    let (host, mut link) = pair(now);
+    host.seat();
+    for tick in 1..=3 {
+        let snapshot = ServerMsg::Snapshot {
+            view: WorldView {
+                tick,
+                viewer: Some(Team::Radiant),
+                ..WorldView::default()
+            },
+        };
+        let observation = ServerMsg::WorkshopCastability(bota_proto::WorkshopCastabilityView {
+            tick,
+            team: Team::Radiant,
+            units: Vec::new(),
+        });
+        host.send_tick(
+            encode_frame_to_vec(&snapshot).expect("snapshot encodes"),
+            tick,
+            Vec::new(),
+            Some(encode_frame_to_vec(&observation).expect("observation encodes")),
+        );
+    }
+    for (tick, skipped) in [(1, None), (3, Some(2))] {
+        let mut reader = FrameReader::new();
+        let frame = link.poll_transmit(now).unwrap().expect("queued tick");
+        let len = frame.len();
+        reader.push(frame);
+        link.written(len).unwrap();
+        let messages: [Option<ServerMsg>; 4] =
+            core::array::from_fn(|_| reader.next_message().expect("decodable frame"));
+        assert!(matches!(messages, [
+            Some(ServerMsg::Snapshot { view }),
+            Some(ServerMsg::WorkshopCastability(workshop)),
+            Some(ServerMsg::Events { tick: events_tick, .. }),
+            None,
+        ] if view.tick == tick && workshop.tick == tick && events_tick == tick
+            && view.skipped_ticks.iter().map(|skipped| skipped.tick).eq(skipped)));
+    }
+    assert!(link.poll_transmit(now).unwrap().is_none());
+}
