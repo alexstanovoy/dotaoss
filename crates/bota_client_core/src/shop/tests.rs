@@ -267,3 +267,38 @@ fn the_next_hit_is_what_the_server_would_land() {
         }
     );
 }
+
+#[test]
+fn a_seat_quotes_remaining_parts_on_the_current_view_only() {
+    use crate::{ClientSession, SessionOptions};
+    let statics = shop_statics(false);
+    let mut seat =
+        ClientSession::seat(statics.clone(), SlotId(0), None, SessionOptions::default()).unwrap();
+    let mut observer = ClientSession::spectator(statics, SessionOptions::default());
+    let item = ItemId::POWER_TREADS;
+    assert_eq!(quote(&seat, item), None);
+    let mut view = shop_view();
+    view.units[0].items[0] = Some(boots());
+    observer.ingest_snapshot(view.clone(), &mut ()).unwrap();
+    assert_eq!(quote(&observer, item), None);
+    seat.ingest_snapshot(view.clone(), &mut ()).unwrap();
+    let first = quote(&seat, item).unwrap();
+    assert_eq!(
+        first.gold,
+        whole_price(item).unwrap() - whole_price(ItemId::BOOTS).unwrap()
+    );
+    assert!(!first.parts.contains(&ItemId::BOOTS));
+    assert!(first.access.base);
+    assert!(!first.access.secret);
+    assert_eq!(quote(&seat, ItemId(u16::MAX)), None);
+
+    seat.ingest_events(view.tick, &[], &mut ()).unwrap();
+    view.tick += 1;
+    view.units[0].items[0] = None;
+    view.units[0].pos = Vec2::from_ints(5000, 5000);
+    seat.ingest_snapshot(view, &mut ()).unwrap();
+    let next = quote(&seat, item).unwrap();
+    assert_eq!(next.gold, whole_price(item).unwrap());
+    assert!(next.parts.contains(&ItemId::BOOTS));
+    assert!(!next.access.base);
+}

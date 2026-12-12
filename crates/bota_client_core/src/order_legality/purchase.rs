@@ -107,11 +107,7 @@ impl OrderContext<'_> {
             return Verdict::Unknown(UnknownReason::MalformedView);
         };
         let parts = plan.wanted();
-        let price = if self.rules.free_purchases {
-            0
-        } else {
-            crate::shop::parts_price(parts)
-        };
+        let price = crate::shop::purchase_cost(parts, self.rules.free_purchases);
         let result = purchase_order_of_checks(
             self.catalogue,
             item,

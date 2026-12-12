@@ -47,9 +47,6 @@ pub struct MatchStatic {
     shop: Vec<ShopEntry>,
     secret_shops: Vec<ShopZoneView>,
     fountains: [Vec2; 2],
-    shop_range: i32,
-    easy_buy: bool,
-    catalogue: Catalogue,
 }
 
 impl bota_core::ShopGeometry for MatchStatic {
@@ -57,10 +54,10 @@ impl bota_core::ShopGeometry for MatchStatic {
         self.fountains
     }
     fn shop_range(&self) -> i32 {
-        self.shop_range
+        self.metadata.rules.shop_range
     }
     fn easy_buy(&self) -> bool {
-        self.easy_buy
+        self.metadata.rules.easy_buy
     }
     fn secret_shop_corners(&self) -> impl Iterator<Item = &[Vec2]> {
         self.secret_shops.iter().map(|shop| shop.corners.as_slice())
@@ -93,15 +90,12 @@ impl MatchStatic {
                 neutral_items: info.neutral_items,
                 rules: info.rules,
             },
-            catalogue: geometry.catalogue(),
             geometry,
             tree_index: bota_core::TreeIndex::new(&info.trees)
                 .expect("validated static tree count"),
             shop: info.shop.clone(),
             secret_shops: info.secret_shops.clone(),
             fountains: info.fountains,
-            shop_range: info.rules.shop_range,
-            easy_buy: info.rules.easy_buy,
         }))
     }
 
@@ -175,8 +169,8 @@ impl MatchStatic {
     }
 
     /// The items the match plays with: no item past it is sold or offered.
-    pub const fn catalogue(&self) -> Catalogue {
-        self.catalogue
+    pub fn catalogue(&self) -> Catalogue {
+        self.geometry.catalogue()
     }
 
     /// What the shop sells under `id`.
@@ -191,7 +185,7 @@ impl MatchStatic {
 
     /// How close to its own fountain a hero counts as standing in the home shop.
     pub const fn shop_range(&self) -> i32 {
-        self.shop_range
+        self.metadata.rules.shop_range
     }
 
     /// The terrain cell under a position, if it is on the map.
