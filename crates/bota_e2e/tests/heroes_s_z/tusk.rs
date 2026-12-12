@@ -147,7 +147,10 @@ fn walrus_kick_scepter_pierces_bkb_knocks_back_and_halves_cd_on_creeps() {
     s.hero(hero).refresh();
     let creep = s.spawn_demo_melee_creep(foe, Team::Dire, arena_east(120));
     s.hero(hero).cast_on(Ab::WALRUS_KICK, creep).until_cast();
-    assert_cd(&s, hero, Ab::WALRUS_KICK, 5.7, 6.1);
+    assert_eq!(
+        s.view(hero).ability_cooldown_remaining(Ab::WALRUS_KICK),
+        6.0.s()
+    );
 }
 
 #[test]
@@ -184,14 +187,26 @@ fn walrus_kick_lotus_orb_reflects_once_in_the_opposite_direction() {
     s.activate_lotus(foe);
     let (tusk_pos0, foe_pos0) = (s.view(hero).pos, s.view(foe).pos);
     let (tusk_hp0, foe_hp0) = (s.view(hero).hp, s.view(foe).hp);
+    let mark = s.checkpoint();
 
     s.hero(hero)
         .cast_on(Ab::WALRUS_KICK, foe)
         .until_effect(foe, Ef::TUSK_WALRUS_KICK_AIR);
     s.advance(0.5.s());
     assert!(s.view(hero).pos.x < tusk_pos0.x && s.view(foe).pos.x > foe_pos0.x);
-    assert!((300..=500).contains(&(tusk_hp0 - s.view(hero).hp)));
-    assert!((300..=500).contains(&(foe_hp0 - s.view(foe).hp)));
+    // A single 550 magical kick in each direction, independent of regen in flight.
+    for (unit, hp) in [(hero, tusk_hp0), (foe, foe_hp0)] {
+        let expected = (550 * (10000 - s.view(unit).magic_resist_bp()) + 9999) / 10000;
+        assert_eq!(
+            s.events_for(unit)
+                .since(mark)
+                .damaged(unit)
+                .by(Ab::WALRUS_KICK)
+                .amounts(),
+            [expected]
+        );
+        assert!(s.view(unit).hp < hp);
+    }
 }
 
 #[test]
@@ -282,9 +297,7 @@ fn tusk_drinking_buddies_grants_30_pct_move_speed() {
     s.hero(tusk)
         .cast_on(Ab::DRINKING_BUDDIES, sven)
         .until_effect(sven, Ef::TUSK_DRINKING_BUDDIES_BUFF);
-    assert!(
-        (s.view(sven).move_speed - base_ms.mul_ratio(130, 100)).abs() <= Fixed::from_ratio(1, 100)
-    );
+    assert!(s.view(sven).move_speed == base_ms.mul_ratio(130, 100));
 }
 
 #[test]

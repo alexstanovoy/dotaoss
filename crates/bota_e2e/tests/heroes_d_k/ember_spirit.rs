@@ -241,21 +241,36 @@ fn sleight_of_fist_skips_a_victim_that_turns_invisible_mid_sleight() {
 #[test]
 fn a_move_order_mid_dash_adds_no_walking_to_activate_fire_remnant() {
     // Pudge stands beyond Ember's attack acquisition, or Ember walks to him before the dash.
-    let (mut s, [ember, _]) = ember_duel(18, &[(Ab::FIRE_REMNANT, 3)], HeroId::PUDGE, 1600);
-    let remnant_pos = arena_east(900);
-    place_remnant(&mut s, ember, remnant_pos);
-
-    let line_y = s.view(ember).pos.y;
-    s.hero(ember)
-        .cast_on(Ab::ACTIVATE_FIRE_REMNANT, remnant_pos)
-        .until_effect(ember, Ef::FIRE_REMNANT_DASH)
-        .move_to(arena_offset(0, 2000));
+    let (mut s, ember, _) = order_move_during_remnant();
+    let line_y = ARENA_WEST.y;
+    assert!(s.view(ember).has_effect(Ef::FIRE_REMNANT_DASH));
     let drifted = s.observe_until(
         "Fire Remnant dash completes without Y drift",
         |s| s.view(ember).has_effect(Ef::FIRE_REMNANT_DASH) && s.view(ember).pos.y != line_y,
         |s| !s.view(ember).has_effect(Ef::FIRE_REMNANT_DASH),
     );
     assert!(!drifted, "Ember must not walk mid-dash");
+}
+
+fn order_move_during_remnant() -> (TestServer, SeatHandle, Vec2) {
+    let (mut s, [ember, _]) = ember_duel(18, &[(Ab::FIRE_REMNANT, 3)], HeroId::PUDGE, 1600);
+    let dest = arena_east(900);
+    place_remnant(&mut s, ember, dest);
+    s.hero(ember)
+        .cast_on(Ab::ACTIVATE_FIRE_REMNANT, dest)
+        .until_effect(ember, Ef::FIRE_REMNANT_DASH)
+        .move_to(arena_offset(0, 2000));
+    (s, ember, dest)
+}
+
+/// In Dota 7.42a a pending walk starts one frame after the dash ends. The
+/// first frame without the dash still shows Ember at the remnant itself.
+#[test]
+#[ignore = "pv3 RED: open bota bug, Ember walks on the dash landing frame"]
+fn bota_bug_fire_remnant_lands_before_resuming_a_pending_move() {
+    let (mut s, ember, dest) = order_move_during_remnant();
+    s.wait_effect_end(ember, Ef::FIRE_REMNANT_DASH);
+    s.observe(ember).pos.assert_eq(dest);
 }
 
 #[test]
@@ -602,8 +617,8 @@ fn ember_sleight_scales_devastator_magic_corruption() {
     s.hero(ember)
         .cast_on(Ab::SLEIGHT_OF_FIST, origin)
         .until_effect(axe, Ef::DEVASTATOR_MAGIC_RESIST);
-    let expected = baseline - (Fixed::ONE - baseline) * Fixed::from_ratio(12, 100);
-    assert!((s.view(axe).magic_resist.raw - expected.raw).abs() <= Fixed::from_ratio(1, 1000).raw);
+    let keep = 10000 - bota_core::magic_resist_bp(baseline);
+    assert_eq!(s.view(axe).magic_resist_bp(), 10000 - keep * 112 / 100);
 }
 
 #[test]
@@ -617,11 +632,13 @@ fn ember_spirit_activate_fire_remnant_damages_along_dash_path() {
     .build();
     let dest = arena_east(1400);
     place_remnant(&mut s, ember, dest);
-    let hp_before = s.view(axe).hp;
+    let mark = s.checkpoint();
+    let keep = 10000 - s.view(axe).magic_resist_bp();
     s.hero(ember).cast_on(Ab::ACTIVATE_FIRE_REMNANT, dest);
     s.wait_within(ember, dest, 100);
-    let dealt = hp_before - s.view(axe).hp;
-    assert!((68..=85).contains(&dealt), "dealt={dealt}");
+    // L1 Fire Remnant deals 100 magical. Count the hit independently of Axe's regeneration.
+    let dealt = s.ability_damage_since(ember, mark, Ab::ACTIVATE_FIRE_REMNANT, axe);
+    assert_eq!(dealt, (100 * keep + 9999) / 10000);
 }
 
 #[test]
@@ -660,5 +677,6 @@ fn ember_spirit_immolation_does_not_truncate_per_pulse_dps() {
     let start_hp = s.unit_view(creep).hp;
     s.advance(5.s());
     let net_loss = start_hp - s.unit_view(creep).hp;
-    assert!((56..=61).contains(&net_loss), "net_loss={net_loss}");
+    // Immolation at L2 pays 12 DPS over 25 pulses. The creep regens 0.5/s from full HP, so loss rounds up.
+    assert_eq!(net_loss, (5 * 12 * 2 - 5) / 2 + 1);
 }

@@ -63,7 +63,9 @@ fn mango_regen_scaling_inactive_slots_and_consumption() {
     s.advance(3.2.s());
 
     let per_charge = (s.view(hero).hp_regen - base_regen) / Fixed::from_int(2);
-    assert!((per_charge.to_f32() - 0.4).abs() < 0.05);
+    // 0.4 health a second a charge; regeneration is kept per tick in fixed point, so a sum of
+    // rates is exact to under a thousandth.
+    assert!((per_charge.to_f32() - 0.4).abs() < 1e-3);
 
     s.hero(hero).set_pools(100, 10);
     let mp0 = s.view(hero).mana;
@@ -224,10 +226,12 @@ fn shared_tango_expiry_non_stacking_and_ally_salve_vs_clarity_rates() {
         .until_cast();
     s.hero(hero).use_item_on("item_clarity", hero).until_cast();
     s.hero(hero).use_item_on("item_clarity", ally).until_cast();
-    assert!(((s.view(hero).hp_regen - h_h0).to_f32() - 30.0).abs() < 0.5);
-    assert!(((s.view(ally).hp_regen - a_h0).to_f32() - 15.0).abs() < 0.5);
-    assert!(((s.view(hero).mana_regen - h_m0).to_f32() - 6.0).abs() < 0.5);
-    assert!(((s.view(ally).mana_regen - a_m0).to_f32() - 6.0).abs() < 0.5);
+    // Salve 30 health a second on the user (15 for an ally it is shared with: half), Clarity 6
+    // mana; rates kept per tick in fixed point are exact to under a thousandth.
+    assert!(((s.view(hero).hp_regen - h_h0).to_f32() - 30.0).abs() < 1e-3);
+    assert!(((s.view(ally).hp_regen - a_h0).to_f32() - 15.0).abs() < 1e-3);
+    assert!(((s.view(hero).mana_regen - h_m0).to_f32() - 6.0).abs() < 1e-3);
+    assert!(((s.view(ally).mana_regen - a_m0).to_f32() - 6.0).abs() < 1e-3);
 }
 
 #[test]
@@ -276,7 +280,8 @@ fn bottle_buy_drink_cooldown_refresh_break_ally_350_fountain_and_courier() {
 
     let g0 = s.player(hero).gold();
     s.hero(hero).buy(ItemId::BOTTLE);
-    assert!((673..=677).contains(&(g0 - s.player(hero).gold())));
+    // Bottle costs 675; passive income pays at most one gold in the tick the purchase takes.
+    assert!((674..=675).contains(&(g0 - s.player(hero).gold())));
     assert_eq!(s.view(hero).item_charges(ItemId::BOTTLE), 3);
 
     s.hero(hero).at(ARENA_WEST);
@@ -295,7 +300,9 @@ fn bottle_buy_drink_cooldown_refresh_break_ally_350_fountain_and_courier() {
     s.advance(3.s());
     let hp_gain = (s.view(hero).hp - hp0) as f32 - (bh * Fixed::from_int(3)).to_f32();
     let mp_gain = (s.view(hero).mana - mp0) as f32 - (bm * Fixed::from_int(3)).to_f32();
-    assert!((hp_gain - 110.0).abs() < 12.0 && (mp_gain - 60.0).abs() < 8.0);
+    // 110 health and 60 mana over the 2.7 s, beyond the base regeneration; each pool shows whole
+    // points, so each gain is within one of its value.
+    assert!((hp_gain - 110.0).abs() < 1.0 && (mp_gain - 60.0).abs() < 1.0);
 
     // Enemy hero spell breaks drink; neutral creep does not.
     s.hero(hero)
@@ -1150,7 +1157,8 @@ fn interrupted_tp_scroll_clears_prior_standing_move_order() {
     let pos_during = s.view(axe).pos;
     s.hero(axe).stun(axe, 500.ms());
     s.advance(2.s());
-    assert!((s.view(axe).pos.x.to_int() - pos_during.x.to_int()).abs() < 20);
+    // Stunned while channelling, Axe does not move.
+    assert_eq!(s.view(axe).pos, pos_during);
 }
 
 #[test]

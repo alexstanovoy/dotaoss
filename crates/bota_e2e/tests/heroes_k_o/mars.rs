@@ -139,10 +139,11 @@ fn gods_rebuke_cone_crit_true_strike_knockback_slow_and_talents() {
         .refresh_hero(true, true)
         .cast_on(Ab::GODS_REBUKE, aim)
         .until_cast();
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         cd_before.saturating_sub(s.view(mars).ability_cooldown_remaining(Ab::GODS_REBUKE)),
         1.5.s(),
-        100.ms(),
+        0.ms(),
         "L15R -1.5s CD",
     );
 }
@@ -189,10 +190,11 @@ fn bulwark_directional_reduction_break_facing_lock_and_projectile_redirect() {
     let facing_before = s.view(mars).facing;
     s.hero(mars).cast(Ab::BULWARK).until_cast();
     s.expect_status(mars, Sf::DISARMED);
+    // Fixed-point arithmetic gives the value exactly.
     assert_fixed_near(
         s.view(mars).move_speed,
         Fixed::from_ratio(2542, 10),
-        Fixed::from_ratio(1, 100),
+        Fixed::ZERO,
         "-18% MS",
     );
     s.hero(mars).move_to(arena_east(-300));
@@ -293,10 +295,11 @@ fn dauntless_innate_regen_when_outnumbered_and_respects_break() {
     let extra = s.spawn_created_hero(mars, HeroId::LION, true, arena_offset(250, 100));
     s.unit(extra).hold();
     s.wait_effect(mars, Ef::MARS_DAUNTLESS);
+    // Fixed-point arithmetic gives the value exactly.
     assert_fixed_near(
         s.view(mars).hp_regen,
         regen_1v1 * Fixed::from_ratio(3, 2),
-        Fixed::from_ratio(1, 50),
+        Fixed::ZERO,
         "+50% regen",
     );
 
@@ -458,7 +461,7 @@ fn mars_dauntless_keeps_the_same_regen_when_an_allied_hero_arrives() {
     let without_ally = s.view(mars).hp_regen;
     s.hero(ally).at(arena_offset(-250, 0));
     s.advance(0.15.s());
-    assert!((s.view(mars).hp_regen - without_ally).abs() <= Fixed::from_ratio(1, 100));
+    assert_eq!(s.view(mars).hp_regen, without_ally);
 }
 
 #[test]

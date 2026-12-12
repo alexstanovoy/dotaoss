@@ -6,8 +6,7 @@ use bota_proto::{
     ItemId, Order, RejectReason, StatusFlags as Sf, TalentSlot, Target, Vec2,
 };
 use bota_testkit::{
-    ARENA_WEST, DurationExt, Seat, TestServer, arena_east, arena_offset, assert_duration_approx,
-    assert_fixed_near,
+    ARENA_WEST, DurationExt, Seat, TestServer, arena_east, arena_offset, assert_fixed_near,
 };
 
 use crate::{dire, hit_dmg, rad};
@@ -218,8 +217,25 @@ fn bodyguard_passive_and_active_barrier_dispel_and_counter_attack() {
     s.hero(marci).control(foe, ControlKind::Disarm, 3.s());
     s.hero(foe).damage_on(marci, 500, DamageKind::Pure);
     let hp_before = s.view(marci).hp;
-    let dealt = hit_dmg(&mut s, marci, marci, foe);
-    assert!((s.view(marci).hp - hp_before - dealt * 30 / 100).abs() <= 6);
+    let start = s.game_time();
+    // Sven is in range too. Only Marci’s own swing feeds her lifesteal.
+    let dealt = s
+        .hero(marci)
+        .attack(foe)
+        .until_hit_on(foe)
+        .events()
+        .damaged(foe)
+        .by_source_seat(marci)
+        .by_attack()
+        .total();
+    bota_e2e::assert_lifesteal(
+        s.view(marci).hp - hp_before,
+        dealt,
+        30,
+        s.view(marci).hp_regen.raw,
+        s.game_time() - start,
+    );
+    s.hero(marci).stop();
 
     // L25L Strong Dispel on Bodyguard cast + ally inherits 75% of 30% = 22% lifesteal.
     s.hero(marci).talent(TalentSlot(6));
@@ -235,9 +251,25 @@ fn bodyguard_passive_and_active_barrier_dispel_and_counter_attack() {
 
     s.hero(foe).damage_on(ally, 400, DamageKind::Pure);
     let ally_hp0 = s.view(ally).hp;
-    let ally_dealt = hit_dmg(&mut s, ally, ally, foe);
-    assert!((s.view(ally).hp - ally_hp0 - ally_dealt * 22 / 100).abs() <= 5);
+    let start = s.game_time();
+    let ally_dealt = s
+        .hero(ally)
+        .attack(foe)
+        .until_hit_on(foe)
+        .events()
+        .damaged(foe)
+        .by_source_seat(ally)
+        .by_attack()
+        .total();
+    bota_e2e::assert_lifesteal(
+        s.view(ally).hp - ally_hp0,
+        ally_dealt,
+        22,
+        s.view(ally).hp_regen.raw,
+        s.game_time() - start,
+    );
 
+    s.hero(ally).stop();
     // 7.42a: Bodyguard does NOT counter-attack when enemy attacks guarded ally.
     s.wait_status_end(foe, Sf::DISARMED);
     s.hero(ally).at(arena_east(180)).hold();
@@ -271,10 +303,11 @@ fn unleash_scepter_pulse_silences_and_level_25_talent_extends_on_kill() {
     s.hero(marci).cast(Ab::MARCI_UNLEASH).until_cast();
     s.expect_effect(marci, Ef::MARCI_UNLEASH);
     s.expect_effect(marci, Ef::MARCI_UNLEASH_FLURRY);
+    // Fixed-point arithmetic gives the value exactly.
     assert_fixed_near(
         s.view(marci).move_speed,
         Fixed::from_ratio(1449, 4),
-        Fixed::from_ratio(1, 100),
+        Fixed::ZERO,
         "Unleash +15% MS",
     );
     assert!(s.view(marci).attack_speed >= 700);
@@ -291,16 +324,16 @@ fn unleash_scepter_pulse_silences_and_level_25_talent_extends_on_kill() {
     // L25R: killing an enemy hero extends Unleash duration by 6.0s.
     s.hero(marci).item(ItemId::DAGON_5);
     s.hero(foe).damage_on(foe, 450, DamageKind::Pure);
+    let start = s.game_time();
     let rem_before = s.view(marci).effect_remaining(Ef::MARCI_UNLEASH).unwrap();
     s.hero(marci)
         .use_item_on(ItemId::DAGON_5, foe)
         .until_death_of(foe);
     let rem_after = s.view(marci).effect_remaining(Ef::MARCI_UNLEASH).unwrap();
-    assert_duration_approx(
-        rem_after.saturating_sub(rem_before),
-        6.s(),
-        150.ms(),
-        "L25R +6s on kill",
+    // Include elapsed item cast time when comparing the two remaining durations.
+    assert_eq!(
+        bota_e2e::frames(rem_after) + bota_e2e::frames(s.game_time() - start),
+        bota_e2e::frames(rem_before) + 6 * 30
     );
 }
 
@@ -376,7 +409,8 @@ fn bodyguard_barrier_spends_one_pool_and_refills_from_actual_hero_damage() {
     s.hero(marci).at(foe_pos - Vec2::from_ints(120, 0)).hold();
     let dealt = hit_dmg(&mut s, marci, marci, foe);
     let refilled = s.view(marci).barrier_of_kind(BarrierKind::All) as i32;
-    assert!(dealt > 0 && (refilled - (dealt * 30 + 99) / 100).abs() <= 2);
+    assert!(dealt > 0);
+    assert_eq!(refilled, (dealt * 30 + 99) / 100);
 }
 
 #[test]

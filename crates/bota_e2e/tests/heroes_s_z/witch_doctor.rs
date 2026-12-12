@@ -100,7 +100,10 @@ fn paralyzing_cask_non_disjointable_lone_hit_and_l15_cd() {
     let lone_dmg = s
         .measure(wd, |s| {
             s.hero(wd).cast_on(Ab::PARALYZING_CASK, foe).until_cast();
-            assert_cd(s, wd, Ab::PARALYZING_CASK, 16.6, 17.1);
+            assert_eq!(
+                s.view(wd).ability_cooldown_remaining(Ab::PARALYZING_CASK),
+                17.0.s()
+            );
             s.hero(foe)
                 .use_item_on(Item::BLINK_DAGGER, away)
                 .until_cast();
@@ -109,7 +112,11 @@ fn paralyzing_cask_non_disjointable_lone_hit_and_l15_cd() {
         .damaged(foe)
         .by(Ab::PARALYZING_CASK)
         .total();
-    assert!((30..=55).contains(&lone_dmg), "lone_dmg={lone_dmg}");
+    // Level 1 Cask hits once for 55 magical.
+    assert_eq!(
+        lone_dmg,
+        (55 * (10000 - s.view(foe).magic_resist_bp()) + 9999) / 10000
+    );
 }
 
 #[test]
@@ -244,7 +251,7 @@ fn voodoo_restoration_edda_rank5_upkeep_drains_extra_mana() {
         before - s.view(wd).mana
     };
     let diff = drained(Ab::VOODOO_RESTORATION) - drained(Ab::MALEDICT);
-    assert!((diff - 15).abs() < 2, "diff={diff}");
+    assert_eq!(diff, 15);
 }
 
 #[test]
@@ -596,10 +603,11 @@ fn witch_doctor_maledict_ignores_status_resistance() {
             .max_abilities()
             .item(Item::SANGE_AND_YASHA),
     );
+    // Fixed-point arithmetic gives the value exactly.
     assert_fixed_near(
         s.view(axe).status_resist,
         Fixed::from_ratio(16, 100),
-        Fixed::from_ratio(1, 1000),
+        Fixed::ZERO,
         "Sange & Yasha 16% status resistance",
     );
     let pos = s.view(axe).pos;
@@ -651,5 +659,5 @@ fn voodoo_restoration_toggle_does_not_stop_a_walk() {
     s.advance(0.5.s());
     s.hero(wd).cast(Ab::VOODOO_RESTORATION);
     s.advance(4.s());
-    s.observe(wd).pos.assert_near(target, fixed!(1));
+    s.observe(wd).pos.assert_eq(target);
 }

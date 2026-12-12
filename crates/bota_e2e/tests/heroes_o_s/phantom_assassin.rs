@@ -3,8 +3,7 @@
 use bota_core::NeutralKind;
 use bota_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, StatusFlags};
 use bota_testkit::{
-    ARENA_WEST, DurationExt, Seat, TestServer, arena_east, assert_duration_approx,
-    assert_fixed_near, item,
+    ARENA_WEST, DurationExt, Seat, TestServer, arena_east, assert_fixed_near, item,
 };
 
 use super::{arena, assert_no_dmg_by, fx, pt};
@@ -37,17 +36,19 @@ fn phantom_assassin_base_stats_immaterial_evasion_break_and_talent() {
 
     // Immaterial L4: 50% evasion; L15 talent (+15%) -> 65%; Break -> 0%.
     s.hero(pa).level(15).learn(Ab::IMMATERIAL, 4);
+    // Fixed-point arithmetic gives the value exactly.
     assert_fixed_near(
         s.view(pa).evasion,
         Fixed::from_ratio(50, 100),
-        Fixed::from_ratio(1, 100),
+        Fixed::ZERO,
         "L4 Immaterial evasion",
     );
     s.hero(pa).talent("special_bonus_unique_phantom_assassin_3");
+    // Fixed-point arithmetic gives the value exactly.
     assert_fixed_near(
         s.view(pa).evasion,
         Fixed::from_ratio(65, 100),
-        Fixed::from_ratio(1, 100),
+        Fixed::ZERO,
         "L15 Immaterial evasion",
     );
     s.apply_pure_break(pa);
@@ -106,16 +107,16 @@ fn phantom_assassin_stifling_dagger_slow_evasion_bkb_linkens_and_talents() {
             s.hero(pa)
                 .refresh()
                 .cast_on(Ab::STIFLING_DAGGER, foe)
-                .until_hit();
+                .until_cast();
+            // L10 subtracts 2.5 seconds. Sample before the dagger travels.
+            assert_eq!(
+                s.view(pa).ability_cooldown_remaining(Ab::STIFLING_DAGGER),
+                3500.ms()
+            );
+            s.wait_for_damage_on(pa, foe, 2.s());
         })
         .damaged(foe)
         .total();
-    assert_duration_approx(
-        s.view(pa).ability_cooldown_remaining(Ab::STIFLING_DAGGER),
-        3.5.s(),
-        350.ms(),
-        "L10 Stifling Dagger CD (3.5s)",
-    );
     assert!(dmg2 > dmg1 && s.view(foe).move_speed == ms_bkb);
 
     // L25 Triple Strike + Linken's on primary: primary blocked, both secondary daggers land.
@@ -321,8 +322,8 @@ fn phantom_assassin_l1_blur_grants_12_4_pct_move_speed() {
     s.hero(pa).cast(Ab::BLUR).until_effect(pa, Ef::BLUR_ACTIVE);
     assert_fixed_near(
         s.view(pa).move_speed,
-        pa_base * Fixed::from_ratio(11_240, 10_000),
-        Fixed::from_ratio(1, 100),
+        pa_base.mul_ratio(11_240, 10_000),
+        Fixed::ZERO,
         "L1 Blur +12.4% move speed",
     );
 }

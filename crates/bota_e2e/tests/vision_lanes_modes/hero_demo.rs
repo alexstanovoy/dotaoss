@@ -336,7 +336,8 @@ fn hero_demo_permissions_refresh_toggle_upgrades_and_non_cheat_hiding() {
     let hp_low = s.view(p1).hp;
     s.hero(p1).refresh_hero(true, false);
     assert!(s.view(p1).ability_ready(Ab::RAZE_NEAR));
-    assert!(s.view(p1).hp < s.view(p1).max_hp && (s.view(p1).hp - hp_low).abs() < 20);
+    // Only the tick the refresh takes passes: under one health of regeneration.
+    assert!(s.view(p1).hp < s.view(p1).max_hp && (hp_low..=hp_low + 1).contains(&s.view(p1).hp));
     s.hero(p1).refresh_hero(false, true);
     assert_eq!(s.view(p1).hp, s.view(p1).max_hp);
     s.hero(p1).shard().scepter();

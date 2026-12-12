@@ -49,6 +49,13 @@ fn viewer_tormentor_id(s: &TestServer, viewer: SeatHandle) -> EntityId {
         .id
 }
 
+// The initial shield and its growth are continuous from the horn. The
+// whole barrier floors 4000 + 50 per minute of elapsed game time.
+fn full_shield(s: &TestServer) -> u32 {
+    let elapsed = s.full_view().as_view().game_tick() - rules::DOTA_PREGAME_TICKS;
+    4000 + elapsed * 50 / (60 * 30)
+}
+
 fn shield_left(s: &TestServer) -> u32 {
     full_tormentor(s)
         .and_then(|t| {
@@ -248,7 +255,7 @@ fn respawns_ten_minutes_after_death_directly_on_current_phase_chasm() {
         full_tormentor(s).is_some()
     });
     assert_eq!(torm_pos(&s), NW);
-    assert!((5240..=5275).contains(&shield_left(&s)));
+    assert_eq!(shield_left(&s), full_shield(&s));
 }
 
 #[test]
@@ -284,7 +291,8 @@ fn shield_capacity_is_clock_continuous_and_growth_adds_when_wounded() {
     let (s0, tid) = (shield_left(&s), viewer_tormentor_id(&s, sven));
     s.hero(sven).damage_on(tid, 1000, DamageKind::Pure);
     let s1 = shield_left(&s);
-    assert!((995..=1005).contains(&(s0 - s1)));
+    // 1000 Pure taken off the shield, nothing else in that tick.
+    assert_eq!(s0 - s1, 1000);
     s.advance(3.s());
     assert!(shield_left(&s) > s1 + 50, "wounded shield regens and grows");
 }
@@ -319,7 +327,7 @@ fn zero_status_resistance_keeps_full_storm_bolt_stun_duration() {
     let a_start = s.game_time();
     s.wait_for_status_end(axe, StatusFlags::STUNNED, 3.s());
     let a_dur = s.game_time() - a_start;
-    assert!(t_dur.abs_diff(a_dur) <= 0.05.s(), "{t_dur:?} vs {a_dur:?}");
+    assert_eq!(t_dur, a_dur);
 }
 
 #[test]
@@ -367,7 +375,9 @@ fn culling_blade_hits_shield_and_kills_only_on_overflow_without_cd_reset() {
         .cast_on(AbilityId::CULLING_BLADE, tid)
         .until_cast_within(1.s());
     assert_eq!(full_tormentor(&s).expect("survives").hp, 1);
-    assert!((470..=480).contains(&(s0 - shield_left(&s))));
+    // The shield grows during the cast. Culling Blade L3 is 475 pure.
+    assert!(s0 <= full_shield(&s));
+    assert_eq!(shield_left(&s), full_shield(&s) - 475);
     assert!(
         s.view(axe)
             .ability_cooldown_remaining(AbilityId::CULLING_BLADE)
@@ -441,7 +451,10 @@ fn fatal_bonds_shared_damage_lands_in_unyielding_shield_without_hp_removal() {
         .use_item_on("item_dagon_5", sven)
         .until_cast_within(1.s());
     assert_eq!(full_tormentor(&s).unwrap().hp, 1);
-    assert!((80..=92).contains(&(s0 - shield_left(&s))));
+    // The 800 magical Dagon packet shares 24%, then 55% resistance
+    // leaves 86 whole shield points.
+    assert!(s0 <= full_shield(&s));
+    assert_eq!(shield_left(&s), full_shield(&s) - 800 * 24 * 45 / 10000);
 }
 
 #[test]
@@ -474,7 +487,8 @@ fn force_staff_spends_mana_and_exact_cooldown_with_zero_displacement_while_captu
     s.hero(clinkz)
         .use_item_on("item_force_staff", tid_c)
         .until_cast_within(1.s());
-    assert!((145..=155).contains(&(mana0 - s.view(clinkz).mana)));
+    // Force Staff `AbilityManaCost` 150.
+    assert_eq!(mana0 - s.view(clinkz).mana, 150);
     let fs_cd = s.view(clinkz).item_cooldown(item("item_force_staff"));
     assert!(
         (18.5.s()..=19.2.s()).contains(&fs_cd),
@@ -835,8 +849,7 @@ fn greater_horn_requires_all_six_enemy_barracks_down_before_spawning_mega_waves(
     }
 }
 
-#[test]
-fn the_shining_pulses_every_6_ticks_for_10_seconds_and_clears_on_the_next_tick() {
+fn trigger_shining_once() -> (TestServer, SeatHandle) {
     let (mut s, [sniper, axe]) = spawn_tormentor_at_nw([
         Seat::rad(HeroId::SNIPER)
             .at(NW + pt(1800, 0))
@@ -853,6 +866,12 @@ fn the_shining_pulses_every_6_ticks_for_10_seconds_and_clears_on_the_next_tick()
     s.hero(sniper)
         .cast_on(AbilityId::ASSASSINATE, tid)
         .until_hit_within(3.s());
+    (s, axe)
+}
+
+#[test]
+fn the_shining_pulses_every_6_ticks_for_10_seconds_and_clears_on_the_next_tick() {
+    let (mut s, axe) = trigger_shining_once();
     let start_time = s.game_time();
     assert!(torm_has_fx(&s, EffectId::MINIBOSS_RADIANCE));
 
@@ -862,8 +881,26 @@ fn the_shining_pulses_every_6_ticks_for_10_seconds_and_clears_on_the_next_tick()
         });
     });
     let pulses = ev.damaged(axe).kind(DamageKind::Magical).count();
-    assert!((9.9.s()..=10.2.s()).contains(&(s.game_time() - start_time)));
-    assert!((48..=51).contains(&pulses), "pulses={pulses}");
+    // The 10s timer includes the last pulse, then clears on the next frame.
+    assert_eq!(bota_e2e::frames(s.game_time() - start_time), 10 * 30 + 1);
+    assert_eq!(pulses, 10 * 30 / 6);
+}
+
+/// The damage aura on a stationary target lingers after the 10 s combat
+/// timer. Dota 7.42a delivers two further 0.2 s pulses within the 0.5 s linger.
+#[test]
+#[ignore = "pv3 RED: open bota bug, The Shining ends before the aura on its target"]
+fn bota_bug_shining_delivers_two_lingering_pulses_after_combat() {
+    let (mut s, axe) = trigger_shining_once();
+    s.advance(10.s());
+    // Start between the last active beat and the first lingering beat.
+    s.advance(100.ms());
+    let hits = s
+        .measure(axe, |s| s.advance(400.ms()))
+        .damaged(axe)
+        .by_ability(AbilityId::MINIBOSS_RADIANCE)
+        .count();
+    assert_eq!(hits, 2);
 }
 
 #[test]
@@ -950,6 +987,11 @@ fn alleviation_heals_both_teams_2_25_pct_max_hp_within_924u_for_15_seconds() {
             s.view(pudge_out).hp - h0[2],
         ]
     };
+    // The kill helper uses Dagon 5. Equip it before the baseline so the
+    // max HP and strength regeneration stay constant across the two windows.
+    s.hero(sven_900).item("item_dagon_5");
+    let units = [sven_900, lina_924, pudge_out];
+    let regen = units.map(|h| s.view(h).hp_regen);
     let base = measure_1s(&mut s);
 
     slay_tormentor_as(&mut s, sven_900);
@@ -959,9 +1001,18 @@ fn alleviation_heals_both_teams_2_25_pct_max_hp_within_924u_for_15_seconds() {
     s.expect_no_effect(pudge_out, EffectId::MINIBOSS_ALLEVIATION_ACTIVE);
 
     let boosted = measure_1s(&mut s);
-    assert!(((boosted[0] - base[0]) - (s.view(sven_900).max_hp * 225) / 10_000).abs() <= 2);
-    assert!(((boosted[1] - base[1]) - (s.view(lina_924).max_hp * 225) / 10_000).abs() <= 2);
-    assert!((boosted[2] - base[2]).abs() <= 1);
+    for (i, h) in units.into_iter().enumerate() {
+        let v = s.view(h);
+        let bonus = if i == 2 {
+            Fixed::ZERO
+        } else {
+            Fixed::from_ratio(v.max_hp * 225, 10000 * 30).mul_ratio(30, 1)
+        };
+        assert_eq!(v.hp_regen, regen[i] + bonus);
+        for (gain, rate) in [(base[i], regen[i]), (boosted[i], v.hp_regen)] {
+            assert!((rate.to_int()..=-(-rate).to_int()).contains(&gain));
+        }
+    }
 
     s.hero(lina_924).at(NW + pt(925, 0));
     assert_eq!(s.view(lina_924).pos, NW + pt(925, 0));

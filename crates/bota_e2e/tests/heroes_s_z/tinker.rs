@@ -64,8 +64,10 @@ fn tinker_l1_stats_eureka_item_cdr_break_and_l10_mana_reduction() {
     let (max_mana, mana0) = (s.view(hero).max_mana, s.view(hero).mana);
     s.hero(am).attack(hero).until_hit().stop();
     let burned = mana0 - s.view(hero).mana;
-    let expected = (40 + max_mana * 45 / 1000) * 90 / 100;
-    assert!((burned - expected).abs() <= 2, "{burned} vs {expected}");
+    // Apply 10% mana loss reduction to the whole 40 + 4.5% burn.
+    // Flooring the remaining mana rounds the loss up.
+    let burned_numerator = (40 * 1000 + max_mana * 45) * 90;
+    assert_eq!(burned, (burned_numerator + 99999) / 100000);
 
     // Eureka! also shortens passive Linken's Sphere cooldown when popped.
     s.wait_status_end(hero, Sf::BROKEN);
@@ -305,7 +307,11 @@ fn tinker_keen_conveyance_uses_starting_cooldown_outpost_timing_and_ground_desti
     // Learning Rearm starts Keen Conveyance on a 20s initial cooldown.
     s.hero(hero).learn_ability_order(Ab::REARM);
     assert_eq!(s.view(hero).ability_level(Ab::KEEN_TELEPORT), Some(1));
-    assert_cd(&s, hero, Ab::KEEN_TELEPORT, 19.9, 20.0);
+    // The learning order spends the first frame of the 20s starting cooldown.
+    assert_eq!(
+        s.view(hero).ability(Ab::KEEN_TELEPORT).cooldown_left,
+        20 * 30 - 1
+    );
 
     // Teleport to ground beside Radiant Outpost: Outpost adds +1s over L20L's 2.5s = 3.5s.
     s.hero(hero).refresh();
@@ -557,7 +563,7 @@ fn deployed_turrets_stagger_the_first_three_missiles_from_one_drop() {
             + Duration::from_millis(stagger_ms)
             + s.ticks_to_dur((flight_ticks - 1) as u32);
         assert!(
-            hit_times[i].abs_diff(expected) <= 35.ms(),
+            bota_e2e::frames(hit_times[i]) == bota_e2e::frames(expected),
             "missile {i}: actual={:?}, expected={expected:?}",
             hit_times[i]
         );
@@ -620,7 +626,11 @@ fn tinker_level_one_deploy_turrets_awards_five_gold_and_five_xp_bounty() {
     let (gold0, xp0) = (s.player(axe).gold(), s.player(axe).xp);
     s.hero(axe).destroy(turret);
     s.wait_gone(turret);
-    assert!((5..=6).contains(&(s.player(axe).gold() - gold0)) && s.player(axe).xp - xp0 == 5);
+    // Turret dies before the horn, with no passive income.
+    assert_eq!(
+        (s.player(axe).gold() - gold0, s.player(axe).xp - xp0),
+        (5, 5)
+    );
 }
 
 #[test]
@@ -653,7 +663,7 @@ fn tinker_deploy_turrets_target_range_is_not_widened_by_aoe_bonuses() {
         s.hero(axe).at(east(east_pos, 845)).hold();
         s.hero(tinker).control(axe, ControlKind::Stun, 5.s());
         let dx = (s.view(axe).pos.x.raw - east_pos.x.raw) / Fixed::ONE.raw;
-        assert!((840..=850).contains(&dx));
+        assert_eq!(dx, 845);
 
         let hp0 = s.view(axe).hp;
         s.advance(3.7.s());

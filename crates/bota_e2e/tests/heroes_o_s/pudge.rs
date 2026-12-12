@@ -135,7 +135,8 @@ fn pudge_base_mana_regen_is_intelligence_only() {
     let (mut s, [p, _]) = arena([pudge(), sf(3000)]);
     s.hero(p).set_pools(100, 0);
     s.advance(10.s());
-    assert!((7..=8).contains(&s.view(p).mana));
+    // 16 intelligence at 0.05 mana/s for 10 seconds. The pool order also advances one frame.
+    assert_eq!(s.view(p).mana, 8);
 }
 
 #[test]
@@ -190,7 +191,7 @@ fn meat_hook_cost_cooldown_pure_damage_and_drags_to_throw_origin() {
     let _ = s.hero(p).cast_on(Ab::MEAT_HOOK, home_dx(600));
     wait_hook_launched(&mut s);
     let thrown_at = s.game_time();
-    assert!((mana_before - s.view(p).mana - 120).abs() <= 1);
+    assert_eq!(mana_before - s.view(p).mana, 120);
 
     s.wait_until(2.s(), "hook latches onto foe", |s| {
         s.events_for(p)
@@ -215,11 +216,12 @@ fn meat_hook_cost_cooldown_pure_damage_and_drags_to_throw_origin() {
     wait_hook_returned(&mut s);
     assert!(s.view(foe).pos.within(home + pt(50, 0), fx(30)));
     assert!(!s.view(p).pos.within(home, fx(80)));
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(p).ability_cooldown_remaining(Ab::MEAT_HOOK)
             + s.game_time().saturating_sub(thrown_at),
         18.s(),
-        200.ms(),
+        0.ms(),
         "L1 Meat Hook cooldown is 18s from throw",
     );
 }
@@ -399,11 +401,12 @@ fn meat_hook_saves_ally_hero_and_creep_without_damage_stun_or_shard_refund() {
     });
     assert!(!ever_stunned.get() && s.view(ally).hp >= ally_hp0);
     assert!(s.view(ally).pos.within(home + pt(50, 0), fx(30)));
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(p).ability_cooldown_remaining(Ab::MEAT_HOOK)
             + s.game_time().saturating_sub(thrown_at),
         18.s(),
-        200.ms(),
+        0.ms(),
         "Shard ally hook must NOT refund 50% cooldown in 7.42a",
     );
 
@@ -635,7 +638,7 @@ fn meat_hook_aether_lens_range_and_shard_distance_bonus_damage() {
         )
     };
     let (far_dist, far_shard) = hook_dmg(1200, true);
-    assert!((far_shard - hook_dmg(1200, false).1 - (far_dist - 50) / 5).abs() <= 2);
+    assert_eq!(far_shard - hook_dmg(1200, false).1, (far_dist - 50) / 5);
     assert_eq!(hook_dmg(90, true).1 - hook_dmg(90, false).1, 10);
 }
 
@@ -786,7 +789,7 @@ fn meat_shield_blocks_every_damage_instance_for_four_seconds() {
     let (mut s, [p, _]) = arena([pudge().learn(Ab::MEAT_SHIELD, 1).pools(50, 80), sf(3000)]);
     let mana0 = s.view(p).mana;
     s.hero(p).cast(Ab::MEAT_SHIELD).until_cast();
-    assert!((mana0 - s.view(p).mana - 65).abs() <= 1);
+    assert_eq!(mana0 - s.view(p).mana, 65);
 
     let probe = |s: &mut TestServer, amounts: &[u16]| {
         s.measure(p, |s| {
@@ -904,7 +907,7 @@ fn dismember_bites_six_times_pulls_heals_pre_mitigation_and_aether_lens() {
         .count();
     assert_eq!(bites, rules::DISMEMBER_BITES as usize);
     assert!(s.view(p).hp - p_hp0 >= bite * 6 - 3);
-    assert!((115..=135).contains(&dist_units(s.view(p).pos, s.view(foe).pos)));
+    assert_eq!(dist_units(s.view(p).pos, s.view(foe).pos), 125);
     assert_eq!(ability_proj_pos(&s, Ab::DISMEMBER), None);
 
     // Stop cancels Dismember channel and clears hold mark.
@@ -1249,10 +1252,11 @@ fn pudge_talents_hook_damage_and_cooldown() {
     let (mut sc, pc, _) = pudge_talented(3000, Some("special_bonus_unique_pudge_5"));
     let _ = sc.hero(pc).cast_on(Ab::MEAT_HOOK, home_dx(600));
     wait_hook_launched(&mut sc);
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         sc.view(pc).ability_cooldown_remaining(Ab::MEAT_HOOK),
         14.s(),
-        200.ms(),
+        0.ms(),
         "-4s Hook cooldown talent gives 14s CD at L1",
     );
 }
@@ -1305,7 +1309,13 @@ fn pudge_talents_dismember_damage_and_spell_lifesteal() {
     let (dmg_base, heal_base) = first_bite_and_heal(None);
     assert!(first_bite_and_heal(Some("special_bonus_unique_pudge_3")).0 >= dmg_base + dmg_base / 3);
     let heal_ls = first_bite_and_heal(Some("special_bonus_spell_lifesteal_8")).1;
-    assert!((2..=6).contains(&(heal_ls - heal_base)));
+    // The talent adds 8% of the fractional bite. The damage packet ceils,
+    // and subtracting the two whole HP readings can floor or ceil the extra heal.
+    assert!(
+        ((dmg_base - 1) * 8 / 100..=(dmg_base * 8 + 99) / 100).contains(&(heal_ls - heal_base)),
+        "bite {dmg_base}, extra {}",
+        heal_ls - heal_base
+    );
 }
 
 #[test]

@@ -32,7 +32,7 @@ fn antimage_base_stats_innate_persecutor_and_stat_talents() {
         ),
         (620, 219, 54, fx(315), fx(150), 2650)
     );
-    assert!((bat - 1400).abs() <= 5);
+    assert_eq!(bat, 1400);
 
     // No slow >=60% mana; slows at 30% (basic dispellable); stronger at 0% & with L15R; Break suppresses.
     s.hero(foe).set_pools(100, 70);
@@ -92,7 +92,8 @@ fn antimage_mana_break_scepter_empowered_illusions_bkb_and_talent() {
     .build();
     let fmax = s.view(foe).max_mana;
     s.hero(a).attack(foe).until_hit().stop();
-    assert!((fmax - s.view(foe).mana - (40 + fmax * 45 / 1000)).abs() <= 2);
+    // Mana Break burns 40 + 4.5%. One stop order regenerates more than 0.015, less than one.
+    assert_eq!(fmax - s.view(foe).mana, 40 + fmax * 45 / 1000);
 
     // BKB blocks Mana Break & Persecutor.
     s.hero(foe).set_pools(100, 40).spell_immune(2.s());
@@ -115,7 +116,8 @@ fn antimage_mana_break_scepter_empowered_illusions_bkb_and_talent() {
     s.hero(a).attack(foe).until_hit().hold();
     s.expect_no_effect(a, Ef::EMPOWERED_MANA_BREAK);
     s.expect_effect(foe, Ef::EMPOWERED_MANA_BREAK_DEBUFF);
-    assert!((mp0 - s.view(foe).mana - (40 + fmax2 * 260 / 1000)).abs() <= 2);
+    // No regeneration during mana lock. Flooring remaining mana rounds the burn up.
+    assert_eq!(mp0 - s.view(foe).mana, 40 + (fmax2 * 26 + 99) / 100);
 
     s.hero(ab).cast_on(Ab::APHOTIC_SHIELD, foe).until_cast();
     s.expect_effect(foe, Ef::EMPOWERED_MANA_BREAK_DEBUFF);
@@ -137,7 +139,8 @@ fn antimage_mana_break_scepter_empowered_illusions_bkb_and_talent() {
     s.hero(foe).set_pools(100, 100);
     let mp_i = s.view(foe).mana;
     s.unit(ill).attack(foe).until_hit().stop();
-    assert!((mp_i - s.view(foe).mana - (40 + fmax2 * 60 / 1000) * 25 / 100).abs() <= 2);
+    // 25% potency on the 6% burn. The one order of regen cannot cross the fractional remainder.
+    assert_eq!(mp_i - s.view(foe).mana, (40 * 100 + fmax2 * 6 + 399) / 400);
 }
 
 #[test]
@@ -190,7 +193,8 @@ fn antimage_blink_clamp_disjoint_and_cast_range_talent() {
         .cast_on(Ab::ANTIMAGE_BLINK, offset(p0, 50, 50))
         .until_cast();
     let p1 = s.view(a).pos;
-    assert!((dist_units(p0, p1) - 200).abs() <= 2);
+    // Both diagonal components truncate in Q16.16, so the irrational projection falls short of 200.
+    assert_eq!(dist_units(p0, p1), 200 - 1);
 
     // L4 max range clamp (1100u) + disjoints Storm Bolt; L20R +125 range (1225u).
     s.hero(a).refresh().hold();
@@ -203,7 +207,8 @@ fn antimage_blink_clamp_disjoint_and_cast_range_talent() {
     s.hero(a)
         .cast_on(Ab::ANTIMAGE_BLINK, offset(p1, 2000, 2000))
         .until_cast();
-    assert!((dist_units(p1, s.view(a).pos) - 1100).abs() <= 2);
+    // Both diagonal components truncate in Q16.16, so the irrational projection falls short of 1100.
+    assert_eq!(dist_units(p1, s.view(a).pos), 1100 - 1);
     s.wait_for_no_projectiles(a, 2.s());
     assert_eq!(s.view(a).hp, hp0);
 
@@ -212,7 +217,8 @@ fn antimage_blink_clamp_disjoint_and_cast_range_talent() {
     s.hero(a)
         .cast_on(Ab::ANTIMAGE_BLINK, offset(p3, 2000, 2000))
         .until_cast();
-    assert!((dist_units(p3, s.view(a).pos) - 1225).abs() <= 2);
+    // Both diagonal components truncate in Q16.16, so the irrational projection falls short of 1225.
+    assert_eq!(dist_units(p3, s.view(a).pos), 1225 - 1);
 }
 
 #[test]
@@ -239,10 +245,7 @@ fn antimage_counterspell_passive_active_reflect_talents_and_shard_illusion() {
     let tal_mr = s.view(a).magic_resist_bp();
     s.break_passives(a, 5.s());
     let brk_mr = s.view(a).magic_resist_bp();
-    assert!(
-        (l4_mr - stacked_resistance(brk_mr, 35)).abs() <= 2
-            && (tal_mr - stacked_resistance(brk_mr, 45)).abs() <= 2
-    );
+    assert!(l4_mr == stacked_resistance(brk_mr, 35) && tal_mr == stacked_resistance(brk_mr, 45));
     s.wait_status_end(a, StatusFlags::BROKEN);
 
     // L10R (+25% reflected duration -> 4.0s Hex) + Shard + Linken's priority.
@@ -256,15 +259,7 @@ fn antimage_counterspell_passive_active_reflect_talents_and_shard_illusion() {
     s.expect_no_effect(a, Ef::LION_VOODOO);
     s.expect_effect(lion, Ef::LION_VOODOO);
     assert!(s.view(a).item_ready(ItemId::LINKENS_SPHERE));
-    assert!(
-        (s.view(lion)
-            .effect_duration(Ef::LION_VOODOO)
-            .unwrap()
-            .as_millis() as i64
-            - 4000)
-            .abs()
-            <= 100
-    );
+    assert_eq!(s.view(lion).effect_duration(Ef::LION_VOODOO), Some(4.s()));
 
     let real_am = |s: &TestServer, v: SeatHandle| {
         let pos = s.view(a).pos;
@@ -305,7 +300,7 @@ fn mana_void_keeps_fractional_missing_mana_through_resistance() {
         .cast_on(Ab::MANA_VOID, foe)
         .until_hit_on(foe)
         .amounts_on(foe)[0];
-    assert!((dealt - exp).abs() <= 1, "dealt={dealt}, exp={exp}");
+    assert_eq!(dealt, exp);
 }
 
 #[test]

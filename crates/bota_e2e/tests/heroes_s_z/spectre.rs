@@ -320,10 +320,7 @@ fn dispersion_splits_amplified_damage_before_a_barrier() {
         .damaged(foe)
         .by(Ab::DISPERSION)
         .total();
-    assert!(
-        (74..=77).contains(&reflected),
-        "reflected {reflected} (expected ~76)"
-    );
+    assert_eq!(reflected, (420 * 18 + 99) / 100);
     assert!(s.view(hero).barrier_of_kind(BarrierKind::All) < barrier_before);
 }
 

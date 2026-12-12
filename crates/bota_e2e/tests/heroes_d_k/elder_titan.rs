@@ -237,10 +237,11 @@ fn elder_titan_earth_splitter_delay_pull_slow_bkb_pierce_and_teardown() {
         .cast_on(Ab::EARTH_SPLITTER, arena_east(800))
         .until_cast();
     // L25R -60s CD: 90s -> 30s.
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(et).ability_cooldown_remaining(Ab::EARTH_SPLITTER),
         30.s(),
-        150.ms(),
+        0.ms(),
         "L25R Earth Splitter CD must be 30s",
     );
 
@@ -445,9 +446,7 @@ fn elder_titan_echo_stomp_spirit_damage_and_sleep_match_742a() {
         s.view(axe).effect_duration(Ef::ECHO_STOMP_SLEEP),
         Some(4.4.s())
     );
-    let expected = 200 * (Fixed::ONE.raw - mr.raw) / Fixed::ONE.raw;
-    assert!(
-        (magic_dmg - expected).abs() <= 2,
-        "expected ~{expected}, got {magic_dmg}"
-    );
+    // One 200 magical packet, rounded up after resistance.
+    let keep = 10_000 - bota_core::magic_resist_bp(mr);
+    assert_eq!(magic_dmg, (200 * keep + 9999) / 10_000);
 }

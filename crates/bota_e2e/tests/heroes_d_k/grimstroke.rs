@@ -589,7 +589,7 @@ fn grimstroke_soulbind_applies_ink_trail_to_the_bound_enemy() {
 }
 
 #[test]
-fn grimstroke_stroke_of_fate_counts_illusions_as_heroes() {
+fn grimstroke_stroke_of_fate_gets_the_creep_bonus_from_an_illusion() {
     let cast_stroke = |with_illu: bool| -> i32 {
         let (mut s, [grim, sven]) = grim_duel(7, &[(Ab::STROKE_OF_FATE, 4)], HeroId::SVEN, 700);
         s.hero(grim).toggle_auto(Ab::STROKE_OF_FATE);
@@ -627,13 +627,18 @@ fn grimstroke_stroke_of_fate_counts_illusions_as_heroes() {
         if with_illu {
             assert_eq!(hits.len(), 2);
         }
+        let keep = 10000 - s.view(sven).magic_resist_bp();
         let sven_id = s.entity_of(sven, sven).unwrap();
-        hits.into_iter()
+        let hit = hits
+            .into_iter()
             .find_map(|(t, a)| (t == sven_id).then_some(a))
-            .expect("real Sven hit")
+            .expect("real Sven hit");
+        // L4 is 260 + 40 per preceding creep. Manta changes Sven's intelligence and MR.
+        let raw = 260 + if with_illu { 40 } else { 0 };
+        assert_eq!(hit, (raw * keep + 9999) / 10000);
+        hit
     };
-    let delta = cast_stroke(true) - cast_stroke(false);
-    assert!((24..=32).contains(&delta), "delta={delta}");
+    assert!(cast_stroke(true) > cast_stroke(false));
 }
 
 #[test]
@@ -766,10 +771,18 @@ fn grimstroke_illusion_ink_trail_grants_zero_damage_reduction_to_grimstroke() {
             .by_attack()
             .amounts()[0];
         s.expect_effect(sven, Ef::INK_TRAIL_DEBUFF);
-        let expected = baseline * 85 / 100;
+        let rolls = s.view(sven);
+        // A second attack rolls afresh. Apply Ink Trail's 15% reduction after armor.
+        let roll = |raw| {
+            bota_core::Damage::whole(raw)
+                .mitigate(bota_proto::DamageKind::Physical, s.view(grim).armor, 0)
+                .percent(85)
+                .ceil()
+        };
+        assert!(reduced < baseline);
         assert!(
-            (reduced - expected).abs() <= 6,
-            "portrait={use_portrait}, base={baseline}, red={reduced}"
+            (roll(rolls.attack_damage_min)..=roll(rolls.attack_damage_max)).contains(&reduced),
+            "{reduced}"
         );
     }
 }

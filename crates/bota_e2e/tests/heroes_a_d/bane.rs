@@ -70,12 +70,16 @@ fn enfeeble_damage_cast_range_reduction_dot_bkb_and_talents() {
             .held(),
     ])
     .build();
-    let dmg0 = s.view(foe).attack_damage;
+    let (min, max) = (s.view(foe).attack_damage_min, s.view(foe).attack_damage_max);
     let m = s.checkpoint();
     s.hero(b).cast_on(Ab::ENFEEBLE, foe).until_cast();
     s.advance(1.4.s());
     s.expect_effect(foe, Ef::BANE_ENFEEBLE);
-    assert!((s.view(foe).attack_damage - dmg0 * 30 / 100).abs() <= 1);
+    // Enfeeble leaves 30% of the minimum and spread separately. The displayed midpoint floors.
+    assert_eq!(
+        s.view(foe).attack_damage,
+        min * 30 / 100 + (max - min) * 30 / 100 / 2
+    );
     let blows = ab_hits(&s, b, m, foe, Ab::ENFEEBLE);
     assert!(
         !blows.is_empty() && blows.iter().all(|&x| x == 30),
@@ -171,7 +175,7 @@ fn brain_sap_pure_damage_heal_bkb_pierce_shard_aoe_and_talents() {
     s.hero(b).cast_on(Ab::BRAIN_SAP, foe).until_cast();
     assert_eq!(ab_hits(&s, b, m2, foe2, Ab::BRAIN_SAP), [575]);
     let healed = s.healed_on_by(b, b, Inflictor::Ability(Ab::BRAIN_SAP), m2);
-    assert!((healed - (575 + 172)).abs() <= 2, "got {healed}");
+    assert_eq!(healed, 575 + 575 * 30 / 100);
 }
 
 #[test]
@@ -549,7 +553,8 @@ fn nightmare_transfer_uses_base_duration_despite_prior_victims_status_resistance
         .view(ursa)
         .effect_duration(Ef::BANE_NIGHTMARE)
         .expect("initial");
-    assert_duration_approx(d0, 1.5.s(), 100.ms(), "50% SR halves 3s Nightmare");
+    // On the 30 Hz tick grid the duration is exact.
+    assert_duration_approx(d0, 1.5.s(), 0.ms(), "50% SR halves 3s Nightmare");
 
     s.wait_effect_end(ursa, Ef::BANE_NIGHTMARE_INVULN);
     s.hero(ally)
@@ -559,7 +564,8 @@ fn nightmare_transfer_uses_base_duration_despite_prior_victims_status_resistance
         .view(ally)
         .effect_duration(Ef::BANE_NIGHTMARE)
         .expect("transferred");
-    assert_duration_approx(d1, 3.s(), 100.ms(), "transferred uses full 3.0s base");
+    // On the 30 Hz tick grid the duration is exact.
+    assert_duration_approx(d1, 3.s(), 0.ms(), "transferred uses full 3.0s base");
 }
 
 #[test]
@@ -657,12 +663,13 @@ fn bane_nightmare_transfers_full_duration_to_attacking_hero() {
         .view(lina)
         .effect_duration(Ef::BANE_NIGHTMARE)
         .expect("duration");
-    assert_duration_approx(dur, 3.s(), 50.ms(), "R1 transfers full 3.0s");
+    // On the 30 Hz tick grid the duration is exact.
+    assert_duration_approx(dur, 3.s(), 0.ms(), "R1 transfers full 3.0s");
 }
 
 #[test]
 fn reflected_bane_nightmare_reverses_initial_cast_vector() {
-    let spot = Vec2::from_ints(8000, 8000);
+    let spot = ARENA_WEST;
     let (mut s, [b, axe]) = TestServer::arena([
         Seat::rad(HeroId::BANE)
             .at(spot)
@@ -680,7 +687,13 @@ fn reflected_bane_nightmare_reverses_initial_cast_vector() {
         .until_effect(b, Ef::BANE_NIGHTMARE);
     s.advance(2.s());
     let d = s.view(b).pos - b0;
-    assert!(d.y < fx(-200) && d.x.abs() < fx(10), "delta={d:?}");
+    assert!(d.y < fx(-200));
+    // An unobstructed vector due north is reversed due south by Lotus.
+    assert_eq!(
+        s.view(b).facing,
+        bota_core::facing_towards(b0, offset(b0, 0, -200))
+    );
+    assert_eq!(d.x, Fixed::ZERO, "{d:?}");
 }
 
 #[test]

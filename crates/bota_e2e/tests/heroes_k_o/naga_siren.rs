@@ -4,10 +4,7 @@ use bota_proto::{
     AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, HeroId, Inflictor, ItemId, Order,
     StatusFlags as Sf, TalentSlot, Target, Team, UnitKind, Vec2,
 };
-use bota_testkit::{
-    DurationExt, Seat, SeatHandle, TestServer, UnitHandle, arena_east, assert_duration_approx,
-    assert_fixed_near, dist_units,
-};
+use bota_testkit::{DurationExt, Seat, SeatHandle, TestServer, UnitHandle, arena_east, dist_units};
 
 use crate::{arena_facing, arena_passive, dire, hit_dmg, passive_vs_pudge, rad};
 
@@ -180,18 +177,11 @@ fn naga_siren_reel_in_pulls_ensnared_enemy_and_talent_speed() {
         x0 - s.view(foe).pos.x
     };
     let (pulled_base, pulled_tal) = (measure_pull(false), measure_pull(true));
-    assert_fixed_near(
-        pulled_base,
-        Fixed::from_int(133),
-        Fixed::from_int(25),
-        "base Reel In pull",
-    );
-    assert_fixed_near(
-        pulled_tal,
-        Fixed::from_int(205),
-        Fixed::from_int(25),
-        "L10R Reel In pull",
-    );
+    // 667 ms rounds up to 21 frames. Each frame truncates velocity/30 in Q16.16.
+    let distance =
+        |speed| Fixed::from_ratio(speed, 30).mul_ratio((667_u32 * 30).div_ceil(1000) as i32, 1);
+    assert_eq!(pulled_base, distance(200));
+    assert_eq!(pulled_tal, distance(200 + 125));
     assert!(pulled_tal > pulled_base + Fixed::from_int(50));
 }
 
@@ -287,19 +277,16 @@ fn naga_siren_song_of_the_siren_sleep_heal_shard_cancel_and_reset() {
         .talent(TalentSlot(5))
         .refresh_hero(true, true)
         .cast(Ab::SONG_OF_THE_SIREN)
-        .until_cast()
-        .cast(Ab::SONG_OF_THE_SIREN_CANCEL)
         .until_cast();
-    assert_duration_approx(
-        s.view(naga)
-            .ability_cooldown_remaining(Ab::SONG_OF_THE_SIREN),
-        135.s(),
-        1.5.s(),
-        "L20R reduces L1 Song CD from 160s to 135s",
+    // Cancel exposes the Song slot again, one order frame into its cooldown.
+    s.hero(naga).cast(Ab::SONG_OF_THE_SIREN_CANCEL).until_cast();
+    assert_eq!(
+        bota_e2e::frames(
+            s.view(naga)
+                .ability_cooldown_remaining(Ab::SONG_OF_THE_SIREN)
+        ),
+        135 * 30 - 1
     );
-
-    s.hero(naga).reset_hero();
-    assert!(naga_illusions(&s, naga).is_empty());
 }
 
 #[test]

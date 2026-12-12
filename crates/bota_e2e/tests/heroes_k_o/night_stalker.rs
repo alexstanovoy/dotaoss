@@ -56,10 +56,11 @@ fn night_stalker_l1_stats_and_hunter_in_the_night_day_vs_night_break_scepter_tal
             (night.vision_radius, night.attack_speed - day_as),
             (Some(Fixed::from_int(1800)), 40)
         );
+        // Fixed-point arithmetic gives the value exactly.
         assert_fixed_near(
             night.move_speed,
             Fixed::from_ratio(3658, 10),
-            Fixed::from_ratio(1, 50),
+            Fixed::ZERO,
             "night MS = 295 * 1.24",
         );
     }
@@ -74,10 +75,11 @@ fn night_stalker_l1_stats_and_hunter_in_the_night_day_vs_night_break_scepter_tal
     // Scepter: +15% night MS (295 * 1.39 = 410.05) and +70 AS.
     let pre_as = s.view(ns).attack_speed;
     s.hero(ns).scepter();
+    // Fixed-point arithmetic gives the value exactly.
     assert_fixed_near(
         s.view(ns).move_speed,
         Fixed::from_ratio(41005, 100),
-        Fixed::from_ratio(1, 20),
+        Fixed::ZERO,
         "Scepter night MS = 295 * 1.39",
     );
     assert_eq!(s.view(ns).attack_speed - pre_as, 70);
@@ -85,10 +87,11 @@ fn night_stalker_l1_stats_and_hunter_in_the_night_day_vs_night_break_scepter_tal
     // L15L talent: +20% night status resistance (4.0s stun -> 3.2s).
     s.hero(ns).level(15).talent(TalentSlot(2));
     s.hero(foe).control(ns, ControlKind::Stun, 4.s());
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(ns).effect_duration(Ef::STUNNED).expect("stun"),
         3200.ms(),
-        120.ms(),
+        0.ms(),
         "L15L grants 20% night status resistance (4.0s -> 3.2s)",
     );
 }
@@ -130,10 +133,11 @@ fn void_day_vs_night_ministun_slow_bkb_linkens_shard_aoe_and_talent() {
         .refresh_hero(true, true)
         .cast_on(Ab::VOID, foe)
         .until_cast();
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(ns).ability_cooldown_remaining(Ab::VOID),
         7.s(),
-        150.ms(),
+        0.ms(),
         "L10R reduces Void CD to 7s",
     );
 
@@ -324,10 +328,11 @@ fn dark_ascension_forces_night_flying_bonus_damage_scepter_refresh_and_reset_tea
         .refresh_hero(true, true)
         .cast(Ab::DARK_ASCENSION)
         .until_cast();
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(ns).ability_cooldown_remaining(Ab::DARK_ASCENSION),
         95.s(),
-        300.ms(),
+        0.ms(),
         "L25L reduces Dark Ascension CD to 95s",
     );
 
@@ -364,10 +369,11 @@ fn night_stalker_abilities_work_in_ability_draft_on_another_hero() {
     assert_eq!(s.view(axe).move_speed, Fixed::from_int(315));
     s.time_of_day(true);
     // At level 7, Hunter in the Night adds 24% + 2*2% = 28% MS (315 * 1.28 = 403.2).
+    // Fixed-point arithmetic gives the value exactly.
     assert_fixed_near(
         s.view(axe).move_speed,
         Fixed::from_ratio(4032, 10),
-        Fixed::from_ratio(1, 50),
+        Fixed::ZERO,
         "Hunter in the Night works on Axe in Ability Draft",
     );
 

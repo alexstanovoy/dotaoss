@@ -67,7 +67,7 @@ fn kez_switch_discipline_hud_stats_cooldown_and_respawn() {
     // Switch Discipline cooldown at L18: 8.0s - 18*0.25s = 3.5s (105t); Octarine (-20%) -> 2.8s (84t); WTF -> 0.
     s.hero(kez).cast(Ab::SWITCH_DISCIPLINE).until_cast();
     let cd_l18 = s.view(kez).ability(Ab::SWITCH_DISCIPLINE).cooldown_left;
-    assert!((102..=106).contains(&cd_l18), "got {cd_l18}");
+    assert_eq!(cd_l18, 105);
 
     let shown_sai = s.view(kez).ability_bar();
     assert_eq!(
@@ -93,7 +93,7 @@ fn kez_switch_discipline_hud_stats_cooldown_and_respawn() {
         .cast(Ab::SWITCH_DISCIPLINE)
         .until_cast();
     let cd_oct = s.view(kez).ability(Ab::SWITCH_DISCIPLINE).cooldown_left;
-    assert!((81..=85).contains(&cd_oct), "got {cd_oct}");
+    assert_eq!(cd_oct, 84);
     s.expect_effect(kez, Ef::KEZ_KATANA_SWAP);
     assert_eq!(s.view(kez).attack_range, Fixed::from_int(225));
 
@@ -137,10 +137,10 @@ fn kez_discipline_pairs_share_cooldown_without_scepter() {
     let (mut s, [kez, _]) = kez_duel(500);
     s.hero(kez).cast(Ab::ECHO_SLASH).until_cast();
     let cd_echo = s.view(kez).ability(Ab::ECHO_SLASH).cooldown_left;
-    assert!((350..=362).contains(&cd_echo), "got {cd_echo}");
+    assert_eq!(cd_echo, 12 * 30);
     s.hero(kez).cast(Ab::SWITCH_DISCIPLINE).until_cast();
     let cd_falcon = s.view(kez).ability(Ab::FALCON_RUSH).cooldown_left;
-    assert!((cd_echo - 15..=cd_echo).contains(&cd_falcon));
+    assert_eq!(cd_falcon, cd_echo - 1);
     assert_eq!(s.view(kez).ability(Ab::TALON_TOSS).cooldown_left, 0);
 }
 
@@ -161,7 +161,7 @@ fn kez_scepter_switch_window_spares_counterpart_and_preserves_window() {
     // Cast Falcon Rush -> spares Echo Slash, consumes KEZ_SWITCH_AGHS, refreshes Switch Discipline.
     s.hero(kez).cast(Ab::FALCON_RUSH).until_cast();
     let falcon_cd1 = s.view(kez).ability(Ab::FALCON_RUSH).cooldown_left;
-    assert!((350..=362).contains(&falcon_cd1));
+    assert_eq!(falcon_cd1, 12 * 30);
     assert_eq!(s.view(kez).ability(Ab::SWITCH_DISCIPLINE).cooldown_left, 0);
     s.expect_no_effect(kez, Ef::KEZ_SWITCH_AGHS);
 
@@ -214,10 +214,7 @@ fn kez_echo_slash_line_echo_no_spell_amp_bleed_and_l25_strike_count() {
     let (l25_n, _, _) = run(false, true);
     assert!(bleed, "Echo Slash must open Kazurai bleed");
     assert_eq!((base_n, amp_n, l25_n), (2, 2, 3));
-    assert!(
-        (amp_first - base_first).abs() <= 4,
-        "base={base_first}, kaya={amp_first}"
-    );
+    assert_eq!(amp_first, base_first);
 }
 
 #[test]
@@ -320,7 +317,11 @@ fn kez_falcon_rush_lunge_speed_hold_and_break_range() {
         }
     }
     assert!(
-        step_dists.len() >= 3 && step_dists.iter().all(|&d| (25..=31).contains(&d)),
+        step_dists.len() >= 3
+            && step_dists[..step_dists.len() - 1]
+                .iter()
+                .all(|&d| d == 850 / 30)
+            && step_dists.last().is_some_and(|&d| d <= 850 / 30),
         "expected pure 850 u/s (~28u/tick), got {step_dists:?}"
     );
     let reach =
@@ -343,7 +344,8 @@ fn kez_falcon_rush_lunge_speed_hold_and_break_range() {
     let x_brk = sb.view(kb).pos.x;
     sb.advance(200.ms());
     let walked = (sb.view(kb).pos.x - x_brk).to_int();
-    assert!((40..=110).contains(&walked), "walked {walked}u in 0.2s");
+    // Past the break range Kez walks at his normal speed for 0.2s.
+    assert_eq!(walked, sb.view(kb).move_speed.mul_ratio(6, 30).to_int());
 
     // 3. Fresh far target at 1000u (> rush_range): walks instead of lunging.
     let (mut sf, [kf, ff]) = kez_duel(1000);
@@ -693,6 +695,7 @@ fn kez_raptor_dance_invuln_no_spell_amp_and_landed_damage_heal() {
             }
         }
         let hp0 = s.view(kez).hp;
+        let start = s.game_time();
         let mark = s.checkpoint();
         s.hero(kez).cast(Ab::RAPTOR_DANCE).until_cast();
         s.advance(70.ms());
@@ -705,33 +708,33 @@ fn kez_raptor_dance_invuln_no_spell_amp_and_landed_damage_heal() {
         s.expect_status(kez, StatusFlags::MUTED);
         s.expect_status(kez, StatusFlags::DISARMED);
         s.wait_effect_end(kez, Ef::RAPTOR_DANCE);
-        (
-            s.ability_damage_since(kez, mark, Ab::RAPTOR_DANCE, foe),
-            s.view(kez).hp - hp0,
-        )
+        let hits = s
+            .events_for(kez)
+            .since(mark)
+            .damaged(foe)
+            .by_ability(Ab::RAPTOR_DANCE)
+            .amounts();
+        let damage: i32 = hits.iter().sum();
+        // Heal 100% of damage lost. The wire ceils each slash, while both HP
+        // snapshots floor. Charge regeneration only for this cast's elapsed frames.
+        let frames = ((s.game_time() - start).as_nanos() * 30 + 500_000_000) / 1_000_000_000;
+        let regen = s.view(kez).hp_regen.mul_ratio(frames as i32, 30);
+        let gain = s.view(kez).hp - hp0;
+        let lo = damage - hits.len() as i32 + regen.to_int();
+        let hi = damage - (-regen).to_int();
+        assert!(
+            (lo..=hi).contains(&gain),
+            "{gain} from {hits:?} + {regen:?}"
+        );
+        (damage, gain)
     };
-
-    let regen_baseline = {
-        let (mut sr, [kr, _]) = kez_duel(200);
-        sr.hero(kr).disarm_self(20.s()).refresh().set_pools(25, 100);
-        let hp0 = sr.view(kr).hp;
-        sr.advance(2.4.s());
-        sr.view(kr).hp - hp0
-    };
-
     let (dmg_plain, gained_plain) = measure(false, false);
     let (dmg_kaya, _) = measure(true, false);
     let (dmg_armored, gained_armored) = measure(false, true);
-    let (heal_plain, heal_armored) = (
-        gained_plain - regen_baseline,
-        gained_armored - regen_baseline,
-    );
     assert!(dmg_plain > 300);
     assert_eq!(dmg_kaya, dmg_plain);
-    assert!(
-        (heal_armored - dmg_armored).abs() <= 15 && heal_armored < heal_plain,
-        "armored=(dmg={dmg_armored}, heal={heal_armored}), plain=(dmg={dmg_plain}, heal={heal_plain})"
-    );
+    assert!(dmg_armored < dmg_plain);
+    assert!(gained_armored < gained_plain);
 }
 
 #[test]
@@ -819,7 +822,7 @@ fn kez_ability_draft_paired_sai_action_and_no_hidden_shodo_sai() {
     );
     s.hero(hero).cast(Ab::ECHO_SLASH).until_cast();
     let cd = s.view(hero).ability(Ab::ECHO_SLASH).cooldown_left;
-    assert!((620..=632).contains(&cd), "L1 AD Echo Slash CD={cd}");
+    assert_eq!(cd, 21 * 30);
 
     // 2. Drafted Kazurai Katana bleeds normally and NEVER fires hidden Shodo Sai marks.
     let (mut s2, [h2, f2]) = ScenarioBuilder::new()
@@ -1006,10 +1009,11 @@ fn kez_shodo_sai_shard_adds_bonus_stun_to_mark_trigger_not_parry() {
     let parry_start = s.game_time();
     s.hero(axe).hold();
     s.wait_status_end(axe, StatusFlags::STUNNED);
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.game_time() - parry_start,
         0.4.s(),
-        100.ms(),
+        0.ms(),
         "Shard must not extend Parry counter-stun past 0.4s",
     );
 
@@ -1019,10 +1023,11 @@ fn kez_shodo_sai_shard_adds_bonus_stun_to_mark_trigger_not_parry() {
     let mark_start = s.game_time();
     s.hero(kez).hold();
     s.wait_status_end(axe, StatusFlags::STUNNED);
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.game_time() - mark_start,
         1.s(),
-        100.ms(),
+        0.ms(),
         "Shard Shodo Sai mark trigger stun must be 1.0s (0.8s + 0.2s)",
     );
 }
@@ -1065,11 +1070,23 @@ fn kez_switch_discipline_katana_swap_grants_pct_bonus_consumed_on_first_hit() {
         .damaged(axe)
         .by_attack()
         .amounts()[0];
-    let expected = second_hit * 112 / 100;
-    assert!(
-        (first_hit - expected).abs() <= 20,
-        "first={first_hit}, second={second_hit}, expected~={expected}"
-    );
+    // Each attack may independently roll within the base range and be blocked for 16 by Axe.
+    let v = s.view(kez);
+    let hit = |amount, bonus| {
+        [0, 16].into_iter().any(|block| {
+            let roll = |raw| {
+                bota_core::Damage::whole(raw)
+                    .percent(bonus)
+                    .subtract(bota_core::Damage::whole(block))
+                    .mitigate(DamageKind::Physical, s.view(axe).armor, 0)
+                    .ceil()
+            };
+            (roll(v.attack_damage_min)..=roll(v.attack_damage_max)).contains(&amount)
+        })
+    };
+    assert!(hit(first_hit, 112), "{first_hit}");
+    assert!(hit(second_hit, 100), "{second_hit}");
+    assert!(first_hit > second_hit);
 }
 
 #[test]
@@ -1093,10 +1110,7 @@ fn kez_echo_slash_deals_equal_damage_on_opening_and_echo_strikes() {
         .damaged(axe)
         .by_ability(Ab::ECHO_SLASH)
         .amounts();
-    assert!(
-        hits.len() >= 2 && (hits[0] - hits[1]).abs() <= 15,
-        "{hits:?}"
-    );
+    assert!(hits.len() >= 2 && hits[0] == hits[1], "{hits:?}");
 }
 
 #[test]

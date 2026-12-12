@@ -110,7 +110,9 @@ impl TestServer {
     }
 
     #[must_use]
+    #[track_caller]
     pub fn is_night(&self) -> bool {
+        self.note_raw_read(|| "is_night".into());
         let view = self.raw_view(0);
         if let Some(ov) = view.time_of_day_override {
             return ov == TimeOfDayOverride::Night;
@@ -120,6 +122,7 @@ impl TestServer {
     }
 
     #[must_use]
+    #[track_caller]
     pub fn ground_zone_count(&self, viewer: SeatHandle, ability: AbilityId) -> usize {
         self.view_of(viewer)
             .ground_zones
@@ -129,6 +132,7 @@ impl TestServer {
     }
 
     #[must_use]
+    #[track_caller]
     pub fn can_see(&self, viewer: SeatHandle, target: impl IntoActor) -> bool {
         match target.into_actor() {
             ActorRef::Seat(s) => self.entity_of(viewer, s).is_some(),
@@ -137,17 +141,21 @@ impl TestServer {
     }
 
     #[must_use]
+    #[track_caller]
     pub fn can_see_seat(&self, viewer: SeatHandle, target: SeatHandle) -> bool {
         self.can_see(viewer, target)
     }
 
     #[must_use]
+    #[track_caller]
     pub fn can_see_unit(&self, viewer: SeatHandle, unit: UnitHandle) -> bool {
         self.can_see(viewer, unit)
     }
 
     #[must_use]
+    #[track_caller]
     pub fn try_seen_hero(&self, viewer: SeatHandle, target: SeatHandle) -> Option<UnitSnap<'_>> {
+        self.note_raw_read(|| "try_seen_hero".into());
         let id = self.try_resolve_seat_entity(viewer.index(), target)?;
         self.view_of(viewer).unit(id)
     }
@@ -288,22 +296,27 @@ impl TestServer {
     }
 
     #[must_use]
+    #[track_caller]
     pub fn lane_creeps(&self, viewer: SeatHandle, team: Team) -> Vec<UnitHandle> {
         self.find_units(viewer, |u| u.team == team && is_lane_creep(u.kind))
     }
 
     #[must_use]
+    #[track_caller]
     pub fn observer_wards(&self, viewer: SeatHandle, team: Team) -> Vec<UnitHandle> {
         self.find_units(viewer, |u| u.team == team && u.kind == UnitKind::Ward)
     }
 
     #[must_use]
+    #[track_caller]
     pub fn sentry_wards(&self, viewer: SeatHandle, team: Team) -> Vec<UnitHandle> {
         self.find_units(viewer, |u| u.team == team && u.kind == UnitKind::WardSentry)
     }
 
     #[must_use]
+    #[track_caller]
     pub fn glyph_state(&self, viewer: SeatHandle, team: Team) -> Option<GlyphState> {
+        self.note_raw_read(|| "glyph_state".into());
         let rate = self.tick_rate();
         let g = self
             .raw_view(viewer.index())
@@ -319,7 +332,9 @@ impl TestServer {
     }
 
     #[must_use]
+    #[track_caller]
     pub fn scan_state(&self, viewer: SeatHandle, team: Team) -> Option<ScanState> {
+        self.note_raw_read(|| "scan_state".into());
         let rate = self.tick_rate();
         let side = self.sessions[viewer.index()].scan(team)?;
         let game_tick = self.raw_view(viewer.index()).game_tick();
@@ -342,7 +357,9 @@ impl TestServer {
     }
 
     #[must_use]
+    #[track_caller]
     pub fn aggro_target(&self, viewer: SeatHandle, unit: UnitHandle) -> Option<EntityId> {
+        self.note_raw_read(|| "aggro_target".into());
         let id = self.try_resolve_unit_entity(viewer.index(), unit)?;
         self.raw_view(viewer.index())
             .aggro
@@ -464,6 +481,7 @@ impl TestServer {
     }
 
     #[must_use]
+    #[track_caller]
     pub fn roshan_id(&self, viewer: SeatHandle) -> Option<EntityId> {
         self.view_of(viewer)
             .units()
@@ -472,6 +490,7 @@ impl TestServer {
     }
 
     #[must_use]
+    #[track_caller]
     pub fn roshan(&self, viewer: SeatHandle) -> Option<UnitHandle> {
         self.roshan_id(viewer)
             .map(|id| self.unit_handle(viewer, id))
@@ -496,6 +515,7 @@ impl TestServer {
     }
 
     #[must_use]
+    #[track_caller]
     pub fn camp_neutrals(&self, viewer: SeatHandle, camp: &CampDef) -> Vec<EntityId> {
         self.view_of(viewer)
             .units()
@@ -505,11 +525,13 @@ impl TestServer {
     }
 
     #[must_use]
+    #[track_caller]
     pub fn lair(&self, viewer: SeatHandle) -> Option<LairView> {
         self.view_of(viewer).lairs.first().copied()
     }
 
     #[must_use]
+    #[track_caller]
     pub fn pool_near(&self, viewer: SeatHandle, near: Vec2) -> Option<PoolView> {
         let id = self
             .view_of(viewer)

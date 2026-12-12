@@ -2,7 +2,7 @@
 //! bounded causal receipts (`OrderReceipt`), and scoped [`ActionResult`] captures.
 
 use std::cell::RefCell;
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 use std::time::Duration;
 
 use bota_client_core::order_legality::Verdict;
@@ -68,32 +68,46 @@ impl UnitHandle {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 #[must_use]
 pub struct TryOrder {
     order: Order,
     rejected: Vec<RejectReason>,
+    recorder: Weak<RefCell<ScenarioRecorder>>,
     /// The recorded order step, so that an asserted outcome is exported to the Dota oracle.
-    recorded: Option<(Rc<RefCell<ScenarioRecorder>>, usize)>,
+    recorded_step: Option<usize>,
 }
-impl core::fmt::Debug for TryOrder {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("TryOrder")
-            .field("order", &self.order)
-            .field("rejected", &self.rejected)
-            .finish_non_exhaustive()
+
+impl PartialEq for TryOrder {
+    fn eq(&self, other: &Self) -> bool {
+        self.order == other.order && self.rejected == other.rejected
     }
 }
+impl Eq for TryOrder {}
+
 impl TryOrder {
     fn export_expectation(&self, rejected: bool) {
-        if let Some((rec, step)) = &self.recorded
+        if let Some(step) = self.recorded_step
+            && let Some(rec) = self.recorder.upgrade()
             && let Ok(mut r) = rec.try_borrow_mut()
         {
-            r.expect_order_rejected(*step, rejected);
+            r.expect_order_rejected(step, rejected);
         }
     }
+
+    fn note_reason_read(&self) {
+        // VScript can detect an outcome but provides no equivalent of the wire reason.
+        if !self.rejected.is_empty()
+            && let Some(rec) = self.recorder.upgrade()
+        {
+            rec.borrow_mut()
+                .note_raw_read("specific order rejection reason".into());
+        }
+    }
+
     #[must_use]
     pub fn rejected(&self) -> &[RejectReason] {
+        self.note_reason_read();
         &self.rejected
     }
     #[must_use]
@@ -122,6 +136,7 @@ impl TryOrder {
     #[track_caller]
     pub fn expect_rejected(self, expected: RejectReason) {
         self.export_expectation(true);
+        self.note_reason_read();
         assert!(
             self.rejected.contains(&expected),
             "bota_testkit: expected {:?} rejected with {expected:?}, got {:?}",
@@ -139,10 +154,12 @@ pub struct ActionResult<'a> {
     pub elapsed: Duration,
 }
 impl<'a> ActionResult<'a> {
+    #[track_caller]
     #[must_use]
     pub fn events(&self) -> EventLog<'a> {
         self.server.events_for(self.viewer).since(self.issued_seq)
     }
+    #[track_caller]
     #[must_use]
     pub fn events_for(&self, viewer: SeatHandle) -> EventLog<'a> {
         self.server.events_for(viewer).since(self.issued_seq)
@@ -673,19 +690,28 @@ impl<'a> ActorCmd<'a> {
     pub fn try_order(self, order: Order) -> TryOrder {
         let uid = self.unit_entity_id();
         let rejected = self.server.issue_raw(self.seat.index(), uid, order, false);
-        let recorded = self.server.recorder.as_ref().and_then(|rec| {
-            let step = rec.try_borrow_mut().ok()?.take_last_try_step()?;
-            Some((Rc::clone(rec), step))
-        });
+        let recorded_step = self
+            .server
+            .recorder
+            .as_ref()
+            .and_then(|rec| rec.try_borrow_mut().ok()?.take_last_try_step());
+        let recorder = self
+            .server
+            .recorder
+            .as_ref()
+            .map(Rc::downgrade)
+            .unwrap_or_default();
         TryOrder {
             order,
             rejected,
-            recorded,
+            recorder,
+            recorded_step,
         }
     }
     #[track_caller]
     pub fn try_order_with_parity(self, order: Order) -> (Verdict, TryOrder) {
         let uid = self.unit_entity_id();
+        self.server.note_raw_read(|| "client order legality".into());
         let verdict = self.server.sessions[self.seat.index()]
             .order_context()
             .expect("OrderContext")

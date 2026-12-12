@@ -31,14 +31,14 @@ fn templar_assassin_spawn_stats_and_inner_peace_innate() {
     s.expect_effect(hero, Ef::INNER_PEACE);
     assert_fixed_near(
         s.view(hero).hp_regen - base_hp_regen,
-        Fixed::from_int(3),
-        fixed!(0.00049),
+        Fixed::from_ratio(30, 10 * 30).mul_ratio(30, 1),
+        Fixed::ZERO,
         "L1 Inner Peace +3.0 HP/s",
     );
     assert_fixed_near(
         s.view(hero).mana_regen - base_mp_regen,
-        Fixed::from_ratio(24, 10),
-        fixed!(0.00049),
+        Fixed::from_ratio(24, 10 * 30).mul_ratio(30, 1),
+        Fixed::ZERO,
         "L1 Inner Peace +2.4 MP/s",
     );
 

@@ -80,7 +80,7 @@ impl ScenarioIr {
             .fold(0u32, u32::saturating_add)
     }
 
-    /// Returns total number of compiled assertions across all checkpoints.
+    /// Returns number of checkpoint and order assertions executed by each runner.
     #[must_use]
     pub fn assertion_count(&self) -> usize {
         self.steps

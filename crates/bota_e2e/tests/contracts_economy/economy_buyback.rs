@@ -167,7 +167,8 @@ fn buyback_cooldown_480s_next_death_25s_penalty_one_shot_and_no_ability_cd_refre
     // Third death returns to plain respawn.
     s.wait_for_respawn(rad, 45.s());
     die(&mut s, rad);
-    assert!(s.player(rad).respawn_remaining().abs_diff(plain_respawn) <= 100.ms());
+    // Same level, no penalty left: the same respawn time to the tick.
+    assert_eq!(s.player(rad).respawn_remaining(), plain_respawn);
     s.wait_for_respawn(rad, 20.s());
 
     let left = s.player(rad).buyback_cooldown_remaining();
@@ -558,7 +559,8 @@ fn buyback_spends_unreliable_gold_before_reliable() {
         s.hero(rad).buyback();
         s.wait_respawn(rad);
         let (total_after, rel_after) = (s.player(rad).gold(), s.player(rad).reliable_gold());
-        assert!((total_after - (rel_before + unreliable - cost)).abs() <= 1);
+        // Before the horn there is no passive income: the buyback is the only change.
+        assert_eq!(total_after, rel_before + unreliable - cost);
         assert_eq!(total_after - rel_after, (unreliable - cost).max(0));
     }
 }

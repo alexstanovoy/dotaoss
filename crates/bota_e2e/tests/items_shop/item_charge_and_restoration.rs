@@ -338,7 +338,8 @@ fn bloodslinger_reusable_hp_cost_decaying_slow_and_dot() {
         .until_effect(foe, EffectId::BLOODSLINGER_DEBUFF);
     assert!(s.view(sf).has_item("item_bloodslinger"));
     assert!(s.view(sf).item_cooldown("item_bloodslinger") >= 28.5.s());
-    assert!((90..=105).contains(&(b_hp0 - s.view(sf).hp)));
+    // `AbilityHealthCost` 100; the 0.2 s cast point regenerates under one health.
+    assert!((99..=100).contains(&(b_hp0 - s.view(sf).hp)));
     let ms_early = s.view(foe).move_speed;
     assert!(ms_early < f_ms0 - Fixed::from_int(55));
     s.advance(4.s());

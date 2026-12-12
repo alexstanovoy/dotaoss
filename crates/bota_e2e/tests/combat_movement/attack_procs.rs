@@ -38,19 +38,27 @@ fn crit_items_crystalys_daedalus_priority_and_building_courier_exclusions() {
     let swings = s.sample_hero_swings(hero, foe, 60);
     let crits: Vec<bool> = swings.iter().map(|o| o.critical).collect();
     assert_dota_prd_runs(&crits, 30, "Crystalys 30% crit");
-    let avg = |want_crit: bool| {
-        let mut iter = swings
-            .iter()
-            .filter(|o| o.critical == want_crit)
-            .map(|o| o.damage);
-        let (sum, count) = iter.by_ref().fold((0i32, 0i32), |(s, c), d| (s + d, c + 1));
-        sum / count
-    };
-    let ratio = avg(true) as f64 / avg(false) as f64;
-    assert!(
-        (ratio - 1.60).abs() <= 0.12,
-        "Crystalys crit ratio must be ~1.60 (got {ratio:.2})"
+    // A swing rolls between Sven's least and greatest damage; a crit multiplies the roll by
+    // `crit_multiplier` 160%, and Lina's armor a scales both by 1 - 0.06a / (1 + 0.06|a|). The
+    // damage dealt is that product rounded: within the floor and the ceiling of the product at
+    // the two ends of the roll.
+    let (least, most) = (
+        f64::from(s.view(hero).attack_damage_min),
+        f64::from(s.view(hero).attack_damage_max),
     );
+    let armor = f64::from(s.view(foe).armor.to_f32());
+    let armor_mult = 1.0 - 0.06 * armor / (1.0 + 0.06 * armor.abs());
+    let dealt = |crit: f64| {
+        (least * crit * armor_mult).floor() as i32..=(most * crit * armor_mult).ceil() as i32
+    };
+    for swing in &swings {
+        let crit = if swing.critical { 1.6 } else { 1.0 };
+        assert!(
+            dealt(crit).contains(&swing.damage),
+            "Crystalys swing {swing:?} outside {:?}",
+            dealt(crit)
+        );
+    }
 
     // 2. Daedalus (225%) rolls first and never stacks multiplicatively with Crystalys.
     s.hero(hero).item("item_greater_crit");
@@ -294,9 +302,11 @@ fn maelstrom_chain_lightning_pierces_evasion_bounces_and_skips_fog() {
         .damaged_any()
         .by_item(ItemId::MAELSTROM)
         .count();
-    assert!(
-        (2..=4).contains(&total_bounces),
-        "Chain Lightning bounces up to 4 targets (got {total_bounces})"
+    // `chain_strikes` 4 within `chain_radius` 650: Pudge and the three creeps in sight, each once;
+    // the creep in the fog 2600 east is never struck.
+    assert_eq!(
+        total_bounces, 4,
+        "Chain Lightning strikes the four enemies in sight"
     );
     s.expect_no_damage(hero, mark, fog_creep);
 }

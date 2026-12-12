@@ -560,8 +560,9 @@ fn cheese_is_eaten_for_2500_health_and_1500_mana_on_a_wait_of_its_own() {
     s.hero(rad)
         .use_item(ItemId::CHEESE)
         .until_cast_within(1.s());
-    assert!((s.view(rad).hp - (hp0 + 2500).min(max_hp)).abs() <= 5);
-    assert!((s.view(rad).mana - 1500.min(max_mana)).abs() <= 5);
+    // Restores 2500 health and 1500 mana at once, up to the maxima.
+    assert_eq!(s.view(rad).hp, (hp0 + 2500).min(max_hp));
+    assert_eq!(s.view(rad).mana, 1500.min(max_mana));
     assert_eq!(s.view(rad).item(ItemId::CHEESE).charges, Some(1));
     s.hero(rad)
         .try_use_item(ItemId::CHEESE)
@@ -582,8 +583,9 @@ fn royale_with_cheese_is_eaten_for_3000_health_and_2000_mana() {
     s.hero(rad)
         .use_item(ItemId::ROYALE_WITH_CHEESE)
         .until_cast_within(1.s());
-    assert!((s.view(rad).hp - (hp0 + 3000).min(max_hp)).abs() <= 5);
-    assert!((s.view(rad).mana - 2000.min(max_mana)).abs() <= 5);
+    // Restores 3000 health and 2000 mana at once, up to the maxima.
+    assert_eq!(s.view(rad).hp, (hp0 + 3000).min(max_hp));
+    assert_eq!(s.view(rad).mana, 2000.min(max_mana));
     assert!(!s.view(rad).has_item(ItemId::ROYALE_WITH_CHEESE));
 }
 

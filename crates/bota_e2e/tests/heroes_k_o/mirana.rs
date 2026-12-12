@@ -28,7 +28,12 @@ fn mirana_starstorm_primary_secondary_bkb_and_talents() {
     let hits = ev.damaged(foe).by_ability(Ab::STARFALL);
     let times = hits.times();
     assert!(times.len() == 2 && times[0] > cast_t && times[1] > times[0]);
-    assert!((360..=440).contains(&hits.total()));
+    // 300 primary, 80% secondary. Round each magical hit up separately.
+    let keep = 10000 - s.view(foe).magic_resist_bp();
+    assert_eq!(
+        hits.amounts(),
+        [300, 240].map(|raw| (raw * keep + 9999) / 10000)
+    );
 
     // L10R (-2s CD -> 10s) & L20R (+150 damage) + 7.42a BKB magical damage check.
     s.hero(mirana)
@@ -38,10 +43,11 @@ fn mirana_starstorm_primary_secondary_bkb_and_talents() {
     s.activate_bkb(foe);
     let bkb_mark = s.checkpoint();
     s.hero(mirana).cast(Ab::STARFALL).until_cast();
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(mirana).ability_cooldown_remaining(Ab::STARFALL),
         10.s(),
-        150.ms(),
+        0.ms(),
         "L10R 10s CD",
     );
     wait_ab_hit(&mut s, mirana, bkb_mark, foe, Ab::STARFALL, 2.s());
@@ -182,11 +188,12 @@ fn mirana_moonlight_shadow_global_invis_fade_refade_talents_and_reset() {
     s.hero(mirana).cast(Ab::MOONLIGHT_SHADOW).until_cast();
     assert!(s.view(mirana).move_speed.to_int() > ms_before && s.view(mirana).evasion > ev_before);
     s.expect_no_status(mirana, Sf::INVISIBLE);
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(mirana)
             .ability_cooldown_remaining(Ab::MOONLIGHT_SHADOW),
         70.s(),
-        200.ms(),
+        0.ms(),
         "L25L 70s CD",
     );
 
@@ -231,7 +238,7 @@ fn mirana_celestial_quiver_empowers_items_only_on_its_own_attack() {
         } else {
             Fixed::from_int(6)
         };
-        assert!((base_armor - s.view(foe).armor - expected).abs() <= Fixed::from_ratio(1, 50));
+        assert_eq!(base_armor - s.view(foe).armor, expected);
     }
 }
 
@@ -258,10 +265,7 @@ fn mirana_celestial_quiver_autocast_leaves_tower_attacks_unempowered() {
         s.view(mirana).ability_charges(Ab::CELESTIAL_QUIVER),
         charges_before
     );
-    assert!(
-        (base_armor - s.unit_view(tower).armor - Fixed::from_int(6)).abs()
-            <= Fixed::from_ratio(1, 50)
-    );
+    assert_eq!(base_armor - s.unit_view(tower).armor, Fixed::from_int(6));
 }
 
 #[test]
@@ -356,11 +360,10 @@ fn mirana_sacred_arrow_impact_leaves_vision_for_3110_ms() {
     s.wait_until(0.6.s(), "Impact vision expires at 3.11s", |s| {
         s.entity_of(mirana, foe).is_none()
     });
-    assert_duration_approx(
-        s.game_time() - impact_at,
-        3110.ms(),
-        150.ms(),
-        "3.11s impact vision",
+    // 3.11 s of impact vision covers 93 complete frames.
+    assert_eq!(
+        bota_e2e::frames(s.game_time() - impact_at),
+        3110 * 30 / 1000
     );
 }
 

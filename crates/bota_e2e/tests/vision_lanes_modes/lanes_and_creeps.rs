@@ -430,8 +430,10 @@ fn late_wave_spawn_rank_and_out_of_lane_slow_with_safelane_pull_exemption() {
             );
             for rp in ranged {
                 let d = isqrt64(rp.distance_squared(center)) >> 16;
+                // Dota 7.42a's ranged spawners sit 288 to 347 behind the melee rank
+                // (`rules::WAVE_SPAWN_RANK`).
                 assert!(
-                    (250..=400).contains(&d),
+                    (288..=347).contains(&d),
                     "{team:?} lane {lane} ranged dist {d}"
                 );
             }

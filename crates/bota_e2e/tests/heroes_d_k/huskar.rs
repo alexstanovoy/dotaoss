@@ -154,7 +154,11 @@ fn berserkers_blood_scaling_l20_talent_and_break() {
     let v = s.view(huskar);
     let (low_as, low_mr, low_regen) = (v.attack_speed, v.magic_resist, v.hp_regen);
     assert_eq!(low_as - full_as, 320);
-    assert!((low_mr.raw - Fixed::from_ratio(4908, 10_000).raw).abs() <= 64);
+    // Berserker’s Blood blocks 30% of the remaining damage.
+    assert_eq!(
+        low_mr,
+        Fixed::from_ratio(10_000 - (10_000 - 2725) * 70 / 100, 10000)
+    );
     assert!(low_regen > full_regen + Fixed::from_int(50));
 
     // L20R talent: +30% STR HP regen.
@@ -241,10 +245,11 @@ fn life_break_dispel_scepter_range_taunt_bkb_pierce_and_cd_talent() {
     assert_eq!(s.view(foe).attack_speed, 113);
 
     s.hero(huskar).cast_on(Ab::LIFE_BREAK, foe).until_cast();
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(huskar).ability_cooldown_remaining(Ab::LIFE_BREAK),
         6.s(),
-        150.ms(),
+        0.ms(),
         "L20L -5s Life Break L3 CD must be 6s",
     );
     s.expect_no_effect(huskar, Ef::STROKE_OF_FATE_SLOW);
@@ -341,7 +346,7 @@ fn huskar_inner_fire_knocks_nearby_enemies_to_four_hundred_units() {
     s.advance(1.5.s());
     s.expect_status(axe, StatusFlags::SILENCED);
     let d = dist_units(origin, s.view(axe).pos);
-    assert!((390..=410).contains(&d), "knocked to {d}u (expected ~400u)");
+    assert_eq!(d, 400);
 }
 
 #[test]
@@ -359,7 +364,7 @@ fn huskar_inner_fire_min_knockback_and_life_break_linkens() {
     s.hero(huskar).cast(Ab::INNER_FIRE).until_cast();
     s.advance(1.3.s());
     s.expect_effect(axe, Ef::HUSKAR_INNER_FIRE_DISARM);
-    assert!((24..=26).contains(&dist_units(before, s.view(axe).pos)));
+    assert_eq!(dist_units(before, s.view(axe).pos), 25);
 
     // 2. Life Break triggers Linken's Sphere on cast without leaping.
     s.hero(axe).at(arena_east(500)).stop();

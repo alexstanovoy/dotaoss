@@ -76,7 +76,7 @@ fn shard_firestorm_waves_and_burn_keep_separate_clocks_through_real_bkb() {
         .cast_on(Ab::FIRESTORM, ARENA_WEST)
         .until_cast();
     let cd1 = sc.view(uc).ability_cooldown_remaining(Ab::FIRESTORM);
-    assert!(((cd0.as_secs_f64() - cd1.as_secs_f64()) - 5.0).abs() < 0.25);
+    assert_eq!(cd0 - cd1, 5.s());
 
     let m = s.checkpoint();
     s.hero(u).cast_on(Ab::FIRESTORM, u);
@@ -175,7 +175,8 @@ fn dark_portal_fountain_shortcut_and_death_remove_both_endpoints() {
         .map(|&p| s.actor_view(p).pos)
         .min_by_key(|&p| p.distance_squared(f))
         .unwrap();
-    assert!((dist_units(far, f) - 1425).abs() <= 2);
+    // Diagonal projection truncates each component, then dist_units floors the length.
+    assert!((1424..=1425).contains(&dist_units(far, f)));
 
     s.hero(u).suicide();
     assert_eq!(

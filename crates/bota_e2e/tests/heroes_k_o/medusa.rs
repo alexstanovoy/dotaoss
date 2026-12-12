@@ -47,7 +47,8 @@ fn medusa_base_stats_and_mana_shield_absorption_unbreakable_and_scaling() {
     let mp_before = s.view(medusa).mana;
     assert_eq!(pure_dmg(&mut s, 100), [2]);
     let mp_lost_l1 = mp_before - s.view(medusa).mana;
-    assert!((45..=52).contains(&mp_lost_l1));
+    // Level 1 absorbs 98 damage at 2.1 per mana. Remaining whole mana floors.
+    assert_eq!(mp_lost_l1, (98 * 10 + 20) / 21);
 
     // Mana Shield is NOT breakable in 7.42.
     s.break_passives(medusa, 4.s());
@@ -65,7 +66,7 @@ fn medusa_base_stats_and_mana_shield_absorption_unbreakable_and_scaling() {
     // At 0 mana, almost full 80 Pure hits HP directly (tiny 1-tick mana regen may soak <= 1).
     s.hero(medusa).set_pools(100, 0);
     let hit = pure_dmg(&mut s, 80);
-    assert!(hit.len() == 1 && (78..=80).contains(&hit[0]));
+    assert_eq!(hit, [79]);
 }
 
 #[test]
@@ -254,10 +255,11 @@ fn medusa_stone_gaze_facing_petrify_bkb_phys_amp_and_teardown() {
     s.hero(medusa)
         .cast(Ab::STONE_GAZE)
         .until_effect(medusa, Ef::STONE_GAZE);
+    // Fixed-point arithmetic gives the value exactly.
     assert_fixed_near(
         s.view(medusa).move_speed,
         ms_before.mul_ratio(3, 2),
-        Fixed::from_ratio(1, 50),
+        Fixed::ZERO,
         "+50% MS",
     );
     s.wait_effect(foe, Ef::STONE_GAZE_FACING);
@@ -299,10 +301,11 @@ fn stone_gaze_facing_applies_both_slows_before_the_global_stats_pass() {
     s.hero(medusa)
         .cast(Ab::STONE_GAZE)
         .until_effect(foe, Ef::STONE_GAZE_FACING);
+    // Fixed-point arithmetic gives the value exactly.
     assert_fixed_near(
         s.view(foe).move_speed,
         base_ms.mul_ratio(65, 100),
-        Fixed::from_ratio(1, 50),
+        Fixed::ZERO,
         "-35% MS",
     );
     assert_eq!(s.view(foe).attack_speed, base_as - 35);
@@ -414,13 +417,30 @@ fn medusa_split_shot_reduces_primary_target_attack_damage() {
         Seat::dire(HeroId::LION).east(300),
     ])
     .build();
+    let (lo, hi) = (
+        s.view(medusa).attack_damage_min,
+        s.view(medusa).attack_damage_max,
+    );
     let off_dmg = hit_dmg(&mut s, lion, medusa, lion);
     s.advance(0.7.s());
     s.hero(medusa)
         .cast(Ab::SPLIT_SHOT)
         .until_effect(medusa, Ef::MEDUSA_SPLIT_SHOT);
     let on_dmg = hit_dmg(&mut s, lion, medusa, lion);
-    assert!((on_dmg - off_dmg / 2).abs() <= 4 && on_dmg * 100 <= off_dmg * 56);
+    // Roll independently, then halve the primary shot before Lion's armor.
+    let roll = |raw, percent| {
+        bota_core::Damage::whole(raw)
+            .percent(percent)
+            .mitigate(bota_proto::DamageKind::Physical, s.view(lion).armor, 0)
+            .ceil()
+    };
+    for (amount, pct) in [(off_dmg, 100), (on_dmg, 50)] {
+        assert!(
+            (roll(lo, pct)..=roll(hi, pct)).contains(&amount),
+            "{amount} for {pct}%"
+        );
+    }
+    assert!(on_dmg * 100 <= off_dmg * 56);
 }
 
 #[test]

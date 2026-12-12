@@ -48,11 +48,10 @@ fn beastmaster_l1_stats_inner_beast_aura_scaling_break_and_talents() {
     // L10: +27 AS from Inner Beast + 20.7 from AGI = +47.7.
     s.hero(b).level(10);
     s.advance(200.ms());
-    assert!(
-        (exact_attack_speed(&s.view(b)) - as1 - Fixed::from_ratio(477, 10))
-            .abs()
-            .raw
-            < 128
+    // Each level contributes the same truncated Q16.16 agility increment.
+    assert_eq!(
+        exact_attack_speed(&s.view(b)) - as1,
+        Fixed::from_int(27) + Fixed::from_ratio(23, 10).mul_ratio(9, 1)
     );
 
     s.break_passives(b, 4.s());
@@ -118,12 +117,7 @@ fn beastmaster_summon_razorback_boar_poison_and_cap() {
     s.unit(boars[0])
         .attack(foe)
         .until_effect(foe, Ef::BOAR_POISON);
-    assert!(
-        (s.view(foe).move_speed - Fixed::from_ratio(924, 5))
-            .abs()
-            .raw
-            < 64
-    );
+    assert_eq!(s.view(foe).move_speed, Fixed::from_ratio(280 * 66, 100));
 }
 
 #[test]
@@ -208,14 +202,9 @@ fn beastmaster_scepter_thunderhide_order_pulses_drum_and_resummon_lock() {
     });
     assert_eq!(ab_hits(&s, b, m, foe, slam), [117, 117, 117]);
     assert!(s.unit_view(hide).mana < 355);
-    assert!(
-        (s.view(foe)
-            .effect_duration(Ef::THUNDERHIDE_SLAM)
-            .unwrap()
-            .as_secs_f64()
-            - 2.0)
-            .abs()
-            < 0.1
+    assert_eq!(
+        s.view(foe).effect_duration(Ef::THUNDERHIDE_SLAM),
+        Some(2.s())
     );
 
     // Hero damage locks resummon for 3.0s.
@@ -515,7 +504,7 @@ fn beastmaster_shard_wild_axes_attack_duration_accounts_for_status_resistance() 
     assert_eq!(s.view(ursa).status_resist, Fixed::from_ratio(1, 2));
     s.hero(b).attack(ursa).until_effect(ursa, Ef::WILD_AXES_AMP);
     let dur = s.view(ursa).effect_duration(Ef::WILD_AXES_AMP).unwrap();
-    assert!((dur.as_secs_f64() - 5.0).abs() < 0.15, "got {dur:?}");
+    assert_eq!(dur, 5.s());
 }
 
 #[test]
@@ -589,5 +578,5 @@ fn beastmaster_primal_roar_shove_pierces_debuff_immunity() {
         .until_cast();
     s.advance(0.65.s());
     let d = dist_units(s.view(lion).pos, p0);
-    assert!((295..=305).contains(&d), "got {d}");
+    assert_eq!(d, 300);
 }

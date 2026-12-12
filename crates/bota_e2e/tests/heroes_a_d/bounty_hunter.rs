@@ -173,7 +173,7 @@ fn friendly_shadow_cooldown_scales_with_shadow_walk_rank() {
             .until_cast();
         s.expect_effect(ally, Ef::BOUNTY_HUNTER_WIND_WALK);
         let cd = s.view(b).ability_cooldown_remaining(Ab::FRIENDLY_SHADOW);
-        assert!((cd.as_secs_f64() - exp).abs() < 0.2, "rank {rank}: {cd:?}");
+        assert_eq!(cd, exp.s(), "rank {rank}");
     }
 }
 

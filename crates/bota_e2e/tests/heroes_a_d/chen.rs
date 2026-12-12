@@ -138,6 +138,7 @@ fn a_persuaded_centaur_pays_its_creep_gold_and_withholds_chens_xp_share() {
         } else {
             s.hero(foe).damage_on(centaur, 1000, DamageKind::Pure);
         }
+        let start = s.game_time();
         let (g0, cxp0, fxp0) = (
             s.player(foe).unreliable_gold().unwrap(),
             s.player(c).xp,
@@ -150,15 +151,14 @@ fn a_persuaded_centaur_pays_its_creep_gold_and_withholds_chens_xp_share() {
             s.player(foe).xp - fxp0,
             s.player(c).xp - cxp0,
         );
-        assert!(
-            (48..=58).contains(&paid) && (45..=48).contains(&fxp),
-            "p={persuaded}, paid={paid}, fxp={fxp}"
-        );
-        if persuaded {
-            assert!(cxp <= 3, "withholds Chen XP, got {cxp}");
-        } else {
-            assert!((45..=48).contains(&cxp) && (cxp - fxp).abs() <= 1);
-        }
+        // Centaur Conqueror pays 49..54 unreliable gold. Halve its 90 XP,
+        // subtracting the passive XP shared by both heroes (first at 1s, then every 1.2s).
+        assert!((49..=54).contains(&paid));
+        let passive = if persuaded { cxp } else { cxp - 45 };
+        assert_eq!(fxp, 45 + passive);
+        let elapsed = (s.game_time() - start).as_nanos();
+        let period = 1_200_000_000;
+        assert!(((elapsed / period) as i32..=elapsed.div_ceil(period) as i32).contains(&passive));
     }
 }
 

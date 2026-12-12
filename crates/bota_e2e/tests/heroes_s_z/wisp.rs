@@ -41,10 +41,10 @@ fn wisp_l1_stats_and_equilibrium_innate_scales_with_hp_and_self_heal_once() {
         })
         .damaged(foe)
         .total();
-    assert!(
-        dmg_full > dmg_low + 8 && dmg_full >= 303 && dmg_low <= 296,
-        "full={dmg_full}, low={dmg_low}"
-    );
+    // Level 1 Pudge keeps 73%. Dagon 1 deals 400. Equilibrium scales the
+    // 430 basis-point bonus with Io's health share.
+    let hit = |amp: i64| ((400 * (10000 + amp) * 73 + 999999) / 1_000_000) as i32;
+    assert_eq!((dmg_full, dmg_low), (hit(430), hit(43)));
 
     // L30 at 50% HP: Equilibrium is 12.7% -> +6.35%, which raises Io's own heal twice: as his
     // outgoing heal and as the heal he receives (Dota 7.42a, build 6997: see

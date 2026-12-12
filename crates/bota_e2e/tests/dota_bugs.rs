@@ -586,11 +586,11 @@ fn dota_bug_siege_creep_vs_tower_damage() {
         .damaged(dire_t1)
         .by_source(siege.id())
         .total();
-    // Dire mid T1 has 12 armor -> multiplier = 1 - (0.06*12)/(1 + 0.06*12) = 1/1.72 ≈ 0.5814.
-    // Siege creep (35..46) * 2.5 * 0.5814 ≈ 51..67 exact (Dota truncates intermediate integer steps).
+    // Dire mid T1 has 12 armor -> multiplier = 1 - (0.06*12)/(1 + 0.06*12) = 1/1.72.
+    // Siege creep `AttackDamageMin..Max` 35..46 * 2.5 / 1.72 = 50.87..66.86: whole 50..=67.
     assert!(
-        (51..=67).contains(&dmg),
-        "expected exact 250% Siege vs T1 damage in 51..=67, got {dmg}"
+        (50..=67).contains(&dmg),
+        "expected 250% Siege vs T1 damage in 50..=67, got {dmg}"
     );
 }
 

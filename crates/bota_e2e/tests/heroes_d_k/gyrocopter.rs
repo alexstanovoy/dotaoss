@@ -302,10 +302,11 @@ fn flak_cannon_charges_bkb_undispellable_and_talents() {
     s.activate_bkb(foe2);
 
     s.hero(gyro).cast(Ab::FLAK_CANNON).until_cast();
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(gyro).ability_cooldown_remaining(Ab::FLAK_CANNON),
         18.s(),
-        300.ms(),
+        0.ms(),
         "L25R -6s Flak CD (24s -> 18s)",
     );
     // Undispellable (survives enemy Cyclone dispel).
@@ -395,10 +396,11 @@ fn call_down_cast_range_three_line_strikes_slow_dispel_and_cooldown_talent() {
     s.hero(gyro)
         .cast_on(Ab::CALL_DOWN, arena_east(400))
         .until_cast();
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(gyro).ability_cooldown_remaining(Ab::CALL_DOWN),
         45.s(),
-        400.ms(),
+        0.ms(),
         "L15L -10s Call Down L3 CD must be 45s",
     );
 

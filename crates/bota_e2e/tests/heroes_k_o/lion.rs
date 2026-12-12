@@ -115,25 +115,21 @@ fn hex_instant_cast_ms_120_controls_illusion_kill_linkens_and_talents() {
     s.hero(lion).cast_on(Ab::HEX, dispeller).until_cast();
     assert_eq!(s.view(dispeller).move_speed, Fixed::from_int(120));
     s.hero(lion).refresh().cast_on(Ab::HEX, foe).until_cast();
+    // Check before the two item orders spend time.
+    assert_eq!(s.view(lion).ability_cooldown_remaining(Ab::HEX), 12.s());
     let fv = s.view(foe);
     assert_eq!(fv.move_speed, Fixed::from_int(165));
     assert!(fv.is_silenced() && fv.is_muted() && fv.is_disarmed() && !fv.is_broken());
     s.hero(foe).item("item_wind_lace");
     assert_eq!(s.view(foe).move_speed, Fixed::from_int(180));
     s.hero(foe).item("item_yasha");
+    // Fixed-point arithmetic gives the value exactly.
     assert_fixed_near(
         s.view(foe).move_speed,
         Fixed::from_ratio(1908, 10),
-        Fixed::from_ratio(1, 5),
+        Fixed::ZERO,
         "190.8 MS",
     );
-    assert_duration_approx(
-        s.view(lion).ability_cooldown_remaining(Ab::HEX),
-        12.s(),
-        100.ms(),
-        "L4 Hex CD",
-    );
-
     // L15 -2s Hex CD + L25 +250 AoE Hex destroys Manta illusions and hexes nearby foe2.
     s.wait_status_end(foe, Sf::HEXED);
     s.spawn_manta_illusions(foe);
@@ -143,10 +139,11 @@ fn hex_instant_cast_ms_120_controls_illusion_kill_linkens_and_talents() {
         .refresh();
     let target_id = real_pudge_id(&s, lion, foe);
     s.hero(lion).cast_on(Ab::HEX, target_id).until_cast();
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(lion).ability_cooldown_remaining(Ab::HEX),
         10.s(),
-        100.ms(),
+        0.ms(),
         "L15 Hex CD",
     );
     assert_eq!(s.view(foe).allied_illusions_of(HeroId::PUDGE).count(), 0);
@@ -339,10 +336,11 @@ fn to_hell_and_back_debuff_amp_and_respawn_spell_amp() {
     s.wait_respawn(foe1);
     s.wait_status_end(foe2, Sf::HEXED);
     s.hero(lion).refresh().cast_on(Ab::HEX, foe2).until_cast();
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(foe2).effect_duration(Ef::LION_VOODOO).unwrap(),
         3.2.s(),
-        60.ms(),
+        0.ms(),
         "base Hex",
     );
 
@@ -375,12 +373,14 @@ fn earth_spike_deals_damage_after_half_second_air_time_while_stunning_immediatel
     assert_eq!(s.view(foe).hp, max_hp);
 
     s.wait_for_damage_on(lion, foe, 1.s());
-    assert_duration_approx(s.game_time() - impact_t, 0.5.s(), 40.ms(), "0.5s air time");
+    // On the 30 Hz tick grid the duration is exact.
+    assert_duration_approx(s.game_time() - impact_t, 0.5.s(), 0.ms(), "0.5s air time");
     s.wait_status_end(foe, Sf::STUNNED);
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.game_time() - impact_t,
         1.3.s(),
-        40.ms(),
+        0.ms(),
         "total L1 stun is 1.3s",
     );
 }

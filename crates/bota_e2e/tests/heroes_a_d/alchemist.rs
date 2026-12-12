@@ -107,17 +107,20 @@ fn chemical_rage_dispel_bat_regen_movespeed_and_l20_talent() {
     s.wait_until(1.s(), "Diffusal slows Alch", |s| {
         s.view(a).move_speed < fx(290)
     });
-    let bat_ms = |s: &TestServer| {
+    // The wire floors BAT * 100 / attack speed to whole milliseconds. Keep fractional agility.
+    let check_bat = |s: &TestServer, bat_ms: i64| {
         let v = s.view(a);
-        ((i64::from(v.attack_time) * i64::from(v.attack_speed) + 50) / 100) as i32
+        let speed = i64::from(bota_core::exact_attack_speed(v.as_view()).raw);
+        assert_eq!(i64::from(v.attack_time), bat_ms * 100 * 65536 / speed);
     };
-    assert!((bat_ms(&s) - 1700).abs() <= 15);
+    check_bat(&s, 1700);
     s.hero(a)
         .cast(Ab::CHEMICAL_RAGE)
         .until_effect(a, Ef::CHEMICAL_RAGE);
-    assert!((bat_ms(&s) - 1000).abs() <= 15 && s.view(a).move_speed.to_int() == 330);
+    check_bat(&s, 1000);
+    assert_eq!(s.view(a).move_speed.to_int(), 330);
     s.hero(a).talent(TalentSlot(5));
-    assert!((bat_ms(&s) - 900).abs() <= 15);
+    check_bat(&s, 900);
 }
 
 #[test]

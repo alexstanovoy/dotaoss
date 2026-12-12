@@ -645,8 +645,10 @@ fn diagonal_move_direction_avoids_fixed_point_overflow() {
         rules::MAP_SIZE as f32 - before.y.to_f32(),
     );
     let (len, dist) = (to_x.hypot(to_y), elapsed_secs * 315.0);
-    assert!(((after.x - before.x).to_f32() - dist * to_x / len).abs() < 2.0);
-    assert!(((after.y - before.y).to_f32() - dist * to_y / len).abs() < 2.0);
+    // 315 x 0.5 s along the line to the corner; 15 fixed-point steps and the f32 check round
+    // by well under a thousandth.
+    assert!(((after.x - before.x).to_f32() - dist * to_x / len).abs() < 1e-3);
+    assert!(((after.y - before.y).to_f32() - dist * to_y / len).abs() < 1e-3);
 }
 
 #[test]

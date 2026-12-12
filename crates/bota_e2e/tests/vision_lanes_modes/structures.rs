@@ -137,16 +137,16 @@ fn assert_tower_tier_cadence(tier: u8, hp: i32, armor: i32, low: i32, high: i32)
             _ => None,
         })
         .collect();
-    assert!(
-        (36..=37).contains(&(shots.len() - 1)),
-        "tier {tier}: got {}",
-        shots.len() - 1
-    );
+    // 9/11 s apart, 37 shots fit in 30 s (the 37th after the first is due at 30.27 s).
+    assert_eq!(shots.len() - 1, 36, "tier {tier}: got {}", shots.len() - 1);
     for (k, &(t, dmg)) in shots.iter().enumerate() {
         let elapsed_ms = t.saturating_sub(first_t).as_millis() as i64;
         let expected_ms = ((k as i64) * 9000 + 5) / 11;
+        // A shot lands on the first tick at or after its time on the 9/11 s schedule, and the
+        // first shot's own rounding shifts the rest: within one 33.3 ms tick either way, plus
+        // the millisecond rounding.
         assert!(
-            (elapsed_ms - expected_ms).abs() <= 40,
+            (elapsed_ms - expected_ms).abs() <= 34,
             "tier {tier} shot {k}: {elapsed_ms}ms vs {expected_ms}ms"
         );
         if k < 15 {
@@ -350,6 +350,7 @@ fn fountain_fury_swipes_stacks_splash_and_twelve_second_expiry() {
         );
     }
     for (&sp, &full) in splashes.iter().zip(&shots) {
+        // A quarter of the unrounded shot; the shot and the splash each round to whole health.
         assert!((sp - (full * 25) / 100).abs() <= 1);
     }
     assert_eq!(
@@ -744,7 +745,11 @@ fn backdoor_protection_tiers_damage_reduction_heal_rate_and_creep_linger() {
     assert!(after_hit < s.unit_view(t2).max_hp);
     s.advance(1.s());
     let healed = s.unit_view(t2).hp - after_hit;
-    assert!((85..=95).contains(&healed) || s.unit_view(t2).hp == s.unit_view(t2).max_hp);
+    // 90 health a second, up to the maximum.
+    assert_eq!(
+        healed,
+        rules::BACKDOOR_HEAL_PER_SECOND.min(s.unit_view(t2).max_hp - after_hit)
+    );
 
     s.hero(dire).destroy(t2).destroy(t3);
     let rax = s.barracks(rad, Team::Radiant, rules::LANE_MID, false);
@@ -798,9 +803,34 @@ fn backdoor_protection_tiers_damage_reduction_heal_rate_and_creep_linger() {
     s.wait_until(1.s(), "creep drops BD", |s| !has_backdoor(s, dire, rax));
 
     let (open_hero, open_illu) = (hit_rax(&mut s, true), hit_rax(&mut s, false));
-    assert!((open_illu as f64 / open_hero as f64 - 0.132).abs() <= 0.04);
-    assert!((prot_hero as f64 / open_hero as f64 - 0.50).abs() <= 0.06);
-    assert!((prot_illu as f64 / open_illu as f64 - 0.25).abs() <= 0.06);
+    // Manta copies base damage, excluding item attack bonuses. Apply the image's
+    // 33% output and 40% structure factor, then hero vs building (50%), armor
+    // and backdoor protection (50% for heroes and 25% for illusions).
+    let armor = s.unit_view(rax).armor;
+    let check = |unit: &bota_proto::UnitView, ill: bool, open: i32, protected: i32| {
+        let hit = |raw, bd| {
+            let damage = bota_core::Damage::whole(raw);
+            let damage = if ill {
+                damage.percent(33).percent(40)
+            } else {
+                damage
+            };
+            damage
+                .percent(50)
+                .mitigate(DamageKind::Physical, armor, 0)
+                .percent(bd)
+                .ceil()
+        };
+        for (value, bd) in [(open, 100), (protected, if ill { 25 } else { 50 })] {
+            assert!(
+                (hit(unit.attack_damage_min, bd)..=hit(unit.attack_damage_max, bd))
+                    .contains(&value),
+                "{value} with {bd}%"
+            );
+        }
+    };
+    check(s.view(dire).as_view(), false, open_hero, prot_hero);
+    check(s.unit_view(illu).as_view(), true, open_illu, prot_illu);
 
     let mark = s.checkpoint();
     s.hero(dire).damage_on(rax, 400, DamageKind::Physical);
@@ -809,7 +839,7 @@ fn backdoor_protection_tiers_damage_reduction_heal_rate_and_creep_linger() {
         .since(mark)
         .damaged_unit(rax.id())
         .amounts()[0];
-    assert!((open_spell - 2 * held_spell).abs() <= 1);
+    assert_eq!(held_spell, (open_spell + 1) / 2);
     let hp_unprot = s.unit_view(rax).hp;
     s.advance(1.s());
     assert!(s.unit_view(rax).hp < s.unit_view(rax).max_hp && s.unit_view(rax).hp <= hp_unprot + 10);

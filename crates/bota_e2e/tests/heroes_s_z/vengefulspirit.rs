@@ -239,7 +239,7 @@ fn retribution_and_scepter_strong_illusion_full_respawn_survival_shard_hex_and_r
     s.unit(lion).remove_hero();
     s.wait_for_effect_end(ill, Ef::LION_VOODOO, 4.s());
 
-    // Strong Illusion casts Shard Magic Missile through real order path (294..=300 on killer + 340 bounce).
+    // Strong Illusion casts Shard Magic Missile through real order path. Retribution adds 20% before the killer’s 2767 bp resistance.
     let creep = s.spawn_demo_melee_creep(vs, Team::Dire, east(s.view(foe).pos, 200));
     let log = s.measure(vs, |s| {
         s.unit(ill).cast_on(Ab::MAGIC_MISSILE, foe).until_cast();
@@ -247,7 +247,7 @@ fn retribution_and_scepter_strong_illusion_full_respawn_survival_shard_hex_and_r
     });
     let mm_dmg = log.damaged(foe).by(Ab::MAGIC_MISSILE).amounts();
     assert!(
-        mm_dmg.len() == 1 && (294..=300).contains(&mm_dmg[0]),
+        mm_dmg == [(340 * 120 * (10000 - 2767) + 999999) / 1_000_000],
         "{mm_dmg:?}"
     );
     assert_eq!(log.damaged(creep).by(Ab::MAGIC_MISSILE).amounts(), [340]);

@@ -708,11 +708,16 @@ fn illusion_copies_hp_percent_not_raw_hp() {
     let max_hp = s.view(axe).max_hp;
     s.set_hp(axe, max_hp / 2);
     let illu = s.spawn_manta_illusions(axe)[0];
-    let iv = s.unit_view(illu);
-    let pct = iv.hp * 100 / iv.max_hp.max(1);
+    // The illusion copies Axe's health fraction onto its own maximum: hp x its maximum / his,
+    // rounded, so between the floor and the ceiling of that product.
+    let (iv, hero_hp) = (s.unit_view(illu), s.view(axe).hp);
+    let (lo, hi) = (
+        hero_hp * iv.max_hp / max_hp,
+        (hero_hp * iv.max_hp + max_hp - 1) / max_hp,
+    );
     assert!(
-        (48..=52).contains(&pct),
-        "illusion copies ~50% HP not raw HP (got {}/{}, {pct}%)",
+        (lo..=hi).contains(&iv.hp),
+        "illusion copies the health fraction: {}/{} from {hero_hp}/{max_hp}",
         iv.hp,
         iv.max_hp
     );

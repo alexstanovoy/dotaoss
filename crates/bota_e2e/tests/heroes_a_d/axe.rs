@@ -42,8 +42,9 @@ fn axe_base_stats_one_man_army_solo_linger_illusions_break_and_armor_feed() {
     // Real ally within 700u lingers 3.0s (half at 1.5s, 0 after 3.0s), then refreshes when leaving.
     s.hero(ally).at(arena_east(200)).hold();
     s.advance(1.5.s());
-    let half = fx(25) + (exp_str - fx(25)) * Fixed::from_ratio(1, 2);
-    assert!((s.view(a).attributes.strength - half).abs() <= Fixed::from_ratio(1, 8));
+    // The arrival, stop and hold orders precede the 45-frame window.
+    let half = fx(25) + (exp_str - fx(25)).mul_ratio(90 - 3 - 45, 90);
+    assert_eq!(s.view(a).attributes.strength, half);
     s.advance(1.7.s());
     assert_eq!(s.view(a).attributes.strength, fx(25));
     s.hero(ally).at(arena_east(900)).hold();
@@ -64,7 +65,7 @@ fn axe_base_stats_one_man_army_solo_linger_illusions_break_and_armor_feed() {
     let d_reg = (rules::HP_REGEN_PER_STRENGTH * called.attributes.strength
         - rules::HP_REGEN_PER_STRENGTH * str0)
         * fx(rules::TICKS_PER_SECOND as i32);
-    assert!((called.hp_regen - reg0 - d_reg).abs() <= Fixed::from_ratio(1, 50));
+    assert_eq!(called.hp_regen - reg0, d_reg);
 
     // Wait for Call expiry, then Break disables OMA; L20R +15 STR applies cleanly.
     s.wait_until(4.s(), "Call armor ends", |s| s.view(a).armor == arm0);
@@ -378,7 +379,9 @@ fn counter_helix_scepter_reduces_only_physical_damage_to_axe_after_block() {
     assert!(land_attack(&mut s, bb, a) * 2 < atk_a0);
     assert_eq!((quill(&mut s), dagon(&mut s)), (q0, d0));
     s.hero(ally).at(arena_east(260)).set_pools(100, 100).hold();
-    assert!((land_attack(&mut s, bb, ally) - atk_ally0).abs() <= 15);
+    // The two independent rolls span the base damage spread before positive armor.
+    let spread = s.view(bb).attack_damage_max - s.view(bb).attack_damage_min;
+    assert!(land_attack(&mut s, bb, ally).abs_diff(atk_ally0) <= spread as u32);
 }
 
 #[test]

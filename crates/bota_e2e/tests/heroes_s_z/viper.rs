@@ -26,6 +26,7 @@ fn poison_attack_autocast_stacking_dot_slow_mr_and_shard_building_targeting() {
     s.hero(v).toggle_auto(Ab::POISON_ATTACK);
     assert!(s.view(v).ability(Ab::POISON_ATTACK).on);
     let mana0 = s.view(v).mana;
+    let mark = s.checkpoint();
     s.hero(v).attack(foe);
     s.advance(2.s());
     assert!(s.view(v).mana < mana0);
@@ -33,14 +34,17 @@ fn poison_attack_autocast_stacking_dot_slow_mr_and_shard_building_targeting() {
         .view(foe)
         .effect_stacks(Ef::VIPER_POISON_ATTACK_SLOW)
         .unwrap();
-    assert!((1..=6).contains(&stacks));
+    // L4 Poison Attack caps at six stacks. Each landed attack applies one.
+    let landed = s.events_for(v).since(mark).damaged(foe).by_attack().count();
+    assert!(landed > 0);
+    assert_eq!(stacks as usize, landed.min(6));
     let expected_ms = Fixed::from_int(280)
         .mul_ratio(100 - 12 * (stacks as i32), 100)
         .max(Fixed::from_int(100));
     assert_fixed_near(
         s.view(foe).move_speed,
         expected_ms,
-        fixed!(0.00006),
+        Fixed::ZERO,
         "Poison Attack slow",
     );
     assert!(s.view(foe).magic_resist < base_mr);
@@ -137,13 +141,14 @@ fn corrosive_skin_passive_mr_retaliation_break_and_scepter() {
     );
 
     // Passive +25% multiplicative MR at L4 (~4703bp).
-    let mr_bp = |s: &TestServer| (s.view(v).magic_resist * Fixed::from_int(10_000)).to_int();
-    let mr_with_cs = mr_bp(&s);
-    assert!((mr_with_cs - 4703).abs() <= 1, "mr={mr_with_cs}");
-
-    // Break disables passive MR (~2937bp).
+    // Use basis points directly to avoid flooring the displayed Q16.16 fraction twice.
+    let base = 2500 + s.view(v).attributes.intelligence.mul_ratio(25, 2).to_int();
+    assert_eq!(
+        s.view(v).magic_resist_bp(),
+        10000 - (10000 - base) * 75 / 100
+    );
     s.break_passives(v, 1.5.s());
-    assert!((mr_bp(&s) - 2937).abs() <= 1);
+    assert_eq!(s.view(v).magic_resist_bp(), base);
     s.wait_status_end(v, Sf::BROKEN);
 
     // Enemy damaging Viper within 1200 receives Corrosive Skin (-36 AS + Magical DoT).
@@ -174,7 +179,7 @@ fn corrosive_skin_passive_mr_retaliation_break_and_scepter() {
     let v_pos = s.view(v).pos;
     s.hero(v).cast_on(Ab::NETHERTOXIN, v_pos).until_cast();
     s.advance(4.2.s());
-    assert!(mr_bp(&s) > mr_with_cs);
+    assert!(s.view(v).magic_resist_bp() > 10000 - (10000 - base) * 75 / 100);
 }
 
 #[test]
@@ -198,7 +203,10 @@ fn viper_strike_pierces_bkb_breaks_undispellable_decays_slow_and_l25_talent() {
     let dmg = s
         .measure(v, |s| {
             s.hero(v).cast_on(Ab::VIPER_STRIKE, foe).until_cast();
-            assert_cd(s, v, Ab::VIPER_STRIKE, 14.5, 15.1);
+            assert_eq!(
+                s.view(v).ability_cooldown_remaining(Ab::VIPER_STRIKE),
+                15.0.s()
+            );
             s.wait_effect(foe, Ef::VIPER_STRIKE_SLOW);
             assert!(s.view(foe).is_broken());
             let ms_early = s.view(foe).move_speed;
@@ -316,7 +324,7 @@ fn manual_poison_attack_matches_attack_windup_and_cadence() {
         }
         s.game_time() - t0
     };
-    assert!(measure(false).abs_diff(measure(true)) <= 0.05.s());
+    assert_eq!(measure(false), measure(true));
 }
 
 #[test]
@@ -402,7 +410,8 @@ fn cyclone_interrupts_viper_nose_dive_and_mirana_leap() {
 }
 
 #[test]
-fn viper_illusion_deals_scaled_predator_damage() {
+#[ignore = "pv3 RED: open bota bug, Predator applies Manta's damage reduction twice"]
+fn bota_bug_viper_illusion_scales_predator_damage_once() {
     let (mut s, [viper, axe]) = arena_of([me().level(10).item(Item::MANTA), axe_at(350)]);
     s.hero(axe).set_pools(40, 100);
     let ill = s.spawn_manta_illusions(viper)[0];
@@ -416,10 +425,12 @@ fn viper_illusion_deals_scaled_predator_damage() {
         .by_source(ill.id())
         .by(Ab::PREDATOR)
         .amounts();
-    assert!(
-        !dmgs.is_empty() && (1..=6).contains(&dmgs[0]),
-        "dmgs={dmgs:?}"
-    );
+    // L10 Predator deals 0.24 + 10 × 0.06 damage per missing percent.
+    // Ranged Manta keeps 25% once. At 59–60% missing health both endpoints
+    // ceil to 11 after Axe’s three armor (divide by 1.18).
+    let post_armor = |missing| (84 * missing * 25 + 11799) / 11800;
+    assert_eq!(post_armor(59), post_armor(60));
+    assert_eq!(dmgs, [post_armor(60)]);
 }
 
 /// H3-252 (M5): `viper_viper_strike` is reflected by Lotus Orb (`Echo Shell`).

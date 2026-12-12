@@ -26,12 +26,13 @@ fn phase_boots_melee_vs_ranged_speed_bonus() {
     s.hero(ranged).use_item("item_phase_boots").until_cast();
     let m_pct = (s.view(melee).move_speed - m_base).to_f32() / m_base.to_f32();
     let r_pct = (s.view(ranged).move_speed - r_base).to_f32() / r_base.to_f32();
+    // Phase Boots: +20% melee, +10% ranged, of the speed with the boots.
     assert!(
-        (m_pct - 0.20).abs() < 0.02,
+        (m_pct - 0.20).abs() < 1e-4,
         "melee phase ~+20%, got {m_pct}"
     );
     assert!(
-        (r_pct - 0.10).abs() < 0.02,
+        (r_pct - 0.10).abs() < 1e-4,
         "ranged phase ~+10%, got {r_pct}"
     );
 }
@@ -52,7 +53,8 @@ fn blink_dagger_1200_clamp_aether_lens_and_item_used_event() {
     .item_uses()
     .item(ItemId::BLINK_DAGGER)
     .assert_any();
-    assert!((1195..=1205).contains(&(s.view(hero).pos.x - p0.x).to_int()));
+    // Aimed past range, the full `blink_range` 1200.
+    assert_eq!((s.view(hero).pos.x - p0.x).to_int(), 1200);
 
     s.hero(hero)
         .at(p0)
@@ -60,7 +62,8 @@ fn blink_dagger_1200_clamp_aether_lens_and_item_used_event() {
         .item(ItemId::AETHER_LENS)
         .use_item_on(ItemId::BLINK_DAGGER, offset(p0, 1300, 0))
         .until_cast();
-    assert!((1295..=1305).contains(&(s.view(hero).pos.x - p0.x).to_int()));
+    // Aether Lens adds 200 to the cast range: aimed 1300 away, the hero lands there.
+    assert_eq!((s.view(hero).pos.x - p0.x).to_int(), 1300);
 }
 
 #[test]
@@ -89,7 +92,8 @@ fn yasha_sny_movement_speed_non_stacking_lineage() {
     assert_eq!(s.view(hero).move_speed, ms_y1, "two Yashas count once");
     s.hero(hero).item(ItemId::SANGE_AND_YASHA);
     let ms_sny = s.view(hero).move_speed;
-    assert!(ms_sny > ms_y1 && (ms_sny.to_f32() / base_ms - 1.10).abs() < 0.02);
+    // Sange and Yasha +10% of the base 305: 335.5.
+    assert!(ms_sny > ms_y1 && (ms_sny.to_f32() / base_ms - 1.10).abs() < 1e-5);
 }
 
 #[test]
@@ -191,6 +195,7 @@ fn morbid_mask_lifesteal_on_hero_and_zero_on_courier() {
     ])
     .build();
     let hp0 = s.view(hero).hp;
+    let start = s.game_time();
     let dmg = s
         .measure(hero, |s| {
             s.hero(hero).attack(foe).until_hit();
@@ -198,7 +203,13 @@ fn morbid_mask_lifesteal_on_hero_and_zero_on_courier() {
         .damaged(foe)
         .by_attack()
         .total();
-    assert!(((s.view(hero).hp - hp0) as f32 - dmg as f32 * 0.18).abs() < 8.0);
+    bota_e2e::assert_lifesteal(
+        s.view(hero).hp - hp0,
+        dmg,
+        18,
+        s.view(hero).hp_regen.raw,
+        s.game_time() - start,
+    );
 
     let foe_cour = s.courier_unit(foe);
     s.unit(foe_cour).at(offset(ARENA_WEST, 0, 90));
@@ -222,13 +233,20 @@ fn voodoo_mask_spell_lifesteal_on_magical_damage() {
     .facing_each_other()
     .build();
     let hp0 = s.view(sf).hp;
+    let start = s.game_time();
     let dmg = s
         .measure(sf, |s| {
             s.hero(sf).cast(AbilityId::RAZE_NEAR).until_cast();
         })
         .damaged(pudge)
         .total();
-    assert!(((s.view(sf).hp - hp0) as f32 - dmg as f32 * 0.15).abs() < 6.0);
+    bota_e2e::assert_lifesteal(
+        s.view(sf).hp - hp0,
+        dmg,
+        15,
+        s.view(sf).hp_regen.raw,
+        s.game_time() - start,
+    );
 }
 
 #[test]
@@ -374,7 +392,9 @@ fn ghost_form_ethereal_4s_disarm_phys_immune_30pct_magic_in_flight_loss_and_basi
         .damaged(hero)
         .by_ability(AbilityId::DRAGON_SLAVE)
         .total();
-    assert!((mag_eth as f32 / mag_base as f32 - 1.30).abs() < 0.04);
+    // Ethereal takes 30% more magic damage: 1.3 times the unrounded base hit, which is within one
+    // of the shown one; each total rounds.
+    assert!(((mag_base - 1) * 13 / 10..=((mag_base + 1) * 13 + 9) / 10).contains(&mag_eth));
 
     // 3. Offensive basic dispel ends Ghost Form; undispelled lasts 4.0s.
     s.hero(foe).use_item_on("item_disperser", hero).until_cast();
@@ -711,11 +731,21 @@ fn holy_locket_heal_amp_does_not_amplify_physical_lifesteal() {
         s.deal_damage(sven, axe, 1000, DamageKind::Pure);
         s.hero(sven).stop();
         let hp_before = s.view(axe).hp;
-        s.hero(axe).attack(sven).until_hit_on(sven);
-        s.view(axe).hp - hp_before
+        let start = s.game_time();
+        let damage = s.hero(axe).attack(sven).until_hit_on(sven).damage_on(sven);
+        let gain = s.view(axe).hp - hp_before;
+        // Locket also changes strength. Test the same 18% rule on each actual hit.
+        bota_e2e::assert_lifesteal(
+            gain,
+            damage,
+            18,
+            s.view(axe).hp_regen.raw,
+            s.game_time() - start,
+        );
+        gain
     };
-    let (heal_plain, heal_locket) = (run_lifesteal(false), run_lifesteal(true));
-    assert!(heal_plain >= 20 && (heal_locket - heal_plain).abs() <= 4);
+    assert!(run_lifesteal(false) >= 20);
+    assert!(run_lifesteal(true) >= 20);
 }
 
 #[test]

@@ -41,29 +41,27 @@ fn dragon_slave_hits_bkb_triggers_fiery_soul_slow_burn_and_l10l_cd() {
     s.hero(foe).spell_immune(10.s());
 
     let (hp0, foe_pos) = (s.view(foe).hp, s.view(foe).pos);
-    s.hero(lina)
-        .cast_on(Ab::DRAGON_SLAVE, foe_pos)
-        .until_damage_on(foe);
+    s.hero(lina).cast_on(Ab::DRAGON_SLAVE, foe_pos).until_cast();
+    // The projectile travels after the cooldown starts.
+    assert_eq!(
+        s.view(lina).ability_cooldown_remaining(Ab::DRAGON_SLAVE),
+        8.s()
+    );
+    s.wait_for_damage_on(lina, foe, 1.s());
     assert!(s.view(foe).hp < hp0);
     s.expect_effect(lina, Ef::LINA_FIERY_SOUL);
     s.expect_effect(foe, Ef::LINA_SLOW_BURN);
-    assert_duration_approx(
-        s.view(lina).ability_cooldown_remaining(Ab::DRAGON_SLAVE),
-        8.s(),
-        300.ms(),
-        "base L4 Dragon Slave CD is 8s",
-    );
-
     // L10L (-3s Dragon Slave CD -> 5s).
     s.hero(lina)
         .talent("special_bonus_unique_lina_1")
         .refresh()
         .cast_on(Ab::DRAGON_SLAVE, foe_pos)
         .until_cast();
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(lina).ability_cooldown_remaining(Ab::DRAGON_SLAVE),
         5.s(),
-        100.ms(),
+        0.ms(),
         "L10L Dragon Slave CD is 5s",
     );
 }
@@ -170,10 +168,11 @@ fn flame_cloak_scepter_grants_unobstructed_mr_spell_amp_and_no_fiery_soul() {
         .refresh()
         .cast(Ab::FLAME_CLOAK)
         .until_effect(lina, Ef::LINA_FLAME_CLOAK);
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(lina).effect_duration(Ef::LINA_FLAME_CLOAK).unwrap(),
         8.s(),
-        50.ms(),
+        0.ms(),
         "Flame Cloak lasts 8s",
     );
     assert_eq!(
@@ -201,10 +200,11 @@ fn laguna_blade_delay_linkens_shard_supercharged_and_l20r_cd() {
 
     // Cast once to observe base 50s CD, then L20R (-20s -> 30s) + Shard Supercharged (12 stacks).
     s.hero(lina).cast_on(Ab::LAGUNA_BLADE, foe).until_cast();
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(lina).ability_cooldown_remaining(Ab::LAGUNA_BLADE),
         50.s(),
-        150.ms(),
+        0.ms(),
         "base L3 Laguna CD is 50s",
     );
     s.expect_effect(foe, Ef::LINA_LAGUNA_BLADE);
@@ -219,10 +219,11 @@ fn laguna_blade_delay_linkens_shard_supercharged_and_l20r_cd() {
     s.hero(foe).refresh().item(ItemId::LINKENS_SPHERE);
     let hp_linkens = s.view(foe).hp;
     s.hero(lina).cast_on(Ab::LAGUNA_BLADE, foe).until_cast();
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(lina).ability_cooldown_remaining(Ab::LAGUNA_BLADE),
         30.s(),
-        150.ms(),
+        0.ms(),
         "L20R Laguna CD is 30s",
     );
     s.advance(0.5.s());
@@ -296,7 +297,11 @@ fn laguna_blade_lotus_orb_reflects_once_and_supercharged_trims_on_expiry() {
         .cast_on(Ab::LAGUNA_BLADE, foe)
         .until_hit_on(lina)
         .damage_on(lina);
-    assert!((200..=350).contains(&reflected));
+    // Level 1 Laguna Blade is 360 magical, once through Lina’s resistance.
+    assert_eq!(
+        reflected,
+        (360 * (10000 - s.view(lina).magic_resist_bp()) + 9999) / 10000
+    );
 
     // Supercharged expires after 5s; Fiery Soul stacks trim from 12 back down to 7.
     s.wait_effect_end(lina, Ef::LINA_SUPER_CHARGED);

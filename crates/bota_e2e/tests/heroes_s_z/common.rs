@@ -6,7 +6,7 @@ pub(crate) use bota_proto::{
 };
 pub(crate) use bota_testkit::{
     ARENA_EAST, ARENA_WEST, DurationExt, IntoActor, Seat, SeatHandle, TestServer, UnitHandle,
-    arena_east, assert_fixed_near, dist_units, east, fixed,
+    arena_east, assert_fixed_near, dist_units, east,
 };
 
 pub(crate) fn duel(rad: Seat, dire: Seat) -> (TestServer, [SeatHandle; 2]) {
@@ -101,11 +101,6 @@ pub(crate) fn assert_no_dmg(
     act: impl FnOnce(&mut TestServer),
 ) {
     s.measure(viewer, act).damaged(victim).assert_none();
-}
-
-pub(crate) fn assert_cd(s: &TestServer, seat: SeatHandle, ab: Ab, lo: f64, hi: f64) {
-    let cd = s.view(seat).ability_cooldown_remaining(ab);
-    assert!(cd >= lo.s() && cd <= hi.s(), "{ab:?} cd={cd:?}");
 }
 
 pub(crate) fn summons(s: &TestServer, seat: SeatHandle, ab: Ab) -> Vec<UnitHandle> {

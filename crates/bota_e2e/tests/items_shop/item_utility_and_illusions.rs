@@ -132,7 +132,8 @@ fn aeon_disk_combo_breaker_ignores_neutrals_clamps_70_pct_and_escalates_cd() {
     s.expect_effect(sven, EffectId::AEON_DISK_BUFF);
     s.expect_no_status(sven, StatusFlags::STUNNED);
     let floor = max_hp * 70 / 100;
-    assert!((s.view(sven).hp - floor).abs() <= 4);
+    // Aeon Disk leaves the hero at 70% of its maximum.
+    assert_eq!(s.view(sven).hp, floor);
     assert!(s.view(sven).item_cooldown("item_aeon_disk") >= 104.s());
 
     let log = s.measure(sven, |s| {
@@ -416,7 +417,8 @@ fn mjollnir_static_charge_procs_225_magic_with_one_second_icd() {
         .since(mk)
         .damaged(foe)
         .by_item("item_mjollnir");
-    assert!((q.amounts()[0] - expected).abs() <= 2);
+    // `static_damage` 225 Magical through the resistance, rounded either way.
+    assert!((expected - 1..=expected + 1).contains(&q.amounts()[0]));
     assert!(q.times()[1].saturating_sub(q.times()[0]) >= 950.ms());
 }
 

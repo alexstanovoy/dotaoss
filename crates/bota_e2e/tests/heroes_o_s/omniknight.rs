@@ -78,10 +78,11 @@ fn purification_friendly_only_bkb_pure_damage_shard_recast_and_talents() {
 
     // Base L4 cooldown is 12s; L20L talent reduces cooldown to 9s.
     s.hero(omni).cast_on(Ab::PURIFICATION, omni).until_cast();
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(omni).ability_cooldown_remaining(Ab::PURIFICATION),
         12.s(),
-        100.ms(),
+        0.ms(),
         "base L4 Purification cooldown",
     );
     s.hero(omni)
@@ -112,10 +113,11 @@ fn purification_friendly_only_bkb_pure_damage_shard_recast_and_talents() {
         .by(Ab::PURIFICATION)
         .kind(DamageKind::Pure)
         .total();
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(omni).ability_cooldown_remaining(Ab::PURIFICATION),
         9.s(),
-        100.ms(),
+        0.ms(),
         "L20L Purification cooldown",
     );
     assert!(s.view(omni).hp - self_hp0 >= 450 && pure_dmg >= 450);
@@ -202,11 +204,12 @@ fn hammer_of_purity_pure_damage_slow_heal_break_and_talents() {
             .total()
             >= 150
     );
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(omni)
             .ability_cooldown_remaining(Ab::HAMMER_OF_PURITY),
         3.5.s(),
-        150.ms(),
+        0.ms(),
         "L15R Hammer of Purity cooldown (4.0s -> 3.5s)",
     );
     s.expect_effect(foe, Ef::HAMMER_OF_PURITY_SLOW);
@@ -271,10 +274,11 @@ fn guardian_angel_physical_immunity_in_world_scepter_global_and_l15l_cooldown() 
     ]);
 
     s.hero(omni).cast(Ab::GUARDIAN_ANGEL).until_cast();
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(omni).ability_cooldown_remaining(Ab::GUARDIAN_ANGEL),
         80.s(),
-        150.ms(),
+        0.ms(),
         "L3 Guardian Angel base cooldown",
     );
     s.expect_effect(omni, Ef::GUARDIAN_ANGEL);
@@ -295,10 +299,11 @@ fn guardian_angel_physical_immunity_in_world_scepter_global_and_l15l_cooldown() 
         .refresh()
         .set_pools(40, 100);
     s.hero(omni).cast(Ab::GUARDIAN_ANGEL).until_cast();
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(omni).ability_cooldown_remaining(Ab::GUARDIAN_ANGEL),
         60.s(),
-        150.ms(),
+        0.ms(),
         "L15L Guardian Angel cooldown",
     );
     s.wait_effect(far_ally, Ef::GUARDIAN_ANGEL);
@@ -405,10 +410,7 @@ fn hammer_of_purity_universal_hero_ability_draft() {
         .total();
     let hammer = bota_core::heroes::omniknight::data::OMNIKNIGHT_HAMMER_OF_PURITY_V;
     let expected = hammer.bonus_damage.at(0).int() + white * hammer.base_damage.at(0).int() / 100;
-    assert!(
-        (dealt - expected).abs() <= 2,
-        "dealt={dealt} exp={expected}"
-    );
+    assert_eq!(dealt, expected);
 }
 
 #[test]
@@ -450,8 +452,11 @@ fn hammer_of_purity_healing_includes_the_physical_attack_against_a_hero() {
     let pure_only_pulse = (30 + 53 * 25 / 100) * 40 / 400;
     let valid_pulses: Vec<i32> = (53..=63)
         .filter(|&roll| {
-            let mit = bota_core::mitigate(roll, DamageKind::Physical, axe_armor, 0);
-            (mit - phys_report).abs() <= 1 || (mit - (phys_report - 1)).abs() <= 1
+            // A single physical packet rounds up after armor.
+            bota_core::Damage::whole(roll)
+                .mitigate(DamageKind::Physical, axe_armor, 0)
+                .ceil()
+                == phys_report
         })
         .map(|roll| ((30 + 53 * 25 / 100) + roll) * 40 / 400)
         .collect();

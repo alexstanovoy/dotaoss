@@ -57,7 +57,10 @@ fn winter_wyvern_l1_stats_and_eldwurms_edda_unlock_consume_respawn_and_reset() {
     assert_eq!(int_after, int0 + Fixed::from_int(11));
     assert_eq!(s.view(ww).ability_level(Ab::ARCTIC_BURN), Some(5));
     s.hero(ww).cast(Ab::ARCTIC_BURN).until_cast();
-    assert_cd(&s, ww, Ab::ARCTIC_BURN, 18.2, 18.6);
+    assert_eq!(
+        s.view(ww).ability_cooldown_remaining(Ab::ARCTIC_BURN),
+        18.5.s()
+    );
     // Cannot consume twice.
     s.hero(ww)
         .try_order(Order::ConsumeEdda {
@@ -296,7 +299,10 @@ fn cold_embrace_allies_only_physical_immune_heals_and_shard_damage_buff() {
 
     // Base CD 15s, Shard cuts to 11s.
     s.hero(ww).cast_on(Ab::COLD_EMBRACE, ww).until_cast();
-    assert_cd(&s, ww, Ab::COLD_EMBRACE, 14.5, 15.1);
+    assert_eq!(
+        s.view(ww).ability_cooldown_remaining(Ab::COLD_EMBRACE),
+        15.0.s()
+    );
     s.wait_for_effect_end(ww, Ef::COLD_EMBRACE, 5.s());
 
     s.hero(ww)
@@ -305,7 +311,10 @@ fn cold_embrace_allies_only_physical_immune_heals_and_shard_damage_buff() {
         .set_pools(45, 100);
     let dmg0 = s.view(ww).attack_damage_min;
     s.hero(ww).cast_on(Ab::COLD_EMBRACE, ww).until_cast();
-    assert_cd(&s, ww, Ab::COLD_EMBRACE, 10.5, 11.1);
+    assert_eq!(
+        s.view(ww).ability_cooldown_remaining(Ab::COLD_EMBRACE),
+        11.0.s()
+    );
     s.expect_effect(ww, Ef::COLD_EMBRACE);
     assert!(s.view(ww).is_stunned());
 

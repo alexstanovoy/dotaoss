@@ -15,6 +15,7 @@ fn slark_dark_pact_delay_pulses_strong_dispel_and_non_lethal_self_damage() {
         me().level(7).learn(Ab::DARK_PACT, 4).pools(1, 100),
         pudge_at(260),
     );
+    let mark = s.checkpoint();
     let foe_hp_before = s.view(foe).hp;
 
     s.hero(hero).cast(Ab::DARK_PACT).until_cast();
@@ -31,11 +32,17 @@ fn slark_dark_pact_delay_pulses_strong_dispel_and_non_lethal_self_damage() {
         s.is_alive(hero) && s.view(hero).hp >= 1,
         "self-damage is non-lethal"
     );
-    let foe_lost = foe_hp_before - s.view(foe).hp;
-    assert!(
-        (200..=240).contains(&foe_lost),
-        "expected ~225 net damage, got {foe_lost}"
+    // L4 deals 300 in ten pulses. Separate the hits from Pudge's passive regeneration.
+    let pulse = (30 * (10000 - s.view(foe).magic_resist_bp()) + 9999) / 10000;
+    assert_eq!(
+        s.events_for(hero)
+            .since(mark)
+            .damaged(foe)
+            .by(Ab::DARK_PACT)
+            .amounts(),
+        [pulse; 10]
     );
+    assert!(s.view(foe).hp < foe_hp_before);
 }
 
 #[test]
@@ -516,9 +523,9 @@ fn force_staff_breaks_slark_pounce_leash() {
         .until_cast();
     s.wait_forced_move_end(axe);
     s.expect_no_effect(axe, Ef::POUNCE_LEASH);
-    let moved = dist(s.view(axe).pos, pos0);
-    assert!(
-        (moved - 600.0).abs() < 1e-3,
-        "Force Staff under BKB pushes 600u, got {moved}"
+    // Force Staff displaces 600 units. Round the f64 distance to the wire’s Q16.16 grid.
+    assert_eq!(
+        (dist(s.view(axe).pos, pos0) * 65536.0).round() as i64,
+        600 * 65536
     );
 }

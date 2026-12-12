@@ -121,7 +121,10 @@ fn trample_hits_bkb_mr_talent_ignores_blink_jump_and_respects_break() {
     // L10L +25% MR during Trample combines multiplicatively with base MR.
     let mr0 = s.view(pb).magic_resist_bp();
     s.hero(pb).cast(Ab::TRAMPLE).until_cast();
-    assert!(((s.view(pb).magic_resist_bp() - mr0) - (10_000 - mr0) * 25 / 100).abs() <= 5);
+    assert_eq!(
+        s.view(pb).magic_resist_bp(),
+        10000 - (10000 - mr0) * 75 / 100
+    );
 
     // Walking deals Magical step damage through BKB.
     assert_dmg_by(&mut s, pb, foe, Ab::TRAMPLE, |s| {

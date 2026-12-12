@@ -155,10 +155,11 @@ fn time_walk_dash_backtrack_scepter_reverse_and_talents() {
         .refresh()
         .cast_on(Ab::TIME_WALK, ARENA_WEST)
         .until_cast();
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         cd_base.saturating_sub(s.view(fv).ability_cooldown_remaining(Ab::TIME_WALK)),
         1.s(),
-        35.ms(),
+        0.ms(),
         "L20L reduces Time Walk CD by 1s",
     );
 
@@ -383,7 +384,8 @@ fn time_dilation_shard_bonus_fades_over_its_duration() {
         .until_effect(fv, Ef::TIME_DILATION_SELFBUFF);
     assert_eq!(s.view(fv).attack_speed - base_as, 17);
     s.advance(3.s());
-    assert!((7..=10).contains(&(s.view(fv).attack_speed - base_as)));
+    // At half the six-second duration, the remaining attack speed rounds down.
+    assert_eq!(s.view(fv).attack_speed - base_as, 17 / 2);
     s.wait_effect_end(fv, Ef::TIME_DILATION_SELFBUFF);
     assert_eq!(s.view(fv).attack_speed, base_as);
 }

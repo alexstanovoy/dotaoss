@@ -231,13 +231,13 @@ fn enigma_demonic_summoning_spends_flat_health_and_adds_current_health_to_eidolo
         s.hero(enigma)
             .cast_on(Ab::DEMONIC_CONVERSION, ARENA_WEST)
             .until_cast();
-        assert!((hp_before - s.view(enigma).hp - cost).abs() <= 2);
+        assert_eq!(hp_before - s.view(enigma).hp, cost);
 
         let expected = 180 + (i32::from(rank) - 1) * 20 + (hp_before - cost) * 3 / 100;
         let summons = s.summons_of(enigma);
         assert_eq!(summons.len(), 3);
         for eid in summons {
-            assert!((s.unit_view(eid).max_hp - expected).abs() <= 1);
+            assert_eq!(s.unit_view(eid).max_hp, expected);
         }
     }
 }
@@ -309,7 +309,7 @@ fn enigma_black_hole_level_two_deals_all_135_damage_per_second() {
         .damaged(foe)
         .by_ability(Ab::BLACK_HOLE)
         .total();
-    assert!((130..=145).contains(&dmg), "got {dmg}");
+    assert_eq!(dmg, 135);
 }
 
 #[test]
@@ -530,8 +530,13 @@ fn enigma_eidolon_l4_stats_and_splits_while_enigma_dead() {
         .until_cast();
     let eidolons = s.wait_summons(enigma, Ab::DEMONIC_CONVERSION, 3);
     let e0 = s.unit_view(eidolons[0]);
-    assert!((e0.magic_resist_bp() - 6000).abs() <= 50 && e0.armor == Fixed::from_int(5));
-    assert!((e0.hp_regen - Fixed::from_int(4)).abs() < Fixed::from_ratio(1, 100));
+    assert!(e0.magic_resist_bp() == 6000 && e0.armor == Fixed::from_int(5));
+    assert_eq!(
+        e0.hp_regen,
+        Fixed {
+            raw: (4 * Fixed::ONE.raw + 29) / 30 * 30
+        }
+    );
     assert_eq!(
         (e0.attack_damage_min, e0.attack_damage_max, e0.attack_point),
         (48, 54, 200)

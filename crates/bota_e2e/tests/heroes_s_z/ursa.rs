@@ -39,12 +39,12 @@ fn earthshock_hop_root_in_place_stun_interrupt_bkb_shard_l25_charges_and_refresh
         .by(Ab::EARTHSHOCK)
         .amounts();
     let hopped = dist_units(start_pos, s.view(ursa).pos);
-    assert!((200..=260).contains(&hopped), "hopped {hopped}u");
+    assert_eq!(hopped, 250);
     assert_eq!(hits, [190]);
     assert_fixed_near(
         s.view(foe).move_speed,
         Fixed::from_int(168),
-        fixed!(0.001),
+        Fixed::ZERO,
         "Earthshock -40% slow",
     );
 
@@ -113,10 +113,7 @@ fn overpower_attack_speed_slow_resist_missed_charge_building_charge_and_l25_tale
         .use_item("item_shivas_guard")
         .until_effect(ursa, Ef::SHIVAS_GUARD_BLAST);
     let ms_slowed = s.view(ursa).move_speed;
-    assert!(
-        ms_slowed > ms0.mul_ratio(73, 100)
-            && (ms_slowed - ms0.mul_ratio(775, 1000)).abs() <= Fixed::from_int(2)
-    );
+    assert!(ms_slowed > ms0.mul_ratio(73, 100) && ms_slowed == ms0.mul_ratio(775, 1000));
     s.dispel(ursa, false, false);
 
     // Missed attack (Windrun 100% evasion) still consumes an Overpower charge.
@@ -221,7 +218,10 @@ fn enrage_damage_reduction_status_resist_strong_dispel_and_scepter_while_stunned
         .until_cast();
     assert!(!s.view(ursa).is_stunned());
     assert_eq!(s.view(ursa).status_resist, Fixed::from_ratio(75, 100));
-    assert_cd(&s, ursa, Ab::URSA_ENRAGE, 17.8, 18.0);
+    assert_eq!(
+        s.view(ursa).ability_cooldown_remaining(Ab::URSA_ENRAGE),
+        18.0.s()
+    );
 
     let dmg = s
         .measure(ursa, |s| {

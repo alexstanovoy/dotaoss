@@ -150,12 +150,7 @@ fn scorched_earth_pulses_every_second_after_cast_and_none_on_cast() {
     let q = log.damaged_unit(creep.id()).by_ability(Ab::SCORCHED_EARTH);
     assert_eq!(q.amounts(), vec![20, 20, 20, 20]);
     for (idx, t) in q.times().into_iter().enumerate() {
-        assert!(
-            t.saturating_sub(cast_time)
-                .as_millis()
-                .abs_diff((idx as u128 + 1) * 1000)
-                <= 50
-        );
+        assert_eq!(bota_e2e::frames(t - cast_time), (idx as i32 + 1) * 30);
     }
 }
 
@@ -173,12 +168,7 @@ fn doom_burns_immediately_on_commit_then_every_second() {
     let amounts = q.amounts();
     assert!(amounts.len() == 4 && amounts.iter().all(|&a| a == amounts[0] && a > 0));
     for (idx, t) in q.times().into_iter().enumerate() {
-        assert!(
-            t.saturating_sub(cast_time)
-                .as_millis()
-                .abs_diff(idx as u128 * 1000)
-                <= 50
-        );
+        assert_eq!(bota_e2e::frames(t - cast_time), idx as i32 * 30);
     }
 }
 
@@ -387,7 +377,7 @@ fn an_infernal_blade_paid_from_soul_ring_mana_is_not_taken_again_when_the_grant_
     let mana_before = s.view(doom).mana;
     s.wait_effect_end(doom, Ef::SOUL_RING_BUFF);
     let dropped = mana_before - s.view(doom).mana;
-    assert!((132..=138).contains(&dropped), "dropped {dropped}");
+    assert_eq!(dropped, 170 - 35);
 }
 
 #[test]

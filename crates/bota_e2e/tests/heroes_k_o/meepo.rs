@@ -196,10 +196,11 @@ fn three_clones_mirror_the_b17_items_and_share_dagons_cooldown() {
     let cd = s.view(meepo).item_cooldown(ItemId::DAGON);
     assert!(cd > 10.s());
     for &c in &clones {
+        // On the 30 Hz tick grid the duration is exact.
         assert_duration_approx(
             s.unit_view(c).item_cooldown(ItemId::DAGON),
             cd,
-            100.ms(),
+            0.ms(),
             "clone Dagon CD",
         );
     }
@@ -250,7 +251,7 @@ fn killing_any_meepo_kills_all_four_for_one_kill_and_one_bounty() {
             ),
             (1, 1, 1, ctrl_xp)
         );
-        assert!((s.player(foe).gold.expect("gold") - ctrl_gold).abs() <= 5);
+        assert_eq!(s.player(foe).gold.expect("gold"), ctrl_gold);
     }
 }
 
@@ -337,12 +338,13 @@ fn the_shard_pick_up_spends_its_mana_and_cooldown_and_the_throw_keeps_to_its_ran
     s.hero(meepo)
         .cast_on(Ab::DIVIDED_WE_STAND, carried)
         .until_cast();
-    assert!((38..=40).contains(&(mp0 - s.view(meepo).mana)));
+    assert_eq!(mp0 - s.view(meepo).mana, 40);
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(meepo)
             .ability_cooldown_remaining(Ab::DIVIDED_WE_STAND),
         20.s(),
-        200.ms(),
+        0.ms(),
         "rank 2 Shard DWS CD",
     );
     s.expect_effect(carried, Ef::FLING_CARRIED);
@@ -434,12 +436,8 @@ fn the_poof_talent_shortens_its_cast_point_by_three_quarters_of_a_second() {
         s.hero(meepo).cast_on(Ab::POOF, meepo).until_cast();
         s.game_time() - t0
     };
-    assert_duration_approx(
-        measure(false) - measure(true),
-        750.ms(),
-        120.ms(),
-        "Poof cast-point talent",
-    );
+    // Poof takes 1.5s. The talent reduces it to 0.75s, rounded up to 23 frames.
+    assert_eq!(bota_e2e::frames(measure(false) - measure(true)), 45 - 23);
 }
 
 #[test]
@@ -843,7 +841,11 @@ fn fling_partner_share_resolves_through_saves_without_feeding_fatal_bonds() {
             .use_item_on(ItemId::DAGON, meepo)
             .until_hit();
         let carrier_dmg = s.events_for(meepo).since(mark).damaged(meepo).amounts();
-        assert!(carrier_dmg.len() == 1 && (130..=165).contains(&carrier_dmg[0]));
+        // Dagon 1 splits 400 equally, then the carrier mitigates its half.
+        assert_eq!(
+            carrier_dmg,
+            [(200 * (10000 - s.view(meepo).magic_resist_bp()) + 9999) / 10000]
+        );
         let clone_dmg = s.events_for(meepo).since(mark).damaged(clone).amounts();
         match mode {
             "plain" => assert_eq!(clone_dmg, carrier_dmg),
@@ -904,12 +906,7 @@ fn divided_we_stand_apportions_flat_item_bonuses_across_meepo_bodies() {
     assert_eq!((m1.attack_speed - m0.0, c1.attack_speed - c0.0), (30, 30));
     let (d_m_hp, d_c_hp) = (m1.hp_regen - m0.1, c1.hp_regen - c0.1);
     let (d_m_mp, d_c_mp) = (m1.mana_regen - m0.2, c1.mana_regen - c0.2);
-    assert!(
-        d_m_hp > Fixed::ZERO
-            && (d_m_hp - d_c_hp).abs() <= Fixed::from_ratio(1, 20)
-            && d_m_mp > Fixed::ZERO
-            && (d_m_mp - d_c_mp).abs() <= Fixed::from_ratio(1, 20)
-    );
+    assert!(d_m_hp > Fixed::ZERO && d_m_hp == d_c_hp && d_m_mp > Fixed::ZERO && d_m_mp == d_c_mp);
 }
 
 #[test]
@@ -925,9 +922,7 @@ fn meepo_geomancy_slows_enemies_when_attacking_from_the_river() {
         .root_self(10.s())
         .disarm_self(10.s());
     s.hero(meepo).at(river).attack(axe).until_hit();
-    assert!(
-        (s.view(axe).move_speed - Fixed::from_ratio(3087, 10)).abs() < Fixed::from_ratio(1, 1000)
-    );
+    assert!(s.view(axe).move_speed == Fixed::from_ratio(3087, 10));
 }
 
 #[test]
@@ -1156,11 +1151,10 @@ fn meepo_shard_fling_travels_at_1000_speed_instead_of_instant_teleport() {
     s.wait_until(1.4.s(), "flung clone reaches target", |s| {
         s.unit_view(clone).pos.within(axe_pos, Fixed::from_int(32))
     });
-    assert_duration_approx(
-        s.game_time() - cast_time,
-        0.6.s(),
-        80.ms(),
-        "600u Fling at 1000 u/s",
+    // Fling starts moving after launch. It travels 600 units at 1000/s.
+    assert_eq!(
+        bota_e2e::frames(s.game_time() - cast_time),
+        1 + 600 * 30 / 1000
     );
 }
 
@@ -1217,7 +1211,15 @@ fn meepo_divided_we_stand_apportions_item_proc_chance_across_clones() {
         measure_mkb_procs(3),
     );
     assert!(
-        p1 >= 26 && p2 < p1 && p4 < p2 && p4 <= 14,
+        // Central 99.9% intervals for 40 MKB attempts with proc chance 80% / bodies.
+        // Starting at zero misses, propagate P(hit on try n)=min(1,n*C), resetting
+        // on hit, with C=0.75, 0.201547414, 0.055704043 for 80, 40 and 20 percent.
+        (h1, h2, h4) == (40, 40, 40)
+            && (26..=38).contains(&p1)
+            && (11..=22).contains(&p2)
+            && (4..=13).contains(&p4)
+            && p2 < p1
+            && p4 < p2,
         "1={p1}/{h1}, 2={p2}/{h2}, 4={p4}/{h4}"
     );
 }

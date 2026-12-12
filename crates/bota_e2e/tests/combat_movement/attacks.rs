@@ -164,6 +164,8 @@ fn ranged_uphill_attacks_miss_while_level_ground_hits() {
         .iter()
         .filter(|o| !o.hit)
         .count();
+    // Each swing rolls the 25% uphill miss on its own (true random): any count from 0 to 40 is in
+    // the distribution. The seeded run is deterministic and checks both outcomes occur.
     assert!(
         (1..40).contains(&uphill_misses),
         "ranged uphill swings must miss some (~25%) and hit some (misses={uphill_misses}/40)"
@@ -438,6 +440,7 @@ fn mkb_rune_illusion_pierces_at_forty_percent_potency() {
             .by_item(ItemId::MONKEY_KING_BAR)
             .total();
         if proc_dmg > 0 {
+            // `bonus_chance_damage_illu` 30 Magical through the dummy's 25%: 22.5, whole 22 or 23.
             assert!(
                 (22..=23).contains(&proc_dmg),
                 "illusion MKB 30 raw magic pierce vs 25% MR dummy must be 22..=23 (got {proc_dmg})"

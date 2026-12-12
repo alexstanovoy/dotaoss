@@ -6,8 +6,7 @@ use bota_proto::{
     StatusFlags, TalentSlot, Team, Vec2,
 };
 use bota_testkit::{
-    ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, assert_fixed_near,
-    dist_units, east, offset,
+    ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, dist_units, east, offset,
 };
 
 use super::support::{
@@ -29,11 +28,10 @@ fn centaur_horsepower_innate_str_ms_cap_and_break() {
             .held(),
     ])
     .build();
-    assert_fixed_near(
+    // Horsepower converts 40% of 28 strength using a Q16.16 multiplier.
+    assert_eq!(
         s.view(c).move_speed,
-        Fixed::from_ratio(3062, 10),
-        Fixed::from_ratio(1, 100),
-        "Horsepower",
+        fx(295) + fx(28) * Fixed::from_ratio(40, 100)
     );
 
     // Pure Break (Nyx Vendetta) disables Horsepower bonus MS (295).
@@ -123,11 +121,7 @@ fn centaur_double_edge_str_nuke_nonlethal_self_bkb_and_shard() {
     s.set_hp(c, 10);
     let str0 = s.view(c).attributes.strength.to_int();
     assert_eq!(cast_on_hits(&mut s, c, Ab::DOUBLE_EDGE, foe, foe), [356]);
-    assert!(
-        s.is_alive(c)
-            && (1..=10).contains(&s.view(c).hp)
-            && s.view(c).attributes.strength.to_int() > str0
-    );
+    assert!(s.is_alive(c) && s.view(c).hp == 1 && s.view(c).attributes.strength.to_int() > str0);
     s.expect_effect(foe, Ef::DOUBLE_EDGE_SLOW);
     s.expect_effect(c, Ef::DOUBLE_EDGE_BUFF);
 
@@ -293,11 +287,8 @@ fn retaliate_deals_half_its_damage_to_a_tower() {
     let full = 45 + s.view(c).attributes.strength.to_int() * 35 / 100;
     let exp = Damage::whole(full / 2)
         .mitigate(DamageKind::Physical, s.unit_view(tower).armor, 0)
-        .floor();
-    assert!(
-        (dealt - exp).abs() <= 2,
-        "half of {full} = {exp}, got {dealt}"
-    );
+        .ceil();
+    assert_eq!(dealt, exp);
 }
 
 #[test]
@@ -356,13 +347,14 @@ fn centaur_double_edge_shard_applies_strength_before_damage_and_scales_linearly(
     s.expect_effect(c, Ef::DOUBLE_EDGE_BUFF);
     let raw = 330 * 65536_i64 + (i64::from(str1.raw) * 135) / 100;
     let exp = (((raw * i64::from(Fixed::ONE.raw - mr.raw)) / 65536 + 32768) / 65536) as i32;
-    assert!((dmg - exp).abs() <= 1, "dmg={dmg}, exp={exp}");
+    assert_eq!(dmg, exp);
 
     s.hero(c)
         .refresh()
         .cast_on(Ab::DOUBLE_EDGE, axe)
         .until_hit();
-    assert!(((s.view(c).attributes.strength - str1).raw - g1.raw).abs() <= 1);
+    // Rounding the two-stack percentage once can carry one raw unit from the first stack.
+    assert!((g1.raw..=g1.raw + 1).contains(&(s.view(c).attributes.strength - str1).raw));
 }
 
 #[test]

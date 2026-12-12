@@ -252,7 +252,11 @@ fn shadow_poison_exponential_burst_and_kaya_spell_amp() {
         s.advance(100.ms());
     });
     s.expect_no_effect(foe, Ef::SHADOW_DEMON_SHADOW_POISON);
-    assert!((165..=185).contains(&burst3));
+    // Three stacks double the level 4 release twice before magic resistance.
+    assert_eq!(
+        burst3,
+        (60 * 4 * (10000 - s.view(foe).magic_resist_bp()) + 9999) / 10000
+    );
 
     let single_release = |s: &mut TestServer| {
         s.hero(sd)

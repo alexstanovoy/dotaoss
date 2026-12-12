@@ -125,7 +125,8 @@ fn chaos_knight_chaos_bolt_inverse_scaling_bkb_linkens_shard_and_talents() {
         .cast_on(Ab::CHAOS_BOLT, foe)
         .until_cast();
     let cd1 = s.view(ck).ability_cooldown_remaining(Ab::CHAOS_BOLT);
-    assert_duration_approx(cd0.saturating_sub(cd1), 3.s(), 0.25.s(), "L15 -3s CD");
+    // On the 30 Hz tick grid the duration is exact.
+    assert_duration_approx(cd0.saturating_sub(cd1), 3.s(), 0.ms(), "L15 -3s CD");
 }
 
 #[test]
@@ -407,7 +408,7 @@ fn phantasm_images_keep_full_item_potency_and_shard_bolt_images_a_quarter() {
     s.unit(bolt_ill).attack(foe).until_hit_on(foe);
     s.unit(bolt_ill).hold();
     let bolt_burn = mp1 - s.view(foe).mana;
-    assert!(phantasm_burn >= 35 && bolt_burn <= 14 && phantasm_burn >= bolt_burn * 3);
+    assert_eq!((phantasm_burn, bolt_burn), (40, 10));
 }
 
 #[test]
@@ -653,10 +654,8 @@ fn chaos_knight_chaos_strike_lifesteal_applies_creep_penalty_and_ignores_heal_am
         .critical()
         .amounts()[0];
     let healed = s.healed_on_by(ck, ck, Inflictor::Ability(Ab::CHAOS_STRIKE), m);
-    assert!(
-        (healed - dmg * 36 / 100).abs() <= 1,
-        "dmg={dmg}, healed={healed}"
-    );
+    // Chaos Strike restores 60% at 60% creep effectiveness, in whole HP.
+    assert_eq!(healed, dmg * 36 / 100);
 }
 
 #[test]

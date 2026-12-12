@@ -104,10 +104,7 @@ fn press_the_attack_friendly_only_strong_dispel_talent_and_scepter_always_affect
         .cast_on(Ab::PRESS_THE_ATTACK, friend)
         .until_effect(friend, Ef::PRESS_THE_ATTACK);
     s.expect_no_status(friend, Sf::STUNNED);
-    assert!(
-        (s.view(friend).hp_regen - regen_before - Fixed::from_int(60)).abs()
-            <= Fixed::from_ratio(1, 2)
-    );
+    assert_eq!(s.view(friend).hp_regen - regen_before, Fixed::from_int(60));
     assert!(s.view(friend).move_speed > ms_before);
 
     // L15R (+40 regen -> +100) + Scepter always buffs caster even when ally is 600u away (>500u AoE).
@@ -116,7 +113,11 @@ fn press_the_attack_friendly_only_strong_dispel_talent_and_scepter_always_affect
     s.hero(lc)
         .cast_on(Ab::PRESS_THE_ATTACK, friend)
         .until_cast();
-    assert!((s.view(lc).hp_regen - self_regen - Fixed::from_int(100)).abs() <= Fixed::from_int(2));
+    // The level 15 talent raises the rate to 100 HP/s. Each of the 30 grants truncates.
+    assert_eq!(
+        s.view(lc).hp_regen - self_regen,
+        Fixed::from_ratio(100, 30).mul_ratio(30, 1)
+    );
 }
 
 #[test]
@@ -388,8 +389,10 @@ fn press_the_attack_keeps_each_overlapping_casts_movement_bonus() {
         .refresh_hero(true, false)
         .cast_on(Ab::PRESS_THE_ATTACK, axe)
         .until_cast();
-    let expected = single + (single - base);
-    assert!((s.view(axe).move_speed - expected).abs() <= Fixed::from_ratio(1, 100));
+    // Combine both 22% bonuses before truncating to Q16.16.
+    assert_eq!(single, base.mul_ratio(122, 100));
+    let expected = base.mul_ratio(144, 100);
+    assert_eq!(s.view(axe).move_speed, expected);
 }
 
 #[test]
@@ -476,7 +479,8 @@ fn legion_commander_moment_of_courage_lifesteal_not_amplified_by_holy_locket() {
         .amounts()
         .last()
         .unwrap();
-    assert!((healed - dmg * 85 / 100).abs() <= 2);
+    // Damage ceils on the wire, the heal floors 85% of the fractional amount.
+    assert!(((dmg - 1) * 85 / 100..=dmg * 85 / 100).contains(&healed));
 }
 
 /// H2-052: Legion Commander `Outfight Them!` (innate) buffs ONLY the casting hero.
@@ -545,14 +549,13 @@ fn outfight_them_armor_is_whole_on_legion_commander_and_halved_on_an_ally() {
     s.hero(lc)
         .cast(Ab::OVERWHELMING_ODDS)
         .until_effect(lc, Ef::OUTFIGHT_THEM_BUFF);
-    (s.observe(lc).armor - lc_armor).assert_near(whole, Fixed::from_ratio(1, 100));
+    (s.observe(lc).armor - lc_armor).assert_eq(whole);
 
     let sven_armor = s.observe(sven).armor;
     s.hero(sven)
         .cast(Ab::GODS_STRENGTH)
         .until_effect(sven, Ef::OUTFIGHT_THEM_BUFF);
-    (s.observe(sven).armor - sven_armor)
-        .assert_near(whole.mul_ratio(ally_factor, 100), Fixed::from_ratio(1, 100));
+    (s.observe(sven).armor - sven_armor).assert_eq(whole.mul_ratio(ally_factor, 100));
 }
 
 #[test]

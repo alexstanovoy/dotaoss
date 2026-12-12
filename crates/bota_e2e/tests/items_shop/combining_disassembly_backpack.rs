@@ -127,7 +127,8 @@ fn combining_in_stash_across_shop_and_on_courier_delivery() {
     s.hero(hero).buy("item_gloves");
     let g0 = s.player(hero).gold();
     s.hero(hero).buy("item_power_treads");
-    assert!((448..=452).contains(&(g0 - s.player(hero).gold())));
+    // Gloves (450) is all that is still missing; passive income pays at most one gold in the tick the purchase takes.
+    assert!((449..=450).contains(&(g0 - s.player(hero).gold())));
 }
 
 #[test]
@@ -500,7 +501,8 @@ fn combine_lock_blocks_assembly_keeps_consumable_merge_and_movement() {
     // Composite buy credits unlocked Gloves+Belt, not locked Boots (pays 500g).
     let g0 = s.player(hero).gold();
     s.hero(hero).buy("item_power_treads");
-    assert!((498..=502).contains(&(g0 - s.player(hero).gold())));
+    // Boots (500) is all that is still missing; passive income pays at most one gold in the tick the purchase takes.
+    assert!((499..=500).contains(&(g0 - s.player(hero).gold())));
     assert!(s.view(hero).has_item("item_boots") && s.view(hero).has_item("item_power_treads"));
     s.hero(hero).sell("item_power_treads");
 
@@ -868,7 +870,8 @@ fn midas_dual_charges_backpack_half_rate_and_refresher_rules() {
         .saturating_sub(s.ticks_to_dur(s.view(hero).item_in(ItemSlot(6)).unwrap().cooldown_left));
     let bag_elapsed = cd_bag0
         .saturating_sub(s.ticks_to_dur(s.view(hero).item_in(ItemSlot(1)).unwrap().cooldown_left));
-    assert!((bp_elapsed * 2).abs_diff(bag_elapsed) <= 350.ms());
+    // The backpack runs a cooldown at half rate, on whole ticks.
+    assert_eq!(bp_elapsed * 2, bag_elapsed);
 
     // Cheat::Refresh refills Midas.
     s.hero(hero).refresh();

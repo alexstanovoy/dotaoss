@@ -56,12 +56,13 @@ fn illusory_armaments_snapshots_attack_damage_for_three_or_five_seconds() {
             u.is_illusion && u.hero == Some(HeroId::PHANTOM_LANCER)
         });
         let boosted_dmg = s.unit_view(ill).attack_damage;
+        // On the 30 Hz tick grid the duration is exact.
         assert_duration_approx(
             s.unit_view(ill)
                 .effect_duration(Ef::ILLUSORY_ARMAMENTS_BUFF)
                 .expect("Illusory Armaments buff"),
             dur.s(),
-            100.ms(),
+            0.ms(),
             "Illusory Armaments duration",
         );
 
@@ -85,8 +86,8 @@ fn spirit_lance_damages_slows_and_spawns_illusion() {
     assert!(s.view(foe).hp < hp0);
     assert_fixed_near(
         s.view(foe).move_speed,
-        ms0 * Fixed::from_ratio(65, 100),
-        fx(2),
+        ms0.mul_ratio(65, 100),
+        Fixed::ZERO,
         "Spirit Lance L4 -35% slow",
     );
     assert_eq!(s.illusions_of(pl).len(), 1);
@@ -134,10 +135,11 @@ fn spirit_lance_reflected_by_lotus_orb() {
         .allied_illusions_of(HeroId::PUDGE)
         .next()
         .expect("Lotus reflected illusion of Pudge");
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         reflected.effect_duration(Ef::ILLUSION).unwrap(),
         8.s(),
-        100.ms(),
+        0.ms(),
         "reflected L4 Spirit Lance illusion duration",
     );
 }
@@ -197,10 +199,11 @@ fn doppelganger_dispels_banishes_spawns_two_illusions_extends_ungathered_and_cle
     // Doppelganger: L25R 7s CD, Basic Dispels, banishes PL, extends ungathered illusion +2s.
     let ill_life0 = s.unit_view(far_ill).effect_remaining(Ef::ILLUSION).unwrap();
     s.hero(pl).cast_on(Ab::DOPPELGANGER, dest).until_cast();
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(pl).ability_cooldown_remaining(Ab::DOPPELGANGER),
         7.s(),
-        150.ms(),
+        0.ms(),
         "L25R Doppelganger CD (7s)",
     );
     s.expect_no_effect(pl, Ef::NIGHT_STALKER_VOID);
@@ -341,8 +344,8 @@ fn juxtapose_shard_invis_decoy_and_breaks_on_spell_or_attack() {
     s.expect_status(pl, StatusFlags::INVISIBLE);
     assert_fixed_near(
         s.view(pl).move_speed,
-        fx(285) * Fixed::from_ratio(115, 100),
-        Fixed::ONE,
+        fx(285).mul_ratio(115, 100),
+        Fixed::ZERO,
         "Shard Juxtapose +15% MS",
     );
     assert_eq!(s.unit_view(s.illusions_of(pl)[0]).pos, cast_pos);
@@ -442,9 +445,20 @@ fn phantom_lancer_scepter_phantom_rush_illusions_do_not_spawn_juxtapose() {
                 .is_some_and(|u| u.has_effect(Ef::PHANTOM_RUSH_BOOST))
         },
         |s| {
-            s.try_unit_view(ill)
-                .is_none_or(|u| u.action_phase.is_some())
+            s.try_unit_view(ill).is_none_or(|u| {
+                u.action_phase
+                    .is_some_and(|phase| phase.phase == bota_proto::UnitActionPhase::AttackWindup)
+            })
         },
     );
     assert!(rushed && max_ills.get() == init_ills);
+    // An image with 225 attack range can start a swing without ever getting
+    // within 200 of Axe's centre. Require a living image in actual melee reach.
+    let image = s.unit_view(ill);
+    let target = s.view(axe);
+    assert!(
+        image
+            .pos
+            .within(target.pos, image.attack_range + image.bound + target.bound)
+    );
 }

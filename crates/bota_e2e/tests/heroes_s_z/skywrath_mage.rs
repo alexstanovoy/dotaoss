@@ -170,7 +170,7 @@ fn ancient_seal_silence_mr_reduction_scepter_and_talents() {
     assert_fixed_near(
         s.view(foe).magic_resist,
         Fixed::from_ratio(27, 100),
-        fixed!(0.00012),
+        Fixed::ZERO,
         "Pudge base 27% MR",
     );
 
@@ -182,7 +182,7 @@ fn ancient_seal_silence_mr_reduction_scepter_and_talents() {
     assert_fixed_near(
         s.view(foe).magic_resist,
         Fixed::from_ratio(656, 10_000),
-        fixed!(0.00024),
+        Fixed::ZERO,
         "L4 Ancient Seal MR",
     );
 
@@ -201,7 +201,7 @@ fn ancient_seal_silence_mr_reduction_scepter_and_talents() {
     assert_fixed_near(
         s.view(foe).magic_resist,
         Fixed::from_ratio(72, 10_000),
-        fixed!(0.00024),
+        Fixed::ZERO,
         "L20L Ancient Seal MR",
     );
 }
@@ -282,6 +282,7 @@ fn mystic_flare_solo_hero_takes_full_l3_damage() {
         [pudge_at(500).level(25)],
     );
     let (foe_pos, hp0) = (s.view(foe).pos, s.view(foe).hp);
+    let mark = s.checkpoint();
     let beats = s
         .measure(hero, |s| {
             s.hero(hero).cast_on(Ab::MYSTIC_FLARE, foe_pos).until_cast();
@@ -291,7 +292,20 @@ fn mystic_flare_solo_hero_takes_full_l3_damage() {
         .by(Ab::MYSTIC_FLARE)
         .amounts();
     assert_eq!(beats, [50; 20]);
-    assert!((950..=1120).contains(&(hp0 - s.view(foe).hp)));
+    // L3 pays 1450 over 20 pulses. Regeneration only starts after the first
+    // damage. The final HP snapshot floors, so the net loss from full HP ceils.
+    let first = s
+        .events_for(hero)
+        .since(mark)
+        .damaged(foe)
+        .by(Ab::MYSTIC_FLARE)
+        .first_time()
+        .unwrap();
+    let frames = bota_e2e::frames(s.game_time() - first);
+    let v = s.view(foe);
+    let taken = Fixed::from_int(1450).mul_ratio(10000 - v.magic_resist_bp(), 10000);
+    let regen = v.hp_regen.mul_ratio(frames, 30);
+    assert_eq!(hp0 - v.hp, -(regen - taken).to_int());
 }
 
 #[test]

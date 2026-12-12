@@ -88,10 +88,7 @@ fn mist_coil_cannot_target_self_damages_enemy_heals_ally_and_l10_range_talent() 
         .refresh()
         .cast_on(Ab::MIST_COIL, ally)
         .until_effect(ally, Ef::MIST_COIL_ALLY_BUFF);
-    assert!(
-        (s.actor_view(ally).hp - (hp0 + 320)).abs() <= 1
-            && s.actor_view(ally).move_speed == fx(520)
-    );
+    assert!(s.actor_view(ally).hp == hp0 + 320 && s.actor_view(ally).move_speed == fx(520));
 
     // L10L +125 cast range (625 -> 750) verified causally from 700u.
     assert_eq!(s.view(a).ability(Ab::MIST_COIL).range, Some(625));
@@ -260,7 +257,8 @@ fn borrowed_time_active_while_stunned_not_silenced_auto_triggers_heals_and_break
     s.expect_no_status(a, StatusFlags::STUNNED);
     let hp0 = s.view(a).hp;
     s.hero(foe).damage_on(a, 500, DamageKind::Pure);
-    assert!((s.view(a).hp - (hp0 + 500)).abs() <= 2);
+    // Borrowed Time converts the entire pure hit on the damage frame.
+    assert_eq!(s.view(a).hp, hp0 + 500);
     s.expect_effect(a, Ef::APHOTIC_SHIELD);
 
     // Passive auto-trigger below 400 HP: the triggering blow lands first (Dota 7.42a, build 6997:
@@ -387,7 +385,8 @@ fn borrowed_time_heals_without_spending_aeon_disk() {
     let hp = s.view(a).hp;
     s.hero(foe).damage_on(a, 300, DamageKind::Pure);
     assert_eq!(s.view(a).item_cooldown(ItemId::AEON_DISK), 0.s());
-    assert!((s.view(a).hp - (hp + 300)).abs() <= 2);
+    // Borrowed Time converts the entire pure hit on the damage frame.
+    assert_eq!(s.view(a).hp, hp + 300);
 }
 
 #[test]

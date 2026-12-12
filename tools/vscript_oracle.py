@@ -300,7 +300,10 @@ def parse_oracle_output(net_lines: list[str]) -> tuple[dict[str, dict[str, Any]]
             except json.JSONDecodeError:
                 continue
             sc = str(obj.get("scenario", ""))
-            results[sc] = obj
+            if sc in results:
+                results[sc]["error"] = results[sc].get("error") or "duplicate ORACLE_CASE_RESULT"
+            else:
+                results[sc] = obj
     return results, assertions_by_case, captures_by_case
 
 
@@ -417,12 +420,14 @@ def compare_captures(
         label = str(bcp.get("label", bcp.get("checkpoint", "")))
         dcp = dota_by_cp.get(label)
         if not dcp:
+            diffs.append({"checkpoint": label, "property": "missing_checkpoint"})
             continue
         dota_actors = {a["actor"]: a for a in dcp.get("actors", [])}
         for ba in bcp.get("actors", []):
             name = ba["actor"]
             da = dota_actors.get(name)
             if not da:
+                diffs.append({"checkpoint": label, "actor": name, "property": "missing_actor"})
                 continue
             if bool(ba.get("alive")) != bool(da.get("alive")):
                 diffs.append({
@@ -505,20 +510,28 @@ def discover_inputs(paths: list[str]) -> tuple[list[tuple[str, Path]], list[dict
     for raw in paths:
         p = Path(raw)
         if p.is_dir():
-            for f in sorted(p.glob("*.lua")):
-                lua_cases.append((extract_scenario_name(f), f))
-            for u in sorted(p.glob("*.unsupported.json")):
-                try:
-                    data = json.loads(u.read_text(encoding="utf-8"))
-                    unsupported.append({
-                        "scenario": data.get("name", u.stem),
-                        "status": "unsupported",
-                        "unsupported": data.get("unsupported"),
-                    })
-                except (OSError, json.JSONDecodeError):
-                    unsupported.append({"scenario": u.stem, "status": "unsupported"})
+            scripts = sorted(p.glob("*.lua"))
+            markers = sorted(p.glob("*.unsupported.json"))
         elif p.suffix == ".lua" and p.exists():
-            lua_cases.append((extract_scenario_name(p), p))
+            scripts = [p]
+            marker = p.with_suffix(".unsupported.json")
+            markers = [marker] if marker.exists() else []
+        else:
+            continue
+        for f in scripts:
+            # An unsupported re-export may leave the previous successful Lua file behind.
+            if not f.with_suffix(".unsupported.json").exists():
+                lua_cases.append((extract_scenario_name(f), f))
+        for u in markers:
+            try:
+                data = json.loads(u.read_text(encoding="utf-8"))
+                unsupported.append({
+                    "scenario": data.get("name", u.stem),
+                    "status": "unsupported",
+                    "unsupported": data.get("unsupported"),
+                })
+            except (OSError, json.JSONDecodeError):
+                unsupported.append({"scenario": u.stem, "status": "unsupported"})
     return lua_cases, unsupported
 
 
@@ -535,6 +548,26 @@ def load_bota_results(path: str | None) -> dict[str, dict[str, Any]]:
     return {}
 
 
+def case_error(res: dict[str, Any], assertions: list[dict[str, Any]]) -> str | None:
+    """Console lines can be truncated or lost independently of the case result."""
+    if res.get("error"):
+        return str(res["error"])
+    failed = sum(not a.get("passed") and not a.get("expected_dota_bug") for a in assertions)
+    counts = {
+        "assertions_total": len(assertions),
+        "assertions_passed": sum(bool(a.get("passed")) for a in assertions),
+        "assertions_failed": failed,
+        "assertions_xfail": sum(not a.get("passed") and bool(a.get("expected_dota_bug")) for a in assertions),
+        "assertions_xpass": sum(bool(a.get("passed")) and bool(a.get("expected_dota_bug")) for a in assertions),
+    }
+    for key, count in counts.items():
+        if res.get(key, count) != count:
+            return f"{key} reported {res[key]}, received {count} records"
+    if res.get("passed", failed == 0) != (failed == 0):
+        return "case result disagrees with assertion records"
+    return None
+
+
 def classify_case_outcome(
     res: dict[str, Any],
     dota_asserts: list[dict[str, Any]],
@@ -546,7 +579,7 @@ def classify_case_outcome(
     `partial`: nothing failed, but the test also read state outside the observe API, so some of
     what it asserted was never checked on Dota. A scenario with no checks at all is `partial` too.
     """
-    err = res.get("error")
+    err = case_error(res, dota_asserts)
     sc_bug = res.get("expected_dota_bug")
     unexpected_failed = [
         a for a in dota_asserts if not a.get("passed", False) and not a.get("expected_dota_bug")
@@ -561,14 +594,14 @@ def classify_case_outcome(
 
     if err:
         status = "error"
-    elif unexpected_failed or (prop_diffs and not has_bug_expectation):
+    elif unexpected_failed or (prop_diffs and not sc_bug):
         status = "mismatch"
+    elif raw_reads or res.get("raw_read_count") or not dota_asserts or not res.get("think_order_ok", True):
+        status = "partial"
     elif xfail_asserts or (sc_bug and prop_diffs):
         status = "xfail"
     elif has_bug_expectation:
         status = "xpass"
-    elif raw_reads or not dota_asserts:
-        status = "partial"
     else:
         status = "pass"
     return status, unexpected_failed, xfail_asserts, xpass_asserts
@@ -660,7 +693,7 @@ def main(argv: list[str] | None = None) -> int:
                 })
                 continue
 
-            err = res.get("error")
+            err = case_error(res, dota_asserts)
             prop_diffs = (
                 compare_captures(bota_res.get("captures", []), dota_caps)
                 if bota_res is not None

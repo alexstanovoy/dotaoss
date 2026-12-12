@@ -131,10 +131,11 @@ fn blink_clamp_root_disable_l25_cooldown_and_shard_departure_arrival() {
     s.hero(qop)
         .cast_on(Ab::QOP_BLINK, arena_east(900))
         .until_cast();
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(qop).ability_cooldown_remaining(Ab::QOP_BLINK),
         6.s(),
-        150.ms(),
+        0.ms(),
         "base L4 Blink CD",
     );
     assert!(s.view(foe_start).is_silenced() && s.view(foe_end).is_silenced());
@@ -154,13 +155,14 @@ fn blink_clamp_root_disable_l25_cooldown_and_shard_departure_arrival() {
         .at(HOME)
         .cast_on(Ab::QOP_BLINK, HOME + pt(0, 2500))
         .until_cast();
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(qop).ability_cooldown_remaining(Ab::QOP_BLINK),
         4.s(),
-        150.ms(),
+        0.ms(),
         "L25R Blink CD (4s)",
     );
-    assert!((dist_units(s.view(qop).pos, HOME) - 1300).abs() < 30);
+    assert_eq!(dist_units(s.view(qop).pos, HOME), 1300);
 }
 
 #[test]
@@ -245,19 +247,21 @@ fn sonic_wave_pure_pierces_bkb_knockback_and_talents() {
     let foe_start = s.view(foe).pos;
     let log = s.measure(qop, |s| {
         s.hero(qop).cast_on(Ab::SONIC_WAVE, foe_start).until_cast();
+        // On the 30 Hz tick grid the duration is exact.
         assert_duration_approx(
             s.view(qop).ability_cooldown_remaining(Ab::SONIC_WAVE),
             35.s(),
-            150.ms(),
+            0.ms(),
             "L20L Sonic Wave CD (75s -> 35s)",
         );
         s.advance(2.2.s());
     });
     let hits = log.damaged(foe).by(Ab::SONIC_WAVE).kind(DamageKind::Pure);
     assert_eq!(hits.count(), 13);
-    assert!((780..=810).contains(&hits.total()), "dmg={}", hits.total());
+    // With the talent, 800 pure damage is divided into 13 pulses. The wire ceils each.
+    assert_eq!(hits.amounts(), [(585 + 215 + 12) / 13; 13]);
     assert!(!s.view(foe).is_stunned());
-    assert!((dist_units(s.view(foe).pos, foe_start) - 350).abs() < 20);
+    assert_eq!(dist_units(s.view(foe).pos, foe_start), 350);
 }
 
 #[test]
@@ -339,7 +343,11 @@ fn qop_scepter_shadow_strike_reflect_and_blink_min_range() {
     });
     assert!(log.damaged(axe).by(Ab::SCREAM_OF_PAIN).total() >= 200);
     let reflect = log.damaged(qop).by(Ab::SCREAM_OF_PAIN).total();
-    assert!((45..=65).contains(&reflect), "reflect={reflect}");
+    // 25% of the level 4 Scream is reflected as magical damage.
+    assert_eq!(
+        reflect,
+        (345 * 25 * (10000 - s.view(qop).magic_resist_bp()) + 999999) / 1_000_000
+    );
 
     // QoP Blink enforces 200u minimum range.
     s.hero(qop).at(ARENA_WEST).stop();

@@ -217,7 +217,8 @@ fn the_killer_of_the_bear_is_paid_its_bounty_and_the_druid_seat_does_not_die() {
     s.kill_credited(foe, bear);
     s.wait_gone(bear);
     let gold_gain = s.player(foe).gold() - gold_before;
-    assert!((300..=305).contains(&gold_gain), "bounty {gold_gain}");
+    // The bear dies before the horn, so there is no passive gold.
+    assert_eq!(gold_gain, 300);
     assert!(s.is_alive(druid) && s.player(druid).deaths == 0);
 }
 
@@ -298,7 +299,7 @@ fn spirit_bear_shared_wait_lotus_cooldown() {
     let hp_before = s.view(druid).hp;
 
     s.unit(bear).use_item_on(lotus, druid).until_completed();
-    assert!((s.view(druid).hp - hp_before - 125).abs() <= 3);
+    assert_eq!(s.view(druid).hp - hp_before, 125);
     assert!(!s.unit_view(bear).item_ready(lotus));
     s.unit(bear)
         .try_use_item_on(lotus, druid)
@@ -524,7 +525,8 @@ fn a_bear_attack_heals_the_druid_by_fifteen_percent_of_the_damage_at_rank_one() 
         .measure(druid, |s| bear_hits(s, bear, foe, 1))
         .damaged(foe)
         .total();
-    assert!((s.view(druid).hp - hp_before - dealt * 15 / 100).abs() <= 4);
+    // Spirit Link pays whole points, flooring the shared portion.
+    assert_eq!(s.view(druid).hp - hp_before, dealt * 15 / 100);
 }
 
 #[test]
@@ -544,7 +546,8 @@ fn a_druid_attack_heals_the_bear_by_fifteen_percent_of_the_damage_at_rank_one() 
         })
         .damaged(foe)
         .total();
-    assert!((s.unit_view(bear).hp - hp_before - dealt * 15 / 100).abs() <= 4);
+    // Spirit Link pays whole points, flooring the shared portion.
+    assert_eq!(s.unit_view(bear).hp - hp_before, dealt * 15 / 100);
 }
 
 #[test]
@@ -566,7 +569,8 @@ fn shared_lifesteal_from_a_creep_is_cut_by_the_script_penalty() {
         .damaged(creep)
         .total();
     // 15% less 40% creep penalty = 9% of attack damage.
-    assert!((s.view(druid).hp - hp_before - dealt * 9 / 100).abs() <= 4);
+    // Spirit Link pays whole points, flooring the shared portion.
+    assert_eq!(s.view(druid).hp - hp_before, dealt * 9 / 100);
 }
 
 #[test]
@@ -684,7 +688,7 @@ fn demolish_adds_twenty_percent_of_the_blow_against_buildings() {
         .by_ability(Ab::SPIRIT_BEAR_DEMOLISH)
         .amounts();
     assert_eq!((base_hits.len(), demolish_hits.len()), (1, 1));
-    assert!((demolish_hits[0] - base_hits[0] * 20 / 100).abs() <= 2);
+    assert_eq!(demolish_hits[0], base_hits[0] * 20 / 100);
 }
 
 #[test]
@@ -731,7 +735,7 @@ fn diffusal_blade_on_the_bear_burns_about_forty_mana_per_attack() {
     give_bear_item(&mut s, druid, bear, ItemId::DIFFUSAL_BLADE);
     let mp_before = s.view(foe).mana;
     bear_hits(&mut s, bear, foe, 1);
-    assert!((38..=42).contains(&(mp_before - s.view(foe).mana)));
+    assert_eq!(mp_before - s.view(foe).mana, 40);
 }
 
 #[test]
@@ -743,10 +747,11 @@ fn diffusal_blade_active_on_the_bear_slows_and_starts_a_fifteen_second_cooldown(
         .use_item_on(ItemId::DIFFUSAL_BLADE, foe)
         .until_completed();
     assert!(s.view(foe).move_speed < speed);
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.unit_view(bear).item_cooldown(ItemId::DIFFUSAL_BLADE),
         15.s(),
-        300.ms(),
+        0.ms(),
         "Diffusal CD",
     );
 }
@@ -781,10 +786,11 @@ fn abyssal_blade_active_on_the_bear_stuns_and_starts_a_thirty_five_second_cooldo
         .use_item_on("item_abyssal_blade", foe)
         .until_completed();
     s.expect_status(foe, Sf::STUNNED);
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.unit_view(bear).item_cooldown("item_abyssal_blade"),
         35.s(),
-        300.ms(),
+        0.ms(),
         "Abyssal CD",
     );
 }
@@ -915,7 +921,8 @@ fn the_druids_savage_roar_puts_the_bears_savage_roar_on_the_same_cooldown() {
     let druid_cd = s
         .view(druid)
         .ability_cooldown_remaining(Ab::LONE_DRUID_SAVAGE_ROAR);
-    assert_duration_approx(druid_cd, 29.s(), 300.ms(), "L1 Druid Savage Roar CD 29s");
+    // On the 30 Hz tick grid the duration is exact.
+    assert_duration_approx(druid_cd, 29.s(), 0.ms(), "L1 Druid Savage Roar CD 29s");
     assert_eq!(
         s.unit_view(bear)
             .ability_cooldown_remaining(Ab::SAVAGE_ROAR_BEAR),
@@ -932,7 +939,8 @@ fn the_bears_savage_roar_puts_the_druids_savage_roar_on_the_same_cooldown() {
     let bear_cd = s
         .unit_view(bear)
         .ability_cooldown_remaining(Ab::SAVAGE_ROAR_BEAR);
-    assert_duration_approx(bear_cd, 38.s(), 300.ms(), "L1 Bear Savage Roar CD 38s");
+    // On the 30 Hz tick grid the duration is exact.
+    assert_duration_approx(bear_cd, 38.s(), 0.ms(), "L1 Bear Savage Roar CD 38s");
     assert_eq!(
         s.view(druid)
             .ability_cooldown_remaining(Ab::LONE_DRUID_SAVAGE_ROAR),
@@ -1119,11 +1127,12 @@ fn the_return_talent_channels_two_and_a_half_seconds_and_recharges_in_a_fifth() 
         .at(arena_east(2500))
         .hold()
         .cast(Ab::SPIRIT_BEAR_RETURN);
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.unit_view(bear)
             .ability_cooldown_remaining(Ab::SPIRIT_BEAR_RETURN),
         0.2.s(),
-        100.ms(),
+        0.ms(),
         "Return talent 0.2s CD",
     );
     s.advance(2.2.s());
@@ -1162,7 +1171,7 @@ fn the_bears_hp_armor_and_resistance_talents_add_to_the_bear_alone() {
         (b1.max_hp, b1.armor),
         (b_hp + 500, b_armor + Fixed::from_int(4))
     );
-    assert!((b1.magic_resist_bp() - (10_000 - (10_000 - b_mr) * 9 / 10)).abs() <= 2);
+    assert_eq!(b1.magic_resist_bp(), 10_000 - (10_000 - b_mr) * 9 / 10);
     assert_eq!((s.view(druid).max_hp, s.view(druid).armor), (d_hp, d_armor));
     assert_eq!(s.view_of(druid).talents_of(druid), d_talents);
 }
@@ -1189,7 +1198,7 @@ fn the_bears_speed_and_damage_talents_add_fifteen_speed_and_thirty_damage() {
 #[test]
 fn the_demolish_talent_takes_the_building_bonus_to_thirty_five_percent() {
     let (mut s, druid, _foe, bear, tower) = bear_at_tower(25);
-    let measure = |s: &mut TestServer| -> f64 {
+    let measure = |s: &mut TestServer, percent| {
         let log = s.measure(druid, |s| {
             s.unit(bear).attack(tower).until_hit().hold();
         });
@@ -1198,11 +1207,11 @@ fn the_demolish_talent_takes_the_building_bonus_to_thirty_five_percent() {
             .damaged(tower)
             .by_ability(Ab::SPIRIT_BEAR_DEMOLISH)
             .total();
-        bonus as f64 / base as f64
+        assert_eq!(bonus, base * percent / 100);
     };
-    assert!((measure(&mut s) - 0.20).abs() < 0.03);
+    measure(&mut s, 20);
     s.unit(bear).talent(TalentSlot(7));
-    assert!((measure(&mut s) - 0.35).abs() < 0.03);
+    measure(&mut s, 35);
 }
 
 #[test]
@@ -1225,10 +1234,9 @@ fn the_entangled_talent_adds_fifteen_percent_against_entangled_units() {
         .damaged(foe)
         .by_ability(Ab::SPIRIT_BEAR_DEMOLISH)
         .total();
-    assert!(
-        (bonus as f64 / base as f64 - 0.15).abs() < 0.03,
-        "base={base}, bonus={bonus}"
-    );
+    // Compare both packets on the same attack, accounting for the 16-point melee block
+    // on the primary attack before the separate Demolish packet.
+    assert!((base * 15 / 100..=((base + 16) * 15 + 99) / 100).contains(&bonus));
 }
 
 #[test]
@@ -1260,26 +1268,30 @@ fn stashed_bear_bag_respects_backpack_pause_half_rate_and_bottle_rune_expiry() {
     s.advance(1.5.s());
     let ref_cd_before = s.unit_view(bear).item_cooldown("item_refresher");
     let bkb_cd_before = s.unit_view(bear).item_cooldown("item_black_king_bar");
+    let start = s.game_time();
 
     s.hero(foe).hit(bear, 100_000, DamageKind::Physical);
     s.wait_gone(bear);
     s.advance(95.s());
     s.hero(druid).refresh_hero(true, true);
-    let reborn = summon_bear(&mut s, druid);
+    s.hero(druid).cast(Ab::SPIRIT_BEAR).until_cast();
+    let reborn = s.wait_spawn(druid, "Spirit Bear returns", |u| {
+        u.kind == UnitKind::CreepHero
+    });
     let v = s.unit_view(reborn);
     assert_eq!(v.item_cooldown(ItemId::DIFFUSAL_BLADE), 0.s());
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         v.item_cooldown("item_refresher"),
         ref_cd_before,
-        300.ms(),
+        0.ms(),
         "Refresher paused",
     );
-    assert_duration_approx(
-        bkb_cd_before.saturating_sub(v.item_cooldown("item_black_king_bar")),
-        47.5.s(),
-        1.s(),
-        "BKB half rate in backpack",
-    );
+    // The bag is stashed by the death order. Every complete pair of stashed frames
+    // advances BKB once, including time spent casting the summon.
+    let elapsed = bota_e2e::frames(s.game_time() - start) - 1;
+    let spent = bota_e2e::frames(bkb_cd_before - v.item_cooldown("item_black_king_bar"));
+    assert_eq!(spent, elapsed / 2);
 }
 
 #[test]
@@ -1365,10 +1377,11 @@ fn spirit_bear_neutral_copy_syncs_on_summon_keeps_independent_cd_and_ticks_while
     assert_eq!(s.unit_view(bear).hp, s.unit_view(bear).max_hp);
 
     s.unit(bear).use_neutral().until_completed();
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.unit_view(bear).neutral_cooldown_remaining(),
         40.s(),
-        300.ms(),
+        0.ms(),
         "Kobold Cup CD",
     );
     assert_eq!(s.view(druid).neutral_cooldown_remaining(), 0.s());
@@ -1394,10 +1407,11 @@ fn spirit_bear_neutral_copy_syncs_on_summon_keeps_independent_cd_and_ticks_while
 #[test]
 fn spirit_bear_scepter_saves_and_releases_lone_druid() {
     let (mut s, ld, bane, bear) = setup_ld_bear_scepter();
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.unit_view(bear).item_cooldown("item_ultimate_scepter"),
         6.s(),
-        50.ms(),
+        0.ms(),
         "Scepter 6s CD",
     );
     s.advance(6.1.s());
@@ -1417,11 +1431,12 @@ fn spirit_bear_scepter_saves_and_releases_lone_druid() {
     let r = s.view(ld);
     assert_eq!((r.id, r.hp, r.mana), (ld_id, r.max_hp, r.max_mana));
     assert_eq!(s.unit_view(bear).mana, bear_mana0 - 100);
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.unit_view(bear)
             .ability_cooldown_remaining(Ab::SPIRIT_BEAR_SUMMON_DRUID),
         120.s(),
-        200.ms(),
+        0.ms(),
         "Summon Lone Druid 120s CD",
     );
 }
@@ -1570,7 +1585,7 @@ fn lone_druid_savage_roar_shard_dispels_and_buffs_allies() {
     let expected_ms = ms_before.mul_ratio(110, 100);
     s.expect_no_effect(ld, Ef::SLARDAR_AMPLIFY_DAMAGE);
     assert_eq!(s.view(sven).attack_speed, as_before + 40);
-    assert!((s.view(sven).move_speed.raw - expected_ms.raw).abs() <= Fixed::from_int(1).raw);
+    assert_eq!(s.view(sven).move_speed.raw, expected_ms.raw);
 }
 
 #[test]
@@ -1620,7 +1635,15 @@ fn lone_druid_spirit_bear_demolish_disabled_by_break() {
     let unbroken = hit_tower(&mut s);
     s.break_passives(bear, 4.s());
     let broken = hit_tower(&mut s);
-    assert!(broken < unbroken && (unbroken - broken * 120 / 100).abs() <= 3);
+    // Compare the base and bonus on the same swing, avoiding a second attack roll.
+    assert!(unbroken > broken);
+    let mark = s.checkpoint();
+    s.unit(bear).attack(tower).until_hit();
+    s.events_for(ld)
+        .since(mark)
+        .damaged(tower)
+        .by_ability(Ab::SPIRIT_BEAR_DEMOLISH)
+        .assert_none();
 }
 
 #[test]

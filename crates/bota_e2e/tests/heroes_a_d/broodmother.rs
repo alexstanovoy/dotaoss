@@ -82,6 +82,7 @@ fn broodmother_l1_stats_and_spiders_milk_innate_heal_and_break() {
 fn broodmother_insatiable_hunger_damage_lifesteal_shard_ramp_and_bat_talent() {
     let (mut s, [b, foe]) = brood(150, 25, &[(Ab::INSATIABLE_HUNGER, 4)]);
     s.hero(foe).item(ItemId::HEART).disarm_self(30.s());
+    let (min, max) = (s.view(b).attack_damage_min, s.view(b).attack_damage_max);
     let (dmg0, at0) = (s.view(b).attack_damage, s.view(b).attack_time);
     s.hero(b).cast(Ab::INSATIABLE_HUNGER).until_cast();
     s.expect_effect(b, Ef::INSATIABLE_HUNGER);
@@ -102,7 +103,11 @@ fn broodmother_insatiable_hunger_damage_lifesteal_shard_ramp_and_bat_talent() {
     assert!(s.view(b).attack_time < at0);
     s.hero(b).shard();
     s.advance(2.2.s());
-    assert!((s.view(b).attack_damage - (dmg0 + dmg0 * 78 / 100)).abs() <= 1);
+    // Insatiable Hunger scales the minimum and roll spread separately, rounding each down.
+    assert_eq!(
+        s.view(b).attack_damage,
+        dmg0 + min * 78 / 100 + ((max - min) + (max - min) * 78 / 100) / 2 - (max - min) / 2
+    );
 }
 
 #[test]
@@ -156,7 +161,7 @@ fn broodmother_incapacitating_bite_slow_blind_bonus_dmg_and_break() {
     .build();
     land_attack(&mut s, b, foe);
     s.expect_effect(foe, Ef::INCAPACITATING_BITE);
-    assert!((s.view(foe).move_speed - fx(196)).abs().raw <= 16);
+    assert_eq!(s.view(foe).move_speed, fx(196));
 
     s.hero(foe).at(arena_east(500)).hold();
     s.activate_lotus(foe);

@@ -177,10 +177,11 @@ fn objurgation_passive_mana_active_barrier_scepter_auto_trigger_and_break() {
     s.wait_status_end(od, Sf::BROKEN);
 
     s.hero(od).cast(Ab::OBJURGATION).until_cast();
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(od).ability_cooldown_remaining(Ab::OBJURGATION),
         27.s(),
-        150.ms(),
+        0.ms(),
         "base L4 Objurgation CD is 27s",
     );
     s.expect_effect(od, Ef::OBJURGATION_BARRIER);
@@ -196,10 +197,11 @@ fn objurgation_passive_mana_active_barrier_scepter_auto_trigger_and_break() {
         .refresh_hero(true, true)
         .cast(Ab::OBJURGATION)
         .until_cast();
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(od).ability_cooldown_remaining(Ab::OBJURGATION),
         20.s(),
-        150.ms(),
+        0.ms(),
         "L20R reduces Objurgation CD to 20s",
     );
 
@@ -234,10 +236,11 @@ fn essence_flux_and_sanity_eclipse_scale_with_mana_diff_and_teardown_cleans_stat
     let foe_pos = s.view(foe).pos;
     s.hero(od).talent(TalentSlot(6));
     let dmg = cast_dmg(&mut s, od, Ab::SANITY_ECLIPSE, foe_pos, foe)[0];
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(od).ability_cooldown_remaining(Ab::SANITY_ECLIPSE),
         60.s(),
-        200.ms(),
+        0.ms(),
         "L25L reduces Sanity's Eclipse CD to 60s",
     );
     assert!(dmg > 250);
@@ -425,11 +428,23 @@ fn manual_arcane_orb_rolls_essence_flux_once_and_does_not_charge_stick() {
     for _ in 0..24 {
         s.hero(od).refresh_hero(true, false);
         let mp0 = s.view(od).mana;
+        let start = s.game_time();
         s.hero(od).cast_on(Ab::ARCANE_ORB, foe).until_cast();
         let mp1 = s.view(od).mana;
         if mp1 > mp0 {
-            let expected = mp0 - (mp0 / 5) + (max_mana / 4);
-            assert!((mp1 - expected).abs() <= 4);
+            // Spend 20% of current mana and restore 25% of maximum. Regen before
+            // release is also subject to the 20% cost. Both wire snapshots floor.
+            let regen = s
+                .view(od)
+                .mana_regen
+                .mul_ratio(bota_e2e::frames(s.game_time() - start), 30);
+            let restored = Fixed::from_ratio(max_mana, 4);
+            let lo = (Fixed::from_int(mp0) + regen).scale_pct(80) + restored;
+            let hi = Fixed::from_int(mp0 + 1).scale_pct(80) + restored + regen;
+            assert!(
+                (lo.to_int()..=hi.to_int()).contains(&mp1),
+                "{mp1} vs {lo:?}..{hi:?}"
+            );
             saw_proc = true;
             break;
         }

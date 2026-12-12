@@ -9,7 +9,7 @@ use bota_proto::{
 };
 use bota_testkit::{
     ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, SeatSpec, TestServer, arena_east,
-    arena_offset, assert_duration_approx, assert_fixed_near, dist_units, east, offset,
+    arena_offset, assert_fixed_near, dist_units, east, offset,
 };
 
 use super::support::{ab_hits, duel, fx, pvs_pudge, vs_pudge, wait_ab_hits};
@@ -151,17 +151,17 @@ fn witchcraft_ms_scales_with_level_and_attacks_launch_healing_ghosts() {
     s.hero(nyx).level(6).learn(Ab::VENDETTA, 1);
     let ms1 = s.view(d).move_speed;
     s.hero(d).level(25).talent(Talent::WitchcraftSpirit);
-    let (ms25, tol) = (s.view(d).move_speed, Fixed::from_ratio(1, 1000));
+    let ms25 = s.view(d).move_speed;
     assert_fixed_near(
         ms1,
         Fixed::from_ratio(296_475, 1000),
-        tol,
+        Fixed::ZERO,
         "L1 Witchcraft MS",
     );
     assert_fixed_near(
         ms25,
         Fixed::from_ratio(331_875, 1000),
-        tol,
+        Fixed::ZERO,
         "L25 Witchcraft MS",
     );
 
@@ -175,7 +175,7 @@ fn witchcraft_ms_scales_with_level_and_attacks_launch_healing_ghosts() {
     assert_fixed_near(
         s.view(d).move_speed,
         fx(295),
-        tol,
+        Fixed::ZERO,
         "Break suspends Witchcraft",
     );
     s.wait_status_end(d, StatusFlags::BROKEN);
@@ -258,6 +258,7 @@ fn charges_tick_while_dead_and_refresh_restores_them() {
     let (mut s, [d, foe]) = dp(300, 10, &[(Ab::SPIRIT_SIPHON, 1)]);
     s.hero(d).cast_on(Ab::SPIRIT_SIPHON, foe).until_cast();
     s.advance(0.3.s());
+    let start = s.game_time();
     let rec0 = s
         .view(d)
         .ability_charge_restore_remaining(Ab::SPIRIT_SIPHON);
@@ -271,7 +272,11 @@ fn charges_tick_while_dead_and_refresh_restores_them() {
     let rec1 = s
         .view(d)
         .ability_charge_restore_remaining(Ab::SPIRIT_SIPHON);
-    assert_duration_approx(rec0.saturating_sub(rec1), 3.1.s(), 0.3.s(), "ticks dead");
+    // The recharge clock includes time spent dead and both orders.
+    assert_eq!(
+        (rec0 - rec1).as_millis(),
+        (s.game_time() - start).as_millis()
+    );
 
     s.hero(d).refresh_hero(true, true);
     assert_eq!(s.view(d).ability(Ab::SPIRIT_SIPHON).charges, 1);
@@ -318,7 +323,19 @@ fn exorcism_tower_damage_and_per_spirit_return_heal() {
     s.hero(d).cast(Ab::EXORCISM);
     s.wait_until(4.s(), "Exorcism hits T1", |s| s.unit_view(tower).hp < thp0);
     let hit = thp0 - s.unit_view(tower).hp;
-    assert!((1..=12).contains(&hit), "got {hit}");
+    // Rank 1 spirits roll 62..68. Buildings take half, then the hero-vs-tower
+    // multiplier (50%) and 12 armor divide that by a further 1.72.
+    let vs_tower = |roll| {
+        bota_core::Damage::whole(roll)
+            .percent(25)
+            .mitigate(
+                bota_proto::DamageKind::Physical,
+                s.unit_view(tower).armor,
+                0,
+            )
+            .ceil()
+    };
+    assert!((vs_tower(62)..=vs_tower(68)).contains(&hit), "got {hit}");
 
     s.advance(3.s());
     s.hero(d).at(ARENA_WEST).stop();

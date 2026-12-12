@@ -102,7 +102,7 @@ fn ogre_magi_fireblast_unrefined_scepter_bkb_and_linkens() {
     s.hero(ogre)
         .cast_on(Ab::UNREFINED_FIREBLAST, foe)
         .until_cast();
-    assert!(((mana0 - s.view(ogre).mana) - mana0 * 35 / 100).abs() <= 2);
+    assert_eq!(mana0 - s.view(ogre).mana, mana0 * 35 / 100);
     assert!(s.view(foe).hp < hp_unr);
     s.expect_status(foe, StatusFlags::STUNNED);
 }
@@ -346,7 +346,10 @@ fn ogre_magi_fire_shield_multicast_skips_an_already_shielded_ogre() {
     s.advance(0.8.s());
     let rem1 = s.view(ogre).effect_remaining(Ef::FIRE_SHIELD).unwrap();
     let elapsed = s.game_time() - t0;
-    assert!(rem1.abs_diff(rem0.saturating_sub(elapsed)) <= 40.ms());
+    assert_eq!(
+        bota_e2e::frames(rem1) + bota_e2e::frames(elapsed),
+        bota_e2e::frames(rem0)
+    );
 }
 
 /// S09-13: Ogre Magi Bloodlust rejects invulnerable Cycloned allied heroes.

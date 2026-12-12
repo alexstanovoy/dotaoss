@@ -91,7 +91,8 @@ fn encore_innate_amplifies_friendly_buff_duration_and_shard_repeats_buff() {
         .view(ally)
         .effect_duration(Ef::LARGO_CROAK_OF_GENIUS_BUFF)
         .unwrap();
-    assert_duration_approx(dur, 18.75.s(), 50.ms(), "Encore extends Croak by 25%");
+    // Encore extends the 450-frame buff by 25%, truncating the fractional frame.
+    assert_eq!(bota_e2e::frames(dur), 15 * 30 * 125 / 100);
     s.expect_effect(largo, Ef::LARGO_CROAK_OF_GENIUS_BUFF);
 }
 
@@ -223,10 +224,11 @@ fn self_cast_croak_of_genius_keeps_its_duration_when_largo_spends_mana() {
         .view(largo)
         .effect_remaining(Ef::LARGO_CROAK_OF_GENIUS_BUFF)
         .unwrap();
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         rem1,
         rem0 - (s.game_time() - t0),
-        50.ms(),
+        0.ms(),
         "self-cast Croak keeps duration",
     );
 }
@@ -437,10 +439,11 @@ fn catchy_lick_pulls_a_rune_over_three_tenths_of_a_second() {
             .rune_of_kind(RuneKind::Haste)
             .is_none_or(|r| r.pos.within(s.view(largo).pos, Fixed::from_int(30)))
     });
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.game_time() - after_cast,
         300.ms(),
-        100.ms(),
+        0.ms(),
         "rune pull lasts ~0.3s",
     );
     assert!(s.game_time() > cast_start);
@@ -619,10 +622,17 @@ fn largo_croak_of_genius_reverberates_spell_damage_without_double_magic_resistan
     s.advance(6.2.s());
     let initial = s.ability_damage_since(largo, mark, Ab::CATCHY_LICK, axe);
     let reverb = s.ability_damage_since(largo, mark, Ab::CROAK_OF_GENIUS, axe);
-    let expected = initial * 40 / 100;
-    assert!(
-        initial > 0 && (reverb - expected).abs() <= 5,
-        "initial={initial}, expected~={expected}, got={reverb}"
+    // Five equal pulses share 40% of the original mitigated hit. The wire ceils each.
+    assert!(initial > 0);
+    let pulse = (initial * 40 + 499) / 500;
+    assert_eq!(reverb, 5 * pulse);
+    assert_eq!(
+        s.events_for(largo)
+            .since(mark)
+            .damaged(axe)
+            .by_ability(Ab::CROAK_OF_GENIUS)
+            .amounts(),
+        [pulse; 5]
     );
 }
 

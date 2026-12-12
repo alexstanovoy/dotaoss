@@ -117,7 +117,10 @@ fn kraken_shell_passive_blocks_hero_and_half_vs_creep_and_breaks() {
     // Vanguard does not stack on top of Kraken Shell L4 (75 > 50).
     s.hero(hero).item(Item::VANGUARD);
     let taken_vanguard = swing(&mut s);
-    assert!((taken_vanguard - taken_with_shell).abs() <= 6);
+    // Both attacks subtract the same 75 block before positive armor, so their
+    // difference cannot exceed Sven’s 2 damage roll spread.
+    let spread = s.view(foe).attack_damage_max - s.view(foe).attack_damage_min;
+    assert!((taken_with_shell - taken_vanguard).abs() <= spread);
 
     // Break disables Kraken Shell block.
     s.hero(hero).drop_item(Item::VANGUARD, arena_east(-300));
@@ -439,7 +442,10 @@ fn silver_edge_break_disables_kraken_shell_until_immunity_suppresses_it() {
     s.activate_bkb(hero);
     assert!(!s.view(hero).is_broken());
     let restored = swing(&mut s);
-    assert!((restored - blocked).abs() <= 8);
+    // Both attacks subtract the same 75 block before positive armor, so their
+    // difference cannot exceed Sven’s 2 damage roll spread.
+    let spread = s.view(foe).attack_damage_max - s.view(foe).attack_damage_min;
+    assert!((blocked - restored).abs() <= spread);
 }
 
 #[test]

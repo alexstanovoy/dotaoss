@@ -75,9 +75,10 @@ fn orb_of_blight_illusion_potency_and_742a_duration_refresh() {
     s.unit(ill).at(arena_east(60));
     hit_once(&mut s, ill, c_ill_first);
     let ill_cut = (c_arm0 - s.unit_view(c_ill_first).armor).raw;
+    // 40% of the 2 armor cut is 0.8, which falls between two fixed-point steps (52428.8 raw).
     let expected_08 = Fixed::from_ratio(4, 5).raw;
     assert!(
-        (ill_cut - expected_08).abs() <= 4,
+        (ill_cut - expected_08).abs() <= 1,
         "Illusion Rune applies 40% (-0.8) Orb of Blight armor cut (got raw={ill_cut} vs {expected_08})"
     );
     hit_once(&mut s, hero, c_ill_first);
@@ -203,8 +204,10 @@ fn orb_of_frost_ranged_vs_melee_slow_dispel_status_resist_illusions_and_targets(
     let (lina_ms0, axe_ms0) = (s.view(ranged_foe).move_speed, s.view(melee_foe).move_speed);
     hit_once(&mut s, attacker, ranged_foe);
     let lina_ms1 = s.view(ranged_foe).move_speed;
+    // Speed is the flat pace times one plus the summed percentages: 87% of it, to one
+    // fixed-point step.
     assert!(
-        ((f64::from(lina_ms1.raw) / f64::from(lina_ms0.raw)) - 0.87).abs() <= 0.02,
+        (lina_ms1.raw - lina_ms0.mul_ratio(87, 100).raw).abs() <= 1,
         "Orb of Frost slows ranged target 13% ({lina_ms0} -> {lina_ms1})"
     );
     s.hero(ranged_foe)
@@ -215,7 +218,7 @@ fn orb_of_frost_ranged_vs_melee_slow_dispel_status_resist_illusions_and_targets(
     hit_once(&mut s, attacker, melee_foe);
     let axe_ms1 = s.view(melee_foe).move_speed;
     assert!(
-        ((f64::from(axe_ms1.raw) / f64::from(axe_ms0.raw)) - 0.94).abs() <= 0.02,
+        (axe_ms1.raw - axe_ms0.mul_ratio(94, 100).raw).abs() <= 1,
         "Orb of Frost slows melee target 6% ({axe_ms0} -> {axe_ms1})"
     );
 

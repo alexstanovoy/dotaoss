@@ -1122,6 +1122,7 @@ fn helm_of_the_overlord_keeps_a_dominated_black_dragons_fixed_bounty_at_neutral_
     s.hero(sven).destroy(dragon_for_sven);
     s.wait_for_unit_gone(dragon_for_sven, 0.5.s());
     let gained = s.player(sven).gold() - gold0;
+    // The fixed 250 bounty; passive income pays at most one gold in the half second waited.
     assert!(
         (250..=251).contains(&gained),
         "Overlord Black Dragon fixed 250g bounty, got {gained}"

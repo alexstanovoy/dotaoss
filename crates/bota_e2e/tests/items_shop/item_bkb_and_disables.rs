@@ -74,7 +74,7 @@ fn stout_shield_melee_block_and_orb_of_corrosion_debuffs() {
     sc.hero(hero).hold();
     sc.expect_effect(target, EffectId(171));
     assert_eq!(sc.view(target).armor, arm0 - Fixed::from_int(2));
-    assert!((sc.view(target).move_speed.to_f32() - ms0.to_f32() * 0.92).abs() < 1.5);
+    assert!((sc.view(target).move_speed.raw - ms0.mul_ratio(92, 100).raw).abs() <= 1);
     sc.hero(target).set_pools(25, 100);
     let healed = sc
         .measure(target, |s| {
@@ -233,6 +233,7 @@ fn bloodstone_spell_lifesteal_ristuls_supersedes_vladmir_and_veil_amp() {
         .until_cast();
     s.expect_effect(lion, EffectId(175));
     let hp_a0 = s.view(lion).hp;
+    let start = s.game_time();
     let dmg_a = s
         .measure(lion, |s| {
             s.hero(lion)
@@ -242,7 +243,14 @@ fn bloodstone_spell_lifesteal_ristuls_supersedes_vladmir_and_veil_amp() {
         .damaged(foe)
         .total();
     let heal_a = s.view(lion).hp - hp_a0;
-    assert!((heal_a as f32 / dmg_a as f32 - 0.70).abs() < 0.08 && heal_a > heal_p * 2);
+    bota_e2e::assert_lifesteal(
+        heal_a,
+        dmg_a,
+        70,
+        s.view(lion).hp_regen.raw,
+        s.game_time() - start,
+    );
+    assert!(heal_a > heal_p * 2);
 
     // Ristul's Devotion supersedes Vladmir's on ally (20%, not 40%).
     s.hero(lion).item("item_ristuls_devotion");
@@ -656,23 +664,35 @@ fn voodoo_mask_heals_pure_sonic_wave_via_qop_succubus() {
         Seat::dire(HeroId::PUDGE).east(250).level(15),
     ])
     .build();
-    let (hp0, fpos) = (s.view(qop).hp, s.view(foe).pos);
-    let dmg = s
-        .measure(qop, |s| {
-            s.hero(qop).cast_on(AbilityId::SONIC_WAVE, fpos).until_hit();
-        })
-        .damaged(foe)
-        .total();
-    let heal_no_mask = s.view(qop).hp - hp0;
-
-    s.hero(qop)
-        .item("item_voodoo_mask")
-        .refresh_hero(true, true)
-        .set_pools(30, 100);
-    let hp1 = s.view(qop).hp;
-    s.hero(qop).cast_on(AbilityId::SONIC_WAVE, fpos).until_hit();
-    let extra = (s.view(qop).hp - hp1) - heal_no_mask;
-    assert!((extra as f32 - dmg as f32 * 0.15).abs() < 10.0);
+    // The first wave keeps dealing damage after impact. Use separate fights
+    // with identical spacing so Succubus, regeneration and the first pulse cancel.
+    let bite = |s: &mut TestServer, qop, foe| {
+        let hp = s.view(qop).hp;
+        let pos = s.view(foe).pos;
+        let damage = s
+            .hero(qop)
+            .cast_on(AbilityId::SONIC_WAVE, pos)
+            .until_hit_on(foe)
+            .damage_on(foe);
+        (damage, s.view(qop).hp - hp)
+    };
+    let (plain, heal) = bite(&mut s, qop, foe);
+    let (mut s, [qop, foe]) = TestServer::arena([
+        Seat::rad(HeroId::QUEEN_OF_PAIN)
+            .level(16)
+            .learn(AbilityId::SONIC_WAVE, 3)
+            .pools(30, 100)
+            .item("item_voodoo_mask"),
+        Seat::dire(HeroId::PUDGE).east(250).level(15),
+    ])
+    .build();
+    let (damage, with_mask) = bite(&mut s, qop, foe);
+    assert_eq!(damage, plain);
+    // Voodoo Mask adds 15% to the 45 pure pulse. Whole HP subtraction floors or ceils.
+    assert!(
+        (damage * 15 / 100..=(damage * 15 + 99) / 100).contains(&(with_mask - heal)),
+        "{damage} {with_mask} {heal}"
+    );
 }
 
 // =============================================================================
@@ -930,7 +950,9 @@ fn item_nullifier_allied_forced_movement_reduction_misses_hero_abilities() {
         dist_units(s.view(sven).pos, start)
     };
     let (normal, nullified) = (measure(false), measure(true));
-    assert!(normal >= 350 && (nullified - normal * 40 / 100).abs() <= 2);
+    // Nullifier's `knockback_reduction` 60 leaves 40% of the hop; distances count whole units
+    // (truncated), so 40% of the truncated hop or one more.
+    assert!(normal >= 350 && (normal * 40 / 100..=normal * 40 / 100 + 1).contains(&nullified));
 }
 
 #[test]

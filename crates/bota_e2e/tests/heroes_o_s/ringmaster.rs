@@ -1,10 +1,10 @@
 //! Ringmaster (`npc_dota_hero_ringmaster`) Dota 7.42 behavioral E2E tests.
 
 use bota_proto::{
-    AbilityId as Ab, AbilitySlot, DamageKind, EffectId as Ef, Fixed, HeroId, ItemId, Order,
-    RejectReason, StatusFlags, Target,
+    AbilityId as Ab, AbilitySlot, DamageKind, EffectId as Ef, HeroId, ItemId, Order, RejectReason,
+    StatusFlags, Target,
 };
-use bota_testkit::{ARENA_WEST, DurationExt, Seat, arena_east, assert_duration_approx};
+use bota_testkit::{ARENA_WEST, DurationExt, Seat, arena_east};
 
 use super::{
     HOME, RIVER, arena, dmg_by, fx, home_at, home_dx, passive_arena, pt, solo_mid_passive,
@@ -129,8 +129,8 @@ fn escape_act_untargetability_mr_leash_scepter_explosion_and_reset_release() {
         .until_effect(ally, Ef::RINGMASTER_ESCAPE_ACT);
     assert!(!s.view(ally).is_stunned());
     s.expect_no_status(ally, StatusFlags::INVULNERABLE);
-    let expected_mr = Fixed::ONE - (Fixed::ONE - base_mr).mul_ratio(20, 100);
-    assert!((s.view(ally).magic_resist - expected_mr).abs() <= Fixed::from_ratio(1, 200));
+    let keep = 10000 - bota_core::magic_resist_bp(base_mr);
+    assert_eq!(s.view(ally).magic_resist_bp(), 10000 - keep * 20 / 100);
     s.hero(foe)
         .try_cast_on(Ab::DISMEMBER, ally)
         .expect_rejected(RejectReason::WrongTargetKind);
@@ -365,11 +365,10 @@ fn ringmaster_wheel_of_wonder_does_not_slow_or_mesmerize_debuff_immune_enemy() {
             .into_iter()
             .any(|amt| amt >= 40)
     });
-    assert_duration_approx(
-        s.game_time() - cast_time,
-        5.2.s(),
-        200.ms(),
-        "BKB enemy must not trigger premature Wheel detonation",
+    // One order frame, 0.2s cast point, 1s travel and 4s trap.
+    assert_eq!(
+        bota_e2e::frames(s.game_time() - cast_time),
+        1 + 6 + 30 + 120
     );
 }
 

@@ -129,7 +129,8 @@ fn activity_rates_scale_attack_speed_and_hold_nominal_during_cast_point() {
     };
     s.hero(pudge).apply_modifier(pudge, spec, 30.s());
     let p_act = s.view(pudge).activity;
-    assert!(p_act.modifiers.bits == 0 && (13_900..=14_100).contains(&p_act.rate_bp));
+    // +40% movement speed (14000 bp of the base) runs the activity at 140%: 14000 bp.
+    assert!(p_act.modifiers.bits == 0 && p_act.rate_bp == 14_000);
 
     s.hero(pudge).attack(axe);
     s.wait_until(3.s(), "Pudge enters attack phase", |s| {

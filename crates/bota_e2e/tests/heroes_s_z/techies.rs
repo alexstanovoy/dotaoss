@@ -39,13 +39,13 @@ fn techies_l1_stats_and_mad_passive_mana_regen_break_and_death_barrel() {
     assert_eq!(st.move_speed, Fixed::from_int(310));
     assert_eq!(st.attack_range, Fixed::from_int(600));
 
-    // Break disables M.A.D. passive mana regen (+0.4125 mana/sec = 0.011 * 375).
+    // Break disables M.A.D. passive mana regen (+0.4125 mana/sec = 0.0011 * 375, paid as thirty truncated grants).
     let regen_normal = st.mana_regen;
     s.break_passives(hero, 1.s());
     assert_fixed_near(
         regen_normal - s.view(hero).mana_regen,
-        Fixed::from_ratio(4125, 10_000),
-        fixed!(0.00024),
+        Fixed::from_ratio(4125, 10_000 * 30).mul_ratio(30, 1),
+        Fixed::ZERO,
         "Break disables M.A.D. passive mana regen",
     );
 
@@ -116,7 +116,7 @@ fn techies_reactive_tazer_ms_retaliation_disarm_and_early_detonate() {
         s.view(hero).effect_duration(Ef::REACTIVE_TAZER),
         Some(7.5.s())
     );
-    assert!((s.view(hero).move_speed.to_int() - ms0 * 130 / 100).abs() <= 1);
+    assert_eq!(s.view(hero).move_speed.to_int(), ms0 * 130 / 100);
 
     // Enemy attacking Techies takes Magical retaliation and is disarmed.
     let hp0 = s.view(foe).hp;
@@ -532,7 +532,8 @@ fn techies_shard_mad_does_no_damage_until_the_detonation_fuse_runs_out() {
         .by(Ab::MUTUALLY_ASSURED_DESTRUCTION)
         .assert_none();
     s.wait_for_damage_on(tech, axe, 150.ms());
-    assert_duration_approx(s.game_time() - t0, 1.5.s(), 40.ms(), "1.5s M.A.D. fuse");
+    // On the 30 Hz tick grid the duration is exact.
+    assert_duration_approx(s.game_time() - t0, 1.5.s(), 0.ms(), "1.5s M.A.D. fuse");
     assert_eq!(
         s.events_for(tech)
             .since(mark)

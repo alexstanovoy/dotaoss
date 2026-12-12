@@ -63,7 +63,9 @@ fn dark_willow_l1_stats_pixie_dust_and_linked_terrorize_bedlam() {
     s.apply_silver_edge_break(d);
     let (b_hp, b_mp) = (s.view(d).hp_regen, s.view(d).mana_regen);
     for (n, r, b) in [(n_hp, r_hp, b_hp), (n_mp, r_mp, b_mp)] {
-        assert!((n.raw - b.raw * 120 / 100).abs() <= 64 && (r.raw - b.raw * 2).abs() <= 64);
+        // Apply Pixie Dust to the per-frame grant before projecting a full second.
+        assert_eq!(n.raw, (b.raw / 30 * 120 / 100) * 30);
+        assert_eq!(r.raw, b.raw * 2);
     }
 }
 
@@ -86,10 +88,11 @@ fn bramble_maze_bushes_root_dot_bkb_and_l20_cooldown_talent() {
         .refresh_hero(true, true)
         .cast_on(Ab::BRAMBLE_MAZE, center)
         .until_cast();
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(d).ability_cooldown_remaining(Ab::BRAMBLE_MAZE),
         15.s(),
-        0.25.s(),
+        0.ms(),
         "L20L CD",
     );
 
@@ -262,10 +265,11 @@ fn cursed_crown_delayed_stun_status_resist_linkens_and_shard_brambles() {
         .refresh_hero(true, true)
         .cast_on(Ab::CURSED_CROWN, foe)
         .until_cast();
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(d).ability_cooldown_remaining(Ab::CURSED_CROWN),
         9.5.s(),
-        0.25.s(),
+        0.ms(),
         "Shard CD",
     );
     s.expect_effect(foe, Ef::CURSED_CROWN);

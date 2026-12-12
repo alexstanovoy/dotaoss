@@ -30,10 +30,11 @@ fn solid_core_slow_resistance_knockback_reduction_and_break() {
     // At L10, Solid Core gives 24% + 10% = 34% slow resistance: L4 Crystal Nova -50% slow -> -33% effective.
     let (base_ms, mpos) = (s.view(magnus).move_speed, s.view(magnus).pos);
     s.hero(foe).cast_on(Ab::CRYSTAL_NOVA, mpos).until_cast();
+    // Fixed-point arithmetic gives the value exactly.
     assert_fixed_near(
         s.view(magnus).move_speed,
         base_ms.mul_ratio(67, 100),
-        Fixed::from_ratio(1, 2),
+        Fixed::ZERO,
         "L10 Solid Core 34% slow resist",
     );
 
@@ -46,10 +47,11 @@ fn solid_core_slow_resistance_knockback_reduction_and_break() {
         .refresh_hero(true, true)
         .cast_on(Ab::CRYSTAL_NOVA, mpos)
         .until_cast();
+    // Fixed-point arithmetic gives the value exactly.
     assert_fixed_near(
         s.view(magnus).move_speed,
         base_ms.mul_ratio(50, 100),
-        Fixed::from_ratio(1, 2),
+        Fixed::ZERO,
         "Break removes slow resist",
     );
 
@@ -58,7 +60,7 @@ fn solid_core_slow_resistance_knockback_reduction_and_break() {
         .use_item_on(ItemId::FORCE_STAFF, magnus)
         .until_completed();
     s.wait_forced_move_end(magnus);
-    assert!((590..=610).contains(&dist_units(s.view(magnus).pos, before_push)));
+    assert_eq!(dist_units(s.view(magnus).pos, before_push), 600);
 }
 
 #[test]
@@ -75,7 +77,7 @@ fn solid_core_halves_force_staff_knockback_distance() {
         .use_item_on(ItemId::FORCE_STAFF, magnus)
         .until_completed();
     s.wait_forced_move_end(magnus);
-    assert!((295..=305).contains(&dist_units(s.view(magnus).pos, from)));
+    assert_eq!(dist_units(s.view(magnus).pos, from), 300);
 }
 
 #[test]
@@ -360,6 +362,6 @@ fn magnus_solid_core_reduces_enemy_concussive_grenade_knockback_by_half() {
     s.wait_forced_move_end(sven);
     s.wait_forced_move_end(magnus);
 
-    assert!((dist(s.view(sven).pos, sven0) - 475.0).abs() < 1e-3);
-    assert!((dist(s.view(magnus).pos, mag0) - 237.5).abs() < 1e-3);
+    assert_eq!(dist(s.view(sven).pos, sven0), 475.0);
+    assert_eq!(dist(s.view(magnus).pos, mag0), 237.5);
 }

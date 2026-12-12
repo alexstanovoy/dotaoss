@@ -294,31 +294,34 @@ fn pangolier_octarine_cdr_reduces_swashbuckle_shield_crash_and_gyroshell() {
     s.hero(pango)
         .cast_vector(Ab::SWASHBUCKLE, away, away + pt(200, 0))
         .until_cast();
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(pango).ability_cooldown_remaining(Ab::SWASHBUCKLE),
         8.s(),
-        150.ms(),
+        0.ms(),
         "Octarine Swashbuckle CD",
     );
     s.advance(1.s());
     s.hero(pango).cast(Ab::SHIELD_CRASH).until_cast();
+    // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
         s.view(pango).ability_cooldown_remaining(Ab::SHIELD_CRASH),
         4.8.s(),
-        150.ms(),
+        0.ms(),
         "Octarine Shield Crash CD",
     );
     s.advance(1.s());
     s.hero(pango).cast(Ab::GYROSHELL).until_cast();
+    let started = s.game_time();
     s.wait_until(0.5.s(), "GYROSHELL_STOP available", |s| {
         s.view(pango).try_ability(Ab::GYROSHELL_STOP).is_some()
     });
     s.hero(pango).cast(Ab::GYROSHELL_STOP).until_cast();
-    assert_duration_approx(
-        s.view(pango).ability_cooldown_remaining(Ab::GYROSHELL),
-        64.s(),
-        1.5.s(),
-        "Octarine Gyroshell CD",
+    // The original slot returns after Stop. Include the time spent in Gyroshell.
+    let left = s.view(pango).ability_cooldown_remaining(Ab::GYROSHELL);
+    assert_eq!(
+        bota_e2e::frames(left) + bota_e2e::frames(s.game_time() - started),
+        80 * 30 * 80 / 100
     );
 }
 

@@ -458,12 +458,19 @@ fn away_sale_marks_unmarks_settles_at_shop_and_courier_collects_and_pays_owner()
     s.wait_until(3.s(), "ally courier holds hero Mango", |s| {
         s.unit_view(ally_cour).has_item(ItemId::MANGO)
     });
-    let (hg0, ag0) = (s.player(hero).gold(), s.player(ally).gold());
+    let (hg0, ag0, t0) = (s.player(hero).gold(), s.player(ally).gold(), s.game_time());
     s.unit(ally_cour).at(home);
     s.wait_until(2.s(), "ally courier settles hero Mango", |s| {
         !s.unit_view(ally_cour).has_item(ItemId::MANGO)
     });
-    assert!(s.player(hero).gold() - hg0 >= 32 && s.player(ally).gold() - ag0 <= 5);
+    // The hero is paid half the Mango's 65 (32); each also gets the passive gold of the ticks
+    // that passed, one gold every `PASSIVE_GOLD_INTERVAL` ticks, the first after up to that many.
+    let ticks =
+        ((s.game_time() - t0).as_secs_f64() * f64::from(rules::TICKS_PER_SECOND)).round() as i32;
+    let interval = rules::PASSIVE_GOLD_INTERVAL as i32;
+    let passive = ticks / interval..=(ticks + interval - 1) / interval;
+    assert!(passive.contains(&(s.player(hero).gold() - hg0 - 32)));
+    assert!(passive.contains(&(s.player(ally).gold() - ag0)));
 }
 
 #[test]
@@ -534,7 +541,8 @@ fn composite_buy_credits_owned_parts_skips_foreign_marked_and_checks_room() {
     s.hero(hero).buy(ItemId::BOOTS);
     let g0 = s.player(hero).gold();
     s.hero(hero).buy("item_power_treads");
-    assert!((898..=902).contains(&(g0 - s.player(hero).gold())));
+    // Gloves + Belt + recipe left to buy: 900; passive income pays at most one gold in the tick the purchase takes.
+    assert!((899..=900).contains(&(g0 - s.player(hero).gold())));
     assert!(s.view(hero).has_item("item_power_treads") && !s.view(hero).has_item(ItemId::BOOTS));
 
     s.hero(hero).buy(ItemId::BOOTS).buy(ItemId::BOOTS);
@@ -542,7 +550,7 @@ fn composite_buy_credits_owned_parts_skips_foreign_marked_and_checks_room() {
     s.hero(hero).sell(ItemId::BOOTS).sell(ItemId::BOOTS);
     let g1 = s.player(hero).gold();
     s.hero(hero).buy("item_power_treads");
-    assert!((1398..=1402).contains(&(g1 - s.player(hero).gold())));
+    assert!((1399..=1400).contains(&(g1 - s.player(hero).gold())));
     assert_eq!(s.view(hero).count_item("item_power_treads"), 2);
     s.hero(hero)
         .sell("item_power_treads")
@@ -571,7 +579,7 @@ fn composite_buy_credits_owned_parts_skips_foreign_marked_and_checks_room() {
     s.wait_for_item(hero, ItemId::BOOTS, 3.s());
     let g_for = s.player(hero).gold();
     s.hero(hero).buy("item_power_treads");
-    assert!((1398..=1402).contains(&(g_for - s.player(hero).gold())));
+    assert!((1399..=1400).contains(&(g_for - s.player(hero).gold())));
     assert!(s.view(hero).has_item(ItemId::BOOTS));
     s.hero(hero)
         .sell("item_power_treads")
@@ -584,7 +592,7 @@ fn composite_buy_credits_owned_parts_skips_foreign_marked_and_checks_room() {
         .sell(ItemId::BOOTS);
     let g_mk = s.player(hero).gold();
     s.hero(hero).buy("item_power_treads");
-    assert!((1398..=1402).contains(&(g_mk - s.player(hero).gold())));
+    assert!((1399..=1400).contains(&(g_mk - s.player(hero).gold())));
     s.hero(hero).sell("item_power_treads").at(home);
     s.wait_for_item_gone(hero, ItemId::BOOTS, 1.s());
 
@@ -1630,7 +1638,8 @@ fn flagbearer_player_kill_pays_bounty_and_ally_bonus_and_hides_from_enemy() {
         .find(|a| a.recipient == SlotId(2) && a.kind == GoldAwardKind::FlagbearerBonus)
         .unwrap();
     assert_eq!(bonus_k.amount, bonus_a.amount);
-    assert!((34..=39).contains(&kill_award.amount) && (44..=49).contains(&bonus_k.amount));
+    // Melee flagbearer bounty drawn from 34..=39; the bonus is 10 plus the same bounty.
+    assert!((34..=39).contains(&kill_award.amount) && bonus_k.amount == kill_award.amount + 10);
     assert_eq!(*total, kill_award.amount + bonus_k.amount);
     assert_eq!(
         *bonus_a,

@@ -146,7 +146,8 @@ fn harpoon_pulls_enemy_echo_slows_and_pulls_to_tree() {
     .build();
     s.hero(sven).use_item_on(ItemId::HARPOON, foe).until_cast();
     s.advance(0.6.s());
-    assert!((s.view(foe).pos.x - s.view(sven).pos.x).to_int().abs() < 400);
+    // Harpoon draws the two together until `min_distance` 100 apart.
+    assert_eq!((s.view(foe).pos.x - s.view(sven).pos.x).to_int().abs(), 100);
 
     let (as0, fpos) = (s.view(foe).attack_speed, s.view(foe).pos);
     s.hero(sven)
@@ -385,7 +386,8 @@ fn nullifier_vs_bkb_friendly_force_staff_and_cyclone() {
     s.hero(a).use_item_on(ItemId::FORCE_STAFF, v).until_cast();
     s.wait_forced_move_end_within(v, 1.s());
     let pushed = (s.view(v).pos.x - v_pos0.x).to_int().abs();
-    assert!((200..=280).contains(&pushed), "pushed={pushed}");
+    // `knockback_reduction` 60 leaves 40% of the 600 push.
+    assert_eq!(pushed, 240, "pushed={pushed}");
 
     // Cannot acquire airborne self-Cyclone, while in-flight missile strips self-Cyclone.
     s.wait_effect_end(v, EffectId::NULLIFIER_MUTE);
@@ -435,7 +437,7 @@ fn shadow_amulet_glimmer_cape_and_shadow_blade_invis_and_barrier() {
     s.hero(hero)
         .use_item_on(ItemId::SHADOW_AMULET, hero)
         .until_cast();
-    assert!((s.view(hero).move_speed.to_f32() - ms0.to_f32() * 0.65).abs() < 2.0);
+    assert!((s.view(hero).move_speed.raw - ms0.mul_ratio(65, 100).raw).abs() <= 1);
     s.wait_for_status(hero, StatusFlags::INVISIBLE, 1.6.s());
     assert!(!s.can_see(foe, hero));
 
@@ -631,7 +633,7 @@ fn smoke_of_deceit_spread_break_and_ward_placement_cooldowns() {
     s.expect_effect(u1, EffectId::RUNE_DISGUISE);
     s.expect_effect(ally, EffectId::RUNE_DISGUISE);
     s.expect_no_effect(late, EffectId::RUNE_DISGUISE);
-    assert!((s.view(ally).move_speed.to_f32() - a_ms0.to_f32() * 1.25).abs() < 2.0);
+    assert!((s.view(ally).move_speed.raw - a_ms0.mul_ratio(125, 100).raw).abs() <= 1);
     assert!(!s.can_see(foe_gem, u1));
 
     s.hero(late).at(arena_east(-150));
@@ -841,7 +843,8 @@ fn force_staff_pushes_rooted_target_but_not_non_bkb_pounce_leash() {
     let start = s.view(rad).pos;
     s.hero(rad).use_item_on(ItemId::FORCE_STAFF, rad);
     s.advance(850.ms());
-    assert!((dist_units(start, s.view(rad).pos) - 600).abs() <= 5);
+    // `push_length` 600, rooted or not; whole units, truncated.
+    assert!((599..=600).contains(&dist_units(start, s.view(rad).pos)));
 
     let (mut s2, [axe, slark]) = TestServer::arena([
         Seat::rad(HeroId::AXE).at(arena).item(ItemId::FORCE_STAFF),

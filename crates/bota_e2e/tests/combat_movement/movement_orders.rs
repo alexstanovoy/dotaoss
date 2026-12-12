@@ -153,7 +153,10 @@ fn blink_dagger_clamps_to_1200_and_aether_lens_extends_to_1400() {
         .face_toward(offset(mid, 500, 500))
         .use_item_on(ItemId::BLINK_DAGGER, offset(mid, 2500, 2500))
         .until_cast();
-    assert!((dist(s.view(rad).pos, mid) - 1200.0).abs() <= 40.0);
+    // Aimed past its range, Blink Dagger blinks the full `blink_range` 1200 (Dota 7.42a lands
+    // there, wip/bota-oracle-fix/scratch/job1/cat1_ts10_b40.json); only the fixed-point
+    // position rounds.
+    assert!((dist(s.view(rad).pos, mid) - 1200.0).abs() <= 1e-3);
 
     s.hero(rad)
         .item(ItemId::AETHER_LENS)
@@ -162,7 +165,8 @@ fn blink_dagger_clamps_to_1200_and_aether_lens_extends_to_1400() {
         .face_toward(offset(mid, 500, 500))
         .use_item_on(ItemId::BLINK_DAGGER, offset(mid, 2500, 2500))
         .until_cast();
-    assert!((dist(s.view(rad).pos, mid) - 1400.0).abs() <= 40.0);
+    // Aether Lens adds `cast_range_bonus` 200: 1400.
+    assert!((dist(s.view(rad).pos, mid) - 1400.0).abs() <= 1e-3);
 }
 
 #[test]
@@ -184,7 +188,8 @@ fn force_staff_pushes_600_hides_in_fog_and_hurricane_pike_separates_both() {
     assert!(s.view(rad).is_forced_moving());
     assert!(s.view_of(dire).units().all(|u| u.forced.is_none()));
     s.wait_forced_move_end_within(rad, 1.s());
-    assert!((dist(s.view(rad).pos, ARENA_WEST) - 600.0).abs() <= 30.0);
+    // `push_length` 600 over `push_time` 0.5 s; only the fixed-point position rounds.
+    assert!((dist(s.view(rad).pos, ARENA_WEST) - 600.0).abs() <= 1e-3);
 
     // Hurricane Pike pushes both heroes apart by ~425u.
     s.hero(rad).refresh_hero(true, true).at(ARENA_WEST);
@@ -195,8 +200,9 @@ fn force_staff_pushes_600_hides_in_fog_and_hurricane_pike_separates_both() {
         .until_cast();
     s.wait_forced_move_end_within(rad, 1.s());
     s.wait_forced_move_end_within(dire, 1.s());
-    assert!((dist(s.view(rad).pos, r0) - 425.0).abs() <= 35.0);
-    assert!((dist(s.view(dire).pos, d0) - 425.0).abs() <= 35.0);
+    // Hurricane Pike on an enemy pushes both `enemy_length` 425 apart.
+    assert!((dist(s.view(rad).pos, r0) - 425.0).abs() <= 1e-3);
+    assert!((dist(s.view(dire).pos, d0) - 425.0).abs() <= 1e-3);
 }
 
 #[test]
@@ -230,15 +236,17 @@ fn time_walk_and_waning_rift_aether_lens_land_at_exact_distances() {
 #[test]
 fn hero_initial_spawn_facing_is_45_radiant_and_225_dire() {
     let (s, [rad, dire]) = TestServer::fountain_duel(HeroId::PUDGE, HeroId::SHADOW_FIEND);
-    let rad_deg = f64::from(s.view(rad).facing.brads) * 360.0 / 65_536.0;
-    let dire_deg = f64::from(s.view(dire).facing.brads) * 360.0 / 65_536.0;
-    assert!(
-        (rad_deg - 45.0).abs() <= 2.0,
-        "Radiant faces 45 deg ({rad_deg:.1})"
+    // 65536 brads to the turn: 45 degrees is 8192 brads and 225 degrees 40960, both exact.
+    let brads_of = |deg: u32| u16::try_from(deg * 65_536 / 360).expect("under a full turn");
+    assert_eq!(
+        s.view(rad).facing.brads,
+        brads_of(45),
+        "Radiant faces 45 deg"
     );
-    assert!(
-        (dire_deg - 225.0).abs() <= 2.0,
-        "Dire faces 225 deg ({dire_deg:.1})"
+    assert_eq!(
+        s.view(dire).facing.brads,
+        brads_of(225),
+        "Dire faces 225 deg"
     );
 }
 
@@ -906,9 +914,10 @@ fn force_staff_crosses_earthshaker_fissure_wall() {
         .until_cast();
     s.wait_forced_move_end_within(axe, 1.s());
     assert!(s.view(axe).pos.x.to_int() >= ARENA_WEST.x.to_int() + 450);
+    // `push_length` 600 over `push_time` 0.5 s, the Fissure wall no obstacle to it.
     assert!(
-        (dist(s.view(axe).pos, ARENA_WEST) - 600.0).abs() <= 45.0,
-        "Force Staff crosses Fissure cleanly for ~600u"
+        (dist(s.view(axe).pos, ARENA_WEST) - 600.0).abs() <= 1e-3,
+        "Force Staff crosses Fissure cleanly for 600u"
     );
 }
 

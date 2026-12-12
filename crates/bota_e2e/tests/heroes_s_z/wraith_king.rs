@@ -201,7 +201,11 @@ fn mortal_strike_cooldown_crit_shard_pure_curse_lifesteal_and_l25_talent() {
         .damaged(foe)
         .total();
     assert!(crit_dealt >= 220, "crit_dealt={crit_dealt}");
-    assert_cd(&s, wk, Ab::MORTAL_STRIKE, 4.7, 5.1);
+    // Stop spends one frame after the crit.
+    assert_eq!(
+        s.view(wk).ability(Ab::MORTAL_STRIKE).cooldown_left,
+        5 * 30 - 1
+    );
     s.expect_effect(foe, Ef::MORTAL_STRIKE_CURSE);
 
     // While on CD, follow-up attack is a plain 100% hit.
@@ -222,10 +226,7 @@ fn mortal_strike_cooldown_crit_shard_pure_curse_lifesteal_and_l25_talent() {
         })
         .damaged(foe)
         .total();
-    assert!(
-        (curse_dmg - crit_dealt * 75 / 100).abs() <= 5,
-        "curse_dmg={curse_dmg}"
-    );
+    assert_eq!(curse_dmg, crit_dealt * 75 / 100);
     assert!(s.view(wk).hp > wk_hp0 + 30);
 
     // L25R (slot 7: -2s Mortal Strike CD -> 3.0s).
@@ -235,7 +236,11 @@ fn mortal_strike_cooldown_crit_shard_pure_curse_lifesteal_and_l25_talent() {
         .attack(foe)
         .until_hit()
         .stop();
-    assert_cd(&s, wk, Ab::MORTAL_STRIKE, 2.7, 3.1);
+    // Stop spends one frame after the crit.
+    assert_eq!(
+        s.view(wk).ability(Ab::MORTAL_STRIKE).cooldown_left,
+        3 * 30 - 1
+    );
 }
 
 #[test]
@@ -313,7 +318,11 @@ fn reincarnation_passive_self_cast_slow_skeletons_aegis_priority_scepter_and_l25
     s.wait_for_respawn(wk, 3.5.s());
     assert_eq!(s.view(wk).hp, s.view(wk).max_hp);
     assert!(s.view(wk).has_item(Item::AEGIS));
-    assert_cd(&s, wk, Ab::REINCARNATION, 105.0, 110.1);
+    // Rank 3 starts at 120s, less 10s from Scepter and 3s spent dead.
+    assert_eq!(
+        s.view(wk).ability_cooldown_remaining(Ab::REINCARNATION),
+        (120 - 10 - 3).s()
+    );
 
     // Active self-cast Reincarnation rejects ally target and charges enemy Magic Stick.
     s.hero(wk).refresh_hero(true, true);
