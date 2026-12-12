@@ -70,6 +70,18 @@ class FeatureForkTests(unittest.TestCase):
 
 
 class UnifierTests(unittest.TestCase):
+    def test_an_existing_forwarding_feature_avoids_a_new_direct_dependency(self):
+        first = """root v1.0.0 (/project)|
+`-- driver v2.0.0|read
+    `-- codec v1.0.0|read
+"""
+        second = first.replace("codec v1.0.0|read", "codec v1.0.0|read,write")
+        forwards = [(("driver", "2.0.0"), "writer", ("codec", "1.0.0"), "write")]
+        result = feature_forks.unifier([first, second], locked={"driver"}, forwards=forwards)
+        deps = tomllib.loads(result)["dependencies"]
+        self.assertEqual(list(deps), ["driver"])
+        self.assertEqual(deps["driver"]["features"], ["read", "writer"])
+
     def test_a_locked_package_keeps_only_its_used_version_and_resolved_features(self):
         graph = """root v1.0.0 (/project)|
 |-- dep v1.0.0|old

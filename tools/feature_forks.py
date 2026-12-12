@@ -64,7 +64,27 @@ def describe(feature_sets: frozenset[frozenset[str]]) -> str:
     return " or ".join("[" + ", ".join(names) + "]" for names in sorted(map(sorted, feature_sets)))
 
 
-def unifier(trees, choices=None, locked=()) -> str:
+def forwarding_features(tree: Path):
+    """Find one-to-one feature forwards on ordinary, unconditional Cargo edges."""
+    host = next(row.removeprefix("host: ") for row in subprocess.check_output(
+        ["rustc", "-vV"], text=True, timeout=30).splitlines() if row.startswith("host: "))
+    meta = json.loads(subprocess.check_output(
+        ["cargo", "metadata", "--offline", "--format-version", "1", "--filter-platform", host],
+        cwd=tree, text=True, timeout=60))
+    packages = {p["id"]: p for p in meta["packages"]}
+    for node in meta["resolve"]["nodes"]:
+        parent = packages[node["id"]]
+        deps = {edge["name"]: packages[edge["pkg"]] for edge in node["deps"]
+                if {"kind": None, "target": None} in edge["dep_kinds"]}
+        for flag, values in parent["features"].items():
+            if len(values) != 1 or "/" not in values[0]:
+                continue
+            name, feature = values[0].split("/", 1)
+            if child := deps.get(name.replace("-", "_")):
+                yield (parent["name"], parent["version"]), flag, (child["name"], child["version"]), feature
+
+
+def unifier(trees, choices=None, locked=(), forwards=()) -> str:
     """A crate can appear on the host, target, or both. Align variants wherever it occurs."""
     if choices is None:
         choices = defaultdict(set)
@@ -96,12 +116,23 @@ def unifier(trees, choices=None, locked=()) -> str:
         variants[name, version].update(sets)
     # Keep the dependency set stable while an entry is still used by the actual plans.
     # Lock references disambiguate major versions. Feature flags always come from Cargo.
-    selected = {key for key in choices if len(variants[key[1:]]) > 1 or key[1] in locked
-                or f"{key[1]} {key[2]}" in locked}
+    pinned = {key for key in choices if key[1] in locked or f"{key[1]} {key[2]}" in locked}
+    selected = {key: set().union(*variants[key[1:]]) for key in choices
+                if len(variants[key[1:]]) > 1 or key in pinned}
+    # A single missing feature can often be enabled on a dependency we already have.
+    for parent, flag, child, feature in sorted(forwards):
+        for host in (False, True):
+            key = (host, *child)
+            provider = (host, *parent)
+            if provider not in pinned or key in pinned or key not in selected:
+                continue
+            if selected[key] - frozenset.intersection(*variants[child]) == {feature}:
+                selected[provider].add(flag)
+                del selected[key]
     sections = {"dependencies": [], "build-dependencies": []}
     ignored = set()
     for host, name, version in sorted(selected):
-        features = sorted(set().union(*variants[name, version]))
+        features = sorted(selected[host, name, version])
         alias = name
         if any(n == name and v != version for _, n, v in selected):
             alias += "_" + version.replace(".", "_")
@@ -149,6 +180,8 @@ def unifier_manifest() -> str:
         arguments, _ = invocations()
         # Unifying a crate can add a new transitive feature fork. Resolve up to a fixed point.
         current = base
+        manifest.write_text(base)
+        forwards = list(forwarding_features(tree))
         choices = defaultdict(set)
         for _ in range(8):
             manifest.write_text(current)
@@ -156,7 +189,7 @@ def unifier_manifest() -> str:
                 ["cargo", "tree", "--offline", "--charset", "ascii", "--no-dedupe", "--format", "{p}|{f}", *args],
                 cwd=tree, text=True, timeout=60,
             ) for args in arguments)
-            generated = base + unifier(graphs, choices, locked)
+            generated = base + unifier(graphs, choices, locked, forwards)
             if generated == current:
                 return current
             current = generated
