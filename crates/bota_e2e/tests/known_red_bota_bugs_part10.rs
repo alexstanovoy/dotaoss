@@ -1,7 +1,6 @@
-//! Divergences found by the oracle lane (bota-oracle-fix), verified against live Dota 7.42a
-//! (build 6997) through the VScript oracle with exact checks (rounding only), on terrain that is
-//! clear in Dota. Dota runs: `wip/bota-oracle-fix/scratch/ctl3_ts1_b1.json`, `ctl3_ts10_b40.json`
-//! (same result at timescale 1 and 10, one case per session and 40 per session).
+//! Divergences found by the oracle lane, verified against live Dota 7.42a build 6997 through the
+//! VScript oracle with exact checks (rounding only), on terrain that is clear in Dota (same result
+//! at timescale 1 and 10, one case per session and 40 per session).
 
 use bota_proto::{AbilityId as Ab, HeroId, ItemId, Vec2};
 use bota_testkit::{ARENA_WEST, DurationExt, Seat, TestServer, arena_east, fixed};
@@ -60,8 +59,8 @@ fn unit_target_cast_reaches_to_a_small_targets_hull() {
 /// A Blink Dagger landing where a hero's hull overlaps closed ground: Dota puts the hero on the
 /// nearest spot it fits (`FindClearSpaceForUnit`), bota keeps the aimed point. Aimed at
 /// (8000, 5000), next to the cliff ring at (7808..8064, 4800..5056), Dota lands the hero at
-/// (8032, 5024), where its clear-space search puts it (`wip/bota-oracle-fix/scratch/job1/
-/// probe_fcs_old_arena.out`, `cat1_ts10_b40.json`); bota leaves the hero at the aim.
+/// (8032, 5024), where its clear-space search puts it (Dota 7.42a build 6997); bota leaves the
+/// hero at the aim.
 #[test]
 fn bota_bug_blink_onto_a_cliff_edge_keeps_the_hull_overlapping_it() {
     let (mut s, [axe]) = TestServer::arena([Seat::rad(HeroId::AXE)

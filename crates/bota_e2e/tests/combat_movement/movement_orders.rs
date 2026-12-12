@@ -153,9 +153,8 @@ fn blink_dagger_clamps_to_1200_and_aether_lens_extends_to_1400() {
         .face_toward(offset(mid, 500, 500))
         .use_item_on(ItemId::BLINK_DAGGER, offset(mid, 2500, 2500))
         .until_cast();
-    // Aimed past its range, Blink Dagger blinks the full `blink_range` 1200 (Dota 7.42a lands
-    // there, wip/bota-oracle-fix/scratch/job1/cat1_ts10_b40.json); only the fixed-point
-    // position rounds.
+    // Aimed past its range, Blink Dagger blinks the full `blink_range` 1200 (Dota 7.42a build
+    // 6997 lands there); only the fixed-point position rounds.
     assert!((dist(s.view(rad).pos, mid) - 1200.0).abs() <= 1e-3);
 
     s.hero(rad)

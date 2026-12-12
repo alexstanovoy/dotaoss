@@ -254,7 +254,7 @@ const TABLE_RATE_BRADS: i32 = 3495;
 /// a body turning at [`TABLE_RATE_BRADS`]; between two points the step is on the straight line
 /// between them, and no step is taken up to the first. A body of another rate takes the same shape
 /// with remaining and step both scaled by its rate (measured on heroes of rates 0.6 to 1 and units
-/// of 0.9, 1.4 and 2.5, to 0.1 degree). Measured per frame on Dota's server, see `evidence/turn/`.
+/// of 0.9, 1.4 and 2.5, to 0.1 degree). Measured per frame on Dota 7.42a build 6997's server.
 const CLOSING_STEPS: [(i32, i32); 25] = [
     (1738, 0),
     (1791, 87),
@@ -500,7 +500,7 @@ const CAST_TOLERANCE_ANGLES: [i32; 5] = [11, 45, 90, 135, 180];
 /// the more the further it had to come round and the faster it turns. Held short of its point by
 /// a set gap every tick, a Juggernaut (0.6), Pudge (0.7), Mars (0.8), Shadow Fiend (0.9) and Kez
 /// (1.0) begin at the gaps these rows give to within a tenth of a degree, at each of ten angles
-/// (`evidence/periodic/probe_tol*.log`); a rate between the two rows is on the line between them.
+/// (Dota 7.42a build 6997); a rate between the two rows is on the line between them.
 /// Casters that turn slower than 0.6 (neutral creeps) were not measured and take the first row.
 const CAST_TOLERANCE_ROWS: [(i32, [i32; 5]); 2] = [
     (

@@ -1,6 +1,5 @@
-//! Divergences found by the projectile lane (bota-wave1-proj), verified against live Dota 7.42a
-//! (build 6997) through the VScript oracle.
-//! Dota run: `wip/bota-wave1-proj/scratch/oracle_tidal_wave_red.json`.
+//! Divergences found by the projectile lane, verified against live Dota 7.42a build 6997 through
+//! the VScript oracle.
 
 use bota_proto::{AbilityId as Ab, HeroId};
 use bota_testkit::{DurationExt, Seat, TestServer, arena_east};

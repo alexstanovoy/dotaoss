@@ -7,7 +7,7 @@
 //! facing and reads the tick its cast begins (a Blink Dagger moves the hero, a Meat Hook's cast
 //! point opens); the held gaps are from a second probe that sets the caster's facing to `held`
 //! degrees short of the point every tick and bisects `held` to the one the cast still begins at
-//! (`evidence/periodic/probe_tol*.log`).
+//! (Dota 7.42a build 6997).
 #![allow(
     clippy::float_arithmetic,
     reason = "the probe's angles are measured in degrees, to a hundredth"

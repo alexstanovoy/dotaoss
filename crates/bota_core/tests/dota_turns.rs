@@ -1,6 +1,6 @@
 //! The turn curve against Dota's server: the yaw a unit of each `MovementTurnRate` took tick by tick
 //! (30 Hz frames, read with `GetForwardVector`), in turns of every size from rest. The probes are
-//! `wsb_turn3`..`wsb_turn6` (`evidence/turn/`): creeps, summons and heroes of rates 0.5 to 2.5
+//! `wsb_turn3`..`wsb_turn6` (Dota 7.42a build 6997): creeps, summons and heroes of rates 0.5 to 2.5
 //! told to walk or attack at a set bearing from a standstill, `(rate, total degrees, steps)`.
 //! Four logged turns where a frame was dropped or doubled by the probe are left out.
 

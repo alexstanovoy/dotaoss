@@ -1,7 +1,5 @@
-//! Gameplay divergences from the client-lane leads (`LEADS.md`), verified against live Dota
-//! 7.42a (build 6997) through the VScript oracle.
-//! Source: leads-verify, branch `leads-verify` 88ef265f (`crates/bota_e2e/tests/new_red_bota_bugs.rs`).
-//! Dota runs: `wip/leads-verify/o3/oracle.json` (tests), `o2/oracle.json` and `o3` (probes).
+//! Gameplay divergences from the client-lane leads, verified against live Dota 7.42a build 6997
+//! through the VScript oracle.
 
 use bota_proto::{AbilityId as Ab, EventKind, HeroId, Vec2, fixed};
 use bota_testkit::{DurationExt, Seat, TestServer, arena_east};

@@ -699,7 +699,7 @@ impl World {
     /// The point a cast under way was aimed at, which its caster goes on coming round to through
     /// the cast point and the channel: Dota's server turns a hook's caster on to the point the
     /// hook is thrown at, and a reader of a Town Portal Scroll on to where it carries him
-    /// (`evidence/periodic/probe_tp5.log`, `probe_tol4.log`).
+    /// (Dota 7.42a build 6997).
     fn acting_aim(&self, entity: Entity) -> Option<Vec2> {
         let pending = match self.action.get(entity)?.state {
             ActionState::CastAbility { slot, target, .. } => PendingCast::Ability { slot, target },
