@@ -6,9 +6,9 @@ use crate::ui::ChannelStops;
 use crate::ui::app::{App, CueKind, FeedKind, Killer, Tap, Victim, tap_again};
 use crate::ui::slots::{Look, Press, Slot, ability_look, decide, item_look, order_for};
 use bota_proto::{
-    AbilityId, AbilitySlot, AbilityView, AbortReason, Aim, Angle, Attributes, EntityId, EventKind,
-    Fixed, HeroId, ItemId, ItemSlot, ItemView, Order, PlayerView, SlotId, StatusFlags, Target,
-    Team, UnitKind, UnitView, Vec2, WorldView,
+    AbilityId, AbilitySlot, AbilityView, AbortReason, Aim, EntityId, EventKind, Fixed, HeroId,
+    ItemId, ItemSlot, ItemView, Order, PlayerView, SlotId, StatusFlags, Target, Team, UnitKind,
+    UnitView, Vec2, WorldView,
 };
 
 #[test]
@@ -66,79 +66,21 @@ fn the_console_turns_a_typed_line_into_a_cheat_order() {
     }
 }
 
-/// A hero body with every field named.
 pub(crate) fn a_unit() -> UnitView {
     UnitView {
-        activity: Default::default(),
-        objective_ready: None,
-        deny: None,
-        barriers: Vec::new(),
-        id: EntityId {
-            idx: 3,
-            generation: 1,
-        },
-        kind: UnitKind::Hero,
-        team: Team::Radiant,
-        pos: Vec2 {
-            x: Fixed::from_int(5000),
-            y: Fixed::from_int(5000),
-        },
-        facing: Angle::default(),
-        hp: 600,
+        pos: Vec2::from_ints(5000, 5000),
         max_hp: 620,
-        mana: 300,
-        max_mana: 300,
-        move_speed: Fixed::from_int(300),
         attack_damage: 55,
         attack_damage_min: 55,
         attack_damage_max: 55,
-        hp_regen: Fixed::ZERO,
-        mana_regen: Fixed::ZERO,
-        town_portal: None,
-        neutral_creep: None,
-        cast: None,
-        queue: Vec::new(),
-        status_resist: Fixed::ZERO,
-        evasion: Fixed::ZERO,
-        hit_health: None,
-        vision_grant: None,
-        cast_rates: None,
-        gathering: None,
-        lit_for: None,
-        forced: None,
-        channel: None,
-        creep_tier: None,
-        action_phase: None,
-        seen_by: None,
         attack_range: Fixed::from_int(600),
-        attack_time: 1700,
         attack_point: 500,
-        attack_speed: 100,
-        attack_speed_fraction: 0,
-        ability_layout_epoch: 0,
-        active_item: None,
         armor: Fixed::from_int(3),
         magic_resist: Fixed::from_ratio(25, 100),
         collision: Fixed::from_int(27),
-        bound: Fixed::from_int(24),
-        vision_radius: Some(Fixed::from_int(1800)),
-        true_sight_radius: Some(Fixed::ZERO),
-        statuses: StatusFlags::default(),
-        attributes: Attributes::ZERO,
-        primary: None,
-        hero: Some(HeroId::PUDGE),
-        owner: Some(SlotId(0)),
         level: 4,
-        abilities: Vec::new(),
         items: vec![None; 9],
-        effects: Vec::new(),
-        controllable_by: None,
-        is_illusion: false,
-        model_team_override: None,
-        neutral: None,
-        control_host: None,
-        template: None,
-        summoned_by: None,
+        ..crate::session::tests::unit_row(3, UnitKind::Hero, 600)
     }
 }
 

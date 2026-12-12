@@ -30,9 +30,8 @@
 //! the embedder supplies a [`Transport`] of its own, or with the `web` feature
 //! the browser's WebSocket as a `LiveLink` (`WebSocketLink`).
 //!
-//! The `transport` feature adds a polling match source, and `replay` adds
-//! streaming replay playback. Snapshot interpolation is available in [`interp`].
-//! The `ui` feature also adds app state, input handling, and derived facts for rendering.
+//! The `transport` feature enables polling a live link. The `ui` feature
+//! provides the front end and its presentation helpers.
 //!
 //! A client can project a spectator snapshot onto a team's view with the default features. A
 //! replay's side facts for the snapshot's tick (the `SideFacts` record that stands before it) are
@@ -55,15 +54,19 @@ pub use direction_stability::{DIRECTION_HISTORY_CAPACITY, DirectionHistory};
 mod ability_read;
 pub mod bot_actions;
 pub mod candidate_table;
+#[cfg(feature = "ui")]
 mod catalog;
 pub mod chat;
+#[cfg(feature = "ui")]
 mod commands;
 mod connection;
 pub mod courier;
 mod handshake;
+#[cfg(feature = "ui")]
 pub mod hero_demo;
 #[cfg(feature = "transport")]
 use bota_wire::inbox;
+#[cfg(feature = "ui")]
 pub mod interp;
 mod lair;
 pub mod lanes;
@@ -106,8 +109,10 @@ pub use bota_replay::reader::{
     MAX_REPLAY_FILE_BYTES, MAX_REPLAY_WINDOW, ReplayPlayer, ReplayStatus,
 };
 pub use bota_replay::unit_definition;
+#[cfg(feature = "ui")]
 pub use catalog::*;
 pub use chat::*;
+#[cfg(feature = "ui")]
 pub use commands::*;
 pub use connection::lobby::{LobbyEvent, LobbyTiming, join_seat, wait_for_start};
 pub use connection::{

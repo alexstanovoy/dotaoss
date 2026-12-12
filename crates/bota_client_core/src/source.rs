@@ -1,9 +1,11 @@
 //! Message sources for front ends that drive their own match loop.
 
+#[cfg(feature = "ui")]
 use std::task::Waker;
+#[cfg(feature = "ui")]
 use std::time::Duration;
 
-#[cfg(feature = "replay")]
+#[cfg(feature = "ui")]
 use crate::ReplayPlayer;
 
 pub use bota_wire::{LinkEnd, LiveLink};
@@ -14,18 +16,18 @@ pub const BACKGROUND_LIMIT_SECS: u32 =
     bota_proto::MAX_SKIPPED_TICKS as u32 / bota_core::rules::TICKS_PER_SECOND;
 
 /// Where messages come from: a live link or a file.
+#[cfg(feature = "ui")]
 pub enum Source {
     Live(Box<dyn LiveLink>),
-    #[cfg(feature = "replay")]
     Replay(Box<ReplayPlayer>),
 }
 
+#[cfg(feature = "ui")]
 impl Source {
     /// Set the notification target for a live source. Replay advancement uses the caller's clock.
     pub fn set_waker(&mut self, waker: Waker) {
         match self {
             Self::Live(link) => link.set_waker(waker),
-            #[cfg(feature = "replay")]
             Self::Replay(_) => {}
         }
     }
@@ -44,7 +46,6 @@ impl Source {
     pub fn ping(&self) -> Option<Duration> {
         match self {
             Source::Live(link) => link.ping(),
-            #[cfg(feature = "replay")]
             Source::Replay(_) => None,
         }
     }
@@ -53,7 +54,6 @@ impl Source {
     pub fn pending_orders(&self) -> usize {
         match self {
             Source::Live(link) => link.pending_orders(),
-            #[cfg(feature = "replay")]
             Source::Replay(_) => 0,
         }
     }
@@ -62,7 +62,6 @@ impl Source {
     pub fn order_latency(&self) -> Option<Duration> {
         match self {
             Source::Live(link) => link.order_latency(),
-            #[cfg(feature = "replay")]
             Source::Replay(_) => None,
         }
     }

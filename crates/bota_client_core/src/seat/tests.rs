@@ -1,39 +1,12 @@
-use bota_proto::{
-    HeroId, MapId, MatchInfo, ObjectiveSet, Pick, RuneSet, ServerMsg, SlotId, Team, TickMode, Vec2,
-};
+use bota_proto::{HeroId, MapId, MatchInfo, Pick, ServerMsg, SlotId, Team, TickMode, Vec2};
 
 use super::Seat;
 use crate::session::{IngestError, Ingested, SessionError, SessionOptions};
 
 fn info(trees: Vec<Vec2>) -> MatchInfo {
     MatchInfo {
-        match_id: 1,
-        map: MapId(0),
-        tick_rate: 30,
         trees,
-        terrain_cells: 128,
-        terrain_rle: vec![(16384, 0x80)],
-        opaque_cells: Vec::new(),
-        mode: TickMode::Lockstep,
-        picks: vec![Pick {
-            slot: SlotId(0),
-            team: Team::Radiant,
-            hero: HeroId::PUDGE,
-        }],
-        shop: Vec::new(),
-        fountains: [Vec2::ZERO; 2],
-        secret_shops: Vec::new(),
-        neutral_items: false,
-        cheats: false,
-        catalogue: bota_core::Catalogue::FULL.prefix(),
-        rules: bota_proto::MatchRules {
-            pregame_ticks: 0,
-            shop_range: 0,
-            objectives: ObjectiveSet::NONE,
-            runes: RuneSet::NONE,
-            universal_shop: false,
-            ..bota_core::rules_for(MapId(0), bota_proto::RulePreset::SoloMid)
-        },
+        ..crate::session::tests::test_match_info()
     }
 }
 
