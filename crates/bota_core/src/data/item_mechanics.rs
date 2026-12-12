@@ -1376,6 +1376,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         auras: &[
             ItemAura {
                 reaches: Reach::CombatantsAndBuildings,
+                affects_invulnerable: true,
                 ..ItemAura::allies(0, int(&ITEM_ASSAULT, "aura_radius"))
             },
             ItemAura {
@@ -2633,6 +2634,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         }],
         effect: UseSpec::TargetEffect(TargetEffectSpec {
             pierces_immunity: true,
+            attack_after_use: true,
             ..TargetEffectSpec::enemy(&[0])
         }),
         ..from(&ITEM_ABYSSAL_BLADE)
@@ -2718,12 +2720,9 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         ],
         effect: UseSpec::TargetEffect(TargetEffectSpec {
             team: ItemTargetTeam::Both,
-            pierces_immunity: false,
             projectile_speed: Some(int(&ITEM_ETHEREAL_BLADE, "projectile_speed")),
             disjointable: true,
             enemy_grants: &[0, 1],
-            ally_grants: &[2],
-            self_grants: &[],
             enemy_damage: Some(EffectDamage {
                 base: int(&ITEM_ETHEREAL_BLADE, "blast_damage_base"),
                 kind: DamageKind::Magical,
@@ -2731,6 +2730,7 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
                     .first("blast_stat_multiplier")
                     .hundredths(),
             }),
+            ..TargetEffectSpec::ally(&[2])
         }),
         ..from(&ITEM_ETHEREAL_BLADE)
     },

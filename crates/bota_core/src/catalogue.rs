@@ -443,6 +443,7 @@ impl Fnv {
             u64 [index, whom, reaches],
             radius: int,
             opt health_below_pct |h, threshold| h.int(threshold as i64),
+            when 0x118 => affects_invulnerable,
         })
     }
 
@@ -738,6 +739,7 @@ impl Fnv {
                 self_grants => |h| fnv_slice!(h, self_grants, |h, g| h.u64(*g as u64)),
                 opt enemy_damage |h, crate::EffectDamage { base, kind, caster_attributes_pct }|
                     digest_fields!(h, int base, u64 kind, int caster_attributes_pct),
+                when 0x119 => attack_after_use,
             }),
             custom UseSpec::AreaEffect(spec) => digest_struct!(self.u64(68), spec, crate::AreaEffectSpec {
                 radius: int, flag [pierces_immunity, disjointable],
@@ -869,14 +871,12 @@ mod digest_pin_tests {
                 .digest),
             [
                 0xc6a6_f31b_ae50_051e,
-                // These prefixes contain Buckler (PlayerCombatants aura), Harmonizer
-                // (dynamic spell lifesteal per cooling ability), and Hydra's Breath
-                // (no illusion/Roshan Miasma); from 361 on the Armlet, whose passive bonuses
-                // several carried give once.
-                0x08d1_8d31_0c30_6689,
-                0x5f38_94a9_c0e6_532e,
-                0xd034_ab3c_3350_dc89,
-                0xbbb8_4f5e_cb76_f52d,
+                // These prefixes include Assault Cuirass's invulnerable allies and
+                // Abyssal Blade's follow-up attack. The 55-item prefix contains neither.
+                0x383a_7ca5_0b05_c5ff,
+                0x9991_2abf_0214_7cf0,
+                0xbd36_e085_9120_bc0b,
+                0xddac_e462_f757_4db7,
             ]
         );
     }

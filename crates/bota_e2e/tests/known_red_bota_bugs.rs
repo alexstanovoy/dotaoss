@@ -1506,7 +1506,6 @@ fn bota_bug_dark_willow_cursed_crown_delay_ignores_status_resistance() {
 
 /// Assault Cuirass's positive armor aura keeps reaching units asleep under Song of the Siren.
 #[test]
-#[ignore = "pv3 RED: W10 layers of G-ARCH-1/3/4"]
 fn bota_bug_assault_cuirass_aura_persists_while_invulnerable() {
     let (mut s, [naga, spectre]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_naga_siren"))
