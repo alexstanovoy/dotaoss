@@ -5,6 +5,22 @@ use quote::{ToTokens, quote};
 use syn::meta::ParseNestedMeta;
 use syn::{Attribute, Expr, Fields, Ident, LitStr, Member, Type};
 
+pub fn world_support(attributes: &[Attribute]) -> syn::Result<syn::Path> {
+    let mut paths = attributes
+        .iter()
+        .filter(|a| a.path().is_ident("world_support"));
+    let Some(path) = paths.next() else {
+        return Ok(syn::parse_quote!(crate::engine));
+    };
+    if let Some(extra) = paths.next() {
+        return Err(syn::Error::new_spanned(
+            extra,
+            "duplicate world support path",
+        ));
+    }
+    path.parse_args_with(syn::Path::parse_mod_style)
+}
+
 /// How one field goes into the fingerprint.
 pub enum Role {
     /// Eaten in declaration order.

@@ -25,26 +25,30 @@ pub fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
         }
     };
     let name = &input.ident;
+    let support = attributes::world_support(&input.attrs)?;
     let mut generics = input.generics.clone();
     for parameter in generics.type_params_mut() {
         parameter
             .bounds
-            .push(syn::parse_quote!(crate::engine::Specimen));
+            .push(syn::parse_quote!(__bota_world::Specimen));
     }
     let (impl_generics, type_generics, where_clause) = generics.split_for_impl();
     // The trait exists in test builds only, and so does what implements it.
     Ok(quote! {
         #[cfg(test)]
-        #[automatically_derived]
-        impl #impl_generics crate::engine::Specimen for #name #type_generics #where_clause {
-            fn low() -> Self {
-                #low
-            }
+        const _: () = {
+            use #support as __bota_world;
+            #[automatically_derived]
+            impl #impl_generics __bota_world::Specimen for #name #type_generics #where_clause {
+                fn low() -> Self {
+                    #low
+                }
 
-            fn high() -> Self {
-                #high
+                fn high() -> Self {
+                    #high
+                }
             }
-        }
+        };
     })
 }
 
@@ -145,8 +149,8 @@ fn build(
     let read = attributes::fields(fields, whole)?;
     let values = read.iter().map(|field| match (&field.role, side) {
         (Role::Skip, _) => quote!(::core::default::Default::default()),
-        (_, Side::Low) => quote!(crate::engine::Specimen::low()),
-        (_, Side::High) => quote!(crate::engine::Specimen::high()),
+        (_, Side::Low) => quote!(__bota_world::Specimen::low()),
+        (_, Side::High) => quote!(__bota_world::Specimen::high()),
     });
     Ok(match fields {
         Fields::Named(_) => {

@@ -36,20 +36,24 @@ pub fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
         }
     };
     let name = &input.ident;
+    let support = attributes::world_support(&input.attrs)?;
     let mut generics = input.generics.clone();
     for parameter in generics.type_params_mut() {
         parameter
             .bounds
-            .push(syn::parse_quote!(crate::engine::StateHash));
+            .push(syn::parse_quote!(__bota_world::StateHash));
     }
     let (impl_generics, type_generics, where_clause) = generics.split_for_impl();
     Ok(quote! {
-        #[automatically_derived]
-        impl #impl_generics crate::engine::StateHash for #name #type_generics #where_clause {
-            fn state_hash(&self, #fnv: &mut crate::engine::Fnv) {
-                #body
+        const _: () = {
+            use #support as __bota_world;
+            #[automatically_derived]
+            impl #impl_generics __bota_world::StateHash for #name #type_generics #where_clause {
+                fn state_hash(&self, #fnv: &mut __bota_world::Fnv) {
+                    #body
+                }
             }
-        }
+        };
         #tags
     })
 }
@@ -229,7 +233,7 @@ fn eat(owner: &Ident, read: &[Field], fnv: &Ident) -> TokenStream {
         .filter(|field| matches!(field.role, Role::Plain))
         .map(|field| {
             let binding = &field.binding;
-            quote!(crate::engine::StateHash::state_hash(#binding, #fnv);)
+            quote!(__bota_world::StateHash::state_hash(#binding, #fnv);)
         });
     let mut groups: Vec<(&Expr, Vec<&Field>)> = Vec::new();
     for field in read {
@@ -261,7 +265,7 @@ fn eat(owner: &Ident, read: &[Field], fnv: &Ident) -> TokenStream {
         });
         let eaten = members.iter().map(|field| {
             let binding = &field.binding;
-            quote!(crate::engine::StateHash::state_hash(#binding, #fnv);)
+            quote!(__bota_world::StateHash::state_hash(#binding, #fnv);)
         });
         quote! {
             if #(#differs)||* {

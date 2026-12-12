@@ -1,8 +1,8 @@
 //! Derives for `bota_server`'s world fingerprint: `StateHash` says what of a value goes in, and `Specimen` gives the
 //! two values of it the fingerprint test sets every part of the world to.
 //!
-//! The derived code names `crate::engine::{StateHash, Specimen, Fnv}`, so it compiles inside `bota_server` (or a crate
-//! that lays those out the same way, as this crate's tests do).
+//! `#[world_support(path)]` names the module exporting `StateHash`, `Specimen` and `Fnv`.
+//! It defaults to the current server's `crate::engine`.
 //!
 //! # `#[derive(StateHash)]`
 //!
@@ -108,7 +108,7 @@ mod state_hash;
 
 use proc_macro::TokenStream;
 
-#[proc_macro_derive(StateHash, attributes(state_hash))]
+#[proc_macro_derive(StateHash, attributes(state_hash, world_support))]
 pub fn derive_state_hash(input: TokenStream) -> TokenStream {
     let input = syn::parse_macro_input!(input as syn::DeriveInput);
     state_hash::expand(&input)
@@ -116,7 +116,7 @@ pub fn derive_state_hash(input: TokenStream) -> TokenStream {
         .into()
 }
 
-#[proc_macro_derive(Specimen, attributes(state_hash, specimen))]
+#[proc_macro_derive(Specimen, attributes(state_hash, specimen, world_support))]
 pub fn derive_specimen(input: TokenStream) -> TokenStream {
     let input = syn::parse_macro_input!(input as syn::DeriveInput);
     specimen::expand(&input)
