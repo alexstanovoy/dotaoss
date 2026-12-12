@@ -635,12 +635,19 @@ pub(super) struct PaddedCircle {
     at: Vec2,
     x_range: (i32, u32),
     y_range: (i32, u32),
-    radius_squared: u64,
+    radius_squared: i64,
 }
 
 impl PaddedCircle {
     pub(super) fn new(at: Vec2, radius: Fixed) -> Self {
-        let reach = i64::from(radius.raw).abs();
+        let Some(radius_squared) = radius.squared_radius_raw() else {
+            // No squared distance can pass this limit, even at the centre.
+            return Self {
+                radius_squared: -1,
+                ..Self::default()
+            };
+        };
+        let reach = i64::from(radius.raw);
         let axis = |value: Fixed| {
             let raw = i64::from(value.raw);
             let lo = (raw - reach).max(i64::from(i32::MIN)) as i32;
@@ -651,7 +658,7 @@ impl PaddedCircle {
             at,
             x_range: axis(at.x),
             y_range: axis(at.y),
-            radius_squared: radius.squared_raw() as u64,
+            radius_squared,
         }
     }
 
@@ -664,7 +671,8 @@ impl PaddedCircle {
         }
         let dx = i64::from(centre.x.raw) - i64::from(self.at.x.raw);
         let dy = i64::from(centre.y.raw) - i64::from(self.at.y.raw);
-        (dx * dx) as u64 + (dy * dy) as u64 > self.radius_squared
+        // Both axes passed the bounds check, so each delta is at most i32::MAX in magnitude.
+        dx * dx + dy * dy > self.radius_squared
     }
 }
 

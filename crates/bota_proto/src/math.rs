@@ -143,6 +143,15 @@ impl Fixed {
         (self.raw as i64) * (self.raw as i64)
     }
 
+    /// Inclusive squared-distance limit of a disk, or `None` for an empty disk.
+    pub const fn squared_radius_raw(self) -> Option<i64> {
+        if self.raw < 0 {
+            None
+        } else {
+            Some(self.squared_raw())
+        }
+    }
+
     /// The sum, or `None` when it does not fit.
     pub const fn checked_add(self, rhs: Fixed) -> Option<Fixed> {
         Fixed::checked_from_i64(self.raw as i64 + rhs.raw as i64)
@@ -340,7 +349,10 @@ impl Vec2 {
 
     /// A closed disk includes its boundary. A negative radius denotes an empty disk.
     pub const fn within(self, other: Vec2, radius: Fixed) -> bool {
-        radius.raw >= 0 && self.distance_squared(other) <= radius.squared_raw()
+        match radius.squared_radius_raw() {
+            Some(limit) => self.distance_squared(other) <= limit,
+            None => false,
+        }
     }
 }
 
