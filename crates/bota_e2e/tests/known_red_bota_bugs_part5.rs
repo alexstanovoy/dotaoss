@@ -218,10 +218,18 @@ fn bota_bug_ravage_phases_victim_during_lift() {
 fn bota_bug_sand_storm_conceals_sand_king_on_cast() {
     let (mut s, [sand_king]) = TestServer::arena([Seat::rad(HeroId::SAND_KING)
         .learn(Ab::SAND_STORM, 1)
+        .item("item_phase_boots")
         .passive()])
     .build();
     s.hero(sand_king).cast(Ab::SAND_STORM).until_cast();
     s.advance(166.ms());
+    s.observe(sand_king).invisible.assert_true();
+    s.hero(sand_king).use_item("item_phase_boots").until_cast();
+    let revealed = s.observe(sand_king);
+    revealed.invisible.assert_false();
+    revealed.has_effect(bota_proto::EffectId::SAND_STORM).assert_true();
+    // Only a reveal makes the caster wait the 0.7 s fade delay (21 ticks).
+    s.advance(700.ms());
     s.observe(sand_king).invisible.assert_true();
 }
 
