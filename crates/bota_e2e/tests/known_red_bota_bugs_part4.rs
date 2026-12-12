@@ -140,10 +140,7 @@ fn bota_bug_freezing_field_stop_starts_on_cooldown() {
 }
 
 /// Dota triggers Normal Punch on the first eligible melee attack even while Dark Seer stands still.
-/// `crates/bota_server/src/game/systems/dark_seer.rs:313` requires prior travel before it can proc.
-/// Rule class is attack proc eligibility.
 #[test]
-#[ignore = "pv3 RED: W05 private"]
 fn bota_bug_normal_punch_can_trigger_without_travelling() {
     let (mut s, [seer, axe]) = TestServer::arena([
         Seat::rad(HeroId::DARK_SEER).scepter().passive(),

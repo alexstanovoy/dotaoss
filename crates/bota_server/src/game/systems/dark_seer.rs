@@ -293,7 +293,7 @@ impl World {
             })
     }
 
-    /// Whether `by` has a charged, off-cooldown Normal Punch ready against `on` (grants True Strike).
+    /// A ready Normal Punch grants True Strike even at zero distance travelled.
     pub(crate) fn normal_punch_ready(&self, by: Entity, on: Entity) -> bool {
         if self.carried_level(by, Ab::NORMAL_PUNCH) == 0
             || self.broken(by)
@@ -305,17 +305,15 @@ impl World {
         {
             return false;
         }
-        let off_cd = self.abilities.get(by).is_some_and(|book| {
+        self.abilities.get(by).is_some_and(|book| {
             book.slots
                 .iter()
                 .any(|s| s.id == Ab::NORMAL_PUNCH && s.level > 0 && s.cooldown == 0)
-        });
-        off_cd && self.normal_punch_recent_distance(by) > Fixed::ZERO
+        })
     }
 
-    /// D — Normal Punch (Scepter-granted passive): triggers on attacking an enemy hero after
-    /// travelling distance in the last 3s, dealing bonus Magical damage, stunning & knocking back
-    /// non-BKB targets, and spawning a delayed illusion of the target.
+    /// Normal Punch creates a delayed illusion of the enemy hero. Recent travel
+    /// scales the damage, stun and knockback.
     pub(crate) fn on_attack_landed_dark_seer(&mut self, by: Entity, on: Entity) {
         if !self.normal_punch_ready(by, on) {
             return;
