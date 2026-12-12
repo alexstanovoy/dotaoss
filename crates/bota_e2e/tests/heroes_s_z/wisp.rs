@@ -46,7 +46,10 @@ fn wisp_l1_stats_and_equilibrium_innate_scales_with_hp_and_self_heal_once() {
         "full={dmg_full}, low={dmg_low}"
     );
 
-    // L30 at 50% HP: Equilibrium is 13% -> +6.5% self-healing (once, not double-amped).
+    // L30 at 50% HP: Equilibrium is 12.7% -> +6.35%, which raises Io's own heal twice: as his
+    // outgoing heal and as the heal he receives (Dota 7.42a, build 6997: see
+    // `bota_bug_io_equilibrium_does_not_amplify_self_heals`). 250 × 1.0635² = 282.76, and the
+    // health a fraction below half raises the share by under one.
     let (mut s2, [io2, _foe2]) = duel(
         me().level(30).item("item_mekansm").pools(50, 100),
         pudge_at(400),
@@ -58,7 +61,7 @@ fn wisp_l1_stats_and_equilibrium_innate_scales_with_hp_and_self_heal_once() {
         .heals()
         .on(io2)
         .total();
-    assert!((262..=270).contains(&healed), "healed={healed}");
+    assert!((282..=283).contains(&healed), "healed={healed}");
 }
 
 #[test]

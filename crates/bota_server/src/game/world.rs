@@ -19,6 +19,8 @@ use crate::game::{
 use crate::profile::{Phase, ScopeGuard};
 
 const MAX_DAMAGE_WAVES: usize = 16;
+/// How deep the blows a wave's blows set off at once land within the wave ([`World::feel_secondary_hits`]).
+const MAX_SECONDARY_DEPTH: usize = 4;
 
 #[derive(Clone, Copy, Default, Specimen)]
 pub(super) struct HeroStartCursor(pub(super) [u8; 2]);
@@ -2506,21 +2508,52 @@ impl World {
     /// Puts the waiting blows in an order drawn afresh and takes them off
     /// the health they land on; answers the ones that were felt.
     fn feel_hits(&mut self) -> Vec<Landed> {
-        self.filter_mistwoods_wayfarer_hits();
-        self.amplify_silenced_damage();
-        self.amplify_partisans_brand();
+        self.prepare_hits();
         self.shuffle_hits();
         let (orphans, triggers) = self.settle_hit_queue(None);
-        let felt: Vec<_> = self.landed.drain(..).collect();
+        let mut felt: Vec<_> = self.landed.drain(..).collect();
         for blow in felt.iter().filter(|blow| blow.amount > 0) {
             self.refresh_shallow_grave_amp(blow.target);
         }
         self.apply_hit_triggers(triggers);
+        self.feel_secondary_hits(&mut felt);
         self.let_loose_orphans(orphans);
         for blow in felt.iter().filter(|blow| blow.tidebringer) {
             self.on_attack_landed_kunkka(blow);
         }
         felt
+    }
+
+    /// What changes the waiting blows before they are felt: Mistwoods Wayfarer's filter and the
+    /// outgoing amplifications decided by the dealer's state.
+    fn prepare_hits(&mut self) {
+        self.filter_mistwoods_wayfarer_hits();
+        self.amplify_silenced_damage();
+        self.amplify_partisans_brand();
+    }
+
+    /// Lands what the wave's blows set off at once (a shield's burst once a blow breaks it, a
+    /// reflection) in the same wave, before anything answers to the wave: Brain Sap heals Bane
+    /// after the Aphotic Shield it broke has burst on him (Dota 7.42a, build 6997). What those
+    /// set off in turn lands too, down to [`MAX_SECONDARY_DEPTH`]; anything deeper waits for the
+    /// next wave.
+    fn feel_secondary_hits(&mut self, felt: &mut Vec<Landed>) {
+        for _ in 0..MAX_SECONDARY_DEPTH {
+            if self.hits.is_empty() {
+                return;
+            }
+            self.prepare_hits();
+            let mut secondary = std::mem::take(&mut self.hits);
+            let (orphans, triggers) = self.settle_hit_queue(Some(&mut secondary));
+            debug_assert!(secondary.is_empty(), "the hitting system drains its queue");
+            let landed: Vec<Landed> = self.landed.drain(..).collect();
+            for blow in landed.iter().filter(|blow| blow.amount > 0) {
+                self.refresh_shallow_grave_amp(blow.target);
+            }
+            felt.extend(landed);
+            self.apply_hit_triggers(triggers);
+            self.let_loose_orphans(orphans);
+        }
     }
     pub(super) fn apply_hit_triggers(&mut self, triggers: Vec<HitTrigger>) {
         for trigger in triggers {

@@ -101,24 +101,105 @@ pub(crate) fn gain(requested: Fixed, stats: &Stats) -> Gain {
     }
 }
 
+/// A heal raised by its healer's outgoing heal amplification. Outgoing Heal Amp sources stack
+/// additively (Dota 7.39/7.41), and Io's Equilibrium raises the heals Io gives himself as well as
+/// those he gives allies (Dota 7.42a, build 6997: Mekansm takes Io from 400 to 692), so the
+/// recipient does not matter.
 pub(crate) fn outgoing_heal(
     source: Option<Entity>,
-    target: Entity,
+    _recipient: Entity,
     amount: Fixed,
     stats: &Table<Stats>,
 ) -> Fixed {
-    if let Some(stat) = source.and_then(|source| stats.get(source))
-        && amount > Fixed::ZERO
-    {
-        // Dota 7.39/7.41: Outgoing Heal Amp sources stack additively.
-        let mut factor = stat.outgoing_heal_bp;
-        if source != Some(target) {
-            factor = factor.saturating_add(stat.outgoing_ally_heal_amp_bp);
+    match source.and_then(|source| stats.get(source)) {
+        Some(stat) if amount > Fixed::ZERO => {
+            let factor = stat
+                .outgoing_heal_bp
+                .saturating_add(stat.outgoing_ally_heal_amp_bp);
+            super::bubble::restored(amount, factor)
         }
-        super::bubble::restored(amount, factor)
-    } else {
-        amount
+        _ => amount,
     }
+}
+
+/// How a heal reaches its recipient: whose outgoing amplification raises it, which of the
+/// recipient's own factors scale it, and whether a pending Tether or False Promise holds it.
+#[derive(Clone, Copy)]
+pub(crate) struct HealRoute {
+    /// The healer whose outgoing heal amplification raises the heal.
+    pub outgoing: Option<Entity>,
+    pub scaling: Scaling,
+    pub pending: Pending,
+    /// The item the heal comes from: its own restoration redirect does not collect it.
+    pub origin: Option<ItemId>,
+}
+
+/// The recipient's factors that scale a heal.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Scaling {
+    /// Incoming heal amplification, then Health Restoration.
+    Heal,
+    /// Health Restoration alone: lifesteal is not a heal to amplify.
+    Restoration,
+    /// None: a settled False Promise's ledger holds heals scaled when they came. A recipient
+    /// that cannot be restored still takes nothing.
+    Settled,
+}
+
+/// What a pending Tether or False Promise does with a heal.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Pending {
+    /// Tether shares it and False Promise holds it.
+    Ordinary,
+    /// Tether's own share: Tether does not share it again.
+    WithoutTether,
+    /// False Promise's settlement: the promise holds nothing more.
+    PromiseSettlement,
+}
+
+impl HealRoute {
+    /// A heal `source` gives, or one from nobody.
+    pub(crate) const fn heal(source: Option<Entity>, origin: Option<ItemId>) -> Self {
+        Self {
+            outgoing: source,
+            scaling: Scaling::Heal,
+            pending: Pending::Ordinary,
+            origin,
+        }
+    }
+}
+
+/// Restores `requested` health to `target` along `route`; the health gained.
+pub(crate) fn heal(
+    target: Entity,
+    requested: Fixed,
+    route: HealRoute,
+    stats: &Table<Stats>,
+    health: &mut Table<Health>,
+    modifiers: &mut crate::game::ModifierTable,
+) -> Fixed {
+    let requested = outgoing_heal(route.outgoing, target, requested, stats);
+    let Some(stat) = stats.get(target) else {
+        return Fixed::ZERO;
+    };
+    let scaled = match route.scaling {
+        Scaling::Heal => heal_gain(requested, stat),
+        Scaling::Restoration => gain(requested, stat),
+        Scaling::Settled if stat.restoration_bp == 0 => return Fixed::ZERO,
+        Scaling::Settled => Gain {
+            amount: requested,
+            redirected: Fixed::ZERO,
+        },
+    };
+    heal_scaled_inner(
+        target,
+        scaled,
+        route.origin,
+        route.pending,
+        stats,
+        health,
+        modifiers,
+    )
 }
 
 pub(crate) fn heal_from(
@@ -130,15 +211,8 @@ pub(crate) fn heal_from(
     health: &mut Table<Health>,
     modifiers: &mut crate::game::ModifierTable,
 ) -> Fixed {
-    heal_via(
-        target,
-        outgoing_heal(source, target, amount, stats),
-        origin,
-        RestoreRoute::Ordinary,
-        stats,
-        health,
-        modifiers,
-    )
+    let route = HealRoute::heal(source, origin);
+    heal(target, amount, route, stats, health, modifiers)
 }
 
 /// Lifesteal (physical, spell, and flat on-attack lifesteal): governed solely by Health
@@ -150,17 +224,11 @@ pub(crate) fn lifesteal(
     health: &mut Table<Health>,
     modifiers: &mut crate::game::ModifierTable,
 ) -> Fixed {
-    let Some(stat) = stats.get(target) else {
-        return Fixed::ZERO;
+    let route = HealRoute {
+        scaling: Scaling::Restoration,
+        ..HealRoute::heal(None, None)
     };
-    heal_scaled(
-        target,
-        gain(requested, stat),
-        None,
-        stats,
-        health,
-        modifiers,
-    )
+    heal(target, requested, route, stats, health, modifiers)
 }
 
 impl World {
@@ -226,6 +294,7 @@ pub(super) enum ManaRestore {
     Temporary,
 }
 
+/// Tether's share of what its caster was healed, which Tether does not share again.
 pub(crate) fn heal_no_tether(
     target: Entity,
     requested: Fixed,
@@ -233,60 +302,41 @@ pub(crate) fn heal_no_tether(
     health: &mut Table<Health>,
     modifiers: &mut crate::game::ModifierTable,
 ) -> Fixed {
-    heal_via(
-        target,
-        requested,
-        None,
-        RestoreRoute::WithoutTether,
-        stats,
-        health,
-        modifiers,
-    )
+    let route = HealRoute {
+        pending: Pending::WithoutTether,
+        ..HealRoute::heal(None, None)
+    };
+    heal(target, requested, route, stats, health, modifiers)
 }
 
-fn heal_via(
-    target: Entity,
-    requested: Fixed,
-    origin: Option<ItemId>,
-    route: RestoreRoute,
-    stats: &Table<Stats>,
-    health: &mut Table<Health>,
-    modifiers: &mut crate::game::ModifierTable,
-) -> Fixed {
-    let Some(stat) = stats.get(target) else {
-        return Fixed::ZERO;
-    };
-    let scaled = if let Some(heal_bp) = stat.heal_restoration_bp {
-        if requested > Fixed::ZERO {
-            let redirected = if stat.restoration_redirect_bp > 0 && stat.restoration_bp > 0 {
-                let total_bp = stat.restoration_bp + stat.restoration_redirect_bp;
-                let heal_redirect_bp = (i64::from(heal_bp)
-                    * i64::from(stat.restoration_redirect_bp)
-                    / i64::from(stat.restoration_bp))
-                .clamp(0, i64::from(total_bp)) as i32;
-                super::bubble::restored(requested, heal_redirect_bp)
-            } else {
-                Fixed::ZERO
-            };
-            Gain {
-                amount: super::bubble::restored(requested, heal_bp),
-                redirected,
-            }
-        } else {
-            Gain {
-                amount: requested,
-                redirected: Fixed::ZERO,
-            }
-        }
-    } else {
-        let requested = if requested > Fixed::ZERO {
-            super::bubble::restored(requested, stat.incoming_heal_bp)
-        } else {
-            requested
+/// A heal scaled by the recipient's incoming heal amplification and Health Restoration, or by
+/// the heal-specific restoration factor where one replaces both.
+fn heal_gain(requested: Fixed, stat: &Stats) -> Gain {
+    if requested <= Fixed::ZERO {
+        return Gain {
+            amount: requested,
+            redirected: Fixed::ZERO,
         };
-        gain(requested, stat)
+    }
+    let Some(heal_bp) = stat.heal_restoration_bp else {
+        return gain(
+            super::bubble::restored(requested, stat.incoming_heal_bp),
+            stat,
+        );
     };
-    heal_scaled_inner(target, scaled, origin, route, stats, health, modifiers)
+    let redirected = if stat.restoration_redirect_bp > 0 && stat.restoration_bp > 0 {
+        let total_bp = stat.restoration_bp + stat.restoration_redirect_bp;
+        let heal_redirect_bp = (i64::from(heal_bp) * i64::from(stat.restoration_redirect_bp)
+            / i64::from(stat.restoration_bp))
+        .clamp(0, i64::from(total_bp)) as i32;
+        super::bubble::restored(requested, heal_redirect_bp)
+    } else {
+        Fixed::ZERO
+    };
+    Gain {
+        amount: super::bubble::restored(requested, heal_bp),
+        redirected,
+    }
 }
 
 /// Dota emits the diverted amount after applying the HP cap, proportioned by actual gain.
@@ -302,52 +352,18 @@ pub(crate) fn heal_scaled(
         target,
         gain,
         origin,
-        RestoreRoute::Ordinary,
+        Pending::Ordinary,
         stats,
         health,
         modifiers,
     )
-}
-
-pub(super) fn settle_promise_healing(
-    target: Entity,
-    healing: Fixed,
-    stats: &Table<Stats>,
-    health: &mut Table<Health>,
-    modifiers: &mut crate::game::ModifierTable,
-) -> Fixed {
-    if stats
-        .get(target)
-        .is_none_or(|stat| stat.restoration_bp == 0)
-    {
-        return Fixed::ZERO;
-    }
-    heal_scaled_inner(
-        target,
-        Gain {
-            amount: healing,
-            redirected: Fixed::ZERO,
-        },
-        None,
-        RestoreRoute::PromiseSettlement,
-        stats,
-        health,
-        modifiers,
-    )
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum RestoreRoute {
-    Ordinary,
-    WithoutTether,
-    PromiseSettlement,
 }
 
 fn heal_scaled_inner(
     target: Entity,
     gain: Gain,
     origin: Option<ItemId>,
-    route: RestoreRoute,
+    pending: Pending,
     stats: &Table<Stats>,
     health: &mut Table<Health>,
     modifiers: &mut crate::game::ModifierTable,
@@ -360,12 +376,12 @@ fn heal_scaled_inner(
     }
     // Pending Tether and False Promise healing changes neither derived stats nor carrier membership.
     if gain.amount > Fixed::ZERO {
-        if route == RestoreRoute::Ordinary
-            && let Some(pending) = modifiers.tether_restoration(target, true)
+        if pending == Pending::Ordinary
+            && let Some(shared) = modifiers.tether_restoration(target, true)
         {
-            pending.raw = pending.raw.saturating_add(gain.amount.raw);
+            shared.raw = shared.raw.saturating_add(gain.amount.raw);
         }
-        if route != RestoreRoute::PromiseSettlement
+        if pending != Pending::PromiseSettlement
             && let Some(ledger) = modifiers.promise_ledger(target)
         {
             ledger.healing = ledger.healing.saturating_add(i64::from(gain.amount.raw));

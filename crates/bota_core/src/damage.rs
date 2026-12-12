@@ -92,11 +92,254 @@ pub const fn magic_resist_bp(shown: Fixed) -> i32 {
     (if raw < 0 { -magnitude } else { magnitude }) as i32
 }
 
-/// Damage after armor or magic resistance.
+/// Damage after armor or magic resistance: a blow with no effect of its own on a defender, through
+/// the same stages as every blow the server settles ([`Packet::mitigate`]). A negative amount
+/// mirrors a positive one.
 #[inline]
 pub fn mitigate(amount: i32, kind: DamageKind, armor: Fixed, magic_resist_bp: i32) -> i32 {
-    let (numerator, denominator) = mitigation_ratio(kind, armor, magic_resist_bp);
-    saturate(i64::from(amount) * numerator / denominator)
+    let defender = Defender::new(armor, magic_resist_bp);
+    let magnitude = Packet::new(Damage::whole(amount.saturating_abs()), kind)
+        .mitigate(defender, &Effects::new())
+        .mitigated
+        .floor();
+    if amount < 0 { -magnitude } else { magnitude }
+}
+
+/// Where an effect acts on a blow, in Dota's order: what the dealer adds, the flat blocks before
+/// armor or magic resistance, armor or resistance, the target's incoming percentages, the flat
+/// blocks after them, the barriers, what takes the blow elsewhere instead of the health, and the
+/// health that pays what is left.
+///
+/// [`Packet::mitigate`] settles the stages up to [`Stage::FlatBlockPost`]; barriers, redirection
+/// and payment change pools, so the world commits them and records them in the [`Outcome`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Stage {
+    Amplify,
+    FlatBlockPre,
+    Resist,
+    IncomingPct,
+    FlatBlockPost,
+    Barrier,
+    Redirect,
+    Pay,
+}
+
+/// What one effect does to the damage that reaches its stage.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Step {
+    /// Keeps `numerator / denominator` of it.
+    Scale { numerator: i64, denominator: i64 },
+    /// Takes a fixed amount off it.
+    Block(Damage),
+}
+
+impl Step {
+    pub const NULLIFY: Self = Self::Scale {
+        numerator: 0,
+        denominator: 1,
+    };
+
+    pub const fn percent(percent: i32) -> Self {
+        Self::Scale {
+            numerator: percent as i64,
+            denominator: 100,
+        }
+    }
+
+    pub const fn basis_points(bp: i32) -> Self {
+        Self::Scale {
+            numerator: bp as i64,
+            denominator: rules::NOMINAL_BP as i64,
+        }
+    }
+
+    fn apply(self, damage: Damage) -> Damage {
+        match self {
+            Self::Scale {
+                numerator,
+                denominator,
+            } => damage.ratio(numerator, denominator),
+            Self::Block(amount) => damage.subtract(amount),
+        }
+    }
+}
+
+/// One effect on a blow and the stage it declares.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Effect {
+    pub stage: Stage,
+    pub step: Step,
+}
+
+/// The effects acting on one blow, at most [`Effects::CAPACITY`]: within a stage they act in the
+/// order they were added.
+#[derive(Clone, Debug)]
+pub struct Effects {
+    items: [Effect; Self::CAPACITY],
+    len: usize,
+}
+
+impl Default for Effects {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Effects {
+    /// More than every effect one blow can meet (the server adds at most 23): each source adds
+    /// at most one.
+    pub const CAPACITY: usize = 32;
+
+    pub const fn new() -> Self {
+        Self {
+            items: [Effect {
+                stage: Stage::Pay,
+                step: Step::NULLIFY,
+            }; Self::CAPACITY],
+            len: 0,
+        }
+    }
+
+    /// Adds an effect that settles in [`Packet::mitigate`].
+    ///
+    /// # Panics
+    /// When the stage is one the world commits, or past the capacity: both are programming errors.
+    pub fn push(&mut self, stage: Stage, step: Step) {
+        assert!(
+            stage < Stage::Barrier,
+            "{stage:?} is committed by the world"
+        );
+        assert!(
+            self.len < Self::CAPACITY,
+            "more than {} effects",
+            Self::CAPACITY
+        );
+        self.items[self.len] = Effect { stage, step };
+        self.len += 1;
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = &Effect> {
+        self.items[..self.len].iter()
+    }
+
+    fn at(&self, stage: Stage) -> impl Iterator<Item = Step> + '_ {
+        self.iter()
+            .filter(move |effect| effect.stage == stage)
+            .map(|effect| effect.step)
+    }
+}
+
+/// What the defender resists a blow with: armor in `1 / armor_subunits` of a raw fixed unit, and
+/// magic resistance in basis points.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Defender {
+    pub armor: i64,
+    pub armor_subunits: i64,
+    pub magic_resist_bp: i32,
+}
+
+impl Defender {
+    /// A defender that resists nothing: a blow whose resistance was settled before.
+    pub const BARE: Self = Self {
+        armor: 0,
+        armor_subunits: 1,
+        magic_resist_bp: 0,
+    };
+
+    pub const fn new(armor: Fixed, magic_resist_bp: i32) -> Self {
+        Self {
+            armor: armor.raw as i64,
+            armor_subunits: 1,
+            magic_resist_bp,
+        }
+    }
+
+    fn resist(self, damage: Damage, kind: DamageKind) -> Damage {
+        match kind {
+            DamageKind::Physical => damage.mitigate_physical(self.armor, self.armor_subunits),
+            DamageKind::Magical | DamageKind::Pure => {
+                damage.mitigate(kind, Fixed::ZERO, self.magic_resist_bp)
+            }
+        }
+    }
+}
+
+/// A blow as its dealer made it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Packet {
+    pub amount: Damage,
+    pub kind: DamageKind,
+}
+
+/// What became of a blow, stage by stage.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Outcome {
+    /// After the dealer's amplification: what the blow attempts, and what a redirection takes.
+    pub attempted: Damage,
+    /// After the flat blocks before resistance and armor or resistance.
+    pub resisted: Damage,
+    /// After the incoming percentages and flat blocks: what the barriers meet.
+    pub mitigated: Damage,
+    /// What the barriers absorbed.
+    pub absorbed: Damage,
+    /// What went elsewhere instead of the health (a conversion into healing, a reflection).
+    pub redirected: Damage,
+    /// The health the target paid.
+    pub settled: Fixed,
+}
+
+impl Packet {
+    pub const fn new(amount: Damage, kind: DamageKind) -> Self {
+        Self { amount, kind }
+    }
+
+    /// The damage that reaches `stage`, before that stage acts.
+    #[must_use]
+    pub fn before(self, stage: Stage, defender: Defender, effects: &Effects) -> Damage {
+        Self::SETTLED
+            .into_iter()
+            .take_while(|&at| at < stage)
+            .fold(self.amount, |damage, at| {
+                self.settle(at, damage, defender, effects)
+            })
+    }
+
+    /// Settles the blow's stages up to the barriers, each effect at its own stage.
+    #[must_use]
+    pub fn mitigate(self, defender: Defender, effects: &Effects) -> Outcome {
+        let mut outcome = Outcome::default();
+        let mut damage = self.amount;
+        for stage in Self::SETTLED {
+            match stage {
+                Stage::FlatBlockPre => outcome.attempted = damage,
+                Stage::IncomingPct => outcome.resisted = damage,
+                _ => {}
+            }
+            damage = self.settle(stage, damage, defender, effects);
+        }
+        outcome.mitigated = damage;
+        outcome
+    }
+
+    /// The stages [`Self::mitigate`] settles, in order.
+    const SETTLED: [Stage; 5] = [
+        Stage::Amplify,
+        Stage::FlatBlockPre,
+        Stage::Resist,
+        Stage::IncomingPct,
+        Stage::FlatBlockPost,
+    ];
+
+    fn settle(self, stage: Stage, damage: Damage, defender: Defender, effects: &Effects) -> Damage {
+        let damage = if stage == Stage::Resist {
+            defender.resist(damage, self.kind)
+        } else {
+            damage
+        };
+        effects
+            .at(stage)
+            .fold(damage, |damage, step| step.apply(damage))
+    }
 }
 
 /// Nonnegative Q32.16 damage. Its whole part spans the range of a positive hit packet.
@@ -221,6 +464,38 @@ fn physical_ratio(armor: i64, subunits: i64) -> (i64, i64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn magical(amount: i32) -> Packet {
+        Packet::new(Damage::whole(amount), DamageKind::Magical)
+    }
+
+    #[test]
+    fn each_effect_acts_at_its_stage_whatever_order_it_was_added_in() {
+        let defender = Defender::new(Fixed::ZERO, 3065);
+        let mut effects = Effects::new();
+        effects.push(Stage::IncomingPct, Step::percent(50));
+        effects.push(Stage::FlatBlockPre, Step::Block(Damage::whole(120)));
+        effects.push(Stage::Amplify, Step::percent(200));
+        let outcome = magical(200).mitigate(defender, &effects);
+        assert_eq!(outcome.attempted, Damage::whole(400));
+        // (400 - 120) × (1 - 0.3065) = 194.18, then halved.
+        assert_eq!(outcome.resisted.floor(), 194);
+        assert_eq!(outcome.mitigated.floor(), 97);
+    }
+
+    #[test]
+    fn damage_before_a_stage_leaves_that_stage_out() {
+        let mut effects = Effects::new();
+        effects.push(Stage::FlatBlockPre, Step::Block(Damage::whole(120)));
+        let before = magical(400).before(Stage::Resist, Defender::new(Fixed::ZERO, 5000), &effects);
+        assert_eq!(before, Damage::whole(280));
+    }
+
+    #[test]
+    fn whole_mitigation_mirrors_a_negative_amount() {
+        assert_eq!(mitigate(100, DamageKind::Magical, Fixed::ZERO, 2500), 75);
+        assert_eq!(mitigate(-100, DamageKind::Magical, Fixed::ZERO, 2500), -75);
+    }
 
     #[test]
     fn the_shown_resistance_gives_back_its_basis_points() {
