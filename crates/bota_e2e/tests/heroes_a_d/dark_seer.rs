@@ -41,12 +41,7 @@ fn dark_seer_base_stats_and_aggrandize_innate_level_up_restore_and_break() {
 
     s.hero(d).set_pools(100, 100);
     s.apply_silver_edge_break(d);
-    assert!(
-        (exact_attack_speed(&s.view(d)) - Fixed::from_ratio(1205, 10))
-            .abs()
-            .raw
-            <= 64
-    );
+    assert_eq!(exact_attack_speed(&s.view(d)), Fixed::from_ratio(1205, 10));
     s.set_hp(d, 100);
     s.hero(d).experience(400);
     assert!(s.view(d).level == 3 && s.view(d).hp == 109);

@@ -863,10 +863,8 @@ fn cinder_dash_pulls_target_and_fire_brewling_along_the_aimed_vector() {
         .cast_vector(Ab::CINDER_DASH, axe, offset(axe_start, 0, 600))
         .until_cast();
     s.advance(0.5.s());
-    let eps = Fixed::from_ratio(1, 100);
-    let near = |a: Vec2, b: Vec2| (a.x - b.x).abs() < eps && (a.y - b.y).abs() < eps;
-    assert!(near(s.view(axe).pos, axe_start + pull));
-    assert!(near(s.unit_view(fire).pos, fire_start + pull));
+    assert_eq!(s.view(axe).pos, axe_start + pull);
+    assert_eq!(s.unit_view(fire).pos, fire_start + pull);
 }
 
 #[test]

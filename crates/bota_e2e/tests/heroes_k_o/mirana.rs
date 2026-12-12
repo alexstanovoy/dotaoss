@@ -265,10 +265,7 @@ fn mirana_celestial_quiver_autocast_leaves_tower_attacks_unempowered() {
         s.view(mirana).ability_charges(Ab::CELESTIAL_QUIVER),
         charges_before
     );
-    assert!(
-        (base_armor - s.unit_view(tower).armor - Fixed::from_int(6)).abs()
-            <= Fixed::from_ratio(1, 50)
-    );
+    assert_eq!(base_armor - s.unit_view(tower).armor, Fixed::from_int(6));
 }
 
 #[test]

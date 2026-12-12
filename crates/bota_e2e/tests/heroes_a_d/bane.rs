@@ -669,7 +669,7 @@ fn bane_nightmare_transfers_full_duration_to_attacking_hero() {
 
 #[test]
 fn reflected_bane_nightmare_reverses_initial_cast_vector() {
-    let spot = Vec2::from_ints(8000, 8000);
+    let spot = ARENA_WEST;
     let (mut s, [b, axe]) = TestServer::arena([
         Seat::rad(HeroId::BANE)
             .at(spot)
@@ -687,7 +687,13 @@ fn reflected_bane_nightmare_reverses_initial_cast_vector() {
         .until_effect(b, Ef::BANE_NIGHTMARE);
     s.advance(2.s());
     let d = s.view(b).pos - b0;
-    assert!(d.y < fx(-200) && d.x.abs() < fx(10), "delta={d:?}");
+    assert!(d.y < fx(-200));
+    // An unobstructed vector due north is reversed due south by Lotus.
+    assert_eq!(
+        s.view(b).facing,
+        bota_core::facing_towards(b0, offset(b0, 0, -200))
+    );
+    assert_eq!(d.x, Fixed::ZERO, "{d:?}");
 }
 
 #[test]

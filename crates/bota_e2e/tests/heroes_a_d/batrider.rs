@@ -422,10 +422,7 @@ fn flaming_lasso_keeps_its_kv_gap_while_batrider_walks() {
     let gap = Fixed {
         raw: bota_core::isqrt64(s.view(axe).pos.distance_squared(s.view(b).pos)) as i32,
     };
-    assert!(
-        (gap - fx(300)).abs() <= Fixed::from_ratio(1, 256),
-        "{gap:?}"
-    );
+    assert_eq!(gap, fx(300));
 }
 
 #[test]

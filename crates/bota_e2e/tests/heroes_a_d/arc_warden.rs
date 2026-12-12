@@ -104,12 +104,7 @@ fn flux_slows_ticks_half_second_and_respects_nearby_allies() {
     let m = s.checkpoint();
     s.hero(arc).cast_on(Ab::FLUX, creep).until_cast();
     assert!(!s.unit_view(creep).is_silenced());
-    assert!(
-        (s.unit_view(creep).move_speed - Fixed::from_ratio(speed0.to_int() * 80, 100))
-            .abs()
-            .raw
-            <= 64
-    );
+    assert_eq!(s.unit_view(creep).move_speed, speed0.scale_pct(80));
     s.advance(1.05.s());
     assert_eq!(ab_hits(&s, arc, m, creep, Ab::FLUX), [7, 8]);
 

@@ -104,10 +104,7 @@ fn press_the_attack_friendly_only_strong_dispel_talent_and_scepter_always_affect
         .cast_on(Ab::PRESS_THE_ATTACK, friend)
         .until_effect(friend, Ef::PRESS_THE_ATTACK);
     s.expect_no_status(friend, Sf::STUNNED);
-    assert!(
-        (s.view(friend).hp_regen - regen_before - Fixed::from_int(60)).abs()
-            <= Fixed::from_ratio(1, 2)
-    );
+    assert_eq!(s.view(friend).hp_regen - regen_before, Fixed::from_int(60));
     assert!(s.view(friend).move_speed > ms_before);
 
     // L15R (+40 regen -> +100) + Scepter always buffs caster even when ally is 600u away (>500u AoE).
@@ -116,7 +113,11 @@ fn press_the_attack_friendly_only_strong_dispel_talent_and_scepter_always_affect
     s.hero(lc)
         .cast_on(Ab::PRESS_THE_ATTACK, friend)
         .until_cast();
-    assert!((s.view(lc).hp_regen - self_regen - Fixed::from_int(100)).abs() <= Fixed::from_int(2));
+    // The level 15 talent raises the rate to 100 HP/s. Each of the 30 grants truncates.
+    assert_eq!(
+        s.view(lc).hp_regen - self_regen,
+        Fixed::from_ratio(100, 30).mul_ratio(30, 1)
+    );
 }
 
 #[test]

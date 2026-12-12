@@ -412,8 +412,8 @@ fn spirit_breaker_charge_primary_target_receives_charged_greater_bash_damage() {
         .total();
     // Charge (level 4) ramps over its 1.5 s windup to 295 + 425 = 720 and holds it over the
     // last of the 1600: Greater Bash (level 4) deals 36% of that, 259.2 Magical, through Axe's
-    // 25% + 18 Intelligence x 0.125% = 27.25% resistance: 188.568, whole damage 188 or 189.
-    assert!((188..=189).contains(&dmg), "dmg={dmg}");
+    // 25% + 18 Intelligence x 0.125% = 27.25% resistance: 188.568, which rounds up on the wire.
+    assert_eq!(dmg, 189);
 }
 
 #[test]

@@ -201,15 +201,7 @@ fn bloodseeker_blood_rite_delay_pure_damage_silence_bkb_and_talents() {
         [365]
     );
     assert!(s.view(foe).is_silenced());
-    assert!(
-        (s.view(foe)
-            .effect_duration(Ef::SILENCED)
-            .unwrap()
-            .as_secs_f64()
-            - 9.0)
-            .abs()
-            < 0.2
-    );
+    assert_eq!(s.view(foe).effect_duration(Ef::SILENCED), Some(9.s()));
 }
 
 #[test]

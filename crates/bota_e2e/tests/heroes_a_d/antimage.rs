@@ -259,15 +259,7 @@ fn antimage_counterspell_passive_active_reflect_talents_and_shard_illusion() {
     s.expect_no_effect(a, Ef::LION_VOODOO);
     s.expect_effect(lion, Ef::LION_VOODOO);
     assert!(s.view(a).item_ready(ItemId::LINKENS_SPHERE));
-    assert!(
-        (s.view(lion)
-            .effect_duration(Ef::LION_VOODOO)
-            .unwrap()
-            .as_millis() as i64
-            - 4000)
-            .abs()
-            <= 100
-    );
+    assert_eq!(s.view(lion).effect_duration(Ef::LION_VOODOO), Some(4.s()));
 
     let real_am = |s: &TestServer, v: SeatHandle| {
         let pos = s.view(a).pos;
