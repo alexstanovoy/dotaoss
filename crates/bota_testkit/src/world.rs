@@ -355,7 +355,7 @@ impl TestServer {
                 .into_iter()
                 .map(|r| ScanRadar {
                     at: r.at,
-                    remaining: ticks_to_duration(Ticks::new(r.ticks_left), rate),
+                    remaining: ticks_to_duration(r.ticks_left(), rate),
                     found: r.found,
                 })
                 .collect(),

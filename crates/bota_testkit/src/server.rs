@@ -634,7 +634,7 @@ impl TestServer {
         wait_charges / wait_charges_within (a: impl IntoActor, ab: AbilityId, min: u8) => |s| format!("{:?} {ab:?} >= {min} charges", a.into_actor())
             => s.try_actor_view(a).is_some_and(|u| u.ability_charges(ab) >= min),
         wait_ground_zone_formed / wait_ground_zone_formed_within (v: SeatHandle, ab: AbilityId) => |s| format!("ground zone {ab:?} formed")
-            => s.view_of(v).ground_zones.iter().any(|z| z.ability == ab && z.formation_ticks == 0),
+            => s.view_of(v).ground_zones.iter().any(|z| z.ability == ab && z.formation_ticks() == Ticks::ZERO),
         wait_forced_move / wait_forced_move_within (a: impl IntoActor) => |s| format!("{:?} starts forced move", a.into_actor())
             => s.try_actor_view(a).is_some_and(|u| u.is_forced_moving()),
         wait_forced_move_end / wait_forced_move_end_within (a: impl IntoActor) => |s| format!("{:?} ends forced move", a.into_actor())

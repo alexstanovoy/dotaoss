@@ -23,7 +23,8 @@ use bota_core::visibility::{
 use bota_proto::{
     AbilityId, AbilityView, Aim, Audience, Body, EffectId, EntityId, EventKind, Fixed, Heard,
     LotusTier, PlantedTreeView, PoolView, ProjectileView, ReplayRecord, SeenBy, ServerMsg,
-    SideFacts, SlotId, SlotOrder, Speaker, Team, TeleportView, UnitKind, UnitView, Vec2, WorldView,
+    SideFacts, SlotId, SlotOrder, Speaker, Team, TeleportView, Tick, Ticks, UnitKind, UnitView,
+    Vec2, WorldView,
 };
 
 use crate::match_info::MatchGeometry;
@@ -266,7 +267,7 @@ struct StatefulMemory<'a> {
     known_pools: &'a mut BTreeMap<EntityId, PoolView>,
     known_effect_caster_teams: &'a mut BTreeMap<(EntityId, EffectId), Team>,
     extra_sights: &'a [ExtraSight],
-    prev_clock: Option<(u32, u32)>,
+    prev_clock: Option<(Tick, Ticks)>,
     prev_raw_units: &'a BTreeMap<EntityId, RawUnitMeta>,
     prev_projectiles: &'a [ProjectileView],
     prev_visible_units: &'a BTreeSet<EntityId>,
@@ -994,8 +995,8 @@ fn project_view_inner(
             }
         },
         |(previous, old_shift)| {
-            if old_shift == shift {
-                previous
+            if old_shift == Ticks::new(shift) {
+                previous.index()
             } else {
                 clock.saturating_sub(1)
             }
@@ -1774,9 +1775,9 @@ fn project_heard(
 
 #[derive(Clone, Debug)]
 struct LastRawSnapshot {
-    tick: u32,
-    game_tick: u32,
-    clock_shift: u32,
+    tick: Tick,
+    game_tick: Tick,
+    clock_shift: Ticks,
     all_vision: bool,
     players: Vec<(SlotId, Team, Option<EntityId>)>,
     projectiles: Vec<ProjectileView>,
@@ -1794,9 +1795,9 @@ impl LastRawSnapshot {
             Vec::new()
         };
         Self {
-            tick: raw.tick,
-            game_tick: raw.game_tick(),
-            clock_shift: raw.clock.map_or(0, |shift| shift.game),
+            tick: raw.tick(),
+            game_tick: Tick::new(raw.game_tick()),
+            clock_shift: Ticks::new(raw.clock.map_or(0, |shift| shift.game)),
             all_vision: raw.cheats.is_some_and(|c| c.all_vision),
             players: raw
                 .players
@@ -1866,7 +1867,7 @@ pub struct TeamProjector {
     known_pools: BTreeMap<EntityId, PoolView>,
     known_effect_caster_teams: BTreeMap<(EntityId, EffectId), Team>,
     ground_distillers: GroundDistillerTracker,
-    pending_orders: Option<(u32, Vec<SlotOrder>)>,
+    pending_orders: Option<(Tick, Vec<SlotOrder>)>,
     // Previous & latest tick raw visibility state for event/order projection.
     last_raw: Option<LastRawSnapshot>,
     prev_projectiles: Vec<ProjectileView>,
@@ -2209,13 +2210,13 @@ impl TeamProjector {
     /// this team's namespace.
     #[must_use]
     pub fn project_events(&mut self, events: &[EventKind]) -> Vec<EventKind> {
-        let tick = self.last_raw.as_ref().map_or(0, |last| last.tick);
+        let tick = self.last_raw.as_ref().map_or(Tick::ZERO, |last| last.tick);
         self.project_events_at(tick, events)
     }
 
-    fn project_events_at(&mut self, tick: u32, events: &[EventKind]) -> Vec<EventKind> {
+    fn project_events_at(&mut self, tick: Tick, events: &[EventKind]) -> Vec<EventKind> {
         self.ground_distillers
-            .observe_events(events, tick, |caster| {
+            .observe_events(events, tick.index(), |caster| {
                 self.curr_raw_units
                     .get(&caster)
                     .or_else(|| self.prev_raw_units.get(&caster))
@@ -2232,7 +2233,7 @@ impl TeamProjector {
         let Some(last) = self.last_raw.as_ref() else {
             let mut out = match project_msg_for_team_with_view(
                 &ServerMsg::Events {
-                    tick,
+                    tick: tick.index(),
                     events: events.to_vec(),
                 },
                 None,
@@ -2356,7 +2357,11 @@ impl TeamProjector {
         match record {
             ReplayRecord::Orders { tick, orders }
             | ReplayRecord::Msg(ServerMsg::Orders { tick, orders }) => {
-                if self.last_raw.as_ref().is_some_and(|v| v.tick == *tick) {
+                if self
+                    .last_raw
+                    .as_ref()
+                    .is_some_and(|v| v.tick == Tick::new(*tick))
+                {
                     out.push(ServerMsg::Orders {
                         tick: *tick,
                         orders: self.project_orders(orders),
@@ -2366,29 +2371,32 @@ impl TeamProjector {
                 if self
                     .pending_orders
                     .as_ref()
-                    .is_some_and(|(t, _)| *t != *tick)
+                    .is_some_and(|(t, _)| *t != Tick::new(*tick))
                 {
                     self.drain_buffered_orders(out);
                 }
                 match &mut self.pending_orders {
                     Some((_, buffered)) => buffered.extend_from_slice(orders),
-                    None => self.pending_orders = Some((*tick, orders.clone())),
+                    None => self.pending_orders = Some((Tick::new(*tick), orders.clone())),
                 }
             }
             ReplayRecord::Msg(ServerMsg::Snapshot { view }) => {
                 if self
                     .pending_orders
                     .as_ref()
-                    .is_some_and(|(t, _)| *t != view.tick)
+                    .is_some_and(|(t, _)| *t != view.tick())
                 {
                     self.drain_buffered_orders(out);
                 }
-                let same_tick_orders = self.pending_orders.take().filter(|(t, _)| *t == view.tick);
+                let same_tick_orders = self
+                    .pending_orders
+                    .take()
+                    .filter(|(t, _)| *t == view.tick());
                 let projected = self.project_view(view);
                 out.push(ServerMsg::Snapshot { view: projected });
                 if let Some((tick, raw_orders)) = same_tick_orders {
                     out.push(ServerMsg::Orders {
-                        tick,
+                        tick: tick.index(),
                         orders: self.project_orders(&raw_orders),
                     });
                 }
@@ -2415,7 +2423,10 @@ impl TeamProjector {
         if let Some((tick, raw_orders)) = self.pending_orders.take() {
             let orders = self.project_orders(&raw_orders);
             if !orders.is_empty() {
-                out.push(ServerMsg::Orders { tick, orders });
+                out.push(ServerMsg::Orders {
+                    tick: tick.index(),
+                    orders,
+                });
             }
         }
     }
@@ -2471,7 +2482,7 @@ impl TeamProjector {
             },
             ServerMsg::WorkshopCastability(observation) => {
                 let last = self.last_raw.as_ref()?;
-                if observation.tick != last.tick || observation.team != self.team {
+                if Tick::new(observation.tick) != last.tick || observation.team != self.team {
                     return None;
                 }
                 let mut observation = observation.clone();
@@ -2492,7 +2503,7 @@ impl TeamProjector {
             }
             ServerMsg::Events { tick, events } => ServerMsg::Events {
                 tick: *tick,
-                events: self.project_events_at(*tick, events),
+                events: self.project_events_at(Tick::new(*tick), events),
             },
             ServerMsg::Orders { tick, orders } => ServerMsg::Orders {
                 tick: *tick,
@@ -2514,7 +2525,7 @@ impl TeamProjector {
                 },
                 |id| {
                     let last = self.last_raw.as_ref()?;
-                    if heard.tick != Some(last.tick)
+                    if heard.tick() != Some(last.tick)
                         || (!self.curr_visible_units.contains(&id)
                             && !self.curr_order_objects.contains(&id))
                     {
