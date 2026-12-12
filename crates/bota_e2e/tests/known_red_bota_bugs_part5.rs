@@ -245,10 +245,8 @@ fn bota_bug_depth_shroud_leaves_invisible_status_clear() {
     s.observe(slark).invisible.assert_false();
 }
 
-/// Dota starts attacking the hero caught by Pounce. In
-/// `crates/bota_server/src/game/systems/slark.rs:466` the hit ends with a leash and no attack order.
+/// Slark starts attacking the hero caught by Pounce even with idle auto-attack off.
 #[test]
-#[ignore = "pv3 RED: W12 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_pounce_starts_attacking_the_leashed_hero() {
     let (mut s, [slark, sven]) = TestServer::arena([
         Seat::rad(HeroId::SLARK).learn(Ab::POUNCE, 1).passive(),

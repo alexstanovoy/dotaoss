@@ -114,9 +114,7 @@ fn bota_bug_fallen_sky_makes_the_caster_ethereal_during_descent() {
 }
 
 /// Dota's Disruption target is stunned and invulnerable with its phased flag clear.
-/// `crates/bota_server/src/game/systems/shadow_demon.rs:237` sets the phased flag.
 #[test]
-#[ignore = "pv3 RED: W12 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_disruption_does_not_phase_the_banished_target() {
     let (mut s, [shadow_demon, foe]) = TestServer::arena([
         Seat::rad(HeroId::SHADOW_DEMON)
