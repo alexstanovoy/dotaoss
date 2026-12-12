@@ -296,6 +296,11 @@ fn bota_bug_true_form_adds_its_full_health_bonus_to_current_health() {
     // Rank one adds 500. Level-six Strength is 20 + 5 × 2.7, giving 0.25 + 3.35
     // HP/s. Two seconds of regeneration add 7 whole HP after truncation.
     s.observe(druid).hp.assert_eq(707);
+    // The 25 s form expires without taking back the current HP it granted.
+    // 200 + 500 + floor(27 × 3.6) = 797, below the restored maximum of 860.
+    s.advance(25.s());
+    s.observe(druid).max_hp.assert_eq(860);
+    s.observe(druid).hp.assert_eq(797);
 }
 
 /// Dota leaves the first target unharmed during Lightning Storm's initial jump delay.

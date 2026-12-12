@@ -64,14 +64,14 @@ pub struct BearHurt {
     pub until: u32,
 }
 
-/// A True Form windup. Once transformed, the modifier owns the duration and bonuses.
+/// True Form starts with a windup, then grants flat health until its modifier ends.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct TrueFormRun {
     pub druid: Entity,
     pub level: u8,
     pub changes_at: u32,
     pub ends_at: u32,
-
+    pub added_hp: Option<i32>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, StateHash, Specimen)]

@@ -40,16 +40,14 @@ use crate::game::{
 pub(crate) fn true_form_melee_stats(
     now: &mut Stats,
     modifiers: Option<&crate::game::Modifiers>,
-    table: &crate::game::ModifierTable,
+    _table: &crate::game::ModifierTable,
 ) {
-    if let Some(hp) = modifiers.and_then(|mods| {
-        mods.active()
-            .find(|held| held.kind.effect_id() == EffectId::LONE_DRUID_TRUE_FORM)
-            .and_then(|held| table.cached_radius(held))
+    if modifiers.is_some_and(|mods| {
+        mods.active().any(|held| matches!(held.kind, ModifierKind::StatMod {
+            effect: EffectId::LONE_DRUID_TRUE_FORM,
+            ..
+        }))
     }) {
-        // The pool follows this part of the maximum point for point, as it does a Strength shift.
-        now.max_hp += Fixed::from_int(hp);
-        now.shift_hp_bonus += hp;
         now.projectile_speed = None;
         now.attack_range = now.attack_range.min(rules::units(TRUE_FORM_ATTACK_RANGE));
     }
@@ -995,6 +993,7 @@ impl World {
             level: u8::try_from(level).unwrap_or(0),
             changes_at,
             ends_at,
+            added_hp: None,
         });
         self.apply_ability_stat_mod(
             caster,
@@ -1009,7 +1008,7 @@ impl World {
         true
     }
 
-    fn change_into_true_form(&mut self, run: TrueFormRun) {
+    fn change_into_true_form(&mut self, run: TrueFormRun) -> i32 {
         let druid = run.druid;
         let level = usize::from(run.level);
         let effect = EffectId::LONE_DRUID_TRUE_FORM;
@@ -1021,24 +1020,52 @@ impl World {
             Some(run.ends_at.saturating_sub(self.tick)),
         )
         .with_extra(crate::game::ModifierExtra {
-            cached_radius: Some(self.lv_int(druid, &LONE_DRUID_TRUE_FORM_V.bonus_hp, level)),
             slow_resist_bp: i16::try_from(stat.slow_resist_bp).unwrap_or(0),
             ..Default::default()
         });
         self.remove_modifiers_where(druid, RemovalReason::Replaced, |held| {
             held.kind.effect_id() == effect
         });
-        self.put_stat_modifier(druid, form);
+        self.put_modifier(druid, form);
+        let hp = self.lv_int(druid, &LONE_DRUID_TRUE_FORM_V.bonus_hp, level);
+        self.change_form_health(druid, hp);
+        hp
+    }
+
+    // True Form grants the full increase once. Losing the form only caps current health
+    // at the new maximum, even when the druid is missing health.
+    fn change_form_health(&mut self, druid: Entity, delta: i32) {
+        let current = self.health.get(druid).map_or(Fixed::ZERO, |pool| pool.hp);
+        let bonus = self.stat_bonus.get_or_insert_with(druid, Default::default);
+        bonus.max_hp = bonus.max_hp.saturating_add(delta);
+        self.ensure_stats(druid);
+        if current > Fixed::ZERO
+            && let Some((pool, stats)) = self.health.get_mut(druid).zip(self.stats.get(druid))
+        {
+            pool.hp = (current + Fixed::from_int(delta.max(0))).min(stats.max_hp);
+        }
+    }
+
+    fn end_true_form(&mut self, index: usize) {
+        let run = self.lone_druid.forms.swap_remove(index);
+        if !self.entities.contains(run.druid) {
+            return;
+        }
+        self.remove_modifiers_where(run.druid, RemovalReason::Removed, |held| {
+            held.kind.effect_id() == EffectId::LONE_DRUID_TRUE_FORM
+        });
+        if let Some(hp) = run.added_hp {
+            self.change_form_health(run.druid, -hp);
+        }
     }
 
     /// Drops the druid's kit when he is reset or leaves the match: True Form ends and gives its
     /// health back, and his bear's slot goes with its bag, carried or stashed by a dead bear
     /// (the bear's body is retired with the druid's), with every counter and mark on either.
     pub(crate) fn teardown_lone_druid(&mut self, druid: Entity) {
-        self.lone_druid.forms.retain(|run| run.druid != druid);
-        self.remove_stat_modifiers_where(druid, RemovalReason::Teardown, |held| {
-            held.kind.effect_id() == EffectId::LONE_DRUID_TRUE_FORM
-        });
+        if let Some(index) = self.lone_druid.forms.iter().position(|run| run.druid == druid) {
+            self.end_true_form(index);
+        }
         let state = &mut self.lone_druid;
         let bears: Vec<Entity> = state
             .bears
@@ -1195,11 +1222,13 @@ impl World {
     fn tick_true_forms(&mut self) {
         for at in (0..self.lone_druid.forms.len()).rev() {
             let run = self.lone_druid.forms[at];
-            if !self.alive(run.druid) || !self.wears_effect(run.druid, EffectId::LONE_DRUID_TRUE_FORM) {
-                self.lone_druid.forms.swap_remove(at);
-            } else if self.tick >= run.changes_at {
-                self.lone_druid.forms.swap_remove(at);
-                self.change_into_true_form(run);
+            if !self.alive(run.druid)
+                || self.tick >= run.ends_at
+                || !self.wears_effect(run.druid, EffectId::LONE_DRUID_TRUE_FORM)
+            {
+                self.end_true_form(at);
+            } else if run.added_hp.is_none() && self.tick >= run.changes_at {
+                self.lone_druid.forms[at].added_hp = Some(self.change_into_true_form(run));
             }
         }
     }
