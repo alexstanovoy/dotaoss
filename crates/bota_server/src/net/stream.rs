@@ -60,7 +60,7 @@ pub enum ReadEnd {
 pub trait FrameStream: Send {
     /// Splits the transport for a connection's reader and writer threads,
     /// with `idle_timeout` on every read and every write, and hands back the
-    /// TCP socket underneath, kept to abort the connection.
+    /// underlying socket if the carrier has one.
     fn split(
         self: Box<Self>,
         _id: bota_proto::PlayerId,
@@ -80,7 +80,14 @@ pub struct Split {
     pub sink: Box<dyn FrameSink>,
     /// The socket underneath: a linger of zero and a shut reading side on it
     /// abort the connection, whichever thread holds the halves.
-    pub socket: TcpStream,
+    pub socket: Option<TcpStream>,
+}
+
+/// An embedder can also supply both halves directly.
+impl FrameStream for Split {
+    fn split(self: Box<Self>, _: bota_proto::PlayerId, _: Option<Duration>) -> io::Result<Split> {
+        Ok(*self)
+    }
 }
 
 /// What a connection's reader thread reads.
@@ -123,17 +130,36 @@ impl FrameStream for TcpStream {
         stream.set_read_timeout(idle_timeout)?;
         stream.set_write_timeout(idle_timeout)?;
         Ok(Split {
-            source: Box::new(TcpSource(BufReader::new(stream.try_clone()?))),
+            source: Box::new(Reader(BufReader::new(stream.try_clone()?))),
             sink: Box::new(stream.try_clone()?),
-            socket: stream,
+            socket: Some(stream),
         })
     }
 }
 
-/// The reading half of a TCP connection.
-struct TcpSource(BufReader<TcpStream>);
+/// An ordered input stream, read to EOF. Replies are drained immediately.
+impl FrameStream for io::Cursor<Vec<u8>> {
+    fn split(self: Box<Self>, _: bota_proto::PlayerId, _: Option<Duration>) -> io::Result<Split> {
+        Ok(Split {
+            source: Box::new(Reader(*self)),
+            sink: Box::new(io::sink()),
+            socket: None,
+        })
+    }
+}
 
-impl FrameSource for TcpSource {
+impl FrameSink for io::Sink {
+    fn send_frames(&mut self, _: Vec<u8>) -> io::Result<()> {
+        Ok(())
+    }
+    fn hang_up(&mut self) {}
+    fn shut_read(&mut self) {}
+}
+
+/// TCP and finite streams reject a long prefix before buffering the body.
+struct Reader<R>(R);
+
+impl<R: Read + Send> FrameSource for Reader<R> {
     fn next_frame(&mut self) -> Result<Vec<u8>, ReadEnd> {
         let mut prefix = [0u8; LEN_PREFIX];
         self.0.read_exact(&mut prefix).map_err(|_| ReadEnd::Gone)?;

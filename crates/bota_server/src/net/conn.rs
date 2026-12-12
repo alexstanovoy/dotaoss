@@ -199,7 +199,7 @@ impl Connection {
         let opened = Instant::now();
         let outbox = Outbox::new(terms.linger);
         let budget = terms.inbound.peer(terms.idle_timeout);
-        let socket = Arc::new(Mutex::new(Some(socket)));
+        let socket = Arc::new(Mutex::new(socket));
         let hard_stop = Arc::clone(&socket);
         let blocked_writer = Arc::clone(&outbox);
         let blocked_reader = Arc::clone(&budget);
@@ -262,12 +262,11 @@ impl Connection {
 
     #[cfg(test)]
     pub(crate) fn without_writer(id: PlayerId, terms: &Terms<'_>) -> Self {
-        let (_, socket) = test_socket_pair();
         Self {
             id,
             opened: Instant::now(),
             peer: None,
-            socket: Arc::new(Mutex::new(Some(socket))),
+            socket: Arc::new(Mutex::new(None)),
             outbox: Outbox::new(terms.linger),
             budget: terms.inbound.peer(terms.idle_timeout),
             ticks_sent: Arc::new(AtomicU32::new(0)),
@@ -497,10 +496,10 @@ pub(super) fn accept_pending(
 
 /// For test transports that carry their data in memory but need a socket for the abort handle.
 #[cfg(test)]
-pub(crate) fn test_socket_pair() -> (TcpStream, TcpStream) {
+pub(crate) fn test_socket_pair() -> (TcpStream, Option<TcpStream>) {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
     let client = TcpStream::connect(listener.local_addr().expect("address")).expect("connect");
-    (client, listener.accept().expect("accept").0)
+    (client, Some(listener.accept().expect("accept").0))
 }
 
 #[cfg(test)]
@@ -524,8 +523,14 @@ mod tests {
         };
         let id = PlayerId(1);
         let (_client, socket) = test_socket_pair();
-        let conn =
-            Connection::spawn(id, Box::new(socket), &terms, &deadlines, HELLO_DEADLINE).unwrap();
+        let conn = Connection::spawn(
+            id,
+            Box::new(socket.expect("TCP socket")),
+            &terms,
+            &deadlines,
+            HELLO_DEADLINE,
+        )
+        .unwrap();
         let cutoff = conn.opened + HELLO_DEADLINE + super::super::STRANGER_CLOSE_GRACE;
         deadlines.expire_at(cutoff - Duration::from_nanos(1));
         assert!(conn.socket.lock().unwrap().is_some());
