@@ -152,8 +152,7 @@ class Crate:
     features: list[str]
     profile: str
     all_features: tuple[str, ...]  # every feature but the wasm-only ones
-    defaults: list[str]
-    feature_table: dict[str, list[str]]
+    has_default: bool
     dependents: set[str] = field(default_factory=set)  # direct, by Cargo (development dependencies too)
     launchers: set[str] = field(default_factory=set)  # direct, declared: crates whose tests run this one's binary
     harnessless: set[str] = field(default_factory=set)  # test targets with `harness = false`
@@ -193,17 +192,24 @@ def metadata(manifest: str | None) -> dict:
     return json.loads(subprocess.run(command, cwd=ROOT, capture_output=True, text=True, check=True).stdout)
 
 
-def feature_closure(table: dict[str, list[str]], wanted: list[str]) -> tuple[str, ...]:
-    """The crate's own features `wanted` turns on (dependency features and `dep:` entries left out)."""
-    seen: set[str] = set()
-    todo = list(wanted)
-    while todo:
-        feature = todo.pop()
-        if feature in table and feature not in seen:
-            seen.add(feature)
-            todo += table[feature]
-    seen.discard("default")
-    return tuple(sorted(seen))
+@functools.cache
+def cargo_features(name: str, manifest: str | None, requested: tuple[str, ...]) -> tuple[str, ...]:
+    """Ask the same resolver as cargo test, isolating the package from unrelated workspace roots."""
+    command = ["cargo", "tree", "--offline", "--locked", "--edges", "normal", "--depth", "0",
+               "--prefix", "none", "--format", "{f}", "-p", name]
+    if manifest:
+        command += ["--manifest-path", manifest]
+    if requested:
+        command += ["--features", ",".join(requested)]
+    result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=60)
+    if result.returncode:
+        raise Failure(f"cannot resolve features of {name}: {result.stderr.strip()}")
+    return tuple(sorted(set(result.stdout.strip().split(",")) - {"default", ""}))
+
+
+def build_features(crate: Crate, extra=()) -> tuple[str, ...]:
+    wanted = tuple(sorted(set(crate.features).union(extra)))
+    return cargo_features(crate.name, crate.manifest, wanted) if wanted or crate.has_default else ()
 
 
 def load_crates(config: dict) -> dict[str, Crate]:
@@ -228,9 +234,8 @@ def load_crates(config: dict) -> dict[str, Crate]:
             routed=settings.get("routed", False),
             features=settings.get("features", []),
             profile=settings.get("profile", PROFILE),
-            all_features=feature_closure(table, [f for f in table if f not in wasm_only] + ["default"]),
-            defaults=table.get("default", []),
-            feature_table=table,
+            all_features=tuple(sorted(set(table) - wasm_only - {"default"})),
+            has_default="default" in table,
             launchers=set(settings.get("dependents", [])),
             harnessless={t["name"] for t in manifest_toml.get("test", []) if t.get("harness") is False},
             benches={t["name"] for t in package["targets"] if "bench" in t["kind"]},
@@ -268,8 +273,7 @@ def load_group(entry: dict, crates: dict[str, Crate]) -> Group:
         crate = crates.get(test["crate"])
         if crate is None:
             raise Failure(f"test_groups.toml: group {entry['name']} names crate {test['crate']}, which has no [crate] table")
-        wanted = test.get("features", []) + crate.features + crate.defaults
-        build = Build(crate.name, test.get("profile", crate.profile), feature_closure(crate.feature_table, wanted))
+        build = Build(crate.name, test.get("profile", crate.profile), build_features(crate, test.get("features", ())))
         selectors.append(
             Selector(
                 build=build,
@@ -1084,23 +1088,6 @@ def profile_debug_assertions(profiles: dict, profile: str) -> bool | None:
     return None
 
 
-def enabled_features(table: dict[str, list[str]], requested: tuple[str, ...]) -> set[str]:
-    """The features of a crate a build turns on: the ones asked for, `default`, and every one they turn on (a `dep/feature`
-    entry turns on the optional dependency's own feature, a `dep?/feature` entry does not)."""
-    todo = [*requested, "default"]
-    found: set[str] = set()
-    while todo:  # each feature is taken once
-        feature = todo.pop()
-        if feature in found or feature not in table:
-            continue
-        found.add(feature)
-        for value in table[feature]:
-            head = value.split("/", 1)[0]
-            if not value.startswith("dep:") and not head.endswith("?"):
-                todo.append(head)
-    return found
-
-
 def module_file(file: str, as_mod_rs: bool, inline: tuple[str, ...], name: str, path: str | None, available: set[str]) -> tuple[str, bool] | None:
     """The file of `mod name;` declared in `file` (inside the inline modules `inline`), and whether its own modules sit beside
     it (a mod.rs or a `#[path]` file); None when no such file exists."""
@@ -1182,7 +1169,9 @@ def list_source(crates: dict[str, Crate], builds: list[Build], read, available: 
             listings[build] = list_unittest(build.crate)
             continue
         crate = crates[build.crate]
-        enabled = enabled_features(crate.feature_table, build.features)
+        enabled = set(build.features)
+        if crate.has_default:
+            enabled.add("default")
         debug = profile_debug_assertions(crate.profiles, build.profile)
 
         def fact(key: str, value: str | None, enabled: set[str] = enabled, debug: bool | None = debug) -> bool | None:
@@ -1381,7 +1370,7 @@ def check_patterns(groups: list[Group], router: Router, every_file: list[str]) -
 
 def plain_build(crate: Crate) -> Build:
     """The build a crate's groups use unless they ask for more: its profile, its group features and its defaults."""
-    return Build(crate.name, crate.profile, feature_closure(crate.feature_table, crate.features + crate.defaults))
+    return Build(crate.name, crate.profile, build_features(crate))
 
 
 def check_tests(crates: dict[str, Crate], groups: list[Group], router: Router, scope: set[str], paths: list[str] | None) -> list[str]:
@@ -1399,7 +1388,27 @@ def check_tests(crates: dict[str, Crate], groups: list[Group], router: Router, s
     if paths is not None:
         outside = beyond_plain(crates, listings, paths)
         listings |= {b: list_build(crates, b) for b in sorted(candidates - set(listings), key=str) if b.crate in outside}
-    return assess(groups, router, listings) + check_feature_files(crates, groups, router, listings)
+    problems = assess(groups, router, listings) + check_feature_files(crates, groups, router, listings)
+    builds = [build for build in listings if build.profile != UNITTEST]
+    sources, unknown, unexpanded = list_source(crates, builds, read_source, set(files()))
+    problems.extend(f"cannot verify discovery for unexpanded macro {name}" for name in unexpanded)
+    for build in builds:
+        problems.extend(compare_discovery(build, sources[build], listings[build], unknown))
+    return problems
+
+
+def compare_discovery(build: Build, source: Listed, compiled: Listed, unknown: set) -> list[str]:
+    """Check the fast source listing against libtest. Rustdoc alone owns doc tests."""
+    problems = []
+    for target in sorted((source.tests.keys() | compiled.tests.keys()) - {"doc"}):
+        predicted = set(source.tests.get(target, ()))
+        actual = set(compiled.tests.get(target, ()))
+        for name in sorted(predicted ^ actual):
+            if (build.crate, target, name) in unknown:
+                continue
+            side = "source only" if name in predicted else "compiled only"
+            problems.append(f"{build} {target} {name}: {side} in test discovery")
+    return problems
 
 
 def beyond_plain(crates: dict[str, Crate], listings: dict[Build, Listed], paths: list[str]) -> set[str]:

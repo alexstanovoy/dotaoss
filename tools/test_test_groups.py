@@ -276,6 +276,21 @@ class FeatureBuilds(unittest.TestCase):
 class Proofs(unittest.TestCase):
     """The feature-build proof fails closed, and runs on a change as it does in full."""
 
+    def test_compiled_inventory_checks_source_names_in_both_directions(self):
+        build = test_groups.plain_build(CRATES["bota_proto"])
+        source = test_groups.Listed({"lib": ["known", "missing"]}, {})
+        compiled = test_groups.Listed({"lib": ["known", "generated"], "doc": ["example"]}, {})
+        problems = test_groups.compare_discovery(build, source, compiled, set())
+        self.assertEqual(len(problems), 2)
+        self.assertTrue(any("missing" in p and "source only" in p for p in problems))
+        self.assertTrue(any("generated" in p and "compiled only" in p for p in problems))
+
+    def test_a_typo_in_a_build_feature_is_not_silently_discarded(self):
+        with self.assertRaisesRegex(test_groups.Failure, "no-such-feature"):
+            test_groups.load_group({"name": "broken", "tests": [
+                {"crate": "bota_proto", "features": ["no-such-feature"]},
+            ]}, CRATES)
+
     def scratch_root(self, files):
         scratch = tempfile.TemporaryDirectory()
         self.addCleanup(scratch.cleanup)
@@ -467,14 +482,14 @@ class SourceListing(unittest.TestCase):
         self.addCleanup(scratch.cleanup)
         log = Path(scratch.name) / "cargo.log"
         (Path(scratch.name) / "cargo").write_text(
-            f'#!/bin/sh\nprintf "%s\\n" "$*" >> "{log}"\n[ "$1" = metadata ] && exec "{shutil.which("cargo")}" "$@"\n'
+            f'#!/bin/sh\nprintf "%s\\n" "$*" >> "{log}"\n{{ [ "$1" = metadata ] || [ "$1" = tree ]; }} && exec "{shutil.which("cargo")}" "$@"\n'
             'echo "cargo $1: this check must build nothing" >&2\nexit 97\n')
         (Path(scratch.name) / "cargo").chmod(0o755)
         done = subprocess.run([sys.executable, "-B", str(test_groups.ROOT / "tools/test_groups.py"), "check", "--no-build", "--all"],
                               env=os.environ | {"PATH": f"{scratch.name}{os.pathsep}{os.environ['PATH']}"}, capture_output=True, text=True)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         self.assertRegex(done.stdout, r"test-groups: ok \(source level, nothing built\): \d+ tests in \d+ groups, every file routed; 0 tests ")
-        self.assertEqual([c for c in log.read_text().splitlines() if not c.startswith("metadata ")], [])
+        self.assertEqual([c for c in log.read_text().splitlines() if not c.startswith(("metadata ", "tree "))], [])
 
 
 class Running(unittest.TestCase):
