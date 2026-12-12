@@ -1,6 +1,9 @@
 //! How late the seat's orders take effect, as the server measures it.
 
-use crate::session::ClientSession;
+/// A viewer supplies its own latest server-reported order delay.
+pub trait OrderDelaySource {
+    fn order_delay(&self) -> Option<u32>;
+}
 
 /// Most extra ticks a plan accounts for; a larger measurement is taken as this.
 pub const MAX_PLANNED_ORDER_DELAY_TICKS: u32 = 15;
@@ -31,7 +34,7 @@ impl OrderLatency {
 
     /// The delay the session's current snapshot tells, or
     /// [`ASSUMED_ORDER_DELAY_TICKS`] before one was measured.
-    pub fn measured(session: &ClientSession) -> Self {
+    pub fn measured(session: &impl OrderDelaySource) -> Self {
         Self::new(session.order_delay().unwrap_or(ASSUMED_ORDER_DELAY_TICKS))
     }
 

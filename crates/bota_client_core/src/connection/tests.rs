@@ -430,42 +430,6 @@ to {:016x}, the one fallback a link makes; not dialing again",
     }
 }
 
-#[test]
-fn message_weight_counts_decoded_heap_for_wire_compact_events() {
-    use bota_proto::{EventKind, ItemId, payload_len};
-
-    let per_batch = 4_096;
-    let msg = ServerMsg::Events {
-        tick: 1,
-        events: vec![
-            EventKind::ItemUsed {
-                caster: None,
-                item: ItemId::PHASE_BOOTS,
-                at: None,
-                target: None,
-            };
-            per_batch
-        ],
-    };
-    let wire = payload_len(&msg).expect("wire len");
-    let decoded_min = per_batch * std::mem::size_of::<EventKind>();
-    assert!(wire * 10 < decoded_min, "wire={wire} decoded={decoded_min}");
-    let weight = super::message_weight(&msg);
-    assert!(
-        weight >= decoded_min,
-        "weight {weight} must account for decoded heap {decoded_min}"
-    );
-    let max_batches = super::MAX_INBOX_BYTES / weight;
-    assert!(
-        max_batches * decoded_min <= super::MAX_INBOX_BYTES,
-        "held decoded bytes stay within MAX_INBOX_BYTES"
-    );
-    assert!(
-        max_batches < super::MAX_INBOX,
-        "byte cap engages well before message count cap"
-    );
-}
-
 /// A game link named by an IPv6 address, `wss://[::1]:port`, connects: the server's name for TLS
 /// is the address without its brackets, checked against the certificate's address.
 #[cfg(feature = "websocket")]
@@ -513,224 +477,6 @@ fn a_link_opens_to_a_wss_server_named_by_an_ipv6_address() {
 
     assert_eq!(opened, None, "the client could not open the link");
     assert_eq!(server.join().expect("the server thread"), Ok(()));
-}
-
-#[test]
-fn a_full_threaded_inbox_keeps_its_connection_past_the_idle_bound() {
-    use std::sync::{Arc, Mutex};
-
-    use super::{FrameSink, FrameSource, INBOX_RECHECK, MAX_INBOX_BYTES, Shared, UP};
-
-    // Like the WebSocket carrier, writing through the sink only queues bytes. The
-    // reader must flush them even though it stopped reading from the connection.
-    #[derive(Clone, Default)]
-    struct Wire(Arc<Mutex<Line>>);
-
-    #[derive(Default)]
-    struct Line {
-        pongs_queued: usize,
-        now: Duration,
-        last_pong: Duration,
-        pongs_delivered: usize,
-    }
-
-    impl FrameSink for Wire {
-        fn send_frames(&mut self, frames: &[Vec<u8>]) -> std::io::Result<()> {
-            assert_eq!(frames, [encode_frame_to_vec(&ClientMsg::Pong).unwrap()]);
-            self.0.lock().unwrap().pongs_queued += 1;
-            Ok(())
-        }
-
-        fn abort(&mut self) {
-            panic!("the connection stayed up");
-        }
-    }
-
-    impl FrameSource for Wire {
-        fn read_message(&mut self) -> std::io::Result<Option<ServerMsg>> {
-            panic!("the reader is held by the caller's full inbox");
-        }
-
-        fn write_queued(&mut self) -> std::io::Result<()> {
-            let mut line = self.0.lock().unwrap();
-            assert_eq!(line.pongs_queued, 1);
-            line.pongs_queued = 0;
-            line.last_pong = line.now;
-            line.pongs_delivered += 1;
-            Ok(())
-        }
-    }
-
-    let mut wire = Wire::default();
-    let shared = Shared::new(
-        Box::new(wire.clone()),
-        Redial::DEFAULT,
-        super::DEFAULT_IO_TIMEOUT,
-    );
-    let _caller = Arc::clone(&shared);
-    let (tx, inbox) = mpsc::sync_channel(1);
-    let before = ServerMsg::Echo { id: 1 };
-    let after = ServerMsg::Echo { id: 2 };
-    tx.send((Ok(before.clone()), MAX_INBOX_BYTES)).unwrap();
-    *shared.held.lock().unwrap() = MAX_INBOX_BYTES;
-    let now = Instant::now();
-    let line = Arc::clone(&wire.0);
-    let hold = Duration::from_secs(5);
-    let idle = Duration::from_secs(2);
-    assert!(shared.hand_over_with(
-        &tx,
-        &mut wire,
-        after.clone(),
-        || now + line.lock().unwrap().now,
-        |held| {
-            drop(held);
-            let mut line = line.lock().unwrap();
-            line.now += INBOX_RECHECK;
-            assert!(
-                line.now - line.last_pong < idle,
-                "the server would release its seat"
-            );
-            if line.now >= hold {
-                let (queued, bytes) = inbox.recv().unwrap();
-                assert_eq!(queued.unwrap(), before);
-                shared.release(bytes);
-            }
-        }
-    ));
-    assert_eq!(inbox.try_recv().unwrap().0.unwrap(), after);
-    assert_eq!(shared.state.load(std::sync::atomic::Ordering::Acquire), UP);
-    assert_eq!(line.lock().unwrap().pongs_delivered, 10);
-}
-
-#[test]
-fn a_threaded_clients_ping_and_order_latency_track_the_lines_round_trip() {
-    use super::{FrameSink, Shared};
-    use bota_proto::{LEN_PREFIX, Order, Target, decode_payload};
-
-    struct Sink(mpsc::Sender<ClientMsg>);
-
-    impl FrameSink for Sink {
-        fn send_frames(&mut self, frames: &[Vec<u8>]) -> std::io::Result<()> {
-            for frame in frames {
-                self.0
-                    .send(decode_payload(&frame[LEN_PREFIX..]).unwrap())
-                    .unwrap();
-            }
-            Ok(())
-        }
-
-        fn abort(&mut self) {
-            panic!("the test transport did not fail");
-        }
-    }
-
-    for delay_ms in [25, 35] {
-        let one_way = Duration::from_millis(delay_ms);
-        let (send, wire) = mpsc::channel();
-        let shared = Shared::new(Box::new(Sink(send)), Redial::OFF, super::DEFAULT_IO_TIMEOUT);
-        let (_sender, inbox) = mpsc::sync_channel(1);
-        let mut net = Net {
-            shared,
-            inbox,
-            failure: None,
-        };
-        let receipt_tick = 2;
-        for seq in 1..=4 {
-            let sent = Duration::from_secs(u64::from(seq));
-            *net.shared.test_elapsed.lock().unwrap() = Some(sent);
-            assert!(net.poll().is_empty());
-            let ClientMsg::Probe { id } = wire.try_recv().unwrap() else {
-                panic!("the client sent a probe");
-            };
-            net.send(&ClientMsg::Order {
-                seq,
-                unit: None,
-                order: Order::Move {
-                    target: Target::None,
-                },
-                seen: Some(1),
-                queue: false,
-            })
-            .unwrap();
-            assert!(
-                matches!(wire.try_recv().unwrap(), ClientMsg::Order { seq: actual, .. } if actual == seq)
-            );
-            assert_eq!(net.pending_orders(), 1);
-            // Both replies take one trip each way, with the match held at tick 1.
-            *net.shared.test_elapsed.lock().unwrap() = Some(sent + one_way * 2);
-            net.shared.echoed(id);
-            net.shared.order_received(seq, receipt_tick);
-            assert_eq!(net.pending_orders(), 0);
-        }
-        assert_eq!(net.ping(), Some(one_way * 2));
-        assert_eq!(net.order_latency(), Some(one_way * 2));
-        assert_eq!(net.last_receipt().unwrap().tick, receipt_tick);
-    }
-}
-
-#[test]
-fn broken_sink_queues_reconnect_orders_instead_of_writing_to_dead_channel() {
-    use super::{FrameSink, REDIALING, Shared};
-    use bota_proto::{LEN_PREFIX, Order, decode_payload};
-
-    struct LiveChannelSink(mpsc::Sender<ClientMsg>);
-
-    impl FrameSink for LiveChannelSink {
-        fn send_frames(&mut self, frames: &[Vec<u8>]) -> std::io::Result<()> {
-            for frame in frames {
-                self.0
-                    .send(decode_payload(&frame[LEN_PREFIX..]).expect("client msg"))
-                    .expect("channel still open");
-            }
-            Ok(())
-        }
-
-        fn abort(&mut self) {}
-    }
-
-    let (dead_tx, dead_rx) = mpsc::channel();
-    let shared = Shared::new(
-        Box::new(LiveChannelSink(dead_tx)),
-        Redial::DEFAULT,
-        super::DEFAULT_IO_TIMEOUT,
-    );
-    shared.lock().send(&hello()).expect("send hello");
-    assert!(matches!(dead_rx.try_recv(), Ok(ClientMsg::Hello { .. })));
-
-    // Simulate a reader-detected break while the old channel sink would still accept writes.
-    shared.lock().break_off();
-    shared
-        .state
-        .store(REDIALING, std::sync::atomic::Ordering::Release);
-
-    let queued_order = ClientMsg::Order {
-        seq: 77,
-        unit: None,
-        order: Order::Glyph,
-        seen: Some(3),
-        queue: false,
-    };
-    shared
-        .lock()
-        .send(&queued_order)
-        .expect("order during redial queues without error");
-    assert!(
-        dead_rx.try_recv().is_err(),
-        "order sent while broken/REDIALING must not be written into the dead sink channel"
-    );
-
-    // Adopting a fresh connection must replay Hello followed by the queued order.
-    let (fresh_tx, fresh_rx) = mpsc::channel();
-    let mut fresh = LiveChannelSink(fresh_tx);
-    shared
-        .lock()
-        .rejoin
-        .greet(&mut fresh)
-        .expect("greet fresh stream");
-    let greeted: Vec<ClientMsg> = fresh_rx.try_iter().collect();
-    assert_eq!(greeted.len(), 2);
-    assert!(matches!(greeted[0], ClientMsg::Hello { .. }));
-    assert_eq!(greeted[1], queued_order);
 }
 
 #[test]
@@ -999,4 +745,96 @@ fn websocket_redialing_net_queues_orders_until_up_instead_of_dropping_into_dead_
     assert!(matches!(greeted[0], ClientMsg::Hello { .. }));
     assert_eq!(greeted[1], order_1);
     assert_eq!(after_welcome, vec![order_2, order_3]);
+}
+
+mod weight {
+    use bota_proto::{
+        EntityId, Inflictor, ItemId, MapId, MatchInfo, ObjectiveSet, RuneSet, ServerMsg, ShopEntry,
+        ShopZoneView, Team, TetherSpan, TetherView, TickMode, Vec2, WorldView,
+    };
+
+    use bota_wire::message_weight;
+
+    fn empty_match_info() -> MatchInfo {
+        MatchInfo {
+            match_id: 1,
+            map: MapId(0),
+            tick_rate: 30,
+            trees: Vec::new(),
+            terrain_cells: 128,
+            terrain_rle: vec![(16_384, 0x80)],
+            opaque_cells: Vec::new(),
+            mode: TickMode::Lockstep,
+            picks: Vec::new(),
+            shop: Vec::new(),
+            fountains: [Vec2::ZERO; 2],
+            secret_shops: Vec::new(),
+            neutral_items: false,
+            cheats: false,
+            catalogue: bota_core::Catalogue::FULL.prefix(),
+            rules: bota_proto::MatchRules {
+                pregame_ticks: 0,
+                shop_range: 0,
+                objectives: ObjectiveSet::NONE,
+                runes: RuneSet::NONE,
+                universal_shop: false,
+                ..bota_core::rules_for(MapId(0), bota_proto::RulePreset::SoloMid)
+            },
+        }
+    }
+
+    #[test]
+    fn match_start_and_snapshot_weights_include_nested_shop_and_tether_spans() {
+        let base_info = empty_match_info();
+        let base_start = message_weight(&ServerMsg::MatchStart {
+            info: base_info.clone(),
+        });
+        let mut rich_info = base_info;
+        rich_info.shop.push(ShopEntry {
+            id: ItemId::BOOTS,
+            cost: 500,
+            components: vec![ItemId::IRON_BRANCH; 4],
+            alternatives: vec![vec![ItemId::MANGO; 3], vec![ItemId::CLARITY; 2]],
+            secret_shop: false,
+        });
+        rich_info.secret_shops.push(ShopZoneView {
+            pos: Vec2::ZERO,
+            corners: vec![Vec2::ZERO; 4],
+        });
+        let rich_start = message_weight(&ServerMsg::MatchStart { info: rich_info });
+        let expected_nested = size_of::<ShopEntry>()
+            + 4 * size_of::<ItemId>()
+            + 2 * size_of::<Vec<ItemId>>()
+            + 5 * size_of::<ItemId>()
+            + size_of::<ShopZoneView>()
+            + 4 * size_of::<Vec2>();
+        assert_eq!(rich_start - base_start, expected_nested);
+
+        let base_snap = message_weight(&ServerMsg::Snapshot {
+            view: WorldView::default(),
+        });
+        let span = TetherSpan {
+            start: Vec2::ZERO,
+            end: Vec2::from_ints(100, 0),
+            reaches_source: true,
+            reaches_head: true,
+        };
+        let mut rich_view = WorldView::default();
+        rich_view.tethers.push(TetherView {
+            id: EntityId {
+                idx: 1,
+                generation: 1,
+            },
+            inflictor: Inflictor::Item(ItemId::BOOTS),
+            viewer: Team::Radiant,
+            source: None,
+            head: None,
+            spans: vec![span; 8],
+        });
+        let rich_snap = message_weight(&ServerMsg::Snapshot { view: rich_view });
+        assert_eq!(
+            rich_snap - base_snap,
+            size_of::<TetherView>() + 8 * size_of::<TetherSpan>()
+        );
+    }
 }

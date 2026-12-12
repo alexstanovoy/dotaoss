@@ -8,6 +8,8 @@ pub mod server;
 
 pub mod client;
 mod handshake;
+pub mod latency;
+pub mod limits;
 pub mod ping;
 pub mod receipts;
 pub mod transport;

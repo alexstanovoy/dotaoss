@@ -58,30 +58,32 @@ pub mod candidate_table;
 mod catalog;
 mod chat;
 mod commands;
+mod connection;
 pub mod courier;
 mod handshake;
 pub mod hero_demo;
 #[cfg(feature = "transport")]
-mod inbox;
+use bota_wire::inbox;
 pub mod interp;
 mod item_merge;
 mod lair;
 pub mod lanes;
 mod lasthit;
-mod latency;
-mod limits;
+use bota_wire::latency;
+mod session_bounds;
+use session_bounds as limits;
 mod match_static;
 mod observer;
 pub mod order_legality;
 mod orders;
 #[cfg(any(feature = "transport", not(target_arch = "wasm32")))]
-mod ping;
+use bota_wire::ping;
 mod play;
 mod readiness;
 #[cfg(any(feature = "transport", not(target_arch = "wasm32")))]
-mod receipts;
+use bota_wire::receipts;
 #[cfg(not(target_arch = "wasm32"))]
-mod redial;
+use bota_wire::redial;
 #[cfg(all(feature = "replay", feature = "transport"))]
 mod replay;
 mod seat;
@@ -91,29 +93,16 @@ pub mod tactics;
 mod tree_query;
 mod unit_queries;
 pub mod unit_state;
+#[cfg(not(target_arch = "wasm32"))]
+use connection::socket;
 pub use tree_query::TreeQuery;
 pub use unit_queries::*;
-#[cfg(not(target_arch = "wasm32"))]
-mod socket;
 #[cfg(feature = "transport")]
 mod source;
 mod timer_journal;
-mod transport;
+use bota_wire::transport;
 #[cfg(feature = "ui")]
 pub mod ui;
-#[cfg(all(target_arch = "wasm32", feature = "web"))]
-mod web;
-#[cfg_attr(
-    all(target_arch = "wasm32", not(feature = "transport")),
-    allow(dead_code)
-)]
-mod weight;
-#[cfg(any(
-    all(not(target_arch = "wasm32"), feature = "websocket"),
-    all(target_arch = "wasm32", feature = "web")
-))]
-mod ws_frame;
-
 pub use ability_read::*;
 pub use bota_replay::project::project_view_for_team;
 #[cfg(feature = "replay")]
@@ -124,6 +113,10 @@ pub use bota_replay::unit_definition;
 pub use catalog::*;
 pub use chat::*;
 pub use commands::*;
+pub use connection::{
+    catalogue, catalogue_after, greet, greet_on, greet_on_with_version, join, join_on,
+    join_on_with_version,
+};
 pub use handshake::*;
 #[cfg(feature = "transport")]
 pub use inbox::{Inbox, InboxOverflow};
@@ -147,6 +140,8 @@ pub use session::*;
 pub use shop::*;
 /// Sight over a live or replay session's ground and forest.
 pub type SightGround = bota_replay::sight::SightGround<MatchStatic>;
+#[cfg(all(target_arch = "wasm32", feature = "web"))]
+pub use bota_wire::WebSocketLink;
 #[cfg(not(target_arch = "wasm32"))]
 pub use socket::*;
 #[cfg(feature = "transport")]
@@ -155,5 +150,3 @@ pub use timer_journal::*;
 pub use transport::*;
 #[cfg(feature = "ui")]
 pub use ui::*;
-#[cfg(all(target_arch = "wasm32", feature = "web"))]
-pub use web::WebSocketLink;

@@ -212,13 +212,9 @@ dependencies = [
  "bota_dev_features",
  "bota_proto",
  "bota_replay",
- "getrandom 0.4.3",
- "js-sys",
+ "bota_wire",
  "rustls",
  "tungstenite",
- "wasm-bindgen",
- "web-sys",
- "webpki-roots 1.0.11",
 ]
 
 [[package]]
