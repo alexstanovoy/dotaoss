@@ -213,10 +213,8 @@ fn bota_bug_ravage_phases_victim_during_lift() {
     s.observe(sven).phased.assert_true();
 }
 
-/// Dota conceals Sand King as Sand Storm starts. The setup in
-/// `crates/bota_server/src/game/systems/sand_king.rs:281` delays the initial concealment.
+/// Sand Storm conceals its caster immediately. Its fade delay applies after revealing actions.
 #[test]
-#[ignore = "pv3 RED: W11 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_sand_storm_conceals_sand_king_on_cast() {
     let (mut s, [sand_king]) = TestServer::arena([Seat::rad(HeroId::SAND_KING)
         .learn(Ab::SAND_STORM, 1)

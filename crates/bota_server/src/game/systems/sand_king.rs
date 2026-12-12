@@ -46,7 +46,6 @@ pub struct ActiveSandStorm {
     pub remaining_ticks: u32,
     pub fade_delay: u16,
     pub fade_left: u16,
-    pub invisible: bool,
     pub slow_pct: i16,
     pub blind_pct: i16,
     pub keep_invis_tick: Option<u32>,
@@ -234,9 +233,7 @@ impl World {
         }
     }
 
-    /// W — Sand Storm: creates a sandstorm around the cast point dealing periodic Magical damage
-    /// (hits BKB), granting invisibility after 0.7s inside the storm and L25 slow/blind.
-    /// Ends if the caster leaves the radius or dies.
+    /// Sand Storm conceals on cast. Only a subsequent reveal starts its fade delay.
     pub(crate) fn cast_sand_storm(&mut self, caster: Entity, level: usize) -> bool {
         if !self.alive(caster) {
             return false;
@@ -276,84 +273,51 @@ impl World {
             next_beat_in: tick_rate,
             remaining_ticks: duration,
             fade_delay,
-            fade_left: fade_delay,
-            invisible: false,
+            fade_left: 0,
             slow_pct,
             blind_pct,
-            keep_invis_tick: None,
+            keep_invis_tick: Some(self.tick),
         });
-        self.apply_ability_stat_mod(
-            caster,
-            ModifierKind::state(EffectId::SAND_STORM, ModFlags::NONE),
-            Some(caster),
-            AbilityId::SAND_STORM,
-            Some(duration),
-        );
+        self.conceal_in_sand_storm(caster, duration);
         true
     }
 
+    fn conceal_in_sand_storm(&mut self, caster: Entity, ticks: u32) {
+        self.apply_ability_stat_mod(
+            caster,
+            ModifierKind::Marker { effect: EffectId::SAND_STORM },
+            Some(caster),
+            AbilityId::SAND_STORM,
+            Some(ticks),
+        );
+    }
+
     fn finish_burrowstrike_sand_storm(&mut self, caster: Entity, landing: Vec2) {
-        let mut inside_any = false;
-        for index in 0..self.sand_king.storms.len() {
-            if self.sand_king.storms[index].owner != caster {
-                continue;
-            }
-            let center = self.sand_king.storms[index].center;
-            let widened_rad = self.widened_of(caster, self.sand_king.storms[index].radius);
-            if landing.within(center, widened_rad) {
-                inside_any = true;
-                self.sand_king.storms[index].fade_left = 0;
-                self.sand_king.storms[index].invisible = true;
-                self.sand_king.storms[index].keep_invis_tick = Some(self.tick);
-            }
+        let Some(index) = self.sand_king.storms.iter().position(|s| s.owner == caster) else {
+            return;
+        };
+        let storm = self.sand_king.storms[index];
+        if !landing.within(storm.center, self.widened_of(caster, storm.radius)) {
+            self.end_sand_storm(caster);
+            return;
         }
-        if inside_any {
-            self.set_sand_storm_invis(caster, true);
-        } else {
-            self.reset_sand_storm_fade(caster);
+        // Burrowstrike ending inside the storm restores concealment immediately.
+        self.sand_king.storms[index].keep_invis_tick = Some(self.tick);
+        if storm.fade_left > 0 {
+            self.sand_king.storms[index].fade_left = 0;
+            self.conceal_in_sand_storm(caster, storm.remaining_ticks);
         }
     }
 
     pub(crate) fn reset_sand_storm_fade(&mut self, caster: Entity) {
-        let mut broke_invis = false;
-        let tick = self.tick;
-        for s in &mut self.sand_king.storms {
-            if s.owner == caster {
-                if s.keep_invis_tick == Some(tick) {
-                    s.keep_invis_tick = None;
-                    continue;
-                }
-                s.keep_invis_tick = None;
-                s.fade_left = s.fade_delay;
-                if s.invisible {
-                    s.invisible = false;
-                    broke_invis = true;
-                }
-            }
+        let Some(storm) = self.sand_king.storms.iter_mut().find(|s| s.owner == caster) else {
+            return;
+        };
+        if storm.keep_invis_tick.take() == Some(self.tick) {
+            return;
         }
-        if broke_invis {
-            self.set_sand_storm_invis(caster, false);
-        }
-    }
-
-    fn set_sand_storm_invis(&mut self, caster: Entity, invis: bool) {
-        if let Some(mods) = self.modifiers.get_mut(caster) {
-            for h in &mut mods.0 {
-                if let ModifierKind::StatMod {
-                    effect: EffectId::SAND_STORM,
-                    ref mut flags,
-                    ..
-                } = h.kind
-                {
-                    *flags = if invis {
-                        ModFlags::INVISIBLE
-                    } else {
-                        ModFlags::NONE
-                    };
-                }
-            }
-        }
-        self.ensure_stats(caster);
+        storm.fade_left = storm.fade_delay;
+        self.remove_sand_storm_mod(caster);
     }
 
     fn remove_sand_storm_mod(&mut self, caster: Entity) {
@@ -637,14 +601,10 @@ impl World {
                 continue;
             }
 
-            // Fade delay -> invisibility while inside Sand Storm.
-            if !st.invisible {
-                if st.fade_left <= 1 {
-                    st.fade_left = 0;
-                    st.invisible = true;
-                    self.set_sand_storm_invis(st.owner, true);
-                } else {
-                    st.fade_left -= 1;
+            if st.fade_left > 0 {
+                st.fade_left -= 1;
+                if st.fade_left == 0 {
+                    self.conceal_in_sand_storm(st.owner, st.remaining_ticks);
                 }
             }
 
