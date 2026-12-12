@@ -261,7 +261,14 @@ impl World {
             h.kind == Mk::DeathSeekerHide
         });
         if self.alive(necro) {
-            self.relocate_unit(necro, at, Default::default());
+            self.relocate_unit(
+                necro,
+                at,
+                crate::game::RelocateSpec {
+                    ends_motion: true,
+                    ..Default::default()
+                },
+            );
         }
     }
 

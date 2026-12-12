@@ -419,13 +419,14 @@ impl World {
             };
             let step = bota_core::pounce_step_per_tick(self.has_scepter(s));
             let next = move_towards(from, dest, step);
-            self.move_pushed_unit(s, next);
             let victim = self.pounce_target(s, next);
-            if victim.is_some() || next == dest {
-                self.clear_mod(s, |k| matches!(k, ModifierKind::Pounce { .. }));
-                self.fell_trees_along(next, next, rules::POUNCE_TREE_RADIUS, s);
-                self.relocate_unit(s, next, Default::default());
+            if victim.is_none() && next != dest {
+                self.move_pushed_unit(s, next);
+                continue;
             }
+            self.clear_mod(s, |k| matches!(k, ModifierKind::Pounce { .. }));
+            self.fell_trees_along(next, next, rules::POUNCE_TREE_RADIUS, s);
+            self.finish_push_position(s, next);
             if let Some(target) = victim {
                 self.latch_pounce(s, target, usize::from(level));
             }
