@@ -408,12 +408,13 @@ fn troll_warlord_battle_stance_grants_armor_per_bonus_attack_speed() {
 }
 
 #[test]
-fn troll_battle_trance_phased_and_move_orders_without_targets() {
+fn troll_battle_trance_allows_movement_until_it_locks_and_phases_troll() {
     let (mut s, [troll, axe]) = arena_of([me().level(7).learn(Ab::BATTLE_TRANCE, 1), axe_at(3500)]);
     s.hero(troll)
         .cast(Ab::BATTLE_TRANCE)
         .until_effect(troll, Ef::BATTLE_TRANCE);
-    s.expect_status(troll, Sf::PHASED);
+    // 7.42a, oracle/f1.json. Troll phases only while locked onto an enemy within 900 units.
+    s.expect_no_status(troll, Sf::PHASED);
     let start = s.view(troll).pos;
     s.hero(troll).move_to(arena_east(500));
     s.wait_until(1.s(), "moves when no enemy within 900u", |s| {
@@ -423,6 +424,7 @@ fn troll_battle_trance_phased_and_move_orders_without_targets() {
     let tpos = s.view(troll).pos;
     s.hero(axe).at(east(tpos, 500)).stop();
     s.advance(100.ms());
+    s.expect_status(troll, Sf::PHASED);
     s.hero(troll)
         .try_order(Order::Move {
             target: Target::Pos(east(tpos, -400)),
