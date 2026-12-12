@@ -235,15 +235,6 @@ fn courier_action(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize
     let Some(courier) = controlled_courier(&state, snapshot, courier) else {
         return vm.results(&[Value::Boolean(false)]);
     };
-    // Dota 7.42a (probes 11 and 12): a courier bound for or standing at the secret shop refuses a return and stays.
-    if action == COURIER_ACTION_RETURN
-        && own_courier_state(&state, snapshot, courier).is_some_and(|courier_state| {
-            courier_state == COURIER_STATE_GOING_TO_SECRET_SHOP
-                || courier_state == COURIER_STATE_AT_SECRET_SHOP
-        })
-    {
-        return vm.results(&[Value::Boolean(false)]);
-    }
     let Some(order) = resolve_courier_order(&state, snapshot, courier, action) else {
         return vm.results(&[Value::Boolean(false)]);
     };
@@ -262,7 +253,7 @@ fn resolve_courier_order(
     action: i32,
 ) -> Option<Order> {
     match action {
-        0 => Some(Order::Move {
+        COURIER_ACTION_RETURN => Some(Order::Move {
             target: Target::Pos(bota_core::fountain_pos(snapshot.map, state.team)),
         }),
         1 | 7 => {

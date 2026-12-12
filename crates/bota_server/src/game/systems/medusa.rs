@@ -296,12 +296,10 @@ impl World {
         let base_radius = self.lv_int(caster, &GORGON_GRASP_V.radius, level);
         let radius_grow = self.lv_int(caster, &GORGON_GRASP_V.radius_grow, level);
         let spread_pct = self.lv_int(caster, &GORGON_GRASP_V.volley_spread_pct, level);
-        let delay = self
-            .lv_ticks(caster, &GORGON_GRASP_V.delay, level)
-            .clamp(1, u32::from(u16::MAX)) as u16;
-        let volley_interval = self
-            .lv_ticks(caster, &GORGON_GRASP_V.volley_interval, level)
-            .clamp(1, u32::from(u16::MAX)) as u16;
+        let mut landing = self.lv(caster, &GORGON_GRASP_V.delay, level).secs();
+        let interval = self
+            .lv(caster, &GORGON_GRASP_V.volley_interval, level)
+            .secs();
         let volley_count = self
             .lv_int(caster, &GORGON_GRASP_V.volley_count, level)
             .clamp(1, 16) as u8;
@@ -315,24 +313,21 @@ impl World {
             .clamp(1, u32::from(u16::MAX)) as u16;
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
-        let heading = if from == to {
-            self.transform
+        let forward = if from == to {
+            let facing = self
+                .transform
                 .get(caster)
-                .map_or(Angle::default(), |t| t.facing)
+                .map_or(Angle::default(), |t| t.facing);
+            point_ahead(to, facing, Fixed::ONE)
         } else {
-            facing_towards(from, to)
+            to + (to - from)
         };
-        let mut center = to;
+        // The cast point centers the second volley. Each gap scales with
+        // the preceding volley's radius, including the gap behind the aim.
+        let mut offset = -base_radius;
         for index in 0..volley_count {
-            if index > 0 {
-                let prev_radius = base_radius + i32::from(index - 1) * radius_grow;
-                let step = rules::units(prev_radius * spread_pct / 100);
-                center = clamp_to_map(if from == to {
-                    point_ahead(center, heading, step)
-                } else {
-                    point_along(center, center + (to - from), step)
-                });
-            }
+            let step = rules::units(offset).scale_pct(spread_pct);
+            let center = clamp_to_map(point_along(to, forward, step));
             if self.medusa.grasps.len() >= MAX_GORGON_GRASPS {
                 self.medusa.grasps.remove(0);
             }
@@ -344,9 +339,8 @@ impl World {
                 radius_grow,
                 volleys_left: 1,
                 volleys_done: index,
-                next_volley_in: delay
-                    .saturating_add(u16::from(index).saturating_mul(volley_interval)),
-                volley_interval,
+                next_volley_in: landing.ticks().clamp(1, u32::from(u16::MAX)) as u16,
+                volley_interval: interval.ticks().clamp(1, u32::from(u16::MAX)) as u16,
                 burst_damage,
                 tick_damage: dps,
                 damage_interval,
@@ -354,6 +348,9 @@ impl World {
                 damage_amp_bp: amp,
                 struck: Default::default(),
             });
+            offset += base_radius + i32::from(index) * radius_grow;
+            // Round each landing once, since 250 ms spans 7.5 ticks.
+            landing.0 = landing.0.saturating_add(interval.0);
         }
         true
     }

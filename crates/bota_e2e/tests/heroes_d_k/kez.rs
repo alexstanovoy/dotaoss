@@ -465,6 +465,10 @@ fn kez_shodo_sai_parry_mark_crit_and_shard_riposte() {
     s.hero(foe).stop();
     assert!(s.is_alive(kez) && s.view(kez).hp >= hp_before);
     s.expect_status(foe, StatusFlags::STUNNED);
+    // Dota 7.42a (oracle/runs/run_1797057550, 2×11/11) kept Parry Cancel
+    // after the mark and restored Shodo Sai on cancellation or expiry.
+    assert_eq!(s.view(kez).ability_bar()[2], Ab::SHODO_SAI_PARRY_CANCEL);
+    s.hero(kez).cast(Ab::SHODO_SAI_PARRY_CANCEL).until_cast();
     assert_eq!(s.view(kez).ability_bar()[2], Ab::SHODO_SAI);
 
     // Follow-up attack consumes mark, stuns foe, and crits for ~2x paid hit.
@@ -492,6 +496,9 @@ fn kez_shodo_sai_parry_mark_crit_and_shard_riposte() {
     s.hero(foe).attack(kez);
     s.wait_effect(foe, Ef::SHODO_SAI_MARK);
     s.hero(foe).stop();
+    assert_eq!(s.view(kez).ability_bar()[2], Ab::SHODO_SAI_PARRY_CANCEL);
+    s.wait_effect_end(kez, Ef::SHODO_SAI_PARRY);
+    assert_eq!(s.view(kez).ability_bar()[2], Ab::SHODO_SAI);
     let shard_crit = s
         .measure(kez, |s| {
             s.hero(kez).attack(foe).until_hit();

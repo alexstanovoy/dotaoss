@@ -141,9 +141,7 @@ impl World {
             .lv_int(caster, &LIGHTNING_STORM_V.jump_count, level)
             .clamp(1, 32) as u8;
         let radius = self.lv_int(caster, &LIGHTNING_STORM_V.radius, level);
-        let jump_delay = self
-            .lv_ticks(caster, &LIGHTNING_STORM_V.jump_delay, level)
-            .max(1);
+        let jump_delay = self.lv(caster, &LIGHTNING_STORM_V.jump_delay, level).secs();
         let slow_pct = -self
             .laid_stat(Ef::LESHRAC_LIGHTNING_STORM_SLOW, caster, level)
             .delta
@@ -151,27 +149,23 @@ impl World {
         let slow_ticks = self.lv_ticks(caster, &LIGHTNING_STORM_V.slow_duration, level);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
-        self.strike_lightning_storm_unit(caster, uc.target, damage, amp, slow_pct, slow_ticks);
-
-        if jump_count > 1 {
-            if self.leshrac.chains.len() >= MAX_LIGHTNING_CHAINS {
-                self.leshrac.chains.remove(0);
-            }
-            self.leshrac.chains.push(LightningStormChain {
-                owner: caster,
-                team: uc.side,
-                at: uc.to,
-                struck: vec![uc.target],
-                jumps_left: jump_count - 1,
-                radius,
-                jump_delay,
-                wait: jump_delay,
-                damage,
-                damage_amp_bp: amp,
-                slow_pct,
-                slow_ticks,
-            });
+        if self.leshrac.chains.len() >= MAX_LIGHTNING_CHAINS {
+            self.leshrac.chains.remove(0);
         }
+        self.leshrac.chains.push(LightningStormChain {
+            owner: caster,
+            team: uc.side,
+            at: uc.to,
+            struck: vec![uc.target],
+            jumps_left: jump_count,
+            radius,
+            jump_delay: jump_delay.0,
+            wait: 0,
+            damage,
+            damage_amp_bp: amp,
+            slow_pct,
+            slow_ticks,
+        });
         true
     }
 
@@ -480,35 +474,42 @@ impl World {
         if self.leshrac.chains.is_empty() {
             return;
         }
-        let chains = std::mem::take(&mut self.leshrac.chains);
-        let mut kept = Vec::with_capacity(chains.len());
-        for mut chain in chains {
-            if chain.wait > 1 {
-                chain.wait -= 1;
-                kept.push(chain);
-                continue;
+        let mut chains = std::mem::take(&mut self.leshrac.chains);
+        chains.retain_mut(|chain| {
+            // Count from the cast so the 250 ms jumps fall at ticks 8, 15, 23, ...
+            chain.wait += 1;
+            let first = bota_core::Ms(chain.jump_delay).ticks().max(1);
+            if chain.wait < first {
+                return true;
             }
-            let reach = self.widened_of(chain.owner, chain.radius);
-            let next = self
-                .area_targets(
-                    AreaQuery::enemies(chain.team, chain.at, reach, Pierce::Bkb)
-                        .seen_by(chain.team),
-                )
-                .into_iter()
-                .filter(|e| !chain.struck.contains(e))
-                .min_by_key(|&e| {
-                    let d2 = self
-                        .pos(e)
-                        .map_or(i64::MAX, |p| chain.at.distance_squared(p));
-                    (d2, e.index().0)
-                });
-            let Some(victim) = next else {
-                continue;
+            // Only the primary is fixed at cast time. Each bounce selects a
+            // visible enemy when that strike is due.
+            let victim = if chain.wait == first {
+                let primary = chain.struck[0];
+                if self.is_spell_blocked(primary, false) {
+                    return false;
+                }
+                primary
+            } else {
+                let jump = chain.struck.len() as u32 + 1;
+                if chain.wait < bota_core::Ms(chain.jump_delay * jump).ticks() {
+                    return true;
+                }
+                let reach = self.widened_of(chain.owner, chain.radius);
+                let query = AreaQuery::enemies(chain.team, chain.at, reach, Pierce::Bkb)
+                    .seen_by(chain.team)
+                    .nearest();
+                let Some(next) = self
+                    .area_targets(query)
+                    .into_iter()
+                    .find(|e| !chain.struck.contains(e))
+                else {
+                    return false;
+                };
+                chain.struck.push(next);
+                next
             };
-            if let Some(pos) = self.pos(victim) {
-                chain.at = pos;
-            }
-            chain.struck.push(victim);
+            chain.at = self.pos(victim).unwrap_or(chain.at);
             self.strike_lightning_storm_unit(
                 chain.owner,
                 victim,
@@ -518,12 +519,9 @@ impl World {
                 chain.slow_ticks,
             );
             chain.jumps_left -= 1;
-            if chain.jumps_left > 0 {
-                chain.wait = chain.jump_delay;
-                kept.push(chain);
-            }
-        }
-        self.leshrac.chains = kept;
+            chain.jumps_left > 0
+        });
+        self.leshrac.chains = chains;
     }
 
     fn tick_nihilism_auras(&mut self) {

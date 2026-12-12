@@ -574,7 +574,6 @@ impl World {
                 bonus_crit: bonus,
             });
         }
-        self.end_parry(kez);
     }
 
     /// The bonus crit a parry left on `target` for `kez`, spent.

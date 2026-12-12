@@ -319,21 +319,23 @@ impl World {
         }
         let lvl = usize::from(self.carried_level(owner, Ab::IGNITE).max(1) - 1);
         let dur = self.lv_ticks(owner, &IGNITE_V.duration, lvl);
-        let burn = self.lv_int(owner, &IGNITE_V.burn_damage, lvl);
-        if let Some(mods) = self.modifiers.get_mut(target)
-            && let Some(existing) = mods
-                .0
-                .iter_mut()
-                .find(|h| h.kind.effect_id() == Ef::OGRE_IGNITE && h.ticks_left != Some(0))
-        {
-            if let Mk::Periodic { ref mut amount, .. } = existing.kind {
-                *amount = (*amount).max(burn);
-            }
-            let next_left = existing.ticks_left.unwrap_or(0).saturating_add(dur);
-            existing.ticks_left = Some(next_left);
-            existing.ticks_total = Some(next_left);
-            return;
-        }
+        let mut burn = self.lv_int(owner, &IGNITE_V.burn_damage, lvl);
+        // Each impact restarts the one-second burn interval, carrying over
+        // the remaining duration and the stronger burn.
+        let mut remaining = 0;
+        self.remove_modifiers_where(target, crate::game::RemovalReason::Replaced, |held| {
+            let Mk::Periodic {
+                effect: Ef::OGRE_IGNITE,
+                amount,
+                ..
+            } = held.kind
+            else {
+                return false;
+            };
+            remaining = held.ticks_left.unwrap_or(0);
+            burn = burn.max(amount);
+            true
+        });
         let kind = Mk::Periodic {
             effect: Ef::OGRE_IGNITE,
             interval_ticks: rules::TICKS_PER_SECOND as u16,
@@ -345,7 +347,18 @@ impl World {
             delta: bota_core::PeriodicStats::of(self.laid_stat(Ef::OGRE_IGNITE, owner, lvl).delta),
             flags: ModFlags::NONE,
         };
-        self.apply_ability_stat_mod(target, kind, Some(owner), Ab::IGNITE, Some(dur));
+        let added = self.resisted_ticks_on(target, Some(owner), kind, dur);
+        let mut ignite = crate::game::Modifier::new(
+            kind,
+            Some(owner),
+            Some(bota_proto::Inflictor::Ability(Ab::IGNITE)),
+            Some(remaining.saturating_add(added)),
+        );
+        ignite.flags = ignite
+            .flags
+            .with_tick_schedule(bota_core::TickSchedule::ImmediateAndFinal);
+        self.apply_modifier(super::modifiers::ApplyCtx::fixed(target), ignite);
+        self.ensure_stats(target);
     }
 
     fn apply_bloodlust_to(&mut self, caster: Entity, lvl: usize, on: Entity) {

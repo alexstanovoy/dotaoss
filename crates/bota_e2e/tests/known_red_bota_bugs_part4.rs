@@ -140,18 +140,23 @@ fn bota_bug_freezing_field_stop_starts_on_cooldown() {
 }
 
 /// Dota triggers Normal Punch on the first eligible melee attack even while Dark Seer stands still.
-/// `crates/bota_server/src/game/systems/dark_seer.rs:313` requires prior travel before it can proc.
-/// Rule class is attack proc eligibility.
 #[test]
-#[ignore = "pv3 RED: W05 private"]
 fn bota_bug_normal_punch_can_trigger_without_travelling() {
     let (mut s, [seer, axe]) = TestServer::arena([
         Seat::rad(HeroId::DARK_SEER).scepter().passive(),
         Seat::dire(HeroId::AXE).east(120).passive(),
     ])
     .build();
+    let before = s.checkpoint();
     s.hero(seer).attack(axe).until_hit().stop();
-    s.advance(200.ms());
+    // At zero travel the punch still stuns for 0.2 s. Axe takes
+    // ceil(10 × (1 − 25% base resistance − 18 × 0.125% from intelligence)) = 8.
+    s.advance(100.ms());
+    s.observe(axe).stunned.assert_true();
+    s.observe_damage_since(before, axe)
+        .by_ability(Ab::NORMAL_PUNCH)
+        .assert_eq(8);
+    s.advance(100.ms());
     s.observe(seer)
         .ability(Ab::NORMAL_PUNCH)
         .cooldown
@@ -264,10 +269,7 @@ fn bota_bug_silver_edge_phases_its_user_during_fade() {
 }
 
 /// Dota deals the first Ignite burn when the projectile hits.
-/// `crates/bota_server/src/game/systems/ogre_magi.rs:337` starts an interval timer at impact,
-/// delaying the first damage by one interval. Rule class is periodic damage onset.
 #[test]
-#[ignore = "pv3 RED: W05 private"]
 fn bota_bug_ignite_burns_on_projectile_impact() {
     let (mut s, [ogre, axe]) = TestServer::arena([
         Seat::rad(HeroId::OGRE_MAGI).learn(Ab::IGNITE, 1).passive(),
@@ -278,8 +280,19 @@ fn bota_bug_ignite_burns_on_projectile_impact() {
     s.hero(ogre)
         .cast_on(Ab::IGNITE, axe)
         .until_effect(axe, Ef::OGRE_IGNITE);
-    s.advance(166.ms());
-    s.observe_damage_since(before, axe).assert_gt(0);
+    // One burn against level-one Axe is ceil(10 × (1 − 27.25%)) = 8.
+    s.observe_damage_since(before, axe)
+        .by_ability(Ab::IGNITE)
+        .assert_eq(8);
+
+    let again = s.checkpoint();
+    s.hero(ogre).refresh().cast_on(Ab::IGNITE, axe).until_cast();
+    // At speed 1000 the second shot covers 180 units in 6 ticks, well
+    // before the first burn's one-second interval would have elapsed.
+    s.advance(s.ticks_to_dur(6));
+    s.observe_damage_since(again, axe)
+        .by_ability(Ab::IGNITE)
+        .assert_eq(8);
 }
 
 /// Dota adds True Form's full health bonus to the druid's current health.
@@ -300,16 +313,14 @@ fn bota_bug_true_form_adds_its_full_health_bonus_to_current_health() {
 }
 
 /// Dota leaves the first target unharmed during Lightning Storm's initial jump delay.
-/// `crates/bota_server/src/game/systems/leshrac.rs:153` strikes that target synchronously.
-/// Rule class is first strike timing.
 #[test]
-#[ignore = "pv3 RED: W05 private"]
 fn bota_bug_lightning_storm_waits_before_striking_its_first_target() {
-    let (mut s, [leshrac, axe]) = TestServer::arena([
+    let (mut s, [leshrac, axe, sven]) = TestServer::arena([
         Seat::rad(HeroId::LESHRAC)
             .learn(Ab::LIGHTNING_STORM, 1)
             .passive(),
         Seat::dire(HeroId::AXE).east(170).hp(500).passive(),
+        Seat::dire(HeroId::SVEN).east(400).hp(500).passive(),
     ])
     .build();
     s.hero(leshrac)
@@ -317,6 +328,15 @@ fn bota_bug_lightning_storm_waits_before_striking_its_first_target() {
         .until_cast();
     s.advance(100.ms());
     s.observe(axe).hp.assert_ge(500);
+    // jump_delay = 0.25 s × 30 Hz = 7.5 ticks, rounded up to 8. Three have elapsed.
+    s.advance(s.ticks_to_dur(4));
+    s.observe(axe).hp.assert_ge(500);
+    s.advance(s.ticks_to_dur(1));
+    s.observe(axe).hp.assert_lt(500);
+    s.observe(sven).hp.assert_ge(500);
+    // Two jumps take 0.5 s in total, exactly 15 ticks after cast.
+    s.advance(s.ticks_to_dur(7));
+    s.observe(sven).hp.assert_lt(500);
 }
 
 /// Dota waits for the attack windup to finish before charging mana for Walrus PUNCH!
@@ -479,24 +499,32 @@ fn bota_bug_death_seeker_leaves_an_enemy_target_corporeal() {
     s.observe(axe).ethereal.assert_false();
 }
 
-/// Dota leaves the target unrooted while Gorgon's Grasp's first volley is in flight.
-/// `crates/bota_server/src/game/systems/medusa.rs:355` starts the landing delay directly
-/// at cast completion. Rule class is first volley timing.
+/// The first volley lands behind the aim point. The second lands on it.
 #[test]
-#[ignore = "pv3 RED: W05 private"]
 fn bota_bug_gorgons_grasp_waits_for_its_first_volley_to_land() {
-    let (mut s, [medusa, axe]) = TestServer::arena([
+    // With 170% spread and radii 150, 200, 250 the centers are
+    // 120 - 150 × 1.7, 120, and 120 + 200 × 1.7.
+    let (mut s, [medusa, axe, sven, pudge]) = TestServer::arena([
         Seat::rad(HeroId::MEDUSA)
             .learn(Ab::GORGON_GRASP, 1)
             .passive(),
         Seat::dire(HeroId::AXE).east(120).passive(),
+        Seat::dire(HeroId::SVEN).east(-135).passive(),
+        Seat::dire(HeroId::PUDGE).east(460).passive(),
     ])
     .build();
     s.hero(medusa)
         .cast_on(Ab::GORGON_GRASP, arena_east(120))
         .until_cast();
+    // delay = 0.8 s, then volley_interval = 0.25 s between impacts.
     s.advance(900.ms());
+    s.observe(sven).rooted.assert_true();
     s.observe(axe).rooted.assert_false();
+    s.advance(150.ms());
+    s.observe(axe).rooted.assert_true();
+    s.observe(pudge).rooted.assert_false();
+    s.advance(250.ms());
+    s.observe(pudge).rooted.assert_true();
 }
 
 /// Dota starts Work Horse's cooldown when the cart disappears.
