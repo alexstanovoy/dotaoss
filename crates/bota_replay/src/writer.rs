@@ -683,7 +683,7 @@ impl ReplayWriter {
     fn prefix_meta(&self) -> Option<Vec<u8>> {
         self.meta
             .as_ref()
-            .filter(|_| self.trailer)
+            .filter(|meta| self.trailer && meta.recorder.has_match_start())
             .map(|meta| self.enrich(meta.recorder.clone().finish()))
     }
 

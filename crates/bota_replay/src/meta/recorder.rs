@@ -156,6 +156,11 @@ impl Recorder {
         }
     }
 
+    #[cfg(all(feature = "writer", not(target_arch = "wasm32")))]
+    pub(crate) fn has_match_start(&self) -> bool {
+        self.phase != Phase::Waiting
+    }
+
     fn running(&self) -> bool {
         matches!(self.phase, Phase::Running(_))
     }
