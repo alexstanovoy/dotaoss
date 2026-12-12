@@ -1,51 +1,10 @@
 //! Order checks on exact facts, shared by world validation and view readers.
 
-use crate::{
-    AbilityDef, Behavior, TargetTeam,
-    control::{Act, ActionControl},
-};
+use crate::{AbilityDef, Behavior, TargetTeam};
 use bota_proto::{
     AbilityId, ActivityFlags, ActivityView, Aim, AlternateAction, EffectId, EntityId, Fixed,
     HeroUpgrades, ItemId, RejectReason, SlotId, StatusFlags, Target, Team, UnitActionPhase, Vec2,
 };
-
-/// Exact conditions that can bar an ability before its target or mana is checked.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct CastConditions {
-    pub illusion: bool,
-    pub level: u8,
-    pub cooldown: u32,
-    pub held: bool,
-    pub feared: bool,
-    pub rooted: bool,
-    pub muted: bool,
-}
-
-/// The first refusal of an ability, independent of its target and mana.
-/// Silence affects execution, rather than admission, and is deliberately not an input.
-pub fn cast_refusal(def: &AbilityDef, facts: CastConditions) -> Option<RejectReason> {
-    if facts.illusion {
-        return Some(RejectReason::NotCastable);
-    }
-    if let Some(reason) = ability_resource_refusal(def.passive, facts.level, facts.cooldown) {
-        return Some(reason);
-    }
-    // A channel is no bar to admission: a new order can interrupt it.
-    // Roshan's roar can be cast while stunned or feared; its data carries that exception.
-    let control = ActionControl {
-        held: facts.held,
-        feared: facts.feared,
-        rooted: facts.rooted,
-        ..ActionControl::default()
-    };
-    if (!def.cast_while_stunned && !control.allows(Act::Cast))
-        || (def.root_disables() && !control.allows_teleport())
-        || (facts.muted && def.behavior.has(Behavior::AFFECTED_BY_MUTE))
-    {
-        return Some(RejectReason::Disabled);
-    }
-    None
-}
 
 /// Whether an order has the target shape its definition takes. Trees are positions;
 /// building uses additionally resolve a destination in the world.
@@ -57,68 +16,6 @@ pub const fn aimed_right(aim: Aim, target: &Target) -> bool {
         Aim::Building => !matches!(target, Target::Vector { .. } | Target::VectorUnit { .. }),
         Aim::Vector => matches!(target, Target::Vector { .. } | Target::VectorUnit { .. }),
         Aim::Unit => matches!(target, Target::Unit(_)),
-    }
-}
-
-/// Casting rules of the current slot, including changes conferred by its owner.
-pub fn effective_targeting(
-    def: &AbilityDef,
-    upgrades: HeroUpgrades,
-    alt_cast: bool,
-    has_talent: impl Fn(&str) -> bool,
-) -> AbilityDef {
-    use AbilityId as Ab;
-    let scepter = upgrades.scepter_blessing;
-    match def.id {
-        Ab::ELECTRIC_VORTEX if scepter => def.with_aim(Aim::Own),
-        Ab::SUPERNOVA if scepter => def
-            .with_aim(Aim::Unit)
-            .with_behavior_flags(Behavior::NO_TARGET),
-        Ab::ENCHANT_TOTEM if scepter => def
-            .with_aim(Aim::Point)
-            .with_behavior_flags(Behavior::NO_TARGET.and(Behavior::UNIT_TARGET)),
-        Ab::GUSH | Ab::SHADOW_STRIKE | Ab::SINISTER_GAZE if scepter => def
-            .with_aim(Aim::Point)
-            .with_behavior_flags(Behavior::UNIT_TARGET),
-        Ab::TRICKS_OF_THE_TRADE if scepter => def.with_behavior_flags(Behavior::UNIT_TARGET),
-        Ab::ECLIPSE if scepter => def
-            .with_aim(Aim::Point)
-            .with_behavior_flags(Behavior::NO_TARGET.and(Behavior::UNIT_TARGET)),
-        Ab::SHACKLES if scepter => def.with_target_team(TargetTeam::Both),
-        Ab::SHADOW_WAVE if scepter => def.with_target_team(TargetTeam::Both),
-        Ab::PRESS_THE_ATTACK if scepter => def.with_behavior_flags(Behavior::POINT),
-        Ab::SURGE if has_talent("special_bonus_unique_dark_seer_3") => {
-            def.with_behavior_flags(Behavior::POINT.and(Behavior::AOE))
-        }
-        Ab::TINY_TOSS if has_talent("special_bonus_unique_tiny_5") => {
-            def.with_behavior_flags(Behavior::POINT)
-        }
-        Ab::PRIMAL_SPRING_EARLY => def.with_behavior_flags(Behavior::POINT),
-        Ab::MARCI_REBOUND if upgrades.shard => def.with_target_team(TargetTeam::Both),
-        Ab::COLD_FEET if has_talent("special_bonus_unique_ancient_apparition_1") => def
-            .with_aim(Aim::Point)
-            .with_behavior_flags(Behavior::UNIT_TARGET.and(Behavior::AOE))
-            .with_block(crate::BlockTiming::Never),
-        Ab::HEX if has_talent("special_bonus_unique_lion_4") => def
-            .with_aim(Aim::Point)
-            .with_behavior_flags(Behavior::UNIT_TARGET.and(Behavior::AOE)),
-        Ab::ICE_WALL if scepter && upgrades.scepter_option == 1 => def
-            .with_aim(Aim::Vector)
-            .with_behavior_flags(Behavior::NO_TARGET),
-        Ab::LAST_WORD if has_talent("special_bonus_unique_silencer_4") => def
-            .with_aim(Aim::Point)
-            .with_behavior_flags(Behavior::AOE)
-            .with_block(crate::BlockTiming::Never),
-        Ab::VOID if upgrades.shard => def
-            .with_behavior_flags(Behavior::AOE)
-            .with_block(crate::BlockTiming::Never),
-        Ab::PSIONIC_TRAP_SPRING if alt_cast => def.with_aim(Aim::Point),
-        Ab::OVERLOAD | Ab::GRAVEKEEPERS_CLOAK if upgrades.shard => def.with_aim(Aim::Own),
-        Ab::LIQUID_COURAGE if upgrades.shard => def
-            .with_aim(Aim::Unit)
-            .with_target_team(TargetTeam::Friendly)
-            .with_targets(crate::TargetFilter::of(&[bota_proto::UnitKind::Hero], true)),
-        _ => *def,
     }
 }
 
@@ -369,7 +266,8 @@ pub enum ItemTarget {
     /// `DOTA_UNIT_TARGET_HERO`, friendly) it is the only other unit the use reaches: never an
     /// allied creep, building or courier, nor an enemy.
     Ally(crate::AllyUse),
-    /// Its user's own pools: aimed at nothing or at the user itself.
+    /// Its user itself: aimed at nothing or, for an item whose use on another unit is an ally
+    /// use and whose script takes an optional unit (`OPTIONAL_UNIT_TARGET`), at the user.
     OwnPools,
     /// Whatever its aim's shape takes ([`item_aimed_right`]), a unit of a kind
     /// [`item_reaches_kind`] allows.
@@ -383,7 +281,11 @@ pub const fn item_target(def: &crate::ItemDef, ally: Option<crate::AllyUse>) -> 
         ItemTarget::AlliedCombatant
     } else if let Some(ally) = ally {
         ItemTarget::Ally(ally)
-    } else if def.mana_deficit {
+    } else if def.mana_deficit
+        || (def.ally.is_some()
+            && matches!(def.aim, Some(Aim::Own))
+            && def.behavior.has(crate::Behavior::OPTIONAL_UNIT_TARGET))
+    {
         ItemTarget::OwnPools
     } else {
         ItemTarget::Shape
@@ -1126,6 +1028,7 @@ pub fn derive_activity(facts: ActivityFacts) -> ActivityView {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::effective_targeting;
     use bota_proto::{AbilityId, EntityId, ItemId, Vec2};
 
     #[test]
@@ -1153,7 +1056,7 @@ mod tests {
         });
         let pos = Target::Pos(Vec2::from_ints(1200, 1200));
 
-        // QoP Shadow Strike: Unit without Scepter, Point or Unit with Scepter (Aim::Point).
+        // QoP Shadow Strike: Unit without Scepter, a ground position only with it (Dota 7.42a).
         let ss = crate::ability_def(AbilityId::SHADOW_STRIKE).expect("Shadow Strike");
         assert!(ability_aimed_right(ss, &unit));
         assert!(!ability_aimed_right(ss, &pos));
@@ -1163,7 +1066,7 @@ mod tests {
         };
         let ss_scepter = effective_targeting(ss, scepter, false, |_| false);
         assert!(ability_aimed_right(&ss_scepter, &pos));
-        assert!(ability_aimed_right(&ss_scepter, &unit));
+        assert!(!ability_aimed_right(&ss_scepter, &unit));
 
         // AA Cold Feet: Unit without L25 AoE talent, Point or Unit with Aim::Point.
         let cf = crate::ability_def(AbilityId::COLD_FEET).expect("Cold Feet");
@@ -1175,14 +1078,22 @@ mod tests {
         assert!(ability_aimed_right(&cf_aoe, &pos));
         assert!(ability_aimed_right(&cf_aoe, &unit));
 
-        // Earthshaker Enchant Totem: Own without Scepter, Pos/None/Unit(self) with Aim::Point.
+        // Earthshaker Enchant Totem: Own without Scepter, Pos or Unit(self) with Aim::Point;
+        // Dota 7.42a refuses a no-target order with Scepter.
         let et = crate::ability_def(AbilityId::ENCHANT_TOTEM).expect("Enchant Totem");
         assert!(ability_aimed_right(et, &Target::None));
         assert!(!ability_aimed_right(et, &pos));
         let et_scepter = effective_targeting(et, scepter, false, |_| false);
         assert!(ability_aimed_right(&et_scepter, &pos));
-        assert!(ability_aimed_right(&et_scepter, &Target::None));
+        assert!(!ability_aimed_right(&et_scepter, &Target::None));
         assert!(ability_aimed_right(&et_scepter, &unit));
+
+        // Phoenix Supernova: no target without Scepter, a unit only with it (Dota 7.42a).
+        let nova = crate::ability_def(AbilityId::SUPERNOVA).expect("Supernova");
+        assert!(ability_aimed_right(nova, &Target::None));
+        let nova_scepter = effective_targeting(nova, scepter, false, |_| false);
+        assert!(!ability_aimed_right(&nova_scepter, &Target::None));
+        assert!(ability_aimed_right(&nova_scepter, &unit));
     }
 
     #[test]

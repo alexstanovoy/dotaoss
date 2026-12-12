@@ -325,13 +325,15 @@ fn qop_scepter_shadow_strike_reflect_and_blink_min_range() {
             .scepter(),
         Seat::dire(HeroId::AXE).east(350),
     ]);
+    // Dota 7.42a: Scepter Shadow Strike takes a ground position, never a unit order.
+    let axe_at = s.view(axe).pos;
     s.hero(qop)
-        .cast_on(Ab::SHADOW_STRIKE, axe)
+        .cast_on(Ab::SHADOW_STRIKE, axe_at)
         .until_effect(axe, Ef::QOP_SHADOW_STRIKE);
     let log = s.measure(qop, |s| {
         s.hero(qop)
             .refresh()
-            .cast_on(Ab::SHADOW_STRIKE, axe)
+            .cast_on(Ab::SHADOW_STRIKE, axe_at)
             .until_cast();
         s.advance(1.s());
     });

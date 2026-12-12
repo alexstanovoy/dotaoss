@@ -599,31 +599,7 @@ fn workshop_behavior(
     };
     if let Some(id) = identity.ability_id() {
         let key = bota_core::ability_def(id).map_or("", |d| d.key);
-        flags = match key {
-            "night_stalker_midnight_feast" => Behavior::UNIT_TARGET,
-            "furion_force_of_nature" => {
-                if raw_level > 0 {
-                    Behavior::POINT.and(Behavior::AOE)
-                } else {
-                    Behavior::UNIT_TARGET
-                }
-            }
-            "grimstroke_dark_artistry"
-            | "gyrocopter_call_down"
-            | "bane_nightmare"
-            | "puck_illusory_orb" => flags.and(Behavior::VECTOR_TARGETING),
-            "pugna_life_drain" => flags.and(Behavior::DONT_CANCEL_CHANNEL),
-            "riki_tricks_of_the_trade" => flags.and(Behavior::ROOT_DISABLES),
-            "storm_spirit_static_remnant" => Behavior::POINT,
-            "troll_warlord_battle_trance" => Behavior::NO_TARGET.and(Behavior::IMMEDIATE),
-            "tinker_keen_teleport" if raw_level == 0 => {
-                flags.and(Behavior::NO_TARGET).and(Behavior::UNIT_TARGET)
-            }
-            "dragon_knight_dragon_tail" | "warlock_shadow_word" if raw_level > 0 => {
-                flags.and(Behavior::AOE)
-            }
-            _ => flags,
-        };
+        flags = bota_core::admission::native_behavior(key, raw_level, flags);
         if flags.has(Behavior::PASSIVE)
             && bota_core::ability_passive(id, bota_proto::HeroUpgrades::default())
             && active.is_some_and(|ability| !ability.passive)

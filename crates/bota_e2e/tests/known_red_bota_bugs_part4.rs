@@ -215,7 +215,6 @@ fn bota_bug_fissure_leaves_nearby_allies_outside_its_wall_in_place() {
 /// `crates/bota_server/src/game/systems/earthshaker.rs:161` applies the Enchant Totem buff
 /// before validating the upgraded spell's target. Rule class is upgraded cast targeting.
 #[test]
-#[ignore = "pv3 RED: W04 G-ARCH-3 admission"]
 fn bota_bug_scepter_enchant_totem_requires_a_targeted_order() {
     let (mut s, [shaker]) = TestServer::arena([Seat::rad(HeroId::EARTHSHAKER)
         .learn(Ab::ENCHANT_TOTEM, 1)
@@ -525,7 +524,6 @@ fn bota_bug_work_horse_starts_its_cooldown_when_the_cart_expires() {
 /// `crates/bota_server/src/game/match_world.rs:1599` treats debuff immunity as magic immunity
 /// for the allied target filter. Rule class is allied targeting under debuff immunity.
 #[test]
-#[ignore = "pv3 RED: W04 G-ARCH-3 admission"]
 fn bota_bug_aphotic_shield_can_target_a_debuff_immune_ally() {
     let (mut s, [abaddon, axe]) = TestServer::arena([
         Seat::rad(HeroId::ABADDON)
@@ -629,7 +627,6 @@ fn bota_bug_entering_amphibian_rhapsody_does_not_immediately_disarm_largo() {
 /// `crates/bota_server/src/game/systems/item_runtime/special.rs:738` accepts that ally
 /// and grants Static Charge. Rule class is item targeting under invulnerability.
 #[test]
-#[ignore = "pv3 RED: W04 G-ARCH-3 admission"]
 fn bota_bug_mjollnir_cannot_apply_static_charge_to_an_invulnerable_ally() {
     let (mut s, [holder, ally]) = TestServer::arena([
         Seat::rad(HeroId::AXE).item("item_mjollnir").passive(),
@@ -726,7 +723,6 @@ fn bota_bug_toggling_phantom_rush_does_not_start_its_cooldown() {
 /// `crates/bota_server/src/game/systems/riki.rs:158` accepts the ground cast under root
 /// and starts the channel. Rule class is cast eligibility under root.
 #[test]
-#[ignore = "pv3 RED: W04 G-ARCH-3 admission"]
 fn bota_bug_tricks_of_the_trade_is_unavailable_while_riki_is_rooted() {
     let (mut s, [riki]) = TestServer::arena([Seat::rad(HeroId::RIKI)
         .learn(Ab::TRICKS_OF_THE_TRADE, 1)

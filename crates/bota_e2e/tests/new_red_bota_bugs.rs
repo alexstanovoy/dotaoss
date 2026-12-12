@@ -346,7 +346,6 @@ fn skills_bota_bug_shard_infest_uses_the_hosts_health_before_exiting() {
 
 /// False Promise's ordinary allied-hero filter excludes invulnerable targets.
 #[test]
-#[ignore = "pv3 RED: W04 G-ARCH-3 admission"]
 fn skills_bota_bug_false_promise_refuses_an_invulnerable_ally() {
     let (mut s, [oracle, ally]) = TestServer::arena([
         Seat::rad(HeroId::ORACLE)
@@ -369,7 +368,6 @@ fn skills_bota_bug_false_promise_refuses_an_invulnerable_ally() {
 /// Scepter changes Supernova to a unit-target ability, including an explicit self target.
 /// A no-target order must leave the spell ready rather than creating an egg.
 #[test]
-#[ignore = "pv3 RED: W04 G-ARCH-3 admission"]
 fn skills_bota_bug_scepter_supernova_requires_a_unit_target() {
     let (mut s, [phoenix, _]) = TestServer::arena([
         Seat::rad(HeroId::PHOENIX)
@@ -390,7 +388,6 @@ fn skills_bota_bug_scepter_supernova_requires_a_unit_target() {
 
 /// Infest cannot select an invulnerable host, including an allied hero.
 #[test]
-#[ignore = "pv3 RED: W04 G-ARCH-3 admission"]
 fn skills_bota_bug_infest_refuses_an_invulnerable_allied_host() {
     let (mut s, [naix, ally]) = TestServer::arena([
         Seat::rad(HeroId::LIFE_STEALER)

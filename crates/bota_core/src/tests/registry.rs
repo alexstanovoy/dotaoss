@@ -242,12 +242,11 @@ fn wave1_neutral_artifact_effects_use_shipped_modifier_keys() {
 fn retargeting_refreshes_legacy_point_or_unit_metadata() {
     use bota_proto::{AbilityId, Aim, HeroUpgrades};
 
-    let base = crate::ability_def(AbilityId::SHADOW_STRIKE).unwrap();
-    let upgrades = HeroUpgrades {
-        scepter_blessing: true,
-        ..HeroUpgrades::default()
-    };
-    let hybrid = crate::effective_targeting(base, upgrades, false, |_| false);
+    // The level-25 talent makes Cold Feet a point-or-unit spell.
+    let base = crate::ability_def(AbilityId::COLD_FEET).unwrap();
+    let hybrid = crate::effective_targeting(base, HeroUpgrades::default(), false, |key| {
+        key == "special_bonus_unique_ancient_apparition_1"
+    });
     assert!(hybrid.point_or_unit);
     let unit_only = hybrid.with_aim(Aim::Unit);
     assert_eq!(unit_only.point_or_unit, unit_only.point_or_unit());

@@ -878,6 +878,14 @@ fn reset_row(row: &mut SightRow) {
     }
 }
 
+/// Shares sight between both sides: whatever one sees, the other sees, unless it hides.
+fn share_sight(seen: &mut Visibility, hides: bool) {
+    if !hides && (seen.by(Team::Radiant) || seen.by(Team::Dire)) {
+        seen.add(Team::Radiant);
+        seen.add(Team::Dire);
+    }
+}
+
 /// Takes what hides away from every side whose true sight does not reach it.
 fn hide_row(row: &mut SightRow, true_viewers: &[SightViewer]) {
     if !row.hides && !row.true_sight_immune {
@@ -1182,9 +1190,8 @@ impl World {
                         slot.add(side);
                     }
                 }
-                if shared && (slot.by(Team::Radiant) || slot.by(Team::Dire)) {
-                    slot.add(Team::Radiant);
-                    slot.add(Team::Dire);
+                if shared {
+                    share_sight(slot, row.hides || row.true_sight_immune);
                 }
             }
         }
@@ -1210,16 +1217,23 @@ impl World {
         }
     }
 
-    /// With `-allvision` on, each side sees whatever either side sees.
+    /// With `-allvision` on, each side sees whatever either side sees, as Dota's
+    /// `AddFOWViewer(..., false)`: the fog is lifted, but what hides stays hidden from a side
+    /// whose true sight does not reach it, though its own side always sees it.
     pub(crate) fn share_vision(&mut self) {
         for entity in self.entities.iter() {
-            if let Some(seen) = self.visibility.get_mut(entity)
-                && (seen.by(Team::Radiant) || seen.by(Team::Dire))
-            {
-                seen.add(Team::Radiant);
-                seen.add(Team::Dire);
+            let hides = self.hides_from_shared_sight(entity);
+            if let Some(seen) = self.visibility.get_mut(entity) {
+                share_sight(seen, hides);
             }
         }
+    }
+
+    /// Whether a unit hides from the side that shared sight would show it to.
+    pub(crate) fn hides_from_shared_sight(&self, entity: Entity) -> bool {
+        self.stats
+            .get(entity)
+            .is_some_and(|stats| stats.hides || stats.true_sight_immune)
     }
 
     /// Ground sight from the same witnesses that authorize positions in a snapshot.

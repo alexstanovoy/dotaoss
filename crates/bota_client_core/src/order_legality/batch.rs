@@ -13,6 +13,7 @@ use bota_proto::{
 
 use super::{
     OrderContext, UnknownReason, Verdict, ally_block_verdict, command_control, item_in, readiness,
+    targeting,
 };
 
 /// A targeted action kind whose target-independent readiness and effective targeting definition
@@ -671,7 +672,11 @@ impl<'ctx, 'a> PreparedTargetQuery<'ctx, 'a> {
         if !fits {
             return Verdict::Illegal(RejectReason::WrongTargetKind);
         }
-        let ready = mark.map_or(ready, |mark| ready.and(ally_block_verdict(body, mark)));
+        let ready = mark.map_or(ready, |mark| {
+            ready
+                .and(ally_block_verdict(body, mark))
+                .and(targeting::item_unit_target(body, mark, def, gives))
+        });
         let ready = if def.mana_deficit {
             let receiver = match target {
                 Target::Unit(id) if id != body.id => mark,

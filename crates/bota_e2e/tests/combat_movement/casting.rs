@@ -449,7 +449,8 @@ fn cyclone_projects_forced_height_and_is_dispelled_by_enemy_nullifier() {
         .expect("Cyclone must project ForcedView");
     assert!(forced.phase == ForcedPhase::Airborne && forced.height > Fixed::ZERO);
     s.measure(rad, |s| {
-        s.hero(rad).use_item_on(ItemId::DAGON, dire);
+        // Dota refuses a unit order at an invulnerable unit unless its data reaches one.
+        let _ = s.hero(rad).try_use_item_on(ItemId::DAGON, dire);
         s.advance(150.ms());
     })
     .damaged(dire)

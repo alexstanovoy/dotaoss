@@ -455,6 +455,7 @@ impl World {
             self.can_see(side, on)
                 || (self.all_vision
                     && side != Team::Neutral
+                    && !self.hides_from_shared_sight(on)
                     && self
                         .visibility
                         .get(on)

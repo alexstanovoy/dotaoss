@@ -1,7 +1,7 @@
 //! Admission rules that depend on the projected spellbook or target.
 
 use bota_core::control::{Act, observed_control};
-use bota_core::{AbilityDef, TargetTeam, ability_data, ability_def};
+use bota_core::{AbilityDef, TargetTeam, ability_data, ability_def, admission};
 use bota_proto::{
     AbilityId, AbilitySlot, AbilityView, EffectId, HeroUpgrades, RejectReason, StatusFlags,
     UnitKind, UnitView,
@@ -102,19 +102,25 @@ pub(super) fn unit_target(
     if let Some(reason) = bota_core::cast_unit_refusal(def.id, self_target, allied, mark.statuses) {
         return Verdict::Illegal(reason);
     }
-    if allied
-        && def
-            .target_flags
-            .has(bota_core::TargetFlags::NOT_MAGIC_IMMUNE_ALLIES)
-        && (mark.statuses.bits & StatusFlags::DEBUFF_IMMUNE != 0 || mark.kind == UnitKind::Courier)
-    {
-        return Verdict::Illegal(RejectReason::WrongTargetKind);
+    let facts = admission::TargetFacts {
+        invulnerable: Some(bota_core::ability_blocked_by_invulnerability(
+            def.id,
+            mark.statuses.bits & StatusFlags::INVULNERABLE != 0,
+            mark.statuses.bits & StatusFlags::SONG_SLEEP_ONLY != 0,
+        )),
+        ..view_facts(body, mark)
+    };
+    let admitted = view_verdict(admission::admit_target(
+        admission::TargetSpec::of_ability(def),
+        facts,
+    ));
+    if admitted != Verdict::Legal {
+        return admitted;
     }
     let rejected = match def.id {
         AbilityId::HOLY_PERSUASION if allied && !self_target => {
             return Verdict::Unknown(UnknownReason::HiddenState);
         }
-        AbilityId::MANA_DRAIN | AbilityId::BLINK_STRIKE | AbilityId::PHANTOM_STRIKE => self_target,
         AbilityId::BLOODLUST | AbilityId::FIRE_SHIELD => {
             !allied
                 || matches!(
@@ -138,11 +144,6 @@ pub(super) fn unit_target(
                     .and_then(|id| bota_core::NEUTRALS.get(usize::from(id.0)))
                     .is_some_and(|neutral| neutral.def.ancient)
         }
-        AbilityId::FORTUNES_END => bota_core::ability_blocked_by_invulnerability(
-            AbilityId::FORTUNES_END,
-            mark.statuses.bits & StatusFlags::INVULNERABLE != 0,
-            mark.statuses.bits & StatusFlags::SONG_SLEEP_ONLY != 0,
-        ),
         AbilityId::DEATH_CHARGE => {
             !allied
                 || self_target
@@ -185,6 +186,43 @@ pub(super) fn unit_target(
                     .is_some_and(|data| data.target_team == Some(TargetTeam::Friendly))),
         RejectReason::WrongTargetKind,
     )
+}
+
+/// The target stage of admission for a unit an item use names; what is given away is no use.
+pub(super) fn item_unit_target(
+    body: &UnitView,
+    mark: &UnitView,
+    def: &bota_core::ItemDef,
+    gives: bool,
+) -> Verdict {
+    if gives {
+        return Verdict::Legal;
+    }
+    view_verdict(admission::admit_target(
+        admission::TargetSpec::of_item(def),
+        view_facts(body, mark),
+    ))
+}
+
+/// What a view shows of the unit an order names, as admission reads it.
+fn view_facts(body: &UnitView, mark: &UnitView) -> admission::TargetFacts {
+    admission::TargetFacts {
+        self_target: body.id == mark.id,
+        allied: body.team == mark.team,
+        invulnerable: Some(mark.statuses.bits & StatusFlags::INVULNERABLE != 0),
+        debuff_immune: Some(mark.statuses.bits & StatusFlags::DEBUFF_IMMUNE != 0),
+        magic_immune: Some(mark.kind == UnitKind::Courier),
+        // Spell Steal's donor history is the server's alone.
+        steal_history: None,
+    }
+}
+
+fn view_verdict(verdict: admission::Verdict) -> Verdict {
+    match verdict {
+        admission::Verdict::Legal => Verdict::Legal,
+        admission::Verdict::Illegal(reason) => Verdict::Illegal(reason),
+        admission::Verdict::Unknown => Verdict::Unknown(UnknownReason::HiddenState),
+    }
 }
 
 fn earth_spirit_unit(body: &UnitView, mark: &UnitView, id: AbilityId) -> Verdict {

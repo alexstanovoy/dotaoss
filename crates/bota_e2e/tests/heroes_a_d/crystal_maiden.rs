@@ -100,6 +100,8 @@ fn frostbite_root_disarm_true_sight_dot_creep_4x_and_talents() {
 
     s.wait_effect_end(foe, Ef::FROSTBITE);
     assert_eq!(ab_hits(&s, c, m1, foe, Ab::FROSTBITE), [19; 12]);
+    // All-vision lifts the fog, not invisibility: Pudge is a target again once he shows.
+    s.wait_for_status_end(foe, StatusFlags::INVISIBLE, 15.s());
 
     // Lane creep takes 4x damage (100/beat).
     let creep = s.spawn_demo_melee_creep(c, Team::Dire, arena_east(300));

@@ -879,8 +879,10 @@ impl AbilityDef {
         self.behavior.has(Behavior::TOGGLE)
     }
 
-    pub const fn root_disables(&self) -> bool {
-        self.behavior.has(Behavior::ROOT_DISABLES)
+    /// Whether a root bars the cast: Dota's `ROOT_DISABLES` as its code reports it, see
+    /// [`crate::admission::native_behavior`].
+    pub fn root_disables(&self) -> bool {
+        crate::admission::native_behavior(self.key, 1, self.behavior).has(Behavior::ROOT_DISABLES)
     }
 
     pub const fn dont_cancel_channel(&self) -> bool {

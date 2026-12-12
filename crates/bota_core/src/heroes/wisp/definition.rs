@@ -9,10 +9,8 @@ abilities!(
     WISP_SPIRITS_OUT
         .with_hidden(false)
         .with_bar(crate::BarRule::WhileCompanionReady),
-    WISP_RELOCATE
-        .with_range(0)
-        .with_teleport(true)
-        .with_behavior_flags(crate::Behavior::ROOT_DISABLES),
+    // Dota 7.42a: a rooted Io begins Relocate; its script carries no ROOT_DISABLES.
+    WISP_RELOCATE.with_range(0).with_teleport(true),
     WISP_TETHER_BREAK
         .with_hidden(false)
         .with_behavior_flags(crate::Behavior::IMMEDIATE)

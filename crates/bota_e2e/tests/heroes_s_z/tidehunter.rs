@@ -247,7 +247,8 @@ fn ravage_expanding_ring_stuns_hits_invisible_and_delays_damage() {
     s.hero(foe).use_item("item_invis_sword").until_cast();
     s.wait_until(1.s(), "near foe invisible", |s| s.view(foe).is_invisible());
 
-    let log = s.measure(hero, |s| {
+    // The invisible foe's side sees what lands on him: all-vision lifts no invisibility.
+    let log = s.measure(foe, |s| {
         s.hero(hero).cast(Ab::RAVAGE).until_cast();
         // L15 cooldown talent cuts 140s -> 125s.
         assert_eq!(s.view(hero).ability_cooldown_remaining(Ab::RAVAGE), 125.s());
