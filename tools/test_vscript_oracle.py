@@ -5,7 +5,7 @@ import io
 import json
 import socket
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import tempfile
 import unittest
 from pathlib import Path
@@ -229,14 +229,28 @@ class VscriptOracleTests(unittest.TestCase):
             )
             self.assertEqual(oracle.scenario_raw_reads(lua), ["player state of seat 0"])
 
-    def test_batch_driver_sets_the_shift_and_settles_between_cases(self) -> None:
-        lua = oracle.build_batch_driver_lua("b01", [("s1", "b01/case_0001")], 45.0, (0.0, -616.0))
-        self.assertIn("_G.ORACLE_SHIFT = { x = 0.0, y = -616.0 }", lua)
-        self.assertIn(f"wait_ticks = {oracle.SETTLE_TICKS_BETWEEN_CASES}", lua)
-        self.assertNotIn("wait_ticks = 3", lua)
+    def test_driver_launch_requires_game_in_progress_and_timescale_ack(self):
+        for failed in ("GAME_IN_PROGRESS", "ORACLE_READY"):
+            console = Mock()
+            console.net_lines.return_value = []
+            console.wait.side_effect = lambda pattern, *args, **kw: failed not in pattern
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                with patch.object(oracle, "NetConsole", return_value=console), patch("subprocess.Popen"):
+                    results, _, _, _ = oracle.run_dota_batch(
+                        root, root, root, 1, [], game_port=1, netcon_port=2, timescale=4,
+                        boot_timeout=1, case_timeout=1, map_name="dota", shift=(0, -616),
+                    )
+                self.assertEqual(results, {})
+                commands = [call.args[0] for call in console.send.call_args_list]
+                self.assertFalse(any(c.startswith("script_reload_code") for c in commands))
+                self.assertEqual(commands[-1], "quit")
+                driver = root / "dota/scripts/vscripts/oracle_driver_001.lua"
+                self.assertIn("_G.ORACLE_SHIFT = { x = 0.0, y = -616.0 }", driver.read_text())
 
-    def test_batch_driver_reports_done_after_a_last_case_that_ends_in_setup(self) -> None:
+    def test_batch_driver_reports_done_after_a_last_case_that_ends_in_setup(self):
         lua = oracle.build_batch_driver_lua("b01", [("s1", "b01/case_0001")], 45.0)
+        self.assertIn("ORACLE_BATCH_DONE", lua)
         self.assertNotIn("if idx > total and not running then", lua)
         self.assertIn("if launch_next() then", lua)
 

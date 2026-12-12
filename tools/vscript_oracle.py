@@ -232,11 +232,6 @@ class NetConsole:
             self.sock.close()
 
 
-# Game ticks between two cases of a batch: projectiles, thinkers and delayed effects of the case
-# before land on nothing instead of on the next case's units.
-SETTLE_TICKS_BETWEEN_CASES = 60
-
-
 def build_batch_driver_lua(
     batch_id: str,
     modules: list[tuple[str, str]],
@@ -255,9 +250,7 @@ local CASES = {{
 }}
 local idx = 1
 local total = #CASES
-local running = false
-local case_start_time = 0
-local wait_ticks = 0
+local active = nil
 local driver = SpawnEntityFromTableSynchronous("info_target", {{targetname = "oracle_batch_driver"}})
 
 local function emit_err(name, msg)
@@ -265,58 +258,49 @@ local function emit_err(name, msg)
   print(string.format('ORACLE_CASE_RESULT {{"assertions_failed":0,"assertions_passed":0,"assertions_total":0,"error":"%s","passed":false,"scenario":"%s","ticks":0}}', esc, name))
 end
 
+local function finish()
+  print(string.format('ORACLE_BATCH_DONE {{"batch":"%s","total":%d}}', {json.dumps(batch_id)}, total))
+  UTIL_Remove(driver)
+end
+
+local next_case
 local function launch_next()
-  if idx > total then
-    print(string.format('ORACLE_BATCH_DONE {{"batch":"%s","total":%d}}', {json.dumps(batch_id)}, total))
-    return true
-  end
   local entry = CASES[idx]
+  if not entry then return true end
   idx = idx + 1
-  running = true
-  case_start_time = GameRules:GetGameTime()
+  active = entry
+
+  -- Without the compiler's post-cleanup callback the arena cannot be reused safely.
+  local function abort(msg)
+    if active ~= entry then return end
+    active = nil
+    emit_err(entry.name, msg)
+    finish()
+  end
+  local function cleaned()
+    if active ~= entry then return end
+    active = nil
+    -- Defer even a synchronous setup failure until after UTIL_Remove has taken effect.
+    driver:SetContextThink("oracle_launch_" .. idx, next_case, 0)
+  end
+
   package.loaded[entry.mod] = nil
   local ok_req, mod = pcall(require, entry.mod)
   if not ok_req or type(mod) ~= "table" or type(mod.run) ~= "function" then
-    emit_err(entry.name, "load failed: " .. tostring(mod))
-    running = false
-    wait_ticks = 2
+    abort("load failed: " .. tostring(mod))
     return
   end
-  local ok_run, err_run = pcall(mod.run, function()
-    running = false
-    wait_ticks = {SETTLE_TICKS_BETWEEN_CASES}
-  end)
-  if not ok_run then
-    emit_err(entry.name, "run failed: " .. tostring(err_run))
-    running = false
-    wait_ticks = 2
-  end
+  driver:SetContextThink("oracle_watchdog", function()
+    abort("game-time watchdog timeout")
+  end, {per_case_game_timeout:.1f})
+  local ok_run, err_run = pcall(mod.run, cleaned)
+  if not ok_run then abort("run failed: " .. tostring(err_run)) end
 end
 
-driver:SetContextThink("oracle_batch_loop", function()
-  if running then
-    if GameRules:GetGameTime() - case_start_time > {per_case_game_timeout:.1f} then
-      local failed_case = CASES[idx - 1]
-      if failed_case then
-        emit_err(failed_case.name, "game-time watchdog timeout")
-      end
-      running = false
-      wait_ticks = {SETTLE_TICKS_BETWEEN_CASES}
-    end
-    return 1.0 / 30.0
-  end
-  if wait_ticks > 0 then
-    wait_ticks = wait_ticks - 1
-    return 1.0 / 30.0
-  end
-  -- Done only once ORACLE_BATCH_DONE is out: a last case that fails in setup finishes inside
-  -- launch_next, and stopping then left the runner waiting for the line until its deadline.
-  if launch_next() then
-    if driver and not driver:IsNull() then UTIL_Remove(driver) end
-    return nil
-  end
-  return 1.0 / 30.0
-end, 1.0 / 30.0)
+next_case = function()
+  if launch_next() then finish() end
+end
+driver:SetContextThink("oracle_launch_1", next_case, 0)
 """
 
 
@@ -426,9 +410,12 @@ def run_dota_batch(
         console.send("dota_creeps_no_spawning 1")
         console.send("dota_all_vision 1")
         console.send("dota_dev forcegamestart")
-        console.wait(r"DOTA_GAMERULES_STATE_GAME_IN_PROGRESS", 15.0, source="net")
+        if not console.wait(r"DOTA_GAMERULES_STATE_GAME_IN_PROGRESS", boot_timeout, source="net"):
+            return {}, {}, {}, time.monotonic() - t0
         console.send(f"host_timescale {timescale:.2f}")
-        time.sleep(0.1)
+        console.send("echo ORACLE_READY")
+        if not console.wait(r"^ORACLE_READY$", boot_timeout, source="net"):
+            return {}, {}, {}, time.monotonic() - t0
         console.send(f"script_reload_code {driver_name}")
 
         batch_deadline = max(30.0, len(cases) * case_timeout)
