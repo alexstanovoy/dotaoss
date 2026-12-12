@@ -101,13 +101,8 @@ fn bota_bug_abaddon_borrowed_time_heals_pre_mitigation_damage() {
     s.observe(abaddon).hp.assert_in(1305..=1306);
 }
 
-/// [Track 1 / Hunter #2] Lycan Shapeshift transformation windup sets `stunned`.
-///
-/// - Dota `7.42a`: during the 1.1s `transformation_time`, Lycan has `stunned == true`.
-/// - `bota`: `SHAPESHIFT_TRANSFORM` uses `ModFlags::NONE` (`stunned == false`).
-/// - Root cause: `crates/bota_server/src/game/systems/lycan.rs:442`.
+/// Shapeshift stuns Lycan throughout its 1.1 s transformation.
 #[test]
-#[ignore = "pv3 RED: W11 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_lycan_shapeshift_transform_sets_stunned() {
     let (mut s, [lycan, _axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_lycan"))

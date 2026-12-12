@@ -305,10 +305,8 @@ fn bota_bug_berserkers_sabatons_delay_the_bonus_armor() {
         .assert_near(fixed!(17.25), fixed!(0.001));
 }
 
-/// Wolf Bite only transforms an ally once Lycan has learned Shapeshift.
-/// `crates/bota_server/src/game/systems/lycan.rs:406` substitutes rank one for rank zero.
+/// Wolf Bite spends the cast even if there is no learned Shapeshift to give the ally.
 #[test]
-#[ignore = "pv3 RED: W11 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_wolf_bite_requires_a_learned_shapeshift_to_transform_its_target() {
     let (mut s, [lycan, ally]) = TestServer::arena([
         Seat::rad(HeroId::LYCAN)
@@ -318,11 +316,10 @@ fn bota_bug_wolf_bite_requires_a_learned_shapeshift_to_transform_its_target() {
         Seat::rad(HeroId::SVEN).east(145).level(18).passive(),
     ])
     .build();
-    let _ = s.hero(lycan).try_cast_on(Ab::WOLF_BITE, ally);
+    s.hero(lycan).cast_on(Ab::WOLF_BITE, ally).until_cast();
     s.advance(2.s());
-    s.observe(ally)
-        .move_speed
-        .assert_near(fixed!(325), fixed!(0.001));
+    // Sven's base movement speed is an exact integer and he has no speed modifiers.
+    s.observe(ally).move_speed.assert_eq(fixed!(325));
 }
 
 /// Dota accepts an explicit self target for Famango. The ordinary aim check in
