@@ -224,7 +224,6 @@ fn bota_bug_chemical_rage_stuns_alchemist_during_transformation() {
 /// Dota subtracts Raindrop's block before magic resistance. The inventory block at
 /// `crates/bota_server/src/game/systems/hitting.rs:3823` subtracts it from mitigated damage.
 #[test]
-#[ignore = "pv3 RED: W03 G-ARCH-5 damage stages"]
 fn bota_bug_infused_raindrop_blocks_magical_damage_before_resistance() {
     let (mut s, [axe, foe]) = TestServer::arena([
         Seat::rad(HeroId::AXE)
@@ -520,7 +519,6 @@ fn bota_bug_planar_pocket_buffs_the_caster_against_debuff_immunity() {
 /// Demonic Conversion pays HP without a damage event in Dota. The shared health-cost path
 /// at `crates/bota_server/src/game/systems/hitting.rs:744` queues the cost as landed damage.
 #[test]
-#[ignore = "pv3 RED: W03 G-ARCH-5 damage stages"]
 fn bota_bug_demonic_conversion_pays_health_without_a_damage_event() {
     let (mut s, [enigma, _]) = TestServer::arena([
         Seat::rad(HeroId::ENIGMA)

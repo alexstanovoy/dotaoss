@@ -796,7 +796,8 @@ fn partisans_brand_boosts_hero_spell_damage_and_skips_lane_creeps() {
 #[test]
 fn dandelion_amulet_and_ceremonial_robe_scale_with_dormant_curio() {
     let tier_da = neutral_tier_of("item_dandelion_amulet").unwrap();
-    for with_curio in [false, true] {
+    let mut lost = [0; 2];
+    for (idx, with_curio) in [false, true].into_iter().enumerate() {
         let (mut s, [rad, dire]) = TestServer::arena([
             Seat::rad(HeroId::SVEN),
             Seat::dire(HeroId::LION)
@@ -810,8 +811,14 @@ fn dandelion_amulet_and_ceremonial_robe_scale_with_dormant_curio() {
             .equip_neutral(tier_da, "item_dandelion_amulet", None, with_curio);
         let hp0 = s.view(rad).hp;
         s.hero(dire).use_item_on("item_dagon", rad).until_cast();
-        assert_eq!(s.view(rad).hp == hp0, with_curio);
+        lost[idx] = hp0 - s.view(rad).hp;
     }
+    // The block comes off before magic resistance, as Infused Raindrops' does (see
+    // `bota_bug_infused_raindrop_blocks_magical_damage_before_resistance`): the curio's +30 % raises
+    // the 300 block by 90, which saves 90 × (1 - 0.26998) = 65.70 health; each loss is whole health,
+    // so the difference is within one of that.
+    assert!(lost[0] > 0, "lost={lost:?}");
+    assert!((65..=67).contains(&(lost[0] - lost[1])), "lost={lost:?}");
 
     let tier_cr = neutral_tier_of("item_ceremonial_robe").unwrap();
     let mut lowered = [Fixed::ZERO; 2];

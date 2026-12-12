@@ -21,18 +21,17 @@ fn item(key: &str) -> ItemId {
 // SECTION 1: DAMAGE PIPELINE, BREAK, BARRIERS & ORDER OF OPERATIONS
 // =============================================================================
 
-/// Nyx Assassin Spiked Carapace reflects post-mitigation damage as Pure, not the incoming damage type.
+/// Nyx Assassin Spiked Carapace reflects the damage the blow attempted, before Nyx's own resistance.
 ///
 /// - Dota `7.42a`: When Lina (with Cloak) casts Lv3 Laguna Blade on Carapaced Nyx, Carapace
-///   reflects the post-mitigation damage as Pure damage (~500 dmg -> Lina HP ~922/1420).
-/// - `bota`: `on_damage_nyx_assassin` reflects post-mitigation damage using the incoming
-///   `DamageKind::Magical`, causing Lina's own Magic Resistance + Cloak to mitigate it a second
-///   time (Lina HP ~1087/1420).
+///   reflects 140% of the 690 magical Laguna attempted, which Lina's 48.34% resistance takes to
+///   499 (Lina HP 920/1420).
+/// - `bota`: reflected 140% of the damage left after Nyx's own resistance, which Lina's
+///   resistance then mitigated a second time (Lina HP ~1087/1420).
 /// - Root cause: `crates/bota_server/src/game/systems/nyx_assassin.rs:257-266` and
 ///   `crates/bota_server/src/game/systems/hitting.rs:1941-1949`.
 /// - Bug class: Damage pipeline (post-mitigation reflection damage kind).
 #[test]
-#[ignore = "pv3 RED: W03 G-ARCH-5 damage stages"]
 fn bota_bug_nyx_spiked_carapace_double_mitigates_reflected_damage() {
     let (mut s, [nyx, lina]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_nyx_assassin"))
@@ -116,7 +115,6 @@ fn bota_bug_visage_gravekeepers_cloak_not_disabled_by_break() {
 ///   `crates/bota_server/src/game/systems/bane.rs:743-759`.
 /// - Bug class: Damage/heal event resolution ordering.
 #[test]
-#[ignore = "pv3 RED: W03 G-ARCH-5 damage stages"]
 fn bota_bug_bane_brain_sap_heals_before_aphotic_shield_burst() {
     let (mut s, [abaddon, bane]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_abaddon"))
@@ -159,7 +157,6 @@ fn bota_bug_bane_brain_sap_heals_before_aphotic_shield_burst() {
 ///   `crates/bota_server/src/game/systems/restoration.rs:114-118`.
 /// - Bug class: Healing / restoration amplification scope.
 #[test]
-#[ignore = "pv3 RED: W03 G-ARCH-5 damage stages"]
 fn bota_bug_io_equilibrium_does_not_amplify_self_heals() {
     let (mut s, [io, _axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_wisp"))
@@ -193,7 +190,6 @@ fn bota_bug_io_equilibrium_does_not_amplify_self_heals() {
 /// - Root cause: `crates/bota_server/src/game/systems/oracle.rs:677-688`.
 /// - Bug class: Healing / outgoing heal amplification pipeline.
 #[test]
-#[ignore = "pv3 RED: W03 G-ARCH-5 damage stages"]
 fn bota_bug_oracle_false_promise_settlement_ignores_holy_locket() {
     let (mut s, [oracle, omni, sven, _axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_oracle"))

@@ -263,7 +263,8 @@ fn borrowed_time_active_while_stunned_not_silenced_auto_triggers_heals_and_break
     assert!((s.view(a).hp - (hp0 + 500)).abs() <= 2);
     s.expect_effect(a, Ef::APHOTIC_SHIELD);
 
-    // Passive auto-trigger below 400 HP converts enemy triggering blow into healing.
+    // Passive auto-trigger below 400 HP: the triggering blow lands first (Dota 7.42a, build 6997:
+    // see `bota_bug_abaddon_borrowed_time_passive_trigger_takes_triggering_hit`).
     s.hero(foe).at(arena_east(2000)).hold();
     s.hero(a).at(ARENA_WEST).hold();
     s.wait_effect_end(a, Ef::BORROWED_TIME);
@@ -275,7 +276,7 @@ fn borrowed_time_active_while_stunned_not_silenced_auto_triggers_heals_and_break
     s.hero(foe)
         .use_item_on(ItemId::DAGON, a)
         .until_effect(a, Ef::BORROWED_TIME);
-    assert!(s.view(a).hp > hp_t);
+    assert!(s.view(a).hp < hp_t);
 
     // Break prevents passive auto-trigger.
     s.hero(foe).at(arena_east(2000)).hold();

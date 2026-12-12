@@ -28,7 +28,6 @@ fn item(key: &str) -> ItemId {
 /// - `bota`: negates and converts the triggering hit itself into healing (500 -> ~981 HP).
 /// - Root cause: `crates/bota_server/src/game/systems/hitting.rs:2145-2156` (`defer_health_loss`).
 #[test]
-#[ignore = "pv3 RED: W03 G-ARCH-5 damage stages"]
 fn bota_bug_abaddon_borrowed_time_passive_trigger_takes_triggering_hit() {
     let (mut s, [abaddon, lina]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_abaddon"))
@@ -64,7 +63,6 @@ fn bota_bug_abaddon_borrowed_time_passive_trigger_takes_triggering_hit() {
 /// - `bota`: heals post-mitigation `loss.raw` (+115 HP Physical, +473 HP Magical).
 /// - Root cause: `crates/bota_server/src/game/systems/hitting.rs:2152-2155` (`defer_health_loss`).
 #[test]
-#[ignore = "pv3 RED: W03 G-ARCH-5 damage stages"]
 fn bota_bug_abaddon_borrowed_time_heals_pre_mitigation_damage() {
     let (mut s, [abaddon, lina, slardar]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_abaddon"))

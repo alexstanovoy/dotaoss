@@ -233,12 +233,7 @@ impl World {
 
         let cost =
             DEMONIC_CONVERSION_HEALTH_COST[lvl.min(DEMONIC_CONVERSION_HEALTH_COST.len() - 1)];
-        self.pay_hp_cost(
-            caster,
-            Inflictor::Ability(Ab::DEMONIC_CONVERSION),
-            Fixed::from_int(cost),
-            true,
-        );
+        self.spend_health(caster, Fixed::from_int(cost));
 
         for i in 0..count {
             let brads = ((i as i32) * 65_536 / (count as i32)) as u16;

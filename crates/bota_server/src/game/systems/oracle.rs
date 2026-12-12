@@ -674,9 +674,17 @@ impl World {
         let restored = Fixed {
             raw: net.min(i64::from(i32::MAX)) as i32,
         };
-        let gained = super::restoration::settle_promise_healing(
+        // The settlement is the caster's heal: the caster's outgoing amplification raises it
+        // (Dota 7.42a, build 6997: Holy Locket's raises Sven's settled heal to 1311).
+        let route = super::restoration::HealRoute {
+            scaling: super::restoration::Scaling::Settled,
+            pending: super::restoration::Pending::PromiseSettlement,
+            ..super::restoration::HealRoute::heal(caster, None)
+        };
+        let gained = super::restoration::heal(
             target,
             restored,
+            route,
             &self.stats,
             &mut self.health,
             &mut self.modifiers,
