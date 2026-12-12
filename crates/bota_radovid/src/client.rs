@@ -17,6 +17,31 @@ type Backend = radovid_client::WebClient;
 #[cfg(not(all(feature = "web", target_arch = "wasm32")))]
 type Backend = radovid_client::Background;
 
+#[cfg(not(target_arch = "wasm32"))]
+fn subscribe(
+    backend: &mut Backend,
+    forward: Option<std::task::Waker>,
+) -> std::sync::mpsc::Receiver<()> {
+    use std::sync::{Arc, mpsc};
+    use std::task::{Wake, Waker};
+
+    struct Ready(mpsc::SyncSender<()>, Option<Waker>);
+    impl Wake for Ready {
+        fn wake(self: Arc<Self>) {
+            // One pending wake covers the entire queue. Registration also wakes once,
+            // closing the gap between the last empty poll and installing the waker.
+            let _ = self.0.try_send(());
+            if let Some(waker) = &self.1 {
+                waker.wake_by_ref();
+            }
+        }
+    }
+
+    let (sender, receiver) = mpsc::sync_channel(1);
+    backend.set_waker(Arc::new(Ready(sender, forward)).into());
+    receiver
+}
+
 /// Requests whose answers the client files; more unanswered ones than this
 /// mean the service is not answering.
 const MAX_FILED: usize = 1024;
@@ -42,6 +67,8 @@ struct Filed {
 pub struct Client {
     /// The link; none once [`Client::hang_up`] closed it.
     backend: Option<Backend>,
+    #[cfg(not(target_arch = "wasm32"))]
+    activity: std::sync::mpsc::Receiver<()>,
     /// What the service said about itself and the account, kept past a hang-up.
     kept: Option<(Vec<RulesetInfo>, Option<AccountInfo>)>,
     searches: Searches,
@@ -55,7 +82,12 @@ impl Client {
     /// Forward control connection notifications to an embedding caller.
     pub fn set_waker(&mut self, waker: std::task::Waker) {
         if let Some(backend) = &mut self.backend {
+            #[cfg(target_arch = "wasm32")]
             backend.set_waker(waker);
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                self.activity = subscribe(backend, Some(waker));
+            }
         }
     }
 
@@ -75,7 +107,11 @@ impl Client {
     }
 
     fn with(backend: Backend) -> Client {
+        #[cfg(not(target_arch = "wasm32"))]
+        let mut backend = backend;
         Client {
+            #[cfg(not(target_arch = "wasm32"))]
+            activity: subscribe(&mut backend, None),
             backend: Some(backend),
             kept: None,
             searches: Searches::default(),
@@ -288,15 +324,16 @@ impl Client {
     /// the browser, where nothing may block.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn wait(&mut self, timeout: std::time::Duration) -> Result<Option<Incoming>, ClientError> {
-        let deadline = std::time::Instant::now() + timeout;
+        let started = std::time::Instant::now();
         loop {
-            if let Some(incoming) = self.poll()? {
-                return Ok(Some(incoming));
+            let next = self.poll()?;
+            if next.is_some() || self.hung_up() {
+                return Ok(next);
             }
-            if std::time::Instant::now() >= deadline {
-                return Ok(None);
+            let remaining = timeout.saturating_sub(started.elapsed());
+            if remaining.is_zero() || self.activity.recv_timeout(remaining).is_err() {
+                return self.poll();
             }
-            std::thread::sleep(std::time::Duration::from_millis(2));
         }
     }
 
@@ -483,6 +520,8 @@ mod tests {
     fn offline() -> Client {
         Client {
             backend: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            activity: std::sync::mpsc::sync_channel(1).1,
             kept: None,
             searches: Searches::default(),
             limits: vec![(None, limits())],
@@ -490,6 +529,40 @@ mod tests {
             session: None,
             auto_accept: None,
         }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn a_hung_up_client_returns_without_waiting_even_for_an_unbounded_deadline() {
+        let mut client = offline();
+        assert!(client.wait(std::time::Duration::MAX).unwrap().is_none());
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn waiting_with_an_embedding_waker_reports_the_background_error() {
+        use std::sync::{Arc, mpsc};
+        use std::task::Wake;
+        use std::time::Duration;
+
+        struct Notify(mpsc::Sender<()>);
+        impl Wake for Notify {
+            fn wake(self: Arc<Self>) {
+                let _ = self.0.send(());
+            }
+        }
+
+        // The background worker rejects the scheme locally, without a network connection.
+        let mut client = Client::open("invalid://example", &Tls::webpki()).unwrap();
+        let (sender, receiver) = mpsc::channel();
+        client.set_waker(Arc::new(Notify(sender)).into());
+        receiver
+            .try_recv()
+            .expect("the embedding caller is woken on registration");
+        assert!(matches!(
+            client.wait(Duration::from_secs(5)),
+            Err(ClientError::BadUrl(_))
+        ));
     }
 
     /// The limits a service told one account never stand for the next one logged in on the same
