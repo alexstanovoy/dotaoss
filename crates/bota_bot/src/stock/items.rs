@@ -1,8 +1,9 @@
 use super::{enemy, is_blocked, mode_is, pending_cast_or_use};
-use crate::state::{Snapshot, State};
+use crate::memory::Snapshot;
+use super::Seat;
 use bota_proto::{Aim, Fixed, Inflictor, ItemSlot, Order, Target, UnitKind, UnitView};
 
-pub(super) fn use_item(state: &State, snapshot: &Snapshot, own: &UnitView) -> Option<Order> {
+pub(super) fn use_item(state: &Seat<'_>, snapshot: &Snapshot, own: &UnitView) -> Option<Order> {
     use bota_core::{Pool, UseSpec};
     if is_blocked(own) || pending_cast_or_use(state) {
         return None;

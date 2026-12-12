@@ -5,9 +5,6 @@ use luagee::{LuaError, TableId, Value, Vm};
 use crate::{BindingError, BotSeat};
 
 pub(crate) const MAX_ORDERS: usize = bota_proto::limits::MAX_ORDERS_PER_TICK;
-/// Workshop inventory index for the enchantment paired with the neutral artifact.
-pub(crate) const NEUTRAL_ENCHANTMENT_SLOT: ItemSlot = ItemSlot(17);
-use bota_bot::orders::Controllers;
 pub(crate) use bota_bot::memory::{KnownUnit, MAX_HANDLES, PendingOnce, Player, Snapshot, UnitStatistics};
 #[cfg(test)]
 pub(crate) use bota_bot::memory::AttackFact;
@@ -31,124 +28,9 @@ const BASE_THINKER_FIRST: u32 = 1 << 31;
 // Covers two snapshots during replacement, handle storage, callback captures and bounded seat bookkeeping.
 pub(crate) const HOST_STORAGE_BYTES: usize = 16 << 20;
 
-#[derive(Default)]
-pub(crate) struct BotState {
-    pub target: Option<EntityId>,
-    /// Whether `target` was populated by delegated default `BOT_MODE_ATTACK` (cleared on mode exit).
-    pub default_target: bool,
-    pub next_purchase: i32,
-    pub mode: u8,
-    pub desire: f64,
-    pub continuations: HostCheckpoint,
-}
-
-impl std::ops::Deref for BotState {
-    type Target = HostCheckpoint;
-    fn deref(&self) -> &Self::Target {
-        &self.continuations
-    }
-}
-
-impl std::ops::DerefMut for BotState {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.continuations
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) struct NativeCourierCommand {
-    pub unit: EntityId,
-    pub ability: bota_proto::AbilityId,
-    pub issued_at: u32,
-}
-
-/// Only a discarded native reply rewinds host continuations; Lua-visible state does not.
-#[derive(Clone, Copy)]
-pub(crate) struct HostCheckpoint {
-    pub last_chat: Option<u32>,
-    pub pending_once: Option<PendingOnce>,
-    pub native_courier: Option<NativeCourierCommand>,
-    pub courier_command: Option<(u8, u32)>,
-    pub native_laning: Option<crate::default_bot::LaningMovement>,
-    pub actions: Controllers,
-}
-
-impl Default for HostCheckpoint {
-    fn default() -> Self {
-        Self {
-            last_chat: None,
-            pending_once: None,
-            native_courier: None,
-            courier_command: None,
-            native_laning: None,
-            actions: Controllers::default(),
-        }
-    }
-}
-
+pub(crate) use bota_bot::stock::{BotState, Lane, LaneDesires, TeamDesires, NEUTRAL_ENCHANTMENT_SLOT};
 #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
-impl BotState {
-    pub fn checkpoint(&self) -> HostCheckpoint {
-        self.continuations
-    }
-    pub fn restore(&mut self, checkpoint: HostCheckpoint) {
-        self.continuations = checkpoint;
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Lane {
-    Top,
-    Mid,
-    Bot,
-}
-impl Lane {
-    pub fn from_core(lane: u8) -> Option<Self> {
-        match lane {
-            bota_core::rules::LANE_MID => Some(Self::Mid),
-            bota_core::rules::LANE_TOP => Some(Self::Top),
-            bota_core::rules::LANE_BOT => Some(Self::Bot),
-            _ => None,
-        }
-    }
-    pub fn from_engine(lane: i32) -> Option<Self> {
-        Self::from_core(match lane {
-            1 => bota_core::rules::LANE_TOP,
-            2 => bota_core::rules::LANE_MID,
-            3 => bota_core::rules::LANE_BOT,
-            _ => return None,
-        })
-    }
-}
-
-/// The decoder supplies engine TOP, MID, BOT order; consumers use a physical lane, never an index.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct LaneDesires([f64; 3]);
-impl LaneDesires {
-    pub fn from_engine_order(values: [f64; 3]) -> Self {
-        Self(values)
-    }
-    pub fn get(self, lane: Lane) -> f64 {
-        match lane {
-            Lane::Top => self.0[0],
-            Lane::Mid => self.0[1],
-            Lane::Bot => self.0[2],
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(crate) struct TeamDesires {
-    pub push: Option<LaneDesires>,
-    pub defend: Option<LaneDesires>,
-    pub baseline_push: Option<LaneDesires>,
-    pub baseline_defend: Option<LaneDesires>,
-    pub farm: Option<LaneDesires>,
-    pub baseline_farm: Option<LaneDesires>,
-    pub roam: f64,
-    pub roam_target: Option<EntityId>,
-    pub roshan: f64,
-}
+pub(crate) use bota_bot::stock::HostCheckpoint;
 
 /// A Captains Mode lobby action emitted by `hero_selection.lua` during a selection frame.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -509,60 +391,18 @@ impl State {
     }
 
     pub fn ability_book(&self, id: EntityId) -> Option<&[AbilityView]> {
-        self.player(id)
-            .and_then(|player| player.kit.as_ref())
-            .map(|kit| kit.abilities.as_slice())
-            .or_else(|| self.unit(id).map(|unit| unit.abilities.as_slice()))
+        self.snapshot.as_ref()?.ability_book(id)
     }
-
     pub fn item(&self, id: EntityId, slot: ItemSlot) -> Option<ItemView> {
-        Self::item_on(self.player(id), self.unit(id), slot, self.workshop_layout)
+        self.snapshot.as_ref()?.item(id, slot, self.workshop_layout)
     }
-
     pub fn item_on(
         player: Option<&Player>,
         unit: Option<&UnitView>,
         slot: ItemSlot,
         workshop: bool,
     ) -> Option<ItemView> {
-        let kit = player.and_then(|player| player.kit.as_ref());
-        match usize::from(slot.0) {
-            index @ 0..=8 => kit
-                .map(|kit| kit.items.as_slice())
-                .or_else(|| unit.map(|unit| unit.items.as_slice()))?
-                .get(index)
-                .copied()
-                .flatten(),
-            index @ 9..=14 => player?.stash.as_ref()?.get(index - 9).copied().flatten(),
-            index if index == usize::from(ItemSlot::TOWN_PORTAL.0) => kit
-                .map(|kit| &kit.town_portal)
-                .or_else(|| unit.map(|unit| &unit.town_portal))?
-                .to_owned(),
-            _ if slot == ItemSlot::NEUTRAL || workshop && slot == NEUTRAL_ENCHANTMENT_SLOT => {
-                let owner = player.map(|player| player.slot).or_else(|| unit?.owner)?;
-                let equipment = kit.and_then(|kit| kit.neutral).or_else(|| unit?.neutral)?;
-                if !workshop {
-                    equipment.mana_cost?;
-                }
-                if slot == ItemSlot::NEUTRAL {
-                    return bota_client_core::neutral_as_item(equipment, owner);
-                }
-                let enchantment = equipment.enchantment?;
-                let passive = bota_proto::NeutralEquipmentView {
-                    artifact: enchantment.item,
-                    enchantment: None,
-                    cooldown_left: 0,
-                    mana_cost: Some(0),
-                    active: false,
-                };
-                let item = bota_client_core::neutral_as_item(passive, owner)?;
-                Some(ItemView {
-                    level: enchantment.level,
-                    ..item
-                })
-            }
-            _ => None,
-        }
+        Snapshot::item_on(player, unit, slot, workshop)
     }
 
     pub fn id(&self, table: Value) -> Option<EntityId> {
@@ -672,82 +512,24 @@ impl State {
         Ok(())
     }
 
+    pub fn policy(&mut self, index: usize) -> bota_bot::stock::Seat<'_> {
+        bota_bot::stock::Seat {
+            snapshot: self.snapshot.as_ref(),
+            bot: &mut self.bots[index],
+            current_slot: self.current_slot,
+            team: self.team,
+            workshop_layout: self.workshop_layout,
+            orders: &mut self.orders,
+            team_desires: self.team_desires,
+            assigned_lanes: self.assigned_lanes,
+        }
+    }
+
     pub fn order(&mut self, vm: &mut Vm, order: IssuedOrder) -> Result<(), LuaError> {
         let Some(index) = self.active_bot_index() else {
             return Err(vm.error("action requires the active bot"));
         };
-        if self.orders.len() + self.bots[index].actions.pending(None) >= MAX_ORDERS {
-            return Err(vm.error("order limit exceeded"));
-        }
-        let source = order.unit.or_else(|| self.own_id());
-        let replaces_action = !order.queue && self.breaks_once(source, order.order);
-        let body = order
-            .unit
-            .map_or(Some(0), |unit| self.controller_body(unit));
-        if order.queue
-            && let Some(body) = body
-            && self.bots[index].actions[body].needs_start()
-        {
-            self.flush_body_action(index, body, source);
-        } else if replaces_action && let Some(body) = body {
-            self.reset_body_continuations(index, body, true);
-            let action = source
-                .and_then(|source| self.unit(source))
-                .and_then(|unit| {
-                    bota_client_core::bot_actions::BotAction::ordinary(order.order, unit)
-                });
-            let tick = self.snapshot.as_ref().map_or(0, |snapshot| snapshot.tick);
-            let controller = &mut self.bots[index].actions[body];
-            controller.bind(source);
-            if let Some(action) = action {
-                controller.adopt(action, tick);
-            } else {
-                controller.clear(false);
-            }
-        }
-        self.orders.push(order);
-        Ok(())
-    }
-
-    fn flush_body_action(&mut self, index: usize, body: usize, source: Option<EntityId>) {
-        let Some(snapshot) = &self.snapshot else {
-            return;
-        };
-        let controller = &mut self.bots[index].actions[body];
-        controller.bind(source);
-        if let Some(order) = controller.start_ready(snapshot) {
-            assert!(
-                self.orders.len() < MAX_ORDERS,
-                "controller publication reserved at request time"
-            );
-            self.orders.push(IssuedOrder {
-                unit: if body == 0 { None } else { source },
-                order,
-                queue: controller
-                    .running()
-                    .is_some_and(|running| running.behind_cast),
-            });
-        }
-    }
-
-    fn breaks_once(&self, source: Option<EntityId>, order: bota_proto::Order) -> bool {
-        use bota_proto::Order;
-        match order {
-            Order::Move { .. }
-            | Order::MoveDirection { .. }
-            | Order::Attack { .. }
-            | Order::Take { .. }
-            | Order::Put { .. } => true,
-            Order::Cast { slot, .. } => source
-                .and_then(|id| self.ability_book(id)?.get(usize::from(slot.0)))
-                .and_then(|ability| bota_core::ability_def(ability.id))
-                .is_none_or(|ability| !ability.immediate()),
-            Order::Use { slot, .. } => source
-                .and_then(|id| self.item(id, slot))
-                .and_then(|item| bota_core::item_def(item.id))
-                .is_none_or(|item| !item.immediate),
-            _ => false,
-        }
+        self.policy(index).issue(order).map_err(|message| vm.error(message))
     }
 }
 
@@ -823,7 +605,7 @@ impl State {
             return Err(vm.error("order limit exceeded"));
         }
         self.bots[index].actions[body] = next;
-        self.reset_body_continuations(index, body, mode != BotActionMode::Queue);
+        self.bots[index].reset_body_continuations(body, mode != BotActionMode::Queue);
         Ok(())
     }
     pub(crate) fn clear_actions(
@@ -850,7 +632,7 @@ impl State {
             return Err(vm.error("order limit exceeded"));
         }
         self.bots[index].actions[body] = next;
-        self.reset_body_continuations(index, body, true);
+        self.bots[index].reset_body_continuations(body, true);
         if let Some(order) = order {
             self.orders.push(IssuedOrder {
                 unit: if body == 0 { None } else { Some(id) },
@@ -866,16 +648,6 @@ impl State {
                 "action requires the active bot, its visible living courier or another unit it drives",
             )
         })
-    }
-    fn reset_body_continuations(&mut self, index: usize, body: usize, clear_hero: bool) {
-        match body {
-            0 if clear_hero => {
-                self.bots[index].pending_once = None;
-                self.bots[index].native_laning = None;
-            }
-            1 => self.bots[index].native_courier = None,
-            _ => {}
-        }
     }
     pub(crate) fn flush_actions(&mut self, index: usize, observe: bool) {
         if let Some(snapshot) = &self.snapshot {

@@ -1,10 +1,10 @@
 //! The ordinary, no-creep pregame movement slice. See native_laning.md for behaviour and coverage.
 
 use super::COMMAND_RETRY_TICKS;
-use crate::state::{Snapshot, State};
+use crate::memory::Snapshot;
+use super::{Seat, Budget};
 use bota_client_core::IssuedOrder;
 use bota_proto::{EntityId, Fixed, Order, Target, Team, UnitKind, UnitView, Vec2};
-use luagee::{LuaError, Vm};
 use std::sync::OnceLock;
 
 const FRONT_OFFSET: Fixed = Fixed::from_int(300);
@@ -20,7 +20,7 @@ struct Geometry {
 
 /// A controller-owned action, not an observation of the unit's executing order.
 #[derive(Clone, Copy)]
-pub(crate) struct Movement {
+pub struct Movement {
     pub source: EntityId,
     destination: Option<Vec2>,
     issued_at: u32,
@@ -64,20 +64,19 @@ pub(super) fn movement(
     })
 }
 
-pub(super) fn publish(
-    vm: &mut Vm,
-    state: &mut State,
+pub(super) fn publish<B: Budget>(
+    meter: &mut B,
+    state: &mut Seat<'_>,
     action: Option<Movement>,
-) -> Result<usize, LuaError> {
+) -> Result<Option<f64>, B::Error> {
     if let Some(action) = action {
-        state.order(vm, IssuedOrder::hero(action.order()))?;
-        let index = state.bot_index();
-        state.bots[index].native_laning = Some(action);
+        state.order(meter, IssuedOrder::hero(action.order()))?;
+        state.bot.native_laning = Some(action);
     }
-    Ok(0)
+    Ok(None)
 }
 
-pub(super) fn prepare() {
+pub fn prepare() {
     GEOMETRY.get_or_init(|| {
         let map = bota_core::map_of(bota_core::DOTA_ID);
         let mut line = bota_core::lane_polyline(map, bota_core::rules::LANE_MID);
@@ -97,17 +96,17 @@ pub(super) fn prepare() {
     });
 }
 
-pub(super) fn pregame_target(
-    vm: &mut Vm,
+pub(super) fn pregame_target<B: Budget>(
+    meter: &mut B,
     snapshot: &Snapshot,
     own: &UnitView,
-) -> Result<Option<Vec2>, LuaError> {
+) -> Result<Option<Vec2>, B::Error> {
     let side = usize::from(own.team == Team::Dire);
     let Some(geometry) = GEOMETRY.get().and_then(|goals| goals[side]) else {
         return Ok(None);
     };
     for known in &snapshot.units {
-        vm.charge_fuel(1)?;
+        meter.charge(1)?;
         if known.visible
             && known.unit.team == own.team
             && known.unit.hp > 0
@@ -117,7 +116,7 @@ pub(super) fn pregame_target(
         }
     }
     for known in &snapshot.units {
-        vm.charge_fuel(1)?;
+        meter.charge(1)?;
         if known.visible
             && known.unit.kind == UnitKind::Tower
             && known.unit.team == own.team
@@ -130,7 +129,7 @@ pub(super) fn pregame_target(
     Ok(None)
 }
 
-pub(crate) fn goal_on_line(line: &[Vec2], front: Vec2) -> Option<Vec2> {
+pub fn goal_on_line(line: &[Vec2], front: Vec2) -> Option<Vec2> {
     if line.is_empty() || line.len() > MAX_LANE_POINTS {
         return None;
     }

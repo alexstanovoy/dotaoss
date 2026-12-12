@@ -1,18 +1,13 @@
 use super::{distance, enemy, hero_context, is_blocked, mode_is, pending_cast_or_use};
-use crate::{
-    BindingError,
-    api::Shared,
-    state::{KnownUnit, Snapshot, State},
-};
+use crate::memory::{KnownUnit, Snapshot};
+use super::{Budget, Seat};
 use bota_client_core::IssuedOrder;
 use bota_proto::{
     AbilityId, AbilitySlot, EffectId, Fixed, Order, StatusFlags, TalentSlot, Target, Team,
     UnitKind, UnitView, Vec2,
 };
-use luagee::{Lua, Value};
-
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum AuxiliaryHook {
+pub enum AuxiliaryHook {
     Ability,
     Level,
     Item,
@@ -21,7 +16,7 @@ pub(crate) enum AuxiliaryHook {
 }
 
 impl AuxiliaryHook {
-    const ALL: [Self; 5] = [
+    pub const ALL: [Self; 5] = [
         Self::Ability,
         Self::Level,
         Self::Item,
@@ -29,26 +24,14 @@ impl AuxiliaryHook {
         Self::Courier,
     ];
 
-    fn from_number(phase: f64) -> Option<Self> {
-        (phase.fract() == 0.0 && (0.0..=4.0).contains(&phase)).then(|| Self::ALL[phase as usize])
-    }
 }
 
-pub(crate) fn install(lua: &mut Lua, shared: Shared) -> Result<Value, BindingError> {
-    let statistics = shared.borrow().statistics.clone();
-    Ok(lua.function(
-        "default_auxiliary",
-        crate::statistics::instrument(statistics.as_ref(), "other", move |vm, args| {
-            let hook = AuxiliaryHook::from_number(vm.check_number(args, 0)?)
-                .ok_or_else(|| vm.arg_error(args, 0, "known auxiliary hook expected"))?;
-            match hook {
-                AuxiliaryHook::Purchase => return super::economy::purchase(vm, &shared),
-                AuxiliaryHook::Courier => return super::courier::run(vm, &shared),
-                _ => {}
-            }
-            let mut state = shared.borrow_mut();
-            let Some((snapshot, own)) = hero_context(&state, hook == AuxiliaryHook::Level) else {
-                return Ok(0);
+pub fn auxiliary<B: Budget>(meter: &mut B, state: &mut Seat<'_>, hook: AuxiliaryHook) -> Result<(), B::Error> {
+    if hook == AuxiliaryHook::Courier {
+        return super::courier::run(meter, state);
+    }
+            let Some((snapshot, own)) = hero_context(state, hook == AuxiliaryHook::Level) else {
+                return Ok(());
             };
             let book = state.ability_book(own.id).unwrap_or(&[]);
             let work = match hook {
@@ -61,21 +44,19 @@ pub(crate) fn install(lua: &mut Lua, shared: Shared) -> Result<Value, BindingErr
                 }
                 _ => snapshot.units.len() * (book.len() + 3) + book.len(),
             };
-            vm.charge_fuel(8 + work as u64 + state.orders.len() as u64)?;
+            meter.charge(8 + work as u64 + state.orders.len() as u64)?;
             let order = match hook {
-                AuxiliaryHook::Level => learning(&state, snapshot, own),
-                AuxiliaryHook::Item => super::items::use_item(&state, snapshot, own),
-                _ => casting(&state, snapshot, own),
+                AuxiliaryHook::Level => learning(state, snapshot, own),
+                AuxiliaryHook::Item => super::items::use_item(state, snapshot, own),
+                _ => casting(state, snapshot, own),
             };
             if let Some(order) = order {
-                state.order(vm, IssuedOrder::hero(order))?;
+                state.order(meter, IssuedOrder::hero(order))?;
             }
-            Ok(0)
-        }),
-    )?)
+    Ok(())
 }
 
-fn learning(state: &State, snapshot: &Snapshot, own: &UnitView) -> Option<Order> {
+fn learning(state: &Seat<'_>, snapshot: &Snapshot, own: &UnitView) -> Option<Order> {
     if state.orders.iter().any(|order| {
         order.unit.is_none()
             && matches!(
@@ -128,7 +109,7 @@ fn raze_radius(target: &UnitView) -> i128 {
     i128::from(bota_core::rules::RAZE_RADIUS) * 65536 + i128::from(target.bound.raw.max(0))
 }
 
-fn casting(state: &State, snapshot: &Snapshot, own: &UnitView) -> Option<Order> {
+fn casting(state: &Seat<'_>, snapshot: &Snapshot, own: &UnitView) -> Option<Order> {
     if mode_is(state, "retreat")
         || !own.queue.is_empty()
         || is_blocked(own)

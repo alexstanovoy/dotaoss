@@ -7,6 +7,7 @@ pub mod lanes;
 pub mod memory;
 pub mod orders;
 pub mod shop;
+pub mod stock;
 
 use std::{error::Error, fmt, num::NonZeroU64};
 use bota_client_core::{ClientSession, IssuedOrder};
@@ -143,5 +144,28 @@ impl fmt::Display for BotError {
 impl Error for BotError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         Some(self.0.as_ref())
+    }
+}
+
+impl<'a> Turn<'a> {
+    /// Check a controller's entire input before the first session is used for shared team reads.
+    pub fn validate(&self, seats: &[SlotId], out: &Commands) -> Result<&'a ClientSession, BotError> {
+        let invalid = || BotError::new(CommandError::InvalidSeatSet);
+        let first = self.sessions.first().copied().ok_or_else(invalid)?;
+        if seats != out.seats() || seats.len() != self.sessions.len()
+            || seats.iter().zip(self.sessions).any(|(&slot, session)| {
+                session.slot() != Some(slot) || session.team() != first.team()
+                    || session.statics() != first.statics()
+            })
+        {
+            return Err(invalid());
+        }
+        if self.sessions.iter().any(|session| {
+            session.current().map(|view| view.tick) != Some(self.tick)
+                || session.last_event_tick() != Some(self.tick)
+        }) {
+            return Err(BotError::new(memory::MemoryError("incomplete bot turn")));
+        }
+        Ok(first)
     }
 }

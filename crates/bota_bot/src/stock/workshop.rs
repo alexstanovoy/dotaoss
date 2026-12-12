@@ -2,9 +2,9 @@
 use bota_client_core::IssuedOrder;
 use bota_core::rules::{LANE_BOT, LANE_MID, LANE_TOP, TICKS_PER_SECOND};
 use bota_proto::{EntityId, Fixed, Order, StatusFlags, Target, Team, UnitKind, UnitView, Vec2};
-use luagee::{LuaError, Value, Vm};
+use super::{Budget, Lane, LaneDesires, Seat};
 
-use crate::state::{KnownUnit, Lane, LaneDesires, Snapshot, State};
+use crate::memory::{KnownUnit, Snapshot};
 
 const TOWER_DANGER_RANGE: i32 = 850;
 const TOWER_CREEP_SUPPORT_RANGE: i32 = 850;
@@ -107,7 +107,7 @@ fn enemy_threat_near(snapshot: &Snapshot, team: Team, point: Vec2, radius: Fixed
 
 /// Native 5v5 lane push/defend/farm baseline exposed to Workshop scripts when corresponding
 /// `team_desires.lua` hooks are absent.
-pub(crate) fn baseline_lane_desires(
+pub fn baseline_lane_desires(
     snapshot: &Snapshot,
     team: Team,
 ) -> Option<(LaneDesires, LaneDesires, LaneDesires)> {
@@ -155,37 +155,37 @@ pub(crate) fn baseline_lane_desires(
     ))
 }
 
-pub(super) fn callback(
-    vm: &mut Vm,
-    state: &mut State,
+pub(super) fn callback<B: Budget>(
+    meter: &mut B,
+    state: &mut Seat<'_>,
     mode: &str,
     thinking: bool,
-) -> Result<usize, LuaError> {
+) -> Result<Option<f64>, B::Error> {
     let parsed = WorkshopMode::parse(mode);
-    vm.charge_fuel(8)?;
+    meter.charge(8)?;
     let Some(mode) = parsed else {
-        return vm.results(&[Value::Number(0.0)]);
+        return Ok(Some(0.0));
     };
-    let empty = |vm: &mut Vm| {
+    let empty = || {
         if thinking {
-            Ok(0)
+            Ok(None)
         } else {
-            vm.results(&[Value::Number(0.0)])
+            Ok(Some(0.0))
         }
     };
-    let Some(snapshot) = &state.snapshot else {
-        return empty(vm);
+    let Some(snapshot) = state.snapshot else {
+        return empty();
     };
     if !thinking && snapshot.game_tick < snapshot.horn {
-        return vm.results(&[Value::Number(if matches!(mode, WorkshopMode::Laning) {
+        return Ok(Some(if matches!(mode, WorkshopMode::Laning) {
             0.35
         } else {
             0.0
-        })]);
+        }));
     }
     let units = snapshot.units.len() as u64;
     let players = snapshot.players.len() as u64;
-    vm.charge_fuel(if snapshot.game_tick < snapshot.horn {
+    meter.charge(if snapshot.game_tick < snapshot.horn {
         16 + players
     } else if thinking {
         128 + 3 * (units + players)
@@ -197,18 +197,15 @@ pub(super) fn callback(
         .and_then(|id| state.unit(id))
         .filter(|unit| unit.hp > 0 && unit.max_hp > 0)
     else {
-        if thinking && matches!(mode, WorkshopMode::Attack) {
-            let seat = state.bot_index();
-            if state.bots[seat].default_target {
-                state.bots[seat].target = None;
-                state.bots[seat].default_target = false;
-            }
+        if thinking && matches!(mode, WorkshopMode::Attack) && state.bot.default_target {
+                state.bot.target = None;
+            state.bot.default_target = false;
         }
-        return empty(vm);
+        return empty();
     };
     let assigned = assigned_lane(state, snapshot);
     if !thinking {
-        return vm.results(&[Value::Number(desire(state, snapshot, own, mode, assigned))]);
+        return Ok(Some(desire(state, snapshot, own, mode, assigned)));
     }
     let (own_id, own_pos, tick) = (own.id, own.pos, snapshot.tick);
     let attack_target = matches!(mode, WorkshopMode::Attack).then(|| {
@@ -223,26 +220,25 @@ pub(super) fn callback(
         think(snapshot, own, mode, assigned)
     };
     if let Some(target) = attack_target {
-        let seat = state.bot_index();
-        state.bots[seat].target = target;
-        state.bots[seat].default_target = target.is_some();
+        state.bot.target = target;
+        state.bot.default_target = target.is_some();
     }
     match action {
-        Action::None => Ok(0),
+        Action::None => Ok(None),
         Action::Move(at) => {
-            let previous = state.bots[state.bot_index()].native_laning;
+            let previous = state.bot.native_laning;
             let action = super::laning::movement(previous, own_id, own_pos, at, tick);
-            super::laning::publish(vm, state, action)
+            super::laning::publish(meter, state, action)
         }
         Action::Hero(order) => {
-            state.order(vm, IssuedOrder::hero(order))?;
-            Ok(0)
+            state.order(meter, IssuedOrder::hero(order))?;
+            Ok(None)
         }
     }
 }
 
 fn desire(
-    state: &State,
+    state: &Seat<'_>,
     snapshot: &Snapshot,
     own: &UnitView,
     mode: WorkshopMode,
@@ -422,7 +418,7 @@ fn think_defend(snapshot: &Snapshot, own: &UnitView, lane: u8) -> Action {
     })
 }
 
-fn assigned_lane(state: &State, snapshot: &Snapshot) -> u8 {
+fn assigned_lane(state: &Seat<'_>, snapshot: &Snapshot) -> u8 {
     let rank = snapshot
         .players
         .iter()

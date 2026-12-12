@@ -20,7 +20,9 @@ const MAX_DIAGNOSTICS: usize = 64;
 // Keep bounded diagnostics, including with a hostile received minion roster.
 const MAX_CALLBACK_FAILURES: usize = 64;
 const MAX_DIAGNOSTIC_BYTES: usize = 2048;
-const MODE_INTERVAL: u32 = 9;
+use bota_bot::stock::{arbitration_wait, BOT_MODES};
+#[cfg(test)]
+use bota_bot::stock::MODE_INTERVAL;
 const WARNING_INTERVAL: u32 = 30;
 /// The longest wait before a source whose load failed is loaded again: 30 seconds.
 const MAX_LOAD_RETRY_TICKS: u32 = 900;
@@ -240,6 +242,8 @@ struct ActiveMode {
 /// One team's interpreter. It consumes filtered sessions and returns ordinary orders, without I/O or threads.
 /// Call it once per increasing simulation tick; the native worker supplies wall-time enforcement.
 pub struct LuaTeam {
+    slots: Vec<SlotId>,
+    last_turn: TeamTurn,
     lua: Lua,
     state: api::Shared,
     scripts: Vec<Script>,
@@ -282,7 +286,36 @@ const _: () = {
     assert_send::<LuaTeam>();
 };
 
+impl bota_bot::Bot for LuaTeam {
+    fn seats(&self) -> &[SlotId] {
+        &self.slots
+    }
+
+    fn think(&mut self, turn: bota_bot::Turn<'_>, out: &mut bota_bot::Commands) -> Result<(), bota_bot::BotError> {
+        use bota_bot::BotError;
+        let session = turn.validate(&self.slots, out)?;
+        if self.last_tick.is_some_and(|tick| tick.checked_add(1) != Some(turn.tick)) {
+            return Err(BotError::new(bota_bot::memory::MemoryError("repeated or missing bot turn")));
+        }
+        self.last_turn = self.think(session).map_err(BotError::new)?;
+        for bot in &self.last_turn.bots {
+            for &order in &bot.orders {
+                out.push(bot.slot, order).map_err(BotError::new)?;
+            }
+            for line in &bot.chat {
+                out.say(bot.slot, line.clone()).map_err(BotError::new)?;
+            }
+        }
+        Ok(())
+    }
+}
+
 impl LuaTeam {
+    /// Diagnostics of the latest turn run through the shared bot interface.
+    pub fn last_turn(&self) -> &TeamTurn {
+        &self.last_turn
+    }
+
     fn set_lobby(
         &mut self,
         map: MapId,
@@ -502,7 +535,11 @@ impl LuaTeam {
         api::undefined_reads::install(&mut lua, state.clone())?;
         // Trace the installed catalogue at setup so its first collection is outside the first Think.
         lua.collect()?;
+        let mut slots: Vec<_> = seats.iter().map(|seat| seat.slot).collect();
+        slots.sort_unstable();
         Ok(Self {
+            slots,
+            last_turn: TeamTurn::default(),
             lua,
             state,
             scripts: Vec::new(),
@@ -917,43 +954,7 @@ impl LuaTeam {
     }
 
     fn complete_once(&mut self, index: usize) -> Option<crate::state::PendingOnce> {
-        let mut state = self.state.borrow_mut();
-        let mut pending = state.bots[index].pending_once?;
-        if state
-            .player(pending.source)
-            .is_none_or(|player| player.respawn_left > 0)
-        {
-            state.bots[index].pending_once = None;
-            return None;
-        }
-        let snapshot = state.snapshot.as_ref()?;
-        pending.launched |= snapshot.attacks.iter().any(|fact| {
-            fact.tick > pending.tick
-                && fact.source == pending.source
-                && fact.target.is_none_or(|target| target == pending.target)
-        });
-        if !pending.launched
-            && pending
-                .expires_at
-                .is_some_and(|deadline| snapshot.tick >= deadline)
-        {
-            state.bots[index].pending_once = None;
-            return None;
-        }
-        state.bots[index].pending_once = Some(pending);
-        if pending.launched {
-            assert!(
-                state.orders.is_empty(),
-                "the completion pass precedes this bot's hooks"
-            );
-            state.bots[index].actions[0].clear(false);
-            state
-                .orders
-                .push(IssuedOrder::hero(bota_proto::Order::Move {
-                    target: bota_proto::Target::None,
-                }));
-        }
-        Some(pending)
+        self.state.borrow_mut().policy(index).complete_once()
     }
 
     /// Runs one selection frame; unknown heroes use the configured fallback and foreign seats are ignored.
@@ -1304,7 +1305,7 @@ impl LuaTeam {
                 .workshop_layout
                 .then(|| {
                     state.snapshot.as_ref().and_then(|snapshot| {
-                        crate::default_bot::baseline_lane_desires(snapshot, state.team)
+                        crate::defaults::baseline_lane_desires(snapshot, state.team)
                     })
                 })
                 .flatten()
@@ -1484,7 +1485,7 @@ impl LuaTeam {
         {
             self.call_hook(index, "ItemPurchaseThink", &[])?;
         } else if !full_takeover {
-            self.call_auxiliary(crate::default_bot::AuxiliaryHook::Purchase)?;
+            self.call_auxiliary(crate::defaults::AuxiliaryHook::Purchase)?;
         }
         self.run_minions(slot, minion)
     }
@@ -1501,17 +1502,17 @@ impl LuaTeam {
         for (hook, default) in [
             (
                 "AbilityUsageThink",
-                Some(crate::default_bot::AuxiliaryHook::Ability),
+                Some(crate::defaults::AuxiliaryHook::Ability),
             ),
             ("ItemUsageThink", None),
             (
                 "CourierUsageThink",
-                Some(crate::default_bot::AuxiliaryHook::Courier),
+                Some(crate::defaults::AuxiliaryHook::Courier),
             ),
             ("BuybackUsageThink", None),
             (
                 "AbilityLevelUpThink",
-                Some(crate::default_bot::AuxiliaryHook::Level),
+                Some(crate::defaults::AuxiliaryHook::Level),
             ),
         ] {
             if let Some(index) = usage
@@ -1528,12 +1529,12 @@ impl LuaTeam {
             }
         }
         if default_item {
-            self.call_auxiliary(crate::default_bot::AuxiliaryHook::Item)?;
+            self.call_auxiliary(crate::defaults::AuxiliaryHook::Item)?;
         }
         Ok(())
     }
 
-    fn call_auxiliary(&mut self, hook: crate::default_bot::AuxiliaryHook) -> Result<(), Error> {
+    fn call_auxiliary(&mut self, hook: crate::defaults::AuxiliaryHook) -> Result<(), Error> {
         self.active_script.clear();
         self.active_script.push_str("default_bot");
         self.active_phase = "default_auxiliary";
@@ -1942,9 +1943,9 @@ fn use_dotas_lua_library(lua: &mut Lua) -> Result<(), BindingError> {
 }
 
 fn install_host_helpers(lua: &mut Lua, state: api::Shared) -> Result<(Value, Value), BindingError> {
-    let default_mode = crate::default_bot::install(lua, state.clone())?;
+    let default_mode = crate::defaults::install(lua, state.clone())?;
     lua.pin(default_mode)?;
-    let default_auxiliary = crate::default_bot::install_auxiliary(lua, state)?;
+    let default_auxiliary = crate::defaults::install_auxiliary(lua, state)?;
     lua.pin(default_auxiliary)?;
     Ok((default_mode, default_auxiliary))
 }
@@ -1996,18 +1997,6 @@ fn truncate_error(error: &mut Error) {
         // non-exhaustive): short, fixed messages, nothing to cut.
         _ => {}
     }
-}
-
-/// Ticks until a seat weighs its modes again: every [`MODE_INTERVAL`] ticks, but after its first
-/// arbitration each seat but the first waits less, so that the team's seats weigh their modes on
-/// ticks spread over the interval instead of all on one tick, which would spend the tick's fuel.
-fn arbitration_wait(seat: usize, seats: usize, next: Option<u32>) -> u32 {
-    if next.is_some() || seats <= 1 {
-        return MODE_INTERVAL;
-    }
-    let offset = (seat * MODE_INTERVAL as usize / seats) as u32;
-    assert!(offset < MODE_INTERVAL);
-    MODE_INTERVAL - offset
 }
 
 /// A mode's `GetDesire` result: none (nil or nothing) asks for the native desire. Workshop packs
@@ -2115,33 +2104,6 @@ pub(crate) const fn engine_mode(mode: u8) -> u8 {
         _ => mode,
     }
 }
-
-pub(crate) const BOT_MODES: &[&str] = &[
-    "laning",
-    "attack",
-    "roam",
-    "retreat",
-    "secret_shop",
-    "side_shop",
-    "push_tower_top",
-    "push_tower_mid",
-    "push_tower_bot",
-    "defend_tower_top",
-    "defend_tower_mid",
-    "defend_tower_bot",
-    "assemble",
-    "team_roam",
-    "farm",
-    "defend_ally",
-    "evasive_maneuvers",
-    "roshan",
-    "item",
-    "ward",
-    "rune",
-    "outpost",
-    "assemble_with_humans",
-    "watcher",
-];
 
 #[cfg(test)]
 #[path = "team/desire_tests.rs"]

@@ -1,25 +1,21 @@
 use super::{COMMAND_RETRY_TICKS, is_blocked, supported};
-use crate::{api::Shared, state::NativeCourierCommand};
+use super::{Seat, NativeCourierCommand, Budget};
 use bota_client_core::IssuedOrder;
 use bota_proto::{AbilityId, AbilitySlot, Fixed, Order, Target, UnitKind};
-use luagee::{LuaError, Vm};
 
-pub(super) fn run(vm: &mut Vm, shared: &Shared) -> Result<usize, LuaError> {
-    let mut state = shared.borrow_mut();
-    let workshop = super::workshop_full_map(&state);
-    let Some(snapshot) = state
-        .snapshot
-        .as_ref()
+pub fn run<B: Budget>(meter: &mut B, state: &mut Seat<'_>) -> Result<(), B::Error> {
+    let workshop = super::workshop_full_map(state);
+    let Some(snapshot) = state.snapshot
         .filter(|snapshot| workshop || supported(snapshot))
     else {
-        return Ok(0);
+        return Ok(());
     };
-    vm.charge_fuel(16 + snapshot.units.len() as u64 * 4)?;
+    meter.charge(16 + snapshot.units.len() as u64 * 4)?;
     let Some(slot) = state.current_slot else {
-        return Ok(0);
+        return Ok(());
     };
     let Some(player) = snapshot.players.iter().find(|player| player.slot == slot) else {
-        return Ok(0);
+        return Ok(());
     };
     let Some(courier_known) = snapshot
         .units
@@ -33,20 +29,19 @@ pub(super) fn run(vm: &mut Vm, shared: &Shared) -> Result<usize, LuaError> {
         })
         .min_by_key(|known| known.unit.id)
     else {
-        let index = state.bot_index();
-        state.bots[index].native_courier = None;
-        return Ok(0);
+        state.bot.native_courier = None;
+        return Ok(());
     };
     let courier = &courier_known.unit;
     if is_blocked(courier) {
-        return Ok(0);
+        return Ok(());
     }
     if state
         .orders
         .iter()
         .any(|order| order.unit == Some(courier.id))
     {
-        return Ok(0);
+        return Ok(());
     }
     let hero = player
         .unit
@@ -72,9 +67,8 @@ pub(super) fn run(vm: &mut Vm, shared: &Shared) -> Result<usize, LuaError> {
         && ((!carrying && (!stash || !space || hero.is_none()))
             || (carrying && (!space || hero.is_none()) && !stash_space))
     {
-        let index = state.bot_index();
-        state.bots[index].native_courier = None;
-        return Ok(0);
+        state.bot.native_courier = None;
+        return Ok(());
     }
     let action = if hero.is_none() || !space {
         AbilityId::RETURN_ITEMS
@@ -85,8 +79,7 @@ pub(super) fn run(vm: &mut Vm, shared: &Shared) -> Result<usize, LuaError> {
     } else {
         AbilityId::RETURN_ITEMS
     };
-    let index = state.bot_index();
-    let prior = state.bots[index].native_courier;
+    let prior = state.bot.native_courier;
     let moving = courier_known
         .velocity
         .is_some_and(|velocity| velocity.delta != bota_proto::Vec2::from_ints(0, 0));
@@ -116,7 +109,7 @@ pub(super) fn run(vm: &mut Vm, shared: &Shared) -> Result<usize, LuaError> {
     };
     let primary = if fresh { None } else { ready(action) };
     if !fresh && primary.is_none() {
-        return Ok(0);
+        return Ok(());
     }
     let threatened = snapshot.units.iter().any(|known| {
         known.visible
@@ -157,8 +150,8 @@ pub(super) fn run(vm: &mut Vm, shared: &Shared) -> Result<usize, LuaError> {
         issued_at,
     };
     for order in [primary, boost, shield].into_iter().flatten() {
-        state.order(vm, IssuedOrder::courier(unit, order))?;
+        state.order(meter, IssuedOrder::courier(unit, order))?;
     }
-    state.bots[index].native_courier = Some(command);
-    Ok(0)
+    state.bot.native_courier = Some(command);
+    Ok(())
 }

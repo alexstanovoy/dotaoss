@@ -11,7 +11,7 @@ mod test_support;
 
 mod api;
 mod catalogue_keys;
-mod default_bot;
+mod defaults;
 mod handles;
 mod math;
 mod modules;
