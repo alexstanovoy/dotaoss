@@ -25,6 +25,7 @@ const EFFECTS: &[EffectDef] = &[
     effect!(buff, PHASE_SHIFT),
     EffectDef {
         stack: crate::StackPolicy::Multiple,
+        resist: crate::Resist::Fixed,
         ..effect!(debuff, DREAM_COIL)
     },
     effect!(debuff, DREAM_COIL_BREAK_STUN),

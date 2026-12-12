@@ -22,7 +22,7 @@ pub const ABILITIES: &[AbilityDef] = &[
 
 pub const EFFECTS: &[EffectDef] = &[
     EffectDef {
-        ignore_status_resistance: true,
+        resist: crate::Resist::Fixed,
         ..effect!(debuff, ASTRAL_IMPRISONMENT_PRISON)
             .with_stat(stats::astral_imprisonment_prison)
     },

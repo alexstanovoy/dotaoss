@@ -24,7 +24,6 @@ fn bota_bug_tiny_toss_phases_the_airborne_unit() {
 /// debuff before the second pulse. `crates/bota_server/src/game/systems/enigma.rs:149`
 /// uses the same duration scaling as an ordinary hostile debuff.
 #[test]
-#[ignore = "pv3 RED: W07 G-ARCH-2 status resistance"]
 fn bota_bug_malefice_keeps_pulsing_under_status_resistance() {
     let (mut s, [enigma, ursa]) = TestServer::arena([
         Seat::rad(HeroId::ENIGMA)
@@ -577,7 +576,6 @@ fn bota_bug_invoke_starts_cooldown_with_no_orbs() {
 /// `crates/bota_server/src/game/systems/queen_of_pain.rs:183` applies the ordinary
 /// status-resistance duration scale to the modifier that drives the pulses.
 #[test]
-#[ignore = "pv3 RED: W07 G-ARCH-2 status resistance"]
 fn bota_bug_shadow_strike_keeps_late_pulses_under_status_resistance() {
     let (mut s, [queen, ursa]) = TestServer::arena([
         Seat::rad(HeroId::QUEEN_OF_PAIN)

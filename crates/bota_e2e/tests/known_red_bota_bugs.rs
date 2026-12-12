@@ -1448,7 +1448,6 @@ fn bota_bug_all_vision_does_not_allow_targeting_invisible_enemy() {
 ///   to ~2.1s so the coil expires prematurely before 3.0s.
 /// - Root cause: `crates/bota_core/src/heroes/puck/definition.rs:26-29` (missing `ignore_status_resistance: true`).
 #[test]
-#[ignore = "pv3 RED: W07 G-ARCH-2 status resistance"]
 fn bota_bug_puck_dream_coil_ignores_status_resistance() {
     let (mut s, [puck, ursa]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_puck"))
@@ -1486,7 +1485,6 @@ fn bota_bug_puck_dream_coil_ignores_status_resistance() {
 ///   delay to ~1.7s and stunning Ursa prematurely by 2.2s.
 /// - Root cause: `crates/bota_core/src/heroes/dark_willow/definition.rs:21-24` (missing `ignore_status_resistance: true`).
 #[test]
-#[ignore = "pv3 RED: W07 G-ARCH-2 status resistance"]
 fn bota_bug_dark_willow_cursed_crown_delay_ignores_status_resistance() {
     let (mut s, [dw, ursa]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_dark_willow"))

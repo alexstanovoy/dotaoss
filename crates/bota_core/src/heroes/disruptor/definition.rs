@@ -19,7 +19,9 @@ pub const ABILITIES: &[AbilityDef] = &[
 ];
 
 pub const EFFECTS: &[EffectDef] = &[
-    effect!(dispellable_debuff, THUNDER_STRIKE).with_caster_sight(260, false),
+    effect!(dispellable_debuff, THUNDER_STRIKE)
+        .with_caster_sight(260, false)
+        .with_fixed_duration(),
     effect!(dispellable_debuff, THUNDER_STRIKE_SLOW).with_stat(stats::thunder_strike_slow),
     effect!(debuff, STATIC_STORM),
     EffectDef {

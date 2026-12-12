@@ -212,8 +212,7 @@ impl World {
                             Some(wave.caster),
                             Some(Inflictor::Ability(Ab::TINY_AVALANCHE)),
                             Some(u32::from(wave.stun_ticks)),
-                        )
-                        .with_ignore_sr(true),
+                        ),
                         ModifierAllegiance::Hostile,
                     );
                     self.ensure_stats(enemy);

@@ -130,7 +130,6 @@ impl ModifierFlags {
     pub const BREAKABLE: Self = Self(1 << 0);
     pub const PIERCES_IMMUNITY: Self = Self(1 << 1);
     pub const FIXED_DURATION: Self = Self(1 << 2);
-    pub const IGNORE_SR: Self = Self(1 << 3);
     pub const REQUIRES_ACTIVE_ITEM: Self = Self(1 << 4);
     pub const DYNAMIC_ALLEGIANCE: Self = Self(1 << 5);
     const TICK_SCHEDULE_SHIFT: u32 = 6;
@@ -239,7 +238,7 @@ pub struct Modifier {
     pub ticks_left: Option<u32>,
     /// Ticks it was put on for, or last renewed for: set as it is put on.
     pub ticks_total: Option<u32>,
-    /// Packed lifecycle flags (`BREAKABLE`, `PIERCES_IMMUNITY`, `FIXED_DURATION`, `IGNORE_SR`,
+    /// Packed lifecycle flags (`BREAKABLE`, `PIERCES_IMMUNITY`, `FIXED_DURATION`,
     /// `REQUIRES_ACTIVE_ITEM`, `DYNAMIC_ALLEGIANCE`, and 2-bit `TickSchedule`).
     pub flags: ModifierFlags,
     /// Subtract this fraction from the whole amount for shields and damage ledgers.
@@ -403,11 +402,6 @@ impl Modifier {
     }
 
     #[inline]
-    pub const fn ignore_sr(&self) -> bool {
-        self.flags.has(ModifierFlags::IGNORE_SR)
-    }
-
-    #[inline]
     pub const fn requires_active_item(&self) -> bool {
         self.flags.has(ModifierFlags::REQUIRES_ACTIVE_ITEM)
     }
@@ -425,13 +419,6 @@ impl Modifier {
     #[inline]
     pub const fn is_leashed(&self) -> bool {
         self.flags.has(ModifierFlags::LEASHED)
-    }
-
-    #[inline]
-    #[must_use]
-    pub const fn with_ignore_sr(mut self, on: bool) -> Self {
-        self.flags = self.flags.with_set(ModifierFlags::IGNORE_SR, on);
-        self
     }
 
     #[inline]
@@ -585,8 +572,10 @@ impl Modifier {
         let mut flags = ModifierFlags::NONE;
         if let Some(def) = bota_core::effect_def(kind.effect_id()) {
             flags = flags.with_tick_schedule(def.tick_schedule);
-            flags.set(ModifierFlags::FIXED_DURATION, def.fixed_duration);
-            flags.set(ModifierFlags::IGNORE_SR, def.ignore_status_resistance);
+            flags.set(
+                ModifierFlags::FIXED_DURATION,
+                def.resist == bota_core::Resist::Fixed,
+            );
             flags.set(ModifierFlags::DYNAMIC_ALLEGIANCE, def.dynamic_allegiance);
         }
         if let Some(t) = item_mod {

@@ -56,13 +56,16 @@ impl EffectAudience {
     }
 }
 
+pub mod resist;
+
 /// How status resistance and debuff amplification treat the duration of an effect.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Resist {
     /// The target's status resistance and the caster's debuff amplification scale it.
     #[default]
     Scaled,
-    /// It lasts as long as it was given.
+    /// It lasts as long as it was given: a countdown that fires a resisted effect later, a lifetime Dota fixes, or a
+    /// pulse carrier whose beats are resisted one by one as they fire.
     Fixed,
 }
 
@@ -97,10 +100,8 @@ pub struct EffectDef {
     pub stack: StackPolicy,
     pub tick_schedule: TickSchedule,
     pub break_policy: BreakPolicy,
-    /// Whether buff duration amplification and status resistance leave its duration fixed.
-    pub fixed_duration: bool,
-    /// Whether target status resistance and caster debuff amp ignore its duration.
-    pub ignore_status_resistance: bool,
+    /// How status resistance, debuff amplification and buff duration amplification treat its duration.
+    pub resist: Resist,
     /// Whether its allegiance (Friendly vs Hostile) is derived from caster-vs-target relation.
     pub dynamic_allegiance: bool,
     pub audience: EffectAudience,
@@ -162,14 +163,10 @@ impl EffectDef {
         self
     }
 
-    /// How status resistance and debuff amplification treat its duration. Until a row says it itself, this is
-    /// read off the two flags that say it today: [`Self::fixed_duration`] and [`Self::ignore_status_resistance`].
-    pub const fn resist(&self) -> Resist {
-        if self.fixed_duration || self.ignore_status_resistance {
-            Resist::Fixed
-        } else {
-            Resist::Scaled
-        }
+    /// Its duration is never scaled, whatever resistance or amplification its wearer or caster has.
+    pub(crate) const fn with_fixed_duration(mut self) -> Self {
+        self.resist = Resist::Fixed;
+        self
     }
 
     /// Effective stacking policy, folding legacy `per_source: true` into [`StackPolicy::PerSource`].
@@ -198,8 +195,7 @@ pub(crate) const fn buff(id: u16, key: &'static str) -> EffectDef {
         stack: StackPolicy::Legacy,
         tick_schedule: TickSchedule::AfterInterval,
         break_policy: BreakPolicy::GateTrigger,
-        fixed_duration: false,
-        ignore_status_resistance: false,
+        resist: Resist::Scaled,
         dynamic_allegiance: false,
         audience: EffectAudience::Public,
         caster_vision: 0,
@@ -347,7 +343,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
     )),
     hidden(65, "modifier_fountain_passive"),
     EffectDef {
-        ignore_status_resistance: true,
+        resist: Resist::Fixed,
         ..debuff(66, "modifier_fountain_fury_swipes_damage_increase")
     },
     EffectDef {
@@ -472,7 +468,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
     dispellable_debuff(171, "modifier_item_orb_of_corrosion_debuff"),
     buff(172, "modifier_item_satanic_unholy"),
     EffectDef {
-        fixed_duration: true,
+        resist: Resist::Fixed,
         ..buff(
             crate::ITEM_DEBUFF_IMMUNITY_EFFECT.0,
             "modifier_black_king_bar_immune",
@@ -516,12 +512,12 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
     fleeting(206, "modifier_item_hurricane_pike_range"),
     EffectDef {
         dynamic_allegiance: true,
-        fixed_duration: true,
+        resist: Resist::Fixed,
         ..fleeting(207, "modifier_eul_cyclone")
     },
     EffectDef {
         dynamic_allegiance: true,
-        fixed_duration: true,
+        resist: Resist::Fixed,
         ..fleeting(208, "modifier_wind_waker")
     },
     buff(209, "modifier_item_sphere_target"),
@@ -532,7 +528,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
     // Silver Edge phases its user from the start of the fade; Shadow Blade only once it hides.
     buff(214, "modifier_item_silver_edge_windwalk").with_states(StateRow::always(State::PHASED)),
     EffectDef {
-        ignore_status_resistance: true,
+        resist: Resist::Fixed,
         ..dispellable_debuff(215, "modifier_item_dustofappearance")
     },
     dispellable_debuff(216, "modifier_item_caduceus_slow"),
@@ -600,6 +596,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
     dispellable_debuff(1059, "modifier_fel_beast_haunt"),
     EffectDef {
         per_source: true,
+        resist: Resist::Fixed,
         ..dispellable_debuff(1060, "modifier_item_vile_phial_counter")
     },
     dispellable_debuff(1061, "modifier_gungnir_debuff"),
@@ -709,21 +706,6 @@ pub fn effect_def(id: EffectId) -> Option<&'static EffectDef> {
     EFFECTS.get(usize::from(id.0)).filter(|def| !def.retired)
 }
 
-/// Whether a periodic effect keeps its fixed tick cadence when shortened by
-/// status resistance instead of compressing intervals to preserve total ticks.
-#[inline]
-pub const fn keeps_dot_interval(id: EffectId) -> bool {
-    matches!(
-        id,
-        EffectId::GORGON_GRASP_ROOT
-            | EffectId::ARCTIC_BURN_SLOW
-            | EffectId::ZEUS_CLOUD
-            | EffectId::LICH_FROST_SHIELD
-            | EffectId::LICH_ICE_SPIRE
-            | EffectId::DARK_SEER_ION_SHELL
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -736,21 +718,44 @@ mod tests {
     #[test]
     fn a_plain_debuff_has_its_duration_scaled() {
         let stun = effect_def(EffectId::STUNNED).expect("the generic stun is an effect");
-        assert_eq!(stun.resist(), Resist::Scaled);
+        assert_eq!(stun.resist, Resist::Scaled);
     }
 
     #[test]
-    fn an_effect_with_a_fixed_duration_keeps_its_duration() {
-        let cyclone = effect_def(EffectId::CYCLONE).expect("Eul's cyclone is an effect");
-        assert!(cyclone.fixed_duration);
-        assert_eq!(cyclone.resist(), Resist::Fixed);
+    fn a_countdown_a_lifetime_and_a_pulse_carrier_keep_their_duration() {
+        for carrier in [
+            EffectId::CURSED_CROWN,
+            EffectId::LAST_WORD,
+            EffectId::COLD_FEET,
+            EffectId::DREAM_COIL,
+            EffectId::DOOM,
+            EffectId::WINTERS_CURSE_AURA,
+            EffectId::COLD_SNAP,
+            EffectId::POISON_TOUCH,
+            EffectId::VENOMANCER_VENOMOUS_GALE,
+            EffectId::QOP_SHADOW_STRIKE,
+            EffectId::THUNDER_STRIKE,
+            EffectId::ENIGMA_MALEFICE,
+            EffectId::CYCLONE,
+            EffectId::DUST_OF_APPEARANCE,
+        ] {
+            let row = effect_def(carrier).expect("the carrier is an effect");
+            assert_eq!((carrier, row.resist), (carrier, Resist::Fixed));
+        }
     }
 
     #[test]
-    fn an_effect_ignoring_status_resistance_keeps_its_duration() {
-        let dust =
-            effect_def(EffectId::DUST_OF_APPEARANCE).expect("Dust of Appearance is an effect");
-        assert!(dust.ignore_status_resistance);
-        assert_eq!(dust.resist(), Resist::Fixed);
+    fn what_a_carrier_fires_is_resisted_when_it_fires() {
+        for fired in [
+            EffectId::STUNNED,
+            EffectId::COLD_FEET_FREEZE,
+            EffectId::LAST_WORD_SILENCE,
+            EffectId::DREAM_COIL_BREAK_STUN,
+            EffectId::THUNDER_STRIKE_SLOW,
+            EffectId::PHANTOMS_EMBRACE_DEBUFF,
+        ] {
+            let row = effect_def(fired).expect("the sub-effect is an effect");
+            assert_eq!((fired, row.resist), (fired, Resist::Scaled));
+        }
     }
 }

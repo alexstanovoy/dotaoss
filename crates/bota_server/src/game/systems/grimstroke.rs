@@ -17,9 +17,11 @@ use bota_proto::{
 };
 
 use super::illusion::{IllusionLifetime, IllusionSpec};
+use super::modifiers::ApplyCtx;
 use crate::engine::{Fnv, Specimen, StateHash};
 use crate::game::{
-    Dispel, DispelPower, Entity, Landed, RemovalReason, UnitCast, UnitOrder, World, wire_id,
+    AbilityModifier, Dispel, DispelPower, Entity, Landed, RemovalReason, UnitCast, UnitOrder,
+    World, wire_id,
 };
 use bota_core::heroes::grimstroke::data::{
     GRIMSTROKE_DARK_ARTISTRY_V, GRIMSTROKE_DARK_PORTRAIT_V, GRIMSTROKE_INK_CREATURE_V,
@@ -867,12 +869,11 @@ impl World {
     fn latch_phantom(&mut self, ph: &mut EmbracePhantom) {
         ph.phase = PhantomPhase::Latched;
         let silence = Mk::state(Ef::PHANTOMS_EMBRACE_DEBUFF, ModFlags::SILENCED);
-        self.apply_ability_mod(
-            ph.target,
-            silence,
-            Some(ph.owner),
-            Ab::PHANTOMS_EMBRACE,
-            Some(ph.ticks_left),
+        // The phantom holds on as long as the silence does: it is resisted once, here, where it latches.
+        ph.ticks_left = self.resisted_ticks_on(ph.target, Some(ph.owner), silence, ph.ticks_left);
+        self.apply_modifier(
+            ApplyCtx::fixed(ph.target),
+            silence.input(Some(ph.owner), Ab::PHANTOMS_EMBRACE, Some(ph.ticks_left)),
         );
         self.ensure_stats(ph.target);
     }

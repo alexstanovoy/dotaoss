@@ -6,6 +6,7 @@ use bota_proto::{
     AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, UnitKind, Vec2,
 };
 
+use super::modifiers::ApplyCtx;
 use crate::engine::Entity;
 use crate::game::carriers::Carrier;
 use crate::game::{
@@ -221,8 +222,8 @@ impl World {
             incoming.ticks_left = Some(existing_left);
             incoming.ticks_total = Some(existing_left);
         }
-        incoming = incoming.with_ignore_sr(true);
-        self.put_modifier(on, incoming);
+        // Resisted above, where it is compared with what the target already wears.
+        self.apply_modifier(ApplyCtx::fixed(on), incoming);
         self.ensure_stats(on);
 
         let puddle_radius = self.widened_of(

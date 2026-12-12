@@ -1951,8 +1951,7 @@ impl World {
                     Some(attacker),
                     Some(Inflictor::Item(VILE_PHIAL)),
                     Some(def.value_ticks("counter_duration").max(1)),
-                )
-                .with_ignore_sr(true),
+                ),
             );
         }
     }

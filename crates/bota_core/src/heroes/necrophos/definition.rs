@@ -15,11 +15,11 @@ hero_entry!(
         },
         debuff(243, "modifier_necrolyte_ghost_shroud_aura_effect"),
         EffectDef {
-            ignore_status_resistance: true,
+            resist: crate::Resist::Fixed,
             ..debuff(244, "modifier_necrolyte_heartstopper_aura_effect")
         },
         EffectDef {
-            ignore_status_resistance: true,
+            resist: crate::Resist::Fixed,
             ..debuff(245, "modifier_necrolyte_reapers_scythe")
         },
         gathered(246, "modifier_necrolyte_reapers_scythe_kill_counter"),

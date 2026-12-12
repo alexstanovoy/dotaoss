@@ -639,6 +639,10 @@ fn what_the_sides_are_shown_never_changes_the_simulation() {
 /// Unit states from one derivation (the fountain's respawn protection disarming and making attack
 /// immune, every stun its modifier holds told as one, a grip's stun told) move encoded stream
 /// digests and final digests of all seven seeds; every world hash stays bit-identical.
+/// The duration policy of an effect is one flag (`FIXED_DURATION`) on its modifiers now, and a DoT
+/// shortened by status resistance no longer re-times its beats, both of which the world hash
+/// reads: only the world hashes of `dota` seed 1 (ticks 12000, 16500) and `demo` seed 4 (ticks
+/// 9000, 15000, 18000 and its final digest) move; no encoded stream and no other checkpoint moves.
 const PINS: [Pinned; 7] = [
     Pinned {
         map: MapId(0),
@@ -653,10 +657,10 @@ const PINS: [Pinned; 7] = [
             (7500, 0xe62f_7670_c449_1409, 0x645f_e694_c701_58d8),
             (9000, 0x60ca_537c_4a47_09c6, 0x09b3_595a_d161_6861),
             (10500, 0x48e5_26cb_98cf_1756, 0x2bf9_77f1_66af_fa94),
-            (12000, 0xec45_e355_5f04_6055, 0x1e17_3e31_968f_37c5),
+            (12000, 0x5f4a_ca4d_c2f4_7839, 0x1e17_3e31_968f_37c5),
             (13500, 0xeffd_e88c_6b31_7204, 0xa504_391b_a516_09fb),
             (15000, 0xf1a4_c8c9_0368_b9bb, 0xddcc_176c_fe61_188f),
-            (16500, 0xdb61_3dd4_78c7_6206, 0x9871_acc8_7bd9_665d),
+            (16500, 0x171d_8fbc_a2d1_15e2, 0x9871_acc8_7bd9_665d),
             (18000, 0x9966_ff0a_bf4a_8319, 0x0605_8cbf_67d7_825f),
         ],
         last: 0xd37a_89f6_a316_059d,
@@ -714,15 +718,15 @@ const PINS: [Pinned; 7] = [
             (4500, 0x5619_90ff_2455_6c34, 0x97b8_d22c_8880_8c14),
             (6000, 0xfe7d_b43b_e539_6fdb, 0x0e38_0179_9c72_366c),
             (7500, 0xad75_cb2b_73cc_5a5d, 0x9c06_9a52_5dad_4ee5),
-            (9000, 0x4f3f_98ec_c1c9_c784, 0x4ede_09d6_012d_7359),
+            (9000, 0x6d60_6540_3f83_cff0, 0x4ede_09d6_012d_7359),
             (10500, 0xca73_6597_fc07_707f, 0x6eea_d017_5130_c222),
             (12000, 0xdc91_ef81_b0e0_bf13, 0xb28a_8894_3428_3b02),
             (13500, 0x9271_df80_035d_a338, 0xb49d_2e2a_f174_5d43),
-            (15000, 0x86d9_6e97_18e7_a2d6, 0x3c85_c733_26c1_ed9f),
+            (15000, 0x8eba_e02a_9e55_7296, 0x3c85_c733_26c1_ed9f),
             (16500, 0xb3c4_2bda_8cdf_267a, 0xeaa3_ce93_c5f9_c8a0),
-            (18000, 0xa316_9dd0_9fd3_27dc, 0xb652_bf56_75f0_2c9c),
+            (18000, 0xe3e5_9c61_d298_b828, 0xb652_bf56_75f0_2c9c),
         ],
-        last: 0x3f71_f23a_0b5a_678c,
+        last: 0x40d3_9360_6f7d_112c,
     },
     Pinned {
         map: MapId(0),

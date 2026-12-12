@@ -193,7 +193,7 @@ const EFFECTS: &[EffectDef] = &[
     effect!(orb_effect, INVOKER_QUAS_INSTANCE).with_stat(stats::quas_instance),
     effect!(orb_effect, INVOKER_WEX_INSTANCE).with_stat(stats::wex_instance),
     effect!(orb_effect, INVOKER_EXORT_INSTANCE).with_stat(stats::exort_instance),
-    effect!(dispellable_debuff, COLD_SNAP),
+    effect!(dispellable_debuff, COLD_SNAP).with_fixed_duration(),
     effect!(buff, GHOST_WALK).with_stat(stats::ghost_walk),
     effect!(crate::effect::debuff, GHOST_WALK_SLOW).with_stat(stats::ghost_walk_slow),
     effect!(dispellable_debuff, INVOKER_TORNADO),

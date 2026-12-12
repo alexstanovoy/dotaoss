@@ -33,7 +33,7 @@ pub const ABILITIES: &[AbilityDef] = &[
 
 pub const EFFECTS: &[EffectDef] = &[
     EffectDef {
-        ignore_status_resistance: true,
+        resist: crate::Resist::Fixed,
         ..effect!(debuff, SHADOW_DEMON_DISRUPTION)
     },
     effect!(dispellable_debuff, SHADOW_DEMON_DISSEMINATE),

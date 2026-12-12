@@ -242,7 +242,7 @@ fn dream_coil_leash_break_scepter_rapid_fire_through_disarm_stun_status_resist_a
     });
     s.expect_no_effect(foe, Ef::DREAM_COIL);
 
-    // 50% status resistance halves L1 Dream Coil leash (5s -> 2.5s); ResetHero cleans up.
+    // Status resistance leaves L1 Dream Coil's 5s leash as it is (Dota fixes the lifetime of the ultimate); ResetHero cleans up.
     let (mut s2, [puck2, foe2]) = arena([
         Seat::rad(HeroId::PUCK).level(6).learn(Ab::DREAM_COIL, 1),
         pudge(250),
@@ -260,9 +260,9 @@ fn dream_coil_leash_break_scepter_rapid_fire_through_disarm_stun_status_resist_a
         .until_cast();
     assert_duration_approx(
         s2.view(foe2).effect_remaining(Ef::DREAM_COIL).unwrap(),
-        2.5.s(),
-        150.ms(),
-        "50% status resist halves L1 Dream Coil",
+        5.s(),
+        33.ms(),
+        "50% status resist leaves L1 Dream Coil at its full 5s",
     );
     s2.hero(puck2).reset_hero();
     s2.expect_no_status(foe2, StatusFlags::LEASHED);

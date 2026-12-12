@@ -9,7 +9,6 @@ use bota_testkit::{DurationExt, Seat, TestServer, arena_east};
 /// Thunder Strike's four strikes are spaced two seconds apart. Status resistance affects
 /// the brief strike slow, without ending the six-second strike sequence early.
 #[test]
-#[ignore = "pv3 RED: W07 G-ARCH-2 status resistance"]
 fn bota_bug_thunder_strike_keeps_its_strike_sequence_under_status_resistance() {
     let (mut s, [disruptor, ursa]) = TestServer::arena([
         Seat::rad(HeroId::DISRUPTOR)
@@ -54,7 +53,6 @@ fn bota_bug_duplicate_armlets_share_their_passive_armor_bonus() {
 /// Poison Touch's eight-second poison persists under status resistance rather than
 /// shortening the poison and compressing its damage beats.
 #[test]
-#[ignore = "pv3 RED: W07 G-ARCH-2 status resistance"]
 fn bota_bug_poison_touch_keeps_its_duration_under_status_resistance() {
     let (mut s, [dazzle, ursa]) = TestServer::arena([
         Seat::rad(HeroId::DAZZLE)

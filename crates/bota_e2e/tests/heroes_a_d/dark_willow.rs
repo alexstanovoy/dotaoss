@@ -221,7 +221,8 @@ fn cursed_crown_delayed_stun_status_resist_linkens_and_shard_brambles() {
     ])
     .build();
 
-    // 1. Base 4.0s delay; 2. 25% SR shortens to 3.0s; 3. Linken's blocks; 4. Shard -1.5s CD & early-dispel brambles.
+    // 1. Base 4.0s delay; 2. 25% SR leaves the countdown at 4.0s (Dota resists the stun it ends in, not the countdown);
+    // 3. Linken's blocks; 4. Shard -1.5s CD & early-dispel brambles.
     s.hero(d).cast_on(Ab::CURSED_CROWN, foe).until_cast();
     s.expect_effect(foe, Ef::CURSED_CROWN);
     s.advance(2.s());
@@ -241,9 +242,9 @@ fn cursed_crown_delayed_stun_status_resist_linkens_and_shard_brambles() {
         .refresh_hero(true, true)
         .cast_on(Ab::CURSED_CROWN, foe)
         .until_cast();
-    s.advance(2.85.s());
+    s.advance(3.7.s());
     assert!(!s.view(foe).is_stunned());
-    s.wait_for_status(foe, StatusFlags::STUNNED, 0.4.s());
+    s.wait_for_status(foe, StatusFlags::STUNNED, 0.5.s());
     s.wait_status_end(foe, StatusFlags::STUNNED);
     s.hero(d)
         .clear_modifiers(foe)
