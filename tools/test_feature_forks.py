@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+import tomllib
 from unittest import mock
 
 import feature_forks
@@ -66,6 +67,40 @@ class FeatureForkTests(unittest.TestCase):
         names = [line for line in output.splitlines() if line and not line.startswith(" ")]
         self.assertIn("shared v0.1.0", names)
         self.assertNotIn("a v0.1.0", names, "a itself, built with its own group's feature, is no fork")
+
+
+class UnifierTests(unittest.TestCase):
+    def test_a_locked_package_keeps_only_its_used_version_and_resolved_features(self):
+        graph = """root v1.0.0 (/project)|
+|-- dep v1.0.0|old
+`-- dep v2.0.0|used
+"""
+        generated = feature_forks.unifier([graph], locked={"dep 2.0.0", "gone"})
+        self.assertEqual(tomllib.loads(generated)["dependencies"], {
+            "dep": {"version": "=2.0.0", "default-features": False, "features": ["used"]},
+        })
+
+    def test_feature_union_aligns_shared_packages_and_leaves_host_tools_off_target(self):
+        first = """root v1.0.0 (/project)|
+|-- shared v1.0.0|a
+|-- codec-derive v2.0.0 (proc-macro)|
+|   `-- syntax v2.1.0|parse
+[build-dependencies]
+`-- shared v1.0.0|host
+"""
+        second = """root v1.0.0 (/project)|extra
+|-- shared v1.0.0|a,b
+[build-dependencies]
+|-- syntax v2.1.0|parse,print
+`-- shared v1.0.0|host
+"""
+        generated = feature_forks.unifier([first, second])
+        manifest = tomllib.loads(generated)
+        self.assertEqual(set(manifest["dependencies"]), {"shared"})
+        self.assertEqual(manifest["dependencies"]["shared"]["features"], ["a", "b", "host"])
+        self.assertEqual(manifest["build-dependencies"]["syntax"]["features"], ["parse", "print"])
+        self.assertNotIn("root", manifest["dependencies"])
+        self.assertEqual(feature_forks.unifier([second, first]), generated)
 
 
 if __name__ == "__main__":
