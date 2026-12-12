@@ -10,7 +10,7 @@
 //! 6966 build; `[PN v]` Valve's patch notes of version `v`; `[LIQ page]`
 //! Liquipedia's article (read 2026-11-06).
 
-use bota_proto::{Fixed, ObjectiveKind, UnitKind};
+use bota_proto::{ObjectiveKind, UnitKind};
 
 use crate::roshan_data::ROSHAN_UNIT as U;
 use crate::unit::BARE_UNIT;
@@ -30,10 +30,7 @@ pub const ROSHAN: UnitDef = UnitDef {
     forced_move_immune: true,
     base_level: U.first("Level").int() as u8,
     max_hp: U.first("StatusHealth").int(),
-    hp_regen: Fixed::from_ratio(
-        U.first("StatusHealthRegen").int(),
-        rules::TICKS_PER_SECOND as i32,
-    ),
+    hp_regen: crate::per_tick_of(U.first("StatusHealthRegen")),
     damage: U.first("AttackDamageMin").int(),
     damage_spread: U.first("AttackDamageMax").int() - U.first("AttackDamageMin").int(),
     attack_range: U.first("AttackRange").int(),
@@ -150,15 +147,11 @@ pub(crate) const ROSHAN_ARMOR_AURA: crate::Aura = crate::Aura {
     whom: crate::Whom::Allies,
     reaches: crate::Reach::Living,
     radius: crate::roshan_data::ROSHAN_DEVOTION.first("radius").int(),
-    linger: rules::TICKS_PER_SECOND / 2,
+    linger: rules::AURA_LINGER_TICKS,
     breakable: false,
     invulnerable: false,
     water: false,
-    growth_clock: Some(crate::GrowthClock {
-        first_after_horn: 60 * rules::TICKS_PER_SECOND,
-        period: 60 * rules::TICKS_PER_SECOND,
-        cap: u32::MAX,
-    }),
+    growth_clock: Some(crate::GrowthClock::per_minute(bota_proto::TickRate::DOTA)),
     modifier: crate::AuraModifier::ArmorGrowth {
         hundredths_per_step: 40,
         effect: bota_proto::EffectId(82),

@@ -567,7 +567,7 @@ const SYSTEM_ABILITIES: &[AbilityDef] = &[
         aim: Aim::Unit,
         point: 300,
         backswing: 500,
-        cooldown: &[15 * rules::TICKS_PER_SECOND; 3],
+        cooldown: &[rules::dota_ticks(rules::seconds(15)); 3],
         mana: &[0, 0, 0],
         range: 600,
         at_an_enemy: true,

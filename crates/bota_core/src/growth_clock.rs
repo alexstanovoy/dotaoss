@@ -8,6 +8,15 @@ pub struct GrowthClock {
     pub cap: u32,
 }
 impl GrowthClock {
+    pub const fn per_minute(rate: bota_proto::TickRate) -> Self {
+        let minute = rate.ticks(crate::rules::MINUTE).count();
+        Self {
+            first_after_horn: minute,
+            period: minute,
+            cap: u32::MAX,
+        }
+    }
+
     pub fn count(self, clock: u32, schedule: impl Into<MatchSchedule>) -> u32 {
         let schedule = schedule.into();
         assert!(self.period > 0);

@@ -1,6 +1,6 @@
 //! What a death pays and what may be put out by its own side.
 
-use bota_proto::{Attribute, Fixed, ItemId, SlotId, UnitKind};
+use bota_proto::{Attribute, Fixed, ItemId, SlotId, TickRate, Ticks, UnitKind};
 
 use crate::{HeldItem, ITEMS, ItemDef, item_def, kind_def, rules};
 
@@ -21,19 +21,32 @@ pub fn deniable(kind: UnitKind, hp: Fixed, max_hp: Fixed) -> bool {
 /// it down, in that order, as in Dota.
 #[inline]
 pub fn respawn_wait(level: u8, penalty: u32, by_neutrals: bool) -> u32 {
+    respawn_wait_at(level, Ticks::new(penalty), by_neutrals, TickRate::DOTA).count()
+}
+
+pub fn respawn_wait_at(level: u8, penalty: Ticks, by_neutrals: bool, rate: TickRate) -> Ticks {
     let at = usize::from(level.max(1) - 1).min(rules::RESPAWN_SECONDS.len() - 1);
-    let wait = (rules::RESPAWN_SECONDS[at] * rules::TICKS_PER_SECOND).saturating_add(penalty);
+    let wait = rate.ticks(bota_proto::GameSpan::from_millis(
+        rules::RESPAWN_SECONDS[at] * 1000,
+    ));
+    let total = Ticks::new(wait.count().saturating_add(penalty.count()));
     if by_neutrals {
-        wait.max(rules::NEUTRAL_KILL_RESPAWN_SECONDS * rules::TICKS_PER_SECOND)
+        total.max(rate.ticks(rules::NEUTRAL_KILL_RESPAWN))
     } else {
-        wait
+        total
     }
 }
 
-/// Source 2's binary32 reset timer loses pulses to rounding, yielding 174–176 gold per 120 seconds.
-/// Bota keeps nominal 90 GPM with one integer award every 20 ticks after the horn.
+/// Total passive income after the horn. Dota's reset timer loses pulses to rounding.
+/// Count cumulative payment deadlines strictly before the next half-tick boundary.
+pub fn passive_gold_through(elapsed: Ticks, rate: TickRate) -> i32 {
+    let boundary = 2 * u64::from(elapsed.count()) + 1;
+    ((boundary * rules::PASSIVE_GOLD_PER_MINUTE - 1) / (2 * 60 * u64::from(rate.per_second())))
+        as i32
+}
+
 pub fn passive_gold_by(ticks: u32) -> i32 {
-    (ticks / rules::PASSIVE_GOLD_INTERVAL) as i32
+    passive_gold_through(Ticks::new(ticks), TickRate::DOTA)
 }
 
 pub fn passive_gold_at(ticks: u32) -> i32 {
@@ -479,7 +492,7 @@ const fn recipe_fits(parts: &[ItemId]) -> bool {
 mod tests {
     #[test]
     fn passive_gold_pays_one_per_twenty_ticks_without_a_time_ramp() {
-        let window = 120 * crate::rules::TICKS_PER_SECOND;
+        let window = 120 * u32::from(bota_proto::TickRate::DOTA.per_second());
         assert_eq!(super::passive_gold_at(0), 0);
         assert_eq!(super::passive_gold_at(19), 0);
         assert_eq!(super::passive_gold_at(20), 1);

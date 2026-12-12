@@ -1,6 +1,6 @@
 //! Rank and upgrade values for abilities with a replenishing pool.
 
-use bota_proto::AbilityId as A;
+use bota_proto::{AbilityId as A, GameSpan, TickRate};
 
 use crate::Lv;
 use crate::heroes::{
@@ -52,13 +52,17 @@ pub struct AbilityChargeSpec {
 
 /// Minimum cast interval retained while the ability uses charges.
 pub const fn charged_cast_interval(ability: A) -> Option<u32> {
+    charged_cast_interval_at(ability, TickRate::DOTA)
+}
+
+pub const fn charged_cast_interval_at(ability: A, rate: TickRate) -> Option<u32> {
     Some(match ability {
         A::FIRE_REMNANT | A::PROXIMITY_MINES | A::IMPALEMENT_ARTS => return None,
         A::DISRUPTION | A::EARTHSHOCK => return None,
-        A::CRYPT_SWARM => crate::rules::TICKS_PER_SECOND,
-        A::ESCAPE_ACT => 15,
-        A::ROCKET_FLARE => crate::ticks_of_ms(250),
-        A::RUPTURE | A::RESONANT_PULSE => crate::ticks_of_ms(250),
+        A::CRYPT_SWARM => rate.ticks(crate::rules::seconds(1)).count(),
+        A::ESCAPE_ACT => rate.ticks(GameSpan::from_millis(500)).count(),
+        A::ROCKET_FLARE => rate.ticks(GameSpan::from_millis(250)).count(),
+        A::RUPTURE | A::RESONANT_PULSE => rate.ticks(GameSpan::from_millis(250)).count(),
         A::DEMONIC_PURGE => 0,
         A::DEAD_SHOT | A::SPECTRAL_SLUG => 1,
         _ => 0,

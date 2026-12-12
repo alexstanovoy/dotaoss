@@ -837,7 +837,7 @@ pub(crate) const fn item_digest(def: &ItemDef) -> u64 {
         slice 0xE0 => auras |h, a| h.item_aura(*a),
         slice 0xE1 => modifiers |h, m| h.item_modifier(*m),
         slice 0xD9 => carried_levels |h, c| h.carried(*c),
-        channel_ms => |h| if channel_ms != 0 && (channel_ms as u64) * (crate::rules::TICKS_PER_SECOND as u64) != (duration as u64) * 1000 {
+        channel_ms => |h| if channel_ms != 0 && (channel_ms as u64) * (bota_proto::TickRate::DOTA.per_second() as u64) != (duration as u64) * 1000 {
             h.u64(0xDA).u64(channel_ms as u64)
         } else { h },
         some 0xEE => proximity_cooldown |h, crate::ProximityCooldown { radius, accel_pct }| digest_fields!(h, int radius, int accel_pct),

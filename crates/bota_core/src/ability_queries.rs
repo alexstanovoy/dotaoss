@@ -1,6 +1,6 @@
 //! Pure catalogue timing queries, preserving imported milliseconds where available.
 use crate::{AbilityValue, Bonus, Dec, Ms, heroes, rules};
-use bota_proto::{AbilityId, ItemId};
+use bota_proto::{AbilityId, ItemId, TickRate, Ticks};
 
 /// Multiplier ceiling for [`AbilityDef::resisted_channel`](crate::AbilityDef::resisted_channel)
 /// channels: negative status resistance clamps at -100% (2x) and caster debuff amplification can
@@ -177,24 +177,26 @@ pub fn ability_channel_time(id: AbilityId, level: u8) -> Option<Ms> {
             .or_else(|| data.channel.last())
             .copied();
     }
-    Some(Ms(
-        (u64::from(definition.duration) * 1000 / u64::from(rules::TICKS_PER_SECOND))
-            .min(u64::from(u32::MAX)) as u32,
-    ))
+    channel_span(definition.duration)
 }
+
 /// O(1). Returns imported millisecond channel time when present, otherwise tick duration.
 pub fn item_channel_time(id: ItemId) -> Option<Ms> {
-    crate::item_def(id).map(|definition| {
-        if definition.channel_ms != 0 {
-            Ms(definition.channel_ms)
-        } else {
-            Ms(
-                (u64::from(definition.duration) * 1000 / u64::from(rules::TICKS_PER_SECOND))
-                    .min(u64::from(u32::MAX)) as u32,
-            )
-        }
-    })
+    let definition = crate::item_def(id)?;
+    if definition.channel_ms != 0 {
+        Some(Ms(definition.channel_ms))
+    } else {
+        channel_span(definition.duration)
+    }
 }
+
+fn channel_span(duration: u32) -> Option<Ms> {
+    TickRate::DOTA
+        .span(Ticks::new(duration))
+        .ok()
+        .map(|span| Ms(span.millis()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -212,7 +214,9 @@ mod tests {
     fn every_current_item_channel_retains_exact_whole_second_precision() {
         for item in &crate::ITEMS {
             assert!(
-                item.duration.is_multiple_of(rules::TICKS_PER_SECOND) || item.channel_ms != 0,
+                item.duration
+                    .is_multiple_of(u32::from(TickRate::DOTA.per_second()))
+                    || item.channel_ms != 0,
                 "{} needs imported millisecond channel metadata",
                 item.key
             );

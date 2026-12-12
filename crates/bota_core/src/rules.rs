@@ -53,8 +53,8 @@ pub(crate) const fn dota_ticks(span: GameSpan) -> u32 {
     TickRate::DOTA.ticks(span).count()
 }
 
-/// Twenty simulation ticks per gold at the nominal 90 gold per minute.
-pub const PASSIVE_GOLD_INTERVAL: u32 = 20;
+/// Nominal gold per minute, paid one gold at a time.
+pub const PASSIVE_GOLD_PER_MINUTE: u64 = 90;
 
 /// What a rate or an amplification is worth at nominal, in basis points.
 pub const NOMINAL_BP: i32 = 10_000;
@@ -645,8 +645,10 @@ pub const FLAGBEARER_BONUS_RADIUS: i32 = 1500;
 /// from 22 to 20"; the game's attribute constants, STR HP 20).
 pub const HP_PER_STRENGTH: i32 = 20;
 /// Health per tick one point of strength mends.
-pub const HP_REGEN_PER_STRENGTH: Fixed =
-    Fixed::from_ratio(1, 10 * TickRate::DOTA.per_second() as i32);
+pub const HP_REGEN_PER_STRENGTH: Fixed = hp_regen_per_strength(TickRate::DOTA);
+pub const fn hp_regen_per_strength(rate: TickRate) -> Fixed {
+    Fixed::from_ratio(1, 10 * rate.per_second() as i32)
+}
 /// Armor one point of agility adds.
 pub const ARMOR_PER_AGILITY: Fixed = Fixed::from_ratio(1, 6);
 /// Attack speed one point of agility adds.
@@ -654,8 +656,10 @@ pub const ATTACK_SPEED_PER_AGILITY: i32 = 1;
 /// Mana one point of intelligence adds.
 pub const MANA_PER_INTELLIGENCE: i32 = 12;
 /// Mana per tick one point of intelligence mends.
-pub const MANA_REGEN_PER_INTELLIGENCE: Fixed =
-    Fixed::from_ratio(1, 20 * TickRate::DOTA.per_second() as i32);
+pub const MANA_REGEN_PER_INTELLIGENCE: Fixed = mana_regen_per_intelligence(TickRate::DOTA);
+pub const fn mana_regen_per_intelligence(rate: TickRate) -> Fixed {
+    Fixed::from_ratio(1, 20 * rate.per_second() as i32)
+}
 /// Attack damage one whole point of the primary attribute adds (see [`crate::primary_damage`]).
 pub const DAMAGE_PER_PRIMARY: i32 = 1;
 /// Attack damage one point of any attribute adds to a Universal hero, as a rational
@@ -735,9 +739,9 @@ pub const HERO_MANA_PER_LEVEL: i32 = 8;
 /// Extra attack damage per level past the first, before the primary attribute.
 pub const HERO_ATTACK_DAMAGE_PER_LEVEL: i32 = 3;
 /// Health per tick a hero mends before strength.
-pub const HERO_HP_REGEN: Fixed = Fixed::from_ratio(1, 4 * TickRate::DOTA.per_second() as i32);
+pub const HERO_HP_REGEN: Fixed = crate::per_tick_of(crate::Dec::of("0.25"));
 /// Mana per tick a hero mends before intelligence.
-pub const HERO_MANA_REGEN: Fixed = Fixed::from_ratio(1, 4 * TickRate::DOTA.per_second() as i32);
+pub const HERO_MANA_REGEN: Fixed = crate::per_tick_of(crate::Dec::of("0.25"));
 /// Highest hero level.
 pub const HERO_MAX_LEVEL: u8 = 30;
 /// Total experience required at each level in 7.42, indexed by `level - 1`.
@@ -757,7 +761,8 @@ pub const RESPAWN_SECONDS: [u32; 25] = [
 /// The least a hero waits once neutral creeps brought it down, in seconds
 /// (Dota: "dying to neutral creeps sets respawn time to a minimum of 26s",
 /// Liquipedia "Death").
-pub const NEUTRAL_KILL_RESPAWN_SECONDS: u32 = 26;
+pub const NEUTRAL_KILL_RESPAWN: GameSpan = seconds(26);
+pub const NEUTRAL_KILL_RESPAWN_SECONDS: u32 = NEUTRAL_KILL_RESPAWN.millis() / 1000;
 /// What every buyback costs before the seat's net worth counts (Dota 7.41f:
 /// `200 + net worth / 13`, since 7.29).
 pub const BUYBACK_BASE_COST: i32 = 200;
@@ -797,8 +802,7 @@ pub const MELEE_CREEP_BOUNTY: GoldRange = GoldRange::new(34, 39);
 /// Melee creep experience.
 pub const MELEE_CREEP_XP: i32 = 57;
 /// Health per tick a melee creep mends; half a point a second.
-pub const MELEE_CREEP_HP_REGEN: Fixed =
-    Fixed::from_ratio(1, 2 * TickRate::DOTA.per_second() as i32);
+pub const MELEE_CREEP_HP_REGEN: Fixed = crate::per_tick_of(crate::Dec::of("0.5"));
 
 /// Ranged creep health.
 pub const RANGED_CREEP_HP: i32 = 300;
@@ -827,7 +831,7 @@ pub const RANGED_CREEP_BOUNTY: GoldRange = GoldRange::new(43, 52);
 /// Ranged creep experience.
 pub const RANGED_CREEP_XP: i32 = 69;
 /// Health per tick a ranged creep mends; two points a second.
-pub const RANGED_CREEP_HP_REGEN: Fixed = Fixed::from_ratio(2, TickRate::DOTA.per_second() as i32);
+pub const RANGED_CREEP_HP_REGEN: Fixed = crate::per_tick_of(crate::Dec::of("2"));
 
 /// Siege creep health.
 pub const SIEGE_CREEP_HP: i32 = 935;
@@ -930,7 +934,7 @@ pub const TOWER_ATTACK_SPEED: i32 = 110;
 /// A `MovementTurnRate` of 1 or more, in brads per tick (25.2 degrees a tick: no rate turns a body
 /// faster). A tower's KV carries it, but the tower class does not apply it;
 /// [`crate::unit_facing_policy`] determines whether this value reaches derived stats.
-pub const TOWER_TURN_RATE_BRADS: u16 = 4588;
+pub const TOWER_TURN_RATE_BRADS: u16 = crate::turn_rate_brads(crate::Dec::of("1"));
 /// Gold paid to the hero that strikes a tower down, on top of its team
 /// bounty, indexed by tier minus one: fixed since Dota 7.42 ("Buildings no longer have variable
 /// last hit bounties"; Tier 1 "decreased from 110-130 to 100", Tier 2 "130-150 to 125", Tier 3
@@ -1109,7 +1113,7 @@ pub const RAX_MELEE_HP: i32 = 2200;
 /// Melee barracks armor.
 pub const RAX_MELEE_ARMOR: i32 = 15;
 /// Health per tick a melee barracks mends; five a second.
-pub const RAX_MELEE_HP_REGEN: Fixed = Fixed::from_ratio(5, TickRate::DOTA.per_second() as i32);
+pub const RAX_MELEE_HP_REGEN: Fixed = crate::per_tick_of(crate::Dec::of("5"));
 /// Ranged barracks health.
 pub const RAX_RANGED_HP: i32 = 1300;
 /// Ranged barracks armor.
@@ -1149,7 +1153,7 @@ pub const FILLER_NIGHT_VISION: i32 = 600;
 /// Ancient health.
 pub const ANCIENT_HP: i32 = 4500;
 /// Health per tick the Ancient mends; twelve a second.
-pub const ANCIENT_HP_REGEN: Fixed = Fixed::from_ratio(12, TickRate::DOTA.per_second() as i32);
+pub const ANCIENT_HP_REGEN: Fixed = crate::per_tick_of(crate::Dec::of("12"));
 /// Ancient armor (`npc_dota_goodguys_fort`).
 pub const ANCIENT_ARMOR: i32 = 23;
 /// The Radiant Ancient's collision size, its own model's.
@@ -1305,10 +1309,10 @@ pub const TOWER_ATTACK_BACKSWING: u32 = TOWER_ATTACK_TIME - TOWER_ATTACK_POINT;
 pub const FOUNTAIN_ATTACK_BACKSWING: u32 = 0;
 /// How fast a unit turns, in brads per tick: a `MovementTurnRate` of 0.5, as
 /// [`crate::turn_rate_brads`] reads it (19.2 degrees a tick).
-pub const TURN_RATE_BRADS: u16 = 3495;
+pub const TURN_RATE_BRADS: u16 = crate::turn_rate_brads(crate::Dec::of("0.5"));
 /// How fast a quick unit turns, in brads per tick: a `MovementTurnRate` of
 /// 0.9, read the same way (24.3 degrees a tick).
-pub const FAST_TURN_RATE_BRADS: u16 = 4424;
+pub const FAST_TURN_RATE_BRADS: u16 = crate::turn_rate_brads(crate::Dec::of("0.9"));
 /// A unit starts a swing or non-instant cast only when facing within this error
 /// of its target, in brads: 11.5 degrees.
 pub const ATTACK_ANGLE_BRADS: u16 = 2094;

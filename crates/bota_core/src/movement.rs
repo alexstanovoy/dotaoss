@@ -1,6 +1,6 @@
 //! Deterministic integer geometry: stepping, turning, distances.
 
-use bota_proto::{Angle, Fixed, Order, Vec2};
+use bota_proto::{Angle, Fixed, Order, TickRate, Vec2};
 
 use crate::rules;
 
@@ -14,8 +14,12 @@ pub fn isqrt64(n: i64) -> i64 {
 /// The distance covered in one tick at a per-second speed.
 #[inline]
 pub fn per_tick(speed: Fixed) -> Fixed {
+    per_tick_at(speed, TickRate::DOTA)
+}
+
+pub const fn per_tick_at(speed: Fixed, rate: TickRate) -> Fixed {
     Fixed {
-        raw: speed.raw / rules::TICKS_PER_SECOND as i32,
+        raw: speed.raw / rate.per_second() as i32,
     }
 }
 

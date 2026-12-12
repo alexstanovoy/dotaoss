@@ -56,3 +56,59 @@ fn supplied_pregame_ticks_are_already_on_the_match_grid() {
         "pregame_ticks"
     );
 }
+
+#[test]
+fn one_second_of_movement_regen_and_attack_progress_uses_the_same_grid() {
+    use bota_proto::{Attributes, Fixed, GameSpan};
+    let rate = TickRate::new(20).unwrap();
+    assert_eq!(
+        crate::per_tick_at(Fixed::from_int(300), rate),
+        Fixed::from_int(15)
+    );
+    let attributes = Attributes {
+        strength: Fixed::from_int(10),
+        agility: Fixed::ZERO,
+        intelligence: Fixed::from_int(20),
+    };
+    let paid = crate::attribute_regen_at(attributes, rate);
+    assert_eq!(paid.hp, Fixed::from_ratio(1, 200) * attributes.strength);
+    assert_eq!(
+        paid.mana,
+        Fixed::from_ratio(1, 400) * attributes.intelligence
+    );
+    let attack = GameSpan::from_millis(1500);
+    assert_eq!(
+        crate::phase_ticks_left_at(attack, 500, Fixed::from_int(100), rate),
+        Some(Ticks::new(30))
+    );
+    assert_eq!(
+        crate::phase_ticks_left_at(
+            GameSpan::from_millis(u32::MAX),
+            0,
+            Fixed::ZERO,
+            TickRate::new(240).unwrap()
+        ),
+        None
+    );
+    assert_eq!(crate::Ms::secs("0.125").ticks_at(rate), Ticks::new(3));
+}
+
+#[test]
+fn respawn_and_income_keep_game_time_at_a_non_integral_gold_interval() {
+    let rate = TickRate::new(20).unwrap();
+    assert_eq!(
+        crate::respawn_wait_at(1, Ticks::new(17), false, rate),
+        Ticks::new(12 * 20 + 17)
+    );
+    assert_eq!(
+        crate::respawn_wait_at(1, Ticks::ZERO, true, rate),
+        Ticks::new(26 * 20)
+    );
+    // At 90 gold/minute the first three payments round from 13⅓, 26⅔ and 40 ticks.
+    for (tick, expected) in [(12, 0), (13, 1), (26, 1), (27, 2), (40, 3), (1200, 90)] {
+        assert_eq!(
+            crate::passive_gold_through(Ticks::new(tick), rate),
+            expected
+        );
+    }
+}

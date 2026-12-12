@@ -279,7 +279,7 @@ pub fn mischief_disguise(id: EntityId, pos: Vec2, facing: Angle, team: Team) -> 
     let per_second = |per_tick: Fixed| Fixed {
         raw: per_tick
             .raw
-            .saturating_mul(crate::rules::TICKS_PER_SECOND as i32),
+            .saturating_mul(i32::from(bota_proto::TickRate::DOTA.per_second())),
     };
     UnitView {
         activity: Default::default(),

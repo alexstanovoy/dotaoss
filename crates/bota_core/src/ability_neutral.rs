@@ -112,7 +112,7 @@ pub const fn at_level(values: &FourLevels, level: u8) -> i32 {
 /// Ticks of `ms` milliseconds, to the nearest tick.
 pub const fn ticks_of_ms(ms: i32) -> u32 {
     assert!(ms >= 0);
-    ((ms as i64 * rules::TICKS_PER_SECOND as i64 + 500) / 1000) as u32
+    rules::dota_ticks(bota_proto::GameSpan::from_millis(ms as u32))
 }
 
 /// The level a neutral spawned at `tick` holds its abilities at: one until
@@ -2328,11 +2328,7 @@ pub const NEUTRAL_ABILITIES: &[NeutralAbilityDef] = &[
                 damage: all(crate::roshan_data::ROSHAN_SLAM.first("damage").int()),
                 growth: Some(crate::DamageGrowth {
                     per_step: all(crate::roshan_data::ROSHAN_SLAM.first("damage_growth").int()),
-                    clock: crate::GrowthClock {
-                        first_after_horn: 60 * rules::TICKS_PER_SECOND,
-                        period: 60 * rules::TICKS_PER_SECOND,
-                        cap: u32::MAX,
-                    },
+                    clock: crate::GrowthClock::per_minute(bota_proto::TickRate::DOTA),
                 }),
                 other_pct: 100
                     + crate::roshan_data::ROSHAN_SLAM
@@ -2693,11 +2689,7 @@ const ROSHAN_ROAR: Roar = Roar {
     radius: crate::roshan_data::ROSHAN_REVENGEROAR.first("radius").int(),
     damage: crate::roshan_data::ROSHAN_REVENGEROAR.first("damage").int(),
     growth: crate::DamageGrowth {
-        clock: crate::GrowthClock {
-            first_after_horn: 60 * rules::TICKS_PER_SECOND,
-            period: 60 * rules::TICKS_PER_SECOND,
-            cap: u32::MAX,
-        },
+        clock: crate::GrowthClock::per_minute(bota_proto::TickRate::DOTA),
         per_step: all(crate::roshan_data::ROSHAN_REVENGEROAR
             .first("damage_growth")
             .int()),
@@ -2732,9 +2724,9 @@ const ROSHAN_ROAR: Roar = Roar {
 /// Longest cast windup a snapshot may show, including a spell's declared delayed pulse.
 pub fn ability_cast_view_ticks(id: AbilityId) -> u32 {
     let point = crate::ability_def(id).map_or(0, |d| d.point);
-    let ordinary = (u64::from(point) * u64::from(rules::TICKS_PER_SECOND))
-        .div_ceil(1000)
-        .min(u32::MAX.into()) as u32;
+    let ordinary = bota_proto::TickRate::DOTA
+        .ticks_ceil(bota_proto::GameSpan::from_millis(point))
+        .count();
     let delayed = match NeutralAbility::of(id).map(NeutralAbility::spell) {
         Some(Spell::Cast {
             act: Act::Roar(spec),
@@ -2798,11 +2790,7 @@ const ROSHAN_THROW: Grab = Grab {
         .first("damage_per_combo")
         .int(),
     health_growth: crate::DamageGrowth {
-        clock: crate::GrowthClock {
-            first_after_horn: 60 * rules::TICKS_PER_SECOND,
-            period: 60 * rules::TICKS_PER_SECOND,
-            cap: u32::MAX,
-        },
+        clock: crate::GrowthClock::per_minute(bota_proto::TickRate::DOTA),
         per_step: all(crate::roshan_data::ROSHAN_GRAB
             .first("damage_growth_curr_hp_pct")
             .0
