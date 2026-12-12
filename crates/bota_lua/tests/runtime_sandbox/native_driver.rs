@@ -226,3 +226,43 @@ fn a_play_call_counts_only_the_script_failures_of_its_own_turns() {
     assert_eq!(worker.failures().accepted, 1);
     assert_eq!(worker.statistics().expect("measured").script_failures, 1);
 }
+
+#[test]
+fn a_mixed_match_team_is_rejected_before_any_controller_or_orders() {
+    struct Opening(VecDeque<ServerMsg>);
+    impl Transport for Opening {
+        fn recv(&mut self) -> std::io::Result<Option<ServerMsg>> {
+            Ok(self.0.pop_front())
+        }
+        fn send(&mut self, _: &ClientMsg) -> std::io::Result<()> {
+            panic!("a mixed team must never acknowledge or issue commands")
+        }
+    }
+
+    let (_, streams) = support::opening(&[Team::Radiant, Team::Radiant, Team::Dire]);
+    let connections = streams
+        .into_iter()
+        .take(2)
+        .enumerate()
+        .map(|(index, mut stream)| {
+            let ServerMsg::MatchStart { info } = &mut stream[0] else {
+                panic!("match terms")
+            };
+            info.match_id += index as u64;
+            let seat = Seated {
+                player: PlayerId(index as u32 + 1),
+                slot: SlotId(index as u8),
+                tick_rate: info.tick_rate,
+                mode: info.mode,
+                hero: Some(HeroId::SHADOW_FIEND),
+            };
+            (Opening(stream.into()), seat)
+        })
+        .collect();
+    let err =
+        bota_bot::play::drive(connections, &[], None, |_, _| panic!("mixed matches")).unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        "connections belong to different teams or matches"
+    );
+}

@@ -1,8 +1,13 @@
 //! Joined-seat driver for one team. Only this feature performs wire I/O.
 pub mod lobby;
-use crate::{Bot, BotRng, Commands, Turn, orders::{Delivery, delivery}};
+use crate::{
+    Bot, BotRng, Commands, Turn,
+    orders::{Delivery, delivery},
+};
 use bota_client_core::IssuedOrder;
-use bota_client_core::{ClientSession, Ingested, Outcome, Seat, Seated, SessionOptions, Transport};
+use bota_client_core::{
+    ClientSession, Outcome, PauseResponse, PlayError, Seated, Transport, TurnStream,
+};
 use bota_proto::{AbortReason, ClientMsg, Order, ServerMsg, Target};
 use std::io;
 
@@ -15,16 +20,16 @@ pub struct Played {
 }
 struct Connection<T> {
     transport: T,
-    seat: Seat,
-    seated: Seated,
+    stream: TurnStream,
     outcome: Option<Outcome>,
-    rejections: u32,
-    unsent: u32,
 }
 
-
 /// Play a lossless stream with one connection per controlled seat.
-pub fn play<T: Transport>(connections: Vec<(T, Seated)>, bot: &mut dyn Bot, seed: u64) -> io::Result<Played> {
+pub fn play<T: Transport>(
+    connections: Vec<(T, Seated)>,
+    bot: &mut dyn Bot,
+    seed: u64,
+) -> io::Result<Played> {
     let mut rng = BotRng::new(seed);
     let mut expected = None;
     drive(connections, &[], None, |sessions, commands| {
@@ -33,8 +38,13 @@ pub fn play<T: Transport>(connections: Vec<(T, Seated)>, bot: &mut dyn Bot, seed
             return Err(io::Error::other("repeated or missing bot turn"));
         }
         expected = tick.checked_add(1);
-        let turn = Turn { tick, sessions, rng: &mut rng };
-        turn.validate(bot.seats(), commands).map_err(io::Error::other)?;
+        let turn = Turn {
+            tick,
+            sessions,
+            rng: &mut rng,
+        };
+        turn.validate(bot.seats(), commands)
+            .map_err(io::Error::other)?;
         bot.think(turn, commands).map_err(io::Error::other)?;
         if commands.seats() != bot.seats() {
             return Err(io::Error::other("bot changed its seats"));
@@ -50,6 +60,9 @@ pub fn drive<T: Transport>(
     recording: Option<&mut dyn io::Write>,
     mut decide: impl FnMut(&[&ClientSession], &mut Commands) -> io::Result<bool>,
 ) -> io::Result<Played> {
+    if connections.is_empty() || connections.len() > bota_proto::limits::MAX_SEATS / 2 {
+        return Err(io::Error::other(crate::CommandError::InvalidSeatSet));
+    }
     let mut seats: Vec<_> = connections.iter().map(|(_, seat)| seat.slot).collect();
     seats.sort_unstable();
     let mut commands = Commands::for_seats(&seats).map_err(io::Error::other)?;
@@ -62,14 +75,14 @@ pub fn drive<T: Transport>(
             writer.record(&bota_proto::ReplayRecord::Msg(frame.clone()))?;
         }
     }
-    let mut connections: Vec<_> = connections.into_iter().map(|(transport, seated)| Connection {
+    let mut connections: Vec<_> = connections
+        .into_iter()
+        .map(|(transport, seated)| Connection {
             transport,
-            seat: Seat::new(seated, SessionOptions::default()),
-            seated,
+            stream: TurnStream::new(seated),
             outcome: None,
-            rejections: 0,
-            unsent: 0,
-        }).collect();
+        })
+        .collect();
     let mut result = Played::default();
     let mut last = None;
     let mut retired = false;
@@ -103,14 +116,41 @@ pub fn drive<T: Transport>(
         {
             continue;
         }
-        let mut sessions = connections.iter().map(|connection| connection.seat.session()
-            .ok_or_else(|| io::Error::other("tick without a session"))).collect::<io::Result<Vec<_>>>()?;
-        let first = sessions[0];
-        if sessions.iter().any(|session| session.team() != first.team() || session.statics() != first.statics()) {
-            return Err(io::Error::other("connections belong to different teams or matches"));
+        let match_id = connections[0].stream.match_id();
+        if match_id.is_none()
+            || connections
+                .iter()
+                .any(|seat| seat.stream.match_id() != match_id)
+        {
+            return Err(io::Error::other(
+                "connections belong to different teams or matches",
+            ));
         }
-        let tick = sessions.iter().filter_map(|session| session.current().map(|view| view.tick))
-            .max().ok_or_else(|| io::Error::other("missing bot snapshot"))?;
+        let mut sessions = connections
+            .iter()
+            .map(|connection| {
+                connection
+                    .stream
+                    .session()
+                    .ok_or_else(|| io::Error::other("tick without a session"))
+            })
+            .collect::<io::Result<Vec<_>>>()?;
+        let first = sessions[0];
+        // Match terms and seat ownership are immutable after the initial MatchStart.
+        if last.is_none()
+            && sessions.iter().any(|session| {
+                session.team() != first.team() || session.statics() != first.statics()
+            })
+        {
+            return Err(io::Error::other(
+                "connections belong to different teams or matches",
+            ));
+        }
+        let tick = sessions
+            .iter()
+            .filter_map(|session| session.current().map(|view| view.tick))
+            .max()
+            .ok_or_else(|| io::Error::other("missing bot snapshot"))?;
         result.last_tick = Some(tick);
         commands.clear();
         if last.is_none_or(|last| tick > last) {
@@ -134,32 +174,34 @@ fn send_turn<T: Transport>(
     result: &mut Played,
     retired: bool,
 ) -> io::Result<()> {
-    let session = connection.seat.session_mut().expect("a complete tick");
+    let session = connection.stream.session_mut().expect("a complete tick");
     if retired {
         stand(&mut connection.transport, session, result)?;
     }
-    let slot = connection.seated.slot;
+    let slot = session.slot().expect("joined seat");
+    let mut unsent = 0;
     for (_, line) in commands.lines().filter(|(seat, _)| *seat == slot) {
         connection.transport.send(&ClientMsg::Say(line.clone()))?;
     }
     for (_, &order) in commands.iter().filter(|(seat, _)| *seat == slot) {
-            match delivery(session, order) {
-                Delivery::Send => {}
-                Delivery::Bodiless => {
-                    connection.unsent = connection.unsent.saturating_add(1);
-                    continue;
-                }
-                Delivery::Repeat => continue,
+        match delivery(session, order) {
+            Delivery::Send => {}
+            Delivery::Bodiless => {
+                unsent += 1;
+                continue;
             }
-            let outgoing = session
-                .issue(order)
-                .map_err(|error| io::Error::other(error.to_string()))?;
-            connection.transport.send(&outgoing.message())?;
-            result.orders_sent += 1;
+            Delivery::Repeat => continue,
+        }
+        let outgoing = session
+            .issue(order)
+            .map_err(|error| io::Error::other(error.to_string()))?;
+        connection.transport.send(&outgoing.message())?;
+        result.orders_sent += 1;
     }
     if let Some(tick) = session.end_turn() {
         connection.transport.send(&ClientMsg::Ack { tick })?;
     }
+    connection.stream.withheld(unsent);
     Ok(())
 }
 
@@ -167,52 +209,28 @@ fn collect_tick<T: Transport>(
     connection: &mut Connection<T>,
     recording: &mut Option<Recording<'_>>,
 ) -> io::Result<Option<AbortReason>> {
-    for _ in 0..65536 {
-        let message = connection
-            .transport
-            .recv()?
-            .ok_or_else(|| io::Error::other("server closed before match end"))?;
-        if (connection.seat.session().is_some() || matches!(message, ServerMsg::MatchStart { .. }))
-            && let Some(writer) = recording.as_mut()
-        {
-            writer.record(&bota_proto::ReplayRecord::Msg(message.clone()))?;
+    let next = connection.stream.receive(
+        &mut connection.transport,
+        &mut (),
+        PauseResponse::Wait,
+        |message| {
+            if let Some(writer) = recording.as_mut() {
+                writer.record(&bota_proto::ReplayRecord::Msg(message.clone()))?;
+            }
+            Ok(())
+        },
+    );
+    match next {
+        Ok(outcome) => {
+            connection.outcome = outcome;
+            Ok(None)
         }
-        match connection
-            .seat
-            .ingest(message, &mut ())
-            .map_err(|error| io::Error::other(error.to_string()))?
-        {
-            Ingested::TickComplete { .. } => return Ok(None),
-            Ingested::Aborted { reason, .. } => return Ok(Some(reason)),
-            Ingested::Rejected { .. } => {
-                connection.rejections = connection.rejections.saturating_add(1)
-            }
-            Ingested::Passed(message) if matches!(*message, ServerMsg::Ping) => {
-                connection.transport.send(&ClientMsg::Pong)?
-            }
-            Ingested::Resumed { resend } => {
-                for order in resend {
-                    connection.transport.send(&order.message())?;
-                }
-            }
-            Ingested::Over { winner, .. } => {
-                let session = connection.seat.session().expect("end after start");
-                connection.outcome = Some(Outcome {
-                    slot: connection.seated.slot,
-                    team: session.team(),
-                    winner,
-                    ticks: session.current().map_or(0, |view| view.tick),
-                    rejections: connection.rejections,
-                    unsent_while_dead: connection.unsent,
-                });
-                return Ok(None);
-            }
-            _ => {}
-        }
+        Err(PlayError::Aborted(reason)) => Ok(Some(reason)),
+        Err(PlayError::Closed) => Err(io::Error::other("server closed before match end")),
+        Err(PlayError::Io(error)) => Err(error),
+        Err(PlayError::Session(error)) => Err(io::Error::other(error.to_string())),
+        Err(PlayError::Observer(never)) => match never {},
     }
-    Err(io::Error::other(
-        "server sent too many messages without a complete tick",
-    ))
 }
 
 // Retirement is a host decision, so it uses only ordinary stop orders for the controlled bodies.

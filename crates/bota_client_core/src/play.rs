@@ -110,53 +110,121 @@ where
     D: FnMut(&ClientSession) -> I,
     I: IntoIterator<Item = IssuedOrder>,
 {
-    let mut seat = Seat::new(seated, SessionOptions::default());
-    let mut rejections = 0u32;
-    let mut unsent_while_dead = 0u32;
-    // Each message makes progress: the session bounds the ones without a
-    // snapshot, and snapshot ticks only rise.
+    let mut stream = TurnStream::new(seated);
     loop {
-        let msg = transport.recv()?.ok_or(PlayError::Closed)?;
-        match seat.ingest(msg, observer)? {
-            Ingested::TickComplete { .. } => {
-                let session = seat.session_mut().expect("a tick comes after the start");
-                let unsent = take_turn(transport, session, &mut decide)?;
-                unsent_while_dead = unsent_while_dead.saturating_add(unsent);
-            }
-            Ingested::Rejected { .. } => rejections = rejections.saturating_add(1),
-            Ingested::Resumed { resend } => {
-                for order in resend {
-                    transport.send(&order.message())?;
-                }
-            }
-            Ingested::Passed(msg) if matches!(*msg, ServerMsg::Ping) => {
-                transport.send(&ClientMsg::Pong)?;
-            }
-            Ingested::Passed(msg)
-                if matches!(
-                    *msg,
-                    ServerMsg::PauseChanged { pause, .. }
-                        if pause.paused_by.is_some()
-                            && pause.unpause_locked_ticks == 0
-                            && pause.resume_countdown_ticks == 0
-                ) =>
-            {
-                transport.send(&ClientMsg::Unpause)?;
-            }
-            Ingested::Aborted { reason, .. } => return Err(PlayError::Aborted(reason)),
-            Ingested::Over { winner, .. } => {
-                let session = seat.session().expect("the end comes after the start");
-                return Ok(Outcome {
-                    slot: session.slot().unwrap_or(seated.slot),
-                    team: session.team(),
-                    winner,
-                    ticks: session.current().map_or(0, |view| view.tick),
-                    rejections,
-                    unsent_while_dead,
-                });
-            }
-            _ => {}
+        if let Some(outcome) =
+            stream.receive(transport, observer, PauseResponse::Resume, |_| Ok(()))?
+        {
+            return Ok(outcome);
         }
+        let session = stream.session_mut().expect("a tick comes after the start");
+        let unsent = take_turn(transport, session, &mut decide)?;
+        stream.withheld(unsent);
+    }
+}
+
+/// A single client resumes a paused game when allowed. A team host can leave the
+/// decision to the lobby.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PauseResponse {
+    Wait,
+    Resume,
+}
+
+/// The part of a joined connection that folds messages up to a complete turn.
+/// Both single-seat clients and coordinated teams use the same receive path.
+pub struct TurnStream {
+    seat: Seat,
+    match_id: Option<u64>,
+    rejections: u32,
+    unsent: u32,
+}
+
+impl TurnStream {
+    pub fn new(seated: Seated) -> Self {
+        Self {
+            seat: Seat::new(seated, SessionOptions::default()),
+            match_id: None,
+            rejections: 0,
+            unsent: 0,
+        }
+    }
+
+    pub fn session(&self) -> Option<&ClientSession> {
+        self.seat.session()
+    }
+    pub fn session_mut(&mut self) -> Option<&mut ClientSession> {
+        self.seat.session_mut()
+    }
+
+    pub fn match_id(&self) -> Option<u64> {
+        self.match_id
+    }
+
+    pub fn withheld(&mut self, count: u32) {
+        self.unsent = self.unsent.saturating_add(count);
+    }
+
+    /// Stop at a decision boundary or the final outcome. A recorder receives the
+    /// same filtered stream, starting at MatchStart.
+    pub fn receive<O: Observer>(
+        &mut self,
+        transport: &mut impl Transport,
+        observer: &mut O,
+        pause: PauseResponse,
+        mut record: impl FnMut(&ServerMsg) -> std::io::Result<()>,
+    ) -> Result<Option<Outcome>, PlayError<O::Error>> {
+        for _ in 0..65536 {
+            let msg = transport.recv()?.ok_or(PlayError::Closed)?;
+            if let ServerMsg::MatchStart { info } = &msg {
+                if self.match_id.is_some_and(|id| id != info.match_id) {
+                    return Err(PlayError::Session(SessionError::Stream(
+                        "changed match on a joined seat",
+                    )));
+                }
+                self.match_id = Some(info.match_id);
+            }
+            if self.match_id.is_some() {
+                record(&msg)?;
+            }
+            match self.seat.ingest(msg, observer)? {
+                Ingested::TickComplete { .. } => return Ok(None),
+                Ingested::Rejected { .. } => self.rejections = self.rejections.saturating_add(1),
+                Ingested::Resumed { resend } => {
+                    for order in resend {
+                        transport.send(&order.message())?;
+                    }
+                }
+                Ingested::Passed(message) => match *message {
+                    ServerMsg::Ping => transport.send(&ClientMsg::Pong)?,
+                    ServerMsg::PauseChanged { pause: state, .. }
+                        if pause == PauseResponse::Resume
+                            && state.paused_by.is_some()
+                            && state.unpause_locked_ticks == 0
+                            && state.resume_countdown_ticks == 0 =>
+                    {
+                        transport.send(&ClientMsg::Unpause)?
+                    }
+                    _ => {}
+                },
+                Ingested::Aborted { reason, .. } => return Err(PlayError::Aborted(reason)),
+                Ingested::Over { winner, .. } => {
+                    let session = self.seat.session().expect("the end comes after the start");
+                    return Ok(Some(Outcome {
+                        slot: session.slot().expect("joined seat"),
+                        team: session.team(),
+                        winner,
+                        ticks: session.current().map_or(0, |view| view.tick),
+                        rejections: self.rejections,
+                        unsent_while_dead: self.unsent,
+                    }));
+                }
+                _ => {}
+            }
+        }
+        Err(PlayError::Io(std::io::Error::other(
+            "server sent too many messages without a complete tick",
+        )))
     }
 }
 

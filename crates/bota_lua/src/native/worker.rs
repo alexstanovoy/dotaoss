@@ -287,8 +287,8 @@ impl NativeTeam {
         }
     }
 
-    pub(super) fn draft_frames(&self) -> &[ServerMsg] {
-        self.draft.as_ref().map_or(&[], |draft| &draft.frames)
+    pub(super) fn draft_frames(&self) -> Option<Arc<[ServerMsg]>> {
+        self.draft.as_ref().map(|draft| Arc::clone(&draft.frames))
     }
 
     pub fn seats(&self) -> &[BotSeat] {

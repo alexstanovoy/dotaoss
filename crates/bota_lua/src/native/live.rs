@@ -1,7 +1,7 @@
 use super::NativeTeam;
 use crate::{HookActivity, TeamTurn};
 use bota_client_core::{ClientSession, Outcome, Seated, Transport};
-use bota_proto::{AbortReason};
+use bota_proto::AbortReason;
 use std::io;
 
 #[derive(Debug, Default)]
@@ -37,22 +37,31 @@ pub fn play_team_recorded<T: Transport>(
     let mut result = TeamOutcome::default();
     let failures_before = worker.failures().accepted;
     let mut warned = false;
-    let frames = worker.draft_frames().to_vec();
-    let played = bota_bot::play::drive(connections, &frames, recording, |sessions, commands| {
-        let newest = sessions.iter().rev().max_by_key(|session| session.current().map(|view| view.tick))
-            .ok_or_else(|| io::Error::other("tick without a session"))?;
-        if let Some(turn) = decide(worker, newest, (&mut result, failures_before), &mut warned) {
-            for bot in turn.bots {
-                for line in bot.chat {
-                    commands.say(bot.slot, line).map_err(io::Error::other)?;
-                }
-                for order in bot.orders {
-                    commands.push(bot.slot, order).map_err(io::Error::other)?;
+    let frames = worker.draft_frames();
+    let played = bota_bot::play::drive(
+        connections,
+        frames.as_deref().unwrap_or_default(),
+        recording,
+        |sessions, commands| {
+            let newest = sessions
+                .iter()
+                .rev()
+                .max_by_key(|session| session.current().map(|view| view.tick))
+                .ok_or_else(|| io::Error::other("tick without a session"))?;
+            if let Some(turn) = decide(worker, newest, (&mut result, failures_before), &mut warned)
+            {
+                for bot in turn.bots {
+                    for line in bot.chat {
+                        commands.say(bot.slot, line).map_err(io::Error::other)?;
+                    }
+                    for order in bot.orders {
+                        commands.push(bot.slot, order).map_err(io::Error::other)?;
+                    }
                 }
             }
-        }
-        Ok(worker.retired())
-    })?;
+            Ok(worker.retired())
+        },
+    )?;
     result.outcomes = played.outcomes;
     result.orders_sent = played.orders_sent;
     result.aborted = played.aborted;
@@ -95,4 +104,3 @@ fn decide(
         }
     }
 }
-
