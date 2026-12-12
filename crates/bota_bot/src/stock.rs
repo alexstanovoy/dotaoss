@@ -11,11 +11,17 @@ const COMMAND_RETRY_TICKS: u32 = bota_core::rules::TICKS_PER_SECOND;
 pub(super) const BLOCKED_STATUS: u32 =
     StatusFlags::STUNNED | StatusFlags::FEARED | StatusFlags::CASTING | StatusFlags::CHANNELLING;
 
-pub use workshop::baseline_lane_desires;
+use crate::{
+    memory::{KnownUnit, PendingOnce, Player, Snapshot},
+    orders::Controllers,
+};
 pub use auxiliary::{AuxiliaryHook, auxiliary};
-use crate::{memory::{KnownUnit, Snapshot, PendingOnce, Player}, orders::Controllers};
 use bota_client_core::IssuedOrder;
-use bota_proto::{Fixed, Order, StatusFlags, Target, Team, UnitKind, UnitView, Vec2, EntityId, SlotId, AbilityView, ItemSlot, ItemView};
+use bota_proto::{
+    AbilityView, EntityId, Fixed, ItemSlot, ItemView, Order, SlotId, StatusFlags, Target, Team,
+    UnitKind, UnitView, Vec2,
+};
+pub use workshop::baseline_lane_desires;
 
 const MAX_ORDERS: usize = bota_proto::limits::MAX_ORDERS_PER_TICK;
 pub const NEUTRAL_ENCHANTMENT_SLOT: ItemSlot = ItemSlot(17);
@@ -165,7 +171,6 @@ pub struct TeamDesires {
     pub roshan: f64,
 }
 
-
 /// Work is charged before a policy scans or expands a collection. Lua supplies its VM counter.
 pub trait Budget {
     type Error;
@@ -248,8 +253,6 @@ impl Snapshot {
             _ => None,
         }
     }
-
-
 }
 
 impl BotState {
@@ -263,13 +266,16 @@ impl BotState {
             _ => {}
         }
     }
-
 }
 
 impl Seat<'_> {
     fn own_id(&self) -> Option<EntityId> {
         let slot = self.current_slot?;
-        self.snapshot?.players.iter().find(|player| player.slot == slot)?.unit
+        self.snapshot?
+            .players
+            .iter()
+            .find(|player| player.slot == slot)?
+            .unit
     }
     fn unit(&self, id: EntityId) -> Option<&UnitView> {
         self.snapshot?.unit(id)
@@ -284,7 +290,9 @@ impl Seat<'_> {
         self.snapshot?.item(id, slot, self.workshop_layout)
     }
     fn controller_body(&self, id: EntityId) -> Option<usize> {
-        self.bot.actions.body(self.snapshot?, self.current_slot?, id)
+        self.bot
+            .actions
+            .body(self.snapshot?, self.current_slot?, id)
     }
     pub fn complete_once(&mut self) -> Option<PendingOnce> {
         let mut pending = self.bot.pending_once?;
@@ -316,15 +324,12 @@ impl Seat<'_> {
                 "the completion pass precedes this bot's hooks"
             );
             self.bot.actions[0].clear(false);
-            self
-                .orders
-                .push(IssuedOrder::hero(bota_proto::Order::Move {
-                    target: bota_proto::Target::None,
-                }));
+            self.orders.push(IssuedOrder::hero(bota_proto::Order::Move {
+                target: bota_proto::Target::None,
+            }));
         }
         Some(pending)
     }
-
 
     fn order<B: Budget>(&mut self, meter: &mut B, order: IssuedOrder) -> Result<(), B::Error> {
         self.issue(order).map_err(|message| meter.error(message))
@@ -343,9 +348,9 @@ impl Seat<'_> {
             && let Some(body) = body
             && self.bot.actions[body].needs_start()
         {
-            self.flush_body_action( body, source);
+            self.flush_body_action(body, source);
         } else if replaces_action && let Some(body) = body {
-            self.bot.reset_body_continuations( body, true);
+            self.bot.reset_body_continuations(body, true);
             let action = source
                 .and_then(|source| self.unit(source))
                 .and_then(|unit| {
@@ -413,7 +418,10 @@ pub(super) fn workshop_full_map(state: &Seat<'_>) -> bool {
         })
 }
 
-pub(super) fn hero_context<'a>(state: &'a Seat<'_>, allow_workshop: bool) -> Option<(&'a Snapshot, &'a UnitView)> {
+pub(super) fn hero_context<'a>(
+    state: &'a Seat<'_>,
+    allow_workshop: bool,
+) -> Option<(&'a Snapshot, &'a UnitView)> {
     let snapshot = state.snapshot?;
     let workshop = allow_workshop && workshop_full_map(state);
     if !workshop && !supported(snapshot) {
@@ -469,7 +477,12 @@ fn supported(snapshot: &Snapshot) -> bool {
             == 1
 }
 
-pub fn mode<B: Budget>(meter: &mut B, state: &mut Seat<'_>, mode: &str, thinking: bool) -> Result<Option<f64>, B::Error> {
+pub fn mode<B: Budget>(
+    meter: &mut B,
+    state: &mut Seat<'_>,
+    mode: &str,
+    thinking: bool,
+) -> Result<Option<f64>, B::Error> {
     if workshop_full_map(state) {
         return workshop::callback(meter, state, mode, thinking);
     }
@@ -478,7 +491,7 @@ pub fn mode<B: Budget>(meter: &mut B, state: &mut Seat<'_>, mode: &str, thinking
     }
     let Some((snapshot, own)) = hero_context(state, false) else {
         if thinking && mode == "attack" && state.bot.default_target {
-                state.bot.target = None;
+            state.bot.target = None;
             state.bot.default_target = false;
         }
         return Ok(Some(0.0));
@@ -499,7 +512,8 @@ pub fn mode<B: Budget>(meter: &mut B, state: &mut Seat<'_>, mode: &str, thinking
     }
     if pregame && let Some(target) = laning::pregame_target(meter, snapshot, own)? {
         let source = own.id;
-        let previous = state.bot
+        let previous = state
+            .bot
             .native_laning
             .filter(|action| action.source == source);
         let action = laning::movement(previous, source, own.pos, target, snapshot.tick);
@@ -521,8 +535,7 @@ pub fn mode<B: Budget>(meter: &mut B, state: &mut Seat<'_>, mode: &str, thinking
         }
         return Ok(None);
     }
-    let (order, once) = decision(snapshot, own, mode)
-        .map_err(|()| meter.error("received attack statistics exceed projection range"))?;
+    let (order, once) = decision(snapshot, own, mode).map_err(|error| meter.error(error))?;
     let source = own.id;
     let tick = snapshot.tick;
     let expires_at = native_once_deadline(tick, own.attack_point);
@@ -554,11 +567,7 @@ fn native_once_deadline(tick: u32, windup: u32) -> u32 {
     tick.saturating_add(lease)
 }
 
-fn distance(a: Vec2, b: Vec2) -> i128 {
-    let x = i128::from(a.x.raw) - i128::from(b.x.raw);
-    let y = i128::from(a.y.raw) - i128::from(b.y.raw);
-    x * x + y * y
-}
+use crate::geometry::distance_squared as distance;
 
 fn enemy<'a>(snapshot: &'a Snapshot, own: &UnitView, kind: UnitKind) -> Option<&'a UnitView> {
     snapshot
@@ -604,46 +613,11 @@ fn desire(state: &Seat<'_>, snapshot: &Snapshot, own: &UnitView, mode: &str) -> 
     }
 }
 
-fn projected_hit(own: &UnitView, target: &UnitView) -> Result<i32, ()> {
-    let class = bota_core::attack_class_pct(own.kind, target.kind);
-    let amount = (i64::from(own.attack_damage_min.max(0)) * i64::from(class) / 100)
-        .clamp(0, i64::from(i32::MAX)) as i32;
-    bota_client_core::observed_physical_damage(amount, target.armor).ok_or(())
-}
-
-fn last_hit<'a>(snapshot: &'a Snapshot, own: &UnitView) -> Result<Option<&'a UnitView>, ()> {
-    let mut best: Option<&UnitView> = None;
-    for known in &snapshot.units {
-        let target = &known.unit;
-        if !known.visible
-            || target.hp <= 0
-            || target.statuses.bits & StatusFlags::INVULNERABLE != 0
-            || !bota_core::kind_def(target.kind).lane_creep
-        {
-            continue;
-        }
-        let range = i128::from(own.attack_range.raw.max(0))
-            + i128::from(own.bound.raw.max(0))
-            + i128::from(target.bound.raw.max(0));
-        if distance(own.pos, target.pos) > range * range {
-            continue;
-        }
-        let hit = projected_hit(own, target)?;
-        if target.hp > hit
-            || (target.team == own.team
-                && !bota_core::is_deniable(target.kind, target.hp, target.max_hp))
-        {
-            continue;
-        }
-        let rank = |unit: &UnitView| (unit.team == own.team, unit.hp, unit.id);
-        if best.is_none_or(|previous| rank(target) < rank(previous)) {
-            best = Some(target);
-        }
-    }
-    Ok(best)
-}
-
-fn decision(snapshot: &Snapshot, own: &UnitView, mode: &str) -> Result<(Order, bool), ()> {
+fn decision(
+    snapshot: &Snapshot,
+    own: &UnitView,
+    mode: &str,
+) -> Result<(Order, bool), &'static str> {
     if mode == "retreat" {
         return Ok((
             Order::Move {
@@ -655,7 +629,7 @@ fn decision(snapshot: &Snapshot, own: &UnitView, mode: &str) -> Result<(Order, b
     let target = match mode {
         "attack" => enemy(snapshot, own, UnitKind::Hero).map(|target| (target, false)),
         "farm" => enemy(snapshot, own, UnitKind::CreepNeutral).map(|target| (target, false)),
-        _ => last_hit(snapshot, own)?.map(|target| (target, true)),
+        _ => crate::lasthit::target(snapshot, own)?.map(|target| (target, true)),
     };
     if let Some((target, once)) = target {
         return Ok((
@@ -710,7 +684,8 @@ fn lane_goal(snapshot: &Snapshot, own: &UnitView) -> Vec2 {
 }
 
 fn mode_is(state: &Seat<'_>, name: &str) -> bool {
-    state.bot
+    state
+        .bot
         .mode
         .checked_sub(1)
         .and_then(|index| BOT_MODES.get(usize::from(index)))
@@ -754,8 +729,12 @@ impl crate::Bot for StockBot {
         &self.slots
     }
 
-    fn think(&mut self, turn: crate::Turn<'_>, out: &mut crate::Commands) -> Result<(), crate::BotError> {
-        use crate::shop::{Buyer, Projection};
+    fn think(
+        &mut self,
+        turn: crate::Turn<'_>,
+        out: &mut crate::Commands,
+    ) -> Result<(), crate::BotError> {
+        use crate::shop::Buyer;
         let session = turn.validate(&self.slots, out)?;
         let snapshot = self.memory.observe(session).map_err(crate::BotError::new)?;
         let mut purchases = None;
@@ -790,17 +769,23 @@ impl crate::Bot for StockBot {
             if let Some(active) = seat.bot.mode.checked_sub(1) {
                 mode(&mut Native, &mut seat, BOT_MODES[usize::from(active)], true)?;
             }
-            for hook in [AuxiliaryHook::Ability, AuxiliaryHook::Courier, AuxiliaryHook::Level, AuxiliaryHook::Item] {
+            for hook in [
+                AuxiliaryHook::Ability,
+                AuxiliaryHook::Courier,
+                AuxiliaryHook::Level,
+                AuxiliaryHook::Item,
+            ] {
                 auxiliary(&mut Native, &mut seat, hook)?;
             }
-            if let Some((_, item)) = economy::purchase(&mut Native, &seat)? {
-                let bag = purchases.get_or_insert_with(|| Projection::observed(snapshot));
-                if let Ok(plan) = bag.plan_buy(snapshot, slot, item, Buyer::Hero) {
-                    seat.order(&mut Native, IssuedOrder::hero(Order::Buy {item}))?;
-                    bag.commit_buy(slot, plan);
-                }
+            if let Some((unit, item)) = economy::purchase(&mut Native, &seat)? {
+                seat.buy(&mut purchases, unit, item, Buyer::Hero)
+                    .map_err(|error| Native.error(error))?;
             }
-            if seat.bot.pending_once.is_some_and(|request| request.launched) {
+            if seat
+                .bot
+                .pending_once
+                .is_some_and(|request| request.launched)
+            {
                 seat.bot.pending_once = None;
             }
             for &order in orders.iter() {

@@ -8,7 +8,7 @@
 use std::cmp::Ordering;
 
 use bota_client_core::VelocityEstimate;
-use bota_proto::{Fixed, Vec2,UnitKind,UnitView};
+use bota_proto::{Fixed, UnitKind, UnitView, Vec2};
 
 pub fn fixed_f64(value: Fixed) -> f64 {
     f64::from(value.raw) / 65536.0
@@ -35,11 +35,7 @@ fn snap(value: Point) -> Option<Point> {
 /// nothing. A prediction far off the map is a point like any other, a negative delay looks back, and a delay that is
 /// not finite gives coordinates that are not (a unit with no observed motion has zero velocity, so its coordinates are
 /// not numbers then).
-pub fn extrapolated(
-    position: Vec2,
-    velocity: Option<VelocityEstimate>,
-    delay: f64,
-) -> Point {
+pub fn extrapolated(position: Vec2, velocity: Option<VelocityEstimate>, delay: f64) -> Point {
     let per_second = |delta: bota_proto::Fixed, ticks: u32| {
         fixed_f64(delta) * f64::from(bota_core::rules::TICKS_PER_SECOND) / f64::from(ticks)
     };
@@ -168,7 +164,6 @@ fn best_circle<E>(
     Ok(search.best)
 }
 
-
 /// A bounded area search over a filtered snapshot. Only eligible visible units contribute.
 pub struct AoeQuery {
     pub origin: Point,
@@ -182,32 +177,50 @@ pub struct AoeQuery {
 }
 
 impl AoeQuery {
-    pub fn best<E>(&self, snapshot:&crate::memory::Snapshot, unit:&UnitView,
-        mut charge: impl FnMut(u64) -> Result<(),E>
+    pub fn best<E>(
+        &self,
+        snapshot: &crate::memory::Snapshot,
+        unit: &UnitView,
+        mut charge: impl FnMut(u64) -> Result<(), E>,
     ) -> Result<(Point, usize), E> {
-        let Self {origin:base,range,radius,delay,health,enemies,heroes,include_self} = *self;
-    let mut points = Vec::with_capacity(snapshot.units.len());
-    for known in &snapshot.units {
-        let other = &known.unit;
-        let kind = if heroes {
-            other.kind == UnitKind::Hero
-        } else {
-            bota_core::kind_def(other.kind).creep
-        };
-        if !known.visible
-            || (!include_self && other.id == unit.id)
-            || other.hp <= 0
-            || (other.team != unit.team) != enemies
-            || !kind
-            || (health > 0 && i64::from(other.hp) > health)
-        {
-            continue;
+        let Self {
+            origin: base,
+            range,
+            radius,
+            delay,
+            health,
+            enemies,
+            heroes,
+            include_self,
+        } = *self;
+        let mut points = Vec::with_capacity(snapshot.units.len());
+        for known in &snapshot.units {
+            let other = &known.unit;
+            let kind = if heroes {
+                other.kind == UnitKind::Hero
+            } else {
+                bota_core::kind_def(other.kind).creep
+            };
+            if !known.visible
+                || (!include_self && other.id == unit.id)
+                || other.hp <= 0
+                || (other.team != unit.team) != enemies
+                || !kind
+                || (health > 0 && i64::from(other.hp) > health)
+            {
+                continue;
+            }
+            let position = extrapolated(known.last_visible.1, known.velocity, delay);
+            if squared(base, position) <= (range + radius).powi(2) {
+                points.push(position);
+            }
         }
-        let position = extrapolated(known.last_visible.1, known.velocity, delay);
-        if squared(base, position) <= (range + radius).powi(2) {
-            points.push(position);
-        }
+        best_circle(base, range, radius, &points, &mut charge)
     }
-        best_circle(base,range,radius,&points,&mut charge)
-    }
+}
+
+pub fn distance_squared(a: Vec2, b: Vec2) -> i128 {
+    let x = i128::from(a.x.raw) - i128::from(b.x.raw);
+    let y = i128::from(a.y.raw) - i128::from(b.y.raw);
+    x * x + y * y
 }

@@ -1,24 +1,31 @@
-//! Deterministic bots over the filtered client sessions of a single side.
+#![doc = include_str!("../README.md")]
 #![forbid(unsafe_code)]
 
 pub mod draft;
 pub mod estimate;
 pub mod geometry;
 pub mod lanes;
+pub mod lasthit;
 pub mod memory;
 pub mod orders;
+#[cfg(all(feature = "play", not(target_arch = "wasm32")))]
+pub mod play;
 pub mod shop;
 pub mod stock;
 pub mod tactics;
 #[cfg(all(feature = "play", not(target_arch = "wasm32")))]
-pub mod play;
-#[cfg(all(feature = "play", not(target_arch = "wasm32")))]
 pub use play::play;
 
-use std::{error::Error, fmt, num::NonZeroU64};
 use bota_client_core::{ClientSession, IssuedOrder};
-use bota_proto::{Line, SlotId, limits::{MAX_ORDERS_PER_TICK, MAX_SEATS}};
-use rand_chacha::{ChaCha12Rng, rand_core::{Rng, SeedableRng}};
+use bota_proto::{
+    Line, SlotId,
+    limits::{MAX_ORDERS_PER_TICK, MAX_SEATS},
+};
+use rand_chacha::{
+    ChaCha12Rng,
+    rand_core::{Rng, SeedableRng},
+};
+use std::{error::Error, fmt, num::NonZeroU64};
 
 /// A controller owns the same nonempty, ascending list of seats throughout a match.
 pub trait Bot {
@@ -70,13 +77,18 @@ pub struct Commands {
 
 impl Commands {
     pub fn for_seats(seats: &[SlotId]) -> Result<Self, CommandError> {
-        if seats.is_empty() || seats.len() > MAX_SEATS / 2
+        if seats.is_empty()
+            || seats.len() > MAX_SEATS / 2
             || seats.iter().any(|seat| usize::from(seat.0) >= MAX_SEATS)
             || seats.windows(2).any(|pair| pair[0].0 >= pair[1].0)
         {
             return Err(CommandError::InvalidSeatSet);
         }
-        Ok(Self { seats: seats.to_vec(), orders: Vec::new(), lines: Vec::new() })
+        Ok(Self {
+            seats: seats.to_vec(),
+            orders: Vec::new(),
+            lines: Vec::new(),
+        })
     }
 
     pub fn seats(&self) -> &[SlotId] {
@@ -91,7 +103,12 @@ impl Commands {
         Self::stage(&self.seats, &mut self.lines, seat, line)
     }
 
-    fn stage<T>(seats: &[SlotId], batch: &mut Vec<(SlotId, T)>, seat: SlotId, entry: T) -> Result<(), CommandError> {
+    fn stage<T>(
+        seats: &[SlotId],
+        batch: &mut Vec<(SlotId, T)>,
+        seat: SlotId,
+        entry: T,
+    ) -> Result<(), CommandError> {
         if !seats.contains(&seat) {
             return Err(CommandError::NotControlled);
         }
@@ -156,12 +173,18 @@ impl Error for BotError {
 
 impl<'a> Turn<'a> {
     /// Check a controller's entire input before the first session is used for shared team reads.
-    pub fn validate(&self, seats: &[SlotId], out: &Commands) -> Result<&'a ClientSession, BotError> {
+    pub fn validate(
+        &self,
+        seats: &[SlotId],
+        out: &Commands,
+    ) -> Result<&'a ClientSession, BotError> {
         let invalid = || BotError::new(CommandError::InvalidSeatSet);
         let first = self.sessions.first().copied().ok_or_else(invalid)?;
-        if seats != out.seats() || seats.len() != self.sessions.len()
+        if seats != out.seats()
+            || seats.len() != self.sessions.len()
             || seats.iter().zip(self.sessions).any(|(&slot, session)| {
-                session.slot() != Some(slot) || session.team() != first.team()
+                session.slot() != Some(slot)
+                    || session.team() != first.team()
                     || session.statics() != first.statics()
             })
         {

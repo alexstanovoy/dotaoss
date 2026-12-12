@@ -5,9 +5,11 @@ use luagee::{LuaError, TableId, Value, Vm};
 use crate::{BindingError, BotSeat};
 
 pub(crate) const MAX_ORDERS: usize = bota_proto::limits::MAX_ORDERS_PER_TICK;
-pub(crate) use bota_bot::memory::{KnownUnit, MAX_HANDLES, PendingOnce, Player, Snapshot, UnitStatistics};
 #[cfg(test)]
 pub(crate) use bota_bot::memory::AttackFact;
+pub(crate) use bota_bot::memory::{
+    KnownUnit, MAX_HANDLES, PendingOnce, Player, Snapshot, UnitStatistics,
+};
 
 impl From<bota_bot::memory::MemoryError> for BindingError {
     fn from(error: bota_bot::memory::MemoryError) -> Self {
@@ -28,9 +30,11 @@ const BASE_THINKER_FIRST: u32 = 1 << 31;
 // Covers two snapshots during replacement, handle storage, callback captures and bounded seat bookkeeping.
 pub(crate) const HOST_STORAGE_BYTES: usize = 16 << 20;
 
-pub(crate) use bota_bot::stock::{BotState, Lane, LaneDesires, TeamDesires, NEUTRAL_ENCHANTMENT_SLOT};
 #[cfg(all(feature = "native", not(target_arch = "wasm32")))]
 pub(crate) use bota_bot::stock::HostCheckpoint;
+pub(crate) use bota_bot::stock::{
+    BotState, Lane, LaneDesires, NEUTRAL_ENCHANTMENT_SLOT, TeamDesires,
+};
 
 pub use bota_bot::draft::CmAction;
 
@@ -80,7 +84,7 @@ pub(crate) struct State {
     pub assigned_lanes: [u8; 5],
     pub picks: Vec<Option<HeroId>>,
     pub cm_actions: Vec<CmAction>,
-    pub purchases: Option<super::api::shop::Projection>,
+    pub purchases: Option<bota_bot::shop::Plan>,
 }
 
 impl State {
@@ -496,7 +500,12 @@ impl State {
         if self.snapshot.is_none() || self.orders.iter().any(|issued| issued.order == pause) {
             return Ok(());
         }
-        if self.orders.len() + self.active_bot_index().map_or(0, |index| self.bots[index].actions.pending(None)) >= MAX_ORDERS {
+        if self.orders.len()
+            + self
+                .active_bot_index()
+                .map_or(0, |index| self.bots[index].actions.pending(None))
+            >= MAX_ORDERS
+        {
             return Err(vm.error("order limit exceeded"));
         }
         self.orders.push(IssuedOrder::hero(pause));
@@ -520,19 +529,27 @@ impl State {
         let Some(index) = self.active_bot_index() else {
             return Err(vm.error("action requires the active bot"));
         };
-        self.policy(index).issue(order).map_err(|message| vm.error(message))
+        self.policy(index)
+            .issue(order)
+            .map_err(|message| vm.error(message))
     }
 }
 
 impl State {
     pub(crate) fn controller_body(&self, id: EntityId) -> Option<usize> {
         let index = self.active_bot_index()?;
-        self.bots[index].actions.body(self.snapshot.as_ref()?, self.seats[index].slot, id)
+        self.bots[index]
+            .actions
+            .body(self.snapshot.as_ref()?, self.seats[index].slot, id)
     }
 
     pub(crate) fn driven_units(&self, slot: SlotId) -> Vec<EntityId> {
         match (self.seat_index(slot), &self.snapshot) {
-            (Some(index), Some(snapshot)) => self.bots[index].actions.driven_units(snapshot, slot, self.workshop_layout),
+            (Some(index), Some(snapshot)) => {
+                self.bots[index]
+                    .actions
+                    .driven_units(snapshot, slot, self.workshop_layout)
+            }
             _ => Vec::new(),
         }
     }
@@ -591,7 +608,8 @@ impl State {
         if !changed {
             return Ok(());
         }
-        let pending = usize::from(next.needs_start()) + self.bots[index].actions.pending(Some(body));
+        let pending =
+            usize::from(next.needs_start()) + self.bots[index].actions.pending(Some(body));
         if self.orders.len() + pending > MAX_ORDERS {
             return Err(vm.error("order limit exceeded"));
         }
@@ -617,7 +635,9 @@ impl State {
         let mut next = self.bots[index].actions[body];
         next.bind(Some(id));
         let order = next.clear(stop);
-        if self.orders.len() + usize::from(order.is_some()) + self.bots[index].actions.pending(Some(body))
+        if self.orders.len()
+            + usize::from(order.is_some())
+            + self.bots[index].actions.pending(Some(body))
             > MAX_ORDERS
         {
             return Err(vm.error("order limit exceeded"));
@@ -642,7 +662,12 @@ impl State {
     }
     pub(crate) fn flush_actions(&mut self, index: usize, observe: bool) {
         if let Some(snapshot) = &self.snapshot {
-            self.bots[index].actions.flush(snapshot, self.seats[index].slot, observe, &mut self.orders);
+            self.bots[index].actions.flush(
+                snapshot,
+                self.seats[index].slot,
+                observe,
+                &mut self.orders,
+            );
         }
     }
 }

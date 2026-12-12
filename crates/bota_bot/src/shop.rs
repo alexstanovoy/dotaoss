@@ -2,7 +2,9 @@
 
 use crate::memory::{Player, Snapshot};
 use bota_core::{Berth, Counts, HeldItem, PurchaseCarrier, PurchaseContext, Shelf, ShopAccess};
-use bota_proto::{Attribute, ItemId, ItemView, RejectReason, SlotId, StockView, Team, UnitKind, UnitView};
+use bota_proto::{
+    Attribute, ItemId, ItemView, RejectReason, SlotId, StockView, Team, UnitKind, UnitView,
+};
 
 #[derive(Clone, Copy)]
 struct StoredItem {
@@ -203,7 +205,12 @@ impl Inventory {
         }
     }
 
-    fn plan(&self, snapshot: &Snapshot, item: ItemId, buyer: Buyer) -> Result<Plan, Purchase> {
+    fn plan(
+        &self,
+        snapshot: &Snapshot,
+        item: ItemId,
+        buyer: Buyer,
+    ) -> Result<PurchasePlan, Purchase> {
         let held = bota_core::purchase_pool(
             self.slot,
             self.bag
@@ -245,14 +252,14 @@ impl Inventory {
         if cost > self.gold {
             return Err(Purchase::InsufficientGold);
         }
-        Ok(Plan {
+        Ok(PurchasePlan {
             parts,
             berths,
             cost,
         })
     }
 
-    fn apply(&mut self, plan: Plan) -> Option<()> {
+    fn apply(&mut self, plan: PurchasePlan) -> Option<()> {
         for (part, berth) in plan.parts.into_iter().zip(plan.berths) {
             let item = StoredItem::bought(part, self.slot)?;
             match berth {
@@ -268,20 +275,47 @@ impl Inventory {
     }
 }
 
-pub struct Plan {
+struct PurchasePlan {
     parts: Vec<ItemId>,
     berths: Vec<Berth>,
     cost: i32,
 }
 
 #[derive(Clone)]
-pub struct Projection {
+pub struct Plan {
     inventories: Vec<Inventory>,
     stock: Vec<StockView>,
     team: Team,
 }
 
-impl Projection {
+impl crate::stock::Seat<'_> {
+    /// Reserve gold, stock and inventory space only after the command has been staged.
+    pub fn buy(
+        &mut self,
+        purchases: &mut Option<Plan>,
+        unit: bota_proto::EntityId,
+        item: ItemId,
+        buyer: Buyer,
+    ) -> Result<Purchase, &'static str> {
+        use bota_client_core::IssuedOrder;
+        use bota_proto::Order;
+        let slot = self.current_slot.ok_or("action requires the active bot")?;
+        let snapshot = self.snapshot.ok_or("a current view is required")?;
+        let bag = purchases.get_or_insert_with(|| Plan::observed(snapshot));
+        let plan = match bag.plan_buy(snapshot, slot, item, buyer) {
+            Ok(plan) => plan,
+            Err(code) => return Ok(code),
+        };
+        let order = match buyer {
+            Buyer::Courier => IssuedOrder::courier(unit, Order::Buy { item }),
+            Buyer::Hero | Buyer::DeadCourier => IssuedOrder::hero(Order::Buy { item }),
+        };
+        self.issue(order)?;
+        Ok(bag.commit_buy(slot, plan))
+    }
+}
+
+impl Plan {
     pub fn observed(snapshot: &Snapshot) -> Self {
         Self {
             inventories: snapshot
@@ -303,13 +337,13 @@ impl Projection {
     }
 
     /// Validates a purchase by `buyer` without cloning the team projection or mutating any state.
-    pub fn plan_buy(
+    fn plan_buy(
         &self,
         snapshot: &Snapshot,
         slot: SlotId,
         item: ItemId,
         buyer: Buyer,
-    ) -> Result<Plan, Purchase> {
+    ) -> Result<PurchasePlan, Purchase> {
         if snapshot.catalogue.sold(item).is_none() {
             return Err(Purchase::Disallowed);
         }
@@ -337,7 +371,7 @@ impl Projection {
     }
 
     /// Applies an already-validated plan in place for `slot` and decrements team stock.
-    pub fn commit_buy(&mut self, slot: SlotId, plan: Plan) -> Purchase {
+    fn commit_buy(&mut self, slot: SlotId, plan: PurchasePlan) -> Purchase {
         let Some(inventory) = self
             .inventories
             .iter_mut()
@@ -410,4 +444,3 @@ pub fn carrier<'a>(
         },
     }
 }
-

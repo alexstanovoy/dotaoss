@@ -1,7 +1,6 @@
 //! Purchase validation from received inventory, public shops and core recipes.
 
-use bota_client_core::IssuedOrder;
-use bota_proto::{Order, UnitKind};
+use bota_proto::UnitKind;
 
 use super::{
     context::{ApiContext, register_units},
@@ -9,7 +8,6 @@ use super::{
     *,
 };
 
-pub(crate) use bota_bot::shop::Projection;
 use bota_bot::shop::{Buyer, Purchase};
 
 pub(super) fn install(lua: &mut Lua, context: &ApiContext) -> Result<(), BindingError> {
@@ -82,41 +80,18 @@ fn purchase(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, LuaE
     let Some(item) = item else {
         return vm.results(&[Value::Number(f64::from(Purchase::InvalidName as i16))]);
     };
-    if state.purchases.is_none() {
-        let observed = Projection::observed(snapshot);
-        state.purchases = Some(observed);
-    }
-    let snapshot = state
-        .snapshot
-        .as_ref()
-        .expect("checked snapshot remains present");
-    let planned = state
-        .purchases
-        .as_ref()
-        .expect("initialized projection")
-        .plan_buy(snapshot, slot, item, buyer);
-    let result = match planned {
-        Err(code) => code,
-        Ok(plan) => {
-            let order = match buyer {
-                Buyer::Courier => IssuedOrder::courier(unit, Order::Buy { item }),
-                Buyer::Hero | Buyer::DeadCourier => IssuedOrder::hero(Order::Buy { item }),
-            };
-            state.order(vm, order)?;
-            state
-                .purchases
-                .as_mut()
-                .expect("initialized projection")
-                .commit_buy(slot, plan)
-        }
-    };
+    let index = state.bot_index();
+    let mut purchases = state.purchases.take();
+    let result = state.policy(index).buy(&mut purchases, unit, item, buyer);
+    state.purchases = purchases;
+    let result = result.map_err(|error| vm.error(error))?;
     vm.results(&[Value::Number(f64::from(result as i16))])
 }
 
 #[cfg(test)]
 mod tests {
-    use bota_bot::shop::carrier;
     use crate::test_support as support;
+    use bota_bot::shop::carrier;
     use bota_proto::{Fixed, Team, UnitKind, Vec2};
 
     #[test]

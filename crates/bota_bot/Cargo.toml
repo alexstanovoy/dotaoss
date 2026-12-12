@@ -5,13 +5,13 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 description = "Deterministic bot turns, projected observations and stock policies for DotaOSS."
-readme.workspace = true
+readme = "README.md"
 keywords.workspace = true
 categories.workspace = true
 
 [features]
 default = []
-play = ["bota_client_core/replay"]
+play = ["bota_client_core/transport"]
 
 [dependencies]
 bota_client_core.workspace = true

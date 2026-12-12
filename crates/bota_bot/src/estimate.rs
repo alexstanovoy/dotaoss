@@ -26,15 +26,20 @@ pub fn fully_castable(verdict: Verdict) -> bool {
 /// Workshop damage over a finite duration, after mitigation and shared mana reservations.
 /// A single ability or item passes a kit filtered to that source and excludes plain attacks.
 pub fn damage_to(
-    snapshot: &Snapshot, actor: &UnitView, target: &UnitView, seconds: f64,
-    mask: i64, available: bool, attacks: bool,
+    snapshot: &Snapshot,
+    actor: &UnitView,
+    target: &UnitView,
+    seconds: f64,
+    mask: i64,
+    available: bool,
+    attacks: bool,
 ) -> Result<i32, &'static str> {
     let damage = if seconds == 0.0 || target.statuses.bits & StatusFlags::INVULNERABLE != 0 {
         0.0
     } else {
         let available = available && actor.team == snapshot.team;
         let attacks = if attacks && mask & 1 != 0 {
-            attack_damage( actor, target, seconds)?
+            attack_damage(actor, target, seconds)?
         } else {
             0.0
         };
@@ -60,15 +65,8 @@ pub fn damage_to(
     Ok(damage.clamp(0.0, f64::from(i32::MAX)) as i32)
 }
 
-fn attack_damage(
-    actor: &UnitView,
-    target: &UnitView,
-    seconds: f64,
-) -> Result<f64, &'static str> {
-    let class = bota_core::attack_class_pct(actor.kind, target.kind);
-    let amount = (i64::from(actor.attack_damage.max(0)) * i64::from(class) / 100)
-        .min(i64::from(i32::MAX)) as i32;
-    let hit = bota_client_core::observed_physical_damage(amount, target.armor)
+fn attack_damage(actor: &UnitView, target: &UnitView, seconds: f64) -> Result<f64, &'static str> {
+    let hit = crate::lasthit::projected_hit(actor, target, actor.attack_damage)
         .ok_or("received attack statistics exceed projection range")?;
     let evasion = f64::from(target.evasion.raw).clamp(0.0, 65536.0) / 65536.0;
     Ok(f64::from(hit) * (1.0 - evasion) * seconds * 1000.0 / f64::from(actor.attack_time.max(1)))
@@ -175,9 +173,9 @@ pub fn spell_damage(
         if available
             && projection.cadence != DamageCadence::Attack
             && !definition.passive
-            && (!fully_castable(
-                bota_client_core::order_legality::ability_readiness(actor, ability),
-            ) || !budget_readiness(actor, mana, mana_cost).is_legal())
+            && (!fully_castable(bota_client_core::order_legality::ability_readiness(
+                actor, ability,
+            )) || !budget_readiness(actor, mana, mana_cost).is_legal())
         {
             continue;
         }
@@ -253,13 +251,11 @@ fn item_damage(
         .filter_map(|(slot, item)| {
             let item = item.as_ref()?;
             if available
-                && (!fully_castable(
-                    bota_client_core::order_legality::item_readiness(
-                        actor,
-                        bota_proto::ItemSlot(slot as u8),
-                        item,
-                    ),
-                ) || !budget_readiness(actor, mana, item.mana_cost).is_legal())
+                && (!fully_castable(bota_client_core::order_legality::item_readiness(
+                    actor,
+                    bota_proto::ItemSlot(slot as u8),
+                    item,
+                )) || !budget_readiness(actor, mana, item.mana_cost).is_legal())
             {
                 return None;
             }
@@ -274,7 +270,9 @@ fn item_damage(
             if available {
                 mana = mana.saturating_sub(item.mana_cost.max(0));
             }
-            let burn = duration.min(f64::from(grenade.debuff_ticks) / f64::from(rules::TICKS_PER_SECOND)).floor();
+            let burn = duration
+                .min(f64::from(grenade.debuff_ticks) / f64::from(rules::TICKS_PER_SECOND))
+                .floor();
             Some(mitigated(
                 f64::from(grenade.impact_damage) + f64::from(grenade.damage_per_second) * burn,
                 DamageKind::Magical,
