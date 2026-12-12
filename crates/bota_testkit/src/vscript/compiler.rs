@@ -545,7 +545,7 @@ local function order_taken(u, s)
     return started or active
       or obj:GetCooldownTimeRemaining() > s.cd + 0.01 or u:GetMana() < s.mana - 0.5
       or (obj.GetToggleState and obj:GetToggleState() ~= s.toggle)
-      or (obj.GetCurrentCharges and obj:GetCurrentCharges() ~= s.charges)
+      or (obj.GetCurrentCharges and obj:GetCurrentCharges() ~= s.charges) or false
   elseif s.kind == "learn" then
     return obj ~= nil and not obj:IsNull() and obj:GetLevel() > s.level
   elseif s.kind == "buy" then
