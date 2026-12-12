@@ -436,18 +436,25 @@ impl Receiver {
         }
     }
 
-    fn on_frame(&mut self, now: Instant, frame: &[u8]) -> Result<Option<NetEvent>, ReadEnd> {
-        if !self.allowance.take(now) {
+    /// Queue first. A native reader can wait for capacity, so the receipt
+    /// must sample the clock and world tick only after the host accepts it.
+    fn on_frame(
+        &mut self,
+        frame: &[u8],
+        now: impl Fn() -> Instant,
+        deliver: impl FnOnce(NetEvent) -> bool,
+    ) -> Result<bool, ReadEnd> {
+        if !self.allowance.take(now()) {
             return Err(ReadEnd::Breach(Breach::Flood));
         }
         let bytes = payload::<MAX_CLIENT_PAYLOAD_LEN>(frame)?;
         let msg =
             decode_payload::<ClientMsg>(bytes).map_err(|_| ReadEnd::Breach(Breach::Undecodable))?;
         match msg {
-            ClientMsg::Pong => return Ok(None),
+            ClientMsg::Pong => return Ok(true),
             ClientMsg::Probe { id } => {
                 self.urgent(ServerMsg::Echo { id });
-                return Ok(None);
+                return Ok(true);
             }
             _ => {}
         }
@@ -459,19 +466,22 @@ impl Receiver {
             Ok(queued) => queued,
             Err(Refused::PeerBacklog) => return Err(ReadEnd::Breach(Breach::InputBacklog)),
             Err(Refused::TimedOut) => return Err(ReadEnd::Gone),
-            Err(Refused::Closed) => return Ok(None),
+            Err(Refused::Closed) => return Ok(false),
         };
+        if !deliver(NetEvent::Msg(self.id, queued)) {
+            return Ok(false);
+        }
         if let Some(seq) = order
             && self.budget.is_seated()
         {
             self.urgent(ServerMsg::OrderReceived {
                 seq,
                 tick: self.world_tick.load(Ordering::Relaxed).saturating_add(1),
-                at_us: u64::try_from(now.saturating_duration_since(self.opened).as_micros())
+                at_us: u64::try_from(now().saturating_duration_since(self.opened).as_micros())
                     .unwrap_or(u64::MAX),
             });
         }
-        Ok(Some(NetEvent::Msg(self.id, queued)))
+        Ok(true)
     }
 
     fn urgent(&self, msg: ServerMsg) {
@@ -511,9 +521,8 @@ fn read_loop(mut source: Box<dyn FrameSource>, events: Sender<NetEvent>, mut rec
         if !listening || receiver.budget.is_closed() {
             continue;
         }
-        match receiver.on_frame(Instant::now(), &frame) {
-            Ok(Some(event)) => listening = events.send(event).is_ok(),
-            Ok(None) => {}
+        match receiver.on_frame(&frame, Instant::now, |event| events.send(event).is_ok()) {
+            Ok(active) => listening = active,
             Err(end) => break end,
         }
     };
@@ -556,8 +565,16 @@ impl Conn {
             Ok(None) => return None,
             Err(error) => return self.end(error.into()),
         };
-        match self.receiver.on_frame(now, &frame) {
-            Ok(event) => event,
+        let mut pending = None;
+        match self.receiver.on_frame(
+            &frame,
+            || now,
+            |event| {
+                pending = Some(event);
+                true
+            },
+        ) {
+            Ok(_) => pending,
             Err(end) => self.end(end),
         }
     }

@@ -654,10 +654,15 @@ impl MemoryHost {
     }
 
     pub fn disconnect(&mut self, peer: PlayerId) {
-        if let Some(mut link) = self.peers.remove(&peer)
-            && let Some(event) = link.server.disconnect()
-        {
+        let Some(mut link) = self.peers.remove(&peer) else {
+            return;
+        };
+        if let Some(event) = link.server.disconnect() {
             self.event(event);
+        } else {
+            // A breach already delivered the terminal event. No separate
+            // reader remains to release this peer's linger reservation.
+            self.server.parting.retain(|conn| conn.id != peer);
         }
     }
 
@@ -3270,7 +3275,8 @@ impl Server {
             if let Some(reason) = self.outside_ends() {
                 return Some(reason);
             }
-            if self.turn_ready(world, inbox, pace.now(), deadline) {
+            let now = pace.now();
+            if self.turn_ready(world, inbox, now, deadline) {
                 return None;
             }
             #[cfg(test)]

@@ -602,6 +602,30 @@ fn a_referee_reaches_the_lobby_over_tcp() {
     clock.advance(deadline);
 }
 
+#[test]
+fn a_closed_malformed_link_releases_its_admission_slot() {
+    let mut opts = reserved(8);
+    opts.max_connections = Some(4);
+    let mut host = crate::game_loop::MemoryHost::new(opts).unwrap();
+    let peer = host.connect().unwrap();
+    let prefix = (bota_proto::MAX_CLIENT_PAYLOAD_LEN as u32 + 1).to_le_bytes();
+    assert!(!host.input(peer, &mut prefix.as_slice()));
+    host.disconnect(peer);
+    let next = host.connect().expect("the rejected peer is gone");
+    assert_ne!(peer, next);
+    let hello = ClientMsg::hello(
+        Role::Referee,
+        "referee",
+        Some(REFEREE),
+        bota_core::WIRE_FINGERPRINT,
+    );
+    assert!(host.input(next, &mut encode_frame_to_vec(&hello).unwrap().as_slice()));
+    assert!(matches!(
+        host.recv(next).unwrap(),
+        Some(ServerMsg::Welcome { slot: None, .. })
+    ));
+}
+
 fn unjoined_match() -> (crate::game_loop::MemoryHost, PlayerId, u32) {
     use crate::game_loop::MemoryHost;
     let mut opts = reserved(8);
