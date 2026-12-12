@@ -1,11 +1,20 @@
 #!/usr/bin/env python3
 """Generate typed facing rows from the canonical replay evidence TSV. No game assets are read."""
 from pathlib import Path
-import hashlib,json,re,sys
+import argparse
+import hashlib
+import json
+import re
 
-source,target=map(Path,sys.argv[1:])
-raw=source.read_bytes()
-assert len(raw)<=65536,"facing policy exceeds 64 KiB"
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--check", action="store_true", help="verify existing rows without writing")
+parser.add_argument("source", type=Path)
+parser.add_argument("target", type=Path)
+args = parser.parse_args()
+with args.source.open("rb") as source:
+    raw = source.read(65537)
+if len(raw) > 65536:
+    parser.error("facing policy exceeds 64 KiB")
 lines=[line for line in raw.decode().splitlines() if line and not line.startswith("#")]
 fields=lines.pop(0).split("\t")
 expected=["class_key","unit_kind","kind_default","native_class","base_class","map_class","turns_to_target","attack_requires_facing","replay_evidence"]
@@ -31,4 +40,10 @@ result.extend(["}","pub const UNIT_FACING_CLASSES: &[ClassFacing] = &["])
 for row in rows:
     result.extend(["    ClassFacing {",f'        class: UnitFacingClass::{row["class_key"]},',f'        kind: UnitKind::{row["unit_kind"]},',f'        kind_default: {row["kind_default"]},',f'        native_class: {quote(row["native_class"])},',f'        base_class: {quote(row["base_class"])},',f'        map_class: '+("None,"if row["map_class"]=="-"else f'Some({quote(row["map_class"])}),'),f'        turns_to_target: {row["turns_to_target"]},',f'        attack_requires_facing: {row["attack_requires_facing"]},',f'        evidence: {quote(row["replay_evidence"])},',"    },"])
 result.append("];")
-target.write_text("\n".join(result)+"\n")
+output = ("\n".join(result) + "\n").encode()
+if args.check:
+    with args.target.open("rb") as current:
+        if current.read(len(output) + 1) != output:
+            parser.error(f"{args.target} is out of date, regenerate from {args.source}")
+else:
+    args.target.write_bytes(output)
