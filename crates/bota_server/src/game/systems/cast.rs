@@ -296,7 +296,15 @@ impl World {
         let cooldown = self.ability_cooldown(caster, held.id, held.level);
         let committed =
             self.cast_commit(caster, held.id, Target::Unit(crate::game::wire_id(victim)));
-        _ = self.pay_for_ability(committed, held.level, at, cost, Some(cooldown), None);
+        let bill = super::cast_settle::CastBill {
+            at,
+            held,
+            cost,
+            cooldown,
+            adjust: crate::game::CooldownAdjust::None,
+            pre_paid_mana: None,
+        };
+        _ = self.settle_cast(committed, bill);
         Some(crate::game::HitEffect::Impetus {
             level: held.level - 1,
             from: self.pos(caster)?,

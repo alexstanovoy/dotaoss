@@ -34,6 +34,7 @@ pub use captains_mode::{
     CaptainsModeConfig, CaptainsModeDraft, CaptainsModeError, DraftAction, DraftSide, DraftStep,
     cm_heropick_state, first_pick_from_seed,
 };
+pub mod cast_plan;
 mod cast_rule;
 mod catalogue;
 mod cells;

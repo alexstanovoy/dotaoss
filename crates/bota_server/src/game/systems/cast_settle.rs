@@ -1,29 +1,73 @@
-//! What a cast that went off settles: its cost, its cooldown and what it charges.
+//! What a cast that went off settles: its cost, its cooldown and what it charges. The ability's
+//! [`CastPlan`](bota_core::cast_plan::CastPlan) says at which edge of its action each is due;
+//! [`World::settle_cast`] is the one writer of both.
 
+use bota_core::cast_plan::{At, CastClass, cast_plan};
 use bota_core::{ability_def, item_def, rules};
 use bota_proto::{AbilityId, Fixed, UnitKind};
 
-use crate::game::{Entity, World};
+use crate::game::{AbilityState, CooldownAdjust, Entity, World};
 
 use super::cast::CastCommit;
 
+/// What a cast owes as it goes off: the slot it is cast from as it stood before the cast, its
+/// mana, the cooldown its rank starts, what the ability's effect made of that cooldown, and the
+/// mana a Nether Ward's zap already took.
+#[derive(Clone, Copy)]
+pub(super) struct CastBill {
+    pub at: usize,
+    pub held: AbilityState,
+    pub cost: i32,
+    pub cooldown: u32,
+    pub adjust: CooldownAdjust,
+    pub pre_paid_mana: Option<Fixed>,
+}
+
 impl World {
-    /// Pays a cast's cost and runs what a cast sets off; answers the mana it actually paid.
-    pub(super) fn pay_for_ability(
-        &mut self,
-        commit: CastCommit,
-        rank: u8,
-        at: usize,
-        cost: i32,
-        cooldown: Option<u32>,
-        pre_paid_mana: Option<Fixed>,
-    ) -> Fixed {
+    /// Whether a cast of `id` is a cast to the on-cast triggers: neither a toggle (Arctic Burn
+    /// is one under a Scepter) nor a stance ([`CastClass::counts_as_cast`]).
+    pub(crate) fn counts_as_cast(&self, entity: Entity, id: AbilityId) -> bool {
+        ability_def(id).is_none_or(|def| cast_plan(def).class.counts_as_cast())
+            && !self.ability_is_toggle(entity, id)
+    }
+
+    /// Settles a cast as it goes off, at its cast point or, for an attack modifier, at the release
+    /// of the swing it rides: runs what a cast sets off, then pays the mana and starts the
+    /// cooldown its plan puts at that edge. Answers the mana it actually paid.
+    pub(super) fn settle_cast(&mut self, commit: CastCommit, bill: CastBill) -> Fixed {
         let CastCommit {
             caster: entity,
             ability,
             target,
             ..
         } = commit;
+        let def = ability_def(ability);
+        let plan = def.map(cast_plan);
+        let edge = match plan.map(|plan| plan.class) {
+            Some(CastClass::AttackModifier) => At::AttackRelease,
+            _ => At::CastPoint,
+        };
+        let toggle = def.is_some_and(bota_core::AbilityDef::toggle);
+        // A cast while the slot still cools down rides an Oblivion Savant charge, which starts no
+        // cooldown of its own.
+        let recall_familiars = ability == AbilityId::SUMMON_FAMILIARS && bill.held.auto_cast;
+        let recast = bill.held.cooldown > 0 && !toggle && !recall_familiars;
+        if recast {
+            self.consume_oblivion_savant_charge(entity);
+        }
+        if !toggle {
+            self.record_oblivion_cast(entity, ability);
+        }
+        let cooldown = plan
+            .is_none_or(|plan| plan.cooldown == edge)
+            .then(|| bill.adjust.apply(bill.cooldown))
+            .flatten()
+            .filter(|_| !recast);
+        let cost = if plan.is_none_or(|plan| plan.pays == edge) {
+            bill.cost
+        } else {
+            0
+        };
         if ability != AbilityId::MISCHIEF {
             self.end_mischief(entity);
         }
@@ -33,9 +77,7 @@ impl World {
         }
         self.on_ability_cast_weaver(entity, ability);
         // A toggle charges no Magic Stick (Liquipedia, *Magic Stick*).
-        if ability_def(ability).is_some_and(|def| def.procs_magic_stick)
-            && !self.ability_is_toggle(entity, ability)
-        {
+        if def.is_some_and(|def| def.procs_magic_stick) && self.counts_as_cast(entity, ability) {
             self.charge_nearby_items(entity);
             self.on_targeted_by_spell_storm_surge(commit);
             self.on_ability_cast_legion_commander(entity, ability);
@@ -46,7 +88,7 @@ impl World {
             self.on_spell_cast_equilibrium(entity, ability);
             self.on_ability_cast_marci(entity, ability);
         }
-        let (paid_in_blood, paid) = if let Some(already_paid) = pre_paid_mana {
+        let (paid_in_blood, paid) = if let Some(already_paid) = bill.pre_paid_mana {
             (false, already_paid)
         } else if self.pay_blood_magic_cost(entity, cost) {
             (true, Fixed::ZERO)
@@ -59,15 +101,15 @@ impl World {
             }
             (false, spent)
         };
-        let is_attack_ability = ability_def(ability)
+        let is_attack_ability = def
             .and_then(|def| bota_core::ability_data(def.key))
             .is_some_and(|data| data.behavior.has(bota_core::Behavior::ATTACK));
         if !is_attack_ability {
             self.on_cast_committed_neutral_to(entity, cost, paid_in_blood, commit.unit);
         }
-        self.set_ability_cooldown(entity, at, ability, cooldown);
-        self.on_ability_cast_rubick(entity, at, ability);
-        self.tell_cast(commit, Some(rank));
+        self.set_ability_cooldown(entity, bill.at, ability, cooldown);
+        self.on_ability_cast_rubick(entity, bill.at, ability);
+        self.tell_cast(commit, Some(bill.held.level));
         paid
     }
 

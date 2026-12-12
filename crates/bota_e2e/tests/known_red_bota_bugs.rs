@@ -980,7 +980,6 @@ fn bota_bug_lich_sinister_gaze_ms_and_status_flags() {
 ///   stance -> +30% MS = 403 MS).
 /// - Root cause: `crates/bota_server/src/game/systems/cast.rs:482`.
 #[test]
-#[ignore = "pv3 RED: W08 G-ARCH-7 cast settlement"]
 fn bota_bug_brewmaster_drunken_brawler_toggle_does_not_trigger_brewed_up() {
     let (mut s, [brew, _axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_brewmaster"))

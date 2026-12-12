@@ -705,7 +705,6 @@ fn bota_bug_holy_locket_can_spend_a_charge_on_an_allied_illusion() {
 /// `crates/bota_server/src/game/systems/phantom_lancer.rs:585` toggles the setting.
 /// Rule class is toggle cooldown.
 #[test]
-#[ignore = "pv3 RED: W08 G-ARCH-7 cast settlement"]
 fn bota_bug_toggling_phantom_rush_does_not_start_its_cooldown() {
     let (mut s, [lancer]) = TestServer::arena([Seat::rad(HeroId::PHANTOM_LANCER)
         .learn(Ab::PHANTOM_RUSH, 1)

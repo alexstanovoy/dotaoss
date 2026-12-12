@@ -17,6 +17,9 @@ fn undying_spawn_stats_and_ceaseless_dirge_respawn_ignores_break_cdr_and_refresh
     assert_eq!(st.attributes.agility, Fixed::from_int(13));
     assert_eq!(st.attributes.intelligence, Fixed::from_int(27));
     assert_eq!(st.ability_level(Ab::CEASELESS_DIRGE), Some(1));
+    // Dota spawns Undying with Ceaseless Dirge on its 480 s cooldown
+    // (`bota_bug_ceaseless_dirge_starts_on_cooldown`): wait it out.
+    s.advance(480.s());
 
     // L15 Undying with Octarine + Refresher: Ceaseless Dirge triggers through Break,
     // sets 2.0s respawn and full 480s cooldown (ignoring CDR), and cannot be refreshed.
@@ -430,6 +433,8 @@ fn undying_ceaseless_dirge_auto_respawn_blocks_buyback() {
             u.kind == UnitKind::Hero && u.team == Team::Radiant
         })
         .unwrap();
+    // Dota spawns Undying with Ceaseless Dirge on its 480 s cooldown: wait it out.
+    s.advance(480.s());
     s.deal_damage_unit(sven, und_for_sven, 3000, Dk::Pure);
     s.wait_death(undying);
     assert!(!s.hero(undying).try_order(Order::Buyback).is_accepted());

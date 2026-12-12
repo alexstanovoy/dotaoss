@@ -379,7 +379,7 @@ fn r7_snapfire_gobble_up_is_activated_flips_false_while_belly_is_full() {
         IssuedOrder::hero(Order::Cheat {
             cheat: Cheat::CreateCreeps {
                 enemy: false,
-                at: at + Vec2::from_ints(120, 0),
+                at: at + Vec2::from_ints(60, 0),
             },
         }),
     ]
@@ -405,7 +405,21 @@ fn r7_snapfire_gobble_up_is_activated_flips_false_while_belly_is_full() {
         }))
         .expect("cast gobble up");
     support::step_accepted(&mut local, &mut sessions, &[&[cast_gobble], &[]]);
-    support::advance_sessions(&mut local, &mut sessions, 12);
+    // Gobble Up reaches 150 plus the creep's hull, measured from Snapfire's centre: the creeps
+    // stand within it, or she would chase a marching creep she cannot catch. She swallows it
+    // after her cast point and the creep leaves the view.
+    for _ in 0..60 {
+        let swallowed = sessions[0]
+            .current()
+            .expect("view")
+            .units
+            .iter()
+            .all(|u| u.id != creep_id);
+        if swallowed {
+            break;
+        }
+        support::advance_sessions(&mut local, &mut sessions, 1);
+    }
 
     let mut belly_lua = workshop_team(
         Team::Radiant,

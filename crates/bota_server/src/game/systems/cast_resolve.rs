@@ -82,18 +82,15 @@ impl World {
         let Some(cooldown_adjust) = adjust else {
             return CastOutcome::Refused;
         };
-        let recall_familiars = ability.id == AbilityId::SUMMON_FAMILIARS && ability.auto_cast;
-        let cooldown = if ability.cooldown > 0 && !def.toggle() && !recall_familiars {
-            self.consume_oblivion_savant_charge(entity);
-            None
-        } else {
-            cooldown_adjust.apply(cooldown)
+        let bill = super::cast_settle::CastBill {
+            at,
+            held: ability,
+            cost,
+            cooldown,
+            adjust: cooldown_adjust,
+            pre_paid_mana,
         };
-        if !def.toggle() {
-            self.record_oblivion_cast(entity, ability.id);
-        }
-        let paid =
-            self.pay_for_ability(committed, ability.level, at, cost, cooldown, pre_paid_mana);
+        let paid = self.settle_cast(committed, bill);
         if refund_rune_lick {
             self.restore_mana(entity, paid, None);
         }
@@ -104,12 +101,12 @@ impl World {
             self.finish_successful_slot_cast(entity, ability.id, target);
         }
         if def.procs_magic_stick
-            && !def.toggle()
+            && self.counts_as_cast(entity, ability.id)
             && (blocked || self.ability_channel_duration(entity, ability, target) == 0)
         {
             self.trigger_last_word_on_cast(entity);
         }
-        if !self.ability_is_toggle(entity, ability.id) {
+        if self.counts_as_cast(entity, ability.id) {
             self.on_ability_cast_warpath(entity);
             if !blocked
                 && def.block != bota_core::BlockTiming::Impact
@@ -151,7 +148,7 @@ impl World {
     }
 
     fn finish_successful_slot_cast(&mut self, entity: Entity, ability: AbilityId, target: Target) {
-        if !self.ability_is_toggle(entity, ability) {
+        if self.counts_as_cast(entity, ability) {
             self.brew_up_on_cast(entity);
         }
         self.finish_phoenix_slot_cast(entity, ability);
@@ -172,7 +169,7 @@ impl World {
     fn on_visible_cast(&mut self, entity: Entity, ability: AbilityId, def: &bota_core::AbilityDef) {
         if !def.behavior.has(bota_core::Behavior::IGNORE_INVISIBLE)
             && ability != AbilityId::SILENT_AS_THE_GRAVE
-            && !self.ability_is_toggle(entity, ability)
+            && self.counts_as_cast(entity, ability)
         {
             self.break_silent_as_the_grave(entity);
         }

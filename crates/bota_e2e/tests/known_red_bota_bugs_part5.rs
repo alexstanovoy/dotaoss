@@ -468,7 +468,6 @@ fn bota_bug_relocate_can_begin_while_io_is_rooted() {
 /// Dota starts Ceaseless Dirge on cooldown. The fresh ability book in
 /// `crates/bota_server/src/game/systems/spawn.rs:245` leaves the innate ready.
 #[test]
-#[ignore = "pv3 RED: W08 G-ARCH-7 cast settlement"]
 fn bota_bug_ceaseless_dirge_starts_on_cooldown() {
     let (mut s, [undying, sven]) = TestServer::arena([
         Seat::rad(HeroId::UNDYING).level(7).passive(),

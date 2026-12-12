@@ -251,6 +251,12 @@ impl World {
             ) {
                 slot.auto_cast = true;
             }
+            if slot.level > 0
+                && bota_core::ability_def(slot.id)
+                    .is_some_and(|def| bota_core::cast_plan::cast_plan(def).cooldown_at_spawn)
+            {
+                slot.cooldown = bota_core::ability_cooldown(slot.id, slot.level);
+            }
         }
         book.slots
             .extend(self.interactions().map(|id| AbilityState {
