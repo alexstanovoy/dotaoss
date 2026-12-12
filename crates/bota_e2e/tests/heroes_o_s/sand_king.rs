@@ -45,7 +45,9 @@ fn burrowstrike_line_stun_linkens_bypass_and_scepter_range() {
     let creep_dmg = s
         .measure(sk, |s| {
             s.hero(sk).cast_on(Ab::BURROWSTRIKE, foe_pos).until_cast();
-            s.advance(150.ms());
+            // oracle/validation.json (w11_burrow_500_500_landing) puts damage
+            // at the end of the 0.52 s knock-up, after the line reaches the victim.
+            s.wait_for_damage_on(sk, foe, 1.s());
         })
         .damaged_unit(mid_creep.id())
         .by(Ab::BURROWSTRIKE)
@@ -113,14 +115,15 @@ fn sand_storm_damages_fades_invis_l25_slow_phase_break_and_ends_on_leave() {
             .item(ItemId::PHASE_BOOTS),
         pudge(250).level(20),
     ]);
-    assert_dmg_by(&mut s, foe, foe, Ab::SAND_STORM, |s| {
+    // The victim sees the damage, but only the caster sees the spell behind it while hidden.
+    assert_dmg_by(&mut s, sk, foe, Ab::SAND_STORM, |s| {
         s.hero(sk)
             .cast(Ab::SAND_STORM)
             .until_effect(sk, Ef::SAND_STORM);
-        assert!(!s.view(sk).is_invisible());
-        s.wait_until(1.2.s(), "Sand Storm fades into invisibility", |s| {
-            s.view(sk).is_invisible()
-        });
+        // oracle/validation.json (w11_storm_reveal) shows immediate concealment.
+        // Only a subsequent reveal starts the fade delay.
+        assert!(s.view(sk).is_invisible());
+        s.wait_for_damage_on(foe, foe, 1.s());
     });
     s.expect_effect(foe, Ef::SAND_STORM_SLOW);
 

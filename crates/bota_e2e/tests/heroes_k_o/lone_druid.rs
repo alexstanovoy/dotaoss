@@ -612,7 +612,7 @@ fn the_bears_savage_roar_fears_around_the_bear() {
 }
 
 #[test]
-fn true_form_makes_the_druid_melee_with_the_rank_bonuses_and_keeps_his_health_share() {
+fn true_form_makes_the_druid_melee_and_adds_the_full_rank_bonuses() {
     let (mut s, druid, foe) = druid_duel(2000);
     s.hero(druid).level(6).learn(Ab::LONE_DRUID_TRUE_FORM, 1);
     let (base_max_hp, base_armor, base_dmg) = {
@@ -623,7 +623,8 @@ fn true_form_makes_the_druid_melee_with_the_rank_bonuses_and_keeps_his_health_sh
         .damage_on(druid, (base_max_hp / 2) as u16, DamageKind::Pure);
     let hp_before = s.view(druid).hp;
 
-    cast_true_form(&mut s, druid);
+    s.hero(druid).cast(Ab::LONE_DRUID_TRUE_FORM).until_cast();
+    s.advance(2.s());
     let v = s.view(druid);
     assert_eq!(
         (v.attack_range, v.max_hp),
@@ -633,11 +634,9 @@ fn true_form_makes_the_druid_melee_with_the_rank_bonuses_and_keeps_his_health_sh
         (hundredths(v.armor - base_armor), v.attack_damage - base_dmg),
         (1000, 50)
     );
-    let (share_after, share_before) = (
-        v.hp as f64 / v.max_hp as f64,
-        hp_before as f64 / base_max_hp as f64,
-    );
-    assert!((share_after - share_before).abs() <= 0.02);
+    // oracle/validation.json (w11_form_half) shows the full +500 at half health.
+    // Level six regenerates 0.25 + 33.5 × 0.1 HP/s, or 7 whole HP in two seconds.
+    assert_eq!(v.hp, hp_before + 500 + 7);
 }
 
 #[test]
