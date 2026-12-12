@@ -228,10 +228,7 @@ fn bota_bug_sand_storm_conceals_sand_king_on_cast() {
 }
 
 /// Dota's Depth Shroud conceals Slark without setting the invisible status.
-/// The Shadow Dance stats in `crates/bota_server/src/game/systems/stats.rs:4421`
-/// set ordinary invisibility for the shroud as well.
 #[test]
-#[ignore = "pv3 RED: W12 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_depth_shroud_leaves_invisible_status_clear() {
     let (mut s, [slark]) = TestServer::arena([Seat::rad(HeroId::SLARK).shard().passive()]).build();
     s.hero(slark)

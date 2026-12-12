@@ -744,10 +744,7 @@ fn bota_bug_tricks_of_the_trade_makes_riki_ethereal() {
 }
 
 /// Dota leaves Bodyguard ready when Marci targets an allied illusion.
-/// `crates/bota_server/src/game/systems/marci.rs:337` accepts the illusion as a hero target.
-/// Rule class is spell targeting of illusions.
 #[test]
-#[ignore = "pv3 RED: W12 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_bodyguard_refuses_an_allied_illusion() {
     let (mut s, [marci, ally]) = TestServer::arena([
         Seat::rad(HeroId::MARCI)
