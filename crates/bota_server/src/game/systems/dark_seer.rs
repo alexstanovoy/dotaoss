@@ -318,16 +318,17 @@ impl World {
         if !self.normal_punch_ready(by, on) {
             return;
         }
-        let dist = self.normal_punch_recent_distance(by);
-        let max_dist = rules::units(self.lv_int(by, &NORMAL_PUNCH_V.max_distance, 0).max(1));
-        let charge_bp = (i64::from(dist.min(max_dist).raw) * 10_000 / i64::from(max_dist.raw))
-            .clamp(0, 10_000) as i32;
-        let max_dmg = self.lv_int(by, &NORMAL_PUNCH_V.max_damage, 0);
-        let dmg = (i64::from(max_dmg) * i64::from(charge_bp) / 10_000).max(1) as i32;
-        let max_stun = self.lv_ticks(by, &NORMAL_PUNCH_V.max_stun, 0);
-        let stun_ticks = ((u64::from(max_stun) * charge_bp as u64) / 10_000).max(1) as u32;
-        let max_kb = self.lv_int(by, &NORMAL_PUNCH_V.knockback_distance, 0);
-        let kb_dist = (i64::from(max_kb) * i64::from(charge_bp) / 10_000).max(50) as i32;
+        let limit = self.lv_int(by, &NORMAL_PUNCH_V.max_distance, 0).max(1);
+        let travel = self
+            .normal_punch_recent_distance(by)
+            .min(rules::units(limit));
+        // In 7.42a the values interpolate from the stationary punch
+        // (10 damage, 200 ms stun, 50 units) to the listed maxima.
+        let scale = |base, max| Fixed::from_int(base) + travel.mul_ratio(max - base, limit);
+        let damage = scale(10, self.lv_int(by, &NORMAL_PUNCH_V.max_damage, 0));
+        let stun_ms = scale(200, self.lv(by, &NORMAL_PUNCH_V.max_stun, 0).0);
+        let stun_ticks = bota_core::Ms(stun_ms.to_int() as u32).ticks();
+        let knockback = scale(50, self.lv_int(by, &NORMAL_PUNCH_V.knockback_distance, 0));
         let ill_dur = self
             .lv_ticks(by, &NORMAL_PUNCH_V.illusion_duration, 0)
             .max(1);
@@ -339,8 +340,15 @@ impl World {
             .clamp(1, 200);
         let amp = self.outgoing_spell_amp_bp(Some(by), Dk::Magical);
 
-        self.push_spell_hit(Some(by), Ab::NORMAL_PUNCH, on, dmg, Dk::Magical, amp);
-        self.knock_back_with_normal_punch(by, on, stun_ticks, kb_dist);
+        self.push_spell_damage(
+            Some(by),
+            Ab::NORMAL_PUNCH,
+            on,
+            bota_core::Damage::fixed(damage),
+            Dk::Magical,
+            amp,
+        );
+        self.knock_back_with_normal_punch(by, on, stun_ticks, knockback);
         if let Some(vpos) = self.pos(on) {
             if self.dark_seer.pending_illusions.len() >= MAX_PENDING_PUNCH_ILLUSIONS {
                 self.dark_seer.pending_illusions.remove(0);
@@ -376,7 +384,7 @@ impl World {
         by: Entity,
         on: Entity,
         stun_ticks: u32,
-        kb_dist: i32,
+        knockback: Fixed,
     ) {
         if self.alive(on)
             && !self.is_debuff_immune(on)
@@ -390,7 +398,16 @@ impl World {
                 Some(stun_ticks),
             );
             if let Some(from) = self.pos(by) {
-                self.push_unit_away(by, on, Ab::NORMAL_PUNCH, from, kb_dist, 9);
+                // Normal Punch moves the victim at 350 units per second (7.42a).
+                let duration = bota_core::Ms(knockback.mul_ratio(1000, 350).to_int() as u32);
+                self.push_unit_away(
+                    by,
+                    on,
+                    Ab::NORMAL_PUNCH,
+                    from,
+                    knockback.to_int(),
+                    duration.ticks(),
+                );
             }
         }
     }

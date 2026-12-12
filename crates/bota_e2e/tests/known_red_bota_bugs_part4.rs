@@ -147,8 +147,16 @@ fn bota_bug_normal_punch_can_trigger_without_travelling() {
         Seat::dire(HeroId::AXE).east(120).passive(),
     ])
     .build();
+    let before = s.checkpoint();
     s.hero(seer).attack(axe).until_hit().stop();
-    s.advance(200.ms());
+    // At zero travel the punch still stuns for 0.2 s. Axe takes
+    // ceil(10 × (1 − 25% base resistance − 18 × 0.125% from intelligence)) = 8.
+    s.advance(100.ms());
+    s.observe(axe).stunned.assert_true();
+    s.observe_damage_since(before, axe)
+        .by_ability(Ab::NORMAL_PUNCH)
+        .assert_eq(8);
+    s.advance(100.ms());
     s.observe(seer)
         .ability(Ab::NORMAL_PUNCH)
         .cooldown
