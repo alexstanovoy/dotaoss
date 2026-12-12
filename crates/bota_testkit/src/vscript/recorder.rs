@@ -892,9 +892,7 @@ impl ScenarioRecorder {
             current_tick,
             actor.clone(),
             "pos".into(),
-            AssertionKind::PosEq {
-                expected: view.pos,
-            },
+            AssertionKind::PosEq { expected: view.pos },
         );
         self.push_assertion(
             current_tick,

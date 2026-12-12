@@ -2890,7 +2890,9 @@ fn push_actor_assertions(
             expected: p.mana.round() as i32,
         });
     }
-    push(AssertionKind::ArmorEq { expected: super::ir::fixed_from_f64(p.armor) });
+    push(AssertionKind::ArmorEq {
+        expected: super::ir::fixed_from_f64(p.armor),
+    });
     push(AssertionKind::MoveSpeedEq {
         expected: super::ir::fixed_from_f64(p.move_speed),
     });

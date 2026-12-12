@@ -5,9 +5,7 @@ use bota_proto::{
     AbilityId as Ab, DamageKind, EffectId as Ef, HeroId, ItemId, ObjectiveKind, ObjectiveSet,
     RuneKind, StatusFlags, UnitKind,
 };
-use bota_testkit::{
-    ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, item,
-};
+use bota_testkit::{ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, item};
 
 use crate::{arena, draft_arena, fx, passive_arena, pt};
 

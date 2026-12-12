@@ -7,8 +7,8 @@ use bota_proto::{
     RejectReason, RuneKind, TalentSlot, Team,
 };
 use bota_testkit::{
-    ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, arena_offset,
-    dist_units, east, offset,
+    ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, arena_offset, dist_units,
+    east, offset,
 };
 
 use super::support::{ab_dmg, ab_hits, duel, fx, pickup_rune, pvs_pudge, vs_pudge, wait_ab_hits};

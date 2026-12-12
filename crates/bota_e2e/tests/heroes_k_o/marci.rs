@@ -6,7 +6,8 @@ use bota_proto::{
     ItemId, Order, RejectReason, StatusFlags as Sf, TalentSlot, Target, Vec2,
 };
 use bota_testkit::{
-    ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, arena_offset, };
+    ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, arena_offset,
+};
 
 use crate::{dire, hit_dmg, rad};
 
@@ -193,7 +194,9 @@ fn rebound_leaps_off_ally_stuns_damages_and_shard_targets_enemies() {
     s.wait_forced_move_end(marci);
     s.expect_effect(marci, Ef::MARCI_REBOUND_SPEED);
     assert_eq!(s.view(close_foe).pos, close_pos);
-    s.observe(marci).pos.assert_eq(close_pos + Vec2::from_ints(0, 250));
+    s.observe(marci)
+        .pos
+        .assert_eq(close_pos + Vec2::from_ints(0, 250));
 }
 
 #[test]
@@ -303,7 +306,11 @@ fn unleash_scepter_pulse_silences_and_level_25_talent_extends_on_kill() {
     s.expect_effect(marci, Ef::MARCI_UNLEASH);
     s.expect_effect(marci, Ef::MARCI_UNLEASH_FLURRY);
     // Fixed-point arithmetic gives the value exactly.
-    assert_eq!(s.view(marci).move_speed, Fixed::from_ratio(1449, 4), "Unleash +15% MS");
+    assert_eq!(
+        s.view(marci).move_speed,
+        Fixed::from_ratio(1449, 4),
+        "Unleash +15% MS"
+    );
     assert!(s.view(marci).attack_speed >= 700);
 
     // Casting Bodyguard triggers Scepter Unleash pulse & silence on nearby foe.
@@ -513,9 +520,13 @@ fn dispose_onto_tree() -> (TestServer, SeatHandle, SeatHandle, Vec2) {
 fn marci_dispose_fells_the_tree_at_the_thrown_enemy_landing() {
     let (s, marci, axe, tree) = dispose_onto_tree();
     assert!(!s.view_of(marci).planted_trees.contains(&tree));
-    s.observe(axe).pos.assert_within(tree, bota_testkit::Interval::data(
-        "felled tree footprint", Fixed::ZERO..=Fixed::from_int(rules::TREE_RADIUS),
-    ));
+    s.observe(axe).pos.assert_within(
+        tree,
+        bota_testkit::Interval::data(
+            "felled tree footprint",
+            Fixed::ZERO..=Fixed::from_int(rules::TREE_RADIUS),
+        ),
+    );
 }
 
 /// Dispose throws 250 behind Marci. On Dota 7.42a (build 6997) a tree there

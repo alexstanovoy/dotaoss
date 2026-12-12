@@ -4,9 +4,7 @@ use bota_proto::{
     AbilityId as Ab, Aim, ControlKind, DamageKind, EffectId as Ef, EventKind, Fixed, HeroId,
     Inflictor, ItemId, RuneKind, StatusFlags,
 };
-use bota_testkit::{
-    ARENA_WEST, DurationExt, IntoItem, Seat, TestServer, arena_east, dist_units,
-};
+use bota_testkit::{ARENA_WEST, DurationExt, IntoItem, Seat, TestServer, arena_east, dist_units};
 
 use super::{HOME, RIVER, arena, assert_no_dmg_by, dmg_by, passive_arena, pt, solo_mid_passive};
 
@@ -131,7 +129,11 @@ fn blink_clamp_root_disable_l25_cooldown_and_shard_departure_arrival() {
         .cast_on(Ab::QOP_BLINK, arena_east(900))
         .until_cast();
     // On the 30 Hz tick grid the duration is exact.
-    assert_eq!(s.view(qop).ability_cooldown_remaining(Ab::QOP_BLINK), 6.s(), "base L4 Blink CD");
+    assert_eq!(
+        s.view(qop).ability_cooldown_remaining(Ab::QOP_BLINK),
+        6.s(),
+        "base L4 Blink CD"
+    );
     assert!(s.view(foe_start).is_silenced() && s.view(foe_end).is_silenced());
 
     // L25R cooldown (4s), Root disables Blink, and casting 2500u away clamps to 1300u.
@@ -150,7 +152,11 @@ fn blink_clamp_root_disable_l25_cooldown_and_shard_departure_arrival() {
         .cast_on(Ab::QOP_BLINK, HOME + pt(0, 2500))
         .until_cast();
     // On the 30 Hz tick grid the duration is exact.
-    assert_eq!(s.view(qop).ability_cooldown_remaining(Ab::QOP_BLINK), 4.s(), "L25R Blink CD (4s)");
+    assert_eq!(
+        s.view(qop).ability_cooldown_remaining(Ab::QOP_BLINK),
+        4.s(),
+        "L25R Blink CD (4s)"
+    );
     assert_eq!(dist_units(s.view(qop).pos, HOME), 1300);
 }
 
@@ -237,7 +243,11 @@ fn sonic_wave_pure_pierces_bkb_knockback_and_talents() {
     let log = s.measure(qop, |s| {
         s.hero(qop).cast_on(Ab::SONIC_WAVE, foe_start).until_cast();
         // On the 30 Hz tick grid the duration is exact.
-        assert_eq!(s.view(qop).ability_cooldown_remaining(Ab::SONIC_WAVE), 35.s(), "L20L Sonic Wave CD (75s -> 35s)");
+        assert_eq!(
+            s.view(qop).ability_cooldown_remaining(Ab::SONIC_WAVE),
+            35.s(),
+            "L20L Sonic Wave CD (75s -> 35s)"
+        );
         s.advance(2.2.s());
     });
     let hits = log.damaged(foe).by(Ab::SONIC_WAVE).kind(DamageKind::Pure);

@@ -1443,7 +1443,13 @@ fn madstone_bundle_is_collected_when_a_hero_walks_over_it() {
     s.wait_until(3.s(), "walking over Madstone Bundle collects it", |s| {
         !s.view_of(sven).loot.iter().any(|l| l.id == bundle_id)
     });
-    s.observe(sven).pos.assert_within(bundle_pos, bota_testkit::Interval::data("Madstone Bundle auto_pickup_radius", bota_proto::Fixed::ZERO..=bota_proto::Fixed::from_int(100)));
+    s.observe(sven).pos.assert_within(
+        bundle_pos,
+        bota_testkit::Interval::data(
+            "Madstone Bundle auto_pickup_radius",
+            Fixed::ZERO..=Fixed::from_int(100),
+        ),
+    );
     let madstone = s
         .events_for(sven)
         .since(mark)

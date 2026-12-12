@@ -1,8 +1,8 @@
 //! Compiles [`ScenarioIr`] into self-contained Dota 7.42a Lua VScript with inline assertions,
 //! structured `ORACLE_JSON` property captures, and clean arena isolation between batched runs.
 
-use core::fmt::{self, Write as _};
 use crate::observe::fixed_to_f64;
+use core::fmt::{self, Write as _};
 
 use super::catalog::{
     MAP_HALF, bota_to_dota_xy, deg_to_forward_xy, dota_control_modifier, dota_damage_type_const,
@@ -2367,11 +2367,7 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
                 "        assert_cooldown({cp}, {aid}, {actor}, {prop}, it and it:GetCooldownTimeRemaining() or -1, {expected}{bug})"
             );
         }
-        AssertionKind::ItemCooldownRange {
-            item_key,
-            min,
-            max,
-        } => {
+        AssertionKind::ItemCooldownRange { item_key, min, max } => {
             let (min, max) = (min.as_secs_f64(), max.as_secs_f64());
             let ik = lua_str(item_key);
             let prop = lua_str(&format!("item_cd.{item_key}"));

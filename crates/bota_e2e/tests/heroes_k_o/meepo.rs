@@ -10,7 +10,7 @@ use bota_proto::{
 };
 use bota_testkit::{
     ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, UnitHandle, arena_east, arena_offset,
-    };
+};
 
 use super::{
     ab_amounts, ad_duel, arena_facing, arena_passive, dire, passive_vs_pudge, rad, wait_ab_hit,
@@ -196,7 +196,11 @@ fn three_clones_mirror_the_b17_items_and_share_dagons_cooldown() {
     assert!(cd > 10.s());
     for &c in &clones {
         // On the 30 Hz tick grid the duration is exact.
-        assert_eq!(s.unit_view(c).item_cooldown(ItemId::DAGON), cd, "clone Dagon CD");
+        assert_eq!(
+            s.unit_view(c).item_cooldown(ItemId::DAGON),
+            cd,
+            "clone Dagon CD"
+        );
     }
 
     let drop_spot = arena_east(50);
@@ -334,8 +338,12 @@ fn the_shard_pick_up_spends_its_mana_and_cooldown_and_the_throw_keeps_to_its_ran
         .until_cast();
     assert_eq!(mp0 - s.view(meepo).mana, 40);
     // On the 30 Hz tick grid the duration is exact.
-    assert_eq!(s.view(meepo)
-            .ability_cooldown_remaining(Ab::DIVIDED_WE_STAND), 20.s(), "rank 2 Shard DWS CD");
+    assert_eq!(
+        s.view(meepo)
+            .ability_cooldown_remaining(Ab::DIVIDED_WE_STAND),
+        20.s(),
+        "rank 2 Shard DWS CD"
+    );
     s.expect_effect(carried, Ef::FLING_CARRIED);
     s.expect_status(carried, Sf::STUNNED);
 

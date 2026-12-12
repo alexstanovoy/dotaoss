@@ -5,8 +5,7 @@ use bota_proto::{
     AbilityId as Ab, CreepTier, EffectId as Ef, EntityId, Fixed, HeroId, ItemId, RuneKind,
     StatusFlags as Sf, Team, UnitKind,
 };
-use bota_testkit::{
-    ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, };
+use bota_testkit::{ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east};
 
 use crate::{ab_amounts, arena_facing, arena_passive, dire, passive_vs_pudge, rad};
 
@@ -122,7 +121,11 @@ fn hex_instant_cast_ms_120_controls_illusion_kill_linkens_and_talents() {
     assert_eq!(s.view(foe).move_speed, Fixed::from_int(180));
     s.hero(foe).item("item_yasha");
     // Fixed-point arithmetic gives the value exactly.
-    assert_eq!(s.view(foe).move_speed, Fixed::from_ratio(1908, 10), "190.8 MS");
+    assert_eq!(
+        s.view(foe).move_speed,
+        Fixed::from_ratio(1908, 10),
+        "190.8 MS"
+    );
     // L15 -2s Hex CD + L25 +250 AoE Hex destroys Manta illusions and hexes nearby foe2.
     s.wait_status_end(foe, Sf::HEXED);
     s.spawn_manta_illusions(foe);
@@ -133,7 +136,11 @@ fn hex_instant_cast_ms_120_controls_illusion_kill_linkens_and_talents() {
     let target_id = real_pudge_id(&s, lion, foe);
     s.hero(lion).cast_on(Ab::HEX, target_id).until_cast();
     // On the 30 Hz tick grid the duration is exact.
-    assert_eq!(s.view(lion).ability_cooldown_remaining(Ab::HEX), 10.s(), "L15 Hex CD");
+    assert_eq!(
+        s.view(lion).ability_cooldown_remaining(Ab::HEX),
+        10.s(),
+        "L15 Hex CD"
+    );
     assert_eq!(s.view(foe).allied_illusions_of(HeroId::PUDGE).count(), 0);
     s.expect_status(foe2, Sf::HEXED);
 
@@ -325,7 +332,11 @@ fn to_hell_and_back_debuff_amp_and_respawn_spell_amp() {
     s.wait_status_end(foe2, Sf::HEXED);
     s.hero(lion).refresh().cast_on(Ab::HEX, foe2).until_cast();
     // On the 30 Hz tick grid the duration is exact.
-    assert_eq!(s.view(foe2).effect_duration(Ef::LION_VOODOO).unwrap(), 3.2.s(), "base Hex");
+    assert_eq!(
+        s.view(foe2).effect_duration(Ef::LION_VOODOO).unwrap(),
+        3.2.s(),
+        "base Hex"
+    );
 
     // 2. Back From Hell: respawn grants buff, basic-dispellable by Nullifier, and cleared on kill.
     s.wait_status_end(foe2, Sf::HEXED);

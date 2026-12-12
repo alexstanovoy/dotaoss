@@ -90,7 +90,11 @@ fn poison_touch_hits_cone_refreshes_and_increases_slow_on_attack_and_respects_l2
     });
     assert_eq!(s.view(foe).armor, arm0 - Fixed::from_ratio(17, 10));
     // Fixed-point arithmetic gives the value exactly.
-    assert_eq!(s.view(foe).move_speed, Fixed::from_ratio(280 * 81, 100), "-19% slow");
+    assert_eq!(
+        s.view(foe).move_speed,
+        Fixed::from_ratio(280 * 81, 100),
+        "-19% slow"
+    );
 
     assert_eq!(
         ab_hits_over(&mut s, d, foe, Ab::POISON_TOUCH, 2.05.s()),
@@ -118,7 +122,11 @@ fn poison_touch_hits_cone_refreshes_and_increases_slow_on_attack_and_respects_l2
     );
     assert!(rem1 > rem0 && rem1 + 100.ms() >= dur1);
     // Fixed-point arithmetic gives the value exactly.
-    assert_eq!(s.view(foe).move_speed, Fixed::from_ratio(280 * 74, 100), "-26% slow");
+    assert_eq!(
+        s.view(foe).move_speed,
+        Fixed::from_ratio(280 * 74, 100),
+        "-26% slow"
+    );
 
     // Basic dispel removes before L25, NOT after L25 undispellable talent.
     s.activate_lotus(foe);
@@ -294,7 +302,11 @@ fn nothl_projection_spawns_attackable_physical_body_with_shared_hp_and_supports_
     assert!(s.view(foe).is_hexed());
     s.hero(d).cast_on(Ab::SHADOW_WAVE, d).until_cast();
     // On the 30 Hz tick grid the duration is exact.
-    assert_eq!(s.view(d).ability_cooldown_remaining(Ab::SHADOW_WAVE), 3.5.s(), "50% CD");
+    assert_eq!(
+        s.view(d).ability_cooldown_remaining(Ab::SHADOW_WAVE),
+        3.5.s(),
+        "50% CD"
+    );
     s.hero(d).cast_on(Ab::SHALLOW_GRAVE, d).until_cast();
 
     s.advance(0.6.s());

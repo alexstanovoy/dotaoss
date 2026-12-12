@@ -816,10 +816,18 @@ fn active_statuses(u: UnitSnap<'_>) -> Vec<StatusFlagKind> {
 }
 
 fn compare<T: Copy + core::fmt::Debug + Ord>(
-    actual: Option<T>, min: T, max: T,
+    actual: Option<T>,
+    min: T,
+    max: T,
 ) -> (bool, String, String) {
-    let expected = if min == max { format!("{min:?}") } else { format!("{min:?}..={max:?}") };
-    let Some(value) = actual else { return (false, expected, "missing".into()) };
+    let expected = if min == max {
+        format!("{min:?}")
+    } else {
+        format!("{min:?}..={max:?}")
+    };
+    let Some(value) = actual else {
+        return (false, expected, "missing".into());
+    };
     ((min..=max).contains(&value), expected, format!("{value:?}"))
 }
 
@@ -977,7 +985,12 @@ fn eval_bota_assertion(
         } => {
             let ab = resolve_ability_key(ability_key)
                 .ok_or_else(|| format!("unknown ability '{ability_key}'"))?;
-            compare(snap.filter(|u| u.try_ability(ab).is_some()).map(|u| u.ability_cooldown_remaining(ab)), *expected, *expected)
+            compare(
+                snap.filter(|u| u.try_ability(ab).is_some())
+                    .map(|u| u.ability_cooldown_remaining(ab)),
+                *expected,
+                *expected,
+            )
         }
         AssertionKind::AbilityCooldownRange {
             ability_key,
@@ -986,7 +999,12 @@ fn eval_bota_assertion(
         } => {
             let ab = resolve_ability_key(ability_key)
                 .ok_or_else(|| format!("unknown ability '{ability_key}'"))?;
-            compare(snap.filter(|u| u.try_ability(ab).is_some()).map(|u| u.ability_cooldown_remaining(ab)), *min, *max)
+            compare(
+                snap.filter(|u| u.try_ability(ab).is_some())
+                    .map(|u| u.ability_cooldown_remaining(ab)),
+                *min,
+                *max,
+            )
         }
         AssertionKind::AbilityChargesEq {
             ability_key,
@@ -1017,11 +1035,7 @@ fn eval_bota_assertion(
                 resolve_item_key(item_key).ok_or_else(|| format!("unknown item '{item_key}'"))?;
             compare(snap.map(|u| u.item_cooldown(it)), *expected, *expected)
         }
-        AssertionKind::ItemCooldownRange {
-            item_key,
-            min,
-            max,
-        } => {
+        AssertionKind::ItemCooldownRange { item_key, min, max } => {
             let it =
                 resolve_item_key(item_key).ok_or_else(|| format!("unknown item '{item_key}'"))?;
             compare(snap.map(|u| u.item_cooldown(it)), *min, *max)
@@ -1038,12 +1052,8 @@ fn eval_bota_assertion(
             let cur = snap.is_some_and(|u| u.has_item(it));
             (cur == *expected, expected.to_string(), cur.to_string())
         }
-        AssertionKind::ArmorEq { expected } => {
-            compare(snap.map(|u| u.armor), *expected, *expected)
-        }
-        AssertionKind::ArmorRange { min, max } => {
-            compare(snap.map(|u| u.armor), *min, *max)
-        }
+        AssertionKind::ArmorEq { expected } => compare(snap.map(|u| u.armor), *expected, *expected),
+        AssertionKind::ArmorRange { min, max } => compare(snap.map(|u| u.armor), *min, *max),
         AssertionKind::MoveSpeedEq { expected } => {
             compare(snap.map(|u| u.move_speed), *expected, *expected)
         }

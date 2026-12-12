@@ -6,7 +6,8 @@ use bota_proto::{
 };
 use bota_testkit::{
     ARENA_EAST, ARENA_WEST, CausalEvent, DurationExt, Seat, SeatHandle, TestServer, arena_east,
-    arena_offset, };
+    arena_offset,
+};
 
 use crate::{ad_duel, arena_facing, arena_passive, passive_vs_pudge, rad, wait_ab_hit};
 
@@ -129,7 +130,9 @@ fn gods_rebuke_cone_crit_true_strike_knockback_slow_and_talents() {
     assert!(hits.len() == 1 && hits[0] > 150);
     assert_eq!(s.unit_view(behind).hp, behind_hp);
     s.expect_effect(foe, Ef::MARS_GODS_REBUKE_SLOW);
-    s.observe(foe).pos.assert_eq(foe_pos_before + Vec2::from_ints(150, 0));
+    s.observe(foe)
+        .pos
+        .assert_eq(foe_pos_before + Vec2::from_ints(150, 0));
 
     // L15R (-1.5s God's Rebuke cooldown).
     let aim = s.view(foe).pos;
@@ -139,7 +142,11 @@ fn gods_rebuke_cone_crit_true_strike_knockback_slow_and_talents() {
         .cast_on(Ab::GODS_REBUKE, aim)
         .until_cast();
     // On the 30 Hz tick grid the duration is exact.
-    assert_eq!(cd_before.saturating_sub(s.view(mars).ability_cooldown_remaining(Ab::GODS_REBUKE)), 1.5.s(), "L15R -1.5s CD");
+    assert_eq!(
+        cd_before.saturating_sub(s.view(mars).ability_cooldown_remaining(Ab::GODS_REBUKE)),
+        1.5.s(),
+        "L15R -1.5s CD"
+    );
 }
 
 #[test]
@@ -185,7 +192,11 @@ fn bulwark_directional_reduction_break_facing_lock_and_projectile_redirect() {
     s.hero(mars).cast(Ab::BULWARK).until_cast();
     s.expect_status(mars, Sf::DISARMED);
     // Fixed-point arithmetic gives the value exactly.
-    assert_eq!(s.view(mars).move_speed, Fixed::from_ratio(2542, 10), "-18% MS");
+    assert_eq!(
+        s.view(mars).move_speed,
+        Fixed::from_ratio(2542, 10),
+        "-18% MS"
+    );
     s.hero(mars).move_to(arena_east(-300));
     s.advance(0.35.s());
     assert_eq!(s.view(mars).facing, facing_before);
@@ -233,7 +244,10 @@ fn arena_of_blood_traps_spears_wall_blocks_projectiles_scepter_and_reset() {
         .by_ability(Ab::ARENA_OF_BLOOD)
         .amounts();
     assert!(!spears.is_empty() && spears.iter().all(|&d| d == 190));
-    s.observe(foe).pos.assert_within(center, bota_testkit::Interval::data("Arena of Blood radius", bota_proto::Fixed::ZERO..=bota_proto::Fixed::from_int(550)));
+    s.observe(foe).pos.assert_within(
+        center,
+        bota_testkit::Interval::data("Arena of Blood radius", Fixed::ZERO..=Fixed::from_int(550)),
+    );
 
     // Enemy ranged attack projectile crossing Arena wall is blocked.
     s.measure(mars, |s| {
@@ -285,7 +299,11 @@ fn dauntless_innate_regen_when_outnumbered_and_respects_break() {
     s.unit(extra).hold();
     s.wait_effect(mars, Ef::MARS_DAUNTLESS);
     // Fixed-point arithmetic gives the value exactly.
-    assert_eq!(s.view(mars).hp_regen, regen_1v1 * Fixed::from_ratio(3, 2), "+50% regen");
+    assert_eq!(
+        s.view(mars).hp_regen,
+        regen_1v1 * Fixed::from_ratio(3, 2),
+        "+50% regen"
+    );
 
     s.break_passives(mars, 4.s());
     s.wait_effect_end(mars, Ef::MARS_DAUNTLESS);
@@ -398,7 +416,10 @@ fn arena_of_blood_lets_a_blink_out_and_holds_a_blink_in() {
         .until_completed()
         .move_to(out);
     s.advance(1.s());
-    s.observe(foe).pos.assert_within(center, bota_testkit::Interval::data("Arena of Blood radius", bota_proto::Fixed::ZERO..=bota_proto::Fixed::from_int(550)));
+    s.observe(foe).pos.assert_within(
+        center,
+        bota_testkit::Interval::data("Arena of Blood radius", Fixed::ZERO..=Fixed::from_int(550)),
+    );
 }
 
 #[test]

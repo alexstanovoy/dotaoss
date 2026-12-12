@@ -10,8 +10,8 @@ use bota_proto::{
     UnitKind, Vec2,
 };
 use bota_testkit::{
-    ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, arena_offset,
-    item, offset, Interval, Rounding,
+    ARENA_EAST, ARENA_WEST, DurationExt, Interval, Rounding, Seat, SeatHandle, TestServer,
+    arena_east, arena_offset, item, offset,
 };
 
 const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
@@ -295,10 +295,16 @@ fn bottle_buy_drink_cooldown_refresh_break_ally_350_fountain_and_courier() {
     s.expect_effect(hero, EffectId::BOTTLE_REGENERATION);
     s.advance(3.s());
     // Independent whole-pool snapshots bracket the gain including base regeneration.
-    Interval::whole_units("Bottle 110 HP + 3 s regen", Fixed::from_int(110) + bh.mul_ratio(3, 1))
-        .assert_contains(s.view(hero).hp - hp0, "Bottle health");
-    Interval::whole_units("Bottle 60 MP + 3 s regen", Fixed::from_int(60) + bm.mul_ratio(3, 1))
-        .assert_contains(s.view(hero).mana - mp0, "Bottle mana");
+    Interval::whole_units(
+        "Bottle 110 HP + 3 s regen",
+        Fixed::from_int(110) + bh.mul_ratio(3, 1),
+    )
+    .assert_contains(s.view(hero).hp - hp0, "Bottle health");
+    Interval::whole_units(
+        "Bottle 60 MP + 3 s regen",
+        Fixed::from_int(60) + bm.mul_ratio(3, 1),
+    )
+    .assert_contains(s.view(hero).mana - mp0, "Bottle mana");
 
     // Enemy hero spell breaks drink; neutral creep does not.
     s.hero(hero)

@@ -590,7 +590,10 @@ fn rabblerouser_excludes_enemy_dominated_neutrals() {
     s.hero(ench).break_passives(5.s());
     s.expect_status(ench, StatusFlags::BROKEN);
     let dmg_broken = hit(&mut s);
-    bota_testkit::Interval::attack_difference(&s.unit_view(neutral)).assert_contains(dmg_unbroken - dmg_broken, "Kobold damage with and without Break");
+    bota_testkit::Interval::attack_difference(&s.unit_view(neutral)).assert_contains(
+        dmg_unbroken - dmg_broken,
+        "Kobold damage with and without Break",
+    );
 }
 
 #[test]

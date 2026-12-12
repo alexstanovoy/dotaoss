@@ -167,14 +167,22 @@ fn ancient_seal_silence_mr_reduction_scepter_and_talents() {
         pudge_at(500),
         sven_at(600),
     ]);
-    assert_eq!(s.view(foe).magic_resist, Fixed::from_ratio(27, 100), "Pudge base 27% MR");
+    assert_eq!(
+        s.view(foe).magic_resist,
+        Fixed::from_ratio(27, 100),
+        "Pudge base 27% MR"
+    );
 
     s.hero(hero)
         .cast_on(Ab::ANCIENT_SEAL, foe)
         .until_effect(foe, Ef::ANCIENT_SEAL);
     s.expect_status(foe, Sf::SILENCED);
     // L4 -28% MR: 1 - 0.73 * 1.28 = 0.0656.
-    assert_eq!(s.view(foe).magic_resist, Fixed::from_ratio(656, 10_000), "L4 Ancient Seal MR");
+    assert_eq!(
+        s.view(foe).magic_resist,
+        Fixed::from_ratio(656, 10_000),
+        "L4 Ancient Seal MR"
+    );
 
     // L15R (-5s CD: 14s -> 9s) + L20L (-8% MR -> 0.0072) + Scepter (hits foe2 within 500u).
     s.hero(hero)
@@ -188,7 +196,11 @@ fn ancient_seal_silence_mr_reduction_scepter_and_talents() {
         s.view(hero).ability_cooldown_remaining(Ab::ANCIENT_SEAL),
         9.s()
     );
-    assert_eq!(s.view(foe).magic_resist, Fixed::from_ratio(72, 10_000), "L20L Ancient Seal MR");
+    assert_eq!(
+        s.view(foe).magic_resist,
+        Fixed::from_ratio(72, 10_000),
+        "L20L Ancient Seal MR"
+    );
 }
 
 #[test]

@@ -355,9 +355,10 @@ fn fire_remnant_and_activate_charges_scepter_linked_level_and_dash() {
     log.damaged(foe).assert_any();
     // The remnant lies inside Pudge. A landing on the target starts separating
     // the two bodies, but still intersects his hull on the arrival frame.
-    s.observe(ember).pos.assert_within(arena_east(600), bota_testkit::Interval::data(
-        "Pudge target hull", Fixed::ZERO..=s.view(foe).bound,
-    ));
+    s.observe(ember).pos.assert_within(
+        arena_east(600),
+        bota_testkit::Interval::data("Pudge target hull", Fixed::ZERO..=s.view(foe).bound),
+    );
     assert!(mana0 - s.view(ember).mana >= 140);
 
     // Scepter raises max charges to 5 and cast range to 3000; Activate mana stays 150.

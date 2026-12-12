@@ -1389,7 +1389,10 @@ fn emit_rust_assertion(out: &mut String, a: &AssertionIr) {
         } => {
             let chain =
                 rust_damage_chain(&var, window.as_deref(), *damage_kind, inflictor.as_deref());
-            let _ = writeln!(out, "    {chain}{bug}.assert_in(bota_testkit::Interval::data({source:?}, {min}..={max}));");
+            let _ = writeln!(
+                out,
+                "    {chain}{bug}.assert_in(bota_testkit::Interval::data({source:?}, {min}..={max}));"
+            );
         }
         AssertionKind::OrderRejected { .. } => {}
     }
@@ -1463,7 +1466,11 @@ fn rust_vec2(pos: Pos2) -> String {
     if p == bota_proto::Vec2::from_ints(x, y) {
         return format!("Vec2::from_ints({x}, {y})");
     }
-    format!("Vec2 {{ x: bota_testkit::{}, y: bota_testkit::{} }}", rust_fixed(p.x), rust_fixed(p.y))
+    format!(
+        "Vec2 {{ x: bota_testkit::{}, y: bota_testkit::{} }}",
+        rust_fixed(p.x),
+        rust_fixed(p.y)
+    )
 }
 
 fn ticks_to_ms(ticks: u32, tick_rate: TickRate) -> u64 {

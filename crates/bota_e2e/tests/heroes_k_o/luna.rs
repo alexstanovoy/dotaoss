@@ -4,8 +4,7 @@ use bota_proto::{
     AbilityId as Ab, BarrierKind, DamageKind, EffectId as Ef, EventKind, Fixed, HeroId, Inflictor,
     ItemId, RejectReason, StatusFlags as Sf, TalentSlot, Team, Vec2,
 };
-use bota_testkit::{
-    DurationExt, Seat, TestServer, arena_east, arena_offset, };
+use bota_testkit::{DurationExt, Seat, TestServer, arena_east, arena_offset};
 
 use crate::{ab_amounts, dire, rad, wait_ab_hit};
 
@@ -251,7 +250,11 @@ fn eclipse_creates_temporary_night_caps_hits_at_five_and_scepter_persists_after_
     let c2 = s.spawn_demo_melee_creep(luna, Team::Dire, far_spot + Vec2::from_ints(50, 0));
     s.hero(luna).cast_on(Ab::ECLIPSE, far_spot).until_cast();
     // On the 30 Hz tick grid the duration is exact.
-    assert_eq!(s.view(luna).ability_cooldown_remaining(Ab::ECLIPSE), 65.s(), "L20R reduces L3 Eclipse CD to 65s");
+    assert_eq!(
+        s.view(luna).ability_cooldown_remaining(Ab::ECLIPSE),
+        65.s(),
+        "L20R reduces L3 Eclipse CD to 65s"
+    );
     s.hero(luna).suicide();
     s.wait_death(luna);
     s.wait_gone(c1);
@@ -449,7 +452,8 @@ fn moon_glaives_bounces_do_not_inherit_primary_target_critical_strike() {
     };
     // Bounces draw from the same attack range regardless of crit. The falloff
     // and positive armor can only shrink the spread.
-    bota_testkit::Interval::attack_difference(&s.view(luna)).assert_contains(c - n, "Moon Glaives with and without crit");
+    bota_testkit::Interval::attack_difference(&s.view(luna))
+        .assert_contains(c - n, "Moon Glaives with and without crit");
 }
 
 /// H2-094: Luna Lunar Blessing aura is global ONLY at night (NOT during daytime).

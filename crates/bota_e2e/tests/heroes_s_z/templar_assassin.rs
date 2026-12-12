@@ -29,8 +29,16 @@ fn templar_assassin_spawn_stats_and_inner_peace_innate() {
     // Standing still past 0.2s + 1.85s ramp gives +3.0 HP/s and +2.4 MP/s at L1.
     s.advance(3.s());
     s.expect_effect(hero, Ef::INNER_PEACE);
-    assert_eq!(s.view(hero).hp_regen - base_hp_regen, Fixed::from_ratio(30, 10 * 30).mul_ratio(30, 1), "L1 Inner Peace +3.0 HP/s");
-    assert_eq!(s.view(hero).mana_regen - base_mp_regen, Fixed::from_ratio(24, 10 * 30).mul_ratio(30, 1), "L1 Inner Peace +2.4 MP/s");
+    assert_eq!(
+        s.view(hero).hp_regen - base_hp_regen,
+        Fixed::from_ratio(30, 10 * 30).mul_ratio(30, 1),
+        "L1 Inner Peace +3.0 HP/s"
+    );
+    assert_eq!(
+        s.view(hero).mana_regen - base_mp_regen,
+        Fixed::from_ratio(24, 10 * 30).mul_ratio(30, 1),
+        "L1 Inner Peace +2.4 MP/s"
+    );
 
     // Taking damage resets meditation; resumes after standing still.
     s.hero(foe).damage_on(hero, 100, Dk::Pure);

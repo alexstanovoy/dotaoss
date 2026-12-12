@@ -5,7 +5,7 @@ use std::cell::Cell;
 use bota_proto::{AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, HeroId, ItemId, StatusFlags};
 use bota_testkit::{
     ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, arena_offset,
-    };
+};
 
 use super::{arena, fx};
 
@@ -56,9 +56,13 @@ fn illusory_armaments_snapshots_attack_damage_for_three_or_five_seconds() {
         });
         let boosted_dmg = s.unit_view(ill).attack_damage;
         // On the 30 Hz tick grid the duration is exact.
-        assert_eq!(s.unit_view(ill)
+        assert_eq!(
+            s.unit_view(ill)
                 .effect_duration(Ef::ILLUSORY_ARMAMENTS_BUFF)
-                .expect("Illusory Armaments buff"), dur.s(), "Illusory Armaments duration");
+                .expect("Illusory Armaments buff"),
+            dur.s(),
+            "Illusory Armaments duration"
+        );
 
         // Dropping Rapier and leveling PL preserves snapshotted damage until buff expires.
         s.hero(pl).drop_item(ItemId::RAPIER, ARENA_WEST).level(30);
@@ -78,7 +82,11 @@ fn spirit_lance_damages_slows_and_spawns_illusion() {
         .cast_on(Ab::SPIRIT_LANCE, foe)
         .until_effect(foe, Ef::SPIRIT_LANCE_SLOW);
     assert!(s.view(foe).hp < hp0);
-    assert_eq!(s.view(foe).move_speed, ms0.mul_ratio(65, 100), "Spirit Lance L4 -35% slow");
+    assert_eq!(
+        s.view(foe).move_speed,
+        ms0.mul_ratio(65, 100),
+        "Spirit Lance L4 -35% slow"
+    );
     assert_eq!(s.illusions_of(pl).len(), 1);
 }
 
@@ -125,7 +133,11 @@ fn spirit_lance_reflected_by_lotus_orb() {
         .next()
         .expect("Lotus reflected illusion of Pudge");
     // On the 30 Hz tick grid the duration is exact.
-    assert_eq!(reflected.effect_duration(Ef::ILLUSION).unwrap(), 8.s(), "reflected L4 Spirit Lance illusion duration");
+    assert_eq!(
+        reflected.effect_duration(Ef::ILLUSION).unwrap(),
+        8.s(),
+        "reflected L4 Spirit Lance illusion duration"
+    );
 }
 
 #[test]
@@ -184,7 +196,11 @@ fn doppelganger_dispels_banishes_spawns_two_illusions_extends_ungathered_and_cle
     let ill_life0 = s.unit_view(far_ill).effect_remaining(Ef::ILLUSION).unwrap();
     s.hero(pl).cast_on(Ab::DOPPELGANGER, dest).until_cast();
     // On the 30 Hz tick grid the duration is exact.
-    assert_eq!(s.view(pl).ability_cooldown_remaining(Ab::DOPPELGANGER), 7.s(), "L25R Doppelganger CD (7s)");
+    assert_eq!(
+        s.view(pl).ability_cooldown_remaining(Ab::DOPPELGANGER),
+        7.s(),
+        "L25R Doppelganger CD (7s)"
+    );
     s.expect_no_effect(pl, Ef::NIGHT_STALKER_VOID);
     s.expect_status(pl, StatusFlags::OUT_OF_GAME | StatusFlags::INVULNERABLE);
     s.expect_no_effect(far_ill, Ef::DOPPELGANGER_PHASE);
@@ -192,7 +208,13 @@ fn doppelganger_dispels_banishes_spawns_two_illusions_extends_ungathered_and_cle
 
     // Reappear near dest, tree cleared, 1 ungathered + 2 new illusions (100% bright + 600% fragile).
     s.wait_status_end(pl, StatusFlags::OUT_OF_GAME);
-    s.observe(pl).pos.assert_within(dest, bota_testkit::Interval::data("Doppelganger target_aoe", Fixed::ZERO..=Fixed::from_int(325)));
+    s.observe(pl).pos.assert_within(
+        dest,
+        bota_testkit::Interval::data(
+            "Doppelganger target_aoe",
+            Fixed::ZERO..=Fixed::from_int(325),
+        ),
+    );
     assert!(s.view_of(pl).planted_trees.iter().all(|&t| t != dest));
     assert!(
         s.unit_view(far_ill).dist_to(settled_far) < 100.0
@@ -323,7 +345,11 @@ fn juxtapose_shard_invis_decoy_and_breaks_on_spell_or_attack() {
     s.hero(pl).cast(Ab::JUXTAPOSE).until_cast();
     s.expect_effect(pl, Ef::JUXTAPOSE_INVIS);
     s.expect_status(pl, StatusFlags::INVISIBLE);
-    assert_eq!(s.view(pl).move_speed, fx(285).mul_ratio(115, 100), "Shard Juxtapose +15% MS");
+    assert_eq!(
+        s.view(pl).move_speed,
+        fx(285).mul_ratio(115, 100),
+        "Shard Juxtapose +15% MS"
+    );
     assert_eq!(s.unit_view(s.illusions_of(pl)[0]).pos, cast_pos);
 
     // Spell cast breaks Juxtapose invisibility.

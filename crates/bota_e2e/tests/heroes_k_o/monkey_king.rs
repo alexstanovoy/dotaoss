@@ -11,7 +11,7 @@ use bota_proto::{
 use bota_replay::project::TeamProjector;
 use bota_testkit::{
     ARENA_WEST, Checkpoint, DurationExt, Seat, SeatHandle, TestServer, arena_east, arena_offset,
-    };
+};
 
 use crate::{arena_facing, arena_passive, dire, passive_vs_pudge, rad};
 
@@ -136,7 +136,9 @@ fn boundless_strike_shard_alt_cast_stops_at_staff_range() {
     s.wait_until(1.s(), "alt-cast stops at 1100u staff range", |s| {
         s.view(mk).forced.is_none() && s.view(mk).pos != start
     });
-    s.observe(mk).pos.assert_eq(start + Vec2::from_ints(1100, 0));
+    s.observe(mk)
+        .pos
+        .assert_eq(start + Vec2::from_ints(1100, 0));
 }
 
 #[test]
@@ -187,7 +189,11 @@ fn tree_dance_perch_cut_tree_stun_damage_cooldown_and_primal_spring_early_bkb() 
         .use_item_on(ItemId::DAGON, mk)
         .until_hit();
     // On the 30 Hz tick grid the duration is exact.
-    assert_eq!(s.view(mk).ability_cooldown_remaining(Ab::TREE_DANCE), 3.s(), "ground hero damage applies 3s Tree Dance CD");
+    assert_eq!(
+        s.view(mk).ability_cooldown_remaining(Ab::TREE_DANCE),
+        3.s(),
+        "ground hero damage applies 3s Tree Dance CD"
+    );
 
     // Perch again and fell the tree with Quelling Blade -> 3s unperched stun.
     s.hero(mk)

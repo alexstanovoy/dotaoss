@@ -11,7 +11,7 @@ use bota_testkit::vscript::{
     UnsupportedReason, VscriptOptions, WaitEventIr, catalog, compile_to_vscript,
     emit_bota_testkit_rust, generate_calibrated_scenario, run_in_bota, shrink_scenario,
 };
-use bota_testkit::{ARENA_EAST, ARENA_WEST, DurationExt, ScenarioBuilder, Seat, Interval, fixed};
+use bota_testkit::{ARENA_EAST, ARENA_WEST, DurationExt, Interval, ScenarioBuilder, Seat, fixed};
 
 fn sven_vs_pudge_scenario() -> ScenarioIr {
     let mut sc = ScenarioIr::new("sven_storm_bolt_and_bkb_vs_pudge");
@@ -46,7 +46,9 @@ fn sven_vs_pudge_scenario() -> ScenarioIr {
     // At 1000 units/s the bolt crosses at most the 250 between centres,
     // at least the gap between the two 24-unit bounds. Bracket on the match grid.
     let hz = u64::from(bota_core::rules::TICKS_PER_SECOND);
-    let cooldown_at = |frames: u64| 12.s() - std::time::Duration::from_nanos((frames * 1_000_000_000 + hz / 2) / hz);
+    let cooldown_at = |frames: u64| {
+        12.s() - std::time::Duration::from_nanos((frames * 1_000_000_000 + hz / 2) / hz)
+    };
     let first_contact = (250 - 24 - 24) * hz / 1000;
     let last_contact = (250 * hz).div_ceil(1000);
     sc.steps = vec![
@@ -858,8 +860,12 @@ fn vscript_compiler_and_runner_enforce_harness_hygiene_fixes() {
         diffs: Vec::new(),
     };
     let rust = emit_bota_testkit_rust(&sc, &ev);
-    assert!(rust.contains(".move_speed.assert_in(bota_testkit::Interval::data(\"a1\", fixed!(200)..=fixed!(500)))"));
-    assert!(rust.contains(".armor.assert_in(bota_testkit::Interval::data(\"a2\", fixed!(1)..=fixed!(60)))"));
+    assert!(rust.contains(
+        ".move_speed.assert_in(bota_testkit::Interval::data(\"a1\", fixed!(200)..=fixed!(500)))"
+    ));
+    assert!(rust.contains(
+        ".armor.assert_in(bota_testkit::Interval::data(\"a2\", fixed!(1)..=fixed!(60)))"
+    ));
 }
 
 #[test]
@@ -893,8 +899,16 @@ fn compiler_keeps_zero_damage_and_open_cooldown_bounds_strict() {
     let zero = lua.lines().find(|l| l.contains("\"zero\"")).unwrap();
     assert!(zero.contains("dealt, 0, 0)"), "{zero}");
     let active = lua.lines().find(|l| l.contains("\"active\"")).unwrap();
-    assert!(active.contains("0.000000001, 1, nil, nil, \"positive cooldown through one second\")"), "{active}");
-    let ev = OracleEvidence { dota_build: "7.42a".into(), seed: None, summary: String::new(), diffs: Vec::new() };
+    assert!(
+        active.contains("0.000000001, 1, nil, nil, \"positive cooldown through one second\")"),
+        "{active}"
+    );
+    let ev = OracleEvidence {
+        dota_build: "7.42a".into(),
+        seed: None,
+        summary: String::new(),
+        diffs: Vec::new(),
+    };
     let rust = emit_bota_testkit_rust(&sc, &ev);
     assert!(rust.contains("1e-9.s()..=1.0.s()"), "{rust}");
 }
@@ -907,21 +921,35 @@ fn oracle_equality_rejects_adjacent_fixed_values_and_preserves_fractional_target
     checks.push(AssertionIr::new(
         "one_step_fast",
         "rad_0",
-        AssertionKind::MoveSpeedEq { expected: fixed!(325) + Fixed::EPSILON },
+        AssertionKind::MoveSpeedEq {
+            expected: fixed!(325) + Fixed::EPSILON,
+        },
     ));
     checks.push(AssertionIr::new(
         "fractional",
         "rad_0",
-        AssertionKind::PosEq { expected: Vec2 { x: fixed!(13248.25), y: fixed!(5000.5) } },
+        AssertionKind::PosEq {
+            expected: Vec2 {
+                x: fixed!(13248.25),
+                y: fixed!(5000.5),
+            },
+        },
     ));
     checks.push(AssertionIr::new(
         "one_nanosecond",
         "rad_0",
-        AssertionKind::AbilityCooldownEq { ability_key: "sven_storm_bolt".into(), expected: std::time::Duration::from_nanos(1) },
+        AssertionKind::AbilityCooldownEq {
+            ability_key: "sven_storm_bolt".into(),
+            expected: std::time::Duration::from_nanos(1),
+        },
     ));
     let res = run_in_bota(&sc).expect("run equality fixture");
     for id in ["one_step_fast", "fractional", "one_nanosecond"] {
-        let outcome = res.assertions.iter().find(|a| a.id == id).expect("assertion was evaluated");
+        let outcome = res
+            .assertions
+            .iter()
+            .find(|a| a.id == id)
+            .expect("assertion was evaluated");
         assert!(!outcome.passed, "{id} incorrectly passed");
     }
     let ev = OracleEvidence {
@@ -931,6 +959,14 @@ fn oracle_equality_rejects_adjacent_fixed_values_and_preserves_fractional_target
         diffs: Vec::new(),
     };
     let rust = emit_bota_testkit_rust(&sc, &ev);
-    assert!(rust.contains(".at(Vec2 { x: bota_testkit::fixed!(13248.25), y: bota_testkit::fixed!(5000.25) })"), "{rust}");
-    assert!(rust.contains(".pos.assert_eq(Vec2 { x: fixed!(13248.25), y: fixed!(5000.5) })"), "{rust}");
+    assert!(
+        rust.contains(
+            ".at(Vec2 { x: bota_testkit::fixed!(13248.25), y: bota_testkit::fixed!(5000.25) })"
+        ),
+        "{rust}"
+    );
+    assert!(
+        rust.contains(".pos.assert_eq(Vec2 { x: fixed!(13248.25), y: fixed!(5000.5) })"),
+        "{rust}"
+    );
 }

@@ -236,7 +236,13 @@ impl<T> Observed<T> {
         };
         match lowered {
             Some(kind) => {
-                rec.record_explicit_assertion(meta.tick, meta.actor, kind, meta.dota_bug.clone(), derivation);
+                rec.record_explicit_assertion(
+                    meta.tick,
+                    meta.actor,
+                    kind,
+                    meta.dota_bug.clone(),
+                    derivation,
+                );
             }
             None => rec.mark_unsupported(UnsupportedReason::Other(format!(
                 "`{}.{op}` has no Dota check",
@@ -548,10 +554,14 @@ const DURATION_CEILING: Duration = Duration::from_secs(1_000_000);
 fn lower_dur_range(prop: &PropKind, min: Duration, max: Duration) -> Option<AssertionKind> {
     match prop {
         PropKind::AbilityCooldown(k) => Some(AssertionKind::AbilityCooldownRange {
-            ability_key: k.clone(), min, max,
+            ability_key: k.clone(),
+            min,
+            max,
         }),
         PropKind::ItemCooldown(k) => Some(AssertionKind::ItemCooldownRange {
-            item_key: k.clone(), min, max,
+            item_key: k.clone(),
+            min,
+            max,
         }),
         _ => None,
     }
@@ -1035,12 +1045,7 @@ impl AssertOrd<Duration> for Observed<Duration> {
 impl AssertEq<Vec2> for Observed<Vec2> {
     #[track_caller]
     fn assert_eq(&self, expected: Vec2) {
-        self.record_lowered(
-            Some(AssertionKind::PosEq {
-                expected,
-            }),
-            "assert_eq",
-        );
+        self.record_lowered(Some(AssertionKind::PosEq { expected }), "assert_eq");
         verdict(self.value == expected, || {
             format!(
                 "bota_testkit: {} expected == {expected:?}, got {:?}",
@@ -1646,7 +1651,6 @@ impl<'a> ObservedDamage<'a> {
     pub fn assert_le(&self, bound: i32) {
         self.total().assert_le(bound);
     }
-
 }
 
 #[cfg(test)]
@@ -1814,15 +1818,19 @@ mod fixed_ord_recording_tests {
         s.observe(sven).move_speed.assert_le(fixed!(350));
         s.observe(sven).move_speed.assert_gt(fixed!(200));
         s.observe(sven).move_speed.assert_ge(fixed!(250));
-        s.observe(sven)
-            .move_speed
-            .assert_in(crate::Interval::data("speed fixture", fixed!(250)..=fixed!(400)));
+        s.observe(sven).move_speed.assert_in(crate::Interval::data(
+            "speed fixture",
+            fixed!(250)..=fixed!(400),
+        ));
 
         s.observe(sven).armor.assert_lt(fixed!(50));
         s.observe(sven).armor.assert_le(fixed!(40));
         s.observe(sven).armor.assert_gt(fixed!(0));
         s.observe(sven).armor.assert_ge(fixed!(1));
-        s.observe(sven).armor.assert_in(crate::Interval::data("armor fixture", fixed!(1)..=fixed!(40)));
+        s.observe(sven).armor.assert_in(crate::Interval::data(
+            "armor fixture",
+            fixed!(1)..=fixed!(40),
+        ));
 
         let rec_rc = s.recorder.take().expect("attached recorder");
         let ir = rec_rc.borrow().scenario_clone();

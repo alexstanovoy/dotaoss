@@ -68,7 +68,11 @@ fn crystal_nova_damage_slow_flying_vision_dispel_and_talents() {
         .refresh_hero(true, true);
     assert_eq!(cast_on_hits(&mut s, c, Ab::CRYSTAL_NOVA, fpos, foe), [409]);
     // On the 30 Hz tick grid the duration is exact.
-    assert_eq!(s.view(c).ability_cooldown_remaining(Ab::CRYSTAL_NOVA), 3.5.s(), "L15L CD");
+    assert_eq!(
+        s.view(c).ability_cooldown_remaining(Ab::CRYSTAL_NOVA),
+        3.5.s(),
+        "L15L CD"
+    );
 }
 
 #[test]
@@ -141,7 +145,11 @@ fn frostbite_root_disarm_true_sight_dot_creep_4x_and_talents() {
     s.hero(c).cast_on(Ab::FROSTBITE, foe).until_cast();
     assert_eq!(s.view(c).pos, ARENA_WEST);
     // On the 30 Hz tick grid the duration is exact.
-    assert_eq!(s.view(foe).effect_duration(Ef::FROSTBITE).unwrap(), 4.s(), "L25R 4s");
+    assert_eq!(
+        s.view(foe).effect_duration(Ef::FROSTBITE).unwrap(),
+        4.s(),
+        "L25R 4s"
+    );
 }
 
 #[test]

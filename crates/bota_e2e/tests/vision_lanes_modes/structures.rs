@@ -145,7 +145,10 @@ fn assert_tower_tier_cadence(tier: u8, hp: i32, armor: i32, low: i32, high: i32)
         let numerator = i32::try_from(k).unwrap() * 9 * 30;
         let frames = bota_e2e::frames(t - first_t);
         let schedule = numerator / 11..=(numerator + 10) / 11;
-        assert!(schedule.contains(&frames), "tier {tier} shot {k} at {frames} frames outside {schedule:?}");
+        assert!(
+            schedule.contains(&frames),
+            "tier {tier} shot {k} at {frames} frames outside {schedule:?}"
+        );
         if k < 15 {
             assert!(
                 (low..=high).contains(&dmg),

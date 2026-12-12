@@ -1007,7 +1007,9 @@ fn v2_staging_cheats_controls_waits_and_expectations() {
         },
         ARENA_WEST + Vec2::from_ints(0, 220),
     );
-    s.observe(creep).pos.assert_eq(ARENA_WEST + Vec2::from_ints(0, 220));
+    s.observe(creep)
+        .pos
+        .assert_eq(ARENA_WEST + Vec2::from_ints(0, 220));
     s.kill_credited(sven, creep);
     s.wait_gone(creep);
 
@@ -1114,7 +1116,11 @@ fn quantized_durations_select_only_the_prescribed_match_frame() {
     let (s, _) = TestServer::arena_duel(HeroId::SVEN, HeroId::PUDGE);
     let one = Duration::from_nanos(33_333_333);
     let two = Duration::from_nanos(66_666_667);
-    for (mode, expected) in [(Rounding::Floor, one), (Rounding::HalfUp, two), (Rounding::Ceil, two)] {
+    for (mode, expected) in [
+        (Rounding::Floor, one),
+        (Rounding::HalfUp, two),
+        (Rounding::Ceil, two),
+    ] {
         let half_frame = Interval::ticks(&s, 50.ms(), mode);
         half_frame.assert_contains(expected, "1.5 frames");
         assert!(!half_frame.contains(expected + Duration::from_nanos(1)));
@@ -1141,8 +1147,16 @@ fn derived_intervals_reject_outside_endpoints_and_explain_the_inputs() {
     assert!(hits.contains(165) && hits.contains(235));
     assert!(!hits.contains(164) && !hits.contains(236));
     let error = std::panic::catch_unwind(|| {
-        Observed::plain(Fixed::from_int(12)).assert_in(Interval::ratio(Fixed::from_int(10), 11, 10));
-    }).expect_err("wrong speed passed");
+        Observed::plain(Fixed::from_int(12)).assert_in(Interval::ratio(
+            Fixed::from_int(10),
+            11,
+            10,
+        ));
+    })
+    .expect_err("wrong speed passed");
     let message = error.downcast_ref::<String>().expect("assertion message");
-    assert!(message.contains("Q16.16") && message.contains("11/10"), "{message}");
+    assert!(
+        message.contains("Q16.16") && message.contains("11/10"),
+        "{message}"
+    );
 }

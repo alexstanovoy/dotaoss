@@ -260,7 +260,11 @@ fn enchant_remnant_on_stone_applies_cooldown_reduction_once() {
 
     // Casting Petrify on a Stone Remnant sets 5s base CD * 0.80 = 4.0s (not double-reduced to 3.2s).
     // On the 30 Hz tick grid the duration is exact.
-    assert_eq!(s.view(es).ability_cooldown_remaining(Ab::PETRIFY), 4.s(), "Petrify on stone with 20% CDR must set ~4.0s CD once");
+    assert_eq!(
+        s.view(es).ability_cooldown_remaining(Ab::PETRIFY),
+        4.s(),
+        "Petrify on stone with 20% CDR must set ~4.0s CD once"
+    );
 }
 
 #[test]
@@ -475,9 +479,13 @@ fn earth_spirit_self_magnetize_duration_and_stone_refresh() {
         .cast(Ab::MAGNETIZE)
         .until_effect(es, Ef::EARTH_SPIRIT_MAGNETIZE_SELF);
     // On the 30 Hz tick grid the duration is exact.
-    assert_eq!(s.view(es)
+    assert_eq!(
+        s.view(es)
             .effect_remaining(Ef::EARTH_SPIRIT_MAGNETIZE_SELF)
-            .unwrap(), 6.s(), "self-Magnetize initial 6s");
+            .unwrap(),
+        6.s(),
+        "self-Magnetize initial 6s"
+    );
 
     s.advance(4.s());
     let self_left = s
@@ -528,7 +536,11 @@ fn earth_spirit_rolling_boulder_cooldown_starts_on_roll_completion() {
         .until_effect(es, Ef::ROLLING_BOULDER_CASTER);
     s.wait_effect_end(es, Ef::ROLLING_BOULDER_CASTER);
     // On the 30 Hz tick grid the duration is exact.
-    assert_eq!(s.view(es).ability_cooldown_remaining(Ab::ROLLING_BOULDER), 4.s(), "L4 Rolling Boulder 4.0s cooldown must start when the roll completes");
+    assert_eq!(
+        s.view(es).ability_cooldown_remaining(Ab::ROLLING_BOULDER),
+        4.s(),
+        "L4 Rolling Boulder 4.0s cooldown must start when the roll completes"
+    );
 }
 
 #[test]

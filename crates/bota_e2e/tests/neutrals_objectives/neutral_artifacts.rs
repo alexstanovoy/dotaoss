@@ -19,8 +19,8 @@ use bota_proto::{
     Vec2,
 };
 use bota_testkit::{
-    ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, arena_offset,
-    dist_units, item,
+    ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, arena_offset, dist_units,
+    item,
 };
 
 use crate::{craft_other_neutral, sf_neutral, sf_neutral_at, sf_neutral_with, try_use_neutral};
@@ -1858,7 +1858,11 @@ fn polliwog_charm_grants_water_movespeed_inside_slardar_puddle() {
         "Polliwog Charm water MS inside Slardar puddle",
         |s| s.view(axe).move_speed > dry_ms,
     );
-    assert_eq!(s.view(axe).move_speed, Fixed::from_ratio(3465, 10), "Polliwog Charm +10% water MS in Slardar puddle");
+    assert_eq!(
+        s.view(axe).move_speed,
+        Fixed::from_ratio(3465, 10),
+        "Polliwog Charm +10% water MS in Slardar puddle"
+    );
 }
 
 #[test]
@@ -2613,7 +2617,9 @@ fn metamorphic_mandible_reduces_total_armor_not_only_base() {
     let armor0 = s.view(sven).armor;
     s.hero(sven).use_neutral().until_cast();
     // Quantize the remaining armor once, after applying the 30% reduction.
-    s.observe(sven).armor.assert_in(bota_testkit::Interval::ratio(armor0, 70, 100));
+    s.observe(sven)
+        .armor
+        .assert_in(bota_testkit::Interval::ratio(armor0, 70, 100));
 }
 
 #[test]
@@ -2638,7 +2644,11 @@ fn polliwog_charm_grants_bonus_movespeed_in_water() {
     );
     let ms0 = s.view(sven).move_speed;
     s.hero(sven).use_neutral_on(sven).until_cast();
-    assert_eq!(s.view(sven).move_speed, ms0.scale_pct(110), "Polliwog Charm +10% water movement speed");
+    assert_eq!(
+        s.view(sven).move_speed,
+        ms0.scale_pct(110),
+        "Polliwog Charm +10% water movement speed"
+    );
 }
 
 #[test]
@@ -2860,7 +2870,11 @@ fn stonefeather_satchel_scales_self_force_staff_distance() {
         .use_item_on(ItemId::FORCE_STAFF, lion)
         .until_cast();
     s.wait_forced_move_end(lion);
-    assert_eq!(s.view(lion).pos, bota_core::point_ahead(p0, heading, Fixed::from_int(600).scale_pct(130)), "Feathers");
+    assert_eq!(
+        s.view(lion).pos,
+        bota_core::point_ahead(p0, heading, Fixed::from_int(600).scale_pct(130)),
+        "Feathers"
+    );
 
     s.hero(lion).at(RIVER).refresh_hero(true, true);
     s.hero(lion).use_neutral().until_cast();
@@ -2870,5 +2884,9 @@ fn stonefeather_satchel_scales_self_force_staff_distance() {
         .use_item_on(ItemId::FORCE_STAFF, lion)
         .until_cast();
     s.wait_forced_move_end(lion);
-    assert_eq!(s.view(lion).pos, bota_core::point_ahead(p1, heading, Fixed::from_int(600).scale_pct(70)), "Rocks");
+    assert_eq!(
+        s.view(lion).pos,
+        bota_core::point_ahead(p1, heading, Fixed::from_int(600).scale_pct(70)),
+        "Rocks"
+    );
 }

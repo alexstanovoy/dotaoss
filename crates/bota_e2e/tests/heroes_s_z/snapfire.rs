@@ -280,7 +280,9 @@ fn snapfire_scatterblast_talent_pushes_only_point_blank_targets_to_the_boundary(
         .cast_on(Ab::SCATTERBLAST, arena_east(650))
         .until_effect(axe, Ef::SNAPFIRE_SCATTERBLAST_SLOW);
     s.wait_forced_move_end(axe);
-    s.observe(axe).pos.assert_eq(origin + Vec2::from_ints(450, 0));
+    s.observe(axe)
+        .pos
+        .assert_eq(origin + Vec2::from_ints(450, 0));
     assert_eq!(s.view(sven).pos, far0);
 }
 

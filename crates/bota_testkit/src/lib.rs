@@ -40,13 +40,14 @@ pub use builder::{
     SeatedBuilder, SpawnCategory, SpawnModifier, SpawnSelector, SpawnTarget,
 };
 pub use combat::{
-    AttackOutcome, arena_east, arena_offset, assert_dota_prd_runs, dist, dist_units, east, facing_gap_deg, offset,
+    AttackOutcome, arena_east, arena_offset, assert_dota_prd_runs, dist, dist_units, east,
+    facing_gap_deg, offset,
 };
 pub use interval::{Interval, Rounding};
 pub use neutral::{neutral_duel, neutral_tier_of};
 pub use observe::{
-    AssertBool, AssertEq, AssertOrd, Observed, ObservedAbility,
-    ObservedActor, ObservedDamage, ObservedItem,
+    AssertBool, AssertEq, AssertOrd, Observed, ObservedAbility, ObservedActor, ObservedDamage,
+    ObservedItem,
 };
 pub use replay::without_handles;
 pub use server::TestServer;

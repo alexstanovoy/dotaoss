@@ -686,7 +686,11 @@ fn a_drink_lasts_five_seconds_from_the_landing() {
         .cast_on(Ab::LIQUID_COURAGE, ally)
         .until_effect(ally, Ef::LIQUID_COURAGE);
     // On the 30 Hz tick grid the duration is exact.
-    assert_eq!(s.view(ally).effect_duration(Ef::LIQUID_COURAGE).unwrap(), 5.s(), "5s");
+    assert_eq!(
+        s.view(ally).effect_duration(Ef::LIQUID_COURAGE).unwrap(),
+        5.s(),
+        "5s"
+    );
     s.advance(4.85.s());
     s.expect_effect(ally, Ef::LIQUID_COURAGE);
     s.wait_effect_end(ally, Ef::LIQUID_COURAGE);
@@ -1010,5 +1014,9 @@ fn brewmaster_brewed_up_grants_plus_150_pct_stance_power() {
         s.view(b).armor > armor0
     });
     // Fixed-point arithmetic gives the value exactly.
-    assert_eq!(s.view(b).armor - armor0, Fixed::from_ratio(27, 2), "+150% Earth armor");
+    assert_eq!(
+        s.view(b).armor - armor0,
+        Fixed::from_ratio(27, 2),
+        "+150% Earth armor"
+    );
 }

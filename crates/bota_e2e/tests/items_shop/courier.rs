@@ -29,8 +29,12 @@ fn courier_spawn_fetch_deliver_handoff_400_retrieve_transfer_and_return_home() {
     let (cour, dire_cour) = (s.courier_unit(hero), s.courier_unit(foe));
 
     // 1. Ground couriers spawn at base; enemy cannot order Radiant's courier.
-    s.observe(cour).pos.assert_eq(rules::RADIANT_COURIER_SPOTS.slots[0]);
-    s.observe(dire_cour).pos.assert_eq(rules::DIRE_COURIER_SPOTS.slots[0]);
+    s.observe(cour)
+        .pos
+        .assert_eq(rules::RADIANT_COURIER_SPOTS.slots[0]);
+    s.observe(dire_cour)
+        .pos
+        .assert_eq(rules::DIRE_COURIER_SPOTS.slots[0]);
     let cour_in_foe = s.require_unit(foe, |u| {
         u.team == Team::Radiant && u.kind == UnitKind::Courier
     });
@@ -74,7 +78,13 @@ fn courier_spawn_fetch_deliver_handoff_400_retrieve_transfer_and_return_home() {
     s.wait_for_item(hero, ItemId::MANGO, 5.s());
     assert_eq!(s.view(hero).item_charges(ItemId::MANGO), 2);
     let handoff_pos = s.unit_view(cour).pos;
-    s.observe(cour).pos.assert_within(ARENA_WEST, bota_testkit::Interval::data("courier delivery range", bota_proto::Fixed::ZERO..=bota_proto::Fixed::from_int(rules::COURIER_HANDOFF_RANGE)));
+    s.observe(cour).pos.assert_within(
+        ARENA_WEST,
+        bota_testkit::Interval::data(
+            "courier delivery range",
+            Fixed::ZERO..=Fixed::from_int(rules::COURIER_HANDOFF_RANGE),
+        ),
+    );
     s.advance(1.s());
     assert!(s.unit_view(cour).pos.distance_squared(home) < handoff_pos.distance_squared(home));
 

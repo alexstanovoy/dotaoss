@@ -642,8 +642,17 @@ fn diagonal_move_direction_avoids_fixed_point_overflow() {
     let frames = bota_e2e::frames(s.game_time() - t0);
     // Both axes take the same Q16.16 step, truncating 315 / (30 × sqrt(2)) once per frame.
     let step = Fixed::from_ratio(315, 30);
-    let component = Fixed { raw: (step.squared_raw() / 2).isqrt() as i32 }.mul_ratio(frames, 1);
-    assert_eq!(s.view(axe).pos - before, Vec2 { x: component, y: component });
+    let component = Fixed {
+        raw: (step.squared_raw() / 2).isqrt() as i32,
+    }
+    .mul_ratio(frames, 1);
+    assert_eq!(
+        s.view(axe).pos - before,
+        Vec2 {
+            x: component,
+            y: component
+        }
+    );
 }
 
 #[test]

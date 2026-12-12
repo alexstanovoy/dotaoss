@@ -36,7 +36,10 @@ pub struct Interval<T> {
 
 impl<T: Copy + PartialOrd + Debug> Interval<T> {
     pub fn exact(value: T) -> Self {
-        Self { bounds: value..=value, derivation: "exact".into() }
+        Self {
+            bounds: value..=value,
+            derivation: "exact".into(),
+        }
     }
 
     /// Both endpoints must come from the named game data (e.g. a random bounty).
@@ -44,7 +47,10 @@ impl<T: Copy + PartialOrd + Debug> Interval<T> {
     pub fn data(source: &str, bounds: RangeInclusive<T>) -> Self {
         assert!(!source.trim().is_empty(), "missing interval source");
         assert!(!bounds.is_empty(), "{source} has empty bounds {bounds:?}");
-        Self { bounds, derivation: source.into() }
+        Self {
+            bounds,
+            derivation: source.into(),
+        }
     }
 
     #[must_use]
@@ -54,10 +60,15 @@ impl<T: Copy + PartialOrd + Debug> Interval<T> {
 
     #[track_caller]
     pub fn assert_contains(&self, actual: T, label: &str) {
-        assert!(self.contains(actual), "{label} expected {:?} from {}, got {actual:?}", self.bounds, self.derivation);
+        assert!(
+            self.contains(actual),
+            "{label} expected {:?} from {}, got {actual:?}",
+            self.bounds,
+            self.derivation
+        );
     }
 
-    pub(crate) fn endpoints(&self) -> (T,T) {
+    pub(crate) fn endpoints(&self) -> (T, T) {
         (*self.bounds.start(), *self.bounds.end())
     }
 
@@ -90,8 +101,15 @@ impl Interval<Fixed> {
     /// Apply the whole ratio once, then truncate toward zero to Q16.16.
     #[track_caller]
     pub fn ratio(base: Fixed, numerator: i32, denominator: i32) -> Self {
-        let value = base.mul_ratio(numerator, denominator);
-        Self { bounds: value..=value, derivation: format!("Q16.16({base:?} × {numerator}/{denominator})") }
+        assert_ne!(denominator, 0, "fixed-point ratio denominator");
+        let raw = i64::from(base.raw) * i64::from(numerator) / i64::from(denominator);
+        let value = Fixed {
+            raw: i32::try_from(raw).expect("fixed-point ratio fits Q16.16"),
+        };
+        Self {
+            bounds: value..=value,
+            derivation: format!("Q16.16({base:?} × {numerator}/{denominator})"),
+        }
     }
 
     /// The HUD displays the Q16.16 gain per frame multiplied by the match rate.
@@ -101,14 +119,22 @@ impl Interval<Fixed> {
         let gain = rounding.divide(i128::from(per_second.raw), rate);
         let raw = i32::try_from(gain * rate).expect("regeneration fits Q16.16");
         let value = Fixed { raw };
-        Self { bounds: value..=value, derivation: format!("{rounding:?}({per_second:?}/s at {rate} Hz) = {gain} Q16.16 units per frame") }
+        Self {
+            bounds: value..=value,
+            derivation: format!(
+                "{rounding:?}({per_second:?}/s at {rate} Hz) = {gain} Q16.16 units per frame"
+            ),
+        }
     }
 
     /// Only for pending contracts that still have an unverified margin.
     #[track_caller]
     pub fn unverified_margin(center: Fixed, margin: Fixed) -> Self {
         assert!(margin >= Fixed::ZERO);
-        Self { bounds: center - margin..=center + margin, derivation: format!("unverified {center:?} ± {margin:?}") }
+        Self {
+            bounds: center - margin..=center + margin,
+            derivation: format!("unverified {center:?} ± {margin:?}"),
+        }
     }
 }
 
@@ -118,14 +144,20 @@ impl Interval<i32> {
     pub fn whole_units(formula: &str, change: Fixed) -> Self {
         let floor = change.to_int();
         let ceil = floor + i32::from(change.raw % Fixed::ONE.raw != 0);
-        Self { bounds: floor..=ceil, derivation: format!("floor/ceil({formula} = {change:?})") }
+        Self {
+            bounds: floor..=ceil,
+            derivation: format!("floor/ceil({formula} = {change:?})"),
+        }
     }
 
     /// Independent rolls from the same attack range, before positive reductions.
     pub fn attack_difference(attacker: &UnitSnap<'_>) -> Self {
         let (min, max) = (attacker.attack_damage_min, attacker.attack_damage_max);
         assert!(min <= max, "invalid attack roll {min}..={max}");
-        Self { bounds: min - max..=max - min, derivation: format!("two attack rolls in {min}..={max}") }
+        Self {
+            bounds: min - max..=max - min,
+            derivation: format!("two attack rolls in {min}..={max}"),
+        }
     }
 }
 
@@ -134,13 +166,21 @@ impl Interval<usize> {
     /// Compare counts in units of 1/200 to keep both integer boundaries exact.
     #[track_caller]
     pub fn proc_count(trials: usize, percent: u8) -> Self {
-        assert!(trials > 0 && percent <= 100, "invalid sample of {trials} trials at {percent}%");
+        assert!(
+            trials > 0 && percent <= 100,
+            "invalid sample of {trials} trials at {percent}%"
+        );
         let n = trials as u128;
         let p = u128::from(percent);
         let mean = 2 * n * p;
         let spread = (49 * n * p * (100 - p)).isqrt();
         let low = mean.saturating_sub(spread).div_ceil(200);
         let high = ((mean + spread) / 200).min(n);
-        Self { bounds: low as usize..=high as usize, derivation: format!("{trials} seeded trials at {percent}%, 3.5 binomial standard deviations") }
+        Self {
+            bounds: low as usize..=high as usize,
+            derivation: format!(
+                "{trials} seeded trials at {percent}%, 3.5 binomial standard deviations"
+            ),
+        }
     }
 }

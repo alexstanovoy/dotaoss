@@ -496,7 +496,10 @@ fn slark_pounce_leash_clamps_walk_and_breaks_on_cross_map_displacement() {
     let anchor = s.view(foe).pos;
     s.hero(foe).move_to(offset(anchor, 1500, 0));
     s.advance(1.5.s());
-    s.observe(foe).pos.assert_within(anchor, bota_testkit::Interval::data("Pounce leash_radius", bota_proto::Fixed::ZERO..=bota_proto::Fixed::from_int(400)));
+    s.observe(foe).pos.assert_within(
+        anchor,
+        bota_testkit::Interval::data("Pounce leash_radius", Fixed::ZERO..=Fixed::from_int(400)),
+    );
     s.expect_effect(foe, EffectId::POUNCE_LEASH);
 
     // Cross-map displacement breaks Pounce leash without rubber-banding.
@@ -513,19 +516,29 @@ fn slark_pounce_leash_clamps_walk_and_breaks_on_cross_map_displacement() {
 #[ignore = "pv3 RED: stun cancels the Crystal Clone slide in flight"]
 fn crystal_clone_finishes_its_hop_even_when_stunned_in_flight() {
     let (mut s, [cm, pudge]) = TestServer::arena([
-        Seat::rad(HeroId::CRYSTAL_MAIDEN).level(12).shard().passive(),
+        Seat::rad(HeroId::CRYSTAL_MAIDEN)
+            .level(12)
+            .shard()
+            .passive(),
         Seat::dire(HeroId::PUDGE).east(1000).passive(),
-    ]).facing_each_other().build();
-    s.hero(cm).cast_on(AbilityId::CRYSTAL_CLONE, arena_east(400));
+    ])
+    .facing_each_other()
+    .build();
+    s.hero(cm)
+        .cast_on(AbilityId::CRYSTAL_CLONE, arena_east(400));
     s.wait_until(0.5.s(), "Crystal Clone airborne and moving", |s| {
-        s.view(cm).pos.x > ARENA_WEST.x && s.view(cm).forced.is_some_and(|f| {
-            f.ability == AbilityId::CRYSTAL_CLONE && f.phase == ForcedPhase::Airborne
-        })
+        s.view(cm).pos.x > ARENA_WEST.x
+            && s.view(cm).forced.is_some_and(|f| {
+                f.ability == AbilityId::CRYSTAL_CLONE && f.phase == ForcedPhase::Airborne
+            })
     });
     s.hero(pudge).stun(cm, 1.s());
     s.advance(200.ms());
     s.expect_status(cm, StatusFlags::STUNNED);
-    assert!(s.view(cm).is_forced_moving(), "stun must not cancel Crystal Clone");
+    assert!(
+        s.view(cm).is_forced_moving(),
+        "stun must not cancel Crystal Clone"
+    );
     s.wait_forced_move_end(cm);
     s.expect_status(cm, StatusFlags::STUNNED);
     s.observe(cm).pos.assert_eq(arena_east(275));
@@ -750,9 +763,13 @@ fn kez_grappling_claw_unit_pull_cancels_on_banish_and_supernova_lands_safely() {
     s.wait_for_status_end(kez, StatusFlags::OUT_OF_GAME, 8.s());
     let landed = s.view(kez).pos;
     // Both heroes emerge at the egg and start separating on the landing frame.
-    s.observe(kez).pos.assert_within(egg, bota_testkit::Interval::data(
-        "Kez and Phoenix contact distance", Fixed::ZERO..=s.view(kez).collision + s.view(phoenix).collision,
-    ));
+    s.observe(kez).pos.assert_within(
+        egg,
+        bota_testkit::Interval::data(
+            "Kez and Phoenix contact distance",
+            Fixed::ZERO..=s.view(kez).collision + s.view(phoenix).collision,
+        ),
+    );
     s.hero(kez).move_to(ARENA_WEST);
     s.advance(1.s());
     assert!(

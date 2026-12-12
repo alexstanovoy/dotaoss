@@ -156,7 +156,11 @@ fn waning_rift_blink_damage_silence_bkb_and_talents() {
     assert!(log.damaged(foe).by(Ab::WANING_RIFT).total() >= 210);
     log.damaged(immune).by(Ab::WANING_RIFT).assert_any();
     // On the 30 Hz tick grid the duration is exact.
-    assert_eq!(s.view(puck).ability_cooldown_remaining(Ab::WANING_RIFT), 10.s(), "L20R Waning Rift CD");
+    assert_eq!(
+        s.view(puck).ability_cooldown_remaining(Ab::WANING_RIFT),
+        10.s(),
+        "L20R Waning Rift CD"
+    );
     s.observe(puck).pos.assert_eq(arena_east(500));
     s.expect_status(foe, StatusFlags::SILENCED);
     s.expect_effect(immune, Ef::SILENCED);
@@ -215,7 +219,11 @@ fn dream_coil_leash_break_scepter_rapid_fire_through_disarm_stun_status_resist_a
             .until_cast();
     });
     // On the 30 Hz tick grid the duration is exact.
-    assert_eq!(s.view(puck).ability_cooldown_remaining(Ab::DREAM_COIL), 40.s(), "L25R Dream Coil CD");
+    assert_eq!(
+        s.view(puck).ability_cooldown_remaining(Ab::DREAM_COIL),
+        40.s(),
+        "L25R Dream Coil CD"
+    );
     s.expect_effect(foe, Ef::DREAM_COIL);
     s.expect_status(foe, StatusFlags::LEASHED);
     s.expect_no_status(foe, StatusFlags::STUNNED);

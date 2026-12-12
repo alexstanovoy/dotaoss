@@ -360,7 +360,11 @@ fn weaver_shukuchi_capped_at_550_and_windrunner_tailwind_is_percent_not_flat() {
     s.hero(weaver).cast(Ab::SHUKUCHI).until_cast();
     s.wait_status(weaver, Sf::INVISIBLE);
     // Fixed-point arithmetic gives the value exactly.
-    assert_eq!(s.view(weaver).move_speed, Fixed::from_int(550), "Shukuchi MS caps at 550");
+    assert_eq!(
+        s.view(weaver).move_speed,
+        Fixed::from_int(550),
+        "Shukuchi MS caps at 550"
+    );
 
     let wr_ms0 = s.view(wr).move_speed;
     // Fixed-point arithmetic gives the value exactly.

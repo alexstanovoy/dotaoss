@@ -79,7 +79,13 @@ fn movement_turning_building_avoidance_flying_separation_and_directional_move() 
         .at(west_of_t1)
         .move_to(east_of_t1)
         .until_arrived();
-    s.observe(hero).pos.assert_within(east_of_t1, bota_testkit::Interval::data("Move arrival inside the hero hull", bota_proto::Fixed::ZERO..=s.view(hero).bound));
+    s.observe(hero).pos.assert_within(
+        east_of_t1,
+        bota_testkit::Interval::data(
+            "Move arrival inside the hero hull",
+            Fixed::ZERO..=s.view(hero).bound,
+        ),
+    );
 
     s.hero(hero).at(west_of_t1).move_direction(east_of_t1);
     s.advance(2.s());
@@ -92,7 +98,13 @@ fn movement_turning_building_avoidance_flying_separation_and_directional_move() 
         .until_cast()
         .move_to(east_of_t1)
         .until_arrived();
-    s.observe(ww).pos.assert_within(east_of_t1, bota_testkit::Interval::data("Move arrival inside the hero hull", bota_proto::Fixed::ZERO..=s.view(ww).bound));
+    s.observe(ww).pos.assert_within(
+        east_of_t1,
+        bota_testkit::Interval::data(
+            "Move arrival inside the hero hull",
+            Fixed::ZERO..=s.view(ww).bound,
+        ),
+    );
 
     // 4. Standard (27/24) vs small-hull heroes (18/8) and overlap separation.
     assert_eq!(
@@ -131,7 +143,13 @@ fn body_navigation_around_waves_blocking_creeps_and_towers() {
     }
     let dest = arena_east(420);
     s.hero(rad).move_to(dest).until_arrived_within(6.s());
-    s.observe(rad).pos.assert_within(dest, bota_testkit::Interval::data("Move arrival inside the hero hull", bota_proto::Fixed::ZERO..=s.view(rad).bound));
+    s.observe(rad).pos.assert_within(
+        dest,
+        bota_testkit::Interval::data(
+            "Move arrival inside the hero hull",
+            Fixed::ZERO..=s.view(rad).bound,
+        ),
+    );
 
     let dire_t1 = s.tower(rad, Team::Dire, 1, 1);
     let t1_pos = s.unit_view(dire_t1).pos;
@@ -923,7 +941,11 @@ fn force_staff_crosses_earthshaker_fissure_wall() {
     s.wait_forced_move_end_within(axe, 1.s());
     assert!(s.view(axe).pos.x.to_int() >= ARENA_WEST.x.to_int() + 450);
     // `push_length` 600 over `push_time` 0.5 s, the Fissure wall no obstacle to it.
-    assert_eq!(s.view(axe).pos, arena_east(600), "Force Staff crosses Fissure");
+    assert_eq!(
+        s.view(axe).pos,
+        arena_east(600),
+        "Force Staff crosses Fissure"
+    );
 }
 
 #[test]
@@ -967,7 +989,16 @@ fn blink_dagger_finds_clear_space_radially_around_blocked_tree() {
     s.hero(axe)
         .use_item_on(ItemId::BLINK_DAGGER, tree)
         .until_cast();
-    s.observe(axe).pos.assert_within(tree, bota_testkit::Interval::data("planted tree plus hero hull, rounded up to a walk cell", bota_proto::Fixed::ZERO..=bota_proto::Fixed::from_int(bota_core::rules::TREE_RADIUS + bota_core::rules::WALK_CELL_SIZE)));
+    s.observe(axe).pos.assert_within(
+        tree,
+        bota_testkit::Interval::data(
+            "planted tree plus hero hull, rounded up to a walk cell",
+            Fixed::ZERO
+                ..=Fixed::from_int(
+                    bota_core::rules::TREE_RADIUS + bota_core::rules::WALK_CELL_SIZE,
+                ),
+        ),
+    );
 }
 
 #[test]

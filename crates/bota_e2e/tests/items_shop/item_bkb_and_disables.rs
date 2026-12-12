@@ -12,8 +12,8 @@ use bota_proto::{
     Order, RulePreset, StatusFlags, Target, Team, UnitKind, Vec2,
 };
 use bota_testkit::{
-    ARENA_EAST, ARENA_WEST, DurationExt, Seat, TestServer, arena_east, arena_offset,
-    dist_units, east, item, offset,
+    ARENA_EAST, ARENA_WEST, DurationExt, Seat, TestServer, arena_east, arena_offset, dist_units,
+    east, item, offset,
 };
 
 const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
@@ -1196,8 +1196,16 @@ fn crimson_guard_aura_stacks_with_assault_cuirass_and_skips_lane_creeps() {
         s.view(sven).armor - ally_base >= Fixed::from_int(7)
             && s.unit_view(creep).armor - creep_base >= Fixed::from_int(5)
     });
-    assert_eq!(s.view(sven).armor - ally_base, Fixed::from_int(7), "Crimson Guard (+2) + AC (+5) on allied hero");
-    assert_eq!(s.unit_view(creep).armor - creep_base, Fixed::from_int(5), "Crimson Guard skips lane creeps (+5 AC only)");
+    assert_eq!(
+        s.view(sven).armor - ally_base,
+        Fixed::from_int(7),
+        "Crimson Guard (+2) + AC (+5) on allied hero"
+    );
+    assert_eq!(
+        s.unit_view(creep).armor - creep_base,
+        Fixed::from_int(5),
+        "Crimson Guard skips lane creeps (+5 AC only)"
+    );
 }
 
 #[test]

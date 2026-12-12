@@ -41,7 +41,11 @@ fn techies_l1_stats_and_mad_passive_mana_regen_break_and_death_barrel() {
     // Break disables M.A.D. passive mana regen (+0.4125 mana/sec = 0.0011 * 375, paid as thirty truncated grants).
     let regen_normal = st.mana_regen;
     s.break_passives(hero, 1.s());
-    assert_eq!(regen_normal - s.view(hero).mana_regen, Fixed::from_ratio(4125, 10_000 * 30).mul_ratio(30, 1), "Break disables M.A.D. passive mana regen");
+    assert_eq!(
+        regen_normal - s.view(hero).mana_regen,
+        Fixed::from_ratio(4125, 10_000 * 30).mul_ratio(30, 1),
+        "Break disables M.A.D. passive mana regen"
+    );
 
     // Dying drops a M.A.D. death barrel that explodes and damages nearby foe.
     s.wait_status_end(hero, Sf::BROKEN);

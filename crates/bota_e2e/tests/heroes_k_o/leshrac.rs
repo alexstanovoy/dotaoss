@@ -4,9 +4,7 @@ use bota_proto::{
     AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, HeroId, ItemId, RulePreset,
     StatusFlags as Sf, TalentSlot, Team, Vec2, WorldView,
 };
-use bota_testkit::{
-    ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east,
-    };
+use bota_testkit::{ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east};
 
 use crate::{ab_amounts, arena_facing, dire, passive_vs_pudge, rad, wait_ab_hit};
 
@@ -57,7 +55,11 @@ fn split_earth_delayed_damage_stun_bkb_and_shard_repeats() {
     s.expect_status(foe, Sf::STUNNED);
     // Intended 7.33/KV rule (owner ruling S14-07): Split Earth stuns for 1.7s.
     // On the 30 Hz tick grid the duration is exact.
-    assert_eq!(s.view(foe).effect_duration(Ef::STUNNED).unwrap(), 1.7.s(), "Split Earth stun");
+    assert_eq!(
+        s.view(foe).effect_duration(Ef::STUNNED).unwrap(),
+        1.7.s(),
+        "Split Earth stun"
+    );
     s.wait_status_end(foe, Sf::STUNNED);
 
     // 7.42 BKB: magical damage hits (82 post-MR+Avatar), stun attaches dormantly and activates when BKB expires early.
@@ -246,7 +248,11 @@ fn pulse_nova_toggle_drain_auto_off_bkb_and_talents() {
     s.expect_no_effect(leshrac, Ef::LESHRAC_PULSE_NOVA);
     assert!(s.view(leshrac).mana >= mana_before);
     // On the 30 Hz tick grid the duration is exact.
-    assert_eq!(s.view(leshrac).ability_cooldown_remaining(Ab::PULSE_NOVA), 1.s(), "Pulse Nova toggle off cooldown is 1.0s");
+    assert_eq!(
+        s.view(leshrac).ability_cooldown_remaining(Ab::PULSE_NOVA),
+        1.s(),
+        "Pulse Nova toggle off cooldown is 1.0s"
+    );
 
     // Draining mana to 0 auto-toggles Pulse Nova off.
     s.wait_ready(leshrac, Ab::PULSE_NOVA);

@@ -7,7 +7,8 @@ use bota_proto::{
 };
 use bota_testkit::{
     ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, UnitHandle, arena_east,
-    arena_offset, };
+    arena_offset,
+};
 
 use crate::{ab_amounts, arena_facing, dire, hit_dmg, passive_vs_pudge, rad, wait_ab_hit};
 
@@ -129,7 +130,11 @@ fn frost_blast_primary_and_aoe_damage_slow_and_l10_l15_talents() {
         .cast_on(Ab::FROST_BLAST, foe)
         .until_hit();
     // On the 30 Hz tick grid the duration is exact.
-    assert_eq!(s.view(lich).ability_cooldown_remaining(Ab::FROST_BLAST), 3.5.s(), "L15L Frost Blast CD is 3.5s");
+    assert_eq!(
+        s.view(lich).ability_cooldown_remaining(Ab::FROST_BLAST),
+        3.5.s(),
+        "L15L Frost Blast CD is 3.5s"
+    );
     assert!(s.unit_view(outer_creep).hp < creep_hp0 - 300);
 
     // 3. Debuff-Immune enemy in AoE still takes reduced Magical damage.
@@ -233,7 +238,11 @@ fn sinister_gaze_pull_mana_drain_l15_talent_and_scepter_aoe_cast_while_channelin
         .cast_on(Ab::SINISTER_GAZE, foe)
         .until_effect(foe, Ef::LICH_SINISTER_GAZE);
     // On the 30 Hz tick grid the duration is exact.
-    assert_eq!(s.view(foe).effect_duration(Ef::LICH_SINISTER_GAZE).unwrap(), 2.3.s(), "L15R Sinister Gaze duration is 2.3s");
+    assert_eq!(
+        s.view(foe).effect_duration(Ef::LICH_SINISTER_GAZE).unwrap(),
+        2.3.s(),
+        "L15R Sinister Gaze duration is 2.3s"
+    );
     s.advance(0.8.s());
     // Dota 7.42a build 6997: Sinister Gaze hypnotizes with silenced/muted/disarmed/phased, not stunned.
     assert!(!s.view(foe).is_stunned());
@@ -528,9 +537,7 @@ fn chain_frost_slows_its_victim_by_its_movement_slow() {
         .cast_on(Ab::CHAIN_FROST, sven)
         .until_damage_on(sven);
     s.advance(100.ms());
-    s.observe(sven)
-        .move_speed
-        .assert_eq(slowed(walk, slow));
+    s.observe(sven).move_speed.assert_eq(slowed(walk, slow));
 }
 
 #[test]
@@ -549,9 +556,7 @@ fn a_frost_shield_pulse_slows_nearby_enemies_by_its_movement_slow() {
         .cast_on(Ab::FROST_SHIELD, lich)
         .until_damage_on(pudge);
     s.advance(100.ms());
-    s.observe(pudge)
-        .move_speed
-        .assert_eq(slowed(walk, -slow));
+    s.observe(pudge).move_speed.assert_eq(slowed(walk, -slow));
 }
 
 #[test]
@@ -580,7 +585,10 @@ fn frost_shield_cuts_the_damage_of_an_attack_by_its_damage_reduction() {
     s.observe_damage_since(mark, lich)
         .by_attack()
         .total()
-        .assert_in(bota_testkit::Interval::data("Frost Shield attack roll after armor and reduction", after(least).floor() as i32..=after(most).ceil() as i32));
+        .assert_in(bota_testkit::Interval::data(
+            "Frost Shield attack roll after armor and reduction",
+            after(least).floor() as i32..=after(most).ceil() as i32,
+        ));
 }
 
 #[test]
@@ -599,9 +607,7 @@ fn ice_spire_slows_enemies_near_it_by_its_movement_slow() {
         .cast_on(Ab::ICE_SPIRE, arena_offset(-320, 0))
         .until_cast();
     s.wait_effect(pudge, Ef::LICH_ICE_SPIRE_DEBUFF);
-    s.observe(pudge)
-        .move_speed
-        .assert_eq(slowed(walk, slow));
+    s.observe(pudge).move_speed.assert_eq(slowed(walk, slow));
 }
 
 /// Lich Frost Shield restores `1` pip per pulse to Ice Spire (fixed in Dota 7.42a).

@@ -1250,9 +1250,7 @@ fn hurricane_pike_on_bkb_enemy_pushes_caster_only() {
     s.observe(drow)
         .pos
         .assert_eq(origin + Vec2::from_ints(-425, 0));
-    s.observe(axe)
-        .pos
-        .assert_eq(axe_start);
+    s.observe(axe).pos.assert_eq(axe_start);
     s.observe(drow)
         .has_effect(EffectId::HURRICANE_PIKE_RANGE)
         .assert_true();

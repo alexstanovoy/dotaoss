@@ -5,8 +5,7 @@ use std::cell::Cell;
 use bota_proto::{
     AbilityId as Ab, EffectId as Ef, Fixed, HeroId, Inflictor, ItemId, StatusFlags, UnitKind,
 };
-use bota_testkit::{
-    ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, };
+use bota_testkit::{ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east};
 
 use super::{arena, fx, passive_arena};
 
@@ -226,7 +225,11 @@ fn phoenix_scepter_shard_talents_passenger_refresh_and_reset() {
     s.hero(phoenix)
         .talent("special_bonus_hp_regen_25")
         .talent("special_bonus_unique_phoenix_1");
-    assert_eq!(s.view(phoenix).hp_regen - reg0, Fixed::from_ratio(25, 30).mul_ratio(30, 1), "L15L +25 HP regen");
+    assert_eq!(
+        s.view(phoenix).hp_regen - reg0,
+        Fixed::from_ratio(25, 30).mul_ratio(30, 1),
+        "L15L +25 HP regen"
+    );
 
     s.hero(ally).cast(Ab::RESONANT_PULSE).until_cast();
     s.hero(ally)

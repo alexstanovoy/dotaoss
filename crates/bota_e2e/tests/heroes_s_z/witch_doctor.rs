@@ -604,7 +604,11 @@ fn witch_doctor_maledict_ignores_status_resistance() {
             .item(Item::SANGE_AND_YASHA),
     );
     // Fixed-point arithmetic gives the value exactly.
-    assert_eq!(s.view(axe).status_resist, Fixed::from_ratio(16, 100), "Sange & Yasha 16% status resistance");
+    assert_eq!(
+        s.view(axe).status_resist,
+        Fixed::from_ratio(16, 100),
+        "Sange & Yasha 16% status resistance"
+    );
     let pos = s.view(axe).pos;
     s.hero(wd)
         .cast_on(Ab::MALEDICT, pos)

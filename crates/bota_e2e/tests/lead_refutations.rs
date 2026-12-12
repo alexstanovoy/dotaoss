@@ -48,9 +48,7 @@ fn wolf_bite_leaves_lycan_where_he_cast_it() {
     .build();
     s.hero(lycan).cast_on(Ab::WOLF_BITE, ally).until_cast();
     s.advance(500.ms());
-    s.observe(lycan)
-        .pos
-        .assert_eq(arena_east(0));
+    s.observe(lycan).pos.assert_eq(arena_east(0));
 }
 
 #[test]
@@ -89,9 +87,7 @@ fn radiant_base_spot_west_of_mid_tier_three_gets_tower_armor() {
     // Dota world (-3900, -3500): the tower aura's +5 armor applies there in Dota too.
     s.hero(pudge).at(Vec2::from_ints(4292, 4692));
     s.advance(1.s());
-    s.observe(pudge)
-        .armor
-        .assert_eq(own + fixed!(5));
+    s.observe(pudge).armor.assert_eq(own + fixed!(5));
 }
 
 #[test]

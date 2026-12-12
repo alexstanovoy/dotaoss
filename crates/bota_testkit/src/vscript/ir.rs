@@ -162,14 +162,22 @@ impl Pos2 {
 
     #[must_use]
     pub fn to_vec2(self) -> Vec2 {
-        Vec2 { x: fixed_from_f64(self.x), y: fixed_from_f64(self.y) }
+        Vec2 {
+            x: fixed_from_f64(self.x),
+            y: fixed_from_f64(self.y),
+        }
     }
 }
 
-#[allow(clippy::float_arithmetic, reason = "convert an IR capture to a wire value")]
+#[allow(
+    clippy::float_arithmetic,
+    reason = "convert an IR capture to a wire value"
+)]
 pub(super) fn fixed_from_f64(value: f64) -> Fixed {
     let raw = (value * f64::from(Fixed::ONE.raw)).round();
-    Fixed { raw: raw.clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32 }
+    Fixed {
+        raw: raw.clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32,
+    }
 }
 
 /// Side allegiance for heroes and spawned units.
@@ -779,8 +787,13 @@ pub enum AssertionKind {
     Alive {
         expected: bool,
     },
-    PosEq { expected: Vec2 },
-    PosWithin { center: Vec2, radius: Fixed },
+    PosEq {
+        expected: Vec2,
+    },
+    PosWithin {
+        center: Vec2,
+        radius: Fixed,
+    },
     StatusFlag {
         flag: StatusFlagKind,
         expected: bool,

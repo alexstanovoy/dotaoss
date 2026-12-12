@@ -203,10 +203,17 @@ fn solomid_spawns_mid_only_waves_and_none_before_horn() {
         s.lane_creeps(r, Team::Dire),
     );
     assert_eq!((rad_c.len(), dire_c.len()), (per_side, per_side));
-    for (wave, spawns) in [(&rad_c, rules::RADIANT_CREEP_SPAWNS), (&dire_c, rules::DIRE_CREEP_SPAWNS)] {
+    for (wave, spawns) in [
+        (&rad_c, rules::RADIANT_CREEP_SPAWNS),
+        (&dire_c, rules::DIRE_CREEP_SPAWNS),
+    ] {
         for &c in wave {
             let p = s.unit_view(c).pos;
-            let closest = spawns.iter().enumerate().min_by_key(|(_, pos)| p.distance_squared(**pos)).unwrap();
+            let closest = spawns
+                .iter()
+                .enumerate()
+                .min_by_key(|(_, pos)| p.distance_squared(**pos))
+                .unwrap();
             assert_eq!(closest.0, usize::from(rules::LANE_MID), "wave at {p:?}");
         }
     }
@@ -744,7 +751,10 @@ fn net_worth_and_buyback_track_half_price_sales_ground_items_and_charges() {
     // Passive income pays at most one gold in the tick the sale takes.
     assert!((0..=1).contains(&(s.player(r).gold() - g0 - refund)));
     // The only non-item change, including any passive income, is the observed gold delta.
-    assert_eq!(s.player(r).current_net_worth.unwrap(), nw0 - price_of(ItemId::BOOTS) + (s.player(r).gold() - g0));
+    assert_eq!(
+        s.player(r).current_net_worth.unwrap(),
+        nw0 - price_of(ItemId::BOOTS) + (s.player(r).gold() - g0)
+    );
 
     // Owned ground item preserves owner's NW.
     s.hero(r).buy(ItemId::BOOTS);

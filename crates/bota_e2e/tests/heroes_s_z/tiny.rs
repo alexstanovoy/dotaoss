@@ -23,7 +23,11 @@ fn tiny_l1_stats_and_innate_insurmountable_match_742_vpk_and_replay() {
     assert_eq!(st.attack_range, Fixed::from_int(150));
     assert_eq!(st.ability_level(Ab::TINY_INSURMOUNTABLE), Some(1));
     // 30 STR -> 3% status resist.
-    assert_eq!(st.status_resist, Fixed::from_ratio(3, 100), "Insurmountable 3% status resist");
+    assert_eq!(
+        st.status_resist,
+        Fixed::from_ratio(3, 100),
+        "Insurmountable 3% status resist"
+    );
 
     // Break suppresses Insurmountable status resistance.
     s.break_passives(hero, 2.s());
@@ -40,7 +44,11 @@ fn tiny_insurmountable_reduces_percentage_movement_slows_until_broken() {
     s.hero(foe)
         .cast_on(Ab::GUSH, hero)
         .until_effect(hero, Ef::TIDEHUNTER_GUSH);
-    assert_eq!(s.view(hero).move_speed, Fixed::from_ratio(275 * 618, 1000), "Insurmountable reduces 40% slow by 4.5%");
+    assert_eq!(
+        s.view(hero).move_speed,
+        Fixed::from_ratio(275 * 618, 1000),
+        "Insurmountable reduces 40% slow by 4.5%"
+    );
 
     // Under Break, full 40% slow applies (275 * 0.6 = 165).
     s.break_passives(hero, 2.s());

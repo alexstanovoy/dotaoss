@@ -156,7 +156,11 @@ fn time_walk_dash_backtrack_scepter_reverse_and_talents() {
         .cast_on(Ab::TIME_WALK, ARENA_WEST)
         .until_cast();
     // On the 30 Hz tick grid the duration is exact.
-    assert_eq!(cd_base.saturating_sub(s.view(fv).ability_cooldown_remaining(Ab::TIME_WALK)), 1.s(), "L20L reduces Time Walk CD by 1s");
+    assert_eq!(
+        cd_base.saturating_sub(s.view(fv).ability_cooldown_remaining(Ab::TIME_WALK)),
+        1.s(),
+        "L20L reduces Time Walk CD by 1s"
+    );
 
     // Scepter: Time Walk applies Time Lock in 325 AoE on landing and unlocks Reverse Time Walk.
     s.hero(fv).at(ARENA_WEST).scepter().refresh();
