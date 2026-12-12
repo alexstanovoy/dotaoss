@@ -295,10 +295,7 @@ fn bota_bug_true_form_adds_its_full_health_bonus_to_current_health() {
 }
 
 /// Dota leaves the first target unharmed during Lightning Storm's initial jump delay.
-/// `crates/bota_server/src/game/systems/leshrac.rs:153` strikes that target synchronously.
-/// Rule class is first strike timing.
 #[test]
-#[ignore = "pv3 RED: W05 private"]
 fn bota_bug_lightning_storm_waits_before_striking_its_first_target() {
     let (mut s, [leshrac, axe]) = TestServer::arena([
         Seat::rad(HeroId::LESHRAC)
@@ -312,6 +309,11 @@ fn bota_bug_lightning_storm_waits_before_striking_its_first_target() {
         .until_cast();
     s.advance(100.ms());
     s.observe(axe).hp.assert_ge(500);
+    // jump_delay = 0.25 s × 30 Hz = 7.5 ticks, rounded up to 8. Three have elapsed.
+    s.advance(s.ticks_to_dur(4));
+    s.observe(axe).hp.assert_ge(500);
+    s.advance(s.ticks_to_dur(1));
+    s.observe(axe).hp.assert_lt(500);
 }
 
 /// Dota waits for the attack windup to finish before charging mana for Walrus PUNCH!
