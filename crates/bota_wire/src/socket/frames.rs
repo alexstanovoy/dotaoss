@@ -4,8 +4,9 @@
 
 use std::time::Duration;
 
+use crate::Unpacker;
 pub(crate) use crate::client::undecodable;
-use bota_proto::{ClientMsg, ServerMsg, Unpacker};
+use bota_proto::{ClientMsg, ServerMsg};
 
 use super::tcp::TcpFrames;
 #[cfg(feature = "websocket")]

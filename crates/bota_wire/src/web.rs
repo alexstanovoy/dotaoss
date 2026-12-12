@@ -11,7 +11,8 @@ use std::rc::Rc;
 use std::task::Waker;
 use std::time::Duration;
 
-use bota_proto::{ClientMsg, LEN_PREFIX, MAX_PAYLOAD_LEN, ServerMsg, Unpacker};
+use crate::Unpacker;
+use bota_proto::{ClientMsg, LEN_PREFIX, MAX_PAYLOAD_LEN, ServerMsg};
 use js_sys::{Reflect, Uint8Array};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::closure::Closure;

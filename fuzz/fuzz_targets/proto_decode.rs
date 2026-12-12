@@ -5,9 +5,10 @@
 
 use bota_proto::{
     ClientMsg, FrameReader, LEN_PREFIX, MATCH_REPORT_MAGIC, MATCH_REPORT_VERSION, MAX_PAYLOAD_LEN,
-    ReplayRecord, ServerMsg, Unpacker, decode_match_report, decode_payload, encode_frame_to_vec,
+    ReplayRecord, ServerMsg, decode_match_report, decode_payload, encode_frame_to_vec,
     encode_match_report,
 };
+use bota_wire::Unpacker;
 use libfuzzer_sys::fuzz_target;
 
 /// Whatever decodes encodes, and decodes again to what encodes the same

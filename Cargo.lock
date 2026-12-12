@@ -322,7 +322,6 @@ name = "bota_proto"
 version = "1.0.0"
 dependencies = [
  "bota_dev_features",
- "miniz_oxide 0.9.1",
  "postcard",
  "serde",
  "serde-reflection",

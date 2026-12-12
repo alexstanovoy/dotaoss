@@ -28,7 +28,14 @@ mod registry;
 mod report;
 mod status;
 mod talents;
-mod unpack;
+mod unpack {
+    use crate::{LEN_PREFIX, MAX_PAYLOAD_LEN};
+    /// Most bytes one [`ServerMsg::Compressed`](crate::ServerMsg::Compressed) part may unpack to: what the
+    /// server flushes at once is one message or one tick, a snapshot and its
+    /// events, each a frame of at most [`MAX_PAYLOAD_LEN`]. A part that unpacks
+    /// to more is a bomb, and the stream is refused.
+    pub const MAX_UNPACKED_PART_LEN: usize = 2 * (LEN_PREFIX + MAX_PAYLOAD_LEN);
+}
 mod view;
 
 #[cfg(test)]

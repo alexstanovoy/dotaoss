@@ -4,9 +4,10 @@
 use std::io;
 use std::time::Duration;
 
+use crate::Unpacker;
 use bota_proto::{
     ClientMsg, CodecError, LEN_PREFIX, MAX_CLIENT_PAYLOAD_LEN, MAX_PAYLOAD_LEN, ServerMsg,
-    Unpacker, decode_payload, encode_frame_to_vec,
+    decode_payload, encode_frame_to_vec,
 };
 
 use crate::frame::payload;

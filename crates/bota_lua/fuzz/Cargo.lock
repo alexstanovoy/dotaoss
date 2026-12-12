@@ -140,7 +140,6 @@ dependencies = [
 name = "bota_proto"
 version = "1.0.0"
 dependencies = [
- "miniz_oxide",
  "postcard",
  "serde",
 ]

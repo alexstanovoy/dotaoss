@@ -350,7 +350,7 @@ fn a_compressed_link_carries_the_match_in_parts_and_chat_plainly() {
     let mut outer = Vec::new();
     let mut frames = FrameReader::new();
     let mut buf = [0u8; 65536];
-    let mut unpacker = bota_proto::Unpacker::new();
+    let mut unpacker = bota_wire::Unpacker::new();
     let mut views: Vec<WorldView> = Vec::new();
     let (mut wire_bytes, mut unpacked_bytes) = (0, 0);
     let (mut parts, mut chatted) = (0, false);

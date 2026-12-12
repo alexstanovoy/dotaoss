@@ -43,7 +43,7 @@ struct TestClient {
 #[derive(Default)]
 struct Inbox {
     frames: FrameReader,
-    unpacker: bota_proto::Unpacker,
+    unpacker: bota_wire::Unpacker,
 }
 
 impl Inbox {

@@ -174,34 +174,6 @@ fn frames_are_handed_out_whole_and_an_oversized_one_refused() {
     );
 }
 
-/// A part that unpacks past what the server ever flushes at once is a
-/// bomb: the stream is refused once it has unpacked that much, whatever it
-/// unpacks to, whole frames of pings included.
-#[test]
-fn a_compressed_part_unpacking_past_its_bound_is_refused() {
-    let ping = encode_frame_to_vec(&ServerMsg::Ping).unwrap();
-    let plain: Vec<u8> = ping
-        .iter()
-        .copied()
-        .cycle()
-        .take(MAX_UNPACKED_PART_LEN + 4 * ping.len())
-        .collect();
-    let part = miniz_oxide::deflate::compress_to_vec(&plain, 9);
-    assert!(part.len() < plain.len() / 500, "{} bytes", part.len());
-    let mut unpacker = Unpacker::new();
-    assert_eq!(unpacker.take(ServerMsg::Compressed(part)), Ok(None));
-    let mut pings = 0;
-    let refused = loop {
-        match unpacker.next_message() {
-            Ok(Some(ServerMsg::Ping)) => pings += 1,
-            Ok(other) => panic!("{other:?}"),
-            Err(error) => break error,
-        }
-    };
-    assert!(matches!(refused, CodecError::Unpacked { len } if len > MAX_UNPACKED_PART_LEN));
-    assert!(pings * ping.len() <= MAX_UNPACKED_PART_LEN);
-}
-
 /// Hostile input costs what its bytes do: the bytes a reader moves are held
 /// to the bytes pushed. A reader that moved its whole buffer for every frame
 /// moved some 1.6 TB for these four megabytes of pings (it took thirteen
@@ -260,42 +232,23 @@ fn pieces_of_tiny_frames_are_read_with_work_linear_in_their_bytes() {
     );
 }
 
-/// `plain` as the server packs it: raw DEFLATE, flushed at its end, which
-/// the stream goes on after.
-fn sync_flushed(plain: &[u8]) -> Vec<u8> {
-    use miniz_oxide::deflate::core::{
-        CompressorOxide, TDEFLFlush, TDEFLStatus, compress, create_comp_flags_from_zip_params,
-    };
-    let mut compressor = CompressorOxide::new(create_comp_flags_from_zip_params(9, -15, 0));
-    let mut out = vec![0; plain.len() / 100 + 1024];
-    let (status, used, written) = compress(&mut compressor, plain, &mut out, TDEFLFlush::Sync);
-    assert_eq!((status, used), (TDEFLStatus::Okay, plain.len()));
-    out.truncate(written);
-    out
-}
-
-/// A few KiB of DEFLATE that unpack to the most a part may hold, as pings:
-/// unpacked with work linear in the bytes, counted like the reader's.
+/// The frame reader counts compaction only in its own test build. Replay
+/// the maximum part in the inflater's 16 KiB batches and keep its work bound.
 #[test]
-fn a_compressed_part_of_pings_unpacks_with_work_linear_in_its_bytes() {
+fn a_full_part_of_pings_has_linear_frame_reader_cost() {
     let ping = encode_frame_to_vec(&ServerMsg::Ping).unwrap();
-    let plain: Vec<u8> = ping
-        .iter()
-        .copied()
-        .cycle()
-        .take(MAX_UNPACKED_PART_LEN / ping.len() * ping.len())
-        .collect();
-    let part = sync_flushed(&plain);
-    let mut unpacker = Unpacker::new();
-    assert_eq!(unpacker.take(ServerMsg::Compressed(part)), Ok(None));
+    let plain = ping.repeat(MAX_UNPACKED_PART_LEN / ping.len());
+    let mut reader = FrameReader::new();
     let mut pings = 0;
-    while let Some(ServerMsg::Ping) = unpacker.next_message().unwrap() {
-        pings += 1;
+    for bytes in plain.chunks(16 * 1024) {
+        reader.push(bytes);
+        while let Some(ServerMsg::Ping) = reader.next_message().unwrap() {
+            pings += 1;
+        }
     }
+    assert!(reader.is_empty());
     assert_eq!(pings, plain.len() / ping.len());
-    // one inflate buffer for the part, not one zeroed for every ping
-    assert_eq!(unpacker.zeroed, crate::unpack::STEP);
-    let moved = unpacker.moved();
+    let moved = reader.moved;
     assert!(
         moved <= plain.len(),
         "{moved} bytes moved for {} unpacked",

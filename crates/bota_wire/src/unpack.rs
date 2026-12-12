@@ -4,17 +4,11 @@
 use miniz_oxide::inflate::stream::{InflateState, inflate};
 use miniz_oxide::{DataFormat, MZError, MZFlush, MZStatus};
 
-use crate::{CodecError, FrameReader, LEN_PREFIX, MAX_PAYLOAD_LEN, ServerMsg};
-
-/// Most bytes one [`ServerMsg::Compressed`] part may unpack to: what the
-/// server flushes at once is one message or one tick, a snapshot and its
-/// events, each a frame of at most [`MAX_PAYLOAD_LEN`]. A part that unpacks
-/// to more is a bomb, and the stream is refused.
-pub const MAX_UNPACKED_PART_LEN: usize = 2 * (LEN_PREFIX + MAX_PAYLOAD_LEN);
+use bota_proto::{CodecError, FrameReader, MAX_UNPACKED_PART_LEN, ServerMsg};
 
 /// Bytes unpacked at a time: what is unpacked waits only while no whole
 /// frame is, so a part never takes more memory than a frame and this.
-pub(crate) const STEP: usize = 16 * 1024;
+const STEP: usize = 16 * 1024;
 
 /// The server messages of one connection, compressed parts unpacked in the
 /// order they came.
@@ -40,19 +34,13 @@ pub struct Unpacker {
     /// Bytes of inflate buffer zeroed, all told: one buffer for the whole
     /// stream, not one for every message.
     #[cfg(test)]
-    pub(crate) zeroed: usize,
+    zeroed: usize,
 }
 
 impl Unpacker {
     /// An unpacker that has seen no part yet.
     pub fn new() -> Self {
         Self::default()
-    }
-
-    /// Bytes its frame reader moved, all told (see [`FrameReader`]'s count).
-    #[cfg(test)]
-    pub(crate) fn moved(&self) -> usize {
-        self.frames.moved
     }
 
     /// Takes in the next message off the wire: a plain one is handed back,
@@ -124,5 +112,77 @@ impl Unpacker {
                 self.pending = false;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bota_proto::encode_frame_to_vec;
+
+    /// A part that unpacks past what the server ever flushes at once is a
+    /// bomb: the stream is refused once it has unpacked that much, whatever it
+    /// unpacks to, whole frames of pings included.
+    #[test]
+    fn a_compressed_part_unpacking_past_its_bound_is_refused() {
+        let ping = encode_frame_to_vec(&ServerMsg::Ping).unwrap();
+        let plain: Vec<u8> = ping
+            .iter()
+            .copied()
+            .cycle()
+            .take(MAX_UNPACKED_PART_LEN + 4 * ping.len())
+            .collect();
+        let part = miniz_oxide::deflate::compress_to_vec(&plain, 9);
+        assert!(part.len() < plain.len() / 500, "{} bytes", part.len());
+        let mut unpacker = Unpacker::new();
+        assert_eq!(unpacker.take(ServerMsg::Compressed(part)), Ok(None));
+        let mut pings = 0;
+        let refused = loop {
+            match unpacker.next_message() {
+                Ok(Some(ServerMsg::Ping)) => pings += 1,
+                Ok(other) => panic!("{other:?}"),
+                Err(error) => break error,
+            }
+        };
+        assert!(matches!(refused, CodecError::Unpacked { len } if len > MAX_UNPACKED_PART_LEN));
+        assert!(pings * ping.len() <= MAX_UNPACKED_PART_LEN);
+    }
+
+    /// `plain` as the server packs it: raw DEFLATE, flushed at its end, which
+    /// the stream goes on after.
+    fn sync_flushed(plain: &[u8]) -> Vec<u8> {
+        use miniz_oxide::deflate::core::{
+            CompressorOxide, TDEFLFlush, TDEFLStatus, compress, create_comp_flags_from_zip_params,
+        };
+        let mut compressor = CompressorOxide::new(create_comp_flags_from_zip_params(9, -15, 0));
+        let mut out = vec![0; plain.len() / 100 + 1024];
+        let (status, used, written) = compress(&mut compressor, plain, &mut out, TDEFLFlush::Sync);
+        assert_eq!((status, used), (TDEFLStatus::Okay, plain.len()));
+        out.truncate(written);
+        out
+    }
+
+    /// A few KiB of DEFLATE that unpack to the most a part may hold, as pings:
+    /// unpacked with work linear in the bytes, counted like the reader's.
+    #[test]
+    fn a_compressed_part_of_pings_unpacks_with_work_linear_in_its_bytes() {
+        let ping = encode_frame_to_vec(&ServerMsg::Ping).unwrap();
+        let plain: Vec<u8> = ping
+            .iter()
+            .copied()
+            .cycle()
+            .take(MAX_UNPACKED_PART_LEN / ping.len() * ping.len())
+            .collect();
+        let part = sync_flushed(&plain);
+        let mut unpacker = Unpacker::new();
+        assert_eq!(unpacker.take(ServerMsg::Compressed(part)), Ok(None));
+        let mut pings = 0;
+        while let Some(ServerMsg::Ping) = unpacker.next_message().unwrap() {
+            pings += 1;
+        }
+        assert_eq!(pings, plain.len() / ping.len());
+        // one inflate buffer for the part, not one zeroed for every ping
+        assert_eq!(unpacker.zeroed, STEP);
+        assert_eq!(unpacker.unpacked, plain.len());
     }
 }
