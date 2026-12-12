@@ -520,8 +520,19 @@ fn lower_fixed_near(prop: &PropKind, expected: Fixed, tol: Fixed) -> Option<Asse
     }
 }
 
+#[allow(
+    clippy::float_arithmetic,
+    reason = "the half-step centre of two Q16.16 endpoints fits exactly in f64"
+)]
 fn lower_fixed_range(prop: &PropKind, lo: Fixed, hi: Fixed) -> Option<AssertionKind> {
     match prop {
+        PropKind::HealthFraction => {
+            let (lo, hi) = (fixed_to_f64(lo), fixed_to_f64(hi));
+            Some(AssertionKind::HealthFractionNear {
+                expected: (lo + hi) / 2.0,
+                tol: (hi - lo) / 2.0,
+            })
+        }
         PropKind::Armor => Some(AssertionKind::ArmorRange {
             min: fixed_to_f64(lo),
             max: fixed_to_f64(hi),
@@ -631,19 +642,7 @@ fn lower_dur_near(prop: &PropKind, expected: Duration, tol: Duration) -> Option<
 impl AssertEq<i32> for Observed<i32> {
     #[track_caller]
     fn assert_eq(&self, expected: i32) {
-        self.record_lowered(
-            self.meta
-                .as_ref()
-                .and_then(|m| lower_i32_eq(&m.prop, expected)),
-            "assert_eq",
-        );
-        verdict(self.value == expected, || {
-            format!(
-                "bota_testkit: {} expected == {expected}, got {}",
-                self.prop_label(),
-                self.value,
-            )
-        });
+        self.assert_value(expected, None, lower_i32_eq);
     }
 
     #[track_caller]
@@ -903,19 +902,7 @@ impl AssertBool for Observed<bool> {
 impl AssertEq<Fixed> for Observed<Fixed> {
     #[track_caller]
     fn assert_eq(&self, expected: Fixed) {
-        self.record_lowered(
-            self.meta
-                .as_ref()
-                .and_then(|m| lower_fixed_eq(&m.prop, expected)),
-            "assert_eq",
-        );
-        verdict(self.value == expected, || {
-            format!(
-                "bota_testkit: {} expected == {expected:?}, got {:?}",
-                self.prop_label(),
-                self.value,
-            )
-        });
+        self.assert_value(expected, None, lower_fixed_eq);
     }
 
     #[track_caller]
@@ -1053,19 +1040,7 @@ impl AssertNum<Fixed, Fixed> for Observed<Fixed> {
 impl AssertEq<Duration> for Observed<Duration> {
     #[track_caller]
     fn assert_eq(&self, expected: Duration) {
-        self.record_lowered(
-            self.meta
-                .as_ref()
-                .and_then(|m| lower_dur_eq(&m.prop, expected)),
-            "assert_eq",
-        );
-        verdict(self.value == expected, || {
-            format!(
-                "bota_testkit: {} expected == {expected:?}, got {:?}",
-                self.prop_label(),
-                self.value,
-            )
-        });
+        self.assert_value(expected, None, lower_dur_eq);
     }
 
     #[track_caller]
@@ -1298,24 +1273,77 @@ where
     }
 }
 
-impl Observed<i32> {
+impl<T: Copy + PartialEq + fmt::Debug> Observed<T> {
     #[track_caller]
-    pub fn assert_near(&self, expected: i32, tol: i32) {
-        <Self as AssertNum<i32, i32>>::assert_near(self, expected, tol);
+    fn assert_value(
+        &self,
+        expected: T,
+        source: Option<&str>,
+        lower: fn(&PropKind, T) -> Option<AssertionKind>,
+    ) {
+        assert!(
+            source.is_none_or(|source| !source.trim().is_empty()),
+            "expected a source for the derived value"
+        );
+        self.record_lowered(
+            self.meta.as_ref().and_then(|m| lower(&m.prop, expected)),
+            "assert_eq",
+        );
+        verdict(self.value == expected, || {
+            let origin = source.map_or_else(String::new, |s| format!(" from {s}"));
+            format!(
+                "bota_testkit: {} expected == {expected:?}{origin}, got {:?}",
+                self.prop_label(),
+                self.value
+            )
+        });
+    }
+}
+
+impl<T> Observed<T>
+where
+    Self: AssertNum<T, T>,
+{
+    #[track_caller]
+    pub fn assert_near(&self, expected: T, tolerance: T) {
+        <Self as AssertNum<T, T>>::assert_near(self, expected, tolerance);
+    }
+}
+
+impl Observed<i32> {
+    /// Whole points after an exact integer scaling step, truncated toward zero.
+    #[track_caller]
+    pub fn assert_whole_points(&self, numerator: i32, denominator: i32, source: &str) {
+        let expected = numerator
+            .checked_div(denominator)
+            .unwrap_or_else(|| panic!("{source}: invalid point ratio {numerator}/{denominator}"));
+        self.assert_value(expected, Some(source), lower_i32_eq);
     }
 }
 
 impl Observed<Fixed> {
+    /// A source ratio quantized once to Q16.16, truncated toward zero.
     #[track_caller]
-    pub fn assert_near(&self, expected: Fixed, tol: Fixed) {
-        <Self as AssertNum<Fixed, Fixed>>::assert_near(self, expected, tol);
+    pub fn assert_ratio(&self, numerator: i32, denominator: i32, source: &str) {
+        let expected = Fixed::try_from_ratio(numerator, denominator)
+            .unwrap_or_else(|error| panic!("{source}: {numerator}/{denominator}: {error}"));
+        self.assert_value(expected, Some(source), lower_fixed_eq);
     }
 }
 
 impl Observed<Duration> {
+    /// A deadline rounded half up to the match's tick grid, then to the nearest nanosecond.
     #[track_caller]
-    pub fn assert_near(&self, expected: Duration, tol: Duration) {
-        <Self as AssertNum<Duration, Duration>>::assert_near(self, expected, tol);
+    pub fn assert_tick_deadline(&self, span: Duration, rate: u16, source: &str) {
+        assert_ne!(rate, 0, "{source}: zero tick rate");
+        let ticks = (span.as_nanos() * u128::from(rate) + 500_000_000) / 1_000_000_000;
+        let ticks = u32::try_from(ticks)
+            .unwrap_or_else(|_| panic!("{source}: deadline overflows the tick counter"));
+        self.assert_value(
+            crate::ticks_to_duration(ticks, rate),
+            Some(source),
+            lower_dur_eq,
+        );
     }
 }
 

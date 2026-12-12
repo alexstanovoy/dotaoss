@@ -80,7 +80,7 @@ pub fn assert_duration_approx(
 #[track_caller]
 pub fn assert_fixed_near(actual: Fixed, expected: Fixed, tolerance: Fixed, msg: &str) {
     assert!(
-        (actual - expected).abs() <= tolerance,
+        tolerance.raw >= 0 && actual.raw.abs_diff(expected.raw) <= tolerance.raw as u32,
         "{msg}: expected {expected:?} +/- {tolerance:?}, got {actual:?}"
     );
 }
@@ -766,5 +766,50 @@ fn collect_attack_outcome(
         damage,
         critical,
         procs,
+    }
+}
+
+#[cfg(test)]
+mod margins {
+    use super::*;
+    use crate::Observed;
+
+    #[test]
+    fn opposite_fixed_extremes_exceed_even_the_largest_margin() {
+        let result = std::panic::catch_unwind(|| {
+            assert_fixed_near(Fixed::MAX, Fixed::MIN, Fixed::MAX, "opposite extremes");
+        });
+        let failure = result.expect_err("a saturated difference would accept this pair");
+        assert!(
+            failure
+                .downcast_ref::<String>()
+                .unwrap()
+                .contains("opposite extremes")
+        );
+    }
+
+    #[test]
+    fn a_derived_ratio_uses_the_requested_rounding_at_the_observable_precision() {
+        Observed::plain(Fixed::from_raw(-21845)).assert_ratio(-1, 3, "build 6997, one third");
+        Observed::plain(2_i32).assert_whole_points(5, 2, "build 6997, whole points");
+    }
+
+    #[test]
+    fn tick_deadlines_round_half_up_then_round_the_observation_to_nanoseconds() {
+        Observed::plain(Duration::from_nanos(33_333_333)).assert_tick_deadline(
+            Duration::from_millis(49),
+            30,
+            "data, 49ms",
+        );
+        Observed::plain(Duration::from_nanos(66_666_667)).assert_tick_deadline(
+            Duration::from_millis(50),
+            30,
+            "data, 50ms",
+        );
+        Observed::plain(Duration::from_millis(50)).assert_tick_deadline(
+            Duration::from_millis(50),
+            20,
+            "data, 50ms",
+        );
     }
 }

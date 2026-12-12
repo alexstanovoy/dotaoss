@@ -1127,26 +1127,121 @@ fn bug_chain(bug: Option<&DotaBugRef>) -> String {
     }
 }
 
+/// Project an inclusive source constraint onto the values the observer can actually return.
+/// Find both boundaries on the lattice itself so a rounded endpoint never admits the next step.
+#[allow(
+    clippy::float_arithmetic,
+    reason = "the input scenario expresses this constraint in binary64"
+)]
+fn grid_interval(
+    first: i64,
+    last: i64,
+    expected: f64,
+    tolerance: f64,
+    value: impl Fn(i64) -> f64,
+    literal: impl Fn(i64) -> String,
+) -> Option<String> {
+    let boundary = |upper: bool| {
+        let (mut lo, mut hi) = (first, last + 1);
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2;
+            let delta = value(mid) - expected;
+            let before = if upper {
+                delta <= tolerance
+            } else {
+                delta < -tolerance
+            };
+            if before {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        lo
+    };
+    let (lo, hi) = (boundary(false), boundary(true) - 1);
+    if lo > hi || !expected.is_finite() || !tolerance.is_finite() {
+        return None;
+    }
+    if lo == hi {
+        Some(format!("assert_eq({})", literal(lo)))
+    } else {
+        Some(format!("assert_in({}..={})", literal(lo), literal(hi)))
+    }
+}
+
+fn cooldown_interval(expected: f64, tolerance: f64) -> Option<String> {
+    let rate = rules::TICKS_PER_SECOND as u16;
+    let seconds = |ticks: i64| crate::ticks_to_duration(ticks as u32, rate).as_secs_f64();
+    grid_interval(
+        0,
+        i64::from(u32::MAX),
+        expected,
+        tolerance,
+        seconds,
+        |ticks| format!("{}.s()", seconds(ticks)),
+    )
+}
+
+#[allow(
+    clippy::float_arithmetic,
+    reason = "Q16.16 values are exactly representable in binary64"
+)]
+fn fixed_interval(expected: f64, tolerance: f64) -> Option<String> {
+    let bounds = (i64::from(i32::MIN), i64::from(i32::MAX));
+    let value = |raw: i64| raw as f64 / f64::from(bota_proto::Fixed::ONE.raw);
+    grid_interval(bounds.0, bounds.1, expected, tolerance, value, |raw| {
+        rust_fixed(value(raw))
+    })
+}
+
+fn whole_interval(expected: i32, tolerance: i32) -> Option<String> {
+    match tolerance.cmp(&0) {
+        std::cmp::Ordering::Less => None,
+        std::cmp::Ordering::Equal => Some(format!("assert_eq({expected})")),
+        std::cmp::Ordering::Greater => Some(format!(
+            "assert_in({}..={})",
+            expected.saturating_sub(tolerance),
+            expected.saturating_add(tolerance)
+        )),
+    }
+}
+
+#[allow(
+    clippy::float_arithmetic,
+    reason = "round a source radius inward to Q16.16"
+)]
+fn floor_radius(radius: f64) -> String {
+    let scale = f64::from(bota_proto::Fixed::ONE.raw);
+    rust_fixed((radius * scale).floor() / scale)
+}
+
 fn emit_rust_assertion(out: &mut String, a: &AssertionIr) {
     let var = sanitize_ident(&a.actor);
     let bug = bug_chain(a.expected_dota_bug.as_ref());
+    let interval = |out: &mut String, field: &str, lattice: &str, check: Option<String>| {
+        if let Some(check) = check {
+            let _ = writeln!(out, "    // {:?} projected onto {lattice}", a.id);
+            let _ = writeln!(out, "    s.observe({var}).{field}{bug}.{check};");
+        } else {
+            let error = format!("{} has no representable value on {lattice}", a.id);
+            let _ = writeln!(out, "    compile_error!({error:?});");
+        }
+    };
     match &a.kind {
         AssertionKind::HealthFractionNear { expected, tol } => {
-            let _ = writeln!(
+            interval(
                 out,
-                "    s.observe({var}).health_fraction{bug}.assert_near({}, {});",
-                rust_fixed(*expected),
-                rust_fixed(*tol)
+                "health_fraction",
+                "Q16.16",
+                fixed_interval(*expected, *tol),
             );
         }
         AssertionKind::HpEq { expected } => {
             let _ = writeln!(out, "    s.observe({var}).hp{bug}.assert_eq({expected});");
         }
         AssertionKind::HpNear { expected, tol } => {
-            let _ = writeln!(
-                out,
-                "    s.observe({var}).hp{bug}.assert_near({expected}, {tol});"
-            );
+            interval(out, "hp", "whole points", whole_interval(*expected, *tol));
         }
         AssertionKind::HpRange { min, max } => {
             let _ = writeln!(
@@ -1191,10 +1286,7 @@ fn emit_rust_assertion(out: &mut String, a: &AssertionIr) {
             let _ = writeln!(out, "    s.observe({var}).mana{bug}.assert_eq({expected});");
         }
         AssertionKind::ManaNear { expected, tol } => {
-            let _ = writeln!(
-                out,
-                "    s.observe({var}).mana{bug}.assert_near({expected}, {tol});"
-            );
+            interval(out, "mana", "whole points", whole_interval(*expected, *tol));
         }
         AssertionKind::ManaRange { min, max } => {
             let _ = writeln!(
@@ -1219,11 +1311,13 @@ fn emit_rust_assertion(out: &mut String, a: &AssertionIr) {
             );
         }
         AssertionKind::PosNear { x, y, tol } => {
-            let radius = tol.ceil().max(1.0) as i32;
+            // The radius is a geometric threshold. Rounding it up would admit points outside the disk.
+            let radius = floor_radius(*tol);
             let _ = writeln!(
                 out,
-                "    s.observe({var}).pos{bug}.assert_near({}, fixed!({radius}));",
-                rust_vec2(Pos2::new(*x, *y))
+                "    s.observe({var}).pos{bug}.assert_near(Vec2 {{ x: {}, y: {} }}, {radius});",
+                rust_fixed(*x),
+                rust_fixed(*y)
             );
         }
         AssertionKind::StatusFlag { flag, expected } => {
@@ -1264,11 +1358,11 @@ fn emit_rust_assertion(out: &mut String, a: &AssertionIr) {
             expected,
             tol,
         } => {
-            let _ = writeln!(
+            interval(
                 out,
-                "    s.observe({var}).ability(ability({ability_key:?})).cooldown{bug}.assert_near({}, {});",
-                rust_secs(*expected),
-                rust_secs(*tol)
+                &format!("ability(ability({ability_key:?})).cooldown"),
+                "the cooldown tick grid",
+                cooldown_interval(*expected, *tol),
             );
         }
         AssertionKind::AbilityChargesEq {
@@ -1301,11 +1395,11 @@ fn emit_rust_assertion(out: &mut String, a: &AssertionIr) {
             expected,
             tol,
         } => {
-            let _ = writeln!(
+            interval(
                 out,
-                "    s.observe({var}).item({item_key:?}).cooldown{bug}.assert_near({}, {});",
-                rust_secs(*expected),
-                rust_secs(*tol)
+                &format!("item({item_key:?}).cooldown"),
+                "the cooldown tick grid",
+                cooldown_interval(*expected, *tol),
             );
         }
         AssertionKind::ItemChargesEq { item_key, expected } => {
@@ -1333,12 +1427,7 @@ fn emit_rust_assertion(out: &mut String, a: &AssertionIr) {
             );
         }
         AssertionKind::ArmorNear { expected, tol } => {
-            let _ = writeln!(
-                out,
-                "    s.observe({var}).armor{bug}.assert_near({}, {});",
-                rust_fixed(*expected),
-                rust_fixed(tol.max(0.001))
-            );
+            interval(out, "armor", "Q16.16", fixed_interval(*expected, *tol));
         }
         AssertionKind::ArmorRange { min, max } => {
             let _ = writeln!(
@@ -1356,12 +1445,7 @@ fn emit_rust_assertion(out: &mut String, a: &AssertionIr) {
             );
         }
         AssertionKind::MoveSpeedNear { expected, tol } => {
-            let _ = writeln!(
-                out,
-                "    s.observe({var}).move_speed{bug}.assert_near({}, {});",
-                rust_fixed(*expected),
-                rust_fixed(tol.max(0.001))
-            );
+            interval(out, "move_speed", "Q16.16", fixed_interval(*expected, *tol));
         }
         AssertionKind::MoveSpeedRange { min, max } => {
             let _ = writeln!(
@@ -1576,4 +1660,46 @@ fn ability_learn_ranks(ability_key: &str, target_level: u8, hero_level: u8) -> u
         || bota_core::is_hero_innate(def.id)
         || def.granted_at.is_some_and(|from| hero_level >= from);
     target_level.saturating_sub(u8::from(starts_at_one))
+}
+
+#[cfg(test)]
+mod margins {
+    use super::*;
+
+    fn assertion(kind: AssertionKind) -> String {
+        let mut rust = String::new();
+        emit_rust_assertion(&mut rust, &AssertionIr::new("source", "unit", kind));
+        rust
+    }
+
+    #[test]
+    fn a_sub_quantum_interval_emits_only_the_representable_value() {
+        let rust = assertion(AssertionKind::ArmorNear {
+            expected: 1.0,
+            tol: 0.000_001,
+        });
+        assert!(rust.contains(".armor.assert_eq(fixed!(1))"), "{rust}");
+    }
+
+    #[test]
+    fn fractional_distance_is_not_rounded_up_to_a_whole_unit() {
+        let rust = assertion(AssertionKind::PosNear {
+            x: 0.5,
+            y: -0.25,
+            tol: 0.125,
+        });
+        assert!(rust.contains("fixed!(0.5)"), "{rust}");
+        assert!(rust.contains("fixed!(-0.25)"), "{rust}");
+        assert!(rust.contains("fixed!(0.125)"), "{rust}");
+    }
+
+    #[test]
+    fn cooldown_endpoints_stay_on_the_declared_tick_grid() {
+        let rust = assertion(AssertionKind::ItemCooldownNear {
+            item_key: "item".into(),
+            expected: 0.1,
+            tol: 0.01,
+        });
+        assert!(rust.contains(".cooldown.assert_eq(0.1.s())"), "{rust}");
+    }
 }

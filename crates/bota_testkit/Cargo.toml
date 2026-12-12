@@ -8,7 +8,6 @@ publish = false
 description = "Shared black-box causal test framework for bota end-to-end, view-contract, and replay-parity tests."
 
 [lib]
-test = false
 doctest = false
 
 [[bin]]

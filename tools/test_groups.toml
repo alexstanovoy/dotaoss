@@ -1123,6 +1123,7 @@ tests = [
         "pause::",
         "captains_mode::",
     ] },
+    { crate = "bota_testkit" },
     { crate = "bota_e2e", target = "test:testkit_contract" },
     { crate = "bota_e2e", target = "test:vscript_oracle" },
     { crate = "bota_e2e", target = "test:oracle_controls" },
