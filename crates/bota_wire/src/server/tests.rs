@@ -1,0 +1,304 @@
+//! Exercise both sides of the connection without a listener or timer thread.
+
+use std::sync::Arc;
+use std::sync::atomic::AtomicU32;
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+
+use bota_proto::{ClientMsg, FrameReader, PlayerId, Role, ServerMsg, encode_frame_to_vec};
+
+use super::*;
+
+fn pair(now: Instant) -> (Connection, Conn) {
+    Connection::in_memory(
+        PlayerId(3),
+        &Terms {
+            events: &mpsc::channel().0,
+            inbound: &InboundBudget::default(),
+            idle_timeout: Some(Duration::from_secs(5)),
+            messages_per_sec: DEFAULT_MESSAGES_PER_SEC,
+            world_tick: &Arc::new(AtomicU32::new(7)),
+            live: &LiveConnections::default(),
+            linger: &Linger::SERVED,
+        },
+        now,
+    )
+    .unwrap()
+}
+
+#[test]
+fn partial_writes_keep_the_frame_and_pings_obey_the_clock() {
+    let start = Instant::now();
+    let (host, mut link) = pair(start);
+    let hello = ClientMsg::hello(Role::Referee, "observer", None, 37);
+    let bytes = encode_frame_to_vec(&hello).unwrap();
+    let mut fragments = bytes.as_slice();
+    let NetEvent::Msg(id, received) = link.receive(start, &mut fragments).unwrap() else {
+        panic!("a whole greeting reaches the host")
+    };
+    assert_eq!(id, PlayerId(3));
+    assert_eq!(received.into_message(), hello);
+    host.greet();
+    host.send(&ServerMsg::Echo { id: 29 });
+    let first = link.poll_transmit(start).unwrap().unwrap()[0];
+    link.written(1).unwrap();
+    let due = start + PING_INTERVAL;
+    let mut reader = FrameReader::new();
+    reader.push(&[first]);
+    for expected in [ServerMsg::Echo { id: 29 }, ServerMsg::Ping] {
+        let rest = link.poll_transmit(due).unwrap().unwrap();
+        reader.push(rest);
+        let len = rest.len();
+        link.written(len).unwrap();
+        assert_eq!(reader.next_message::<ServerMsg>().unwrap(), Some(expected));
+    }
+    assert!(link.poll_transmit(due).unwrap().is_none());
+    assert!(link.written(1).is_err());
+    assert!(link.poll_transmit(start).is_err());
+    assert!(
+        link.on_timeout(start + Duration::from_secs(5) - Duration::from_nanos(1))
+            .is_none()
+    );
+    assert!(matches!(
+        link.on_timeout(start + Duration::from_secs(5)),
+        Some(NetEvent::Disconnected(PlayerId(3)))
+    ));
+    assert!(link.on_timeout(start + Duration::from_secs(6)).is_none());
+}
+
+#[test]
+fn an_oversized_prefix_ends_only_its_link_before_payload_arrives() {
+    let now = Instant::now();
+    let (_host, mut link) = pair(now);
+    let len = bota_proto::MAX_CLIENT_PAYLOAD_LEN + 1;
+    let prefix = (len as u32).to_le_bytes();
+    assert!(link.receive(now, &mut &prefix[..3]).is_none());
+    assert!(
+        matches!(link.receive(now, &mut &prefix[3..]), Some(NetEvent::Breached(PlayerId(3), Breach::Oversized { len: announced })) if announced == len)
+    );
+    let frame = encode_frame_to_vec(&ClientMsg::Pong).unwrap();
+    assert!(link.receive(now, &mut frame.as_slice()).is_none());
+}
+
+use crate::client::{self, Delivery};
+use crate::{Greeting, Transport};
+use bota_proto::{HeroId, Order, SlotId, TickMode, WorldView};
+use std::io;
+
+/// Reliable transport. Lost packets stall until the retransmission, so
+/// the byte stream remains ordered. A write may deliver just a prefix.
+struct Network {
+    seed: u64,
+    state: u64,
+    budget: usize,
+    start: Instant,
+    elapsed: Duration,
+    server: Connection,
+    link: Conn,
+    client: client::Conn,
+    stream: client::Stream,
+    pending: Vec<u8>,
+    actions: Vec<ClientMsg>,
+}
+
+impl Network {
+    fn new(seed: u64) -> Self {
+        let start = Instant::now();
+        let (server, link) = pair(start);
+        Self {
+            seed,
+            state: seed,
+            budget: 8192,
+            start,
+            elapsed: Duration::ZERO,
+            server,
+            link,
+            client: client::Conn::default(),
+            stream: client::Stream::default(),
+            pending: Vec::new(),
+            actions: Vec::new(),
+        }
+    }
+
+    fn packet(&mut self) -> usize {
+        assert!(
+            self.budget > 0,
+            "network made no progress, seed {}",
+            self.seed
+        );
+        self.budget -= 1;
+        let mut x = self.state;
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        self.state = x;
+        let delay = if x & 7 == 0 { 25 } else { (x >> 3) % 5 };
+        self.elapsed += Duration::from_millis(delay);
+        ((x >> 12) % 19 + 1) as usize
+    }
+
+    fn accept(&mut self, event: NetEvent) {
+        let NetEvent::Msg(id, queued) = event else {
+            panic!("unexpected connection loss, seed {}", self.seed);
+        };
+        let msg = queued.into_message();
+        if let Ok(hello) = Greeting::from_message(msg.clone()) {
+            assert_eq!(hello.wire_fingerprint, crate::test_config().wire);
+            assert_eq!(hello.role, Role::Bot);
+            self.server.seat();
+            self.server.send(&ServerMsg::Welcome {
+                player_id: id,
+                slot: Some(SlotId(1)),
+                tick_rate: 30,
+                mode: TickMode::Realtime,
+            });
+        }
+        if matches!(msg, ClientMsg::Compress(_)) {
+            self.server.compress();
+        }
+        self.actions.push(msg);
+    }
+}
+
+impl Transport for Network {
+    fn send(&mut self, msg: &ClientMsg) -> io::Result<()> {
+        self.client.sent(self.elapsed, msg);
+        let frame = client::encode(msg)?;
+        let mut rest = frame.as_slice();
+        while !rest.is_empty() {
+            let n = self.packet().min(rest.len());
+            let mut part = &rest[..n];
+            if let Some(event) = self.link.receive(self.start + self.elapsed, &mut part) {
+                self.accept(event);
+            }
+            assert!(part.is_empty(), "seed {}", self.seed);
+            rest = &rest[n..];
+        }
+        Ok(())
+    }
+
+    fn recv(&mut self) -> io::Result<Option<ServerMsg>> {
+        loop {
+            let mut fragment = self.pending.as_slice();
+            let decoded = self.stream.next(&mut fragment)?;
+            self.pending.drain(..self.pending.len() - fragment.len());
+            if let Some(msg) = decoded {
+                match self.client.on_message(self.elapsed, &msg) {
+                    Delivery::Application => return Ok(Some(msg)),
+                    Delivery::Pong => self.send(&ClientMsg::Pong)?,
+                    Delivery::Consumed => {}
+                }
+                continue;
+            }
+            let n = self.packet();
+            let Some(bytes) = self.link.poll_transmit(self.start + self.elapsed)? else {
+                return Ok(None);
+            };
+            let n = n.min(bytes.len());
+            self.pending.extend_from_slice(&bytes[..n]);
+            self.link.written(n)?;
+        }
+    }
+}
+
+#[test]
+fn seeded_stalls_keep_the_opening_receipts_and_every_skipped_tick_in_order() {
+    for seed in [1, 77, 20261212, 0xfeedbeef] {
+        let mut net = Network::new(seed);
+        let build = crate::test_config();
+        let hero = HeroId::PUDGE;
+        let hello = Greeting {
+            role: Role::Bot,
+            name: "bot".into(),
+            key: None,
+            version: Some("v1".into()),
+            wire_fingerprint: build.wire,
+        };
+        let seat = build.join(&mut net, hello, hero).unwrap();
+        assert_eq!(seat.slot, SlotId(1), "seed {seed}");
+        assert_eq!(
+            net.actions[1..],
+            [
+                ClientMsg::Catalogue(build.full),
+                ClientMsg::PickHero { hero },
+                ClientMsg::SetReady(true),
+            ],
+            "seed {seed}"
+        );
+        net.send(&ClientMsg::Compress(bota_proto::Codec::Deflate))
+            .unwrap();
+        let probe = net.client.probe(net.elapsed).unwrap();
+        net.send(&probe).unwrap();
+        net.send(&ClientMsg::Order {
+            seq: 1,
+            seen: None,
+            unit: None,
+            order: Order::Glyph,
+            queue: false,
+        })
+        .unwrap();
+        for tick in 1..=4 {
+            let view = WorldView {
+                tick,
+                ..Default::default()
+            };
+            let bytes = encode_frame_to_vec(&ServerMsg::Snapshot { view }).unwrap();
+            net.server.send_tick(bytes, tick, vec![], None);
+        }
+        net.elapsed += PING_INTERVAL;
+        for tick in [1, 4] {
+            let Some(ServerMsg::Snapshot { view }) = net.recv().unwrap() else {
+                panic!("missing snapshot, seed {seed}")
+            };
+            assert_eq!(view.tick, tick, "seed {seed}");
+            let skipped: Vec<_> = view.skipped_ticks.iter().map(|entry| entry.tick).collect();
+            assert_eq!(skipped, (2..tick).collect::<Vec<_>>(), "seed {seed}");
+            assert_eq!(
+                net.recv().unwrap(),
+                Some(ServerMsg::Events {
+                    tick,
+                    events: vec![]
+                }),
+                "seed {seed}"
+            );
+        }
+        assert_eq!(net.client.receipts().last().unwrap().tick, 8, "seed {seed}");
+        assert_eq!(net.client.receipts().pending(), 0, "seed {seed}");
+        assert!(net.client.ping().is_some(), "seed {seed}");
+        assert_eq!(
+            net.actions.len(),
+            6,
+            "control frames reached the host, seed {seed}"
+        );
+        net.server.close_and_wait();
+        assert_eq!(net.recv().unwrap(), None, "seed {seed}");
+        assert!(net.link.is_closed(), "seed {seed}");
+    }
+}
+
+#[test]
+fn traffic_cannot_extend_a_greeting_deadline_but_a_grant_cancels_it() {
+    let start = Instant::now();
+    let (pending_host, mut pending) = pair(start);
+    let (admitted_host, mut admitted) = pair(start);
+    admitted_host.greet();
+
+    let ping = encode_frame_to_vec(&ClientMsg::Pong).unwrap();
+    for i in 1..10 {
+        let now = start + Duration::from_secs(i);
+        for link in [&mut pending, &mut admitted] {
+            assert!(link.receive(now, &mut ping.as_slice()).is_none());
+        }
+    }
+    let deadline = start + HELLO_DEADLINE;
+    assert!(
+        pending
+            .on_timeout(deadline - Duration::from_nanos(1))
+            .is_none()
+    );
+    assert!(
+        matches!(pending.on_timeout(deadline), Some(NetEvent::Disconnected(id)) if id == pending_host.id)
+    );
+    assert!(admitted.on_timeout(deadline).is_none());
+    assert!(!admitted.is_closed());
+}

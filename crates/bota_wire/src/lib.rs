@@ -3,6 +3,8 @@
 #![forbid(unsafe_code)]
 
 mod frame;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod server;
 
 pub mod client;
 mod handshake;

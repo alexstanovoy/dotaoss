@@ -24,3 +24,27 @@ pub(crate) fn payload<const LIMIT: usize>(frame: &[u8]) -> Result<&[u8], FrameEr
     }
     Ok(bytes)
 }
+
+/// Holds at most one incomplete frame. Check the prefix before buffering payload.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Default)]
+pub(crate) struct Decoder<const LIMIT: usize>(Vec<u8>);
+
+#[cfg(not(target_arch = "wasm32"))]
+impl<const LIMIT: usize> Decoder<LIMIT> {
+    pub fn next(&mut self, input: &mut &[u8]) -> Result<Option<Vec<u8>>, FrameError> {
+        self.fill(input, LEN_PREFIX);
+        let Some(prefix) = self.0.first_chunk() else {
+            return Ok(None);
+        };
+        let end = length::<LIMIT>(prefix)?;
+        self.fill(input, end);
+        Ok((self.0.len() == end).then(|| std::mem::take(&mut self.0)))
+    }
+
+    fn fill(&mut self, input: &mut &[u8], end: usize) {
+        let n = end.saturating_sub(self.0.len()).min(input.len());
+        self.0.extend_from_slice(&input[..n]);
+        *input = &input[n..];
+    }
+}
