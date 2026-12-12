@@ -280,9 +280,19 @@ fn bota_bug_ignite_burns_on_projectile_impact() {
     s.hero(ogre)
         .cast_on(Ab::IGNITE, axe)
         .until_effect(axe, Ef::OGRE_IGNITE);
+    // One burn against level-one Axe is ceil(10 × (1 − 27.25%)) = 8.
     s.observe_damage_since(before, axe)
         .by_ability(Ab::IGNITE)
-        .assert_gt(0);
+        .assert_eq(8);
+
+    let again = s.checkpoint();
+    s.hero(ogre).refresh().cast_on(Ab::IGNITE, axe).until_cast();
+    // At speed 1000 the second shot covers 180 units in 6 ticks, well
+    // before the first burn's one-second interval would have elapsed.
+    s.advance(s.ticks_to_dur(6));
+    s.observe_damage_since(again, axe)
+        .by_ability(Ab::IGNITE)
+        .assert_eq(8);
 }
 
 /// Dota adds True Form's full health bonus to the druid's current health.
