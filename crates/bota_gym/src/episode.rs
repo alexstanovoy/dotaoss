@@ -132,7 +132,7 @@ impl<P, A: Access, Act: SeatActions> SeatEpisode<P, A, Act> {
     /// What seat `seat`'s client knows: its side's current view, the tracks of what it saw,
     /// its own orders.
     pub fn seat(&self, seat: usize) -> &ClientSession {
-        self.seated.session(bota_proto::SlotId(u8::try_from(seat).expect("seat index"))).expect("a match seat")
+        self.seated.seat_at(seat)
     }
 
     pub fn seat_count(&self) -> usize {

@@ -102,15 +102,22 @@ impl<A: Access> Seated<A> {
     }
 
     pub fn session(&self, slot: SlotId) -> Result<&ClientSession, GymError> {
-        self.sessions.get(usize::from(slot.0))
-            .filter(|session| session.slot() == Some(slot))
+        Ok(&self.sessions[self.position(slot)?])
+    }
+
+    pub(crate) fn seat_at(&self, position:usize) -> &ClientSession {
+        &self.sessions[position]
+    }
+
+    // Streams are in roster order. Missing slots do not leave holes in the roster.
+    fn position(&self, slot: SlotId) -> Result<usize,GymError> {
+        self.sessions.iter().position(|s| s.slot()==Some(slot))
             .ok_or(GymError::Config("unknown match seat"))
     }
 
     pub fn issue(&mut self, slot: SlotId, order: IssuedOrder) -> Result<u32, GymError> {
         self.ready()?;
-        self.session(slot)?;
-        let seat = usize::from(slot.0);
+        let seat=self.position(slot)?;
         if self.orders[seat].len() >= MAX_ORDERS_PER_TICK {
             return Err(GymError::OrderBatch {seat, len: self.orders[seat].len() + 1});
         }
@@ -136,7 +143,7 @@ impl<A: Access> Seated<A> {
     pub(crate) fn act(&mut self, action: &impl crate::SeatActions, ticks: u32) -> Result<Advance, GymError> {
         for seat in 0..self.sessions.len() {
             for order in action.seat(seat).iter().flatten() {
-                self.issue(SlotId(seat as u8), *order)?;
+                self.issue(self.sessions[seat].slot().expect("seated session"), *order)?;
             }
             let lines = action.lines(seat);
             if lines.len() > crate::MAX_LINES_PER_TICK {
@@ -166,13 +173,36 @@ impl<A: Access> Seated<A> {
     pub fn step_with(&mut self, bots: &mut [&mut dyn Bot]) -> Result<Stepped,GymError> {
         self.ready()?;
         self.validate(bots)?;
+        self.decide(bots)?;
+        self.step()
+    }
+
+    fn decide(&mut self, bots: &mut [&mut dyn Bot]) -> Result<(), GymError> {
         self.poisoned = true;
         for (bot, controller) in bots.iter_mut().zip(&mut self.controllers) {
             controller.think(*bot, &self.sessions, self.game.tick())?;
         }
-        self.poisoned = false;
-        self.submit()?;
-        self.step()
+        self.submit()
+    }
+
+    /// One match loop for all controllers. The caller can request the cutoff observation
+    /// for diagnostics. No order can reach the world after the last step.
+    fn run(&mut self, mut decide: impl FnMut(&mut Self) -> Result<(),GymError>,
+        mut record: impl FnMut(&bota_server::local::LocalSharedStep),
+        observe_cutoff: bool,
+    ) -> Result<(),GymError> {
+        for _ in 0..=crate::MAX_TICK_LIMIT {
+            match self.ready() {
+                Ok(()) => {}
+                Err(GymError::TickLimit { .. }) if observe_cutoff => return decide(self),
+                Err(error) => return Err(error),
+            }
+            decide(self)?;
+            if self.advance(1, &mut record)?.winner.is_some() {
+                return Ok(());
+            }
+        }
+        Err(GymError::TickLimit {tick:self.tick(), limit:crate::MAX_TICK_LIMIT})
     }
 
     fn validate(&mut self, bots: &[&mut dyn Bot]) -> Result<(), GymError> {
@@ -208,11 +238,20 @@ impl<A: Access> Seated<A> {
 
     fn submit(&mut self) -> Result<(), GymError> {
         for controller in &self.controllers {
+            for &slot in controller.commands.seats() {
+                let seat=self.position(slot)?;
+                if !self.orders[seat].is_empty() || !self.lines[seat].is_empty() {
+                    return Err(GymError::Config("cannot issue for a bot-controlled seat"));
+                }
+            }
+        }
+        for controller in &self.controllers {
             for (slot, line) in controller.commands.lines() {
-                self.lines[usize::from(slot.0)].push(line.clone());
+                let seat=self.position(slot)?;
+                self.lines[seat].push(line.clone());
             }
             for (slot, &order) in controller.commands.iter() {
-                let seat = usize::from(slot.0);
+                let seat = self.position(slot)?;
                 let session = &mut self.sessions[seat];
                 if delivery(session, order) == Delivery::Send {
                     let sent = session.issue(order).map_err(|e| session_error(seat,e))?;
@@ -220,6 +259,7 @@ impl<A: Access> Seated<A> {
                 }
             }
         }
+        self.poisoned = false;
         Ok(())
     }
 }
@@ -269,14 +309,12 @@ pub fn play_match(spec: &MatchSpec, bots: &mut [&mut dyn Bot]) -> Result<MatchRe
     if game.controllers.iter().map(|controller| controller.commands.seats().len()).sum::<usize>() != game.seat_count() {
         return Err(GymError::Config("every match seat needs a bot"));
     }
-    for _ in 0..crate::MAX_TICK_LIMIT {
-        let step = game.step_with(bots)?;
-        if let Some((outcome,stats)) = game.game.result() {
-            return Ok(MatchResult{ outcome, stats:stats.clone(), ticks:step.tick });
-        }
-        if step.limited { return Err(GymError::TickLimit {tick:step.tick,limit:step.tick}); }
+    game.run(|game| game.decide(bots), |_| {}, false)?;
+    let ticks = game.tick();
+    match game.game.result() {
+        Some((outcome,stats)) => Ok(MatchResult {outcome, stats:stats.clone(), ticks}),
+        None => Err(GymError::TickLimit {tick:ticks, limit:ticks}),
     }
-    Err(GymError::TickLimit {tick:game.tick(), limit:crate::MAX_TICK_LIMIT})
 }
 
 fn fold_tick(

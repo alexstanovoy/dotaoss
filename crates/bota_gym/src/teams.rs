@@ -39,6 +39,7 @@ impl Seated<Privileged> {
         {
             return Err(GymError::Config("two complete teams in Radiant, Dire order required"));
         }
+        let dire_seats=dire.seats().to_vec();
         std::thread::scope(|scope| {
             let (dispatch, jobs) = sync_channel::<Job<B>>(1);
             let (results, receive) = sync_channel(1);
@@ -58,39 +59,42 @@ impl Seated<Privileged> {
                     .map_err(|e| GymError::Match(e.to_string()))?;
             }
             let mut totals = [TeamStats::default(); 2];
-            loop {
-                let tick = self.tick();
-                self.poisoned = true;
+            let mut dire = Some(dire);
+            let mut issued = [0; 2];
+            self.run(|game| {
+                let tick = game.tick();
+                game.poisoned = true;
                 if parallel {
                     let job = Job {
-                        bot: dire,
-                        controller: self.controllers.pop().expect("validated team pair"),
-                        sessions: self.sessions.split_off(split),
+                        bot: dire.take().expect("one pending decision"),
+                        controller: game.controllers.pop().expect("validated team pair"),
+                        sessions: game.sessions.split_off(split),
                     };
                     dispatch.send(job).map_err(|_| GymError::Stopped)?;
-                    let left = self.controllers[0].think(radiant.as_mut(), &self.sessions, tick);
+                    let left = game.controllers[0].think(radiant.as_mut(), &game.sessions, tick);
                     let (mut job, right) = receive.recv().map_err(|_| GymError::Stopped)?;
-                    self.sessions.append(&mut job.sessions);
-                    self.controllers.push(job.controller);
-                    dire = job.bot;
+                    game.sessions.append(&mut job.sessions);
+                    game.controllers.push(job.controller);
+                    dire = Some(job.bot);
                     left?;
                     right?;
                 } else {
-                    self.controllers[0].think(radiant.as_mut(), &self.sessions[..split], tick)?;
-                    self.controllers[1].think(dire.as_mut(), &self.sessions[split..], tick)?;
+                    game.controllers[0].think(radiant.as_mut(), &game.sessions[..split], tick)?;
+                    game.controllers[1].think(dire.as_deref_mut().expect("sequential controller"), &game.sessions[split..], tick)?;
                 }
-                observe([&radiant, &dire]);
-                self.poisoned = false;
-                if self.game.tick_limit().is_some_and(|limit| tick >= limit) {
-                    return Ok(totals);
+                observe([&radiant, dire.as_deref().expect("joined opposing controller")]);
+                if game.game.tick_limit().is_some_and(|limit| tick >= limit) {
+                    game.poisoned=false;
+                    return Ok(());
                 }
-                self.submit()?;
-                for (seat,batch) in self.orders.iter().enumerate() {
-                    totals[usize::from(seat >= split)].issued += batch.len() as u64;
+                game.submit()?;
+                for (seat,batch) in game.orders.iter().enumerate() {
+                    issued[usize::from(seat >= split)] += batch.len() as u64;
                 }
-                let step = self.advance(1, |step| {
+                Ok(())
+            }, |step| {
                     for command in &step.orders {
-                        totals[usize::from(usize::from(command.slot.0) >= split)].released += 1;
+                        totals[usize::from(dire_seats.contains(&command.slot))].released += 1;
                     }
                     for (seat, stream) in step.streams.iter().enumerate() {
                         totals[usize::from(seat >= split)].rejected += stream.iter().filter(|m| matches!(m.as_wire(),Some(ServerMsg::OrderRejected {..}))).count() as u64;
@@ -102,11 +106,11 @@ impl Seated<Privileged> {
                             totals[1-loser].towers += 1;
                         }
                     }
-                })?;
-                if step.winner.is_some() {
-                    return Ok(totals);
-                }
+            },true)?;
+            for (team,count) in totals.iter_mut().zip(issued) {
+                team.issued=count;
             }
+            Ok(totals)
         })
     }
 }

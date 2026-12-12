@@ -84,3 +84,24 @@ fn a_match_cap_has_no_fictitious_draw() {
     let mut right = StockBot::new(vec![SlotId(1)]).unwrap();
     assert_eq!(play_match(&match_spec(),&mut [&mut left,&mut right]).unwrap_err(), GymError::TickLimit {tick:12,limit:12});
 }
+
+#[test]
+fn sparse_slots_send_orders_to_their_own_session() {
+    use bota_client_core::IssuedOrder;
+    use bota_proto::{ItemId,Order};
+    let mut spec=match_spec();
+    spec.picks[0].slot=SlotId(2);
+    spec.picks[1].slot=SlotId(7);
+    let mut game = Seated::<Player>::new(&spec).unwrap();
+    let item = ItemId::IRON_BRANCH;
+    game.issue(SlotId(7), IssuedOrder::hero(Order::Buy {item})).unwrap();
+    game.step().unwrap();
+    for (slot, held) in [(2,false),(7,true)] {
+        let hero=game.session(SlotId(slot)).unwrap().own_hero().unwrap();
+        assert_eq!(hero.items.iter().flatten().any(|row| row.id==item),held);
+    }
+    let mut bots = [Probe::single(2),Probe::single(7)];
+    let [left,right]=&mut bots;
+    game.step_with(&mut [left,right]).unwrap();
+    assert!(bots.iter().all(|bot|bot.draws.len()==1));
+}
