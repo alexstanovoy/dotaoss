@@ -34,14 +34,6 @@ impl World {
         self.apply_ability_mod(on, ModifierKind::Marker { effect }, Some(by), id, Some(ticks));
     }
 
-    fn es_dir(&self, caster: Entity, from: Vec2, to: Vec2) -> (i32, i32, bota_proto::Angle) {
-        let fb = self
-            .transform
-            .get(caster)
-            .map_or_else(Default::default, |t| t.facing);
-        unit_dir_milli(from, to, fb)
-    }
-
     /// Casts Fissure: spawns an impassable wall, triggers Aftershock, pushes blocking units aside,
     /// and damages + stuns enemies along the line.
     pub(crate) fn cast_fissure(&mut self, caster: Entity, level: usize, target: Target) -> bool {
@@ -49,14 +41,13 @@ impl World {
         let (Target::Pos(spot), Some((origin, side))) = (target, self.es_caster(caster)) else {
             return false;
         };
-        let (dx, dy, _) = self.es_dir(caster, origin, spot);
+        let (dx, dy, _) = unit_dir_milli(origin, spot, self.facing_of(caster));
         let base_range = self
             .talented(caster, rules::FISSURE_RANGE_VALUE, level)
             .trunc();
         let range = self.reach_of(caster, base_range);
         let start = bota_core::clamp_to_map(offset_by_milli(origin, dx, dy, FISSURE_START_OFFSET));
         let end = bota_core::clamp_to_map(offset_by_milli(origin, dx, dy, range));
-        let shard = self.has_shard(caster);
         let wall = Fissure {
             caster,
             team: side,
@@ -67,7 +58,7 @@ impl World {
                 &rules::FISSURE_DURATION_TICKS,
                 level,
             )),
-            shard,
+            shard: self.has_shard(caster),
         };
         if self.fissures.len() >= MAX_ACTIVE_FISSURES {
             self.fissures.remove(0);
@@ -83,16 +74,9 @@ impl World {
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         let hit_r = rules::units(rules::FISSURE_RADIUS);
 
-        let entities = self.take_entity_snapshot();
-        for unit in entities.iter().copied() {
-            if unit == caster
-                || !self.alive(unit)
-                || !self
-                    .kind
-                    .get(unit)
-                    .is_some_and(|&k| kind_def(k).struck_by_area_spells)
-                || self.stats.get(unit).is_some_and(|s| s.invulnerable)
-            {
+        let query = AreaQuery::both(side, start, hit_r, Pierce::NoBkb);
+        for unit in self.area_targets_along(query, end) {
+            if unit == caster {
                 continue;
             }
             let Some(u_pos) = self.pos(unit) else {
@@ -110,14 +94,7 @@ impl World {
                     self.relocate_unit(unit, at, Default::default());
                 }
             }
-            let hull = self
-                .hull
-                .get(unit)
-                .map_or(bota_proto::Fixed::ZERO, |h| h.bound);
-            if distance <= (hit_r + hull).squared_raw()
-                && self.team.get(unit).is_some_and(|&t| t != side)
-                && !self.is_spell_blocked(unit, false)
-            {
+            if self.foes(caster, unit) {
                 self.es_hit(caster, AbilityId::FISSURE, unit, dmg, amp);
                 self.es_stun(
                     caster,
@@ -128,7 +105,6 @@ impl World {
                 );
             }
         }
-        self.recycle_entity_snapshot(entities);
         true
     }
 
@@ -219,64 +195,29 @@ impl World {
         let stun = bota_core::ability_rank_value(&rules::AFTERSHOCK_STUN_TICKS, idx);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
 
-        let direct = self.area_targets(AreaQuery::enemies(side, at, radius, Pierce::NoBkb));
-        for v in direct.iter().copied() {
-            self.es_hit(caster, AbilityId::AFTERSHOCK, v, dmg, amp);
+        let mut targets = self.area_targets(AreaQuery::enemies(side, at, radius, Pierce::NoBkb));
+        let direct = targets.len();
+        if self.has_shard(caster) {
+            // A unit covered by several Fissures or by the direct shock is hit only once.
+            for wall in self.fissures.iter().filter(|wall| wall.caster == caster) {
+                let query = AreaQuery::enemies(side, wall.start, radius, Pierce::NoBkb);
+                for unit in self.area_targets_along(query, wall.end) {
+                    targets.push_unique(unit);
+                }
+            }
+            targets[direct..].sort_unstable();
+        }
+        let shard_stun = (stun * rules::FISSURE_SHARD_AFTERSHOCK_STUN_PCT as u32 / 100).max(1);
+        for (index, unit) in targets.into_iter().enumerate() {
+            self.es_hit(caster, AbilityId::AFTERSHOCK, unit, dmg, amp);
             self.es_stun(
                 caster,
                 AbilityId::AFTERSHOCK,
                 EffectId::AFTERSHOCK_STUN,
-                v,
-                stun,
+                unit,
+                if index < direct { stun } else { shard_stun },
             );
         }
-        if !self.has_shard(caster) {
-            return;
-        }
-        let own: Vec<(Vec2, Vec2)> = self
-            .fissures
-            .iter()
-            .filter(|f| f.caster == caster)
-            .map(|f| (f.start, f.end))
-            .collect();
-        if own.is_empty() {
-            return;
-        }
-        let shard_stun = (stun * rules::FISSURE_SHARD_AFTERSHOCK_STUN_PCT as u32 / 100).max(1);
-        let entities = self.take_entity_snapshot();
-        for v in entities.iter().copied() {
-            if direct.contains(&v)
-                || !self.alive(v)
-                || self.team.get(v).is_none_or(|&t| t == side)
-                || !self
-                    .kind
-                    .get(v)
-                    .is_some_and(|&k| kind_def(k).struck_by_area_spells)
-                || self.is_spell_blocked(v, false)
-            {
-                continue;
-            }
-            let hull = self
-                .hull
-                .get(v)
-                .map_or(bota_proto::Fixed::ZERO, |h| h.bound);
-            let r2 = (radius + hull).squared_raw();
-            if let Some(vp) = self.pos(v)
-                && own
-                    .iter()
-                    .any(|&(s, e)| segment_distance_squared(vp, s, e) <= r2)
-            {
-                self.es_hit(caster, AbilityId::AFTERSHOCK, v, dmg, amp);
-                self.es_stun(
-                    caster,
-                    AbilityId::AFTERSHOCK,
-                    EffectId::AFTERSHOCK_STUN,
-                    v,
-                    shard_stun,
-                );
-            }
-        }
-        self.recycle_entity_snapshot(entities);
     }
 
     /// Casts Echo Slam: triggers Aftershock, deals initial Magical damage, and spawns echo
@@ -394,7 +335,7 @@ impl World {
         let max_hp = self.stats.get(victim).map_or(0, |s| s.max_hp.to_int());
         let damage = slugger_body_damage(lvl, vkind == UnitKind::Hero, max_hp);
         let amp = self.outgoing_spell_amp_bp(Some(killer), DamageKind::Magical);
-        let (dx, dy, facing) = self.es_dir(killer, kpos, vpos);
+        let (dx, dy, facing) = unit_dir_milli(kpos, vpos, self.facing_of(killer));
         let geom = (
             self.widened_units_of(killer, rules::SLUGGER_WIDTH),
             self.widened_units_of(killer, rules::SLUGGER_VISION),

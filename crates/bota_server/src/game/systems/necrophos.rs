@@ -16,21 +16,6 @@ impl World {
         self.wears(unit, Mk::DeathSeekerHide)
     }
 
-    fn necro_heal(&mut self, caster: Entity, target: Entity, amount: i32) {
-        if amount > 0 && self.alive(target) {
-            let amt = Fixed::from_int(amount);
-            super::restoration::heal_from(
-                Some(caster),
-                target,
-                amt,
-                None,
-                &self.stats,
-                &mut self.health,
-                &mut self.modifiers,
-            );
-        }
-    }
-
     pub(crate) fn emit_death_pulse(&mut self, caster: Entity, level: usize, origin: Vec2) -> bool {
         let Some(side) = self.team.get(caster).copied() else {
             return false;
@@ -41,7 +26,7 @@ impl World {
             .trunc();
         let reach = self.widened_of(caster, r::DEATH_PULSE_RADIUS);
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
-        self.necro_heal(caster, caster, heal);
+        self.heal_from_ability(caster, caster, Ab::DEATH_PULSE, Fixed::from_int(heal));
 
         let enemies =
             self.area_targets(AreaQuery::enemies(side, origin, reach, Pierce::NoBkb).seen_by(side));
@@ -96,7 +81,7 @@ impl World {
             return;
         }
         if ally {
-            self.necro_heal(proj.owner, t, heal);
+            self.heal_from_ability(proj.owner, t, ab, Fixed::from_int(heal));
         } else if !self.is_spell_blocked(t, false) && damage > 0 {
             self.push_spell_hit(Some(proj.owner), ab, t, damage, DamageKind::Magical, amp);
         }

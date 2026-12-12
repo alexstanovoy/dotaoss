@@ -114,10 +114,7 @@ impl MarciState {
 impl World {
     fn dispose_landing_pos(&self, marci: Entity, from: Vec2, to: Vec2, dist: i32) -> Vec2 {
         if from == to {
-            let facing = self
-                .transform
-                .get(marci)
-                .map_or(Angle::default(), |t| t.facing);
+            let facing = self.facing_of(marci);
             let opp = Angle {
                 brads: facing.brads.wrapping_add(32_768),
             };
