@@ -2,7 +2,10 @@
 
 use bota_proto::{DamageKind, EffectId, Fixed, ItemId, StatusFlags, Team};
 
-use crate::{Act, Buff, NeutralAbility, Spell, Strike, Then, Throe, WATER_BUBBLE_EFFECT, rules};
+use crate::{
+    Act, Buff, Holding, NeutralAbility, Phase, Spell, State, StateRow, Strike, Then, Throe, WATER_BUBBLE_EFFECT,
+    rules,
+};
 
 /// What a registered control modifier prevents; shared with the bounded control cheat.
 pub use bota_proto::ControlKind as Control;
@@ -1675,39 +1678,6 @@ impl ModifierKind {
         }
     }
 
-    pub const fn fears(self) -> bool {
-        matches!(self, Self::Feared) || self.declarative_flags().has(ModFlags::FEARED)
-    }
-
-    pub const fn hexes(self) -> bool {
-        matches!(
-            self,
-            Self::Hexed { .. }
-                | Self::Control {
-                    control: Control::Hex,
-                    ..
-                }
-        ) || self.declarative_flags().has(ModFlags::HEXED)
-    }
-
-    /// Whether this modifier applies Break.
-    pub const fn breaks(self) -> bool {
-        match self {
-            ModifierKind::Broken
-            | ModifierKind::SilverEdgeBreak
-            | ModifierKind::ViperStrike { .. }
-            | ModifierKind::Hexed { breaks: true, .. }
-            | ModifierKind::Control {
-                control: Control::Break,
-                ..
-            } => true,
-            ModifierKind::StatMod { flags, .. } | ModifierKind::Periodic { flags, .. } => {
-                flags.has(ModFlags::BROKEN)
-            }
-            _ => false,
-        }
-    }
-
     /// Whether whatever wears it takes nobody on of its own accord, as Dota's
     /// `MODIFIER_PROPERTY_DISABLE_AUTOATTACK`.
     pub const fn disables_auto_attack(self) -> bool {
@@ -1782,7 +1752,20 @@ impl ModifierKind {
 
     /// Whether wearing it keeps a unit from hiding: it is seen though it would be invisible,
     /// as a dismember's hold or enemy Mana Drain reveals what it holds.
-    pub const fn reveals(self) -> bool {
+    pub fn reveals(self) -> bool {
+        self.cleared_states().contains(State::INVISIBLE)
+    }
+
+    /// The states wearing it denies its bearer, whatever else would give them: Dota's `CheckState` of a
+    /// state set false at a higher priority, as Track ends the invisibility of whoever it marks.
+    pub fn cleared_states(self) -> State {
+        crate::effect_def(self.effect_id())
+            .map_or(State::NONE, |def| def.states.cleared)
+            .union(State::INVISIBLE.when(self.reveals_by_kind()))
+    }
+
+    /// Whether the kind itself ends its wearer's invisibility, apart from the row of its effect.
+    const fn reveals_by_kind(self) -> bool {
         match self {
             ModifierKind::Dismembered { .. }
             | ModifierKind::ManaDrain { ally: false, .. }
@@ -1792,6 +1775,7 @@ impl ModifierKind {
                 ..
             }
             | ModifierKind::Frostbite { .. }
+            | ModifierKind::Track { .. }
             | ModifierKind::Control {
                 effect: EffectId::EARTHBIND,
                 ..
@@ -1802,25 +1786,6 @@ impl ModifierKind {
             },
             ModifierKind::StatMod { flags, .. } | ModifierKind::Periodic { flags, .. } => {
                 flags.has(ModFlags::REVEALED)
-            }
-            _ => false,
-        }
-    }
-
-    /// Whether wearing it keeps a unit from using items: Dota's `MODIFIER_STATE_MUTED`.
-    pub const fn mutes(self) -> bool {
-        match self {
-            ModifierKind::HookFollowthrough
-            | ModifierKind::Hexed { .. }
-            | ModifierKind::Feared
-            | ModifierKind::Control {
-                control: Control::Mute | Control::Hex,
-                ..
-            } => true,
-            ModifierKind::StatMod { flags, .. } | ModifierKind::Periodic { flags, .. } => {
-                flags.has(ModFlags::MUTED)
-                    || flags.has(ModFlags::HEXED)
-                    || flags.has(ModFlags::FEARED)
             }
             _ => false,
         }
@@ -1885,114 +1850,158 @@ impl ModifierKind {
             )
     }
 
-    /// The control semantics, including the older dedicated modifier kinds.
-    pub fn controls(self, kind: Control) -> bool {
-        match self {
-            ModifierKind::Control { control, .. } => {
-                control == kind
-                    || (control == Control::Hex
-                        && matches!(kind, Control::Silence | Control::Disarm | Control::Mute))
-            }
-            ModifierKind::DelayedSpell { .. }
-            | ModifierKind::Stunned
-            | ModifierKind::Cyclone { .. }
-            | ModifierKind::EarthSpikeStun { .. }
-            | ModifierKind::RavageStun { .. }
-            | ModifierKind::HookFollowthrough
-            | ModifierKind::StormboltHide
-            | ModifierKind::VoodooSwitcheroo
-            | ModifierKind::MantaPhase
-            | ModifierKind::ReapersScythe { .. }
-            | ModifierKind::DeathSeekerHide
-            | ModifierKind::ViperNoseDive => kind == Control::Stun,
-            ModifierKind::Feared => {
-                matches!(kind, Control::Silence | Control::Disarm | Control::Mute)
-            }
-            ModifierKind::Hexed { .. } => matches!(kind, Control::Silence | Control::Disarm),
-            ModifierKind::SmokeScreen { .. } => kind == Control::Silence,
-            ModifierKind::Frostbite { .. } => matches!(kind, Control::Root | Control::Disarm),
-            ModifierKind::Swallowed { lock_ticks } => lock_ticks > 0 && kind == Control::Stun,
-            ModifierKind::BoneGuardSummon { respawn_ticks, .. } => {
-                respawn_ticks > 0 && kind == Control::Stun
-            }
-            ModifierKind::BladeFury { .. } => kind == Control::Disarm,
-            ModifierKind::Omnislash { .. } => matches!(kind, Control::Root | Control::Disarm),
-            ModifierKind::Rooted => kind == Control::Root,
-            ModifierKind::Disarmed => kind == Control::Disarm,
-            ModifierKind::InfestHost { disarmed: true, .. } => kind == Control::Disarm,
-            ModifierKind::ItemBuff { .. } => {
-                crate::item_modifier(self).is_some_and(|template| template.control == Some(kind))
-            }
-            ModifierKind::StatMod { flags, .. } | ModifierKind::Periodic { flags, .. } => {
-                match kind {
-                    Control::Stun => flags.has(ModFlags::STUNNED),
-                    Control::Root => flags.has(ModFlags::ROOTED),
-                    Control::Silence => {
-                        flags.has(ModFlags::SILENCED)
-                            || flags.has(ModFlags::HEXED)
-                            || flags.has(ModFlags::FEARED)
-                    }
-                    Control::Disarm => {
-                        flags.has(ModFlags::DISARMED)
-                            || flags.has(ModFlags::HEXED)
-                            || flags.has(ModFlags::FEARED)
-                    }
-                    Control::Break => flags.has(ModFlags::BROKEN),
-                    Control::Mute => {
-                        flags.has(ModFlags::MUTED)
-                            || flags.has(ModFlags::HEXED)
-                            || flags.has(ModFlags::FEARED)
-                    }
-                    Control::Hex => flags.has(ModFlags::HEXED),
-                    Control::Ethereal => flags.has(ModFlags::ETHEREAL),
-                }
-            }
-            _ => false,
+    /// What wearing it holds its bearer in: the row of its effect ([`crate::EffectDef::states`]) at the
+    /// phase it is in, with what the kind holds by itself, and the controls a hex or a fear brings along.
+    pub fn held_states(self) -> State {
+        let row = crate::effect_def(self.effect_id()).map_or(StateRow::NONE, |def| def.states);
+        let held = row.union(self.own_row()).at(self.phase()).with_implied();
+        if crate::control::is_taunt_effect(self.effect_id()) {
+            held
+        } else {
+            held.without(State::TAUNTED)
         }
     }
 
-    /// The [`StatusFlags`] bits it sets on whatever wears it.
+    /// How far it has come: an item's invisibility takes hold once its fade time has run.
+    pub const fn phase(self) -> Phase {
+        match self {
+            ModifierKind::ItemInvis { fade_left, .. } if fade_left > 0 => Phase::Fading,
+            _ => Phase::Held,
+        }
+    }
+
+    /// The states the kind holds by itself, apart from the row of its effect: what its fields or flags
+    /// say, and what the dedicated kinds of heroes hold until their effects carry rows of their own.
+    const fn own_row(self) -> StateRow {
+        match self {
+            ModifierKind::Control { control, .. } => StateRow::always(State::of_control(control)),
+            ModifierKind::DelayedSpell { .. }
+            | ModifierKind::Cyclone { .. }
+            | ModifierKind::EarthSpikeStun { .. }
+            | ModifierKind::RavageStun { .. }
+            | ModifierKind::StormboltHide
+            | ModifierKind::VoodooSwitcheroo
+            | ModifierKind::ReapersScythe { .. }
+            | ModifierKind::DeathSeekerHide
+            | ModifierKind::ViperNoseDive => StateRow::always(State::STUNNED),
+            ModifierKind::HookFollowthrough => StateRow::always(State::STUNNED.union(State::MUTED)),
+            ModifierKind::Swallowed { lock_ticks } if lock_ticks > 0 => {
+                StateRow::always(State::STUNNED)
+            }
+            ModifierKind::BoneGuardSummon { respawn_ticks, .. } if respawn_ticks > 0 => {
+                StateRow::always(State::STUNNED)
+            }
+            ModifierKind::Feared => StateRow::always(State::FEARED),
+            ModifierKind::Hexed { breaks, .. } => {
+                StateRow::always(State::HEXED.union(State::BROKEN.when(breaks)))
+            }
+            ModifierKind::SmokeScreen { .. } => StateRow::always(State::SILENCED),
+            ModifierKind::Frostbite { .. } => StateRow::always(State::ROOTED.union(State::DISARMED)),
+            ModifierKind::BladeFury { .. } => StateRow::always(
+                State::DISARMED
+                    .union(State::MAGIC_IMMUNE)
+                    .union(State::DEBUFF_IMMUNE),
+            ),
+            ModifierKind::Omnislash { .. } => StateRow::always(
+                State::ROOTED
+                    .union(State::DISARMED)
+                    .union(State::MAGIC_IMMUNE),
+            ),
+            ModifierKind::InfestHost { disarmed: true, .. } => StateRow::always(State::DISARMED),
+            ModifierKind::Broken | ModifierKind::SilverEdgeBreak | ModifierKind::ViperStrike { .. } => {
+                StateRow::always(State::BROKEN)
+            }
+            // The courier's shield. Monkey King's Mischief wears the same effect with only damage
+            // immunity, so the shield's states are the marker's, not a row of the effect.
+            ModifierKind::Shielded => {
+                StateRow::always(State::INVULNERABLE.union(State::MAGIC_IMMUNE))
+            }
+            ModifierKind::ManaDrainImmunity { .. } => {
+                StateRow::always(State::MAGIC_IMMUNE.union(State::DEBUFF_IMMUNE))
+            }
+            ModifierKind::Taunted { .. } => StateRow::always(State::TAUNTED),
+            ModifierKind::ItemInvis { phased, .. } => {
+                StateRow::always(State::PHASED.when(phased)).after_fade(State::INVISIBLE)
+            }
+            ModifierKind::ItemBuff { .. } => match crate::item_modifier(self) {
+                Some(template) => StateRow::always(item_template_states(template)),
+                None => StateRow::NONE,
+            },
+            ModifierKind::StatMod { flags, .. } | ModifierKind::Periodic { flags, .. } => {
+                let shown_immune = flags.has(ModFlags::DEBUFF_IMMUNE) || flags.has(ModFlags::INVULNERABLE);
+                StateRow::always(flag_states(flags).union(State::MAGIC_IMMUNE.when(shown_immune)))
+            }
+            _ => StateRow::NONE,
+        }
+        .union(StateRow::always(State::STUNNED.when(crate::control::is_grip_effect(
+            self.effect_id(),
+        ))))
+    }
+
+    /// What wearing it holds and denies its bearer, as [`crate::unit_states`] folds it. Whether debuff
+    /// immunity keeps it dormant is the wearer's to say.
+    pub fn holding(self) -> Holding {
+        Holding {
+            states: self.held_states(),
+            cleared: self.cleared_states(),
+            dormant: false,
+        }
+    }
+
+    /// Whether wearing it holds `control` on its bearer.
+    pub fn controls(self, control: Control) -> bool {
+        self.held_states().contains(State::of_control(control))
+    }
+
+    /// Whether wearing it makes its bearer run in fear.
+    pub fn fears(self) -> bool {
+        self.held_states().contains(State::FEARED)
+    }
+
+    /// Whether wearing it hexes its bearer.
+    pub fn hexes(self) -> bool {
+        self.held_states().contains(State::HEXED)
+    }
+
+    /// Whether this modifier applies Break.
+    pub fn breaks(self) -> bool {
+        self.held_states().contains(State::BROKEN)
+    }
+
+    /// Whether wearing it keeps a unit from using items: Dota's `MODIFIER_STATE_MUTED`.
+    pub fn mutes(self) -> bool {
+        self.held_states().contains(State::MUTED)
+    }
+
+    /// The [`StatusFlags`] bits it sets on whatever wears it: the states it holds, and whether it slows or
+    /// hurts over time.
     pub fn statuses(self) -> u32 {
+        self.held_states().status_flags().bits | self.wears_down()
+    }
+
+    /// Whether it slows ([`StatusFlags::SLOWED`]) or hurts over time ([`StatusFlags::DOT`]): what the wire
+    /// tells of a modifier besides the states it holds.
+    pub fn wears_down(self) -> u32 {
         match self {
             ModifierKind::AstralStepMark { .. } => StatusFlags::SLOWED,
-            ModifierKind::StatMod { delta, flags, .. } => {
-                modifier_statuses(flags, delta.move_speed < 0 || delta.move_speed_pct < 0)
+            ModifierKind::StatMod { delta, .. } => {
+                status_if(delta.move_speed < 0 || delta.move_speed_pct < 0, StatusFlags::SLOWED)
             }
             ModifierKind::Periodic {
                 amount,
                 is_heal,
                 delta,
-                flags,
                 ..
             } => {
-                modifier_statuses(flags, delta.move_speed_pct < 0)
+                status_if(delta.move_speed_pct < 0, StatusFlags::SLOWED)
                     | status_if(!is_heal && amount > 0, StatusFlags::DOT)
             }
             ModifierKind::Stacks {
                 stacks, per_stack, ..
-            } => {
-                if stacks > 0 && (per_stack.move_speed < 0 || per_stack.move_speed_pct < 0) {
-                    StatusFlags::SLOWED
-                } else {
-                    0
-                }
-            }
-            ModifierKind::DelayedSpell { .. }
-            | ModifierKind::Stunned
-            | ModifierKind::Cyclone { .. }
-            | ModifierKind::EarthSpikeStun { .. }
-            | ModifierKind::ReapersScythe { .. }
-            | ModifierKind::RavageStun { .. }
-            | ModifierKind::Control {
-                control: Control::Stun,
-                ..
-            } => StatusFlags::STUNNED,
-            ModifierKind::Swallowed { lock_ticks } if lock_ticks > 0 => StatusFlags::STUNNED,
-            ModifierKind::Shielded
-            | ModifierKind::SpellImmunity
-            | ModifierKind::ManaDrainImmunity { .. }
-            | ModifierKind::BladeFury { .. }
-            | ModifierKind::Omnislash { .. } => StatusFlags::MAGIC_IMMUNE,
+            } => status_if(
+                stacks > 0 && (per_stack.move_speed < 0 || per_stack.move_speed_pct < 0),
+                StatusFlags::SLOWED,
+            ),
             ModifierKind::ManaDrain { ally: false, .. }
             | ModifierKind::DustRevealed { .. }
             | ModifierKind::CaduceusSlow { .. }
@@ -2013,31 +2022,26 @@ impl ModifierKind {
             | ModifierKind::CorrosiveSkinSlow { .. }
             | ModifierKind::Frostbite { .. } => StatusFlags::DOT,
             ModifierKind::BattleHunger { facing_away, .. } => {
-                StatusFlags::DOT | if facing_away { StatusFlags::SLOWED } else { 0 }
+                StatusFlags::DOT | status_if(facing_away, StatusFlags::SLOWED)
             }
             ModifierKind::BoneChill {
                 stacks, slow_pct, ..
             } if stacks > 0 && slow_pct > 0 => StatusFlags::SLOWED,
             ModifierKind::ColdFeet { slow_pct, .. } => {
-                StatusFlags::DOT | if slow_pct > 0 { StatusFlags::SLOWED } else { 0 }
+                StatusFlags::DOT | status_if(slow_pct > 0, StatusFlags::SLOWED)
             }
             ModifierKind::IceBlast { .. } | ModifierKind::ThunderStrike { .. } => StatusFlags::DOT,
-            ModifierKind::Feared => StatusFlags::FEARED,
             ModifierKind::BloodGrenade { .. } | ModifierKind::BloodslingerDebuff { .. } => {
                 StatusFlags::SLOWED | StatusFlags::DOT
             }
             ModifierKind::MeteorBurn { slow_pct, .. }
             | ModifierKind::StarforgeFrostfireBurn { slow_pct, .. } => {
-                StatusFlags::DOT | if slow_pct > 0 { StatusFlags::SLOWED } else { 0 }
+                StatusFlags::DOT | status_if(slow_pct > 0, StatusFlags::SLOWED)
             }
             ModifierKind::Laid { item, .. } => match crate::ITEMS[item.0 as usize].on_attack {
                 Some(laid) => {
-                    let slows = laid.slow_pct > 0 || laid.ranged_slow_pct > 0;
-                    (if laid.has_periodic_damage() {
-                        StatusFlags::DOT
-                    } else {
-                        0
-                    }) | (if slows { StatusFlags::SLOWED } else { 0 })
+                    status_if(laid.has_periodic_damage(), StatusFlags::DOT)
+                        | status_if(laid.slow_pct > 0 || laid.ranged_slow_pct > 0, StatusFlags::SLOWED)
                 }
                 None => 0,
             },
@@ -2050,13 +2054,8 @@ impl ModifierKind {
                     || template.and_then(|t| t.delta).is_some_and(|d| {
                         d.move_speed < 0 || d.move_speed_pct < 0 || d.move_speed_bp < 0
                     });
-                let burns = template.is_some_and(|t| t.pulse.is_some());
-                let immune = template.is_some_and(|t| t.debuff_immune);
-                let stunned = template.is_some_and(|t| t.control == Some(Control::Stun));
-                (if slow { StatusFlags::SLOWED } else { 0 })
-                    | (if burns { StatusFlags::DOT } else { 0 })
-                    | (if immune { StatusFlags::MAGIC_IMMUNE } else { 0 })
-                    | (if stunned { StatusFlags::STUNNED } else { 0 })
+                status_if(slow, StatusFlags::SLOWED)
+                    | status_if(template.is_some_and(|t| t.pulse.is_some()), StatusFlags::DOT)
             }
             ModifierKind::Spell {
                 ability,
@@ -2256,17 +2255,38 @@ impl ModifierKind {
     }
 }
 
-fn modifier_statuses(flags: ModFlags, slowed: bool) -> u32 {
-    status_if(flags.has(ModFlags::STUNNED), StatusFlags::STUNNED)
-        | status_if(
-            flags.has(ModFlags::DEBUFF_IMMUNE) || flags.has(ModFlags::INVULNERABLE),
-            StatusFlags::MAGIC_IMMUNE,
-        )
-        | status_if(flags.has(ModFlags::FEARED), StatusFlags::FEARED)
-        | status_if(slowed, StatusFlags::SLOWED)
+/// The states a modifier's flags hold, with those a flag brings along: free pathing phases, and being out
+/// of the world makes invulnerable and phased, and hides the body unless it stays visible.
+const fn flag_states(flags: ModFlags) -> State {
+    let mut held = State::from_modifier_flags(flags);
+    if flags.has(ModFlags::FREE_PATHING) {
+        held = held.union(State::PHASED);
+    }
+    if flags.has(ModFlags::OUT_OF_WORLD) {
+        held = held.union(State::INVULNERABLE).union(State::PHASED);
+        if !flags.has(ModFlags::VISIBLE_OUT_OF_WORLD) {
+            held = held
+                .union(State::HIDDEN_BODY)
+                .union(State::CONCEALED)
+                .union(State::TRUESIGHT_IMMUNE);
+        }
+    }
+    held
 }
 
-fn status_if(present: bool, status: u32) -> u32 {
+/// The states an item's modifier holds: its flags, its control, and its debuff immunity.
+const fn item_template_states(template: crate::ItemModifier) -> State {
+    let mut held = flag_states(template.flags);
+    if let Some(control) = template.control {
+        held = held.union(State::of_control(control));
+    }
+    if template.debuff_immune {
+        held = held.union(State::DEBUFF_IMMUNE).union(State::MAGIC_IMMUNE);
+    }
+    held
+}
+
+const fn status_if(present: bool, status: u32) -> u32 {
     if present { status } else { 0 }
 }
 
@@ -2390,3 +2410,7 @@ pub const fn buff_at_percent(mut buff: crate::Buff, percent: i32) -> crate::Buff
     }
     buff
 }
+
+#[cfg(test)]
+#[path = "modifier_legacy_states.rs"]
+mod legacy_states;

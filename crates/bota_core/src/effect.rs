@@ -3,7 +3,7 @@
 
 use bota_proto::{EffectId, Team};
 
-use crate::{StateRow, TickSchedule, heroes::REGISTERED_HEROES};
+use crate::{State, StateRow, TickSchedule, heroes::REGISTERED_HEROES};
 
 /// How newly applied instances of an effect interact with existing active instances on a target.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -157,6 +157,11 @@ impl EffectDef {
         self
     }
 
+    pub(crate) const fn with_states(mut self, row: StateRow) -> Self {
+        self.states = row;
+        self
+    }
+
     /// How status resistance and debuff amplification treat its duration. Until a row says it itself, this is
     /// read off the two flags that say it today: [`Self::fixed_duration`] and [`Self::ignore_status_resistance`].
     pub const fn resist(&self) -> Resist {
@@ -264,7 +269,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
     fleeting(1, "modifier_flask_healing"),
     fleeting(2, "modifier_clarity_potion"),
     buff(3, "modifier_fountain_aura_buff"),
-    strong_debuff(4, "modifier_stunned"),
+    strong_debuff(4, "modifier_stunned").with_states(StateRow::always(State::STUNNED)),
     // Retired: no Dota modifier is a slow in general; each slow is its source's own.
     EffectDef {
         retired: true,
@@ -282,9 +287,9 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
     buff(14, "modifier_flagbearer_creep_aura_effect"),
     dispellable_debuff(21, "modifier_item_blood_grenade_debuff")
         .with_tick_schedule(TickSchedule::ImmediateAndFinal),
-    dispellable_debuff(22, "modifier_rooted"),
-    dispellable_debuff(23, "modifier_disarmed"),
-    dispellable_debuff(24, "modifier_break"),
+    dispellable_debuff(22, "modifier_rooted").with_states(StateRow::always(State::ROOTED)),
+    dispellable_debuff(23, "modifier_disarmed").with_states(StateRow::always(State::DISARMED)),
+    dispellable_debuff(24, "modifier_break").with_states(StateRow::always(State::BROKEN)),
     debuff(25, "modifier_kobold_disarm"),
     buff(26, "modifier_kobold_taskmaster_speed_aura_bonus"),
     dispellable_debuff(27, "modifier_gnoll_assassin_envenomed_weapon_poison"),
@@ -331,8 +336,15 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         ..buff(61, "modifier_kill")
     },
     hidden(62, "modifier_neutral_upgrade"),
-    buff(63, "modifier_courier_flying"),
-    buff(64, "modifier_fountain_invulnerability"),
+    buff(63, "modifier_courier_flying").with_states(StateRow::always(
+        State::FLYING_MOVEMENT.union(State::FLYING_VISION),
+    )),
+    // The protection of a hero respawned in its fountain: it can neither be hurt nor swing, nor be attacked.
+    buff(64, "modifier_fountain_invulnerability").with_states(StateRow::always(
+        State::INVULNERABLE
+            .union(State::DISARMED)
+            .union(State::ETHEREAL),
+    )),
     hidden(65, "modifier_fountain_passive"),
     EffectDef {
         ignore_status_resistance: true,
@@ -376,7 +388,7 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
     hidden(89, "modifier_roshan_revengeroar_aura"),
     debuff(90, "modifier_roshan_revengeroar_disarm"),
     debuff(91, "modifier_roshan_revengeroar"),
-    dispellable_debuff(92, "modifier_silence"),
+    dispellable_debuff(92, "modifier_silence").with_states(StateRow::always(State::SILENCED)),
     debuff(93, "modifier_roshan_grab"),
     debuff(94, "modifier_roshan_grab_thrown"),
     buff(95, "modifier_roshan_moving"),
@@ -447,7 +459,10 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
     EffectDef {
         audience: EffectAudience::WearerSide,
         ..buff(133, "modifier_smoke_of_deceit")
-    },
+    }
+    .with_states(StateRow::always(
+        State::INVISIBLE.union(State::TRUESIGHT_IMMUNE),
+    )),
     buff(134, "modifier_item_kobold_cup"),
     fleeting(135, "modifier_item_ash_legion_shield"),
     EffectDef {
@@ -462,7 +477,10 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
             crate::ITEM_DEBUFF_IMMUNITY_EFFECT.0,
             "modifier_black_king_bar_immune",
         )
-    },
+    }
+    .with_states(StateRow::always(
+        State::DEBUFF_IMMUNE.union(State::MAGIC_IMMUNE),
+    )),
     buff(174, "modifier_item_blade_mail_reflect"),
     buff(175, "modifier_item_bloodstone_active"),
     debuff(176, "modifier_item_bloodstone_aura"),
@@ -529,7 +547,16 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
     fleeting(225, "modifier_item_essence_distiller_heal"),
     dispellable_debuff(226, "modifier_item_essence_distiller_damage").with_caster_sight(200, true),
     fleeting(227, "modifier_item_consecrated_wraps_barrier"),
-    buff(228, "modifier_manta_phase"),
+    // The split: the caster leaves the world for a moment, stunned, and comes back among its images.
+    buff(228, "modifier_manta_phase").with_states(StateRow::always(
+        State::STUNNED
+            .union(State::INVULNERABLE)
+            .union(State::OUT_OF_GAME)
+            .union(State::HIDDEN_BODY)
+            .union(State::CONCEALED)
+            .union(State::TRUESIGHT_IMMUNE)
+            .union(State::PHASED),
+    )),
     EffectDef {
         inherited_by_illusions: true,
         ..buff(229, "modifier_item_armlet_unholy_strength")
@@ -603,9 +630,9 @@ const COMMON_EFFECT_ROWS: &[EffectDef] = &[
         .with_stat(crate::neutral_stats::ogre_frost_armor_slow),
     dispellable_debuff(1078, "modifier_creep_slow").with_stat(crate::creep_stats::creep_slow),
     buff(1079, "modifier_creep_haste").with_stat(crate::creep_stats::creep_haste),
-    buff(1080, "modifier_phased"),
+    buff(1080, "modifier_phased").with_states(StateRow::always(State::PHASED)),
     debuff(1081, "modifier_ice_shaman_incendiary_bomb"),
-    dispellable_debuff(1082, "modifier_muted"),
+    dispellable_debuff(1082, "modifier_muted").with_states(StateRow::always(State::MUTED)),
     // The Shrine itself wears it while it holds experience (Dota keeps the modifier on the
     // Shrine's thinker for good, with one stack while the Shrine holds experience).
     EffectDef {

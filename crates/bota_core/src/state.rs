@@ -7,7 +7,7 @@
 
 use bota_proto::StatusFlags;
 
-use crate::ModFlags;
+use crate::{Control, ModFlags};
 
 macro_rules! states {
     ($($name:ident = $bit:literal),+ $(,)?) => {
@@ -120,6 +120,38 @@ impl State {
             | Self::LEASHED.0,
     );
 
+    /// The state a control holds, as a generic control modifier applies it.
+    #[must_use]
+    pub const fn of_control(control: Control) -> Self {
+        match control {
+            Control::Stun => Self::STUNNED,
+            Control::Root => Self::ROOTED,
+            Control::Disarm => Self::DISARMED,
+            Control::Silence => Self::SILENCED,
+            Control::Break => Self::BROKEN,
+            Control::Mute => Self::MUTED,
+            Control::Hex => Self::HEXED,
+            Control::Ethereal => Self::ETHEREAL,
+        }
+    }
+
+    /// These states if `condition` holds, else none.
+    #[must_use]
+    pub const fn when(self, condition: bool) -> Self {
+        if condition { self } else { Self::NONE }
+    }
+
+    /// These states with the controls a hex or a fear brings along: a hexed or feared unit neither casts,
+    /// swings nor uses an item.
+    #[must_use]
+    pub const fn with_implied(self) -> Self {
+        if self.intersects(Self(Self::HEXED.0 | Self::FEARED.0)) {
+            Self(self.0 | Self::SILENCED.0 | Self::DISARMED.0 | Self::MUTED.0)
+        } else {
+            self
+        }
+    }
+
     /// The raw bits.
     #[must_use]
     pub const fn bits(self) -> u64 {
@@ -220,6 +252,9 @@ pub struct StateRow {
     pub after_fade: State,
     /// Held only while the effect winds up, before it takes hold.
     pub windup: State,
+    /// Denied as long as the effect is on, whatever else gives them: Dota's `CheckState` of a state set
+    /// false at a higher priority, as Dust of Appearance ends invisibility.
+    pub cleared: State,
 }
 
 impl StateRow {
@@ -228,7 +263,88 @@ impl StateRow {
         always: State::NONE,
         after_fade: State::NONE,
         windup: State::NONE,
+        cleared: State::NONE,
     };
+
+    /// An effect that holds `states` for as long as it is on.
+    #[must_use]
+    pub const fn always(states: State) -> Self {
+        Self {
+            always: states,
+            ..Self::NONE
+        }
+    }
+
+    /// This row, holding `states` as well once the effect's fade time has run.
+    #[must_use]
+    pub const fn after_fade(self, states: State) -> Self {
+        Self {
+            after_fade: self.after_fade.union(states),
+            ..self
+        }
+    }
+
+    /// Both rows at once: what either holds, each at its own time.
+    #[must_use]
+    pub const fn union(self, other: Self) -> Self {
+        Self {
+            always: self.always.union(other.always),
+            after_fade: self.after_fade.union(other.after_fade),
+            windup: self.windup.union(other.windup),
+            cleared: self.cleared.union(other.cleared),
+        }
+    }
+
+    /// What it holds while its effect is in `phase`.
+    #[must_use]
+    pub const fn at(self, phase: Phase) -> State {
+        match phase {
+            Phase::Windup => self.always.union(self.windup),
+            Phase::Fading => self.always,
+            Phase::Held => self.always.union(self.after_fade),
+        }
+    }
+}
+
+/// How far an effect on a unit has come, which decides the part of its [`StateRow`] it holds.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Phase {
+    /// It winds up and has not taken hold yet.
+    Windup,
+    /// It has taken hold, and its fade time is still running.
+    Fading,
+    /// It has taken hold for good: no fade time, or its fade time has run.
+    #[default]
+    Held,
+}
+
+/// What one effect on a unit holds, as [`unit_states`] folds it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Holding {
+    /// The states it holds at its phase.
+    pub states: State,
+    /// The states it denies, whatever else gives them.
+    pub cleared: State,
+    /// Whether debuff immunity keeps it dormant: a hostile debuff that does not pierce immunity. Its timer
+    /// runs and nothing else of it does.
+    pub dormant: bool,
+}
+
+/// The states of a unit: every state its effects hold, in modifier order, and those its motion holds it in,
+/// less every state one of its effects denies.
+///
+/// Under debuff immunity (`immune`) a dormant effect holds and denies nothing. A state is held or not,
+/// however many effects give it, and a denial outranks every grant, so the order matters to nothing but the
+/// reading.
+#[must_use]
+pub fn unit_states(effects: impl IntoIterator<Item = Holding>, motion: State, immune: bool) -> State {
+    let (held, cleared) = effects
+        .into_iter()
+        .filter(|holding| !(immune && holding.dormant))
+        .fold((motion, State::NONE), |(held, cleared), holding| {
+            (held.union(holding.states), cleared.union(holding.cleared))
+        });
+    held.without(cleared)
 }
 
 #[cfg(test)]
@@ -332,5 +448,61 @@ mod tests {
         assert!(held.intersects(State::ROOTED | State::STUNNED));
         assert_eq!(held.without(State::ROOTED), State::MUTED);
         assert!(State::NONE.is_empty());
+    }
+
+    fn holding(states: State, cleared: State, dormant: bool) -> Holding {
+        Holding {
+            states,
+            cleared,
+            dormant,
+        }
+    }
+
+    #[test]
+    fn a_unit_holds_every_state_of_its_effects_and_its_motion() {
+        let effects = [
+            holding(State::ROOTED, State::NONE, false),
+            holding(State::SILENCED, State::NONE, true),
+        ];
+        assert_eq!(
+            unit_states(effects, State::STUNNED, false),
+            State::STUNNED | State::ROOTED | State::SILENCED
+        );
+    }
+
+    #[test]
+    fn debuff_immunity_keeps_a_dormant_effect_from_holding_anything() {
+        let effects = [
+            holding(State::ROOTED, State::NONE, false),
+            holding(State::SILENCED, State::INVISIBLE, true),
+            holding(State::INVISIBLE, State::NONE, false),
+        ];
+        assert_eq!(
+            unit_states(effects, State::NONE, true),
+            State::ROOTED | State::INVISIBLE
+        );
+    }
+
+    #[test]
+    fn a_denied_state_is_not_held_whichever_effect_comes_first() {
+        let reveal = holding(State::NONE, State::INVISIBLE, false);
+        let fade = holding(State::INVISIBLE | State::PHASED, State::NONE, false);
+        assert_eq!(unit_states([reveal, fade], State::NONE, false), State::PHASED);
+        assert_eq!(unit_states([fade, reveal], State::NONE, false), State::PHASED);
+    }
+
+    #[test]
+    fn a_row_holds_its_fade_states_only_once_the_fade_has_run() {
+        let row = StateRow::always(State::PHASED).after_fade(State::INVISIBLE);
+        assert_eq!(row.at(Phase::Fading), State::PHASED);
+        assert_eq!(row.at(Phase::Held), State::PHASED | State::INVISIBLE);
+    }
+
+    #[test]
+    fn a_hex_or_a_fear_brings_its_controls_along() {
+        let bundle = State::SILENCED | State::DISARMED | State::MUTED;
+        assert_eq!(State::HEXED.with_implied(), State::HEXED | bundle);
+        assert_eq!(State::FEARED.with_implied(), State::FEARED | bundle);
+        assert_eq!(State::ROOTED.with_implied(), State::ROOTED);
     }
 }
