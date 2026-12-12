@@ -14,7 +14,7 @@ abilities!(
         .with_cast_range(CastRange::Value(
             &data::MARCI_COMPANION_RUN_V.ability_cast_range,
         )),
-    // 7.42a, oracle/g2_2.json. The native filter refuses allied illusions.
+    // Dota 7.42a build 6997: the native filter refuses allied illusions.
     MARCI_BODYGUARD
         .with_at_an_enemy(false)
         .with_target_flags(crate::TargetFlags::NOT_ILLUSIONS),

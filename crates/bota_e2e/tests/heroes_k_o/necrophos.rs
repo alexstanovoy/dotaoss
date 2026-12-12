@@ -348,7 +348,7 @@ fn root_blocks_death_seeker_and_impact_emits_death_pulse_without_ethereal() {
     s.expect_status(necro, Sf::INVULNERABLE);
     s.wait_status_end(necro, Sf::OUT_OF_GAME);
 
-    // 7.42a, oracle/g2_3.json. The target stays corporeal and keeps its original resistance.
+    // Dota 7.42a build 6997: the target stays corporeal and keeps its original resistance.
     s.expect_no_status(foe, Sf::ETHEREAL);
     assert_eq!(s.view(foe).magic_resist_bp(), 2700);
     wait_ab_hit(&mut s, necro, mark, foe, Ab::DEATH_PULSE, 1.s());
@@ -453,7 +453,7 @@ fn death_seeker_is_not_reflected_by_lotus_orb() {
     s.wait_status_end(necro, Sf::OUT_OF_GAME);
     s.expect_no_status(necro, Sf::ETHEREAL);
     assert_eq!(s.view(necro).hp, necro_hp0);
-    // 7.42a, oracle/g2_3.json. Death Seeker leaves the enemy corporeal on impact.
+    // Dota 7.42a build 6997: Death Seeker leaves the enemy corporeal on impact.
     s.expect_no_status(foe, Sf::ETHEREAL);
 }
 

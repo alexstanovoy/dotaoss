@@ -413,7 +413,7 @@ fn troll_battle_trance_allows_movement_until_it_locks_and_phases_troll() {
     s.hero(troll)
         .cast(Ab::BATTLE_TRANCE)
         .until_effect(troll, Ef::BATTLE_TRANCE);
-    // 7.42a, oracle/f1.json. Troll phases only while locked onto an enemy within 900 units.
+    // Dota 7.42a build 6997: Troll phases only while locked onto an enemy within 900 units.
     s.expect_no_status(troll, Sf::PHASED);
     let start = s.view(troll).pos;
     s.hero(troll).move_to(arena_east(500));
