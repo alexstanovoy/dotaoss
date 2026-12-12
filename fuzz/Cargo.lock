@@ -120,6 +120,7 @@ dependencies = [
  "bota_proto",
  "bota_replay",
  "bota_server",
+ "bota_wire",
  "libfuzzer-sys",
  "serde",
 ]
@@ -165,6 +166,16 @@ dependencies = [
  "tokio",
  "tokio-rustls",
  "tokio-tungstenite",
+]
+
+[[package]]
+name = "bota_wire"
+version = "0.1.0"
+dependencies = [
+ "bota_proto",
+ "getrandom 0.4.3",
+ "miniz_oxide",
+ "socket2",
 ]
 
 [[package]]

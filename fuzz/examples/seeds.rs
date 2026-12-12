@@ -74,8 +74,10 @@ fn main() {
                 hero: HeroId::PUDGE,
             },
         ),
-        (0, ClientMsg::SetReady(true)),
-        (1, ClientMsg::SetReady(true)),
+        // Hold the remaining input until the host starts the match, so
+        // even an immediately drained seed reaches the order path.
+        (0x08, ClientMsg::SetReady(true)),
+        (0x09, ClientMsg::SetReady(true)),
         (
             2,
             ClientMsg::ViewAs {
@@ -172,7 +174,13 @@ fn main() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("corpus/server_session");
     std::fs::create_dir_all(&dir).expect("corpus");
     std::fs::write(dir.join("seed-match"), &input).expect("seed");
-    std::fs::write(dir.join("seed-lobby"), &input[..input.len() / 2]).expect("seed");
+    std::fs::write(dir.join("seed-truncated"), &input[..input.len() / 2]).expect("seed");
+    let lobby: Vec<u8> = script
+        .iter()
+        .take_while(|(_, msg)| !matches!(msg, ClientMsg::SetReady(_)))
+        .flat_map(|(conn, msg)| piece(*conn, msg))
+        .collect();
+    std::fs::write(dir.join("seed-lobby"), lobby).expect("seed");
 }
 
 /// Seeds for `server_orders` that start past pregame, grant Madstone, craft a Tier 1 neutral
