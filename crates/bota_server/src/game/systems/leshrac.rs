@@ -499,7 +499,10 @@ impl World {
                 let query = AreaQuery::enemies(chain.team, chain.at, reach, Pierce::Bkb)
                     .seen_by(chain.team)
                     .nearest();
-                let Some(next) = self.area_targets(query).into_iter().find(|e| !chain.struck.contains(e))
+                let Some(next) = self
+                    .area_targets(query)
+                    .into_iter()
+                    .find(|e| !chain.struck.contains(e))
                 else {
                     return false;
                 };

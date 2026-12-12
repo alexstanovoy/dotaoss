@@ -297,7 +297,9 @@ impl World {
         let radius_grow = self.lv_int(caster, &GORGON_GRASP_V.radius_grow, level);
         let spread_pct = self.lv_int(caster, &GORGON_GRASP_V.volley_spread_pct, level);
         let mut landing = self.lv(caster, &GORGON_GRASP_V.delay, level).secs();
-        let interval = self.lv(caster, &GORGON_GRASP_V.volley_interval, level).secs();
+        let interval = self
+            .lv(caster, &GORGON_GRASP_V.volley_interval, level)
+            .secs();
         let volley_count = self
             .lv_int(caster, &GORGON_GRASP_V.volley_count, level)
             .clamp(1, 16) as u8;
@@ -312,7 +314,8 @@ impl World {
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
 
         let forward = if from == to {
-            let facing = self.transform
+            let facing = self
+                .transform
                 .get(caster)
                 .map_or(Angle::default(), |t| t.facing);
             point_ahead(to, facing, Fixed::ONE)

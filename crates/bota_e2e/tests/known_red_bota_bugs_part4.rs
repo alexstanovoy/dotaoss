@@ -315,11 +315,12 @@ fn bota_bug_true_form_adds_its_full_health_bonus_to_current_health() {
 /// Dota leaves the first target unharmed during Lightning Storm's initial jump delay.
 #[test]
 fn bota_bug_lightning_storm_waits_before_striking_its_first_target() {
-    let (mut s, [leshrac, axe]) = TestServer::arena([
+    let (mut s, [leshrac, axe, sven]) = TestServer::arena([
         Seat::rad(HeroId::LESHRAC)
             .learn(Ab::LIGHTNING_STORM, 1)
             .passive(),
         Seat::dire(HeroId::AXE).east(170).hp(500).passive(),
+        Seat::dire(HeroId::SVEN).east(400).hp(500).passive(),
     ])
     .build();
     s.hero(leshrac)
@@ -332,6 +333,10 @@ fn bota_bug_lightning_storm_waits_before_striking_its_first_target() {
     s.observe(axe).hp.assert_ge(500);
     s.advance(s.ticks_to_dur(1));
     s.observe(axe).hp.assert_lt(500);
+    s.observe(sven).hp.assert_ge(500);
+    // Two jumps take 0.5 s in total, exactly 15 ticks after cast.
+    s.advance(s.ticks_to_dur(7));
+    s.observe(sven).hp.assert_lt(500);
 }
 
 /// Dota waits for the attack windup to finish before charging mana for Walrus PUNCH!
