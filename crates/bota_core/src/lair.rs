@@ -76,10 +76,11 @@ impl LairDef {
     }
 
     /// The publicly scheduled home; artificial sky changes do not change it.
-    pub fn home_at(&self, clock: u32, schedule: crate::rules::Schedule) -> Vec2 {
-        let starts = schedule.horn.saturating_add(
+    pub fn home_at(&self, clock: u32, schedule: impl Into<crate::rules::MatchSchedule>) -> Vec2 {
+        let schedule = schedule.into();
+        let starts = schedule.horn().index().saturating_add(
             self.move_after
-                .saturating_mul(crate::rules::TICKS_PER_SECOND),
+                .saturating_mul(u32::from(schedule.tick_rate().per_second())),
         );
         if clock >= starts && crate::time_of_day(clock, schedule).night {
             self.night

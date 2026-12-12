@@ -5,7 +5,7 @@
 use bota_proto::Vec2;
 
 use crate::isqrt64;
-use crate::rules::{self, Schedule};
+use crate::rules::{self, MatchSchedule};
 use crate::wave_data;
 
 /// The make-up of one wave.
@@ -33,25 +33,32 @@ impl WavePlan {
 
 /// The wave due at a tick, counting from one, if a wave is due at all.
 #[inline]
-pub fn wave_at(tick: u32, schedule: Schedule) -> Option<u32> {
-    latest_wave(tick, schedule)
-        .filter(|_| (tick - schedule.first_wave()).is_multiple_of(rules::WAVE_PERIOD_TICKS))
+pub fn wave_at(tick: u32, schedule: impl Into<MatchSchedule>) -> Option<u32> {
+    let schedule = schedule.into();
+    latest_wave(tick, schedule).filter(|_| {
+        (tick - schedule.horn().index()).is_multiple_of(schedule.ticks(rules::WAVE_PERIOD))
+    })
 }
 
 /// The latest wave due at or before a tick, counting from one; none before
 /// the first.
 #[inline]
-pub const fn latest_wave(tick: u32, schedule: Schedule) -> Option<u32> {
-    if tick < schedule.first_wave() {
+pub fn latest_wave(tick: u32, schedule: impl Into<MatchSchedule>) -> Option<u32> {
+    let schedule = schedule.into();
+    if tick < schedule.horn().index() {
         return None;
     }
-    Some((tick - schedule.first_wave()) / rules::WAVE_PERIOD_TICKS + 1)
+    Some((tick - schedule.horn().index()) / schedule.ticks(rules::WAVE_PERIOD) + 1)
 }
 
 /// The tick the given wave, counting from one, walks out at.
 #[inline]
-pub const fn wave_spawn_tick(wave: u32, schedule: Schedule) -> u32 {
-    schedule.first_wave() + (wave - 1) * rules::WAVE_PERIOD_TICKS
+pub fn wave_spawn_tick(wave: u32, schedule: impl Into<MatchSchedule>) -> u32 {
+    let schedule = schedule.into();
+    schedule
+        .tick_rate()
+        .deadline(schedule.horn(), rules::WAVE_PERIOD, wave.saturating_sub(1))
+        .map_or(u32::MAX, bota_proto::Tick::index)
 }
 
 /// Upgrades a wave's creeps carry: one per [`rules::WAVE_UPGRADE_PERIOD`]
@@ -62,13 +69,13 @@ pub fn wave_upgrades(wave: u32) -> u32 {
 
 /// What the given wave is made of.
 pub fn wave_plan(wave: u32) -> WavePlan {
-    let seconds = (wave - 1).saturating_mul(rules::WAVE_PERIOD_TICKS / rules::TICKS_PER_SECOND);
+    let seconds = (wave - 1).saturating_mul(rules::WAVE_PERIOD_SECONDS);
     let melee = rules::MELEE_PER_WAVE
         + rules::MELEE_GROWTH
             .iter()
             .filter(|&&from| {
                 from <= wave
-                    && (from - 1) * (rules::WAVE_PERIOD_TICKS / rules::TICKS_PER_SECOND)
+                    && (from - 1) * rules::WAVE_PERIOD_SECONDS
                         != wave_data::OMITTED_MELEE_GROWTH_SECONDS
             })
             .count() as u32;
@@ -133,33 +140,51 @@ pub fn spawn_offsets(plan: &WavePlan, forward: Vec2) -> Vec<Vec2> {
 
 /// Whether the camps fill at a tick: on the minute mark from the first one.
 #[inline]
-pub fn neutral_spawn_due(tick: u32, schedule: Schedule) -> bool {
-    tick >= schedule.first_neutral()
-        && (tick - schedule.first_neutral()).is_multiple_of(rules::NEUTRAL_SPAWN_PERIOD_TICKS)
+pub fn neutral_spawn_due(tick: u32, schedule: impl Into<MatchSchedule>) -> bool {
+    let schedule = schedule.into();
+    schedule
+        .after_horn(rules::FIRST_NEUTRAL)
+        .is_some_and(|first| {
+            tick >= first.index()
+                && (tick - first.index())
+                    .is_multiple_of(schedule.ticks(rules::NEUTRAL_SPAWN_PERIOD))
+        })
 }
 
 /// How many neutral spawns have happened at or before a tick.
 #[inline]
-pub const fn neutral_spawns_through(tick: u32, schedule: Schedule) -> u32 {
-    if tick < schedule.first_neutral() {
-        0
-    } else {
-        (tick - schedule.first_neutral()) / rules::NEUTRAL_SPAWN_PERIOD_TICKS + 1
-    }
+pub fn neutral_spawns_through(tick: u32, schedule: impl Into<MatchSchedule>) -> u32 {
+    let schedule = schedule.into();
+    schedule
+        .after_horn(rules::FIRST_NEUTRAL)
+        .and_then(|first| tick.checked_sub(first.index()))
+        .map_or(0, |since| {
+            since / schedule.ticks(rules::NEUTRAL_SPAWN_PERIOD) + 1
+        })
 }
 
 /// The first neutral spawn after a tick.
 #[inline]
-pub const fn next_neutral_spawn(tick: u32, schedule: Schedule) -> u32 {
-    schedule.first_neutral()
-        + neutral_spawns_through(tick, schedule) * rules::NEUTRAL_SPAWN_PERIOD_TICKS
+pub fn next_neutral_spawn(tick: u32, schedule: impl Into<MatchSchedule>) -> u32 {
+    let schedule = schedule.into();
+    schedule
+        .after_horn(rules::FIRST_NEUTRAL)
+        .and_then(|first| {
+            schedule.tick_rate().deadline(
+                first,
+                rules::NEUTRAL_SPAWN_PERIOD,
+                neutral_spawns_through(tick, schedule),
+            )
+        })
+        .map_or(u32::MAX, bota_proto::Tick::index)
 }
 
 /// How many upgrade intervals the jungle carries by a tick, capped.
 #[inline]
-pub fn jungle_upgrades(tick: u32, schedule: Schedule) -> u32 {
-    let since = tick.saturating_sub(schedule.horn);
-    (since / rules::NEUTRAL_UPGRADE_PERIOD_TICKS).min(rules::NEUTRAL_UPGRADE_CAP as u32)
+pub fn jungle_upgrades(tick: u32, schedule: impl Into<MatchSchedule>) -> u32 {
+    let schedule = schedule.into();
+    let since = tick.saturating_sub(schedule.horn().index());
+    (since / schedule.ticks(rules::NEUTRAL_UPGRADE_PERIOD)).min(rules::NEUTRAL_UPGRADE_CAP as u32)
 }
 
 #[cfg(test)]

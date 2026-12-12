@@ -4,9 +4,8 @@
 /// Namespace for imported per-value Curio flags in the item catalogue.
 pub const ITEM_CURIO_PREFIX: &str = "apply_curio_bonus_";
 
-use bota_proto::ItemId;
+use bota_proto::{GameSpan, ItemId, TickRate, Ticks};
 
-use crate::rules;
 use crate::{TargetFlags, TargetTeam, UnitTargets};
 
 /// A number as Dota's scripts write it, in thousandths: `Dec::of("0.25")` is 250.
@@ -81,10 +80,17 @@ impl Ms {
         Dec::of(text).secs()
     }
 
-    /// The span in ticks, to the nearest tick (a half rounds up): the one way a span of
-    /// Dota's becomes the server's.
+    pub const fn span(self) -> GameSpan {
+        GameSpan::from_millis(self.0)
+    }
+
+    pub const fn ticks_at(self, rate: TickRate) -> Ticks {
+        rate.ticks(self.span())
+    }
+
+    /// For the precomputed Dota tables.
     pub const fn ticks(self) -> u32 {
-        ((self.0 as u64 * rules::TICKS_PER_SECOND as u64 + 500) / 1000) as u32
+        self.ticks_at(TickRate::DOTA).count()
     }
 }
 
@@ -541,7 +547,7 @@ pub struct ItemLimits {
     pub droppable: bool,
     pub sellable: bool,
     /// `ItemInitiallySellable`: an unsellable item the shop still buys back in full within
-    /// [`rules::SELL_REFUND_TICKS`] of its purchase, untouched (Gem of True Sight).
+    /// [`crate::rules::SELL_REFUND_TICKS`] of its purchase, untouched (Gem of True Sight).
     pub initially_sellable: bool,
     pub killable: bool,
     pub backpack: bool,

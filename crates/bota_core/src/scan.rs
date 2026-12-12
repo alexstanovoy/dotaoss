@@ -5,14 +5,18 @@
 //! clock ([`ScanLedger::untouched`]) and a client can show it before the server has anything
 //! to tell.
 
-use crate::rules::{SCAN_MAX_CHARGES, SCAN_RECHARGE_TICKS, Schedule};
+use crate::rules::{MatchSchedule, SCAN_FIRST_CHARGE, SCAN_MAX_CHARGES, SCAN_RECHARGE};
 use crate::{ChargeRule, Charges};
 
 /// How a side's Scan charges come back.
-pub const SCAN_CHARGES: ChargeRule = ChargeRule {
-    max: SCAN_MAX_CHARGES,
-    recharge: SCAN_RECHARGE_TICKS,
-};
+pub const SCAN_CHARGES: ChargeRule = scan_charges(bota_proto::TickRate::DOTA);
+
+const fn scan_charges(rate: bota_proto::TickRate) -> ChargeRule {
+    ChargeRule {
+        max: SCAN_MAX_CHARGES,
+        recharge: rate.ticks(SCAN_RECHARGE).count(),
+    }
+}
 
 /// What a side holds of its Scan.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -25,25 +29,33 @@ pub struct ScanLedger {
 
 impl ScanLedger {
     /// What the pregame leaves a side: no charge, and the first wait started.
-    pub const fn pregame(schedule: Schedule) -> Self {
+    pub fn pregame(schedule: impl Into<MatchSchedule>) -> Self {
+        let schedule = schedule.into();
         Self {
             charges: 0,
-            next_charge: Some(schedule.scan_first_charge()),
+            next_charge: schedule
+                .after_horn(SCAN_FIRST_CHARGE)
+                .map(bota_proto::Tick::index),
         }
     }
 
     /// What a side holds at game-clock tick `clock` when it never scanned and nothing else
     /// touched its Scan.
-    pub fn untouched(schedule: Schedule, clock: u32) -> Self {
+    pub fn untouched(schedule: impl Into<MatchSchedule>, clock: u32) -> Self {
+        let schedule = schedule.into();
         let mut ledger = Self::pregame(schedule);
-        ledger.catch_up(clock);
+        ledger.catch_up_at(clock, schedule.tick_rate());
         ledger
     }
 
     /// Lets the charges arrive that are due by `clock` ([`Charges::catch_up`]).
     pub fn catch_up(&mut self, clock: u32) {
+        self.catch_up_at(clock, bota_proto::TickRate::DOTA);
+    }
+
+    pub fn catch_up_at(&mut self, clock: u32, rate: bota_proto::TickRate) {
         let mut held = self.held();
-        held.catch_up(clock, SCAN_CHARGES);
+        held.catch_up(clock, scan_charges(rate));
         self.keep(held);
     }
 
@@ -51,8 +63,13 @@ impl ScanLedger {
     /// caught up.
     #[must_use]
     pub fn spend(&mut self, clock: u32) -> bool {
+        self.spend_at(clock, bota_proto::TickRate::DOTA)
+    }
+
+    #[must_use]
+    pub fn spend_at(&mut self, clock: u32, rate: bota_proto::TickRate) -> bool {
         let mut held = self.held();
-        let spent = held.spend(clock, SCAN_CHARGES);
+        let spent = held.spend(clock, scan_charges(rate));
         self.keep(held);
         spent
     }

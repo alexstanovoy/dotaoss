@@ -358,9 +358,14 @@ const FLOODED_LINES: [[NeutralKind; 4]; FLOODED_CREEPS] = [
 /// How many creeps of a flooded camp have evolved by `tick`: one every
 /// [`rules::FLOODED_EVOLUTION_PERIOD_TICKS`] from the horn, three to each
 /// whole size it may grow by.
-pub const fn flooded_evolutions(camp: &CampDef, tick: u32, schedule: rules::Schedule) -> u32 {
-    let since = tick.saturating_sub(schedule.horn);
-    let done = since / rules::FLOODED_EVOLUTION_PERIOD_TICKS;
+pub fn flooded_evolutions(
+    camp: &CampDef,
+    tick: u32,
+    schedule: impl Into<rules::MatchSchedule>,
+) -> u32 {
+    let schedule = schedule.into();
+    let since = tick.saturating_sub(schedule.horn().index());
+    let done = since / schedule.ticks(rules::FLOODED_EVOLUTION_PERIOD);
     let most = camp.evolutions as u32 * FLOODED_CREEPS as u32;
     if done < most { done } else { most }
 }

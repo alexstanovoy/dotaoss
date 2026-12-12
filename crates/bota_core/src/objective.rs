@@ -11,7 +11,9 @@
 //! version `v`; `[LIQ page]` Liquipedia's article (read 2026-10-24, the Twin
 //! Gate's 2026-11-06); `[FAN page]` the Dota 2 Wiki's.
 
-use bota_proto::{AbilityId, Aim, Angle, Fixed, ObjectiveKind, ObjectiveSet, Team, UnitKind, Vec2};
+use bota_proto::{
+    AbilityId, Aim, Angle, Fixed, GameSpan, ObjectiveKind, ObjectiveSet, Team, UnitKind, Vec2,
+};
 
 use crate::ability::BARE_ABILITY;
 use crate::unit::BARE_UNIT;
@@ -54,7 +56,8 @@ pub const CAPTURE_RANGE: i32 = 300;
 /// Ticks one hero channels to capture an Outpost alone: `base_capture_time`
 /// 6.0. Several heroes of one side channelling at it share it: 6 s over
 /// their number (`ally_exponent` 1.0) [LIQ Outpost].
-pub const CAPTURE_TICKS: u32 = 6 * rules::TICKS_PER_SECOND;
+pub const CAPTURE_DURATION: GameSpan = rules::seconds(6);
+pub const CAPTURE_TICKS: u32 = rules::dota_ticks(CAPTURE_DURATION);
 
 /// One Outpost of a map: where it stands, the side it starts with and that
 /// guards it.
@@ -141,12 +144,15 @@ pub const WATCHER_NIGHT_VISION: i32 = 450;
 pub const LAMP_RANGE: i32 = 200;
 /// Ticks a hero channels to light or put out a Watcher: `AbilityChannelTime`
 /// 1.0 [PN 7.40], whoever else channels.
-pub const LAMP_CHANNEL_TICKS: u32 = rules::TICKS_PER_SECOND;
+pub const LAMP_CHANNEL: GameSpan = rules::seconds(1);
+pub const LAMP_CHANNEL_TICKS: u32 = rules::dota_ticks(LAMP_CHANNEL);
 /// Ticks a lit Watcher sees for its side: `active_duration` 420.
-pub const LAMP_LIT_TICKS: u32 = 420 * rules::TICKS_PER_SECOND;
+pub const LAMP_LIT: GameSpan = rules::seconds(420);
+pub const LAMP_LIT_TICKS: u32 = rules::dota_ticks(LAMP_LIT);
 /// Ticks a Watcher put out by the other side stays out: `inactive_duration`
 /// 120.
-pub const LAMP_OFF_TICKS: u32 = 120 * rules::TICKS_PER_SECOND;
+pub const LAMP_OFF: GameSpan = rules::seconds(120);
+pub const LAMP_OFF_TICKS: u32 = rules::dota_ticks(LAMP_OFF);
 
 /// The Dota map's ten Watchers, all of the neutral team; none stands within
 /// about 2300 of the mid lane since 7.40.
@@ -200,13 +206,16 @@ pub const SHRINE_HP: i32 = 1750;
 pub const SHRINE_RADIUS: i32 = 300;
 /// Ticks a side's heroes must stand in a Shrine's radius to gather it:
 /// `countdown_time` 3 [PN 7.38].
-pub const SHRINE_COUNTDOWN_TICKS: u32 = 3 * rules::TICKS_PER_SECOND;
+pub const SHRINE_COUNTDOWN: GameSpan = rules::seconds(3);
+pub const SHRINE_COUNTDOWN_TICKS: u32 = rules::dota_ticks(SHRINE_COUNTDOWN);
 /// Ticks past the horn a Shrine first holds experience: 7:00 [LIQ Shrine of
 /// Wisdom].
-pub const SHRINE_FIRST_AFTER_HORN: u32 = 7 * 60 * rules::TICKS_PER_SECOND;
+pub const SHRINE_FIRST: GameSpan = rules::seconds(7 * 60);
+pub const SHRINE_FIRST_AFTER_HORN: u32 = rules::dota_ticks(SHRINE_FIRST);
 /// Ticks between two activations: `dota_xp_fountain_activation_interval`
 /// 420 [BIN], bound to the game clock, not to the last gathering [PN 7.38].
-pub const SHRINE_PERIOD_TICKS: u32 = 420 * rules::TICKS_PER_SECOND;
+pub const SHRINE_PERIOD: GameSpan = rules::seconds(420);
+pub const SHRINE_PERIOD_TICKS: u32 = rules::dota_ticks(SHRINE_PERIOD);
 /// Experience of the first activation [PN 7.41: "200 base and 300 per
 /// subsequent shrine (200/500/800 etc)"].
 pub const SHRINE_XP_FIRST: i32 = 200;
@@ -234,12 +243,16 @@ pub const SHRINE: UnitDef = UnitDef {
 
 /// The activations of the Shrines the game clock has passed by `clock`,
 /// counted from one; zero before the first.
-pub const fn shrine_activations(clock: u32, schedule: rules::Schedule) -> u32 {
-    let first = schedule.horn + SHRINE_FIRST_AFTER_HORN;
+pub fn shrine_activations(clock: u32, schedule: impl Into<rules::MatchSchedule>) -> u32 {
+    let schedule = schedule.into();
+    let Some(first) = schedule.after_horn(SHRINE_FIRST) else {
+        return 0;
+    };
+    let first = first.index();
     if clock < first {
         0
     } else {
-        (clock - first) / SHRINE_PERIOD_TICKS + 1
+        (clock - first) / schedule.ticks(SHRINE_PERIOD) + 1
     }
 }
 
@@ -268,7 +281,8 @@ pub const WARP_RANGE: i32 = 200;
 pub const WARP_STOP_DISTANCE: i32 = 500;
 /// Ticks a warp channels: `AbilityChannelTime` 4.0 [A:267]; 3 s at 7.33,
 /// "Increased channel time for Twin Gates by 1 second" [PN 7.33b].
-pub const WARP_CHANNEL_TICKS: u32 = 4 * rules::TICKS_PER_SECOND;
+pub const WARP_CHANNEL: GameSpan = rules::seconds(4);
+pub const WARP_CHANNEL_TICKS: u32 = rules::dota_ticks(WARP_CHANNEL);
 /// Mana a warp costs: `AbilityManaCost` 30 [A:268]; "Twin Gate mana cost
 /// decreased from 75 to 30" [PN 7.40]. Given back when the channel is broken
 /// off [PN 7.40: "Twin Gates now refund the mana cost if the teleporting
@@ -400,13 +414,16 @@ const MB_RADIANCE: &crate::ScriptData = &crate::roshan_data::MINIBOSS_RADIANCE;
 const MB_ALLEVIATION: &crate::ScriptData = &crate::roshan_data::MINIBOSS_ALLEVIATION;
 
 /// Ticks after the horn when the Tormentor first spawns: 15:00 (`dota_tormentor_spawn_time` 900; PN 7.42).
-pub const TORMENTOR_SPAWN_AFTER_HORN: u32 = 15 * 60 * rules::TICKS_PER_SECOND;
+pub const TORMENTOR_SPAWN: GameSpan = rules::seconds(15 * 60);
+pub const TORMENTOR_SPAWN_AFTER_HORN: u32 = rules::dota_ticks(TORMENTOR_SPAWN);
 /// Deterministic respawn delay after each Tormentor death: 10:00 (`dota_tormentor_respawn_time_base` 600).
-pub const TORMENTOR_RESPAWN_TICKS: u32 = 10 * 60 * rules::TICKS_PER_SECOND;
+pub const TORMENTOR_RESPAWN: GameSpan = rules::seconds(10 * 60);
+pub const TORMENTOR_RESPAWN_TICKS: u32 = rules::dota_ticks(TORMENTOR_RESPAWN);
 /// Ticks after a day/night transition before a living Tormentor relocates between chasms (3.4 s = 102 ticks).
-pub const TORMENTOR_RELOCATE_DELAY_TICKS: u32 = 102;
+pub const TORMENTOR_RELOCATE_DELAY: GameSpan = GameSpan::from_millis(3400);
+pub const TORMENTOR_RELOCATE_DELAY_TICKS: u32 = rules::dota_ticks(TORMENTOR_RELOCATE_DELAY);
 /// Period of each Tormentor minute-scaling step from the horn: 60 s.
-pub const TORMENTOR_UPGRADE_PERIOD_TICKS: u32 = 60 * rules::TICKS_PER_SECOND;
+pub const TORMENTOR_UPGRADE_PERIOD_TICKS: u32 = rules::dota_ticks(rules::MINUTE);
 
 /// Base Unyielding Shield capacity (`damage_absorb` 4000).
 pub const TORMENTOR_SHIELD_BASE: i32 = MB_SHIELD.first("damage_absorb").int();
@@ -442,19 +459,19 @@ pub const TORMENTOR_SHINING_BASE_DPS: i32 = MB_RADIANCE.first("aura_damage").int
 pub const TORMENTOR_SHINING_DPS_PER_INTERVAL: i32 =
     MB_RADIANCE.first("aura_damage_per_upgrade").int();
 /// Pulse cadence of The Shining (`aura_interval` 0.2 s = 6 ticks).
-pub const TORMENTOR_SHINING_INTERVAL_TICKS: u32 =
-    (MB_RADIANCE.first("aura_interval").0 as u32 * rules::TICKS_PER_SECOND) / 1000;
+pub const TORMENTOR_SHINING_INTERVAL: GameSpan = MB_RADIANCE.first("aura_interval").secs().span();
+pub const TORMENTOR_SHINING_INTERVAL_TICKS: u32 = rules::dota_ticks(TORMENTOR_SHINING_INTERVAL);
 /// Combat activity window of The Shining after taking damage (`attack_timer_duration` 10 s = 300 ticks).
 pub const TORMENTOR_SHINING_ACTIVE_TICKS: u16 =
-    (MB_RADIANCE.first("attack_timer_duration").int() as u32 * rules::TICKS_PER_SECOND) as u16;
+    MB_RADIANCE.first("attack_timer_duration").secs().ticks() as u16;
 
 /// Nominal radius of post-death Alleviation (`miniboss_alleviation` `radius` 900).
 pub const TORMENTOR_ALLEVIATION_RADIUS: i32 = MB_ALLEVIATION.first("radius").int();
 /// Duration of post-death Alleviation emitter (`aura_duration` 15 s = 450 ticks).
 pub const TORMENTOR_ALLEVIATION_DURATION_TICKS: u16 =
-    (MB_ALLEVIATION.first("aura_duration").int() as u32 * rules::TICKS_PER_SECOND) as u16;
+    MB_ALLEVIATION.first("aura_duration").secs().ticks() as u16;
 /// Standard 0.5 s (15-tick) aura linger on `modifier_miniboss_alleviation_active`.
-pub const TORMENTOR_ALLEVIATION_LINGER_TICKS: u32 = rules::TICKS_PER_SECOND / 2;
+pub const TORMENTOR_ALLEVIATION_LINGER_TICKS: u32 = rules::AURA_LINGER_TICKS;
 /// Maximum-health regeneration per second granted by Alleviation in milli-percent (`hp_restoration_pct` 2.25% = 2250).
 pub const TORMENTOR_ALLEVIATION_REGEN_MILLI_PCT: i32 = MB_ALLEVIATION.first("hp_restoration_pct").0;
 
@@ -476,10 +493,7 @@ pub const TORMENTOR: UnitDef = UnitDef {
     forced_move_immune: true,
     base_level: 1,
     max_hp: MB_UNIT.first("StatusHealth").int(),
-    hp_regen: Fixed::from_ratio(
-        MB_UNIT.first("StatusHealthRegen").int(),
-        rules::TICKS_PER_SECOND as i32,
-    ),
+    hp_regen: crate::per_tick_of(MB_UNIT.first("StatusHealthRegen")),
     armor: MB_UNIT.first("ArmorPhysical").int(),
     min_armor: Some(0),
     magic_resist_pct: MB_UNIT.first("MagicalResistance").int(),
@@ -537,18 +551,20 @@ pub const MINIBOSS_ALLEVIATION_DEF: AbilityDef = AbilityDef {
 };
 
 /// Whole minute intervals elapsed since the horn for Tormentor recovery, Reflect, and Shining scaling.
-pub const fn tormentor_intervals(clock: u32, schedule: rules::Schedule) -> u32 {
-    clock.saturating_sub(schedule.horn) / TORMENTOR_UPGRADE_PERIOD_TICKS
+pub fn tormentor_intervals(clock: u32, schedule: impl Into<rules::MatchSchedule>) -> u32 {
+    let schedule = schedule.into();
+    clock.saturating_sub(schedule.horn().index()) / schedule.ticks(rules::MINUTE)
 }
 
-/// Clock-continuous Unyielding Shield capacity `4000 + 50 * elapsed_ticks / (60 * 30)`.
-pub const fn tormentor_shield_cap_fixed(clock: u32, schedule: rules::Schedule) -> Fixed {
-    let elapsed = clock.saturating_sub(schedule.horn) as i64;
+/// Clock-continuous Unyielding Shield capacity `4000 + 50 * elapsed_ticks / ticks_per_minute`.
+pub fn tormentor_shield_cap_fixed(clock: u32, schedule: impl Into<rules::MatchSchedule>) -> Fixed {
+    let schedule = schedule.into();
+    let elapsed = clock.saturating_sub(schedule.horn().index()) as i64;
     let base_raw = Fixed::from_int(TORMENTOR_SHIELD_BASE).raw as i64;
     let bonus_raw = (elapsed
         .saturating_mul(TORMENTOR_SHIELD_PER_INTERVAL as i64)
         .saturating_mul(Fixed::ONE.raw as i64))
-        / TORMENTOR_UPGRADE_PERIOD_TICKS as i64;
+        / schedule.ticks(rules::MINUTE) as i64;
     let total = base_raw.saturating_add(bonus_raw);
     let raw = if total > i32::MAX as i64 {
         i32::MAX
@@ -577,9 +593,9 @@ pub const fn tormentor_shining_pulse_pool(intervals: u32) -> Fixed {
         (intervals as i64).saturating_mul(TORMENTOR_SHINING_DPS_PER_INTERVAL as i64),
     );
     let raw = dps
-        .saturating_mul(TORMENTOR_SHINING_INTERVAL_TICKS as i64)
+        .saturating_mul(TORMENTOR_SHINING_INTERVAL.millis() as i64)
         .saturating_mul(Fixed::ONE.raw as i64)
-        / rules::TICKS_PER_SECOND as i64;
+        / 1000;
     let clamped = if raw > i32::MAX as i64 {
         i32::MAX
     } else if raw < 0 {

@@ -6,6 +6,7 @@ mod text;
 
 mod player_text;
 mod purchase_requirements;
+mod schedule;
 mod stacking;
 mod unholy;
 mod unit_template;

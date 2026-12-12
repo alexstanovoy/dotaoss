@@ -122,7 +122,7 @@ pub struct Neighbour {
 /// stands near one of its own tier-one towers.
 pub fn aggroable_yet(
     tick: u32,
-    schedule: rules::Schedule,
+    schedule: impl Into<rules::MatchSchedule>,
     side: Team,
     at: Vec2,
     reach: Fixed,
@@ -136,14 +136,18 @@ pub fn aggroable_yet(
 /// enemy lane creeps or neutrals).
 pub fn aggroable_yet_with_tower(
     clock: u32,
-    schedule: rules::Schedule,
+    schedule: impl Into<rules::MatchSchedule>,
     side: Team,
     at: Vec2,
     reach: Fixed,
     allow_t1: bool,
     neighbours: impl Iterator<Item = Neighbour>,
 ) -> bool {
-    if clock >= schedule.free_aggro() {
+    let schedule = schedule.into();
+    if schedule
+        .after_horn(rules::FREE_AGGRO_DELAY)
+        .is_some_and(|at| clock >= at.index())
+    {
         return true;
     }
     let near_home = rules::units(rules::EARLY_AGGRO_TOWER_RANGE);
