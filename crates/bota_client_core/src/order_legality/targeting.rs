@@ -1,7 +1,7 @@
 //! Admission rules that depend on the projected spellbook or target.
 
 use bota_core::control::{Act, observed_control};
-use bota_core::{AbilityDef, TargetTeam, ability_data, ability_def, admission};
+use bota_core::{AbilityDef, ability_def, admission};
 use bota_proto::{
     AbilityId, AbilitySlot, AbilityView, EffectId, HeroUpgrades, RejectReason, StatusFlags,
     UnitKind, UnitView,
@@ -95,7 +95,7 @@ pub(super) fn unit_target(
     mark: &UnitView,
     def: &AbilityDef,
     scepter: impl FnOnce() -> Option<bool>,
-    upgrades: Option<HeroUpgrades>,
+    _upgrades: Option<HeroUpgrades>,
 ) -> Verdict {
     let allied = body.team == mark.team;
     let self_target = body.id == mark.id;
@@ -153,39 +153,13 @@ pub(super) fn unit_target(
                     .and_then(|id| bota_core::NEUTRALS.get(usize::from(id.0)))
                     .is_some_and(|neutral| neutral.def.ancient)
         }
-        AbilityId::MARCI_BODYGUARD => self_target || !allied || mark.kind != UnitKind::Hero,
-        AbilityId::MARCI_DISPOSE | AbilityId::MARCI_REBOUND => {
-            if self_target
-                || bota_core::kind_def(mark.kind).structure
-                || matches!(
-                    mark.kind,
-                    UnitKind::Ward
-                        | UnitKind::WardSentry
-                        | UnitKind::WardCombat
-                        | UnitKind::Courier
-                )
-            {
-                return Verdict::Illegal(RejectReason::WrongTargetKind);
-            }
-            if def.id == AbilityId::MARCI_REBOUND && !allied {
-                return upgrades.map_or(Verdict::Unknown(UnknownReason::HiddenState), |upgrades| {
-                    Verdict::from_check(upgrades.shard, RejectReason::WrongTargetKind)
-                });
-            }
-            false
-        }
         AbilityId::BOULDER_SMASH | AbilityId::GEOMAGNETIC_GRIP | AbilityId::PETRIFY => {
             return earth_spirit_unit(body, mark, def.id);
         }
         _ => false,
     };
-    Verdict::from_check(
-        !rejected
-            && (allied
-                || !ability_data(def.key)
-                    .is_some_and(|data| data.target_team == Some(TargetTeam::Friendly))),
-        RejectReason::WrongTargetKind,
-    )
+    // The caller checks side and kind against the upgraded targeting row.
+    Verdict::from_check(!rejected, RejectReason::WrongTargetKind)
 }
 
 /// The target stage of admission for a unit an item use names; what is given away is no use.
@@ -209,6 +183,7 @@ fn view_facts(body: &UnitView, mark: &UnitView) -> admission::TargetFacts {
     admission::TargetFacts {
         self_target: body.id == mark.id,
         allied: body.team == mark.team,
+        illusion: (body.team == mark.team || mark.is_illusion).then_some(mark.is_illusion),
         invulnerable: Some(mark.statuses.bits & StatusFlags::INVULNERABLE != 0),
         debuff_immune: Some(mark.statuses.bits & StatusFlags::DEBUFF_IMMUNE != 0),
         magic_immune: Some(mark.kind == UnitKind::Courier),

@@ -2,18 +2,22 @@ unit!(500);
 
 abilities!(
     imported,
+    // Both motions take heroes and creeps, excluding couriers.
     MARCI_DISPOSE
+        .with_targets(MARCI_REBOUND.targets)
         .with_at_an_enemy(false)
         .with_block(BlockTiming::Cast),
     MARCI_REBOUND
         .with_aim(bota_proto::Aim::Vector)
         .with_at_an_enemy(false)
-        .with_targets(TargetFilter::ANY)
         .with_behavior_flags(crate::Behavior::ALT_CASTABLE)
         .with_cast_range(CastRange::Value(
             &data::MARCI_COMPANION_RUN_V.ability_cast_range,
         )),
-    MARCI_BODYGUARD.with_at_an_enemy(false),
+    // 7.42a, oracle/g2_2.json. The native filter refuses allied illusions.
+    MARCI_BODYGUARD
+        .with_at_an_enemy(false)
+        .with_target_flags(crate::TargetFlags::NOT_ILLUSIONS),
     MARCI_SPECIAL_DELIVERY.with_max_level(1).with_granted_at(1),
 );
 

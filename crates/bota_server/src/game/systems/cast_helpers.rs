@@ -142,9 +142,7 @@ impl World {
         let pierces_talent = self.has_courier_piercing_upgrade(caster, ability)
             || (ability == AbilityId::REALITY_RIFT
                 && self.lv_int(caster, &RIFT_V.pierces_immunity, 0) > 0);
-        if !self.valid_disruption_target(caster, ability, on)
-            || (!own && !pierces_talent && !self.spell_reaches(ability, on))
-        {
+        if !own && !pierces_talent && !self.spell_reaches(ability, on) {
             return None;
         }
         let range = range_override.unwrap_or_else(|| {

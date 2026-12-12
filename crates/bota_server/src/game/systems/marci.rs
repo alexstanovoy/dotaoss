@@ -10,7 +10,7 @@ use bota_core::{
 };
 use bota_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, RelocationCause,
-    Target, UnitKind, Vec2,
+    Target, Vec2,
 };
 
 use crate::engine::{Specimen, StateHash};
@@ -121,30 +121,6 @@ impl World {
         } else {
             let dir_back = from - to;
             clamp_to_map(point_along(from, from + dir_back, r::units(dist)))
-        }
-    }
-
-    pub(crate) fn marci_unit_target_allowed(
-        &self,
-        caster: Entity,
-        ability: Ab,
-        on: Entity,
-    ) -> bool {
-        match ability {
-            Ab::MARCI_BODYGUARD => {
-                on != caster && self.is_hero(on) && self.team.get(caster) == self.team.get(on)
-            }
-            Ab::MARCI_DISPOSE | Ab::MARCI_REBOUND => {
-                on != caster
-                    && self.kind.get(on).is_some_and(|&kind| {
-                        !bota_core::kind_def(kind).structure
-                            && !matches!(kind, UnitKind::Ward | UnitKind::Courier)
-                    })
-                    && (ability != Ab::MARCI_REBOUND
-                        || self.team.get(caster) == self.team.get(on)
-                        || self.has_shard(caster))
-            }
-            _ => true,
         }
     }
 

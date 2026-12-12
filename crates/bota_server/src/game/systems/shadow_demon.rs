@@ -180,15 +180,6 @@ impl World {
                 .any(|entry| entry.active && entry.caster == caster && entry.target == target)
     }
 
-    pub(crate) fn valid_disruption_target(
-        &self,
-        caster: Entity,
-        ability: Ab,
-        target: Entity,
-    ) -> bool {
-        ability != Ab::DISRUPTION || self.foes(caster, target) || !self.is_debuff_immune(target)
-    }
-
     /// Banishes a hero and spawns two illusions of it when the banish ends.
     pub(crate) fn cast_disruption(
         &mut self,
