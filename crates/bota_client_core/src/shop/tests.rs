@@ -33,8 +33,9 @@ fn base_purchases_reach_the_hero_at_home_and_the_stash_when_away() {
     assert!(at_home_shop(&context));
     assert!(unit_at_home_shop(&view.units[0], &statics));
     assert!(stash_accessible(&view, &view.players[0], &statics));
+    assert!(purchase_fits(&view, &view.players[0], &statics, item));
     assert_eq!(
-        purchase_placement(&view, &view.players[0], &statics, item),
+        bota_core::place_shop_purchase(view.players[0].slot, &[item], &context),
         Ok(vec![Berth::Bag(0)])
     );
 
@@ -45,8 +46,13 @@ fn base_purchases_reach_the_hero_at_home_and_the_stash_when_away() {
         purchase_availability(&view, player, &statics, item),
         PurchaseAvailability::Available
     );
+    assert!(purchase_fits(&view, player, &statics, item));
     assert_eq!(
-        purchase_placement(&view, player, &statics, item),
+        bota_core::place_shop_purchase(
+            player.slot,
+            &[item],
+            &purchase_context(&view, player, &statics)
+        ),
         Ok(vec![Berth::Stash(0)])
     );
 }
@@ -93,8 +99,13 @@ fn a_courier_at_a_secret_shop_can_receive_secret_parts() {
         purchase_availability(&view, player, &statics, item),
         PurchaseAvailability::Available
     );
+    assert!(purchase_fits(&view, player, &statics, item));
     assert_eq!(
-        purchase_placement(&view, player, &statics, item),
+        bota_core::place_shop_purchase(
+            player.slot,
+            &[item],
+            &purchase_context(&view, player, &statics)
+        ),
         Ok(vec![Berth::Courier(0)])
     );
 }

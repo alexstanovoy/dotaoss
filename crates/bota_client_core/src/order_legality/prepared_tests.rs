@@ -288,7 +288,7 @@ fn wire_v2_shared_control_rejects_an_out_of_range_seat_as_malformed() {
 }
 
 #[test]
-fn prepared_shop_access_is_reused_and_respects_reassigned_public_inputs() {
+fn courier_shop_access_follows_the_current_view() {
     let map = bota_core::map_of(MapId(0));
     let view = shop_view(map);
     let mut away = view.clone();
@@ -305,8 +305,14 @@ fn prepared_shop_access_is_reused_and_respects_reassigned_public_inputs() {
         item: ItemId::DEMON_EDGE,
     };
     assert_eq!(ctx.check_prepared(None, order, false), Verdict::Legal);
-    let cached = ctx.purchase.get().expect("prepared shop access");
-    assert!(cached.courier.as_ref().unwrap().shops.secret);
+    assert!(
+        bota_core::courier_shop_access(
+            &bota_core::MapShop::new(map, &ctx.rules),
+            view.units[1].pos,
+            view.units[1].bound
+        )
+        .secret
+    );
     assert_eq!(ctx.check_prepared(None, order, false), Verdict::Legal);
 
     ctx.view = &away;
@@ -319,7 +325,7 @@ fn prepared_shop_access_is_reused_and_respects_reassigned_public_inputs() {
 }
 
 #[test]
-fn prepared_purchase_cache_respects_reassigned_rules() {
+fn purchase_access_follows_the_current_rules() {
     let map = bota_core::map_of(MapId(0));
     let mut away = shop_view(map);
     away.units[1].pos = map.fountains[0];
@@ -338,7 +344,6 @@ fn prepared_purchase_cache_respects_reassigned_rules() {
         ctx.check_prepared(None, secret_item, false),
         Verdict::Illegal(RejectReason::NotAtShop)
     );
-    assert!(ctx.purchase.get().is_some());
 
     ctx.rules.universal_shop = true;
     assert_eq!(
@@ -419,4 +424,43 @@ fn prepared_buy_prefix_matches_uncached_across_full_catalogue_and_stock() {
             );
         }
     }
+}
+
+#[test]
+fn buy_checks_payment_and_placement_before_relying_on_private_stock() {
+    let map = bota_core::map_of(MapId(0));
+    let mut view = shop_view(map);
+    let check = |view: &WorldView| {
+        OrderContext::new(
+            view,
+            &view.players[0],
+            map,
+            bota_core::default_rules(map),
+            Catalogue::FULL,
+            false,
+        )
+        .check(
+            None,
+            Order::Buy {
+                item: ItemId::SMOKE_OF_DECEIT,
+            },
+            false,
+        )
+    };
+    assert_eq!(check(&view), Verdict::Unknown(UnknownReason::HiddenState));
+    view.players[0].gold = Some(0);
+    assert_eq!(check(&view), Verdict::Illegal(RejectReason::NotEnoughGold));
+    view.players[0].gold = Some(10_000);
+    view.stock.push(StockView {
+        team: Team::Radiant,
+        item: ItemId::SMOKE_OF_DECEIT,
+        left: 0,
+        max: 3,
+        restock_left: 300,
+    });
+    assert_eq!(check(&view), Verdict::Illegal(RejectReason::OutOfStock));
+    let filler = view.units[0].items[0];
+    view.units[0].items.fill(filler);
+    view.players[0].stash = Some(vec![filler; bota_core::rules::STASH_SLOTS]);
+    assert_eq!(check(&view), Verdict::Illegal(RejectReason::InventoryFull));
 }

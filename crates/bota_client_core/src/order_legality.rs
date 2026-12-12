@@ -70,9 +70,7 @@ pub use reservations::{
 };
 
 use bota_core::control::{Act, ActionControl, Admission, observed_control};
-use bota_core::{
-    Catalogue, ItemTarget, MapDef, PurchaseContext, ability_aimed_right, item_def, kind_def,
-};
+use bota_core::{Catalogue, ItemTarget, MapDef, ability_aimed_right, item_def, kind_def};
 use bota_proto::*;
 use std::sync::OnceLock;
 
@@ -285,8 +283,7 @@ pub struct OrderContext<'a> {
     body: Option<&'a UnitView>,
     neutral_items: Option<bool>,
     neutral_crafting: Option<&'a NeutralCraftingView>,
-    purchase: OnceLock<PurchaseContext<'a, ItemView>>,
-    prepared_buy: OnceLock<purchase::PreparedBuy>,
+    purchase: OnceLock<purchase::PreparedBuy<'a>>,
     hero_shop_access: OnceLock<bota_core::ShopAccess>,
     hero_copied_bag: OnceLock<bool>,
 }
@@ -320,7 +317,6 @@ impl<'a> OrderContext<'a> {
             neutral_items: None,
             neutral_crafting: None,
             purchase: OnceLock::new(),
-            prepared_buy: OnceLock::new(),
             hero_shop_access: OnceLock::new(),
             hero_copied_bag: OnceLock::new(),
         }
@@ -343,19 +339,15 @@ impl<'a> OrderContext<'a> {
         bota_core::MapShop::new(self.map, &self.rules)
     }
 
-    pub(super) fn shop_access_for(&self, body: &UnitView) -> bota_core::ShopAccess {
-        let compute = || {
-            if body.kind == UnitKind::Courier {
-                bota_core::courier_shop_access(&self.shop(), body.pos, body.bound)
-            } else {
-                bota_core::shop_access(&self.shop(), body.pos, body.bound)
-            }
-        };
-        if self.prepared_snapshot()
+    fn prepared_shop(&self) -> bool {
+        self.prepared_snapshot()
             && std::ptr::eq(self.map, self.prepared_for.2)
             && self.rules == self.prepared_for.3
-            && self.body.is_some_and(|hero| std::ptr::eq(hero, body))
-        {
+    }
+
+    pub(super) fn shop_access_for(&self, body: &UnitView) -> bota_core::ShopAccess {
+        let compute = || crate::shop::carrier_access(body, &self.shop());
+        if self.prepared_shop() && self.body.is_some_and(|hero| std::ptr::eq(hero, body)) {
             *self.hero_shop_access.get_or_init(compute)
         } else {
             compute()

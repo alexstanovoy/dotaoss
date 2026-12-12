@@ -8,7 +8,7 @@ pub use quickbuy::{MAX_QUICK_BUY_TARGETS, QuickBuyQueue};
 mod tests;
 
 use bota_core::{
-    Berth, Catalogue, PurchaseCarrier, PurchaseContext, Shelf, hero_def, place_shop_purchase,
+    Berth, Catalogue, PurchaseCarrier, PurchaseContext, Shelf, hero_def, place_shop_purchase_into,
     purchase_pool, purchase_stock_available, shop_access, sold,
 };
 use bota_proto::{
@@ -97,7 +97,7 @@ pub fn price_for(item: ItemId, held: &[ItemId], primary: Option<Attribute>) -> i
     parts_price(&missing_for(item, held, primary))
 }
 
-fn parts_price(parts: &[ItemId]) -> i32 {
+pub(crate) fn parts_price(parts: &[ItemId]) -> i32 {
     parts.iter().copied().filter_map(whole_price).sum()
 }
 
@@ -173,7 +173,7 @@ pub(crate) fn purchase_availability_for_team(
         player.upgrades,
         &parts,
         affordable,
-        || place_purchase_parts(view, player, statics, &parts).map(|_| ()),
+        || place_parts(player, &parts, &purchase_context(view, player, statics)),
         || {
             purchase_stock_available(&parts, |part| {
                 view.stock
@@ -205,30 +205,20 @@ pub fn purchase_fits(
     statics: &MatchStatic,
     item: ItemId,
 ) -> bool {
-    purchase_placement(view, p, statics, item).is_ok()
-}
-
-pub(crate) fn purchase_placement(
-    view: &WorldView,
-    p: &PlayerView,
-    statics: &MatchStatic,
-    item: ItemId,
-) -> Result<Vec<Berth>, RejectReason> {
     let parts = missing_for(item, &held_items(view, p), primary_of(p));
-    place_purchase_parts(view, p, statics, &parts)
+    place_parts(p, &parts, &purchase_context(view, p, statics)).is_ok()
 }
 
-fn place_purchase_parts(
-    view: &WorldView,
-    p: &PlayerView,
-    statics: &MatchStatic,
+pub(crate) fn place_parts(
+    player: &PlayerView,
     parts: &[ItemId],
-) -> Result<Vec<Berth>, RejectReason> {
-    if p.stash.is_none() {
+    context: &PurchaseContext<'_, ItemView>,
+) -> Result<(), RejectReason> {
+    if player.stash.is_none() {
         return Err(RejectReason::InventoryFull);
     }
-    let context = purchase_context(view, p, statics);
-    place_shop_purchase(p.slot, parts, &context)
+    let mut berths = [Berth::Bag(0); bota_core::MAX_PURCHASE_TREE];
+    place_shop_purchase_into(player.slot, parts, context, &mut berths).map(|_| ())
 }
 
 /// A living hero can reach the stash from either base. A hero in normal respawn
@@ -381,10 +371,17 @@ pub(crate) fn purchase_carrier<'a>(
             town_portal: (unit.kind == UnitKind::Hero).then_some(&unit.town_portal),
             combines: true,
         },
-        shops: if unit.kind == UnitKind::Courier {
-            bota_core::courier_shop_access(geometry, unit.pos, unit.bound)
-        } else {
-            shop_access(geometry, unit.pos, unit.bound)
-        },
+        shops: carrier_access(unit, geometry),
     })
+}
+
+pub(crate) fn carrier_access(
+    unit: &UnitView,
+    geometry: &impl bota_core::ShopGeometry,
+) -> bota_core::ShopAccess {
+    if unit.kind == UnitKind::Courier {
+        bota_core::courier_shop_access(geometry, unit.pos, unit.bound)
+    } else {
+        shop_access(geometry, unit.pos, unit.bound)
+    }
 }
