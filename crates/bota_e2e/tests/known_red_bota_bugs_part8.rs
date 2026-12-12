@@ -113,12 +113,9 @@ fn bota_bug_wandering_waters_bonus_is_added_after_percentage_slows() {
         .assert_near(fixed!(146.5586), fixed!(0.001));
 }
 
-/// Level-four Feral wolves attack every `wolf_bat` = 0.9 s (27 ticks), as the level-four wolf
-/// unit's `AttackRate 0.9` also says. Dota (oracle probe `probe_wolves`, the two wolves hit on ticks
-/// 23/24, 51/52, 78/79, 105/106, 132/133, 159/160, 186/187) keeps that pace; bota swings every 30 ticks.
-/// The pace is read off bota's event log: the oracle cannot count hits.
+/// A level-four wolf's 0.33 s attack point and 0.64 s backswing exceed its 0.9 s
+/// attack period. At 100 attack speed each subsequent hit is still 0.9 × 30 = 27 ticks apart.
 #[test]
-#[ignore = "pv3 RED: W11 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_level_four_wolves_attack_every_0_9_seconds() {
     let (mut s, [lycan, pudge]) = TestServer::arena([
         Seat::rad(HeroId::LYCAN)
