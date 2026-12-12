@@ -1959,6 +1959,13 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
     // Tier 4 artifacts.
     ItemDef {
         breaks_on_damage: ticks(&ITEM_FALLEN_SKY, "blink_damage_cooldown"),
+        // The hidden phase has a shared effect id. Only a descending meteor is ethereal.
+        modifiers: &[ItemModifier {
+            ticks: ticks(&ITEM_FALLEN_SKY, "land_time"),
+            fixed_duration: true,
+            flags: ModFlags::ETHEREAL,
+            ..ItemModifier::buff(EffectId::MANTA_PHASE, Buff::many(&[]))
+        }],
         effect: UseSpec::NeutralActive(NeutralActive::MeteorBlink),
         ..neutral_from(&ITEM_FALLEN_SKY)
     },

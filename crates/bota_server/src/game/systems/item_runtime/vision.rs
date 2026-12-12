@@ -6,11 +6,17 @@ use bota_proto::{EffectId, Inflictor, ItemId, SlotId, Target, Team, UnitKind, Ve
 use super::push_bounded;
 use crate::game::{Entity, Modifier, World};
 
-/// Glimmer Cape's fade back after its holder attacks or casts: `secondary_fade_delay`.
-fn glimmer_secondary_fade_ticks() -> u16 {
-    let def = item_def(ItemId::GLIMMER_CAPE).expect("Glimmer Cape is catalogued");
-    u16::try_from(def.value_ticks("secondary_fade_delay")).unwrap_or(u16::MAX)
+/// Glimmer keeps its wearer visible through the fade deadline. The countdown reaches
+/// zero on the first tick after that deadline, for both the initial and secondary fades.
+fn fade_countdown(effect: EffectId, delay: u32) -> u16 {
+    let delay = u16::try_from(delay).unwrap_or(u16::MAX);
+    if effect == EffectId::GLIMMER_CAPE_FADE {
+        delay.saturating_add(1)
+    } else {
+        delay
+    }
 }
+
 /// Vision radius granted by a dropped Gem of True Sight on the ground.
 pub(crate) const DROPPED_GEM_VISION_RADIUS: i32 = 300;
 
@@ -96,7 +102,7 @@ impl World {
             on,
             ModifierKind::ItemInvis {
                 effect: spec.effect,
-                fade_left: spec.fade_ticks as u16,
+                fade_left: fade_countdown(spec.effect, spec.fade_ticks),
                 move_pct: spec.move_pct,
                 backstab_damage: spec.backstab_damage,
                 break_ticks: spec.break_ticks as u16,
@@ -166,7 +172,8 @@ impl World {
                     ..
                 } = &mut held.kind
                 {
-                    *fade_left = glimmer_secondary_fade_ticks();
+                    let def = item_def(ItemId::GLIMMER_CAPE).expect("Glimmer Cape is catalogued");
+                    *fade_left = fade_countdown(EffectId::GLIMMER_CAPE_FADE, def.value_ticks("secondary_fade_delay"));
                     fading = true;
                 }
             }

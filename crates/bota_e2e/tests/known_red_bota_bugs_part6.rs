@@ -80,8 +80,7 @@ fn bota_bug_tidal_wave_phases_the_displaced_target() {
     s.observe(foe).phased.assert_true();
 }
 
-/// Dota lets the user hop without a stun. The default carry motion at
-/// `crates/bota_server/src/game/systems/item_runtime/neutral.rs:716` stuns them.
+/// Tumbler's Toy phases its user without stunning them during the hop.
 #[test]
 #[ignore = "pv3 RED: W10 layers of G-ARCH-1/3/4"]
 fn bota_bug_pogo_stick_keeps_the_user_unstunned_while_hopping() {
@@ -92,13 +91,12 @@ fn bota_bug_pogo_stick_keeps_the_user_unstunned_while_hopping() {
     .build();
     s.hero(axe).use_item("item_pogo_stick").until_cast();
     s.advance(166.ms());
+    s.observe(axe).phased.assert_true();
     s.observe(axe).stunned.assert_false();
 }
 
-/// Fallen Sky makes its airborne caster ethereal. The Manta Phase state at
-/// `crates/bota_server/src/game/systems/item_runtime/neutral.rs:1276` omits that flag.
+/// Fallen Sky's descent stuns the caster and makes them invulnerable and ethereal.
 #[test]
-#[ignore = "pv3 RED: W10 layers of G-ARCH-1/3/4"]
 fn bota_bug_fallen_sky_makes_the_caster_ethereal_during_descent() {
     let (mut s, [axe, _]) = TestServer::arena([
         Seat::rad(HeroId::AXE).item("item_fallen_sky").passive(),
@@ -109,6 +107,7 @@ fn bota_bug_fallen_sky_makes_the_caster_ethereal_during_descent() {
         .use_item_on("item_fallen_sky", arena_east(350))
         .until_cast();
     s.advance(166.ms());
+    s.observe(axe).stunned.assert_true();
     s.observe(axe).invulnerable.assert_true();
     s.observe(axe).ethereal.assert_true();
 }
@@ -391,11 +390,8 @@ fn bota_bug_shallow_grave_rejects_an_invulnerable_ally() {
         .assert_eq(0.ms());
 }
 
-/// Dota lets Eul's Scepter cast against a debuff-immune enemy. The shared
-/// enemy item target check at `crates/bota_server/src/game/systems/item_runtime.rs:98`
-/// applies the effect's immunity check to the order itself.
+/// Eul's spends mana on a debuff-immune enemy. The cyclone is dormant until immunity ends.
 #[test]
-#[ignore = "pv3 RED: W10 layers of G-ARCH-1/3/4"]
 fn bota_bug_euls_accepts_a_debuff_immune_enemy_target() {
     let (mut s, [axe, foe]) = TestServer::arena([
         Seat::rad(HeroId::AXE)
@@ -414,6 +410,9 @@ fn bota_bug_euls_accepts_a_debuff_immune_enemy_target() {
     s.advance(250.ms());
     // Spending Eul's 175 mana takes Axe below 100 mana even with regeneration.
     s.observe(axe).mana.assert_lt(100);
+    s.observe(foe).has_effect(Ef::CYCLONE).assert_true();
+    s.observe(foe).invulnerable.assert_false();
+    s.observe(foe).stunned.assert_false();
 }
 
 /// Acid Spray damages an illusion while its armor stays at its attribute-derived value.

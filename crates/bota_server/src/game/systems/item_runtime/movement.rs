@@ -342,6 +342,8 @@ impl World {
         // Immunity stops only the hostile displacement. The cast still succeeds and any
         // movement of the user (Hurricane Pike) is independent of the victim's immunity.
         if self.foes(source, on) && self.blocks_instant_effect(on, false) {
+            // No motion will run the landing hook for this target (Harpoon's slow and attack).
+            self.end_item_motion(on, source, item);
             return true;
         }
         if item_def(item).is_some_and(|def| {

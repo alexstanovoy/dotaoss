@@ -1237,16 +1237,14 @@ impl World {
         } else {
             bota_core::move_towards(from, at, rules::units(reach))
         });
-        let land_ticks = def.value_ticks("land_time").max(1);
         let amp_bp = self.item_magic_amp(user);
-        // Hide/invulnerable briefly while falling as a meteor (reuses MantaPhase 1.0s invuln).
         self.disjoint(user);
-        self.put_item_modifier(user, FALLEN_SKY, user, ModifierKind::MantaPhase, land_ticks);
+        self.grant_modifier(user, user, (def.id, def), 0);
         let entry = FallenSkyDrop {
             caster: user,
             team,
             at: aim,
-            land_tick: self.tick + land_ticks,
+            land_tick: self.tick + def.modifiers[0].ticks,
             amp_bp,
         };
         push_owned(

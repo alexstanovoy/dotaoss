@@ -208,7 +208,11 @@ impl World {
             *amount = restored.to_int();
             self.tell_healed((user, with), target, 0, *amount);
         }
-        let modifier = Modifier::new(kind, Some(user), Some(with), Some(ticks));
+        let mut modifier = Modifier::new(kind, Some(user), Some(with), Some(ticks));
+        // Ghost Form can be granted to either side. Its dispel polarity follows the cast.
+        if template.ethereal_pct.is_some() {
+            modifier = modifier.with_allegiance(self.spell_target_allegiance(user, target));
+        }
         if template.movement_steal.is_none() && def.curio_scaled("heal_reduce") {
             self.put_stat_modifier(
                 target,
@@ -305,6 +309,14 @@ impl World {
             return true;
         }
         self.apply_target_effect(user, on, item, def, spec, ally);
+        // Overwhelm orders an attack. A reflected or copied spell carries no player order.
+        if !ally && !self.unrestricted_cast_target()
+            && spec.enemy_grants.iter().any(|&index| {
+                def.modifiers[usize::from(index)].effect == bota_proto::EffectId::ABYSSAL_BLADE_STUN
+            })
+        {
+            self.resume_item_attack(user, on);
+        }
         true
     }
 
