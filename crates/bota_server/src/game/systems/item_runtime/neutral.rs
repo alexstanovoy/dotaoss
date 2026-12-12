@@ -1237,14 +1237,17 @@ impl World {
         } else {
             bota_core::move_towards(from, at, rules::units(reach))
         });
+        // Both effects use the published hidden phase id. Only Fallen Sky's descent is ethereal.
+        let descent = ModifierKind::state(EffectId::MANTA_PHASE, bota_core::ModFlags::ETHEREAL);
+        let land_ticks = def.value_ticks("land_time").max(1);
         let amp_bp = self.item_magic_amp(user);
         self.disjoint(user);
-        self.grant_modifier(user, user, (def.id, def), 0);
+        self.put_item_modifier(user, def.id, user, descent, land_ticks);
         let entry = FallenSkyDrop {
             caster: user,
             team,
             at: aim,
-            land_tick: self.tick + def.modifiers[0].ticks,
+            land_tick: self.tick + land_ticks,
             amp_bp,
         };
         push_owned(

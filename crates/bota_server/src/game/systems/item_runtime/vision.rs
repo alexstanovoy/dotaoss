@@ -173,28 +173,41 @@ impl World {
                 } = &mut held.kind
                 {
                     let def = item_def(ItemId::GLIMMER_CAPE).expect("Glimmer Cape is catalogued");
-                    *fade_left = fade_countdown(EffectId::GLIMMER_CAPE_FADE, def.value_ticks("secondary_fade_delay"));
+                    *fade_left = fade_countdown(
+                        EffectId::GLIMMER_CAPE_FADE,
+                        def.value_ticks("secondary_fade_delay"),
+                    );
                     fading = true;
                 }
             }
         }
         let mut backstab = None;
-        let removed = self.remove_modifiers_where(unit, crate::game::RemovalReason::Consumed, |held| {
-            let ModifierKind::ItemInvis { effect, backstab_damage, break_ticks, .. } = held.kind else {
-                return attack && is_smoke(held);
-            };
-            if effect == EffectId::GLIMMER_CAPE_FADE {
-                return false;
-            }
-            if attack && held.kind.phase() == bota_core::Phase::Held && (backstab_damage > 0 || break_ticks > 0) {
-                let item = match held.inflictor {
-                    Some(Inflictor::Item(id)) => Some(id),
-                    _ => None,
+        let removed =
+            self.remove_modifiers_where(unit, crate::game::RemovalReason::Consumed, |held| {
+                let ModifierKind::ItemInvis {
+                    effect,
+                    backstab_damage,
+                    break_ticks,
+                    ..
+                } = held.kind
+                else {
+                    return attack && is_smoke(held);
                 };
-                backstab = Some((backstab_damage, u32::from(break_ticks), item));
-            }
-            true
-        });
+                if effect == EffectId::GLIMMER_CAPE_FADE {
+                    return false;
+                }
+                if attack
+                    && held.kind.phase() == bota_core::Phase::Held
+                    && (backstab_damage > 0 || break_ticks > 0)
+                {
+                    let item = match held.inflictor {
+                        Some(Inflictor::Item(id)) => Some(id),
+                        _ => None,
+                    };
+                    backstab = Some((backstab_damage, u32::from(break_ticks), item));
+                }
+                true
+            });
         if fading || removed > 0 {
             self.ensure_stats(unit);
         }

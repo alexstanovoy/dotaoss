@@ -357,7 +357,9 @@ fn bota_bug_wind_waker_casts_on_debuff_immune_enemy() {
     s.observe(sven).debuff_immune.assert_true();
     s.observe(sven).invulnerable.assert_false();
     s.observe(kunkka).mana.assert_lt(300);
-    s.observe(sven).has_effect(bota_proto::EffectId::WIND_WAKER).assert_true();
+    s.observe(sven)
+        .has_effect(bota_proto::EffectId::WIND_WAKER)
+        .assert_true();
 }
 
 /// Dota stuns the Firesnap Cookie recipient during the hop.

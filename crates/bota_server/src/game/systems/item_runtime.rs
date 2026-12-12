@@ -21,7 +21,9 @@ pub(crate) use state::{GrapplePull, PathingCapState};
 pub(crate) use vision::SmokeScratch;
 pub use vision::{DustZone, MAX_DUST_ZONES, MAX_SMOKE_SPREADS, SmokeSpread};
 
-use bota_core::{ForceKind, ItemDef, ModifierKind, TargetTeam, UnitTargets, UseSpec, item_def, rules};
+use bota_core::{
+    ForceKind, ItemDef, ModifierKind, TargetTeam, UnitTargets, UseSpec, item_def, rules,
+};
 use bota_proto::{DamageKind, Fixed, Inflictor, ItemId, Target, Team, Vec2};
 
 use crate::game::{Entity, ItemStack, Modifier, TrackingPayload, TrackingProjectile, World};

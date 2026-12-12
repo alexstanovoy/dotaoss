@@ -310,7 +310,8 @@ impl World {
         }
         self.apply_target_effect(user, on, item, def, spec, ally);
         // Overwhelm orders an attack. A reflected or copied spell carries no player order.
-        if !ally && !self.unrestricted_cast_target()
+        if !ally
+            && !self.unrestricted_cast_target()
             && spec.enemy_grants.iter().any(|&index| {
                 def.modifiers[usize::from(index)].effect == bota_proto::EffectId::ABYSSAL_BLADE_STUN
             })

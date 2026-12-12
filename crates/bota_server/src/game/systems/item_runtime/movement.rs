@@ -180,8 +180,7 @@ impl World {
         {
             return false;
         }
-        if matches!(kind, ForceKind::Harpoon { .. }) && def.value_int("projectile_speed") > 0
-        {
+        if matches!(kind, ForceKind::Harpoon { .. }) && def.value_int("projectile_speed") > 0 {
             return self.spawn_unit_tracking(
                 user,
                 on,
@@ -418,7 +417,9 @@ impl World {
 
     /// A follow-up is a standing attack order. Range, windup and the attack timer still apply.
     pub(in crate::game::systems) fn resume_item_attack(&mut self, user: Entity, target: Entity) {
-        if self.alive(user) && !self.disarmed(user) && self.hostile(user, target)
+        if self.alive(user)
+            && !self.disarmed(user)
+            && self.hostile(user, target)
             && let Some(last_seen) = self.pos(target)
         {
             self.set_order(user, crate::game::UnitOrder::Attack { target, last_seen });
@@ -533,7 +534,11 @@ impl World {
         // The instant effects need a susceptible victim. The timed lift can outlast immunity
         // and deals its drop damage on expiry even if it stayed dormant the whole time.
         if !enemy || !self.blocks_instant_effect(on, false) {
-            let dispel = if enemy { Dispel::Buffs } else { Dispel::Debuffs };
+            let dispel = if enemy {
+                Dispel::Buffs
+            } else {
+                Dispel::Debuffs
+            };
             self.dispel(on, dispel, DispelPower::Basic);
             self.cancel_action(on);
             self.disjoint(on);
@@ -544,12 +549,18 @@ impl World {
         } else {
             EffectId::CYCLONE
         };
-        self.put_item_modifier(user, item, on, ModifierKind::Cyclone {
-            effect,
-            drop_damage: if enemy { drop_damage } else { 0 },
-            movable_speed: if on == user { movable_speed } else { 0 },
-            damage_amp_bp: self.item_magic_amp(user),
-        }, ticks);
+        self.put_item_modifier(
+            user,
+            item,
+            on,
+            ModifierKind::Cyclone {
+                effect,
+                drop_damage: if enemy { drop_damage } else { 0 },
+                movable_speed: if on == user { movable_speed } else { 0 },
+                damage_amp_bp: self.item_magic_amp(user),
+            },
+            ticks,
+        );
         self.ensure_stats(on);
         true
     }
