@@ -282,11 +282,8 @@ fn bota_bug_ignite_burns_on_projectile_impact() {
     s.observe_damage_since(before, axe).assert_gt(0);
 }
 
-/// Dota adds True Form's full health bonus to the druid's current health.
-/// `crates/bota_server/src/game/systems/lone_druid.rs:1058` only raises maximum health,
-/// leaving the stat refresh to preserve the health ratio. Rule class is transformation health.
+/// True Form adds the full health bonus to both current and maximum health.
 #[test]
-#[ignore = "pv3 RED: W11 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_true_form_adds_its_full_health_bonus_to_current_health() {
     let (mut s, [druid]) = TestServer::arena([Seat::rad(HeroId::LONE_DRUID)
         .level(6)
@@ -296,7 +293,9 @@ fn bota_bug_true_form_adds_its_full_health_bonus_to_current_health() {
     .build();
     s.hero(druid).cast(Ab::LONE_DRUID_TRUE_FORM).until_cast();
     s.advance(2.s());
-    s.observe(druid).hp.assert_ge(700);
+    // Rank one adds 500. Level-six Strength is 20 + 5 × 2.7, giving 0.25 + 3.35
+    // HP/s. Two seconds of regeneration add 7 whole HP after truncation.
+    s.observe(druid).hp.assert_eq(707);
 }
 
 /// Dota leaves the first target unharmed during Lightning Storm's initial jump delay.
