@@ -582,6 +582,26 @@ fn a_seat_key_admits_only_so_many_spectators_at_once(wire: Wire) {
     );
 }
 
+/// A real socket only has to reach the authenticated lobby. Releasing the
+/// start deadline with two absent reservations lets the host exit immediately.
+#[test]
+fn a_referee_reaches_the_lobby_over_tcp() {
+    let mut opts = reserved(8);
+    let deadline = Duration::from_secs(1);
+    opts.start_after = Some(deadline);
+    opts.abandon_unjoined = true;
+    let (addr, clock) = start_clocked_server(opts);
+    let mut referee = TestClient::connect(addr);
+    referee.hello(Role::Referee, Some(REFEREE));
+    assert_eq!(referee.welcome(), None);
+    let slots = referee.recv_until(|msg| match msg {
+        ServerMsg::LobbyState { slots, .. } => Some(slots),
+        _ => None,
+    });
+    assert_eq!(slots.len(), 2);
+    clock.advance(deadline);
+}
+
 #[test]
 fn a_referee_hears_the_lobby_and_the_end_but_no_ticks_of_a_match_nobody_joined() {
     let mut opts = reserved(8);
