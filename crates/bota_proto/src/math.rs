@@ -30,7 +30,7 @@ impl core::error::Error for NumberError {}
 /// A fixed-point scalar in Q16.16 format.
 ///
 /// The integral range is `-32768..=32767` and the resolution is `1/65536`.
-/// The operators debug-assert on overflow and saturate in release.
+/// Operators saturate on overflow in every profile. Checked operations report failure.
 #[derive(Serialize, Deserialize, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Fixed {
     /// Raw Q16.16 representation. Multiply by `2^-16` to get world units.
@@ -180,10 +180,6 @@ impl Fixed {
 
     /// Narrows a wide intermediate, saturating past the ends of the range.
     const fn from_i64(wide: i64) -> Fixed {
-        debug_assert!(
-            wide >= i32::MIN as i64 && wide <= i32::MAX as i64,
-            "fixed-point overflow"
-        );
         if wide < i32::MIN as i64 {
             Fixed::MIN
         } else if wide > i32::MAX as i64 {

@@ -128,16 +128,14 @@ fn scaling_rounds_towards_zero() {
     assert_eq!(Fixed { raw: 7 }.mul_ratio(1, -2), Fixed { raw: -3 });
 }
 
-/// A result past the ends of the range is a bug the debug build stops at.
-#[cfg(debug_assertions)]
 #[test]
-#[should_panic(expected = "fixed-point overflow")]
-fn a_scaled_result_that_does_not_fit_overflows() {
-    let _ = Fixed::from_int(20000).scale_pct(200);
+fn scaling_saturates_and_fallible_scaling_reports_overflow() {
+    let pool = Fixed::from_int(20_000);
+    assert_eq!(pool.scale_pct(200), Fixed::MAX);
+    assert_eq!((-pool).scale_pct(200), Fixed::MIN);
+    assert_eq!(pool.try_scale_pct(200), Err(NumberError::Overflow));
 }
 
-/// A ratio over zero is a bug the debug build names.
-#[cfg(debug_assertions)]
 #[test]
 #[should_panic(expected = "fixed-point ratio over zero")]
 fn a_ratio_over_zero_is_refused() {
@@ -205,23 +203,13 @@ fn checked_operations_refuse_to_overflow() {
     );
 }
 
-#[cfg(debug_assertions)]
 #[test]
-#[should_panic(expected = "fixed-point overflow")]
-fn overflow_panics_in_debug() {
-    let _ = Fixed::MAX + Fixed::EPSILON;
-}
-
-#[cfg(debug_assertions)]
-#[test]
-#[should_panic(expected = "fixed-point overflow")]
-fn from_int_beyond_the_range_panics_in_debug() {
-    let _ = Fixed::from_int(40_000);
-}
-
-#[cfg(not(debug_assertions))]
-#[test]
-fn overflow_saturates_in_release() {
+fn overflow_saturates_in_every_profile() {
+    assert_eq!(-Fixed::MIN, Fixed::MAX);
+    assert_eq!(Fixed::MIN / -Fixed::ONE, Fixed::MAX);
+    assert_eq!(Fixed::MAX / Fixed::EPSILON, Fixed::MAX);
+    assert_eq!(Fixed::MIN / Fixed::EPSILON, Fixed::MIN);
+    assert_eq!(Fixed::from_ratio(i32::MAX, 1), Fixed::MAX);
     assert_eq!(Fixed::MAX + Fixed::EPSILON, Fixed::MAX);
     assert_eq!(Fixed::MIN - Fixed::EPSILON, Fixed::MIN);
     assert_eq!(Fixed::MAX * Fixed::from_int(2), Fixed::MAX);
