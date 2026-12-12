@@ -159,6 +159,17 @@ fn summon_makes_a_bear_with_the_script_stats() {
     );
 }
 
+// Dota 7.42a varies both direction and distance on recall. Check the gameplay
+// result at the two edges of the bodies, using the bear's ordinary melee reach.
+fn assert_bear_in_reach(s: &TestServer, druid: SeatHandle, bear: UnitHandle) {
+    let unit = s.unit_view(bear);
+    let owner = s.view(druid);
+    let reach = unit.attack_range + unit.bound + owner.bound;
+    s.observe(bear).pos.assert_within(owner.pos, bota_testkit::Interval::data(
+        "Spirit Bear attack range + both bounds", Fixed::ZERO..=reach,
+    ));
+}
+
 #[test]
 fn recasting_while_the_bear_lives_brings_it_back_to_the_druid_at_full_health() {
     let (mut s, druid, foe) = druid_duel(2000);
@@ -171,7 +182,7 @@ fn recasting_while_the_bear_lives_brings_it_back_to_the_druid_at_full_health() {
         .until_cast();
     assert!(s.try_unit_view(bear).is_some(), "same bear body recalled");
     assert_eq!(s.unit_view(bear).hp, 1500);
-    s.expect_near(bear, s.view(druid).pos, 300);
+    assert_bear_in_reach(&s, druid, bear);
 }
 
 #[test]
@@ -356,7 +367,7 @@ fn return_teleports_the_bear_without_restoring_its_health_or_mana() {
     s.advance(3.2.s());
 
     s.unit(bear).cast(Ab::SPIRIT_BEAR_RETURN).until_completed();
-    s.expect_near(bear, s.view(druid).pos, 300);
+    assert_bear_in_reach(&s, druid, bear);
     assert!(s.unit_view(bear).hp < 600 && s.unit_view(bear).mana < 100);
 }
 
@@ -971,12 +982,14 @@ fn a_return_that_finishes_after_the_druid_died_does_not_move_the_bear() {
     let (mut s, druid, _foe) = druid_duel(2000);
     let bear = summon_bear(&mut s, druid);
     let far = arena_east(2500);
-    s.unit(bear).at(far).hold().cast(Ab::SPIRIT_BEAR_RETURN);
+    s.unit(bear).at(far).hold();
+    let before = s.unit_view(bear).pos;
+    s.unit(bear).cast(Ab::SPIRIT_BEAR_RETURN);
     s.advance(1.s());
     s.hero(druid).suicide();
     s.wait_death(druid);
     s.advance(2.5.s());
-    s.expect_near(bear, far, 100);
+    s.observe(bear).pos.assert_eq(before);
 }
 
 #[test]

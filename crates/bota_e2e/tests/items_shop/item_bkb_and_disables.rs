@@ -162,7 +162,8 @@ fn black_king_bar_dispels_root_adds_mr_and_decays_9_8_7() {
                 .until_cast();
         }
         let rem = s.view(hero).effect_remaining(EffectId(173)).unwrap();
-        assert_eq!(rem, f64::from(want_s).s(), "BKB use {i}");
+        bota_testkit::Interval::ticks(&s, f64::from(want_s).s(), bota_testkit::Rounding::Ceil)
+            .assert_contains(rem, &format!("BKB use {i}"));
     }
 }
 

@@ -1458,11 +1458,12 @@ const fn status_field_name(flag: StatusFlagKind) -> &'static str {
 }
 
 fn rust_vec2(pos: Pos2) -> String {
-    format!(
-        "Vec2::from_ints({}, {})",
-        pos.x.round() as i32,
-        pos.y.round() as i32
-    )
+    let p = pos.to_vec2();
+    let (x, y) = (p.x.to_int(), p.y.to_int());
+    if p == bota_proto::Vec2::from_ints(x, y) {
+        return format!("Vec2::from_ints({x}, {y})");
+    }
+    format!("Vec2 {{ x: bota_testkit::{}, y: bota_testkit::{} }}", rust_fixed(p.x), rust_fixed(p.y))
 }
 
 fn ticks_to_ms(ticks: u32, tick_rate: TickRate) -> u64 {

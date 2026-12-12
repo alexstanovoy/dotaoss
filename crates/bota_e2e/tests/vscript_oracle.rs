@@ -43,6 +43,12 @@ fn sven_vs_pudge_scenario() -> ScenarioIr {
     pudge.held = true;
 
     sc.setup.heroes = vec![sven, pudge];
+    // At 1000 units/s the bolt crosses at most the 250 between centres,
+    // at least the gap between the two 24-unit bounds. Bracket on the match grid.
+    let hz = u64::from(bota_core::rules::TICKS_PER_SECOND);
+    let cooldown_at = |frames: u64| 12.s() - std::time::Duration::from_nanos((frames * 1_000_000_000 + hz / 2) / hz);
+    let first_contact = (250 - 24 - 24) * hz / 1000;
+    let last_contact = (250 * hz).div_ceil(1000);
     sc.steps = vec![
         StepIr::Checkpoint(CheckpointIr {
             label: "initial".into(),
@@ -108,8 +114,10 @@ fn sven_vs_pudge_scenario() -> ScenarioIr {
                     "dire_1",
                     AssertionKind::HpDeltaRange {
                         from_checkpoint: "initial".into(),
-                        min: -320,
-                        max: -180,
+                        // 320 through 27% resistance (25% + 16 INT × 0.125%).
+                        // The pool and the hit expose whole health.
+                        min: -234,
+                        max: -233,
                     },
                 ),
                 AssertionIr::new(
@@ -119,8 +127,8 @@ fn sven_vs_pudge_scenario() -> ScenarioIr {
                         window: Some("bolt".into()),
                         damage_kind: None,
                         inflictor: Some("sven_storm_bolt".into()),
-                        min: 180,
-                        max: 300,
+                        min: 233,
+                        max: 234,
                     },
                 ),
                 AssertionIr::new(
@@ -128,10 +136,8 @@ fn sven_vs_pudge_scenario() -> ScenarioIr {
                     "rad_0",
                     AssertionKind::AbilityCooldownRange {
                         ability_key: "sven_storm_bolt".into(),
-                        // 12 s cooldown, 250 units at 1000/s. Relative to launch,
-                        // contact and the clock can straddle frames 7 and 8.
-                        min: 12.s() - std::time::Duration::from_nanos(266_666_667),
-                        max: 12.s() - std::time::Duration::from_nanos(233_333_333),
+                        min: cooldown_at(last_contact),
+                        max: cooldown_at(first_contact),
                     },
                 ),
             ],
@@ -896,6 +902,7 @@ fn compiler_keeps_zero_damage_and_open_cooldown_bounds_strict() {
 #[test]
 fn oracle_equality_rejects_adjacent_fixed_values_and_preserves_fractional_targets() {
     let mut sc = sven_vs_pudge_scenario();
+    sc.setup.heroes[0].pos = Pos2::new(13248.25, 5000.25);
     let checks = first_checkpoint_assertions(&mut sc);
     checks.push(AssertionIr::new(
         "one_step_fast",
@@ -924,5 +931,6 @@ fn oracle_equality_rejects_adjacent_fixed_values_and_preserves_fractional_target
         diffs: Vec::new(),
     };
     let rust = emit_bota_testkit_rust(&sc, &ev);
+    assert!(rust.contains(".at(Vec2 { x: bota_testkit::fixed!(13248.25), y: bota_testkit::fixed!(5000.25) })"), "{rust}");
     assert!(rust.contains(".pos.assert_eq(Vec2 { x: fixed!(13248.25), y: fixed!(5000.5) })"), "{rust}");
 }

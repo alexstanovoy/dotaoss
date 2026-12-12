@@ -393,19 +393,15 @@ fn dota_bug_nullifier_reduces_allied_hero_forced_movement() {
     s.hero(snap).cast_on(Ab::FIRESNAP_COOKIE, sven).until_cast();
     s.advance(1.5.s());
 
-    // 425 × (1 − 0.60) = 170 units. Face east by walking before the cast.
-    // The walk may finish after a turn. Check the hop length, independent of yaw.
-    // Q16.16 heading, speed and per-step rounding are below 0.01 units over the hop.
-    let reduced = Fixed::from_int(170);
-    let quantum = Fixed::from_ratio(1, 100);
+    // Firesnap Cookie hops 425 east, of which Nullifier keeps 40% (170 units).
+    let reduced_target = offset(start, 425 * 40 / 100, 0);
     s.observe(sven)
         .pos
         .expect_dota_bug(
             "dota-742a-nullifier-allied-forced-move",
             "Nullifier reduces allied forced movement from hero abilities (~170u vs Dota 7.42a unreduced ~425u)",
         )
-        .assert_near(start, reduced + quantum);
-    s.observe(sven).pos.assert_outside(start, reduced - quantum);
+        .assert_eq(reduced_target);
 }
 
 /// Known Dota 7.42a bug: Siege creep vs Tower damage suffers intermediate Source 2 integer

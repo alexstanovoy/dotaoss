@@ -36,7 +36,7 @@ fn arcane_and_swift_blink_upgrade_effects() {
     s.hero(hero)
         .use_item_on("item_arcane_blink", dest)
         .until_cast();
-    s.expect_near(hero, dest, 30);
+    s.observe(hero).pos.assert_eq(dest);
     assert!(s.view(hero).hp >= hp0 + 245 && s.view(hero).mana >= mp0 + 95);
     assert!((8.5.s()..=9.2.s()).contains(&s.view(hero).item_cooldown("item_arcane_blink")));
 
@@ -160,12 +160,14 @@ fn harpoon_pulls_enemy_echo_slows_and_pulls_to_tree() {
 
     // Harpoon targeting a planted tree pulls caster to tree.
     s.hero(foe).at(offset(ARENA_WEST, 0, 600));
+    s.set_seat_no_auto_attack(sven, true);
     s.hero(sven).refresh_hero(true, true).at(ARENA_WEST);
     let tree = arena_east(450);
     s.plant_tree(sven, tree);
     s.hero(sven).use_item_on(ItemId::HARPOON, tree).until_cast();
     s.advance(0.6.s());
-    s.expect_near(sven, tree, 130);
+    // A stationary tree cannot meet the caster halfway. Sven stops at min_distance.
+    s.observe(sven).pos.assert_eq(arena_east(450 - 100));
 }
 
 #[test]
@@ -437,7 +439,7 @@ fn shadow_amulet_glimmer_cape_and_shadow_blade_invis_and_barrier() {
     s.hero(hero)
         .use_item_on(ItemId::SHADOW_AMULET, hero)
         .until_cast();
-    assert!((s.view(hero).move_speed.raw - ms0.mul_ratio(65, 100).raw).abs() <= 1);
+    assert_eq!(s.view(hero).move_speed, ms0.scale_pct(65));
     s.wait_for_status(hero, StatusFlags::INVISIBLE, 1.6.s());
     assert!(!s.can_see(foe, hero));
 
@@ -633,7 +635,7 @@ fn smoke_of_deceit_spread_break_and_ward_placement_cooldowns() {
     s.expect_effect(u1, EffectId::RUNE_DISGUISE);
     s.expect_effect(ally, EffectId::RUNE_DISGUISE);
     s.expect_no_effect(late, EffectId::RUNE_DISGUISE);
-    assert!((s.view(ally).move_speed.raw - a_ms0.mul_ratio(125, 100).raw).abs() <= 1);
+    assert_eq!(s.view(ally).move_speed, a_ms0.scale_pct(125));
     assert!(!s.can_see(foe_gem, u1));
 
     s.hero(late).at(arena_east(-150));
@@ -1243,14 +1245,14 @@ fn hurricane_pike_on_bkb_enemy_pushes_caster_only() {
     s.hero(drow).use_item_on(ItemId::HURRICANE_PIKE, axe);
     s.advance(0.8.s());
 
-    // Caster spends 150 mana, is pushed ~450u west, and gains unlimited-range buff; BKB Axe stays put.
+    // Caster spends 150 mana, is pushed enemy_length (425) west, and gains unlimited-range buff; BKB Axe stays put.
     s.observe(drow).mana.assert_le(mana_before - 120);
     s.observe(drow)
         .pos
-        .assert_near(origin + Vec2::from_ints(-450, 0), Fixed::from_int(60));
+        .assert_eq(origin + Vec2::from_ints(-425, 0));
     s.observe(axe)
         .pos
-        .assert_near(axe_start, Fixed::from_int(25));
+        .assert_eq(axe_start);
     s.observe(drow)
         .has_effect(EffectId::HURRICANE_PIKE_RANGE)
         .assert_true();

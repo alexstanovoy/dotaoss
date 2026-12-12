@@ -20,7 +20,7 @@ use bota_proto::{
 };
 use bota_testkit::{
     ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, arena_offset,
-    dist, dist_units, item,
+    dist_units, item,
 };
 
 use crate::{craft_other_neutral, sf_neutral, sf_neutral_at, sf_neutral_with, try_use_neutral};
@@ -833,7 +833,7 @@ fn demonic_archers_haste_allied_lane_creeps_within_their_aura_without_stacking()
     let hasted_ms = s.unit_view(creep).move_speed;
     let ratio_pct = (hasted_ms.raw as i64 * 100) / (base_ms.raw as i64);
     // One +9% aura: 109% of the base, to a fixed-point step.
-    assert!((hasted_ms.raw - base_ms.mul_ratio(109, 100).raw).abs() <= 1);
+    assert_eq!(hasted_ms, base_ms.scale_pct(109));
     assert!(
         ratio_pct == 109,
         "two Archers' haste aura does not stack (single +9%): ratio={ratio_pct}%"
@@ -1269,7 +1269,7 @@ fn fallen_sky_landing_relocates_through_the_movement_system() {
         ev.all().any(|e| matches!(e.kind, EventKind::PositionDiscontinuity { entity, .. } if entity == rad_id)),
         "Fallen Sky landing emits PositionDiscontinuity"
     );
-    s.expect_near(rad, aim, 20);
+    s.observe(rad).pos.assert_eq(aim);
 }
 
 #[test]
@@ -2612,7 +2612,8 @@ fn metamorphic_mandible_reduces_total_armor_not_only_base() {
     .build();
     let armor0 = s.view(sven).armor;
     s.hero(sven).use_neutral().until_cast();
-    assert_eq!(armor0 - s.view(sven).armor, armor0.scale_pct(30), "Metamorphic Mandible reduces 30% of total armor");
+    // Quantize the remaining armor once, after applying the 30% reduction.
+    s.observe(sven).armor.assert_in(bota_testkit::Interval::ratio(armor0, 70, 100));
 }
 
 #[test]
@@ -2838,7 +2839,6 @@ fn seeds_of_serenity_grants_25pct_caster_hp_regen_aura() {
 }
 
 #[test]
-#[allow(clippy::float_arithmetic)]
 fn stonefeather_satchel_scales_self_force_staff_distance() {
     let (mut s, [lion, _]) = TestServer::arena([
         Seat::rad(HeroId::LION)
@@ -2855,24 +2855,20 @@ fn stonefeather_satchel_scales_self_force_staff_distance() {
     .build();
 
     let p0 = s.view(lion).pos;
+    let heading = s.view(lion).facing;
     s.hero(lion)
         .use_item_on(ItemId::FORCE_STAFF, lion)
         .until_cast();
     s.wait_forced_move_end(lion);
-    let dist_mode_1 = dist(s.view(lion).pos, p0);
+    assert_eq!(s.view(lion).pos, bota_core::point_ahead(p0, heading, Fixed::from_int(600).scale_pct(130)), "Feathers");
 
     s.hero(lion).at(RIVER).refresh_hero(true, true);
     s.hero(lion).use_neutral().until_cast();
     let p1 = s.view(lion).pos;
+    let heading = s.view(lion).facing;
     s.hero(lion)
         .use_item_on(ItemId::FORCE_STAFF, lion)
         .until_cast();
     s.wait_forced_move_end(lion);
-    let dist_mode_2 = dist(s.view(lion).pos, p1);
-
-    assert!(
-        (dist_mode_1 - 780.0).abs() < 1e-3,
-        "Feathers: {dist_mode_1}"
-    );
-    assert!((dist_mode_2 - 420.0).abs() < 1e-3, "Rocks: {dist_mode_2}");
+    assert_eq!(s.view(lion).pos, bota_core::point_ahead(p1, heading, Fixed::from_int(600).scale_pct(70)), "Rocks");
 }

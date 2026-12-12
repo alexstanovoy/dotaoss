@@ -9,7 +9,7 @@ use bota_proto::{
 };
 use bota_testkit::{
     ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, item, neutral_tier_of,
-    offset,
+    offset, Interval, Rounding,
 };
 
 fn support_arena() -> (TestServer, [SeatHandle; 3]) {
@@ -32,10 +32,10 @@ fn headdress_basilius_and_buckler_auras_linger_dedup_and_backpack() {
     let (ally_reg0, foe_reg0) = (s.view(ally).hp_regen, s.view(foe).hp_regen);
     s.hero(c).item("item_headdress");
     s.advance(100.ms());
-    assert_eq!(s.view(ally).hp_regen - ally_reg0, Fixed::from_ratio(2, 30).mul_ratio(30, 1));
+    Interval::regen(&s, Fixed::from_int(2), Rounding::Floor).assert_contains(s.view(ally).hp_regen - ally_reg0, "passive regen");
     assert_eq!(s.view(foe).hp_regen, foe_reg0);
     s.hero(ally).at(arena_east(-2500));
-    assert_eq!(s.view(ally).hp_regen - ally_reg0, Fixed::from_ratio(2, 30).mul_ratio(30, 1));
+    Interval::regen(&s, Fixed::from_int(2), Rounding::Floor).assert_contains(s.view(ally).hp_regen - ally_reg0, "passive regen");
     s.advance(0.6.s());
     assert_eq!(s.view(ally).hp_regen, ally_reg0);
 
@@ -44,7 +44,7 @@ fn headdress_basilius_and_buckler_auras_linger_dedup_and_backpack() {
     s2.hero(c2).item("item_ring_of_basilius");
     s2.advance(100.ms());
     let shared_mreg = s2.view(ally2).mana_regen;
-    assert_eq!(shared_mreg - mreg0, Fixed::from_ratio(1, 30).mul_ratio(30, 1));
+    Interval::regen(&s2, Fixed::from_int(1), Rounding::Floor).assert_contains(shared_mreg - mreg0, "passive regen");
     s2.hero(c2).item("item_ring_of_basilius");
     s2.advance(100.ms());
     assert_eq!(s2.view(ally2).mana_regen, shared_mreg);
@@ -123,7 +123,7 @@ fn aura_aoe_expansion_with_shivas_and_vladmirs_offering_lifesteal() {
     assert_eq!(s.view(ally).hp_regen, reg0);
     s.hero(c).item("item_shivas_guard");
     s.advance(100.ms());
-    assert_eq!(s.view(ally).hp_regen - reg0, Fixed::from_ratio(2, 30).mul_ratio(30, 1));
+    Interval::regen(&s, Fixed::from_int(2), Rounding::Floor).assert_contains(s.view(ally).hp_regen - reg0, "passive regen");
     s.hero(c).backpack("item_shivas_guard", 0);
     s.advance(0.6.s());
     assert_eq!(s.view(ally).hp_regen, reg0);
@@ -138,7 +138,7 @@ fn aura_aoe_expansion_with_shivas_and_vladmirs_offering_lifesteal() {
     sv.advance(100.ms());
     assert!(sv.view(ally_v).attack_damage > d0);
     assert_eq!(sv.view(ally_v).armor - ar0, Fixed::ONE);
-    assert_eq!(sv.view(ally_v).mana_regen - mr0, Fixed::from_ratio(1, 30).mul_ratio(30, 1));
+    Interval::regen(&sv, Fixed::from_int(1), Rounding::Floor).assert_contains(sv.view(ally_v).mana_regen - mr0, "passive regen");
     let fpos = sv.view(foe_v).pos;
     sv.hero(ally_v).at(offset(fpos, -250, 0)).set_pools(25, 100);
     let hp0 = sv.view(ally_v).hp;
@@ -557,13 +557,13 @@ fn tranquil_boots_break_repair_illusions_and_stash_disassembly() {
     s.hero(c).item("item_tranquil_boots");
     let (ok_ms, ok_reg) = (s.view(c).move_speed, s.view(c).hp_regen);
     // Tranquil Boots add 14 HP/s. The wire displays the truncated frame gain times 30.
-    assert_eq!(ok_reg - base_reg, Fixed::from_ratio(14, 30).mul_ratio(30, 1));
+    Interval::regen(&s, Fixed::from_int(14), Rounding::Floor).assert_contains(ok_reg - base_reg, "passive regen");
 
     s.hero(f).damage_on(c, 40, DamageKind::Magical);
     assert_eq!(s.view(c).hp_regen, ok_reg);
     s.hero(f).attack(c).until_hit();
     s.hero(f).at(arena_east(1200)).hold();
-    assert_eq!(s.view(c).hp_regen - base_reg, Fixed::from_ratio(2, 30).mul_ratio(30, 1));
+    Interval::regen(&s, Fixed::from_int(2), Rounding::Floor).assert_contains(s.view(c).hp_regen - base_reg, "passive regen");
     assert_eq!(ok_ms - s.view(c).move_speed, Fixed::from_int(25));
 
     s.hero(c).refresh();

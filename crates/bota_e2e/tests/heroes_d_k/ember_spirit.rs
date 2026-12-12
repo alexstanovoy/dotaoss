@@ -136,6 +136,7 @@ fn searing_chains_roots_deals_dot_and_picks_only_eligible_units() {
 fn sleight_of_fist_slashes_invulnerably_returns_and_supports_l25r_charges() {
     let (mut s, [ember, foe1, foe2]) = TestServer::arena([
         Seat::rad(HeroId::EMBER_SPIRIT)
+            .passive()
             .level(25)
             .skills(&[(Ab::SEARING_CHAINS, 4), (Ab::SLEIGHT_OF_FIST, 4)]),
         Seat::dire(HeroId::PUDGE).east(400).passive(),
@@ -154,7 +155,7 @@ fn sleight_of_fist_slashes_invulnerably_returns_and_supports_l25r_charges() {
     });
     log.damaged(foe1).assert_any();
     log.damaged(foe2).assert_any();
-    s.expect_near(ember, start, 32);
+    s.observe(ember).pos.assert_eq(start);
 
     // L25R grants 2 Sleight of Fist charges.
     s.hero(ember).talent(TalentSlot(7)).refresh();
@@ -352,7 +353,11 @@ fn fire_remnant_and_activate_charges_scepter_linked_level_and_dash() {
         s.wait_effect_end(ember, Ef::FIRE_REMNANT_DASH);
     });
     log.damaged(foe).assert_any();
-    s.expect_near(ember, arena_east(600), 64);
+    // The remnant lies inside Pudge. A landing on the target starts separating
+    // the two bodies, but still intersects his hull on the arrival frame.
+    s.observe(ember).pos.assert_within(arena_east(600), bota_testkit::Interval::data(
+        "Pudge target hull", Fixed::ZERO..=s.view(foe).bound,
+    ));
     assert!(mana0 - s.view(ember).mana >= 140);
 
     // Scepter raises max charges to 5 and cast range to 3000; Activate mana stays 150.
@@ -418,7 +423,7 @@ fn fire_remnant_shard_refunds_real_deaths_and_preserves_placement_cooldown() {
         .cast_on(Ab::ACTIVATE_FIRE_REMNANT, death_spot)
         .until_cast();
     s.wait_effect_end(ember, Ef::FIRE_REMNANT_DASH);
-    s.expect_near(ember, death_spot, 80);
+    s.observe(ember).pos.assert_eq(death_spot);
 }
 
 #[test]
@@ -462,7 +467,7 @@ fn activate_routes_nearest_next_and_sends_the_aimed_remnant_last() {
         CausalEvent::damaged(c0, Ab::ACTIVATE_FIRE_REMNANT),
         CausalEvent::damaged(c3, Ab::ACTIVATE_FIRE_REMNANT),
     ]);
-    s.expect_near(ember, p3, 32);
+    s.observe(ember).pos.assert_eq(p3);
 }
 
 #[test]
