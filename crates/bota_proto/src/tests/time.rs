@@ -95,3 +95,72 @@ fn game_clock_shifts_do_not_change_the_match_instant() {
     view.tick = u32::MAX;
     assert_eq!(view.game_time(pregame), Err(NumberError::Overflow));
 }
+
+#[test]
+fn welcome_and_match_start_share_the_checked_rate_contract() {
+    use crate::{PlayerId, ServerMsg, TickMode};
+    let welcome = |tick_rate| ServerMsg::Welcome {
+        player_id: PlayerId(1),
+        slot: None,
+        tick_rate,
+        mode: TickMode::Lockstep,
+    };
+    assert_eq!(welcome(0).announced_rate(), Err(TickRateError::TooLow(0)));
+    let mut info = match_info();
+    info.tick_rate = 47;
+    let start = ServerMsg::MatchStart { info };
+    assert_eq!(
+        welcome(47).announced_rate().unwrap(),
+        Some(TickRate::new(47).unwrap())
+    );
+    assert_eq!(start.announced_rate(), welcome(47).announced_rate());
+}
+
+#[test]
+fn timed_cheats_reject_empty_and_overlong_durations_before_use() {
+    use crate::{Cheat, MAX_MODIFIER_TICKS, ModifierSpec, RejectReason, Target};
+    for ticks in [0, 1, MAX_MODIFIER_TICKS, MAX_MODIFIER_TICKS + 1] {
+        let target = Target::None;
+        let expected = if matches!(ticks, 1 | MAX_MODIFIER_TICKS) {
+            Ok(Some(Ticks::new(ticks)))
+        } else {
+            Err(RejectReason::BadCheat)
+        };
+        for cheat in [
+            Cheat::ApplyModifier {
+                target,
+                spec: ModifierSpec::NOMINAL,
+                ticks,
+            },
+            Cheat::Stun { target, ticks },
+            Cheat::SpellImmunity { target, ticks },
+            Cheat::Control {
+                target,
+                control: crate::ControlKind::Root,
+                ticks,
+            },
+            Cheat::Restore {
+                health_bp: 1,
+                mana_bp: 0,
+                ticks,
+            },
+        ] {
+            assert_eq!(cheat.modifier_duration(), expected);
+        }
+    }
+    assert_eq!(Cheat::Refresh.modifier_duration(), Ok(None));
+}
+
+#[test]
+fn draft_and_chat_delays_keep_their_clock_domains() {
+    use crate::{PickPhase, SayRefusal};
+    let phase = PickPhase::Tactical { left_ms: 1200 };
+    assert_eq!(phase.time_left(), Some(GameSpan::from_millis(1200)));
+    assert_eq!(PickPhase::Waiting.time_left(), None);
+    let limit = SayRefusal::TooFast { retry_in_ms: 701 };
+    assert_eq!(limit.retry_in_match(), Some(GameSpan::from_millis(701)));
+    assert_eq!(
+        limit.retry_on_host(),
+        Some(core::time::Duration::from_millis(701))
+    );
+}
