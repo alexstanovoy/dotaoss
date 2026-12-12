@@ -870,8 +870,8 @@ fn tempest_penalty_slow_miss_distance_independence_and_landed_damage() {
         s.advance(seconds.s());
         s.unit_view(d).move_speed
     };
-    // The penalty grows linearly to 35% in 24 seconds. Spawn, hold on the copy, teleport
-    // and hold on the main each spend one frame before the observation window.
+    // The penalty grows linearly to 35% in 24 seconds. Hold on the copy, then teleport,
+    // stop and hold on the main each spend one frame before the observation window.
     for sec in [6.0, 12.0, 18.0, 23.2] {
         let ms_near = speed_at(sec, 100);
         assert_eq!(ms_near, speed_at(sec, 3500));

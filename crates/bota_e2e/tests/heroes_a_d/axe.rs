@@ -42,7 +42,7 @@ fn axe_base_stats_one_man_army_solo_linger_illusions_break_and_armor_feed() {
     // Real ally within 700u lingers 3.0s (half at 1.5s, 0 after 3.0s), then refreshes when leaving.
     s.hero(ally).at(arena_east(200)).hold();
     s.advance(1.5.s());
-    // The arrival, hold and first active frame precede the 45-frame window.
+    // The arrival, stop and hold orders precede the 45-frame window.
     let half = fx(25) + (exp_str - fx(25)).mul_ratio(90 - 3 - 45, 90);
     assert_eq!(s.view(a).attributes.strength, half);
     s.advance(1.7.s());

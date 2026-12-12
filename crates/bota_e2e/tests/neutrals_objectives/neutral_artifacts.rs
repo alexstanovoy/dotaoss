@@ -2442,12 +2442,14 @@ fn ceremonial_robe_aura_reduces_magic_resistance_on_enemy_creeps() {
 
 #[test]
 fn dezun_bloodrite_aoe_pct_widens_dust_of_appearance_radius() {
+    // Keep the 1120 separation outside ordinary Dust's 1050 radius. Dota
+    // displaces a hero 500 west of the arena, so use its clear eastward line.
     let (mut s, [lina, axe]) = TestServer::arena([
         Seat::rad(HeroId::LINA)
-            .at(arena_offset(-500, 0))
+            .at(ARENA_WEST)
             .neutral(4, "item_dezun_bloodrite", None)
             .item(ItemId::DUST_OF_APPEARANCE),
-        Seat::dire(HeroId::AXE).at(arena_offset(620, 0)),
+        Seat::dire(HeroId::AXE).east(1120),
     ])
     .passive()
     .build();
