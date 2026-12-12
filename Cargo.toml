@@ -51,17 +51,17 @@ rustix = { version = "=1.1.6", default-features = false }
 getrandom = { version = "=0.4.3", default-features = false }
 # The Lua interpreter, sibling workspace repository.
 luagee = { version = "1.0.0", default-features = false }
-bota_client_core = { path = "crates/bota_client_core" }
-bota_core = { path = "crates/bota_core" }
-bota_derive = { path = "crates/bota_derive" }
-bota_proto = { path = "crates/bota_proto" }
-bota_replay = { path = "crates/bota_replay" }
+bota_client_core = { path = "crates/bota_client_core", version = "=0.1.0", default-features = false }
+bota_core = { path = "crates/bota_core", version = "=0.1.0", default-features = false }
+bota_derive = { path = "crates/bota_derive", version = "=0.1.0", default-features = false }
+bota_proto = { path = "crates/bota_proto", version = "=1.0.0", default-features = false }
+bota_replay = { path = "crates/bota_replay", version = "=0.1.0", default-features = false }
 radovid_proto = { path = "../radovid/crates/radovid_proto", default-features = false }
-bota_server = { path = "crates/bota_server", default-features = false }
-bota_testkit = { path = "crates/bota_testkit" }
-bota_wire = { path = "crates/bota_wire", default-features = false }
+bota_server = { path = "crates/bota_server", version = "=0.1.0", default-features = false }
+bota_testkit = { path = "crates/bota_testkit", version = "=0.1.0", default-features = false }
+bota_wire = { path = "crates/bota_wire", version = "=0.1.0", default-features = false }
 criterion = { version = "=0.8.2", default-features = false }
-bota_dev_features = { path = "crates/bota_dev_features" }
+bota_dev_features = { path = "crates/bota_dev_features", version = "=0.1.0", default-features = false }
 # Source 2 `.dem` replay decoder, sibling workspace repository (used only by `bota_brp_from_dem`).
 dotadem = { path = "../dotadem", default-features = false }
 ruzstd = { version = "0.9.1", default-features = false, features = ["std"] }

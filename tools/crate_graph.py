@@ -4,6 +4,7 @@
 from itertools import combinations
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -74,6 +75,10 @@ def declarations(package: dict) -> list[str]:
         kind = edge["kind"] or "normal"
         dep = edge["name"]
         if dep.startswith("bota_"):
+            if not re.fullmatch(r"=\d+\.\d+\.\d+(-[\w.-]+)?", edge["req"]):
+                problems.append(f"{name} -> {dep} requires an exact version")
+            if edge["uses_default_features"]:
+                problems.append(f"{name} -> {dep} enables default features")
             if dep[5:] not in allowed[kind]:
                 problems.append(f"{name} {kind} -> {dep}")
         elif kind == "normal":

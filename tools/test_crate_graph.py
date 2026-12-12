@@ -7,9 +7,18 @@ import crate_graph as graph
 
 class CrateGraph(unittest.TestCase):
     def package(self, name, dependency, kind=None, **kwargs):
+        kwargs.setdefault("req", "=1.0.0")
+        kwargs.setdefault("uses_default_features", False)
         return dict(name="bota_" + name, features={}, dependencies=[
             dict(name=dependency, kind=kind, features=[], **kwargs),
         ])
+
+    def test_a_workspace_edge_needs_an_exact_version_and_explicit_features(self):
+        package = self.package("core", "bota_proto", req="^1", uses_default_features=True)
+        self.assertIn("bota_core -> bota_proto requires an exact version", graph.declarations(package))
+        self.assertIn("bota_core -> bota_proto enables default features", graph.declarations(package))
+        pinned = self.package("core", "bota_proto", req="=1.0.0", uses_default_features=False)
+        self.assertEqual(graph.declarations(pinned), [])
 
     def test_an_optional_target_edge_is_checked_under_its_package_name(self):
         package = self.package("wire", "bota_core", rename="rules", optional=True, target="cfg(unix)")
