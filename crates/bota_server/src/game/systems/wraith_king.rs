@@ -9,6 +9,7 @@ use bota_proto::{
     Vec2,
 };
 
+use super::modifiers::ApplyCtx;
 use crate::engine::Entity;
 use crate::game::{
     Dispel, DispelPower, Landed, Level, Modifier, ModifierAllegiance, ModifierExtra, Prefer,
@@ -416,12 +417,13 @@ impl World {
                     let delayed =
                         Modifier::new(dot.kind, dot.source, dot.inflictor, Some(total_ticks))
                             .with_allegiance(ModifierAllegiance::Hostile)
-                            .with_ignore_sr(true)
                             .with_extra(ModifierExtra {
                                 periodic_first_beat: first_beat,
                                 ..ModifierExtra::default()
                             });
-                    self.put_stat_modifier(blow.target, delayed);
+                    // Both timers were resisted when the blast landed: they are the ticks it is staged for.
+                    self.apply_modifier(ApplyCtx::fixed(blow.target), delayed);
+                    self.ensure_stats(blow.target);
                 }
             }
             if blow.inflictor == Some(Inflictor::Ability(Ab::MORTAL_STRIKE))

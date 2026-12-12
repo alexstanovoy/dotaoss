@@ -48,6 +48,7 @@ pub const ABILITIES: &[AbilityDef] = &[
 pub const EFFECTS: &[EffectDef] = &[
     EffectDef {
         strong_dispellable: true,
+        resist: crate::Resist::Fixed,
         ..effect!(debuff, TINY_AVALANCHE_STUN)
     },
     effect!(debuff, TINY_TOSS),

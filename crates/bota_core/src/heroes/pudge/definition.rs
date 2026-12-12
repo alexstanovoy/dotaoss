@@ -5,7 +5,7 @@ hero_entry!(
         gathered(10, "modifier_pudge_innate_graft_flesh"),
         // Burns whoever wears it: the enemies in it and, never to death, its owner.
         EffectDef {
-            ignore_status_resistance: true,
+            resist: crate::Resist::Fixed,
             ..debuff(16, "modifier_pudge_rot")
         },
         buff(57, "modifier_pudge_flesh_heap_block"),

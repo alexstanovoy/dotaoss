@@ -66,7 +66,9 @@ const ABILITIES: &[AbilityDef] = &[
 ];
 
 const EFFECTS: &[EffectDef] = &[
-    effect!(dispellable_debuff, VENOMANCER_VENOMOUS_GALE).with_stat(stats::venomous_gale),
+    effect!(dispellable_debuff, VENOMANCER_VENOMOUS_GALE)
+        .with_stat(stats::venomous_gale)
+        .with_fixed_duration(),
     effect!(dispellable_debuff, VENOMANCER_SNAKEBITE),
     effect!(dispellable_debuff, VENOMANCER_POISON_STING)
         .with_stat(stats::poison_sting)

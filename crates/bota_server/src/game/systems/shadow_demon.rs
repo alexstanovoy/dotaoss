@@ -235,8 +235,7 @@ impl World {
             Some(caster),
             Some(Inflictor::Ability(Ab::DISRUPTION)),
             Some(duration),
-        )
-        .with_ignore_sr(true);
+        );
         let allegiance = self.spell_target_allegiance(caster, on);
         let hostile = allegiance == crate::game::ModifierAllegiance::Hostile;
         if hostile {

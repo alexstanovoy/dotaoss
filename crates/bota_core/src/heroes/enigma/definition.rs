@@ -90,7 +90,7 @@ const ABILITIES: &[AbilityDef] = &[
 ];
 
 const EFFECTS: &[EffectDef] = &[
-    effect!(dispellable_debuff, ENIGMA_MALEFICE),
+    effect!(dispellable_debuff, ENIGMA_MALEFICE).with_fixed_duration(),
     effect!(buff, ENIGMA_EIDOLON).with_stat(stats::eidolon),
     effect!(debuff, ENIGMA_MIDNIGHT_PULSE),
     effect!(debuff, ENIGMA_EVENT_HORIZON).with_stat(stats::event_horizon),

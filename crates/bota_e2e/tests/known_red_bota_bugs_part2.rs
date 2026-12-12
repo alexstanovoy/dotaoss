@@ -735,7 +735,6 @@ fn bota_bug_grimstroke_soulbind_pudge_dismember_does_not_pull_secondary() {
 /// - Root cause: `crates/bota_core/src/heroes/silencer/definition.rs:22`.
 /// - Bug class: Status Resistance exemption missing on EffectDef.
 #[test]
-#[ignore = "pv3 RED: W07 G-ARCH-2 status resistance"]
 fn bota_bug_silencer_last_word_delay_scales_with_status_resistance() {
     let (mut s, [sil, ursa]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_silencer"))
@@ -773,7 +772,6 @@ fn bota_bug_silencer_last_word_delay_scales_with_status_resistance() {
 /// - Root cause: `crates/bota_core/src/heroes/ancient_apparition/definition.rs:28`.
 /// - Bug class: Status Resistance exemption missing on EffectDef.
 #[test]
-#[ignore = "pv3 RED: W07 G-ARCH-2 status resistance"]
 fn bota_bug_ancient_apparition_cold_feet_countdown_scales_with_status_resistance() {
     let (mut s, [aa, ursa]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_ancient_apparition"))
@@ -810,7 +808,6 @@ fn bota_bug_ancient_apparition_cold_feet_countdown_scales_with_status_resistance
 /// - Root cause: `crates/bota_core/src/heroes/invoker/definition.rs:196`.
 /// - Bug class: Status Resistance exemption missing on EffectDef.
 #[test]
-#[ignore = "pv3 RED: W07 G-ARCH-2 status resistance"]
 fn bota_bug_invoker_cold_snap_duration_scales_with_status_resistance() {
     let (mut s, [inv, sb]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_invoker"))
@@ -851,7 +848,6 @@ fn bota_bug_invoker_cold_snap_duration_scales_with_status_resistance() {
 /// - Root cause: `crates/bota_core/src/heroes/doom_bringer/definition.rs:26`.
 /// - Bug class: Status Resistance exemption missing on EffectDef.
 #[test]
-#[ignore = "pv3 RED: W07 G-ARCH-2 status resistance"]
 fn bota_bug_doom_duration_and_dot_scale_with_status_resistance() {
     let (mut s, [doom, sb]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_doom_bringer"))
@@ -889,7 +885,6 @@ fn bota_bug_doom_duration_and_dot_scale_with_status_resistance() {
 /// - Root cause: `crates/bota_core/src/heroes/winter_wyvern/definition.rs:39`.
 /// - Bug class: Status Resistance exemption missing on EffectDef.
 #[test]
-#[ignore = "pv3 RED: W07 G-ARCH-2 status resistance"]
 fn bota_bug_winter_wyvern_winters_curse_scales_with_status_resistance() {
     let (mut s, [ww, sb, axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_winter_wyvern"))
@@ -930,7 +925,6 @@ fn bota_bug_winter_wyvern_winters_curse_scales_with_status_resistance() {
 /// - Root cause: `crates/bota_server/src/game/systems/grimstroke.rs:304`.
 /// - Bug class: Status Resistance not applied to custom runtime timer.
 #[test]
-#[ignore = "pv3 RED: W07 G-ARCH-2 status resistance"]
 fn bota_bug_grimstroke_phantoms_embrace_ignores_status_resistance() {
     let (mut s, [grim, sb]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_grimstroke"))

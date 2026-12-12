@@ -20,6 +20,7 @@ pub const EFFECTS: &[EffectDef] = &[
     effect!(buff, SHADOW_REALM_BUFF).with_stat(stats::shadow_realm_buff),
     EffectDef {
         per_source: true,
+        resist: crate::Resist::Fixed,
         ..effect!(dispellable_debuff, CURSED_CROWN)
     },
     effect!(buff, DARK_WILLOW_BEDLAM),

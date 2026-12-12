@@ -19,7 +19,7 @@ pub const EFFECTS: &[EffectDef] = &[
     effect!(dispellable_debuff, ARCANE_CURSE).with_stat(stats::arcane_curse),
     effect!(buff, GLAIVES_INT_BUFF),
     effect!(debuff, GLAIVES_INT_DEBUFF),
-    effect!(dispellable_debuff, LAST_WORD),
+    effect!(dispellable_debuff, LAST_WORD).with_fixed_duration(),
     effect!(dispellable_debuff, LAST_WORD_SILENCE),
     effect!(gathered, BRAIN_DRAIN_GAIN),
     EffectDef {

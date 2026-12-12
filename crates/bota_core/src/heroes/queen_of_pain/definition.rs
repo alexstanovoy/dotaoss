@@ -8,7 +8,7 @@ hero_entry!(
         SUCCUBUS
     ],
     &[
-        dispellable_debuff(153, "modifier_queenofpain_shadow_strike"),
+        dispellable_debuff(153, "modifier_queenofpain_shadow_strike").with_fixed_duration(),
         EffectDef {
             dispellable: false,
             stack: crate::StackPolicy::Multiple,

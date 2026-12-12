@@ -53,7 +53,9 @@ pub const ABILITIES: &[AbilityDef] = &[
 ];
 
 pub const EFFECTS: &[EffectDef] = &[
-    effect!(dispellable_debuff, POISON_TOUCH).with_stat(stats::poison_touch),
+    effect!(dispellable_debuff, POISON_TOUCH)
+        .with_stat(stats::poison_touch)
+        .with_fixed_duration(),
     EffectDef {
         strong_dispellable: true,
         ..effect!(debuff, POISON_TOUCH_HEX)

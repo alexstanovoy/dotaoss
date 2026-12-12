@@ -65,7 +65,7 @@ const EFFECTS: &[EffectDef] = &[
         ..effect!(buff, WRAITHFIRE_BLAST_SKELETON_BUFF).with_stat(stats::wraithfire_blast_skeleton_buff)
     },
     EffectDef {
-        ignore_status_resistance: true,
+        resist: crate::Resist::Fixed,
         ..effect!(dispellable_debuff, MORTAL_STRIKE_CURSE)
     },
     effect!(dispellable_debuff, REINCARNATE_SLOW).with_stat(stats::reincarnate_slow),
