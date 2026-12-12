@@ -15,7 +15,7 @@ use crate::game::{
 };
 
 use super::super::grenade::grenade_of;
-use super::flags::{apply_presence_flags, banish_out_of_world, hide_body};
+use super::flags::{apply_presence_flags, apply_states, banish_out_of_world, hide_body};
 use super::speed::scaled;
 use super::{
     BatPlan, StatCurve, StatsCx, Sums, Wearer, add_magic_resist_pct, held_elapsed, kept,
@@ -98,6 +98,7 @@ pub(super) fn add_modifiers<'a>(
             }
             _ => {}
         }
+        apply_states(now, sums, held.kind.held_states());
         fold_modifier(now, bat, sums, held, wearer, modifiers);
         if held.is_hostile() && now.attack_speed < as_before {
             sums.enemy_as_slow += as_before - now.attack_speed;
@@ -319,7 +320,6 @@ fn fold_modifier(
         | ModifierKind::StormboltHide
         | ModifierKind::VoodooSwitcheroo
         | ModifierKind::DeathSeekerHide
-        | ModifierKind::MantaPhase
         | ModifierKind::TricksOfTheTradePhase => banish_out_of_world(now, true),
         ModifierKind::SmokeScreen {
             miss_pct,
@@ -455,12 +455,6 @@ fn fold_modifier(
         } => {
             sums.hex_base_speed = Some(sums.hex_base_speed.map_or(140, |had| had.min(140)));
         }
-        ModifierKind::Control {
-            control: bota_core::Control::Ethereal,
-            ..
-        } => {
-            sums.ethereal_pct = Some(sums.ethereal_pct.unwrap_or(0));
-        }
         ModifierKind::GhostShroud {
             heal_bonus_pct,
             magic_resist_cut_pct,
@@ -484,15 +478,9 @@ fn fold_modifier(
         ModifierKind::Inspired {
             magic_resist_pct, ..
         } => add_magic_resist_pct(now, kept(wearer.illusion, magic_resist_pct), false),
-        ModifierKind::Shielded | ModifierKind::FountainInvulnerable => now.invulnerable = true,
         ModifierKind::Fountain { .. } if wearer.sheltered_by_fountain => {
             now.invulnerable = true;
             sums.min_pace_floor = sums.min_pace_floor.max(rules::COURIER_FOUNTAIN_SPEED);
-        }
-        ModifierKind::Phased => now.phased = true,
-        ModifierKind::Flying => {
-            now.flies = true;
-            now.flying_vision = true;
         }
         ModifierKind::FountainPassive => {
             now.accuracy = now.accuracy.or(Odds::percent(rules::FOUNTAIN_ACCURACY_PCT));
@@ -512,10 +500,6 @@ fn fold_modifier(
                 .ticks_total
                 .zip(held.ticks_left)
                 .is_some_and(|(total, left)| total.saturating_sub(left) >= INVISIBILITY_FADE_TICKS);
-        }
-        ModifierKind::RuneDisguise => {
-            now.hides = true;
-            now.true_sight_immune = true;
         }
         ModifierKind::LastWord { side, .. } => {
             now.vision_grant = Some((side, Fixed::from_int(300)));
@@ -600,16 +584,11 @@ fn fold_modifier(
             effect,
             fade_left,
             move_pct,
-            phased,
             ..
         } => {
             let glimmer = effect == EffectId::GLIMMER_CAPE_FADE;
-            if fade_left == 0 {
-                now.hides = true;
-                now.phased |= phased;
-                if glimmer && move_pct != 0 {
-                    now.move_speed += Fixed::from_int(move_pct);
-                }
+            if fade_left == 0 && glimmer && move_pct != 0 {
+                now.move_speed += Fixed::from_int(move_pct);
             }
             if !glimmer && move_pct != 0 {
                 sums.pace.change(move_pct);
@@ -618,13 +597,7 @@ fn fold_modifier(
         ModifierKind::DustRevealed { slow_pct } if slow_pct != 0 => {
             sums.dust_slow_pct = sums.dust_slow_pct.max(slow_pct);
         }
-        ModifierKind::SmokeOfDeceit { move_pct, .. } => {
-            now.hides = true;
-            now.true_sight_immune = true;
-            if move_pct != 0 {
-                sums.pace.change(move_pct);
-            }
-        }
+        ModifierKind::SmokeOfDeceit { move_pct, .. } if move_pct != 0 => sums.pace.change(move_pct),
         ModifierKind::CaduceusSlow { slow_pct, .. } => sums.pace.change(-slow_pct),
         ModifierKind::EchoSabreSlow {
             slow_pct,

@@ -1,40 +1,86 @@
-//! What a modifier holds on its bearer: the controls (stun, silence, root, ...) and the states other rules read.
+//! What a unit's modifiers hold it in: the controls (stun, silence, root, ...) and the states other rules
+//! read, all through [`World::unit_states`].
 
-use bota_core::ModifierKind;
+use bota_core::{Holding, ModifierKind, State};
 use bota_proto::AbilityId;
 
 use crate::engine::Entity;
 use crate::game::{Modifier, World, disabled_in};
 
+/// Whether a modifier holds its bearer helpless: stunned, hexed, feared, taunted or out of the world.
 pub(super) fn is_hard_disable_kind(kind: ModifierKind) -> bool {
-    kind.controls(bota_core::Control::Stun)
-        || kind.hexes()
-        || bota_core::control::is_taunt_effect(kind.effect_id())
-        || matches!(kind, ModifierKind::Cyclone { .. } | ModifierKind::Feared)
-        || matches!(
-            kind,
-            ModifierKind::StatMod { flags, .. } | ModifierKind::Periodic { flags, .. }
-                if flags.has(bota_core::ModFlags::FEARED)
-                    || flags.has(bota_core::ModFlags::OUT_OF_WORLD)
-                    || flags.has(bota_core::ModFlags::VISIBLE_OUT_OF_WORLD)
-        )
+    kind.held_states().intersects(
+        State::STUNNED
+            .union(State::HEXED)
+            .union(State::FEARED)
+            .union(State::OUT_OF_GAME),
+    ) || bota_core::control::is_taunt_effect(kind.effect_id())
+        || kind
+            .declarative_flags()
+            .has(bota_core::ModFlags::VISIBLE_OUT_OF_WORLD)
 }
 
 /// Whether `kind` explicitly sets the Dota `MODIFIER_STATE_TAUNTED` flag (as opposed to Duel on
 /// its caster or Ringmaster's Wheel mesmerize, which force actions/movement without `TAUNTED`).
 pub(crate) fn kind_taunts(kind: ModifierKind) -> bool {
-    matches!(kind, ModifierKind::Taunted { .. })
-        || matches!(
-            kind,
-            ModifierKind::StatMod { flags, .. } | ModifierKind::Periodic { flags, .. }
-                if flags.has(bota_core::ModFlags::TAUNTED)
-        )
+    kind.held_states().contains(State::TAUNTED)
 }
 
 impl World {
+    /// What one modifier holds its bearer in: the states of its kind and effect row, a leash it was put on
+    /// as, and a taunt only while its taunter can still be attacked. `immune` is the bearer's debuff immunity.
+    fn holding(&self, held: &Modifier, immune: bool) -> Holding {
+        let mut holding = held.kind.holding();
+        if held.is_leashed() {
+            holding.states |= State::LEASHED;
+        }
+        if holding.states.contains(State::TAUNTED) && self.taunt_source(held, immune).is_none() {
+            holding.states = holding.states.without(State::TAUNTED);
+        }
+        holding.dormant = held.is_hostile() && !held.pierces_immunity();
+        holding
+    }
+
+    /// The states the active modifiers of `entity` hold it in, with `motion` ([`bota_core::unit_states`]),
+    /// keeping only the effects `keep` passes.
+    fn states_where(
+        &self,
+        entity: Entity,
+        motion: State,
+        keep: impl Fn(&Modifier) -> bool,
+    ) -> State {
+        let immune = self.is_debuff_immune(entity);
+        let effects = self
+            .modifiers
+            .get(entity)
+            .into_iter()
+            .flat_map(|on_it| on_it.active())
+            .filter(|held| keep(held))
+            .map(|held| self.holding(held, immune));
+        bota_core::unit_states(effects, motion, immune)
+    }
+
+    /// Every state `entity` is in: what its modifiers hold it in, and what a push carrying it does.
+    pub fn unit_states(&self, entity: Entity) -> State {
+        self.states_where(entity, self.motion_states(entity), |_| true)
+    }
+
+    /// The states of `entity` a viewer of another side is told of: the wearer alone knows of a stun that
+    /// only its own effect tells ([`bota_core::disclosure::wearer_only_stun`]).
+    pub(crate) fn public_unit_states(&self, entity: Entity) -> State {
+        self.states_where(entity, self.motion_states(entity), |held| {
+            !bota_core::disclosure::wearer_only_stun(held.kind.effect_id())
+        })
+    }
+
+    /// The states the modifiers of `entity` alone hold it in.
+    fn effect_states(&self, entity: Entity) -> State {
+        self.states_where(entity, State::NONE, |_| true)
+    }
+
     pub fn controlled(&self, entity: Entity, control: bota_core::Control) -> bool {
-        self.working_modifiers(entity)
-            .any(|m| m.kind.controls(control))
+        self.effect_states(entity)
+            .contains(State::of_control(control))
     }
 
     /// Whether an entity is silenced.
@@ -44,19 +90,16 @@ impl World {
 
     /// Whether an entity is hexed (unsuppressed by Debuff Immunity).
     pub fn hexed(&self, entity: Entity) -> bool {
-        self.wears_state(entity, ModifierKind::hexes)
+        self.controlled(entity, bota_core::Control::Hex)
     }
 
     /// Whether an entity is leashed (blocks TP/Blink without cancelling non-TP channels).
     pub fn leashed(&self, entity: Entity) -> bool {
-        self.working_modifiers(entity).any(Modifier::is_leashed)
+        self.effect_states(entity).contains(State::LEASHED)
     }
 
     pub fn held(&self, entity: Entity) -> bool {
-        self.held_without_push(entity)
-            || self
-                .motion_states(entity)
-                .contains(bota_core::State::STUNNED)
+        self.held_without_push(entity) || self.motion_states(entity).contains(State::STUNNED)
     }
 
     fn has_hookshot_grip(&self, entity: Entity) -> bool {
@@ -67,7 +110,7 @@ impl World {
     /// self-cast movable Cyclone such as Wind Waker, which carries `StatusFlags::STUNNED` while
     /// allowing movement at its `movable_speed`).
     pub(crate) fn held_cannot_walk(&self, entity: Entity) -> bool {
-        if self.push.get(entity).is_some_and(|push| push.carries())
+        if self.motion_states(entity).contains(State::STUNNED)
             || self.has_hookshot_grip(entity)
             || self.landing_hold.binary_search(&entity).is_ok()
         {
@@ -92,7 +135,6 @@ impl World {
 
     fn held_without_push(&self, entity: Entity) -> bool {
         self.controlled(entity, bota_core::Control::Stun)
-            || self.has_hookshot_grip(entity)
             || self.landing_hold.binary_search(&entity).is_ok()
     }
 
@@ -120,19 +162,12 @@ impl World {
 
     /// Whether an entity is muted: it uses no item.
     pub fn muted(&self, entity: Entity) -> bool {
-        self.wears_state(entity, ModifierKind::mutes)
-    }
-
-    /// Whether an entity wears an active, unsuppressed modifier of a kind `state` holds for.
-    fn wears_state(&self, entity: Entity, state: fn(ModifierKind) -> bool) -> bool {
-        self.working_modifiers(entity).any(|held| state(held.kind))
+        self.controlled(entity, bota_core::Control::Mute)
     }
 
     /// Whether `entity` is broken (passives disabled).
     pub fn broken(&self, entity: Entity) -> bool {
-        self.modifiers
-            .get(entity)
-            .is_some_and(crate::game::has_break)
+        self.controlled(entity, bota_core::Control::Break)
     }
 
     /// Whether `unit` is currently Broken and `ability` is breakable per its [`bota_core::AbilityDef`].
@@ -149,7 +184,7 @@ impl World {
     /// Whether an entity is feared: it runs from whoever put the fear on,
     /// and neither swings nor casts until it lifts.
     pub fn feared(&self, entity: Entity) -> bool {
-        self.wears_state(entity, ModifierKind::fears)
+        self.effect_states(entity).contains(State::FEARED)
     }
 
     /// Whether this entity's seat explicitly suppresses idle/hold auto-attack acquisition
@@ -192,9 +227,7 @@ impl World {
     }
 
     pub(crate) fn taunt_source(&self, held: &Modifier, immune: bool) -> Option<Entity> {
-        if !bota_core::control::is_taunt_effect(held.kind.effect_id())
-            || !kind_taunts(held.kind)
-            || crate::game::modifier_suppressed_by_immunity(held, immune)
+        if !kind_taunts(held.kind) || crate::game::modifier_suppressed_by_immunity(held, immune)
         {
             return None;
         }
@@ -210,47 +243,15 @@ impl World {
         self.taunted_by(entity).is_some()
     }
 
-    /// The [`StatusFlags::CONTROLS`] one modifier holds on its bearer this tick: what each of
-    /// [`World::held`], [`World::feared`], [`World::silenced`], [`World::rooted`],
-    /// [`World::disarmed`], [`World::muted`], [`World::hexed`], [`World::broken`],
-    /// [`World::taunted`] and [`World::leashed`] reads of this modifier, so that a control is
-    /// told on exactly the effects that cause it. A hostile debuff `bearer_immune` keeps dormant
-    /// holds nothing: its timer runs and nothing else of it does.
+    /// The [`StatusFlags::CONTROLS`](bota_proto::StatusFlags::CONTROLS) one modifier holds on its
+    /// bearer this tick, as [`World::unit_states`] reads it, so that a control is told on exactly the
+    /// effects that cause it. A hostile debuff `bearer_immune` keeps dormant holds nothing: its timer runs
+    /// and nothing else of it does.
     pub(crate) fn held_controls(&self, held: &Modifier, bearer_immune: bool) -> u32 {
-        use bota_core::Control;
-        use bota_proto::StatusFlags as Flag;
-        if held.ticks_left == Some(0)
-            || crate::game::modifier_suppressed_by_immunity(held, bearer_immune)
-        {
+        if held.ticks_left == Some(0) {
             return 0;
         }
-        let kind = held.kind;
-        let control = |control| kind.controls(control);
-        [
-            (
-                kind.statuses() & Flag::STUNNED != 0
-                    || control(Control::Stun)
-                    || bota_core::control::is_grip_effect(kind.effect_id()),
-                Flag::STUNNED,
-            ),
-            (
-                kind.statuses() & Flag::FEARED != 0 || kind.fears(),
-                Flag::FEARED,
-            ),
-            (control(Control::Silence), Flag::SILENCED),
-            (control(Control::Root), Flag::ROOTED),
-            (control(Control::Disarm), Flag::DISARMED),
-            (kind.mutes(), Flag::MUTED),
-            (kind.hexes(), Flag::HEXED),
-            (kind.breaks(), Flag::BROKEN),
-            (
-                self.taunt_source(held, bearer_immune).is_some(),
-                Flag::TAUNTED,
-            ),
-            (held.is_leashed(), Flag::LEASHED),
-        ]
-        .into_iter()
-        .filter(|&(holds, _)| holds)
-        .fold(0, |bits, (_, flag)| bits | flag)
+        let states = bota_core::unit_states([self.holding(held, bearer_immune)], State::NONE, bearer_immune);
+        states.status_flags().bits & bota_proto::StatusFlags::CONTROLS
     }
 }

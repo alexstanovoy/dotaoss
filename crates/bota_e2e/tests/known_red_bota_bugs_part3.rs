@@ -155,7 +155,6 @@ fn bota_bug_spear_of_mars_secondary_knockback_does_not_stun() {
 /// `crates/bota_server/src/game/project.rs:3601` reports raw concealment as invisibility even
 /// when Track supplies True Sight. Bug class: client-visible status projection.
 #[test]
-#[ignore = "pv3 RED: W01 G-ARCH-1 unit states"]
 fn bota_bug_track_clears_invisible_status_during_windwalk() {
     let (mut s, [bounty, pudge]) = TestServer::arena([
         Seat::rad(HeroId::BOUNTY_HUNTER)

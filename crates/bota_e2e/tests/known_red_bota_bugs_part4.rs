@@ -48,7 +48,6 @@ fn bota_bug_flamebreak_knockback_does_not_stun() {
 /// `crates/bota_server/src/game/systems/stats.rs:3972` takes the common banish path,
 /// which lacks the split's stun. Rule class is item activation status.
 #[test]
-#[ignore = "pv3 RED: W01 G-ARCH-1 unit states"]
 fn bota_bug_manta_style_stuns_the_caster_during_split() {
     let (mut s, [axe]) =
         TestServer::arena([Seat::rad(HeroId::AXE).item("item_manta").passive()]).build();
@@ -255,7 +254,6 @@ fn bota_bug_spear_of_mars_phases_the_hero_it_carries() {
 /// `crates/bota_server/src/game/systems/stats.rs:4266` gates collision and invisibility on
 /// the same fade timer. Rule class is item status activation timing.
 #[test]
-#[ignore = "pv3 RED: W01 G-ARCH-1 unit states"]
 fn bota_bug_silver_edge_phases_its_user_during_fade() {
     let (mut s, [axe]) =
         TestServer::arena([Seat::rad(HeroId::AXE).item("item_silver_edge").passive()]).build();

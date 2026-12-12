@@ -1237,18 +1237,28 @@ impl World {
         );
         view.seen_by = self.seen_by_sides(viewer, entity, true);
         view.model_team_override = self.model_team.get(entity).copied();
-        let mut statuses = self.statuses_of(entity, stats);
-        if kind_def(kind).lane_creep
-            && self.infest_host_original_team(entity) == Some(view.team.enemy())
-        {
-            statuses |= StatusFlags::OPPOSITE_CREEP_MODEL;
-        }
         let private_stun = self.modifiers.get(entity).and_then(|modifiers| {
             modifiers
                 .active()
                 .find(|held| bota_core::disclosure::wearer_only_stun(held.kind.effect_id()))
         });
-        let wearer_only = statuses & StatusFlags::STUNNED == 0 && private_stun.is_some();
+        let states = self.unit_states(entity);
+        let wearer_only = private_stun.is_some()
+            && states.contains(bota_core::State::STUNNED)
+            && !self
+                .public_unit_states(entity)
+                .contains(bota_core::State::STUNNED);
+        let shown = if wearer_only {
+            states.without(bota_core::State::STUNNED)
+        } else {
+            states
+        };
+        let mut statuses = self.statuses_of(entity, stats, shown);
+        if kind_def(kind).lane_creep
+            && self.infest_host_original_team(entity) == Some(view.team.enemy())
+        {
+            statuses |= StatusFlags::OPPOSITE_CREEP_MODEL;
+        }
         view.statuses.bits =
             bota_core::disclosure::wearer_statuses(statuses, own_side, wearer_only);
         view.cast_rates = self.cast_rates_shown(viewer, entity, stats);
@@ -3676,47 +3686,43 @@ impl World {
             })
     }
 
-    /// The [`StatusFlags`] bits of a unit: what each of its modifiers does to
-    /// it ([`ModifierKind::statuses`](bota_core::ModifierKind::statuses)),
-    /// and whether it hides, cannot be hurt or channels.
-    fn statuses_of(&self, entity: Entity, stats: &crate::game::Stats) -> u32 {
-        let mut bits = 0;
-        let debuff_immune = self
-            .modifiers
-            .get(entity)
-            .is_some_and(crate::game::has_debuff_immunity);
-        for held in self
+    /// The [`StatusFlags`] bits of a unit in `states` ([`World::unit_states`]): the controls and
+    /// immunities its effects hold it in; what its stat block keeps of the states that change how it is
+    /// seen, hit and moved, which shims of hero kinds still set there too; whether its modifiers slow it or
+    /// hurt it over time; and whether it channels or casts.
+    fn statuses_of(&self, entity: Entity, stats: &crate::game::Stats, states: bota_core::State) -> u32 {
+        use bota_core::State;
+        let held = states
+            .without(
+                State::ETHEREAL
+                    .union(State::PHASED)
+                    .union(State::INVULNERABLE)
+                    .union(State::INVISIBLE)
+                    .union(State::OUT_OF_GAME)
+                    .union(State::HIDDEN_BODY)
+                    .union(State::TRUESIGHT_IMMUNE)
+                    .union(State::FLYING_MOVEMENT)
+                    .union(State::FLYING_VISION),
+            )
+            .status_flags()
+            .bits;
+        let immune = self.is_debuff_immune(entity);
+        let worn = self
             .modifiers
             .get(entity)
             .into_iter()
-            .flat_map(|on_it| on_it.active())
-        {
-            if crate::game::modifier_suppressed_by_immunity(held, debuff_immune) {
-                continue;
-            }
-            bits |= held.kind.statuses();
-        }
+            .flat_map(|on_it| on_it.working(immune))
+            .fold(0, |bits, held| bits | held.kind.wears_down());
+        let mut bits = held | worn;
         for (set, flag) in [
-            (
-                self.push.get(entity).is_some_and(|p| p.carries()),
-                StatusFlags::STUNNED,
-            ),
             (stats.hides, StatusFlags::INVISIBLE),
             (stats.invulnerable, StatusFlags::INVULNERABLE),
             (stats.song_sleep_only, StatusFlags::SONG_SLEEP_ONLY),
             (stats.spell_immune, StatusFlags::MAGIC_IMMUNE),
             (self.is_channelling(entity), StatusFlags::CHANNELLING),
             (self.cast_of(entity).is_some(), StatusFlags::CASTING),
-            (self.silenced(entity), StatusFlags::SILENCED),
-            (self.rooted(entity), StatusFlags::ROOTED),
             (self.disarmed(entity), StatusFlags::DISARMED),
-            (self.muted(entity), StatusFlags::MUTED),
-            (self.hexed(entity), StatusFlags::HEXED),
-            (self.broken(entity), StatusFlags::BROKEN),
-            (self.taunted(entity), StatusFlags::TAUNTED),
-            (self.leashed(entity), StatusFlags::LEASHED),
             (stats.ethereal, StatusFlags::ETHEREAL),
-            (debuff_immune, StatusFlags::DEBUFF_IMMUNE),
             (stats.phased, StatusFlags::PHASED),
             (
                 stats.flies || stats.unobstructed_movement,

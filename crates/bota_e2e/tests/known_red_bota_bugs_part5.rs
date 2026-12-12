@@ -485,7 +485,6 @@ fn bota_bug_ceaseless_dirge_starts_on_cooldown() {
 /// Dota disarms a respawned hero during fountain protection. The protection in
 /// `crates/bota_server/src/game/systems/stats.rs:4138` sets only invulnerability.
 #[test]
-#[ignore = "pv3 RED: W01 G-ARCH-1 unit states"]
 fn bota_bug_fountain_respawn_protection_disarms_the_hero() {
     let (mut s, [antimage, sven]) = TestServer::arena([
         Seat::rad(HeroId::ANTIMAGE).passive(),

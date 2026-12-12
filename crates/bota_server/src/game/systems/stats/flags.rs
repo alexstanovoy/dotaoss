@@ -1,10 +1,26 @@
-//! The status flags a modifier or an effect sets on a unit's stats: what hides, phases, banishes or protects it.
+//! The states a unit's modifiers hold it in, as its stat block keeps them: what hides, phases, banishes or
+//! protects it.
 
-use bota_core::Odds;
+use bota_core::{Odds, State};
 
 use crate::game::Stats;
 
 use super::Sums;
+
+/// Keeps on the stat block the states one modifier holds ([`bota_core::ModifierKind::held_states`]).
+pub(super) fn apply_states(now: &mut Stats, sums: &mut Sums, held: State) {
+    now.phased |= held.contains(State::PHASED);
+    now.invulnerable |= held.contains(State::INVULNERABLE);
+    now.hides |= held.intersects(State::INVISIBLE.union(State::CONCEALED));
+    now.hidden_body |= held.contains(State::HIDDEN_BODY);
+    now.true_sight_immune |= held.contains(State::TRUESIGHT_IMMUNE);
+    now.out_of_world |= held.contains(State::OUT_OF_GAME);
+    now.flies |= held.contains(State::FLYING_MOVEMENT);
+    now.flying_vision |= held.contains(State::FLYING_VISION);
+    if held.contains(State::ETHEREAL) {
+        sums.ethereal_pct.get_or_insert(0);
+    }
+}
 
 pub(super) fn hide_body(now: &mut Stats) {
     now.hidden_body = true;
@@ -19,36 +35,23 @@ pub(super) fn banish_out_of_world(now: &mut Stats, phased: bool) {
     now.phased |= phased;
 }
 
+/// What a modifier's flags do besides the states they hold ([`apply_states`]): walking through trees,
+/// blinding, letting magic through, striking true, moving unobstructed and blocking heals.
 pub(super) fn apply_presence_flags(now: &mut Stats, sums: &mut Sums, flags: bota_core::ModFlags) {
     if flags == bota_core::ModFlags::NONE {
         return;
     }
     now.tree_walking |= flags.has(bota_core::ModFlags::TREE_WALKING);
-    now.phased |= flags.has(bota_core::ModFlags::PHASED);
     sums.zero_vision |= flags.has(bota_core::ModFlags::ZERO_VISION);
-    now.invulnerable |= flags.has(bota_core::ModFlags::INVULNERABLE);
     if flags.has(bota_core::ModFlags::ETHEREAL) {
         sums.ethereal_pct = Some(sums.ethereal_pct.map_or(40, |had| had.max(40)));
     }
-    now.hides |= flags.has(bota_core::ModFlags::INVISIBLE);
-    now.true_sight_immune |= flags.has(bota_core::ModFlags::TRUE_SIGHT_IMMUNE);
     if flags.has(bota_core::ModFlags::TRUE_STRIKE) {
         now.accuracy = now.accuracy.or(Odds::percent(100));
     }
-    now.flies |= flags.has(bota_core::ModFlags::FLIES);
-    now.flying_vision |= flags.has(bota_core::ModFlags::FLYING_VISION);
     if flags.has(bota_core::ModFlags::FREE_PATHING) {
         now.unobstructed_movement = true;
         now.tree_walking = true;
-        now.phased = true;
-    }
-    if flags.has(bota_core::ModFlags::OUT_OF_WORLD) {
-        now.out_of_world = true;
-        now.invulnerable = true;
-        if !flags.has(bota_core::ModFlags::VISIBLE_OUT_OF_WORLD) {
-            hide_body(now);
-        }
-        now.phased = true;
     }
     if flags.has(bota_core::ModFlags::DISABLE_HEALING) {
         sums.restoration_blocked = true;

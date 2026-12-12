@@ -197,7 +197,11 @@ fn track_pierces_bkb_true_sight_amp_and_kill_gold_plus_big_game_hunter() {
         .use_item(ItemId::SHADOW_BLADE)
         .until_completed()
         .hold();
-    s.wait_until(1.5.s(), "foe invisible", |s| s.view(foe).is_invisible());
+    s.wait_effect(foe, Ef::SHADOW_BLADE_INVIS);
+    s.advance(500.ms());
+    // Track ends the invisibility of whoever it marks, as Dota 7.42a reports it on its own view
+    // (known_red_bota_bugs_part3::bota_bug_track_clears_invisible_status_during_windwalk).
+    assert!(!s.view(foe).is_invisible());
     assert!(s.view_of(b).seat_hero(foe).is_some());
 
     s.hero(foe).set_pools(1, 100);
