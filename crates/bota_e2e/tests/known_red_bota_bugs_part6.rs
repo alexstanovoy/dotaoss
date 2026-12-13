@@ -189,7 +189,7 @@ fn bota_bug_onslaught_suppresses_walking_speed_during_the_rush() {
     // The walk speed exported by build 6997 has a 0.001 positive floor.
     s.observe(primal_beast)
         .move_speed
-        .assert_near(fixed!(0.001), bota_proto::Fixed::from_ratio(1, 65536));
+        .assert_eq(bota_proto::Fixed::from_ratio(1, 1000));
 }
 
 /// Dota stuns Alchemist during Chemical Rage's 350 ms transformation.
@@ -264,9 +264,7 @@ fn bota_bug_will_o_wisp_limits_movement_speed_during_hypnosis() {
         .cast_on(Ab::WILL_O_WISP, arena_east(145))
         .until_effect(foe, Ef::WILL_O_WISP);
     s.advance(100.ms());
-    s.observe(foe)
-        .move_speed
-        .assert_near(fixed!(60), fixed!(0.001));
+    s.observe(foe).move_speed.assert_eq(fixed!(60));
 }
 
 /// Berserker's Sabatons add active armor once their strength ramp completes.
@@ -285,9 +283,7 @@ fn bota_bug_berserkers_sabatons_delay_the_bonus_armor() {
     s.advance(166.ms());
     s.observe(axe).phased.assert_true();
     // Level 18 Axe with the Sabatons' passive armor has 17.25 armor.
-    s.observe(axe)
-        .armor
-        .assert_near(fixed!(17.25), fixed!(0.001));
+    s.observe(axe).armor.assert_eq(fixed!(17.25));
 }
 
 /// Wolf Bite spends the cast even if there is no learned Shapeshift to give the ally.
@@ -434,7 +430,7 @@ fn bota_bug_acid_spray_leaves_illusion_armor_intact() {
     // Sven's 18 agility and Manta's 26 agility give the copy 44/6 armor.
     s.observe(illusion)
         .armor
-        .assert_near(fixed!(7.3333), fixed!(0.001));
+        .assert_ratio(44, 6, "Sven 18 + Manta 26 agility / 6");
 }
 
 /// Dota completes Reality Rift while the target has Rage and starts its cooldown.
@@ -593,9 +589,7 @@ fn bota_bug_burrow_triples_scarab_metabolism_movement_bonus() {
     s.advance(166.ms());
     s.observe(nyx).rooted.assert_true();
     // Nyx has base speed 310 and gains 3 × (5 + 18) from Scarab Metabolism.
-    s.observe(nyx)
-        .move_speed
-        .assert_near(fixed!(379), fixed!(0.001));
+    s.observe(nyx).move_speed.assert_eq(fixed!(379));
 }
 
 /// Mind Flare refuses a lane creep with no mana pool (Dota 7.42a build 6997).

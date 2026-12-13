@@ -20,14 +20,12 @@ fn bota_bug_unit_target_cast_starts_from_too_far_away() {
     .passive()
     .build();
     s.hero(sven).cast_on(Ab::STORM_BOLT, pudge).until_cast();
-    s.observe(sven).pos.assert_near(
-        Vec2 {
-            x: ARENA_WEST.x + fixed!(281.667),
-            y: ARENA_WEST.y,
-        },
-        // 26 steps of 325/30. Round only the vector arithmetic.
-        fixed!(0.01),
-    );
+    // 26 steps of 325/30.
+    let step = bota_proto::Fixed::from_ratio(325, 30);
+    s.observe(sven).pos.assert_eq(Vec2 {
+        x: ARENA_WEST.x + bota_proto::Fixed { raw: step.raw * 26 },
+        y: ARENA_WEST.y,
+    });
 }
 
 /// The same cast at a small-hull target (Phantom Lancer, `DOTA_HULL_SIZE_SMALL`, radius 8) tells
@@ -46,14 +44,12 @@ fn unit_target_cast_reaches_to_a_small_targets_hull() {
     .passive()
     .build();
     s.hero(sven).cast_on(Ab::STORM_BOLT, lancer).until_cast();
-    s.observe(sven).pos.assert_near(
-        Vec2 {
-            x: ARENA_WEST.x + fixed!(292.5),
-            y: ARENA_WEST.y,
-        },
-        // 27 steps of 325/30. Round only the vector arithmetic.
-        fixed!(0.01),
-    );
+    // 27 steps of 325/30.
+    let step = bota_proto::Fixed::from_ratio(325, 30);
+    s.observe(sven).pos.assert_eq(Vec2 {
+        x: ARENA_WEST.x + bota_proto::Fixed { raw: step.raw * 27 },
+        y: ARENA_WEST.y,
+    });
 }
 
 /// A Blink Dagger landing where a hero's hull overlaps closed ground: Dota puts the hero on the
@@ -72,9 +68,7 @@ fn bota_bug_blink_onto_a_cliff_edge_keeps_the_hull_overlapping_it() {
         .use_item_on(ItemId::BLINK_DAGGER, Vec2::from_ints(8000, 5000))
         .until_cast();
     s.advance(100.ms());
-    s.observe(axe)
-        .pos
-        .assert_near(Vec2::from_ints(8032, 5024), fixed!(0.01));
+    s.observe(axe).pos.assert_eq(Vec2::from_ints(8032, 5024));
 }
 
 /// The same with a tree: aimed at (8250, 5000), 8 units above the tree at (8192, 4928) whose
@@ -98,5 +92,11 @@ fn bota_bug_blink_next_to_a_tree_keeps_the_hull_overlapping_it() {
         Vec2::from_ints(8250, 4992),
         fixed!(24) - bota_proto::Fixed::from_ratio(1, 65536),
     );
-    landing.assert_near(Vec2::from_ints(8250, 5000), fixed!(64));
+    landing.assert_within(
+        Vec2::from_ints(8250, 5000),
+        bota_testkit::Interval::data(
+            "adjacent clear GridNav cell",
+            bota_proto::Fixed::ZERO..=fixed!(64),
+        ),
+    );
 }

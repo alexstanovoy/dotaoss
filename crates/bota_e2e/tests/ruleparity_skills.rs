@@ -16,9 +16,7 @@ fn skills_spirit_bear_starts_with_1500_health_and_310_speed() {
     let bear = s.summoned(druid, Ab::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
     s.observe(bear).max_hp.assert_eq(1500);
     s.observe(bear).max_mana.assert_eq(300);
-    s.observe(bear)
-        .move_speed
-        .assert_near(fixed!(310), fixed!(0.001));
+    s.observe(bear).move_speed.assert_eq(fixed!(310));
 }
 
 #[test]
@@ -96,16 +94,12 @@ fn skills_infest_boosts_allied_movement_until_consume() {
     s.hero(naix).cast_on(Ab::INFEST, ally).until_cast();
     s.advance(166.ms());
     s.observe(naix).invulnerable.assert_true();
-    s.observe(ally)
-        .move_speed
-        .assert_near(fixed!(373.75), fixed!(0.001));
+    s.observe(ally).move_speed.assert_eq(fixed!(373.75));
     s.hero(naix).cast(Ab::CONSUME);
     s.wait_status_end(naix, bota_proto::StatusFlags::INVULNERABLE);
     s.advance(166.ms());
     s.observe(naix).invulnerable.assert_false();
-    s.observe(ally)
-        .move_speed
-        .assert_near(fixed!(325), fixed!(0.001));
+    s.observe(ally).move_speed.assert_eq(fixed!(325));
 }
 
 #[test]
@@ -178,7 +172,7 @@ fn skills_culling_blade_executes_through_borrowed_time() {
     s.observe(axe)
         .ability(Ab::CULLING_BLADE)
         .cooldown
-        .assert_near(0.ms(), 0.ms());
+        .assert_eq(0.ms());
 }
 
 #[test]
@@ -339,7 +333,7 @@ fn skills_rearm_refreshes_laser_but_keeps_blink_on_cooldown() {
     s.observe(tinker)
         .ability(Ab::LASER)
         .cooldown
-        .assert_near(0.ms(), 0.ms());
+        .assert_eq(0.ms());
     s.observe(tinker)
         .item(Item::BLINK_DAGGER)
         .cooldown
@@ -392,7 +386,7 @@ fn skills_bear_receives_a_scepter_and_starts_its_six_second_cooldown() {
     s.observe(bear)
         .item("item_ultimate_scepter")
         .cooldown
-        .assert_near(0.ms(), 0.ms());
+        .assert_eq(0.ms());
 }
 
 #[test]
@@ -565,9 +559,7 @@ fn skills_extra_infest_survives_a_strong_buff_dispel() {
     s.hero(naix).cast_on(Ab::INFEST, ally).until_cast();
     s.dispel(naix, true, true);
     s.observe(naix).invulnerable.assert_true();
-    s.observe(ally)
-        .move_speed
-        .assert_near(fixed!(373.75), fixed!(0.001));
+    s.observe(ally).move_speed.assert_eq(fixed!(373.75));
 }
 
 #[test]
@@ -590,7 +582,7 @@ fn skills_extra_scepter_infest_refuses_a_debuff_immune_enemy() {
     s.observe(naix)
         .ability(Ab::INFEST)
         .cooldown
-        .assert_near(0.ms(), 0.ms());
+        .assert_eq(0.ms());
     s.observe(naix).invulnerable.assert_false();
 }
 
@@ -633,9 +625,7 @@ fn skills_extra_tempest_double_shard_grants_invisibility_and_haste() {
     s.advance(3.s());
     s.observe(double).invisible.assert_true();
     s.observe(arc).invisible.assert_false();
-    s.observe(double)
-        .move_speed
-        .assert_near(fixed!(550), fixed!(0.001));
+    s.observe(double).move_speed.assert_eq(fixed!(550));
 }
 
 #[test]
@@ -901,7 +891,7 @@ fn skills_probe_supernova_preserves_quarter_pip_health_in_the_client_view() {
     s.observe(sun).alive.assert_true();
     s.observe(sun)
         .health_fraction
-        .assert_near(bota_proto::Fixed::from_ratio(23, 24), fixed!(0.01));
+        .assert_eq(bota_proto::Fixed::from_ratio(23, 24));
 }
 
 #[test]
@@ -929,7 +919,7 @@ fn skills_edges_culling_blade_executes_through_false_promise() {
     s.observe(axe)
         .ability(Ab::CULLING_BLADE)
         .cooldown
-        .assert_near(0.ms(), 0.ms());
+        .assert_eq(0.ms());
 }
 
 #[test]
@@ -977,7 +967,7 @@ fn skills_edges_infest_refuses_an_enemy_hero_without_scepter() {
     s.observe(naix)
         .ability(Ab::INFEST)
         .cooldown
-        .assert_near(0.ms(), 0.ms());
+        .assert_eq(0.ms());
 }
 
 #[test]

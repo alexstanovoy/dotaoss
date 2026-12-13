@@ -1621,7 +1621,9 @@ mod margins {
             max: Duration::from_millis(200),
         });
         assert!(
-            rust.contains(".cooldown.assert_in(bota_testkit::Interval::data(\"source\", 0.1.s()..=0.2.s()))"),
+            rust.contains(
+                ".cooldown.assert_in(bota_testkit::Interval::data(\"source\", 0.1.s()..=0.2.s()))"
+            ),
             "{rust}"
         );
     }

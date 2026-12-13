@@ -52,4 +52,4 @@ def check(base):
 
 
 if __name__ == "__main__":
-    check(sys.argv[1])
+    check(sys.argv[1] if len(sys.argv) > 1 else "HEAD")

@@ -75,9 +75,7 @@ fn bota_bug_meat_hook_drag_starts_without_a_jump() {
         .cast_on(Ab::MEAT_HOOK, arena_east(800))
         .until_damage_on(sven);
     s.advance(33.ms());
-    s.observe(sven)
-        .pos
-        .assert_near(arena_east(800), fixed!(0.01));
+    s.observe(sven).pos.assert_eq(arena_east(800));
 }
 
 /// Wandering Waters adds its bonus after percentage slows. An east-facing unit at
@@ -104,9 +102,13 @@ fn bota_bug_wandering_waters_bonus_is_added_after_percentage_slows() {
         .cast_on(Ab::CHAIN_FROST, pudge)
         .until_damage_on(pudge);
     s.advance(100.ms());
+    // Exact Q16.16 check: 280 * 0.35 + stream bonus from segment (160, -416).
     s.observe(pudge)
         .move_speed
-        .assert_near(fixed!(146.5586), fixed!(0.001));
+        .assert_in(bota_testkit::Interval::data(
+            "280 * 0.35 + 150 * ((160 / |(160, -416)| - 0.1) / 0.8) Q16.16 rounding",
+            fixed!(146.5585)..=fixed!(146.5587),
+        ));
 }
 
 /// A level-four wolf's 0.33 s attack point and 0.64 s backswing exceed its 0.9 s

@@ -992,11 +992,11 @@ fn blink_dagger_finds_clear_space_radially_around_blocked_tree() {
     s.observe(axe).pos.assert_within(
         tree,
         bota_testkit::Interval::data(
-            "planted tree plus hero hull, rounded up to a walk cell",
+            "tree footprint plus hero hull, rounded up to a walk cell",
             Fixed::ZERO
                 ..=Fixed::from_int(
                     bota_core::rules::TREE_RADIUS + bota_core::rules::WALK_CELL_SIZE,
-                ),
+                ) + s.view(axe).collision,
         ),
     );
 }
