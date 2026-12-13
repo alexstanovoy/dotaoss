@@ -1518,9 +1518,7 @@ impl World {
             self.strike_with_eligibility(entity, target, stats, effect, None, petrify);
             return true;
         }
-        if self.ability_in(entity, slot) == AbilityId::LIQUID_ICE
-            && self.can_delay_jakiro_liquid_ice(entity, slot, target, stats)
-        {
+        if self.can_delay_jakiro_liquid_ice(entity, slot, target, stats) {
             self.strike_with_eligibility(
                 entity,
                 target,

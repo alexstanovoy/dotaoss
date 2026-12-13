@@ -208,7 +208,11 @@ impl World {
         on: Entity,
         stats: &crate::game::Stats,
     ) -> bool {
-        if self.carried_level(caster, Ab::DOUBLE_TROUBLE) == 0
+        let Some(ability) = self.ability_state(caster, slot) else {
+            return false;
+        };
+        if ability.id != Ab::LIQUID_ICE
+            || self.carried_level(caster, Ab::DOUBLE_TROUBLE) == 0
             || self.wears_illusion(caster)
             || stats.projectile_speed.is_none()
             || !self.alive(caster)
@@ -220,14 +224,10 @@ impl World {
         {
             return false;
         }
-        let Some(ability) = self.ability_state(caster, slot) else {
-            return false;
-        };
         let Some(def) = bota_core::ability_def(ability.id) else {
             return false;
         };
-        if ability.id != Ab::LIQUID_ICE
-            || self.cast_blocked(caster, ability, def).is_some()
+        if self.cast_blocked(caster, ability, def).is_some()
             || (self.silenced(caster) && !def.cast_while_silenced())
             || self.short_of_mana_for_cast(caster, ability)
         {

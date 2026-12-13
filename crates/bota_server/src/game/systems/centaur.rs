@@ -50,6 +50,23 @@ impl World {
         self.centaur.carts.iter().any(|c| c.passenger == unit)
     }
 
+    /// Whether `unit`'s attack-immunity comes solely from riding Centaur's Hitch a Ride cart,
+    /// where the passenger remains able to attack normally (Dota 7.42a build 6997).
+    pub(crate) fn cart_only_ethereal(&self, unit: Entity) -> bool {
+        if !self.is_cart_passenger(unit) {
+            return false;
+        }
+        let immune = self.is_debuff_immune(unit);
+        !self.modifiers.get(unit).is_some_and(|mods| {
+            mods.working(immune).any(|held| {
+                held.kind.effect_id() != Ef::CENTAUR_CART
+                    && (held.kind.held_states().contains(bota_core::State::ETHEREAL)
+                        || crate::game::checked_item_modifier(held.kind)
+                            .is_some_and(|t| t.flags.has(ModFlags::ETHEREAL)))
+            })
+        })
+    }
+
     /// Q — Hoof Stomp: begins a 0.5s wind-up (allowing movement without disarming; Dota 7.42a
     /// build 6997) that pays its mana and detonates at the caster's position when the stomp lands.
     pub(crate) fn cast_hoof_stomp(&mut self, caster: Entity, level: usize) -> bool {
@@ -359,8 +376,13 @@ impl World {
     }
 
     /// Starts Work Horse's cooldown once its cart buff ends (except on hero reset/teardown).
-    pub(super) fn on_work_horse_ended(&mut self, unit: Entity, reason: RemovalReason) {
-        if reason == RemovalReason::Teardown {
+    pub(super) fn on_centaur_modifier_removed(
+        &mut self,
+        unit: Entity,
+        removed: &crate::game::Modifier,
+        reason: RemovalReason,
+    ) {
+        if removed.kind.effect_id() != Ef::CENTAUR_WORK_HORSE || reason == RemovalReason::Teardown {
             return;
         }
         let Some((at, level)) = self.abilities.get(unit).and_then(|book| {

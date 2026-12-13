@@ -173,26 +173,10 @@ impl World {
     pub fn disarmed(&self, entity: Entity) -> bool {
         self.demo_hidden.contains(entity)
             || self.controlled(entity, bota_core::Control::Disarm)
-            || self.ethereal_disarms(entity)
+            || (self.attack_immune(entity)
+                && !self.can_attack_ethereal(entity)
+                && !self.cart_only_ethereal(entity))
             || self.beyond_attack_leash(entity)
-    }
-
-    fn ethereal_disarms(&self, entity: Entity) -> bool {
-        if !self.attack_immune(entity) || self.can_attack_ethereal(entity) {
-            return false;
-        }
-        if !self.is_cart_passenger(entity) {
-            return true;
-        }
-        let immune = self.is_debuff_immune(entity);
-        self.modifiers.get(entity).is_some_and(|mods| {
-            mods.working(immune).any(|held| {
-                held.kind.effect_id() != bota_proto::EffectId::CENTAUR_CART
-                    && (held.kind.held_states().contains(bota_core::State::ETHEREAL)
-                        || crate::game::checked_item_modifier(held.kind)
-                            .is_some_and(|t| t.flags.has(bota_core::ModFlags::ETHEREAL)))
-            })
-        })
     }
 
     /// Whether no attack reaches an entity: an ethereal one (Dota's Ghost

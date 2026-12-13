@@ -179,9 +179,9 @@ impl World {
                     self.finish_magnetize(unit, source, reason == RemovalReason::Expired);
                 }
             }
-            EffectId::CENTAUR_WORK_HORSE => self.on_work_horse_ended(unit, reason),
             _ => {}
         }
+        self.on_centaur_modifier_removed(unit, removed, reason);
     }
 
     /// Deducts remaining Soul Ring temporary mana on any non-teardown removal (natural expiry,
