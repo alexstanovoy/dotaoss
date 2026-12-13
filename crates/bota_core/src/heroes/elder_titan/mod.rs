@@ -13,3 +13,17 @@ use crate::{
 };
 
 include!(concat!(env!("OUT_DIR"), "/hero_elder_titan.rs"));
+
+#[cfg(test)]
+#[test]
+fn astral_spirit_base_fields_follow_its_unit_row() {
+    let row = ASTRAL_SPIRIT;
+    for (field, actual) in [
+        ("StatusHealth", ASTRAL_SPIRIT_UNIT.max_hp),
+        ("MovementSpeed", ASTRAL_SPIRIT_UNIT.move_speed),
+        ("VisionDaytimeRange", ASTRAL_SPIRIT_UNIT.day_vision),
+        ("VisionNighttimeRange", ASTRAL_SPIRIT_UNIT.night_vision),
+    ] {
+        assert_eq!(actual, row.first(field).int(), "{} {field}", row.key);
+    }
+}

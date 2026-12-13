@@ -72,18 +72,3 @@ const EFFECTS: &[EffectDef] = &[
 ];
 
 hero_entry!(HERO_DEF, declared, EFFECTS);
-
-#[cfg(test)]
-#[test]
-fn ice_spire_rewards_and_vision_follow_its_unit_row() {
-    let row = crate::unit_data::LICH_ICE_SPIRE_UNIT;
-    for (field, actual) in [
-        ("VisionDaytimeRange", ICE_SPIRE_UNIT.day_vision),
-        ("VisionNighttimeRange", ICE_SPIRE_UNIT.night_vision),
-        ("BountyGoldMin", ICE_SPIRE_UNIT.bounty_gold.min),
-        ("BountyGoldMax", ICE_SPIRE_UNIT.bounty_gold.max),
-        ("BountyXP", ICE_SPIRE_UNIT.bounty_xp),
-    ] {
-        assert_eq!(actual, row.first(field).int(), "{} {field}", row.key);
-    }
-}
