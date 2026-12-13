@@ -370,9 +370,7 @@ fn bota_bug_wind_waker_casts_on_debuff_immune_enemy() {
 }
 
 /// Dota stuns the Firesnap Cookie recipient during the hop.
-/// `crates/bota_server/src/game/systems/snapfire.rs:367` starts the hop without a stun.
 #[test]
-#[ignore = "pv3 RED: W13 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_firesnap_cookie_stuns_its_jumper() {
     let (mut s, [snapfire, sven]) = TestServer::arena([
         Seat::rad(HeroId::SNAPFIRE)

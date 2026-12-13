@@ -1251,12 +1251,7 @@ fn bota_bug_earth_spirit_rolling_boulder_missing_rooted_and_phased() {
 ///
 /// - Dota `7.42a`: A gobbled ally moves to Snapfire's position `(8000, 5000)`, is NOT `stunned`,
 ///   and has `silenced, rooted, muted, disarmed, ethereal, invulnerable, invisible, phased`.
-/// - `bota`: `snapfire.rs:633` leaves the ally at their pre-gobble position `(8137, 5022)`,
-///   wrongly sets `stunned=true`, and omits `silenced`, `rooted`, `muted`, and `ethereal`.
-/// - Root cause: `crates/bota_server/src/game/systems/snapfire.rs:633`.
-/// - Bug class: Hero ability ModFlags & passenger position sync.
 #[test]
-#[ignore = "pv3 RED: W13 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_snapfire_gobble_up_wrong_flags_and_stale_position() {
     let (mut s, [snap, sven, _axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_snapfire"))

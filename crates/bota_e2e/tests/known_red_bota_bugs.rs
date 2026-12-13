@@ -127,10 +127,7 @@ fn bota_bug_lycan_shapeshift_transform_sets_stunned() {
 /// [Track 1 / Hunter #3] Snapfire Mortimer Kisses channel sets `phased`.
 ///
 /// - Dota `7.42a`: while channeling Mortimer Kisses, Snapfire has `phased == true`.
-/// - `bota`: `SNAPFIRE_MORTIMER_KISSES` uses `ModFlags::NONE` (`phased == false`).
-/// - Root cause: `crates/bota_server/src/game/systems/snapfire.rs:772`.
 #[test]
-#[ignore = "pv3 RED: W13 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_snapfire_mortimer_kisses_sets_phased() {
     let (mut s, [snap, _axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_snapfire"))

@@ -359,8 +359,17 @@ impl World {
         self.forget_walk(jumper);
         self.snapfire.hops.retain(|h| h.jumper != jumper);
         if self.snapfire.hops.len() >= MAX_COOKIE_HOPS {
-            self.snapfire.hops.remove(0);
+            let evicted = self.snapfire.hops.remove(0);
+            self.clear_cookie_hop_stun(evicted.caster, evicted.jumper);
         }
+        // Dota 7.42a build 6997: Firesnap Cookie stuns its jumper for the hop duration.
+        self.apply_ability_stat_mod(
+            jumper,
+            Mk::Stunned,
+            Some(caster),
+            Ab::FIRESNAP_COOKIE,
+            Some(u32::from(jump_ticks) + 1),
+        );
         let mut hop = CookieHop {
             caster,
             jumper,
@@ -616,21 +625,25 @@ impl World {
 
         self.apply_ability_mod(
             on,
-            Mk::state(
-                Ef::SNAPFIRE_GOBBLE_UP_UNIT,
-                ModFlags::OUT_OF_WORLD.and(ModFlags::STUNNED),
-            ),
+            Mk::Marker {
+                effect: Ef::SNAPFIRE_GOBBLE_UP_UNIT,
+            },
             Some(caster),
             Ab::GOBBLE_UP,
             Some(belly_ticks + 5),
         );
         self.apply_ability_mod(
             caster,
-            Mk::state(Ef::SNAPFIRE_GOBBLE_UP_BELLY, ModFlags::NONE),
+            Mk::Marker {
+                effect: Ef::SNAPFIRE_GOBBLE_UP_BELLY,
+            },
             Some(caster),
             Ab::GOBBLE_UP,
             Some(belly_ticks),
         );
+        if let Some(t) = self.transform.get_mut(on) {
+            t.step_to(uc.from);
+        }
         self.forget_walk(on);
         self.ensure_stats(on);
         self.ensure_stats(caster);
@@ -755,7 +768,9 @@ impl World {
     fn show_mortimer_channel(&mut self, caster: Entity, dur_ticks: u32) {
         self.apply_ability_mod(
             caster,
-            Mk::state(Ef::SNAPFIRE_MORTIMER_KISSES, ModFlags::NONE),
+            Mk::Marker {
+                effect: Ef::SNAPFIRE_MORTIMER_KISSES,
+            },
             Some(caster),
             Ab::MORTIMER_KISSES,
             Some(dur_ticks),
@@ -966,8 +981,17 @@ impl World {
         self.snapfire.hops = hops;
     }
 
+    fn clear_cookie_hop_stun(&mut self, caster: Entity, jumper: Entity) {
+        self.remove_stat_modifiers_where(jumper, RemovalReason::Consumed, |h| {
+            h.kind == Mk::Stunned
+                && h.inflictor == Some(Inflictor::Ability(Ab::FIRESNAP_COOKIE))
+                && h.source == Some(caster)
+        });
+    }
+
     fn advance_cookie_hop(&mut self, hop: &mut CookieHop) -> bool {
         if !self.alive(hop.jumper) {
+            self.clear_cookie_hop_stun(hop.caster, hop.jumper);
             return false;
         }
         hop.elapsed_ticks = hop.elapsed_ticks.saturating_add(1);
@@ -991,6 +1015,7 @@ impl World {
         self.forget_walk(hop.jumper);
 
         if hop.elapsed_ticks >= hop.total_ticks {
+            self.clear_cookie_hop_stun(hop.caster, hop.jumper);
             let land_pos = self.resolve_landing_for(hop.jumper, pos).at;
             if let Some(t) = self.transform.get_mut(hop.jumper) {
                 t.step_to(land_pos);
@@ -1194,9 +1219,17 @@ impl World {
 
     pub(crate) fn teardown_snapfire(&mut self, entity: Entity, full: bool) {
         self.mortimer_kisses_ends(entity, Target::None);
-        self.snapfire
-            .hops
-            .retain(|h| h.jumper != entity && (!full || h.caster != entity));
+        let mut dropped_hops = Vec::new();
+        self.snapfire.hops.retain(|h| {
+            let keep = h.jumper != entity && (!full || h.caster != entity);
+            if !keep {
+                dropped_hops.push((h.caster, h.jumper));
+            }
+            keep
+        });
+        for (caster, jumper) in dropped_hops {
+            self.clear_cookie_hop_stun(caster, jumper);
+        }
         self.snapfire.shredders.retain(|s| s.owner != entity);
         let mut released = Vec::new();
         self.snapfire.gobbles.retain(|g| {
