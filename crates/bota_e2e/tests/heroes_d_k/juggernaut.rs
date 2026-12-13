@@ -396,7 +396,8 @@ fn omnislash_invulnerability_invis_early_end_and_linkens_block() {
     assert_eq!(sf.view(foef).hp, invis_hp0);
     sf.expect_no_effect(jf, Ef::OMNISLASH);
 
-    // 3. Linken's Sphere blocks Omnislash on cast.
+    // 3. Linken's Sphere blocks Omnislash's initial slash, while Juggernaut still enters Omnislash
+    //    (Dota 7.42a build 6997).
     let (mut sl, [jl, fl]) = TestServer::arena([
         Seat::rad(HeroId::JUGGERNAUT)
             .level(25)
@@ -407,9 +408,11 @@ fn omnislash_invulnerability_invis_early_end_and_linkens_block() {
             .passive(),
     ])
     .build();
+    let hp0 = sl.view(fl).hp;
     sl.hero(jl).cast_on(Ab::OMNISLASH, fl).until_cast();
-    sl.advance(150.ms());
-    sl.expect_no_effect(jl, Ef::OMNISLASH);
+    assert!(!sl.view(fl).item_ready(ItemId::LINKENS_SPHERE));
+    assert_eq!(sl.view(fl).hp, hp0);
+    sl.expect_effect(jl, Ef::OMNISLASH);
 }
 
 #[test]
@@ -607,7 +610,6 @@ fn juggernaut_bladeform_fades_on_creep_damage() {
 /// Bladeform retains its full agility during the two-second linger. At level
 /// ten the twelve-stack bonus has a fractional part, also retained in 7.42a.
 #[test]
-#[ignore = "pv3 RED: open bota bug, Bladeform truncates agility during linger"]
 fn bota_bug_bladeform_keeps_fractional_agility_during_linger() {
     let (mut s, [jugg, nyx]) = TestServer::arena([
         Seat::rad(HeroId::JUGGERNAUT).level(10),
@@ -622,4 +624,55 @@ fn bota_bug_bladeform_keeps_fractional_agility_during_linger() {
     s.hero(nyx).attack(jugg).until_hit().stop();
     s.wait_effect(jugg, Ef::BLADEFORM_LINGER);
     assert_eq!(s.view(jugg).attributes.agility, before);
+}
+
+/// Taking hostile damage at 0 stacks resets Bladeform's 2.0s hero-relative stack timer rather than
+/// firing on global `world.tick % 60 == 0` boundaries (Dota 7.42a build 6997).
+#[test]
+fn juggernaut_bladeform_timer_resets_relative_to_damage_not_global_tick() {
+    let (mut s, [jugg, zeus]) = TestServer::arena([
+        Seat::rad(HeroId::JUGGERNAUT)
+            .at(ARENA_WEST)
+            .level(18)
+            .disarmed(),
+        Seat::dire(HeroId::ZEUS)
+            .east(350)
+            .level(18)
+            .learn(Ab::ARC_LIGHTNING, 1)
+            .disarmed(),
+    ])
+    .passive()
+    .build();
+
+    // Gain 1 stack, trigger linger with a real hit, and wait for linger to expire cleanly (0 stacks).
+    s.wait_stacks(jugg, Ef::BLADEFORM, 1);
+    s.hero(zeus)
+        .cast_on(Ab::ARC_LIGHTNING, jugg)
+        .until_effect(jugg, Ef::BLADEFORM_LINGER);
+    s.wait_effect_end(jugg, Ef::BLADEFORM_LINGER);
+    let base_ms = s.view(jugg).move_speed;
+    assert_eq!(s.view(jugg).effect_stacks(Ef::BLADEFORM).unwrap_or(0), 0);
+
+    // Wait 1.0s (halfway to stack #1), then deal hostile damage again to reset the hero-relative clock.
+    s.advance(1.0.s());
+    assert_eq!(s.view(jugg).effect_stacks(Ef::BLADEFORM).unwrap_or(0), 0);
+    s.hero(zeus).refresh();
+    let mark = s.checkpoint();
+    s.hero(zeus).cast_on(Ab::ARC_LIGHTNING, jugg);
+    s.wait_until(1.5.s(), "second Arc Lightning hits Juggernaut", |s| {
+        s.events_for(jugg)
+            .since(mark)
+            .damaged(jugg)
+            .positive()
+            .any()
+    });
+
+    // 1.2s after the second hit (>2.0s since linger ended, <2.0s since damage): still 0 stacks.
+    s.advance(1.2.s());
+    assert_eq!(s.view(jugg).effect_stacks(Ef::BLADEFORM).unwrap_or(0), 0);
+    assert_eq!(s.view(jugg).move_speed, base_ms);
+
+    // 1.0s later (2.2s after the second hit): the hero-relative 2.0s timer has granted stack #1.
+    s.advance(1.0.s());
+    assert_eq!(s.view(jugg).effect_stacks(Ef::BLADEFORM), Some(1));
 }

@@ -166,6 +166,9 @@ impl World {
         };
         let on = cast.target;
         let max_mana = self.stats.get(on).map_or(0, |s| s.max_mana.to_int());
+        if max_mana <= 0 {
+            return false;
+        }
         let dmg_pct = self.lv_int(caster, &NYX_ASSASSIN_JOLT_V.max_mana_as_damage_pct, level);
         let burn_val = self.lv(caster, &NYX_ASSASSIN_JOLT_V.mana_burn_pct, level);
         let damage =
@@ -223,7 +226,7 @@ impl World {
             for victim in victims {
                 self.apply_ability_stat_mod(
                     victim,
-                    Mk::state(Ef::STUNNED, ModFlags::STUNNED),
+                    Mk::Stunned,
                     Some(caster),
                     Ab::SPIKED_CARAPACE,
                     Some(stun_ticks),
@@ -267,7 +270,7 @@ impl World {
         }
         self.apply_ability_stat_mod(
             trig.attacker,
-            Mk::state(Ef::STUNNED, ModFlags::STUNNED),
+            Mk::Stunned,
             Some(trig.wearer),
             Ab::SPIKED_CARAPACE,
             Some(stun_ticks),
@@ -287,9 +290,7 @@ impl World {
             Mk::stat_mod(
                 Ef::NYX_BURROW,
                 self.laid_stat(Ef::NYX_BURROW, caster, 0).delta,
-                ModFlags::ROOTED
-                    .and(ModFlags::DISARMED)
-                    .and(ModFlags::INVISIBLE),
+                ModFlags::NONE,
             ),
             Some(caster),
             Ab::BURROW,
@@ -329,7 +330,7 @@ impl World {
             Mk::stat_mod(
                 Ef::NYX_VENDETTA,
                 self.laid_stat(Ef::NYX_VENDETTA, caster, level).delta,
-                ModFlags::INVISIBLE.and(ModFlags::PHASED),
+                ModFlags::NONE,
             ),
             Some(caster),
             Ab::VENDETTA,
@@ -432,7 +433,9 @@ impl World {
         if break_ticks > 0 {
             self.apply_ability_stat_mod(
                 target,
-                Mk::state(Ef::NYX_VENDETTA_BREAK, ModFlags::BROKEN),
+                Mk::Marker {
+                    effect: Ef::NYX_VENDETTA_BREAK,
+                },
                 Some(attacker),
                 Ab::VENDETTA,
                 Some(break_ticks),
@@ -605,7 +608,9 @@ impl World {
                 );
                 self.apply_ability_stat_mod(
                     victim,
-                    Mk::state(Ef::NYX_IMPALE, ModFlags::STUNNED),
+                    Mk::Marker {
+                        effect: Ef::NYX_IMPALE,
+                    },
                     Some(imp.owner),
                     Ab::NYX_IMPALE,
                     Some(imp.stun_ticks),

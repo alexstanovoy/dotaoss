@@ -1,3 +1,5 @@
+use crate::{State, StateRow};
+
 unit!(540);
 
 abilities!(
@@ -26,13 +28,19 @@ pub const ABILITIES: &[AbilityDef] = &[
 pub const EFFECTS: &[EffectDef] = &[
     EffectDef {
         strong_dispellable: true,
-        ..effect!(debuff, NYX_IMPALE)
+        ..effect!(debuff, NYX_IMPALE).with_states(StateRow::always(State::STUNNED))
     },
     effect!(buff, NYX_SPIKED_CARAPACE),
-    effect!(buff, NYX_BURROW).with_stat(stats::burrow),
-    effect!(buff, NYX_VENDETTA).with_stat(stats::vendetta),
+    effect!(buff, NYX_BURROW)
+        .with_stat(stats::burrow)
+        .with_states(StateRow::always(
+            State::ROOTED.union(State::DISARMED).union(State::INVISIBLE),
+        )),
+    effect!(buff, NYX_VENDETTA)
+        .with_stat(stats::vendetta)
+        .with_states(StateRow::always(State::INVISIBLE.union(State::PHASED))),
     effect!(buff, NYX_VENDETTA_FAST).with_stat(stats::vendetta_fast),
-    effect!(debuff, NYX_VENDETTA_BREAK),
+    effect!(debuff, NYX_VENDETTA_BREAK).with_states(StateRow::always(State::BROKEN)),
     effect!(buff, NYX_SCARAB_METABOLISM),
 ];
 

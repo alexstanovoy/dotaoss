@@ -1040,15 +1040,8 @@ fn bota_bug_visage_shard_stone_form_works_without_familiars_learned() {
     obs.invulnerable.assert_false();
 }
 
-/// Kez Raptor Dance windup must not stun Kez or spend mana before the cast point finishes.
-///
-/// - Dota `7.42a`: At 0.4s into Raptor Dance's 1.0s cast point, Kez is not stunned
-///   (`stunned=false`) and mana is still unspent (~675/675).
-/// - `bota`: `kez.rs` immediately stuns Kez and deducts mana (~525/675) at cast start.
-/// - Root cause: `crates/bota_server/src/game/systems/kez.rs:633-659`.
-/// - Bug class: Ability cast-point windup state & mana spend timing.
+/// Kez Raptor Dance does not stun Kez or spend mana during its 1.0s cast-point windup (Dota 7.42a build 6997).
 #[test]
-#[ignore = "pv3 RED: W22 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_kez_raptor_dance_windup_stuns_and_spends_mana_early() {
     let (mut s, [kez, _axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_kez"))

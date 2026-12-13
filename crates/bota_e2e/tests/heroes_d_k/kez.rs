@@ -697,7 +697,7 @@ fn kez_raptor_dance_invuln_no_spell_amp_and_landed_damage_heal() {
         let hp0 = s.view(kez).hp;
         let start = s.game_time();
         let mark = s.checkpoint();
-        s.hero(kez).cast(Ab::RAPTOR_DANCE).until_cast();
+        s.hero(kez).cast(Ab::RAPTOR_DANCE);
         s.advance(70.ms());
         s.expect_status(kez, StatusFlags::INVULNERABLE);
         s.advance(250.ms());
@@ -750,7 +750,7 @@ fn kez_raptor_dance_cancelled_by_stun_after_invuln_window() {
     .build();
 
     let mark = s.checkpoint();
-    s.hero(kez).cast(Ab::RAPTOR_DANCE).until_cast();
+    s.hero(kez).cast(Ab::RAPTOR_DANCE);
     s.advance(250.ms()); // past 0.2s invuln, still inside 1.0s windup
     s.expect_no_status(kez, StatusFlags::INVULNERABLE);
     s.hero(sven).cast_on(Ab::STORM_BOLT, kez).until_cast();

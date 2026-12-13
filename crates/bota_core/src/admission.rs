@@ -79,6 +79,8 @@ pub enum Native {
 pub enum Need {
     /// Spell Steal: the target has cast a spell that can be stolen.
     StealHistory,
+    /// Mind Flare: the target has a non-empty mana pool (`max_mana > 0`).
+    ManaPool,
 }
 
 /// What Dota's code adds to a spell's target data (`CastFilterResultTarget` and friends).
@@ -122,6 +124,7 @@ pub const fn native_filter(def: &AbilityDef) -> NativeFilter {
     };
     let needs = match def.id {
         AbilityId::SPELL_STEAL => Some(Need::StealHistory),
+        AbilityId::MIND_FLARE => Some(Need::ManaPool),
         _ => None,
     };
     NativeFilter {
@@ -311,6 +314,8 @@ pub struct TargetFacts {
     pub magic_immune: Option<bool>,
     /// Has cast a spell that Spell Steal can take.
     pub steal_history: Option<bool>,
+    /// Has a non-empty mana pool (`max_mana > 0`).
+    pub has_mana: Option<bool>,
 }
 
 /// What a unit-targeted use reads from its script: Dota's target flags.
@@ -380,12 +385,22 @@ pub const fn admit_target(spec: TargetSpec, facts: TargetFacts) -> Verdict {
             WRONG,
         ));
     }
-    if let Some(Need::StealHistory) = spec.native.needs {
-        let missing = match facts.steal_history {
-            Some(has) => Some(!has),
-            None => None,
-        };
-        verdict = verdict.and(Verdict::unless(missing, WRONG));
+    match spec.native.needs {
+        Some(Need::StealHistory) => {
+            let missing = match facts.steal_history {
+                Some(has) => Some(!has),
+                None => None,
+            };
+            verdict = verdict.and(Verdict::unless(missing, WRONG));
+        }
+        Some(Need::ManaPool) => {
+            let missing = match facts.has_mana {
+                Some(has) => Some(!has),
+                None => None,
+            };
+            verdict = verdict.and(Verdict::unless(missing, WRONG));
+        }
+        None => {}
     }
     verdict
 }
@@ -415,6 +430,7 @@ mod tests {
         debuff_immune: Some(false),
         magic_immune: Some(false),
         steal_history: Some(false),
+        has_mana: Some(true),
     };
 
     #[test]
@@ -498,6 +514,28 @@ mod tests {
         };
         assert_eq!(
             admit_target(spec(AbilityId::SPELL_STEAL), donor),
+            Verdict::Legal
+        );
+    }
+
+    #[test]
+    fn mind_flare_requires_a_mana_pool() {
+        let no_mana = TargetFacts {
+            allied: false,
+            has_mana: Some(false),
+            ..ALLY
+        };
+        assert_eq!(
+            admit_target(spec(AbilityId::MIND_FLARE), no_mana),
+            Verdict::Illegal(RejectReason::WrongTargetKind)
+        );
+        let with_mana = TargetFacts {
+            allied: false,
+            has_mana: Some(true),
+            ..ALLY
+        };
+        assert_eq!(
+            admit_target(spec(AbilityId::MIND_FLARE), with_mana),
             Verdict::Legal
         );
     }

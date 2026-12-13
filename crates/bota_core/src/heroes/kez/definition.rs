@@ -1,3 +1,5 @@
+use crate::{State, StateRow};
+
 unit!(500);
 
 /// The Katana discipline's abilities, in the HUD order of [`DISCIPLINE_HUD`].
@@ -44,12 +46,10 @@ abilities!(GRAPPLING_CLAW.with_block(BlockTiming::Impact),);
 /// Aghanim's Shard's `backstab_angle` decides only whether the impale stuns (from behind) or
 /// roots. Not modelled: the angle for the Shard's bleed and lifesteal bonuses, which apply from
 /// any side; `tests/kez.rs` pins this.
-abilities!(KAZURAI_KATANA.with_block(BlockTiming::Cast),);
+abilities!(KAZURAI_KATANA.with_block(BlockTiming::Cast).with_attack_windup(),);
 abilities!(SWITCH_DISCIPLINE.unstealable(),);
-/// Raptor Dance's cast point is its uncontrollable windup, during which Kez is invulnerable for
-/// `invuln_period`: the cast happens at once and the dance waits it out.
 abilities!(
-    RAPTOR_DANCE.with_point(0),
+    RAPTOR_DANCE,
     FALCON_RUSH,
     TALON_TOSS,
     SHODO_SAI,
@@ -71,18 +71,26 @@ const EFFECTS: &[EffectDef] = &[
     effect!(dispellable_debuff, ECHO_SLASH_SLOW).with_stat(stats::echo_slash_slow),
     effect!(dispellable_debuff, GRAPPLING_CLAW_SLOW).with_stat(stats::grappling_claw_slow),
     effect!(dispellable_debuff, KAZURAI_BLEED),
-    effect!(buff, RAPTOR_DANCE),
+    effect!(buff, RAPTOR_DANCE).with_states(StateRow::always(
+        State::SILENCED.union(State::MUTED).union(State::DISARMED),
+    )),
     EffectDef {
         dispellable: true,
-        ..effect!(buff, FALCON_RUSH).with_stat(stats::falcon_rush)
+        ..effect!(buff, FALCON_RUSH)
+            .with_stat(stats::falcon_rush)
+            .with_states(StateRow::always(State::PHASED))
     },
-    effect!(dispellable_debuff, TALON_TOSS_SILENCE),
+    effect!(dispellable_debuff, TALON_TOSS_SILENCE).with_states(StateRow::always(State::SILENCED)),
     EffectDef {
         strong_dispellable: true,
         ..effect!(crate::effect::debuff, SHODO_SAI_MARK)
     },
-    effect!(buff, SHODO_SAI_PARRY).with_stat(stats::shodo_sai_parry),
-    effect!(buff, RAVENS_VEIL).with_stat(stats::ravens_veil),
+    effect!(buff, SHODO_SAI_PARRY)
+        .with_stat(stats::shodo_sai_parry)
+        .with_states(StateRow::always(State::DISARMED)),
+    effect!(buff, RAVENS_VEIL)
+        .with_stat(stats::ravens_veil)
+        .with_states(StateRow::always(State::INVISIBLE)),
     effect!(dispellable_debuff, RAVENS_VEIL_BLIND),
 ];
 

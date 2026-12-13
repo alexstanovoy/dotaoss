@@ -657,9 +657,7 @@ pub fn has_debuff_immunity(on_it: &Modifiers) -> bool {
             .contains(bota_core::State::DEBUFF_IMMUNE)
             || matches!(
                 h.kind,
-                ModifierKind::SpellImmunity
-                    | ModifierKind::ManaDrainImmunity { .. }
-                    | ModifierKind::BladeFury { .. }
+                ModifierKind::SpellImmunity | ModifierKind::ManaDrainImmunity { .. }
             )
             || checked_item_modifier(h.kind).is_some_and(|t| t.debuff_immune)
     })

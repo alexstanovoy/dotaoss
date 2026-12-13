@@ -1,3 +1,5 @@
+use crate::{State, StateRow};
+
 unit!(550);
 
 abilities!(
@@ -22,13 +24,19 @@ pub const HERO_DEF: HeroDef = hero_def!(
 );
 
 const EFFECTS: &[EffectDef] = &[
-    effect!(buff, PHASE_SHIFT),
+    effect!(buff, PHASE_SHIFT).with_states(StateRow::always(
+        State::INVULNERABLE
+            .union(State::OUT_OF_GAME)
+            .union(State::HIDDEN_BODY)
+            .union(State::CONCEALED)
+            .union(State::TRUESIGHT_IMMUNE),
+    )),
     EffectDef {
         stack: crate::StackPolicy::Multiple,
         resist: crate::Resist::Fixed,
-        ..effect!(debuff, DREAM_COIL)
+        ..effect!(debuff, DREAM_COIL).with_states(StateRow::always(State::LEASHED))
     },
-    effect!(debuff, DREAM_COIL_BREAK_STUN),
+    effect!(debuff, DREAM_COIL_BREAK_STUN).with_states(StateRow::always(State::STUNNED)),
 ];
 
 hero_entry!(

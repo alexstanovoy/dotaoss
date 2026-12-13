@@ -2,15 +2,15 @@
 
 use bota_core::heroes::juggernaut::HEALING_WARD_UNIT;
 use bota_core::{
-    Dispel as CoreDispel, ItemPotency, Laying, ModFlags, ModifierKind as Mk, StatDelta,
-    attack_gain, beats, facing_towards, point_ahead, rules,
+    Dispel as CoreDispel, ItemPotency, ModifierKind as Mk, attack_gain, beats, facing_towards,
+    point_ahead, rules,
 };
 use bota_proto::{
     AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, RejectReason,
     RelocationCause, Target,
 };
 
-use crate::engine::Entity;
+use crate::engine::{Entity, Specimen, StateHash};
 use crate::game::{Dispel, DispelPower, InstantAttackSpec, Landed, RemovalReason, World};
 use bota_core::heroes::juggernaut::data::{
     JUGGERNAUT_BLADE_DANCE_V as BLADE_DANCE_V, JUGGERNAUT_BLADE_FURY_V as BLADE_FURY_V,
@@ -20,6 +20,25 @@ use bota_core::heroes::juggernaut::data::{
 
 /// Patch 7.26c Omnislash target-search grace period (0.15s).
 const OMNISLASH_GRACE_TICKS: u32 = (150 * rules::TICKS_PER_SECOND).div_ceil(1000);
+
+/// Hero-relative elapsed ticks toward the next Bladeform stack.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen, StateHash)]
+pub struct BladeformClock {
+    pub unit: Entity,
+    pub elapsed: u16,
+}
+
+/// Match-scoped Juggernaut runtime state. Emits zero bytes to `StateHash` when empty.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[state_hash(ext = 0x5A)]
+pub struct JuggernautState {
+    pub bladeform: Vec<BladeformClock>,
+}
+
+/// Whether `effect` carries Bladeform's percent-of-base-agility bonus (live or lingering).
+pub(super) const fn is_bladeform_effect(effect: Ef) -> bool {
+    matches!(effect, Ef::BLADEFORM | Ef::BLADEFORM_LINGER)
+}
 
 impl World {
     pub(crate) fn has_blade_fury(&self, unit: Entity) -> bool {
@@ -153,31 +172,32 @@ impl World {
         }
     }
 
-    fn bladeform_linger_delta(&self, unit: Entity, stacks: u16) -> StatDelta {
-        if stacks == 0 {
-            return StatDelta::ZERO;
-        }
-        let base_agility = self.def.get(unit).map_or(Fixed::ZERO, |def| {
-            let lvls = self
-                .level
-                .get(unit)
-                .map_or(0, |l| i32::from(l.0.saturating_sub(1)));
-            def.0.attributes.agility + def.0.per_level.attributes.agility * Fixed::from_int(lvls)
-        });
-        let stat = {
-            let values = self.caster_values(unit);
-            let laying = Laying::new(0, &values)
-                .with_stacks(stacks)
-                .with_wearer_base_agility(base_agility);
-            Self::effect_stat(Ef::BLADEFORM_LINGER, &laying)
-        };
-        let agility = stat.agility.to_int().clamp(0, i32::from(i16::MAX)) as i16;
-        let mut delta = stat.delta;
-        delta.agi_tenths = agility.saturating_mul(10);
-        delta
+    pub(crate) fn teardown_juggernaut(&mut self, entity: Entity) {
+        self.reset_bladeform_clock(entity);
     }
 
-    /// Hostile non-HP-removal damage resets Bladeform stacks into a non-refreshing 2.0s linger.
+    fn reset_bladeform_clock(&mut self, unit: Entity) {
+        self.juggernaut.bladeform.retain(|clock| clock.unit != unit);
+    }
+
+    fn bladeform_stacks(&self, unit: Entity) -> u16 {
+        self.modifiers
+            .get(unit)
+            .and_then(|m| {
+                m.active().find_map(|h| match h.kind {
+                    Mk::Stacks {
+                        effect: Ef::BLADEFORM,
+                        stacks,
+                        ..
+                    } => Some(stacks),
+                    _ => None,
+                })
+            })
+            .unwrap_or(0)
+    }
+
+    /// Hostile non-HP-removal damage resets the Bladeform stack clock and moves any held stacks
+    /// into a non-refreshing 2.0s linger preserving fractional agility.
     pub(crate) fn on_damage_juggernaut(&mut self, felt: &[Landed]) {
         for blow in felt {
             let u = blow.target;
@@ -187,39 +207,61 @@ impl World {
                 || !self.alive(u)
                 || self.carried_level(u, Ab::BLADEFORM) == 0
                 || self.wears_illusion(u)
-                || self.has_effect(u, Ef::BLADEFORM_LINGER)
             {
                 continue;
             }
-            let stacks = self
-                .modifiers
-                .get(u)
-                .and_then(|m| {
-                    m.active().find_map(|h| match h.kind {
-                        Mk::Stacks {
-                            effect: Ef::BLADEFORM,
-                            stacks,
-                            ..
-                        } => Some(stacks),
-                        _ => None,
-                    })
-                })
-                .unwrap_or(0);
-            if stacks > 0 {
-                self.remove_stat_modifiers_where(u, RemovalReason::Consumed, |h| {
-                    h.kind.effect_id() == Ef::BLADEFORM
-                });
+            self.reset_bladeform_clock(u);
+            if self.has_effect(u, Ef::BLADEFORM_LINGER) {
+                continue;
             }
+            let stacks = self.bladeform_stacks(u);
+            if stacks == 0 {
+                continue;
+            }
+            self.remove_stat_modifiers_where(u, RemovalReason::Consumed, |h| {
+                h.kind.effect_id() == Ef::BLADEFORM
+            });
             let dur = self.lv_ticks(u, &BLADEFORM_V.linger_duration, 0).max(1);
-            let delta = self.bladeform_linger_delta(u, stacks);
+            let per_stack = self.laid_stat(Ef::BLADEFORM, u, 0).delta;
             self.apply_ability_stat_mod(
                 u,
-                Mk::stat_mod(Ef::BLADEFORM_LINGER, delta, ModFlags::NONE),
+                Mk::Stacks {
+                    effect: Ef::BLADEFORM_LINGER,
+                    dispel: CoreDispel::No,
+                    stacks,
+                    max_stacks: stacks,
+                    per_stack,
+                },
                 Some(u),
                 Ab::BLADEFORM,
                 Some(dur),
             );
         }
+    }
+
+    pub(crate) fn on_cast_omnislash(
+        &mut self,
+        jugg: Entity,
+        target: Target,
+    ) -> Option<crate::game::CooldownAdjust> {
+        let lvl = crate::game::level_of(self, jugg, Ab::OMNISLASH);
+        crate::game::plain(self.cast_omnislash(jugg, lvl, target))
+    }
+
+    /// Linken's Sphere blocks Omnislash's initial slash on cast, while Juggernaut still enters
+    /// Omnislash and continues slashing after one attack interval (Dota 7.42a build 6997).
+    pub(crate) fn on_blocked_omnislash(&mut self, jugg: Entity, target: Target) {
+        if !self.alive(jugg) || self.has_blade_fury(jugg) {
+            return;
+        }
+        let Target::Unit(id) = target else {
+            return;
+        };
+        let Some(on) = self.of_wire(id).filter(|&u| self.alive(u)) else {
+            return;
+        };
+        let lvl = crate::game::level_of(self, jugg, Ab::OMNISLASH);
+        self.enter_omnislash(jugg, lvl, on, false);
     }
 
     /// R — Omnislash: basic dispels and disjoints Juggernaut, grants invulnerability, +25/30/35
@@ -232,6 +274,11 @@ impl World {
         let Some(uc) = self.validate_unit_cast(jugg, Ab::OMNISLASH, target, None, false) else {
             return false;
         };
+        self.enter_omnislash(jugg, lvl, uc.target, true);
+        true
+    }
+
+    fn enter_omnislash(&mut self, jugg: Entity, lvl: usize, target: Entity, initial_slash: bool) {
         self.cancel_action(jugg);
         self.dispel(jugg, Dispel::Debuffs, DispelPower::Basic);
         self.disjoint(jugg);
@@ -255,7 +302,14 @@ impl World {
             Ab::OMNISLASH,
             Some(dur),
         );
-        self.perform_omnislash_step(jugg, uc.target);
+        self.position_omnislash_on(jugg, target);
+        if initial_slash {
+            self.perform_instant_attack(InstantAttackSpec {
+                roll_damage: true,
+                reveal_attacker: true,
+                ..InstantAttackSpec::with_procs(jugg, target)
+            });
+        }
         let next_tick = self.tick + self.jugg_attack_interval_ticks(jugg, rate_milli);
         if let Some(mods) = self.modifiers.get_mut(jugg) {
             for h in &mut mods.0 {
@@ -267,7 +321,6 @@ impl World {
                 }
             }
         }
-        true
     }
 
     fn jugg_attack_interval_ticks(&self, jugg: Entity, rate_milli: u32) -> u32 {
@@ -280,7 +333,7 @@ impl World {
         (len.saturating_mul(1000) / denom.max(1)).max(1) as u32
     }
 
-    fn perform_omnislash_step(&mut self, jugg: Entity, victim: Entity) {
+    fn position_omnislash_on(&mut self, jugg: Entity, victim: Entity) {
         if let Some(vpos) = self.pos(victim) {
             let brads = self
                 .pos(jugg)
@@ -298,6 +351,10 @@ impl World {
             }
         }
         self.set_target(jugg, victim);
+    }
+
+    fn perform_omnislash_step(&mut self, jugg: Entity, victim: Entity) {
+        self.position_omnislash_on(jugg, victim);
         self.perform_instant_attack(InstantAttackSpec {
             roll_damage: true,
             reveal_attacker: true,
@@ -476,33 +533,46 @@ impl World {
     }
 
     fn tick_bladeform(&mut self, unit: Entity) {
-        // 3. Innate Bladeform stack gain while out of combat (no BLADEFORM_LINGER) and not Broken.
-        if !self.wears_illusion(unit)
-            && !self.broken(unit)
-            && self.carried_level(unit, Ab::BLADEFORM) > 0
+        // Innate Bladeform stack gain on a hero-relative timer while out of combat and not Broken.
+        if self.wears_illusion(unit) || self.carried_level(unit, Ab::BLADEFORM) == 0 {
+            return;
+        }
+        let max_stacks = self.lv_int(unit, &BLADEFORM_V.max_stacks, 0).clamp(1, 100) as u16;
+        if self.broken(unit)
+            || self.has_effect(unit, Ef::BLADEFORM_LINGER)
+            || self.bladeform_stacks(unit) >= max_stacks
         {
-            let has_linger = self.modifiers.get(unit).is_some_and(|m| {
-                m.active()
-                    .any(|h| h.kind.effect_id() == Ef::BLADEFORM_LINGER)
-            });
-            if !has_linger {
-                let gain_ticks = self.lv_ticks(unit, &BLADEFORM_V.stack_gain_time, 0).max(1);
-                if self.tick > 0 && self.tick.is_multiple_of(gain_ticks) {
-                    let max_stacks =
-                        self.lv_int(unit, &BLADEFORM_V.max_stacks, 0).clamp(1, 100) as u16;
-                    self.add_modifier_stacks(
-                        unit,
-                        Some(unit),
-                        Some(Inflictor::Ability(Ab::BLADEFORM)),
-                        Ef::BLADEFORM,
-                        CoreDispel::No,
-                        1,
-                        max_stacks,
-                        self.laid_stat(Ef::BLADEFORM, unit, 0).delta,
-                        None,
-                    );
-                }
-            }
+            self.reset_bladeform_clock(unit);
+            return;
+        }
+        let gain_ticks = self.lv_ticks(unit, &BLADEFORM_V.stack_gain_time, 0).max(1);
+        let elapsed = if let Some(clock) = self
+            .juggernaut
+            .bladeform
+            .iter_mut()
+            .find(|clock| clock.unit == unit)
+        {
+            clock.elapsed = clock.elapsed.saturating_add(1);
+            u32::from(clock.elapsed)
+        } else {
+            self.juggernaut
+                .bladeform
+                .push(BladeformClock { unit, elapsed: 1 });
+            1
+        };
+        if elapsed >= gain_ticks {
+            self.reset_bladeform_clock(unit);
+            self.add_modifier_stacks(
+                unit,
+                Some(unit),
+                Some(Inflictor::Ability(Ab::BLADEFORM)),
+                Ef::BLADEFORM,
+                CoreDispel::No,
+                1,
+                max_stacks,
+                self.laid_stat(Ef::BLADEFORM, unit, 0).delta,
+                None,
+            );
         }
     }
 }

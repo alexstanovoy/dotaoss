@@ -389,7 +389,7 @@ impl World {
                     crate::game::DispelPower::Basic,
                 );
             }
-            ModifierKind::StatMod {
+            ModifierKind::Stacks {
                 effect: bota_proto::EffectId::BLADEFORM_LINGER,
                 ..
             } if reason == RemovalReason::Expired => {

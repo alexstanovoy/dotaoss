@@ -205,6 +205,10 @@ pub struct AbilityHooks {
     pub on_complete: EndHook,
     /// Caster-side effect that still runs when a target's spell block absorbs the cast.
     pub on_blocked: EndHook,
+    /// When the cast-point windup begins (`ActionPhase::Before`).
+    pub on_windup_start: EndHook,
+    /// When a cast-point windup is cancelled or interrupted before the cast point completes.
+    pub on_windup_cancel: EndHook,
 }
 
 /// Does nothing at all, so a row names only the moments that do something.
@@ -214,6 +218,8 @@ pub const INERT: AbilityHooks = AbilityHooks {
     on_cancel: |_, _, _| {},
     on_complete: |_, _, _| {},
     on_blocked: |_, _, _| {},
+    on_windup_start: |_, _, _| {},
+    on_windup_cancel: |_, _, _| {},
 };
 
 /// The hooks of every hero's and courier's ability, each by its id.
@@ -979,7 +985,14 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
     cast_targeted!(AbilityId::REINCARNATION, cast_reincarnation),
     cast_self!(AbilityId::BLADE_FURY, cast_blade_fury),
     cast_targeted!(AbilityId::HEALING_WARD, cast_healing_ward),
-    cast_targeted!(AbilityId::OMNISLASH, cast_omnislash),
+    (
+        AbilityId::OMNISLASH,
+        AbilityHooks {
+            on_cast: World::on_cast_omnislash,
+            on_blocked: World::on_blocked_omnislash,
+            ..INERT
+        },
+    ),
     cast_targeted!(AbilityId::ARC_LIGHTNING, cast_arc_lightning),
     cast_targeted!(AbilityId::LIGHTNING_BOLT, cast_lightning_bolt),
     cast_adjust!(self: AbilityId::HEAVENLY_JUMP, cast_heavenly_jump),
@@ -1750,7 +1763,15 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
     cast_targeted!(AbilityId::GRAPPLING_CLAW, cast_grappling_claw),
     cast_targeted!(AbilityId::KAZURAI_KATANA, cast_kazurai_katana),
     cast_adjust!(self: AbilityId::SWITCH_DISCIPLINE, cast_switch_discipline),
-    cast_self!(AbilityId::RAPTOR_DANCE, cast_raptor_dance),
+    (
+        AbilityId::RAPTOR_DANCE,
+        AbilityHooks {
+            on_cast: World::on_cast_raptor_dance,
+            on_windup_start: World::begin_raptor_dance_windup,
+            on_windup_cancel: World::cancel_raptor_dance_windup,
+            ..INERT
+        },
+    ),
     cast_self!(AbilityId::FALCON_RUSH, cast_falcon_rush),
     cast_targeted!(AbilityId::TALON_TOSS, cast_talon_toss),
     cast_targeted!(AbilityId::SHODO_SAI, cast_shodo_sai),

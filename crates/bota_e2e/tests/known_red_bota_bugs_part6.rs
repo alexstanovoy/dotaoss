@@ -580,10 +580,8 @@ fn bota_bug_shadow_strike_keeps_late_pulses_under_status_resistance() {
         .assert_gt(0);
 }
 
-/// Burrow triples Scarab Metabolism's movement speed bonus in Dota.
-/// `crates/bota_server/src/game/systems/stats.rs:1883` uses the unburrowed multiplier.
+/// Burrow triples Scarab Metabolism's movement speed bonus (Dota 7.42a build 6997).
 #[test]
-#[ignore = "pv3 RED: W22 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_burrow_triples_scarab_metabolism_movement_bonus() {
     let (mut s, [nyx, _]) = TestServer::arena([
         Seat::rad(HeroId::NYX_ASSASSIN)
@@ -604,11 +602,8 @@ fn bota_bug_burrow_triples_scarab_metabolism_movement_bonus() {
         .assert_near(fixed!(379), fixed!(0.001));
 }
 
-/// Dota refuses Mind Flare on a lane creep with no mana pool.
-/// `crates/bota_server/src/game/systems/nyx_assassin.rs:170` uses zero max mana to
-/// compute zero damage while still allowing the cast to spend its cooldown.
+/// Mind Flare refuses a lane creep with no mana pool (Dota 7.42a build 6997).
 #[test]
-#[ignore = "pv3 RED: W22 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_mind_flare_refuses_a_creep_without_a_mana_pool() {
     let (mut s, [nyx, _]) = TestServer::arena([
         Seat::rad(HeroId::NYX_ASSASSIN)

@@ -1897,16 +1897,10 @@ impl ModifierKind {
             ModifierKind::Frostbite { .. } => {
                 StateRow::always(State::ROOTED.union(State::DISARMED))
             }
-            ModifierKind::BladeFury { .. } => StateRow::always(
-                State::DISARMED
-                    .union(State::MAGIC_IMMUNE)
-                    .union(State::DEBUFF_IMMUNE),
-            ),
-            ModifierKind::Omnislash { .. } => StateRow::always(
-                State::ROOTED
-                    .union(State::DISARMED)
-                    .union(State::MAGIC_IMMUNE),
-            ),
+            ModifierKind::BladeFury {
+                scepter_attack_pct: 0,
+                ..
+            } => StateRow::always(State::DISARMED),
             ModifierKind::InfestHost { disarmed: true, .. } => StateRow::always(State::DISARMED),
             ModifierKind::Broken
             | ModifierKind::SilverEdgeBreak

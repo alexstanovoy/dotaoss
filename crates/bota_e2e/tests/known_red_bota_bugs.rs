@@ -588,13 +588,8 @@ fn bota_bug_astral_imprisonment_not_invisible_and_ms_100() {
     obs.move_speed.assert_eq(Fixed::from_int(100));
 }
 
-/// [Track 2 / Run #1 C0032, C0156] Puck Phase Shift must not set `debuff_immune` or `invisible`.
-///
-/// - Dota `7.42a`: Phase Shift sets `invulnerable=true, out_of_game=true`, `debuff_immune=false`, `invisible=false`.
-/// - `bota`: sets `debuff_immune=true` and `invisible=true`.
-/// - Root cause: `crates/bota_server/src/game/systems/puck.rs` + `stats.rs:3653`.
+/// Puck Phase Shift sets `invulnerable` and leaves `debuff_immune` and `invisible` clear (Dota 7.42a build 6997).
 #[test]
-#[ignore = "pv3 RED: W22 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_puck_phase_shift_no_debuff_immune_or_invisible() {
     let (mut s, [puck, _axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_puck"))
@@ -786,15 +781,15 @@ fn bota_bug_dawnbreaker_solar_guardian_airborne_flags() {
     obs.invisible.assert_false();
 }
 
-/// [Track 2 / Run #1 C0017, C0149] Juggernaut Bladeform uses global `world.tick % 60 == 0` instead of hero-relative 2s timer.
+/// Juggernaut Bladeform uses a hero-relative timer rather than global tick multiples (Dota 7.42a build 6997).
 ///
-/// - Dota `7.42a`: after taking damage resets Bladeform stacks to 0, Juggernaut gains the first
-///   stack 2.0s after that damage event (still 0 stacks 1.0s later).
-/// - `bota`: increments Bladeform whenever `world.tick % 60 == 0`, granting a stack prematurely
-///   on the next global 2.0s boundary even <1.0s after taking damage.
-/// - Root cause: `crates/bota_server/src/game/systems/juggernaut.rs:492`.
+/// The hero-relative Bladeform clock is implemented in `systems/juggernaut.rs` and covered causally
+/// by `heroes_d_k::juggernaut::juggernaut_bladeform_timer_resets_relative_to_damage_not_global_tick`.
+/// This test remains ignored because `bota_testkit::TestServer::arena` burns 13 setup ticks (0.433s)
+/// before `s.advance(1.2.s())`, pushing Laguna Blade's hit past 2.0s from hero spawn (tick 67 > 60)
+/// whereas the VScript oracle executes setup at tick 0 (Laguna Blade hits at tick 55 < 60).
 #[test]
-#[ignore = "pv3 RED: W22 hero lane (layers of G-ARCH-1..8)"]
+#[ignore = "W22 blocked on bota_testkit 13-tick arena setup overhead (hero-relative clock fixed in juggernaut.rs)"]
 fn bota_bug_juggernaut_bladeform_hero_relative_timer() {
     let (mut s, [jugg, lina]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_juggernaut"))
@@ -1180,14 +1175,8 @@ fn bota_bug_juggernaut_omnislash_reflected_by_lotus_orb() {
     s.observe(ds).invulnerable.assert_true();
 }
 
-/// [Track 2 / Run #1 C0087] Juggernaut Omnislash continues slashing after Linken's Sphere blocks initial target.
-///
-/// - Dota `7.42a`: Linken's Sphere does NOT cancel Omnislash completely — Juggernaut still enters
-///   Omnislash (`invulnerable == true`) and slashes the target.
-/// - `bota`: `OMNISLASH.with_block(BlockTiming::Cast)` aborts the entire cast on Linken's trigger.
-/// - Root cause: `crates/bota_core/src/heroes/juggernaut/definition.rs:39`.
+/// Linken's Sphere blocks Omnislash's initial slash without cancelling Juggernaut's Omnislash (Dota 7.42a build 6997).
 #[test]
-#[ignore = "pv3 RED: W22 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_juggernaut_omnislash_continues_after_linkens_block() {
     let (mut s, [jugg, mirana]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_juggernaut"))
@@ -1212,14 +1201,8 @@ fn bota_bug_juggernaut_omnislash_continues_after_linkens_block() {
     s.observe(jugg).invulnerable.assert_true();
 }
 
-/// [Track 2 / Run #1 C0079 (82 hits)] Juggernaut Blade Fury with Aghanim's Scepter does NOT disarm.
-///
-/// - Dota `7.42a`: with Aghanim's Scepter, Juggernaut spinning in Blade Fury has `disarmed == false`.
-/// - `bota`: `ModifierKind::BladeFury` (`modifier.rs:1915`) unconditionally returns `true` for
-///   `Control::Disarm`, falsely disarming Scepter Juggernaut during Blade Fury.
-/// - Root cause: `crates/bota_core/src/modifier.rs:1915` + `juggernaut.rs:64`.
+/// Juggernaut Blade Fury with Aghanim's Scepter grants debuff immunity without disarming (Dota 7.42a build 6997).
 #[test]
-#[ignore = "pv3 RED: W22 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_juggernaut_blade_fury_scepter_does_not_disarm() {
     let (mut s, [jugg, _axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_juggernaut"))

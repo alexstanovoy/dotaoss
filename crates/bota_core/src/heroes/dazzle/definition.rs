@@ -1,3 +1,5 @@
+use crate::{State, StateRow};
+
 unit!(300);
 
 /// Immobile, non-attacking physical body left behind while Dazzle is in Nothl Projection.
@@ -62,8 +64,14 @@ pub const EFFECTS: &[EffectDef] = &[
     },
     effect!(buff, SHALLOW_GRAVE).with_stat(stats::shallow_grave),
     effect!(debuff, INNATE_WEAVE_ARMOR).with_stat(stats::innate_weave_armor),
-    effect!(buff, NOTHL_PROJECTION_SOUL),
-    effect!(buff, NOTHL_PROJECTION_BODY),
+    effect!(buff, NOTHL_PROJECTION_SOUL)
+        .with_states(StateRow::always(State::INVULNERABLE.union(State::PHASED))),
+    effect!(buff, NOTHL_PROJECTION_BODY).with_states(StateRow::always(
+        State::STUNNED
+            .union(State::SILENCED)
+            .union(State::DISARMED)
+            .union(State::MUTED),
+    )),
 ];
 
 hero_entry!(HERO_DEF, ABILITIES, EFFECTS);

@@ -1506,7 +1506,7 @@ fn kez_grappling_claw_pulls_to_tree_and_shard_katana_lifesteals_only_on_impale()
     );
     let hp_before_impale = fx.hp(fx.hero);
     fx.cast_hero_projected(AbilityId::KAZURAI_KATANA, Target::Unit(wire_id(fx.foe)));
-    fx.step(12);
+    fx.step(45);
     assert!(
         fx.hp(fx.hero) - hp_before_impale > Fixed::from_int(40),
         "active Kazurai Katana impale must heal Kez via Shard lifesteal (gained {:?})",

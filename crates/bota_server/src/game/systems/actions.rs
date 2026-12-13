@@ -856,10 +856,16 @@ impl World {
                     target,
                     phase: ActionPhase::Before { .. },
                 } = action.state
-                    && self.ability_in(entity, slot) == bota_proto::AbilityId::ASSASSINATE
-                    && let Some(on) = self.unit_aimed_at(target)
                 {
-                    self.clear_assassinate_mark(entity, on);
+                    let ability = self.ability_in(entity, slot);
+                    if ability == bota_proto::AbilityId::ASSASSINATE
+                        && let Some(on) = self.unit_aimed_at(target)
+                    {
+                        self.clear_assassinate_mark(entity, on);
+                    }
+                    if let Some(hooks) = crate::game::ability_hooks(ability) {
+                        (hooks.on_windup_cancel)(self, entity, target);
+                    }
                 }
             }
         }
@@ -1273,11 +1279,16 @@ impl World {
         let phase = match phase {
             ActionPhase::Before { progress } => {
                 if before_interrupt {
-                    if let PendingCast::Ability { slot, target } = what
-                        && self.ability_in(entity, slot) == bota_proto::AbilityId::ASSASSINATE
-                        && let Some(on) = self.unit_aimed_at(target)
-                    {
-                        self.clear_assassinate_mark(entity, on);
+                    if let PendingCast::Ability { slot, target } = what {
+                        let ability = self.ability_in(entity, slot);
+                        if ability == bota_proto::AbilityId::ASSASSINATE
+                            && let Some(on) = self.unit_aimed_at(target)
+                        {
+                            self.clear_assassinate_mark(entity, on);
+                        }
+                        if let Some(hooks) = crate::game::ability_hooks(ability) {
+                            (hooks.on_windup_cancel)(self, entity, target);
+                        }
                     }
                     action.state = ActionState::Ready;
                     return true;
@@ -1788,10 +1799,14 @@ impl World {
 
     fn start_pending_windup(&mut self, entity: Entity, pending: PendingCast) {
         self.order_cast_off(entity);
-        if let PendingCast::Ability { slot, target } = pending
-            && self.ability_in(entity, slot) == bota_proto::AbilityId::ASSASSINATE
-        {
-            self.begin_assassinate_windup(entity, target);
+        if let PendingCast::Ability { slot, target } = pending {
+            let ability = self.ability_in(entity, slot);
+            if ability == bota_proto::AbilityId::ASSASSINATE {
+                self.begin_assassinate_windup(entity, target);
+            }
+            if let Some(hooks) = crate::game::ability_hooks(ability) {
+                (hooks.on_windup_start)(self, entity, target);
+            }
         }
         self.occupy(
             entity,
@@ -3187,6 +3202,7 @@ impl World {
         self.is_sleight_of_fisting(entity)
             || self.is_life_breaking(entity)
             || self.is_fire_remnant_dashing(entity)
+            || self.has_blade_fury(entity)
     }
 
     /// Whether a swing may begin: the target is standing, seen, in reach, and

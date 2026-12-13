@@ -708,12 +708,7 @@ impl World {
         self.put_modifier(
             caster,
             Modifier::new(
-                ModifierKind::state(
-                    EffectId::NOTHL_PROJECTION_SOUL,
-                    ModFlags::INVULNERABLE
-                        .and(ModFlags::PHASED)
-                        .and(ModFlags::FREE_PATHING),
-                ),
+                ModifierKind::state(EffectId::NOTHL_PROJECTION_SOUL, ModFlags::FREE_PATHING),
                 Some(body),
                 Some(Inflictor::Ability(AbilityId::NOTHL_PROJECTION)),
                 Some(max_dur),
@@ -722,13 +717,9 @@ impl World {
         self.put_modifier(
             body,
             Modifier::new(
-                ModifierKind::state(
-                    EffectId::NOTHL_PROJECTION_BODY,
-                    ModFlags::STUNNED
-                        .and(ModFlags::SILENCED)
-                        .and(ModFlags::DISARMED)
-                        .and(ModFlags::MUTED),
-                ),
+                ModifierKind::Marker {
+                    effect: EffectId::NOTHL_PROJECTION_BODY,
+                },
                 Some(caster),
                 Some(Inflictor::Ability(AbilityId::NOTHL_PROJECTION)),
                 Some(max_dur),

@@ -812,8 +812,6 @@ fn fold_modifier(
             bonus_as,
             ..
         } => {
-            now.invulnerable = true;
-            now.phased = true;
             sums.bonus_damage += kept(wearer.illusion, i32::from(bonus_damage));
             now.attack_speed += Fixed::from_int(i32::from(bonus_as));
         }
