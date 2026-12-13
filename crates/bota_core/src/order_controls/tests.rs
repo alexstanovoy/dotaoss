@@ -88,7 +88,6 @@ const SOURCES: &[ControlSource] = control_sources! {
     "systems/modifiers/mod.rs" => apply_hex_kind 1;
     "systems/muerta.rs" => FEARED 1, DEAD_SHOT_FEAR: F::FEARED;
     "systems/obsidian_destroyer.rs" => MUTED 1, ASTRAL_IMPRISONMENT_PRISON: F::MUTED;
-    "systems/phoenix.rs" => MUTED 1, SUPERNOVA_HIDING: F::MUTED;
     "systems/puck.rs" => LEASHED 1, DREAM_COIL: F::LEASHED;
     "systems/ringmaster.rs" => FEARED 1, RINGMASTER_WHIP_FEAR: F::FEARED;
     "systems/ringmaster.rs" => MUTED 2, RINGMASTER_ESCAPE_ACT: F::MUTED, RINGMASTER_WHEEL_MESMERIZE: F::MUTED;

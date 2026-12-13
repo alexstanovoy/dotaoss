@@ -266,7 +266,6 @@ fn order_move_during_remnant() -> (TestServer, SeatHandle, Vec2) {
 /// In Dota 7.42a a pending walk starts one frame after the dash ends. The
 /// first frame without the dash still shows Ember at the remnant itself.
 #[test]
-#[ignore = "pv3 RED: open bota bug, Ember walks on the dash landing frame"]
 fn bota_bug_fire_remnant_lands_before_resuming_a_pending_move() {
     let (mut s, ember, dest) = order_move_during_remnant();
     s.wait_effect_end(ember, Ef::FIRE_REMNANT_DASH);

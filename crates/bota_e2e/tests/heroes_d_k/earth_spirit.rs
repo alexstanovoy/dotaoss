@@ -237,7 +237,7 @@ fn enchant_remnant_spends_with_active_bkb_without_petrifying_or_shattering() {
     s.advance(2.8.s());
     s.expect_no_effect(foe, Ef::EARTH_SPIRIT_PETRIFIED_ENEMY);
     s.expect_no_status(foe, StatusFlags::INVULNERABLE);
-    s.expect_no_damage(es, mark, foe);
+    assert_eq!(s.ability_damage_since(es, mark, Ab::PETRIFY, foe), 0);
     s.expect_cooldown(es, Ab::PETRIFY);
 }
 

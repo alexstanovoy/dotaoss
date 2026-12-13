@@ -227,7 +227,6 @@ fn bota_bug_oracle_false_promise_settlement_ignores_holy_locket() {
 /// - Root cause: `crates/bota_server/src/game/systems/phoenix.rs:673`.
 /// - Bug class: Ability cast state / mana restoration timing.
 #[test]
-#[ignore = "pv3 RED: W15 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_phoenix_supernova_does_not_restore_mana_on_cast() {
     let (mut s, [phx, _axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_phoenix"))
@@ -1173,7 +1172,6 @@ fn bota_bug_lifestealer_scepter_infest_enemy_missing_rooted_and_ethereal() {
 /// - Root cause: `crates/bota_server/src/game/systems/earth_spirit.rs:850-852`.
 /// - Bug class: Hero ability ModFlags omission.
 #[test]
-#[ignore = "pv3 RED: W15 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_earth_spirit_enchant_remnant_missing_ethereal_and_phased() {
     let (mut s, [es, axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_earth_spirit"))
@@ -1208,7 +1206,6 @@ fn bota_bug_earth_spirit_enchant_remnant_missing_ethereal_and_phased() {
 /// - Root cause: `crates/bota_server/src/game/systems/earth_spirit.rs:1221`.
 /// - Bug class: Hero ability ModFlags omission.
 #[test]
-#[ignore = "pv3 RED: W15 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_earth_spirit_rolling_boulder_missing_rooted_and_phased() {
     let (mut s, [es, _axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_earth_spirit"))
@@ -1324,14 +1321,12 @@ fn bota_bug_centaur_work_horse_cart_missing_rooted_ethereal_phased() {
 ///   `crates/bota_server/src/game/systems/stats.rs:4508-4511`.
 /// - Bug class: Hero ability ModFlags omission & early stats return.
 #[test]
-#[ignore = "pv3 RED: W15 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_chaos_knight_phantasm_invuln_missing_stunned_and_disarmed() {
     let (mut s, [ck, _axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_chaos_knight"))
             .at(ARENA_WEST)
             .level(18)
-            .learn(ab("chaos_knight_phantasm"), 3)
-            .disarmed(),
+            .learn(ab("chaos_knight_phantasm"), 3),
         Seat::dire(hero("npc_dota_hero_axe"))
             .east(800)
             .level(18)
@@ -1358,7 +1353,6 @@ fn bota_bug_chaos_knight_phantasm_invuln_missing_stunned_and_disarmed() {
 /// - Root cause: `crates/bota_server/src/game/systems/naga_siren.rs:124-127`.
 /// - Bug class: Hero ability ModFlags omission.
 #[test]
-#[ignore = "pv3 RED: W15 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_naga_siren_mirror_image_invuln_missing_disarmed() {
     let (mut s, [naga, _axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_naga_siren"))

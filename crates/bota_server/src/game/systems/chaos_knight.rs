@@ -233,7 +233,7 @@ impl World {
         let on = uc.target;
         let pierces_bkb = self.lv_int(caster, &RIFT_V.pierces_immunity, lvl) > 0;
         if self.blocks_instant_effect(on, pierces_bkb) {
-            return false;
+            return true;
         }
         let pull = units(self.lv_int(caster, &RIFT_V.pull_distance, lvl));
         let target_dest = clamp_to_map(move_towards(uc.to, uc.from, pull));
@@ -459,7 +459,7 @@ impl World {
         }
         self.apply_ability_stat_mod(
             caster,
-            Mk::state(Ef::ARMAGEDDON_WINDUP, ModFlags::PHASED),
+            Mk::state(Ef::ARMAGEDDON_WINDUP, ModFlags::NONE),
             Some(caster),
             Ab::ARMAGEDDON,
             None,
@@ -545,7 +545,7 @@ impl World {
         self.remove_stat_modifiers_where(caster, RemovalReason::Consumed, |held| {
             held.kind.effect_id() == Ef::ARMAGEDDON_WINDUP
         });
-        let kind = Mk::state(Ef::ARMAGEDDON_CHARGE, ModFlags::PHASED);
+        let kind = Mk::state(Ef::ARMAGEDDON_CHARGE, ModFlags::NONE);
         let caster_pos = self.pos(caster);
         let facing = self
             .transform
@@ -607,7 +607,7 @@ impl World {
         let invuln_ticks = self
             .lv_ticks(caster, &PHANTASM_V.invuln_duration, lvl)
             .max(1);
-        let invuln = Mk::stat_mod(Ef::PHANTASM_INVULN, StatDelta::ZERO, ModFlags::INVULNERABLE);
+        let invuln = Mk::stat_mod(Ef::PHANTASM_INVULN, StatDelta::ZERO, ModFlags::NONE);
         self.apply_ability_stat_mod(
             caster,
             invuln,

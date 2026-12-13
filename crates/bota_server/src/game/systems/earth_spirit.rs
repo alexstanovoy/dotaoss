@@ -600,7 +600,7 @@ impl World {
     }
 
     fn apply_geomagnetic_silence(&mut self, caster: Entity, victim: Entity, silence_ticks: u32) {
-        let sil_mod = ModifierKind::state(EffectId::GEOMAGNETIC_GRIP_SILENCE, ModFlags::SILENCED);
+        let sil_mod = ModifierKind::state(EffectId::GEOMAGNETIC_GRIP_SILENCE, ModFlags::NONE);
         self.apply_ability_stat_mod(
             victim,
             sil_mod,
@@ -850,9 +850,7 @@ impl World {
             PETRIFY_EFFECTS[1]
         };
         let duration = self.lv_ticks(caster, &EARTH_SPIRIT_PETRIFY_V.duration, 0);
-        let flags = ModFlags::INVULNERABLE
-            .and(ModFlags::STUNNED)
-            .and(ModFlags::REVEALED.when(!unit.allied));
+        let flags = ModFlags::REVEALED.when(!unit.allied);
         self.apply_ability_mod(
             unit.entity,
             ModifierKind::state(effect, flags),
@@ -1221,7 +1219,7 @@ impl World {
     fn start_rolling_boulder_travel(&mut self, caster: Entity) {
         self.apply_ability_stat_mod(
             caster,
-            ModifierKind::state(EffectId::ROLLING_BOULDER_CASTER, ModFlags::INVULNERABLE),
+            ModifierKind::state(EffectId::ROLLING_BOULDER_CASTER, ModFlags::NONE),
             Some(caster),
             AbilityId::ROLLING_BOULDER,
             None,

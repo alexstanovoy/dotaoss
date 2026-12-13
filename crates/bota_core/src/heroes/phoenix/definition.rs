@@ -51,13 +51,24 @@ pub const HERO_DEF: HeroDef = hero_def!(
 );
 
 const EFFECTS: &[EffectDef] = &[
-    effect!(buff, ICARUS_DIVE),
+    effect!(buff, ICARUS_DIVE).with_states(crate::StateRow::always(
+        crate::State::FLYING_MOVEMENT.union(crate::State::PHASED),
+    )),
     effect!(dispellable_debuff, ICARUS_DIVE_BURN).with_stat(stats::icarus_dive_burn),
     effect!(buff, FIRE_SPIRIT_COUNT),
     effect!(dispellable_debuff, FIRE_SPIRIT_BURN).with_stat(stats::fire_spirit_burn),
-    effect!(buff, SUN_RAY),
+    effect!(buff, SUN_RAY).with_states(crate::StateRow::always(
+        crate::State::DISARMED
+            .union(crate::State::FLYING_MOVEMENT)
+            .union(crate::State::PHASED),
+    )),
     effect!(debuff, DYING_LIGHT_DEBUFF),
-    effect!(buff, SUPERNOVA_HIDING),
+    effect!(buff, SUPERNOVA_HIDING).with_states(crate::StateRow::always(
+        crate::State::PHASED
+            .union(crate::State::MUTED)
+            .union(crate::State::ROOTED)
+            .union(crate::State::DISARMED),
+    )),
     effect!(buff, PHOENIX_SUN),
     effect!(debuff, PHOENIX_SUN_DEBUFF),
 ];

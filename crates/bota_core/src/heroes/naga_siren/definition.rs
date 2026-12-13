@@ -28,17 +28,28 @@ pub const HERO_DEF: HeroDef = hero_def!(data, imported, EELSKIN, None);
 
 const EFFECTS: &[EffectDef] = &[
     effect!(buff, NAGA_EELSKIN),
-    effect!(buff, MIRROR_IMAGE_INVULN),
+    effect!(buff, MIRROR_IMAGE_INVULN).with_states(crate::StateRow::always(
+        crate::State::INVULNERABLE
+            .union(crate::State::STUNNED)
+            .union(crate::State::DISARMED),
+    )),
     EffectDef {
         per_source: true,
         ..effect!(dispellable_debuff, ENSNARE)
+            .with_states(crate::StateRow::always(crate::State::ROOTED))
     },
     effect!(debuff, REEL_IN),
     effect!(dispellable_debuff, RIP_TIDE).with_stat(stats::rip_tide),
     effect!(buff, SONG_OF_THE_SIREN_AURA),
     EffectDef {
         per_source: true,
-        ..effect!(debuff, SONG_OF_THE_SIREN)
+        // Invulnerability is applied via `song_sleep_only` in the stats fold so Ensnare
+        // and overlapping Songs remain distinguishable from generic invulnerability.
+        ..effect!(debuff, SONG_OF_THE_SIREN).with_states(crate::StateRow::always(
+            crate::State::STUNNED
+                .union(crate::State::ROOTED)
+                .union(crate::State::DISARMED),
+        ))
     },
     EffectDef {
         per_source: true,

@@ -69,6 +69,7 @@ pub struct EmberSpiritState {
     pub remnants: Vec<FireRemnant>,
     pub sleights: Vec<SleightOfFistState>,
     pub dashes: Vec<FireRemnantDash>,
+    dash_landed_at: Vec<(Entity, u32)>,
     guards: Vec<Entity>,
     burns: Vec<FlameBurn>,
 }
@@ -79,12 +80,14 @@ impl EmberSpiritState {
             remnants,
             sleights,
             dashes,
+            dash_landed_at,
             guards,
             burns,
         } = self;
         remnants.is_empty()
             && sleights.is_empty()
             && dashes.is_empty()
+            && dash_landed_at.is_empty()
             && guards.is_empty()
             && burns.is_empty()
     }
@@ -131,7 +134,7 @@ impl World {
                 lethal: true,
                 since: self.tick,
                 delta: bota_core::PeriodicStats::ZERO,
-                flags: ModFlags::ROOTED,
+                flags: ModFlags::NONE,
             };
             self.put_stat_modifier(
                 victim,
@@ -155,9 +158,15 @@ impl World {
             .any(|s| s.caster == caster)
     }
 
-    /// Whether Ember is dashing through his Fire Remnants: the dash owns his movement and swings.
+    /// Whether Ember is dashing through his Fire Remnants (or just landed on this tick):
+    /// the dash owns his movement and swings, and a pending walk resumes on the following frame.
     pub(crate) fn is_fire_remnant_dashing(&self, caster: Entity) -> bool {
         self.ember_spirit.dashes.iter().any(|d| d.caster == caster)
+            || self
+                .ember_spirit
+                .dash_landed_at
+                .iter()
+                .any(|&(c, tick)| c == caster && tick == self.tick)
     }
 
     pub(crate) fn cast_sleight_of_fist(
@@ -193,10 +202,7 @@ impl World {
         self.put_stat_modifier(
             caster,
             Modifier::new(
-                ModifierKind::state(
-                    EffectId::SLEIGHT_OF_FIST_CASTER,
-                    ModFlags::INVULNERABLE.and(ModFlags::PHASED),
-                ),
+                ModifierKind::state(EffectId::SLEIGHT_OF_FIST_CASTER, ModFlags::NONE),
                 Some(caster),
                 Some(Inflictor::Ability(AbilityId::SLEIGHT_OF_FIST)),
                 Some(total_dur),
@@ -508,10 +514,7 @@ impl World {
         self.put_stat_modifier(
             caster,
             Modifier::new(
-                ModifierKind::state(
-                    EffectId::FIRE_REMNANT_DASH,
-                    ModFlags::INVULNERABLE.and(ModFlags::PHASED),
-                ),
+                ModifierKind::state(EffectId::FIRE_REMNANT_DASH, ModFlags::NONE),
                 Some(caster),
                 Some(Inflictor::Ability(AbilityId::ACTIVATE_FIRE_REMNANT)),
                 Some(600),
@@ -572,6 +575,9 @@ impl World {
     pub(crate) fn teardown_ember_spirit(&mut self, entity: Entity, full: bool) {
         self.ember_spirit.sleights.retain(|s| s.caster != entity);
         self.ember_spirit.dashes.retain(|d| d.caster != entity);
+        self.ember_spirit
+            .dash_landed_at
+            .retain(|&(c, _)| c != entity);
         self.remove_modifiers_where(entity, RemovalReason::Teardown, |h| {
             matches!(
                 h.kind.effect_id(),
@@ -622,6 +628,9 @@ impl World {
     }
 
     fn tick_fire_remnant_dashes(&mut self) {
+        self.ember_spirit
+            .dash_landed_at
+            .retain(|&(_, tick)| tick == self.tick);
         let casters: Vec<Entity> = self.ember_spirit.dashes.iter().map(|d| d.caster).collect();
         for caster in casters {
             let Some(pos_idx) = self
@@ -696,6 +705,7 @@ impl World {
                     >= self.ember_spirit.dashes[pos_idx].waypoints.len()
                 {
                     self.ember_spirit.dashes.remove(pos_idx);
+                    self.ember_spirit.dash_landed_at.push((caster, self.tick));
                     self.remove_modifiers_where(caster, RemovalReason::Expired, |h| {
                         h.kind.effect_id() == EffectId::FIRE_REMNANT_DASH
                     });

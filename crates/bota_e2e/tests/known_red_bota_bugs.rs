@@ -973,7 +973,6 @@ fn bota_bug_brewmaster_drunken_brawler_toggle_does_not_trigger_brewed_up() {
 /// - `bota`: omits `ModFlags::ROOTED` on sleeping targets.
 /// - Root cause: `crates/bota_server/src/game/systems/naga_siren.rs:552`.
 #[test]
-#[ignore = "pv3 RED: W15 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_naga_siren_song_of_the_siren_sleep_sets_rooted() {
     let (mut s, [naga, axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_naga_siren"))

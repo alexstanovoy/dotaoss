@@ -123,10 +123,7 @@ impl World {
 
         self.apply_ability_mod(
             caster,
-            ModifierKind::state(
-                EffectId::MIRROR_IMAGE_INVULN,
-                ModFlags::INVULNERABLE.and(ModFlags::STUNNED),
-            ),
+            ModifierKind::state(EffectId::MIRROR_IMAGE_INVULN, ModFlags::NONE),
             Some(caster),
             AbilityId::MIRROR_IMAGE,
             Some(invuln_ticks),
@@ -201,13 +198,7 @@ impl World {
         let pierces_bkb =
             self.lv_int(caster, &NAGA_SIREN_ENSNARE_V.can_target_magic_immune, level) > 0;
         let does_break = self.lv_int(caster, &NAGA_SIREN_ENSNARE_V.does_break, level) > 0;
-        let flags = if does_break {
-            ModFlags::ROOTED
-                .and(ModFlags::REVEALED)
-                .and(ModFlags::BROKEN)
-        } else {
-            ModFlags::ROOTED.and(ModFlags::REVEALED)
-        };
+        let flags = ModFlags::REVEALED.and(ModFlags::BROKEN.when(does_break));
         let ensnare_mod = ModifierKind::state(EffectId::ENSNARE, flags);
         self.spawn_spell_projectile(
             caster,
@@ -546,7 +537,7 @@ impl World {
             return;
         };
         let radius = self.lv_int(caster, &NAGA_SIREN_SONG_OF_THE_SIREN_V.radius, level);
-        let sleep = ModifierKind::state(EffectId::SONG_OF_THE_SIREN, ModFlags::STUNNED);
+        let sleep = ModifierKind::state(EffectId::SONG_OF_THE_SIREN, ModFlags::NONE);
         for enemy in self.song_targets(caster, pos, radius) {
             if self.is_debuff_immune(enemy) || self.stats.get(enemy).is_some_and(|s| s.spell_immune)
             {
