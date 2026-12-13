@@ -1098,37 +1098,44 @@ pub const RADIGULL_EGG: UnitDef = UnitDef {
 };
 
 // Book of the Dead's summons (`item_demonicon`): the level 3 Necronomicon bodies of the game's
-// `npc_units.txt` (client 6997), at the health and mean attack damage its shipped tooltip gives
-// them (`DOTA_Tooltip_Ability_item_demonicon_Note0`/`Note1`: 1600 and 134 for the Warrior, 1300
-// and 131 for the Archer). Warrior carries Mana Break, Last Will, and True Sight; Archer carries
-// active Purge and the attack/move speed aura.
+// `npc_units.txt` (client 7029), at the doubled health (2 * StatusHealth: 1600 for the Warrior,
+// 1300 for the Archer) and mean attack damage its shipped tooltip gives them
+// (`DOTA_Tooltip_Ability_item_demonicon_Note0`/`Note1`: 134 for the Warrior, 131 for the Archer).
+// Warrior carries Mana Break, Last Will, and True Sight; Archer carries active Purge and the
+// attack/move speed aura.
 
 /// A Demonic Warrior (`npc_dota_necronomicon_warrior_3`).
-pub const NECRONOMICON_WARRIOR: UnitDef = UnitDef {
-    template: crate::Template::Unit("npc_dota_necronomicon_warrior_1"),
-    kind: UnitKind::CreepNeutral,
-    max_hp: 1600,
-    hp_regen: crate::hero_data::per_tick_of(crate::Dec::of("5")),
-    damage: 127,
-    damage_spread: 15,
-    attack_range: 100,
-    acquisition: 500,
-    attack_time: 750,
-    attack_speed: 109,
-    attack_point: 560,
-    attack_backswing: 300,
-    armor: 4,
-    magic_resist_pct: 40,
-    move_speed: 380,
-    turn_rate: rules::TURN_RATE_BRADS,
-    day_vision: 1500,
-    night_vision: 800,
-    true_sight: 1000,
-    collision: rules::MELEE_CREEP_COLLISION,
-    bound: rules::MELEE_CREEP_BOUND,
-    bounty_gold: GoldRange::exactly(150),
-    bounty_xp: 150,
-    ..BARE_UNIT
+pub const NECRONOMICON_WARRIOR: UnitDef = {
+    let row = crate::unit_data::NECRONOMICON_WARRIOR_3_UNIT;
+    UnitDef {
+        template: crate::Template::Unit(row.key),
+        kind: UnitKind::CreepNeutral,
+        max_hp: row.first("StatusHealth").int() * 2,
+        hp_regen: crate::hero_data::per_tick_of(row.first("StatusHealthRegen")),
+        damage: 127,
+        damage_spread: row.first("AttackDamageMax").int() - row.first("AttackDamageMin").int(),
+        attack_range: row.first("AttackRange").int(),
+        acquisition: row.first("AttackAcquisitionRange").int(),
+        attack_time: row.first("AttackRate").0 as u32,
+        attack_speed: row.first("BaseAttackSpeed").int(),
+        attack_point: row.first("AttackAnimationPoint").0 as u32,
+        attack_backswing: 300,
+        armor: row.first("ArmorPhysical").int(),
+        magic_resist_pct: row.first("MagicalResistance").int(),
+        move_speed: row.first("MovementSpeed").int(),
+        turn_rate: rules::TURN_RATE_BRADS,
+        day_vision: row.first("VisionDaytimeRange").int(),
+        night_vision: row.first("VisionNighttimeRange").int(),
+        true_sight: 1000,
+        collision: rules::MELEE_CREEP_COLLISION,
+        bound: rules::MELEE_CREEP_BOUND,
+        bounty_gold: GoldRange::new(
+            row.first("BountyGoldMin").int(),
+            row.first("BountyGoldMax").int(),
+        ),
+        bounty_xp: row.first("BountyXP").int(),
+        ..BARE_UNIT
+    }
 };
 
 /// Attack and movement bonuses of `necronomicon_archer_aoe` by trained rank.
@@ -1164,32 +1171,38 @@ const DEMONIC_ARCHER_AURAS: [Aura; 1] = [Aura {
 }];
 
 /// A Demonic Archer (`npc_dota_necronomicon_archer_3`).
-pub const NECRONOMICON_ARCHER: UnitDef = UnitDef {
-    template: crate::Template::Unit("npc_dota_necronomicon_archer_1"),
-    auras: &DEMONIC_ARCHER_AURAS,
-    kind: UnitKind::CreepNeutral,
-    max_hp: 1300,
-    hp_regen: crate::hero_data::per_tick_of(crate::Dec::of("5")),
-    damage: 126,
-    damage_spread: 10,
-    attack_range: 550,
-    acquisition: 600,
-    attack_time: 1000,
-    attack_speed: 109,
-    attack_point: 700,
-    attack_backswing: 300,
-    projectile_speed: Some(900),
-    armor: 4,
-    magic_resist_pct: 40,
-    move_speed: 425,
-    turn_rate: rules::TURN_RATE_BRADS,
-    day_vision: 1500,
-    night_vision: 800,
-    collision: rules::RANGED_CREEP_COLLISION,
-    bound: rules::RANGED_CREEP_BOUND,
-    bounty_gold: GoldRange::exactly(150),
-    bounty_xp: 150,
-    ..BARE_UNIT
+pub const NECRONOMICON_ARCHER: UnitDef = {
+    let row = crate::unit_data::NECRONOMICON_ARCHER_3_UNIT;
+    UnitDef {
+        template: crate::Template::Unit(row.key),
+        auras: &DEMONIC_ARCHER_AURAS,
+        kind: UnitKind::CreepNeutral,
+        max_hp: row.first("StatusHealth").int() * 2,
+        hp_regen: crate::hero_data::per_tick_of(row.first("StatusHealthRegen")),
+        damage: 126,
+        damage_spread: row.first("AttackDamageMax").int() - row.first("AttackDamageMin").int(),
+        attack_range: row.first("AttackRange").int(),
+        acquisition: row.first("AttackAcquisitionRange").int(),
+        attack_time: row.first("AttackRate").0 as u32,
+        attack_speed: row.first("BaseAttackSpeed").int(),
+        attack_point: row.first("AttackAnimationPoint").0 as u32,
+        attack_backswing: 300,
+        projectile_speed: Some(row.first("ProjectileSpeed").int()),
+        armor: row.first("ArmorPhysical").int(),
+        magic_resist_pct: row.first("MagicalResistance").int(),
+        move_speed: row.first("MovementSpeed").int(),
+        turn_rate: rules::TURN_RATE_BRADS,
+        day_vision: row.first("VisionDaytimeRange").int(),
+        night_vision: row.first("VisionNighttimeRange").int(),
+        collision: rules::RANGED_CREEP_COLLISION,
+        bound: rules::RANGED_CREEP_BOUND,
+        bounty_gold: GoldRange::new(
+            row.first("BountyGoldMin").int(),
+            row.first("BountyGoldMax").int(),
+        ),
+        bounty_xp: row.first("BountyXP").int(),
+        ..BARE_UNIT
+    }
 };
 
 /// Hero Demo's target dummy (7.42a, build 6997 hero NPC data and inherited base fields).

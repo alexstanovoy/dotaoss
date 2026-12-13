@@ -485,6 +485,38 @@ pub(crate) fn script_row(
     script_row_with(out, constant, key, block, &[])
 }
 
+/// Emits a `ScriptData` row merging `chain` from base to derived (`include_keys_from` order):
+/// later blocks override earlier numeric fields in place while preserving field order.
+pub(crate) fn script_row_chain(
+    out: &mut String,
+    constant: &str,
+    key: &str,
+    chain: &[&Kv],
+) -> Result<(), String> {
+    let mut fields: Vec<(String, Vec<Milli>)> = Vec::new();
+    for block in chain {
+        for (field, value) in block.block().ok_or("not a block")? {
+            if let Kv::Text(text) = value
+                && let Ok(values) = crate::dec::levels(text)
+            {
+                if let Some((_, held)) = fields.iter_mut().find(|(name, _)| name == field) {
+                    *held = values;
+                } else {
+                    fields.push((field.clone(), values));
+                }
+            }
+        }
+        for (field, values) in crate::item::values(block)? {
+            if let Some((_, held)) = fields.iter_mut().find(|(name, _)| name == &field) {
+                *held = values;
+            } else {
+                fields.push((field, values));
+            }
+        }
+    }
+    write_script_row(out, constant, key, &fields)
+}
+
 /// As [`script_row`], with `extra` numbers (a name and its levels as a script writes them) that
 /// the script does not hold: none may be one it holds.
 pub(crate) fn script_row_with(
@@ -511,13 +543,22 @@ pub(crate) fn script_row_with(
         }
         fields.push(((*name).to_owned(), crate::dec::levels(levels)?));
     }
+    write_script_row(out, constant, key, &fields)
+}
+
+fn write_script_row(
+    out: &mut String,
+    constant: &str,
+    key: &str,
+    fields: &[(String, Vec<Milli>)],
+) -> Result<(), String> {
     let _ = writeln!(
         out,
         "pub const {constant}: ScriptData = ScriptData {{ key: {key:?}, behavior: crate::Behavior::NONE, values: &["
     );
     for (name, values) in fields {
         let _ = write!(out, "({name:?}, &[");
-        for value in values {
+        for &value in values {
             let value =
                 i32::try_from(value).map_err(|_| format!("{key}.{name}: number out of range"))?;
             let _ = write!(out, "Dec({value}),");

@@ -202,3 +202,47 @@ fn the_scan_for_written_unit_keys_reads_each_form_of_template() {
         ["npc_dota_f"]
     );
 }
+
+#[test]
+fn book_of_the_dead_summons_use_the_appended_rank_three_templates() {
+    assert_eq!(
+        crate::NECRONOMICON_ARCHER.template,
+        Template::Unit("npc_dota_necronomicon_archer_3")
+    );
+    assert_eq!(
+        crate::NECRONOMICON_WARRIOR.template,
+        Template::Unit("npc_dota_necronomicon_warrior_3")
+    );
+    assert_eq!(
+        UnitTemplateId::of_key("npc_dota_necronomicon_archer_3"),
+        Some(UnitTemplateId(327))
+    );
+    assert_eq!(
+        UnitTemplateId::of_key("npc_dota_necronomicon_warrior_3"),
+        Some(UnitTemplateId(328))
+    );
+    assert_eq!(
+        UnitTemplateId::of_key("npc_dota_necronomicon_archer_1"),
+        Some(UnitTemplateId(275))
+    );
+    assert_eq!(
+        UnitTemplateId::of_key("npc_dota_necronomicon_warrior_1"),
+        Some(UnitTemplateId(276))
+    );
+    assert_eq!(crate::NECRONOMICON_ARCHER.max_hp, 1300);
+    assert_eq!(crate::NECRONOMICON_WARRIOR.max_hp, 1600);
+    assert_eq!(
+        (
+            crate::NECRONOMICON_ARCHER.damage,
+            crate::NECRONOMICON_ARCHER.damage_spread,
+        ),
+        (126, 10)
+    );
+    assert_eq!(
+        (
+            crate::NECRONOMICON_WARRIOR.damage,
+            crate::NECRONOMICON_WARRIOR.damage_spread,
+        ),
+        (127, 15)
+    );
+}

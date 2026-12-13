@@ -2962,3 +2962,5 @@ unit 323 live npc_dota_hero_bex
 unit 324 live npc_dota_bex_cosmic_horror
 unit 325 live npc_dota_bex_cosmic_horror_lesser
 unit 326 live npc_dota_bex_tendril
+unit 327 live npc_dota_necronomicon_archer_3
+unit 328 live npc_dota_necronomicon_warrior_3
