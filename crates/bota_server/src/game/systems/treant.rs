@@ -342,7 +342,9 @@ impl World {
             Dk::Magical,
             amp,
         );
-        let control = Mk::state(Ef::LEECH_SEED, ModFlags::ROOTED.and(ModFlags::DISARMED));
+        let control = Mk::Marker {
+            effect: Ef::LEECH_SEED,
+        };
         self.apply_ability_stat_mod(
             victim,
             control,
@@ -687,9 +689,7 @@ impl World {
             lethal: true,
             since: self.tick,
             delta: bota_core::PeriodicStats::ZERO,
-            flags: ModFlags::ROOTED
-                .and(ModFlags::DISARMED)
-                .and(ModFlags::REVEALED),
+            flags: ModFlags::REVEALED,
         };
         for victim in self.enemy_area_targets(caster, from, crate::game::Radius::aoe(radius), true)
         {
@@ -703,7 +703,9 @@ impl World {
         }
         let bloom_duration = self.lv_ticks(caster, &data.bloom_duration, lvl);
         if bloom_duration > 0 {
-            let bloom = Mk::state(Ef::SUPER_BLOOM, ModFlags::PHASED);
+            let bloom = Mk::Marker {
+                effect: Ef::SUPER_BLOOM,
+            };
             self.apply_ability_stat_mod(
                 caster,
                 bloom,
@@ -817,7 +819,9 @@ impl World {
                 continue;
             }
             let cd = self.lv_ticks(unit, &TREANT_NATURES_GUISE_V.cooldown_time, 0);
-            let lockout = Mk::state(Ef::NATURES_GUISE_CD, ModFlags::NONE);
+            let lockout = Mk::Marker {
+                effect: Ef::NATURES_GUISE_CD,
+            };
             self.apply_ability_mod(unit, lockout, Some(unit), Ab::NATURES_GUISE, Some(cd));
         }
     }
@@ -924,15 +928,8 @@ impl World {
 
     fn near_guise_tree(&self, unit: Entity) -> bool {
         let reach = self.widened_of(unit, self.lv_int(unit, &TREANT_NATURES_GUISE_V.radius, 0));
-        self.pos(unit).is_some_and(|at| {
-            self.has_standing_tree_within(at, reach)
-                || self.treant.vine_casts.iter().any(|cast| {
-                    let age = self.tick.saturating_sub(cast.started);
-                    cast.centers.iter().enumerate().any(|(index, &center)| {
-                        cast.alive_at(age, index) && center.within(at, reach)
-                    })
-                })
-        })
+        self.pos(unit)
+            .is_some_and(|at| self.has_standing_tree_within(at, reach))
     }
 
     fn update_natures_guise_for(&mut self, unit: Entity) {

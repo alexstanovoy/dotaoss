@@ -36,17 +36,27 @@ fn guise_walks_through_trees_after_damage_and_cools_down_on_attack() {
 }
 
 #[test]
-fn guise_counts_grasp_vines_and_lingers_one_second_outside_trees() {
+fn guise_ignores_grasp_vines_and_lingers_one_second_outside_trees() {
     let (mut s, [hero, _foe]) = duel(me().level(18).learn(Ab::NATURES_GRASP, 4), pudge_at(1500));
-    // Nature's Grasp vines count as trees for Nature's Guise.
+    // Dota 7.42a build 6997: Nature's Grasp vines on bare ground do not enable Nature's Guise.
     s.hero(hero)
         .cast_on(Ab::NATURES_GRASP, arena_east(450))
         .until_cast();
     s.advance(0.85.s());
+    assert_eq!(s.view(hero).move_speed.to_int(), 280);
+    let _ = s.hero(hero).try_cast(Ab::NATURES_GUISE);
+    s.advance(0.1.s());
+    assert!(!s.view(hero).is_invisible());
+
+    // Standing beside a real tree activates Nature's Guise; moving outside trees lingers 1.0s,
+    // then fades and enters the 18s non-attack cooldown.
+    s.plant_tree(hero, arena_offset(0, 80));
+    s.wait_until(0.5.s(), "Guise MS boost active", |s| {
+        s.view(hero).move_speed.to_int() == 308
+    });
     s.hero(hero).cast(Ab::NATURES_GUISE).until_cast();
     assert!(s.view(hero).is_invisible());
 
-    // Moving outside trees lingers 1.0s, then fades and enters 18s non-attack cooldown.
     s.hero(hero).at(Vec2::from_ints(8000, 8000));
     s.advance(900.ms());
     assert!(s.view(hero).is_invisible());

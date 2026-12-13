@@ -21,13 +21,17 @@ const EFFECTS: &[EffectDef] = &[
     effect!(buff, NATURES_GUISE).with_stat(stats::natures_guise),
     effect!(debuff, NATURES_GUISE_CD),
     effect!(dispellable_debuff, NATURES_GRASP).with_stat(stats::natures_grasp),
-    effect!(dispellable_debuff, LEECH_SEED),
+    effect!(dispellable_debuff, LEECH_SEED).with_states(crate::StateRow::always(
+        crate::State::ROOTED.union(crate::State::DISARMED),
+    )),
     EffectDef {
         dispellable: true,
         ..effect!(buff, LIVING_ARMOR).with_stat(stats::living_armor)
     },
-    effect!(dispellable_debuff, OVERGROWTH),
-    effect!(buff, SUPER_BLOOM),
+    effect!(dispellable_debuff, OVERGROWTH).with_states(crate::StateRow::always(
+        crate::State::ROOTED.union(crate::State::DISARMED),
+    )),
+    effect!(buff, SUPER_BLOOM).with_states(crate::StateRow::always(crate::State::PHASED)),
 ];
 
 hero_entry!(HERO_DEF, declared, EFFECTS);

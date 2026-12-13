@@ -128,9 +128,9 @@ fn bota_bug_airborne_walrus_punch_victim_is_phased() {
 }
 
 /// Nature's Grasp on bare ground does not count as a nearby tree for Nature's Guise.
-/// Treant keeps his data-defined 280 movement speed while standing on those vines.
+/// Treant keeps his data-defined 280 movement speed while standing on those vines
+/// (Dota 7.42a build 6997).
 #[test]
-#[ignore = "pv3 RED: W18 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_bare_natures_grasp_does_not_grant_natures_guise_speed() {
     let (mut s, [treant, _]) = TestServer::arena([
         Seat::rad(HeroId::TREANT)
@@ -142,17 +142,14 @@ fn bota_bug_bare_natures_grasp_does_not_grant_natures_guise_speed() {
             .passive(),
     ])
     .build();
-    s.observe(treant)
-        .move_speed
-        .assert_near(fixed!(280), fixed!(0.001));
+    // Exact integer base move speed from hero data (280, no percentage modifiers).
+    s.observe(treant).move_speed.assert_eq(fixed!(280));
     s.hero(treant)
         .cast_on(Ab::NATURES_GRASP, Vec2::from_ints(12048, 14948))
         .until_cast();
     s.observe(treant).mana.assert_lt(279);
     s.advance(1.s());
-    s.observe(treant)
-        .move_speed
-        .assert_near(fixed!(280), fixed!(0.001));
+    s.observe(treant).move_speed.assert_eq(fixed!(280));
 }
 /// Rolling Thunder disables unit collision on an enemy during its collision knockback.
 #[test]
