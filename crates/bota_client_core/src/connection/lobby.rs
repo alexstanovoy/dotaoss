@@ -4,12 +4,12 @@
 use std::io;
 use std::time::Duration;
 
-use bota_core::rules;
 use bota_proto::{ClientMsg, MatchInfo, Role, SeatKey, ServerMsg};
 use bota_wire::{Seated, TimedTransport, Transport};
 
+pub use crate::lobby::LobbyTiming;
 use crate::lobby::{Lobby, check_match};
-use crate::{Ingested, Seat, SessionOptions};
+use crate::{Ingested, Seat, SessionError, SessionOptions};
 
 /// Take a seat without choosing a hero or signalling readiness.
 pub fn join_seat(
@@ -21,26 +21,6 @@ pub fn join_seat(
     super::greet(link, role, name, key)?
         .seated()
         .ok_or_else(|| io::Error::other("server assigned no seat"))
-}
-
-/// All timeouts run from the start of the wait, including across welcomes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct LobbyTiming {
-    pub timeout: Duration,
-    pub captains_timeout: Duration,
-    pub frame: Duration,
-}
-
-impl Default for LobbyTiming {
-    fn default() -> Self {
-        Self {
-            timeout: Duration::from_secs(
-                rules::PICK_SECS + rules::PICK_PENALTY_SECS + rules::TACTICAL_SECS + 15,
-            ),
-            captains_timeout: Duration::from_secs(1200),
-            frame: Duration::from_millis(67),
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -98,6 +78,13 @@ pub fn wait_for_start<T: TimedTransport>(
         if let Some(message) = message {
             match message {
                 ServerMsg::MatchStart { info } => {
+                    if let Some((map, trees)) = stream.scenery()
+                        && (map != info.map || trees != info.trees.as_slice())
+                    {
+                        return Err(io::Error::other(SessionError::Stream(
+                            "server told another scenery",
+                        )));
+                    }
                     for (_, seat) in links.iter() {
                         check_match(seat, &info).map_err(io::Error::other)?;
                     }

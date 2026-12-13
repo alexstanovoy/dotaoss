@@ -1,4 +1,4 @@
-use bota_client_core::{Net, Seated, greet};
+use bota_client_core::{Net, Seated, join_seat};
 use bota_lua::{
     BotSeat, SCRIPT_LIMITS,
     native::{
@@ -224,8 +224,8 @@ fn join(options: &Options) -> Result<Vec<(Net, Seated)>, Box<dyn std::error::Err
         .into_iter()
         .map(|credential| {
             let mut link = Net::connect(&options.address)?;
-            let lobby = greet(&mut link, Role::Bot, &credential.name, credential.key)?;
-            Ok((link, lobby.seated().ok_or("server assigned no seat")?))
+            let seated = join_seat(&mut link, Role::Bot, &credential.name, credential.key)?;
+            Ok((link, seated))
         })
         .collect()
 }

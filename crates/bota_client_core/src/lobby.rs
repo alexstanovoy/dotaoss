@@ -1,10 +1,83 @@
 //! Facts from the lobby, including the terms a seated match must satisfy.
 
+use std::time::Duration;
+
 use crate::session::SessionError;
-use bota_core::Catalogue;
-use bota_proto::{HeroId, LobbySlot, MatchInfo, PickPhase, PlayerId, ServerMsg, SlotId, TickMode};
+use bota_core::{Catalogue, rules};
+use bota_proto::{
+    HeroId, LobbySlot, MatchInfo, PickPhase, PlayerId, ServerMsg, SlotId, TickMode, TickRate,
+};
 
 pub use bota_wire::Seated;
+
+/// Selection decision callbacks advance two match ticks per frame (15 Hz at Dota's 30 Hz rate).
+pub const DRAFT_FRAME_TICKS: u32 = 2;
+
+/// Total base, reserve, and hero-assignment duration of a standard Dota 7.42a Captains Mode
+/// draft, summed directly from [`bota_core`]'s Captains Mode schedule constants.
+pub const fn captains_mode_draft_duration() -> Duration {
+    let mut steps_ms = 0u64;
+    let mut index = 0;
+    while index < bota_core::CM_DRAFT_ORDER.len() {
+        steps_ms += bota_core::CM_DRAFT_ORDER[index].base_ms as u64;
+        index += 1;
+    }
+    let draft_ms = bota_core::CM_INTRO_MS as u64
+        + bota_core::CM_CAPTAIN_PICK_MS as u64
+        + steps_ms
+        + 2 * bota_core::CM_RESERVE_MS as u64
+        + bota_core::CM_HERO_ASSIGN_MS as u64;
+    Duration::from_millis(draft_ms)
+}
+
+/// Wire headroom across the three lobby phase transitions (join, draft-to-tactical,
+/// tactical-to-match-start), bounded by [`bota_wire::DEFAULT_IO_TIMEOUT`] per transition.
+const LOBBY_PHASE_TRANSITIONS: u64 = 3;
+const LOBBY_IO_GRACE_SECS: u64 = bota_wire::DEFAULT_IO_TIMEOUT.as_secs() * LOBBY_PHASE_TRANSITIONS;
+
+/// All timeouts run from the start of the wait, including across welcomes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LobbyTiming {
+    pub timeout: Duration,
+    pub captains_timeout: Duration,
+    pub frame: Duration,
+}
+
+impl LobbyTiming {
+    /// Draft decision cadence for a match running at `rate` (two match ticks, rounded up to ms).
+    pub const fn frame_for_rate(rate: TickRate) -> Duration {
+        Duration::from_millis((DRAFT_FRAME_TICKS as u64 * 1_000).div_ceil(rate.per_second() as u64))
+    }
+
+    /// Standard lobby deadlines and frame cadence derived from `bota_core` match/lobby rules
+    /// and `rate`.
+    pub const fn for_tick_rate(rate: TickRate) -> Self {
+        let standard_secs = rules::PICK_SECS
+            + rules::PICK_PENALTY_SECS
+            + rules::TACTICAL_SECS
+            + LOBBY_IO_GRACE_SECS;
+        let captains_ms = captains_mode_draft_duration().as_millis() as u64
+            + (rules::TACTICAL_SECS + LOBBY_IO_GRACE_SECS) * 1_000;
+        Self {
+            timeout: Duration::from_secs(standard_secs),
+            captains_timeout: Duration::from_millis(captains_ms),
+            frame: Self::frame_for_rate(rate),
+        }
+    }
+
+    /// Lobby deadlines and frame cadence for a welcomed seat's announced tick rate,
+    /// falling back to [`TickRate::DOTA`] if the welcome carried an invalid rate.
+    pub fn for_seat(seat: &Seated) -> Self {
+        let rate = TickRate::new(seat.tick_rate).unwrap_or(TickRate::DOTA);
+        Self::for_tick_rate(rate)
+    }
+}
+
+impl Default for LobbyTiming {
+    fn default() -> Self {
+        Self::for_tick_rate(TickRate::DOTA)
+    }
+}
 
 /// Checks the match start against the welcome and the seat's pick.
 pub(crate) fn check_match(seated: &Seated, info: &MatchInfo) -> Result<(), SessionError> {

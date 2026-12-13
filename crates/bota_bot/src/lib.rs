@@ -29,12 +29,12 @@ pub mod lanes;
 pub mod lasthit;
 pub mod memory;
 pub mod orders;
-#[cfg(all(feature = "play", not(target_arch = "wasm32")))]
+#[cfg(feature = "play")]
 pub mod play;
 pub mod shop;
 pub mod stock;
 pub mod tactics;
-#[cfg(all(feature = "play", not(target_arch = "wasm32")))]
+#[cfg(feature = "play")]
 pub use play::play;
 
 use bota_client_core::{ClientSession, IssuedOrder};

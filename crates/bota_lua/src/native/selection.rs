@@ -2,11 +2,12 @@
 use super::worker::{WorkerPermit, prepare_draft, setup, validate_config};
 use super::{HeroSelection, NativeConfig, NativeError, NativeTeam};
 use crate::{BotSeat, LuaTeam, ModuleBank};
-pub use bota_bot::play::lobby::LobbyLink;
 use bota_bot::play::lobby::{DraftConfig, LiveDraft, Proposals, Selection};
-use bota_client_core::{Lobby, Net, Seated};
+use bota_client_core::{Lobby, LobbyTiming, Net, Seated, monotonic_clock};
 use bota_proto::{MapId, MatchInfo};
 use std::io;
+
+pub type LobbyLink = bota_client_core::LobbyLink<Net>;
 
 impl Selection for LuaTeam {
     fn has_script(&self) -> bool {
@@ -70,6 +71,7 @@ pub fn prepare_team_lobby(
                     .map_err(io::Error::other)?;
                 let mut draft = LiveDraft::new(lua.as_mut().map(|lua| lua as &mut dyn Selection));
                 draft.recorded = carry_draft.then(Vec::new);
+                let timing = LobbyTiming::for_seat(&connections[0].1);
                 let info = draft.run(
                     connections,
                     &DraftConfig {
@@ -78,6 +80,8 @@ pub fn prepare_team_lobby(
                     },
                     map,
                     rules,
+                    timing,
+                    monotonic_clock(),
                 )?;
                 Ok::<_, io::Error>((info, draft.recorded.unwrap_or_default()))
             })?
@@ -151,8 +155,9 @@ mod tests {
             .expect("freeze selection module");
         let mut lua = prepare_draft(&config, sources).expect("prepare draft");
         let mut draft = LiveDraft::new(Some(&mut lua));
+        let mut lobby = Lobby::default();
         for (index, team) in [Team::Radiant, Team::Dire].into_iter().enumerate() {
-            draft.lobby.slots.push(LobbySlot {
+            lobby.slots.push(LobbySlot {
                 slot: SlotId(index as u8),
                 team,
                 name: String::new(),
@@ -161,11 +166,11 @@ mod tests {
                 ready: false,
             });
         }
-        draft.lobby.heroes = vec![HeroId::PUDGE, HeroId::SHADOW_FIEND];
+        lobby.heroes = vec![HeroId::PUDGE, HeroId::SHADOW_FIEND];
 
         // Explicit --map dota without --rules in a 2-slot lobby must NOT guess SoloMid.
         let (proposals, _) = draft
-            .proposals(Some(bota_core::DOTA_ID), None)
+            .proposals(&lobby, Some(bota_core::DOTA_ID), None)
             .expect("explicit map proposals");
         assert_eq!(
             proposals,
@@ -177,7 +182,9 @@ mod tests {
         );
 
         // Neither --map nor --rules still guesses SoloMid for a 2-slot lobby.
-        let (guessed, _) = draft.proposals(None, None).expect("guessed proposals");
+        let (guessed, _) = draft
+            .proposals(&lobby, None, None)
+            .expect("guessed proposals");
         assert_eq!(
             guessed,
             vec![BotSeat {

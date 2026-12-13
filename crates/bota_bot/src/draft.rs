@@ -4,7 +4,11 @@ use bota_proto::{CaptainsModePhase, CaptainsModeState, HeroId, SlotId, Team};
 pub const SELECTION_TICKS: u32 = (bota_core::rules::PICK_SECS + bota_core::rules::PICK_PENALTY_SECS)
     as u32
     * bota_core::rules::TICKS_PER_SECOND;
-pub const MAX_FRAMES: u32 = SELECTION_TICKS / 2;
+pub const MAX_FRAMES: u32 = SELECTION_TICKS / bota_client_core::DRAFT_FRAME_TICKS;
+pub const CM_SELECTION_TICKS: u32 = bota_client_core::captains_mode_draft_duration().as_secs()
+    as u32
+    * bota_core::rules::TICKS_PER_SECOND;
+pub const MAX_CM_FRAMES: u32 = CM_SELECTION_TICKS / bota_client_core::DRAFT_FRAME_TICKS;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BotSeat {

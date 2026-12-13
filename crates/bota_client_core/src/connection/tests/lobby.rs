@@ -249,3 +249,73 @@ fn a_repeat_lobby_does_not_buy_more_time() {
     assert_eq!(error.kind(), io::ErrorKind::TimedOut);
     assert_eq!(clock.get(), Duration::from_millis(100));
 }
+
+#[test]
+fn lobby_timing_derives_deadlines_and_frame_cadence_from_match_rules() {
+    let default = LobbyTiming::default();
+    let grace = crate::DEFAULT_IO_TIMEOUT * 3;
+    let expected_standard = Duration::from_secs(
+        bota_core::rules::PICK_SECS
+            + bota_core::rules::PICK_PENALTY_SECS
+            + bota_core::rules::TACTICAL_SECS,
+    ) + grace;
+    let expected_cm_steps_ms: u64 = bota_core::CM_DRAFT_ORDER
+        .iter()
+        .map(|step| u64::from(step.base_ms))
+        .sum();
+    let expected_cm_draft = Duration::from_millis(
+        u64::from(bota_core::CM_INTRO_MS)
+            + u64::from(bota_core::CM_CAPTAIN_PICK_MS)
+            + expected_cm_steps_ms
+            + 2 * u64::from(bota_core::CM_RESERVE_MS)
+            + u64::from(bota_core::CM_HERO_ASSIGN_MS),
+    );
+    let expected_cm =
+        expected_cm_draft + Duration::from_secs(bota_core::rules::TACTICAL_SECS) + grace;
+
+    assert_eq!(crate::captains_mode_draft_duration(), expected_cm_draft);
+    assert_eq!(default.timeout, expected_standard);
+    assert_eq!(default.captains_timeout, expected_cm);
+    assert_eq!(default.frame, Duration::from_millis(67));
+    assert_eq!(
+        LobbyTiming::for_tick_rate(bota_proto::TickRate::new(20).unwrap()).frame,
+        Duration::from_millis(100)
+    );
+    assert_eq!(
+        LobbyTiming::for_tick_rate(bota_proto::TickRate::new(60).unwrap()).frame,
+        Duration::from_millis(34)
+    );
+}
+
+#[test]
+fn mismatched_scenery_before_start_rejects_match_start() {
+    let clock = Cell::new(Duration::ZERO);
+    let mut link = Script::new(&clock, 0);
+    let seat = join_seat(&mut link, Role::Bot, "one", None).unwrap();
+    let mut info = super::weight::empty_match_info();
+    info.picks = vec![Pick {
+        slot: SlotId(0),
+        team: Team::Radiant,
+        hero: HeroId::SHADOW_FIEND,
+    }];
+    link.input.push_back((
+        Duration::ZERO,
+        ServerMsg::Scenery {
+            map: bota_core::DEMO_ID,
+            trees: vec![],
+        },
+    ));
+    link.input
+        .push_back((Duration::from_millis(10), ServerMsg::MatchStart { info }));
+    let error = wait_for_start(
+        &mut [(link, seat)],
+        LobbyTiming::default(),
+        || clock.get(),
+        |_, _, _| Ok(()),
+    )
+    .unwrap_err();
+    assert!(
+        error.to_string().contains("scenery"),
+        "unexpected error: {error}"
+    );
+}

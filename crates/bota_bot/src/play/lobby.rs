@@ -1,59 +1,21 @@
-//! Lobby driver for the current synchronous transport. The lobby remains authoritative.
-use crate::draft::{BotSeat, CmAction, MAX_FRAMES, cm_captain_for, cm_fallback, cm_team_picks};
-use bota_client_core::{Lobby, Net, Seated, Transport};
+//! Draft decision driver over the client session's timed lobby wait.
+//! The lobby remains authoritative; transport, framing, and deadlines live in `bota_client_core`.
+use crate::draft::{
+    BotSeat, CmAction, MAX_CM_FRAMES, MAX_FRAMES, cm_captain_for, cm_fallback, cm_team_picks,
+};
+use bota_client_core::{
+    DRAFT_FRAME_TICKS, Lobby, LobbyEvent, LobbyTiming, Seated, TimedTransport, Transport,
+    wait_for_start,
+};
 use bota_proto::{
     CaptainsModePhase, CaptainsModeState, ClientMsg, HeroId, MapId, MatchInfo, PickPhase,
     ServerMsg, SlotId, Team,
 };
 use std::io;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-const FRAME: Duration = Duration::from_millis(67);
-const MAX_CM_FRAMES: u32 = 20_000;
-const LOBBY_TIMEOUT: Duration = Duration::from_secs(
-    bota_core::rules::PICK_SECS
-        + bota_core::rules::PICK_PENALTY_SECS
-        + bota_core::rules::TACTICAL_SECS
-        + 15,
-);
-const CM_LOBBY_TIMEOUT: Duration = Duration::from_secs(1200);
-
-/// Continues a seated connection with the match-start message already read by the draft.
-pub struct LobbyLink {
-    link: Net,
-    start: Option<ServerMsg>,
-}
-
-impl Transport for LobbyLink {
-    fn recv(&mut self) -> io::Result<Option<ServerMsg>> {
-        match self.start.take() {
-            Some(message) => Ok(Some(message)),
-            None => self.link.recv(),
-        }
-    }
-
-    fn send(&mut self, message: &ClientMsg) -> io::Result<()> {
-        self.link.send(message)
-    }
-}
-
-impl LobbyLink {
-    pub fn resume(connections: Vec<(Net, Seated)>, info: MatchInfo) -> Vec<(LobbyLink, Seated)> {
-        let mut start = Some(ServerMsg::MatchStart { info });
-        connections
-            .into_iter()
-            .map(|(link, seated)| {
-                (
-                    LobbyLink {
-                        link,
-                        start: start.take(),
-                    },
-                    seated,
-                )
-            })
-            .collect()
-    }
-}
+/// Yield the opening four-fifths of captain selection when a human teammate may claim captain.
+const CM_HUMAN_CAPTAIN_YIELD_MS: u32 = bota_core::CM_CAPTAIN_PICK_MS / 5;
 
 pub struct DraftConfig<'a> {
     pub team: Team,
@@ -81,13 +43,10 @@ pub struct Proposals {
 }
 
 pub struct LiveDraft<'a> {
-    pub lobby: Lobby,
     policy: Option<&'a mut dyn Selection>,
     pending: [Option<HeroId>; 10],
     retry: [bool; 10],
     ready: [bool; 10],
-    began: Instant,
-    next_frame: Instant,
     frames: u32,
     draft_failures: u32,
     draft_abandoned: bool,
@@ -98,15 +57,11 @@ pub struct LiveDraft<'a> {
 
 impl<'a> LiveDraft<'a> {
     pub fn new(policy: Option<&'a mut dyn Selection>) -> Self {
-        let now = Instant::now();
         Self {
-            lobby: Lobby::default(),
             policy,
             pending: [None; 10],
             retry: [false; 10],
             ready: [false; 10],
-            began: now,
-            next_frame: now,
             frames: 0,
             draft_failures: 0,
             draft_abandoned: false,
@@ -116,79 +71,43 @@ impl<'a> LiveDraft<'a> {
         }
     }
 
-    pub fn run(
+    pub fn run<T: TimedTransport>(
         &mut self,
-        connections: &mut [(Net, Seated)],
+        connections: &mut [(T, Seated)],
         config: &DraftConfig<'_>,
         map: Option<MapId>,
         rules: Option<bota_proto::RulePreset>,
+        timing: LobbyTiming,
+        now: impl FnMut() -> Duration,
     ) -> io::Result<MatchInfo> {
-        if connections.is_empty()
-            || connections.len() != config.seats.len()
-            || connections.iter().enumerate().any(|(index, (_, seat))| {
-                usize::from(seat.slot.0) >= bota_proto::limits::MAX_SEATS
-                    || !config.seats.iter().any(|owned| owned.slot == seat.slot)
-                    || connections[..index]
-                        .iter()
-                        .any(|(_, other)| other.slot == seat.slot)
-            })
+        if connections.len() != config.seats.len()
+            || connections
+                .iter()
+                .any(|(_, seat)| !config.seats.iter().any(|owned| owned.slot == seat.slot))
         {
             return Err(io::Error::other(
                 "lobby connections do not match controlled seats",
             ));
         }
-        loop {
-            let timeout = self.began
-                + if matches!(self.lobby.pick, PickPhase::CaptainsMode(_)) {
-                    CM_LOBBY_TIMEOUT
-                } else {
-                    LOBBY_TIMEOUT
-                };
-            if Instant::now() >= timeout {
-                break;
-            }
-            let wait = self
-                .next_frame
-                .saturating_duration_since(Instant::now())
-                .min(FRAME);
-            if let Some(message) = connections[0].0.recv_timeout(wait)? {
-                match message {
-                    ServerMsg::MatchStart { info } => return Ok(info),
-                    ServerMsg::LobbyState { .. } => {
-                        self.observe(&message, connections)?;
-                        continue;
-                    }
-                    ServerMsg::Refused { reason } => {
-                        return Err(io::Error::other(format!("lobby refused seat: {reason:?}")));
-                    }
-                    ServerMsg::MatchAborted { reason, .. } => {
-                        return Err(io::Error::other(format!("lobby ended: {reason:?}")));
-                    }
-                    _ => {}
-                }
-            }
-            if Instant::now() >= self.next_frame {
-                self.next_frame = Instant::now() + FRAME;
-                if !self.lobby.slots.is_empty() {
-                    self.pick(connections, config, map, rules)?;
-                }
-            }
-        }
-        Err(io::Error::new(
-            io::ErrorKind::TimedOut,
-            "timed out waiting for match start",
-        ))
+        wait_for_start(
+            connections,
+            timing,
+            now,
+            |event, lobby, links| match event {
+                LobbyEvent::Updated => self.observe(lobby, links),
+                LobbyEvent::Frame => self.pick(lobby, links, config, map, rules),
+            },
+        )
     }
 
-    fn observe(
+    fn observe<T: Transport>(
         &mut self,
-        message: &ServerMsg,
-        connections: &mut [(Net, Seated)],
+        lobby: &Lobby,
+        connections: &mut [(T, Seated)],
     ) -> io::Result<()> {
-        self.lobby.observe(message);
-        let in_cm = matches!(self.lobby.pick, PickPhase::CaptainsMode(_));
+        let in_cm = matches!(lobby.pick, PickPhase::CaptainsMode(_));
         for (link, seated) in connections {
-            if self.confirm_pick(seated.slot)? && !in_cm {
+            if self.confirm_pick(lobby, seated.slot)? && !in_cm {
                 link.send(&ClientMsg::SetReady(true))?;
                 self.ready[usize::from(seated.slot.0)] = true;
             }
@@ -196,10 +115,9 @@ impl<'a> LiveDraft<'a> {
         Ok(())
     }
 
-    fn confirm_pick(&mut self, slot: SlotId) -> io::Result<bool> {
+    fn confirm_pick(&mut self, lobby: &Lobby, slot: SlotId) -> io::Result<bool> {
         let index = usize::from(slot.0);
-        let row = self
-            .lobby
+        let row = lobby
             .slots
             .iter()
             .find(|row| row.slot == slot)
@@ -208,46 +126,45 @@ impl<'a> LiveDraft<'a> {
             self.pending[index] = None;
             return Ok(!row.ready && !self.ready[index]);
         }
-        if self.pending[index].is_some_and(|hero| self.taken(slot, hero)) {
+        if self.pending[index].is_some_and(|hero| Self::taken(lobby, slot, hero)) {
             self.pending[index] = None;
             self.retry[index] = true;
         }
         Ok(false)
     }
 
-    fn taken(&self, slot: SlotId, hero: HeroId) -> bool {
-        !self.lobby.same_heroes
-            && self
-                .lobby
+    fn taken(lobby: &Lobby, slot: SlotId, hero: HeroId) -> bool {
+        !lobby.same_heroes
+            && lobby
                 .slots
                 .iter()
                 .any(|row| row.slot != slot && row.hero == Some(hero))
     }
 
-    fn available(&self, slot: SlotId, hero: HeroId) -> bool {
-        self.lobby.heroes.contains(&hero)
-            && !self.taken(slot, hero)
-            && (self.lobby.same_heroes || !self.pending.contains(&Some(hero)))
+    fn available(&self, lobby: &Lobby, slot: SlotId, hero: HeroId) -> bool {
+        lobby.heroes.contains(&hero)
+            && !Self::taken(lobby, slot, hero)
+            && (lobby.same_heroes || !self.pending.contains(&Some(hero)))
     }
 
-    fn pick(
+    fn pick<T: Transport>(
         &mut self,
-        connections: &mut [(Net, Seated)],
+        lobby: &Lobby,
+        connections: &mut [(T, Seated)],
         config: &DraftConfig<'_>,
         map: Option<MapId>,
         rules: Option<bota_proto::RulePreset>,
     ) -> io::Result<()> {
-        if matches!(self.lobby.pick, PickPhase::CaptainsMode(_)) {
-            return self.pick_captains_mode(connections, config, map, rules);
+        if matches!(lobby.pick, PickPhase::CaptainsMode(_)) {
+            return self.pick_captains_mode(lobby, connections, config, map, rules);
         }
-        if matches!(self.lobby.pick, PickPhase::Tactical { .. })
-            || (self.lobby.pick == PickPhase::Waiting
+        if matches!(lobby.pick, PickPhase::Tactical { .. })
+            || (lobby.pick == PickPhase::Waiting
                 && self.policy.is_some()
-                && self.lobby.slots.len() == 10)
+                && lobby.slots.len() == 10)
             || connections.iter().all(|(_, seated)| {
                 self.ready[usize::from(seated.slot.0)]
-                    || self
-                        .lobby
+                    || lobby
                         .slots
                         .iter()
                         .any(|row| row.slot == seated.slot && row.hero.is_some())
@@ -255,20 +172,25 @@ impl<'a> LiveDraft<'a> {
         {
             return Ok(());
         }
-        let (proposals, fallback) = self.proposals(map, rules)?;
+        let (proposals, fallback) = self.proposals(lobby, map, rules)?;
         for (link, seated) in connections {
             let slot = seated.slot;
             let index = usize::from(slot.0);
             if self.pending[index].is_some()
-                || self
-                    .lobby
+                || lobby
                     .slots
                     .iter()
                     .any(|row| row.slot == slot && row.hero.is_some())
             {
                 continue;
             }
-            let hero = self.candidate(slot, config, &proposals, fallback || self.retry[index]);
+            let hero = self.candidate(
+                lobby,
+                slot,
+                config,
+                &proposals,
+                fallback || self.retry[index],
+            );
             if let Some(hero) = hero {
                 link.send(&ClientMsg::PickHero { hero })?;
                 self.pending[index] = Some(hero);
@@ -277,14 +199,15 @@ impl<'a> LiveDraft<'a> {
         Ok(())
     }
 
-    fn pick_captains_mode(
+    fn pick_captains_mode<T: Transport>(
         &mut self,
-        connections: &mut [(Net, Seated)],
+        lobby: &Lobby,
+        connections: &mut [(T, Seated)],
         config: &DraftConfig<'_>,
         map: Option<MapId>,
         rules: Option<bota_proto::RulePreset>,
     ) -> io::Result<()> {
-        let Some(cm) = self.lobby.cm_state().cloned() else {
+        let Some(cm) = lobby.cm_state().cloned() else {
             return Ok(());
         };
         let scripted = self
@@ -296,21 +219,21 @@ impl<'a> LiveDraft<'a> {
         if scripted {
             let effective_map = map.unwrap_or(bota_core::DOTA_ID);
             let effective_rules = rules.unwrap_or(bota_proto::RulePreset::CaptainsMode);
-            let outcome = self.propose(effective_map, effective_rules)?;
+            let outcome = self.propose(lobby, effective_map, effective_rules)?;
             let actions = outcome.actions;
             let proposals = outcome.seats;
             self.apply_cm_actions(connections, config.team, &cm, &actions)?;
             if cm.phase == CaptainsModePhase::HeroAssign {
-                self.apply_cm_hero_assign(connections, config.team, &cm, &proposals, false)?;
+                self.apply_cm_hero_assign(lobby, connections, config.team, &cm, &proposals, false)?;
             }
             return Ok(());
         }
-        self.fallback_captains_mode(connections, config, &cm)
+        self.fallback_captains_mode(lobby, connections, config, &cm)
     }
 
-    fn apply_cm_actions(
+    fn apply_cm_actions<T: Transport>(
         &mut self,
-        connections: &mut [(Net, Seated)],
+        connections: &mut [(T, Seated)],
         team: Team,
         cm: &CaptainsModeState,
         actions: &[CmAction],
@@ -363,9 +286,10 @@ impl<'a> LiveDraft<'a> {
         Ok(())
     }
 
-    fn apply_cm_hero_assign(
+    fn apply_cm_hero_assign<T: Transport>(
         &mut self,
-        connections: &mut [(Net, Seated)],
+        lobby: &Lobby,
+        connections: &mut [(T, Seated)],
         team: Team,
         cm: &CaptainsModeState,
         proposals: &[BotSeat],
@@ -376,8 +300,7 @@ impl<'a> LiveDraft<'a> {
             let slot = seated.slot;
             let index = usize::from(slot.0);
             if self.pending[index].is_some()
-                || self
-                    .lobby
+                || lobby
                     .slots
                     .iter()
                     .any(|row| row.slot == slot && row.hero.is_some())
@@ -389,16 +312,16 @@ impl<'a> LiveDraft<'a> {
                 .find(|seat| {
                     seat.slot == slot
                         && pool.contains(&seat.hero)
-                        && !self.taken(slot, seat.hero)
+                        && !Self::taken(lobby, slot, seat.hero)
                         && !self.pending.contains(&Some(seat.hero))
                 })
                 .map(|seat| seat.hero);
             let hero = proposed.or_else(|| {
                 fallback
                     .then(|| {
-                        pool.iter()
-                            .copied()
-                            .find(|&h| !self.taken(slot, h) && !self.pending.contains(&Some(h)))
+                        pool.iter().copied().find(|&h| {
+                            !Self::taken(lobby, slot, h) && !self.pending.contains(&Some(h))
+                        })
                     })
                     .flatten()
             });
@@ -410,31 +333,31 @@ impl<'a> LiveDraft<'a> {
         Ok(())
     }
 
-    fn fallback_captains_mode(
+    fn fallback_captains_mode<T: Transport>(
         &mut self,
-        connections: &mut [(Net, Seated)],
+        lobby: &Lobby,
+        connections: &mut [(T, Seated)],
         config: &DraftConfig<'_>,
         cm: &CaptainsModeState,
     ) -> io::Result<()> {
         let team = config.team;
         if cm.phase == CaptainsModePhase::HeroAssign {
-            return self.apply_cm_hero_assign(connections, team, cm, &[], true);
+            return self.apply_cm_hero_assign(lobby, connections, team, cm, &[], true);
         }
-        let all_bots = self
-            .lobby
+        let all_bots = lobby
             .slots
             .iter()
             .filter(|row| row.team == team)
             .all(|row| connections.iter().any(|(_, s)| s.slot == row.slot));
         let captain = connections
             .first()
-            .filter(|_| all_bots || cm.phase_left_ms <= 2_000)
+            .filter(|_| all_bots || cm.phase_left_ms <= CM_HUMAN_CAPTAIN_YIELD_MS)
             .map(|(_, s)| s.slot);
         let preferred = config
             .seats
             .get(cm_team_picks(cm, team).len())
             .map(|s| s.hero);
-        if let Some(action) = cm_fallback(cm, team, &self.lobby.heroes, captain, preferred) {
+        if let Some(action) = cm_fallback(cm, team, &lobby.heroes, captain, preferred) {
             self.apply_cm_actions(connections, team, cm, &[action])?;
         }
         Ok(())
@@ -442,6 +365,7 @@ impl<'a> LiveDraft<'a> {
 
     pub fn proposals(
         &mut self,
+        lobby: &Lobby,
         map: Option<MapId>,
         rules: Option<bota_proto::RulePreset>,
     ) -> io::Result<(Vec<BotSeat>, bool)> {
@@ -451,26 +375,31 @@ impl<'a> LiveDraft<'a> {
         if self.policy.is_some() && !self.draft_abandoned && self.frames < MAX_FRAMES {
             let (map, rules) = (
                 map.unwrap_or(bota_core::DOTA_ID),
-                rules.unwrap_or(if map.is_none() && self.lobby.slots.len() <= 2 {
+                rules.unwrap_or(if map.is_none() && lobby.slots.len() <= 2 {
                     bota_proto::RulePreset::SoloMid
                 } else {
                     bota_proto::RulePreset::Default
                 }),
             );
-            let outcome = self.propose(map, rules)?;
+            let outcome = self.propose(lobby, map, rules)?;
             fallback |= outcome.complete || outcome.fallback;
             proposals = outcome.seats;
         }
         Ok((proposals, fallback))
     }
 
-    fn propose(&mut self, map: MapId, rules: bota_proto::RulePreset) -> io::Result<Proposals> {
+    fn propose(
+        &mut self,
+        lobby: &Lobby,
+        map: MapId,
+        rules: bota_proto::RulePreset,
+    ) -> io::Result<Proposals> {
         let policy = self.policy.as_mut().expect("checked for a draft policy");
         let outcome = policy.propose(
             map,
             rules,
-            &self.lobby,
-            self.frames * 2,
+            lobby,
+            self.frames * DRAFT_FRAME_TICKS,
             &mut self.draft_failures,
         )?;
         self.draft_abandoned |= outcome.fallback;
@@ -478,12 +407,11 @@ impl<'a> LiveDraft<'a> {
             && let Some(recorded) = &mut self.recorded
         {
             recorded.push(ServerMsg::LobbyState {
-                slots: self.lobby.slots.clone(),
-                heroes: self.lobby.heroes.clone(),
-                same_heroes: self.lobby.same_heroes,
-                pick: self.lobby.pick.clone(),
-                catalogue: self
-                    .lobby
+                slots: lobby.slots.clone(),
+                heroes: lobby.heroes.clone(),
+                same_heroes: lobby.same_heroes,
+                pick: lobby.pick.clone(),
+                catalogue: lobby
                     .catalogue
                     .unwrap_or(bota_core::Catalogue::FULL)
                     .prefix(),
@@ -495,6 +423,7 @@ impl<'a> LiveDraft<'a> {
 
     fn candidate(
         &self,
+        lobby: &Lobby,
         slot: SlotId,
         config: &DraftConfig<'_>,
         proposals: &[BotSeat],
@@ -508,13 +437,13 @@ impl<'a> LiveDraft<'a> {
             .hero;
         proposals
             .iter()
-            .find(|seat| seat.slot == slot && self.available(slot, seat.hero))
+            .find(|seat| seat.slot == slot && self.available(lobby, slot, seat.hero))
             .map(|seat| seat.hero)
             .or_else(|| {
                 fallback
                     .then(|| {
-                        crate::draft::fallback(Some(preferred), &self.lobby.heroes)
-                            .find(|&hero| self.available(slot, hero))
+                        crate::draft::fallback(Some(preferred), &lobby.heroes)
+                            .find(|&hero| self.available(lobby, slot, hero))
                     })
                     .flatten()
             })
@@ -524,13 +453,108 @@ impl<'a> LiveDraft<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bota_proto::LobbySlot;
+    use bota_client_core::LobbyLink;
+    use bota_proto::{
+        LobbySlot, MapId, ObjectiveSet, Pick, PlayerId, Role, RuneSet, TickMode, Vec2,
+    };
+    use std::cell::Cell;
+    use std::collections::VecDeque;
+
+    struct ScriptedLobby<'a> {
+        clock: &'a Cell<Duration>,
+        inbound: VecDeque<(Duration, ServerMsg)>,
+        sent: Vec<ClientMsg>,
+    }
+
+    impl<'a> ScriptedLobby<'a> {
+        fn new(clock: &'a Cell<Duration>) -> Self {
+            Self {
+                clock,
+                inbound: VecDeque::new(),
+                sent: Vec::new(),
+            }
+        }
+    }
+
+    impl Transport for ScriptedLobby<'_> {
+        fn recv(&mut self) -> io::Result<Option<ServerMsg>> {
+            Ok(self.inbound.pop_front().map(|(_, msg)| msg))
+        }
+
+        fn send(&mut self, msg: &ClientMsg) -> io::Result<()> {
+            self.sent.push(msg.clone());
+            Ok(())
+        }
+    }
+
+    impl TimedTransport for ScriptedLobby<'_> {
+        fn recv_timeout(&mut self, wait: Duration) -> io::Result<Option<ServerMsg>> {
+            let due = self.clock.get() + wait;
+            if let Some(&(at, _)) = self.inbound.front()
+                && at <= due
+            {
+                self.clock.set(at);
+                return self.recv();
+            }
+            self.clock.set(due);
+            Ok(None)
+        }
+    }
+
+    fn seated(slot: u8) -> Seated {
+        Seated {
+            player: PlayerId(u32::from(slot) + 1),
+            slot: SlotId(slot),
+            tick_rate: 30,
+            mode: TickMode::Lockstep,
+            hero: None,
+        }
+    }
+
+    fn lobby_state(slots: Vec<LobbySlot>, pick: PickPhase, heroes: Vec<HeroId>) -> ServerMsg {
+        ServerMsg::LobbyState {
+            slots,
+            heroes,
+            same_heroes: false,
+            pick,
+            catalogue: bota_core::Catalogue::FULL.prefix(),
+        }
+    }
+
+    fn match_info(picks: Vec<Pick>) -> MatchInfo {
+        MatchInfo {
+            match_id: 42,
+            map: MapId(0),
+            tick_rate: 30,
+            trees: Vec::new(),
+            terrain_cells: 128,
+            terrain_rle: vec![(16_384, 0x80)],
+            opaque_cells: Vec::new(),
+            mode: TickMode::Lockstep,
+            picks,
+            shop: Vec::new(),
+            fountains: [Vec2::ZERO; 2],
+            secret_shops: Vec::new(),
+            neutral_items: false,
+            cheats: false,
+            catalogue: bota_core::Catalogue::FULL.prefix(),
+            rules: bota_proto::MatchRules {
+                pregame_ticks: 0,
+                shop_range: 0,
+                objectives: ObjectiveSet::NONE,
+                runes: RuneSet::NONE,
+                universal_shop: false,
+                ..bota_core::rules_for(MapId(0), bota_proto::RulePreset::SoloMid)
+            },
+        }
+    }
 
     #[test]
     fn a_pick_won_by_the_other_team_reopens_the_seat_without_readying_it() {
         let mut draft = LiveDraft::new(None);
+        let mut lobby = Lobby::default();
         for (index, team) in [Team::Radiant, Team::Dire].into_iter().enumerate() {
-            draft.lobby.slots.push(LobbySlot {
+            lobby.slots.push(LobbySlot {
                 slot: SlotId(index as u8),
                 team,
                 name: String::new(),
@@ -540,7 +564,7 @@ mod tests {
             });
         }
         let ours = SlotId(0);
-        draft.lobby.heroes = vec![HeroId::PUDGE, HeroId::SHADOW_FIEND];
+        lobby.heroes = vec![HeroId::PUDGE, HeroId::SHADOW_FIEND];
         let config = DraftConfig {
             team: Team::Radiant,
             seats: &[BotSeat {
@@ -549,21 +573,263 @@ mod tests {
             }],
         };
         draft.pending[0] = Some(HeroId::PUDGE);
-        assert!(!draft.confirm_pick(ours).unwrap());
+        assert!(!draft.confirm_pick(&lobby, ours).unwrap());
         assert_eq!(draft.pending[0], Some(HeroId::PUDGE));
 
-        draft.lobby.slots[1].hero = Some(HeroId::PUDGE);
-        assert!(!draft.confirm_pick(ours).unwrap());
+        lobby.slots[1].hero = Some(HeroId::PUDGE);
+        assert!(!draft.confirm_pick(&lobby, ours).unwrap());
         assert_eq!(draft.pending[0], None);
         assert!(draft.retry[0]);
         assert_eq!(
-            draft.candidate(ours, &config, &[], draft.retry[0]),
+            draft.candidate(&lobby, ours, &config, &[], draft.retry[0]),
             Some(HeroId::SHADOW_FIEND)
         );
 
         draft.pending[0] = Some(HeroId::SHADOW_FIEND);
-        draft.lobby.slots[0].hero = Some(HeroId::SHADOW_FIEND);
-        assert!(draft.confirm_pick(ours).unwrap());
+        lobby.slots[0].hero = Some(HeroId::SHADOW_FIEND);
+        assert!(draft.confirm_pick(&lobby, ours).unwrap());
         assert_eq!(draft.pending[0], None);
+    }
+
+    #[test]
+    fn live_draft_retries_contested_pick_readies_and_resumes_match_start_over_injected_clock() {
+        let clock = Cell::new(Duration::ZERO);
+        let heroes = vec![HeroId::PUDGE, HeroId::SHADOW_FIEND];
+        let slot_row = |slot: u8, team: Team, hero: Option<HeroId>| LobbySlot {
+            slot: SlotId(slot),
+            team,
+            name: format!("seat-{slot}"),
+            role: Some(Role::Bot),
+            hero,
+            ready: false,
+        };
+        let mut link = ScriptedLobby::new(&clock);
+        link.inbound.push_back((
+            Duration::ZERO,
+            lobby_state(
+                vec![
+                    slot_row(0, Team::Radiant, None),
+                    slot_row(1, Team::Dire, None),
+                ],
+                PickPhase::Selecting { left_ms: 30_000 },
+                heroes.clone(),
+            ),
+        ));
+        // Dire wins Pudge right after our first frame tries Pudge.
+        link.inbound.push_back((
+            Duration::from_millis(20),
+            lobby_state(
+                vec![
+                    slot_row(0, Team::Radiant, None),
+                    slot_row(1, Team::Dire, Some(HeroId::PUDGE)),
+                ],
+                PickPhase::Selecting { left_ms: 29_980 },
+                heroes.clone(),
+            ),
+        ));
+        // Server confirms our fallback pick of Shadow Fiend after the second frame (at 67 ms).
+        link.inbound.push_back((
+            Duration::from_millis(80),
+            lobby_state(
+                vec![
+                    slot_row(0, Team::Radiant, Some(HeroId::SHADOW_FIEND)),
+                    slot_row(1, Team::Dire, Some(HeroId::PUDGE)),
+                ],
+                PickPhase::Selecting { left_ms: 29_920 },
+                heroes,
+            ),
+        ));
+        let info = match_info(vec![
+            Pick {
+                slot: SlotId(0),
+                team: Team::Radiant,
+                hero: HeroId::SHADOW_FIEND,
+            },
+            Pick {
+                slot: SlotId(1),
+                team: Team::Dire,
+                hero: HeroId::PUDGE,
+            },
+        ]);
+        link.inbound.push_back((
+            Duration::from_millis(90),
+            ServerMsg::MatchStart { info: info.clone() },
+        ));
+        link.inbound
+            .push_back((Duration::from_millis(95), ServerMsg::Echo { id: 7 }));
+
+        let mut connections = vec![(link, seated(0))];
+        let config = DraftConfig {
+            team: Team::Radiant,
+            seats: &[BotSeat {
+                slot: SlotId(0),
+                hero: HeroId::PUDGE,
+            }],
+        };
+        let mut draft = LiveDraft::new(None);
+        let received = draft
+            .run(
+                &mut connections,
+                &config,
+                None,
+                None,
+                LobbyTiming::default(),
+                || clock.get(),
+            )
+            .expect("draft completes");
+        assert_eq!(received, info);
+        assert_eq!(
+            connections[0].0.sent,
+            vec![
+                ClientMsg::PickHero {
+                    hero: HeroId::PUDGE
+                },
+                ClientMsg::PickHero {
+                    hero: HeroId::SHADOW_FIEND
+                },
+                ClientMsg::SetReady(true),
+            ]
+        );
+        let mut resumed = LobbyLink::resume(connections, received);
+        assert_eq!(
+            resumed[0].0.recv().unwrap(),
+            Some(ServerMsg::MatchStart { info })
+        );
+        assert_eq!(
+            resumed[0].0.recv().unwrap(),
+            Some(ServerMsg::Echo { id: 7 })
+        );
+        assert_eq!(resumed[0].0.recv().unwrap(), None);
+    }
+
+    #[test]
+    fn live_draft_captains_mode_fallback_drives_phases_and_honors_injected_deadline() {
+        let clock = Cell::new(Duration::ZERO);
+        let heroes = vec![HeroId::PUDGE, HeroId::SHADOW_FIEND, HeroId::AXE];
+        let slots = vec![
+            LobbySlot {
+                slot: SlotId(0),
+                team: Team::Radiant,
+                name: "r0".into(),
+                role: Some(Role::Bot),
+                hero: None,
+                ready: false,
+            },
+            LobbySlot {
+                slot: SlotId(1),
+                team: Team::Dire,
+                name: "d0".into(),
+                role: Some(Role::Bot),
+                hero: None,
+                ready: false,
+            },
+        ];
+        let mut link = ScriptedLobby::new(&clock);
+        let cm_state = |phase: CaptainsModePhase,
+                        captain: Option<SlotId>,
+                        bans: Vec<HeroId>,
+                        radiant_picks: Vec<HeroId>| {
+            PickPhase::CaptainsMode(CaptainsModeState {
+                phase,
+                first_pick: Team::Radiant,
+                radiant_captain: captain,
+                dire_captain: Some(SlotId(1)),
+                bans,
+                radiant_picks,
+                dire_picks: vec![HeroId::AXE],
+                phase_left_ms: 10_000,
+                radiant_reserve_ms: 130_000,
+                dire_reserve_ms: 130_000,
+            })
+        };
+        link.inbound.push_back((
+            Duration::ZERO,
+            lobby_state(
+                slots.clone(),
+                cm_state(CaptainsModePhase::CaptainPick, None, vec![], vec![]),
+                heroes.clone(),
+            ),
+        ));
+        link.inbound.push_back((
+            Duration::from_millis(50),
+            lobby_state(
+                slots.clone(),
+                cm_state(
+                    CaptainsModePhase::Ban {
+                        index: 0,
+                        team: Team::Radiant,
+                    },
+                    Some(SlotId(0)),
+                    vec![],
+                    vec![],
+                ),
+                heroes.clone(),
+            ),
+        ));
+        link.inbound.push_back((
+            Duration::from_millis(120),
+            lobby_state(
+                slots.clone(),
+                cm_state(
+                    CaptainsModePhase::Pick {
+                        index: 0,
+                        team: Team::Radiant,
+                    },
+                    Some(SlotId(0)),
+                    vec![HeroId::PUDGE],
+                    vec![],
+                ),
+                heroes.clone(),
+            ),
+        ));
+        link.inbound.push_back((
+            Duration::from_millis(190),
+            lobby_state(
+                slots,
+                cm_state(
+                    CaptainsModePhase::HeroAssign,
+                    Some(SlotId(0)),
+                    vec![HeroId::PUDGE],
+                    vec![HeroId::SHADOW_FIEND],
+                ),
+                heroes,
+            ),
+        ));
+
+        let mut connections = vec![(link, seated(0))];
+        let config = DraftConfig {
+            team: Team::Radiant,
+            seats: &[BotSeat {
+                slot: SlotId(0),
+                hero: HeroId::SHADOW_FIEND,
+            }],
+        };
+        let timing = LobbyTiming {
+            captains_timeout: Duration::from_millis(250),
+            ..LobbyTiming::default()
+        };
+        let mut draft = LiveDraft::new(None);
+        let err = draft
+            .run(&mut connections, &config, None, None, timing, || {
+                clock.get()
+            })
+            .unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::TimedOut);
+        assert_eq!(clock.get(), Duration::from_millis(250));
+        assert_eq!(
+            connections[0].0.sent,
+            vec![
+                ClientMsg::SetCaptain { slot: SlotId(0) },
+                ClientMsg::CmBan {
+                    hero: HeroId::PUDGE
+                },
+                ClientMsg::CmPick {
+                    hero: HeroId::SHADOW_FIEND
+                },
+                ClientMsg::PickHero {
+                    hero: HeroId::SHADOW_FIEND
+                },
+            ]
+        );
     }
 }

@@ -111,7 +111,7 @@ pub use {bota_wire::monotonic_clock, redial::Redial, socket::*};
 pub use {catalog::*, commands::*, ui::*};
 #[cfg(feature = "transport")]
 pub use {
-    connection::lobby::{LobbyEvent, LobbyTiming, join_seat, wait_for_start},
+    connection::lobby::{LobbyEvent, join_seat, wait_for_start},
     connection::{
         catalogue, catalogue_after, greet, greet_on, greet_on_with_version, join, join_on,
         join_on_with_version,

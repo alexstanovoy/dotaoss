@@ -1,0 +1,8 @@
+# Bot decisions and observations are pure functions of session state and injected time:
+# no hash iteration order, no wall clock.
+disallowed-types = [
+    { path = "std::collections::HashMap", reason = "iteration order is not deterministic; use a BTreeMap, sorted Vec or array" },
+    { path = "std::collections::HashSet", reason = "iteration order is not deterministic; use a BTreeSet, sorted Vec or bit set" },
+    { path = "std::time::Instant", reason = "bot logic must not read the wall clock; take injected time or drive via client session" },
+    { path = "std::time::SystemTime", reason = "bot logic must not read the wall clock; take injected time or drive via client session" },
+]
