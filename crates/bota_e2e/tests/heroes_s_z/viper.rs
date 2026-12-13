@@ -410,7 +410,6 @@ fn cyclone_interrupts_viper_nose_dive_and_mirana_leap() {
 }
 
 #[test]
-#[ignore = "pv3 RED: open bota bug, Predator applies Manta's damage reduction twice"]
 fn bota_bug_viper_illusion_scales_predator_damage_once() {
     let (mut s, [viper, axe]) = arena_of([me().level(10).item(Item::MANTA), axe_at(350)]);
     s.hero(axe).set_pools(40, 100);

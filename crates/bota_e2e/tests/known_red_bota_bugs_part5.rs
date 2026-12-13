@@ -523,10 +523,8 @@ fn bota_bug_undying_bite_silences_after_the_lunge() {
     s.observe(sven).silenced.assert_true();
 }
 
-/// Dota stuns and phases Viper during Nose Dive. The flight modifier applied at
-/// `crates/bota_server/src/game/systems/viper.rs:335` leaves both flags clear.
+/// Dota stuns and phases Viper during Nose Dive.
 #[test]
-#[ignore = "pv3 RED: W13 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_nose_dive_stuns_and_phases_viper_during_flight() {
     let landing = arena_east(560);
     let (mut s, [viper]) =

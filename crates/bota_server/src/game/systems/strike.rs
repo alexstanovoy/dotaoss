@@ -1741,7 +1741,7 @@ impl World {
                 self.ensure_stats(by);
             }
             if self.team.get(by) != self.team.get(on) {
-                self.on_attack_landed_viper(by, on, blow.effect);
+                self.on_attack_landed_viper(by, on, blow.effect, blow.target_hp_before);
                 self.on_attack_landed_clinkz(by, on);
                 self.on_attack_landed_enchantress(by, on, blow.effect);
                 if self.team.get(on).is_some()

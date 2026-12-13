@@ -91,7 +91,13 @@ impl World {
     }
 
     /// Hooks into `land_strikes`: applies Poison Attack orb stacks and Predator innate damage.
-    pub(crate) fn on_attack_landed_viper(&mut self, by: Entity, on: Entity, fx: HitEffect) {
+    pub(crate) fn on_attack_landed_viper(
+        &mut self,
+        by: Entity,
+        on: Entity,
+        fx: HitEffect,
+        target_hp_before: Fixed,
+    ) {
         if let HitEffect::PoisonAttack { level, shard } = fx {
             self.apply_poison_attack(by, on, usize::from(level), shard);
         }
@@ -105,9 +111,6 @@ impl World {
         if !pred {
             return;
         }
-        let Some(hp) = self.health.get(on).map(|h| h.hp) else {
-            return;
-        };
         let Some(max_hp) = self.stats.get(on).map(|s| s.max_hp) else {
             return;
         };
@@ -116,10 +119,12 @@ impl World {
         } else {
             0
         };
-        let mut dmg = predator_damage(self.level.get(by).map_or(1, |l| l.0), bonus, hp, max_hp);
-        if let Some(illu) = self.illusion.get(by) {
-            dmg = (i64::from(dmg) * i64::from(illu.dealt_bp) / i64::from(r::NOMINAL_BP)) as i32;
-        }
+        let dmg = predator_damage(
+            self.level.get(by).map_or(1, |l| l.0),
+            bonus,
+            target_hp_before,
+            max_hp,
+        );
         if dmg > 0 {
             let amp = self.outgoing_damage_amp_bp(Some(by), DamageKind::Physical);
             self.push_spell_hit(
