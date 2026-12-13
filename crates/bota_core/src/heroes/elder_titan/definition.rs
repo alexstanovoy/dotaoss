@@ -124,13 +124,17 @@ pub const HERO_DEF: HeroDef = hero_def!(
 const EFFECTS: &[EffectDef] = &[
     EffectDef {
         strong_dispellable: true,
-        ..effect!(debuff, ECHO_STOMP_SLEEP)
+        ..effect!(debuff, ECHO_STOMP_SLEEP).with_states(crate::StateRow::always(
+            crate::State::STUNNED.union(crate::State::DISARMED),
+        ))
     },
     EffectDef {
         dispellable: true,
         ..effect!(buff, ANCESTRAL_SPIRIT_BUFF).with_stat(stats::ancestral_spirit_buff)
     },
-    effect!(buff, ANCESTRAL_SPIRIT_IMMUNITY).with_stat(stats::ancestral_spirit_immunity),
+    effect!(buff, ANCESTRAL_SPIRIT_IMMUNITY)
+        .with_stat(stats::ancestral_spirit_immunity)
+        .with_states(crate::StateRow::always(crate::State::DEBUFF_IMMUNE)),
     EffectDef {
         per_source: true,
         ..effect!(debuff, NATURAL_ORDER_ARMOR)

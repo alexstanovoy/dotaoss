@@ -273,7 +273,9 @@ impl World {
         );
         let wake_damage = self.lv_int(caster, numbers.wake_damage_limit, level).max(1);
         let amp = self.outgoing_spell_amp_bp(Some(caster), damage_kind);
-        let kind = ModifierKind::state(EffectId::ECHO_STOMP_SLEEP, ModFlags::STUNNED);
+        let kind = ModifierKind::Marker {
+            effect: EffectId::ECHO_STOMP_SLEEP,
+        };
         for enemy in self.enemy_area_targets(caster, origin, crate::game::Radius::aoe(radius), true)
         {
             self.push_spell_hit(
@@ -570,7 +572,7 @@ impl World {
             EffectId::ANCESTRAL_SPIRIT_IMMUNITY,
             self.laid_stat(EffectId::ANCESTRAL_SPIRIT_IMMUNITY, caster, idx)
                 .delta,
-            ModFlags::DEBUFF_IMMUNE,
+            ModFlags::NONE,
         );
         self.apply_ability_mod(
             caster,
@@ -737,7 +739,7 @@ impl World {
         effect: EffectId,
         pct: i32,
     ) {
-        let kind = ModifierKind::state(effect, ModFlags::NONE);
+        let kind = ModifierKind::Marker { effect };
         for enemy in self.nearby_spirit_enemies(caster, origin, radius, true) {
             self.put_stat_modifier(
                 enemy,
