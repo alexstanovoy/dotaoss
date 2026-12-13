@@ -57,8 +57,8 @@ pub(crate) use validate::{
 };
 
 use crate::chat::{Hearer, heard_fits};
-use crate::handshake::{Seated, check_match};
 use crate::limits::{MAX_MESSAGES_WITHOUT_SNAPSHOT, MAX_RECENT_EVENTS};
+use crate::lobby::{Seated, check_match};
 use crate::match_static::{MatchStatic, seat_team};
 use crate::observer::{EventSource, Observer};
 use crate::order_legality::{OrderContext, UnknownReason, Verdict};

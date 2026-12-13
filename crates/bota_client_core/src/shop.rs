@@ -54,7 +54,7 @@ impl PurchaseAvailability {
 
 /// Every item the shop of a match on `catalogue` sells, in id order: neither retired nor
 /// unbuyable, and in the catalogue ([`MatchStatic::catalogue`](crate::MatchStatic::catalogue)).
-pub fn sold_items(catalogue: bota_core::Catalogue) -> impl Iterator<Item = ItemId> {
+pub fn sold_items(catalogue: Catalogue) -> impl Iterator<Item = ItemId> {
     catalogue.sold_items()
 }
 

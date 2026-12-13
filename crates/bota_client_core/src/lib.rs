@@ -1,49 +1,25 @@
-//! Everything a bota client needs that is not drawing.
+//! Fold a server stream into a [`ClientSession`] and issue orders against its current view.
 //!
-//! A bot is one call: [`Link::play`] connects, takes a seat and plays the
-//! match to its end, asking a closure for orders once per tick. The parts it
-//! is made of stand on their own: [`join`] takes a seat over any
-//! [`Transport`], [`play`] drives a joined seat, a [`Seat`] turns the lobby
-//! and the match start into a [`ClientSession`], and the session is the
-//! client's picture of the match, folded from the server's messages, which
-//! numbers the orders given and tracks what stands after the server's
-//! answers.
+//! [`Seat`] handles the lobby and match start. A session can also use shared
+//! team snapshots in process. [`ClientSession::seated`] checks an order
+//! and records it when the caller accepts it for delivery.
 //!
-//! ```no_run
-//! use bota_client_core::{IssuedOrder, Link, PlayError};
-//! use bota_core::fountain_pos;
-//! use bota_proto::{HeroId, Order, Target};
+//! ```
+//! use bota_client_core::{ClientSession, IssuedOrder, SubmitError};
+//! use bota_proto::{Order, OutgoingOrder, Target};
 //!
-//! fn main() -> Result<(), PlayError> {
-//!     let outcome = Link::play("127.0.0.1:4455", "bot", HeroId::SHADOW_FIEND, |session| {
-//!         let enemy = fountain_pos(session.map(), session.enemy());
-//!         Some(IssuedOrder::hero(Order::Attack { target: Target::Pos(enemy) }))
-//!     })?;
-//!     println!("winner: {:?}", outcome.winner);
-//!     Ok(())
+//! fn stop(session: &mut ClientSession, out: &mut Vec<OutgoingOrder>)
+//!     -> Result<u32, SubmitError<()>> {
+//!     let mut seat = session.seated().map_err(SubmitError::Issue)?;
+//!     seat.issue(IssuedOrder::hero(Order::Move { target: Target::None }), |sent| {
+//!         out.push(*sent);
+//!         Ok(())
+//!     })
 //! }
 //! ```
 //!
-//! The socket transports speak TCP (`host:port`, the default) and, with the
-//! `websocket` feature, `ws://` and `wss://` (see [`Endpoint`]); one binary
-//! WebSocket message carries one frame. They are left out for `wasm32`, where
-//! the embedder supplies a [`Transport`] of its own, or with the `web` feature
-//! the browser's WebSocket as a `LiveLink` (`WebSocketLink`).
-//!
-//! The `transport` feature enables polling a live link. The `ui` feature
-//! provides the front end and its presentation helpers.
-//!
-//! A client can project a spectator snapshot onto a team's view with the default features. A
-//! replay's side facts for the snapshot's tick (the `SideFacts` record that stands before it) are
-//! passed along; a snapshot with none takes `None`.
-//! ```
-//! use bota_client_core::project_view_for_team;
-//! use bota_proto::{Team, WorldView};
-//!
-//! fn radiant_view(snapshot: &WorldView) -> WorldView {
-//!     project_view_for_team(snapshot, Team::Radiant, None)
-//! }
-//! ```
+//! Enable `transport` for native TCP, `websocket` for native WebSockets or
+//! `web` for the browser's WebSocket.
 
 #![forbid(unsafe_code)]
 
@@ -59,9 +35,9 @@ mod catalog;
 pub mod chat;
 #[cfg(feature = "ui")]
 mod commands;
+#[cfg(feature = "transport")]
 mod connection;
 pub mod courier;
-mod handshake;
 #[cfg(feature = "ui")]
 pub mod hero_demo;
 #[cfg(feature = "transport")]
@@ -71,19 +47,22 @@ pub mod interp;
 mod lair;
 pub mod lanes;
 mod lasthit;
+#[cfg(feature = "transport")]
 use bota_wire::latency;
 mod session_bounds;
 use session_bounds as limits;
+mod lobby;
 mod match_static;
 mod observer;
 pub mod order_legality;
 mod orders;
-#[cfg(any(feature = "transport", not(target_arch = "wasm32")))]
+#[cfg(feature = "transport")]
 use bota_wire::ping;
+#[cfg(feature = "transport")]
 mod play;
-#[cfg(any(feature = "transport", not(target_arch = "wasm32")))]
+#[cfg(feature = "transport")]
 use bota_wire::receipts;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(feature = "transport", not(target_arch = "wasm32")))]
 use bota_wire::redial;
 mod seat;
 pub mod select;
@@ -93,12 +72,13 @@ pub mod tactics;
 mod tree_query;
 mod unit_queries;
 pub mod unit_state;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(feature = "transport", not(target_arch = "wasm32")))]
 use connection::socket;
 pub use tree_query::TreeQuery;
 pub use unit_queries::*;
 #[cfg(feature = "transport")]
 mod source;
+#[cfg(feature = "transport")]
 use bota_wire::transport;
 #[cfg(feature = "ui")]
 pub mod ui;
@@ -109,46 +89,38 @@ pub use bota_replay::reader::{
     MAX_REPLAY_FILE_BYTES, MAX_REPLAY_WINDOW, ReplayPlayer, ReplayStatus,
 };
 pub use bota_replay::unit_definition;
-#[cfg(feature = "ui")]
-pub use catalog::*;
 pub use chat::*;
-#[cfg(feature = "ui")]
-pub use commands::*;
-pub use connection::lobby::{LobbyEvent, LobbyTiming, join_seat, wait_for_start};
-pub use connection::{
-    catalogue, catalogue_after, greet, greet_on, greet_on_with_version, join, join_on,
-    join_on_with_version,
-};
-pub use handshake::*;
-#[cfg(feature = "transport")]
-pub use inbox::{Inbox, InboxOverflow};
 pub use lair::*;
 pub use lasthit::*;
-pub use latency::*;
 pub use limits::*;
+pub use lobby::*;
 pub use match_static::*;
 pub use observer::*;
 pub use orders::*;
-#[cfg(any(feature = "transport", not(target_arch = "wasm32")))]
-pub use ping::*;
-pub use play::*;
-#[cfg(any(feature = "transport", not(target_arch = "wasm32")))]
-pub use receipts::*;
-#[cfg(not(target_arch = "wasm32"))]
-pub use redial::Redial;
 pub use seat::*;
 pub use session::*;
 pub use shop::*;
 /// Sight over a live or replay session's ground and forest.
 pub type SightGround = bota_replay::sight::SightGround<MatchStatic>;
+
 #[cfg(all(target_arch = "wasm32", feature = "web"))]
 pub use bota_wire::WebSocketLink;
-#[cfg(not(target_arch = "wasm32"))]
-pub use bota_wire::monotonic_clock;
-#[cfg(not(target_arch = "wasm32"))]
-pub use socket::*;
-#[cfg(feature = "transport")]
-pub use source::*;
-pub use transport::*;
+#[cfg(all(feature = "transport", not(target_arch = "wasm32")))]
+pub use {bota_wire::monotonic_clock, redial::Redial, socket::*};
 #[cfg(feature = "ui")]
-pub use ui::*;
+pub use {catalog::*, commands::*, ui::*};
+#[cfg(feature = "transport")]
+pub use {
+    connection::lobby::{LobbyEvent, LobbyTiming, join_seat, wait_for_start},
+    connection::{
+        catalogue, catalogue_after, greet, greet_on, greet_on_with_version, join, join_on,
+        join_on_with_version,
+    },
+    inbox::{Inbox, InboxOverflow},
+    latency::*,
+    ping::*,
+    play::*,
+    receipts::*,
+    source::*,
+    transport::*,
+};

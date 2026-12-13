@@ -6,7 +6,7 @@ use core::fmt;
 
 use bota_proto::{ClientMsg, ServerMsg, SlotId, Team};
 
-use crate::handshake::Seated;
+use crate::lobby::Seated;
 use crate::observer::Observer;
 use crate::orders::IssuedOrder;
 use crate::seat::Seat;

@@ -9,7 +9,7 @@ use bota_proto::{
 };
 
 use crate::commands::CommandError;
-use crate::handshake::Lobby;
+use crate::lobby::Lobby;
 use crate::match_static::MatchStatic;
 use crate::orders::IssuedOrder;
 use crate::seat::Seat;

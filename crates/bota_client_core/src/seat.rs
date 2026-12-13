@@ -3,7 +3,7 @@
 use bota_proto::{MAX_SEATS, MapId, RulePreset, ServerMsg, SlotId, Team, Vec2};
 
 use crate::chat::{Hearer, heard_fits};
-use crate::handshake::Seated;
+use crate::lobby::Seated;
 use crate::match_static::MatchStatic;
 use crate::observer::Observer;
 use crate::session::{ClientSession, IngestError, Ingested, SessionError, SessionOptions};
