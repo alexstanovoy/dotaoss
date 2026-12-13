@@ -108,6 +108,7 @@ pub const fn native_filter(def: &AbilityDef) -> NativeFilter {
         AbilityId::MANA_DRAIN
         | AbilityId::BLINK_STRIKE
         | AbilityId::PHANTOM_STRIKE
+        | AbilityId::FRIENDLY_SHADOW
         | AbilityId::MARCI_BODYGUARD
         | AbilityId::MARCI_DISPOSE
         | AbilityId::MARCI_REBOUND => Native::Refuse,

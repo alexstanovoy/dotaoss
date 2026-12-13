@@ -264,7 +264,8 @@ impl World {
     }
 
     /// Shard — Friendly Shadow (`bounty_hunter_wind_walk_ally`): grants Shadow Walk to an allied
-    /// hero (using `validate_unit_cast` plus explicit friendly-hero check).
+    /// hero. Dota 7.42a build 6997 refuses self-casts at admission and grants no invisibility
+    /// when Shadow Walk has not been learned.
     pub(crate) fn cast_friendly_shadow(&mut self, caster: Entity, target: Target) -> bool {
         let Some(uc) = self.validate_unit_cast(
             caster,
@@ -276,14 +277,19 @@ impl World {
             return false;
         };
         let on = uc.target;
-        if self.team.get(on) != self.team.get(caster) || !self.is_hero(on) {
-            return false;
-        }
-        let ww_level = usize::from(self.carried_level(caster, Ab::SHADOW_WALK).max(1) - 1);
+        let Some(ww_level) = self.carried_level(caster, Ab::SHADOW_WALK).checked_sub(1) else {
+            return true;
+        };
         let fade_ticks = self
             .lv_ticks(caster, &WIND_WALK_ALLY_V.fade_time, 0)
             .min(u32::from(u16::MAX)) as u16;
-        self.grant_wind_walk(caster, on, ww_level, fade_ticks, Ab::FRIENDLY_SHADOW);
+        self.grant_wind_walk(
+            caster,
+            on,
+            usize::from(ww_level),
+            fade_ticks,
+            Ab::FRIENDLY_SHADOW,
+        );
         true
     }
 
@@ -382,9 +388,6 @@ impl World {
             return false;
         };
         let on = uc.target;
-        if self.effective_target_kind(on) != Some(UnitKind::Hero) {
-            return false;
-        }
         let reflecting = self.item_wave_c.reflecting;
         if !self.resolve_unit_spell_target(caster, on, Ab::TRACK, reflecting) {
             return true;

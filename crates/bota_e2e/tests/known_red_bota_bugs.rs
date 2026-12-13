@@ -404,20 +404,15 @@ fn bota_bug_primal_beast_pulverize_pulls_victim_to_caster() {
     s.observe(axe).pos.assert_eq(ARENA_WEST);
 }
 
-/// [Track 1 / Undocumented Hunter #12] Dawnbreaker Starbreaker (no Shard) is NOT silenced and IS phased.
-///
-/// - Dota `7.42a`: Starbreaker sets `disarmed=true, phased=true, silenced=false`.
-/// - `bota`: sets `ModFlags::DISARMED | ModFlags::SILENCED` and omits `ModFlags::PHASED`.
-/// - Root cause: `crates/bota_server/src/game/systems/dawnbreaker.rs:178-188`.
+/// Dawnbreaker Starbreaker (no Shard) sets `disarmed=true, phased=true, silenced=false`
+/// in Dota 7.42a build 6997.
 #[test]
-#[ignore = "pv3 RED: W14 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_dawnbreaker_starbreaker_not_silenced_and_phased() {
     let (mut s, [db, _axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_dawnbreaker"))
             .at(ARENA_WEST)
             .level(18)
-            .learn(ab("dawnbreaker_fire_wreath"), 4)
-            .disarmed(),
+            .learn(ab("dawnbreaker_fire_wreath"), 4),
         Seat::dire(hero("npc_dota_hero_axe"))
             .east(250)
             .level(18)
@@ -780,14 +775,9 @@ fn bota_bug_brewmaster_primal_split_sets_stunned_not_invisible() {
     obs.invisible.assert_false();
 }
 
-/// [Track 2 / Run #1 C0045 + Run #2 C0240] Dawnbreaker Solar Guardian airborne sets `debuff_immune, muted, silenced, stunned, phased` (NOT `invisible, invulnerable`).
-///
-/// - Dota `7.42a`: once airborne during Solar Guardian (~2.0s after cast), Dawnbreaker has
-///   `debuff_immune=true, muted=true, silenced=true, stunned=true, phased=true, invulnerable=false, invisible=false`.
-/// - `bota`: banishes her with `invisible=true, invulnerable=true` and omits `debuff_immune, muted, silenced, stunned, phased`.
-/// - Root cause: `crates/bota_server/src/game/systems/dawnbreaker.rs` (`solar_guardian`).
+/// Dawnbreaker Solar Guardian airborne sets `debuff_immune, muted, silenced, stunned, phased`
+/// and leaves `invulnerable` and `invisible` clear in Dota 7.42a build 6997.
 #[test]
-#[ignore = "pv3 RED: W14 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_dawnbreaker_solar_guardian_airborne_flags() {
     let (mut s, [db, _ally, _axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_dawnbreaker"))
