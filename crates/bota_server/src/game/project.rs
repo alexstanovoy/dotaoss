@@ -3719,8 +3719,13 @@ impl World {
             .flat_map(|on_it| on_it.working(immune))
             .fold(0, |bits, held| bits | held.kind.wears_down());
         let mut bits = held | worn;
-        // A forced motion's own states (phased, and a stun only where the motion is pinned to stun).
-        bits |= self.motion_states(entity).status_flags().bits;
+        // A forced motion's own states (phased, and a stun only where the motion is pinned to stun),
+        // plus any cast-point windup states declared on the ability.
+        bits |= self
+            .motion_states(entity)
+            .union(self.cast_windup_states(entity))
+            .status_flags()
+            .bits;
         // Concealment and invisibility both hide a unit from sight. Only invisibility sets the bit.
         let invisible = stats.hides
             && (!states.contains(State::CONCEALED) || states.contains(State::INVISIBLE));

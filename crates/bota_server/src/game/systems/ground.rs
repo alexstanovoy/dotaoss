@@ -121,6 +121,7 @@ impl World {
         self.stats.get(entity).is_some_and(|stats| stats.phased)
             || self
                 .motion_states(entity)
+                .union(self.cast_windup_states(entity))
                 .contains(bota_core::State::PHASED)
             || self.landing_hold.binary_search(&entity).is_ok()
     }

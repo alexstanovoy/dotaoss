@@ -60,17 +60,40 @@ impl World {
         bota_core::unit_states(effects, motion, immune)
     }
 
-    /// Every state `entity` is in: what its modifiers hold it in, and what a push carrying it does.
+    /// Unit states granted by an ability's cast-point windup, if `entity` is currently in one.
+    pub(crate) fn cast_windup_states(&self, entity: Entity) -> State {
+        let Some(crate::game::ActionState::CastAbility {
+            slot,
+            phase: crate::game::ActionPhase::Before { .. },
+            ..
+        }) = self.action.get(entity).map(|action| action.state)
+        else {
+            return State::NONE;
+        };
+        bota_core::ability_def(self.ability_in(entity, slot))
+            .map_or(State::NONE, |def| def.windup_states)
+    }
+
+    /// Every state `entity` is in: what its modifiers hold it in, what a push carrying it does,
+    /// and any cast-point windup states.
     pub fn unit_states(&self, entity: Entity) -> State {
-        self.states_where(entity, self.motion_states(entity), |_| true)
+        self.states_where(
+            entity,
+            self.motion_states(entity)
+                .union(self.cast_windup_states(entity)),
+            |_| true,
+        )
     }
 
     /// The states of `entity` a viewer of another side is told of: the wearer alone knows of a stun that
     /// only its own effect tells ([`bota_core::disclosure::wearer_only_stun`]).
     pub(crate) fn public_unit_states(&self, entity: Entity) -> State {
-        self.states_where(entity, self.motion_states(entity), |held| {
-            !bota_core::disclosure::wearer_only_stun(held.kind.effect_id())
-        })
+        self.states_where(
+            entity,
+            self.motion_states(entity)
+                .union(self.cast_windup_states(entity)),
+            |held| !bota_core::disclosure::wearer_only_stun(held.kind.effect_id()),
+        )
     }
 
     /// The states the modifiers of `entity` alone hold it in.

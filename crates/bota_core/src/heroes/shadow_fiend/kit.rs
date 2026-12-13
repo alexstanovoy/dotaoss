@@ -116,6 +116,8 @@ pub const REQUIEM: AbilityDef = AbilityDef {
     range: REQUIEM_LINE_DISTANCE,
     point: REQUIEM_CAST_POINT_MS,
     backswing: REQUIEM_BACKSWING_MS,
+    // Dota 7.42a build 6997: Requiem of Souls phases Shadow Fiend during its cast point.
+    windup_states: crate::State::PHASED,
     ..imported_facts(&NEVERMORE_REQUIEM)
 };
 
