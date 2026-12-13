@@ -276,15 +276,7 @@ impl World {
                 )
                 .in_arc(self.tick, duration, height, 0, None)
         };
-        if self.start_forced_motion(victim, push) {
-            self.apply_ability_mod(
-                victim,
-                Mk::Stunned,
-                Some(caster),
-                Ab::FLAMEBREAK,
-                Some(duration),
-            );
-        }
+        self.start_forced_motion(victim, push);
     }
 
     pub(super) fn explode_flamebreak(

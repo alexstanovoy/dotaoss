@@ -615,6 +615,7 @@ fn forced_arc_candidate(
                 (AbilityId::MARCI_DISPOSE, bota_core::MARCI_FORCED_HEIGHT, 15)
             }
             EffectId::TUSK_WALRUS_KICK_AIR => (AbilityId::WALRUS_KICK, 0, 15),
+            EffectId::BUNNY_HOP => (AbilityId::BUNNY_HOP, 0, 12),
             _ => return None,
         };
         let total = held.ticks_total.unwrap_or(default_ticks).max(1);
@@ -822,5 +823,66 @@ pub(super) fn enrich_ability_cast_events(
                 level: own,
             });
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn effect_view(id: EffectId, ticks_total: u32, ticks_left: u32) -> EffectView {
+        EffectView {
+            id,
+            ticks_left: Some(ticks_left),
+            ticks_total: Some(ticks_total),
+            stacks: None,
+            caster: None,
+            inflictor: None,
+            effective_controls: 0,
+        }
+    }
+
+    #[test]
+    fn derive_forced_view_projects_unstunned_flamebreak_and_sproink() {
+        let flamebreak_flags = UnitModifierFlags {
+            forced_airborne: Some((AbilityId::FLAMEBREAK, 10.0, 0.35)),
+            ..UnitModifierFlags::default()
+        };
+        let fb = derive_forced_view(0, 10.17, &[], flamebreak_flags, None)
+            .expect("unstunned Flamebreak knockback must project ForcedView");
+        assert_eq!(fb.ability, AbilityId::FLAMEBREAK);
+        assert_eq!(fb.phase, ForcedPhase::Airborne);
+        assert!(fb.height > Fixed::ZERO);
+        assert!(fb.height <= Fixed::from_int(bota_core::FLAMEBREAK_KNOCKBACK_HEIGHT));
+
+        let hop_effects = [effect_view(EffectId::BUNNY_HOP, 12, 6)];
+        let hop = derive_forced_view(0, 10.0, &hop_effects, UnitModifierFlags::default(), None)
+            .expect("unstunned Sproink must project ForcedView");
+        assert_eq!(hop.ability, AbilityId::BUNNY_HOP);
+        assert_eq!(hop.phase, ForcedPhase::Airborne);
+        assert_eq!(hop.height, Fixed::ZERO);
+
+        let dispose_effects = [effect_view(EffectId::MARCI_DISPOSE_MOTION, 15, 8)];
+        assert_eq!(
+            derive_forced_view(
+                0,
+                10.0,
+                &dispose_effects,
+                UnitModifierFlags::default(),
+                None
+            ),
+            None,
+            "stun-required airborne motions must still withhold ForcedView when unstunned"
+        );
+        let dispose = derive_forced_view(
+            StatusFlags::STUNNED,
+            10.0,
+            &dispose_effects,
+            UnitModifierFlags::default(),
+            None,
+        )
+        .expect("stunned Marci Dispose must project ForcedView");
+        assert_eq!(dispose.ability, AbilityId::MARCI_DISPOSE);
+        assert_eq!(dispose.phase, ForcedPhase::Airborne);
     }
 }
