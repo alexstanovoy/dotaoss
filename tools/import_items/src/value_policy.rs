@@ -320,8 +320,14 @@ pub const POLICY: Policy = Policy {
         ("bex_shriek.shuffle_parameter_blend_per_second", TOOLTIP),
         ("bex_tendril.attack_rate_tooltip", TOOLTIP),
         // Build 7029 additions on existing heroes.
-        ("largo_croak_of_genius.high_damage_speech_threshold", TOOLTIP),
-        ("ogre_magi_multicast.ability_draft_multicast_delay", UNMODELLED),
+        (
+            "largo_croak_of_genius.high_damage_speech_threshold",
+            TOOLTIP,
+        ),
+        (
+            "ogre_magi_multicast.ability_draft_multicast_delay",
+            UNMODELLED,
+        ),
         ("ogre_magi_multicast.multicast_radius", UNMODELLED),
     ],
 };
