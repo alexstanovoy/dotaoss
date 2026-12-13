@@ -2348,4 +2348,56 @@ mod leak_tests {
             assert_eq!(validate_snapshot(&bad), expected, "case {label}");
         }
     }
+
+    #[test]
+    fn forced_movement_accepts_unstunned_flamebreak_and_sproink_while_rejecting_stunned_motions() {
+        use bota_proto::{ForcedPhase, ForcedView, Inflictor};
+
+        for (ability, height) in [
+            (
+                AbilityId::FLAMEBREAK,
+                bota_core::FLAMEBREAK_KNOCKBACK_HEIGHT,
+            ),
+            (AbilityId::BUNNY_HOP, 0),
+        ] {
+            let mut ok = base_unit(1, Team::Radiant, SlotId(0));
+            ok.forced = Some(ForcedView {
+                ability,
+                phase: ForcedPhase::Airborne,
+                height: Fixed::from_int(height),
+                inflictor: Some(Inflictor::Ability(ability)),
+            });
+            assert_eq!(forced_movement(&ok), Ok(()), "{ability:?} unstunned");
+
+            let mut too_high = ok.clone();
+            too_high.forced.as_mut().unwrap().height = Fixed::from_int(height + 1);
+            assert_eq!(
+                forced_movement(&too_high),
+                Err(SessionError::ForcedOutOfRange(too_high.id)),
+                "{ability:?} above max height"
+            );
+
+            let mut held = ok;
+            held.forced.as_mut().unwrap().phase = ForcedPhase::Held;
+            assert_eq!(
+                forced_movement(&held),
+                Err(SessionError::ForcedOutOfRange(held.id)),
+                "{ability:?} Held phase"
+            );
+        }
+
+        let mut stunned_required = base_unit(1, Team::Radiant, SlotId(0));
+        stunned_required.forced = Some(ForcedView {
+            ability: AbilityId::MARCI_DISPOSE,
+            phase: ForcedPhase::Airborne,
+            height: Fixed::from_int(bota_core::MARCI_FORCED_HEIGHT),
+            inflictor: Some(Inflictor::Ability(AbilityId::MARCI_DISPOSE)),
+        });
+        assert_eq!(
+            forced_movement(&stunned_required),
+            Err(SessionError::ForcedOutOfRange(stunned_required.id))
+        );
+        stunned_required.statuses.bits |= StatusFlags::STUNNED;
+        assert_eq!(forced_movement(&stunned_required), Ok(()));
+    }
 }

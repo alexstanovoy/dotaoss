@@ -23,10 +23,8 @@ fn bota_bug_echo_stomp_disarms_sleeping_enemies() {
 }
 
 /// Dota leaves the victim's stunned flag clear during Flamebreak's knockback.
-/// `crates/bota_server/src/game/systems/batrider.rs:286` adds a stun to the displacement.
 /// Rule class is forced-movement control.
 #[test]
-#[ignore = "pv3 RED: W24 G-ARCH-4 motion (wire)"]
 fn bota_bug_flamebreak_knockback_does_not_stun() {
     let (mut s, [batrider, axe]) = TestServer::arena([
         Seat::rad(HeroId::BATRIDER)
@@ -157,10 +155,8 @@ fn bota_bug_normal_punch_can_trigger_without_travelling() {
 }
 
 /// Dota lets Enchantress remain unstunned during Sproink.
-/// `crates/bota_server/src/game/systems/enchantress.rs:589` uses the default carry motion,
-/// which stuns the moving unit. Rule class is forced-movement control.
+/// Rule class is forced-movement control.
 #[test]
-#[ignore = "pv3 RED: W24 G-ARCH-4 motion (wire)"]
 fn bota_bug_sproink_does_not_stun_enchantress() {
     let (mut s, [enchantress]) =
         TestServer::arena([Seat::rad(HeroId::ENCHANTRESS).shard().passive()]).build();

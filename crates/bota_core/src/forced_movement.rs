@@ -109,13 +109,14 @@ pub fn forced_movement_bounds(
         }
         AbilityId::POUNCE => Some(ForcedMovementBounds::free(POUNCE_FORCED_HEIGHT)),
         AbilityId::CRYSTAL_CLONE => Some(ForcedMovementBounds::free(CRYSTAL_CLONE_FORCED_HEIGHT)),
+        AbilityId::FLAMEBREAK => Some(ForcedMovementBounds::free(FLAMEBREAK_KNOCKBACK_HEIGHT)),
+        AbilityId::BUNNY_HOP => Some(ForcedMovementBounds::free(0)),
         AbilityId::ENCHANT_TOTEM => Some(ForcedMovementBounds::stunned(
             rules::ENCHANT_TOTEM_SCEPTER_HEIGHT,
         )),
         AbilityId::CONCUSSIVE_GRENADE => Some(ForcedMovementBounds::stunned(
             rules::CONCUSSIVE_GRENADE_KNOCKBACK_HEIGHT,
         )),
-        AbilityId::FLAMEBREAK => Some(ForcedMovementBounds::stunned(FLAMEBREAK_KNOCKBACK_HEIGHT)),
         AbilityId::WHEEL_OF_WONDER => Some(ForcedMovementBounds::stunned(
             WHEEL_OF_WONDER_KNOCKBACK_HEIGHT,
         )),
@@ -127,7 +128,6 @@ pub fn forced_movement_bounds(
         }
         // Timed displacements told flat: the victim is carried, and stunned, with no arc.
         AbilityId::PRIMAL_ROAR
-        | AbilityId::BUNNY_HOP
         | AbilityId::DEPLOY_TURRETS
         | AbilityId::CATCHY_LICK
         | AbilityId::CINDER_DASH
@@ -185,14 +185,23 @@ mod tests {
             forced_movement_bounds(AbilityId(0), ForcedPhase::Airborne, false),
             None
         );
-        assert_eq!(
-            forced_movement_bounds(AbilityId::POUNCE, ForcedPhase::Airborne, false),
-            Some(ForcedMovementBounds::free(POUNCE_FORCED_HEIGHT))
-        );
-        assert_eq!(
-            forced_movement_bounds(AbilityId::CRYSTAL_CLONE, ForcedPhase::Airborne, false),
-            Some(ForcedMovementBounds::free(CRYSTAL_CLONE_FORCED_HEIGHT))
-        );
+        for (ability, max_height) in [
+            (AbilityId::POUNCE, POUNCE_FORCED_HEIGHT),
+            (AbilityId::CRYSTAL_CLONE, CRYSTAL_CLONE_FORCED_HEIGHT),
+            (AbilityId::FLAMEBREAK, FLAMEBREAK_KNOCKBACK_HEIGHT),
+            (AbilityId::BUNNY_HOP, 0),
+        ] {
+            assert_eq!(
+                forced_movement_bounds(ability, ForcedPhase::Airborne, false),
+                Some(ForcedMovementBounds::free(max_height)),
+                "{ability:?}"
+            );
+            assert_eq!(
+                forced_movement_bounds(ability, ForcedPhase::Held, false),
+                None,
+                "{ability:?} must not allow Held"
+            );
+        }
         for (ability, max_height) in [
             (
                 AbilityId::ENCHANT_TOTEM,
@@ -202,7 +211,6 @@ mod tests {
                 AbilityId::CONCUSSIVE_GRENADE,
                 rules::CONCUSSIVE_GRENADE_KNOCKBACK_HEIGHT,
             ),
-            (AbilityId::FLAMEBREAK, FLAMEBREAK_KNOCKBACK_HEIGHT),
             (AbilityId::WHEEL_OF_WONDER, WHEEL_OF_WONDER_KNOCKBACK_HEIGHT),
             (AbilityId::MARCI_DISPOSE, MARCI_FORCED_HEIGHT),
             (AbilityId::MARCI_REBOUND, MARCI_FORCED_HEIGHT),
@@ -210,7 +218,6 @@ mod tests {
             (AbilityId::TREE_DANCE, MONKEY_KING_LEAP_HEIGHT),
             (AbilityId::PRIMAL_SPRING, MONKEY_KING_LEAP_HEIGHT),
             (AbilityId::PRIMAL_ROAR, 0),
-            (AbilityId::BUNNY_HOP, 0),
             (AbilityId::DEPLOY_TURRETS, 0),
             (AbilityId::CATCHY_LICK, 0),
             (AbilityId::CINDER_DASH, 0),

@@ -99,12 +99,22 @@ mod tests {
 
     #[test]
     fn a_motion_stuns_only_where_the_client_bounds_pin_a_stun() {
-        let pinned = Some((AbilityId::FLAMEBREAK, ForcedPhase::Airborne));
-        assert_eq!(forced_motion_states(pinned), State::PHASED | State::STUNNED);
+        for pinned in [
+            Some((AbilityId::MARCI_DISPOSE, ForcedPhase::Airborne)),
+            Some((AbilityId::WALRUS_KICK, ForcedPhase::Airborne)),
+        ] {
+            assert_eq!(
+                forced_motion_states(pinned),
+                State::PHASED | State::STUNNED,
+                "{pinned:?}"
+            );
+        }
         for free in [
             Some((AbilityId(0), ForcedPhase::Pushed)),
             Some((AbilityId::ELECTROMAGNETIC_REPULSION, ForcedPhase::Pushed)),
             Some((AbilityId::POUNCE, ForcedPhase::Airborne)),
+            Some((AbilityId::FLAMEBREAK, ForcedPhase::Airborne)),
+            Some((AbilityId::BUNNY_HOP, ForcedPhase::Airborne)),
             None,
         ] {
             assert_eq!(forced_motion_states(free), State::PHASED, "{free:?}");

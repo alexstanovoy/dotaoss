@@ -744,8 +744,19 @@ fn forced_motion_mk_shard_huskar_tusk_mars_and_snapfire_validate() {
     ] {
         assert!(seen.contains(&(ab, Fp::Airborne)), "missing {ab:?}");
     }
+    for ab in [Ab::POUNCE, Ab::CRYSTAL_CLONE, Ab::FLAMEBREAK, Ab::BUNNY_HOP] {
+        assert!(
+            bota_core::forced_movement_bounds(ab, Fp::Airborne, false)
+                .is_some_and(|bounds| !bounds.needs_stun),
+            "{ab:?} must allow unstunned Airborne ForcedView"
+        );
+    }
     for ab in [Ab::DEPLOY_TURRETS, Ab::TREE_DANCE, Ab::PRIMAL_SPRING] {
-        assert!(bota_core::forced_movement_bounds(ab, Fp::Airborne, false).is_some());
+        assert!(
+            bota_core::forced_movement_bounds(ab, Fp::Airborne, false)
+                .is_some_and(|bounds| bounds.needs_stun),
+            "{ab:?} must require STUNNED for Airborne ForcedView"
+        );
     }
     assert_eq!(bota_core::MARCI_FORCED_HEIGHT, 250);
 }
