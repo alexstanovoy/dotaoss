@@ -81,7 +81,10 @@ const EFFECTS: &[EffectDef] = &[
             .union(State::STUNNED)
             .union(State::PHASED)
             .union(State::FLYING_MOVEMENT)
-            .union(State::OUT_OF_GAME),
+            .union(State::OUT_OF_GAME)
+            .union(State::HIDDEN_BODY)
+            .union(State::CONCEALED)
+            .union(State::TRUESIGHT_IMMUNE),
     )),
     EffectDef {
         strong_dispellable: true,
