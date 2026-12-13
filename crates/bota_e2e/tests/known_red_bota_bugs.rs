@@ -674,14 +674,9 @@ fn bota_bug_dazzle_nothl_projection_body_flags() {
     obs.phased.assert_false();
 }
 
-/// [Track 2 / Run #1 C0026, C0110] Void Spirit Dissimilate sets `silenced, muted, rooted, disarmed, invulnerable` (NOT `debuff_immune, invisible, phased`).
-///
-/// - Dota `7.42a`: during Dissimilate phase, Void Spirit is `silenced, muted, rooted, disarmed, invulnerable`
-///   and NOT `debuff_immune`, NOT `invisible`, NOT `phased`.
-/// - `bota`: sets `debuff_immune=true, invisible=true, phased=true` and omits `silenced, muted, rooted`.
-/// - Root cause: `crates/bota_server/src/game/systems/void_spirit.rs` + `stats.rs:3653`.
+/// Void Spirit Dissimilate sets `silenced, muted, rooted, disarmed, invulnerable`
+/// and leaves `debuff_immune`, `invisible`, and `phased` clear in Dota 7.42a build 6997.
 #[test]
-#[ignore = "pv3 RED: W14 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_void_spirit_dissimilate_status_flags() {
     let (mut s, [vs, _axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_void_spirit"))

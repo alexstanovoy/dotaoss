@@ -401,10 +401,9 @@ impl World {
     }
 
     fn banish_doppel_units(&mut self, caster: Entity, gathered: &[Entity], delay: u32) {
-        let banish_mod = Mk::state(
-            Ef::DOPPELGANGER_PHASE,
-            ModFlags::INVULNERABLE.and(ModFlags::PHASED),
-        );
+        let banish_mod = Mk::Marker {
+            effect: Ef::DOPPELGANGER_PHASE,
+        };
         self.apply_ability_stat_mod(
             caster,
             banish_mod,
@@ -621,7 +620,7 @@ impl World {
         let invis = Mk::stat_mod(
             Ef::JUXTAPOSE_INVIS,
             self.laid_stat(Ef::JUXTAPOSE_INVIS, caster, lvl).delta,
-            ModFlags::INVISIBLE.and(ModFlags::PHASED),
+            ModFlags::NONE,
         );
         self.apply_ability_mod(caster, invis, Some(caster), Ab::JUXTAPOSE, Some(invis_dur));
         self.call_off_aims_at(caster);
@@ -885,7 +884,7 @@ impl World {
         let boost = Mk::stat_mod(
             Ef::PHANTOM_RUSH_BOOST,
             self.laid_stat(Ef::PHANTOM_RUSH_BOOST, owner, lvl).delta,
-            ModFlags::PHASED,
+            ModFlags::NONE,
         );
         self.put_stat_modifier(
             u,

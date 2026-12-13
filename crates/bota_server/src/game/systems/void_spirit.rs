@@ -2,8 +2,8 @@
 //! Dissimilate, Resonant Pulse, and Astral Step.
 
 use bota_core::{
-    BarrierKind, Dispel as CoreDispel, ModFlags, ModifierKind, clamp_to_map, isqrt64, move_towards,
-    per_tick, point_ahead, point_along, rules,
+    BarrierKind, Dispel as CoreDispel, ModifierKind, clamp_to_map, isqrt64, move_towards, per_tick,
+    point_ahead, point_along, rules,
 };
 use bota_proto::RelocationCause;
 use bota_proto::{
@@ -247,10 +247,9 @@ impl World {
         self.put_stat_modifier(
             caster,
             Modifier::new(
-                ModifierKind::state(
-                    EffectId::DISSIMILATE_PHASE,
-                    ModFlags::INVULNERABLE.and(ModFlags::PHASED),
-                ),
+                ModifierKind::Marker {
+                    effect: EffectId::DISSIMILATE_PHASE,
+                },
                 Some(caster),
                 Some(Inflictor::Ability(AbilityId::DISSIMILATE)),
                 Some(u32::from(phase_ticks) + 2),
@@ -658,7 +657,9 @@ impl World {
         let start = self.pos(victim).unwrap_or(start);
         self.apply_ability_mod(
             victim,
-            ModifierKind::state(EffectId::AETHER_REMNANT_PULL, ModFlags::STUNNED),
+            ModifierKind::Marker {
+                effect: EffectId::AETHER_REMNANT_PULL,
+            },
             Some(r.owner),
             AbilityId::AETHER_REMNANT,
             Some(pull_ticks),
@@ -875,7 +876,9 @@ impl World {
                     self.put_stat_modifier(
                         victim,
                         Modifier::new(
-                            ModifierKind::state(EffectId::DISSIMILATE_ROOT, ModFlags::ROOTED),
+                            ModifierKind::Marker {
+                                effect: EffectId::DISSIMILATE_ROOT,
+                            },
                             Some(d.caster),
                             Some(Inflictor::Ability(AbilityId::DISSIMILATE)),
                             Some(root_ticks),
@@ -906,7 +909,9 @@ impl World {
             self.put_stat_modifier(
                 victim,
                 Modifier::new(
-                    ModifierKind::state(EffectId::RESONANT_PULSE_SILENCE, ModFlags::SILENCED),
+                    ModifierKind::Marker {
+                        effect: EffectId::RESONANT_PULSE_SILENCE,
+                    },
                     Some(caster),
                     Some(Inflictor::Ability(AbilityId::RESONANT_PULSE)),
                     Some(silence_ticks),

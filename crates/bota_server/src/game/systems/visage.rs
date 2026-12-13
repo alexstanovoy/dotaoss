@@ -216,11 +216,14 @@ impl World {
         if !self.alive(caster) || !self.has_shard(caster) {
             return false;
         }
-        let level = usize::from(
-            self.carried_level(caster, AbilityId::SUMMON_FAMILIARS)
-                .saturating_sub(1),
-        )
-        .min(2);
+        // Dota 7.42a build 6997: Shard Stone Form requires Summon Familiars to be learned.
+        let Some(level) = self
+            .carried_level(caster, AbilityId::SUMMON_FAMILIARS)
+            .checked_sub(1)
+        else {
+            return false;
+        };
+        let level = usize::from(level).min(2);
         let mut form = self.stone_form(caster, caster, AbilityId::CLOAK_STONE_FORM, level);
         let heal_pct = self.lv_int(
             caster,
@@ -306,13 +309,7 @@ impl World {
         }
         let dur = self.lv_ticks(caster, &VISAGE_SILENT_AS_THE_GRAVE_V.flight_duration, 0);
         let invis = self.lv_int(caster, &VISAGE_SILENT_AS_THE_GRAVE_V.invis, 0) > 0;
-        let flags = if invis {
-            ModFlags::FLIES
-                .and(ModFlags::FLYING_VISION)
-                .and(ModFlags::INVISIBLE)
-        } else {
-            ModFlags::FLIES.and(ModFlags::FLYING_VISION)
-        };
+        let flags = ModFlags::INVISIBLE.when(invis);
         let buff = ModifierKind::stat_mod(
             EffectId::SILENT_AS_THE_GRAVE,
             self.laid_stat(EffectId::SILENT_AS_THE_GRAVE, caster, 0)
@@ -878,7 +875,11 @@ impl World {
             .iter()
             .filter(|r| r.owner == owner)
             .count() as i32;
-        let layers = (max_layers - lost).max(0);
+        let layers = if self.is_passive_broken(owner, AbilityId::GRAVEKEEPERS_CLOAK) {
+            0
+        } else {
+            (max_layers - lost).max(0)
+        };
         let protection = self.cloak_layers_stat(EffectId::GRAVEKEEPERS_CLOAK, owner, lvl, layers);
         let aura = self.cloak_layers_stat(EffectId::GRAVEKEEPERS_CLOAK_AURA, owner, lvl, layers);
         self.sync_cloak_protection(owner, layers, protection);
@@ -1020,7 +1021,7 @@ impl World {
                     &Laying::unbonused(0).with_kept(&[i32::from(p.hp_regen_tenths)]),
                 )
                 .delta,
-                ModFlags::INVULNERABLE.and(ModFlags::STUNNED),
+                ModFlags::NONE,
             ),
             Some(p.owner),
             p.ability,

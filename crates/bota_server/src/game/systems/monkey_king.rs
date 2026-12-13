@@ -20,7 +20,7 @@ use crate::game::{
 use bota_core::heroes::monkey_king::data::{
     MONKEY_KING_BOUNDLESS_STRIKE_V, MONKEY_KING_JINGU_MASTERY_V, MONKEY_KING_MISCHIEF_V,
     MONKEY_KING_PRIMAL_SPRING_V, MONKEY_KING_TRANSFIGURATION_V, MONKEY_KING_TREE_DANCE_V,
-    MONKEY_KING_WUKONGS_COMMAND_V,
+    MONKEY_KING_WUKONGS_COMMAND_V, NPC_DOTA_HERO_MONKEY_KING,
 };
 
 /// Bounded caps for Monkey King runtime state.
@@ -189,18 +189,32 @@ impl MonkeyKingState {
             && boundless_jingu_waivers.is_empty()
     }
 }
-fn spawn_ring_soldiers(center: Vec2, radius: i32, count: usize, out: &mut Vec<WukongSoldier>) {
+fn spawn_ring_soldiers(
+    origin: Vec2,
+    center: Vec2,
+    radius: i32,
+    count: usize,
+    move_speed: i32,
+    windup_ticks: u32,
+    out: &mut Vec<WukongSoldier>,
+) {
     if count == 0 || radius <= 0 {
         return;
     }
     let dist = rules::units(radius);
+    let step_per_tick = i64::from(per_tick(rules::units(move_speed.max(1))).raw.max(1));
     for i in 0..count {
         if out.len() >= MAX_WUKONG_SOLDIERS {
             break;
         }
         let brads = ((i as u64 * 65_536) / (count as u64)) as u16;
         let pos = bota_core::clamp_to_map(point_ahead(center, Angle { brads }, dist));
-        out.push(WukongSoldier { pos, attack_cd: 0 });
+        let travel_dist = bota_core::isqrt64(origin.distance_squared(pos));
+        let travel_ticks = ((travel_dist + step_per_tick - 1) / step_per_tick) as u32;
+        let attack_cd = travel_ticks
+            .saturating_add(windup_ticks)
+            .min(u32::from(u16::MAX)) as u16;
+        out.push(WukongSoldier { pos, attack_cd });
     }
 }
 
@@ -313,7 +327,9 @@ impl World {
             );
             self.apply_ability_mod(
                 unit,
-                ModifierKind::state(EffectId::TREE_DANCE_UNPERCHED_STUN, ModFlags::STUNNED),
+                ModifierKind::Marker {
+                    effect: EffectId::TREE_DANCE_UNPERCHED_STUN,
+                },
                 Some(unit),
                 AbilityId::TREE_DANCE,
                 Some(stun_ticks.max(1)),
@@ -483,7 +499,9 @@ impl World {
     ) {
         self.apply_ability_stat_mod(
             victim,
-            ModifierKind::state(EffectId::BOUNDLESS_STRIKE_STUN, ModFlags::STUNNED),
+            ModifierKind::Marker {
+                effect: EffectId::BOUNDLESS_STRIKE_STUN,
+            },
             Some(caster),
             AbilityId::BOUNDLESS_STRIKE,
             Some(stun_ticks),
@@ -933,14 +951,9 @@ impl World {
         );
         self.apply_ability_stat_mod(
             caster,
-            ModifierKind::state(
-                EffectId::WUKONGS_COMMAND_SOLDIER,
-                ModFlags::INVULNERABLE
-                    .and(ModFlags::DISARMED)
-                    .and(ModFlags::SILENCED)
-                    .and(ModFlags::MUTED)
-                    .and(ModFlags::ROOTED),
-            ),
+            ModifierKind::Marker {
+                effect: EffectId::WUKONGS_COMMAND_SOLDIER,
+            },
             Some(caster),
             AbilityId::TRANSFIGURATION,
             Some(duration),
@@ -955,7 +968,7 @@ impl World {
         level: usize,
         target: Target,
     ) -> bool {
-        let Some((_, to, side)) =
+        let Some((from, to, side)) =
             self.validate_point_cast(caster, AbilityId::WUKONGS_COMMAND, target, None)
         else {
             return false;
@@ -969,13 +982,15 @@ impl World {
         let n1 = self.lv_int(caster, &data.num_first_soldiers, idx).max(0) as usize;
         let n2 = self.lv_int(caster, &data.num_second_soldiers, idx).max(0) as usize;
         let n3 = self.lv_int(caster, &data.num_third_soldiers, idx).max(0) as usize;
+        let move_speed = self.lv_int(caster, &data.move_speed, idx).max(1);
+        let windup_ticks = NPC_DOTA_HERO_MONKEY_KING.attack_point.ticks();
         let dur_ticks = self.lv_ticks(caster, &data.duration, idx).max(1);
         let outer_radius = if r3 > 0 && n3 > 0 { r3 } else { r2 };
 
         let mut soldiers = Vec::with_capacity((n1 + n2 + n3).min(MAX_WUKONG_SOLDIERS));
-        spawn_ring_soldiers(to, r1, n1, &mut soldiers);
-        spawn_ring_soldiers(to, r2, n2, &mut soldiers);
-        spawn_ring_soldiers(to, r3, n3, &mut soldiers);
+        spawn_ring_soldiers(from, to, r1, n1, move_speed, windup_ticks, &mut soldiers);
+        spawn_ring_soldiers(from, to, r2, n2, move_speed, windup_ticks, &mut soldiers);
+        spawn_ring_soldiers(from, to, r3, n3, move_speed, windup_ticks, &mut soldiers);
 
         let owner_count = self
             .monkey_king
@@ -1263,12 +1278,7 @@ impl World {
         });
         self.apply_ability_stat_mod(
             unit,
-            ModifierKind::state(
-                EffectId::TREE_DANCE_PERCH,
-                ModFlags::FLIES
-                    .and(ModFlags::FLYING_VISION)
-                    .and(ModFlags::FREE_PATHING),
-            ),
+            ModifierKind::state(EffectId::TREE_DANCE_PERCH, ModFlags::FREE_PATHING),
             Some(unit),
             AbilityId::TREE_DANCE,
             None,

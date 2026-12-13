@@ -177,10 +177,8 @@ fn bota_bug_meld_phases_templar_assassin() {
     s.observe(templar).phased.assert_true();
 }
 
-/// Dota phases Electric Vortex victims during the pull.
-/// `crates/bota_server/src/game/systems/storm_spirit.rs:265` only marks the victim stunned.
+/// Electric Vortex stuns and phases pulled victims in Dota 7.42a build 6997.
 #[test]
-#[ignore = "pv3 RED: W14 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_electric_vortex_phases_pulled_victim() {
     let (mut s, [storm, sven]) = TestServer::arena([
         Seat::rad(HeroId::STORM_SPIRIT)

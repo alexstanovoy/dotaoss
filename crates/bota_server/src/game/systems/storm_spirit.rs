@@ -261,8 +261,9 @@ impl World {
         };
 
         for victim in victims {
-            let vortex_kind =
-                ModifierKind::state(EffectId::ELECTRIC_VORTEX_PULL, ModFlags::STUNNED);
+            let vortex_kind = ModifierKind::Marker {
+                effect: EffectId::ELECTRIC_VORTEX_PULL,
+            };
             if self.kind.get(victim) == Some(&UnitKind::Courier) {
                 continue;
             }
@@ -526,10 +527,7 @@ impl World {
 
         self.apply_ability_stat_mod(
             caster,
-            ModifierKind::state(
-                EffectId::BALL_LIGHTNING,
-                ModFlags::INVULNERABLE.and(ModFlags::FREE_PATHING),
-            ),
+            ModifierKind::state(EffectId::BALL_LIGHTNING, ModFlags::FREE_PATHING),
             Some(caster),
             AbilityId::BALL_LIGHTNING,
             None,
@@ -655,7 +653,7 @@ impl World {
             .collect();
 
         for hero in beneficiaries {
-            self.gain_galvanized_charge(hero);
+            self.gain_galvanized_charge(hero, true);
         }
     }
 
@@ -667,23 +665,26 @@ impl World {
             && self.is_non_illusion_hero(hero)
             && self.has_ability_or_innate(hero, AbilityId::GALVANIZED)
         {
-            self.gain_galvanized_charge(hero);
+            // Dota 7.42a build 6997: level milestones grant only a temporary charge, not a
+            // permanent kill charge.
+            self.gain_galvanized_charge(hero, false);
         }
     }
 
-    fn gain_galvanized_charge(&mut self, unit: Entity) {
+    fn gain_galvanized_charge(&mut self, unit: Entity, permanent: bool) {
+        let perm = u16::from(permanent);
         if let Some(rec) = self
             .storm_spirit
             .galvanized
             .iter_mut()
             .find(|r| r.unit == unit)
         {
-            rec.permanent = rec.permanent.saturating_add(1);
+            rec.permanent = rec.permanent.saturating_add(perm);
             rec.temp = rec.temp.saturating_add(1);
         } else {
             self.storm_spirit.galvanized.push(GalvanizedRecord {
                 unit,
-                permanent: 1,
+                permanent: perm,
                 temp: 1,
             });
         }

@@ -191,9 +191,9 @@ fn gravekeepers_cloak_layers_aura_break_and_recovery_talent() {
     // L25R recovers lost layer in 2s -> 4 layers (80% DR): 50 Pure -> 10.
     s.advance(2.3.s());
     assert_eq!(probe(&mut s, 50), 10);
-    // Break preserves 80% DR of existing 4 layers: 200 Pure -> 40.
+    // Dota 7.42a build 6997: Break disables Gravekeeper's Cloak damage reduction (200 Pure -> 200).
     s.break_passives(v, 3.s());
-    assert_eq!(probe(&mut s, 200), 40);
+    assert_eq!(probe(&mut s, 200), 200);
 }
 
 #[test]
@@ -524,6 +524,6 @@ fn visage_break_preserves_damage_reduction_of_existing_cloak_layers() {
     );
     let hp0 = s.view(visage).hp;
     s.deal_damage(visage, visage, 200, Dk::Pure);
-    // 4 layers x 20% = 80% DR -> 200 Pure leaves 40.
-    assert_eq!(hp0 - s.view(visage).hp, 40);
+    // Dota 7.42a build 6997: Break disables Gravekeeper's Cloak damage reduction -> 200 Pure deals 200.
+    assert_eq!(hp0 - s.view(visage).hp, 200);
 }

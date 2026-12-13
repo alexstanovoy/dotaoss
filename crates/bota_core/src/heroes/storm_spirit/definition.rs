@@ -1,3 +1,5 @@
+use crate::{State, StateRow};
+
 const BALL_LIGHTNING_GLOBAL_RANGE: i32 = 25_000;
 
 unit!(600);
@@ -22,11 +24,12 @@ pub const EFFECTS: &[EffectDef] = &[
     EffectDef {
         strong_dispellable: true,
         ..effect!(debuff, ELECTRIC_VORTEX_PULL)
+            .with_states(StateRow::always(State::STUNNED.union(State::PHASED)))
     },
     effect!(fleeting, OVERLOAD),
     effect!(dispellable_debuff, OVERLOAD_DEBUFF).with_stat(stats::overload_debuff),
     effect!(fleeting, ELECTRIC_RAVE),
-    effect!(buff, BALL_LIGHTNING),
+    effect!(buff, BALL_LIGHTNING).with_states(StateRow::always(State::INVULNERABLE)),
 ];
 
 pub const HERO_DEF: HeroDef = hero_def!(registry, imported, GALVANIZED, None,);
