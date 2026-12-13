@@ -254,10 +254,15 @@ fn resonant_pulse_barrier_scaling_scepter_charges_silence_and_old_pulse_origin()
     s.expect_effect(vs, Ef::RESONANT_PULSE_BARRIER);
     assert!(s.view(foe).is_silenced());
 
-    // Physical damage is absorbed by Resonant Pulse barrier.
+    // Wait for the return projectile from foe to top up the barrier before measuring attack soak.
+    s.advance(0.4.s());
+    // Physical attack damage is absorbed by Resonant Pulse's attack barrier.
     let hp0 = s.view(vs).hp;
-    s.hero(foe).damage_on(vs, 150, Dk::Physical);
+    let barrier0 = s.view(vs).barrier_remaining(Ef::RESONANT_PULSE_BARRIER);
+    s.hero(foe).attack(vs).until_hit();
+    s.hero(foe).hold();
     assert_eq!(s.view(vs).hp, hp0);
+    assert!(s.view(vs).barrier_remaining(Ef::RESONANT_PULSE_BARRIER) < barrier0);
 
     // Old Resonant Pulse keeps its origin and cannot credit the new cast's barrier.
     let (mut s2, [vs2, foe2]) = duel(
@@ -416,4 +421,58 @@ fn void_spirit_astral_step_instant_attacks_do_not_cleave() {
         .until_damage_on(axe1);
     assert!(s.view(axe1).hp < s.view(axe1).max_hp);
     assert_eq!(s.view(axe2).hp, sec_hp0);
+}
+
+/// Dota 7.42a: Resonant Pulse's physical barrier absorbs physical attacks but lets physical spells
+/// (such as Bristleback Quill Spray) pass straight through.
+#[test]
+fn void_spirit_resonant_pulse_absorbs_physical_attacks_not_physical_spells() {
+    let (mut s, [vs, bb]) = TestServer::arena([
+        Seat::rad(Hero::VOID_SPIRIT)
+            .level(18)
+            .learn(Ab::RESONANT_PULSE, 4)
+            .no_auto_attack(),
+        Seat::dire(Hero::BRISTLEBACK)
+            .east(150)
+            .level(18)
+            .learn(Ab::QUILL_SPRAY, 4)
+            .no_auto_attack(),
+    ])
+    .passive()
+    .build();
+
+    s.hero(vs)
+        .cast(Ab::RESONANT_PULSE)
+        .until_effect(vs, Ef::RESONANT_PULSE_BARRIER);
+    // Let the return projectile from Bristleback arrive so barrier_before is settled.
+    s.advance(0.35.s());
+    let barrier_before = s.view(vs).barrier_remaining(Ef::RESONANT_PULSE_BARRIER);
+    let armor = s.view(vs).armor;
+
+    // Quill Spray Lv4 base damage is 85 Physical (Void Spirit stands in front of Bristleback,
+    // outside Prickly's rear/side cone), mitigated by Void Spirit's armor and bypassing the
+    // attack-only barrier completely.
+    let mark = s.checkpoint();
+    s.hero(bb).cast(Ab::QUILL_SPRAY).until_hit_on(vs);
+    let expected_quill = bota_core::Damage::whole(85)
+        .mitigate(Dk::Physical, armor, 0)
+        .ceil();
+    s.observe_damage_since(mark, vs)
+        .by_ability(Ab::QUILL_SPRAY)
+        .assert_eq(expected_quill);
+    assert_eq!(
+        s.view(vs).barrier_remaining(Ef::RESONANT_PULSE_BARRIER),
+        barrier_before,
+        "physical spell damage must not drain Resonant Pulse's attack barrier"
+    );
+
+    // Physical attack damage IS absorbed by the Resonant Pulse barrier.
+    let hp_before_attack = s.view(vs).hp;
+    s.hero(bb).attack(vs).until_hit();
+    s.hero(bb).hold();
+    assert!(s.view(vs).hp >= hp_before_attack);
+    assert!(
+        s.view(vs).barrier_remaining(Ef::RESONANT_PULSE_BARRIER) < barrier_before,
+        "physical attack damage must drain Resonant Pulse's attack barrier"
+    );
 }

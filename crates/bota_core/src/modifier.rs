@@ -82,10 +82,12 @@ impl TickSchedule {
 pub enum BarrierKind {
     /// Universal damage barrier (absorbs Physical, Magical, and Pure damage).
     All,
-    /// Physical damage barrier.
+    /// Physical damage barrier (absorbs Physical attack and spell damage).
     Physical,
     /// Magical damage barrier.
     Magical,
+    /// Physical attack barrier (absorbs Physical attack damage only, letting Physical spells through).
+    PhysicalAttack,
 }
 
 /// Compact, `Copy` stat delta carried by declarative modifiers ([`ModifierKind::StatMod`],

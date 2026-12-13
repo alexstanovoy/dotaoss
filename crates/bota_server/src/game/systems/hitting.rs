@@ -2193,20 +2193,23 @@ impl HitCx<'_> {
     }
 
     fn share_fling_damage(&mut self, blow: Hit, lost: Fixed) -> Fixed {
-        let Some(partner) = self.fling_holds.iter().find_map(|hold| {
+        let Some((partner, both_heroes)) = self.fling_holds.iter().find_map(|hold| {
+            let heroes = self.kind.get(hold.carrier) == Some(&UnitKind::Hero)
+                && self.kind.get(hold.carried) == Some(&UnitKind::Hero);
             if hold.carrier == blow.target {
-                Some(hold.carried)
+                Some((hold.carried, heroes))
+            } else if hold.carried == blow.target && heroes {
+                Some((hold.carrier, true))
             } else {
-                (hold.carried == blow.target).then_some(hold.carrier)
+                None
             }
         }) else {
             return Fixed::ZERO;
         };
-        if self.kind.get(partner) != Some(&UnitKind::Hero)
-            || self
-                .health
-                .get(partner)
-                .is_none_or(|pool| pool.hp <= Fixed::ZERO)
+        if self
+            .health
+            .get(partner)
+            .is_none_or(|pool| pool.hp <= Fixed::ZERO)
             || self
                 .stats
                 .get(partner)
@@ -2214,7 +2217,14 @@ impl HitCx<'_> {
         {
             return Fixed::ZERO;
         }
-        let shared = lost.mul_ratio(1, 2);
+        // Dota 7.42a: carrying another Meepo splits incoming damage 50/50 between carrier and
+        // carried; carrying a non-hero creep keeps full damage on Meepo and forwards the full
+        // post-mitigation hit to the carried creep (Dagon 1: Meepo -282, creep 550 -> 268).
+        let shared = if both_heroes {
+            lost.mul_ratio(1, 2)
+        } else {
+            lost
+        };
         if shared > Fixed::ZERO {
             self.hits.push_back(Hit {
                 spell: false,
@@ -2231,7 +2241,7 @@ impl HitCx<'_> {
                 .with_spares(blow.spares)
             });
         }
-        shared
+        if both_heroes { shared } else { Fixed::ZERO }
     }
 
     fn pay_health(&mut self, landed: &mut Landed, lost: Fixed, stolen: Damage) {
@@ -3396,12 +3406,30 @@ impl Struck<'_> {
     }
 }
 
+/// Barrier consumption priority tier: typed barriers drain before universal barriers,
+/// preserving modifier application order within each tier.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum BarrierTier {
+    Magical,
+    Physical,
+    All,
+}
+
+const fn barrier_tier(kind: BarrierKind) -> BarrierTier {
+    match kind {
+        BarrierKind::Magical => BarrierTier::Magical,
+        BarrierKind::Physical | BarrierKind::PhysicalAttack => BarrierTier::Physical,
+        BarrierKind::All => BarrierTier::All,
+    }
+}
+
 /// How a shield is spent. Shattering takes points of capacity directly.
 #[derive(Clone, Copy)]
 enum BarrierSpend {
     Hit {
         target: Entity,
         kind: DamageKind,
+        attack: bool,
         reflected: bool,
     },
     Shatter(Entity),
@@ -3415,15 +3443,28 @@ impl BarrierSpend {
         }
     }
 
-    fn accepts(self, tier: BarrierKind) -> bool {
+    fn accepts_tier(self, tier: BarrierTier) -> bool {
         match self {
             Self::Shatter(_) => true,
             Self::Hit { kind, .. } => matches!(
                 (tier, kind),
-                (BarrierKind::Physical, DamageKind::Physical)
-                    | (BarrierKind::Magical, DamageKind::Magical)
-                    | (BarrierKind::All, _)
+                (BarrierTier::Physical, DamageKind::Physical)
+                    | (BarrierTier::Magical, DamageKind::Magical)
+                    | (BarrierTier::All, _)
             ),
+        }
+    }
+
+    fn accepts_kind(self, barrier: BarrierKind) -> bool {
+        match self {
+            Self::Shatter(_) => true,
+            Self::Hit { kind, attack, .. } => match (barrier, kind) {
+                (BarrierKind::All, _)
+                | (BarrierKind::Physical, DamageKind::Physical)
+                | (BarrierKind::Magical, DamageKind::Magical) => true,
+                (BarrierKind::PhysicalAttack, DamageKind::Physical) => attack,
+                _ => false,
+            },
         }
     }
 }
@@ -3458,6 +3499,7 @@ fn absorb_barriers(
     let spending = BarrierSpend::Hit {
         target: blow.target,
         kind: blow.kind,
+        attack: blow.attack,
         reflected: blow.flags().intersects(DamageFlags::REFLECTION),
     };
     spend_barriers(on_it, taken, spending, bodyguard, bex_masses, triggers)
@@ -3473,11 +3515,11 @@ fn spend_barriers(
     triggers: &mut Vec<HitTrigger>,
 ) -> Damage {
     for tier in [
-        BarrierKind::Magical,
-        BarrierKind::Physical,
-        BarrierKind::All,
+        BarrierTier::Magical,
+        BarrierTier::Physical,
+        BarrierTier::All,
     ] {
-        if spending.accepts(tier) {
+        if spending.accepts_tier(tier) {
             for held in &mut on_it.0 {
                 if taken == Damage::ZERO {
                     break;
@@ -3496,7 +3538,7 @@ fn spend_barriers(
 fn spend_barrier(
     held: &mut Modifier,
     taken: Damage,
-    tier: BarrierKind,
+    tier: BarrierTier,
     spending: BarrierSpend,
     bodyguard: &mut [super::marci::BodyguardBarrier],
     bex_masses: &mut [super::bex::HowlingMassState],
@@ -3508,17 +3550,17 @@ fn spend_barrier(
         ModifierKind::StatMod {
             effect: EffectId::MARCI_BODYGUARD_BARRIER,
             ..
-        } if tier == BarrierKind::All => {
+        } if tier == BarrierTier::All => {
             super::marci::BodyguardBarrier::absorb(bodyguard, held.source, target, taken)
         }
         ModifierKind::StatMod { effect, .. }
-            if tier == BarrierKind::All && super::bex::HowlingMassState::is_barrier(*effect) =>
+            if tier == BarrierTier::All && super::bex::HowlingMassState::is_barrier(*effect) =>
         {
             super::bex::HowlingMassState::absorb(bex_masses, target, taken)
         }
         ModifierKind::Spell {
             ability, amount, ..
-        } if tier == BarrierKind::Magical && super::bubble::is_bubble(*ability) => {
+        } if tier == BarrierTier::Magical && super::bubble::is_bubble(*ability) => {
             let mut remaining = i32::from(*amount);
             let absorbed = soak_capacity(&mut remaining, &mut held.damage_fraction, taken);
             if remaining == 0 && *amount != 0 {
@@ -3532,11 +3574,11 @@ fn spend_barrier(
             index,
             amount,
             ..
-        } if shatter || tier != BarrierKind::All => {
+        } if shatter || tier != BarrierTier::All => {
             let kind = match tier {
-                BarrierKind::Magical => DamageKind::Magical,
-                BarrierKind::Physical => DamageKind::Physical,
-                BarrierKind::All => DamageKind::Pure,
+                BarrierTier::Magical => DamageKind::Magical,
+                BarrierTier::Physical => DamageKind::Physical,
+                BarrierTier::All => DamageKind::Pure,
             };
             absorb_item_barrier(
                 taken,
@@ -3552,7 +3594,7 @@ fn spend_barrier(
             kind,
             remaining,
             ..
-        } if *kind == tier => {
+        } if barrier_tier(*kind) == tier && spending.accepts_kind(*kind) => {
             let effect = *effect;
             let absorbed = if shatter {
                 soak_capacity(remaining, &mut held.damage_fraction, taken)
@@ -3584,11 +3626,11 @@ fn spend_barrier(
         }
         ModifierKind::ItemInvis {
             magic_barrier_left, ..
-        } if tier == BarrierKind::Magical => {
+        } if tier == BarrierTier::Magical => {
             soak_capacity(magic_barrier_left, &mut held.damage_fraction, taken)
         }
         ModifierKind::RuneShield { left } | ModifierKind::ConsecratedBarrier { left, .. }
-            if tier == BarrierKind::All =>
+            if tier == BarrierTier::All =>
         {
             soak_capacity(left, &mut held.damage_fraction, taken)
         }
@@ -4335,5 +4377,91 @@ mod tests {
                 assert_eq!(capacities, [(BarrierKind::All, 75)]);
             }
         }
+    }
+
+    #[test]
+    fn physical_attack_barrier_absorbs_attacks_lets_physical_spells_through_and_keeps_fifo() {
+        let target = World::new().spawn();
+        let make_barrier = |effect, kind, remaining| {
+            Modifier::new(
+                ModifierKind::Barrier {
+                    effect,
+                    kind,
+                    remaining,
+                    dispel: bota_core::Dispel::No,
+                },
+                None,
+                None,
+                Some(100),
+            )
+        };
+        let mut modifiers = Modifiers::default();
+        modifiers
+            .0
+            .push(make_barrier(EffectId(1), BarrierKind::PhysicalAttack, 100));
+        modifiers
+            .0
+            .push(make_barrier(EffectId(2), BarrierKind::All, 100));
+
+        // Physical spell bypasses PhysicalAttack and spends the universal barrier instead.
+        let spell = Hit::spell(
+            None,
+            None,
+            target,
+            60,
+            DamageKind::Physical,
+            rules::NOMINAL_BP,
+        );
+        let mut triggers = Vec::new();
+        assert_eq!(
+            absorb_barriers(
+                &mut modifiers,
+                Damage::whole(60),
+                spell,
+                &mut [],
+                &mut [],
+                &mut triggers
+            ),
+            Damage::ZERO
+        );
+        let after_spell: Vec<_> = modifiers
+            .active()
+            .filter_map(|held| match held.kind {
+                ModifierKind::Barrier {
+                    kind, remaining, ..
+                } => Some((kind, remaining)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            after_spell,
+            [(BarrierKind::PhysicalAttack, 100), (BarrierKind::All, 40)]
+        );
+
+        // Physical attack spends PhysicalAttack before All.
+        let mut attack = spell;
+        attack.attack = true;
+        attack.spell = false;
+        assert_eq!(
+            absorb_barriers(
+                &mut modifiers,
+                Damage::whole(120),
+                attack,
+                &mut [],
+                &mut [],
+                &mut triggers
+            ),
+            Damage::ZERO
+        );
+        let after_attack: Vec<_> = modifiers
+            .active()
+            .filter_map(|held| match held.kind {
+                ModifierKind::Barrier {
+                    kind, remaining, ..
+                } => Some((kind, remaining)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(after_attack, [(BarrierKind::All, 20)]);
     }
 }

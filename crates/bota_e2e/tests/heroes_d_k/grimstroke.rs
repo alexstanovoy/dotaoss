@@ -710,81 +710,86 @@ fn grimstroke_dark_portrait_suffers_illusion_vision_penalty() {
 }
 
 #[test]
-fn grimstroke_illusion_ink_trail_grants_zero_damage_reduction_to_grimstroke() {
-    for use_portrait in [false, true] {
-        let mut grim_spec = Seat::rad(HeroId::GRIMSTROKE).level(20).passive();
-        grim_spec = if use_portrait {
-            grim_spec.scepter()
-        } else {
-            grim_spec.item(ItemId::MANTA)
-        };
-        let (mut s, [grim, sven]) = TestServer::arena([
-            grim_spec,
-            Seat::dire(HeroId::SVEN).east(150).item(ItemId::RAPIER),
-        ])
-        .build();
-        s.hero(sven).root_self(30.s());
-        let baseline = s
-            .measure(grim, |s| {
-                s.hero(sven).attack(grim).until_hit();
-                s.hero(sven).stop();
-            })
-            .damaged(grim)
-            .by_attack()
-            .amounts()[0];
-        s.expect_no_effect(sven, Ef::INK_TRAIL_DEBUFF);
+fn grimstroke_dark_portrait_ink_trail_grants_damage_reduction_to_grimstroke() {
+    let (mut s, [grim, sven]) = TestServer::arena([
+        Seat::rad(HeroId::GRIMSTROKE).level(20).scepter().passive(),
+        Seat::dire(HeroId::SVEN).east(150).item(ItemId::RAPIER),
+    ])
+    .build();
+    s.hero(sven).root_self(30.s());
+    let baseline = s
+        .measure(grim, |s| {
+            s.hero(sven).attack(grim).until_hit();
+            s.hero(sven).stop();
+        })
+        .damaged(grim)
+        .by_attack()
+        .amounts()[0];
+    s.expect_no_effect(sven, Ef::INK_TRAIL_DEBUFF);
 
-        s.hero(grim).refresh();
-        if use_portrait {
-            s.hero(grim)
-                .at(arena_offset(-400, 0))
-                .cast_on(Ab::DARK_PORTRAIT, sven)
-                .until_cast();
-        } else {
-            let ill = s.spawn_manta_illusions(grim)[0];
-            s.hero(grim).at(arena_offset(-700, 0));
-            s.unit(ill).attack(sven);
-        }
-        s.wait_for_effect(sven, Ef::INK_TRAIL_DEBUFF, 2.5.s());
-        s.hero(grim).at(ARENA_WEST);
-        let grim_pos = s.view(grim).pos;
-        let grim_for_sven = s
-            .view_of(sven)
-            .units
-            .iter()
-            .filter(|u| u.team == Team::Radiant && u.hero == Some(HeroId::GRIMSTROKE))
-            .min_by_key(|u| (u.pos - grim_pos).length_squared())
-            .expect("Grimstroke visible to Sven")
-            .id;
-        let reduced = s
-            .measure(grim, |s| {
-                let m = s.checkpoint();
-                s.hero(sven).order(Order::Attack {
-                    target: Target::Unit(grim_for_sven),
-                });
-                s.wait_until(2.s(), "Sven hits Grimstroke", |s| {
-                    s.events_for(grim).since(m).damaged(grim).by_attack().any()
-                });
-                s.hero(sven).stop();
-            })
-            .damaged(grim)
-            .by_attack()
-            .amounts()[0];
-        s.expect_effect(sven, Ef::INK_TRAIL_DEBUFF);
-        let rolls = s.view(sven);
-        // A second attack rolls afresh. Apply Ink Trail's 15% reduction after armor.
-        let roll = |raw| {
-            bota_core::Damage::whole(raw)
-                .mitigate(bota_proto::DamageKind::Physical, s.view(grim).armor, 0)
-                .percent(85)
-                .ceil()
-        };
-        assert!(reduced < baseline);
-        assert!(
-            (roll(rolls.attack_damage_min)..=roll(rolls.attack_damage_max)).contains(&reduced),
-            "{reduced}"
-        );
-    }
+    s.hero(grim)
+        .refresh()
+        .at(arena_offset(-400, 0))
+        .cast_on(Ab::DARK_PORTRAIT, sven)
+        .until_cast();
+    s.wait_for_effect(sven, Ef::INK_TRAIL_DEBUFF, 2.5.s());
+    s.hero(grim).at(ARENA_WEST);
+    let grim_pos = s.view(grim).pos;
+    let grim_for_sven = s
+        .view_of(sven)
+        .units
+        .iter()
+        .filter(|u| u.team == Team::Radiant && u.hero == Some(HeroId::GRIMSTROKE))
+        .min_by_key(|u| (u.pos - grim_pos).length_squared())
+        .expect("Grimstroke visible to Sven")
+        .id;
+    let reduced = s
+        .measure(grim, |s| {
+            let m = s.checkpoint();
+            s.hero(sven).order(Order::Attack {
+                target: Target::Unit(grim_for_sven),
+            });
+            s.wait_until(2.s(), "Sven hits Grimstroke", |s| {
+                s.events_for(grim).since(m).damaged(grim).by_attack().any()
+            });
+            s.hero(sven).stop();
+        })
+        .damaged(grim)
+        .by_attack()
+        .amounts()[0];
+    s.expect_effect(sven, Ef::INK_TRAIL_DEBUFF);
+    let rolls = s.view(sven);
+    // A second attack rolls afresh. Apply Ink Trail's 15% reduction after armor.
+    let roll = |raw| {
+        bota_core::Damage::whole(raw)
+            .mitigate(bota_proto::DamageKind::Physical, s.view(grim).armor, 0)
+            .percent(85)
+            .ceil()
+    };
+    assert!(reduced < baseline);
+    assert!(
+        (roll(rolls.attack_damage_min)..=roll(rolls.attack_damage_max)).contains(&reduced),
+        "{reduced}"
+    );
+}
+
+/// Dota 7.42a: a Manta Style illusion of Grimstroke does not apply Ink Trail on attack.
+#[test]
+fn manta_grimstroke_illusion_does_not_apply_ink_trail() {
+    let (mut s, [grim, sven]) = TestServer::arena([
+        Seat::rad(HeroId::GRIMSTROKE).level(20).item(ItemId::MANTA),
+        Seat::dire(HeroId::SVEN).east(150).passive(),
+    ])
+    .build();
+    s.hero(grim).use_item(ItemId::MANTA).until_cast();
+    s.advance(150.ms());
+    let ill = s.require_unit(grim, |u| u.is_illusion);
+    s.hero(grim).at(arena_east(800)).hold();
+    s.unit(ill).attack(sven);
+    s.advance(2.5.s());
+    s.observe(sven)
+        .has_effect(Ef::INK_TRAIL_DEBUFF)
+        .assert_false();
 }
 
 #[test]

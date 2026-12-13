@@ -186,7 +186,10 @@ impl StateHash for GrimstrokeState {
 impl World {
     /// Marks an enemy hero for tracking by the source's team.
     pub(crate) fn apply_ink_trail(&mut self, caster: Entity, victim: Entity) {
+        // Dota 7.42a: Grimstroke's ordinary illusions (Manta Style, Illusion Rune, etc.) do not
+        // apply Ink Trail, while Scepter Dark Portrait illusions retain Ink Trail.
         if self.broken(caster)
+            || (self.wears_illusion(caster) && !self.wears_effect(caster, Ef::DARK_PORTRAIT_BUFF))
             || self.carried_level(caster, Ab::INK_TRAIL) == 0
             || !self.is_hero(victim)
             || !self.alive(victim)

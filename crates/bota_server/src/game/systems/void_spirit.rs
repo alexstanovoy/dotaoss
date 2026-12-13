@@ -301,7 +301,7 @@ impl World {
                 ModifierKind::Barrier {
                     effect: EffectId::RESONANT_PULSE_BARRIER,
                     dispel: CoreDispel::Basic,
-                    kind: BarrierKind::Physical,
+                    kind: BarrierKind::PhysicalAttack,
                     remaining: base_absorb,
                 },
                 Some(caster),
