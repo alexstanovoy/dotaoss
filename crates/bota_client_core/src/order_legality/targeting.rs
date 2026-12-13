@@ -81,6 +81,11 @@ pub(super) fn cast_readiness(
         }
         _ => (),
     }
+    if bota_core::admission::recast_blocking_effect(ability.id)
+        .is_some_and(|effect| readiness::has_effect(body, effect))
+    {
+        return Verdict::Illegal(RejectReason::Disabled);
+    }
     let ready = readiness::ability_readiness_with_owner(body, ability, blessed, owner);
     if ability.id == AbilityId::ARMAGEDDON {
         // The Phantasm cast that grants this command is tracked in the server's combat state.

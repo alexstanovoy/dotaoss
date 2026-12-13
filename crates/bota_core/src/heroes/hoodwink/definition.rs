@@ -38,15 +38,28 @@ pub const EFFECTS: &[EffectDef] = &[
     effect!(dispellable_debuff, HOODWINK_ACORN_SHOT_SLOW).with_stat(stats::acorn_shot_slow),
     EffectDef {
         strong_dispellable: true,
-        ..effect!(debuff, HOODWINK_BUSHWHACK_TRAP)
+        ..effect!(debuff, HOODWINK_BUSHWHACK_TRAP).with_states(crate::StateRow::always(
+            crate::State::STUNNED.union(crate::State::PHASED),
+        ))
     },
-    effect!(fleeting, HOODWINK_SCURRY_ACTIVE).with_stat(stats::scurry_active),
-    effect!(fleeting, HOODWINK_DECOY_INVIS).with_stat(stats::decoy_invis),
+    effect!(fleeting, HOODWINK_SCURRY_ACTIVE)
+        .with_stat(stats::scurry_active)
+        .with_states(crate::StateRow::always(crate::State::PHASED)),
+    effect!(fleeting, HOODWINK_DECOY_INVIS)
+        .with_stat(stats::decoy_invis)
+        .with_states(crate::StateRow::always(
+            crate::State::INVISIBLE.union(crate::State::PHASED),
+        )),
     effect!(buff, HOODWINK_DECOY_ILLUSION),
     effect!(dispellable_debuff, HOODWINK_BOOMERANG_MARK),
-    effect!(buff, HOODWINK_SHARPSHOOTER_WINDUP),
-    effect!(dispellable_debuff, HOODWINK_SHARPSHOOTER_DEBUFF).with_stat(stats::sharpshooter_debuff),
-    effect!(buff, HOODWINK_SHARPSHOOTER_RECOIL),
+    effect!(buff, HOODWINK_SHARPSHOOTER_WINDUP).with_states(crate::StateRow::always(
+        crate::State::DISARMED.union(crate::State::PHASED),
+    )),
+    effect!(dispellable_debuff, HOODWINK_SHARPSHOOTER_DEBUFF)
+        .with_stat(stats::sharpshooter_debuff)
+        .with_states(crate::StateRow::always(crate::State::BROKEN)),
+    effect!(buff, HOODWINK_SHARPSHOOTER_RECOIL)
+        .with_states(crate::StateRow::always(crate::State::PHASED)),
 ];
 
 hero_entry!(HERO_DEF, ABILITIES, EFFECTS);

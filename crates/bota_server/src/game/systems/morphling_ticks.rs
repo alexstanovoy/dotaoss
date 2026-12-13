@@ -24,10 +24,16 @@ impl World {
             let Some(at) = self.pos(wave.owner) else {
                 return false;
             };
-            let next = bota_core::move_towards(at, wave.to, wave.step);
-            if let Some(transform) = self.transform.get_mut(wave.owner) {
-                transform.step_to(bota_core::clamp_to_map(next));
-            }
+            let (next, arrived) = if wave.steps_left == 0 {
+                (at, true)
+            } else {
+                let next = bota_core::move_towards(at, wave.to, wave.step);
+                wave.steps_left -= 1;
+                if let Some(transform) = self.transform.get_mut(wave.owner) {
+                    transform.step_to(bota_core::clamp_to_map(next));
+                }
+                (next, wave.steps_left == 0 || next == wave.to)
+            };
             let mut reached = self.enemy_area_targets(
                 wave.owner,
                 next,
@@ -55,7 +61,6 @@ impl World {
                     amp,
                 );
             }
-            let arrived = next == wave.to;
             if arrived {
                 // The wave flows over trees and cliffs; Morphling must step out onto ground.
                 self.land_forced_move(wave.owner, bota_core::clamp_to_map(next));

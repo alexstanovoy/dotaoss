@@ -255,11 +255,8 @@ fn bota_bug_tree_dance_disarms_monkey_king_on_the_perch() {
     s.observe(monkey_king).disarmed.assert_true();
 }
 
-/// Will-O-Wisp lowers the pulled target's movement speed to 60. The hypnosis
-/// state at `crates/bota_server/src/game/systems/keeper_of_the_light.rs:28`
-/// applies control flags without changing the movement speed.
+/// Will-O-Wisp lowers the pulled target's movement speed to 60 (Dota 7.42a build 6997).
 #[test]
-#[ignore = "pv3 RED: W20 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_will_o_wisp_limits_movement_speed_during_hypnosis() {
     let (mut s, [keeper, foe]) = TestServer::arena([
         Seat::rad(HeroId::KEEPER_OF_THE_LIGHT).scepter().passive(),

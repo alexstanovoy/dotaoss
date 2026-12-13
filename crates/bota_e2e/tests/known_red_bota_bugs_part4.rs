@@ -350,11 +350,8 @@ fn bota_bug_walrus_punch_spends_mana_after_the_attack_windup() {
     s.observe(tusk).mana.assert_eq(200);
 }
 
-/// Dota starts Voodoo Switcheroo's cooldown even with Death Ward unlearned.
-/// `crates/bota_server/src/game/systems/witch_doctor.rs:849` requires a Death Ward rank.
-/// Rule class is upgrade ability cast eligibility.
+/// Dota 7.42a build 6997 starts Voodoo Switcheroo's cooldown even with Death Ward unlearned.
 #[test]
-#[ignore = "pv3 RED: W20 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_switcheroo_starts_cooldown_without_death_ward_learned() {
     let (mut s, [doctor]) =
         TestServer::arena([Seat::rad(HeroId::WITCH_DOCTOR).shard().passive()]).build();
@@ -366,11 +363,8 @@ fn bota_bug_switcheroo_starts_cooldown_without_death_ward_learned() {
         .assert_gt(0.s());
 }
 
-/// Dota can bounce Paralyzing Cask to a farther enemy within range.
-/// `crates/bota_server/src/game/systems/witch_doctor.rs:1142` selects the nearest
-/// enemy on every bounce. Rule class is projectile retargeting.
+/// Dota 7.42a build 6997 can bounce Paralyzing Cask to a farther enemy within range.
 #[test]
-#[ignore = "pv3 RED: W20 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_paralyzing_cask_can_bounce_beyond_the_nearest_enemy() {
     let (mut s, [doctor, first, nearest, farther]) = TestServer::arena([
         Seat::rad(HeroId::WITCH_DOCTOR)
@@ -395,11 +389,8 @@ fn bota_bug_paralyzing_cask_can_bounce_beyond_the_nearest_enemy() {
     s.observe_damage_since(before, farther).assert_gt(0);
 }
 
-/// Dota leaves Hunter's Boomerang ready when Hoodwink issues a unit cast on herself.
-/// `crates/bota_server/src/game/systems/hoodwink.rs:845` accepts her own unit target as a point.
-/// Rule class is self-target eligibility.
+/// Dota 7.42a build 6997 leaves Hunter's Boomerang ready when Hoodwink issues a unit cast on herself.
 #[test]
-#[ignore = "pv3 RED: W20 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_hunters_boomerang_rejects_the_caster_as_a_unit_target() {
     let (mut s, [hoodwink]) =
         TestServer::arena([Seat::rad(HeroId::HOODWINK).shard().passive()]).build();
@@ -569,11 +560,8 @@ fn bota_bug_sproink_can_cast_while_enchantress_is_rooted() {
         .assert_gt(0.s());
 }
 
-/// Dota preserves Scurry's second charge on an immediate repeat cast.
-/// `crates/bota_server/src/game/systems/hoodwink.rs:678` consumes the charge and reapplies
-/// the effect. Rule class is charge recast eligibility.
+/// Dota 7.42a build 6997 preserves Scurry's second charge on an immediate repeat cast.
 #[test]
-#[ignore = "pv3 RED: W20 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_scurry_preserves_the_second_charge_on_an_immediate_recast() {
     let (mut s, [hoodwink]) = TestServer::arena([Seat::rad(HeroId::HOODWINK)
         .level(7)
@@ -590,11 +578,8 @@ fn bota_bug_scurry_preserves_the_second_charge_on_an_immediate_recast() {
         .assert_eq(1);
 }
 
-/// Dota keeps Hoodwink phased during Sharpshooter's recoil after the disarm ends.
-/// `crates/bota_server/src/game/systems/hoodwink.rs:1216` only grants flight to the recoil.
-/// Rule class is forced-movement collision.
+/// Dota 7.42a build 6997 keeps Hoodwink phased during Sharpshooter's recoil after the disarm ends.
 #[test]
-#[ignore = "pv3 RED: W20 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_sharpshooter_phases_hoodwink_during_recoil() {
     let (mut s, [hoodwink]) = TestServer::arena([Seat::rad(HeroId::HOODWINK)
         .level(6)

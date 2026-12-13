@@ -25,6 +25,7 @@ pub struct Waveform {
     pub owner: Entity,
     pub to: Vec2,
     pub step: Fixed,
+    pub steps_left: u16,
     pub radius: i32,
     pub damage: i32,
     /// Whether it also attacks what it passes, without on-hit effects (`process_procs`).
@@ -71,6 +72,7 @@ pub struct MorphForm {
     pub primary_attribute: Option<u8>,
     pub projectile_speed: Option<bota_proto::Fixed>,
     pub attack_range: bota_proto::Fixed,
+    pub move_speed: bota_proto::Fixed,
 }
 
 /// Spent charges remembered for a copied ability across Morph revert and recast.

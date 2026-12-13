@@ -2,7 +2,7 @@
 //! Morph. What the casts leave running is ticked in `morphling_ticks`.
 
 use bota_core::heroes::morphling::{MORPH_HUD, SHIFT_HUD, data as d};
-use bota_core::{Lv, ModFlags, ModifierKind, StatDelta, rules};
+use bota_core::{Lv, ModFlags, ModifierKind, rules};
 use bota_proto::{AbilityId as Ab, EffectId as Ef, Fixed, Target};
 
 const MAX_MORPH_ECHOES: usize = 4 * MAX_MORPHLINGS;
@@ -101,23 +101,35 @@ fn lay_morph_form(
 }
 
 /// A self buff of Morphling's.
-fn own_mod(effect: Ef, delta: StatDelta, flags: ModFlags) -> ModifierKind {
-    ModifierKind::stat_mod(effect, delta, flags)
+fn own_mod(effect: Ef) -> ModifierKind {
+    ModifierKind::state(effect, ModFlags::NONE)
 }
 
 impl World {
-    /// Waveform: Morphling surges to a point, invulnerable, hitting every enemy it passes.
+    /// Waveform: Morphling surges to a point, invulnerable and phased, hitting every enemy it passes.
     pub(crate) fn cast_waveform(&mut self, caster: Entity, level: usize, target: Target) -> bool {
         let Some((from, to, _)) = self.validate_point_cast(caster, Ab::WAVEFORM, target, None)
         else {
             return false;
         };
         let data = &d::MORPHLING_WAVEFORM_V;
-        let step = Self::invoker_step(self.lv_int(caster, &data.speed, level));
+        let speed = self.lv_int(caster, &data.speed, level).max(1);
+        let step = Self::invoker_step(speed);
         let distance = bota_core::isqrt64(from.distance_squared(to));
-        let ticks = u32::try_from(distance / i64::from(step.raw.max(1))).unwrap_or(0) + 1;
-        let surge = own_mod(Ef::WAVEFORM, StatDelta::ZERO, ModFlags::INVULNERABLE);
-        self.apply_ability_mod(caster, surge, Some(caster), Ab::WAVEFORM, Some(ticks + 1));
+        // Dota 7.42a build 6997: Waveform travels in complete per-tick steps inside the aimed
+        // distance (`floor(distance * TICKS_PER_SECOND / speed)` steps).
+        let steps = u32::try_from(
+            distance * i64::from(rules::TICKS_PER_SECOND) / i64::from(rules::units(speed).raw),
+        )
+        .unwrap_or(0);
+        let surge = own_mod(Ef::WAVEFORM);
+        self.apply_ability_mod(
+            caster,
+            surge,
+            Some(caster),
+            Ab::WAVEFORM,
+            Some(steps.max(1) + 1),
+        );
         self.ensure_stats(caster);
         if self.morphling.waveforms.len() >= MAX_WAVEFORMS {
             self.morphling.waveforms.remove(0);
@@ -127,6 +139,7 @@ impl World {
             owner: caster,
             to,
             step,
+            steps_left: u16::try_from(steps).unwrap_or(u16::MAX),
             radius: self.lv_aoe(caster, &data.width, level) / 2,
             damage: self.lv_int(caster, &data.ability_damage, level),
             attacks: self.lv_int(caster, &data.process_procs, level) > 0,
@@ -250,7 +263,7 @@ impl World {
             |m| matches!(m.kind.effect_id(), id if id == effect || id == other),
         );
         if !was_on {
-            let toggle = own_mod(effect, StatDelta::ZERO, ModFlags::NONE);
+            let toggle = own_mod(effect);
             self.apply_ability_mod(caster, toggle, Some(caster), ability, None);
             if !self
                 .morphling
@@ -295,7 +308,7 @@ impl World {
         let Some(uc) = self.validate_unit_cast(caster, Ab::MORPH, target, None, false) else {
             return false;
         };
-        if uc.target == caster || !self.is_primary_hero(uc.target) {
+        if !self.is_primary_hero(uc.target) {
             return false;
         }
         let (Some(shape), Some(def)) =
@@ -304,6 +317,7 @@ impl World {
             return false;
         };
         let base_range = Fixed::from_int(def.0.attack_range);
+        let base_move_speed = Fixed::from_int(def.0.move_speed);
         self.revert_morph(caster);
         // A form the match has no room to remember could never be reverted: refuse it before
         // the book or the HUD changes.
@@ -329,7 +343,7 @@ impl World {
         }
         self.adopt_kez_stance(caster, uc.target);
         let duration = self.lv_ticks(caster, &d::MORPHLING_REPLICATE_V.duration, level);
-        let worn = own_mod(Ef::MORPH, StatDelta::ZERO, ModFlags::NONE);
+        let worn = own_mod(Ef::MORPH);
         self.apply_ability_mod(caster, worn, Some(caster), Ab::MORPH, Some(duration));
         let expires_at = self.tick + duration;
         self.morphling.forms.push(MorphForm {
@@ -341,6 +355,7 @@ impl World {
             primary_attribute: shape.primary.map(|attribute| attribute as u8),
             projectile_speed: shape.projectile_speed,
             attack_range: base_range,
+            move_speed: base_move_speed,
         });
         self.ensure_stats(caster);
         true
@@ -579,7 +594,9 @@ impl World {
         } else {
             form.own_hud
         };
-        self.edit_ability_book(caster, |book| book.set_hud_slots(hud))
+        let changed = self.edit_ability_book(caster, |book| book.set_hud_slots(hud));
+        self.ensure_stats(caster);
+        changed
     }
 
     /// Ends a Morph: the copied abilities leave the book, taking what they left on Morphling with
@@ -618,6 +635,7 @@ impl World {
             m.kind.effect_id() == Ef::MORPH
         });
         self.drop_kez_stance(unit);
+        self.ensure_stats(unit);
     }
 
     fn remember_morphed_charges(&mut self, unit: Entity) {

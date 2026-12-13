@@ -53,7 +53,13 @@ const EFFECTS: &[EffectDef] = &[
     effect!(buff, SPIRIT_FORM).with_stat(stats::spirit_form),
     EffectDef {
         per_source: true,
-        ..effect!(dispellable_debuff, WILL_O_WISP)
+        ..effect!(dispellable_debuff, WILL_O_WISP).with_states(crate::StateRow::always(
+            crate::State::ROOTED
+                .union(crate::State::DISARMED)
+                .union(crate::State::SILENCED)
+                .union(crate::State::MUTED)
+                .union(crate::State::PHASED),
+        ))
     },
     effect!(buff, WILL_O_WISP_BEACON),
 ];

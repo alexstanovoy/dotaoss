@@ -119,6 +119,7 @@ fn a_morph_past_the_form_cap_changes_nothing() {
         primary_attribute: None,
         projectile_speed: None,
         attack_range: Fixed::ZERO,
+        move_speed: Fixed::ZERO,
     };
     fx.world.morphling.forms = vec![form; crate::game::MAX_MORPHLINGS];
     let book = fx.world.abilities.get(fx.hero).unwrap().clone();

@@ -24,13 +24,7 @@ const MAX_KOTL_RECORDS: usize = 32;
 const MAX_KOTL_WISPS: usize = 16;
 const BLINDING_LIGHT_LANDING_TREE_RADIUS: i32 = 150;
 
-const WISP_HYPNOSIS: ModifierKind = ModifierKind::state(
-    EffectId::WILL_O_WISP,
-    ModFlags::ROOTED
-        .and(ModFlags::DISARMED)
-        .and(ModFlags::SILENCED)
-        .and(ModFlags::MUTED),
-);
+const WISP_HYPNOSIS: ModifierKind = ModifierKind::state(EffectId::WILL_O_WISP, ModFlags::NONE);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct IlluminateCharge {
@@ -531,9 +525,6 @@ impl World {
         else {
             return false;
         };
-        if self.team.get(uc.target) != self.team.get(caster) {
-            return false;
-        }
         let idx = level.min(3);
         let data = &KEEPER_OF_THE_LIGHT_CHAKRA_MAGIC_V;
         let base_mana = self.lv_int(caster, &data.mana_restore, idx);

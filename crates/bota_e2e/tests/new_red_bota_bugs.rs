@@ -171,10 +171,9 @@ fn bota_bug_rolling_thunder_phases_the_knocked_back_enemy() {
     s.observe(sven).phased.assert_true();
 }
 
-/// Morph copies the donor's base movement speed. Sven's 325 exceeds Morphling's 285 by 40;
-/// At level 6, 33 + 5 * 4.2 = 54 agility adds 54 * 0.15 = 8.1 movement speed.
+/// Morph copies the donor's base movement speed (Dota 7.42a build 6997). Sven's 325 exceeds
+/// Morphling's 285 by 40; at level 6, 33 + 5 * 4.2 = 54 agility adds 54 * 0.15 = 8.1 movement speed.
 #[test]
-#[ignore = "pv3 RED: W20 hero lane (layers of G-ARCH-1..8)"]
 fn skills_bota_bug_morph_copies_the_donors_base_movement_speed() {
     let (mut s, [morph, sven]) = TestServer::arena([
         Seat::rad(HeroId::MORPHLING)

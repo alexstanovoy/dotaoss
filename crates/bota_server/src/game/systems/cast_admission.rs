@@ -280,6 +280,11 @@ impl World {
         if ability == AbilityId::BALL_LIGHTNING && self.is_ball_lightning_active(entity) {
             return Some(RejectReason::Disabled);
         }
+        if bota_core::admission::recast_blocking_effect(ability)
+            .is_some_and(|effect| self.has_effect(entity, effect))
+        {
+            return Some(RejectReason::Disabled);
+        }
         if let Some(reason) = self.juggernaut_refusal(entity, ability) {
             return Some(reason);
         }

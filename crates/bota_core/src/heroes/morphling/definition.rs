@@ -20,12 +20,16 @@ abilities!(
         .with_cast_while_stunned(true)
         .with_hidden(true),
 );
-/// Morph takes any other hero, ally or enemy (`DOTA_UNIT_TARGET_TEAM_CUSTOM`).
+/// Morph targets an enemy hero (Dota 7.42a build 6997 refuses allied heroes and illusions).
 ///
 /// With Aghanim's Scepter, Morph echoes copied unit-targeted spells.
 abilities!(
-    MORPH.with_reflect(crate::ReflectPolicy::Ignore).with_block(crate::BlockTiming::Cast)
-        .with_targets(crate::TargetFilter::of(&[bota_proto::UnitKind::Hero], true))
+    MORPH
+        .with_reflect(crate::ReflectPolicy::Ignore)
+        .with_block(crate::BlockTiming::Cast)
+        .with_targets(crate::TargetFilter::of(&[bota_proto::UnitKind::Hero], false))
+        .with_target_team(crate::TargetTeam::Enemy)
+        .with_target_flags(crate::TargetFlags::NOT_ILLUSIONS)
         .unstealable(),
     MORPH_REPLICATE.unstealable(),
     EBB_AND_FLOW,
@@ -39,7 +43,9 @@ pub const MORPH_HUD: u8 = 5;
 pub const HERO_DEF: HeroDef = hero_def!(data, imported, EBB_AND_FLOW, None);
 
 const EFFECTS: &[EffectDef] = &[
-    effect!(buff, WAVEFORM),
+    effect!(buff, WAVEFORM).with_states(crate::StateRow::always(
+        crate::State::INVULNERABLE.union(crate::State::PHASED),
+    )),
     // The points shifted stay through death, as Morphling's attributes do.
     EffectDef {
         kept_through_death: true,
