@@ -537,10 +537,8 @@ fn bota_bug_horn_toss_damages_the_airborne_target() {
         .assert_gt(0);
 }
 
-/// Dota starts Invoke's cooldown when Invoker casts with no active orbs.
-/// `crates/bota_server/src/game/systems/invoker.rs:416` exits on the missing orb ring.
+/// Dota 7.42a build 6997 starts Invoke's cooldown when Invoker casts with no active orbs.
 #[test]
-#[ignore = "pv3 RED: W18 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_invoke_starts_cooldown_with_no_orbs() {
     let (mut s, [invoker, _]) = TestServer::arena([
         Seat::rad(HeroId::INVOKER).passive(),

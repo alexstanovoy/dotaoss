@@ -481,7 +481,9 @@ impl World {
                     ticks,
                 );
             }
-            let disarm = ModifierKind::state(Ef::DEAFENING_BLAST_DISARM, ModFlags::DISARMED);
+            let disarm = ModifierKind::Marker {
+                effect: Ef::DEAFENING_BLAST_DISARM,
+            };
             let disarm_ticks = Some(u32::try_from(front.secondary).unwrap_or(0));
             self.apply_ability_mod(
                 victim,

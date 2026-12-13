@@ -69,11 +69,11 @@ fn invoker_hud_layout_empty_slot_rejection_orb_ring_and_attributes() {
         })
         .expect_rejected(RejectReason::EmptySlot);
 
-    // Invoke without 3 orbs does nothing (layout unchanged, CD 0).
+    // Dota 7.42a build 6997: Invoke without 3 orbs leaves slots unchanged and starts Invoke's cooldown.
     s.hero(inv).cast(Q).until_cast().cast(Ab::INVOKE);
     s.advance(100.ms());
     assert_eq!(s.view(inv).ability_bar()[3..5], [Ab::EMPTY, Ab::EMPTY]);
-    assert!(s.view(inv).ability_ready(Ab::INVOKE));
+    assert!(s.view(inv).ability_cooldown_remaining(Ab::INVOKE) > 0.ms());
 
     // Orb ring keeps 3 newest instances: Wex 7 (+4.2% MS, +7 AS), Exort 7, unchanged base attributes.
     let (mut s2, inv2, _) = invoker_l25(500);
