@@ -37,7 +37,11 @@ const EFFECTS: &[EffectDef] = &[
         ..effect!(buff, REFRACTION_ABSORB)
     },
     effect!(buff, REFRACTION_DAMAGE),
-    effect!(buff, MELD).with_stat(stats::meld),
+    effect!(buff, MELD)
+        .with_stat(stats::meld)
+        .with_states(crate::StateRow::always(
+            crate::State::INVISIBLE.union(crate::State::PHASED),
+        )),
     EffectDef {
         stack: crate::StackPolicy::Multiple,
         ..effect!(debuff, MELD_ARMOR).with_stat(stats::meld_armor)

@@ -32,9 +32,13 @@ pub const HERO_DEF: HeroDef = hero_def!(data, imported, ARMAGEDDON, None,);
 
 const EFFECTS: &[EffectDef] = &[
     effect!(dispellable_debuff, REALITY_RIFT_DEBUFF).with_stat(stats::reality_rift_debuff),
-    effect!(buff, PHANTASM_INVULN),
-    effect!(buff, ARMAGEDDON_WINDUP),
-    effect!(buff, ARMAGEDDON_CHARGE),
+    effect!(buff, PHANTASM_INVULN).with_states(crate::StateRow::always(
+        crate::State::INVULNERABLE
+            .union(crate::State::STUNNED)
+            .union(crate::State::DISARMED),
+    )),
+    effect!(buff, ARMAGEDDON_WINDUP).with_states(crate::StateRow::always(crate::State::PHASED)),
+    effect!(buff, ARMAGEDDON_CHARGE).with_states(crate::StateRow::always(crate::State::PHASED)),
     effect!(buff, ARMAGEDDON_SPEED),
 ];
 

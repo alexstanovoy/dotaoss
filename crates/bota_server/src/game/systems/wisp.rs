@@ -18,7 +18,6 @@ pub const MAX_WISP_TETHERS: usize = 16;
 pub const MAX_WISP_SPIRITS: usize = 16;
 pub const MAX_WISP_RELOCATES: usize = bota_proto::game_limits::MAX_RELOCATE_WARNINGS;
 
-const TETHER_BEAM_HALF_WIDTH: i64 = 80;
 const TETHER_LATCH_STOP_DIST: i32 = 300;
 const SPIRIT_CREEP_TOUCH_COOLDOWN: u32 = 15;
 const MAX_SPIRIT_CREEP_TOUCHES: usize = 64;
@@ -597,7 +596,7 @@ impl World {
         level: usize,
         target: Target,
     ) -> bool {
-        let Some(origin) = self.pos(caster).filter(|_| self.can_teleport(caster)) else {
+        let Some(origin) = self.pos(caster).filter(|_| !self.is_out_of_world(caster)) else {
             return false;
         };
         let dest = if bota_core::relocate_fountain_target(
@@ -614,7 +613,7 @@ impl World {
         } else {
             return false;
         };
-        let Some(dest) = self.teleport_landing(caster, dest) else {
+        let Some(dest) = self.open_landing_for(caster, dest) else {
             return false;
         };
         let idx = level.min(2);
@@ -768,7 +767,7 @@ impl World {
             return;
         };
         let middle = start + (end - start) * Fixed::from_ratio(1, 2);
-        let reach = Fixed::from_int(dist_units(start, end) / 2 + TETHER_BEAM_HALF_WIDTH as i32 + 2);
+        let reach = Fixed::from_int(dist_units(start, end) / 2 + 64);
         let enemies = self.wisp_enemies_near(link.caster, middle, reach, candidates, false);
         let level = usize::from(link.level.saturating_sub(1)).min(3);
         let slow = self
@@ -788,9 +787,11 @@ impl World {
         };
         let amp = self.outgoing_spell_amp_bp(Some(link.caster), DamageKind::Magical);
         for enemy in enemies {
-            if !self.pos(enemy).is_some_and(|pos| {
-                point_to_segment_dist_sq(pos, start, end) <= TETHER_BEAM_HALF_WIDTH.pow(2)
-            }) {
+            let hull = i64::from(self.hull.get(enemy).map_or(24, |h| h.bound.to_int()).max(1));
+            if !self
+                .pos(enemy)
+                .is_some_and(|pos| point_to_segment_dist_sq(pos, start, end) <= hull * hull)
+            {
                 continue;
             }
             self.slow_tether_beam_enemy(link.caster, enemy, slow, slow_ticks);

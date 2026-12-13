@@ -566,14 +566,6 @@ impl World {
         !self.is_out_of_world(user) && self.action_control(user).allows_teleport()
     }
 
-    pub(crate) fn teleport_landing(&self, user: Entity, aim: Vec2) -> Option<Vec2> {
-        if self.can_teleport(user) {
-            self.open_landing_for(user, aim)
-        } else {
-            None
-        }
-    }
-
     pub(super) fn land_teleport(
         &mut self,
         user: Entity,

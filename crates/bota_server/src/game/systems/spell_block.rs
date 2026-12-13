@@ -1,7 +1,6 @@
 //! One absorption path for cast-time and projectile-impact spell blocks.
 use super::applied::cooldown_after;
 use crate::game::{AbilityBook, Entity, Modifiers, Stats, Table, World};
-use bota_core::heroes::chaos_knight::data::CHAOS_KNIGHT_REALITY_RIFT_V as RIFT_V;
 use bota_core::{NeutralAbility, Spell, ability_cooldown, rules};
 use bota_proto::{AbilityId, Target, Team};
 
@@ -147,12 +146,6 @@ impl World {
                 ))
         {
             return Some(SpellShield::default());
-        }
-        if ability == AbilityId::REALITY_RIFT
-            && self.lv_int(caster, &RIFT_V.pierces_immunity, 0) == 0
-            && (self.is_debuff_immune(on) || self.stats.get(on).is_some_and(|s| s.spell_immune))
-        {
-            return None;
         }
         let cast = self.validate_unit_cast(caster, ability, target, None, false)?;
         Some(self.resolve_spell_shield(caster, cast.target, side, def.reflect, false))

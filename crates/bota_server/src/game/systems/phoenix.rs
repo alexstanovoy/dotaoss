@@ -146,6 +146,7 @@ pub struct SupernovaState {
     pub pos: Vec2,
     pub dying_light: Option<DyingLightSnapshot>,
     pub killer: Option<Entity>,
+    pub mana_restored: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
@@ -305,7 +306,7 @@ impl World {
             cd_end_tick: 0,
             hit: Vec::new(),
         });
-        let dive_mod = Mk::state(Ef::ICARUS_DIVE, ModFlags::FLIES.and(ModFlags::PHASED));
+        let dive_mod = Mk::state(Ef::ICARUS_DIVE, ModFlags::NONE);
         self.apply_ability_mod(
             u,
             dive_mod,
@@ -522,12 +523,7 @@ impl World {
             swapped: false,
             cd_end_tick: 0,
         });
-        let ray_mod = Mk::state(
-            Ef::SUN_RAY,
-            ModFlags::DISARMED
-                .and(ModFlags::FLIES)
-                .and(ModFlags::PHASED),
-        );
+        let ray_mod = Mk::state(Ef::SUN_RAY, ModFlags::NONE);
         self.apply_ability_stat_mod(u, ray_mod, Some(u), Ab::SUN_RAY, Some(u32::from(dur) + 2));
         true
     }
@@ -641,13 +637,7 @@ impl World {
     }
 
     fn hide_in_supernova(&mut self, p: Entity, caster: Entity, pos: Vec2, dur: u32) {
-        let hiding = Mk::state(
-            Ef::SUPERNOVA_HIDING,
-            ModFlags::PHASED
-                .and(ModFlags::MUTED)
-                .and(ModFlags::ROOTED)
-                .and(ModFlags::DISARMED),
-        );
+        let hiding = Mk::state(Ef::SUPERNOVA_HIDING, ModFlags::NONE);
         self.dispel(p, Dispel::Debuffs, DispelPower::Strong);
         if self.is_phoenix_diving(p) {
             self.end_icarus_dive(p);
@@ -727,6 +717,7 @@ impl World {
             pos,
             dying_light,
             killer: None,
+            mana_restored: false,
         });
         true
     }
@@ -1210,6 +1201,15 @@ impl World {
             if !self.alive(nova.sun) {
                 resolved.push((self.phoenix.novas.remove(i), false));
                 continue;
+            }
+            if !nova.mana_restored {
+                self.phoenix.novas[i].mana_restored = true;
+                // Dota 7.42a build 6997: Supernova restores full mana upon entering the Egg.
+                if let (Some(stats), Some(mana)) =
+                    (self.stats.get(nova.caster), self.mana.get_mut(nova.caster))
+                {
+                    mana.mana = stats.max_mana;
+                }
             }
             self.phoenix.novas[i].ticks_left = nova.ticks_left.saturating_sub(1);
             self.phoenix.novas[i].pulse_acc = nova.pulse_acc.saturating_add(1);

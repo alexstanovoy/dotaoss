@@ -36,7 +36,6 @@ fn bota_bug_ascending_ramp_target_is_visible_from_below_by_day() {
 /// Dota disarms Ember Spirit during Sleight of Fist. The caster modifier in
 /// `crates/bota_server/src/game/systems/ember_spirit.rs:198` leaves the disarm flag clear.
 #[test]
-#[ignore = "pv3 RED: W15 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_sleight_of_fist_disarms_ember() {
     let (mut s, [ember, _, _]) = TestServer::arena([
         Seat::rad(HeroId::EMBER_SPIRIT)
@@ -165,7 +164,6 @@ fn bota_bug_shield_crash_stuns_pangolier_in_flight() {
 /// Dota phases Templar Assassin while Meld persists.
 /// `crates/bota_server/src/game/systems/templar_assassin.rs:221` grants invisibility alone.
 #[test]
-#[ignore = "pv3 RED: W15 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_meld_phases_templar_assassin() {
     let (mut s, [templar]) = TestServer::arena([Seat::rad(HeroId::TEMPLAR_ASSASSIN)
         .learn(Ab::MELD, 1)
@@ -271,7 +269,6 @@ fn bota_bug_pounce_starts_attacking_the_leashed_hero() {
 /// Dota leaves the enemy at base speed when it stands beside the tether.
 /// `crates/bota_server/src/game/systems/wisp.rs:21` detects enemies up to 80 units from the segment.
 #[test]
-#[ignore = "pv3 RED: W15 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_tether_does_not_slow_an_enemy_outside_the_beam() {
     let (mut s, [io, axe, sven]) = TestServer::arena([
         Seat::rad(HeroId::WISP).learn(Ab::WISP_TETHER, 1).passive(),
@@ -453,7 +450,6 @@ fn bota_bug_swashbuckle_stuns_pangolier_while_slashing() {
 /// Dota lets rooted Io begin Relocate and pay its mana cost. The override in
 /// `crates/bota_core/src/heroes/wisp/definition.rs:15` refuses the cast while rooted.
 #[test]
-#[ignore = "pv3 RED: W04 G-ARCH-3 admission"]
 fn bota_bug_relocate_can_begin_while_io_is_rooted() {
     let (mut s, [io]) = TestServer::arena([Seat::rad(HeroId::WISP)
         .level(6)

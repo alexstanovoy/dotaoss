@@ -10,9 +10,7 @@ use bota_testkit::{
     UnitHandle, arena_east, arena_offset, assert_duration_approx, dist_units, east, offset,
 };
 
-use crate::support::{
-    ab_dmg, assert_cast_on_refused, duel, fx, land_attack, pduel, vs_pudge, wait_ab_hits,
-};
+use crate::support::{ab_dmg, duel, fx, land_attack, pduel, vs_pudge, wait_ab_hits};
 
 fn ck(dx: i32, lvl: u8, skills: &[(Ab, u8)]) -> (TestServer, [SeatHandle; 2]) {
     vs_pudge(HeroId::CHAOS_KNIGHT, dx, lvl, skills)
@@ -152,15 +150,22 @@ fn chaos_knight_reality_rift_pull_illusions_armor_and_bkb_talent() {
             .all(|&i| dist_units(s.unit_view(i).pos, pos1) <= 180)
     );
 
-    // Without L20, Reality Rift refused on BKB'd enemy; with L20 (slot 4), pierces BKB.
-    s.activate_lotus(foe);
-    s.wait_effect_end(foe, Ef::REALITY_RIFT_DEBUFF);
+    // Dota 7.42a build 6997: without L20, Reality Rift completes on a debuff-immune enemy
+    // without pulling or applying its armor debuff; with L20 (slot 4), it pierces BKB.
     s.activate_bkb(foe);
-    s.hero(ck).refresh_hero(true, true);
-    assert_cast_on_refused(&mut s, ck, Ab::REALITY_RIFT, foe, 0.35.s());
-
+    s.wait_effect_end(foe, Ef::REALITY_RIFT_DEBUFF);
+    let pos_bkb = s.view(foe).pos;
     let armor_bkb = s.view(foe).armor;
     s.hero(ck)
+        .refresh_hero(true, true)
+        .cast_on(Ab::REALITY_RIFT, foe)
+        .until_cast();
+    assert_eq!(s.view(foe).pos, pos_bkb);
+    assert_eq!(s.view(foe).armor, armor_bkb);
+    s.expect_no_effect(foe, Ef::REALITY_RIFT_DEBUFF);
+
+    s.hero(ck)
+        .refresh_hero(true, true)
         .talent(TalentSlot(4))
         .cast_on(Ab::REALITY_RIFT, foe)
         .until_cast();
@@ -268,13 +273,15 @@ fn chaos_knight_p0_p1_order_cast_strong_illusions_and_bkb_linkens() {
     s.hero(lion).cast_on(Ab::HEX, ills[0]).until_cast();
     assert!(s.try_unit_view(ills[0]).is_some());
 
-    // Reality Rift vs BKB + Linken's (no L20) rejected without spending mana or popping Linken's.
+    // Dota 7.42a build 6997: Reality Rift casts against a debuff-immune enemy (spending mana
+    // and popping Linken's Sphere) without pulling or applying the armor debuff.
     s.hero(lion).item(ItemId::LINKENS_SPHERE);
     s.activate_bkb(lion);
     let mp0 = s.view(ck).mana;
-    assert_cast_on_refused(&mut s, ck, Ab::REALITY_RIFT, lion, 0.35.s());
-    assert_eq!(s.view(ck).mana, mp0);
-    assert!(s.view(lion).item_ready(ItemId::LINKENS_SPHERE));
+    s.hero(ck).cast_on(Ab::REALITY_RIFT, lion).until_cast();
+    assert!(s.view(ck).mana < mp0);
+    assert!(!s.view(lion).item_ready(ItemId::LINKENS_SPHERE));
+    s.expect_no_effect(lion, Ef::REALITY_RIFT_DEBUFF);
 }
 
 #[test]
@@ -293,14 +300,12 @@ fn armageddon_is_refreshed_and_spent_once_per_phantasm() {
         .try_cast_on(Ab::ARMAGEDDON, fpos)
         .expect_any_rejected();
 
-    // Casting Phantasm again refreshes Armageddon.
+    // Casting Phantasm again refreshes Armageddon (wait for the split stun to end before casting).
     s.hero(ck)
         .refresh_hero(true, true)
         .cast(Ab::PHANTASM)
         .until_cast();
-    s.wait_until(1.s(), "2nd Phantasm completes", |s| {
-        s.try_view(ck).is_some()
-    });
+    s.wait_effect_end(ck, Ef::PHANTASM_INVULN);
     assert!(s.view(ck).ability_ready(Ab::ARMAGEDDON));
     s.hero(ck).cast_on(Ab::ARMAGEDDON, fpos).until_cast();
     s.expect_effect(ck, Ef::ARMAGEDDON_WINDUP);

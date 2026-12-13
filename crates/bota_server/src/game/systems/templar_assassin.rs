@@ -213,7 +213,7 @@ impl World {
             Mk::stat_mod(
                 Ef::MELD,
                 self.laid_stat(Ef::MELD, caster, lvl).delta,
-                ModFlags::INVISIBLE,
+                ModFlags::NONE,
             ),
             Some(caster),
             Ab::MELD,

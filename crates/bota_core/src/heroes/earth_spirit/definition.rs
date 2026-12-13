@@ -25,16 +25,35 @@ pub const HERO_DEF: HeroDef = hero_def!(data, imported, STONE_CALLER, None,);
 
 const EFFECTS: &[EffectDef] = &[
     effect!(dispellable_debuff, BOULDER_SMASH_SLOW).with_stat(stats::boulder_smash_slow),
-    effect!(buff, ROLLING_BOULDER_CASTER),
-    effect!(dispellable_debuff, GEOMAGNETIC_GRIP_SILENCE),
+    effect!(buff, ROLLING_BOULDER_CASTER).with_states(crate::StateRow::always(
+        crate::State::INVULNERABLE
+            .union(crate::State::ROOTED)
+            .union(crate::State::PHASED),
+    )),
+    effect!(dispellable_debuff, GEOMAGNETIC_GRIP_SILENCE)
+        .with_states(crate::StateRow::always(crate::State::SILENCED)),
     effect!(buff, STONE_CALLER_BUFF),
     EffectDef {
         dispellable: false,
-        ..effect!(buff, EARTH_SPIRIT_PETRIFIED)
+        ..effect!(buff, EARTH_SPIRIT_PETRIFIED).with_states(crate::StateRow::always(
+            crate::State::STUNNED
+                .union(crate::State::DISARMED)
+                .union(crate::State::ETHEREAL)
+                .union(crate::State::INVULNERABLE)
+                .union(crate::State::PHASED),
+        ))
     },
     EffectDef {
         dispellable: false,
-        ..effect!(dispellable_debuff, EARTH_SPIRIT_PETRIFIED_ENEMY)
+        ..effect!(dispellable_debuff, EARTH_SPIRIT_PETRIFIED_ENEMY).with_states(
+            crate::StateRow::always(
+                crate::State::STUNNED
+                    .union(crate::State::DISARMED)
+                    .union(crate::State::ETHEREAL)
+                    .union(crate::State::INVULNERABLE)
+                    .union(crate::State::PHASED),
+            ),
+        )
     },
     EffectDef {
         per_source: true,

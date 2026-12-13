@@ -41,18 +41,31 @@ pub struct ConcoctionBrew {
     pub explosion_ticks: u16,
 }
 
+/// Active Chemical Rage transformation windup before the rage buff applies.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct ChemicalRageTransform {
+    pub caster: Entity,
+    pub level: u8,
+    pub ticks_left: u16,
+}
+
 /// Match-scoped Alchemist runtime state; emits zero bytes to `StateHash` when empty.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
 #[state_hash(ext = 0x81)]
 pub struct AlchemistState {
     pub brews: Vec<ConcoctionBrew>,
     pub acid_sprays: Vec<AcidSprayPulse>,
+    pub transforms: Vec<ChemicalRageTransform>,
 }
 
 impl AlchemistState {
     pub fn is_idle(&self) -> bool {
-        let Self { brews, acid_sprays } = self;
-        brews.is_empty() && acid_sprays.is_empty()
+        let Self {
+            brews,
+            acid_sprays,
+            transforms,
+        } = self;
+        brews.is_empty() && acid_sprays.is_empty() && transforms.is_empty()
     }
 }
 impl World {
@@ -208,8 +221,9 @@ impl World {
             .map_or((None, 0), |(kind, ticks)| (Some(kind), ticks))
     }
 
-    /// Advances active Unstable Concoction brews and Acid Spray zones.
+    /// Advances active Unstable Concoction brews, Acid Spray zones, and Chemical Rage transforms.
     pub(crate) fn tick_alchemist(&mut self) {
+        self.tick_chemical_rage_transforms();
         self.tick_acid_sprays();
         if self.alchemist.brews.is_empty() {
             return;
@@ -540,14 +554,37 @@ impl World {
         }
     }
 
-    /// R — Chemical Rage: Basic Dispel + reduced BAT (`1.2/1.1/1.0s`, L20R `-0.1s`) + massive HP
-    /// regen + bonus move speed.
+    /// R — Chemical Rage: Basic Dispel + disjoint + transformation stun (`transformation_time`),
+    /// then grants reduced BAT (`1.2/1.1/1.0s`, L20R `-0.1s`) + massive HP regen + bonus move speed.
     pub(crate) fn cast_chemical_rage(&mut self, caster: Entity, lvl: usize) -> bool {
         if !self.alive(caster) {
             return false;
         }
         self.disjoint(caster);
         self.dispel(caster, Dispel::Debuffs, DispelPower::Basic);
+        let transform_ticks =
+            self.lv_ticks(caster, &ALCHEMIST_CHEMICAL_RAGE_V.transformation_time, lvl);
+        if transform_ticks > 0 {
+            self.apply_ability_stat_mod(
+                caster,
+                Mk::Stunned,
+                Some(caster),
+                Ab::CHEMICAL_RAGE,
+                Some(transform_ticks),
+            );
+            self.alchemist.transforms.retain(|t| t.caster != caster);
+            self.alchemist.transforms.push(ChemicalRageTransform {
+                caster,
+                level: lvl as u8,
+                ticks_left: transform_ticks.min(u32::from(u16::MAX)) as u16,
+            });
+        } else {
+            self.grant_chemical_rage(caster, lvl);
+        }
+        true
+    }
+
+    fn grant_chemical_rage(&mut self, caster: Entity, lvl: usize) {
         let dur = self.lv_ticks(caster, &ALCHEMIST_CHEMICAL_RAGE_V.duration, lvl);
         self.apply_ability_stat_mod(
             caster,
@@ -560,7 +597,32 @@ impl World {
             Ab::CHEMICAL_RAGE,
             Some(dur),
         );
-        true
+    }
+
+    fn tick_chemical_rage_transforms(&mut self) {
+        if self.alchemist.transforms.is_empty() {
+            return;
+        }
+        let mut transforms = std::mem::take(&mut self.alchemist.transforms);
+        let mut kept = Vec::with_capacity(transforms.len());
+        let mut finished = Vec::new();
+        for mut transform in transforms.drain(..) {
+            if !self.alive(transform.caster) {
+                continue;
+            }
+            if transform.ticks_left <= 1 {
+                finished.push(transform);
+            } else {
+                transform.ticks_left -= 1;
+                kept.push(transform);
+            }
+        }
+        self.alchemist.transforms = kept;
+        for transform in finished {
+            if self.alive(transform.caster) {
+                self.grant_chemical_rage(transform.caster, usize::from(transform.level));
+            }
+        }
     }
 
     /// Innate — Greevil's Greed: awards stacking bonus unreliable gold on unit kills.
@@ -744,6 +806,7 @@ impl World {
     /// Cleans up Alchemist runtime state on death, reincarnation, or ResetHero.
     pub(crate) fn teardown_alchemist(&mut self, entity: Entity, reset: bool) {
         self.alchemist.brews.retain(|b| b.caster != entity);
+        self.alchemist.transforms.retain(|t| t.caster != entity);
         self.remove_modifiers_where(entity, RemovalReason::Teardown, |h| {
             h.kind.effect_id() == Ef::UNSTABLE_CONCOCTION_BREW
         });

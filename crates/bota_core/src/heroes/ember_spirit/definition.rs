@@ -32,13 +32,20 @@ const ABILITIES: &[AbilityDef] = &[
 ];
 
 const EFFECTS: &[EffectDef] = &[
-    effect!(dispellable_debuff, SEARING_CHAINS),
-    effect!(buff, SLEIGHT_OF_FIST_CASTER),
+    effect!(dispellable_debuff, SEARING_CHAINS)
+        .with_states(crate::StateRow::always(crate::State::ROOTED)),
+    effect!(buff, SLEIGHT_OF_FIST_CASTER).with_states(crate::StateRow::always(
+        crate::State::INVULNERABLE
+            .union(crate::State::PHASED)
+            .union(crate::State::DISARMED),
+    )),
     EffectDef {
         dispellable: true,
         ..effect!(buff, FLAME_GUARD)
     },
-    effect!(buff, FIRE_REMNANT_DASH),
+    effect!(buff, FIRE_REMNANT_DASH).with_states(crate::StateRow::always(
+        crate::State::INVULNERABLE.union(crate::State::PHASED),
+    )),
     effect!(debuff, IMMOLATION_DEBUFF),
 ];
 

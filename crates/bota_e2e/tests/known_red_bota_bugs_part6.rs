@@ -198,7 +198,6 @@ fn bota_bug_onslaught_suppresses_walking_speed_during_the_rush() {
 /// Dota stuns Alchemist during Chemical Rage's 350 ms transformation.
 /// `crates/bota_server/src/game/systems/alchemist.rs:562` grants the rage buff immediately.
 #[test]
-#[ignore = "pv3 RED: W15 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_chemical_rage_stuns_alchemist_during_transformation() {
     let (mut s, [alchemist, _]) = TestServer::arena([
         Seat::rad(HeroId::ALCHEMIST)
@@ -450,7 +449,6 @@ fn bota_bug_acid_spray_leaves_illusion_armor_intact() {
 /// Dota completes Reality Rift while the target has Rage and starts its cooldown.
 /// `crates/bota_server/src/game/systems/chaos_knight.rs:235` exits before the cast takes effect.
 #[test]
-#[ignore = "pv3 RED: W15 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_reality_rift_casts_against_a_debuff_immune_target() {
     let origin = ARENA_WEST;
     let (mut s, [knight, lifestealer]) = TestServer::arena([
