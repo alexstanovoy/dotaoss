@@ -519,7 +519,7 @@ impl World {
 
     /// D (Shard) — Sproink: leaps backwards, disjoints projectiles, and fires free Impetus spears.
     pub(crate) fn cast_bunny_hop(&mut self, c: Entity) -> bool {
-        if !self.alive(c) || !self.has_shard(c) || self.rooted(c) || self.leashed(c) {
+        if !self.alive(c) || !self.has_shard(c) {
             return false;
         }
         let (Some(start), Some(facing), Some(stats)) = (
@@ -651,7 +651,7 @@ impl World {
         let root_ticks =
             bota_core::ticks_of_ms((root_base + root_per * creeps.len() as i32).min(max_root))
                 .max(1);
-        let root = Mk::state(Ef::LITTLE_FRIENDS_ROOT, ModFlags::ROOTED);
+        let root = Mk::state(Ef::LITTLE_FRIENDS_ROOT, ModFlags::NONE);
         self.apply_ability_stat_mod(
             uc.target,
             root,

@@ -197,14 +197,6 @@ fn broodmother_scepter_sticky_snare_arms_roots_dots_and_cap() {
     );
     let fpos = s.view(foe).pos;
     let (st, en) = snare_endpoints(fpos);
-    s.measure(b, |s| {
-        s.hero(b).cast_vector(Ab::STICKY_SNARE, st, en);
-        s.advance(0.4.s());
-    })
-    .casts()
-    .by_seat(b)
-    .ability(Ab::STICKY_SNARE)
-    .assert_none();
 
     s.hero(b).cast_on(Ab::SPIN_WEB, ARENA_WEST).until_cast();
     s.all_vision(false);

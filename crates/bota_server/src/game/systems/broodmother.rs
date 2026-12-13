@@ -216,12 +216,11 @@ impl World {
         if start == end || !start.within(end, rules::units(width)) {
             return None;
         }
-        let touches_web = self.snare_touches_spin_web(caster, start, end);
-        if !touches_web {
-            return None;
-        }
+        // Dota 7.42a build 6997: Sticky Snare can be placed on bare ground within cast range,
+        // or anywhere touching a Spin Web with global range.
+        let range = self.snare_touches_spin_web(caster, start, end).then_some(0);
         let (_, _, team) =
-            self.validate_point_cast(caster, AbilityId::STICKY_SNARE, Target::Pos(start), Some(0))?;
+            self.validate_point_cast(caster, AbilityId::STICKY_SNARE, Target::Pos(start), range)?;
         Some((start, end, team))
     }
 
@@ -729,7 +728,7 @@ impl World {
         }
         let idx = usize::from(web_lvl - 1);
         let break_cap = self.lv_int(owner, &BROODMOTHER_SPIN_WEB_V.break_move_cap, idx) > 0;
-        let mut flags = ModFlags::FREE_PATHING.and(ModFlags::PHASED);
+        let mut flags = ModFlags::FREE_PATHING;
         if break_cap {
             flags = flags.and(ModFlags::UNBOUNDED_SPEED);
         }
@@ -865,7 +864,7 @@ impl World {
                 lethal: true,
                 since: self.tick,
                 delta: bota_core::PeriodicStats::ZERO,
-                flags: ModFlags::ROOTED,
+                flags: ModFlags::NONE,
             },
             Some(snare.owner),
             AbilityId::STICKY_SNARE,

@@ -573,7 +573,7 @@ impl World {
             Mk::stat_mod(
                 Ef::CLINKZ_WIND_WALK,
                 self.laid_stat(Ef::CLINKZ_WIND_WALK, c, lvl).delta,
-                ModFlags::PHASED,
+                ModFlags::NONE,
             ),
             Some(c),
             Ab::SKELETON_WALK,
@@ -740,7 +740,7 @@ impl World {
                     .find(|held| held.kind.effect_id() == Ef::CLINKZ_WIND_WALK)
                 && let Mk::StatMod { flags, .. } = &mut held.kind
             {
-                *flags = flags.and(ModFlags::INVISIBLE);
+                *flags = flags.and(ModFlags::INVISIBLE).and(ModFlags::PHASED);
                 self.ensure_stats(unit);
             }
         }

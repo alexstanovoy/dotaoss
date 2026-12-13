@@ -563,7 +563,6 @@ fn bota_bug_aphotic_shield_can_target_a_debuff_immune_ally() {
 /// `crates/bota_server/src/game/systems/enchantress.rs:539` refuses the cast while rooted.
 /// Rule class is cast eligibility under root.
 #[test]
-#[ignore = "pv3 RED: W16 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_sproink_can_cast_while_enchantress_is_rooted() {
     let (mut s, [enchantress]) =
         TestServer::arena([Seat::rad(HeroId::ENCHANTRESS).shard().passive()]).build();

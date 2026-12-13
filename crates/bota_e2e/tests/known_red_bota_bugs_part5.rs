@@ -120,7 +120,6 @@ fn bota_bug_burrowstrike_stuns_before_damage() {
 /// Dota disarms Clinkz during Burning Barrage. Its channel modifier in
 /// `crates/bota_server/src/game/systems/clinkz.rs:423` leaves the disarm flag clear.
 #[test]
-#[ignore = "pv3 RED: W16 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_burning_barrage_disarms_clinkz() {
     let (mut s, [clinkz]) =
         TestServer::arena([Seat::rad(HeroId::CLINKZ).shard().passive()]).build();
@@ -134,7 +133,6 @@ fn bota_bug_burning_barrage_disarms_clinkz() {
 /// In Dota Skeleton Walk grants phasing when the fade completes.
 /// `crates/bota_server/src/game/systems/clinkz.rs:583` grants it during the fade as well.
 #[test]
-#[ignore = "pv3 RED: W16 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_skeleton_walk_delays_phasing_until_invisibility() {
     let (mut s, [clinkz]) = TestServer::arena([Seat::rad(HeroId::CLINKZ)
         .level(6)

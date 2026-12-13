@@ -317,7 +317,6 @@ fn skills_bota_bug_chronosphere_includes_the_targets_hull() {
 /// Sven has 27% magic resistance. Reported damage is ceil(150*0.73) +
 /// 3*ceil(40*0.73) = 200. Capture host health before removing its Infest bonus.
 #[test]
-#[ignore = "pv3 RED: W16 hero lane (layers of G-ARCH-1..8)"]
 fn skills_bota_bug_shard_infest_uses_the_hosts_health_before_exiting() {
     let (mut s, [naix, sven]) = TestServer::arena([
         Seat::rad(HeroId::LIFE_STEALER)
