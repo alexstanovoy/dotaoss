@@ -1,3 +1,5 @@
+use crate::{State, StateRow};
+
 unit!(500);
 
 abilities!(
@@ -32,9 +34,22 @@ pub const HERO_DEF: HeroDef = hero_def!(
 
 const EFFECTS: &[EffectDef] = &[
     effect!(dispellable_debuff, SPIRIT_LANCE_SLOW).with_stat(stats::spirit_lance_slow),
-    effect!(buff, DOPPELGANGER_PHASE),
-    effect!(fleeting, PHANTOM_RUSH_BOOST).with_stat(stats::phantom_rush_boost),
-    effect!(fleeting, JUXTAPOSE_INVIS).with_stat(stats::juxtapose_invis),
+    effect!(buff, DOPPELGANGER_PHASE).with_states(StateRow::always(
+        State::STUNNED
+            .union(State::ETHEREAL)
+            .union(State::INVULNERABLE)
+            .union(State::PHASED)
+            .union(State::OUT_OF_GAME)
+            .union(State::HIDDEN_BODY)
+            .union(State::CONCEALED)
+            .union(State::TRUESIGHT_IMMUNE),
+    )),
+    effect!(fleeting, PHANTOM_RUSH_BOOST)
+        .with_stat(stats::phantom_rush_boost)
+        .with_states(StateRow::always(State::PHASED)),
+    effect!(fleeting, JUXTAPOSE_INVIS)
+        .with_stat(stats::juxtapose_invis)
+        .with_states(StateRow::always(State::INVISIBLE.union(State::PHASED))),
     effect!(buff, ILLUSORY_ARMAMENTS_BUFF),
 ];
 

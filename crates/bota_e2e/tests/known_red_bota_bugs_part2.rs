@@ -62,14 +62,8 @@ fn bota_bug_nyx_spiked_carapace_double_mitigates_reflected_damage() {
 
 /// Break must disable Visage's Gravekeeper's Cloak damage reduction.
 ///
-/// - Dota `7.42a`: While Visage is Broken by Viper Strike, Gravekeeper's Cloak provides 0%
-///   damage reduction, so Laguna Blade deals full post-MR damage (Visage HP ~1249/1580).
-/// - `bota`: `sync_gravekeepers_cloak` never checks `is_passive_broken`, keeping Cloak's -80%
-///   incoming damage modifier active while Broken (Visage HP ~1455/1580).
-/// - Root cause: `crates/bota_server/src/game/systems/visage.rs:880-905`.
-/// - Bug class: Break / passive disable handling.
+/// While Visage is Broken, Gravekeeper's Cloak provides 0% damage reduction in Dota 7.42a build 6997.
 #[test]
-#[ignore = "pv3 RED: W14 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_visage_gravekeepers_cloak_not_disabled_by_break() {
     let (mut s, [visage, viper, lina]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_visage"))
@@ -1032,15 +1026,9 @@ fn bota_bug_forced_relocation_does_not_cancel_move_order() {
 
 /// Visage Shard Stone Form on Gravekeeper's Cloak must not activate when Summon Familiars is unlearned.
 ///
-/// - Dota `7.42a`: Casting Shard `visage_gravekeepers_cloak` with `visage_summon_familiars` at
-///   level 0 does not turn Visage into an invulnerable healing stone (`stunned=false`,
-///   `invulnerable=false`, HP ~510/1580).
-/// - `bota`: `cast_cloak_stone_form` computes `carried_level(SUMMON_FAMILIARS).saturating_sub(1)`,
-///   mapping level 0 to rank 0 (Lv1 Stone Form) so Visage turns invulnerable and heals (~554/1580).
-/// - Root cause: `crates/bota_server/src/game/systems/visage.rs:227-231`.
-/// - Bug class: Shard ability prerequisite / unlearned dependency check.
+/// Casting Shard Gravekeeper's Cloak without Summon Familiars learned does not turn Visage
+/// into Stone Form in Dota 7.42a build 6997.
 #[test]
-#[ignore = "pv3 RED: W14 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_visage_shard_stone_form_works_without_familiars_learned() {
     let (mut s, [visage, _axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_visage"))
@@ -1398,13 +1386,9 @@ fn bota_bug_naga_siren_mirror_image_invuln_missing_disarmed() {
 
 /// Phantom Lancer Doppelganger vanish must set `stunned` and `ethereal`.
 ///
-/// - Dota `7.42a`: During Doppelganger banish, Phantom Lancer has `stunned=true, ethereal=true,
-///   invulnerable=true`.
-/// - `bota`: `cast_doppelganger` / `DOPPELGANGER_PHASE` omits `stunned` and `ethereal`.
-/// - Root cause: `crates/bota_server/src/game/systems/phantom_lancer.rs:413-416`.
-/// - Bug class: Hero ability ModFlags omission.
+/// Phantom Lancer Doppelganger sets `stunned, ethereal, invulnerable` during banish
+/// in Dota 7.42a build 6997.
 #[test]
-#[ignore = "pv3 RED: W14 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_phantom_lancer_doppelganger_missing_stunned_and_ethereal() {
     let (mut s, [pl, _axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_phantom_lancer"))

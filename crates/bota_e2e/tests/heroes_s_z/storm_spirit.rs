@@ -283,10 +283,9 @@ fn galvanized_ignores_creep_deaths_and_gains_charges_every_three_levels() {
     assert_eq!(galv_bonus(&s), b9, "Kill while broken grants 0 charges");
 }
 
-/// Dota 7.42a grants only the temporary 0.25 mana/s at each third level.
+/// Dota 7.42a build 6997 grants only the temporary 0.25 mana/s at each third level.
 /// The permanent 0.10 portion is earned on hero kills.
 #[test]
-#[ignore = "pv3 RED: open bota bug, Galvanized grants kill credit for levels"]
 fn bota_bug_galvanized_level_milestones_grant_only_temporary_regen() {
     let (mut s, [hero, _]) = duel(me(), pudge_at(1500));
     for level in [3, 6, 9] {

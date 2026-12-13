@@ -1,3 +1,5 @@
+use crate::{State, StateRow};
+
 unit!(450);
 
 abilities!(
@@ -35,12 +37,17 @@ pub const ABILITIES: &[AbilityDef] = &[
 pub const EFFECTS: &[EffectDef] = &[
     EffectDef {
         strong_dispellable: true,
-        ..effect!(debuff, BOUNDLESS_STRIKE_STUN)
+        ..effect!(debuff, BOUNDLESS_STRIKE_STUN).with_states(StateRow::always(State::STUNNED))
     },
-    effect!(buff, TREE_DANCE_PERCH),
+    effect!(buff, TREE_DANCE_PERCH).with_states(StateRow::always(
+        State::FLYING_MOVEMENT
+            .union(State::FLYING_VISION)
+            .union(State::PHASED)
+            .union(State::DISARMED),
+    )),
     EffectDef {
         strong_dispellable: true,
-        ..effect!(debuff, TREE_DANCE_UNPERCHED_STUN)
+        ..effect!(debuff, TREE_DANCE_UNPERCHED_STUN).with_states(StateRow::always(State::STUNNED))
     },
     effect!(dispellable_debuff, PRIMAL_SPRING_SLOW).with_stat(stats::primal_spring_slow),
     EffectDef {
@@ -50,7 +57,13 @@ pub const EFFECTS: &[EffectDef] = &[
     effect!(fleeting, JINGU_MASTERY_BUFF).with_stat(stats::jingu_mastery_buff),
     effect!(buff, MISCHIEF_TRANSFORM).with_stat(stats::mischief_transform),
     effect!(buff, WUKONGS_COMMAND_BUFF).with_stat(stats::wukongs_command_buff),
-    effect!(buff, WUKONGS_COMMAND_SOLDIER),
+    effect!(buff, WUKONGS_COMMAND_SOLDIER).with_states(StateRow::always(
+        State::INVULNERABLE
+            .union(State::DISARMED)
+            .union(State::SILENCED)
+            .union(State::MUTED)
+            .union(State::ROOTED),
+    )),
 ];
 
 pub const HERO_DEF: HeroDef = hero_def!(

@@ -1,3 +1,5 @@
+use crate::{State, StateRow};
+
 data_refs!(
     STARBREAKER_DATA = DAWNBREAKER_FIRE_WREATH,
     CELESTIAL_HAMMER_DATA = DAWNBREAKER_CELESTIAL_HAMMER,
@@ -31,6 +33,7 @@ pub const SOLAR_GUARDIAN: AbilityDef =
 
 pub const DAWNBREAKER_LAND: AbilityDef = ability_from_data(AbilityId::DAWNBREAKER_LAND, LAND_DATA)
     .with_hidden(false)
+    .with_cast_while_stunned(true)
     .with_bar(crate::BarRule::WhileEffect(
         bota_proto::EffectId::SOLAR_GUARDIAN_AIR,
     ));
@@ -56,11 +59,13 @@ const ABILITIES: &[AbilityDef] = &[
 ];
 
 const EFFECTS: &[EffectDef] = &[
-    effect!(buff, STARBREAKER_CASTER).with_stat(stats::starbreaker_caster),
+    effect!(buff, STARBREAKER_CASTER)
+        .with_stat(stats::starbreaker_caster)
+        .with_states(StateRow::always(State::DISARMED.union(State::PHASED))),
     effect!(dispellable_debuff, STARBREAKER_SLOW).with_stat(stats::starbreaker_slow),
     EffectDef {
         strong_dispellable: true,
-        ..effect!(debuff, STARBREAKER_SMASH_STUN)
+        ..effect!(debuff, STARBREAKER_SMASH_STUN).with_states(StateRow::always(State::STUNNED))
     },
     EffectDef {
         dynamic_allegiance: true,
@@ -69,10 +74,21 @@ const EFFECTS: &[EffectDef] = &[
     .with_stat(stats::celestial_hammer_burn),
     effect!(buff, LUMINOSITY_BUFF),
     effect!(buff, BREAK_OF_DAWN).with_stat(stats::break_of_dawn),
-    effect!(buff, SOLAR_GUARDIAN_AIR),
+    effect!(buff, SOLAR_GUARDIAN_AIR).with_states(StateRow::always(
+        State::DEBUFF_IMMUNE
+            .union(State::MUTED)
+            .union(State::SILENCED)
+            .union(State::STUNNED)
+            .union(State::PHASED)
+            .union(State::FLYING_MOVEMENT)
+            .union(State::OUT_OF_GAME)
+            .union(State::HIDDEN_BODY)
+            .union(State::CONCEALED)
+            .union(State::TRUESIGHT_IMMUNE),
+    )),
     EffectDef {
         strong_dispellable: true,
-        ..effect!(debuff, SOLAR_GUARDIAN_STUN)
+        ..effect!(debuff, SOLAR_GUARDIAN_STUN).with_states(StateRow::always(State::STUNNED))
     },
 ];
 

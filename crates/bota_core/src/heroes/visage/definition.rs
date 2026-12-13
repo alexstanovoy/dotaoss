@@ -1,3 +1,5 @@
+use crate::{State, StateRow};
+
 unit!(540);
 
 const fn familiar_unit(level: usize) -> UnitDef {
@@ -137,10 +139,18 @@ const EFFECTS: &[EffectDef] = &[
     effect!(dispellable_debuff, GRAVE_CHILL_DEBUFF).with_stat(stats::grave_chill_debuff),
     effect!(buff, GRAVEKEEPERS_CLOAK).with_stat(stats::gravekeepers_cloak),
     effect!(buff, GRAVEKEEPERS_CLOAK_AURA).with_stat(stats::gravekeepers_cloak),
-    effect!(buff, VISAGE_STONE_FORM).with_stat(stats::cloak_stone_form),
-    effect!(buff, SILENT_AS_THE_GRAVE).with_stat(stats::silent_as_the_grave),
+    effect!(buff, VISAGE_STONE_FORM)
+        .with_stat(stats::cloak_stone_form)
+        .with_states(StateRow::always(State::INVULNERABLE.union(State::STUNNED))),
+    effect!(buff, SILENT_AS_THE_GRAVE)
+        .with_stat(stats::silent_as_the_grave)
+        .with_states(StateRow::always(
+            State::FLYING_MOVEMENT.union(State::FLYING_VISION),
+        )),
     effect!(buff, SILENT_AS_THE_GRAVE_BONUS).with_stat(stats::silent_as_the_grave_bonus),
-    effect!(buff, FAMILIAR_STONE_FORM).with_stat(stats::familiar_stone_form),
+    effect!(buff, FAMILIAR_STONE_FORM)
+        .with_stat(stats::familiar_stone_form)
+        .with_states(StateRow::always(State::INVULNERABLE.union(State::STUNNED))),
     effect!(dispellable_debuff, VISAGE_ARMOR_REDUCTION).with_stat(stats::armor_reduction),
 ];
 

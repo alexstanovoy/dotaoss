@@ -82,11 +82,8 @@ fn bota_bug_chain_frost_waits_before_bouncing() {
     (hp_before - s.observe(sven).hp).assert_eq(0);
 }
 
-/// Dota 7.42a soldiers travel out to the ring before attacking. `bota` places them in attack
-/// positions with zero initial cooldown in `crates/bota_server/src/game/systems/monkey_king.rs:203`.
-/// Bug class: summon activation timing.
+/// Wukong's Command soldiers travel out to the ring before attacking in Dota 7.42a build 6997.
 #[test]
-#[ignore = "pv3 RED: W14 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_wukongs_command_soldiers_do_not_attack_immediately() {
     let (mut s, [monkey, beast]) = TestServer::arena([
         Seat::rad(HeroId::MONKEY_KING)

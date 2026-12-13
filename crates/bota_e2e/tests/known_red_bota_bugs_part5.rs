@@ -177,10 +177,8 @@ fn bota_bug_meld_phases_templar_assassin() {
     s.observe(templar).phased.assert_true();
 }
 
-/// Dota phases Electric Vortex victims during the pull.
-/// `crates/bota_server/src/game/systems/storm_spirit.rs:265` only marks the victim stunned.
+/// Electric Vortex stuns and phases pulled victims in Dota 7.42a build 6997.
 #[test]
-#[ignore = "pv3 RED: W14 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_electric_vortex_phases_pulled_victim() {
     let (mut s, [storm, sven]) = TestServer::arena([
         Seat::rad(HeroId::STORM_SPIRIT)
@@ -304,10 +302,8 @@ fn bota_bug_morph_refuses_allied_hero() {
     s.observe(morphling).mana.assert_ge(200);
 }
 
-/// Dota refuses to target Bounty Hunter with his own Friendly Shadow.
-/// `crates/bota_server/src/game/systems/bounty_hunter.rs:278` accepts him as a friendly hero.
+/// Friendly Shadow refuses to target Bounty Hunter himself in Dota 7.42a build 6997.
 #[test]
-#[ignore = "pv3 RED: W14 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_friendly_shadow_refuses_its_caster() {
     let (mut s, [bounty]) = TestServer::arena([Seat::rad(HeroId::BOUNTY_HUNTER)
         .learn(Ab::SHADOW_WALK, 1)
@@ -408,10 +404,8 @@ fn bota_bug_kazurai_katana_spends_mana_after_its_windup() {
     s.observe(kez).mana.assert_ge(200);
 }
 
-/// Friendly Shadow grants no invisibility in Dota while Shadow Walk is unlearned.
-/// `crates/bota_server/src/game/systems/bounty_hunter.rs:281` treats rank zero as rank one.
+/// Friendly Shadow grants no invisibility in Dota 7.42a build 6997 while Shadow Walk is unlearned.
 #[test]
-#[ignore = "pv3 RED: W14 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_friendly_shadow_invisibility_requires_learned_shadow_walk() {
     let (mut s, [bounty, axe]) = TestServer::arena([
         Seat::rad(HeroId::BOUNTY_HUNTER).shard().passive(),

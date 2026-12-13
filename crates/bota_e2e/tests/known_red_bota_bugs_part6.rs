@@ -232,10 +232,8 @@ fn bota_bug_infused_raindrop_blocks_magical_damage_before_resistance() {
     s.observe_damage_since(before, axe).assert_eq(195);
 }
 
-/// Tree Dance disarms Monkey King while he perches. The perch modifier in
-/// `crates/bota_server/src/game/systems/monkey_king.rs:1282` omits the disarm.
+/// Tree Dance phases and disarms Monkey King while he perches in Dota 7.42a build 6997.
 #[test]
-#[ignore = "pv3 RED: W14 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_tree_dance_disarms_monkey_king_on_the_perch() {
     let origin = ARENA_WEST;
     let tree = origin + Vec2::from_ints(145, 0);

@@ -86,7 +86,6 @@ const SOURCES: &[ControlSource] = control_sources! {
     "systems/modifiers/mod.rs" => Hexed 1;
     "systems/modifiers/mod.rs" => Taunted 1;
     "systems/modifiers/mod.rs" => apply_hex_kind 1;
-    "systems/monkey_king.rs" => MUTED 1, WUKONGS_COMMAND_SOLDIER: F::MUTED;
     "systems/muerta.rs" => FEARED 1, DEAD_SHOT_FEAR: F::FEARED;
     "systems/obsidian_destroyer.rs" => MUTED 1, ASTRAL_IMPRISONMENT_PRISON: F::MUTED;
     "systems/phoenix.rs" => MUTED 1, SUPERNOVA_HIDING: F::MUTED;

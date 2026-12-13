@@ -1,3 +1,5 @@
+use crate::{State, StateRow};
+
 unit!(650);
 
 pub const AETHER_REMNANT: AbilityDef = AbilityDef {
@@ -25,14 +27,25 @@ const ABILITIES: &[AbilityDef] = &[
 ];
 
 const EFFECTS: &[EffectDef] = &[
-    effect!(dispellable_debuff, AETHER_REMNANT_PULL),
-    effect!(buff, DISSIMILATE_PHASE),
-    effect!(dispellable_debuff, DISSIMILATE_ROOT),
+    effect!(dispellable_debuff, AETHER_REMNANT_PULL).with_states(StateRow::always(State::STUNNED)),
+    effect!(buff, DISSIMILATE_PHASE).with_states(StateRow::always(
+        State::SILENCED
+            .union(State::MUTED)
+            .union(State::ROOTED)
+            .union(State::DISARMED)
+            .union(State::INVULNERABLE)
+            .union(State::OUT_OF_GAME)
+            .union(State::HIDDEN_BODY)
+            .union(State::CONCEALED)
+            .union(State::TRUESIGHT_IMMUNE),
+    )),
+    effect!(dispellable_debuff, DISSIMILATE_ROOT).with_states(StateRow::always(State::ROOTED)),
     EffectDef {
         dispellable: true,
         ..effect!(buff, RESONANT_PULSE_BARRIER)
     },
-    effect!(dispellable_debuff, RESONANT_PULSE_SILENCE),
+    effect!(dispellable_debuff, RESONANT_PULSE_SILENCE)
+        .with_states(StateRow::always(State::SILENCED)),
     EffectDef {
         stack: crate::StackPolicy::Multiple,
         ..effect!(dispellable_debuff, ASTRAL_STEP_DEBUFF)

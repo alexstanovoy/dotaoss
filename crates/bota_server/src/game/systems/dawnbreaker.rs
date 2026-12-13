@@ -131,7 +131,7 @@ impl World {
                 .lv_int(caster, &STARBREAKER_V.movement_speed, level)
                 .max(0);
             let floor = min_ms.min(before_ms);
-            let flags = ModFlags::DEBUFF_IMMUNE.and(ModFlags::DISARMED);
+            let flags = ModFlags::DEBUFF_IMMUNE;
             self.apply_ability_stat_mod(
                 caster,
                 Mk::stat_mod(
@@ -166,11 +166,7 @@ impl World {
         } else {
             self.apply_ability_stat_mod(
                 caster,
-                Mk::stat_mod(
-                    Ef::STARBREAKER_CASTER,
-                    StatDelta::ZERO,
-                    ModFlags::DISARMED.and(ModFlags::SILENCED),
-                ),
+                Mk::stat_mod(Ef::STARBREAKER_CASTER, StatDelta::ZERO, ModFlags::NONE),
                 Some(caster),
                 Ab::STARBREAKER,
                 Some(u32::from(total_ticks) + 1),
@@ -639,10 +635,9 @@ impl World {
         self.handoff_forced_motion_to_owner(caster);
         self.apply_ability_mod(
             caster,
-            Mk::state(
-                Ef::SOLAR_GUARDIAN_AIR,
-                ModFlags::OUT_OF_WORLD.and(ModFlags::FLIES),
-            ),
+            Mk::Marker {
+                effect: Ef::SOLAR_GUARDIAN_AIR,
+            },
             Some(caster),
             Ab::SOLAR_GUARDIAN,
             Some(dur),
@@ -723,7 +718,9 @@ impl World {
             if self.alive(enemy) {
                 self.apply_ability_stat_mod(
                     enemy,
-                    Mk::state(Ef::SOLAR_GUARDIAN_STUN, ModFlags::STUNNED),
+                    Mk::Marker {
+                        effect: Ef::SOLAR_GUARDIAN_STUN,
+                    },
                     Some(g.owner),
                     Ab::SOLAR_GUARDIAN,
                     Some(g.land_stun_ticks),
@@ -882,7 +879,9 @@ impl World {
                 self.put_stat_modifier(
                     victim,
                     Modifier::new(
-                        Mk::state(Ef::STARBREAKER_SMASH_STUN, ModFlags::STUNNED),
+                        Mk::Marker {
+                            effect: Ef::STARBREAKER_SMASH_STUN,
+                        },
                         Some(caster),
                         Some(Inflictor::Ability(Ab::STARBREAKER)),
                         Some(stun_ticks),
