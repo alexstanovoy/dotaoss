@@ -27,13 +27,22 @@ pub struct FlingHold {
     pub until: u32,
 }
 
+/// Shared Geomancy terrain stacks active on a Meepo body: each living, unbroken Meepo body
+/// of the seat contributes its own terrain bonus to every sibling body.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct GeomancyStacks {
+    pub unit: Entity,
+    pub dirt: u8,
+    pub trees: u8,
+}
+
 /// Match-scoped Meepo runtime state. Emits zero bytes to `StateHash` when empty.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
 #[state_hash(ext = 0x98)]
 pub struct MeepoState {
     pub nets: Vec<EarthbindNet>,
     pub holds: Vec<FlingHold>,
-    pub near_trees: Vec<Entity>,
+    pub geomancy: Vec<GeomancyStacks>,
 }
 
 impl MeepoState {
@@ -41,8 +50,15 @@ impl MeepoState {
         let Self {
             nets,
             holds,
-            near_trees,
+            geomancy,
         } = self;
-        nets.is_empty() && holds.is_empty() && near_trees.is_empty()
+        nets.is_empty() && holds.is_empty() && geomancy.is_empty()
+    }
+
+    pub fn geomancy_of(&self, unit: Entity) -> Option<GeomancyStacks> {
+        self.geomancy
+            .iter()
+            .find(|entry| entry.unit == unit)
+            .copied()
     }
 }

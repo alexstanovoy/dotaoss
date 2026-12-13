@@ -198,10 +198,9 @@ fn skills_bota_bug_morph_copies_the_donors_base_movement_speed() {
         .assert_near(fixed!(333.1), fixed!(0.001));
 }
 
-/// Geomancy's bonuses stack: each Meepo grants its terrain bonus to the other Meepos.
+/// Geomancy's bonuses stack: each Meepo grants its terrain bonus to the other Meepos (Dota 7.42a build 6997).
 /// Two bodies on dirt give 2 * 2% movement speed: 305 * 1.04 = 317.2.
 #[test]
-#[ignore = "pv3 RED: W18 hero lane (layers of G-ARCH-1..8)"]
 fn skills_bota_bug_geomancy_shares_each_clones_dirt_bonus() {
     let (mut s, [meepo, _]) = TestServer::arena([
         Seat::rad(HeroId::MEEPO)

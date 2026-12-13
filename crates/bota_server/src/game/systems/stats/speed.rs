@@ -51,21 +51,27 @@ impl<'a, 'data> Derivation<'a, 'data> {
         if !wearer.broken
             && self.ranks.learned(AbilityId::GEOMANCY).is_some()
             && transform.is_some()
-            && !in_water
         {
-            let pct = bota_core::heroes::meepo::data::MEEPO_GEOMANCY_V
-                .dirt_move_speed
-                .at(0)
-                .int();
-            self.sums.pace.change(pct);
-        }
-        if !wearer.broken && self.cx.meepo.near_trees.contains(&self.entity) {
-            self.sums.extra_hp_regen += Fixed::from_int(
-                bota_core::heroes::meepo::data::MEEPO_GEOMANCY_V
-                    .tree_regen
+            let (dirt, trees) = match self.cx.meepo.geomancy_of(self.entity) {
+                Some(stacks) => (i32::from(stacks.dirt), i32::from(stacks.trees)),
+                None => (i32::from(!in_water), 0),
+            };
+            if dirt > 0 {
+                let pct = bota_core::heroes::meepo::data::MEEPO_GEOMANCY_V
+                    .dirt_move_speed
                     .at(0)
-                    .int(),
-            );
+                    .int();
+                self.sums.pace.change(pct * dirt);
+            }
+            if trees > 0 {
+                self.sums.extra_hp_regen += Fixed::from_int(
+                    bota_core::heroes::meepo::data::MEEPO_GEOMANCY_V
+                        .tree_regen
+                        .at(0)
+                        .int()
+                        * trees,
+                );
+            }
         }
         let parts = self.move_fold(transform);
         self.now.move_speed = bota_core::move_speed::fold(&parts);
