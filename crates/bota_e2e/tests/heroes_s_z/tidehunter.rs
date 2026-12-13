@@ -592,3 +592,28 @@ fn tidehunter_dead_in_the_water_leashes_target_and_blocks_blink() {
     s.advance(0.6.s());
     assert_eq!((s.view(am).pos.x - pos0.x).to_int().abs(), 0);
 }
+
+#[test]
+fn dead_in_the_water_is_reflected_by_lotus_orb() {
+    let (mut s, [tide, axe]) = arena_passive([
+        me().level(15).shard(),
+        axe_at(300).level(15).item("item_lotus_orb"),
+    ]);
+    s.hero(axe).use_item_on("item_lotus_orb", axe).until_cast();
+    s.hero(tide)
+        .cast_on(Ab::DEAD_IN_THE_WATER, axe)
+        .until_effect(axe, Ef::TIDEHUNTER_DEAD_IN_THE_WATER);
+    s.wait_for_effect(tide, Ef::TIDEHUNTER_DEAD_IN_THE_WATER, 1.5.s());
+}
+
+#[test]
+fn ravage_phases_during_lift_and_clears_phased_after_landing() {
+    let (mut s, [tide, sven]) = arena_passive([me().level(6).learn(Ab::RAVAGE, 1), sven_at(130)]);
+    s.hero(tide).cast(Ab::RAVAGE).until_cast();
+    s.wait_effect(sven, Ef::TIDEHUNTER_RAVAGE);
+    s.observe(sven).stunned.assert_true();
+    s.observe(sven).phased.assert_true();
+    s.wait_for_effect_end(sven, Ef::TIDEHUNTER_RAVAGE, 1.s());
+    s.observe(sven).stunned.assert_true();
+    s.observe(sven).phased.assert_false();
+}

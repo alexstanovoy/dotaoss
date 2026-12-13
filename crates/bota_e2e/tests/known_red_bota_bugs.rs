@@ -1118,14 +1118,9 @@ fn bota_bug_undying_decay_steals_strength_through_debuff_immunity() {
     s.observe(undying).max_hp.assert_eq(und_max0 + 80);
 }
 
-/// [Track 2 / Run #1 C0102] Tidehunter Gush is reflected by Lotus Orb.
-///
-/// - Dota `7.42a`: unit-targeted Gush hitting an Echo Shell target reflects Gush back onto Tidehunter,
-///   reducing Tidehunter's armor and slowing his move speed.
-/// - `bota`: `gush_impact` only checks spell block and omits Lotus Orb reflection.
-/// - Root cause: `crates/bota_server/src/game/systems/tidehunter.rs:116-127`.
+/// Tidehunter unit-targeted Gush hitting an Echo Shell target reflects Gush back onto Tidehunter
+/// (Dota 7.42a build 6997).
 #[test]
-#[ignore = "pv3 RED: W18 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_tidehunter_gush_reflected_by_lotus_orb() {
     let (mut s, [tide, axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_tidehunter"))

@@ -19,8 +19,13 @@ hero_entry!(
         EffectDef {
             strong_dispellable: true,
             ..debuff(258, "modifier_tidehunter_ravage")
-        },
-        debuff(259, "modifier_tidehunter_dead_in_the_water"),
+        }
+        .with_fixed_duration()
+        .with_states(crate::StateRow::always(
+            crate::State::STUNNED.union(crate::State::PHASED),
+        )),
+        debuff(259, "modifier_tidehunter_dead_in_the_water")
+            .with_states(crate::StateRow::always(crate::State::LEASHED)),
         gathered(260, "modifier_tidehunter_leviathans_catch"),
     ],
 );

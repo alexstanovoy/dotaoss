@@ -189,10 +189,8 @@ fn bota_bug_electric_vortex_phases_pulled_victim() {
     s.observe(sven).phased.assert_true();
 }
 
-/// Dota phases victims while Ravage lifts them. The Ravage state applied in
-/// `crates/bota_server/src/game/systems/tidehunter.rs:317` leaves the phase flag clear.
+/// Dota 7.42a build 6997 phases victims while Ravage lifts them.
 #[test]
-#[ignore = "pv3 RED: W18 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_ravage_phases_victim_during_lift() {
     let (mut s, [tidehunter, sven]) = TestServer::arena([
         Seat::rad(HeroId::TIDEHUNTER)

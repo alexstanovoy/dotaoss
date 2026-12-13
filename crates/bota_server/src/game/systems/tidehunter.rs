@@ -124,9 +124,20 @@ impl World {
         let at = self.pos(p.target).unwrap_or(p.last_pos);
         let inf = Inflictor::Ability(Ab::GUSH);
         self.emit_projectile_landed(missile, inf, p.owner, p.target, at);
-        if !self.projectile_spell_blocked(missile, p.target) {
-            self.apply_gush(p.owner, p.target, gush);
+        let source_team = self.team.get(missile).copied().unwrap_or(Team::Neutral);
+        if self.is_spell_blocked(p.target, false)
+            || self.resolve_projectile_spell_shield(
+                missile,
+                p.owner,
+                p.target,
+                Ab::GUSH,
+                source_team,
+                false,
+            )
+        {
+            return;
         }
+        self.apply_gush(p.owner, p.target, gush);
     }
 
     pub(crate) fn apply_gush_wave_hit(&mut self, v: Entity, w: &GroundWave) {
@@ -314,12 +325,30 @@ impl World {
             return;
         };
         let land_at = self.tick.saturating_add(r::RAVAGE_AIR_TIME_TICKS);
-        let k = Mk::RavageStun {
+        let lift = Mk::RavageStun {
             damage,
             damage_amp_bp,
             land_at,
         };
-        self.tide_mod(v, k, w.owner, Ab::RAVAGE, Some(stun_ticks));
+        // Lift (`modifier_tidehunter_ravage`) lasts the fixed air time and phases while airborne;
+        // the full status-resistance-scaled stun sits on `modifier_stunned` (Dota 7.42a build 6997).
+        self.tide_mod(
+            v,
+            lift,
+            w.owner,
+            Ab::RAVAGE,
+            Some(r::RAVAGE_AIR_TIME_TICKS + 1),
+        );
+        let mut stun = Modifier::new(
+            Mk::Stunned,
+            Some(w.owner),
+            Some(Inflictor::Ability(Ab::RAVAGE)),
+            Some(stun_ticks),
+        );
+        stun.flags
+            .set(crate::game::ModifierFlags::SECONDARY_CONTROL, true);
+        self.put_modifier(v, stun);
+        self.ensure_stats(v);
     }
 
     pub(crate) fn land_ravage_damage(
@@ -378,7 +407,17 @@ impl World {
         let at = self.pos(v).unwrap_or(p.last_pos);
         let inf = Inflictor::Ability(Ab::DEAD_IN_THE_WATER);
         self.emit_projectile_landed(missile, inf, p.owner, v, at);
-        if self.projectile_spell_blocked(missile, v) {
+        let source_team = self.team.get(missile).copied().unwrap_or(Team::Neutral);
+        if self.is_spell_blocked(v, false)
+            || self.resolve_projectile_spell_shield(
+                missile,
+                p.owner,
+                v,
+                Ab::DEAD_IN_THE_WATER,
+                source_team,
+                false,
+            )
+        {
             return;
         }
         for old in self.tidehunter.take_victim_anchors(v) {
