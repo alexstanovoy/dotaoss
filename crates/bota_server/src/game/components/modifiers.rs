@@ -649,16 +649,16 @@ pub(crate) fn checked_item_modifier(kind: ModifierKind) -> Option<ItemModifier> 
 /// Whether an entity's modifier list currently grants Debuff Immunity (BKB, Lion Mana Drain Shard, etc.).
 pub fn has_debuff_immunity(on_it: &Modifiers) -> bool {
     on_it.active().any(|h| {
-        matches!(
-            h.kind,
-            ModifierKind::SpellImmunity
-                | ModifierKind::ManaDrainImmunity { .. }
-                | ModifierKind::BladeFury { .. }
-        ) || matches!(
-            h.kind,
-            ModifierKind::StatMod { flags, .. } | ModifierKind::Periodic { flags, .. }
-                if flags.has(bota_core::ModFlags::DEBUFF_IMMUNE)
-        ) || checked_item_modifier(h.kind).is_some_and(|t| t.debuff_immune)
+        h.kind
+            .held_states()
+            .contains(bota_core::State::DEBUFF_IMMUNE)
+            || matches!(
+                h.kind,
+                ModifierKind::SpellImmunity
+                    | ModifierKind::ManaDrainImmunity { .. }
+                    | ModifierKind::BladeFury { .. }
+            )
+            || checked_item_modifier(h.kind).is_some_and(|t| t.debuff_immune)
     })
 }
 
@@ -688,16 +688,13 @@ pub(crate) fn modifier_is_harmful(kind: ModifierKind) -> bool {
 }
 
 fn kind_leashes(kind: ModifierKind) -> bool {
-    matches!(
-        kind,
-        ModifierKind::PounceLeash { .. }
-            | ModifierKind::ColdFeet { leashed: true, .. }
-            | ModifierKind::DeadInTheWater { .. }
-    ) || matches!(
-        kind,
-        ModifierKind::StatMod { flags, .. } | ModifierKind::Periodic { flags, .. }
-            if flags.has(bota_core::ModFlags::LEASHED)
-    )
+    kind.held_states().contains(bota_core::State::LEASHED)
+        || matches!(
+            kind,
+            ModifierKind::PounceLeash { .. }
+                | ModifierKind::ColdFeet { leashed: true, .. }
+                | ModifierKind::DeadInTheWater { .. }
+        )
 }
 
 fn inflictor_pierces_immunity(inflictor: Option<bota_proto::Inflictor>) -> bool {

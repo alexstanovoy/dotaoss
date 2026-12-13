@@ -180,7 +180,14 @@ fn fold_modifier(
             }
             if let Some(template) = template {
                 if let Some(delta) = template.delta {
-                    add_stat_delta(now, sums, delta, bota_core::ModFlags::NONE, wearer);
+                    add_stat_delta(
+                        now,
+                        sums,
+                        delta,
+                        bota_core::ModFlags::NONE,
+                        template.debuff_immune,
+                        wearer,
+                    );
                 }
                 apply_presence_flags(now, sums, template.flags);
                 if template.temp_mana > 0 && amount > 0 {
@@ -246,7 +253,16 @@ fn fold_modifier(
             if effect == EffectId::BANE_ENFEEBLE {
                 sums.outgoing_attack_pct += i32::from(std::mem::take(&mut delta.damage_pct));
             }
-            add_stat_delta(now, sums, delta.delta(), flags, wearer);
+            add_stat_delta(
+                now,
+                sums,
+                delta.delta(),
+                flags,
+                held.kind
+                    .held_states()
+                    .contains(bota_core::State::DEBUFF_IMMUNE),
+                wearer,
+            );
         }
         ModifierKind::Stacks {
             effect,
@@ -278,7 +294,16 @@ fn fold_modifier(
                         .move_speed_pct
                         .saturating_sub(base_slow.clamp(0, i32::from(i16::MAX)) as i16);
                 }
-                add_stat_delta(now, sums, scaled, bota_core::ModFlags::NONE, wearer);
+                add_stat_delta(
+                    now,
+                    sums,
+                    scaled,
+                    bota_core::ModFlags::NONE,
+                    held.kind
+                        .held_states()
+                        .contains(bota_core::State::DEBUFF_IMMUNE),
+                    wearer,
+                );
             }
             if effect == EffectId::OVERPOWER {
                 let stat = crate::game::World::effect_stat(
@@ -916,15 +941,19 @@ fn fold_stat_mod(
             }
         }
     }
+    let debuff_immune = held
+        .kind
+        .held_states()
+        .contains(bota_core::State::DEBUFF_IMMUNE);
     if matches!(
         effect,
         EffectId::PIERCE_THE_VEIL | EffectId::SPECTRAL_SLUG_ETHEREAL
     ) {
         let clean_flags = bota_core::ModFlags(flags.0 & !bota_core::ModFlags::ETHEREAL.0);
-        add_stat_delta(now, sums, delta, clean_flags, wearer);
+        add_stat_delta(now, sums, delta, clean_flags, debuff_immune, wearer);
         now.ethereal = true;
     } else {
-        add_stat_delta(now, sums, delta, flags, wearer);
+        add_stat_delta(now, sums, delta, flags, debuff_immune, wearer);
     }
 }
 
@@ -1087,6 +1116,7 @@ fn add_stat_delta(
     sums: &mut Sums,
     delta: bota_core::StatDelta,
     flags: bota_core::ModFlags,
+    debuff_immune: bool,
     wearer: Wearer,
 ) {
     if delta == bota_core::StatDelta::ZERO {
@@ -1124,7 +1154,7 @@ fn add_stat_delta(
         add_magic_resist_pct(
             now,
             kept(wearer.illusion, i32::from(delta.magic_resist_pct)),
-            flags.has(bota_core::ModFlags::DEBUFF_IMMUNE),
+            debuff_immune,
         );
     } else if delta.magic_resist_pct < 0 {
         let_more_magic_through(now, -i32::from(delta.magic_resist_pct));
