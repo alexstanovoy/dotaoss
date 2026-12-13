@@ -30,7 +30,9 @@ pub const ABILITIES: &[AbilityDef] = &[
 ];
 
 pub const EFFECTS: &[EffectDef] = &[
-    effect!(buff, CHARGE_OF_DARKNESS).with_stat(stats::charge_of_darkness),
+    effect!(buff, CHARGE_OF_DARKNESS)
+        .with_stat(stats::charge_of_darkness)
+        .with_states(crate::StateRow::always(crate::State::PHASED)),
     EffectDef {
         audience: crate::EffectAudience::CasterSide,
         ..effect!(buff, CHARGE_OF_DARKNESS_TARGET)
@@ -40,7 +42,8 @@ pub const EFFECTS: &[EffectDef] = &[
     EffectDef {
         strong_dispellable: true,
         ..effect!(debuff, GREATER_BASH_KNOCKBACK)
-    },
+    }
+    .with_states(crate::StateRow::always(crate::State::STUNNED)),
     effect!(fleeting, GREATER_BASH_SPEED).with_stat(stats::greater_bash_speed),
     EffectDef {
         strong_dispellable: true,

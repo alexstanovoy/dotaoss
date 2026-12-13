@@ -27,7 +27,6 @@ use bota_core::heroes::spirit_breaker::data::{
 const GREATER_BASH_PRD_PLACE: usize = 14;
 const CHARGE_ARRIVAL_RADIUS: i32 = 150;
 const CHARGE_RETARGET_RADIUS: i32 = 4_000;
-const GREATER_BASH_KNOCKBACK_TICKS: u32 = 15;
 const NETHER_STRIKE_OFFSET: i32 = 64;
 
 #[inline]
@@ -48,7 +47,7 @@ impl World {
 
     /// Q — Charge of Darkness: fixes sight on an enemy unit anywhere on the map and charges
     /// through all obstacles, bashing enemies along the path and stunning the target on arrival.
-    /// Cooldown stays 0 while charging and starts when the charge ends or cancels.
+    /// Cooldown starts immediately on cast (Dota 7.35+ / 7.42a).
     pub(crate) fn cast_charge_of_darkness(
         &mut self,
         caster: Entity,
@@ -116,7 +115,7 @@ impl World {
         }
         self.ensure_stats(caster);
         self.ensure_stats(on);
-        Some(CooldownAdjust::Set(0))
+        Some(CooldownAdjust::None)
     }
 
     pub(crate) fn end_charge_of_darkness(&mut self, caster: Entity) {
@@ -140,17 +139,6 @@ impl World {
                 }
             }
             let lvl = self.carried_level(caster, AbilityId::CHARGE_OF_DARKNESS);
-            if lvl > 0 {
-                let cd = self.ability_cooldown(caster, AbilityId::CHARGE_OF_DARKNESS, lvl);
-                if let Some(book) = self.abilities.get_mut(caster)
-                    && let Some(slot) = book
-                        .slots
-                        .iter_mut()
-                        .find(|s| s.id == AbilityId::CHARGE_OF_DARKNESS)
-                {
-                    slot.cooldown = cd;
-                }
-            }
             if let Some(t) = prev_target
                 && let Some(pos) = self.pos(t)
                 && let Some(side) = self.team.get(caster).copied()
@@ -379,20 +367,30 @@ impl World {
         let dmg = (ms * dmg_pct.0 / 100_000).max(0);
         let stun_ticks = self.lv_ticks(caster, &data.duration, idx).max(1);
         let raw_kb = self.lv_int(caster, &data.knockback_distance, idx) * knockback_mult.max(1);
-        let kb_dist = self.scale_knockback_distance(caster, target, raw_kb).max(0);
+        let kb_ticks = self.lv_ticks(caster, &data.knockback_duration, idx).max(1);
         let speed = self
             .laid_stat(EffectId::GREATER_BASH_SPEED, caster, idx)
             .delta;
         let speed_ticks = self.lv_ticks(caster, &data.movespeed_duration, idx);
 
         let kb_mod = Modifier::new(
-            ModifierKind::state(EffectId::GREATER_BASH_KNOCKBACK, ModFlags::STUNNED),
+            ModifierKind::state(EffectId::GREATER_BASH_KNOCKBACK, ModFlags::NONE),
             Some(caster),
             Some(Inflictor::Ability(AbilityId::GREATER_BASH)),
             Some(stun_ticks),
-        );
-        let kb_mod = kb_mod.with_cached_radius(Some(kb_dist));
+        )
+        .with_cached_radius(Some(i32::from(raw_kb > 0)));
         self.put_modifier(target, kb_mod);
+        if let Some(from) = self.pos(caster) {
+            self.push_unit_away(
+                caster,
+                target,
+                AbilityId::GREATER_BASH,
+                from,
+                raw_kb,
+                kb_ticks,
+            );
+        }
 
         if dmg > 0 {
             let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
@@ -489,7 +487,7 @@ impl World {
         };
         let on = uc.target;
         let own = self.team.get(on) == Some(&uc.side);
-        if on == caster || (!own && self.blocks_instant_effect(on, false)) {
+        if on == caster {
             return false;
         }
         let dur = self.lv_ticks(caster, &SPIRIT_BREAKER_PLANAR_POCKET_V.duration, 0);
@@ -507,15 +505,17 @@ impl World {
                 Some(dur),
             ),
         );
-        self.put_modifier(
-            on,
-            Modifier::new(
-                ModifierKind::state(EffectId::PLANAR_POCKET_AURA, ModFlags::NONE),
-                Some(caster),
-                Some(Inflictor::Ability(AbilityId::PLANAR_POCKET)),
-                Some(dur),
-            ),
-        );
+        if own || !self.blocks_instant_effect(on, false) {
+            self.put_modifier(
+                on,
+                Modifier::new(
+                    ModifierKind::state(EffectId::PLANAR_POCKET_AURA, ModFlags::NONE),
+                    Some(caster),
+                    Some(Inflictor::Ability(AbilityId::PLANAR_POCKET)),
+                    Some(dur),
+                ),
+            );
+        }
         self.ensure_stats(caster);
         self.ensure_stats(on);
         true
@@ -987,144 +987,135 @@ impl World {
     }
 
     fn tick_greater_bash_knockback(&mut self, victim: Entity) {
-        let Some((caster, kb_raw, left, total)) = self.modifiers.get(victim).and_then(|m| {
+        if !self
+            .push
+            .get(victim)
+            .is_some_and(|p| p.inflictor == Inflictor::Ability(AbilityId::GREATER_BASH))
+        {
+            return;
+        }
+        let Some((caster, can_cascade)) = self.modifiers.get(victim).and_then(|m| {
             m.active()
                 .find(|h| h.kind.effect_id() == EffectId::GREATER_BASH_KNOCKBACK)
-                .and_then(|h| {
-                    Some((
-                        h.source?,
-                        self.modifiers.cached_radius(h).unwrap_or(0),
-                        h.ticks_left.unwrap_or(0),
-                        h.ticks_total.unwrap_or(0),
-                    ))
-                })
+                .and_then(|h| Some((h.source?, self.modifiers.cached_radius(h).unwrap_or(0) > 0)))
         }) else {
             return;
         };
-        let elapsed = total.saturating_sub(left);
-        if elapsed >= GREATER_BASH_KNOCKBACK_TICKS || kb_raw == 0 {
+        // Aghanim's Scepter cascading bash when colliding with another enemy unit during knockback.
+        if !can_cascade
+            || !self.alive(caster)
+            || !self.has_scepter(caster)
+            || self.has_cascading_bash_cd(victim, caster)
+        {
             return;
         }
-        let kb_dist = kb_raw.abs();
-        let step_units = (kb_dist / (GREATER_BASH_KNOCKBACK_TICKS as i32)).max(1);
-        if let (Some(from), Some(to)) = (self.pos(caster), self.pos(victim)) {
-            let dist = dist_units(from, to);
-            let pushed = if dist > 0 {
-                point_along(from, to, rules::units(dist + step_units))
-            } else {
-                Vec2 {
-                    x: to.x + Fixed::from_int(step_units),
-                    y: to.y,
-                }
-            };
-            let clamped = clamp_to_map(pushed);
-            if let Some(tr) = self.transform.get_mut(victim) {
-                tr.step_to(clamped);
-            }
-
-            // Aghanim's Scepter cascading bash when colliding with another enemy unit during knockback.
-            if kb_raw > 0
-                && self.alive(caster)
-                && self.has_scepter(caster)
-                && !self.has_cascading_bash_cd(victim, caster)
-                && let Some(side) = self.team.get(caster).copied()
+        let (Some(caster_pos), Some(victim_pos), Some(side)) = (
+            self.pos(caster),
+            self.pos(victim),
+            self.team.get(caster).copied(),
+        ) else {
+            return;
+        };
+        let gb_lvl = self.carried_level(caster, AbilityId::GREATER_BASH).max(1);
+        let idx = usize::from(gb_lvl - 1);
+        let data = &SPIRIT_BREAKER_GREATER_BASH_V;
+        let hero_hitbox = self.lv_int(caster, &data.cascading_bashes_hero_hitbox, idx);
+        let creep_hitbox = self.lv_int(caster, &data.cascading_bashes_creep_hitbox, idx);
+        let collided = self.entities.iter().find(|&other| {
+            if other == victim
+                || !self.valid_area_enemy(side, other, true)
+                || self.has_cascading_bash_cd(other, caster)
             {
-                let gb_lvl = self.carried_level(caster, AbilityId::GREATER_BASH).max(1);
-                let idx = usize::from(gb_lvl - 1);
-                let data = &SPIRIT_BREAKER_GREATER_BASH_V;
-                let hero_hitbox = self.lv_int(caster, &data.cascading_bashes_hero_hitbox, idx);
-                let creep_hitbox = self.lv_int(caster, &data.cascading_bashes_creep_hitbox, idx);
-                let collided = self.entities.iter().find(|&other| {
-                    if other == victim
-                        || !self.valid_area_enemy(side, other, true)
-                        || self.has_cascading_bash_cd(other, caster)
-                    {
-                        return false;
-                    }
-                    let hitbox = if self.kind.get(other) == Some(&UnitKind::Hero) {
-                        hero_hitbox
-                    } else {
-                        creep_hitbox
-                    };
-                    hitbox > 0
-                        && self
-                            .pos(other)
-                            .is_some_and(|p| p.within(clamped, rules::units(hitbox)))
-                });
-                if let Some(other) = collided {
-                    let cascade_cd = self.lv_ticks(caster, &data.cascading_bash_cooldown, idx);
-                    self.record_cascading_bash_cd(victim, caster, cascade_cd);
-                    self.record_cascading_bash_cd(other, caster, cascade_cd);
-                    let at = self.modifiers.get(victim).and_then(|row| {
-                        row.0.iter().position(|held| {
-                            held.kind.effect_id() == EffectId::GREATER_BASH_KNOCKBACK
-                        })
-                    });
-                    if let Some(at) = at {
-                        self.modifiers
-                            .edit_extra(victim, at, |extra| extra.cached_radius = Some(-kb_dist));
-                    }
-                    let ms = self
-                        .stats
-                        .get(caster)
-                        .map_or(295, |s| s.move_speed.to_int());
-                    let dmg_pct = self.lv(caster, &data.damage, idx);
-                    let base_dmg = (ms * dmg_pct.0 / 100_000).max(0);
-                    let self_mult =
-                        self.lv_int(caster, &data.cascading_bashes_damage_multiplier, idx);
-                    let creep_pen = self.lv_int(caster, &data.cascading_bashes_creep_penalty, idx);
-                    let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
-
-                    let repeat_dmg = base_dmg * self_mult / 100;
-                    if repeat_dmg > 0 {
-                        self.hits.push_back(
-                            Hit::spell(
-                                Some(caster),
-                                Some(Inflictor::Ability(AbilityId::GREATER_BASH)),
-                                victim,
-                                repeat_dmg,
-                                DamageKind::Magical,
-                                amp,
-                            )
-                            .with_pierces_immunity(true),
-                        );
-                    }
-
-                    let other_is_creep = self.kind.get(other).is_some_and(|&k| kind_def(k).creep);
-                    let other_dmg = if other_is_creep {
-                        base_dmg * creep_pen.clamp(0, 100) / 100
-                    } else {
-                        base_dmg
-                    };
-                    if other_dmg > 0 {
-                        self.hits.push_back(
-                            Hit::spell(
-                                Some(caster),
-                                Some(Inflictor::Ability(AbilityId::GREATER_BASH)),
-                                other,
-                                other_dmg,
-                                DamageKind::Magical,
-                                amp,
-                            )
-                            .with_pierces_immunity(true),
-                        );
-                    }
-                    let stun_ticks = self.lv_ticks(caster, &data.duration, idx).max(1);
-                    let raw_other_kb = self.lv_int(caster, &data.knockback_distance, idx);
-                    let other_kb_dist = self
-                        .scale_knockback_distance(caster, other, raw_other_kb)
-                        .max(0);
-                    let other_kb_mod = Modifier::new(
-                        ModifierKind::state(EffectId::GREATER_BASH_KNOCKBACK, ModFlags::STUNNED),
-                        Some(caster),
-                        Some(Inflictor::Ability(AbilityId::GREATER_BASH)),
-                        Some(stun_ticks),
-                    );
-                    let other_kb_mod = other_kb_mod.with_cached_radius(Some(-other_kb_dist));
-                    self.put_modifier(other, other_kb_mod);
-                    self.ensure_stats(other);
-                }
+                return false;
             }
+            let hitbox = if self.kind.get(other) == Some(&UnitKind::Hero) {
+                hero_hitbox
+            } else {
+                creep_hitbox
+            };
+            hitbox > 0
+                && self
+                    .pos(other)
+                    .is_some_and(|p| p.within(victim_pos, rules::units(hitbox)))
+        });
+        let Some(other) = collided else {
+            return;
+        };
+        let cascade_cd = self.lv_ticks(caster, &data.cascading_bash_cooldown, idx);
+        self.record_cascading_bash_cd(victim, caster, cascade_cd);
+        self.record_cascading_bash_cd(other, caster, cascade_cd);
+        let at = self.modifiers.get(victim).and_then(|row| {
+            row.0
+                .iter()
+                .position(|held| held.kind.effect_id() == EffectId::GREATER_BASH_KNOCKBACK)
+        });
+        if let Some(at) = at {
+            self.modifiers
+                .edit_extra(victim, at, |extra| extra.cached_radius = Some(0));
         }
+        let ms = self
+            .stats
+            .get(caster)
+            .map_or(295, |s| s.move_speed.to_int());
+        let dmg_pct = self.lv(caster, &data.damage, idx);
+        let base_dmg = (ms * dmg_pct.0 / 100_000).max(0);
+        let self_mult = self.lv_int(caster, &data.cascading_bashes_damage_multiplier, idx);
+        let creep_pen = self.lv_int(caster, &data.cascading_bashes_creep_penalty, idx);
+        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
+
+        let repeat_dmg = base_dmg * self_mult / 100;
+        if repeat_dmg > 0 {
+            self.hits.push_back(
+                Hit::spell(
+                    Some(caster),
+                    Some(Inflictor::Ability(AbilityId::GREATER_BASH)),
+                    victim,
+                    repeat_dmg,
+                    DamageKind::Magical,
+                    amp,
+                )
+                .with_pierces_immunity(true),
+            );
+        }
+
+        let other_is_creep = self.kind.get(other).is_some_and(|&k| kind_def(k).creep);
+        let other_dmg = if other_is_creep {
+            base_dmg * creep_pen.clamp(0, 100) / 100
+        } else {
+            base_dmg
+        };
+        if other_dmg > 0 {
+            self.hits.push_back(
+                Hit::spell(
+                    Some(caster),
+                    Some(Inflictor::Ability(AbilityId::GREATER_BASH)),
+                    other,
+                    other_dmg,
+                    DamageKind::Magical,
+                    amp,
+                )
+                .with_pierces_immunity(true),
+            );
+        }
+        let stun_ticks = self.lv_ticks(caster, &data.duration, idx).max(1);
+        let raw_other_kb = self.lv_int(caster, &data.knockback_distance, idx);
+        let kb_ticks = self.lv_ticks(caster, &data.knockback_duration, idx).max(1);
+        let other_kb_mod = Modifier::new(
+            ModifierKind::state(EffectId::GREATER_BASH_KNOCKBACK, ModFlags::NONE),
+            Some(caster),
+            Some(Inflictor::Ability(AbilityId::GREATER_BASH)),
+            Some(stun_ticks),
+        )
+        .with_cached_radius(Some(0));
+        self.put_modifier(other, other_kb_mod);
+        self.push_unit_away(
+            caster,
+            other,
+            AbilityId::GREATER_BASH,
+            caster_pos,
+            raw_other_kb,
+            kb_ticks,
+        );
+        self.ensure_stats(other);
     }
 }

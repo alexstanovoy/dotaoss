@@ -114,7 +114,9 @@ impl World {
     /// Whether no body may ease `entity` apart this tick: it is phased, or a forced motion moved it
     /// and has the last word on where it stands.
     fn held_where_it_is(&self, entity: Entity) -> bool {
-        self.phased(entity) || self.forced_steps.binary_search(&entity).is_ok()
+        self.phased(entity)
+            || self.forced_steps.binary_search(&entity).is_ok()
+            || self.is_pulverized(entity)
     }
 
     pub fn phased(&self, entity: Entity) -> bool {

@@ -24,6 +24,7 @@ const MAX_CHAIN_FROST_LINGERS: usize = 64;
 pub(in crate::game) struct ChainFrostLinger {
     pub projectile: TrackingProjectile,
     pub team: Team,
+    pub ready_at: u32,
     pub until: u32,
     pub detached: bool,
 }

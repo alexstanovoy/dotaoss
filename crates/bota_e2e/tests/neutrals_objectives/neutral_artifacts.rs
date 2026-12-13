@@ -2024,7 +2024,6 @@ fn stonefeather_bash(rocks_mode: bool) -> i64 {
 }
 
 #[test]
-#[ignore = "pv3 RED: open bota bug, Stonefeather scales a shortened Greater Bash"]
 fn bota_bug_stonefeather_scales_the_full_nether_strike_knockback() {
     // Level 4 Greater Bash 162, doubled by Nether Strike. The two Satchel
     // modes scale this by 130% / 70%, then dist_units floors the length.

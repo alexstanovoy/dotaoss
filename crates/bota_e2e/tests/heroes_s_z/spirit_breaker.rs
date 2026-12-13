@@ -60,11 +60,11 @@ fn charge_of_darkness_crosses_map_bashes_path_enemies_stuns_target_and_retargets
     s.hero(hero)
         .cast_on(Ab::CHARGE_OF_DARKNESS, foe)
         .until_effect(hero, Ef::CHARGE_OF_DARKNESS);
-    // Cooldown stays 0 while charging; Radiant sees indicator, enemy does not.
+    // Dota 7.42a build 6997: Cooldown starts immediately on cast; Radiant sees indicator, enemy does not.
     assert_eq!(
         s.view(hero)
             .ability_cooldown_remaining(Ab::CHARGE_OF_DARKNESS),
-        0.s()
+        13.s()
     );
     assert!(
         s.view_of(hero)
@@ -87,12 +87,15 @@ fn charge_of_darkness_crosses_map_bashes_path_enemies_stuns_target_and_retargets
     s.expect_effect(hero, Ef::CHARGE_OF_DARKNESS);
     assert!(s.view(hero).move_speed > Fixed::from_int(550));
 
-    // Arrival on hero + pass-through on creep = 2 undispellable BULL_RUSH stacks.
+    // Arrival on hero + pass-through on creep = 2 undispellable BULL_RUSH stacks;
+    // cooldown ticked down during the charge instead of resetting on arrival.
     s.wait_effect_end(hero, Ef::CHARGE_OF_DARKNESS);
-    assert_eq!(
-        s.view(hero)
-            .ability_cooldown_remaining(Ab::CHARGE_OF_DARKNESS),
-        13.s()
+    let cd_after_arrival = s
+        .view(hero)
+        .ability_cooldown_remaining(Ab::CHARGE_OF_DARKNESS);
+    assert!(
+        cd_after_arrival > 0.s() && cd_after_arrival < 13.s(),
+        "expected Charge cooldown to tick down during the charge, got {cd_after_arrival:?}"
     );
     assert!(s.try_unit_view(mid_creep).is_none_or(|u| u.hp < mid_hp0));
     assert!(s.view(foe).hp < foe_hp0 && s.view(foe).is_stunned());
@@ -315,7 +318,6 @@ fn nether_strike_teleports_to_far_side_bashes_with_double_or_scepter_triple_knoc
 }
 
 #[test]
-#[ignore = "pv3 RED: open bota bug, Greater Bash loses distance per movement step"]
 fn bota_bug_nether_strike_pushes_for_twice_the_full_greater_bash_distance() {
     let (mut s, [hero, foe]) = duel(
         me().level(18)

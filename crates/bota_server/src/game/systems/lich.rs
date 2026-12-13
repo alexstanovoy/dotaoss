@@ -1,7 +1,7 @@
 //! Lich's abilities: Frost Blast, Frost Shield, Sinister Gaze, Ice Spire (Shard),
 //! Chain Frost, and Death Charge innate.
 
-use bota_core::{ModFlags, ModifierKind, facing_towards, isqrt64, move_towards, rules};
+use bota_core::{ModFlags, ModifierKind, facing_towards, isqrt64, move_towards, per_tick, rules};
 use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind, Vec2};
 
 use crate::engine::Entity;
@@ -18,6 +18,8 @@ use bota_core::heroes::lich::data::{
 /// Dota's server (`wsb_per2`): Frost Shield first pulses the third tick after the cast takes
 /// effect, a whole second ahead of its interval, and every second after.
 const FROST_SHIELD_FIRST_PULSE_TICKS: u16 = 3;
+/// Dota 7.42a Chain Frost bounce interval before launching at the next target (`0.2s` = 6 ticks).
+const CHAIN_FROST_BOUNCE_DELAY_TICKS: u32 = 6;
 
 impl World {
     pub(crate) fn is_own_ice_spire(&self, lich: Entity, unit: Entity) -> bool {
@@ -64,6 +66,11 @@ impl World {
             }
             _ => true,
         }
+    }
+
+    pub(crate) fn gazed_by_sinister_gaze(&self, unit: Entity) -> bool {
+        self.working_modifiers(unit)
+            .any(|h| h.kind.effect_id() == EffectId::LICH_SINISTER_GAZE)
     }
 
     pub(crate) fn is_channelling_scepter_gaze(&self, unit: Entity) -> bool {
@@ -280,18 +287,23 @@ impl World {
             let dist = self
                 .pos(v)
                 .map_or(0, |p| (isqrt64(cpos.distance_squared(p)) >> 16) as i32);
-            let total_pull = (dist * dest_pct / 100).clamp(0, i32::from(i16::MAX));
-            // The whole pull rides beside the modifier: it is no stat of its wearer.
+            // Dota 7.42a: Sinister Gaze pulls the victim at `dist * destination% / channel_duration`
+            // (truncated to whole units) and sets their movement speed to that pull speed.
+            let pull_speed =
+                ((i64::from(dist) * i64::from(dest_pct) * i64::from(rules::TICKS_PER_SECOND))
+                    / (100 * i64::from(dur)))
+                .clamp(0, i64::from(i16::MAX)) as i32;
             self.put_modifier(
                 v,
                 Modifier::new(
-                    ModifierKind::state(EffectId::LICH_SINISTER_GAZE, ModFlags::STUNNED),
+                    ModifierKind::state(EffectId::LICH_SINISTER_GAZE, ModFlags::NONE),
                     Some(caster),
                     Some(Inflictor::Ability(AbilityId::SINISTER_GAZE)),
                     Some(dur),
                 )
-                .with_cached_radius(Some(total_pull)),
+                .with_cached_radius(Some(pull_speed)),
             );
+            self.ensure_stats(v);
             if !self.blocks_instant_effect(v, false) {
                 self.cancel_action(v);
                 self.forget_walk(v);
@@ -310,16 +322,10 @@ impl World {
         let mut active_any = false;
         let entities: Vec<Entity> = self.entities.iter().collect();
         for v in entities {
-            let Some((total_pull, left, total)) = self.modifiers.get(v).and_then(|m| {
+            let Some((pull_speed, total)) = self.modifiers.get(v).and_then(|m| {
                 m.active().find_map(|h| {
                     (h.kind.effect_id() == EffectId::LICH_SINISTER_GAZE && h.source == Some(caster))
-                        .then(|| {
-                            Some((
-                                self.modifiers.cached_radius(h)?,
-                                h.ticks_left?,
-                                h.ticks_total?,
-                            ))
-                        })
+                        .then(|| Some((self.modifiers.cached_radius(h)?, h.ticks_total?)))
                         .flatten()
                 })
             }) else {
@@ -332,12 +338,9 @@ impl World {
             if self.is_debuff_immune(v) {
                 continue;
             }
-            let s = i64::from(total.saturating_sub(left));
-            let t = i64::from(total);
-            let step = (i64::from(total_pull) * (s + 1) / t - i64::from(total_pull) * s / t) as i32;
             if let Some(vpos) = self.pos(v) {
-                let next = if step > 0 {
-                    move_towards(vpos, cpos, rules::units(step))
+                let next = if pull_speed > 0 {
+                    move_towards(vpos, cpos, per_tick(Fixed::from_int(pull_speed)))
                 } else {
                     vpos
                 };
@@ -366,7 +369,7 @@ impl World {
     pub(crate) fn sinister_gaze_ends(&mut self, caster: Entity, _target: Target) {
         let entities: Vec<Entity> = self.entities.iter().collect();
         for v in entities {
-            self.remove_modifiers_where(v, crate::game::RemovalReason::Replaced, |h| {
+            self.remove_stat_modifiers_where(v, crate::game::RemovalReason::Replaced, |h| {
                 h.source == Some(caster) && h.kind.effect_id() == EffectId::LICH_SINISTER_GAZE
             });
         }
@@ -620,18 +623,21 @@ impl World {
             }
         }
         proj.last_pos = at;
-        if bounces_left == 0 || self.bounce_chain_frost(proj, Some(proj.target)) {
+        if bounces_left == 0 {
             return;
         }
         let ticks = self.lv_ticks(proj.owner, &LICH_CHAIN_FROST_V.frostbound_duration, lvl);
-        if ticks > 0 {
-            self.register_owned_record(ChainFrostLinger {
-                projectile: proj,
-                team: source_team,
-                until: self.tick + ticks,
-                detached: !self.alive(proj.target),
-            });
-        }
+        let ready_at = self.tick.saturating_add(CHAIN_FROST_BOUNCE_DELAY_TICKS);
+        let until = self
+            .tick
+            .saturating_add(ticks.max(CHAIN_FROST_BOUNCE_DELAY_TICKS + 1));
+        self.register_owned_record(ChainFrostLinger {
+            projectile: proj,
+            team: source_team,
+            ready_at,
+            until,
+            detached: !self.alive(proj.target),
+        });
     }
 
     pub(crate) fn detach_chain_frost_lingers_on(&mut self, entity: Entity) {
@@ -656,6 +662,9 @@ impl World {
                 {
                     proj.last_pos = at;
                 }
+            }
+            if world.tick < linger.ready_at {
+                return true;
             }
             !world.bounce_chain_frost(*proj, (!linger.detached).then_some(proj.target))
         });
@@ -790,4 +799,16 @@ impl World {
         events.append(&mut self.events);
         went
     }
+}
+
+/// Movement speed forced on a unit hypnotized by Lich's Sinister Gaze (`dist * destination% /
+/// channel_duration`, truncated to whole units; Dota 7.42a build 6997).
+pub(super) fn sinister_gaze_move_speed<'a>(
+    working: impl Iterator<Item = &'a Modifier>,
+    modifiers: &crate::game::ModifierTable,
+) -> Option<i32> {
+    working
+        .filter(|held| held.kind.effect_id() == EffectId::LICH_SINISTER_GAZE)
+        .filter_map(|held| modifiers.cached_radius(held))
+        .min()
 }

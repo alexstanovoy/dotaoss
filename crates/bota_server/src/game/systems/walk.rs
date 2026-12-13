@@ -497,6 +497,7 @@ impl World {
             || self.is_fire_remnant_dashing(entity)
             || self.blocks_normal_walk_dawnbreaker(entity)
             || self.is_onslaught_active(entity)
+            || self.gazed_by_sinister_gaze(entity)
             || self.is_cart_passenger(entity)
             || self.is_timber_chaining(entity)
             || self.is_hoodwink_sharpshooting(entity)

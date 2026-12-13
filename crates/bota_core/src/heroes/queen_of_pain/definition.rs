@@ -17,7 +17,8 @@ hero_entry!(
         EffectDef {
             dispellable: false,
             ..debuff(155, "modifier_queenofpain_sonic_wave_knockback")
-        },
+        }
+        .with_states(crate::StateRow::always(crate::State::PHASED)),
         EffectDef {
             kept_through_death: true,
             ..hidden(156, "modifier_queenofpain_succubus")
