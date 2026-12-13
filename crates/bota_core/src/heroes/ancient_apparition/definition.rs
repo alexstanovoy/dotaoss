@@ -29,6 +29,7 @@ pub const EFFECTS: &[EffectDef] = &[
     EffectDef {
         strong_dispellable: true,
         ..effect!(debuff, COLD_FEET_FREEZE)
+            .with_states(crate::StateRow::always(crate::State::STUNNED))
     },
     effect!(debuff, ICE_VORTEX).with_stat(stats::ice_vortex),
     effect!(dispellable_debuff, CHILLING_TOUCH_SLOW).with_stat(stats::chilling_touch_slow),
