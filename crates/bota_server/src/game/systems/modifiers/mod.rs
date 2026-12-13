@@ -328,9 +328,8 @@ impl World {
                     }
                 }
             }
-            ModifierKind::StatMod {
+            ModifierKind::Marker {
                 effect: bota_proto::EffectId::CURSED_CROWN,
-                ..
             } => {
                 self.on_cursed_crown_removed(unit, removed.source, reason);
             }
@@ -1335,12 +1334,10 @@ impl World {
     pub fn is_untargetable(&self, unit: Entity) -> bool {
         self.modifiers.get(unit).is_some_and(|modifiers| {
             modifiers.active().any(|held| {
-                matches!(
-                    held.kind,
-                    ModifierKind::StatMod { flags, .. }
-                        | ModifierKind::Periodic { flags, .. }
-                        if flags.has(bota_core::ModFlags::UNTARGETABLE)
-                ) && !self.disabled(held)
+                held.kind
+                    .held_states()
+                    .contains(bota_core::State::UNTARGETABLE)
+                    && !self.disabled(held)
             })
         })
     }

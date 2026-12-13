@@ -16,7 +16,7 @@ pub const BERSERKERS_BLOOD: AbilityDef = AbilityDef {
     ..ability_from_data(AbilityId::BERSERKERS_BLOOD, &data::HUSKAR_BERSERKERS_BLOOD)
 };
 
-abilities!(LIFE_BREAK.with_block(crate::BlockTiming::Cast), BLOOD_MAGIC);
+abilities!(LIFE_BREAK.with_block(crate::BlockTiming::Impact), BLOOD_MAGIC);
 
 const ABILITY_IDS: &[AbilityId] = &[
     AbilityId::INNER_FIRE,
@@ -35,12 +35,21 @@ const ABILITIES: &[AbilityDef] = &[
 ];
 
 const EFFECTS: &[EffectDef] = &[
-    effect!(dispellable_debuff, HUSKAR_INNER_FIRE_DISARM),
+    effect!(dispellable_debuff, HUSKAR_INNER_FIRE_DISARM)
+        .with_states(crate::StateRow::always(crate::State::SILENCED)),
     effect!(debuff, HUSKAR_BURNING_SPEAR),
     effect!(buff, HUSKAR_BERSERKERS_BLOOD_SHARD),
-    effect!(buff, HUSKAR_LIFE_BREAK_CHARGE).with_stat(stats::life_break_charge),
+    effect!(buff, HUSKAR_LIFE_BREAK_CHARGE)
+        .with_stat(stats::life_break_charge)
+        .with_states(crate::StateRow::always(
+            crate::State::DEBUFF_IMMUNE
+                .union(crate::State::MAGIC_IMMUNE)
+                .union(crate::State::DISARMED)
+                .union(crate::State::PHASED),
+        )),
     effect!(dispellable_debuff, HUSKAR_LIFE_BREAK_SLOW).with_stat(stats::life_break_slow),
-    effect!(debuff, HUSKAR_LIFE_BREAK_TAUNT),
+    effect!(debuff, HUSKAR_LIFE_BREAK_TAUNT)
+        .with_states(crate::StateRow::always(crate::State::TAUNTED)),
 ];
 
 hero_entry!(

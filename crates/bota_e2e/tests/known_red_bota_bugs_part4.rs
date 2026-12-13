@@ -89,7 +89,6 @@ fn bota_bug_hoof_stomp_does_not_disarm_centaur_during_windup() {
 /// `crates/bota_server/src/game/systems/dark_willow.rs:306` applies it immediately.
 /// Rule class is status activation timing.
 #[test]
-#[ignore = "pv3 RED: W21 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_shadow_realm_grants_phasing_after_its_fade() {
     let (mut s, [willow]) = TestServer::arena([Seat::rad(HeroId::DARK_WILLOW)
         .learn(Ab::SHADOW_REALM, 1)
@@ -104,7 +103,6 @@ fn bota_bug_shadow_realm_grants_phasing_after_its_fade() {
 /// `crates/bota_server/src/game/systems/crystal_maiden.rs:427` schedules the slide without
 /// the associated collision state. Rule class is forced-movement collision.
 #[test]
-#[ignore = "pv3 RED: W21 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_crystal_clone_phases_crystal_maiden_during_the_slide() {
     let (mut s, [maiden]) =
         TestServer::arena([Seat::rad(HeroId::CRYSTAL_MAIDEN).shard().passive()]).build();
@@ -119,7 +117,6 @@ fn bota_bug_crystal_clone_phases_crystal_maiden_during_the_slide() {
 /// `crates/bota_server/src/game/systems/crystal_maiden.rs:232` applies the field without
 /// starting the stop ability's cooldown. Rule class is companion ability activation.
 #[test]
-#[ignore = "pv3 RED: W21 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_freezing_field_stop_starts_on_cooldown() {
     let (mut s, [maiden]) = TestServer::arena([Seat::rad(HeroId::CRYSTAL_MAIDEN)
         .level(6)

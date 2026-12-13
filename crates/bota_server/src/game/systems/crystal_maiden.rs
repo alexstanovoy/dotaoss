@@ -9,8 +9,8 @@ use bota_proto::{
 use crate::engine::Entity;
 use crate::game::area_scratch::AreaTargets;
 use crate::game::{
-    ActionPhase, ActionState, AreaQuery, CooldownAdjust, CrystalCloneHop, Level, Modifier, Pierce,
-    World, cm_stat_buff, freezing_field_mod, frostbite_mod, glacial_guard_barrier,
+    ActionPhase, ActionState, AreaQuery, CooldownAdjust, Level, Modifier, Pierce, PushKind, World,
+    cm_stat_buff, freezing_field_mod, frostbite_mod, glacial_guard_barrier,
 };
 
 impl World {
@@ -225,7 +225,8 @@ impl World {
         let lvl = self.learned_rank(cm, Ab::FREEZING_FIELD)?.min(2);
         let dmg = self.talented(cm, r::FREEZING_FIELD_DAMAGE_VALUE, lvl).int();
         let amp = self.outgoing_spell_amp_bp(Some(cm), Dk::Magical);
-        let kind = freezing_field_mod(lvl as u8, self.tick, self.has_scepter(cm), dmg, amp);
+        let scepter = self.has_scepter(cm);
+        let kind = freezing_field_mod(lvl as u8, self.tick, scepter, dmg, amp);
         self.crystal_maiden
             .freezing_field_dwell
             .retain(|d| d.caster != cm);
@@ -236,6 +237,17 @@ impl World {
             Ab::FREEZING_FIELD,
             r::FREEZING_FIELD_CHANNEL_TICKS,
         );
+        if scepter {
+            let stop_cd = self.ability_cooldown(cm, Ab::FREEZING_FIELD_STOP, 1);
+            if let Some(book) = self.abilities.get_mut(cm)
+                && let Some(slot) = book
+                    .slots
+                    .iter_mut()
+                    .find(|slot| slot.id == Ab::FREEZING_FIELD_STOP)
+            {
+                slot.cooldown = stop_cd;
+            }
+        }
         self.ensure_stats(cm);
         Some(CooldownAdjust::None)
     }
@@ -418,14 +430,32 @@ impl World {
         self.put_cm(clone, statue, cm, Ab::CRYSTAL_CLONE, dur);
         self.put_cm(clone, Mk::TimedLife, cm, Ab::CRYSTAL_CLONE, dur);
         self.ensure_stats(clone);
-        let (dist, ticks) = (r::CRYSTAL_CLONE_HOP_DISTANCE, r::CRYSTAL_CLONE_HOP_TICKS);
-        if self.crystal_maiden.clone_hops.len() >= crate::game::MAX_CLONE_HOPS {
-            self.crystal_maiden.clone_hops.remove(0);
-        }
-        self.crystal_maiden
-            .clone_hops
-            .push(CrystalCloneHop::new(cm, brads, dist, ticks));
+        let to = point_ahead(
+            from,
+            Angle { brads },
+            r::units(r::CRYSTAL_CLONE_HOP_DISTANCE),
+        );
+        let mut push = self
+            .push_from(
+                cm,
+                Inflictor::Ability(Ab::CRYSTAL_CLONE),
+                [from, bota_core::clamp_to_map(to)],
+                Fixed::ZERO,
+            )
+            .in_arc(
+                self.tick,
+                u32::from(r::CRYSTAL_CLONE_HOP_TICKS),
+                bota_core::CRYSTAL_CLONE_FORCED_HEIGHT,
+                0,
+                None,
+            );
+        push.kind = PushKind::Displace;
+        self.start_forced_motion(cm, push);
         true
+    }
+
+    pub(super) fn crystal_clone_motion(&self, push: crate::game::Push) -> bool {
+        push.inflictor == Inflictor::Ability(Ab::CRYSTAL_CLONE)
     }
 
     /// Shatters a Crystal Clone statue (on death or expiry), Frostbiting enemies in radius.

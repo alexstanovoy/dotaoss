@@ -366,13 +366,23 @@ fn huskar_inner_fire_min_knockback_and_life_break_linkens() {
     s.expect_effect(axe, Ef::HUSKAR_INNER_FIRE_DISARM);
     assert_eq!(dist_units(before, s.view(axe).pos), 25);
 
-    // 2. Life Break triggers Linken's Sphere on cast without leaping.
+    // 2. Dota 7.42a: Life Break triggers Linken's Sphere on impact (Huskar leaps, impact is blocked).
     s.hero(axe).at(arena_east(500)).stop();
     let h_start = s.view(huskar).pos;
-    s.hero(huskar).cast_on(Ab::LIFE_BREAK, axe).until_cast();
-    s.expect_no_effect(huskar, Ef::HUSKAR_LIFE_BREAK_CHARGE);
-    assert!(dist_units(h_start, s.view(huskar).pos) < 5);
+    let mark = s.checkpoint();
+    s.hero(huskar)
+        .cast_on(Ab::LIFE_BREAK, axe)
+        .until_effect(huskar, Ef::HUSKAR_LIFE_BREAK_CHARGE);
+    assert!(s.view(axe).item_ready(ItemId::LINKENS_SPHERE));
+    s.wait_effect_end(huskar, Ef::HUSKAR_LIFE_BREAK_CHARGE);
+    assert!(dist_units(h_start, s.view(huskar).pos) > 300);
     assert!(!s.view(axe).item_ready(ItemId::LINKENS_SPHERE));
+    s.expect_no_effect(axe, Ef::HUSKAR_LIFE_BREAK_SLOW);
+    s.events_for(huskar)
+        .since(mark)
+        .damaged(axe)
+        .by_ability(Ab::LIFE_BREAK)
+        .assert_none();
 }
 
 #[test]

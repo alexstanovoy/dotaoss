@@ -49,7 +49,6 @@ fn ability_order_controls(effect: EffectId) -> ModFlags {
         Ef::FEARED
         | Ef::HAUNT_FEAR
         | Ef::TERROR_WAVE_FEAR
-        | Ef::DARK_WILLOW_FEAR
         | Ef::DEAD_SHOT_FEAR
         | Ef::RINGMASTER_WHIP_FEAR
         | Ef::LONE_DRUID_SAVAGE_ROAR_FEAR => ModFlags::FEARED.and(ModFlags::MUTED),

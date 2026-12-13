@@ -124,7 +124,9 @@ impl World {
     fn silence_with_inner_fire(&mut self, caster: Entity, victim: Entity, disarm_ticks: u32) {
         self.apply_ability_stat_mod(
             victim,
-            Mk::state(Ef::HUSKAR_INNER_FIRE_DISARM, ModFlags::SILENCED),
+            Mk::Marker {
+                effect: Ef::HUSKAR_INNER_FIRE_DISARM,
+            },
             Some(caster),
             Ab::INNER_FIRE,
             Some(disarm_ticks),
@@ -307,7 +309,9 @@ impl World {
         );
         self.apply_ability_mod(
             caster,
-            Mk::state(Ef::HUSKAR_BERSERKERS_BLOOD_SHARD, ModFlags::NONE),
+            Mk::Marker {
+                effect: Ef::HUSKAR_BERSERKERS_BLOOD_SHARD,
+            },
             Some(caster),
             Ab::BERSERKERS_BLOOD,
             Some(delay),
@@ -356,6 +360,14 @@ impl World {
         let speed = self
             .lv_int(caster, &LIFE_BREAK_V.charge_speed, level)
             .max(1);
+        let dmg_milli = self.lv(caster, &LIFE_BREAK_V.health_damage, level).0;
+        let cost_milli = self.lv(caster, &LIFE_BREAK_V.health_cost_percent, level).0;
+        let slow_ticks = self
+            .lv_ticks(caster, &LIFE_BREAK_V.ability_duration, level)
+            .clamp(1, u32::from(u16::MAX)) as u16;
+        let taunt_ticks = self
+            .lv_ticks(caster, &LIFE_BREAK_V.taunt_duration, level)
+            .min(u32::from(u16::MAX)) as u16;
         // Basic dispel on self at cast start.
         self.dispel(caster, Dispel::Debuffs, DispelPower::Basic);
         self.apply_ability_stat_mod(
@@ -364,7 +376,7 @@ impl World {
                 Ef::HUSKAR_LIFE_BREAK_CHARGE,
                 self.laid_stat(Ef::HUSKAR_LIFE_BREAK_CHARGE, caster, level)
                     .delta,
-                ModFlags::DEBUFF_IMMUNE.and(ModFlags::FREE_PATHING),
+                ModFlags::FREE_PATHING,
             ),
             Some(caster),
             Ab::LIFE_BREAK,
@@ -382,6 +394,10 @@ impl World {
             speed_per_tick: per_tick(rules::units(speed)),
             remaining_ticks: LIFE_BREAK_MAX_TICKS,
             reflected: self.item_wave_c.reflecting,
+            dmg_milli,
+            cost_milli,
+            slow_ticks,
+            taunt_ticks,
         });
         self.forget_walk(caster);
         true
@@ -501,6 +517,7 @@ impl World {
             if let Some(t) = self.transform.get_mut(leap.caster) {
                 t.step_to(next);
             }
+            self.note_forced_step(leap.caster);
             self.forget_walk(leap.caster);
             if next.within(tpos, impact_r) {
                 self.end_life_break_charge(leap.caster);
@@ -562,13 +579,25 @@ impl World {
         {
             return;
         }
+        let source_team = self
+            .team
+            .get(leap.caster)
+            .copied()
+            .unwrap_or(bota_proto::Team::Neutral);
+        if self.check_ability_spell_shield(
+            leap.caster,
+            leap.target,
+            Ab::LIFE_BREAK,
+            leap.level.saturating_add(1),
+            source_team,
+            leap.reflected,
+        ) {
+            return;
+        }
+        self.on_unit_spell_impact(leap.caster, leap.target, Ab::LIFE_BREAK, leap.reflected);
         let lvl = usize::from(leap.level);
-        let slow_dur = self
-            .lv_ticks(leap.caster, &LIFE_BREAK_V.ability_duration, lvl)
-            .max(1);
-        let taunt_dur = self.lv_ticks(leap.caster, &LIFE_BREAK_V.taunt_duration, lvl);
 
-        self.deal_life_break_damage(&leap, lvl);
+        self.deal_life_break_damage(&leap);
 
         self.apply_ability_mod(
             leap.target,
@@ -580,9 +609,9 @@ impl World {
             ),
             Some(leap.caster),
             Ab::LIFE_BREAK,
-            Some(slow_dur),
+            Some(u32::from(leap.slow_ticks).max(1)),
         );
-        if taunt_dur > 0 {
+        if leap.taunt_ticks > 0 {
             self.apply_ability_mod(
                 leap.target,
                 Mk::Taunted {
@@ -590,21 +619,31 @@ impl World {
                 },
                 Some(leap.caster),
                 Ab::LIFE_BREAK,
-                Some(taunt_dur),
+                Some(u32::from(leap.taunt_ticks)),
             );
         }
         self.ensure_stats(leap.target);
+        if !leap.reflected
+            && self.alive(leap.caster)
+            && self.may_attack_on_order(leap.caster, leap.target)
+            && let Some(last_seen) = self.pos(leap.target)
+        {
+            self.set_order(
+                leap.caster,
+                crate::game::UnitOrder::Attack {
+                    target: leap.target,
+                    last_seen,
+                },
+            );
+            self.set_target(leap.caster, leap.target);
+        }
     }
 
-    fn deal_life_break_damage(&mut self, leap: &LifeBreakLeap, lvl: usize) {
-        let dmg_milli = self.lv(leap.caster, &LIFE_BREAK_V.health_damage, lvl).0;
-        let cost_milli = self
-            .lv(leap.caster, &LIFE_BREAK_V.health_cost_percent, lvl)
-            .0;
-
+    fn deal_life_break_damage(&mut self, leap: &LifeBreakLeap) {
         if self.kind.get(leap.target) != Some(&bota_proto::UnitKind::Roshan) {
             let target_hp = self.health.get(leap.target).map_or(0, |h| h.hp.to_int());
-            let target_dmg = (i64::from(target_hp) * i64::from(dmg_milli) / 1000).max(0) as i32;
+            let target_dmg =
+                (i64::from(target_hp) * i64::from(leap.dmg_milli) / 1000).max(0) as i32;
             if target_dmg > 0 {
                 let amp = self.outgoing_spell_amp_bp(Some(leap.caster), Dk::Magical);
                 let mut hit = Hit::spell(
@@ -621,7 +660,7 @@ impl World {
         }
 
         let caster_hp = self.health.get(leap.caster).map_or(0, |h| h.hp.to_int());
-        let self_dmg = (i64::from(caster_hp) * i64::from(cost_milli) / 1000).max(0) as i32;
+        let self_dmg = (i64::from(caster_hp) * i64::from(leap.cost_milli) / 1000).max(0) as i32;
         self.pay_huskar_health_cost(leap.caster, Ab::LIFE_BREAK, self_dmg);
     }
 

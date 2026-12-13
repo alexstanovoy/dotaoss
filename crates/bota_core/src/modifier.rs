@@ -1894,9 +1894,6 @@ impl ModifierKind {
                 StateRow::always(State::HEXED.union(State::BROKEN.when(breaks)))
             }
             ModifierKind::SmokeScreen { .. } => StateRow::always(State::SILENCED),
-            ModifierKind::Frostbite { .. } => {
-                StateRow::always(State::ROOTED.union(State::DISARMED))
-            }
             ModifierKind::BladeFury { .. } => StateRow::always(
                 State::DISARMED
                     .union(State::MAGIC_IMMUNE)
@@ -2261,14 +2258,14 @@ impl ModifierKind {
 }
 
 /// The states a modifier's flags hold, with those a flag brings along: free pathing phases, and being out
-/// of the world makes invulnerable and phased, and hides the body unless it stays visible.
+/// of the world makes invulnerable and hides the body unless it stays visible.
 const fn flag_states(flags: ModFlags) -> State {
     let mut held = State::from_modifier_flags(flags);
     if flags.has(ModFlags::FREE_PATHING) {
         held = held.union(State::PHASED);
     }
     if flags.has(ModFlags::OUT_OF_WORLD) {
-        held = held.union(State::INVULNERABLE).union(State::PHASED);
+        held = held.union(State::INVULNERABLE);
         if !flags.has(ModFlags::VISIBLE_OUT_OF_WORLD) {
             held = held
                 .union(State::HIDDEN_BODY)

@@ -66,7 +66,6 @@ const SOURCES: &[ControlSource] = control_sources! {
     "systems/axe.rs" => apply_taunt 1, BERSERKERS_CALL: F::TAUNTED;
     "systems/brewlings.rs" => Cyclone 1, STORM_CYCLONE: F::STUNNED;
     "systems/brewmaster.rs" => Feared 1, FEARED: F::FEARED;
-    "systems/dark_willow.rs" => FEARED 1, DARK_WILLOW_FEAR: F::FEARED;
     "systems/dazzle.rs" => MUTED 1, NOTHL_PROJECTION_BODY: F::MUTED;
     "systems/dazzle.rs" => apply_hex 1, POISON_TOUCH_HEX: F::HEXED.and(F::MUTED);
     "systems/disruptor.rs" => MUTED 1, STATIC_STORM: F::MUTED;

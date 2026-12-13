@@ -949,6 +949,20 @@ impl World {
             self.forget_walk(on);
             return;
         }
+        if self.crystal_clone_motion(push)
+            && (self.held(on)
+                || self.held_by_hook(on)
+                || self.is_out_of_world(on)
+                || self.is_cycloned(on))
+        {
+            if self.held_by_hook(on) || self.is_out_of_world(on) || self.is_cycloned(on) {
+                self.push.remove(on);
+            } else {
+                self.set_down_pushed_unit(on, self.pos(on).unwrap_or(from));
+            }
+            self.forget_walk(on);
+            return;
+        }
         assert!(duration > 0);
         let age = self.tick.saturating_sub(started).min(duration);
         let before = self.pos(on).unwrap_or(from);

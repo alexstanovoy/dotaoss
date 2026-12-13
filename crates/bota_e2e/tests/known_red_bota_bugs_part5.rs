@@ -57,7 +57,6 @@ fn bota_bug_sleight_of_fist_disarms_ember() {
 /// Dota disarms Huskar during Life Break's leap. The leap modifier in
 /// `crates/bota_server/src/game/systems/huskar.rs:372` leaves the disarm flag clear.
 #[test]
-#[ignore = "pv3 RED: W21 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_life_break_disarms_huskar_in_flight() {
     let (mut s, [huskar, sven]) = TestServer::arena([
         Seat::rad(HeroId::HUSKAR)
@@ -513,7 +512,6 @@ fn bota_bug_nose_dive_stuns_and_phases_viper_during_flight() {
 /// Dota gives Sacred Arrow bonus damage for the victim's distance at impact.
 /// `crates/bota_server/src/game/systems/mirana.rs:765` uses the distance to hull contact.
 #[test]
-#[ignore = "pv3 RED: W21 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_sacred_arrow_damage_scales_with_distance_to_victim() {
     let (mut s, [mirana, sven]) = TestServer::arena([
         Seat::rad(HeroId::MIRANA)

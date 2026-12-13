@@ -25,6 +25,9 @@ pub const EFFECTS: &[EffectDef] = &[
         resist: crate::Resist::Fixed,
         ..effect!(debuff, ASTRAL_IMPRISONMENT_PRISON)
             .with_stat(stats::astral_imprisonment_prison)
+            .with_states(crate::StateRow::always(
+                crate::State::OUT_OF_GAME.union(crate::State::INVULNERABLE),
+            ))
     },
     EffectDef {
         harmful: true,

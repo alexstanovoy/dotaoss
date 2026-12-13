@@ -121,36 +121,6 @@ impl CrystalMaidenState {
         } = self;
         freezing_field_dwell.is_empty() && clone_hops.is_empty()
     }
-
-    /// Advances Scepter Freezing Field dwell timers and returns enemies reaching `limit` ticks.
-    pub fn advance_dwell(&mut self, caster: Entity, enemies: &[Entity], limit: u16) -> Vec<Entity> {
-        if limit == 0 {
-            return Vec::new();
-        }
-        self.freezing_field_dwell
-            .retain(|d| d.caster != caster || enemies.contains(&d.target));
-        let mut due = Vec::new();
-        for &target in enemies {
-            if let Some(d) = self
-                .freezing_field_dwell
-                .iter_mut()
-                .find(|d| d.caster == caster && d.target == target)
-            {
-                d.ticks_inside = d.ticks_inside.saturating_add(1);
-                if d.ticks_inside >= limit {
-                    d.ticks_inside = 0;
-                    due.push(target);
-                }
-            } else {
-                self.freezing_field_dwell.push(FreezingFieldDwell {
-                    caster,
-                    target,
-                    ticks_inside: 1,
-                });
-            }
-        }
-        due
-    }
 }
 
 impl StateHash for CrystalMaidenState {
