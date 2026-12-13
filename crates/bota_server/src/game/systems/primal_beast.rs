@@ -1078,21 +1078,8 @@ impl World {
                     _ => None,
                 })
             });
-            if self.broken(unit) {
-                if prev_stacks.is_some() {
-                    self.remove_stat_modifiers_where(unit, RemovalReason::Expired, |h| {
-                        h.kind.effect_id() == Ef::COLOSSAL
-                            || matches!(
-                                h.kind,
-                                Mk::StatBuff {
-                                    effect: Ef::TRAMPLE,
-                                    ..
-                                }
-                            )
-                    });
-                }
-                continue;
-            }
+            // Dota 7.42a: despite KV `IsBreakable=1`, live Break (Viper Strike, Silver Edge) does
+            // not disable Colossal's slow resistance or stacks.
             let hp_thresh = self.lv_int(unit, &COLOSSAL_V.hp_per_threshold, 0).max(1);
             let max_hp = self.stats.get(unit).map_or(0, |s| s.max_hp.to_int());
             let base_stacks = (max_hp / hp_thresh).clamp(0, i32::from(u16::MAX)) as u16;

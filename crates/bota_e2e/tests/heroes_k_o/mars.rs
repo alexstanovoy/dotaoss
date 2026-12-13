@@ -367,8 +367,11 @@ fn arena_of_blood_lets_a_glimpse_teleport_carry_its_prisoner_out() {
     let (outside, inside) = (s.view(foe).pos, arena_east(200));
     s.advance(5.s());
     s.hero(foe).at(inside).hold();
+    // Cast slightly off-center so Lv1 Pudge is inside the ring without taking exact-center
+    // Lv3 wall-spear hits (260 Magical/s) while Glimpse travels.
+    let center = inside + Vec2::from_ints(50, 0);
     s.hero(mars)
-        .cast_on(Ab::ARENA_OF_BLOOD, inside)
+        .cast_on(Ab::ARENA_OF_BLOOD, center)
         .until_cast();
     s.advance(0.4.s());
     s.hero(disruptor).cast_on(Ab::GLIMPSE, foe).until_cast();
@@ -382,7 +385,7 @@ fn arena_of_blood_lets_a_glimpse_teleport_carry_its_prisoner_out() {
             .iter()
             .any(|z| z.ability == Ab::ARENA_OF_BLOOD)
     );
-    assert!(!s.view(foe).pos.within(inside, Fixed::from_int(550)));
+    assert!(!s.view(foe).pos.within(center, Fixed::from_int(550)));
 }
 
 #[test]
@@ -390,7 +393,9 @@ fn arena_of_blood_lets_a_blink_out_and_holds_a_blink_in() {
     let (mut s, [mars, foe]) = mars_p(18, &[(Ab::ARENA_OF_BLOOD, 3)], 200);
     s.hero(foe).item(ItemId::BLINK_DAGGER);
 
-    let center = s.view(foe).pos;
+    // Offset the Arena center slightly so foe is inside the ring without standing on the exact
+    // center where Dota 7.42a's wall-spear check triggers and puts Blink Dagger on damage cooldown.
+    let center = s.view(foe).pos + Vec2::from_ints(50, 0);
     let out = center + Vec2::from_ints(1000, 0);
     s.hero(mars)
         .cast_on(Ab::ARENA_OF_BLOOD, center)
@@ -585,4 +590,52 @@ fn mars_dauntless_hp_regen_does_not_explode_with_regen_amp() {
 
     s.advance(0.7.s());
     assert!(s.view(mars).hp_regen < Fixed::from_int(250));
+}
+
+/// Dota 7.42a: Arena of Blood (`radius 550`, `spear_distance_from_wall 160`) cast centered on the
+/// exact position of an enemy hero triggers wall-spear hits once per second (Lv1 `spear_damage = 80`
+/// Magical, two hits in 1.5s -> `2 * ceil(80 * (1 - 0.295)) = 114` damage, net `-106` HP with Doom's
+/// regen), while an enemy standing off-center well inside the ring takes zero wall-spear damage.
+#[test]
+fn mars_arena_of_blood_exact_center_takes_wall_spear_damage() {
+    let (mut s, [mars, doom]) = TestServer::arena([
+        Seat::rad(HeroId::MARS)
+            .at(ARENA_WEST)
+            .level(20)
+            .learn(Ab::ARENA_OF_BLOOD, 1)
+            .disarmed(),
+        Seat::dire(HeroId::DOOM_BRINGER)
+            .at(arena_east(320))
+            .level(11)
+            .disarmed(),
+    ])
+    .passive()
+    .build();
+
+    s.advance(0.2.s());
+    let center = s.observe(doom).pos.into_inner();
+    let mr_bp = s.view(doom).magic_resist_bp();
+    let expected_hit = bota_core::Damage::whole(80)
+        .mitigate(bota_proto::DamageKind::Magical, Fixed::ZERO, mr_bp)
+        .ceil();
+    let hp_before = s.observe(doom).hp;
+    let mark = s.checkpoint();
+    s.hero(mars).cast_on(Ab::ARENA_OF_BLOOD, center);
+    s.advance(1.5.s());
+
+    // Formation completes at 0.3s (cast point 0.2s + formation 0.1s), firing two spear hits in 1.5s.
+    s.observe_damage_since(mark, doom)
+        .by_ability(Ab::ARENA_OF_BLOOD)
+        .assert_eq(expected_hit * 2);
+    assert!(s.view(doom).hp < hp_before.value());
+
+    // Negative control: 50u off-center is 500u from the wall (> 160u) and takes zero spear damage.
+    s.hero(mars).refresh_hero(true, true);
+    s.hero(doom).at(center + Vec2::from_ints(50, 0)).hold();
+    let mark_off = s.checkpoint();
+    s.hero(mars).cast_on(Ab::ARENA_OF_BLOOD, center);
+    s.advance(1.5.s());
+    s.observe_damage_since(mark_off, doom)
+        .by_ability(Ab::ARENA_OF_BLOOD)
+        .assert_eq(0);
 }

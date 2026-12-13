@@ -21,7 +21,7 @@ fn pudge(dx: i32) -> Seat {
 }
 
 #[test]
-fn colossal_innate_grants_slow_resist_and_respects_break() {
+fn colossal_innate_grants_slow_resist_and_persists_under_break() {
     let (mut s, [pb, foe]) = arena([
         pb().level(15),
         Seat::dire(HeroId::VENOMANCER)
@@ -37,7 +37,9 @@ fn colossal_innate_grants_slow_resist_and_respects_break() {
         .until_hit();
     assert!(s.view(pb).move_speed > base_ms * Fixed::from_ratio(55, 100));
     s.apply_pure_break(pb);
-    s.wait_effect_end(pb, Ef::COLOSSAL);
+    s.advance(0.2.s());
+    s.expect_status(pb, StatusFlags::BROKEN);
+    s.expect_effect(pb, Ef::COLOSSAL);
 }
 
 #[test]
@@ -492,4 +494,37 @@ fn primal_beast_onslaught_sets_disarmed_and_phased() {
 
     s.observe(pb).disarmed.assert_true();
     s.observe(pb).phased.assert_true();
+}
+
+/// Dota 7.42a: Primal Beast's Colossal retains its slow resistance while Broken by Viper Strike
+/// (`1920` max HP -> `19` stacks -> `10% + 19 * 0.75% = 24.25%` slow resistance, yielding ~154 MS
+/// instead of ~103.7 MS under Lv3 Viper Strike).
+#[test]
+fn primal_beast_colossal_retains_slow_resistance_under_break() {
+    let (mut s, [viper, pb]) = TestServer::arena([
+        Seat::rad(HeroId::VIPER)
+            .level(18)
+            .learn(Ab::VIPER_STRIKE, 3)
+            .no_auto_attack(),
+        Seat::dire(HeroId::PRIMAL_BEAST)
+            .east(220)
+            .level(15)
+            .no_auto_attack(),
+    ])
+    .facing_each_other()
+    .passive()
+    .build();
+
+    s.advance(0.2.s());
+    s.hero(viper).cast_on(Ab::VIPER_STRIKE, pb);
+    s.advance(1.35.s());
+
+    s.observe(pb).broken.assert_true();
+    // Base MS 305; at this tick Lv3 Viper Strike's decaying slow is 66% (without Colossal:
+    // 305 * 34 / 100 = 103.7 MS). Colossal at 1920 max HP has 19 stacks -> 10% + 19 * 0.75%
+    // = 24.25% (2425 bp) slow resistance -> effective slow 6600 * 7575 / 10000 = 4999 bp ->
+    // 305 * 5001 / 10000 = 152.5305 MS.
+    s.observe(pb)
+        .move_speed
+        .assert_eq(Fixed::from_ratio(305 * 5001, 10_000));
 }

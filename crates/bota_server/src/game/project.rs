@@ -3410,7 +3410,9 @@ impl World {
         };
         (remaining > 0).then(|| BarrierView {
             kind: match kind {
-                bota_core::BarrierKind::Physical => bota_proto::BarrierKind::Physical,
+                bota_core::BarrierKind::Physical | bota_core::BarrierKind::PhysicalAttack => {
+                    bota_proto::BarrierKind::Physical
+                }
                 bota_core::BarrierKind::Magical => bota_proto::BarrierKind::Magical,
                 bota_core::BarrierKind::All => bota_proto::BarrierKind::All,
             },

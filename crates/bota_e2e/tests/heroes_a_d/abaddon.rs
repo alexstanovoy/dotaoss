@@ -534,8 +534,10 @@ fn abaddon_curse_of_avernus_applies_to_enemy_towers() {
     s.expect_effect(tower, Ef::CURSE_OF_AVERNUS_DEBUFF);
 }
 
+/// Dota 7.42a: Mist Coil self-damage (`320 * 40% = 128` Pure at Lv4) is amplified by incoming
+/// damage amplification (Lv3 Flesh Golem `+30%`: `ceil(128 * 1.30) = 167`).
 #[test]
-fn abaddon_mist_coil_health_cost_ignores_incoming_damage_amplification() {
+fn abaddon_mist_coil_self_damage_is_amplified_by_incoming_damage_amp() {
     let (mut s, [a, und]) = TestServer::arena([
         Seat::rad(HeroId::ABADDON)
             .level(7)
@@ -555,13 +557,10 @@ fn abaddon_mist_coil_health_cost_ignores_incoming_damage_amplification() {
         .attack(a)
         .until_effect(a, Ef::FLESH_GOLEM_PLAGUE)
         .hold();
-    assert_eq!(
-        s.hero(a)
-            .cast_on(Ab::MIST_COIL, und)
-            .until_hit_on(a)
-            .amounts_on(a),
-        [128]
-    );
+    let mark = s.checkpoint();
+    s.hero(a).cast_on(Ab::MIST_COIL, und).until_hit_on(a);
+    // 320 * 40% = 128 Pure; Flesh Golem Lv3 (+30% incoming): 128 * 13000 / 10000 = 166.4 -> 167.
+    s.observe_damage_since(mark, a).assert_eq(167);
 }
 
 #[test]

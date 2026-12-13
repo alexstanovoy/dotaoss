@@ -804,7 +804,9 @@ impl World {
                         }
                     }
                     next_trapped.push(e);
-                    if !cur.within(arena.center, spear_thresh) {
+                    // Dota 7.42a: the wall-spear check also triggers at the exact center
+                    // (`cur == arena.center`) where the radial displacement vector is zero.
+                    if cur == arena.center || !cur.within(arena.center, spear_thresh) {
                         let ready = arena
                             .spear_cooldowns
                             .iter()

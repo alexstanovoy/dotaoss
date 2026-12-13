@@ -495,14 +495,19 @@ fn tempest_double_cloning_hp_mp_abilities_duration_recast_and_reset() {
         .until_cast();
     assert!(!s.view(arc).ability_ready(Ab::MAGNETIC_FIELD));
 
-    // Full HP/MP summon copies levels/ranks with fresh 0 CDs.
+    // Full HP/MP summon copies current pools and levels/ranks with fresh 0 CDs; at level 25 with
+    // unspent points on main, Dota 7.42a grants the Double all 7 automatic Attribute Bonus ranks
+    // (+14 STR -> +280 max HP).
     let d_full = summon_double(&mut s, arc);
     let dv = s.unit_view(d_full);
+    let auto_hp_bonus = i32::from(rules::auto_attribute_bonus_ranks(s.view(arc).level))
+        * rules::ATTRIBUTE_BONUS_POINTS
+        * rules::HP_PER_STRENGTH;
     assert_eq!(
         (dv.hp, dv.max_hp, dv.level, dv.hero),
         (
-            dv.max_hp,
-            s.view(arc).max_hp,
+            s.view(arc).hp,
+            s.view(arc).max_hp + auto_hp_bonus,
             s.view(arc).level,
             Some(HeroId::ARC_WARDEN)
         )
@@ -1127,4 +1132,36 @@ fn arc_warden_tempest_double_inherits_main_hero_bkb_duration_tier() {
         .unwrap()
         .id;
     assert_eq!(s.unit_view(d).effect_duration(bkb_id), Some(7.s()));
+}
+
+/// Dota 7.42a: leveling a newly spawned Tempest Double up to its caster's level grants the
+/// automatic `special_bonus_attributes` ranks on empty levels (`15, 16, 17` -> 3 ranks = `+6` all
+/// stats at level 18).
+/// Main Lv18 Arc Warden (0 attribute bonus):
+/// - `max_hp = 200 + 20 * floor(20 + 17 * 2.2) = 1340`
+/// - `max_mana = 75 + 12 * floor(24 + 17 * 2.6) = 891`
+///
+/// Tempest Double (+6 STR, +6 INT):
+/// - `max_hp = 1340 + 6 * 20 = 1460`
+/// - `max_mana = 891 + 6 * 12 = 963`
+#[test]
+fn tempest_double_gains_free_attributes_at_level_eighteen() {
+    let (mut s, [arc, _]) = TestServer::arena([
+        Seat::rad(HeroId::ARC_WARDEN)
+            .level(18)
+            .learn(Ab::TEMPEST_DOUBLE, 1)
+            .passive(),
+        Seat::dire(HeroId::SVEN).east(1500).passive(),
+    ])
+    .build();
+    s.observe(arc).max_hp.assert_eq(1340);
+    s.observe(arc).max_mana.assert_eq(891);
+    s.hero(arc)
+        .cast_on(Ab::TEMPEST_DOUBLE, arena_east(100))
+        .until_cast();
+    let double = s.summoned(arc, Ab::TEMPEST_DOUBLE, "npc_dota_hero_arc_warden", 0);
+    s.observe(double).max_hp.assert_eq(1460);
+    s.observe(double).max_mana.assert_eq(963);
+    s.observe(double).hp.assert_eq(1340);
+    s.observe(double).mana.assert_eq(891);
 }

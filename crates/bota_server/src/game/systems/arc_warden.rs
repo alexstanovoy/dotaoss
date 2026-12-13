@@ -663,6 +663,11 @@ impl World {
         if let (Some(book), Some(&hero_level)) = (self.abilities.get(main), self.level.get(main)) {
             let mut book = book.clone();
             book.slots.iter_mut().for_each(|slot| slot.cooldown = 0);
+            // Dota 7.42a: leveling the newly created Tempest Double up to the caster's level
+            // auto-levels `special_bonus_attributes` on the empty levels (15..=17, 19..=22).
+            book.attribute_bonus = book
+                .attribute_bonus
+                .max(rules::auto_attribute_bonus_ranks(hero_level.0));
             self.abilities.insert(body, book);
             self.level.insert(body, hero_level);
         }

@@ -182,12 +182,9 @@ fn bota_bug_wandering_waters_speed_stays_inside_stream() {
 }
 
 /// Dota 7.42a lets Shadow Wave's physical spell damage bypass Resonant Pulse's attack barrier.
-/// `bota` gives the shield `BarrierKind::Physical` at
-/// `crates/bota_server/src/game/systems/void_spirit.rs:305`. Its damage-type check at
-/// `crates/bota_server/src/game/systems/hitting.rs:3336` absorbs physical spells too.
+/// Resonant Pulse grants `BarrierKind::PhysicalAttack`, absorbing physical attacks only.
 /// Bug class: barrier damage eligibility.
 #[test]
-#[ignore = "pv3 RED: W26 rulings on Dota-bug pins"]
 fn bota_bug_resonant_pulse_lets_physical_spell_damage_through() {
     let (mut s, [void_spirit, dazzle]) = TestServer::arena([
         Seat::rad(HeroId::VOID_SPIRIT)

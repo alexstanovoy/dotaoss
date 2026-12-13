@@ -1106,26 +1106,31 @@ fn meepo_geomancy_grants_tree_hp_regen_near_trees() {
     assert!(s.view(meepo).hp_regen >= regen_open + Fixed::from_ratio(9, 10));
 }
 
+/// Dota 7.42a: Meepo's Shard Divided We Stand shares the full post-mitigation Dagon hit with a
+/// carried allied creep (Dagon 1: 400 Magical mitigated by Lv11 Meepo's MR -> Meepo and creep both
+/// take the mitigated hit, taking the 550-HP melee creep down to 268).
 #[test]
-fn meepo_shard_divided_we_stand_does_not_share_damage_with_carried_allied_creep() {
+fn meepo_shard_divided_we_stand_shares_damage_with_carried_allied_creep() {
     let (mut s, [meepo, foe]) = meepo_passive(400, 11, &[], 1);
     s.hero(foe).item(ItemId::DAGON);
     s.hero(meepo).shard();
-    let creep = s.spawn_demo_melee_creep(meepo, Team::Radiant, arena_east(80));
+    let creep = s.spawn_demo_melee_creep(meepo, Team::Radiant, arena_east(150));
+    s.advance(33.ms());
     let creep_hp0 = s.unit_view(creep).hp;
+    let meepo_mr_bp = s.view(meepo).magic_resist_bp();
     s.hero(meepo)
         .cast_on(Ab::DIVIDED_WE_STAND, creep)
         .until_cast();
     s.expect_effect(meepo, Ef::FLING_CARRIER);
     s.expect_effect(creep, Ef::FLING_CARRIED);
 
-    let log = s.measure(meepo, |s| {
-        s.hero(foe).use_item_on(ItemId::DAGON, meepo).until_hit();
-    });
-    let full_dmg = log.damaged(meepo).amounts();
-    assert!(full_dmg.len() == 1 && full_dmg[0] >= 260);
-    log.damaged(creep).assert_none();
-    assert_eq!(s.unit_view(creep).hp, creep_hp0);
+    let mark = s.checkpoint();
+    s.hero(foe).use_item_on(ItemId::DAGON, meepo).until_hit();
+    let expected_dmg = bota_core::Damage::whole(400)
+        .mitigate(DamageKind::Magical, Fixed::ZERO, meepo_mr_bp)
+        .ceil();
+    s.observe_damage_since(mark, meepo).assert_eq(expected_dmg);
+    s.observe_unit(creep).hp.assert_eq(creep_hp0 - expected_dmg);
 }
 
 #[test]

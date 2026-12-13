@@ -40,14 +40,25 @@ impl World {
         let self_pct = self.lv_int(caster, &MIST_COIL_V.self_damage_pct, level);
         let self_damage = (i64::from(damage_heal) * i64::from(self_pct) / 100) as i32;
         if self_damage > 0 {
-            let self_hit = Hit::health_cost(
+            // Dota 7.42a: Mist Coil's Pure self-damage is non-lethal (Note0), damages Aphotic
+            // Shield and other barriers before health (Note1), ignores outgoing spell amp and
+            // spell lifesteal, pierces Debuff Immunity, and is amplified by incoming damage
+            // amplification (e.g. Flesh Golem +30%: 128 -> 167).
+            let mut self_hit = Hit::spell(
                 Some(caster),
                 Some(Inflictor::Ability(Ab::MIST_COIL)),
                 caster,
                 self_damage,
                 Dk::Pure,
+                rules::NOMINAL_BP,
             )
-            .with_removal(true);
+            .with_flags(
+                bota_core::DamageFlags::NON_LETHAL
+                    .union(bota_core::DamageFlags::NO_SPELL_AMPLIFICATION)
+                    .union(bota_core::DamageFlags::NO_SPELL_LIFESTEAL),
+            );
+            self_hit.spell = false;
+            self_hit.pierces_immunity = true;
             self.hits.push_back(self_hit);
         }
         let speed = self

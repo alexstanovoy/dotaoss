@@ -1274,6 +1274,24 @@ pub const ATTRIBUTE_BONUS_LEVELS_APART: u8 = 2;
 /// Points of every attribute a level of the Attribute Bonus adds: `value 2
 /// 4 6 ... 14`.
 pub const ATTRIBUTE_BONUS_POINTS: i32 = 2;
+/// Hero levels on which Dota 7.42a automatically levels `special_bonus_attributes` for a standard
+/// four-ability hero (`15, 16, 17, 19, 20, 21, 22`; seven ranks total).
+pub const AUTO_ATTRIBUTE_BONUS_LEVELS: [u8; ATTRIBUTE_BONUS_MAX_LEVEL as usize] =
+    [15, 16, 17, 19, 20, 21, 22];
+
+/// Automatic `special_bonus_attributes` ranks granted by reaching `hero_level` (e.g. when
+/// Dota 7.42a levels a newly spawned Tempest Double up to its caster's level).
+pub const fn auto_attribute_bonus_ranks(hero_level: u8) -> u8 {
+    let mut ranks = 0u8;
+    let mut i = 0usize;
+    while i < AUTO_ATTRIBUTE_BONUS_LEVELS.len() {
+        if hero_level >= AUTO_ATTRIBUTE_BONUS_LEVELS[i] {
+            ranks += 1;
+        }
+        i += 1;
+    }
+    ranks
+}
 
 const _: () = {
     assert!(TALENT_LEVELS.len() * 2 == bota_proto::TalentSlot::COUNT as usize);
