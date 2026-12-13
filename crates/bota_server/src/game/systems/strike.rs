@@ -1783,7 +1783,6 @@ impl World {
             {
                 self.on_attack_landed_troll_warlord(by, on);
             }
-            self.on_attack_landed_bex(by, on);
             if !self.foes(by, on) {
                 self.consume_overpower_charge(by);
                 if self.structure(on)
@@ -1794,6 +1793,7 @@ impl World {
                 }
                 continue;
             }
+            self.on_attack_landed_bex(by, on);
             self.on_attack_landed_demonicon_warrior(by, on);
             if let Some(item) = blow.riders.echo_slow_item {
                 self.on_attack_landed_echo_sabre(by, on, item);

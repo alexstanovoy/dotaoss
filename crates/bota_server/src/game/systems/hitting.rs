@@ -3504,97 +3504,95 @@ fn spend_barrier(
 ) -> Damage {
     let target = spending.target();
     let shatter = matches!(spending, BarrierSpend::Shatter(_));
-    let absorbed = if tier == BarrierKind::All
-        && let Some(soaked) =
-            super::bex::HowlingMassState::try_absorb(bex_masses, &held.kind, target, taken)
-    {
-        soaked
-    } else {
-        match &mut held.kind {
-            ModifierKind::StatMod {
-                effect: EffectId::MARCI_BODYGUARD_BARRIER,
-                ..
-            } if tier == BarrierKind::All => {
-                super::marci::BodyguardBarrier::absorb(bodyguard, held.source, target, taken)
+    let absorbed = match &mut held.kind {
+        ModifierKind::StatMod {
+            effect: EffectId::MARCI_BODYGUARD_BARRIER,
+            ..
+        } if tier == BarrierKind::All => {
+            super::marci::BodyguardBarrier::absorb(bodyguard, held.source, target, taken)
+        }
+        ModifierKind::StatMod { effect, .. }
+            if tier == BarrierKind::All && super::bex::HowlingMassState::is_barrier(*effect) =>
+        {
+            super::bex::HowlingMassState::absorb(bex_masses, target, taken)
+        }
+        ModifierKind::Spell {
+            ability, amount, ..
+        } if tier == BarrierKind::Magical && super::bubble::is_bubble(*ability) => {
+            let mut remaining = i32::from(*amount);
+            let absorbed = soak_capacity(&mut remaining, &mut held.damage_fraction, taken);
+            if remaining == 0 && *amount != 0 {
+                triggers.push(HitTrigger::SpentBubble(target));
             }
-            ModifierKind::Spell {
-                ability, amount, ..
-            } if tier == BarrierKind::Magical && super::bubble::is_bubble(*ability) => {
-                let mut remaining = i32::from(*amount);
-                let absorbed = soak_capacity(&mut remaining, &mut held.damage_fraction, taken);
-                if remaining == 0 && *amount != 0 {
-                    triggers.push(HitTrigger::SpentBubble(target));
-                }
-                *amount = remaining as u16;
-                absorbed
-            }
-            ModifierKind::ItemBuff {
-                item,
-                index,
-                amount,
-                ..
-            } if shatter || tier != BarrierKind::All => {
-                let kind = match tier {
-                    BarrierKind::Magical => DamageKind::Magical,
-                    BarrierKind::Physical => DamageKind::Physical,
-                    BarrierKind::All => DamageKind::Pure,
+            *amount = remaining as u16;
+            absorbed
+        }
+        ModifierKind::ItemBuff {
+            item,
+            index,
+            amount,
+            ..
+        } if shatter || tier != BarrierKind::All => {
+            let kind = match tier {
+                BarrierKind::Magical => DamageKind::Magical,
+                BarrierKind::Physical => DamageKind::Physical,
+                BarrierKind::All => DamageKind::Pure,
+            };
+            absorb_item_barrier(
+                taken,
+                kind,
+                *item,
+                *index,
+                (amount, &mut held.damage_fraction),
+                &mut held.ticks_left,
+            )
+        }
+        ModifierKind::Barrier {
+            effect,
+            kind,
+            remaining,
+            ..
+        } if *kind == tier => {
+            let effect = *effect;
+            let absorbed = if shatter {
+                soak_capacity(remaining, &mut held.damage_fraction, taken)
+            } else {
+                let incoming = if effect == EffectId::FLAME_GUARD {
+                    taken.percent(EMBER_SPIRIT_FLAME_GUARD_V.shield_pct_absorb.first().int())
+                } else {
+                    taken
                 };
-                absorb_item_barrier(
-                    taken,
-                    kind,
-                    *item,
-                    *index,
-                    (amount, &mut held.damage_fraction),
+                absorb_capacity_barrier(
+                    incoming,
+                    effect,
+                    (remaining, &mut held.damage_fraction),
                     &mut held.ticks_left,
                 )
-            }
-            ModifierKind::Barrier {
-                effect,
-                kind,
-                remaining,
-                ..
-            } if *kind == tier => {
-                let effect = *effect;
-                let absorbed = if shatter {
-                    soak_capacity(remaining, &mut held.damage_fraction, taken)
-                } else {
-                    let incoming = if effect == EffectId::FLAME_GUARD {
-                        taken.percent(EMBER_SPIRIT_FLAME_GUARD_V.shield_pct_absorb.first().int())
-                    } else {
-                        taken
-                    };
-                    absorb_capacity_barrier(
-                        incoming,
-                        effect,
-                        (remaining, &mut held.damage_fraction),
-                        &mut held.ticks_left,
-                    )
-                };
-                if let BarrierSpend::Hit { reflected, .. } = spending
-                    && absorbed > Damage::ZERO
-                {
-                    triggers.push(HitTrigger::BarrierAbsorbed {
-                        target,
-                        effect,
-                        absorbed,
-                        reflected,
-                        depleted: crate::game::depleted_kit_barrier(held),
-                    });
-                }
-                absorbed
-            }
-            ModifierKind::ItemInvis {
-                magic_barrier_left, ..
-            } if tier == BarrierKind::Magical => {
-                soak_capacity(magic_barrier_left, &mut held.damage_fraction, taken)
-            }
-            ModifierKind::RuneShield { left } | ModifierKind::ConsecratedBarrier { left, .. }
-                if tier == BarrierKind::All =>
+            };
+            if let BarrierSpend::Hit { reflected, .. } = spending
+                && absorbed > Damage::ZERO
             {
-                soak_capacity(left, &mut held.damage_fraction, taken)
+                triggers.push(HitTrigger::BarrierAbsorbed {
+                    target,
+                    effect,
+                    absorbed,
+                    reflected,
+                    depleted: crate::game::depleted_kit_barrier(held),
+                });
             }
-            _ => return taken,
+            absorbed
         }
+        ModifierKind::ItemInvis {
+            magic_barrier_left, ..
+        } if tier == BarrierKind::Magical => {
+            soak_capacity(magic_barrier_left, &mut held.damage_fraction, taken)
+        }
+        ModifierKind::RuneShield { left } | ModifierKind::ConsecratedBarrier { left, .. }
+            if tier == BarrierKind::All =>
+        {
+            soak_capacity(left, &mut held.damage_fraction, taken)
+        }
+        _ => return taken,
     };
     taken.subtract(absorbed)
 }
