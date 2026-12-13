@@ -102,8 +102,6 @@ pub const MIRANA_STARFALL: AbilityData = AbilityData {
         V::plain_aoe("starfall_radius", &[D::of("675")]),
         V::plain_aoe("starfall_secondary_radius", &[D::of("675")]),
         V::plain("secondary_targets", &[D::of("1")]),
-        V::plain("starstruck_blind_pct", &[D::of("0")]),
-        V::plain("starstruck_duration", &[D::of("0")]),
         V::plain(
             "AbilityDuration",
             &[D::of("10"), D::of("10"), D::of("10"), D::of("10")],
@@ -127,10 +125,6 @@ pub struct MiranaStarfallValues {
     pub starfall_secondary_radius: Lv,
     /// `secondary_targets`.
     pub secondary_targets: Lv,
-    /// `starstruck_blind_pct`.
-    pub starstruck_blind_pct: Lv,
-    /// `starstruck_duration`.
-    pub starstruck_duration: Lv,
     /// `AbilityDuration`.
     pub ability_duration: Lv,
 }
@@ -149,9 +143,7 @@ pub const MIRANA_STARFALL_V: MiranaStarfallValues = MiranaStarfallValues {
     starfall_radius: Lv::plain(&MIRANA_STARFALL.values[3]),
     starfall_secondary_radius: Lv::plain(&MIRANA_STARFALL.values[4]),
     secondary_targets: Lv::plain(&MIRANA_STARFALL.values[5]),
-    starstruck_blind_pct: Lv::plain(&MIRANA_STARFALL.values[6]),
-    starstruck_duration: Lv::plain(&MIRANA_STARFALL.values[7]),
-    ability_duration: Lv::plain(&MIRANA_STARFALL.values[8]),
+    ability_duration: Lv::plain(&MIRANA_STARFALL.values[6]),
 };
 
 pub const MIRANA_ARROW: AbilityData = AbilityData {

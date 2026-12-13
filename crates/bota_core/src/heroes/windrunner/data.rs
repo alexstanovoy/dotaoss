@@ -417,7 +417,6 @@ pub const WINDRUNNER_FOCUSFIRE: AbilityData = AbilityData {
         V::plain("focusfire_fire_on_the_move", &[D::of("1")]),
         V::plain("focusfire_attack_effectiveness", &[D::of("75")]),
         V::plain("process_procs", &[D::of("1")]),
-        V::plain("is_unfocused", &[D::of("0")]),
         V::with(
             "cooldown_reduction_per_kill",
             &[D::of("0")],
@@ -426,7 +425,6 @@ pub const WINDRUNNER_FOCUSFIRE: AbilityData = AbilityData {
                 Bonus::Add(&[D::of("16")]),
             )],
         ),
-        V::plain("bonus_range", &[D::of("0")]),
         V::plain("unfocused_cancel_initial_cooldown", &[D::of("0.5")]),
     ],
     ..AbilityData::DEFAULT
@@ -447,12 +445,8 @@ pub struct WindrunnerFocusfireValues {
     pub focusfire_attack_effectiveness: Lv,
     /// `process_procs`.
     pub process_procs: Lv,
-    /// `is_unfocused`.
-    pub is_unfocused: Lv,
     /// `cooldown_reduction_per_kill`.
     pub cooldown_reduction_per_kill: Lv,
-    /// `bonus_range`.
-    pub bonus_range: Lv,
     /// `unfocused_cancel_initial_cooldown`.
     pub unfocused_cancel_initial_cooldown: Lv,
 }
@@ -468,13 +462,11 @@ pub const WINDRUNNER_FOCUSFIRE_V: WindrunnerFocusfireValues = WindrunnerFocusfir
     focusfire_fire_on_the_move: Lv::plain(&WINDRUNNER_FOCUSFIRE.values[3]),
     focusfire_attack_effectiveness: Lv::plain(&WINDRUNNER_FOCUSFIRE.values[4]),
     process_procs: Lv::plain(&WINDRUNNER_FOCUSFIRE.values[5]),
-    is_unfocused: Lv::plain(&WINDRUNNER_FOCUSFIRE.values[6]),
     cooldown_reduction_per_kill: Lv::new(
-        &WINDRUNNER_FOCUSFIRE.values[7],
+        &WINDRUNNER_FOCUSFIRE.values[6],
         &[R::talent(6, "special_bonus_unique_windranger_2")],
     ),
-    bonus_range: Lv::plain(&WINDRUNNER_FOCUSFIRE.values[8]),
-    unfocused_cancel_initial_cooldown: Lv::plain(&WINDRUNNER_FOCUSFIRE.values[9]),
+    unfocused_cancel_initial_cooldown: Lv::plain(&WINDRUNNER_FOCUSFIRE.values[7]),
 };
 
 pub const WINDRUNNER_TAILWIND: AbilityData = AbilityData {

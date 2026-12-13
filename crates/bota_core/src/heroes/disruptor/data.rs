@@ -130,7 +130,6 @@ pub const DISRUPTOR_THUNDER_STRIKE: AbilityData = AbilityData {
         V::plain("slow_duration", &[D::of("0.3")]),
         V::plain("slow_amount", &[D::of("100")]),
         V::plain("shard_ground_delay", &[D::of("4")]),
-        V::plain("hits_units_inside_kinetic", &[D::of("0")]),
     ],
     ..AbilityData::DEFAULT
 };
@@ -154,8 +153,6 @@ pub struct DisruptorThunderStrikeValues {
     pub slow_amount: Lv,
     /// `shard_ground_delay`.
     pub shard_ground_delay: Lv,
-    /// `hits_units_inside_kinetic`.
-    pub hits_units_inside_kinetic: Lv,
 }
 
 /// The values of [`DISRUPTOR_THUNDER_STRIKE`].
@@ -186,7 +183,6 @@ pub const DISRUPTOR_THUNDER_STRIKE_V: DisruptorThunderStrikeValues = DisruptorTh
     slow_duration: Lv::plain(&DISRUPTOR_THUNDER_STRIKE.values[5]),
     slow_amount: Lv::plain(&DISRUPTOR_THUNDER_STRIKE.values[6]),
     shard_ground_delay: Lv::plain(&DISRUPTOR_THUNDER_STRIKE.values[7]),
-    hits_units_inside_kinetic: Lv::plain(&DISRUPTOR_THUNDER_STRIKE.values[8]),
 };
 
 pub const DISRUPTOR_GLIMPSE: AbilityData = AbilityData {

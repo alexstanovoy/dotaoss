@@ -352,7 +352,6 @@ pub const TROLL_WARLORD_FERVOR: AbilityData = AbilityData {
             )],
         ),
         V::plain("max_stacks", &[D::of("10")]),
-        V::plain("stack_limit_during_battle_trance", &[D::of("0")]),
         V::with(
             "extra_attack_chance_per_stack",
             &[D::of("0")],
@@ -379,8 +378,6 @@ pub struct TrollWarlordFervorValues {
     pub attack_speed: Lv,
     /// `max_stacks`.
     pub max_stacks: Lv,
-    /// `stack_limit_during_battle_trance`.
-    pub stack_limit_during_battle_trance: Lv,
     /// `extra_attack_chance_per_stack`.
     pub extra_attack_chance_per_stack: Lv,
     /// `base_chance`.
@@ -396,10 +393,9 @@ pub const TROLL_WARLORD_FERVOR_V: TrollWarlordFervorValues = TrollWarlordFervorV
         &[R::talent(3, "special_bonus_unique_troll_warlord_5")],
     ),
     max_stacks: Lv::plain(&TROLL_WARLORD_FERVOR.values[1]),
-    stack_limit_during_battle_trance: Lv::plain(&TROLL_WARLORD_FERVOR.values[2]),
-    extra_attack_chance_per_stack: Lv::new(&TROLL_WARLORD_FERVOR.values[3], &[R::Shard]),
-    base_chance: Lv::new(&TROLL_WARLORD_FERVOR.values[4], &[R::Shard]),
-    range_buffer: Lv::new(&TROLL_WARLORD_FERVOR.values[5], &[R::Shard]),
+    extra_attack_chance_per_stack: Lv::new(&TROLL_WARLORD_FERVOR.values[2], &[R::Shard]),
+    base_chance: Lv::new(&TROLL_WARLORD_FERVOR.values[3], &[R::Shard]),
+    range_buffer: Lv::new(&TROLL_WARLORD_FERVOR.values[4], &[R::Shard]),
 };
 
 pub const TROLL_WARLORD_BERSERKERS_RAGE: AbilityData = AbilityData {
@@ -528,8 +524,6 @@ pub const TROLL_WARLORD_BATTLE_TRANCE: AbilityData = AbilityData {
             &[D::of("15"), D::of("20"), D::of("25")],
         ),
         V::plain_aoe("range", &[D::of("900")]),
-        V::plain("stack_limit_tooltip", &[D::of("0")]),
-        V::plain("ignore_attack_speed_limit", &[D::of("0")]),
         V::with(
             "strong_dispel",
             &[D::of("0")],
@@ -559,10 +553,6 @@ pub struct TrollWarlordBattleTranceValues {
     pub status_resistance: Lv,
     /// `range`.
     pub range: Lv,
-    /// `stack_limit_tooltip`.
-    pub stack_limit_tooltip: Lv,
-    /// `ignore_attack_speed_limit`.
-    pub ignore_attack_speed_limit: Lv,
     /// `strong_dispel`.
     pub strong_dispel: Lv,
 }
@@ -586,10 +576,8 @@ pub const TROLL_WARLORD_BATTLE_TRANCE_V: TrollWarlordBattleTranceValues =
         movement_speed: Lv::plain(&TROLL_WARLORD_BATTLE_TRANCE.values[4]),
         status_resistance: Lv::plain(&TROLL_WARLORD_BATTLE_TRANCE.values[5]),
         range: Lv::plain(&TROLL_WARLORD_BATTLE_TRANCE.values[6]),
-        stack_limit_tooltip: Lv::plain(&TROLL_WARLORD_BATTLE_TRANCE.values[7]),
-        ignore_attack_speed_limit: Lv::plain(&TROLL_WARLORD_BATTLE_TRANCE.values[8]),
         strong_dispel: Lv::new(
-            &TROLL_WARLORD_BATTLE_TRANCE.values[9],
+            &TROLL_WARLORD_BATTLE_TRANCE.values[7],
             &[R::talent(6, "special_bonus_unique_troll_warlord_4")],
         ),
     };

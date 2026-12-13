@@ -713,9 +713,9 @@ pub(crate) static ITEM_ROWS: &[ItemDef] = &[
         ..from(&ITEM_CHEESE)
     },
     // Royale with Cheese (shown as Block of Cheese): built, with no recipe scroll, when a bag holds
-    // three Greater Healing Lotuses and a Cheese (Liquipedia, *Block of Cheese*, since 7.33; the
-    // script has no recipe for it). Eaten at once by its holder alone. Its damage barrier (shield
-    // 500, regeneration 100 a second) is not modelled yet.
+    // three Greater Healing Lotuses and a Cheese (the script has no recipe for it). Eaten at once
+    // by its holder alone; its Savory Shield damage barrier and idle regeneration are applied in
+    // `bota_server` (`lotus.rs` and `item_runtime/neutral.rs`).
     ItemDef {
         spends: Spends::One,
         charge_recipes: &[&[

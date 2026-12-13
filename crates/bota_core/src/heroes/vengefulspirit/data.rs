@@ -119,7 +119,6 @@ pub const VENGEFULSPIRIT_MAGIC_MISSILE: AbilityData = AbilityData {
             )],
         ),
         V::plain("bounce_range_pct", &[D::of("75")]),
-        V::plain("damage_per_lasthit", &[D::of("0")]),
         V::with(
             "AbilityCooldown",
             &[D::of("14"), D::of("13"), D::of("12"), D::of("11")],
@@ -145,8 +144,6 @@ pub struct VengefulspiritMagicMissileValues {
     pub ability_cast_range: Lv,
     /// `bounce_range_pct`.
     pub bounce_range_pct: Lv,
-    /// `damage_per_lasthit`.
-    pub damage_per_lasthit: Lv,
     /// `AbilityCooldown`.
     pub ability_cooldown: Lv,
 }
@@ -168,9 +165,8 @@ pub const VENGEFULSPIRIT_MAGIC_MISSILE_V: VengefulspiritMagicMissileValues =
             )],
         ),
         bounce_range_pct: Lv::plain(&VENGEFULSPIRIT_MAGIC_MISSILE.values[4]),
-        damage_per_lasthit: Lv::plain(&VENGEFULSPIRIT_MAGIC_MISSILE.values[5]),
         ability_cooldown: Lv::new(
-            &VENGEFULSPIRIT_MAGIC_MISSILE.values[6],
+            &VENGEFULSPIRIT_MAGIC_MISSILE.values[5],
             &[R::talent(4, "special_bonus_unique_vengeful_spirit_5")],
         ),
     };

@@ -227,9 +227,10 @@ pub const POLICY: Policy = Policy {
             "SpeciallyAllowedInNeutralSlot",
             Fate::LeftOut(Reason::Unmodelled),
         ),
+        // Deprecated Meepo Pack Rat facet flag (all hero facets are deprecated in 7.42a).
         (
             "SpeciallyBannedFromNeutralSlot",
-            Fate::LeftOut(Reason::Unmodelled),
+            Fate::LeftOut(Reason::Retired),
         ),
         ("SubAbilityNames", Fate::LeftOut(Reason::ModelledElsewhere)),
         ("SuggestEarlygame", Fate::LeftOut(Reason::Presentation)),

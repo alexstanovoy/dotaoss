@@ -5,9 +5,8 @@
 //! `SpiritBear` role and `BearWealth` bag; while it is dead its bag waits in
 //! [`LoneDruidState`] and is handed to the next body, so what it carried survives.
 //!
-//! Not implemented, by design of this pass:
+//! Not implemented yet:
 //! - Fetch (Aghanim's Shard): the bear does not bring items or targets back to the druid.
-//! - Savage Roar's Shard effect is not applied.
 
 use bota_core::heroes::lone_druid::data::{
     LONE_DRUID_ENTANGLE_V, LONE_DRUID_SAVAGE_ROAR_V, LONE_DRUID_SPIRIT_BEAR_V,

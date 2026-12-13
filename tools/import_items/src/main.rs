@@ -40,6 +40,8 @@ mod value_policy;
 mod wave_rules;
 #[cfg(test)]
 mod wiring;
+#[cfg(test)]
+mod wiring_tables;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -600,7 +602,22 @@ mod tests {
                     continue;
                 };
                 for (key, value) in values {
-                    let has_base = matches!(value.get("value"), Some(Kv::Text(base)) if !base.trim().is_empty());
+                    let has_facet = value.block().is_some_and(|entries| {
+                        entries
+                            .iter()
+                            .any(|(k, _)| k.starts_with("special_bonus_facet_"))
+                    });
+                    let base_text = match value.get("value") {
+                        Some(Kv::Text(base)) if !base.trim().is_empty() => Some(base.trim()),
+                        _ => None,
+                    };
+                    let has_base = base_text.is_some();
+                    let base_nonzero = base_text.is_some_and(|raw| {
+                        let trimmed = raw.strip_prefix(['+', '=']).unwrap_or(raw);
+                        trimmed
+                            .split_whitespace()
+                            .any(|tok| crate::ability::ability_milli(tok).is_ok_and(|m| m != 0))
+                    });
                     let has_bonus = value.block().is_some_and(|entries| {
                         entries.iter().any(|(key, _)| {
                             key == "hero_levelup"
@@ -608,7 +625,9 @@ mod tests {
                                     && !key.starts_with("special_bonus_facet_"))
                         })
                     });
+                    let retired_facet_only = has_facet && !has_bonus && !base_nonzero;
                     if (has_base || has_bonus)
+                        && !retired_facet_only
                         && matches!(value.get("affected_by_aoe_increase"), Some(Kv::Text(flag)) if flag.trim() == "1")
                     {
                         marked.insert((ability.clone(), key.clone()));

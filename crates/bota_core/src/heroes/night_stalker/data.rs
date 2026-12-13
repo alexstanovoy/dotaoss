@@ -112,7 +112,6 @@ pub const NIGHT_STALKER_VOID: AbilityData = AbilityData {
         ),
         V::plain("movespeed_slow", &[D::of("50")]),
         V::plain("attackspeed_slow", &[D::of("50")]),
-        V::plain("invisible_damage_pers", &[D::of("0")]),
         V::plain("invisible_damage_tickrate", &[D::of("0.1")]),
         V::plain("max_level", &[D::of("4")]),
         V::with_aoe(
@@ -120,7 +119,6 @@ pub const NIGHT_STALKER_VOID: AbilityData = AbilityData {
             &[D::of("0")],
             &[("special_bonus_shard", Bonus::Add(&[D::of("400")]))],
         ),
-        V::plain_aoe("cast_radius_tooltip", &[D::of("0")]),
     ],
     ..AbilityData::DEFAULT
 };
@@ -140,16 +138,12 @@ pub struct NightStalkerVoidValues {
     pub movespeed_slow: Lv,
     /// `attackspeed_slow`.
     pub attackspeed_slow: Lv,
-    /// `invisible_damage_pers`.
-    pub invisible_damage_pers: Lv,
     /// `invisible_damage_tickrate`.
     pub invisible_damage_tickrate: Lv,
     /// `max_level`.
     pub max_level: Lv,
     /// `cast_radius`.
     pub cast_radius: Lv,
-    /// `cast_radius_tooltip`.
-    pub cast_radius_tooltip: Lv,
 }
 
 /// The values of [`NIGHT_STALKER_VOID`].
@@ -163,11 +157,9 @@ pub const NIGHT_STALKER_VOID_V: NightStalkerVoidValues = NightStalkerVoidValues 
     duration_night: Lv::plain(&NIGHT_STALKER_VOID.values[3]),
     movespeed_slow: Lv::plain(&NIGHT_STALKER_VOID.values[4]),
     attackspeed_slow: Lv::plain(&NIGHT_STALKER_VOID.values[5]),
-    invisible_damage_pers: Lv::plain(&NIGHT_STALKER_VOID.values[6]),
-    invisible_damage_tickrate: Lv::plain(&NIGHT_STALKER_VOID.values[7]),
-    max_level: Lv::plain(&NIGHT_STALKER_VOID.values[8]),
-    cast_radius: Lv::new(&NIGHT_STALKER_VOID.values[9], &[R::Shard]),
-    cast_radius_tooltip: Lv::plain(&NIGHT_STALKER_VOID.values[10]),
+    invisible_damage_tickrate: Lv::plain(&NIGHT_STALKER_VOID.values[6]),
+    max_level: Lv::plain(&NIGHT_STALKER_VOID.values[7]),
+    cast_radius: Lv::new(&NIGHT_STALKER_VOID.values[8], &[R::Shard]),
 };
 
 pub const NIGHT_STALKER_CRIPPLING_FEAR: AbilityData = AbilityData {

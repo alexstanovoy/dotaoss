@@ -115,9 +115,9 @@ pub const fn ticks_of_ms(ms: i32) -> u32 {
     rules::dota_ticks(bota_proto::GameSpan::from_millis(ms as u32))
 }
 
-/// The level a neutral spawned at `tick` holds its abilities at: one until
-/// 15:00, two until 30:00, three from then on. Level four is only ever given
-/// by taking a neutral over, which nothing in bota does.
+/// The level a wild neutral spawned at `tick` holds its abilities at: one until
+/// 15:00, two until 30:00, three from then on. Level four is only reached when
+/// a hero converts or upgrades a neutral (e.g. Chen's Aghanim's Shard).
 pub fn neutral_ability_level(tick: u32, schedule: impl Into<rules::MatchSchedule>) -> u8 {
     let schedule = schedule.into();
     let since = tick.saturating_sub(schedule.horn().index());
@@ -791,9 +791,8 @@ pub struct CastChance {
 /// What a neutral ability does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Spell {
-    /// Shown as the game shows it, and never going off: the neutral AI never
-    /// casts it ("does not attempt to cast this ability by default"), and
-    /// nothing in bota takes command of a neutral.
+    /// Placeholder for neutral abilities shown in the book without wild AI or
+    /// active spell logic (no live neutral ability currently uses this variant).
     Uncast,
     /// A passive that reaches nothing a neutral meets: an aura for the
     /// heroes of its own side, or for heals its allies cast.

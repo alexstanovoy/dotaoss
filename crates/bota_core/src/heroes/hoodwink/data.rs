@@ -118,8 +118,6 @@ pub const HOODWINK_ACORN_SHOT: AbilityData = AbilityData {
         V::plain("slow", &[D::of("100")]),
         V::plain("bounce_delay", &[D::of("0.1")]),
         V::plain("projectile_speed", &[D::of("2200")]),
-        V::plain("can_bounce_off_of_trees", &[D::of("0")]),
-        V::plain("bounces_after_tree_bounce", &[D::of("0")]),
         V::with(
             "AbilityCharges",
             &[D::of("0")],
@@ -153,10 +151,6 @@ pub struct HoodwinkAcornShotValues {
     pub bounce_delay: Lv,
     /// `projectile_speed`.
     pub projectile_speed: Lv,
-    /// `can_bounce_off_of_trees`.
-    pub can_bounce_off_of_trees: Lv,
-    /// `bounces_after_tree_bounce`.
-    pub bounces_after_tree_bounce: Lv,
     /// `AbilityCharges`.
     pub ability_charges: Lv,
 }
@@ -178,10 +172,8 @@ pub const HOODWINK_ACORN_SHOT_V: HoodwinkAcornShotValues = HoodwinkAcornShotValu
     slow: Lv::plain(&HOODWINK_ACORN_SHOT.values[6]),
     bounce_delay: Lv::plain(&HOODWINK_ACORN_SHOT.values[7]),
     projectile_speed: Lv::plain(&HOODWINK_ACORN_SHOT.values[8]),
-    can_bounce_off_of_trees: Lv::plain(&HOODWINK_ACORN_SHOT.values[9]),
-    bounces_after_tree_bounce: Lv::plain(&HOODWINK_ACORN_SHOT.values[10]),
     ability_charges: Lv::new(
-        &HOODWINK_ACORN_SHOT.values[11],
+        &HOODWINK_ACORN_SHOT.values[9],
         &[R::talent(
             6,
             "special_bonus_unique_hoodwink_acorn_shot_charges",
@@ -537,8 +529,6 @@ pub const HOODWINK_SHARPSHOOTER: AbilityData = AbilityData {
             )],
         ),
         V::plain("base_power", &[D::of("0.2")]),
-        V::plain("quick_draw_tooltip_pct_cooldown_reduction", &[D::of("0")]),
-        V::plain("quick_draw_tooltip_efficacy_pct", &[D::of("0")]),
         V::with(
             "pierce_debuff_immunity",
             &[D::of("0")],
@@ -588,10 +578,6 @@ pub struct HoodwinkSharpshooterValues {
     pub vision_radius_buffer: Lv,
     /// `base_power`.
     pub base_power: Lv,
-    /// `quick_draw_tooltip_pct_cooldown_reduction`.
-    pub quick_draw_tooltip_pct_cooldown_reduction: Lv,
-    /// `quick_draw_tooltip_efficacy_pct`.
-    pub quick_draw_tooltip_efficacy_pct: Lv,
     /// `pierce_debuff_immunity`.
     pub pierce_debuff_immunity: Lv,
     /// `pierce_units`.
@@ -636,17 +622,15 @@ pub const HOODWINK_SHARPSHOOTER_V: HoodwinkSharpshooterValues = HoodwinkSharpsho
         )],
     ),
     base_power: Lv::plain(&HOODWINK_SHARPSHOOTER.values[15]),
-    quick_draw_tooltip_pct_cooldown_reduction: Lv::plain(&HOODWINK_SHARPSHOOTER.values[16]),
-    quick_draw_tooltip_efficacy_pct: Lv::plain(&HOODWINK_SHARPSHOOTER.values[17]),
     pierce_debuff_immunity: Lv::new(
-        &HOODWINK_SHARPSHOOTER.values[18],
+        &HOODWINK_SHARPSHOOTER.values[16],
         &[R::talent(
             R::NO_SLOT,
             "special_bonus_unique_hoodwink_sharpshooter_pure_damage",
         )],
     ),
-    pierce_units: Lv::plain(&HOODWINK_SHARPSHOOTER.values[19]),
-    pierce_hero_damage_reduction_pct: Lv::plain(&HOODWINK_SHARPSHOOTER.values[20]),
+    pierce_units: Lv::plain(&HOODWINK_SHARPSHOOTER.values[17]),
+    pierce_hero_damage_reduction_pct: Lv::plain(&HOODWINK_SHARPSHOOTER.values[18]),
 };
 
 pub const HOODWINK_SHARPSHOOTER_RELEASE: AbilityData = AbilityData {

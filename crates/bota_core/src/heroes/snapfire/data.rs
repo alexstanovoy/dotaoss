@@ -119,7 +119,6 @@ pub const SNAPFIRE_SCATTERBLAST: AbilityData = AbilityData {
         V::plain("point_blank_range", &[D::of("450")]),
         V::plain("point_blank_dmg_bonus_pct", &[D::of("25")]),
         V::plain("point_blank_debuff_duration_pct", &[D::of("50")]),
-        V::plain("bonus_applies_at_long_range", &[D::of("0")]),
         V::with_aoe(
             "shard_knockback_distance",
             &[D::of("0")],
@@ -175,8 +174,6 @@ pub struct SnapfireScatterblastValues {
     pub point_blank_dmg_bonus_pct: Lv,
     /// `point_blank_debuff_duration_pct`.
     pub point_blank_debuff_duration_pct: Lv,
-    /// `bonus_applies_at_long_range`.
-    pub bonus_applies_at_long_range: Lv,
     /// `knockback_duration`.
     pub knockback_duration: Lv,
 }
@@ -202,9 +199,8 @@ pub const SNAPFIRE_SCATTERBLAST_V: SnapfireScatterblastValues = SnapfireScatterb
     point_blank_range: Lv::plain(&SNAPFIRE_SCATTERBLAST.values[7]),
     point_blank_dmg_bonus_pct: Lv::plain(&SNAPFIRE_SCATTERBLAST.values[8]),
     point_blank_debuff_duration_pct: Lv::plain(&SNAPFIRE_SCATTERBLAST.values[9]),
-    bonus_applies_at_long_range: Lv::plain(&SNAPFIRE_SCATTERBLAST.values[10]),
     knockback_duration: Lv::new(
-        &SNAPFIRE_SCATTERBLAST.values[15],
+        &SNAPFIRE_SCATTERBLAST.values[14],
         &[R::talent(
             4,
             "special_bonus_unique_snapfire_scatterblast_knockback",

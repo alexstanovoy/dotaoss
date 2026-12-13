@@ -391,9 +391,6 @@ pub const RIKI_INNATE_BACKSTAB: AbilityData = AbilityData {
                 },
             )],
         ),
-        V::plain("bonus_xp_kill", &[D::of("0")]),
-        V::plain("bonus_xp_assist", &[D::of("0")]),
-        V::plain("bonus_xp_assist_other", &[D::of("0")]),
     ],
     ..AbilityData::DEFAULT
 };
@@ -409,12 +406,6 @@ pub struct RikiInnateBackstabValues {
     pub backstab_angle: Lv,
     /// `bonus_potency`.
     pub bonus_potency: Lv,
-    /// `bonus_xp_kill`.
-    pub bonus_xp_kill: Lv,
-    /// `bonus_xp_assist`.
-    pub bonus_xp_assist: Lv,
-    /// `bonus_xp_assist_other`.
-    pub bonus_xp_assist_other: Lv,
 }
 
 /// The values of [`RIKI_INNATE_BACKSTAB`].
@@ -426,9 +417,6 @@ pub const RIKI_INNATE_BACKSTAB_V: RikiInnateBackstabValues = RikiInnateBackstabV
     ally_multiplier: Lv::plain(&RIKI_INNATE_BACKSTAB.values[1]),
     backstab_angle: Lv::plain(&RIKI_INNATE_BACKSTAB.values[2]),
     bonus_potency: Lv::new(&RIKI_INNATE_BACKSTAB.values[3], &[R::HeroLevel]),
-    bonus_xp_kill: Lv::plain(&RIKI_INNATE_BACKSTAB.values[4]),
-    bonus_xp_assist: Lv::plain(&RIKI_INNATE_BACKSTAB.values[5]),
-    bonus_xp_assist_other: Lv::plain(&RIKI_INNATE_BACKSTAB.values[6]),
 };
 
 pub const RIKI_BACKSTAB: AbilityData = AbilityData {

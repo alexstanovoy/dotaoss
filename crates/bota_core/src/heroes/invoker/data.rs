@@ -125,14 +125,12 @@ pub const INVOKER_QUAS: AbilityData = AbilityData {
             ],
             &[("special_bonus_unique_invoker_13", Bonus::Times(D::of("2")))],
         ),
-        V::plain("upgrade_at_level", &[D::of("0")]),
         V::plain("strength_bonus", &[D::of("1")]),
         V::with(
             "scepter_bonus_levels",
             &[D::of("0")],
             &[("special_bonus_scepter_1", Bonus::Add(&[D::of("1")]))],
         ),
-        V::plain("facet_bonus_levels", &[D::of("0")]),
     ],
     ..AbilityData::DEFAULT
 };
@@ -154,8 +152,8 @@ pub const INVOKER_QUAS_V: InvokerQuasValues = InvokerQuasValues {
         &INVOKER_QUAS.values[1],
         &[R::talent(5, "special_bonus_unique_invoker_13")],
     ),
-    strength_bonus: Lv::plain(&INVOKER_QUAS.values[3]),
-    scepter_bonus_levels: Lv::new(&INVOKER_QUAS.values[4], &[R::scepter_choice(1)]),
+    strength_bonus: Lv::plain(&INVOKER_QUAS.values[2]),
+    scepter_bonus_levels: Lv::new(&INVOKER_QUAS.values[3], &[R::scepter_choice(1)]),
 };
 
 pub const INVOKER_WEX: AbilityData = AbilityData {
@@ -202,14 +200,12 @@ pub const INVOKER_WEX: AbilityData = AbilityData {
             ],
             &[("special_bonus_unique_invoker_13", Bonus::Times(D::of("2")))],
         ),
-        V::plain("upgrade_at_level", &[D::of("0")]),
         V::plain("agility_bonus", &[D::of("1")]),
         V::with(
             "scepter_bonus_levels",
             &[D::of("0")],
             &[("special_bonus_scepter_2", Bonus::Add(&[D::of("1")]))],
         ),
-        V::plain("facet_bonus_levels", &[D::of("0")]),
     ],
     ..AbilityData::DEFAULT
 };
@@ -237,8 +233,8 @@ pub const INVOKER_WEX_V: InvokerWexValues = InvokerWexValues {
         &INVOKER_WEX.values[2],
         &[R::talent(5, "special_bonus_unique_invoker_13")],
     ),
-    agility_bonus: Lv::plain(&INVOKER_WEX.values[4]),
-    scepter_bonus_levels: Lv::new(&INVOKER_WEX.values[5], &[R::scepter_choice(2)]),
+    agility_bonus: Lv::plain(&INVOKER_WEX.values[3]),
+    scepter_bonus_levels: Lv::new(&INVOKER_WEX.values[4], &[R::scepter_choice(2)]),
 };
 
 pub const INVOKER_EXORT: AbilityData = AbilityData {
@@ -270,14 +266,12 @@ pub const INVOKER_EXORT: AbilityData = AbilityData {
             ],
             &[("special_bonus_unique_invoker_13", Bonus::Times(D::of("2")))],
         ),
-        V::plain("upgrade_at_level", &[D::of("0")]),
         V::plain("intelligence_bonus", &[D::of("1")]),
         V::with(
             "scepter_bonus_levels",
             &[D::of("0")],
             &[("special_bonus_scepter_3", Bonus::Add(&[D::of("1")]))],
         ),
-        V::plain("facet_bonus_levels", &[D::of("0")]),
     ],
     ..AbilityData::DEFAULT
 };
@@ -299,8 +293,8 @@ pub const INVOKER_EXORT_V: InvokerExortValues = InvokerExortValues {
         &INVOKER_EXORT.values[1],
         &[R::talent(5, "special_bonus_unique_invoker_13")],
     ),
-    intelligence_bonus: Lv::plain(&INVOKER_EXORT.values[3]),
-    scepter_bonus_levels: Lv::new(&INVOKER_EXORT.values[4], &[R::scepter_choice(3)]),
+    intelligence_bonus: Lv::plain(&INVOKER_EXORT.values[2]),
+    scepter_bonus_levels: Lv::new(&INVOKER_EXORT.values[3], &[R::scepter_choice(3)]),
 };
 
 pub const INVOKER_EMPTY1: AbilityData = AbilityData {

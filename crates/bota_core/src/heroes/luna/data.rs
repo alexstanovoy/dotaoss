@@ -113,8 +113,6 @@ pub const LUNA_LUCENT_BEAM: AbilityData = AbilityData {
             &[D::of("0.6")],
             &[("special_bonus_unique_luna_4", Bonus::Add(&[D::of("0.5")]))],
         ),
-        V::plain("damage_buff_duration", &[D::of("0")]),
-        V::plain("damage_buff_per_beam", &[D::of("0")]),
         V::with_aoe(
             "lucent_beam_bounce_range",
             &[D::of("0")],
@@ -142,10 +140,6 @@ pub struct LunaLucentBeamValues {
     pub glaives_attack_radius: Lv,
     /// `stun_duration`.
     pub stun_duration: Lv,
-    /// `damage_buff_duration`.
-    pub damage_buff_duration: Lv,
-    /// `damage_buff_per_beam`.
-    pub damage_buff_per_beam: Lv,
     /// `lucent_beam_bounce_range`.
     pub lucent_beam_bounce_range: Lv,
     /// `lucent_beam_additional_targets`.
@@ -174,14 +168,12 @@ pub const LUNA_LUCENT_BEAM_V: LunaLucentBeamValues = LunaLucentBeamValues {
         &LUNA_LUCENT_BEAM.values[4],
         &[R::talent(0, "special_bonus_unique_luna_4")],
     ),
-    damage_buff_duration: Lv::plain(&LUNA_LUCENT_BEAM.values[5]),
-    damage_buff_per_beam: Lv::plain(&LUNA_LUCENT_BEAM.values[6]),
     lucent_beam_bounce_range: Lv::new(
-        &LUNA_LUCENT_BEAM.values[7],
+        &LUNA_LUCENT_BEAM.values[5],
         &[R::talent(6, "special_bonus_unique_luna_5")],
     ),
     lucent_beam_additional_targets: Lv::new(
-        &LUNA_LUCENT_BEAM.values[8],
+        &LUNA_LUCENT_BEAM.values[6],
         &[R::talent(6, "special_bonus_unique_luna_5")],
     ),
 };

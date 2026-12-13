@@ -199,7 +199,6 @@ pub const TIDEHUNTER_KRAKEN_SHELL: AbilityData = AbilityData {
             "damage_reduction",
             &[D::of("15"), D::of("35"), D::of("55"), D::of("75")],
         ),
-        V::plain("bonus_reduction_per_kill", &[D::of("0")]),
         V::plain("creep_reduction_penalty_pct", &[D::of("50")]),
         V::plain("active_pct_effectiveness", &[D::of("200")]),
         V::plain("active_move_speed_penalty_pct", &[D::of("40")]),
@@ -226,8 +225,6 @@ pub const TIDEHUNTER_KRAKEN_SHELL: AbilityData = AbilityData {
 pub struct TidehunterKrakenShellValues {
     /// `damage_reduction`.
     pub damage_reduction: Lv,
-    /// `bonus_reduction_per_kill`.
-    pub bonus_reduction_per_kill: Lv,
     /// `creep_reduction_penalty_pct`.
     pub creep_reduction_penalty_pct: Lv,
     /// `active_pct_effectiveness`.
@@ -247,15 +244,14 @@ pub struct TidehunterKrakenShellValues {
 /// The values of [`TIDEHUNTER_KRAKEN_SHELL`].
 pub const TIDEHUNTER_KRAKEN_SHELL_V: TidehunterKrakenShellValues = TidehunterKrakenShellValues {
     damage_reduction: Lv::plain(&TIDEHUNTER_KRAKEN_SHELL.values[0]),
-    bonus_reduction_per_kill: Lv::plain(&TIDEHUNTER_KRAKEN_SHELL.values[1]),
-    creep_reduction_penalty_pct: Lv::plain(&TIDEHUNTER_KRAKEN_SHELL.values[2]),
-    active_pct_effectiveness: Lv::plain(&TIDEHUNTER_KRAKEN_SHELL.values[3]),
-    active_move_speed_penalty_pct: Lv::plain(&TIDEHUNTER_KRAKEN_SHELL.values[4]),
-    active_duration: Lv::plain(&TIDEHUNTER_KRAKEN_SHELL.values[5]),
-    damage_cleanse: Lv::plain(&TIDEHUNTER_KRAKEN_SHELL.values[6]),
-    damage_reset_interval: Lv::plain(&TIDEHUNTER_KRAKEN_SHELL.values[7]),
+    creep_reduction_penalty_pct: Lv::plain(&TIDEHUNTER_KRAKEN_SHELL.values[1]),
+    active_pct_effectiveness: Lv::plain(&TIDEHUNTER_KRAKEN_SHELL.values[2]),
+    active_move_speed_penalty_pct: Lv::plain(&TIDEHUNTER_KRAKEN_SHELL.values[3]),
+    active_duration: Lv::plain(&TIDEHUNTER_KRAKEN_SHELL.values[4]),
+    damage_cleanse: Lv::plain(&TIDEHUNTER_KRAKEN_SHELL.values[5]),
+    damage_reset_interval: Lv::plain(&TIDEHUNTER_KRAKEN_SHELL.values[6]),
     smash_on_purge: Lv::new(
-        &TIDEHUNTER_KRAKEN_SHELL.values[8],
+        &TIDEHUNTER_KRAKEN_SHELL.values[7],
         &[R::talent(
             5,
             "special_bonus_unique_tidehunter_smash_on_blubber",

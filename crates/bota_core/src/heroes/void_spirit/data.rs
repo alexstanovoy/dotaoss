@@ -134,8 +134,6 @@ pub const VOID_SPIRIT_AETHER_REMNANT: AbilityData = AbilityData {
             &[D::of("0")],
             &[("special_bonus_shard", Bonus::Add(&[D::of("50")]))],
         ),
-        V::plain("artifice_duration_override", &[D::of("0")]),
-        V::plain("artifice_pct_effectiveness", &[D::of("0")]),
         V::with(
             "truesight_range",
             &[D::of("0")],
@@ -185,10 +183,6 @@ pub struct VoidSpiritAetherRemnantValues {
     pub damage_tick_rate: Lv,
     /// `creep_damage_pct`.
     pub creep_damage_pct: Lv,
-    /// `artifice_duration_override`.
-    pub artifice_duration_override: Lv,
-    /// `artifice_pct_effectiveness`.
-    pub artifice_pct_effectiveness: Lv,
     /// `truesight_range`.
     pub truesight_range: Lv,
     /// `rotation_speed`.
@@ -217,10 +211,8 @@ pub const VOID_SPIRIT_AETHER_REMNANT_V: VoidSpiritAetherRemnantValues =
         pierces_creeps: Lv::new(&VOID_SPIRIT_AETHER_REMNANT.values[13], &[R::Shard]),
         damage_tick_rate: Lv::new(&VOID_SPIRIT_AETHER_REMNANT.values[14], &[R::Shard]),
         creep_damage_pct: Lv::new(&VOID_SPIRIT_AETHER_REMNANT.values[15], &[R::Shard]),
-        artifice_duration_override: Lv::plain(&VOID_SPIRIT_AETHER_REMNANT.values[16]),
-        artifice_pct_effectiveness: Lv::plain(&VOID_SPIRIT_AETHER_REMNANT.values[17]),
-        truesight_range: Lv::new(&VOID_SPIRIT_AETHER_REMNANT.values[18], &[R::Shard]),
-        rotation_speed: Lv::new(&VOID_SPIRIT_AETHER_REMNANT.values[19], &[R::Shard]),
+        truesight_range: Lv::new(&VOID_SPIRIT_AETHER_REMNANT.values[16], &[R::Shard]),
+        rotation_speed: Lv::new(&VOID_SPIRIT_AETHER_REMNANT.values[17], &[R::Shard]),
     };
 
 pub const VOID_SPIRIT_DISSIMILATE: AbilityData = AbilityData {
@@ -253,10 +245,6 @@ pub const VOID_SPIRIT_DISSIMILATE: AbilityData = AbilityData {
                 Bonus::Add(&[D::of("1")]),
             )],
         ),
-        V::plain("aether_remnant_count", &[D::of("0")]),
-        V::plain("artifice_duration_override_tooltip", &[D::of("0")]),
-        V::plain("artifice_pct_effectiveness_tooltip", &[D::of("0")]),
-        V::plain("artifice_extra_offset", &[D::of("0")]),
         V::with(
             "root_duration",
             &[D::of("0")],
@@ -290,14 +278,6 @@ pub struct VoidSpiritDissimilateValues {
     pub damage_radius: Lv,
     /// `has_outer_ring`.
     pub has_outer_ring: Lv,
-    /// `aether_remnant_count`.
-    pub aether_remnant_count: Lv,
-    /// `artifice_duration_override_tooltip`.
-    pub artifice_duration_override_tooltip: Lv,
-    /// `artifice_pct_effectiveness_tooltip`.
-    pub artifice_pct_effectiveness_tooltip: Lv,
-    /// `artifice_extra_offset`.
-    pub artifice_extra_offset: Lv,
     /// `root_duration`.
     pub root_duration: Lv,
     /// `AbilityDamage`.
@@ -319,15 +299,11 @@ pub const VOID_SPIRIT_DISSIMILATE_V: VoidSpiritDissimilateValues = VoidSpiritDis
             "special_bonus_unique_void_spirit_dissimilate_outerring",
         )],
     ),
-    aether_remnant_count: Lv::plain(&VOID_SPIRIT_DISSIMILATE.values[7]),
-    artifice_duration_override_tooltip: Lv::plain(&VOID_SPIRIT_DISSIMILATE.values[8]),
-    artifice_pct_effectiveness_tooltip: Lv::plain(&VOID_SPIRIT_DISSIMILATE.values[9]),
-    artifice_extra_offset: Lv::plain(&VOID_SPIRIT_DISSIMILATE.values[10]),
     root_duration: Lv::new(
-        &VOID_SPIRIT_DISSIMILATE.values[11],
+        &VOID_SPIRIT_DISSIMILATE.values[7],
         &[R::talent(6, "special_bonus_unique_void_spirit_3")],
     ),
-    ability_damage: Lv::plain(&VOID_SPIRIT_DISSIMILATE.values[12]),
+    ability_damage: Lv::plain(&VOID_SPIRIT_DISSIMILATE.values[8]),
 };
 
 pub const VOID_SPIRIT_RESONANT_PULSE: AbilityData = AbilityData {
@@ -366,7 +342,6 @@ pub const VOID_SPIRIT_RESONANT_PULSE: AbilityData = AbilityData {
                 Bonus::Percent(D::of("20")),
             )],
         ),
-        V::plain("is_all_barrier", &[D::of("0")]),
         V::plain("return_projectile_speed", &[D::of("900")]),
         V::with(
             "max_charges",
@@ -402,8 +377,6 @@ pub struct VoidSpiritResonantPulseValues {
     pub base_absorb_amount: Lv,
     /// `absorb_per_hero_hit`.
     pub absorb_per_hero_hit: Lv,
-    /// `is_all_barrier`.
-    pub is_all_barrier: Lv,
     /// `return_projectile_speed`.
     pub return_projectile_speed: Lv,
     /// `max_charges`.
@@ -438,11 +411,10 @@ pub const VOID_SPIRIT_RESONANT_PULSE_V: VoidSpiritResonantPulseValues =
                 "special_bonus_unique_void_spirit_resonant_pulse_barrier",
             )],
         ),
-        is_all_barrier: Lv::plain(&VOID_SPIRIT_RESONANT_PULSE.values[6]),
-        return_projectile_speed: Lv::plain(&VOID_SPIRIT_RESONANT_PULSE.values[7]),
-        max_charges: Lv::new(&VOID_SPIRIT_RESONANT_PULSE.values[8], &[R::Scepter]),
-        charge_restore_time: Lv::new(&VOID_SPIRIT_RESONANT_PULSE.values[9], &[R::Scepter]),
-        silence_duration_scepter: Lv::new(&VOID_SPIRIT_RESONANT_PULSE.values[10], &[R::Scepter]),
+        return_projectile_speed: Lv::plain(&VOID_SPIRIT_RESONANT_PULSE.values[6]),
+        max_charges: Lv::new(&VOID_SPIRIT_RESONANT_PULSE.values[7], &[R::Scepter]),
+        charge_restore_time: Lv::new(&VOID_SPIRIT_RESONANT_PULSE.values[8], &[R::Scepter]),
+        silence_duration_scepter: Lv::new(&VOID_SPIRIT_RESONANT_PULSE.values[9], &[R::Scepter]),
     };
 
 pub const VOID_SPIRIT_INTRINSIC_EDGE: AbilityData = AbilityData {
