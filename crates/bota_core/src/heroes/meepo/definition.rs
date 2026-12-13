@@ -44,10 +44,17 @@ pub const HERO_DEF: HeroDef = hero_def!(data, imported, GEOMANCY, None,);
 
 const EFFECTS: &[EffectDef] = &[
     effect!(dispellable_debuff, EARTHBIND),
-    effect!(buff, MEEPO_PETRIFY),
+    effect!(buff, MEEPO_PETRIFY)
+        .with_stat(stats::petrify)
+        .with_states(crate::StateRow::always(
+            crate::State::INVULNERABLE
+                .union(crate::State::STUNNED)
+                .union(crate::State::ROOTED)
+                .union(crate::State::ETHEREAL),
+        )),
     effect!(dispellable_debuff, FLING_SLOW).with_stat(stats::fling_slow),
-    effect!(buff, FLING_CARRIER),
-    effect!(buff, FLING_CARRIED),
+    effect!(buff, FLING_CARRIER).with_states(crate::StateRow::always(crate::State::DISARMED)),
+    effect!(buff, FLING_CARRIED).with_states(crate::StateRow::always(crate::State::STUNNED)),
     effect!(dispellable_debuff, GEOSTRIKE_DEBUFF).with_stat(stats::geostrike_debuff),
 ];
 

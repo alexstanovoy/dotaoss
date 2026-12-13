@@ -151,20 +151,15 @@ fn bota_bug_snapfire_mortimer_kisses_sets_phased() {
     s.observe(snap).phased.assert_true();
 }
 
-/// [Track 1 / Hunter #4] Pangolier Roll Up (Shard) sets `phased`.
-///
-/// - Dota `7.42a`: curled Roll Up grants `phased == true` alongside `debuff_immune` and `disarmed`.
-/// - `bota`: omits `ModFlags::PHASED`.
-/// - Root cause: `crates/bota_server/src/game/systems/pangolier.rs:515`.
+/// Pangolier Roll Up (Shard) sets `phased` alongside `debuff_immune` and `disarmed`
+/// (Dota 7.42a build 6997).
 #[test]
-#[ignore = "pv3 RED: W18 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_pangolier_rollup_sets_phased() {
     let (mut s, [pango, _axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_pangolier"))
             .level(18)
             .learn(ab("pangolier_gyroshell"), 3)
-            .shard()
-            .disarmed(),
+            .shard(),
         Seat::dire(hero("npc_dota_hero_axe"))
             .east(800)
             .level(18)
@@ -525,14 +520,9 @@ fn bota_bug_ringmaster_wheel_of_wonder_knocks_enemies_sideways_not_forward() {
     s.observe(axe).pos.assert_eq(arena_offset(150, 100));
 }
 
-/// [Track 1 / batch4 NEW] Pangolier Rolling Thunder zeroes walk move speed (`0.001`) while rolling via motion controller.
-///
-/// - Dota `7.42a`: once Rolling Thunder starts rolling, Pangolier's hero `move_speed` is locked to `0.001`
-///   while the motion controller drives roll speed at 550 u/s.
-/// - `bota`: `gyroshell_mod` leaves hero `move_speed` at base 300.
-/// - Root cause: `crates/bota_server/src/game/systems/pangolier.rs:579-590`.
+/// Pangolier Rolling Thunder locks walk move speed to `0.001` while rolling via its motion
+/// controller (Dota 7.42a build 6997).
 #[test]
-#[ignore = "pv3 RED: W18 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_pangolier_gyroshell_sets_forward_move_speed() {
     let (mut s, [pango, _axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_pangolier"))
@@ -553,6 +543,8 @@ fn bota_bug_pangolier_gyroshell_sets_forward_move_speed() {
     s.hero(pango).cast(ab("pangolier_gyroshell"));
     s.advance(1.5.s());
 
+    // Dota 7.42a build 6997 locks Rolling Thunder walk speed to 0.001 u/s;
+    // in Q16.16 fixed-point that is Fixed::from_ratio(1, 1000) (±1 ULP = 1/65536).
     s.observe(pango)
         .move_speed
         .assert_near(Fixed::from_ratio(1, 1000), Fixed::from_ratio(1, 65536));
@@ -1127,14 +1119,9 @@ fn bota_bug_undying_decay_steals_strength_through_debuff_immunity() {
     s.observe(undying).max_hp.assert_eq(und_max0 + 80);
 }
 
-/// [Track 2 / Run #1 C0102] Tidehunter Gush is reflected by Lotus Orb.
-///
-/// - Dota `7.42a`: unit-targeted Gush hitting an Echo Shell target reflects Gush back onto Tidehunter,
-///   reducing Tidehunter's armor and slowing his move speed.
-/// - `bota`: `gush_impact` only checks spell block and omits Lotus Orb reflection.
-/// - Root cause: `crates/bota_server/src/game/systems/tidehunter.rs:116-127`.
+/// Tidehunter unit-targeted Gush hitting an Echo Shell target reflects Gush back onto Tidehunter
+/// (Dota 7.42a build 6997).
 #[test]
-#[ignore = "pv3 RED: W18 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_tidehunter_gush_reflected_by_lotus_orb() {
     let (mut s, [tide, axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_tidehunter"))

@@ -194,7 +194,9 @@ const EFFECTS: &[EffectDef] = &[
     effect!(orb_effect, INVOKER_WEX_INSTANCE).with_stat(stats::wex_instance),
     effect!(orb_effect, INVOKER_EXORT_INSTANCE).with_stat(stats::exort_instance),
     effect!(dispellable_debuff, COLD_SNAP).with_fixed_duration(),
-    effect!(buff, GHOST_WALK).with_stat(stats::ghost_walk),
+    effect!(buff, GHOST_WALK)
+        .with_stat(stats::ghost_walk)
+        .with_states(crate::StateRow::always(crate::State::INVISIBLE)),
     effect!(crate::effect::debuff, GHOST_WALK_SLOW).with_stat(stats::ghost_walk_slow),
     effect!(dispellable_debuff, INVOKER_TORNADO),
     EffectDef {
@@ -204,7 +206,8 @@ const EFFECTS: &[EffectDef] = &[
     effect!(dispellable_debuff, CHAOS_METEOR_BURN),
     effect!(crate::effect::debuff, ICE_WALL_SLOW).with_stat(stats::ice_wall_slow),
     effect!(crate::effect::debuff, MELTING_STRIKE).with_stat(stats::melting_strike),
-    effect!(dispellable_debuff, DEAFENING_BLAST_DISARM),
+    effect!(dispellable_debuff, DEAFENING_BLAST_DISARM)
+        .with_states(crate::StateRow::always(crate::State::DISARMED)),
 ];
 
 hero_entry!(HERO_DEF, declared, EFFECTS);

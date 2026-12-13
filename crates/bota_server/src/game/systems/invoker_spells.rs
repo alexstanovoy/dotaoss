@@ -37,7 +37,9 @@ impl World {
             trigger: self.invoked_int(caster, &data.damage_trigger),
         };
         let duration = self.invoked_ticks(caster, &data.duration);
-        let mark = ModifierKind::state(Ef::COLD_SNAP, ModFlags::NONE);
+        let mark = ModifierKind::Marker {
+            effect: Ef::COLD_SNAP,
+        };
         self.apply_ability_mod(uc.target, mark, Some(caster), Ab::COLD_SNAP, Some(duration));
         self.invoker
             .cold_snaps
@@ -83,7 +85,7 @@ impl World {
         }
         let data = &d::INVOKER_GHOST_WALK_V;
         let delta = self.invoked_stat(Ef::GHOST_WALK, caster).delta;
-        let walk = ModifierKind::stat_mod(Ef::GHOST_WALK, delta, ModFlags::INVISIBLE);
+        let walk = ModifierKind::stat_mod(Ef::GHOST_WALK, delta, ModFlags::NONE);
         let duration = self.invoked_ticks(caster, &data.duration);
         self.apply_ability_mod(caster, walk, Some(caster), Ab::GHOST_WALK, Some(duration));
         self.ensure_stats(caster);

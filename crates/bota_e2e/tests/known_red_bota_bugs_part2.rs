@@ -250,16 +250,9 @@ fn bota_bug_phoenix_supernova_does_not_restore_mana_on_cast() {
     s.observe(phx).mana.assert_ge(600);
 }
 
-/// Meepo Scepter Dig (`meepo_petrify`) must set `rooted` + `ethereal` and heal continuously.
-///
-/// - Dota `7.42a`: During Dig, Meepo is `stunned, rooted, ethereal, invulnerable` and heals
-///   smoothly (at `t+1.5s` from 500 HP, Meepo reaches ~729/1340 HP).
-/// - `bota`: `cast_meepo_petrify` omits `ROOTED` and `ETHEREAL` and uses a coarse 1.0s periodic
-///   tick with truncated `lv_int(duration)` (at `t+1.5s`, Meepo is only ~679/1340 HP).
-/// - Root cause: `crates/bota_server/src/game/systems/meepo.rs:272-299`.
-/// - Bug class: Status flags & periodic healing cadence.
+/// Meepo Scepter Dig (`meepo_petrify`) sets `rooted` + `ethereal` and regenerates continuously
+/// in Dota 7.42a build 6997 (50% max HP over 4s = 12.5%/s; at t+1.5s from 500 HP, ~727/1340 HP).
 #[test]
-#[ignore = "pv3 RED: W18 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_meepo_dig_scepter_flags_and_heal_cadence() {
     let (mut s, [meepo, _axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_meepo"))

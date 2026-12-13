@@ -239,6 +239,12 @@ impl World {
         if self.pangolier.swashbuckles.len() >= MAX_PANGOLIER_SWASH {
             self.end_swashbuckle(0);
         }
+        let dash_speed = self.lv_int(u, &d.dash_speed, lvl).max(1);
+        let dash_dist = bota_core::isqrt64(from.distance_squared(dash_target)) >> Fixed::FRAC_BITS;
+        let dash_ticks =
+            ((dash_dist * i64::from(r::TICKS_PER_SECOND)) / i64::from(dash_speed)).max(1) as u32;
+        let interval = self.lv_ticks(u, &d.attack_interval, lvl).max(1);
+        let stun_ticks = dash_ticks + u32::from(strikes) * interval + 4;
         self.pangolier.swashbuckles.push(SwashbuckleState {
             caster: u,
             lvl,
@@ -248,6 +254,8 @@ impl World {
             strikes_left: strikes,
             next_strike_ticks: 0,
         });
+        // Dota 7.42a build 6997: Swashbuckle stuns Pangolier throughout its dash and slashes.
+        self.apply_ability_stat_mod(u, Mk::Stunned, Some(u), Ab::SWASHBUCKLE, Some(stun_ticks));
         self.forget_walk(u);
         Some(CooldownAdjust::None)
     }
@@ -338,7 +346,9 @@ impl World {
             elapsed: 0,
             total,
         });
-        let hop_mod = Mk::state(Ef::SHIELD_CRASH_JUMP, ModFlags::FLIES.and(ModFlags::PHASED));
+        let hop_mod = Mk::Marker {
+            effect: Ef::SHIELD_CRASH_JUMP,
+        };
         self.apply_ability_mod(
             u,
             hop_mod,
@@ -495,7 +505,7 @@ impl World {
             delta: self.laid_stat(Ef::ROLLUP, u, 0).delta,
             // Roll Up holds Pangolier still on its own (see [`World::pangolier_owns_movement`]),
             // not as a hostile root: Rolling Thunder and Shield Crash stay castable in it.
-            flags: ModFlags::DEBUFF_IMMUNE.and(ModFlags::DISARMED),
+            flags: ModFlags::NONE,
         };
         self.apply_ability_mod(u, rollup_mod, Some(u), Ab::ROLLUP, Some(u32::from(dur) + 2));
         self.forget_walk(u);
@@ -562,10 +572,7 @@ impl World {
         Mk::stat_mod(
             Ef::GYROSHELL,
             self.laid_stat(Ef::GYROSHELL, caster, lvl).delta,
-            ModFlags::DEBUFF_IMMUNE
-                .and(ModFlags::UNSLOWABLE)
-                .and(ModFlags::PHASED)
-                .and(ModFlags::DISARMED),
+            ModFlags::UNSLOWABLE,
         )
     }
 
@@ -659,7 +666,9 @@ impl World {
         for (u, pos, radius) in bearers {
             let enemies = self.enemy_area_targets(u, pos, crate::game::Radius::aoe(radius), true);
             for v in enemies {
-                let debuff = Mk::state(Ef::FORTUNE_FAVORS_THE_BOLD, ModFlags::NONE);
+                let debuff = Mk::Marker {
+                    effect: Ef::FORTUNE_FAVORS_THE_BOLD,
+                };
                 self.apply_ability_stat_mod(
                     v,
                     debuff,
@@ -696,8 +705,31 @@ impl World {
         Odds::parts((u64::from(odds.get()) * (100 + chance).clamp(0, 100) as u64 / 100) as u32)
     }
 
+    fn clear_swashbuckle_stun(&mut self, caster: Entity) {
+        self.remove_stat_modifiers_where(caster, RemovalReason::Consumed, |h| {
+            h.kind == Mk::Stunned
+                && h.inflictor == Some(bota_proto::Inflictor::Ability(Ab::SWASHBUCKLE))
+                && h.source == Some(caster)
+        });
+    }
+
+    fn externally_stunned_during_swashbuckle(&self, caster: Entity) -> bool {
+        let immune = self.is_debuff_immune(caster);
+        self.modifiers.get(caster).is_some_and(|mods| {
+            mods.active().any(|h| {
+                let own_swash = h.kind == Mk::Stunned
+                    && h.inflictor == Some(bota_proto::Inflictor::Ability(Ab::SWASHBUCKLE))
+                    && h.source == Some(caster);
+                !own_swash
+                    && !(immune && h.is_hostile() && !h.pierces_immunity())
+                    && h.kind.controls(Control::Stun)
+            })
+        })
+    }
+
     fn end_swashbuckle(&mut self, index: usize) {
         let state = self.pangolier.swashbuckles.remove(index);
+        self.clear_swashbuckle_stun(state.caster);
         if state.dashing
             && let Some(at) = self.pos(state.caster)
         {
@@ -728,7 +760,7 @@ impl World {
         while i < self.pangolier.swashbuckles.len() {
             let s = self.pangolier.swashbuckles[i];
             if !self.alive(s.caster)
-                || self.controlled(s.caster, Control::Stun)
+                || self.externally_stunned_during_swashbuckle(s.caster)
                 || self.is_cycloned(s.caster)
                 || self.is_out_of_world(s.caster)
                 || self.pangolier_has_hop(s.caster)
@@ -763,7 +795,7 @@ impl World {
             self.pangolier.swashbuckles[i].strikes_left = s.strikes_left.saturating_sub(1);
             self.pangolier.swashbuckles[i].next_strike_ticks = interval;
             if self.pangolier.swashbuckles[i].strikes_left == 0 {
-                self.pangolier.swashbuckles.remove(i);
+                self.end_swashbuckle(i);
             } else {
                 i += 1;
             }
@@ -904,7 +936,9 @@ impl World {
             if damage > 0 {
                 self.push_spell_hit(Some(caster), ability, victim, damage, Dk::Physical, amp);
             }
-            let stun = Mk::state(Ef::GYROSHELL_STUNNED, ModFlags::STUNNED);
+            let stun = Mk::Marker {
+                effect: Ef::GYROSHELL_STUNNED,
+            };
             self.apply_ability_mod(victim, stun, Some(caster), ability, Some(stun_ticks));
             if self.blocks_instant_effect(victim, false) {
                 continue;
@@ -1068,9 +1102,16 @@ impl World {
             let cd = r.cd_end_tick;
             self.swap_ability_slot_out(entity, Ab::ROLLUP_STOP, Ab::ROLLUP, cd);
         }
+        self.clear_swashbuckle_stun(entity);
         self.pangolier.swashbuckles.retain(|s| s.caster != entity);
         self.pangolier.hops.retain(|h| h.caster != entity);
         self.pangolier.rolls.retain(|r| r.caster != entity);
         self.pangolier.rollups.retain(|r| r.caster != entity);
     }
+}
+
+/// Whether `modifiers` holds an active Rolling Thunder (`GYROSHELL`), which locks Pangolier's
+/// walk move speed to `0.001` while the motion controller drives roll movement (Dota 7.42a build 6997).
+pub(super) fn gyroshell_locks_move_speed(modifiers: Option<&crate::game::Modifiers>) -> bool {
+    modifiers.is_some_and(|m| m.active().any(|h| h.kind.effect_id() == Ef::GYROSHELL))
 }

@@ -12,8 +12,8 @@ use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Unit
 
 use crate::engine::Entity;
 use crate::game::{
-    DeathGroup, EarthbindNet, FlingHold, HeroBodyRole, InventoryRole, Level, MAX_EARTHBIND_NETS,
-    Modifier, RemovalReason, World, level_of,
+    DeathGroup, EarthbindNet, FlingHold, GeomancyStacks, HeroBodyRole, InventoryRole, Level,
+    MAX_EARTHBIND_NETS, Modifier, RemovalReason, World, level_of,
 };
 
 /// Where Divided We Stand's clones step out, around the main Meepo (up to 4 clones at max level).
@@ -225,21 +225,23 @@ impl World {
         {
             return;
         }
-        if self.learned_rank(by, AbilityId::GEOMANCY).is_some()
-            && self.pos(by).is_some_and(|at| self.in_water(at))
-        {
-            let slow = ModifierKind::stat_mod(
-                EffectId::GEOSTRIKE_DEBUFF,
-                self.laid_stat(EffectId::GEOSTRIKE_DEBUFF, by, 0).delta,
-                ModFlags::NONE,
-            );
-            self.apply_ability_stat_mod(
-                on,
-                slow,
-                Some(by),
-                AbilityId::GEOMANCY,
-                Some(MEEPO_GEOMANCY_V.water_slow_duration.at(0).secs().ticks()),
-            );
+        if self.learned_rank(by, AbilityId::GEOMANCY).is_some() {
+            let water_stacks = self.geomancy_water_stacks(by);
+            if water_stacks > 0 {
+                let delta = self
+                    .laid_stat(EffectId::GEOSTRIKE_DEBUFF, by, 0)
+                    .delta
+                    .scaled(water_stacks);
+                let slow =
+                    ModifierKind::stat_mod(EffectId::GEOSTRIKE_DEBUFF, delta, ModFlags::NONE);
+                self.apply_ability_stat_mod(
+                    on,
+                    slow,
+                    Some(by),
+                    AbilityId::GEOMANCY,
+                    Some(MEEPO_GEOMANCY_V.water_slow_duration.at(0).secs().ticks()),
+                );
+            }
         }
         let Some(rank) = self.learned_rank(by, AbilityId::RANSACK) else {
             return;
@@ -258,24 +260,16 @@ impl World {
         }
     }
 
-    /// Scepter: Dig, an invulnerable stone that restores a share of health over its duration.
+    /// Scepter: Dig, an invulnerable stone that continuously regenerates health over its duration.
     pub(crate) fn cast_meepo_petrify(&mut self, caster: Entity, _level: usize) -> bool {
-        let Some(max_hp) = self.stats.get(caster).map(|stats| stats.max_hp.to_int()) else {
+        if !self.alive(caster) {
             return false;
-        };
-        let pct = self.lv_int(caster, &MEEPO_PETRIFY_V.hp_restore, 0);
-        let seconds = self.lv_int(caster, &MEEPO_PETRIFY_V.duration, 0).max(1);
-        let kind = ModifierKind::Periodic {
-            effect: EffectId::MEEPO_PETRIFY,
-            interval_ticks: rules::TICKS_PER_SECOND as u16,
-            amount: max_hp.saturating_mul(pct) / 100 / seconds,
-            kind: DamageKind::Pure,
-            is_heal: true,
-            lethal: false,
-            since: self.tick,
-            delta: bota_core::PeriodicStats::ZERO,
-            flags: ModFlags::INVULNERABLE.and(ModFlags::STUNNED),
-        };
+        }
+        let kind = ModifierKind::stat_mod(
+            EffectId::MEEPO_PETRIFY,
+            self.laid_stat(EffectId::MEEPO_PETRIFY, caster, 0).delta,
+            ModFlags::NONE,
+        );
         let ticks = self.lv_ticks(caster, &MEEPO_PETRIFY_V.duration, 0);
         let ability = AbilityId::MEEPO_PETRIFY;
         self.cancel_action(caster);
@@ -340,11 +334,11 @@ impl World {
     /// The carrier cannot attack while it carries; the carried unit can do nothing at all.
     fn mark_fling_hold(&mut self, carrier: Entity, carried: Entity, ticks: u32) {
         let marks = [
-            (carrier, EffectId::FLING_CARRIER, ModFlags::DISARMED),
-            (carried, EffectId::FLING_CARRIED, ModFlags::STUNNED),
+            (carrier, EffectId::FLING_CARRIER),
+            (carried, EffectId::FLING_CARRIED),
         ];
-        for (unit, effect, flags) in marks {
-            let kind = ModifierKind::state(effect, flags);
+        for (unit, effect) in marks {
+            let kind = ModifierKind::Marker { effect };
             let inflictor = Some(Inflictor::Ability(AbilityId::DIVIDED_WE_STAND));
             let held = Modifier::new(kind, Some(carrier), inflictor, Some(ticks));
             self.apply_modifier(super::modifiers::ApplyCtx::fixed(unit), held);
@@ -452,7 +446,9 @@ impl World {
             self.fling_impact(caster, landing, level);
         } else {
             let inflight = Modifier::new(
-                ModifierKind::state(EffectId::FLING_CARRIED, ModFlags::STUNNED),
+                ModifierKind::Marker {
+                    effect: EffectId::FLING_CARRIED,
+                },
                 Some(caster),
                 Some(Inflictor::Ability(AbilityId::FLING_RELEASE)),
                 Some(flight_ticks.saturating_add(4)),
@@ -673,35 +669,86 @@ impl World {
         self.ensure_stats(clone);
     }
 
-    /// Innate (Geomancy): grants bonus HP regeneration while within 250 units of a standing tree.
+    /// Counts living, unbroken Meepo bodies in `unit`'s group currently standing in water.
+    fn geomancy_water_stacks(&self, unit: Entity) -> u16 {
+        let count = self
+            .meepo_bodies(unit)
+            .into_iter()
+            .filter(|&body| {
+                !self.broken(body)
+                    && !self.wears_illusion(body)
+                    && self.carried_level(body, AbilityId::GEOMANCY) > 0
+                    && self.pos(body).is_some_and(|at| self.in_water(at))
+            })
+            .count();
+        u16::try_from(count).unwrap_or(u16::MAX)
+    }
+
+    /// Innate (Geomancy): each living, unbroken Meepo body shares its terrain bonuses
+    /// (dirt move speed, tree HP regen) with every sibling Meepo body of the same seat.
     fn tick_meepo_geomancy(&mut self) {
         let radius = rules::units(MEEPO_GEOMANCY_V.tree_radius.at(0).int());
-        let mut next: Vec<Entity> = self
+        let mut mains: Vec<Entity> = self
             .entities
             .iter()
             .filter(|&unit| {
                 self.alive(unit)
-                    && !self.broken(unit)
+                    && !self.wears_illusion(unit)
                     && self.carried_level(unit, AbilityId::GEOMANCY) > 0
-                    && self
-                        .pos(unit)
-                        .is_some_and(|at| self.has_standing_tree_within(at, radius))
             })
+            .map(|unit| self.meepo_main(unit))
             .collect();
-        next.sort_unstable();
-        if next == self.meepo.near_trees {
-            return;
-        }
-        let prev = std::mem::replace(&mut self.meepo.near_trees, next);
-        for &unit in &prev {
-            if !self.meepo.near_trees.contains(&unit) && self.entities.contains(unit) {
-                self.ensure_stats(unit);
+        mains.sort_unstable();
+        mains.dedup();
+        let mut next: Vec<GeomancyStacks> = Vec::new();
+        for main in mains {
+            let bodies: Vec<Entity> = self
+                .meepo_bodies(main)
+                .into_iter()
+                .filter(|&body| {
+                    !self.wears_illusion(body) && self.carried_level(body, AbilityId::GEOMANCY) > 0
+                })
+                .collect();
+            let mut dirt = 0u8;
+            let mut trees = 0u8;
+            for &body in &bodies {
+                if self.broken(body) {
+                    continue;
+                }
+                let Some(at) = self.pos(body) else {
+                    continue;
+                };
+                if !self.in_water(at) {
+                    dirt = dirt.saturating_add(1);
+                }
+                if self.has_standing_tree_within(at, radius) {
+                    trees = trees.saturating_add(1);
+                }
+            }
+            for body in bodies {
+                next.push(GeomancyStacks {
+                    unit: body,
+                    dirt,
+                    trees,
+                });
             }
         }
-        let current = self.meepo.near_trees.clone();
-        for unit in current {
-            if !prev.contains(&unit) {
-                self.ensure_stats(unit);
+        next.sort_unstable_by_key(|entry| entry.unit);
+        if next == self.meepo.geomancy {
+            return;
+        }
+        let prev = std::mem::replace(&mut self.meepo.geomancy, next);
+        for entry in &prev {
+            if self.meepo.geomancy_of(entry.unit) != Some(*entry)
+                && self.entities.contains(entry.unit)
+            {
+                self.ensure_stats(entry.unit);
+            }
+        }
+        let current = self.meepo.geomancy.clone();
+        for entry in current {
+            if prev.iter().find(|old| old.unit == entry.unit) != Some(&entry) {
+                self.ensure_stats(entry.unit);
             }
         }
     }
@@ -722,7 +769,7 @@ impl World {
         self.meepo
             .holds
             .retain(|hold| hold.carrier != entity && hold.carried != entity);
-        self.meepo.near_trees.retain(|&unit| unit != entity);
+        self.meepo.geomancy.retain(|entry| entry.unit != entity);
     }
 }
 

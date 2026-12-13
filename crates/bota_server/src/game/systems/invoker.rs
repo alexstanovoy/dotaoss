@@ -388,11 +388,15 @@ impl World {
     }
 
     /// Invoke: the active orbs make a spell. A new one takes index 3 and pushes the last out of
-    /// 4; the spell already at 4 trades places with 3; the spell already at 3 stays. Only a new
-    /// spell starts Invoke's cooldown (Oracle B17).
+    /// 4; the spell already at 4 trades places with 3; the spell already at 3 stays. Casting with
+    /// fewer than three orbs leaves the invoked slots unchanged and still starts Invoke's cooldown
+    /// (Dota 7.42a build 6997); only re-invoking an already-invoked spell skips the cooldown.
     pub(crate) fn cast_invoke(&mut self, caster: Entity, _level: usize) -> Option<CooldownAdjust> {
-        let counts = self.invoker.ring(caster)?.counts();
-        let spell = invoked_spell(counts)?;
+        let counts = self.invoker.ring(caster).map_or([0; 3], OrbRing::counts);
+        let Some(spell) = invoked_spell(counts) else {
+            let base = self.invoke_cooldown(caster);
+            return Some(CooldownAdjust::Set(self.cooldown_after_rate(caster, base)));
+        };
         let book = self.abilities.get(caster)?;
         let entry = book.slots.iter().position(|held| held.id == spell)?;
         let entry = u8::try_from(entry).ok()?;
