@@ -126,14 +126,36 @@ struct RegistryIndex {
 
 impl RegistryIndex {
     fn new(space: IdSpace) -> Self {
-        let mut by_number: Vec<_> = registered(space).collect();
+        Self::from_entries(space, registered(space).collect())
+    }
+
+    fn from_entries(space: IdSpace, mut by_number: Vec<RegisteredId>) -> Self {
         by_number.sort_unstable_by_key(|entry| entry.id);
+        for (index, entry) in by_number.iter().enumerate() {
+            assert_eq!(
+                usize::from(entry.id),
+                index,
+                "{space:?} registry ids must be dense 0..{} without gaps or duplicates (at index {index}, got id {})",
+                by_number.len(),
+                entry.id,
+            );
+        }
         let mut by_key: Vec<_> = by_number
             .iter()
             .map(|entry| (entry.name, entry.id))
             .collect();
         by_key.sort_unstable();
         Self { by_number, by_key }
+    }
+
+    fn get(&self, number: u16) -> Option<&RegisteredId> {
+        let entry = self.by_number.get(usize::from(number))?;
+        assert_eq!(
+            entry.id, number,
+            "registry index at {number} held mismatched id {}",
+            entry.id
+        );
+        Some(entry)
     }
 }
 
@@ -147,10 +169,7 @@ macro_rules! registered_id {
 
             /// Look up a live or retired number. Availability in a match is a separate check.
             pub fn from_number(number: u16) -> Option<Self> {
-                Self::registry()
-                    .by_number
-                    .get(usize::from(number))
-                    .map(|entry| Self(entry.id))
+                Self::registry().get(number).map(|entry| Self(entry.id))
             }
 
             pub const fn number(self) -> u16 {
@@ -165,16 +184,12 @@ macro_rules! registered_id {
             }
 
             pub fn key(self) -> Option<&'static str> {
-                Self::registry()
-                    .by_number
-                    .get(usize::from(self.0))
-                    .map(|entry| entry.name)
+                Self::registry().get(self.0).map(|entry| entry.name)
             }
 
             pub fn is_retired(self) -> bool {
                 Self::registry()
-                    .by_number
-                    .get(usize::from(self.0))
+                    .get(self.0)
                     .is_some_and(|entry| entry.retired)
             }
 
@@ -484,5 +499,54 @@ mod checked_ids {
         assert_eq!(MapId::from_number(1), Some(MapId::DEMO));
         assert_eq!(MapId::from_number(2), None);
         assert_eq!(MapId::from_number(3), None);
+    }
+
+    fn fake_entry(id: u16, name: &'static str) -> RegisteredId {
+        RegisteredId {
+            space: IdSpace::Item,
+            id,
+            retired: false,
+            name,
+        }
+    }
+
+    #[test]
+    fn registry_index_accepts_dense_out_of_order_ids() {
+        let index = RegistryIndex::from_entries(
+            IdSpace::Item,
+            vec![
+                fake_entry(2, "item_two"),
+                fake_entry(0, "item_zero"),
+                fake_entry(1, "item_one"),
+            ],
+        );
+        assert_eq!(index.get(0).map(|e| e.name), Some("item_zero"));
+        assert_eq!(index.get(1).map(|e| e.name), Some("item_one"));
+        assert_eq!(index.get(2).map(|e| e.name), Some("item_two"));
+        assert_eq!(index.get(3), None);
+    }
+
+    #[test]
+    #[should_panic(expected = "registry ids must be dense 0..2 without gaps or duplicates")]
+    fn registry_index_rejects_id_gap() {
+        let _ = RegistryIndex::from_entries(
+            IdSpace::Item,
+            vec![fake_entry(0, "item_zero"), fake_entry(2, "item_two")],
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "registry ids must be dense 0..2 without gaps or duplicates")]
+    fn registry_index_rejects_duplicate_id() {
+        let _ = RegistryIndex::from_entries(
+            IdSpace::Item,
+            vec![fake_entry(0, "item_zero"), fake_entry(0, "item_dup")],
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "registry ids must be dense 0..1 without gaps or duplicates")]
+    fn registry_index_rejects_nonzero_start() {
+        let _ = RegistryIndex::from_entries(IdSpace::Item, vec![fake_entry(1, "item_one")]);
     }
 }

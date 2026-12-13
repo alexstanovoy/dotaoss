@@ -1,16 +1,17 @@
 [package]
 name = "dotaoss_proto"
-version = "1.0.0"
+version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+publish = false
 description = "The DotaOSS protocol: ids, math types, orders, views, messages and their framing."
 readme.workspace = true
 keywords.workspace = true
 categories.workspace = true
 
 [dependencies]
-serde = { version = "1", features = ["derive"] }
+serde = { workspace = true }
 postcard = { version = "1.1", default-features = false, features = ["alloc"] }
 
 [dev-dependencies]

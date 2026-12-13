@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+publish = false
 description = "Train and evaluate bots against DotaOSS in-process: vectorised deterministic matches on a worker pool, seeding, opponent scheduling, batch runners and match statistics."
 readme = "README.md"
 keywords.workspace = true

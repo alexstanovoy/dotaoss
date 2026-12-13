@@ -450,7 +450,8 @@ impl Bindings {
             String::from("const fn item_identifier_digest(id: u16) -> u64 { match id {\n");
         for (id, names) in self.values {
             let mut hash = Sha256::new();
-            frame(&mut hash, b"dotaoss-item-identifiers/v1");
+            // Keep historical hash domain for pinned catalogue prefix digests.
+            frame(&mut hash, b"bota-item-identifiers/v1");
             frame(&mut hash, &id.to_le_bytes());
             for name in names {
                 frame(&mut hash, name.as_bytes());

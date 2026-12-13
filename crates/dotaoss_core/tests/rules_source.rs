@@ -576,7 +576,7 @@ fn identical_sources_have_a_fixed_digest_independent_of_their_directory() {
     }
     assert_eq!(first.identity(), other.identity());
     // Explicit framing and byte order, independent of Rust's Hash or Debug implementations.
-    assert_eq!(first.identity(), 0x2f4e_a2e6_4c11_1c58);
+    assert_eq!(first.identity(), 0x1b88_5f0a_89e0_00ff);
 }
 
 #[test]

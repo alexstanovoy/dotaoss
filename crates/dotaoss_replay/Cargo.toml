@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+publish = false
 description = "Read, write, and project DotaOSS replays and their match metadata."
 readme.workspace = true
 keywords.workspace = true
@@ -20,7 +21,7 @@ writer = ["dep:zstd"]
 dotaoss_core = { workspace = true }
 dotaoss_proto = { workspace = true }
 ruzstd = { workspace = true, optional = true }
-serde = { version = "1", features = ["derive"] }
+serde = { workspace = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 # Replays are written as one Zstandard stream; players read them with a pure-Rust decoder.

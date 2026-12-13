@@ -17,15 +17,16 @@ members = [
     "crates/dotaoss_testkit",
     "crates/dotaoss_wire",
 ]
-# dotaoss_bot, dotaoss_dem_convert, dotaoss_radovid, dotaoss_gym and dotaoss_lua are helpers and hosts for client and bot writers and stay out of a plain cargo build and
+# dotaoss_dem_convert, dotaoss_radovid, dotaoss_gym and dotaoss_lua are helpers and hosts for client and bot writers and stay out of a plain cargo build and
 # test: they are built by `-p` and `--workspace`.
 default-members = [
+    "crates/dotaoss_bot",
     "crates/dotaoss_client",
     "crates/dotaoss_core",
     "crates/dotaoss_derive",
-    "crates/dotaoss_scenarios",
     "crates/dotaoss_proto",
     "crates/dotaoss_replay",
+    "crates/dotaoss_scenarios",
     "crates/dotaoss_server",
     "crates/dotaoss_testkit",
     "crates/dotaoss_wire",
@@ -57,8 +58,10 @@ dotaoss_client = { path = "crates/dotaoss_client", version = "=0.1.0", default-f
 dotaoss_core = { path = "crates/dotaoss_core", version = "=0.1.0", default-features = false }
 dotaoss_derive = { path = "crates/dotaoss_derive", version = "=0.1.0", default-features = false }
 dotaoss_lua = { path = "crates/dotaoss_lua", version = "=0.1.0", default-features = false }
-dotaoss_proto = { path = "crates/dotaoss_proto", version = "=1.0.0", default-features = false }
+dotaoss_proto = { path = "crates/dotaoss_proto", version = "=0.1.0", default-features = false }
 dotaoss_replay = { path = "crates/dotaoss_replay", version = "=0.1.0", default-features = false }
+radovid = { path = "../radovid/crates/radovid", default-features = false }
+radovid_client = { path = "../radovid/crates/radovid_client", default-features = false }
 radovid_proto = { path = "../radovid/crates/radovid_proto", default-features = false }
 dotaoss_server = { path = "crates/dotaoss_server", version = "=0.1.0", default-features = false }
 dotaoss_testkit = { path = "crates/dotaoss_testkit", version = "=0.1.0", default-features = false }
@@ -68,8 +71,8 @@ dotaoss_dev_features = { path = "crates/dotaoss_dev_features", version = "=0.1.0
 # Source 2 `.dem` replay decoder, sibling workspace repository (used only by `dotaoss_dem_convert`).
 dotadem = { path = "../dotadem", default-features = false }
 ruzstd = { version = "0.9.1", default-features = false, features = ["std"] }
-serde = { version = "1", default-features = false, features = ["default", "derive", "std"] }
-serde_json = { version = "1.0", default-features = false, features = ["default", "std"] }
+serde = { version = "1", default-features = false, features = ["derive", "std"] }
+serde_json = { version = "1.0", default-features = false, features = ["std"] }
 zstd = { version = "0.14.3", default-features = false }
 
 [workspace.lints.clippy]
@@ -85,6 +88,16 @@ opt-level = 3
 codegen-units = 1
 
 [profile.release.build-override]
+opt-level = 3
+
+# Benchmarks MUST run with overflow-checks = false and single-CGU release optimization.
+[profile.bench]
+opt-level = 3
+codegen-units = 1
+debug-assertions = false
+overflow-checks = false
+
+[profile.bench.build-override]
 opt-level = 3
 
 # What the tests are built with: release's optimisation (a debug build is too slow to test with) and the checks a debug build

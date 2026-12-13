@@ -9,8 +9,9 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
+PREFIX = "dotaoss_"
 WEB = "wasm32-unknown-unknown"
-BROWSER = {"proto", "core", "world", "client", "client_core", "wire", "replay", "bot", "lua"}
+BROWSER = {"proto", "core", "world", "client", "wire", "replay", "bot", "lua"}
 NORMAL = {
     "proto": set(),
     "wire": {"proto"},
@@ -19,34 +20,31 @@ NORMAL = {
     "world": {"core", "proto", "derive"},
     "replay": {"proto", "core"},
     "server": {"proto", "core", "wire", "world", "replay"},
-    "client": {"core", "proto", "wire"},
+    "client": {"core", "proto"},
     "bot": {"client", "core", "proto"},
     "lua": {"bot", "client", "core", "proto"},
     "gym": {"bot", "client", "world", "proto"},
+    "dem_convert": {"core", "proto", "replay"},
+    "radovid": {"client", "core", "proto"},
     "testkit": {"world", "core", "proto"},
-    "scenario": set(),
+    "scenarios": set(),
     "dev_features": set(),
 }
-DEV = {"scenario": {"testkit"}, "gym": {"lua"}, "server": {"wire"}}
-# Remove each exception with the corresponding source migration. None applies to a renamed crate.
+DEV = {"scenarios": {"testkit"}, "gym": {"lua"}, "server": {"wire"}}
+# Remove each exception with the corresponding migration wave; stale entries fail the check.
 LEGACY = {
-    "bot": {"client_core"},
-    "client_core": {"core", "proto", "replay", "wire"},
-    "e2e": set(),
-    "gym": {"client_core", "core", "replay", "server"},
-    "lua": {"client_core"},
+    "client": {"replay", "wire"},
+    "gym": {"core", "replay", "server"},
     "server": {"derive"},
-    "testkit": {"client_core", "replay", "server"},
-    "dem_convert": {"core", "proto", "replay"},
-    "radovid": {"client_core", "core", "proto"},
+    "testkit": {"client", "replay", "server"},
 }
 LEGACY_DEV = {
-    "e2e": {"client_core", "core", "proto", "replay", "testkit"},
-    "gym": {"client_core", "server"},
-    "lua": {"client_core", "server", "testkit"},
-    "server": {"client_core", "replay"},
-    "dem_convert": {"client_core", "replay"},
-    "radovid": {"client_core", "core", "replay"},
+    "scenarios": {"client", "core", "proto", "replay"},
+    "gym": {"client", "server"},
+    "lua": {"client", "server", "testkit"},
+    "server": {"client", "replay"},
+    "dem_convert": {"client", "replay"},
+    "radovid": {"client", "core", "replay"},
 }
 CLIENT_DRIVERS = {"getrandom", "rustls", "tungstenite", "webpki-roots", "js-sys", "wasm-bindgen", "web-sys"}
 FORBIDDEN = {
@@ -55,7 +53,6 @@ FORBIDDEN = {
     "core": {"world", "wire", "server", "client", "bot", "gym", "lua", "replay", "testkit"},
     "world": {"wire", "server", "client", "bot", "replay", "testkit"},
     "client": {"world", "server"},
-    "client_core": {"world", "server"},
     "gym": {"wire", "lua"},
     "testkit": {"wire", "client", "bot", "gym"},
 }
@@ -63,7 +60,9 @@ FORBIDDEN = {
 
 def declarations(package: dict) -> list[str]:
     name = package["name"]
-    root = name.removeprefix("dotaoss_")
+    if not name.startswith(PREFIX):
+        return [f"{name}: unknown workspace member"]
+    root = name.removeprefix(PREFIX)
     if root not in NORMAL and root not in LEGACY:
         return [f"{name}: unknown workspace member"]
     allowed = {
@@ -75,18 +74,18 @@ def declarations(package: dict) -> list[str]:
     for edge in package["dependencies"]:
         kind = edge["kind"] or "normal"
         dep = edge["name"]
-        if dep.startswith("dotaoss_"):
+        if dep.startswith(PREFIX):
             if not re.fullmatch(r"=\d+\.\d+\.\d+(-[\w.-]+)?", edge["req"]):
                 problems.append(f"{name} -> {dep} requires an exact version")
             if edge["uses_default_features"]:
                 problems.append(f"{name} -> {dep} enables default features")
-            if dep[5:] not in allowed[kind]:
+            if dep.removeprefix(PREFIX) not in allowed[kind]:
                 problems.append(f"{name} {kind} -> {dep}")
         elif kind == "normal":
             if (root == "proto" and dep not in {"serde", "postcard"}
                     or root == "client" and dep in CLIENT_DRIVERS):
                 problems.append(f"{name} normal -> {dep}")
-        if dep == "dotaoss_proto" and root not in {"core", "world"}:
+        if dep == PREFIX + "proto" and root not in {"core", "world"}:
             alias = edge.get("rename") or dep
             forwarded = {f"{alias}/mint", f"{alias}?/mint"}
             if "mint" in edge["features"] or any(forwarded.intersection(f) for f in package["features"].values()):
@@ -94,42 +93,75 @@ def declarations(package: dict) -> list[str]:
     return problems
 
 
-def violations(root: str, features: set[str], packages: set[str]) -> set[str]:
-    banned = {"dotaoss_" + name for name in FORBIDDEN.get(root, ())}
-    banned.update({"dotaoss_dev_features", "dotaoss_scenarios", "dotaoss_scenario"})
-    if root != "testkit":
-        banned.add("dotaoss_testkit")
-    legacy_root = LEGACY.get(root, ())
-    client_core_pulls_wire = "wire" in LEGACY.get("client_core", ())
-    if "dotaoss_client" in banned and "client_core" not in legacy_root:
-        banned.add("dotaoss_client")
-    if "dotaoss_wire" in banned and (
-        root == "testkit" and ("server" in legacy_root or client_core_pulls_wire and "client_core" in legacy_root)
-        or root == "gym" and "simulation" in features and ("server" in legacy_root or client_core_pulls_wire and "client_core" in legacy_root)
+def stale_legacy(packages: list[dict]) -> list[str]:
+    """Fail if any LEGACY or LEGACY_DEV exception is empty, redundant, or no longer triggered."""
+    declared = {"normal": {}, "dev": {}}
+    for package in packages:
+        name = package["name"]
+        if not name.startswith(PREFIX):
+            continue
+        root = name.removeprefix(PREFIX)
+        declared["normal"][root] = set()
+        declared["dev"][root] = set()
+        for edge in package["dependencies"]:
+            kind = edge["kind"] or "normal"
+            dep = edge["name"]
+            if kind in declared and dep.startswith(PREFIX):
+                declared[kind][root].add(dep.removeprefix(PREFIX))
+
+    problems = []
+    for label, kind, table, baseline in (
+        ("LEGACY", "normal", LEGACY, NORMAL),
+        ("LEGACY_DEV", "dev", LEGACY_DEV, DEV),
     ):
-        banned.discard("dotaoss_wire")
+        for root, entries in sorted(table.items()):
+            if not entries:
+                problems.append(f"stale {label} entry: {PREFIX}{root} has an empty exception set")
+                continue
+            present = declared[kind].get(root, set())
+            covered = baseline.get(root, set()) | ({"dev_features"} if kind == "dev" else set())
+            for dep in sorted(entries):
+                if dep in covered:
+                    problems.append(f"stale {label} edge: {PREFIX}{root} {kind} -> {PREFIX}{dep} (already allowed)")
+                elif dep not in present:
+                    problems.append(f"stale {label} edge: {PREFIX}{root} {kind} -> {PREFIX}{dep} (not triggered)")
+    return problems
+
+
+def violations(root: str, features: set[str], packages: set[str]) -> set[str]:
+    banned = {PREFIX + name for name in FORBIDDEN.get(root, ())}
+    banned.update({PREFIX + "dev_features", PREFIX + "scenarios"})
+    if root != "testkit":
+        banned.add(PREFIX + "testkit")
+    legacy_root = LEGACY.get(root, ())
+    client_pulls_wire = "wire" in LEGACY.get("client", ())
+    if PREFIX + "client" in banned and "client" in legacy_root:
+        banned.discard(PREFIX + "client")
+    if PREFIX + "wire" in banned and (
+        root == "testkit" and ("server" in legacy_root or client_pulls_wire and "client" in legacy_root)
+        or root == "gym" and "simulation" in features and ("server" in legacy_root or client_pulls_wire)
+    ):
+        banned.discard(PREFIX + "wire")
     if root == "core":
         banned.update({"tokio", "mio", "socket2"})
     if root == "world":
         banned.update({"tokio", "getrandom"})
-    if root in {"client", "client_core"} and "transport" not in features:
+    if root == "client" and "transport" not in features:
         banned.update({"tokio", "web-sys"})
-        if root == "client" or not client_core_pulls_wire:
-            banned.add("dotaoss_wire")
-        if root == "client":
-            banned.add("getrandom")
+        if not client_pulls_wire:
+            banned.update({PREFIX + "wire", "getrandom"})
     if root == "bot" and "play" not in features:
-        banned.update({"dotaoss_world", "dotaoss_server", "dotaoss_gym"})
-        if not (client_core_pulls_wire and "client_core" in legacy_root):
-            banned.add("dotaoss_wire")
+        banned.update({PREFIX + "world", PREFIX + "server", PREFIX + "gym"})
+        if not client_pulls_wire:
+            banned.add(PREFIX + "wire")
     if root == "lua" and not features.intersection({"cli", "local-arena"}):
-        banned.update({"dotaoss_world", "dotaoss_server", "dotaoss_gym"})
-        if not (client_core_pulls_wire and "client_core" in legacy_root):
-            banned.add("dotaoss_wire")
+        banned.update({PREFIX + "world", PREFIX + "server", PREFIX + "gym"})
+        if not client_pulls_wire:
+            banned.add(PREFIX + "wire")
     if root == "gym" and "simulation" not in features:
-        banned.update({"dotaoss_replay", "dotaoss_server"})
+        banned.update({PREFIX + "replay", PREFIX + "server"})
     bad = packages & banned
-    if root in {"client", "client_core"} and "transport" not in features:
+    if root == "client" and "transport" not in features:
         bad.update(f"{f} requires transport" for f in features & {"tokio", "web", "websocket"})
     return bad
 
@@ -158,8 +190,8 @@ def check() -> list[str]:
     for package in packages:
         problems.extend(declarations(package))
         name = package["name"]
-        root = name.removeprefix("dotaoss_")
-        if root in {"dev_features", "e2e", "scenario"}:
+        root = name.removeprefix(PREFIX)
+        if root in {"dev_features", "scenarios"}:
             continue
         for target in ([None, WEB] if root in BROWSER else [None]):
             platform = ["--target", target] if target else []
@@ -172,6 +204,7 @@ def check() -> list[str]:
                 dependencies = {line.split()[0] for line in tree[1:] if line}
                 for bad in sorted(violations(root, features, dependencies)):
                     problems.append(f"{name} {target or 'native'} {' '.join(args) or 'default'}: {bad}")
+    problems.extend(stale_legacy(packages))
     return problems
 
 

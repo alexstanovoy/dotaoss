@@ -28,6 +28,8 @@ def manifest(tree: Path) -> str:
     for name, value in core["dependencies"].items():
         if name == "dotaoss_proto":
             version = proto["package"]["version"]
+            if version == {"workspace": True}:
+                version = workspace["package"]["version"]
             lines.append(f'{name} = {{ version = "={version}", default-features = false }}')
         elif isinstance(value, str):
             lines.append(f"{name} = {json.dumps(value)}")

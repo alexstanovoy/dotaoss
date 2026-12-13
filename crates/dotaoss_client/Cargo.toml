@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+publish = false
 description = "Match observations, order tracking and optional client connections."
 readme.workspace = true
 keywords.workspace = true

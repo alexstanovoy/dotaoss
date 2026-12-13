@@ -1070,10 +1070,11 @@ class FastIterationTest(unittest.TestCase):
         self.assertGreaterEqual(len(runs), 2)
 
     def test_run_profile_override_replaces_default_profile_only(self):
-        chosen = [g for g in GROUPS if g.name in ("proto", "game_heroes", "tooling", "radovid", "game_determinism")]
+        chosen = [g for g in GROUPS if g.name in ("proto", "import_items", "game_heroes", "tooling", "radovid", "game_determinism")]
         overridden = test_groups.with_profile(chosen, "test-fast")
         by_name = {g.name: g for g in overridden}
-        self.assertEqual([s.build.profile for s in by_name["proto"].selectors], ["test-fast", "release"])
+        self.assertEqual([s.build.profile for s in by_name["proto"].selectors], ["test-fast"])
+        self.assertEqual([s.build.profile for s in by_name["import_items"].selectors], ["release"])
         self.assertEqual({s.build.profile for s in by_name["game_heroes"].selectors}, {"test-fast"})
         self.assertEqual([s.build.profile for s in by_name["tooling"].selectors], [test_groups.UNITTEST])
         self.assertEqual(

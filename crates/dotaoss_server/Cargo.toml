@@ -4,6 +4,7 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
+publish = false
 description = "The DotaOSS match server: a deterministic, authoritative simulation of 5v5 and 1v1 Dota 2 play."
 readme.workspace = true
 keywords.workspace = true

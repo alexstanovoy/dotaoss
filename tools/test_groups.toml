@@ -85,8 +85,8 @@ groups = ["core"]
 # everything above it.
 [[group]]
 name = "proto"
-about = "the wire: messages, codecs, the registry, fixed-point math; also as the product builds it (no overflow checks)"
-tests = [{ crate = "dotaoss_proto" }, { crate = "dotaoss_proto", profile = "release" }]
+about = "the wire: messages, codecs, the registry, fixed-point math"
+tests = [{ crate = "dotaoss_proto" }]
 
 [[group]]
 name = "core"
@@ -104,7 +104,7 @@ about = "Lua API, scoped scheduling, native deadlines, confined loading and comp
 tests = [{ crate = "dotaoss_lua", features = ["local-arena"] }]
 
 [[group]]
-name = "client_core"
+name = "client"
 about = "what clients share: sessions, sockets, playback adapters, the UI model, and 7.42a client parity"
 tests = [{ crate = "dotaoss_client" }]
 

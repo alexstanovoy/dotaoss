@@ -568,6 +568,8 @@ dependencies = [
  "proc-macro2",
  "quote",
  "rustix",
+ "serde",
+ "serde_json",
  "sha2",
  "simd-adler32",
  "socket2",
@@ -620,7 +622,7 @@ dependencies = [
 
 [[package]]
 name = "dotaoss_proto"
-version = "1.0.0"
+version = "0.1.0"
 dependencies = [
  "dotaoss_dev_features",
  "postcard",
