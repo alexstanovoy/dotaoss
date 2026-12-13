@@ -2,8 +2,8 @@
 
 use super::LONE_DRUID_SAVAGE_ROAR_BEAR_BONUS_SPEED as BEAR_ROAR_BONUS_SPEED;
 use super::data::{
-    LONE_DRUID_SAVAGE_ROAR_V as SAVAGE_ROAR, LONE_DRUID_SPIRIT_LINK_V as SPIRIT_LINK,
-    LONE_DRUID_TRUE_FORM_V as TRUE_FORM,
+    LONE_DRUID_SAVAGE_ROAR_V as SAVAGE_ROAR, LONE_DRUID_SPIRIT_BEAR_FETCH_V as SPIRIT_BEAR_FETCH,
+    LONE_DRUID_SPIRIT_LINK_V as SPIRIT_LINK, LONE_DRUID_TRUE_FORM_V as TRUE_FORM,
 };
 use crate::effect_stat::effect_forms;
 use crate::{EffectStat, Laying, StatDelta};
@@ -69,4 +69,12 @@ pub fn true_form(laying: &Laying<'_>) -> EffectStat {
         slow_resist_bp: laying.int(&TRUE_FORM.bonus_slow_resistance) * 100,
         ..EffectStat::ZERO
     }
+}
+
+/// Move-speed slow applied to the Spirit Bear while dragging a fetched target.
+pub fn spirit_bear_fetch_self(laying: &Laying<'_>) -> EffectStat {
+    EffectStat::of(StatDelta {
+        move_speed_pct: -(laying.int(&SPIRIT_BEAR_FETCH.self_slow) as i16),
+        ..StatDelta::ZERO
+    })
 }

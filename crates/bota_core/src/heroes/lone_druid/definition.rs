@@ -337,9 +337,11 @@ const EFFECTS: &[EffectDef] = &[
             crate::State::ROOTED.union(crate::State::PHASED),
         ))
     },
-    effect!(buff, SPIRIT_BEAR_FETCH_SELF).with_states(crate::StateRow::always(
-        crate::State::SILENCED.union(crate::State::DISARMED),
-    )),
+    effect!(buff, SPIRIT_BEAR_FETCH_SELF)
+        .with_states(crate::StateRow::always(
+            crate::State::SILENCED.union(crate::State::DISARMED),
+        ))
+        .with_stat(stats::spirit_bear_fetch_self),
 ];
 
 const EXTRA_ROWS: [&AbilityData; 7] = [

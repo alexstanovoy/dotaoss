@@ -320,7 +320,13 @@ impl World {
     /// Applies Chen's Aghanim's Shard `+1` ability level bonus once to a persuaded creep's own
     /// abilities (reaching level 3 at 15:00+ and level 4 at 30:00+, capped at `max_level`).
     fn apply_chen_shard_upgrade(&mut self, caster: Entity, creep: Entity) {
-        if !self.has_shard(caster) || !self.mark_persuaded_shard_upgraded(creep) {
+        let level = usize::from(
+            self.carried_level(caster, AbilityId::HOLY_PERSUASION)
+                .saturating_sub(1),
+        );
+        let floor_level = self.lv_int(caster, &CHEN_HOLY_PERSUASION_V.creep_ability_level, level);
+        let bonus = u8::try_from(floor_level.saturating_sub(1)).unwrap_or(0);
+        if bonus == 0 || !self.mark_persuaded_shard_upgraded(creep) {
             return;
         }
         let Some(book) = self.abilities.get_mut(creep) else {
@@ -331,7 +337,7 @@ impl World {
                 continue;
             }
             let cap = bota_core::ability_def(held.id).map_or(1, |def| def.max_level);
-            held.level = held.level.saturating_add(1).min(cap);
+            held.level = held.level.saturating_add(bonus).min(cap);
         }
     }
 
