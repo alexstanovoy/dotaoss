@@ -5,9 +5,9 @@ edition = "2024"
 rust-version = "1.100"
 license = "BSD-3-Clause"
 publish = false
-description = "Writes bota's map from map packages: the ground, the forest, the vision blockers and every landmark's position."
+description = "Writes DotaOSS's map from map packages: the ground, the forest, the vision blockers and every landmark's position."
 
-# A tool of its own, outside the bota workspace: building bota never needs it or what it reads with.
+# A tool of its own, outside the DotaOSS workspace: building DotaOSS never needs it or what it reads with.
 [workspace]
 
 [dependencies]

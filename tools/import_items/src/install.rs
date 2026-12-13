@@ -6,7 +6,7 @@ use heatel::keyvalues::{Kv, parse_kv};
 pub(crate) use import_common::{MainPackage, build};
 
 /// The `game/dota` folder of the install the tool reads. A folder that is named (`--dota` or
-/// `BOTA_DOTA_PATH`) is that install or an error naming what it lacks: falling back on another
+/// `DOTAOSS_DOTA_PATH`) is that install or an error naming what it lacks: falling back on another
 /// install would read another client build without a word. Only when none is named is the first
 /// Steam library's taken.
 pub fn game_dir(dota: Option<&Path>) -> Result<std::path::PathBuf, String> {

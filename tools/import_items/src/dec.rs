@@ -3,7 +3,7 @@
 /// The longest number read; Dota's are a handful of digits.
 const MAX_LEN: usize = 16;
 
-/// Thousandths of a number: `"0.25"` is 250. Bota's `Dec` holds the same.
+/// Thousandths of a number: `"0.25"` is 250. DotaOSS's `Dec` holds the same.
 pub type Milli = i64;
 
 /// A decimal with at most three places (`"-15"`, `"0.25"`, `"7.0"`, and `"1.400000"`, whose

@@ -7,10 +7,10 @@
 
 use std::io::Cursor;
 
-use bota_replay::reader::{meta_in_replay, meta_of_replay};
-use bota_proto::{ReplayHeader, ReplayRecord, encode_frame_to_vec};
-use bota_replay::limits::{END_RESERVE_BYTES, MAX_META_BYTES};
-use bota_replay::meta::{MetaRecord, decode, with_profiles};
+use dotaoss_replay::reader::{meta_in_replay, meta_of_replay};
+use dotaoss_proto::{ReplayHeader, ReplayRecord, encode_frame_to_vec};
+use dotaoss_replay::limits::{END_RESERVE_BYTES, MAX_META_BYTES};
+use dotaoss_replay::meta::{MetaRecord, decode, with_profiles};
 use libfuzzer_sys::fuzz_target;
 
 /// Most bytes a metadata file may hold, its reserve for the end included.
@@ -32,7 +32,7 @@ fuzz_target!(|data: &[u8]| {
         }
         _ => {
             let mut replay = encode_frame_to_vec(&ReplayRecord::Header(ReplayHeader::new(
-                bota_core::WIRE_FINGERPRINT,
+                dotaoss_core::WIRE_FINGERPRINT,
             )))
             .expect("a header encodes");
             replay.extend_from_slice(data);
@@ -54,7 +54,7 @@ fn check_profiles(bytes: &[u8]) {
             assert!(enriched.len() <= MAX_FILE);
             let rewritten = decode(&enriched).expect("enriched metadata reads");
             assert_eq!(rewritten.profiles(), Some(profiles));
-            let facts = |meta: bota_replay::meta::Meta| {
+            let facts = |meta: dotaoss_replay::meta::Meta| {
                 meta.records
                     .into_iter()
                     .filter(|record| !matches!(record, MetaRecord::Profiles { .. }))

@@ -1,4 +1,4 @@
-//! Where bota's numbers are not the install's: the game bota plays is Dota [`PATCH`], and an
+//! Where DotaOSS's numbers are not the install's: the game DotaOSS plays is Dota [`PATCH`], and an
 //! install moves on with Valve's patches, or holds a number the game itself does not play by.
 //! Each override names its evidence. One the install already agrees with is refused, so the
 //! table never outlives its reason.
@@ -6,7 +6,7 @@
 use crate::dec;
 use crate::item::Item;
 
-/// The patch bota plays.
+/// The patch DotaOSS plays.
 pub const PATCH: &str = "7.42a";
 
 /// What an override sets.
@@ -22,7 +22,7 @@ pub enum Field {
     Value(&'static str),
 }
 
-/// One number bota plays by instead of the install's.
+/// One number DotaOSS plays by instead of the install's.
 pub struct Override {
     pub item: &'static str,
     pub field: Field,

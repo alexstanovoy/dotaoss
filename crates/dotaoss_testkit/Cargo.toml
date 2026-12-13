@@ -1,0 +1,31 @@
+[package]
+name = "dotaoss_testkit"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "Shared black-box causal test framework for DotaOSS end-to-end, view-contract, and replay-parity tests."
+
+[lib]
+doctest = false
+
+[[bin]]
+name = "dotaoss_vscript_fuzz"
+path = "src/bin/dotaoss_vscript_fuzz.rs"
+doctest = false
+
+[dependencies]
+dotaoss_client = { workspace = true, features = ["ui", "websocket"] }
+dotaoss_core.workspace = true
+dotaoss_proto.workspace = true
+dotaoss_replay = { workspace = true, features = ["reader", "writer"] }
+dotaoss_server = { workspace = true, features = ["default", "websocket"] }
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+dotaoss_dev_features.workspace = true
+
+[lints]
+workspace = true

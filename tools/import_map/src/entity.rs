@@ -32,7 +32,7 @@ impl<'a> Entity<'a> {
         self.text("hammerUniqueId")
     }
 
-    /// Where it stands, in bota's frame.
+    /// Where it stands, in DotaOSS's frame.
     pub fn at(&self) -> Result<[f64; 3], String> {
         Ok(self.vector("origin")?.shifted())
     }

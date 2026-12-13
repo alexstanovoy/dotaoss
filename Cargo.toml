@@ -1,34 +1,34 @@
 [workspace]
 resolver = "3"
 members = [
-    "crates/bota_bot",
-    "crates/bota_brp_from_dem",
-    "crates/bota_client_core",
-    "crates/bota_core",
-    "crates/bota_derive",
-    "crates/bota_dev_features",
-    "crates/bota_e2e",
-    "crates/bota_gym",
-    "crates/bota_lua",
-    "crates/bota_proto",
-    "crates/bota_radovid",
-    "crates/bota_replay",
-    "crates/bota_server",
-    "crates/bota_testkit",
-    "crates/bota_wire",
+    "crates/dotaoss_bot",
+    "crates/dotaoss_dem_convert",
+    "crates/dotaoss_client",
+    "crates/dotaoss_core",
+    "crates/dotaoss_derive",
+    "crates/dotaoss_dev_features",
+    "crates/dotaoss_scenarios",
+    "crates/dotaoss_gym",
+    "crates/dotaoss_lua",
+    "crates/dotaoss_proto",
+    "crates/dotaoss_radovid",
+    "crates/dotaoss_replay",
+    "crates/dotaoss_server",
+    "crates/dotaoss_testkit",
+    "crates/dotaoss_wire",
 ]
-# bota_bot, bota_brp_from_dem, bota_radovid, bota_gym and bota_lua are helpers and hosts for client and bot writers and stay out of a plain cargo build and
+# dotaoss_bot, dotaoss_dem_convert, dotaoss_radovid, dotaoss_gym and dotaoss_lua are helpers and hosts for client and bot writers and stay out of a plain cargo build and
 # test: they are built by `-p` and `--workspace`.
 default-members = [
-    "crates/bota_client_core",
-    "crates/bota_core",
-    "crates/bota_derive",
-    "crates/bota_e2e",
-    "crates/bota_proto",
-    "crates/bota_replay",
-    "crates/bota_server",
-    "crates/bota_testkit",
-    "crates/bota_wire",
+    "crates/dotaoss_client",
+    "crates/dotaoss_core",
+    "crates/dotaoss_derive",
+    "crates/dotaoss_scenarios",
+    "crates/dotaoss_proto",
+    "crates/dotaoss_replay",
+    "crates/dotaoss_server",
+    "crates/dotaoss_testkit",
+    "crates/dotaoss_wire",
 ]
 
 [workspace.package]
@@ -52,20 +52,20 @@ rustix = { version = "=1.1.6", default-features = false }
 getrandom = { version = "=0.4.3", default-features = false }
 # The Lua interpreter, sibling workspace repository.
 luagee = { version = "1.0.0", default-features = false }
-bota_bot = { path = "crates/bota_bot", version = "=0.1.0", default-features = false }
-bota_client_core = { path = "crates/bota_client_core", version = "=0.1.0", default-features = false }
-bota_core = { path = "crates/bota_core", version = "=0.1.0", default-features = false }
-bota_derive = { path = "crates/bota_derive", version = "=0.1.0", default-features = false }
-bota_lua = { path = "crates/bota_lua", version = "=0.1.0", default-features = false }
-bota_proto = { path = "crates/bota_proto", version = "=1.0.0", default-features = false }
-bota_replay = { path = "crates/bota_replay", version = "=0.1.0", default-features = false }
+dotaoss_bot = { path = "crates/dotaoss_bot", version = "=0.1.0", default-features = false }
+dotaoss_client = { path = "crates/dotaoss_client", version = "=0.1.0", default-features = false }
+dotaoss_core = { path = "crates/dotaoss_core", version = "=0.1.0", default-features = false }
+dotaoss_derive = { path = "crates/dotaoss_derive", version = "=0.1.0", default-features = false }
+dotaoss_lua = { path = "crates/dotaoss_lua", version = "=0.1.0", default-features = false }
+dotaoss_proto = { path = "crates/dotaoss_proto", version = "=1.0.0", default-features = false }
+dotaoss_replay = { path = "crates/dotaoss_replay", version = "=0.1.0", default-features = false }
 radovid_proto = { path = "../radovid/crates/radovid_proto", default-features = false }
-bota_server = { path = "crates/bota_server", version = "=0.1.0", default-features = false }
-bota_testkit = { path = "crates/bota_testkit", version = "=0.1.0", default-features = false }
-bota_wire = { path = "crates/bota_wire", version = "=0.1.0", default-features = false }
+dotaoss_server = { path = "crates/dotaoss_server", version = "=0.1.0", default-features = false }
+dotaoss_testkit = { path = "crates/dotaoss_testkit", version = "=0.1.0", default-features = false }
+dotaoss_wire = { path = "crates/dotaoss_wire", version = "=0.1.0", default-features = false }
 criterion = { version = "=0.8.2", default-features = false }
-bota_dev_features = { path = "crates/bota_dev_features", version = "=0.1.0", default-features = false }
-# Source 2 `.dem` replay decoder, sibling workspace repository (used only by `bota_brp_from_dem`).
+dotaoss_dev_features = { path = "crates/dotaoss_dev_features", version = "=0.1.0", default-features = false }
+# Source 2 `.dem` replay decoder, sibling workspace repository (used only by `dotaoss_dem_convert`).
 dotadem = { path = "../dotadem", default-features = false }
 ruzstd = { version = "0.9.1", default-features = false, features = ["std"] }
 serde = { version = "1", default-features = false, features = ["default", "derive", "std"] }

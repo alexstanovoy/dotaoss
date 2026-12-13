@@ -68,7 +68,7 @@ UNITTEST = "unittest"
 MAX_GROUPS = 30
 # These write reference data by hand; they are not regression contracts and never run in a gate.
 MANUAL_RECORDERS = {
-    ("bota_server", "lib"): frozenset({
+    ("dotaoss_server", "lib"): frozenset({
         "game::tests::determinism::print_pins",
         "game::tests::determinism::print_blind_pins",
         "game::tests::stats::creep_bounty_fixture::capture_creep_bounty_fixture",
@@ -82,15 +82,15 @@ PENDING_REASON = "pv3 RED:"
 # Local sources are explicitly optional and never fetched by the public gate. Only
 # these exact contracts may be omitted; ordinary ignored tests still fail the run.
 LOCAL_CONFORMANCE = {
-    ("bota_lua", "test:runtime_sandbox", "local_scripts::local_pack_reads_observed_movement_stability_and_issues_a_body_order"):
-        ("BOTA_LUA_LOCAL_PACK", "tools/test_lua_local.sh"),
-    ("bota_lua", "test:runtime_sandbox", "local_scripts::local_pack_reads_its_controller_and_issues_orders_without_a_controller_api_failure"): ("BOTA_LUA_LOCAL_PACK", "tools/test_lua_local.sh"),
-    ("bota_lua", "test:runtime_sandbox", "local_scripts::local_pack_issues_a_body_order_through_the_host_before_the_first_minute"):
-        ("BOTA_LUA_LOCAL_PACK", "tools/test_lua_local.sh"),
-    ("bota_lua", "test:runtime_sandbox", "local_scripts::local_scripts_play_a_complete_match_without_script_failures"):
-        ("BOTA_LUA_LOCAL_PACK", "tools/test_lua_local.sh"),
-    ("bota_brp_from_dem", "test:parity_v3_s03", "dem_conversion_caps_buffered_pregame_snapshots_in_playback"):
-        ("BOTA_TEST_DEM_DIR", "tools/test_groups.py run brp_from_dem"),
+    ("dotaoss_lua", "test:runtime_sandbox", "local_scripts::local_pack_reads_observed_movement_stability_and_issues_a_body_order"):
+        ("DOTAOSS_LUA_LOCAL_PACK", "tools/test_lua_local.sh"),
+    ("dotaoss_lua", "test:runtime_sandbox", "local_scripts::local_pack_reads_its_controller_and_issues_orders_without_a_controller_api_failure"): ("DOTAOSS_LUA_LOCAL_PACK", "tools/test_lua_local.sh"),
+    ("dotaoss_lua", "test:runtime_sandbox", "local_scripts::local_pack_issues_a_body_order_through_the_host_before_the_first_minute"):
+        ("DOTAOSS_LUA_LOCAL_PACK", "tools/test_lua_local.sh"),
+    ("dotaoss_lua", "test:runtime_sandbox", "local_scripts::local_scripts_play_a_complete_match_without_script_failures"):
+        ("DOTAOSS_LUA_LOCAL_PACK", "tools/test_lua_local.sh"),
+    ("dotaoss_dem_convert", "test:parity_v3_s03", "dem_conversion_caps_buffered_pregame_snapshots_in_playback"):
+        ("DOTAOSS_TEST_DEM_DIR", "tools/test_groups.py run dem_convert"),
 }
 
 
@@ -1526,7 +1526,7 @@ def unused_filters(group: Group, selector: Selector, hits: list[tuple[str, str]]
 # HEAVY_CPUS; TEST_GROUPS_CPUS or --cpus sets it). A binary gets as many test threads as it has tests, up to an inherited
 # RUST_TEST_THREADS (heavy.sh caps it: a test thread may play a game, and games take memory), and starts when the share
 # has room for the CPUs it used last time (its CPU time over its wall time, in the run's history; its threads before it
-# has one). So the one large binary (bota_server's unit tests) takes most of the share, and the many small ones that
+# has one). So the one large binary (dotaoss_server's unit tests) takes most of the share, and the many small ones that
 # mostly wait on sockets and clocks run beside it. The share is what the run may use, not what the machine has free: other
 # jobs beside it are not counted (under heavy.sh without HEAVY_CPUS there is no quota), and a binary may use more than it
 # used last time, up to its threads, until the next run's history says so.

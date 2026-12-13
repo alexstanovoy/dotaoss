@@ -3,12 +3,12 @@
 //! bound, and whatever decodes encodes back to the same message.
 #![no_main]
 
-use bota_proto::{
+use dotaoss_proto::{
     ClientMsg, FrameReader, LEN_PREFIX, MATCH_REPORT_MAGIC, MATCH_REPORT_VERSION, MAX_PAYLOAD_LEN,
     ReplayRecord, ServerMsg, decode_match_report, decode_payload, encode_frame_to_vec,
     encode_match_report,
 };
-use bota_wire::Unpacker;
+use dotaoss_wire::Unpacker;
 use libfuzzer_sys::fuzz_target;
 
 /// Whatever decodes encodes, and decodes again to what encodes the same
@@ -36,11 +36,11 @@ fuzz_target!(|data: &[u8]| {
     round_trip::<ClientMsg>(data);
     round_trip::<ServerMsg>(data);
     round_trip::<ReplayRecord>(data);
-    round_trip::<bota_proto::SeatIdentity>(data);
-    if let Ok(identity) = decode_payload::<bota_proto::SeatIdentity>(data) {
-        assert!(identity.name.len() <= bota_proto::MAX_SHOWN_NAME_BYTES);
+    round_trip::<dotaoss_proto::SeatIdentity>(data);
+    if let Ok(identity) = decode_payload::<dotaoss_proto::SeatIdentity>(data) {
+        assert!(identity.name.len() <= dotaoss_proto::MAX_SHOWN_NAME_BYTES);
         if let Some(version) = identity.version {
-            assert!(bota_proto::valid_version(&version));
+            assert!(dotaoss_proto::valid_version(&version));
         }
     }
     round_trip_report(data);
@@ -57,13 +57,13 @@ fuzz_target!(|data: &[u8]| {
         round_trip_report(&versioned);
     }
     let mut reader = FrameReader::new();
-    for piece in bota_fuzz::frames(data) {
+    for piece in dotaoss_fuzz::frames(data) {
         reader.push(piece);
         while let Ok(Some(_)) = reader.next_message::<ServerMsg>() {}
     }
     // Every piece a compressed part, until the stream breaks.
     let mut unpacker = Unpacker::new();
-    for piece in bota_fuzz::frames(data) {
+    for piece in dotaoss_fuzz::frames(data) {
         if unpacker
             .take(ServerMsg::Compressed(piece.to_vec()))
             .is_err()
@@ -71,6 +71,6 @@ fuzz_target!(|data: &[u8]| {
             break;
         }
         let unpacked = std::iter::from_fn(|| unpacker.next_message().ok().flatten()).count();
-        assert!(unpacked <= bota_proto::MAX_UNPACKED_PART_LEN / LEN_PREFIX);
+        assert!(unpacked <= dotaoss_proto::MAX_UNPACKED_PART_LEN / LEN_PREFIX);
     }
 });

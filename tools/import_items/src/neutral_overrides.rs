@@ -1,10 +1,10 @@
-//! What the neutral creeps' scripts do not hold, in ONE place: numbers bota plays by that no
+//! What the neutral creeps' scripts do not hold, in ONE place: numbers DotaOSS plays by that no
 //! script of the install carries (an animation's backswing, how many blows a passive counts), each
 //! with the place it comes from, and the defaults Dota gives a key a script leaves out. Nothing
-//! is defaulted or filled in anywhere else: a script that lacks a key bota reads, and no entry
+//! is defaulted or filled in anywhere else: a script that lacks a key DotaOSS reads, and no entry
 //! here says what to do about it, fails the import naming the unit or ability and the key. An
 //! entry the install holds already is refused, so the table never outlives its reason; one
-//! naming a unit or ability bota does not carry is refused too. A backswing nobody knows is an
+//! naming a unit or ability DotaOSS does not carry is refused too. A backswing nobody knows is an
 //! entry that says so.
 
 use std::fmt::Write;
@@ -20,7 +20,7 @@ pub enum Units {
     OtherAttackers,
 }
 
-/// One number of a unit bota plays by, beside its script's.
+/// One number of a unit DotaOSS plays by, beside its script's.
 pub struct UnitNumber {
     pub units: Units,
     /// The key it is stored under, as the generated table lists it.
@@ -31,7 +31,7 @@ pub struct UnitNumber {
     pub evidence: &'static str,
 }
 
-/// One number of an ability bota plays by, that its script does not hold.
+/// One number of an ability DotaOSS plays by, that its script does not hold.
 pub struct AbilityNumber {
     pub ability: &'static str,
     /// The value's name, as the generated table lists it.
@@ -58,7 +58,7 @@ const LIQUIPEDIA: &str = "Liquipedia, the article of the creep carrying it (read
 const UNKNOWN_BACKSWING: &str =
     "No sourced recovery interval is available. The cast adds no recovery animation";
 
-/// A number bota's table kept that no source of its own says where it came from.
+/// A number DotaOSS's table kept that no source of its own says where it came from.
 const CARRIED: &str = "carried over from the hand-written table, which recorded no source";
 
 /// A default Dota gives a unit key a script leaves out.
@@ -142,7 +142,7 @@ pub const ROSHAN_ABILITIES: &[&str] = &[
     "roshan_grab_and_throw",
 ];
 
-/// A number a unit's script holds that nothing of bota's reads, named so that the importer does not
+/// A number a unit's script holds that nothing of DotaOSS's reads, named so that the importer does not
 /// refuse it: a melee unit's missile speed, which no attack of it launches.
 pub struct Ignored {
     pub unit: &'static str,
@@ -168,7 +168,7 @@ pub fn ignored(unit: &str, name: &str, script: &str) -> bool {
         .any(|i| i.unit == unit && i.name == name && i.script == script)
 }
 
-/// A unit number a script writes finer than a thousandth, with the thousandth bota plays.
+/// A unit number a script writes finer than a thousandth, with the thousandth DotaOSS plays.
 pub struct Rounded {
     pub unit: &'static str,
     pub name: &'static str,
@@ -614,12 +614,12 @@ pub fn unit_numbers(unit: &str, attacks: bool) -> Vec<&'static UnitNumber> {
         .collect()
 }
 
-/// Refuses an override that names a unit bota does not carry.
+/// Refuses an override that names a unit DotaOSS does not carry.
 pub fn check_units(units: &[String]) -> Result<(), String> {
     for r in ROUNDED {
         if !units.iter().any(|carried| carried == r.unit) {
             return Err(format!(
-                "a rounding of {} names {}, which bota does not carry",
+                "a rounding of {} names {}, which DotaOSS does not carry",
                 r.name, r.unit
             ));
         }
@@ -627,7 +627,7 @@ pub fn check_units(units: &[String]) -> Result<(), String> {
     for i in IGNORED {
         if !units.iter().any(|carried| carried == i.unit) {
             return Err(format!(
-                "an ignored {} names {}, which bota does not carry",
+                "an ignored {} names {}, which DotaOSS does not carry",
                 i.name, i.unit
             ));
         }
@@ -637,7 +637,7 @@ pub fn check_units(units: &[String]) -> Result<(), String> {
             for unit in named {
                 if !units.iter().any(|carried| carried == unit) {
                     return Err(format!(
-                        "an override of {} names {unit}, which bota does not carry",
+                        "an override of {} names {unit}, which DotaOSS does not carry",
                         number.name
                     ));
                 }

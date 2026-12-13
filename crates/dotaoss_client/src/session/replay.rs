@@ -1,0 +1,154 @@
+use crate::session::tests::{test_match_info, view_at};
+use dotaoss_proto::{ReplayHeader, ReplayRecord, ServerMsg, WorldView, encode_frame_to_vec};
+use dotaoss_replay::reader::{ReplayPlayer, ReplayStatus};
+
+fn match_start() -> ReplayRecord {
+    ReplayRecord::Msg(ServerMsg::MatchStart {
+        info: test_match_info(),
+    })
+}
+
+fn snapshot_view(tick: u32) -> WorldView {
+    let mut view = view_at(tick, Vec::new());
+    view.viewer = None;
+    view.players[0].unit = None;
+    view
+}
+
+fn snapshot(tick: u32) -> ReplayRecord {
+    ReplayRecord::Msg(ServerMsg::Snapshot {
+        view: snapshot_view(tick),
+    })
+}
+
+fn wire(records: impl IntoIterator<Item = ReplayRecord>) -> Vec<u8> {
+    let header = ReplayRecord::Header(ReplayHeader::new(dotaoss_core::WIRE_FINGERPRINT));
+    std::iter::once(header)
+        .chain(records)
+        .flat_map(|record| encode_frame_to_vec(&record).unwrap())
+        .collect()
+}
+
+#[test]
+fn a_reader_can_be_sent_to_a_worker_and_stops_at_the_requested_tick() {
+    fn sendable<T: Send + 'static>(reader: T) -> T {
+        reader
+    }
+    let mut player = sendable(ReplayPlayer::from_bytes(wire([
+        match_start(),
+        snapshot(0),
+        snapshot(1),
+    ])));
+    assert_eq!(player.status(), ReplayStatus::Loading);
+    assert_eq!(player.read_through(0), [match_start(), snapshot(0)]);
+    assert!(player.read_through(0).is_empty());
+    assert!(!player.finished());
+    assert_eq!(player.read_through(1), [snapshot(1)]);
+    assert_eq!(player.status(), ReplayStatus::Finished);
+    assert!(player.read_through(u32::MAX).is_empty());
+}
+
+#[test]
+fn a_seat_accepts_projected_snapshots_and_events_from_replay() {
+    use crate::session::tests::unit_row;
+    use crate::{ClientSession, MatchStatic, SessionOptions};
+    use dotaoss_proto::{HeroId, SlotId, Team, UnitKind};
+    use dotaoss_replay::project::TeamProjector;
+
+    let info = test_match_info();
+    let statics = MatchStatic::new(&info).expect("valid statics");
+    let mut seat = ClientSession::seat(
+        statics,
+        SlotId(0),
+        Some(HeroId::PUDGE),
+        SessionOptions::default(),
+    )
+    .expect("seat session");
+    let mut projector = TeamProjector::new(Team::Radiant);
+    let _ = projector.project_record(&ReplayRecord::Msg(ServerMsg::MatchStart { info }));
+
+    let hero = unit_row(1, UnitKind::Hero, 600);
+    for tick in 1..=3 {
+        let mut view = view_at(tick, vec![hero.clone()]);
+        view.viewer = None;
+        for message in [
+            ServerMsg::Snapshot { view },
+            ServerMsg::Events {
+                tick,
+                events: Vec::new(),
+            },
+        ] {
+            let projected = projector
+                .project_record(&ReplayRecord::Msg(message))
+                .expect("projected message");
+            seat.ingest(projected, &mut ())
+                .expect("seat accepts projection");
+        }
+    }
+    assert_eq!(seat.current().expect("current view").tick, 3);
+    assert_eq!(
+        projector
+            .remapped_id(hero.id)
+            .expect("remapped hero")
+            .generation,
+        0
+    );
+}
+
+fn tick_records(tick: u32) -> Vec<ReplayRecord> {
+    use dotaoss_proto::{EventKind, Order, SlotId, SlotOrder, Target, Team};
+
+    vec![
+        snapshot(tick),
+        ReplayRecord::Msg(ServerMsg::Events {
+            tick,
+            events: vec![EventKind::StructureDestroyed {
+                unit: dotaoss_proto::EntityId {
+                    idx: tick,
+                    generation: 0,
+                },
+                team: Team::Dire,
+                kind: dotaoss_proto::UnitKind::Tower,
+                lane: Some(1),
+                tier: Some(1),
+                ranged: None,
+            }],
+        }),
+        ReplayRecord::Orders {
+            tick,
+            orders: vec![SlotOrder {
+                slot: SlotId(0),
+                unit: None,
+                order: Order::Move {
+                    target: Target::None,
+                },
+                queue: false,
+            }],
+        },
+    ]
+}
+
+#[test]
+fn a_consumers_step_delivers_the_orders_and_events_of_one_tick_together() {
+    let mut records = vec![match_start()];
+    records.extend(tick_records(0));
+    records.extend(tick_records(1));
+    let mut player = ReplayPlayer::from_bytes(wire(records));
+    let mut seat = crate::Seat::watching(crate::SessionOptions::default());
+    for message in player.read_messages_through(0) {
+        seat.ingest(message, &mut ()).unwrap();
+    }
+    assert_eq!(seat.session().unwrap().current().unwrap().tick, 0);
+    let batch = player.read_messages_through(1);
+    assert!(matches!(&batch[..], [
+        ServerMsg::Snapshot {view},
+        ServerMsg::Events {tick:1, events},
+        ServerMsg::Orders {tick:1, orders},
+    ] if view.tick == 1 && events.len() == 1 && orders.len() == 1));
+    for message in batch {
+        seat.ingest(message, &mut ()).unwrap();
+    }
+    let session = seat.session().unwrap();
+    assert_eq!(session.current().unwrap().tick, 1);
+    assert_eq!(session.recent_events().len(), 2);
+}

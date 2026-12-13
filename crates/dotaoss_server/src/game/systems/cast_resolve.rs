@@ -1,0 +1,240 @@
+//! What a cast does once admitted: the spell shield it meets, its effect, redirects and what follows.
+
+use dotaoss_proto::{AbilityId, Fixed, Target};
+
+use crate::game::{Entity, World};
+
+use super::cast::CastOutcome;
+use super::spell_block::SpellShield;
+
+impl World {
+    pub(super) fn block_aimed_ability(
+        &mut self,
+        caster: Entity,
+        def: &dotaoss_core::AbilityDef,
+        target: Target,
+        redirected: bool,
+    ) -> Option<SpellShield> {
+        if self.refuses_target_on_commit(Some(caster), def, target) {
+            return None;
+        }
+        let def = self.targeting(caster, def, false);
+        let policy = dotaoss_core::ShieldPolicy::of(&def);
+        if policy.timing != dotaoss_core::BlockTiming::Cast {
+            return Some(SpellShield::default());
+        }
+        if !redirected {
+            return self.block_cast_target(caster, &def, target);
+        }
+        let Target::Unit(id) = target else {
+            return None;
+        };
+        let on = self
+            .of_wire(id)
+            .filter(|&unit| self.alive(unit) && !self.is_untargetable(unit))?;
+        let side = self
+            .team
+            .get(caster)
+            .copied()
+            .unwrap_or(dotaoss_proto::Team::Neutral);
+        Some(self.resolve_spell_shield(caster, on, side, policy.reflect, true))
+    }
+
+    pub(super) fn finish_ability_cast(
+        &mut self,
+        entity: Entity,
+        (at, ability, def): (usize, crate::game::AbilityState, &dotaoss_core::AbilityDef),
+        target: Target,
+        redirected: bool,
+        shield: SpellShield,
+    ) -> CastOutcome {
+        let blocked = shield.blocked;
+        let committed = self.cast_commit(entity, ability.id, target);
+        let cost = self.ability_mana_cost(entity, ability.id, ability.level);
+        let refund_rune_lick = !blocked && self.rune_lick_refunds_mana(entity, ability.id, target);
+        let cooldown = self.ability_cooldown(entity, ability.id, ability.level);
+        // Phase 1: Pre-effect Nether Ward zap — spend mana and resolve ward hits before the
+        // spell effect fires; if the zap kills the caster, put on cooldown and abort (`C21`).
+        let plan = dotaoss_core::cast_plan::cast_plan(def);
+        let edge = match plan.class {
+            dotaoss_core::cast_plan::CastClass::AttackModifier => {
+                dotaoss_core::cast_plan::At::AttackRelease
+            }
+            _ => dotaoss_core::cast_plan::At::CastPoint,
+        };
+        let mut pre_paid_mana = None;
+        if plan.pays == edge
+            && cost > 0
+            && !self.has_blood_magic(entity)
+            && self.has_enemy_nether_ward_in_range(entity)
+        {
+            pre_paid_mana = Some(self.spend_mana(entity, Fixed::from_int(cost)));
+            self.on_ability_mana_spent_glacial_guard(entity, cost);
+            self.on_mana_spent_nether_ward(entity, cost);
+            self.on_mana_spent_largo(entity, cost);
+            if !self.alive(entity) {
+                self.set_ability_cooldown(entity, at, ability.id, Some(cooldown));
+                self.tell_cast(committed, Some(ability.level));
+                return CastOutcome::Applied;
+            }
+        }
+        // Resolve an existing Last Word before reflection so a Last Word sent back
+        // at Silencer waits for the next cast.
+        let counts_as_cast = self.counts_as_cast(entity, ability.id);
+        if def.procs_magic_stick
+            && counts_as_cast
+            && (blocked || self.ability_channel_duration(entity, ability, target) == 0)
+        {
+            self.trigger_last_word_on_cast(entity);
+        }
+        // The shield's copy lands first, then the original (Dota 7.42a: Nether Swap reflected
+        // by a Lotus Orb swaps and shields its wearer before the caster's own swap lands).
+        if counts_as_cast && let Some(reflection) = shield.reflection {
+            self.reflect_ability(entity, ability.id, ability.level, target, reflection);
+        }
+        let adjust = if blocked {
+            if ability.id == AbilityId::ARC_LIGHTNING {
+                self.bounce_blocked_arc_lightning(
+                    entity,
+                    usize::from(ability.level.saturating_sub(1)),
+                    target,
+                );
+            }
+            if let Some(hooks) = crate::game::ability_hooks(ability.id) {
+                (hooks.on_blocked)(self, entity, target);
+            }
+            self.spend_blocked_cast(entity, ability)
+        } else {
+            self.apply_redirectable_cast(entity, ability, target, redirected)
+        };
+        let Some(cooldown_adjust) = adjust else {
+            return CastOutcome::Refused;
+        };
+        // A channel whose caster is held as it begins lets go at once, before anything ticks
+        // (Dota 7.42a: the Fiend's Grip a Lotus Orb sends back stuns Bane, and his own grip
+        // releases its victim after one pulse while the wearer's copy holds on).
+        if !blocked
+            && self.channel_held(entity)
+            && self.ability_channel_duration(entity, ability, target) > 0
+            && let Some(hooks) = crate::game::ability_hooks(ability.id)
+        {
+            (hooks.on_cancel)(self, entity, target);
+        }
+        let bill = super::cast_settle::CastBill {
+            at,
+            held: ability,
+            cost,
+            cooldown,
+            adjust: cooldown_adjust,
+            pre_paid_mana,
+        };
+        let paid = self.settle_cast(committed, bill);
+        if refund_rune_lick {
+            self.restore_mana(entity, paid, None);
+        }
+        self.record_warp_payment(entity, ability.id, paid);
+        self.on_visible_cast(entity, ability.id, def);
+        self.queue_morph_echoes(entity, at, ability.id, target);
+        if !blocked {
+            self.finish_successful_slot_cast(entity, ability.id, target);
+        }
+        if counts_as_cast {
+            self.on_ability_cast_warpath(entity);
+            if !blocked
+                && def.block != dotaoss_core::BlockTiming::Impact
+                && let Some(on) = committed.unit
+            {
+                self.on_unit_spell_impact(entity, on, ability.id, false);
+            }
+            self.maybe_duplicate_soulbind_ability(entity, ability.id, ability.level, target);
+        }
+        if !blocked && ability.id == AbilityId::REINCARNATION {
+            self.finish_wk_reincarnation_cast(entity, usize::from(ability.level.saturating_sub(1)));
+        }
+        if blocked {
+            CastOutcome::Blocked
+        } else {
+            self.encore_repeat(entity, ability.id, target);
+            CastOutcome::Applied
+        }
+    }
+
+    pub(in crate::game::systems) fn on_unit_spell_impact(
+        &mut self,
+        caster: Entity,
+        target: Entity,
+        ability: AbilityId,
+        reflected: bool,
+    ) {
+        if self.alive(target)
+            && dotaoss_core::ability_def(ability)
+                .is_some_and(dotaoss_core::AbilityDef::unit_targeted)
+        {
+            if !reflected {
+                self.trigger_spell_impact_proc(caster, target, ability);
+            }
+            self.trigger_hoodwink_decoy(caster, target);
+        }
+    }
+
+    fn finish_successful_slot_cast(&mut self, entity: Entity, ability: AbilityId, target: Target) {
+        if self.counts_as_cast(entity, ability) {
+            self.brew_up_on_cast(entity);
+        }
+        self.finish_phoenix_slot_cast(entity, ability);
+        self.finish_pangolier_slot_cast(entity, ability);
+        match ability {
+            AbilityId::TIME_LAPSE => self.apply_time_lapse_to(entity),
+            AbilityId::TIME_LAPSE_ALLY => {
+                if let Target::Unit(id) = target
+                    && let Some(unit) = self.of_wire(id)
+                {
+                    self.apply_time_lapse_to(unit);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn on_visible_cast(
+        &mut self,
+        entity: Entity,
+        ability: AbilityId,
+        def: &dotaoss_core::AbilityDef,
+    ) {
+        if !def.behavior.has(dotaoss_core::Behavior::IGNORE_INVISIBLE)
+            && ability != AbilityId::SILENT_AS_THE_GRAVE
+            && self.counts_as_cast(entity, ability)
+        {
+            self.break_silent_as_the_grave(entity);
+        }
+    }
+
+    fn apply_redirectable_cast(
+        &mut self,
+        entity: Entity,
+        ability: crate::game::AbilityState,
+        target: Target,
+        redirected: bool,
+    ) -> Option<crate::game::CooldownAdjust> {
+        if !redirected || self.item_wave_c.reflecting {
+            return self.apply_ability_cast(entity, ability.id, ability.level, target);
+        }
+        // Handlers validate their specific targets before spending a charge.
+        // Keep the redirect's targeting rules active during that validation.
+        self.planar_redirect = Some((entity, ability.id));
+        self.item_wave_c.reflecting = true;
+        let result = self.apply_ability_cast(entity, ability.id, ability.level, target);
+        self.item_wave_c.reflecting = false;
+        self.planar_redirect = None;
+        result
+    }
+
+    fn spend_blocked_cast(
+        &mut self,
+        entity: Entity,
+        ability: crate::game::AbilityState,
+    ) -> Option<crate::game::CooldownAdjust> {
+        self.consume_ability_charge(entity, ability.id)
+    }
+}

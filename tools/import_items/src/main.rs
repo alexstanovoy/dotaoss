@@ -1,7 +1,7 @@
-//! `import_items`: writes `crates/bota_core/src/data/items.rs` from the `scripts/npc/items.txt`
+//! `import_items`: writes `crates/dotaoss_core/src/data/items.rs` from the `scripts/npc/items.txt`
 //! of a local Dota 2 install, for every item the id registry names, and
-//! `crates/bota_core/src/heroes_data.rs` from the hero scripts, for every hero of [`HEROES`], and
-//! `crates/bota_core/src/neutral_data.rs` from the unit and ability scripts, for every neutral kind
+//! `crates/dotaoss_core/src/heroes_data.rs` from the hero scripts, for every hero of [`HEROES`], and
+//! `crates/dotaoss_core/src/neutral_data.rs` from the unit and ability scripts, for every neutral kind
 //! of the id registry but Roshan (whose rows `boss.rs` writes). A
 //! development tool, never a build step: the tables it writes are committed, hold numbers and
 //! Dota's internal names only, and name the client build they were read from.
@@ -14,7 +14,7 @@
 //! fails when a committed table holds other rows than the install gives (the client build it
 //! names aside). `--creeps-only` checks or updates lane creeps alone. `--neutrals-only` does the same for the jungle.
 //!
-//! Without `--dota`, `BOTA_DOTA_PATH` names the install (a `dota 2 beta` folder), else the first
+//! Without `--dota`, `DOTAOSS_DOTA_PATH` names the install (a `dota 2 beta` folder), else the first
 //! Steam library's is read; the tests read the same one.
 
 mod ability;
@@ -46,19 +46,19 @@ mod wiring_tables;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-/// The bota checkout this tool belongs to.
+/// The DotaOSS checkout this tool belongs to.
 fn repo() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
 /// The committed table.
 fn table_path() -> PathBuf {
-    repo().join("crates/bota_core/src/data/items.rs")
+    repo().join("crates/dotaoss_core/src/data/items.rs")
 }
 
-/// Per-hero generated data path (`crates/bota_core/src/heroes/<dir>/data.rs`).
+/// Per-hero generated data path (`crates/dotaoss_core/src/heroes/<dir>/data.rs`).
 fn hero_data_path(dir: &str) -> PathBuf {
-    repo().join(format!("crates/bota_core/src/heroes/{dir}/data.rs"))
+    repo().join(format!("crates/dotaoss_core/src/heroes/{dir}/data.rs"))
 }
 
 /// The manifest of what becomes of every key of the scripts the tool reads.
@@ -76,19 +76,19 @@ const POLICIES: [&coverage::Policy; 6] = [
     &neutral::ABILITY_POLICY,
 ];
 
-/// Shared generic talents table (`crates/bota_core/src/heroes/shared_talents_data.rs`).
+/// Shared generic talents table (`crates/dotaoss_core/src/heroes/shared_talents_data.rs`).
 fn shared_talents_path() -> PathBuf {
-    repo().join("crates/bota_core/src/heroes/shared_talents_data.rs")
+    repo().join("crates/dotaoss_core/src/heroes/shared_talents_data.rs")
 }
 
-/// Sparse small-hull hero table (`crates/bota_core/src/hero_hulls.rs`).
+/// Sparse small-hull hero table (`crates/dotaoss_core/src/hero_hulls.rs`).
 fn hero_hulls_path() -> PathBuf {
-    repo().join("crates/bota_core/src/hero_hulls.rs")
+    repo().join("crates/dotaoss_core/src/hero_hulls.rs")
 }
 
-/// Sparse movement-speed activity-modifier table (`crates/bota_core/src/hero_activity.rs`).
+/// Sparse movement-speed activity-modifier table (`crates/dotaoss_core/src/hero_activity.rs`).
 fn hero_activity_path() -> PathBuf {
-    repo().join("crates/bota_core/src/hero_activity.rs")
+    repo().join("crates/dotaoss_core/src/hero_activity.rs")
 }
 
 /// The client build the committed tables were read from: the `Read from` line of the item table,
@@ -102,7 +102,7 @@ fn tables_build() -> Result<String, String> {
         .ok_or_else(|| format!("{path:?} names no build it was read from"))
 }
 
-/// The heroes whose numbers bota reads from the install: `(dota_key, module_dir)`.
+/// The heroes whose numbers DotaOSS reads from the install: `(dota_key, module_dir)`.
 const HEROES: &[(&str, &str)] = &[
     ("npc_dota_hero_pudge", "pudge"),
     ("npc_dota_hero_nevermore", "shadow_fiend"),
@@ -248,19 +248,19 @@ fn hero_dir(key: &str) -> &'static str {
 
 /// The committed neutral creep table.
 fn neutrals_path() -> PathBuf {
-    repo().join("crates/bota_core/src/neutral_data.rs")
+    repo().join("crates/dotaoss_core/src/neutral_data.rs")
 }
 
 /// The id registry.
 fn registry_path() -> PathBuf {
-    repo().join("crates/bota_proto/registry/ids.txt")
+    repo().join("crates/dotaoss_proto/registry/ids.txt")
 }
 
-/// The install `BOTA_DOTA_PATH` names, if it names one: what the tool and its tests read when no
+/// The install `DOTAOSS_DOTA_PATH` names, if it names one: what the tool and its tests read when no
 /// `--dota` is given, so a check can be held to a chosen client build rather than whichever one
 /// Steam installed last.
 fn pinned_install() -> Option<PathBuf> {
-    std::env::var_os("BOTA_DOTA_PATH").map(PathBuf::from)
+    std::env::var_os("DOTAOSS_DOTA_PATH").map(PathBuf::from)
 }
 
 struct Args {
@@ -378,7 +378,7 @@ fn run() -> Result<(), String> {
     }
     let creeps = rustfmt(&creeps::table(args.dota.as_deref())?)?;
     check_or_write(
-        &repo().join("crates/bota_core/src/creep_data.rs"),
+        &repo().join("crates/dotaoss_core/src/creep_data.rs"),
         &creeps,
         args.check,
         &build,
@@ -389,14 +389,14 @@ fn run() -> Result<(), String> {
     import_neutrals(&args)?;
     let boss = rustfmt(&boss::table(args.dota.as_deref())?)?;
     check_or_write(
-        &repo().join("crates/bota_core/src/roshan_data.rs"),
+        &repo().join("crates/dotaoss_core/src/roshan_data.rs"),
         &boss,
         args.check,
         &build,
     )?;
     let units = rustfmt(&units::table(args.dota.as_deref())?)?;
     check_or_write(
-        &repo().join("crates/bota_core/src/unit_data.rs"),
+        &repo().join("crates/dotaoss_core/src/unit_data.rs"),
         &units,
         args.check,
         &build,
@@ -406,7 +406,7 @@ fn run() -> Result<(), String> {
 
 fn run_items_and_heroes(args: &Args, build: &str) -> Result<(), String> {
     let waves = rustfmt(&wave_rules::table(args.dota.as_deref())?)?;
-    let wave_path = repo().join("crates/bota_core/src/wave_data.rs");
+    let wave_path = repo().join("crates/dotaoss_core/src/wave_data.rs");
     let source = install::read(args.dota.as_deref())?;
     let registry_path = registry_path();
     let mut registry =
@@ -430,7 +430,7 @@ fn run_items_and_heroes(args: &Args, build: &str) -> Result<(), String> {
         &registered,
     )?)?;
     let potency = rustfmt(&potency::table(args.dota.as_deref())?)?;
-    let potency_path = repo().join("crates/bota_core/src/potency_data.rs");
+    let potency_path = repo().join("crates/dotaoss_core/src/potency_data.rs");
     let mut outputs = vec![
         (table_path(), table),
         (shared_talents_path(), rustfmt(&hero_tables.shared_talents)?),
@@ -439,7 +439,7 @@ fn run_items_and_heroes(args: &Args, build: &str) -> Result<(), String> {
         (wave_path, waves),
         (potency_path, potency),
         (
-            repo().join("crates/bota_core/src/neutral_item_data.rs"),
+            repo().join("crates/dotaoss_core/src/neutral_item_data.rs"),
             neutral,
         ),
     ];
@@ -491,24 +491,24 @@ mod tests {
     #[test]
     fn every_committed_table_names_the_build_it_was_read_from() {
         let mut files: Vec<String> = [
-            "crates/bota_core/src/data/items.rs",
-            "crates/bota_core/src/heroes/shared_talents_data.rs",
-            "crates/bota_core/src/hero_hulls.rs",
-            "crates/bota_core/src/hero_activity.rs",
-            "crates/bota_core/src/creep_data.rs",
-            "crates/bota_core/src/roshan_data.rs",
-            "crates/bota_core/src/unit_data.rs",
-            "crates/bota_core/src/potency_data.rs",
-            "crates/bota_core/src/map_data.rs",
-            "crates/bota_server/src/game/config/dota_map.rs",
-            "crates/bota_server/src/game/config/demo_map.rs",
+            "crates/dotaoss_core/src/data/items.rs",
+            "crates/dotaoss_core/src/heroes/shared_talents_data.rs",
+            "crates/dotaoss_core/src/hero_hulls.rs",
+            "crates/dotaoss_core/src/hero_activity.rs",
+            "crates/dotaoss_core/src/creep_data.rs",
+            "crates/dotaoss_core/src/roshan_data.rs",
+            "crates/dotaoss_core/src/unit_data.rs",
+            "crates/dotaoss_core/src/potency_data.rs",
+            "crates/dotaoss_core/src/map_data.rs",
+            "crates/dotaoss_server/src/game/config/dota_map.rs",
+            "crates/dotaoss_server/src/game/config/demo_map.rs",
             "tools/import_items/coverage.tsv",
         ]
         .into_iter()
         .map(str::to_owned)
         .collect();
         for &(_, dir) in crate::HEROES {
-            files.push(format!("crates/bota_core/src/heroes/{dir}/data.rs"));
+            files.push(format!("crates/dotaoss_core/src/heroes/{dir}/data.rs"));
         }
         for file in files {
             let text = std::fs::read_to_string(crate::repo().join(&file)).expect("a table");
@@ -527,9 +527,9 @@ mod tests {
         }
     }
 
-    /// The values of bota's heroes' abilities an AoE bonus widens, as emitted in each hero's
+    /// The values of DotaOSS's heroes' abilities an AoE bonus widens, as emitted in each hero's
     /// `heroes/<dir>/data.rs` (`V::plain_aoe` / `V::with_aoe`).
-    fn bota_aoe_values() -> std::collections::BTreeSet<(String, String)> {
+    fn dotaoss_aoe_values() -> std::collections::BTreeSet<(String, String)> {
         let mut out = std::collections::BTreeSet::new();
         for &(_, dir) in crate::HEROES {
             let source = std::fs::read_to_string(crate::hero_data_path(dir))
@@ -555,7 +555,7 @@ mod tests {
         out
     }
 
-    /// The hero values bota widens by an AoE bonus are those the install's scripts of its heroes
+    /// The hero values DotaOSS widens by an AoE bonus are those the install's scripts of its heroes
     /// mark `affected_by_aoe_increase` on imported values. Values defined only by retired
     /// facets are absent from the tables.
     #[test]
@@ -635,7 +635,7 @@ mod tests {
                 }
             }
         }
-        assert_eq!(marked, bota_aoe_values());
+        assert_eq!(marked, dotaoss_aoe_values());
     }
 
     /// The committed table is what the install on this machine gives, the build it names aside:
@@ -650,7 +650,7 @@ mod tests {
         )
         .expect("formatted creep data");
         let committed =
-            std::fs::read_to_string(crate::repo().join("crates/bota_core/src/creep_data.rs"))
+            std::fs::read_to_string(crate::repo().join("crates/dotaoss_core/src/creep_data.rs"))
                 .expect("committed creep data");
         assert!(
             crate::emit::same_items(&committed, &creeps),
@@ -661,7 +661,7 @@ mod tests {
         )
         .expect("formatted scripts");
         let committed =
-            std::fs::read_to_string(crate::repo().join("crates/bota_core/src/roshan_data.rs"))
+            std::fs::read_to_string(crate::repo().join("crates/dotaoss_core/src/roshan_data.rs"))
                 .expect("committed boss data");
         assert!(
             crate::emit::same_items(&committed, &boss),
@@ -672,7 +672,7 @@ mod tests {
         )
         .expect("formatted unit data");
         let committed =
-            std::fs::read_to_string(crate::repo().join("crates/bota_core/src/unit_data.rs"))
+            std::fs::read_to_string(crate::repo().join("crates/dotaoss_core/src/unit_data.rs"))
                 .expect("committed unit data");
         assert!(
             crate::emit::same_items(&committed, &units),
@@ -691,7 +691,7 @@ mod tests {
         let potency = crate::potency::table(crate::pinned_install().as_deref())
             .expect("installed illusion potency");
         let committed =
-            std::fs::read_to_string(crate::repo().join("crates/bota_core/src/potency_data.rs"))
+            std::fs::read_to_string(crate::repo().join("crates/dotaoss_core/src/potency_data.rs"))
                 .expect("committed potency data");
         assert_eq!(
             committed,
@@ -982,7 +982,7 @@ fn all_118_heroes_parse_and_emit_cleanly() {
 #[test]
 #[ignore = "requires the pinned Dota install"]
 fn the_generated_neutral_crafting_table_matches_its_sources() {
-    let output = repo().join("crates/bota_core/src/neutral_item_data.rs");
+    let output = repo().join("crates/dotaoss_core/src/neutral_item_data.rs");
     let pinned = pinned_install();
     let items = install::read(pinned.as_deref()).expect("the item table");
     let script =

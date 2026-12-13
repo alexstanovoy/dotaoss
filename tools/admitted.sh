@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# The builds of the wires this build admits (bota_core::ADMITTED_WIRES): their corpora, and their
-# server and peer for the cross-build tests (crates/bota_server/tests/network_transport/admitted_builds.rs).
+# The builds of the wires this build admits (dotaoss_core::ADMITTED_WIRES): their corpora, and their
+# server and peer for the cross-build tests (crates/dotaoss_server/tests/network_transport/admitted_builds.rs).
 #
 #   tools/admitted.sh corpus COMMIT   builds COMMIT with this tree's corpus program and writes the
-#                                     corpus of its wire to crates/bota_server/tests/admitted/WIRE/
+#                                     corpus of its wire to crates/dotaoss_server/tests/admitted/WIRE/
 #   tools/admitted.sh build           builds the server and the peer of every corpus' commit (its
 #                                     corpus.txt names it)
 #
@@ -28,14 +28,14 @@
 # DEVELOPMENT.md, "Admitted wires".
 set -euo pipefail
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
-corpora=$root/crates/bota_server/tests/admitted
+corpora=$root/crates/dotaoss_server/tests/admitted
 programs=(
-    crates/bota_server/examples/admitted_corpus.rs
-    crates/bota_server/examples/admitted_peer.rs
-    crates/bota_server/tests/admitted/scenarios.rs
-    crates/bota_server/tests/admitted/peer.rs
+    crates/dotaoss_server/examples/admitted_corpus.rs
+    crates/dotaoss_server/examples/admitted_peer.rs
+    crates/dotaoss_server/tests/admitted/scenarios.rs
+    crates/dotaoss_server/tests/admitted/peer.rs
 )
-executables=(bota_server examples/admitted_corpus examples/admitted_peer)
+executables=(dotaoss_server examples/admitted_corpus examples/admitted_peer)
 # The work directory of the build under way, deleted when the script fails.
 work=
 
@@ -115,7 +115,7 @@ served() {
     done
     (cd -- "$dir/bin" && sha256sum --quiet --strict -c -- ../sums) >/dev/null 2>&1 || return 1
     wire=$(cat -- "$dir/wire")
-    said=$("$dir/bin/bota_server" --wire-fingerprint 2>/dev/null) || return 1
+    said=$("$dir/bin/dotaoss_server" --wire-fingerprint 2>/dev/null) || return 1
     [ "$said" = "$wire" ]
 }
 
@@ -138,21 +138,21 @@ build_commit() {
         mkdir -p -- "$(dirname -- "$work/src/$program")" || fail "cannot lay $program over $commit"
         cp -- "$root/$program" "$work/src/$program" || fail "cannot lay $program over $commit"
     done
-    # bota_radovid's manifest names the radovid checkout beside the repository; every member's
+    # dotaoss_radovid's manifest names the radovid checkout beside the repository; every member's
     # manifest is read even for a build of one crate, so the export sees the same checkout.
     if [ -d "$root/../radovid" ]; then
         ln -sfn -- "$(cd -- "$root/../radovid" && pwd)" "$work/radovid" || fail "cannot link radovid"
     fi
     CARGO_TARGET_DIR=$work/target cargo build --release --locked -q \
-        --manifest-path "$work/src/Cargo.toml" -p bota_server \
-        --bin bota_server --example admitted_corpus --example admitted_peer >&2 ||
+        --manifest-path "$work/src/Cargo.toml" -p dotaoss_server \
+        --bin dotaoss_server --example admitted_corpus --example admitted_peer >&2 ||
         fail "building $commit failed"
     mkdir -p -- "$work/bin/examples" || fail "cannot make $work/bin"
     for executable in "${executables[@]}"; do
         cp -- "$work/target/release/$executable" "$work/bin/$executable" ||
             fail "the build of $commit made no $executable"
     done
-    wire=$("$work/bin/bota_server" --wire-fingerprint) || fail "the server of $commit says no wire"
+    wire=$("$work/bin/dotaoss_server" --wire-fingerprint) || fail "the server of $commit says no wire"
     [[ $wire =~ ^[0-9a-f]{16}$ ]] || fail "the server of $commit says the wire ${wire@Q}"
     (cd -- "$work/bin" && sha256sum -- "${executables[@]}") >"$work/sums" ||
         fail "cannot sum the build of $commit"
@@ -190,7 +190,7 @@ case "${1:-}" in
         rm -rf -- "${cache:?}/$wire" || fail "cannot replace the cached build of $wire"
         mv -- "$scratch" "$cache/$wire" || fail "cannot keep the build of $wire"
         within_budget
-        echo "corpus of wire $wire written to crates/bota_server/tests/admitted/$wire" >&2
+        echo "corpus of wire $wire written to crates/dotaoss_server/tests/admitted/$wire" >&2
         ;;
     build)
         [ $# -eq 1 ] || { echo "usage: tools/admitted.sh build" >&2; exit 2; }

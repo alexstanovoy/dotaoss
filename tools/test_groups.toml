@@ -9,48 +9,48 @@
 #   - a file of a crate not marked `routed` runs every group of the crate and of every crate depending on it (Cargo's
 #     dependencies, development ones too, and the crate's `dependents`); so does a file of a routed crate that a route sends
 #     to "@<crate>";
-#   - a file of a routed crate (bota_server) must be named by a group or a route: `check` fails on one that is not;
+#   - a file of a routed crate (dotaoss_server) must be named by a group or a route: `check` fails on one that is not;
 #   - a file outside the crates must be named too: "*" runs every group, an empty list none (documents in a crate too).
 # Group names in a route may end in "*" (every group of that prefix). `check` fails on a pattern that names no file, a
 # filter that selects no test, a test in no group or in two, a group with no test, more than 30 groups, a test target with
 # a harness of its own and a bench no group's command runs.
 
-[crate.bota_proto]
-[crate.bota_core]
-[crate.bota_derive]
-[crate.bota_replay]
+[crate.dotaoss_proto]
+[crate.dotaoss_core]
+[crate.dotaoss_derive]
+[crate.dotaoss_replay]
 features = ["reader", "writer"]
 
-[crate.bota_lua]
+[crate.dotaoss_lua]
 features = ["local-arena"]
 
-[crate.bota_client_core]
+[crate.dotaoss_client]
 # `web` is the browser's (wasm32 only; the gate's wasm steps check it).
 features = ["ui", "websocket"]
 wasm_only_features = ["web"]
 
-[crate.bota_radovid]
+[crate.dotaoss_radovid]
 features = ["e2e"]
 wasm_only_features = ["web"]
 
-[crate.bota_gym]
-[crate.bota_bot]
+[crate.dotaoss_gym]
+[crate.dotaoss_bot]
 features = ["play"]
 
-[crate.bota_brp_from_dem]
+[crate.dotaoss_dem_convert]
 
-# Development-only feature set of every crate's test builds (crates/bota_dev_features/Cargo.toml): no tests; a change to it
+# Development-only feature set of every crate's test builds (crates/dotaoss_dev_features/Cargo.toml): no tests; a change to it
 # runs every group, since every crate builds its tests with it.
-[crate.bota_dev_features]
+[crate.dotaoss_dev_features]
 
-[crate.bota_server]
+[crate.dotaoss_server]
 routed = true
-# bota_radovid's end-to-end tests launch the release bota_server.
-dependents = ["bota_radovid"]
+# dotaoss_radovid's end-to-end tests launch the release dotaoss_server.
+dependents = ["dotaoss_radovid"]
 
-[crate.bota_testkit]
+[crate.dotaoss_testkit]
 
-[crate.bota_e2e]
+[crate.dotaoss_scenarios]
 routed = true
 
 [crate.import_items]
@@ -81,48 +81,48 @@ groups = []
 paths = ["tools/generate_unit_facing.py"]
 groups = ["core"]
 
-# bota_proto, bota_core, bota_replay and bota_client_core: each crate is one group, and a change to any of them runs
+# dotaoss_proto, dotaoss_core, dotaoss_replay and dotaoss_client: each crate is one group, and a change to any of them runs
 # everything above it.
 [[group]]
 name = "proto"
 about = "the wire: messages, codecs, the registry, fixed-point math; also as the product builds it (no overflow checks)"
-tests = [{ crate = "bota_proto" }, { crate = "bota_proto", profile = "release" }]
+tests = [{ crate = "dotaoss_proto" }, { crate = "dotaoss_proto", profile = "release" }]
 
 [[group]]
 name = "core"
 about = "the rules and data every crate shares"
-tests = [{ crate = "bota_core" }]
+tests = [{ crate = "dotaoss_core" }]
 
 [[group]]
 name = "replay"
 about = "reading and writing replay streams and metadata, playback timing, and team projection"
-tests = [{ crate = "bota_replay" }]
+tests = [{ crate = "dotaoss_replay" }]
 
 [[group]]
 name = "lua"
 about = "Lua API, scoped scheduling, native deadlines, confined loading and complete matches"
-tests = [{ crate = "bota_lua", features = ["local-arena"] }]
+tests = [{ crate = "dotaoss_lua", features = ["local-arena"] }]
 
 [[group]]
 name = "client_core"
 about = "what clients share: sessions, sockets, playback adapters, the UI model, and 7.42a client parity"
-tests = [{ crate = "bota_client_core" }]
+tests = [{ crate = "dotaoss_client" }]
 
 [[group]]
 name = "gym"
 about = "in-process training and evaluation: real matches through the drivers, determinism over worker counts"
-tests = [{ crate = "bota_gym", args = ["--include-ignored"] }, { crate = "bota_bot" }]
+tests = [{ crate = "dotaoss_gym", args = ["--include-ignored"] }, { crate = "dotaoss_bot" }]
 
 [[group]]
-name = "brp_from_dem"
-about = "Source 2 .dem to bota .brp converter: unit, determinism, fuzz/corruption and roundtrip checks"
-tests = [{ crate = "bota_brp_from_dem" }]
+name = "dem_convert"
+about = "Source 2 .dem to DotaOSS .drp converter: unit, determinism, fuzz/corruption and roundtrip checks"
+tests = [{ crate = "dotaoss_dem_convert" }]
 
 [[group]]
 name = "radovid"
-about = "a real radovid in-process, matching players and launching the release bota_server"
-tests = [{ crate = "bota_radovid", env = { BOTA_SERVER_BIN = "{target_dir}/release/bota_server" }, before = [
-    ["cargo", "build", "--release", "-p", "bota_server"],
+about = "a real radovid in-process, matching players and launching the release dotaoss_server"
+tests = [{ crate = "dotaoss_radovid", env = { DOTAOSS_SERVER_BIN = "{target_dir}/release/dotaoss_server" }, before = [
+    ["cargo", "build", "--release", "-p", "dotaoss_server"],
 ] }]
 
 [[group]]
@@ -130,212 +130,212 @@ name = "import_items"
 about = "the item and hero importer: its own checks, and that the committed item and hero tables are what a Dota 2 install gives"
 # the files it reads: the item table it writes and checks, and the ids it registers items under; the script that runs it;
 # the hand sources its coverage gate scans for the values a rule reads
-also_paths = ["crates/bota_core/generated_include.rs", "crates/bota_core/hero_codegen.rs", "crates/bota_proto/id_codegen.rs", "crates/bota_proto/registry/rust-names.txt", "crates/bota_server/src/**", "crates/bota_client_core/src/**", "crates/bota_core/src/**", "tools/patch_move.sh", "crates/bota_core/src/data/items.rs", "crates/bota_core/src/roshan_data.rs", "crates/bota_core/src/heroes/*/data.rs", "crates/bota_core/src/heroes/shared_talents_data.rs", "crates/bota_core/src/neutral_data.rs", "crates/bota_core/src/wave_data.rs", "crates/bota_core/src/neutral_item_data.rs", "crates/bota_core/src/map_data.rs", "crates/bota_server/src/game/config/dota_map.rs", "crates/bota_server/src/game/config/dota_map.bin", "crates/bota_server/src/game/config/demo_map.rs", "crates/bota_server/src/game/config/demo_map.bin", "crates/bota_proto/registry/ids.txt"]
+also_paths = ["crates/dotaoss_core/generated_include.rs", "crates/dotaoss_core/hero_codegen.rs", "crates/dotaoss_proto/id_codegen.rs", "crates/dotaoss_proto/registry/rust-names.txt", "crates/dotaoss_server/src/**", "crates/dotaoss_client/src/**", "crates/dotaoss_core/src/**", "tools/patch_move.sh", "crates/dotaoss_core/src/data/items.rs", "crates/dotaoss_core/src/roshan_data.rs", "crates/dotaoss_core/src/heroes/*/data.rs", "crates/dotaoss_core/src/heroes/shared_talents_data.rs", "crates/dotaoss_core/src/neutral_data.rs", "crates/dotaoss_core/src/wave_data.rs", "crates/dotaoss_core/src/neutral_item_data.rs", "crates/dotaoss_core/src/map_data.rs", "crates/dotaoss_server/src/game/config/dota_map.rs", "crates/dotaoss_server/src/game/config/dota_map.bin", "crates/dotaoss_server/src/game/config/demo_map.rs", "crates/dotaoss_server/src/game/config/demo_map.bin", "crates/dotaoss_proto/registry/ids.txt"]
 tests = [{ crate = "import_items", args = ["--include-ignored"] }]
 
 [[group]]
 name = "import_map"
 about = "the map importer and its committed source tables"
 # the tables it writes and checks; the script that runs it
-also_paths = ["tools/patch_move.sh", "crates/bota_core/src/map_data.rs", "crates/bota_server/src/game/config/dota_map.rs", "crates/bota_server/src/game/config/dota_map.bin", "crates/bota_server/src/game/config/demo_map.rs", "crates/bota_server/src/game/config/demo_map.bin"]
+also_paths = ["tools/patch_move.sh", "crates/dotaoss_core/src/map_data.rs", "crates/dotaoss_server/src/game/config/dota_map.rs", "crates/dotaoss_server/src/game/config/dota_map.bin", "crates/dotaoss_server/src/game/config/demo_map.rs", "crates/dotaoss_server/src/game/config/demo_map.bin"]
 tests = [{ crate = "import_map", args = ["--include-ignored"] }]
 
 [[group]]
 name = "tooling"
 about = "the gate's own machinery: test groups, routing, stamps and the gate and precheck flow (Python unittest)"
 paths = ["tools/test_*.py", "tools/bot_api_census.py", "tools/bot_api_reference.tsv", "tools/feature_forks.py", "tools/crate_graph.py", "tools/package_core.py", "tools/packaged_core.rs", "tools/fuzz_smoke.py", "tools/vscript_oracle.py"]
-also_paths = ["tools/generate_unit_facing.py", "crates/bota_core/data/unit_facing.tsv", "crates/bota_core/src/facing_policy_data.rs", "crates/bota_core/build.rs", "crates/bota_core/rules_source.rs", "crates/bota_core/generated_include.rs", "crates/bota_core/hero_codegen.rs", "crates/bota_core/neutral_codegen.rs", "crates/bota_proto/id_codegen.rs", "crates/bota_proto/registry/rust-names.txt"]
+also_paths = ["tools/generate_unit_facing.py", "crates/dotaoss_core/data/unit_facing.tsv", "crates/dotaoss_core/src/facing_policy_data.rs", "crates/dotaoss_core/build.rs", "crates/dotaoss_core/rules_source.rs", "crates/dotaoss_core/generated_include.rs", "crates/dotaoss_core/hero_codegen.rs", "crates/dotaoss_core/neutral_codegen.rs", "crates/dotaoss_proto/id_codegen.rs", "crates/dotaoss_proto/registry/rust-names.txt"]
 tests = [{ unittest = "tools" }]
 
-# bota_server: the simulation (game_*) and the server around it (server_*). A file of one game system runs its group and
+# dotaoss_server: the simulation (game_*) and the server around it (server_*). A file of one game system runs its group and
 # game_determinism (the pins and the bench digests, which catch any change of the simulation); what the whole world is
 # made of runs everything.
 [[route]]
 paths = [
-    "crates/bota_server/Cargo.toml",
-    "crates/bota_server/src/lib.rs",
+    "crates/dotaoss_server/Cargo.toml",
+    "crates/dotaoss_server/src/lib.rs",
     # the game loop and the local match: the game's tests play through them too
-    "crates/bota_server/src/game_loop.rs",
-    "crates/bota_server/src/game_loop/**",
-    "crates/bota_server/src/local.rs",
-    "crates/bota_server/src/local/**",
-    "crates/bota_server/src/engine/**",
-    "crates/bota_server/src/game/mod.rs",
-    "crates/bota_server/src/game/ability_draft.rs",
-    "crates/bota_server/src/game/area.rs",
-    "crates/bota_server/src/game/area_scratch.rs",
-    "crates/bota_server/src/game/carriers.rs",
-    "crates/bota_server/src/game/kit_ticks.rs",
-    "crates/bota_server/src/game/world.rs",
-    "crates/bota_server/src/game/dirty_stats.rs",
-    "crates/bota_server/src/game/stat_overlays.rs",
-    "crates/bota_server/src/game/world_tables.rs",
-    "crates/bota_server/src/game/match_world.rs",
-    "crates/bota_server/src/game/hash.rs",
-    "crates/bota_server/src/game/rng.rs",
-    "crates/bota_server/src/game/seat.rs",
-    "crates/bota_server/src/game/handles.rs",
-    "crates/bota_server/src/game/delay.rs",
-    "crates/bota_server/src/game/project.rs",
-    "crates/bota_server/src/game/perspective.rs",
-    "crates/bota_server/src/game/spots.rs",
-    "crates/bota_server/src/game/bodies.rs",
-    "crates/bota_server/src/game/hero_bodies.rs",
-    "crates/bota_server/src/game/systems/mod.rs",
-    "crates/bota_server/src/game/systems/spawn.rs",
-    "crates/bota_server/src/game/systems/actions.rs",
-    "crates/bota_server/src/game/systems/modifiers/**",
-    "crates/bota_server/src/game/systems/stats/**",
-    "crates/bota_server/src/game/components/mod.rs",
-    "crates/bota_server/src/game/components/action.rs",
-    "crates/bota_server/src/game/components/def.rs",
-    "crates/bota_server/src/game/components/expiry.rs",
-    "crates/bota_server/src/game/components/loot.rs",
-    "crates/bota_server/src/game/components/mark.rs",
-    "crates/bota_server/src/game/components/modifiers.rs",
-    "crates/bota_server/src/game/components/stats.rs",
-    "crates/bota_server/src/game/components/target.rs",
-    "crates/bota_server/src/game/components/transform.rs",
-    "crates/bota_server/src/game/components/vitals.rs",
-    "crates/bota_server/src/game/config/mod.rs",
-    "crates/bota_server/src/game/config/match_config.rs",
-    "crates/bota_server/src/game/config/map_terrain.rs",
-    "crates/bota_server/src/game/config/place.rs",
-    "crates/bota_server/src/game/config/secrets.rs",
-    "crates/bota_server/src/game/config/demo_map.rs",
-    "crates/bota_server/src/game/config/demo_map.bin",
-    "crates/bota_server/src/game/config/dota_map.rs",
-    "crates/bota_server/src/game/config/dota_map.bin",
+    "crates/dotaoss_server/src/game_loop.rs",
+    "crates/dotaoss_server/src/game_loop/**",
+    "crates/dotaoss_server/src/local.rs",
+    "crates/dotaoss_server/src/local/**",
+    "crates/dotaoss_server/src/engine/**",
+    "crates/dotaoss_server/src/game/mod.rs",
+    "crates/dotaoss_server/src/game/ability_draft.rs",
+    "crates/dotaoss_server/src/game/area.rs",
+    "crates/dotaoss_server/src/game/area_scratch.rs",
+    "crates/dotaoss_server/src/game/carriers.rs",
+    "crates/dotaoss_server/src/game/kit_ticks.rs",
+    "crates/dotaoss_server/src/game/world.rs",
+    "crates/dotaoss_server/src/game/dirty_stats.rs",
+    "crates/dotaoss_server/src/game/stat_overlays.rs",
+    "crates/dotaoss_server/src/game/world_tables.rs",
+    "crates/dotaoss_server/src/game/match_world.rs",
+    "crates/dotaoss_server/src/game/hash.rs",
+    "crates/dotaoss_server/src/game/rng.rs",
+    "crates/dotaoss_server/src/game/seat.rs",
+    "crates/dotaoss_server/src/game/handles.rs",
+    "crates/dotaoss_server/src/game/delay.rs",
+    "crates/dotaoss_server/src/game/project.rs",
+    "crates/dotaoss_server/src/game/perspective.rs",
+    "crates/dotaoss_server/src/game/spots.rs",
+    "crates/dotaoss_server/src/game/bodies.rs",
+    "crates/dotaoss_server/src/game/hero_bodies.rs",
+    "crates/dotaoss_server/src/game/systems/mod.rs",
+    "crates/dotaoss_server/src/game/systems/spawn.rs",
+    "crates/dotaoss_server/src/game/systems/actions.rs",
+    "crates/dotaoss_server/src/game/systems/modifiers/**",
+    "crates/dotaoss_server/src/game/systems/stats/**",
+    "crates/dotaoss_server/src/game/components/mod.rs",
+    "crates/dotaoss_server/src/game/components/action.rs",
+    "crates/dotaoss_server/src/game/components/def.rs",
+    "crates/dotaoss_server/src/game/components/expiry.rs",
+    "crates/dotaoss_server/src/game/components/loot.rs",
+    "crates/dotaoss_server/src/game/components/mark.rs",
+    "crates/dotaoss_server/src/game/components/modifiers.rs",
+    "crates/dotaoss_server/src/game/components/stats.rs",
+    "crates/dotaoss_server/src/game/components/target.rs",
+    "crates/dotaoss_server/src/game/components/transform.rs",
+    "crates/dotaoss_server/src/game/components/vitals.rs",
+    "crates/dotaoss_server/src/game/config/mod.rs",
+    "crates/dotaoss_server/src/game/config/match_config.rs",
+    "crates/dotaoss_server/src/game/config/map_terrain.rs",
+    "crates/dotaoss_server/src/game/config/place.rs",
+    "crates/dotaoss_server/src/game/config/secrets.rs",
+    "crates/dotaoss_server/src/game/config/demo_map.rs",
+    "crates/dotaoss_server/src/game/config/demo_map.bin",
+    "crates/dotaoss_server/src/game/config/dota_map.rs",
+    "crates/dotaoss_server/src/game/config/dota_map.bin",
 ]
-groups = ["@bota_server"]
+groups = ["@dotaoss_server"]
 
 [[route]]
 # test support every game group uses
-paths = ["crates/bota_server/src/game/tests/mod.rs", "crates/bota_server/src/game/tests/support.rs"]
+paths = ["crates/dotaoss_server/src/game/tests/mod.rs", "crates/dotaoss_server/src/game/tests/support.rs"]
 groups = ["game_*"]
 
 [[route]]
-paths = ["crates/bota_server/src/game/systems/tests/mod.rs", "crates/bota_server/src/game/systems/tests/support.rs"]
+paths = ["crates/dotaoss_server/src/game/systems/tests/mod.rs", "crates/dotaoss_server/src/game/systems/tests/support.rs"]
 groups = ["game_combat", "game_abilities", "game_heroes", "game_match"]
 
 [[route]]
-paths = ["crates/bota_server/src/game/components/tests/mod.rs", "crates/bota_server/src/game/components/tests/fixtures.rs"]
+paths = ["crates/dotaoss_server/src/game/components/tests/mod.rs", "crates/dotaoss_server/src/game/components/tests/fixtures.rs"]
 groups = ["game_world", "game_movement", "game_items"]
 
 [[route]]
 # the server around the simulation: whatever a connection, a launch or a match over the wire goes through
 paths = [
-    "crates/bota_server/src/main.rs",
-    "crates/bota_server/src/net/**",
-    "crates/bota_server/src/lobby.rs",
-    "crates/bota_server/src/chat.rs",
-    "crates/bota_server/src/pick_clock.rs",
-    "crates/bota_server/src/spectators.rs",
-    "crates/bota_server/src/replay.rs",
+    "crates/dotaoss_server/src/main.rs",
+    "crates/dotaoss_server/src/net/**",
+    "crates/dotaoss_server/src/lobby.rs",
+    "crates/dotaoss_server/src/chat.rs",
+    "crates/dotaoss_server/src/pick_clock.rs",
+    "crates/dotaoss_server/src/spectators.rs",
+    "crates/dotaoss_server/src/replay.rs",
 ]
 groups = ["server_net", "server_launch", "server_transport", "server_matches", "server_practice", "radovid"]
 
 [[route]]
 paths = [
-    "crates/bota_server/src/game/systems/cast.rs",
-    "crates/bota_server/src/game/systems/cast_admission.rs",
-    "crates/bota_server/src/game/systems/cast_resolve.rs",
-    "crates/bota_server/src/game/systems/cast_settle.rs",
+    "crates/dotaoss_server/src/game/systems/cast.rs",
+    "crates/dotaoss_server/src/game/systems/cast_admission.rs",
+    "crates/dotaoss_server/src/game/systems/cast_resolve.rs",
+    "crates/dotaoss_server/src/game/systems/cast_settle.rs",
 ]
 groups = ["game_abilities", "game_heroes", "game_items", "game_neutrals"]
 
 [[route]]
 paths = [
-    "crates/bota_server/src/game/systems/missile.rs",
-    "crates/bota_server/src/game/components/projectile.rs",
-    "crates/bota_server/src/game/systems/hitting.rs",
+    "crates/dotaoss_server/src/game/systems/missile.rs",
+    "crates/dotaoss_server/src/game/components/projectile.rs",
+    "crates/dotaoss_server/src/game/systems/hitting.rs",
 ]
 groups = ["game_combat", "game_abilities", "game_heroes", "game_neutrals"]
 
 [[route]]
 paths = [
-    "crates/bota_server/src/game/systems/lane_ai.rs",
-    "crates/bota_server/src/game/systems/target.rs",
-    "crates/bota_server/src/game/systems/rouse.rs",
-    "crates/bota_server/src/game/systems/fight.rs",
-    "crates/bota_server/src/game/components/ai.rs",
+    "crates/dotaoss_server/src/game/systems/lane_ai.rs",
+    "crates/dotaoss_server/src/game/systems/target.rs",
+    "crates/dotaoss_server/src/game/systems/rouse.rs",
+    "crates/dotaoss_server/src/game/systems/fight.rs",
+    "crates/dotaoss_server/src/game/components/ai.rs",
 ]
 groups = ["game_combat", "game_lanes", "game_neutrals", "game_match"]
 
 [[route]]
 paths = [
-    "crates/bota_server/src/game/systems/gear.rs",
-    "crates/bota_server/src/game/systems/gear_clock.rs",
-    "crates/bota_server/src/game/components/items.rs",
-    "crates/bota_server/src/game/systems/regen.rs",
+    "crates/dotaoss_server/src/game/systems/gear.rs",
+    "crates/dotaoss_server/src/game/systems/gear_clock.rs",
+    "crates/dotaoss_server/src/game/components/items.rs",
+    "crates/dotaoss_server/src/game/systems/regen.rs",
 ]
 groups = ["game_items", "game_abilities"]
 
 [[route]]
 paths = [
-    "crates/bota_server/src/game/components/abilities.rs",
-    "crates/bota_server/src/game/components/casting.rs",
-    "crates/bota_server/src/game/config/ability.rs",
+    "crates/dotaoss_server/src/game/components/abilities.rs",
+    "crates/dotaoss_server/src/game/components/casting.rs",
+    "crates/dotaoss_server/src/game/config/ability.rs",
 ]
 groups = ["game_abilities", "game_heroes", "game_neutrals"]
 
 [[route]]
 paths = [
-    "crates/bota_server/src/game/systems/rune.rs",
-    "crates/bota_server/src/game/components/rune.rs",
-    "crates/bota_server/src/game/systems/econ.rs",
+    "crates/dotaoss_server/src/game/systems/rune.rs",
+    "crates/dotaoss_server/src/game/components/rune.rs",
+    "crates/dotaoss_server/src/game/systems/econ.rs",
 ]
 groups = ["game_objectives", "game_items", "game_match"]
 
 [[route]]
 paths = [
-    "crates/bota_server/src/game/systems/trees.rs",
-    "crates/bota_server/src/game/forest.rs",
-    "crates/bota_server/src/game/systems/ward.rs",
+    "crates/dotaoss_server/src/game/systems/trees.rs",
+    "crates/dotaoss_server/src/game/forest.rs",
+    "crates/dotaoss_server/src/game/systems/ward.rs",
 ]
 groups = ["game_movement", "game_vision", "game_items"]
 
 [[route]]
-paths = ["crates/bota_server/src/game/systems/illusion.rs", "crates/bota_server/src/game/components/illusion.rs"]
+paths = ["crates/dotaoss_server/src/game/systems/illusion.rs", "crates/dotaoss_server/src/game/components/illusion.rs"]
 groups = ["game_combat", "game_items", "game_objectives"]
 
 [[route]]
-paths = ["crates/bota_server/src/game/components/orders.rs", "crates/bota_server/src/game/components/push.rs"]
+paths = ["crates/dotaoss_server/src/game/components/orders.rs", "crates/dotaoss_server/src/game/components/push.rs"]
 groups = ["game_movement", "game_combat", "game_neutrals"]
 
 [[group]]
 name = "game_world"
 about = "the world's frame: the entity tables, the fingerprint and its derives, handles and ids, order delay, the core rules"
 paths = [
-    "crates/bota_server/src/game/area.rs",
-    "crates/bota_server/src/game/owned_effect.rs",
-    "crates/bota_server/src/game/owned_effect_records.rs",
-    "crates/bota_server/src/game/tests/owned_effects.rs",
-    "crates/bota_server/src/game/tests/kit_leak_ratchet.rs",
-    "crates/bota_server/src/game/tests/position_write_ratchet.rs",
-    "crates/bota_server/src/game/tests/effect_stat_tables.rs",
-    "crates/bota_server/src/game/tests/hash.rs",
-    "crates/bota_server/src/game/tests/specialist.rs",
-    "crates/bota_server/src/game/specialist.rs",
-    "crates/bota_server/src/game/tests/ids.rs",
-    "crates/bota_server/src/game/tests/handles.rs",
-    "crates/bota_server/src/game/tests/delay.rs",
-    "crates/bota_server/src/game/tests/fillers.rs",
-    "crates/bota_server/src/game/tests/core_rules.rs",
-    "crates/bota_server/src/game/tests/view_stats.rs",
-    "crates/bota_server/src/game/components/tests/validation.rs",
-    "crates/bota_server/src/game/components/tests/protocol.rs",
+    "crates/dotaoss_server/src/game/area.rs",
+    "crates/dotaoss_server/src/game/owned_effect.rs",
+    "crates/dotaoss_server/src/game/owned_effect_records.rs",
+    "crates/dotaoss_server/src/game/tests/owned_effects.rs",
+    "crates/dotaoss_server/src/game/tests/kit_leak_ratchet.rs",
+    "crates/dotaoss_server/src/game/tests/position_write_ratchet.rs",
+    "crates/dotaoss_server/src/game/tests/effect_stat_tables.rs",
+    "crates/dotaoss_server/src/game/tests/hash.rs",
+    "crates/dotaoss_server/src/game/tests/specialist.rs",
+    "crates/dotaoss_server/src/game/specialist.rs",
+    "crates/dotaoss_server/src/game/tests/ids.rs",
+    "crates/dotaoss_server/src/game/tests/handles.rs",
+    "crates/dotaoss_server/src/game/tests/delay.rs",
+    "crates/dotaoss_server/src/game/tests/fillers.rs",
+    "crates/dotaoss_server/src/game/tests/core_rules.rs",
+    "crates/dotaoss_server/src/game/tests/view_stats.rs",
+    "crates/dotaoss_server/src/game/components/tests/validation.rs",
+    "crates/dotaoss_server/src/game/components/tests/protocol.rs",
 ]
 # Runtime source changes also run the source ratchet in this group.
 also_paths = [
-    "crates/bota_server/src/game/*.rs",
-    "crates/bota_server/src/game/systems/**",
-    "!crates/bota_server/src/game/systems/tests/**",
-    "crates/bota_server/src/game/components/**",
-    "!crates/bota_server/src/game/components/tests/**",
-    "crates/bota_server/src/game/config/**",
+    "crates/dotaoss_server/src/game/*.rs",
+    "crates/dotaoss_server/src/game/systems/**",
+    "!crates/dotaoss_server/src/game/systems/tests/**",
+    "crates/dotaoss_server/src/game/components/**",
+    "!crates/dotaoss_server/src/game/components/tests/**",
+    "crates/dotaoss_server/src/game/config/**",
 ]
-tests = [{ crate = "bota_server", target = "lib", filters = [
+tests = [{ crate = "dotaoss_server", target = "lib", filters = [
     "engine::tests::",
     "game::world::",
     "game::area::tests::",
@@ -356,60 +356,60 @@ tests = [{ crate = "bota_server", target = "lib", filters = [
     "game::components::tests::validation::",
     "game::components::tests::protocol::",
     "game::components::modifiers::size_tests::",
-] }, { crate = "bota_derive" }]
+] }, { crate = "dotaoss_derive" }]
 
 [[group]]
 name = "game_determinism"
 about = "the pins (whole matches replay their fingerprints), the admitted wires' corpora and the dummy bench's digests: any change of the simulation"
 paths = [
-    "crates/bota_server/src/game/tests/determinism.rs",
-    "crates/bota_server/benches/**",
-    "crates/bota_server/tests/network_transport/admitted.rs",
-    "crates/bota_server/tests/admitted/**",
+    "crates/dotaoss_server/src/game/tests/determinism.rs",
+    "crates/dotaoss_server/benches/**",
+    "crates/dotaoss_server/tests/network_transport/admitted.rs",
+    "crates/dotaoss_server/tests/admitted/**",
 ]
 # a change there runs this group as well, but does not count as naming the file: each still needs a group of its own
 also_paths = [
-    "crates/bota_server/src/game/**",
-    "crates/bota_server/src/engine/**",
-    "crates/bota_server/src/profile/**",
+    "crates/dotaoss_server/src/game/**",
+    "crates/dotaoss_server/src/engine/**",
+    "crates/dotaoss_server/src/profile/**",
 ]
 tests = [
-    { crate = "bota_server", target = "lib", filters = ["game::tests::determinism::"] },
-    { crate = "bota_server", target = "test:network_transport", filters = ["admitted::"] },
+    { crate = "dotaoss_server", target = "lib", filters = ["game::tests::determinism::"] },
+    { crate = "dotaoss_server", target = "test:network_transport", filters = ["admitted::"] },
 ]
 # the bench's digest checks (criterion's --test mode), on the product build
-commands = [["cargo", "bench", "-q", "-p", "bota_server", "--bench", "dummy", "--", "--test"]]
+commands = [["cargo", "bench", "-q", "-p", "dotaoss_server", "--bench", "dummy", "--", "--test"]]
 
 [[group]]
 name = "game_movement"
 about = "walking: routes, the short pather, turning, the ground and the forest, orders and their queue"
 paths = [
-    "crates/bota_server/src/game/systems/walk.rs",
-    "crates/bota_server/src/game/systems/forced.rs",
-    "crates/bota_server/src/game/systems/jumps.rs",
-    "crates/bota_server/src/game/systems/ground.rs",
-    "crates/bota_server/src/game/systems/queue.rs",
-    "crates/bota_server/src/game/path.rs",
-    "crates/bota_server/src/game/stretch.rs",
-    "crates/bota_server/src/game/clearance.rs",
-    "crates/bota_server/src/game/ground.rs",
-    "crates/bota_server/src/game/forest.rs",
-    "crates/bota_server/src/game/components/movement.rs",
-    "crates/bota_server/src/game/tests/movement.rs",
-    "crates/bota_server/src/game/tests/movement_742.rs",
-    "crates/bota_server/src/game/tests/cast_start.rs",
-    "crates/bota_server/src/game/tests/forest_paths.rs",
-    "crates/bota_server/src/game/tests/base_blockers.rs",
-    "crates/bota_server/src/game/tests/base_blockers/**",
-    "crates/bota_server/src/game/tests/tree_gaps.rs",
-    "crates/bota_server/src/game/tests/map_invariants.rs",
-    "crates/bota_server/src/game/tests/order_legality.rs",
-    "crates/bota_server/src/game/tests/candidate_legality.rs",
-    "crates/bota_server/src/game/components/tests/movement.rs",
-    "crates/bota_e2e/tests/combat_movement/movement_orders.rs",
-    "crates/bota_e2e/tests/combat_movement/order_legality.rs",
+    "crates/dotaoss_server/src/game/systems/walk.rs",
+    "crates/dotaoss_server/src/game/systems/forced.rs",
+    "crates/dotaoss_server/src/game/systems/jumps.rs",
+    "crates/dotaoss_server/src/game/systems/ground.rs",
+    "crates/dotaoss_server/src/game/systems/queue.rs",
+    "crates/dotaoss_server/src/game/path.rs",
+    "crates/dotaoss_server/src/game/stretch.rs",
+    "crates/dotaoss_server/src/game/clearance.rs",
+    "crates/dotaoss_server/src/game/ground.rs",
+    "crates/dotaoss_server/src/game/forest.rs",
+    "crates/dotaoss_server/src/game/components/movement.rs",
+    "crates/dotaoss_server/src/game/tests/movement.rs",
+    "crates/dotaoss_server/src/game/tests/movement_742.rs",
+    "crates/dotaoss_server/src/game/tests/cast_start.rs",
+    "crates/dotaoss_server/src/game/tests/forest_paths.rs",
+    "crates/dotaoss_server/src/game/tests/base_blockers.rs",
+    "crates/dotaoss_server/src/game/tests/base_blockers/**",
+    "crates/dotaoss_server/src/game/tests/tree_gaps.rs",
+    "crates/dotaoss_server/src/game/tests/map_invariants.rs",
+    "crates/dotaoss_server/src/game/tests/order_legality.rs",
+    "crates/dotaoss_server/src/game/tests/candidate_legality.rs",
+    "crates/dotaoss_server/src/game/components/tests/movement.rs",
+    "crates/dotaoss_scenarios/tests/combat_movement/movement_orders.rs",
+    "crates/dotaoss_scenarios/tests/combat_movement/order_legality.rs",
 ]
-tests = [{ crate = "bota_server", target = "lib", filters = [
+tests = [{ crate = "dotaoss_server", target = "lib", filters = [
     "game::path::",
     "game::clearance::tests::",
     "game::ground::tests::",
@@ -424,7 +424,7 @@ tests = [{ crate = "bota_server", target = "lib", filters = [
     "game::tests::order_legality::",
     "game::tests::candidate_legality::",
     "game::components::tests::movement::",
-] }, { crate = "bota_e2e", target = "test:combat_movement", filters = [
+] }, { crate = "dotaoss_scenarios", target = "test:combat_movement", filters = [
     "movement_orders::",
     "order_legality::",
 ] }]
@@ -433,24 +433,24 @@ tests = [{ crate = "bota_server", target = "lib", filters = [
 name = "game_combat"
 about = "attacks and blows, evasion and piercing, who a unit fights, illusions"
 paths = [
-    "crates/bota_server/src/game/systems/hitting.rs",
-    "crates/bota_server/src/game/components/hit.rs",
-    "crates/bota_server/src/game/tests/aggro_view.rs",
-    "crates/bota_server/src/game/tests/target_retention.rs",
-    "crates/bota_server/src/game/tests/illusions.rs",
-    "crates/bota_server/src/game/systems/tests/actions.rs",
-    "crates/bota_e2e/tests/combat_movement/attacks.rs",
-    "crates/bota_e2e/tests/combat_movement/attack_procs.rs",
-    "crates/bota_e2e/tests/combat_movement/illusions_aggro.rs",
-    "crates/bota_e2e/tests/combat_movement/on_attack.rs",
+    "crates/dotaoss_server/src/game/systems/hitting.rs",
+    "crates/dotaoss_server/src/game/components/hit.rs",
+    "crates/dotaoss_server/src/game/tests/aggro_view.rs",
+    "crates/dotaoss_server/src/game/tests/target_retention.rs",
+    "crates/dotaoss_server/src/game/tests/illusions.rs",
+    "crates/dotaoss_server/src/game/systems/tests/actions.rs",
+    "crates/dotaoss_scenarios/tests/combat_movement/attacks.rs",
+    "crates/dotaoss_scenarios/tests/combat_movement/attack_procs.rs",
+    "crates/dotaoss_scenarios/tests/combat_movement/illusions_aggro.rs",
+    "crates/dotaoss_scenarios/tests/combat_movement/on_attack.rs",
 ]
-tests = [{ crate = "bota_server", target = "lib", filters = [
+tests = [{ crate = "dotaoss_server", target = "lib", filters = [
     "game::systems::hitting::tests::",
     "game::tests::aggro_view::",
     "game::tests::target_retention::",
     "game::tests::illusions::",
     "game::systems::tests::actions::",
-] }, { crate = "bota_e2e", target = "test:combat_movement", filters = [
+] }, { crate = "dotaoss_scenarios", target = "test:combat_movement", filters = [
     "attacks::",
     "attack_procs::",
     "illusions_aggro::",
@@ -461,28 +461,28 @@ tests = [{ crate = "bota_server", target = "lib", filters = [
 name = "game_abilities"
 about = "casting, applied stat changes, auras, talents, a hero's numbers, spawn modifiers"
 paths = [
-    "crates/bota_server/src/game/systems/applied.rs",
-    "crates/bota_server/src/game/systems/aura.rs",
-    "crates/bota_server/src/game/components/applied.rs",
-    "crates/bota_server/src/game/components/growth.rs",
-    "crates/bota_server/src/game/config/spawn_modifier.rs",
-    "crates/bota_server/src/game/tests/banish_motion.rs",
-    "crates/bota_server/src/game/tests/stats.rs",
-    "crates/bota_server/src/game/tests/modifier_funnel.rs",
-    "crates/bota_server/src/game/tests/fixtures/creep_bounty_fixture.rs",
-    "crates/bota_server/src/game/tests/fixtures/creep_bounties_025607d6.txt",
-    "crates/bota_server/src/game/systems/tests/applied.rs",
-    "crates/bota_server/src/game/systems/tests/spawn_modifier.rs",
-    "crates/bota_e2e/tests/combat_movement/casting.rs",
-    "crates/bota_e2e/tests/combat_movement/modifiers_stats.rs",
+    "crates/dotaoss_server/src/game/systems/applied.rs",
+    "crates/dotaoss_server/src/game/systems/aura.rs",
+    "crates/dotaoss_server/src/game/components/applied.rs",
+    "crates/dotaoss_server/src/game/components/growth.rs",
+    "crates/dotaoss_server/src/game/config/spawn_modifier.rs",
+    "crates/dotaoss_server/src/game/tests/banish_motion.rs",
+    "crates/dotaoss_server/src/game/tests/stats.rs",
+    "crates/dotaoss_server/src/game/tests/modifier_funnel.rs",
+    "crates/dotaoss_server/src/game/tests/fixtures/creep_bounty_fixture.rs",
+    "crates/dotaoss_server/src/game/tests/fixtures/creep_bounties_025607d6.txt",
+    "crates/dotaoss_server/src/game/systems/tests/applied.rs",
+    "crates/dotaoss_server/src/game/systems/tests/spawn_modifier.rs",
+    "crates/dotaoss_scenarios/tests/combat_movement/casting.rs",
+    "crates/dotaoss_scenarios/tests/combat_movement/modifiers_stats.rs",
 ]
-tests = [{ crate = "bota_server", target = "lib", filters = [
+tests = [{ crate = "dotaoss_server", target = "lib", filters = [
     "game::tests::banish_motion::",
     "game::tests::stats::",
     "game::tests::modifier_funnel::",
     "game::systems::tests::applied::",
     "game::systems::tests::spawn_modifier::",
-] }, { crate = "bota_e2e", target = "test:combat_movement", filters = [
+] }, { crate = "dotaoss_scenarios", target = "test:combat_movement", filters = [
     "casting::",
     "modifiers_stats::",
 ] }]
@@ -491,225 +491,225 @@ tests = [{ crate = "bota_server", target = "lib", filters = [
 name = "game_heroes"
 about = "the heroes' own abilities: Shadow Fiend (razes, souls, feast, requiem) and Pudge (hook, rot, dismember, talents)"
 paths = [
-    "crates/bota_server/src/game/systems/fiend.rs",
-    "crates/bota_server/src/game/systems/feast.rs",
-    "crates/bota_server/src/game/systems/pudge.rs",
-    "crates/bota_server/src/game/systems/hook.rs",
-    "crates/bota_server/src/game/systems/sven.rs",
-    "crates/bota_server/src/game/systems/lion.rs",
-    "crates/bota_server/src/game/systems/queen_of_pain.rs",
-    "crates/bota_server/src/game/systems/axe.rs",
-    "crates/bota_server/src/game/systems/earthshaker.rs",
-    "crates/bota_server/src/game/systems/witch_doctor.rs",
-    "crates/bota_server/src/game/systems/necrophos.rs",
-    "crates/bota_server/src/game/systems/sniper.rs",
-    "crates/bota_server/src/game/systems/tidehunter.rs",
-    "crates/bota_server/src/game/systems/viper.rs",
-    "crates/bota_server/src/game/systems/death_prophet.rs",
-    "crates/bota_server/src/game/systems/riki.rs",
-    "crates/bota_server/src/game/systems/slark.rs",
-    "crates/bota_server/src/game/systems/gyrocopter.rs",
-    "crates/bota_server/src/game/systems/razor.rs",
-    "crates/bota_server/src/game/systems/crystal_maiden.rs",
-    "crates/bota_server/src/game/systems/skywrath_mage.rs",
-    "crates/bota_server/src/game/systems/luna.rs",
-    "crates/bota_server/src/game/systems/wraith_king.rs",
-    "crates/bota_server/src/game/systems/juggernaut.rs",
-    "crates/bota_server/src/game/systems/zeus.rs",
-    "crates/bota_server/src/game/systems/lich.rs",
-    "crates/bota_server/src/game/systems/antimage.rs",
-    "crates/bota_server/src/game/systems/phantom_assassin.rs",
-    "crates/bota_server/src/game/systems/shadow_shaman.rs",
-    "crates/bota_server/src/game/systems/mars.rs",
-    "crates/bota_server/src/game/systems/venomancer.rs",
-    "crates/bota_server/src/game/systems/bounty_hunter.rs",
-    "crates/bota_server/src/game/systems/abaddon.rs",
-    "crates/bota_server/src/game/systems/drow_ranger.rs",
-    "crates/bota_server/src/game/systems/lina.rs",
-    "crates/bota_server/src/game/systems/omniknight.rs",
-    "crates/bota_server/src/game/systems/vengefulspirit.rs",
-    "crates/bota_server/src/game/systems/jakiro.rs",
-    "crates/bota_server/src/game/systems/tusk.rs",
-    "crates/bota_server/src/game/systems/snapfire.rs",
-    "crates/bota_server/src/game/systems/dawnbreaker.rs",
-    "crates/bota_server/src/game/systems/primal_beast.rs",
-    "crates/bota_server/src/game/systems/dark_seer.rs",
-    "crates/bota_server/src/game/systems/huskar.rs",
-    "crates/bota_server/src/game/systems/medusa.rs",
-    "crates/bota_server/src/game/systems/centaur.rs",
-    "crates/bota_server/src/game/systems/bloodseeker.rs",
-    "crates/bota_server/src/game/systems/slardar.rs",
-    "crates/bota_server/src/game/systems/leshrac.rs",
-    "crates/bota_server/src/game/systems/bristleback.rs",
-    "crates/bota_server/src/game/components/shadow_shaman.rs",
-    "crates/bota_server/src/game/components/mars.rs",
-    "crates/bota_server/src/game/systems/legion_commander.rs",
-    "crates/bota_server/src/game/systems/ursa.rs",
-    "crates/bota_server/src/game/systems/spirit_breaker.rs",
-    "crates/bota_server/src/game/systems/dazzle.rs",
-    "crates/bota_server/src/game/systems/dragon_knight.rs",
-    "crates/bota_server/src/game/systems/undying.rs",
-    "crates/bota_server/src/game/systems/night_stalker.rs",
-    "crates/bota_server/src/game/systems/warlock.rs",
-    "crates/bota_server/src/game/systems/chaos_knight.rs",
-    "crates/bota_server/src/game/systems/ogre_magi.rs",
-    "crates/bota_server/src/game/components/wave5a.rs",
-    "crates/bota_server/src/game/components/venomancer.rs",
-    "crates/bota_server/src/game/components/bounty_hunter.rs",
-    "crates/bota_server/src/game/components/abaddon.rs",
-    "crates/bota_server/src/game/components/drow_ranger.rs",
-    "crates/bota_server/src/game/components/lina.rs",
-    "crates/bota_server/src/game/components/omniknight.rs",
-    "crates/bota_server/src/game/components/jakiro.rs",
-    "crates/bota_server/src/game/components/tusk.rs",
-    "crates/bota_server/src/game/components/snapfire.rs",
-    "crates/bota_server/src/game/components/dawnbreaker.rs",
-    "crates/bota_server/src/game/components/primal_beast.rs",
-    "crates/bota_server/src/game/components/dark_seer.rs",
-    "crates/bota_server/src/game/components/huskar.rs",
-    "crates/bota_server/src/game/components/medusa.rs",
-    "crates/bota_server/src/game/components/centaur.rs",
-    "crates/bota_server/src/game/components/bloodseeker.rs",
-    "crates/bota_server/src/game/components/slardar.rs",
-    "crates/bota_server/src/game/components/leshrac.rs",
-    "crates/bota_server/src/game/components/bristleback.rs",
-    "crates/bota_server/src/game/systems/muerta.rs",
-    "crates/bota_server/src/game/systems/alchemist.rs",
-    "crates/bota_server/src/game/systems/windrunner.rs",
-    "crates/bota_server/src/game/systems/life_stealer.rs",
-    "crates/bota_server/src/game/systems/magnataur.rs",
-    "crates/bota_server/src/game/systems/nyx_assassin.rs",
-    "crates/bota_server/src/game/systems/ancient_apparition.rs",
-    "crates/bota_server/src/game/systems/disruptor.rs",
-    "crates/bota_server/src/game/systems/tiny.rs",
-    "crates/bota_server/src/game/systems/hoodwink.rs",
-    "crates/bota_server/src/game/systems/kunkka.rs",
-    "crates/bota_server/src/game/systems/sand_king.rs",
-    "crates/bota_server/src/game/systems/pugna.rs",
-    "crates/bota_server/src/game/systems/dark_willow.rs",
-    "crates/bota_server/src/game/systems/storm_spirit.rs",
-    "crates/bota_server/src/game/systems/doom_bringer.rs",
-    "crates/bota_server/src/game/systems/mirana.rs",
-    "crates/bota_server/src/game/systems/enigma.rs",
-    "crates/bota_server/src/game/systems/shredder.rs",
-    "crates/bota_server/src/game/systems/silencer.rs",
-    "crates/bota_server/src/game/systems/obsidian_destroyer.rs",
-    "crates/bota_server/src/game/systems/winter_wyvern.rs",
-    "crates/bota_server/src/game/systems/weaver.rs",
-    "crates/bota_server/src/game/systems/shadow_demon.rs",
-    "crates/bota_server/src/game/systems/faceless_void.rs",
-    "crates/bota_server/src/game/systems/furion.rs",
-    "crates/bota_server/src/game/systems/clinkz.rs",
-    "crates/bota_server/src/game/systems/rattletrap.rs",
-    "crates/bota_server/src/game/systems/bane.rs",
-    "crates/bota_server/src/game/systems/spectre.rs",
-    "crates/bota_server/src/game/systems/templar_assassin.rs",
-    "crates/bota_server/src/game/systems/puck.rs",
-    "crates/bota_server/src/game/systems/batrider.rs",
-    "crates/bota_server/src/game/systems/treant.rs",
-    "crates/bota_server/src/game/systems/enchantress.rs",
-    "crates/bota_server/src/game/systems/abyssal_underlord.rs",
-    "crates/bota_server/src/game/systems/ember_spirit.rs",
-    "crates/bota_server/src/game/systems/ability_charges.rs",
-    "crates/bota_server/src/game/systems/void_spirit.rs",
-    "crates/bota_server/src/game/systems/phoenix.rs",
-    "crates/bota_server/src/game/systems/pangolier.rs",
-    "crates/bota_server/src/game/systems/marci.rs",
-    "crates/bota_server/src/game/systems/grimstroke.rs",
-    "crates/bota_server/src/game/systems/monkey_king.rs",
-    "crates/bota_server/src/game/systems/troll_warlord.rs",
-    "crates/bota_server/src/game/systems/phantom_lancer.rs",
-    "crates/bota_server/src/game/systems/terrorblade.rs",
-    "crates/bota_server/src/game/systems/naga_siren.rs",
-    "crates/bota_server/src/game/systems/lycan.rs",
-    "crates/bota_server/src/game/systems/beastmaster.rs",
-    "crates/bota_server/src/game/systems/broodmother.rs",
-    "crates/bota_server/src/game/systems/techies.rs",
-    "crates/bota_server/src/game/systems/tinker.rs",
-    "crates/bota_server/src/game/systems/keeper_of_the_light.rs",
-    "crates/bota_server/src/game/systems/elder_titan.rs",
-    "crates/bota_server/src/game/systems/ringmaster.rs",
-    "crates/bota_server/src/game/systems/largo.rs",
-    "crates/bota_server/src/game/systems/bex.rs",
-    "crates/bota_server/src/game/systems/oracle.rs",
-    "crates/bota_server/src/game/systems/wisp.rs",
-    "crates/bota_server/src/game/systems/earth_spirit.rs",
-    "crates/bota_server/src/game/systems/visage.rs",
-    "crates/bota_server/src/game/systems/arc_warden.rs",
-    "crates/bota_server/src/game/components/earth_spirit.rs",
-    "crates/bota_server/src/game/components/visage.rs",
-    "crates/bota_server/src/game/systems/invoker.rs",
-    "crates/bota_server/src/game/systems/invoker_spells.rs",
-    "crates/bota_server/src/game/systems/invoker_ticks.rs",
-    "crates/bota_server/src/game/components/invoker.rs",
-    "crates/bota_server/src/game/systems/kez.rs",
-    "crates/bota_server/src/game/systems/kez_ticks.rs",
-    "crates/bota_server/src/game/components/kez.rs",
-    "crates/bota_server/src/game/systems/morphling.rs",
-    "crates/bota_server/src/game/systems/morphling_ticks.rs",
-    "crates/bota_server/src/game/components/morphling.rs",
-    "crates/bota_server/src/game/systems/rubick.rs",
-    "crates/bota_server/src/game/systems/rubick_steal.rs",
-    "crates/bota_server/src/game/systems/rubick_curiosity.rs",
-    "crates/bota_server/src/game/components/rubick.rs",
-    "crates/bota_server/src/game/components/arc_warden.rs",
-    "crates/bota_server/src/game/systems/lone_druid.rs",
-    "crates/bota_server/src/game/components/lone_druid.rs",
-    "crates/bota_server/src/game/systems/chen.rs",
-    "crates/bota_server/src/game/components/chen.rs",
-    "crates/bota_server/src/game/systems/brewmaster.rs",
-    "crates/bota_server/src/game/systems/brewlings.rs",
-    "crates/bota_server/src/game/components/brewmaster.rs",
-    "crates/bota_server/src/game/systems/meepo.rs",
-    "crates/bota_server/src/game/components/meepo.rs",
-    "crates/bota_server/src/game/systems/cast_helpers.rs",
-    "crates/bota_server/src/game/systems/spell_zone.rs",
-    "crates/bota_server/src/game/systems/tracking.rs",
-    "crates/bota_server/src/game/systems/ground_wave.rs",
-    "crates/bota_server/src/game/components/feast.rs",
-    "crates/bota_server/src/game/components/hook.rs",
-    "crates/bota_server/src/game/components/requiem_line.rs",
-    "crates/bota_server/src/game/components/spell_zone.rs",
-    "crates/bota_server/src/game/components/tracking.rs",
-    "crates/bota_server/src/game/components/ground_wave.rs",
-    "crates/bota_server/src/game/components/lion.rs",
-    "crates/bota_server/src/game/components/earthshaker.rs",
-    "crates/bota_server/src/game/components/witch_doctor.rs",
-    "crates/bota_server/src/game/components/sniper.rs",
-    "crates/bota_server/src/game/components/tidehunter.rs",
-    "crates/bota_server/src/game/components/viper.rs",
-    "crates/bota_server/src/game/components/death_prophet.rs",
-    "crates/bota_server/src/game/components/riki.rs",
-    "crates/bota_server/src/game/components/slark.rs",
-    "crates/bota_server/src/game/components/gyrocopter.rs",
-    "crates/bota_server/src/game/components/razor.rs",
-    "crates/bota_server/src/game/components/crystal_maiden.rs",
-    "crates/bota_server/src/game/tests/hero_foundation.rs",
-    "crates/bota_server/src/game/tests/ability_draft.rs",
-    "crates/bota_server/src/game/tests/kit_gates.rs",
-    "crates/bota_server/src/game/tests/agha_grants.rs",
-    "crates/bota_server/src/game/tests/agha_grants/**",
-    "crates/bota_server/src/game/tests/hero_spells_foundation.rs",
-    "crates/bota_server/src/game/tests/hero_ability_draft_internals.rs",
-    "crates/bota_server/src/game/tests/hero_caps_and_kit_gates.rs",
-    "crates/bota_server/src/game/tests/hero_state_hash_and_rng.rs",
-    "crates/bota_server/src/game/tests/shredder.rs",
-    "crates/bota_server/src/game/tests/tinker.rs",
-    "crates/bota_server/src/game/tests/invoker.rs",
-    "crates/bota_server/src/game/tests/kez.rs",
-    "crates/bota_server/src/game/tests/morphling.rs",
-    "crates/bota_server/src/game/tests/rubick.rs",
-    "crates/bota_server/src/game/tests/arc_warden.rs",
-    "crates/bota_server/src/game/tests/wave_f2a.rs",
-    "crates/bota_server/src/game/systems/tests/raze/**",
-    "crates/bota_e2e/tests/heroes_a_d/**",
-    "crates/bota_e2e/tests/heroes_d_k/**",
-    "crates/bota_e2e/tests/heroes_k_o/**",
-    "crates/bota_e2e/tests/heroes_o_s/**",
-    "crates/bota_e2e/tests/heroes_s_z/**",
-    "crates/bota_e2e/tests/vision_lanes_modes/ability_draft.rs",
+    "crates/dotaoss_server/src/game/systems/fiend.rs",
+    "crates/dotaoss_server/src/game/systems/feast.rs",
+    "crates/dotaoss_server/src/game/systems/pudge.rs",
+    "crates/dotaoss_server/src/game/systems/hook.rs",
+    "crates/dotaoss_server/src/game/systems/sven.rs",
+    "crates/dotaoss_server/src/game/systems/lion.rs",
+    "crates/dotaoss_server/src/game/systems/queen_of_pain.rs",
+    "crates/dotaoss_server/src/game/systems/axe.rs",
+    "crates/dotaoss_server/src/game/systems/earthshaker.rs",
+    "crates/dotaoss_server/src/game/systems/witch_doctor.rs",
+    "crates/dotaoss_server/src/game/systems/necrophos.rs",
+    "crates/dotaoss_server/src/game/systems/sniper.rs",
+    "crates/dotaoss_server/src/game/systems/tidehunter.rs",
+    "crates/dotaoss_server/src/game/systems/viper.rs",
+    "crates/dotaoss_server/src/game/systems/death_prophet.rs",
+    "crates/dotaoss_server/src/game/systems/riki.rs",
+    "crates/dotaoss_server/src/game/systems/slark.rs",
+    "crates/dotaoss_server/src/game/systems/gyrocopter.rs",
+    "crates/dotaoss_server/src/game/systems/razor.rs",
+    "crates/dotaoss_server/src/game/systems/crystal_maiden.rs",
+    "crates/dotaoss_server/src/game/systems/skywrath_mage.rs",
+    "crates/dotaoss_server/src/game/systems/luna.rs",
+    "crates/dotaoss_server/src/game/systems/wraith_king.rs",
+    "crates/dotaoss_server/src/game/systems/juggernaut.rs",
+    "crates/dotaoss_server/src/game/systems/zeus.rs",
+    "crates/dotaoss_server/src/game/systems/lich.rs",
+    "crates/dotaoss_server/src/game/systems/antimage.rs",
+    "crates/dotaoss_server/src/game/systems/phantom_assassin.rs",
+    "crates/dotaoss_server/src/game/systems/shadow_shaman.rs",
+    "crates/dotaoss_server/src/game/systems/mars.rs",
+    "crates/dotaoss_server/src/game/systems/venomancer.rs",
+    "crates/dotaoss_server/src/game/systems/bounty_hunter.rs",
+    "crates/dotaoss_server/src/game/systems/abaddon.rs",
+    "crates/dotaoss_server/src/game/systems/drow_ranger.rs",
+    "crates/dotaoss_server/src/game/systems/lina.rs",
+    "crates/dotaoss_server/src/game/systems/omniknight.rs",
+    "crates/dotaoss_server/src/game/systems/vengefulspirit.rs",
+    "crates/dotaoss_server/src/game/systems/jakiro.rs",
+    "crates/dotaoss_server/src/game/systems/tusk.rs",
+    "crates/dotaoss_server/src/game/systems/snapfire.rs",
+    "crates/dotaoss_server/src/game/systems/dawnbreaker.rs",
+    "crates/dotaoss_server/src/game/systems/primal_beast.rs",
+    "crates/dotaoss_server/src/game/systems/dark_seer.rs",
+    "crates/dotaoss_server/src/game/systems/huskar.rs",
+    "crates/dotaoss_server/src/game/systems/medusa.rs",
+    "crates/dotaoss_server/src/game/systems/centaur.rs",
+    "crates/dotaoss_server/src/game/systems/bloodseeker.rs",
+    "crates/dotaoss_server/src/game/systems/slardar.rs",
+    "crates/dotaoss_server/src/game/systems/leshrac.rs",
+    "crates/dotaoss_server/src/game/systems/bristleback.rs",
+    "crates/dotaoss_server/src/game/components/shadow_shaman.rs",
+    "crates/dotaoss_server/src/game/components/mars.rs",
+    "crates/dotaoss_server/src/game/systems/legion_commander.rs",
+    "crates/dotaoss_server/src/game/systems/ursa.rs",
+    "crates/dotaoss_server/src/game/systems/spirit_breaker.rs",
+    "crates/dotaoss_server/src/game/systems/dazzle.rs",
+    "crates/dotaoss_server/src/game/systems/dragon_knight.rs",
+    "crates/dotaoss_server/src/game/systems/undying.rs",
+    "crates/dotaoss_server/src/game/systems/night_stalker.rs",
+    "crates/dotaoss_server/src/game/systems/warlock.rs",
+    "crates/dotaoss_server/src/game/systems/chaos_knight.rs",
+    "crates/dotaoss_server/src/game/systems/ogre_magi.rs",
+    "crates/dotaoss_server/src/game/components/wave5a.rs",
+    "crates/dotaoss_server/src/game/components/venomancer.rs",
+    "crates/dotaoss_server/src/game/components/bounty_hunter.rs",
+    "crates/dotaoss_server/src/game/components/abaddon.rs",
+    "crates/dotaoss_server/src/game/components/drow_ranger.rs",
+    "crates/dotaoss_server/src/game/components/lina.rs",
+    "crates/dotaoss_server/src/game/components/omniknight.rs",
+    "crates/dotaoss_server/src/game/components/jakiro.rs",
+    "crates/dotaoss_server/src/game/components/tusk.rs",
+    "crates/dotaoss_server/src/game/components/snapfire.rs",
+    "crates/dotaoss_server/src/game/components/dawnbreaker.rs",
+    "crates/dotaoss_server/src/game/components/primal_beast.rs",
+    "crates/dotaoss_server/src/game/components/dark_seer.rs",
+    "crates/dotaoss_server/src/game/components/huskar.rs",
+    "crates/dotaoss_server/src/game/components/medusa.rs",
+    "crates/dotaoss_server/src/game/components/centaur.rs",
+    "crates/dotaoss_server/src/game/components/bloodseeker.rs",
+    "crates/dotaoss_server/src/game/components/slardar.rs",
+    "crates/dotaoss_server/src/game/components/leshrac.rs",
+    "crates/dotaoss_server/src/game/components/bristleback.rs",
+    "crates/dotaoss_server/src/game/systems/muerta.rs",
+    "crates/dotaoss_server/src/game/systems/alchemist.rs",
+    "crates/dotaoss_server/src/game/systems/windrunner.rs",
+    "crates/dotaoss_server/src/game/systems/life_stealer.rs",
+    "crates/dotaoss_server/src/game/systems/magnataur.rs",
+    "crates/dotaoss_server/src/game/systems/nyx_assassin.rs",
+    "crates/dotaoss_server/src/game/systems/ancient_apparition.rs",
+    "crates/dotaoss_server/src/game/systems/disruptor.rs",
+    "crates/dotaoss_server/src/game/systems/tiny.rs",
+    "crates/dotaoss_server/src/game/systems/hoodwink.rs",
+    "crates/dotaoss_server/src/game/systems/kunkka.rs",
+    "crates/dotaoss_server/src/game/systems/sand_king.rs",
+    "crates/dotaoss_server/src/game/systems/pugna.rs",
+    "crates/dotaoss_server/src/game/systems/dark_willow.rs",
+    "crates/dotaoss_server/src/game/systems/storm_spirit.rs",
+    "crates/dotaoss_server/src/game/systems/doom_bringer.rs",
+    "crates/dotaoss_server/src/game/systems/mirana.rs",
+    "crates/dotaoss_server/src/game/systems/enigma.rs",
+    "crates/dotaoss_server/src/game/systems/shredder.rs",
+    "crates/dotaoss_server/src/game/systems/silencer.rs",
+    "crates/dotaoss_server/src/game/systems/obsidian_destroyer.rs",
+    "crates/dotaoss_server/src/game/systems/winter_wyvern.rs",
+    "crates/dotaoss_server/src/game/systems/weaver.rs",
+    "crates/dotaoss_server/src/game/systems/shadow_demon.rs",
+    "crates/dotaoss_server/src/game/systems/faceless_void.rs",
+    "crates/dotaoss_server/src/game/systems/furion.rs",
+    "crates/dotaoss_server/src/game/systems/clinkz.rs",
+    "crates/dotaoss_server/src/game/systems/rattletrap.rs",
+    "crates/dotaoss_server/src/game/systems/bane.rs",
+    "crates/dotaoss_server/src/game/systems/spectre.rs",
+    "crates/dotaoss_server/src/game/systems/templar_assassin.rs",
+    "crates/dotaoss_server/src/game/systems/puck.rs",
+    "crates/dotaoss_server/src/game/systems/batrider.rs",
+    "crates/dotaoss_server/src/game/systems/treant.rs",
+    "crates/dotaoss_server/src/game/systems/enchantress.rs",
+    "crates/dotaoss_server/src/game/systems/abyssal_underlord.rs",
+    "crates/dotaoss_server/src/game/systems/ember_spirit.rs",
+    "crates/dotaoss_server/src/game/systems/ability_charges.rs",
+    "crates/dotaoss_server/src/game/systems/void_spirit.rs",
+    "crates/dotaoss_server/src/game/systems/phoenix.rs",
+    "crates/dotaoss_server/src/game/systems/pangolier.rs",
+    "crates/dotaoss_server/src/game/systems/marci.rs",
+    "crates/dotaoss_server/src/game/systems/grimstroke.rs",
+    "crates/dotaoss_server/src/game/systems/monkey_king.rs",
+    "crates/dotaoss_server/src/game/systems/troll_warlord.rs",
+    "crates/dotaoss_server/src/game/systems/phantom_lancer.rs",
+    "crates/dotaoss_server/src/game/systems/terrorblade.rs",
+    "crates/dotaoss_server/src/game/systems/naga_siren.rs",
+    "crates/dotaoss_server/src/game/systems/lycan.rs",
+    "crates/dotaoss_server/src/game/systems/beastmaster.rs",
+    "crates/dotaoss_server/src/game/systems/broodmother.rs",
+    "crates/dotaoss_server/src/game/systems/techies.rs",
+    "crates/dotaoss_server/src/game/systems/tinker.rs",
+    "crates/dotaoss_server/src/game/systems/keeper_of_the_light.rs",
+    "crates/dotaoss_server/src/game/systems/elder_titan.rs",
+    "crates/dotaoss_server/src/game/systems/ringmaster.rs",
+    "crates/dotaoss_server/src/game/systems/largo.rs",
+    "crates/dotaoss_server/src/game/systems/bex.rs",
+    "crates/dotaoss_server/src/game/systems/oracle.rs",
+    "crates/dotaoss_server/src/game/systems/wisp.rs",
+    "crates/dotaoss_server/src/game/systems/earth_spirit.rs",
+    "crates/dotaoss_server/src/game/systems/visage.rs",
+    "crates/dotaoss_server/src/game/systems/arc_warden.rs",
+    "crates/dotaoss_server/src/game/components/earth_spirit.rs",
+    "crates/dotaoss_server/src/game/components/visage.rs",
+    "crates/dotaoss_server/src/game/systems/invoker.rs",
+    "crates/dotaoss_server/src/game/systems/invoker_spells.rs",
+    "crates/dotaoss_server/src/game/systems/invoker_ticks.rs",
+    "crates/dotaoss_server/src/game/components/invoker.rs",
+    "crates/dotaoss_server/src/game/systems/kez.rs",
+    "crates/dotaoss_server/src/game/systems/kez_ticks.rs",
+    "crates/dotaoss_server/src/game/components/kez.rs",
+    "crates/dotaoss_server/src/game/systems/morphling.rs",
+    "crates/dotaoss_server/src/game/systems/morphling_ticks.rs",
+    "crates/dotaoss_server/src/game/components/morphling.rs",
+    "crates/dotaoss_server/src/game/systems/rubick.rs",
+    "crates/dotaoss_server/src/game/systems/rubick_steal.rs",
+    "crates/dotaoss_server/src/game/systems/rubick_curiosity.rs",
+    "crates/dotaoss_server/src/game/components/rubick.rs",
+    "crates/dotaoss_server/src/game/components/arc_warden.rs",
+    "crates/dotaoss_server/src/game/systems/lone_druid.rs",
+    "crates/dotaoss_server/src/game/components/lone_druid.rs",
+    "crates/dotaoss_server/src/game/systems/chen.rs",
+    "crates/dotaoss_server/src/game/components/chen.rs",
+    "crates/dotaoss_server/src/game/systems/brewmaster.rs",
+    "crates/dotaoss_server/src/game/systems/brewlings.rs",
+    "crates/dotaoss_server/src/game/components/brewmaster.rs",
+    "crates/dotaoss_server/src/game/systems/meepo.rs",
+    "crates/dotaoss_server/src/game/components/meepo.rs",
+    "crates/dotaoss_server/src/game/systems/cast_helpers.rs",
+    "crates/dotaoss_server/src/game/systems/spell_zone.rs",
+    "crates/dotaoss_server/src/game/systems/tracking.rs",
+    "crates/dotaoss_server/src/game/systems/ground_wave.rs",
+    "crates/dotaoss_server/src/game/components/feast.rs",
+    "crates/dotaoss_server/src/game/components/hook.rs",
+    "crates/dotaoss_server/src/game/components/requiem_line.rs",
+    "crates/dotaoss_server/src/game/components/spell_zone.rs",
+    "crates/dotaoss_server/src/game/components/tracking.rs",
+    "crates/dotaoss_server/src/game/components/ground_wave.rs",
+    "crates/dotaoss_server/src/game/components/lion.rs",
+    "crates/dotaoss_server/src/game/components/earthshaker.rs",
+    "crates/dotaoss_server/src/game/components/witch_doctor.rs",
+    "crates/dotaoss_server/src/game/components/sniper.rs",
+    "crates/dotaoss_server/src/game/components/tidehunter.rs",
+    "crates/dotaoss_server/src/game/components/viper.rs",
+    "crates/dotaoss_server/src/game/components/death_prophet.rs",
+    "crates/dotaoss_server/src/game/components/riki.rs",
+    "crates/dotaoss_server/src/game/components/slark.rs",
+    "crates/dotaoss_server/src/game/components/gyrocopter.rs",
+    "crates/dotaoss_server/src/game/components/razor.rs",
+    "crates/dotaoss_server/src/game/components/crystal_maiden.rs",
+    "crates/dotaoss_server/src/game/tests/hero_foundation.rs",
+    "crates/dotaoss_server/src/game/tests/ability_draft.rs",
+    "crates/dotaoss_server/src/game/tests/kit_gates.rs",
+    "crates/dotaoss_server/src/game/tests/agha_grants.rs",
+    "crates/dotaoss_server/src/game/tests/agha_grants/**",
+    "crates/dotaoss_server/src/game/tests/hero_spells_foundation.rs",
+    "crates/dotaoss_server/src/game/tests/hero_ability_draft_internals.rs",
+    "crates/dotaoss_server/src/game/tests/hero_caps_and_kit_gates.rs",
+    "crates/dotaoss_server/src/game/tests/hero_state_hash_and_rng.rs",
+    "crates/dotaoss_server/src/game/tests/shredder.rs",
+    "crates/dotaoss_server/src/game/tests/tinker.rs",
+    "crates/dotaoss_server/src/game/tests/invoker.rs",
+    "crates/dotaoss_server/src/game/tests/kez.rs",
+    "crates/dotaoss_server/src/game/tests/morphling.rs",
+    "crates/dotaoss_server/src/game/tests/rubick.rs",
+    "crates/dotaoss_server/src/game/tests/arc_warden.rs",
+    "crates/dotaoss_server/src/game/tests/wave_f2a.rs",
+    "crates/dotaoss_server/src/game/systems/tests/raze/**",
+    "crates/dotaoss_scenarios/tests/heroes_a_d/**",
+    "crates/dotaoss_scenarios/tests/heroes_d_k/**",
+    "crates/dotaoss_scenarios/tests/heroes_k_o/**",
+    "crates/dotaoss_scenarios/tests/heroes_o_s/**",
+    "crates/dotaoss_scenarios/tests/heroes_s_z/**",
+    "crates/dotaoss_scenarios/tests/vision_lanes_modes/ability_draft.rs",
 ]
-tests = [{ crate = "bota_server", target = "lib", env = { BOTA_VERIFY_KIT_GATES = "1" }, filters = [
+tests = [{ crate = "dotaoss_server", target = "lib", env = { DOTAOSS_VERIFY_KIT_GATES = "1" }, filters = [
     "game::tests::ability_draft::",
     "game::tests::kit_gates::",
     "game::tests::hero_foundation::",
@@ -728,72 +728,72 @@ tests = [{ crate = "bota_server", target = "lib", env = { BOTA_VERIFY_KIT_GATES 
     "game::tests::wave_f2a::",
     "game::systems::tests::raze::",
 ] },
-    { crate = "bota_e2e", target = "test:heroes_a_d" },
-    { crate = "bota_e2e", target = "test:heroes_d_k" },
-    { crate = "bota_e2e", target = "test:heroes_k_o" },
-    { crate = "bota_e2e", target = "test:heroes_o_s" },
-    { crate = "bota_e2e", target = "test:heroes_s_z" },
-    { crate = "bota_e2e", target = "test:vision_lanes_modes", filters = ["ability_draft::"] },
+    { crate = "dotaoss_scenarios", target = "test:heroes_a_d" },
+    { crate = "dotaoss_scenarios", target = "test:heroes_d_k" },
+    { crate = "dotaoss_scenarios", target = "test:heroes_k_o" },
+    { crate = "dotaoss_scenarios", target = "test:heroes_o_s" },
+    { crate = "dotaoss_scenarios", target = "test:heroes_s_z" },
+    { crate = "dotaoss_scenarios", target = "test:vision_lanes_modes", filters = ["ability_draft::"] },
 ]
 
 [[group]]
 name = "game_items"
 about = "items: buying, selling, combining and taking apart, using them, the courier, scrolls, grenades, bottles"
 paths = [
-    "crates/bota_server/src/game/systems/handling.rs",
-    "crates/bota_server/src/game/systems/disassemble.rs",
-    "crates/bota_server/src/game/systems/courier.rs",
-    "crates/bota_server/src/game/systems/grenade.rs",
-    "crates/bota_server/src/game/systems/item_runtime.rs",
-    "crates/bota_server/src/game/systems/item_runtime/*.rs",
-    "crates/bota_server/src/game/systems/area_wave.rs",
-    "crates/bota_server/src/game/systems/support.rs",
-    "crates/bota_server/src/game/systems/teleport.rs",
-    "crates/bota_server/src/game/components/handling.rs",
-    "crates/bota_server/src/game/components/item_wave_e.rs",
-    "crates/bota_server/src/game/components/courier.rs",
-    "crates/bota_server/src/game/components/grenade.rs",
-    "crates/bota_server/src/game/components/area_wave.rs",
-    "crates/bota_server/src/game/config/item.rs",
-    "crates/bota_server/src/game/tests/item_internals.rs",
-    "crates/bota_server/src/game/tests/on_attack.rs",
-    "crates/bota_server/src/game/tests/item_visibility.rs",
-    "crates/bota_server/src/game/components/tests/use_and_regen.rs",
-    "crates/bota_e2e/tests/items_shop/**",
+    "crates/dotaoss_server/src/game/systems/handling.rs",
+    "crates/dotaoss_server/src/game/systems/disassemble.rs",
+    "crates/dotaoss_server/src/game/systems/courier.rs",
+    "crates/dotaoss_server/src/game/systems/grenade.rs",
+    "crates/dotaoss_server/src/game/systems/item_runtime.rs",
+    "crates/dotaoss_server/src/game/systems/item_runtime/*.rs",
+    "crates/dotaoss_server/src/game/systems/area_wave.rs",
+    "crates/dotaoss_server/src/game/systems/support.rs",
+    "crates/dotaoss_server/src/game/systems/teleport.rs",
+    "crates/dotaoss_server/src/game/components/handling.rs",
+    "crates/dotaoss_server/src/game/components/item_wave_e.rs",
+    "crates/dotaoss_server/src/game/components/courier.rs",
+    "crates/dotaoss_server/src/game/components/grenade.rs",
+    "crates/dotaoss_server/src/game/components/area_wave.rs",
+    "crates/dotaoss_server/src/game/config/item.rs",
+    "crates/dotaoss_server/src/game/tests/item_internals.rs",
+    "crates/dotaoss_server/src/game/tests/on_attack.rs",
+    "crates/dotaoss_server/src/game/tests/item_visibility.rs",
+    "crates/dotaoss_server/src/game/components/tests/use_and_regen.rs",
+    "crates/dotaoss_scenarios/tests/items_shop/**",
 ]
-tests = [{ crate = "bota_server", target = "lib", filters = [
+tests = [{ crate = "dotaoss_server", target = "lib", filters = [
     "game::tests::item_internals::",
     "game::tests::on_attack::",
     "game::tests::item_visibility::",
     "game::components::tests::use_and_regen::",
-] }, { crate = "bota_e2e", target = "test:items_shop" }]
+] }, { crate = "dotaoss_scenarios", target = "test:items_shop" }]
 
 [[group]]
 name = "game_vision"
 about = "who sees what: fog, blockers, wards"
 paths = [
-    "crates/bota_server/src/game/project.rs",
-    "crates/bota_server/src/game/tests/tree_identity.rs",
-    "crates/bota_server/src/game/systems/visibility.rs",
-    "crates/bota_server/src/game/systems/visibility/sources.rs",
-    "crates/bota_server/src/game/systems/visibility/audit.rs",
-    "crates/bota_server/src/game/components/vision.rs",
-    "crates/bota_server/src/game/vision.rs",
-    "crates/bota_server/src/game/tests/vision_audit.rs",
-    "crates/bota_server/src/game/tests/view_bounds.rs",
-    "crates/bota_server/src/game/tests/event_envelope.rs",
-    "crates/bota_server/src/game/tests/unit_template.rs",
-    "crates/bota_e2e/tests/vision_lanes_modes/vision.rs",
-    "crates/bota_e2e/tests/vision_lanes_modes/wards.rs",
+    "crates/dotaoss_server/src/game/project.rs",
+    "crates/dotaoss_server/src/game/tests/tree_identity.rs",
+    "crates/dotaoss_server/src/game/systems/visibility.rs",
+    "crates/dotaoss_server/src/game/systems/visibility/sources.rs",
+    "crates/dotaoss_server/src/game/systems/visibility/audit.rs",
+    "crates/dotaoss_server/src/game/components/vision.rs",
+    "crates/dotaoss_server/src/game/vision.rs",
+    "crates/dotaoss_server/src/game/tests/vision_audit.rs",
+    "crates/dotaoss_server/src/game/tests/view_bounds.rs",
+    "crates/dotaoss_server/src/game/tests/event_envelope.rs",
+    "crates/dotaoss_server/src/game/tests/unit_template.rs",
+    "crates/dotaoss_scenarios/tests/vision_lanes_modes/vision.rs",
+    "crates/dotaoss_scenarios/tests/vision_lanes_modes/wards.rs",
 ]
-tests = [{ crate = "bota_server", target = "lib", filters = [
+tests = [{ crate = "dotaoss_server", target = "lib", filters = [
     "game::project::",
     "game::tests::tree_identity::",
     "game::tests::vision_audit::",
     "game::tests::view_bounds::",
     "game::tests::event_envelope::",
     "game::tests::unit_template::",
-] }, { crate = "bota_e2e", target = "test:vision_lanes_modes", filters = [
+] }, { crate = "dotaoss_scenarios", target = "test:vision_lanes_modes", filters = [
     "vision::",
     "wards::",
 ] }]
@@ -802,28 +802,28 @@ tests = [{ crate = "bota_server", target = "lib", filters = [
 name = "game_lanes"
 about = "the lanes: waves, creep AI, towers and buildings, backdoor protection, the Glyph, Scan"
 paths = [
-    "crates/bota_server/src/game/systems/target.rs",
-    "crates/bota_server/src/game/systems/wave.rs",
-    "crates/bota_server/src/game/sighting.rs",
-    "crates/bota_server/src/game/systems/guard.rs",
-    "crates/bota_server/src/game/systems/backdoor.rs",
-    "crates/bota_server/src/game/systems/glyph.rs",
-    "crates/bota_server/src/game/components/glyph.rs",
-    "crates/bota_server/src/game/systems/scan.rs",
-    "crates/bota_server/src/game/components/scan.rs",
-    "crates/bota_server/src/game/tests/waves.rs",
-    "crates/bota_server/src/game/tests/creep_ai.rs",
-    "crates/bota_server/src/game/tests/glyph_and_scan.rs",
-    "crates/bota_e2e/tests/vision_lanes_modes/glyph_and_scan.rs",
-    "crates/bota_e2e/tests/vision_lanes_modes/lanes_and_creeps.rs",
-    "crates/bota_e2e/tests/vision_lanes_modes/structures.rs",
+    "crates/dotaoss_server/src/game/systems/target.rs",
+    "crates/dotaoss_server/src/game/systems/wave.rs",
+    "crates/dotaoss_server/src/game/sighting.rs",
+    "crates/dotaoss_server/src/game/systems/guard.rs",
+    "crates/dotaoss_server/src/game/systems/backdoor.rs",
+    "crates/dotaoss_server/src/game/systems/glyph.rs",
+    "crates/dotaoss_server/src/game/components/glyph.rs",
+    "crates/dotaoss_server/src/game/systems/scan.rs",
+    "crates/dotaoss_server/src/game/components/scan.rs",
+    "crates/dotaoss_server/src/game/tests/waves.rs",
+    "crates/dotaoss_server/src/game/tests/creep_ai.rs",
+    "crates/dotaoss_server/src/game/tests/glyph_and_scan.rs",
+    "crates/dotaoss_scenarios/tests/vision_lanes_modes/glyph_and_scan.rs",
+    "crates/dotaoss_scenarios/tests/vision_lanes_modes/lanes_and_creeps.rs",
+    "crates/dotaoss_scenarios/tests/vision_lanes_modes/structures.rs",
 ]
-tests = [{ crate = "bota_server", target = "lib", filters = [
+tests = [{ crate = "dotaoss_server", target = "lib", filters = [
     "game::tests::waves::",
     "game::tests::creep_ai::",
     "game::systems::target::ranking_tests::",
     "game::tests::glyph_and_scan::",
-] }, { crate = "bota_e2e", target = "test:vision_lanes_modes", filters = [
+] }, { crate = "dotaoss_scenarios", target = "test:vision_lanes_modes", filters = [
     "glyph_and_scan::",
     "lanes_and_creeps::",
     "structures::",
@@ -833,43 +833,43 @@ tests = [{ crate = "bota_server", target = "lib", filters = [
 name = "game_neutrals"
 about = "the jungle: camps, the neutrals' spells, passives and deaths"
 paths = [
-    "crates/bota_server/src/game/systems/jungle.rs",
-    "crates/bota_server/src/game/systems/neutral_cast.rs",
-    "crates/bota_server/src/game/systems/neutral_crafting.rs",
-    "crates/bota_server/src/game/systems/item_runtime/neutral.rs",
-    "crates/bota_server/src/game/components/neutral_crafting.rs",
-    "crates/bota_server/src/game/systems/cast_rule.rs",
-    "crates/bota_server/src/game/systems/spell.rs",
-    "crates/bota_server/src/game/systems/spell_call.rs",
-    "crates/bota_server/src/game/systems/spell_ricochet.rs",
-    "crates/bota_server/src/game/systems/searing_swoop.rs",
-    "crates/bota_server/src/game/systems/spell_strike.rs",
-    "crates/bota_server/src/game/systems/spell_tick.rs",
-    "crates/bota_server/src/game/systems/strike.rs",
-    "crates/bota_server/src/game/systems/throe.rs",
-    "crates/bota_server/src/game/systems/bubble.rs",
-    "crates/bota_server/src/game/components/bouncer.rs",
-    "crates/bota_server/src/game/components/chain.rs",
-    "crates/bota_server/src/game/components/pulser.rs",
-    "crates/bota_server/src/game/components/searing_swoop.rs",
-    "crates/bota_server/src/game/tests/jungle.rs",
-    "crates/bota_server/src/game/tests/neutral_artifacts.rs",
-    "crates/bota_server/src/game/tests/neutral_casts.rs",
-    "crates/bota_server/src/game/tests/neutral_items.rs",
-    "crates/bota_server/src/game/tests/neutral_passives.rs",
-    "crates/bota_e2e/tests/neutrals_objectives/jungle.rs",
-    "crates/bota_e2e/tests/neutrals_objectives/neutral_artifacts.rs",
-    "crates/bota_e2e/tests/neutrals_objectives/neutral_casts.rs",
-    "crates/bota_e2e/tests/neutrals_objectives/neutral_items.rs",
-    "crates/bota_e2e/tests/neutrals_objectives/neutral_passives.rs",
+    "crates/dotaoss_server/src/game/systems/jungle.rs",
+    "crates/dotaoss_server/src/game/systems/neutral_cast.rs",
+    "crates/dotaoss_server/src/game/systems/neutral_crafting.rs",
+    "crates/dotaoss_server/src/game/systems/item_runtime/neutral.rs",
+    "crates/dotaoss_server/src/game/components/neutral_crafting.rs",
+    "crates/dotaoss_server/src/game/systems/cast_rule.rs",
+    "crates/dotaoss_server/src/game/systems/spell.rs",
+    "crates/dotaoss_server/src/game/systems/spell_call.rs",
+    "crates/dotaoss_server/src/game/systems/spell_ricochet.rs",
+    "crates/dotaoss_server/src/game/systems/searing_swoop.rs",
+    "crates/dotaoss_server/src/game/systems/spell_strike.rs",
+    "crates/dotaoss_server/src/game/systems/spell_tick.rs",
+    "crates/dotaoss_server/src/game/systems/strike.rs",
+    "crates/dotaoss_server/src/game/systems/throe.rs",
+    "crates/dotaoss_server/src/game/systems/bubble.rs",
+    "crates/dotaoss_server/src/game/components/bouncer.rs",
+    "crates/dotaoss_server/src/game/components/chain.rs",
+    "crates/dotaoss_server/src/game/components/pulser.rs",
+    "crates/dotaoss_server/src/game/components/searing_swoop.rs",
+    "crates/dotaoss_server/src/game/tests/jungle.rs",
+    "crates/dotaoss_server/src/game/tests/neutral_artifacts.rs",
+    "crates/dotaoss_server/src/game/tests/neutral_casts.rs",
+    "crates/dotaoss_server/src/game/tests/neutral_items.rs",
+    "crates/dotaoss_server/src/game/tests/neutral_passives.rs",
+    "crates/dotaoss_scenarios/tests/neutrals_objectives/jungle.rs",
+    "crates/dotaoss_scenarios/tests/neutrals_objectives/neutral_artifacts.rs",
+    "crates/dotaoss_scenarios/tests/neutrals_objectives/neutral_casts.rs",
+    "crates/dotaoss_scenarios/tests/neutrals_objectives/neutral_items.rs",
+    "crates/dotaoss_scenarios/tests/neutrals_objectives/neutral_passives.rs",
 ]
-tests = [{ crate = "bota_server", target = "lib", filters = [
+tests = [{ crate = "dotaoss_server", target = "lib", filters = [
     "game::tests::jungle::",
     "game::tests::neutral_artifacts::",
     "game::tests::neutral_casts::",
     "game::tests::neutral_items::",
     "game::tests::neutral_passives::",
-] }, { crate = "bota_e2e", target = "test:neutrals_objectives", filters = [
+] }, { crate = "dotaoss_scenarios", target = "test:neutrals_objectives", filters = [
     "jungle::",
     "neutral_artifacts::",
     "neutral_casts::",
@@ -881,38 +881,38 @@ tests = [{ crate = "bota_server", target = "lib", filters = [
 name = "game_objectives"
 about = "the map's objectives: runes, Lotus Pools, Outposts, Watchers, Shrines, Twin Gates"
 paths = [
-    "crates/bota_server/src/game/systems/lotus.rs",
-    "crates/bota_server/src/game/systems/lair.rs",
-    "crates/bota_server/src/game/systems/migration.rs",
-    "crates/bota_server/src/game/components/contacts.rs",
-    "crates/bota_server/src/game/components/lair.rs",
-    "crates/bota_server/src/game/tests/roshan.rs",
-    "crates/bota_server/src/game/tests/roshan_loot.rs",
-    "crates/bota_server/src/game/systems/twin_gate.rs",
-    "crates/bota_server/src/game/systems/tormentor.rs",
-    "crates/bota_server/src/game/systems/objective.rs",
-    "crates/bota_server/src/game/systems/shrine.rs",
-    "crates/bota_server/src/game/components/objective.rs",
-    "crates/bota_server/src/game/tests/runes.rs",
-    "crates/bota_server/src/game/tests/objectives.rs",
-    "crates/bota_server/src/game/tests/twin_gates.rs",
-    "crates/bota_e2e/tests/neutrals_objectives/lotus.rs",
-    "crates/bota_e2e/tests/neutrals_objectives/objectives.rs",
-    "crates/bota_e2e/tests/neutrals_objectives/parity_waves.rs",
-    "crates/bota_e2e/tests/neutrals_objectives/roshan.rs",
-    "crates/bota_e2e/tests/neutrals_objectives/roshan_loot.rs",
-    "crates/bota_e2e/tests/neutrals_objectives/runes.rs",
-    "crates/bota_e2e/tests/neutrals_objectives/tormentor.rs",
-    "crates/bota_e2e/tests/neutrals_objectives/twin_gates.rs",
-    "crates/bota_e2e/tests/neutrals_objectives/world_mechanics.rs",
+    "crates/dotaoss_server/src/game/systems/lotus.rs",
+    "crates/dotaoss_server/src/game/systems/lair.rs",
+    "crates/dotaoss_server/src/game/systems/migration.rs",
+    "crates/dotaoss_server/src/game/components/contacts.rs",
+    "crates/dotaoss_server/src/game/components/lair.rs",
+    "crates/dotaoss_server/src/game/tests/roshan.rs",
+    "crates/dotaoss_server/src/game/tests/roshan_loot.rs",
+    "crates/dotaoss_server/src/game/systems/twin_gate.rs",
+    "crates/dotaoss_server/src/game/systems/tormentor.rs",
+    "crates/dotaoss_server/src/game/systems/objective.rs",
+    "crates/dotaoss_server/src/game/systems/shrine.rs",
+    "crates/dotaoss_server/src/game/components/objective.rs",
+    "crates/dotaoss_server/src/game/tests/runes.rs",
+    "crates/dotaoss_server/src/game/tests/objectives.rs",
+    "crates/dotaoss_server/src/game/tests/twin_gates.rs",
+    "crates/dotaoss_scenarios/tests/neutrals_objectives/lotus.rs",
+    "crates/dotaoss_scenarios/tests/neutrals_objectives/objectives.rs",
+    "crates/dotaoss_scenarios/tests/neutrals_objectives/parity_waves.rs",
+    "crates/dotaoss_scenarios/tests/neutrals_objectives/roshan.rs",
+    "crates/dotaoss_scenarios/tests/neutrals_objectives/roshan_loot.rs",
+    "crates/dotaoss_scenarios/tests/neutrals_objectives/runes.rs",
+    "crates/dotaoss_scenarios/tests/neutrals_objectives/tormentor.rs",
+    "crates/dotaoss_scenarios/tests/neutrals_objectives/twin_gates.rs",
+    "crates/dotaoss_scenarios/tests/neutrals_objectives/world_mechanics.rs",
 ]
-tests = [{ crate = "bota_server", target = "lib", filters = [
+tests = [{ crate = "dotaoss_server", target = "lib", filters = [
     "game::tests::runes::",
     "game::tests::roshan::",
     "game::tests::roshan_loot::",
     "game::tests::objectives::",
     "game::tests::twin_gates::",
-] }, { crate = "bota_e2e", target = "test:neutrals_objectives", filters = [
+] }, { crate = "dotaoss_scenarios", target = "test:neutrals_objectives", filters = [
     "lotus::",
     "objectives::",
     "parity_waves::",
@@ -924,38 +924,38 @@ tests = [{ crate = "bota_server", target = "lib", filters = [
     "world_mechanics::",
 ] }]
 
-also_paths = ["crates/bota_server/src/game/systems/forced.rs"]
+also_paths = ["crates/dotaoss_server/src/game/systems/forced.rs"]
 
 [[group]]
 name = "game_match"
 about = "a match as a whole: its flow, the maps, gold and bounties, economic events, cheats, a side's view, local matches"
 paths = [
-    "crates/bota_server/src/game/systems/cheats.rs",
-    "crates/bota_server/src/game/systems/demo.rs",
-    "crates/bota_server/src/game/systems/control.rs",
-    "crates/bota_server/src/game/config/economy_event.rs",
-    "crates/bota_server/src/game/systems/buyback.rs",
-    "crates/bota_server/src/game/components/buyback.rs",
-    "crates/bota_server/src/game/death_recap.rs",
-    "crates/bota_server/src/game/tests/buyback.rs",
-    "crates/bota_server/examples/**",
-    "crates/bota_server/src/game/tests/match_flow.rs",
-    "crates/bota_server/src/game/tests/client.rs",
-    "crates/bota_server/src/game/tests/local.rs",
-    "crates/bota_server/src/game/tests/map2.rs",
-    "crates/bota_server/src/game/tests/hero_demo.rs",
-    "crates/bota_server/src/game/tests/teardown_and_caps.rs",
-    "crates/bota_server/src/game/tests/bounty.rs",
-    "crates/bota_server/src/game/tests/death_recap.rs",
-    "crates/bota_server/src/game/systems/tests/cheats.rs",
-    "crates/bota_e2e/tests/vision_lanes_modes/cheats_and_client.rs",
-    "crates/bota_e2e/tests/vision_lanes_modes/hero_demo.rs",
-    "crates/bota_e2e/tests/vision_lanes_modes/match_and_map2.rs",
-    "crates/bota_e2e/tests/contracts_economy/economy_bounty_credit.rs",
-    "crates/bota_e2e/tests/contracts_economy/economy_buyback.rs",
-    "crates/bota_e2e/tests/contracts_economy/economy_death_cost_recap.rs",
+    "crates/dotaoss_server/src/game/systems/cheats.rs",
+    "crates/dotaoss_server/src/game/systems/demo.rs",
+    "crates/dotaoss_server/src/game/systems/control.rs",
+    "crates/dotaoss_server/src/game/config/economy_event.rs",
+    "crates/dotaoss_server/src/game/systems/buyback.rs",
+    "crates/dotaoss_server/src/game/components/buyback.rs",
+    "crates/dotaoss_server/src/game/death_recap.rs",
+    "crates/dotaoss_server/src/game/tests/buyback.rs",
+    "crates/dotaoss_server/examples/**",
+    "crates/dotaoss_server/src/game/tests/match_flow.rs",
+    "crates/dotaoss_server/src/game/tests/client.rs",
+    "crates/dotaoss_server/src/game/tests/local.rs",
+    "crates/dotaoss_server/src/game/tests/map2.rs",
+    "crates/dotaoss_server/src/game/tests/hero_demo.rs",
+    "crates/dotaoss_server/src/game/tests/teardown_and_caps.rs",
+    "crates/dotaoss_server/src/game/tests/bounty.rs",
+    "crates/dotaoss_server/src/game/tests/death_recap.rs",
+    "crates/dotaoss_server/src/game/systems/tests/cheats.rs",
+    "crates/dotaoss_scenarios/tests/vision_lanes_modes/cheats_and_client.rs",
+    "crates/dotaoss_scenarios/tests/vision_lanes_modes/hero_demo.rs",
+    "crates/dotaoss_scenarios/tests/vision_lanes_modes/match_and_map2.rs",
+    "crates/dotaoss_scenarios/tests/contracts_economy/economy_bounty_credit.rs",
+    "crates/dotaoss_scenarios/tests/contracts_economy/economy_buyback.rs",
+    "crates/dotaoss_scenarios/tests/contracts_economy/economy_death_cost_recap.rs",
 ]
-tests = [{ crate = "bota_server", target = "lib", filters = [
+tests = [{ crate = "dotaoss_server", target = "lib", filters = [
     "game::tests::match_flow::",
     "game::tests::buyback::",
     "game::tests::client::",
@@ -967,11 +967,11 @@ tests = [{ crate = "bota_server", target = "lib", filters = [
     "game::tests::bounty::",
     "game::tests::death_recap::",
     "game::systems::tests::cheats::",
-] }, { crate = "bota_e2e", target = "test:vision_lanes_modes", filters = [
+] }, { crate = "dotaoss_scenarios", target = "test:vision_lanes_modes", filters = [
     "cheats_and_client::",
     "hero_demo::",
     "match_and_map2::",
-] }, { crate = "bota_e2e", target = "test:contracts_economy", filters = [
+] }, { crate = "dotaoss_scenarios", target = "test:contracts_economy", filters = [
     "economy_bounty_credit::",
     "economy_buyback::",
     "economy_death_cost_recap::",
@@ -982,134 +982,134 @@ name = "server_net"
 about = "connections, the game loop, lobbies, picks, chat, spectators, replays as the server writes them"
 # the wire helpers and the test certificate the net tests share with the end-to-end ones
 paths = [
-    "crates/bota_server/tests/wire/**",
-    "crates/bota_server/tests/tls/**",
-    "crates/bota_server/src/outside.rs",
+    "crates/dotaoss_server/tests/wire/**",
+    "crates/dotaoss_server/tests/tls/**",
+    "crates/dotaoss_server/src/outside.rs",
 ]
-tests = [{ crate = "bota_server", target = "lib", filters = ["net::", "game_loop::tests::", "game_loop::chat::", "game_loop::participants::", "game_loop::pause::", "outside::", "replay::", "chat::spot_ping_grid"], args = ["--include-ignored"] }]
+tests = [{ crate = "dotaoss_server", target = "lib", filters = ["net::", "game_loop::tests::", "game_loop::chat::", "game_loop::participants::", "game_loop::pause::", "outside::", "replay::", "chat::spot_ping_grid"], args = ["--include-ignored"] }]
 
 [[route]]
-paths = ["crates/bota_e2e/Cargo.toml", "crates/bota_e2e/src/lib.rs"]
-groups = ["@bota_e2e"]
+paths = ["crates/dotaoss_scenarios/Cargo.toml", "crates/dotaoss_scenarios/src/lib.rs"]
+groups = ["@dotaoss_scenarios"]
 [[route]]
-paths = ["crates/bota_e2e/tests/neutrals_objectives/main.rs"]
+paths = ["crates/dotaoss_scenarios/tests/neutrals_objectives/main.rs"]
 groups = ["game_neutrals", "game_objectives"]
 
 [[route]]
-paths = ["crates/bota_e2e/tests/combat_movement/main.rs"]
+paths = ["crates/dotaoss_scenarios/tests/combat_movement/main.rs"]
 groups = ["game_combat", "game_movement", "game_abilities"]
 
 [[route]]
-paths = ["crates/bota_e2e/tests/vision_lanes_modes/main.rs"]
+paths = ["crates/dotaoss_scenarios/tests/vision_lanes_modes/main.rs"]
 groups = ["game_vision", "game_lanes", "game_heroes", "game_match"]
 
 [[route]]
 paths = [
-    "crates/bota_e2e/tests/contracts_economy/main.rs",
+    "crates/dotaoss_scenarios/tests/contracts_economy/main.rs",
 ]
 groups = ["game_match", "server_matches"]
 
 [[route]]
-paths = ["crates/bota_server/tests/common/**"]
+paths = ["crates/dotaoss_server/tests/common/**"]
 groups = ["server_launch", "server_transport", "server_matches", "server_practice", "game_determinism", "admitted_builds"]
 
 [[route]]
-paths = ["crates/bota_server/tests/proxy/**"]
+paths = ["crates/dotaoss_server/tests/proxy/**"]
 groups = ["server_transport", "server_matches"]
 
 [[route]]
-paths = ["crates/bota_server/tests/network_transport/main.rs"]
+paths = ["crates/dotaoss_server/tests/network_transport/main.rs"]
 groups = ["server_launch", "server_transport", "game_determinism", "admitted_builds"]
 
 [[route]]
-paths = ["crates/bota_server/tests/match_lifecycle/main.rs"]
+paths = ["crates/dotaoss_server/tests/match_lifecycle/main.rs"]
 groups = ["server_matches", "server_practice"]
 
 [[route]]
-paths = ["crates/bota_server/src/game_loop/transport_tests.rs"]
+paths = ["crates/dotaoss_server/src/game_loop/transport_tests.rs"]
 groups = ["server_launch", "server_transport", "server_matches"]
 
 [[group]]
 name = "server_launch"
 about = "the server binary: its arguments, starting up, a launched match's lifecycle and exit"
 paths = [
-    "crates/bota_server/src/map_cli_tests.rs",
-    "crates/bota_server/tests/network_transport/startup.rs",
-    "crates/bota_server/tests/network_transport/launcher.rs",
-    "crates/bota_server/tests/network_transport/replay_cap.rs",
-    "crates/bota_server/tests/tls/**",
+    "crates/dotaoss_server/src/map_cli_tests.rs",
+    "crates/dotaoss_server/tests/network_transport/startup.rs",
+    "crates/dotaoss_server/tests/network_transport/launcher.rs",
+    "crates/dotaoss_server/tests/network_transport/replay_cap.rs",
+    "crates/dotaoss_server/tests/tls/**",
 ]
 tests = [
-    { crate = "bota_server", target = "bin:bota_server" },
-    { crate = "bota_server", target = "lib", filters = ["game_loop::transport_tests::launcher::"] },
-    { crate = "bota_server", target = "test:network_transport", filters = ["startup::", "launcher::", "replay_cap::"] },
+    { crate = "dotaoss_server", target = "bin:dotaoss_server" },
+    { crate = "dotaoss_server", target = "lib", filters = ["game_loop::transport_tests::launcher::"] },
+    { crate = "dotaoss_server", target = "test:network_transport", filters = ["startup::", "launcher::", "replay_cap::"] },
 ]
 
 [[group]]
 name = "server_transport"
 about = "the wire end to end: TCP, WebSocket and TLS links, slow, broken and hostile peers"
 paths = [
-    "crates/bota_server/tests/network_transport/malformed.rs",
-    "crates/bota_server/tests/network_transport/replaced_wire.rs",
-    "crates/bota_server/tests/network_transport/bad_links.rs",
-    "crates/bota_server/tests/wire/**",
-    "crates/bota_server/tests/tls/**",
+    "crates/dotaoss_server/tests/network_transport/malformed.rs",
+    "crates/dotaoss_server/tests/network_transport/replaced_wire.rs",
+    "crates/dotaoss_server/tests/network_transport/bad_links.rs",
+    "crates/dotaoss_server/tests/wire/**",
+    "crates/dotaoss_server/tests/tls/**",
 ]
 tests = [
-    { crate = "bota_server", target = "lib", filters = [
+    { crate = "dotaoss_server", target = "lib", filters = [
         "game_loop::transport_tests::a_stalled_client",
         "game_loop::transport_tests::a_half_open_connection",
         "game_loop::transport_tests::a_match_over_slow",
         "game_loop::transport_tests::lockstep_never_waits",
     ] },
-    { crate = "bota_server", target = "test:network_transport", filters = ["malformed::", "bad_links::"] },
-    { crate = "bota_server", target = "test:network_transport", filters = ["replaced_wire::"], before = [["tools/replaced_client.sh"]] },
-    { crate = "bota_wire" },
+    { crate = "dotaoss_server", target = "test:network_transport", filters = ["malformed::", "bad_links::"] },
+    { crate = "dotaoss_server", target = "test:network_transport", filters = ["replaced_wire::"], before = [["tools/replaced_client.sh"]] },
+    { crate = "dotaoss_wire" },
 ]
 
 [[group]]
 name = "server_matches"
 about = "whole matches against the server binary: solo, NxM, seats, clients, cheats, item catalogues"
 paths = [
-    "crates/bota_server/tests/match_lifecycle/solo.rs",
-    "crates/bota_server/tests/match_lifecycle/nxm.rs",
-    "crates/bota_server/tests/match_lifecycle/seated_start.rs",
-    "crates/bota_server/tests/match_lifecycle/pick_leave.rs",
-    "crates/bota_server/tests/match_lifecycle/time_limit.rs",
-    "crates/bota_server/tests/match_lifecycle/team_leave.rs",
-    "crates/bota_server/tests/match_lifecycle/permanent_leave.rs",
-    "crates/bota_server/tests/match_lifecycle/departed_orders.rs",
-    "crates/bota_server/tests/match_lifecycle/departed_watchers.rs",
-    "crates/bota_server/tests/match_lifecycle/client.rs",
-    "crates/bota_server/tests/match_lifecycle/victory.rs",
-    "crates/bota_server/tests/match_lifecycle/catalogue.rs",
-    "crates/bota_server/tests/match_lifecycle/cheats.rs",
-    "crates/bota_server/tests/match_lifecycle/pause.rs",
-    "crates/bota_server/tests/match_lifecycle/captains_mode.rs",
-    "crates/bota_e2e/tests/testkit_contract.rs",
-    "crates/bota_e2e/tests/vscript_oracle.rs",
-    "crates/bota_e2e/tests/oracle_controls.rs",
-    "crates/bota_e2e/tests/dota_bugs.rs",
-    "crates/bota_e2e/tests/lead_refutations.rs",
-    "crates/bota_e2e/tests/new_red_bota_bugs.rs",
-    "crates/bota_e2e/tests/known_red_bota_bugs.rs",
-    "crates/bota_e2e/tests/known_red_bota_bugs_part2.rs",
-    "crates/bota_e2e/tests/known_red_bota_bugs_part3.rs",
-    "crates/bota_e2e/tests/known_red_bota_bugs_part4.rs",
-    "crates/bota_e2e/tests/known_red_bota_bugs_part5.rs",
-    "crates/bota_e2e/tests/known_red_bota_bugs_part6.rs",
-    "crates/bota_e2e/tests/known_red_bota_bugs_part8.rs",
-    "crates/bota_e2e/tests/known_red_bota_bugs_part9.rs",
-    "crates/bota_e2e/tests/known_red_bota_bugs_part10.rs",
-    "crates/bota_e2e/tests/ruleparity_skills.rs",
-    "crates/bota_e2e/tests/contracts_economy/client_replay_parity.rs",
-    "crates/bota_e2e/tests/contracts_economy/view_contract_privacy.rs",
-    "crates/bota_e2e/tests/contracts_economy/view_contract_units.rs",
-    "crates/bota_e2e/tests/contracts_economy/view_contract_world.rs",
+    "crates/dotaoss_server/tests/match_lifecycle/solo.rs",
+    "crates/dotaoss_server/tests/match_lifecycle/nxm.rs",
+    "crates/dotaoss_server/tests/match_lifecycle/seated_start.rs",
+    "crates/dotaoss_server/tests/match_lifecycle/pick_leave.rs",
+    "crates/dotaoss_server/tests/match_lifecycle/time_limit.rs",
+    "crates/dotaoss_server/tests/match_lifecycle/team_leave.rs",
+    "crates/dotaoss_server/tests/match_lifecycle/permanent_leave.rs",
+    "crates/dotaoss_server/tests/match_lifecycle/departed_orders.rs",
+    "crates/dotaoss_server/tests/match_lifecycle/departed_watchers.rs",
+    "crates/dotaoss_server/tests/match_lifecycle/client.rs",
+    "crates/dotaoss_server/tests/match_lifecycle/victory.rs",
+    "crates/dotaoss_server/tests/match_lifecycle/catalogue.rs",
+    "crates/dotaoss_server/tests/match_lifecycle/cheats.rs",
+    "crates/dotaoss_server/tests/match_lifecycle/pause.rs",
+    "crates/dotaoss_server/tests/match_lifecycle/captains_mode.rs",
+    "crates/dotaoss_scenarios/tests/testkit_contract.rs",
+    "crates/dotaoss_scenarios/tests/vscript_oracle.rs",
+    "crates/dotaoss_scenarios/tests/oracle_controls.rs",
+    "crates/dotaoss_scenarios/tests/dota_bugs.rs",
+    "crates/dotaoss_scenarios/tests/lead_refutations.rs",
+    "crates/dotaoss_scenarios/tests/new_red_dotaoss_bugs.rs",
+    "crates/dotaoss_scenarios/tests/known_red_dotaoss_bugs.rs",
+    "crates/dotaoss_scenarios/tests/known_red_dotaoss_bugs_part2.rs",
+    "crates/dotaoss_scenarios/tests/known_red_dotaoss_bugs_part3.rs",
+    "crates/dotaoss_scenarios/tests/known_red_dotaoss_bugs_part4.rs",
+    "crates/dotaoss_scenarios/tests/known_red_dotaoss_bugs_part5.rs",
+    "crates/dotaoss_scenarios/tests/known_red_dotaoss_bugs_part6.rs",
+    "crates/dotaoss_scenarios/tests/known_red_dotaoss_bugs_part8.rs",
+    "crates/dotaoss_scenarios/tests/known_red_dotaoss_bugs_part9.rs",
+    "crates/dotaoss_scenarios/tests/known_red_dotaoss_bugs_part10.rs",
+    "crates/dotaoss_scenarios/tests/ruleparity_skills.rs",
+    "crates/dotaoss_scenarios/tests/contracts_economy/client_replay_parity.rs",
+    "crates/dotaoss_scenarios/tests/contracts_economy/view_contract_privacy.rs",
+    "crates/dotaoss_scenarios/tests/contracts_economy/view_contract_units.rs",
+    "crates/dotaoss_scenarios/tests/contracts_economy/view_contract_world.rs",
 ]
 tests = [
-    { crate = "bota_server", target = "lib", filters = ["game_loop::transport_tests::matches::"] },
-    { crate = "bota_server", target = "test:match_lifecycle", filters = [
+    { crate = "dotaoss_server", target = "lib", filters = ["game_loop::transport_tests::matches::"] },
+    { crate = "dotaoss_server", target = "test:match_lifecycle", filters = [
         "solo::",
         "nxm::",
         "seated_start::",
@@ -1126,24 +1126,24 @@ tests = [
         "pause::",
         "captains_mode::",
     ] },
-    { crate = "bota_testkit" },
-    { crate = "bota_e2e", target = "test:testkit_contract" },
-    { crate = "bota_e2e", target = "test:vscript_oracle" },
-    { crate = "bota_e2e", target = "test:oracle_controls" },
-    { crate = "bota_e2e", target = "test:dota_bugs" },
-    { crate = "bota_e2e", target = "test:lead_refutations" },
-    { crate = "bota_e2e", target = "test:new_red_bota_bugs" },
-    { crate = "bota_e2e", target = "test:known_red_bota_bugs" },
-    { crate = "bota_e2e", target = "test:known_red_bota_bugs_part2" },
-    { crate = "bota_e2e", target = "test:known_red_bota_bugs_part3" },
-    { crate = "bota_e2e", target = "test:known_red_bota_bugs_part4" },
-    { crate = "bota_e2e", target = "test:known_red_bota_bugs_part5" },
-    { crate = "bota_e2e", target = "test:known_red_bota_bugs_part6" },
-    { crate = "bota_e2e", target = "test:known_red_bota_bugs_part8" },
-    { crate = "bota_e2e", target = "test:known_red_bota_bugs_part9" },
-    { crate = "bota_e2e", target = "test:known_red_bota_bugs_part10" },
-    { crate = "bota_e2e", target = "test:ruleparity_skills" },
-    { crate = "bota_e2e", target = "test:contracts_economy", filters = [
+    { crate = "dotaoss_testkit" },
+    { crate = "dotaoss_scenarios", target = "test:testkit_contract" },
+    { crate = "dotaoss_scenarios", target = "test:vscript_oracle" },
+    { crate = "dotaoss_scenarios", target = "test:oracle_controls" },
+    { crate = "dotaoss_scenarios", target = "test:dota_bugs" },
+    { crate = "dotaoss_scenarios", target = "test:lead_refutations" },
+    { crate = "dotaoss_scenarios", target = "test:new_red_dotaoss_bugs" },
+    { crate = "dotaoss_scenarios", target = "test:known_red_dotaoss_bugs" },
+    { crate = "dotaoss_scenarios", target = "test:known_red_dotaoss_bugs_part2" },
+    { crate = "dotaoss_scenarios", target = "test:known_red_dotaoss_bugs_part3" },
+    { crate = "dotaoss_scenarios", target = "test:known_red_dotaoss_bugs_part4" },
+    { crate = "dotaoss_scenarios", target = "test:known_red_dotaoss_bugs_part5" },
+    { crate = "dotaoss_scenarios", target = "test:known_red_dotaoss_bugs_part6" },
+    { crate = "dotaoss_scenarios", target = "test:known_red_dotaoss_bugs_part8" },
+    { crate = "dotaoss_scenarios", target = "test:known_red_dotaoss_bugs_part9" },
+    { crate = "dotaoss_scenarios", target = "test:known_red_dotaoss_bugs_part10" },
+    { crate = "dotaoss_scenarios", target = "test:ruleparity_skills" },
+    { crate = "dotaoss_scenarios", target = "test:contracts_economy", filters = [
         "client_replay_parity::",
         "view_contract_privacy::",
         "view_contract_units::",
@@ -1152,29 +1152,29 @@ tests = [
 ]
 # Whole matches play every system: any change to the simulation's code runs them too (a change to its tests does not).
 also_paths = [
-    "crates/bota_server/src/game/**",
-    "crates/bota_server/src/engine/**",
-    "!crates/bota_server/src/game/tests/**",
-    "!crates/bota_server/src/game/systems/tests/**",
-    "!crates/bota_server/src/game/components/tests/**",
-    "!crates/bota_server/src/engine/tests.rs",
+    "crates/dotaoss_server/src/game/**",
+    "crates/dotaoss_server/src/engine/**",
+    "!crates/dotaoss_server/src/game/tests/**",
+    "!crates/dotaoss_server/src/game/systems/tests/**",
+    "!crates/dotaoss_server/src/game/components/tests/**",
+    "!crates/dotaoss_server/src/engine/tests.rs",
 ]
 
 [[group]]
 name = "admitted_builds"
 about = "this build and the builds of the wires it admits playing each other both ways, as separate programs"
-paths = ["crates/bota_server/tests/network_transport/admitted_builds.rs"]
+paths = ["crates/dotaoss_server/tests/network_transport/admitted_builds.rs"]
 # what the earlier builds' programs are made of, and what this build's server speaks
 also_paths = [
-    "crates/bota_server/tests/admitted/**",
-    "crates/bota_server/examples/admitted_*.rs",
-    "crates/bota_server/src/game_loop.rs",
-    "crates/bota_server/src/game_loop/**",
-    "crates/bota_server/src/net/**",
+    "crates/dotaoss_server/tests/admitted/**",
+    "crates/dotaoss_server/examples/admitted_*.rs",
+    "crates/dotaoss_server/src/game_loop.rs",
+    "crates/dotaoss_server/src/game_loop/**",
+    "crates/dotaoss_server/src/net/**",
 ]
 # tools/admitted.sh builds every admitted wire's commit (its corpus names it) once and keeps the verified
 # executables in the target directory's `admitted`, where the test looks (both read ADMITTED_BUILDS alike)
-tests = [{ crate = "bota_server", target = "test:network_transport", filters = ["admitted_builds::"], before = [
+tests = [{ crate = "dotaoss_server", target = "test:network_transport", filters = ["admitted_builds::"], before = [
     ["tools/admitted.sh", "build"],
 ] }]
 
@@ -1183,30 +1183,30 @@ name = "server_practice"
 # Half a minute or more: it runs in full, for the server around the game and for what everything shares, not for a
 # change to one game system.
 about = "the practice map's whole matches: waves on three lanes, stocked camps, Pudge"
-paths = ["crates/bota_server/tests/match_lifecycle/practice_map.rs"]
+paths = ["crates/dotaoss_server/tests/match_lifecycle/practice_map.rs"]
 # the only whole matches of waves on three lanes and stocked camps
-also_paths = ["crates/bota_server/src/game/systems/wave.rs", "crates/bota_server/src/game/systems/jungle.rs"]
-tests = [{ crate = "bota_server", target = "test:match_lifecycle", filters = ["practice_map::"] }]
+also_paths = ["crates/dotaoss_server/src/game/systems/wave.rs", "crates/dotaoss_server/src/game/systems/jungle.rs"]
+tests = [{ crate = "dotaoss_server", target = "test:match_lifecycle", filters = ["practice_map::"] }]
 
 [[group]]
 name = "server_profile"
 about = "the tick's phase timing, which only the phase-profile feature builds"
-paths = ["crates/bota_server/src/profile/**"]
-tests = [{ crate = "bota_server", features = ["phase-profile"], target = "lib", filters = ["profile::"] }]
+paths = ["crates/dotaoss_server/src/profile/**"]
+tests = [{ crate = "dotaoss_server", features = ["phase-profile"], target = "lib", filters = ["profile::"] }]
 
 [[route]]
-paths = ["crates/bota_server/src/game/systems/reincarnation.rs"]
+paths = ["crates/dotaoss_server/src/game/systems/reincarnation.rs"]
 groups = ["game_items", "game_objectives"]
 
 [[route]]
-paths = ["crates/bota_server/src/game/systems/spell_block.rs"]
+paths = ["crates/dotaoss_server/src/game/systems/spell_block.rs"]
 groups = ["game_abilities", "game_neutrals", "game_objectives", "game_determinism"]
 
 [[route]]
 # Every source of healing uses the same restoration path.
-paths = ["crates/bota_server/src/game/systems/restoration.rs"]
+paths = ["crates/dotaoss_server/src/game/systems/restoration.rs"]
 groups = ["game_items", "game_abilities", "game_heroes", "game_neutrals", "game_combat"]
 
-[crate.bota_wire]
+[crate.dotaoss_wire]
 features = ["tokio", "websocket", "test-support"]
 wasm_only_features = ["web"]

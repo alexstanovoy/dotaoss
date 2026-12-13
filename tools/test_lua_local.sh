@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Explicit optional local-source conformance; no sources are fetched or recorded.
 set -euo pipefail
-: "${BOTA_LUA_LOCAL_PACK:?set BOTA_LUA_LOCAL_PACK to a local source directory}"
+: "${DOTAOSS_LUA_LOCAL_PACK:?set DOTAOSS_LUA_LOCAL_PACK to a local source directory}"
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
-cargo test -p bota_lua --profile test-release --features native --test runtime_sandbox local_scripts:: -- --ignored
+cargo test -p dotaoss_lua --profile test-release --features native --test runtime_sandbox local_scripts:: -- --ignored

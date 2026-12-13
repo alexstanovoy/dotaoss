@@ -1,4 +1,4 @@
-//! One ability's block of a hero script or of `npc_abilities.txt`, read into what bota keeps of
+//! One ability's block of a hero script or of `npc_abilities.txt`, read into what DotaOSS keeps of
 //! it. As with items, a key, a flag or a bonus this tool does not know is refused: a patch that
 //! brings one shows up as a failure to look at, not as a number silently left out.
 
@@ -12,7 +12,7 @@ use crate::value_policy;
 const CHARGE_CAPACITY: &str = "AbilityCharges";
 const CHARGE_RESTORE_TIME: &str = "AbilityChargeRestoreTime";
 
-/// What bota keeps of one ability.
+/// What DotaOSS keeps of one ability.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Ability {
     pub key: String,
@@ -283,7 +283,7 @@ pub const POLICY: Policy = Policy {
         ("IsGrantedByShard", Fate::Read),
         ("IsShardUpgrade", Fate::LeftOut(Reason::ModelledElsewhere)),
         // With `RequiredLevel`, the one learn schedule Dota's heroes override (Divided We
-        // Stand's), which `bota_core::ability` states with its source.
+        // Stand's), which `dotaoss_core::ability` states with its source.
         (
             "LevelsBetweenUpgrades",
             Fate::LeftOut(Reason::ModelledElsewhere),
@@ -340,7 +340,7 @@ const VALUE_MODIFIERS: [&str; 8] = [
 const DYNAMIC_VALUE: &str = "dynamic_value";
 
 /// Reads the block of the ability `key`. A bonus of a facet in `dropped_facets` (one the hero no
-/// longer has) is left out; any other facet's is refused, since bota plays no facet.
+/// longer has) is left out; any other facet's is refused, since DotaOSS plays no facet.
 pub fn read(key: &str, block: &Kv, dropped_facets: &[String]) -> Result<Ability, String> {
     let key = name::checked(key)?;
     read_block(key, block, dropped_facets).map_err(|why| format!("{key}: {why}"))

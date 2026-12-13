@@ -1,0 +1,184 @@
+//! What Pudge is made of: his body, his four abilities and the hero row.
+
+use dotaoss_proto::{AbilityId, Aim, Attributes, HeroId};
+
+use super::data::{
+    NPC_DOTA_HERO_PUDGE as DATA, PUDGE_DISMEMBER, PUDGE_FLESH_HEAP, PUDGE_INNATE_GRAFT_FLESH,
+    PUDGE_MEAT_HOOK, PUDGE_ROT,
+};
+use super::numbers::{
+    DISMEMBER_CAST_POINT_MS, DISMEMBER_COOLDOWN, DISMEMBER_MANA, DISMEMBER_RANGE, DISMEMBER_TICKS,
+    FLESH_HEAP_RANGE, HOOK_CAST_POINT_MS, HOOK_COOLDOWN, HOOK_MANA, HOOK_RANGE,
+    MEAT_SHIELD_COOLDOWN, MEAT_SHIELD_MANA, PUDGE_TURN_RATE_BRADS, ROT_RADIUS,
+};
+use crate::imported_facts;
+use crate::item_data::str_eq;
+use crate::unit::NO_GROWTH;
+use crate::{
+    AbilityData, AbilityDef, Behavior, Growth, HERO, HeroDef, Pierces, Talent, TalentTree,
+    TargetFilter, TargetTeam, UnitDef, UnitTargets, fixed, per_tick_of,
+};
+
+/// Pudge: heavy, slow, and swings by hand, at his script's numbers. His backswing the script
+/// does not hold: Liquipedia's *Pudge* gives his attack animation as 0.5 + 1.17.
+pub const PUDGE: UnitDef = hero_body!(1170, None, PUDGE_TURN_RATE_BRADS);
+
+const _: () = assert!(DATA.melee, "Pudge swings by hand: no projectile");
+
+/// Pudge's talents, in his script's order.
+pub const PUDGE_TALENTS: TalentTree = [
+    Talent::RotSlow,
+    Talent::Armor,
+    Talent::HookDamage,
+    Talent::SpellLifesteal,
+    Talent::HookCooldown,
+    Talent::DismemberDuration,
+    Talent::FleshHeapBonuses,
+    Talent::DismemberDamage,
+];
+
+const _: () = {
+    let mut at = 0;
+    while at < PUDGE_TALENTS.len() {
+        assert!(
+            str_eq(PUDGE_TALENTS[at].key(), DATA.talents[at]),
+            "the script's tree"
+        );
+        at += 1;
+    }
+};
+
+/// Pudge's hero row: his body and slots, the flesh heap as his innate and his
+/// talents.
+pub const HERO_DEF: HeroDef = HeroDef {
+    id: HeroId::PUDGE,
+    key: "npc_dota_hero_pudge",
+
+    unit: &PUDGE,
+    abilities: &[
+        AbilityId::MEAT_HOOK,
+        AbilityId::ROT,
+        AbilityId::MEAT_SHIELD,
+        AbilityId::DISMEMBER,
+    ],
+    innate: Some(AbilityId::FLESH_HEAP),
+    talents: Some(&PUDGE_TALENTS),
+};
+
+pub const MEAT_HOOK: AbilityDef = AbilityDef {
+    caster_modifiers: &[(
+        crate::ModifierKind::HookFollowthrough,
+        crate::rules::HOOK_FOLLOWTHROUGH_TICKS,
+    )],
+    id: AbilityId::MEAT_HOOK,
+    key: PUDGE_MEAT_HOOK.key,
+
+    aim: Aim::Point,
+    max_level: PUDGE_MEAT_HOOK.max_level,
+    passive: false,
+    mana: &HOOK_MANA,
+    cooldown: &HOOK_COOLDOWN,
+    range: HOOK_RANGE,
+    point: HOOK_CAST_POINT_MS,
+    // It pierces spell immunity, but a courier it does not catch.
+    pierces: Pierces::NotCouriers,
+    ..imported_facts(&PUDGE_MEAT_HOOK)
+};
+
+pub const ROT: AbilityDef = AbilityDef {
+    id: AbilityId::ROT,
+    key: PUDGE_ROT.key,
+
+    max_level: PUDGE_ROT.max_level,
+    passive: false,
+    mana: &ROT_MANA,
+    cooldown: &ROT_COOLDOWN,
+    range: ROT_RADIUS,
+    ..imported_facts(&PUDGE_ROT)
+};
+
+/// Pudge's innate: it sits in no slot and is never learned.
+pub const FLESH_HEAP: AbilityDef = AbilityDef {
+    id: AbilityId::FLESH_HEAP,
+    key: PUDGE_INNATE_GRAFT_FLESH.key,
+
+    max_level: PUDGE_INNATE_GRAFT_FLESH.max_level,
+    range: FLESH_HEAP_RANGE,
+    ..imported_facts(&PUDGE_INNATE_GRAFT_FLESH)
+};
+
+pub const MEAT_SHIELD: AbilityDef = AbilityDef {
+    id: AbilityId::MEAT_SHIELD,
+    key: PUDGE_FLESH_HEAP.key,
+
+    max_level: PUDGE_FLESH_HEAP.max_level,
+    passive: false,
+    mana: &MEAT_SHIELD_MANA,
+    cooldown: &MEAT_SHIELD_COOLDOWN,
+    ..imported_facts(&PUDGE_FLESH_HEAP)
+};
+
+pub const DISMEMBER: AbilityDef = AbilityDef {
+    id: AbilityId::DISMEMBER,
+    key: PUDGE_DISMEMBER.key,
+
+    block: crate::BlockTiming::Cast,
+    aim: Aim::Unit,
+    max_level: PUDGE_DISMEMBER.max_level,
+    passive: false,
+    ultimate: PUDGE_DISMEMBER.ultimate,
+    at_an_enemy: true,
+    mana: &DISMEMBER_MANA,
+    cooldown: &DISMEMBER_COOLDOWN,
+    range: DISMEMBER_RANGE,
+    point: DISMEMBER_CAST_POINT_MS,
+    duration: DISMEMBER_TICKS,
+    resisted_channel: true,
+    // It holds a courier too, whose hits its bites take nothing of.
+    pierces: Pierces::Yes,
+    targets: TargetFilter::ENEMY_HEROES_AND_BASIC,
+    ..imported_facts(&PUDGE_DISMEMBER)
+};
+
+/// Rot's cost and wait, by level: the script gives it none.
+const ROT_MANA: [i32; 4] = crate::ints_of(PUDGE_ROT.mana);
+const ROT_COOLDOWN: [u32; 4] = crate::ticks_of(PUDGE_ROT.cooldown);
+
+/// What DotaOSS writes of each ability beside its script, checked against the script: its aim, its
+/// reach of a debuff-immune enemy, and whom it is aimed at.
+const _: () = {
+    let aimed = [
+        (&PUDGE_MEAT_HOOK, Behavior::POINT),
+        (&PUDGE_ROT, Behavior::NO_TARGET),
+        (&PUDGE_FLESH_HEAP, Behavior::NO_TARGET),
+        (&PUDGE_INNATE_GRAFT_FLESH, Behavior::PASSIVE),
+        (&PUDGE_DISMEMBER, Behavior::UNIT_TARGET),
+    ];
+    let mut at = 0;
+    while at < aimed.len() {
+        let (data, aim): (&AbilityData, Behavior) = aimed[at];
+        assert!(data.behavior.has(aim));
+        assert!(
+            str_eq(DATA.abilities[at], data.key),
+            "slot order as the script's"
+        );
+        at += 1;
+    }
+    assert!(DATA.abilities.len() == aimed.len());
+    assert!(matches!(MEAT_HOOK.pierces, Pierces::NotCouriers));
+    assert!(matches!(PUDGE_MEAT_HOOK.pierces_immunity, Some(true)));
+    assert!(matches!(PUDGE_ROT.pierces_immunity, Some(false)));
+    assert!(matches!(DISMEMBER.pierces, Pierces::Yes));
+    assert!(matches!(PUDGE_DISMEMBER.pierces_immunity, Some(true)));
+    assert!(matches!(
+        PUDGE_DISMEMBER.target_team,
+        Some(TargetTeam::Enemy)
+    ));
+    assert!(
+        PUDGE_DISMEMBER
+            .target_types
+            .is(UnitTargets::HERO.and(UnitTargets::BASIC))
+    );
+    assert!(PUDGE_INNATE_GRAFT_FLESH.innate);
+    assert!(!PUDGE_DISMEMBER.behavior.has(Behavior::IMMEDIATE));
+};

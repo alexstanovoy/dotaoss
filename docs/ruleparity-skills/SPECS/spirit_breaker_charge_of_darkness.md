@@ -85,7 +85,7 @@ No runtime claim is established merely by a raw snapshot. Scenario assertions mu
 
 RAN `skills_stop_cancels_charge_of_darkness`: The Charge of Darkness modifier is present while charging and is removed by Stop.
 
-Native: passing (`scratch/basics-2-bota.log`). Live Dota: 2/2 recorded assertions pass (`scratch/basics-2-dota.json`). This verifies only the listed contract; the remaining interaction matrix stays UNVERIFIED.
+Native: passing (`scratch/basics-2-dotaoss.log`). Live Dota: 2/2 recorded assertions pass (`scratch/basics-2-dota.json`). This verifies only the listed contract; the remaining interaction matrix stays UNVERIFIED.
 
 ## State machine and interaction contract
 

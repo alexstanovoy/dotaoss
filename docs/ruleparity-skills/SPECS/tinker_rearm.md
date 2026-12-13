@@ -71,11 +71,11 @@ No runtime claim is established merely by a raw snapshot. Scenario assertions mu
 
 RAN `skills_rearm_refreshes_laser_but_keeps_blink_on_cooldown`: A completed rank-one Rearm resets Laser to exactly zero cooldown and leaves Blink Dagger on a strictly positive cooldown (affects_items = 0).
 
-Native: passing (`scratch/basics-2-bota.log`). Live Dota: 2/2 recorded assertions pass (`scratch/basics-2-dota.json`). This verifies only the listed contract; the remaining interaction matrix stays UNVERIFIED.
+Native: passing (`scratch/basics-2-dotaoss.log`). Live Dota: 2/2 recorded assertions pass (`scratch/basics-2-dota.json`). This verifies only the listed contract; the remaining interaction matrix stays UNVERIFIED.
 
 ## Verified interaction: Laser, Scepter and debuff immunity
 
-RAN `skills_bota_bug_shrink_ray_respects_debuff_immunity`: Scepter Laser cast against Black King Bar does not leave a banked Shrink Ray reduction that activates when immunity expires. Level-one Sven retains 880 maximum HP during and after BKB (680 base + 10 Strength × 20 HP). All five recorded checks pass in Dota; bota fails the final maximum-HP assertion at 800. Evidence: `scratch/shrink-causal-dota.json`, `scratch/shrink-causal-bota.log`. Root READ: `crates/bota_server/src/game/systems/tinker.rs:272` unconditionally stores Shrink Ray stacks; immunity suppresses their current stat effect but the stored stacks later become effective.
+RAN `skills_dotaoss_bug_shrink_ray_respects_debuff_immunity`: Scepter Laser cast against Black King Bar does not leave a banked Shrink Ray reduction that activates when immunity expires. Level-one Sven retains 880 maximum HP during and after BKB (680 base + 10 Strength × 20 HP). All five recorded checks pass in Dota; DotaOSS fails the final maximum-HP assertion at 800. Evidence: `scratch/shrink-causal-dota.json`, `scratch/shrink-causal-dotaoss.log`. Root READ: `crates/dotaoss_server/src/game/systems/tinker.rs:272` unconditionally stores Shrink Ray stacks; immunity suppresses their current stat effect but the stored stacks later become effective.
 
 ## State machine and interaction contract
 
@@ -98,4 +98,4 @@ Facet resources may include legacy/deprecated entries. Selection and non-default
 |---|---|
 | `skills_rules_rearm_starts_cooldown_during_its_channel_and_stop_prevents_refresh` | RAN: Rearm’s own cooldown runs during the unstunned channel. Stopping it leaves Laser’s cooldown active. 3/3 recorded assertions pass; `scratch/verify-4-dota.json`. |
 
-RAN causal audit: `skills_bota_bug_shrink_ray_respects_debuff_immunity` waits for `DEBUFF_IMMUNE` to clear before the final maximum-health check; all five Dota assertions pass (`scratch/shrink-causal-dota.json`). This avoids inferring effect lifetime from VScript callback counts.
+RAN causal audit: `skills_dotaoss_bug_shrink_ray_respects_debuff_immunity` waits for `DEBUFF_IMMUNE` to clear before the final maximum-health check; all five Dota assertions pass (`scratch/shrink-causal-dota.json`). This avoids inferring effect lifetime from VScript callback counts.

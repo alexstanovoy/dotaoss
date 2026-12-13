@@ -74,7 +74,7 @@ No runtime claim is established merely by a raw snapshot. Scenario assertions mu
 
 RAN `skills_false_promise_defers_lethal_damage_until_expiration`: A 1000 pure damage hit against the staged 100-HP ally does not kill during False Promise. The ally dies after the rank-one promise expires.
 
-Native: passing (`scratch/basics-2-bota.log`). Live Dota: 4/4 recorded assertions pass (`scratch/basics-2-dota.json`). This verifies only the listed contract; the remaining interaction matrix stays UNVERIFIED.
+Native: passing (`scratch/basics-2-dotaoss.log`). Live Dota: 4/4 recorded assertions pass (`scratch/basics-2-dota.json`). This verifies only the listed contract; the remaining interaction matrix stays UNVERIFIED.
 
 ## State machine and interaction contract
 
@@ -99,7 +99,7 @@ Facet resources may include legacy/deprecated entries. Selection and non-default
 
 ## Verified target-admission discrepancy
 
-RAN `skills_bota_bug_false_promise_refuses_an_invulnerable_ally`: an invulnerable allied Sven is not a legal False Promise target. Dota keeps the cooldown exactly zero; all three recorded assertions pass in `scratch/exact-zero-dota.json`. Bota accepts the ally and fails the zero-cooldown assertion (`scratch/zero-cooldown-red-bota.log`). Root READ: `crates/bota_server/src/game/systems/oracle.rs:540` uses a custom allied-hero admission path without checking invulnerability.
+RAN `skills_dotaoss_bug_false_promise_refuses_an_invulnerable_ally`: an invulnerable allied Sven is not a legal False Promise target. Dota keeps the cooldown exactly zero; all three recorded assertions pass in `scratch/exact-zero-dota.json`. DotaOSS accepts the ally and fails the zero-cooldown assertion (`scratch/zero-cooldown-red-dotaoss.log`). Root READ: `crates/dotaoss_server/src/game/systems/oracle.rs:540` uses a custom allied-hero admission path without checking invulnerability.
 
 ## Additional admission and lifetime checks
 

@@ -75,7 +75,7 @@ No runtime claim is established merely by a raw snapshot. Scenario assertions mu
 
 RAN `skills_chronosphere_freezes_allies_and_exempts_enemy_faceless_void`: Chronosphere stuns an allied Sven, leaves its caster unstunned, and leaves an enemy Faceless Void unstunned inside the same sphere.
 
-Native: passing (`scratch/basics-2-bota.log`). Live Dota: 3/3 recorded assertions pass (`scratch/basics-2-dota.json`). This verifies only the listed contract; the remaining interaction matrix stays UNVERIFIED.
+Native: passing (`scratch/basics-2-dotaoss.log`). Live Dota: 3/3 recorded assertions pass (`scratch/basics-2-dota.json`). This verifies only the listed contract; the remaining interaction matrix stays UNVERIFIED.
 
 ## State machine and interaction contract
 
@@ -100,4 +100,4 @@ Facet resources may include legacy/deprecated entries. Selection and non-default
 
 ## Verified discrepancy
 
-RAN `skills_bota_bug_chronosphere_includes_the_targets_hull`: an enemy centered 510 units away intersects the 500-radius sphere and is frozen in Dota. A 600-unit outside control stays unfrozen. Both assertions pass (`scratch/verify-4-dota.json`); bota fails the intersecting target check (`scratch/chrono-edge-2-bota-red.log`). Root READ: `crates/bota_server/src/game/systems/faceless_void.rs:509` uses center-only membership and omits target hull reach.
+RAN `skills_dotaoss_bug_chronosphere_includes_the_targets_hull`: an enemy centered 510 units away intersects the 500-radius sphere and is frozen in Dota. A 600-unit outside control stays unfrozen. Both assertions pass (`scratch/verify-4-dota.json`); DotaOSS fails the intersecting target check (`scratch/chrono-edge-2-dotaoss-red.log`). Root READ: `crates/dotaoss_server/src/game/systems/faceless_void.rs:509` uses center-only membership and omits target hull reach.

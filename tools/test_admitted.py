@@ -18,10 +18,10 @@ from pathlib import Path
 SCRIPT = Path(__file__).resolve().parent / "admitted.sh"
 WIRE = "00000000000000aa"
 PROGRAMS = [
-    "crates/bota_server/examples/admitted_corpus.rs",
-    "crates/bota_server/examples/admitted_peer.rs",
-    "crates/bota_server/tests/admitted/scenarios.rs",
-    "crates/bota_server/tests/admitted/peer.rs",
+    "crates/dotaoss_server/examples/admitted_corpus.rs",
+    "crates/dotaoss_server/examples/admitted_peer.rs",
+    "crates/dotaoss_server/tests/admitted/scenarios.rs",
+    "crates/dotaoss_server/tests/admitted/peer.rs",
 ]
 
 FAKE_CARGO = r"""#!/usr/bin/env bash
@@ -36,10 +36,10 @@ case "$1" in
             exit 101
         fi
         mkdir -p "$CARGO_TARGET_DIR/release/examples"
-        printf '#!/bin/sh\necho %s\n' "$FAKE_WIRE" >"$CARGO_TARGET_DIR/release/bota_server"
+        printf '#!/bin/sh\necho %s\n' "$FAKE_WIRE" >"$CARGO_TARGET_DIR/release/dotaoss_server"
         printf '#!/bin/sh\necho peer\n' >"$CARGO_TARGET_DIR/release/examples/admitted_peer"
         printf '#!/bin/sh\necho corpus >"$1/corpus.txt"\n' >"$CARGO_TARGET_DIR/release/examples/admitted_corpus"
-        chmod +x "$CARGO_TARGET_DIR/release/bota_server" "$CARGO_TARGET_DIR/release/examples/"*
+        chmod +x "$CARGO_TARGET_DIR/release/dotaoss_server" "$CARGO_TARGET_DIR/release/examples/"*
         ;;
     *)
         exit 2
@@ -64,7 +64,7 @@ class AdmittedBuilds(unittest.TestCase):
         subprocess.run(git + ["add", "-A"], check=True)
         subprocess.run(git + ["commit", "-qm", "a commit"], check=True)
         commit = subprocess.run(git[:3] + ["rev-parse", "HEAD"], check=True, capture_output=True, text=True)
-        corpus = self.repo / "crates/bota_server/tests/admitted" / WIRE
+        corpus = self.repo / "crates/dotaoss_server/tests/admitted" / WIRE
         corpus.mkdir(parents=True)
         (corpus / "corpus.txt").write_text(f"wire {WIRE}\nitems 94\ncommit {commit.stdout.strip()}\n")
         bin_dir = self.scratch / "fake-bin"
@@ -111,7 +111,7 @@ class AdmittedBuilds(unittest.TestCase):
         failed = self.build(FAKE_BUILD="fail", CARGO_NET_OFFLINE="true")
         self.assertNotEqual(failed.returncode, 0)
         self.assertIn(f"tools/admitted.sh: building ", failed.stderr)
-        self.assertFalse((self.cache / WIRE / "bin/bota_server").exists(), "a stale server is left to run")
+        self.assertFalse((self.cache / WIRE / "bin/dotaoss_server").exists(), "a stale server is left to run")
         self.assertFalse((self.cache / WIRE / "stamp").exists())
 
     def test_a_build_of_another_wire_fails_and_is_not_kept(self):
@@ -156,7 +156,7 @@ class AdmittedBuilds(unittest.TestCase):
 
     def test_a_cached_server_of_another_wire_is_not_served(self):
         self.assertEqual(self.build().returncode, 0)
-        server = self.cache / WIRE / "bin/bota_server"
+        server = self.cache / WIRE / "bin/dotaoss_server"
         server.write_text("#!/bin/sh\necho 00000000000000bb\n")
         done = self.build()
         reported = subprocess.run([str(server)], capture_output=True, text=True).stdout.strip()
@@ -257,14 +257,14 @@ class AdmittedBuilds(unittest.TestCase):
         self.assertIn("ADMITTED_BUILDS must be an absolute path", done.stderr)
 
     def test_a_corpus_naming_no_commit_or_no_wire_is_refused(self):
-        manifest = self.repo / "crates/bota_server/tests/admitted" / WIRE / "corpus.txt"
+        manifest = self.repo / "crates/dotaoss_server/tests/admitted" / WIRE / "corpus.txt"
         good = manifest.read_text()
         manifest.write_text("wire x\ncommit --upload-pack=evil\n")
         done = self.build()
         self.assertNotEqual(done.returncode, 0)
         self.assertIn("names no commit", done.stderr)
         manifest.write_text(good)
-        stray = self.repo / "crates/bota_server/tests/admitted/not-a-wire"
+        stray = self.repo / "crates/dotaoss_server/tests/admitted/not-a-wire"
         stray.mkdir()
         (stray / "corpus.txt").write_text("commit 0123\n")
         done = self.build()
@@ -277,7 +277,7 @@ class AdmittedBuilds(unittest.TestCase):
             FAKE_CARGO.replace(
                 'if [ "$FAKE_BUILD" = fail ]; then',
                 'if [ "$FAKE_BUILD" = fail ]; then\n mkdir -p "$CARGO_TARGET_DIR/release"\n'
-                ' printf partial >"$CARGO_TARGET_DIR/release/bota_server"',
+                ' printf partial >"$CARGO_TARGET_DIR/release/dotaoss_server"',
             ),
         )
         done = self.build(FAKE_BUILD="fail")

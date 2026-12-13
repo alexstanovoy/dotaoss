@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare bota_core sources with the exact generated output of a workspace build."""
+"""Prepare dotaoss_core sources with the exact generated output of a workspace build."""
 
 import argparse
 import hashlib
@@ -15,8 +15,8 @@ ROOT = Path(__file__).resolve().parents[1]
 def manifest(tree: Path) -> str:
     """Resolve inherited package fields and pin the matching protocol for distribution."""
     workspace = tomllib.loads((tree / "Cargo.toml").read_text())["workspace"]
-    core = tomllib.loads((tree / "crates/bota_core/Cargo.toml").read_text())
-    proto = tomllib.loads((tree / "crates/bota_proto/Cargo.toml").read_text())
+    core = tomllib.loads((tree / "crates/dotaoss_core/Cargo.toml").read_text())
+    proto = tomllib.loads((tree / "crates/dotaoss_proto/Cargo.toml").read_text())
     lines = ["[package]"]
     for name, value in core["package"].items():
         if name == "readme":
@@ -26,7 +26,7 @@ def manifest(tree: Path) -> str:
         lines.append(f"{name} = {json.dumps(value)}")
     lines.append("[dependencies]")
     for name, value in core["dependencies"].items():
-        if name == "bota_proto":
+        if name == "dotaoss_proto":
             version = proto["package"]["version"]
             lines.append(f'{name} = {{ version = "={version}", default-features = false }}')
         elif isinstance(value, str):
@@ -40,7 +40,7 @@ def manifest(tree: Path) -> str:
 
 def prepare(tree: Path, output: Path, destination: Path) -> None:
     """Check every input including the world before exporting the generated Rust."""
-    core = tree / "crates/bota_core"
+    core = tree / "crates/dotaoss_core"
     generated = {}
     world = False
     for row in (output / "rules-package.txt").read_text().splitlines():
@@ -53,7 +53,7 @@ def prepare(tree: Path, output: Path, destination: Path) -> None:
             generated[name] = source
         else:
             source = tree / relative
-            world |= name.startswith("crates/bota_server/src/game/")
+            world |= name.startswith("crates/dotaoss_server/src/game/")
         with source.open("rb") as stream:
             if hashlib.file_digest(stream, "sha256").hexdigest() != expected:
                 raise ValueError(f"stale rules input: {name}")
@@ -79,10 +79,10 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("destination", type=Path, help="new directory for the prepared crate")
     args = parser.parse_args()
-    output = subprocess.check_output(["cargo", "check", "--offline", "--locked", "-p", "bota_core",
+    output = subprocess.check_output(["cargo", "check", "--offline", "--locked", "-p", "dotaoss_core",
                                       "--message-format=json-render-diagnostics"], cwd=ROOT, text=True)
     [directory] = [Path(row["out_dir"]) for row in map(json.loads, output.splitlines())
-                   if row["reason"] == "build-script-executed" and "bota_core" in row["package_id"]]
+                   if row["reason"] == "build-script-executed" and "dotaoss_core" in row["package_id"]]
     prepare(ROOT, directory, args.destination)
 
 

@@ -84,7 +84,7 @@ No runtime claim is established merely by a raw snapshot. Scenario assertions mu
 
 RAN `skills_supernova_protects_phoenix_and_rebirths_after_six_seconds`: Phoenix is muted and invulnerable inside Supernova. With no attacker in range, Phoenix is alive and no longer invulnerable seven seconds after activation. The exact six-second boundary is READ from AbilityDuration, not inferred from this checkpoint.
 
-Native: passing (`scratch/basics-2-bota.log`). Live Dota: 4/4 recorded assertions pass (`scratch/basics-2-dota.json`). This verifies only the listed contract; the remaining interaction matrix stays UNVERIFIED.
+Native: passing (`scratch/basics-2-dotaoss.log`). Live Dota: 4/4 recorded assertions pass (`scratch/basics-2-dota.json`). This verifies only the listed contract; the remaining interaction matrix stays UNVERIFIED.
 
 ## State machine and interaction contract
 
@@ -111,4 +111,4 @@ Facet resources may include legacy/deprecated entries. Selection and non-default
 
 ## Verified Scepter admission discrepancy
 
-RAN `skills_bota_bug_scepter_supernova_requires_a_unit_target`: Scepter Supernova refuses a no-target order and keeps its cooldown exactly zero. Both recorded Dota assertions pass (`scratch/exact-zero-dota.json`); bota fails the exact-zero cooldown assertion (`scratch/zero-cooldown-red-bota.log`). Root READ: `crates/bota_server/src/game/systems/phoenix.rs:597` accepts `Target::None` without considering the Scepter order shape. A Scepter self-cast supplies an explicit caster unit target; corrected catalogue cases execute that form (`scratch/talent-sun-fixed-dota.json`, with unrelated known/view mismatches).
+RAN `skills_dotaoss_bug_scepter_supernova_requires_a_unit_target`: Scepter Supernova refuses a no-target order and keeps its cooldown exactly zero. Both recorded Dota assertions pass (`scratch/exact-zero-dota.json`); DotaOSS fails the exact-zero cooldown assertion (`scratch/zero-cooldown-red-dotaoss.log`). Root READ: `crates/dotaoss_server/src/game/systems/phoenix.rs:597` accepts `Target::None` without considering the Scepter order shape. A Scepter self-cast supplies an explicit caster unit target; corrected catalogue cases execute that form (`scratch/talent-sun-fixed-dota.json`, with unrelated known/view mismatches).

@@ -1,4 +1,4 @@
-//! The forest and the vision blocker walls: `crates/bota_server/src/game/config/dota_map.rs` and
+//! The forest and the vision blocker walls: `crates/dotaoss_server/src/game/config/dota_map.rs` and
 //! `dota_map.bin`, with the ground's cells.
 
 use crate::entity::{Entity, of_class};
@@ -52,7 +52,7 @@ const MAX_WALLS: usize = 4_096;
 /// Most cumulative vision blocker vertices across all polylines on a map.
 const MAX_WALL_POINTS: usize = 16_384;
 
-/// Every tree the map spawns with, in bota's frame, in the order tree identities have had since
+/// Every tree the map spawns with, in DotaOSS's frame, in the order tree identities have had since
 /// the map's table was first made: by their coordinates, or (the Dota map) by their text.
 pub fn trees(map: &Map, by_text: bool) -> Result<Vec<(i16, i16)>, String> {
     let mut trees: Vec<(i16, i16)> = Vec::new();
@@ -121,7 +121,7 @@ pub fn wrapper(names: &Names, source: &str, build: &str) -> String {
 }
 
 /// Encode ground RLE runs, trees and vision blocker polylines into the little-endian `BMAP` v1
-/// binary format read by `bota_server`.
+/// binary format read by `dotaoss_server`.
 pub fn encode_binary(
     runs: &[(u16, u8)],
     trees: &[(i16, i16)],

@@ -1,0 +1,643 @@
+//! Nature's Prophet (`npc_dota_hero_furion`):
+//! - Q — Sprout (`furion_sprout`)
+//! - W — Teleportation (`furion_teleportation`)
+//! - E — Nature's Call (`furion_force_of_nature`)
+//! - D (Shard passive) — Curse of the Oldgrowth (`furion_curse_of_the_forest`)
+//! - Innate — Spirit of the Forest (`furion_spirit_of_the_forest`)
+//! - R — Wrath of Nature (`furion_wrath_of_nature`)
+
+use dotaoss_core::heroes::furion::TREANT_UNIT;
+use dotaoss_core::heroes::furion::stats::CurseForm;
+use dotaoss_core::{
+    BarrierKind, Dispel as CoreDispel, Laying, ModFlags, ModifierKind as Mk, rules as r,
+};
+use dotaoss_proto::{
+    AbilityId as Ab, DamageKind as Dk, EffectId as Ef, EventKind, Fixed, MAX_PLANTED_TREES, Target,
+    Team, UnitKind, Vec2,
+};
+
+use crate::engine::{Specimen, StateHash};
+use crate::game::{Entity, Event, GroundZone, StatBonus, Tree, World, wire_id};
+use dotaoss_core::heroes::furion::data::{
+    FURION_CURSE_OF_THE_FOREST_V, FURION_FORCE_OF_NATURE_V, FURION_SPIRIT_OF_THE_FOREST_V,
+    FURION_SPROUT_V, FURION_TELEPORTATION_V, FURION_WRATH_OF_NATURE_V,
+};
+
+/// Radius of Sprout's 8-tree ring in world units.
+const SPROUT_RING_RADIUS: i32 = 150;
+/// Bounded cap on concurrent Wrath of Nature bounce chains across a match.
+const MAX_WRATH_CHAINS: usize = 16;
+
+/// 8-point unit circle offsets scaled to `SPROUT_RING_RADIUS = 150` (`150 * cos/sin(k * 45 deg)`).
+const SPROUT_RING_OFFSETS: [(i32, i32); 8] = [
+    (SPROUT_RING_RADIUS, 0),
+    (106, 106),
+    (0, SPROUT_RING_RADIUS),
+    (-106, 106),
+    (-SPROUT_RING_RADIUS, 0),
+    (-106, -106),
+    (0, -SPROUT_RING_RADIUS),
+    (106, -106),
+];
+
+/// Active global Wrath of Nature bounce chain.
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct WrathOfNatureChain {
+    pub caster: Entity,
+    pub team: Team,
+    pub pos: Vec2,
+    pub current_damage: i32,
+    pub pct_add: i32,
+    pub bounces_done: u8,
+    pub max_targets: u8,
+    pub jump_delay: u16,
+    pub next_bounce_tick: u32,
+    pub amp_bp: i32,
+    pub scepter_min_ticks: u32,
+    pub scepter_max_ticks: u32,
+    pub hit: Vec<Entity>,
+}
+
+/// Match-scoped Nature's Prophet runtime state. Emits zero bytes to `StateHash` when empty.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[state_hash(ext = 0x72)]
+pub struct FurionState {
+    pub wrath_chains: Vec<WrathOfNatureChain>,
+}
+
+impl FurionState {
+    pub fn is_idle(&self) -> bool {
+        let Self { wrath_chains } = self;
+        wrath_chains.is_empty()
+    }
+}
+struct TreantSpawnSpec {
+    dur: u32,
+    hp_delta: i32,
+    dmg_delta: i32,
+    armor_delta: i32,
+    ms_delta: i32,
+}
+
+impl World {
+    fn treant_owner(&self, entity: Entity) -> Option<Entity> {
+        if self.kind.get(entity) != Some(&UnitKind::CreepNeutral) {
+            return None;
+        }
+        self.timed_summons
+            .iter()
+            .find(|s| s.entity == entity && s.ability == Ab::FORCE_OF_NATURE)
+            .map(|s| s.owner)
+    }
+
+    /// Q — Sprout: spawns a ring of 8 temporary trees around the target unit or ground point,
+    /// grants temporary vision, and deals AoE Magical damage to enemies.
+    pub(crate) fn cast_sprout(&mut self, np: Entity, lvl: usize, target: Target) -> bool {
+        let range = self.ability_cast_range(np, Ab::SPROUT, (lvl + 1) as u8, false);
+        let (center, side) = match target {
+            Target::Unit(_) => {
+                let Some(uc) = self.validate_unit_cast(np, Ab::SPROUT, target, Some(range), false)
+                else {
+                    return false;
+                };
+                if self.def.get(uc.target).is_some_and(|def| def.0.ancient) {
+                    return false;
+                }
+                if !self.resolve_unit_spell_target(
+                    np,
+                    uc.target,
+                    Ab::SPROUT,
+                    self.item_wave_c.reflecting,
+                ) {
+                    return true;
+                }
+                (uc.to, uc.side)
+            }
+            Target::Pos(_) => {
+                let Some((_from, to, side)) =
+                    self.validate_point_cast(np, Ab::SPROUT, target, Some(range))
+                else {
+                    return false;
+                };
+                (to, side)
+            }
+            Target::None | Target::Vector { .. } | Target::VectorUnit { .. } => return false,
+        };
+
+        let d = &FURION_SPROUT_V;
+        let dur = self.lv_ticks(np, &d.duration, lvl);
+        let dmg = self.lv_int(np, &d.sprout_damage, lvl);
+        let dmg_radius = self.lv_int(np, &d.sprout_damage_radius, lvl);
+        let vision_r = self
+            .widened_of(np, self.lv_int(np, &d.vision_range, lvl))
+            .to_int();
+
+        self.plant_sprout_ring(np, side, center, dur, vision_r);
+        if dmg > 0 && dmg_radius > 0 {
+            let amp = self.outgoing_spell_amp_bp(Some(np), Dk::Magical);
+            for v in self.enemy_area_targets(np, center, crate::game::Radius::aoe(dmg_radius), true)
+            {
+                if !self.is_spell_blocked(v, false) {
+                    self.push_spell_hit(Some(np), Ab::SPROUT, v, dmg, Dk::Magical, amp);
+                }
+            }
+        }
+        true
+    }
+
+    fn plant_sprout_ring(&mut self, np: Entity, side: Team, center: Vec2, dur: u32, vision_r: i32) {
+        let until = self.tick.saturating_add(dur);
+        let mut planted_any = false;
+        for (dx, dy) in SPROUT_RING_OFFSETS {
+            if self.trees.planted().len() >= MAX_PLANTED_TREES {
+                break;
+            }
+            self.trees
+                .plant_owned(center + Vec2::from_ints(dx, dy), until, Some(np));
+            planted_any = true;
+        }
+        if planted_any {
+            self.lay_forest();
+        }
+        self.spawn_ground_zone(GroundZone {
+            interval_ticks: dur.max(1) as u16,
+            next_tick_in: dur.max(1) as u16,
+            damage_amp_bp: 0,
+            pierces_bkb: true,
+            vision_radius: vision_r,
+            ..GroundZone::new(np, side, Ab::SPROUT, center, 0, dur)
+        });
+    }
+
+    /// W — Teleportation: after its 3.0s cast point, teleports globally to the target spot,
+    /// disjoints projectiles, and grants any configured damage barrier.
+    pub(crate) fn cast_teleportation(&mut self, np: Entity, lvl: usize, target: Target) -> bool {
+        let Some((_from, to, _side)) =
+            self.validate_point_cast(np, Ab::TELEPORTATION, target, None)
+        else {
+            return false;
+        };
+        if self
+            .land_teleport(np, to, super::teleport::TeleportKind::Spell)
+            .is_none()
+        {
+            return false;
+        }
+        self.set_order(np, crate::game::UnitOrder::Idle);
+
+        let d = &FURION_TELEPORTATION_V;
+        let barrier = self.lv_int(np, &d.barrier, lvl);
+        let buff_dur = self.lv_ticks(np, &d.buff_duration, lvl);
+        if barrier > 0 && buff_dur > 0 {
+            let shield = Mk::Barrier {
+                effect: Ef::TELEPORTATION_SHIELD,
+                dispel: CoreDispel::Basic,
+                kind: BarrierKind::All,
+                remaining: barrier,
+            };
+            self.apply_ability_stat_mod(np, shield, Some(np), Ab::TELEPORTATION, Some(buff_dur));
+        }
+        true
+    }
+
+    /// E — Nature's Call: converts up to `max_treants` trees in AoE into controllable Treants.
+    pub(crate) fn cast_force_of_nature(&mut self, np: Entity, lvl: usize, target: Target) -> bool {
+        let Some((_from, to, side)) =
+            self.validate_point_cast(np, Ab::FORCE_OF_NATURE, target, None)
+        else {
+            return false;
+        };
+        let d = &FURION_FORCE_OF_NATURE_V;
+        let reach = self.widened_of(np, self.lv_int(np, &d.area_of_effect, lvl));
+        let max_treants = self.lv_int(np, &d.max_treants, lvl).max(1) as usize;
+        let (chosen_planted, chosen_rooted, spots) =
+            self.collect_trees_in_aoe(to, reach, max_treants);
+        if spots.is_empty() {
+            return false;
+        }
+        self.fell_chosen_trees(np, side, chosen_planted, &chosen_rooted);
+
+        let spec = TreantSpawnSpec {
+            dur: self.lv_ticks(np, &d.treant_duration, lvl),
+            hp_delta: self.lv_int(np, &d.treant_health, lvl) - TREANT_UNIT.max_hp,
+            dmg_delta: self.lv_int(np, &d.treant_damage, lvl) - TREANT_UNIT.damage,
+            armor_delta: self.lv_int(np, &d.treant_armor, lvl) - TREANT_UNIT.armor,
+            ms_delta: self.lv_int(np, &d.treant_movespeed, lvl) - TREANT_UNIT.move_speed,
+        };
+        for spot in spots {
+            self.spawn_treant_at(np, spot, &spec);
+        }
+        true
+    }
+
+    fn collect_trees_in_aoe(
+        &self,
+        to: Vec2,
+        reach: Fixed,
+        max_treants: usize,
+    ) -> (Vec<u32>, Vec<usize>, Vec<Vec2>) {
+        let reach_raw = i64::from(reach.raw);
+        let mut planted_hits: Vec<(i64, u32, Vec2)> = self
+            .trees
+            .planted()
+            .iter()
+            .filter(|t| t.at.within(to, reach))
+            .map(|t| (to.distance_squared(t.at), t.id, t.at))
+            .collect();
+        planted_hits.sort_unstable_by_key(|&(dist, idx, _)| (dist, idx));
+
+        let mut rooted_hits: Vec<(i64, usize, Vec2)> = self
+            .trees
+            .rooted_near(to, reach_raw)
+            .filter_map(|i| {
+                let at = self.trees.spots()[i];
+                at.within(to, reach)
+                    .then_some((to.distance_squared(at), i, at))
+            })
+            .collect();
+        rooted_hits.sort_unstable_by_key(|&(dist, idx, _)| (dist, idx));
+
+        let mut chosen_planted = Vec::new();
+        let mut chosen_rooted = Vec::new();
+        let mut spots = Vec::new();
+        for (_, idx, at) in planted_hits {
+            if spots.len() >= max_treants {
+                break;
+            }
+            chosen_planted.push(idx);
+            spots.push(at);
+        }
+        for (_, idx, at) in rooted_hits {
+            if spots.len() >= max_treants {
+                break;
+            }
+            chosen_rooted.push(idx);
+            spots.push(at);
+        }
+        (chosen_planted, chosen_rooted, spots)
+    }
+
+    fn fell_chosen_trees(
+        &mut self,
+        np: Entity,
+        side: Team,
+        chosen_planted: Vec<u32>,
+        chosen_rooted: &[usize],
+    ) {
+        for idx in chosen_planted {
+            if let Some(at) = self.trees.spot(Tree::Planted(idx)) {
+                self.trees.fell(Tree::Planted(idx), self.tick);
+                self.events.push(Event::Fact {
+                    kind: EventKind::TreeFelled {
+                        at,
+                        by: Some(wire_id(np)),
+                    },
+                    visible_to: self.who_sees_spot(at, side),
+                    gold_hidden_from: None,
+                    source_told_to: self.who_may_name(Some(np)),
+                });
+            }
+        }
+        for &idx in chosen_rooted {
+            let at = self.trees.spots()[idx];
+            self.trees.fell(Tree::Rooted(idx), self.tick);
+            self.events.push(Event::Fact {
+                kind: EventKind::TreeFelled {
+                    at,
+                    by: Some(wire_id(np)),
+                },
+                visible_to: self.who_sees_spot(at, side),
+                gold_hidden_from: None,
+                source_told_to: self.who_may_name(Some(np)),
+            });
+        }
+        self.lay_forest();
+    }
+
+    fn spawn_treant_at(&mut self, np: Entity, spot: Vec2, spec: &TreantSpawnSpec) {
+        let treant = self.spawn_timed_summon(
+            np,
+            Ab::FORCE_OF_NATURE,
+            &TREANT_UNIT,
+            spot,
+            spec.dur,
+            None,
+            0,
+        );
+        if spec.hp_delta != 0 || spec.dmg_delta != 0 || spec.armor_delta != 0 || spec.ms_delta != 0
+        {
+            self.stat_bonus.insert(
+                treant,
+                StatBonus {
+                    max_hp: spec.hp_delta,
+                    damage: spec.dmg_delta,
+                    armor: spec.armor_delta,
+                    move_speed: (spec.ms_delta != 0)
+                        .then_some(TREANT_UNIT.move_speed + spec.ms_delta),
+                },
+            );
+        }
+        self.ensure_stats(treant);
+        self.fill_pools(treant);
+    }
+
+    /// R — Wrath of Nature: global bouncing Magical strike hitting every visible enemy across
+    /// the map, +10% compounding damage per bounce up to the `max_targets`-th; Scepter roots
+    /// enemies hit.
+    pub(crate) fn cast_wrath_of_nature(&mut self, np: Entity, lvl: usize, target: Target) -> bool {
+        let Some(&side) = self.team.get(np) else {
+            return false;
+        };
+        if !self.alive(np) {
+            return false;
+        }
+        let (start_pos, first_unit) = match target {
+            Target::Unit(wid) => {
+                let Some(ent) = self.of_wire(wid) else {
+                    return false;
+                };
+                if !self.is_valid_wrath_target(side, ent)
+                    || (!self.item_wave_c.reflecting && !self.shows(side, ent))
+                {
+                    return false;
+                }
+                let Some(pos) = self.pos(ent) else {
+                    return false;
+                };
+                if !self.resolve_unit_spell_target(
+                    np,
+                    ent,
+                    Ab::WRATH_OF_NATURE,
+                    self.item_wave_c.reflecting,
+                ) {
+                    return true;
+                }
+                (pos, Some(ent))
+            }
+            Target::Pos(p) => (dotaoss_core::clamp_to_map(p), None),
+            Target::None | Target::Vector { .. } | Target::VectorUnit { .. } => return false,
+        };
+
+        let d = &FURION_WRATH_OF_NATURE_V;
+        let mut chain = WrathOfNatureChain {
+            caster: np,
+            team: side,
+            pos: start_pos,
+            current_damage: self.lv_int(np, &d.damage, lvl),
+            pct_add: self.lv_int(np, &d.damage_percent_add, lvl).max(0),
+            bounces_done: 0,
+            max_targets: self.lv_int(np, &d.max_targets, lvl).clamp(1, 32) as u8,
+            jump_delay: self.lv_ticks(np, &d.jump_delay, lvl).max(1) as u16,
+            next_bounce_tick: self.tick,
+            amp_bp: self.outgoing_spell_amp_bp(Some(np), Dk::Magical),
+            scepter_min_ticks: self.lv_ticks(np, &d.scepter_min_entangle_duration, lvl),
+            scepter_max_ticks: self.lv_ticks(np, &d.scepter_max_entangle_duration, lvl),
+            hit: Vec::new(),
+        };
+
+        let initial = first_unit.or_else(|| self.next_wrath_target(&chain));
+        if let Some(first) = initial {
+            self.strike_wrath_target(&mut chain, first);
+        }
+        if chain.bounces_done > 0 {
+            if self.furion.wrath_chains.len() >= MAX_WRATH_CHAINS {
+                self.furion.wrath_chains.remove(0);
+            }
+            self.furion.wrath_chains.push(chain);
+        }
+        true
+    }
+
+    fn is_valid_wrath_target(&self, side: Team, unit: Entity) -> bool {
+        self.alive(unit)
+            && self.team.get(unit).is_some_and(|&team| team != side)
+            && self.spell_can_hit(Ab::WRATH_OF_NATURE, unit)
+            && self
+                .kind
+                .get(unit)
+                .is_some_and(|&kind| kind == UnitKind::Hero || dotaoss_core::kind_def(kind).creep)
+    }
+
+    fn next_wrath_target(&self, chain: &WrathOfNatureChain) -> Option<Entity> {
+        let unhit = self.entities.iter().filter(|&e| {
+            !chain.hit.contains(&e)
+                && self.shows(chain.team, e)
+                && self.is_valid_wrath_target(chain.team, e)
+        });
+        let nearest = |e| self.pos(e).map(|at| chain.pos.distance_squared(at));
+        self.best_ranked(
+            chain.caster,
+            None,
+            unhit.filter(|&e| nearest(e).is_some()),
+            nearest,
+        )
+    }
+
+    fn strike_wrath_target(&mut self, chain: &mut WrathOfNatureChain, target: Entity) {
+        if let Some(pos) = self.pos(target) {
+            chain.pos = pos;
+        }
+        chain.hit.push(target);
+        if chain.current_damage > 0 {
+            self.push_spell_hit(
+                Some(chain.caster),
+                Ab::WRATH_OF_NATURE,
+                target,
+                chain.current_damage,
+                Dk::Magical,
+                chain.amp_bp,
+            );
+        }
+        if chain.scepter_max_ticks > 0 {
+            let denom = u32::from(chain.max_targets.saturating_sub(1).max(1));
+            let span = chain
+                .scepter_max_ticks
+                .saturating_sub(chain.scepter_min_ticks);
+            let bounce = u32::from(chain.bounces_done).min(denom);
+            let root_ticks = chain.scepter_min_ticks + (span * bounce) / denom;
+            if root_ticks > 0 {
+                let root = Mk::state(Ef::WRATH_OF_NATURE_ENTANGLE, ModFlags::ROOTED);
+                self.apply_ability_stat_mod(
+                    target,
+                    root,
+                    Some(chain.caster),
+                    Ab::WRATH_OF_NATURE,
+                    Some(root_ticks),
+                );
+            }
+        }
+        chain.bounces_done = chain.bounces_done.saturating_add(1);
+        if chain.bounces_done < chain.max_targets {
+            chain.current_damage = (chain.current_damage * (100 + chain.pct_add)) / 100;
+        }
+        chain.next_bounce_tick = self.tick.saturating_add(u32::from(chain.jump_delay));
+    }
+
+    /// On-attack hook for Treant bonus hero damage and Shard Curse of the Oldgrowth.
+    pub(crate) fn on_attack_landed_furion(&mut self, by: Entity, on: Entity) {
+        if !self.alive(on) || self.team.get(by) == self.team.get(on) {
+            return;
+        }
+        let Some(&on_kind) = self.kind.get(on) else {
+            return;
+        };
+        if dotaoss_core::kind_def(on_kind).structure
+            || matches!(on_kind, UnitKind::Ward | UnitKind::Courier)
+        {
+            return;
+        }
+
+        let treant_owner = self.treant_owner(by);
+        let caster = treant_owner.unwrap_or(by);
+        if !self.wears_illusion(by)
+            && !self.broken(caster)
+            && self.carried_level(caster, Ab::CURSE_OF_THE_FOREST) > 0
+        {
+            self.apply_curse_of_the_forest(caster, by, on);
+        }
+    }
+
+    pub(super) fn bonus_attack_damage_against(&self, attacker: Entity, target: Entity) -> i32 {
+        if self.kind.get(target) != Some(&UnitKind::Hero) || !self.foes(attacker, target) {
+            return 0;
+        }
+        self.treant_owner(attacker).map_or(0, |owner| {
+            let level = self.carried_level(owner, Ab::FORCE_OF_NATURE);
+            if level == 0 {
+                return 0;
+            }
+            self.lv_int(
+                owner,
+                &FURION_FORCE_OF_NATURE_V.treant_bonus_hero_damage,
+                usize::from(level - 1),
+            )
+        })
+    }
+
+    fn apply_curse_of_the_forest(&mut self, caster: Entity, attacker: Entity, target: Entity) {
+        let d = &FURION_CURSE_OF_THE_FOREST_V;
+        let dur = self.lv_ticks(caster, &d.duration, 0);
+        let form = if caster == attacker {
+            CurseForm::Prophet
+        } else {
+            CurseForm::Treant
+        };
+        let damage = match form {
+            CurseForm::Prophet => &d.damage_per_second,
+            CurseForm::Treant => &d.treant_damage_per_second,
+        };
+        let dps = self.lv_int(caster, damage, 0);
+        let slow = {
+            let values = self.caster_values(caster);
+            let laying = Laying::new(0, &values).with_form(form);
+            Self::effect_stat(Ef::CURSE_OF_THE_FOREST, &laying).delta
+        };
+        let since = self
+            .modifiers
+            .get(target)
+            .and_then(|mods| {
+                mods.active().find_map(|held| match held.kind {
+                    Mk::Periodic {
+                        effect: Ef::CURSE_OF_THE_FOREST,
+                        since,
+                        ..
+                    } if held.source == Some(attacker) => Some(since),
+                    _ => None,
+                })
+            })
+            .unwrap_or(self.tick);
+        let curse = Mk::Periodic {
+            effect: Ef::CURSE_OF_THE_FOREST,
+            interval_ticks: r::TICKS_PER_SECOND as u16,
+            amount: dps,
+            kind: Dk::Magical,
+            is_heal: false,
+            lethal: true,
+            since,
+            delta: dotaoss_core::PeriodicStats::of(slow),
+            flags: ModFlags::NONE,
+        };
+        self.apply_ability_stat_mod(
+            target,
+            curse,
+            Some(attacker),
+            Ab::CURSE_OF_THE_FOREST,
+            Some(dur),
+        );
+    }
+
+    pub(crate) fn tick_furion(&mut self) {
+        if self.furion.wrath_chains.is_empty() {
+            return;
+        }
+        let now = self.tick;
+        let mut chains = std::mem::take(&mut self.furion.wrath_chains);
+        chains.retain_mut(|chain| {
+            if now < chain.next_bounce_tick {
+                return true;
+            }
+            let Some(next) = self.next_wrath_target(chain) else {
+                return false;
+            };
+            self.strike_wrath_target(chain, next);
+            true
+        });
+        self.furion.wrath_chains = chains;
+    }
+
+    /// The base attack damage bonus uses trees around the victim at attack launch.
+    pub(crate) fn spirit_of_the_forest_pct(&self, attacker: Entity, target: Entity) -> i32 {
+        let owner = if self.carried_level(attacker, Ab::SPIRIT_OF_THE_FOREST) > 0 {
+            attacker
+        } else if let Some(owner) = self.treant_owner(attacker) {
+            owner
+        } else {
+            return 0;
+        };
+        if self.carried_level(owner, Ab::SPIRIT_OF_THE_FOREST) == 0
+            || self.broken(owner)
+            || self.wears_illusion(attacker)
+        {
+            return 0;
+        }
+        let Some(pos) = self.pos(target) else {
+            return 0;
+        };
+        let data = &FURION_SPIRIT_OF_THE_FOREST_V;
+        let reach = self.widened_of(owner, self.lv_int(owner, &data.radius_base, 0));
+        let rooted = self
+            .trees
+            .rooted_near(pos, i64::from(reach.raw))
+            .filter(|&i| self.trees.spots()[i].within(pos, reach))
+            .count() as i32;
+        let planted = self
+            .trees
+            .planted()
+            .iter()
+            .filter(|t| t.at.within(pos, reach))
+            .count() as i32;
+        let treants = self
+            .timed_summons
+            .iter()
+            .filter(|s| {
+                s.owner == owner
+                    && s.entity != attacker
+                    && s.ability == Ab::FORCE_OF_NATURE
+                    && self.alive(s.entity)
+                    && self.pos(s.entity).is_some_and(|p| p.within(pos, reach))
+            })
+            .count() as i32;
+        let weight = self.lv_int(owner, &data.multiplier, 0);
+        (rooted + planted + treants * weight) * self.lv_int(owner, &data.damage_per_tree_pct, 0)
+    }
+
+    /// Cleans up Nature's Prophet state on ResetHero or despawn.
+    pub(crate) fn teardown_furion(&mut self, entity: Entity, full: bool) {
+        if full {
+            self.furion.wrath_chains.retain(|c| c.caster != entity);
+            if self.trees.remove_plantings_of(entity) {
+                self.lay_forest();
+            }
+        }
+    }
+}

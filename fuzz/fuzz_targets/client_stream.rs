@@ -4,8 +4,8 @@
 //! answers is read the way a front end and a bot read it.
 #![no_main]
 
-use bota_client_core::{ClientSession, Seat, Seated, SessionOptions};
-use bota_proto::{HeroId, ItemId, PlayerId, ServerMsg, SlotId, TickMode, decode_payload};
+use dotaoss_client::{ClientSession, Seat, Seated, SessionOptions};
+use dotaoss_proto::{HeroId, ItemId, PlayerId, ServerMsg, SlotId, TickMode, decode_payload};
 use libfuzzer_sys::fuzz_target;
 
 fn read_back(session: &ClientSession) {
@@ -22,7 +22,7 @@ fn read_back(session: &ClientSession) {
     let statics = session.statics();
     if let Some(entry) = statics.shop().first() {
         let held: Vec<ItemId> = statics.shop().iter().take(6).map(|e| e.id).collect();
-        let _ = bota_client_core::missing_for(entry.id, &held, None);
+        let _ = dotaoss_client::missing_for(entry.id, &held, None);
     }
     if let Some(view) = session.current() {
         for unit in &view.units {
@@ -49,7 +49,7 @@ fuzz_target!(|data: &[u8]| {
             SessionOptions::default(),
         ),
     };
-    for frame in bota_fuzz::frames(rest) {
+    for frame in dotaoss_fuzz::frames(rest) {
         let Ok(msg) = decode_payload::<ServerMsg>(frame) else {
             continue;
         };

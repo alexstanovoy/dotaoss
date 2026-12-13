@@ -99,7 +99,7 @@ No runtime claim is established merely by a raw snapshot. Scenario assertions mu
 
 RAN `skills_infest_boosts_allied_movement_until_consume`: Rank-one Infest makes Lifestealer invulnerable and gives allied Sven 15% movement speed (325 × 1.15 = 373.75). Consume removes both the protection and the host’s movement bonus.
 
-Native: passing (`scratch/basics-2-bota.log`). Live Dota: 4/4 recorded assertions pass (`scratch/basics-2-dota.json`). This verifies only the listed contract; the remaining interaction matrix stays UNVERIFIED.
+Native: passing (`scratch/basics-2-dotaoss.log`). Live Dota: 4/4 recorded assertions pass (`scratch/basics-2-dota.json`). This verifies only the listed contract; the remaining interaction matrix stays UNVERIFIED.
 
 ## State machine and interaction contract
 
@@ -127,7 +127,7 @@ Facet resources may include legacy/deprecated entries. Selection and non-default
 
 ## Verified discrepancy
 
-RAN `skills_bota_bug_shard_infest_uses_the_hosts_health_before_exiting`: after staging the controlled Kobold at 400 HP, rank-one Consume deals 150 raw burst plus 30% of 400 as total blood damage in three ticks. Against 27% magic resistance, integer damage reports are ceil(109.5) + 3*ceil(29.2) = 200. Dota passes all four assertions (`scratch/blood-final-dota.json`); bota reports 146 and fails the exact damage check (`scratch/blood-final-bota-red.log`). Root READ: `crates/bota_server/src/game/systems/life_stealer.rs:584` removes the host health bonus and refreshes its stats before `consume_infest_host` snapshots remaining health at line 617.
+RAN `skills_dotaoss_bug_shard_infest_uses_the_hosts_health_before_exiting`: after staging the controlled Kobold at 400 HP, rank-one Consume deals 150 raw burst plus 30% of 400 as total blood damage in three ticks. Against 27% magic resistance, integer damage reports are ceil(109.5) + 3*ceil(29.2) = 200. Dota passes all four assertions (`scratch/blood-final-dota.json`); DotaOSS reports 146 and fails the exact damage check (`scratch/blood-final-dotaoss-red.log`). Root READ: `crates/dotaoss_server/src/game/systems/life_stealer.rs:584` removes the host health bonus and refreshes its stats before `consume_infest_host` snapshots remaining health at line 617.
 
 ## Additional admission and lifetime checks
 
@@ -138,4 +138,4 @@ RAN `skills_bota_bug_shard_infest_uses_the_hosts_health_before_exiting`: after s
 
 ## Verified invulnerable-host admission discrepancy
 
-RAN `skills_bota_bug_infest_refuses_an_invulnerable_allied_host`: an invulnerable allied Sven is refused and Infest remains exactly ready. Dota passes all three assertions (`scratch/admission-minimal-dota.json`); bota starts the cooldown and fails the exact-zero assertion (`scratch/admission-minimal-bota-red.log`). Root READ: `crates/bota_server/src/game/systems/life_stealer.rs:295` passes `true` for the common validator’s invulnerability override. This admission bug is separate from the known enemy-host caster-status-profile discrepancy.
+RAN `skills_dotaoss_bug_infest_refuses_an_invulnerable_allied_host`: an invulnerable allied Sven is refused and Infest remains exactly ready. Dota passes all three assertions (`scratch/admission-minimal-dota.json`); DotaOSS starts the cooldown and fails the exact-zero assertion (`scratch/admission-minimal-dotaoss-red.log`). Root READ: `crates/dotaoss_server/src/game/systems/life_stealer.rs:295` passes `true` for the common validator’s invulnerability override. This admission bug is separate from the known enemy-host caster-status-profile discrepancy.

@@ -1,0 +1,25 @@
+[package]
+name = "dotaoss_derive"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "Derives of dotaoss_server's world fingerprint: StateHash and its test Specimen."
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[lib]
+proc-macro = true
+
+[dependencies]
+proc-macro2 = { workspace = true, features = ["proc-macro"] }
+quote = { workspace = true, features = ["proc-macro"] }
+syn = { workspace = true, features = ["derive", "proc-macro"] }
+
+[dev-dependencies]
+dotaoss_dev_features.workspace = true
+
+[lints]
+workspace = true

@@ -10,8 +10,8 @@
 # Steps: ignored-audit (every #[ignore]d test has a step that runs it), feature-forks (every test build resolves each
 # dependency with the same features), test-groups (every test in exactly one group, every
 # file routed, at most 30 groups), fuzz-check and fuzz-check-NAME (each fuzz crate compiles and runs a bounded smoke test: fuzz/ and crates/*/fuzz/), clippy,
-# clippy-radovid, clippy-lua, clippy-ui, wasm, wasm-lua, wasm-radovid, wasm-web, test (the groups: their tests in profile test-release, bota_proto as the product builds it,
-# bota_radovid's end-to-end tests against the release bota_server, the dummy bench's digest checks, the item importer's
+# clippy-radovid, clippy-lua, clippy-ui, wasm, wasm-lua, wasm-radovid, wasm-web, test (the groups: their tests in profile test-release, dotaoss_proto as the product builds it,
+# dotaoss_radovid's end-to-end tests against the release dotaoss_server, the dummy bench's digest checks, the item importer's
 # checks against a Dota 2 install, which must be there when they run), pending-contracts (the groups' pending parity
 # contracts, ignored with a reason that starts `pv3 RED:`, are run with --ignored and each must still fail: one that passes
 # has to be un-ignored by its fix wave), deny, import-clippy, then fmt and import-fmt (last: they change no code).
@@ -23,7 +23,7 @@
 #   GATE_AGAIN=1             run although this tree already passed
 #   GATE_SKIP="deny test"    steps left out (to iterate on one; the gate fails with them left out)
 #   GATE_LOGS=DIR            where each step's output goes (default: temp/gate under the repository)
-#   BOTA_DOTA_PATH=DIR       the Dota 2 install (a "dota 2 beta" folder, absolute) the item importer's checks read, else Steam's
+#   DOTAOSS_DOTA_PATH=DIR       the Dota 2 install (a "dota 2 beta" folder, absolute) the item importer's checks read, else Steam's
 # Prints GATE-OK when every step ran and passed, GATE-FAIL <step> (with the tail of its output) otherwise.
 set -uo pipefail
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
@@ -65,14 +65,14 @@ skip=" ${GATE_SKIP:-} "
 skipped=0
 [ -z "${skip// /}" ] || skipped=1
 
-installs() { # the Dota 2 installs the importer would find: BOTA_DOTA_PATH's, else as heatel looks for them
+installs() { # the Dota 2 installs the importer would find: DOTAOSS_DOTA_PATH's, else as heatel looks for them
     local library
-    if [ -n "${BOTA_DOTA_PATH:-}" ]; then
-        case $BOTA_DOTA_PATH in
+    if [ -n "${DOTAOSS_DOTA_PATH:-}" ]; then
+        case $DOTAOSS_DOTA_PATH in
             /*) ;;
-            *) echo "gate: BOTA_DOTA_PATH must be an absolute path, not $BOTA_DOTA_PATH" >&2; return 0 ;;
+            *) echo "gate: DOTAOSS_DOTA_PATH must be an absolute path, not $DOTAOSS_DOTA_PATH" >&2; return 0 ;;
         esac
-        [ -f "$BOTA_DOTA_PATH/game/dota/pak01_dir.vpk" ] && [ -f "$BOTA_DOTA_PATH/game/dota/steam.inf" ] && echo "$BOTA_DOTA_PATH"
+        [ -f "$DOTAOSS_DOTA_PATH/game/dota/pak01_dir.vpk" ] && [ -f "$DOTAOSS_DOTA_PATH/game/dota/steam.inf" ] && echo "$DOTAOSS_DOTA_PATH"
         return 0
     fi
     for library in "$HOME/.var/app/com.valvesoftware.Steam/.local/share/Steam" "$HOME/.steam/steam" \

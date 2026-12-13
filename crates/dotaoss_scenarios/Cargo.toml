@@ -1,0 +1,23 @@
+[package]
+name = "dotaoss_scenarios"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "Black-box causal end-to-end gameplay, replay-parity, and view-contract test suites built on dotaoss_testkit."
+
+[lib]
+test = false
+doctest = false
+
+[dev-dependencies]
+dotaoss_client = { workspace = true, features = ["ui"] }
+dotaoss_core.workspace = true
+dotaoss_dev_features.workspace = true
+dotaoss_proto.workspace = true
+dotaoss_replay = { workspace = true, features = ["reader", "writer"] }
+dotaoss_testkit.workspace = true
+
+[lints]
+workspace = true

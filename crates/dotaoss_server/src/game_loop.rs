@@ -1,0 +1,4501 @@
+//! The server: lobby phase, then the tick loop in either mode.
+
+use std::collections::HashMap;
+use std::num::NonZeroU32;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::time::{Duration, Instant};
+
+use dotaoss_core::{CaptainsModeConfig, CaptainsModeDraft, Catalogue, WIRE_FINGERPRINT, rules};
+use dotaoss_proto::{
+    AbortReason, CataloguePrefix, ClientMsg, Heard, HeroId, MAX_SEATS, MapId, MatchLeave,
+    MatchReport, PickPhase, PlayerId, RejectReason, ReplayRecord, Role, RulePreset, SeatKey,
+    ServerMsg, SlotId, SlotOrder, Team, TickMode, WorldView, encode_frame_to_vec,
+};
+use rand_chacha::rand_core::Rng as _;
+
+use self::chat::Rates;
+use crate::chat::ChatOpts;
+use crate::game::{
+    Command, DelayLine, Event, Handles, MatchConfig, MatchSecrets, OrderDelay, ProjectScratch,
+    RefusedOrder, World,
+};
+use crate::lobby::{ReservedSeat, Roster, RosterSeat};
+use crate::net::{
+    AdmissionDeadlines, Connection, FrameStream, Linger, Listeners, LiveConnections, NetEvent,
+    Terms,
+};
+use crate::outside::{Ask, Outside, wire_seconds};
+use crate::pick_clock::PickClock;
+use crate::replay::ReplayWriter;
+use crate::spectators::{DelayedFeed, HeldTick, MAX_DELAY_SECS, Spectators, sight};
+
+use crate::game::perspective::{seat_orders, side_events, visible_events, write_side_view};
+
+mod chat;
+mod participants;
+mod pause;
+#[cfg(test)]
+mod transport_tests;
+
+/// How long a connection may stay silent before it is dropped as dead.
+/// WebSocket control replies count as traffic even while the client app is busy.
+pub const DEFAULT_IDLE_TIMEOUT: Duration = Duration::from_secs(5);
+
+use dotaoss_wire::Greeting;
+pub use dotaoss_wire::server::HELLO_DEADLINE;
+
+/// The share of [`ServerOpts::max_connections`] that connections which have not said Hello may
+/// hold at most, so that the rest is always room for those that did. One source holds at most
+/// its bounds of them ([`groups`](crate::net::groups)); connections that said Hello have no
+/// bound per source: players behind one address all play.
+pub const STRANGERS_SHARE_DIVISOR: usize = 4;
+
+/// How long a lobby without a deadline of its own waits for a first seat to
+/// be held before an unjoined match is abandoned.
+pub const UNJOINED_AFTER: Duration = Duration::from_secs(60);
+
+/// Spectators that may watch through one seat's key at once, by default.
+pub const DEFAULT_SPECTATORS_PER_SEAT: usize = 7;
+
+/// Everything the command line decides.
+#[derive(Clone, Debug)]
+pub struct ServerOpts {
+    /// How ticks advance.
+    pub mode: TickMode,
+    /// Ticks per wall-clock second: the pace alone. Game time always runs
+    /// [`rules::TICKS_PER_SECOND`] ticks a second, which is what the welcome and the
+    /// match info tell, so a faster pace plays the same game sooner.
+    pub tick_rate: u16,
+    /// Seats in the match.
+    pub players: u8,
+    /// Where to write the replay. Absent records nothing.
+    pub replay: Option<PathBuf>,
+    /// The most bytes the replay file may reach: the replay is closed whole before it grows
+    /// past this, and the result says it was cut short. Absent for no cap.
+    pub replay_max_bytes: Option<u64>,
+    /// Where to write the match's metadata file (see `dotaoss_replay`), recorded from the same
+    /// records as the replay. Absent writes none (it is recorded whenever a replay is, for the
+    /// replay's trailer).
+    pub meta: Option<PathBuf>,
+    /// Seed of the match randomness. Drawn from the operating system when
+    /// absent, and then never known to anyone.
+    pub seed: Option<u64>,
+    /// The public label of the match. Absent, one drawn from the key (the same
+    /// for the same seed); no randomness is ever derived from it.
+    pub match_id: Option<u64>,
+    /// Seats held back for key holders, in slot order. With none, seats go to
+    /// whoever asks first.
+    pub reserved: Vec<ReservedSeat>,
+    /// What a referee's connection must present. Without it no referee is
+    /// admitted.
+    pub referee_key: Option<SeatKey>,
+    /// With reserved seats, the lobby phase ends this long after the server
+    /// starts listening at the latest; a seat still without a pick then gets the
+    /// map's default hero or a random one.
+    pub start_after: Option<Duration>,
+    /// Most connections held at once, a peer let go counted until its
+    /// connection's threads have ended. Absent for no bound.
+    pub max_connections: Option<usize>,
+    /// Which map to play (`dota` = 0, `demo` = 1).
+    pub map: MapId,
+    /// Named rule preset layered on top of the map (`default`, `solo_mid`, `hero_demo`).
+    pub rules: dotaoss_proto::RulePreset,
+    /// Whether cheat orders are honoured.
+    pub cheats: bool,
+    /// Cheats with several reserved seats: a matchmaking service's lobby whose owner turned them
+    /// on, every seat told before readying (`--lobby-cheats`). Without it, several reserved seats
+    /// are people playing each other, whose matches never cheat.
+    pub lobby_cheats: bool,
+    /// Whether structures keep at least 1 hp and never fall.
+    pub immortal_structures: bool,
+    /// Whether heroes keep at least 1 hp and never die.
+    pub immortal_heroes: bool,
+    /// Whether neutral item crafting and Madstone are enabled. Off by default.
+    pub neutral_items: bool,
+    /// Which of the map's objectives stand. Absent: the map's default.
+    pub objectives: Option<dotaoss_proto::ObjectiveSet>,
+    /// Which kinds of rune spawn. Absent: the map's default.
+    pub runes: Option<dotaoss_proto::RuneSet>,
+    /// Whether the last seat is a dummy: a hero that stays put and never acts.
+    pub dummy_seat: bool,
+    /// Whether the match starts with the seats held: once somebody holds a seat and every seat
+    /// held is ready (no seat empty below the last held one), the seats after it are dropped, with
+    /// no hero, bot or dummy in their place. Off, the match waits for every seat of `players`.
+    pub seated_start: bool,
+    /// Lockstep: how many tick-lengths to wait for a straggler.
+    pub ack_timeout_ticks: u32,
+    /// How long a connection may send nothing, or take nothing of what is
+    /// sent, before it is dropped as dead. Absent waits for ever.
+    pub idle_timeout: Option<Duration>,
+    /// How late the seats' orders take effect: nothing for no delay, one for
+    /// every seat, or one per seat in slot order.
+    pub order_delays: Vec<OrderDelay>,
+    /// Messages a connection may send a second, on top of a few for every
+    /// tick it is sent (see [`Allowance`](crate::net::Allowance)); a peer that
+    /// sends more is cut off.
+    pub messages_per_sec: NonZeroU32,
+    /// Spectators that may watch through one reserved seat's key at once.
+    pub max_spectators_per_seat: usize,
+    /// Who may watch without a seat's key.
+    pub spectators: Spectators,
+    /// The heroes a seat may pick, and a seat without a pick is given one
+    /// of. Absent allows every hero.
+    pub heroes: Option<Vec<HeroId>>,
+    /// End the match unplayed when, as the lobby phase runs out of time
+    /// ([`ServerOpts::start_after`], or [`UNJOINED_AFTER`] without it), no seat is
+    /// held, or a reserved seat is not: whoever reserved it did not come, and no
+    /// hero is drawn to play for them.
+    pub abandon_unjoined: bool,
+    /// End the match unplayed once every seat has been empty this long.
+    pub empty_after: Option<Duration>,
+    /// How long the seats have to pick once all are held; Dota's default is
+    /// [`rules::PICK_SECS`](dotaoss_core::rules::PICK_SECS). Past it a seat
+    /// without a hero loses starting gold until it picks, and is given a
+    /// random one after the penalty phase.
+    pub pick_time: Duration,
+    /// How long past the pick time a seat without a hero may lose gold before
+    /// it is given one: [`rules::PICK_PENALTY_SECS`].
+    pub pick_penalty_time: Duration,
+    /// How long the tactical phase lasts once every seat has picked, when a
+    /// human plays: Dota's [`rules::TACTICAL_SECS`](dotaoss_core::rules::TACTICAL_SECS).
+    pub tactical_time: Duration,
+    /// Whether two seats may pick the same hero (Dota's 1v1 Solo Mid and Mid
+    /// Only allow it). When not, a hero some seat holds is refused to the
+    /// others, and a drawn hero is never one that is held.
+    pub same_heroes: bool,
+    /// Who may talk, and what the replay keeps of it.
+    pub chat: ChatOpts,
+}
+
+impl ServerOpts {
+    /// Resolves the match's full rules from `map`, `rules`, and any explicit
+    /// `--objectives` / `--runes` overrides.
+    pub fn resolved_rules(&self) -> dotaoss_proto::MatchRules {
+        let mut rules = dotaoss_core::rules_for(self.map, self.rules);
+        if let Some(objectives) = self.objectives {
+            rules.objectives = objectives;
+        }
+        if let Some(runes) = self.runes {
+            rules.runes = runes;
+        }
+        rules
+    }
+}
+
+/// The longest pick time that can be asked for.
+pub const MAX_PICK_TIME: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// Events already queued that the closing lobby hears at most (see `close_lobby`): far more than
+/// a lobby's seats say between two looks.
+const MAX_LOBBY_DRAIN: usize = 4096;
+
+/// Minimum interval between consecutive `LobbyState` broadcasts in the lobby phase (at most 20/s),
+/// while the first change after an idle span flushes immediately with zero latency.
+pub(crate) const LOBBY_BROADCAST_INTERVAL: Duration = Duration::from_millis(50);
+
+/// How often the server broadcasts updated Captains Mode phase/reserve timers while waiting for
+/// captain or player input.
+const CM_TICK_BROADCAST_INTERVAL: Duration = Duration::from_millis(500);
+
+/// How a match ended.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MatchEnd {
+    /// It was played to a winner or a draw ([`Team::Neutral`]).
+    Over {
+        winner: Team,
+        report: MatchReport,
+        /// The slot of a player whose leaving gave the match away; the winner is then
+        /// the other team.
+        left: Option<u8>,
+        /// The replay was closed short of the match's end (its size cap, a failed write).
+        replay_truncated: bool,
+    },
+    /// Nobody played it: no seat was held when the lobby ran out of time, a reserved
+    /// seat was not (its player never came), a seat left for good during the picks
+    /// (Dota cancels a match abandoned in hero selection), or every seat was empty for
+    /// good or for longer than allowed. There is no result.
+    Abandoned {
+        /// Permanent departures accepted before abandonment; pick-phase ticks are zero.
+        leaves: Vec<MatchLeave>,
+        /// The reserved seats nobody held when the lobby ran out of time, so that whoever
+        /// reserved the others can be told the match did not start for want of them.
+        absent: Vec<SlotId>,
+    },
+    /// The service that runs the server ended it before it was played out, at its time limit or
+    /// by asking ([`crate::outside`]). Every connection was told ([`ServerMsg::MatchAborted`]),
+    /// the replay closed. It is nobody's win: there is a report, of the match as far as it went,
+    /// but no winner.
+    Aborted {
+        reason: AbortReason,
+        /// The match as far as it went. None when it ended before the match began.
+        report: Option<MatchReport>,
+        /// The replay was closed short of the match's end (its size cap, a failed write).
+        replay_truncated: bool,
+    },
+}
+
+/// Runs one match on already-bound listeners and returns how it ended.
+/// Fails before the lobby opens when the options contradict themselves, the
+/// replay file cannot be created or the listeners cannot be started.
+pub fn run(listeners: impl Into<Listeners>, opts: ServerOpts) -> std::io::Result<MatchEnd> {
+    run_with(listeners, opts, Outside::default())
+}
+
+/// [`run`] for a server a service looks after: the match is also ended when `outside` says so (a
+/// time limit, a request to stop), see [`crate::outside`].
+pub fn run_with(
+    listeners: impl Into<Listeners>,
+    opts: ServerOpts,
+    outside: Outside,
+) -> std::io::Result<MatchEnd> {
+    run_inner(
+        listeners,
+        opts,
+        None,
+        outside,
+        false,
+        None,
+        #[cfg(test)]
+        TestHooks::default(),
+    )
+}
+
+/// [`run_with`] for Captains Mode with an explicit [`CaptainsModeConfig`] (e.g. deterministic side
+/// selection or custom phase timers in tests).
+pub fn run_captains_mode_with_config(
+    listeners: impl Into<Listeners>,
+    opts: ServerOpts,
+    cm_config: CaptainsModeConfig,
+    outside: Outside,
+) -> std::io::Result<MatchEnd> {
+    run_inner(
+        listeners,
+        opts,
+        None,
+        outside,
+        false,
+        Some(cm_config),
+        #[cfg(test)]
+        TestHooks::default(),
+    )
+}
+
+/// [`run_with`] with explicit public launch provenance, retained in metadata and replay trailers.
+pub fn run_with_profiles(
+    listeners: impl Into<Listeners>,
+    opts: ServerOpts,
+    profiles: dotaoss_replay::meta::Profiles,
+    outside: Outside,
+) -> std::io::Result<MatchEnd> {
+    if profiles
+        .seats()
+        .iter()
+        .any(|(slot, _)| *slot >= opts.players)
+    {
+        return Err(std::io::Error::other(
+            "profile account outside the match roster",
+        ));
+    }
+    run_inner(
+        listeners,
+        opts,
+        Some(profiles),
+        outside,
+        false,
+        None,
+        #[cfg(test)]
+        TestHooks::default(),
+    )
+}
+
+/// [`run_with`] for a Dota 7.42 Ability Draft match (`--ability-draft`), running a deterministic
+/// 5-round snake draft over the match RNG to assign each seat's cross-hero drafted kit.
+pub fn run_ability_draft(
+    listeners: impl Into<Listeners>,
+    opts: ServerOpts,
+    profiles: Option<dotaoss_replay::meta::Profiles>,
+    outside: Outside,
+) -> std::io::Result<MatchEnd> {
+    if let Some(ref profiles) = profiles
+        && profiles
+            .seats()
+            .iter()
+            .any(|(slot, _)| *slot >= opts.players)
+    {
+        return Err(std::io::Error::other(
+            "profile account outside the match roster",
+        ));
+    }
+    run_inner(
+        listeners,
+        opts,
+        profiles,
+        outside,
+        true,
+        None,
+        #[cfg(test)]
+        TestHooks::default(),
+    )
+}
+
+/// What a test holds of a server's clocks.
+#[cfg(test)]
+#[derive(Default)]
+pub(crate) struct TestHooks {
+    pub hello_deadline: Option<Duration>,
+    /// The lobby's time: the time to start the match, to give up on nobody coming, to broadcast
+    /// the lobby again and of the picks. A [`Clock::manual`] one moves only when the test says.
+    pub clock: Clock,
+    /// A peer let go is read on until this fires, not for [`Linger::SERVED`]'s span.
+    pub linger: Option<crate::net::LingerSwitch>,
+    /// The lobby reads no event while this is held: a test queues several before it hears any.
+    pub hold: Option<std::sync::Arc<Hold>>,
+}
+
+/// Only a driven host uses the injected time for both lobby and play.
+/// Socket tests can still hold just the lobby while I/O uses real time.
+#[derive(Clone, Debug, Default)]
+pub(crate) enum Clock {
+    #[default]
+    Wall,
+    Driven(Instant),
+    #[cfg(test)]
+    Manual(std::sync::Arc<std::sync::Mutex<Instant>>),
+}
+
+impl Clock {
+    fn now(&self) -> Instant {
+        match self {
+            Clock::Wall => Instant::now(),
+            Clock::Driven(now) => *now,
+            #[cfg(test)]
+            Clock::Manual(now) => *now.lock().expect("the test clock"),
+        }
+    }
+
+    fn live_now(&self) -> Instant {
+        match self {
+            Self::Driven(now) => *now,
+            _ => Instant::now(),
+        }
+    }
+
+    /// The longest a wait for an event may last: a manual clock moves without telling the lobby,
+    /// which therefore looks at it again soon.
+    fn poll(&self) -> Option<Duration> {
+        match self {
+            Clock::Wall | Clock::Driven(_) => None,
+            #[cfg(test)]
+            Clock::Manual(_) => Some(Duration::from_millis(2)),
+        }
+    }
+
+    /// A clock standing still at the time it is made.
+    #[cfg(test)]
+    pub(crate) fn manual() -> Clock {
+        Clock::Manual(std::sync::Arc::new(std::sync::Mutex::new(Instant::now())))
+    }
+
+    /// Moves a manual clock on by `by`.
+    #[cfg(test)]
+    pub(crate) fn advance(&self, by: Duration) {
+        let Clock::Manual(now) = self else {
+            panic!("only a manual clock is moved by hand");
+        };
+        *now.lock().expect("the test clock") += by;
+    }
+}
+
+/// The lobby's hold ([`TestHooks::hold`]): the test sets `held`, and the lobby says it stopped
+/// reading by setting `holding`, until `held` is let go.
+#[cfg(test)]
+#[derive(Default)]
+pub(crate) struct Hold {
+    pub held: std::sync::atomic::AtomicBool,
+    pub holding: std::sync::atomic::AtomicBool,
+}
+
+/// [`run`] with clocks a test holds.
+#[cfg(test)]
+pub(crate) fn run_hooked(
+    listeners: impl Into<Listeners>,
+    opts: ServerOpts,
+    hooks: TestHooks,
+) -> std::io::Result<MatchEnd> {
+    run_inner(
+        listeners,
+        opts,
+        None,
+        Outside::default(),
+        false,
+        None,
+        hooks,
+    )
+}
+
+fn run_inner(
+    listeners: impl Into<Listeners>,
+    opts: ServerOpts,
+    profiles: Option<dotaoss_replay::meta::Profiles>,
+    outside: Outside,
+    ability_draft: bool,
+    cm_config_override: Option<CaptainsModeConfig>,
+    #[cfg(test)] hooks: TestHooks,
+) -> std::io::Result<MatchEnd> {
+    check_opts(&opts).map_err(std::io::Error::other)?;
+    let secrets = draw_secrets(opts.seed, opts.match_id)?;
+    let replay = ReplayWriter::open_with_profiles(
+        opts.replay.as_deref(),
+        opts.replay_max_bytes,
+        opts.meta.as_deref(),
+        // The replay always carries its metadata file at its end, so a player knows the
+        // match's length, result, kills and keyframes before it reads the stream.
+        true,
+        profiles,
+    )?;
+    let (tx, rx) = channel();
+    let admission_deadlines = AdmissionDeadlines::start()?;
+    listeners
+        .into()
+        .start_with_deadlines(&tx, admission_deadlines.clone())?;
+    let mut server = configured_server(
+        opts,
+        secrets,
+        replay,
+        (tx, rx),
+        outside,
+        admission_deadlines,
+        #[cfg(test)]
+        hooks,
+    );
+    server.ability_draft = ability_draft;
+    server.cm_config_override = cm_config_override;
+    let lobby = server.lobby_phase();
+    server.after_lobby(lobby)
+}
+
+fn configured_server(
+    opts: ServerOpts,
+    secrets: MatchSecrets,
+    replay: ReplayWriter,
+    (tx, rx): (Sender<NetEvent>, Receiver<NetEvent>),
+    outside: Outside,
+    admission_deadlines: AdmissionDeadlines,
+    #[cfg(test)] hooks: TestHooks,
+) -> Server {
+    #[cfg(test)]
+    let clock = hooks.clock;
+    #[cfg(not(test))]
+    let clock = Clock::Wall;
+    let roster = match_roster(&opts);
+    let delayed = opts.spectators.delay_ticks().map(DelayedFeed::new);
+    if opts.spectators == Spectators::Open {
+        eprintln!(
+            "dotaoss_server: --spectators open: anyone may watch the whole map live; for local use only"
+        );
+    }
+    Server {
+        scenery: scenery(opts.map),
+        rates: Rates::new(clock.live_now()),
+        heard: Vec::new(),
+        lobby_dirty: false,
+        last_lobby_flush: None,
+        replay,
+        opts,
+        secrets,
+        rx,
+        tx,
+        inbound: crate::net::InboundBudget::default(),
+        conns: Vec::new(),
+        parting: Vec::new(),
+        live: LiveConnections::default(),
+        #[cfg(not(test))]
+        linger: Linger::SERVED,
+        #[cfg(test)]
+        linger: hooks.linger.map_or(Linger::SERVED, Linger::Held),
+        spectators: Vec::new(),
+        referees: Vec::new(),
+        roster,
+        next_player: 1,
+        told: participants::Told::default(),
+        started: clock.now(),
+        clock,
+        outside,
+        delayed,
+        pick_clock: PickClock::Waiting,
+        cm_draft: None,
+        cm_last_tick: None,
+        cm_config_override: None,
+        left: Vec::new(),
+        world_tick: Arc::new(AtomicU32::new(0)),
+        ability_draft: false,
+        #[cfg(test)]
+        hold: hooks.hold,
+        admission_deadlines,
+        #[cfg(test)]
+        hello_deadline: hooks
+            .hello_deadline
+            .unwrap_or(HELLO_DEADLINE)
+            .clamp(Duration::from_nanos(1), HELLO_DEADLINE),
+    }
+}
+
+/// An in-process match with the same admission, lobby and tick turns as
+/// the listening server. The caller supplies elapsed time and framed bytes.
+/// No listener, per-peer worker, file writer or timer thread is started.
+pub struct MemoryHost {
+    server: Server,
+    peers: std::collections::BTreeMap<PlayerId, dotaoss_wire::memory::Link>,
+    phase: MemoryPhase,
+}
+
+enum MemoryPhase {
+    Lobby {
+        start: Option<Instant>,
+        abandon: Option<Instant>,
+    },
+    Playing(Box<Running>),
+    Finished,
+}
+
+struct Running {
+    cfg: MatchConfig,
+    world: World,
+    pace: Pace,
+    inbox: Inbox,
+    progress: TurnState,
+    replay: ReplayWriter,
+}
+
+impl MemoryHost {
+    /// A seeded host with no file output. The monotonic origin is local
+    /// and only durations passed to [`Self::advance`] move its clock.
+    pub fn new(opts: ServerOpts) -> std::io::Result<Self> {
+        use crate::outside::{LimitClock, StopRequest};
+        let invalid = |message| std::io::Error::new(std::io::ErrorKind::InvalidInput, message);
+        check_opts(&opts).map_err(std::io::Error::other)?;
+        if opts.seed.is_none() {
+            return Err(invalid("in-memory matches require a seed"));
+        }
+        if opts.replay.is_some() || opts.meta.is_some() {
+            return Err(invalid("in-memory matches have no replay files"));
+        }
+        let secrets = draw_secrets(opts.seed, opts.match_id)?;
+        let mut server = configured_server(
+            opts,
+            secrets,
+            ReplayWriter::disabled(),
+            channel(),
+            Outside::on_clock(
+                None,
+                StopRequest::NEVER,
+                LimitClock::Manual(Default::default()),
+            ),
+            AdmissionDeadlines::default(),
+            #[cfg(test)]
+            TestHooks::default(),
+        );
+        server.clock = Clock::Driven(server.started);
+        server.rates = Rates::new(server.started);
+        let (start, abandon) = server.lobby_deadlines(server.started);
+        Ok(Self {
+            server,
+            peers: Default::default(),
+            phase: MemoryPhase::Lobby { start, abandon },
+        })
+    }
+
+    pub fn connect(&mut self) -> std::io::Result<PlayerId> {
+        if matches!(self.phase, MemoryPhase::Finished) {
+            return Err(std::io::ErrorKind::NotConnected.into());
+        }
+        if self.peers.len() >= crate::net::MAX_PENDING_CONNECTIONS {
+            return Err(std::io::ErrorKind::WouldBlock.into());
+        }
+        let id = self
+            .server
+            .reserve_peer(None)
+            .ok_or(std::io::ErrorKind::WouldBlock)?;
+        let (conn, link) = dotaoss_wire::memory::Link::pair(
+            id,
+            &self.server.connection_terms(),
+            self.server.clock.now(),
+        )?;
+        self.server.conns.push(conn);
+        self.peers.insert(id, link);
+        Ok(id)
+    }
+
+    /// Consume up to one frame, returning false when this peer can send
+    /// no more. A partial frame stays with its connection.
+    pub fn input(&mut self, peer: PlayerId, input: &mut &[u8]) -> bool {
+        let Some(link) = self.peers.get_mut(&peer) else {
+            return false;
+        };
+        if matches!(self.phase, MemoryPhase::Finished) || self.server.conn(peer).is_none() {
+            return false;
+        }
+        if let Some(event) = link.server.receive(self.server.clock.now(), input) {
+            self.event(event);
+        }
+        self.server.conn(peer).is_some()
+    }
+
+    /// Poll a reply without advancing time. Drain any final replies after
+    /// the match result, including a queued refusal for an evicted peer.
+    pub fn recv(&mut self, peer: PlayerId) -> std::io::Result<Option<ServerMsg>> {
+        self.peers
+            .get_mut(&peer)
+            .ok_or(std::io::ErrorKind::NotConnected)?
+            .recv(self.server.clock.now())
+    }
+
+    pub fn disconnect(&mut self, peer: PlayerId) {
+        let Some(mut link) = self.peers.remove(&peer) else {
+            return;
+        };
+        if let Some(event) = link.server.disconnect() {
+            self.event(event);
+        } else {
+            // A breach already delivered the terminal event. No separate
+            // reader remains to release this peer's linger reservation.
+            self.server.parting.retain(|conn| conn.id != peer);
+        }
+    }
+
+    fn event(&mut self, event: NetEvent) {
+        match &mut self.phase {
+            MemoryPhase::Lobby { .. } => self.server.hear_in_lobby(event),
+            MemoryPhase::Playing(game) => {
+                self.server.match_event(
+                    event,
+                    &game.world,
+                    &game.cfg,
+                    &mut game.inbox,
+                    &mut game.replay,
+                );
+            }
+            MemoryPhase::Finished => {}
+        }
+    }
+
+    /// The last published tick, while a match is running.
+    pub fn tick(&self) -> Option<u32> {
+        match &self.phase {
+            MemoryPhase::Playing(game) => Some(game.world.tick),
+            _ => None,
+        }
+    }
+
+    /// Process due connection deadlines and at most one lobby transition
+    /// or simulation tick. Never wait for another peer or the wall clock.
+    pub fn advance(&mut self, elapsed: Duration) -> std::io::Result<Option<MatchEnd>> {
+        let now = self
+            .server
+            .clock
+            .now()
+            .checked_add(elapsed)
+            .filter(|at| at.checked_add(MAX_PICK_TIME).is_some())
+            .ok_or_else(|| {
+                std::io::Error::new(std::io::ErrorKind::InvalidInput, "host clock overflow")
+            })?;
+        self.server.clock = Clock::Driven(now);
+        let expired: Vec<_> = self
+            .peers
+            .values_mut()
+            .filter_map(|link| link.server.on_timeout(now))
+            .collect();
+        for event in expired {
+            self.event(event);
+        }
+        let end = match &mut self.phase {
+            MemoryPhase::Lobby { start, abandon } => {
+                let Some(lobby) = self
+                    .server
+                    .lobby_turn()
+                    .or_else(|| self.server.expire_lobby(now, *start, abandon))
+                else {
+                    return Ok(None);
+                };
+                if let Lobby::Match(mut cfg) = lobby {
+                    let world = self.server.create_world(&mut cfg)?;
+                    let mut replay = ReplayWriter::disabled();
+                    let (pace, inbox) = self.server.begin_match(&cfg, &world, &mut replay);
+                    self.phase = MemoryPhase::Playing(Box::new(Running {
+                        cfg: *cfg,
+                        world,
+                        pace,
+                        inbox,
+                        progress: TurnState::default(),
+                        replay,
+                    }));
+                    return Ok(None);
+                }
+                self.server.after_lobby(lobby)?
+            }
+            MemoryPhase::Playing(game) => {
+                game.pace.now = Some(now);
+                let Some(end) = self.server.tick_turn(
+                    &game.cfg,
+                    &mut game.world,
+                    &mut game.replay,
+                    &mut game.pace,
+                    &mut game.inbox,
+                    &mut game.progress,
+                ) else {
+                    return Ok(None);
+                };
+                self.server.close_all();
+                end
+            }
+            MemoryPhase::Finished => return Err(std::io::ErrorKind::NotConnected.into()),
+        };
+        self.phase = MemoryPhase::Finished;
+        Ok(Some(end))
+    }
+}
+
+/// The seats of a match: its reservations when it has any, else open ones.
+fn match_roster(opts: &ServerOpts) -> Roster {
+    match opts.reserved.len() {
+        0 => Roster::new(opts.players, opts.dummy_seat),
+        _ => Roster::reserved(&opts.reserved),
+    }
+}
+
+/// The map and its trees, as whoever joins before the match starts is told them.
+fn scenery(map: MapId) -> ServerMsg {
+    let trees = crate::game::tree_positions(
+        dotaoss_core::map_of(map),
+        crate::game::terrain_of(dotaoss_core::map_of(map)),
+    );
+    assert!(
+        trees.len() <= dotaoss_proto::limits::MAX_STATIC_TREES,
+        "the map holds {} trees, more than the wire carries ({})",
+        trees.len(),
+        dotaoss_proto::limits::MAX_STATIC_TREES
+    );
+    ServerMsg::Scenery { map, trees }
+}
+
+impl Server {
+    /// Plays the match the lobby set up, or ends the server as the lobby ended.
+    fn after_lobby(&mut self, lobby: Lobby) -> std::io::Result<MatchEnd> {
+        match lobby {
+            Lobby::Match(cfg) => self.match_phase(*cfg),
+            Lobby::Abandoned { absent } => {
+                let end = MatchEnd::Abandoned {
+                    leaves: self.left.clone(),
+                    absent,
+                };
+                self.outside.tell(&end);
+                self.close_all();
+                Ok(end)
+            }
+            Lobby::Aborted(reason) => {
+                self.broadcast(&ServerMsg::MatchAborted {
+                    reason,
+                    stats: None,
+                });
+                let replay = std::mem::replace(&mut self.replay, ReplayWriter::disabled());
+                let replay_truncated = replay.finish();
+                let end = MatchEnd::Aborted {
+                    reason,
+                    report: None,
+                    replay_truncated,
+                };
+                self.outside.tell(&end);
+                self.close_all();
+                Ok(end)
+            }
+        }
+    }
+}
+
+/// How the lobby phase ended.
+enum Lobby {
+    /// The match begins with this setup.
+    Match(Box<MatchConfig>),
+    /// Nobody played: no seat was held in time, a reserved seat was not (`absent`), or a seat
+    /// left for good during the picks.
+    Abandoned { absent: Vec<SlotId> },
+    /// The service ended the match before it began.
+    Aborted(AbortReason),
+}
+
+/// Seats a side holds at most: a Dota lobby's team has five slots.
+pub const MAX_SIDE_SEATS: usize = 5;
+
+const _: () = assert!(2 * MAX_SIDE_SEATS == MAX_SEATS);
+
+/// What the options must agree on beyond what their types hold; [`run`]
+/// checks it before anything else.
+pub fn check_opts(opts: &ServerOpts) -> Result<(), String> {
+    let seats = check_seats(opts)?;
+    // Cheats are for a match with nobody to cheat against: one its host starts for itself, or
+    // one reserved seat (a service's Demo Hero). Two or more reserved seats are what a
+    // matchmaking service launches for people playing each other, whose matches never cheat,
+    // unless it says the match is a lobby's whose owner turned them on for everyone.
+    if opts.cheats && opts.reserved.len() > 1 && !opts.lobby_cheats {
+        return Err(
+            "cheats are for a local match, one reserved seat or a lobby's (--lobby-cheats): \
+             not with several reserved seats"
+                .to_owned(),
+        );
+    }
+    if opts.lobby_cheats && !opts.cheats {
+        return Err("lobby cheats are cheats: --lobby-cheats turns them on".to_owned());
+    }
+    // Reserved seats are exactly the lineup, and a dummy is a seat nobody holds.
+    if opts.seated_start && (!opts.reserved.is_empty() || opts.dummy_seat) {
+        return Err(
+            "a seated start is for open seats: not with reserved or dummy seats".to_owned(),
+        );
+    }
+    crate::game::check_match_rules(opts.map, opts.resolved_rules(), opts.cheats).map_err(
+        |error| {
+            match error {
+                // The command line's own flag for it.
+                crate::game::MatchConfigError::NeedsCheats { .. } => format!("{error} (--cheats)"),
+                error => error.to_string(),
+            }
+        },
+    )?;
+    if opts.pick_time > MAX_PICK_TIME
+        || opts.pick_penalty_time > MAX_PICK_TIME
+        || opts.tactical_time > MAX_PICK_TIME
+    {
+        return Err(format!(
+            "the pick and tactical times are at most {} s",
+            MAX_PICK_TIME.as_secs()
+        ));
+    }
+    crate::game::check_order_delays(&opts.order_delays, seats)
+        .map_err(|error| error.to_string())?;
+    check_heroes(opts, seats)?;
+    match opts.spectators {
+        Spectators::Delayed { secs } if !(1..=MAX_DELAY_SECS).contains(&secs) => Err(format!(
+            "spectators {}: a delay is 1 to {MAX_DELAY_SECS} seconds of game time",
+            opts.spectators
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// The heroes a match offers: each one that exists, once, enough for every seat to pick its own
+/// unless seats may share one.
+fn check_heroes(opts: &ServerOpts, seats: usize) -> Result<(), String> {
+    let offered = opts
+        .heroes
+        .as_ref()
+        .map_or(dotaoss_core::HEROES.len(), Vec::len);
+    if opts.rules == RulePreset::CaptainsMode && offered < dotaoss_core::CM_DRAFT_STEPS {
+        return Err(format!(
+            "rules 'captains_mode' require at least {} heroes in the pool, got {offered}",
+            dotaoss_core::CM_DRAFT_STEPS
+        ));
+    }
+    if !opts.same_heroes && offered < seats {
+        return Err(format!(
+            "{seats} seats cannot each pick another hero out of {offered}"
+        ));
+    }
+    if let Some(heroes) = &opts.heroes {
+        if heroes.is_empty() {
+            return Err("the allowed heroes name none".to_owned());
+        }
+        if let Some(hero) = heroes
+            .iter()
+            .find(|h| dotaoss_core::hero_def(**h).is_none())
+        {
+            return Err(format!("hero {} does not exist", hero.0));
+        }
+        // Heroes that exist, each once, are no more than the heroes there are: a client refuses a
+        // lobby offering more.
+        if let Some((_, hero)) = heroes
+            .iter()
+            .enumerate()
+            .find(|(at, hero)| heroes[..*at].contains(hero))
+        {
+            return Err(format!("the allowed heroes name hero {} twice", hero.0));
+        }
+    }
+    Ok(())
+}
+
+/// The seats of the match, which every per-seat table of the match is sized for: at most
+/// [`MAX_SEATS`], each on Radiant or Dire, at most [`MAX_SIDE_SEATS`] a side.
+fn check_seats(opts: &ServerOpts) -> Result<usize, String> {
+    let seats = match opts.reserved.len() {
+        0 => usize::from(opts.players),
+        reserved => reserved,
+    };
+    if seats > MAX_SEATS {
+        return Err(format!(
+            "a match holds at most {MAX_SEATS} seats, not {seats}"
+        ));
+    }
+    for (slot, seat) in opts.reserved.iter().enumerate() {
+        if !matches!(seat.team, Team::Radiant | Team::Dire) {
+            return Err(format!(
+                "reserved seat {slot} plays for {:?}: a seat plays for Radiant or Dire",
+                seat.team
+            ));
+        }
+        if let crate::lobby::VersionSource::Fixed(Some(version)) = &seat.version {
+            if !dotaoss_proto::valid_version(version) {
+                return Err("invalid reserved version".to_owned());
+            }
+            if seat.kind != Some(Role::Bot) {
+                return Err("only a bot reservation may have a version".to_owned());
+            }
+        }
+    }
+    let sides = match opts.reserved.len() {
+        // Unreserved seats alternate, Radiant first.
+        0 => [seats.div_ceil(2), seats / 2],
+        _ => [Team::Radiant, Team::Dire].map(|side| {
+            opts.reserved
+                .iter()
+                .filter(|seat| seat.team == side)
+                .count()
+        }),
+    };
+    if sides.iter().any(|seats| *seats > MAX_SIDE_SEATS) {
+        return Err(format!(
+            "a side holds at most {MAX_SIDE_SEATS} seats, as a Dota lobby's team does"
+        ));
+    }
+    if opts.rules == RulePreset::CaptainsMode {
+        if opts.map != dotaoss_core::DOTA_ID {
+            return Err("rules 'captains_mode' require map 'dota'".to_owned());
+        }
+        if sides != [MAX_SIDE_SEATS, MAX_SIDE_SEATS] {
+            return Err(format!(
+                "rules 'captains_mode' require {MAX_SIDE_SEATS} Radiant and {MAX_SIDE_SEATS} Dire seats"
+            ));
+        }
+        if opts.dummy_seat {
+            return Err("rules 'captains_mode' do not allow a dummy seat".to_owned());
+        }
+        if opts.seated_start {
+            return Err("rules 'captains_mode' do not allow a seated start".to_owned());
+        }
+        if opts.same_heroes {
+            return Err("rules 'captains_mode' do not allow duplicate heroes".to_owned());
+        }
+    }
+    Ok(seats)
+}
+
+/// The secrets of the match: from the seed when one was given, else from a
+/// key drawn from the operating system; the label replaced by the one given.
+fn draw_secrets(seed: Option<u64>, match_id: Option<u64>) -> std::io::Result<MatchSecrets> {
+    let mut secrets = match seed {
+        Some(seed) => MatchSecrets::seeded(seed),
+        None => {
+            let mut key = [0u8; 32];
+            getrandom::fill(&mut key).map_err(|error| std::io::Error::other(error.to_string()))?;
+            MatchSecrets::of_key(key)
+        }
+    };
+    if let Some(match_id) = match_id {
+        secrets.match_id = match_id;
+    }
+    Ok(secrets)
+}
+
+type SideProjection = (
+    Team,
+    Option<Vec<u8>>,
+    Vec<dotaoss_proto::EventKind>,
+    Option<Vec<u8>>,
+);
+
+/// A connection that said Hello as a spectator.
+struct Watcher {
+    id: PlayerId,
+    watch: Watch,
+    /// The name it announced, as a seat's is shown.
+    name: String,
+    /// Whether this spectator needs a one-shot catch-up of neutral crafting & equipped facts
+    /// (on mid-match join or `ViewAs` switch).
+    needs_neutral_sync: bool,
+}
+
+/// How a spectator watches. Only a keyless one chooses its eyes (`ViewAs`); absent eyes watch
+/// the whole map.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Watch {
+    /// Through the eyes of the seat its key opens, live, with its orders.
+    Seat(SlotId),
+    /// Live, without orders ([`Spectators::Open`]).
+    Live { eyes: Option<SlotId> },
+    /// From the delayed feed ([`Spectators::Delayed`]).
+    Late { eyes: Option<SlotId> },
+}
+
+impl Watch {
+    /// The seat whose eyes it watches through.
+    fn eyes(self) -> Option<SlotId> {
+        match self {
+            Watch::Seat(slot) => Some(slot),
+            Watch::Live { eyes } | Watch::Late { eyes } => eyes,
+        }
+    }
+
+    /// Whether a seat's key fixed its eyes.
+    fn locked(self) -> bool {
+        matches!(self, Watch::Seat(_))
+    }
+
+    /// Whether it watches from the delayed feed.
+    fn late(self) -> bool {
+        matches!(self, Watch::Late { .. })
+    }
+}
+
+/// What a Hello entitles its connection to.
+enum Admission {
+    /// The first open seat.
+    AnySeat,
+    /// A seat reserved for the key.
+    Seat(SlotId),
+    /// A spectator.
+    Watch(Watch),
+    Referee,
+}
+
+struct Server {
+    opts: ServerOpts,
+    /// The map and its trees, told to whoever joins before the match starts.
+    scenery: ServerMsg,
+    secrets: MatchSecrets,
+    /// When the lobby opened, by [`Server::clock`].
+    started: Instant,
+    /// The lobby's time.
+    clock: Clock,
+    /// What the service that runs the server asks of it: a time limit, a request to stop.
+    outside: Outside,
+    /// Tests only: the lobby reads no event while this is held.
+    #[cfg(test)]
+    hold: Option<std::sync::Arc<Hold>>,
+    admission_deadlines: AdmissionDeadlines,
+    #[cfg(test)]
+    hello_deadline: Duration,
+    referees: Vec<PlayerId>,
+    rx: Receiver<NetEvent>,
+    /// Cloned into every connection's reader thread; keeps `rx` open.
+    tx: Sender<NetEvent>,
+    inbound: crate::net::InboundBudget,
+    conns: Vec<Connection>,
+    /// Connections let go that are still read on (see [`Linger`]): strangers of their source,
+    /// the first to be cut short for a newcomer. One leaves once its reader has ended.
+    parting: Vec<Connection>,
+    /// Connections that still hold threads, those let go among them.
+    live: LiveConnections,
+    /// How long a peer let go is read on.
+    linger: Linger,
+    spectators: Vec<Watcher>,
+    roster: Roster,
+    next_player: u32,
+    /// What each greeted connection is called on the wire.
+    told: participants::Told,
+    /// The ticks held back for late spectators, when they may watch.
+    delayed: Option<DelayedFeed>,
+    /// The tick the world stands on, for the connections' network threads to date the orders
+    /// they read. Written by the tick loop and never read by it.
+    world_tick: Arc<AtomicU32>,
+    /// The hero selection clock; runs in the lobby phase only.
+    pick_clock: PickClock,
+    /// Active Captains Mode draft state when `opts.rules == RulePreset::CaptainsMode`.
+    cm_draft: Option<CaptainsModeDraft>,
+    /// Last lobby clock instant folded into `cm_draft`.
+    cm_last_tick: Option<Instant>,
+    /// Optional explicit Captains Mode config (used by tests for custom timers/first-pick).
+    cm_config_override: Option<CaptainsModeConfig>,
+    /// Whether this match runs in Dota 7.42 Ability Draft mode.
+    ability_draft: bool,
+    /// Permanent departures, shared by admission, input handling and the final report.
+    /// A pick-phase departure has tick zero because the world has not started.
+    left: Vec<MatchLeave>,
+    /// What each connection may still say.
+    rates: Rates,
+    /// The lines the replay is yet to be given, in the order taken in.
+    heard: Vec<Heard>,
+    /// Whether the lobby state changed while draining the current batch of lobby events.
+    lobby_dirty: bool,
+    /// When the last `LobbyState` broadcast was sent, for [`LOBBY_BROADCAST_INTERVAL`] throttling.
+    last_lobby_flush: Option<Instant>,
+    /// Where the lobby's lines go; the match takes it over.
+    replay: ReplayWriter,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct SeatAck {
+    last_sent: u32,
+    acked: u32,
+}
+
+/// Tracks the latest snapshot tick emitted to and acknowledged by each seat.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct AckLedger {
+    seats: Vec<SeatAck>,
+}
+
+impl AckLedger {
+    fn new(seats: usize) -> Self {
+        Self {
+            seats: vec![SeatAck::default(); seats],
+        }
+    }
+
+    fn note_sent(&mut self, slot: SlotId, tick: u32) {
+        if let Some(entry) = self.seats.get_mut(usize::from(slot.0)) {
+            entry.last_sent = entry.last_sent.max(tick);
+        }
+    }
+
+    /// Accepts an acknowledgement only up to the latest tick emitted to this seat.
+    fn record(&mut self, slot: SlotId, tick: u32) -> bool {
+        let Some(entry) = self.seats.get_mut(usize::from(slot.0)) else {
+            return false;
+        };
+        if tick > entry.last_sent {
+            return false;
+        }
+        entry.acked = entry.acked.max(tick);
+        true
+    }
+
+    /// Resets a reconnecting seat so it acknowledges from the next emitted tick.
+    fn reset_on_reconnect(&mut self, slot: SlotId, world_tick: u32) {
+        if let Some(entry) = self.seats.get_mut(usize::from(slot.0)) {
+            entry.last_sent = world_tick;
+            entry.acked = world_tick;
+        }
+    }
+
+    fn acked(&self, slot: SlotId) -> u32 {
+        self.seats
+            .get(usize::from(slot.0))
+            .map_or(0, |entry| entry.acked)
+    }
+}
+
+/// What the seats sent during the match.
+struct Inbox {
+    /// The valid orders of each seat on their way.
+    line: DelayLine,
+    /// The latest snapshot tick sent to and acknowledged by each seat.
+    acks: AckLedger,
+    /// What each side calls the entities it is told of.
+    handles: Handles,
+    /// Seats held at match start: the cohort used to decide a team forfeit. A later
+    /// claimant may still depart; holding a greeted seat authorizes its LeaveGame.
+    seated: Vec<bool>,
+    pause: pause::MatchPause,
+    /// The last camera recorded for each seat. Reports are independent of orders and visibility.
+    cameras: [Option<(u32, dotaoss_proto::CameraTarget)>; dotaoss_proto::limits::MAX_SEATS],
+    /// The storage every tick's views are projected into.
+    views: TickViews,
+}
+
+/// What a finished tick tells beyond the world itself.
+struct Told<'a> {
+    line: &'a DelayLine,
+    handles: &'a mut Handles,
+    acks: &'a mut AckLedger,
+    events: &'a [Event],
+    taken: &'a [SlotOrder],
+    views: &'a mut TickViews,
+}
+
+#[derive(Default)]
+struct TurnState {
+    refused: Vec<RefusedOrder>,
+    empty_since: Option<Instant>,
+    waiting_since: Option<Instant>,
+    recorded_leaves: usize,
+    applied_leaves: usize,
+}
+
+/// The wall-clock timing of the tick loop.
+struct Pace {
+    /// When the first tick began.
+    started: Instant,
+    /// One tick of wall-clock time.
+    period: Duration,
+    /// Lockstep: how long to wait for a straggler's acknowledgement.
+    ack_timeout: Duration,
+    now: Option<Instant>,
+}
+
+impl Pace {
+    fn realtime_due(&self, tick: u32) -> Instant {
+        self.started + self.period * tick
+    }
+
+    fn now(&self) -> Instant {
+        if let Some(now) = self.now {
+            return now;
+        }
+        Instant::now()
+    }
+}
+
+impl Server {
+    fn conn(&self, id: PlayerId) -> Option<&Connection> {
+        self.conns.iter().find(|c| c.id == id)
+    }
+
+    /// Tells every connection that has said Hello.
+    fn broadcast(&self, msg: &ServerMsg) {
+        for conn in self.conns.iter().filter(|c| self.greeted(c.id)) {
+            conn.send(msg);
+        }
+    }
+
+    fn broadcast_lobby(&mut self) {
+        self.lobby_dirty = true;
+    }
+
+    fn flush_lobby(&mut self) {
+        if !self.lobby_dirty {
+            return;
+        }
+        let now = self.clock.now();
+        if self
+            .last_lobby_flush
+            .is_some_and(|last| now < last + LOBBY_BROADCAST_INTERVAL)
+        {
+            return;
+        }
+        self.force_flush_lobby_for(self.pick_clock);
+    }
+
+    fn force_flush_lobby_for(&mut self, clock: PickClock) {
+        if !std::mem::take(&mut self.lobby_dirty) {
+            return;
+        }
+        self.last_lobby_flush = Some(self.clock.now());
+        let msg = self.lobby_state_for(clock);
+        for conn in self.conns.iter().filter(|c| self.greeted(c.id)) {
+            conn.send_lobby(&msg);
+        }
+    }
+
+    fn next_lobby_flush_due(&self) -> Option<Instant> {
+        self.lobby_dirty
+            .then_some(self.last_lobby_flush)
+            .flatten()
+            .map(|last| last + LOBBY_BROADCAST_INTERVAL)
+    }
+
+    fn lobby_state(&self) -> ServerMsg {
+        self.lobby_state_for(self.pick_clock)
+    }
+
+    fn lobby_state_for(&self, clock: PickClock) -> ServerMsg {
+        let pick = match clock {
+            PickClock::CaptainsMode => self
+                .cm_draft
+                .as_ref()
+                .and_then(CaptainsModeDraft::state)
+                .map_or(PickPhase::Tactical { left_ms: 0 }, PickPhase::CaptainsMode),
+            _ => clock.phase(self.clock.now()),
+        };
+        ServerMsg::LobbyState {
+            slots: self.roster.lobby_slots(),
+            same_heroes: self.opts.same_heroes,
+            pick,
+            heroes: self.allowed_heroes(),
+            catalogue: self.shared_catalogue().prefix(),
+        }
+    }
+
+    /// The items every seat holds: what a match started now plays with.
+    fn shared_catalogue(&self) -> Catalogue {
+        self.roster
+            .seats
+            .iter()
+            .fold(Catalogue::FULL, |shared, seat| {
+                shared.shared(seat.catalogue)
+            })
+    }
+
+    /// Ends a connection the server is done with: what is queued still goes
+    /// out before it hangs up. One that never said Hello, or was refused at it,
+    /// is read on meanwhile as a stranger of its source (see [`Server::let_go`]).
+    fn drop_conn(&mut self, id: PlayerId) {
+        let stranger = !self.greeted(id);
+        self.let_go(id, stranger);
+    }
+
+    /// Ends a connection as [`Server::drop_conn`] does, `stranger` saying
+    /// whether it is no one's: such a connection, read on for a while, counts
+    /// as a stranger of its source until its reader ends, and is the first a
+    /// newcomer cuts short. One that said Hello is read on outside the bounds:
+    /// players that drop together never lock their address out.
+    fn let_go(&mut self, id: PlayerId, stranger: bool) {
+        if let Some(conn) = self.forget(id) {
+            conn.close();
+            if stranger {
+                self.parting.push(conn);
+            }
+        }
+    }
+
+    /// Ends the connection of a peer that is gone or hopeless.
+    fn lose_conn(&mut self, id: PlayerId) {
+        if let Some(conn) = self.forget(id) {
+            conn.abort();
+        }
+    }
+
+    /// Takes a connection out of every list.
+    fn forget(&mut self, id: PlayerId) -> Option<Connection> {
+        self.rates.forget(id);
+        self.told.take(id);
+        self.spectators.retain(|w| w.id != id);
+        self.referees.retain(|&p| p != id);
+        let at = self.conns.iter().position(|c| c.id == id)?;
+        Some(self.conns.remove(at))
+    }
+
+    /// Whether a Hello was accepted from this connection.
+    fn greeted(&self, id: PlayerId) -> bool {
+        self.roster.seat_of(id).is_some()
+            || self.spectators.iter().any(|w| w.id == id)
+            || self.referees.contains(&id)
+    }
+
+    /// Takes in what the network says: adopts a new stream, lets a departed
+    /// peer go and tells the others (the lobby as it now stands, or in a
+    /// match who left), and hands a message back. A peer that broke the
+    /// protocol is told of to the operator and closed: the protocol has no
+    /// message to answer it with, and dialing again would not mend it. A peer gone otherwise is reset. What a connection already
+    /// dropped still said is not heard.
+    fn hear(&mut self, event: NetEvent, in_match: bool) -> Option<(PlayerId, ClientMsg)> {
+        let (id, broken) = match event {
+            NetEvent::Msg(id, msg) => {
+                if let Some(seat) = self.roster.seat_of(id)
+                    && self.has_left(seat.slot)
+                {
+                    return None;
+                }
+                return self.conn(id).is_some().then(|| (id, msg.into_message()));
+            }
+            NetEvent::Connected(stream) => {
+                self.adopt(stream);
+                return None;
+            }
+            NetEvent::Disconnected(id) => (id, true),
+            NetEvent::Breached(id, breach) => {
+                let seat = self.roster.seat_of(id).map_or_else(
+                    || "no seat".to_string(),
+                    |seat| format!("seat {}", seat.slot.0),
+                );
+                eprintln!(
+                    "dotaoss_server: player {} ({seat}) {breach}; closing its connection",
+                    id.0
+                );
+                (id, false)
+            }
+        };
+        // A connection let go is read on no more: it is not parting any longer.
+        self.parting.retain(|c| c.id != id);
+        // A connection already refused or dropped was told of then; one that
+        // never said hello is nobody's business.
+        self.evict_peer_conn(id, in_match, broken, false);
+        None
+    }
+
+    /// Evicts a refused peer using phase-aware roster teardown while keeping it
+    /// counted against stranger bounds on close.
+    fn evict_peer(&mut self, id: PlayerId, in_match: bool) {
+        self.evict_peer_conn(id, in_match, false, true);
+    }
+
+    /// Canonical phase-aware peer teardown: mid-match preserves seat identity
+    /// (`role`, `name`, `claim`) via [`Roster::disconnect`], while lobby
+    /// eviction reopens the seat via [`Roster::release`].
+    fn evict_peer_conn(&mut self, id: PlayerId, in_match: bool, broken: bool, refused: bool) {
+        if self.conn(id).is_none() {
+            return;
+        }
+        let slot = self.roster.seat_of(id).map(|seat| seat.slot);
+        let stranger = refused || !self.greeted(id);
+        let told = self.told.take(id);
+        if in_match {
+            self.roster.disconnect(id);
+        } else {
+            self.roster.release(id);
+        }
+        if broken {
+            self.lose_conn(id);
+        } else {
+            self.let_go(id, stranger);
+        }
+        if let Some(told) = told {
+            self.tell_departure(told, slot, in_match);
+        }
+    }
+
+    fn hello_deadline(&self) -> Duration {
+        #[cfg(test)]
+        return self.hello_deadline;
+        #[cfg(not(test))]
+        HELLO_DEADLINE
+    }
+
+    /// Lets go of every connection that has not said Hello within
+    /// [`HELLO_DEADLINE`].
+    fn drop_strangers(&mut self, now: Instant) {
+        let late: Vec<_> = self
+            .conns
+            .iter()
+            .filter(|conn| conn.hello_due().is_some_and(|due| due <= now))
+            .map(|conn| conn.id)
+            .collect();
+        for id in late {
+            self.drop_conn(id);
+        }
+    }
+
+    /// When the next connection still without a Hello runs out of time.
+    fn next_stranger_deadline(&self) -> Option<Instant> {
+        self.conns.iter().filter_map(Connection::hello_due).min()
+    }
+
+    /// Reserves the next unique connection id, returning `None` instead of wrapping.
+    fn allocate_player_id(&mut self) -> Option<PlayerId> {
+        next_player_id(&mut self.next_player)
+    }
+
+    /// Accepts a fresh stream and hands out a `PlayerId`, unless its source
+    /// already holds as many connections that have not said Hello as its bounds
+    /// allow ([`groups`](crate::net::groups)). A server that holds as many
+    /// connections as it may, or as many strangers as their share
+    /// ([`STRANGERS_SHARE_DIVISOR`]), lets a stranger go to make room (see
+    /// [`Server::make_room`]), never a connection that said Hello; with none,
+    /// the stream is let go.
+    fn reserve_peer(&mut self, source: Option<std::net::IpAddr>) -> Option<PlayerId> {
+        if let Some(peer) = source {
+            let strangers = self.strangers().filter_map(|c| c.peer);
+            if crate::net::over_bound(peer, strangers) {
+                return None;
+            }
+        }
+        if let Some(most) = self.opts.max_connections {
+            let strangers = self.strangers().count();
+            let full = self.conns.len().max(self.live.count()) >= most;
+            let crowded = strangers >= (most / STRANGERS_SHARE_DIVISOR).max(1);
+            let from = source.map(crate::net::source);
+            if (full || crowded) && !self.make_room(most, from) {
+                return None;
+            }
+        }
+        let Some(id) = self.allocate_player_id() else {
+            eprintln!("dotaoss_server: player id space exhausted; refusing connection");
+            return None;
+        };
+        Some(id)
+    }
+
+    fn adopt(&mut self, stream: Box<dyn FrameStream>) {
+        let Some(id) = self.reserve_peer(stream.peer()) else {
+            return;
+        };
+        let spawned = Connection::spawn(
+            id,
+            stream,
+            &self.connection_terms(),
+            &self.admission_deadlines,
+            self.hello_deadline(),
+        );
+        match spawned {
+            Ok(conn) => self.conns.push(conn),
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
+                ) => {}
+            Err(error) => eprintln!("dotaoss_server: could not take a connection ({error})"),
+        }
+    }
+
+    fn connection_terms(&self) -> Terms<'_> {
+        Terms {
+            inbound: &self.inbound,
+            events: &self.tx,
+            idle_timeout: self.opts.idle_timeout,
+            messages_per_sec: self.opts.messages_per_sec,
+            world_tick: &self.world_tick,
+            live: &self.live,
+            linger: &self.linger,
+        }
+    }
+
+    /// Lets a stranger go, at once, for a newcomer from `from`: one of another source let go and
+    /// still read on first; then one of the source that holds the most, so that a source flooding
+    /// the server lets its own go and not a fair client's that is about to say Hello; among
+    /// sources holding as many, another's than the newcomer's; then the oldest. A newcomer that
+    /// would only let its own source's go takes no place: it would churn its own. Whether there is room then: a connection let go
+    /// still holds threads for a moment, so the live ones may pass `most` by those, never by
+    /// more than `most` again.
+    fn make_room(&mut self, most: usize, from: Option<crate::net::Group>) -> bool {
+        // The strangers, lingering ones marked, and how many each source holds, in one pass.
+        let mut held: HashMap<Option<crate::net::Group>, usize> = HashMap::new();
+        let unheard = self.conns.iter().filter(|c| !self.greeted(c.id));
+        let strangers: Vec<(bool, Option<crate::net::Group>, Instant, PlayerId)> = unheard
+            .map(|c| (false, c))
+            .chain(self.parting.iter().map(|c| (true, c)))
+            .map(|(parting, c)| {
+                let source = c.peer.map(crate::net::source);
+                *held.entry(source).or_default() += 1;
+                (parting, source, c.opened, c.id)
+            })
+            .collect();
+        let oldest = strangers
+            .iter()
+            .max_by_key(|(parting, source, opened, _)| {
+                let other = *source != from;
+                (
+                    *parting && other,
+                    held[source],
+                    other,
+                    std::cmp::Reverse(*opened),
+                )
+            })
+            .map(|(_, source, _, id)| (*id, *source));
+        let Some((oldest, source)) = oldest else {
+            return false;
+        };
+        if source == from {
+            return false;
+        }
+        match self.parting.iter().position(|c| c.id == oldest) {
+            Some(at) => self.parting.remove(at).abort(),
+            None => self.lose_conn(oldest),
+        }
+        self.conns.len() < most && self.live.count() < most.saturating_mul(2)
+    }
+
+    /// The connections that are no one's: those that have not said Hello, and those let go
+    /// that are still read on.
+    fn strangers(&self) -> impl Iterator<Item = &Connection> + Clone {
+        self.conns
+            .iter()
+            .filter(|c| !self.greeted(c.id))
+            .chain(&self.parting)
+    }
+
+    /// What a Hello may have: with reserved seats no seat without the key for
+    /// it, and a referee only ever with the referee key.
+    fn admit(&self, role: Role, key: Option<&SeatKey>) -> Option<Admission> {
+        match role {
+            Role::Referee => {
+                let wanted = self.opts.referee_key.as_ref()?;
+                (key? == wanted).then_some(Admission::Referee)
+            }
+            Role::Spectator => self.admit_spectator(key).map(Admission::Watch),
+            Role::Player | Role::Bot if self.opts.reserved.is_empty() => Some(Admission::AnySeat),
+            Role::Player | Role::Bot => {
+                let slot = self.roster.seat_for_key(&self.opts.reserved, key?)?;
+                if self.has_left(slot) {
+                    return None;
+                }
+                let kind = self.opts.reserved[usize::from(slot.0)].kind;
+                // The reservation knows what the account is; a client that says
+                // otherwise would bend the tactical phase rule, so it is refused.
+                kind.is_none_or(|kind| kind == role)
+                    .then_some(Admission::Seat(slot))
+            }
+        }
+    }
+
+    /// How a spectator may watch: through the seat its key opens (reserved,
+    /// or claimed on a server without reservations), else as
+    /// [`ServerOpts::spectators`] lets anyone. With reserved seats a key that
+    /// opens none admits nothing.
+    fn admit_spectator(&self, key: Option<&SeatKey>) -> Option<Watch> {
+        let reserved = !self.opts.reserved.is_empty();
+        let seat = key.and_then(|key| match reserved {
+            true => self.roster.seat_for_key(&self.opts.reserved, key),
+            false => self.roster.seat_for_claim(key),
+        });
+        if let Some(slot) = seat.filter(|slot| !self.has_left(*slot)) {
+            return Some(Watch::Seat(slot));
+        }
+        if reserved && key.is_some() {
+            return None;
+        }
+        match self.opts.spectators {
+            Spectators::Off => None,
+            Spectators::Open => Some(Watch::Live { eyes: None }),
+            Spectators::Delayed { .. } => Some(Watch::Late { eyes: None }),
+        }
+    }
+
+    /// The items a connection was built with, as it said: a seat's holder
+    /// keeps them for the match to start on, the ones its seats share. A peer
+    /// whose items differ from this server's, or one that holds fewer than the
+    /// match under way (`playing`) plays with, is refused and closed.
+    fn hear_catalogue(&mut self, id: PlayerId, told: CataloguePrefix, playing: Option<Catalogue>) {
+        if !self.greeted(id) {
+            return;
+        }
+        let held = Catalogue::agreeing(told)
+            .filter(|held| playing.is_none_or(|playing| held.items() >= playing.items()));
+        let Some(held) = held else {
+            eprintln!(
+                "dotaoss_server: player {} holds {} items that differ from this server's, or fewer than the match plays; closing its connection",
+                id.0, told.items
+            );
+            if let Some(conn) = self.conn(id) {
+                conn.send(&ServerMsg::Refused {
+                    reason: RejectReason::CatalogueMismatch,
+                });
+            }
+            // In the lobby the seat and its claim reopen; mid-match the seat
+            // stays disconnected so identity and disconnect-pause rules hold.
+            if playing.is_none()
+                && let Some(seat) = self.roster.seat_of_mut(id)
+            {
+                seat.claim = None;
+            }
+            self.evict_peer(id, playing.is_some());
+            return;
+        };
+        let Some(seat) = self.roster.seat_of_mut(id) else {
+            return;
+        };
+        if seat.catalogue != held {
+            seat.catalogue = held;
+            // The lobby tells every seat what a match started now plays with.
+            if playing.is_none() {
+                self.broadcast_lobby();
+            }
+        }
+    }
+
+    /// A Hello: seats players and bots, registers spectators and referees.
+    ///
+    /// Returns whether the peer was accepted; one that was not is told why
+    /// ([`ServerMsg::Refused`]) and closed. `info` carries the running match
+    /// to a connection joining after the start.
+    fn greet(&mut self, id: PlayerId, hello: Greeting, info: Option<&MatchConfig>) -> bool {
+        if self.greeted(id) {
+            return true; // a second Hello changes nothing
+        }
+        if let Err(mismatch) = hello.check_wire(WIRE_FINGERPRINT, dotaoss_core::admits_wire) {
+            eprintln!(
+                "dotaoss_server: player {} speaks wire {:016x}, this server {WIRE_FINGERPRINT:016x}; closing its connection",
+                id.0, hello.wire_fingerprint
+            );
+            if let Some(conn) = self.conn(id) {
+                conn.send(&mismatch);
+            }
+            self.drop_conn(id);
+            return false;
+        }
+        let admitted = self.admit_greeting(id, hello, info.is_some());
+        let slot = match admitted {
+            Ok(slot) => slot,
+            Err(reason) => {
+                if let Some(conn) = self.conn(id) {
+                    conn.send(&ServerMsg::Refused { reason });
+                }
+                self.drop_conn(id);
+                return false;
+            }
+        };
+        let Some(told) = self.told.give(id, slot.is_some()) else {
+            if info.is_some() {
+                self.roster.disconnect(id);
+            } else {
+                let forced = self.forced_hero().is_some();
+                if let Some(seat) = self.roster.seat_of_mut(id) {
+                    seat.claim = None;
+                    if forced {
+                        seat.hero = None;
+                        seat.pick_locked = false;
+                    }
+                }
+                self.roster.release(id);
+            }
+            self.spectators.retain(|w| w.id != id);
+            self.referees.retain(|&r| r != id);
+            if let Some(conn) = self.conn(id) {
+                conn.send(&ServerMsg::Refused {
+                    reason: RejectReason::NotAdmitted,
+                });
+            }
+            self.drop_conn(id);
+            return false;
+        };
+        let late_warning = self.outside.warned_remaining();
+        if let Some(conn) = self.conn(id) {
+            if slot.is_some() {
+                conn.seat();
+            } else {
+                conn.greet();
+            }
+            conn.send(&ServerMsg::Welcome {
+                player_id: told,
+                slot,
+                tick_rate: rules::TICKS_PER_SECOND as u16,
+                mode: self.opts.mode,
+            });
+            match info {
+                Some(cfg) => conn.send(&ServerMsg::MatchStart { info: cfg.info() }),
+                None => conn.send(&self.scenery),
+            }
+            // A connection that comes after the warning went out (a seat dialing again, a late
+            // spectator) is told what is left, as the others were.
+            if let Some(remaining) = late_warning {
+                conn.send(&ServerMsg::TimeLimitNear {
+                    remaining_secs: wire_seconds(remaining),
+                });
+            }
+        }
+        self.tell_seat_identities(id, slot);
+        true
+    }
+
+    fn admit_greeting(
+        &mut self,
+        id: PlayerId,
+        hello: Greeting,
+        started: bool,
+    ) -> Result<Option<SlotId>, RejectReason> {
+        let Greeting {
+            role,
+            name,
+            key,
+            version,
+            ..
+        } = hello;
+        match self.admit(role, key.as_ref()) {
+            None => Err(RejectReason::NotAdmitted),
+            Some(Admission::AnySeat) => self
+                .client_version(role, version)
+                .and_then(|version| self.any_seat(id, role, name, version, key, started))
+                .map(Some),
+            Some(Admission::Seat(slot)) => {
+                let reserved = &self.opts.reserved[usize::from(slot.0)];
+                let name = reserved.name.clone();
+                let version = match &reserved.version {
+                    crate::lobby::VersionSource::Fixed(version) => Ok(version.clone()),
+                    crate::lobby::VersionSource::Client => self.client_version(role, version),
+                };
+                version
+                    .and_then(|version| self.take_seat(id, role, slot, name, version))
+                    .map(|()| Some(slot))
+            }
+            Some(Admission::Watch(watch)) => self
+                .client_version(role, version)
+                .and_then(|_| self.watch(id, watch, &name))
+                .map(|()| None),
+            Some(Admission::Referee) => self.client_version(role, version).map(|_| {
+                self.referees.push(id);
+                None
+            }),
+        }
+    }
+
+    fn client_version(
+        &self,
+        role: Role,
+        version: Option<String>,
+    ) -> Result<Option<String>, RejectReason> {
+        if version.is_some() && role != Role::Bot {
+            return Err(RejectReason::VersionNotAllowed);
+        }
+        if version
+            .as_deref()
+            .is_some_and(|version| !dotaoss_proto::valid_version(version))
+        {
+            return Err(RejectReason::BadVersion);
+        }
+        Ok(version)
+    }
+
+    /// An unreserved seat: the one the key claimed before, else in the lobby
+    /// the first open one, which the key, if any, then claims. Seats are not
+    /// handed out mid-match to whoever asks.
+    fn any_seat(
+        &mut self,
+        id: PlayerId,
+        role: Role,
+        name: String,
+        version: Option<String>,
+        key: Option<SeatKey>,
+        started: bool,
+    ) -> Result<SlotId, RejectReason> {
+        if let Some(slot) = key.as_ref().and_then(|key| self.roster.seat_for_claim(key)) {
+            return self.take_seat(id, role, slot, name, version).map(|()| slot);
+        }
+        if started {
+            return Err(RejectReason::NotAdmitted);
+        }
+        let forced = self.forced_hero();
+        let seat = self
+            .roster
+            .free_seat_mut()
+            .ok_or(RejectReason::NotAdmitted)?;
+        seat.hold(id, name, role, version);
+        seat.claim = key;
+        seat.force(forced);
+        Ok(seat.slot)
+    }
+
+    /// Registers a spectator, unless the seat its key opens already admitted
+    /// as many as it may.
+    fn watch(&mut self, id: PlayerId, watch: Watch, name: &str) -> Result<(), RejectReason> {
+        if let Watch::Seat(slot) = watch {
+            if self.has_left(slot) {
+                return Err(RejectReason::NotAdmitted);
+            }
+            let watching = self.spectators.iter().filter(|w| w.watch == watch).count();
+            if watching >= self.opts.max_spectators_per_seat {
+                return Err(RejectReason::NotAdmitted);
+            }
+        } else if let Some(reason) = self.no_room_to_watch(id) {
+            eprintln!("dotaoss_server: player {} may not watch: {reason}", id.0);
+            return Err(RejectReason::NotAdmitted);
+        }
+        self.spectators.push(Watcher {
+            id,
+            watch,
+            name: dotaoss_core::clean_name(name),
+            needs_neutral_sync: true,
+        });
+        Ok(())
+    }
+
+    /// Why a keyless watcher would be one too many, if it would: watchers are
+    /// never let go for room, so their source holds [`MAX_WATCHERS_PER_GROUP`]
+    /// of them at most in each of its groups, and all of them take a share of
+    /// [`ServerOpts::max_connections`] at most ([`STRANGERS_SHARE_DIVISOR`]).
+    ///
+    /// [`MAX_WATCHERS_PER_GROUP`]: crate::net::MAX_WATCHERS_PER_GROUP
+    fn no_room_to_watch(&self, id: PlayerId) -> Option<&'static str> {
+        let keyless = || {
+            self.spectators
+                .iter()
+                .filter(|w| !w.watch.locked())
+                .filter_map(|w| self.conn(w.id))
+        };
+        if let Some(most) = self.opts.max_connections
+            && keyless().count() >= (most / STRANGERS_SHARE_DIVISOR).max(1)
+        {
+            return Some("the watchers fill their share of the connections");
+        }
+        let peer = self.conn(id).and_then(|c| c.peer)?;
+        crate::net::over_watchers_bound(peer, keyless().filter_map(|c| c.peer))
+            .then_some("its address holds as many watchers as it may")
+    }
+
+    /// Seats a connection in a seat its key entitles it to, unless it left for good or a live
+    /// connection holds it. A disconnection alone lets the seat be taken back.
+    fn take_seat(
+        &mut self,
+        id: PlayerId,
+        role: Role,
+        slot: SlotId,
+        name: String,
+        version: Option<String>,
+    ) -> Result<(), RejectReason> {
+        if self.has_left(slot) {
+            return Err(RejectReason::NotAdmitted);
+        }
+        let forced = self.forced_hero();
+        let seat = &mut self.roster.seats[usize::from(slot.0)];
+        if seat.player.is_some() {
+            return Err(RejectReason::SeatHeld);
+        }
+        seat.hold(id, name, role, version);
+        seat.force(forced);
+        self.sync_cm_roster();
+        Ok(())
+    }
+
+    /// The hero every seat is given when the pool names one and two seats may hold the same: a
+    /// forced pick, as Dota's modes with one hero make, so nobody chooses.
+    fn forced_hero(&self) -> Option<HeroId> {
+        match self.allowed_heroes().as_slice() {
+            [only] if self.opts.same_heroes => Some(*only),
+            _ => None,
+        }
+    }
+
+    /// When a lobby opened at `opened` starts the match whoever is ready, and
+    /// when it gives up on a match nobody joined; none for a wait too long to
+    /// reach.
+    fn lobby_deadlines(&self, opened: Instant) -> (Option<Instant>, Option<Instant>) {
+        let start_by = self
+            .opts
+            .start_after
+            .and_then(|after| opened.checked_add(after));
+        let abandon_by = (self.opts.abandon_unjoined)
+            .then(|| self.opts.start_after.unwrap_or(UNJOINED_AFTER))
+            .and_then(|after| opened.checked_add(after));
+        (start_by, abandon_by)
+    }
+
+    /// Collects seats and picks until everyone is ready, or until the time
+    /// set for it runs out. Abandoned when the time ran out with no seat held
+    /// and such a match is to be abandoned; aborted when the service ends it.
+    fn lobby_phase(&mut self) -> Lobby {
+        let (start_by, mut abandon_by) = self.lobby_deadlines(self.started);
+        loop {
+            #[cfg(test)]
+            if let Some(hold) = &self.hold {
+                use std::sync::atomic::Ordering::SeqCst;
+                let held = hold.held.load(SeqCst);
+                hold.holding.store(held, SeqCst);
+                if held {
+                    self.drop_strangers(self.clock.live_now());
+                    std::thread::sleep(Duration::from_millis(1));
+                    continue;
+                }
+            }
+            if let Some(ended) = self.lobby_turn() {
+                return ended;
+            }
+            let now = self.clock.now();
+            let deadline = start_by
+                .into_iter()
+                .chain(abandon_by)
+                .chain(self.pick_clock.due())
+                .chain(self.next_cm_due(now))
+                .chain(self.next_lobby_flush_due())
+                .chain(self.outside_looks_again(now))
+                .min();
+            let Some(event) = self.lobby_event(deadline) else {
+                if let Some(ended) = self.expire_lobby(self.clock.now(), start_by, &mut abandon_by)
+                {
+                    return ended;
+                }
+                continue;
+            };
+            if let Some(ended) = self.drain_lobby_batch(event) {
+                return ended;
+            }
+        }
+    }
+
+    fn lobby_turn(&mut self) -> Option<Lobby> {
+        if let Some(reason) = self.outside_ends() {
+            return Some(Lobby::Aborted(reason));
+        }
+        if self.left_during_picks() {
+            return Some(Lobby::Abandoned { absent: Vec::new() });
+        }
+        if self.run_pick_clock(self.clock.now()) {
+            return Some(self.close_lobby());
+        }
+        self.flush_lobby();
+        None
+    }
+
+    fn expire_lobby(
+        &mut self,
+        now: Instant,
+        start_by: Option<Instant>,
+        abandon_by: &mut Option<Instant>,
+    ) -> Option<Lobby> {
+        if abandon_by.is_some_and(|by| now >= by) {
+            let absent = self.roster.absent(&self.opts.reserved);
+            if !self.roster.anyone_seated() || !absent.is_empty() {
+                eprintln!(
+                    "dotaoss_server: the lobby ran out of time with {} reserved seat(s) not held; the match is abandoned",
+                    absent.len()
+                );
+                return Some(Lobby::Abandoned { absent });
+            }
+            *abandon_by = None;
+        }
+        if start_by.is_some_and(|by| now >= by) {
+            if let Some(draft) = self.cm_draft.as_mut() {
+                while !draft.is_complete() {
+                    let Some(step) = draft.next_clock_boundary_ms() else {
+                        break;
+                    };
+                    draft.advance(step.max(1));
+                }
+                self.sync_cm_roster();
+            }
+            let default = self.opts.resolved_rules().default_hero;
+            self.draw_missing_picks(self.pick_clock.late_secs(now), default);
+            return Some(self.close_lobby());
+        }
+        None
+    }
+
+    fn drain_lobby_batch(&mut self, first: NetEvent) -> Option<Lobby> {
+        self.hear_in_lobby(first);
+        if self.left_during_picks() {
+            return Some(Lobby::Abandoned { absent: Vec::new() });
+        }
+        for _ in 0..MAX_LOBBY_DRAIN {
+            if self.run_pick_clock(self.clock.now()) {
+                return Some(self.close_lobby());
+            }
+            let Ok(next) = self.rx.try_recv() else {
+                break;
+            };
+            self.hear_in_lobby(next);
+            if self.left_during_picks() {
+                return Some(Lobby::Abandoned { absent: Vec::new() });
+            }
+        }
+        self.flush_lobby();
+        None
+    }
+
+    /// One event of the lobby, heard and recorded.
+    fn hear_in_lobby(&mut self, event: NetEvent) {
+        if let Some((id, msg)) = self.hear(event, false) {
+            self.lobby_message(id, msg);
+            let mut replay = std::mem::replace(&mut self.replay, ReplayWriter::disabled());
+            self.record_heard(&mut replay);
+            self.replay = replay;
+        }
+    }
+
+    /// Whether a seat left for good during the picks: the match is cancelled.
+    fn left_during_picks(&self) -> bool {
+        let Some(left) = self.left.first() else {
+            return false;
+        };
+        eprintln!(
+            "dotaoss_server: seat {} left for good during the picks; the match is cancelled",
+            left.slot.0
+        );
+        true
+    }
+
+    /// The lobby closes: what was already said in it is heard in it first, so a LeaveGame
+    /// queued behind the last readiness cancels the match instead of forfeiting one that never
+    /// began. Then the match's configuration, or none when a seat left.
+    fn close_lobby(&mut self) -> Lobby {
+        let clock_before = self.pick_clock;
+        for _ in 0..MAX_LOBBY_DRAIN {
+            let Ok(event) = self.rx.try_recv() else {
+                break;
+            };
+            self.hear_in_lobby(event);
+            if self.left_during_picks() {
+                return Lobby::Abandoned { absent: Vec::new() };
+            }
+        }
+        self.flush_lobby_before_close(clock_before);
+        Lobby::Match(Box::new(self.build_config()))
+    }
+
+    /// What the service asks of the server now: the warning of the time limit is told to every
+    /// connection here, once; the reason to end the match, if there is one, is the answer.
+    fn outside_ends(&mut self) -> Option<AbortReason> {
+        match self.outside.ask(self.outside.elapsed()) {
+            Ask::Nothing => None,
+            Ask::Warn { remaining } => {
+                eprintln!(
+                    "dotaoss_server: the time limit is {} s away; the players are told",
+                    remaining.as_secs()
+                );
+                self.broadcast(&ServerMsg::TimeLimitNear {
+                    remaining_secs: wire_seconds(remaining),
+                });
+                None
+            }
+            Ask::End(reason) => {
+                eprintln!("dotaoss_server: the match is ended from outside: {reason:?}");
+                Some(reason)
+            }
+        }
+    }
+
+    /// When the lobby has to look at what the service asks again, if it watches anything.
+    /// The time given as `now` is the caller's own: the lobby's clock in the lobby, the wall
+    /// clock for the match's waits.
+    fn outside_looks_again(&self, now: Instant) -> Option<Instant> {
+        let after = self.outside.look_again_in(self.outside.elapsed())?;
+        now.checked_add(after)
+    }
+
+    /// One message in the lobby.
+    fn lobby_message(&mut self, id: PlayerId, msg: ClientMsg) {
+        let msg = match Greeting::from_message(msg) {
+            Ok(hello) => {
+                if !self.greeted(id) && self.greet(id, hello, None) {
+                    self.lobby_after_hello(id);
+                }
+                return;
+            }
+            Err(other) => {
+                if !self.greeted(id) {
+                    self.drop_conn(id);
+                    return;
+                }
+                other
+            }
+        };
+        match msg {
+            ClientMsg::Hello { .. } | ClientMsg::HelloVersion { .. } => unreachable!(),
+            ClientMsg::PickHero { hero } => {
+                if self.opts.rules == RulePreset::CaptainsMode {
+                    let now = self.clock.now();
+                    let ticked = self.advance_cm_clock(now);
+                    let assigned =
+                        self.roster
+                            .seat_of(id)
+                            .map(|seat| seat.slot)
+                            .is_some_and(|slot| {
+                                self.cm_draft
+                                    .as_mut()
+                                    .is_some_and(|draft| draft.assign_hero(slot, hero))
+                            });
+                    if assigned {
+                        self.sync_cm_roster();
+                    }
+                    if ticked || assigned {
+                        self.broadcast_lobby();
+                    }
+                } else {
+                    // A pick of nobody, of a hero not allowed or after the pick
+                    // was locked leaves whatever was picked before.
+                    let clock = self.pick_clock;
+                    if self.allows(hero)
+                        && self.roster.pick(
+                            id,
+                            hero,
+                            self.opts.same_heroes,
+                            clock.late_secs(self.clock.now()),
+                            clock.is_past_selection(),
+                        )
+                    {
+                        self.broadcast_lobby();
+                    }
+                }
+            }
+            ClientMsg::SetReady(ready) => {
+                if self.opts.rules != RulePreset::CaptainsMode && self.roster.set_ready(id, ready) {
+                    self.broadcast_lobby();
+                }
+            }
+            ClientMsg::SetCaptain { slot } => {
+                if self.opts.rules == RulePreset::CaptainsMode {
+                    let now = self.clock.now();
+                    let ticked = self.advance_cm_clock(now);
+                    let changed =
+                        self.roster
+                            .seat_of(id)
+                            .map(|seat| seat.slot)
+                            .is_some_and(|sender| {
+                                self.cm_draft
+                                    .as_mut()
+                                    .is_some_and(|draft| draft.set_captain(sender, slot))
+                            });
+                    if ticked || changed {
+                        self.broadcast_lobby();
+                    }
+                }
+            }
+            ClientMsg::CmBan { hero } => {
+                if self.opts.rules == RulePreset::CaptainsMode {
+                    let now = self.clock.now();
+                    let ticked = self.advance_cm_clock(now);
+                    let changed =
+                        self.roster
+                            .seat_of(id)
+                            .map(|seat| seat.slot)
+                            .is_some_and(|sender| {
+                                self.cm_draft
+                                    .as_mut()
+                                    .is_some_and(|draft| draft.ban(sender, hero))
+                            });
+                    if ticked || changed {
+                        self.broadcast_lobby();
+                    }
+                }
+            }
+            ClientMsg::CmPick { hero } => {
+                if self.opts.rules == RulePreset::CaptainsMode {
+                    let now = self.clock.now();
+                    let ticked = self.advance_cm_clock(now);
+                    let changed =
+                        self.roster
+                            .seat_of(id)
+                            .map(|seat| seat.slot)
+                            .is_some_and(|sender| {
+                                self.cm_draft
+                                    .as_mut()
+                                    .is_some_and(|draft| draft.pick(sender, hero))
+                            });
+                    if ticked || changed {
+                        self.broadcast_lobby();
+                    }
+                }
+            }
+            ClientMsg::Say(line) => self.say(id, line, None),
+            ClientMsg::Compress(_) => self.compress(id),
+            ClientMsg::Catalogue(told) => self.hear_catalogue(id, told, None),
+            // A seat left for good before the match begins: nobody plays it, as Dota cancels a
+            // match abandoned during hero selection.
+            ClientMsg::LeaveGame => {
+                if let Some(seat) = self.roster.seat_of(id) {
+                    self.depart(seat.slot, 0);
+                }
+            }
+            ClientMsg::Order { .. }
+            | ClientMsg::Ack { .. }
+            | ClientMsg::ViewAs { .. }
+            | ClientMsg::Camera(_)
+            | ClientMsg::Pong
+            | ClientMsg::Probe { .. }
+            | ClientMsg::Pause
+            | ClientMsg::Unpause => {}
+        }
+    }
+
+    /// Whether a seat may pick this hero.
+    fn allows(&self, hero: HeroId) -> bool {
+        dotaoss_core::hero_def(hero).is_some()
+            && self
+                .opts
+                .heroes
+                .as_ref()
+                .is_none_or(|heroes| heroes.contains(&hero))
+    }
+
+    /// The next thing the network says in the lobby, or nothing once the
+    /// lobby's time is up. Connections that never said Hello are let go
+    /// meanwhile.
+    fn lobby_event(&mut self, deadline: Option<Instant>) -> Option<NetEvent> {
+        loop {
+            self.drop_strangers(self.clock.live_now());
+            let now = self.clock.now();
+            if deadline.is_some_and(|deadline| now >= deadline) {
+                return None;
+            }
+            // A stranger's deadline is the wall clock's, as its connection's opening is.
+            let wait = deadline
+                .map(|deadline| deadline.saturating_duration_since(now))
+                .into_iter()
+                .chain(
+                    self.next_stranger_deadline()
+                        .map(|due| due.saturating_duration_since(self.clock.live_now())),
+                )
+                .chain(self.poll())
+                .min();
+            let Some(wait) = wait else {
+                return self.rx.recv().ok();
+            };
+            match self.rx.recv_timeout(wait) {
+                Ok(event) => return Some(event),
+                // What a test holds changed without an event: the lobby looks at it again.
+                Err(RecvTimeoutError::Timeout) if self.poll().is_some() => return None,
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => return None,
+            }
+        }
+    }
+
+    /// The longest a wait for an event may last: what a test holds, a manual clock or the lobby's
+    /// hold, changes without an event, and the lobby looks at it again this soon.
+    fn poll(&self) -> Option<Duration> {
+        #[cfg(test)]
+        if self.hold.is_some() {
+            return Some(Duration::from_millis(2));
+        }
+        self.clock.poll()
+    }
+
+    /// Starts, advances and ends the clock before the match as the time
+    /// passes and the seats lock in; true once the match is to begin.
+    fn run_pick_clock(&mut self, now: Instant) -> bool {
+        let before = self.pick_clock;
+        let start = loop {
+            if self.pick_clock == PickClock::Waiting {
+                self.close_to_seated();
+            }
+            match self.pick_clock {
+                PickClock::Waiting if self.roster.all_held() => {
+                    if self.opts.rules == RulePreset::CaptainsMode {
+                        self.start_captains_mode(now);
+                    } else {
+                        self.pick_clock = PickClock::start(now, self.opts.pick_time);
+                    }
+                }
+                PickClock::CaptainsMode => {
+                    if self.advance_cm_clock(now) {
+                        self.broadcast_lobby();
+                    }
+                    if self
+                        .cm_draft
+                        .as_ref()
+                        .is_some_and(CaptainsModeDraft::is_complete)
+                    {
+                        self.sync_cm_roster();
+                        self.begin_tactical(now);
+                    } else {
+                        break false;
+                    }
+                }
+                PickClock::Selecting { .. } | PickClock::Late { .. }
+                    if self.roster.all_locked_in() =>
+                {
+                    self.begin_tactical(now);
+                }
+                PickClock::Selecting { ends } if now >= ends => {
+                    for seat in &mut self.roster.seats {
+                        seat.pick_locked |= seat.hero.is_some();
+                    }
+                    if self.roster.all_picked() {
+                        self.begin_tactical(now);
+                    } else {
+                        self.pick_clock = PickClock::run_out(ends, self.opts.pick_penalty_time);
+                    }
+                }
+                PickClock::Late { ends, .. } if now >= ends => {
+                    let late = self
+                        .pick_clock
+                        .late_secs(self.pick_clock.due().unwrap_or(now));
+                    self.draw_missing_picks(late, None);
+                    self.begin_tactical(now);
+                }
+                PickClock::Tactical { ends } if now >= ends || self.roster.only_bots() => {
+                    break true;
+                }
+                _ => break false,
+            }
+        };
+        if self.pick_clock != before && !start {
+            self.broadcast_lobby();
+        }
+        if start {
+            self.flush_lobby_before_close(before);
+        }
+        start
+    }
+
+    /// Initializes the Captains Mode draft once all 10 seats are held.
+    fn start_captains_mode(&mut self, now: Instant) {
+        let cm_seed = self.secrets.hero_stream().next_u64();
+        let cfg = self
+            .cm_config_override
+            .unwrap_or_else(|| CaptainsModeConfig::from_seed(cm_seed));
+        let radiant_slots: Vec<SlotId> = self
+            .roster
+            .seats
+            .iter()
+            .filter(|s| s.team == Team::Radiant)
+            .map(|s| s.slot)
+            .collect();
+        let dire_slots: Vec<SlotId> = self
+            .roster
+            .seats
+            .iter()
+            .filter(|s| s.team == Team::Dire)
+            .map(|s| s.slot)
+            .collect();
+        let draft = CaptainsModeDraft::new(
+            cfg,
+            cm_seed,
+            self.allowed_heroes(),
+            &radiant_slots,
+            &dire_slots,
+        )
+        .expect("captains mode options were validated by check_opts");
+        self.cm_draft = Some(draft);
+        self.cm_last_tick = Some(now);
+        self.pick_clock = PickClock::CaptainsMode;
+    }
+
+    /// Advances the active Captains Mode draft clock to `now`. Returns `true` if the lobby
+    /// should broadcast updated CM state (phase transition, auto-action, or periodic timer tick).
+    fn advance_cm_clock(&mut self, now: Instant) -> bool {
+        if self.pick_clock != PickClock::CaptainsMode {
+            return false;
+        }
+        let Some(draft) = self.cm_draft.as_mut() else {
+            return false;
+        };
+        let last = self.cm_last_tick.get_or_insert(now);
+        let elapsed_ms =
+            u32::try_from(now.saturating_duration_since(*last).as_millis()).unwrap_or(u32::MAX);
+        let mut changed = false;
+        if elapsed_ms > 0 {
+            *last += Duration::from_millis(u64::from(elapsed_ms));
+            changed = draft.advance(elapsed_ms);
+        }
+        let complete = draft.is_complete();
+        if changed || complete {
+            self.sync_cm_roster();
+        }
+        changed
+            || self.last_lobby_flush.is_none_or(|flushed| {
+                now.saturating_duration_since(flushed) >= CM_TICK_BROADCAST_INTERVAL
+            })
+    }
+
+    /// Mirrors any hero assignments made by `cm_draft` into the server's lobby roster.
+    fn sync_cm_roster(&mut self) {
+        let Some(draft) = self.cm_draft.as_ref() else {
+            return;
+        };
+        for seat in &mut self.roster.seats {
+            if let Some(hero) = draft.assigned_hero(seat.slot) {
+                seat.hero = Some(hero);
+                seat.pick_locked = true;
+                seat.ready = true;
+            }
+        }
+    }
+
+    /// Next instant at which the Captains Mode clock hits a phase/reserve boundary or periodic
+    /// countdown broadcast.
+    fn next_cm_due(&self, now: Instant) -> Option<Instant> {
+        if self.pick_clock != PickClock::CaptainsMode {
+            return None;
+        }
+        let draft = self.cm_draft.as_ref()?;
+        let last = self.cm_last_tick?;
+        let boundary_ms = draft.next_clock_boundary_ms()?;
+        let boundary_due = last + Duration::from_millis(u64::from(boundary_ms));
+        let tick_due = self
+            .last_lobby_flush
+            .map_or(now, |flushed| flushed + CM_TICK_BROADCAST_INTERVAL);
+        Some(boundary_due.min(tick_due))
+    }
+
+    /// With a seated start, closes the roster to the players seated once they are all ready; the
+    /// order delays, one per seat, go with the seats dropped.
+    fn close_to_seated(&mut self) {
+        if self.opts.seated_start && self.roster.close_to_seated() {
+            self.opts.order_delays.truncate(self.roster.seats.len());
+        }
+    }
+
+    /// Every pick is final: the tactical phase begins.
+    fn begin_tactical(&mut self, now: Instant) {
+        for seat in &mut self.roster.seats {
+            seat.pick_locked = true;
+        }
+        self.pick_clock = PickClock::Tactical {
+            ends: now + self.opts.tactical_time,
+        };
+    }
+
+    fn flush_lobby_before_close(&mut self, clock_before: PickClock) {
+        let clock =
+            if matches!(self.pick_clock, PickClock::Tactical { .. }) && self.roster.only_bots() {
+                clock_before
+            } else {
+                self.pick_clock
+            };
+        self.force_flush_lobby_for(clock);
+    }
+
+    /// Resolves unpicked seats from the allowed heroes that are still free. An operator-forced
+    /// start can prefer the rules' default hero. Each seat consumes one draw, including seats
+    /// with a pick, so skipping a draw never shifts the next seat's result.
+    fn draw_missing_picks(&mut self, late_secs: u32, default: Option<HeroId>) {
+        let mut rng = self.secrets.hero_stream();
+        for at in 0..self.roster.seats.len() {
+            let draw = rng.next_u32() as usize;
+            if self.roster.seats[at].hero.is_some() {
+                continue;
+            }
+            let free: Vec<HeroId> = self
+                .allowed_heroes()
+                .into_iter()
+                .filter(|h| self.opts.same_heroes || !self.roster.holds(*h))
+                .collect();
+            let hero = default
+                .filter(|hero| free.contains(hero))
+                .unwrap_or(free[draw % free.len()]);
+            let seat = &mut self.roster.seats[at];
+            seat.hero = Some(hero);
+            seat.pick_locked = true;
+            seat.late_secs = late_secs;
+            seat.ready = seat.player.is_some();
+        }
+    }
+
+    /// The heroes a seat may pick.
+    fn allowed_heroes(&self) -> Vec<HeroId> {
+        match &self.opts.heroes {
+            None => (0..dotaoss_core::HEROES.len() as u16).map(HeroId).collect(),
+            Some(heroes) => heroes.clone(),
+        }
+    }
+
+    fn build_config(&self) -> MatchConfig {
+        MatchConfig {
+            match_id: self.secrets.match_id,
+            master_key: self.secrets.master_key,
+            stream: self.secrets.stream,
+            picks: self.roster.picks(),
+            map: self.opts.map,
+            mode: self.opts.mode,
+            ack_timeout_ticks: self.opts.ack_timeout_ticks,
+            cheats: self.opts.cheats,
+            immortal_structures: self.opts.immortal_structures,
+            immortal_heroes: self.opts.immortal_heroes,
+            neutral_items: self.opts.neutral_items,
+            death_limit_override: None,
+            fixed_respawn_override: None,
+            skip_fountain_linger: false,
+            rules: self.opts.resolved_rules(),
+            spawn_modifiers: Vec::new(),
+            // Trusted local setup only: a served match, a launcher's or a
+            // matchmaking service's, never carries an economic event.
+            economy_events: Vec::new(),
+            catalogue: self.shared_catalogue(),
+            starting_gold_lost: self
+                .roster
+                .seats
+                .iter()
+                .filter(|s| s.late_secs > 0)
+                .map(|s| {
+                    (
+                        s.slot,
+                        i32::try_from(s.late_secs)
+                            .unwrap_or(i32::MAX)
+                            .saturating_mul(rules::PICK_PENALTY_GOLD_PER_SEC)
+                            .min(rules::STARTING_GOLD),
+                    )
+                })
+                .collect(),
+        }
+    }
+
+    /// Runs the match to its end; a setup the match rules refuse ends the server with that
+    /// refusal, before anything is told or recorded.
+    fn match_phase(&mut self, mut cfg: MatchConfig) -> std::io::Result<MatchEnd> {
+        let mut world = self.create_world(&mut cfg)?;
+        let mut replay = std::mem::replace(&mut self.replay, ReplayWriter::disabled());
+        let end = self.play_match(&cfg, &mut world, &mut replay);
+        let replay_truncated = replay.finish();
+        let end = with_truncated(end, replay_truncated);
+        // The service hears of the end now, its replay closed whole, whatever the players do next.
+        let decided_at = self.outside.elapsed();
+        self.outside.tell(&end);
+        // A fallen Ancient (a match decided in the world, not given away) is shown to its end by
+        // every client: the world stands as it fell, and each player is let go when its client
+        // has shown it.
+        if matches!(
+            end,
+            MatchEnd::Over {
+                winner: Team::Radiant | Team::Dire,
+                left: None,
+                ..
+            }
+        ) {
+            self.linger(decided_at);
+        }
+        self.close_all();
+        Ok(end)
+    }
+
+    fn create_world(&self, cfg: &mut MatchConfig) -> std::io::Result<World> {
+        cfg.validate().map_err(|error| {
+            std::io::Error::other(format!("the match setup was refused: {error}"))
+        })?;
+        if self.ability_draft {
+            let kits = crate::game::apply_auto_ability_draft(cfg).map_err(std::io::Error::other)?;
+            World::new_ability_draft(cfg, &kits).map_err(|error| {
+                std::io::Error::other(format!("the match setup was refused: {error}"))
+            })
+        } else {
+            Ok(World::for_match(cfg, cfg.rng()))
+        }
+    }
+
+    fn play_match(
+        &mut self,
+        cfg: &MatchConfig,
+        world: &mut World,
+        replay: &mut ReplayWriter,
+    ) -> MatchEnd {
+        let (mut pace, mut inbox) = self.begin_match(cfg, world, replay);
+        self.run_ticks(cfg, world, replay, &mut pace, &mut inbox)
+    }
+
+    fn begin_match(
+        &mut self,
+        cfg: &MatchConfig,
+        world: &World,
+        replay: &mut ReplayWriter,
+    ) -> (Pace, Inbox) {
+        let start = ServerMsg::MatchStart { info: cfg.info() };
+        self.broadcast(&start);
+        replay.record(&ReplayRecord::Msg(start));
+        self.record_identities(replay);
+        let period = Duration::from_nanos(1_000_000_000 / u64::from(self.opts.tick_rate.max(1)));
+        let pace = Pace {
+            started: self.clock.live_now(),
+            period,
+            ack_timeout: period * self.opts.ack_timeout_ticks.max(1),
+            now: None,
+        };
+        let inbox = Inbox {
+            line: DelayLine::new(cfg, &self.opts.order_delays)
+                .expect("check_opts checked the order delays"),
+            acks: AckLedger::new(self.roster.seats.len()),
+            pause: Default::default(),
+            cameras: [None; dotaoss_proto::limits::MAX_SEATS],
+            handles: Handles::new(cfg, world),
+            seated: self
+                .roster
+                .seats
+                .iter()
+                .map(|s| s.player.is_some())
+                .collect(),
+            views: TickViews::default(),
+        };
+        (pace, inbox)
+    }
+
+    fn run_ticks(
+        &mut self,
+        cfg: &MatchConfig,
+        world: &mut World,
+        replay: &mut ReplayWriter,
+        pace: &mut Pace,
+        inbox: &mut Inbox,
+    ) -> MatchEnd {
+        let mut state = TurnState::default();
+        loop {
+            if let Some(end) = self.tick_turn(cfg, world, replay, pace, inbox, &mut state) {
+                return end;
+            }
+        }
+    }
+
+    fn tick_turn(
+        &mut self,
+        cfg: &MatchConfig,
+        world: &mut World,
+        replay: &mut ReplayWriter,
+        pace: &mut Pace,
+        inbox: &mut Inbox,
+        state: &mut TurnState,
+    ) -> Option<MatchEnd> {
+        if let Some(slot) = world.debug_pause_request.take()
+            && let Some(team) = world.seat(slot).map(|seat| seat.team)
+        {
+            inbox.pause.start_debug(slot, team, pace.now());
+            self.update_pause(world, &mut inbox.pause, pace, replay);
+        }
+        if matches!(self.clock, Clock::Driven(_)) {
+            let since = state.waiting_since.unwrap_or(pace.started);
+            let due = self.gather_deadline(world, inbox, pace, since);
+            if !self.turn_ready(world, inbox, pace.now(), due) {
+                return None;
+            }
+            state.waiting_since = Some(pace.now());
+        } else if let Some(reason) = self.gather_input(world, cfg, inbox, pace, replay) {
+            return Some(self.abort_match(reason, world, cfg, replay));
+        }
+        self.record_heard(replay);
+        for left in &self.left[state.recorded_leaves..] {
+            replay.record(&ReplayRecord::Leave {
+                tick: left.tick,
+                slot: left.slot,
+            });
+        }
+        state.recorded_leaves = self.left.len();
+        let forfeit = self.forfeit(inbox);
+        if world.victor().is_none()
+            && forfeit.is_none()
+            && self.deserted(&mut state.empty_since, pace.now())
+        {
+            eprintln!("dotaoss_server: every seat is empty; the match is abandoned");
+            return Some(MatchEnd::Abandoned {
+                leaves: self.left.clone(),
+                absent: Vec::new(),
+            });
+        }
+        let was_paused = inbox.pause.active.is_some();
+        let paused = self.update_pause(world, &mut inbox.pause, pace, replay);
+        if (paused || was_paused) && forfeit.is_none() {
+            return None;
+        }
+        for left in &self.left[state.applied_leaves..] {
+            world.abandon_seat(left.slot);
+        }
+        state.applied_leaves = self.left.len();
+        if !paused {
+            self.advance_match_tick(world, inbox, replay, &mut state.refused);
+        }
+        let decided = world
+            .victor()
+            .map(|winner| (winner, None))
+            .or_else(|| forfeit.map(|(winner, slot)| (winner, Some(slot))));
+        decided.map(|(winner, left)| self.finish_match(world, cfg, replay, winner, left))
+    }
+
+    fn advance_match_tick(
+        &mut self,
+        world: &mut World,
+        inbox: &mut Inbox,
+        replay: &mut ReplayWriter,
+        refused: &mut Vec<RefusedOrder>,
+    ) {
+        let before = world.tick;
+        let (commands, events) = inbox.line.advance(world, refused);
+        for seat in &mut self.roster.seats {
+            if let Some(current) = world.seat(seat.slot) {
+                seat.team = current.team;
+                seat.hero = Some(current.hero);
+            }
+        }
+        self.world_tick.store(world.tick, Ordering::Relaxed);
+        self.refuse(refused);
+        let taken: Vec<SlotOrder> = commands.iter().map(Command::told).collect();
+        if world.tick != before || !commands.is_empty() {
+            replay.record(&ReplayRecord::Orders {
+                tick: world.tick,
+                orders: taken.clone(),
+            });
+        }
+        if world.tick != before {
+            let told = Told {
+                line: &inbox.line,
+                handles: &mut inbox.handles,
+                acks: &mut inbox.acks,
+                events: &events,
+                taken: &taken,
+                views: &mut inbox.views,
+            };
+            if let Some(held) = self.publish_tick(world, told, replay) {
+                self.feed_late(held);
+            }
+        }
+    }
+
+    fn finish_match(
+        &mut self,
+        world: &World,
+        cfg: &MatchConfig,
+        replay: &mut ReplayWriter,
+        winner: Team,
+        left: Option<SlotId>,
+    ) -> MatchEnd {
+        let mut stats = world.match_stats();
+        stats.leaves = self.left.clone();
+        let over = ServerMsg::MatchOver {
+            winner,
+            stats: stats.clone(),
+        };
+        replay.record(&ReplayRecord::Msg(over.clone()));
+        self.show_late_the_end();
+        self.broadcast(&over);
+        let picks = cfg.picks.clone();
+        MatchEnd::Over {
+            winner,
+            report: MatchReport { picks, stats },
+            left: left.map(|slot: SlotId| slot.0),
+            replay_truncated: false,
+        }
+    }
+
+    /// Keeps the connections of a match that is over until each has left, at most the outside's
+    /// linger from the decision (`decided_at`, on the outside's clock), or until the service asks
+    /// the server to stop. What the network says is heard (a peer that leaves is let go), but
+    /// nothing the peers say changes anything any more, and a newcomer is turned away.
+    fn linger(&mut self, decided_at: Duration) {
+        let until = decided_at.saturating_add(self.outside.linger());
+        while self.watched(until) {
+            let now = Instant::now();
+            self.drop_strangers(now);
+            let linger_due = now + until.saturating_sub(self.outside.elapsed());
+            let wake = linger_due
+                .min(self.outside_looks_again(now).unwrap_or(linger_due))
+                .min(self.next_stranger_deadline().unwrap_or(linger_due));
+            match self.rx.recv_timeout(wake.saturating_duration_since(now)) {
+                Ok(NetEvent::Connected(stream)) => drop(stream),
+                Ok(NetEvent::Disconnected(id)) => {
+                    self.parting.retain(|conn| conn.id != id);
+                    self.lose_conn(id);
+                }
+                Ok(NetEvent::Breached(id, _)) => self.drop_conn(id),
+                Ok(NetEvent::Msg(..))
+                | Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => {}
+            }
+        }
+    }
+
+    /// Whether somebody who said Hello is still connected, within the linger and with no request
+    /// to stop.
+    fn watched(&self, until: Duration) -> bool {
+        !self.outside.stop_asked()
+            && self.outside.elapsed() < until
+            && self.conns.iter().any(|conn| self.greeted(conn.id))
+    }
+
+    /// The service ends the match: everybody is told and shown the last tick, the replay gets
+    /// the same word, and the match is reported as far as it went.
+    fn abort_match(
+        &mut self,
+        reason: AbortReason,
+        world: &World,
+        cfg: &MatchConfig,
+        replay: &mut ReplayWriter,
+    ) -> MatchEnd {
+        let mut stats = world.match_stats();
+        stats.leaves = self.left.clone();
+        let aborted = ServerMsg::MatchAborted {
+            reason,
+            stats: Some(stats.clone()),
+        };
+        replay.record(&ReplayRecord::Msg(aborted.clone()));
+        self.show_late_the_end();
+        self.broadcast(&aborted);
+        MatchEnd::Aborted {
+            reason,
+            report: Some(MatchReport {
+                picks: cfg.picks.clone(),
+                stats,
+            }),
+            replay_truncated: false,
+        }
+    }
+
+    /// A team whose seats, all those held at the start, have left the match for good
+    /// ([`ClientMsg::LeaveGame`]) loses to the other: its opponent, and the first seat of it to
+    /// leave. None when no team, or both, are gone. A seat that is merely disconnected waits.
+    fn forfeit(&self, inbox: &Inbox) -> Option<(Team, SlotId)> {
+        let team_gone = |team: Team| {
+            let mut held = self
+                .roster
+                .seats
+                .iter()
+                .zip(&inbox.seated)
+                .filter(|(seat, held)| **held && seat.team == team)
+                .peekable();
+            held.peek().is_some()
+                && held.all(|(seat, _)| self.left.iter().any(|left| left.slot == seat.slot))
+        };
+        let (loser, winner) = match (team_gone(Team::Radiant), team_gone(Team::Dire)) {
+            (true, false) => (Team::Radiant, Team::Dire),
+            (false, true) => (Team::Dire, Team::Radiant),
+            _ => return None,
+        };
+        let leaver = self.left.iter().find(|left| {
+            self.roster
+                .seats
+                .iter()
+                .any(|s| s.slot == left.slot && s.team == loser)
+        })?;
+        Some((winner, leaver.slot))
+    }
+
+    /// Ends every connection once what is queued for it has gone out.
+    fn close_all(&self) {
+        for conn in &self.conns {
+            conn.close_and_wait();
+        }
+    }
+
+    /// Whether the match is over for want of players: every seat is empty
+    /// and none may be taken back, or every seat has been empty for longer
+    /// than [`ServerOpts::empty_after`]. Otherwise a player who may come back
+    /// keeps an empty match going to its end.
+    fn deserted(&self, empty_since: &mut Option<Instant>, now: Instant) -> bool {
+        if self.remaining_seats().any(|seat| seat.player.is_some()) {
+            *empty_since = None;
+            return false;
+        }
+        if !self.returnable() {
+            return true;
+        }
+        let since = *empty_since.get_or_insert(now);
+        self.opts
+            .empty_after
+            .is_some_and(|after| now.duration_since(since) >= after)
+    }
+
+    /// Holds a tick back for the late spectators and shows them the ticks
+    /// now due.
+    fn feed_late(&mut self, held: HeldTick) {
+        let Some(feed) = &mut self.delayed else {
+            return;
+        };
+        for due in feed.push(held) {
+            self.show_late(&due);
+        }
+    }
+
+    /// Shows the late spectators the last tick at once: the match is over and
+    /// nothing is secret any more.
+    fn show_late_the_end(&mut self) {
+        if let Some(last) = self.delayed.as_mut().and_then(DelayedFeed::take_last) {
+            self.show_late(&last);
+        }
+    }
+
+    /// Shows one held tick to every late spectator through the eyes it
+    /// chose; one watching the whole map is told both seats' orders too.
+    fn show_late(&mut self, held: &HeldTick) {
+        let mut synced = Vec::new();
+        for watcher in self.spectators.iter().filter(|w| w.watch.late()) {
+            let Some(conn) = self.conn(watcher.id) else {
+                continue;
+            };
+            let Some((_, viewing)) = self.sight_of(watcher.id) else {
+                continue;
+            };
+            let at = sight(viewing);
+            if let Some(frame) = &held.frames[at] {
+                if watcher.needs_neutral_sync {
+                    let mut events = held.catchup[at].clone();
+                    events.extend(held.events[at].iter().cloned());
+                    crate::game::perspective::clamp_event_batch(&mut events);
+                    conn.send_tick(frame.clone(), held.tick, events, None);
+                    synced.push(watcher.id);
+                } else {
+                    conn.send_tick(frame.clone(), held.tick, held.events[at].clone(), None);
+                }
+            }
+            if at == 0 && !held.orders.is_empty() {
+                conn.send(&ServerMsg::Orders {
+                    tick: held.tick,
+                    orders: held.orders.clone(),
+                });
+            }
+            for heard in &held.heard {
+                if self.hears_late(watcher.id, heard) {
+                    conn.send_chat(&ServerMsg::Heard(heard.clone()));
+                }
+            }
+        }
+        for id in synced {
+            if let Some(watcher) = self.spectators.iter_mut().find(|w| w.id == id) {
+                watcher.needs_neutral_sync = false;
+            }
+        }
+    }
+
+    /// Seats whose holders have not left for good, whether connected or not.
+    fn remaining_seats(&self) -> impl Iterator<Item = &RosterSeat> {
+        self.roster
+            .seats
+            .iter()
+            .filter(|seat| !self.has_left(seat.slot))
+    }
+
+    /// Whether any seat still in the match has a reserved or previously claimed key.
+    fn returnable(&self) -> bool {
+        self.remaining_seats()
+            .any(|seat| !self.opts.reserved.is_empty() || seat.claim.is_some())
+    }
+
+    /// Sends a finished tick to every connection watching live, each through
+    /// its own eyes and in its side's names, and records it. Returns the tick
+    /// for the late spectators when they may watch.
+    fn publish_tick(
+        &mut self,
+        world: &World,
+        told: Told,
+        replay: &mut ReplayWriter,
+    ) -> Option<HeldTick> {
+        let Told {
+            line,
+            handles,
+            acks,
+            events,
+            taken,
+            views,
+        } = told;
+        let open_eyes = |team| {
+            self.delayed.is_some() || has_open_eyes(&self.spectators, team, |id| self.sight_of(id))
+        };
+        let bots = [Team::Radiant, Team::Dire].map(|team| {
+            self.roster.seats.iter().any(|seat| {
+                seat.team == team && seat.role == Some(Role::Bot) && seat.player.is_some()
+            })
+        });
+        let told = views.tell(world, (line, handles, events), open_eyes, bots, replay);
+        self.send_live_ticks(world, &told, handles, acks, taken);
+        if !events.is_empty() {
+            let mut replay_events: Vec<dotaoss_proto::EventKind> =
+                events.iter().map(|e| e.kind()).collect();
+            crate::game::perspective::clamp_event_batch(&mut replay_events);
+            replay.record(&ReplayRecord::Msg(ServerMsg::Events {
+                tick: world.tick,
+                events: replay_events,
+            }));
+        }
+        self.delayed.as_ref()?;
+        Some(build_held_tick(
+            world,
+            told.open_full_frame,
+            told.full_events,
+            told.sides,
+            taken,
+        ))
+    }
+
+    fn send_live_ticks(
+        &mut self,
+        world: &World,
+        told: &ToldTick,
+        handles: &mut Handles,
+        acks: &mut AckLedger,
+        taken: &[SlotOrder],
+    ) {
+        let watching = |id: PlayerId| {
+            self.roster.seat_of(id).is_some() || self.watcher(id).is_some_and(|w| !w.watch.late())
+        };
+        let locked = |id: PlayerId| self.watcher(id).is_some_and(|w| w.watch.locked());
+        let mut synced_peers = Vec::new();
+        for conn in self.conns.iter().filter(|c| watching(c.id)) {
+            let Some((eyes, viewing)) = self.sight_of(conn.id) else {
+                continue;
+            };
+            let seat = self.roster.seat_of(conn.id);
+            let side = told.sides.iter().find(|(team, ..)| Some(*team) == viewing);
+            let open = seat.is_none() && !locked(conn.id);
+            let (frame, events) = match side {
+                Some((_, frame, told, open_frame)) => {
+                    (if open { open_frame } else { frame }, told.as_slice())
+                }
+                None => (
+                    if open {
+                        &told.open_full_frame
+                    } else {
+                        &told.full_frame
+                    },
+                    told.full_events.as_slice(),
+                ),
+            };
+            let needs_sync = seat.is_some_and(|seat| seat.needs_neutral_sync)
+                || (self.watcher(conn.id)).is_some_and(|w| !w.watch.late() && w.needs_neutral_sync);
+            if let Some(frame) = frame {
+                let workshop = seat
+                    .filter(|seat| seat.role == Some(Role::Bot))
+                    .and_then(|seat| dotaoss_core::side_index(seat.team))
+                    .and_then(|side| told.castability[side].clone());
+                if needs_sync {
+                    let mut catchup = world.neutral_crafting_catchup_events(viewing);
+                    if let Some(team) = viewing {
+                        handles.tell_events(team, world.tick, &mut catchup);
+                    }
+                    catchup.extend_from_slice(events);
+                    crate::game::perspective::clamp_event_batch(&mut catchup);
+                    conn.send_tick(frame.clone(), world.tick, catchup, workshop);
+                    synced_peers.push(conn.id);
+                } else {
+                    conn.send_tick(frame.clone(), world.tick, events.to_vec(), workshop);
+                }
+                if let Some(seat) = seat {
+                    acks.note_sent(seat.slot, world.tick);
+                }
+            }
+            if let (Some(eyes), Some(team)) = (eyes.filter(|_| locked(conn.id)), viewing) {
+                let told = seat_orders(taken, eyes, (handles, team), world.tick);
+                if !told.is_empty() {
+                    conn.send(&ServerMsg::Orders {
+                        tick: world.tick,
+                        orders: told,
+                    });
+                }
+            }
+        }
+        self.clear_synced_peers(&synced_peers);
+    }
+
+    /// The spectator connection `id` is, if it is one.
+    fn watcher(&self, id: PlayerId) -> Option<&Watcher> {
+        self.spectators.iter().find(|watcher| watcher.id == id)
+    }
+
+    fn clear_synced_peers(&mut self, synced_peers: &[PlayerId]) {
+        for &id in synced_peers {
+            if let Some(seat) = self.roster.seat_of_mut(id) {
+                seat.needs_neutral_sync = false;
+            }
+            if let Some(watcher) = self.spectators.iter_mut().find(|w| w.id == id) {
+                watcher.needs_neutral_sync = false;
+            }
+        }
+    }
+
+    /// The seat a connection borrows eyes from and the side it sees as.
+    ///
+    /// A seated connection sees as its own side and borrows nothing; a
+    /// spectator sees as the side of the seat it chose. No side sees
+    /// everything.
+    fn sight_of(&self, id: PlayerId) -> Option<(Option<SlotId>, Option<Team>)> {
+        if let Some(seat) = self.roster.seat_of(id) {
+            return Some((None, Some(seat.team)));
+        }
+        let watcher = self.spectators.iter().find(|watcher| watcher.id == id)?;
+        // Missing or revoked private eyes grant no feed, rather than falling back to
+        // the unrestricted view represented by a spectator's absent public eyes.
+        if let Watch::Seat(slot) = watcher.watch
+            && self.has_left(slot)
+        {
+            return None;
+        }
+        let eyes = watcher.watch.eyes();
+        let team = eyes
+            .and_then(|slot| self.roster.seats.get(usize::from(slot.0)))
+            .map(|seat| seat.team);
+        Some((eyes, team))
+    }
+
+    fn has_disconnected(&self, team: Team) -> bool {
+        self.roster.seats.iter().any(|seat| {
+            seat.team == team
+                && !seat.dummy
+                && seat.role.is_some()
+                && seat.player.is_none()
+                && !self.has_left(seat.slot)
+        })
+    }
+
+    fn watches_pause(&self, id: PlayerId) -> bool {
+        // Pause notices carry the live tick and lock state. Late spectators stay on the
+        // delayed tick feed so a live notice cannot disclose what is happening ahead of it.
+        self.roster
+            .seat_of(id)
+            .is_some_and(|seat| !self.has_left(seat.slot))
+            || self
+                .spectators
+                .iter()
+                .any(|watcher| watcher.id == id && !watcher.watch.late())
+    }
+
+    /// An active pause can wait indefinitely for an unpause request. The wall clock still
+    /// drives the resume countdown, disconnect lock, match time limit and empty-seat expiry.
+    /// `gather_input` checks `outside_ends` and the outer loop still checks `deserted`.
+    fn update_pause(
+        &self,
+        world: &mut World,
+        pause: &mut pause::MatchPause,
+        pace: &mut Pace,
+        replay: &mut ReplayWriter,
+    ) -> bool {
+        for team in [Team::Radiant, Team::Dire] {
+            pause.sync_team_disconnect(team, self.has_disconnected(team));
+        }
+        let now = pace.now();
+        pause.auto_resume_if_expired(now);
+        if let Some(active) = &pause.active
+            && active.resume_at.is_some_and(|when| now >= when)
+        {
+            pace.started += now.saturating_duration_since(active.started);
+            world.pause = None;
+            pause.active = None;
+            return false;
+        }
+        if pause.active.is_none() {
+            return false;
+        }
+        let team = pause.active.as_ref().expect("active").team;
+        let disconnected = self.has_disconnected(team);
+        if disconnected {
+            pause.observe_disconnect(now);
+        }
+        let view = pause
+            .active
+            .as_ref()
+            .expect("active")
+            .view(disconnected, now);
+        let notice = |pause: dotaoss_proto::PauseView| {
+            (
+                pause.resume_countdown_ticks.div_ceil(30),
+                pause.unpause_locked_ticks.div_ceil(30),
+            )
+        };
+        if world.pause.is_none_or(|last| notice(last) != notice(view)) {
+            let msg = ServerMsg::PauseChanged {
+                tick: world.tick,
+                pause: view,
+            };
+            for conn in self.conns.iter().filter(|conn| self.watches_pause(conn.id)) {
+                conn.send(&msg);
+            }
+            replay.record(&ReplayRecord::Msg(msg));
+        }
+        world.pause = Some(view);
+        true
+    }
+
+    fn gather_deadline(&self, world: &World, inbox: &Inbox, pace: &Pace, now: Instant) -> Instant {
+        if let Some(active) = &inbox.pause.active {
+            let poll = now + Duration::from_millis(100);
+            active.resume_at.map_or(poll, |resume| poll.min(resume))
+        } else {
+            match self.opts.mode {
+                TickMode::Realtime => pace.realtime_due(world.tick + 1),
+                TickMode::Lockstep => now + pace.ack_timeout,
+            }
+        }
+    }
+
+    fn turn_ready(&self, world: &World, inbox: &Inbox, now: Instant, deadline: Instant) -> bool {
+        now >= deadline
+            || (inbox.pause.active.is_none()
+                && self.opts.mode == TickMode::Lockstep
+                && self.all_acked(world.tick, &inbox.acks))
+    }
+
+    /// Waits out the tick according to the mode, handling messages meanwhile. The wait is never
+    /// longer than the outside's next look ([`Self::outside_looks_again`]), so a request to stop
+    /// or a limit that falls due ends the match from here, within that look, even while a
+    /// lockstep seat that does not acknowledge holds the tick for its whole timeout: the reason
+    /// to end the match is the answer.
+    fn gather_input(
+        &mut self,
+        world: &World,
+        cfg: &MatchConfig,
+        inbox: &mut Inbox,
+        pace: &Pace,
+        replay: &mut ReplayWriter,
+    ) -> Option<AbortReason> {
+        let now = pace.now();
+        let mut was_paused = inbox.pause.active.is_some();
+        let mut deadline = self.gather_deadline(world, inbox, pace, now);
+        loop {
+            let now = pace.now();
+            let is_paused = inbox.pause.active.is_some();
+            if is_paused != was_paused {
+                was_paused = is_paused;
+                deadline = self.gather_deadline(world, inbox, pace, now);
+            }
+            self.drop_strangers(now);
+            if let Some(reason) = self.outside_ends() {
+                return Some(reason);
+            }
+            let now = pace.now();
+            if self.turn_ready(world, inbox, now, deadline) {
+                return None;
+            }
+            #[cfg(test)]
+            assert!(
+                pace.now.is_none(),
+                "a driven tick unexpectedly waited for input"
+            );
+            let wake = deadline
+                .min(self.outside_looks_again(now).unwrap_or(deadline))
+                .min(self.next_stranger_deadline().unwrap_or(deadline));
+            match self.rx.recv_timeout(wake.saturating_duration_since(now)) {
+                Ok(event) => {
+                    if self.match_event(event, world, cfg, inbox, replay) {
+                        return None;
+                    }
+                }
+                Err(RecvTimeoutError::Timeout) => {}
+                Err(RecvTimeoutError::Disconnected) => return None,
+            }
+        }
+    }
+
+    fn match_event(
+        &mut self,
+        event: NetEvent,
+        world: &World,
+        cfg: &MatchConfig,
+        inbox: &mut Inbox,
+        replay: &mut ReplayWriter,
+    ) -> bool {
+        if let Some((id, msg)) = self.hear(event, true) {
+            if self.pause_message(id, &msg, world, &mut inbox.pause) {
+                return true;
+            }
+            self.receive_in_match(id, msg, world, cfg, inbox, replay);
+        } else {
+            for team in [Team::Radiant, Team::Dire] {
+                inbox
+                    .pause
+                    .sync_team_disconnect(team, self.has_disconnected(team));
+            }
+        }
+        false
+    }
+
+    fn pause_message(
+        &self,
+        id: PlayerId,
+        msg: &ClientMsg,
+        world: &World,
+        pause: &mut pause::MatchPause,
+    ) -> bool {
+        if !matches!(msg, ClientMsg::Pause | ClientMsg::Unpause) {
+            return false;
+        }
+        let Some(seat) = self
+            .roster
+            .seat_of(id)
+            .filter(|seat| !self.has_left(seat.slot))
+        else {
+            return false;
+        };
+        let now = self.clock.live_now();
+        if matches!(msg, ClientMsg::Pause) {
+            let any_dc = self.has_disconnected(Team::Radiant) || self.has_disconnected(Team::Dire);
+            let early_banned = !any_dc
+                && world.clock()
+                    < world
+                        .schedule()
+                        .horn
+                        .saturating_add(pause::EARLY_PAUSE_BAN_TICKS);
+            return pause.start(seat.slot, seat.team, world.tick, early_banned, now);
+        }
+        let Some(team) = pause.active.as_ref().map(|active| active.team) else {
+            return false;
+        };
+        pause.request_resume(seat.team, self.has_disconnected(team), now)
+    }
+
+    fn has_left(&self, slot: SlotId) -> bool {
+        self.left.iter().any(|left| left.slot == slot)
+    }
+
+    /// Accepts a permanent departure once, preserving its first server tick.
+    fn depart(&mut self, slot: SlotId, tick: u32) -> bool {
+        if self.has_left(slot) {
+            return false;
+        }
+        assert!(self.left.len() < self.roster.seats.len());
+        self.left.push(MatchLeave { slot, tick });
+        let watchers: Vec<_> = self
+            .spectators
+            .iter()
+            .filter(|watcher| watcher.watch == Watch::Seat(slot))
+            .map(|watcher| watcher.id)
+            .collect();
+        for watcher in watchers {
+            self.drop_conn(watcher);
+        }
+        true
+    }
+
+    /// One message that arrives while the match runs.
+    fn receive_in_match(
+        &mut self,
+        id: PlayerId,
+        msg: ClientMsg,
+        world: &World,
+        cfg: &MatchConfig,
+        inbox: &mut Inbox,
+        replay: &mut ReplayWriter,
+    ) {
+        let msg = match Greeting::from_message(msg) {
+            Ok(hello) => return self.greet_in_match(id, hello, world, cfg, inbox, replay),
+            Err(other) => {
+                if !self.greeted(id) {
+                    self.drop_conn(id);
+                    return;
+                }
+                other
+            }
+        };
+        match msg {
+            ClientMsg::Hello { .. } | ClientMsg::HelloVersion { .. } => unreachable!(),
+            ClientMsg::Order {
+                seq,
+                unit,
+                order,
+                seen,
+                queue,
+            } => {
+                self.receive_order(id, (seq, unit, order, queue), seen, world, inbox);
+            }
+            ClientMsg::Ack { tick } => {
+                if let Some(seat) = self.roster.seat_of(id) {
+                    let _ = inbox.acks.record(seat.slot, tick);
+                }
+            }
+            ClientMsg::Camera(camera) => {
+                if let Some(seat) = self.roster.seat_of(id)
+                    && !self.has_left(seat.slot)
+                    && camera.distance.raw > 0
+                    && let Some(previous) = inbox.cameras.get_mut(usize::from(seat.slot.0))
+                    && previous.is_none_or(|(tick, old)| tick != world.tick && old != camera)
+                {
+                    *previous = Some((world.tick, camera));
+                    replay.record(&ReplayRecord::Camera {
+                        tick: world.tick,
+                        slot: seat.slot,
+                        view: dotaoss_proto::ReplayCamera::Target(camera),
+                    });
+                }
+            }
+            ClientMsg::ViewAs { seat } => {
+                // Public spectators may choose the team view of any match seat, including
+                // one that departed. Its key-locked access is revoked separately.
+                let eyes = seat.filter(|seat| self.roster.seats.iter().any(|s| s.slot == *seat));
+                if let Some(spectator) = self.spectators.iter_mut().find(|w| w.id == id)
+                    && let Watch::Live { eyes: chosen } | Watch::Late { eyes: chosen } =
+                        &mut spectator.watch
+                    && *chosen != eyes
+                {
+                    *chosen = eyes;
+                    spectator.needs_neutral_sync = true;
+                }
+            }
+            ClientMsg::Say(line) => self.say(id, line, Some((world, &inbox.handles))),
+            ClientMsg::Compress(_) => self.compress(id),
+            ClientMsg::LeaveGame => {
+                if let Some(seat) = self.roster.seat_of(id) {
+                    let slot = seat.slot;
+                    if self.depart(slot, world.tick) {
+                        inbox.line.cancel_slot(slot);
+                    }
+                }
+            }
+            ClientMsg::Catalogue(told) => self.hear_catalogue(id, told, Some(cfg.catalogue)),
+            ClientMsg::PickHero { .. }
+            | ClientMsg::SetReady(_)
+            | ClientMsg::SetCaptain { .. }
+            | ClientMsg::CmBan { .. }
+            | ClientMsg::CmPick { .. }
+            | ClientMsg::Pong
+            | ClientMsg::Probe { .. }
+            | ClientMsg::Pause
+            | ClientMsg::Unpause => {}
+        }
+    }
+
+    fn receive_order(
+        &self,
+        id: PlayerId,
+        (seq, unit, order, queue): (
+            u32,
+            Option<dotaoss_proto::EntityId>,
+            dotaoss_proto::Order,
+            bool,
+        ),
+        seen: Option<u32>,
+        world: &World,
+        inbox: &mut Inbox,
+    ) {
+        let Some(seat) = self.roster.seat_of(id) else {
+            return;
+        };
+        let (slot, team) = (seat.slot, seat.team);
+        if inbox.pause.active.is_some()
+            || order == dotaoss_proto::Order::DebugPause && seat.role != Some(Role::Bot)
+        {
+            if let Some(conn) = self.conn(id) {
+                conn.send(&ServerMsg::OrderRejected {
+                    seq,
+                    reason: RejectReason::NotReady,
+                });
+            }
+            return;
+        }
+        let Some(connection) = self.told.get(id) else {
+            return;
+        };
+        let (unit, order) = inbox.handles.heard(team, unit, order);
+        let cmd = Command {
+            slot,
+            unit,
+            order,
+            queue,
+            seq,
+        };
+        if let Err(reason) = inbox.line.give_from(world, cmd, seen, Some(connection))
+            && let Some(conn) = self.conn(id)
+        {
+            conn.send(&ServerMsg::OrderRejected { seq, reason });
+        }
+    }
+
+    fn greet_in_match(
+        &mut self,
+        id: PlayerId,
+        hello: Greeting,
+        world: &World,
+        cfg: &MatchConfig,
+        inbox: &mut Inbox,
+        replay: &mut ReplayWriter,
+    ) {
+        if self.greeted(id) || !self.greet(id, hello, Some(cfg)) {
+            return;
+        }
+        if let Some(seat) = self.roster.seat_of_mut(id) {
+            seat.needs_neutral_sync = true;
+            let slot = seat.slot;
+            let team = seat.team;
+            let identity = seat.identity();
+            // The joining seat can acknowledge from the next simulation tick.
+            inbox.acks.reset_on_reconnect(slot, world.tick);
+            inbox
+                .pause
+                .sync_team_disconnect(team, self.has_disconnected(team));
+            replay.record(&ReplayRecord::Msg(ServerMsg::SeatIdentity(identity)));
+        }
+        if let Some(active) = &inbox.pause.active
+            && self.watches_pause(id)
+            && let Some(conn) = self.conn(id)
+        {
+            conn.send(&ServerMsg::PauseChanged {
+                tick: world.tick,
+                pause: active.view(self.has_disconnected(active.team), self.clock.live_now()),
+            });
+        }
+    }
+
+    /// Tells each seat of its orders that no longer held when their tick came.
+    fn refuse(&self, refused: &mut Vec<RefusedOrder>) {
+        for refusal in refused.drain(..) {
+            let seat = self.roster.seats.get(usize::from(refusal.slot.0));
+            let holder = seat.and_then(|seat| seat.player);
+            if let Some(conn) = holder.and_then(|id| self.conn(id)) {
+                conn.send(&ServerMsg::OrderRejected {
+                    seq: refusal.seq,
+                    reason: refusal.reason,
+                });
+            }
+        }
+    }
+
+    /// Whether every connected seat still playing has acknowledged this tick.
+    fn all_acked(&self, tick: u32, acks: &AckLedger) -> bool {
+        self.remaining_seats()
+            .filter(|s| s.player.is_some())
+            .all(|s| acks.acked(s.slot) >= tick)
+    }
+}
+
+/// Builds a delayed-spectator tick record with open-spectator snapshots.
+fn build_held_tick(
+    world: &World,
+    open_full_frame: Option<Vec<u8>>,
+    full_events: Vec<dotaoss_proto::EventKind>,
+    sides: [SideProjection; 2],
+    taken: &[SlotOrder],
+) -> HeldTick {
+    let [
+        (_, _, radiant_events, radiant_open_frame),
+        (_, _, dire_events, dire_open_frame),
+    ] = sides;
+    HeldTick {
+        tick: world.tick,
+        frames: [open_full_frame, radiant_open_frame, dire_open_frame],
+        events: [full_events, radiant_events, dire_events],
+        catchup: [
+            world.neutral_crafting_catchup_events(None),
+            world.neutral_crafting_catchup_events(Some(Team::Radiant)),
+            world.neutral_crafting_catchup_events(Some(Team::Dire)),
+        ],
+        orders: taken.to_vec(),
+        heard: Vec::new(),
+    }
+}
+
+/// The end, with whether its replay was cut short.
+fn with_truncated(end: MatchEnd, truncated: bool) -> MatchEnd {
+    match end {
+        MatchEnd::Over {
+            winner,
+            report,
+            left,
+            ..
+        } => MatchEnd::Over {
+            winner,
+            report,
+            left,
+            replay_truncated: truncated,
+        },
+        MatchEnd::Aborted { reason, report, .. } => MatchEnd::Aborted {
+            reason,
+            report,
+            replay_truncated: truncated,
+        },
+        abandoned @ MatchEnd::Abandoned { .. } => abandoned,
+    }
+}
+
+/// Open spectators borrow sight, never input identities or acknowledgements. Takes them
+/// out of `view` itself, so the view is told to nobody else after this.
+fn open_snapshot_frame(view: &mut WorldView) -> Option<Vec<u8>> {
+    for delay in &mut view.order_delays {
+        delay.settled = None;
+    }
+    snapshot_frame(view)
+}
+
+/// The views a served match tells, kept from tick to tick so that each projection writes
+/// over the storage of the last instead of allocating its own. A view outlives its tick in
+/// the frames encoded from it alone.
+#[derive(Default)]
+struct TickViews {
+    /// The view of everything, for the replay and full-map spectators.
+    full: WorldView,
+    /// Each side's view, Radiant first.
+    sides: [WorldView; 2],
+    scratch: ProjectScratch,
+}
+
+/// A finished tick as each audience is sent it.
+struct ToldTick {
+    full_frame: Option<Vec<u8>>,
+    /// The view of everything for open-eyed spectators, when any may watch.
+    open_full_frame: Option<Vec<u8>>,
+    full_events: Vec<dotaoss_proto::EventKind>,
+    sides: [SideProjection; 2],
+    castability: [Option<Vec<u8>>; 2],
+}
+
+impl TickViews {
+    /// Projects a finished tick through every pair of eyes, in the order each side's
+    /// names are given, and records the view of everything in the replay. `open_eyes`
+    /// says which views open-eyed spectators may watch.
+    fn tell(
+        &mut self,
+        world: &World,
+        (line, handles, events): (&DelayLine, &mut Handles, &[Event]),
+        open_eyes: impl Fn(Option<Team>) -> bool,
+        bots: [bool; 2],
+        replay: &mut ReplayWriter,
+    ) -> ToldTick {
+        let Self {
+            full,
+            sides: [radiant, dire],
+            scratch,
+        } = self;
+        world.project_into(None, full, scratch, None);
+        full.order_delays.extend(line.delay_views(None));
+        let full_frame = snapshot_frame(full);
+        let full_events = visible_events(events, None);
+        handles.learn_disguises(world);
+        let recorded = replay.takes_records();
+        let mut observations = Vec::new();
+        let mut castability = [None, None];
+        let sides =
+            [(Team::Radiant, radiant, 0), (Team::Dire, dire, 1)].map(|(team, view, index)| {
+                let observation = write_side_view(
+                    world,
+                    line,
+                    handles,
+                    team,
+                    view,
+                    scratch,
+                    recorded || bots[index],
+                );
+                if let Some(observation) = observation {
+                    if bots[index] {
+                        let mut local = observation.clone();
+                        local.remap(|id| handles.name_of(team, id));
+                        castability[index] = Some(
+                            encode_frame_to_vec(&ServerMsg::WorkshopCastability(local))
+                                .expect("bounded Workshop observation fits one frame"),
+                        );
+                    }
+                    if recorded {
+                        observations.push(observation);
+                    }
+                }
+                let frame = snapshot_frame(view);
+                let open_frame = open_eyes(Some(team))
+                    .then(|| open_snapshot_frame(view))
+                    .flatten();
+                (
+                    team,
+                    frame,
+                    side_events(events, handles, team, world.tick),
+                    open_frame,
+                )
+            });
+        if let Some(frame) = &full_frame {
+            if recorded {
+                let facts = world.side_facts(full, scratch);
+                if !facts.is_empty() {
+                    replay.record(&ReplayRecord::SideFacts(facts));
+                }
+            }
+            replay.record_snapshot(full, frame);
+            for observation in observations {
+                replay.record(&ReplayRecord::Msg(ServerMsg::WorkshopCastability(
+                    observation,
+                )));
+            }
+        }
+        let open_full_frame = open_eyes(None).then(|| open_snapshot_frame(full)).flatten();
+        ToldTick {
+            full_frame,
+            open_full_frame,
+            full_events,
+            sides,
+            castability,
+        }
+    }
+}
+
+/// The variant number of [`ServerMsg::Snapshot`]: a struct variant goes on the wire as its number
+/// and then its fields, so this and a view are the message's bytes without moving the view into
+/// one (pinned by a test).
+const SNAPSHOT_VARIANT: u8 = 3;
+
+/// A snapshot as a frame ready to queue. None, told on stderr as an error, when the view does
+/// not encode: within every bound of the protocol, a view may still be larger than a frame.
+/// The tick then goes out without it, rather than the match ending.
+fn snapshot_frame(view: &WorldView) -> Option<Vec<u8>> {
+    encode_frame_to_vec(&(SNAPSHOT_VARIANT, view))
+        .inspect_err(|error| {
+            let viewer = view.viewer.map_or("everything".to_owned(), |team| format!("{team:?}"));
+            eprintln!(
+                "dotaoss_server: ERROR: the snapshot of tick {} for {viewer} does not encode ({error}); it is not sent",
+                view.tick
+            );
+        })
+        .ok()
+}
+
+/// Missing sight grants no open feed; an authorized full-map view is explicitly present.
+fn has_open_eyes(
+    watchers: &[Watcher],
+    team: Option<Team>,
+    sight_of: impl Fn(PlayerId) -> Option<(Option<SlotId>, Option<Team>)>,
+) -> bool {
+    watchers.iter().any(|watcher| {
+        matches!(watcher.watch, Watch::Live { .. })
+            && sight_of(watcher.id).is_some_and(|(_, viewed)| viewed == team)
+    })
+}
+
+/// Allocates the next unique `PlayerId`, refusing to wrap past `u32::MAX`.
+fn next_player_id(next_player: &mut u32) -> Option<PlayerId> {
+    let next = next_player.checked_add(1)?;
+    let id = PlayerId(*next_player);
+    *next_player = next;
+    Some(id)
+}
+
+#[cfg(test)]
+mod tests {
+    use dotaoss_proto::limits::{MAX_EFFECTS_PER_UNIT, MAX_PAYLOAD_LEN, MAX_VIEW_UNITS};
+    use dotaoss_proto::{EffectId, EffectView, EntityId, HeroId, ServerMsg, payload_len};
+    use std::time::{Duration, Instant};
+
+    use super::{draw_secrets, snapshot_frame};
+    use crate::game::tests::support::match_hero;
+
+    #[test]
+    fn a_watcher_without_sight_never_enables_a_team_or_full_map_snapshot() {
+        use super::{Watcher, has_open_eyes};
+        use dotaoss_proto::{PlayerId, Team};
+        let watchers = [Watcher {
+            id: PlayerId(7),
+            watch: super::Watch::Live { eyes: None },
+            name: String::new(),
+            needs_neutral_sync: false,
+        }];
+        for team in [None, Some(Team::Radiant), Some(Team::Dire)] {
+            assert!(
+                !has_open_eyes(&watchers, team, |_| None),
+                "a watcher without sight must not request an open snapshot for {team:?}"
+            );
+        }
+        assert!(
+            has_open_eyes(&watchers, None, |_| Some((None, None))),
+            "an explicitly authorized public full-map view remains valid"
+        );
+        assert!(has_open_eyes(&watchers, Some(Team::Radiant), |_| Some((
+            None,
+            Some(Team::Radiant)
+        ))));
+        assert!(!has_open_eyes(&watchers, Some(Team::Dire), |_| Some((
+            None,
+            Some(Team::Radiant)
+        ))));
+    }
+
+    /// The frame encoded from a borrowed view is the snapshot message's, byte for byte.
+    #[test]
+    fn a_snapshot_frame_is_the_snapshot_messages_bytes() {
+        let (world, _) = match_hero();
+        let view = world.view_full();
+        let message =
+            dotaoss_proto::encode_frame_to_vec(&ServerMsg::Snapshot { view: view.clone() })
+                .expect("a frame");
+        assert_eq!(snapshot_frame(&view), Some(message));
+    }
+
+    /// Per-field bounds do not guarantee that the aggregate snapshot fits a frame.
+    #[test]
+    fn an_oversized_snapshot_produces_no_frame_without_panicking() {
+        let (world, _) = match_hero();
+        let mut view = world.view_full();
+        let mut unit = view.units[0].clone();
+        unit.effects = vec![
+            EffectView {
+                effective_controls: 0,
+                id: EffectId::SHADOWRAZE,
+                ticks_left: Some(u32::MAX),
+                stacks: Some(u32::MAX),
+                caster: Some(EntityId {
+                    idx: u32::MAX,
+                    generation: u32::MAX,
+                }),
+                inflictor: None,
+                ticks_total: Some(u32::MAX),
+            };
+            MAX_EFFECTS_PER_UNIT
+        ];
+        view.units = (0..MAX_VIEW_UNITS as u32)
+            .map(|idx| {
+                let mut unit = unit.clone();
+                unit.id = EntityId { idx, generation: 1 };
+                unit
+            })
+            .collect();
+        assert!(
+            payload_len(&ServerMsg::Snapshot { view: view.clone() }).expect("a size")
+                > MAX_PAYLOAD_LEN
+        );
+        let sent = std::panic::catch_unwind(move || snapshot_frame(&view));
+        assert!(sent.is_ok(), "snapshot_frame panicked on an oversized view");
+        assert_eq!(sent.ok().flatten(), None, "a frame past the bound is sent");
+    }
+
+    #[test]
+    fn an_unseeded_match_draws_a_fresh_key_and_keeps_the_label_given() {
+        let a = draw_secrets(None, Some(42)).expect("os randomness");
+        let b = draw_secrets(None, Some(42)).expect("os randomness");
+        assert_eq!((a.match_id, b.match_id), (42, 42));
+        assert_ne!(a.master_key, b.master_key);
+    }
+
+    #[test]
+    fn ack_ledger_rejects_future_ticks_and_resets_cleanly_on_reconnect() {
+        use super::AckLedger;
+        use dotaoss_proto::SlotId;
+
+        let slot = SlotId(0);
+        let mut ledger = AckLedger::new(2);
+        assert_eq!(ledger.acked(slot), 0);
+        assert!(!ledger.record(slot, u32::MAX));
+        assert!(!ledger.record(slot, 1));
+        assert_eq!(ledger.acked(slot), 0);
+
+        ledger.note_sent(slot, 1);
+        assert!(!ledger.record(slot, 2));
+        assert!(ledger.record(slot, 1));
+        assert_eq!(ledger.acked(slot), 1);
+
+        ledger.note_sent(slot, 5);
+        assert!(ledger.record(slot, 5));
+        assert_eq!(ledger.acked(slot), 5);
+        ledger.reset_on_reconnect(slot, 3);
+        assert_eq!(ledger.acked(slot), 3);
+        assert!(!ledger.record(slot, 4));
+        assert!(!ledger.record(slot, u32::MAX));
+        ledger.note_sent(slot, 4);
+        assert!(ledger.record(slot, 4));
+        assert_eq!(ledger.acked(slot), 4);
+    }
+
+    /// A Map2 5v5 driven to the middle by a seeded stream of attack-moves and casts, with
+    /// illusion heroes on both sides: what the served loop projects every tick.
+    struct Skirmish5v5 {
+        world: crate::game::World,
+        line: crate::game::DelayLine,
+        handles: crate::game::Handles,
+        state: u64,
+    }
+
+    impl Skirmish5v5 {
+        fn new() -> Self {
+            use dotaoss_proto::{Pick, SlotId, Team};
+            let heroes = [
+                HeroId::PHANTOM_LANCER,
+                HeroId::NAGA_SIREN,
+                HeroId::CRYSTAL_MAIDEN,
+                HeroId::TERRORBLADE,
+                HeroId::LINA,
+                HeroId::CHAOS_KNIGHT,
+                HeroId::AXE,
+                HeroId::SNIPER,
+                HeroId::PUDGE,
+                HeroId::LION,
+            ];
+            let cfg = crate::game::MatchConfig {
+                picks: heroes
+                    .iter()
+                    .enumerate()
+                    .map(|(slot, &hero)| Pick {
+                        slot: SlotId(slot as u8),
+                        team: if slot % 2 == 0 {
+                            Team::Radiant
+                        } else {
+                            Team::Dire
+                        },
+                        hero,
+                    })
+                    .collect(),
+                ..crate::game::tests::support::config_with_rules(
+                    dotaoss_core::DOTA_ID,
+                    dotaoss_proto::RulePreset::SoloMid,
+                )
+            };
+            let mut world = crate::game::World::for_match(&cfg, cfg.rng());
+            // Every ability learned from the start, so illusions stand from the first fights.
+            for hero in world
+                .seats
+                .iter()
+                .filter_map(|seat| seat.unit)
+                .collect::<Vec<_>>()
+            {
+                for slot in 0..4 {
+                    crate::game::tests::support::set_level(&mut world, hero, slot, 1);
+                }
+            }
+            let handles = crate::game::Handles::new(&cfg, &world);
+            let line = crate::game::DelayLine::new(&cfg, &[]).expect("no delays");
+            Self {
+                world,
+                line,
+                handles,
+                state: 0x5eed_5555_0000_0001,
+            }
+        }
+
+        fn draw(&mut self) -> u64 {
+            self.state ^= self.state << 13;
+            self.state ^= self.state >> 7;
+            self.state ^= self.state << 17;
+            self.state
+        }
+
+        fn step(&mut self) -> Vec<crate::game::Event> {
+            use dotaoss_proto::{AbilitySlot, Order, Target, Vec2};
+            let mut commands = Vec::new();
+            if self.world.tick.is_multiple_of(3) {
+                for seat in 0..self.world.seats.len() {
+                    let slot = self.world.seats[seat].slot;
+                    let [radiant, dire] = self.world.map.fountains;
+                    let middle = Vec2::from_ints(
+                        (radiant.x.to_int() + dire.x.to_int()) / 2,
+                        (radiant.y.to_int() + dire.y.to_int()) / 2,
+                    );
+                    let near = |skirmish: &mut Self, from: Vec2| {
+                        let dx = (skirmish.draw() % 1601) as i32 - 800;
+                        let dy = (skirmish.draw() % 1601) as i32 - 800;
+                        Vec2::from_ints(from.x.to_int() + dx, from.y.to_int() + dy)
+                    };
+                    let order = match self.draw() % 8 {
+                        0 => Order::Cast {
+                            slot: AbilitySlot((self.draw() % 4) as u8),
+                            target: Target::None,
+                        },
+                        1 => Order::Cast {
+                            slot: AbilitySlot((self.draw() % 4) as u8),
+                            target: Target::Pos(near(self, middle)),
+                        },
+                        _ => Order::Attack {
+                            target: Target::Pos(near(self, middle)),
+                        },
+                    };
+                    if self.world.validate_order(slot, None, &order).is_ok() {
+                        commands.push(crate::game::Command {
+                            slot,
+                            unit: None,
+                            order,
+                            queue: false,
+                            seq: 0,
+                        });
+                    }
+                }
+            }
+            self.world.advance_trusted(&commands)
+        }
+    }
+
+    /// A tick told as the served loop told it before it kept its views: each view
+    /// projected into fresh storage, each side learning the disguises anew.
+    fn told_afresh(
+        world: &crate::game::World,
+        (line, handles, events): (
+            &crate::game::DelayLine,
+            &mut crate::game::Handles,
+            &[crate::game::Event],
+        ),
+        open: bool,
+    ) -> super::ToldTick {
+        use dotaoss_proto::{Team, WorldView};
+        let mut full = world.view_full();
+        full.order_delays = line.views(None);
+        let full_frame = snapshot_frame(&full);
+        let open_full_frame = open
+            .then(|| super::open_snapshot_frame(&mut full.clone()))
+            .flatten();
+        let full_events = super::visible_events(events, None);
+        let sides = [Team::Radiant, Team::Dire].map(|team| {
+            let mut view = WorldView::default();
+            handles.learn_disguises(world);
+            super::write_side_view(
+                world,
+                line,
+                handles,
+                team,
+                &mut view,
+                &mut crate::game::ProjectScratch::default(),
+                false,
+            );
+            let open_frame = open
+                .then(|| super::open_snapshot_frame(&mut view.clone()))
+                .flatten();
+            let frame = snapshot_frame(&view);
+            (
+                team,
+                frame,
+                super::side_events(events, handles, team, world.tick),
+                open_frame,
+            )
+        });
+        super::ToldTick {
+            full_frame,
+            open_full_frame,
+            full_events,
+            sides,
+            castability: [None, None],
+        }
+    }
+
+    fn told_bytes(told: &super::ToldTick) -> Vec<(Option<&[u8]>, String)> {
+        let mut bytes = vec![
+            (
+                told.full_frame.as_deref(),
+                format!("{:?}", told.full_events),
+            ),
+            (told.open_full_frame.as_deref(), String::new()),
+        ];
+        for (team, frame, events, open_frame) in &told.sides {
+            bytes.push((frame.as_deref(), format!("{team:?} {events:?}")));
+            bytes.push((open_frame.as_deref(), String::new()));
+        }
+        bytes
+    }
+
+    /// Views kept from tick to tick, with open-eyed spectators on and off, tell a 5v5 with
+    /// illusions byte for byte as views projected afresh every tick.
+    #[test]
+    fn kept_tick_views_tell_a_5v5_as_fresh_views_do() {
+        let mut skirmish = Skirmish5v5::new();
+        let mut afresh = skirmish.handles.clone();
+        let mut views = super::TickViews::default();
+        let mut replay = crate::replay::ReplayWriter::disabled();
+        let mut disguised_ticks = 0;
+        for tick in 0..2_400u32 {
+            let events = skirmish.step();
+            let open = tick % 7 < 3;
+            let Skirmish5v5 {
+                world,
+                line,
+                handles,
+                ..
+            } = &mut skirmish;
+            let kept = views.tell(
+                world,
+                (line, handles, &events),
+                |_| open,
+                [false; 2],
+                &mut replay,
+            );
+            let fresh = told_afresh(world, (line, &mut afresh, &events), open);
+            assert_eq!(told_bytes(&kept), told_bytes(&fresh), "tick {}", world.tick);
+            // The ticks an illusion wears its hero's sheet: a side sees both.
+            disguised_ticks += usize::from(world.illusion.iter().any(|(body, illusion)| {
+                let enemy = match world.team.get(illusion.of) {
+                    Some(dotaoss_proto::Team::Radiant) => dotaoss_proto::Team::Dire,
+                    _ => dotaoss_proto::Team::Radiant,
+                };
+                world.shows(enemy, body) && world.shows(enemy, illusion.of)
+            }));
+        }
+        assert!(
+            disguised_ticks > 100,
+            "illusions wore their heroes' sheets on {disguised_ticks} ticks"
+        );
+    }
+
+    /// The illusions of one hero all wear the sheet the other side's view shows of that
+    /// hero, projected once for them all, while the hero's own side sees each illusion as
+    /// it is.
+    #[test]
+    fn illusions_in_a_5v5_wear_their_seen_heros_sheet_and_their_side_sees_their_own() {
+        use dotaoss_proto::{EffectId, Team, UnitView};
+        let sheet = |unit: &UnitView| {
+            (
+                unit.level,
+                unit.max_mana,
+                unit.attributes,
+                unit.abilities.clone(),
+            )
+        };
+        let mut skirmish = Skirmish5v5::new();
+        let mut crowded_ticks = 0;
+        for _ in 0..2_400 {
+            skirmish.step();
+            let world = &skirmish.world;
+            let views = [Team::Radiant, Team::Dire].map(|team| world.view(team));
+            let shown = |view: &dotaoss_proto::WorldView, entity| {
+                view.unit(crate::game::wire_id(entity)).cloned()
+            };
+            let mut worn = Vec::new();
+            for (body, illusion) in world.illusion.iter() {
+                let Some(&side) = world.team.get(illusion.of) else {
+                    continue;
+                };
+                if world.shows_as(body) != illusion.of {
+                    continue;
+                }
+                let [own, other] = match side {
+                    Team::Radiant => [&views[0], &views[1]],
+                    _ => [&views[1], &views[0]],
+                };
+                let own_body = shown(own, body).expect("its side sees its own");
+                assert!(
+                    own_body.effects.iter().any(|e| e.id == EffectId::ILLUSION),
+                    "its own side knows the illusion for one"
+                );
+                if let (Some(hero), Some(body_seen)) =
+                    (shown(other, illusion.of), shown(other, body))
+                {
+                    assert_eq!(sheet(&body_seen), sheet(&hero), "tick {}", world.tick);
+                    assert!(body_seen.effects.iter().all(|e| e.id != EffectId::ILLUSION));
+                    worn.push(illusion.of);
+                }
+            }
+            worn.sort_unstable();
+            crowded_ticks += usize::from(worn.windows(2).any(|pair| pair[0] == pair[1]));
+        }
+        assert!(
+            crowded_ticks > 100,
+            "two illusions of one hero wore its sheet on {crowded_ticks} ticks"
+        );
+    }
+
+    /// The served recorder writes the side facts of the ticks an illusion stands on, each right
+    /// before its snapshot, and nothing on the ticks none does.
+    #[test]
+    fn the_served_recorder_writes_side_facts_before_the_snapshots_of_ticks_with_an_illusion() {
+        use dotaoss_proto::{FrameReader, ReplayRecord};
+        use std::io::Read;
+
+        let mut skirmish = Skirmish5v5::new();
+        let mut views = super::TickViews::default();
+        let mut replay = crate::replay::ReplayWriter::buffered(None, false).expect("buffered");
+        let mut with_illusion = Vec::new();
+        for _ in 0..2_400u32 {
+            let events = skirmish.step();
+            let Skirmish5v5 {
+                world,
+                line,
+                handles,
+                ..
+            } = &mut skirmish;
+            views.tell(
+                world,
+                (line, handles, &events),
+                |_| false,
+                [false; 2],
+                &mut replay,
+            );
+            let stands = world
+                .illusion
+                .iter()
+                .any(|(body, _)| world.entities.contains(body));
+            with_illusion.push((world.tick, stands));
+        }
+        let (stats, buffers) = replay.finish_buffered();
+        assert!(!stats.truncated, "the recording is whole");
+        let mut bytes = Vec::new();
+        dotaoss_replay::reader::UnpackedReplay::new(std::io::Cursor::new(
+            buffers.expect("buffers").replay,
+        ))
+        .read_to_end(&mut bytes)
+        .expect("a readable replay");
+        let mut reader = FrameReader::new();
+        reader.push(&bytes);
+        let mut recorded = Vec::new();
+        let mut facts_of = None;
+        let mut join = dotaoss_replay::keyframes::JoinSkip::default();
+        while let Some(record) = reader.next_message::<ReplayRecord>().expect("a record") {
+            if !join.admits(&record) {
+                continue;
+            }
+            match record {
+                ReplayRecord::SideFacts(facts) => {
+                    assert!(!facts.is_empty(), "empty facts are not written");
+                    assert_eq!(facts_of.replace(facts.tick), None, "one set a tick");
+                }
+                ReplayRecord::Msg(ServerMsg::Snapshot { view }) => {
+                    recorded.push((view.tick, facts_of.take() == Some(view.tick)));
+                }
+                _ => assert_eq!(facts_of, None, "facts are followed by their snapshot"),
+            }
+        }
+        assert_eq!(recorded, with_illusion);
+        assert!(recorded.iter().any(|&(_, facts)| facts), "illusions stood");
+        assert!(
+            recorded.iter().any(|&(_, facts)| !facts),
+            "some ticks had none"
+        );
+    }
+
+    /// Prints the wall time the served loop spends telling a 5v5 tick to open-eyed
+    /// spectators too, kept views against fresh ones. Run with `--ignored --nocapture`.
+    #[test]
+    #[ignore = "timing probe, not a check"]
+    fn a_5v5_publication_timing_probe() {
+        let mut skirmish = Skirmish5v5::new();
+        for _ in 0..3_600 {
+            skirmish.step();
+        }
+        let mut afresh = skirmish.handles.clone();
+        let mut views = super::TickViews::default();
+        let mut replay = crate::replay::ReplayWriter::disabled();
+        const MEASURED: u32 = 3_000;
+        let (mut fresh_time, mut kept_time) = (Duration::ZERO, Duration::ZERO);
+        let mut units = 0;
+        for tick in 0..MEASURED {
+            let events = skirmish.step();
+            let Skirmish5v5 {
+                world,
+                line,
+                handles,
+                ..
+            } = &mut skirmish;
+            units += world.view_full().units.len();
+            // Alternate which goes first, so neither always finds the caches warm.
+            for kept in [tick % 2 == 0, tick % 2 == 1] {
+                let started = Instant::now();
+                let told = if kept {
+                    views.tell(
+                        world,
+                        (line, handles, &events),
+                        |_| true,
+                        [false; 2],
+                        &mut replay,
+                    )
+                } else {
+                    told_afresh(world, (line, &mut afresh, &events), true)
+                };
+                let spent = started.elapsed();
+                drop(told);
+                if kept {
+                    kept_time += spent;
+                } else {
+                    fresh_time += spent;
+                }
+            }
+        }
+        let per_tick = |spent: Duration| spent.as_secs_f64() * 1e6 / f64::from(MEASURED);
+        eprintln!(
+            "5v5 publication over {MEASURED} ticks, {} units/tick: fresh {:.1} us/tick, kept {:.1} us/tick",
+            units / MEASURED as usize,
+            per_tick(fresh_time),
+            per_tick(kept_time),
+        );
+    }
+
+    #[test]
+    fn player_id_allocation_refuses_overflow_instead_of_wrapping() {
+        use dotaoss_proto::PlayerId;
+
+        let mut next = u32::MAX - 1;
+        assert_eq!(
+            super::next_player_id(&mut next),
+            Some(PlayerId(u32::MAX - 1))
+        );
+        assert_eq!(next, u32::MAX);
+        assert_eq!(super::next_player_id(&mut next), None);
+        assert_eq!(next, u32::MAX);
+    }
+
+    #[test]
+    fn lockstep_unpause_after_long_pause_refreshes_deadline_and_waits_for_acks() {
+        use dotaoss_core::WIRE_FINGERPRINT;
+        use dotaoss_proto::{
+            ClientMsg, FrameReader, Order, Role, SeatKey, SlotId, Target, Team, TickMode, Vec2,
+        };
+
+        let opts = super::ServerOpts {
+            mode: TickMode::Lockstep,
+            tick_rate: 30,
+            idle_timeout: None,
+            rules: dotaoss_proto::RulePreset::SoloMid,
+            ack_timeout_ticks: 60, // 2 seconds
+            ..crate::net::tests::realtime(5)
+        };
+        let secrets = draw_secrets(opts.seed, None).expect("secrets");
+        let (tx, rx) = super::channel();
+        let mut server = super::configured_server(
+            opts,
+            secrets,
+            super::ReplayWriter::disabled(),
+            (tx.clone(), rx),
+            super::Outside::default(),
+            super::AdmissionDeadlines::default(),
+            super::TestHooks::default(),
+        );
+        let keys = [SeatKey([11; 32]), SeatKey([12; 32])];
+        let ids = keys.map(|key| {
+            let id = server.allocate_player_id().expect("player id");
+            let conn = super::Connection::without_writer(id, &server.connection_terms());
+            server.conns.push(conn);
+            for msg in [
+                ClientMsg::hello(Role::Bot, "bot", Some(key), WIRE_FINGERPRINT),
+                ClientMsg::PickHero {
+                    hero: HeroId::SHADOW_FIEND,
+                },
+                ClientMsg::SetReady(true),
+            ] {
+                let event = server.conn(id).expect("conn").test_input(msg);
+                server.hear_in_lobby(event);
+            }
+            id
+        });
+        assert!(server.run_pick_clock(server.clock.now()));
+        let super::Lobby::Match(cfg) = server.close_lobby() else {
+            panic!("both seats are ready");
+        };
+        cfg.validate().expect("valid config");
+        let mut world = crate::game::World::for_match(&cfg, cfg.rng());
+        let mut replay =
+            super::ReplayWriter::buffered(None, false).expect("buffered replay writer");
+        let (mut pace, mut inbox) = server.begin_match(&cfg, &world, &mut replay);
+
+        // Advance to tick 1 with neither seat having acknowledged tick 1 yet.
+        let mut refused = Vec::new();
+        server.advance_match_tick(&mut world, &mut inbox, &mut replay, &mut refused);
+        assert_eq!(world.tick, 1);
+        assert!(!server.all_acked(world.tick, &inbox.acks));
+
+        // Simulate a 10-second pause (5x longer than ack_timeout = 2s) whose resume countdown has
+        // just expired.
+        let now = Instant::now();
+        let pause_started = now - Duration::from_secs(10);
+        assert!(
+            inbox
+                .pause
+                .start(SlotId(0), Team::Radiant, world.tick, false, pause_started)
+        );
+        assert!(inbox.pause.request_resume(
+            Team::Radiant,
+            false,
+            now - Duration::from_secs(3) - Duration::from_millis(1)
+        ));
+
+        // Queue seat 0's post-unpause order + ack and seat 1's ack for tick 1, then leave + ack
+        // tick 2 so `run_ticks` exits cleanly without waiting out an ack timeout.
+        let move_order = Order::Move {
+            target: Target::Pos(Vec2::from_ints(500, 500)),
+        };
+        let send = |id, msg| {
+            let event = server.conn(id).expect("conn").test_input(msg);
+            tx.send(event).expect("queue net event");
+        };
+        send(
+            ids[0],
+            ClientMsg::Order {
+                seq: 42,
+                unit: None,
+                order: move_order,
+                seen: Some(1),
+                queue: false,
+            },
+        );
+        send(ids[0], ClientMsg::Ack { tick: 1 });
+        send(ids[1], ClientMsg::Ack { tick: 1 });
+        send(ids[0], ClientMsg::LeaveGame);
+        send(ids[1], ClientMsg::Ack { tick: 2 });
+
+        // Verify the refreshed unpaused deadline adds a full `ack_timeout` past unpause time.
+        let mut check_inbox_pause = super::pause::MatchPause::default();
+        let mut check_pace = super::Pace {
+            started: pause_started,
+            period: pace.period,
+            ack_timeout: pace.ack_timeout,
+            now: Some(now),
+        };
+        let mut check_world = world.clone();
+        let mut check_replay = super::ReplayWriter::disabled();
+        assert!(check_inbox_pause.start(
+            SlotId(0),
+            Team::Radiant,
+            check_world.tick,
+            false,
+            pause_started
+        ));
+        assert!(check_inbox_pause.request_resume(
+            Team::Radiant,
+            false,
+            now - Duration::from_secs(3) - Duration::from_millis(1)
+        ));
+        assert!(!server.update_pause(
+            &mut check_world,
+            &mut check_inbox_pause,
+            &mut check_pace,
+            &mut check_replay
+        ));
+        let dummy_inbox = super::Inbox {
+            line: crate::game::DelayLine::new(&cfg, &[]).expect("delay line"),
+            acks: super::AckLedger::new(2),
+            pause: check_inbox_pause,
+            cameras: [None; dotaoss_proto::limits::MAX_SEATS],
+            handles: crate::game::Handles::new(&cfg, &check_world),
+            seated: vec![true, true],
+            views: super::TickViews::default(),
+        };
+        assert_eq!(
+            server.gather_deadline(&check_world, &dummy_inbox, &check_pace, now),
+            now + check_pace.ack_timeout,
+            "lockstep deadline after unpause must be refreshed to unpause_time + ack_timeout"
+        );
+
+        // Drive the actual tick loop: unpause must NOT immediately time out tick 1 and skip the
+        // queued order/acks; tick 2 must carry seat 0's order from tick 1.
+        let _end = server.run_ticks(&cfg, &mut world, &mut replay, &mut pace, &mut inbox);
+        assert_eq!(inbox.acks.acked(SlotId(0)), 1);
+        assert_eq!(inbox.acks.acked(SlotId(1)), 2);
+
+        let (_stats, buffers) = replay.finish_buffered();
+        let mut unpacked = Vec::new();
+        std::io::Read::read_to_end(
+            &mut dotaoss_replay::reader::UnpackedReplay::new(std::io::Cursor::new(
+                buffers.expect("replay buffers").replay,
+            )),
+            &mut unpacked,
+        )
+        .expect("unpack replay");
+        let mut reader = FrameReader::new();
+        reader.push(&unpacked);
+        let mut tick2_order_applied = false;
+        let mut join = dotaoss_replay::keyframes::JoinSkip::default();
+        while let Some(record) = reader
+            .next_message::<dotaoss_proto::ReplayRecord>()
+            .expect("valid replay record")
+        {
+            if !join.admits(&record) {
+                continue;
+            }
+            if let dotaoss_proto::ReplayRecord::Orders { tick: 2, orders } = record {
+                tick2_order_applied = orders
+                    .iter()
+                    .any(|applied| applied.slot == SlotId(0) && applied.order == move_order);
+            }
+        }
+        assert!(
+            tick2_order_applied,
+            "unpausing after a pause longer than ack_timeout must wait on a refreshed lockstep deadline and apply tick 1's order on tick 2"
+        );
+    }
+}

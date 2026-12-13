@@ -22,7 +22,7 @@ const fn tier(column: u16, row: u16, step: u8) -> CellOverride {
 /// Terrain cells that need correction after collision sampling.
 pub const DOTA_CELLS: &[CellOverride] = &[];
 
-/// Positions, in bota's frame, that the committed map has and the rule (Dota's position shifted by
+/// Positions, in DotaOSS's frame, that the committed map has and the rule (Dota's position shifted by
 /// half the map, rounded to the nearest unit, a half to the even one) does not give, by the map
 /// editor id of the entity.
 pub const POSITION_OVERRIDES: &[(&str, (i64, i64))] = &[];

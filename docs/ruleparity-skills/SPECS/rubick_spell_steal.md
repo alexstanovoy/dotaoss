@@ -88,7 +88,7 @@ No runtime claim is established merely by a raw snapshot. Scenario assertions mu
 
 RAN `skills_spell_steal_grants_the_last_cast_basic_at_the_donors_rank`: After the return projectile arrives, Spell Steal supplies the donor’s last cast Warcry at rank one.
 
-Native: passing (`scratch/basics-2-bota.log`). Live Dota: 1/1 recorded assertions pass (`scratch/basics-2-dota.json`). This verifies only the listed contract; the remaining interaction matrix stays UNVERIFIED.
+Native: passing (`scratch/basics-2-dotaoss.log`). Live Dota: 1/1 recorded assertions pass (`scratch/basics-2-dota.json`). This verifies only the listed contract; the remaining interaction matrix stays UNVERIFIED.
 
 ## State machine and interaction contract
 

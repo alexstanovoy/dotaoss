@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Seeds the corpora of the fuzz targets from the start of a recorded match.
 
-    python3 -I fuzz/seeds.py <replay.brp>
+    python3 -I fuzz/seeds.py <replay.drp>
 
 Reads only the first records of the replay, unpacking a packed one (as a
 server writes it) with the `zstd` command. Writes corpus/<target>/seed-*.

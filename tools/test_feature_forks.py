@@ -14,7 +14,7 @@ import feature_forks
 
 class FeatureForkTests(unittest.TestCase):
     def setUp(self):
-        scratch = tempfile.TemporaryDirectory(prefix="bota-feature-forks-")
+        scratch = tempfile.TemporaryDirectory(prefix="dotaoss-feature-forks-")
         self.addCleanup(scratch.cleanup)
         self.root = Path(scratch.name)
 
@@ -24,11 +24,11 @@ class FeatureForkTests(unittest.TestCase):
         (self.root / name / "Cargo.toml").write_text(f'[package]\nname = "{name}"\nversion = "0.1.0"\nedition = "2024"\n{manifest}')
 
     def workspace(self, b_dev="", groups='{ crate = "a" }, { crate = "b" }', crate_tables="", a_features=""):
-        (self.root / "Cargo.toml").write_text('[workspace]\nresolver = "3"\nmembers = ["a", "b", "bota_lua", "shared"]\n')
+        (self.root / "Cargo.toml").write_text('[workspace]\nresolver = "3"\nmembers = ["a", "b", "dotaoss_lua", "shared"]\n')
         self.package("shared", '\n[features]\nextra = []\nown = []\n')
         self.package("a", f'\n[dependencies]\nshared = {{ path = "../shared" }}\n\n[features]\nown = ["shared/own"]\n{a_features}')
         self.package("b", f'\n[dependencies]\nshared = {{ path = "../shared" }}\n\n[dev-dependencies]\nshared = {{ path = "../shared"{b_dev} }}\n')
-        self.package("bota_lua", '\n[features]\nnative = []\n')
+        self.package("dotaoss_lua", '\n[features]\nnative = []\n')
         (self.root / "tools").mkdir()
         (self.root / "tools/test_groups.toml").write_text(f'[crate.a]\n[crate.b]\n{crate_tables}\n[[group]]\nname = "g"\ntests = [{groups}]\n')
         subprocess.run(["cargo", "generate-lockfile", "--offline"], cwd=self.root, check=True, capture_output=True, text=True, timeout=30)

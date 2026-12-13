@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use bota_proto::{
+use dotaoss_proto::{
     Cheat, ClientMsg, EntityId, Fixed, HeroId, ItemSlot, Order, ReplayRecord, Role, SeatKey,
     SlotId, SlotOrder, Target, Vec2, encode_frame_to_vec,
 };
@@ -43,15 +43,15 @@ fn main() {
     let script = [
         (
             0,
-            ClientMsg::hello(Role::Player, "one", None, bota_core::WIRE_FINGERPRINT),
+            ClientMsg::hello(Role::Player, "one", None, dotaoss_core::WIRE_FINGERPRINT),
         ),
         (
             1,
-            ClientMsg::hello(Role::Bot, "two", None, bota_core::WIRE_FINGERPRINT),
+            ClientMsg::hello(Role::Bot, "two", None, dotaoss_core::WIRE_FINGERPRINT),
         ),
         (
             2,
-            ClientMsg::hello(Role::Spectator, "eyes", None, bota_core::WIRE_FINGERPRINT),
+            ClientMsg::hello(Role::Spectator, "eyes", None, dotaoss_core::WIRE_FINGERPRINT),
         ),
         (
             3,
@@ -59,7 +59,7 @@ fn main() {
                 Role::Referee,
                 "ref",
                 Some(SeatKey([7; 32])),
-                bota_core::WIRE_FINGERPRINT,
+                dotaoss_core::WIRE_FINGERPRINT,
             ),
         ),
         (
@@ -255,14 +255,14 @@ fn neutral_order_seeds() {
 }
 
 fn profile_seeds() {
-    use bota_replay::meta::{MetaHeader, MetaRecord};
+    use dotaoss_replay::meta::{MetaHeader, MetaRecord};
     let header = MetaRecord::Header(MetaHeader {
         magic: MetaHeader::MAGIC,
         schema: 1,
         wire_fingerprint: 7,
         rules_version: 0,
         match_id: 42,
-        map: bota_core::DOTA_ID.0,
+        map: dotaoss_core::DOTA_ID.0,
         tick_rate: 30,
         pregame_ticks: 0,
         catalogue_items: 0,

@@ -1,0 +1,806 @@
+//! Terrorblade (`npc_dota_hero_terrorblade`), Dota 7.42a:
+//! - Q — Reflection (`terrorblade_reflection`)
+//! - W — Conjure Image (`terrorblade_conjure_image`)
+//! - E — Metamorphosis (`terrorblade_metamorphosis`)
+//! - D (Shard) — Demon Zeal (`terrorblade_demon_zeal`)
+//! - F (Scepter) — Terror Wave (`terrorblade_terror_wave`)
+//! - R — Sunder (`terrorblade_sunder`)
+//! - Innate — Dark Unity (`terrorblade_dark_unity`)
+
+use dotaoss_core::heroes::terrorblade::stats::DarkUnityForm;
+use dotaoss_core::{ItemPotency, Laying, ModFlags, ModifierKind as Mk, point_ahead, rules as r};
+use dotaoss_proto::{
+    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team,
+    UnitKind, Vec2,
+};
+
+use super::illusion::{IllusionLifetime, IllusionSpec};
+use crate::engine::{Entity, Specimen, StateHash};
+use crate::game::{Modifier, RemovalReason, UnitOrder, World};
+use dotaoss_core::heroes::terrorblade::data::{
+    TERRORBLADE_CONJURE_IMAGE_V, TERRORBLADE_DARK_UNITY_V, TERRORBLADE_DEMON_ZEAL_V,
+    TERRORBLADE_METAMORPHOSIS_V, TERRORBLADE_REFLECTION_V, TERRORBLADE_SUNDER_V,
+    TERRORBLADE_TERROR_WAVE_V,
+};
+
+/// Bounded caps for Terrorblade illusions and rings.
+const MAX_REFLECTION_ILLUSIONS_PER_OWNER: usize = 10;
+const MAX_CONJURE_ILLUSIONS_PER_OWNER: usize = 10;
+const MAX_TERROR_WAVES_PER_OWNER: usize = 8;
+/// Aura linger ticks (0.5s = 15 ticks) for Metamorphosis and Dark Unity illusion auras.
+const TB_AURA_LINGER_TICKS: u32 = 15;
+
+#[derive(Clone, Debug, PartialEq, Eq, Specimen, StateHash)]
+pub(crate) struct TerrorWaveRing {
+    pub owner: Entity,
+    pub team: Team,
+    pub center: Vec2,
+    pub delay_ticks: u32,
+    pub elapsed_ticks: u32,
+    pub max_radius: i32,
+    pub speed: i32,
+    pub damage: i32,
+    pub damage_amp_bp: i32,
+    pub fear_ticks: u32,
+    pub hit: Vec<Entity>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub(crate) struct ReflectionLink {
+    pub owner: Entity,
+    pub illusion: Option<Entity>,
+    pub victim: Entity,
+    pub dealt_bp: i32,
+    pub potency_pct: u8,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub(crate) struct MetamorphosisTransition {
+    pub owner: Entity,
+    pub level: u8,
+    pub ready_at: u32,
+    pub duration: u32,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[state_hash(ext = 0x44)]
+pub struct TerrorbladeState {
+    pub(crate) terror_waves: Vec<TerrorWaveRing>,
+    pub(crate) reflections: Vec<ReflectionLink>,
+    pub(crate) transformations: Vec<MetamorphosisTransition>,
+}
+
+impl TerrorbladeState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            terror_waves,
+            reflections,
+            transformations,
+        } = self;
+        terror_waves.is_empty() && reflections.is_empty() && transformations.is_empty()
+    }
+}
+impl World {
+    fn apply_metamorphosis_buff(
+        &mut self,
+        target: Entity,
+        source: Entity,
+        lvl: usize,
+        dur_ticks: u32,
+    ) {
+        if self.metamorphosis_on(target).is_some_and(|held| {
+            held.source == Some(source) && held.ticks_left.is_some_and(|left| left > dur_ticks)
+        }) {
+            return;
+        }
+        if self.has_effect(target, Ef::DEMON_ZEAL) {
+            self.remove_modifiers_where(target, RemovalReason::Replaced, |held| {
+                held.kind.effect_id() == Ef::DEMON_ZEAL
+            });
+        }
+        let meta = Mk::stat_mod(
+            Ef::METAMORPHOSIS,
+            self.laid_stat(Ef::METAMORPHOSIS, source, lvl).delta,
+            ModFlags::NONE,
+        );
+        self.renew_or_put_stat_modifier(
+            target,
+            Modifier::new(
+                meta,
+                Some(source),
+                Some(Inflictor::Ability(Ab::METAMORPHOSIS)),
+                Some(dur_ticks),
+            )
+            .with_cached_radius(Some(lvl as i32)),
+        );
+    }
+
+    /// Q — Reflection: spawns an invulnerable illusion for each enemy hero in AoE.
+    pub(crate) fn cast_reflection(&mut self, caster: Entity, lvl: usize, target: Target) -> bool {
+        let Some((_, aim, _)) = self.validate_point_cast(caster, Ab::REFLECTION, target, None)
+        else {
+            return false;
+        };
+        let d = &TERRORBLADE_REFLECTION_V;
+        let radius = self.lv_int(caster, &d.range, lvl);
+        let dur = self.lv_ticks(caster, &d.illusion_duration, lvl).max(1);
+        let dealt_bp = (100 + self.lv_int(caster, &d.illusion_outgoing_damage, lvl)).max(0) * 100;
+        let potency_pct = self.lv_int(caster, &d.illusion_effectiveness, lvl) as u8;
+        let slow_mod = Mk::stat_mod(
+            Ef::REFLECTION_SLOW,
+            self.laid_stat(Ef::REFLECTION_SLOW, caster, lvl).delta,
+            ModFlags::NONE,
+        );
+        let mut enemies =
+            self.enemy_area_targets(caster, aim, crate::game::Radius::aoe(radius), true);
+        enemies.retain(|&e| self.is_hero_or_creep_hero(e) && !self.wears_illusion(e));
+        for enemy in enemies {
+            self.start_reflection(
+                ReflectionLink {
+                    owner: caster,
+                    illusion: None,
+                    victim: enemy,
+                    dealt_bp,
+                    potency_pct,
+                },
+                slow_mod,
+                dur,
+            );
+        }
+        true
+    }
+
+    fn start_reflection(&mut self, mut link: ReflectionLink, slow: Mk, duration: u32) {
+        let matching = self
+            .terrorblade
+            .reflections
+            .iter()
+            .position(|old| old.owner == link.owner && old.victim == link.victim);
+        let at_cap = self
+            .terrorblade
+            .reflections
+            .iter()
+            .filter(|old| old.owner == link.owner)
+            .count()
+            >= MAX_REFLECTION_ILLUSIONS_PER_OWNER;
+        let evicted = matching.or_else(|| {
+            at_cap
+                .then(|| {
+                    self.terrorblade
+                        .reflections
+                        .iter()
+                        .position(|old| old.owner == link.owner)
+                })
+                .flatten()
+        });
+        if let Some(index) = evicted {
+            let old = self.terrorblade.reflections.remove(index);
+            self.release_reflection(old);
+        }
+        self.apply_ability_stat_mod(
+            link.victim,
+            slow,
+            Some(link.owner),
+            Ab::REFLECTION,
+            Some(duration),
+        );
+        if !self.reflection_suppressed(link.victim) {
+            link.illusion = self
+                .reflection_slow_ticks(link)
+                .and_then(|ticks| self.spawn_reflection(link, ticks));
+        }
+        self.terrorblade.reflections.push(link);
+    }
+
+    fn spawn_reflection(&mut self, link: ReflectionLink, duration: u32) -> Option<Entity> {
+        let ReflectionLink {
+            owner: caster,
+            victim: enemy,
+            dealt_bp,
+            potency_pct,
+            ..
+        } = link;
+        let e_pos = self.pos(enemy)?;
+        let team = *self.team.get(caster)?;
+        let facing = self
+            .transform
+            .get(enemy)
+            .map_or(Angle::default(), |t| t.facing);
+        let pos = self
+            .resolve_landing_for(enemy, point_ahead(e_pos, facing, r::units(96)))
+            .at;
+        let ill = self.spawn_illusion(IllusionSpec {
+            owner: caster,
+            template_unit: enemy,
+            pos,
+            facing,
+            dealt_bp,
+            taken_bp: r::NOMINAL_BP,
+            item_potency: ItemPotency::from_percent(potency_pct),
+            inflictor: Some(Inflictor::Ability(Ab::REFLECTION)),
+            lifetime: IllusionLifetime::OnIllusion(duration),
+            bounty_override: Some((0, 0)),
+            copy_hp_mana: false,
+        })?;
+        self.owner.remove(ill);
+        self.visibility.remove(ill);
+        self.set_team(ill, team);
+        let invuln_mod = Mk::state(
+            Ef::REFLECTION_ILLUSION,
+            ModFlags::INVULNERABLE.and(ModFlags::PHASED),
+        );
+        self.apply_ability_stat_mod(ill, invuln_mod, Some(caster), Ab::REFLECTION, None);
+        self.set_order(
+            ill,
+            UnitOrder::Attack {
+                target: enemy,
+                last_seen: e_pos,
+            },
+        );
+        Some(ill)
+    }
+
+    pub(crate) fn is_reflection(&self, unit: Entity) -> bool {
+        self.illusion.contains(unit) && self.has_effect(unit, Ef::REFLECTION_ILLUSION)
+    }
+
+    pub(super) fn reflection_target(&self, unit: Entity) -> Option<Entity> {
+        if !self.is_reflection(unit) {
+            return None;
+        }
+        self.terrorblade
+            .reflections
+            .iter()
+            .find(|link| link.illusion == Some(unit))
+            .map(|link| link.victim)
+            .filter(|&victim| !self.reflection_suppressed(victim))
+    }
+
+    fn reflection_slow_ticks(&self, link: ReflectionLink) -> Option<u32> {
+        self.modifiers
+            .get(link.victim)?
+            .active()
+            .find(|held| {
+                held.kind.effect_id() == Ef::REFLECTION_SLOW && held.source == Some(link.owner)
+            })?
+            .ticks_left
+    }
+
+    fn reflection_suppressed(&self, unit: Entity) -> bool {
+        self.blocks_instant_effect(unit, false)
+    }
+
+    fn release_reflection(&mut self, link: ReflectionLink) {
+        if self.remove_modifiers_where(link.victim, RemovalReason::Expired, |held| {
+            held.kind.effect_id() == Ef::REFLECTION_SLOW && held.source == Some(link.owner)
+        }) > 0
+        {
+            self.ensure_stats(link.victim);
+        }
+        if let Some(illusion) = link.illusion {
+            self.despawn(illusion);
+        }
+    }
+
+    /// W — Conjure Image: spawns a high-damage illusion of the caster.
+    pub(crate) fn cast_conjure_image(&mut self, caster: Entity, lvl: usize) -> bool {
+        if !self.alive(caster) {
+            return false;
+        }
+        let Some(from) = self.transform.get(caster).copied() else {
+            return false;
+        };
+        let d = &TERRORBLADE_CONJURE_IMAGE_V;
+        let dur = self.lv_ticks(caster, &d.illusion_duration, lvl).max(1);
+        let dealt_bp = (100 + self.lv_int(caster, &d.illusion_outgoing_damage, lvl)).max(0) * 100;
+        let taken_bp = (100 + self.lv_int(caster, &d.illusion_incoming_damage, lvl)).max(0) * 100;
+        self.cap_owned_illusions(caster, Ab::CONJURE_IMAGE, MAX_CONJURE_ILLUSIONS_PER_OWNER);
+        let pos = self
+            .resolve_landing_for(caster, point_ahead(from.pos, from.facing, r::units(108)))
+            .at;
+        self.spawn_illusion(IllusionSpec {
+            owner: caster,
+            template_unit: caster,
+            pos,
+            facing: from.facing,
+            dealt_bp,
+            taken_bp,
+            item_potency: ItemPotency::ILLUSION,
+            inflictor: Some(Inflictor::Ability(Ab::CONJURE_IMAGE)),
+            lifetime: IllusionLifetime::OnIllusion(dur),
+            bounty_override: None,
+            copy_hp_mana: true,
+        })
+        .is_some()
+    }
+
+    fn metamorphosis_on(&self, unit: Entity) -> Option<&Modifier> {
+        self.modifiers
+            .get(unit)?
+            .active()
+            .find(|held| held.kind.effect_id() == Ef::METAMORPHOSIS)
+    }
+
+    fn active_metamorphosis_level(&self, unit: Entity) -> Option<usize> {
+        let held = self.metamorphosis_on(unit)?;
+        (held.source == Some(unit))
+            .then(|| self.modifiers.cached_radius(held).unwrap_or(0).max(0) as usize)
+    }
+
+    pub(super) fn demon_zeal_locked(&self, unit: Entity) -> bool {
+        self.metamorphosis_on(unit).is_some()
+            || self
+                .terrorblade
+                .transformations
+                .iter()
+                .any(|entry| entry.owner == unit)
+    }
+
+    /// E — Metamorphosis: transforms caster (and nearby illusions) into a ranged demon.
+    pub(crate) fn cast_metamorphosis(&mut self, caster: Entity, lvl: usize) -> bool {
+        if !self.alive(caster) {
+            return false;
+        }
+        let data = &TERRORBLADE_METAMORPHOSIS_V;
+        let delay = self.lv_ticks(caster, &data.transformation_time, lvl);
+        let duration = self.lv_ticks(caster, &data.duration, lvl).max(1);
+        self.terrorblade
+            .transformations
+            .retain(|entry| entry.owner != caster);
+        self.terrorblade
+            .transformations
+            .push(MetamorphosisTransition {
+                owner: caster,
+                level: lvl as u8,
+                ready_at: self.tick.saturating_add(delay),
+                duration,
+            });
+        true
+    }
+
+    fn tick_metamorphosis_transitions(&mut self) {
+        let mut active = Vec::new();
+        self.terrorblade.transformations.retain(|entry| {
+            if entry.ready_at > self.tick {
+                return true;
+            }
+            active.push(*entry);
+            false
+        });
+        for entry in active {
+            if self.alive(entry.owner) {
+                self.apply_metamorphosis_buff(
+                    entry.owner,
+                    entry.owner,
+                    usize::from(entry.level),
+                    entry.duration,
+                );
+            }
+        }
+    }
+
+    fn pulse_metamorphosis_aura(&mut self, caster: Entity, lvl: usize) {
+        let Some(pos) = self.pos(caster).filter(|_| self.alive(caster)) else {
+            return;
+        };
+        let radius = self.lv_int(
+            caster,
+            &TERRORBLADE_METAMORPHOSIS_V.metamorph_aura_tooltip,
+            lvl,
+        );
+        let reach = self.widened_of(caster, radius);
+        let illusions: Vec<Entity> = self
+            .owned_illusions(caster)
+            .filter(|&e| {
+                self.alive(e)
+                    && !self.is_reflection(e)
+                    && self.pos(e).is_some_and(|p| p.within(pos, reach))
+            })
+            .collect();
+        for ill in illusions {
+            self.apply_metamorphosis_buff(ill, caster, lvl, TB_AURA_LINGER_TICKS);
+        }
+    }
+
+    /// D (Shard) — Demon Zeal: spends % current HP (non-lethal) to buff caster and illusions.
+    pub(crate) fn cast_demon_zeal(&mut self, caster: Entity) -> bool {
+        if !self.has_shard(caster) || !self.alive(caster) || self.demon_zeal_locked(caster) {
+            return false;
+        }
+        let d = &TERRORBLADE_DEMON_ZEAL_V;
+        let hp_cost_pct = self.lv_int(caster, &d.health_cost_pct, 0).clamp(0, 99);
+        self.pay_current_hp_pct(
+            caster,
+            Inflictor::Ability(Ab::DEMON_ZEAL),
+            (hp_cost_pct, 100),
+            true,
+        );
+        let dur = self.lv_ticks(caster, &d.duration, 0).max(1);
+        let buff = Mk::StatMod {
+            effect: Ef::DEMON_ZEAL,
+            stackable: false,
+            delta: self.laid_stat(Ef::DEMON_ZEAL, caster, 0).delta,
+            flags: ModFlags::NONE,
+        };
+        self.apply_ability_stat_mod(caster, buff, Some(caster), Ab::DEMON_ZEAL, Some(dur));
+        self.pulse_demon_zeal(caster);
+        true
+    }
+
+    fn pulse_demon_zeal(&mut self, caster: Entity) {
+        let Some(pos) = self.pos(caster) else { return };
+        let Some(buff) = self.modifiers.get(caster).and_then(|mods| {
+            mods.active()
+                .find(|held| held.kind.effect_id() == Ef::DEMON_ZEAL)
+        }) else {
+            return;
+        };
+        let kind = buff.kind;
+        let duration = buff.ticks_left.unwrap_or(1).min(r::AURA_LINGER_TICKS);
+        let reach = self.widened_of(
+            caster,
+            self.lv_int(caster, &TERRORBLADE_DEMON_ZEAL_V.radius, 0),
+        );
+        let recipients: Vec<_> = self
+            .owned_illusions(caster)
+            .filter(|&unit| {
+                self.alive(unit)
+                    && !self.is_reflection(unit)
+                    && self.pos(unit).is_some_and(|point| point.within(pos, reach))
+            })
+            .collect();
+        for recipient in recipients {
+            self.apply_ability_stat_mod(
+                recipient,
+                kind,
+                Some(caster),
+                Ab::DEMON_ZEAL,
+                Some(duration),
+            );
+        }
+    }
+
+    /// F (Scepter) — Terror Wave: grants brief Metamorphosis and unleashes a fear ring.
+    pub(crate) fn cast_terror_wave(&mut self, caster: Entity) -> bool {
+        if !self.has_scepter(caster) || !self.alive(caster) {
+            return false;
+        }
+        let (Some(center), Some(side)) = (self.pos(caster), self.team.get(caster).copied()) else {
+            return false;
+        };
+        let d = &TERRORBLADE_TERROR_WAVE_V;
+        let meta_dur = self.lv_ticks(caster, &d.scepter_meta_duration, 0).max(1);
+        let meta_lvl = usize::from(self.carried_level(caster, Ab::METAMORPHOSIS).max(1) - 1);
+        self.apply_metamorphosis_buff(caster, caster, meta_lvl, meta_dur);
+        if let Some(level) = self.active_metamorphosis_level(caster) {
+            self.pulse_metamorphosis_aura(caster, level);
+        }
+
+        if self
+            .terrorblade
+            .terror_waves
+            .iter()
+            .filter(|ring| ring.owner == caster)
+            .count()
+            >= MAX_TERROR_WAVES_PER_OWNER
+            && let Some(index) = self
+                .terrorblade
+                .terror_waves
+                .iter()
+                .position(|ring| ring.owner == caster)
+        {
+            self.terrorblade.terror_waves.remove(index);
+        }
+        self.terrorblade.terror_waves.push(TerrorWaveRing {
+            owner: caster,
+            team: side,
+            center,
+            delay_ticks: self.lv_ticks(caster, &d.scepter_spawn_delay, 0),
+            elapsed_ticks: 0,
+            max_radius: self.lv_int(caster, &d.scepter_radius, 0),
+            speed: self.lv_int(caster, &d.scepter_speed, 0).max(1),
+            damage: self.lv_int(caster, &d.damage, 0),
+            damage_amp_bp: self.outgoing_spell_amp_bp(Some(caster), Dk::Magical),
+            fear_ticks: self.lv_ticks(caster, &d.fear_duration, 0),
+            hit: Vec::new(),
+        });
+        true
+    }
+
+    /// R — Sunder: swaps current HP percentages between caster and target hero.
+    pub(crate) fn cast_sunder(&mut self, caster: Entity, lvl: usize, target: Target) -> bool {
+        let minimum = self.sunder_minimum(caster, lvl);
+        self.cast_sunder_with_minimum(caster, target, minimum)
+    }
+
+    pub(super) fn sunder_minimum(&self, caster: Entity, level: usize) -> i32 {
+        self.lv_int(caster, &TERRORBLADE_SUNDER_V.hit_point_minimum_pct, level)
+            .clamp(0, 100)
+    }
+
+    pub(crate) fn sunder_target_immune(&self, unit: Entity) -> bool {
+        self.is_debuff_immune(unit) || self.stats.get(unit).is_some_and(|s| s.spell_immune)
+    }
+
+    pub(super) fn cast_sunder_with_minimum(
+        &mut self,
+        caster: Entity,
+        target: Target,
+        minimum: i32,
+    ) -> bool {
+        let Some(uc) = self.validate_unit_cast(caster, Ab::SUNDER, target, None, false) else {
+            return false;
+        };
+        if uc.target == caster
+            || self.refuses_immune_target(&dotaoss_core::heroes::terrorblade::SUNDER, target)
+        {
+            return false;
+        }
+        let own = self.team.get(uc.target) == Some(&uc.side);
+        if !own
+            && self.item_wave_c.reflecting
+            && !self.resolve_unit_spell_target(caster, uc.target, Ab::SUNDER, true)
+        {
+            return true;
+        }
+        if self.sunder_target_immune(uc.target) {
+            return false;
+        }
+        let (Some(c_hp), Some(c_st), Some(t_hp), Some(t_st)) = (
+            self.health.get(caster).copied(),
+            self.stats.get(caster).copied(),
+            self.health.get(uc.target).copied(),
+            self.stats.get(uc.target).copied(),
+        ) else {
+            return false;
+        };
+        if c_st.max_hp.raw <= 0 || t_st.max_hp.raw <= 0 {
+            return false;
+        }
+        let min_bp = i64::from(minimum) * 100;
+        let c_bp = (i64::from(c_hp.hp.raw) * 10_000 / i64::from(c_st.max_hp.raw)).clamp(0, 10_000);
+        let t_bp = (i64::from(t_hp.hp.raw) * 10_000 / i64::from(t_st.max_hp.raw)).clamp(0, 10_000);
+        let new_c = ((i64::from(c_st.max_hp.raw) * t_bp.max(min_bp)) / 10_000)
+            .clamp(i64::from(Fixed::ONE.raw), i64::from(c_st.max_hp.raw))
+            as i32;
+        let new_t = ((i64::from(t_st.max_hp.raw) * c_bp.max(min_bp)) / 10_000)
+            .clamp(i64::from(Fixed::ONE.raw), i64::from(t_st.max_hp.raw))
+            as i32;
+        if let Some(health) = self.health.get_mut(caster) {
+            health.hp = Fixed { raw: new_c };
+        }
+        if let Some(health) = self.health.get_mut(uc.target) {
+            health.hp = Fixed { raw: new_t };
+        }
+        true
+    }
+
+    /// Per-tick update for Terrorblade: auras, Reflection cleanup, and Terror Wave rings.
+    pub(crate) fn tick_terrorblade(&mut self) {
+        self.tick_metamorphosis_transitions();
+        self.tick_tb_auras();
+        self.tick_tb_reflections();
+        self.tick_terror_waves();
+    }
+
+    fn tick_tb_auras(&mut self) {
+        let holders: Vec<Entity> = self
+            .seats
+            .iter()
+            .filter_map(|s| s.unit)
+            .filter(|&u| {
+                self.alive(u)
+                    && !self.wears_illusion(u)
+                    && (self.active_metamorphosis_level(u).is_some()
+                        || self.carried_level(u, Ab::DARK_UNITY) > 0
+                        || self.wears_effect(u, Ef::DEMON_ZEAL))
+            })
+            .collect();
+        for u in holders {
+            self.pulse_demon_zeal(u);
+            if let Some(meta_lvl) = self.active_metamorphosis_level(u) {
+                self.pulse_metamorphosis_aura(u, meta_lvl);
+            }
+            if self.carried_level(u, Ab::DARK_UNITY) > 0 && !self.broken(u) {
+                self.pulse_dark_unity_aura(u);
+            }
+        }
+    }
+
+    fn pulse_dark_unity_aura(&mut self, caster: Entity) {
+        let Some(pos) = self.pos(caster) else {
+            return;
+        };
+        let d = &TERRORBLADE_DARK_UNITY_V;
+        let reach = self.widened_of(caster, self.lv_int(caster, &d.radius, 0));
+        let [inside, outside] = [DarkUnityForm::Near, DarkUnityForm::Far].map(|form| {
+            let values = self.caster_values(caster);
+            let laying = Laying::new(0, &values).with_form(form);
+            Self::effect_stat(Ef::DARK_UNITY, &laying).delta
+        });
+        let illusions: Vec<_> = self
+            .owned_illusions(caster)
+            .filter(|&unit| self.alive(unit))
+            .map(|unit| (unit, self.pos(unit).is_some_and(|at| at.within(pos, reach))))
+            .collect();
+        for (ill, near) in illusions {
+            let bonus = if near { inside } else { outside };
+            if bonus.outgoing_damage_pct != 0 {
+                let aura = Mk::stat_mod(Ef::DARK_UNITY, bonus, ModFlags::NONE);
+                self.renew_or_put_stat_modifier(
+                    ill,
+                    Modifier::new(
+                        aura,
+                        Some(caster),
+                        Some(Inflictor::Ability(Ab::DARK_UNITY)),
+                        Some(TB_AURA_LINGER_TICKS),
+                    )
+                    .with_breakable(true),
+                );
+            }
+        }
+    }
+
+    fn tick_tb_reflections(&mut self) {
+        let mut links = std::mem::take(&mut self.terrorblade.reflections);
+        let mut ended = Vec::new();
+        let mut suspended = Vec::new();
+        links.retain_mut(|link| {
+            let Some(ticks) = self.reflection_slow_ticks(*link).filter(|_| {
+                self.alive(link.victim)
+                    && self.entities.contains(link.owner)
+                    && self.foes(link.owner, link.victim)
+            }) else {
+                ended.push(*link);
+                return false;
+            };
+            if self.reflection_suppressed(link.victim) {
+                suspended.extend(link.illusion.take());
+            } else if let Some(illusion) = link.illusion {
+                self.renew_reflection_order(illusion, link.victim);
+            } else {
+                link.illusion = self.spawn_reflection(*link, ticks);
+            }
+            true
+        });
+        self.terrorblade.reflections = links;
+        for link in ended {
+            self.release_reflection(link);
+        }
+        for illusion in suspended {
+            self.despawn(illusion);
+        }
+    }
+
+    fn renew_reflection_order(&mut self, illusion: Entity, victim: Entity) {
+        let last_seen = self
+            .team
+            .get(illusion)
+            .filter(|&&team| self.can_see(team, victim))
+            .and_then(|_| self.pos(victim));
+        if let Some(last_seen) = last_seen {
+            self.set_order(
+                illusion,
+                UnitOrder::Attack {
+                    target: victim,
+                    last_seen,
+                },
+            );
+        } else if !matches!(self.orders.get(illusion).map(|orders| orders.current),
+            Some(UnitOrder::Attack { target, .. }) if target == victim)
+        {
+            self.set_order(illusion, UnitOrder::Stand);
+        }
+    }
+
+    fn tick_terror_waves(&mut self) {
+        if self.terrorblade.terror_waves.is_empty() {
+            return;
+        }
+        let mut idx = 0;
+        while idx < self.terrorblade.terror_waves.len() {
+            if self.advance_terror_wave(idx) {
+                self.terrorblade.terror_waves.remove(idx);
+            } else {
+                idx += 1;
+            }
+        }
+    }
+
+    fn advance_terror_wave(&mut self, idx: usize) -> bool {
+        if self.terrorblade.terror_waves[idx].delay_ticks > 0 {
+            self.terrorblade.terror_waves[idx].delay_ticks -= 1;
+            return false;
+        }
+        self.terrorblade.terror_waves[idx].elapsed_ticks += 1;
+        let (owner, team, center, elapsed, max_r, speed, dmg, amp, fear_ticks) = {
+            let w = &self.terrorblade.terror_waves[idx];
+            (
+                w.owner,
+                w.team,
+                w.center,
+                w.elapsed_ticks,
+                w.max_radius,
+                w.speed,
+                w.damage,
+                w.damage_amp_bp,
+                w.fear_ticks,
+            )
+        };
+        let widened_max = self.widened_of(owner, max_r);
+        let cur_r = Fixed {
+            raw: (i64::from(r::units(speed).raw) * i64::from(elapsed)
+                / i64::from(r::TICKS_PER_SECOND))
+            .min(i64::from(widened_max.raw)) as i32,
+        };
+        let mut victims = Vec::new();
+        self.bodies.near(center, cur_r, |body| {
+            let unit = body.entity;
+            if self.valid_area_enemy(team, unit, true)
+                && !self.terrorblade.terror_waves[idx].hit.contains(&unit)
+                && self
+                    .pos(unit)
+                    .is_some_and(|at| at.within(center, cur_r + body.bound))
+            {
+                victims.push(unit);
+            }
+        });
+        victims.sort_unstable();
+        for victim in victims {
+            self.terrorblade.terror_waves[idx].hit.push(victim);
+            self.terror_wave_hit(owner, victim, dmg, amp, fear_ticks);
+        }
+        cur_r >= widened_max
+    }
+
+    fn terror_wave_hit(&mut self, owner: Entity, victim: Entity, damage: i32, amp: i32, fear: u32) {
+        if damage > 0 {
+            self.push_spell_hit(
+                Some(owner),
+                Ab::TERROR_WAVE,
+                victim,
+                damage,
+                Dk::Magical,
+                amp,
+            );
+        }
+        if fear == 0 || self.kind.get(victim) != Some(&UnitKind::Hero) {
+            return;
+        }
+        let fear_mod = Mk::state(Ef::TERROR_WAVE_FEAR, ModFlags::FEARED);
+        self.apply_ability_stat_mod(victim, fear_mod, Some(owner), Ab::TERROR_WAVE, Some(fear));
+    }
+
+    /// Cleans up Terrorblade runtime state on death, reincarnation, reset, or despawn.
+    pub(crate) fn teardown_terrorblade(&mut self, entity: Entity, full: bool) {
+        self.remove_modifiers_where(entity, crate::game::RemovalReason::Teardown, |h| {
+            matches!(
+                h.kind.effect_id(),
+                Ef::METAMORPHOSIS | Ef::DEMON_ZEAL | Ef::DARK_UNITY
+            )
+        });
+        self.terrorblade
+            .transformations
+            .retain(|entry| entry.owner != entity);
+        if !full {
+            return;
+        }
+        self.terrorblade.terror_waves.retain(|w| w.owner != entity);
+        let mut released = Vec::new();
+        self.terrorblade.reflections.retain(|link| {
+            let drop =
+                link.owner == entity || link.illusion == Some(entity) || link.victim == entity;
+            if drop {
+                let mut old = *link;
+                if old.illusion == Some(entity) {
+                    old.illusion = None;
+                }
+                released.push(old);
+            }
+            !drop
+        });
+        for link in released {
+            self.release_reflection(link);
+        }
+    }
+}

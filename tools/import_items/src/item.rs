@@ -1,4 +1,4 @@
-//! One item's block of `items.txt`, read into what bota keeps of it. A key or a behaviour this
+//! One item's block of `items.txt`, read into what DotaOSS keeps of it. A key or a behaviour this
 //! tool does not know is refused: a patch that brings one shows up as a failure to look at, not
 //! as a number silently left out.
 
@@ -8,7 +8,7 @@ use crate::ability;
 use crate::coverage::{self, Fate, Policy, Reason};
 use crate::dec::{self, Milli};
 
-/// What bota keeps of one item.
+/// What DotaOSS keeps of one item.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Item {
     pub key: String,
@@ -33,7 +33,7 @@ pub struct Item {
     /// (thousandths of seconds).
     pub stock: Option<(i64, i64, Milli, Milli)>,
     /// `ItemPurchasable`, unless `IsObsolete`: the game keeps an obsolete item's row and offers
-    /// it nowhere, and so does bota, its rules kept to be offered again.
+    /// it nowhere, and so does DotaOSS, its rules kept to be offered again.
     pub purchasable: bool,
     pub secret_shop: bool,
     /// `SpellDispellableType` without its `SPELL_DISPELLABLE_` prefix: `NO`, `YES` or
@@ -446,7 +446,7 @@ impl<'a> Script<'a> {
     }
 }
 
-/// What bota keeps of the item `key`, read from its block.
+/// What DotaOSS keeps of the item `key`, read from its block.
 fn fields(key: &str, script: Script) -> Result<Item, String> {
     let level_index = usize::try_from(script.whole("ItemBaseLevel", 1)?.max(1) - 1).unwrap_or(0);
     let (cooldown, cooldown_levels) = script.cooldowns(level_index)?;

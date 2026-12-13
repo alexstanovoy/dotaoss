@@ -80,109 +80,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "bota_client_core"
-version = "0.1.0"
-dependencies = [
- "bota_core",
- "bota_proto",
- "bota_replay",
- "bota_wire",
-]
-
-[[package]]
-name = "bota_core"
-version = "0.1.0"
-dependencies = [
- "bota_proto",
- "prettyplease",
- "proc-macro2",
- "quote",
- "sha2",
- "syn 2.0.119",
- "unicode-segmentation",
-]
-
-[[package]]
-name = "bota_derive"
-version = "0.1.0"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.119",
-]
-
-[[package]]
-name = "bota_fuzz"
-version = "0.0.0"
-dependencies = [
- "bota_client_core",
- "bota_core",
- "bota_proto",
- "bota_replay",
- "bota_server",
- "bota_wire",
- "libfuzzer-sys",
- "serde",
-]
-
-[[package]]
-name = "bota_proto"
-version = "1.0.0"
-dependencies = [
- "postcard",
- "serde",
-]
-
-[[package]]
-name = "bota_replay"
-version = "0.1.0"
-dependencies = [
- "bota_core",
- "bota_proto",
- "ruzstd",
- "serde",
- "zstd",
-]
-
-[[package]]
-name = "bota_server"
-version = "0.1.0"
-dependencies = [
- "bota_core",
- "bota_derive",
- "bota_proto",
- "bota_replay",
- "bota_wire",
- "clap",
- "futures-util",
- "getrandom 0.4.3",
- "rand_chacha",
- "rustc-hash",
- "rustix",
- "rustls",
- "signal-hook",
- "socket2",
- "tokio",
- "tokio-rustls",
- "tokio-tungstenite",
-]
-
-[[package]]
-name = "bota_wire"
-version = "0.1.0"
-dependencies = [
- "bota_proto",
- "futures-util",
- "getrandom 0.4.3",
- "miniz_oxide",
- "rustls",
- "socket2",
- "tokio",
- "tokio-rustls",
- "tokio-tungstenite",
-]
-
-[[package]]
 name = "bytes"
 version = "1.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -311,6 +208,109 @@ dependencies = [
  "block-buffer",
  "const-oid",
  "crypto-common",
+]
+
+[[package]]
+name = "dotaoss_client"
+version = "0.1.0"
+dependencies = [
+ "dotaoss_core",
+ "dotaoss_proto",
+ "dotaoss_replay",
+ "dotaoss_wire",
+]
+
+[[package]]
+name = "dotaoss_core"
+version = "0.1.0"
+dependencies = [
+ "dotaoss_proto",
+ "prettyplease",
+ "proc-macro2",
+ "quote",
+ "sha2",
+ "syn 2.0.119",
+ "unicode-segmentation",
+]
+
+[[package]]
+name = "dotaoss_derive"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "dotaoss_fuzz"
+version = "0.0.0"
+dependencies = [
+ "dotaoss_client",
+ "dotaoss_core",
+ "dotaoss_proto",
+ "dotaoss_replay",
+ "dotaoss_server",
+ "dotaoss_wire",
+ "libfuzzer-sys",
+ "serde",
+]
+
+[[package]]
+name = "dotaoss_proto"
+version = "1.0.0"
+dependencies = [
+ "postcard",
+ "serde",
+]
+
+[[package]]
+name = "dotaoss_replay"
+version = "0.1.0"
+dependencies = [
+ "dotaoss_core",
+ "dotaoss_proto",
+ "ruzstd",
+ "serde",
+ "zstd",
+]
+
+[[package]]
+name = "dotaoss_server"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "dotaoss_core",
+ "dotaoss_derive",
+ "dotaoss_proto",
+ "dotaoss_replay",
+ "dotaoss_wire",
+ "futures-util",
+ "getrandom 0.4.3",
+ "rand_chacha",
+ "rustc-hash",
+ "rustix",
+ "rustls",
+ "signal-hook",
+ "socket2",
+ "tokio",
+ "tokio-rustls",
+ "tokio-tungstenite",
+]
+
+[[package]]
+name = "dotaoss_wire"
+version = "0.1.0"
+dependencies = [
+ "dotaoss_proto",
+ "futures-util",
+ "getrandom 0.4.3",
+ "miniz_oxide",
+ "rustls",
+ "socket2",
+ "tokio",
+ "tokio-rustls",
+ "tokio-tungstenite",
 ]
 
 [[package]]

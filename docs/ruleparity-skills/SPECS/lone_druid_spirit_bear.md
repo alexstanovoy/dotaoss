@@ -97,7 +97,7 @@ No runtime claim is established merely by a raw snapshot. Scenario assertions mu
 
 RAN `skills_spirit_bear_starts_with_1500_health_and_310_speed`: The level-one Spirit Bear has 1500 maximum HP, 300 maximum mana and 310 movement speed. All three are recorded assertions against the actual summoned bear.
 
-Native: passing (`scratch/basics-2-bota.log`). Live Dota: 3/3 recorded assertions pass (`scratch/basics-2-dota.json`). This verifies only the listed contract; the remaining interaction matrix stays UNVERIFIED.
+Native: passing (`scratch/basics-2-dotaoss.log`). Live Dota: 3/3 recorded assertions pass (`scratch/basics-2-dota.json`). This verifies only the listed contract; the remaining interaction matrix stays UNVERIFIED.
 
 ## State machine and interaction contract
 
@@ -124,6 +124,6 @@ Facet resources may include legacy/deprecated entries. Selection and non-default
 
 ## Verified discrepancy
 
-RAN `skills_bota_bug_spirit_bear_does_not_stun_the_stored_druid`: the saved druid is alive with stunned=false in Dota (2/2 assertions pass, `scratch/stored-1-dota.json`), while bota fails at stunned=true (`scratch/stored-1-bota-red.log`). Root READ: `crates/bota_server/src/game/systems/lone_druid.rs:269` explicitly adds STUNNED to the stored-spirit modifier.
+RAN `skills_dotaoss_bug_spirit_bear_does_not_stun_the_stored_druid`: the saved druid is alive with stunned=false in Dota (2/2 assertions pass, `scratch/stored-1-dota.json`), while DotaOSS fails at stunned=true (`scratch/stored-1-dotaoss-red.log`). Root READ: `crates/dotaoss_server/src/game/systems/lone_druid.rs:269` explicitly adds STUNNED to the stored-spirit modifier.
 
 UNVERIFIED leash execution: a dedicated beyond-1100 / return-near probe could not establish the positive control because the live fixture’s bear stayed disarmed. No gameplay bug is accepted from this probe; see the report’s fixture limits.

@@ -1,0 +1,522 @@
+//! Zeus's abilities: Arc Lightning, Lightning Bolt, Heavenly Jump, Nimbus (Scepter),
+//! Lightning Hands (Shard), Thundergod's Wrath, and Static Field innate.
+
+use dotaoss_core::{ModFlags, ModifierKind, UnitTargets, kind_def, rules};
+use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Target, Team, UnitKind, Vec2};
+
+use crate::engine::Entity;
+use crate::game::{AreaQuery, ChainLife, CooldownAdjust, CrystalCloneHop, Pierce, World};
+use dotaoss_core::heroes::zeus::data::{
+    ZUUS_ARC_LIGHTNING_V, ZUUS_CLOUD_V, ZUUS_HEAVENLY_JUMP_V, ZUUS_LIGHTNING_BOLT_V,
+    ZUUS_LIGHTNING_HANDS_V, ZUUS_STATIC_FIELD_V, ZUUS_THUNDERGODS_WRATH_V,
+};
+
+impl World {
+    pub(crate) fn wears_effect(&self, unit: Entity, effect: EffectId) -> bool {
+        self.modifiers
+            .get(unit)
+            .is_some_and(|m| m.active().any(|h| h.kind.effect_id() == effect))
+    }
+
+    /// Static Field innate: deals `damage_health_pct`% of target's current HP as Magical damage.
+    pub(crate) fn apply_static_field(&mut self, caster: Entity, target: Entity) {
+        if !self.alive(caster)
+            || self.wears_illusion(caster)
+            || self.is_passive_broken(caster, AbilityId::STATIC_FIELD)
+            || !self.has_ability_or_innate(caster, AbilityId::STATIC_FIELD)
+            || !self.alive(target)
+            || self.is_spell_blocked(target, false)
+            || !self.kind.get(target).is_some_and(|&k| {
+                !kind_def(k).structure && k != UnitKind::Ward && k != UnitKind::Courier
+            })
+        {
+            return;
+        }
+        let pct_milli = self.lv(caster, &ZUUS_STATIC_FIELD_V.damage_health_pct, 0).0;
+        let cur_hp = self.health.get(target).map_or(0, |h| h.hp.to_int().max(0));
+        let dmg = (i64::from(cur_hp) * i64::from(pct_milli) / 100_000) as i32;
+        if dmg > 0 {
+            let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
+            self.push_spell_hit(
+                Some(caster),
+                AbilityId::STATIC_FIELD,
+                target,
+                dmg,
+                DamageKind::Magical,
+                amp,
+            );
+        }
+    }
+
+    pub(crate) fn launch_arc_chain(
+        &mut self,
+        caster: Entity,
+        first: Entity,
+        damage: i32,
+        max_leaps: u8,
+        radius: i32,
+        delay_ticks: u32,
+    ) {
+        self.apply_static_field(caster, first);
+        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
+        self.spawn_chain_cast(
+            caster,
+            AbilityId::ARC_LIGHTNING,
+            first,
+            damage,
+            DamageKind::Magical,
+            100,
+            max_leaps,
+            radius,
+            delay_ticks.max(1),
+            ChainLife::Outlives,
+            Some(amp),
+        );
+    }
+
+    /// Q — Arc Lightning: unit-targeted chain lightning with L15 `-20%` cd/mana and L20 `+60` dmg.
+    pub(crate) fn cast_arc_lightning(
+        &mut self,
+        caster: Entity,
+        lvl: usize,
+        target: Target,
+    ) -> bool {
+        let Some(uc) =
+            self.validate_unit_cast(caster, AbilityId::ARC_LIGHTNING, target, None, false)
+        else {
+            return false;
+        };
+        let (dmg, leaps, rad, delay) = self.arc_lightning_params(caster, lvl);
+        self.launch_arc_chain(caster, uc.target, dmg, leaps, rad, delay);
+        true
+    }
+
+    /// BlockBehavior::SkipPrimaryAndBounce: when Arc Lightning is blocked by Linken's Sphere
+    /// on the primary target, skip primary damage/Static Field but still bounce to secondary foes.
+    pub(crate) fn bounce_blocked_arc_lightning(
+        &mut self,
+        caster: Entity,
+        lvl: usize,
+        target: Target,
+    ) {
+        let Some(first) = self.unit_aimed_at(target).filter(|&u| self.alive(u)) else {
+            return;
+        };
+        let (Some(side), Some(at)) = (self.team.get(caster).copied(), self.pos(first)) else {
+            return;
+        };
+        let (dmg, leaps, rad, delay) = self.arc_lightning_params(caster, lvl);
+        if leaps == 0 {
+            return;
+        }
+        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
+        let marker = self.spawn_placed(at, dotaoss_proto::Angle::default(), side);
+        let reach = self.widened_of(caster, rad);
+        self.chain.insert(
+            marker,
+            crate::game::Chain {
+                source: caster,
+                inflictor: dotaoss_proto::Inflictor::Ability(AbilityId::ARC_LIGHTNING),
+                at,
+                struck: vec![first],
+                leaps_left: leaps,
+                damage: dmg,
+                keep_pct: 100,
+                radius: reach,
+                delay,
+                wait: delay,
+                life: ChainLife::Outlives,
+                damage_kind: DamageKind::Magical,
+                damage_amp_bp: Some(amp),
+            },
+        );
+    }
+
+    fn arc_lightning_params(&self, caster: Entity, lvl: usize) -> (i32, u8, i32, u32) {
+        let dmg = self.lv_int(caster, &ZUUS_ARC_LIGHTNING_V.arc_damage, lvl);
+        let jumps = self.lv_int(caster, &ZUUS_ARC_LIGHTNING_V.jump_count, lvl);
+        let rad = self.lv_int(caster, &ZUUS_ARC_LIGHTNING_V.radius, lvl);
+        let delay = self
+            .lv_ticks(caster, &ZUUS_ARC_LIGHTNING_V.jump_delay, lvl)
+            .max(1);
+        let leaps = (jumps - 1).clamp(0, 255) as u8;
+        (dmg, leaps, rad, delay)
+    }
+
+    pub(crate) fn strike_lightning_bolt(
+        &mut self,
+        caster: Entity,
+        lvl: usize,
+        spot: Vec2,
+        primary: Option<Entity>,
+    ) {
+        let Some(side) = self.team.get(caster).copied() else {
+            return;
+        };
+        let sight_rad = self.lv_aoe(caster, &ZUUS_LIGHTNING_BOLT_V.sight_radius_day, lvl);
+        let ts_rad = self.lv_aoe(caster, &ZUUS_LIGHTNING_BOLT_V.true_sight_radius, lvl);
+        let sight_dur = self.lv_ticks(caster, &ZUUS_LIGHTNING_BOLT_V.sight_duration, lvl);
+        self.add_fow_viewer_with_truesight(side, spot, sight_rad, rules::units(ts_rad), sight_dur);
+        let aoe = self.lv_int(caster, &ZUUS_LIGHTNING_BOLT_V.aoe_radius, lvl);
+        let victims = if aoe > 0 {
+            let mut list =
+                self.enemy_area_targets(caster, spot, crate::game::Radius::aoe(aoe), true);
+            if let Some(p) = primary
+                && !list.contains(&p)
+            {
+                list.push(p);
+            }
+            list
+        } else {
+            self.area_targets_from(primary)
+        };
+        let dmg = self.lv_int(caster, &ZUUS_LIGHTNING_BOLT_V.damage, lvl);
+        let stun = self.lv_ticks(caster, &ZUUS_LIGHTNING_BOLT_V.ministun_duration, lvl);
+        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
+        for v in victims {
+            if self.alive(v) && !self.is_spell_blocked(v, false) {
+                self.apply_static_field(caster, v);
+                self.push_spell_hit(
+                    Some(caster),
+                    AbilityId::LIGHTNING_BOLT,
+                    v,
+                    dmg,
+                    DamageKind::Magical,
+                    amp,
+                );
+                self.apply_ability_mod(
+                    v,
+                    ModifierKind::Stunned,
+                    Some(caster),
+                    AbilityId::LIGHTNING_BOLT,
+                    Some(stun),
+                );
+            }
+        }
+    }
+
+    /// W — Lightning Bolt: unit or ground-point target (`325` spread_aoe search), ministun, True Sight.
+    pub(crate) fn cast_lightning_bolt(
+        &mut self,
+        caster: Entity,
+        lvl: usize,
+        target: Target,
+    ) -> bool {
+        match target {
+            Target::Unit(_) => {
+                let Some(uc) =
+                    self.validate_unit_cast(caster, AbilityId::LIGHTNING_BOLT, target, None, false)
+                else {
+                    return false;
+                };
+                if !self.resolve_unit_spell_target(
+                    caster,
+                    uc.target,
+                    AbilityId::LIGHTNING_BOLT,
+                    self.item_wave_c.reflecting,
+                ) {
+                    return true;
+                }
+                self.strike_lightning_bolt(caster, lvl, uc.to, Some(uc.target));
+                true
+            }
+            Target::Pos(_) => {
+                let Some((_, spot, _)) =
+                    self.validate_point_cast(caster, AbilityId::LIGHTNING_BOLT, target, None)
+                else {
+                    return false;
+                };
+                let spread = self.lv_int(caster, &ZUUS_LIGHTNING_BOLT_V.spread_aoe, lvl);
+                let chosen = self
+                    .enemy_area_targets(caster, spot, crate::game::Radius::aoe(spread), true)
+                    .into_iter()
+                    .min_by_key(|&e| {
+                        let is_hero = self.kind.get(e) == Some(&UnitKind::Hero);
+                        let d2 = self.pos(e).map_or(i64::MAX, |p| spot.distance_squared(p));
+                        (!is_hero, d2)
+                    });
+                let strike_pos = chosen.and_then(|e| self.pos(e)).unwrap_or(spot);
+                self.strike_lightning_bolt(caster, lvl, strike_pos, chosen);
+                true
+            }
+            Target::None | Target::Vector { .. } | Target::VectorUnit { .. } => false,
+        }
+    }
+
+    /// E — Heavenly Jump: leaps forward over `0.5s`, grants flying vision, shocks nearest enemies.
+    pub(crate) fn cast_heavenly_jump(
+        &mut self,
+        caster: Entity,
+        lvl: usize,
+    ) -> Option<CooldownAdjust> {
+        let jump = &ZUUS_HEAVENLY_JUMP_V;
+        if !self.alive(caster) {
+            return None;
+        }
+        let (pos, side) = (self.pos(caster)?, *self.team.get(caster)?);
+        let cd = self.consume_ability_charge(caster, AbilityId::HEAVENLY_JUMP)?;
+
+        let hop_dist = self.lv_int(caster, &jump.hop_distance, lvl);
+        let hop_ticks = self.lv_ticks(caster, &jump.hop_duration, lvl).max(1);
+        let hop_mod = ModifierKind::state(EffectId::ZEUS_HEAVENLY_JUMP, ModFlags::NONE);
+        self.apply_ability_mod(
+            caster,
+            hop_mod,
+            Some(caster),
+            AbilityId::HEAVENLY_JUMP,
+            Some(hop_ticks),
+        );
+        let brads = self.transform.get(caster).map_or(0, |t| t.facing.brads);
+        if self.crystal_maiden.clone_hops.len() >= crate::game::MAX_CLONE_HOPS {
+            self.crystal_maiden.clone_hops.remove(0);
+        }
+        self.crystal_maiden.clone_hops.push(CrystalCloneHop::new(
+            caster,
+            brads,
+            hop_dist,
+            hop_ticks as u16,
+        ));
+        let vis_rad = self.lv_aoe(caster, &jump.vision_radius, lvl);
+        let vis_dur = self.lv_ticks(caster, &jump.vision_duration, lvl);
+        self.add_fow_viewer(side, pos, vis_rad, vis_dur);
+
+        self.shock_heavenly_jump_targets(caster, lvl, pos);
+        Some(cd)
+    }
+
+    fn shock_heavenly_jump_targets(&mut self, caster: Entity, lvl: usize, pos: Vec2) {
+        let jump = &ZUUS_HEAVENLY_JUMP_V;
+        let range = self.lv_int(caster, &jump.range, lvl);
+        let max_targets = self.lv_int(caster, &jump.targets, lvl).max(1) as usize;
+        let dmg = self.lv_int(caster, &jump.damage, lvl);
+        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
+        let slow_dur = self.lv_ticks(caster, &jump.duration, lvl);
+        let slow_mod = ModifierKind::stat_mod(
+            EffectId::ZEUS_STATIC_FIELD_SLOW,
+            self.laid_stat(EffectId::ZEUS_STATIC_FIELD_SLOW, caster, lvl)
+                .delta,
+            ModFlags::NONE,
+        );
+        let mut cands = self.enemy_area_targets(caster, pos, crate::game::Radius::aoe(range), true);
+        cands.retain(|&e| self.can_see_of(caster, e));
+        cands.sort_unstable_by_key(|&e| {
+            let is_hero = self.kind.get(e) == Some(&UnitKind::Hero);
+            let d2 = self.pos(e).map_or(i64::MAX, |p| pos.distance_squared(p));
+            (!is_hero, d2, e.index().0)
+        });
+        for v in cands.into_iter().take(max_targets) {
+            self.apply_static_field(caster, v);
+            self.push_spell_hit(
+                Some(caster),
+                AbilityId::HEAVENLY_JUMP,
+                v,
+                dmg,
+                DamageKind::Magical,
+                amp,
+            );
+            self.apply_ability_mod(
+                v,
+                slow_mod,
+                Some(caster),
+                AbilityId::HEAVENLY_JUMP,
+                Some(slow_dur),
+            );
+        }
+    }
+
+    /// D (Scepter) — Nimbus: global storm cloud firing Lightning Bolts every `cloud_bolt_interval`.
+    pub(crate) fn cast_nimbus(&mut self, caster: Entity, _lvl: usize, target: Target) -> bool {
+        if !self.alive(caster) || !self.has_scepter(caster) {
+            return false;
+        }
+        let Some((_, spot, _)) = self.validate_point_cast(caster, AbilityId::NIMBUS, target, None)
+        else {
+            return false;
+        };
+        let dur = self.lv_ticks(caster, &ZUUS_CLOUD_V.cloud_duration, 0);
+        let hits = self
+            .lv_int(caster, &ZUUS_CLOUD_V.tooltip_fragile_pips, 0)
+            .max(1) as u16;
+        let rad = self.lv_int(caster, &ZUUS_CLOUD_V.cloud_radius, 0);
+        let interval = self
+            .lv_ticks(caster, &ZUUS_CLOUD_V.cloud_bolt_interval, 0)
+            .max(1) as u16;
+        let cloud = self.spawn_timed_summon(
+            caster,
+            AbilityId::NIMBUS,
+            &dotaoss_core::heroes::zeus::NIMBUS_UNIT,
+            spot,
+            dur,
+            Some(hits),
+            0,
+        );
+        let kind = ModifierKind::Periodic {
+            effect: EffectId::ZEUS_CLOUD,
+            interval_ticks: interval,
+            amount: rad,
+            kind: DamageKind::Magical,
+            is_heal: false,
+            lethal: true,
+            since: self.tick,
+            delta: dotaoss_core::PeriodicStats::ZERO,
+            flags: ModFlags::NONE,
+        };
+        self.apply_ability_mod(cloud, kind, Some(caster), AbilityId::NIMBUS, None);
+        self.pulse_nimbus(cloud, Some(caster), rad);
+        true
+    }
+
+    pub(crate) fn pulse_nimbus(&mut self, cloud: Entity, owner: Option<Entity>, rad: i32) {
+        let (Some(zeus), Some(cpos)) = (owner, self.pos(cloud)) else {
+            return;
+        };
+        if !self.alive(cloud) {
+            return;
+        }
+        let Some(bolt_lvl) = self
+            .carried_level(zeus, AbilityId::LIGHTNING_BOLT)
+            .checked_sub(1)
+            .map(usize::from)
+        else {
+            return;
+        };
+        let Some(query) = self.enemy_area_query(zeus, cpos, crate::game::Radius::aoe(rad), true)
+        else {
+            return;
+        };
+        if let Some(on) = self.area_targets(query.nearest()).into_iter().next()
+            && let Some(tpos) = self.pos(on)
+        {
+            self.strike_lightning_bolt(zeus, bolt_lvl, tpos, Some(on));
+        }
+    }
+
+    pub(crate) fn enable_lightning_hands(&mut self, caster: Entity) {
+        let kind = ModifierKind::stat_mod(
+            EffectId::ZEUS_LIGHTNING_HANDS,
+            self.laid_stat(EffectId::ZEUS_LIGHTNING_HANDS, caster, 0)
+                .delta,
+            ModFlags::NONE,
+        );
+        self.apply_ability_mod(caster, kind, Some(caster), AbilityId::LIGHTNING_HANDS, None);
+        if let Some(book) = self.abilities.get_mut(caster)
+            && let Some(s) = book
+                .slots
+                .iter_mut()
+                .find(|s| s.id == AbilityId::LIGHTNING_HANDS)
+        {
+            s.auto_cast = true;
+        }
+    }
+
+    /// F (Shard) — Lightning Hands: toggles `+20` attack speed and attack-proc Arc Lightning.
+    pub(crate) fn toggle_lightning_hands(&mut self, caster: Entity, _lvl: usize) -> bool {
+        if !self.alive(caster) || !self.has_shard(caster) {
+            return false;
+        }
+        if self.wears_effect(caster, EffectId::ZEUS_LIGHTNING_HANDS) {
+            self.remove_modifiers_where(caster, crate::game::RemovalReason::Replaced, |h| {
+                h.kind.effect_id() == EffectId::ZEUS_LIGHTNING_HANDS
+            });
+            if let Some(book) = self.abilities.get_mut(caster)
+                && let Some(s) = book
+                    .slots
+                    .iter_mut()
+                    .find(|s| s.id == AbilityId::LIGHTNING_HANDS)
+            {
+                s.auto_cast = false;
+            }
+        } else {
+            self.enable_lightning_hands(caster);
+        }
+        self.ensure_stats(caster);
+        true
+    }
+
+    pub(crate) fn on_attack_landed_lightning_hands(&mut self, attacker: Entity, target: Entity) {
+        self.apply_static_field(attacker, target);
+        if !self.alive(attacker)
+            || self.wears_illusion(attacker)
+            || self.is_passive_broken(attacker, AbilityId::LIGHTNING_HANDS)
+            || !self.alive(target)
+        {
+            return;
+        }
+        if !self.wears_effect(attacker, EffectId::ZEUS_LIGHTNING_HANDS)
+            || !self.kind.get(target).is_some_and(|&k| {
+                !kind_def(k).structure && k != UnitKind::Ward && k != UnitKind::Courier
+            })
+        {
+            return;
+        }
+        let raw_arc = self.carried_level(attacker, AbilityId::ARC_LIGHTNING);
+        let arc_lvl = if raw_arc == 0 && self.drafted_kits.enabled {
+            1
+        } else {
+            raw_arc
+        };
+        if arc_lvl == 0 {
+            return;
+        }
+        let idx = usize::from(arc_lvl - 1);
+        let (base_dmg, leaps, rad, delay) = self.arc_lightning_params(attacker, idx);
+        let pct = self.lv_int(
+            attacker,
+            &ZUUS_LIGHTNING_HANDS_V.arc_lightning_damage_pct,
+            0,
+        );
+        let dmg = base_dmg * pct / 100;
+        if dmg > 0 {
+            self.launch_arc_chain(attacker, target, dmg, leaps, rad, delay);
+        }
+    }
+
+    /// R — Thundergod's Wrath: global Magical damage and True Sight on all enemy heroes.
+    pub(crate) fn cast_thundergods_wrath(&mut self, caster: Entity, lvl: usize) -> bool {
+        if !self.alive(caster) {
+            return false;
+        }
+        let Some(side) = self.team.get(caster).copied() else {
+            return false;
+        };
+        let dmg = self.lv_int(caster, &ZUUS_THUNDERGODS_WRATH_V.damage, lvl);
+        let sight_rad = self.lv_aoe(caster, &ZUUS_THUNDERGODS_WRATH_V.sight_radius_day, lvl);
+        let sight_dur = self.lv_ticks(caster, &ZUUS_THUNDERGODS_WRATH_V.sight_duration, lvl);
+        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
+        let query = AreaQuery::enemies(side, Vec2::ZERO, Fixed::MAX, Pierce::NoBkb)
+            .of_kinds(UnitTargets::HERO)
+            .including_invulnerable();
+        let mut enemies = self.area_targets(query);
+        enemies.retain(|&unit| {
+            self.is_non_illusion_hero(unit) && self.team.get(unit) != Some(&Team::Neutral)
+        });
+        for &v in &enemies {
+            if let Some(vpos) = self.pos(v) {
+                self.add_fow_viewer_with_truesight(
+                    side,
+                    vpos,
+                    sight_rad,
+                    rules::units(sight_rad),
+                    sight_dur,
+                );
+            }
+        }
+        // Refresh sight before applying damage so Thundergod's Wrath reveals invisible targets
+        // prior to the bolt landing (and the caster's side observes the damage event).
+        self.refresh_sight();
+        for v in enemies {
+            if !self.is_spell_blocked(v, false) {
+                self.apply_static_field(caster, v);
+                self.push_spell_hit(
+                    Some(caster),
+                    AbilityId::THUNDERGODS_WRATH,
+                    v,
+                    dmg,
+                    DamageKind::Magical,
+                    amp,
+                );
+            }
+        }
+        true
+    }
+}

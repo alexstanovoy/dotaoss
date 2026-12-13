@@ -1,7 +1,7 @@
 //! Regenerates landmarks, terrain, forests and vision blockers from the map packages.
 //!
-//! `--dota` selects an asset folder. Without it the tool reads `BOTA_MAP_SOURCE_PATH`,
-//! then `BOTA_DOTA_PATH`, then the first available library. `--check` verifies the
+//! `--dota` selects an asset folder. Without it the tool reads `DOTAOSS_MAP_SOURCE_PATH`,
+//! then `DOTAOSS_DOTA_PATH`, then the first available library. `--check` verifies the
 //! install's build, the package fingerprints and the generated tables without writing them.
 
 mod emit;
@@ -16,34 +16,34 @@ mod places;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-/// The bota checkout this tool belongs to.
+/// The DotaOSS checkout this tool belongs to.
 fn repo() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
 /// The generated landmark table.
 fn places_path() -> PathBuf {
-    repo().join("crates/bota_core/src/map_data.rs")
+    repo().join("crates/dotaoss_core/src/map_data.rs")
 }
 
 /// The generated ground, forest and blocker wrapper.
 fn ground_path() -> PathBuf {
-    repo().join("crates/bota_server/src/game/config/dota_map.rs")
+    repo().join("crates/dotaoss_server/src/game/config/dota_map.rs")
 }
 
 /// The generated ground, forest and blocker binary blob.
 fn ground_bin_path() -> PathBuf {
-    repo().join("crates/bota_server/src/game/config/dota_map.bin")
+    repo().join("crates/dotaoss_server/src/game/config/dota_map.bin")
 }
 
 /// The hero demo map's generated ground, forest and blocker wrapper.
 fn demo_ground_path() -> PathBuf {
-    repo().join("crates/bota_server/src/game/config/demo_map.rs")
+    repo().join("crates/dotaoss_server/src/game/config/demo_map.rs")
 }
 
 /// The hero demo map's generated ground, forest and blocker binary blob.
 fn demo_ground_bin_path() -> PathBuf {
-    repo().join("crates/bota_server/src/game/config/demo_map.bin")
+    repo().join("crates/dotaoss_server/src/game/config/demo_map.bin")
 }
 
 enum GeneratedContent {

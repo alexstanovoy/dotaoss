@@ -1,0 +1,28 @@
+[package]
+name = "dotaoss_bot"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Deterministic bot turns, projected observations and stock policies for DotaOSS."
+readme = "README.md"
+keywords.workspace = true
+categories.workspace = true
+
+[features]
+default = []
+play = ["dotaoss_client/transport"]
+
+[dependencies]
+dotaoss_client.workspace = true
+dotaoss_core.workspace = true
+dotaoss_proto.workspace = true
+rand_chacha = { version = "=0.10.0", default-features = false }
+
+[dev-dependencies]
+dotaoss_dev_features.workspace = true
+# Match the server's ChaCha features in test builds only.
+rand_chacha = { version = "=0.10.0", default-features = false, features = ["default"] }
+
+[lints]
+workspace = true

@@ -6,11 +6,11 @@
 //! bit 4 turns neutral items on, so the craft and neutral slot use orders are reached.
 #![no_main]
 
-use bota_proto::{
+use dotaoss_proto::{
     HeroId, Pick, ReplayRecord, RulePreset, ServerMsg, SlotId, Team, TickMode, decode_payload,
     encode_frame_to_vec,
 };
-use bota_server::game::{Command, DelayLine, MatchConfig, OrderDelay, World};
+use dotaoss_server::game::{Command, DelayLine, MatchConfig, OrderDelay, World};
 use std::sync::{Mutex, OnceLock};
 
 use libfuzzer_sys::fuzz_target;
@@ -49,8 +49,8 @@ fn config(knobs: u8) -> MatchConfig {
             pick(0, Team::Radiant, HeroId::SHADOW_FIEND),
             pick(1, Team::Dire, second),
         ],
-        map: bota_core::DOTA_ID,
-        rules: bota_core::rules_for(bota_core::DOTA_ID, preset),
+        map: dotaoss_core::DOTA_ID,
+        rules: dotaoss_core::rules_for(dotaoss_core::DOTA_ID, preset),
         mode: TickMode::Lockstep,
         ack_timeout_ticks: 1,
         cheats: knobs & 2 != 0,
@@ -58,7 +58,7 @@ fn config(knobs: u8) -> MatchConfig {
         starting_gold_lost: Vec::new(),
         immortal_structures: false,
         immortal_heroes: false,
-        catalogue: bota_core::Catalogue::FULL,
+        catalogue: dotaoss_core::Catalogue::FULL,
         economy_events: Vec::new(),
         neutral_items: knobs & 8 != 0,
         death_limit_override: None,
@@ -102,7 +102,7 @@ fuzz_target!(|data: &[u8]| {
     };
     let mut seq = 0u32;
     let mut refused = Vec::new();
-    for (at, frame) in bota_fuzz::frames(rest).enumerate() {
+    for (at, frame) in dotaoss_fuzz::frames(rest).enumerate() {
         let Ok(ReplayRecord::Orders { tick, orders }) = decode_payload::<ReplayRecord>(frame)
         else {
             continue;

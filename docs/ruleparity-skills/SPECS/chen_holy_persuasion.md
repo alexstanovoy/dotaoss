@@ -73,7 +73,7 @@ No runtime claim is established merely by a raw snapshot. Scenario assertions mu
 
 RAN `skills_holy_persuasion_converts_a_lane_creep_and_applies_its_modifier`: Rank-one Holy Persuasion at hero level one converts a normal enemy melee lane creep and applies modifier_chen_holy_persuasion. Mid-scenario unit creation must complete its native server tick before a dependent cast in the oracle.
 
-Native: passing (`scratch/basics-2-bota.log`). Live Dota: 1/1 recorded assertions pass (`scratch/basics-2-dota.json`). This verifies only the listed contract; the remaining interaction matrix stays UNVERIFIED.
+Native: passing (`scratch/basics-2-dotaoss.log`). Live Dota: 1/1 recorded assertions pass (`scratch/basics-2-dota.json`). This verifies only the listed contract; the remaining interaction matrix stays UNVERIFIED.
 
 ## State machine and interaction contract
 

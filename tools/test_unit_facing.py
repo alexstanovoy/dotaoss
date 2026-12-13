@@ -7,7 +7,7 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-CORE = ROOT / "crates/bota_core"
+CORE = ROOT / "crates/dotaoss_core"
 COMMAND = [sys.executable, ROOT / "tools/generate_unit_facing.py", "--check", CORE / "data/unit_facing.tsv"]
 
 

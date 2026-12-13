@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Batch headless Dota 7.42a (build 6997) VScript oracle runner and bota diff comparator.
+"""Batch headless Dota 7.42a (build 6997) VScript oracle runner and DotaOSS diff comparator.
 
-Executes batches of 20-100+ compiled `bota_testkit` VScript `.lua` scenarios inside ONE single
+Executes batches of 20-100+ compiled `dotaoss_testkit` VScript `.lua` scenarios inside ONE single
 headless `dota2 -dedicated` session, parses `ORACLE_JSON` and `ORACLE_CASE_RESULT` records,
-compares checkpoint captures against optional `bota` results, and emits a structured JSON report.
+compares checkpoint captures against optional `DotaOSS` results, and emits a structured JSON report.
 
 All local paths are passed strictly via CLI arguments or environment variables (zero hardcoded
 machine paths).
@@ -443,12 +443,12 @@ RATE_EPS = 0.01
 
 
 def compare_captures(
-    bota_caps: list[dict[str, Any]],
+    dotaoss_caps: list[dict[str, Any]],
     dota_caps: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
     diffs: list[dict[str, Any]] = []
     dota_by_cp = {str(c.get("checkpoint", c.get("label", ""))): c for c in dota_caps}
-    for bcp in bota_caps:
+    for bcp in dotaoss_caps:
         label = str(bcp.get("label", bcp.get("checkpoint", "")))
         dcp = dota_by_cp.get(label)
         if not dcp:
@@ -464,33 +464,33 @@ def compare_captures(
             if bool(ba.get("alive")) != bool(da.get("alive")):
                 diffs.append({
                     "checkpoint": label, "actor": name, "property": "alive",
-                    "bota_value": str(ba.get("alive")), "dota_value": str(da.get("alive")),
+                    "dotaoss_value": str(ba.get("alive")), "dota_value": str(da.get("alive")),
                 })
                 continue
             if not ba.get("alive"):
                 continue
-            # Rounding only: bota keeps whole points, Dota truncates its fractions.
+            # Rounding only: DotaOSS keeps whole points, Dota truncates its fractions.
             hp_tol = HP_ROUNDING
             if abs(int(ba["hp"]) - int(da["hp"])) > hp_tol:
                 diffs.append({
                     "checkpoint": label, "actor": name, "property": "hp",
-                    "bota_value": str(ba["hp"]), "dota_value": str(da["hp"]),
+                    "dotaoss_value": str(ba["hp"]), "dota_value": str(da["hp"]),
                 })
             if "max_hp" in ba and "max_hp" in da and abs(int(ba["max_hp"]) - int(da["max_hp"])) > hp_tol:
                 diffs.append({
                     "checkpoint": label, "actor": name, "property": "max_hp",
-                    "bota_value": str(ba["max_hp"]), "dota_value": str(da["max_hp"]),
+                    "dotaoss_value": str(ba["max_hp"]), "dota_value": str(da["max_hp"]),
                 })
             mp_tol = MANA_ROUNDING
             if float(ba.get("max_mana", 0)) > 0 and abs(float(ba["mana"]) - float(da["mana"])) > mp_tol:
                 diffs.append({
                     "checkpoint": label, "actor": name, "property": "mana",
-                    "bota_value": f"{float(ba['mana']):.1f}", "dota_value": f"{float(da['mana']):.1f}",
+                    "dotaoss_value": f"{float(ba['mana']):.1f}", "dota_value": f"{float(da['mana']):.1f}",
                 })
             if abs(float(ba["armor"]) - float(da["armor"])) > FLOAT_EPS:
                 diffs.append({
                     "checkpoint": label, "actor": name, "property": "armor",
-                    "bota_value": f"{float(ba['armor']):.2f}", "dota_value": f"{float(da['armor']):.2f}",
+                    "dotaoss_value": f"{float(ba['armor']):.2f}", "dota_value": f"{float(da['armor']):.2f}",
                 })
             if (
                 "magic_resist" in ba
@@ -499,20 +499,20 @@ def compare_captures(
             ):
                 diffs.append({
                     "checkpoint": label, "actor": name, "property": "magic_resist",
-                    "bota_value": f"{float(ba['magic_resist']):.3f}",
+                    "dotaoss_value": f"{float(ba['magic_resist']):.3f}",
                     "dota_value": f"{float(da['magic_resist']):.3f}",
                 })
             if abs(float(ba["move_speed"]) - float(da["move_speed"])) > RATE_EPS:
                 diffs.append({
                     "checkpoint": label, "actor": name, "property": "move_speed",
-                    "bota_value": f"{float(ba['move_speed']):.1f}", "dota_value": f"{float(da['move_speed']):.1f}",
+                    "dotaoss_value": f"{float(ba['move_speed']):.1f}", "dota_value": f"{float(da['move_speed']):.1f}",
                 })
             b_st = sorted(ba.get("statuses", []))
             d_st = sorted(da.get("statuses", []))
             if b_st != d_st:
                 diffs.append({
                     "checkpoint": label, "actor": name, "property": "statuses",
-                    "bota_value": ",".join(b_st) or "none", "dota_value": ",".join(d_st) or "none",
+                    "dotaoss_value": ",".join(b_st) or "none", "dota_value": ",".join(d_st) or "none",
                 })
     return diffs
 
@@ -567,7 +567,7 @@ def discover_inputs(paths: list[str]) -> tuple[list[tuple[str, Path]], list[dict
     return lua_cases, unsupported
 
 
-def load_bota_results(path: str | None) -> dict[str, dict[str, Any]]:
+def load_dotaoss_results(path: str | None) -> dict[str, dict[str, Any]]:
     if not path:
         return {}
     raw = json.loads(read_limited(Path(path), MAX_REPORT_BYTES))
@@ -640,13 +640,13 @@ def classify_case_outcome(
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Run compiled bota_testkit VScripts in headless Dota 7.42a.")
-    parser.add_argument("--dota-game-dir", default=os.environ.get("BOTA_DOTA_GAME_DIR", ""), help="Path to Dota 7.42a 'game' directory.")
-    parser.add_argument("--steamclient-so", default=os.environ.get("BOTA_STEAMCLIENT_SO", ""), help="Optional path to steamclient.so.")
+    parser = argparse.ArgumentParser(description="Run compiled dotaoss_testkit VScripts in headless Dota 7.42a.")
+    parser.add_argument("--dota-game-dir", default=os.environ.get("DOTAOSS_DOTA_GAME_DIR", ""), help="Path to Dota 7.42a 'game' directory.")
+    parser.add_argument("--steamclient-so", default=os.environ.get("DOTAOSS_STEAMCLIENT_SO", ""), help="Optional path to steamclient.so.")
     parser.add_argument("--home-dir", default="", help="Writable HOME for Dota server (default: <work-dir>/home).")
     parser.add_argument("--work-dir", required=True, help="Writable directory for mirror and run logs.")
     parser.add_argument("--scenarios", nargs="+", required=True, help="Compiled .lua files or directories.")
-    parser.add_argument("--bota-results", default="", help="Optional JSON results from bota run-bota.")
+    parser.add_argument("--dotaoss-results", default="", help="Optional JSON results from DotaOSS run-dotaoss.")
     parser.add_argument("--out-json", required=True, help="Output path for structured JSON oracle report.")
     parser.add_argument("--batch-size", type=int, default=40, help="Scenarios per dedicated server session (default: 40).")
     parser.add_argument("--timescale", type=float, default=10.0, help="host_timescale for 30 Hz stepping (default: 10.0).")
@@ -659,7 +659,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--dota-shift", default="0,0",
         help="Diagnostic: move every scenario by DX,DY on Dota's map (e.g. off blocked terrain); "
-             "the terrain then differs from bota's, so a shifted run is evidence, not a verdict.",
+             "the terrain then differs from DotaOSS's, so a shifted run is evidence, not a verdict.",
     )
     args = parser.parse_args(argv)
 
@@ -683,7 +683,7 @@ def main(argv: list[str] | None = None) -> int:
     lua_cases, unsupported = discover_inputs(args.scenarios)
     if args.limit > 0:
         lua_cases = lua_cases[: args.limit]
-    bota_map = load_bota_results(args.bota_results or None)
+    dotaoss_map = load_dotaoss_results(args.dotaoss_results or None)
 
     all_case_reports: list[dict[str, Any]] = []
     total_wall = 0.0
@@ -711,7 +711,7 @@ def main(argv: list[str] | None = None) -> int:
             res = res_map.get(name)
             dota_asserts = asserts_map.get(name, [])
             dota_caps = caps_map.get(name, [])
-            bota_res = bota_map.get(name)
+            dotaoss_res = dotaoss_map.get(name)
 
             if res is None:
                 all_case_reports.append({
@@ -727,8 +727,8 @@ def main(argv: list[str] | None = None) -> int:
 
             err = case_error(res, dota_asserts)
             prop_diffs = (
-                compare_captures(bota_res.get("captures", []), dota_caps)
-                if bota_res is not None
+                compare_captures(dotaoss_res.get("captures", []), dota_caps)
+                if dotaoss_res is not None
                 else []
             )
             raw_reads = scenario_raw_reads(lua_path)

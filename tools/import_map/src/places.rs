@@ -1,4 +1,4 @@
-//! Every landmark of the map: `crates/bota_core/src/map_data.rs`.
+//! Every landmark of the map: `crates/dotaoss_core/src/map_data.rs`.
 
 use std::fmt::Write;
 
@@ -29,13 +29,13 @@ const SIDES: [(&str, &str, &str); 2] =
 pub fn table(map: &Map, demo: &Map) -> Result<String, String> {
     let mut out = crate::emit::header(
         "Every landmark of the Dota map and of the hero demo map, as the map packages' entities place \
-         them, in bota's frame (Dota's shifted by half the map). Each cites the entity it comes from \
+         them, in DotaOSS's frame (Dota's shifted by half the map). Each cites the entity it comes from \
          by its map editor id.",
         &format!("{}/{}", map.fingerprint, demo.fingerprint),
         &map.build,
     );
     out.push_str(
-        "\nuse bota_proto::{Angle, Team, Vec2};\n\nuse crate::rules::{LANE_BOT, LANE_MID, LANE_TOP};\nuse \
+        "\nuse dotaoss_proto::{Angle, Team, Vec2};\n\nuse crate::rules::{LANE_BOT, LANE_MID, LANE_TOP};\nuse \
          crate::{CampDef, CampKind, CourierSpots, HeroStart, OutpostDef, PitZone, RuneSpot, RuneSpotKind, ShopZone, \
          StreamNode, TwinGateDef, BaseBlockerDef};\nuse crate::base_blocker::blocker;\nuse crate::camp::{camp, spawn_box};\nuse \
          crate::objective::twin_gate;\nuse crate::shop::point;\n",
@@ -265,7 +265,7 @@ fn hero_demo(out: &mut String, map: &Map) -> Result<(), String> {
     Ok(())
 }
 
-/// `Vec2::from_ints(x, y)` of a point of bota's frame, and the entity it came from.
+/// `Vec2::from_ints(x, y)` of a point of DotaOSS's frame, and the entity it came from.
 fn point_of(entity: Entity) -> Result<String, String> {
     let [x, y, _] = entity.at()?;
     let (x, y) = POSITION_OVERRIDES

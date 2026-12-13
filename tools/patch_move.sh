@@ -9,7 +9,7 @@
 #   tools/patch_move.sh INSTALL --check   writes nothing; fails when a committed table holds other rows than
 #                                         INSTALL gives, or was read from another build
 #
-# What it does not do: rules that are not tables (crates/bota_core/src/rules.rs and the other typed constants)
+# What it does not do: rules that are not tables (crates/dotaoss_core/src/rules.rs and the other typed constants)
 # follow the patch notes by hand, and the determinism pins of a rules change are re-recorded once the tables
 # and rules are in (DEVELOPMENT.md: the ignored `print_pins` and `print_blind_pins` tests). Run it from a clean
 # tree: the list of changes is the tree's diff.
@@ -22,9 +22,9 @@ check=${2:-}
 [ -f "$install/game/dota/steam.inf" ] || { echo "patch_move: $install is not a \"dota 2 beta\" folder (no game/dota/steam.inf)" >&2; exit 2; }
 cd -- "$here"
 cargo build --locked --release --quiet --manifest-path tools/import_items/Cargo.toml
-BOTA_DOTA_PATH=$install tools/import_items/target/release/import_items ${check:+"$check"}
+DOTAOSS_DOTA_PATH=$install tools/import_items/target/release/import_items ${check:+"$check"}
 cargo build --locked --release --quiet --manifest-path tools/import_map/Cargo.toml
 tools/import_map/target/release/import_map --dota "$install" ${check:+"$check"}
 if [ -z "$check" ]; then
-    git diff --stat -- crates/bota_core/src crates/bota_server/src/game/config crates/bota_proto/registry
+    git diff --stat -- crates/dotaoss_core/src crates/dotaoss_server/src/game/config crates/dotaoss_proto/registry
 fi

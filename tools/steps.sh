@@ -31,17 +31,17 @@ needed() { # list word: 1 when word is in the list, 0 otherwise
 lint_steps() { # crates
     local crates=$1 packages="" crate unchanged="and what it builds on are unchanged"
     for crate in $crates; do
-        case "$crate" in bota_radovid | bota_lua) ;; *) packages+=" -p $crate" ;; esac
+        case "$crate" in dotaoss_radovid | dotaoss_lua) ;; *) packages+=" -p $crate" ;; esac
     done
     printf '%s\t%s\t%s\t%s\n' \
         clippy "$([ -n "$packages" ] && echo 1 || echo 0)" "no crate changed" \
         "cargo clippy$packages --all-targets -- -D warnings" \
-        clippy-radovid "$(needed "$crates" bota_radovid)" "bota_radovid $unchanged" \
-        "cargo clippy -p bota_radovid --all-targets --features e2e -- -D warnings" \
-        clippy-lua "$(needed "$crates" bota_lua)" "bota_lua $unchanged" \
-        "cargo clippy -p bota_lua --all-targets --all-features -- -D warnings" \
-        clippy-ui "$(needed "$crates" bota_client_core)" "bota_client_core $unchanged" \
-        "cargo clippy -p bota_client_core --all-targets --features ui -- -D warnings"
+        clippy-radovid "$(needed "$crates" dotaoss_radovid)" "dotaoss_radovid $unchanged" \
+        "cargo clippy -p dotaoss_radovid --all-targets --features e2e -- -D warnings" \
+        clippy-lua "$(needed "$crates" dotaoss_lua)" "dotaoss_lua $unchanged" \
+        "cargo clippy -p dotaoss_lua --all-targets --all-features -- -D warnings" \
+        clippy-ui "$(needed "$crates" dotaoss_client)" "dotaoss_client $unchanged" \
+        "cargo clippy -p dotaoss_client --all-targets --features ui -- -D warnings"
 }
 
 fuzz_matrix() { # the plan's fuzz flag (0 or 1)
@@ -60,12 +60,12 @@ fuzz_matrix() { # the plan's fuzz flag (0 or 1)
 wasm_steps() { # crates
     local crates=$1 unchanged="and what it builds on are unchanged"
     printf '%s\t%s\t%s\t%s\n' \
-        wasm "$(needed "$crates" bota_client_core)" "bota_client_core $unchanged" \
-        "cargo check --target wasm32-unknown-unknown -p bota_client_core -p bota_proto --features bota_client_core/ui" \
-        wasm-lua "$(needed "$crates" bota_lua)" "bota_lua $unchanged" \
-        "cargo check --release --target wasm32-unknown-unknown -p bota_lua --no-default-features" \
-        wasm-radovid "$(needed "$crates" bota_radovid)" "bota_radovid $unchanged" \
-        "cargo check --target wasm32-unknown-unknown -p bota_radovid --features web" \
-        wasm-web "$(needed "$crates" bota_client_core)" "bota_client_core $unchanged" \
-        "cargo check --target wasm32-unknown-unknown -p bota_client_core --features bota_client_core/web"
+        wasm "$(needed "$crates" dotaoss_client)" "dotaoss_client $unchanged" \
+        "cargo check --target wasm32-unknown-unknown -p dotaoss_client -p dotaoss_proto --features dotaoss_client/ui" \
+        wasm-lua "$(needed "$crates" dotaoss_lua)" "dotaoss_lua $unchanged" \
+        "cargo check --release --target wasm32-unknown-unknown -p dotaoss_lua --no-default-features" \
+        wasm-radovid "$(needed "$crates" dotaoss_radovid)" "dotaoss_radovid $unchanged" \
+        "cargo check --target wasm32-unknown-unknown -p dotaoss_radovid --features web" \
+        wasm-web "$(needed "$crates" dotaoss_client)" "dotaoss_client $unchanged" \
+        "cargo check --target wasm32-unknown-unknown -p dotaoss_client --features dotaoss_client/web"
 }

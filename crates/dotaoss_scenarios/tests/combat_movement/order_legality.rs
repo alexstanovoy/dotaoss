@@ -1,0 +1,679 @@
+//! Client-vs-server wire order-legality parity suite.
+
+use dotaoss_client::order_legality::{UnknownReason, Verdict};
+use dotaoss_core::{DEMO_ID, DOTA_ID, HEROES, fountain_pos, map_of, rules::DEMO_LANE_CORNERS};
+use dotaoss_proto::{
+    AbilityId, AbilitySlot, Cheat, ControlKind, EffectId, HERO_ITEM_SLOTS, HeroId, ItemId,
+    ItemSlot, Order, RejectReason, RulePreset, RuneKind, SlotId, StatusFlags, TalentSlot, Target,
+    Team, UnitKind, Vec2, limits::MAX_QUEUED_ORDERS,
+};
+use dotaoss_testkit::{ARENA_EAST, ARENA_WEST, DurationExt, Seat, TestServer, arena_east, offset};
+
+#[test]
+fn order_legality_disabled_resource_followthrough_and_item_owner_states() {
+    let (mut s, [pudge, foe]) = TestServer::arena([
+        Seat::rad(HeroId::PUDGE)
+            .level(7)
+            .skills(&[(AbilityId::MEAT_HOOK, 4), (AbilityId::ROT, 1)])
+            .items([ItemId::BLINK_DAGGER, ItemId::DAGON_2]),
+        Seat::dire(HeroId::SVEN).at(ARENA_EAST),
+    ])
+    .facing_each_other()
+    .build();
+
+    let hook = Order::Cast {
+        slot: AbilitySlot(0),
+        target: Target::Pos(ARENA_EAST),
+    };
+    let foe_id = s.entity_of(pudge, foe).unwrap();
+    let dagon = Order::Use {
+        slot: ItemSlot(1),
+        target: Target::Unit(foe_id),
+    };
+
+    assert_eq!(s.hero(pudge).assert_exact_parity(hook), Verdict::Legal);
+    assert_eq!(s.hero(pudge).assert_exact_parity(dagon), Verdict::Legal);
+
+    // Zero mana refuses Hook & Dagon with NotEnoughMana on both client and server.
+    s.hero(pudge).set_pools(100, 0);
+    for ord in [hook, dagon] {
+        assert_eq!(
+            s.hero(pudge).assert_exact_parity(ord),
+            Verdict::Illegal(RejectReason::NotEnoughMana)
+        );
+    }
+    s.hero(pudge).set_pools(100, 100);
+
+    // Stun refuses Cast/Use with Disabled; Disarm & Silence admit at wire admission.
+    for (ctrl, expect_cast, expect_item) in [
+        (
+            ControlKind::Stun,
+            Verdict::Illegal(RejectReason::Disabled),
+            Verdict::Illegal(RejectReason::Disabled),
+        ),
+        (ControlKind::Disarm, Verdict::Legal, Verdict::Legal),
+        (ControlKind::Silence, Verdict::Legal, Verdict::Legal),
+    ] {
+        s.hero(foe).control(pudge, ctrl, 1.5.s());
+        assert_eq!(s.hero(pudge).assert_exact_parity(hook), expect_cast);
+        assert_eq!(s.hero(pudge).assert_exact_parity(dagon), expect_item);
+        s.advance(1.7.s());
+    }
+
+    // Glyph: OnCooldown during pregame, Legal after 3:00 post-horn lockout, OnCooldown after use.
+    assert_eq!(
+        s.hero(pudge).assert_exact_parity(Order::Glyph),
+        Verdict::Illegal(RejectReason::OnCooldown)
+    );
+    s.start_game();
+    s.advance(181.s());
+    assert_eq!(
+        s.hero(pudge).assert_exact_parity(Order::Glyph),
+        Verdict::Legal
+    );
+    s.hero(pudge).glyph();
+    assert_eq!(
+        s.hero(pudge).assert_exact_parity(Order::Glyph),
+        Verdict::Illegal(RejectReason::OnCooldown)
+    );
+
+    // Hook on cooldown refuses cast.
+    s.hero(pudge)
+        .cast_on(AbilityId::MEAT_HOOK, ARENA_EAST)
+        .until_cast();
+    assert_eq!(
+        s.hero(pudge).assert_exact_parity(hook),
+        Verdict::Illegal(RejectReason::OnCooldown)
+    );
+
+    // Enemy picking up dropped Dagon II cannot use it (ItemRestricted).
+    let drop_at = s.view(pudge).pos;
+    s.hero(pudge).stop().drop_item(ItemId::DAGON_2, drop_at);
+    let loot_id = s.wait_for_loot(foe, ItemId::DAGON_2, 2.s());
+    s.hero(foe).at(offset(drop_at, 40, 0)).take(loot_id);
+    s.wait_for_item(foe, ItemId::DAGON_2, 2.s());
+    let pudge_id = s.entity_of(foe, pudge).unwrap();
+    let dagon_slot = s.view(foe).item_slot(ItemId::DAGON_2);
+    assert_eq!(
+        s.hero(foe).assert_exact_parity(Order::Use {
+            slot: dagon_slot,
+            target: Target::Unit(pudge_id),
+        }),
+        Verdict::Illegal(RejectReason::ItemRestricted)
+    );
+}
+
+#[test]
+fn order_legality_taunt_refuses_item_use_put_and_take() {
+    let (mut s, [pudge, axe]) = TestServer::arena([
+        Seat::rad(HeroId::PUDGE)
+            .items([ItemId::IRON_BRANCH, ItemId::IRON_BRANCH])
+            .item("item_soul_ring"),
+        Seat::dire(HeroId::AXE)
+            .east(120)
+            .level(6)
+            .learn(AbilityId::BERSERKERS_CALL, 4),
+    ])
+    .facing_each_other()
+    .build();
+
+    s.hero(pudge).drop_item(ItemId::IRON_BRANCH, ARENA_WEST);
+    let loot_id = s.wait_for_loot(pudge, ItemId::IRON_BRANCH, 2.s());
+    let sr_slot = s.view(pudge).item_slot("item_soul_ring");
+    let br_slot = s.view(pudge).item_slot(ItemId::IRON_BRANCH);
+
+    s.hero(axe).cast(AbilityId::BERSERKERS_CALL).until_cast();
+    for order in [
+        Order::Use {
+            slot: sr_slot,
+            target: Target::None,
+        },
+        Order::Put {
+            slot: br_slot,
+            target: Target::None,
+        },
+        Order::Take {
+            target: Target::Unit(loot_id),
+        },
+    ] {
+        assert_eq!(
+            s.hero(pudge).assert_exact_parity(order),
+            Verdict::Illegal(RejectReason::Disabled)
+        );
+    }
+}
+
+#[test]
+fn order_legality_leash_refuses_blink_ability_and_item() {
+    let (mut s, [qop, slark]) = TestServer::arena([
+        Seat::rad(HeroId::QUEEN_OF_PAIN)
+            .east(200)
+            .level(6)
+            .learn(AbilityId::QOP_BLINK, 4)
+            .item(ItemId::BLINK_DAGGER),
+        Seat::dire(HeroId::SLARK)
+            .at(ARENA_WEST)
+            .level(7)
+            .learn(AbilityId::POUNCE, 4),
+    ])
+    .build();
+
+    s.hero(slark).face_toward(qop).cast(AbilityId::POUNCE);
+    s.wait_for_effect(qop, EffectId::POUNCE_LEASH, 1.5.s());
+    let dest = offset(s.view(qop).pos, 400, 0);
+    assert_eq!(
+        s.hero(qop).assert_exact_parity(Order::Cast {
+            slot: AbilitySlot(1),
+            target: Target::Pos(dest),
+        }),
+        Verdict::Illegal(RejectReason::Disabled)
+    );
+    assert_eq!(
+        s.hero(qop).assert_exact_parity(Order::Use {
+            slot: ItemSlot(0),
+            target: Target::Pos(dest),
+        }),
+        Verdict::Illegal(RejectReason::Disabled)
+    );
+}
+
+#[test]
+fn order_legality_buyback_shop_sales_scroll_slots_courier_and_shift_queue() {
+    let fnt = fountain_pos(map_of(DOTA_ID), Team::Radiant);
+    let (mut s, [rad, _dire]) = TestServer::arena([
+        Seat::rad(HeroId::SHADOW_FIEND)
+            .at(offset(fnt, 150, 150))
+            .level(20)
+            .gold(5000),
+        Seat::dire(HeroId::PUDGE).at(ARENA_EAST),
+    ])
+    .build();
+    let courier = s.courier(rad).expect("courier");
+
+    // 1. Buyback parity across alive, dead, courier, and on-cooldown; dead hero can learn.
+    assert_eq!(
+        s.hero(rad).assert_exact_parity(Order::Buyback),
+        Verdict::Illegal(RejectReason::HeroAlive)
+    );
+    s.hero(rad).suicide();
+    assert_eq!(
+        s.hero(rad).assert_exact_parity(Order::Buyback),
+        Verdict::Legal
+    );
+    assert_eq!(
+        s.unit(courier).assert_exact_parity(Order::Buyback),
+        Verdict::Illegal(RejectReason::NotAHero)
+    );
+    for order in [
+        Order::Learn {
+            slot: AbilitySlot(0),
+        },
+        Order::LearnTalent {
+            talent: TalentSlot(0),
+        },
+        Order::LearnAttributeBonus,
+    ] {
+        assert_eq!(s.hero(rad).assert_exact_parity(order), Verdict::Legal);
+        s.hero(rad).order(order);
+    }
+    s.hero(rad).buyback().suicide();
+    assert_eq!(
+        s.hero(rad).assert_exact_parity(Order::Buyback),
+        Verdict::Illegal(RejectReason::OnCooldown)
+    );
+    s.hero(rad).respawn();
+
+    // 2. Courier cannot take a Rune or learn a talent; Hero can take a Rune.
+    s.hero(rad).at(ARENA_WEST).demo_rune(RuneKind::Haste);
+    let rune_id = s.view_of(rad).rune_of_kind(RuneKind::Haste).unwrap().id;
+    let take_rune = Order::Take {
+        target: Target::Unit(rune_id),
+    };
+    assert_eq!(s.hero(rad).assert_exact_parity(take_rune), Verdict::Legal);
+    assert_eq!(
+        s.unit(courier).assert_exact_parity(take_rune),
+        Verdict::Illegal(RejectReason::WrongTargetKind)
+    );
+    assert_eq!(
+        s.assert_order_parity(
+            rad,
+            Some(courier.id()),
+            Order::LearnTalent {
+                talent: TalentSlot(0),
+            }
+        ),
+        Verdict::Unknown(UnknownReason::HiddenState)
+    );
+
+    // 3. Courier has no dedicated TP slot; out-of-range item slots rejected deterministically.
+    assert_eq!(
+        s.unit(courier).assert_exact_parity(Order::Swap {
+            from: ItemSlot(0),
+            to: ItemSlot::TOWN_PORTAL,
+        }),
+        Verdict::Illegal(RejectReason::EmptySlot)
+    );
+    s.unit(courier)
+        .buy(ItemId::IRON_BRANCH)
+        .move_item(ItemSlot(HERO_ITEM_SLOTS as u8), ItemSlot(0));
+    assert_eq!(
+        s.unit(courier).assert_exact_parity(Order::Swap {
+            from: ItemSlot(0),
+            to: ItemSlot::TOWN_PORTAL,
+        }),
+        Verdict::Illegal(RejectReason::WrongTargetKind)
+    );
+    assert_eq!(
+        s.hero(rad).assert_exact_parity(Order::Use {
+            slot: ItemSlot(99),
+            target: Target::Pos(ARENA_WEST),
+        }),
+        Verdict::Illegal(RejectReason::WrongTargetKind)
+    );
+
+    // 4. Shift-queue accepts up to capacity and refuses overflow.
+    s.hero(rad).move_to(arena_east(500));
+    for i in 0..MAX_QUEUED_ORDERS {
+        let ord = Order::Move {
+            target: Target::Pos(arena_east(500 + (i as i32) * 10)),
+        };
+        assert_eq!(s.assert_exact_parity(rad, None, ord, true), Verdict::Legal);
+        s.hero(rad).order_queued(ord);
+    }
+    let overflow = Order::Move {
+        target: Target::Pos(arena_east(800)),
+    };
+    assert_eq!(
+        s.assert_exact_parity(rad, None, overflow, true),
+        Verdict::Illegal(RejectReason::QueueFull)
+    );
+
+    // 5. Gem sale is PurchaseHistory Unknown on client, accepted while fresh.
+    s.hero(rad)
+        .at(offset(fnt, 150, 150))
+        .set_gold(5000)
+        .buy(ItemId::GEM_OF_TRUE_SIGHT);
+    let sell_gem = Order::Sell {
+        slot: s.view(rad).item_slot(ItemId::GEM_OF_TRUE_SIGHT),
+    };
+    assert_eq!(
+        s.assert_order_parity(rad, None, sell_gem),
+        Verdict::Unknown(UnknownReason::PurchaseHistory)
+    );
+    s.hero(rad).try_order(sell_gem).expect_accepted();
+}
+
+#[test]
+fn order_legality_stun_castable_upgrades_scepter_shard_and_talent() {
+    for (hero, ability, upgrade) in [
+        (HeroId::URSA, AbilityId::URSA_ENRAGE, 0u8),
+        (HeroId::TEMPLAR_ASSASSIN, AbilityId::REFRACTION, 1u8),
+        (HeroId::TROLL_WARLORD, AbilityId::BATTLE_TRANCE, 2u8),
+    ] {
+        for upgraded in [false, true] {
+            let mut spec = Seat::rad(hero).level(25).learn(ability, 1);
+            if upgraded {
+                spec = match upgrade {
+                    0 => spec.scepter(),
+                    1 => spec.shard(),
+                    _ => spec.talent(TalentSlot(6)),
+                };
+            }
+            let (mut s, [rad, dire]) =
+                TestServer::arena([spec, Seat::dire(HeroId::PUDGE).at(ARENA_EAST)]).build();
+            s.hero(dire).stun(rad, 3.s());
+            let expected = if upgraded {
+                Verdict::Legal
+            } else {
+                Verdict::Illegal(RejectReason::Disabled)
+            };
+            s.hero(rad)
+                .assert_cast_parity(ability, Target::None, expected);
+        }
+    }
+}
+
+#[test]
+fn order_legality_huskar_blood_magic_pays_item_costs_with_health() {
+    let (mut s, [husk, foe]) = TestServer::arena([
+        Seat::rad(HeroId::HUSKAR).items([ItemId::FORCE_STAFF, ItemId::DAGON]),
+        Seat::dire(HeroId::PUDGE).at(ARENA_EAST),
+    ])
+    .build();
+    assert_eq!(s.view(husk).mana, 0);
+    let (husk_id, foe_id) = (s.view(husk).id, s.entity_of(husk, foe).unwrap());
+    for (slot, target) in [(ItemSlot(0), husk_id), (ItemSlot(1), foe_id)] {
+        assert_eq!(
+            s.hero(husk).assert_exact_parity(Order::Use {
+                slot,
+                target: Target::Unit(target),
+            }),
+            Verdict::Legal
+        );
+    }
+}
+
+#[test]
+fn order_legality_storm_spirit_shard_overload_and_scepter_vortex() {
+    let (mut s, [storm]) = TestServer::arena([Seat::rad(HeroId::STORM_SPIRIT)
+        .level(6)
+        .skills(&[(AbilityId::OVERLOAD, 1), (AbilityId::ELECTRIC_VORTEX, 1)])])
+    .build();
+    for ab in [AbilityId::OVERLOAD, AbilityId::ELECTRIC_VORTEX] {
+        assert!(
+            s.hero(storm)
+                .check_cast_parity(ab, Target::None)
+                .is_illegal()
+        );
+    }
+    s.hero(storm).shard().scepter();
+    for ab in [AbilityId::OVERLOAD, AbilityId::ELECTRIC_VORTEX] {
+        s.hero(storm)
+            .assert_cast_parity(ab, Target::None, Verdict::Legal);
+    }
+}
+
+#[test]
+fn order_legality_travel_boots_targets_and_alchemist_scepter_gift() {
+    let (mut s, [alch, ally]) = TestServer::arena([
+        Seat::rad(HeroId::ALCHEMIST)
+            .item(ItemId::TRAVEL_BOOTS)
+            .item("item_ultimate_scepter"),
+        Seat::rad(HeroId::SVEN).east(200),
+    ])
+    .build();
+    let ally_creep = s.spawn_demo_melee_creep(alch, Team::Radiant, arena_east(300));
+    s.hero(alch).refresh_hero(true, true);
+    let ally_id = s.entity_of(alch, ally).unwrap();
+
+    // BoT 1: creep legal, hero illegal.
+    let tp_to = |id| Order::Use {
+        slot: ItemSlot::TOWN_PORTAL,
+        target: Target::Unit(id),
+    };
+    assert!(
+        !s.assert_order_parity(alch, None, tp_to(ally_creep.id()))
+            .is_illegal()
+    );
+    assert!(
+        s.assert_order_parity(alch, None, tp_to(ally_id))
+            .is_illegal()
+    );
+
+    // Alchemist gifting Scepter to ally is Legal on both client and server.
+    assert_eq!(
+        s.hero(alch).assert_exact_parity(Order::Use {
+            slot: ItemSlot(1),
+            target: Target::Unit(ally_id),
+        }),
+        Verdict::Legal
+    );
+    // BoT 2: targets allied hero legally.
+    s.hero(alch).item(ItemId::TRAVEL_BOOTS_2);
+    assert!(
+        !s.assert_order_parity(alch, None, tp_to(ally_id))
+            .is_illegal()
+    );
+}
+
+#[test]
+fn order_legality_hero_demo_free_buy_created_hero_and_dead_panel_cheats() {
+    let (mut s, [demo_hero]) = TestServer::builder()
+        .map(DEMO_ID)
+        .preset(RulePreset::HeroDemo)
+        .seats([Seat::rad(HeroId::SHADOW_FIEND).gold(0)])
+        .build();
+    assert_eq!(s.player(demo_hero).gold(), 0);
+    assert_eq!(
+        s.hero(demo_hero).assert_exact_parity(Order::Buy {
+            item: ItemId::BLINK_DAGGER,
+        }),
+        Verdict::Legal
+    );
+    let created = s.spawn_created_hero(demo_hero, HeroId::PUDGE, true, DEMO_LANE_CORNERS[1]);
+    assert_eq!(
+        s.unit(created).assert_exact_parity(Order::Move {
+            target: Target::Pos(DEMO_LANE_CORNERS[2]),
+        }),
+        Verdict::Legal
+    );
+    s.hero(demo_hero).suicide();
+    for cheat in [
+        Cheat::RemoveHero,
+        Cheat::MaxAbilities,
+        Cheat::UnlearnAbilities,
+    ] {
+        assert_eq!(
+            s.hero(demo_hero)
+                .assert_exact_parity(Order::Cheat { cheat }),
+            Verdict::Illegal(RejectReason::HeroDead)
+        );
+    }
+}
+
+#[test]
+fn order_legality_meepo_clone_tempest_double_and_primal_split_substitution() {
+    let (mut s, [meepo, arc, brew]) = TestServer::arena([
+        Seat::rad(HeroId::MEEPO)
+            .level(10)
+            .learn(AbilityId::DIVIDED_WE_STAND, 1),
+        Seat::rad(HeroId::ARC_WARDEN)
+            .offset(0, 200)
+            .level(10)
+            .learn(AbilityId::TEMPEST_DOUBLE, 1)
+            .item("item_arcane_boots"),
+        Seat::rad(HeroId::BREWMASTER)
+            .offset(0, -200)
+            .level(6)
+            .learn(AbilityId::PRIMAL_SPLIT, 1),
+    ])
+    .build();
+
+    let clone = s.require_unit(meepo, |u| {
+        u.hero == Some(HeroId::MEEPO) && u.id != s.view(meepo).id
+    });
+    for ord in [
+        Order::Learn {
+            slot: AbilitySlot(0),
+        },
+        Order::LearnTalent {
+            talent: TalentSlot(0),
+        },
+        Order::LearnAttributeBonus,
+    ] {
+        assert_eq!(
+            s.unit(clone).assert_exact_parity(ord),
+            Verdict::Illegal(RejectReason::NotAHero)
+        );
+    }
+
+    s.hero(arc)
+        .cast_on(AbilityId::TEMPEST_DOUBLE, offset(ARENA_WEST, 120, 200))
+        .until_cast();
+    let double = s.require_unit(arc, |u| {
+        u.hero == Some(HeroId::ARC_WARDEN) && u.id != s.view(arc).id
+    });
+    for (ord, reason) in [
+        (
+            Order::Learn {
+                slot: AbilitySlot(0),
+            },
+            RejectReason::NotAHero,
+        ),
+        (
+            Order::Sell { slot: ItemSlot(0) },
+            RejectReason::ItemRestricted,
+        ),
+        (
+            Order::Swap {
+                from: ItemSlot(0),
+                to: ItemSlot(1),
+            },
+            RejectReason::ItemRestricted,
+        ),
+        (
+            Order::Put {
+                slot: ItemSlot(0),
+                target: Target::None,
+            },
+            RejectReason::ItemRestricted,
+        ),
+        (
+            Order::Disassemble { slot: ItemSlot(0) },
+            RejectReason::ItemRestricted,
+        ),
+        (
+            Order::SetCombineLock {
+                slot: ItemSlot(0),
+                locked: true,
+            },
+            RejectReason::ItemRestricted,
+        ),
+    ] {
+        assert_eq!(
+            s.unit(double).assert_exact_parity(ord),
+            Verdict::Illegal(reason)
+        );
+    }
+
+    // Brewmaster Primal Split substitutes Brewmaster: hero body refuses orders, Brewling accepts Move.
+    s.hero(brew).cast(AbilityId::PRIMAL_SPLIT).until_cast();
+    let brewling = s.wait_spawn_within(brew, 1.5.s(), "Brewlings spawn", |u| {
+        u.owner == Some(SlotId(brew.index() as u8))
+            && u.kind != UnitKind::Courier
+            && u.hero.is_none()
+    });
+    s.hero(brew)
+        .try_move_to(ARENA_WEST)
+        .expect_rejected(RejectReason::HeroDead);
+    s.unit(brewling).try_move_to(ARENA_WEST).expect_accepted();
+}
+
+#[test]
+fn order_legality_kez_grappling_claw_tree_vs_empty_ground() {
+    let open_kez = Vec2::from_ints(7500, 7500);
+    let (mut s, [kez]) = TestServer::arena([Seat::rad(HeroId::KEZ)
+        .at(open_kez)
+        .level(6)
+        .learn(AbilityId::GRAPPLING_CLAW, 1)])
+    .build();
+    let (tree_pos, empty_pos) = (offset(open_kez, 450, 0), offset(open_kez, 100, 0));
+    s.plant_tree(kez, tree_pos);
+    let claw_tree = Order::Cast {
+        slot: AbilitySlot(1),
+        target: Target::Pos(tree_pos),
+    };
+    let claw_empty = Order::Cast {
+        slot: AbilitySlot(1),
+        target: Target::Pos(empty_pos),
+    };
+    assert_eq!(
+        s.assert_order_parity(kez, None, claw_tree),
+        Verdict::Unknown(UnknownReason::DynamicGround)
+    );
+    assert_eq!(s.server_admission(kez, None, claw_tree, false), Ok(()));
+    assert_eq!(
+        s.server_admission(kez, None, claw_empty, false),
+        Err(RejectReason::WrongTargetKind)
+    );
+}
+
+#[test]
+fn order_legality_every_hero_projected_learnable_slot_is_accepted() {
+    for chunk in HEROES.chunks(5) {
+        let specs: Vec<Seat> = chunk.iter().map(|h| Seat::rad(h.id).level(6)).collect();
+        let (s, handles) = TestServer::builder()
+            .arena_defaults()
+            .seats_vec(specs)
+            .build();
+        for (&handle, hero_def) in handles.iter().zip(chunk.iter()) {
+            for (idx, ab) in s.view(handle).abilities.iter().enumerate() {
+                if hero_def.id == HeroId::MORPHLING && ab.id == AbilityId::ATTRIBUTE_SHIFT_STR {
+                    assert_eq!(ab.learnable, Some(false));
+                }
+                if ab.learnable == Some(true) {
+                    let ord = Order::Learn {
+                        slot: AbilitySlot(idx as u8),
+                    };
+                    assert_eq!(
+                        s.server_admission(handle, None, ord, false),
+                        Ok(()),
+                        "hero {:?} slot {idx} ({:?}) projected learnable=true but Order::Learn refused",
+                        hero_def.id,
+                        ab.id
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn client_legality_does_not_certify_attacking_teammate_loot() {
+    let (mut s, [axe, am, _sven]) = TestServer::arena([
+        Seat::rad(HeroId::AXE).item("item_diadem"),
+        Seat::rad(HeroId::ANTIMAGE).east(160),
+        Seat::dire(HeroId::SVEN).east(500),
+    ])
+    .build();
+    s.hero(axe).drop_item("item_diadem", ARENA_WEST);
+    let loot_id = s.wait_for_loot(am, "item_diadem", 1.s());
+    let (verdict, res) = s.hero(am).try_order_with_parity(Order::Attack {
+        target: Target::Unit(loot_id),
+    });
+    res.expect_rejected(RejectReason::WrongTargetKind);
+    assert!(
+        !verdict.is_legal(),
+        "client legality must not certify attacking teammate loot: {verdict:?}"
+    );
+}
+
+#[test]
+fn client_legality_refuses_patrol_while_taunted() {
+    let (mut s, [dk, axe]) = TestServer::arena([
+        Seat::rad(HeroId::DRAGON_KNIGHT),
+        Seat::dire(HeroId::AXE)
+            .east(160)
+            .learn(AbilityId::BERSERKERS_CALL, 1),
+    ])
+    .build();
+    s.hero(axe).cast(AbilityId::BERSERKERS_CALL).until_cast();
+    s.wait_for_status(dk, StatusFlags::TAUNTED, 1.5.s());
+    let patrol = Order::Patrol {
+        to: offset(s.view(dk).pos, 400, 0),
+    };
+    let (verdict, res) = s.hero(dk).try_order_with_parity(patrol);
+    res.expect_rejected(RejectReason::Disabled);
+    assert_eq!(verdict, Verdict::Illegal(RejectReason::Disabled));
+}
+
+#[test]
+fn client_order_legality_does_not_certify_legal_when_server_rejects_ally_cast_in_riki_shard_smoke()
+{
+    let axe_spot = arena_east(180);
+    let (mut s, [abaddon, axe, riki]) = TestServer::arena([
+        Seat::rad(HeroId::ABADDON).level(18).max_abilities(),
+        Seat::rad(HeroId::AXE).at(axe_spot).level(18),
+        Seat::dire(HeroId::RIKI)
+            .east(360)
+            .level(18)
+            .max_abilities()
+            .shard(),
+    ])
+    .passive()
+    .build();
+
+    s.hero(riki)
+        .cast_on(AbilityId::SMOKE_SCREEN, axe_spot)
+        .until_cast();
+    s.wait_for_status(axe, StatusFlags::SILENCED, 0.5.s());
+
+    let slot = s.view(abaddon).ability_slot(AbilityId::APHOTIC_SHIELD);
+    let axe_id = s.entity_of(abaddon, axe).unwrap();
+    let (verdict, res) = s.hero(abaddon).try_order_with_parity(Order::Cast {
+        slot,
+        target: Target::Unit(axe_id),
+    });
+    res.expect_rejected(RejectReason::WrongTargetKind);
+    assert_ne!(verdict, Verdict::Legal);
+}

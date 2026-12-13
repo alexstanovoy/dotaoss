@@ -1,0 +1,782 @@
+//! Deterministic synthetic `.dem` -> `.drp` projection parity tests verified through
+//! `dotaoss_client` (`ClientSession`) and `dotaoss_replay` (`TeamProjector`).
+
+#![forbid(unsafe_code)]
+
+mod parity_support;
+
+use dotadem::Handle;
+use dotaoss_proto::{
+    AbilityId, ActivityFlags, ActivityView, AlternateAction, DenyEligibility, EntityId, EventKind,
+    Inflictor, ItemId, ItemSlot, ObjectiveReadiness, ReplayRecord, ServerMsg, SlotId, Team,
+    UnitActionPhase, UnitTemplateId,
+};
+use parity_support::*;
+
+fn prognosticate_replay(
+    has_oracle: bool,
+    can_see_rune: bool,
+    can_see_roshan: bool,
+) -> DecodedReplay {
+    let radiant = if has_oracle {
+        CLS_HERO_ORACLE
+    } else {
+        CLS_HERO_LINA
+    };
+    let mut demo = SyntheticMatch::new(radiant, CLS_HERO_ANTIMAGE);
+    let rune_spawner = Handle::new(30, 1);
+    let mut spawner_fields: Vec<FieldWrite> = vec![(&[0], Val::Bool(true))];
+    spawner_fields.extend(pos_updates(128.0, -128.0));
+    demo.extra_ticks.push(ExtraTick {
+        server_tick: 3002,
+        ops: vec![
+            DeltaEnt::Update(
+                3,
+                vec![
+                    (&[3], Val::U32(rune_spawner.raw())),
+                    (&[4], Val::U32(1)),
+                    (&[5], Val::F32(580.0)),
+                ],
+            ),
+            DeltaEnt::Update(4, vec![(&[4], Val::U32(1)), (&[5], Val::F32(580.0))]),
+            DeltaEnt::Create(
+                23,
+                CLS_DOTA_TEAM,
+                vec![
+                    (&[0], Val::U32(TEAM_RADIANT as u32)),
+                    (&[1], Val::Bool(can_see_rune)),
+                    (&[2], Val::Bool(can_see_roshan)),
+                ],
+            ),
+            DeltaEnt::Create(30, CLS_POWER_RUNE_SPAWNER, spawner_fields),
+            DeltaEnt::Create(
+                31,
+                CLS_DATA_SPECTATOR,
+                vec![(&[4], Val::U32(1)), (&[5], Val::F32(580.0))],
+            ),
+        ],
+        msgs: vec![],
+    });
+    demo.extra_ticks.push(ExtraTick {
+        server_tick: 3004,
+        ops: vec![
+            DeltaEnt::Update(3, vec![(&[4], Val::U32(2)), (&[5], Val::F32(140.0))]),
+            DeltaEnt::Update(4, vec![(&[4], Val::U32(2)), (&[5], Val::F32(280.0))]),
+            DeltaEnt::Update(31, vec![(&[4], Val::U32(2)), (&[5], Val::F32(140.0))]),
+        ],
+        msgs: vec![],
+    });
+    demo.extra_ticks.push(ExtraTick {
+        server_tick: 3006,
+        ops: vec![
+            DeltaEnt::Update(
+                3,
+                vec![
+                    (&[3], Val::U32(Handle::new(30, 2).raw())),
+                    (&[4], Val::U32(0)),
+                ],
+            ),
+            DeltaEnt::Update(31, vec![(&[4], Val::U32(0))]),
+        ],
+        msgs: vec![],
+    });
+    convert_and_validate(demo.build())
+}
+
+#[test]
+fn oracle_rune_forecast_resolves_its_spawner_and_stays_on_oracles_side() {
+    let replay = prognosticate_replay(true, true, true);
+    let position = dotaoss_proto::Vec2::from_ints(9344, 9088);
+    assert_eq!(replay.snapshots[1].predicted_power_rune, Some(position));
+    assert_eq!(
+        replay.team_snapshots[0][1].predicted_power_rune,
+        Some(position)
+    );
+    assert_eq!(replay.snapshots[3].predicted_power_rune, None);
+    assert!(
+        replay.team_snapshots[1]
+            .iter()
+            .all(|view| view.predicted_power_rune.is_none())
+    );
+}
+
+#[test]
+fn oracle_roshan_forecast_uses_the_exact_window_and_replay_clock() {
+    let replay = prognosticate_replay(true, true, true);
+    assert_eq!(replay.snapshots[1].lairs[0].predicted_respawn_at, None);
+    assert_eq!(
+        replay.team_snapshots[0][2].lairs[0].predicted_respawn_at,
+        Some(4200)
+    );
+    assert_eq!(replay.snapshots[3].lairs[0].predicted_respawn_at, None);
+    assert!(
+        replay.team_snapshots[1]
+            .iter()
+            .all(|view| view.lairs[0].predicted_respawn_at.is_none())
+    );
+}
+
+#[test]
+fn source_team_permissions_gate_each_forecast_independently() {
+    let replay = prognosticate_replay(true, false, true);
+    assert_eq!(replay.snapshots[2].predicted_power_rune, None);
+    assert_eq!(
+        replay.snapshots[2].lairs[0].predicted_respawn_at,
+        Some(4200)
+    );
+
+    let replay = prognosticate_replay(true, true, false);
+    assert!(replay.snapshots[2].predicted_power_rune.is_some());
+    assert_eq!(replay.snapshots[2].lairs[0].predicted_respawn_at, None);
+}
+
+#[test]
+fn spectator_roshan_countdown_uses_its_own_exact_forecast() {
+    let replay = prognosticate_replay(false, false, false);
+    assert_eq!(replay.snapshots[1].lairs[0].predicted_respawn_at, None);
+    assert_eq!(
+        replay.snapshots[2].lairs[0].predicted_respawn_at,
+        Some(4200)
+    );
+    assert_eq!(replay.snapshots[3].lairs[0].predicted_respawn_at, None);
+    assert!(
+        replay
+            .team_snapshots
+            .iter()
+            .flatten()
+            .all(|view| view.lairs[0].predicted_respawn_at.is_none())
+    );
+}
+
+#[test]
+fn player_death_cost_and_death_time_match_economy_rules() {
+    let mut m = SyntheticMatch::new(CLS_HERO_ANTIMAGE, CLS_HERO_LINA);
+    m.rad_hero.level = 12;
+    m.rad_hero.respawn_penalty = 25;
+    m.rad_gold = (500, 1200, 8000); // death_cost = min(8000 / 40, 1200) = 200
+    m.dire_hero.level = 6;
+    m.dire_gold = (500, 40, 8000); // capped by unreliable gold = 40
+
+    let replay = convert_and_validate(m.build());
+    let view = &replay.snapshots[0];
+    let rad = view.player(SlotId(0)).expect("Radiant seat");
+    let dire = view
+        .players
+        .iter()
+        .find(|p| p.team == Team::Dire)
+        .expect("Dire seat");
+
+    assert_eq!(rad.death_cost, Some(200));
+    assert_eq!(dire.death_cost, Some(40));
+    assert_eq!(
+        rad.death_time,
+        Some(dotaoss_core::respawn_wait(12, 25 * 30, false))
+    );
+    assert_eq!(
+        dire.death_time,
+        Some(dotaoss_core::respawn_wait(6, 0, false))
+    );
+}
+
+#[test]
+fn unit_deny_eligibility_matches_creep_tower_and_hero_debuff_rules() {
+    let mut m = SyntheticMatch::new(CLS_HERO_ANTIMAGE, CLS_HERO_LINA);
+    let creep_name = m.add_entity_name("npc_dota_creep_goodguys_melee");
+    let tower_name = m.add_entity_name("npc_dota_goodguys_tower1_mid");
+    let doom_mod = m.add_modifier_name("modifier_doom_bringer_doom");
+
+    // Low-HP Radiant lane creep (<50%) -> deniable by any ally.
+    let mut low_creep = NpcSpec::new(20, CLS_CREEP_LANE, TEAM_RADIANT, (100.0, 0.0));
+    low_creep.hp = 200;
+    low_creep.max_hp = 550;
+    low_creep.name_idx = Some(creep_name);
+    // Healthy Radiant lane creep (>=50%) -> not deniable.
+    let mut full_creep = NpcSpec::new(21, CLS_CREEP_LANE, TEAM_RADIANT, (200.0, 0.0));
+    full_creep.hp = 500;
+    full_creep.max_hp = 550;
+    full_creep.name_idx = Some(creep_name);
+    // Low-HP Radiant tower (<10%) -> deniable by any ally.
+    let mut low_tower = NpcSpec::new(22, CLS_TOWER, TEAM_RADIANT, (-1544.0, -1408.0));
+    low_tower.hp = 150;
+    low_tower.max_hp = 1800;
+    low_tower.name_idx = Some(tower_name);
+    // Attack-immune low creep -> not AnyAlly.
+    let mut immune_creep = NpcSpec::new(23, CLS_CREEP_LANE, TEAM_RADIANT, (300.0, 0.0));
+    immune_creep.hp = 100;
+    immune_creep.max_hp = 550;
+    immune_creep.state64 = S2_ATTACK_IMMUNE;
+    immune_creep.name_idx = Some(creep_name);
+    m.npcs = vec![low_creep, full_creep, low_tower, immune_creep];
+
+    // Radiant hero <25% HP with Doom -> deniable by any ally.
+    m.rad_hero.hp = 200;
+    m.rad_hero.max_hp = 1000;
+    m.modifiers.push(ModSpec {
+        parent_handle: Handle::new(10, 1).raw(),
+        index: 0,
+        serial_num: 1,
+        modifier_class: doom_mod,
+        ability_level: 1,
+        creation_time: 99.0,
+        duration: 16.0,
+        caster_handle: Some(Handle::new(11, 1).raw()),
+        ability_handle: None,
+    });
+
+    let replay = convert_and_validate(m.build());
+    let view = &replay.snapshots[0];
+    let deny_of = |idx: u32| {
+        view.units
+            .iter()
+            .find(|u| u.id.idx == idx)
+            .expect("unit present")
+            .deny
+            .clone()
+    };
+
+    assert_eq!(deny_of(20), Some(DenyEligibility::AnyAlly));
+    assert_eq!(deny_of(21), None);
+    assert_eq!(deny_of(22), Some(DenyEligibility::AnyAlly));
+    assert_eq!(deny_of(23), None);
+    assert_eq!(deny_of(10), Some(DenyEligibility::AnyAlly));
+}
+
+#[test]
+fn objective_readiness_covers_shrine_outpost_watcher_and_twin_gate() {
+    let mut m = SyntheticMatch::new(CLS_HERO_ANTIMAGE, CLS_HERO_LINA);
+    // 7:10 game time -> shrines activated once (7:00 = 420s after 90s horn = 510s).
+    m.base_server_tick = 520 * 30;
+    m.game_start_time = 90.0;
+
+    let guard_mod = m.add_modifier_name("modifier_watch_tower_invulnerable");
+    let lamp_off_mod = m.add_modifier_name("modifier_lamp_off");
+
+    let shrine = NpcSpec::new(30, CLS_SHRINE, TEAM_NEUTRAL, (500.0, 500.0));
+    let mut open_outpost = NpcSpec::new(31, CLS_OUTPOST, TEAM_RADIANT, (600.0, 500.0));
+    open_outpost.state64 = S2_INVULNERABLE;
+    let mut guarded_outpost = NpcSpec::new(32, CLS_OUTPOST, TEAM_DIRE, (700.0, 500.0));
+    guarded_outpost.state64 = S2_INVULNERABLE;
+    let mut lit_watcher = NpcSpec::new(33, CLS_WATCHER, TEAM_NEUTRAL, (800.0, 500.0));
+    lit_watcher.fow_team = TEAM_RADIANT;
+    let off_watcher = NpcSpec::new(34, CLS_WATCHER, TEAM_NEUTRAL, (900.0, 500.0));
+    let gate_a = NpcSpec::new(35, CLS_TWIN_GATE, TEAM_NEUTRAL, (-6000.0, 6000.0));
+    let gate_b = NpcSpec::new(36, CLS_TWIN_GATE, TEAM_NEUTRAL, (6000.0, -6000.0));
+    m.npcs = vec![
+        shrine,
+        open_outpost,
+        guarded_outpost,
+        lit_watcher,
+        off_watcher,
+        gate_a,
+        gate_b,
+    ];
+    m.modifiers.push(ModSpec {
+        parent_handle: Handle::new(32, 1).raw(),
+        index: 0,
+        serial_num: 1,
+        modifier_class: guard_mod,
+        ability_level: 0,
+        creation_time: 90.0,
+        duration: -1.0,
+        caster_handle: None,
+        ability_handle: None,
+    });
+    m.modifiers.push(ModSpec {
+        parent_handle: Handle::new(34, 1).raw(),
+        index: 1,
+        serial_num: 2,
+        modifier_class: lamp_off_mod,
+        ability_level: 0,
+        creation_time: 515.0,
+        duration: 120.0,
+        caster_handle: None,
+        ability_handle: None,
+    });
+
+    let replay = convert_and_validate(m.build());
+    let view = &replay.snapshots[0];
+    let ready_of = |idx: u32| {
+        view.units
+            .iter()
+            .find(|u| u.id.idx == idx)
+            .expect("objective present")
+            .objective_ready
+    };
+
+    assert_eq!(
+        ready_of(30),
+        Some(ObjectiveReadiness {
+            radiant: true,
+            dire: true,
+        })
+    );
+    assert_eq!(
+        ready_of(31),
+        Some(ObjectiveReadiness {
+            radiant: false,
+            dire: true,
+        })
+    );
+    assert_eq!(
+        ready_of(32),
+        Some(ObjectiveReadiness {
+            radiant: false,
+            dire: false,
+        })
+    );
+    assert_eq!(
+        ready_of(33),
+        Some(ObjectiveReadiness {
+            radiant: false,
+            dire: true,
+        })
+    );
+    assert_eq!(
+        ready_of(34),
+        Some(ObjectiveReadiness {
+            radiant: false,
+            dire: false,
+        })
+    );
+    assert_eq!(
+        ready_of(35),
+        Some(ObjectiveReadiness {
+            radiant: true,
+            dire: true,
+        })
+    );
+}
+
+#[test]
+fn item_sell_price_and_alternate_action_match_shop_rules() {
+    let mut m = SyntheticMatch::new(CLS_HERO_CLOCKWERK, CLS_HERO_LINA);
+    m.base_server_tick = 200 * 30; // now_secs = 200.0
+    m.game_start_time = 90.0;
+
+    let blink_name = m.add_entity_name("item_blink");
+    let force_name = m.add_entity_name("item_force_staff");
+    let chainmail_name = m.add_entity_name("item_chainmail");
+    let tp_name = m.add_entity_name("item_tpscroll");
+
+    // Fresh Blink (bought 2s ago -> full 2250g refund, Fountain alternate action).
+    let mut blink = ItemSpec::new(40, blink_name, 0);
+    blink.purchased_price = 2250;
+    blink.purchase_time = 198.0;
+    // Stale Force Staff (bought 40s ago -> 50% refund = 1100g, SelfUnit alternate action).
+    let mut force = ItemSpec::new(41, force_name, 0);
+    force.purchased_price = 2200;
+    force.purchase_time = 160.0;
+    // Clockwerk Chainmail -> promoted to Aim::Unit + SelfUnit alternate action.
+    let mut chainmail = ItemSpec::new(42, chainmail_name, 0);
+    chainmail.purchased_price = 550;
+    chainmail.purchase_time = 150.0;
+    // Free TP scroll (valueless_charges = 1, force_unsellable = true -> sell_price: None, Fountain alt).
+    let mut tp = ItemSpec::new(43, tp_name, 0);
+    tp.charges = 1;
+    tp.initial_charges = 1;
+    tp.valueless_charges = 1;
+    tp.force_unsellable = true;
+
+    m.items = vec![blink, force, chainmail, tp];
+    m.rad_hero.items = vec![
+        (0, Handle::new(40, 1).raw()),
+        (1, Handle::new(41, 1).raw()),
+        (2, Handle::new(42, 1).raw()),
+        (15, Handle::new(43, 1).raw()),
+    ];
+
+    let replay = convert_and_validate(m.build());
+    let view = &replay.snapshots[0];
+    let hero = view
+        .units
+        .iter()
+        .find(|u| u.id.idx == 10)
+        .expect("Clockwerk");
+
+    let item0 = hero.items[0].as_ref().expect("Blink");
+    assert_eq!(item0.sell_price, Some(2250));
+    assert_eq!(item0.alternate_action, Some(AlternateAction::Fountain));
+
+    let item1 = hero.items[1].as_ref().expect("Force Staff");
+    assert_eq!(item1.sell_price, Some(1100));
+    assert_eq!(item1.alternate_action, Some(AlternateAction::SelfUnit));
+
+    let item2 = hero.items[2].as_ref().expect("Chainmail");
+    assert_eq!(item2.sell_price, Some(275));
+    assert_eq!(item2.alternate_action, Some(AlternateAction::SelfUnit));
+
+    let tp_view = hero.town_portal.as_ref().expect("TP scroll");
+    assert_eq!(tp_view.sell_price, None);
+    assert_eq!(tp_view.alternate_action, Some(AlternateAction::Fountain));
+}
+
+#[test]
+fn ability_enabled_and_alternate_action_reflect_activation_and_targeting() {
+    let mut m = SyntheticMatch::new(CLS_HERO_ANTIMAGE, CLS_HERO_JUGGERNAUT);
+    let am_break = m.add_entity_name("antimage_mana_break");
+    let am_blink = m.add_entity_name("antimage_blink");
+    let jugg_spin = m.add_entity_name("juggernaut_blade_fury");
+    let jugg_omni = m.add_entity_name("juggernaut_omni_slash");
+
+    // Passive ability -> enabled: Some(false)
+    let ab_break = AbilitySpec::new(50, am_break, 1);
+    // Learned active Blink -> enabled: Some(true), alternate_action: Some(Fountain)
+    let ab_blink = AbilitySpec::new(51, am_blink, 2);
+    // Unlearned Blade Fury (level 0) -> enabled: Some(false)
+    let ab_spin = AbilitySpec::new(52, jugg_spin, 0);
+    // Learned Omnislash deactivated by server (`m_bActivated = false`) -> enabled: Some(false)
+    let mut ab_omni = AbilitySpec::new(53, jugg_omni, 1);
+    ab_omni.activated = false;
+
+    m.abilities = vec![ab_break, ab_blink, ab_spin, ab_omni];
+    m.rad_hero.abilities = vec![Handle::new(50, 1).raw(), Handle::new(51, 1).raw()];
+    m.dire_hero.abilities = vec![Handle::new(52, 1).raw(), Handle::new(53, 1).raw()];
+
+    let replay = convert_and_validate(m.build());
+    let view = &replay.snapshots[0];
+    let am = view.units.iter().find(|u| u.id.idx == 10).expect("AM");
+    let jugg = view.units.iter().find(|u| u.id.idx == 11).expect("Jugg");
+
+    let find_ab = |u: &dotaoss_proto::UnitView, id: AbilityId| {
+        u.abilities
+            .iter()
+            .find(|a| a.id == id)
+            .cloned()
+            .expect("ability present")
+    };
+
+    assert_eq!(find_ab(am, AbilityId::MANA_BREAK).enabled, Some(false));
+    assert_eq!(find_ab(am, AbilityId::ANTIMAGE_BLINK).enabled, Some(true));
+    assert_eq!(
+        find_ab(am, AbilityId::ANTIMAGE_BLINK).alternate_action,
+        Some(AlternateAction::Fountain)
+    );
+    assert_eq!(find_ab(jugg, AbilityId::BLADE_FURY).enabled, Some(false));
+    assert_eq!(find_ab(jugg, AbilityId::OMNISLASH).enabled, Some(false));
+}
+
+#[test]
+fn unit_action_phase_active_item_and_activity_reflect_combat_and_movement() {
+    let mut m = SyntheticMatch::new(CLS_HERO_LINA, CLS_HERO_ANTIMAGE);
+    m.base_server_tick = 100 * 30; // now_secs = 100.0
+    m.game_start_time = 90.0;
+
+    let tp_name = m.add_entity_name("item_tpscroll");
+    let mut tp = ItemSpec::new(40, tp_name, 0);
+    tp.charges = 1;
+    tp.channel_start = 99.5; // channeling TP for 0.5s = 15 ticks
+
+    m.items = vec![tp];
+    m.rad_hero.items = vec![(15, Handle::new(40, 1).raw())];
+    m.rad_hero.move_speed = 550;
+    m.rad_hero.state64 = S2_FLYING;
+
+    // Dire AM is mid-attack windup (`m_NetworkActivity = 1503`, last attack was long ago).
+    m.dire_hero.network_activity = 1503;
+    m.dire_hero.last_attack_time = 90.0;
+
+    let replay = convert_and_validate(m.build());
+    let view = &replay.snapshots[0];
+    let lina = view.units.iter().find(|u| u.id.idx == 10).expect("Lina");
+    let am = view.units.iter().find(|u| u.id.idx == 11).expect("AM");
+
+    assert_eq!(lina.active_item, Some(ItemSlot(15)));
+    assert_eq!(
+        lina.action_phase.map(|p| p.phase),
+        Some(UnitActionPhase::Channel)
+    );
+    assert_ne!(lina.activity.modifiers.bits & ActivityFlags::FLYING, 0);
+    assert_ne!(lina.activity, ActivityView::default());
+
+    assert_eq!(
+        am.action_phase.map(|p| p.phase),
+        Some(UnitActionPhase::AttackWindup)
+    );
+    assert_ne!(am.activity, ActivityView::default());
+}
+
+#[test]
+fn unit_template_and_summoned_by_identify_models_and_causes() {
+    let mut m = SyntheticMatch::new(CLS_HERO_ANTIMAGE, CLS_HERO_LINA);
+    let creep_name = m.add_entity_name("npc_dota_creep_goodguys_melee");
+    let tower_name = m.add_entity_name("npc_dota_goodguys_tower1_mid");
+    let obs_name = m.add_entity_name("npc_dota_observer_wards");
+    let plague_name = m.add_entity_name("npc_dota_venomancer_plague_ward_1");
+    let plague_ab_name = m.add_entity_name("venomancer_plague_ward");
+    let kill_mod = m.add_modifier_name("modifier_kill");
+
+    let mut creep = NpcSpec::new(20, CLS_CREEP_LANE, TEAM_RADIANT, (100.0, 0.0));
+    creep.name_idx = Some(creep_name);
+    let mut tower = NpcSpec::new(21, CLS_TOWER, TEAM_RADIANT, (-1544.0, -1408.0));
+    tower.name_idx = Some(tower_name);
+    let mut ward = NpcSpec::new(22, CLS_WARD_OBS, TEAM_RADIANT, (200.0, 0.0));
+    ward.name_idx = Some(obs_name);
+    ward.owner_handle = Handle::new(10, 1).raw();
+    let mut plague = NpcSpec::new(23, CLS_PLAGUE_WARD, TEAM_RADIANT, (300.0, 0.0));
+    plague.name_idx = Some(plague_name);
+    plague.owner_handle = Handle::new(10, 1).raw();
+
+    m.npcs = vec![creep, tower, ward, plague];
+    m.abilities = vec![AbilitySpec::new(50, plague_ab_name, 1)];
+    m.modifiers.push(ModSpec {
+        parent_handle: Handle::new(23, 1).raw(),
+        index: 0,
+        serial_num: 1,
+        modifier_class: kill_mod,
+        ability_level: 1,
+        creation_time: 99.0,
+        duration: 40.0,
+        caster_handle: Some(Handle::new(10, 1).raw()),
+        ability_handle: Some(Handle::new(50, 1).raw()),
+    });
+
+    let replay = convert_and_validate(m.build());
+    let view = &replay.snapshots[0];
+    let unit = |idx: u32| view.units.iter().find(|u| u.id.idx == idx).expect("unit");
+
+    assert_eq!(
+        unit(10).template,
+        UnitTemplateId::of_key("npc_dota_hero_antimage")
+    );
+    assert_eq!(
+        unit(20).template,
+        UnitTemplateId::of_key("npc_dota_creep_goodguys_melee")
+    );
+    assert_eq!(
+        unit(21).template,
+        UnitTemplateId::of_key("npc_dota_goodguys_tower1_mid")
+    );
+    assert_eq!(
+        unit(22).summoned_by,
+        Some(Inflictor::Item(ItemId::OBSERVER_WARD))
+    );
+    assert_eq!(
+        unit(23).summoned_by,
+        Some(Inflictor::Ability(AbilityId::PLAGUE_WARD))
+    );
+}
+
+#[test]
+fn illusion_emits_side_facts_images_before_snapshot() {
+    let mut m = SyntheticMatch::new(CLS_HERO_PL, CLS_HERO_LINA);
+    let ill_mod = m.add_modifier_name("modifier_illusion");
+
+    // Cross-hero illusion on Radiant replicating Dire's Lina (idx 11).
+    let mut ill = HeroSpec::new(12, CLS_HERO_LINA, TEAM_RADIANT, 0);
+    ill.pos = (200.0, 200.0);
+    ill.replicating_handle = Handle::new(11, 1).raw();
+    m.extra_heroes.push(ill);
+    m.modifiers.push(ModSpec {
+        parent_handle: Handle::new(12, 1).raw(),
+        index: 0,
+        serial_num: 1,
+        modifier_class: ill_mod,
+        ability_level: 1,
+        creation_time: 99.0,
+        duration: 20.0,
+        caster_handle: Some(Handle::new(10, 1).raw()),
+        ability_handle: None,
+    });
+
+    let replay = convert_and_validate(m.build());
+    assert!(
+        !replay.side_facts.is_empty(),
+        "illusion tick must emit ReplayRecord::SideFacts"
+    );
+    let first_tick = replay.snapshots[0].tick;
+    let facts = replay
+        .side_facts
+        .iter()
+        .find(|f| f.tick == first_tick)
+        .expect("SideFacts matching snapshot tick");
+    assert_eq!(
+        facts.images,
+        vec![(
+            EntityId {
+                idx: 12,
+                generation: 1
+            },
+            EntityId {
+                idx: 11,
+                generation: 1
+            }
+        )]
+    );
+
+    let facts_pos = replay
+        .records
+        .iter()
+        .position(|r| matches!(r, ReplayRecord::SideFacts(f) if f.tick == first_tick))
+        .expect("SideFacts record");
+    let snap_pos = replay
+        .records
+        .iter()
+        .position(|r| matches!(r, ReplayRecord::Msg(ServerMsg::Snapshot { view }) if view.tick == first_tick))
+        .expect("Snapshot record");
+    assert_eq!(
+        facts_pos + 1,
+        snap_pos,
+        "SideFacts must immediately precede its Snapshot"
+    );
+}
+
+#[test]
+fn shrine_and_lotus_pool_populate_gathering_progress() {
+    let mut m = SyntheticMatch::new(CLS_HERO_ANTIMAGE, CLS_HERO_LINA);
+    // 7:10 game time -> Shrine ready, Lotus pool has a lotus item.
+    m.base_server_tick = 520 * 30;
+    m.game_start_time = 90.0;
+
+    let lotus_name = m.add_entity_name("item_famango");
+    let mut lotus_item = ItemSpec::new(45, lotus_name, 0);
+    lotus_item.charges = 1;
+    m.items.push(lotus_item);
+
+    // Radiant hero stands right next to Shrine; Dire hero stands right next to Lotus Pool.
+    m.rad_hero.pos = (500.0, 500.0);
+    m.dire_hero.pos = (-500.0, -500.0);
+    let shrine = NpcSpec::new(30, CLS_SHRINE, TEAM_NEUTRAL, (500.0, 500.0));
+    let mut pool = NpcSpec::new(31, CLS_LOTUS_POOL, TEAM_NEUTRAL, (-500.0, -500.0));
+    pool.items = vec![(0, Handle::new(45, 1).raw())];
+    m.npcs = vec![shrine, pool];
+
+    m.extra_ticks.push(ExtraTick {
+        server_tick: 520 * 30 + 2,
+        ops: Vec::new(),
+        msgs: Vec::new(),
+    });
+    m.extra_ticks.push(ExtraTick {
+        server_tick: 520 * 30 + 4,
+        ops: Vec::new(),
+        msgs: Vec::new(),
+    });
+
+    let replay = convert_and_validate(m.build());
+    let last = replay.snapshots.last().expect("snapshot");
+    let shrine_u = last.units.iter().find(|u| u.id.idx == 30).expect("Shrine");
+    let pool_u = last.units.iter().find(|u| u.id.idx == 31).expect("Pool");
+
+    let sg = shrine_u.gathering.expect("Shrine gathering progress");
+    assert_eq!(sg.side, Team::Radiant);
+    assert!(sg.progress > 0 && sg.progress <= sg.ticks);
+    assert_eq!(sg.ticks, dotaoss_core::SHRINE_COUNTDOWN_TICKS);
+
+    let pg = pool_u.gathering.expect("Lotus Pool gathering progress");
+    assert_eq!(pg.side, Team::Dire);
+    assert!(pg.progress > 0 && pg.progress <= pg.ticks);
+    assert_eq!(pg.ticks, dotaoss_core::FIRST_PLUCK_TICKS);
+}
+
+#[test]
+fn ability_cast_event_populates_spatial_details_and_pause_tracks_pauser() {
+    let mut m = SyntheticMatch::new(CLS_HERO_LINA, CLS_HERO_ANTIMAGE);
+    m.base_server_tick = 100 * 30;
+    m.game_start_time = 90.0;
+
+    let lina_cl = m.add_combat_log_name("npc_dota_hero_lina");
+    let am_cl = m.add_combat_log_name("npc_dota_hero_antimage");
+    let laguna_cl = m.add_combat_log_name("lina_laguna_blade");
+
+    // Emit CombatLog ABILITY with target, level=2, location=(400, 300), visible to both teams.
+    let cl_ability = pb_msg(&[
+        pb_varint(1, 5), // DOTA_COMBATLOG_ABILITY
+        pb_varint(2, u64::from(am_cl)),
+        pb_varint(4, u64::from(lina_cl)),
+        pb_varint(6, u64::from(laguna_cl)),
+        pb_varint(8, 1),  // is_attacker_hero
+        pb_varint(10, 1), // is_target_hero
+        pb_varint(11, 1), // visible radiant
+        pb_varint(12, 1), // visible dire
+        pb_f32(15, 100.0),
+        pb_varint(20, 2), // ability_level = 2
+        pb_f32(21, 400.0),
+        pb_f32(22, 300.0),
+        pb_varint(28, TEAM_RADIANT as u64),
+        pb_varint(29, TEAM_DIRE as u64),
+    ]);
+    m.tick1_msgs
+        .push((DOTA_UM_COMBAT_LOG_DATA_HLTV, cl_ability));
+
+    // Tick 2: player 0 sends ChatEvent PAUSED and game enters pause.
+    let chat_paused = pb_msg(&[
+        pb_varint(1, 34), // CHAT_MESSAGE_PAUSED
+        pb_sint32(3, 0),  // playerid_1 = 0 -> SlotId(0)
+    ]);
+    m.extra_ticks.push(ExtraTick {
+        server_tick: 100 * 30 + 2,
+        ops: vec![DeltaEnt::Update(
+            1,
+            vec![
+                (&[0, 1], Val::Bool(true)),
+                (&[0, 3], Val::I32(100 * 30 + 2)),
+            ],
+        )],
+        msgs: vec![(DOTA_UM_CHAT_EVENT, chat_paused)],
+    });
+    // Tick 3: unpause.
+    m.extra_ticks.push(ExtraTick {
+        server_tick: 100 * 30 + 62,
+        ops: vec![DeltaEnt::Update(
+            1,
+            vec![
+                (&[0, 1], Val::Bool(false)),
+                (&[0, 2], Val::I32(60)),
+                (&[0, 3], Val::I32(0)),
+            ],
+        )],
+        msgs: Vec::new(),
+    });
+
+    let replay = convert_and_validate(m.build());
+    let cast_ev = replay
+        .events
+        .iter()
+        .flat_map(|(_, evs)| evs.iter())
+        .find_map(|ev| match ev {
+            EventKind::AbilityCast {
+                ability,
+                point,
+                target,
+                facing,
+                level,
+                audience,
+                ..
+            } if *ability == AbilityId::LAGUNA_BLADE => Some((
+                *point,
+                target.as_deref().copied(),
+                *facing,
+                *level,
+                *audience,
+            )),
+            _ => None,
+        })
+        .expect("AbilityCast event for Laguna Blade");
+
+    assert!(cast_ev.0.is_some(), "AbilityCast must carry cast point");
+    assert_eq!(
+        cast_ev.1,
+        Some(EntityId {
+            idx: 11,
+            generation: 1
+        }),
+        "AbilityCast must resolve target unit"
+    );
+    assert!(cast_ev.2.is_some(), "AbilityCast must carry caster facing");
+    assert_eq!(cast_ev.3, Some(2), "AbilityCast must carry ability level");
+    assert!(cast_ev.4.is_some(), "AbilityCast must carry SceneAudience");
+
+    assert!(
+        replay.pauses.len() >= 2,
+        "pause entry and unpause must emit PauseChanged"
+    );
+    assert_eq!(
+        replay.pauses[0].1.paused_by,
+        Some(SlotId(0)),
+        "pause entry must attribute paused_by from CHAT_MESSAGE_PAUSED"
+    );
+    assert_eq!(
+        replay.pauses[1].1.paused_by,
+        Some(SlotId(0)),
+        "pause resume must preserve paused_by"
+    );
+}

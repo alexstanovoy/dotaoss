@@ -1,0 +1,439 @@
+//! How the types of other crates go into the world fingerprint, see [`StateHash`]. The types of this
+//! crate say it next to their definitions.
+
+use dotaoss_core::{
+    BarrierKind, Buff, Control, Dispel, GoldRange, MapDef, ModFlags, ModifierKind, NeutralAbility,
+    NeutralKind, Pierces, PowerCycle, Stat, StatDelta, Striker,
+};
+use dotaoss_proto::{
+    AbilityId, AbilitySlot, Attribute, ClockShift, CreepTier, DamageKind, EffectId, EntityId,
+    HeroId, Inflictor, ItemId, ItemSlot, LaneSet, MatchRules, ModifierSpec, NeutralId,
+    ObjectiveSet, Order, ProjectileModel, RejectReason, RulePreset, SlotId, Talents, Target,
+};
+use dotaoss_proto::{PlantedTreeView, RuneSet, TreeKind};
+
+use crate::engine::{Fnv, StateHash, state_hash};
+
+state_hash!(AbilityId(0));
+state_hash!(ItemId(0));
+state_hash!(SlotId(0));
+state_hash!(EntityId { idx, generation });
+state_hash!(HeroId(0));
+state_hash!(AbilitySlot(0));
+state_hash!(ItemSlot(0));
+state_hash!(Talents { bits });
+state_hash!(RuneSet { bits });
+state_hash!(LaneSet { bits });
+state_hash!(RulePreset as u8: RulePreset::Default, RulePreset::SoloMid);
+state_hash!(MatchRules {
+    preset,
+    wave_lanes,
+    objectives,
+    runes,
+    opening_runes,
+    pregame_ticks,
+    universal_shop,
+    shop_range,
+    free_purchases,
+    death_limit,
+    tower_ends_it,
+    side_towers_invulnerable,
+    base_blockers,
+    simultaneous_end,
+    default_hero,
+    fixed_respawn_ticks,
+    respawn_where_fell,
+    use_hero_starts,
+    needs_cheats,
+    easy_buy
+});
+state_hash!(PowerCycle { spawned, last });
+state_hash!(ClockShift { game, day });
+state_hash!(GoldRange { min, max });
+state_hash!(ModifierSpec {
+    magic_resist,
+    status_resist,
+    physical_damage,
+    magic_damage,
+    pure_damage,
+    cooldown_rate,
+    mana_cost_rate,
+    move_speed,
+    max_hp,
+    max_mana,
+    gold_income,
+    attack_speed
+});
+state_hash!(DamageKind as u8: DamageKind::Physical, DamageKind::Magical);
+state_hash!(CreepTier as u8: CreepTier::Super, CreepTier::Mega);
+state_hash!(Attribute as u8: Attribute::Strength, Attribute::Agility);
+state_hash!(NeutralId(0));
+state_hash!(Control as u8: Control::Stun,Control::Root);
+state_hash!(Pierces as u8: Pierces::No,Pierces::Yes);
+state_hash!(Striker as u8: Striker::MeleeHero, Striker::RangedHero);
+state_hash!(RejectReason as u8: RejectReason::HeroDead, RejectReason::UnknownTarget);
+state_hash!(NeutralKind as u8: NeutralKind::Kobold, NeutralKind::KoboldTunneler);
+state_hash!(Stat as u8: Stat::MovePct, Stat::Armor);
+state_hash!(Buff { stats });
+state_hash!(Dispel as u8: Dispel::Basic, Dispel::Strong);
+state_hash!(BarrierKind as u8: BarrierKind::All, BarrierKind::Physical);
+state_hash!(ModFlags(0));
+state_hash!(StatDelta {
+    move_speed,
+    move_speed_pct,
+    attack_speed,
+    damage,
+    damage_pct,
+    armor_tenths,
+    magic_resist_pct,
+    status_resist_pct,
+    spell_amp_pct,
+    evasion_pct,
+    hp_regen_tenths,
+    mana_regen_hundredths,
+    attack_range,
+    cast_range,
+    str_tenths,
+    agi_tenths,
+    int_tenths,
+    incoming_damage_pct,
+    outgoing_damage_pct,
+    heal_amp_pct
+}; 0x64 => { hp_regen_hundredths: 0 }; 0x6e => { incoming_damage_bp: 0 }; 0x6f => { move_speed_bp: 0 }; 0x70 => { hp_regen_amp_pct: 0 }; 0x71 => { outgoing_heal_amp_pct: 0 }; 0x72 => { total_armor_pct: 0 }; 0x73 => { hp_regen_pct: 0 });
+
+impl StateHash for NeutralAbility {
+    fn state_hash(&self, fnv: &mut Fnv) {
+        self.id().0.state_hash(fnv);
+    }
+}
+
+impl<T: StateHash + ?Sized> StateHash for &T {
+    fn state_hash(&self, fnv: &mut Fnv) {
+        (**self).state_hash(fnv);
+    }
+}
+
+/// A map is told apart by its number; the rest of it is the rules'.
+impl StateHash for MapDef {
+    fn state_hash(&self, fnv: &mut Fnv) {
+        self.id.0.state_hash(fnv);
+    }
+}
+
+impl StateHash for ObjectiveSet {
+    fn state_hash(&self, fnv: &mut Fnv) {
+        self.bits.state_hash(fnv);
+    }
+}
+
+impl StateHash for Target {
+    fn state_hash(&self, fnv: &mut Fnv) {
+        match self {
+            Target::None => fnv.u8(0),
+            Target::Pos(pos) => {
+                fnv.u8(1);
+                pos.state_hash(fnv);
+            }
+            Target::Unit(EntityId { idx, generation }) => {
+                fnv.u8(2);
+                idx.state_hash(fnv);
+                generation.state_hash(fnv);
+            }
+            Target::Vector { start, end } => {
+                fnv.u8(0x77);
+                start.state_hash(fnv);
+                end.state_hash(fnv);
+            }
+            Target::VectorUnit { unit, end } => {
+                fnv.u8(0x7b);
+                unit.state_hash(fnv);
+                end.state_hash(fnv);
+            }
+        }
+    }
+}
+
+impl StateHash for Inflictor {
+    fn state_hash(&self, fnv: &mut Fnv) {
+        match self {
+            Inflictor::Ability(id) => {
+                fnv.u8(1);
+                id.state_hash(fnv);
+            }
+            Inflictor::Item(id) => {
+                fnv.u8(2);
+                id.state_hash(fnv);
+            }
+            Inflictor::MapRule(rule) => {
+                fnv.u8(3);
+                (*rule as u8).state_hash(fnv);
+            }
+        }
+    }
+}
+
+impl StateHash for ProjectileModel {
+    fn state_hash(&self, fnv: &mut Fnv) {
+        match self {
+            ProjectileModel::RangedCreep => fnv.u8(0),
+            ProjectileModel::SiegeCreep => fnv.u8(1),
+            ProjectileModel::Tower => fnv.u8(2),
+            ProjectileModel::Fountain => fnv.u8(3),
+            ProjectileModel::Hero(hero) => {
+                fnv.u8(4);
+                hero.state_hash(fnv);
+            }
+            ProjectileModel::Neutral(neutral) => {
+                fnv.u8(5);
+                neutral.state_hash(fnv);
+            }
+        }
+    }
+}
+
+/// An order is eaten as it goes over the wire, which tells any two apart.
+impl StateHash for Order {
+    fn state_hash(&self, fnv: &mut Fnv) {
+        let mut bytes = Vec::new();
+        dotaoss_proto::encode_frame(self, &mut bytes).expect("an order always encodes");
+        bytes.state_hash(fnv);
+    }
+}
+
+impl StateHash for dotaoss_core::ItemPotency {
+    fn state_hash(&self, fnv: &mut Fnv) {
+        self.basis_points().state_hash(fnv);
+    }
+}
+
+#[cfg(test)]
+impl crate::engine::Specimen for dotaoss_core::ItemPotency {
+    fn low() -> Self {
+        Self::FULL
+    }
+
+    fn high() -> Self {
+        Self::ILLUSION
+    }
+}
+
+impl StateHash for dotaoss_core::PeriodicStats {
+    fn state_hash(&self, fnv: &mut Fnv) {
+        self.delta().state_hash(fnv);
+    }
+}
+
+pub(super) fn hash_stat_buff(effect: EffectId, buff: &Buff, undispellable: bool, fnv: &mut Fnv) {
+    fnv.u8(102);
+    effect.state_hash(fnv);
+    buff.state_hash(fnv);
+    undispellable.state_hash(fnv);
+}
+
+macro_rules! impl_modifier_state_hash {
+    (
+        $(
+            $tag:expr => $(#[$meta:meta])* $variant:ident $({ $($field:ident : $ty:ty),* $(,)? })?
+        ),* $(,)?
+    ) => {
+        impl StateHash for ModifierKind {
+            fn state_hash(&self, fnv: &mut Fnv) {
+                if let ModifierKind::StatBuff { effect, undispellable, .. } = *self {
+                    hash_stat_buff(effect, &Buff::EMPTY, undispellable, fnv);
+                    return;
+                }
+                if let ModifierKind::Marker { effect } = *self
+                    && let Some(tag) = ModifierKind::legacy_marker_tag(effect)
+                {
+                    fnv.u8(tag);
+                    return;
+                }
+                let tag = self.hash_tag();
+                if tag < 256 {
+                    fnv.u8(tag as u8);
+                } else {
+                    fnv.u8(0);
+                    fnv.u8((tag >> 8) as u8);
+                    fnv.u8((tag & 0xff) as u8);
+                }
+                // Legacy pin-preserving encodings for pre-existing variants whose bytes widen
+                // u16/i16 or skip default extension fields.
+                match *self {
+                    ModifierKind::Laid { item, since, potency } => {
+                        fnv.i32(i32::from(item.0));
+                        fnv.i32(since as i32);
+                        if potency != dotaoss_core::ItemPotency::FULL {
+                            fnv.u8(0xDA);
+                            potency.state_hash(fnv);
+                        }
+                        return;
+                    }
+                    ModifierKind::Shadowraze { stacks, slow_pct } => {
+                        fnv.u8(stacks);
+                        if slow_pct != 0 {
+                            fnv.u8(0xB9);
+                            fnv.u8(slow_pct);
+                        }
+                        return;
+                    }
+                    ModifierKind::Rotting {
+                        level,
+                        slow_pct,
+                        regen_cut_pct,
+                        since,
+                    } => {
+                        fnv.u8(level);
+                        fnv.u8(slow_pct);
+                        fnv.u32(since);
+                        if regen_cut_pct != 0 {
+                            fnv.u8(0xBA);
+                            fnv.u8(regen_cut_pct);
+                        }
+                        return;
+                    }
+                    ModifierKind::Spell {
+                        ability,
+                        level,
+                        amount,
+                    } => {
+                        fnv.u32(u32::from(ability.id().0));
+                        fnv.u8(level);
+                        fnv.u32(u32::from(amount));
+                        return;
+                    }
+                    ModifierKind::Dismembered {
+                        level,
+                        bites,
+                        channel_ms,
+                        pulling,
+                    } => {
+                        fnv.u8(level);
+                        fnv.u8(bites);
+                        fnv.u32(u32::from(channel_ms));
+                        fnv.u8(u8::from(pulling));
+                        return;
+                    }
+                    ModifierKind::Feasting { level, souls } => {
+                        fnv.u8(level);
+                        fnv.u32(u32::from(souls));
+                        return;
+                    }
+                    ModifierKind::FeastLinger { souls } => {
+                        fnv.u32(u32::from(souls));
+                        return;
+                    }
+                    ModifierKind::Swallowed { lock_ticks } => {
+                        fnv.u32(u32::from(lock_ticks));
+                        return;
+                    }
+                    ModifierKind::Hexed {
+                        movespeed,
+                        effect,
+                        breaks,
+                    } => {
+                        movespeed.state_hash(fnv);
+                        effect.state_hash(fnv);
+                        if breaks {
+                            fnv.u8(0xDC);
+                            breaks.state_hash(fnv);
+                        }
+                        return;
+                    }
+                    _ => {}
+                }
+                match *self {
+                    $(
+                        ModifierKind::$variant $({ $($field),* })? => {
+                            $($( $field.state_hash(fnv); )*)?
+                        }
+                    ),*
+                }
+            }
+        }
+    };
+}
+
+dotaoss_core::with_modifier_kinds!(impl_modifier_state_hash);
+
+#[cfg(test)]
+mod specimens {
+    use super::*;
+    use crate::engine::Specimen;
+
+    impl Specimen for &'static MapDef {
+        fn low() -> Self {
+            dotaoss_core::map_of(dotaoss_proto::MapId(0))
+        }
+
+        fn high() -> Self {
+            dotaoss_core::map_of(dotaoss_proto::MapId(1))
+        }
+    }
+
+    impl Specimen for ObjectiveSet {
+        fn low() -> Self {
+            ObjectiveSet::NONE
+        }
+
+        fn high() -> Self {
+            ObjectiveSet::of(dotaoss_proto::ObjectiveKind::Outposts)
+        }
+    }
+
+    impl Specimen for Target {
+        fn low() -> Self {
+            Target::None
+        }
+
+        fn high() -> Self {
+            Target::Pos(Specimen::high())
+        }
+    }
+
+    impl Specimen for Inflictor {
+        fn low() -> Self {
+            Inflictor::Ability(Specimen::low())
+        }
+
+        fn high() -> Self {
+            Inflictor::Item(Specimen::high())
+        }
+    }
+
+    impl Specimen for ProjectileModel {
+        fn low() -> Self {
+            ProjectileModel::Tower
+        }
+
+        fn high() -> Self {
+            ProjectileModel::Hero(Specimen::high())
+        }
+    }
+
+    impl Specimen for Order {
+        fn low() -> Self {
+            Order::Move {
+                target: Specimen::low(),
+            }
+        }
+
+        fn high() -> Self {
+            Order::Move {
+                target: Specimen::high(),
+            }
+        }
+    }
+
+    impl Specimen for ModifierKind {
+        fn low() -> Self {
+            ModifierKind::Phased
+        }
+
+        fn high() -> Self {
+            ModifierKind::Stunned
+        }
+    }
+}
+
+state_hash!(TreeKind as u8: TreeKind::Ordinary, TreeKind::Acorn);
+state_hash!(PlantedTreeView { id, pos, kind });

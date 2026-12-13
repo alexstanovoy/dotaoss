@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Bounded source-only API inventory for a hero's script entry/module closure.
 
-The catalogue comes from `bota_botscript --api-catalogue`, not a copied API list.
+The catalogue comes from `dotaoss_botscript --api-catalogue`, not a copied API list.
 This is a conservative static closure: branches in shared helpers are included.
 Unresolved detected imports are explicit; dynamic reachability is not proven. Presence coverage
 does not claim signature, gameplay or native-behavior parity.
@@ -419,7 +419,7 @@ def scan(root, catalogue, hero="nevermore", runtime=None, pack_selection=False, 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("pack", type=Path)
-    parser.add_argument("--catalogue", required=True, type=Path, help="TSV emitted by bota_botscript --api-catalogue")
+    parser.add_argument("--catalogue", required=True, type=Path, help="TSV emitted by dotaoss_botscript --api-catalogue")
     parser.add_argument("--runtime", type=Path)
     parser.add_argument("--api-reference", type=Path, default=Path(__file__).with_name("bot_api_reference.tsv"), help="engine function-name reference; unknown calls remain unclassified")
     parser.add_argument("--hero", default="nevermore")

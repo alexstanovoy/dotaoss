@@ -8,9 +8,9 @@
 //! trailer walk and its bounds).
 #![no_main]
 
-use bota_client_core::{App, ReplayPlayer, Source};
-use bota_replay::reader::ZSTD_MAGIC;
-use bota_proto::{ReplayHeader, ReplayRecord, encode_frame_to_vec};
+use dotaoss_client::{App, ReplayPlayer, Source};
+use dotaoss_replay::reader::ZSTD_MAGIC;
+use dotaoss_proto::{ReplayHeader, ReplayRecord, encode_frame_to_vec};
 use libfuzzer_sys::fuzz_target;
 
 /// Frames played: enough to drain an input of the fuzzer's size.
@@ -41,7 +41,7 @@ fuzz_target!(|data: &[u8]| {
 
 fn header_frame() -> Vec<u8> {
     encode_frame_to_vec(&ReplayRecord::Header(ReplayHeader::new(
-        bota_core::WIRE_FINGERPRINT,
+        dotaoss_core::WIRE_FINGERPRINT,
     )))
     .expect("a header encodes")
 }

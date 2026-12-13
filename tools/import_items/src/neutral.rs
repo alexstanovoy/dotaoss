@@ -6,9 +6,9 @@
 //! Nothing is skipped and nothing is defaulted without a word. A key this tool does not know, a
 //! required key a script lacks, an empty number, a block where a number or a slot belongs, a key
 //! written twice, more levels than a neutral ability has: each fails the import naming the unit or
-//! ability and the key. What a script leaves out that bota still needs is an entry of
+//! ability and the key. What a script leaves out that DotaOSS still needs is an entry of
 //! `neutral_overrides.rs` (a number with its source, or a default Dota gives), written into the
-//! row; the readers in `bota_core` look every key up and add nothing.
+//! row; the readers in `dotaoss_core` look every key up and add nothing.
 
 use std::fmt::Write;
 use std::path::Path;
@@ -25,7 +25,7 @@ use crate::neutral_overrides as overrides;
 /// The unit of the boss, whose rows `boss.rs` writes.
 const BOSS: &str = "npc_dota_roshan";
 
-/// The most levels a neutral ability lists: bota's four.
+/// The most levels a neutral ability lists: DotaOSS's four.
 const MAX_LEVELS: usize = 4;
 
 /// Unit keys every unit must have, in the order the table lists them.
@@ -262,7 +262,7 @@ fn committed_unit(committed: &str, key: &str) -> Option<String> {
     }
 }
 
-/// The source of `crates/bota_core/src/neutral_data.rs`, with `committed` the table now in the
+/// The source of `crates/dotaoss_core/src/neutral_data.rs`, with `committed` the table now in the
 /// repository (the rows of a retired unit the install no longer has are carried over from it).
 pub fn table(
     dota: Option<&Path>,
@@ -1470,7 +1470,7 @@ mod tests {
     #[test]
     #[ignore = "needs a Dota 2 install"]
     fn the_committed_neutral_table_is_what_the_install_gives() {
-        let dota = std::env::var_os("BOTA_DOTA_PATH").map(std::path::PathBuf::from);
+        let dota = std::env::var_os("DOTAOSS_DOTA_PATH").map(std::path::PathBuf::from);
         let registry = std::fs::read_to_string(crate::registry_path()).expect("the registry");
         let committed =
             std::fs::read_to_string(crate::neutrals_path()).expect("the committed table");

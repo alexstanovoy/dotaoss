@@ -7,9 +7,9 @@ import sys
 import unittest
 
 
-TESTS = Path("crates/bota_e2e/tests")
-KIT = Path("crates/bota_testkit/src")
-CATALOG = TESTS / "new_red_bota_bugs.rs"
+TESTS = Path("crates/dotaoss_scenarios/tests")
+KIT = Path("crates/dotaoss_testkit/src")
+CATALOG = TESTS / "new_red_dotaoss_bugs.rs"
 ESCAPE = re.compile(r"\bunverified_margin\b")
 ABS = re.compile(r"\.\s*(?:(?:unsigned_)?abs\s*\(\s*\)|abs_diff\s*\([^;]*?\))\s*\)*\s*<")
 LEGACY = re.compile(r"\b(?:assert_duration_approx|assert_fixed_near|assert_near|expect_near)\s*\(")

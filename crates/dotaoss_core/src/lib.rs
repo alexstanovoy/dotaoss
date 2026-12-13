@@ -1,0 +1,278 @@
+//! The rules of DotaOSS a player may know: balance tables and pure integer
+//! functions of them.
+//!
+//! The server applies these rules to its world; a client applies the same
+//! rules to what it sees. Nothing here holds a world, an entity handle, a
+//! random stream, a clock or any I/O, so nothing here can reveal hidden
+//! state: a hidden quantity enters a function only as a parameter.
+
+#![forbid(unsafe_code)]
+
+mod ability;
+pub mod ability_charges;
+mod ability_draft;
+mod ability_neutral;
+mod ability_queries;
+pub use ability_draft::{
+    AD_POOF_RANGE, AD_TALENT_GOLD, HeroDraftPool, MORPHLING_DRAFT_ABILITIES, ad_sai_action,
+    companion_actions, draft_bundle, draftable_kit, is_hero_innate, is_linked_sub_ability,
+    linked_rank_parent, replacement_action, scepter_granted_ability, shard_granted_ability,
+    talent_applies_to_abilities, talent_slot_applies_to_abilities, uses_reduced_draft_pool,
+};
+mod aggro;
+mod aoe;
+mod attack_class;
+mod aura;
+mod buyback;
+mod camp;
+mod camp_roster_data;
+pub use camp_roster_data::PATCH_CAMP_ROSTERS;
+pub mod captains_mode;
+pub use captains_mode::{
+    CM_BAN_LATER_MS, CM_BAN_PHASE1_MS, CM_BANS_TOTAL, CM_CAPTAIN_PICK_MS, CM_DRAFT_ORDER,
+    CM_DRAFT_STEPS, CM_HERO_ASSIGN_MS, CM_INTRO_MS, CM_PICK_MS, CM_RESERVE_MS, CM_TEAM_PICKS,
+    CaptainsModeConfig, CaptainsModeDraft, CaptainsModeError, DraftAction, DraftSide, DraftStep,
+    cm_heropick_state, first_pick_from_seed,
+};
+pub mod cast_plan;
+mod cast_rule;
+mod catalogue;
+mod cells;
+mod chance;
+pub mod control;
+pub mod creep_data;
+mod creep_stats;
+mod damage;
+mod data;
+pub mod descriptors;
+mod growth_clock;
+mod lifesteal;
+mod map_data;
+mod potency_data;
+pub mod roshan_data;
+pub mod unit_data;
+pub use growth_clock::*;
+pub use lifesteal::*;
+pub use map_data::{DEMO_HOME_SHOPS, DOTA_HOME_SHOPS, DOTA_MAP_PACKAGE, DOTA_NO_WARDS};
+mod ward;
+pub use ward::*;
+mod base_blocker;
+pub use base_blocker::*;
+mod banner;
+pub use banner::*;
+mod disassembly;
+mod economy;
+mod effect;
+mod effect_stat;
+mod fingerprint;
+mod forced_movement;
+mod hero;
+mod hero_data;
+pub mod heroes;
+mod hit_count;
+mod item;
+mod item_data;
+pub mod item_stats;
+mod item_support;
+mod item_table;
+mod lair;
+mod lotus;
+mod map;
+mod modifier;
+mod motion;
+pub mod move_speed;
+mod movement;
+mod neutral_crafting;
+mod neutral_data;
+mod neutral_item_data;
+mod neutral_stats;
+pub use neutral_crafting::*;
+pub use neutral_item_data::NEUTRAL_CRAFTING;
+mod objective;
+mod order_controls;
+pub use order_controls::*;
+pub mod admission;
+pub use admission::{CastConditions, cast_refusal, effective_targeting};
+pub mod order_rules;
+pub use order_rules::*;
+mod charges;
+mod place;
+mod progress;
+mod protect;
+mod purchase;
+mod rates;
+mod regen;
+mod roshan;
+mod roster;
+pub mod rules;
+pub mod visibility;
+pub use rules::{RuleBoundError, check_rule_bounds};
+mod rune;
+mod scan;
+mod shield;
+mod shop;
+mod sight;
+mod standing;
+mod state;
+mod storage;
+mod table;
+mod talent;
+mod terrain;
+mod text;
+pub use storage::*;
+mod facing_policy;
+mod time_of_day;
+mod tree_index;
+mod typed_value;
+mod unit;
+mod unit_definition;
+mod unit_kind;
+mod unit_neutral;
+mod unit_template;
+mod upgrades;
+mod wave;
+mod wave_data;
+pub use upgrades::*;
+
+#[cfg(test)]
+mod tests;
+
+pub use ability::*;
+pub use ability_neutral::*;
+pub use ability_queries::*;
+pub use aggro::*;
+pub use aoe::*;
+pub use attack_class::*;
+pub use aura::*;
+pub use buyback::*;
+pub use camp::*;
+pub use cast_rule::*;
+pub use catalogue::*;
+pub use cells::*;
+pub use chance::*;
+pub use charges::*;
+pub use damage::*;
+pub use disassembly::*;
+pub use economy::*;
+pub use effect::*;
+pub use effect_stat::*;
+pub use facing_policy::*;
+pub use fingerprint::*;
+pub use forced_movement::*;
+pub use hero::*;
+pub use hero_data::*;
+pub use heroes::*;
+pub use hit_count::*;
+pub use item::*;
+pub use item_data::*;
+pub use item_support::*;
+pub use item_table::*;
+pub use lair::*;
+pub use lotus::*;
+pub use map::*;
+pub use modifier::*;
+pub use motion::*;
+pub use move_speed::{MoveFold, MoveRule};
+pub use movement::*;
+pub use objective::*;
+pub use place::*;
+pub use progress::*;
+pub use protect::*;
+pub use purchase::*;
+pub use rates::*;
+pub use regen::*;
+pub use roshan::*;
+pub use roster::*;
+pub use rune::*;
+pub use scan::*;
+pub use shield::*;
+pub use shop::*;
+pub use sight::*;
+pub use standing::*;
+pub use state::*;
+pub use talent::*;
+pub use terrain::*;
+pub use text::*;
+pub use time_of_day::*;
+pub use tree_index::TreeIndex;
+pub use typed_value::*;
+pub use unit::*;
+pub use unit_definition::*;
+pub use unit_kind::*;
+pub use unit_neutral::*;
+pub use unit_template::*;
+pub use wave::*;
+
+const fn step_distinct_bit(seen: u64, bit: u64) -> u64 {
+    assert!(
+        bit != 0 && bit.is_power_of_two(),
+        "flag must be a single bit"
+    );
+    assert!(seen & bit == 0, "duplicate or overlapping bitflag");
+    seen | bit
+}
+
+/// Compile-time assertion that every flag in `bits` is a non-zero single bit with zero overlap.
+pub const fn assert_distinct_bits(bits: &[u32]) {
+    let mut seen: u64 = 0;
+    let mut idx = 0;
+    while idx < bits.len() {
+        seen = step_distinct_bit(seen, bits[idx] as u64);
+        idx += 1;
+    }
+}
+
+/// Compile-time assertion that every 64-bit flag in `bits` is a non-zero single bit with zero overlap.
+pub const fn assert_distinct_bits_u64(bits: &[u64]) {
+    let mut seen: u64 = 0;
+    let mut idx = 0;
+    while idx < bits.len() {
+        seen = step_distinct_bit(seen, bits[idx]);
+        idx += 1;
+    }
+}
+
+const _: () = assert_distinct_bits(&[
+    dotaoss_proto::StatusFlags::STUNNED,
+    dotaoss_proto::StatusFlags::SLOWED,
+    dotaoss_proto::StatusFlags::DOT,
+    dotaoss_proto::StatusFlags::INVISIBLE,
+    dotaoss_proto::StatusFlags::MAGIC_IMMUNE,
+    dotaoss_proto::StatusFlags::SONG_SLEEP_ONLY,
+    dotaoss_proto::StatusFlags::INVULNERABLE,
+    dotaoss_proto::StatusFlags::CHANNELLING,
+    dotaoss_proto::StatusFlags::FEARED,
+    dotaoss_proto::StatusFlags::CASTING,
+    dotaoss_proto::StatusFlags::SILENCED,
+    dotaoss_proto::StatusFlags::ROOTED,
+    dotaoss_proto::StatusFlags::DISARMED,
+    dotaoss_proto::StatusFlags::MUTED,
+    dotaoss_proto::StatusFlags::HEXED,
+    dotaoss_proto::StatusFlags::BROKEN,
+    dotaoss_proto::StatusFlags::TAUNTED,
+    dotaoss_proto::StatusFlags::LEASHED,
+    dotaoss_proto::StatusFlags::ETHEREAL,
+    dotaoss_proto::StatusFlags::DEBUFF_IMMUNE,
+    dotaoss_proto::StatusFlags::PHASED,
+    dotaoss_proto::StatusFlags::FLYING_MOVEMENT,
+    dotaoss_proto::StatusFlags::FLYING_VISION,
+    dotaoss_proto::StatusFlags::UNTARGETABLE,
+    dotaoss_proto::StatusFlags::OUT_OF_GAME,
+    dotaoss_proto::StatusFlags::TRUESIGHT_IMMUNE,
+    dotaoss_proto::StatusFlags::HIDDEN_BODY,
+    dotaoss_proto::StatusFlags::OPPOSITE_CREEP_MODEL,
+]);
+
+/// Whether a button's toggle state is public to the opposing team.
+pub fn is_public_ability_toggle(id: dotaoss_proto::AbilityId) -> bool {
+    use dotaoss_proto::AbilityId;
+    matches!(id, AbilityId::JETPACK_TOGGLE | AbilityId::ARCTIC_BURN)
+        || ability_def(id).is_some_and(|def| def.toggle() && !def.alt_cast())
+}
+
+/// Keep the visible equipment identity while withholding the artifact's runtime.
+pub fn redact_neutral_runtime(neutral: &mut dotaoss_proto::NeutralEquipmentView) {
+    neutral.cooldown_left = 0;
+    neutral.mana_cost = None;
+    neutral.active = false;
+}

@@ -1,5 +1,5 @@
 //! The values of hero abilities left out of the typed values, and why: a part of its ability
-//! bota does not model, a deprecated or obsolete script key, a number a rule takes from
+//! DotaOSS does not model, a deprecated or obsolete script key, a number a rule takes from
 //! elsewhere, or one only the client's tooltip shows. Every other value is typed, and the
 //! coverage gate of [`crate::wiring`] holds every typed value to a rule that reads it, so a hero
 //! joins with each value it types read and each value it does not read named here. A value left

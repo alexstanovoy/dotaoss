@@ -10,7 +10,7 @@ use heatel::{DirSource, Vpk};
 use heatel_dota::find_game_dir;
 
 /// Environment variable naming an explicit `dota 2 beta` install folder.
-pub const DOTA_PATH_VARIABLE: &str = "BOTA_DOTA_PATH";
+pub const DOTA_PATH_VARIABLE: &str = "DOTAOSS_DOTA_PATH";
 
 /// Prefix of the generated header line naming the client build a table was read from.
 pub const BUILD_LINE: &str = "//! Read from ";

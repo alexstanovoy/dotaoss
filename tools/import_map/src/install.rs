@@ -15,7 +15,7 @@ use sha2::{Digest, Sha256};
 const MAX_MODELS: usize = 256;
 
 /// The map source can be selected independently of the other data tools.
-pub const MAP_SOURCE_VARIABLE: &str = "BOTA_MAP_SOURCE_PATH";
+pub const MAP_SOURCE_VARIABLE: &str = "DOTAOSS_MAP_SOURCE_PATH";
 
 /// Where a map's package lies in an install.
 #[derive(Clone, Copy)]

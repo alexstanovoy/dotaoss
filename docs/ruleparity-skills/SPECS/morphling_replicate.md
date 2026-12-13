@@ -82,13 +82,13 @@ No runtime claim is established merely by a raw snapshot. Scenario assertions mu
 
 ## Verified runtime rule
 
-RAN `skills_bota_bug_morph_copies_the_donors_base_movement_speed`: Morph replaces base movement speed with the donor’s and keeps Ebb and Flow’s attribute bonus. At level 6, agility = 33 + 5 × 4.2 = 54 and the movement bonus = 54 × 15% = 8.1. Copying Sven changes 285 + 8.1 to 325 + 8.1. Both checkpoints use a 0.001 epsilon solely for fixed/float rounding. Live Dota passes both assertions; bota keeps 293.1 and fails the second (`scratch/minimal-2-dota.json`, `scratch/minimal-2-bota-red.log`). Root: `crates/bota_server/src/game/systems/stats.rs:2728` changes primary attribute, projectile speed and attack range without replacing base movement speed.
+RAN `skills_dotaoss_bug_morph_copies_the_donors_base_movement_speed`: Morph replaces base movement speed with the donor’s and keeps Ebb and Flow’s attribute bonus. At level 6, agility = 33 + 5 × 4.2 = 54 and the movement bonus = 54 × 15% = 8.1. Copying Sven changes 285 + 8.1 to 325 + 8.1. Both checkpoints use a 0.001 epsilon solely for fixed/float rounding. Live Dota passes both assertions; DotaOSS keeps 293.1 and fails the second (`scratch/minimal-2-dota.json`, `scratch/minimal-2-dotaoss-red.log`). Root: `crates/dotaoss_server/src/game/systems/stats.rs:2728` changes primary attribute, projectile speed and attack range without replacing base movement speed.
 
 ## Executed baseline contract
 
 RAN `skills_morph_copies_learned_basics_without_the_ultimate`: Morph obtains the donor’s learned rank-one Warcry and does not obtain God’s Strength (the observation contract uses level zero for an absent ability).
 
-Native: passing (`scratch/basics-2-bota.log`). Live Dota: 2/2 recorded assertions pass (`scratch/basics-2-dota.json`). This verifies only the listed contract; the remaining interaction matrix stays UNVERIFIED.
+Native: passing (`scratch/basics-2-dotaoss.log`). Live Dota: 2/2 recorded assertions pass (`scratch/basics-2-dota.json`). This verifies only the listed contract; the remaining interaction matrix stays UNVERIFIED.
 
 ## State machine and interaction contract
 

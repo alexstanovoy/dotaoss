@@ -77,7 +77,7 @@ No runtime claim is established merely by a raw snapshot. Scenario assertions mu
 
 RAN `skills_tempest_double_uses_its_own_copied_black_king_bar`: Tempest Double receives the source’s Black King Bar and can activate that independent copy. The double becomes debuff immune; Arc Warden does not.
 
-Native: passing (`scratch/basics-2-bota.log`). Live Dota: 3/3 recorded assertions pass (`scratch/basics-2-dota.json`). This verifies only the listed contract; the remaining interaction matrix stays UNVERIFIED.
+Native: passing (`scratch/basics-2-dotaoss.log`). Live Dota: 3/3 recorded assertions pass (`scratch/basics-2-dota.json`). This verifies only the listed contract; the remaining interaction matrix stays UNVERIFIED.
 
 ## State machine and interaction contract
 
@@ -103,7 +103,7 @@ Facet resources may include legacy/deprecated entries. Selection and non-default
 
 ## Pending Dota-bug ruling
 
-RAN `skills_dota_bug_tempest_double_does_not_gain_free_attributes`: bota passes the normal intended-copy test. Live Dota passes the source controls (1340 max HP, 891 max mana) and produces two tagged expected failures on the copy (1460 HP, 963 mana). Evidence: `scratch/double-1-bota.log`, `scratch/double-1-dota.json`. The extra attributes may involve automatic attribute leveling during duplicate construction; the exact engine cause and whether this is a valid-gameplay discrepancy versus a fixture artifact remain UNVERIFIED. Classification was submitted for the coordinator’s ruling.
+RAN `skills_dota_bug_tempest_double_does_not_gain_free_attributes`: DotaOSS passes the normal intended-copy test. Live Dota passes the source controls (1340 max HP, 891 max mana) and produces two tagged expected failures on the copy (1460 HP, 963 mana). Evidence: `scratch/double-1-dotaoss.log`, `scratch/double-1-dota.json`. The extra attributes may involve automatic attribute leveling during duplicate construction; the exact engine cause and whether this is a valid-gameplay discrepancy versus a fixture artifact remain UNVERIFIED. Classification was submitted for the coordinator’s ruling.
 
 ## Additional admission and lifetime checks
 

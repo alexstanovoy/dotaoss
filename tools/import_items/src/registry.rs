@@ -1,4 +1,4 @@
-//! The item lines of bota's id registry (`crates/bota_proto/registry/ids.txt`).
+//! The item lines of DotaOSS's id registry (`crates/dotaoss_proto/registry/ids.txt`).
 
 use heatel::keyvalues::Kv;
 

@@ -77,7 +77,7 @@ No runtime claim is established merely by a raw snapshot. Scenario assertions mu
 
 RAN `skills_culling_blade_executes_through_borrowed_time`: Culling Blade executes a 100-HP Abaddon through active Borrowed Time and immediately resets its own cooldown on that hero kill.
 
-Native: passing (`scratch/basics-2-bota.log`). Live Dota: 2/2 recorded assertions pass (`scratch/basics-2-dota.json`). This verifies only the listed contract; the remaining interaction matrix stays UNVERIFIED.
+Native: passing (`scratch/basics-2-dotaoss.log`). Live Dota: 2/2 recorded assertions pass (`scratch/basics-2-dota.json`). This verifies only the listed contract; the remaining interaction matrix stays UNVERIFIED.
 
 ## State machine and interaction contract
 

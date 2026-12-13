@@ -67,7 +67,7 @@ No runtime claim is established merely by a raw snapshot. Scenario assertions mu
 
 RAN `skills_borrowed_time_strong_dispels_a_stun_and_expires`: Borrowed Time can be cast while stunned, immediately strongly dispels the stun, and is absent five seconds after its rank-one activation.
 
-Native: passing (`scratch/basics-2-bota.log`). Live Dota: 3/3 recorded assertions pass (`scratch/basics-2-dota.json`). This verifies only the listed contract; the remaining interaction matrix stays UNVERIFIED.
+Native: passing (`scratch/basics-2-dotaoss.log`). Live Dota: 3/3 recorded assertions pass (`scratch/basics-2-dota.json`). This verifies only the listed contract; the remaining interaction matrix stays UNVERIFIED.
 
 ## State machine and interaction contract
 

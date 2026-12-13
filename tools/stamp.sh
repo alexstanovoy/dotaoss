@@ -12,7 +12,7 @@
 #   gate-full ok <time>       tools/gate.sh passed in full (GATE_FULL=1)
 
 tree_key() { # fails, saying why, when cargo fmt cannot read the crates (their Rust would drop out of the key)
-    local idx real_idx formatted stored='\tcrates/(?!bota_lua/fuzz/).*\.rs$'
+    local idx real_idx formatted stored='\tcrates/(?!dotaoss_lua/fuzz/).*\.rs$'
     formatted=$(mktemp)
     if ! cargo fmt --all -- --emit stdout > "$formatted" 2> "$formatted.err"; then
         echo "stamp: \`cargo fmt --all\` failed, so this tree has no key:" >&2

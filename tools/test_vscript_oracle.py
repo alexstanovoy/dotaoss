@@ -75,7 +75,7 @@ class VscriptOracleTests(unittest.TestCase):
         self.assertEqual(len(caps["s1"]), 1)
 
     def test_compare_captures_accepts_rounding_only(self) -> None:
-        bota_caps = [{
+        dotaoss_caps = [{
             "label": "after",
             "actors": [{
                 "actor": "dire_1", "alive": True, "hp": 468, "max_hp": 700,
@@ -91,11 +91,11 @@ class VscriptOracleTests(unittest.TestCase):
                 "statuses": ["stunned"],
             }],
         }]
-        self.assertEqual(oracle.compare_captures(bota_caps, rounded_dota), [])
+        self.assertEqual(oracle.compare_captures(dotaoss_caps, rounded_dota), [])
         three_hp_off = json.loads(json.dumps(rounded_dota))
         three_hp_off[0]["actors"][0]["hp"] = 465
         self.assertEqual(
-            [d["property"] for d in oracle.compare_captures(bota_caps, three_hp_off)], ["hp"]
+            [d["property"] for d in oracle.compare_captures(dotaoss_caps, three_hp_off)], ["hp"]
         )
 
         diverged_dota = [{
@@ -106,8 +106,8 @@ class VscriptOracleTests(unittest.TestCase):
                 "statuses": [],
             }],
         }]
-        bota_caps[0]["actors"][0]["magic_resist"] = 0.25
-        diffs = oracle.compare_captures(bota_caps, diverged_dota)
+        dotaoss_caps[0]["actors"][0]["magic_resist"] = 0.25
+        diffs = oracle.compare_captures(dotaoss_caps, diverged_dota)
         props = {d["property"] for d in diffs}
         self.assertEqual(props, {"hp", "max_hp", "magic_resist", "statuses"})
 

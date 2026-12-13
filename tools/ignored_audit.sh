@@ -15,19 +15,19 @@ pending_only() { # file: every #[ignore] in it is a pending parity contract
 }
 while IFS= read -r file; do
     case "$file" in
-        crates/bota_lua/tests/runtime_sandbox/local_scripts.rs) ;; # explicit optional tools/test_lua_local.sh, gated by BOTA_LUA_LOCAL_PACK
-        crates/bota_brp_from_dem/tests/parity_v3_s03.rs) ;;    # optional local conformance (LOCAL_CONFORMANCE in tools/test_groups.py), gated by BOTA_TEST_DEM_DIR
-        crates/bota_gym/src/game.rs) ;;                        # group gym: --include-ignored
-        crates/bota_server/src/game_loop.rs) ;;                # group server_net: --include-ignored
+        crates/dotaoss_lua/tests/runtime_sandbox/local_scripts.rs) ;; # explicit optional tools/test_lua_local.sh, gated by DOTAOSS_LUA_LOCAL_PACK
+        crates/dotaoss_dem_convert/tests/parity_v3_s03.rs) ;;    # optional local conformance (LOCAL_CONFORMANCE in tools/test_groups.py), gated by DOTAOSS_TEST_DEM_DIR
+        crates/dotaoss_gym/src/game.rs) ;;                        # group gym: --include-ignored
+        crates/dotaoss_server/src/game_loop.rs) ;;                # group server_net: --include-ignored
         tools/import_items/src/main.rs|tools/import_items/src/wave_rules.rs) ;; # group import_items (tools/test_groups.toml): --include-ignored
         tools/import_map/src/main.rs) ;;                       # group import_map (tools/test_groups.toml): --include-ignored
-        crates/bota_server/src/game/tests/determinism.rs) ;;   # print_pins, print_blind_pins: recorders (cargo test print_pins -- --ignored --nocapture)
+        crates/dotaoss_server/src/game/tests/determinism.rs) ;;   # print_pins, print_blind_pins: recorders (cargo test print_pins -- --ignored --nocapture)
         tools/import_items/src/neutral.rs|tools/import_items/src/boss.rs) ;;                # group import_items (tools/test_groups.toml): --include-ignored
-        crates/bota_server/src/game/tests/fixtures/creep_bounty_fixture.rs)
+        crates/dotaoss_server/src/game/tests/fixtures/creep_bounty_fixture.rs)
             # Recorder requires the 638e52d3 rules. Install its test module in that source archive as its header describes.
             # From the extracted tree, with its tarball saved as base.tar:
-            # BOTA_BOUNTY_FIXTURE_BASE="$(git get-tar-commit-id < base.tar)" cargo test \
-            #   --profile test-release --locked -p bota_server --lib capture_creep_bounty_fixture -- --ignored --nocapture \
+            # DOTAOSS_BOUNTY_FIXTURE_BASE="$(git get-tar-commit-id < base.tar)" cargo test \
+            #   --profile test-release --locked -p dotaoss_server --lib capture_creep_bounty_fixture -- --ignored --nocapture \
             #   | sed -n 's/^FIXTURE //p' > creep_bounties_025607d6.txt
             ;;
         *) pending_only "$file" || { echo "ignored_audit: $file has ignored tests that no gate step runs"; bad=1; } ;;

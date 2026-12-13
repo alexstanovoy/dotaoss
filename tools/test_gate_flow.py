@@ -74,13 +74,13 @@ with open(os.environ['FLOW_TRACE'], 'a') as trace:
 sys.exit(int('FLOW_SMOKE_FAILS' in os.environ))
 """)
         self.write("fuzz/Cargo.toml", "")
-        self.write("crates/bota_lua/fuzz/Cargo.toml", "")
+        self.write("crates/dotaoss_lua/fuzz/Cargo.toml", "")
         self.write("fuzz/fuzz.sh", '#!/bin/sh\necho "fuzz.sh $*" >> "$FLOW_TRACE"\n[ -z "$FLOW_FUZZ_FAILS" ]\n', executable=True)
-        self.write("crates/bota_lua/fuzz/fuzz.sh", '#!/bin/sh\necho "lua-fuzz.sh $*" >> "$FLOW_TRACE"\n[ -z "$FLOW_LUA_FUZZ_FAILS" ]\n', executable=True)
+        self.write("crates/dotaoss_lua/fuzz/fuzz.sh", '#!/bin/sh\necho "lua-fuzz.sh $*" >> "$FLOW_TRACE"\n[ -z "$FLOW_LUA_FUZZ_FAILS" ]\n', executable=True)
         self.write("tools/import_items/src/main.rs", "fn main() {}\n")
         self.write("crates/sample/src/lib.rs", "fn sample() {}\n")
         self.write(".gitignore", "/temp/\n")
-        self.write("README.md", "bota\n")
+        self.write("README.md", "dotaoss\n")
         (self.root / "bin").mkdir()
         (self.root / "bin/cargo").write_text(CARGO)
         (self.root / "bin/cargo").chmod(0o755)
@@ -90,7 +90,7 @@ sys.exit(int('FLOW_SMOKE_FAILS' in os.environ))
         self.trace.touch()
         # Install discovery must use the fixture home even under a host's pinned install.
         clean = {k: v for k, v in os.environ.items()
-                 if k != "BOTA_DOTA_PATH" and not k.startswith(("GATE_", "PRECHECK_", "FLOW_"))}
+                 if k != "DOTAOSS_DOTA_PATH" and not k.startswith(("GATE_", "PRECHECK_", "FLOW_"))}
         self.environment = clean | {
             "PATH": f"{self.root / 'bin'}{os.pathsep}{os.environ['PATH']}",
             "HOME": str(self.root / "home"),
@@ -183,7 +183,7 @@ sys.exit(int('FLOW_SMOKE_FAILS' in os.environ))
         self.passes("precheck")
         self.assertEqual(self.traced("smoke"), [])
         self.passes("precheck", FLOW_FUZZ="1")
-        self.assertEqual(self.traced("smoke"), ["smoke fuzz/Cargo.toml", "smoke crates/bota_lua/fuzz/Cargo.toml"])
+        self.assertEqual(self.traced("smoke"), ["smoke fuzz/Cargo.toml", "smoke crates/dotaoss_lua/fuzz/Cargo.toml"])
         self.refused("gate", 1, "GATE-FAIL fuzz-smoke", FLOW_FUZZ="1", FLOW_SMOKE_FAILS="1")
 
     def test_the_precheck_compiles_the_fuzz_targets_when_the_plan_says_so(self):
@@ -222,24 +222,24 @@ sys.exit(int('FLOW_SMOKE_FAILS' in os.environ))
         self.assertEqual(self.traced("lua-fuzz.sh"), ["lua-fuzz.sh check"])
 
     def test_a_fuzz_crate_of_a_crate_that_does_not_compile_fails_the_precheck_and_the_gate(self):
-        self.refused("precheck", 1, "PRECHECK-FAIL fuzz-check-bota_lua", FLOW_FUZZ="1", FLOW_LUA_FUZZ_FAILS="1")
+        self.refused("precheck", 1, "PRECHECK-FAIL fuzz-check-dotaoss_lua", FLOW_FUZZ="1", FLOW_LUA_FUZZ_FAILS="1")
         self.passes("precheck", FLOW_FUZZ="1")
-        self.refused("gate", 1, "GATE-FAIL fuzz-check-bota_lua", FLOW_FUZZ="1", FLOW_LUA_FUZZ_FAILS="1")
+        self.refused("gate", 1, "GATE-FAIL fuzz-check-dotaoss_lua", FLOW_FUZZ="1", FLOW_LUA_FUZZ_FAILS="1")
 
     def test_the_bot_script_host_is_checked_with_all_its_features_where_the_plan_names_it(self):
-        self.passes("precheck", FLOW_CRATES="bota_core bota_lua")
-        self.assertIn("cargo clippy -p bota_lua --all-targets --all-features -- -D warnings",
+        self.passes("precheck", FLOW_CRATES="dotaoss_core dotaoss_lua")
+        self.assertIn("cargo clippy -p dotaoss_lua --all-targets --all-features -- -D warnings",
                       self.traced("cargo clippy"))
-        self.assertIn("cargo clippy -p bota_core --all-targets -- -D warnings", self.traced("cargo clippy"))
+        self.assertIn("cargo clippy -p dotaoss_core --all-targets -- -D warnings", self.traced("cargo clippy"))
 
     def test_the_bot_script_host_is_left_out_of_the_workspace_clippy_run(self):
-        self.passes("precheck", FLOW_CRATES="bota_lua")
-        self.assertNotIn("cargo clippy -p bota_lua --all-targets -- -D warnings", self.traced("cargo clippy"))
+        self.passes("precheck", FLOW_CRATES="dotaoss_lua")
+        self.assertNotIn("cargo clippy -p dotaoss_lua --all-targets -- -D warnings", self.traced("cargo clippy"))
 
     def test_the_bot_script_host_is_left_alone_where_the_plan_does_not_name_it(self):
-        self.passes("precheck", FLOW_CRATES="bota_core")
+        self.passes("precheck", FLOW_CRATES="dotaoss_core")
         self.assertEqual(self.traced("lua-fuzz.sh"), [])
-        self.assertFalse([line for line in self.traced("cargo") if "bota_lua" in line])
+        self.assertFalse([line for line in self.traced("cargo") if "dotaoss_lua" in line])
 
     def test_a_failing_group_check_fails_the_gate(self):
         self.passes("precheck")
@@ -277,7 +277,7 @@ sys.exit(int('FLOW_SMOKE_FAILS' in os.environ))
     def test_a_documents_only_change_passes_the_gate_at_once_and_is_stamped(self):
         # The documents-only path once printed GATE-OK and then died on an unset variable, unstamped.
         (self.repo / "crates/sample/src/extra.rs").unlink()
-        self.write("README.md", "bota, a simulator\n")
+        self.write("README.md", "DotaOSS, a simulator\n")
         self.passes("precheck")
         self.git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qam", "words")
         self.trace.write_text("")
@@ -376,8 +376,8 @@ class IgnoredAudit(unittest.TestCase):
         self.assertIn("crates/a/src/lib.rs", out)
 
     def test_the_replay_conversion_witness_that_needs_a_local_corpus_is_classified(self):
-        local = '#[test]\n#[ignore = "needs BOTA_TEST_DEM_DIR holding a replay; run with --ignored"]\nfn dem() {}\n'
-        code, out = self.audit({"crates/bota_brp_from_dem/tests/parity_v3_s03.rs": local})
+        local = '#[test]\n#[ignore = "needs DOTAOSS_TEST_DEM_DIR holding a replay; run with --ignored"]\nfn dem() {}\n'
+        code, out = self.audit({"crates/dotaoss_dem_convert/tests/parity_v3_s03.rs": local})
         self.assertEqual(code, 0, out)
 
     def test_this_repositorys_own_ignored_tests_are_all_classified(self):

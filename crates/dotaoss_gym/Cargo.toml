@@ -1,0 +1,75 @@
+[package]
+name = "dotaoss_gym"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Train and evaluate bots against DotaOSS in-process: vectorised deterministic matches on a worker pool, seeding, opponent scheduling, batch runners and match statistics."
+readme = "README.md"
+keywords.workspace = true
+categories.workspace = true
+
+[features]
+default = ["simulation"]
+# Matches themselves: Game, MatchSpec, Seated, SeatEpisode. Without it the crate is the
+# simulator-free plumbing: seeding, opponent pools, workers, drivers and pinning.
+simulation = [
+    "dep:dotaoss_bot",
+    "dep:dotaoss_client",
+    "dep:dotaoss_core",
+    "dep:dotaoss_replay",
+    "dep:dotaoss_server",
+]
+
+[dependencies]
+dotaoss_bot = { workspace = true, optional = true }
+dotaoss_client = { workspace = true, optional = true }
+dotaoss_core = { workspace = true, optional = true }
+dotaoss_proto = { workspace = true }
+dotaoss_replay = { workspace = true, optional = true }
+dotaoss_server = { workspace = true, optional = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Pins worker threads to a cache domain without unsafe code.
+rustix = { version = "1", default-features = false, features = ["thread"] }
+
+[[example]]
+name = "random_duel"
+required-features = ["simulation"]
+
+[[example]]
+name = "privileged_read"
+required-features = ["simulation"]
+
+[[example]]
+name = "dotaoss_arena"
+test = true
+required-features = ["simulation"]
+
+[[test]]
+name = "e2e"
+required-features = ["simulation"]
+
+[[test]]
+name = "batches"
+required-features = ["simulation"]
+
+[[test]]
+name = "bots"
+required-features = ["simulation"]
+
+[[test]]
+name = "lua_sessions"
+required-features = ["simulation"]
+
+[lints]
+workspace = true
+
+[dev-dependencies]
+# its tests build the client core and the server with the features their own test builds use (one build of each)
+dotaoss_client = { workspace = true, features = ["ui", "websocket"] }
+dotaoss_server = { workspace = true, features = ["default", "websocket"] }
+dotaoss_dev_features.workspace = true
+dotaoss_lua = { workspace = true, features = ["native"] }
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true

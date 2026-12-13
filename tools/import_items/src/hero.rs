@@ -1,4 +1,4 @@
-//! One hero's script, over `npc_dota_hero_base`'s defaults, read into what bota keeps of it:
+//! One hero's script, over `npc_dota_hero_base`'s defaults, read into what DotaOSS keeps of it:
 //! its body's numbers, its abilities and its talents.
 
 use heatel::keyvalues::Kv;
@@ -9,7 +9,7 @@ use crate::dec::{self, Milli};
 use crate::install::HeroSource;
 use crate::name;
 
-/// What bota keeps of one hero.
+/// What DotaOSS keeps of one hero.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Hero {
     pub key: String,
@@ -28,7 +28,7 @@ pub struct Hero {
     /// Every key the script lists in its `Ability1` to `Ability24` slots, in slot order: the
     /// abilities, Dota's empty `generic_hidden` fillers and the talents in script order.
     pub slots: Vec<String>,
-    /// The talents in bota's slot order: each tier's left talent (the odd `AbilityN`) first.
+    /// The talents in DotaOSS's slot order: each tier's left talent (the odd `AbilityN`) first.
     pub talents: Vec<String>,
     /// The generic talents' own blocks, from `npc_abilities.txt`.
     pub shared_talents: Vec<Ability>,
@@ -61,7 +61,7 @@ pub const NUMBERS: [&str; 23] = [
     "VisionNighttimeRange",
 ];
 
-/// The `AttributePrimary`s bota models (`ALL` = Universal).
+/// The `AttributePrimary`s DotaOSS models (`ALL` = Universal).
 const PRIMARIES: [&str; 4] = ["AGILITY", "ALL", "INTELLECT", "STRENGTH"];
 
 /// Default first talent slot (`Ability10`) when `AbilityTalentStart` is omitted, and highest
@@ -477,7 +477,7 @@ fn unslotted_ability_reads(
     Ok(abilities)
 }
 
-/// The eight talents in bota's slot order: see [`Hero::talents`].
+/// The eight talents in DotaOSS's slot order: see [`Hero::talents`].
 fn talents_of(hero: &Kv, key: &str, talent_start: u32) -> Result<Vec<String>, String> {
     let mut talents = Vec::new();
     for tier in 0..4 {
@@ -493,7 +493,7 @@ fn talents_of(hero: &Kv, key: &str, talent_start: u32) -> Result<Vec<String>, St
 }
 
 /// The facets the hero marks `Deprecated` (plus any orphaned `special_bonus_facet_*` keys in
-/// `AbilityDefinitions` whose facet block was already removed from `Facets`): bota plays none,
+/// `AbilityDefinitions` whose facet block was already removed from `Facets`): DotaOSS plays none,
 /// and a bonus of one of these is left out. A live facet in `Facets` fails the import.
 fn dropped_facets(hero: &Kv) -> Result<Vec<String>, String> {
     let mut dropped = Vec::new();
@@ -508,7 +508,7 @@ fn dropped_facets(hero: &Kv) -> Result<Vec<String>, String> {
             {
                 dropped.push(name::checked(name)?.to_owned());
             }
-            _ => return Err(format!("the live facet {name:?}: bota plays no facet")),
+            _ => return Err(format!("the live facet {name:?}: DotaOSS plays no facet")),
         }
     }
     if let Some(defs) = hero.get("AbilityDefinitions").and_then(Kv::block) {

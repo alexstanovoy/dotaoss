@@ -1,0 +1,921 @@
+//! Mirana (`npc_dota_hero_mirana`) abilities: Starstorm, Sacred Arrow, Leap,
+//! Celestial Quiver (innate), and Moonlight Shadow.
+
+use dotaoss_core::heroes::mirana::CELESTIAL_QUIVER;
+use dotaoss_core::heroes::mirana::data::{
+    MIRANA_ARROW_V, MIRANA_CELESTIAL_QUIVER_V, MIRANA_INVIS_V, MIRANA_LEAP_V, MIRANA_STARFALL_V,
+};
+use dotaoss_core::heroes::mirana::stats::MoonlightForm;
+use dotaoss_core::{
+    ItemPotency, Laying, Lv, ModFlags, ModifierKind as Mk, StatDelta, facing_towards, per_tick,
+    point_ahead, rules, segment_distance_squared,
+};
+use dotaoss_proto::{
+    AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Inflictor, Target, Team,
+    UnitKind, Vec2,
+};
+
+use super::ground_wave::unit_dir_milli;
+use crate::engine::{Entity, Specimen, StateHash};
+use crate::game::{CooldownAdjust, HitEffect, Prefer, RemovalReason, World};
+
+const MAX_SACRED_ARROWS: usize = 24;
+const MAX_SCEPTER_HITS_PER_ARROW: usize = 64;
+const MAX_MIRANA_LEAPS: usize = 16;
+const MAX_MIRANA_SLOTS: usize = 20;
+const MAX_MOONLIGHT_BUFFS: usize = 20;
+
+/// Active Sacred Arrow linear skillshot projectile.
+#[derive(Clone, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct SacredArrow {
+    pub caster: Entity,
+    /// Set when a copy of the shot is launched in its direction.
+    #[state_hash(ext = 0x68)]
+    pub body: Option<Entity>,
+    pub team: Team,
+    pub origin: Vec2,
+    pub pos: Vec2,
+    pub dir_x_milli: i16,
+    pub dir_y_milli: i16,
+    pub speed_per_tick: Fixed,
+    pub width: i32,
+    pub max_range: Fixed,
+    pub traveled: Fixed,
+    pub max_stun_range: i32,
+    pub min_stun_ticks: u16,
+    pub max_stun_ticks: u16,
+    pub base_damage: i32,
+    pub bonus_damage: i32,
+    pub damage_amp_bp: i32,
+    pub vision_radius: i32,
+    pub impact_vision_ticks: u32,
+    pub scepter_radius: i32,
+    pub scepter_starstorm_pct: i32,
+    pub starstorm_dmg: i32,
+    pub scepter_hit: Vec<Entity>,
+}
+
+/// Active Mirana Leap forward jump.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct MiranaLeap {
+    pub unit: Entity,
+    pub dir_x_milli: i16,
+    pub dir_y_milli: i16,
+    pub step_per_tick: Fixed,
+    pub distance_left: Fixed,
+}
+
+/// Bonus arrows from the active Leap buff. Regular Quiver charges use the shared clock.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct MiranaChargeSlot {
+    pub unit: Entity,
+    #[cfg(test)]
+    pub charges: u8,
+    pub temporary_charges: u8,
+}
+
+impl MiranaChargeSlot {
+    fn get_or_insert(slots: &mut Vec<Self>, unit: Entity, _capacity: u8) -> &mut Self {
+        let index = slots
+            .iter()
+            .position(|entry| entry.unit == unit)
+            .unwrap_or_else(|| {
+                if slots.len() >= MAX_MIRANA_SLOTS {
+                    slots.remove(0);
+                }
+                slots.push(Self {
+                    unit,
+                    #[cfg(test)]
+                    charges: _capacity,
+                    temporary_charges: 0,
+                });
+                slots.len() - 1
+            });
+        &mut slots[index]
+    }
+}
+
+/// Active Moonlight Shadow fade/re-fade state on an allied hero.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct MoonlightBuff {
+    pub unit: Entity,
+    pub caster: Entity,
+    pub fade_delay: u16,
+    pub fade_left: u16,
+    pub remaining: u16,
+    pub move_pct: i16,
+    pub evasion_pct: i16,
+    pub outgoing_dmg_pct: i16,
+}
+
+/// Match-scoped Mirana runtime state. Emits zero bytes to `StateHash` when empty.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[state_hash(ext = 0x60)]
+pub struct MiranaState {
+    pub arrows: Vec<SacredArrow>,
+    pub leaps: Vec<MiranaLeap>,
+    pub quiver_charges: Vec<MiranaChargeSlot>,
+    pub moonlight: Vec<MoonlightBuff>,
+}
+
+impl MiranaState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            arrows,
+            leaps,
+            quiver_charges,
+            moonlight,
+        } = self;
+        arrows.is_empty() && leaps.is_empty() && quiver_charges.is_empty() && moonlight.is_empty()
+    }
+}
+impl World {
+    /// Q — Starstorm: calls down Magical meteors on all visible enemies in `starfall_radius`
+    /// (hitting BKB'd enemies per 7.42), plus a secondary meteor for `secondary_starfall_damage_percent`%
+    /// damage on the closest visible enemy within `starfall_secondary_radius`.
+    pub(crate) fn cast_starfall(&mut self, caster: Entity, lvl: usize) -> bool {
+        if !self.alive(caster) {
+            return false;
+        }
+        let Some(origin) = self.pos(caster) else {
+            return false;
+        };
+        let damage = self.lv_int(caster, &MIRANA_STARFALL_V.damage, lvl);
+        let primary_r = self.lv_int(caster, &MIRANA_STARFALL_V.starfall_radius, lvl);
+        let secondary_r = self.lv_int(caster, &MIRANA_STARFALL_V.starfall_secondary_radius, lvl);
+        let sec_pct = self.lv_int(
+            caster,
+            &MIRANA_STARFALL_V.secondary_starfall_damage_percent,
+            lvl,
+        );
+        let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
+
+        let Some(&team) = self.team.get(caster) else {
+            return false;
+        };
+        // Starstorm's first strike retains the target acquired at cast.
+        for target in
+            self.enemy_area_targets(caster, origin, crate::game::Radius::aoe(primary_r), true)
+        {
+            if self.can_see_of(caster, target) {
+                self.spawn_ground_zone(crate::game::GroundZone {
+                    damage,
+                    damage_amp_bp: amp,
+                    ..crate::game::GroundZone::new(
+                        caster,
+                        team,
+                        Ab::STARFALL,
+                        origin,
+                        primary_r,
+                        16,
+                    )
+                    .with_impact(
+                        self.tick,
+                        crate::game::GroundImpactPayload::Starfall {
+                            target: Some(target),
+                        },
+                    )
+                });
+            }
+        }
+        let (damage, damage_fraction) =
+            dotaoss_core::Damage::whole(damage).percent(sec_pct).parts();
+        self.spawn_ground_zone(crate::game::GroundZone {
+            damage,
+            damage_fraction,
+            damage_amp_bp: amp,
+            ..crate::game::GroundZone::new(caster, team, Ab::STARFALL, origin, secondary_r, 40)
+                .with_impact(
+                    self.tick,
+                    crate::game::GroundImpactPayload::Starfall { target: None },
+                )
+        });
+        true
+    }
+
+    pub(super) fn land_starfall(&mut self, zone: &crate::game::GroundZone, target: Option<Entity>) {
+        let target = target.or_else(|| {
+            let center = self.pos(zone.owner).unwrap_or(zone.center);
+            self.enemy_area_query(
+                zone.owner,
+                center,
+                crate::game::Radius::aoe(zone.radius),
+                true,
+            )
+            .and_then(|query| self.acquire(zone.owner, query.seen_by(zone.team), Prefer::Nearest))
+        });
+        if let Some(target) =
+            target.filter(|&target| self.valid_spell_hit_enemy(zone.team, target, true))
+        {
+            self.push_spell_damage(
+                Some(zone.owner),
+                Ab::STARFALL,
+                target,
+                dotaoss_core::Damage::from_parts(zone.damage, zone.damage_fraction),
+                Dk::Magical,
+                zone.damage_amp_bp,
+            );
+        }
+    }
+
+    /// W — Sacred Arrow: directional linear skillshot scaling stun and bonus Magical damage with
+    /// travel distance; instantly kills non-ancient creeps; L25R fires 2 extra arrows at ±25°;
+    /// Scepter triggers Starstorm along flight path and on impact.
+    pub(crate) fn cast_sacred_arrow(&mut self, caster: Entity, lvl: usize, target: Target) -> bool {
+        let Some((from, to, side)) =
+            self.validate_point_cast(caster, Ab::SACRED_ARROW, target, Some(0))
+        else {
+            return false;
+        };
+        let fallback = self
+            .transform
+            .get(caster)
+            .map_or(Angle::default(), |t| t.facing);
+        let base_angle = if to == from {
+            fallback
+        } else {
+            facing_towards(from, to)
+        };
+        let extra_arrows = self.lv_int(caster, &MIRANA_ARROW_V.extra_arrows, lvl);
+        let extra_deg = self.lv_int(caster, &MIRANA_ARROW_V.extra_arrows_angle, lvl);
+        let delta_brads = ((i64::from(extra_deg) * 65_536) / 360) as u16;
+        let angles = [
+            base_angle,
+            Angle {
+                brads: base_angle.brads.wrapping_add(delta_brads),
+            },
+            Angle {
+                brads: base_angle.brads.wrapping_sub(delta_brads),
+            },
+        ];
+        let count = if extra_arrows >= 2 && delta_brads > 0 {
+            3
+        } else {
+            1
+        };
+        let template = self.sacred_arrow_template(caster, lvl, side, from);
+        for (index, angle) in angles.into_iter().take(count).enumerate() {
+            let ahead = point_ahead(from, angle, rules::units(1000));
+            let (dx, dy, _) = unit_dir_milli(from, ahead, angle);
+            if self.mirana.arrows.len() >= MAX_SACRED_ARROWS {
+                let evicted = self.mirana.arrows.remove(0);
+                self.finish_sacred_arrow(&evicted, None);
+            }
+            let speed = self.lv_int(caster, &MIRANA_ARROW_V.arrow_speed, lvl).max(1);
+            let body = self.launch_linear_flight(
+                caster,
+                Ab::SACRED_ARROW,
+                from,
+                angle,
+                side,
+                rules::units(speed),
+            );
+            self.mirana.arrows.push(SacredArrow {
+                body: Some(body),
+                dir_x_milli: dx as i16,
+                dir_y_milli: dy as i16,
+                scepter_radius: if index == 0 {
+                    template.scepter_radius
+                } else {
+                    0
+                },
+                scepter_hit: Vec::new(),
+                ..template
+            });
+        }
+        true
+    }
+
+    fn sacred_arrow_template(
+        &self,
+        caster: Entity,
+        lvl: usize,
+        team: Team,
+        pos: Vec2,
+    ) -> SacredArrow {
+        let arrow = &MIRANA_ARROW_V;
+        let value = |value: &Lv| self.lv_int(caster, value, lvl);
+        let ticks = |value: &Lv| self.lv_ticks(caster, value, lvl);
+        let min_stun_ticks = ticks(&arrow.arrow_min_stun).clamp(1, u32::from(u16::MAX)) as u16;
+        let scepter_radius = value(&arrow.scepter_radius);
+        let scepter_starstorm_pct = value(&arrow.scepter_starstorm_target_pct);
+        let starstorm_level = self.carried_level(caster, Ab::STARFALL);
+        let starstorm_dmg =
+            if starstorm_level > 0 && (scepter_radius > 0 || scepter_starstorm_pct > 0) {
+                self.lv_int(
+                    caster,
+                    &MIRANA_STARFALL_V.damage,
+                    usize::from(starstorm_level - 1),
+                )
+            } else {
+                0
+            };
+        SacredArrow {
+            caster,
+            body: None,
+            team,
+            origin: pos,
+            pos,
+            dir_x_milli: 0,
+            dir_y_milli: 0,
+            speed_per_tick: per_tick(rules::units(value(&arrow.arrow_speed).max(1))),
+            width: value(&arrow.arrow_width).max(1),
+            max_range: rules::units(value(&arrow.arrow_range).max(1)),
+            traveled: Fixed::ZERO,
+            max_stun_range: value(&arrow.arrow_max_stunrange).max(1),
+            min_stun_ticks,
+            max_stun_ticks: ticks(&arrow.arrow_max_stun)
+                .clamp(u32::from(min_stun_ticks), u32::from(u16::MAX))
+                as u16,
+            base_damage: value(&arrow.ability_damage),
+            bonus_damage: value(&arrow.arrow_bonus_damage),
+            damage_amp_bp: self.outgoing_spell_amp_bp(Some(caster), Dk::Magical),
+            vision_radius: self.widened_of(caster, value(&arrow.arrow_vision)).to_int(),
+            impact_vision_ticks: ticks(&arrow.ability_duration),
+            scepter_radius,
+            scepter_starstorm_pct,
+            starstorm_dmg,
+            scepter_hit: Vec::new(),
+        }
+    }
+
+    /// E — Leap: charge-based forward jump granting Attack Speed and Movement Speed;
+    /// Shard grants +1 Leap charge and restores Celestial Quiver charges on Leap.
+    pub(crate) fn cast_leap(&mut self, caster: Entity, lvl: usize) -> Option<CooldownAdjust> {
+        if !self.alive(caster) || self.rooted(caster) || self.leashed(caster) {
+            return None;
+        }
+        let origin = self.pos(caster)?;
+        let facing = self.transform.get(caster)?.facing;
+
+        let adjust = self.consume_ability_charge(caster, Ab::LEAP)?;
+        self.begin_leap_flight(caster, lvl, origin, facing);
+        self.apply_leap_buff(caster, lvl);
+        Some(adjust)
+    }
+
+    fn begin_leap_flight(&mut self, caster: Entity, lvl: usize, origin: Vec2, facing: Angle) {
+        let distance = rules::units(
+            self.lv_int(caster, &MIRANA_LEAP_V.leap_distance, lvl)
+                .max(1),
+        );
+        let speed = self.lv_int(caster, &MIRANA_LEAP_V.leap_speed, lvl).max(1);
+        let ahead = point_ahead(origin, facing, rules::units(1000));
+        let (dx, dy, _) = unit_dir_milli(origin, ahead, facing);
+        let step_per_tick = per_tick(rules::units(speed)).max(Fixed::EPSILON);
+        let flight_ticks = (distance.raw / step_per_tick.raw.max(1)).max(1) as u32 + 2;
+
+        self.mirana.leaps.retain(|leap| leap.unit != caster);
+        if self.mirana.leaps.len() >= MAX_MIRANA_LEAPS {
+            self.mirana.leaps.remove(0);
+        }
+        self.mirana.leaps.push(MiranaLeap {
+            unit: caster,
+            dir_x_milli: dx as i16,
+            dir_y_milli: dy as i16,
+            step_per_tick,
+            distance_left: distance,
+        });
+        self.apply_ability_mod(
+            caster,
+            Mk::state(Ef::MIRANA_LEAP, ModFlags::FREE_PATHING),
+            Some(caster),
+            Ab::LEAP,
+            Some(flight_ticks),
+        );
+    }
+
+    fn apply_leap_buff(&mut self, caster: Entity, lvl: usize) {
+        let already_buffed = self.has_leap_buff(caster);
+        let duration = self
+            .lv_ticks(caster, &MIRANA_LEAP_V.leap_bonus_duration, lvl)
+            .max(1);
+        self.apply_ability_mod(
+            caster,
+            Mk::stat_mod(
+                Ef::MIRANA_LEAP_BUFF,
+                self.laid_stat(Ef::MIRANA_LEAP_BUFF, caster, lvl).delta,
+                ModFlags::NONE,
+            ),
+            Some(caster),
+            Ab::LEAP,
+            Some(duration),
+        );
+        self.forget_walk(caster);
+        self.ensure_stats(caster);
+
+        // Shard charges last as long as Leap's buff and are spent first.
+        if self.carried_level(caster, Ab::CELESTIAL_QUIVER) > 0 {
+            let charges = self.lv_int(caster, &MIRANA_CELESTIAL_QUIVER_V.quiver_restore, 0);
+            if charges > 0 {
+                let entry = self.quiver_charge_slot(caster);
+                if !already_buffed {
+                    entry.temporary_charges = 0;
+                }
+                entry.temporary_charges = entry.temporary_charges.saturating_add(charges as u8);
+            }
+        }
+    }
+
+    fn has_leap_buff(&self, unit: Entity) -> bool {
+        self.modifiers.get(unit).is_some_and(|mods| {
+            mods.active()
+                .any(|modifier| modifier.kind.effect_id() == Ef::MIRANA_LEAP_BUFF)
+        })
+    }
+
+    pub(super) fn temporary_quiver_charges(&self, unit: Entity) -> u8 {
+        if !self.has_leap_buff(unit) {
+            return 0;
+        }
+        self.mirana
+            .quiver_charges
+            .iter()
+            .find(|slot| slot.unit == unit)
+            .map_or(0, |slot| slot.temporary_charges)
+    }
+
+    pub(super) fn consume_temporary_quiver_charge(&mut self, unit: Entity) -> bool {
+        if self.temporary_quiver_charges(unit) == 0 {
+            return false;
+        }
+        self.quiver_charge_slot(unit).temporary_charges -= 1;
+        true
+    }
+
+    fn quiver_charge_slot(&mut self, unit: Entity) -> &mut MiranaChargeSlot {
+        let capacity = self.quiver_capacity(unit);
+        MiranaChargeSlot::get_or_insert(&mut self.mirana.quiver_charges, unit, capacity)
+    }
+
+    pub(super) fn quiver_capacity(&self, unit: Entity) -> u8 {
+        self.lv_int(unit, &MIRANA_CELESTIAL_QUIVER_V.ability_charges, 0)
+            .clamp(1, i32::from(u8::MAX)) as u8
+    }
+
+    pub(crate) fn cast_celestial_quiver(&mut self, caster: Entity, target: Target) -> bool {
+        let range = self
+            .stats
+            .get(caster)
+            .map_or(0, |stats| stats.attack_range.to_int());
+        let Some(cast) =
+            self.validate_unit_cast(caster, Ab::CELESTIAL_QUIVER, target, Some(range), false)
+        else {
+            return false;
+        };
+        if self.disarmed(caster)
+            || self.attack_immune(cast.target)
+            || !self.open_to_attack_from(caster, cast.target)
+        {
+            return false;
+        }
+        let Some(effect) = self.prepare_quiver_attack(caster, cast.target) else {
+            return false;
+        };
+        self.launch_orb_attack(caster, cast.target, effect);
+        true
+    }
+
+    pub(crate) fn autocast_quiver(&mut self, attacker: Entity, target: Entity) -> HitEffect {
+        if self.ability_auto_cast(attacker, Ab::CELESTIAL_QUIVER) {
+            self.prepare_quiver_attack(attacker, target)
+                .unwrap_or(HitEffect::None)
+        } else {
+            HitEffect::None
+        }
+    }
+
+    fn prepare_quiver_attack(&mut self, attacker: Entity, target: Entity) -> Option<HitEffect> {
+        let kind = *self.kind.get(target)?;
+        let own_side = self.team.get(attacker)? == self.team.get(target)?;
+        if self.carried_level(attacker, Ab::CELESTIAL_QUIVER) == 0
+            || !self.alive(attacker)
+            || self.broken(attacker)
+            || self.wears_illusion(attacker)
+            || kind == UnitKind::Courier
+            || !CELESTIAL_QUIVER.targets.takes(kind, own_side)
+        {
+            return None;
+        }
+        self.consume_ability_charge(attacker, Ab::CELESTIAL_QUIVER)?;
+
+        Some(HitEffect::CelestialQuiver {
+            damage: self.lv_int(attacker, &MIRANA_CELESTIAL_QUIVER_V.bonus_damage, 0),
+            amp_bp: self.outgoing_spell_amp_bp(Some(attacker), Dk::Magical),
+        })
+    }
+
+    pub(crate) fn quiver_potency(
+        &self,
+        attacker: Entity,
+        effect: HitEffect,
+        base: ItemPotency,
+    ) -> ItemPotency {
+        if matches!(effect, HitEffect::CelestialQuiver { .. }) {
+            let bonus = self.lv_int(attacker, &MIRANA_CELESTIAL_QUIVER_V.bonus_potency, 0);
+            ItemPotency::from_bp(base.basis_points().saturating_add((bonus * 100) as u16))
+        } else {
+            base
+        }
+    }
+
+    pub(crate) fn on_quiver_landed(&mut self, attacker: Entity, target: Entity, effect: HitEffect) {
+        if let HitEffect::CelestialQuiver { damage, amp_bp } = effect {
+            self.push_spell_hit(
+                Some(attacker),
+                Ab::CELESTIAL_QUIVER,
+                target,
+                damage,
+                Dk::Magical,
+                amp_bp,
+            );
+        }
+    }
+
+    /// R — Moonlight Shadow: grants all living allied heroes globally invisibility (with fade and
+    /// re-fade delay), bonus movement speed and L15R evasion. The caster also gains outgoing damage.
+    pub(crate) fn cast_moonlight_shadow(&mut self, caster: Entity, lvl: usize) -> bool {
+        let Some(side) = self.team.get(caster).copied() else {
+            return false;
+        };
+        if !self.alive(caster) {
+            return false;
+        }
+        let fade_delay = self
+            .lv_ticks(caster, &MIRANA_INVIS_V.fade_delay, lvl)
+            .clamp(1, u32::from(u16::MAX)) as u16;
+        let duration = self
+            .lv_ticks(caster, &MIRANA_INVIS_V.duration, lvl)
+            .clamp(1, u32::from(u16::MAX)) as u16;
+        let [ally_bonus, own_bonus] = [MoonlightForm::Ally, MoonlightForm::Own].map(|form| {
+            let values = self.caster_values(caster);
+            let laying = Laying::new(lvl, &values).with_form(form);
+            Self::effect_stat(Ef::MOONLIGHT_SHADOW, &laying).delta
+        });
+
+        let allies: Vec<Entity> = self
+            .entities
+            .iter()
+            .filter(|&e| {
+                self.alive(e)
+                    && self.team.get(e) == Some(&side)
+                    && self.kind.get(e) == Some(&UnitKind::Hero)
+            })
+            .collect();
+
+        for ally in allies {
+            let buff = MoonlightBuff {
+                unit: ally,
+                caster,
+                fade_delay,
+                fade_left: fade_delay,
+                remaining: duration,
+                move_pct: ally_bonus.move_speed_pct,
+                evasion_pct: ally_bonus.evasion_pct,
+                outgoing_dmg_pct: if ally == caster {
+                    own_bonus.outgoing_damage_pct
+                } else {
+                    ally_bonus.outgoing_damage_pct
+                },
+            };
+            if let Some(existing) = self.mirana.moonlight.iter_mut().find(|m| m.unit == ally) {
+                *existing = buff;
+            } else {
+                if self.mirana.moonlight.len() >= MAX_MOONLIGHT_BUFFS {
+                    self.mirana.moonlight.remove(0);
+                }
+                self.mirana.moonlight.push(buff);
+            }
+            self.sync_moonlight_modifier(buff, false);
+        }
+        true
+    }
+
+    fn sync_moonlight_modifier(&mut self, buff: MoonlightBuff, invisible: bool) {
+        let flags = if invisible {
+            ModFlags::INVISIBLE
+        } else {
+            ModFlags::NONE
+        };
+        self.apply_ability_stat_mod(
+            buff.unit,
+            Mk::StatMod {
+                effect: Ef::MOONLIGHT_SHADOW,
+                stackable: false,
+                delta: StatDelta {
+                    move_speed_pct: if invisible { buff.move_pct } else { 0 },
+                    evasion_pct: buff.evasion_pct,
+                    outgoing_damage_pct: buff.outgoing_dmg_pct,
+                    ..StatDelta::ZERO
+                },
+                flags,
+            },
+            Some(buff.caster),
+            Ab::MOONLIGHT_SHADOW,
+            Some(u32::from(buff.remaining).max(1)),
+        );
+    }
+
+    /// Resets Moonlight Shadow fade delay when an affected hero attacks or casts, allowing
+    /// re-fade while the buff's remaining duration holds.
+    pub(crate) fn break_moonlight_shadow_invis(&mut self, unit: Entity) {
+        let Some(entry) = self.mirana.moonlight.iter_mut().find(|m| m.unit == unit) else {
+            return;
+        };
+        let was_invis = entry.fade_left == 0;
+        entry.fade_left = entry.fade_delay;
+        let snapshot = *entry;
+        if was_invis {
+            self.sync_moonlight_modifier(snapshot, false);
+        }
+    }
+
+    /// Per-tick Mirana update: advances Sacred Arrows, Leap flights, Moonlight Shadow fade/re-fade,
+    /// and Leap/Celestial Quiver charge restoration.
+    pub(crate) fn tick_mirana(&mut self) {
+        self.tick_mirana_arrows();
+        self.tick_mirana_leaps();
+        self.tick_mirana_moonlight();
+        let mut buffs = std::mem::take(&mut self.mirana.quiver_charges);
+        for slot in &mut buffs {
+            if !self.has_leap_buff(slot.unit) {
+                slot.temporary_charges = 0;
+            }
+        }
+        self.mirana.quiver_charges = buffs;
+    }
+
+    fn tick_mirana_arrows(&mut self) {
+        let mut arrows = std::mem::take(&mut self.mirana.arrows);
+        arrows.retain_mut(|arrow| self.advance_sacred_arrow(arrow));
+        self.mirana.arrows = arrows;
+    }
+
+    fn advance_sacred_arrow(&mut self, arrow: &mut SacredArrow) -> bool {
+        let remaining = arrow.max_range - arrow.traveled;
+        if remaining <= Fixed::ZERO {
+            self.finish_sacred_arrow(arrow, None);
+            return false;
+        }
+        let prev = arrow.pos;
+        let step = arrow.speed_per_tick.min(remaining);
+        let next = Vec2 {
+            x: Fixed {
+                raw: prev.x.raw
+                    + ((i64::from(arrow.dir_x_milli) * i64::from(step.raw)) / 1000) as i32,
+            },
+            y: Fixed {
+                raw: prev.y.raw
+                    + ((i64::from(arrow.dir_y_milli) * i64::from(step.raw)) / 1000) as i32,
+            },
+        };
+        arrow.pos = next;
+        if let Some(body) = arrow.body {
+            self.move_linear_flight(body, next);
+        }
+        arrow.traveled += step;
+
+        if arrow.vision_radius > 0 {
+            self.add_fow_viewer(arrow.team, next, arrow.vision_radius, 2);
+        }
+        self.storm_sacred_arrow_path(arrow);
+
+        let width = rules::units(arrow.width);
+        let victim = self
+            .entities
+            .iter()
+            .filter(|&unit| self.valid_area_enemy(arrow.team, unit, true))
+            .filter_map(|unit| {
+                let pos = self.pos(unit)?;
+                let hull = self.hull.get(unit).map_or(Fixed::ZERO, |h| h.bound);
+                let within =
+                    segment_distance_squared(pos, prev, next) <= (width + hull).squared_raw();
+                within.then(|| (pos.distance_squared(prev), unit.index().0, unit))
+            })
+            .min_by_key(|&(distance, index, _)| (distance, index))
+            .map(|(_, _, unit)| unit);
+
+        if let Some(victim) = victim {
+            self.finish_sacred_arrow(arrow, Some(victim));
+            self.resolve_sacred_arrow_hit(arrow, victim);
+            false
+        } else {
+            let flying = arrow.traveled < arrow.max_range;
+            if !flying {
+                self.finish_sacred_arrow(arrow, None);
+            }
+            flying
+        }
+    }
+
+    fn finish_sacred_arrow(&mut self, arrow: &SacredArrow, victim: Option<Entity>) {
+        if let Some(body) = arrow.body {
+            let reason = if victim.is_some() {
+                dotaoss_proto::FlightEnd::Impact
+            } else {
+                dotaoss_proto::FlightEnd::Expired
+            };
+            self.finish_linear_flight(body, arrow.pos, victim, reason);
+        }
+    }
+
+    fn storm_sacred_arrow_path(&mut self, arrow: &mut SacredArrow) {
+        if arrow.scepter_radius <= 0 || arrow.starstorm_dmg <= 0 {
+            return;
+        }
+        let nearby = self.enemy_area_targets(
+            arrow.caster,
+            arrow.pos,
+            crate::game::Radius::aoe(arrow.scepter_radius),
+            true,
+        );
+        for enemy in nearby {
+            if arrow.scepter_hit.len() >= MAX_SCEPTER_HITS_PER_ARROW {
+                break;
+            }
+            if self.can_see_of(arrow.caster, enemy) && !arrow.scepter_hit.contains(&enemy) {
+                arrow.scepter_hit.push(enemy);
+                self.push_spell_hit(
+                    Some(arrow.caster),
+                    Ab::STARFALL,
+                    enemy,
+                    arrow.starstorm_dmg,
+                    Dk::Magical,
+                    arrow.damage_amp_bp,
+                );
+            }
+        }
+    }
+
+    fn resolve_sacred_arrow_hit(&mut self, arrow: &SacredArrow, victim: Entity) {
+        if arrow.vision_radius > 0 && arrow.impact_vision_ticks > 0 {
+            self.add_fow_viewer(
+                arrow.team,
+                self.pos(victim).unwrap_or(arrow.pos),
+                arrow.vision_radius,
+                arrow.impact_vision_ticks,
+            );
+        }
+        let dist_raw = self.pos(victim).map_or(arrow.traveled.raw, |vpos| {
+            dotaoss_core::isqrt64((vpos - arrow.origin).length_squared()) as i32
+        });
+        let max_d_raw = rules::units(arrow.max_stun_range.max(1)).raw;
+        let clamped_raw = dist_raw.clamp(0, max_d_raw);
+        let stun_span = i64::from(arrow.max_stun_ticks.saturating_sub(arrow.min_stun_ticks));
+        let stun_ticks = (i64::from(arrow.min_stun_ticks)
+            + stun_span * i64::from(clamped_raw) / i64::from(max_d_raw))
+        .clamp(1, i64::from(u16::MAX)) as u32;
+        let total_dmg = dotaoss_core::Damage::whole(arrow.base_damage).saturating_add(
+            dotaoss_core::Damage::whole(arrow.bonus_damage)
+                .ratio(i64::from(clamped_raw), i64::from(max_d_raw)),
+        );
+
+        let is_hero = self.is_hero(victim);
+        let is_creep_hero = self.is_creep_hero(victim);
+        let is_ancient = self.def.get(victim).is_some_and(|d| d.0.ancient);
+        let is_roshan = self.kind.get(victim) == Some(&UnitKind::Roshan);
+        let immune = self.blocks_instant_effect(victim, false);
+
+        if !is_hero && !is_creep_hero && !is_ancient && !is_roshan && !immune {
+            // Instantly kills non-ancient creeps via HP removal so overkill damage does not
+            // propagate through Fatal Bonds or other damage-reaction hooks.
+            self.kill_by_hp_removal_from(
+                Some(arrow.caster),
+                victim,
+                Some(Inflictor::Ability(Ab::SACRED_ARROW)),
+            );
+        } else {
+            self.push_spell_damage(
+                Some(arrow.caster),
+                Ab::SACRED_ARROW,
+                victim,
+                total_dmg,
+                Dk::Magical,
+                arrow.damage_amp_bp,
+            );
+            self.apply_ability_stat_mod(
+                victim,
+                Mk::Stunned,
+                Some(arrow.caster),
+                Ab::SACRED_ARROW,
+                Some(stun_ticks),
+            );
+        }
+
+        self.storm_sacred_arrow_impact(arrow, victim);
+    }
+
+    fn storm_sacred_arrow_impact(&mut self, arrow: &SacredArrow, victim: Entity) {
+        if arrow.scepter_starstorm_pct <= 0 || arrow.starstorm_dmg <= 0 {
+            return;
+        }
+        let damage =
+            (i64::from(arrow.starstorm_dmg) * i64::from(arrow.scepter_starstorm_pct) / 100) as i32;
+        if damage > 0 {
+            self.push_spell_hit(
+                Some(arrow.caster),
+                Ab::STARFALL,
+                victim,
+                damage,
+                Dk::Magical,
+                arrow.damage_amp_bp,
+            );
+        }
+    }
+
+    fn tick_mirana_leaps(&mut self) {
+        if self.mirana.leaps.is_empty() {
+            return;
+        }
+        let leaps = std::mem::take(&mut self.mirana.leaps);
+        let mut kept = Vec::with_capacity(leaps.len());
+        for mut leap in leaps {
+            if !self.alive(leap.unit) {
+                continue;
+            }
+            let Some(cur) = self.pos(leap.unit) else {
+                continue;
+            };
+            if self.motion_interrupted_by_cyclone(leap.unit) {
+                self.remove_stat_modifiers_where(leap.unit, RemovalReason::Removed, |m| {
+                    m.kind.effect_id() == Ef::MIRANA_LEAP
+                });
+                continue;
+            }
+            let step = leap.step_per_tick.min(leap.distance_left);
+            let raw_next = Vec2 {
+                x: Fixed {
+                    raw: cur.x.raw
+                        + ((i64::from(leap.dir_x_milli) * i64::from(step.raw)) / 1000) as i32,
+                },
+                y: Fixed {
+                    raw: cur.y.raw
+                        + ((i64::from(leap.dir_y_milli) * i64::from(step.raw)) / 1000) as i32,
+                },
+            };
+            let clamped = dotaoss_core::clamp_to_map(raw_next);
+            leap.distance_left = (leap.distance_left - step).max(Fixed::ZERO);
+
+            if leap.distance_left <= Fixed::ZERO {
+                let landing = self.resolve_landing_for(leap.unit, clamped);
+                if let Some(t) = self.transform.get_mut(leap.unit) {
+                    t.step_to(landing.at);
+                }
+                self.remove_stat_modifiers_where(leap.unit, RemovalReason::Expired, |m| {
+                    m.kind.effect_id() == Ef::MIRANA_LEAP
+                });
+            } else {
+                if let Some(t) = self.transform.get_mut(leap.unit) {
+                    t.step_to(clamped);
+                }
+                kept.push(leap);
+            }
+        }
+        self.mirana.leaps = kept;
+    }
+
+    fn tick_mirana_moonlight(&mut self) {
+        if self.mirana.moonlight.is_empty() {
+            return;
+        }
+        let buffs = std::mem::take(&mut self.mirana.moonlight);
+        let mut kept = Vec::with_capacity(buffs.len());
+        for mut buff in buffs {
+            if !self.alive(buff.unit) || buff.remaining <= 1 {
+                self.remove_stat_modifiers_where(buff.unit, RemovalReason::Expired, |m| {
+                    m.kind.effect_id() == Ef::MOONLIGHT_SHADOW
+                });
+                continue;
+            }
+            buff.remaining -= 1;
+            if buff.fade_left > 0 {
+                buff.fade_left -= 1;
+                if buff.fade_left == 0 {
+                    self.sync_moonlight_modifier(buff, true);
+                }
+            }
+            kept.push(buff);
+        }
+        self.mirana.moonlight = kept;
+    }
+
+    /// Cleans all Mirana runtime state owned by or targeting `entity`.
+    pub(crate) fn teardown_mirana(&mut self, entity: Entity, full: bool) {
+        self.mirana.leaps.retain(|l| l.unit != entity);
+        self.mirana.moonlight.retain(|m| m.unit != entity);
+        self.remove_modifiers_where(entity, RemovalReason::Teardown, |m| {
+            matches!(m.kind.effect_id(), Ef::MIRANA_LEAP | Ef::MOONLIGHT_SHADOW)
+        });
+        if full {
+            let dropped: Vec<_> = self
+                .mirana
+                .arrows
+                .extract_if(.., |arrow| arrow.caster == entity)
+                .collect();
+            for arrow in dropped {
+                self.finish_sacred_arrow(&arrow, None);
+            }
+            self.mirana.quiver_charges.retain(|c| c.unit != entity);
+        }
+    }
+}

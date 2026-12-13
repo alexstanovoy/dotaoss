@@ -84,7 +84,7 @@ No runtime claim is established merely by a raw snapshot. Scenario assertions mu
 
 RAN `skills_battle_trance_prevents_death_only_during_the_buff`: Battle Trance prevents death from the staged lethal pure hit during its buff; the same staged hit kills after the buff expires.
 
-Native: passing (`scratch/basics-2-bota.log`). Live Dota: 5/5 recorded assertions pass (`scratch/basics-2-dota.json`). This verifies only the listed contract; the remaining interaction matrix stays UNVERIFIED.
+Native: passing (`scratch/basics-2-dotaoss.log`). Live Dota: 5/5 recorded assertions pass (`scratch/basics-2-dota.json`). This verifies only the listed contract; the remaining interaction matrix stays UNVERIFIED.
 
 ## State machine and interaction contract
 
@@ -108,4 +108,4 @@ Facet resources may include legacy/deprecated entries. Selection and non-default
 
 ## Verified target-lock status discrepancy
 
-RAN `skills_bota_bug_battle_trance_does_not_phase_without_an_eligible_target`: the nearby enemy is invulnerable, Battle Trance is active, and Troll’s phased flag stays false in Dota. Both live assertions pass (`scratch/admission-minimal-dota.json`); bota fails the phased assertion (`scratch/admission-minimal-bota-red.log`). Root READ: `crates/bota_server/src/game/systems/troll_warlord.rs:608` initially supplies `PHASED` and line 744 retains it when no eligible target is locked. Valid-target phasing and its exact transition boundaries remain separately UNVERIFIED.
+RAN `skills_dotaoss_bug_battle_trance_does_not_phase_without_an_eligible_target`: the nearby enemy is invulnerable, Battle Trance is active, and Troll’s phased flag stays false in Dota. Both live assertions pass (`scratch/admission-minimal-dota.json`); DotaOSS fails the phased assertion (`scratch/admission-minimal-dotaoss-red.log`). Root READ: `crates/dotaoss_server/src/game/systems/troll_warlord.rs:608` initially supplies `PHASED` and line 744 retains it when no eligible target is locked. Valid-target phasing and its exact transition boundaries remain separately UNVERIFIED.

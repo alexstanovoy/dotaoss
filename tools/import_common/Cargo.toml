@@ -5,9 +5,9 @@ edition = "2024"
 rust-version = "1.100"
 license = "BSD-3-Clause"
 publish = false
-description = "Shared Dota 2 install resolution, VPK reading, build metadata, and rustfmt helpers for bota's data importers."
+description = "Shared Dota 2 install resolution, VPK reading, build metadata, and rustfmt helpers for DotaOSS's data importers."
 
-# Shared standalone helper crate for tools/import_items and tools/import_map, outside the bota workspace.
+# Shared standalone helper crate for tools/import_items and tools/import_map, outside the DotaOSS workspace.
 [workspace]
 
 [dependencies]

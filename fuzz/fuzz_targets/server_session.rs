@@ -6,11 +6,11 @@
 use std::num::NonZeroU32;
 use std::time::Duration;
 
-use bota_proto::{
+use dotaoss_proto::{
     ClientMsg, MapId, PlayerId, SeatKey, ServerMsg, TickMode, decode_payload, encode_frame_to_vec,
 };
-use bota_server::game_loop::{MemoryHost, ServerOpts};
-use bota_server::spectators::Spectators;
+use dotaoss_server::game_loop::{MemoryHost, ServerOpts};
+use dotaoss_server::spectators::Spectators;
 use libfuzzer_sys::fuzz_target;
 
 /// The referee key the server is started with; the fuzzer finds it in the
@@ -27,7 +27,7 @@ fn opts() -> ServerOpts {
         pick_penalty_time: Duration::from_millis(20),
         tactical_time: Duration::ZERO,
         same_heroes: false,
-        chat: bota_server::chat::ChatOpts::DEFAULT,
+        chat: dotaoss_server::chat::ChatOpts::DEFAULT,
         mode: TickMode::Realtime,
         tick_rate: 1000,
         players: 2,
@@ -41,7 +41,7 @@ fn opts() -> ServerOpts {
         start_after: Some(LOBBY),
         max_connections: Some(8),
         map: MapId(0),
-        rules: bota_proto::RulePreset::SoloMid,
+        rules: dotaoss_proto::RulePreset::SoloMid,
         cheats: true,
         lobby_cheats: false,
         immortal_structures: false,
@@ -95,7 +95,7 @@ struct Script {
 
 fuzz_target!(|data: &[u8]| {
     let mut peers: [Script; 4] = Default::default();
-    for piece in bota_fuzz::frames(data).take(MAX_PIECES) {
+    for piece in dotaoss_fuzz::frames(data).take(MAX_PIECES) {
         let Some((&head, body)) = piece.split_first() else {
             continue;
         };

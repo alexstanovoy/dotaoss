@@ -2,7 +2,7 @@
 //! keys with their fates, each carried by some admitted block, and no value of an imported
 //! ability is unwired (read by no rule of the server, the client library or the core crate)
 //! beyond those of `unwired.txt`, a baseline that may only shrink, nor beyond the baseline of
-//! the reviewed base (`origin/main`, or the file `BOTA_UNWIRED_BASE_FILE` names). Known values
+//! the reviewed base (`origin/main`, or the file `DOTAOSS_UNWIRED_BASE_FILE` names). Known values
 //! still in the scripts after their gameplay was removed are listed in `RETIRED_VALUES`, and
 //! client-only tooltip/VFX/animation/Z-height keys are listed in `PRESENTATION_VALUES`.
 //!
@@ -39,9 +39,9 @@ fn baseline_path() -> PathBuf {
 
 /// The source trees whose rules wire a value.
 const SOURCES: [&str; 3] = [
-    "crates/bota_server/src",
-    "crates/bota_client_core/src",
-    "crates/bota_core/src",
+    "crates/dotaoss_server/src",
+    "crates/dotaoss_client/src",
+    "crates/dotaoss_core/src",
 ];
 
 /// The rows a dynamic reader is handed.
@@ -87,17 +87,17 @@ struct Pin {
 /// What `imported(id, key)` rests on: itself, the definition of `id`, and the row lookup.
 const IMPORTED_PINS: [Pin; 4] = [
     Pin {
-        file: "crates/bota_server/src/game/systems/applied.rs",
+        file: "crates/dotaoss_server/src/game/systems/applied.rs",
         function: "imported",
         body: 0x6983bbceb642c859,
     },
     Pin {
-        file: "crates/bota_core/src/ability.rs",
+        file: "crates/dotaoss_core/src/ability.rs",
         function: "ability_def",
         body: 0xe5c0d99243461981,
     },
     Pin {
-        file: "crates/bota_core/src/hero_data.rs",
+        file: "crates/dotaoss_core/src/hero_data.rs",
         function: "ability_data",
         body: 0x1670a37550b32318,
     },
@@ -106,14 +106,14 @@ const IMPORTED_PINS: [Pin; 4] = [
 
 /// `AbilityData::find`, which reads a row's value by key.
 const FIND_PIN: Pin = Pin {
-    file: "crates/bota_core/src/hero_data.rs",
+    file: "crates/dotaoss_core/src/hero_data.rs",
     function: "find",
     body: 0x81d4326494455627,
 };
 
 /// `str_eq`, which matches a value's key.
 const STR_EQ_PIN: Pin = Pin {
-    file: "crates/bota_core/src/item_data.rs",
+    file: "crates/dotaoss_core/src/item_data.rs",
     function: "str_eq",
     body: 0xabfdd7f73f0e89f,
 };
@@ -122,7 +122,7 @@ const STR_EQ_PIN: Pin = Pin {
 /// parameter of its function, which may be any ability's.
 const DYNAMIC: [Dynamic; 5] = [
     Dynamic {
-        file: "crates/bota_server/src/game/systems/applied.rs",
+        file: "crates/dotaoss_server/src/game/systems/applied.rs",
         function: "ability_mana_cost",
         shape: "imported(id,\"AbilityManaCost\"){",
         key: "AbilityManaCost",
@@ -131,7 +131,7 @@ const DYNAMIC: [Dynamic; 5] = [
         helpers: &IMPORTED_PINS,
     },
     Dynamic {
-        file: "crates/bota_server/src/game/systems/applied.rs",
+        file: "crates/dotaoss_server/src/game/systems/applied.rs",
         function: "ability_cooldown",
         shape: "imported(id,\"AbilityCooldown\"){",
         key: "AbilityCooldown",
@@ -147,7 +147,7 @@ const DYNAMIC: [Dynamic; 5] = [
         helpers: &IMPORTED_PINS,
     },
     Dynamic {
-        file: "crates/bota_server/src/game/systems/applied.rs",
+        file: "crates/dotaoss_server/src/game/systems/applied.rs",
         function: "ability_duration",
         shape: "imported(id,\"AbilityChannelTime\"){",
         key: "AbilityChannelTime",
@@ -156,7 +156,7 @@ const DYNAMIC: [Dynamic; 5] = [
         helpers: &IMPORTED_PINS,
     },
     Dynamic {
-        file: "crates/bota_core/src/hero_data.rs",
+        file: "crates/dotaoss_core/src/hero_data.rs",
         function: "cast_point_ms_from_data",
         shape: "str_eq(data.values[i].name,\"AbilityCastPoint\")&",
         key: "AbilityCastPoint",
@@ -165,7 +165,7 @@ const DYNAMIC: [Dynamic; 5] = [
         helpers: &[STR_EQ_PIN],
     },
     Dynamic {
-        file: "crates/bota_core/src/talent.rs",
+        file: "crates/dotaoss_core/src/talent.rs",
         function: "stat_talent_of_data",
         shape: "data.find(\"value\")?",
         key: "value",
@@ -360,7 +360,7 @@ type Modules = BTreeMap<Vec<String>, Module>;
 type Item = (Vec<String>, String);
 
 /// The module a source file is: its crate's name, then its path under the crate's `src`
-/// (`crates/bota_core/src/heroes/pudge/mod.rs` is `bota_core::heroes::pudge`). A source of no
+/// (`crates/dotaoss_core/src/heroes/pudge/mod.rs` is `dotaoss_core::heroes::pudge`). A source of no
 /// file is the root of a crate `test`.
 fn module_of(path: Option<&Path>) -> Vec<String> {
     let Some(path) = path else {
@@ -595,9 +595,9 @@ fn path_from(modules: &Modules, module: &[String], written: &[String]) -> Option
             rest = &written[1..];
         }
         Some("Self") => return None,
-        Some(first) if first.starts_with("bota_") => out.clear(),
+        Some(first) if first.starts_with("dotaoss_") => out.clear(),
         Some(first) => {
-            // A module the module imports (`use bota_core::rules as r;`) leads where its path
+            // A module the module imports (`use dotaoss_core::rules as r;`) leads where its path
             // does; a bare `use foo;` of a crate leads nowhere new.
             if let Some(imported) = modules.get(module).and_then(|entry| entry.uses.get(first))
                 && imported.len() > 1
@@ -874,14 +874,14 @@ fn hand_sources(overrides: &BTreeMap<PathBuf, String>) -> Vec<(PathBuf, String)>
     for root in SOURCES {
         collect(&repo().join(root), &mut paths);
     }
-    let heroes = repo().join("crates/bota_core/src/heroes");
+    let heroes = repo().join("crates/dotaoss_core/src/heroes");
     paths.retain(|path| {
         !generated.contains(path)
             && !path.components().any(|part| part.as_os_str() == "tests")
             && !(path.starts_with(&heroes) && path.ends_with("definition.rs"))
     });
     paths.sort();
-    let registry = repo().join("crates/bota_proto");
+    let registry = repo().join("crates/dotaoss_proto");
     let ledger =
         std::fs::read_to_string(registry.join(id_codegen::REGISTRY)).expect("wire ID registry");
     let names =
@@ -897,13 +897,13 @@ fn hand_sources(overrides: &BTreeMap<PathBuf, String>) -> Vec<(PathBuf, String)>
         .collect()
 }
 
-#[path = "../../../crates/bota_core/generated_include.rs"]
+#[path = "../../../crates/dotaoss_core/generated_include.rs"]
 mod generated_include;
 #[allow(dead_code)]
-#[path = "../../../crates/bota_core/hero_codegen.rs"]
+#[path = "../../../crates/dotaoss_core/hero_codegen.rs"]
 mod hero_codegen;
 #[allow(dead_code)]
-#[path = "../../../crates/bota_proto/id_codegen.rs"]
+#[path = "../../../crates/dotaoss_proto/id_codegen.rs"]
 mod id_codegen;
 
 fn hand_source(path: &Path, overrides: &BTreeMap<PathBuf, String>) -> String {
@@ -961,7 +961,7 @@ fn expand_hero_source(
 
 #[test]
 fn wiring_expands_the_actual_hero_include_with_any_rust_layout() {
-    let heroes = repo().join("crates/bota_core/src/heroes");
+    let heroes = repo().join("crates/dotaoss_core/src/heroes");
     let ids = id_codegen::parse("hero 0 live npc_dota_hero_axe", "").unwrap();
     let source = r#"// include!(concat!(env!("OUT_DIR"), "/registered_heroes.rs"));
         include! ( concat! (env!("OUT_DIR"), "/registered_heroes.rs",) );
@@ -1409,7 +1409,7 @@ impl<'a> Scanner<'a> {
     }
 
     /// The name and path a use written as `name` after `path` names through the `use`s of the
-    /// open blocks: `r::X` after `use bota_core::rules as r;` is `bota_core::rules::X`.
+    /// open blocks: `r::X` after `use dotaoss_core::rules as r;` is `dotaoss_core::rules::X`.
     fn through_block_uses(&self, name: &str, path: Vec<String>) -> (String, Vec<String>) {
         let first = path.first().map_or(name, String::as_str);
         let Some((_, used, _)) = self
@@ -2217,7 +2217,7 @@ fn next_baseline(
     Ok(unwired.clone())
 }
 
-/// The baseline the reviewed base holds: the file `BOTA_UNWIRED_BASE_FILE` names when it is
+/// The baseline the reviewed base holds: the file `DOTAOSS_UNWIRED_BASE_FILE` names when it is
 /// given (`file`), else `origin/main`'s `unwired.txt`; `None` when the base has none.
 fn reviewed_base(file: Option<PathBuf>) -> Option<BTreeSet<String>> {
     let text = match file {
@@ -2355,7 +2355,7 @@ fn bootstrap_holds(
     Err(format!(
         "{:?} is not the reviewed bootstrap baseline ({BOOTSTRAP_ENTRIES} values, SHA-256 \
          {BOOTSTRAP_SHA256}) and no reviewed base names one: name it with \
-         BOTA_UNWIRED_BASE_FILE, or approve the change with UNWIRED_BASELINE_APPROVE_ADDITIONS=1 \
+         DOTAOSS_UNWIRED_BASE_FILE, or approve the change with UNWIRED_BASELINE_APPROVE_ADDITIONS=1 \
          and pin the new baseline ({} values, SHA-256 {digest}) for review",
         baseline_path(),
         baseline.len()
@@ -2377,7 +2377,7 @@ fn additions_approved(
     let additions: Vec<&String> = additions.iter().collect();
     Err(format!(
         "a rebaseline would add values with no reviewed base to hold them to: name the reviewed \
-         baseline with BOTA_UNWIRED_BASE_FILE, or approve the additions with \
+         baseline with DOTAOSS_UNWIRED_BASE_FILE, or approve the additions with \
          UNWIRED_BASELINE_APPROVE_ADDITIONS=1:\n{additions:?}"
     ))
 }
@@ -2395,7 +2395,7 @@ struct Review {
 impl Review {
     fn from_env() -> Self {
         Review {
-            base: reviewed_base(std::env::var_os("BOTA_UNWIRED_BASE_FILE").map(PathBuf::from)),
+            base: reviewed_base(std::env::var_os("DOTAOSS_UNWIRED_BASE_FILE").map(PathBuf::from)),
             allowed: std::env::var("UNWIRED_ALLOW_REBASELINE").as_deref() == Ok("1"),
             approved: std::env::var("UNWIRED_BASELINE_APPROVE_ADDITIONS").as_deref() == Ok("1"),
         }
@@ -2474,7 +2474,7 @@ fn no_value_is_unwired_beyond_the_baseline_and_the_baseline_only_shrinks() {
 
 #[test]
 fn a_write_during_the_frozen_bootstrap_fails_and_one_over_a_reviewed_base_passes_its_check() {
-    let file = "crates/bota_server/src/game/systems/bane.rs";
+    let file = "crates/dotaoss_server/src/game/systems/bane.rs";
     let read = "let tick_dmg = self.lv_int(caster, &BANE_ENFEEBLE_V.enfeeble_tick_damage, lvl);";
     let turn = "let tick_dmg = self.lv_int(caster, &BANE_ENFEEBLE_V.enfeeble_tick_damage, lvl);\n        \
                 let _turn = self.lv_int(caster, &BANE_NIGHTMARE_V.turn_rate, lvl);";
@@ -2573,7 +2573,7 @@ fn mutated(path: &str, from: &str, to: &str) -> BTreeMap<PathBuf, String> {
     BTreeMap::from([(path, text)])
 }
 
-const DRAGON_KNIGHT: &str = "crates/bota_server/src/game/systems/dragon_knight.rs";
+const DRAGON_KNIGHT: &str = "crates/dotaoss_server/src/game/systems/dragon_knight.rs";
 const FORM_DURATION_READ: &str = "self.lv_ticks(dk, &d.duration, eff_lvl)";
 const FORM_DURATION: &str = "DRAGON_KNIGHT_ELDER_DRAGON_FORM_V.duration";
 
@@ -2586,7 +2586,7 @@ fn deleting_the_one_read_of_elder_dragon_forms_duration_unwires_it() {
     let mut imported_only = mutated(DRAGON_KNIGHT, FORM_DURATION_READ, "1800");
     for text in imported_only.values_mut() {
         text.push_str(
-            "\nmod kept {\n    pub const ELDER_DRAGON_FORM_DURATION: &bota_core::Lv =\n        \
+            "\nmod kept {\n    pub const ELDER_DRAGON_FORM_DURATION: &dotaoss_core::Lv =\n        \
              &DRAGON_KNIGHT_ELDER_DRAGON_FORM_V.duration;\n}\nuse kept::ELDER_DRAGON_FORM_DURATION;\n",
         );
     }
@@ -2612,14 +2612,14 @@ fn a_same_named_const_of_another_inline_module_lends_no_read() {
     for text in mutation.values_mut() {
         text.push_str(
             "\nmod audit_live {\n    pub const FORM_DURATION: u32 = 1800;\n}\n\
-             mod audit_dead {\n    pub const FORM_DURATION: &bota_core::Lv =\n        \
+             mod audit_dead {\n    pub const FORM_DURATION: &dotaoss_core::Lv =\n        \
              &super::DRAGON_KNIGHT_ELDER_DRAGON_FORM_V.duration;\n}\n",
         );
     }
     assert!(unwired_with(&mutation).contains(FORM_DURATION));
 }
 
-const APPLIED: &str = "crates/bota_server/src/game/systems/applied.rs";
+const APPLIED: &str = "crates/dotaoss_server/src/game/systems/applied.rs";
 const NOVA_COOLDOWN: &str = "CRYSTAL_MAIDEN_CRYSTAL_NOVA_V.ability_cooldown";
 
 #[test]
@@ -2650,7 +2650,7 @@ fn a_dynamic_reader_returning_early_for_other_abilities_reaches_no_other() {
 
 #[test]
 fn writing_the_baseline_refuses_a_read_deleted_meanwhile() {
-    let file = "crates/bota_server/src/game/systems/bane.rs";
+    let file = "crates/dotaoss_server/src/game/systems/bane.rs";
     let read = "self.lv_int(caster, &BANE_BRAIN_SAP_V.brain_sap_damage, lvl)";
     let unwired = unwired_with(&mutated(file, read, "90"));
     let refused = next_baseline(BaselineMode::Write, &unwired, &baseline())
@@ -2664,13 +2664,13 @@ fn writing_the_baseline_refuses_a_read_deleted_meanwhile() {
 
 #[test]
 fn a_rebaselined_deletion_still_fails_against_the_reviewed_base() {
-    let file = "crates/bota_server/src/game/systems/bane.rs";
+    let file = "crates/dotaoss_server/src/game/systems/bane.rs";
     let read = "self.lv_int(caster, &BANE_ENFEEBLE_V.enfeeble_tick_damage, lvl)";
     let unwired = unwired_with(&mutated(file, read, "0"));
     let rebaselined = next_baseline(BaselineMode::Rebaseline, &unwired, &baseline())
         .expect("a rebaseline takes any scan");
     assert!(rebaselined.contains("BANE_ENFEEBLE_V.enfeeble_tick_damage"));
-    // The committed baseline stands for the reviewed base, as `BOTA_UNWIRED_BASE_FILE` names it.
+    // The committed baseline stands for the reviewed base, as `DOTAOSS_UNWIRED_BASE_FILE` names it.
     let base = reviewed_base(Some(baseline_path()));
     let refused = within_base(&rebaselined, base.as_ref(), false).expect_err("a new exception");
     assert!(
@@ -2850,17 +2850,17 @@ fn the_scanner_reads_fields_rows_and_aliases_but_not_comments_or_tests() {
 fn an_alias_resolves_by_the_path_or_the_import_naming_it() {
     let (_, scans) = scan_files(&[
         (
-            "crates/bota_core/src/heroes/first/mod.rs",
+            "crates/dotaoss_core/src/heroes/first/mod.rs",
             "pub const D_DATA: &AbilityData = &A;",
         ),
         (
-            "crates/bota_core/src/heroes/second/mod.rs",
+            "crates/dotaoss_core/src/heroes/second/mod.rs",
             "pub const D_DATA: &AbilityData = &B;",
         ),
         (
-            "crates/bota_server/src/game/systems/user.rs",
-            "use bota_core::heroes::second::D_DATA;\n\
-             fn f() { D_DATA.value(\"speed\"); bota_core::heroes::first::D_DATA.value(\"speed\"); }",
+            "crates/dotaoss_server/src/game/systems/user.rs",
+            "use dotaoss_core::heroes::second::D_DATA;\n\
+             fn f() { D_DATA.value(\"speed\"); dotaoss_core::heroes::first::D_DATA.value(\"speed\"); }",
         ),
     ]);
     let reads: BTreeSet<(String, String)> = scans[2]
@@ -2874,11 +2874,11 @@ fn an_alias_resolves_by_the_path_or_the_import_naming_it() {
     );
 }
 
-/// Whether the const `SPEED` of `bota_core::rules`, first of `files`, is live.
+/// Whether the const `SPEED` of `dotaoss_core::rules`, first of `files`, is live.
 fn speed_is_live(files: &[(&str, &str)]) -> bool {
     let (modules, scans) = scan_files(files);
     let item = (
-        vec!["bota_core".to_owned(), "rules".to_owned()],
+        vec!["dotaoss_core".to_owned(), "rules".to_owned()],
         "SPEED".to_owned(),
     );
     live_items(&modules, &scans).contains(&item)
@@ -2887,22 +2887,22 @@ fn speed_is_live(files: &[(&str, &str)]) -> bool {
 #[test]
 fn a_read_in_an_item_live_code_never_reaches_wires_nothing() {
     let defined = (
-        "crates/bota_core/src/rules.rs",
+        "crates/dotaoss_core/src/rules.rs",
         "pub const SPEED: &AbilityValue = A.value(\"speed\");",
     );
-    let server = "crates/bota_server/src/x.rs";
+    let server = "crates/dotaoss_server/src/x.rs";
     assert!(!speed_is_live(&[defined]));
     assert!(!speed_is_live(&[
         defined,
-        (server, "use bota_core::rules::SPEED;")
+        (server, "use dotaoss_core::rules::SPEED;")
     ]));
     assert!(speed_is_live(&[
         defined,
-        (server, "fn f() { g(bota_core::rules::SPEED); }")
+        (server, "fn f() { g(dotaoss_core::rules::SPEED); }")
     ]));
-    let module = "use bota_core::rules;\nfn f() { g(rules::SPEED); }";
+    let module = "use dotaoss_core::rules;\nfn f() { g(rules::SPEED); }";
     assert!(speed_is_live(&[defined, (server, module)]));
-    let imported = "use bota_core::rules::SPEED;\nfn f() { g(SPEED); }";
+    let imported = "use dotaoss_core::rules::SPEED;\nfn f() { g(SPEED); }";
     assert!(speed_is_live(&[defined, (server, imported)]));
     assert!(!speed_is_live(&[defined, (server, "fn f() { g(SPEED); }")]));
     assert!(!speed_is_live(&[
@@ -3007,15 +3007,15 @@ fn a_const_of_one_function_is_never_another_functions() {
 #[test]
 fn a_name_two_globs_bring_in_as_distinct_items_means_none() {
     let one = (
-        "crates/bota_core/src/one.rs",
+        "crates/dotaoss_core/src/one.rs",
         "pub const D_DATA: &AbilityData = &A;",
     );
     let two = (
-        "crates/bota_core/src/two.rs",
+        "crates/dotaoss_core/src/two.rs",
         "pub const D_DATA: &AbilityData = &B;",
     );
     let reads = |user: &str| {
-        let (_, scans) = scan_files(&[one, two, ("crates/bota_server/src/user.rs", user)]);
+        let (_, scans) = scan_files(&[one, two, ("crates/dotaoss_server/src/user.rs", user)]);
         scans[2]
             .reads
             .iter()
@@ -3023,9 +3023,9 @@ fn a_name_two_globs_bring_in_as_distinct_items_means_none() {
             .collect::<BTreeSet<_>>()
     };
     let both =
-        "use bota_core::one::*;\nuse bota_core::two::*;\nfn f() { D_DATA.value(\"speed\"); }";
+        "use dotaoss_core::one::*;\nuse dotaoss_core::two::*;\nfn f() { D_DATA.value(\"speed\"); }";
     assert_eq!(reads(both), BTreeSet::new());
-    let first = "use bota_core::one::*;\nfn f() { D_DATA.value(\"speed\"); }";
+    let first = "use dotaoss_core::one::*;\nfn f() { D_DATA.value(\"speed\"); }";
     assert_eq!(reads(first), read("A"));
 }
 
@@ -3039,7 +3039,7 @@ fn a_dynamic_readers_helper_narrowed_to_one_ability_unwires_the_rest() {
 
 #[test]
 fn a_rebaseline_with_no_reviewed_base_refuses_additions_unless_approved() {
-    let file = "crates/bota_server/src/game/systems/bane.rs";
+    let file = "crates/dotaoss_server/src/game/systems/bane.rs";
     let read = "self.lv_int(caster, &BANE_BRAIN_SAP_V.shard_radius, lvl)";
     let unwired = unwired_with(&mutated(file, read, "0"));
     let rebaselined = next_baseline(BaselineMode::Rebaseline, &unwired, &baseline())
@@ -3080,19 +3080,24 @@ fn a_braced_match_guard_sees_the_arms_pattern_not_the_outer_name() {
 #[test]
 fn two_globs_reexporting_distinct_consts_of_one_module_mean_none() {
     let origin = (
-        "crates/bota_core/src/origin.rs",
+        "crates/dotaoss_core/src/origin.rs",
         "pub const A_DATA: &AbilityData = &A;\npub const B_DATA: &AbilityData = &B;",
     );
     let one = (
-        "crates/bota_core/src/one.rs",
+        "crates/dotaoss_core/src/one.rs",
         "pub use crate::origin::A_DATA as D_DATA;",
     );
     let two = (
-        "crates/bota_core/src/two.rs",
+        "crates/dotaoss_core/src/two.rs",
         "pub use crate::origin::B_DATA as D_DATA;",
     );
     let reads = |user: &str| {
-        let (_, scans) = scan_files(&[origin, one, two, ("crates/bota_server/src/user.rs", user)]);
+        let (_, scans) = scan_files(&[
+            origin,
+            one,
+            two,
+            ("crates/dotaoss_server/src/user.rs", user),
+        ]);
         scans[3]
             .reads
             .iter()
@@ -3100,9 +3105,9 @@ fn two_globs_reexporting_distinct_consts_of_one_module_mean_none() {
             .collect::<BTreeSet<_>>()
     };
     let both =
-        "use bota_core::one::*;\nuse bota_core::two::*;\nfn f() { D_DATA.value(\"speed\"); }";
+        "use dotaoss_core::one::*;\nuse dotaoss_core::two::*;\nfn f() { D_DATA.value(\"speed\"); }";
     assert_eq!(reads(both), BTreeSet::new());
-    let second = "use bota_core::two::*;\nfn f() { D_DATA.value(\"speed\"); }";
+    let second = "use dotaoss_core::two::*;\nfn f() { D_DATA.value(\"speed\"); }";
     assert_eq!(reads(second), read("B"));
 }
 
@@ -3150,13 +3155,13 @@ fn a_glob_chain_past_the_depth_limit_leaves_a_competing_glob_unproven() {
     let mut chain: Vec<(String, String)> = (0..depth)
         .map(|at| {
             (
-                format!("crates/bota_core/src/m{at}.rs"),
+                format!("crates/dotaoss_core/src/m{at}.rs"),
                 format!("pub use crate::m{}::*;", at + 1),
             )
         })
         .collect();
     let end = (
-        format!("crates/bota_core/src/m{depth}.rs"),
+        format!("crates/dotaoss_core/src/m{depth}.rs"),
         "pub const D_DATA: &AbilityData = &B;".to_owned(),
     );
     let reads = |files: &[(String, String)], user: &str| {
@@ -3165,10 +3170,10 @@ fn a_glob_chain_past_the_depth_limit_leaves_a_competing_glob_unproven() {
             .map(|(p, t)| (p.as_str(), t.as_str()))
             .collect();
         all.push((
-            "crates/bota_core/src/one.rs",
+            "crates/dotaoss_core/src/one.rs",
             "pub const D_DATA: &AbilityData = &A;",
         ));
-        all.push(("crates/bota_server/src/user.rs", user));
+        all.push(("crates/dotaoss_server/src/user.rs", user));
         let (_, scans) = scan_files(&all);
         scans[all.len() - 1]
             .reads
@@ -3176,17 +3181,18 @@ fn a_glob_chain_past_the_depth_limit_leaves_a_competing_glob_unproven() {
             .map(|(row, field, _)| (row.clone(), field.clone()))
             .collect::<BTreeSet<_>>()
     };
-    let both = "use bota_core::one::*;\nuse bota_core::m0::*;\nfn f() { D_DATA.value(\"speed\"); }";
+    let both =
+        "use dotaoss_core::one::*;\nuse dotaoss_core::m0::*;\nfn f() { D_DATA.value(\"speed\"); }";
     chain.push(end.clone());
     assert_eq!(reads(&chain, both), BTreeSet::new());
     let short = vec![
         (
-            "crates/bota_core/src/m0.rs".to_owned(),
+            "crates/dotaoss_core/src/m0.rs".to_owned(),
             "pub use crate::m1::*;".to_owned(),
         ),
-        ("crates/bota_core/src/m1.rs".to_owned(), end.1.clone()),
+        ("crates/dotaoss_core/src/m1.rs".to_owned(), end.1.clone()),
     ];
     assert_eq!(reads(&short, both), BTreeSet::new());
-    let direct = "use bota_core::one::*;\nfn f() { D_DATA.value(\"speed\"); }";
+    let direct = "use dotaoss_core::one::*;\nfn f() { D_DATA.value(\"speed\"); }";
     assert_eq!(reads(&chain, direct), read("A"));
 }

@@ -82,13 +82,13 @@ No runtime claim is established merely by a raw snapshot. Scenario assertions mu
 
 RAN `skills_a_meepo_clones_death_kills_the_main_body`: Killing an actual Divided We Stand clone kills the main Meepo body.
 
-Native: passing (`scratch/basics-2-bota.log`). Live Dota: 2/2 recorded assertions pass (`scratch/basics-2-dota.json`). This verifies only the listed contract; the remaining interaction matrix stays UNVERIFIED.
+Native: passing (`scratch/basics-2-dotaoss.log`). Live Dota: 2/2 recorded assertions pass (`scratch/basics-2-dota.json`). This verifies only the listed contract; the remaining interaction matrix stays UNVERIFIED.
 
 ## Verified discrepancy: shared Geomancy bonuses
 
 READ `DOTA_Tooltip_ability_meepo_geomancy_Description`: terrain bonuses stack and each Meepo supplies its bonus to the other bodies. With `dirt_move_speed = 2`, the main plus one clone on dry, treeless dirt give 305 × (1 + 2 × 0.02) = 317.2 movement speed.
 
-RAN `skills_bota_bug_geomancy_shares_each_clones_dirt_bonus`: native bota reports 311.1 and fails the expected 317.2 (epsilon 0.001 for float/fixed rounding only); live Dota passes its recorded assertion. Evidence: `scratch/geomancy-1-bota-red.log`, `scratch/geomancy-1-dota.json`. Root READ: `crates/bota_server/src/game/systems/stats.rs:1965` applies one wearer’s percentage and never sums the linked bodies’ contributions. This is independent of the known terrain-classification discrepancy: this scenario uses dry, treeless dirt.
+RAN `skills_dotaoss_bug_geomancy_shares_each_clones_dirt_bonus`: native DotaOSS reports 311.1 and fails the expected 317.2 (epsilon 0.001 for float/fixed rounding only); live Dota passes its recorded assertion. Evidence: `scratch/geomancy-1-dotaoss-red.log`, `scratch/geomancy-1-dota.json`. Root READ: `crates/dotaoss_server/src/game/systems/stats.rs:1965` applies one wearer’s percentage and never sums the linked bodies’ contributions. This is independent of the known terrain-classification discrepancy: this scenario uses dry, treeless dirt.
 
 ## State machine and interaction contract
 

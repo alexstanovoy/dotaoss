@@ -2,22 +2,22 @@
 
 ## Security Model
 
-`bota` is designed to handle untrusted network peers, untrusted replay files, and untrusted Lua bot scripts safely:
+`DotaOSS` is designed to handle untrusted network peers, untrusted replay files, and untrusted Lua bot scripts safely:
 
-- **Untrusted network traffic (`bota_server`, `bota_client_core`, `bota_proto`):**
+- **Untrusted network traffic (`dotaoss_server`, `dotaoss_client`, `dotaoss_proto`):**
   - All wire frames are length-bounded and decoded defensively without panicking.
   - Non-loopback `--bind` listeners require TLS 1.3 (`--tls-cert`, `--tls-key`) unless `--insecure-plaintext` is explicitly enabled.
-  - Seat and referee keys are passed only through environment variables (`BOTA_SEATS`, `BOTA_REFEREE_KEY`), never CLI arguments, stdout, or stderr.
+  - Seat and referee keys are passed only through environment variables (`DOTAOSS_SEATS`, `DOTAOSS_REFEREE_KEY`), never CLI arguments, stdout, or stderr.
   - Pre-`Hello` connections and TLS/WebSocket handshakes are bounded globally (64 concurrent handshakes) and per source IPv4 address / IPv6 `/64` and `/48` prefix; `X-Forwarded-For` is ignored.
-  - Fog of War, invisibility, and hidden simulation state are filtered server-side; `bota_proto` types cannot carry hidden enemy state.
-- **Untrusted replay & metadata files (`bota_replay`, `bota_brp_from_dem`):**
-  - The pure-Rust `bota_replay` reader (`ruzstd`) and the `.dem` converter (`bota_brp_from_dem`) enforce explicit file-size, decompressed-size, memory, and tick limits, returning typed errors on truncated or malformed inputs.
-- **Sandboxed Lua bot hosting (`bota_lua`):**
+  - Fog of War, invisibility, and hidden simulation state are filtered server-side; `dotaoss_proto` types cannot carry hidden enemy state.
+- **Untrusted replay & metadata files (`dotaoss_replay`, `dotaoss_dem_convert`):**
+  - The pure-Rust `dotaoss_replay` reader (`ruzstd`) and the `.dem` converter (`dotaoss_dem_convert`) enforce explicit file-size, decompressed-size, memory, and tick limits, returning typed errors on truncated or malformed inputs.
+- **Sandboxed Lua bot hosting (`dotaoss_lua`):**
   - Bot scripts run inside the deterministic `luagee` VM with bounded per-call and per-tick fuel, bounded heap memory (256 MiB default), bounded snapshot/handle caches, and pinned-descriptor directory loading (`openat2` on Linux) that rejects symlinks, submounts, and non-regular files.
   - Scripts observe only fog-filtered `ClientSession` state and emit ordinary `IssuedOrder`s.
 - **Memory safety & fuzzing:**
   - Workspace crates are pure safe Rust (zero `unsafe` code; `#![forbid(unsafe_code)]` enforced on crate roots).
-  - Coverage-guided fuzz targets in `fuzz/` and `crates/bota_lua/fuzz/` continuously test protocol decoding, client streams, replay/metadata parsing, server sessions/orders, and Lua bindings.
+  - Coverage-guided fuzz targets in `fuzz/` and `crates/dotaoss_lua/fuzz/` continuously test protocol decoding, client streams, replay/metadata parsing, server sessions/orders, and Lua bindings.
 
 ## Reporting a Vulnerability
 

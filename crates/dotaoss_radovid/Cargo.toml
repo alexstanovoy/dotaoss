@@ -1,0 +1,47 @@
+[package]
+name = "dotaoss_radovid"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "The DotaOSS side of a radovid client: matchmaking state, and the way into a game with a ticket."
+readme.workspace = true
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]
+dotaoss_client = { workspace = true }
+dotaoss_core = { workspace = true }
+dotaoss_proto = { workspace = true }
+# Optional: a build without the `radovid` feature compiles no matchmaking runtime.
+radovid_client = { path = "../../../radovid/crates/radovid_client", default-features = false, optional = true }
+# The real service, for the end-to-end tests only (feature `e2e`).
+radovid = { path = "../../../radovid/crates/radovid", optional = true }
+tokio = { version = "1.53.3", features = ["rt-multi-thread"], optional = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+js-sys = { version = "0.3", optional = true }
+
+[features]
+default = []
+# Everything of this crate: without it the crate is empty and no radovid code is compiled.
+radovid = ["dep:radovid_client"]
+# Threads and sockets: the control connection on a thread of its own, game links over TCP, ws:// and wss://.
+native = ["radovid", "radovid_client?/native", "dotaoss_client/websocket"]
+# The browser's WebSocket for both connections; wasm32 only.
+web = ["radovid", "radovid_client?/web", "dotaoss_client/web", "dep:js-sys"]
+# The end-to-end tests: radovid started in-process, launching the real dotaoss_server.
+e2e = ["native", "dep:radovid", "dep:tokio"]
+
+[[test]]
+name = "matchmaking"
+required-features = ["e2e"]
+
+[dev-dependencies]
+dotaoss_client = { workspace = true, features = ["ui"] }   # as the client core's own test build has it
+dotaoss_dev_features.workspace = true
+dotaoss_core = { workspace = true }
+dotaoss_replay = { workspace = true, features = ["reader"] }
+
+[lints]
+workspace = true

@@ -1,0 +1,680 @@
+//! Lycan (`npc_dota_hero_lycan`) abilities: Summon Wolves, Howl, Feral Impulse,
+//! Wolf Bite (Scepter), Pack Hunter (innate), and Shapeshift.
+
+use dotaoss_core::heroes::lycan::LYCAN_WOLF_UNITS;
+use dotaoss_core::heroes::lycan::data::{
+    LYCAN_SUMMON_WOLVES_CRITICAL_STRIKE_V as LYCAN_WOLF_CRIPPLE_V,
+    LYCAN_SUMMON_WOLVES_HIGHTAIL_V as LYCAN_WOLF_HIGHTAIL_V,
+    LYCAN_SUMMON_WOLVES_INVISIBILITY_V as LYCAN_WOLF_INVISIBILITY_V,
+};
+use dotaoss_core::{ModFlags, ModifierKind, Odds, rules};
+use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, UnitKind, Vec2};
+
+use crate::engine::Entity;
+use crate::game::{
+    AbilityBook, AbilityState, CooldownAdjust, Hit, Modifier, Purpose, RemovalReason, StatBonus,
+    Stats, World, wire_id,
+};
+use dotaoss_core::heroes::lycan::data::{
+    LYCAN_HOWL_V, LYCAN_PACK_HUNTER_V, LYCAN_SHAPESHIFT_V, LYCAN_SUMMON_WOLVES_V,
+};
+
+/// Hard per-owner cap on active Lycan Summon Wolves.
+pub(crate) const MAX_LYCAN_WOLVES_PER_OWNER: usize = 4;
+
+/// Aura linger duration for Feral Impulse and Shapeshift speed (0.5s = 15 ticks).
+const LYCAN_AURA_LINGER_TICKS: u32 = 15;
+
+pub(super) fn apply_lycan_attack_form(
+    stats: &mut Stats,
+    modifiers: Option<&crate::game::Modifiers>,
+) {
+    if modifiers.is_some_and(|mods| {
+        mods.active().any(|held| {
+            matches!(
+                held.kind.effect_id(),
+                EffectId::WOLF_BITE | EffectId::SHAPESHIFT
+            )
+        })
+    }) {
+        stats.attack_range = rules::units(
+            dotaoss_core::heroes::lycan::data::LYCAN_WOLF_BITE_V
+                .attack_range
+                .first()
+                .int(),
+        );
+        stats.projectile_speed = None;
+    }
+}
+
+pub(super) fn apply_lycan_form<'a>(
+    stats: &mut Stats,
+    active: impl Iterator<Item = &'a Modifier>,
+    night: bool,
+    pace_scale_bp: i32,
+    modifiers: &crate::game::ModifierTable,
+) {
+    let mut form = None;
+    for held in active {
+        let effect = held.kind.effect_id();
+        match effect {
+            EffectId::LYCAN_WOLF_HIGHTAIL => {
+                let speed = LYCAN_WOLF_HIGHTAIL_V.min_movespeed.first().int();
+                stats.move_speed = stats.move_speed.max(rules::units(speed));
+            }
+            EffectId::SHAPESHIFT | EffectId::WOLF_BITE => form = Some(held),
+            EffectId::SHAPESHIFT_SPEED if form.is_none() => form = Some(held),
+            _ => {}
+        }
+    }
+    let Some(form) = form else { return };
+    let level = modifiers.cached_radius(form).unwrap_or(0) as usize;
+    let effect = form.kind.effect_id();
+    let speed = LYCAN_SHAPESHIFT_V.speed.at(level).int();
+    stats.move_speed = stats
+        .move_speed
+        .max(Fixed::from_ratio(speed * pace_scale_bp, rules::NOMINAL_BP));
+    if effect == EffectId::SHAPESHIFT_SPEED {
+        return;
+    }
+    stats.max_hp += rules::units(LYCAN_SHAPESHIFT_V.health_bonus.at(level).int());
+    if night {
+        stats.vision += rules::units(LYCAN_SHAPESHIFT_V.bonus_night_vision.at(level).int());
+    }
+}
+
+impl World {
+    fn wolf_bite_owner(&self, unit: Entity) -> Option<Entity> {
+        self.modifiers.get(unit)?.active().find_map(|held| {
+            (held.kind.effect_id() == EffectId::WOLF_BITE)
+                .then_some(held.source)
+                .flatten()
+        })
+    }
+
+    fn dominated_owner(&self, unit: Entity) -> Option<Entity> {
+        self.modifiers.get(unit)?.active().find_map(|held| {
+            matches!(held.kind, ModifierKind::Dominated { .. })
+                .then_some(held.source)
+                .flatten()
+        })
+    }
+
+    fn lycan_controlled_owner(&self, unit: Entity) -> Entity {
+        let controller = self
+            .illusion
+            .get(unit)
+            .map(|illusion| illusion.owner())
+            .or_else(|| {
+                self.timed_summons
+                    .0
+                    .iter()
+                    .find(|s| s.entity == unit)
+                    .map(|s| s.owner)
+            })
+            .or_else(|| self.dominated_owner(unit))
+            .unwrap_or(unit);
+        self.wolf_bite_owner(controller).unwrap_or(controller)
+    }
+
+    fn lycan_owned_units(&self, owner: Entity) -> Vec<Entity> {
+        let mut units = self.illusion_family(owner);
+        let summons = self
+            .timed_summons
+            .0
+            .iter()
+            .filter(|summon| summon.owner == owner && self.alive(summon.entity));
+        units.extend(summons.map(|summon| summon.entity));
+        units.extend(
+            self.entities
+                .iter()
+                .filter(|&unit| self.alive(unit) && self.dominated_owner(unit) == Some(owner)),
+        );
+        units
+    }
+
+    pub(crate) fn clear_lycan_state(&mut self, caster: Entity, full: bool) {
+        self.despawn_lycan_wolves(caster);
+        if !full
+            || !(self.has_ability_slot(caster, AbilityId::SHAPESHIFT)
+                || self.has_ability_slot(caster, AbilityId::FERAL_IMPULSE))
+        {
+            return;
+        }
+        let units: Vec<_> = self.entities.iter().collect();
+        for unit in units {
+            if self.remove_modifiers_where(unit, RemovalReason::Teardown, |held| {
+                held.source == Some(caster)
+                    && matches!(
+                        held.kind.effect_id(),
+                        EffectId::WOLF_BITE | EffectId::SHAPESHIFT_SPEED | EffectId::FERAL_IMPULSE
+                    )
+            }) > 0
+            {
+                self.ensure_stats(unit);
+            }
+        }
+    }
+
+    fn despawn_lycan_wolves(&mut self, owner: Entity) {
+        let mut wolves = Vec::new();
+        self.timed_summons.0.retain(|summon| {
+            if summon.owner == owner && summon.ability == AbilityId::SUMMON_WOLVES {
+                wolves.push(summon.entity);
+                false
+            } else {
+                true
+            }
+        });
+        for wolf in wolves {
+            self.despawn(wolf);
+        }
+    }
+
+    /// Q — Summon Wolves: replaces previous wolves and spawns bounded controllable Wolf summons
+    /// (scaling HP, damage and BAT by rank; Shard grants an extra wolf and Hightail).
+    pub(crate) fn cast_summon_wolves(&mut self, caster: Entity, level: usize) -> bool {
+        let Some(from) = self.pos(caster).filter(|_| self.alive(caster)) else {
+            return false;
+        };
+        let lvl = level.min(3);
+        self.despawn_lycan_wolves(caster);
+        let count = self
+            .lv_int(caster, &LYCAN_SUMMON_WOLVES_V.wolf_count, lvl)
+            .clamp(1, MAX_LYCAN_WOLVES_PER_OWNER as i32) as usize;
+        for i in 0..count {
+            let offset_x = (i as i32 - (count as i32 - 1) / 2) * 80;
+            let raw = Vec2 {
+                x: from.x + rules::units(offset_x),
+                y: from.y + rules::units(80),
+            };
+            let pos = self.resolve_landing_for(caster, raw).at;
+            self.spawn_single_wolf(caster, lvl, pos);
+        }
+        true
+    }
+
+    fn spawn_single_wolf(&mut self, caster: Entity, lvl: usize, pos: Vec2) {
+        let dur = self
+            .lv_ticks(caster, &LYCAN_SUMMON_WOLVES_V.wolf_duration, lvl)
+            .max(1);
+        let target_hp = self.lv_int(caster, &LYCAN_SUMMON_WOLVES_V.wolf_hp, lvl);
+        let target_dmg = self.lv_int(caster, &LYCAN_SUMMON_WOLVES_V.wolf_damage, lvl);
+        let def = &LYCAN_WOLF_UNITS[lvl];
+        let wolf = self.spawn_timed_summon(
+            caster,
+            AbilityId::SUMMON_WOLVES,
+            def,
+            pos,
+            dur,
+            None,
+            MAX_LYCAN_WOLVES_PER_OWNER,
+        );
+        let extra_hp = (target_hp - def.max_hp).max(0);
+        let extra_dmg = (target_dmg - def.damage).max(0);
+        if extra_hp > 0 || extra_dmg > 0 {
+            self.stat_bonus.insert(
+                wolf,
+                StatBonus {
+                    max_hp: extra_hp,
+                    damage: extra_dmg,
+                    ..Default::default()
+                },
+            );
+        }
+        self.configure_lycan_wolf(caster, wolf, lvl, dur);
+        self.ensure_stats(wolf);
+        self.fill_pools(wolf);
+    }
+
+    fn configure_lycan_wolf(&mut self, caster: Entity, wolf: Entity, level: usize, duration: u32) {
+        self.apply_ability_mod(
+            wolf,
+            ModifierKind::state(EffectId::LYCAN_WOLF, ModFlags::NONE),
+            Some(caster),
+            AbilityId::SUMMON_WOLVES,
+            Some(duration),
+        );
+        let mut book = AbilityBook::default();
+        if level >= 2 {
+            book.slots
+                .push(wolf_ability(AbilityId::LYCAN_WOLF_INVISIBILITY));
+        }
+        if level >= 3 {
+            book.slots.push(wolf_ability(AbilityId::LYCAN_WOLF_CRIPPLE));
+        }
+        if self.has_bonus_key(caster, "special_bonus_shard") {
+            book.slots
+                .push(wolf_ability(AbilityId::LYCAN_WOLF_HIGHTAIL));
+        }
+        book.slots.push(wolf_ability(AbilityId::TWIN_GATE_WARP));
+        self.abilities.insert(wolf, book);
+        self.restore_lycan_wolf_invisibility(wolf);
+    }
+
+    pub(crate) fn cast_wolf_hightail(&mut self, wolf: Entity, _level: usize) -> bool {
+        let data = &LYCAN_WOLF_HIGHTAIL_V;
+        self.apply_ability_mod(
+            wolf,
+            ModifierKind::stat_mod(
+                EffectId::LYCAN_WOLF_HIGHTAIL,
+                self.laid_stat(EffectId::LYCAN_WOLF_HIGHTAIL, wolf, 0).delta,
+                ModFlags::UNBOUNDED_SPEED,
+            ),
+            Some(wolf),
+            AbilityId::LYCAN_WOLF_HIGHTAIL,
+            Some(data.duration.first().secs().ticks()),
+        );
+        self.break_lycan_wolf_invisibility(wolf);
+        self.ensure_stats(wolf);
+        true
+    }
+
+    fn restore_lycan_wolf_invisibility(&mut self, wolf: Entity) {
+        if self.alive(wolf) && self.has_ability_slot(wolf, AbilityId::LYCAN_WOLF_INVISIBILITY) {
+            self.apply_ability_stat_mod(
+                wolf,
+                ModifierKind::state(EffectId::LYCAN_WOLF_INVIS, ModFlags::NONE),
+                Some(wolf),
+                AbilityId::LYCAN_WOLF_INVISIBILITY,
+                None,
+            );
+        }
+    }
+
+    pub(crate) fn break_lycan_wolf_invisibility(&mut self, wolf: Entity) {
+        if self.carried_level(wolf, AbilityId::LYCAN_WOLF_INVISIBILITY) == 0 {
+            return;
+        }
+        self.remove_modifiers_where(wolf, RemovalReason::Consumed, |held| {
+            held.kind.effect_id() == EffectId::LYCAN_WOLF_INVIS
+        });
+        let fade = LYCAN_WOLF_INVISIBILITY_V.fade_delay.first().secs().ticks();
+        let at = self.tick + fade;
+        if let Some(summon) = self.timed_summons.0.iter_mut().find(|s| s.entity == wolf) {
+            summon.invisible_again_at = Some(at);
+        }
+    }
+
+    /// Wolves whose fade has run out go invisible again.
+    fn restore_faded_lycan_wolves(&mut self) {
+        let now = self.tick;
+        let mut faded = Vec::new();
+        for summon in self.timed_summons.0.iter_mut() {
+            if summon.invisible_again_at.is_some_and(|at| at <= now) {
+                summon.invisible_again_at = None;
+                faded.push(summon.entity);
+            }
+        }
+        for wolf in faded {
+            self.restore_lycan_wolf_invisibility(wolf);
+        }
+    }
+
+    pub(super) fn lycan_modifier_expired(&mut self, unit: Entity, held: &Modifier) {
+        match held.kind.effect_id() {
+            EffectId::SHAPESHIFT_TRANSFORM if self.alive(unit) => {
+                self.finish_shapeshift(
+                    unit,
+                    self.modifiers.cached_radius(held).unwrap_or(0) as usize,
+                );
+            }
+            _ => {}
+        }
+    }
+
+    /// W — Howl: reduces enemy armor and attack damage (global at Night; within 2000u of Lycan
+    /// and his wolves during Day). Debuff attaches unconditionally (dormant under BKB in 7.42).
+    pub(crate) fn cast_howl(&mut self, caster: Entity, level: usize) -> bool {
+        let Some(pos) = self.pos(caster).filter(|_| self.alive(caster)) else {
+            return false;
+        };
+        let dur = self.lv_ticks(caster, &LYCAN_HOWL_V.howl_duration, level);
+        let radius = self.lv_int(caster, &LYCAN_HOWL_V.radius, level);
+        let howl_mod = ModifierKind::stat_mod(
+            EffectId::HOWL,
+            self.laid_stat(EffectId::HOWL, caster, level).delta,
+            ModFlags::NONE,
+        );
+        let victims = self.howl_victims(caster, pos, radius, self.time_of_day().night);
+        for victim in victims {
+            self.apply_ability_stat_mod(victim, howl_mod, Some(caster), AbilityId::HOWL, Some(dur));
+        }
+        true
+    }
+
+    fn howl_victims(&self, caster: Entity, pos: Vec2, radius: i32, night: bool) -> Vec<Entity> {
+        let mut victims = Vec::new();
+        if night {
+            for e in self.entities.iter() {
+                if self.alive(e)
+                    && self.foes(caster, e)
+                    && !self.structure(e)
+                    && self.kind.get(e) != Some(&UnitKind::Ward)
+                    && !self
+                        .stats
+                        .get(e)
+                        .is_some_and(|s| s.invulnerable || s.out_of_world)
+                {
+                    victims.push(e);
+                }
+            }
+            return victims;
+        }
+        let mut origins = vec![pos];
+        for s in &self.timed_summons.0 {
+            if s.owner == caster
+                && s.ability == AbilityId::SUMMON_WOLVES
+                && self.alive(s.entity)
+                && let Some(wpos) = self.pos(s.entity)
+            {
+                origins.push(wpos);
+            }
+        }
+        for origin in origins {
+            for enemy in
+                self.enemy_area_targets(caster, origin, crate::game::Radius::aoe(radius), true)
+            {
+                if !victims.contains(&enemy) {
+                    victims.push(enemy);
+                }
+            }
+        }
+        victims
+    }
+
+    /// D (Scepter) — Wolf Bite: transforms a friendly hero (not self) into a Shapeshift wolf
+    /// with unslowable 550 MS, 40% crit, bonus HP, night vision, melee range, and Pack Hunter ownership.
+    pub(crate) fn cast_wolf_bite(
+        &mut self,
+        caster: Entity,
+        _level: usize,
+        target: Target,
+    ) -> Option<CooldownAdjust> {
+        let uc = self.validate_unit_cast(caster, AbilityId::WOLF_BITE, target, None, false)?;
+        if uc.target == caster {
+            return None;
+        }
+        let rank = self.carried_level(caster, AbilityId::SHAPESHIFT);
+        let Some(level) = rank.checked_sub(1) else {
+            // The cast still costs mana and starts Wolf Bite's own cooldown.
+            return Some(CooldownAdjust::None);
+        };
+        let ss_lvl = usize::from(level);
+        let dur = self.lv_ticks(caster, &LYCAN_SHAPESHIFT_V.duration, ss_lvl);
+        self.put_stat_modifier(
+            uc.target,
+            Modifier::new(
+                ModifierKind::state(
+                    EffectId::WOLF_BITE,
+                    ModFlags::UNSLOWABLE.and(ModFlags::UNBOUNDED_SPEED),
+                ),
+                Some(caster),
+                Some(Inflictor::Ability(AbilityId::WOLF_BITE)),
+                Some(dur),
+            )
+            .with_cached_radius(Some(ss_lvl as i32)),
+        );
+        Some(CooldownAdjust::Set(self.ability_cooldown(
+            caster,
+            AbilityId::SHAPESHIFT,
+            rank,
+        )))
+    }
+
+    /// R — Shapeshift: transforms Lycan and grants all Lycan-controlled units unslowable 550 MS
+    /// and 40% Critical Strike (160/200/240%), plus bonus HP and +1000 night vision on Lycan.
+    pub(crate) fn cast_shapeshift(&mut self, caster: Entity, level: usize) -> bool {
+        if !self.alive(caster) {
+            return false;
+        }
+        let lvl = level.min(2);
+        let delay = self.lv_ticks(caster, &LYCAN_SHAPESHIFT_V.transformation_time, lvl);
+        self.put_modifier(
+            caster,
+            Modifier::new(
+                ModifierKind::state(EffectId::SHAPESHIFT_TRANSFORM, ModFlags::NONE),
+                Some(caster),
+                Some(Inflictor::Ability(AbilityId::SHAPESHIFT)),
+                Some(delay),
+            )
+            .with_cached_radius(Some(lvl as i32)),
+        );
+        true
+    }
+
+    fn finish_shapeshift(&mut self, caster: Entity, lvl: usize) {
+        let dur = self.lv_ticks(caster, &LYCAN_SHAPESHIFT_V.duration, lvl);
+        self.put_modifier(
+            caster,
+            Modifier::new(
+                ModifierKind::state(
+                    EffectId::SHAPESHIFT,
+                    ModFlags::UNSLOWABLE.and(ModFlags::UNBOUNDED_SPEED),
+                ),
+                Some(caster),
+                Some(Inflictor::Ability(AbilityId::SHAPESHIFT)),
+                Some(dur),
+            )
+            .with_cached_radius(Some(lvl as i32)),
+        );
+        self.pulse_shapeshift_speed(caster, lvl);
+        self.ensure_stats(caster);
+    }
+
+    fn pulse_shapeshift_speed(&mut self, caster: Entity, lvl: usize) {
+        for unit in self.lycan_owned_units(caster) {
+            if unit == caster {
+                continue;
+            }
+            self.put_stat_modifier(
+                unit,
+                Modifier::new(
+                    ModifierKind::state(
+                        EffectId::SHAPESHIFT_SPEED,
+                        ModFlags::UNSLOWABLE.and(ModFlags::UNBOUNDED_SPEED),
+                    ),
+                    Some(caster),
+                    Some(Inflictor::Ability(AbilityId::SHAPESHIFT)),
+                    Some(LYCAN_AURA_LINGER_TICKS),
+                )
+                .with_cached_radius(Some(lvl as i32)),
+            );
+        }
+    }
+
+    pub(crate) fn on_attack_landed_lycan(
+        &mut self,
+        by: Entity,
+        on: Entity,
+        blow: &crate::game::Landed,
+    ) {
+        if self.structure(on) || self.kind.get(on) == Some(&UnitKind::Ward) {
+            return;
+        }
+        self.try_lycan_wolf_cripple(by, on);
+        self.apply_pack_hunter_on_hit(by, on, blow);
+    }
+
+    fn try_lycan_wolf_cripple(&mut self, by: Entity, on: Entity) {
+        if self.carried_level(by, AbilityId::LYCAN_WOLF_CRIPPLE) == 0 || self.broken(by) {
+            return;
+        }
+        let owner = self.lycan_controlled_owner(by);
+        let data = &LYCAN_WOLF_CRIPPLE_V;
+        let chance = data.maim_chance.first().int() as u8;
+        let rng = &self.rng;
+        let bank = self.prd.get_or_insert_with(by, Default::default);
+        let prd = bank.crit.at(8, || {
+            crate::game::PseudoRandom::new(rng.for_unit(Purpose::Crit, wire_id(by), 8))
+        });
+        if !prd.roll(Odds::percent(chance)) {
+            return;
+        }
+        let kind = ModifierKind::Periodic {
+            interval_ticks: rules::TICKS_PER_SECOND as u16,
+            amount: data.maim_damage.first().int(),
+            kind: DamageKind::Physical,
+            is_heal: false,
+            lethal: true,
+            since: self.tick,
+            effect: EffectId::LYCAN_WOLF_CRIPPLE,
+            delta: dotaoss_core::PeriodicStats::of(
+                self.laid_stat(EffectId::LYCAN_WOLF_CRIPPLE, owner, 0).delta,
+            ),
+            flags: ModFlags::NONE,
+        };
+        self.apply_ability_stat_mod(
+            on,
+            kind,
+            Some(by),
+            AbilityId::LYCAN_WOLF_CRIPPLE,
+            Some(data.maim_duration.first().secs().ticks()),
+        );
+    }
+
+    fn apply_pack_hunter_on_hit(&mut self, by: Entity, on: Entity, blow: &crate::game::Landed) {
+        let owner = self.lycan_controlled_owner(by);
+        if self.carried_level(owner, AbilityId::PACK_HUNTER) == 0
+            || !self.alive(owner)
+            || !self.alive(by)
+            || !self.alive(on)
+            || self.broken(owner)
+            || self.broken(by)
+            || !self.foes(owner, on)
+        {
+            return;
+        }
+        let data = &LYCAN_PACK_HUNTER_V;
+        let range = rules::units(self.lv_int(owner, &data.mark_range, 0));
+        if self
+            .pos(by)
+            .zip(self.pos(owner))
+            .is_some_and(|(attacker, lycan)| attacker.within(lycan, range))
+            && let Some(&side) = self.team.get(owner)
+        {
+            self.apply_ability_stat_mod(
+                on,
+                ModifierKind::PackHunterMark {
+                    owner: wire_id(owner),
+                    side,
+                },
+                Some(by),
+                AbilityId::PACK_HUNTER,
+                Some(self.lv_ticks(owner, &data.mark_duration, 0)),
+            );
+        }
+        let stacks = self
+            .working_modifiers(on)
+            .filter(|held| {
+                matches!(held.kind, ModifierKind::PackHunterMark { owner: marked_by, .. }
+                    if marked_by == wire_id(owner))
+            })
+            .count() as i32;
+        if stacks == 0 {
+            return;
+        }
+        let damage = blow
+            .dealt_damage
+            .percent(self.lv_int(owner, &data.bonus_damage, 0) * stacks)
+            .health();
+        if damage > Fixed::ZERO {
+            self.hits.push_back(Hit {
+                spell: false,
+                ..Hit::spell_fixed(
+                    Some(by),
+                    Some(Inflictor::Ability(AbilityId::PACK_HUNTER)),
+                    on,
+                    damage,
+                    DamageKind::Physical,
+                    rules::NOMINAL_BP,
+                )
+            });
+        }
+        let heal_pct = self.lv_int(owner, &data.lifesteal, 0);
+        let heal = blow
+            .stolen_damage
+            .ratio(i64::from(heal_pct) * i64::from(stacks), 100)
+            .health();
+        self.heal_from_ability(owner, by, AbilityId::PACK_HUNTER, heal);
+    }
+
+    /// Per-tick pass for Lycan: pulses Feral Impulse aura (owner + all owned units, respects Break)
+    /// and Shapeshift speed/crit aura to owned units (zero full-entity scans when inactive).
+    pub(crate) fn tick_lycan(&mut self) {
+        self.restore_faded_lycan_wolves();
+        self.sync_wolf_hightail();
+        let mut feral_carriers: Vec<(Entity, usize)> = Vec::new();
+        let mut shapeshifted: Vec<(Entity, usize)> = Vec::new();
+        for e in self.kit_carrying_heroes() {
+            if !self.alive(e) || self.is_swallowed(e) {
+                continue;
+            }
+            if !self.wears_illusion(e) && !self.broken(e) {
+                let fi = self.carried_level(e, AbilityId::FERAL_IMPULSE);
+                if fi > 0 {
+                    feral_carriers.push((e, usize::from(fi - 1)));
+                }
+            }
+            if let Some(lvl) = self.modifiers.get(e).and_then(|m| {
+                m.active().find_map(|h| {
+                    (h.kind.effect_id() == EffectId::SHAPESHIFT)
+                        .then_some(self.modifiers.cached_radius(h).unwrap_or(0).max(0) as usize)
+                })
+            }) {
+                shapeshifted.push((e, lvl));
+            }
+        }
+        for (owner, lvl) in feral_carriers {
+            self.pulse_feral_impulse(owner, lvl);
+        }
+        for (caster, lvl) in shapeshifted {
+            self.pulse_shapeshift_speed(caster, lvl);
+        }
+    }
+    fn sync_wolf_hightail(&mut self) {
+        let wolves: Vec<_> = self
+            .timed_summons
+            .0
+            .iter()
+            .filter(|wolf| {
+                wolf.ability == AbilityId::SUMMON_WOLVES
+                    && self.has_bonus_key(wolf.owner, "special_bonus_shard")
+                    && !self.has_ability_slot(wolf.entity, AbilityId::LYCAN_WOLF_HIGHTAIL)
+            })
+            .map(|wolf| wolf.entity)
+            .collect();
+        for wolf in wolves {
+            self.abilities
+                .get_or_insert_with(wolf, AbilityBook::default)
+                .slots
+                .push(wolf_ability(AbilityId::LYCAN_WOLF_HIGHTAIL));
+        }
+    }
+
+    fn pulse_feral_impulse(&mut self, caster: Entity, level: usize) {
+        let modifier = ModifierKind::stat_mod(
+            EffectId::FERAL_IMPULSE,
+            self.laid_stat(EffectId::FERAL_IMPULSE, caster, level).delta,
+            ModFlags::NONE,
+        );
+        for unit in self.lycan_owned_units(caster) {
+            self.apply_ability_stat_mod(
+                unit,
+                modifier,
+                Some(caster),
+                AbilityId::FERAL_IMPULSE,
+                Some(LYCAN_AURA_LINGER_TICKS),
+            );
+        }
+    }
+}
+
+fn wolf_ability(id: AbilityId) -> AbilityState {
+    AbilityState {
+        id,
+        level: 1,
+        cooldown: 0,
+        auto_cast: false,
+    }
+}

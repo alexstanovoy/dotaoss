@@ -7,7 +7,7 @@
 # Steps, each only for what the work touches (the files changed since the merge-base with BASE, committed or not; what that
 # affects is tools/test_groups.py's plan, the same as the gate's):
 #   clippy       the crates with a changed file and every crate of the repository that depends on them (the bot-script host,
-#                crates/bota_lua, with all its features too)
+#                crates/dotaoss_lua, with all its features too)
 #   feature-forks  every test build resolves each dependency with the same features (tools/feature_forks.py; reads Cargo's
 #                graph, builds nothing)
 #   test-groups  every test in exactly one group and every file routed (source-level --no-build check; the gate runs the compiled check)
@@ -43,7 +43,7 @@ run_steps() { # the lines of lint_steps, fuzz_matrix or wasm_steps (tools/steps.
     done
 }
 
-[ ! -d crates/bota_e2e/tests ] || step intervals python3 tools/test_intervals.py "$base" || exit 1
+[ ! -d crates/dotaoss_scenarios/tests ] || step intervals python3 tools/test_intervals.py "$base" || exit 1
 read_plan "${selection[@]}" || { echo "PRECHECK-FAIL plan (tools/test_groups.py plan ${selection[*]})" >&2; exit 2; }
 # the stamp names the tree checked and the selection it was checked with (tools/stamp.sh)
 tree=$(tree_key) || exit 2

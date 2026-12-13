@@ -1,0 +1,37 @@
+# The fuzz target of the bot-script host, a workspace of its own like fuzz/: the fuzzer's flags and libFuzzer stay out of
+# the main build. `fuzz.sh` is the one of fuzz/, linked here: it builds and runs the targets of the directory it is called
+# from.
+[package]
+name = "dotaoss_lua_fuzz"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100"
+license = "BSD-3-Clause"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+dotaoss_lua = { path = ".." }
+dotaoss_client = { path = "../../dotaoss_client" }
+dotaoss_core = { path = "../../dotaoss_core" }
+dotaoss_proto = { path = "../../dotaoss_proto" }
+dotaoss_server = { path = "../../dotaoss_server" }
+luagee = { version = "1.0.0", default-features = false }
+libfuzzer-sys = "0.4"
+
+[workspace]
+members = ["."]
+
+[profile.release]
+debug = 1
+debug-assertions = true
+overflow-checks = true
+
+[[bin]]
+name = "lua_binding"
+path = "fuzz_targets/lua_binding.rs"
+test = false
+doc = false
+bench = false

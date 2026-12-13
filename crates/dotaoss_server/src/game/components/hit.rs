@@ -1,0 +1,986 @@
+//! A blow on its way to being felt.
+
+use dotaoss_core::{DamageFlags, ItemPotency, rules};
+use dotaoss_proto::{DamageKind, Inflictor, ItemId};
+
+use crate::engine::{Fnv, Specimen, StateHash};
+use crate::game::Entity;
+
+/// Damage that has been dealt and not yet taken off anybody, queued on
+/// [`World::hits`](crate::game::World::hits) and felt within the tick.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct Hit {
+    /// Who dealt it. The handle may outlive the body.
+    pub source: Option<Entity>,
+    /// The ability or item that dealt it, which also puts on what its
+    /// effect leaves. Absent for an attack's own blow.
+    pub inflictor: Option<Inflictor>,
+    pub target: Entity,
+    /// Before armor and resistance.
+    pub amount: i32,
+    pub kind: DamageKind,
+    /// Outgoing amplification captured when the blow was made, in basis
+    /// points where 10_000 is nominal.
+    pub damage_amp_bp: i32,
+    /// Whether it is a swing of the attacker's weapon. Only such a blow can
+    /// be evaded.
+    pub attack: bool,
+    /// Whether a spell dealt it: an ability or an item used, or what one
+    /// laid. False for an attack's own blow and for what rides with or
+    /// splashes off one, so Dota's spell lifesteal knows it apart.
+    pub spell: bool,
+    /// Who swung it, for health counted in hits: set on a swing's own blow,
+    /// absent for whatever no swing dealt.
+    pub striker: Option<dotaoss_core::Striker>,
+    /// Whether it goes through evasion.
+    pub pierces: bool,
+    /// Whether it was thrown at a target on higher ground, which adds
+    /// Dota's 25% uphill miss to what the target evades with.
+    pub uphill: bool,
+    /// What else the blow does.
+    pub effect: HitEffect,
+    /// The items whose passive the blow lays on the struck before its damage
+    /// lands: an attack's, its own blow only.
+    pub laid: Laid,
+    /// Whether it removes health rather than dealing damage (Dota's HP
+    /// Removal): it sets off nothing that answers to damage.
+    pub removal: bool,
+    /// Whether it stops one short of the last point (Dota's non-lethal
+    /// damage): held to that after every amplification and cut, so no
+    /// amplification makes it lethal.
+    pub spares: bool,
+    /// The REACTIVE damage flag (`DOTA_DAMAGE_FLAG_REFLECTION` or
+    /// ward-owned attack): never reflects damage back to `source` and never
+    /// triggers hero-owned attack/spell lifesteal or on-attack procs.
+    pub reflected: bool,
+    /// Whether this spell damage pierces Debuff Immunity (relevant for Pure spell damage).
+    pub pierces_immunity: bool,
+    /// Allegiance captured by a blockable spell projectile.
+    pub blockable_source_team: Option<dotaoss_proto::Team>,
+    pub proc: Option<AttackProc>,
+    /// What the attack's item procs let loose once it lands: its own blow only.
+    pub riders: Riders,
+    /// What the blow is besides an attack's own, where a rule answers to it.
+    pub category: Category,
+    /// Suppresses attack lifesteal on this blow (e.g. Flak Cannon secondary projectiles).
+    #[state_hash(ext = 0xB9)]
+    pub no_lifesteal: bool,
+    /// True only when Chaos Knight's Chaos Strike was the winning critical strike on this blow.
+    #[state_hash(ext = 0xBC)]
+    pub chaos_strike: bool,
+    /// Vendetta travels with the breaking attack independently of its attack modifier.
+    #[state_hash(ext = 0x88)]
+    pub vendetta: Option<VendettaStrike>,
+    #[state_hash(ext = 0x90)]
+    pub tidebringer: Option<TidebringerStrike>,
+    /// Item proc attributed to this blow for client `EventKind::ItemProc` projection.
+    #[state_hash(skip = "client item-proc event provenance")]
+    pub proc_item: Option<ItemId>,
+}
+
+impl Hit {
+    /// Constructs a plain spell hit with standard defaults.
+    pub const fn spell(
+        source: Option<Entity>,
+        inflictor: Option<Inflictor>,
+        target: Entity,
+        amount: i32,
+        kind: DamageKind,
+        damage_amp_bp: i32,
+    ) -> Self {
+        Self {
+            source,
+            inflictor,
+            target,
+            amount,
+            kind,
+            damage_amp_bp,
+            attack: false,
+            spell: true,
+            striker: None,
+            pierces: false,
+            uphill: false,
+            effect: HitEffect::None,
+            laid: Laid::NONE,
+            proc: None,
+            riders: Riders::NONE,
+            category: Category::Plain,
+            blockable_source_team: None,
+            removal: false,
+            spares: false,
+            reflected: false,
+            pierces_immunity: false,
+            no_lifesteal: false,
+            chaos_strike: false,
+            vendetta: None,
+            tidebringer: None,
+            proc_item: None,
+        }
+    }
+
+    /// Marks this blow so it does not break Blink Dagger or breakable consumables.
+    #[allow(dead_code)]
+    pub const fn with_no_cancel(self) -> Self {
+        self.with_flags(DamageFlags::NO_CANCEL)
+    }
+
+    /// Marks this blow so incoming damage amplification on the target does not scale it.
+    #[allow(dead_code)]
+    pub const fn with_ignore_incoming_amp(self) -> Self {
+        self.with_flags(DamageFlags::IGNORE_INCOMING_AMP)
+    }
+
+    /// Constructs a packet whose damage already includes a fraction of a point.
+    pub(crate) const fn spell_fixed(
+        source: Option<Entity>,
+        inflictor: Option<Inflictor>,
+        target: Entity,
+        amount: dotaoss_proto::Fixed,
+        kind: DamageKind,
+        damage_amp_bp: i32,
+    ) -> Self {
+        Self::spell(source, inflictor, target, amount.raw, kind, damage_amp_bp)
+            .with_effect(HitEffect::FractionalDamage)
+    }
+
+    pub(crate) fn reflected_fixed(
+        source: Option<Entity>,
+        target: Entity,
+        amount: dotaoss_proto::Fixed,
+        kind: DamageKind,
+        inflictor: Option<Inflictor>,
+    ) -> Self {
+        let mut hit = Self::spell_fixed(source, inflictor, target, amount, kind, rules::NOMINAL_BP)
+            .with_reactive();
+        hit.spell = false;
+        hit
+    }
+
+    pub(crate) fn spell_damage(
+        source: Option<Entity>,
+        inflictor: Option<Inflictor>,
+        target: Entity,
+        damage: dotaoss_core::Damage,
+        kind: DamageKind,
+        damage_amp_bp: i32,
+    ) -> Self {
+        let (amount, fraction) = damage.parts();
+        let mut hit = Self::spell(source, inflictor, target, amount, kind, damage_amp_bp);
+        hit.riders.damage_fraction = fraction;
+        hit
+    }
+
+    pub(crate) fn pierce(
+        source: Option<Entity>,
+        target: Entity,
+        amount: i32,
+        item: ItemId,
+        damage_amp_bp: i32,
+    ) -> Self {
+        Self {
+            spell: false,
+            proc_item: Some(item),
+            ..Self::spell(
+                source,
+                Some(Inflictor::Item(item)),
+                target,
+                amount,
+                DamageKind::Magical,
+                damage_amp_bp,
+            )
+        }
+        .with_flags(DamageFlags::NO_SPELL_AMPLIFICATION)
+    }
+
+    pub const fn structure_class_pct(self) -> Option<i32> {
+        match self.effect {
+            HitEffect::CreepBuildingAttack { class_pct } => Some(class_pct),
+            _ => self.laid.structure_class_pct,
+        }
+    }
+
+    pub const fn with_reactive(self) -> Self {
+        self.with_flags(
+            DamageFlags::REFLECTION
+                .union(DamageFlags::NO_LIFESTEAL)
+                .union(DamageFlags::NO_SPELL_LIFESTEAL),
+        )
+    }
+
+    /// Canonical non-lethal health cost (`HEALTH_COST | NON_LETHAL | NO_SPELL_AMPLIFICATION |
+    /// NO_SPELL_LIFESTEAL | IGNORES_BARRIERS`), mitigated by `kind` (e.g. MR for Magical).
+    pub const fn health_cost(
+        source: Option<Entity>,
+        inflictor: Option<Inflictor>,
+        target: Entity,
+        amount: i32,
+        kind: DamageKind,
+    ) -> Self {
+        let mut hit = Self::spell(source, inflictor, target, amount, kind, rules::NOMINAL_BP)
+            .with_flags(
+                DamageFlags::HEALTH_COST
+                    .union(DamageFlags::NON_LETHAL)
+                    .union(DamageFlags::NO_SPELL_AMPLIFICATION)
+                    .union(DamageFlags::NO_SPELL_LIFESTEAL)
+                    .union(DamageFlags::IGNORES_BARRIERS),
+            );
+        hit.spell = false;
+        hit
+    }
+
+    pub const fn with_flags(mut self, flags: DamageFlags) -> Self {
+        self.laid.damage_flags |= flags.bits();
+        self.removal |= flags.contains(DamageFlags::HPLOSS);
+        self.reflected |= flags.contains(DamageFlags::REFLECTION);
+        self.spares |= flags.contains(DamageFlags::NON_LETHAL);
+        self.no_lifesteal |= flags.contains(DamageFlags::NO_LIFESTEAL);
+        self
+    }
+
+    /// Unified orthogonal damage flags, merging `DamageFlags` bits with legacy bool fields.
+    pub const fn flags(self) -> DamageFlags {
+        let mut bits = self.laid.damage_flags;
+        if self.removal {
+            bits |= DamageFlags::HPLOSS.bits();
+        }
+        if self.reflected {
+            bits |= DamageFlags::REFLECTION.bits();
+        }
+        if self.spares {
+            bits |= DamageFlags::NON_LETHAL.bits();
+        }
+        if self.no_lifesteal {
+            bits |= DamageFlags::NO_LIFESTEAL.bits();
+        }
+        DamageFlags(bits)
+    }
+
+    const fn set_flag(&mut self, flag: DamageFlags, on: bool) {
+        if on {
+            self.laid.damage_flags |= flag.bits();
+        } else {
+            self.laid.damage_flags &= !flag.bits();
+        }
+    }
+
+    pub const fn with_effect(mut self, effect: HitEffect) -> Self {
+        self.effect = effect;
+        self
+    }
+
+    pub const fn with_pierces(mut self, pierces: bool) -> Self {
+        self.pierces = pierces;
+        self
+    }
+
+    pub const fn with_removal(mut self, removal: bool) -> Self {
+        self.removal = removal;
+        self.set_flag(DamageFlags::HPLOSS, removal);
+        self
+    }
+
+    pub const fn with_reflected(mut self, reflected: bool) -> Self {
+        self.reflected = reflected;
+        self.set_flag(DamageFlags::REFLECTION, reflected);
+        self
+    }
+
+    pub const fn with_spares(mut self, spares: bool) -> Self {
+        self.spares = spares;
+        self.set_flag(DamageFlags::NON_LETHAL, spares);
+        self
+    }
+
+    pub const fn with_no_lifesteal(mut self, no_lifesteal: bool) -> Self {
+        self.no_lifesteal = no_lifesteal;
+        self.set_flag(DamageFlags::NO_LIFESTEAL, no_lifesteal);
+        self
+    }
+
+    pub const fn with_pierces_immunity(mut self, pierces_immunity: bool) -> Self {
+        self.pierces_immunity = pierces_immunity;
+        self
+    }
+}
+
+const EMPTY_LAID_ITEM: u16 = u16::MAX;
+
+/// The items whose passive an attack's blow lays on the struck (Dota's
+/// attack modifiers), each item once.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
+pub struct Laid {
+    items: [u16; rules::INVENTORY_SLOTS],
+    pub potency: ItemPotency,
+    /// Packed [`DamageFlags`] carried by the enclosing [`Hit`].
+    pub(crate) damage_flags: u16,
+    /// Separate non-cooldown-gated magic resistance reduction item laid on this attack (Parasma).
+    pub mr_item: Option<ItemId>,
+    /// Captured class coefficient when a structure attack carries another effect.
+    pub(crate) structure_class_pct: Option<i32>,
+}
+
+impl Laid {
+    /// Nothing laid.
+    pub const NONE: Laid = Self::new(ItemPotency::FULL);
+
+    pub const fn new(potency: ItemPotency) -> Self {
+        Self {
+            items: [EMPTY_LAID_ITEM; rules::INVENTORY_SLOTS],
+            potency,
+            damage_flags: 0,
+            mr_item: None,
+            structure_class_pct: None,
+        }
+    }
+
+    /// The items, in the order they were added.
+    pub fn items(&self) -> impl Iterator<Item = ItemId> + '_ {
+        self.items
+            .iter()
+            .copied()
+            .filter(|&raw| raw != EMPTY_LAID_ITEM)
+            .map(ItemId)
+    }
+
+    /// Adds `item` unless it is in already; past an inventory's worth, none.
+    pub fn add(&mut self, item: ItemId) {
+        if item.0 == EMPTY_LAID_ITEM || self.items.contains(&item.0) {
+            return;
+        }
+        if let Some(free) = self.items.iter_mut().find(|slot| **slot == EMPTY_LAID_ITEM) {
+            *free = item.0;
+        }
+    }
+}
+
+impl Default for Laid {
+    fn default() -> Self {
+        Self::NONE
+    }
+}
+
+/// A blow that lays nothing or uses full potency keeps its existing hash.
+impl StateHash for Laid {
+    fn state_hash(&self, fnv: &mut Fnv) {
+        for item in self.items() {
+            item.0.state_hash(fnv);
+        }
+        if self.items[0] != EMPTY_LAID_ITEM && self.potency != ItemPotency::FULL {
+            u16::MAX.state_hash(fnv);
+            self.potency.state_hash(fnv);
+        }
+        if let Some(mr) = self.mr_item {
+            (u16::MAX - 1).state_hash(fnv);
+            mr.0.state_hash(fnv);
+        }
+        if let Some(class_pct) = self.structure_class_pct {
+            (u16::MAX - 2).state_hash(fnv);
+            class_pct.state_hash(fnv);
+        }
+        if self.damage_flags != 0 {
+            (u16::MAX - 3).state_hash(fnv);
+            self.damage_flags.state_hash(fnv);
+        }
+    }
+}
+
+/// What a blow is, where a rule answers to it: a damage block takes its share off an attack's own
+/// blow and off a cleave of one (Damage Block applies to cleave), off no other blow; the match
+/// tells which of its blows struck critically.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Specimen)]
+#[specimen(low = Plain, high = Cleave)]
+pub enum Category {
+    /// Anything but a cleave or a critical strike: a spell's, what rides with an attack, a splash.
+    #[default]
+    Plain,
+    /// What a cleave deals off an attack that landed.
+    Cleave,
+    /// An attack's own blow when it struck critically.
+    Critical,
+    /// Bonus damage emitted by an on-damage amplifier.
+    DamageBonus,
+}
+
+/// A plain blow hashes as one before the field was.
+impl StateHash for Category {
+    fn state_hash(&self, fnv: &mut Fnv) {
+        match self {
+            Category::Plain => {}
+            Category::Cleave => fnv.u8(1),
+            Category::Critical => fnv.u8(2),
+            Category::DamageBonus => fnv.u8(3),
+        }
+    }
+}
+
+/// An attack can carry a magical critical strike, chain lightning, and an ability damage bonus.
+pub const MAX_RIDERS: usize = 3;
+
+/// What an attack's procs let loose if it lands.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Specimen)]
+pub struct Riders {
+    items: [Option<Rider>; MAX_RIDERS],
+    pub shadow_realm: Option<(i32, i32)>,
+    pub no_cleave: bool,
+    pub serrated_shiv: bool,
+    pub echo_slow_item: Option<ItemId>,
+    /// Retaliate's answer, struck back at the attacker only if the attack hits.
+    pub retaliation: Option<Retaliation>,
+    /// The Q16.16 fraction of a scaled attack, separate from its hit effect.
+    pub damage_fraction: u16,
+    /// Whether the attacker qualified to Petrify when this attack began.
+    pub petrify_at_windup: Option<bool>,
+    /// Damage flag bits forwarded onto [`Landed`](crate::game::Landed) for post-hit consumers.
+    pub(crate) landed_flags: u16,
+}
+
+/// Retaliate's answer to an attack: who strikes back, and for how much.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
+pub struct Retaliation {
+    pub holder: Entity,
+    pub damage: i32,
+}
+
+/// A proc an attack carries to impact.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
+pub struct Rider {
+    /// The item or ability that added this proc.
+    pub inflictor: Inflictor,
+    pub kind: RiderKind,
+}
+
+/// What a proc lets loose where its attack lands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
+pub enum RiderKind {
+    /// `damage` magical damage on the struck, amplified by `amp_bp` as captured at the swing: a
+    /// critical strike landed as magic (Revenant's Brooch's Phantom Critical).
+    Magic { damage: i32, amp_bp: i32 },
+    /// A bolt of lightning that strikes the struck and leaps on (Maelstrom's Chain Lightning).
+    Chain,
+}
+
+impl Riders {
+    /// Nothing let loose.
+    pub const NONE: Riders = Riders {
+        items: [None; MAX_RIDERS],
+        shadow_realm: None,
+        no_cleave: false,
+        serrated_shiv: false,
+        echo_slow_item: None,
+        retaliation: None,
+        damage_fraction: 0,
+        petrify_at_windup: None,
+        landed_flags: 0,
+    };
+
+    /// The procs, in the order they went off.
+    pub fn iter(&self) -> impl Iterator<Item = Rider> + '_ {
+        self.items.iter().flatten().copied()
+    }
+
+    /// Whether a blow it lets loose is amplified.
+    pub fn amplified(&self) -> bool {
+        self.iter().any(|rider| {
+            matches!(rider.kind, RiderKind::Magic { amp_bp, .. } if amp_bp != rules::NOMINAL_BP)
+        })
+    }
+
+    /// Adds a proc; an attack holds at most one of each kind, so there is always room.
+    pub fn add(&mut self, rider: Rider) {
+        let free = self.items.iter_mut().find(|slot| slot.is_none());
+        *free.expect("an attack carries one proc of each kind at most") = Some(rider);
+    }
+}
+
+/// Only the procs carried: an attack that carries none hashes as one before the field was.
+impl StateHash for Riders {
+    fn state_hash(&self, fnv: &mut Fnv) {
+        if let Some((damage, amp_bp)) = self.shadow_realm {
+            fnv.u8(0xBC);
+            damage.state_hash(fnv);
+            amp_bp.state_hash(fnv);
+        }
+        if let Some(Retaliation { holder, damage }) = self.retaliation {
+            fnv.u8(0xBD);
+            holder.state_hash(fnv);
+            damage.state_hash(fnv);
+        }
+        if self.no_cleave {
+            fnv.u8(0xBE);
+        }
+        if self.serrated_shiv {
+            fnv.u8(0xBF);
+        }
+        if let Some(item) = self.echo_slow_item {
+            fnv.u8(0xC0);
+            item.state_hash(fnv);
+        }
+        if self.damage_fraction != 0 {
+            fnv.u8(0xC1);
+            self.damage_fraction.state_hash(fnv);
+        }
+        if let Some(eligible) = self.petrify_at_windup {
+            fnv.u8(0xC2);
+            eligible.state_hash(fnv);
+        }
+        if self.landed_flags != 0 {
+            fnv.u8(0xC3);
+            self.landed_flags.state_hash(fnv);
+        }
+        for rider in self.iter() {
+            match rider.inflictor {
+                Inflictor::Item(item) => item.state_hash(fnv),
+                Inflictor::Ability(ability) => {
+                    u16::MAX.state_hash(fnv);
+                    ability.state_hash(fnv);
+                }
+                Inflictor::MapRule(rule) => {
+                    (u16::MAX - 1).state_hash(fnv);
+                    (rule as u8).state_hash(fnv);
+                }
+            }
+            match rider.kind {
+                RiderKind::Magic { damage, amp_bp } => {
+                    fnv.u8(0);
+                    damage.state_hash(fnv);
+                    amp_bp.state_hash(fnv);
+                }
+                RiderKind::Chain => fnv.u8(1),
+            }
+        }
+    }
+}
+
+/// What a blow does besides its damage.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Specimen)]
+#[specimen(low = None, high = Requiem)]
+pub enum HitEffect {
+    /// Nothing.
+    None,
+    /// The hit amount is expressed in raw fixed-point health.
+    FractionalDamage,
+    /// A previously mitigated False Promise ledger payout.
+    PromiseSettlement,
+    /// A previously mitigated Prophet's Pendulum delayed debt pulse.
+    PendulumRepayment,
+    /// The partner's share of one paid Fling hit.
+    FlingShare,
+    /// Finishes a target below the health threshold after the ordinary hit resolves.
+    ExecuteBelowHealth {
+        percent: i32,
+    },
+    /// Unscaled attack damage against a structure, rounded after mitigation.
+    CreepBuildingAttack {
+        class_pct: i32,
+    },
+    /// Adds `stack_damage` per Shadowraze stack the source already holds on
+    /// the target, and stacks one more on a target that takes damage and
+    /// survives. `stack_damage` is the cast level's
+    /// [`rules::RAZE_STACK_DAMAGE`] and the caster's talent, as the raze went
+    /// off.
+    ///
+    /// [`rules::RAZE_STACK_DAMAGE`]: dotaoss_core::rules::RAZE_STACK_DAMAGE
+    Shadowraze {
+        stack_damage: i32,
+        slow_pct: u8,
+    },
+    /// Frightens, slows and tears the magic resistance (by `fear.tear_pct`, none since 7.42) of
+    /// a target that takes damage and survives: `fear.first` ticks for the requiem's first
+    /// line, `fear.line` more for each further one, up to `fear.most`. `level` is the
+    /// requiem's, from zero. Returning Scepter lines also heal their caster by `heal_pct`%
+    /// of actual damage dealt.
+    Requiem {
+        level: u8,
+        fear: Fear,
+        heal_pct: i32,
+        /// Returning RequiemLine entity that accumulates heal for arrival at SF.
+        line: Option<Entity>,
+    },
+    /// Stuns a target that survives for `ticks`, whether or not the blow
+    /// took any health: a neutral's bolt that does no damage still holds.
+    Stun {
+        ticks: u32,
+    },
+    /// Roots a target that survives for `ticks`, the same way.
+    Root {
+        ticks: u32,
+    },
+    /// Heals the source by the blow's full damage, one bite of a dismember.
+    Dismember,
+    InkSwellHeal {
+        ally: Entity,
+        heal_bp: i32,
+    },
+    /// A shot of the fountain's Fountain Damage: before it deals anything it
+    /// stacks one more [`ModifierKind::FountainDamage`] on a target it did not
+    /// miss, and deals `stack_damage` more by every stack, the new one too.
+    ///
+    /// [`ModifierKind::FountainDamage`]: dotaoss_core::ModifierKind::FountainDamage
+    FountainDamage {
+        stack_damage: i32,
+    },
+    /// Viper's Poison Attack orb riding on an attack projectile.
+    PoisonAttack {
+        level: u8,
+        shard: bool,
+    },
+    /// Bounty Hunter's Jinada and/or Shadow Walk invisibility-break stun riding on a swing.
+    BountyHunterStrike {
+        jinada_level: Option<u8>,
+        wind_walk_stun_ticks: u16,
+    },
+    /// Drow Ranger's Frost Arrows orb riding on an attack projectile (optionally combined with Marksmanship).
+    FrostArrows {
+        level: u8,
+        scepter: bool,
+        ignore_base_armor: bool,
+    },
+    /// Drow Ranger's Marksmanship proc (pierces target's positive base armor).
+    Marksmanship,
+    /// Abaddon Scepter Mist Coil instant attack (does not trigger Cleave).
+    MistCoilAttack,
+    /// Omniknight's Hammer of Purity attack modifier riding on a swing.
+    HammerOfPurity {
+        level: u8,
+    },
+    /// Jakiro's Liquid Fire orb riding on an attack projectile.
+    LiquidFire {
+        level: u8,
+    },
+    /// Jakiro's Liquid Ice orb riding on an attack projectile.
+    LiquidIce {
+        level: u8,
+    },
+    /// Jakiro's Double Trouble second attack projectile (ignores Damage Block).
+    DoubleTrouble,
+    /// Tusk's Walrus PUNCH! autocast or L25 passive proc riding on an attack.
+    WalrusPunch {
+        air_ticks: u32,
+    },
+    /// Snapfire's Lil' Shredder armor-shredding shot riding on an attack projectile.
+    LilShredder {
+        armor_tenths: i16,
+        armor_ticks: u32,
+    },
+    /// Huskar's Burning Spear orb riding on an attack projectile.
+    BurningSpear {
+        level: u8,
+    },
+    /// Ancient Apparition's Chilling Touch orb riding on an attack projectile.
+    ChillingTouch {
+        level: u8,
+    },
+    /// Doom's Infernal Blade orb riding on a melee attack.
+    InfernalBlade {
+        level: u8,
+    },
+    /// The magical bonus carried by an empowered Celestial Quiver attack.
+    CelestialQuiver {
+        damage: i32,
+        amp_bp: i32,
+    },
+    /// Silencer's Glaives of Wisdom orb riding on an attack projectile.
+    GlaivesOfWisdom {
+        level: u8,
+        bounce_left: u8,
+    },
+    /// Outworld Destroyer's Arcane Orb bonus Pure damage riding on an attack projectile.
+    ArcaneOrb {
+        bonus_damage: i32,
+    },
+    /// Carries the Time Lock chain depth through delayed attack resolution.
+    TimeLockFollowUp {
+        depth: u8,
+    },
+    /// Clinkz's Searing Arrows orb riding on an attack projectile.
+    SearingArrows {
+        bonus_damage: i32,
+        multishot: bool,
+    },
+    /// Templar Assassin's Meld strike: reduces armor before attack damage, deals bonus Physical
+    /// damage, and optionally bashes (L25R talent).
+    Meld {
+        bonus_damage: i32,
+        armor_reduction: i16,
+        debuff_ticks: u16,
+        bash_ticks: u16,
+    },
+    /// The landed swing carries a Treant Leech Seed.
+    LeechSeed {
+        level: u8,
+    },
+    /// Enchantress's Impetus orb riding on an attack projectile.
+    Impetus {
+        level: u8,
+        from: dotaoss_proto::Vec2,
+    },
+    WukongSoldier {
+        at: dotaoss_proto::Vec2,
+        spawned_at: Option<u32>,
+    },
+    FervorShard,
+    WildAxes {
+        amp: i16,
+        duration: u32,
+    },
+    CatchyLick {
+        rank: u8,
+    },
+    /// The bonus from stacks present before the application damage was queued.
+    StickyNapalmApplication {
+        bonus: i32,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct VendettaStrike {
+    pub bonus_damage: i32,
+    pub break_ticks: u32,
+}
+
+impl HitEffect {
+    /// Whether it lands on a target that survives a blow taking nothing off
+    /// it.
+    pub const fn holds(self) -> bool {
+        matches!(self, HitEffect::Stun { .. } | HitEffect::Root { .. })
+    }
+}
+
+/// How long a requiem line holds what it burns, and how much magic resistance it tears. Set as
+/// the requiem is let go, talents included.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct Fear {
+    /// Ticks the first line holds a unit.
+    pub first: u32,
+    /// Ticks each further line adds.
+    pub line: u32,
+    /// The most ticks the hold reaches.
+    pub most: u32,
+    /// Percent added to the share of magic damage a crossed unit lets through: the requiem's
+    /// torn resistance, none since 7.42 and kept to be offered again.
+    pub tear_pct: i32,
+}
+impl HitEffect {
+    fn hash_shadowraze(fnv: &mut Fnv, stack_damage: i32, slow_pct: u8) {
+        fnv.u8(1);
+        stack_damage.state_hash(fnv);
+        if slow_pct != 0 {
+            fnv.u8(0xB7);
+            slow_pct.state_hash(fnv);
+        }
+    }
+
+    fn hash_requiem(fnv: &mut Fnv, level: u8, fear: Fear, heal_pct: i32, line: Option<Entity>) {
+        fnv.u8(2);
+        level.state_hash(fnv);
+        fear.state_hash(fnv);
+        if heal_pct != 0 || line.is_some() {
+            fnv.u8(0xB8);
+            heal_pct.state_hash(fnv);
+            line.state_hash(fnv);
+        }
+    }
+}
+
+impl StateHash for HitEffect {
+    fn state_hash(&self, fnv: &mut Fnv) {
+        match self {
+            HitEffect::None => fnv.u8(0),
+            HitEffect::FractionalDamage => fnv.u8(0x34),
+            HitEffect::PromiseSettlement => fnv.u8(0xB2),
+            HitEffect::FlingShare => fnv.u8(0xB3),
+            HitEffect::PendulumRepayment => fnv.u8(0xB4),
+            HitEffect::ExecuteBelowHealth { percent } => {
+                fnv.u8(0xB5);
+                percent.state_hash(fnv);
+            }
+            HitEffect::CreepBuildingAttack { class_pct } => {
+                fnv.u8(0xF0);
+                class_pct.state_hash(fnv);
+            }
+            HitEffect::InkSwellHeal { ally, heal_bp } => {
+                fnv.u8(0x37);
+                ally.state_hash(fnv);
+                heal_bp.state_hash(fnv);
+            }
+            HitEffect::Shadowraze {
+                stack_damage,
+                slow_pct,
+            } => Self::hash_shadowraze(fnv, *stack_damage, *slow_pct),
+            HitEffect::Requiem {
+                level,
+                fear,
+                heal_pct,
+                line,
+            } => Self::hash_requiem(fnv, *level, *fear, *heal_pct, *line),
+            HitEffect::Stun { ticks } => {
+                fnv.u8(3);
+                ticks.state_hash(fnv);
+            }
+            HitEffect::Root { ticks } => {
+                fnv.u8(4);
+                ticks.state_hash(fnv);
+            }
+            HitEffect::Dismember => fnv.u8(5),
+            HitEffect::FountainDamage { stack_damage } => {
+                fnv.u8(6);
+                stack_damage.state_hash(fnv);
+            }
+            HitEffect::LeechSeed { level } => {
+                fnv.u8(0x30);
+                level.state_hash(fnv);
+            }
+            HitEffect::WukongSoldier { at, spawned_at } => {
+                fnv.u8(0x40);
+                at.state_hash(fnv);
+                spawned_at.state_hash(fnv);
+            }
+            HitEffect::FervorShard => fnv.u8(0x41),
+            HitEffect::PoisonAttack { level, shard } => {
+                fnv.u8(7);
+                level.state_hash(fnv);
+                shard.state_hash(fnv);
+            }
+            HitEffect::BountyHunterStrike {
+                jinada_level,
+                wind_walk_stun_ticks,
+            } => {
+                fnv.u8(8);
+                jinada_level.state_hash(fnv);
+                wind_walk_stun_ticks.state_hash(fnv);
+            }
+            HitEffect::FrostArrows {
+                level,
+                scepter,
+                ignore_base_armor,
+            } => {
+                fnv.u8(9);
+                level.state_hash(fnv);
+                scepter.state_hash(fnv);
+                ignore_base_armor.state_hash(fnv);
+            }
+            HitEffect::Marksmanship => fnv.u8(10),
+            HitEffect::MistCoilAttack => fnv.u8(11),
+            HitEffect::HammerOfPurity { level } => {
+                fnv.u8(12);
+                level.state_hash(fnv);
+            }
+            HitEffect::LiquidFire { level } => {
+                fnv.u8(13);
+                level.state_hash(fnv);
+            }
+            HitEffect::LiquidIce { level } => {
+                fnv.u8(14);
+                level.state_hash(fnv);
+            }
+            HitEffect::DoubleTrouble => fnv.u8(15),
+            HitEffect::WalrusPunch { air_ticks } => {
+                fnv.u8(16);
+                air_ticks.state_hash(fnv);
+            }
+            HitEffect::LilShredder {
+                armor_tenths,
+                armor_ticks,
+            } => {
+                fnv.u8(17);
+                armor_tenths.state_hash(fnv);
+                armor_ticks.state_hash(fnv);
+            }
+            HitEffect::BurningSpear { level } => {
+                fnv.u8(18);
+                level.state_hash(fnv);
+            }
+            HitEffect::ChillingTouch { level } => {
+                fnv.u8(19);
+                level.state_hash(fnv);
+            }
+            HitEffect::InfernalBlade { level } => {
+                fnv.u8(20);
+                level.state_hash(fnv);
+            }
+            HitEffect::CelestialQuiver { damage, amp_bp } => {
+                fnv.u8(0x62);
+                damage.state_hash(fnv);
+                amp_bp.state_hash(fnv);
+            }
+            HitEffect::GlaivesOfWisdom { level, bounce_left } => {
+                fnv.u8(0x65);
+                level.state_hash(fnv);
+                bounce_left.state_hash(fnv);
+            }
+            HitEffect::ArcaneOrb { bonus_damage } => {
+                fnv.u8(0x69);
+                bonus_damage.state_hash(fnv);
+            }
+            HitEffect::TimeLockFollowUp { depth } => {
+                fnv.u8(0x73);
+                depth.state_hash(fnv);
+            }
+            HitEffect::SearingArrows {
+                bonus_damage,
+                multishot,
+            } => {
+                fnv.u8(0x74);
+                bonus_damage.state_hash(fnv);
+                multishot.state_hash(fnv);
+            }
+            HitEffect::Meld {
+                bonus_damage,
+                armor_reduction,
+                debuff_ticks,
+                bash_ticks,
+            } => {
+                fnv.u8(0x78);
+                bonus_damage.state_hash(fnv);
+                armor_reduction.state_hash(fnv);
+                debuff_ticks.state_hash(fnv);
+                bash_ticks.state_hash(fnv);
+            }
+            HitEffect::Impetus { level, from } => {
+                fnv.u8(0x29);
+                level.state_hash(fnv);
+                from.state_hash(fnv);
+            }
+            HitEffect::WildAxes { amp, duration } => {
+                fnv.u8(0x48);
+                amp.state_hash(fnv);
+                duration.state_hash(fnv);
+            }
+            HitEffect::CatchyLick { rank } => {
+                fnv.u8(0x5D);
+                rank.state_hash(fnv);
+            }
+            HitEffect::StickyNapalmApplication { bonus } => {
+                fnv.u8(0x5E);
+                bonus.state_hash(fnv);
+            }
+        }
+    }
+}
+
+/// A conditional attack bonus captured at the attack point, independent of spell effects.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct AttackProc {
+    pub inflictor: Inflictor,
+    pub bonus_damage: i32,
+    pub modifier: Option<dotaoss_core::ModifierKind>,
+    pub ticks: u32,
+    /// Modifier immunity policy; unrelated to an attack's cannot-miss flag.
+    pub pierces: dotaoss_core::Pierces,
+}
+/// Tidebringer's attack bonus, applied only to a connected swing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct TidebringerStrike {
+    pub bonus_damage: i32,
+    pub armor_pierce_pct: i32,
+}
+
+impl TidebringerStrike {
+    pub fn scaled(self, base: i32, crit_pct: i32, class_pct: i32) -> Self {
+        let scale = |damage| damage * crit_pct / 100 * class_pct / 100;
+        Self {
+            bonus_damage: scale(base + self.bonus_damage) - scale(base),
+            ..self
+        }
+    }
+}

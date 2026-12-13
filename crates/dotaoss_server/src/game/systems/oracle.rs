@@ -1,0 +1,924 @@
+//! Oracle (`npc_dota_hero_oracle`) abilities: Fortune's End, Fate's Edict,
+//! Purifying Flames, Rain of Destiny (Shard), Diviner's Deck (Scepter),
+//! False Promise, and Prognosticate (Innate).
+
+use dotaoss_core::{BarrierKind, Dispel as CoreDispel, ModFlags, ModifierKind, StatDelta, rules};
+use dotaoss_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Team, Vec2};
+
+use crate::engine::{Specimen, StateHash};
+use crate::game::{
+    Dispel, DispelPower, Entity, FortunesEndImpact, Hit, Landed, Modifier, Purpose, RemovalReason,
+    Stream, TrackingPayload, TrackingProjectile, World, wire_id,
+};
+use crate::game::{ModifierRuntime, PromiseLedger};
+use dotaoss_core::heroes::oracle::data::{
+    ORACLE_DIVINERS_DECK_V, ORACLE_FALSE_PROMISE_V, ORACLE_FATES_EDICT_V, ORACLE_FORTUNES_END_V,
+    ORACLE_PURIFYING_FLAMES_V, ORACLE_RAIN_OF_DESTINY_V,
+};
+
+/// Bounded DoS caps for Oracle runtime state.
+pub const MAX_ORACLE_CHANNELS: usize = 16;
+pub const MAX_RAIN_ZONES: usize = 16;
+pub const MAX_DIVINERS_DECKS: usize = 16;
+pub const MAX_CONSTANT_PURGE_TARGETS: usize = 64;
+
+/// Rain of Destiny aura linger duration (0.5s = 15 ticks).
+const RAIN_LINGER_TICKS: u32 = 15;
+
+/// Diviner's Deck Tarot Card identifiers.
+pub const CARD_DEATH: u8 = 0;
+pub const CARD_THE_FOOL: u8 = 1;
+pub const CARD_THE_WORLD: u8 = 2;
+pub const CARD_THE_LOVERS: u8 = 3;
+pub const CARD_THE_TOWER: u8 = 4;
+const CARD_COUNT: u32 = 5;
+
+fn roll_next_tarot_card(cards: &mut Stream, exclude: u8) -> u8 {
+    let index = cards.below(CARD_COUNT - 1) as u8;
+    if index >= exclude { index + 1 } else { index }
+}
+
+/// Active Fortune's End channel tracking the cast instance, target, and start tick.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct FortunesEndChannel {
+    pub caster: Entity,
+    pub instance: u32,
+    pub target: Entity,
+    pub level: u8,
+    pub started_tick: u32,
+}
+
+/// Active Rain of Destiny ground zone (Shard).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct RainOfDestinyZone {
+    pub caster: Entity,
+    pub team: Team,
+    pub center: Vec2,
+    pub radius: i32,
+    pub remaining_ticks: u32,
+    pub tick_rate: u32,
+    pub elapsed_ticks: u32,
+    pub dmg_per_sec: i32,
+    pub heal_amp: i16,
+}
+
+/// A finished Promise waiting for a target to become vulnerable.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct PromiseSettlement {
+    pub target: Entity,
+    pub caster: Option<Entity>,
+    ledger: PromiseLedger,
+}
+
+/// Active Diviner's Deck Tarot Card rotation on a Scepter-holding unit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct DivinersDeckState {
+    pub unit: Entity,
+    pub current_card: u8,
+    pub next_card: u8,
+    pub ticks_left: u32,
+    pub tower_cd_ticks: u32,
+}
+
+/// Match-scoped Oracle runtime state. Contributes zero bytes to `StateHash` when empty.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Specimen, StateHash)]
+#[state_hash(ext = 0x7f)]
+pub struct OracleState {
+    pub channels: Vec<FortunesEndChannel>,
+    pub false_promises: Vec<PromiseSettlement>,
+    pub decks: Vec<DivinersDeckState>,
+    pub constant_purge_targets: Vec<Entity>,
+}
+
+impl OracleState {
+    pub fn is_idle(&self) -> bool {
+        let Self {
+            channels,
+            false_promises,
+            decks,
+            constant_purge_targets,
+        } = self;
+        channels.is_empty()
+            && false_promises.is_empty()
+            && decks.is_empty()
+            && constant_purge_targets.is_empty()
+    }
+}
+/// Maps a Diviner's Deck card index (`0..5`) to its registered `EffectId`.
+#[must_use]
+pub const fn deck_card_effect(card: u8) -> EffectId {
+    match card {
+        CARD_DEATH => EffectId::ORACLE_DECK_DEATH,
+        CARD_THE_FOOL => EffectId::ORACLE_DECK_THE_FOOL,
+        CARD_THE_WORLD => EffectId::ORACLE_DECK_THE_WORLD,
+        CARD_THE_LOVERS => EffectId::ORACLE_DECK_THE_LOVERS,
+        _ => EffectId::ORACLE_DECK_THE_TOWER,
+    }
+}
+
+fn is_diviners_deck_effect(effect: EffectId) -> bool {
+    matches!(
+        effect,
+        EffectId::ORACLE_DECK_DEATH
+            | EffectId::ORACLE_DECK_THE_FOOL
+            | EffectId::ORACLE_DECK_THE_WORLD
+            | EffectId::ORACLE_DECK_THE_LOVERS
+            | EffectId::ORACLE_DECK_THE_TOWER
+    )
+}
+
+impl World {
+    /// Q — Fortune's End: starts channeling on an ally or enemy unit.
+    pub(crate) fn fortunes_end_begins(
+        &mut self,
+        caster: Entity,
+        target: Target,
+    ) -> Option<crate::game::CooldownAdjust> {
+        let uc = self.validate_unit_cast(caster, AbilityId::FORTUNES_END, target, None, false)?;
+        let level = self.carried_level(caster, AbilityId::FORTUNES_END).max(1);
+        let instance = self.current_cast_instance();
+        self.oracle
+            .channels
+            .retain(|c| !(c.caster == caster && c.instance == instance));
+        if self.oracle.channels.len() < MAX_ORACLE_CHANNELS {
+            self.oracle.channels.push(FortunesEndChannel {
+                caster,
+                instance,
+                target: uc.target,
+                level,
+                started_tick: self.tick,
+            });
+        }
+        Some(crate::game::CooldownAdjust::None)
+    }
+
+    /// Q — Fortune's End: per-tick channel maintenance.
+    pub(crate) fn fortunes_end_holds(&mut self, caster: Entity, _target: Target) -> bool {
+        if !self.alive(caster) {
+            return false;
+        }
+        let instance = self.current_cast_instance();
+        self.oracle.channels.iter().any(|channel| {
+            channel.caster == caster && channel.instance == instance && self.alive(channel.target)
+        })
+    }
+
+    /// Q — Fortune's End: releases a shared `TrackingProjectile` bolt on channel end/cancel.
+    pub(crate) fn fortunes_end_release(&mut self, caster: Entity, _target: Target) {
+        let instance = self.current_cast_instance();
+        let Some(idx) = self
+            .oracle
+            .channels
+            .iter()
+            .position(|c| c.caster == caster && c.instance == instance)
+        else {
+            return;
+        };
+        let ch = self.oracle.channels.remove(idx);
+        let lvl_idx = usize::from(ch.level.saturating_sub(1)).min(3);
+        let data = &ORACLE_FORTUNES_END_V;
+        let max_ch = self.lv_ticks(caster, &data.channel_time, lvl_idx).max(1);
+        let min_root = self.lv_ticks(caster, &data.minimum_purge_duration, lvl_idx);
+        let max_root = self.lv_ticks(caster, &data.maximum_purge_duration, lvl_idx);
+        let elapsed = self.tick.saturating_sub(ch.started_tick).min(max_ch);
+        let span = max_root.saturating_sub(min_root);
+        let root_ticks =
+            min_root + ((u64::from(span) * u64::from(elapsed)) / u64::from(max_ch)) as u32;
+        let speed = self.lv_int(caster, &data.bolt_speed, lvl_idx).max(1);
+        let dmg = self.lv_int(caster, &data.damage, lvl_idx);
+        let radius = self.lv_int(caster, &data.radius, lvl_idx);
+        let purge_constantly = self.lv_int(caster, &data.purge_constantly, lvl_idx) > 0;
+        let from = self.pos(caster).unwrap_or(Vec2::ZERO);
+        let source_team = self.team.get(caster).copied().unwrap_or(Team::Neutral);
+        self.spawn_tracking_projectile(
+            from,
+            source_team,
+            TrackingProjectile {
+                owner: caster,
+                target: ch.target,
+                last_pos: self.pos(ch.target).unwrap_or(from),
+                speed,
+                disjointable: false,
+                payload: TrackingPayload::FortunesEnd(FortunesEndImpact {
+                    damage: dmg,
+                    damage_amp_bp: self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical),
+                    root_ticks,
+                    radius,
+                    purge_constantly,
+                    reflected: self.running_reflected_cast(),
+                    source_team,
+                }),
+            },
+        );
+    }
+
+    /// Resolves a Fortune's End `TrackingProjectile` arrival: Basic Dispel debuffs on allies in
+    /// AoE, Magical nuke + Basic Dispel buffs + Root on enemies in AoE.
+    pub(crate) fn impact_fortunes_end_projectile(
+        &mut self,
+        missile: Entity,
+        proj: TrackingProjectile,
+        impact: FortunesEndImpact,
+    ) {
+        let ability = AbilityId::FORTUNES_END;
+        let impact_pos = if self.alive(proj.target) {
+            self.pos(proj.target).unwrap_or(proj.last_pos)
+        } else {
+            proj.last_pos
+        };
+        self.emit_projectile_landed(
+            missile,
+            Inflictor::Ability(ability),
+            proj.owner,
+            proj.target,
+            impact_pos,
+        );
+        let reach = self.widened_of(proj.owner, impact.radius);
+        let candidates = self.candidates();
+        let mut targets: Vec<_> = self
+            .near(proj.owner, impact_pos, reach, &candidates)
+            .filter(|&target| self.fortunes_end_reaches(target, impact_pos, reach))
+            .collect();
+        targets.sort_unstable();
+        for target in targets {
+            if self.team.get(target) == Some(&impact.source_team) {
+                self.dispel(target, Dispel::Debuffs, DispelPower::Basic);
+            } else {
+                self.apply_fortunes_end_enemy(
+                    Hit {
+                        reflected: impact.reflected,
+                        ..Hit::spell(
+                            Some(proj.owner),
+                            Some(Inflictor::Ability(ability)),
+                            target,
+                            impact.damage,
+                            DamageKind::Magical,
+                            impact.damage_amp_bp,
+                        )
+                    },
+                    impact.root_ticks,
+                    impact.purge_constantly,
+                );
+            }
+        }
+    }
+
+    fn fortunes_end_reaches(&self, target: Entity, center: Vec2, reach: Fixed) -> bool {
+        self.alive(target)
+            && !self.is_out_of_world(target)
+            && self.kind.get(target).is_some_and(|&kind| {
+                let def = dotaoss_core::kind_def(kind);
+                def.struck_by_area_spells && def.selectable
+            })
+            && self.pos(target).is_some_and(|pos| {
+                let hull = self.hull.get(target).map_or(Fixed::ZERO, |hull| hull.bound);
+                pos.within(center, reach + hull)
+            })
+    }
+
+    fn apply_fortunes_end_enemy(&mut self, hit: Hit, root_ticks: u32, purge_constantly: bool) {
+        let enemy = hit.target;
+        let caster = hit.source;
+        self.hits.push_back(hit);
+        if !self.blocks_instant_effect(enemy, false) {
+            self.dispel(enemy, Dispel::Buffs, DispelPower::Basic);
+        }
+        if root_ticks > 0 {
+            let root_mod = ModifierKind::state(EffectId::ORACLE_FORTUNES_END, ModFlags::NONE);
+            self.put_modifier(
+                enemy,
+                Modifier::new(
+                    root_mod,
+                    caster,
+                    Some(Inflictor::Ability(AbilityId::FORTUNES_END)),
+                    Some(root_ticks),
+                )
+                .with_extra(crate::game::ModifierExtra {
+                    runtime: purge_constantly.then_some(ModifierRuntime::FortunesEndPurge),
+                    ..Default::default()
+                }),
+            );
+            if purge_constantly
+                && !self.oracle.constant_purge_targets.contains(&enemy)
+                && self.oracle.constant_purge_targets.len() < MAX_CONSTANT_PURGE_TARGETS
+            {
+                self.oracle.constant_purge_targets.push(enemy);
+            }
+            self.ensure_stats(enemy);
+        }
+    }
+
+    /// W — Fate's Edict: disarms and grants 100% Magic Resistance to either an ally or an enemy.
+    pub(crate) fn cast_fates_edict(
+        &mut self,
+        caster: Entity,
+        level: usize,
+        target: Target,
+    ) -> bool {
+        let Some(uc) = self.validate_unit_cast(caster, AbilityId::FATES_EDICT, target, None, false)
+        else {
+            return false;
+        };
+        let on = uc.target;
+        let ally = !self.foes(caster, on);
+        let idx = level.min(3);
+        let data = &ORACLE_FATES_EDICT_V;
+        let dur = self.lv_ticks(caster, &data.duration, idx);
+        let effect = if ally {
+            EffectId::ORACLE_FATES_EDICT_RESISTANCE
+        } else {
+            EffectId::ORACLE_FATES_EDICT
+        };
+        let mod_kind = ModifierKind::stat_mod(
+            effect,
+            self.laid_stat(effect, caster, idx).delta,
+            ModFlags::NONE,
+        );
+        self.apply_ability_stat_mod(
+            on,
+            mod_kind,
+            Some(caster),
+            AbilityId::FATES_EDICT,
+            Some(dur),
+        );
+        true
+    }
+
+    /// E — Purifying Flames: instant Magical nuke (non-lethal on allies, +25% enemy damage with
+    /// L15L talent) followed by stackable healing every 0.1 seconds.
+    pub(crate) fn cast_purifying_flames(
+        &mut self,
+        caster: Entity,
+        level: usize,
+        target: Target,
+    ) -> bool {
+        let Some(uc) =
+            self.validate_unit_cast(caster, AbilityId::PURIFYING_FLAMES, target, None, false)
+        else {
+            return false;
+        };
+        let on = uc.target;
+        let ally = !self.foes(caster, on);
+        let idx = level.min(3);
+        let data = &ORACLE_PURIFYING_FLAMES_V;
+        let base_dmg = self.lv_int(caster, &data.damage, idx);
+        let dmg = if ally {
+            base_dmg
+        } else {
+            let mult_milli = self.lv(caster, &data.damage_modifier, idx).0.max(1000);
+            ((i64::from(base_dmg) * i64::from(mult_milli)) / 1000) as i32
+        };
+        let heal_per_sec = self.lv_int(caster, &data.heal_per_second, idx);
+        let dur = self.lv_ticks(caster, &data.duration, idx);
+        let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
+        self.hits.push_back(Hit {
+            spares: ally,
+            reflected: self.running_reflected_cast(),
+            ..Hit::spell(
+                Some(caster),
+                Some(Inflictor::Ability(AbilityId::PURIFYING_FLAMES)),
+                on,
+                dmg,
+                DamageKind::Magical,
+                amp,
+            )
+        });
+        let interval = self.lv_ticks(caster, &data.tick_rate, idx).max(1);
+        self.apply_ability_stat_mod(
+            on,
+            ModifierKind::Periodic {
+                effect: EffectId::ORACLE_PURIFYING_FLAMES,
+                flags: ModFlags::NONE,
+                interval_ticks: interval as u16,
+                amount: Fixed::from_ratio(
+                    heal_per_sec * interval as i32,
+                    rules::TICKS_PER_SECOND as i32,
+                )
+                .raw,
+                kind: DamageKind::Magical,
+                is_heal: true,
+                delta: dotaoss_core::PeriodicStats::ZERO,
+                lethal: false,
+                since: self.tick,
+            },
+            Some(caster),
+            AbilityId::PURIFYING_FLAMES,
+            Some(dur),
+        );
+        true
+    }
+
+    /// D — Rain of Destiny (Aghanim's Shard): ground zone healing allies (+15% heal amp) and
+    /// damaging enemies (-15% heal amp) every second.
+    pub(crate) fn cast_rain_of_destiny(&mut self, caster: Entity, target: Target) -> bool {
+        let Some((_, aim, _)) =
+            self.validate_point_cast(caster, AbilityId::RAIN_OF_DESTINY, target, None)
+        else {
+            return false;
+        };
+        let data = &ORACLE_RAIN_OF_DESTINY_V;
+        let radius = self.lv_int(caster, &data.radius, 0);
+        let duration = self.lv_ticks(caster, &data.duration, 0);
+        let tick_rate = self.lv_ticks(caster, &data.tick_rate, 0).max(1);
+        let dmg_per_sec = self.lv_int(caster, &data.damage, 0);
+        let heal_amp = self
+            .laid_stat(EffectId::ORACLE_RAIN_OF_DESTINY, caster, 0)
+            .delta
+            .heal_amp_pct;
+        let team = self.team.get(caster).copied().unwrap_or(Team::Radiant);
+        self.register_owned_record(RainOfDestinyZone {
+            caster,
+            team,
+            center: aim,
+            radius,
+            remaining_ticks: duration,
+            tick_rate,
+            elapsed_ticks: 0,
+            dmg_per_sec,
+            heal_amp,
+        });
+        self.pulse_rain_of_destiny_auras(caster, aim, radius, heal_amp);
+        true
+    }
+
+    fn pulse_rain_of_destiny_auras(
+        &mut self,
+        caster: Entity,
+        center: Vec2,
+        radius: i32,
+        heal_amp: i16,
+    ) {
+        for ally in self.allies_in_radius(caster, center, radius, true) {
+            self.apply_ability_stat_mod(
+                ally,
+                ModifierKind::stat_mod(
+                    EffectId::ORACLE_RAIN_OF_DESTINY,
+                    StatDelta {
+                        heal_amp_pct: heal_amp,
+                        ..StatDelta::ZERO
+                    },
+                    ModFlags::NONE,
+                ),
+                Some(caster),
+                AbilityId::RAIN_OF_DESTINY,
+                Some(RAIN_LINGER_TICKS),
+            );
+        }
+        for enemy in self.enemy_area_targets(caster, center, crate::game::Radius::aoe(radius), true)
+        {
+            self.apply_ability_stat_mod(
+                enemy,
+                ModifierKind::stat_mod(
+                    EffectId::ORACLE_RAIN_OF_DESTINY,
+                    StatDelta {
+                        heal_amp_pct: -heal_amp,
+                        ..StatDelta::ZERO
+                    },
+                    ModFlags::NONE,
+                ),
+                Some(caster),
+                AbilityId::RAIN_OF_DESTINY,
+                Some(RAIN_LINGER_TICKS),
+            );
+        }
+    }
+
+    /// R — False Promise: friendly-hero-only Strong Dispel + delays all incoming damage and
+    /// doubles all delayed healing until expiry.
+    pub(crate) fn cast_false_promise(
+        &mut self,
+        caster: Entity,
+        level: usize,
+        target: Target,
+    ) -> bool {
+        let Some(uc) =
+            self.validate_unit_cast(caster, AbilityId::FALSE_PROMISE, target, None, false)
+        else {
+            return false;
+        };
+        let on = uc.target;
+        let idx = level.min(2);
+        self.dispel(on, Dispel::Debuffs, DispelPower::Strong);
+        self.apply_false_promise_buff(caster, on, idx);
+        true
+    }
+
+    fn apply_false_promise_buff(&mut self, caster: Entity, on: Entity, idx: usize) {
+        let data = &ORACLE_FALSE_PROMISE_V;
+        let dur = self.lv_ticks(caster, &data.duration, idx);
+        let heal_amp_pct = self.lv_int(caster, &data.heal_amp_pct, idx);
+        let mut ledger = self
+            .modifiers
+            .promise_ledger(on)
+            .copied()
+            .unwrap_or_default();
+        ledger.healing_bonus_pct = heal_amp_pct;
+        self.put_modifier(
+            on,
+            Modifier::new(
+                ModifierKind::stat_mod(
+                    EffectId::ORACLE_FALSE_PROMISE,
+                    self.laid_stat(EffectId::ORACLE_FALSE_PROMISE, caster, idx)
+                        .delta,
+                    ModFlags::NONE,
+                ),
+                Some(caster),
+                Some(Inflictor::Ability(AbilityId::FALSE_PROMISE)),
+                Some(dur),
+            )
+            .with_extra(crate::game::ModifierExtra {
+                runtime: Some(ModifierRuntime::FalsePromise(ledger)),
+                ..Default::default()
+            }),
+        );
+        if let Some(index) = self
+            .oracle
+            .false_promises
+            .iter()
+            .position(|fp| fp.target == on)
+            && let Some(active) = self.modifiers.promise_ledger(on)
+        {
+            *active = self.oracle.false_promises.remove(index).ledger;
+            active.healing_bonus_pct = heal_amp_pct;
+        }
+        self.ensure_stats(on);
+    }
+
+    pub(crate) fn on_false_promise_expired(&mut self, target: Entity, removed: &Modifier) {
+        if let Some(ModifierRuntime::FalsePromise(ledger)) = self.modifiers.runtime(removed)
+            && (ledger.healing > 0 || ledger.lethal_damage > 0 || ledger.nonlethal_damage > 0)
+        {
+            self.oracle.false_promises.push(PromiseSettlement {
+                target,
+                caster: removed.source,
+                ledger,
+            });
+        }
+    }
+
+    pub(crate) fn settle_false_promises(&mut self) {
+        let mut pending = std::mem::take(&mut self.oracle.false_promises);
+        pending.retain(|&promise| {
+            if !self.alive(promise.target) {
+                return false;
+            }
+            if self.is_out_of_world(promise.target) {
+                return true;
+            }
+            self.settle_false_promise(promise);
+            false
+        });
+        self.oracle.false_promises = pending;
+    }
+
+    fn settle_false_promise(&mut self, promise: PromiseSettlement) {
+        let PromiseSettlement {
+            target,
+            caster,
+            ledger,
+        } = promise;
+        let healing = ledger
+            .healing
+            .saturating_mul(i64::from(100 + ledger.healing_bonus_pct))
+            / 100;
+        let net = healing
+            .saturating_sub(ledger.lethal_damage)
+            .saturating_sub(ledger.nonlethal_damage);
+        if net > 0 {
+            self.heal_false_promise(target, caster, net);
+        } else if net < 0 {
+            let lethal = ledger.lethal_damage.saturating_sub(healing);
+            let has_lethal_damage = self
+                .health
+                .get(target)
+                .is_some_and(|pool| lethal >= i64::from(pool.hp.raw));
+            self.hits.push_back(Hit {
+                spell: false,
+                removal: true,
+                spares: !has_lethal_damage,
+                ..Hit::spell(
+                    ledger.attacker.or(caster),
+                    ledger
+                        .inflictor
+                        .or(Some(Inflictor::Ability(AbilityId::FALSE_PROMISE))),
+                    target,
+                    net.saturating_neg().min(i64::from(i32::MAX)) as i32,
+                    DamageKind::Pure,
+                    rules::NOMINAL_BP,
+                )
+                .with_effect(crate::game::HitEffect::PromiseSettlement)
+            });
+        }
+    }
+
+    fn heal_false_promise(&mut self, target: Entity, caster: Option<Entity>, net: i64) {
+        let restored = Fixed {
+            raw: net.min(i64::from(i32::MAX)) as i32,
+        };
+        // The settlement is the caster's heal: the caster's outgoing amplification raises it
+        // (Dota 7.42a, build 6997: Holy Locket's raises Sven's settled heal to 1311).
+        let route = super::restoration::HealRoute {
+            scaling: super::restoration::Scaling::Settled,
+            pending: super::restoration::Pending::PromiseSettlement,
+            ..super::restoration::HealRoute::heal(caster, None)
+        };
+        let gained = super::restoration::heal(
+            target,
+            restored,
+            route,
+            &self.stats,
+            &mut self.health,
+            &mut self.modifiers,
+        );
+        if gained > Fixed::ZERO
+            && let Some(caster) = caster
+        {
+            self.tell_healed(
+                (caster, Inflictor::Ability(AbilityId::FALSE_PROMISE)),
+                target,
+                gained.to_int(),
+                0,
+            );
+        }
+    }
+
+    /// Returns whether `unit` currently has Diviner's Deck: The Fool (+100% gold gain) active.
+    #[must_use]
+    pub fn oracle_fool_gold_bonus_pct(&self, unit: Entity) -> i32 {
+        if self.has_effect(unit, EffectId::ORACLE_DECK_THE_FOOL) {
+            self.lv_int(unit, &ORACLE_DIVINERS_DECK_V.gold_bonus_pct, 0)
+        } else {
+            0
+        }
+    }
+
+    /// Returns the currently active and next Tarot Card for `unit` if Diviner's Deck is active.
+    #[must_use]
+    pub fn oracle_diviners_deck_cards(&self, unit: Entity) -> Option<(u8, u8)> {
+        self.oracle
+            .decks
+            .iter()
+            .find(|d| d.unit == unit)
+            .map(|d| (d.current_card, d.next_card))
+    }
+
+    fn apply_diviners_card(&mut self, unit: Entity, card: u8, duration: u32) {
+        self.remove_modifiers_where(unit, RemovalReason::Teardown, |h| {
+            is_diviners_deck_effect(h.kind.effect_id())
+        });
+        let data = &ORACLE_DIVINERS_DECK_V;
+        let kind = match card {
+            CARD_DEATH => ModifierKind::stat_mod(
+                EffectId::ORACLE_DECK_DEATH,
+                self.laid_stat(EffectId::ORACLE_DECK_DEATH, unit, 0).delta,
+                ModFlags::NONE,
+            ),
+            CARD_THE_FOOL => ModifierKind::state(EffectId::ORACLE_DECK_THE_FOOL, ModFlags::NONE),
+            CARD_THE_WORLD => ModifierKind::state(EffectId::ORACLE_DECK_THE_WORLD, ModFlags::NONE),
+            CARD_THE_LOVERS => ModifierKind::stat_mod(
+                EffectId::ORACLE_DECK_THE_LOVERS,
+                self.laid_stat(EffectId::ORACLE_DECK_THE_LOVERS, unit, 0)
+                    .delta,
+                ModFlags::NONE,
+            ),
+            _ => {
+                let barrier = self.lv_int(unit, &data.barrier_amount, 0).max(1);
+                ModifierKind::Barrier {
+                    effect: EffectId::ORACLE_DECK_THE_TOWER,
+                    kind: BarrierKind::All,
+                    dispel: CoreDispel::No,
+                    remaining: barrier,
+                }
+            }
+        };
+        self.apply_ability_stat_mod(
+            unit,
+            kind,
+            Some(unit),
+            AbilityId::DIVINERS_DECK,
+            Some(duration),
+        );
+    }
+
+    /// Damage hook for Oracle: resets Diviner's Deck (The Tower) barrier restore timer.
+    pub(crate) fn on_damage_oracle(&mut self, felt: &[Landed]) {
+        if self.oracle.decks.is_empty() {
+            return;
+        }
+        let restore_ticks = ORACLE_DIVINERS_DECK_V
+            .barrier_restore_time
+            .at(0)
+            .secs()
+            .ticks();
+        for blow in felt {
+            if blow.amount <= 0 && blow.dealt_damage == dotaoss_core::Damage::ZERO {
+                continue;
+            }
+            if let Some(deck) = self
+                .oracle
+                .decks
+                .iter_mut()
+                .find(|d| d.unit == blow.target && d.current_card == CARD_THE_TOWER)
+            {
+                deck.tower_cd_ticks = restore_ticks;
+            }
+        }
+    }
+
+    /// Per-tick pass for Oracle.
+    pub(crate) fn tick_oracle(&mut self) {
+        self.tick_oracle_constant_purge();
+        self.tick_oracle_rain_zones();
+        self.tick_oracle_hero_passives();
+    }
+
+    fn tick_oracle_constant_purge(&mut self) {
+        if self.oracle.constant_purge_targets.is_empty() {
+            return;
+        }
+        let mut targets = std::mem::take(&mut self.oracle.constant_purge_targets);
+        targets.retain(|&e| {
+            self.alive(e)
+                && self.modifiers.get(e).is_some_and(|m| {
+                    m.active().any(|h| {
+                        h.kind.effect_id() == EffectId::ORACLE_FORTUNES_END
+                            && self.modifiers.runtime(h) == Some(ModifierRuntime::FortunesEndPurge)
+                    })
+                })
+        });
+        for &enemy in &targets {
+            if !self.blocks_instant_effect(enemy, false) {
+                self.dispel(enemy, Dispel::Buffs, DispelPower::Basic);
+            }
+        }
+        self.oracle.constant_purge_targets = targets;
+    }
+
+    fn tick_oracle_rain_zones(&mut self) {
+        let mut pulses = Vec::new();
+        self.advance_owned_records(|_, zone: &mut RainOfDestinyZone| {
+            if zone.remaining_ticks == 0 {
+                return false;
+            }
+            zone.remaining_ticks -= 1;
+            zone.elapsed_ticks += 1;
+            pulses.push((*zone, zone.elapsed_ticks.is_multiple_of(zone.tick_rate)));
+            zone.remaining_ticks > 0
+        });
+        for (z, do_dmg) in pulses {
+            self.pulse_rain_of_destiny_auras(z.caster, z.center, z.radius, z.heal_amp);
+            if do_dmg && z.dmg_per_sec > 0 {
+                let amp = self.outgoing_spell_amp_bp(Some(z.caster), DamageKind::Magical);
+                for enemy in self.enemy_area_targets(
+                    z.caster,
+                    z.center,
+                    crate::game::Radius::aoe(z.radius),
+                    true,
+                ) {
+                    self.push_spell_hit(
+                        Some(z.caster),
+                        AbilityId::RAIN_OF_DESTINY,
+                        enemy,
+                        z.dmg_per_sec,
+                        DamageKind::Magical,
+                        amp,
+                    );
+                }
+                for ally in self.allies_in_radius(z.caster, z.center, z.radius, true) {
+                    let healed = super::restoration::heal_from(
+                        Some(z.caster),
+                        ally,
+                        Fixed::from_int(z.dmg_per_sec),
+                        None,
+                        &self.stats,
+                        &mut self.health,
+                        &mut self.modifiers,
+                    );
+                    if healed > Fixed::ZERO {
+                        self.tell_healed(
+                            (z.caster, Inflictor::Ability(AbilityId::RAIN_OF_DESTINY)),
+                            ally,
+                            healed.to_int(),
+                            0,
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    fn tick_oracle_hero_passives(&mut self) {
+        for hero in self.kit_carrying_heroes() {
+            if !self.alive(hero) {
+                continue;
+            }
+            if self.has_ability_or_innate(hero, AbilityId::PROGNOSTICATE)
+                && !self.has_effect(hero, EffectId::ORACLE_PROGNOSTICATE)
+            {
+                self.apply_ability_mod(
+                    hero,
+                    ModifierKind::state(EffectId::ORACLE_PROGNOSTICATE, ModFlags::NONE),
+                    Some(hero),
+                    AbilityId::PROGNOSTICATE,
+                    None,
+                );
+            }
+            self.tick_diviners_deck_for(hero);
+        }
+    }
+
+    pub(crate) fn knows_prognostications(&self, viewer: Option<Team>) -> bool {
+        let Some(viewer) = viewer else {
+            return true;
+        };
+        self.kit_carrying_heroes().into_iter().any(|hero| {
+            self.team.get(hero) == Some(&viewer)
+                && self.has_ability_or_innate(hero, AbilityId::PROGNOSTICATE)
+        })
+    }
+
+    fn diviners_deck_stream(&self, hero: Entity) -> Stream {
+        self.rng
+            .for_unit_at_tick(Purpose::DivinersDeck, wire_id(hero), self.tick)
+    }
+
+    fn tick_diviners_deck_for(&mut self, hero: Entity) {
+        let active = self.carried_level(hero, AbilityId::DIVINERS_DECK) > 0
+            && self.lv_int(hero, &ORACLE_DIVINERS_DECK_V.enabled, 0) > 0;
+        if !active {
+            if let Some(pos) = self.oracle.decks.iter().position(|d| d.unit == hero) {
+                self.oracle.decks.remove(pos);
+                self.remove_stat_modifiers_where(hero, RemovalReason::Teardown, |h| {
+                    is_diviners_deck_effect(h.kind.effect_id())
+                });
+            }
+            return;
+        }
+        let dur = self
+            .lv_ticks(hero, &ORACLE_DIVINERS_DECK_V.duration, 0)
+            .max(1);
+        let Some(pos) = self.oracle.decks.iter().position(|d| d.unit == hero) else {
+            let mut cards = self.diviners_deck_stream(hero);
+            let cur = cards.below(CARD_COUNT) as u8;
+            let next = roll_next_tarot_card(&mut cards, cur);
+            if self.oracle.decks.len() >= MAX_DIVINERS_DECKS {
+                self.oracle.decks.remove(0);
+            }
+            self.oracle.decks.push(DivinersDeckState {
+                unit: hero,
+                current_card: cur,
+                next_card: next,
+                ticks_left: dur,
+                tower_cd_ticks: 0,
+            });
+            self.apply_diviners_card(hero, cur, dur);
+            return;
+        };
+        if self.oracle.decks[pos].ticks_left <= 1 {
+            let new_cur = self.oracle.decks[pos].next_card;
+            let new_next = roll_next_tarot_card(&mut self.diviners_deck_stream(hero), new_cur);
+            let d = &mut self.oracle.decks[pos];
+            d.current_card = new_cur;
+            d.next_card = new_next;
+            d.ticks_left = dur;
+            d.tower_cd_ticks = 0;
+            self.apply_diviners_card(hero, new_cur, dur);
+        } else {
+            self.oracle.decks[pos].ticks_left -= 1;
+            let d = &mut self.oracle.decks[pos];
+            if d.current_card == CARD_THE_TOWER && d.tower_cd_ticks > 0 {
+                d.tower_cd_ticks -= 1;
+                if d.tower_cd_ticks == 0 {
+                    let left = d.ticks_left;
+                    self.apply_diviners_card(hero, CARD_THE_TOWER, left);
+                }
+            }
+            self.restore_stripped_diviners_card(hero, pos);
+        }
+    }
+
+    /// Death strips the drawn card's buff while the deck keeps the draw and its clock: the card
+    /// goes back on for the time it still has. The Tower's barrier, broken and waiting on its
+    /// restore timer, stays off until that timer brings it back.
+    fn restore_stripped_diviners_card(&mut self, hero: Entity, pos: usize) {
+        let deck = self.oracle.decks[pos];
+        let restoring_tower = deck.current_card == CARD_THE_TOWER && deck.tower_cd_ticks > 0;
+        let held = self.modifiers.get(hero).is_some_and(|on| {
+            on.active()
+                .any(|h| is_diviners_deck_effect(h.kind.effect_id()))
+        });
+        if !held && !restoring_tower {
+            self.apply_diviners_card(hero, deck.current_card, deck.ticks_left);
+        }
+    }
+
+    /// Exhaustive teardown of Oracle runtime state on Death, Reincarnation, Reset, or Despawn.
+    pub(crate) fn teardown_oracle(&mut self, entity: Entity, full: bool) {
+        self.oracle.channels.retain(|c| c.caster != entity);
+        self.oracle.false_promises.retain(|fp| fp.target != entity);
+        self.oracle.constant_purge_targets.retain(|&e| e != entity);
+        if full {
+            self.oracle.decks.retain(|d| d.unit != entity);
+        }
+    }
+}
