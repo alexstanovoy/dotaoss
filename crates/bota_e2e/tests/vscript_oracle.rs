@@ -176,8 +176,8 @@ fn sven_vs_pudge_scenario() -> ScenarioIr {
 }
 
 #[test]
-fn catalog_maps_all_127_heroes_and_coordinates_bijectively() {
-    assert_eq!(HEROES.len(), 127);
+fn catalog_maps_all_128_heroes_and_coordinates_bijectively() {
+    assert_eq!(HEROES.len(), 128);
     for h in &HEROES {
         assert!(h.key.starts_with("npc_dota_hero_"), "hero key: {}", h.key);
         assert_eq!(catalog::hero_key(h.id), Some(h.key));

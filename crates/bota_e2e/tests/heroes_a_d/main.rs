@@ -10,6 +10,7 @@ mod axe;
 mod bane;
 mod batrider;
 mod beastmaster;
+mod bex;
 mod bloodseeker;
 mod bounty_hunter;
 mod brewmaster;
