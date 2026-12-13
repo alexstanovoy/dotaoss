@@ -563,8 +563,12 @@ impl World {
             explode && self.alive(caster) && self.alive(link.host) && link.control.is_some();
         // Dota 7.42a build 6997: Shard Infest DoT uses the host's HP before removing Infest's
         // bonus health modifier.
-        let consumed_hp =
-            consume.then(|| self.health.get(link.host).map_or(Fixed::ZERO, |h| h.hp).to_int());
+        let consumed_hp = consume.then(|| {
+            self.health
+                .get(link.host)
+                .map_or(Fixed::ZERO, |h| h.hp)
+                .to_int()
+        });
 
         self.remove_modifiers_where(caster, RemovalReason::Consumed, |h| {
             h.kind.effect_id() == Ef::INFEST
