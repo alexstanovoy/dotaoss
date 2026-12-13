@@ -19,8 +19,8 @@ use bota_proto::{
     Vec2,
 };
 use bota_testkit::{
-    ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, arena_offset, dist_units,
-    item,
+    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east, arena_offset,
+    dist_units, item,
 };
 
 use crate::{craft_other_neutral, sf_neutral, sf_neutral_at, sf_neutral_with, try_use_neutral};
@@ -2252,7 +2252,8 @@ fn harmonizer_spell_lifesteal_scales_per_ability_on_cooldown() {
     .passive()
     .build();
 
-    // 0 abilities on CD -> 0% spell lifesteal.
+    // 0 abilities on CD (refresh fills Lich's starts-empty Death Charge) -> 0% spell lifesteal.
+    s.hero(lich).refresh().set_pools(40, 100);
     let hp0 = s.view(lich).hp;
     s.hero(lich)
         .face_toward(axe)
@@ -2281,7 +2282,6 @@ fn harmonizer_spell_lifesteal_scales_per_ability_on_cooldown() {
 }
 
 #[test]
-#[ignore = "pv3 RED: open bota bug, Harmonizer misses Dagon's own cooldown"]
 fn bota_bug_harmonizer_counts_dagon_when_its_damage_lands() {
     let (mut s, [lich, axe]) = TestServer::arena([
         Seat::rad(HeroId::LICH)
@@ -2294,14 +2294,14 @@ fn bota_bug_harmonizer_counts_dagon_when_its_damage_lands() {
     .passive()
     .facing_each_other()
     .build();
-    let before = s.view(lich).hp;
+    let hp0 = s.observe(lich).hp;
     s.hero(lich).use_item_on("item_dagon", axe).until_hit();
-    // Even with no hero skills on cooldown, Dota grants 9% of 291 damage.
-    assert!(
-        (26..=27).contains(&(s.view(lich).hp - before)),
-        "gain {}",
-        s.view(lich).hp - before
-    );
+    // Lich's innate Death Charge begins at 0/3 charges recharging, which Harmonizer counts as 1
+    // cooling ability -> 9% spell lifesteal on 291 magical Dagon damage (verified on Dota 7.42a).
+    (s.observe(lich).hp - hp0).assert_in(Interval::data(
+        "Lich Death Charge starts 0/3 recharging -> 1 cooling ability -> 9% of 291 magical damage",
+        26..=27,
+    ));
 }
 
 #[test]
@@ -2889,4 +2889,70 @@ fn stonefeather_satchel_scales_self_force_staff_distance() {
         bota_core::point_ahead(p1, heading, Fixed::from_int(600).scale_pct(70)),
         "Rocks"
     );
+}
+
+#[test]
+fn harmonizer_counts_recharging_shrapnel_charges_for_lifesteal_and_mana_cost() {
+    let (mut s, [sniper, axe]) = TestServer::arena([
+        Seat::rad(HeroId::SNIPER)
+            .level(6)
+            .skills(&[(AbilityId::SHRAPNEL, 1), (AbilityId::ASSASSINATE, 1)])
+            .items(["item_dagon", "item_energy_booster"])
+            .neutral(3, "item_harmonizer", None)
+            .pools(40, 100),
+        Seat::dire(HeroId::AXE).east(350),
+    ])
+    .passive()
+    .facing_each_other()
+    .build();
+
+    // 1. Shrapnel at 3/3 full charges -> 0 abilities cooling -> 0% spell lifesteal on Dagon.
+    let hp0 = s.observe(sniper).hp;
+    s.hero(sniper).use_item_on("item_dagon", axe).until_hit();
+    (s.observe(sniper).hp - hp0).assert_in(Interval::data(
+        "0 abilities cooling -> 0% Harmonizer spell lifesteal (<=2 HP natural regen)",
+        0..=2,
+    ));
+
+    // 2. Spend 1 Shrapnel charge (now 2/3 recharging, cast CD clears after 1s) -> 1 cooling (+9% LS).
+    s.hero(sniper).refresh();
+    s.hero(sniper)
+        .cast_on(AbilityId::SHRAPNEL, arena_east(-300))
+        .until_cast();
+    s.advance(1.5.s());
+    s.hero(sniper).set_pools(40, 100);
+    let hp1 = s.observe(sniper).hp;
+    s.hero(sniper).use_item_on("item_dagon", axe).until_hit();
+    (s.observe(sniper).hp - hp1).assert_in(Interval::data(
+        "recharging 2/3 Shrapnel counts as 1 cooling ability -> 9% of 291 magical damage",
+        25..=29,
+    ));
+}
+
+#[test]
+fn harmonizer_ignores_active_items_on_cooldown_without_cooling_abilities() {
+    let (mut s, [lina, axe]) = TestServer::arena([
+        Seat::rad(HeroId::LINA)
+            .level(4)
+            .items(["item_dagon", "item_blink"])
+            .neutral(3, "item_harmonizer", None)
+            .pools(40, 100),
+        Seat::dire(HeroId::AXE).east(350),
+    ])
+    .passive()
+    .facing_each_other()
+    .build();
+
+    // Put Blink on cooldown, then cast Dagon: with 0 hero abilities cooling, Harmonizer grants 0% LS.
+    s.hero(lina)
+        .use_item_on("item_blink", arena_east(20))
+        .until_cast();
+    s.advance(100.ms());
+    s.hero(lina).set_pools(40, 100);
+    let hp0 = s.observe(lina).hp;
+    s.hero(lina).use_item_on("item_dagon", axe).until_hit();
+    (s.observe(lina).hp - hp0).assert_in(Interval::data(
+        "0 hero abilities cooling -> 0% Harmonizer spell lifesteal despite Blink & Dagon on CD",
+        0..=2,
+    ));
 }

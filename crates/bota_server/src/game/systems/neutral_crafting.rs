@@ -486,8 +486,9 @@ impl World {
             let mut ench_stack = ItemStack::granted(ench.item, slot, self.tick, 0);
             ench_stack.level = ench.level;
             if self.neutral_items_rt.broken_regalia.contains(&hero) {
+                // Disgraced Regalia stays broken across recrafts, while the newly crafted
+                // Tier 4 Enchantment remains active (Dota 7.39+ / 7.42a).
                 art_stack.active = false;
-                ench_stack.active = false;
             }
             bag.neutral = Some(NeutralSlot {
                 artifact: art_stack,

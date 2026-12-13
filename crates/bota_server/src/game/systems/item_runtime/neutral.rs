@@ -567,13 +567,22 @@ impl World {
         Some((book, slots))
     }
 
+    /// Whether a Harmonizer-eligible hero ability is currently cooling (on cast cooldown or on a
+    /// charge-restore timer / empty charges, matching Dota 7.42a build 7029).
+    fn harmonizer_ability_cooling(&self, entity: Entity, held: &crate::game::AbilityState) -> bool {
+        held.cooldown > 0
+            || self
+                .effective_charges(entity, held.id)
+                .is_some_and(|(available, left)| available == 0 || left > 0)
+    }
+
     pub(crate) fn harmonizer_mana_cost_cut(&self, entity: Entity) -> i32 {
         let Some((book, slots)) = self.harmonizer_eligible_slots(entity) else {
             return 0;
         };
         let ready = slots
             .into_iter()
-            .filter(|&slot| book.slots[slot].cooldown == 0)
+            .filter(|&slot| !self.harmonizer_ability_cooling(entity, &book.slots[slot]))
             .count() as i32;
         let per_ready = item_def(HARMONIZER).map_or(0, |def| {
             def.curio_value(
@@ -591,7 +600,7 @@ impl World {
         };
         let cooling = slots
             .into_iter()
-            .filter(|&slot| book.slots[slot].cooldown > 0)
+            .filter(|&slot| self.harmonizer_ability_cooling(entity, &book.slots[slot]))
             .count() as i32;
         if cooling == 0 {
             return 0;

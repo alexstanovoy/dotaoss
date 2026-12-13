@@ -86,7 +86,7 @@ impl World {
             .position(|slot| slot.owner == unit && slot.ability == key)
     }
 
-    fn effective_charges(&self, unit: Entity, ability: A) -> Option<(u8, u32)> {
+    pub(super) fn effective_charges(&self, unit: Entity, ability: A) -> Option<(u8, u32)> {
         let pool = self.charge_pool(unit, ability)?;
         let unstarted = if starts_empty(pool.key) {
             (0, pool.period)

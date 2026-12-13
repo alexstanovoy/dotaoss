@@ -509,25 +509,27 @@ pub(super) fn carried_bonus_with_inventory_potency(
     mut observe_stack: impl FnMut(&ItemStack),
 ) -> Carried {
     use super::item_runtime::neutral::{DIVINE_REGALIA, ENCHANTERS_BAUBLE, STONEFEATHER_SATCHEL};
-    let equipped = inventory
-        .neutral
-        .filter(|slot| !regalia_broken || slot.artifact.id != DIVINE_REGALIA);
-    let potency = equipped.filter(|_| !illusion).map_or(100, |_| {
+    let regalia_broken_slot = regalia_broken
+        && inventory
+            .neutral
+            .is_some_and(|slot| slot.artifact.id == DIVINE_REGALIA);
+    let equipped_artifact = inventory.neutral.filter(|_| !regalia_broken_slot);
+    let equipped_enchantment = inventory.neutral.filter(|slot| slot.enchantment.active);
+    let potency = equipped_artifact.filter(|_| !illusion).map_or(100, |_| {
         super::item_runtime::neutral::artifact_potency(curio_bonus_pct, 0)
     });
-    let bauble = inventory
-        .neutral
+    let bauble = equipped_artifact
         .as_ref()
         .filter(|n| n.artifact.id == ENCHANTERS_BAUBLE && !illusion)
         .map(|n| n.artifact.level);
-    let stonefeather = inventory
-        .neutral
+    let stonefeather = equipped_artifact
         .as_ref()
         .filter(|n| n.artifact.id == STONEFEATHER_SATCHEL)
         .map(|n| n.artifact.active);
-    let neutral = equipped
+    let neutral = equipped_artifact
         .iter()
-        .flat_map(|slot| [&slot.artifact, &slot.enchantment]);
+        .map(|slot| &slot.artifact)
+        .chain(equipped_enchantment.iter().map(|slot| &slot.enchantment));
     let mut soul_stealer_damage = 0i32;
     let mut total = bota_core::carried_bonus_with_forms(
         inventory
@@ -556,10 +558,10 @@ pub(super) fn carried_bonus_with_inventory_potency(
         melee,
         ranged,
         |def, carried| {
-            if equipped.is_some_and(|slot| slot.artifact.id == def.id) {
+            if equipped_artifact.is_some_and(|slot| slot.artifact.id == def.id) {
                 curio_carried(def, carried, potency)
             } else if let Some(art_lvl) = bauble
-                && equipped.is_some_and(|slot| slot.enchantment.id == def.id)
+                && equipped_enchantment.is_some_and(|slot| slot.enchantment.id == def.id)
             {
                 super::item_runtime::neutral::scale_enchantment_carried(carried, art_lvl, potency)
             } else {

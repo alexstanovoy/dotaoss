@@ -1710,3 +1710,117 @@ fn keen_eyed_does_not_extend_attack_orb_cast_range() {
         "Keen-Eyed must not extend attack orb range"
     );
 }
+
+#[test]
+fn recrafting_tier_4_keeping_disgraced_regalia_keeps_new_enchantment_active() {
+    let (mut s, [rad, dire]) = sf_neutral_with(
+        4,
+        "item_divine_regalia",
+        Some("item_enhancement_evolved"),
+        false,
+        350,
+    );
+    let base_agi = s.view(dire).attributes.agility;
+    assert_eq!(
+        s.view(rad).attributes.agility - base_agi,
+        Fixed::from_int(20),
+        "intact Divine Regalia + Evolved grants +20 AGI"
+    );
+
+    // 1. Death breaks Divine Regalia into Disgraced Regalia and disables its existing enchantment.
+    s.hero(rad).suicide();
+    s.hero(rad).respawn().at(ARENA_WEST).stop();
+    assert_eq!(
+        s.view(rad).attributes.agility,
+        base_agi,
+        "broken Divine Regalia disables its pre-death enchantment"
+    );
+    assert!(
+        !s.view(rad).neutral.expect("Disgraced Regalia slot").active,
+        "Disgraced Regalia artifact is inactive"
+    );
+
+    // 2. Recraft Tier 4 keeping Disgraced Regalia + a fresh Tier 4 Enchantment.
+    s.set_game_time(3900);
+    s.hero(rad).madstone(100);
+    let regalia_id = item("item_divine_regalia");
+    let (_, arts, enchs) = s.session(rad).my_neutral_offer().expect("T4 recraft offer");
+    let keep_idx = arts
+        .iter()
+        .position(|&id| id == regalia_id)
+        .expect("keep-current Disgraced Regalia offered");
+    // Choose any offered Tier 4 enchantment and capture its stat signature before vs after.
+    let before_snap = (
+        s.view(rad).attributes,
+        s.view(rad).max_hp,
+        s.view(rad).max_mana,
+        s.view(rad).armor,
+        s.view(rad).attack_speed,
+        s.view(rad).move_speed,
+        s.view(rad).magic_resist,
+        s.view(rad).attack_damage,
+        s.view(rad).hp_regen,
+        s.view(rad).mana_regen,
+    );
+    let chosen_ench = enchs[0];
+    s.hero(rad).craft_neutral(keep_idx as u8, 0);
+    let slot = s.view(rad).neutral.expect("recrafted neutral slot");
+    assert_eq!(slot.artifact, regalia_id);
+    assert!(
+        !slot.active,
+        "Disgraced Regalia artifact stays broken after recraft"
+    );
+    assert_eq!(
+        slot.enchantment.map(|e| e.item),
+        Some(chosen_ench.item),
+        "new Tier 4 enchantment equipped"
+    );
+    let after_snap = (
+        s.view(rad).attributes,
+        s.view(rad).max_hp,
+        s.view(rad).max_mana,
+        s.view(rad).armor,
+        s.view(rad).attack_speed,
+        s.view(rad).move_speed,
+        s.view(rad).magic_resist,
+        s.view(rad).attack_damage,
+        s.view(rad).hp_regen,
+        s.view(rad).mana_regen,
+    );
+    assert_ne!(
+        after_snap, before_snap,
+        "newly crafted Tier 4 enchantment ({chosen_ench:?}) must grant active stats while keeping Disgraced Regalia"
+    );
+
+    // 3. Disgraced Regalia still grants 0% outgoing damage bonus (verify against mirror Dire SF).
+    let rad_dmg = s
+        .measure(dire, |s| {
+            s.hero(rad).damage_on(dire, 200, DamageKind::Pure);
+        })
+        .damaged(dire)
+        .total();
+    assert_eq!(
+        rad_dmg, 200,
+        "Disgraced Regalia must NOT restore +25% outgoing damage after recraft"
+    );
+
+    // 4. Subsequent death does NOT disable the recrafted Tier 4 enchantment.
+    s.hero(rad).suicide();
+    s.hero(rad).respawn().at(ARENA_WEST).stop();
+    let after_second_death = (
+        s.view(rad).attributes,
+        s.view(rad).max_hp,
+        s.view(rad).max_mana,
+        s.view(rad).armor,
+        s.view(rad).attack_speed,
+        s.view(rad).move_speed,
+        s.view(rad).magic_resist,
+        s.view(rad).attack_damage,
+        s.view(rad).hp_regen,
+        s.view(rad).mana_regen,
+    );
+    assert_eq!(
+        after_second_death, after_snap,
+        "recrafted Tier 4 enchantment stays active across subsequent deaths"
+    );
+}
