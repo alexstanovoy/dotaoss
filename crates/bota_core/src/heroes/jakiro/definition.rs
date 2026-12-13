@@ -54,6 +54,7 @@ const EFFECTS: &[EffectDef] = &[
     EffectDef {
         strong_dispellable: true,
         ..effect!(debuff, ICE_PATH_STUN)
+            .with_states(crate::StateRow::always(crate::State::STUNNED))
     },
     effect!(dispellable_debuff, LIQUID_FIRE_BURN).with_stat(stats::liquid_fire_burn),
     effect!(dispellable_debuff, LIQUID_ICE_DEBUFF).with_stat(stats::liquid_ice_debuff),

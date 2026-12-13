@@ -199,44 +199,156 @@ impl World {
         })
     }
 
+    /// Whether a manual Liquid Frost cast rides Double Trouble's second (ice) head instead of
+    /// firing on the first head (Dota 7.42a build 6997).
+    pub(super) fn can_delay_jakiro_liquid_ice(
+        &self,
+        caster: Entity,
+        slot: bota_proto::AbilitySlot,
+        on: Entity,
+        stats: &crate::game::Stats,
+    ) -> bool {
+        if self.carried_level(caster, Ab::DOUBLE_TROUBLE) == 0
+            || self.wears_illusion(caster)
+            || stats.projectile_speed.is_none()
+            || !self.alive(caster)
+            || !self.alive(on)
+            || self.disarmed(caster)
+            || !self.hostile_unseen(caster, on)
+            || !self.can_see_of(caster, on)
+            || !self.valid_jakiro_orb_target(on, false)
+        {
+            return false;
+        }
+        let Some(ability) = self.ability_state(caster, slot) else {
+            return false;
+        };
+        let Some(def) = bota_core::ability_def(ability.id) else {
+            return false;
+        };
+        if ability.id != Ab::LIQUID_ICE
+            || self.cast_blocked(caster, ability, def).is_some()
+            || (self.silenced(caster) && !def.cast_while_silenced())
+            || self.short_of_mana_for_cast(caster, ability)
+        {
+            return false;
+        }
+        let cast_range = self.ability_cast_range(caster, Ab::LIQUID_ICE, ability.level, false);
+        let reach = rules::units(
+            self.jakiro_orb_reach(caster, cast_range) + rules::CAST_RANGE_MOTION_BUFFER,
+        );
+        self.within_reach(caster, on, reach)
+    }
+
+    pub(super) fn bind_pending_liquid_ice(
+        &mut self,
+        attacker: Entity,
+        target: Entity,
+        slot: bota_proto::AbilitySlot,
+    ) {
+        if let Some(shot) = self
+            .jakiro
+            .double_troubles
+            .iter_mut()
+            .rev()
+            .find(|s| s.attacker == attacker && s.target == target && s.manual_liquid_ice.is_none())
+        {
+            shot.manual_liquid_ice = Some(slot.0);
+        }
+    }
+
+    fn settle_second_head_liquid_ice(
+        &mut self,
+        caster: Entity,
+        slot: bota_proto::AbilitySlot,
+        target: Entity,
+    ) -> Option<HitEffect> {
+        let at = usize::from(slot.0);
+        let held = self.ability_state(caster, slot)?;
+        let def = bota_core::ability_def(held.id)?;
+        if held.id != Ab::LIQUID_ICE
+            || held.level == 0
+            || self.cast_blocked(caster, held, def).is_some()
+            || (self.silenced(caster) && !def.cast_while_silenced())
+            || self.short_of_mana_for_cast(caster, held)
+            || !self.valid_jakiro_orb_target(target, false)
+        {
+            return None;
+        }
+        let cost = self.ability_mana_cost(caster, held.id, held.level);
+        let cooldown = self.ability_cooldown(caster, held.id, held.level);
+        let committed =
+            self.cast_commit(caster, held.id, Target::Unit(crate::game::wire_id(target)));
+        let bill = super::cast_settle::CastBill {
+            at,
+            held,
+            cost,
+            cooldown,
+            adjust: crate::game::CooldownAdjust::None,
+            pre_paid_mana: None,
+        };
+        _ = self.settle_cast(committed, bill);
+        self.sync_shared_liquid_cooldown(caster, Ab::LIQUID_ICE, held.level);
+        Some(HitEffect::LiquidIce {
+            level: held.level - 1,
+        })
+    }
+
     /// Consumes autocast Liquid Fire or Liquid Ice on a normal swing if enabled, ready, and legal.
+    /// With Double Trouble active, Liquid Fire rides the first (fire) head and Liquid Frost rides
+    /// the delayed second (ice) head.
     pub(crate) fn maybe_consume_jakiro_orb(&mut self, by: Entity, on: Entity) -> HitEffect {
         if self.wears_illusion(by) || self.silenced(by) || !self.hostile_unseen(by, on) {
             return HitEffect::None;
         }
-        for (ab, allow_bldg) in [(Ab::LIQUID_FIRE, true), (Ab::LIQUID_ICE, false)] {
-            let lvl = self.carried_level(by, ab);
-            if lvl == 0
-                || !self.ability_auto_cast(by, ab)
-                || !self.valid_jakiro_orb_target(on, allow_bldg)
-            {
-                continue;
-            }
-            let ready = self.abilities.get(by).is_some_and(|book| {
-                book.slots
-                    .iter()
-                    .any(|s| s.id == ab && s.level > 0 && s.cooldown == 0)
-            });
-            if !ready {
-                continue;
-            }
-            if !self.pay_attack_modifier_cost(by, ab, lvl) {
-                continue;
-            }
-            let cd = self.ability_cooldown(by, ab, lvl);
-            if let Some(book) = self.abilities.get_mut(by)
-                && let Some(slot) = book.slots.iter_mut().find(|s| s.id == ab)
-            {
-                slot.cooldown = cd;
-            }
-            self.sync_shared_liquid_cooldown(by, ab, lvl);
-            return if ab == Ab::LIQUID_FIRE {
-                HitEffect::LiquidFire { level: lvl - 1 }
-            } else {
-                HitEffect::LiquidIce { level: lvl - 1 }
-            };
+        if let Some(fx) = self.maybe_consume_jakiro_orb_for(by, on, Ab::LIQUID_FIRE, true) {
+            return fx;
+        }
+        if self.carried_level(by, Ab::DOUBLE_TROUBLE) == 0
+            && let Some(fx) = self.maybe_consume_jakiro_orb_for(by, on, Ab::LIQUID_ICE, false)
+        {
+            return fx;
         }
         HitEffect::None
+    }
+
+    fn maybe_consume_jakiro_orb_for(
+        &mut self,
+        by: Entity,
+        on: Entity,
+        ab: Ab,
+        allow_bldg: bool,
+    ) -> Option<HitEffect> {
+        if self.wears_illusion(by) || self.silenced(by) || !self.hostile_unseen(by, on) {
+            return None;
+        }
+        let lvl = self.carried_level(by, ab);
+        if lvl == 0
+            || !self.ability_auto_cast(by, ab)
+            || !self.valid_jakiro_orb_target(on, allow_bldg)
+        {
+            return None;
+        }
+        let ready = self.abilities.get(by).is_some_and(|book| {
+            book.slots
+                .iter()
+                .any(|s| s.id == ab && s.level > 0 && s.cooldown == 0)
+        });
+        if !ready || !self.pay_attack_modifier_cost(by, ab, lvl) {
+            return None;
+        }
+        let cd = self.ability_cooldown(by, ab, lvl);
+        if let Some(book) = self.abilities.get_mut(by)
+            && let Some(slot) = book.slots.iter_mut().find(|s| s.id == ab)
+        {
+            slot.cooldown = cd;
+        }
+        self.sync_shared_liquid_cooldown(by, ab, lvl);
+        Some(if ab == Ab::LIQUID_FIRE {
+            HitEffect::LiquidFire { level: lvl - 1 }
+        } else {
+            HitEffect::LiquidIce { level: lvl - 1 }
+        })
     }
 
     /// Shares cooldown between Liquid Fire and Liquid Ice unless Aghanim's Shard sets
@@ -482,6 +594,7 @@ impl World {
             target,
             ticks_left: delay,
             damage_scale_bp: (pct * 100) as u16,
+            manual_liquid_ice: None,
         });
         Some(pct)
     }
@@ -610,11 +723,27 @@ impl World {
                         .get(shot.attacker)
                         .and_then(|s| s.projectile_speed)
                 {
+                    let hit_effect = if let Some(slot) = shot.manual_liquid_ice {
+                        self.settle_second_head_liquid_ice(
+                            shot.attacker,
+                            bota_proto::AbilitySlot(slot),
+                            shot.target,
+                        )
+                        .unwrap_or(HitEffect::DoubleTrouble)
+                    } else {
+                        self.maybe_consume_jakiro_orb_for(
+                            shot.attacker,
+                            shot.target,
+                            Ab::LIQUID_ICE,
+                            false,
+                        )
+                        .unwrap_or(HitEffect::DoubleTrouble)
+                    };
                     self.perform_instant_attack(super::strike::InstantAttackSpec {
                         roll_damage: true,
                         damage_scale_bp: shot.damage_scale_bp,
                         projectile_speed: Some(speed),
-                        hit_effect: HitEffect::DoubleTrouble,
+                        hit_effect,
                         ..super::strike::InstantAttackSpec::with_procs(shot.attacker, shot.target)
                     });
                 }
@@ -670,7 +799,9 @@ impl World {
                     if path.stun_ticks > 0 {
                         self.apply_ability_stat_mod(
                             enemy,
-                            Mk::state(Ef::ICE_PATH_STUN, ModFlags::STUNNED),
+                            Mk::Marker {
+                                effect: Ef::ICE_PATH_STUN,
+                            },
                             Some(path.owner),
                             Ab::ICE_PATH,
                             Some(path.stun_ticks.min(u32::from(path.remaining_ticks))),
