@@ -186,7 +186,8 @@ fn mirana_moonlight_shadow_global_invis_fade_refade_talents_and_reset() {
 
     let (ev_before, ms_before) = (s.view(mirana).evasion, s.view(mirana).move_speed.to_int());
     s.hero(mirana).cast(Ab::MOONLIGHT_SHADOW).until_cast();
-    assert!(s.view(mirana).move_speed.to_int() > ms_before && s.view(mirana).evasion > ev_before);
+    // Dota 7.42a: bonus movement speed activates only once invisible (after the fade delay).
+    assert!(s.view(mirana).move_speed.to_int() == ms_before && s.view(mirana).evasion > ev_before);
     s.expect_no_status(mirana, Sf::INVISIBLE);
     // On the 30 Hz tick grid the duration is exact.
     assert_duration_approx(
@@ -198,6 +199,7 @@ fn mirana_moonlight_shadow_global_invis_fade_refade_talents_and_reset() {
     );
 
     s.wait_status(mirana, Sf::INVISIBLE);
+    assert!(s.view(mirana).move_speed.to_int() > ms_before);
     s.hero(mirana)
         .learn(Ab::STARFALL, 1)
         .cast(Ab::STARFALL)

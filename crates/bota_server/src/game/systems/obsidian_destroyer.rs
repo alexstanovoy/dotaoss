@@ -191,9 +191,16 @@ impl World {
         lvl: usize,
         target: Target,
     ) -> bool {
-        let Some((on, same_team)) = self.astral_target(caster, lvl, target) else {
+        let Some(uc) =
+            self.validate_unit_cast(caster, AbilityId::ASTRAL_IMPRISONMENT, target, None, false)
+        else {
             return false;
         };
+        let on = uc.target;
+        let same_team = self.team.get(on) == Some(&uc.side);
+        if self.blocks_instant_effect(on, false) {
+            return false;
+        }
         if !same_team
             && self.item_wave_c.reflecting
             && !self.resolve_unit_spell_target(caster, on, AbilityId::ASTRAL_IMPRISONMENT, true)
@@ -208,53 +215,6 @@ impl World {
         }
         self.imprison_astral_target(caster, on, lvl, same_team);
         true
-    }
-
-    fn astral_target(
-        &self,
-        caster: Entity,
-        level: usize,
-        target: Target,
-    ) -> Option<(Entity, bool)> {
-        let Target::Unit(id) = target else {
-            return None;
-        };
-        let on = self.of_wire(id).filter(|&u| self.alive(u))?;
-        if !self.alive(caster) || (!self.item_wave_c.reflecting && !self.can_see_of(caster, on)) {
-            return None;
-        }
-        let kind = self.kind.get(on).copied()?;
-        if !bota_core::TargetFilter::HEROES_AND_BASIC.takes(kind, true) {
-            return None;
-        }
-        if self
-            .stats
-            .get(on)
-            .is_none_or(|s| s.invulnerable || s.out_of_world)
-        {
-            return None;
-        }
-        let same_team = self.team.get(on) == self.team.get(caster);
-        if same_team && on != caster && self.blocks_ally_targeting(on) {
-            return None;
-        }
-        // Astral Imprisonment does not pierce Debuff Immunity on enemies or allies (`NOT_MAGIC_IMMUNE_ALLIES`).
-        if self.blocks_instant_effect(on, false) {
-            return None;
-        }
-        let data = &OBSIDIAN_DESTROYER_ASTRAL_IMPRISONMENT_V;
-        let range = self.lv_int(caster, &data.ability_cast_range, level);
-        if caster != on
-            && !self.item_wave_c.reflecting
-            && !self.within_reach(
-                caster,
-                on,
-                rules::units(self.reach_of(caster, range) + rules::CAST_RANGE_MOTION_BUFFER),
-            )
-        {
-            return None;
-        }
-        Some((on, same_team))
     }
 
     fn steal_astral_mana(&mut self, caster: Entity, victim: Entity, level: usize) {
@@ -295,20 +255,20 @@ impl World {
         let damage_radius = self.lv_int(caster, &data.damage_radius, level);
         let allied_ms_pct = self.lv_int(caster, &data.allied_movement_speed_pct, level);
         // Shard allows banished allies to move at `allied_movement_speed_pct`% speed.
-        let (flags, form) = if same_team && allied_ms_pct > 0 {
-            (
-                ModFlags::OUT_OF_WORLD
-                    .and(ModFlags::VISIBLE_OUT_OF_WORLD)
-                    .and(ModFlags::DISARMED)
-                    .and(ModFlags::SILENCED)
-                    .and(ModFlags::MUTED),
-                PrisonForm::Ally,
-            )
+        let flags = if same_team && allied_ms_pct > 0 {
+            ModFlags::OUT_OF_WORLD
+                .and(ModFlags::VISIBLE_OUT_OF_WORLD)
+                .and(ModFlags::PHASED)
+                .and(ModFlags::DISARMED)
+                .and(ModFlags::SILENCED)
+                .and(ModFlags::MUTED)
         } else {
-            (
-                ModFlags::OUT_OF_WORLD.and(ModFlags::STUNNED),
-                PrisonForm::Enemy,
-            )
+            ModFlags::OUT_OF_WORLD.and(ModFlags::STUNNED)
+        };
+        let form = if same_team {
+            PrisonForm::Ally
+        } else {
+            PrisonForm::Enemy
         };
         let prison_stat = {
             let values = self.caster_values(caster);
@@ -570,7 +530,7 @@ impl World {
             self.apply_modifier(
                 super::modifiers::ApplyCtx::fixed(unit),
                 Modifier::new(
-                    ModifierKind::state(effect, ModFlags::NONE),
+                    ModifierKind::Marker { effect },
                     Some(steal.caster),
                     Some(Inflictor::Ability(AbilityId::ASTRAL_IMPRISONMENT)),
                     Some(steal.expires_tick.saturating_sub(self.tick)),

@@ -408,7 +408,6 @@ fn bota_bug_tusk_snowball_lotus_reflection_negates_incoming_damage() {
 ///   `crates/bota_server/src/game/systems/huskar.rs:610-635`.
 /// - Bug class: Spell block/reflection timing (BlockTiming::Cast vs Impact).
 #[test]
-#[ignore = "pv3 RED: W21 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_huskar_life_break_reflects_on_cast_instead_of_impact() {
     let (mut s, [huskar, axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_huskar"))

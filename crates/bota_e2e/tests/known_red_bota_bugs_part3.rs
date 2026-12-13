@@ -251,7 +251,6 @@ fn bota_bug_soulbind_fiends_grip_disarms_caster() {
 /// the leap at `crates/bota_server/src/game/systems/huskar.rs:512` without an attack follow-up.
 /// Bug class: attack order after forced movement.
 #[test]
-#[ignore = "pv3 RED: W21 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_life_break_starts_attacking_on_landing() {
     let (mut s, [huskar, axe]) = TestServer::arena([
         Seat::rad(HeroId::HUSKAR)

@@ -561,7 +561,6 @@ fn bota_bug_pangolier_gyroshell_sets_forward_move_speed() {
 ///   `phased=true`, and leaves `move_speed` unchanged (~315).
 /// - Root cause: `crates/bota_server/src/game/systems/stats.rs:3653-3662` + `project.rs:3601`.
 #[test]
-#[ignore = "pv3 RED: W21 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_astral_imprisonment_not_invisible_and_ms_100() {
     let (mut s, [od, _axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_obsidian_destroyer"))
@@ -1056,7 +1055,6 @@ fn bota_bug_disruptor_electromagnetic_repulsion_sets_phased_not_stunned() {
 /// - `bota`: grants the bonus MS immediately on cast while still fading.
 /// - Root cause: `crates/bota_server/src/game/systems/mirana.rs:600`.
 #[test]
-#[ignore = "pv3 RED: W21 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_mirana_moonlight_shadow_no_speed_bonus_during_fade() {
     let (mut s, [mirana, _axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_mirana"))

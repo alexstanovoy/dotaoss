@@ -34,11 +34,12 @@ pub struct BrambleBush {
     pub ticks_left: u16,
 }
 
-/// Active Shadow Realm buff state for ramping bonus Magical attack damage.
+/// Active Shadow Realm buff state for fade-delayed phasing and ramping bonus Magical attack damage.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct ShadowRealmState {
     pub caster: Entity,
     pub started_tick: u32,
+    pub fade_left: u16,
     pub max_damage: i32,
     pub max_damage_ticks: u16,
     pub damage_amp_bp: i32,
@@ -156,12 +157,10 @@ impl World {
             || mods.is_some_and(|mods| {
                 mods.active().any(|held| {
                     held.kind.effect_id() == EffectId::RINGMASTER_ESCAPE_ACT
-                        || matches!(
-                            held.kind,
-                            ModifierKind::StatMod { flags, .. }
-                                | ModifierKind::Periodic { flags, .. }
-                                if flags.has(ModFlags::UNTARGETABLE)
-                        )
+                        || held
+                            .kind
+                            .held_states()
+                            .contains(bota_core::State::UNTARGETABLE)
                 })
             });
         let data = &DARK_WILLOW_PIXIE_DUST_V;
@@ -285,6 +284,9 @@ impl World {
         let duration = self
             .lv_ticks(caster, &DARK_WILLOW_SHADOW_REALM_V.duration, idx)
             .max(1);
+        let fade_left = self
+            .lv_ticks(caster, &DARK_WILLOW_SHADOW_REALM_V.fade_time, idx)
+            .min(u32::from(u16::MAX)) as u16;
         let max_damage = self.lv_int(caster, &DARK_WILLOW_SHADOW_REALM_V.damage, idx);
         let max_dmg_ticks = self
             .lv_ticks(caster, &DARK_WILLOW_SHADOW_REALM_V.max_damage_duration, idx)
@@ -298,7 +300,11 @@ impl World {
                 EffectId::SHADOW_REALM_BUFF,
                 self.laid_stat(EffectId::SHADOW_REALM_BUFF, caster, idx)
                     .delta,
-                ModFlags::PHASED.and(ModFlags::UNTARGETABLE),
+                if fade_left == 0 {
+                    ModFlags::PHASED
+                } else {
+                    ModFlags::NONE
+                },
             ),
             Some(caster),
             AbilityId::SHADOW_REALM,
@@ -311,6 +317,7 @@ impl World {
         self.dark_willow.shadow_realms.push(ShadowRealmState {
             caster,
             started_tick: self.tick,
+            fade_left,
             max_damage,
             max_damage_ticks: max_dmg_ticks,
             damage_amp_bp: amp,
@@ -376,7 +383,9 @@ impl World {
 
         self.apply_ability_mod(
             uc.target,
-            ModifierKind::state(EffectId::CURSED_CROWN, ModFlags::NONE),
+            ModifierKind::Marker {
+                effect: EffectId::CURSED_CROWN,
+            },
             Some(caster),
             AbilityId::CURSED_CROWN,
             Some(delay),
@@ -508,7 +517,9 @@ impl World {
 
         self.apply_ability_mod(
             caster,
-            ModifierKind::state(EffectId::DARK_WILLOW_BEDLAM, ModFlags::NONE),
+            ModifierKind::Marker {
+                effect: EffectId::DARK_WILLOW_BEDLAM,
+            },
             Some(caster),
             AbilityId::BEDLAM,
             Some(u32::from(duration)),
@@ -645,7 +656,7 @@ impl World {
                     lethal: true,
                     since: self.tick,
                     delta: bota_core::PeriodicStats::ZERO,
-                    flags: ModFlags::ROOTED,
+                    flags: ModFlags::NONE,
                 },
                 Some(caster),
                 AbilityId::BRAMBLE_MAZE,
@@ -655,16 +666,35 @@ impl World {
     }
 
     fn tick_shadow_realms(&mut self) {
-        let mut expired_realms = Vec::new();
-        for s in &self.dark_willow.shadow_realms {
-            if !self.alive(s.caster) || !self.has_effect(s.caster, EffectId::SHADOW_REALM_BUFF) {
-                expired_realms.push(s.caster);
+        let mut phased = Vec::new();
+        let realms = std::mem::take(&mut self.dark_willow.shadow_realms);
+        let mut kept = Vec::with_capacity(realms.len());
+        for mut realm in realms {
+            if !self.alive(realm.caster)
+                || !self.has_effect(realm.caster, EffectId::SHADOW_REALM_BUFF)
+            {
+                continue;
             }
+            if realm.fade_left > 0 {
+                realm.fade_left -= 1;
+                if realm.fade_left == 0 {
+                    phased.push(realm.caster);
+                }
+            }
+            kept.push(realm);
         }
-        if !expired_realms.is_empty() {
-            self.dark_willow
-                .shadow_realms
-                .retain(|s| !expired_realms.contains(&s.caster));
+        self.dark_willow.shadow_realms = kept;
+        for caster in phased {
+            if let Some(mods) = self.modifiers.get_mut(caster)
+                && let Some(held) = mods
+                    .0
+                    .iter_mut()
+                    .find(|held| held.kind.effect_id() == EffectId::SHADOW_REALM_BUFF)
+                && let ModifierKind::StatMod { flags, .. } = &mut held.kind
+            {
+                *flags = flags.and(ModFlags::PHASED);
+                self.ensure_stats(caster);
+            }
         }
     }
 
@@ -784,7 +814,9 @@ impl World {
             }
             self.apply_ability_stat_mod(
                 e,
-                ModifierKind::state(EffectId::DARK_WILLOW_FEAR, ModFlags::FEARED),
+                ModifierKind::Marker {
+                    effect: EffectId::DARK_WILLOW_FEAR,
+                },
                 Some(imp.caster),
                 AbilityId::TERRORIZE,
                 Some(u32::from(imp.fear_ticks)),

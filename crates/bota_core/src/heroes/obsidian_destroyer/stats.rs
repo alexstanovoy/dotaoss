@@ -13,14 +13,16 @@ effect_forms! {
     }
 }
 
-/// The slow of a prisoner the Shard lets move: whatever its speed falls short of the share.
+/// The slow of a prisoner: an enemy (or an ally without Shard) is held at `0%` speed
+/// (`-100%`, clamped to `MIN_MOVE_SPEED = 100`); a Shard-upgraded ally moves at
+/// `allied_movement_speed_pct%`.
 pub fn astral_imprisonment_prison(laying: &Laying<'_>) -> EffectStat {
-    EffectStat::of(match laying.form::<PrisonForm>() {
-        PrisonForm::Enemy => StatDelta::ZERO,
-        PrisonForm::Ally => StatDelta {
-            move_speed_pct: -(100 - laying.int(&ASTRAL_IMPRISONMENT.allied_movement_speed_pct))
-                .clamp(0, 100) as i16,
-            ..StatDelta::ZERO
-        },
+    let share = match laying.form::<PrisonForm>() {
+        PrisonForm::Enemy => 0,
+        PrisonForm::Ally => laying.int(&ASTRAL_IMPRISONMENT.allied_movement_speed_pct),
+    };
+    EffectStat::of(StatDelta {
+        move_speed_pct: -(100 - share).clamp(0, 100) as i16,
+        ..StatDelta::ZERO
     })
 }

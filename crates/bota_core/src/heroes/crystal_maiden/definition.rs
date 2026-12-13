@@ -20,6 +20,7 @@ hero_entry!(
         },
         EffectDef {
             dispellable: true,
+            states: crate::StateRow::always(crate::State::ROOTED.union(crate::State::DISARMED)),
             ..debuff(302, "modifier_crystal_maiden_frostbite")
         },
         buff(303, "modifier_crystal_maiden_brilliance_aura_effect"),

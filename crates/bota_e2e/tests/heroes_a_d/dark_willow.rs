@@ -129,12 +129,13 @@ fn shadow_realm_untargetable_ramping_damage_scepter_and_disjoint() {
         .until_cast();
     assert!(
         s.view(d).is_untargetable()
-            && s.view(d).is_phased()
+            && !s.view(d).is_phased()
             && s.view(d).attack_range == r0 + fx(600)
     );
     let m0 = s.checkpoint();
     s.hero(foe).attack(d);
     s.advance(0.5.s());
+    assert!(s.view(d).is_phased());
     assert_eq!(
         s.events_for(d)
             .since(m0)

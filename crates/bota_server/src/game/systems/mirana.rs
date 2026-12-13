@@ -33,6 +33,7 @@ pub struct SacredArrow {
     #[state_hash(ext = 0x68)]
     pub body: Option<Entity>,
     pub team: Team,
+    pub origin: Vec2,
     pub pos: Vec2,
     pub dir_x_milli: i16,
     pub dir_y_milli: i16,
@@ -312,6 +313,7 @@ impl World {
             caster,
             body: None,
             team,
+            origin: pos,
             pos,
             dir_x_milli: 0,
             dir_y_milli: 0,
@@ -600,7 +602,7 @@ impl World {
                 effect: Ef::MOONLIGHT_SHADOW,
                 stackable: false,
                 delta: StatDelta {
-                    move_speed_pct: buff.move_pct,
+                    move_speed_pct: if invisible { buff.move_pct } else { 0 },
                     evasion_pct: buff.evasion_pct,
                     outgoing_damage_pct: buff.outgoing_dmg_pct,
                     ..StatDelta::ZERO
@@ -753,14 +755,19 @@ impl World {
                 arrow.impact_vision_ticks,
             );
         }
-        let d = arrow.traveled.to_int().clamp(0, arrow.max_stun_range);
-        let max_d = arrow.max_stun_range.max(1);
+        let dist_raw = self.pos(victim).map_or(arrow.traveled.raw, |vpos| {
+            bota_core::isqrt64((vpos - arrow.origin).length_squared()) as i32
+        });
+        let max_d_raw = rules::units(arrow.max_stun_range.max(1)).raw;
+        let clamped_raw = dist_raw.clamp(0, max_d_raw);
         let stun_span = i64::from(arrow.max_stun_ticks.saturating_sub(arrow.min_stun_ticks));
         let stun_ticks = (i64::from(arrow.min_stun_ticks)
-            + stun_span * i64::from(d) / i64::from(max_d))
+            + stun_span * i64::from(clamped_raw) / i64::from(max_d_raw))
         .clamp(1, i64::from(u16::MAX)) as u32;
-        let bonus = (i64::from(arrow.bonus_damage) * i64::from(d) / i64::from(max_d)) as i32;
-        let total_dmg = arrow.base_damage.saturating_add(bonus);
+        let total_dmg = bota_core::Damage::whole(arrow.base_damage).saturating_add(
+            bota_core::Damage::whole(arrow.bonus_damage)
+                .ratio(i64::from(clamped_raw), i64::from(max_d_raw)),
+        );
 
         let is_hero = self.is_hero(victim);
         let is_creep_hero = self.is_creep_hero(victim);
@@ -777,7 +784,7 @@ impl World {
                 Some(Inflictor::Ability(Ab::SACRED_ARROW)),
             );
         } else {
-            self.push_spell_hit(
+            self.push_spell_damage(
                 Some(arrow.caster),
                 Ab::SACRED_ARROW,
                 victim,
