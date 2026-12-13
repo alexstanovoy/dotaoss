@@ -2837,10 +2837,12 @@ fn red_bug22_round3_control_effects_chronosphere_roar_remnant_hex_break_prowler(
         StatusFlags::STUNNED,
         "Cold Embrace must report STUNNED"
     );
+    // Dota 7.42a build 6997: Meepo Dig (`modifier_meepo_petrify`) sets STUNNED and ROOTED
+    // alongside INVULNERABLE and ETHEREAL.
     assert_eq!(
         ctrl_of(abaddon, "modifier_meepo_petrify"),
-        StatusFlags::STUNNED,
-        "Meepo Dig must report STUNNED"
+        StatusFlags::STUNNED | StatusFlags::ROOTED,
+        "Meepo Dig must report STUNNED | ROOTED"
     );
     assert_eq!(
         ctrl_of(abaddon, "modifier_rattletrap_jetpack"),
