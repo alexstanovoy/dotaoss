@@ -34,7 +34,7 @@ bota_testkit.workspace = true
 
 [features]
 default = []
-native = ["dep:rustix", "dep:getrandom", "dep:heatel", "dep:heatel_dota", "bota_client_core/replay"]
+native = ["dep:rustix", "dep:getrandom", "dep:heatel", "dep:heatel_dota", "bota_client_core/replay", "bota_client_core/transport"]
 
 local-arena = ["native", "dep:bota_server"]
 
