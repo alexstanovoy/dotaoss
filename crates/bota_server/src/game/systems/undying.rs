@@ -70,8 +70,9 @@ impl World {
         let steal = self.laid_stat(Ef::DECAY_DEBUFF, u, lvl).delta;
         let mut victims: u16 = 0;
         for &v in &enemies {
+            // Dota 7.42a build 6997: Decay Strength steal pierces Debuff Immunity.
             if self.is_non_illusion_hero(v)
-                && !self.blocks_instant_effect(v, false)
+                && !self.blocks_instant_effect(v, true)
                 && steal.str_tenths != 0
             {
                 self.put_decay_steal(v, u, Ef::DECAY_DEBUFF, steal, dur);
@@ -330,8 +331,8 @@ impl World {
         Some(z)
     }
 
-    /// D (Shard) — Undying Bite: turns bitten heroes into zombies temporarily and converts
-    /// non-Ancient creeps into controllable zombies.
+    /// D (Shard) — Undying Bite: lunges toward the target over `lunge_duration`, then turns
+    /// bitten heroes into zombies temporarily or converts non-Ancient creeps into zombies.
     pub(crate) fn cast_undying_bite(&mut self, u: Entity, lvl: usize, target: Target) -> bool {
         if !self.has_shard(u) {
             return false;
@@ -341,18 +342,49 @@ impl World {
             return false;
         };
         let dist = self.lv_int(u, &d.lunge_distance, lvl).max(0);
-        if dist > 0 {
-            let step = move_towards(uc.from, uc.to, r::units(dist));
-            let landing = self.resolve_landing_for(u, step);
-            self.place_unit(u, landing.at, bota_proto::RelocationCause::Blink);
-            self.forget_walk(u);
+        let to = if dist > 0 {
+            bota_core::clamp_to_map(move_towards(uc.from, uc.to, r::units(dist)))
+        } else {
+            uc.from
+        };
+        let lunge_ticks = self.lv_ticks(u, &d.lunge_duration, lvl);
+        if lunge_ticks == 0 {
+            if dist > 0 {
+                let landing = self.resolve_landing_for(u, to);
+                self.place_unit(u, landing.at, bota_proto::RelocationCause::Forced);
+                self.forget_walk(u);
+            }
+            self.resolve_undying_bite(u, uc.target, lvl);
+            return true;
         }
-        if !self.is_ancient_or_creep_hero(uc.target)
+        self.forget_walk(u);
+        self.register_owned_record(crate::game::owned_effect_records::UndyingBiteLunge {
+            owner: u,
+            team: uc.side,
+            target: uc.target,
+            level: lvl as u8,
+            from: uc.from,
+            to,
+            total_ticks: lunge_ticks.min(u32::from(u16::MAX)) as u16,
+            elapsed: 0,
+        });
+        true
+    }
+
+    fn resolve_undying_bite(&mut self, u: Entity, target: Entity, lvl: usize) {
+        if !self.alive(u) || !self.alive(target) || self.is_out_of_world(target) {
+            return;
+        }
+        let Some(target_pos) = self.pos(target) else {
+            return;
+        };
+        let d = &UNDYING_BITE_V;
+        if !self.is_ancient_or_creep_hero(target)
             && self
                 .kind
-                .get(uc.target)
+                .get(target)
                 .is_some_and(|&kind| bota_core::kind_def(kind).creep)
-            && self.spell_can_hit(Ab::UNDYING_BITE, uc.target)
+            && self.spell_can_hit(Ab::UNDYING_BITE, target)
         {
             let duration = self.lv_ticks(u, &d.creep_zombie_duration, lvl).max(1);
             let hits = self.lv_int(u, &d.zombie_health, lvl).max(1) as u16;
@@ -360,7 +392,7 @@ impl World {
                 u,
                 Ab::UNDYING_BITE,
                 &TOMBSTONE_ZOMBIE_UNIT,
-                uc.to,
+                target_pos,
                 duration,
                 Some(hits),
                 24,
@@ -378,8 +410,8 @@ impl World {
                 );
                 self.ensure_stats(z);
             }
-            self.kill_by_hp_removal(u, uc.target);
-            return true;
+            self.kill_by_hp_removal(u, target);
+            return;
         }
 
         self.perform_instant_attack(InstantAttackSpec {
@@ -387,18 +419,17 @@ impl World {
             roll_damage: true,
             bonus_flat_damage: self.lv_int(u, &d.damage, lvl),
             can_miss: false,
-            ..InstantAttackSpec::with_procs(u, uc.target)
+            ..InstantAttackSpec::with_procs(u, target)
         });
-        if self.is_hero(uc.target) {
+        if self.is_hero(target) {
             let bite = Mk::stat_mod(
                 Ef::UNDYING_BITE,
                 self.laid_stat(Ef::UNDYING_BITE, u, lvl).delta,
-                ModFlags::SILENCED,
+                ModFlags::NONE,
             );
             let duration = self.lv_ticks(u, &d.zombie_duration, lvl);
-            self.apply_ability_stat_mod(uc.target, bite, Some(u), Ab::UNDYING_BITE, Some(duration));
+            self.apply_ability_stat_mod(target, bite, Some(u), Ab::UNDYING_BITE, Some(duration));
         }
-        true
     }
 
     pub(crate) fn on_damage_undying_bite(&mut self, felt: &[Landed]) {
@@ -429,8 +460,38 @@ impl World {
         true
     }
 
-    /// Per-tick Undying update: periodic Tombstone zombie waves.
+    /// Per-tick Undying update: Undying Bite lunges and periodic Tombstone zombie waves.
     pub(crate) fn tick_undying(&mut self) {
+        self.advance_owned_records(
+            |world, lunge: &mut crate::game::owned_effect_records::UndyingBiteLunge| {
+                if !world.alive(lunge.owner) || world.motion_interrupted_by_cyclone(lunge.owner) {
+                    return false;
+                }
+                lunge.elapsed = lunge.elapsed.saturating_add(1);
+                let dur = i64::from(lunge.total_ticks.max(1));
+                let age = i64::from(lunge.elapsed.min(lunge.total_ticks));
+                let interp = |a: Fixed, b: Fixed| Fixed {
+                    raw: (i64::from(a.raw) + (i64::from(b.raw) - i64::from(a.raw)) * age / dur)
+                        as i32,
+                };
+                if lunge.elapsed >= lunge.total_ticks {
+                    let landing = world.resolve_landing_for(lunge.owner, lunge.to);
+                    world.place_unit(lunge.owner, landing.at, bota_proto::RelocationCause::Forced);
+                    world.forget_walk(lunge.owner);
+                    world.resolve_undying_bite(lunge.owner, lunge.target, usize::from(lunge.level));
+                    return false;
+                }
+                let next = Vec2 {
+                    x: interp(lunge.from.x, lunge.to.x),
+                    y: interp(lunge.from.y, lunge.to.y),
+                };
+                if let Some(t) = world.transform.get_mut(lunge.owner) {
+                    t.step_to(next);
+                }
+                world.forget_walk(lunge.owner);
+                true
+            },
+        );
         let mut waves = Vec::new();
         for s in &self.timed_summons.0 {
             if s.ability == Ab::TOMBSTONE && self.alive(s.entity) {
@@ -605,7 +666,9 @@ impl World {
         let delay = self
             .lv_ticks(entity, &UNDYING_CEASELESS_DIRGE_V.respawn_delay, 0)
             .max(60);
-        let buff = Mk::state(Ef::CEASELESS_DIRGE_BUFF, ModFlags::NONE);
+        let buff = Mk::Marker {
+            effect: Ef::CEASELESS_DIRGE_BUFF,
+        };
         self.apply_ability_mod(
             entity,
             buff,
@@ -634,7 +697,9 @@ impl World {
         let dur = self
             .lv_ticks(hero, &UNDYING_CEASELESS_DIRGE_V.respawn_delay, 0)
             .max(60);
-        let buff = Mk::state(Ef::CEASELESS_DIRGE_BUFF, ModFlags::NONE);
+        let buff = Mk::Marker {
+            effect: Ef::CEASELESS_DIRGE_BUFF,
+        };
         self.apply_ability_stat_mod(hero, buff, Some(hero), Ab::CEASELESS_DIRGE, Some(dur));
     }
 }

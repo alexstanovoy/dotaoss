@@ -451,7 +451,9 @@ fn undying_shard_bite_persists_through_manta_basic_dispel() {
         dire(Hero::DROW_RANGER, 200).item(Item::MANTA),
     ]);
     let ranged = s.view(drow).attack_range;
-    s.hero(undying).cast_on(Ab::UNDYING_BITE, drow).until_cast();
+    s.hero(undying)
+        .cast_on(Ab::UNDYING_BITE, drow)
+        .until_effect(drow, Ef::UNDYING_BITE);
     assert!(s.view(drow).has_status(Sf::SILENCED) && s.view(drow).attack_range < ranged);
 
     s.spawn_manta_illusions(drow);

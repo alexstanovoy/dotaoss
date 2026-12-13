@@ -80,7 +80,9 @@ const EFFECTS: &[EffectDef] = &[
     effect!(debuff, DECAY_DEBUFF).with_stat(stats::decay_debuff),
     effect!(buff, DECAY_BUFF).with_stat(stats::decay_buff),
     effect!(dispellable_debuff, TOMBSTONE_ZOMBIE_DEATHLUST).with_stat(stats::tombstone_zombie_deathlust),
-    effect!(strong_debuff, UNDYING_BITE).with_stat(stats::undying_bite),
+    effect!(strong_debuff, UNDYING_BITE)
+        .with_stat(stats::undying_bite)
+        .with_states(crate::StateRow::always(crate::State::SILENCED)),
     effect!(buff, FLESH_GOLEM).with_stat(stats::flesh_golem),
     effect!(dispellable_debuff, FLESH_GOLEM_PLAGUE).with_stat(stats::flesh_golem_plague),
     effect!(buff, CEASELESS_DIRGE_BUFF),

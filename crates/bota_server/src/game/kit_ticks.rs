@@ -270,7 +270,12 @@ impl World {
         tick!(self, tick_ursa, ; Effect(Ef::EARTHSHOCK_MOVE));
         tick!(self, tick_spirit_breaker, ; Effect(Ef::CHARGE_OF_DARKNESS), Effect(Ef::PLANAR_POCKET), Effect(Ef::GREATER_BASH_KNOCKBACK));
         tick!(self, tick_dazzle, !self.dazzle.is_idle(); Effect(Ef::SHALLOW_GRAVE));
-        tick!(self, tick_undying, self.has_timed_summon(Ab::TOMBSTONE));
+        tick!(
+            self,
+            tick_undying,
+            self.has_timed_summon(Ab::TOMBSTONE),
+            !self.owned_effects.records.undying_bites.is_empty()
+        );
         tick!(self, tick_night_stalker, ; Effect(Ef::CRIPPLING_FEAR_AURA));
         tick!(self, tick_warlock, self.has_ground_zone(Ab::UPHEAVAL), self.has_timed_summon(Ab::ELDRITCH_SUMMONING); Effect(Ef::WARLOCK_GOLEM_IMMOLATION));
         tick!(self, tick_earth_spirit, !self.earth_spirit.is_idle(); Ability(Ab::STONE_CALLER));

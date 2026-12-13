@@ -40,6 +40,21 @@ pub(in crate::game) struct MagneticRuneMotion {
     pub speeds: Vec<(Entity, Fixed)>,
 }
 
+/// Active Undying Bite lunge before the bite attack and silence land.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub(in crate::game) struct UndyingBiteLunge {
+    pub owner: Entity,
+    pub team: Team,
+    pub target: Entity,
+    pub level: u8,
+    pub from: bota_proto::Vec2,
+    pub to: bota_proto::Vec2,
+    pub total_ticks: u16,
+    pub elapsed: u16,
+}
+
+pub(in crate::game) const MAX_UNDYING_BITES: usize = 16;
+
 pub(in crate::game) trait OwnedRecord<const CAPACITY: usize>: Sized {
     fn pool(records: &mut OwnedEffectRecords) -> &mut OwnedEffectPool<Self, CAPACITY>;
     fn owner_and_team(&self) -> (Entity, Team);
@@ -246,6 +261,7 @@ owned_record_pools! {
     22, lvl_pain_curses: LvlPainCurse, MAX_LVL_PAIN_CURSES, caster, team, private;
     23, chain_frost_lingers: ChainFrostLinger, MAX_CHAIN_FROST_LINGERS, projectile.owner, team, private;
     24, magnetic_runes: MagneticRuneMotion, MAX_MAGNETIC_FIELDS, field.owner, field.team, private;
+    25, undying_bites: UndyingBiteLunge, MAX_UNDYING_BITES, owner, team, private;
 }
 
 impl OwnedEffectRecords {

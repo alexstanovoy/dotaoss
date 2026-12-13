@@ -505,10 +505,8 @@ fn bota_bug_fountain_respawn_protection_disarms_the_hero() {
     s.observe(antimage).ethereal.assert_true();
 }
 
-/// Dota applies Bite's silence after Undying lunges. The relocation in
-/// `crates/bota_server/src/game/systems/undying.rs:343` resolves the attack immediately.
+/// Dota applies Bite's silence after Undying lunges.
 #[test]
-#[ignore = "pv3 RED: W13 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_undying_bite_silences_after_the_lunge() {
     let (mut s, [undying, sven]) = TestServer::arena([
         Seat::rad(HeroId::UNDYING).shard().passive(),

@@ -1122,10 +1122,7 @@ fn bota_bug_mirana_moonlight_shadow_no_speed_bonus_during_fade() {
 /// [Track 2 / Run #1 C0078] Undying Decay Strength steal pierces Debuff Immunity (BKB).
 ///
 /// - Dota `7.42a`: casting Decay on a BKB enemy hero still steals Strength (+80 max HP on Undying).
-/// - `bota`: blocks Decay Strength steal when target has Debuff Immunity.
-/// - Root cause: `crates/bota_server/src/game/systems/undying.rs:73`.
 #[test]
-#[ignore = "pv3 RED: W13 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_undying_decay_steals_strength_through_debuff_immunity() {
     let (mut s, [undying, axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_undying"))
