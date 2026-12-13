@@ -212,9 +212,10 @@ fn skills_bota_bug_geomancy_shares_each_clones_dirt_bonus() {
     .build();
     let _clone = s.summoned(meepo, Ab::DIVIDED_WE_STAND, "npc_dota_hero_meepo", 0);
     s.advance(2.s());
+    // Exact Q16.16 rounding bound for 305 * 1.04 = 317.2 (±1 ULP = 1/65536).
     s.observe(meepo)
         .move_speed
-        .assert_near(fixed!(317.2), fixed!(0.001));
+        .assert_near(fixed!(317.2), Fixed::from_ratio(1, 65536));
 }
 
 /// Scepter Laser's Shrink Ray is suppressed by debuff immunity. Black King Bar adds

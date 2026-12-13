@@ -544,6 +544,8 @@ fn bota_bug_pangolier_gyroshell_sets_forward_move_speed() {
     s.hero(pango).cast(ab("pangolier_gyroshell"));
     s.advance(1.5.s());
 
+    // Dota 7.42a build 6997 locks Rolling Thunder walk speed to 0.001 u/s;
+    // in Q16.16 fixed-point that is Fixed::from_ratio(1, 1000) (±1 ULP = 1/65536).
     s.observe(pango)
         .move_speed
         .assert_near(Fixed::from_ratio(1, 1000), Fixed::from_ratio(1, 65536));

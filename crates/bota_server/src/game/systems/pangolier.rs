@@ -241,8 +241,8 @@ impl World {
         }
         let dash_speed = self.lv_int(u, &d.dash_speed, lvl).max(1);
         let dash_dist = bota_core::isqrt64(from.distance_squared(dash_target)) >> Fixed::FRAC_BITS;
-        let dash_ticks = ((dash_dist * i64::from(r::TICKS_PER_SECOND)) / i64::from(dash_speed))
-            .max(1) as u32;
+        let dash_ticks =
+            ((dash_dist * i64::from(r::TICKS_PER_SECOND)) / i64::from(dash_speed)).max(1) as u32;
         let interval = self.lv_ticks(u, &d.attack_interval, lvl).max(1);
         let stun_ticks = dash_ticks + u32::from(strikes) * interval + 4;
         self.pangolier.swashbuckles.push(SwashbuckleState {

@@ -232,7 +232,8 @@ impl World {
                     .laid_stat(EffectId::GEOSTRIKE_DEBUFF, by, 0)
                     .delta
                     .scaled(water_stacks);
-                let slow = ModifierKind::stat_mod(EffectId::GEOSTRIKE_DEBUFF, delta, ModFlags::NONE);
+                let slow =
+                    ModifierKind::stat_mod(EffectId::GEOSTRIKE_DEBUFF, delta, ModFlags::NONE);
                 self.apply_ability_stat_mod(
                     on,
                     slow,
