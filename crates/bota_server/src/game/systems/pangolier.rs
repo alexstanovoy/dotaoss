@@ -1109,3 +1109,9 @@ impl World {
         self.pangolier.rollups.retain(|r| r.caster != entity);
     }
 }
+
+/// Whether `modifiers` holds an active Rolling Thunder (`GYROSHELL`), which locks Pangolier's
+/// walk move speed to `0.001` while the motion controller drives roll movement (Dota 7.42a build 6997).
+pub(super) fn gyroshell_locks_move_speed(modifiers: Option<&crate::game::Modifiers>) -> bool {
+    modifiers.is_some_and(|m| m.active().any(|h| h.kind.effect_id() == Ef::GYROSHELL))
+}
