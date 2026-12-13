@@ -27,10 +27,10 @@ NORMAL = {
     "scenario": set(),
     "dev_features": set(),
 }
-DEV = {"scenario": {"testkit"}, "gym": {"lua"}}
+DEV = {"scenario": {"testkit"}, "gym": {"lua"}, "server": {"wire"}}
 # Remove each exception with the corresponding source migration. None applies to a renamed crate.
 LEGACY = {
-    "client_core": {"core", "proto", "replay"},
+    "client_core": {"core", "proto", "replay", "wire"},
     "e2e": set(),
     "gym": {"client_core", "core", "replay", "server"},
     "lua": {"client_core", "server"},
@@ -82,8 +82,7 @@ def declarations(package: dict) -> list[str]:
             if dep[5:] not in allowed[kind]:
                 problems.append(f"{name} {kind} -> {dep}")
         elif kind == "normal":
-            # miniz_oxide moves with the existing compression implementation to wire.
-            if (root == "proto" and dep not in {"serde", "postcard", "miniz_oxide"}
+            if (root == "proto" and dep not in {"serde", "postcard"}
                     or root == "client" and dep in CLIENT_DRIVERS):
                 problems.append(f"{name} normal -> {dep}")
         if dep == "bota_proto" and root not in {"core", "world"}:
@@ -99,20 +98,31 @@ def violations(root: str, features: set[str], packages: set[str]) -> set[str]:
     banned.update({"bota_dev_features", "bota_e2e", "bota_scenario"})
     if root != "testkit":
         banned.add("bota_testkit")
-    if "bota_client" in banned and "client_core" not in LEGACY.get(root, ()):
+    legacy_root = LEGACY.get(root, ())
+    client_core_pulls_wire = "wire" in LEGACY.get("client_core", ())
+    if "bota_client" in banned and "client_core" not in legacy_root:
         banned.add("bota_client_core")
+    if "bota_wire" in banned and (
+        root == "testkit" and ("server" in legacy_root or client_core_pulls_wire and "client_core" in legacy_root)
+        or root == "gym" and "simulation" in features and ("server" in legacy_root or client_core_pulls_wire and "client_core" in legacy_root)
+    ):
+        banned.discard("bota_wire")
     if root == "core":
         banned.update({"tokio", "mio", "socket2"})
     if root == "world":
         banned.update({"tokio", "getrandom"})
     if root in {"client", "client_core"} and "transport" not in features:
-        banned.update({"bota_wire", "tokio", "web-sys"})
+        banned.update({"tokio", "web-sys"})
+        if root == "client" or not client_core_pulls_wire:
+            banned.add("bota_wire")
         if root == "client":
             banned.add("getrandom")
     if root == "bot" and "play" not in features:
         banned.update({"bota_wire", "bota_world", "bota_server", "bota_gym"})
     if root == "lua" and not features.intersection({"cli", "local-arena"}):
-        banned.update({"bota_world", "bota_server", "bota_gym", "bota_wire"})
+        banned.update({"bota_world", "bota_server", "bota_gym"})
+        if not (client_core_pulls_wire and "client_core" in legacy_root):
+            banned.add("bota_wire")
     if root == "gym" and "simulation" not in features:
         banned.update({"bota_replay", "bota_server"})
     bad = packages & banned

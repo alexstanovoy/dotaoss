@@ -2,6 +2,8 @@
 
 use core::{fmt, num::NonZeroU16};
 
+use crate::NumberError;
+
 /// An instant counted from match creation.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Tick(u32);
@@ -89,22 +91,6 @@ impl GameSpan {
         self.0
     }
 }
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum NumberError {
-    Overflow,
-}
-
-impl fmt::Display for NumberError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Overflow => f.write_str("value exceeds the representable range"),
-        }
-    }
-}
-
-impl core::error::Error for NumberError {}
 
 /// Simulation steps per second of game time, announced at match start.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

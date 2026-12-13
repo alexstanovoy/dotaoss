@@ -43,6 +43,9 @@ class CrateGraph(unittest.TestCase):
         self.assertEqual(graph.violations("client", set(), {"bota_wire", "getrandom"}), {"bota_wire", "getrandom"})
         self.assertEqual(graph.violations("client", {"web"}, {"bota_wire"}), {"web requires transport", "bota_wire"})
         self.assertEqual(graph.violations("client", {"web", "transport"}, {"bota_wire"}), set())
+        self.assertEqual(graph.violations("gym", set(), {"bota_wire", "bota_server"}), {"bota_wire", "bota_server"})
+        self.assertEqual(graph.violations("proto", set(), {"miniz_oxide"}), set())
+        self.assertIn("bota_proto normal -> miniz_oxide", graph.declarations(self.package("proto", "miniz_oxide")))
 
     def test_archived_or_unknown_workspace_members_must_be_reviewed(self):
         self.assertTrue(graph.declarations(dict(name="bota_future", dependencies=[], features={})))

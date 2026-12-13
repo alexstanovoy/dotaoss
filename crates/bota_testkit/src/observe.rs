@@ -20,7 +20,9 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
-use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, StatusFlags, Vec2};
+use bota_proto::{
+    AbilityId, DamageKind, EffectId, Fixed, Inflictor, StatusFlags, TickRate, Ticks, Vec2,
+};
 
 use crate::server::TestServer;
 use crate::vscript::catalog::{
@@ -1334,13 +1336,12 @@ impl Observed<Fixed> {
 impl Observed<Duration> {
     /// A deadline rounded half up to the match's tick grid, then to the nearest nanosecond.
     #[track_caller]
-    pub fn assert_tick_deadline(&self, span: Duration, rate: u16, source: &str) {
-        assert_ne!(rate, 0, "{source}: zero tick rate");
-        let ticks = (span.as_nanos() * u128::from(rate) + 500_000_000) / 1_000_000_000;
+    pub fn assert_tick_deadline(&self, span: Duration, rate: TickRate, source: &str) {
+        let ticks = (span.as_nanos() * u128::from(rate.per_second()) + 500_000_000) / 1_000_000_000;
         let ticks = u32::try_from(ticks)
             .unwrap_or_else(|_| panic!("{source}: deadline overflows the tick counter"));
         self.assert_value(
-            crate::ticks_to_duration(ticks, rate),
+            crate::ticks_to_duration(Ticks::new(ticks), rate),
             Some(source),
             lower_dur_eq,
         );

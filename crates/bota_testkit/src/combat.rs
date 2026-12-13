@@ -796,19 +796,20 @@ mod margins {
 
     #[test]
     fn tick_deadlines_round_half_up_then_round_the_observation_to_nanoseconds() {
+        let twenty = bota_proto::TickRate::new(20).expect("20 Hz is a valid tick rate");
         Observed::plain(Duration::from_nanos(33_333_333)).assert_tick_deadline(
             Duration::from_millis(49),
-            30,
+            bota_proto::TickRate::DOTA,
             "data, 49ms",
         );
         Observed::plain(Duration::from_nanos(66_666_667)).assert_tick_deadline(
             Duration::from_millis(50),
-            30,
+            bota_proto::TickRate::DOTA,
             "data, 50ms",
         );
         Observed::plain(Duration::from_millis(50)).assert_tick_deadline(
             Duration::from_millis(50),
-            20,
+            twenty,
             "data, 50ms",
         );
     }

@@ -8,7 +8,7 @@ use core::ops::{Add, AddAssign, Div, Mul, Neg, Sub, SubAssign};
 
 use serde::{Deserialize, Serialize};
 
-/// Why a value could not be represented in Q16.16.
+/// Why a numeric or timing value could not be represented.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum NumberError {
@@ -20,7 +20,7 @@ impl fmt::Display for NumberError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::ZeroDenominator => "fixed-point ratio over zero",
-            Self::Overflow => "fixed-point overflow",
+            Self::Overflow => "value exceeds the representable range",
         })
     }
 }
