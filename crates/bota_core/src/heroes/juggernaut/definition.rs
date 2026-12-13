@@ -1,3 +1,5 @@
+use crate::{State, StateRow};
+
 data_refs!(
     BLADE_FURY_DATA = JUGGERNAUT_BLADE_FURY,
     HEALING_WARD_DATA = JUGGERNAUT_HEALING_WARD,
@@ -49,11 +51,18 @@ const ABILITY_IDS: &[AbilityId] = &[
 const ABILITIES: &[AbilityDef] = &[BLADE_FURY, HEALING_WARD, BLADE_DANCE, BLADEFORM, OMNISLASH];
 
 const EFFECTS: &[EffectDef] = &[
-    effect!(buff, BLADE_FURY),
+    effect!(buff, BLADE_FURY)
+        .with_states(StateRow::always(State::MAGIC_IMMUNE.union(State::DEBUFF_IMMUNE))),
     effect!(buff, HEALING_WARD_HEAL).with_stat(stats::healing_ward_heal),
     effect!(buff, BLADEFORM).with_stat(stats::bladeform),
     effect!(buff, BLADEFORM_LINGER).with_stat(stats::bladeform),
-    effect!(buff, OMNISLASH),
+    effect!(buff, OMNISLASH).with_states(StateRow::always(
+        State::ROOTED
+            .union(State::DISARMED)
+            .union(State::MAGIC_IMMUNE)
+            .union(State::INVULNERABLE)
+            .union(State::PHASED),
+    )),
 ];
 
 hero_entry!(

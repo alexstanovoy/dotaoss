@@ -266,6 +266,7 @@ pub use item_runtime::{
     DustZone, GroundDistiller, ItemWaveCState, ItemWaveDState, MAX_DUST_ZONES, MAX_SMOKE_SPREADS,
     SmokeSpread,
 };
+pub use juggernaut::*;
 pub use keeper_of_the_light::*;
 pub(crate) use kez::{discipline_stats, lay_out_disciplines, ravens_veil_blind_stats};
 pub use kunkka::*;

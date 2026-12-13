@@ -194,6 +194,7 @@ fn view_facts(body: &UnitView, mark: &UnitView) -> admission::TargetFacts {
         magic_immune: Some(mark.kind == UnitKind::Courier),
         // Spell Steal's donor history is the server's alone.
         steal_history: None,
+        has_mana: Some(mark.max_mana > 0),
     }
 }
 

@@ -57,7 +57,10 @@ impl World {
             let spec = admission::TargetSpec {
                 native: admission::NativeFilter {
                     self_target: admission::Native::Default,
-                    needs: None,
+                    needs: match spec.native.needs {
+                        Some(admission::Need::StealHistory) => None,
+                        other => other,
+                    },
                     ..spec.native
                 },
                 ..spec
@@ -68,6 +71,11 @@ impl World {
                 invulnerable: Some(self.invulnerable_to(def.id, on)),
                 debuff_immune: Some(self.is_debuff_immune(on)),
                 magic_immune: Some(self.magic_immune(on)),
+                has_mana: Some(
+                    self.stats
+                        .get(on)
+                        .is_some_and(|s| s.max_mana > bota_proto::Fixed::ZERO),
+                ),
                 ..admission::TargetFacts::default()
             };
             admission::admit_target(spec, facts).refusal().is_some()
@@ -103,6 +111,11 @@ impl World {
             debuff_immune: Some(self.is_debuff_immune(on)),
             magic_immune: Some(self.magic_immune(on)),
             steal_history: Some(self.rubick.source_of(on).is_some()),
+            has_mana: Some(
+                self.stats
+                    .get(on)
+                    .is_some_and(|s| s.max_mana > bota_proto::Fixed::ZERO),
+            ),
         };
         admission::admit_target(spec, facts).refusal()
     }
@@ -122,6 +135,7 @@ impl World {
             debuff_immune: Some(self.is_debuff_immune(on)),
             magic_immune: Some(self.magic_immune(on)),
             steal_history: None,
+            has_mana: None,
         };
         admission::admit_target(admission::TargetSpec::of_item(def), facts).refusal()
     }

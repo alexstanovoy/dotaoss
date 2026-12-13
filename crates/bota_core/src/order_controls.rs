@@ -36,12 +36,10 @@ fn ability_order_controls(effect: EffectId) -> ModFlags {
         Ef::DOOM
         | Ef::STATIC_STORM
         | Ef::ASTRAL_IMPRISONMENT_PRISON
-        | Ef::NOTHL_PROJECTION_BODY
         | Ef::WILL_O_WISP
         | Ef::WUKONGS_COMMAND_SOLDIER
         | Ef::RINGMASTER_ESCAPE_ACT
-        | Ef::SUPERNOVA_HIDING
-        | Ef::RAPTOR_DANCE => ModFlags::MUTED,
+        | Ef::SUPERNOVA_HIDING => ModFlags::MUTED,
         Ef::DUEL | Ef::RINGMASTER_WHEEL_MESMERIZE => ModFlags::TAUNTED.and(ModFlags::MUTED),
         Ef::BERSERKERS_CALL | Ef::HUSKAR_LIFE_BREAK_TAUNT | Ef::WINTERS_CURSE_TAUNT => {
             ModFlags::TAUNTED
@@ -52,7 +50,7 @@ fn ability_order_controls(effect: EffectId) -> ModFlags {
         | Ef::DEAD_SHOT_FEAR
         | Ef::RINGMASTER_WHIP_FEAR
         | Ef::LONE_DRUID_SAVAGE_ROAR_FEAR => ModFlags::FEARED.and(ModFlags::MUTED),
-        Ef::COLD_FEET | Ef::POUNCE_LEASH | Ef::DREAM_COIL | Ef::SOULBIND => ModFlags::LEASHED,
+        Ef::COLD_FEET | Ef::POUNCE_LEASH | Ef::SOULBIND => ModFlags::LEASHED,
         // Tornado's and Storm Brewling's Cyclone lift their target as Eul's does (stunned, not muted).
         Ef::HOOKSHOT | Ef::INVOKER_TORNADO | Ef::STORM_CYCLONE => ModFlags::STUNNED,
         _ => ModFlags::NONE,

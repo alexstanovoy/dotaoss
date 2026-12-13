@@ -312,6 +312,9 @@ world_tables! {
         /// Active Kez Echo Slash echoes, Grappling Claw pulls, bleeds, Raptor Dances and veil marks.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub kez: crate::game::KezState = crate::game::KezState::default();
+        /// Hero-relative Bladeform clocks for Juggernaut.
+        /// Empty by default, contributing zero bytes to the world fingerprint when unset.
+        pub juggernaut: crate::game::JuggernautState = crate::game::JuggernautState::default();
         /// Active Morphling Waveforms, Adaptive Strikes, shifted attributes and Morph forms.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub morphling: crate::game::MorphlingState = crate::game::MorphlingState::default();
@@ -1426,6 +1429,7 @@ impl World {
         self.teardown_spectre(entity, full);
         self.teardown_templar_assassin(entity, full);
         self.teardown_puck(entity, full);
+        self.teardown_juggernaut(entity);
         self.teardown_batrider(entity, full);
         self.teardown_treant(entity, full);
         self.teardown_enchantress(entity, full);

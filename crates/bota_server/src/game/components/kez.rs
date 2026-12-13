@@ -77,10 +77,6 @@ pub struct RaptorDance {
     pub damage: i32,
     /// Max-health damage per slash, in thousandths of a percent.
     pub max_health_milli_pct: i32,
-    /// From this tick until the first slash, a disable from anyone else cancels the dance: the
-    /// windup is only invulnerable for `invuln_period`.
-    pub interruptible_at: u32,
-    pub slashing: bool,
 }
 
 /// A Raven's Veil mark reaching an enemy hero when its blast does.

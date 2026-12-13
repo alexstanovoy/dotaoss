@@ -179,38 +179,39 @@ impl World {
         self.kez.bleeds = bleeds;
     }
 
+    pub(super) fn run_raptor_dance_slash(
+        &mut self,
+        owner: Entity,
+        interval: u32,
+        radius: i32,
+        damage: i32,
+        milli_pct: i32,
+    ) {
+        self.apply_ability_stat_mod(
+            owner,
+            ModifierKind::Marker {
+                effect: Ef::RAPTOR_DANCE,
+            },
+            Some(owner),
+            Ab::RAPTOR_DANCE,
+            Some(interval + 1),
+        );
+        self.strike_raptor_dance(owner, radius, damage, milli_pct);
+    }
+
     fn tick_raptor_dances(&mut self) {
         let mut dances = std::mem::take(&mut self.kez.dances);
         dances.retain_mut(|dance| {
-            if !dance.slashing
-                && self.tick >= dance.interruptible_at
-                && self.windup_broken(dance.owner)
-            {
-                self.cancel_raptor_windup(dance.owner);
+            if !self.alive(dance.owner) {
                 return false;
             }
             dance.next_in = dance.next_in.saturating_sub(1);
             if dance.next_in > 0 {
                 return true;
             }
-            dance.slashing = true;
-            let dance_state = kez_debuff(
-                Ef::RAPTOR_DANCE,
-                StatDelta::ZERO,
-                ModFlags::SILENCED
-                    .and(ModFlags::MUTED)
-                    .and(ModFlags::DISARMED),
-            );
-            let lasts = Some(dance.interval + 1);
-            self.apply_ability_mod(
+            self.run_raptor_dance_slash(
                 dance.owner,
-                dance_state,
-                Some(dance.owner),
-                Ab::RAPTOR_DANCE,
-                lasts,
-            );
-            self.strike_raptor_dance(
-                dance.owner,
+                dance.interval,
                 dance.radius,
                 dance.damage,
                 dance.max_health_milli_pct,
@@ -221,33 +222,6 @@ impl World {
         });
         dances.append(&mut self.kez.dances);
         self.kez.dances = dances;
-    }
-
-    /// Whether Kez's Raptor Dance windup is broken: he died, or someone else's stun, hex, fear,
-    /// cyclone or banish holds him. His own windup hold does not count.
-    fn windup_broken(&self, kez: Entity) -> bool {
-        use bota_proto::StatusFlags as S;
-        if !self.alive(kez) || self.stats.get(kez).is_some_and(|s| s.out_of_world) {
-            return true;
-        }
-        let own = Some(bota_proto::Inflictor::Ability(Ab::RAPTOR_DANCE));
-        self.modifiers.get(kez).is_some_and(|on_it| {
-            on_it.active().any(|m| {
-                let disables = m.kind.controls(bota_core::Control::Stun)
-                    || m.kind.statuses() & (S::STUNNED | S::FEARED) != 0
-                    || matches!(m.kind, ModifierKind::Hexed { .. });
-                disables && !(m.source == Some(kez) && m.inflictor == own)
-            })
-        })
-    }
-
-    /// An interrupted windup: the dance never slashes, and its own hold and shield go.
-    fn cancel_raptor_windup(&mut self, kez: Entity) {
-        let own = Some(bota_proto::Inflictor::Ability(Ab::RAPTOR_DANCE));
-        self.remove_modifiers_where(kez, crate::game::RemovalReason::Consumed, |m| {
-            m.source == Some(kez) && m.inflictor == own
-        });
-        self.ensure_stats(kez);
     }
 
     /// One slash: a fixed damage attack on every enemy around Kez, its base damage plus a

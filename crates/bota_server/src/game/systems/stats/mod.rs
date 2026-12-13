@@ -1885,9 +1885,10 @@ impl<'a, 'data> Derivation<'a, 'data> {
                     .max(self.now.attributes.strength * Fixed::from_ratio(pct, 100));
             }
         }
+        self.intermediate.nyx_burrowed = self.working.has(EffectId::NYX_BURROW);
         let scarab_multiplier =
             (!self.broken && !self.illusion && self.working.has(EffectId::NYX_SCARAB_METABOLISM))
-                .then(|| scarab_metabolism_multiplier(self.book));
+                .then(|| scarab_metabolism_multiplier(self.book, self.intermediate.nyx_burrowed));
         if let Some(mult) = scarab_multiplier {
             let base_ms = NYX_ASSASSIN_SCARAB_METABOLISM_V
                 .bonus_movement_speed
@@ -2133,8 +2134,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
             }
             self.now.attack_point = 100;
         }
-        if self.working.has(EffectId::NYX_BURROW) {
-            self.intermediate.nyx_burrowed = true;
+        if self.intermediate.nyx_burrowed {
             self.now.cast_range_bonus += NYX_ASSASSIN_BURROW_V.cast_range.first().int();
             let cdr_pct = NYX_ASSASSIN_BURROW_V
                 .cooldown_reduction
@@ -2325,17 +2325,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
                 1000 * rules::TICKS_PER_SECOND as i32,
             );
         }
-        if let Some(mult) = self.intermediate.scarab_multiplier {
-            let burrow_mult = if self.intermediate.nyx_burrowed {
-                NYX_ASSASSIN_BURROW_V
-                    .scarab_metabolism_multiplier
-                    .first()
-                    .int()
-                    .max(1)
-            } else {
-                1
-            };
-            let total_mult = mult.max(burrow_mult);
+        if let Some(total_mult) = self.intermediate.scarab_multiplier {
             let denom = 100_000_i64 * i64::from(rules::TICKS_PER_SECOND);
             regen.hp += Fixed {
                 raw: (i64::from(self.now.max_hp.raw)
@@ -2711,7 +2701,7 @@ fn stacked_attributes(
     let suppress_on_break = broken
         && bota_core::effect_def(effect)
             .is_some_and(|row| row.break_policy == bota_core::BreakPolicy::SuppressEffect);
-    if effect == EffectId::BLADEFORM && stacks > 0 && !suppress_on_break {
+    if super::is_bladeform_effect(effect) && stacks > 0 && !suppress_on_break {
         let base_agi =
             kind.attributes.agility + kind.per_level.attributes.agility * Fixed::from_int(levels);
         let hero_level = (levels + 1).clamp(1, i32::from(u8::MAX)) as u8;
@@ -2973,15 +2963,26 @@ impl Pace {
     }
 }
 
-fn scarab_metabolism_multiplier(book: Option<&AbilityBook>) -> i32 {
-    book.map_or(1, |book| {
-        NYX_ASSASSIN_SCARAB_METABOLISM_V
-            .multiplier
-            .value
-            .talented(0, |key| book.has_talent_key(key))
+fn scarab_metabolism_multiplier(book: Option<&AbilityBook>, burrowed: bool) -> i32 {
+    let talent_mult = book
+        .map_or(1, |book| {
+            NYX_ASSASSIN_SCARAB_METABOLISM_V
+                .multiplier
+                .value
+                .talented(0, |key| book.has_talent_key(key))
+                .int()
+        })
+        .max(1);
+    let burrow_mult = if burrowed {
+        NYX_ASSASSIN_BURROW_V
+            .scarab_metabolism_multiplier
+            .first()
             .int()
-    })
-    .max(1)
+            .max(1)
+    } else {
+        1
+    };
+    talent_mult.max(burrow_mult)
 }
 
 /// Health and mana mended each tick by a unit's kind, what it carries, its

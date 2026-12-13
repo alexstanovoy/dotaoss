@@ -580,6 +580,7 @@ impl World {
         self.perform_instant_attack(super::strike::InstantAttackSpec::with_procs(
             caster, uc.target,
         ));
+        self.set_orb_attack_cooldown(caster);
         let share = self.lv_int(caster, &data.bleed_as_rupture_pct, level);
         if let Some(bleed) = self
             .kez
@@ -615,14 +616,23 @@ impl World {
         degrees > 0 && i64::from(bota_core::facing_gap(toward, on.facing)) <= brads
     }
 
-    /// Raptor Dance: after its cast point Kez is dispelled and invulnerable while it attacks
-    /// everything around it, healing for what its slashes take from heroes.
-    pub(crate) fn cast_raptor_dance(&mut self, caster: Entity, level: usize) -> bool {
+    pub(crate) fn on_cast_raptor_dance(
+        &mut self,
+        caster: Entity,
+        _target: Target,
+    ) -> Option<CooldownAdjust> {
+        let level = crate::game::level_of(self, caster, Ab::RAPTOR_DANCE);
+        crate::game::plain(self.cast_raptor_dance(caster, level))
+    }
+
+    /// Raptor Dance windup start: basic dispels Kez and grants `invuln_period` invulnerability
+    /// while the 1.0s cast point winds up without spending mana or stunning him (Dota 7.42a build 6997).
+    pub(crate) fn begin_raptor_dance_windup(&mut self, caster: Entity, _target: Target) {
         if !self.alive(caster) {
-            return false;
+            return;
         }
+        let level = crate::game::level_of(self, caster, Ab::RAPTOR_DANCE);
         let data = &d::KEZ_RAPTOR_DANCE_V;
-        let windup_points = d::KEZ_RAPTOR_DANCE.cast_point;
         if self.lv_int(caster, &data.basic_dispel, level) > 0 {
             self.dispel(
                 caster,
@@ -630,45 +640,57 @@ impl World {
                 crate::game::DispelPower::Basic,
             );
         }
-        let windup = windup_points
-            .get(level)
-            .or(windup_points.last())
-            .map_or(1, |point| point.ticks())
-            .max(1);
         let invulnerable = self.lv_ticks(caster, &data.invuln_period, level);
-        let flags = ModFlags::INVULNERABLE.and(ModFlags::DEBUFF_IMMUNE);
-        let shield = kez_mod(Ef::RAPTOR_DANCE, StatDelta::ZERO, flags);
-        self.apply_ability_mod(
-            caster,
-            shield,
-            Some(caster),
-            Ab::RAPTOR_DANCE,
-            Some(invulnerable),
-        );
-        // The windup is uncontrollable: Kez cannot act until the slashes begin.
-        self.apply_ability_mod(
-            caster,
-            ModifierKind::Stunned,
-            Some(caster),
-            Ab::RAPTOR_DANCE,
-            Some(windup),
-        );
-        self.ensure_stats(caster);
-        if self.kez.dances.len() >= MAX_DANCES {
-            self.kez.dances.remove(0);
+        if invulnerable > 0 {
+            self.apply_ability_mod(
+                caster,
+                ModifierKind::Shielded,
+                Some(caster),
+                Ab::RAPTOR_DANCE,
+                Some(invulnerable),
+            );
         }
-        self.kez.dances.push(RaptorDance {
-            owner: caster,
-            strikes_left: u8::try_from(self.lv_int(caster, &data.strikes, level).max(1))
-                .unwrap_or(1),
-            next_in: windup,
-            interval: self.lv_ticks(caster, &data.strike_interval, level).max(1),
-            radius: self.lv_aoe(caster, &data.radius, level),
-            damage: self.lv_int(caster, &data.base_damage, level),
-            max_health_milli_pct: self.lv(caster, &data.max_health_damage_pct, level).0,
-            interruptible_at: self.tick + invulnerable,
-            slashing: false,
-        });
+        self.ensure_stats(caster);
+    }
+
+    /// Raptor Dance windup cancellation: drops any remaining windup invulnerability shield.
+    pub(crate) fn cancel_raptor_dance_windup(&mut self, caster: Entity, _target: Target) {
+        let own = Some(Inflictor::Ability(Ab::RAPTOR_DANCE));
+        if self.remove_modifiers_where(caster, crate::game::RemovalReason::Consumed, |m| {
+            m.kind == ModifierKind::Shielded && m.source == Some(caster) && m.inflictor == own
+        }) > 0
+        {
+            self.ensure_stats(caster);
+        }
+    }
+
+    /// Raptor Dance: after its cast point completes, attacks everything around Kez across
+    /// `strikes` slashes, healing for what its slashes take from heroes.
+    pub(crate) fn cast_raptor_dance(&mut self, caster: Entity, level: usize) -> bool {
+        if !self.alive(caster) {
+            return false;
+        }
+        let data = &d::KEZ_RAPTOR_DANCE_V;
+        let strikes = u8::try_from(self.lv_int(caster, &data.strikes, level).max(1)).unwrap_or(1);
+        let interval = self.lv_ticks(caster, &data.strike_interval, level).max(1);
+        let radius = self.lv_aoe(caster, &data.radius, level);
+        let damage = self.lv_int(caster, &data.base_damage, level);
+        let max_health_milli_pct = self.lv(caster, &data.max_health_damage_pct, level).0;
+        self.run_raptor_dance_slash(caster, interval, radius, damage, max_health_milli_pct);
+        if strikes > 1 && self.alive(caster) {
+            if self.kez.dances.len() >= MAX_DANCES {
+                self.kez.dances.remove(0);
+            }
+            self.kez.dances.push(RaptorDance {
+                owner: caster,
+                strikes_left: strikes - 1,
+                next_in: interval,
+                interval,
+                radius,
+                damage,
+                max_health_milli_pct,
+            });
+        }
         true
     }
 }
@@ -681,7 +703,7 @@ impl World {
         }
         let data = &d::KEZ_FALCON_RUSH_V;
         let stat = self.laid_stat(Ef::FALCON_RUSH, caster, level);
-        let rush = ModifierKind::stat_mod(Ef::FALCON_RUSH, stat.delta, ModFlags::PHASED);
+        let rush = ModifierKind::stat_mod(Ef::FALCON_RUSH, stat.delta, ModFlags::NONE);
         let duration = self.lv_ticks(caster, &data.duration, level);
         let mut input = crate::game::ModifierWithExtra::from(crate::game::Modifier::new(
             rush,
@@ -703,7 +725,9 @@ impl World {
             return false;
         };
         let data = &d::KEZ_TALON_TOSS_V;
-        let silence = ModifierKind::state(Ef::TALON_TOSS_SILENCE, ModFlags::SILENCED);
+        let silence = ModifierKind::Marker {
+            effect: Ef::TALON_TOSS_SILENCE,
+        };
         self.spawn_spell_projectile(
             caster,
             uc.target,
@@ -749,7 +773,7 @@ impl World {
         self.kez.parries.push(Parry { owner: caster, dir });
         let data = &d::KEZ_SHODO_SAI_V;
         let delta = self.laid_stat(Ef::SHODO_SAI_PARRY, caster, level).delta;
-        let parry = kez_mod(Ef::SHODO_SAI_PARRY, delta, ModFlags::DISARMED);
+        let parry = kez_mod(Ef::SHODO_SAI_PARRY, delta, ModFlags::NONE);
         let duration = self.lv_ticks(caster, &data.parry_duration, level);
         self.apply_ability_mod(caster, parry, Some(caster), Ab::SHODO_SAI, Some(duration));
         self.ensure_stats(caster);
@@ -818,7 +842,7 @@ impl World {
         let veil = kez_mod(
             Ef::RAVENS_VEIL,
             self.laid_stat(Ef::RAVENS_VEIL, caster, level).delta,
-            ModFlags::INVISIBLE,
+            ModFlags::NONE,
         );
         let lasts = self.lv_ticks(caster, &data.buff_duration, level);
         self.apply_ability_mod(caster, veil, Some(caster), Ab::RAVENS_VEIL, Some(lasts));

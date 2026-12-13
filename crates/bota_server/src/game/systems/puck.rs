@@ -282,7 +282,7 @@ impl World {
         self.phase_shift_attacks(caster);
         self.apply_ability_stat_mod(
             caster,
-            Mk::state(Ef::PHASE_SHIFT, ModFlags::INVULNERABLE),
+            Mk::state(Ef::PHASE_SHIFT, ModFlags::NONE),
             Some(caster),
             Ab::PHASE_SHIFT,
             Some(dur),
@@ -428,7 +428,7 @@ impl World {
                 effect: Ef::DREAM_COIL,
                 stackable: true,
                 delta: StatDelta::ZERO,
-                flags: ModFlags::LEASHED,
+                flags: ModFlags::NONE,
             },
             Some(coil.owner),
             Ab::DREAM_COIL,

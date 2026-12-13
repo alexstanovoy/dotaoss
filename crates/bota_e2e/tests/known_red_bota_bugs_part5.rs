@@ -369,10 +369,8 @@ fn bota_bug_firesnap_cookie_stuns_its_jumper() {
     s.observe(sven).stunned.assert_true();
 }
 
-/// Kez retains his mana during Kazurai Katana's windup in Dota. The instant attack
-/// in `crates/bota_server/src/game/systems/kez.rs:586` resolves with immediate mana payment.
+/// Kez retains his mana during Kazurai Katana's attack windup (Dota 7.42a build 6997).
 #[test]
-#[ignore = "pv3 RED: W22 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_kazurai_katana_spends_mana_after_its_windup() {
     let (mut s, [kez, sven]) = TestServer::arena([
         Seat::rad(HeroId::KEZ)
