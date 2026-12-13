@@ -818,6 +818,7 @@ impl World {
         let mut book = AbilityBook {
             slots: COURIER_ABILITIES
                 .into_iter()
+                .chain(bota_core::COURIER_HIDDEN_ABILITIES)
                 .map(|id| AbilityState {
                     id,
                     level: 0,

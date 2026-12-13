@@ -62,7 +62,7 @@ impl World {
         candidates.spots.clear();
         candidates.widest = 0;
         for entity in self.entities.iter() {
-            if self.loot.get(entity).is_some() {
+            if self.loot.get(entity).is_some() || self.rune.contains(entity) {
                 continue;
             }
             let Some(at) = self.transform.get(entity) else {
@@ -356,12 +356,31 @@ impl World {
         nearest_by_behaviour(found, |other| self.behaviour_rank(side, other))
     }
 
+    /// Whether `unit` may execute a deny attack against a ground rune (Dota 7.42a build 7029:
+    /// any attacking hero, illusion, or player-controlled summon — not couriers or wards).
+    pub(crate) fn can_deny_rune(&self, unit: Entity) -> bool {
+        self.can_attack(unit)
+            && !matches!(
+                self.kind.get(unit),
+                Some(
+                    UnitKind::Courier
+                        | UnitKind::Ward
+                        | UnitKind::WardSentry
+                        | UnitKind::WardCombat
+                )
+            )
+    }
+
     /// Whether one entity may be attacked by another on an order.
     ///
     /// Only what is alive, seen by the attacker's side and open to attacks.
     /// An enemy may unless it is invulnerable; one of your own only once it
-    /// is [`deniable`](World::deniable).
+    /// is [`deniable`](World::deniable). A ground rune may be attacked by any
+    /// unit satisfying [`can_deny_rune`](World::can_deny_rune).
     pub fn may_attack_on_order(&self, attacker: Entity, on: Entity) -> bool {
+        if self.rune.contains(on) {
+            return self.can_deny_rune(attacker) && self.can_see_of(attacker, on);
+        }
         if !self.alive(on)
             || !self.can_see_of(attacker, on)
             || !self.attack_form_allows_target(attacker, on)

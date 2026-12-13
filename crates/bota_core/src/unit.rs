@@ -830,7 +830,7 @@ pub const COURIER: UnitDef = UnitDef {
     ..BARE_UNIT
 };
 
-/// The slots a courier carries, in the order they are shown: Dota's `Ability1..` of its unit.
+/// The slots a courier carries on its HUD, in the order they are shown.
 pub const COURIER_ABILITIES: [AbilityId; 8] = [
     AbilityId::TAKE_STASH,
     AbilityId::RETURN_ITEMS,
@@ -841,6 +841,10 @@ pub const COURIER_ABILITIES: [AbilityId; 8] = [
     AbilityId::COURIER_AUTODELIVER,
     AbilityId::COURIER_RETURN_STASH,
 ];
+
+/// Hidden courier abilities kept in the courier's ability book beyond the 8 HUD slots
+/// (Dota 7.42a `npc_dota_courier` `Ability9`: `courier_transfer_items_to_other_player`).
+pub const COURIER_HIDDEN_ABILITIES: [AbilityId; 1] = [AbilityId::COURIER_TRANSFER_TO_OTHER];
 
 /// An observer ward: it sees far and the other side cannot see it.
 pub const OBSERVER_WARD: UnitDef = UnitDef {

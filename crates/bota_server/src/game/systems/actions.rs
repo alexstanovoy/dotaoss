@@ -2373,6 +2373,46 @@ impl World {
         if !self.open_to_attack_from(attacker, on) {
             return;
         }
+        if self.rune.contains(on) {
+            let _ = self.consume_invis_on_attack(attacker);
+            self.break_guise_on_attack(attacker);
+            self.reveal_from_attack(attacker, on);
+            self.note_invis_broken(attacker);
+            self.events.push(Event::AttackLaunched {
+                attacker: wire_id(attacker),
+                target: wire_id(on),
+                visible_to: self.who_may_name(Some(attacker)),
+                target_told_to: self.who_may_name(Some(on)),
+            });
+            if let Some(speed) = stats.projectile_speed {
+                let striker = self.striker_of(attacker, on, true);
+                let swing = Swing {
+                    striker,
+                    inflictor: None,
+                    damage: 1,
+                    category: Category::Plain,
+                    crit_item: None,
+                    accurate: true,
+                    pierced: Vec::new(),
+                    physical_amp_bp: rules::NOMINAL_BP,
+                    magical_amp_bp: rules::NOMINAL_BP,
+                    pierce_amp_bp: rules::NOMINAL_BP,
+                    effect: HitEffect::None,
+                    vendetta: None,
+                    laid: Laid::NONE,
+                    proc: None,
+                    riders: Riders::NONE,
+                    echo_slow_item: None,
+                    no_lifesteal: true,
+                    chaos_strike: false,
+                    tidebringer: None,
+                };
+                self.throw_raw_projectile(attacker, on, swing, speed);
+            } else {
+                self.destroy_rune_by_attack(attacker, on);
+            }
+            return;
+        }
 
         self.expose(attacker, on);
         let meld_effect = self.consume_meld_on_attack(attacker);
@@ -3052,10 +3092,11 @@ impl World {
             .kind
             .get(attacker)
             .is_some_and(|&kind| bota_core::kind_def(kind).lane_creep);
-        let can_miss_uphill = !self.kind.get(on).is_some_and(|&kind| {
-            let defense = bota_core::kind_def(kind);
-            defense.surely_struck || (defense.structure && attacker_is_lane_creep)
-        });
+        let can_miss_uphill = !self.rune.contains(on)
+            && !self.kind.get(on).is_some_and(|&kind| {
+                let defense = bota_core::kind_def(kind);
+                defense.surely_struck || (defense.structure && attacker_is_lane_creep)
+            });
         let magical = self.attack_deals_magical(attacker, on);
         self.projectile.insert(
             missile,
@@ -3315,9 +3356,11 @@ impl World {
     /// attacks and within `reach` edge to edge. A swing at one that turns
     /// ethereal is given up.
     fn worth_swinging_at(&self, attacker: Entity, on: Entity, reach: Fixed) -> bool {
-        self.health
+        (self
+            .health
             .get(on)
             .is_some_and(|health| health.hp > Fixed::ZERO)
+            || self.rune.contains(on))
             && self.can_see_of(attacker, on)
             && self.attack_form_allows_target(attacker, on)
             && !self.is_untargetable(on)

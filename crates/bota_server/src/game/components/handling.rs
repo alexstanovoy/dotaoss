@@ -29,11 +29,6 @@ pub enum Handling {
         /// The ground item or the rune to take.
         loot: Entity,
     },
-    /// Walking into attack range of a rune to destroy it.
-    Deny {
-        /// The rune to destroy.
-        rune: Entity,
-    },
 }
 
 impl StateHash for Handling {
@@ -52,10 +47,6 @@ impl StateHash for Handling {
             Handling::Take { loot } => {
                 fnv.u8(2);
                 loot.state_hash(fnv);
-            }
-            Handling::Deny { rune } => {
-                fnv.u8(3);
-                rune.state_hash(fnv);
             }
         }
     }

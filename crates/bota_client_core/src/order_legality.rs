@@ -774,7 +774,13 @@ impl OrderContext<'_> {
                 Verdict::Illegal(RejectReason::WrongTargetKind)
             };
         }
-        let Some(def) = bota_core::ability_def(ability.id) else {
+        let effective_id = if ability.id == AbilityId::DELIVER && matches!(target, Target::Unit(_))
+        {
+            AbilityId::COURIER_TRANSFER_TO_OTHER
+        } else {
+            ability.id
+        };
+        let Some(def) = bota_core::ability_def(effective_id) else {
             return ready;
         };
         if bota_core::relocate_fountain_target(ability.id, &target, body.id) {

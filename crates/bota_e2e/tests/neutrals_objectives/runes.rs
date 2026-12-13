@@ -1634,3 +1634,180 @@ fn illusion_rune_disjoints_incoming_projectiles() {
         .by(Inflictor::Ability(AbilityId::STORM_BOLT))
         .assert_none();
 }
+
+#[test]
+fn ranged_rune_deny_winds_up_fires_projectile_and_cancel_mid_windup_spares_rune() {
+    // Live Dota 7.42a build 7029: Lina (0.75s attack point, 1000 u/s missile) attacking a rune
+    // 400u away while facing the opposite direction turns, winds up (Stop at 0.25s spares the
+    // rune), launches a projectile at attack point (~0.85s: rune still intact in flight even if
+    // Lina stops), and destroys the rune on projectile impact (~1.17s).
+    let rune_pos = spots()[RIVER_TOP];
+    let lina_pos = rune_pos + pt(-280, 280);
+    let (mut s, [lina, _]) = TestServer::arena([
+        Seat::rad(HeroId::LINA).at(lina_pos),
+        Seat::dire(HeroId::AXE).at(ARENA_EAST),
+    ])
+    .passive()
+    .build();
+
+    s.hero(lina).face_toward(lina_pos + pt(-280, 280));
+    let rune = s.spawn_rune_at(lina, RuneKind::Haste, rune_pos);
+    s.advance(100.ms());
+    s.observe_rune_exists(lina, rune).assert_true();
+
+    // Start ranged deny attack, then cancel mid-windup -> rune must survive.
+    s.hero(lina).attack(Target::Unit(rune));
+    s.advance(250.ms());
+    s.observe_rune_exists(lina, rune).assert_true();
+    s.hero(lina).stop();
+    s.advance(1.s());
+    s.observe_rune_exists(lina, rune).assert_true();
+
+    // Attack again: after attack point (~0.85s) projectile is mid-flight over ~396u; stopping
+    // Lina after launch still lets the projectile finish and destroy the rune on impact.
+    s.hero(lina).attack(Target::Unit(rune));
+    s.advance(900.ms());
+    s.observe_rune_exists(lina, rune).assert_true();
+    s.hero(lina).stop();
+    s.wait_rune_gone(lina, rune, 2.s());
+    s.observe_rune_exists(lina, rune).assert_false();
+}
+
+#[test]
+fn melee_rune_deny_turns_winds_up_and_cancel_mid_windup_spares_rune() {
+    // Earthshaker has a long 0.467s melee attack point: facing away and cancelling mid-windup
+    // spares the rune, while completing the swing destroys it.
+    let rune_pos = spots()[RIVER_TOP];
+    let es_pos = rune_pos + pt(-70, 70);
+    let (mut s, [es, _]) = TestServer::arena([
+        Seat::rad(HeroId::EARTHSHAKER).at(es_pos),
+        Seat::dire(HeroId::AXE).at(ARENA_EAST),
+    ])
+    .passive()
+    .build();
+
+    s.hero(es).face_toward(es_pos + pt(-200, 200));
+    let rune = s.spawn_rune_at(es, RuneKind::Haste, rune_pos);
+    s.advance(100.ms());
+
+    s.hero(es).attack(Target::Unit(rune));
+    s.advance(200.ms());
+    s.observe_rune_exists(es, rune).assert_true();
+    s.hero(es).stop();
+    s.advance(1.s());
+    s.observe_rune_exists(es, rune).assert_true();
+
+    s.hero(es).attack(Target::Unit(rune));
+    s.wait_rune_gone(es, rune, 2.s());
+    s.observe_rune_exists(es, rune).assert_false();
+}
+
+#[test]
+fn illusions_and_player_summons_can_deny_runes_while_couriers_cannot() {
+    // Live Dota 7.42a build 7029: hero illusions, Spirit Bear, and Lycan Wolves can deny runes
+    // with normal attacks, while couriers cannot.
+    let rune_pos = spots()[RIVER_TOP];
+    let (mut s, [sven, lycan, druid, _]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .level(7)
+            .item(ItemId::MANTA)
+            .at(rune_pos + pt(-350, 350)),
+        Seat::rad(HeroId::LYCAN)
+            .level(7)
+            .learn(AbilityId::SUMMON_WOLVES, 1)
+            .at(rune_pos + pt(-250, 350)),
+        Seat::rad(HeroId::LONE_DRUID)
+            .level(7)
+            .at(rune_pos + pt(300, -300)),
+        Seat::dire(HeroId::AXE).at(ARENA_EAST),
+    ])
+    .passive()
+    .build();
+
+    // 1. Hero illusion denies rune.
+    s.hero(sven).use_item(ItemId::MANTA).until_cast();
+    s.advance(200.ms());
+    let illu = s.illusion(sven, 0);
+    s.unit(illu).at(rune_pos + pt(-70, 70)).hold();
+    let r_illu = s.spawn_rune_at(sven, RuneKind::Haste, rune_pos);
+    s.advance(100.ms());
+    s.unit(illu).attack(Target::Unit(r_illu));
+    s.wait_rune_gone(sven, r_illu, 3.s());
+    s.observe_rune_exists(sven, r_illu).assert_false();
+    s.unit(illu).at(ARENA_WEST).hold();
+
+    // 2. Lycan Wolf summon denies rune.
+    s.hero(lycan).cast(AbilityId::SUMMON_WOLVES).until_cast();
+    let wolf = s.summoned(lycan, AbilityId::SUMMON_WOLVES, "npc_dota_lycan_wolf1", 0);
+    s.unit(wolf).at(rune_pos + pt(-70, 70)).hold();
+    let r_wolf = s.spawn_rune_at(sven, RuneKind::Haste, rune_pos);
+    s.advance(100.ms());
+    s.unit(wolf).attack(Target::Unit(r_wolf));
+    s.wait_rune_gone(sven, r_wolf, 3.s());
+    s.observe_rune_exists(sven, r_wolf).assert_false();
+    s.unit(wolf).at(ARENA_WEST + pt(120, 0)).hold();
+
+    // 3. Lone Druid Spirit Bear summon denies rune.
+    s.hero(druid).cast(AbilityId::SPIRIT_BEAR).until_cast();
+    let bear = s.summoned(
+        druid,
+        AbilityId::SPIRIT_BEAR,
+        "npc_dota_lone_druid_bear1",
+        0,
+    );
+    s.unit(bear).at(rune_pos + pt(70, -70)).hold();
+    let r_bear = s.spawn_rune_at(sven, RuneKind::Haste, rune_pos);
+    s.advance(100.ms());
+    s.unit(bear).attack(Target::Unit(r_bear));
+    s.wait_rune_gone(sven, r_bear, 3.s());
+    s.observe_rune_exists(sven, r_bear).assert_false();
+    s.unit(bear).at(ARENA_WEST + pt(-240, 0)).hold();
+
+    // 4. Courier cannot deny a rune.
+    let cour = s.bind_courier(sven);
+    s.unit(cour).at(rune_pos + pt(-70, 70)).hold();
+    let r_cour = s.spawn_rune_at(sven, RuneKind::Haste, rune_pos);
+    s.advance(100.ms());
+    s.unit(cour).attack(Target::Unit(r_cour));
+    s.advance(1.5.s());
+    s.observe_rune_exists(sven, r_cour).assert_true();
+}
+
+#[test]
+fn rune_picked_up_mid_flight_leaves_ranged_deny_projectile_harmless() {
+    let rune_pos = spots()[RIVER_TOP];
+    let lina_pos = rune_pos + pt(-280, 280);
+    let axe_pos = rune_pos + pt(50, -50);
+    let (mut s, [lina, axe]) = TestServer::arena([
+        Seat::rad(HeroId::LINA).at(lina_pos),
+        Seat::dire(HeroId::AXE).at(axe_pos),
+    ])
+    .passive()
+    .build();
+
+    s.hero(lina).face_toward(rune_pos);
+    let rune = s.spawn_rune_at(lina, RuneKind::Haste, rune_pos);
+    s.advance(100.ms());
+
+    let mark = s.checkpoint();
+    s.hero(lina).attack(Target::Unit(rune));
+    // Wait until Lina launches the ranged deny projectile.
+    s.wait_until(1.5.s(), "Lina launches deny projectile", |s| {
+        !s.view_of(lina).projectiles.is_empty()
+    });
+    s.observe_rune_exists(lina, rune).assert_true();
+
+    // Axe picks up the rune while Lina's projectile is mid-flight.
+    s.hero(axe).take(Target::Unit(rune));
+    s.wait_effect(axe, EffectId::RUNE_HASTE);
+    s.advance(1.s());
+
+    s.observe_damage_since(mark, axe).assert_eq(0);
+    assert!(
+        !s.events_for(lina)
+            .since(mark)
+            .all()
+            .any(|e| matches!(e.kind, EventKind::RuneDenied { .. })),
+        "picking up a rune mid-flight must not emit RuneDenied"
+    );
+}

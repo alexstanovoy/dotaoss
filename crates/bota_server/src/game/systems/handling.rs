@@ -2,7 +2,7 @@
 //! ground.
 
 use bota_core::rules;
-use bota_proto::{EntityId, EventKind, Fixed, Target, Team, Vec2};
+use bota_proto::{EntityId, EventKind, Target, Team, Vec2};
 
 use crate::game::{
     AreaQuery, BAG_SLOTS, Entity, Event, EventVisibility, Handling, ItemStack, Loot, Pierce,
@@ -156,19 +156,6 @@ impl World {
             .is_ok()
     }
 
-    /// Starts walking a hero over to a rune to destroy it: an attack order
-    /// at a rune [LIQ Runes: "Can be destroyed by an attack command"].
-    pub fn deny_rune_order(&mut self, unit: Entity, target: EntityId) -> bool {
-        let Some(mark) = self.of_wire(target) else {
-            return false;
-        };
-        if self.rune.get(mark).is_none() || !self.is_non_illusion_hero(unit) {
-            return false;
-        }
-        self.handling.insert(unit, Handling::Deny { rune: mark });
-        true
-    }
-
     /// Starts walking a unit over to a ground item to take it.
     pub fn take_item(&mut self, unit: Entity, target: EntityId) -> bool {
         let Some(mark) = self.of_wire(target) else {
@@ -215,7 +202,6 @@ impl World {
                 Handling::PutAt { slot, pos } => self.lay_at(unit, slot, pos),
                 Handling::PutTo { slot, to } => self.hand_to(unit, slot, to),
                 Handling::Take { loot } => self.take_from_ground(unit, loot),
-                Handling::Deny { rune } => self.deny_rune(unit, rune),
             };
             if done {
                 self.handling.remove(unit);
@@ -393,7 +379,12 @@ impl World {
     /// A stack as it is once in the bag of `unit`: a build that enters the bag of a
     /// unit its owner does not drive can no longer be taken apart (Dota ends the
     /// window there).
-    fn as_received_by(&self, unit: Entity, stack: ItemStack, from: Option<Entity>) -> ItemStack {
+    pub(super) fn as_received_by(
+        &self,
+        unit: Entity,
+        stack: ItemStack,
+        from: Option<Entity>,
+    ) -> ItemStack {
         if stack.id == bota_proto::ItemId::RAPIER {
             return self.receive_rapier(unit, stack);
         }
@@ -427,38 +418,28 @@ impl World {
         }
     }
 
-    /// Walks a hero into attack range of a rune and destroys it there. An
-    /// attack on a rune is neither a last hit nor a deny. Only the attacker's
-    /// side and sides seeing both the spot and attacker are told. The swing's own time is not spent.
-    fn deny_rune(&mut self, unit: Entity, rune: Entity) -> bool {
-        let (Some(held), Some(spot), Some(from)) =
-            (self.rune.get(rune).copied(), self.pos(rune), self.pos(unit))
-        else {
-            return true;
+    /// Destroys a ground rune when a melee deny swing completes or a ranged deny projectile lands.
+    /// An attack on a rune is neither a last hit nor a deny. Only the attacker's side and sides
+    /// seeing both the spot and attacker are told.
+    pub(crate) fn destroy_rune_by_attack(&mut self, unit: Entity, rune: Entity) {
+        let (Some(held), Some(spot)) = (self.rune.get(rune).copied(), self.pos(rune)) else {
+            return;
         };
-        if !self
-            .team
-            .get(unit)
-            .is_some_and(|&team| self.can_see_point(team, spot))
-        {
-            return true;
-        }
-        let reach = self
-            .stats
-            .get(unit)
-            .map_or(Fixed::ZERO, |stats| stats.attack_range);
-        if !from.within(spot, reach) {
-            self.set_order(unit, UnitOrder::Move { pos: spot });
-            return false;
-        }
-        if self.disarmed(unit) {
-            return false;
-        }
-        self.consume_invis_on_attack(unit);
-        self.reveal_from_attack(unit, rune);
-        self.note_invis_broken(unit);
         self.rune.remove(rune);
         self.despawn(rune);
+        let entities = self.take_entity_snapshot();
+        for other in entities.iter().copied() {
+            if self.target_of(other) == Some(rune) {
+                self.target.remove(other);
+            }
+            if matches!(
+                self.orders.get(other).map(|o| o.current),
+                Some(UnitOrder::Attack { target, .. }) if target == rune
+            ) {
+                self.set_order(other, UnitOrder::Idle);
+            }
+        }
+        self.recycle_entity_snapshot(entities);
         let side = self.team.get(unit).copied().unwrap_or(Team::Neutral);
         let spot_seen = self.who_sees_spot(spot, side);
         let knows = |team| team == side || spot_seen.tells(team) && self.sees_now(team, unit);
@@ -474,7 +455,6 @@ impl World {
             gold_hidden_from: None,
             source_told_to: told,
         });
-        true
     }
 
     /// Walks a hero over to a rune and takes it there. An errand ends with the

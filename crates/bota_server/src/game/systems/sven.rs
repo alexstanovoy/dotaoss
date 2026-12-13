@@ -53,8 +53,12 @@ impl World {
             && held.level > 0
         {
             held.auto_cast = !held.auto_cast;
-            if held.id == AbilityId::SHADOW_POISON && !held.auto_cast {
+            let id = held.id;
+            let now_on = held.auto_cast;
+            if id == AbilityId::SHADOW_POISON && !now_on {
                 self.cast_shadow_poison_release(unit);
+            } else if id == AbilityId::COURIER_AUTODELIVER && now_on {
+                self.on_courier_autodeliver_enabled(unit);
             }
         }
     }

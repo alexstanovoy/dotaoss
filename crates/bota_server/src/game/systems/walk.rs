@@ -750,8 +750,10 @@ impl World {
             Some(UnitOrder::Follow { target, last_seen }) => Some((target, last_seen, true)),
             _ => None,
         };
-        let chosen = self.target_of(entity).filter(|on| self.alive(*on));
-        let ordered = ordered_at.filter(|(on, _, _)| self.alive(*on));
+        let chosen = self
+            .target_of(entity)
+            .filter(|on| self.alive(*on) || self.rune.contains(*on));
+        let ordered = ordered_at.filter(|(on, _, _)| self.alive(*on) || self.rune.contains(*on));
         let (on, reach) = match (chosen, ordered) {
             (Some(on), _) => (on, self.attack_reach(entity, on)),
             (None, Some((on, _, true))) => (

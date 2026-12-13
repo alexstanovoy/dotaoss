@@ -531,12 +531,20 @@ const SYSTEM_ABILITIES: &[AbilityDef] = &[
         &[0],
         bota_proto::CourierAbilityRole::GoToSecretShop,
     ),
-    courier(
-        AbilityId::COURIER_AUTODELIVER,
-        "courier_autodeliver",
-        &[0],
-        bota_proto::CourierAbilityRole::AutoDeliver,
-    ),
+    AbilityDef {
+        behavior: Behavior::NO_TARGET
+            .and(Behavior::TOGGLE)
+            .and(Behavior::AUTOCAST)
+            .and(Behavior::IMMEDIATE)
+            .and(Behavior::IGNORE_SILENCE)
+            .and(Behavior::IGNORE_BACKSWING),
+        ..courier(
+            AbilityId::COURIER_AUTODELIVER,
+            "courier_autodeliver",
+            &[0],
+            bota_proto::CourierAbilityRole::AutoDeliver,
+        )
+    },
     courier(
         AbilityId::COURIER_TAKE_STASH_AND_TRANSFER,
         "courier_take_stash_and_transfer_items",
@@ -549,12 +557,25 @@ const SYSTEM_ABILITIES: &[AbilityDef] = &[
         &[0],
         bota_proto::CourierAbilityRole::ReturnStash,
     ),
-    courier(
-        AbilityId::COURIER_TRANSFER_TO_OTHER,
-        "courier_transfer_items_to_other_player",
-        &[0],
-        bota_proto::CourierAbilityRole::TransferToOther,
-    ),
+    AbilityDef {
+        aim: Aim::Unit,
+        hidden: true,
+        at_an_enemy: false,
+        target_team: Some(crate::TargetTeam::Friendly),
+        targets: TargetFilter::of(&[UnitKind::Hero], true),
+        range: 0,
+        behavior: Behavior::UNIT_TARGET
+            .and(Behavior::IGNORE_SILENCE)
+            .and(Behavior::IGNORE_BACKSWING)
+            .and(Behavior::IGNORE_CAST_ANGLE)
+            .and(Behavior::UNRESTRICTED),
+        ..courier(
+            AbilityId::COURIER_TRANSFER_TO_OTHER,
+            "courier_transfer_items_to_other_player",
+            &[0],
+            bota_proto::CourierAbilityRole::TransferToOther,
+        )
+    },
     // Book of the Dead Demonic Archer active Purge (build 6997: 600 range, 0.3s cast point,
     // 15s cooldown, 4s decaying slow, basic enemy dispel).
     AbilityDef {

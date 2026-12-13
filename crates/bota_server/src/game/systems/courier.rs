@@ -1,7 +1,7 @@
 //! Couriers: standing them up, sending them on errands, bringing them back.
 
-use bota_core::{ModifierKind, courier_home_facing, courier_home_pos, rules};
-use bota_proto::{AbilityId, Inflictor};
+use bota_core::{ModifierKind, courier_home_facing, courier_home_pos, item_def, rules};
+use bota_proto::{AbilityId, Inflictor, SlotId, Target, UnitKind};
 
 use crate::game::{Errand, Inventory, ItemStack, Modifier, UnitOrder, World};
 
@@ -206,6 +206,102 @@ impl World {
         self.send_courier(courier, Errand::ToOwner)
     }
 
+    /// Toggles persistent auto-delivery mode (`courier_autodeliver`, Dota 7.42a build 7029).
+    ///
+    /// Both `Order::Cast` (toggle) and `Order::ToggleAuto` (autocast) flip the same persistent
+    /// flag without interrupting active movement orders or errands.
+    pub fn courier_toggle_autodeliver(&mut self, courier: Entity) -> bool {
+        if self.seat_of_courier(courier).is_none() {
+            return false;
+        }
+        let Some(book) = self.abilities.get_mut(courier) else {
+            return false;
+        };
+        let Some(slot) = book
+            .slots
+            .iter_mut()
+            .find(|slot| slot.id == AbilityId::COURIER_AUTODELIVER)
+        else {
+            return false;
+        };
+        slot.auto_cast = !slot.auto_cast;
+        let enabled = slot.auto_cast;
+        if enabled {
+            self.on_courier_autodeliver_enabled(courier);
+        }
+        true
+    }
+
+    /// Starts an auto-delivery errand immediately when auto-deliver is enabled on an idle courier.
+    pub(super) fn on_courier_autodeliver_enabled(&mut self, courier: Entity) {
+        let Some(seat) = self.seat_of_courier(courier) else {
+            return;
+        };
+        if self.errand.get(courier).copied() == Some(Errand::None)
+            && self.courier_idle_for_autodeliver(courier)
+        {
+            self.try_start_autodeliver(seat, courier);
+        }
+    }
+
+    /// Remaps a unit-targeted cast on `DELIVER` to the hidden `COURIER_TRANSFER_TO_OTHER` book
+    /// slot (and maps queued orders back to `DELIVER` when projecting HUD slots).
+    pub(crate) fn remap_courier_transfer_slot(
+        book: &crate::game::AbilityBook,
+        index: usize,
+        mapped: usize,
+        to_book: bool,
+        unit_target_cast: bool,
+    ) -> usize {
+        if to_book
+            && unit_target_cast
+            && book
+                .slots
+                .get(mapped)
+                .is_some_and(|held| held.id == AbilityId::DELIVER)
+            && let Some(transfer) = book
+                .slots
+                .iter()
+                .position(|held| held.id == AbilityId::COURIER_TRANSFER_TO_OTHER)
+        {
+            return transfer;
+        }
+        if !to_book
+            && book
+                .slots
+                .get(index)
+                .is_some_and(|held| held.id == AbilityId::COURIER_TRANSFER_TO_OTHER)
+            && let Some(deliver) = book
+                .slots
+                .iter()
+                .position(|held| held.id == AbilityId::DELIVER)
+        {
+            return deliver;
+        }
+        mapped
+    }
+
+    /// Sends a courier to deliver eligible items to an allied hero (`courier_transfer_items_to_other_player`).
+    pub fn courier_transfer_to_other(&mut self, courier: Entity, target: Target) -> bool {
+        let Some(seat) = self.seat_of_courier(courier) else {
+            return false;
+        };
+        let Target::Unit(id) = target else {
+            return false;
+        };
+        let Some(ally) = self.of_wire(id) else {
+            return false;
+        };
+        if !self.alive(ally)
+            || self.kind.get(ally) != Some(&UnitKind::Hero)
+            || self.team.get(ally) != Some(&self.seats[seat].team)
+        {
+            return false;
+        }
+        self.errand.insert(courier, Errand::ToAlly(ally));
+        true
+    }
+
     /// Sends a seat's courier on an errand.
     fn send_courier(&mut self, courier: Entity, errand: Errand) -> bool {
         if self.seat_of_courier(courier).is_none() {
@@ -229,10 +325,18 @@ impl World {
                 continue;
             }
             let done = match errand {
-                Errand::None => continue,
+                Errand::None => {
+                    if self.ability_auto_cast(courier, AbilityId::COURIER_AUTODELIVER)
+                        && self.courier_idle_for_autodeliver(courier)
+                    {
+                        self.try_start_autodeliver(seat, courier);
+                    }
+                    continue;
+                }
                 Errand::ToStash => self.take_the_stash(seat, courier),
                 Errand::PutBack => self.put_the_stash_back(seat, courier),
                 Errand::ToOwner => self.deliver(seat, courier),
+                Errand::ToAlly(ally) => self.deliver_to_ally(seat, courier, ally),
                 Errand::Whistled => self.deliver_whistled(seat, courier),
                 Errand::GoingHome => self.go_home(seat, courier),
             };
@@ -450,11 +554,193 @@ impl World {
 
     /// Walks home, to the spot by the fountain it stands up at, and stands there.
     fn go_home(&mut self, seat: usize, courier: Entity) -> bool {
+        if self.ability_auto_cast(courier, AbilityId::COURIER_AUTODELIVER)
+            && self.courier_reaches_own_stash(seat, courier)
+            && self.courier_has_autodeliver_stash_work(seat, courier)
+        {
+            self.errand.insert(courier, Errand::ToStash);
+            return false;
+        }
         let home = self.courier_home(seat);
         if self.pos(courier) == Some(home) {
             return true;
         }
         self.set_order(courier, UnitOrder::Move { pos: home });
+        false
+    }
+
+    /// Whether `courier` is not busy executing a manual move/follow/patrol order.
+    fn courier_idle_for_autodeliver(&self, courier: Entity) -> bool {
+        match self.orders.get(courier).map(|o| o.current) {
+            None | Some(UnitOrder::Idle | UnitOrder::Stand | UnitOrder::Hold) => true,
+            Some(UnitOrder::Move { pos }) => self.walked_to(courier, pos),
+            _ => false,
+        }
+    }
+
+    /// Launches an automatic stash pickup or owner delivery when `courier_autodeliver` is on.
+    ///
+    /// Does not dispatch when the owner is dead (and not reincarnating) or has no slot/recipe
+    /// capable of receiving any deliverable item, preventing endless full-bag looping.
+    fn try_start_autodeliver(&mut self, seat: usize, courier: Entity) -> bool {
+        let Some(owner) = self.seats[seat].unit else {
+            return false;
+        };
+        if !self.alive(owner) && self.seats[seat].reincarnating_at.is_none() {
+            return false;
+        }
+        let stash_ready = self.courier_has_autodeliver_stash_work(seat, courier);
+        if stash_ready && self.courier_reaches_own_stash(seat, courier) {
+            self.errand.insert(courier, Errand::ToStash);
+            return true;
+        }
+        let owner_slot = self.seats[seat].slot;
+        let bag_ready = self.inventory.get(courier).is_some_and(|bag| {
+            bag.held().any(|stack| {
+                !stack.locked
+                    && stack.owner == owner_slot
+                    && self.owner_can_accept_delivery(owner, stack)
+            })
+        });
+        let marked_ready = self.alive(owner)
+            && self.holds_marked(owner)
+            && self.inventory.get(courier).is_some_and(|bag| {
+                self.inventory.get(owner).is_some_and(|obag| {
+                    obag.held()
+                        .any(|s| s.for_sale && s.rune.is_none() && bag.receiving_slot(s).is_some())
+                })
+            });
+        if bag_ready || marked_ready {
+            self.errand.insert(courier, Errand::ToOwner);
+            return true;
+        }
+        if stash_ready {
+            self.errand.insert(courier, Errand::ToStash);
+            return true;
+        }
+        false
+    }
+
+    fn courier_has_autodeliver_stash_work(&self, seat: usize, courier: Entity) -> bool {
+        let Some(owner) = self.seats[seat].unit else {
+            return false;
+        };
+        if !self.alive(owner) && self.seats[seat].reincarnating_at.is_none() {
+            return false;
+        }
+        let Some(cbag) = self.inventory.get(courier) else {
+            return false;
+        };
+        let owner_slot = self.seats[seat].slot;
+        self.seats[seat].stash.held().any(|stack| {
+            !stack.locked
+                && stack.owner == owner_slot
+                && cbag.receiving_slot(stack).is_some()
+                && self.owner_can_accept_delivery(owner, stack)
+        })
+    }
+
+    fn owner_can_accept_delivery(&self, owner: Entity, stack: &ItemStack) -> bool {
+        if item_def(stack.id).is_some_and(|d| d.key == "item_ultimate_scepter_roshan")
+            && self
+                .seats
+                .iter()
+                .find(|s| s.unit == Some(owner))
+                .is_some_and(|s| !s.upgrades.scepter_blessing)
+        {
+            return true;
+        }
+        let Some(bag) = self.inventory.get(owner) else {
+            return false;
+        };
+        if bag.receiving_slot(stack).is_some() {
+            return true;
+        }
+        self.incoming_completes_recipe(bag, stack)
+    }
+
+    fn incoming_completes_recipe(&self, bag: &Inventory, incoming: &ItemStack) -> bool {
+        for def in bota_core::ITEMS {
+            for recipe in def.recipes() {
+                if !recipe.parts.contains(&incoming.id) {
+                    continue;
+                }
+                let mut used_incoming = false;
+                let mut used_slots = [false; bota_core::BAG_SLOTS];
+                let mut ok = true;
+                for &part in recipe.parts {
+                    if !used_incoming && part == incoming.id {
+                        used_incoming = true;
+                        continue;
+                    }
+                    let found = bag.slots.iter().enumerate().position(|(i, slot)| {
+                        !used_slots[i]
+                            && slot.is_some_and(|s| {
+                                !s.locked && s.owner == incoming.owner && s.id == part
+                            })
+                    });
+                    if let Some(i) = found {
+                        used_slots[i] = true;
+                    } else {
+                        ok = false;
+                        break;
+                    }
+                }
+                if ok && used_incoming {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    /// Carries eligible cargo to an allied hero (`courier_transfer_items_to_other_player`),
+    /// handing over items owned by the target, neutral/unowned items, and items shareable with
+    /// allies while retaining non-shareable or refused items on the courier.
+    fn deliver_to_ally(&mut self, seat: usize, courier: Entity, ally: Entity) -> bool {
+        if self.seats[seat].unit == Some(ally) {
+            return self.deliver(seat, courier);
+        }
+        if !self.alive(ally)
+            || self.team.get(ally) != Some(&self.seats[seat].team)
+            || !self.bag_has_items(courier)
+        {
+            self.errand.insert(courier, Errand::GoingHome);
+            return false;
+        }
+        let Some(to) = self.pos(ally) else {
+            return false;
+        };
+        if !self.walk_into_reach(courier, to, rules::COURIER_HANDOFF_RANGE) {
+            return false;
+        }
+        if self.physical_inventory(ally) {
+            let ally_owner = self.owner.get(ally).copied();
+            let slots = self.inventory.get(courier).map_or(0, |b| b.slots.len());
+            for at in 0..slots {
+                let Some(stack) = self.held_in_bag(courier, at) else {
+                    continue;
+                };
+                if stack.locked || !self.may_receive_stack(ally, &stack) {
+                    continue;
+                }
+                let allowed = ally_owner == Some(stack.owner)
+                    || stack.owner == SlotId(u8::MAX)
+                    || item_def(stack.id).is_some_and(|def| def.shareable_with_allies());
+                if !allowed {
+                    continue;
+                }
+                if self.try_auto_consume_roshan_scepter(ally, stack.id) {
+                    self.take_from_bag(courier, at);
+                } else {
+                    let received = self.as_received_by(ally, stack, Some(courier));
+                    self.transfer_cargo(courier, at, received, |world| {
+                        world.inventory.get_mut(ally)
+                    });
+                }
+            }
+        }
+        self.errand.insert(courier, Errand::GoingHome);
         false
     }
 

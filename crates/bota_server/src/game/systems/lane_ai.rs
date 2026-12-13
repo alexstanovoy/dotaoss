@@ -346,8 +346,12 @@ impl World {
                 Some(UnitOrder::Follow { target, last_seen }) => (target, last_seen, false),
                 _ => continue,
             };
-            // What has fallen is settled where the burying is.
-            if !self.alive(target) {
+            // What has fallen is settled where the burying is; a despawned rune clears the order.
+            if !self.alive(target) && !self.rune.contains(target) {
+                if !self.entities.contains(target) {
+                    self.set_order(entity, UnitOrder::Idle);
+                    self.target.remove(entity);
+                }
                 continue;
             }
             if self.can_see_of(entity, target) {

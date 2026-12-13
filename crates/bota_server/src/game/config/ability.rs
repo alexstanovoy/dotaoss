@@ -1859,13 +1859,16 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
         AbilityId::COURIER_GO_TO_SECRET_SHOP,
         courier_go_to_secret_shop
     ),
-    courier_cast!(AbilityId::COURIER_AUTODELIVER, courier_take_stash),
+    courier_cast!(AbilityId::COURIER_AUTODELIVER, courier_toggle_autodeliver),
     courier_cast!(
         AbilityId::COURIER_TAKE_STASH_AND_TRANSFER,
         courier_take_stash
     ),
     courier_cast!(AbilityId::COURIER_RETURN_STASH, courier_return_items),
-    (AbilityId::COURIER_TRANSFER_TO_OTHER, INERT),
+    cast_targeted!(
+        no_level: AbilityId::COURIER_TRANSFER_TO_OTHER,
+        courier_transfer_to_other
+    ),
     cast_targeted!(AbilityId::FLING_RELEASE, cast_fling_release),
     cast_targeted!(
         no_level: bota_core::NECRONOMICON_ARCHER_PURGE,

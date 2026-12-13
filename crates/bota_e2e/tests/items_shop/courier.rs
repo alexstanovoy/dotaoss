@@ -851,3 +851,292 @@ fn riki_courier_kill_announces_killer_and_grants_cloak_and_dagger_xp() {
     log.deaths().by_killer_seat(riki).assert_any();
     assert!(s.player(riki).xp > xp0);
 }
+
+#[test]
+fn courier_autodeliver_toggle_persists_across_manual_move_orders() {
+    // Live Dota 7.42a build 7029: courier_autodeliver is a toggle/autocast mode that stays on
+    // across manual MoveTo orders until explicitly toggled off.
+    let (mut s, [hero, _]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN).at(ARENA_WEST),
+        Seat::dire(HeroId::AXE).east(1400),
+    ])
+    .passive()
+    .build();
+
+    let cour = s.bind_courier(hero);
+    s.unit(cour).at(ARENA_WEST + Vec2::from_ints(120, 0));
+    s.advance(100.ms());
+    s.observe(cour)
+        .ability(AbilityId::COURIER_AUTODELIVER)
+        .on
+        .assert_false();
+
+    s.unit(cour).cast(AbilityId::COURIER_AUTODELIVER);
+    s.advance(100.ms());
+    s.observe(cour)
+        .ability(AbilityId::COURIER_AUTODELIVER)
+        .on
+        .assert_true();
+
+    // A manual move order does not turn auto-deliver off.
+    s.unit(cour).move_to(ARENA_WEST + Vec2::from_ints(300, 0));
+    s.advance(500.ms());
+    s.observe(cour)
+        .ability(AbilityId::COURIER_AUTODELIVER)
+        .on
+        .assert_true();
+
+    // Toggling off clears the persistent auto-deliver mode.
+    s.unit(cour).cast(AbilityId::COURIER_AUTODELIVER);
+    s.advance(100.ms());
+    s.observe(cour)
+        .ability(AbilityId::COURIER_AUTODELIVER)
+        .on
+        .assert_false();
+}
+
+#[test]
+fn courier_autodeliver_fetches_stash_delivers_and_handles_subsequent_purchases() {
+    // Live Dota 7.42a build 7029: enabling courier_autodeliver automatically picks up stash items,
+    // delivers them to the owner, and on returning to base automatically fetches newly stashed
+    // purchases; toggling off stops further auto-deliveries; full bags do not thrash.
+    let (mut s, [hero, _]) = TestServer::builder()
+        .map(DOTA_ID)
+        .no_creeps()
+        .all_vision(true)
+        .seats([
+            Seat::rad(HeroId::SVEN)
+                .level(10)
+                .gold(5000)
+                .at(Vec2::from_ints(5000, 5000)),
+            Seat::dire(HeroId::AXE),
+        ])
+        .build();
+    let cour = s.courier_unit(hero);
+    let home = s.unit_view(cour).pos;
+
+    // 1. Purchase goes to stash while hero is away; with autodeliver OFF courier stays home.
+    s.hero(hero).buy(ItemId::IRON_BRANCH);
+    s.advance(1.s());
+    assert!(s.unit_view(cour).pos == home);
+    assert!(!s.view(hero).has_item(ItemId::IRON_BRANCH));
+
+    // 2. Toggle autodeliver ON via Order::ToggleAuto -> automatically fetches & delivers branch.
+    s.unit(cour).toggle_auto(AbilityId::COURIER_AUTODELIVER);
+    s.observe(cour)
+        .ability(AbilityId::COURIER_AUTODELIVER)
+        .on
+        .assert_true();
+    wait_courier_has(&mut s, cour, ItemId::IRON_BRANCH);
+
+    // 3. Purchase gauntlets while courier is mid-flight -> courier finishes branch delivery,
+    //    returns to base, and automatically fetches + delivers gauntlets too.
+    let gauntlets = item("item_gauntlets");
+    s.hero(hero).buy(gauntlets);
+    s.wait_until(12.s(), "hero receives first auto-delivered item", |srv| {
+        srv.view(hero).has_item(ItemId::IRON_BRANCH)
+    });
+    s.wait_until(20.s(), "hero receives second auto-delivered item", |srv| {
+        srv.view(hero).has_item(gauntlets)
+    });
+    s.observe(cour)
+        .ability(AbilityId::COURIER_AUTODELIVER)
+        .on
+        .assert_true();
+
+    // 4. Wait until courier returns home, toggle autodeliver OFF, buy circlet -> stays in stash.
+    s.wait_until(12.s(), "courier returns home", |srv| {
+        srv.unit_view(cour).pos.within(home, Fixed::from_int(32))
+    });
+    s.unit(cour).toggle_auto(AbilityId::COURIER_AUTODELIVER);
+    s.observe(cour)
+        .ability(AbilityId::COURIER_AUTODELIVER)
+        .on
+        .assert_false();
+    s.hero(hero).buy(ItemId::CIRCLET);
+    s.advance(2.s());
+    assert!(!s.view(hero).has_item(ItemId::CIRCLET));
+    assert!(!s.unit_view(cour).has_item(ItemId::CIRCLET));
+
+    // 5. Full-bag safety: fill all 9 slots on hero with branches, leave circlet in stash,
+    //    toggle autodeliver ON -> courier must not endlessly loop back and forth to a full hero.
+    for _ in 0..7 {
+        s.hero(hero).item(ItemId::IRON_BRANCH);
+    }
+    assert_eq!(
+        s.view(hero).items.iter().filter(|it| it.is_some()).count(),
+        9
+    );
+    s.unit(cour).cast(AbilityId::COURIER_AUTODELIVER);
+    s.advance(4.s());
+    assert!(
+        s.unit_view(cour).pos.within(home, Fixed::from_int(250)),
+        "auto-deliver must not repeatedly fly out to a full-bag hero"
+    );
+}
+
+#[test]
+fn courier_transfer_items_to_other_player_delivers_eligible_items_to_ally_and_rejects_enemy() {
+    let (mut s, [sven, lina, axe]) = TestServer::builder()
+        .map(DOTA_ID)
+        .no_creeps()
+        .all_vision(true)
+        .seats([
+            Seat::rad(HeroId::SVEN)
+                .level(10)
+                .at(Vec2::from_ints(5000, 5000)),
+            Seat::rad(HeroId::LINA)
+                .level(10)
+                .at(Vec2::from_ints(7200, 7200)),
+            Seat::dire(HeroId::AXE)
+                .level(10)
+                .at(Vec2::from_ints(8000, 8000)),
+        ])
+        .build();
+    let cour = s.courier_unit(sven);
+    let home = s.unit_view(cour).pos;
+
+    // 1. Enemy target is rejected.
+    s.unit(cour)
+        .try_cast_on(AbilityId::DELIVER, axe)
+        .expect_rejected(RejectReason::WrongTargetKind);
+
+    // 2. Load Sven's courier with:
+    //    - Sven's Observer Ward (FullyShareable)
+    //    - Sven's Bottle (PartiallyShareable)
+    //    - Sven's Boots of Speed (NotShareable)
+    //    - Lina's Circlet (owned by Lina, dropped and picked up by Sven's courier)
+    let boots = item("item_boots");
+    s.hero(sven)
+        .item(ItemId::OBSERVER_WARD)
+        .item(ItemId::BOTTLE)
+        .item(boots);
+    s.unit(cour).at(Vec2::from_ints(5060, 5000));
+    s.advance(100.ms());
+    for it in [ItemId::OBSERVER_WARD, ItemId::BOTTLE, boots] {
+        let slot = s.view(sven).slot_of(it).expect("sven item slot");
+        s.hero(sven).order(Order::Put {
+            slot,
+            target: Target::Unit(cour.id()),
+        });
+        wait_courier_has(&mut s, cour, it);
+    }
+
+    s.hero(lina).item(ItemId::CIRCLET);
+    let drop_spot = Vec2::from_ints(7140, 7200);
+    s.hero(lina).drop_item(ItemId::CIRCLET, drop_spot);
+    let loot_id = s.view_of(sven).loot[0].id;
+    s.unit(cour).at(drop_spot);
+    s.advance(100.ms());
+    s.unit(cour).take(Target::Unit(loot_id));
+    wait_courier_has(&mut s, cour, ItemId::CIRCLET);
+
+    // Park courier far from Lina (>1000u) and cast courier_transfer_items_to_other_player on Lina.
+    s.unit(cour).at(Vec2::from_ints(5800, 7200));
+    s.advance(100.ms());
+    s.unit(cour).cast_on(AbilityId::DELIVER, lina);
+
+    // Courier flies to Lina, hands over ward + bottle + Lina's circlet, keeps Sven's boots,
+    // and heads back toward home.
+    s.wait_until(
+        8.s(),
+        "Lina receives eligible items from Sven courier",
+        |srv| {
+            let lv = srv.view(lina);
+            lv.has_item(ItemId::OBSERVER_WARD)
+                && lv.has_item(ItemId::BOTTLE)
+                && lv.has_item(ItemId::CIRCLET)
+        },
+    );
+    assert!(
+        !s.view(lina).has_item(boots),
+        "non-shareable owner item must not transfer to another player"
+    );
+    assert!(
+        s.unit_view(cour).has_item(boots),
+        "non-shareable item must stay on the courier"
+    );
+    s.wait_until(4.s(), "courier heads home after ally transfer", |srv| {
+        srv.unit_view(cour).pos.distance_squared(home)
+            < Vec2::from_ints(6800, 7200).distance_squared(home)
+    });
+
+    // 3. Full-bag ally safety: fill Lina's 9 slots and transfer a non-stackable shareable Bottle ->
+    //    stays safely on courier without dropping or disappearing.
+    s.hero(sven).item(ItemId::BOTTLE);
+    let bottle_slot = s.view(sven).slot_of(ItemId::BOTTLE).unwrap();
+    s.unit(cour).at(Vec2::from_ints(5060, 5000));
+    s.advance(100.ms());
+    s.hero(sven).order(Order::Put {
+        slot: bottle_slot,
+        target: Target::Unit(cour.id()),
+    });
+    wait_courier_has(&mut s, cour, ItemId::BOTTLE);
+    for _ in 0..6 {
+        s.hero(lina).item(ItemId::IRON_BRANCH);
+    }
+    assert_eq!(
+        s.view(lina).items.iter().filter(|it| it.is_some()).count(),
+        9
+    );
+    s.unit(cour).at(Vec2::from_ints(7100, 7200));
+    s.advance(100.ms());
+    s.unit(cour).cast_on(AbilityId::DELIVER, lina);
+    s.advance(1.s());
+    assert!(
+        s.unit_view(cour).has_item(ItemId::BOTTLE),
+        "item refused by a full ally bag must remain on the courier"
+    );
+}
+
+#[test]
+fn killing_a_courier_pays_25_plus_5_per_level_minus_one_unreliable_gold_to_enemy_team() {
+    // Live Dota 7.42a build 7029 verified: courier kill pays 25 + 5 * (level - 1) unreliable
+    // gold to every enemy hero (25g at L1, 45g at L5, 170g at L30).
+    for (level, expected_bounty) in [(1u8, 25i32), (5, 45), (30, 170)] {
+        let (mut s, [killer, mate, victim]) = TestServer::builder()
+            .map(DOTA_ID)
+            .no_creeps()
+            .all_vision(true)
+            .seats([
+                Seat::rad(HeroId::SVEN).level(10).at(ARENA_WEST),
+                Seat::rad(HeroId::LINA)
+                    .level(10)
+                    .at(ARENA_WEST + Vec2::from_ints(-1200, 0)),
+                Seat::dire(HeroId::AXE).level(level).at(ARENA_EAST),
+            ])
+            .build();
+        let cour = s.courier_unit(victim);
+        s.unit(cour).at(ARENA_WEST + Vec2::from_ints(120, 0));
+        s.wait_for_effect_end(cour, EffectId::FOUNTAIN, 4.5.s());
+
+        let (k_gold0, k_rel0) = (s.player(killer).gold(), s.player(killer).reliable_gold());
+        let (m_gold0, m_rel0) = (s.player(mate).gold(), s.player(mate).reliable_gold());
+        let cour_rad = s.require_unit(killer, |u| {
+            u.kind == UnitKind::Courier && u.team == Team::Dire
+        });
+        s.hero(killer).attack(cour_rad);
+        wait_courier_dead(&mut s, victim, 3.s());
+
+        assert_eq!(
+            s.player(killer).gold() - k_gold0,
+            expected_bounty,
+            "killer bounty at courier level {level}"
+        );
+        assert_eq!(
+            s.player(killer).reliable_gold(),
+            k_rel0,
+            "courier bounty must be unreliable gold for killer at level {level}"
+        );
+        assert_eq!(
+            s.player(mate).gold() - m_gold0,
+            expected_bounty,
+            "teammate bounty at courier level {level}"
+        );
+        assert_eq!(
+            s.player(mate).reliable_gold(),
+            m_rel0,
+            "courier bounty must be unreliable gold for teammate at level {level}"
+        );
+    }
+}

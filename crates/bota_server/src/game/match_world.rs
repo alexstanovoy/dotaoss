@@ -679,27 +679,34 @@ impl World {
                 let attack = matches!(order, Order::Attack { .. });
                 if self.rune.contains(mark) {
                     if attack {
-                        self.deny_rune_order(unit, target);
+                        if !self.can_deny_rune(unit) {
+                            return;
+                        }
+                        UnitOrder::Attack {
+                            target: mark,
+                            last_seen: self.pos_of(mark),
+                        }
                     } else {
                         self.take_item(unit, target);
-                    }
-                    return;
-                }
-                if let Some(slot) = self.interaction_at(unit, target) {
-                    self.take_cast(unit, slot, Target::Unit(target));
-                    return;
-                }
-                let last_seen = self.pos_of(mark);
-                if attack {
-                    self.rouse_bystanders(unit, mark);
-                    UnitOrder::Attack {
-                        target: mark,
-                        last_seen,
+                        return;
                     }
                 } else {
-                    UnitOrder::Follow {
-                        target: mark,
-                        last_seen,
+                    if let Some(slot) = self.interaction_at(unit, target) {
+                        self.take_cast(unit, slot, Target::Unit(target));
+                        return;
+                    }
+                    let last_seen = self.pos_of(mark);
+                    if attack {
+                        self.rouse_bystanders(unit, mark);
+                        UnitOrder::Attack {
+                            target: mark,
+                            last_seen,
+                        }
+                    } else {
+                        UnitOrder::Follow {
+                            target: mark,
+                            last_seen,
+                        }
                     }
                 }
             }
@@ -1343,6 +1350,7 @@ impl World {
                 (!def.hidden
                     || explicit
                     || ability.id == bota_proto::AbilityId::SONG_OF_THE_SIREN_CANCEL
+                    || ability.id == bota_proto::AbilityId::COURIER_TRANSFER_TO_OTHER
                     || self.native_upgrade_slot_shown(unit, &ability, true) == Some(true))
                     && self.ability_slot_available(unit, ability)
             })

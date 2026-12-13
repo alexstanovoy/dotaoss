@@ -207,6 +207,7 @@ impl<'a> OrderContext<'a> {
             ability.id,
             AbilityId::REINCARNATION
                 | AbilityId::DARK_PORTAL
+                | AbilityId::DELIVER
                 | AbilityId::STATIC_REMNANT
                 | AbilityId::ENCHANT_TOTEM
                 | AbilityId::KEEN_TELEPORT

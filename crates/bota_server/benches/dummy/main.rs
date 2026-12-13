@@ -25,8 +25,8 @@ const TICK_WINDOWS: [u32; 2] = [600, 3_000];
 
 /// The world and view fingerprints of each measured tick window.
 const TICK_WINDOW_DIGESTS: [(u32, u64, u64); 2] = [
-    (600, 0xf064_d0b1_7dbb_02ec, 0x0e8b_2511_9d6a_c030),
-    (3000, 0xd897_58d9_12d5_324c, 0xcf25_c9a5_f760_a9a0),
+    (600, 0xcd8e_0d4b_9bb0_c2e0, 0x0e8b_2511_9d6a_c030),
+    (3000, 0x406f_6f0f_bce9_c3f2, 0xcf25_c9a5_f760_a9a0),
 ];
 
 /// Ticks of the skirmish measured: the pregame and the lane
@@ -34,9 +34,9 @@ const TICK_WINDOW_DIGESTS: [(u32, u64, u64); 2] = [
 const SKIRMISH_TICKS: u32 = 9_000;
 
 /// The world and handed-out fingerprints at the end of the skirmish.
-/// Build 7029's 2,405 `dota` map trees move the world fingerprint while the handed-out digest
-/// stays bit-for-bit identical.
-const SKIRMISH_DIGEST: (u64, u64) = (0x92ca_5d96_3391_ad6a, 0x9001_c8a4_267e_f4c7);
+/// Build 7029's 2,405 `dota` map trees and courier's hidden `courier_transfer_items_to_other_player`
+/// book slot move the world fingerprint while the handed-out digest stays bit-for-bit identical.
+const SKIRMISH_DIGEST: (u64, u64) = (0x0389_2b02_5621_340c, 0x9001_c8a4_267e_f4c7);
 
 /// The fingerprint of the fixed isqrt64 answers.
 const ISQRT_DIGEST: u64 = 0x797c_0b4c_e20e_e1b1;

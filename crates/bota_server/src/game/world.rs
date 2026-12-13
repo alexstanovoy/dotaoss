@@ -2297,6 +2297,7 @@ impl World {
         let distortion_fields = self.active_distortion_fields();
         let mut orphans = Vec::new();
         let mut resolved = Vec::new();
+        let mut denied_runes = Vec::new();
         missile_system(MissileCx {
             entities: &mut self.entities,
             projectile: &mut self.projectile,
@@ -2304,10 +2305,12 @@ impl World {
             team: &mut self.team,
             visibility: &mut self.visibility,
             health: &self.health,
+            rune: &self.rune,
             stats: &self.stats,
             kind: &self.kind,
             ground: &self.ground,
             hits: &mut self.hits,
+            denied_runes: &mut denied_runes,
             orphans: &mut orphans,
             resolved: &mut resolved,
             distortion_fields: &distortion_fields,
@@ -2320,6 +2323,9 @@ impl World {
                 flight.target,
                 flight.reason,
             );
+        }
+        for (attacker, rune) in denied_runes {
+            self.destroy_rune_by_attack(attacker, rune);
         }
         self.let_loose_orphans(orphans);
         events.append(&mut self.events);

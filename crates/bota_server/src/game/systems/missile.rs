@@ -39,6 +39,8 @@ pub struct MissileCx<'a> {
     pub visibility: &'a mut Table<Visibility>,
     /// Health, for telling whether a missile still has anybody to reach.
     pub health: &'a Table<Health>,
+    /// Ground runes that may be destroyed by an arriving deny attack projectile.
+    pub rune: &'a Table<crate::game::Rune>,
     /// Whether a target is ethereal: an attack's missile in flight at one is given up.
     pub stats: &'a Table<Stats>,
     /// Distortion Field slows attacks aimed at heroes; surely-struck targets and
@@ -48,6 +50,8 @@ pub struct MissileCx<'a> {
     pub ground: &'a Ground,
     /// Where an arriving missile leaves its blow.
     pub hits: &'a mut VecDeque<Hit>,
+    /// Ground runes struck by an arriving ranged deny projectile: `(attacker, rune)`.
+    pub denied_runes: &'a mut Vec<(Entity, Entity)>,
     /// Where an attack's missile whose target fell before it arrived leaves the procs it
     /// carried.
     pub orphans: &'a mut Vec<crate::game::Orphan>,
@@ -84,10 +88,11 @@ fn step_missile(cx: &mut MissileCx<'_>, missile: Entity) {
     let attack_blocked = attack
         && shot.kind == DamageKind::Physical
         && cx.stats.get(target).is_some_and(|stats| stats.ethereal);
-    let standing = cx
+    let standing = (cx
         .health
         .get(target)
         .is_some_and(|health| health.hp > Fixed::ZERO)
+        || cx.rune.contains(target))
         && !attack_blocked;
     let to = cx.transform.get(target).map(|t| t.pos);
     let (true, Some(to)) = (standing, to) else {
@@ -136,6 +141,13 @@ fn step_missile(cx: &mut MissileCx<'_>, missile: Entity) {
     let Some(shot) = cx.projectile.remove(missile) else {
         return;
     };
+    if cx.rune.contains(target) {
+        if let Some(attacker) = shot.source {
+            cx.denied_runes.push((attacker, target));
+        }
+        give_up(cx, missile, Some(target), FlightEnd::Impact);
+        return;
+    }
     let building = cx
         .kind
         .get(target)

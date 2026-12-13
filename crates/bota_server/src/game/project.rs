@@ -3047,6 +3047,13 @@ impl World {
         to_book: bool,
     ) -> Option<Order> {
         let casting = matches!(order, Order::Cast { .. });
+        let unit_target_cast = matches!(
+            order,
+            Order::Cast {
+                target: bota_proto::Target::Unit(_),
+                ..
+            }
+        );
         let slot: &mut u8 = match &mut order {
             Order::Cheat {
                 cheat: bota_proto::Cheat::LearnAbility { slot },
@@ -3072,8 +3079,10 @@ impl World {
         {
             self.map_contextual_hud(entity, book, index, casting, to_book)?
         } else {
-            return Some(order);
+            index
         };
+        let mapped =
+            Self::remap_courier_transfer_slot(book, index, mapped, to_book, unit_target_cast);
         *slot = u8::try_from(mapped).ok()?;
         Some(order)
     }

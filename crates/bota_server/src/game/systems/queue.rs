@@ -60,7 +60,7 @@ impl World {
 
     /// Whether a walker stands at the end of its walk to `pos`: on it, or as
     /// near as the ground lets it come.
-    fn walked_to(&self, unit: Entity, pos: bota_proto::Vec2) -> bool {
+    pub(super) fn walked_to(&self, unit: Entity, pos: bota_proto::Vec2) -> bool {
         self.pos(unit) == Some(pos)
             || self
                 .route
