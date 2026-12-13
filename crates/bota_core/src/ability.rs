@@ -289,6 +289,8 @@ pub struct AbilityDef {
     /// Keeps this ability on its own cooldown/charge pool instead of sharing a sibling ability's
     /// Scepter charge pool (used when hero upgrades grant independent cooldowns).
     pub independent_charges: bool,
+    /// Unit states granted to the caster while winding up this ability's cast point.
+    pub windup_states: crate::State,
 }
 
 /// Nothing at all, so an entry names only what sets it apart.
@@ -346,6 +348,7 @@ pub(crate) const BARE_ABILITY: AbilityDef = AbilityDef {
     target_flags: crate::TargetFlags::NONE,
     stealable: true,
     independent_charges: false,
+    windup_states: crate::State::NONE,
 };
 
 /// A courier's ability: one level, cast for no mana, held from its owner's

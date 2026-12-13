@@ -38,15 +38,22 @@ const ABILITY_IDS: &[AbilityId] = &[
 const ABILITIES: &[AbilityDef] = &[MARS_SPEAR, GODS_REBUKE, BULWARK, DAUNTLESS, ARENA_OF_BLOOD];
 
 const EFFECTS: &[EffectDef] = &[
-    effect!(debuff, MARS_SPEAR_IMPALE),
+    effect!(debuff, MARS_SPEAR_IMPALE).with_states(crate::StateRow::always(
+        crate::State::STUNNED.union(crate::State::PHASED),
+    )),
     EffectDef {
         strong_dispellable: true,
         true_sight_target: true,
         ..effect!(debuff, MARS_SPEAR_STUN)
+            .with_states(crate::StateRow::always(crate::State::STUNNED))
     },
     effect!(dispellable_debuff, MARS_SPEAR_BURN).with_stat(stats::spear_burn),
     effect!(dispellable_debuff, MARS_GODS_REBUKE_SLOW).with_stat(stats::gods_rebuke_slow),
-    effect!(buff, MARS_BULWARK_ACTIVE).with_stat(stats::bulwark_active),
+    effect!(buff, MARS_BULWARK_ACTIVE)
+        .with_stat(stats::bulwark_active)
+        .with_states(crate::StateRow::always(
+            crate::State::DISARMED.union(crate::State::PHASED),
+        )),
     effect!(buff, MARS_DAUNTLESS).with_stat(stats::dauntless),
     effect!(buff, MARS_ARENA_REGEN).with_stat(stats::arena_regen),
     EffectDef {

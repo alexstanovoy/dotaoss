@@ -93,8 +93,6 @@ pub struct HornToss {
     pub team: Team,
     pub from: Vec2,
     pub to: Vec2,
-    pub damage: i32,
-    pub damage_amp_bp: i32,
     pub stun_ticks: u32,
     pub slow_pct: i16,
     pub slow_ticks: u32,
@@ -450,36 +448,39 @@ impl World {
                 || from.within(t.pos, pull_offset)
                 || facing_gap(t.facing, facing_towards(t.pos, from)) <= half_angle;
             if in_cone {
-                self.launch_horn_toss(HornToss {
-                    target,
-                    owner: caster,
-                    team: side,
-                    from,
-                    to: landing,
+                self.launch_horn_toss(
+                    HornToss {
+                        target,
+                        owner: caster,
+                        team: side,
+                        from,
+                        to: landing,
+                        stun_ticks,
+                        slow_pct,
+                        slow_ticks,
+                        total_ticks: air_ticks,
+                        elapsed: 0,
+                    },
                     damage,
                     damage_amp_bp,
-                    stun_ticks,
-                    slow_pct,
-                    slow_ticks,
-                    total_ticks: air_ticks,
-                    elapsed: 0,
-                });
+                );
             }
         }
         true
     }
 
-    fn launch_horn_toss(&mut self, toss: HornToss) {
+    fn launch_horn_toss(&mut self, toss: HornToss, damage: i32, damage_amp_bp: i32) {
         let victim = toss.target;
+        // Dota 7.42a build 6997: Horn Toss deals its magical damage on cast, before the target lands.
+        self.push_hit_with_amp(
+            Some(toss.owner),
+            victim,
+            damage,
+            Dk::Magical,
+            damage_amp_bp,
+            Some(Inflictor::Ability(Ab::HORN_TOSS)),
+        );
         if self.blocks_instant_effect(victim, false) || self.forced_move_immune(victim) {
-            self.push_hit_with_amp(
-                Some(toss.owner),
-                victim,
-                toss.damage,
-                Dk::Magical,
-                toss.damage_amp_bp,
-                Some(Inflictor::Ability(Ab::HORN_TOSS)),
-            );
             return;
         }
         if self.magnataur.horn_tosses.len() >= MAX_HORN_TOSSES {
@@ -490,10 +491,7 @@ impl World {
         self.forget_walk(victim);
         self.apply_ability_stat_mod(
             victim,
-            Mk::state(
-                Ef::MAGNATAUR_HORN_TOSS,
-                ModFlags::STUNNED.and(bota_core::ModFlags::UNDISPELLABLE),
-            ),
+            Mk::state(Ef::MAGNATAUR_HORN_TOSS, ModFlags::UNDISPELLABLE),
             Some(toss.owner),
             Ab::HORN_TOSS,
             Some(u32::from(toss.total_ticks) + 1),
@@ -557,7 +555,9 @@ impl World {
         }
         self.apply_ability_stat_mod(
             victim,
-            Mk::state(Ef::MAGNATAUR_RP_STUN, ModFlags::STUNNED),
+            Mk::Marker {
+                effect: Ef::MAGNATAUR_RP_STUN,
+            },
             Some(caster),
             Ab::REVERSE_POLARITY,
             Some(stun_ticks),
@@ -723,7 +723,9 @@ impl World {
         });
         self.apply_ability_mod(
             victim,
-            Mk::state(Ef::MAGNATAUR_SHOCKWAVE_PULL, ModFlags::NONE),
+            Mk::Marker {
+                effect: Ef::MAGNATAUR_SHOCKWAVE_PULL,
+            },
             Some(wave.owner),
             Ab::SHOCKWAVE,
             Some(wave.pull_ticks),
@@ -847,7 +849,9 @@ impl World {
             self.forget_walk(p.unit);
             self.apply_ability_mod(
                 p.unit,
-                Mk::state(Ef::MAGNATAUR_SKEWER_IMPACT, ModFlags::STUNNED),
+                Mk::Marker {
+                    effect: Ef::MAGNATAUR_SKEWER_IMPACT,
+                },
                 Some(skewer.owner),
                 Ab::SKEWER,
                 Some(2),
@@ -981,17 +985,11 @@ impl World {
             t.step_to(landed);
         }
         self.forget_walk(ht.target);
-        self.push_hit_with_amp(
-            Some(ht.owner),
-            ht.target,
-            ht.damage,
-            Dk::Magical,
-            ht.damage_amp_bp,
-            Some(Inflictor::Ability(Ab::HORN_TOSS)),
-        );
         self.apply_ability_mod(
             ht.target,
-            Mk::state(Ef::MAGNATAUR_HORN_TOSS, ModFlags::STUNNED),
+            Mk::Marker {
+                effect: Ef::MAGNATAUR_HORN_TOSS,
+            },
             Some(ht.owner),
             Ab::HORN_TOSS,
             Some(ht.stun_ticks),

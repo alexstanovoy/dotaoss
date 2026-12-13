@@ -370,9 +370,7 @@ fn bota_bug_wind_waker_casts_on_debuff_immune_enemy() {
 }
 
 /// Dota stuns the Firesnap Cookie recipient during the hop.
-/// `crates/bota_server/src/game/systems/snapfire.rs:367` starts the hop without a stun.
 #[test]
-#[ignore = "pv3 RED: W13 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_firesnap_cookie_stuns_its_jumper() {
     let (mut s, [snapfire, sven]) = TestServer::arena([
         Seat::rad(HeroId::SNAPFIRE)
@@ -505,10 +503,8 @@ fn bota_bug_fountain_respawn_protection_disarms_the_hero() {
     s.observe(antimage).ethereal.assert_true();
 }
 
-/// Dota applies Bite's silence after Undying lunges. The relocation in
-/// `crates/bota_server/src/game/systems/undying.rs:343` resolves the attack immediately.
+/// Dota applies Bite's silence after Undying lunges.
 #[test]
-#[ignore = "pv3 RED: W13 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_undying_bite_silences_after_the_lunge() {
     let (mut s, [undying, sven]) = TestServer::arena([
         Seat::rad(HeroId::UNDYING).shard().passive(),
@@ -523,10 +519,8 @@ fn bota_bug_undying_bite_silences_after_the_lunge() {
     s.observe(sven).silenced.assert_true();
 }
 
-/// Dota stuns and phases Viper during Nose Dive. The flight modifier applied at
-/// `crates/bota_server/src/game/systems/viper.rs:335` leaves both flags clear.
+/// Dota stuns and phases Viper during Nose Dive.
 #[test]
-#[ignore = "pv3 RED: W13 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_nose_dive_stuns_and_phases_viper_during_flight() {
     let landing = arena_east(560);
     let (mut s, [viper]) =

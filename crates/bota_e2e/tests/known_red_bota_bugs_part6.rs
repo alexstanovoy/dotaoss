@@ -524,10 +524,8 @@ fn bota_bug_demonic_conversion_pays_health_without_a_damage_event() {
     s.observe_damage_since(before, enigma).assert_eq(0);
 }
 
-/// Dota damages the target before Horn Toss lands. `magnataur.rs:989` queues all of its
-/// magical damage when the airborne state ends.
+/// Dota damages the target before Horn Toss lands.
 #[test]
-#[ignore = "pv3 RED: W13 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_horn_toss_damages_the_airborne_target() {
     let (mut s, [magnus, sven]) = TestServer::arena([
         Seat::rad(HeroId::MAGNATAUR).scepter().passive(),

@@ -18,7 +18,11 @@ hero_entry!(
             dispellable: true,
             ..debuff(263, "modifier_viper_corrosive_skin_slow")
         },
-        debuff(264, "modifier_viper_viper_strike_slow").with_tick_schedule(crate::TickSchedule::ImmediateNoFinal),
-        buff(265, "modifier_viper_nose_dive"),
+        debuff(264, "modifier_viper_viper_strike_slow")
+            .with_tick_schedule(crate::TickSchedule::ImmediateNoFinal)
+            .with_states(crate::StateRow::always(crate::State::BROKEN)),
+        buff(265, "modifier_viper_nose_dive").with_states(crate::StateRow::always(
+            crate::State::STUNNED.union(crate::State::PHASED),
+        )),
     ],
 );

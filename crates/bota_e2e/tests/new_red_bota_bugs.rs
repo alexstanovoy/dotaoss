@@ -78,7 +78,6 @@ fn bota_bug_poison_touch_keeps_its_duration_under_status_resistance() {
 /// Shadow Fiend can pass through units while winding up Requiem of Souls. The checkpoint
 /// lies inside its data-defined 1.67 s cast point, before any outgoing Requiem line.
 #[test]
-#[ignore = "pv3 RED: W13 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_requiem_phases_shadow_fiend_during_its_cast_point() {
     let (mut s, [fiend, _]) = TestServer::arena([
         Seat::rad(HeroId::SHADOW_FIEND)
