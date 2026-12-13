@@ -34,7 +34,9 @@ const TICK_WINDOW_DIGESTS: [(u32, u64, u64); 2] = [
 const SKIRMISH_TICKS: u32 = 9_000;
 
 /// The world and handed-out fingerprints at the end of the skirmish.
-const SKIRMISH_DIGEST: (u64, u64) = (0xaeb0_51c5_8e29_6acd, 0x9001_c8a4_267e_f4c7);
+/// Build 7029's 2,405 `dota` map trees move the world fingerprint while the handed-out digest
+/// stays bit-for-bit identical.
+const SKIRMISH_DIGEST: (u64, u64) = (0x92ca_5d96_3391_ad6a, 0x9001_c8a4_267e_f4c7);
 
 /// The fingerprint of the fixed isqrt64 answers.
 const ISQRT_DIGEST: u64 = 0x797c_0b4c_e20e_e1b1;
