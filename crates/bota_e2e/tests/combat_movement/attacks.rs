@@ -8,8 +8,8 @@ use bota_proto::{
     AbilityId, CreepTier, Fixed, HeroId, Inflictor, ItemId, ModifierSpec, Team, UnitKind, Vec2,
 };
 use bota_testkit::{
-    ARENA_WEST, DurationExt, IntoTarget, Seat, SeatHandle, TestServer, arena_east, arena_offset,
-    assert_dota_prd_runs, dist, item, offset,
+    ARENA_WEST, DurationExt, Interval, IntoTarget, Seat, SeatHandle, TestServer, arena_east,
+    arena_offset, assert_dota_prd_runs, dist, item, offset,
 };
 
 fn boost_attack_speed(s: &mut TestServer, caster: SeatHandle, target: impl IntoTarget) {
@@ -477,4 +477,236 @@ fn disarm_interrupts_in_progress_attack_windup() {
         s.view(axe).hp >= axe_hp0,
         "Disarm during windup cancels in-progress attack"
     );
+}
+
+#[test]
+fn spirit_bear_receives_hero_defense_class_against_piercing_ranged_creep() {
+    let (mut s, [ld, _dire]) = TestServer::arena([
+        Seat::rad(HeroId::LONE_DRUID).passive().held(),
+        Seat::dire(HeroId::AXE).east(900).passive().held(),
+    ])
+    .build();
+    s.hero(ld).cast(AbilityId::SPIRIT_BEAR).until_cast();
+    let bear = s.summoned(ld, AbilityId::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
+    s.hero(ld).at(arena_east(-300)).hold();
+    s.unit(bear).at(ARENA_WEST).hold();
+    let ranged = s.spawn_demo_lane_creep(
+        ld,
+        Team::Dire,
+        UnitKind::CreepRanged,
+        CreepTier::Normal,
+        arena_east(250),
+    );
+    s.advance(33.ms());
+    let mark = s.checkpoint();
+    s.unit(ranged).attack(bear).until_damage_on(bear);
+    s.unit(ranged).hold();
+    s.observe_damage_since(mark, bear)
+        .by_attack()
+        .assert_in(Interval::data(
+            "ranged creep 21..=26 × 50% Piercing-vs-Hero at L1 Spirit Bear -0.25 armor",
+            10..=14,
+        ));
+}
+
+#[test]
+fn visage_familiar_receives_hero_defense_class_against_piercing_ranged_creep() {
+    let (mut s, [vis, _dire]) = TestServer::arena([
+        Seat::rad(HeroId::VISAGE)
+            .level(6)
+            .learn(AbilityId::SUMMON_FAMILIARS, 1)
+            .passive()
+            .held(),
+        Seat::dire(HeroId::AXE).east(900).passive().held(),
+    ])
+    .build();
+    s.hero(vis).cast(AbilityId::SUMMON_FAMILIARS).until_cast();
+    let fam = s.summoned(
+        vis,
+        AbilityId::SUMMON_FAMILIARS,
+        "npc_dota_visage_familiar1",
+        0,
+    );
+    s.hero(vis).at(arena_east(-300)).hold();
+    s.unit(fam).at(ARENA_WEST).hold();
+    let ranged = s.spawn_demo_lane_creep(
+        vis,
+        Team::Dire,
+        UnitKind::CreepRanged,
+        CreepTier::Normal,
+        arena_east(250),
+    );
+    s.advance(33.ms());
+    let mark = s.checkpoint();
+    s.unit(ranged).attack(fam).until_damage_on(fam);
+    s.unit(ranged).hold();
+    s.observe_damage_since(mark, fam)
+        .by_attack()
+        .assert_in(Interval::data(
+            "ranged creep 21..=26 × 50% Piercing-vs-Hero at 0..=2 armor",
+            9..=13,
+        ));
+}
+
+#[test]
+fn brewmaster_earth_brewling_receives_hero_defense_class_against_piercing_ranged_creep() {
+    let (mut s, [bm, _dire]) = TestServer::arena([
+        Seat::rad(HeroId::BREWMASTER)
+            .level(6)
+            .learn(AbilityId::PRIMAL_SPLIT, 1)
+            .passive()
+            .held(),
+        Seat::dire(HeroId::AXE).east(900).passive().held(),
+    ])
+    .build();
+    s.hero(bm).cast(AbilityId::PRIMAL_SPLIT).until_cast();
+    let earth = s.summoned(
+        bm,
+        AbilityId::PRIMAL_SPLIT,
+        "npc_dota_brewmaster_earth_1",
+        0,
+    );
+    s.unit(earth).at(ARENA_WEST).hold();
+    let ranged = s.spawn_demo_lane_creep(
+        bm,
+        Team::Dire,
+        UnitKind::CreepRanged,
+        CreepTier::Normal,
+        arena_east(250),
+    );
+    s.advance(33.ms());
+    let mark = s.checkpoint();
+    s.unit(ranged).attack(earth).until_damage_on(earth);
+    s.unit(ranged).hold();
+    s.observe_damage_since(mark, earth)
+        .by_attack()
+        .assert_in(Interval::data(
+            "ranged creep 21..=26 × 50% Piercing-vs-Hero at L1 Earth Brewling 3 armor",
+            8..=12,
+        ));
+}
+
+#[test]
+fn necronomicon_warrior_uses_runty_and_archer_uses_piercing_attack_class() {
+    let (mut s, [sven, lion]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN)
+            .level(6)
+            .item("item_demonicon")
+            .passive()
+            .held(),
+        Seat::dire(HeroId::LION)
+            .east(300)
+            .pools(100, 0)
+            .passive()
+            .held(),
+    ])
+    .build();
+    s.hero(sven).use_item("item_demonicon").until_cast();
+    let warrior = s.summoned_by_template(sven, "npc_dota_necronomicon_warrior_3", 0);
+    let warrior2 = s.summoned_by_template(sven, "npc_dota_necronomicon_warrior_3", 1);
+    let archer = s.summoned_by_template(sven, "npc_dota_necronomicon_archer_3", 0);
+    let archer2 = s.summoned_by_template(sven, "npc_dota_necronomicon_archer_3", 1);
+    s.hero(sven).at(arena_east(-350)).hold();
+    s.unit(warrior2).at(arena_east(-250)).hold();
+    s.unit(archer2)
+        .at(arena_east(-250) + Vec2::from_ints(0, 180))
+        .hold();
+    s.unit(archer).at(arena_east(-150)).hold();
+    s.unit(warrior).at(arena_east(180)).hold();
+
+    // 1. Necronomicon Warrior (Runty: 75% vs Hero) attacking 0-mana Lion (3.00 armor).
+    let m1 = s.checkpoint();
+    s.unit(warrior).attack(lion).until_damage_on(lion);
+    s.unit(warrior)
+        .at(arena_east(-150) + Vec2::from_ints(0, 180))
+        .hold();
+    s.observe_damage_since(m1, lion)
+        .by_attack()
+        .assert_in(Interval::data(
+            "Necro Warrior 127..=142 × 75% Runty-vs-Hero at 3 armor",
+            78..=92,
+        ));
+
+    // 2. Necronomicon Archer (Piercing: 50% vs Hero) attacking Lion (3.00 armor).
+    s.unit(archer).at(ARENA_WEST).hold();
+    let m2 = s.checkpoint();
+    s.unit(archer).attack(lion).until_damage_on(lion);
+    s.unit(archer).hold();
+    s.observe_damage_since(m2, lion)
+        .by_attack()
+        .assert_in(Interval::data(
+            "Necro Archer 126..=136 × 50% Piercing-vs-Hero at 3 armor",
+            51..=60,
+        ));
+
+    // 3. Necronomicon Archer (Piercing: 150% vs Basic) attacking Dire melee creep (2 armor).
+    let creep = s.spawn_demo_lane_creep(
+        sven,
+        Team::Dire,
+        UnitKind::CreepMelee,
+        CreepTier::Normal,
+        ARENA_WEST + Vec2::from_ints(220, 220),
+    );
+    s.advance(33.ms());
+    let m3 = s.checkpoint();
+    s.unit(archer).attack(creep).until_damage_on(creep);
+    s.unit(archer).hold();
+    s.observe_damage_since(m3, creep)
+        .by_attack()
+        .assert_in(Interval::data(
+            "Necro Archer 126..=136 × 150% Piercing-vs-Basic at 2 armor",
+            165..=186,
+        ));
+}
+
+#[test]
+fn venomancer_plague_ward_uses_piercing_attack_class() {
+    let (mut s, [veno, lion]) = TestServer::arena([
+        Seat::rad(HeroId::VENOMANCER)
+            .level(7)
+            .learn(AbilityId::PLAGUE_WARD, 4)
+            .passive()
+            .held(),
+        Seat::dire(HeroId::LION).east(300).passive().held(),
+    ])
+    .build();
+    s.hero(veno)
+        .cast_on(AbilityId::PLAGUE_WARD, arena_east(100))
+        .until_cast();
+    let ward = s.summoned(
+        veno,
+        AbilityId::PLAGUE_WARD,
+        "npc_dota_venomancer_plague_ward",
+        0,
+    );
+
+    // 1. Plague Ward (Piercing: 50% vs Hero) attacking Lion (3.00 armor).
+    let m1 = s.checkpoint();
+    s.unit(ward).attack(lion).until_damage_on(lion);
+    s.unit(ward).hold();
+    s.observe_damage_since(m1, lion)
+        .by_attack()
+        .assert_in(Interval::data(
+            "Plague Ward L4 38..=42 × 50% Piercing-vs-Hero at 3 armor",
+            15..=19,
+        ));
+
+    // 2. Plague Ward (Piercing: 150% vs Basic) attacking Dire melee creep (2 armor).
+    let creep = s.spawn_demo_lane_creep(
+        veno,
+        Team::Dire,
+        UnitKind::CreepMelee,
+        CreepTier::Normal,
+        arena_east(100) + Vec2::from_ints(0, 220),
+    );
+    s.advance(33.ms());
+    let m2 = s.checkpoint();
+    s.unit(ward).attack(creep).until_damage_on(creep);
+    s.unit(ward).hold();
+    s.observe_damage_since(m2, creep)
+        .by_attack()
+        .assert_in(Interval::data(
+            "Plague Ward L4 38..=42 × 150% Piercing-vs-Basic at 2 armor",
+            50..=58,
+        ));
 }

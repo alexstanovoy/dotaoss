@@ -527,3 +527,60 @@ fn visage_break_preserves_damage_reduction_of_existing_cloak_layers() {
     // Dota 7.42a build 6997: Break disables Gravekeeper's Cloak damage reduction -> 200 Pure deals 200.
     assert_eq!(hp0 - s.view(visage).hp, 200);
 }
+
+#[test]
+fn visage_familiar_is_ancient_for_frostbite_and_rejects_creep_spells() {
+    let (mut s, [vis, cm, doom]) = TestServer::arena([
+        Seat::rad(Hero::VISAGE)
+            .level(6)
+            .learn(Ab::SUMMON_FAMILIARS, 1)
+            .passive(),
+        Seat::dire(Hero::CRYSTAL_MAIDEN)
+            .east(300)
+            .learn(Ab::FROSTBITE, 1)
+            .passive(),
+        Seat::dire(Hero::DOOM_BRINGER)
+            .east(450)
+            .level(7)
+            .learn(Ab::DEVOUR, 4)
+            .item("item_hand_of_midas")
+            .item("item_helm_of_the_dominator")
+            .passive(),
+    ])
+    .build();
+    s.hero(vis).cast(Ab::SUMMON_FAMILIARS).until_cast();
+    let fam = s.summoned(vis, Ab::SUMMON_FAMILIARS, "npc_dota_visage_familiar1", 0);
+    s.unit(fam).at(arena_east(120)).hold();
+
+    // Ancient flag gives hero Frostbite tick damage (6 ticks × 25 magical through 35% MR:
+    // 6 × floor(16.25) = 96 to 6 × ceil(16.25) = 102), rather than non-ancient creep 4x (390).
+    let mark = s.checkpoint();
+    s.hero(cm).cast_on(Ab::FROSTBITE, fam).until_cast();
+    s.advance(2.s());
+    s.observe(fam).alive.assert_true();
+    s.observe_damage_since(mark, fam)
+        .by(Ab::FROSTBITE)
+        .assert_in(bota_testkit::Interval::data(
+            "L1 Frostbite 6 hero ticks × 25 magical through 35% familiar MR (96..=102)",
+            94..=103,
+        ));
+
+    // Hand of Midas, Helm of the Dominator, and unsharded Doom Devour all reject Visage Familiars.
+    s.hero(doom).use_item_on("item_hand_of_midas", fam);
+    s.hero(doom).use_item_on("item_helm_of_the_dominator", fam);
+    s.hero(doom).cast_on(Ab::DEVOUR, fam);
+    s.advance(400.ms());
+    s.observe(fam).alive.assert_true();
+    s.observe(doom)
+        .item("item_hand_of_midas")
+        .cooldown
+        .assert_eq(std::time::Duration::ZERO);
+    s.observe(doom)
+        .item("item_helm_of_the_dominator")
+        .cooldown
+        .assert_eq(std::time::Duration::ZERO);
+    s.observe(doom)
+        .ability(Ab::DEVOUR)
+        .cooldown
+        .assert_eq(std::time::Duration::ZERO);
+}

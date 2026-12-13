@@ -802,6 +802,20 @@ impl World {
         if kind == UnitKind::CreepNeutral && self.neutral.get(unit).is_some() {
             return AttackClass::Basic;
         }
+        if let Some(def) = self.def.get(unit)
+            && let bota_core::Template::Unit(key) = def.0.template
+        {
+            match key {
+                "npc_dota_necronomicon_warrior_1"
+                | "npc_dota_necronomicon_warrior_2"
+                | "npc_dota_necronomicon_warrior_3" => return AttackClass::Runty,
+                "npc_dota_necronomicon_archer_1"
+                | "npc_dota_necronomicon_archer_2"
+                | "npc_dota_necronomicon_archer_3"
+                | "npc_dota_venomancer_plague_ward" => return AttackClass::Piercing,
+                _ => {}
+            }
+        }
         match self.summoned_by(unit) {
             Some(AbilityId::FORCE_OF_NATURE | AbilityId::BONE_GUARD)
                 if self.owner.get(unit).is_some() =>
@@ -815,11 +829,12 @@ impl World {
         }
     }
 
-    /// The class a unit's body answers the table with: its kind's, but for a Thunderhide's and
-    /// a Warlock Golem's, a hero's (build 6997: an attack of 100 by a melee lane creep takes 75
-    /// off a Golem of no armor).
+    /// The class a unit's body answers the table with: its kind's, except creep-heroes
+    /// (`ConsideredHero: 1` — Spirit Bear, Primal Split Brewlings, Visage Familiars, Warlock
+    /// Golems, Helm-dominated creeps) and Thunderhides, which receive [`AttackClass::Hero`].
     fn unit_defense_class(&self, unit: Entity, kind: UnitKind) -> AttackClass {
-        if kind == UnitKind::CreepNeutral && self.is_thunderhide(unit) {
+        if self.is_creep_hero(unit) || (kind == UnitKind::CreepNeutral && self.is_thunderhide(unit))
+        {
             return AttackClass::Hero;
         }
         match self.summoned_by(unit) {
@@ -893,6 +908,8 @@ impl World {
         sources
     }
 
+    /// Passive Bash item exclusions (Dota 7.42a: Tempest Double plus Faceless Void, Slardar, and
+    /// Spirit Breaker; Patch 7.41 removed Kez's Sai-mode Shodo Sai restriction).
     fn cannot_proc_item_bash(&self, entity: Entity) -> bool {
         self.is_tempest_double(entity)
             || (!self.drafted_kits.enabled

@@ -771,3 +771,79 @@ fn eye_of_skadi_reduces_attack_speed_by_percentage_not_flat_25() {
     s.hero(sniper).attack(axe).until_hit_on(axe);
     assert_eq!(s.view(axe).attack_speed, as_before * 75 / 100);
 }
+
+#[test]
+fn kez_in_sai_mode_can_proc_basher_like_katana_mode() {
+    // Dota 7.41 removed Kez's Sai-mode Basher restriction (verified in live Dota 7.42a build 7029).
+    let (mut s, [kez, pudge]) = TestServer::arena([
+        Seat::rad(HeroId::KEZ)
+            .level(1)
+            .items([
+                "item_basher",
+                "item_hyperstone",
+                "item_hyperstone",
+                "item_hyperstone",
+            ])
+            .passive(),
+        Seat::dire(HeroId::PUDGE)
+            .east(120)
+            .level(25)
+            .items(["item_heart", "item_heart", "item_heart"])
+            .passive()
+            .held(),
+    ])
+    .build();
+
+    // 1. Katana mode procs Skull Basher passive Bash.
+    s.hero(kez).attack(pudge);
+    s.wait_for_effect(pudge, EffectId::BASHED, 8.s());
+    s.observe(pudge).has_effect(EffectId::BASHED).assert_true();
+
+    // 2. Switch to Sai mode: passive Bash still procs (7.41 removed Shodo Sai Basher restriction).
+    s.hero(kez)
+        .stop()
+        .cast(AbilityId::SWITCH_DISCIPLINE)
+        .until_cast();
+    s.wait_for_effect_end(pudge, EffectId::BASHED, 3.s());
+    s.hero(kez).attack(pudge);
+    s.wait_for_effect(pudge, EffectId::BASHED, 8.s());
+    s.observe(pudge).has_effect(EffectId::BASHED).assert_true();
+}
+
+#[test]
+fn kez_in_sai_mode_can_proc_abyssal_blade_like_katana_mode() {
+    // Dota 7.41 removed Kez's Sai-mode Abyssal Blade restriction (verified in live Dota 7.42a build 7029).
+    let (mut s, [kez, pudge]) = TestServer::arena([
+        Seat::rad(HeroId::KEZ)
+            .level(1)
+            .items([
+                "item_abyssal_blade",
+                "item_hyperstone",
+                "item_hyperstone",
+                "item_hyperstone",
+            ])
+            .passive(),
+        Seat::dire(HeroId::PUDGE)
+            .east(120)
+            .level(25)
+            .items(["item_heart", "item_heart", "item_heart"])
+            .passive()
+            .held(),
+    ])
+    .build();
+
+    // 1. Katana mode procs Abyssal Blade passive Bash.
+    s.hero(kez).attack(pudge);
+    s.wait_for_effect(pudge, EffectId::BASHED, 8.s());
+    s.observe(pudge).has_effect(EffectId::BASHED).assert_true();
+
+    // 2. Switch to Sai mode: passive Bash still procs (7.41 removed Shodo Sai Basher restriction).
+    s.hero(kez)
+        .stop()
+        .cast(AbilityId::SWITCH_DISCIPLINE)
+        .until_cast();
+    s.wait_for_effect_end(pudge, EffectId::BASHED, 3.s());
+    s.hero(kez).attack(pudge);
+    s.wait_for_effect(pudge, EffectId::BASHED, 8.s());
+    s.observe(pudge).has_effect(EffectId::BASHED).assert_true();
+}

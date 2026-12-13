@@ -31,6 +31,7 @@ const fn familiar_unit(level: usize) -> UnitDef {
         template: crate::Template::Unit(["npc_dota_visage_familiar1", "npc_dota_visage_familiar2", "npc_dota_visage_familiar3"][level]),
         kind: UnitKind::CreepNeutral,
         creep_hero: true,
+        ancient: true,
         flies: true,
         max_hp: if hp > 0 { hp } else { 450 },
         max_mana: 0,
