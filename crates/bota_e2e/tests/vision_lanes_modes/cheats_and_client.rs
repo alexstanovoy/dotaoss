@@ -610,12 +610,15 @@ fn modifier_cheat_gold_income_scales_kill_and_assist_only() {
     let mark = s.checkpoint();
     s.hero(killer).attack(victim).until_hit();
     s.wait_death(victim);
-    // On top of the bounty, the unscaled passive gold of the ticks the kill took: one gold every
-    // `PASSIVE_GOLD_INTERVAL` ticks, the first after up to that many.
-    let ticks = ((s.game_time() - t_kill0).as_secs_f64() * f64::from(rules::TICKS_PER_SECOND))
-        .round() as i32;
-    let interval = rules::PASSIVE_GOLD_INTERVAL as i32;
-    let passive = ticks / interval..=(ticks + interval - 1) / interval;
+    // On top of the bounty, the unscaled passive gold of the ticks the kill took at
+    // `PASSIVE_GOLD_PER_MINUTE` (phase-shifted by at most one gold).
+    let rate = u64::from(s.tick_rate().per_second());
+    let ticks =
+        ((s.game_time() - t_kill0).as_nanos() * u128::from(rate) + 500_000_000) / 1_000_000_000;
+    let denom = 60 * rate;
+    let scaled =
+        u64::try_from(ticks).expect("elapsed ticks fit u64") * rules::PASSIVE_GOLD_PER_MINUTE;
+    let passive = (scaled / denom) as i32..=scaled.div_ceil(denom) as i32;
     assert!(passive.contains(&(s.player(killer).gold() - g_kill0 - expected)));
     assert!(has_ev(&s, killer, mark, |ev| matches!(
         ev,

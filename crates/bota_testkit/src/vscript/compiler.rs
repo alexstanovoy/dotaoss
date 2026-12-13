@@ -1104,7 +1104,7 @@ fn emit_scenario_body(out: &mut String, scenario: &ScenarioIr, options: &Vscript
     end
     if #pending_order_checks > 0 then
       current_tick = current_tick + 1
-      return 1.0 / 30.0
+      return tick_duration
     end
     finish_case()
     return nil

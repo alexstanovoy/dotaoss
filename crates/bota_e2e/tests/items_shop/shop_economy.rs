@@ -464,11 +464,13 @@ fn away_sale_marks_unmarks_settles_at_shop_and_courier_collects_and_pays_owner()
         !s.unit_view(ally_cour).has_item(ItemId::MANGO)
     });
     // The hero is paid half the Mango's 65 (32); each also gets the passive gold of the ticks
-    // that passed, one gold every `PASSIVE_GOLD_INTERVAL` ticks, the first after up to that many.
-    let ticks =
-        ((s.game_time() - t0).as_secs_f64() * f64::from(rules::TICKS_PER_SECOND)).round() as i32;
-    let interval = rules::PASSIVE_GOLD_INTERVAL as i32;
-    let passive = ticks / interval..=(ticks + interval - 1) / interval;
+    // that passed at `PASSIVE_GOLD_PER_MINUTE` (phase-shifted by at most one gold).
+    let rate = u64::from(s.tick_rate().per_second());
+    let ticks = ((s.game_time() - t0).as_nanos() * u128::from(rate) + 500_000_000) / 1_000_000_000;
+    let denom = 60 * rate;
+    let scaled =
+        u64::try_from(ticks).expect("elapsed ticks fit u64") * rules::PASSIVE_GOLD_PER_MINUTE;
+    let passive = (scaled / denom) as i32..=scaled.div_ceil(denom) as i32;
     assert!(passive.contains(&(s.player(hero).gold() - hg0 - 32)));
     assert!(passive.contains(&(s.player(ally).gold() - ag0)));
 }
