@@ -44,6 +44,8 @@ class CrateGraph(unittest.TestCase):
         self.assertEqual(graph.violations("client", {"web"}, {"bota_wire"}), {"web requires transport", "bota_wire"})
         self.assertEqual(graph.violations("client", {"web", "transport"}, {"bota_wire"}), set())
         self.assertEqual(graph.violations("gym", set(), {"bota_wire", "bota_server"}), {"bota_wire", "bota_server"})
+        self.assertEqual(graph.violations("bot", set(), {"bota_server", "bota_gym"}), {"bota_server", "bota_gym"})
+        self.assertIn("bota_lua normal -> bota_server", graph.declarations(self.package("lua", "bota_server")))
         self.assertEqual(graph.violations("proto", set(), {"miniz_oxide"}), set())
         self.assertIn("bota_proto normal -> miniz_oxide", graph.declarations(self.package("proto", "miniz_oxide")))
 

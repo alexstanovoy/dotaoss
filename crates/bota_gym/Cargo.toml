@@ -9,17 +9,58 @@ readme = "README.md"
 keywords.workspace = true
 categories.workspace = true
 
+[features]
+default = ["simulation"]
+# Matches themselves: Game, MatchSpec, Seated, SeatEpisode. Without it the crate is the
+# simulator-free plumbing: seeding, opponent pools, workers, drivers and pinning.
+simulation = [
+    "dep:bota_bot",
+    "dep:bota_client_core",
+    "dep:bota_core",
+    "dep:bota_replay",
+    "dep:bota_server",
+]
+
 [dependencies]
-bota_bot = { path = "../bota_bot", default-features = false }
-bota_client_core = { workspace = true }
-bota_core = { workspace = true }
+bota_bot = { workspace = true, optional = true }
+bota_client_core = { workspace = true, optional = true }
+bota_core = { workspace = true, optional = true }
 bota_proto = { workspace = true }
-bota_replay = { workspace = true }
-bota_server = { workspace = true }
+bota_replay = { workspace = true, optional = true }
+bota_server = { workspace = true, optional = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # Pins worker threads to a cache domain without unsafe code.
 rustix = { version = "1", default-features = false, features = ["thread"] }
+
+[[example]]
+name = "random_duel"
+required-features = ["simulation"]
+
+[[example]]
+name = "privileged_read"
+required-features = ["simulation"]
+
+[[example]]
+name = "bota_arena"
+test = true
+required-features = ["simulation"]
+
+[[test]]
+name = "e2e"
+required-features = ["simulation"]
+
+[[test]]
+name = "batches"
+required-features = ["simulation"]
+
+[[test]]
+name = "bots"
+required-features = ["simulation"]
+
+[[test]]
+name = "lua_sessions"
+required-features = ["simulation"]
 
 [lints]
 workspace = true
@@ -29,11 +70,6 @@ workspace = true
 bota_client_core = { workspace = true, features = ["ui", "websocket"] }
 bota_server = { workspace = true, features = ["default", "websocket"] }
 bota_dev_features.workspace = true
-
-bota_lua = { path = "../bota_lua", default-features = false, features = ["native"] }
+bota_lua = { workspace = true, features = ["native"] }
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
-
-[[example]]
-name = "bota_arena"
-test = true

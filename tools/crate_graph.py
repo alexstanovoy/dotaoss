@@ -30,10 +30,11 @@ NORMAL = {
 DEV = {"scenario": {"testkit"}, "gym": {"lua"}, "server": {"wire"}}
 # Remove each exception with the corresponding source migration. None applies to a renamed crate.
 LEGACY = {
+    "bot": {"client_core"},
     "client_core": {"core", "proto", "replay", "wire"},
     "e2e": set(),
     "gym": {"client_core", "core", "replay", "server"},
-    "lua": {"client_core", "server"},
+    "lua": {"client_core"},
     "server": {"derive"},
     "testkit": {"client_core", "replay", "server"},
     "brp_from_dem": {"core", "proto", "replay"},
@@ -118,7 +119,9 @@ def violations(root: str, features: set[str], packages: set[str]) -> set[str]:
         if root == "client":
             banned.add("getrandom")
     if root == "bot" and "play" not in features:
-        banned.update({"bota_wire", "bota_world", "bota_server", "bota_gym"})
+        banned.update({"bota_world", "bota_server", "bota_gym"})
+        if not (client_core_pulls_wire and "client_core" in legacy_root):
+            banned.add("bota_wire")
     if root == "lua" and not features.intersection({"cli", "local-arena"}):
         banned.update({"bota_world", "bota_server", "bota_gym"})
         if not (client_core_pulls_wire and "client_core" in legacy_root):

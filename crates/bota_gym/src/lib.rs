@@ -57,34 +57,43 @@
 
 #![forbid(unsafe_code)]
 
+#[cfg(feature = "simulation")]
 mod episode;
 mod error;
+#[cfg(feature = "simulation")]
 mod game;
 mod lockstep;
 pub mod opponents;
 mod parallel;
+#[cfg(feature = "simulation")]
 mod seated;
 pub mod seed;
+#[cfg(feature = "simulation")]
 mod spec;
 pub mod topology;
 mod tournament;
 pub mod workers;
 
+#[cfg(feature = "simulation")]
 pub use bota_server::local::{LocalLobby, LocalMessage};
+#[cfg(feature = "simulation")]
 pub use episode::{
     EpisodeConfig, Finished, SeatActions, SeatBatches, SeatEpisode, SeatOrders, SpecFn,
 };
 pub use error::GymError;
+#[cfg(feature = "simulation")]
 pub use game::{
     Access, Advance, Game, MAX_ADVANCE_TICKS, MAX_LINES_PER_TICK, MAX_ORDERS_PER_TICK, MAX_SEATS,
     Player, Privileged, Truth,
 };
 pub use lockstep::Lockstep;
 pub use parallel::run_indexed;
+#[cfg(feature = "simulation")]
 pub use seated::{MatchResult, Seated, Stepped, TeamStats, play_match};
 pub use seed::{
     GameId, MAX_PLANS, MAX_SLOTS, Pairing, SplitMix64, derive_seed, paired_games, seat_seed,
 };
+#[cfg(feature = "simulation")]
 pub use spec::{
     FULL_MAP_TRAINING_TICK_CAP, MAX_DEATH_LIMIT_OVERRIDE, MAX_SETUP_CHEATS, MAX_TICK_LIMIT,
     MatchSpec, SOLO_MID_TRAINING_TICK_CAP, SetupCheat,
