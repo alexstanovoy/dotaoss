@@ -226,7 +226,6 @@ fn skills_bota_bug_geomancy_shares_each_clones_dirt_bonus() {
 /// 10 Strength (200 HP) to level-one Sven's 680 HP. It must keep 880 maximum HP
 /// after immunity ends too: Laser must not bank a reduction that activates later.
 #[test]
-#[ignore = "pv3 RED: W16 hero lane (layers of G-ARCH-1..8)"]
 fn skills_bota_bug_shrink_ray_respects_debuff_immunity() {
     let (mut s, [tinker, sven]) = TestServer::arena([
         Seat::rad(HeroId::TINKER)

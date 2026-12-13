@@ -37,13 +37,31 @@ pub const ABILITIES: &[AbilityDef] = &[
 ];
 
 pub const EFFECTS: &[EffectDef] = &[
-    effect!(dispellable_debuff, RINGMASTER_WHIP_FEAR),
-    effect!(buff, RINGMASTER_WHIP_CHANNEL).with_stat(stats::whip_channel),
-    effect!(fleeting, RINGMASTER_ESCAPE_ACT).with_stat(stats::escape_act),
+    effect!(dispellable_debuff, RINGMASTER_WHIP_FEAR).with_states(crate::StateRow::always(
+        crate::State::FEARED.union(crate::State::PHASED),
+    )),
+    effect!(buff, RINGMASTER_WHIP_CHANNEL)
+        .with_stat(stats::whip_channel)
+        .with_states(crate::StateRow::always(
+            crate::State::DEBUFF_IMMUNE.union(crate::State::MAGIC_IMMUNE),
+        )),
+    effect!(fleeting, RINGMASTER_ESCAPE_ACT)
+        .with_stat(stats::escape_act)
+        .with_states(crate::StateRow::always(
+            crate::State::PHASED
+                .union(crate::State::SILENCED)
+                .union(crate::State::MUTED)
+                .union(crate::State::DISARMED),
+        )),
     effect!(dispellable_debuff, RINGMASTER_IMPALEMENT_BLEED),
     effect!(dispellable_debuff, RINGMASTER_IMPALEMENT_SLOW).with_stat(stats::impalement_slow),
     effect!(debuff, RINGMASTER_SPOTLIGHT_DEBUFF).with_stat(stats::spotlight_debuff),
-    effect!(debuff, RINGMASTER_WHEEL_MESMERIZE),
+    effect!(debuff, RINGMASTER_WHEEL_MESMERIZE).with_states(crate::StateRow::always(
+        crate::State::SILENCED
+            .union(crate::State::MUTED)
+            .union(crate::State::DISARMED)
+            .union(crate::State::PHASED),
+    )),
     effect!(debuff, RINGMASTER_WHEEL_SLOW).with_stat(stats::wheel_slow),
     effect!(fleeting, RINGMASTER_STRONGMAN_TONIC).with_stat(stats::strongman_tonic),
     effect!(debuff, RINGMASTER_WHOOPEE_CUSHION_SLOW).with_stat(stats::whoopee_cushion_slow),

@@ -166,12 +166,11 @@ impl World {
         };
         let charges = i32::from(self.bone_guard_charges(wk));
         let min_spawn = self.lv_int(wk, &BONE_GUARD_V.min_skeleton_spawn, lvl);
-        let count = charges.saturating_add(min_spawn);
-        if count <= 0 {
-            return false;
-        }
+        // Dota 7.42a build 6997: Bone Guard is castable at 0 charges (spends mana and goes on
+        // cooldown even when 0 skeletons spawn).
+        let count = charges.saturating_add(min_spawn).max(0) as usize;
         self.set_bone_guard_state(wk, 0, 0);
-        self.spawn_wk_skeletons(wk, center, lvl, count as usize, None);
+        self.spawn_wk_skeletons(wk, center, lvl, count, None);
         true
     }
 

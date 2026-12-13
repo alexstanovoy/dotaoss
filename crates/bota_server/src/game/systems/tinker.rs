@@ -258,6 +258,11 @@ impl World {
     }
 
     fn apply_shrink_ray(&mut self, caster: Entity, target: Entity, level: usize) {
+        // Dota 7.42a build 6997: Scepter Laser's Shrink Ray does not pierce debuff immunity
+        // and must not bank a dormant reduction to fire after immunity ends.
+        if self.is_debuff_immune(target) {
+            return;
+        }
         let shrink_pct = self.lv_int(caster, &TINKER_LASER_V.scepter_reduction_pct, level);
         if shrink_pct <= 0 {
             return;

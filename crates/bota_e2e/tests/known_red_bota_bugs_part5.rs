@@ -77,7 +77,6 @@ fn bota_bug_life_break_disarms_huskar_in_flight() {
 /// Dota moves Clockwerk forward throughout Jetpack. The modifier applied in
 /// `crates/bota_server/src/game/systems/rattletrap.rs:393` leaves him parked if he has no move order.
 #[test]
-#[ignore = "pv3 RED: W16 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_jetpack_moves_forward_without_a_move_order() {
     let (mut s, [clockwerk]) =
         TestServer::arena([Seat::rad(HeroId::RATTLETRAP).shard().passive()]).build();

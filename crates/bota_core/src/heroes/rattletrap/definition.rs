@@ -34,13 +34,14 @@ const EFFECTS: &[EffectDef] = &[
     effect!(buff, POWER_COG),
     EffectDef {
         strong_dispellable: true,
+        states: crate::StateRow::always(crate::State::STUNNED),
         ..effect!(debuff, POWER_COG_PUSH)
     },
     effect!(dispellable_debuff, ROCKET_FLARE_SLOW).with_stat(stats::rocket_flare_slow),
     effect!(buff, OVERCLOCKING),
     effect!(debuff, OVERCLOCKING_DEBUFF).with_stat(stats::overclocking_debuff),
     effect!(fleeting, JETPACK).with_stat(stats::jetpack),
-    effect!(buff, HOOKSHOT),
+    effect!(buff, HOOKSHOT).with_states(crate::StateRow::always(crate::State::PHASED)),
     effect!(gathered, ARMOR_POWER_CHAINMAIL).with_stat(stats::armor_power_chainmail),
 ];
 

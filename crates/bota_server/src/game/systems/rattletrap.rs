@@ -19,7 +19,9 @@ use bota_proto::{
 };
 
 use crate::engine::{Entity, Specimen, StateHash};
-use crate::game::{CooldownAdjust, Def, Modifier, Purpose, RemovalReason, WaveArrival, World};
+use crate::game::{
+    CooldownAdjust, Def, Modifier, Purpose, RemovalReason, UnitOrder, WaveArrival, World,
+};
 use bota_core::heroes::rattletrap::data::{
     RATTLETRAP_BATTERY_ASSAULT_V, RATTLETRAP_HOOKSHOT_V, RATTLETRAP_JETPACK_V,
     RATTLETRAP_OVERCLOCKING_V, RATTLETRAP_POWER_COGS_V, RATTLETRAP_ROCKET_FLARE_V,
@@ -91,6 +93,7 @@ pub struct RattletrapState {
     pub battery: Vec<BatteryAssaultState>,
     pub cog_rings: Vec<CogRing>,
     pub hooks: Vec<HookshotState>,
+    pub jetpacks: Vec<Entity>,
 }
 
 impl RattletrapState {
@@ -99,8 +102,9 @@ impl RattletrapState {
             battery,
             cog_rings,
             hooks,
+            jetpacks,
         } = self;
-        battery.is_empty() && cog_rings.is_empty() && hooks.is_empty()
+        battery.is_empty() && cog_rings.is_empty() && hooks.is_empty() && jetpacks.is_empty()
     }
 }
 impl World {
@@ -387,6 +391,9 @@ impl World {
         let duration = self.lv_ticks(caster, &RATTLETRAP_JETPACK_V.duration, 0);
         let flight = self.jetpack_modifier(caster, true);
         self.apply_ability_stat_mod(caster, flight, Some(caster), Ab::JETPACK, Some(duration));
+        if !self.rattletrap.jetpacks.contains(&caster) {
+            self.rattletrap.jetpacks.push(caster);
+        }
         true
     }
 
@@ -560,7 +567,53 @@ impl World {
     pub(crate) fn tick_rattletrap(&mut self) {
         self.tick_battery_assault();
         self.tick_power_cogs();
+        self.tick_jetpacks();
         self.tick_hookshots();
+    }
+
+    fn tick_jetpacks(&mut self) {
+        // Dota 7.42a build 6997: Jetpack moves the flying hero forward along its facing even
+        // without an active move order.
+        let mut jetpacks = std::mem::take(&mut self.rattletrap.jetpacks);
+        jetpacks.retain(|&unit| {
+            if !self.alive(unit) || !self.wears_effect(unit, Ef::JETPACK) {
+                return false;
+            }
+            if !self.jetpack_flying(unit)
+                || self.is_out_of_world(unit)
+                || self.push.contains(unit)
+                || self.controlled(unit, bota_core::Control::Stun)
+                || self.rooted(unit)
+                || self.feared(unit)
+                || self.taunted(unit)
+                || self.is_channelling(unit)
+            {
+                return true;
+            }
+            if self.orders.get(unit).is_some_and(|order| {
+                !matches!(
+                    order.current,
+                    UnitOrder::Idle | UnitOrder::Stand | UnitOrder::Hold
+                )
+            }) {
+                return true;
+            }
+            let (Some(tf), Some(stats)) = (
+                self.transform.get(unit).copied(),
+                self.stats.get(unit).copied(),
+            ) else {
+                return true;
+            };
+            let step = per_tick(stats.move_speed);
+            if step > Fixed::ZERO {
+                let next = clamp_to_map(point_ahead(tf.pos, tf.facing, step));
+                if let Some(transform) = self.transform.get_mut(unit) {
+                    transform.step_to(next);
+                }
+            }
+            true
+        });
+        self.rattletrap.jetpacks = jetpacks;
     }
 
     fn tick_battery_assault(&mut self) {
@@ -764,7 +817,7 @@ impl World {
         }
         self.apply_ability_mod(
             enemy,
-            Mk::state(Ef::POWER_COG_PUSH, ModFlags::STUNNED),
+            Mk::state(Ef::POWER_COG_PUSH, ModFlags::NONE),
             Some(ring.owner),
             Ab::POWER_COGS,
             Some(ring.push_ticks),
@@ -902,7 +955,7 @@ impl World {
         };
         self.apply_ability_mod(
             caster,
-            Mk::state(Ef::HOOKSHOT, ModFlags::PHASED),
+            Mk::state(Ef::HOOKSHOT, ModFlags::NONE),
             Some(caster),
             Ab::HOOKSHOT,
             None,
@@ -1003,6 +1056,7 @@ impl World {
     /// Cleans up Clockwerk runtime state on death, reincarnation, reset, or despawn.
     pub(crate) fn teardown_rattletrap(&mut self, entity: Entity, full: bool) {
         self.rattletrap.battery.retain(|b| b.unit != entity);
+        self.rattletrap.jetpacks.retain(|&u| u != entity);
         self.stop_hookshots(entity, true);
         if full {
             self.remove_cog_rings(entity);

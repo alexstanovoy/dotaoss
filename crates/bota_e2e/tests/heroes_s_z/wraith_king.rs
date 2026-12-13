@@ -150,6 +150,7 @@ fn bone_guard_charges_break_skeleton_reincarnation_invis_and_l20_min_spawn() {
     s.advance(0.3.s());
     assert_eq!(count_skels(&s), before_zero);
     s.hero(wk)
+        .refresh_hero(true, true)
         .talent(TalentSlot(4))
         .cast(Ab::BONE_GUARD)
         .until_cast();
