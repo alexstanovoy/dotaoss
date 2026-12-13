@@ -1138,7 +1138,6 @@ fn bota_bug_bane_nightmare_missing_rooted_and_phased_flags() {
 ///   `crates/bota_server/src/game/systems/stats.rs:4508-4511`.
 /// - Bug class: Hero ability ModFlags omission & early stats return.
 #[test]
-#[ignore = "pv3 RED: W16 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_lifestealer_scepter_infest_enemy_missing_rooted_and_ethereal() {
     let (mut s, [ls, axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_life_stealer"))

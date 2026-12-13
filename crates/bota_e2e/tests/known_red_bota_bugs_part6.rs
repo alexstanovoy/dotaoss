@@ -333,7 +333,6 @@ fn bota_bug_famango_accepts_an_explicit_self_target() {
 /// Dota places Sticky Snare on bare ground. The placement check in
 /// `crates/bota_server/src/game/systems/broodmother.rs:217` requires a web.
 #[test]
-#[ignore = "pv3 RED: W16 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_sticky_snare_can_be_placed_without_a_web() {
     let origin = ARENA_WEST;
     let (mut s, [broodmother, _]) = TestServer::arena([

@@ -121,9 +121,12 @@ pub const HERO_DEF: HeroDef = hero_def!(
 
 const EFFECTS: &[EffectDef] = &[
     effect!(buff, INSATIABLE_HUNGER).with_stat(stats::insatiable_hunger),
-    effect!(buff, SPIN_WEB).with_stat(stats::spin_web),
+    effect!(buff, SPIN_WEB)
+        .with_stat(stats::spin_web)
+        .with_states(crate::StateRow::always(crate::State::PHASED)),
     effect!(dispellable_debuff, INCAPACITATING_BITE).with_stat(stats::incapacitating_bite),
-    effect!(dispellable_debuff, STICKY_SNARE_ROOT),
+    effect!(dispellable_debuff, STICKY_SNARE_ROOT)
+        .with_states(crate::StateRow::always(crate::State::ROOTED)),
     effect!(buff, SPIDERS_MILK_HEAL),
     EffectDef {
         per_source: true,

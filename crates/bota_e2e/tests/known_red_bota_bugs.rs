@@ -188,17 +188,13 @@ fn bota_bug_pangolier_rollup_sets_phased() {
 /// - `bota`: applies `ModFlags::FEARED` without `ModFlags::PHASED`.
 /// - Root cause: `crates/bota_server/src/game/systems/ringmaster.rs:351`.
 #[test]
-#[ignore = "pv3 RED: W16 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_ringmaster_tame_the_beasts_fear_sets_phased() {
     let (mut s, [rm, axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_ringmaster"))
             .level(18)
             .learn(ab("ringmaster_tame_the_beasts"), 4)
             .disarmed(),
-        Seat::dire(hero("npc_dota_hero_axe"))
-            .east(250)
-            .level(18)
-            .disarmed(),
+        Seat::dire(hero("npc_dota_hero_axe")).east(250).level(18),
     ])
     .passive()
     .facing_each_other()
@@ -504,7 +500,6 @@ fn bota_bug_venomous_gale_status_resist_compresses_dot_and_slow() {
 ///   pushing the enemy forward into `(8250, 5000)` (450u from wheel -> inside 500u radius, -135 HP, 157.5 MS).
 /// - Root cause: `crates/bota_server/src/game/systems/ringmaster.rs:1549`.
 #[test]
-#[ignore = "pv3 RED: W16 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_ringmaster_wheel_of_wonder_knocks_enemies_sideways_not_forward() {
     let (mut s, [rm, axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_ringmaster"))
@@ -1321,7 +1316,6 @@ fn bota_bug_lotus_orb_reflected_projectile_drops_caster_scepter() {
 /// - `bota`: refuses cast when `charges == 0` (mana unchanged).
 /// - Root cause: `crates/bota_server/src/game/systems/wraith_king.rs:172-176`.
 #[test]
-#[ignore = "pv3 RED: W16 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_wraith_king_bone_guard_castable_at_zero_charges() {
     let (mut s, [wk, _axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_skeleton_king"))

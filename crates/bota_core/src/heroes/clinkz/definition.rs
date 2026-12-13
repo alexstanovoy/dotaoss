@@ -49,7 +49,8 @@ const EFFECTS: &[EffectDef] = &[
         per_source: true,
         ..effect!(debuff, CLINKZ_INFERNAL_SHRED)
     },
-    effect!(buff, CLINKZ_BURNING_BARRAGE),
+    effect!(buff, CLINKZ_BURNING_BARRAGE)
+        .with_states(crate::StateRow::always(crate::State::DISARMED)),
     effect!(buff, CLINKZ_BURNING_ARMY),
 ];
 

@@ -251,7 +251,7 @@ impl World {
                     EffectId::RINGMASTER_WHIP_CHANNEL,
                     self.laid_stat(EffectId::RINGMASTER_WHIP_CHANNEL, caster, lvl)
                         .delta,
-                    ModFlags::DEBUFF_IMMUNE,
+                    ModFlags::NONE,
                 ),
                 Some(caster),
                 AbilityId::TAME_THE_BEASTS,
@@ -345,7 +345,7 @@ impl World {
             );
             self.apply_ability_stat_mod(
                 enemy,
-                ModifierKind::state(EffectId::RINGMASTER_WHIP_FEAR, ModFlags::FEARED),
+                ModifierKind::state(EffectId::RINGMASTER_WHIP_FEAR, ModFlags::NONE),
                 Some(caster),
                 AbilityId::TAME_THE_BEASTS,
                 Some(fear_ticks),
@@ -391,11 +391,7 @@ impl World {
 
     fn apply_escape_act_buff(&mut self, caster: Entity, ally: Entity, level: usize) {
         let dur = self.lv_ticks(caster, &RINGMASTER_THE_BOX_V.invis_duration, level);
-        let mut flags = ModFlags::PHASED
-            .and(ModFlags::UNSLOWABLE)
-            .and(ModFlags::SILENCED)
-            .and(ModFlags::MUTED)
-            .and(ModFlags::DISARMED);
+        let mut flags = ModFlags::UNSLOWABLE;
         if self.lv_int(caster, &RINGMASTER_THE_BOX_V.grant_flying, level) > 0 {
             flags = flags
                 .and(ModFlags::FLIES)
@@ -1494,8 +1490,10 @@ impl World {
     }
 
     fn step_rolling_wheel(&mut self, w: &mut WheelBeacon) {
-        let rx = i64::from(w.target.x.raw) - i64::from(w.pos.x.raw);
-        let ry = i64::from(w.target.y.raw) - i64::from(w.pos.y.raw);
+        let from = w.pos;
+        let rx = i64::from(w.target.x.raw) - i64::from(from.x.raw);
+        let ry = i64::from(w.target.y.raw) - i64::from(from.y.raw);
+        let travel = facing_towards(from, w.target);
         let dist_raw = isqrt64(rx * rx + ry * ry);
         let step_raw = i64::from(w.speed_per_tick.raw);
         if dist_raw <= step_raw || dist_raw == 0 {
@@ -1527,7 +1525,20 @@ impl World {
                 continue;
             }
             if let Some(at) = self.pos(enemy) {
-                let destination = point_ahead(at, facing_towards(w.pos, at), distance);
+                // Dota 7.42a build 6997: Wheel of Wonder knocks enemies perpendicularly aside
+                // from its travel path rather than forward along it.
+                let dx = i64::from(at.x.raw) - i64::from(from.x.raw);
+                let dy = i64::from(at.y.raw) - i64::from(from.y.raw);
+                let side = if rx * dy - ry * dx >= 0 {
+                    Angle {
+                        brads: travel.brads.wrapping_add(16_384),
+                    }
+                } else {
+                    Angle {
+                        brads: travel.brads.wrapping_sub(16_384),
+                    }
+                };
+                let destination = point_ahead(at, side, distance);
                 if self.start_ability_motion(
                     enemy,
                     w.caster,
@@ -1675,10 +1686,7 @@ impl World {
                     ModifierKind::StatMod {
                         effect: EffectId::RINGMASTER_WHEEL_MESMERIZE,
                         delta: StatDelta::ZERO,
-                        flags: ModFlags::SILENCED
-                            .and(ModFlags::MUTED)
-                            .and(ModFlags::DISARMED)
-                            .and(ModFlags::PHASED),
+                        flags: ModFlags::NONE,
                         stackable: true,
                     },
                     Some(w.caster),

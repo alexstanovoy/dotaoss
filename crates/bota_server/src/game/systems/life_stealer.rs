@@ -110,7 +110,7 @@ impl World {
             Mk::stat_mod(
                 Ef::RAGE,
                 self.laid_stat(Ef::RAGE, caster, lvl).delta,
-                ModFlags::DEBUFF_IMMUNE,
+                ModFlags::NONE,
             ),
             Some(caster),
             Ab::RAGE,
@@ -465,7 +465,7 @@ impl World {
             Mk::stat_mod(
                 Ef::INFEST,
                 self.laid_stat(Ef::INFEST, caster, level).delta,
-                ModFlags::INVULNERABLE,
+                ModFlags::NONE,
             ),
             Some(caster),
             Ab::INFEST,
@@ -561,6 +561,14 @@ impl World {
             .unwrap_or(Vec2::ZERO);
         let consume =
             explode && self.alive(caster) && self.alive(link.host) && link.control.is_some();
+        // Dota 7.42a build 6997: Shard Infest DoT uses the host's HP before removing Infest's
+        // bonus health modifier.
+        let consumed_hp = consume.then(|| {
+            self.health
+                .get(link.host)
+                .map_or(Fixed::ZERO, |h| h.hp)
+                .to_int()
+        });
 
         self.remove_modifiers_where(caster, RemovalReason::Consumed, |h| {
             h.kind.effect_id() == Ef::INFEST
@@ -592,16 +600,11 @@ impl World {
         }
 
         if explode && self.alive(caster) {
-            let consumed_hp = consume.then(|| self.consume_infest_host(link));
+            if consume {
+                self.kill_by_hp_removal(caster, link.host);
+            }
             self.damage_infest_exit(caster, at, usize::from(link.level), consumed_hp);
         }
-    }
-
-    fn consume_infest_host(&mut self, link: InfestLink) -> i32 {
-        let InfestLink { caster, host, .. } = link;
-        let creep_hp = self.health.get(host).map_or(Fixed::ZERO, |h| h.hp);
-        self.kill_by_hp_removal(caster, host);
-        creep_hp.to_int()
     }
 
     fn damage_infest_exit(
