@@ -23,9 +23,11 @@ use crate::game::{
 };
 
 const TORMENTOR_SHINING_PULSE_TICKS: u8 = TORMENTOR_SHINING_INTERVAL_TICKS as u8;
+const TORMENTOR_SHINING_LINGER_TICKS: u8 = rules::AURA_LINGER_TICKS as u8;
 const _: () = assert!(
     TORMENTOR_SHINING_INTERVAL_TICKS > 0 && TORMENTOR_SHINING_INTERVAL_TICKS <= u8::MAX as u32
 );
+const _: () = assert!(rules::AURA_LINGER_TICKS > 0 && rules::AURA_LINGER_TICKS <= u8::MAX as u32);
 
 /// Post-death Alleviation ground emitter (`15 s` at the Tormentor's death spot).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -46,6 +48,8 @@ pub struct TormentorState {
     pub last_cap: Fixed,
     pub shield_frac: Fixed,
     pub shining_left: u16,
+    /// Remaining aura linger ticks (`0.5 s`) after `shining_left` ends; delivers 2 final pulses.
+    pub shining_linger: u8,
     /// Ticks until the next Shining pulse; combat renewals keep the running cadence.
     pub shining_pulse_in: u8,
     pub alleviations: [AlleviationZone; 2],
@@ -71,6 +75,7 @@ impl StateHash for TormentorState {
             self.last_cap.state_hash(fnv);
             self.shield_frac.state_hash(fnv);
             self.shining_left.state_hash(fnv);
+            self.shining_linger.state_hash(fnv);
             self.shining_pulse_in.state_hash(fnv);
             for zone in &self.alleviations {
                 zone.at.state_hash(fnv);
@@ -97,6 +102,7 @@ impl crate::engine::Specimen for TormentorState {
             last_cap: Fixed::from_int(4750),
             shield_frac: Fixed::from_ratio(1, 2),
             shining_left: 300,
+            shining_linger: 15,
             shining_pulse_in: 6,
             alleviations: [
                 AlleviationZone {
@@ -237,6 +243,7 @@ impl World {
         self.tormentor.last_cap = cap;
         self.tormentor.shield_frac = cap - Fixed::from_int(whole);
         self.tormentor.shining_left = 0;
+        self.tormentor.shining_linger = 0;
         self.tormentor.shining_pulse_in = 0;
         self.ensure_stats(unit);
     }
@@ -326,15 +333,22 @@ impl World {
     }
 
     fn tick_tormentor_shining(&mut self, unit: Entity, clock: u32, schedule: rules::Schedule) {
-        if self.tormentor.shining_left == 0 {
+        if self.tormentor.shining_left > 0 {
+            self.tormentor.shining_left -= 1;
+            if self.tormentor.shining_left == 0 {
+                self.tormentor.shining_linger = TORMENTOR_SHINING_LINGER_TICKS;
+            }
+        } else {
             if self.has_effect(unit, EffectId::MINIBOSS_RADIANCE) {
                 self.remove_modifiers_where(unit, RemovalReason::Expired, |h| {
                     h.kind.effect_id() == EffectId::MINIBOSS_RADIANCE
                 });
             }
-            return;
+            if self.tormentor.shining_linger == 0 {
+                return;
+            }
+            self.tormentor.shining_linger -= 1;
         }
-        self.tormentor.shining_left -= 1;
         self.tormentor.shining_pulse_in -= 1;
         if self.tormentor.shining_pulse_in > 0 {
             return;
@@ -447,8 +461,8 @@ impl World {
                 && let Some(attacker) = blow.source
                 && self.alive(attacker)
                 && !self.is_hero(attacker)
+                && !self.is_spirit_bear(attacker)
                 && self.is_combat_unit_non_building(attacker)
-                && !self.is_ancient(attacker)
                 && let Some(hp) = self
                     .health
                     .get(attacker)
@@ -509,8 +523,12 @@ impl World {
     }
 
     fn activate_tormentor_shining(&mut self, tormentor: Entity) {
-        if self.tormentor.shining_left == 0 {
+        if self.tormentor.shining_left == 0 && self.tormentor.shining_linger == 0 {
             self.tormentor.shining_pulse_in = TORMENTOR_SHINING_PULSE_TICKS;
+        }
+        if self.tormentor.shining_left == 0
+            && !self.has_effect(tormentor, EffectId::MINIBOSS_RADIANCE)
+        {
             self.put_modifier(
                 tormentor,
                 Modifier::new(
@@ -522,6 +540,7 @@ impl World {
             );
         }
         self.tormentor.shining_left = TORMENTOR_SHINING_ACTIVE_TICKS;
+        self.tormentor.shining_linger = 0;
     }
 
     fn tormentor_reflect_targets(
@@ -533,7 +552,8 @@ impl World {
         let mut heroes = Vec::new();
         let mut illusions = Vec::new();
         for unit in self.entities.iter() {
-            if self.kind.get(unit) != Some(&UnitKind::Hero) {
+            let is_hero = self.kind.get(unit) == Some(&UnitKind::Hero);
+            if !is_hero && !self.is_spirit_bear(unit) {
                 continue;
             }
             let in_range = self.tormentor_unit_in_reach(center, radius, unit);
@@ -646,6 +666,7 @@ impl World {
         self.tormentor.last_cap = Fixed::ZERO;
         self.tormentor.shield_frac = Fixed::ZERO;
         self.tormentor.shining_left = 0;
+        self.tormentor.shining_linger = 0;
         self.tormentor.shining_pulse_in = 0;
     }
 

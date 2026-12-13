@@ -133,6 +133,7 @@ mod tormentor {
             last_cap: Fixed::from_int(4750),
             shield_frac: Fixed::from_ratio(1, 2),
             shining_left: 300,
+            shining_linger: 15,
             shining_pulse_in: 6,
             alleviations: [
                 AlleviationZone {
@@ -159,6 +160,7 @@ mod tormentor {
         check(|s| s.last_cap = Fixed::ZERO);
         check(|s| s.shield_frac = Fixed::ZERO);
         check(|s| s.shining_left = 299);
+        check(|s| s.shining_linger = 14);
         check(|s| s.shining_pulse_in = 5);
         check(|s| s.alleviations[0].at = TORMENTOR_DAY_CHASM);
         check(|s| s.alleviations[0].ticks_left = 449);

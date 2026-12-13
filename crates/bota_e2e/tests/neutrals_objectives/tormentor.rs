@@ -889,7 +889,6 @@ fn the_shining_pulses_every_6_ticks_for_10_seconds_and_clears_on_the_next_tick()
 /// The damage aura on a stationary target lingers after the 10 s combat
 /// timer. Dota 7.42a delivers two further 0.2 s pulses within the 0.5 s linger.
 #[test]
-#[ignore = "pv3 RED: open bota bug, The Shining ends before the aura on its target"]
 fn bota_bug_shining_delivers_two_lingering_pulses_after_combat() {
     let (mut s, axe) = trigger_shining_once();
     s.advance(10.s());
@@ -1146,4 +1145,102 @@ fn tormentor_reflect_kills_isolated_summon_with_no_hero_nearby() {
             .any()
     });
     s.wait_for_unit_gone(wolf, 1.s());
+}
+
+#[test]
+fn tormentor_reflect_spares_spirit_bear_shares_damage_and_kills_isolated_non_heroes() {
+    let (mut s, [ld, sven, vis, _]) = spawn_tormentor_at_nw_opts(
+        true,
+        [
+            Seat::rad(HeroId::LONE_DRUID).at(NW + pt(250, 0)),
+            Seat::rad(HeroId::SVEN).at(ARENA_WEST),
+            Seat::rad(HeroId::VISAGE)
+                .at(ARENA_WEST + pt(0, 200))
+                .level(6)
+                .learn(AbilityId::SUMMON_FAMILIARS, 1),
+            Seat::dire(HeroId::AXE).at(pt(2000, 14000)),
+        ],
+    );
+
+    let torm_id = viewer_tormentor_id(&s, ld);
+    let tormentor = s.unit_handle(ld, torm_id);
+    s.hero(ld).cast(AbilityId::SPIRIT_BEAR).until_cast();
+    let bear = s.summoned(ld, AbilityId::SPIRIT_BEAR, "npc_dota_lone_druid_bear1", 0);
+    s.unit(bear).at(NW + pt(150, 0)).hold();
+    // Place Lone Druid 1240u from Tormentor (>1200u reflect radius) and 1090u from Bear (<=1100u leash).
+    s.hero(ld).at(NW + pt(1240, 0)).hold();
+    assert!(!s.view(ld).pos.within(NW, rules::units(1200)));
+
+    // 1. Spirit Bear attacking Tormentor with no hero within 1200u survives and takes reflect.
+    let m1 = s.checkpoint();
+    s.unit(bear).attack(tormentor);
+    s.wait_until(4.s(), "Spirit Bear damages Tormentor", |s| {
+        s.events_for(ld)
+            .since(m1)
+            .damaged_unit(torm_id)
+            .by_source(bear.id())
+            .any()
+    });
+    s.advance(100.ms());
+    assert!(
+        s.try_unit_view(bear).is_some_and(|u| u.hp > 0),
+        "Spirit Bear must survive Tormentor Reflect with no hero within 1200u"
+    );
+    s.unit(bear).hold();
+    let solo_bear_reflect = s
+        .events_for(ld)
+        .since(m1)
+        .damaged(bear)
+        .by_ability(AbilityId::MINIBOSS_REFLECT)
+        .total();
+    assert!(
+        solo_bear_reflect > 0,
+        "Spirit Bear must take Tormentor reflected damage when attacking solo"
+    );
+
+    // 2. When Sven is also within 1200u, Spirit Bear shares Tormentor Reflect damage with Sven.
+    s.hero(sven).at(NW + pt(-300, 0)).hold().set_pools(100, 100);
+    s.unit(bear).set_pools(100, 100);
+    let m2 = s.checkpoint();
+    s.hero(sven).damage_on(torm_id, 200, DamageKind::Pure);
+    s.advance(100.ms());
+    let sven_split = s
+        .events_for(sven)
+        .since(m2)
+        .damaged(sven)
+        .by_ability(AbilityId::MINIBOSS_REFLECT)
+        .total();
+    let bear_split = s
+        .events_for(ld)
+        .since(m2)
+        .damaged(bear)
+        .by_ability(AbilityId::MINIBOSS_REFLECT)
+        .total();
+    assert!(
+        sven_split > 0 && bear_split > 0 && sven_split == bear_split,
+        "Sven ({sven_split}) and Spirit Bear ({bear_split}) must split Tormentor Reflect equally"
+    );
+
+    // 3. Isolated Visage Familiar (IsAncient + ConsideredHero, IsHero == false) is insta-killed
+    // when no hero or Spirit Bear is within 1200u (verified on live Dota 7.42a build 7029).
+    s.hero(sven).at(ARENA_WEST).hold();
+    s.unit(bear).at(ARENA_WEST + pt(-100, 0)).hold();
+    s.hero(vis).cast(AbilityId::SUMMON_FAMILIARS).until_cast();
+    let fam = s.summoned(
+        vis,
+        AbilityId::SUMMON_FAMILIARS,
+        "npc_dota_visage_familiar1",
+        0,
+    );
+    s.unit(fam).at(NW + pt(-150, 0)).hold();
+    let m3 = s.checkpoint();
+    s.unit(fam).attack(tormentor);
+    s.wait_until(4.s(), "Familiar damages Tormentor", |s| {
+        s.events_for(vis)
+            .since(m3)
+            .damaged_unit(torm_id)
+            .by_source(fam.id())
+            .any()
+    });
+    s.wait_for_unit_gone(fam, 1.s());
 }
