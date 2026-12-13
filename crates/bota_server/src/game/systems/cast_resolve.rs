@@ -57,7 +57,9 @@ impl World {
         // spell effect fires; if the zap kills the caster, put on cooldown and abort (`C21`).
         let plan = bota_core::cast_plan::cast_plan(def);
         let edge = match plan.class {
-            bota_core::cast_plan::CastClass::AttackModifier => bota_core::cast_plan::At::AttackRelease,
+            bota_core::cast_plan::CastClass::AttackModifier => {
+                bota_core::cast_plan::At::AttackRelease
+            }
             _ => bota_core::cast_plan::At::CastPoint,
         };
         let mut pre_paid_mana = None;

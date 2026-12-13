@@ -246,12 +246,10 @@ impl World {
         target: Entity,
         slot: bota_proto::AbilitySlot,
     ) {
-        if let Some(shot) = self
-            .jakiro
-            .double_troubles
-            .iter_mut()
-            .rev()
-            .find(|s| s.attacker == attacker && s.target == target && s.manual_liquid_ice.is_none())
+        if let Some(shot) =
+            self.jakiro.double_troubles.iter_mut().rev().find(|s| {
+                s.attacker == attacker && s.target == target && s.manual_liquid_ice.is_none()
+            })
         {
             shot.manual_liquid_ice = Some(slot.0);
         }
