@@ -132,7 +132,6 @@ fn bota_bug_disruption_does_not_phase_the_banished_target() {
 /// a nearby enemy. `crates/bota_server/src/game/systems/primal_beast.rs:489`
 /// aborts the cast at short aim points.
 #[test]
-#[ignore = "pv3 RED: W23 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_rock_throw_casts_at_nearby_aim_points() {
     let (mut s, [primal_beast, foe]) = TestServer::arena([
         Seat::rad(HeroId::PRIMAL_BEAST).level(18).shard().passive(),
@@ -152,7 +151,6 @@ fn bota_bug_rock_throw_casts_at_nearby_aim_points() {
 /// Dota shows a cooldown while Spirit Breaker is charging. The cast returns
 /// a zero cooldown at `crates/bota_server/src/game/systems/spirit_breaker.rs:124`.
 #[test]
-#[ignore = "pv3 RED: W23 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_charge_of_darkness_shows_its_cooldown_during_the_charge() {
     let (mut s, [spirit_breaker, foe]) = TestServer::arena([
         Seat::rad(HeroId::SPIRIT_BREAKER)
@@ -176,7 +174,6 @@ fn bota_bug_charge_of_darkness_shows_its_cooldown_during_the_charge() {
 /// movement floor. The rush state at `crates/bota_server/src/game/systems/primal_beast.rs:203`
 /// leaves bota's walking speed unchanged.
 #[test]
-#[ignore = "pv3 RED: W23 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_onslaught_suppresses_walking_speed_during_the_rush() {
     let (mut s, [primal_beast, _]) = TestServer::arena([
         Seat::rad(HeroId::PRIMAL_BEAST)
@@ -470,7 +467,6 @@ fn bota_bug_reality_rift_casts_against_a_debuff_immune_target() {
 /// Dota grants Spirit Breaker the Planar Pocket buff when he targets an enemy with Rage.
 /// `spirit_breaker.rs:508` rejects that target before giving the caster his buff.
 #[test]
-#[ignore = "pv3 RED: W23 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_planar_pocket_buffs_the_caster_against_debuff_immunity() {
     let (mut s, [spirit_breaker, lifestealer]) = TestServer::arena([
         Seat::rad(HeroId::SPIRIT_BREAKER).shard().passive(),

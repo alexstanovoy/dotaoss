@@ -333,7 +333,6 @@ fn bota_bug_cast_lotus_reflection_executes_after_original_spell() {
 /// - Root cause: `crates/bota_server/src/game/systems/gyrocopter.rs:367`.
 /// - Bug class: Missing Lotus Orb reflection on impact projectile.
 #[test]
-#[ignore = "pv3 RED: W23 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_gyrocopter_homing_missile_not_reflected_by_lotus_orb() {
     let (mut s, [gyro, axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_gyrocopter"))

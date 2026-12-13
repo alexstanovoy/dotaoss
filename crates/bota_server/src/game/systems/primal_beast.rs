@@ -5,7 +5,7 @@
 use bota_core::heroes::primal_beast::ROCK_THROW_DATA;
 use bota_core::{
     Buff, Dispel as CoreDispel, Laying, ModFlags, ModifierKind as Mk, Stat, StatDelta,
-    clamp_to_map, facing_towards, isqrt64, per_tick, point_ahead, rules,
+    clamp_to_map, facing_towards, isqrt64, per_tick, point_ahead, point_along, rules,
 };
 use bota_proto::{AbilityId as Ab, Angle, DamageKind as Dk, EffectId as Ef, Fixed, Target, Vec2};
 
@@ -46,6 +46,14 @@ impl World {
             .onslaughts
             .iter()
             .any(|o| o.caster == entity)
+    }
+
+    /// Whether `entity` is currently grabbed by Primal Beast's Pulverize.
+    pub(crate) fn is_pulverized(&self, entity: Entity) -> bool {
+        self.primal_beast
+            .pulverizes
+            .iter()
+            .any(|p| p.victim == entity)
     }
 
     fn settle_onslaught_landing(&mut self, caster: Entity) {
@@ -131,10 +139,7 @@ impl World {
         }
         self.apply_ability_mod(
             caster,
-            Mk::state(
-                Ef::ONSLAUGHT_WINDUP,
-                ModFlags::DISARMED.and(ModFlags::PHASED),
-            ),
+            Mk::state(Ef::ONSLAUGHT_WINDUP, ModFlags::NONE),
             Some(caster),
             Ab::ONSLAUGHT,
             Some(u32::from(max_windup) + 2),
@@ -200,7 +205,7 @@ impl World {
         self.set_order(caster, crate::game::UnitOrder::Idle);
         self.apply_ability_stat_mod(
             caster,
-            Mk::state(Ef::ONSLAUGHT_RUSH, ModFlags::DISARMED.and(ModFlags::PHASED)),
+            Mk::state(Ef::ONSLAUGHT_RUSH, ModFlags::NONE),
             Some(caster),
             Ab::ONSLAUGHT,
             None,
@@ -234,10 +239,11 @@ impl World {
             .lv_ticks(caster, &TRAMPLE_V.duration, level)
             .clamp(1, u32::from(u16::MAX)) as u16;
         let unslowable = self.lv_int(caster, &TRAMPLE_V.unslowable, level) > 0;
-        let mut flags = ModFlags::DISARMED.and(ModFlags::PHASED);
-        if unslowable {
-            flags = flags.and(ModFlags::UNSLOWABLE);
-        }
+        let flags = if unslowable {
+            ModFlags::UNSLOWABLE
+        } else {
+            ModFlags::NONE
+        };
         self.apply_ability_stat_mod(
             caster,
             Mk::stat_mod(
@@ -462,16 +468,26 @@ impl World {
     /// Physical AoE damage (`base_damage + str * damage_str_pct%`) + Stun, then splits into 2
     /// secondary rock fragments.
     pub(crate) fn cast_rock_throw(&mut self, caster: Entity, target: Target) -> bool {
-        let Some((from, to, side)) = self.validate_point_cast(caster, Ab::ROCK_THROW, target, None)
+        let Some((from, raw_to, side)) =
+            self.validate_point_cast(caster, Ab::ROCK_THROW, target, None)
         else {
             return false;
         };
         let min_range = self.lv_int(caster, &ROCK_THROW_V.min_range, 0);
-        let dist_sq = from.distance_squared(to);
         let min_fixed = rules::units(min_range);
-        if dist_sq < min_fixed.squared_raw() {
-            return false;
-        }
+        // Dota 7.42a clamps short aim points outward to `min_range` rather than aborting.
+        let to = if raw_to == from {
+            let facing = self
+                .transform
+                .get(caster)
+                .map_or(Angle::default(), |t| t.facing);
+            point_ahead(from, facing, min_fixed)
+        } else if from.within(raw_to, min_fixed) {
+            point_along(from, raw_to, min_fixed)
+        } else {
+            raw_to
+        };
+        let dist_sq = from.distance_squared(to);
         let max_range = ROCK_THROW_DATA.cast_range.first().copied().unwrap_or(1800);
         let dist_units = (isqrt64(dist_sq) / i64::from(Fixed::ONE.raw)) as i32;
         let min_t = self.lv_ticks(caster, &ROCK_THROW_V.min_travel_time, 0);
@@ -550,7 +566,7 @@ impl World {
 
         self.apply_ability_mod(
             caster,
-            Mk::state(Ef::PULVERIZE_SELF, ModFlags::DISARMED),
+            Mk::state(Ef::PULVERIZE_SELF, ModFlags::NONE),
             Some(caster),
             Ab::PULVERIZE,
             Some(dur + 2),
@@ -578,12 +594,16 @@ impl World {
     fn grab_for_pulverize(&mut self, caster: Entity, victim: Entity, ticks: u32) {
         self.apply_ability_mod(
             victim,
-            Mk::state(Ef::PULVERIZE_TARGET, ModFlags::STUNNED),
+            Mk::state(Ef::PULVERIZE_TARGET, ModFlags::NONE),
             Some(caster),
             Ab::PULVERIZE,
             Some(ticks),
         );
-        self.forget_walk(victim);
+        if let Some(pos) = self.pos(caster) {
+            self.move_pushed_unit(victim, pos);
+        } else {
+            self.forget_walk(victim);
+        }
     }
 
     /// R — Pulverize per-tick channel hook: keeps victim grabbed and slams every `interval`.
@@ -609,13 +629,9 @@ impl World {
         if !still_held {
             return false;
         }
-        // Keep victim positioned directly in front of Primal Beast.
-        if let Some(ct) = self.transform.get(caster).copied() {
-            let front = clamp_to_map(point_ahead(ct.pos, ct.facing, rules::units(120)));
-            if let Some(vt) = self.transform.get_mut(victim) {
-                vt.step_to(front);
-            }
-            self.forget_walk(victim);
+        // Keep victim pulled onto Primal Beast's position.
+        if let Some(pos) = self.pos(caster) {
+            self.move_pushed_unit(victim, pos);
         }
         let slam = {
             let p = &mut self.primal_beast.pulverizes[idx];
@@ -892,7 +908,7 @@ impl World {
             if w.next_wave_in <= 1 {
                 if let Some(origin) = self.pos(w.owner) {
                     let count = usize::from(w.stacks) * usize::from(w.projectiles_per_stack);
-                    let break_mod = Mk::state(Ef::UPROAR_BREAK, ModFlags::BROKEN);
+                    let break_mod = Mk::state(Ef::UPROAR_BREAK, ModFlags::NONE);
                     let uproar_lvl =
                         usize::from(self.carried_level(w.owner, Ab::UPROAR).max(1) - 1);
                     let splinter_deg = self.lv_int(w.owner, &UPROAR_V.splinter_angle, uproar_lvl);
@@ -1187,4 +1203,9 @@ impl World {
             )
         });
     }
+}
+
+/// Onslaught rush suppresses ordinary walking speed to Dota's `0.001` positive floor.
+pub(super) fn onslaught_locks_move_speed(modifiers: Option<&crate::game::Modifiers>) -> bool {
+    modifiers.is_some_and(|m| m.active().any(|h| h.kind.effect_id() == Ef::ONSLAUGHT_RUSH))
 }

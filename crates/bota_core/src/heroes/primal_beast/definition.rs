@@ -58,18 +58,28 @@ const ABILITIES: &[AbilityDef] = &[
 ];
 
 const EFFECTS: &[EffectDef] = &[
-    effect!(buff, ONSLAUGHT_WINDUP),
-    effect!(buff, ONSLAUGHT_RUSH),
-    effect!(buff, TRAMPLE).with_stat(stats::trample),
+    effect!(buff, ONSLAUGHT_WINDUP).with_states(crate::StateRow::always(
+        crate::State::DISARMED.union(crate::State::PHASED),
+    )),
+    effect!(buff, ONSLAUGHT_RUSH).with_states(crate::StateRow::always(
+        crate::State::DISARMED.union(crate::State::PHASED),
+    )),
+    effect!(buff, TRAMPLE)
+        .with_stat(stats::trample)
+        .with_states(crate::StateRow::always(
+            crate::State::DISARMED.union(crate::State::PHASED),
+        )),
     effect!(buff, UPROAR_STACKS),
     effect!(buff, UPROAR_ROAR).with_stat(stats::uproar_roar),
     effect!(dispellable_debuff, UPROAR_SLOW).with_stat(stats::uproar_slow),
-    effect!(dispellable_debuff, UPROAR_BREAK),
+    effect!(dispellable_debuff, UPROAR_BREAK)
+        .with_states(crate::StateRow::always(crate::State::BROKEN)),
     effect!(buff, PULVERIZE_SELF),
     EffectDef {
         strong_dispellable: true,
         ..effect!(debuff, PULVERIZE_TARGET)
-    },
+    }
+    .with_states(crate::StateRow::always(crate::State::STUNNED)),
     effect!(buff, COLOSSAL),
 ];
 

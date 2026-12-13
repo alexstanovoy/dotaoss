@@ -102,7 +102,9 @@ impl<'a, 'data> Derivation<'a, 'data> {
                 _ => {}
             }
         }
-        if super::super::pangolier::gyroshell_locks_move_speed(self.modifiers) {
+        if super::super::pangolier::gyroshell_locks_move_speed(self.modifiers)
+            || super::super::primal_beast::onslaught_locks_move_speed(self.modifiers)
+        {
             self.now.move_speed = Fixed::from_ratio(1, 1000);
         }
         if super::super::phoenix::sun_ray_locks_move_speed(self.modifiers) {
@@ -153,6 +155,11 @@ impl<'a, 'data> Derivation<'a, 'data> {
             .next()
             .and_then(|held| self.cx.modifiers.cached_radius(held));
         parts.add_rule(self.sums.move_rule, rules::NOMINAL_BP);
+        if let Some(speed) =
+            super::super::lich::sinister_gaze_move_speed(self.working.iter(), self.cx.modifiers)
+        {
+            parts.add_rule(MoveRule::absolute(speed).and(MoveRule::limit(speed)), scale);
+        }
         if let Some(speed) = rush_speed {
             parts.absolute = Some(Fixed::from_int(speed));
         }

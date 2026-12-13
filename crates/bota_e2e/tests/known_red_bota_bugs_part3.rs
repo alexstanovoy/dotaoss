@@ -59,7 +59,6 @@ fn bota_bug_harpoon_draw_forth_slows_its_target() {
 /// immediately from `crates/bota_server/src/game/systems/lich.rs:640`.
 /// Bug class: tracking projectile bounce cadence.
 #[test]
-#[ignore = "pv3 RED: W23 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_chain_frost_waits_before_bouncing() {
     let (mut s, [lich, axe, sven]) = TestServer::arena([
         Seat::rad(HeroId::LICH)
@@ -105,7 +104,6 @@ fn bota_bug_wukongs_command_soldiers_do_not_attack_immediately() {
 /// the caster via `PULVERIZE_SELF` in `crates/bota_server/src/game/systems/primal_beast.rs:570`.
 /// Bug class: caster channel state.
 #[test]
-#[ignore = "pv3 RED: W23 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_pulverize_does_not_disarm_its_caster() {
     let (mut s, [beast, axe]) = TestServer::arena([
         Seat::rad(HeroId::PRIMAL_BEAST)

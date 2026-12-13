@@ -215,17 +215,17 @@ fn frost_shield_pulses_at_first_tenth_second_then_every_second() {
     }
 }
 
-/// Dota's `modifier_lich_sinister_gaze` stuns and pulls; it carries no movement speed (its
-/// tooltip names none), so the pull never shows in the victim's speed.
+/// Dota 7.42a build 6997 `modifier_lich_sinister_gaze` sets the victim's movement speed to its
+/// pull rate (`floor(distance * destination_pct / channel_duration)` = `floor(400 * 50% / 2.0s)` =
+/// `100` at rank 4 from 400 units).
 #[test]
-fn sinister_gaze_does_not_change_the_move_speed_of_the_unit_it_pulls() {
+fn sinister_gaze_sets_the_move_speed_of_the_unit_it_pulls_to_its_pull_rate() {
     let (mut s, [lich, foe]) = lich_p(15, &[(Ab::SINISTER_GAZE, 4)], 400);
-    let move_speed = s.view(foe).move_speed;
     s.hero(lich)
         .cast_on(Ab::SINISTER_GAZE, foe)
         .until_effect(foe, Ef::LICH_SINISTER_GAZE);
     s.advance(0.3.s());
-    assert_eq!(s.view(foe).move_speed, move_speed);
+    assert_eq!(s.view(foe).move_speed, Fixed::from_int(100));
 }
 
 #[test]
@@ -246,7 +246,12 @@ fn sinister_gaze_pull_mana_drain_l15_talent_and_scepter_aoe_cast_while_channelin
         "L15R Sinister Gaze duration is 2.3s",
     );
     s.advance(0.8.s());
-    s.expect_status(foe, Sf::STUNNED);
+    // Dota 7.42a build 6997: Sinister Gaze hypnotizes with silenced/muted/disarmed/phased, not stunned.
+    assert!(!s.view(foe).is_stunned());
+    s.expect_status(foe, Sf::SILENCED);
+    s.expect_status(foe, Sf::MUTED);
+    s.expect_status(foe, Sf::DISARMED);
+    s.expect_status(foe, Sf::PHASED);
     assert!(s.view(foe).pos.x < foe_x0 - Fixed::from_int(50) && s.view(foe).mana < foe_mp0);
     s.wait_effect_end(foe, Ef::LICH_SINISTER_GAZE);
 

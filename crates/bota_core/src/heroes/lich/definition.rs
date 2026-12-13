@@ -60,7 +60,12 @@ const EFFECTS: &[EffectDef] = &[
     }
     .with_stat(stats::frost_shield),
     effect!(dispellable_debuff, LICH_FROST_SHIELD_SLOW).with_stat(stats::frost_shield_slow),
-    effect!(dispellable_debuff, LICH_SINISTER_GAZE),
+    effect!(dispellable_debuff, LICH_SINISTER_GAZE).with_states(crate::StateRow::always(
+        crate::State::SILENCED
+            .union(crate::State::MUTED)
+            .union(crate::State::DISARMED)
+            .union(crate::State::PHASED),
+    )),
     effect!(dispellable_debuff, LICH_CHAINFROST_SLOW).with_stat(stats::chain_frost_slow),
     effect!(buff, LICH_ICE_SPIRE),
     effect!(dispellable_debuff, LICH_ICE_SPIRE_DEBUFF).with_stat(stats::ice_spire_debuff),

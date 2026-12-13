@@ -334,7 +334,6 @@ fn bota_bug_kez_shodo_sai_parry_persists_after_first_parry() {
 /// - `bota`: `ModifierKind::SonicWaveKnockback` is unhandled in `stats.rs`, leaving `phased == false`.
 /// - Root cause: `crates/bota_server/src/game/systems/queen_of_pain.rs:468-477` + `stats.rs`.
 #[test]
-#[ignore = "pv3 RED: W23 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_queen_of_pain_sonic_wave_knockback_sets_phased() {
     let (mut s, [qop, axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_queenofpain"))
@@ -365,7 +364,6 @@ fn bota_bug_queen_of_pain_sonic_wave_knockback_sets_phased() {
 /// - `bota`: only applies stun without moving victim (leaves victim 120u away).
 /// - Root cause: `crates/bota_server/src/game/systems/primal_beast.rs:588-598`.
 #[test]
-#[ignore = "pv3 RED: W23 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_primal_beast_pulverize_pulls_victim_to_caster() {
     let (mut s, [pb, axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_primal_beast"))
@@ -889,7 +887,6 @@ fn bota_bug_faceless_void_chronosphere_sets_1000_ms_not_plus_1000() {
 /// - `bota`: stashes pixel pull speed in `StatDelta.move_speed` (+200 MS boost -> 500+ MS!) and sets `STUNNED`.
 /// - Root cause: `crates/bota_server/src/game/systems/lich.rs:292-298`.
 #[test]
-#[ignore = "pv3 RED: W23 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_lich_sinister_gaze_ms_and_status_flags() {
     let (mut s, [lich, axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_lich"))
@@ -897,10 +894,7 @@ fn bota_bug_lich_sinister_gaze_ms_and_status_flags() {
             .level(18)
             .learn(ab("lich_sinister_gaze"), 4)
             .disarmed(),
-        Seat::dire(hero("npc_dota_hero_axe"))
-            .east(350)
-            .level(18)
-            .disarmed(),
+        Seat::dire(hero("npc_dota_hero_axe")).east(350).level(18),
     ])
     .passive()
     .build();

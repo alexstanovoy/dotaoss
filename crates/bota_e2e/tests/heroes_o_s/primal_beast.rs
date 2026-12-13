@@ -219,15 +219,17 @@ fn rock_throw_shard_min_range_damage_stun_and_pulverize_bkb_lotus_reset() {
             .no_auto_attack(),
     ]);
 
-    // Shard Rock Throw rejects < 550u min range, lands at 700u with Physical damage + stun.
-    s.measure(pb, |s| {
-        let _ = s.hero(pb).try_cast_on(Ab::ROCK_THROW, arena_east(300));
-        s.advance(200.ms());
-    })
-    .casts()
-    .by_seat(pb)
-    .ability(Ab::ROCK_THROW)
-    .assert_none();
+    // Dota 7.42a build 6997: Shard Rock Throw clamps < 550u aim points outward to 550u min range,
+    // which lands within 225u impact radius of a target at 700u for Physical damage + stun.
+    s.hero(pb)
+        .cast_on(Ab::ROCK_THROW, arena_east(300))
+        .until_hit_on(foe)
+        .damaged(foe)
+        .by(Ab::ROCK_THROW)
+        .assert_any();
+    s.expect_status(foe, StatusFlags::STUNNED);
+    s.wait_status_end(foe, StatusFlags::STUNNED);
+    s.hero(pb).refresh();
 
     s.hero(pb)
         .cast_on(Ab::ROCK_THROW, arena_east(700))

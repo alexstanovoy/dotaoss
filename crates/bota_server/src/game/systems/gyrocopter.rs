@@ -189,8 +189,11 @@ impl World {
                 self.despawn(evicted.entity);
             }
         }
+        let reflected = self.running_reflected_cast();
+        let cast_level = (lvl + 1) as u8;
         self.gyrocopter.missiles.push(HomingMissile::new(
-            entity, src, side, on, dmg, stun_ticks, amp, shard, srad, self.tick,
+            entity, src, side, on, cast_level, reflected, dmg, stun_ticks, amp, shard, srad,
+            self.tick,
         ));
         self.tell_unit_spawned(entity, Some(src), Some(Inflictor::Ability(ab)));
         true
@@ -364,8 +367,23 @@ impl World {
                 MISSILE_VIS_RAD,
                 u32::from(r::HOMING_MISSILE_VISION_TICKS),
             );
-            if !self.try_spell_block(m.target, m.team) && !self.is_spell_blocked(m.target, false) {
-                let ab = Ab::HOMING_MISSILE;
+            let ab = Ab::HOMING_MISSILE;
+            let excluded = self
+                .stats
+                .get(m.target)
+                .is_some_and(|s| s.invulnerable || s.out_of_world);
+            let blocked = self.alive(m.target)
+                && !excluded
+                && self.check_ability_spell_shield(
+                    m.owner,
+                    m.target,
+                    ab,
+                    m.level,
+                    m.team,
+                    m.reflected,
+                );
+            if !blocked && !self.is_spell_blocked(m.target, false) {
+                self.on_unit_spell_impact(m.owner, m.target, ab, m.reflected);
                 self.ghit(m.owner, ab, m.target, m.damage, m.damage_amp_bp);
                 self.gmod(
                     m.target,
@@ -376,6 +394,7 @@ impl World {
                 );
             }
         }
+        kept.append(&mut self.gyrocopter.missiles);
         self.gyrocopter.missiles = kept;
     }
 
