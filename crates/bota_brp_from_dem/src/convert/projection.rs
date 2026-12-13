@@ -12,7 +12,6 @@ use bota_proto::{
 use rustc_hash::FxHashMap;
 
 use crate::catalogue::DOOM_SHARD_GOLEM;
-use crate::convert::DEFAULT_ZEALOT;
 use crate::convert::combat_state::RecentCastPointTracker;
 use crate::fields::secs_to_ticks;
 use crate::map_data::classify_structure;
@@ -557,10 +556,7 @@ fn resolve_npc_template_key(name: &str) -> Option<UnitTemplateId> {
             return Some(id);
         }
     }
-    let normalized = if name == DEFAULT_ZEALOT {
-        // The default Zealot uses the Radiant mega melee model on either team.
-        Some("npc_dota_creep_goodguys_melee_upgraded_mega")
-    } else if name == DOOM_SHARD_GOLEM {
+    let normalized = if name == DOOM_SHARD_GOLEM {
         Some("npc_dota_hero_doom_bringer")
     } else if name.contains("eidolon") {
         Some("npc_dota_eidolon")

@@ -227,7 +227,7 @@ fn chens_default_zealot_is_a_melee_creep_with_its_radiant_model() {
     assert_eq!(zealot.creep_tier, Some(CreepTier::Normal));
     assert_eq!(
         zealot.template,
-        UnitTemplateId::of_key("npc_dota_creep_goodguys_melee_upgraded_mega")
+        UnitTemplateId::of_key("npc_dota_chen_zealot")
     );
 }
 
