@@ -852,6 +852,8 @@ fn lua_is_hidden_follows_wire_visibility_across_grants_stances_and_active_swaps(
         support::step_accepted(&mut local, &mut sessions, &[&[cast], &[]]);
         support::advance_sessions(&mut local, &mut sessions, 5);
         check(&sessions, true, false);
+        // Freezing Field Stop starts on its 1.0s (30-tick) Dota 7.42a initial cooldown.
+        support::advance_sessions(&mut local, &mut sessions, 30);
 
         let stop_slot = sessions[0]
             .current()
