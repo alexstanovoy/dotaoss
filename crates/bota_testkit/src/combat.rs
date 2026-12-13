@@ -184,7 +184,7 @@ impl TestServer {
         self.hero(controller)
             .cheat(Cheat::SpawnUnit { unit, team, at });
         let handle = {
-            let _guard = self.suppress_vscript_recording();
+            let _g = self.suppress_recording();
             self.find_unit(controller, |u| !before.contains(&u.id))
                 .or_else(|| {
                     self.spectator

@@ -861,11 +861,12 @@ impl TestServer {
         ordinal: u8,
     ) -> UnitHandle {
         let index = usize::from(ordinal);
-        self.suppress_depth
-            .set(self.suppress_depth.get().saturating_add(1));
-        let unit = self.wait_summons(owner, ability, index + 1)[index];
-        self.suppress_depth
-            .set(self.suppress_depth.get().saturating_sub(1));
+        let unit = {
+            let depth = Rc::clone(&self.suppress_depth);
+            depth.set(depth.get().saturating_add(1));
+            let _g = SuppressGuard::new(&depth);
+            self.wait_summons(owner, ability, index + 1)[index]
+        };
         match crate::vscript::catalog::ability_key(ability) {
             Some(ability_key) => {
                 if !self.is_recording_suppressed()
@@ -885,6 +886,52 @@ impl TestServer {
             None => self.mark_export_unsupported(format!(
                 "binds summon `{unit_key}` of {ability:?}, which has no Dota ability key"
             )),
+        }
+        unit
+    }
+
+    /// Finds an owned summon matching Dota unit template `unit_key` and records its identity for
+    /// native and VScript assertions (works for both ability and item summons, e.g. Book of the Dead).
+    #[track_caller]
+    pub fn summoned_by_template(
+        &mut self,
+        owner: SeatHandle,
+        unit_key: &str,
+        ordinal: u8,
+    ) -> UnitHandle {
+        let slot = self
+            .own_player_view(owner.index())
+            .expect("bota_testkit: own PlayerView")
+            .slot;
+        let index = usize::from(ordinal);
+        let pred = |u: &UnitView| {
+            u.owner == Some(slot)
+                && u.hp > 0
+                && u.template.and_then(bota_proto::UnitTemplateId::key) == Some(unit_key)
+        };
+        let unit = {
+            let depth = Rc::clone(&self.suppress_depth);
+            depth.set(depth.get().saturating_add(1));
+            let _g = SuppressGuard::new(&depth);
+            self.wait_until(
+                DEFAULT_WAIT,
+                &format!("seat {} summon `{unit_key}` #{ordinal}", owner.seat),
+                |s| s.find_units(owner, pred).len() > index,
+            );
+            self.find_units(owner, pred)[index]
+        };
+        if !self.is_recording_suppressed()
+            && let Some(rec) = &self.recorder
+            && let Ok(mut r) = rec.try_borrow_mut()
+        {
+            r.record_bind_summon(
+                self.current_tick(),
+                owner.index(),
+                unit.id,
+                "",
+                unit_key,
+                ordinal,
+            );
         }
         unit
     }

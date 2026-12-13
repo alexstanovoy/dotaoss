@@ -301,6 +301,52 @@ impl Sub for Observed<i32> {
                         PropKind::Hp {
                             checkpoint_label: Some(cp1),
                         },
+                    tick: t1,
+                    rec: r1,
+                    dota_bug: b1,
+                }),
+                Some(ObservedMeta {
+                    actor: a2,
+                    prop:
+                        PropKind::Hp {
+                            checkpoint_label: Some(cp2),
+                        },
+                    tick: t2,
+                    rec: r2,
+                    dota_bug: b2,
+                }),
+            ) if a1 == a2 => {
+                if t1 <= t2 {
+                    Some(ObservedMeta {
+                        actor: a1,
+                        prop: PropKind::HpDelta {
+                            from_checkpoint: cp1,
+                            negated: true,
+                        },
+                        tick: t2,
+                        rec: r2.or(r1),
+                        dota_bug: b1.or(b2),
+                    })
+                } else {
+                    Some(ObservedMeta {
+                        actor: a1,
+                        prop: PropKind::HpDelta {
+                            from_checkpoint: cp2,
+                            negated: false,
+                        },
+                        tick: t1,
+                        rec: r1.or(r2),
+                        dota_bug: b1.or(b2),
+                    })
+                }
+            }
+            (
+                Some(ObservedMeta {
+                    actor: a1,
+                    prop:
+                        PropKind::Hp {
+                            checkpoint_label: Some(cp1),
+                        },
                     rec: r1,
                     dota_bug: b1,
                     ..
