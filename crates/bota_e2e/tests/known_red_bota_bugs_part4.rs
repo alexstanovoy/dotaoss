@@ -335,7 +335,6 @@ fn bota_bug_lightning_storm_waits_before_striking_its_first_target() {
 /// `crates/bota_server/src/game/systems/tusk.rs:411` resolves the attack immediately on cast,
 /// so the cast pays at once. Rule class is attack ability windup.
 #[test]
-#[ignore = "pv3 RED: W19 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_walrus_punch_spends_mana_after_the_attack_windup() {
     let (mut s, [tusk, axe]) = TestServer::arena([
         Seat::rad(HeroId::TUSK)

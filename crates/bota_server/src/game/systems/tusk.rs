@@ -163,6 +163,7 @@ impl World {
             grow_rate_per_sec: grow_rate,
             grab_radius,
             rolled_ticks: 0,
+            reflected: self.item_wave_c.reflecting,
             passengers: Vec::new(),
             hit: Vec::new(),
         });
@@ -327,7 +328,9 @@ impl World {
             .max(1);
         self.apply_ability_mod(
             on,
-            Mk::state(Ef::TUSK_WALRUS_KICK_AIR, ModFlags::STUNNED),
+            Mk::Marker {
+                effect: Ef::TUSK_WALRUS_KICK_AIR,
+            },
             Some(caster),
             Ab::WALRUS_KICK,
             Some(air_ticks),
@@ -405,7 +408,7 @@ impl World {
             reveal_attacker: true,
             ..InstantAttackSpec::with_procs(caster, on)
         });
-        self.reset_attack_cooldown(caster);
+        self.set_orb_attack_cooldown(caster);
         self.apply_walrus_punch_control(caster, on, air_ticks);
         true
     }
@@ -482,7 +485,9 @@ impl World {
         }
         self.apply_ability_mod(
             target,
-            Mk::state(Ef::TUSK_WALRUS_PUNCH_AIR, ModFlags::STUNNED),
+            Mk::Marker {
+                effect: Ef::TUSK_WALRUS_PUNCH_AIR,
+            },
             Some(caster),
             Ab::WALRUS_PUNCH,
             Some(air_ticks),
@@ -761,9 +766,52 @@ impl World {
                     self.release_snowball(ball);
                     released = true;
                 }
-                if !self.resolve_unit_spell_target(ball.owner, other, Ab::SNOWBALL, false) {
+                if !self.alive(other)
+                    || self
+                        .stats
+                        .get(other)
+                        .is_none_or(|s| s.out_of_world || s.invulnerable)
+                {
                     continue;
                 }
+                let policy = bota_core::ability_def(Ab::SNOWBALL)
+                    .map_or(bota_core::ReflectPolicy::Ignore, |def| def.reflect);
+                let shield =
+                    self.resolve_spell_shield(ball.owner, other, ball.team, policy, ball.reflected);
+                if !shield.blocked {
+                    self.on_unit_spell_impact(ball.owner, other, Ab::SNOWBALL, ball.reflected);
+                    // Resolve the impact hit before Echo Shell's reflected Snowball turns
+                    // `other` invulnerable inside their own Snowball (Dota 7.42a build 6997).
+                    let hit = Hit::spell(
+                        Some(ball.owner),
+                        Some(Inflictor::Ability(Ab::SNOWBALL)),
+                        other,
+                        dmg,
+                        Dk::Magical,
+                        ball.damage_amp_bp,
+                    );
+                    self.resolve_single_hit_now(hit);
+                    if self.alive(other) && !self.is_spell_blocked(other, false) {
+                        self.apply_ability_stat_mod(
+                            other,
+                            Mk::Stunned,
+                            Some(ball.owner),
+                            Ab::SNOWBALL,
+                            Some(stun),
+                        );
+                    }
+                }
+                if let Some(reflection) = shield.reflection {
+                    let level = self.carried_level(ball.owner, Ab::SNOWBALL).max(1);
+                    self.reflect_ability(
+                        ball.owner,
+                        Ab::SNOWBALL,
+                        level,
+                        Target::Unit(crate::game::wire_id(other)),
+                        reflection,
+                    );
+                }
+                continue;
             }
             self.push_spell_hit(
                 Some(ball.owner),
@@ -835,12 +883,9 @@ impl World {
     fn apply_snowball_hide(&mut self, caster: Entity, unit: Entity, ticks: u32) {
         self.apply_ability_stat_mod(
             unit,
-            Mk::state(
-                Ef::TUSK_SNOWBALL_MOVEMENT,
-                ModFlags::OUT_OF_WORLD
-                    .and(ModFlags::ROOTED)
-                    .and(ModFlags::DISARMED),
-            ),
+            Mk::Marker {
+                effect: Ef::TUSK_SNOWBALL_MOVEMENT,
+            },
             Some(caster),
             Ab::SNOWBALL,
             Some(ticks.max(1)),
@@ -895,7 +940,9 @@ impl World {
                     }
                     self.apply_ability_mod(
                         v,
-                        Mk::state(Ef::TUSK_TAG_TEAM, ModFlags::NONE),
+                        Mk::Marker {
+                            effect: Ef::TUSK_TAG_TEAM,
+                        },
                         Some(aura.owner),
                         Ab::TAG_TEAM,
                         Some(2),

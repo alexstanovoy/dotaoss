@@ -20,6 +20,7 @@ abilities!(
         .with_scepter(true)
         .with_hidden(false)
         .with_block(BlockTiming::Cast),
+    WALRUS_PUNCH.with_attack_windup(),
     LAUNCH_SNOWBALL
         .with_hidden(false)
         .with_bar(crate::BarRule::WhileEffect(
@@ -52,7 +53,19 @@ const ABILITIES: &[AbilityDef] = &[
 const EFFECTS: &[EffectDef] = &[
     effect!(debuff, TUSK_BITTER_CHILL_SLOW).with_stat(stats::bitter_chill_slow),
     effect!(dispellable_debuff, TUSK_ICE_SHARDS_SLOW).with_stat(stats::ice_shards_slow),
-    effect!(buff, TUSK_SNOWBALL_MOVEMENT),
+    effect!(buff, TUSK_SNOWBALL_MOVEMENT).with_states(crate::StateRow::always(
+        crate::State::OUT_OF_GAME
+            .union(crate::State::HIDDEN_BODY)
+            .union(crate::State::CONCEALED)
+            .union(crate::State::TRUESIGHT_IMMUNE)
+            .union(crate::State::INVULNERABLE)
+            .union(crate::State::DEBUFF_IMMUNE)
+            .union(crate::State::MAGIC_IMMUNE)
+            .union(crate::State::ROOTED)
+            .union(crate::State::DISARMED)
+            .union(crate::State::MUTED)
+            .union(crate::State::PHASED),
+    )),
     effect!(debuff, TUSK_TAG_TEAM),
     effect!(dispellable_debuff, TUSK_TAG_TEAM_SLOW).with_stat(stats::tag_team_slow),
     EffectDef {
@@ -61,12 +74,16 @@ const EFFECTS: &[EffectDef] = &[
     },
     EffectDef {
         strong_dispellable: true,
-        ..effect!(debuff, TUSK_WALRUS_KICK_AIR)
+        ..effect!(debuff, TUSK_WALRUS_KICK_AIR).with_states(crate::StateRow::always(
+            crate::State::STUNNED.union(crate::State::PHASED),
+        ))
     },
     effect!(dispellable_debuff, TUSK_WALRUS_KICK_SLOW).with_stat(stats::walrus_kick_slow),
     EffectDef {
         strong_dispellable: true,
-        ..effect!(debuff, TUSK_WALRUS_PUNCH_AIR)
+        ..effect!(debuff, TUSK_WALRUS_PUNCH_AIR).with_states(crate::StateRow::always(
+            crate::State::STUNNED.union(crate::State::PHASED),
+        ))
     },
     effect!(dispellable_debuff, TUSK_WALRUS_PUNCH_SLOW),
 ];

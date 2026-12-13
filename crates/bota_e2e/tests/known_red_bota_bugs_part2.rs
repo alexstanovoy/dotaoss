@@ -377,7 +377,6 @@ fn bota_bug_gyrocopter_homing_missile_not_reflected_by_lotus_orb() {
 /// - Root cause: `crates/bota_server/src/game/systems/tusk.rs:776-785`.
 /// - Bug class: Spell reflection vs impact damage ordering.
 #[test]
-#[ignore = "pv3 RED: W19 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_tusk_snowball_lotus_reflection_negates_incoming_damage() {
     let (mut s, [tusk, axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_tusk"))

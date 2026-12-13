@@ -61,6 +61,7 @@ pub struct SnowballFlight {
     pub grow_rate_per_sec: i32,
     pub grab_radius: i32,
     pub rolled_ticks: u16,
+    pub reflected: bool,
     pub passengers: Vec<Entity>,
     pub hit: Vec<Entity>,
 }

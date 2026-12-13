@@ -923,7 +923,7 @@ fn fold_stat_mod(
             now.invulnerable = true;
             hide_body(now);
         }
-        EffectId::TUSK_SNOWBALL_MOVEMENT | EffectId::SNAPFIRE_GOBBLE_UP_UNIT => {
+        EffectId::SNAPFIRE_GOBBLE_UP_UNIT => {
             now.out_of_world = true;
             now.phased = true;
             hide_body(now);
