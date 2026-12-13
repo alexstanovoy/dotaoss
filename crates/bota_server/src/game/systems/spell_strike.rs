@@ -371,7 +371,10 @@ impl World {
         else {
             return false;
         };
-        let range = self.reach_of(cast.caster, cast.ability.entry().def.range);
+        let range = self.reach_of(
+            cast.caster,
+            bota_core::ability_cast_range(cast.ability.id(), cast.level),
+        );
         let range = i64::from(rules::units(range.max(1)).raw);
         let distance = isqrt64(origin.distance_squared(aim)).min(range);
         let milliseconds =

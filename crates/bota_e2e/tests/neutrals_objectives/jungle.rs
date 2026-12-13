@@ -1218,3 +1218,71 @@ fn a_camp_stacker_earns_at_least_thirty_percent_gold_when_an_ally_kills_a_stacke
         bounty * 30 / 100
     );
 }
+
+#[test]
+fn living_neutral_creeps_upgrade_ability_levels_at_15_and_30_minutes() {
+    let (mut s, [rad, _dire]) = TestServer::arena([
+        Seat::rad(HeroId::SVEN).passive(),
+        Seat::dire(HeroId::AXE).east(1500).passive(),
+    ])
+    .at_game_time(65)
+    .build();
+    let specs = [
+        (
+            NeutralKind::ForestTrollHighPriest,
+            NeutralAbility::Heal,
+            [350, 375, 400],
+        ),
+        (
+            NeutralKind::SatyrTrickster,
+            NeutralAbility::Purge,
+            [400, 450, 500],
+        ),
+        (
+            NeutralKind::DarkTroll,
+            NeutralAbility::Ensnare,
+            [550, 625, 700],
+        ),
+        (
+            NeutralKind::IceShaman,
+            NeutralAbility::IcefireBomb,
+            [700, 725, 750],
+        ),
+    ];
+    let creeps: Vec<_> = specs
+        .iter()
+        .enumerate()
+        .map(|(i, &(kind, _, _))| {
+            s.spawn_demo_neutral_at(rad, kind, ARENA_WEST + pt(200 + i as i32 * 80, 0))
+        })
+        .collect();
+    // All living neutral creeps start at ability level 1 before 15:00.
+    for (&creep, &(_, ab, ranges)) in creeps.iter().zip(&specs) {
+        assert_eq!(s.unit_view(creep).ability_level(ab.id()), Some(1));
+        assert_eq!(
+            bota_core::ability_cast_range(ab.id(), 1),
+            ranges[0],
+            "{ab:?} L1 range"
+        );
+    }
+    // At 15:00, the SAME living neutral creeps upgrade from level 1 -> 2.
+    s.set_game_time(15 * 60 + 5);
+    s.advance(100.ms());
+    for (&creep, &(_, ab, _)) in creeps.iter().zip(&specs) {
+        assert_eq!(
+            s.unit_view(creep).ability_level(ab.id()),
+            Some(2),
+            "living {ab:?} must upgrade to level 2 at 15:00"
+        );
+    }
+    // At 30:00, the SAME living neutral creeps upgrade from level 2 -> 3.
+    s.set_game_time(30 * 60 + 5);
+    s.advance(100.ms());
+    for (&creep, &(_, ab, _)) in creeps.iter().zip(&specs) {
+        assert_eq!(
+            s.unit_view(creep).ability_level(ab.id()),
+            Some(3),
+            "living {ab:?} must upgrade to level 3 at 30:00"
+        );
+    }
+}

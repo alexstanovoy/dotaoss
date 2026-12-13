@@ -16,6 +16,7 @@ struct Seen {
     caster: Entity,
     at: Vec2,
     ability: NeutralAbility,
+    level: u8,
     held: Entity,
 }
 
@@ -26,6 +27,7 @@ impl World {
         &self,
         caster: Entity,
         ability: NeutralAbility,
+        level: u8,
         rule: &CastRule,
         held: Entity,
     ) -> Option<Target> {
@@ -34,6 +36,7 @@ impl World {
             caster,
             at,
             ability,
+            level,
             held,
         };
         if !rule.needs.iter().all(|need| self.need_holds(&seen, *need)) {
@@ -75,7 +78,7 @@ impl World {
     /// A reach in world units.
     fn reach(&self, seen: &Seen, within: Within) -> bota_proto::Fixed {
         rules::units(match within {
-            Within::CastRange => seen.ability.entry().def.range,
+            Within::CastRange => bota_core::ability_cast_range(seen.ability.id(), seen.level),
             Within::Radius(radius) => radius,
         })
     }
@@ -140,7 +143,8 @@ impl World {
             }
             Mark::Hero => self.is_hero(unit),
             Mark::InCastRange => {
-                let range = rules::units(seen.ability.entry().def.range);
+                let range =
+                    rules::units(bota_core::ability_cast_range(seen.ability.id(), seen.level));
                 self.pos(unit).is_some_and(|pos| pos.within(seen.at, range))
             }
             Mark::HpBelow { hp } => self

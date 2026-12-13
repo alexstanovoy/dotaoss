@@ -2859,7 +2859,12 @@ impl World {
     ) {
         if let Some(range) = self.ad_cast_range_override(ability.id) {
             view.range = Some(range);
-        } else if ability.id == AbilityId::DEAD_SHOT || edda_extended {
+        } else if ability.id == AbilityId::DEAD_SHOT
+            || edda_extended
+            || (bota_core::NeutralAbility::of(ability.id).is_some()
+                && bota_core::ability_def(ability.id)
+                    .is_some_and(|def| matches!(def.cast_range, bota_core::CastRange::Levels(_))))
+        {
             view.range = Some(self.ability_cast_range(entity, ability.id, ability.level, false));
         }
     }

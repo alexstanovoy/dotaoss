@@ -257,22 +257,27 @@ impl World {
     /// Raises every neutral standing to the upgrades the clock has reached:
     /// Dota's upgrades reach the living, not only those spawned after.
     fn raise_neutrals(&mut self) {
+        let ability_level = bota_core::neutral_ability_level(self.clock(), self.schedule());
         let entities = self.take_entity_snapshot();
         for entity in entities.iter().copied() {
-            let Some(growth) = self
-                .neutral
-                .get(entity)
-                .and_then(|kind| kind.neutral().growth)
-            else {
+            if !self.alive(entity) {
+                continue;
+            }
+            let Some(kind) = self.neutral.get(entity).copied() else {
                 continue;
             };
-            let now = growth.clock.count(self.clock(), self.schedule());
-            let had = self
-                .modifiers
-                .get(entity)
-                .map_or(0, |m| m.count_of(bota_core::ModifierKind::neutral_upgrade));
-            if now > had {
-                self.set_neutral_upgrades(entity, now);
+            if let Some(growth) = kind.neutral().growth {
+                let now = growth.clock.count(self.clock(), self.schedule());
+                let had = self
+                    .modifiers
+                    .get(entity)
+                    .map_or(0, |m| m.count_of(bota_core::ModifierKind::neutral_upgrade));
+                if now > had {
+                    self.set_neutral_upgrades(entity, now);
+                }
+            }
+            if ability_level > 1 {
+                self.raise_neutral_abilities(entity, ability_level);
             }
         }
         self.recycle_entity_snapshot(entities);

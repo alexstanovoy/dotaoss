@@ -2488,3 +2488,107 @@ fn ice_shaman_icefire_bomb_can_target_and_damage_enemy_tower() {
     });
     ev.damaged(tower).by_ability(bomb).positive().assert_any();
 }
+
+#[test]
+fn chen_shard_upgraded_dark_troll_ensnare_casts_at_level_two_range_without_walking() {
+    let (mut s, [chen, pudge]) = TestServer::arena([
+        Seat::rad(HeroId::CHEN)
+            .level(7)
+            .learn(AbilityId::HOLY_PERSUASION, 4)
+            .shard()
+            .passive()
+            .held(),
+        Seat::dire(HeroId::PUDGE).east(610).passive().held(),
+    ])
+    .build();
+    let troll = s.spawn_demo_neutral_at(chen, NeutralKind::DarkTroll, arena_east(80));
+    s.advance(33.ms());
+    s.hero(chen)
+        .cast_on(AbilityId::HOLY_PERSUASION, troll)
+        .until_cast();
+    s.hero(chen).at(arena_east(-250)).hold();
+    s.unit(troll).at(ARENA_WEST).hold();
+    s.advance(33.ms());
+    // Level 2 Dark Troll Ensnare has 625 cast range (vs 550 at Level 1), so casting at 610u
+    // must cast from ARENA_WEST without walking forward.
+    s.unit(troll)
+        .cast_on(NeutralAbility::Ensnare.id(), pudge)
+        .until_cast();
+    s.observe(troll).pos.assert_eq(ARENA_WEST);
+}
+
+#[test]
+fn all_five_multi_level_neutral_spells_scale_cast_range_across_levels() {
+    let expected: [(NeutralAbility, NeutralKind, [i32; 4]); 5] = [
+        (
+            NeutralAbility::Heal,
+            NeutralKind::ForestTrollHighPriest,
+            [350, 375, 400, 450],
+        ),
+        (
+            NeutralAbility::Purge,
+            NeutralKind::SatyrTrickster,
+            [400, 450, 500, 600],
+        ),
+        (
+            NeutralAbility::Hurricane,
+            NeutralKind::EnragedWildkin,
+            [400, 500, 600, 750],
+        ),
+        (
+            NeutralAbility::Ensnare,
+            NeutralKind::DarkTroll,
+            [550, 625, 700, 825],
+        ),
+        (
+            NeutralAbility::IcefireBomb,
+            NeutralKind::IceShaman,
+            [700, 725, 750, 800],
+        ),
+    ];
+    for (ability, kind, ranges) in expected {
+        for (idx, &want) in ranges.iter().enumerate() {
+            let level = (idx + 1) as u8;
+            assert_eq!(
+                bota_core::ability_cast_range(ability.id(), level),
+                want,
+                "{ability:?} level {level} cast range"
+            );
+        }
+        // Verify server projected range at levels 1 (0:05), 2 (15:05), 3 (30:05) via Doom Devour.
+        let (mut s, [doom, _]) = TestServer::arena([
+            Seat::rad(HeroId::DOOM_BRINGER)
+                .level(7)
+                .learn(AbilityId::DEVOUR, 4)
+                .shard()
+                .passive(),
+            Seat::dire(HeroId::AXE).east(900).passive(),
+        ])
+        .at_game_time(65)
+        .build();
+        let creep = s.spawn_demo_neutral_at(doom, kind, arena_east(120));
+        s.hero(doom).cast_on(AbilityId::DEVOUR, creep).until_cast();
+        for (time_s, lvl, want) in [
+            (65u32, 1u8, ranges[0]),
+            (15 * 60 + 5, 2, ranges[1]),
+            (30 * 60 + 5, 3, ranges[2]),
+        ] {
+            if time_s > 65 {
+                s.set_game_time(time_s);
+                s.wait_until(1.s(), "neutral ability upgrades", |s| {
+                    s.view(doom).ability_level(ability.id()) == Some(lvl)
+                });
+            }
+            let view = s
+                .view(doom)
+                .try_ability(ability.id())
+                .expect("devoured neutral ability");
+            assert_eq!(view.level, Some(lvl));
+            assert_eq!(
+                view.range,
+                Some(want),
+                "{ability:?} projected cast range at level {lvl}"
+            );
+        }
+    }
+}

@@ -10,8 +10,8 @@
 //! When the neutral AI casts an ability, and the parts of an effect the files
 //! leave out, are Liquipedia's article of each creep (read 2026-10-18). A
 //! neutral's abilities come in four levels (the scripts say `MaxLevel 1` and
-//! list four numbers); one spawns with them at the level of
-//! [`neutral_ability_level`] and keeps it.
+//! list four numbers); one spawns at [`neutral_ability_level`] and living
+//! neutrals raise their ability levels as the clock crosses 15:00 and 30:00.
 //!
 //! A new ability that one of the mechanics below already covers is one
 //! entry appended to [`NEUTRAL_ABILITIES`] carrying the next free ID and its Rust variant.
@@ -956,6 +956,14 @@ const fn passive_cooling(cooldown: &'static [u32]) -> AbilityDef {
 
 /// An ability that is cast.
 #[allow(clippy::too_many_arguments)]
+const fn cast_range_of(ranges: &'static [i32]) -> crate::CastRange {
+    if ranges.len() > 1 {
+        crate::CastRange::Levels(ranges)
+    } else {
+        crate::CastRange::Base
+    }
+}
+
 const fn cast(
     aim: Aim,
     at_an_enemy: bool,
@@ -1276,13 +1284,24 @@ const fn tick_array<const N: usize>(levels: &[Dec]) -> [u32; N] {
 }
 
 /// An ability that is cast, as its script has it: its mana and cooldown a level, its cast range
-/// (that of the fourth argument when given, else its `AbilityCastRange`: a no-target cast has none,
-/// and one that reaches by a value of its own names it), cast point, and the backswing the scripts
-/// do not hold. The range is that of the first level: `AbilityDef` has one range, not one a level.
+/// (that of the fourth argument when given, else its `AbilityCastRange`, preserving multi-level
+/// ranges via [`CastRange::Levels`]), cast point, and the backswing the scripts do not hold.
 macro_rules! cast_of {
-    ($data:expr, $aim:expr, $enemy:expr) => {
-        cast_of!($data, $aim, $enemy, $data.int("AbilityCastRange"))
-    };
+    ($data:expr, $aim:expr, $enemy:expr) => {{
+        const RANGES: &[i32] = whole_levels!($data, "AbilityCastRange");
+        AbilityDef {
+            cast_range: cast_range_of(RANGES),
+            ..cast(
+                $aim,
+                $enemy,
+                whole_levels!($data, "AbilityManaCost"),
+                tick_levels!($data, "AbilityCooldown"),
+                RANGES[0],
+                $data.ms("AbilityCastPoint") as u32,
+                $data.ms("AbilityCastBackswing") as u32,
+            )
+        }
+    }};
     ($data:expr, $aim:expr, $enemy:expr, $range:expr) => {
         cast(
             $aim,

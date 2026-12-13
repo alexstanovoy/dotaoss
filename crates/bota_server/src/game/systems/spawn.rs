@@ -716,6 +716,43 @@ impl World {
         }
     }
 
+    /// Raises a living neutral creep's innate ability slots and intrinsic spell modifiers to
+    /// `target_level` (clamped to each ability's `max_level`, never downgrading higher ranks).
+    pub(crate) fn raise_neutral_abilities(&mut self, entity: Entity, target_level: u8) {
+        let mut raised = false;
+        if let Some(book) = self.abilities.get_mut(entity) {
+            for slot in &mut book.slots {
+                if let Some(ability) = bota_core::NeutralAbility::of(slot.id) {
+                    let want = target_level.min(ability.entry().def.max_level);
+                    if slot.level < want {
+                        slot.level = want;
+                        raised = true;
+                    }
+                }
+            }
+        }
+        if let Some(mods) = self.modifiers.get_mut(entity) {
+            for held in &mut mods.0 {
+                if held.source == Some(entity)
+                    && let ModifierKind::Spell {
+                        ability,
+                        ref mut level,
+                        ..
+                    } = held.kind
+                {
+                    let want = target_level.min(ability.entry().def.max_level);
+                    if *level < want {
+                        *level = want;
+                        raised = true;
+                    }
+                }
+            }
+        }
+        if raised {
+            self.ensure_stats(entity);
+        }
+    }
+
     /// What killing a creep pays once it has been raised by `upgrades`
     /// intervals.
     fn raise_bounty(&mut self, entity: Entity, def: &UnitDef, upgrades: u32) {

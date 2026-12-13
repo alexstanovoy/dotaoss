@@ -165,7 +165,7 @@ impl World {
             {
                 continue;
             }
-            if let Some(target) = self.cast_by_rule(caster, ability, &rule, held) {
+            if let Some(target) = self.cast_by_rule(caster, ability, state.level, &rule, held) {
                 return Some((slot, target));
             }
         }
@@ -216,7 +216,9 @@ impl World {
                 continue;
             }
             let reach = rules::units(match within {
-                Within::CastRange => def.range,
+                Within::CastRange => {
+                    self.ability_cast_range(caster, state.id, state.level, !def.at_an_enemy)
+                }
                 Within::Radius(radius) => radius,
             });
             let query = AreaQuery::allies(side, at, reach, Pierce::Bkb)
@@ -231,7 +233,9 @@ impl World {
             };
             let candidates = self.area_targets(query).into_iter().filter(|&unit| {
                 self.pos(unit).is_some_and(|pos| pos.within(at, reach))
-                    && self.cast_by_rule(caster, ability, &held, unit).is_some()
+                    && self
+                        .cast_by_rule(caster, ability, state.level, &held, unit)
+                        .is_some()
             });
             let chosen = self.best_ranked(caster, None, candidates, |unit| {
                 self.autocast_key(rule.pick, at, unit)
@@ -340,7 +344,7 @@ impl World {
         if !self.free_to_cast(mate) {
             return;
         }
-        let Some((slot, chance, ability)) = self.avenging_slot(mate, fallen) else {
+        let Some((slot, chance, ability, level)) = self.avenging_slot(mate, fallen) else {
             return;
         };
         if self.rng.global(Purpose::NeutralCast).below(100) as i32 >= chance {
@@ -349,7 +353,7 @@ impl World {
         let (Some(from), Some(there)) = (self.pos(mate), self.pos(killer)) else {
             return;
         };
-        let range = rules::units(ability.entry().def.range);
+        let range = rules::units(bota_core::ability_cast_range(ability.id(), level));
         let spot = if from.within(there, range) {
             there
         } else {
@@ -366,7 +370,7 @@ impl World {
         &self,
         mate: Entity,
         fallen: NeutralKind,
-    ) -> Option<(usize, i32, NeutralAbility)> {
+    ) -> Option<(usize, i32, NeutralAbility, u8)> {
         let book = self.abilities.get(mate)?;
         book.active_entries().find_map(|(slot, state)| {
             let ability = NeutralAbility::of(state.id)?;
@@ -377,7 +381,12 @@ impl World {
             else {
                 return None;
             };
-            (kind == fallen && self.castable(mate, state)).then_some((slot, chance_pct, ability))
+            (kind == fallen && self.castable(mate, state)).then_some((
+                slot,
+                chance_pct,
+                ability,
+                state.level,
+            ))
         })
     }
 }
