@@ -786,7 +786,7 @@ fn bota_bug_dawnbreaker_solar_guardian_airborne_flags() {
 /// before `s.advance(1.2.s())`, pushing Laguna Blade's hit past 2.0s from hero spawn (tick 67 > 60)
 /// whereas the VScript oracle executes setup at tick 0 (Laguna Blade hits at tick 55 < 60).
 #[test]
-#[ignore = "W22 blocked on bota_testkit 13-tick arena setup overhead (hero-relative clock fixed in juggernaut.rs)"]
+#[ignore = "pv3 RED: W22 blocked on bota_testkit 13-tick arena setup overhead (hero-relative clock fixed in juggernaut.rs)"]
 fn bota_bug_juggernaut_bladeform_hero_relative_timer() {
     let (mut s, [jugg, lina]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_juggernaut"))
