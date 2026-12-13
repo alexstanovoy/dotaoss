@@ -527,6 +527,13 @@ impl World {
                 None => Goal::Stand,
             };
         }
+        if let Some(pos) = self.fetch_destination(entity) {
+            return if self.rooted(entity) {
+                Goal::Face(pos)
+            } else {
+                Goal::Walk(pos, rules::units(150))
+            };
+        }
         if self.is_channelling(entity)
             && self
                 .channel_policy(entity)

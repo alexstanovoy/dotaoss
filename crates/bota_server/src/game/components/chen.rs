@@ -18,7 +18,7 @@ pub struct ChenRecall {
 
 /// What an Anointed Zealot is raised again as.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
-#[specimen(low = Neutral, high = Lane)]
+#[specimen(low = Neutral, high = Starter)]
 pub enum ZealotTemplate {
     /// A neutral creep, by its `NeutralId`.
     #[state_hash(tag = 0)]
@@ -27,6 +27,9 @@ pub enum ZealotTemplate {
     /// upgrades it carried.
     #[state_hash(tag = 1)]
     Lane { def: u8, upgrades: u32 },
+    /// Chen's starting Anointed Zealot (`npc_dota_chen_zealot`).
+    #[state_hash(tag = 2)]
+    Starter,
 }
 
 /// Chen's one Anointed Zealot: the convert while it lives, its template once it has fallen.

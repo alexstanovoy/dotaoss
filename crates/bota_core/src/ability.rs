@@ -457,9 +457,8 @@ pub const ABILITIES: [AbilityDef; ABILITY_COUNT] = {
 pub const NECRONOMICON_ARCHER_PURGE: AbilityId = AbilityId(927);
 
 /// Registered Source 2 abilities whose execution the simulator does not implement.
-pub const REPLAY_ABILITY_IDS: [(AbilityId, &str); 17] = [
+pub const REPLAY_ABILITY_IDS: [(AbilityId, &str); 15] = [
     (AbilityId(909), "abyssal_underlord_portal_warp"),
-    (AbilityId(910), "lone_druid_spirit_bear_fetch"),
     (AbilityId(912), "beastmaster_boar_poison"),
     (AbilityId(913), "beastmaster_thunderhide_drum"),
     (AbilityId(914), "beastmaster_hawk_dive"),
@@ -473,7 +472,6 @@ pub const REPLAY_ABILITY_IDS: [(AbilityId, &str); 17] = [
     (AbilityId(922), "jakiro_ice_path_detonate"),
     (AbilityId(923), "sniper_take_aim_stop"),
     (AbilityId(924), "templar_assassin_self_trap"),
-    (AbilityId(925), "chen_martyrdom"),
     (AbilityId(926), "elder_titan_echo_stomp_spirit"),
 ];
 

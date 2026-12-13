@@ -42,6 +42,7 @@ const UNITS: &[(&str, &str)] = &[
         "NECRONOMICON_WARRIOR_3_UNIT",
         "npc_dota_necronomicon_warrior_3",
     ),
+    ("CHEN_ZEALOT_UNIT", "npc_dota_chen_zealot"),
 ];
 
 /// Resolves `key` and any `include_keys_from` ancestors in `root`, returned base-first.

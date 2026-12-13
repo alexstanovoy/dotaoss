@@ -1282,6 +1282,7 @@ impl World {
         world.init_neutral_crafting(cfg.neutral_items);
         world.settle();
         world.lay_passability();
+        world.spawn_initial_zealots();
         world.tell_initial_hero_spawns();
         Ok(world)
     }

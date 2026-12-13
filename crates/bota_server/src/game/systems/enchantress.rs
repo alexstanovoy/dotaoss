@@ -291,6 +291,9 @@ impl World {
         let Some(&kind) = self.kind.get(on) else {
             return false;
         };
+        if self.is_anointed_zealot(on) {
+            return false;
+        }
         if (kind == UnitKind::Hero || self.is_creep_hero(on)) && !self.wears_illusion(on) {
             return !self.stats.get(on).is_some_and(|s| s.invulnerable);
         }
@@ -454,7 +457,8 @@ impl World {
                 || m.inflictor == Some(bota_proto::Inflictor::Ability(Ab::ZEALOT))
         });
         if let Some(book) = self.abilities.get_mut(creep) {
-            book.slots.retain(|s| s.id != Ab::ANOINT);
+            book.slots
+                .retain(|s| s.id != Ab::ANOINT && s.id != Ab::MARTYRDOM);
         }
         self.timed_summons.0.retain(|s| s.entity != creep);
         self.reserve_timed_summon_slot(caster, side, Ab::ENCHANT, 0);

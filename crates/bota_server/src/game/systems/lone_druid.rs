@@ -1,16 +1,13 @@
 //! Lone Druid (`npc_dota_hero_lone_druid`): the persistent Spirit Bear, Entangle and the
-//! Entangling Claws, Spirit Link, Savage Roar and True Form.
+//! Entangling Claws, Spirit Link, Savage Roar, True Form, and Spirit Bear's Shard Fetch.
 //!
 //! The bear is one identity per druid. Its body is a summoned unit under the foundation's
-//! `SpiritBear` role and `BearWealth` bag; while it is dead its bag waits in
-//! [`LoneDruidState`] and is handed to the next body, so what it carried survives.
-//!
-//! Not implemented yet:
-//! - Fetch (Aghanim's Shard): the bear does not bring items or targets back to the druid.
+//! `SpiritBear` role and `BearWealth` bag; while it is dead its bag, talents, and own Shard
+//! wait in [`LoneDruidState`] and are handed to the next body, so what it carried survives.
 
 use bota_core::heroes::lone_druid::data::{
-    LONE_DRUID_ENTANGLE_V, LONE_DRUID_SAVAGE_ROAR_V, LONE_DRUID_SPIRIT_BEAR_V,
-    LONE_DRUID_SPIRIT_LINK_V, LONE_DRUID_TRUE_FORM_V,
+    LONE_DRUID_ENTANGLE_V, LONE_DRUID_SAVAGE_ROAR_V, LONE_DRUID_SPIRIT_BEAR_FETCH_V,
+    LONE_DRUID_SPIRIT_BEAR_V, LONE_DRUID_SPIRIT_LINK_V, LONE_DRUID_TRUE_FORM_V,
 };
 use bota_core::heroes::lone_druid::stats::{SavageRoarForm, SpiritLinkForm};
 use bota_core::heroes::lone_druid::{
@@ -19,17 +16,18 @@ use bota_core::heroes::lone_druid::{
     LONE_DRUID_SPIRIT_BEAR_SUMMON_DRUID as SUMMON_DRUID_DATA,
     SPIRIT_BEAR_SUMMON_DRUID as SUMMON_DRUID, SPIRIT_BEAR_TALENTS, SPIRIT_BEAR_UNIT,
 };
-use bota_core::{Laying, Lv, ModFlags, ModifierKind, StatDelta, clamp_to_map, rules};
+use bota_core::{Laying, Lv, ModFlags, ModifierKind, StatDelta, clamp_to_map, move_towards, rules};
 use bota_proto::RelocationCause;
 use bota_proto::{
-    AbilityId, DamageKind, EffectId, Fixed, Inflictor, RejectReason, TalentSlot, Talents, Target,
-    UnitKind, Vec2,
+    AbilityId, DamageKind, EffectId, EventKind, Fixed, Inflictor, RejectReason, SlotId, TalentSlot,
+    Talents, Target, UnitKind, Vec2,
 };
 
 use crate::game::{
-    AbilityBook, AbilityState, BAG_SLOTS, BearHurt, BearSlot, EntangleCounter, Entity,
-    HeroBodyRole, Inventory, InventoryRole, ItemStack, Landed, Level, MAX_BEAR_SLOTS,
-    MAX_ENTANGLE_COUNTERS, MAX_TRUE_FORMS, Radius, RemovalReason, Stats, TrueFormRun, World,
+    AbilityBook, AbilityState, BAG_SLOTS, BearFetch, BearHurt, BearSlot, EntangleCounter, Entity,
+    Event, EventVisibility, HeroBodyRole, Inventory, InventoryRole, ItemStack, Landed, Level,
+    MAX_BEAR_SLOTS, MAX_ENTANGLE_COUNTERS, MAX_TRUE_FORMS, Radius, RemovalReason, Seat, Stats,
+    TrueFormRun, UnitOrder, World,
 };
 
 /// True Form on derived [`Stats`]: whoever is in it fights at the bear's melee range, losing
@@ -221,8 +219,106 @@ impl World {
             })
     }
 
+    /// Whether `bear` has consumed its own Aghanim's Shard (separate from Lone Druid's Shard).
+    pub(crate) fn bear_has_shard(&self, bear: Entity) -> bool {
+        self.lone_druid
+            .bears
+            .iter()
+            .any(|slot| slot.bear == Some(bear) && slot.shard)
+    }
+
+    /// Toggles Spirit Bear's own Aghanim's Shard (for cheats / demo mode) and syncs Fetch.
+    pub(crate) fn toggle_bear_shard(&mut self, bear: Entity) {
+        let Some(druid) = self.bear_druid(bear) else {
+            return;
+        };
+        if let Some(slot) = self
+            .lone_druid
+            .bears
+            .iter_mut()
+            .find(|slot| slot.bear == Some(bear))
+        {
+            slot.shard = !slot.shard;
+        }
+        self.sync_bear_levels(druid, bear);
+    }
+
+    pub(crate) fn check_buy_bear_shard(
+        &self,
+        seat: &Seat,
+        bear: Entity,
+    ) -> Result<(), RejectReason> {
+        let Some(def) = self.catalogue.sold(bota_core::SHARD_ITEM) else {
+            return Err(RejectReason::UnknownItem);
+        };
+        if self.bear_has_shard(bear) {
+            return Err(RejectReason::ItemRestricted);
+        }
+        if seat.gold < def.cost {
+            return Err(RejectReason::NotEnoughGold);
+        }
+        if !self.purchase_in_stock(seat.team, &[bota_core::SHARD_ITEM]) {
+            return Err(RejectReason::OutOfStock);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn buy_bear_shard(
+        &mut self,
+        slot: SlotId,
+        bear: Entity,
+        events: &mut Vec<Event>,
+    ) -> bool {
+        let Some(index) = self.seats.iter().position(|s| s.slot == slot) else {
+            return false;
+        };
+        if self.check_buy_bear_shard(&self.seats[index], bear).is_err() {
+            return false;
+        }
+        let Some(cost) = self.catalogue.sold(bota_core::SHARD_ITEM).map(|d| d.cost) else {
+            return false;
+        };
+        let team = self.seats[index].team;
+        self.seats[index].spend_gold(cost);
+        self.take_from_stock(team, bota_core::SHARD_ITEM);
+        if let Some(held) = self
+            .lone_druid
+            .bears
+            .iter_mut()
+            .find(|s| s.bear == Some(bear))
+        {
+            held.shard = true;
+        }
+        if let Some(druid) = self.bear_druid(bear) {
+            self.sync_bear_levels(druid, bear);
+        }
+        events.push(Event::Fact {
+            kind: EventKind::ItemBought {
+                slot,
+                item: bota_core::SHARD_ITEM,
+            },
+            visible_to: EventVisibility::OneTeam(team),
+            gold_hidden_from: None,
+            source_told_to: EventVisibility::Everyone,
+        });
+        true
+    }
+
+    /// Override for ability upgrade grants owned by Spirit Bear rather than the druid's seat.
+    pub(crate) fn bear_ability_upgrade_override(
+        &self,
+        entity: Entity,
+        ability: AbilityId,
+    ) -> Option<bool> {
+        (ability == AbilityId::SPIRIT_BEAR_FETCH).then(|| self.bear_has_shard(entity))
+    }
+
     pub(crate) fn bear_cast_slot_visible(&self, bear: Entity, ability: AbilityId) -> bool {
-        ability != SUMMON_DRUID.id || self.spirit_bear_scepter(bear).is_some()
+        match ability {
+            id if id == SUMMON_DRUID.id => self.spirit_bear_scepter(bear).is_some(),
+            AbilityId::SPIRIT_BEAR_FETCH => self.bear_has_shard(bear),
+            _ => true,
+        }
     }
 
     pub(crate) fn druid_spirit_stored(&self, druid: Entity) -> bool {
@@ -445,6 +541,7 @@ impl World {
                     talents: Talents::default(),
                     bkb_uses: 0,
                     stored_since: None,
+                    shard: false,
                 });
                 Talents::default()
             }
@@ -483,6 +580,10 @@ impl World {
             (
                 AbilityId::SPIRIT_BEAR_SPIRIT_LINK,
                 self.carried_level(druid, AbilityId::LONE_DRUID_SPIRIT_LINK),
+            ),
+            (
+                AbilityId::SPIRIT_BEAR_FETCH,
+                u8::from(self.bear_has_shard(bear)),
             ),
         ];
         let druid_level = self.level.get(druid).copied();
@@ -524,6 +625,7 @@ impl World {
         slot.bag = bag;
         slot.stashed_at = self.tick;
         self.lone_druid.hurt.retain(|mark| mark.bear != unit);
+        self.end_bear_fetch_for(unit, false);
         self.backlash(druid);
     }
 
@@ -1086,6 +1188,325 @@ impl World {
         state
             .hurt
             .retain(|mark| mark.bear != druid && !bears.contains(&mark.bear));
+        for bear in bears {
+            self.end_bear_fetch_for(bear, false);
+        }
+        self.end_bear_fetch_for(druid, false);
+    }
+
+    /// Spirit Bear's Aghanim's Shard active: roots and drags an enemy (dealing 5 ticks of
+    /// Magical damage and issuing an attack order on normal expiry), roots and drags an ally
+    /// without damage, or grabs and carries a rune toward Lone Druid.
+    pub(crate) fn cast_spirit_bear_fetch(
+        &mut self,
+        bear: Entity,
+        level: usize,
+        target: Target,
+    ) -> bool {
+        let Some(druid) = self.bear_druid(bear) else {
+            return false;
+        };
+        if !self.bear_has_shard(bear) || !self.alive(bear) {
+            return false;
+        }
+        let Some(bear_pos) = self.pos(bear) else {
+            return false;
+        };
+        let duration = self
+            .lv_ticks(bear, &LONE_DRUID_SPIRIT_BEAR_FETCH_V.duration, level)
+            .max(1);
+        let drag_distance = self.lv_int(bear, &LONE_DRUID_SPIRIT_BEAR_FETCH_V.drag_distance, level);
+        let break_distance =
+            self.lv_int(bear, &LONE_DRUID_SPIRIT_BEAR_FETCH_V.break_distance, level);
+
+        if let Some(rune) = self.fetch_rune_target(bear, target) {
+            self.end_bear_fetch_for(bear, false);
+            if let Some(held) = self.rune.get_mut(rune) {
+                held.away = true;
+            }
+            self.apply_ability_mod(
+                bear,
+                ModifierKind::state(EffectId::SPIRIT_BEAR_FETCH_SELF, ModFlags::NONE),
+                Some(bear),
+                AbilityId::SPIRIT_BEAR_FETCH,
+                Some(duration),
+            );
+            if self.lone_druid.fetches.len() < MAX_BEAR_SLOTS {
+                self.lone_druid.fetches.push(BearFetch {
+                    bear,
+                    druid,
+                    target: rune,
+                    is_rune: true,
+                    is_enemy: false,
+                    ends_at: self.tick.saturating_add(duration),
+                    next_damage_at: u32::MAX,
+                    tick_interval: 0,
+                    ticks_left: 0,
+                    damage_per_tick: 0,
+                    damage_amp_bp: 0,
+                    drag_distance,
+                    break_distance,
+                    bear_prev: bear_pos,
+                });
+            }
+            return true;
+        }
+
+        let Some(cast) =
+            self.validate_unit_cast(bear, AbilityId::SPIRIT_BEAR_FETCH, target, None, false)
+        else {
+            return false;
+        };
+        if cast.target == bear
+            || cast.target == druid
+            || self
+                .kind
+                .get(cast.target)
+                .is_some_and(|&k| matches!(k, UnitKind::Roshan | UnitKind::Tormentor))
+        {
+            return false;
+        }
+        let is_enemy = self.team.get(cast.target) != Some(&cast.side);
+        self.end_bear_fetch_for(bear, false);
+        self.apply_ability_mod(
+            bear,
+            ModifierKind::state(EffectId::SPIRIT_BEAR_FETCH_SELF, ModFlags::NONE),
+            Some(bear),
+            AbilityId::SPIRIT_BEAR_FETCH,
+            Some(duration),
+        );
+        if is_enemy && self.blocks_instant_effect(cast.target, false) {
+            return true;
+        }
+        self.apply_ability_mod(
+            cast.target,
+            ModifierKind::state(EffectId::SPIRIT_BEAR_FETCH, ModFlags::NONE),
+            Some(bear),
+            AbilityId::SPIRIT_BEAR_FETCH,
+            Some(duration),
+        );
+
+        let tick_interval = self
+            .lv_ticks(bear, &LONE_DRUID_SPIRIT_BEAR_FETCH_V.tick_rate, level)
+            .max(1);
+        let (ticks_left, damage_per_tick, damage_amp_bp, next_damage_at) = if is_enemy {
+            let total_damage = self.lv_int(bear, &LONE_DRUID_SPIRIT_BEAR_FETCH_V.damage, level);
+            let total_ticks = (duration / tick_interval).max(1);
+            let per_tick = total_damage / total_ticks as i32;
+            let amp_bp = self.outgoing_spell_amp_bp(Some(bear), DamageKind::Magical);
+            // Dota 7.42a deals the first tick immediately on cast landing (5 ticks: 0, 0.5, 1, 1.5, 2s).
+            self.push_spell_hit(
+                Some(bear),
+                AbilityId::SPIRIT_BEAR_FETCH,
+                cast.target,
+                per_tick,
+                DamageKind::Magical,
+                amp_bp,
+            );
+            (
+                u8::try_from(total_ticks.saturating_sub(1)).unwrap_or(0),
+                per_tick,
+                amp_bp,
+                self.tick.saturating_add(tick_interval),
+            )
+        } else {
+            (0, 0, 0, u32::MAX)
+        };
+        if self.lone_druid.fetches.len() < MAX_BEAR_SLOTS {
+            self.lone_druid.fetches.push(BearFetch {
+                bear,
+                druid,
+                target: cast.target,
+                is_rune: false,
+                is_enemy,
+                ends_at: self.tick.saturating_add(duration),
+                next_damage_at,
+                tick_interval,
+                ticks_left,
+                damage_per_tick,
+                damage_amp_bp,
+                drag_distance,
+                break_distance,
+                bear_prev: bear_pos,
+            });
+        }
+        true
+    }
+
+    fn fetch_rune_target(&self, bear: Entity, target: Target) -> Option<Entity> {
+        let Target::Unit(id) = target else {
+            return None;
+        };
+        let rune = self.of_wire(id)?;
+        let side = *self.team.get(bear)?;
+        let range = self.ability_cast_range(
+            bear,
+            AbilityId::SPIRIT_BEAR_FETCH,
+            self.carried_level(bear, AbilityId::SPIRIT_BEAR_FETCH),
+            false,
+        );
+        (self.rune.contains(rune)
+            && self.shows(side, rune)
+            && !self.rune_is_dragged(rune)
+            && self.within_reach(
+                bear,
+                rune,
+                rules::units(self.reach_of(bear, range) + rules::CAST_RANGE_MOTION_BUFFER),
+            ))
+        .then_some(rune)
+    }
+
+    /// Destination Lone Druid's position while Spirit Bear holds Fetch's self-modifier.
+    pub(crate) fn fetch_destination(&self, bear: Entity) -> Option<Vec2> {
+        if let Some(fetch) = self
+            .lone_druid
+            .fetches
+            .iter()
+            .find(|f| f.bear == bear && self.fetch_holds(f))
+        {
+            return self.pos(fetch.druid);
+        }
+        if self.wears_effect(bear, EffectId::SPIRIT_BEAR_FETCH_SELF) {
+            return self.bear_druid(bear).and_then(|druid| self.pos(druid));
+        }
+        None
+    }
+
+    fn fetch_holds(&self, fetch: &BearFetch) -> bool {
+        if !self.alive(fetch.bear)
+            || !self.wears_effect(fetch.bear, EffectId::SPIRIT_BEAR_FETCH_SELF)
+        {
+            return false;
+        }
+        if fetch.is_rune {
+            return self.entities.contains(fetch.target) && self.rune.contains(fetch.target);
+        }
+        self.alive(fetch.target)
+            && self.modifiers.get(fetch.target).is_some_and(|mods| {
+                mods.active().any(|held| {
+                    held.kind.effect_id() == EffectId::SPIRIT_BEAR_FETCH
+                        && held.source == Some(fetch.bear)
+                })
+            })
+    }
+
+    /// Constrains each fetched unit or rune to stay within `drag_distance` behind Spirit Bear.
+    pub(crate) fn constrain_fetch_positions(&mut self) {
+        for index in 0..self.lone_druid.fetches.len() {
+            let fetch = self.lone_druid.fetches[index];
+            let Some(bear_pos) = self.pos(fetch.bear) else {
+                continue;
+            };
+            if !self.fetch_holds(&fetch)
+                || !bear_pos.within(fetch.bear_prev, rules::units(fetch.break_distance))
+            {
+                continue;
+            }
+            let Some(target_pos) = self.pos(fetch.target) else {
+                continue;
+            };
+            if !target_pos.within(bear_pos, rules::units(fetch.break_distance)) {
+                continue;
+            }
+            let drag = rules::units(fetch.drag_distance);
+            if !target_pos.within(bear_pos, drag) {
+                let desired = clamp_to_map(move_towards(bear_pos, target_pos, drag));
+                if fetch.is_rune {
+                    if let Some(transform) = self.transform.get_mut(fetch.target) {
+                        transform.step_to(desired);
+                    }
+                } else {
+                    self.move_pushed_unit(fetch.target, desired);
+                    self.forget_walk(fetch.target);
+                }
+            }
+            self.lone_druid.fetches[index].bear_prev = bear_pos;
+        }
+    }
+
+    fn end_bear_fetch_for(&mut self, unit: Entity, normal_expiry: bool) {
+        let mut ended = Vec::new();
+        self.lone_druid.fetches.retain(|fetch| {
+            if fetch.bear == unit || fetch.target == unit || fetch.druid == unit {
+                ended.push(*fetch);
+                false
+            } else {
+                true
+            }
+        });
+        for fetch in ended {
+            self.finish_bear_fetch(fetch, normal_expiry);
+        }
+    }
+
+    fn finish_bear_fetch(&mut self, fetch: BearFetch, normal_expiry: bool) {
+        if self.entities.contains(fetch.bear) {
+            self.remove_modifiers_where(fetch.bear, RemovalReason::Removed, |held| {
+                held.kind.effect_id() == EffectId::SPIRIT_BEAR_FETCH_SELF
+            });
+        }
+        if fetch.is_rune {
+            if let Some(rune) = self.rune.get_mut(fetch.target) {
+                rune.away = false;
+            }
+        } else if self.entities.contains(fetch.target) {
+            self.remove_modifiers_where(fetch.target, RemovalReason::Removed, |held| {
+                held.kind.effect_id() == EffectId::SPIRIT_BEAR_FETCH
+                    && held.source == Some(fetch.bear)
+            });
+        }
+        if normal_expiry
+            && fetch.is_enemy
+            && !fetch.is_rune
+            && self.alive(fetch.bear)
+            && self.alive(fetch.target)
+            && let Some(tpos) = self.pos(fetch.target)
+        {
+            self.set_order(
+                fetch.bear,
+                UnitOrder::Attack {
+                    target: fetch.target,
+                    last_seen: tpos,
+                },
+            );
+            self.set_target(fetch.bear, fetch.target);
+        }
+    }
+
+    fn tick_bear_fetches(&mut self) {
+        for index in (0..self.lone_druid.fetches.len()).rev() {
+            let fetch = self.lone_druid.fetches[index];
+            if self.tick >= fetch.ends_at {
+                let ended = self.lone_druid.fetches.swap_remove(index);
+                self.finish_bear_fetch(ended, true);
+                continue;
+            }
+            let broken_dist =
+                self.pos(fetch.bear)
+                    .zip(self.pos(fetch.target))
+                    .is_none_or(|(bp, tp)| {
+                        !bp.within(tp, rules::units(fetch.break_distance))
+                            || !bp.within(fetch.bear_prev, rules::units(fetch.break_distance))
+                    });
+            if !self.fetch_holds(&fetch) || broken_dist {
+                let ended = self.lone_druid.fetches.swap_remove(index);
+                self.finish_bear_fetch(ended, false);
+                continue;
+            }
+            if fetch.is_enemy && fetch.ticks_left > 0 && self.tick >= fetch.next_damage_at {
+                self.push_spell_hit(
+                    Some(fetch.bear),
+                    AbilityId::SPIRIT_BEAR_FETCH,
+                    fetch.target,
+                    fetch.damage_per_tick,
+                    DamageKind::Magical,
+                    fetch.damage_amp_bp,
+                );
+                let slot = &mut self.lone_druid.fetches[index];
+                slot.ticks_left -= 1;
+                slot.next_damage_at = slot.next_damage_at.saturating_add(slot.tick_interval);
+            }
+        }
     }
 
     /// Per-tick pass: expires stacks and marks, follows the druid's levels and Spirit Link,
@@ -1101,6 +1522,7 @@ impl World {
             self.sync_bear_pair(druid, bear.filter(|&bear| self.alive(bear)));
         }
         self.tick_true_forms();
+        self.tick_bear_fetches();
     }
 
     /// Drops what refers to bodies that are gone: a druid that left the match takes his
@@ -1258,6 +1680,7 @@ fn bear_book(learned: Talents) -> AbilityBook {
             slot(AbilityId::SAVAGE_ROAR_BEAR, 0),
             slot(AbilityId::SPIRIT_BEAR_DEMOLISH, 1),
             slot(AbilityId::SPIRIT_BEAR_SPIRIT_LINK, 0),
+            slot(AbilityId::SPIRIT_BEAR_FETCH, 0),
             slot(AbilityId::CAPTURE, 1),
             slot(AbilityId::LAMP_USE, 1),
             slot(AbilityId::TWIN_GATE_WARP, 1),

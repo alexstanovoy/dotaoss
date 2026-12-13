@@ -317,6 +317,11 @@ impl World {
     pub(crate) fn rune_is_dragged(&self, rune: Entity) -> bool {
         self.largo.rune_pulls.iter().any(|pull| pull.rune == rune)
             || self
+                .lone_druid
+                .fetches
+                .iter()
+                .any(|fetch| fetch.is_rune && fetch.target == rune)
+            || self
                 .entities
                 .iter()
                 .filter_map(|hook| self.hook.get(hook).and_then(|hook| hook.caught))

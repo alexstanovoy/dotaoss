@@ -7,8 +7,8 @@ use bota_proto::{
     SlotId, StatusFlags, TalentSlot, Team, UnitKind,
 };
 use bota_testkit::{
-    ARENA_WEST, DurationExt, Seat, SeatHandle, SeatSpec, TestServer, UnitHandle, arena_east,
-    arena_offset, dist_units, east, offset,
+    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, SeatSpec, TestServer, UnitHandle,
+    arena_east, arena_offset, dist_units, east, offset,
 };
 
 use crate::support::{
@@ -399,8 +399,7 @@ fn zealot_bonuses_anoint_exclusivity_and_talents() {
 fn zealot_raises_starter_refuses_while_alive_and_raises_fallen_anointed_within_cap() {
     let (mut s, [c, _]) = chen(2500, 6, &[(Ab::HOLY_PERSUASION, 1)]);
 
-    // Starter Zealot is a melee lane creep; refused while alive.
-    s.hero(c).cast(Ab::ZEALOT).until_cast();
+    // Starter Anointed Zealot spawns at match start as a melee creep; Zealot is refused while alive.
     let starter = anointed(&s, c);
     assert_eq!(
         (starter.len(), s.unit_view(starter[0]).kind),
@@ -421,12 +420,13 @@ fn zealot_raises_starter_refuses_while_alive_and_raises_fallen_anointed_within_c
     s.kill_unit(k);
     s.wait_gone(k);
 
-    // Fill rank-1 cap then cast Zealot -> raises anointed Kobold & evicts excess.
+    // Fill rank-1 Holy Persuasion cap then cast Zealot -> raises Anointed Kobold in its own
+    // dedicated Zealot slot without evicting k2 (Dota 7.42a build 7029).
     let k2 = s.spawn_demo_neutral_at(c, NeutralKind::Kobold, arena_offset(200, 120));
     s.hero(c).control(k2, ControlKind::Disarm, 30.s());
     persuade(&mut s, c, k2);
     s.hero(c).cast(Ab::ZEALOT).until_cast();
-    assert!(s.try_unit_view(k2).is_none());
+    assert!(s.try_unit_view(k2).is_some());
     let raised = anointed(&s, c);
     assert_eq!(raised.len(), 1);
     assert_ne!(raised[0].id(), k.id());
@@ -694,14 +694,393 @@ fn chen_hand_of_god_heals_banished_allies() {
 
 #[test]
 fn chen_starts_with_anointed_zealot_summonable_at_match_start() {
-    let (mut s, [c, _]) = pduel(HeroId::CHEN, HeroId::AXE, 800, 1, &[]);
-    s.hero(c).cast(Ab::ZEALOT).until_cast();
-    s.advance(0.85.s());
+    let (s, [c, _]) = pduel(HeroId::CHEN, HeroId::AXE, 800, 1, &[]);
     let cid = s.view(c).id;
     assert!(s.view_of(c).units().any(|u| {
         u.team == Team::Radiant
             && u.owner == Some(SlotId(0))
             && u.id != cid
             && u.kind != UnitKind::Courier
+            && u.has_effect(Ef::ANOINT)
     }));
+}
+
+fn persuade_causal(s: &mut TestServer, chen: SeatHandle, target: UnitHandle) {
+    s.advance(0.1.s());
+    s.hero(chen)
+        .refresh_hero(true, true)
+        .cast_on(Ab::HOLY_PERSUASION, target)
+        .until_cast();
+    s.advance(0.1.s());
+    s.unit(target).hold();
+}
+
+#[test]
+fn chen_starts_match_with_anointed_zealot_melee_creep() {
+    let (mut s, [c, _foe]) = TestServer::builder()
+        .arena_defaults()
+        .all_vision(true)
+        .with_spectator()
+        .seats([
+            SeatSpec::radiant(HeroId::CHEN)
+                .level(1)
+                .learn(Ab::HOLY_PERSUASION, 1)
+                .passive(),
+            SeatSpec::dire(HeroId::PUDGE).east(2000).passive(),
+        ])
+        .build();
+
+    // Chen spawns at match start with a living Anointed Zealot (`npc_dota_chen_zealot`)
+    // carrying Martyrdom and leaving Zealot off cooldown.
+    let starters = anointed(&s, c);
+    assert_eq!(starters.len(), 1);
+    let starter = starters[0];
+    let sv = s.unit_view(starter);
+    assert_eq!(sv.kind, UnitKind::CreepMelee);
+    assert_eq!(sv.max_hp, 550);
+    assert_eq!(sv.move_speed, fx(332));
+    assert_eq!(sv.ability_level(Ab::MARTYRDOM), Some(1));
+    assert!(sv.try_ability(Ab::ANOINT).is_none());
+    assert_eq!(s.view(c).ability_cooldown_remaining(Ab::ZEALOT), 0.s());
+
+    // Zealot is refused while the Anointed Zealot lives.
+    assert_cast_refused(&mut s, c, Ab::ZEALOT, 0.35.s());
+
+    // Move out of Radiant Fountain so neutral test creeps are not shot by the fountain turret.
+    s.hero(c).at(ARENA_WEST).hold();
+    s.unit(starter).at(arena_east(100)).hold();
+
+    // Anointed Zealot occupies its own slot outside Holy Persuasion's `max_units` (1 at rank 1).
+    let k1 = s.spawn_demo_neutral_at(c, NeutralKind::Kobold, arena_east(180));
+    let k2 = s.spawn_demo_neutral_at(c, NeutralKind::Kobold, arena_offset(180, 120));
+    persuade(&mut s, c, k1);
+    assert!(s.try_unit_view(starter).is_some() && s.try_unit_view(k1).is_some());
+    persuade(&mut s, c, k2);
+    assert!(
+        s.try_unit_view(starter).is_some()
+            && s.try_unit_view(k1).is_none()
+            && s.try_unit_view(k2).is_some()
+    );
+
+    // Anointing k2 transfers Martyrdom & Anoint off starter; starter becomes a regular convert
+    // subject to Holy Persuasion's rank-1 cap when k3 is persuaded.
+    s.unit(k2).cast(Ab::ANOINT).until_effect(k2, Ef::ANOINT);
+    assert_eq!(s.unit_view(k2).ability_level(Ab::MARTYRDOM), Some(1));
+    assert!(s.unit_view(k2).try_ability(Ab::ANOINT).is_none());
+    assert!(!s.unit_view(starter).has_effect(Ef::ANOINT));
+    assert_eq!(s.unit_view(starter).ability_level(Ab::ANOINT), Some(1));
+    assert!(s.unit_view(starter).try_ability(Ab::MARTYRDOM).is_none());
+
+    let k3 = s.spawn_demo_neutral_at(c, NeutralKind::Kobold, arena_offset(180, -120));
+    persuade(&mut s, c, k3);
+    assert!(
+        s.try_unit_view(starter).is_none()
+            && s.try_unit_view(k2).is_some()
+            && s.try_unit_view(k3).is_some()
+    );
+
+    // Subsequent Chen death/respawn does not auto-resurrect a fallen Anointed Zealot.
+    s.kill_unit(k2);
+    s.wait_gone(k2);
+    s.hero(c).suicide();
+    s.wait_death(c);
+    s.hero(c).respawn();
+    s.advance(0.5.s());
+    assert!(anointed(&s, c).is_empty());
+
+    // Casting Zealot manually raises the fallen Anointed Kobold with Martyrdom without evicting k3.
+    s.hero(c).cast(Ab::ZEALOT).until_cast();
+    let raised = anointed(&s, c);
+    assert_eq!(raised.len(), 1);
+    assert!(s.try_unit_view(k3).is_some());
+    assert_eq!(s.unit_view(raised[0]).ability_level(Ab::MARTYRDOM), Some(1));
+}
+
+#[test]
+fn chen_anointed_zealot_is_immune_to_creep_instakills_and_transfers_immunity() {
+    let (mut s, [c, doom, ench, clinkz]) = TestServer::arena([
+        Seat::rad(HeroId::CHEN)
+            .level(7)
+            .learn(Ab::HOLY_PERSUASION, 4)
+            .passive(),
+        Seat::dire(HeroId::DOOM_BRINGER)
+            .east(320)
+            .level(7)
+            .learn(Ab::DEVOUR, 4)
+            .item(ItemId::HAND_OF_MIDAS)
+            .item(ItemId::HELM_OF_THE_DOMINATOR)
+            .passive(),
+        Seat::dire(HeroId::ENCHANTRESS)
+            .at(arena_offset(320, 140))
+            .level(7)
+            .learn(Ab::ENCHANT, 4)
+            .passive(),
+        Seat::dire(HeroId::CLINKZ)
+            .at(arena_offset(320, -140))
+            .level(7)
+            .learn(Ab::DEATH_PACT, 4)
+            .passive(),
+    ])
+    .build();
+
+    let c1 = s.spawn_demo_neutral_at(c, NeutralKind::CentaurKhan, arena_east(160));
+    let c2 = s.spawn_demo_neutral_at(c, NeutralKind::CentaurKhan, arena_offset(160, 120));
+    persuade_causal(&mut s, c, c1);
+    persuade_causal(&mut s, c, c2);
+    s.unit(c1).cast(Ab::ANOINT);
+    s.advance(0.15.s());
+    s.observe(c1).ability(Ab::MARTYRDOM).level.assert_eq(1);
+
+    // Anointed Zealot is a creep-hero: Devour, Midas, HotD, Enchant and Death Pact all refuse it.
+    let _ = s.hero(doom).try_cast_on(Ab::DEVOUR, c1);
+    s.advance(0.35.s());
+    s.observe(c1).alive.assert_true();
+    s.observe(doom)
+        .ability(Ab::DEVOUR)
+        .cooldown
+        .assert_eq(0.s());
+
+    let _ = s.hero(doom).try_use_item_on(ItemId::HAND_OF_MIDAS, c1);
+    s.advance(0.35.s());
+    s.observe(c1).alive.assert_true();
+
+    let _ = s
+        .hero(doom)
+        .try_use_item_on(ItemId::HELM_OF_THE_DOMINATOR, c1);
+    s.advance(0.35.s());
+    s.observe(c1).alive.assert_true();
+    s.observe(doom)
+        .item(ItemId::HELM_OF_THE_DOMINATOR)
+        .cooldown
+        .assert_eq(0.s());
+
+    let _ = s.hero(ench).try_cast_on(Ab::ENCHANT, c1);
+    s.advance(0.35.s());
+    s.observe(c1).has_effect(Ef::ENCHANT_SLOW).assert_false();
+    s.observe(ench)
+        .ability(Ab::ENCHANT)
+        .cooldown
+        .assert_eq(0.s());
+
+    let _ = s.hero(clinkz).try_cast_on(Ab::DEATH_PACT, c1);
+    s.advance(0.35.s());
+    s.observe(c1).alive.assert_true();
+    s.observe(clinkz)
+        .ability(Ab::DEATH_PACT)
+        .cooldown
+        .assert_eq(0.s());
+
+    // Transferring Anoint to c2 removes creep-hero protection from c1 and grants it to c2.
+    s.unit(c2).cast(Ab::ANOINT);
+    s.advance(0.15.s());
+    s.observe(c2).ability(Ab::MARTYRDOM).level.assert_eq(1);
+
+    s.hero(doom).cast_on(Ab::DEVOUR, c1).until_cast();
+    s.wait_death(c1);
+    s.observe(c1).alive.assert_false();
+    s.observe(doom)
+        .ability(Ab::DEVOUR)
+        .cooldown
+        .assert_gt(0.s());
+
+    let _ = s.hero(clinkz).try_cast_on(Ab::DEATH_PACT, c2);
+    s.advance(0.35.s());
+    s.observe(c2).alive.assert_true();
+    s.observe(clinkz)
+        .ability(Ab::DEATH_PACT)
+        .cooldown
+        .assert_eq(0.s());
+}
+
+#[test]
+fn chen_martyrdom_sacrifices_zealot_to_damage_enemy_hero_with_magical_projectile() {
+    let (mut s, [c, foe]) = TestServer::arena([
+        Seat::rad(HeroId::CHEN)
+            .level(7)
+            .learn(Ab::HOLY_PERSUASION, 4)
+            .passive(),
+        Seat::dire(HeroId::DOOM_BRINGER)
+            .east(420)
+            .level(7)
+            .passive(),
+    ])
+    .build();
+
+    let c1 = s.spawn_demo_neutral_at(c, NeutralKind::CentaurKhan, arena_east(120));
+    persuade_causal(&mut s, c, c1);
+    s.unit(c1).cast(Ab::ANOINT);
+    s.advance(0.15.s());
+    s.observe(c1).ability(Ab::MARTYRDOM).level.assert_eq(1);
+    s.observe(c1).max_hp.assert_eq(750);
+
+    // Martyrdom sacrifices the Anointed Zealot on cast completion without triggering Zealot's CD,
+    // and launches a 1000-speed Magical projectile amplified by Zealot's spell amp (+19% at lv 7).
+    // Raw = 25 + 20% * 750 = 175; * 1.19 = 208.25; Doom lv7 MR (27.52%) -> ~151 dmg.
+    let m1 = s.checkpoint();
+    s.unit(c1).cast_on(Ab::MARTYRDOM, foe);
+    s.wait_death(c1);
+    s.observe(c1).alive.assert_false();
+    s.observe(c).ability(Ab::ZEALOT).cooldown.assert_eq(0.s());
+    s.advance(0.6.s());
+    s.observe_damage_since(m1, foe)
+        .by_ability(Ab::MARTYRDOM)
+        .assert_in(Interval::data("Martyrdom lv7 vs Doom lv7 MR", 148..=155));
+
+    // Resurrected Anointed Zealot carries Martyrdom; Cloak mitigates the Magical projectile.
+    s.hero(foe).item(ItemId::CLOAK);
+    s.hero(c).cast(Ab::ZEALOT).until_cast();
+    let c2 = s.summoned(c, Ab::ZEALOT, "npc_dota_neutral_centaur_khan", 0);
+    s.unit(c2).at(arena_east(120)).hold();
+    s.observe(c2).ability(Ab::MARTYRDOM).level.assert_eq(1);
+    let m2 = s.checkpoint();
+    s.unit(c2).cast_on(Ab::MARTYRDOM, foe);
+    s.wait_death(c2);
+    s.advance(0.6.s());
+    s.observe_damage_since(m2, foe)
+        .by_ability(Ab::MARTYRDOM)
+        .assert_in(Interval::data(
+            "Martyrdom lv7 vs Doom lv7 + Cloak MR",
+            118..=126,
+        ));
+}
+
+#[test]
+fn chen_martyrdom_heals_allied_hero_for_half_value_and_respects_linkens_and_bkb() {
+    let (mut s, [c, ally, foe]) = TestServer::arena([
+        Seat::rad(HeroId::CHEN)
+            .level(7)
+            .learn(Ab::HOLY_PERSUASION, 4)
+            .passive(),
+        Seat::rad(HeroId::AXE).east(220).hp(200).passive(),
+        Seat::dire(HeroId::DOOM_BRINGER)
+            .east(420)
+            .level(7)
+            .passive(),
+    ])
+    .build();
+
+    let c1 = s.spawn_demo_neutral_at(c, NeutralKind::CentaurKhan, arena_east(120));
+    persuade_causal(&mut s, c, c1);
+    // 1. Allied heal = 50% of (25 + 20% * 750) = 87.5 (no spell amp on heal).
+    s.unit(c1).cast(Ab::ANOINT);
+    s.advance(0.15.s());
+    s.unit(c1).cast_on(Ab::MARTYRDOM, ally);
+    s.wait_death(c1);
+    s.advance(0.45.s());
+    s.observe(ally).hp.assert_in(Interval::data(
+        "200 HP Axe + 87.5 Martyrdom heal + ~1.7s regen",
+        287..=298,
+    ));
+
+    // 2. Linken's Sphere blocks Martyrdom on impact; Zealot still sacrifices itself on cast.
+    s.hero(foe).item(ItemId::LINKENS_SPHERE);
+    s.hero(c)
+        .refresh_hero(true, true)
+        .cast(Ab::ZEALOT)
+        .until_cast();
+    let c2 = s.summoned(c, Ab::ZEALOT, "npc_dota_neutral_centaur_khan", 0);
+    s.unit(c2).at(arena_east(120)).hold();
+    let m_linkens = s.checkpoint();
+    s.unit(c2).cast_on(Ab::MARTYRDOM, foe);
+    s.wait_death(c2);
+    s.advance(0.6.s());
+    s.observe(foe)
+        .item(ItemId::LINKENS_SPHERE)
+        .cooldown
+        .assert_gt(0.s());
+    s.observe_damage_since(m_linkens, foe)
+        .by_ability(Ab::MARTYRDOM)
+        .assert_eq(0);
+
+    // 3. Debuff Immunity (BKB): Martyrdom pierces immunity (targetable) and is mitigated by BKB MR.
+    s.hero(foe)
+        .item("item_black_king_bar")
+        .use_item("item_black_king_bar");
+    s.wait_status(foe, StatusFlags::DEBUFF_IMMUNE);
+    s.hero(c)
+        .refresh_hero(true, true)
+        .cast(Ab::ZEALOT)
+        .until_cast();
+    let c3 = s.summoned(c, Ab::ZEALOT, "npc_dota_neutral_centaur_khan", 0);
+    s.unit(c3).at(arena_east(120)).hold();
+    let m_bkb = s.checkpoint();
+    s.unit(c3).cast_on(Ab::MARTYRDOM, foe);
+    s.wait_death(c3);
+    s.advance(0.6.s());
+    s.observe_damage_since(m_bkb, foe)
+        .by_ability(Ab::MARTYRDOM)
+        .assert_in(Interval::data(
+            "Martyrdom lv7 vs BKB Doom (+60% MR)",
+            52..=64,
+        ));
+}
+
+#[test]
+fn chen_shard_raises_persuaded_creep_ability_level_by_one_and_retroactively() {
+    let (mut s, [c, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::CHEN)
+            .level(7)
+            .learn(Ab::HOLY_PERSUASION, 4)
+            .passive(),
+        Seat::dire(HeroId::PUDGE).east(1200).passive(),
+    ])
+    .build();
+
+    let c1 = s.spawn_demo_neutral_at(c, NeutralKind::CentaurKhan, arena_east(180));
+    persuade_causal(&mut s, c, c1);
+    s.observe(c1)
+        .ability(NeutralAbility::WarStomp.id())
+        .level
+        .assert_eq(1);
+
+    // Acquiring Aghanim's Shard retroactively grants +1 ability level to existing converts.
+    s.hero(c).shard();
+    s.advance(0.2.s());
+    s.observe(c1)
+        .ability(NeutralAbility::WarStomp.id())
+        .level
+        .assert_eq(2);
+
+    // Newly persuaded converts also gain +1 ability level, without double-upgrading c1.
+    let c2 = s.spawn_demo_neutral_at(c, NeutralKind::CentaurKhan, arena_offset(180, 120));
+    persuade_causal(&mut s, c, c2);
+    s.observe(c2)
+        .ability(NeutralAbility::WarStomp.id())
+        .level
+        .assert_eq(2);
+    s.observe(c1)
+        .ability(NeutralAbility::WarStomp.id())
+        .level
+        .assert_eq(2);
+}
+
+#[test]
+fn chen_shard_persuaded_creeps_reach_ability_level_three_at_15min_and_four_at_30min() {
+    let (mut s, [c, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::CHEN)
+            .level(7)
+            .learn(Ab::HOLY_PERSUASION, 4)
+            .shard()
+            .passive(),
+        Seat::dire(HeroId::PUDGE).east(1200).passive(),
+    ])
+    .build();
+
+    // At 15:00+, neutral abilities start at level 2; Shard raises them by +1 to level 3.
+    s.set_game_time(15 * 60 + 5);
+    let c15 = s.spawn_demo_neutral_at(c, NeutralKind::CentaurKhan, arena_east(180));
+    persuade_causal(&mut s, c, c15);
+    s.observe(c15)
+        .ability(NeutralAbility::WarStomp.id())
+        .level
+        .assert_eq(3);
+
+    // At 30:00+, neutral abilities start at level 3; Shard raises them by +1 to level 4 (capped).
+    s.set_game_time(30 * 60 + 5);
+    let c30 = s.spawn_demo_neutral_at(c, NeutralKind::CentaurKhan, arena_offset(180, 120));
+    persuade_causal(&mut s, c, c30);
+    s.observe(c30)
+        .ability(NeutralAbility::WarStomp.id())
+        .level
+        .assert_eq(4);
 }

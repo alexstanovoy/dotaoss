@@ -2622,7 +2622,7 @@ impl World {
         // stays off the bar until then, and enemy views never leak hidden Shard/Scepter grants.
         (def.granted_by_shard || def.granted_by_scepter).then(|| {
             own_side
-                && self.ability_upgrade_enabled(entity, held.id)
+                && self.ability_upgrade_satisfied(entity, held.id)
                 && self.ability_slot_available(entity, *held)
         })
     }

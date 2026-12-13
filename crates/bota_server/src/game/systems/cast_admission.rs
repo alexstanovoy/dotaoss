@@ -171,6 +171,12 @@ impl World {
     /// Mana is asked last, by [`World::short_of_mana_for_cast`].
     /// Whether an ability slot is currently enabled/activatable by the simulation's own rules
     /// (excluding transient cooldown, mana and silence, which the view already reports separately).
+    /// Upgrade grant check that routes Spirit Bear's Fetch to the bear's own Shard.
+    pub(crate) fn ability_upgrade_satisfied(&self, entity: Entity, ability: AbilityId) -> bool {
+        self.bear_ability_upgrade_override(entity, ability)
+            .unwrap_or_else(|| self.ability_upgrade_enabled(entity, ability))
+    }
+
     pub(crate) fn ability_enabled(
         &self,
         entity: Entity,
@@ -187,7 +193,7 @@ impl World {
         }
         self.linked_command_active(entity, ability.id)
             && self.ability_slot_available(entity, ability)
-            && self.ability_upgrade_enabled(entity, ability.id)
+            && self.ability_upgrade_satisfied(entity, ability.id)
             && self.ability_specific_refusal(entity, ability.id).is_none()
             && self.companion_slot_enabled(entity, ability.id)
     }
@@ -198,7 +204,7 @@ impl World {
         ability: crate::game::AbilityState,
         def: &bota_core::AbilityDef,
     ) -> Option<RejectReason> {
-        if !self.ability_upgrade_enabled(entity, ability.id) {
+        if !self.ability_upgrade_satisfied(entity, ability.id) {
             return Some(RejectReason::NotCastable);
         }
         if let Some(reason) = self.ability_specific_refusal(entity, ability.id) {

@@ -46,6 +46,7 @@ pub const NPC_DOTA_HERO_CHEN: HeroData = HeroData {
         "chen_zealot",
         "chen_hand_of_god",
         "chen_anoint",
+        "chen_martyrdom",
     ],
     script_slots: &[
         "chen_penitence",
@@ -537,6 +538,45 @@ pub const CHEN_ANOINT: AbilityData = AbilityData {
     ..AbilityData::DEFAULT
 };
 
+pub const CHEN_MARTYRDOM: AbilityData = AbilityData {
+    key: "chen_martyrdom",
+    behavior: B::UNIT_TARGET,
+    max_level: 1,
+    cast_point: &[Ms::secs("0.3")],
+    cast_range: &[500],
+    pierces_immunity: Some(true),
+    target_team: Some(TargetTeam::Both),
+    target_types: T::HERO.and(T::CREEP),
+    values: &[
+        V::plain("speed", &[D::of("1000")]),
+        V::plain("current_hp_pct", &[D::of("20")]),
+        V::plain("base_value", &[D::of("25")]),
+        V::plain("heal_factor", &[D::of("50")]),
+    ],
+    ..AbilityData::DEFAULT
+};
+
+/// The values of [`CHEN_MARTYRDOM`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct ChenMartyrdomValues {
+    /// `speed`.
+    pub speed: Lv,
+    /// `current_hp_pct`.
+    pub current_hp_pct: Lv,
+    /// `base_value`.
+    pub base_value: Lv,
+    /// `heal_factor`.
+    pub heal_factor: Lv,
+}
+
+/// The values of [`CHEN_MARTYRDOM`].
+pub const CHEN_MARTYRDOM_V: ChenMartyrdomValues = ChenMartyrdomValues {
+    speed: Lv::plain(&CHEN_MARTYRDOM.values[0]),
+    current_hp_pct: Lv::plain(&CHEN_MARTYRDOM.values[1]),
+    base_value: Lv::plain(&CHEN_MARTYRDOM.values[2]),
+    heal_factor: Lv::plain(&CHEN_MARTYRDOM.values[3]),
+};
+
 /// Every slotted ability row for `npc_dota_hero_chen`.
 pub(crate) const ABILITY_ROWS: &[&AbilityData] = &[
     &CHEN_PENITENCE,
@@ -545,4 +585,5 @@ pub(crate) const ABILITY_ROWS: &[&AbilityData] = &[
     &CHEN_ZEALOT,
     &CHEN_HAND_OF_GOD,
     &CHEN_ANOINT,
+    &CHEN_MARTYRDOM,
 ];

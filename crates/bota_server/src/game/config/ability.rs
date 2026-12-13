@@ -1824,6 +1824,10 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
         no_level: bota_core::heroes::lone_druid::SPIRIT_BEAR_SUMMON_DRUID.id,
         cast_summon_lone_druid
     ),
+    cast_targeted!(
+        bota_core::heroes::lone_druid::SPIRIT_BEAR_FETCH.id,
+        cast_spirit_bear_fetch
+    ),
     cast_self!(AbilityId::SAVAGE_ROAR_BEAR, cast_savage_roar_bear),
     cast_targeted!(AbilityId::PENITENCE, cast_penitence),
     cast_adjust!(AbilityId::HOLY_PERSUASION, cast_holy_persuasion),
@@ -1836,6 +1840,7 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
         World::hand_of_god_ends
     ),
     cast_self!(AbilityId::ANOINT, cast_anoint),
+    cast_targeted!(bota_core::heroes::chen::MARTYRDOM.id, cast_martyrdom),
     cast_self!(AbilityId::THUNDER_CLAP, cast_thunder_clap),
     cast_targeted!(AbilityId::CINDER_BREW, cast_cinder_brew),
     cast_self!(AbilityId::DRUNKEN_BRAWLER, cast_drunken_brawler),

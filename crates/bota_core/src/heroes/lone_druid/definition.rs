@@ -284,8 +284,26 @@ pub const SPIRIT_BEAR_SPIRIT_LINK: AbilityDef = ability_from_data(
     AbilityId::SPIRIT_BEAR_SPIRIT_LINK,
     &LONE_DRUID_SPIRIT_BEAR_SPIRIT_LINK,
 );
+/// Spirit Bear's own Aghanim's Shard ability: Fetch. Visibility and castability are gated on
+/// the bear's own consumed Shard rather than the druid's seat upgrades.
+pub const SPIRIT_BEAR_FETCH: AbilityDef = ability_from_data(
+    AbilityId::SPIRIT_BEAR_FETCH,
+    &data::LONE_DRUID_SPIRIT_BEAR_FETCH,
+)
+.with_block(BlockTiming::Cast);
 
-pub const HERO_DEF: HeroDef = hero_def!(data, imported, SPIRIT_BEAR, None);
+pub const HERO_DEF: HeroDef = hero_def!(
+    data,
+    [
+        LONE_DRUID_ENTANGLE,
+        LONE_DRUID_SPIRIT_LINK,
+        LONE_DRUID_SAVAGE_ROAR,
+        SPIRIT_BEAR,
+        LONE_DRUID_TRUE_FORM
+    ],
+    SPIRIT_BEAR,
+    None
+);
 
 const EFFECTS: &[EffectDef] = &[
     effect!(dispellable_debuff, LONE_DRUID_ENTANGLED)
@@ -312,6 +330,15 @@ const EFFECTS: &[EffectDef] = &[
             .union(crate::State::DISARMED)
             .union(crate::State::MUTED)
             .union(crate::State::ROOTED),
+    )),
+    EffectDef {
+        dynamic_allegiance: true,
+        ..effect!(dispellable_debuff, SPIRIT_BEAR_FETCH).with_states(crate::StateRow::always(
+            crate::State::ROOTED.union(crate::State::PHASED),
+        ))
+    },
+    effect!(buff, SPIRIT_BEAR_FETCH_SELF).with_states(crate::StateRow::always(
+        crate::State::SILENCED.union(crate::State::DISARMED),
     )),
 ];
 
@@ -354,6 +381,7 @@ pub const HERO: HeroEntry = HeroEntry {
         SPIRIT_BEAR_DEMOLISH,
         SPIRIT_BEAR_SPIRIT_LINK,
         SPIRIT_BEAR_SUMMON_DRUID,
+        SPIRIT_BEAR_FETCH,
     ],
     effects: EFFECTS,
     data: &data::NPC_DOTA_HERO_LONE_DRUID,

@@ -2277,6 +2277,7 @@ impl World {
         self.tick_spectre();
         self.anchor_supernova_passengers();
         self.constrain_lasso_positions();
+        self.constrain_fetch_positions();
     }
 
     /// Attack orders tended, pools regenerated, actions run, missiles flown; what they told of goes into the tick's events.

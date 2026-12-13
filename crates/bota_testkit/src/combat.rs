@@ -183,17 +183,19 @@ impl TestServer {
             .unwrap_or_default();
         self.hero(controller)
             .cheat(Cheat::SpawnUnit { unit, team, at });
-        let handle = self
-            .find_unit(controller, |u| !before.contains(&u.id))
-            .or_else(|| {
-                self.spectator
-                    .is_some()
-                    .then(|| self.full_unit(controller, |u| !spec_before.contains(&u.id)))
-                    .flatten()
-            })
-            .unwrap_or_else(|| {
-                panic!("bota_testkit: spawned {unit:?} on {team:?} at {at:?} not visible")
-            });
+        let handle = {
+            let _guard = self.suppress_vscript_recording();
+            self.find_unit(controller, |u| !before.contains(&u.id))
+                .or_else(|| {
+                    self.spectator
+                        .is_some()
+                        .then(|| self.full_unit(controller, |u| !spec_before.contains(&u.id)))
+                        .flatten()
+                })
+                .unwrap_or_else(|| {
+                    panic!("bota_testkit: spawned {unit:?} on {team:?} at {at:?} not visible")
+                })
+        };
         if !self.is_recording_suppressed()
             && let Some(rec) = &self.recorder
             && let Ok(mut r) = rec.try_borrow_mut()

@@ -155,6 +155,8 @@ pub struct PersuasionRecord {
     pub bonus_hp: i32,
     #[state_hash(ext = 0xea)]
     pub last_damage_tick: Option<u32>,
+    #[state_hash(ext = 0xeb)]
+    pub shard_upgraded: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1065,12 +1067,14 @@ impl World {
     }
 
     /// Whether `entity` is a Dota creep-hero (`ConsideredHero = 1`: Spirit Bear, Primal Split
-    /// Brewling, Visage Familiar, Warlock Golem, Astral Spirit, or a Helm-dominated creep).
+    /// Brewling, Visage Familiar, Warlock Golem, Astral Spirit, an Anointed Zealot, or a
+    /// Helm-dominated creep).
     pub fn is_creep_hero(&self, entity: Entity) -> bool {
         matches!(
             self.hero_body_role.get(entity),
             Some(HeroBodyRole::SpiritBear { .. } | HeroBodyRole::PrimalSplitSpirit { .. })
-        ) || self.def.get(entity).is_some_and(|d| d.0.is_creep_hero())
+        ) || self.is_anointed_zealot(entity)
+            || self.def.get(entity).is_some_and(|d| d.0.is_creep_hero())
             || self.modifiers.get(entity).is_some_and(|mods| {
                 mods.active()
                     .any(|held| matches!(held.kind, bota_core::ModifierKind::Dominated { .. }))
@@ -1162,6 +1166,7 @@ impl World {
             family: spec.family,
             bonus_hp,
             last_damage_tick: None,
+            shard_upgraded: false,
         });
         self.refresh_sight();
         true
@@ -1262,7 +1267,8 @@ impl World {
                 || m.inflictor == Some(bota_proto::Inflictor::Ability(AbilityId::ZEALOT))
         });
         if let Some(book) = self.abilities.get_mut(target) {
-            book.slots.retain(|s| s.id != AbilityId::ANOINT);
+            book.slots
+                .retain(|s| s.id != AbilityId::ANOINT && s.id != AbilityId::MARTYRDOM);
         }
     }
 
@@ -1517,6 +1523,70 @@ impl World {
         for tornado in orphaned {
             self.despawn(tornado);
         }
+    }
+
+    /// Moves an existing persuaded creep directly to `family` without running eviction.
+    pub(crate) fn set_persuasion_family(&mut self, unit: Entity, family: AbilityId) {
+        if let Some(record) = self
+            .specialist
+            .persuaded
+            .iter_mut()
+            .find(|r| r.unit == unit)
+        {
+            record.family = family;
+        }
+    }
+
+    /// Moves an existing persuaded creep into `family`, enforcing `quota` in the destination family.
+    pub(crate) fn reclassify_persuasion(&mut self, unit: Entity, family: AbilityId, quota: usize) {
+        let Some((seat, current)) = self
+            .specialist
+            .persuaded
+            .iter()
+            .find(|r| r.unit == unit)
+            .map(|r| (r.seat, r.family))
+        else {
+            return;
+        };
+        if current == family {
+            return;
+        }
+        if quota == 0 {
+            self.despawn(unit);
+            return;
+        }
+        self.evict_persuasion(seat, family, quota);
+        if let Some(record) = self
+            .specialist
+            .persuaded
+            .iter_mut()
+            .find(|r| r.unit == unit)
+        {
+            record.family = family;
+        }
+    }
+
+    pub(crate) fn mark_persuaded_shard_upgraded(&mut self, unit: Entity) -> bool {
+        let Some(record) = self
+            .specialist
+            .persuaded
+            .iter_mut()
+            .find(|r| r.unit == unit)
+        else {
+            return false;
+        };
+        if record.shard_upgraded {
+            return false;
+        }
+        record.shard_upgraded = true;
+        true
+    }
+
+    pub(crate) fn persuaded_needs_shard_upgrade(&self, unit: Entity) -> bool {
+        self.specialist
+            .persuaded
+            .iter()
+            .any(|r| r.unit == unit && !r.shard_upgraded)
     }
 
     fn evict_persuasion(&mut self, seat: SlotId, family: AbilityId, quota: usize) {

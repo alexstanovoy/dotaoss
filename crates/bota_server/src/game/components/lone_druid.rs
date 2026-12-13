@@ -2,7 +2,7 @@
 //! bag, Entangle stack counters, the bear's recent-damage marks, and True Form runs.
 //! Contributes zero bytes to `World`'s state hash while idle.
 
-use bota_proto::Talents;
+use bota_proto::{Talents, Vec2};
 
 use crate::engine::{Specimen, StateHash};
 use crate::game::{Entity, Inventory};
@@ -37,15 +37,19 @@ pub struct BearSlot {
     /// The tick the bear took in its druid's spirit, if it is still holding it.
     #[state_hash(ext = 0x03)]
     pub stored_since: Option<u32>,
+    /// Whether Spirit Bear has consumed its own Aghanim's Shard (persists across deaths/resummons).
+    #[state_hash(ext = 0x04)]
+    pub shard: bool,
 }
 
 impl BearSlot {
-    /// Whether the slot still stands for anything: a body, a bag or a learned talent.
+    /// Whether the slot still stands for anything: a body, a bag, a learned talent, or a Shard.
     pub fn holds_anything(&self) -> bool {
         self.bear.is_some()
             || self.bag.is_some()
             || self.talents != Talents::default()
             || self.bkb_uses > 0
+            || self.shard
     }
 }
 
@@ -74,6 +78,25 @@ pub struct TrueFormRun {
     pub added_hp: Option<i32>,
 }
 
+/// Active Spirit Bear Fetch: the bear walks toward its druid dragging a unit or rune.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
+pub struct BearFetch {
+    pub bear: Entity,
+    pub druid: Entity,
+    pub target: Entity,
+    pub is_rune: bool,
+    pub is_enemy: bool,
+    pub ends_at: u32,
+    pub next_damage_at: u32,
+    pub tick_interval: u32,
+    pub ticks_left: u8,
+    pub damage_per_tick: i32,
+    pub damage_amp_bp: i32,
+    pub drag_distance: i32,
+    pub break_distance: i32,
+    pub bear_prev: Vec2,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, StateHash, Specimen)]
 #[state_hash(ext = 0xd9)]
 pub struct LoneDruidState {
@@ -81,6 +104,7 @@ pub struct LoneDruidState {
     pub counters: Vec<EntangleCounter>,
     pub hurt: Vec<BearHurt>,
     pub forms: Vec<TrueFormRun>,
+    pub fetches: Vec<BearFetch>,
 }
 
 impl LoneDruidState {
@@ -90,7 +114,12 @@ impl LoneDruidState {
             counters,
             hurt,
             forms,
+            fetches,
         } = self;
-        bears.is_empty() && counters.is_empty() && hurt.is_empty() && forms.is_empty()
+        bears.is_empty()
+            && counters.is_empty()
+            && hurt.is_empty()
+            && forms.is_empty()
+            && fetches.is_empty()
     }
 }

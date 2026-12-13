@@ -806,6 +806,7 @@ impl World {
             bota_proto::AbilityId::IGNITE => self.ignite_impact(proj),
             bota_proto::AbilityId::NOXIOUS_PLAGUE => self.noxious_plague_impact(proj),
             bota_proto::AbilityId::MIST_COIL => self.mist_coil_impact(proj),
+            bota_proto::AbilityId::MARTYRDOM => self.martyrdom_impact(missile, proj),
             bota_proto::AbilityId::MAGIC_MISSILE => self.magic_missile_impact(proj),
             bota_proto::AbilityId::VISCOUS_NASAL_GOO => self.viscous_nasal_goo_impact(proj),
             bota_proto::AbilityId::ENSNARE => {

@@ -861,7 +861,11 @@ impl TestServer {
         ordinal: u8,
     ) -> UnitHandle {
         let index = usize::from(ordinal);
+        self.suppress_depth
+            .set(self.suppress_depth.get().saturating_add(1));
         let unit = self.wait_summons(owner, ability, index + 1)[index];
+        self.suppress_depth
+            .set(self.suppress_depth.get().saturating_sub(1));
         match crate::vscript::catalog::ability_key(ability) {
             Some(ability_key) => {
                 if !self.is_recording_suppressed()

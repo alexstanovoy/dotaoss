@@ -76,6 +76,7 @@ impl World {
         world.settle();
         // Passability ignores dead structures; stats must fill new bodies' pools first.
         world.lay_passability();
+        world.spawn_initial_zealots();
         world.tell_initial_hero_spawns();
         world
     }
@@ -394,7 +395,11 @@ impl World {
                 self.sell_item(seat, unit, usize::from(at.0));
             }
             Order::Buy { item } => {
-                self.buy(seat, item, events);
+                if item == bota_core::SHARD_ITEM && self.bear_druid(unit).is_some() {
+                    self.buy_bear_shard(seat, unit, events);
+                } else {
+                    self.buy(seat, item, events);
+                }
             }
             Order::CraftNeutral {
                 artifact,
@@ -1065,7 +1070,13 @@ impl World {
             Order::Move { target } => self.check_navigation(unit, seat, target, false),
             Order::Attack { target } => self.check_navigation(unit, seat, target, true),
             Order::Cast { slot, target } => self.check_cast(unit, seat, *slot, target),
-            Order::Buy { item } => self.check_buy(seat, *item),
+            Order::Buy { item } => {
+                if *item == bota_core::SHARD_ITEM && self.bear_druid(unit).is_some() {
+                    self.check_buy_bear_shard(seat, unit)
+                } else {
+                    self.check_buy(seat, *item)
+                }
+            }
             Order::CraftNeutral {
                 artifact,
                 enchantment,
@@ -1582,11 +1593,10 @@ impl World {
                 .ok_or(reason)
         })?;
         if self.rune.contains(mark) {
-            return def
-                .behavior
-                .has(bota_core::Behavior::RUNE_TARGET)
-                .then_some(())
-                .ok_or(RejectReason::WrongTargetKind);
+            let allowed = def.behavior.has(bota_core::Behavior::RUNE_TARGET)
+                && !(ability.id == bota_proto::AbilityId::SPIRIT_BEAR_FETCH
+                    && self.rune_is_dragged(mark));
+            return allowed.then_some(()).ok_or(RejectReason::WrongTargetKind);
         }
         if self
             .persuasion_dismissal_target(unit, ability.id, Target::Unit(target))
@@ -1603,6 +1613,18 @@ impl World {
             .is_some()
             || (ability.id == bota_proto::AbilityId::STATIC_LINK
                 && self.static_link_target(unit) == Some(mark))
+        {
+            return Err(RejectReason::WrongTargetKind);
+        }
+        if ability.id == bota_proto::AbilityId::SPIRIT_BEAR_FETCH
+            && (mark == unit
+                || Some(mark) == self.bear_druid(unit)
+                || self.kind.get(mark).is_some_and(|&kind| {
+                    matches!(
+                        kind,
+                        bota_proto::UnitKind::Roshan | bota_proto::UnitKind::Tormentor
+                    )
+                }))
         {
             return Err(RejectReason::WrongTargetKind);
         }

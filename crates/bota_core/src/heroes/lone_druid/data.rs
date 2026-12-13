@@ -45,6 +45,7 @@ pub const NPC_DOTA_HERO_LONE_DRUID: HeroData = HeroData {
         "lone_druid_savage_roar",
         "lone_druid_spirit_bear",
         "lone_druid_true_form",
+        "lone_druid_spirit_bear_fetch",
     ],
     script_slots: &[
         "lone_druid_entangle",
@@ -455,6 +456,64 @@ pub const LONE_DRUID_TRUE_FORM_V: LoneDruidTrueFormValues = LoneDruidTrueFormVal
     ),
 };
 
+pub const LONE_DRUID_SPIRIT_BEAR_FETCH: AbilityData = AbilityData {
+    key: "lone_druid_spirit_bear_fetch",
+    behavior: B::UNIT_TARGET.and(B::RUNE_TARGET),
+    granted_by_shard: true,
+    max_level: 1,
+    cast_point: &[
+        Ms::secs("0.2"),
+        Ms::secs("0.2"),
+        Ms::secs("0.2"),
+        Ms::secs("0.2"),
+    ],
+    cast_range: &[200],
+    cooldown: &[Ms::secs("30")],
+    mana: &[75],
+    damage: Some(DamageKind::Magical),
+    pierces_immunity: Some(false),
+    dispel: Dispel::Basic,
+    target_team: Some(TargetTeam::Both),
+    target_types: T::HERO.and(T::BASIC).and(T::CUSTOM),
+    values: &[
+        V::plain("duration", &[D::of("2.5")]),
+        V::plain("drag_distance", &[D::of("200")]),
+        V::plain("break_distance", &[D::of("425")]),
+        V::plain("damage", &[D::of("300")]),
+        V::plain("self_slow", &[D::of("0")]),
+        V::plain("tick_rate", &[D::of("0.5")]),
+    ],
+    ..AbilityData::DEFAULT
+};
+
+/// The values of [`LONE_DRUID_SPIRIT_BEAR_FETCH`], one field a key.
+#[derive(Clone, Copy, Debug)]
+pub struct LoneDruidSpiritBearFetchValues {
+    /// `duration`.
+    pub duration: Lv,
+    /// `drag_distance`.
+    pub drag_distance: Lv,
+    /// `break_distance`.
+    pub break_distance: Lv,
+    /// `damage`.
+    pub damage: Lv,
+    /// `self_slow`.
+    pub self_slow: Lv,
+    /// `tick_rate`.
+    pub tick_rate: Lv,
+}
+
+/// The values of [`LONE_DRUID_SPIRIT_BEAR_FETCH`].
+pub const LONE_DRUID_SPIRIT_BEAR_FETCH_V: LoneDruidSpiritBearFetchValues =
+    LoneDruidSpiritBearFetchValues {
+        duration: Lv::plain(&LONE_DRUID_SPIRIT_BEAR_FETCH.values[0]),
+        drag_distance: Lv::plain(&LONE_DRUID_SPIRIT_BEAR_FETCH.values[1]),
+        break_distance: Lv::plain(&LONE_DRUID_SPIRIT_BEAR_FETCH.values[2]),
+        damage: Lv::plain(&LONE_DRUID_SPIRIT_BEAR_FETCH.values[3]),
+        self_slow: Lv::plain(&LONE_DRUID_SPIRIT_BEAR_FETCH.values[4]),
+        tick_rate: Lv::plain(&LONE_DRUID_SPIRIT_BEAR_FETCH.values[5]),
+    };
+
 /// Every slotted ability row for `npc_dota_hero_lone_druid`.
 pub(crate) const ABILITY_ROWS: &[&AbilityData] = &[
     &LONE_DRUID_ENTANGLE,
@@ -462,4 +521,5 @@ pub(crate) const ABILITY_ROWS: &[&AbilityData] = &[
     &LONE_DRUID_SAVAGE_ROAR,
     &LONE_DRUID_SPIRIT_BEAR,
     &LONE_DRUID_TRUE_FORM,
+    &LONE_DRUID_SPIRIT_BEAR_FETCH,
 ];

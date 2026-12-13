@@ -262,7 +262,10 @@ impl World {
                 }
             }
             Cheat::ToggleUpgrade { scepter } => {
-                if let Some(seat) = hero_seat {
+                if !scepter && let Some(bear) = unit.filter(|&u| self.bear_druid(u).is_some()) {
+                    self.toggle_bear_shard(bear);
+                    self.settle();
+                } else if let Some(seat) = hero_seat {
                     let upgrades = &mut self.seats[seat].upgrades;
                     let held = if scepter {
                         &mut upgrades.scepter_blessing
@@ -274,7 +277,9 @@ impl World {
                 }
             }
             Cheat::RefreshHero { spells, health } => {
-                if let Some(hero) = hero_seat.and_then(|seat| self.seats[seat].unit) {
+                if let Some(bear) = unit.filter(|&u| self.bear_druid(u).is_some()) {
+                    self.refresh_hero(bear, spells, health);
+                } else if let Some(hero) = hero_seat.and_then(|seat| self.seats[seat].unit) {
                     self.refresh_hero(hero, spells, health);
                 }
             }
@@ -633,13 +638,23 @@ impl World {
                     return Err(RejectReason::BadCheat);
                 }
             }
-            Cheat::Restore { .. }
-            | Cheat::MaxAbilities
-            | Cheat::UnlearnAbilities
-            | Cheat::ToggleUpgrade { .. }
-            | Cheat::RefreshHero { .. } => {
+            Cheat::Restore { .. } | Cheat::MaxAbilities | Cheat::UnlearnAbilities => {
                 let unit = unit.ok_or(RejectReason::HeroDead)?;
                 hero_unit(Some(unit))?;
+                living(Some(unit))?;
+            }
+            Cheat::ToggleUpgrade { scepter } => {
+                let unit = unit.ok_or(RejectReason::HeroDead)?;
+                if *scepter || self.bear_druid(unit).is_none() {
+                    hero_unit(Some(unit))?;
+                }
+                living(Some(unit))?;
+            }
+            Cheat::RefreshHero { .. } => {
+                let unit = unit.ok_or(RejectReason::HeroDead)?;
+                if self.bear_druid(unit).is_none() {
+                    hero_unit(Some(unit))?;
+                }
                 living(Some(unit))?;
             }
             Cheat::LearnAbility { slot } => {
