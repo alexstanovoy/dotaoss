@@ -41,6 +41,15 @@ pub(super) fn add_modifiers<'a>(
         }
         let extra = modifiers.extra(held);
         sums.pace.change_bp(i32::from(extra.move_speed_bp));
+        if extra.magic_resist_bp > 0 {
+            now.magic_resist_bp = bota_core::resist_both(
+                now.magic_resist_bp,
+                kept(wearer.illusion, i32::from(extra.magic_resist_bp)),
+            );
+        } else if extra.magic_resist_bp < 0 {
+            now.magic_resist_bp =
+                bota_core::resist_both(now.magic_resist_bp, i32::from(extra.magic_resist_bp));
+        }
         sums.extra_hp_regen += extra.hp_regen;
         now.attack_speed += extra.attack_speed_flat;
         now.move_speed += sums.pace.flat_value(extra.move_speed_flat);

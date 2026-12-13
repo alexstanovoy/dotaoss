@@ -229,6 +229,7 @@ const HEROES: &[(&str, &str)] = &[
     ("npc_dota_hero_chen", "chen"),
     ("npc_dota_hero_brewmaster", "brewmaster"),
     ("npc_dota_hero_meepo", "meepo"),
+    ("npc_dota_hero_bex", "bex"),
 ];
 
 fn hero_keys() -> Vec<&'static str> {
@@ -585,6 +586,7 @@ mod tests {
                     }
                     _ => None,
                 })
+                .chain(crate::hero::unslotted_abilities(hero_key).iter().copied())
                 .collect();
             let abilities = hero_block
                 .get("AbilityDefinitions")

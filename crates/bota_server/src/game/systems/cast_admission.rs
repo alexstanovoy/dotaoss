@@ -289,6 +289,9 @@ impl World {
         if ability == AbilityId::WISP_TETHER_BREAK && !self.is_wisp_tethered(entity) {
             return Some(RejectReason::NotCastable);
         }
+        if let Some(reason) = self.bex_refusal(entity, ability) {
+            return Some(reason);
+        }
         None
     }
 

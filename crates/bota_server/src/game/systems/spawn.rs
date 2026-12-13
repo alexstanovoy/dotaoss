@@ -294,6 +294,19 @@ impl World {
             );
         }
         self.inventory.insert(entity, bag);
+        if self.has_ability_or_innate(entity, bota_proto::AbilityId::BEX_MADNESS) {
+            self.apply_ability_stat_mod(
+                entity,
+                ModifierKind::stat_mod(
+                    bota_proto::EffectId::BEX_MADNESS_INTRINSIC,
+                    bota_core::StatDelta::ZERO,
+                    bota_core::ModFlags::NONE,
+                ),
+                Some(entity),
+                bota_proto::AbilityId::BEX_MADNESS,
+                None,
+            );
+        }
         entity
     }
 

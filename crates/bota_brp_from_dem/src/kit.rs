@@ -2613,6 +2613,9 @@ impl ActiveStats {
         self.add_delta(stat.delta);
         self.attack_speed_fraction += stat.attack_speed;
         self.slow_resist = bota_core::resist_both(self.slow_resist, stat.slow_resist_bp);
+        if stat.magic_resist_bp != 0 && (!self.illusion || stat.magic_resist_bp < 0) {
+            self.magic_resist = bota_core::resist_both(self.magic_resist, stat.magic_resist_bp);
+        }
         true
     }
 

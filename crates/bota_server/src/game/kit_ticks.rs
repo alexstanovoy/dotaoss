@@ -392,6 +392,7 @@ impl World {
         tick!(self, tick_elder_titan, !self.elder_titan.is_idle(); Ability(Ab::NATURAL_ORDER));
         tick!(self, tick_ringmaster, !self.ringmaster.is_idle());
         tick!(self, tick_largo, !self.largo.is_idle());
+        tick!(self, tick_bex, !self.bex.is_idle());
         tick!(self, tick_oracle, !self.oracle.is_idle(), !self.owned_effects.records.rain_zones.is_empty(); Ability(Ab::PROGNOSTICATE), Ability(Ab::DIVINERS_DECK), Effect(Ef::ORACLE_FORTUNES_END));
         tick!(self, tick_wisp, !self.wisp.is_idle(); Ability(Ab::WISP_SPIRITS));
         tick!(self, tick_chen, !self.chen.is_idle(); Ability(Ab::DIVINE_FAVOR), Effect(Ef::PENITENCE), Effect(Ef::HOLY_PERSUASION));

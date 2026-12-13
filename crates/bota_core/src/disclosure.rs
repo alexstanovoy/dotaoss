@@ -44,6 +44,8 @@ pub const fn own_side_ability_swap(id: AbilityId) -> Option<(AbilityId, AbilityI
         }
         A::CHAKRAM | A::RETURN_CHAKRAM => (A::CHAKRAM, A::RETURN_CHAKRAM),
         A::BURROW | A::UNBURROW => (A::BURROW, A::UNBURROW),
+        A::BEX_SHRIEK | A::BEX_SHRIEK_STOP => (A::BEX_SHRIEK, A::BEX_SHRIEK_STOP),
+        A::BEX_HOWLING_MASS | A::BEX_ENGORGE => (A::BEX_HOWLING_MASS, A::BEX_ENGORGE),
         _ => return None,
     })
 }

@@ -3,6 +3,7 @@
 # States: base scepter lost reacquired both shard.
 npc_dota_hero_alchemist alchemist_berserk_potion 0 1 -1 0 1 -1 0 1 -1 0 1 -1 1 0 3 1 0 3
 npc_dota_hero_beastmaster beastmaster_summon_thunderhide 0 1 -1 1 0 3 1 1 -1 1 0 3 1 0 3 1 1 -1
+npc_dota_hero_bex bex_tendril 0 1 -1 1 0 3 1 1 -1 1 0 3 1 0 3 1 1 -1
 npc_dota_hero_bounty_hunter bounty_hunter_wind_walk_ally 0 1 -1 0 1 -1 0 1 -1 0 1 -1 1 0 3 1 0 3
 npc_dota_hero_brewmaster brewmaster_primal_split 0 0 4 1 0 4 0 0 4 1 0 4 1 0 4 0 0 4
 npc_dota_hero_bristleback bristleback_hairball 0 1 -1 0 1 -1 0 1 -1 0 1 -1 1 0 3 1 0 3

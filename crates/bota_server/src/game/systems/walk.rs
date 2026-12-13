@@ -460,6 +460,7 @@ impl World {
             || self.is_phoenix_sun_raying(entity)
             || self.pangolier_owns_movement(entity)
             || self.falcon_rush_owns_movement(entity)
+            || self.bex_owns_movement(entity)
         {
             return Goal::Stand;
         }

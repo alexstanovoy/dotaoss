@@ -1678,6 +1678,15 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
             ..INERT
         },
     ),
+    cast_targeted!(AbilityId::BEX_COSMIC_HORRORS, cast_bex_cosmic_horrors),
+    cast_targeted!(AbilityId::BEX_ELDRITCH_GRASP, cast_bex_eldritch_grasp),
+    cast_targeted!(AbilityId::BEX_SHRIEK, cast_bex_shriek),
+    cast_self!(no_level: AbilityId::BEX_SHRIEK_STOP, cast_bex_shriek_stop),
+    cast_targeted!(no_level: AbilityId::BEX_TENDRIL, cast_bex_tendril),
+    cast_self!(AbilityId::BEX_HOWLING_MASS, cast_bex_howling_mass),
+    cast_self!(no_level: AbilityId::BEX_ENGORGE, cast_bex_engorge),
+    (AbilityId::BEX_MADNESS, INERT),
+    cast_targeted!(no_level: AbilityId::BEX_TENDRIL_STRIKE, cast_bex_tendril_strike),
     cast_channeled!(
         AbilityId::FORTUNES_END,
         World::fortunes_end_begins,

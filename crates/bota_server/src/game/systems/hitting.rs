@@ -250,6 +250,7 @@ pub struct HitCx<'a> {
     pub requiem_line: &'a mut Table<crate::game::RequiemLine>,
     /// Neutral artifact runtime defenses (Safety Bubble barrier, Prophet's Pendulum delay).
     pub bodyguard_barriers: &'a mut [super::marci::BodyguardBarrier],
+    pub bex_howling_masses: &'a mut [super::bex::HowlingMassState],
     pub neutral_items_rt: &'a mut super::item_runtime::neutral::NeutralItemsState,
     /// Active Treant Protector Living Armor decaying damage blocks.
     pub living_armor_blocks: &'a mut Vec<super::treant::LivingArmorBlock>,
@@ -636,6 +637,7 @@ impl World {
             neutral_items_rt: &mut self.neutral_items_rt,
             living_armor_blocks: &mut self.treant.living_armor_blocks,
             bodyguard_barriers: &mut self.marci.barriers,
+            bex_howling_masses: &mut self.bex.howling_masses,
             wtf: self.wtf,
         };
         if amplified {
@@ -1929,6 +1931,7 @@ impl HitCx<'_> {
                 skip_barriers: borrowed || carapace.is_some(),
             },
             self.bodyguard_barriers,
+            self.bex_howling_masses,
             self.triggers,
         );
         if self.emit_damage_triggers(*blow, defended.fire_shield, carapace, defended.outcome) {
@@ -3143,6 +3146,7 @@ fn damage_taken<const AMPLIFIED: bool>(
     mut on_it: Option<&mut Modifiers>,
     mut defense: Defense<'_>,
     bodyguard_barriers: &mut [super::marci::BodyguardBarrier],
+    bex_howling_masses: &mut [super::bex::HowlingMassState],
     triggers: &mut Vec<HitTrigger>,
 ) -> Defended {
     if blow.effect == HitEffect::PendulumRepayment {
@@ -3208,7 +3212,14 @@ fn damage_taken<const AMPLIFIED: bool>(
         .flags()
         .intersects(DamageFlags::HPLOSS.union(DamageFlags::IGNORES_BARRIERS));
     if let Some(on_it) = on_it.filter(|_| !ignore_barriers && !defense.skip_barriers) {
-        let left = absorb_barriers(on_it, outcome.mitigated, blow, bodyguard_barriers, triggers);
+        let left = absorb_barriers(
+            on_it,
+            outcome.mitigated,
+            blow,
+            bodyguard_barriers,
+            bex_howling_masses,
+            triggers,
+        );
         outcome.absorbed = outcome.mitigated.subtract(left);
     }
     Defended {
@@ -3426,6 +3437,7 @@ impl World {
                 damage,
                 BarrierSpend::Shatter(target),
                 &mut self.marci.barriers,
+                &mut self.bex.howling_masses,
                 &mut triggers,
             )
         });
@@ -3440,6 +3452,7 @@ fn absorb_barriers(
     taken: Damage,
     blow: Hit,
     bodyguard: &mut [super::marci::BodyguardBarrier],
+    bex_masses: &mut [super::bex::HowlingMassState],
     triggers: &mut Vec<HitTrigger>,
 ) -> Damage {
     let spending = BarrierSpend::Hit {
@@ -3447,7 +3460,7 @@ fn absorb_barriers(
         kind: blow.kind,
         reflected: blow.flags().intersects(DamageFlags::REFLECTION),
     };
-    spend_barriers(on_it, taken, spending, bodyguard, triggers)
+    spend_barriers(on_it, taken, spending, bodyguard, bex_masses, triggers)
 }
 
 /// Within each barrier tier, keep application order.
@@ -3456,6 +3469,7 @@ fn spend_barriers(
     mut taken: Damage,
     spending: BarrierSpend,
     bodyguard: &mut [super::marci::BodyguardBarrier],
+    bex_masses: &mut [super::bex::HowlingMassState],
     triggers: &mut Vec<HitTrigger>,
 ) -> Damage {
     for tier in [
@@ -3469,7 +3483,7 @@ fn spend_barriers(
                     break;
                 }
                 if held.ticks_left != Some(0) {
-                    taken = spend_barrier(held, taken, tier, spending, bodyguard, triggers);
+                    taken = spend_barrier(held, taken, tier, spending, bodyguard, bex_masses, triggers);
                 }
             }
         }
@@ -3484,17 +3498,24 @@ fn spend_barrier(
     tier: BarrierKind,
     spending: BarrierSpend,
     bodyguard: &mut [super::marci::BodyguardBarrier],
+    bex_masses: &mut [super::bex::HowlingMassState],
     triggers: &mut Vec<HitTrigger>,
 ) -> Damage {
     let target = spending.target();
     let shatter = matches!(spending, BarrierSpend::Shatter(_));
-    let absorbed = match &mut held.kind {
-        ModifierKind::StatMod {
-            effect: EffectId::MARCI_BODYGUARD_BARRIER,
-            ..
-        } if tier == BarrierKind::All => {
-            super::marci::BodyguardBarrier::absorb(bodyguard, held.source, target, taken)
-        }
+    let absorbed = if tier == BarrierKind::All
+        && let Some(soaked) =
+            super::bex::HowlingMassState::try_absorb(bex_masses, &held.kind, target, taken)
+    {
+        soaked
+    } else {
+        match &mut held.kind {
+            ModifierKind::StatMod {
+                effect: EffectId::MARCI_BODYGUARD_BARRIER,
+                ..
+            } if tier == BarrierKind::All => {
+                super::marci::BodyguardBarrier::absorb(bodyguard, held.source, target, taken)
+            }
         ModifierKind::Spell {
             ability, amount, ..
         } if tier == BarrierKind::Magical && super::bubble::is_bubble(*ability) => {
@@ -3572,6 +3593,7 @@ fn spend_barrier(
             soak_capacity(left, &mut held.damage_fraction, taken)
         }
         _ => return taken,
+    }
     };
     taken.subtract(absorbed)
 }
@@ -4296,6 +4318,7 @@ mod tests {
                         &mut modifiers,
                         Damage::whole(125),
                         blow,
+                        &mut [],
                         &mut [],
                         &mut triggers
                     ),

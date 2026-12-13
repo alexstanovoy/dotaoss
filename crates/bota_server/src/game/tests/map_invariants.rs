@@ -628,8 +628,8 @@ fn a_hero_on_the_dire_mid_ramp_is_out_of_the_tier_one_towers_reach_and_in_it_a_s
 fn embedded_binary_maps_decode_completely_and_cover_every_cell() {
     let dota = crate::game::decode_map_blob(crate::game::DOTA_MAP_BYTES, rules::TREE_LANE_CLEAR)
         .expect("dota_map.bin decodes");
-    assert_eq!(dota.terrain_rle.len(), 8072);
-    assert_eq!(dota.trees.len(), 2394);
+    assert_eq!(dota.terrain_rle.len(), 8063);
+    assert_eq!(dota.trees.len(), 2405);
     assert_eq!(dota.fow_blockers.len(), 11);
     assert_eq!(
         dota.fow_blockers.iter().map(|w| w.len()).sum::<usize>(),
@@ -782,8 +782,8 @@ fn dota_tree_statics_preserve_every_imported_source_identity_without_lane_or_bas
     );
     assert_eq!(
         expected.len(),
-        2394,
-        "build6997 active ent_dota_tree entity count"
+        2405,
+        "build 7029 active ent_dota_tree entity count"
     );
 }
 

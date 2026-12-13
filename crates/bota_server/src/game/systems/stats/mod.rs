@@ -276,14 +276,20 @@ pub fn derive_stats(mut cx: StatsCx<'_>) {
         .then(|| cx.entities.iter())
         .into_iter()
         .flatten();
+    let mut bex_horrors = Vec::new();
     for entity in cx.only.into_iter().flatten().copied().chain(all) {
-        if let Some(Def(kind)) = cx.def.get(entity) {
-            derive_one(&mut cx, entity, kind);
+        if let Some(Def(kind)) = cx.def.get(entity)
+            && derive_one(&mut cx, entity, kind)
+        {
+            bex_horrors.push(entity);
         }
+    }
+    for horror in bex_horrors {
+        super::bex::apply_bex_horror_shared_resistances(cx.modifiers, cx.stats, horror);
     }
 }
 
-fn derive_one(cx: &mut StatsCx<'_>, entity: Entity, kind: &'static UnitDef) {
+fn derive_one(cx: &mut StatsCx<'_>, entity: Entity, kind: &'static UnitDef) -> bool {
     let journey = cx
         .lairs
         .iter()
@@ -300,7 +306,9 @@ fn derive_one(cx: &mut StatsCx<'_>, entity: Entity, kind: &'static UnitDef) {
         state.now.magic_resist_bp,
         state.now.immunity_magic_resist_bp,
     );
+    let is_bex_horror = super::bex::post_derive_bex_stats(&mut state.now, state.modifiers);
     state.cx.stats.insert_untracked(entity, state.now);
+    is_bex_horror
 }
 
 // BAT follows the rules in their original settlement order. A form or an

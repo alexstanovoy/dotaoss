@@ -37,6 +37,9 @@ pub struct EffectStat {
     /// A cut of the healing and regeneration the wearer receives, in basis points: Withering
     /// Mist's, which deepens as the wearer's health runs low.
     pub restoration_cut_bp: i32,
+    /// Magic resistance delta finer than [`StatDelta::magic_resist_pct`], in basis points
+    /// (negative reduces magic resistance multiplicatively, e.g. `-20` = `-0.2%`).
+    pub magic_resist_bp: i32,
 }
 
 impl EffectStat {
@@ -50,6 +53,7 @@ impl EffectStat {
         strength: Fixed::ZERO,
         slow_resist_bp: 0,
         restoration_cut_bp: 0,
+        magic_resist_bp: 0,
     };
 
     /// A change whole points hold.
