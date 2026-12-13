@@ -1,9 +1,6 @@
-use super::*;
-use crate::ReplayStatus;
-#[cfg(feature = "ui")]
-use crate::Source;
 use crate::session::tests::{test_match_info, view_at};
-use bota_proto::{ReplayHeader, ReplayRecord, WorldView, encode_frame_to_vec};
+use bota_proto::{ReplayHeader, ReplayRecord, ServerMsg, WorldView, encode_frame_to_vec};
+use bota_replay::reader::{ReplayPlayer, ReplayStatus};
 
 fn match_start() -> ReplayRecord {
     ReplayRecord::Msg(ServerMsg::MatchStart {
@@ -33,41 +30,22 @@ fn wire(records: impl IntoIterator<Item = ReplayRecord>) -> Vec<u8> {
 }
 
 #[test]
-fn byte_backed_player_is_send_and_plays_on_a_headless_clock() {
-    use std::io::ErrorKind;
-    fn sendable_source(player: impl MatchSource + Send + 'static) -> Box<dyn MatchSource + Send> {
-        Box::new(player)
+fn a_reader_can_be_sent_to_a_worker_and_stops_at_the_requested_tick() {
+    fn sendable<T: Send + 'static>(reader: T) -> T {
+        reader
     }
-
-    let player = ReplayPlayer::from_bytes(wire([match_start(), snapshot(0), snapshot(1)]));
-    let mut source = sendable_source(player);
-    let mut out = Vec::new();
-    assert_eq!(source.status(), SourceStatus::Replay(ReplayStatus::Loading));
-    source.poll(Duration::ZERO, &mut out);
-    assert_eq!(out.len(), 2);
-    assert_eq!(
-        source
-            .send(&bota_proto::ClientMsg::Pong)
-            .unwrap_err()
-            .kind(),
-        ErrorKind::Unsupported
-    );
-    source.playback().unwrap().set_paused(true);
-    source.poll(Duration::from_secs(1), &mut out);
-    assert_eq!(source.status(), SourceStatus::Replay(ReplayStatus::Paused));
-    assert_eq!(out.len(), 2);
-    source.playback().unwrap().advance_ticks(1);
-    source.poll(Duration::ZERO, &mut out);
-    assert_eq!(
-        out.pop(),
-        Some(ServerMsg::Snapshot {
-            view: snapshot_view(1)
-        })
-    );
-    assert_eq!(
-        source.status(),
-        SourceStatus::Replay(ReplayStatus::Finished)
-    );
+    let mut player = sendable(ReplayPlayer::from_bytes(wire([
+        match_start(),
+        snapshot(0),
+        snapshot(1),
+    ])));
+    assert_eq!(player.status(), ReplayStatus::Loading);
+    assert_eq!(player.read_through(0), [match_start(), snapshot(0)]);
+    assert!(player.read_through(0).is_empty());
+    assert!(!player.finished());
+    assert_eq!(player.read_through(1), [snapshot(1)]);
+    assert_eq!(player.status(), ReplayStatus::Finished);
+    assert!(player.read_through(u32::MAX).is_empty());
 }
 
 #[test]
@@ -117,7 +95,6 @@ fn a_seat_accepts_projected_snapshots_and_events_from_replay() {
     );
 }
 
-#[cfg(feature = "ui")]
 fn tick_records(tick: u32) -> Vec<ReplayRecord> {
     use bota_proto::{EventKind, Order, SlotId, SlotOrder, Target, Team};
 
@@ -151,39 +128,27 @@ fn tick_records(tick: u32) -> Vec<ReplayRecord> {
     ]
 }
 
-#[cfg(feature = "ui")]
 #[test]
-fn stepping_delivers_orders_to_the_app_in_the_same_batch_as_their_events() {
-    use crate::App;
-
+fn a_consumers_step_delivers_the_orders_and_events_of_one_tick_together() {
     let mut records = vec![match_start()];
     records.extend(tick_records(0));
     records.extend(tick_records(1));
-    let player = ReplayPlayer::from_bytes(wire(records));
-    let mut app = App::new(Source::Replay(Box::new(player)));
-    for message in app.source.poll(0.0) {
-        app.handle(message);
+    let mut player = ReplayPlayer::from_bytes(wire(records));
+    let mut seat = crate::Seat::watching(crate::SessionOptions::default());
+    for message in player.read_messages_through(0) {
+        seat.ingest(message, &mut ()).unwrap();
     }
-    for message in app.source.poll(0.0) {
-        app.handle(message);
+    assert_eq!(seat.session().unwrap().current().unwrap().tick, 0);
+    let batch = player.read_messages_through(1);
+    assert!(matches!(&batch[..], [
+        ServerMsg::Snapshot {view},
+        ServerMsg::Events {tick:1, events},
+        ServerMsg::Orders {tick:1, orders},
+    ] if view.tick == 1 && events.len() == 1 && orders.len() == 1));
+    for message in batch {
+        seat.ingest(message, &mut ()).unwrap();
     }
-    let Source::Replay(player) = &mut app.source else {
-        unreachable!()
-    };
-    player.paused = true;
-    player.advance_ticks(1.0);
-
-    for message in app.source.poll(60.0) {
-        app.handle(message);
-    }
-
-    assert!(
-        !app.lost,
-        "{:?}",
-        app.feed.iter().map(|l| l.kind.clone()).collect::<Vec<_>>()
-    );
-    assert_eq!(app.view().unwrap().tick, 1);
-    assert_eq!(app.shown_orders.len(), 1);
-    assert_eq!(app.shown_orders[0].tick, 1);
-    assert_eq!(app.feed.len(), 2);
+    let session = seat.session().unwrap();
+    assert_eq!(session.current().unwrap().tick, 1);
+    assert_eq!(session.recent_events().len(), 2);
 }

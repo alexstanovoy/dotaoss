@@ -3,10 +3,11 @@
 
 pub mod lobby;
 
+use bota_core::rules;
 use bota_proto::{ClientMsg, HeroId, Role, SeatKey};
 use bota_wire::{Build, ClientConfig, Greeting, HandshakeError, Transport};
 
-use crate::handshake::{Lobby, Seated, validate_name};
+use crate::lobby::{Lobby, Seated};
 use crate::session::SessionError;
 
 impl bota_wire::latency::OrderDelaySource for crate::ClientSession {
@@ -24,6 +25,20 @@ impl Build for Rules {
             full: bota_core::Catalogue::FULL.prefix(),
             prefix: |wire| bota_core::spoken_items(wire).map(|items| items.prefix()),
         }
+    }
+}
+
+/// A name the server would show as it is (cut to its length): 1 to
+/// [`rules::MAX_ANNOUNCED_NAME_BYTES`] bytes, trimmed, of text that keeps
+/// the chat's character rules ([`bota_core::name_fault`]).
+fn validate_name(name: &str) -> std::io::Result<()> {
+    match bota_core::name_fault(name) {
+        None => Ok(()),
+        Some(fault) => Err(std::io::Error::other(format!(
+            "client name {name:?} is unfit ({fault:?}): 1 to {} bytes, trimmed, without \
+control, bidi or invisible characters",
+            rules::MAX_ANNOUNCED_NAME_BYTES
+        ))),
     }
 }
 

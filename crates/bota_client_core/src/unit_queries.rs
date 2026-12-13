@@ -190,23 +190,18 @@ pub fn observed_incoming_damage(
     }
 }
 
-#[cfg(all(test, feature = "ui"))]
+#[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ui::tests::a_unit;
-    use bota_proto::{EntityId, Fixed, Vec2};
+    use crate::session::tests::unit_row;
+    use bota_proto::{Fixed, Vec2};
 
     fn creep(idx: u32, team: Team, by: i32) -> UnitView {
-        let model = a_unit();
-        UnitView {
-            id: EntityId { idx, generation: 1 },
-            kind: UnitKind::CreepMelee,
-            team,
-            pos: model.pos + Vec2::from_ints(by, 0),
-            hero: None,
-            owner: None,
-            ..model
-        }
+        let mut creep = unit_row(idx, UnitKind::CreepMelee, 600);
+        creep.team = team;
+        creep.pos += Vec2::from_ints(by, 0);
+        creep.owner = None;
+        creep
     }
 
     fn found(actor: &UnitView, around: &[UnitView], enemies: bool) -> Vec<u32> {

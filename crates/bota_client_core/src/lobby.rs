@@ -1,8 +1,7 @@
-//! The match session checks a welcome against its own game data and the
-//! seat's picks. Wire transport never depends on the catalogue or rules.
+//! Facts from the lobby, including the terms a seated match must satisfy.
 
 use crate::session::SessionError;
-use bota_core::{Catalogue, rules};
+use bota_core::Catalogue;
 use bota_proto::{HeroId, LobbySlot, MatchInfo, PickPhase, PlayerId, ServerMsg, SlotId, TickMode};
 
 pub use bota_wire::Seated;
@@ -108,19 +107,5 @@ impl Lobby {
             mode: self.mode?,
             hero: None,
         })
-    }
-}
-
-/// A name the server would show as it is (cut to its length): 1 to
-/// [`rules::MAX_ANNOUNCED_NAME_BYTES`] bytes, trimmed, of text that keeps
-/// the chat's character rules ([`bota_core::name_fault`]).
-pub(crate) fn validate_name(name: &str) -> std::io::Result<()> {
-    match bota_core::name_fault(name) {
-        None => Ok(()),
-        Some(fault) => Err(std::io::Error::other(format!(
-            "client name {name:?} is unfit ({fault:?}): 1 to {} bytes, trimmed, without \
-control, bidi or invisible characters",
-            rules::MAX_ANNOUNCED_NAME_BYTES
-        ))),
     }
 }

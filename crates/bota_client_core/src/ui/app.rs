@@ -9,7 +9,7 @@ use bota_proto::{
 };
 
 use crate::commands::CommandError;
-use crate::handshake::Lobby;
+use crate::lobby::Lobby;
 use crate::match_static::MatchStatic;
 use crate::orders::IssuedOrder;
 use crate::seat::Seat;
@@ -19,7 +19,7 @@ use crate::session::{
 use crate::ui::chat::Chat;
 use crate::ui::derive::Derived;
 use crate::ui::smooth::Smooth;
-use crate::{LinkEnd, MatchSource, Source};
+use crate::{LinkEnd, Source};
 
 /// An absence of the app from its link shorter than this is no reason to name.
 const AWAY_NOTICE: std::time::Duration = std::time::Duration::from_secs(10);
@@ -35,7 +35,9 @@ impl Source {
 
     /// Sends upstream when live. A failed send is reported by the connection check.
     pub fn send(&mut self, msg: &ClientMsg) {
-        let _ = MatchSource::send(self, msg);
+        if let Source::Live(link) = self {
+            let _ = link.send(msg);
+        }
     }
 }
 

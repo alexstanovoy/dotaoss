@@ -1679,7 +1679,16 @@ mod leak_tests {
         let expected = Err(SessionError::Stream(
             "a side's view tells what the other side keeps to itself",
         ));
-        let cases: [LeakCase; 14] = [
+        let cases: [LeakCase; 16] = [
+            ("enemy.buyback", |v| {
+                v.players[1].buyback = Some(bota_proto::BuybackView::default())
+            }),
+            ("enemy.zero_creep_score", |v| {
+                v.players[1].creep_score = Some(CreepScore {
+                    last_hits: 0,
+                    denies: 0,
+                })
+            }),
             ("enemy.xp", |v| v.players[1].xp = 120),
             ("enemy.death_cost", |v| v.players[1].death_cost = Some(10)),
             ("enemy.death_time", |v| v.players[1].death_time = Some(300)),
@@ -1731,6 +1740,73 @@ mod leak_tests {
             attribute_bonus: 0,
             may_learn,
             may_learn_attribute_bonus,
+        }
+    }
+
+    #[test]
+    fn an_enemy_buyback_tick_and_glyph_activity_are_public_but_charge_and_cooldown_are_private() {
+        for (ready_after, charges, allowed) in [
+            (None, None, true),
+            (Some(0), None, false),
+            (None, Some(2), false),
+        ] {
+            let mut view = clean_view();
+            view.tick = 20;
+            view.players[1].bought_back_at = Some(7);
+            view.glyphs.push(GlyphView {
+                team: Team::Dire,
+                active_for: 0,
+                ready_after,
+                charges,
+            });
+            let expected = if allowed {
+                Ok(())
+            } else {
+                Err(SessionError::Stream(
+                    "a side's view tells what the other side keeps to itself",
+                ))
+            };
+            assert_eq!(validate_snapshot(&view), expected);
+        }
+    }
+
+    #[test]
+    fn a_missile_that_looks_as_something_other_than_what_let_it_go_is_refused() {
+        use bota_proto::{AbilityId, Angle, Inflictor, ProjectileModel, ProjectileView, Vec2};
+        let shot = |team, inflictor, model| ProjectileView {
+            id: EntityId {
+                idx: 40,
+                generation: 0,
+            },
+            pos: Vec2::from_ints(5000, 5000),
+            facing: Angle::default(),
+            team,
+            source: None,
+            target: None,
+            inflictor,
+            seen_by: None,
+            model,
+            disjointable: false,
+            homing: false,
+        };
+        let creep = Some(ProjectileModel::RangedCreep);
+        let spell = Some(Inflictor::Ability(AbilityId::REQUIEM));
+        for (missile, lost) in [
+            (shot(Team::Dire, None, creep), false),
+            (shot(Team::Dire, spell, None), false),
+            (shot(Team::Dire, spell, creep), true),
+            (shot(Team::Neutral, None, creep), true),
+        ] {
+            let mut view = clean_view();
+            view.projectiles.push(missile);
+            let expected = if lost {
+                Err(SessionError::Stream(
+                    "a missile looks as something other than what let it go",
+                ))
+            } else {
+                Ok(())
+            };
+            assert_eq!(validate_snapshot(&view), expected, "{missile:?}");
         }
     }
 

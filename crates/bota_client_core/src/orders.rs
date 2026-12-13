@@ -1,7 +1,7 @@
 //! The orders a client gives: what it asked for, what went out on the wire,
 //! and what stands after the server's answers.
 
-use bota_proto::{EntityId, ItemSlot, ItemView, Order, Target, UnitView};
+use bota_proto::{EntityId, ItemSlot, Order, Target, UnitView};
 
 use crate::session::{ClientSession, SessionError};
 
@@ -443,14 +443,7 @@ const fn is_standing(order: Order) -> bool {
     )
 }
 
-/// The item a unit holds in a slot, the scroll slot included.
-pub(crate) fn item_in(unit: &UnitView, slot: ItemSlot) -> Option<&ItemView> {
-    if slot == ItemSlot::TOWN_PORTAL {
-        unit.town_portal.as_ref()
-    } else {
-        unit.items.get(usize::from(slot.0))?.as_ref()
-    }
-}
+pub(crate) use crate::order_legality::item_in;
 
 /// Whether an order ends its body's standing move or attack by
 /// [`bota_core::ends_standing_order`], reading the ability or item in the slot
@@ -552,7 +545,9 @@ mod tests {
     }
 
     #[test]
-    fn explicit_own_hero_id_matches_none_for_local_waits_and_ends_body() {
+    fn explicit_hero_item_orders_use_the_same_reported_waits_and_body_as_implicit_orders() {
+        use crate::order_legality::{Verdict, item_readiness};
+        use bota_proto::RejectReason;
         let mut session = crate::ClientSession::seat(
             crate::MatchStatic::new(&crate::session::tests::test_match_info()).unwrap(),
             bota_proto::SlotId(0),
@@ -582,7 +577,14 @@ mod tests {
             sell_price: None,
         };
         hero.town_portal = Some(tp);
-        hero.items = vec![None, None, None, None, None, None, Some(tp)];
+        let blink = bota_proto::ItemView {
+            id: bota_proto::ItemId::BLINK_DAGGER,
+            charges: None,
+            aim: Some(bota_proto::Aim::Point),
+            mana_cost: 0,
+            ..tp
+        };
+        hero.items = vec![None, None, None, None, None, None, Some(blink)];
         hero.neutral = Some(bota_proto::NeutralEquipmentView {
             artifact: bota_proto::ItemId::BLINK_DAGGER,
             enchantment: None,
@@ -601,10 +603,12 @@ mod tests {
             },
             queue: false,
         };
+        let sent = session.issue(explicit_tp).unwrap();
+        assert_eq!(sent.unit, Some(hero.id));
+        assert_eq!(sent.order, explicit_tp.order);
         assert_eq!(
-            crate::readiness::wait_started_by(&session, explicit_tp),
-            Some(ControlledUnit::Hero),
-            "explicit own hero id must start Hero shared wait"
+            ends_body(&session, explicit_tp),
+            ends_body(&session, IssuedOrder::hero(explicit_tp.order))
         );
 
         let explicit_neutral = IssuedOrder {
@@ -635,14 +639,33 @@ mod tests {
             },
             queue: false,
         };
-        session.issue(explicit_swap).unwrap();
-        assert!(
-            session
-                .waits()
-                .mute_left(ControlledUnit::Hero, ItemSlot(0), 11)
-                .unwrap_or(0)
-                > 0,
-            "explicit own hero id swap from backpack must start Hero mute prediction"
+        let swap = session.issue(explicit_swap).unwrap();
+        assert_eq!(swap.unit, Some(hero.id));
+        assert_eq!(session.own_hero().unwrap().items[0], None);
+        assert_eq!(session.own_hero().unwrap().town_portal, Some(tp));
+
+        session.ingest_events(sent.seen, &[], &mut ()).unwrap();
+        hero.items.swap(6, 0);
+        hero.items[0].as_mut().unwrap().mute_left = 1;
+        hero.town_portal.as_mut().unwrap().cooldown_left = 1;
+        session
+            .ingest_snapshot(
+                crate::session::tests::view_at(sent.seen + 1, vec![hero]),
+                &mut (),
+            )
+            .unwrap();
+        let body = session.own_hero().unwrap();
+        assert_eq!(
+            item_readiness(
+                body,
+                ItemSlot::TOWN_PORTAL,
+                body.town_portal.as_ref().unwrap()
+            ),
+            Verdict::Illegal(RejectReason::OnCooldown)
+        );
+        assert_eq!(
+            item_readiness(body, ItemSlot(0), body.items[0].as_ref().unwrap()),
+            Verdict::Illegal(RejectReason::NotReady)
         );
     }
 

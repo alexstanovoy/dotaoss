@@ -2,13 +2,15 @@
 //! lacks to build one, and whether a purchase fits, all by bota_core's rules, the ones the
 //! server buys by.
 
+#[cfg(feature = "ui")]
 mod quickbuy;
+#[cfg(feature = "ui")]
 pub use quickbuy::{MAX_QUICK_BUY_TARGETS, QuickBuyQueue};
 #[cfg(test)]
 mod tests;
 
 use bota_core::{
-    Berth, Catalogue, PurchaseCarrier, PurchaseContext, Shelf, hero_def, place_shop_purchase,
+    Berth, Catalogue, PurchaseCarrier, PurchaseContext, Shelf, hero_def, place_shop_purchase_into,
     purchase_pool, purchase_stock_available, shop_access, sold,
 };
 use bota_proto::{
@@ -52,7 +54,7 @@ impl PurchaseAvailability {
 
 /// Every item the shop of a match on `catalogue` sells, in id order: neither retired nor
 /// unbuyable, and in the catalogue ([`MatchStatic::catalogue`](crate::MatchStatic::catalogue)).
-pub fn sold_items(catalogue: bota_core::Catalogue) -> impl Iterator<Item = ItemId> {
+pub fn sold_items(catalogue: Catalogue) -> impl Iterator<Item = ItemId> {
     catalogue.sold_items()
 }
 
@@ -110,6 +112,7 @@ pub fn price_of(item: ItemId, held: &[ItemId], primary: Option<Attribute>) -> (i
 }
 
 /// Starting gold left after paying for each queued purchase in order.
+#[cfg(feature = "ui")]
 pub fn gold_after_queue(
     queued: impl IntoIterator<Item = ItemId>,
     primary: Option<Attribute>,
@@ -124,6 +127,7 @@ pub fn gold_after_queue(
 }
 
 /// Whether a purchase fits the tactical-phase budget and the lobby's catalogue.
+#[cfg(feature = "ui")]
 pub fn tactical_purchase_availability(
     catalogue: Catalogue,
     item: ItemId,
@@ -145,6 +149,41 @@ pub fn tactical_purchase_availability(
     }
 }
 
+/// The remaining purchase cost and parts, with the buyer's current shop access.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Quote {
+    pub gold: i32,
+    pub parts: Vec<ItemId>,
+    pub access: bota_core::ShopAccess,
+}
+
+/// A price is available only for a seat and an item sold in this match.
+/// The quote does not reserve gold, stock or inventory space.
+pub fn quote(session: &crate::ClientSession, item: ItemId) -> Option<Quote> {
+    let view = session.current()?;
+    let player = session.own_player()?;
+    let statics = session.statics();
+    statics.catalogue().sold(item)?;
+    let parts = purchase_parts(view, player, item);
+    let context = purchase_context(view, player, statics);
+    Some(Quote {
+        gold: purchase_cost(&parts, statics.metadata().rules.free_purchases),
+        parts,
+        access: bota_core::ShopAccess {
+            base: at_home_shop(&context) || context.respawning,
+            secret: secret_shop_accessible(&context),
+        },
+    })
+}
+
+fn purchase_parts(view: &WorldView, player: &PlayerView, item: ItemId) -> Vec<ItemId> {
+    missing_for(item, &held_items(view, player), primary_of(player))
+}
+
+pub(crate) fn purchase_cost(parts: &[ItemId], free: bool) -> i32 {
+    if free { 0 } else { parts_price(parts) }
+}
+
 /// Predicts whether the buyer can receive and pay for a purchase on this snapshot.
 pub fn purchase_availability(
     view: &WorldView,
@@ -164,7 +203,7 @@ pub(crate) fn purchase_availability_for_team(
 ) -> PurchaseAvailability {
     use PurchaseAvailability::*;
     let catalogue = statics.catalogue();
-    let parts = missing_for(item, &held_items(view, player), primary_of(player));
+    let parts = purchase_parts(view, player, item);
     let affordable = statics.metadata().rules.free_purchases
         || player.gold.is_none_or(|gold| parts_price(&parts) <= gold);
     match bota_core::purchase_order_of_checks(
@@ -173,7 +212,7 @@ pub(crate) fn purchase_availability_for_team(
         player.upgrades,
         &parts,
         affordable,
-        || place_purchase_parts(view, player, statics, &parts).map(|_| ()),
+        || place_parts(player, &parts, &purchase_context(view, player, statics)),
         || {
             purchase_stock_available(&parts, |part| {
                 view.stock
@@ -205,30 +244,20 @@ pub fn purchase_fits(
     statics: &MatchStatic,
     item: ItemId,
 ) -> bool {
-    purchase_placement(view, p, statics, item).is_ok()
+    let parts = purchase_parts(view, p, item);
+    place_parts(p, &parts, &purchase_context(view, p, statics)).is_ok()
 }
 
-pub(crate) fn purchase_placement(
-    view: &WorldView,
-    p: &PlayerView,
-    statics: &MatchStatic,
-    item: ItemId,
-) -> Result<Vec<Berth>, RejectReason> {
-    let parts = missing_for(item, &held_items(view, p), primary_of(p));
-    place_purchase_parts(view, p, statics, &parts)
-}
-
-fn place_purchase_parts(
-    view: &WorldView,
-    p: &PlayerView,
-    statics: &MatchStatic,
+pub(crate) fn place_parts(
+    player: &PlayerView,
     parts: &[ItemId],
-) -> Result<Vec<Berth>, RejectReason> {
-    if p.stash.is_none() {
+    context: &PurchaseContext<'_, ItemView>,
+) -> Result<(), RejectReason> {
+    if player.stash.is_none() {
         return Err(RejectReason::InventoryFull);
     }
-    let context = purchase_context(view, p, statics);
-    place_shop_purchase(p.slot, parts, &context)
+    let mut berths = [Berth::Bag(0); bota_core::MAX_PURCHASE_TREE];
+    place_shop_purchase_into(player.slot, parts, context, &mut berths).map(|_| ())
 }
 
 /// A living hero can reach the stash from either base. A hero in normal respawn
@@ -381,10 +410,17 @@ pub(crate) fn purchase_carrier<'a>(
             town_portal: (unit.kind == UnitKind::Hero).then_some(&unit.town_portal),
             combines: true,
         },
-        shops: if unit.kind == UnitKind::Courier {
-            bota_core::courier_shop_access(geometry, unit.pos, unit.bound)
-        } else {
-            shop_access(geometry, unit.pos, unit.bound)
-        },
+        shops: carrier_access(unit, geometry),
     })
+}
+
+pub(crate) fn carrier_access(
+    unit: &UnitView,
+    geometry: &impl bota_core::ShopGeometry,
+) -> bota_core::ShopAccess {
+    if unit.kind == UnitKind::Courier {
+        bota_core::courier_shop_access(geometry, unit.pos, unit.bound)
+    } else {
+        shop_access(geometry, unit.pos, unit.bound)
+    }
 }

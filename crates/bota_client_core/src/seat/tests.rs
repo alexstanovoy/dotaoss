@@ -1,39 +1,12 @@
-use bota_proto::{
-    HeroId, MapId, MatchInfo, ObjectiveSet, Pick, RuneSet, ServerMsg, SlotId, Team, TickMode, Vec2,
-};
+use bota_proto::{HeroId, MapId, MatchInfo, Pick, ServerMsg, SlotId, Team, TickMode, Vec2};
 
 use super::Seat;
 use crate::session::{IngestError, Ingested, SessionError, SessionOptions};
 
 fn info(trees: Vec<Vec2>) -> MatchInfo {
     MatchInfo {
-        match_id: 1,
-        map: MapId(0),
-        tick_rate: 30,
         trees,
-        terrain_cells: 128,
-        terrain_rle: vec![(16384, 0x80)],
-        opaque_cells: Vec::new(),
-        mode: TickMode::Lockstep,
-        picks: vec![Pick {
-            slot: SlotId(0),
-            team: Team::Radiant,
-            hero: HeroId::PUDGE,
-        }],
-        shop: Vec::new(),
-        fountains: [Vec2::ZERO; 2],
-        secret_shops: Vec::new(),
-        neutral_items: false,
-        cheats: false,
-        catalogue: bota_core::Catalogue::FULL.prefix(),
-        rules: bota_proto::MatchRules {
-            pregame_ticks: 0,
-            shop_range: 0,
-            objectives: ObjectiveSet::NONE,
-            runes: RuneSet::NONE,
-            universal_shop: false,
-            ..bota_core::rules_for(MapId(0), bota_proto::RulePreset::SoloMid)
-        },
+        ..crate::session::tests::test_match_info()
     }
 }
 
@@ -515,4 +488,72 @@ fn a_stream_error_ends_the_stream_before_a_later_valid_snapshot() {
         refusal(&mut broken, later),
         "server stream already broke the match rules"
     );
+}
+
+#[test]
+fn a_lobby_past_its_bounds_breaks_the_stream_and_is_not_kept() {
+    let row = |slot: u8, name: String| bota_proto::LobbySlot {
+        slot: SlotId(slot),
+        team: Team::Radiant,
+        name,
+        role: None,
+        hero: None,
+        ready: false,
+    };
+    let state = |slots| bota_proto::ServerMsg::LobbyState {
+        slots,
+        same_heroes: true,
+        pick: bota_proto::PickPhase::Waiting,
+        heroes: Vec::new(),
+        catalogue: bota_core::Catalogue::FULL.prefix(),
+    };
+    let crowded = (0..=crate::MAX_SEATS as u8)
+        .map(|slot| row(slot, "seat".to_owned()))
+        .collect();
+    let long = vec![row(
+        0,
+        "n".repeat(bota_core::rules::MAX_SHOWN_NAME_BYTES + 1),
+    )];
+    let lobby = |heroes| ServerMsg::LobbyState {
+        slots: Vec::new(),
+        same_heroes: true,
+        pick: bota_proto::PickPhase::Waiting,
+        heroes,
+        catalogue: bota_core::Catalogue::FULL.prefix(),
+    };
+    let every: Vec<_> = (0..bota_core::HEROES.len() as u16).map(HeroId).collect();
+    let mut seat = Seat::watching(SessionOptions::default());
+    let all = lobby(every.clone());
+    assert_eq!(
+        seat.ingest(all.clone(), &mut ()),
+        Ok(Ingested::Passed(Box::new(all)))
+    );
+    for (msg, field, limit) in [
+        (state(crowded), "LobbyState.slots", crate::MAX_SEATS),
+        (
+            state(long),
+            "LobbySlot.name",
+            bota_core::rules::MAX_SHOWN_NAME_BYTES,
+        ),
+        (
+            lobby(vec![HeroId::PUDGE; every.len() + 1]),
+            "LobbyState.heroes",
+            every.len(),
+        ),
+    ] {
+        let mut seat = Seat::watching(SessionOptions::default());
+        assert_eq!(
+            seat.ingest(msg, &mut ()),
+            Err(IngestError::Session(SessionError::LimitExceeded {
+                field,
+                actual: limit + 1,
+                limit
+            }))
+        );
+        assert!(seat.session().is_none());
+        assert_eq!(
+            refusal(&mut seat, welcome()),
+            "server stream already broke the match rules"
+        );
+    }
 }

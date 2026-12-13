@@ -103,58 +103,22 @@ pub(crate) fn restated(event: &EventKind) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use bota_proto::{
-        EventKind, HeroId, ItemId, MapId, MatchInfo, NeutralCraftingView, NeutralEnchantmentView,
-        ObjectiveSet, Pick, RuneSet, SlotId, Team, TickMode, Vec2,
-    };
+    use bota_proto::{EventKind, ItemId, NeutralCraftingView, NeutralEnchantmentView, SlotId};
 
     use crate::{
-        AckPolicy, ClientSession, MatchStatic, SessionOptions,
+        ClientSession, MatchStatic, SessionOptions,
         order_legality::{UnknownReason, Verdict},
+        session::tests::test_match_info,
     };
 
     #[test]
     fn can_craft_neutral_before_first_snapshot_is_unknown_even_after_crafting_event() {
-        let info = MatchInfo {
-            match_id: 1,
-            map: MapId(0),
-            tick_rate: 30,
-            trees: Vec::new(),
-            terrain_cells: 1,
-            terrain_rle: vec![(1, 0x80)],
-            opaque_cells: Vec::new(),
-            mode: TickMode::Lockstep,
-            picks: vec![Pick {
-                slot: SlotId(0),
-                team: Team::Radiant,
-                hero: HeroId::SHADOW_FIEND,
-            }],
-            shop: Vec::new(),
-            fountains: [Vec2::ZERO; 2],
-            secret_shops: Vec::new(),
-            cheats: false,
-            catalogue: bota_core::Catalogue::FULL.prefix(),
-            neutral_items: true,
-            rules: bota_proto::MatchRules {
-                pregame_ticks: 900,
-                shop_range: 0,
-                objectives: ObjectiveSet::NONE,
-                runes: RuneSet::NONE,
-                universal_shop: false,
-                ..bota_core::rules_for(MapId(0), bota_proto::RulePreset::SoloMid)
-            },
-        };
+        let mut info = test_match_info();
+        info.neutral_items = true;
         let statics = MatchStatic::new(&info).expect("statics");
-        let mut session = ClientSession::seat(
-            statics,
-            SlotId(0),
-            None,
-            SessionOptions {
-                ack: AckPolicy::Never,
-                ..SessionOptions::default()
-            },
-        )
-        .expect("session");
+        let mut session =
+            ClientSession::seat(statics.clone(), SlotId(0), None, SessionOptions::default())
+                .unwrap();
 
         // Before any snapshot or event arrives, legality is Unknown(HiddenState).
         assert_eq!(
@@ -162,26 +126,32 @@ mod tests {
             Verdict::Unknown(UnknownReason::HiddenState)
         );
 
-        // Even if NeutralCrafting state is populated while `current` snapshot is still None,
-        // the match clock is unknown — must NOT answer Illegal(NeutralTierLocked).
-        session.neutral.take(
-            &[EventKind::NeutralCrafting(Box::new(NeutralCraftingView {
-                slot: SlotId(0),
-                madstone: 6,
-                madstone_cap: Some(6),
-                crafted_tier: 0,
-                recrafts: 0,
-                offer_tier: Some(1),
-                craft_cost: Some(6),
-                artifacts: vec![ItemId(164)],
-                enchantments: vec![NeutralEnchantmentView {
-                    item: ItemId(176),
-                    level: 1,
-                }],
-            }))],
-            None,
-            None,
-        );
+        let events = &[EventKind::NeutralCrafting(Box::new(NeutralCraftingView {
+            slot: SlotId(0),
+            madstone: 6,
+            madstone_cap: Some(6),
+            crafted_tier: 0,
+            recrafts: 0,
+            offer_tier: Some(1),
+            craft_cost: Some(6),
+            artifacts: vec![ItemId(164)],
+            enchantments: vec![NeutralEnchantmentView {
+                item: ItemId(176),
+                level: 1,
+            }],
+        }))];
+        // A seat requires a snapshot first. A replay can disclose an offer before one.
+        let error = session.ingest_events(1, events, &mut ()).unwrap_err();
+        assert!(matches!(
+            error,
+            crate::IngestError::Session(crate::SessionError::Stream(
+                "server Events did not complete the pending snapshot tick"
+            ))
+        ));
+        assert_eq!(session.my_neutral_crafting(), None);
+        let mut session = ClientSession::spectator(statics, SessionOptions::default());
+        session.ingest_events(1, events, &mut ()).unwrap();
+        assert_eq!(session.neutral_crafting(SlotId(0)).unwrap().madstone, 6);
         assert_eq!(
             session.can_craft_neutral(0, 0),
             Verdict::Unknown(UnknownReason::HiddenState),
@@ -191,46 +161,9 @@ mod tests {
 
     #[test]
     fn can_use_neutral_when_disabled_returns_neutral_items_disabled() {
-        let info = MatchInfo {
-            match_id: 1,
-            map: MapId(0),
-            tick_rate: 30,
-            trees: Vec::new(),
-            terrain_cells: 1,
-            terrain_rle: vec![(1, 0x80)],
-            opaque_cells: Vec::new(),
-            mode: TickMode::Lockstep,
-            picks: vec![Pick {
-                slot: SlotId(0),
-                team: Team::Radiant,
-                hero: HeroId::SHADOW_FIEND,
-            }],
-            shop: Vec::new(),
-            fountains: [Vec2::ZERO; 2],
-            secret_shops: Vec::new(),
-            cheats: false,
-            catalogue: bota_core::Catalogue::FULL.prefix(),
-            neutral_items: false,
-            rules: bota_proto::MatchRules {
-                pregame_ticks: 900,
-                shop_range: 0,
-                objectives: ObjectiveSet::NONE,
-                runes: RuneSet::NONE,
-                universal_shop: false,
-                ..bota_core::rules_for(MapId(0), bota_proto::RulePreset::SoloMid)
-            },
-        };
-        let statics = MatchStatic::new(&info).expect("statics");
-        let session = ClientSession::seat(
-            statics,
-            SlotId(0),
-            None,
-            SessionOptions {
-                ack: AckPolicy::Never,
-                ..SessionOptions::default()
-            },
-        )
-        .expect("session");
+        let statics = MatchStatic::new(&test_match_info()).unwrap();
+        let session =
+            ClientSession::seat(statics, SlotId(0), None, SessionOptions::default()).unwrap();
         assert_eq!(
             session.can_use_neutral(bota_proto::Target::None),
             Verdict::Illegal(bota_proto::RejectReason::NeutralItemsDisabled),

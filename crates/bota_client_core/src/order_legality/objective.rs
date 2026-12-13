@@ -150,10 +150,12 @@ fn cast_verdict(body: &UnitView, def: &AbilityDef) -> Verdict {
         return Verdict::Illegal(RejectReason::Disabled);
     }
     first_refusal(hidden_control(body, def), || {
-        Verdict::from_check(
-            !illusion(body) || has_effect(body, EffectId::VENGEANCE_HYBRID),
-            RejectReason::NotCastable,
-        )
+        let cast = bota_core::admission::CastConditions {
+            illusion: illusion(body) && !has_effect(body, EffectId::VENGEANCE_HYBRID),
+            level: 1,
+            ..Default::default()
+        };
+        bota_core::admission::cast_refusal(def, cast).map_or(Verdict::Legal, Verdict::Illegal)
     })
 }
 
@@ -193,15 +195,12 @@ fn interaction_mana(body: &UnitView, def: &AbilityDef, cheats: bool, rates_shown
         .cast_rates
         .map_or(bota_core::rules::NOMINAL_BP, |(_, mana_rate)| mana_rate)
         .max(1);
-    if has_effect(body, EffectId::LARGO_CROAK_OF_GENIUS_BUFF) {
-        // Its cut is not shown; it only lowers the cost.
-        return match mana_affordability(mana, cost_after(base, rate)) {
-            Verdict::Illegal(_) => Verdict::Unknown(UnknownReason::HiddenState),
-            verdict => verdict,
-        };
-    }
     match mana_affordability(mana, cost_after(base, rate)) {
-        Verdict::Illegal(_) if cheats && !costs_shown(body) => {
+        // A hidden cost reduction or a free cast can only lower the amount owed.
+        Verdict::Illegal(_)
+            if has_effect(body, EffectId::LARGO_CROAK_OF_GENIUS_BUFF)
+                || (cheats && !costs_shown(body)) =>
+        {
             Verdict::Unknown(UnknownReason::HiddenState)
         }
         verdict => verdict,

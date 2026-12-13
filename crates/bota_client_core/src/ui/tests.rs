@@ -6,9 +6,9 @@ use crate::ui::ChannelStops;
 use crate::ui::app::{App, CueKind, FeedKind, Killer, Tap, Victim, tap_again};
 use crate::ui::slots::{Look, Press, Slot, ability_look, decide, item_look, order_for};
 use bota_proto::{
-    AbilityId, AbilitySlot, AbilityView, AbortReason, Aim, Angle, Attributes, EntityId, EventKind,
-    Fixed, HeroId, ItemId, ItemSlot, ItemView, Order, PlayerView, SlotId, StatusFlags, Target,
-    Team, UnitKind, UnitView, Vec2, WorldView,
+    AbilityId, AbilitySlot, AbilityView, AbortReason, Aim, EntityId, EventKind, Fixed, HeroId,
+    ItemId, ItemSlot, ItemView, Order, PlayerView, SlotId, StatusFlags, Target, Team, UnitKind,
+    UnitView, Vec2, WorldView,
 };
 
 #[test]
@@ -66,107 +66,21 @@ fn the_console_turns_a_typed_line_into_a_cheat_order() {
     }
 }
 
-#[test]
-fn a_part_in_hand_comes_off_what_the_shop_asks() {
-    use crate::shop::{price_for, whole_price};
-    let parts = [ItemId::BOOTS, ItemId::GLOVES, ItemId::BELT];
-    let price = |item| whole_price(item).expect("sold");
-    let built: i32 = parts.iter().map(|part| price(*part)).sum();
-    assert_eq!(
-        price_for(ItemId::POWER_TREADS, &[], None),
-        built,
-        "with nothing in hand the parts are asked for"
-    );
-    assert_eq!(
-        price_for(ItemId::POWER_TREADS, &[ItemId::BOOTS], None),
-        built - price(ItemId::BOOTS),
-        "the boots already worn are not asked for twice"
-    );
-    assert_eq!(
-        price_for(ItemId::BOOTS, &[ItemId::BOOTS], None),
-        price(ItemId::BOOTS),
-        "but a second of what is bought whole costs the whole of it"
-    );
-    assert_eq!(
-        price_for(ItemId::POWER_TREADS, &[ItemId::POWER_TREADS], None),
-        built,
-        "and a second built one is built out of fresh parts"
-    );
-}
-
-/// A hero body with every field named.
 pub(crate) fn a_unit() -> UnitView {
     UnitView {
-        activity: Default::default(),
-        objective_ready: None,
-        deny: None,
-        barriers: Vec::new(),
-        id: EntityId {
-            idx: 3,
-            generation: 1,
-        },
-        kind: UnitKind::Hero,
-        team: Team::Radiant,
-        pos: Vec2 {
-            x: Fixed::from_int(5000),
-            y: Fixed::from_int(5000),
-        },
-        facing: Angle::default(),
-        hp: 600,
+        pos: Vec2::from_ints(5000, 5000),
         max_hp: 620,
-        mana: 300,
-        max_mana: 300,
-        move_speed: Fixed::from_int(300),
         attack_damage: 55,
         attack_damage_min: 55,
         attack_damage_max: 55,
-        hp_regen: Fixed::ZERO,
-        mana_regen: Fixed::ZERO,
-        town_portal: None,
-        neutral_creep: None,
-        cast: None,
-        queue: Vec::new(),
-        status_resist: Fixed::ZERO,
-        evasion: Fixed::ZERO,
-        hit_health: None,
-        vision_grant: None,
-        cast_rates: None,
-        gathering: None,
-        lit_for: None,
-        forced: None,
-        channel: None,
-        creep_tier: None,
-        action_phase: None,
-        seen_by: None,
         attack_range: Fixed::from_int(600),
-        attack_time: 1700,
         attack_point: 500,
-        attack_speed: 100,
-        attack_speed_fraction: 0,
-        ability_layout_epoch: 0,
-        active_item: None,
         armor: Fixed::from_int(3),
         magic_resist: Fixed::from_ratio(25, 100),
         collision: Fixed::from_int(27),
-        bound: Fixed::from_int(24),
-        vision_radius: Some(Fixed::from_int(1800)),
-        true_sight_radius: Some(Fixed::ZERO),
-        statuses: StatusFlags::default(),
-        attributes: Attributes::ZERO,
-        primary: None,
-        hero: Some(HeroId::PUDGE),
-        owner: Some(SlotId(0)),
         level: 4,
-        abilities: Vec::new(),
         items: vec![None; 9],
-        effects: Vec::new(),
-        controllable_by: None,
-        is_illusion: false,
-        model_team_override: None,
-        neutral: None,
-        control_host: None,
-        template: None,
-        summoned_by: None,
+        ..crate::session::tests::unit_row(3, UnitKind::Hero, 600)
     }
 }
 
@@ -532,235 +446,6 @@ fn owned(idx: u32, kind: UnitKind, slot: Option<SlotId>) -> UnitView {
     body.kind = kind;
     body.owner = slot;
     body
-}
-
-#[test]
-fn a_seat_is_picked_by_the_body_it_last_stood_in() {
-    let mut app = a_started_app();
-    let first = owned(1, UnitKind::Hero, Some(SlotId(0)));
-    let id = first.id;
-    app.handle(snapshot_of(
-        10,
-        vec![first],
-        vec![a_seat(SlotId(0), Some(id))],
-    ));
-    app.handle(snapshot_of(60, Vec::new(), vec![a_seat(SlotId(0), None)]));
-    assert_eq!(
-        app.body_of(SlotId(0)),
-        Some(id),
-        "the fallen body is the handle"
-    );
-    assert_eq!(
-        app.body_of(SlotId(1)),
-        None,
-        "nothing is known of another seat"
-    );
-    let (held, stale) = app.known(id).expect("it is remembered");
-    assert_eq!((held.id, stale), (id, 50), "as it was, fifty ticks ago");
-
-    let again = owned(2, UnitKind::Hero, Some(SlotId(0)));
-    let fresh = again.id;
-    app.handle(snapshot_of(
-        600,
-        vec![again],
-        vec![a_seat(SlotId(0), Some(fresh))],
-    ));
-    app.handle(snapshot_of(601, Vec::new(), vec![a_seat(SlotId(0), None)]));
-    assert_eq!(
-        app.body_of(SlotId(0)),
-        Some(fresh),
-        "the seat answers with the body it stood in last"
-    );
-}
-
-/// A hostile stream shows one seat a thousand heroes, then none of them:
-/// the client remembers one body for the seat, not a thousand (it kept every
-/// one, and a stream rotating seats and kinds grew it without bound).
-#[test]
-fn a_seat_shown_many_bodies_then_none_is_remembered_by_one() {
-    let mut app = a_started_app();
-    let bodies: Vec<UnitView> = (1..=1000)
-        .map(|idx| owned(idx, UnitKind::Hero, Some(SlotId(0))))
-        .collect();
-    let ids: Vec<EntityId> = bodies.iter().map(|body| body.id).collect();
-    app.handle(snapshot_of(10, bodies, vec![a_seat(SlotId(0), None)]));
-    app.handle(snapshot_of(2000, Vec::new(), vec![a_seat(SlotId(0), None)]));
-    assert!(!app.lost, "the stream holds");
-    let remembered = ids.iter().filter(|id| app.known(**id).is_some()).count();
-    assert_eq!(remembered, 1, "one body for the seat");
-}
-
-/// A unit owned by a seat the match does not have breaks the stream.
-#[test]
-fn a_unit_owned_by_a_seat_outside_the_match_breaks_the_stream() {
-    let mut app = a_started_app();
-    let stray = owned(1, UnitKind::Hero, Some(SlotId(7)));
-    app.handle(snapshot_of(10, vec![stray], vec![a_seat(SlotId(0), None)]));
-    assert!(app.lost, "the client stops listening");
-}
-
-/// Teleports are a seat's one channel each: a stream telling one seat's many
-/// breaks, as a front end draws and sounds every one each frame against
-/// every other.
-#[test]
-fn a_seat_told_teleporting_twice_breaks_the_stream() {
-    let mut app = a_started_app();
-    let teleport = bota_proto::TeleportView {
-        slot: SlotId(0),
-        team: Team::Radiant,
-        building: EntityId {
-            idx: 9,
-            generation: 1,
-        },
-        destination: Vec2::ZERO,
-        ticks_left: 30,
-        ticks_total: 90,
-    };
-    let mut view = a_tick(10, Vec::new(), vec![a_seat(SlotId(0), None)]);
-    view.teleports = vec![teleport; 2];
-    app.handle(bota_proto::ServerMsg::Snapshot { view });
-    assert!(app.lost, "the client stops listening");
-}
-
-/// A view's numbers at their extremes are checked and shown without
-/// overflowing: an attack point of u32::MAX milliseconds under a swing, and
-/// a last hit by an attacker of i32::MAX damage.
-#[test]
-fn a_view_of_extreme_numbers_is_taken_in_without_overflow() {
-    let mut app = a_started_app();
-    let mut striker = owned(1, UnitKind::CreepMelee, None);
-    striker.attack_point = u32::MAX;
-    striker.attack_damage_min = i32::MAX;
-    striker.attack_damage = i32::MAX;
-    striker.attack_damage_max = i32::MAX;
-    let target = owned(2, UnitKind::CreepMelee, None);
-    let mut view = a_tick(
-        10,
-        vec![striker.clone(), target.clone()],
-        vec![a_seat(SlotId(0), None)],
-    );
-    view.aggro = vec![bota_proto::AggroView {
-        unit: striker.id,
-        target: Some(target.id),
-        swing: Some(bota_proto::SwingView {
-            target: target.id,
-            strike_in: u32::MAX,
-        }),
-        returning: false,
-        held_for: Some(0),
-        draw_wait: Some(0),
-        engaged: false,
-        aggressive: false,
-        chasing: false,
-    }];
-    app.handle(bota_proto::ServerMsg::Snapshot { view });
-    assert!(app.lost, "a swing that far out is refused, not overflowed");
-    let hit = crate::next_hit_raised(&striker, &target, Fixed::ZERO, i32::MAX);
-    assert!(hit.least <= hit.most);
-}
-
-/// A lobby a server tells is checked before the lobby screen keeps it: more
-/// rows than a match has seats, or a name longer than a server shows, breaks
-/// the stream and is not kept.
-#[test]
-fn a_lobby_past_its_bounds_breaks_the_stream_and_is_not_kept() {
-    let row = |slot: u8, name: String| bota_proto::LobbySlot {
-        slot: SlotId(slot),
-        team: Team::Radiant,
-        name,
-        role: None,
-        hero: None,
-        ready: false,
-    };
-    let state = |slots| bota_proto::ServerMsg::LobbyState {
-        slots,
-        same_heroes: true,
-        pick: bota_proto::PickPhase::Waiting,
-        heroes: Vec::new(),
-        catalogue: bota_core::Catalogue::FULL.prefix(),
-    };
-    let crowded = (0..=crate::MAX_SEATS as u8)
-        .map(|slot| row(slot, "seat".to_owned()))
-        .collect();
-    let long = vec![row(
-        0,
-        "n".repeat(bota_core::rules::MAX_SHOWN_NAME_BYTES + 1),
-    )];
-    for slots in [crowded, long] {
-        let mut app = a_silent_app();
-        app.handle(state(slots));
-        assert!(app.lost, "the client stops listening");
-        assert!(app.lobby.slots.is_empty() && app.identities.is_empty());
-    }
-}
-
-/// The heroes a lobby offers are a pool of the heroes there are: a server that names more is
-/// refused before the lobby screen keeps (and walks, every frame) a list of its making.
-#[test]
-fn a_lobby_offering_more_heroes_than_there_are_breaks_the_stream() {
-    let state = |heroes| bota_proto::ServerMsg::LobbyState {
-        slots: Vec::new(),
-        same_heroes: true,
-        pick: bota_proto::PickPhase::Waiting,
-        heroes,
-        catalogue: bota_core::Catalogue::FULL.prefix(),
-    };
-    let every: Vec<HeroId> = (0..bota_core::HEROES.len() as u16).map(HeroId).collect();
-    let mut app = a_silent_app();
-    app.handle(state(every.clone()));
-    assert!(!app.lost, "every hero there is is a pool");
-    assert_eq!(app.lobby.heroes, every);
-    let mut app = a_silent_app();
-    app.handle(state(vec![HeroId::PUDGE; bota_core::HEROES.len() + 1]));
-    assert!(app.lost, "the client stops listening");
-    assert!(app.lobby.heroes.is_empty());
-}
-
-/// A unit told to see farther than any unit of the game can lights no more than the farthest
-/// sight there is: a view of thousands of such units cannot make the fog take for ever. The
-/// base blockers light their own cells whatever the view holds, so only the cells the unit adds
-/// to those are measured.
-#[test]
-fn a_unit_told_to_see_past_the_farthest_sight_there_is_lights_no_farther() {
-    use bota_core::{CellGrid, rules};
-    let cells = rules::GRID_CELLS * rules::GRID_CELLS;
-    let bota_proto::ServerMsg::MatchStart { mut info } = a_match_start() else {
-        unreachable!("a match start");
-    };
-    info.terrain_cells = rules::GRID_CELLS as u32;
-    info.terrain_rle = vec![
-        (u16::MAX, 0x80),
-        ((cells - usize::from(u16::MAX)) as u16, 0x80),
-    ];
-    let statics = crate::MatchStatic::new(&info).expect("an open map");
-    let ground = crate::SightGround::lay(&statics, None).expect("the sight rule's grid");
-    let centre = (rules::GRID_CELLS / 2, rules::GRID_CELLS / 2);
-    let mut unit = a_unit();
-    unit.pos = CellGrid::cell_center(centre);
-    unit.vision_radius = Some(Fixed::MAX);
-    let mut lit = vec![false; cells];
-    let mut lit_without_the_unit = vec![false; cells];
-    ground.lit(&a_tick(1, vec![unit], Vec::new()), Team::Radiant, &mut lit);
-    ground.lit(
-        &a_tick(1, Vec::new(), Vec::new()),
-        Team::Radiant,
-        &mut lit_without_the_unit,
-    );
-    let reach = (bota_core::MAX_VISION / rules::GRID_CELL_SIZE + 1) as usize;
-    let farthest = lit
-        .iter()
-        .enumerate()
-        .filter(|(at, lit)| **lit && !lit_without_the_unit[*at])
-        .map(|(at, _)| {
-            let (x, y) = (at % rules::GRID_CELLS, at / rules::GRID_CELLS);
-            x.abs_diff(centre.0).max(y.abs_diff(centre.1))
-        })
-        .max();
-    assert!(farthest.is_some(), "the unit sees");
-    assert!(
-        farthest <= Some(reach),
-        "a cell {farthest:?} cells away is lit, past the farthest sight's {reach}"
-    );
 }
 
 fn snapshot_of(tick: u32, units: Vec<UnitView>, players: Vec<PlayerView>) -> bota_proto::ServerMsg {
@@ -1248,106 +933,6 @@ fn a_cast_point_shortens_while_a_feast_runs_on_a_hero_with_the_talent() {
 fn a_silent_app() -> crate::ui::app::App {
     let player = crate::ReplayPlayer::from_reader(std::io::Cursor::new(Vec::new()));
     crate::ui::app::App::new(crate::Source::Replay(Box::new(player)))
-}
-
-#[test]
-fn only_what_the_seat_bought_and_keeps_counts_toward_the_price() {
-    let mut body = a_unit();
-    body.id = EntityId {
-        idx: 1,
-        generation: 1,
-    };
-    let kept = ItemView {
-        id: ItemId::BOOTS,
-        ..an_item(None, 0, 0, None)
-    };
-    let sold = ItemView {
-        id: ItemId::GLOVES,
-        selling: Some(true),
-        ..kept
-    };
-    let found = ItemView {
-        id: ItemId::BELT,
-        owner: SlotId(1),
-        ..kept
-    };
-    body.items = vec![Some(kept), Some(sold), Some(found)];
-    let mut seat = a_player();
-    seat.unit = Some(body.id);
-    seat.stash = Some(vec![Some(ItemView {
-        id: ItemId::BLADES_OF_ATTACK,
-        ..kept
-    })]);
-    let view = a_tick(1, vec![body], vec![seat.clone()]);
-    assert_eq!(
-        crate::shop::held_items(&view, &seat),
-        vec![ItemId::BOOTS, ItemId::BLADES_OF_ATTACK],
-        "a part marked for sale or bought by another seat is not spent on a build"
-    );
-}
-
-#[test]
-fn the_next_hit_is_what_the_server_would_land() {
-    use crate::{HitRange, next_hit_raised};
-    let next_hit =
-        |attacker: &UnitView, target: &UnitView| next_hit_raised(attacker, target, target.armor, 0);
-    let blade = |mute_left| ItemView {
-        id: ItemId::QUELLING_BLADE,
-        mute_left,
-        ..an_item(None, 0, 0, None)
-    };
-    let mut hero = a_unit();
-    hero.attack_damage = 45;
-    hero.attack_damage_min = 40;
-    hero.attack_damage_max = 50;
-    // Two working blades, one muted, one in the backpack: the two quell once ("Effects of multiple
-    // quelling blades do not stack", the install's Quelling Blade note; each kind of quell counts once).
-    hero.items = vec![
-        Some(blade(0)),
-        Some(blade(30)),
-        Some(blade(0)),
-        None,
-        None,
-        None,
-        Some(blade(0)),
-    ];
-    let mut creep = a_unit();
-    creep.kind = UnitKind::CreepMelee;
-    creep.team = Team::Dire;
-    creep.armor = Fixed::from_int(2);
-    // (40 + 8), (45 + 8) and (50 + 8), each times 100 / 112, rounded down.
-    assert_eq!(
-        next_hit(&hero, &creep),
-        HitRange {
-            least: 42,
-            mid: 47,
-            most: 51
-        }
-    );
-    // A ranged hero's blade adds 4, not 8: (40 + 4), (45 + 4), (50 + 4).
-    let mut fiend = hero.clone();
-    fiend.hero = Some(bota_proto::HeroId::SHADOW_FIEND);
-    assert_eq!(
-        next_hit(&fiend, &creep),
-        HitRange {
-            least: 39,
-            mid: 43,
-            most: 48
-        }
-    );
-
-    // The creep bonus is worth nothing against a tower, which also takes half.
-    let mut tower = creep.clone();
-    tower.kind = UnitKind::Tower;
-    tower.armor = Fixed::ZERO;
-    assert_eq!(
-        next_hit(&hero, &tower),
-        HitRange {
-            least: 20,
-            mid: 22,
-            most: 25
-        }
-    );
 }
 
 #[test]
@@ -2132,61 +1717,6 @@ fn a_radiant_view_scoring_dire(score: Option<bota_proto::CreepScore>) -> bota_pr
 }
 
 #[test]
-fn a_side_view_that_tells_the_other_sides_creep_score_is_refused() {
-    let (mut app, _, _) = a_duel_app();
-    app.handle(a_radiant_view_scoring_dire(None));
-    assert!(!app.lost, "withheld, it is absent");
-    let (mut app, _, _) = a_duel_app();
-    app.handle(a_radiant_view_scoring_dire(Some(bota_proto::CreepScore {
-        last_hits: 0,
-        denies: 0,
-    })));
-    assert!(app.lost, "told, even as zero, it breaks the contract");
-}
-
-#[test]
-fn a_side_view_that_tells_the_other_sides_glyph_cooldown_is_refused() {
-    let glyph = |ready_after, charges| bota_proto::GlyphView {
-        team: Team::Dire,
-        active_for: 0,
-        ready_after,
-        charges,
-    };
-    for (ready_after, charges, lost) in [
-        (None, None, false),
-        (Some(0), None, true),
-        (None, Some(2), true),
-    ] {
-        let (mut app, _, _) = a_duel_app();
-        let mut msg = a_radiant_view_scoring_dire(None);
-        if let bota_proto::ServerMsg::Snapshot { view } = &mut msg {
-            view.glyphs = vec![glyph(ready_after, charges)];
-        }
-        app.handle(msg);
-        assert_eq!(app.lost, lost, "{ready_after:?} {charges:?}");
-    }
-}
-
-#[test]
-fn a_side_view_that_tells_the_other_sides_buyback_is_refused_and_when_it_bought_back_is_not() {
-    let told = |bought_back_at, buyback| {
-        let (mut app, _, _) = a_duel_app();
-        let mut msg = a_radiant_view_scoring_dire(None);
-        if let bota_proto::ServerMsg::Snapshot { view } = &mut msg {
-            view.players[1].bought_back_at = bought_back_at;
-            view.players[1].buyback = buyback;
-        }
-        app.handle(msg);
-        app.lost
-    };
-    assert!(!told(Some(7), None), "when a seat bought back is public");
-    assert!(
-        told(None, Some(bota_proto::BuybackView::default())),
-        "its cost and cooldown, even as zeroes, break the contract"
-    );
-}
-
-#[test]
 fn a_buyback_sounds_the_buyers_stinger_for_the_buyer_and_the_other_for_everyone_else() {
     for (slot, own) in [(SlotId(0), true), (SlotId(1), false)] {
         let (mut app, _, _) = a_duel_app();
@@ -2210,43 +1740,6 @@ fn a_buyback_sounds_the_buyers_stinger_for_the_buyer_and_the_other_for_everyone_
         let team = if own { Team::Radiant } else { Team::Dire };
         let lines: Vec<_> = app.feed.iter().map(|line| line.kind.clone()).collect();
         assert_eq!(lines, [FeedKind::BoughtBack { slot, team }]);
-    }
-}
-
-#[test]
-fn a_missile_that_looks_as_something_other_than_what_let_it_go_is_refused() {
-    use bota_proto::{AbilityId, Angle, Inflictor, ProjectileModel, ProjectileView, Vec2};
-    let shot = |team, inflictor, model| ProjectileView {
-        id: EntityId {
-            idx: 40,
-            generation: 0,
-        },
-        pos: Vec2::from_ints(5000, 5000),
-        facing: Angle::default(),
-        team,
-        source: None,
-        target: None,
-        inflictor,
-        seen_by: None,
-        model,
-        disjointable: false,
-        homing: false,
-    };
-    let creep = Some(ProjectileModel::RangedCreep);
-    let spell = Some(Inflictor::Ability(AbilityId::REQUIEM));
-    for (missile, lost) in [
-        (shot(Team::Dire, None, creep), false),
-        (shot(Team::Dire, spell, None), false),
-        (shot(Team::Dire, spell, creep), true),
-        (shot(Team::Neutral, None, creep), true),
-    ] {
-        let (mut app, _, _) = a_duel_app();
-        let mut msg = a_radiant_view_scoring_dire(None);
-        if let bota_proto::ServerMsg::Snapshot { view } = &mut msg {
-            view.projectiles = vec![missile];
-        }
-        app.handle(msg);
-        assert_eq!(app.lost, lost, "{missile:?}");
     }
 }
 
@@ -3266,27 +2759,6 @@ fn aiming_a_physical_banner_uses_its_own_upgrade_level() {
 }
 
 #[test]
-fn a_declared_delayed_roar_windup_is_accepted_but_a_longer_one_breaks_the_stream() {
-    let mut boss = a_unit();
-    boss.kind = UnitKind::Roshan;
-    boss.hero = None;
-    boss.owner = None;
-    boss.team = Team::Neutral;
-    boss.neutral_creep = Some(bota_core::NeutralKind::Roshan.id());
-    boss.statuses.bits = StatusFlags::CASTING | StatusFlags::STUNNED;
-    for (ticks, accepted) in [(15, true), (16, false)] {
-        let mut app = a_started_app();
-        let mut boss = boss.clone();
-        boss.cast = Some(bota_proto::CastView {
-            ability: Some(bota_core::NeutralAbility::RevengeRoar.id()),
-            goes_off_in: ticks,
-        });
-        app.handle(snapshot_of(1, vec![boss], vec![a_seat(SlotId(0), None)]));
-        assert_eq!(!app.lost, accepted, "declared windup boundary {ticks}");
-    }
-}
-
-#[test]
 fn a_boss_roaring_out_of_sight_announces_globally_without_a_position_or_hidden_handle() {
     let (mut app, _, _) = a_duel_app();
     app.cues.clear();
@@ -3339,63 +2811,6 @@ fn forced_height_interpolates_with_the_body_and_snaps_when_a_displacement_is_a_j
     let body = crate::ui::smooth::bodies(&jumped, Some(&prev), 0.5);
     assert_eq!(body[0].x, 2000.0);
     assert_eq!(body[0].height, 100.0);
-}
-
-#[test]
-fn forced_motion_and_channel_snapshots_reject_unknown_abilities_heights_and_incompatible_status() {
-    use bota_proto::{ChannelView, ForcedPhase, ForcedView};
-    let throw = bota_core::NeutralAbility::GrabAndThrow.id();
-    let body = a_unit();
-    for (phase, height, ability, stunned, accepted) in [
-        (ForcedPhase::Held, 0, throw, true, true),
-        (ForcedPhase::Held, 1, throw, true, false),
-        (ForcedPhase::Airborne, 100, throw, true, true),
-        (ForcedPhase::Airborne, 101, throw, true, false),
-        (ForcedPhase::Airborne, -1, throw, true, false),
-        (ForcedPhase::Airborne, 50, AbilityId::MEAT_HOOK, true, false),
-        (ForcedPhase::Airborne, 50, throw, false, false),
-    ] {
-        let mut app = a_started_app();
-        let mut body = body.clone();
-        body.forced = Some(ForcedView {
-            ability,
-            phase,
-            height: Fixed::from_int(height),
-            inflictor: Some(bota_proto::Inflictor::Ability(ability)),
-        });
-        body.statuses.bits = if stunned { StatusFlags::STUNNED } else { 0 };
-        app.handle(snapshot_of(
-            1,
-            vec![body.clone()],
-            vec![a_seat(SlotId(0), Some(body.id))],
-        ));
-        assert_eq!(!app.lost, accepted, "phase={phase:?} height={height}");
-    }
-    let duration = bota_core::ability_def(throw).expect("Throw").duration;
-    for (ability, elapsed, channeling, accepted) in [
-        (throw, duration, true, true),
-        (throw, duration + 1, true, false),
-        (throw, 0, false, false),
-        (AbilityId::MEAT_HOOK, 0, true, false),
-    ] {
-        let mut app = a_started_app();
-        let mut body = body.clone();
-        body.channel = Some(ChannelView { ability, elapsed });
-        body.statuses.bits = if channeling {
-            StatusFlags::CHANNELLING
-        } else {
-            0
-        };
-        app.handle(snapshot_of(
-            1,
-            vec![body.clone()],
-            vec![a_seat(SlotId(0), Some(body.id))],
-        ));
-        assert_eq!(
-            !app.lost, accepted,
-            "channel ability={ability:?} elapsed={elapsed}"
-        );
-    }
 }
 
 #[test]
@@ -3656,122 +3071,6 @@ fn an_aether_lens_lengthens_the_drawn_reach_of_a_blink_dagger() {
     ));
     // 7.42: the lens's "Cast Range bonus decreased from +225 to +200".
     assert_eq!(app.reach_of(Slot::Item(0)), blink + 200);
-}
-
-#[test]
-fn order_legality_ledger_replaces_same_tick_orders_and_forgets_rejections() {
-    use crate::order_legality::pseudo_queue::PseudoQueue;
-    use crate::{ControlledUnit, IssuedOrder};
-    let mut unit = a_unit();
-    unit.abilities.push(an_ability(1, 0, 50, false, false));
-    unit.cast = Some(bota_proto::CastView {
-        ability: Some(AbilityId::MEAT_HOOK),
-        goes_off_in: 10,
-    });
-    let cast = IssuedOrder::hero(Order::Cast {
-        slot: AbilitySlot(0),
-        target: Target::Pos(unit.pos),
-    });
-    let mut ledger = PseudoQueue::default();
-    ledger.observe(Some(&unit), None);
-    ledger.give(1, cast, 10, &unit);
-    ledger.give(2, cast, 10, &unit);
-    assert!(
-        !ledger.waits(1),
-        "same-tick replacement must roll back the earlier issue"
-    );
-    assert!(ledger.waits(2));
-    assert_eq!(ledger.owed(ControlledUnit::Hero).len(), 1);
-    ledger.reject(2);
-    assert!(ledger.owed(ControlledUnit::Hero).is_empty());
-    ledger.give(3, cast, 11, &unit);
-    unit.hp = 0;
-    ledger.observe(Some(&unit), None);
-    assert!(!ledger.waits(3), "death clears the previous body's debt");
-}
-
-#[test]
-fn order_legality_reservations_keep_pending_mana_and_item_slots_until_a_halt() {
-    use crate::order_legality::{Reservations, pseudo_queue::PseudoQueue};
-    use crate::{ControlledUnit, IssuedOrder};
-    let mut unit = a_unit();
-    let mut first = an_ability(1, 0, 100, false, false);
-    first.id = AbilityId::RAZE_NEAR;
-    unit.abilities.push(first);
-    unit.cast = Some(bota_proto::CastView {
-        ability: Some(first.id),
-        goes_off_in: 10,
-    });
-    let mut ledger = PseudoQueue::default();
-    ledger.observe(Some(&unit), None);
-    ledger.give(
-        1,
-        IssuedOrder::hero(Order::Put {
-            slot: ItemSlot(2),
-            target: Target::None,
-        }),
-        1,
-        &unit,
-    );
-    let reserved = Reservations::of(&unit, ledger.owed(ControlledUnit::Hero));
-    assert!(reserved.names(2));
-    assert!(!reserved.allows_take());
-    assert!(!reserved.allows_cast(149, AbilityId::MEAT_HOOK, 50, true));
-    assert!(reserved.allows_cast(150, AbilityId::MEAT_HOOK, 50, true));
-    assert!(
-        !reserved.allows_cast(300, first.id, 100, false),
-        "the spell in hand is ahead of itself"
-    );
-    ledger.give(
-        2,
-        IssuedOrder::hero(Order::Move {
-            target: Target::None,
-        }),
-        2,
-        &unit,
-    );
-    unit.cast = None;
-    ledger.observe(Some(&unit), None);
-    let free = Reservations::of(&unit, ledger.owed(ControlledUnit::Hero));
-    assert!(!free.names(2));
-    assert!(free.allows_take());
-    assert!(free.allows_cast(50, AbilityId::MEAT_HOOK, 50, true));
-}
-
-#[test]
-fn order_legality_slot_hints_require_proven_resources_and_accept_a_stored_rune() {
-    let ability = an_ability(1, 0, 1, false, false);
-    assert!(!ability_look(Some(&ability), 1).usable);
-    assert!(ability_look(Some(&ability), 2).usable);
-    let negative = an_ability(1, 0, -1, false, false);
-    assert!(!ability_look(Some(&negative), 100).usable);
-    let mut bottle = an_item(Some(0), 0, 0, Some(Aim::Own));
-    bottle.id = ItemId::BOTTLE;
-    bottle.rune = Some(bota_proto::StoredRune {
-        kind: bota_proto::RuneKind::Haste,
-        ticks_left: Some(100),
-    });
-    assert!(item_look(Some(&bottle), 0, 0).usable);
-    bottle.rune = None;
-    assert!(!item_look(Some(&bottle), 0, 0).usable);
-}
-
-#[test]
-fn action_phase_snapshots_reject_elapsed_time_for_idle() {
-    for (elapsed, accepted) in [(0, true), (1, false)] {
-        let mut app = a_started_app();
-        let mut body = a_unit();
-        body.action_phase = Some(bota_proto::ActionPhaseView {
-            phase: bota_proto::UnitActionPhase::IdleMove,
-            elapsed,
-        });
-        app.handle(snapshot_of(
-            1,
-            vec![body.clone()],
-            vec![a_seat(SlotId(0), Some(body.id))],
-        ));
-        assert_eq!(!app.lost, accepted);
-    }
 }
 
 mod damage_numbers {

@@ -8,6 +8,10 @@
 
 mod activity;
 mod confirmations;
+mod submit;
+pub use submit::{IssueError, ReadySeat, SubmitError};
+#[cfg(test)]
+mod contracts;
 mod damage;
 pub use damage::{DamageSource, RecentDamage};
 mod error;
@@ -16,6 +20,8 @@ mod memory;
 pub use item_uses::ItemUseRefusal;
 mod missiles;
 mod neutral;
+#[cfg(all(test, feature = "replay"))]
+mod replay;
 mod scan;
 pub use activity::{
     Activity, ActivityClock, ActivityPhase, ActivityProfile, CurrentActivity, INSTANT_MOVE_DISTANCE,
@@ -28,9 +34,8 @@ use std::sync::Arc;
 
 use bota_core::{MapDef, map_of};
 use bota_proto::{
-    AbortReason, Body, EntityId, EventKind, Heard, HeroId, MatchInfo, MatchStats, Order,
-    OutgoingOrder, PlayerView, RejectReason, ServerMsg, SlotId, Talents, Team, TickMode, UnitView,
-    WorldView,
+    AbortReason, Body, EntityId, EventKind, Heard, HeroId, MatchInfo, MatchStats, OutgoingOrder,
+    PlayerView, RejectReason, ServerMsg, SlotId, Talents, Team, TickMode, UnitView, WorldView,
 };
 
 pub use error::{IngestError, SessionError};
@@ -52,14 +57,12 @@ pub(crate) use validate::{
 };
 
 use crate::chat::{Hearer, heard_fits};
-use crate::handshake::{Seated, check_match};
-use crate::latency::OrderLatency;
 use crate::limits::{MAX_MESSAGES_WITHOUT_SNAPSHOT, MAX_RECENT_EVENTS};
+use crate::lobby::{Seated, check_match};
 use crate::match_static::{MatchStatic, seat_team};
 use crate::observer::{EventSource, Observer};
-use crate::order_legality::OrderContext;
+use crate::order_legality::{OrderContext, UnknownReason, Verdict};
 use crate::orders::{IssuedOrder, OrderLedger};
-use crate::readiness::{LocalWaits, wait_started_by};
 use memory::BodyMemory;
 use missiles::Missiles;
 use tracks::{Owner, Tracks};
@@ -216,8 +219,6 @@ pub struct ClientSession {
     last_event_tick: Option<u32>,
     skipped_ticks: u32,
     ledger: OrderLedger,
-    waits: LocalWaits,
-    next_seq: u32,
     confirmations: confirmations::Confirmations,
     item_uses: item_uses::ItemUses,
     pending_learning: Option<u32>,
@@ -286,8 +287,6 @@ impl ClientSession {
             last_event_tick: None,
             skipped_ticks: 0,
             ledger: OrderLedger::default(),
-            waits: LocalWaits::default(),
-            next_seq: 0,
             confirmations: confirmations::Confirmations::default(),
             item_uses: item_uses::ItemUses::default(),
             pending_learning: None,
@@ -300,7 +299,6 @@ impl ClientSession {
 
     pub(crate) fn bind_connection(&mut self, player: bota_proto::PlayerId) {
         if self.confirmations.bind(player) {
-            self.waits.clear_swap_predictions();
             self.item_uses = Default::default();
             self.pending_learning = None;
         }
@@ -561,7 +559,7 @@ impl ClientSession {
     /// 3. Calls [`Observer::before_snapshot`] while [`Self::current`] still holds the previous view.
     /// 4. Resets team-scoped caches if `viewer` changed, then calls [`Observer::on_events`]
     ///    before folding each `skipped_ticks` batch.
-    /// 5. Folds tracks, memory, missiles, waits, and item uses, then updates [`Self::current`].
+    /// 5. Folds tracks, memory, missiles, and item uses, then updates [`Self::current`].
     /// 6. Calls [`Observer::after_snapshot`] with [`Self::current`] pointing to the new snapshot.
     ///
     /// Any error leaves the session unchanged. The observer owns any side effects of its hooks.
@@ -705,8 +703,6 @@ impl ClientSession {
         {
             self.pending_learning = None;
         }
-        let context = crate::readiness::backpack_context(self);
-        self.waits.synchronize(tick, &context);
         let ack = self.settle_stream(tick);
         Ingested::Snapshot {
             tick,
@@ -744,7 +740,6 @@ impl ClientSession {
         }
         self.item_uses.reject(seq, reason);
         self.ledger.reject(seq);
-        self.waits.reject(seq);
         Ingested::Rejected { seq, reason }
     }
 
@@ -755,50 +750,15 @@ impl ClientSession {
         ]
     }
 
-    /// Numbers an order and records it as given on the current snapshot. The
-    /// caller transmits the result.
+    /// Numbers and records an order for a caller that owns admission and delivery.
+    /// Use [`Self::seated`] for checked, fallible submission.
     pub fn issue(&mut self, order: IssuedOrder) -> Result<OutgoingOrder, SessionError> {
-        let seen = self.current.as_ref().ok_or(SessionError::NoSnapshot)?.tick;
-        let seq = self
-            .next_seq
-            .checked_add(1)
+        let seen = self.tick().ok_or(SessionError::NoSnapshot)?;
+        let sent = self
+            .prepare(order, seen)
             .ok_or(SessionError::SequenceExhausted)?;
-        let ends_body = crate::ends_body(self, order);
-        self.ledger.record(seq, order, ends_body)?;
-        self.confirmations.record(seq, seen);
-        if matches!(order.order, Order::Use { .. }) && !order.waits() {
-            let bodies = self.item_bodies();
-            self.item_uses.bind(bodies);
-            let source = order.unit.or(bodies[0]);
-            if let Some(source) = source {
-                self.item_uses.record(seq, seen, order, source);
-            }
-        }
-        if order.unit.is_none()
-            && matches!(
-                order.order,
-                Order::LearnTalent { .. } | Order::LearnAttributeBonus
-            )
-        {
-            self.pending_learning = Some(seq);
-        }
-        // A queued use starts its wait only when its unit takes it up.
-        if !order.waits()
-            && let Some(body) = wait_started_by(self, order)
-        {
-            self.waits.start(body, seq, seen);
-        }
-        let context = crate::readiness::backpack_context(self);
-        self.waits
-            .start_mutes(seq, order, seen, OrderLatency::measured(self), &context);
-        self.next_seq = seq;
-        Ok(OutgoingOrder {
-            seq,
-            unit: order.unit,
-            order: order.order,
-            seen,
-            queue: order.queue,
-        })
+        self.commit(sent, order);
+        Ok(sent)
     }
 
     /// Under [`AckPolicy::AfterTurn`], the tick to acknowledge now that the
@@ -1035,6 +995,11 @@ impl ClientSession {
         self.previous.as_ref()
     }
 
+    /// The tick of the latest snapshot, absent before the first one.
+    pub fn tick(&self) -> Option<u32> {
+        self.current().map(|view| view.tick)
+    }
+
     /// Own scoreboard row from the current snapshot.
     #[inline]
     pub fn own_player(&self) -> Option<&PlayerView> {
@@ -1176,11 +1141,6 @@ impl ClientSession {
         &self.ledger
     }
 
-    /// The waits the orders given started.
-    pub const fn waits(&self) -> &LocalWaits {
-        &self.waits
-    }
-
     /// Whether a live unit of the stream's own side stands in the target's
     /// terrain cell or one next to it: the conservative proof that a change
     /// of trees there is one the seat could see.
@@ -1263,67 +1223,31 @@ impl ClientSession {
         equipment.mana_cost.map(|_| equipment.active)
     }
 
-    /// Whether this seat may issue [`Order::Use`] for [`ItemSlot::NEUTRAL`] right now, using the
+    /// Whether this seat may issue [`bota_proto::Order::Use`] for [`bota_proto::ItemSlot::NEUTRAL`] right now, using the
     /// shared [`crate::order_legality::OrderContext`] and [`bota_core`] item-use rules.
-    pub fn can_use_neutral(&self, target: bota_proto::Target) -> crate::order_legality::Verdict {
-        let enabled = self.statics.metadata().neutral_items;
-        if !enabled {
-            return crate::order_legality::Verdict::Illegal(
-                bota_proto::RejectReason::NeutralItemsDisabled,
-            );
+    pub fn can_use_neutral(&self, target: bota_proto::Target) -> Verdict {
+        if !self.statics.metadata().neutral_items {
+            return Verdict::Illegal(RejectReason::NeutralItemsDisabled);
         }
-        let Some(slot) = self.slot() else {
-            return crate::order_legality::Verdict::Unknown(
-                crate::order_legality::UnknownReason::HiddenState,
-            );
+        let Some(context) = self.order_context() else {
+            return Verdict::Unknown(UnknownReason::HiddenState);
         };
-        let Some(view) = self.current.as_ref() else {
-            return crate::order_legality::Verdict::Unknown(
-                crate::order_legality::UnknownReason::HiddenState,
-            );
-        };
-        let Some(player) = view.players.iter().find(|p| p.slot == slot) else {
-            return crate::order_legality::Verdict::Unknown(
-                crate::order_legality::UnknownReason::HiddenState,
-            );
-        };
-        crate::order_legality::OrderContext::new(
-            view,
-            player,
-            map_of(self.statics.metadata().map),
-            self.statics.metadata().rules,
-            self.statics.catalogue(),
-            self.statics.metadata().cheats,
-        )
-        .check_use_neutral(enabled, None, target, false)
+        context.check_use_neutral(true, None, target, false)
     }
 
-    /// Whether this seat may craft `(artifact, enchantment)` right now, using the shared
-    /// [`bota_core::craft_neutral_refusal`] rule.
-    pub fn can_craft_neutral(
-        &self,
-        artifact: u8,
-        enchantment: u8,
-    ) -> crate::order_legality::Verdict {
-        let enabled = self.statics.metadata().neutral_items;
-        if !enabled {
-            return crate::order_legality::Verdict::Illegal(
-                bota_proto::RejectReason::NeutralItemsDisabled,
-            );
+    /// Whether the seat's offer and the current match clock permit this choice.
+    pub fn can_craft_neutral(&self, artifact: u8, enchantment: u8) -> Verdict {
+        let facts = self.statics.metadata();
+        if !facts.neutral_items {
+            return Verdict::Illegal(RejectReason::NeutralItemsDisabled);
         }
-        let Some(view) = self.current.as_ref() else {
-            return crate::order_legality::Verdict::Unknown(
-                crate::order_legality::UnknownReason::HiddenState,
-            );
+        let Some(view) = self.current() else {
+            return Verdict::Unknown(UnknownReason::HiddenState);
         };
-        let clock = view
-            .tick
-            .saturating_add(view.clock.map_or(0, |shift| shift.game));
-        let schedule = bota_core::rules::Schedule::of(self.statics.metadata().pregame_ticks);
-        let game_seconds = bota_core::neutral_game_seconds(clock, schedule);
+        let schedule = bota_core::rules::Schedule::of(facts.pregame_ticks);
         crate::order_legality::craft_neutral_legality(
-            enabled,
-            game_seconds,
+            facts.neutral_items,
+            bota_core::neutral_game_seconds(view.game_tick(), schedule),
             self.my_neutral_crafting(),
             artifact,
             enchantment,

@@ -1,11 +1,12 @@
 use super::{OrderContext, UnknownReason, Verdict};
 use bota_core::{
-    Berth, HeldItem, PurchaseContext, bounded_purchase_parts, item_def, place_shop_purchase_into,
+    HeldItem, PurchaseContext, bounded_purchase_parts, item_def, purchase_order_of_checks,
     purchase_pool_iter, purchase_stock_available,
 };
 use bota_proto::{Attribute, ItemId, ItemView, PlayerView, RejectReason, WorldView};
 
-pub(super) struct PreparedBuy {
+pub(super) struct PreparedBuy<'a> {
+    context: PurchaseContext<'a, ItemView>,
     stacks_valid: bool,
     held: [ItemId; crate::OWN_ITEM_SLOTS],
     held_len: usize,
@@ -14,17 +15,17 @@ pub(super) struct PreparedBuy {
     stock: Vec<(ItemId, u8)>,
 }
 
-impl PreparedBuy {
+impl<'a> PreparedBuy<'a> {
     fn build(
         view: &WorldView,
         player: &PlayerView,
-        context: &PurchaseContext<'_, ItemView>,
+        context: PurchaseContext<'a, ItemView>,
     ) -> Self {
-        let mut stacks_valid = !stacks(context).any(|item| !purchase_facts_valid(item));
+        let mut stacks_valid = !stacks(&context).any(|item| !purchase_facts_valid(item));
         let mut held = [ItemId(0); crate::OWN_ITEM_SLOTS];
         let mut held_len = 0;
         if stacks_valid {
-            for item in purchase_pool_iter(player.slot, stacks(context)) {
+            for item in purchase_pool_iter(player.slot, stacks(&context)) {
                 let Some(place) = held.get_mut(held_len) else {
                     stacks_valid = false;
                     break;
@@ -33,21 +34,18 @@ impl PreparedBuy {
                 held_len += 1;
             }
         }
-        let mut indexed: Vec<(ItemId, usize, u8)> = view
+        let mut stock: Vec<_> = view
             .stock
             .iter()
             .take(bota_proto::limits::MAX_VIEW_STOCK)
-            .enumerate()
-            .filter(|(_, stock)| stock.team == player.team)
-            .map(|(idx, stock)| (stock.item, idx, stock.left))
+            .filter(|stock| stock.team == player.team)
+            .map(|stock| (stock.item, stock.left))
             .collect();
-        indexed.sort_unstable_by_key(|&(item, idx, _)| (item, idx));
-        indexed.dedup_by_key(|entry| entry.0);
-        let stock = indexed
-            .into_iter()
-            .map(|(item, _, left)| (item, left))
-            .collect();
+        // Stable sort keeps the first report of each item, like a linear lookup.
+        stock.sort_by_key(|entry| entry.0);
+        stock.dedup_by_key(|entry| entry.0);
         Self {
+            context,
             stacks_valid,
             held,
             held_len,
@@ -82,32 +80,53 @@ impl OrderContext<'_> {
         if self.player.stash.is_none() || self.player.gold.is_none() {
             return Verdict::Unknown(UnknownReason::HiddenState);
         }
-        let build_context = || {
-            let shop = self.shop();
-            crate::shop::purchase_context_on(
+        let build = || {
+            let context = crate::shop::purchase_context_on(
                 self.view,
                 self.player,
-                &shop,
+                &self.shop(),
                 self.rules.universal_shop,
-            )
+            );
+            PreparedBuy::build(self.view, self.player, context)
         };
-        let rebound_ctx;
-        let rebound_buy;
-        let (context, prepared) = if self.prepared_snapshot()
-            && std::ptr::eq(self.map, self.prepared_for.2)
-            && self.rules == self.prepared_for.3
-        {
-            let ctx = self.purchase.get_or_init(build_context);
-            let prep = self
-                .prepared_buy
-                .get_or_init(|| PreparedBuy::build(self.view, self.player, ctx));
-            (ctx, prep)
+        let rebound;
+        let prepared = if self.prepared_shop() {
+            self.purchase.get_or_init(build)
         } else {
-            rebound_ctx = build_context();
-            rebound_buy = PreparedBuy::build(self.view, self.player, &rebound_ctx);
-            (&rebound_ctx, &rebound_buy)
+            rebound = build();
+            &rebound
         };
-        self.buy_with_prepared(item, context, prepared)
+        if !prepared.stacks_valid {
+            return Verdict::Unknown(UnknownReason::MalformedView);
+        }
+        let Some(plan) = bounded_purchase_parts::<{ crate::OWN_ITEM_SLOTS }>(
+            item,
+            &prepared.held[..prepared.held_len],
+            prepared.primary,
+        ) else {
+            return Verdict::Unknown(UnknownReason::MalformedView);
+        };
+        let parts = plan.wanted();
+        let price = crate::shop::purchase_cost(parts, self.rules.free_purchases);
+        let result = purchase_order_of_checks(
+            self.catalogue,
+            item,
+            held,
+            parts,
+            self.player.gold.is_some_and(|gold| gold >= price),
+            || crate::shop::place_parts(self.player, parts, &prepared.context),
+            || purchase_stock_available(parts, |id| prepared.stock_left(id)),
+        );
+        // A missing limited shelf is hidden, even if another shelf has run out.
+        if matches!(result, Ok(()) | Err(RejectReason::OutOfStock))
+            && parts.iter().any(|&id| {
+                item_def(id).is_some_and(|def| def.stock.is_some())
+                    && prepared.stock_left(id).is_none()
+            })
+        {
+            return Verdict::Unknown(UnknownReason::HiddenState);
+        }
+        result.into()
     }
 
     /// Whether the player's hero holds a Shard that waits for its option to be chosen: the kit its
@@ -127,58 +146,6 @@ impl OrderContext<'_> {
             (None, None) => false,
         }
     }
-
-    fn buy_with_prepared(
-        &self,
-        item: ItemId,
-        context: &PurchaseContext<'_, ItemView>,
-        prepared: &PreparedBuy,
-    ) -> Verdict {
-        if !prepared.stacks_valid {
-            return Verdict::Unknown(UnknownReason::MalformedView);
-        }
-        let Some(plan) = bounded_purchase_parts::<{ crate::OWN_ITEM_SLOTS }>(
-            item,
-            &prepared.held[..prepared.held_len],
-            prepared.primary,
-        ) else {
-            return Verdict::Unknown(UnknownReason::MalformedView);
-        };
-        let parts = plan.wanted();
-        let price = if self.rules.free_purchases {
-            0
-        } else {
-            parts.iter().fold(0_i32, |sum, part| {
-                sum.saturating_add(item_def(*part).map_or(0, |def| def.cost))
-            })
-        };
-        if self.player.gold.is_some_and(|gold| gold < price) {
-            return Verdict::Illegal(RejectReason::NotEnoughGold);
-        }
-        // The server's plan refuses a part past the catalogue before it places anything.
-        if !self.catalogue.sells_every(parts) {
-            return Verdict::Illegal(RejectReason::UnknownItem);
-        }
-        let mut berths = [Berth::Bag(0); bota_core::MAX_PURCHASE_TREE];
-        if let Err(reason) = place_shop_purchase_into(self.player.slot, parts, context, &mut berths)
-        {
-            return Verdict::Illegal(reason);
-        }
-        purchase_stock_with_prepared(parts, prepared)
-    }
-}
-
-fn purchase_stock_with_prepared(parts: &[ItemId], prepared: &PreparedBuy) -> Verdict {
-    if parts.iter().any(|part| {
-        item_def(*part).is_some_and(|def| def.stock.is_some())
-            && prepared.stock_left(*part).is_none()
-    }) {
-        return Verdict::Unknown(UnknownReason::HiddenState);
-    }
-    Verdict::from_check(
-        purchase_stock_available(parts, |id| prepared.stock_left(id)),
-        RejectReason::OutOfStock,
-    )
 }
 
 fn stacks<'a>(context: &'a PurchaseContext<'_, ItemView>) -> impl Iterator<Item = &'a ItemView> {

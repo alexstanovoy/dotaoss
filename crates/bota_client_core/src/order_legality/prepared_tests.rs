@@ -288,7 +288,7 @@ fn wire_v2_shared_control_rejects_an_out_of_range_seat_as_malformed() {
 }
 
 #[test]
-fn prepared_shop_access_is_reused_and_respects_reassigned_public_inputs() {
+fn courier_shop_access_follows_the_current_view() {
     let map = bota_core::map_of(MapId(0));
     let view = shop_view(map);
     let mut away = view.clone();
@@ -305,8 +305,14 @@ fn prepared_shop_access_is_reused_and_respects_reassigned_public_inputs() {
         item: ItemId::DEMON_EDGE,
     };
     assert_eq!(ctx.check_prepared(None, order, false), Verdict::Legal);
-    let cached = ctx.purchase.get().expect("prepared shop access");
-    assert!(cached.courier.as_ref().unwrap().shops.secret);
+    assert!(
+        bota_core::courier_shop_access(
+            &bota_core::MapShop::new(map, &ctx.rules),
+            view.units[1].pos,
+            view.units[1].bound
+        )
+        .secret
+    );
     assert_eq!(ctx.check_prepared(None, order, false), Verdict::Legal);
 
     ctx.view = &away;
@@ -319,7 +325,7 @@ fn prepared_shop_access_is_reused_and_respects_reassigned_public_inputs() {
 }
 
 #[test]
-fn prepared_purchase_cache_respects_reassigned_rules() {
+fn purchase_access_follows_the_current_rules() {
     let map = bota_core::map_of(MapId(0));
     let mut away = shop_view(map);
     away.units[1].pos = map.fountains[0];
@@ -338,7 +344,6 @@ fn prepared_purchase_cache_respects_reassigned_rules() {
         ctx.check_prepared(None, secret_item, false),
         Verdict::Illegal(RejectReason::NotAtShop)
     );
-    assert!(ctx.purchase.get().is_some());
 
     ctx.rules.universal_shop = true;
     assert_eq!(
@@ -419,4 +424,154 @@ fn prepared_buy_prefix_matches_uncached_across_full_catalogue_and_stock() {
             );
         }
     }
+}
+
+#[test]
+fn buy_checks_payment_and_placement_before_relying_on_private_stock() {
+    let map = bota_core::map_of(MapId(0));
+    let mut view = shop_view(map);
+    let check = |view: &WorldView| {
+        OrderContext::new(
+            view,
+            &view.players[0],
+            map,
+            bota_core::default_rules(map),
+            Catalogue::FULL,
+            false,
+        )
+        .check(
+            None,
+            Order::Buy {
+                item: ItemId::SMOKE_OF_DECEIT,
+            },
+            false,
+        )
+    };
+    assert_eq!(check(&view), Verdict::Unknown(UnknownReason::HiddenState));
+    view.players[0].gold = Some(0);
+    assert_eq!(check(&view), Verdict::Illegal(RejectReason::NotEnoughGold));
+    view.players[0].gold = Some(10_000);
+    view.stock.push(StockView {
+        team: Team::Radiant,
+        item: ItemId::SMOKE_OF_DECEIT,
+        left: 0,
+        max: 3,
+        restock_left: 300,
+    });
+    assert_eq!(check(&view), Verdict::Illegal(RejectReason::OutOfStock));
+    let filler = view.units[0].items[0];
+    view.units[0].items.fill(filler);
+    view.players[0].stash = Some(vec![filler; bota_core::rules::STASH_SLOTS]);
+    assert_eq!(check(&view), Verdict::Illegal(RejectReason::InventoryFull));
+}
+
+#[test]
+fn order_legality_ledger_replaces_same_tick_orders_and_forgets_rejections() {
+    use crate::order_legality::pseudo_queue::PseudoQueue;
+    use crate::{ControlledUnit, IssuedOrder};
+    let mut unit = crate::session::tests::unit_row(1, UnitKind::Hero, 600);
+    unit.abilities
+        .push(sample_ability_slot(AbilityId::MEAT_HOOK, 1, 4, false, None));
+    unit.cast = Some(bota_proto::CastView {
+        ability: Some(AbilityId::MEAT_HOOK),
+        goes_off_in: 10,
+    });
+    let cast = IssuedOrder::hero(Order::Cast {
+        slot: AbilitySlot(0),
+        target: Target::Pos(unit.pos),
+    });
+    let mut ledger = PseudoQueue::default();
+    ledger.observe(Some(&unit), None);
+    ledger.give(1, cast, 10, &unit);
+    ledger.give(2, cast, 10, &unit);
+    assert!(
+        !ledger.waits(1),
+        "same-tick replacement must roll back the earlier issue"
+    );
+    assert!(ledger.waits(2));
+    assert_eq!(ledger.owed(ControlledUnit::Hero).len(), 1);
+    ledger.reject(2);
+    assert!(ledger.owed(ControlledUnit::Hero).is_empty());
+    ledger.give(3, cast, 11, &unit);
+    unit.hp = 0;
+    ledger.observe(Some(&unit), None);
+    assert!(!ledger.waits(3), "death clears the previous body's debt");
+}
+
+#[test]
+fn order_legality_reservations_keep_pending_mana_and_item_slots_until_a_halt() {
+    use crate::order_legality::{Reservations, pseudo_queue::PseudoQueue};
+    use crate::{ControlledUnit, IssuedOrder};
+    let mut unit = crate::session::tests::unit_row(1, UnitKind::Hero, 600);
+    let mut first = sample_ability_slot(AbilityId::RAZE_NEAR, 1, 4, false, None);
+    first.mana_cost = Some(100);
+    unit.abilities.push(first);
+    unit.cast = Some(bota_proto::CastView {
+        ability: Some(first.id),
+        goes_off_in: 10,
+    });
+    let mut ledger = PseudoQueue::default();
+    ledger.observe(Some(&unit), None);
+    ledger.give(
+        1,
+        IssuedOrder::hero(Order::Put {
+            slot: ItemSlot(2),
+            target: Target::None,
+        }),
+        1,
+        &unit,
+    );
+    let reserved = Reservations::of(&unit, ledger.owed(ControlledUnit::Hero));
+    assert!(reserved.names(2));
+    assert!(!reserved.allows_take());
+    assert!(!reserved.allows_cast(149, AbilityId::MEAT_HOOK, 50, true));
+    assert!(reserved.allows_cast(150, AbilityId::MEAT_HOOK, 50, true));
+    assert!(
+        !reserved.allows_cast(300, first.id, 100, false),
+        "the spell in hand is ahead of itself"
+    );
+    ledger.give(
+        2,
+        IssuedOrder::hero(Order::Move {
+            target: Target::None,
+        }),
+        2,
+        &unit,
+    );
+    unit.cast = None;
+    ledger.observe(Some(&unit), None);
+    let free = Reservations::of(&unit, ledger.owed(ControlledUnit::Hero));
+    assert!(!free.names(2));
+    assert!(free.allows_take());
+    assert!(free.allows_cast(50, AbilityId::MEAT_HOOK, 50, true));
+}
+
+#[test]
+fn order_legality_slot_hints_require_proven_resources_and_accept_a_stored_rune() {
+    let mut ability = sample_ability_slot(AbilityId::MEAT_HOOK, 1, 4, false, None);
+    ability.mana_cost = Some(1);
+    assert_eq!(
+        ability_resources(&ability, 1),
+        Verdict::Unknown(UnknownReason::RoundedMana)
+    );
+    assert_eq!(ability_resources(&ability, 2), Verdict::Legal);
+    ability.mana_cost = Some(-1);
+    assert_eq!(
+        ability_resources(&ability, 100),
+        Verdict::Unknown(UnknownReason::MalformedView)
+    );
+    let mut bottle = shop_view(bota_core::map_of(MapId(0))).units[0].items[0].unwrap();
+    bottle.id = ItemId::BOTTLE;
+    bottle.aim = Some(Aim::Own);
+    bottle.charges = Some(0);
+    bottle.rune = Some(StoredRune {
+        kind: RuneKind::Haste,
+        ticks_left: Some(100),
+    });
+    assert_eq!(item_resources(&bottle, ItemSlot(0), 0), Verdict::Legal);
+    bottle.rune = None;
+    assert_eq!(
+        item_resources(&bottle, ItemSlot(0), 0),
+        Verdict::Illegal(RejectReason::NoCharges)
+    );
 }

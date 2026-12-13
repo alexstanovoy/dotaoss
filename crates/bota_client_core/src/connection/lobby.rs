@@ -8,7 +8,7 @@ use bota_core::rules;
 use bota_proto::{ClientMsg, MatchInfo, Role, SeatKey, ServerMsg};
 use bota_wire::{Seated, TimedTransport, Transport};
 
-use crate::handshake::{Lobby, check_match};
+use crate::lobby::{Lobby, check_match};
 use crate::{Ingested, Seat, SessionOptions};
 
 /// Take a seat without choosing a hero or signalling readiness.

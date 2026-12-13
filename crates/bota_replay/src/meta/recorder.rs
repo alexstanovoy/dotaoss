@@ -403,6 +403,10 @@ impl Recorder {
         }
     }
 
+    #[cfg(any(
+        feature = "reader",
+        all(feature = "writer", not(target_arch = "wasm32"))
+    ))]
     pub(crate) fn keyframe(&mut self, tick: u32, offset: u64) {
         if self.running() {
             self.out.push(&MetaRecord::Keyframe { tick, offset }, false);
