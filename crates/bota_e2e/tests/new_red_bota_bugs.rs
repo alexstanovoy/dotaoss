@@ -444,9 +444,8 @@ fn drow_rangers_precision_aura_gives_her_the_agility_the_data_says() {
 }
 
 /// Book of the Dead (rank three) summons two rank-three archers (1300 HP) and two rank-three
-/// warriors (1600 HP), as Dota 7.42a does; bota publishes the rank-one templates.
+/// warriors (1600 HP), as Dota 7.42a does.
 #[test]
-#[ignore = "pv3 RED: W25 private: unit template ids"]
 fn book_of_the_dead_publishes_the_rank_three_unit_templates() {
     let (mut s, [sven, _]) = TestServer::arena([
         Seat::rad(HeroId::SVEN)
