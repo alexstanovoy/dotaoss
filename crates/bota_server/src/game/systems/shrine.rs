@@ -42,12 +42,11 @@ impl World {
         }
     }
 
-    /// Runs the standing-zone countdown an entity keeps one tick: on while
-    /// the heroes of its side alone stand within its radius (a hero banished
-    /// out of the world stands in none; a Cycloned one still does), back down
-    /// otherwise (contested, empty, or the other side's alone), and taken up
-    /// by a side standing there alone once it is back at zero. Answers the
-    /// side it ran out for this tick, starting it afresh.
+    /// Runs the standing-zone countdown an entity keeps one tick (matching Dota 7.42a build 7029):
+    /// advances while heroes of one side stand alone within its radius (a hero banished out of the
+    /// world stands in none; a Cycloned one still does; an opposing side standing alone takes over
+    /// and continues existing progress), rewinds at 1x while empty, and rewinds at 2x while
+    /// contested by both sides. Answers the side it ran out for this tick, starting it afresh.
     pub(crate) fn run_zone(&mut self, keeper: Entity) -> Option<Team> {
         self.run_zone_of(keeper, &|_, _| true)
     }

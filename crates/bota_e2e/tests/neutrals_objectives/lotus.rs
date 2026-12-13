@@ -666,3 +666,65 @@ fn team_replay_counts_a_scheduled_lotus_growth_while_the_pool_stays_in_fog() {
     assert_eq!(pool_facts(s.view_of(axe)).0, 1);
     s.assert_replay_view_matches_at_current(Team::Radiant, pool_facts);
 }
+
+#[test]
+fn lotus_pool_enemy_contest_requires_ability_to_pluck_matching_dota_742a() {
+    // Live Dota 7.42a build 7029 verified:
+    // - an enemy hero with all 9 inventory+backpack slots full of non-lotus items (cannot pluck)
+    //   does NOT contest or rewind an opposing team's Lotus Pool progress;
+    // - an enemy hero with 8 non-lotus items + 1 stackable Healing Lotus (9 slots full, CAN pluck)
+    //   DOES contest and rewind an opposing team's Lotus Pool progress.
+    let spot = DOTA_LOTUS_POOLS[0];
+
+    // Case 1: 9 non-lotus items -> enemy cannot pluck and does not block Radiant.
+    {
+        let (mut s, [rad, dire]) = pool_world([
+            Seat::rad(HeroId::SHADOW_FIEND),
+            Seat::dire(HeroId::SHADOW_FIEND),
+        ]);
+        for _ in 0..9 {
+            s.hero(dire).item(ItemId::IRON_BRANCH);
+        }
+        grow_lotuses(&mut s, 1);
+        s.hero(rad).at(spot + pt(-80, 0)).stop();
+        s.hero(dire).at(spot + pt(80, 0)).stop();
+        wait_pool0(
+            &mut s,
+            rad,
+            0,
+            2.0,
+            "Radiant plucks unblocked by full non-lotus enemy",
+        );
+        assert_eq!(lotuses_of(&s, rad), [(HEALING, 1)]);
+    }
+
+    // Case 2: 8 non-lotus items + 1 Healing Lotus (stackable) -> enemy CAN pluck and DOES contest.
+    {
+        let (mut s, [rad, dire]) = pool_world([
+            Seat::rad(HeroId::SHADOW_FIEND),
+            Seat::dire(HeroId::SHADOW_FIEND),
+        ]);
+        s.hero(dire).item(HEALING);
+        for _ in 0..8 {
+            s.hero(dire).item(ItemId::IRON_BRANCH);
+        }
+        grow_lotuses(&mut s, 1);
+        s.hero(rad).at(spot + pt(-80, 0)).stop();
+        s.advance(600.ms());
+        s.hero(dire).at(spot + pt(80, 0)).stop();
+        s.advance(1.2.s());
+        assert!(
+            lotuses_of(&s, rad).is_empty(),
+            "enemy with stackable lotus in a full 9-slot bag must contest and rewind the pool"
+        );
+        s.hero(dire).at(ARENA_EAST).stop();
+        wait_pool0(
+            &mut s,
+            rad,
+            0,
+            2.0,
+            "Radiant plucks once stackable enemy leaves",
+        );
+        assert_eq!(lotuses_of(&s, rad), [(HEALING, 1)]);
+    }
+}

@@ -1215,3 +1215,50 @@ fn fogged_wisdom_shrine_leaks_objective_ready_through_fog() {
             .any(|e| matches!(e.kind, EventKind::ShrineActivated { .. }))
     );
 }
+
+#[test]
+fn shrine_empty_rewinds_at_1x_while_contested_rewinds_at_2x_and_swap_continues_matching_dota_742a()
+{
+    // Live Dota 7.42a build 7029 verified:
+    // - empty shrine rewinds at 1x
+    // - contested shrine (both teams inside) rewinds at 2x
+    // - opposing team standing alone after existing progress continues the countdown
+    let (mut s, [rad, dire], pos) = shrine_duel(7 * 60, true);
+    let away_rad = ARENA_WEST;
+    let away_dire = ARENA_EAST;
+
+    // 1. Build 2.0s progress (60 ticks of 90).
+    s.hero(rad).at(pos + pt(150, 0));
+    s.advance(2.s());
+    let after_2s = full_unit_at(&s, UnitKind::Shrine, pos).gathering.unwrap();
+    assert_eq!(after_2s.side, Team::Radiant);
+
+    // 2. Empty for 0.5s (15 ticks) -> rewinds at 1x (-15 ticks).
+    s.hero(rad).at(away_rad);
+    let before_empty = full_unit_at(&s, UnitKind::Shrine, pos).gathering.unwrap();
+    s.advance(500.ms());
+    let after_empty = full_unit_at(&s, UnitKind::Shrine, pos).gathering.unwrap();
+    assert_eq!(before_empty.progress - after_empty.progress, 15);
+
+    // 3. Rebuild back up, then contest for 0.5s (15 ticks) -> rewinds at 2x (-30 ticks).
+    s.hero(rad).at(pos + pt(150, 0));
+    s.advance(1.s());
+    s.hero(dire).at(pos + pt(-150, 0));
+    let before_contest = full_unit_at(&s, UnitKind::Shrine, pos).gathering.unwrap();
+    s.advance(500.ms());
+    let after_contest = full_unit_at(&s, UnitKind::Shrine, pos).gathering.unwrap();
+    assert_eq!(before_contest.progress - after_contest.progress, 30);
+
+    // 4. Radiant leaves and Dire stands alone -> Dire continues from remaining progress and takes it.
+    s.hero(dire).at(away_dire);
+    s.hero(rad).at(pos + pt(150, 0));
+    s.advance(1.s());
+    let mark = s.checkpoint();
+    let swap_t = s.game_time();
+    s.hero(rad).at(away_rad);
+    s.hero(dire).at(pos + pt(-150, 0));
+    s.wait_until(2.5.s(), "Dire continues Shrine progress", |s| {
+        matches!(shrine_event(s, dire, mark), Some((Team::Dire, ..)))
+    });
+    assert!(s.game_time() - swap_t < 1.5.s());
+}

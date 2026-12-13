@@ -1249,3 +1249,120 @@ fn meepo_earthbind_reveals_invisible_target() {
     s.wait_status(bh, Sf::ROOTED);
     assert!(s.can_see(meepo, bh));
 }
+
+#[test]
+fn meepo_receives_full_hero_kill_and_assist_xp_while_creep_xp_stays_divided() {
+    // Live Dota 7.42a build 7029: hero kill/assist XP for a L11 victim is 1205 solo and
+    // 602..=603 split 2 ways; Meepo receives 100% of his hero XP share even when multiple
+    // Meepo bodies recently farmed creeps within xp_penalty_time (10s), while creep XP stays
+    // divided by the number of recent earners.
+    let (mut s, [meepo, ally, foe1, foe2]) = TestServer::arena([
+        Seat::rad(HeroId::MEEPO)
+            .level(11)
+            .learn(Ab::DIVIDED_WE_STAND, 2)
+            .at(ARENA_WEST),
+        Seat::rad(HeroId::SVEN).level(11).at(arena_east(-4500)),
+        Seat::dire(HeroId::AXE).level(11).at(arena_east(200)),
+        Seat::dire(HeroId::TIDEHUNTER).level(11).at(arena_east(400)),
+    ])
+    .passive()
+    .build();
+
+    let clone1 = s.summoned(meepo, Ab::DIVIDED_WE_STAND, "npc_dota_hero_meepo", 0);
+    let clone2 = s.summoned(meepo, Ab::DIVIDED_WE_STAND, "npc_dota_hero_meepo", 1);
+    let far_c1 = arena_east(-2800);
+    let far_c2 = arena_east(-4500) + Vec2::from_ints(0, 150);
+    s.unit(clone1).at(far_c1).hold();
+    s.unit(clone2).at(far_c2).hold();
+
+    // Prime xp_penalty_time with 2 distinct Meepo bodies farming ranged creeps (69 XP base).
+    let creep1 = s.spawn_demo_lane_creep(
+        meepo,
+        Team::Dire,
+        UnitKind::CreepRanged,
+        bota_proto::CreepTier::Normal,
+        far_c1 + Vec2::from_ints(120, 0),
+    );
+    s.advance(100.ms());
+    let xp0 = s.observe(meepo).xp;
+    s.unit(clone1).hit(creep1, 5000, DamageKind::Pure);
+    s.wait_death(creep1);
+    (s.observe(meepo).xp - xp0).assert_eq(69);
+
+    let creep2 = s.spawn_demo_lane_creep(
+        meepo,
+        Team::Dire,
+        UnitKind::CreepRanged,
+        bota_proto::CreepTier::Normal,
+        ARENA_WEST + Vec2::from_ints(120, 0),
+    );
+    s.advance(100.ms());
+    let xp1 = s.observe(meepo).xp;
+    s.hero(meepo).hit(creep2, 5000, DamageKind::Pure);
+    s.wait_death(creep2);
+    (s.observe(meepo).xp - xp1).assert_eq(34);
+
+    // Solo hero kill by main Meepo while 2-body creep penalty is active -> full 100% hero XP.
+    let expected_solo = bota_core::hero_kill_xp(bota_core::rules::XP_THRESHOLDS[10], 0, 11);
+    let xp2 = s.observe(meepo).xp;
+    s.hero(meepo).hit(foe1, 5000, DamageKind::Pure);
+    s.wait_death(foe1);
+    (s.observe(meepo).xp - xp2).assert_eq(expected_solo);
+
+    // Bring ally + clone1 into XP range of foe2 -> Meepo + clone count as 1 seat
+    // sharing 50/50 with ally (each receives 100% of their half, NOT divided by clones).
+    s.hero(ally).at(ARENA_WEST + Vec2::from_ints(0, 200)).hold();
+    s.unit(clone1)
+        .at(ARENA_WEST + Vec2::from_ints(0, -200))
+        .hold();
+    s.advance(100.ms());
+
+    let xp_meepo_before = s.observe(meepo).xp;
+    let xp_ally_before = s.observe(ally).xp;
+    s.hero(ally).hit(foe2, 5000, DamageKind::Pure);
+    s.wait_death(foe2);
+    let expected_split = expected_solo / 2;
+    (s.observe(meepo).xp - xp_meepo_before).assert_eq(expected_split);
+    (s.observe(ally).xp - xp_ally_before).assert_eq(expected_split);
+}
+
+#[test]
+fn meepo_lone_clone_hero_kill_grants_full_xp_and_records_penalty_window_for_creeps() {
+    // Live Dota 7.42a build 7029: a lone clone killing an enemy hero far from main Meepo
+    // grants 100% hero XP AND still records that clone into xp_penalty_time so a creep killed
+    // by main Meepo immediately afterward within 10s receives 50% (divided by 2).
+    let (mut s, [meepo, foe]) = TestServer::arena([
+        Seat::rad(HeroId::MEEPO)
+            .level(11)
+            .learn(Ab::DIVIDED_WE_STAND, 1)
+            .at(ARENA_WEST),
+        Seat::dire(HeroId::AXE).level(11).at(arena_east(-2800)),
+    ])
+    .passive()
+    .build();
+
+    let clone = s.summoned(meepo, Ab::DIVIDED_WE_STAND, "npc_dota_hero_meepo", 0);
+    let far = arena_east(-2800);
+    s.unit(clone).at(far + Vec2::from_ints(-150, 0)).hold();
+    s.advance(100.ms());
+
+    let expected_solo = bota_core::hero_kill_xp(bota_core::rules::XP_THRESHOLDS[10], 0, 11);
+    let xp0 = s.observe(meepo).xp;
+    s.unit(clone).hit(foe, 5000, DamageKind::Pure);
+    s.wait_death(foe);
+    (s.observe(meepo).xp - xp0).assert_eq(expected_solo);
+
+    // Main Meepo far away kills a ranged creep within xp_penalty_time -> halved (34 of 69).
+    let creep = s.spawn_demo_lane_creep(
+        meepo,
+        Team::Dire,
+        UnitKind::CreepRanged,
+        bota_proto::CreepTier::Normal,
+        ARENA_WEST + Vec2::from_ints(120, 0),
+    );
+    s.advance(100.ms());
+    let xp1 = s.observe(meepo).xp;
+    s.hero(meepo).hit(creep, 5000, DamageKind::Pure);
+    s.wait_death(creep);
+    (s.observe(meepo).xp - xp1).assert_eq(34);
+}

@@ -284,7 +284,7 @@ impl World {
         }
         if side == Team::Neutral && self.kind.get(fallen) == Some(&UnitKind::CreepNeutral) {
             let guaranteed = striker_seat.map(|seat| (seat, killer.map(|source| source.entity)));
-            self.grant_xp_around(at, None, xp, guaranteed, events);
+            self.grant_xp_around(at, None, xp, guaranteed, false, events);
             return (paid, awards);
         }
         let Some(earners) = killer_team else {
@@ -292,7 +292,14 @@ impl World {
         };
         let killer_seat = fallen_seat.and(striker_seat);
         let guaranteed = killer_seat.map(|seat| (seat, killer.map(|source| source.entity)));
-        self.grant_xp_around(at, Some(earners), xp, guaranteed, events);
+        self.grant_xp_around(
+            at,
+            Some(earners),
+            xp,
+            guaranteed,
+            fallen_seat.is_some(),
+            events,
+        );
         if let Some(fallen_seat) = fallen_seat {
             self.award_cloak_and_dagger_xp(Some(fallen_seat), earners, killer_seat, events);
         } else if self.kind.get(fallen) == Some(&UnitKind::Courier) {
@@ -328,7 +335,14 @@ impl World {
             .get(fallen)
             .is_some_and(|&kind| kind_def(kind).lane_creep)
         {
-            self.grant_xp_around(at, Some(other_side(side)), denied_xp(xp), None, events);
+            self.grant_xp_around(
+                at,
+                Some(other_side(side)),
+                denied_xp(xp),
+                None,
+                false,
+                events,
+            );
         }
     }
 
@@ -984,12 +998,17 @@ impl World {
     /// Shares experience among living heroes near `at` (`team: None` shares across both sides for
     /// neutral creeps; `Some(team)` shares within one side). Vengeful Spirit Scepter Strong
     /// Illusion also earns XP for its dead owner within [`rules::XP_RADIUS`].
+    ///
+    /// When `hero_xp` is `true` (hero kill/assist XP), Meepo receives 100% of his seat's share
+    /// while still recording the earning Meepo bodies into the `xp_penalty_time` window for
+    /// subsequent non-hero (creep/neutral) XP (Dota 7.42a build 7029).
     fn grant_xp_around(
         &mut self,
         at: Vec2,
         team: Option<Team>,
         amount: i32,
         guaranteed: Option<(usize, Option<Entity>)>,
+        hero_xp: bool,
         events: &mut Vec<Event>,
     ) {
         if amount <= 0 {
@@ -1030,9 +1049,10 @@ impl World {
             let guaranteed_body = guaranteed
                 .filter(|&(seat, _)| seat == index)
                 .and_then(|(_, killer)| killer);
-            let divisor = self.seats[index].unit.map_or(1, |main| {
+            let recorded = self.seats[index].unit.map_or(1, |main| {
                 self.meepo_experience_divisor(main, at, guaranteed_body)
             });
+            let divisor = if hero_xp { 1 } else { recorded };
             self.grant_xp(index, share / divisor, events);
         }
     }
