@@ -11,10 +11,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-use bota_core::{DOTA_ID, rules};
+use bota_core::DOTA_ID;
 use bota_proto::{
     AbilityId, AbilitySlot, Cheat, EntityId, ItemId, ItemSlot, MapId, Order, RulePreset, Target,
-    Team, UnitView, Vec2,
+    Team, Tick, TickRate, UnitView, Vec2,
 };
 
 use super::catalog::{
@@ -77,8 +77,9 @@ impl Drop for SuppressGuard<'_> {
 pub(crate) struct ScenarioRecorder {
     export_dir: PathBuf,
     scenario: ScenarioIr,
-    base_tick: u32,
-    last_tick: u32,
+    tick_rate: TickRate,
+    base_tick: Tick,
+    last_tick: Tick,
     seat_actors: Vec<String>,
     unit_actors: Vec<(EntityId, String)>,
     next_unit_idx: u16,
@@ -86,7 +87,7 @@ pub(crate) struct ScenarioRecorder {
     next_cp_idx: u32,
     seen_views: BTreeSet<(u32, String)>,
     seen_asserts: BTreeSet<(u32, String, String)>,
-    damage_marks: BTreeMap<u32, String>,
+    damage_marks: BTreeMap<Tick, String>,
     last_try_step: Option<usize>,
     /// The tick each cheat-spawned unit appeared on.
     spawn_ticks: Vec<(EntityId, u32)>,
@@ -106,6 +107,7 @@ impl ScenarioRecorder {
     )]
     pub(crate) fn new(
         export_dir: PathBuf,
+        tick_rate: TickRate,
         seed: u64,
         map: MapId,
         preset: RulePreset,
@@ -136,7 +138,7 @@ impl ScenarioRecorder {
             scenario.unsupported = Some(UnsupportedReason::FogOfWarOrSpectator);
         } else if has_ability_draft {
             scenario.unsupported = Some(UnsupportedReason::AbilityDraft);
-        } else if has_rule_edits || preset != RulePreset::Default {
+        } else if has_rule_edits || preset != RulePreset::Default || tick_rate != TickRate::DOTA {
             scenario.unsupported = Some(UnsupportedReason::CustomMatchRules);
         } else if map != DOTA_ID {
             scenario.unsupported = Some(UnsupportedReason::CustomMap(format!("{map:?}")));
@@ -160,8 +162,9 @@ impl ScenarioRecorder {
         Self {
             export_dir,
             scenario,
-            base_tick: 0,
-            last_tick: 0,
+            tick_rate,
+            base_tick: Tick::ZERO,
+            last_tick: Tick::ZERO,
             seat_actors,
             unit_actors: Vec::new(),
             spawn_ticks: Vec::new(),
@@ -216,8 +219,8 @@ impl ScenarioRecorder {
         passive_all: bool,
         no_auto_attack_all: bool,
     ) {
-        self.base_tick = current_tick;
-        self.last_tick = current_tick;
+        self.base_tick = Tick::new(current_tick);
+        self.last_tick = Tick::new(current_tick);
         self.scenario.setup.heroes.clear();
 
         if let Some(first_pos) = views
@@ -330,7 +333,10 @@ impl ScenarioRecorder {
     }
 
     fn sync_ticks(&mut self, current_tick: u32) {
-        let delta = current_tick.saturating_sub(self.last_tick);
+        let Some(elapsed) = Tick::new(current_tick).since(self.last_tick) else {
+            return;
+        };
+        let delta = elapsed.count();
         if delta > 0 {
             if let Some(StepIr::AdvanceTicks { ticks }) = self.scenario.steps.last_mut() {
                 *ticks = ticks.saturating_add(delta);
@@ -339,7 +345,7 @@ impl ScenarioRecorder {
                     .steps
                     .push(StepIr::AdvanceTicks { ticks: delta });
             }
-            self.last_tick = current_tick;
+            self.last_tick = Tick::new(current_tick);
         }
     }
 
@@ -366,7 +372,7 @@ impl ScenarioRecorder {
         match order {
             Order::Cheat { cheat } => {
                 self.record_cheat_inner(actor_name, actor_view, cheat, resolve_entity);
-                self.last_tick = tick_after;
+                self.last_tick = Tick::new(tick_after);
             }
             other => {
                 if let Some(unit) = order_unit_target(other)
@@ -380,7 +386,7 @@ impl ScenarioRecorder {
                          such a unit only from the next tick"
                             .to_string(),
                     ));
-                    self.last_tick = tick_after;
+                    self.last_tick = Tick::new(tick_after);
                     return;
                 }
                 if matches!(other, Order::Buy { .. }) {
@@ -403,7 +409,7 @@ impl ScenarioRecorder {
                     self.mark_unsupported(UnsupportedReason::Other(format!(
                         "unsupported order {other:?}"
                     )));
-                    self.last_tick = tick_after;
+                    self.last_tick = Tick::new(tick_after);
                 }
             }
         }
@@ -416,7 +422,7 @@ impl ScenarioRecorder {
         cheat: Cheat,
         resolve_entity: &dyn Fn(EntityId) -> Option<String>,
     ) {
-        let rate = f64::from(rules::TICKS_PER_SECOND);
+        let rate = self.tick_rate;
         let resolve_target_actor = |target: Target| -> Option<String> {
             match target {
                 Target::None => Some(actor_name.to_string()),
@@ -636,7 +642,7 @@ impl ScenarioRecorder {
             hp: None,
             mana: None,
         };
-        if self.scenario.steps.is_empty() && current_tick == self.base_tick {
+        if self.scenario.steps.is_empty() && Tick::new(current_tick) == self.base_tick {
             self.scenario.setup.units.push(spec);
         } else {
             self.scenario.steps.push(StepIr::Cheat {
@@ -720,12 +726,13 @@ impl ScenarioRecorder {
         if self.is_suppressed() || self.scenario.unsupported.is_some() {
             return;
         }
-        if self.damage_marks.contains_key(&current_tick) {
+        if self.damage_marks.contains_key(&Tick::new(current_tick)) {
             return;
         }
         self.sync_ticks(current_tick);
         let label = format!("dmg_w{}", self.damage_marks.len());
-        self.damage_marks.insert(current_tick, label.clone());
+        self.damage_marks
+            .insert(Tick::new(current_tick), label.clone());
         self.scenario.steps.push(StepIr::Cheat {
             op: CheatOpIr::MarkDamageWindow { label },
         });
@@ -756,7 +763,7 @@ impl ScenarioRecorder {
         self.scenario.expected_dota_bug = Some(bug);
     }
 
-    pub(crate) fn damage_window_for(&self, mark_tick: u32) -> Option<String> {
+    pub(crate) fn damage_window_for(&self, mark_tick: Tick) -> Option<String> {
         self.damage_marks.get(&mark_tick).cloned()
     }
 
@@ -786,7 +793,7 @@ impl ScenarioRecorder {
             event,
             max_ticks: max_ticks.max(1),
         });
-        self.last_tick = tick_after;
+        self.last_tick = Tick::new(tick_after);
     }
 
     pub(crate) fn record_explicit_assertion(
@@ -1113,7 +1120,7 @@ impl ScenarioRecorder {
     pub(crate) fn record_damage_total_read(
         &mut self,
         current_tick: u32,
-        mark_tick: Option<u32>,
+        mark_tick: Option<Tick>,
         actor: String,
         damage_kind: Option<DamageKindIr>,
         inflictor: Option<String>,
@@ -1344,8 +1351,8 @@ fn lower_order(
 }
 
 #[allow(clippy::float_arithmetic, reason = "converting tick count to seconds")]
-fn ticks_to_secs(ticks: u32, rate: f64) -> f64 {
-    f64::from(ticks) / rate
+fn ticks_to_secs(ticks: u32, rate: TickRate) -> f64 {
+    f64::from(ticks) / f64::from(rate.per_second())
 }
 
 fn current_test_name() -> String {

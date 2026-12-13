@@ -1,7 +1,15 @@
 //! Bounds used by simulation order processing, state and per-side visibility.
 //! Wire-only framing, decoding and chat limits remain in `limits`.
 
-pub const MAX_ORDER_DELAY_TICKS: u32 = 30;
+use crate::{GameSpan, TickRate};
+
+// The wire digest includes these tick counts. The game rules keep the exact spans.
+pub use crate::limits::{
+    MAX_ORDER_DELAY_TICKS, MAX_SKIPPED_TICKS, PAUSE_RESUME_TICKS, PAUSE_UNPAUSE_LOCK_TICKS,
+};
+pub const MAX_ORDER_DELAY: GameSpan = GameSpan::from_millis(1_000);
+pub const PAUSE_RESUME: GameSpan = GameSpan::from_millis(3_000);
+pub const PAUSE_UNPAUSE_LOCK: GameSpan = GameSpan::from_millis(30_000);
 pub const MAX_QUEUED_ORDERS: usize = 32;
 pub const MAX_ORDERS_PER_TICK: usize = 64;
 pub const INVENTORY_SLOTS: usize = 6;
@@ -23,14 +31,11 @@ pub const MAX_BARRIERS_PER_UNIT: usize = MAX_MODIFIERS_PER_UNIT;
 pub const MAX_VIEW_UNITS: usize = 4_096;
 pub const MAX_PROJECTILES: usize = 4_096;
 pub const MAX_GROUND_ZONES_VIEW: usize = 64;
-pub const PAUSE_RESUME_TICKS: u16 = 90;
-pub const PAUSE_UNPAUSE_LOCK_TICKS: u16 = 900;
 pub const MAX_TETHERS: usize = 128;
 pub const MAX_TETHER_SPANS: usize = 128;
 pub const MAX_SNAPSHOT_LOOT: usize = 4_096;
 pub const MAX_STATIC_TREES: usize = 4_096;
 pub const MAX_PLANTED_TREES: usize = 4_096;
-pub const MAX_SKIPPED_TICKS: usize = 900;
 pub const MAX_SHOP_ENTRIES: usize = 1_024;
 pub const MAX_VIEW_STOCK: usize = 2 * MAX_SHOP_ENTRIES;
 pub const MAX_ORDERS_TOLD: usize = MAX_SEATS * MAX_ORDERS_PER_TICK;
@@ -60,10 +65,11 @@ pub const MAX_SCAN_RADARS: usize = 4;
 pub const MAX_RELOCATE_WARNINGS: usize = 16;
 pub const MAX_DENY_ISSUERS: usize = 32;
 
-/// Ticks of damage a fallen hero's [`DeathRecap`](crate::DeathRecap) looks back over: Dota's
+/// Window of damage a fallen hero's [`DeathRecap`](crate::DeathRecap) looks back over: Dota's
 /// kill cam takes the blows up to ten seconds old, the tenth second included (probed in the
 /// 7.42a client at the server's 30 ticks a second).
-pub const RECAP_WINDOW_TICKS: u32 = 300;
+pub const RECAP_WINDOW: GameSpan = GameSpan::from_millis(10_000);
+pub const RECAP_WINDOW_TICKS: u32 = TickRate::DOTA.ticks(RECAP_WINDOW).count();
 /// Most sources a [`DeathRecap`](crate::DeathRecap) lists.
 pub const MAX_RECAP_ROWS: usize = 5;
 /// Most abilities and items a [`RecapRow`](crate::RecapRow) lists.

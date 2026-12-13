@@ -3,7 +3,7 @@
 //! bota's. A hero module reads its numbers from its own `data.rs` by Dota's keys, so a number of
 //! a hero is never copied by hand.
 
-use bota_proto::{AbilityId, Aim, Attribute, Attributes, DamageKind, Fixed, UnitKind};
+use bota_proto::{AbilityId, Aim, Attribute, Attributes, DamageKind, Fixed, TickRate, UnitKind};
 
 use crate::ability::BARE_ABILITY;
 use crate::heroes::REGISTERED_HEROES;
@@ -453,10 +453,14 @@ impl AbilityValue {
 
     /// The span in ticks a level, for `N` levels, the number read as seconds.
     pub const fn ticks<const N: usize>(&self) -> [u32; N] {
+        self.ticks_at(TickRate::DOTA)
+    }
+
+    pub const fn ticks_at<const N: usize>(&self, rate: TickRate) -> [u32; N] {
         let mut out = [0; N];
         let mut level = 0;
         while level < N {
-            out[level] = self.at(level).secs().ticks();
+            out[level] = self.at(level).secs().ticks_at(rate).count();
             level += 1;
         }
         out
@@ -546,11 +550,19 @@ pub const fn fixed(value: Dec) -> Fixed {
 
 /// A rate a second as so much a tick.
 pub const fn per_tick_of(value: Dec) -> Fixed {
-    Fixed::from_ratio(value.0, 1000 * rules::TICKS_PER_SECOND as i32)
+    per_tick_of_at(value, TickRate::DOTA)
+}
+
+pub const fn per_tick_of_at(value: Dec, rate: TickRate) -> Fixed {
+    Fixed::from_ratio(value.0, 1000 * rate.per_second() as i32)
 }
 
 /// Every span of a level list in ticks, for `N` levels.
 pub const fn ticks_of<const N: usize>(levels: &[Ms]) -> [u32; N] {
+    ticks_of_at(levels, TickRate::DOTA)
+}
+
+pub const fn ticks_of_at<const N: usize>(levels: &[Ms], rate: TickRate) -> [u32; N] {
     assert!(!levels.is_empty(), "a span without a number");
     let mut out = [0; N];
     let mut level = 0;
@@ -560,7 +572,7 @@ pub const fn ticks_of<const N: usize>(levels: &[Ms]) -> [u32; N] {
         } else {
             levels.len() - 1
         };
-        out[level] = levels[at].ticks();
+        out[level] = levels[at].ticks_at(rate).count();
         level += 1;
     }
     out
@@ -591,6 +603,10 @@ pub const fn ints_of<const N: usize>(levels: &[i32]) -> [i32; N] {
 /// The value is not the rate in radians: Valve's wiki reads it so, and Dota's yaw moves by a
 /// good deal less.
 pub const fn turn_rate_brads(rate: Dec) -> u16 {
+    turn_rate_brads_at(rate, TickRate::DOTA)
+}
+
+pub const fn turn_rate_brads_at(rate: Dec, tick_rate: TickRate) -> u16 {
     assert!(rate.0 > 0, "a unit that cannot turn");
     let milli = rate.0 as u64;
     // Turns a second, in thousandths.
@@ -605,8 +621,9 @@ pub const fn turn_rate_brads(rate: Dec) -> u16 {
     } else {
         milli * 731 / 200
     };
-    // A tick is 1/30 s, a turn 65536 brads; rounded to the nearest.
-    let brads = (turns_milli * 65_536 + 15_000) / (1000 * rules::TICKS_PER_SECOND as u64);
+    // One turn is 65,536 brads. Round the per-step angle once.
+    let divisor = 1000 * tick_rate.per_second() as u64;
+    let brads = (turns_milli * 65_536 + divisor / 2) / divisor;
     assert!(
         brads <= u16::MAX as u64,
         "a turn past a whole circle a tick"
@@ -616,9 +633,9 @@ pub const fn turn_rate_brads(rate: Dec) -> u16 {
 }
 
 const _: () = {
-    assert!(turn_rate_brads(Dec::of("0.5")) == rules::TURN_RATE_BRADS);
-    assert!(turn_rate_brads(Dec::of("0.9")) == rules::FAST_TURN_RATE_BRADS);
-    assert!(turn_rate_brads(Dec::of("1")) == rules::TOWER_TURN_RATE_BRADS);
+    assert!(rules::TURN_RATE_BRADS == 3495);
+    assert!(rules::FAST_TURN_RATE_BRADS == 4424);
+    assert!(rules::TOWER_TURN_RATE_BRADS == 4588);
     assert!(turn_rate_brads(Dec::of("2.5")) == rules::TOWER_TURN_RATE_BRADS);
 };
 

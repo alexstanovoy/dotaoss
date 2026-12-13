@@ -28,6 +28,7 @@ mod registry;
 mod report;
 mod status;
 mod talents;
+mod time;
 mod unpack {
     use crate::{LEN_PREFIX, MAX_PAYLOAD_LEN};
     /// Most bytes one [`ServerMsg::Compressed`](crate::ServerMsg::Compressed) part may unpack to: what the
@@ -67,6 +68,7 @@ pub use registry::*;
 pub use report::*;
 pub use status::*;
 pub use talents::*;
+pub use time::*;
 pub use unpack::*;
 pub use view::*;
 

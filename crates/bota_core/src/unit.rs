@@ -458,12 +458,7 @@ pub const RANGED_CREEP: UnitDef = UnitDef {
     kind: UnitKind::CreepRanged,
     base_level: crate::creep_data::GOODGUYS_RANGED.first("Level").int() as u8,
     max_mana: crate::creep_data::GOODGUYS_RANGED.first("StatusMana").int(),
-    mana_regen: Fixed::from_ratio(
-        crate::creep_data::GOODGUYS_RANGED
-            .first("StatusManaRegen")
-            .0,
-        1000 * rules::TICKS_PER_SECOND as i32,
-    ),
+    mana_regen: crate::per_tick_of(crate::creep_data::GOODGUYS_RANGED.first("StatusManaRegen")),
     max_hp: rules::RANGED_CREEP_HP,
     damage: rules::RANGED_CREEP_ATTACK_DAMAGE,
     damage_spread: rules::RANGED_CREEP_DAMAGE_SPREAD,
@@ -1216,8 +1211,8 @@ pub const TARGET_DUMMY: UnitDef = UnitDef {
     primary: Some(Attribute::Agility),
     max_hp: 5000,
     max_mana: 5000,
-    hp_regen: Fixed::from_ratio(1, 4 * rules::TICKS_PER_SECOND as i32),
-    mana_regen: Fixed::from_ratio(100, rules::TICKS_PER_SECOND as i32),
+    hp_regen: crate::per_tick_of(crate::Dec::of("0.25")),
+    mana_regen: crate::per_tick_of(crate::Dec::of("100")),
     damage: 0,
     damage_spread: 0,
     acquisition: 0,

@@ -3,10 +3,10 @@
 
 use std::time::Duration;
 
-use bota_core::{CampDef, DOTA_ID, NeutralKind, map_of, rules};
+use bota_core::{CampDef, DOTA_ID, NeutralKind, map_of};
 use bota_proto::{
     AbilityId, DemoUnit, EntityId, EventKind, Fixed, ItemId, LairView, PoolView, RuneKind,
-    RuneView, Target, Team, TimeOfDayOverride, UnitKind, UnitView, Vec2,
+    RuneView, Target, Team, Tick, Ticks, TimeOfDayOverride, UnitKind, UnitView, Vec2,
 };
 
 use crate::{
@@ -117,8 +117,8 @@ impl TestServer {
         if let Some(ov) = view.time_of_day_override {
             return ov == TimeOfDayOverride::Night;
         }
-        let pregame = self.sessions[0].statics().metadata().pregame_ticks;
-        bota_core::time_of_day(view.day_tick(), rules::Schedule::of(pregame)).night
+        let schedule = self.sessions[0].statics().geometry().schedule();
+        bota_core::time_of_day(view.day_tick(), schedule).night
     }
 
     #[must_use]
@@ -325,8 +325,10 @@ impl TestServer {
             .find(|g| g.team == team)?;
         Some(GlyphState {
             active: g.active_for > 0,
-            active_for: ticks_to_duration(g.active_for, rate),
-            ready_after: g.ready_after.map(|t| ticks_to_duration(t, rate)),
+            active_for: ticks_to_duration(Ticks::new(g.active_for), rate),
+            ready_after: g
+                .ready_after
+                .map(|t| ticks_to_duration(Ticks::new(t), rate)),
             charges: g.charges,
         })
     }
@@ -340,16 +342,20 @@ impl TestServer {
         let game_tick = self.raw_view(viewer.index()).game_tick();
         Some(ScanState {
             charges: side.ledger.charges,
-            next_charge_in: side
-                .ledger
-                .next_charge
-                .map(|at| ticks_to_duration(at.saturating_sub(game_tick), rate)),
+            next_charge_in: side.ledger.next_charge.map(|at| {
+                ticks_to_duration(
+                    Tick::new(at)
+                        .since(Tick::new(game_tick))
+                        .unwrap_or(Ticks::ZERO),
+                    rate,
+                )
+            }),
             radars: side
                 .radars
                 .into_iter()
                 .map(|r| ScanRadar {
                     at: r.at,
-                    remaining: ticks_to_duration(r.ticks_left, rate),
+                    remaining: ticks_to_duration(r.ticks_left(), rate),
                     found: r.found,
                 })
                 .collect(),

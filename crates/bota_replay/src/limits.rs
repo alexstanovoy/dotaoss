@@ -14,10 +14,12 @@ pub const MAX_LIST: usize = 64;
 /// Most hero bodies and buildings the recorder follows.
 pub const MAX_TRACKED: usize = 65_536;
 
-/// Longest match duration the replay bounds cover, in simulation ticks: Dota's pregame (90 s)
-/// plus [`MAX_MINUTES`] (6 hours) at 30 ticks/s (`2_700 + 360 * 60 * 30 = 650_700` ticks).
-pub const MAX_REPLAY_TICKS: u64 = bota_core::rules::DOTA_PREGAME_TICKS as u64
-    + MAX_MINUTES as u64 * 60 * bota_core::rules::TICKS_PER_SECOND as u64;
+/// Reference workload for sizing the fixed file caps. The caps do not change with playback pace.
+pub const MAX_REPLAY_TICKS: u64 = bota_proto::TickRate::DOTA
+    .ticks(bota_proto::GameSpan::from_millis(
+        bota_core::rules::DOTA_PREGAME.millis() + MAX_MINUTES * bota_core::rules::MINUTE.millis(),
+    ))
+    .count() as u64;
 
 /// Unpacked bytes budgeted per tick of a full-map 5v5 replay: one full `WorldView` snapshot
 /// (~15–20 KiB for 10 heroes, 3 lanes of creeps, neutrals, structures, runes, wards and trees)

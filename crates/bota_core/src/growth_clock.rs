@@ -1,5 +1,5 @@
 //! Counts derived from the game clock, never accumulated across updates.
-use crate::rules::Schedule;
+use crate::rules::MatchSchedule;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GrowthClock {
@@ -8,9 +8,19 @@ pub struct GrowthClock {
     pub cap: u32,
 }
 impl GrowthClock {
-    pub const fn count(self, clock: u32, schedule: Schedule) -> u32 {
+    pub const fn per_minute(rate: bota_proto::TickRate) -> Self {
+        let minute = rate.ticks(crate::rules::MINUTE).count();
+        Self {
+            first_after_horn: minute,
+            period: minute,
+            cap: u32::MAX,
+        }
+    }
+
+    pub fn count(self, clock: u32, schedule: impl Into<MatchSchedule>) -> u32 {
+        let schedule = schedule.into();
         assert!(self.period > 0);
-        let first = schedule.horn as u64 + self.first_after_horn as u64;
+        let first = schedule.horn().index() as u64 + self.first_after_horn as u64;
         if (clock as u64) < first {
             return 0;
         }
@@ -36,7 +46,13 @@ pub struct DamageGrowth {
     pub per_step: crate::FourLevels,
 }
 impl DamageGrowth {
-    pub fn amount(self, base: i32, level: u8, clock: u32, schedule: Schedule) -> i32 {
+    pub fn amount(
+        self,
+        base: i32,
+        level: u8,
+        clock: u32,
+        schedule: impl Into<MatchSchedule>,
+    ) -> i32 {
         (i64::from(base)
             + i64::from(crate::at_level(&self.per_step, level))
                 * i64::from(self.clock.count(clock, schedule)))

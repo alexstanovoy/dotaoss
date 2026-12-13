@@ -4,12 +4,12 @@ use std::cell::{Cell, RefCell};
 use std::ops::Deref;
 use std::time::Duration;
 
-use bota_core::{NeutralKind, rules};
+use bota_core::NeutralKind;
 use bota_proto::{
     AbilityId, AbilitySlot, AbilityView, BarrierKind, DamageKind, EffectId, EffectView, EntityId,
     EventKind, Fixed, HeroId, Inflictor, ItemId, ItemSlot, ItemView, LootView, PlayerView,
-    RuneKind, RuneView, SlotId, StatusFlags, StockView, Talents, Team, UnitKind, UnitView, Vec2,
-    WorldView,
+    RuneKind, RuneView, SlotId, StatusFlags, StockView, Talents, Team, Tick, TickRate, Ticks,
+    UnitKind, UnitView, Vec2, WorldView,
 };
 
 use crate::actor::SeatHandle;
@@ -48,7 +48,7 @@ impl UnitRecCtx<'_> {
 #[derive(Clone, Copy)]
 pub struct UnitSnap<'a> {
     raw: &'a UnitView,
-    tick_rate: u16,
+    tick_rate: TickRate,
     rec: Option<UnitRecCtx<'a>>,
 }
 
@@ -81,7 +81,7 @@ fn collect_item_ids(slots: &[Option<ItemView>]) -> Vec<ItemId> {
 }
 
 impl<'a> UnitSnap<'a> {
-    pub(crate) const fn new(raw: &'a UnitView, tick_rate: u16) -> Self {
+    pub(crate) const fn new(raw: &'a UnitView, tick_rate: TickRate) -> Self {
         Self {
             raw,
             tick_rate,
@@ -91,7 +91,7 @@ impl<'a> UnitSnap<'a> {
 
     pub(crate) const fn with_rec(
         raw: &'a UnitView,
-        tick_rate: u16,
+        tick_rate: TickRate,
         rec: Option<UnitRecCtx<'a>>,
     ) -> Self {
         Self {
@@ -140,7 +140,7 @@ impl<'a> UnitSnap<'a> {
         is_untargetable => UNTARGETABLE,
     );
 
-    fn dur(&self, ticks: u32) -> Duration {
+    fn dur(&self, ticks: Ticks) -> Duration {
         ticks_to_duration(ticks, self.tick_rate)
     }
 
@@ -173,18 +173,18 @@ impl<'a> UnitSnap<'a> {
     }
     #[must_use]
     pub fn effect_duration(&self, effect: EffectId) -> Option<Duration> {
-        self.effect(effect)?.ticks_total.map(|t| self.dur(t))
+        self.effect(effect)?.ticks_total().map(|t| self.dur(t))
     }
     #[must_use]
     pub fn effect_remaining(&self, effect: EffectId) -> Option<Duration> {
-        self.effect(effect)?.ticks_left.map(|t| self.dur(t))
+        self.effect(effect)?.ticks_left().map(|t| self.dur(t))
     }
     #[must_use]
     pub fn effect_remaining_at_least(&self, min: Duration) -> Option<Duration> {
         self.raw
             .effects
             .iter()
-            .filter_map(|e| e.ticks_left.map(|t| self.dur(t)))
+            .filter_map(|e| e.ticks_left().map(|t| self.dur(t)))
             .find(|&d| d >= min)
     }
     #[must_use]
@@ -194,7 +194,7 @@ impl<'a> UnitSnap<'a> {
     #[must_use]
     pub fn effect_remainings(&self, effect: EffectId) -> Vec<Duration> {
         self.effects_of(effect)
-            .filter_map(|e| e.ticks_left.map(|t| self.dur(t)))
+            .filter_map(|e| e.ticks_left().map(|t| self.dur(t)))
             .collect()
     }
     #[must_use]
@@ -203,11 +203,11 @@ impl<'a> UnitSnap<'a> {
     }
     #[must_use]
     pub fn cast_remaining(&self) -> Option<Duration> {
-        self.raw.cast.map(|c| self.dur(c.goes_off_in))
+        self.raw.cast.map(|c| self.dur(c.goes_off_in()))
     }
     #[must_use]
     pub fn channel_elapsed(&self) -> Option<Duration> {
-        self.raw.channel.map(|c| self.dur(c.elapsed))
+        self.raw.channel.map(|c| self.dur(c.elapsed()))
     }
 
     try_and_expect!(
@@ -235,7 +235,9 @@ impl<'a> UnitSnap<'a> {
     }
     #[must_use]
     pub fn ability_ready(&self, ability: AbilityId) -> bool {
-        let cd = self.try_ability(ability).map_or(0, |a| a.cooldown_left);
+        let cd = self
+            .try_ability(ability)
+            .map_or(Ticks::ZERO, AbilityView::cooldown_left);
         if let Some(ctx) = self.rec
             && ctx.active()
             && let Ok(mut rec) = ctx.recorder.try_borrow_mut()
@@ -243,7 +245,7 @@ impl<'a> UnitSnap<'a> {
             rec.record_ability_cd_read(ctx.tick, ctx.actor, ability, self.dur(cd).as_secs_f64());
         }
         self.try_ability(ability)
-            .is_some_and(|ab| ab.cooldown_left == 0)
+            .is_some_and(|ab| ab.cooldown_left() == Ticks::ZERO)
     }
     #[must_use]
     pub fn ability_bar(&self) -> Vec<AbilityId> {
@@ -251,7 +253,10 @@ impl<'a> UnitSnap<'a> {
     }
     #[must_use]
     pub fn ability_cooldown_remaining(&self, ability: AbilityId) -> Duration {
-        let d = self.dur(self.try_ability(ability).map_or(0, |a| a.cooldown_left));
+        let d = self.dur(
+            self.try_ability(ability)
+                .map_or(Ticks::ZERO, AbilityView::cooldown_left),
+        );
         if let Some(ctx) = self.rec
             && ctx.active()
             && let Ok(mut rec) = ctx.recorder.try_borrow_mut()
@@ -264,7 +269,7 @@ impl<'a> UnitSnap<'a> {
     pub fn ability_charge_restore_remaining(&self, ability: AbilityId) -> Duration {
         self.dur(
             self.try_ability(ability)
-                .map_or(0, |a| a.charge_restore_left),
+                .map_or(Ticks::ZERO, AbilityView::charge_restore_left),
         )
     }
     #[must_use]
@@ -283,11 +288,11 @@ impl<'a> UnitSnap<'a> {
         self.try_ability(ability).is_some_and(|a| a.on)
     }
 
-    fn neutral_cd(&self, id: ItemId) -> Option<u32> {
+    fn neutral_cd(&self, id: ItemId) -> Option<Ticks> {
         self.raw
             .neutral
             .filter(|n| n.artifact == id)
-            .map(|n| n.cooldown_left)
+            .map(|n| n.cooldown_left())
     }
     #[must_use]
     pub fn try_item(&self, item: impl IntoItem) -> Option<&'a ItemView> {
@@ -315,8 +320,8 @@ impl<'a> UnitSnap<'a> {
     pub fn item_ready(&self, item: impl IntoItem) -> bool {
         let id = item.resolve_item();
         let ready = self.try_item(id).map_or_else(
-            || self.neutral_cd(id) == Some(0),
-            |h| h.cooldown_left == 0 && h.mute_left == 0,
+            || self.neutral_cd(id) == Some(Ticks::ZERO),
+            |h| h.cooldown_left() == Ticks::ZERO && h.mute_left() == Ticks::ZERO,
         );
         if let Some(ctx) = self.rec
             && ctx.active()
@@ -324,9 +329,9 @@ impl<'a> UnitSnap<'a> {
         {
             let ticks = self
                 .try_item(id)
-                .map(|i| i.cooldown_left)
+                .map(ItemView::cooldown_left)
                 .or_else(|| self.neutral_cd(id))
-                .unwrap_or(0);
+                .unwrap_or(Ticks::ZERO);
             rec.record_item_cd_read(ctx.tick, ctx.actor, id, self.dur(ticks).as_secs_f64());
         }
         ready
@@ -344,9 +349,9 @@ impl<'a> UnitSnap<'a> {
         let id = item.resolve_item();
         let ticks = self
             .try_item(id)
-            .map(|i| i.cooldown_left)
+            .map(ItemView::cooldown_left)
             .or_else(|| self.neutral_cd(id))
-            .unwrap_or(0);
+            .unwrap_or(Ticks::ZERO);
         let d = self.dur(ticks);
         if let Some(ctx) = self.rec
             && ctx.active()
@@ -358,11 +363,11 @@ impl<'a> UnitSnap<'a> {
     }
     #[must_use]
     pub fn neutral_cooldown_remaining(&self) -> Duration {
-        self.dur(self.raw.neutral.map_or(0, |n| n.cooldown_left))
+        self.dur(self.raw.neutral.map_or(Ticks::ZERO, |n| n.cooldown_left()))
     }
     #[must_use]
     pub fn item_mute(&self, item: impl IntoItem) -> Duration {
-        self.dur(self.try_item(item).map_or(0, |v| v.mute_left))
+        self.dur(self.try_item(item).map_or(Ticks::ZERO, ItemView::mute_left))
     }
     #[must_use]
     pub fn item_charges(&self, item: impl IntoItem) -> u8 {
@@ -492,7 +497,7 @@ impl<'a> HeroSnap<'a> {
         raw: &'a UnitView,
         world: &'a WorldView,
         seat: SeatHandle,
-        tick_rate: u16,
+        tick_rate: TickRate,
         rec: Option<UnitRecCtx<'a>>,
     ) -> Self {
         Self {
@@ -532,12 +537,12 @@ impl<'a> Deref for HeroSnap<'a> {
 #[derive(Clone, Copy)]
 pub struct PlayerSnap<'a> {
     raw: &'a PlayerView,
-    current_tick: u32,
-    tick_rate: u16,
+    current_tick: Tick,
+    tick_rate: TickRate,
 }
 
 impl<'a> PlayerSnap<'a> {
-    pub(crate) const fn new(raw: &'a PlayerView, current_tick: u32, tick_rate: u16) -> Self {
+    pub(crate) const fn new(raw: &'a PlayerView, current_tick: Tick, tick_rate: TickRate) -> Self {
         Self {
             raw,
             current_tick,
@@ -578,24 +583,25 @@ impl<'a> PlayerSnap<'a> {
     pub fn is_buyback_ready(&self) -> bool {
         self.raw
             .buyback
-            .is_some_and(|b| b.ready_at <= self.current_tick)
+            .is_some_and(|b| Tick::new(b.ready_at) <= self.current_tick)
     }
     #[must_use]
     pub fn buyback_cooldown_remaining(&self) -> Duration {
         let left = self
             .raw
             .buyback
-            .map_or(0, |b| b.ready_at.saturating_sub(self.current_tick));
+            .and_then(|b| Tick::new(b.ready_at).since(self.current_tick))
+            .unwrap_or(Ticks::ZERO);
         ticks_to_duration(left, self.tick_rate)
     }
     #[must_use]
     pub fn respawn_remaining(&self) -> Duration {
-        ticks_to_duration(self.raw.respawn_left, self.tick_rate)
+        ticks_to_duration(self.raw.respawn_left(), self.tick_rate)
     }
     #[must_use]
     pub fn death_time(&self) -> Option<Duration> {
         self.raw
-            .death_time
+            .death_time()
             .map(|t| ticks_to_duration(t, self.tick_rate))
     }
     #[must_use]
@@ -624,11 +630,14 @@ impl<'a> PlayerSnap<'a> {
             .backpack
             .and_then(|bp| bp.grace_left.get(bp_idx).copied())
             .map_or(0, u32::from);
-        ticks_to_duration(ticks, self.tick_rate)
+        ticks_to_duration(Ticks::new(ticks), self.tick_rate)
     }
     #[must_use]
     pub fn courier_respawn(&self) -> Duration {
-        ticks_to_duration(self.raw.courier_respawn_left.unwrap_or(0), self.tick_rate)
+        ticks_to_duration(
+            Ticks::new(self.raw.courier_respawn_left.unwrap_or(0)),
+            self.tick_rate,
+        )
     }
     #[must_use]
     pub fn dead_courier_item_ids(&self) -> Vec<ItemId> {
@@ -655,18 +664,12 @@ impl Deref for PlayerSnap<'_> {
 #[derive(Clone, Copy)]
 pub struct TeamView<'a> {
     raw: &'a WorldView,
-    tick_rate: u16,
+    tick_rate: TickRate,
 }
 
 impl<'a> TeamView<'a> {
     #[must_use]
-    pub const fn new(raw: &'a WorldView) -> Self {
-        Self {
-            raw,
-            tick_rate: rules::TICKS_PER_SECOND as u16,
-        }
-    }
-    pub(crate) const fn with_rate(raw: &'a WorldView, tick_rate: u16) -> Self {
+    pub const fn new(raw: &'a WorldView, tick_rate: TickRate) -> Self {
         Self { raw, tick_rate }
     }
     #[must_use]
@@ -694,7 +697,7 @@ impl<'a> TeamView<'a> {
     pub fn player(&self, slot: SlotId) -> Option<PlayerSnap<'a>> {
         self.raw
             .player(slot)
-            .map(|p| PlayerSnap::new(p, self.raw.tick, self.tick_rate))
+            .map(|p| PlayerSnap::new(p, self.raw.tick(), self.tick_rate))
     }
     #[must_use]
     pub fn seat_player(&self, seat: SeatHandle) -> Option<PlayerSnap<'a>> {
@@ -753,7 +756,7 @@ impl<'a> TeamView<'a> {
             .ground_zones
             .iter()
             .find(|z| z.ability == ability)
-            .map(|z| ticks_to_duration(z.remaining_ticks, self.tick_rate))
+            .map(|z| ticks_to_duration(z.remaining_ticks(), self.tick_rate))
     }
 }
 
@@ -942,7 +945,7 @@ pub struct EventLog<'a> {
     server: &'a TestServer,
     seat: SeatHandle,
     since_seq: EventSeq,
-    since_tick: Option<u32>,
+    since_tick: Option<Tick>,
 }
 
 macro_rules! log_queries {
@@ -1157,7 +1160,7 @@ pub struct EventQuery<'a, F> {
     server: &'a TestServer,
     viewer: SeatHandle,
     since_seq: EventSeq,
-    since_tick: Option<u32>,
+    since_tick: Option<Tick>,
     filter: F,
 }
 
@@ -1432,5 +1435,35 @@ impl<'a> ItemProcQuery<'a> {
     pub fn item(mut self, item: impl IntoItem) -> Self {
         self.filter.item = Some(item.resolve_item());
         self
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bota_proto::GroundZoneView;
+
+    #[test]
+    fn zone_remaining_follows_the_viewers_match_grid() {
+        let ability = AbilityId::LIGHT_STRIKE_ARRAY;
+        let raw = WorldView {
+            ground_zones: vec![GroundZoneView {
+                id: 0,
+                ability,
+                team: Team::Radiant,
+                center: Vec2::ZERO,
+                radius: 100,
+                remaining_ticks: 5,
+                formation_ticks: 0,
+            }],
+            ..WorldView::default()
+        };
+        for (hz, millis) in [(20, 250), (40, 125)] {
+            let view = TeamView::new(&raw, TickRate::new(hz).unwrap());
+            assert_eq!(
+                view.ground_zone_remaining(ability),
+                Some(Duration::from_millis(millis))
+            );
+        }
     }
 }

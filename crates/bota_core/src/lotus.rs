@@ -11,9 +11,9 @@
 //! `dota_lotuses_max`); `[PN v]` Valve's patch notes of version `v`; `[LIQ
 //! page]` Liquipedia's *Lotus Pool* and *Healing Lotus* (read 2026-10-30).
 
-use bota_proto::{ItemId, LotusTier};
+use bota_proto::{GameSpan, ItemId, LotusTier, TickRate};
 
-use crate::rules::{self, Schedule, TICKS_PER_SECOND};
+use crate::rules::{self, MatchSchedule};
 use crate::{BARE_UNIT, Cadence, ITEMS, UnitDef};
 use bota_proto::UnitKind;
 
@@ -29,27 +29,30 @@ pub const POOL_MAX_LOTUSES: u8 = 6;
 /// [PN 7.33; LIQ Lotus Pool: "Replenish Interval: 180", BIN
 /// `dota_lotus_respawn_time`], at the exact minute mark [PN 7.35]. A pool
 /// starts empty. A lotus that would grow while the pool is full does not.
-pub const POOL_GROWTH: Cadence = Cadence {
-    first: 3 * 60 * TICKS_PER_SECOND,
-    period: 180 * TICKS_PER_SECOND,
-};
+pub const POOL_GROWTH: Cadence = pool_growth(TickRate::DOTA);
+
+pub const fn pool_growth(rate: TickRate) -> Cadence {
+    Cadence::seconds(180, 180, rate)
+}
 /// The tick pools start growing Great Healing Lotuses: when Tier 4 neutral items
 /// unlock (50:00 in 7.42a's 4-tier neutral schedule `0/15/30/50`) [PN 7.38; LIQ Lotus Pool].
 /// In 4-tier Dota 7.42a (build 6997), Tier 4 is also the final neutral tier, so pools jump
 /// directly from Healing Lotuses to Greater Healing Lotuses at 50:00 (live-verified).
-pub const GREAT_AFTER_HORN: u32 =
-    crate::neutral_item_data::NEUTRAL_CRAFTING.tiers[3].start_seconds * TICKS_PER_SECOND;
+pub const GREAT_LOTUS: GameSpan =
+    GameSpan::from_millis(crate::neutral_item_data::NEUTRAL_CRAFTING.tiers[3].start_seconds * 1000);
+pub const GREAT_AFTER_HORN: u32 = rules::dota_ticks(GREAT_LOTUS);
 /// The tick pools start growing Greater Healing Lotuses: Tier 5 neutral items when present,
 /// otherwise Tier 4 (`50:00` in 4-tier Dota 7.42a build 6997, live-verified).
-pub const GREATER_AFTER_HORN: u32 = if crate::neutral_item_data::NEUTRAL_CRAFTING.tiers.len() > 4 {
-    crate::neutral_item_data::NEUTRAL_CRAFTING.tiers[4].start_seconds * TICKS_PER_SECOND
+pub const GREATER_LOTUS: GameSpan = if crate::neutral_item_data::NEUTRAL_CRAFTING.tiers.len() > 4 {
+    GameSpan::from_millis(crate::neutral_item_data::NEUTRAL_CRAFTING.tiers[4].start_seconds * 1000)
 } else {
-    GREAT_AFTER_HORN
+    GREAT_LOTUS
 };
+pub const GREATER_AFTER_HORN: u32 = rules::dota_ticks(GREATER_LOTUS);
 
 /// Ticks a hero plucks the first lotus of a row: `first_lotus_pickup_time` 1.5
 /// [A].
-pub const FIRST_PLUCK_TICKS: u32 = 45;
+pub const FIRST_PLUCK_TICKS: u32 = rules::dota_ticks(GameSpan::from_millis(1500));
 /// Ticks each lotus after the first of a row takes, by its place: each takes
 /// 30% less than the one before (`pickup_time_reduction_pct` 70 [A, PN 7.38]),
 /// down to `min_lotus_pickup_time` 0.3 s [A]: 1.5, 1.05, 0.74, 0.51, 0.36, 0.3
@@ -74,20 +77,24 @@ pub const LOTUS_POOL: UnitDef = UnitDef {
 };
 
 /// Ticks from `clock` to the next lotus a pool grows.
-pub const fn next_growth_in(clock: u32, schedule: Schedule) -> u32 {
-    let first = schedule.horn + POOL_GROWTH.first;
+pub fn next_growth_in(clock: u32, schedule: impl Into<MatchSchedule>) -> u32 {
+    let schedule = schedule.into();
+    let growth = pool_growth(schedule.tick_rate());
+    let first = schedule.horn().index().saturating_add(growth.first);
     if clock < first {
         first - clock
     } else {
-        POOL_GROWTH.period - (clock - first) % POOL_GROWTH.period
+        growth.period - (clock - first) % growth.period
     }
 }
 
 /// Which lotus a pool grows at a tick of the game clock.
-pub const fn grown_at(clock: u32, schedule: Schedule) -> LotusTier {
-    if clock >= schedule.horn + GREATER_AFTER_HORN {
+pub fn grown_at(clock: u32, schedule: impl Into<MatchSchedule>) -> LotusTier {
+    let schedule = schedule.into();
+    let elapsed = clock.saturating_sub(schedule.horn().index());
+    if elapsed >= schedule.ticks(GREATER_LOTUS) {
         LotusTier::Greater
-    } else if clock >= schedule.horn + GREAT_AFTER_HORN {
+    } else if elapsed >= schedule.ticks(GREAT_LOTUS) {
         LotusTier::Great
     } else {
         LotusTier::Healing

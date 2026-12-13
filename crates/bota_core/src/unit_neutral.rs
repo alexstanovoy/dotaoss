@@ -17,7 +17,7 @@
 //! To add a kind, append its wire ID to the protocol registry and run the importer. The build
 //! generates [`NeutralKind`] and the [`NEUTRALS`] slots from these two inputs.
 
-use bota_proto::{Fixed, NeutralId, UnitKind};
+use bota_proto::{NeutralId, UnitKind};
 
 use crate::neutral_data as script;
 use crate::unit::{BARE_UNIT, NO_GROWTH};
@@ -316,11 +316,6 @@ impl NeutralUnitData {
     };
 }
 
-/// Regeneration of `rate` points a second, a tick's worth.
-const fn regen(rate: Dec) -> Fixed {
-    Fixed::from_ratio(rate.0, 1000 * rules::TICKS_PER_SECOND as i32)
-}
-
 /// The definition a unit's script gives: a unit that does not attack has no attack numbers.
 const fn unit_def(data: &NeutralUnitData) -> UnitDef {
     let attacks = !matches!(data.attack, UnitAttack::None);
@@ -344,9 +339,9 @@ const fn unit_def(data: &NeutralUnitData) -> UnitDef {
         template: crate::Template::Unit(data.key),
         base_level: data.creep_level,
         max_hp: data.health,
-        hp_regen: regen(data.health_regen),
+        hp_regen: crate::per_tick_of(data.health_regen),
         max_mana: data.mana,
-        mana_regen: regen(data.mana_regen),
+        mana_regen: crate::per_tick_of(data.mana_regen),
         damage,
         damage_spread,
         attack_range: if attacks { data.attack_range } else { 0 },
@@ -431,11 +426,7 @@ const ROSHAN_DEF: NeutralDef = NeutralDef {
     ],
     growth: Some(crate::NeutralGrowth {
         ability: NeutralAbility::StrengthOfTheImmortal,
-        clock: crate::GrowthClock {
-            first_after_horn: 60 * rules::TICKS_PER_SECOND,
-            period: 60 * rules::TICKS_PER_SECOND,
-            cap: u32::MAX,
-        },
+        clock: crate::GrowthClock::per_minute(bota_proto::TickRate::DOTA),
     }),
     home: &crate::ROSHAN_HOME,
     offered: true,

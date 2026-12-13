@@ -1,7 +1,7 @@
 use bota_client_core::{ClientSession, IssuedOrder, VelocityEstimate};
 use bota_proto::{
     AbilityView, Audience, Body, EntityId, HeroId, ItemSlot, ItemView, Kit, PingAt, PingKind,
-    SlotId, Speaker, StockView, TalentView, Team, UnitView,
+    SlotId, Speaker, StockView, TalentView, Team, TickRate, UnitView,
 };
 use luagee::{LuaError, TableId, Value, Vm};
 
@@ -199,6 +199,10 @@ pub(crate) struct Snapshot {
 }
 
 impl Snapshot {
+    pub(crate) fn tick_rate(&self) -> TickRate {
+        self.statics.geometry().schedule().tick_rate()
+    }
+
     /// The authoritative match rules for this match.
     pub(crate) fn rules(&self) -> bota_proto::MatchRules {
         self.statics.metadata().rules
@@ -227,7 +231,7 @@ impl Snapshot {
         reason = "Dota publishes a smoothed attack estimate to Lua"
     )]
     pub(crate) fn smooth_offensive_power(&mut self, previous: Option<&Self>) {
-        let rate = u64::from(self.statics.metadata().tick_rate.max(1));
+        let rate = u64::from(self.tick_rate().per_second());
         let samples_at = |tick: u32| u64::from(tick) * 3 / rate;
         let mut samples = samples_at(self.tick)
             .saturating_sub(previous.map_or(0, |snapshot| samples_at(snapshot.tick)));
@@ -249,8 +253,8 @@ impl Snapshot {
             let unit = &known.unit;
             let old = previous.and_then(|snapshot| snapshot.known_unit(unit.id));
             let previous_power = old.map_or(0.0, |known| known.offensive_power);
-            let power =
-                4_000.0 * f64::from(unit.attack_damage.max(0)) / f64::from(unit.attack_time.max(1));
+            let power = 4_000.0 * f64::from(unit.attack_damage.max(0))
+                / f64::from(unit.attack_time().millis().max(1));
             known.offensive_power = previous_power * retained + power * (1.0 - retained);
         }
     }
@@ -271,7 +275,7 @@ impl Snapshot {
             game_tick: view.game_tick(),
             day_tick: view.day_tick(),
             time_of_day_override: view.time_of_day_override,
-            horn: session.statics().metadata().rules.pregame_ticks,
+            horn: session.statics().geometry().schedule().pregame().count(),
             map: session.map(),
             players: view
                 .players
@@ -332,7 +336,8 @@ fn capture_linear_velocities(
     session: &ClientSession,
     view: &bota_proto::WorldView,
 ) -> Vec<(EntityId, [f64; 2])> {
-    let tick_rate = f64::from(session.statics().metadata().tick_rate.max(1));
+    let rate = session.statics().geometry().schedule().tick_rate();
+    let tick_rate = f64::from(rate.per_second());
     let missiles = session.missiles();
     let mut out: Vec<(EntityId, [f64; 2])> =
         view.projectiles

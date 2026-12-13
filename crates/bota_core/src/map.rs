@@ -11,7 +11,7 @@
 
 use bota_proto::{
     HeroId, LaneKind, LaneSet, MapId, MatchRules, ObjectiveKind, ObjectiveSet, RulePreset, RuneSet,
-    UnitKind, Vec2,
+    TickRate, UnitKind, Vec2,
 };
 
 use crate::{
@@ -27,7 +27,7 @@ pub const DEMO_ID: MapId = MapId(1);
 
 /// Hero lives lost across a side's seats before that side loses a Solo Mid match.
 pub const SOLO_MID_DEATH_LIMIT: u16 = 2;
-/// Standard Solo Mid training duration in simulation ticks, excluding pregame.
+/// Solo Mid duration on the default game grid, excluding pregame.
 pub const SOLO_MID_GAME_TICKS: u32 = 20 * 60 * rules::TICKS_PER_SECOND;
 /// Standard Solo Mid training limit, including pregame.
 pub const SOLO_MID_TICK_CAP: u32 = rules::SOLO_MID_PREGAME_TICKS + SOLO_MID_GAME_TICKS;
@@ -321,6 +321,15 @@ struct MapEntry {
     default_rules: MatchRules,
 }
 
+const fn default_pregame(map: MapId, rate: TickRate) -> u32 {
+    let span = if map.0 == DEMO_ID.0 {
+        rules::SOLO_MID_PREGAME
+    } else {
+        rules::DOTA_PREGAME
+    };
+    rate.ticks(span).count()
+}
+
 /// Single authoritative table of supported maps and their default rules.
 const MAP_TABLE: [MapEntry; 2] = [
     MapEntry {
@@ -331,7 +340,7 @@ const MAP_TABLE: [MapEntry; 2] = [
             objectives: SIMULATED_OBJECTIVES,
             runes: SIMULATED_RUNES,
             opening_runes: true,
-            pregame_ticks: rules::DOTA_PREGAME_TICKS,
+            pregame_ticks: default_pregame(DOTA_ID, TickRate::DOTA),
             universal_shop: false,
             shop_range: rules::SHOP_RANGE,
             free_purchases: false,
@@ -356,7 +365,7 @@ const MAP_TABLE: [MapEntry; 2] = [
             objectives: ObjectiveSet::NONE,
             runes: RuneSet::NONE,
             opening_runes: true,
-            pregame_ticks: rules::SOLO_MID_PREGAME_TICKS,
+            pregame_ticks: default_pregame(DEMO_ID, TickRate::DOTA),
             // hero_demo/scripts/vscripts/addon_game_mode.lua: SetUseUniversalShopMode(true).
             universal_shop: true,
             shop_range: rules::SHOP_RANGE,
@@ -447,7 +456,7 @@ pub const fn hero_demo_rules(map: &MapDef) -> MatchRules {
         base_blockers: false,
         simultaneous_end: false,
         default_hero: None,
-        fixed_respawn_ticks: Some(rules::DEMO_RESPAWN_SECONDS * rules::TICKS_PER_SECOND),
+        fixed_respawn_ticks: Some(rules::dota_ticks(rules::DEMO_RESPAWN)),
         respawn_where_fell: true,
         use_hero_starts: true,
         needs_cheats: true,
@@ -491,7 +500,22 @@ pub const fn preset_rules(map: &MapDef, preset: RulePreset) -> MatchRules {
 /// Resolves a named rule preset for a validated [`MapId`].
 #[inline]
 pub fn rules_for(map: MapId, preset: RulePreset) -> MatchRules {
-    preset_rules(map_of(map), preset)
+    rules_for_rate(map, preset, TickRate::DOTA)
+}
+
+/// Quantize only the preset defaults. Overrides in a MatchInfo already use its tick grid.
+pub fn rules_for_rate(map: MapId, preset: RulePreset, rate: TickRate) -> MatchRules {
+    let mut setup = preset_rules(map_of(map), preset);
+    match preset {
+        RulePreset::HeroDemo => {
+            setup.fixed_respawn_ticks = Some(rate.ticks(rules::DEMO_RESPAWN).count())
+        }
+        RulePreset::SoloMid => setup.pregame_ticks = rate.ticks(rules::SOLO_MID_PREGAME).count(),
+        RulePreset::Default | RulePreset::CaptainsMode => {
+            setup.pregame_ticks = default_pregame(map, rate);
+        }
+    }
+    setup
 }
 
 const _: () =

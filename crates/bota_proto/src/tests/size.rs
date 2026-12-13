@@ -13,7 +13,7 @@ fn encoded_len<T: serde::Serialize>(value: &T) -> usize {
 const UNITS_1V1: u32 = 25;
 
 /// Ticks per second the server runs at.
-const TICK_RATE: usize = 30;
+const TICK_RATE: usize = TickRate::DOTA.per_second() as usize;
 
 // The wire v3 illusion marker adds one byte to each UnitView; wire v6 adds one for its empty
 // barrier list, one for each effect's control bits, three for UnitView::activity, three per

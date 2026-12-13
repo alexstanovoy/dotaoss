@@ -6,14 +6,14 @@ use std::io::Read as _;
 use std::time::Duration;
 
 use bota_proto::{
-    EntityId, FrameReader, ReplayRecord, ServerMsg, Team, WorldView, encode_frame_to_vec,
+    EntityId, FrameReader, ReplayRecord, ServerMsg, Team, Tick, WorldView, encode_frame_to_vec,
 };
 use bota_replay::{project::TeamProjector, reader::UnpackedReplay, writer::ReplayWriter};
 
 use crate::diag::format_duration;
 use crate::server::TestServer;
 use crate::view::{DeliveredEvent, TeamView};
-use crate::{Checkpoint, EventSeq, ticks_to_duration};
+use crate::{Checkpoint, EventSeq, instant_to_duration};
 
 const NAMELESS: EntityId = EntityId {
     idx: 0,
@@ -128,7 +128,7 @@ impl TestServer {
         let mut out = Vec::new();
         for record in &records {
             if let Some(ServerMsg::Events { tick, events }) = projector.project_record(record) {
-                let time = ticks_to_duration(tick, rate);
+                let time = instant_to_duration(Tick::new(tick), rate);
                 for kind in events {
                     let seq = EventSeq(out.len());
                     out.push(DeliveredEvent { seq, time, kind });
@@ -142,11 +142,11 @@ impl TestServer {
     fn project_replay_views_by_tick(
         &mut self,
         teams: &[Team],
-    ) -> Vec<(Team, BTreeMap<u32, WorldView>)> {
+    ) -> Vec<(Team, BTreeMap<Tick, WorldView>)> {
         self.require_recorded("replay parity");
         self.recorded_tape.extend(self.local.take_records());
         let start_rec = ReplayRecord::Msg(self.match_start.clone());
-        let mut projectors: Vec<(Team, TeamProjector, BTreeMap<u32, WorldView>)> = teams
+        let mut projectors: Vec<(Team, TeamProjector, BTreeMap<Tick, WorldView>)> = teams
             .iter()
             .map(|&team| {
                 let mut projector = TeamProjector::new(team);
@@ -164,7 +164,7 @@ impl TestServer {
                 .expect("complete replay record");
             for (_, projector, views) in &mut projectors {
                 if let Some(ServerMsg::Snapshot { view }) = projector.project_record(&decoded) {
-                    views.insert(view.tick, view);
+                    views.insert(view.tick(), view);
                 }
             }
         }
@@ -184,7 +184,7 @@ impl TestServer {
             .expect("single team projection")
             .1
             .into_iter()
-            .map(|(t, view)| (ticks_to_duration(t, rate), view))
+            .map(|(t, view)| (instant_to_duration(t, rate), view))
             .collect()
     }
 
@@ -215,7 +215,7 @@ impl TestServer {
         let rate = self.tick_rate();
         let live = self.history[seat]
             .iter()
-            .find(|v| v.tick == mark.tick)
+            .find(|v| v.tick() == mark.tick)
             .cloned()
             .unwrap_or_else(|| {
                 panic!(
@@ -237,8 +237,8 @@ impl TestServer {
         });
         assert_eq!(live.tick, projected.tick, "different snapshot instants");
         assert_eq!(
-            facts(TeamView::with_rate(projected, rate)),
-            facts(TeamView::with_rate(&live, rate)),
+            facts(TeamView::new(projected, rate)),
+            facts(TeamView::new(&live, rate)),
             "team replay mismatch for {team:?} at t={}",
             format_duration(mark.time)
         );
@@ -249,7 +249,7 @@ impl TestServer {
         &self,
         team: Team,
         mark: Checkpoint,
-        replayed: &BTreeMap<u32, WorldView>,
+        replayed: &BTreeMap<Tick, WorldView>,
     ) {
         let seat = self
             .first_seat_on(team)
@@ -263,8 +263,8 @@ impl TestServer {
             format_duration(mark.time)
         );
         for live in live_slice {
-            let live_time = format_duration(ticks_to_duration(live.tick, rate));
-            let projected = replayed.get(&live.tick).unwrap_or_else(|| {
+            let live_time = format_duration(instant_to_duration(live.tick(), rate));
+            let projected = replayed.get(&live.tick()).unwrap_or_else(|| {
                 panic!("bota_testkit: missing replayed snapshot for {team:?} at t={live_time}")
             });
             assert_eq!(

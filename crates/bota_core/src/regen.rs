@@ -1,9 +1,9 @@
 //! Health and mana regeneration, one rule for the server that applies it and
 //! for a client that shows it.
 
-use bota_proto::{Attributes, Fixed, Team, UnitKind};
+use bota_proto::{Attributes, Fixed, Team, TickRate, UnitKind};
 
-use crate::{ModifierKind, Stat, hundredths_per_second, kind_def, rules};
+use crate::{ModifierKind, Stat, kind_def, rules};
 
 /// What a unit regenerates each tick.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,23 +36,32 @@ pub fn mend_per_tick(total: i32, ticks: u32) -> Fixed {
 /// What mending `pct` percent of `max` a second comes to a tick, rounded
 /// down to the raw unit.
 #[inline]
-fn share_a_tick(max: Fixed, pct: i32) -> Fixed {
-    let per_tick = i64::from(max.raw) * i64::from(pct) / (100 * i64::from(rules::TICKS_PER_SECOND));
+fn share_a_tick(max: Fixed, pct: i32, rate: TickRate) -> Fixed {
+    let per_tick = i64::from(max.raw) * i64::from(pct) / (100 * i64::from(rate.per_second()));
     Fixed {
         raw: i32::try_from(per_tick).expect("a share of a maximum fits"),
     }
 }
 
+fn hundredths_per_tick(rate: TickRate, amount: i32) -> Fixed {
+    Fixed::from_ratio(amount, 100 * i32::from(rate.per_second()))
+}
+
 /// What one active modifier adds to regeneration, on pools of `max`.
 #[inline]
-fn from_modifier(kind: ModifierKind, buff: Option<(crate::Buff, u8)>, max: Regen) -> Regen {
+fn from_modifier(
+    kind: ModifierKind,
+    buff: Option<(crate::Buff, u8)>,
+    max: Regen,
+    rate: TickRate,
+) -> Regen {
     let (hp, mana) = match kind {
         ModifierKind::Recovery {
             health_pct,
             mana_pct,
         } => (
-            share_a_tick(max.hp, health_pct),
-            share_a_tick(max.mana, mana_pct),
+            share_a_tick(max.hp, health_pct, rate),
+            share_a_tick(max.mana, mana_pct, rate),
         ),
         ModifierKind::Mending { per_tick, .. } => (per_tick, Fixed::ZERO),
         ModifierKind::Clarity { per_tick, .. } => (Fixed::ZERO, per_tick),
@@ -66,28 +75,31 @@ fn from_modifier(kind: ModifierKind, buff: Option<(crate::Buff, u8)>, max: Regen
             } else {
                 crate::REGENERATION_PCT
             };
-            (share_a_tick(max.hp, pct), share_a_tick(max.mana, pct))
+            (
+                share_a_tick(max.hp, pct, rate),
+                share_a_tick(max.mana, pct, rate),
+            )
         }
         ModifierKind::Fountain { hp_pct, mana_pct } => (
-            share_a_tick(max.hp, hp_pct),
-            share_a_tick(max.mana, mana_pct),
+            share_a_tick(max.hp, hp_pct, rate),
+            share_a_tick(max.mana, mana_pct, rate),
         ),
         ModifierKind::Guarded { hp_per_second, .. }
         | ModifierKind::Inspired { hp_per_second, .. } => {
-            (hundredths_per_second(hp_per_second), Fixed::ZERO)
+            (hundredths_per_tick(rate, hp_per_second), Fixed::ZERO)
         }
         ModifierKind::SoulHeal {
             heal_per_second, ..
         } => (
-            Fixed::from_ratio(heal_per_second, rules::TICKS_PER_SECOND as i32),
+            Fixed::from_ratio(heal_per_second, i32::from(rate.per_second())),
             Fixed::ZERO,
         ),
         ModifierKind::Spell { .. }
         | ModifierKind::ItemBuff { .. }
         | ModifierKind::StatBuff { .. } => match buff {
             Some((buff, level)) => (
-                hundredths_per_second(10 * buff.get(Stat::HpRegen, level)),
-                hundredths_per_second(buff.get(Stat::ManaRegen, level)),
+                hundredths_per_tick(rate, 10 * buff.get(Stat::HpRegen, level)),
+                hundredths_per_tick(rate, buff.get(Stat::ManaRegen, level)),
             ),
             None => (Fixed::ZERO, Fixed::ZERO),
         },
@@ -97,7 +109,7 @@ fn from_modifier(kind: ModifierKind, buff: Option<(crate::Buff, u8)>, max: Regen
         } => {
             let per_tick = Fixed::from_ratio(
                 i32::from(regen_milli) * i32::from(stacks),
-                1000 * rules::TICKS_PER_SECOND as i32,
+                1000 * i32::from(rate.per_second()),
             );
             (per_tick, per_tick)
         }
@@ -105,36 +117,42 @@ fn from_modifier(kind: ModifierKind, buff: Option<(crate::Buff, u8)>, max: Regen
             effect: bota_proto::EffectId::NECROPHOS_REAPERS_SCYTHE_KILL_COUNTER,
             count,
         } => {
-            let per_tick = hundredths_per_second(i32::try_from(count).unwrap_or(i32::MAX) * 100);
+            let per_tick =
+                hundredths_per_tick(rate, i32::try_from(count).unwrap_or(i32::MAX) * 100);
             (per_tick, per_tick)
         }
-        ModifierKind::StatMod { delta, .. } => stat_regen(delta, max.hp),
-        ModifierKind::Periodic { delta, .. } => stat_regen(delta.delta(), max.hp),
+        ModifierKind::StatMod { delta, .. } => stat_regen(delta, max.hp, rate),
+        ModifierKind::Periodic { delta, .. } => stat_regen(delta.delta(), max.hp, rate),
         ModifierKind::Stacks {
             stacks, per_stack, ..
-        } => stat_regen(per_stack.scaled(stacks), max.hp),
+        } => stat_regen(per_stack.scaled(stacks), max.hp, rate),
         _ => (Fixed::ZERO, Fixed::ZERO),
     };
     Regen { hp, mana }
 }
 
-fn stat_regen(delta: crate::StatDelta, max_hp: Fixed) -> (Fixed, Fixed) {
+fn stat_regen(delta: crate::StatDelta, max_hp: Fixed, rate: TickRate) -> (Fixed, Fixed) {
     let share = i64::from(max_hp.raw) * i64::from(delta.hp_regen_pct)
-        / (10_000 * i64::from(rules::TICKS_PER_SECOND));
+        / (10_000 * i64::from(rate.per_second()));
     (
-        hundredths_per_second(
+        hundredths_per_tick(
+            rate,
             i32::from(delta.hp_regen_tenths) * 10 + i32::from(delta.hp_regen_hundredths),
         ) + Fixed { raw: share as i32 },
-        hundredths_per_second(i32::from(delta.mana_regen_hundredths)),
+        hundredths_per_tick(rate, i32::from(delta.mana_regen_hundredths)),
     )
 }
 
 /// What strength and intelligence mend each tick: every fraction of them pays (the game's
 /// server code multiplies the unfloored attributes).
 pub fn attribute_regen(attributes: Attributes) -> Regen {
+    attribute_regen_at(attributes, TickRate::DOTA)
+}
+
+pub fn attribute_regen_at(attributes: Attributes, rate: TickRate) -> Regen {
     Regen {
-        hp: rules::HP_REGEN_PER_STRENGTH * attributes.strength,
-        mana: rules::MANA_REGEN_PER_INTELLIGENCE * attributes.intelligence,
+        hp: rules::hp_regen_per_strength(rate) * attributes.strength,
+        mana: rules::mana_regen_per_intelligence(rate) * attributes.intelligence,
     }
 }
 
@@ -166,14 +184,26 @@ pub fn regen_with_buffs(
     max: Regen,
     modifiers: impl Iterator<Item = (ModifierKind, Option<(crate::Buff, u8)>)>,
 ) -> Regen {
-    let paid = attribute_regen(attributes);
+    regen_with_buffs_at(base, carried, attributes, max, modifiers, TickRate::DOTA)
+}
+
+/// Base and carried values are already per tick on this grid.
+pub fn regen_with_buffs_at(
+    base: Regen,
+    carried: Regen,
+    attributes: Attributes,
+    max: Regen,
+    modifiers: impl Iterator<Item = (ModifierKind, Option<(crate::Buff, u8)>)>,
+    rate: TickRate,
+) -> Regen {
+    let paid = attribute_regen_at(attributes, rate);
     let mut total = Regen {
         hp: base.hp + carried.hp + paid.hp,
         mana: base.mana + carried.mana + paid.mana,
     };
     let mut cut_pct = 0;
     for (kind, buff) in modifiers {
-        let added = from_modifier(kind, buff, max);
+        let added = from_modifier(kind, buff, max, rate);
         total.hp += added.hp;
         total.mana += added.mana;
         if let Some((buff, level)) = buff {

@@ -655,6 +655,8 @@ fn emit_scenario_body(out: &mut String, scenario: &ScenarioIr, options: &Vscript
         let _ = writeln!(out, "  local scenario_dota_bug = nil");
     }
     let _ = writeln!(out, "  local fatal_error = nil");
+    let hz = bota_proto::TickRate::DOTA.per_second();
+    let _ = writeln!(out, "  local tick_duration = 1.0 / {hz}.0");
     let _ = writeln!(out, "  local current_tick = 0");
     let _ = writeln!(out, "  local anchor = {}", lua_vec(scenario.setup.anchor));
 
@@ -860,7 +862,7 @@ fn emit_scenario_body(out: &mut String, scenario: &ScenarioIr, options: &Vscript
         );
     }
     if scenario.setup.all_vision {
-        let dur_secs = (scenario.total_ticks() / 30).max(1) + 30;
+        let dur_secs = (scenario.total_ticks() / u32::from(hz)).max(1) + 30;
         let r = options.vision_radius;
         let _ = writeln!(
             out,
@@ -1062,7 +1064,7 @@ fn emit_scenario_body(out: &mut String, scenario: &ScenarioIr, options: &Vscript
         else
           wait_rem = wait_rem - 1
           current_tick = current_tick + 1
-          return 1.0 / 30.0
+          return tick_duration
         end
       elseif st.kind == "wait" then
         if wait_ctx == nil then
@@ -1094,7 +1096,7 @@ fn emit_scenario_body(out: &mut String, scenario: &ScenarioIr, options: &Vscript
         else
           wait_elapsed = wait_elapsed + 1
           current_tick = current_tick + 1
-          return 1.0 / 30.0
+          return tick_duration
         end
       else
         step_idx = step_idx + 1
@@ -1102,11 +1104,11 @@ fn emit_scenario_body(out: &mut String, scenario: &ScenarioIr, options: &Vscript
     end
     if #pending_order_checks > 0 then
       current_tick = current_tick + 1
-      return 1.0 / 30.0
+      return tick_duration
     end
     finish_case()
     return nil
-  end, 1.0 / 30.0)
+  end, tick_duration)
 end
 "#,
     );

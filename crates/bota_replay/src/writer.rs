@@ -7,7 +7,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use bota_proto::{
-    LEN_PREFIX, MAX_PAYLOAD_LEN, ReplayHeader, ReplayRecord, ServerMsg, WorldView, encode_frame,
+    LEN_PREFIX, MAX_PAYLOAD_LEN, ReplayHeader, ReplayRecord, ServerMsg, Tick, TickRate, WorldView,
+    encode_frame,
 };
 use zstd::stream::write::Encoder;
 
@@ -199,12 +200,12 @@ pub struct ReplayWriter {
     /// What a viewer starting at the next keyframe needs.
     join: keyframe::Join,
     /// The match's ticks per second, from its start.
-    tick_rate: u32,
+    tick_rate: Option<TickRate>,
     /// The tick after whose snapshot the next keyframe starts; none before the first snapshot.
-    next_keyframe: Option<u32>,
+    next_keyframe: Option<Tick>,
     /// A keyframe due after the records of this tick: it starts with the first record of a
     /// later tick, so every record of its tick stays before it.
-    keyframe_due: Option<u32>,
+    keyframe_due: Option<Tick>,
 }
 
 impl ReplayWriter {
@@ -331,7 +332,7 @@ impl ReplayWriter {
             buffers: None,
             frame_buf: Vec::new(),
             join: keyframe::Join::default(),
-            tick_rate: bota_core::rules::TICKS_PER_SECOND,
+            tick_rate: None,
             next_keyframe: None,
             keyframe_due: None,
         }
@@ -404,7 +405,23 @@ impl ReplayWriter {
 
     /// Appends one record.
     pub fn record(&mut self, record: &ReplayRecord) {
-        if let Some(tick) = record_tick(record) {
+        if let ReplayRecord::Msg(ServerMsg::MatchStart { info }) = record {
+            let rate = match info.tick_rate() {
+                Err(error) => {
+                    eprintln!("bota_replay: the replay stops here ({error})");
+                    self.close_at_cap();
+                    return;
+                }
+                Ok(rate) => rate,
+            };
+            if self.tick_rate.is_some_and(|previous| previous != rate) {
+                eprintln!("bota_replay: the match tick rate changed");
+                self.close_at_cap();
+                return;
+            }
+            self.tick_rate = Some(rate);
+        }
+        if let Some(tick) = record.step_tick() {
             self.keyframe_before(tick);
         }
         let step = self.write(record);
@@ -414,11 +431,6 @@ impl ReplayWriter {
             meta.recorder.push(record);
         }
         if let WriteStep::Written(written) = step {
-            if written.is_ok()
-                && let ReplayRecord::Msg(ServerMsg::MatchStart { info }) = record
-            {
-                self.tick_rate = u32::from(info.tick_rate.max(1));
-            }
             let recorded = written.is_ok();
             self.after_write(written);
             if !recorded {
@@ -426,7 +438,7 @@ impl ReplayWriter {
             }
             if let ReplayRecord::Msg(ServerMsg::Snapshot { view }) = record {
                 self.join.observe_snapshot(self.frame_buf.clone());
-                self.schedule_keyframe(view.tick);
+                self.schedule_keyframe(view.tick());
             } else {
                 self.join.observe(record, &self.frame_buf);
             }
@@ -436,7 +448,7 @@ impl ReplayWriter {
     /// Appends a snapshot: the frame it was encoded to, written without encoding it again (the
     /// bytes [`ReplayWriter::record`] would write for it), and the view the recorder reads.
     pub fn record_snapshot(&mut self, view: &WorldView, frame: &[u8]) {
-        self.keyframe_before(view.tick);
+        self.keyframe_before(view.tick());
         let step = self.record_msg_frame(frame);
         if !matches!(step, WriteStep::Rejected)
             && let Some(meta) = self.meta.as_mut()
@@ -448,29 +460,29 @@ impl ReplayWriter {
             self.after_write(written);
             if recorded && let Some((head, payload)) = msg_record_frame(frame) {
                 self.join.observe_snapshot([&head[..], payload].concat());
-                self.schedule_keyframe(view.tick);
+                self.schedule_keyframe(view.tick());
             }
         }
     }
 
     /// Makes a keyframe due after the records of the snapshot of `tick` once
     /// [`KEYFRAME_SECONDS`] passed since the last one (or the first snapshot).
-    fn schedule_keyframe(&mut self, tick: u32) {
-        let interval = KEYFRAME_SECONDS.saturating_mul(self.tick_rate);
-        let due = *self
-            .next_keyframe
-            .get_or_insert(tick.saturating_add(interval));
-        if tick >= due {
-            self.next_keyframe = Some(tick.saturating_add(interval));
+    fn schedule_keyframe(&mut self, tick: Tick) {
+        let Some(rate) = self.tick_rate else { return };
+        if let Some(due) = self.next_keyframe {
+            if tick < due {
+                return;
+            }
             self.keyframe_due = Some(tick);
         }
+        self.next_keyframe = tick.after(rate.ticks(keyframe::INTERVAL));
     }
 
     /// Starts the keyframe due, if any, before a record of `next_tick`: once its tick is over.
-    fn keyframe_before(&mut self, next_tick: u32) {
+    fn keyframe_before(&mut self, next_tick: Tick) {
         if let Some(tick) = self.keyframe_due.filter(|tick| next_tick > *tick) {
             self.keyframe_due = None;
-            self.start_keyframe(tick);
+            self.start_keyframe(tick.index());
         }
     }
 
@@ -840,24 +852,6 @@ pub fn msg_record_frame(frame: &[u8]) -> Option<([u8; LEN_PREFIX + 1], &[u8])> {
 impl Drop for ReplayWriter {
     fn drop(&mut self) {
         self.end();
-    }
-}
-
-/// The tick a record belongs to, for the records that carry one.
-fn record_tick(record: &ReplayRecord) -> Option<u32> {
-    match record {
-        ReplayRecord::Orders { tick, .. }
-        | ReplayRecord::Leave { tick, .. }
-        | ReplayRecord::Camera { tick, .. }
-        | ReplayRecord::SideFacts(bota_proto::SideFacts { tick, .. })
-        | ReplayRecord::Msg(
-            ServerMsg::Events { tick, .. }
-            | ServerMsg::PauseChanged { tick, .. }
-            | ServerMsg::Orders { tick, .. },
-        ) => Some(*tick),
-        ReplayRecord::Msg(ServerMsg::WorkshopCastability(view)) => Some(view.tick),
-        ReplayRecord::Msg(ServerMsg::Snapshot { view }) => Some(view.tick),
-        _ => None,
     }
 }
 

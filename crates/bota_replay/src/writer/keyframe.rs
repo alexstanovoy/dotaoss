@@ -6,7 +6,8 @@ use std::collections::{BTreeMap, VecDeque};
 use bota_proto::{EventKind, ReplayRecord, ServerMsg, encode_frame};
 
 /// Seconds of game between two keyframes: the most a seek replays after landing on one.
-pub const KEYFRAME_SECONDS: u32 = 30;
+pub(super) const INTERVAL: bota_proto::GameSpan = bota_proto::GameSpan::from_millis(30_000);
+pub const KEYFRAME_SECONDS: u32 = INTERVAL.millis() / 1000;
 
 /// Most bytes of records before the first snapshot a keyframe repeats; a stream whose opening
 /// is longer gets no keyframes and is read from its start.

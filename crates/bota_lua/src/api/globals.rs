@@ -3,6 +3,8 @@
     reason = "finite script utilities and conversion from protocol fixed point"
 )]
 
+use bota_proto::TickRate;
+
 use super::context::{ApiContext, register_named_globals};
 use super::*;
 
@@ -86,12 +88,17 @@ pub(super) fn millis_f64(millis: impl Into<f64>) -> f64 {
     millis.into() / 1000.0
 }
 
+// Compatibility for callers without match context, including hero selection.
 pub(super) fn seconds(ticks: u32) -> f64 {
-    f64::from(ticks) / 30.0
+    dota_time(ticks, 0)
 }
 
 pub(super) fn dota_time(tick: u32, horn: u32) -> f64 {
-    (f64::from(tick) - f64::from(horn)) / 30.0
+    clock_seconds(tick, horn, TickRate::DOTA)
+}
+
+fn clock_seconds(tick: u32, horn: u32, rate: TickRate) -> f64 {
+    (f64::from(tick) - f64::from(horn)) / f64::from(rate.per_second())
 }
 
 pub(super) fn clamped_radius_fixed(
@@ -141,11 +148,11 @@ fn read_global(
             vm.charge_fuel(super::CALL_FUEL)?;
             // The match clock, which cheats move (`-startgame`), less the horn; the other two count the ticks received,
             // the clock buyback times and the last attack are told on.
-            let (tick, horn) = if let Some(snapshot) = &state.snapshot {
+            let seconds = if let Some(snapshot) = &state.snapshot {
                 if name == "DotaTime" {
-                    (snapshot.game_tick, snapshot.horn)
+                    clock_seconds(snapshot.game_tick, snapshot.horn, snapshot.tick_rate())
                 } else {
-                    (snapshot.tick, 0)
+                    clock_seconds(snapshot.tick, 0, snapshot.tick_rate())
                 }
             } else if state.selecting && state.selection_lobby.is_some() {
                 let horn = if name == "DotaTime" {
@@ -153,11 +160,11 @@ fn read_global(
                 } else {
                     0
                 };
-                (state.selection_tick, horn)
+                dota_time(state.selection_tick, horn)
             } else {
                 return Err(vm.error("a current view is required"));
             };
-            Value::Number(dota_time(tick, horn))
+            Value::Number(seconds)
         }
         "GetSelectedHeroName" => {
             let player = if state.workshop_layout {
@@ -237,4 +244,33 @@ fn item_cost(context: &ApiContext, vm: &mut Vm, args: Args) -> Result<usize, Lua
         .and_then(bota_core::item_def)
         .map_or(0, |item| item.cost);
     vm.results(&[Value::Number(f64::from(cost))])
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{ScriptKind, test_support as support};
+    use bota_proto::{HeroId, ServerMsg, SlotId, Team};
+
+    #[test]
+    fn script_clocks_use_the_match_grid_and_only_dota_time_subtracts_the_horn() {
+        let (_, mut opening) = support::opening(&[Team::Radiant, Team::Dire]);
+        for stream in &mut opening {
+            let ServerMsg::MatchStart { info } = &mut stream[0] else {
+                panic!("match start")
+            };
+            info.tick_rate = 20;
+            info.rules.pregame_ticks = 600;
+        }
+        let mut sessions = support::sessions(opening, &[HeroId::SHADOW_FIEND; 2]);
+        support::advance(&mut sessions[0], |_| {});
+        let tick = sessions[0].current().expect("snapshot").tick;
+        let script = format!(
+            "function Think() assert(GameTime() == {tick}/20 and RealTime() == GameTime())
+                assert(DotaTime() == ({tick}-600)/20) end"
+        );
+        let mut team = support::sf_team();
+        team.add_script(SlotId(0), ScriptKind::Takeover, "clocks", script.as_bytes())
+            .expect("script");
+        support::assert_ran_clean(&team.think(&sessions[0]).expect("think"));
+    }
 }

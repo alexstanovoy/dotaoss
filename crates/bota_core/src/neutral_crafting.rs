@@ -7,7 +7,7 @@ use bota_proto::{
 
 use crate::camp::CampKind;
 use crate::neutral_item_data::NEUTRAL_CRAFTING;
-use crate::rules::{self, Schedule};
+use crate::rules::MatchSchedule;
 
 /// An artifact's resolved item id and draw weight in its pool.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -130,11 +130,12 @@ impl NeutralOffer {
 }
 
 /// Whole seconds of match time past the horn, or `None` during pregame.
-pub const fn neutral_game_seconds(clock_tick: u32, schedule: Schedule) -> Option<u32> {
-    if clock_tick < schedule.horn {
+pub fn neutral_game_seconds(clock_tick: u32, schedule: impl Into<MatchSchedule>) -> Option<u32> {
+    let schedule = schedule.into();
+    if clock_tick < schedule.horn().index() {
         return None;
     }
-    Some((clock_tick - schedule.horn) / rules::TICKS_PER_SECOND)
+    Some((clock_tick - schedule.horn().index()) / u32::from(schedule.tick_rate().per_second()))
 }
 
 /// Number of neutral tiers unlocked at `game_seconds` (`0` during pregame, up to `tiers.len()`).
@@ -633,9 +634,9 @@ mod tests {
             intelligence: Fixed::from_ratio(1150, 10),
         };
         assert_eq!(crate::primary_damage(dp_l20, None), 139);
-        assert_eq!(rules::HERO_HP, 200);
-        assert_eq!(rules::HERO_MANA, 75);
-        assert_eq!(rules::HERO_ATTACK_TIME, 1700);
+        assert_eq!(crate::rules::HERO_HP, 200);
+        assert_eq!(crate::rules::HERO_MANA, 75);
+        assert_eq!(crate::rules::HERO_ATTACK_TIME, 1700);
     }
 
     #[test]

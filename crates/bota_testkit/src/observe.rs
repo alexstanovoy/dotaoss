@@ -1807,6 +1807,7 @@ mod fixed_ord_recording_tests {
         let seats_slice = [seat_spec];
         let mut rec = ScenarioRecorder::new(
             PathBuf::new(),
+            s.tick_rate(),
             1,
             DOTA_ID,
             RulePreset::default(),
@@ -1916,6 +1917,7 @@ mod fixed_ord_recording_tests {
         let seats_slice = [seat_spec];
         let mut rec = ScenarioRecorder::new(
             PathBuf::new(),
+            s.tick_rate(),
             1,
             DOTA_ID,
             RulePreset::default(),

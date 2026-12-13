@@ -5,7 +5,7 @@ use bota_proto::{
     LotusTier, StatusFlags, Team, UnitActionPhase, UnitKind, UnitView, Vec2,
 };
 
-use crate::{GrowthClock, POOL_GROWTH, POOL_MAX_LOTUSES, rules, rules::Schedule};
+use crate::{GrowthClock, POOL_MAX_LOTUSES, pool_growth, rules, rules::MatchSchedule};
 
 /// The actor named by a public objective event belongs to the acting side.
 pub fn objective_actor(
@@ -92,7 +92,10 @@ pub fn public_illusion_effect(id: EffectId, inflictor: Option<Inflictor>) -> boo
         ) => true,
         (EffectId::ILLUSION, Some(Inflictor::Ability(AbilityId::CONJURE_IMAGE))) => {
             crate::heroes::terrorblade::data::TERRORBLADE_CONJURE_IMAGE_V
-                .appear_as_illusion.first().int() > 0
+                .appear_as_illusion
+                .first()
+                .int()
+                > 0
         }
         _ => false,
     }
@@ -128,20 +131,25 @@ pub fn infer_lotuses(
     mut tier: LotusTier,
     before: u32,
     now: u32,
-    schedule: Schedule,
+    schedule: impl Into<MatchSchedule>,
 ) -> u8 {
+    let schedule = schedule.into();
+    let cadence = pool_growth(schedule.tick_rate());
     let growth = GrowthClock {
-        first_after_horn: POOL_GROWTH.first,
-        period: POOL_GROWTH.period,
+        first_after_horn: cadence.first,
+        period: cadence.period,
         cap: u32::MAX,
     };
     let mut count = held;
     let mut clock = before;
     for (after_horn, next_tier) in [
-        (crate::GREAT_AFTER_HORN, LotusTier::Great),
-        (crate::GREATER_AFTER_HORN, LotusTier::Greater),
+        (crate::GREAT_LOTUS, LotusTier::Great),
+        (crate::GREATER_LOTUS, LotusTier::Greater),
     ] {
-        let change = schedule.horn.saturating_add(after_horn);
+        let Some(change) = schedule.after_horn(after_horn) else {
+            continue;
+        };
+        let change = change.index();
         if change > now || next_tier <= tier {
             continue;
         }
@@ -161,7 +169,12 @@ pub fn infer_lotuses(
 }
 
 /// The estimate's timer follows the public schedule and its own capacity.
-pub fn lotus_next_growth(estimated: u8, clock: u32, schedule: Schedule) -> Option<u32> {
+pub fn lotus_next_growth(
+    estimated: u8,
+    clock: u32,
+    schedule: impl Into<MatchSchedule>,
+) -> Option<u32> {
+    let schedule = schedule.into();
     (estimated < POOL_MAX_LOTUSES).then(|| crate::next_growth_in(clock, schedule))
 }
 

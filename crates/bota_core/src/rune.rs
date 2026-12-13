@@ -3,11 +3,12 @@
 //!
 
 use bota_proto::{
-    Angle, Fixed, ItemId, MAX_RUNES_AT_SPOT, MAX_SNAPSHOT_RUNES, RuneKind, RuneSet, Team, Vec2,
+    Angle, Fixed, GameSpan, ItemId, MAX_RUNES_AT_SPOT, MAX_SNAPSHOT_RUNES, RuneKind, RuneSet, Team,
+    TickRate, Vec2,
 };
 
 use crate::ITEMS;
-use crate::rules::{self, Schedule, TICKS_PER_SECOND};
+use crate::rules::{self, MatchSchedule};
 
 /// The kinds of rune the simulation spawns and plays: what a match may ask
 /// for. The Wisdom Rune is no kind: 7.38 replaced it with the Shrines of
@@ -56,12 +57,19 @@ pub struct Cadence {
 }
 
 impl Cadence {
+    /// Whole-second intervals have no fractional tick remainder on any grid.
+    pub(crate) const fn seconds(first: u16, period: u16, rate: TickRate) -> Self {
+        Self {
+            first: rate.ticks(rules::seconds(first)).count(),
+            period: rate.ticks(rules::seconds(period)).count(),
+        }
+    }
+
     /// Which firing falls on `clock` of a match with schedule `schedule`,
     /// counted from zero, if one does.
-    pub const fn firing_at(self, clock: u32, schedule: Schedule) -> Option<u32> {
-        let Some(first) = schedule.horn.checked_add(self.first) else {
-            return None;
-        };
+    pub fn firing_at(self, clock: u32, schedule: impl Into<MatchSchedule>) -> Option<u32> {
+        let schedule = schedule.into();
+        let first = schedule.horn().index().checked_add(self.first)?;
         if self.period == 0 || clock < first || !(clock - first).is_multiple_of(self.period) {
             return None;
         }
@@ -70,26 +78,17 @@ impl Cadence {
 
     /// The next firing strictly after `clock`: its zero-based index and
     /// game-clock tick, if both are representable.
-    const fn next_after(self, clock: u32, schedule: Schedule) -> Option<(u32, u32)> {
+    fn next_after(self, clock: u32, schedule: impl Into<MatchSchedule>) -> Option<(u32, u32)> {
+        let schedule = schedule.into();
         assert!(self.period > 0, "a cadence needs a positive period");
-        let Some(first) = schedule.horn.checked_add(self.first) else {
-            return None;
-        };
+        let first = schedule.horn().index().checked_add(self.first)?;
         let index = if clock < first {
             0
         } else {
-            let Some(index) = ((clock - first) / self.period).checked_add(1) else {
-                return None;
-            };
-            index
+            ((clock - first) / self.period).checked_add(1)?
         };
-        let Some(offset) = index.checked_mul(self.period) else {
-            return None;
-        };
-        let Some(tick) = first.checked_add(offset) else {
-            return None;
-        };
-        Some((index, tick))
+        let offset = index.checked_mul(self.period)?;
+        Some((index, first.checked_add(offset)?))
     }
 }
 
@@ -102,17 +101,17 @@ pub const OPENING_BOUNTY_AFTER_HORN: u32 = 0;
 
 /// Bounty Runes in the jungles: `dota_bounty_rune_spawn_time` 240,
 /// 4:00 since 7.38.
-pub const BOUNTY_RUNES: Cadence = Cadence {
-    first: 4 * 60 * TICKS_PER_SECOND,
-    period: 240 * TICKS_PER_SECOND,
-};
+pub const BOUNTY_RUNES: Cadence = bounty_runes(TickRate::DOTA);
+const fn bounty_runes(rate: TickRate) -> Cadence {
+    Cadence::seconds(240, 240, rate)
+}
 
 /// Water Runes: `dota_water_rune_spawn_time_initial` 120; they appear
 /// only at 2:00 and 4:00, at both river spots.
-pub const WATER_RUNES: Cadence = Cadence {
-    first: 2 * 60 * TICKS_PER_SECOND,
-    period: 120 * TICKS_PER_SECOND,
-};
+pub const WATER_RUNES: Cadence = water_runes(TickRate::DOTA);
+const fn water_runes(rate: TickRate) -> Cadence {
+    Cadence::seconds(120, 120, rate)
+}
 /// How many times the Water Runes appear.
 pub const WATER_RUNE_SPAWNS: u32 = 2;
 
@@ -120,40 +119,37 @@ pub const WATER_RUNE_SPAWNS: u32 = 2;
 /// game-clock tick. River spawners replace their opening bounty, water and
 /// power runes; jungle spawners retain untaken runes. `opening` is whether the
 /// mode plays its first events ([`bota_proto::MatchRules::opening_runes`]).
-pub const fn rune_expires_at(
+pub fn rune_expires_at(
     spot: RuneSpotKind,
     clock: u32,
-    schedule: Schedule,
+    schedule: impl Into<MatchSchedule>,
     opening: bool,
 ) -> Option<u32> {
+    let schedule = schedule.into();
     if !matches!(spot, RuneSpotKind::River) {
         return None;
     }
-    let water = match WATER_RUNES.next_after(clock, schedule) {
+    let cadence = water_runes(schedule.tick_rate());
+    let water = match cadence.next_after(clock, schedule) {
         // The mode that skips the first event never plays the second's predecessor: the
         // next water event is the one after it.
-        Some((0, tick)) if !opening => tick.checked_add(WATER_RUNES.period),
+        Some((0, tick)) if !opening => tick.checked_add(cadence.period),
         Some((index, tick)) if index < WATER_RUNE_SPAWNS => Some(tick),
         _ => None,
     };
-    let power = match POWER_RUNES_CADENCE.next_after(clock, schedule) {
-        Some((_, tick)) => Some(tick),
-        None => None,
-    };
-    match (water, power) {
-        (Some(water), Some(power)) => Some(if water < power { water } else { power }),
-        (water, None) => water,
-        (None, power) => power,
-    }
+    let power = power_runes(schedule.tick_rate())
+        .next_after(clock, schedule)
+        .map(|(_, tick)| tick);
+    water.into_iter().chain(power).min()
 }
 
 /// Power Runes: `dota_powerup_rune_spawn_time_initial` 360 and
 /// `dota_powerup_rune_spawn_time` 120;  "1st Spawn Interval:
 /// 360, Subsequent Spawn Interval: 120".
-pub const POWER_RUNES_CADENCE: Cadence = Cadence {
-    first: 6 * 60 * TICKS_PER_SECOND,
-    period: 120 * TICKS_PER_SECOND,
-};
+pub const POWER_RUNES_CADENCE: Cadence = power_runes(TickRate::DOTA);
+const fn power_runes(rate: TickRate) -> Cadence {
+    Cadence::seconds(360, 120, rate)
+}
 
 /// What appears on one tick of the clock.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -185,19 +181,23 @@ impl RunesDue {
 /// not play its opening (`opening` false: Dota's 1v1 Solo Mid, whose first event of each cycle
 /// is skipped) has no horn set of Bounty Runes and no first Water event, the one at 2:00, so
 /// its water comes at 4:00 alone.
-pub const fn runes_due(clock: u32, schedule: Schedule, opening: bool) -> RunesDue {
+pub fn runes_due(clock: u32, schedule: impl Into<MatchSchedule>, opening: bool) -> RunesDue {
+    let schedule = schedule.into();
     RunesDue {
         opening_bounty: opening
             && matches!(
-                schedule.horn.checked_add(OPENING_BOUNTY_AFTER_HORN),
+                schedule.horn().index().checked_add(OPENING_BOUNTY_AFTER_HORN),
                 Some(first) if clock == first
             ),
-        jungle_bounty: BOUNTY_RUNES.firing_at(clock, schedule).is_some(),
-        water: match WATER_RUNES.firing_at(clock, schedule) {
-            Some(n) => n < WATER_RUNE_SPAWNS && (opening || n > 0),
-            None => false,
-        },
-        power: POWER_RUNES_CADENCE.firing_at(clock, schedule).is_some(),
+        jungle_bounty: bounty_runes(schedule.tick_rate())
+            .firing_at(clock, schedule)
+            .is_some(),
+        water: water_runes(schedule.tick_rate())
+            .firing_at(clock, schedule)
+            .is_some_and(|n| n < WATER_RUNE_SPAWNS && (opening || n > 0)),
+        power: power_runes(schedule.tick_rate())
+            .firing_at(clock, schedule)
+            .is_some(),
     }
 }
 
@@ -251,9 +251,10 @@ pub fn rune_spot(origin: Vec2, phase: Angle, attempt: u32) -> Vec2 {
 /// the rune appears: `40 + 6` for every whole four minutes since
 /// the horn. Liquipedia's `40 + 6 * floor(t / 5)`
 /// is the formula before 7.38.
-pub const fn bounty_rune_gold(created: u32, schedule: Schedule) -> i32 {
-    let since = created.saturating_sub(schedule.horn);
-    let intervals = since / (240 * TICKS_PER_SECOND);
+pub fn bounty_rune_gold(created: u32, schedule: impl Into<MatchSchedule>) -> i32 {
+    let schedule = schedule.into();
+    let since = created.saturating_sub(schedule.horn().index());
+    let intervals = since / bounty_runes(schedule.tick_rate()).period;
     // Even at `u32::MAX` ticks the intervals are only counted in whole minutes.
     40 + 6 * intervals as i32
 }
@@ -264,44 +265,53 @@ pub const WATER_RUNE_HP: i32 = 40;
 pub const WATER_RUNE_MANA: i32 = 80;
 
 /// How long a Haste Rune holds: always 22 s.
-pub const HASTE_RUNE_TICKS: u32 = 22 * TICKS_PER_SECOND;
+pub const HASTE_RUNE: GameSpan = rules::seconds(22);
+pub const HASTE_RUNE_TICKS: u32 = rules::dota_ticks(HASTE_RUNE);
 /// The speed a Haste Rune sets: "Haste Speed: 550", which nothing slows
 /// the unit below.
 pub const HASTE_RUNE_SPEED: i32 = 550;
 /// How long an Amplify Damage Rune holds.
-pub const AMPLIFY_RUNE_TICKS: u32 = 45 * TICKS_PER_SECOND;
+pub const AMPLIFY_RUNE: GameSpan = rules::seconds(45);
+pub const AMPLIFY_RUNE_TICKS: u32 = rules::dota_ticks(AMPLIFY_RUNE);
 /// Percent of the main attack damage it adds.
 pub const AMPLIFY_DAMAGE_PCT: i32 = 80;
 /// Spell amplification it adds, in basis points.
 pub const AMPLIFY_SPELL_AMP_BP: i32 = 1_500;
 /// How long an Arcane Rune holds.
-pub const ARCANE_RUNE_TICKS: u32 = 50 * TICKS_PER_SECOND;
+pub const ARCANE_RUNE: GameSpan = rules::seconds(50);
+pub const ARCANE_RUNE_TICKS: u32 = rules::dota_ticks(ARCANE_RUNE);
 /// Basis points it takes off every cooldown set.
 pub const ARCANE_COOLDOWN_CUT_BP: i32 = 2_500;
 /// Basis points it takes off every mana cost paid.
 pub const ARCANE_MANA_CUT_BP: i32 = 3_000;
 /// How long a Regeneration Rune holds.
-pub const REGENERATION_RUNE_TICKS: u32 = 30 * TICKS_PER_SECOND;
+pub const REGENERATION_RUNE: GameSpan = rules::seconds(30);
+pub const REGENERATION_RUNE_TICKS: u32 = rules::dota_ticks(REGENERATION_RUNE);
 /// Percent of the maximum health and mana it mends a second.
 pub const REGENERATION_PCT: i32 = 6;
 /// The same while damped by a player's blow.
 pub const REGENERATION_DAMPED_PCT: i32 = 1;
 /// How long a blow from a hero damps it.
-pub const REGENERATION_DAMP_TICKS: u32 = 3 * TICKS_PER_SECOND;
+pub const REGENERATION_DAMP: GameSpan = rules::seconds(3);
+pub const REGENERATION_DAMP_TICKS: u32 = rules::dota_ticks(REGENERATION_DAMP);
 /// How long an Invisibility Rune holds.
-pub const INVISIBILITY_RUNE_TICKS: u32 = 45 * TICKS_PER_SECOND;
+pub const INVISIBILITY_RUNE: GameSpan = rules::seconds(45);
+pub const INVISIBILITY_RUNE_TICKS: u32 = rules::dota_ticks(INVISIBILITY_RUNE);
 /// The range at which enemy heroes, towers and fountains dispel the rune's Disguise.
 pub const INVISIBILITY_DISGUISE_RADIUS: i32 = 1025;
 /// How long the unit fades before it hides.
-pub const INVISIBILITY_FADE_TICKS: u32 = 2 * TICKS_PER_SECOND;
+pub const INVISIBILITY_FADE: GameSpan = rules::seconds(2);
+pub const INVISIBILITY_FADE_TICKS: u32 = rules::dota_ticks(INVISIBILITY_FADE);
 /// How long a Shield Rune holds.
-pub const SHIELD_RUNE_TICKS: u32 = 75 * TICKS_PER_SECOND;
+pub const SHIELD_RUNE: GameSpan = rules::seconds(75);
+pub const SHIELD_RUNE_TICKS: u32 = rules::dota_ticks(SHIELD_RUNE);
 /// Percent of the maximum health its barrier takes.
 pub const SHIELD_BARRIER_PCT: i32 = 50;
 /// How many illusions an Illusion Rune makes.
 pub const ILLUSION_RUNE_COUNT: usize = 2;
 /// How long they stand.
-pub const ILLUSION_RUNE_TICKS: u32 = 75 * TICKS_PER_SECOND;
+pub const ILLUSION_RUNE: GameSpan = rules::seconds(75);
+pub const ILLUSION_RUNE_TICKS: u32 = rules::dota_ticks(ILLUSION_RUNE);
 /// The damage they deal, in basis points of the hero's: 35 %.
 pub const ILLUSION_DEALT_BP: i32 = 3_500;
 /// The damage a melee illusion takes: 200 %.
@@ -312,14 +322,18 @@ pub const ILLUSION_RANGED_TAKEN_BP: i32 = 30_000;
 /// How long a rune that holds for a time holds, in ticks. Zero for a rune
 /// that takes effect at once or lives as units (the illusions).
 pub const fn rune_ticks(kind: RuneKind) -> u32 {
+    rules::dota_ticks(rune_duration(kind))
+}
+
+pub const fn rune_duration(kind: RuneKind) -> GameSpan {
     match kind {
-        RuneKind::Water | RuneKind::Bounty | RuneKind::Illusion => 0,
-        RuneKind::Haste => HASTE_RUNE_TICKS,
-        RuneKind::AmplifyDamage => AMPLIFY_RUNE_TICKS,
-        RuneKind::Arcane => ARCANE_RUNE_TICKS,
-        RuneKind::Regeneration => REGENERATION_RUNE_TICKS,
-        RuneKind::Invisibility => INVISIBILITY_RUNE_TICKS,
-        RuneKind::Shield => SHIELD_RUNE_TICKS,
+        RuneKind::Water | RuneKind::Bounty | RuneKind::Illusion => GameSpan::ZERO,
+        RuneKind::Haste => HASTE_RUNE,
+        RuneKind::AmplifyDamage => AMPLIFY_RUNE,
+        RuneKind::Arcane => ARCANE_RUNE,
+        RuneKind::Regeneration => REGENERATION_RUNE,
+        RuneKind::Invisibility => INVISIBILITY_RUNE,
+        RuneKind::Shield => SHIELD_RUNE,
     }
 }
 
@@ -365,7 +379,8 @@ impl PowerCycle {
 
 /// How long a Bottle keeps a rune before it takes effect by itself:
 /// `rune_expire_time` 90.
-pub const BOTTLE_RUNE_TICKS: u32 = 90 * TICKS_PER_SECOND;
+pub const BOTTLE_RUNE: GameSpan = rules::seconds(90);
+pub const BOTTLE_RUNE_TICKS: u32 = rules::dota_ticks(BOTTLE_RUNE);
 /// Charges a stored Bounty or Water Rune refills once it takes effect, when
 /// the Bottle was not full as it was stored; a full one is refilled whole
 ///. A stored power rune refills
@@ -374,7 +389,8 @@ pub const BOTTLE_LESSER_RUNE_CHARGES: u8 = 2;
 /// Ticks between two refills at the fountain: Dota starts a one-second timer
 /// at each. The area is the fountain's own, as far as its
 /// Rejuvenation Aura reaches.
-pub const BOTTLE_REFILL_PERIOD_TICKS: u32 = TICKS_PER_SECOND;
+pub const BOTTLE_REFILL_PERIOD: GameSpan = rules::seconds(1);
+pub const BOTTLE_REFILL_PERIOD_TICKS: u32 = rules::dota_ticks(BOTTLE_REFILL_PERIOD);
 
 const _: () = {
     assert!(BOTTLE_LESSER_RUNE_CHARGES <= ITEMS[ItemId::BOTTLE.0 as usize].charges);

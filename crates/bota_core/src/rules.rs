@@ -1,10 +1,10 @@
 //! Balance constants for Dota 7.42a (build 6997).
 //!
 //! Time is in ticks unless a doc says milliseconds or seconds, distances in
-//! whole world units. Time constants assume [`TICKS_PER_SECOND`]; the
-//! wall-clock pace of a match is a server option and does not change them.
+//! whole world units. A [`MatchSchedule`] resolves exact spans at the announced game rate.
+//! The server controls wall-clock pace independently.
 
-use bota_proto::{Attributes, Fixed, Vec2};
+use bota_proto::{Attributes, Fixed, GameSpan, Tick, TickRate, Ticks, Vec2};
 
 use crate::GoldRange;
 
@@ -30,18 +30,31 @@ pub use crate::heroes::viper::numbers::*;
 pub use crate::heroes::witch_doctor::numbers::*;
 // The protocol's bounds are `bota_proto::limits`; the rules read them as `rules::NAME` too.
 pub use bota_proto::game_limits::{
-    BACKPACK_SLOTS, INVENTORY_SLOTS, MAX_EFFECTS_PER_UNIT, MAX_ORDER_DELAY_TICKS,
-    MAX_ORDERS_PER_TICK, MAX_QUEUED_ORDERS, STASH_SLOTS, TOWN_PORTAL_SLOT,
+    BACKPACK_SLOTS, INVENTORY_SLOTS, MAX_EFFECTS_PER_UNIT, MAX_ORDER_DELAY, MAX_ORDER_DELAY_TICKS,
+    MAX_ORDERS_PER_TICK, MAX_QUEUED_ORDERS, PAUSE_RESUME, PAUSE_UNPAUSE_LOCK, STASH_SLOTS,
+    TOWN_PORTAL_SLOT,
 };
 pub use bota_proto::limits::{
     MAX_ANNOUNCED_NAME_BYTES, MAX_CHAT_BYTES, MAX_CHAT_GRAPHEMES, MAX_SHOWN_NAME_BYTES,
 };
 
-/// Simulation ticks per second of game time.
-pub const TICKS_PER_SECOND: u32 = 30;
+/// Compatibility for callers that still use the precomputed Dota tables.
+pub const TICKS_PER_SECOND: u32 = TickRate::DOTA.per_second() as u32;
 
-/// Twenty simulation ticks per gold at the nominal 90 gold per minute.
-pub const PASSIVE_GOLD_INTERVAL: u32 = 20;
+pub const MINUTE: GameSpan = seconds(60);
+
+/// Whole seconds in static data. All u16 seconds fit in a GameSpan.
+pub(crate) const fn seconds(value: u16) -> GameSpan {
+    GameSpan::from_millis(value as u32 * 1000)
+}
+
+/// Existing const tables use the Dota grid until the world builds them at match setup.
+pub(crate) const fn dota_ticks(span: GameSpan) -> u32 {
+    TickRate::DOTA.ticks(span).count()
+}
+
+/// Nominal gold per minute, paid one gold at a time.
+pub const PASSIVE_GOLD_PER_MINUTE: u64 = 90;
 
 /// What a rate or an amplification is worth at nominal, in basis points.
 pub const NOMINAL_BP: i32 = 10_000;
@@ -118,9 +131,15 @@ pub const UNIT_BLOCKED_LOOK_AHEAD_COS_PERMILLE: i64 = 700;
 /// wait. Approximation: the order the three are used in is read from
 /// their names; Dota does not document it.
 pub const UNIT_BLOCKED_WAIT_TICKS: [u32; 3] = [
-    (150 * TICKS_PER_SECOND).div_ceil(1000),
-    (300 * TICKS_PER_SECOND).div_ceil(1000),
-    (400 * TICKS_PER_SECOND).div_ceil(1000),
+    TickRate::DOTA
+        .ticks_ceil(GameSpan::from_millis(150))
+        .count(),
+    TickRate::DOTA
+        .ticks_ceil(GameSpan::from_millis(300))
+        .count(),
+    TickRate::DOTA
+        .ticks_ceil(GameSpan::from_millis(400))
+        .count(),
 ];
 /// Ticks after a local plan is laid before it is laid again for coming out
 /// empty or running short.
@@ -194,10 +213,12 @@ pub const DEMO_ROSHAN_PIT: Vec2 = Vec2::from_ints(5888, 9472);
 /// Seconds a hero of the demo game lies dead, whatever its level: the
 /// Hero Demo's `SetFixedRespawnTime( 4 )` (`hero_demo/scripts/vscripts/
 /// addon_game_mode.lua`).
-pub const DEMO_RESPAWN_SECONDS: u32 = 4;
+pub const DEMO_RESPAWN: GameSpan = seconds(4);
+pub const DEMO_RESPAWN_SECONDS: u32 = DEMO_RESPAWN.millis() / 1000;
 /// Ticks a hero of the demo game that is due to rise where it fell waits for clear
 /// ground there before it rises at its fountain instead: one second.
-pub const DEMO_RISE_WAIT_TICKS: u32 = TICKS_PER_SECOND;
+pub const DEMO_RISE_WAIT: GameSpan = seconds(1);
+pub const DEMO_RISE_WAIT_TICKS: u32 = dota_ticks(DEMO_RISE_WAIT);
 
 // Trees and the jungle.
 
@@ -236,11 +257,14 @@ pub const NEUTRAL_AGGRO_SPREAD: i32 = 500;
 pub const NEUTRAL_GUARD_DISTANCE: i32 = 400;
 /// Ticks a neutral may spend beyond its guard distance before it walks
 /// home.
-pub const NEUTRAL_AGGRO_WINDOW: u32 = 5 * TICKS_PER_SECOND;
+pub const NEUTRAL_AGGRO_WINDOW_SPAN: GameSpan = seconds(5);
+pub const NEUTRAL_AGGRO_WINDOW: u32 = dota_ticks(NEUTRAL_AGGRO_WINDOW_SPAN);
 /// [`NEUTRAL_AGGRO_WINDOW`] of a neutral struck back from its walk home.
-pub const NEUTRAL_SHORT_WINDOW: u32 = 3 * TICKS_PER_SECOND;
+pub const NEUTRAL_SHORT_WINDOW_SPAN: GameSpan = seconds(3);
+pub const NEUTRAL_SHORT_WINDOW: u32 = dota_ticks(NEUTRAL_SHORT_WINDOW_SPAN);
 /// Ticks after a leash break in which nothing wakes a neutral.
-pub const NEUTRAL_REAGGRO_BLOCK: u32 = 3 * TICKS_PER_SECOND;
+pub const NEUTRAL_REAGGRO_BLOCK_SPAN: GameSpan = seconds(3);
+pub const NEUTRAL_REAGGRO_BLOCK: u32 = dota_ticks(NEUTRAL_REAGGRO_BLOCK_SPAN);
 /// Being this close to its spawn spot ends a neutral's walk home.
 pub const NEUTRAL_RETURN: i32 = 100;
 /// Vertical Z-ceiling of a neutral camp spawn box, in world units: grounded units and low Z-hops
@@ -248,10 +272,11 @@ pub const NEUTRAL_RETURN: i32 = 100;
 pub const CAMP_SPAWN_BOX_Z_CEILING: i32 = 384;
 /// Ticks between neutral upgrades; the same cadence as creep waves: the `neutral_upgrade`
 /// ability's `increase_time`.
-pub const NEUTRAL_UPGRADE_PERIOD_TICKS: u32 = crate::neutral_data::NEUTRAL_UPGRADE
+pub const NEUTRAL_UPGRADE_PERIOD: GameSpan = crate::neutral_data::NEUTRAL_UPGRADE
     .first("increase_time")
     .secs()
-    .ticks();
+    .span();
+pub const NEUTRAL_UPGRADE_PERIOD_TICKS: u32 = dota_ticks(NEUTRAL_UPGRADE_PERIOD);
 /// Upgrades a neutral may carry at most: the ability's `max_level`.
 pub const NEUTRAL_UPGRADE_CAP: i32 = crate::neutral_data::NEUTRAL_UPGRADE
     .first("max_level")
@@ -278,10 +303,12 @@ pub const NEUTRAL_UPGRADE_ATTACK_SPEED: i32 = crate::neutral_data::NEUTRAL_UPGRA
     .int();
 /// Ticks between the levels a neutral spawns its abilities at: Dota's
 /// `neutral_upgrade` ability upgrade interval, 900 s.
-pub const NEUTRAL_ABILITY_LEVEL_PERIOD_TICKS: u32 = 900 * TICKS_PER_SECOND;
+pub const NEUTRAL_ABILITY_LEVEL_PERIOD: GameSpan = seconds(900);
+pub const NEUTRAL_ABILITY_LEVEL_PERIOD_TICKS: u32 = dota_ticks(NEUTRAL_ABILITY_LEVEL_PERIOD);
 /// Ticks between the evolutions of a flooded camp: one creep every five
 /// minutes from the horn.
-pub const FLOODED_EVOLUTION_PERIOD_TICKS: u32 = 5 * 60 * TICKS_PER_SECOND;
+pub const FLOODED_EVOLUTION_PERIOD: GameSpan = seconds(5 * 60);
+pub const FLOODED_EVOLUTION_PERIOD_TICKS: u32 = dota_ticks(FLOODED_EVOLUTION_PERIOD);
 /// How far a neutral camp's aura reaches, whatever its ability says: the
 /// game shrinks every aura of a neutral it does not hand to a player to
 /// this (Liquipedia, the creeps' auras: "Neutral Aura: 800").
@@ -289,7 +316,8 @@ pub const NEUTRAL_AURA_RADIUS: i32 = 800;
 /// How long the count of blows a Steal Weapon has landed on one enemy lasts
 /// after the last of them. The game's files give no figure; it is longer
 /// than a fight's gap between two blows and shorter than the ability's wait.
-pub const STRIKE_COUNTER_TICKS: u32 = 5 * TICKS_PER_SECOND;
+pub const STRIKE_COUNTER: GameSpan = seconds(5);
+pub const STRIKE_COUNTER_TICKS: u32 = dota_ticks(STRIKE_COUNTER);
 /// Gold bounty one upgrade adds to a neutral: the ability's `increase_gold`.
 pub const NEUTRAL_UPGRADE_GOLD: i32 = crate::neutral_data::NEUTRAL_UPGRADE
     .first("increase_gold")
@@ -304,9 +332,11 @@ pub const WAVE_FACING_LOOKAHEAD: i32 = 200;
 /// World units between neighbours in a camp when it spawns.
 pub const CAMP_SPAWN_SPACING: i32 = 64;
 /// Ticks from the horn to the first neutral spawn: one minute.
-pub const FIRST_NEUTRAL_AFTER_HORN: u32 = 60 * TICKS_PER_SECOND;
+pub const FIRST_NEUTRAL: GameSpan = seconds(60);
+pub const FIRST_NEUTRAL_AFTER_HORN: u32 = dota_ticks(FIRST_NEUTRAL);
 /// Ticks between neutral spawn checks.
-pub const NEUTRAL_SPAWN_PERIOD_TICKS: u32 = 60 * TICKS_PER_SECOND;
+pub const NEUTRAL_SPAWN_PERIOD: GameSpan = seconds(60);
+pub const NEUTRAL_SPAWN_PERIOD_TICKS: u32 = dota_ticks(NEUTRAL_SPAWN_PERIOD);
 /// Neutral creep collision size, the hero hull's.
 pub const NEUTRAL_COLLISION: i32 = 27;
 /// Neutral creep bound radius, the hero hull's.
@@ -319,7 +349,8 @@ pub const NEUTRAL_VISION: i32 = 800;
 
 /// Ticks of Solo Mid's pregame: thirty seconds from the heroes coming in to
 /// the horn (Dota's 1v1 Solo Mid; its full game has [`DOTA_PREGAME_TICKS`]).
-pub const SOLO_MID_PREGAME_TICKS: u32 = 30 * TICKS_PER_SECOND;
+pub const SOLO_MID_PREGAME: GameSpan = seconds(30);
+pub const SOLO_MID_PREGAME_TICKS: u32 = dota_ticks(SOLO_MID_PREGAME);
 /// Upper bound on match death limits (`MatchRules::death_limit` and overrides).
 pub const MAX_DEATH_LIMIT: u16 = 1_000;
 /// Upper bound on fixed respawn durations (`MatchRules::fixed_respawn_ticks` and overrides).
@@ -367,20 +398,20 @@ pub fn check_rule_bounds(rules: &bota_proto::MatchRules) -> Result<(), RuleBound
             max: i64::from(MAX_DEATH_LIMIT),
         });
     }
-    if let Some(ticks) = rules.fixed_respawn_ticks
-        && !(1..=MAX_FIXED_RESPAWN_TICKS).contains(&ticks)
+    if let Some(ticks) = rules.fixed_respawn()
+        && !(1..=MAX_FIXED_RESPAWN_TICKS).contains(&ticks.count())
     {
         return Err(RuleBoundError {
             field: "fixed_respawn_ticks",
-            value: i64::from(ticks),
+            value: i64::from(ticks.count()),
             min: 1,
             max: i64::from(MAX_FIXED_RESPAWN_TICKS),
         });
     }
-    if rules.pregame_ticks > MAX_PREGAME_TICKS {
+    if rules.pregame().count() > MAX_PREGAME_TICKS {
         return Err(RuleBoundError {
             field: "pregame_ticks",
-            value: i64::from(rules.pregame_ticks),
+            value: i64::from(rules.pregame().count()),
             min: 0,
             max: i64::from(MAX_PREGAME_TICKS),
         });
@@ -388,10 +419,7 @@ pub fn check_rule_bounds(rules: &bota_proto::MatchRules) -> Result<(), RuleBound
     Ok(())
 }
 
-/// A match's clock: the tick its game clock reads 0:00 at, the horn, which
-/// its match rules' pregame puts off ([`bota_proto::MatchRules::pregame_ticks`]), and every
-/// rule timed from the horn. The game clock counts up from minus the
-/// pregame, and the first wave walks out at zero.
+/// A horn on the Dota grid. Use [`MatchSchedule::new`] for an announced match rate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Schedule {
     /// The tick of the horn: the pregame's ticks.
@@ -407,60 +435,117 @@ impl Schedule {
     }
 
     /// The tick a game minute begins at, counted from the horn.
-    pub const fn at_minute(self, minutes: u32) -> u32 {
-        self.horn + minutes * 60 * TICKS_PER_SECOND
+    pub fn at_minute(self, minutes: u32) -> u32 {
+        MatchSchedule::from(self)
+            .minute(minutes)
+            .map_or(u32::MAX, Tick::index)
     }
 
-    /// The tick of the first creep wave: the horn.
     pub const fn first_wave(self) -> u32 {
         self.horn
     }
 
-    /// The tick of the first neutral spawn.
     pub const fn first_neutral(self) -> u32 {
-        self.horn + FIRST_NEUTRAL_AFTER_HORN
+        self.horn.saturating_add(FIRST_NEUTRAL_AFTER_HORN)
     }
 
-    /// The tick from which an attack order may draw any lane creep.
     pub const fn free_aggro(self) -> u32 {
-        self.first_wave() + FREE_AGGRO_AFTER_FIRST_WAVE
+        self.horn.saturating_add(FREE_AGGRO_AFTER_FIRST_WAVE)
     }
 
-    /// The tick a side's first Glyph charge arrives, and so the first it may use one.
     pub const fn glyph_first_use(self) -> u32 {
-        self.horn + GLYPH_FIRST_USE_AFTER_HORN
+        self.horn.saturating_add(GLYPH_FIRST_USE_AFTER_HORN)
     }
 
-    /// The whole of the wait a side's Glyph is in at game-clock tick `clock` while it holds
-    /// `charges`: the seven seconds between two uses while it holds one; else a charge's wait,
-    /// the first laid when the clock began (Dota: 270 s from the pregame's start), each later
-    /// one [`GLYPH_RECHARGE_TICKS`]. What a clock-face draws its sweep over.
-    pub const fn glyph_wait(self, clock: u32, charges: u8) -> u32 {
-        if charges > 0 {
-            GLYPH_USE_COOLDOWN_TICKS
-        } else if clock < self.glyph_first_use() {
-            self.glyph_first_use()
-        } else {
-            GLYPH_RECHARGE_TICKS
-        }
+    pub fn glyph_wait(self, clock: u32, charges: u8) -> u32 {
+        MatchSchedule::from(self)
+            .glyph_wait(Tick::new(clock), charges)
+            .count()
     }
 
-    /// The tick a side's first Scan charge arrives.
     pub const fn scan_first_charge(self) -> u32 {
-        self.horn + SCAN_FIRST_CHARGE_AFTER_HORN
+        self.horn.saturating_add(SCAN_FIRST_CHARGE_AFTER_HORN)
     }
 
-    /// The tick the scroll every hero starts with is first ready.
     pub const fn scroll_first_ready(self) -> u32 {
-        self.horn + SCROLL_FIRST_READY_AFTER_HORN
+        self.horn.saturating_add(SCROLL_FIRST_READY_AFTER_HORN)
     }
 }
+
+/// Match settings have already quantized the pregame. All subsequent offsets use the same rate.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct MatchSchedule {
+    pregame: Ticks,
+    rate: TickRate,
+}
+
+impl From<Schedule> for MatchSchedule {
+    fn from(schedule: Schedule) -> Self {
+        Self {
+            pregame: Ticks::new(schedule.horn),
+            rate: TickRate::DOTA,
+        }
+    }
+}
+
+impl MatchSchedule {
+    pub fn new(rules: &bota_proto::MatchRules, rate: TickRate) -> Result<Self, RuleBoundError> {
+        check_rule_bounds(rules)?;
+        Ok(Self {
+            pregame: rules.pregame(),
+            rate,
+        })
+    }
+
+    pub const fn pregame(self) -> Ticks {
+        self.pregame
+    }
+
+    pub const fn tick_rate(self) -> TickRate {
+        self.rate
+    }
+
+    pub const fn horn(self) -> Tick {
+        Tick::new(self.pregame.count())
+    }
+
+    pub const fn minute(self, minutes: u32) -> Option<Tick> {
+        self.rate.deadline(self.horn(), MINUTE, minutes)
+    }
+
+    pub const fn after_horn(self, delay: GameSpan) -> Option<Tick> {
+        self.horn().after(self.rate.ticks(delay))
+    }
+
+    pub(crate) const fn ticks(self, span: GameSpan) -> u32 {
+        self.rate.ticks(span).count()
+    }
+
+    /// The total wait for the active Glyph timer, including pregame for the initial charge.
+    pub fn glyph_wait(self, clock: Tick, charges: u8) -> Ticks {
+        if charges > 0 {
+            return self.rate.ticks(GLYPH_USE_COOLDOWN);
+        }
+        let first = self
+            .after_horn(GLYPH_FIRST_USE)
+            .map_or(u32::MAX, Tick::index);
+        if clock.index() < first {
+            Ticks::new(first)
+        } else {
+            self.rate.ticks(GLYPH_RECHARGE)
+        }
+    }
+}
+
 /// Ticks a daytime or a nighttime lasts: five minutes each, so a whole day
 /// is ten (Liquipedia, Time of Day, since 7.20). The pregame is night and the
 /// first day breaks at the horn (since 7.28).
-pub const HALF_DAY_TICKS: u32 = 5 * 60 * TICKS_PER_SECOND;
+pub const HALF_DAY: GameSpan = seconds(5 * 60);
+pub const HALF_DAY_TICKS: u32 = dota_ticks(HALF_DAY);
 /// Ticks between creep waves.
-pub const WAVE_PERIOD_TICKS: u32 = 900;
+pub const WAVE_PERIOD: GameSpan = seconds(30);
+pub const WAVE_PERIOD_SECONDS: u32 = WAVE_PERIOD.millis() / 1000;
+pub const WAVE_PERIOD_TICKS: u32 = dota_ticks(WAVE_PERIOD);
 /// Melee creeps in a wave before the count grows.
 pub const MELEE_PER_WAVE: u32 = 3;
 /// Ranged creeps in a wave before the count grows.
@@ -468,8 +553,7 @@ pub const RANGED_PER_WAVE: u32 = 1;
 /// Candidate melee growth waves. The schedule can suppress a timed growth step.
 pub const MELEE_GROWTH: [u32; 3] = [31, 61, 91];
 /// First wave to bring a siege creep.
-pub const FIRST_SIEGE_WAVE: u32 =
-    1 + crate::wave_data::SIEGE[0].1 * TICKS_PER_SECOND / WAVE_PERIOD_TICKS;
+pub const FIRST_SIEGE_WAVE: u32 = 1 + crate::wave_data::SIEGE[0].1 / WAVE_PERIOD_SECONDS;
 /// First wave to carry a flagbearer.
 pub const FIRST_FLAGBEARER_WAVE: u32 = 5;
 /// Waves between flagbearers after the first.
@@ -500,7 +584,8 @@ pub const WAVE_SPAWN_RANK: i32 = 310;
 /// Last 1-based wave to receive the early-game side-lane speed phase (waves 1..=15: 0:00 through 7:00 inclusive; ends strictly before 7:30).
 pub const EARLY_CREEP_SPEED_LAST_WAVE: u32 = 15;
 /// Duration of the early-game side-lane creep haste/slow on spawn: 3.00 s (90 ticks).
-pub const EARLY_CREEP_SPEED_TICKS: u32 = 3 * TICKS_PER_SECOND;
+pub const EARLY_CREEP_SPEED: GameSpan = seconds(3);
+pub const EARLY_CREEP_SPEED_TICKS: u32 = dota_ticks(EARLY_CREEP_SPEED);
 /// Move-speed bonus on early-game safe-lane creeps (Radiant Bot, Dire Top): +30% (422 u/s).
 pub const EARLY_CREEP_SAFE_HASTE_PCT: i32 = 30;
 /// Move-speed penalty on early-game offlane creeps (Radiant Top, Dire Bot): -35% (211 u/s).
@@ -509,7 +594,8 @@ pub const EARLY_CREEP_OFFLANE_SLOW_PCT: i32 = 35;
 pub const LANE_CREEP_CORRIDOR_RADIUS: i32 = 1000;
 /// Ticks off its lane a lane creep's out-of-lane slow (`modifier_lane_creep_out_of_lane_slow`)
 /// takes to gain one step: half a second (build 6997: 5 stacks every 0.5 s).
-pub const LANE_CREEP_OUT_OF_LANE_STEP_TICKS: u16 = (TICKS_PER_SECOND / 2) as u16;
+pub const LANE_CREEP_OUT_OF_LANE_STEP: GameSpan = GameSpan::from_millis(500);
+pub const LANE_CREEP_OUT_OF_LANE_STEP_TICKS: u16 = dota_ticks(LANE_CREEP_OUT_OF_LANE_STEP) as u16;
 /// Stacks of the out-of-lane slow each step adds, and the most it holds: PN 7.42, "Lane creeps now
 /// move up to 25% slower if they are pulled out of lane", the slow building up over 10 s.
 pub const LANE_CREEP_OUT_OF_LANE_STEP_STACKS: u16 = 5;
@@ -559,7 +645,10 @@ pub const FLAGBEARER_BONUS_RADIUS: i32 = 1500;
 /// from 22 to 20"; the game's attribute constants, STR HP 20).
 pub const HP_PER_STRENGTH: i32 = 20;
 /// Health per tick one point of strength mends.
-pub const HP_REGEN_PER_STRENGTH: Fixed = Fixed::from_ratio(1, 10 * TICKS_PER_SECOND as i32);
+pub const HP_REGEN_PER_STRENGTH: Fixed = hp_regen_per_strength(TickRate::DOTA);
+pub const fn hp_regen_per_strength(rate: TickRate) -> Fixed {
+    Fixed::from_ratio(1, 10 * rate.per_second() as i32)
+}
 /// Armor one point of agility adds.
 pub const ARMOR_PER_AGILITY: Fixed = Fixed::from_ratio(1, 6);
 /// Attack speed one point of agility adds.
@@ -567,7 +656,10 @@ pub const ATTACK_SPEED_PER_AGILITY: i32 = 1;
 /// Mana one point of intelligence adds.
 pub const MANA_PER_INTELLIGENCE: i32 = 12;
 /// Mana per tick one point of intelligence mends.
-pub const MANA_REGEN_PER_INTELLIGENCE: Fixed = Fixed::from_ratio(1, 20 * TICKS_PER_SECOND as i32);
+pub const MANA_REGEN_PER_INTELLIGENCE: Fixed = mana_regen_per_intelligence(TickRate::DOTA);
+pub const fn mana_regen_per_intelligence(rate: TickRate) -> Fixed {
+    Fixed::from_ratio(1, 20 * rate.per_second() as i32)
+}
 /// Attack damage one whole point of the primary attribute adds (see [`crate::primary_damage`]).
 pub const DAMAGE_PER_PRIMARY: i32 = 1;
 /// Attack damage one point of any attribute adds to a Universal hero, as a rational
@@ -647,9 +739,9 @@ pub const HERO_MANA_PER_LEVEL: i32 = 8;
 /// Extra attack damage per level past the first, before the primary attribute.
 pub const HERO_ATTACK_DAMAGE_PER_LEVEL: i32 = 3;
 /// Health per tick a hero mends before strength.
-pub const HERO_HP_REGEN: Fixed = Fixed::from_ratio(1, 4 * TICKS_PER_SECOND as i32);
+pub const HERO_HP_REGEN: Fixed = crate::per_tick_of(crate::Dec::of("0.25"));
 /// Mana per tick a hero mends before intelligence.
-pub const HERO_MANA_REGEN: Fixed = Fixed::from_ratio(1, 4 * TICKS_PER_SECOND as i32);
+pub const HERO_MANA_REGEN: Fixed = crate::per_tick_of(crate::Dec::of("0.25"));
 /// Highest hero level.
 pub const HERO_MAX_LEVEL: u8 = 30;
 /// Total experience required at each level in 7.42, indexed by `level - 1`.
@@ -669,7 +761,8 @@ pub const RESPAWN_SECONDS: [u32; 25] = [
 /// The least a hero waits once neutral creeps brought it down, in seconds
 /// (Dota: "dying to neutral creeps sets respawn time to a minimum of 26s",
 /// Liquipedia "Death").
-pub const NEUTRAL_KILL_RESPAWN_SECONDS: u32 = 26;
+pub const NEUTRAL_KILL_RESPAWN: GameSpan = seconds(26);
+pub const NEUTRAL_KILL_RESPAWN_SECONDS: u32 = NEUTRAL_KILL_RESPAWN.millis() / 1000;
 /// What every buyback costs before the seat's net worth counts (Dota 7.41f:
 /// `200 + net worth / 13`, since 7.29).
 pub const BUYBACK_BASE_COST: i32 = 200;
@@ -677,10 +770,12 @@ pub const BUYBACK_BASE_COST: i32 = 200;
 pub const BUYBACK_NET_WORTH_SHARE: i32 = 13;
 /// Ticks a seat waits after a buyback before it may buy back again: 480
 /// seconds (Dota's `DOTA_BUYBACK_COOLDOWN_MINUTES`, 8).
-pub const BUYBACK_COOLDOWN_TICKS: u32 = 480 * TICKS_PER_SECOND;
+pub const BUYBACK_COOLDOWN: GameSpan = seconds(480);
+pub const BUYBACK_COOLDOWN_TICKS: u32 = dota_ticks(BUYBACK_COOLDOWN);
 /// Ticks a hero's next death lasts longer after a buyback: 25 seconds, flat
 /// (Dota 7.19b; `DOTA_BUYBACK_RESPAWN_TIME_PENALTY`).
-pub const BUYBACK_RESPAWN_PENALTY_TICKS: u32 = 25 * TICKS_PER_SECOND;
+pub const BUYBACK_RESPAWN_PENALTY: GameSpan = seconds(25);
+pub const BUYBACK_RESPAWN_PENALTY_TICKS: u32 = dota_ticks(BUYBACK_RESPAWN_PENALTY);
 
 // Creep stats: melee, ranged, siege.
 
@@ -707,7 +802,7 @@ pub const MELEE_CREEP_BOUNTY: GoldRange = GoldRange::new(34, 39);
 /// Melee creep experience.
 pub const MELEE_CREEP_XP: i32 = 57;
 /// Health per tick a melee creep mends; half a point a second.
-pub const MELEE_CREEP_HP_REGEN: Fixed = Fixed::from_ratio(1, 2 * TICKS_PER_SECOND as i32);
+pub const MELEE_CREEP_HP_REGEN: Fixed = crate::per_tick_of(crate::Dec::of("0.5"));
 
 /// Ranged creep health.
 pub const RANGED_CREEP_HP: i32 = 300;
@@ -736,7 +831,7 @@ pub const RANGED_CREEP_BOUNTY: GoldRange = GoldRange::new(43, 52);
 /// Ranged creep experience.
 pub const RANGED_CREEP_XP: i32 = 69;
 /// Health per tick a ranged creep mends; two points a second.
-pub const RANGED_CREEP_HP_REGEN: Fixed = Fixed::from_ratio(2, TICKS_PER_SECOND as i32);
+pub const RANGED_CREEP_HP_REGEN: Fixed = crate::per_tick_of(crate::Dec::of("2"));
 
 /// Siege creep health.
 pub const SIEGE_CREEP_HP: i32 = 935;
@@ -839,7 +934,7 @@ pub const TOWER_ATTACK_SPEED: i32 = 110;
 /// A `MovementTurnRate` of 1 or more, in brads per tick (25.2 degrees a tick: no rate turns a body
 /// faster). A tower's KV carries it, but the tower class does not apply it;
 /// [`crate::unit_facing_policy`] determines whether this value reaches derived stats.
-pub const TOWER_TURN_RATE_BRADS: u16 = 4588;
+pub const TOWER_TURN_RATE_BRADS: u16 = crate::turn_rate_brads(crate::Dec::of("1"));
 /// Gold paid to the hero that strikes a tower down, on top of its team
 /// bounty, indexed by tier minus one: fixed since Dota 7.42 ("Buildings no longer have variable
 /// last hit bounties"; Tier 1 "decreased from 110-130 to 100", Tier 2 "130-150 to 125", Tier 3
@@ -863,9 +958,11 @@ pub const WARD_TRUE_SIGHT_BOUND: i32 = 8;
 /// Ground vision radius granted temporarily when placing a Sentry Ward.
 pub const SENTRY_PLACEMENT_VISION_RADIUS: i32 = 150;
 /// Duration of Sentry Ward placement ground vision: 12 seconds.
-pub const SENTRY_PLACEMENT_VISION_TICKS: u32 = 12 * TICKS_PER_SECOND;
+pub const SENTRY_PLACEMENT_VISION: GameSpan = seconds(12);
+pub const SENTRY_PLACEMENT_VISION_TICKS: u32 = dota_ticks(SENTRY_PLACEMENT_VISION);
 /// Duration of lingering ground vision at a dead hero's position: 2 seconds (live Dota 7.42a build 6997).
-pub const HERO_DEATH_VISION_TICKS: u32 = 2 * TICKS_PER_SECOND;
+pub const HERO_DEATH_VISION: GameSpan = seconds(2);
+pub const HERO_DEATH_VISION_TICKS: u32 = dota_ticks(HERO_DEATH_VISION);
 /// Milliseconds between tower attack starts at [`BASE_ATTACK_SPEED`].
 pub const TOWER_ATTACK_TIME: u32 = 900;
 /// Milliseconds from tower attack start to the projectile leaving, at
@@ -884,7 +981,8 @@ pub const TOWER_AURA_REGEN: [i32; 4] = [100, 300, 300, 300];
 /// Ticks an aura's modifier holds once handed out, which is how long it
 /// lingers after walking out of one: Dota's half second, the fountain's
 /// excepted.
-pub const AURA_LINGER_TICKS: u32 = TICKS_PER_SECOND / 2;
+pub const AURA_LINGER: GameSpan = GameSpan::from_millis(500);
+pub const AURA_LINGER_TICKS: u32 = dota_ticks(AURA_LINGER);
 /// How far a flagbearer's inspiration reaches.
 pub const FLAGBEARER_AURA_RADIUS: i32 = 700;
 /// Health a flagbearer's inspiration mends, in hundredths of a point a
@@ -924,7 +1022,9 @@ pub const BACKDOOR_ILLUSION_ATTACK_DAMAGE_PCT: i32 = 25;
 pub const BACKDOOR_HEAL_PER_SECOND: i32 = 90;
 /// Ticks without an enemy lane creep in reach before backdoor protection
 /// holds again: fifteen seconds and the half second the aura lingers.
-pub const BACKDOOR_REACTIVATION_TICKS: u32 = 15 * TICKS_PER_SECOND + AURA_LINGER_TICKS;
+pub const BACKDOOR_REACTIVATION: GameSpan =
+    GameSpan::from_millis(seconds(15).millis() + AURA_LINGER.millis());
+pub const BACKDOOR_REACTIVATION_TICKS: u32 = dota_ticks(BACKDOOR_REACTIVATION);
 /// How far a tier two tower looks for enemy lane creeps; it guards itself.
 pub const BACKDOOR_TOWER_RADIUS: i32 = 900;
 /// How far an Ancient looks for enemy lane creeps; it guards every tower of
@@ -936,14 +1036,18 @@ pub const BACKDOOR_BASE_RADIUS: i32 = 4000;
 /// code), three minutes past the horn after Dota's ninety-second pregame (Liquipedia, *Glyph of
 /// Fortification*: "cannot be used until the 3:00 minute mark"); a map with a shorter pregame
 /// lays the wait on the game clock, as the first scroll's is.
-pub const GLYPH_FIRST_USE_AFTER_HORN: u32 = 270 * TICKS_PER_SECOND - DOTA_PREGAME_TICKS;
+pub const GLYPH_FIRST_USE: GameSpan =
+    GameSpan::from_millis(seconds(270).millis() - DOTA_PREGAME.millis());
+pub const GLYPH_FIRST_USE_AFTER_HORN: u32 = dota_ticks(GLYPH_FIRST_USE);
 /// Charges a side's Glyph holds at most (Dota 7.42: "Now has 2 charges with a 6 minute
 /// replenish time and a 7s cooldown between uses").
 pub const GLYPH_MAX_CHARGES: u8 = 2;
 /// Ticks one Glyph charge takes to come back: 360 seconds.
-pub const GLYPH_RECHARGE_TICKS: u32 = 360 * TICKS_PER_SECOND;
+pub const GLYPH_RECHARGE: GameSpan = seconds(360);
+pub const GLYPH_RECHARGE_TICKS: u32 = dota_ticks(GLYPH_RECHARGE);
 /// Ticks a side waits after a Glyph before it may use the next charge: 7 seconds.
-pub const GLYPH_USE_COOLDOWN_TICKS: u32 = 7 * TICKS_PER_SECOND;
+pub const GLYPH_USE_COOLDOWN: GameSpan = seconds(7);
+pub const GLYPH_USE_COOLDOWN_TICKS: u32 = dota_ticks(GLYPH_USE_COOLDOWN);
 /// How a side's Glyph charges come back.
 pub const GLYPH_CHARGES: crate::ChargeRule = crate::ChargeRule {
     max: GLYPH_MAX_CHARGES,
@@ -952,10 +1056,12 @@ pub const GLYPH_CHARGES: crate::ChargeRule = crate::ChargeRule {
 /// How long a Glyph keeps a side's structures from taking damage: 7 seconds
 /// (`abilities_english.txt`, `fountain_glyph_duration_structures`; hard-coded in the game's
 /// server code since 7.42).
-pub const GLYPH_STRUCTURE_TICKS: u32 = 7 * TICKS_PER_SECOND;
+pub const GLYPH_STRUCTURE: GameSpan = seconds(7);
+pub const GLYPH_STRUCTURE_TICKS: u32 = dota_ticks(GLYPH_STRUCTURE);
 /// How long a Glyph keeps a side's lane creeps from taking damage: 3
 /// seconds (`fountain_glyph_duration_creeps`).
-pub const GLYPH_CREEP_TICKS: u32 = 3 * TICKS_PER_SECOND;
+pub const GLYPH_CREEP: GameSpan = seconds(3);
+pub const GLYPH_CREEP_TICKS: u32 = dota_ticks(GLYPH_CREEP);
 /// Extra targets a tower of tier two and above shoots at with each shot
 /// while its side's Glyph holds (`fountain_glyph_multishot_targets`).
 pub const GLYPH_MULTISHOT_TARGETS: usize = 5;
@@ -965,7 +1071,8 @@ pub const GLYPH_MULTISHOT_TARGETS: usize = 5;
 /// game's server code lays `modifier_glyph_reset` any more). Kept, to be offered again.
 pub const GLYPH_REFRESHED_BY_FALLEN_BUILDINGS: bool = false;
 /// Ticks after a refreshing fall before the next Glyph charge arrives: one second.
-pub const GLYPH_REFRESH_TICKS: u32 = TICKS_PER_SECOND;
+pub const GLYPH_REFRESH: GameSpan = seconds(1);
+pub const GLYPH_REFRESH_TICKS: u32 = dota_ticks(GLYPH_REFRESH);
 
 /// Charges a side's Scan holds at most: both are spent at once or one after the other, and
 /// they come back one by one (Dota 7.34: "Scan now has 2 charges"; the same in 7.41f's game
@@ -974,21 +1081,26 @@ pub const SCAN_MAX_CHARGES: u8 = 2;
 /// Ticks one Scan charge takes to come back, 210 seconds, whichever team's heroes spent it.
 /// A side holding every charge has no wait running; spending one starts
 /// it, and a wait already running goes on.
-pub const SCAN_RECHARGE_TICKS: u32 = 210 * TICKS_PER_SECOND;
+pub const SCAN_RECHARGE: GameSpan = seconds(210);
+pub const SCAN_RECHARGE_TICKS: u32 = dota_ticks(SCAN_RECHARGE);
 /// Ticks from the horn until a side's first Scan charge arrives. Dota empties both sides'
 /// charges and starts the first wait when the pregame state begins, 210 seconds before the
 /// first charge (7.41f game code): 120 seconds past the horn after
 /// Dota's ninety-second pregame, as the first scroll's and the Glyph's waits are laid; a map
 /// with a shorter pregame lays the wait on the game clock.
-pub const SCAN_FIRST_CHARGE_AFTER_HORN: u32 = SCAN_RECHARGE_TICKS - DOTA_PREGAME_TICKS;
+pub const SCAN_FIRST_CHARGE: GameSpan =
+    GameSpan::from_millis(SCAN_RECHARGE.millis() - DOTA_PREGAME.millis());
+pub const SCAN_FIRST_CHARGE_AFTER_HORN: u32 = dota_ticks(SCAN_FIRST_CHARGE);
 /// How far from the point a Scan was aimed at it looks for an enemy hero, in world units
 /// (7.41f game code).
 pub const SCAN_RADIUS: i32 = 900;
 /// Ticks a Scan keeps looking: 8 seconds (7.41f game code).
-pub const SCAN_DURATION_TICKS: u32 = 8 * TICKS_PER_SECOND;
+pub const SCAN_DURATION: GameSpan = seconds(8);
+pub const SCAN_DURATION_TICKS: u32 = dota_ticks(SCAN_DURATION);
 /// Ticks between two looks of a running Scan: the first look is made as the Scan is placed,
 /// then one every second, the last as its eight seconds end: nine looks (7.41f game code).
-pub const SCAN_LOOK_TICKS: u32 = TICKS_PER_SECOND;
+pub const SCAN_LOOK: GameSpan = seconds(1);
+pub const SCAN_LOOK_TICKS: u32 = dota_ticks(SCAN_LOOK);
 
 const _: () = {
     assert!(SCAN_RECHARGE_TICKS > DOTA_PREGAME_TICKS);
@@ -1001,7 +1113,7 @@ pub const RAX_MELEE_HP: i32 = 2200;
 /// Melee barracks armor.
 pub const RAX_MELEE_ARMOR: i32 = 15;
 /// Health per tick a melee barracks mends; five a second.
-pub const RAX_MELEE_HP_REGEN: Fixed = Fixed::from_ratio(5, TICKS_PER_SECOND as i32);
+pub const RAX_MELEE_HP_REGEN: Fixed = crate::per_tick_of(crate::Dec::of("5"));
 /// Ranged barracks health.
 pub const RAX_RANGED_HP: i32 = 1300;
 /// Ranged barracks armor.
@@ -1041,7 +1153,7 @@ pub const FILLER_NIGHT_VISION: i32 = 600;
 /// Ancient health.
 pub const ANCIENT_HP: i32 = 4500;
 /// Health per tick the Ancient mends; twelve a second.
-pub const ANCIENT_HP_REGEN: Fixed = Fixed::from_ratio(12, TICKS_PER_SECOND as i32);
+pub const ANCIENT_HP_REGEN: Fixed = crate::per_tick_of(crate::Dec::of("12"));
 /// Ancient armor (`npc_dota_goodguys_fort`).
 pub const ANCIENT_ARMOR: i32 = 23;
 /// The Radiant Ancient's collision size, its own model's.
@@ -1081,7 +1193,8 @@ pub const FOUNTAIN_TRUE_SIGHT: i32 = 1800;
 pub const FOUNTAIN_STACK_DAMAGE: i32 = 3;
 /// How long the fountain's stacks hold on a unit after its last shot that
 /// landed (Liquipedia, *Fountain*: "Debuff Duration: 12").
-pub const FOUNTAIN_STACK_TICKS: u32 = 12 * TICKS_PER_SECOND;
+pub const FOUNTAIN_STACK: GameSpan = seconds(12);
+pub const FOUNTAIN_STACK_TICKS: u32 = dota_ticks(FOUNTAIN_STACK);
 /// How far round what a fountain's shot lands on it splashes (Liquipedia,
 /// *Fountain*: "Splash Radius: 250").
 pub const FOUNTAIN_SPLASH_RADIUS: i32 = 250;
@@ -1106,7 +1219,8 @@ pub const FOUNTAIN_HEAL_HP_PCT: i32 = 5;
 pub const FOUNTAIN_HEAL_MANA_PCT: i32 = 6;
 /// Ticks the fountain's mending lingers on a unit that steps out: the
 /// aura's three seconds.
-pub const FOUNTAIN_HEAL_LINGER_TICKS: u32 = 3 * TICKS_PER_SECOND;
+pub const FOUNTAIN_HEAL_LINGER: GameSpan = seconds(3);
+pub const FOUNTAIN_HEAL_LINGER_TICKS: u32 = dota_ticks(FOUNTAIN_HEAL_LINGER);
 /// Radius of the Radiant fountain Rejuvenation Aura.
 pub const FOUNTAIN_HEAL_RADIUS: i32 = 1200;
 /// Radius of the Dire fountain Rejuvenation Aura (7.41d+, live build 6997 verified: 1400u).
@@ -1138,18 +1252,22 @@ pub const AGGRO_TIE_RANGE: i32 = 100;
 pub const AGGRESSIVE_STANCE_MARGIN: i32 = 250;
 /// Ticks before an attack order may re-aim the same creep or tower again,
 /// 3 seconds.
-pub const ORDER_AGGRO_COOLDOWN_TICKS: u32 = 90;
+pub const ORDER_AGGRO_COOLDOWN: GameSpan = GameSpan::from_millis(3000);
+pub const ORDER_AGGRO_COOLDOWN_TICKS: u32 = dota_ticks(ORDER_AGGRO_COOLDOWN);
 /// Ticks before an order at an ally may take a tower off the orderer again,
 /// 2.5 seconds.
-pub const TOWER_RELEASE_COOLDOWN_TICKS: u32 = 75;
+pub const TOWER_RELEASE_COOLDOWN: GameSpan = GameSpan::from_millis(2500);
+pub const TOWER_RELEASE_COOLDOWN_TICKS: u32 = dota_ticks(TOWER_RELEASE_COOLDOWN);
 /// Ticks a creep handed a target by an attack order keeps it before the
 /// ordinary ranking may take it back, 2.3 seconds.
-pub const ORDER_AGGRO_HOLD_TICKS: u32 = 69;
+pub const ORDER_AGGRO_HOLD: GameSpan = GameSpan::from_millis(2300);
+pub const ORDER_AGGRO_HOLD_TICKS: u32 = dota_ticks(ORDER_AGGRO_HOLD);
 /// How near a hero must stand to a lane creep for its attack order or its
 /// swing at a hero to draw the creep.
 pub const HERO_AGGRO_RANGE: i32 = 500;
 /// Ticks from the first wave until an attack order may draw any lane creep.
-pub const FREE_AGGRO_AFTER_FIRST_WAVE: u32 = 5 * 60 * TICKS_PER_SECOND;
+pub const FREE_AGGRO_DELAY: GameSpan = seconds(5 * 60);
+pub const FREE_AGGRO_AFTER_FIRST_WAVE: u32 = dota_ticks(FREE_AGGRO_DELAY);
 /// How close to its own tier-one tower a lane creep may be aggroed before
 /// [`Schedule::free_aggro`].
 pub const EARLY_AGGRO_TOWER_RANGE: i32 = 1550;
@@ -1161,7 +1279,8 @@ pub const CREEP_CHASE_LEAP: i32 = 1600;
 /// around where the attacker stood.
 pub const STRIKE_REVEAL_RADIUS: i32 = 150;
 /// Ticks that sight lasts, two seconds.
-pub const STRIKE_REVEAL_TICKS: u32 = 2 * TICKS_PER_SECOND;
+pub const STRIKE_REVEAL: GameSpan = seconds(2);
+pub const STRIKE_REVEAL_TICKS: u32 = dota_ticks(STRIKE_REVEAL);
 /// How near a spell's target must stand to its caster for the cast to show
 /// the caster.
 pub const CAST_REVEAL_RANGE: i32 = 1800;
@@ -1190,10 +1309,10 @@ pub const TOWER_ATTACK_BACKSWING: u32 = TOWER_ATTACK_TIME - TOWER_ATTACK_POINT;
 pub const FOUNTAIN_ATTACK_BACKSWING: u32 = 0;
 /// How fast a unit turns, in brads per tick: a `MovementTurnRate` of 0.5, as
 /// [`crate::turn_rate_brads`] reads it (19.2 degrees a tick).
-pub const TURN_RATE_BRADS: u16 = 3495;
+pub const TURN_RATE_BRADS: u16 = crate::turn_rate_brads(crate::Dec::of("0.5"));
 /// How fast a quick unit turns, in brads per tick: a `MovementTurnRate` of
 /// 0.9, read the same way (24.3 degrees a tick).
-pub const FAST_TURN_RATE_BRADS: u16 = 4424;
+pub const FAST_TURN_RATE_BRADS: u16 = crate::turn_rate_brads(crate::Dec::of("0.9"));
 /// A unit starts a swing or non-instant cast only when facing within this error
 /// of its target, in brads: 11.5 degrees.
 pub const ATTACK_ANGLE_BRADS: u16 = 2094;
@@ -1229,7 +1348,8 @@ pub const fn hero_spawn_facing(team: bota_proto::Team) -> bota_proto::Angle {
 pub const HOOK_LANDING_OFFSET: i32 = 50;
 
 /// Hurricane Pike bilateral enemy push duration: 0.20s (6 ticks, 425u = 2125 u/s).
-pub const PIKE_ENEMY_PUSH_TICKS: u32 = 6;
+pub const PIKE_ENEMY_PUSH: GameSpan = GameSpan::from_millis(200);
+pub const PIKE_ENEMY_PUSH_TICKS: u32 = dota_ticks(PIKE_ENEMY_PUSH);
 
 /// Extra landing margin added to `sven_bound + target_bound` when releasing
 /// Aghanim's Scepter Storm Hammer-carried Sven short of the target along the
@@ -1237,7 +1357,8 @@ pub const PIKE_ENEMY_PUSH_TICKS: u32 = 6;
 pub const STORM_BOLT_SCEPTER_LANDING_MARGIN: i32 = 94;
 
 /// Base Town Portal Scroll channel duration when targeting an Outpost: 4.0s.
-pub const TELEPORT_OUTPOST_TICKS: u32 = 4 * TICKS_PER_SECOND;
+pub const TELEPORT_OUTPOST: GameSpan = seconds(4);
+pub const TELEPORT_OUTPOST_TICKS: u32 = dota_ticks(TELEPORT_OUTPOST);
 /// Radius within which recent allied teleports to towers/structures increase TP channel time: 1600u.
 pub const TELEPORT_MULTI_RADIUS: i32 = 1600;
 /// Radius within which recent allied teleports to Outposts increase TP channel time: 500u.
@@ -1245,11 +1366,14 @@ pub const TELEPORT_MULTI_OUTPOST_RADIUS: i32 = 500;
 /// Teleports landing within this radius of the team's fountain are exempt from multi-TP penalty: 2200u.
 pub const TELEPORT_FOUNTAIN_EXEMPT_RADIUS: i32 = 2200;
 /// Window during which a recent allied teleport counts toward multi-TP penalty: 25s.
-pub const TELEPORT_MULTI_WINDOW_TICKS: u32 = 25 * TICKS_PER_SECOND;
+pub const TELEPORT_MULTI_WINDOW: GameSpan = seconds(25);
+pub const TELEPORT_MULTI_WINDOW_TICKS: u32 = dota_ticks(TELEPORT_MULTI_WINDOW);
 /// Channel penalty added for the first recent allied TP in range: +2.0s.
-pub const TELEPORT_MULTI_FIRST_PENALTY_TICKS: u32 = 2 * TICKS_PER_SECOND;
+pub const TELEPORT_MULTI_FIRST_PENALTY: GameSpan = seconds(2);
+pub const TELEPORT_MULTI_FIRST_PENALTY_TICKS: u32 = dota_ticks(TELEPORT_MULTI_FIRST_PENALTY);
 /// Additional channel penalty for each subsequent recent allied TP in range: +0.5s.
-pub const TELEPORT_MULTI_EXTRA_PENALTY_TICKS: u32 = TICKS_PER_SECOND / 2;
+pub const TELEPORT_MULTI_EXTRA_PENALTY: GameSpan = GameSpan::from_millis(500);
+pub const TELEPORT_MULTI_EXTRA_PENALTY_TICKS: u32 = dota_ticks(TELEPORT_MULTI_EXTRA_PENALTY);
 
 // Abilities.
 
@@ -1308,25 +1432,30 @@ pub const FOW_BLOCKER_SPAN: i32 = 600;
 /// Ticks a felled tree takes to come back, three minutes: patch 7.29 "Tree
 /// respawn interval reduced from 5 to 3 minutes", unchanged since (Liquipedia
 /// *Trees*, Respawn Time).
-pub const TREE_REGROW_TICKS: u32 = 3 * 60 * TICKS_PER_SECOND;
+pub const TREE_REGROW: GameSpan = seconds(3 * 60);
+pub const TREE_REGROW_TICKS: u32 = dota_ticks(TREE_REGROW);
 /// How near a tree's spot a unit standing keeps it from growing back, in
 /// world units: it grows once the unit is out of range, so as not to shut
 /// the unit in (Liquipedia *Trees*, Respawn Time: 150).
 pub const TREE_REGROW_CLEAR: i32 = 150;
 /// Ticks that sight outlasts the channel, whether it carried or broke off:
 /// Liquipedia's one-second sight.
-pub const SCROLL_SIGHT_LINGER_TICKS: u32 = TICKS_PER_SECOND;
+pub const SCROLL_SIGHT_LINGER: GameSpan = seconds(1);
+pub const SCROLL_SIGHT_LINGER_TICKS: u32 = dota_ticks(SCROLL_SIGHT_LINGER);
 /// A scroll aimed at nothing carries to the fountain only from at least
 /// this far from it: Liquipedia's self-cast minimum distance 1500.
 pub const SCROLL_FOUNTAIN_MIN_DISTANCE: i32 = 1500;
 /// Dota's pregame, from the heroes coming in to the horn: ninety seconds.
-pub const DOTA_PREGAME_TICKS: u32 = 90 * TICKS_PER_SECOND;
+pub const DOTA_PREGAME: GameSpan = seconds(90);
+pub const DOTA_PREGAME_TICKS: u32 = dota_ticks(DOTA_PREGAME);
 /// Ticks from the horn until the scroll every hero starts with is ready: it
 /// comes with a wait of 100 seconds from the heroes coming in (Liquipedia,
 /// Town Portal Scroll: initial cooldown 100), and Dota's heroes come in 90 s
 /// before the horn, so it is ready ten seconds past the horn; a map with a
 /// shorter pregame lays the wait on the game clock, as in Dota.
-pub const SCROLL_FIRST_READY_AFTER_HORN: u32 = 100 * TICKS_PER_SECOND - DOTA_PREGAME_TICKS;
+pub const SCROLL_FIRST_READY: GameSpan =
+    GameSpan::from_millis(seconds(100).millis() - DOTA_PREGAME.millis());
+pub const SCROLL_FIRST_READY_AFTER_HORN: u32 = dota_ticks(SCROLL_FIRST_READY);
 /// Steps out from where a scroll was aimed it looks for open ground, a
 /// ring of eight spots to a step.
 pub const SCROLL_LANDING_RINGS: i32 = 8;
@@ -1334,8 +1463,8 @@ pub const SCROLL_LANDING_RINGS: i32 = 8;
 pub const SCROLL_LANDING_STEP: i32 = 64;
 
 const _: () = {
-    assert!(100 * TICKS_PER_SECOND > DOTA_PREGAME_TICKS);
-    assert!(270 * TICKS_PER_SECOND > DOTA_PREGAME_TICKS);
+    assert!(seconds(100).millis() > DOTA_PREGAME.millis());
+    assert!(seconds(270).millis() > DOTA_PREGAME.millis());
 };
 
 // The courier.
@@ -1390,18 +1519,24 @@ pub const COURIER_BOUND: i32 = RANGED_CREEP_BOUND;
 
 /// Ticks a courier waits before it comes back, its owner at `level`.
 pub const fn courier_respawn_ticks(level: u8) -> u32 {
-    (COURIER_RESPAWN_SECONDS + COURIER_RESPAWN_SECONDS_PER_LEVEL * level as u32) * TICKS_PER_SECOND
+    dota_ticks(GameSpan::from_millis(
+        (COURIER_RESPAWN_SECONDS + COURIER_RESPAWN_SECONDS_PER_LEVEL * level as u32) * 1000,
+    ))
 }
 /// Percent a burst adds to a courier's speed.
 pub const COURIER_BURST_PCT: i32 = 50;
 /// Ticks a burst lasts.
-pub const COURIER_BURST_TICKS: u32 = 6 * TICKS_PER_SECOND;
+pub const COURIER_BURST: GameSpan = seconds(6);
+pub const COURIER_BURST_TICKS: u32 = dota_ticks(COURIER_BURST);
 /// Ticks between bursts.
-pub const COURIER_BURST_COOLDOWN: u32 = 120 * TICKS_PER_SECOND;
+pub const COURIER_BURST_COOLDOWN_SPAN: GameSpan = seconds(120);
+pub const COURIER_BURST_COOLDOWN: u32 = dota_ticks(COURIER_BURST_COOLDOWN_SPAN);
 /// Ticks a courier's shield holds.
-pub const COURIER_SHIELD_TICKS: u32 = 2 * TICKS_PER_SECOND;
+pub const COURIER_SHIELD: GameSpan = seconds(2);
+pub const COURIER_SHIELD_TICKS: u32 = dota_ticks(COURIER_SHIELD);
 /// Ticks between shields.
-pub const COURIER_SHIELD_COOLDOWN: u32 = 200 * TICKS_PER_SECOND;
+pub const COURIER_SHIELD_COOLDOWN_SPAN: GameSpan = seconds(200);
+pub const COURIER_SHIELD_COOLDOWN: u32 = dota_ticks(COURIER_SHIELD_COOLDOWN_SPAN);
 /// Handoff distance for every delivery errand in 7.41f [LIQ Courier].
 /// The install's courier ability entries contain no range key.
 pub const COURIER_HANDOFF_RANGE: i32 = 400;
@@ -1409,18 +1544,22 @@ pub const COURIER_HANDOFF_RANGE: i32 = 400;
 /// How far ahead of itself a feared unit aims each step, in world units.
 pub const FLEE_LOOKAHEAD: i32 = 600;
 /// Ticks a burst or a ring an ability left is seen on the ground.
-pub const MARK_TICKS: u32 = 15;
+pub const MARK: GameSpan = GameSpan::from_millis(500);
+pub const MARK_TICKS: u32 = dota_ticks(MARK);
 
 /// Ticks between the beats of anything that burns over time.
-pub const BURN_PERIOD_TICKS: u32 = 3;
+pub const BURN_PERIOD: GameSpan = GameSpan::from_millis(100);
+pub const BURN_PERIOD_TICKS: u32 = dota_ticks(BURN_PERIOD);
 
 /// The chance a ranged attack thrown at a target on higher ground misses:
 /// one more source of the target's evasion, as Dota counts it.
 pub const UPHILL_MISS: crate::Odds = crate::Odds::percent(25);
 /// Ticks an item stays muted after leaving the backpack for the inventory.
-pub const BACKPACK_MUTE_TICKS: u32 = 180;
+pub const BACKPACK_MUTE: GameSpan = GameSpan::from_millis(6000);
+pub const BACKPACK_MUTE_TICKS: u32 = dota_ticks(BACKPACK_MUTE);
 /// First entry only: 7.38b extends the 7.38 grace to five seconds.
-pub const BACKPACK_GRACE_TICKS: u32 = 5 * TICKS_PER_SECOND;
+pub const BACKPACK_GRACE: GameSpan = seconds(5);
+pub const BACKPACK_GRACE_TICKS: u32 = dota_ticks(BACKPACK_GRACE);
 /// How close to the home fountain the shop, the stash and selling work.
 pub const SHOP_RANGE: i32 = 1000;
 /// Percent of what a creep-penalized lifesteal heals off a unit that is no hero (an illusion
@@ -1436,12 +1575,15 @@ pub const SPELL_LIFESTEAL_CREEP_PCT: i32 = 20;
 pub const SELL_PCT: i32 = 50;
 /// Ticks after purchase in which an unused item refunds in full.
 /// Full-refund window after buying an untouched item: 10 seconds (`SELL_REFUND_TICKS`).
-pub const SELL_REFUND_TICKS: u32 = 300;
+pub const SELL_REFUND: GameSpan = GameSpan::from_millis(10000);
+pub const SELL_REFUND_TICKS: u32 = dota_ticks(SELL_REFUND);
 /// Pregame full-refund grace window: 30s after pregame start (`dota_item_free_buyback_end_time`).
-pub const PREGAME_SELL_REFUND_TICKS: u32 = 30 * TICKS_PER_SECOND;
+pub const PREGAME_SELL_REFUND: GameSpan = seconds(30);
+pub const PREGAME_SELL_REFUND_TICKS: u32 = dota_ticks(PREGAME_SELL_REFUND);
 /// Ticks after being combined in which an item whose rule is the default may be
 /// taken apart again: the ten seconds Dota's items can be disassembled in.
-pub const DISASSEMBLY_WINDOW_TICKS: u32 = 300;
+pub const DISASSEMBLY_WINDOW: GameSpan = GameSpan::from_millis(10000);
+pub const DISASSEMBLY_WINDOW_TICKS: u32 = dota_ticks(DISASSEMBLY_WINDOW);
 /// How far an item may be laid on the ground, in world units [LIQ Items].
 pub const PUT_ITEM_RANGE: i32 = 100;
 /// How far an item may be handed to another bag on a manual order [LIQ Items].
@@ -1480,9 +1622,11 @@ pub const PICK_PENALTY_GOLD_PER_SEC: i32 = 2;
 /// Maximum total held gold in 7.42, across both pools.
 pub const MAX_HELD_GOLD: i32 = 99_999;
 /// 7.42 awards its first passive experience one second after the horn.
-pub const PASSIVE_XP_FIRST: u32 = TICKS_PER_SECOND;
+pub const PASSIVE_XP_FIRST_SPAN: GameSpan = seconds(1);
+pub const PASSIVE_XP_FIRST: u32 = dota_ticks(PASSIVE_XP_FIRST_SPAN);
 /// One experience every 1.2 seconds, including while the hero is dead.
-pub const PASSIVE_XP_INTERVAL: u32 = 6 * TICKS_PER_SECOND / 5;
+pub const PASSIVE_XP_INTERVAL_SPAN: GameSpan = GameSpan::from_millis(1200);
+pub const PASSIVE_XP_INTERVAL: u32 = dota_ticks(PASSIVE_XP_INTERVAL_SPAN);
 /// A dying hero loses its net worth divided by this, never more gold than
 /// it holds.
 pub const DEATH_GOLD_LOSS_SHARE: i32 = 40;

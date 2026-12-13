@@ -21,23 +21,26 @@ pub struct TimeOfDay {
 /// A pure function of the tick and the match's horn, the same for every
 /// viewer, so it is no state of the world and crosses no wire: a client and
 /// a replay read it off a view's tick and the match's pregame.
-pub const fn time_of_day(tick: u32, schedule: rules::Schedule) -> TimeOfDay {
-    let Some(since_horn) = tick.checked_sub(schedule.horn) else {
+pub fn time_of_day(tick: u32, schedule: impl Into<rules::MatchSchedule>) -> TimeOfDay {
+    let schedule = schedule.into();
+    let Some(since_horn) = tick.checked_sub(schedule.horn().index()) else {
         return TimeOfDay {
             night: true,
-            ticks_left: schedule.horn - tick,
+            ticks_left: schedule.horn().index() - tick,
         };
     };
+    let half_day = schedule.ticks(rules::HALF_DAY);
     TimeOfDay {
-        night: (since_horn / rules::HALF_DAY_TICKS) % 2 == 1,
-        ticks_left: rules::HALF_DAY_TICKS - since_horn % rules::HALF_DAY_TICKS,
+        night: (since_horn / half_day) % 2 == 1,
+        ticks_left: half_day - since_horn % half_day,
     }
 }
 
 /// Normalized clock phase as a numerator/denominator: sunrise is one quarter,
 /// sunset three quarters. O(1), using the same day/night schedule as the simulation.
-pub fn day_phase(tick: u32, schedule: rules::Schedule) -> (u32, u32) {
-    let cycle = 2 * rules::HALF_DAY_TICKS;
-    let shifted = i64::from(tick) - i64::from(schedule.horn) + i64::from(cycle / 4);
+pub fn day_phase(tick: u32, schedule: impl Into<rules::MatchSchedule>) -> (u32, u32) {
+    let schedule = schedule.into();
+    let cycle = 2 * schedule.ticks(rules::HALF_DAY);
+    let shifted = i64::from(tick) - i64::from(schedule.horn().index()) + i64::from(cycle / 4);
     (shifted.rem_euclid(i64::from(cycle)) as u32, cycle)
 }
