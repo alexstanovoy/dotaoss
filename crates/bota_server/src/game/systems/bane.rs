@@ -25,8 +25,8 @@ pub(crate) const MAX_FIENDS_GRIP_ILLUSIONS: usize = 8;
 pub(crate) struct FiendsGripEntry {
     pub caster: Entity,
     pub victim: Entity,
+    pub instance: u32,
     pub expires: u32,
-    pub reflected: bool,
     pub tick_interval: u16,
     pub next_tick_at: u32,
     pub tick_damage: i32,
@@ -307,17 +307,14 @@ impl World {
         let with = Some(Inflictor::Ability(Ab::NIGHTMARE));
         let duration = |value| Some(self.lv_ticks(caster, value, lvl).max(1));
         let invulnerability = Modifier::new(
-            Mk::state(Ef::BANE_NIGHTMARE_INVULN, ModFlags::INVULNERABLE),
+            Mk::state(Ef::BANE_NIGHTMARE_INVULN, ModFlags::NONE),
             Some(caster),
             with,
             duration(&spell.nightmare_invuln_time),
         )
         .with_allegiance(allegiance);
         let sleep = Modifier::new(
-            Mk::state(
-                Ef::BANE_NIGHTMARE,
-                ModFlags::STUNNED.and(ModFlags::ZERO_VISION),
-            ),
+            Mk::state(Ef::BANE_NIGHTMARE, ModFlags::ZERO_VISION),
             Some(caster),
             with,
             duration(&spell.ability_duration),
@@ -389,11 +386,22 @@ impl World {
         });
     }
 
+    fn rooted_outside_nightmare(&self, victim: Entity) -> bool {
+        let immune = self.is_debuff_immune(victim);
+        self.modifiers.get(victim).is_some_and(|on_it| {
+            on_it.active().any(|held| {
+                held.kind.effect_id() != Ef::BANE_NIGHTMARE
+                    && !(held.is_hostile() && !held.pierces_immunity() && immune)
+                    && held.kind.held_states().contains(bota_core::State::ROOTED)
+            })
+        })
+    }
+
     pub(super) fn tick_nightmare(&mut self, victim: Entity, held: &Modifier) {
         if let Some(crate::game::ModifierRuntime::NightmareWalk { direction, speed }) =
             self.modifiers.runtime(held)
             && !self.blocks_instant_effect(victim, false)
-            && !self.rooted(victim)
+            && !self.rooted_outside_nightmare(victim)
             && let Some(pos) = self.pos(victim)
         {
             let dest = clamp_to_map(point_ahead(pos, direction, speed));
@@ -414,30 +422,13 @@ impl World {
     ) -> Option<CooldownAdjust> {
         let level = self.carried_level(caster, Ab::FIENDS_GRIP).checked_sub(1)?;
         let cast = self.validate_unit_cast(caster, Ab::FIENDS_GRIP, target, None, false)?;
-        self.start_fiends_grip(caster, cast.target, usize::from(level), false);
+        self.start_fiends_grip(caster, cast.target, usize::from(level));
         Some(CooldownAdjust::None)
     }
 
-    pub(super) fn reflect_fiends_grip(&mut self, caster: Entity, reflector: Entity, level: u8) {
-        let target = Target::Unit(crate::game::wire_id(caster));
-        let Some(cast) = self.validate_unit_cast(reflector, Ab::FIENDS_GRIP, target, None, false)
-        else {
-            return;
-        };
-        if self.try_spell_block(caster, cast.side) {
-            return;
-        }
-        self.cancel_action(reflector);
-        self.order_cast_off(reflector);
-        self.set_order(reflector, UnitOrder::Stand);
-        self.end_bane_grip_for_caster(caster, false);
-        self.start_fiends_grip(reflector, caster, usize::from(level - 1), true);
-    }
-
-    fn start_fiends_grip(&mut self, caster: Entity, victim: Entity, level: usize, reflected: bool) {
-        if !self.grimstroke.duplicating_soulbind || reflected {
-            self.teardown_grips(|grip| grip.caster == caster);
-        }
+    fn start_fiends_grip(&mut self, caster: Entity, victim: Entity, level: usize) {
+        let instance = self.current_cast_instance();
+        self.teardown_grips(|grip| grip.caster == caster && grip.instance == instance);
         if self.bane.grips.len() >= MAX_FIENDS_GRIPS {
             let oldest = self.bane.grips.remove(0);
             self.release_grip(&oldest);
@@ -448,7 +439,7 @@ impl World {
             .max(1);
         self.apply_ability_stat_mod(
             victim,
-            Mk::state(Ef::BANE_FIENDS_GRIP, ModFlags::STUNNED),
+            Mk::state(Ef::BANE_FIENDS_GRIP, ModFlags::NONE),
             Some(caster),
             Ab::FIENDS_GRIP,
             Some(duration),
@@ -457,7 +448,7 @@ impl World {
         if duration == 0 {
             return;
         }
-        let illusions = if reflected {
+        let illusions = if self.running_reflected_cast() {
             Vec::new()
         } else {
             self.spawn_fiends_grip_illusions(caster, victim, level, duration)
@@ -472,7 +463,7 @@ impl World {
         let mut grip = FiendsGripEntry {
             caster,
             victim,
-            reflected,
+            instance,
             expires: self.tick.saturating_add(duration),
             tick_interval: interval,
             next_tick_at: self.tick + u32::from(bota_core::TickPhase::Immediate.delay(interval)),
@@ -550,9 +541,10 @@ impl World {
     }
 
     pub(crate) fn fiends_grip_during(&mut self, caster: Entity, _target: Target) -> bool {
+        let instance = self.current_cast_instance();
         self.bane.grips.iter().any(|grip| {
             grip.caster == caster
-                && !grip.reflected
+                && grip.instance == instance
                 && grip.caster_channeling
                 && self.alive(grip.victim)
                 && self.grip_ticks(caster, grip.victim).is_some()
@@ -560,23 +552,12 @@ impl World {
     }
 
     pub(crate) fn fiends_grip_ends(&mut self, caster: Entity, _target: Target) {
-        self.end_bane_grip_for_caster(caster, false);
+        self.end_bane_grip_for_instance(caster, self.current_cast_instance());
     }
 
-    pub(super) fn holds_reflected_grip(&self, caster: Entity) -> bool {
-        self.bane
-            .grips
-            .iter()
-            .any(|grip| grip.caster == caster && grip.reflected && grip.caster_channeling)
-    }
-
-    pub(super) fn cancel_reflected_grip(&mut self, caster: Entity) {
-        self.teardown_grips(|grip| grip.caster == caster && grip.reflected);
-    }
-
-    fn end_bane_grip_for_caster(&mut self, caster: Entity, reflected: bool) {
+    fn end_bane_grip_for_instance(&mut self, caster: Entity, instance: u32) {
         for grip in &mut self.bane.grips {
-            if grip.caster == caster && grip.reflected == reflected {
+            if grip.caster == caster && grip.instance == instance {
                 grip.caster_channeling = false;
             }
         }

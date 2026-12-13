@@ -221,7 +221,6 @@ fn bota_bug_resonant_pulse_lets_physical_spell_damage_through() {
 /// `crates/bota_server/src/game/systems/bane.rs:490` stores separate victim grips without
 /// applying the caster disarm. Bug class: state for a duplicated channel.
 #[test]
-#[ignore = "pv3 RED: W17 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_soulbind_fiends_grip_disarms_caster() {
     let (mut s, [grim, bane, axe, pudge]) = TestServer::arena([
         Seat::rad(HeroId::GRIMSTROKE)

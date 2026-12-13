@@ -11,8 +11,8 @@ use bota_proto::{
 
 use crate::engine::Entity;
 use crate::game::{
-    ActionPhase, ActionState, Dispel, DispelPower, Landed, MAX_SERPENT_WARDS_PER_OWNER,
-    MAX_SHACKLES, MAX_URNACONDAS, RemovalReason, ShacklesLink, StatBonus, UrnacondaFlight, World,
+    Dispel, DispelPower, Landed, MAX_SERPENT_WARDS_PER_OWNER, MAX_SHACKLES, MAX_URNACONDAS,
+    RemovalReason, ShacklesLink, StatBonus, UrnacondaFlight, World,
 };
 use bota_core::heroes::shadow_shaman::data::{
     SHADOW_SHAMAN_ETHER_SHOCK_V as ETHER_SHOCK_V, SHADOW_SHAMAN_FOWL_PLAY_V as FOWL_PLAY_V,
@@ -189,6 +189,7 @@ impl World {
         }
         let level = usize::from(level_1 - 1);
         let uc = self.validate_unit_cast(caster, Ab::SHACKLES, target, None, false)?;
+        let instance = self.current_cast_instance();
         self.shackles_ends(caster, target);
 
         let channel_ticks = self
@@ -228,34 +229,35 @@ impl World {
             Some(channel_ticks + 1),
         );
 
-        if !self.item_wave_c.reflecting {
-            if self.shadow_shaman.shackles.len() >= MAX_SHACKLES {
-                self.shadow_shaman.shackles.remove(0);
-            }
-            self.shadow_shaman.shackles.push(ShacklesLink {
-                caster,
-                victim: uc.target,
-                level: level as u8,
-                tick_interval: interval,
-                next_tick_in: interval,
-                tick_damage,
-                heal_pct,
-                scepter_shock_interval,
-                next_shock_in: scepter_shock_interval,
-                scepter_shock_radius,
-                scepter_shock_pct,
-                damage_amp_bp: amp,
-            });
+        if self.shadow_shaman.shackles.len() >= MAX_SHACKLES {
+            self.shadow_shaman.shackles.remove(0);
         }
+        self.shadow_shaman.shackles.push(ShacklesLink {
+            caster,
+            instance,
+            victim: uc.target,
+            level: level as u8,
+            tick_interval: interval,
+            next_tick_in: interval,
+            beats_dealt: 0,
+            tick_damage,
+            heal_pct,
+            scepter_shock_interval,
+            next_shock_in: scepter_shock_interval,
+            scepter_shock_radius,
+            scepter_shock_pct,
+            damage_amp_bp: amp,
+        });
         Some(crate::game::CooldownAdjust::None)
     }
 
     pub(crate) fn shackles_during(&mut self, caster: Entity, _target: Target) -> bool {
+        let instance = self.current_cast_instance();
         let Some(idx) = self
             .shadow_shaman
             .shackles
             .iter()
-            .position(|l| l.caster == caster)
+            .position(|l| l.caster == caster && l.instance == instance)
         else {
             return false;
         };
@@ -271,6 +273,7 @@ impl World {
             return false;
         }
         if link.next_tick_in <= 1 {
+            link.beats_dealt = link.beats_dealt.saturating_add(1);
             if self.foes(caster, link.victim) {
                 let damage = self.shackles_beat_damage(caster, &link);
                 self.push_spell_damage(
@@ -329,7 +332,7 @@ impl World {
     }
 
     /// The damage of the Shackles beat now due: its even share of the total, by how many
-    /// beats the channel has run.
+    /// beats this channel instance has dealt.
     fn shackles_beat_damage(&self, caster: Entity, link: &ShacklesLink) -> bota_core::Damage {
         let level = usize::from(link.level);
         let interval = u32::from(link.tick_interval.max(1));
@@ -340,26 +343,14 @@ impl World {
             .unwrap_or(i32::MAX)
             .max(1);
         let total = self.lv_int(caster, &SHACKLES_V.total_damage, level);
-        let ran = self.channel_ticks_run(caster).unwrap_or(interval);
-        let beat = i32::try_from(ran / interval).unwrap_or(i32::MAX);
-        beat_share(total, beats, beat)
-    }
-
-    /// The ticks a caster's channel has run, this one counted.
-    fn channel_ticks_run(&self, caster: Entity) -> Option<u32> {
-        match self.action.get(caster)?.state {
-            ActionState::CastAbility {
-                phase: ActionPhase::During { progress },
-                ..
-            } => Some(progress / bota_core::BEATS_PER_TICK + 1),
-            _ => None,
-        }
+        beat_share(total, beats, i32::from(link.beats_dealt.max(1)))
     }
 
     pub(crate) fn shackles_ends(&mut self, caster: Entity, _target: Target) {
+        let instance = self.current_cast_instance();
         let mut victims = Vec::new();
         self.shadow_shaman.shackles.retain(|l| {
-            if l.caster == caster {
+            if l.caster == caster && l.instance == instance {
                 victims.push(l.victim);
                 false
             } else {
@@ -367,6 +358,14 @@ impl World {
             }
         });
         for v in victims {
+            let still_linked = self
+                .shadow_shaman
+                .shackles
+                .iter()
+                .any(|l| l.caster == caster && l.victim == v);
+            if still_linked {
+                continue;
+            }
             self.remove_stat_modifiers_where(v, RemovalReason::Teardown, |h| {
                 h.kind.effect_id() == Ef::SHADOW_SHAMAN_SHACKLES && h.source == Some(caster)
             });
@@ -441,10 +440,7 @@ impl World {
         let chicken = Mk::stat_mod(
             Ef::FOWL_PLAY_CHICKEN,
             self.laid_stat(Ef::FOWL_PLAY_CHICKEN, hero, 0).delta,
-            ModFlags::HEXED
-                .and(ModFlags::SILENCED)
-                .and(ModFlags::DISARMED)
-                .and(ModFlags::MUTED),
+            ModFlags::NONE,
         );
         self.apply_ability_stat_mod(hero, chicken, Some(hero), Ab::FOWL_PLAY, Some(hex_ticks));
         self.raise_fowl_play_images(hero, chicken, hex_ticks);

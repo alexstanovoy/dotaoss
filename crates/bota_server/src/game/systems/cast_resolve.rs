@@ -90,6 +90,9 @@ impl World {
                     target,
                 );
             }
+            if let Some(hooks) = crate::game::ability_hooks(ability.id) {
+                (hooks.on_blocked)(self, entity, target);
+            }
             self.spend_blocked_cast(entity, ability)
         } else {
             self.apply_redirectable_cast(entity, ability, target, redirected)

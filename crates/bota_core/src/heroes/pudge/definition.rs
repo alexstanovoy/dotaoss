@@ -13,7 +13,11 @@ hero_entry!(
             strong_dispellable: true,
             ..debuff(58, "modifier_pudge_dismember")
         },
-        hidden(100, "modifier_pudge_meat_hook_followthrough"),
+        hidden(100, "modifier_pudge_meat_hook_followthrough").with_states(crate::StateRow::always(
+            crate::State::ROOTED
+                .union(crate::State::MUTED)
+                .union(crate::State::DISARMED),
+        )),
         buff(137, "modifier_pudge_swallow_hide"),
     ],
 );

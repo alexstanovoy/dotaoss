@@ -15,14 +15,16 @@ pub const MAX_URNACONDAS: usize = 16;
 /// Maximum active Serpent Wards per owner (bounded DoS cap).
 pub const MAX_SERPENT_WARDS_PER_OWNER: usize = 24;
 
-/// Active channeled Shackles tether between `caster` and `victim`.
+/// Active channeled Shackles tether between `caster` and `victim`, keyed by cast instance.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct ShacklesLink {
     pub caster: Entity,
+    pub instance: u32,
     pub victim: Entity,
     pub level: u8,
     pub tick_interval: u16,
     pub next_tick_in: u16,
+    pub beats_dealt: u16,
     pub tick_damage: i32,
     pub heal_pct: u16,
     pub scepter_shock_interval: u16,

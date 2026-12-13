@@ -3,7 +3,7 @@
 //! False Promise, and Prognosticate (Innate).
 
 use bota_core::{BarrierKind, Dispel as CoreDispel, ModFlags, ModifierKind, StatDelta, rules};
-use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Team, UnitKind, Vec2};
+use bota_proto::{AbilityId, DamageKind, EffectId, Fixed, Inflictor, Target, Team, Vec2};
 
 use crate::engine::{Specimen, StateHash};
 use crate::game::{
@@ -38,10 +38,11 @@ fn roll_next_tarot_card(cards: &mut Stream, exclude: u8) -> u8 {
     if index >= exclude { index + 1 } else { index }
 }
 
-/// Active Fortune's End channel tracking the target and start tick.
+/// Active Fortune's End channel tracking the cast instance, target, and start tick.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, StateHash, Specimen)]
 pub struct FortunesEndChannel {
     pub caster: Entity,
+    pub instance: u32,
     pub target: Entity,
     pub level: u8,
     pub started_tick: u32,
@@ -127,75 +128,26 @@ fn is_diviners_deck_effect(effect: EffectId) -> bool {
 }
 
 impl World {
-    fn validate_oracle_unit_target(
-        &self,
-        caster: Entity,
-        ability: AbilityId,
-        target: Target,
-        allow_magic_immune_ally: bool,
-    ) -> Option<(Entity, bool)> {
-        let Target::Unit(id) = target else {
-            return None;
-        };
-        let on = self.of_wire(id)?;
-        if !self.alive(caster) || !self.alive(on) || self.is_out_of_world(on) {
-            return None;
-        }
-        let kind = self.kind.get(on).copied()?;
-        if !bota_core::kind_def(kind).struck_by_area_spells {
-            return None;
-        }
-        let ally = self.team.get(caster) == self.team.get(on);
-        if !self.item_wave_c.reflecting {
-            if !self.can_see_of(caster, on) {
-                return None;
-            }
-            let lvl = self.carried_level(caster, ability).max(1);
-            let range = self.ability_cast_range(caster, ability, lvl, ally);
-            if caster != on
-                && !self.within_reach(
-                    caster,
-                    on,
-                    rules::units(self.reach_of(caster, range) + rules::CAST_RANGE_MOTION_BUFFER),
-                )
-            {
-                return None;
-            }
-        }
-        if ally {
-            if on != caster && self.blocks_ally_targeting(on) {
-                return None;
-            }
-            if !allow_magic_immune_ally
-                && (self.is_debuff_immune(on) || self.stats.get(on).is_some_and(|s| s.spell_immune))
-            {
-                return None;
-            }
-        }
-        Some((on, ally))
-    }
-
     /// Q — Fortune's End: starts channeling on an ally or enemy unit.
     pub(crate) fn fortunes_end_begins(
         &mut self,
         caster: Entity,
         target: Target,
     ) -> Option<crate::game::CooldownAdjust> {
-        let (on, _ally) =
-            self.validate_oracle_unit_target(caster, AbilityId::FORTUNES_END, target, true)?;
+        let uc = self.validate_unit_cast(caster, AbilityId::FORTUNES_END, target, None, false)?;
         let level = self.carried_level(caster, AbilityId::FORTUNES_END).max(1);
-        let reflected = self.item_wave_c.reflecting;
-        self.oracle.channels.retain(|c| c.caster != caster);
+        let instance = self.current_cast_instance();
+        self.oracle
+            .channels
+            .retain(|c| !(c.caster == caster && c.instance == instance));
         if self.oracle.channels.len() < MAX_ORACLE_CHANNELS {
             self.oracle.channels.push(FortunesEndChannel {
                 caster,
-                target: on,
+                instance,
+                target: uc.target,
                 level,
                 started_tick: self.tick,
             });
-        }
-        if reflected {
-            self.fortunes_end_release(caster, target);
         }
         Some(crate::game::CooldownAdjust::None)
     }
@@ -205,15 +157,21 @@ impl World {
         if !self.alive(caster) {
             return false;
         }
-        self.oracle
-            .channels
-            .iter()
-            .any(|channel| channel.caster == caster && self.alive(channel.target))
+        let instance = self.current_cast_instance();
+        self.oracle.channels.iter().any(|channel| {
+            channel.caster == caster && channel.instance == instance && self.alive(channel.target)
+        })
     }
 
     /// Q — Fortune's End: releases a shared `TrackingProjectile` bolt on channel end/cancel.
     pub(crate) fn fortunes_end_release(&mut self, caster: Entity, _target: Target) {
-        let Some(idx) = self.oracle.channels.iter().position(|c| c.caster == caster) else {
+        let instance = self.current_cast_instance();
+        let Some(idx) = self
+            .oracle
+            .channels
+            .iter()
+            .position(|c| c.caster == caster && c.instance == instance)
+        else {
             return;
         };
         let ch = self.oracle.channels.remove(idx);
@@ -247,7 +205,7 @@ impl World {
                     root_ticks,
                     radius,
                     purge_constantly,
-                    reflected: self.item_wave_c.reflecting,
+                    reflected: self.running_reflected_cast(),
                     source_team,
                 }),
             },
@@ -326,7 +284,7 @@ impl World {
             self.dispel(enemy, Dispel::Buffs, DispelPower::Basic);
         }
         if root_ticks > 0 {
-            let root_mod = ModifierKind::state(EffectId::ORACLE_FORTUNES_END, ModFlags::ROOTED);
+            let root_mod = ModifierKind::state(EffectId::ORACLE_FORTUNES_END, ModFlags::NONE);
             self.put_modifier(
                 enemy,
                 Modifier::new(
@@ -357,11 +315,12 @@ impl World {
         level: usize,
         target: Target,
     ) -> bool {
-        let Some((on, ally)) =
-            self.validate_oracle_unit_target(caster, AbilityId::FATES_EDICT, target, false)
+        let Some(uc) = self.validate_unit_cast(caster, AbilityId::FATES_EDICT, target, None, false)
         else {
             return false;
         };
+        let on = uc.target;
+        let ally = !self.foes(caster, on);
         let idx = level.min(3);
         let data = &ORACLE_FATES_EDICT_V;
         let dur = self.lv_ticks(caster, &data.duration, idx);
@@ -373,7 +332,7 @@ impl World {
         let mod_kind = ModifierKind::stat_mod(
             effect,
             self.laid_stat(effect, caster, idx).delta,
-            ModFlags::DISARMED,
+            ModFlags::NONE,
         );
         self.apply_ability_stat_mod(
             on,
@@ -393,11 +352,13 @@ impl World {
         level: usize,
         target: Target,
     ) -> bool {
-        let Some((on, ally)) =
-            self.validate_oracle_unit_target(caster, AbilityId::PURIFYING_FLAMES, target, false)
+        let Some(uc) =
+            self.validate_unit_cast(caster, AbilityId::PURIFYING_FLAMES, target, None, false)
         else {
             return false;
         };
+        let on = uc.target;
+        let ally = !self.foes(caster, on);
         let idx = level.min(3);
         let data = &ORACLE_PURIFYING_FLAMES_V;
         let base_dmg = self.lv_int(caster, &data.damage, idx);
@@ -412,7 +373,7 @@ impl World {
         let amp = self.outgoing_spell_amp_bp(Some(caster), DamageKind::Magical);
         self.hits.push_back(Hit {
             spares: ally,
-            reflected: self.item_wave_c.reflecting,
+            reflected: self.running_reflected_cast(),
             ..Hit::spell(
                 Some(caster),
                 Some(Inflictor::Ability(AbilityId::PURIFYING_FLAMES)),
@@ -530,33 +491,13 @@ impl World {
         level: usize,
         target: Target,
     ) -> bool {
-        let Target::Unit(id) = target else {
+        let Some(uc) =
+            self.validate_unit_cast(caster, AbilityId::FALSE_PROMISE, target, None, false)
+        else {
             return false;
         };
-        let Some(on) = self.of_wire(id) else {
-            return false;
-        };
-        if !self.alive(caster)
-            || !self.alive(on)
-            || self.team.get(on) != self.team.get(caster)
-            || self.kind.get(on) != Some(&UnitKind::Hero)
-            || !self.can_see_of(caster, on)
-            || (on != caster && self.blocks_ally_targeting(on))
-        {
-            return false;
-        }
+        let on = uc.target;
         let idx = level.min(2);
-        let range =
-            self.ability_cast_range(caster, AbilityId::FALSE_PROMISE, (idx + 1) as u8, true);
-        if caster != on
-            && !self.within_reach(
-                caster,
-                on,
-                rules::units(self.reach_of(caster, range) + rules::CAST_RANGE_MOTION_BUFFER),
-            )
-        {
-            return false;
-        }
         self.dispel(on, Dispel::Debuffs, DispelPower::Strong);
         self.apply_false_promise_buff(caster, on, idx);
         true

@@ -433,9 +433,13 @@ fn meat_hook_followthrough_disables_until_expiry() {
     wait_hook_launched(&mut s);
     let facing0 = s.view(p).facing;
 
-    s.hero(p)
-        .try_cast(Ab::ROT)
-        .expect_rejected(RejectReason::Disabled);
+    // Dota 7.42a build 6997: Meat Hook followthrough roots, mutes, and disarms Pudge (no stun or
+    // silence), so items and movement/turning are disabled until expiry while Rot stays castable.
+    s.expect_status(
+        p,
+        StatusFlags::ROOTED | StatusFlags::MUTED | StatusFlags::DISARMED,
+    );
+    assert!(!s.view(p).has_status(StatusFlags::STUNNED));
     s.hero(p)
         .try_use_item_on(ItemId::CLARITY, p)
         .expect_rejected(RejectReason::Disabled);
@@ -1329,19 +1333,22 @@ fn pudge_meat_hook_followthrough_stun_matches_live_and_team_replay() {
     s.hero(p)
         .cast_on(Ab::MEAT_HOOK, arena_east(450))
         .until_cast();
-    s.wait_status(p, StatusFlags::STUNNED);
+    // Dota 7.42a build 6997: Meat Hook followthrough roots, mutes, and disarms Pudge without
+    // stunning him, and its hidden modifier is omitted from both sides' effect lists.
+    s.wait_status(p, StatusFlags::ROOTED);
 
-    let hook_stun = |v: TeamView<'_>| {
+    let followthrough = |v: TeamView<'_>| {
         let u = v.hero(HeroId::PUDGE).expect("Pudge visible");
         (
+            u.has_status(StatusFlags::ROOTED | StatusFlags::MUTED | StatusFlags::DISARMED),
             u.has_status(StatusFlags::STUNNED),
             u.has_effect(Ef::HOOK_FOLLOWTHROUGH),
         )
     };
-    assert_eq!(hook_stun(s.view_of(p)), (true, false));
-    assert_eq!(hook_stun(s.view_of(axe)), (false, false));
-    s.assert_replay_view_matches_at_current(Team::Radiant, hook_stun);
-    s.assert_replay_view_matches_at_current(Team::Dire, hook_stun);
+    assert_eq!(followthrough(s.view_of(p)), (true, false, false));
+    assert_eq!(followthrough(s.view_of(axe)), (true, false, false));
+    s.assert_replay_view_matches_at_current(Team::Radiant, followthrough);
+    s.assert_replay_view_matches_at_current(Team::Dire, followthrough);
 }
 
 #[test]

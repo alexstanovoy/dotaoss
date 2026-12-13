@@ -116,7 +116,14 @@ impl World {
             && def
                 .target_flags
                 .has(bota_core::TargetFlags::NOT_MAGIC_IMMUNE_ALLIES)
-            && self.blocks_instant_effect(on, false)
+            && if matches!(
+                bota_core::admission::native_filter(&def).debuff_immune,
+                bota_core::admission::Native::Allow
+            ) {
+                self.magic_immune(on)
+            } else {
+                self.blocks_instant_effect(on, false)
+            }
         {
             return None;
         }

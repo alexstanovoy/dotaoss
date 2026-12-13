@@ -265,7 +265,6 @@ fn bota_bug_shallow_grave_ice_blast_shatter_bone_chill_stack_spam() {
 ///   Finger Punch to AM (345 MS) instead of Lion (290 MS).
 /// - Root cause: `crates/bota_server/src/game/systems/lion.rs:451-466` + `spell_shields.rs:248`.
 #[test]
-#[ignore = "pv3 RED: W17 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_lion_finger_of_death_counterspell_finger_punch_owner() {
     let (mut s, [am, lion]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_antimage"))

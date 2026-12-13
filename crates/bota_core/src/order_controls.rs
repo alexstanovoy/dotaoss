@@ -30,10 +30,9 @@ pub fn projected_order_controls(effect: EffectId) -> ModFlags {
 fn ability_order_controls(effect: EffectId) -> ModFlags {
     use EffectId as Ef;
     match effect {
-        Ef::LION_VOODOO
-        | Ef::SHADOW_SHAMAN_VOODOO
-        | Ef::POISON_TOUCH_HEX
-        | Ef::FOWL_PLAY_CHICKEN => ModFlags::HEXED.and(ModFlags::MUTED),
+        Ef::LION_VOODOO | Ef::SHADOW_SHAMAN_VOODOO | Ef::POISON_TOUCH_HEX => {
+            ModFlags::HEXED.and(ModFlags::MUTED)
+        }
         Ef::DOOM
         | Ef::STATIC_STORM
         | Ef::ASTRAL_IMPRISONMENT_PRISON
@@ -55,7 +54,6 @@ fn ability_order_controls(effect: EffectId) -> ModFlags {
         | Ef::RINGMASTER_WHIP_FEAR
         | Ef::LONE_DRUID_SAVAGE_ROAR_FEAR => ModFlags::FEARED.and(ModFlags::MUTED),
         Ef::COLD_FEET | Ef::POUNCE_LEASH | Ef::DREAM_COIL | Ef::SOULBIND => ModFlags::LEASHED,
-        Ef::HOOK_FOLLOWTHROUGH => ModFlags::STUNNED.and(ModFlags::MUTED),
         // Tornado's and Storm Brewling's Cyclone lift their target as Eul's does (stunned, not muted).
         Ef::HOOKSHOT | Ef::INVOKER_TORNADO | Ef::STORM_CYCLONE => ModFlags::STUNNED,
         _ => ModFlags::NONE,

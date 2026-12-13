@@ -74,7 +74,11 @@ impl StateHash for CastInstance {
         self.executor.state_hash(fnv);
         self.ability.state_hash(fnv);
         fnv.u8(self.level);
-        fnv.u8(self.role.depth());
+        fnv.u8(match self.role {
+            bota_core::CastRole::Primary => 0,
+            bota_core::CastRole::Reflected => 1,
+            bota_core::CastRole::Soulbound => 2,
+        });
         fnv.u8(u8::from(self.upgrades.scepter) | u8::from(self.upgrades.shard) << 1);
         self.upgrades.talents.state_hash(fnv);
         fnv.i32(i32::from(self.debuff_amp_pct));

@@ -33,6 +33,9 @@ pub struct Hook {
     pub caught: Option<Entity>,
     /// Whether it is on its way back.
     pub returning: bool,
+    /// True on the first return tick after latching a dragged target so the drag starts from the
+    /// latch point without a jump (Dota 7.42a build 6997).
+    pub latch_wait: bool,
     /// The marks its chain is laid out with, evenly between the thrower and
     /// the hook.
     pub links: [Entity; rules::HOOK_LINKS],

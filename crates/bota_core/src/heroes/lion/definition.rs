@@ -11,6 +11,7 @@ hero_entry!(
         EffectDef {
             strong_dispellable: true,
             ..debuff(143, "modifier_lion_impale")
+                .with_states(crate::StateRow::always(crate::State::STUNNED))
         },
         EffectDef {
             strong_dispellable: true,
@@ -20,7 +21,9 @@ hero_entry!(
             per_source: true,
             ..debuff(145, "modifier_lion_mana_drain")
         },
-        buff(146, "modifier_lion_mana_drain_immunity"),
+        buff(146, "modifier_lion_mana_drain_immunity").with_states(crate::StateRow::always(
+            crate::State::MAGIC_IMMUNE.union(crate::State::DEBUFF_IMMUNE),
+        )),
         EffectDef {
             per_source: true,
             ..debuff(147, "modifier_lion_finger_of_death")

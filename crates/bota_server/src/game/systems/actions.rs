@@ -146,7 +146,7 @@ impl World {
     /// runs on.
     pub fn is_channelling(&self, entity: Entity) -> bool {
         matches!(self.cast_phase(entity), Some(ActionPhase::During { .. }))
-            || self.holds_reflected_grip(entity)
+            || self.holds_instance_channel(entity)
     }
 
     pub(crate) fn channel_policy(&self, entity: Entity) -> Option<bota_core::ChannelPolicy> {
@@ -830,10 +830,12 @@ impl World {
     }
 
     pub fn cancel_action(&mut self, entity: Entity) {
+        self.cancel_action_except(entity, 0);
+    }
+
+    pub(crate) fn cancel_action_except(&mut self, entity: Entity, keep_instance: u32) {
         self.attack_windup.remove(entity);
-        if self.holds_reflected_grip(entity) {
-            self.cancel_reflected_grip(entity);
-        }
+        self.cancel_instance_channels_except(entity, keep_instance);
         let Some(action) = self.action.get(entity).copied() else {
             return;
         };
@@ -956,7 +958,7 @@ impl World {
             }
             return;
         }
-        if self.holds_reflected_grip(entity) {
+        if self.holds_reflected_channel(entity) {
             return;
         }
         if self.is_supernova_passenger(entity) && !self.is_cycloned(entity) {

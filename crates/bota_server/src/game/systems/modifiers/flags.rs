@@ -168,12 +168,14 @@ impl World {
     }
 
     /// Whether an entity is disarmed: it cannot begin a swing.
-    /// Ghost Form and other ethereal effects also disarm.
+    /// Ghost Form, other ethereal effects, and secondary (reflected or Soulbound) channels also
+    /// disarm (Dota 7.42a build 6997).
     pub fn disarmed(&self, entity: Entity) -> bool {
         self.demo_hidden.contains(entity)
             || self.controlled(entity, bota_core::Control::Disarm)
             || (self.attack_immune(entity) && !self.can_attack_ethereal(entity))
             || self.beyond_attack_leash(entity)
+            || self.holds_instance_channel(entity)
     }
 
     /// Whether no attack reaches an entity: an ethereal one (Dota's Ghost

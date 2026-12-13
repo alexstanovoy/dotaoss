@@ -56,6 +56,7 @@ impl World {
                 impact: None,
                 caught: None,
                 returning: false,
+                latch_wait: false,
                 links,
             },
         );
@@ -107,6 +108,22 @@ impl World {
                 } else {
                     hook.from
                 };
+                if hook.latch_wait {
+                    hook.latch_wait = false;
+                    if let Some(caught) = hook.caught
+                        && let Some(spot) = self.pos(caught)
+                    {
+                        self.put_at(entity, spot, return_to);
+                        self.lay_chain(&hook, home, spot);
+                        self.drag(entity, hook.owner, caught, spot);
+                        if spot == return_to {
+                            self.let_go(entity);
+                            continue;
+                        }
+                        self.hook.insert(entity, hook);
+                        continue;
+                    }
+                }
                 let next = move_towards(at, return_to, step);
                 self.put_at(entity, next, return_to);
                 self.lay_chain(&hook, home, next);
@@ -128,7 +145,7 @@ impl World {
             self.put_at(entity, next, hook.aim);
             self.lay_chain(&hook, home, next);
             if let Some(caught) = self.caught_at(entity, hook.owner, next, hook.radius) {
-                self.hook_hit(&mut hook, caught);
+                self.hook_hit(entity, home, &mut hook, caught);
             } else if next == hook.aim || hook.reach_left <= Fixed::ZERO {
                 hook.returning = true;
             }
@@ -139,7 +156,7 @@ impl World {
 
     /// The hook latches: its thrower's followthrough lifts at once (Dota 7.34), its side sees
     /// the spot, and what it caught is executed, or held and hurt.
-    fn hook_hit(&mut self, hook: &mut Hook, caught: Entity) {
+    fn hook_hit(&mut self, hook_entity: Entity, home: Vec2, hook: &mut Hook, caught: Entity) {
         hook.returning = true;
         hook.impact = Some(caught);
         for &(kind, _) in bota_core::ability_def(AbilityId::MEAT_HOOK)
@@ -168,6 +185,11 @@ impl World {
                 Fixed::from_int(hook.mana),
             );
             hook.caught = Some(caught);
+            hook.latch_wait = true;
+            if let Some(spot) = self.pos(caught) {
+                self.put_at(hook_entity, spot, hook.from);
+                self.lay_chain(hook, home, spot);
+            }
             return;
         }
         let enemy = self.team.get(caught) != self.team.get(hook.owner);
@@ -199,6 +221,12 @@ impl World {
                 matches!(h.kind, bota_core::ModifierKind::Pounce { .. })
             });
             self.crystal_maiden.clone_hops.retain(|h| h.unit != caught);
+            hook.latch_wait = true;
+            if let Some(spot) = self.pos(caught) {
+                self.put_at(hook_entity, spot, hook.from);
+                self.lay_chain(hook, home, spot);
+            }
+            self.apply_hook_stun(hook_entity, hook.owner, caught);
         }
         if !enemy {
             return;
@@ -303,11 +331,7 @@ impl World {
     ///
     /// The hold is handed out afresh every tick, so it lifts on its own once
     /// the hook lets go.
-    fn drag(&mut self, hook: Entity, owner: Entity, caught: Entity, to: Vec2) {
-        if let Some(at) = self.transform.get_mut(caught) {
-            at.step_to(to);
-        }
-        self.note_forced_step(caught);
+    fn apply_hook_stun(&mut self, hook: Entity, owner: Entity, caught: Entity) {
         let side = self.team.get(caught);
         if side.is_some() && side != self.team.get(owner) {
             let with = Some(Inflictor::Ability(AbilityId::MEAT_HOOK));
@@ -316,6 +340,14 @@ impl World {
                 Modifier::new(ModifierKind::Stunned, Some(hook), with, Some(2)),
             );
         }
+    }
+
+    fn drag(&mut self, hook: Entity, owner: Entity, caught: Entity, to: Vec2) {
+        if let Some(at) = self.transform.get_mut(caught) {
+            at.step_to(to);
+        }
+        self.note_forced_step(caught);
+        self.apply_hook_stun(hook, owner, caught);
         self.forget_walk(caught);
     }
 

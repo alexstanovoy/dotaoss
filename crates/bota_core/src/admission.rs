@@ -128,9 +128,12 @@ pub const fn native_filter(def: &AbilityDef) -> NativeFilter {
         invulnerable,
         debuff_immune: if def.refuses_debuff_immune {
             Native::Refuse
-        } else if matches!(def.id, AbilityId::APHOTIC_SHIELD) {
-            // Dota 7.42a shields a debuff-immune ally though the script refuses magic-immune
-            // allies (oracle-confirmed): the shield's own code takes one.
+        } else if matches!(
+            def.id,
+            AbilityId::APHOTIC_SHIELD | AbilityId::PURIFYING_FLAMES
+        ) {
+            // Dota 7.42a build 6997 targets a debuff-immune ally even though the KV script
+            // carries NOT_MAGIC_IMMUNE_ALLIES: the ability's own cast filter allows it.
             Native::Allow
         } else {
             Native::Default
@@ -431,6 +434,10 @@ mod tests {
             Verdict::Legal
         );
         assert_eq!(
+            admit_target(spec(AbilityId::PURIFYING_FLAMES), bkb),
+            Verdict::Legal
+        );
+        assert_eq!(
             admit_target(spec(AbilityId::NIGHTMARE), bkb),
             Verdict::Illegal(RejectReason::WrongTargetKind)
         );
@@ -440,6 +447,10 @@ mod tests {
         };
         assert_eq!(
             admit_target(spec(AbilityId::APHOTIC_SHIELD), courier),
+            Verdict::Illegal(RejectReason::WrongTargetKind)
+        );
+        assert_eq!(
+            admit_target(spec(AbilityId::PURIFYING_FLAMES), courier),
             Verdict::Illegal(RejectReason::WrongTargetKind)
         );
     }

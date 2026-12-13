@@ -792,22 +792,23 @@ fn effective_controls_pudge_hook_followthrough_wearer_only_and_spectator() {
     s.hero(pudge)
         .cast_on(Ab::MEAT_HOOK, offset(ARENA_WEST, 0, 600))
         .until_cast();
-    s.wait_until(1.s(), "Pudge HookFollowthrough", |s| {
-        s.full_view()
-            .seat_hero(pudge)
-            .is_some_and(|u| u.has_effect(Ef::HOOK_FOLLOWTHROUGH))
-    });
+    // Dota 7.42a build 6997: Meat Hook followthrough roots, mutes, and disarms Pudge (not stun),
+    // and its hidden modifier is omitted from own, enemy, and spectator effect lists.
+    s.wait_status(pudge, Sf::ROOTED);
     s.expect_no_effect(pudge, Ef::HOOK_FOLLOWTHROUGH);
-    s.expect_status(pudge, Sf::STUNNED);
+    assert!(
+        !s.full_view()
+            .seat_hero(pudge)
+            .unwrap()
+            .has_effect(Ef::HOOK_FOLLOWTHROUGH)
+    );
+    s.expect_status(pudge, Sf::ROOTED | Sf::MUTED | Sf::DISARMED);
+    assert!(!s.view(pudge).is_stunned());
     assert!(!s.seen_hero(axe, pudge).is_stunned());
-    let ctrl = s
-        .full_view()
-        .seat_hero(pudge)
-        .unwrap()
-        .effect(Ef::HOOK_FOLLOWTHROUGH)
-        .unwrap()
-        .effective_controls;
-    assert_eq!(ctrl, Sf::STUNNED | Sf::MUTED);
+    assert!(
+        s.seen_hero(axe, pudge)
+            .has_status(Sf::ROOTED | Sf::MUTED | Sf::DISARMED)
+    );
     s.assert_all_replay_parity_since(mark);
 }
 

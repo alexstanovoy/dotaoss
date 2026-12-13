@@ -640,11 +640,11 @@ impl World {
         }
         self.with_soulbind_copy(caster, target, |world, partner| {
             if let Some(shield) = world.block_aimed_ability(caster, def, partner, false) {
-                if !shield.blocked {
-                    world.apply_ability_cast(caster, ability, level, partner);
-                }
                 if let Some(reflection) = shield.reflection {
                     world.reflect_ability(caster, ability, level, partner, reflection);
+                }
+                if !shield.blocked {
+                    world.cast_soulbound_ability(caster, ability, level, partner);
                 }
             }
         });
