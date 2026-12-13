@@ -1877,14 +1877,12 @@ impl ModifierKind {
             ModifierKind::Control { control, .. } => StateRow::always(State::of_control(control)),
             ModifierKind::DelayedSpell { .. }
             | ModifierKind::Cyclone { .. }
-            | ModifierKind::EarthSpikeStun { .. }
             | ModifierKind::RavageStun { .. }
             | ModifierKind::StormboltHide
             | ModifierKind::VoodooSwitcheroo
             | ModifierKind::ReapersScythe { .. }
             | ModifierKind::DeathSeekerHide
             | ModifierKind::ViperNoseDive => StateRow::always(State::STUNNED),
-            ModifierKind::HookFollowthrough => StateRow::always(State::STUNNED.union(State::MUTED)),
             ModifierKind::Swallowed { lock_ticks } if lock_ticks > 0 => {
                 StateRow::always(State::STUNNED)
             }
@@ -1917,9 +1915,6 @@ impl ModifierKind {
             // immunity, so the shield's states are the marker's, not a row of the effect.
             ModifierKind::Shielded => {
                 StateRow::always(State::INVULNERABLE.union(State::MAGIC_IMMUNE))
-            }
-            ModifierKind::ManaDrainImmunity { .. } => {
-                StateRow::always(State::MAGIC_IMMUNE.union(State::DEBUFF_IMMUNE))
             }
             ModifierKind::Taunted { .. } => StateRow::always(State::TAUNTED),
             ModifierKind::ItemInvis { phased, .. } => {

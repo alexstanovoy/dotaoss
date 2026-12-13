@@ -170,6 +170,7 @@ macro_rules! cast_channeled {
                 on_during: $on_during,
                 on_cancel: $on_end,
                 on_complete: $on_end,
+                ..$crate::game::INERT
             },
         )
     };
@@ -181,6 +182,7 @@ macro_rules! cast_channeled {
                 on_during: $on_during,
                 on_cancel: $on_cancel,
                 on_complete: $on_complete,
+                ..$crate::game::INERT
             },
         )
     };
@@ -201,6 +203,8 @@ pub struct AbilityHooks {
     pub on_cancel: EndHook,
     /// Run to the end of its duration.
     pub on_complete: EndHook,
+    /// Caster-side effect that still runs when a target's spell block absorbs the cast.
+    pub on_blocked: EndHook,
 }
 
 /// Does nothing at all, so a row names only the moments that do something.
@@ -209,6 +213,7 @@ pub const INERT: AbilityHooks = AbilityHooks {
     on_during: |_, _, _| true,
     on_cancel: |_, _, _| {},
     on_complete: |_, _, _| {},
+    on_blocked: |_, _, _| {},
 };
 
 /// The hooks of every hero's and courier's ability, each by its id.
@@ -224,6 +229,7 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
             on_during: World::dismember_holds,
             on_cancel: World::dismember_lets_go,
             on_complete: World::dismember_lets_go,
+            ..INERT
         },
     ),
     cast_self!(AbilityId::MEAT_SHIELD, cast_meat_shield),
@@ -234,6 +240,7 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
             on_during: World::capture_goes_on,
             on_cancel: World::capture_breaks_off,
             on_complete: World::capture_completes,
+            ..INERT
         },
     ),
     (
@@ -252,6 +259,7 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
             on_during: World::warp_goes_on,
             on_cancel: World::warp_breaks_off,
             on_complete: World::warp_completes,
+            ..INERT
         },
     ),
     courier_cast!(AbilityId::BURST, courier_burst),
@@ -366,6 +374,7 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
             on_during: World::mana_drain_holds,
             on_cancel: World::mana_drain_ends,
             on_complete: World::mana_drain_ends,
+            ..INERT
         },
     ),
     (
@@ -375,6 +384,7 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
                 let level = level_of(world, caster, AbilityId::FINGER_OF_DEATH).min(2);
                 plain(world.cast_finger_of_death(caster, level, target))
             },
+            on_blocked: World::on_blocked_finger_of_death,
             ..INERT
         },
     ),
@@ -522,6 +532,7 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
             on_during: World::death_ward_holds,
             on_cancel: World::death_ward_ends,
             on_complete: World::death_ward_ends,
+            ..INERT
         },
     ),
     (
@@ -795,6 +806,7 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
             on_during: World::tricks_during,
             on_cancel: World::tricks_ends,
             on_complete: World::tricks_ends,
+            ..INERT
         },
     ),
     // Innate and passive ultimate.
@@ -1261,6 +1273,7 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
             on_during: World::life_drain_during,
             on_cancel: World::life_drain_ends,
             on_complete: World::life_drain_ends,
+            ..INERT
         },
     ),
     cast_targeted!(AbilityId::BRAMBLE_MAZE, cast_bramble_maze),
@@ -1349,6 +1362,7 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
             on_during: World::burning_barrage_holds,
             on_cancel: World::burning_barrage_ends,
             on_complete: World::burning_barrage_ends,
+            ..INERT
         },
     ),
     cast_targeted!(AbilityId::BURNING_ARMY, cast_burning_army),
@@ -1556,6 +1570,7 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
             on_during: World::keen_teleport_holds,
             on_cancel: World::keen_teleport_cancels,
             on_complete: World::keen_teleport_completes,
+            ..INERT
         },
     ),
     (
@@ -1567,6 +1582,7 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
             on_during: World::rearm_holds,
             on_cancel: World::rearm_cancels,
             on_complete: World::rearm_completes,
+            ..INERT
         },
     ),
     (AbilityId::EUREKA, INERT),
@@ -1583,6 +1599,7 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
             on_during: World::illuminate_during,
             on_cancel: World::illuminate_release_channel,
             on_complete: World::illuminate_release_channel,
+            ..INERT
         },
     ),
     cast_targeted!(AbilityId::BLINDING_LIGHT, cast_blinding_light),
@@ -1613,6 +1630,7 @@ const HOOKS: &[(AbilityId, AbilityHooks)] = &[
             on_during: |_, _, _| true,
             on_cancel: World::echo_stomp_cancel,
             on_complete: World::echo_stomp_complete,
+            ..INERT
         },
     ),
     cast_targeted!(AbilityId::ANCESTRAL_SPIRIT, cast_ancestral_spirit),

@@ -147,12 +147,16 @@ impl World {
     }
 
     /// The states the forced motions moving a unit hold it in ([`Push::states`]), both the one
-    /// that carries it and one that runs beside it on the other axis.
+    /// that carries it and one that runs beside it on the other axis, plus a Meat Hook drag.
     pub(crate) fn motion_states(&self, unit: Entity) -> State {
-        [self.push.get(unit), self.horizontal_push.get(unit)]
+        let mut held = [self.push.get(unit), self.horizontal_push.get(unit)]
             .into_iter()
             .flatten()
-            .fold(State::NONE, |held, push| held | push.states())
+            .fold(State::NONE, |held, push| held | push.states());
+        if self.held_by_hook(unit) {
+            held |= State::PHASED;
+        }
+        held
     }
 
     pub(super) fn can_carry_ally(&self, caster: Entity, ally: Entity) -> bool {

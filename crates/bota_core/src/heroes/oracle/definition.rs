@@ -29,11 +29,16 @@ abilities!(
 pub const HERO_DEF: HeroDef = hero_def!(data, imported, PROGNOSTICATE, None);
 
 const EFFECTS: &[EffectDef] = &[
-    effect!(dispellable_debuff, ORACLE_FORTUNES_END),
-    effect!(dispellable_debuff, ORACLE_FATES_EDICT).with_stat(stats::fates_edict),
+    effect!(dispellable_debuff, ORACLE_FORTUNES_END)
+        .with_states(crate::StateRow::always(crate::State::ROOTED)),
+    effect!(dispellable_debuff, ORACLE_FATES_EDICT)
+        .with_stat(stats::fates_edict)
+        .with_states(crate::StateRow::always(crate::State::DISARMED)),
     EffectDef {
         dispellable: true,
-        ..effect!(buff, ORACLE_FATES_EDICT_RESISTANCE).with_stat(stats::fates_edict)
+        ..effect!(buff, ORACLE_FATES_EDICT_RESISTANCE)
+            .with_stat(stats::fates_edict)
+            .with_states(crate::StateRow::always(crate::State::DISARMED))
     },
     EffectDef {
         dispellable: true,

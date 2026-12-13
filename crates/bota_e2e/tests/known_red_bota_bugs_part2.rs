@@ -464,7 +464,6 @@ fn bota_bug_huskar_life_break_reflects_on_cast_instead_of_impact() {
 /// - Root cause: `crates/bota_server/src/game/systems/oracle.rs:197-199`.
 /// - Bug class: Reflected channeled ability immediate release.
 #[test]
-#[ignore = "pv3 RED: W17 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_oracle_fortunes_end_lotus_reflection_cancels_channel_immediately() {
     let (mut s, [oracle, axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_oracle"))
@@ -501,7 +500,6 @@ fn bota_bug_oracle_fortunes_end_lotus_reflection_cancels_channel_immediately() {
 /// - Root cause: `crates/bota_server/src/game/systems/shadow_shaman.rs:231-235`.
 /// - Bug class: Reflected channeled ability damage link omitted.
 #[test]
-#[ignore = "pv3 RED: W17 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_shadow_shaman_shackles_lotus_reflection_deals_zero_damage() {
     let (mut s, [ss, axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_shadow_shaman"))
@@ -579,7 +577,6 @@ fn bota_bug_lion_mana_drain_lotus_reflection_never_ticks() {
 /// - Root cause: `crates/bota_server/src/game/systems/shadow_shaman.rs:192`.
 /// - Bug class: Soulbind duplicate overwrites single-slot channel state.
 #[test]
-#[ignore = "pv3 RED: W17 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_grimstroke_soulbind_shadow_shaman_shackles_cancels_both() {
     let (mut s, [grim, ss, axe, sven]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_grimstroke"))
@@ -623,7 +620,6 @@ fn bota_bug_grimstroke_soulbind_shadow_shaman_shackles_cancels_both() {
 /// - Root cause: `crates/bota_server/src/game/systems/lion.rs:229, 287`.
 /// - Bug class: Soulbind duplicate tears down primary channel target.
 #[test]
-#[ignore = "pv3 RED: W17 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_grimstroke_soulbind_lion_mana_drain_drops_primary_target() {
     let (mut s, [grim, lion, axe, _sven]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_grimstroke"))
@@ -669,7 +665,6 @@ fn bota_bug_grimstroke_soulbind_lion_mana_drain_drops_primary_target() {
 /// - Root cause: `crates/bota_server/src/game/systems/pudge.rs:351`.
 /// - Bug class: Soulbind channel tick ignores secondary bound target.
 #[test]
-#[ignore = "pv3 RED: W17 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_grimstroke_soulbind_pudge_dismember_does_not_pull_secondary() {
     let (mut s, [grim, pudge, axe, sven]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_grimstroke"))
@@ -957,7 +952,6 @@ fn bota_bug_grimstroke_phantoms_embrace_ignores_status_resistance() {
 /// - Root cause: `crates/bota_server/src/game/systems/oracle.rs:169-173, 400-404`.
 /// - Bug class: Cast targeting / Debuff Immunity ally restriction.
 #[test]
-#[ignore = "pv3 RED: W17 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_oracle_cannot_cast_purifying_flames_on_bkb_ally() {
     let (mut s, [oracle, sven, _axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_oracle"))
@@ -1098,7 +1092,6 @@ fn bota_bug_kez_raptor_dance_windup_stuns_and_spends_mana_early() {
 /// - Root cause: `crates/bota_server/src/game/systems/bane.rs:321-325` (`begin_nightmare`).
 /// - Bug class: Hero ability ModFlags omission.
 #[test]
-#[ignore = "pv3 RED: W17 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_bane_nightmare_missing_rooted_and_phased_flags() {
     let (mut s, [bane, ursa]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_bane"))

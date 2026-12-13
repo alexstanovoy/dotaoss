@@ -7,7 +7,7 @@ use bota_proto::{
 
 use super::ground_wave::unit_dir_milli;
 use crate::engine::Entity;
-use crate::game::{AreaQuery, GroundWave, ManaDrainState, Pierce, WavePayload, WaveShape, World};
+use crate::game::{AreaQuery, GroundWave, ManaDrainChannel, Pierce, WavePayload, WaveShape, World};
 
 /// Tan(15°) in milli-units for Lion's L20 30° Earth Spike cone (`±15°`).
 const EARTH_SPIKE_CONE_TAN_MILLI: i32 = 268;
@@ -226,7 +226,8 @@ impl World {
             return false;
         };
 
-        self.mana_drain_ends(caster, target);
+        let instance = self.current_cast_instance();
+        self.mana_drain_ends_instance(caster, instance);
         let t_int = |v| self.talented(caster, v, level).trunc();
         let mana_per_sec = t_int(rules::MANA_DRAIN_RATE_VALUE);
         let break_distance = t_int(rules::MANA_DRAIN_BREAK_VALUE);
@@ -277,7 +278,8 @@ impl World {
             };
             self.apply_ability_stat_mod(caster, imm, Some(caster), ab, None);
         }
-        let state = ManaDrainState {
+        let channel = ManaDrainChannel {
+            instance,
             targets,
             ally,
             level: level as u8,
@@ -287,6 +289,8 @@ impl World {
             ticks_elapsed: 0,
             max_ticks: rules::MANA_DRAIN_DURATION_TICKS,
         };
+        let mut state = self.mana_drain.remove(caster).unwrap_or_default();
+        state.channels.push(channel);
         self.mana_drain.insert(caster, state);
         true
     }
@@ -312,43 +316,44 @@ impl World {
 
     /// Runs one tick of an active Mana Drain channel (`false` breaks the channel).
     pub(crate) fn mana_drain_holds(&mut self, caster: Entity, _target: Target) -> bool {
-        let Some(mut state) = self.mana_drain.remove(caster) else {
+        let instance = self.current_cast_instance();
+        let Some(mut channel) = self.take_mana_drain_channel(caster, instance) else {
             return false;
         };
         let Some(c_pos) = self.pos(caster) else {
-            self.cleanup_mana_drain_targets(caster, &state.targets, state.ally);
+            self.cleanup_mana_drain_targets(caster, &channel.targets, channel.ally);
             return false;
         };
-        state.ticks_elapsed = state.ticks_elapsed.saturating_add(1);
-        let reach = rules::units(state.break_distance);
-        let (kept, dropped): (Vec<_>, Vec<_>) = state.targets.into_iter().partition(|&t| {
+        channel.ticks_elapsed = channel.ticks_elapsed.saturating_add(1);
+        let reach = rules::units(channel.break_distance);
+        let (kept, dropped): (Vec<_>, Vec<_>) = channel.targets.into_iter().partition(|&t| {
             self.alive(t)
                 && self.pos(t).is_some_and(|p| c_pos.within(p, reach))
                 && !self.stats.get(t).is_some_and(|s| {
                     s.invulnerable
-                        || (!state.ally && (s.spell_immune || (s.hides && s.true_sight_immune)))
+                        || (!channel.ally && (s.spell_immune || (s.hides && s.true_sight_immune)))
                 })
         });
-        self.cleanup_mana_drain_targets(caster, &dropped, state.ally);
-        state.targets = kept;
-        if state.targets.is_empty() || state.ticks_elapsed > state.max_ticks {
-            self.mana_drain.insert(caster, state);
+        self.cleanup_mana_drain_targets(caster, &dropped, channel.ally);
+        channel.targets = kept;
+        if channel.targets.is_empty() || channel.ticks_elapsed > channel.max_ticks {
+            self.put_mana_drain_channel(caster, channel);
             return false;
         }
-        if state
+        if channel
             .ticks_elapsed
             .is_multiple_of(rules::MANA_DRAIN_TICK_TICKS)
         {
-            let num = state.mana_per_sec * rules::MANA_DRAIN_TICK_TICKS as i32;
+            let num = channel.mana_per_sec * rules::MANA_DRAIN_TICK_TICKS as i32;
             let tps = rules::TICKS_PER_SECOND as i32;
-            let pulse = if state.ally {
+            let pulse = if channel.ally {
                 Fixed::from_ratio(num * rules::MANA_DRAIN_ALLY_PCT, tps * 100)
             } else {
                 Fixed::from_ratio(num, tps)
             };
             let ab = AbilityId::MANA_DRAIN;
-            state.targets.retain(|&t| {
-                if state.ally {
+            channel.targets.retain(|&t| {
+                if channel.ally {
                     self.transfer_mana(caster, caster, t, pulse);
                     return true;
                 }
@@ -361,7 +366,7 @@ impl World {
                     return false;
                 }
                 self.transfer_mana(caster, t, caster, pulse);
-                let move_pct = self.mana_drain_move_pct(t, state.slow_pct, false);
+                let move_pct = self.mana_drain_move_pct(t, channel.slow_pct, false);
                 let k = ModifierKind::ManaDrain {
                     move_pct,
                     ally: false,
@@ -370,25 +375,65 @@ impl World {
                 true
             });
         }
-        let alive = !state.targets.is_empty();
-        self.mana_drain.insert(caster, state);
+        let alive = !channel.targets.is_empty();
+        self.put_mana_drain_channel(caster, channel);
         alive
     }
 
-    /// Cleans up all Mana Drain tethers and Shard immunity when the channel ends.
+    /// Cleans up the running Mana Drain instance's tethers, removing Shard immunity once no
+    /// Mana Drain channel remains on `caster`.
     pub(crate) fn mana_drain_ends(&mut self, caster: Entity, _target: Target) {
-        if let Some(state) = self.mana_drain.remove(caster) {
-            self.cleanup_mana_drain_targets(caster, &state.targets, state.ally);
+        self.mana_drain_ends_instance(caster, self.current_cast_instance());
+    }
+
+    fn mana_drain_ends_instance(&mut self, caster: Entity, instance: u32) {
+        if let Some(channel) = self.take_mana_drain_channel(caster, instance) {
+            self.cleanup_mana_drain_targets(caster, &channel.targets, channel.ally);
         }
-        let imm = ModifierKind::ManaDrainImmunity {
-            magic_resist_pct: 0,
-        };
-        self.take_modifier(caster, imm, Some(caster));
-        self.ensure_stats(caster);
+        if self
+            .mana_drain
+            .get(caster)
+            .is_none_or(|state| state.channels.is_empty())
+        {
+            let imm = ModifierKind::ManaDrainImmunity {
+                magic_resist_pct: 0,
+            };
+            self.take_modifier(caster, imm, Some(caster));
+            self.ensure_stats(caster);
+        }
+    }
+
+    fn take_mana_drain_channel(
+        &mut self,
+        caster: Entity,
+        instance: u32,
+    ) -> Option<ManaDrainChannel> {
+        let mut state = self.mana_drain.remove(caster)?;
+        let pos = state.channels.iter().position(|ch| ch.instance == instance);
+        let channel = pos.map(|idx| state.channels.remove(idx));
+        if !state.channels.is_empty() {
+            self.mana_drain.insert(caster, state);
+        }
+        channel
+    }
+
+    fn put_mana_drain_channel(&mut self, caster: Entity, channel: ManaDrainChannel) {
+        let mut state = self.mana_drain.remove(caster).unwrap_or_default();
+        state.channels.push(channel);
+        self.mana_drain.insert(caster, state);
     }
 
     fn cleanup_mana_drain_targets(&mut self, caster: Entity, targets: &[Entity], ally: bool) {
         for &t in targets {
+            let still_drained = self.mana_drain.get(caster).is_some_and(|state| {
+                state
+                    .channels
+                    .iter()
+                    .any(|ch| ch.ally == ally && ch.targets.contains(&t))
+            });
+            if still_drained {
+                continue;
+            }
             self.take_modifier(
                 t,
                 ModifierKind::ManaDrain { move_pct: 0, ally },
@@ -414,6 +459,37 @@ impl World {
             ab,
             Some(grace_ticks),
         );
+    }
+
+    pub(crate) fn on_blocked_finger_of_death(&mut self, caster: Entity, _target: Target) {
+        let level = usize::from(
+            self.carried_level(caster, AbilityId::FINGER_OF_DEATH)
+                .saturating_sub(1),
+        )
+        .min(2);
+        self.grant_finger_punch(caster, level);
+    }
+
+    /// Grants Finger Punch to Lion on a non-reflected Finger of Death cast when auto-cast is off
+    /// (Dota 7.42a build 6997: granted to Lion even if blocked/reflected by Counterspell or
+    /// Linken's, never granted to the reflecting hero).
+    pub(crate) fn grant_finger_punch(&mut self, caster: Entity, level: usize) {
+        let ab = AbilityId::FINGER_OF_DEATH;
+        if level >= 3
+            || !self.alive(caster)
+            || self.running_reflected_cast()
+            || self.ability_auto_cast(caster, ab)
+        {
+            return;
+        }
+        let t_val = |v| self.talented(caster, v, level);
+        let ticks = t_val(rules::FINGER_PUNCH_DURATION_VALUE).secs().ticks();
+        let cleave_pct = t_val(rules::FINGER_CLEAVE_PCT_VALUE).int().clamp(0, 100) as u8;
+        let punch = ModifierKind::FingerPunch {
+            level: level as u8,
+            cleave_pct,
+        };
+        self.apply_ability_stat_mod(caster, punch, Some(caster), ab, Some(ticks));
     }
 
     /// Casts Finger of Death: places 0.25s delay marker and grants built-in melee fist unless alt-cast ON.
@@ -448,21 +524,8 @@ impl World {
             splash_radius: t_val(rules::FINGER_SPLASH_RADIUS_VALUE).int(),
             grace_ticks: rules::FINGER_GRACE_TICKS,
         };
-        let punch = (!self.ability_auto_cast(caster, ab)).then(|| {
-            let ticks = t_val(rules::FINGER_PUNCH_DURATION_VALUE).secs().ticks();
-            let cleave_pct = t_val(rules::FINGER_CLEAVE_PCT_VALUE).int().clamp(0, 100) as u8;
-            (
-                ModifierKind::FingerPunch {
-                    level: level as u8,
-                    cleave_pct,
-                },
-                ticks,
-            )
-        });
         self.apply_ability_mod(on, delay, Some(caster), ab, Some(rules::FINGER_DELAY_TICKS));
-        if let Some((punch, punch_ticks)) = punch {
-            self.apply_ability_stat_mod(caster, punch, Some(caster), ab, Some(punch_ticks));
-        }
+        self.grant_finger_punch(caster, level);
         true
     }
 

@@ -128,13 +128,15 @@ impl World {
         if !self.hostile(caster, on)
             || !ability_def(AbilityId::DISMEMBER).is_some_and(|def| self.aimable(caster, def, on))
             || !self.spell_reaches(AbilityId::DISMEMBER, on)
-            || !self.within_reach(
-                caster,
-                on,
-                rules::units(
-                    self.reach_of(caster, rules::DISMEMBER_RANGE) + rules::CAST_RANGE_MOTION_BUFFER,
-                ),
-            )
+            || (!self.unrestricted_cast_target()
+                && !self.within_reach(
+                    caster,
+                    on,
+                    rules::units(
+                        self.reach_of(caster, rules::DISMEMBER_RANGE)
+                            + rules::CAST_RANGE_MOTION_BUFFER,
+                    ),
+                ))
         {
             return None;
         }
@@ -168,7 +170,9 @@ impl World {
             Modifier::new(held, Some(caster), with, Some(channel.ticks())),
         );
         self.dismember_bites(caster, on, (level, bites as u32, channel));
-        if let Some(at) = self.pos(on) {
+        if self.current_cast_instance() == 0
+            && let Some(at) = self.pos(on)
+        {
             self.spawn_mark(AbilityId::DISMEMBER, caster, at, 0);
         }
         Some(crate::game::CooldownAdjust::None)
@@ -338,18 +342,22 @@ impl World {
         if !held
             || untouchable
             || !self.alive(on)
-            || !self.within_reach(
-                caster,
-                on,
-                rules::units(
-                    self.reach_of(caster, rules::DISMEMBER_RANGE) + rules::CAST_RANGE_MOTION_BUFFER,
-                ),
-            )
+            || (self.current_cast_instance() == 0
+                && !self.within_reach(
+                    caster,
+                    on,
+                    rules::units(
+                        self.reach_of(caster, rules::DISMEMBER_RANGE)
+                            + rules::CAST_RANGE_MOTION_BUFFER,
+                    ),
+                ))
         {
             return false;
         }
         self.dismember_pulls(caster, on);
-        if let (Some(at), Some(shown)) = (self.pos(on), self.mark_of(caster, AbilityId::DISMEMBER))
+        if self.current_cast_instance() == 0
+            && let (Some(at), Some(shown)) =
+                (self.pos(on), self.mark_of(caster, AbilityId::DISMEMBER))
             && let Some(transform) = self.transform.get_mut(shown)
         {
             transform.step_to(at);
@@ -360,7 +368,9 @@ impl World {
     /// Lets go of what a dismember held: what it put on the mark and on
     /// the one holding it is taken off, and the hold shown on it goes.
     pub fn dismember_lets_go(&mut self, caster: Entity, target: Target) {
-        if let Some(shown) = self.mark_of(caster, AbilityId::DISMEMBER) {
+        if self.current_cast_instance() == 0
+            && let Some(shown) = self.mark_of(caster, AbilityId::DISMEMBER)
+        {
             self.take_mark(shown);
         }
         if let Some(on) = self.dismember_mark(target) {

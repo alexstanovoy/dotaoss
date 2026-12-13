@@ -43,7 +43,7 @@ impl World {
         {
             return None;
         }
-        if !self.item_wave_c.reflecting
+        if !self.unrestricted_cast_target()
             && let Some(r) = range
             && !self.within_reach(
                 caster,

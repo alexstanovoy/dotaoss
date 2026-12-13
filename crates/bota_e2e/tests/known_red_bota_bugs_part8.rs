@@ -29,7 +29,6 @@ fn bota_bug_glacier_waits_for_its_cast_point() {
 /// While the hook flies (65% of its flight, `self_stun_duration_percent`), Dota roots, mutes
 /// and disarms Pudge without stunning him. bota stuns and mutes him.
 #[test]
-#[ignore = "pv3 RED: W17 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_meat_hook_roots_pudge_in_flight_instead_of_stunning_him() {
     let (mut s, [pudge, _]) = TestServer::arena([
         Seat::rad(HeroId::PUDGE).learn(Ab::MEAT_HOOK, 1).passive(),
@@ -48,7 +47,6 @@ fn bota_bug_meat_hook_roots_pudge_in_flight_instead_of_stunning_him() {
 
 /// Dota phases the hooked hero while it is dragged back. bota leaves it stunned only.
 #[test]
-#[ignore = "pv3 RED: W17 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_meat_hook_phases_its_dragged_target() {
     let (mut s, [pudge, sven]) = TestServer::arena([
         Seat::rad(HeroId::PUDGE).learn(Ab::MEAT_HOOK, 1).passive(),
@@ -67,7 +65,6 @@ fn bota_bug_meat_hook_phases_its_dragged_target() {
 /// caught. Dota leaves it at the latch point on the next tick; bota's first drag step jumps it
 /// 161 units, three ticks of hook travel at once.
 #[test]
-#[ignore = "pv3 RED: W17 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_meat_hook_drag_starts_without_a_jump() {
     let (mut s, [pudge, sven]) = TestServer::arena([
         Seat::rad(HeroId::PUDGE).learn(Ab::MEAT_HOOK, 1).passive(),

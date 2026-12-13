@@ -393,29 +393,29 @@ impl World {
             let _ = self.cast_spell(on, neutral, level, back);
         } else if ability_id == bota_proto::AbilityId::NIGHTMARE {
             self.reflect_nightmare(caster, on, level, back);
-        } else if ability_id == bota_proto::AbilityId::FIENDS_GRIP {
-            self.reflect_fiends_grip(caster, on, level);
         } else if ability_id == bota_proto::AbilityId::SOLAR_BIND {
             self.reflect_solar_bind(on, caster, level);
         } else if let Some(hooks) = crate::game::ability_hooks(ability_id) {
             let cast = (hooks.on_cast)(self, on, back);
-            self.maybe_duplicate_soulbind_ability(on, ability_id, level, back);
             if cast.is_some() {
                 self.open_instance_channel(id, on, ability_id, level, back);
             }
+            self.maybe_duplicate_soulbind_ability(on, ability_id, level, back);
         }
     }
 
     // ---- Cast instances (G-ARCH-8) ----
 
-    /// Records the copy `executor` casts of `caster`'s `ability` at `level`, with `caster`'s
-    /// upgrades and talents as they stand now: the copy reads them wherever it lands.
-    fn open_reflected_cast(
+    /// Records a secondary cast (reflected or Soulbound) with its caster's upgrades and talents.
+    #[allow(clippy::too_many_arguments)]
+    fn open_cast_instance(
         &mut self,
         caster: Entity,
         executor: Entity,
         ability: bota_proto::AbilityId,
         level: u8,
+        role: CastRole,
+        upgrades: CasterUpgrades,
         debuff_amp_pct: i16,
     ) -> u32 {
         let instances = &self.item_wave_c.cast_instances;
@@ -429,20 +429,154 @@ impl World {
             .map(|instance| instance.id)
             .max()
             .map_or(1, |top| top + 1);
-        let upgrades = self.caster_upgrades(caster);
         self.item_wave_c.cast_instances.push(CastInstance {
             id,
             caster,
             executor,
             ability,
             level,
-            role: CastRole::Reflected,
+            role,
             upgrades,
             debuff_amp_pct,
             carriers: Vec::new(),
             channel: None,
         });
         id
+    }
+
+    /// Records the copy `executor` casts of `caster`'s `ability` at `level`, with `caster`'s
+    /// upgrades and talents as they stand now: the copy reads them wherever it lands.
+    fn open_reflected_cast(
+        &mut self,
+        caster: Entity,
+        executor: Entity,
+        ability: bota_proto::AbilityId,
+        level: u8,
+        debuff_amp_pct: i16,
+    ) -> u32 {
+        let upgrades = self.caster_upgrades(caster);
+        self.open_cast_instance(
+            caster,
+            executor,
+            ability,
+            level,
+            CastRole::Reflected,
+            upgrades,
+            debuff_amp_pct,
+        )
+    }
+
+    /// Executes a Grimstroke Soulbind duplicate as its own [`CastInstance`] so channels and
+    /// tracking missiles coexist with the primary cast without cancelling each other.
+    pub(crate) fn cast_soulbound_ability(
+        &mut self,
+        executor: Entity,
+        ability: bota_proto::AbilityId,
+        level: u8,
+        partner: Target,
+    ) {
+        let parent = self
+            .item_wave_c
+            .executing
+            .last()
+            .and_then(|&id| self.cast_instance(id))
+            .filter(|instance| {
+                instance.role == CastRole::Reflected || instance.caster != instance.executor
+            });
+        let (caster, upgrades, debuff_amp_pct) = match parent {
+            Some(instance) => (instance.caster, instance.upgrades, instance.debuff_amp_pct),
+            None => (executor, self.caster_upgrades(executor), 0),
+        };
+        let id = self.open_cast_instance(
+            caster,
+            executor,
+            ability,
+            level,
+            CastRole::Soulbound,
+            upgrades,
+            debuff_amp_pct,
+        );
+        let _ = self.run_cast_instance(id, CastMoment::Cast, |world| {
+            let applied = world.apply_ability_cast(executor, ability, level, partner);
+            if applied.is_some() {
+                world.open_instance_channel(id, executor, ability, level, partner);
+            }
+        });
+        if self.channel_held(executor)
+            && self
+                .cast_instance(id)
+                .is_some_and(|instance| instance.channel.is_some())
+        {
+            self.close_instance_channel(id);
+            if let Some(hooks) = crate::game::ability_hooks(ability) {
+                let _ = self.run_cast_instance(id, CastMoment::Later, |world| {
+                    (hooks.on_cancel)(world, executor, partner);
+                });
+            }
+        }
+        self.prune_cast_instances();
+    }
+
+    /// The running [`CastInstance`] id (`0` for a primary cast).
+    pub(crate) fn current_cast_instance(&self) -> u32 {
+        self.item_wave_c.executing.last().copied().unwrap_or(0)
+    }
+
+    /// Whether the currently executing cast is a reflected copy (either at cast time or later
+    /// during its channel / projectile impact).
+    pub(crate) fn running_reflected_cast(&self) -> bool {
+        self.item_wave_c.reflecting
+            || self
+                .item_wave_c
+                .executing
+                .last()
+                .and_then(|&id| self.cast_instance(id))
+                .is_some_and(|instance| {
+                    instance.role == CastRole::Reflected || instance.caster != instance.executor
+                })
+    }
+
+    /// Whether `entity` is actively channelling any secondary (reflected or Soulbound) cast
+    /// instance.
+    pub(crate) fn holds_instance_channel(&self, entity: Entity) -> bool {
+        self.item_wave_c
+            .cast_instances
+            .iter()
+            .any(|instance| instance.executor == entity && instance.channel.is_some())
+    }
+
+    /// Whether `entity` is actively channelling a reflected cast instance.
+    pub(crate) fn holds_reflected_channel(&self, entity: Entity) -> bool {
+        self.item_wave_c.cast_instances.iter().any(|instance| {
+            instance.executor == entity
+                && instance.role == CastRole::Reflected
+                && instance.channel.is_some()
+        })
+    }
+
+    /// Cancels all active [`CastInstance`] channels executed by `entity` except `keep_id`.
+    pub(crate) fn cancel_instance_channels_except(&mut self, entity: Entity, keep_id: u32) {
+        let ids: Vec<(u32, bota_proto::AbilityId, Target)> = self
+            .item_wave_c
+            .cast_instances
+            .iter()
+            .filter_map(|instance| {
+                let channel = instance.channel?;
+                (instance.executor == entity && instance.id != keep_id).then_some((
+                    instance.id,
+                    instance.ability,
+                    channel.target,
+                ))
+            })
+            .collect();
+        for (id, ability, target) in ids {
+            self.close_instance_channel(id);
+            if let Some(hooks) = crate::game::ability_hooks(ability) {
+                let _ = self.run_cast_instance(id, CastMoment::Later, |world| {
+                    (hooks.on_cancel)(world, entity, target);
+                });
+            }
+        }
     }
 
     /// `caster`'s Scepter, Shard and talents as they stand now.
@@ -486,7 +620,11 @@ impl World {
     fn borrowed_upgrades(&self, hero: Entity) -> Option<CasterUpgrades> {
         let &id = self.item_wave_c.executing.last()?;
         self.cast_instance(id)
-            .filter(|instance| instance.executor == hero && instance.role != CastRole::Primary)
+            .filter(|instance| {
+                instance.executor == hero
+                    && (instance.role == CastRole::Reflected
+                        || instance.caster != instance.executor)
+            })
             .map(|instance| instance.upgrades)
     }
 
@@ -567,7 +705,8 @@ impl World {
             instance.level,
             instance.upgrades,
         );
-        let copy = instance.role != CastRole::Primary;
+        let reflected = instance.role == CastRole::Reflected;
+        let borrow_book = reflected || instance.caster != instance.executor;
         let debuff_amp_pct = instance.debuff_amp_pct;
         assert!(
             self.item_wave_c.executing.len() < MAX_RUNNING_CASTS,
@@ -580,15 +719,15 @@ impl World {
             state.echo_cast,
             state.reflect_debuff_amp_pct,
         );
-        if copy && (moment == CastMoment::Cast || debuff_amp_pct != 0) {
+        if reflected && (moment == CastMoment::Cast || debuff_amp_pct != 0) {
             state.reflecting = true;
             state.reflect_debuff_amp_pct = debuff_amp_pct;
         }
-        if copy && moment == CastMoment::Cast {
+        if reflected && moment == CastMoment::Cast {
             state.echo_cast = true;
         }
         state.executing.push(id);
-        let lent = copy
+        let lent = borrow_book
             .then(|| self.lend_book(executor, ability, level, upgrades))
             .flatten();
         let result = run(self);
@@ -668,10 +807,19 @@ impl World {
             auto_cast: false,
         };
         let ticks = self.ability_channel_duration(executor, state, target);
+        if ticks == 0 {
+            return;
+        }
+        let is_reflected = self
+            .cast_instance(id)
+            .is_some_and(|instance| instance.role == CastRole::Reflected);
+        if is_reflected {
+            self.cancel_action_except(executor, id);
+            self.order_cast_off(executor);
+            self.set_order(executor, crate::game::UnitOrder::Stand);
+        }
         let ends_at = self.tick.saturating_add(ticks);
-        if ticks > 0
-            && let Some(instance) = self.cast_instance_mut(id)
-        {
+        if let Some(instance) = self.cast_instance_mut(id) {
             instance.channel = Some(InstanceChannel {
                 target,
                 ends_at,
@@ -696,6 +844,28 @@ impl World {
         self.prune_cast_instances();
     }
 
+    fn instance_channel_interrupted(&self, entity: Entity, ability: bota_proto::AbilityId) -> bool {
+        if !self.alive(entity)
+            || self.is_out_of_world(entity)
+            || self.is_cycloned(entity)
+            || self.is_skewering(entity)
+        {
+            return true;
+        }
+        let oo_in_duel = self.can_cast_overwhelming_odds_in_duel(entity, ability);
+        let mut ctrl = self.action_control(entity);
+        ctrl.held = self.channel_held(entity);
+        ctrl.silenced = !oo_in_duel && self.channel_silence_blocks(entity, ability);
+        if oo_in_duel {
+            ctrl.taunted = false;
+        }
+        if ability_def(ability).is_some_and(|def| def.root_disables()) {
+            ctrl.interrupts_movement_ability_channel()
+        } else {
+            ctrl.interrupts_ability_channel()
+        }
+    }
+
     /// One tick of the channel the cast `id` holds: its ability's hooks run it on the executor's
     /// body as they run a channel of its own, and end it when it runs out, when the executor
     /// falls or is held, or when the hook lets go.
@@ -712,11 +882,9 @@ impl World {
             return;
         };
         let target = channel.target;
-        let interrupted = !self.alive(executor) || self.channel_held(executor);
-        let end = if channel.ticked && interrupted {
+        let interrupted = self.instance_channel_interrupted(executor, ability);
+        let end = if interrupted {
             Some(ChannelEnd::Interrupted)
-        } else if self.tick >= channel.ends_at {
-            Some(ChannelEnd::Completed)
         } else {
             let holds = self
                 .run_cast_instance(id, CastMoment::Later, |world| {
@@ -732,16 +900,22 @@ impl World {
             if let Some(held) = self.cast_instance_mut(id).and_then(|i| i.channel.as_mut()) {
                 held.ticked = true;
             }
-            (!holds || interrupted).then_some(ChannelEnd::Interrupted)
+            if !holds {
+                Some(ChannelEnd::Interrupted)
+            } else if self.tick >= channel.ends_at {
+                Some(ChannelEnd::Completed)
+            } else {
+                None
+            }
         };
         let Some(end) = end else {
             return;
         };
+        self.close_instance_channel(id);
         self.run_cast_instance(id, CastMoment::Later, |world| match end {
             ChannelEnd::Interrupted => (hooks.on_cancel)(world, executor, target),
             ChannelEnd::Completed => (hooks.on_complete)(world, executor, target),
         });
-        self.close_instance_channel(id);
     }
 
     fn close_instance_channel(&mut self, id: u32) {

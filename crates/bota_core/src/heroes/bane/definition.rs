@@ -53,12 +53,19 @@ const EFFECTS: &[EffectDef] = &[
     effect!(dispellable_debuff, BANE_ENFEEBLE)
         .with_stat(stats::enfeeble)
         .with_tick_schedule(crate::TickSchedule::ImmediateNoFinal),
-    effect!(dispellable_debuff, BANE_NIGHTMARE_INVULN),
-    effect!(dispellable_debuff, BANE_NIGHTMARE),
+    effect!(dispellable_debuff, BANE_NIGHTMARE_INVULN)
+        .with_states(crate::StateRow::always(crate::State::INVULNERABLE)),
+    effect!(dispellable_debuff, BANE_NIGHTMARE).with_states(crate::StateRow::always(
+        crate::State::STUNNED
+            .union(crate::State::ROOTED)
+            .union(crate::State::DISARMED)
+            .union(crate::State::PHASED),
+    )),
     EffectDef {
         strong_dispellable: true,
         per_source: true,
         ..effect!(debuff, BANE_FIENDS_GRIP)
+            .with_states(crate::StateRow::always(crate::State::STUNNED))
     },
     EffectDef {
         harmful: true,

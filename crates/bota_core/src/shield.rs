@@ -35,6 +35,8 @@ pub enum CastRole {
     Primary,
     /// The copy a reflecting shield sends back: its wearer casts it at the original caster.
     Reflected,
+    /// The copy Grimstroke's Soulbind duplicates onto the bound partner.
+    Soulbound,
 }
 
 impl CastRole {
@@ -42,7 +44,7 @@ impl CastRole {
     #[must_use]
     pub const fn depth(self) -> u8 {
         match self {
-            Self::Primary => 0,
+            Self::Primary | Self::Soulbound => 0,
             Self::Reflected => 1,
         }
     }
