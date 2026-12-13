@@ -609,3 +609,36 @@ fn ice_spire_slows_enemies_near_it_by_its_movement_slow() {
         .move_speed
         .assert_near(slowed(walk, slow), Fixed::ONE);
 }
+
+/// Lich Frost Shield restores `1` pip per pulse to Ice Spire (fixed in Dota 7.42a).
+#[test]
+fn lich_frost_shield_heals_ice_spire_pip() {
+    let (mut s, [lich, drow]) = TestServer::arena([
+        Seat::rad(HeroId::LICH)
+            .level(6)
+            .learn(Ab::FROST_SHIELD, 1)
+            .shard()
+            .no_auto_attack(),
+        Seat::dire(HeroId::DROW_RANGER).east(540),
+    ])
+    .build();
+    s.hero(drow).disarm_self(0.05.s());
+    s.hero(lich)
+        .cast_on(Ab::ICE_SPIRE, arena_east(320))
+        .until_cast();
+    let spire = s.summoned(lich, Ab::ICE_SPIRE, "npc_dota_lich_ice_spire", 0);
+    let full = s.observe(spire).hp;
+    s.observe(spire).health_fraction.assert_eq(Fixed::ONE);
+    s.hero(drow).attack(spire);
+    s.wait_health_decrease(spire, full);
+    s.hero(drow).stop();
+    // The data gives four hero attacks (16 creep attacks), so one removes a quarter.
+    s.observe(spire)
+        .health_fraction
+        .assert_eq(Fixed::from_ratio(3, 4));
+    s.hero(lich)
+        .cast_on(Ab::FROST_SHIELD, spire)
+        .until_effect(spire, Ef::LICH_FROST_SHIELD);
+    s.advance(2.s());
+    s.observe(spire).health_fraction.assert_eq(Fixed::ONE);
+}
