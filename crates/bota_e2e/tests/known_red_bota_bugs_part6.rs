@@ -689,7 +689,6 @@ fn bota_bug_scepter_shadow_strike_requires_a_point_order() {
 /// Dota starts Liquid Ice's cooldown when the empowered attack is released.
 /// `crates/bota_server/src/game/systems/jakiro.rs:187` spends it at the order's execution.
 #[test]
-#[ignore = "pv3 RED: W19 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_liquid_ice_waits_for_attack_windup_before_cooldown() {
     let (mut s, [jakiro, sven]) = TestServer::arena([
         Seat::rad(HeroId::JAKIRO)

@@ -168,12 +168,15 @@ impl World {
     }
 
     /// Whether an entity is disarmed: it cannot begin a swing.
-    /// Ghost Form, other ethereal effects, and secondary (reflected or Soulbound) channels also
-    /// disarm (Dota 7.42a build 6997).
+    /// Ghost Form, other ethereal effects (except Centaur's Hitch a Ride cart, where the passenger
+    /// remains attack-immune yet able to attack normally), and secondary (reflected or Soulbound)
+    /// channels also disarm (Dota 7.42a build 6997).
     pub fn disarmed(&self, entity: Entity) -> bool {
         self.demo_hidden.contains(entity)
             || self.controlled(entity, bota_core::Control::Disarm)
-            || (self.attack_immune(entity) && !self.can_attack_ethereal(entity))
+            || (self.attack_immune(entity)
+                && !self.can_attack_ethereal(entity)
+                && !self.cart_only_ethereal(entity))
             || self.beyond_attack_leash(entity)
             || self.holds_instance_channel(entity)
     }

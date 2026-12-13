@@ -44,10 +44,18 @@ const EFFECTS: &[EffectDef] = &[
     effect!(buff, HOOF_STOMP_WINDUP),
     effect!(buff, DOUBLE_EDGE_BUFF).with_stat(stats::double_edge_buff),
     effect!(dispellable_debuff, DOUBLE_EDGE_SLOW).with_stat(stats::double_edge_slow),
-    effect!(buff, CENTAUR_STAMPEDE),
+    effect!(buff, CENTAUR_STAMPEDE)
+        .with_states(crate::StateRow::always(crate::State::PHASED)),
     effect!(dispellable_debuff, CENTAUR_STAMPEDE_SLOW).with_stat(stats::stampede_slow),
     effect!(buff, CENTAUR_WORK_HORSE),
-    effect!(buff, CENTAUR_CART).with_stat(stats::cart),
+    effect!(buff, CENTAUR_CART)
+        .with_stat(stats::cart)
+        .with_states(crate::StateRow::always(
+            crate::State::INVULNERABLE
+                .union(crate::State::ROOTED)
+                .union(crate::State::ETHEREAL)
+                .union(crate::State::PHASED),
+        )),
 ];
 
 hero_entry!(

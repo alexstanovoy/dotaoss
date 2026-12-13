@@ -109,7 +109,6 @@ fn bota_bug_airborne_torrent_victim_is_phased() {
 
 /// Walrus PUNCH! disables unit collision on its victim during the airborne stun.
 #[test]
-#[ignore = "pv3 RED: W19 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_airborne_walrus_punch_victim_is_phased() {
     let (mut s, [tusk, sven]) = TestServer::arena([
         Seat::rad(HeroId::TUSK)

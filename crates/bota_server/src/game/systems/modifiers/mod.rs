@@ -181,6 +181,7 @@ impl World {
             }
             _ => {}
         }
+        self.on_centaur_modifier_removed(unit, removed, reason);
     }
 
     /// Deducts remaining Soul Ring temporary mana on any non-teardown removal (natural expiry,

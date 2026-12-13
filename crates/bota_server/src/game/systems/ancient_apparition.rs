@@ -695,7 +695,9 @@ impl World {
             if hail.shard_stun_ticks > 0 && self.alive(victim) {
                 self.apply_ability_stat_mod(
                     victim,
-                    Mk::state(Ef::COLD_FEET_FREEZE, ModFlags::STUNNED),
+                    Mk::Marker {
+                        effect: Ef::COLD_FEET_FREEZE,
+                    },
                     Some(hail.owner),
                     Ab::COLD_FEET,
                     Some(hail.shard_stun_ticks),
@@ -791,7 +793,9 @@ impl World {
                 });
                 self.apply_ability_stat_mod(
                     target,
-                    Mk::state(Ef::COLD_FEET_FREEZE, ModFlags::STUNNED),
+                    Mk::Marker {
+                        effect: Ef::COLD_FEET_FREEZE,
+                    },
                     caster,
                     Ab::COLD_FEET,
                     Some(stun_ticks),
@@ -854,7 +858,8 @@ impl World {
                 damage_amp_bp,
                 ..
             } => {
-                if let Some((pool, stat)) = self.health.get(target).zip(self.stats.get(target))
+                if !self.ice_blast_shatter_spared(target)
+                    && let Some((pool, stat)) = self.health.get(target).zip(self.stats.get(target))
                     && let Some(shatter) = ice_blast_shatter(
                         target,
                         pool.hp,
@@ -884,10 +889,34 @@ impl World {
         }
     }
 
-    /// Applies Bone Chill innate stacks on ability damage.
+    /// Whether a death-preventing state (Shallow Grave, Battle Trance, Wraith Delay, or an
+    /// immortal floor) currently keeps `target` from shattering to Ice Blast.
+    fn ice_blast_shatter_spared(&self, target: Entity) -> bool {
+        self.modifiers.get(target).is_some_and(|m| {
+            m.active().any(|h| {
+                matches!(h.kind, Mk::WraithDelay { .. })
+                    || h.kind.effect_id() == Ef::SHALLOW_GRAVE
+                    || h.kind.effect_id() == Ef::BATTLE_TRANCE
+                    || (h.kind.effect_id() == Ef::NOTHL_PROJECTION_BODY
+                        && h.source.is_some_and(|soul| {
+                            self.modifiers.get(soul).is_some_and(|sm| {
+                                sm.active()
+                                    .any(|sh| sh.kind.effect_id() == Ef::SHALLOW_GRAVE)
+                            })
+                        }))
+            })
+        }) || self.kind.get(target).is_some_and(|k| {
+            bota_core::kind_def(*k).minimum_health_bp > 0
+                || (self.immortal_structures && bota_core::kind_def(*k).structure)
+                || (self.immortal_heroes && *k == bota_proto::UnitKind::Hero)
+        })
+    }
+
+    /// Applies Bone Chill innate stacks on Magical non-removal ability damage
+    /// (Dota 7.42a build 6997: Pure HP-removal Ice Blast shatter never stacks Bone Chill).
     pub(crate) fn on_damage_ancient_apparition(&mut self, felt: &[Landed]) {
         for blow in felt {
-            if blow.dealt <= 0 {
+            if blow.dealt <= 0 || blow.removal || blow.kind != Dk::Magical {
                 continue;
             }
             let Some(caster) = blow.source else {

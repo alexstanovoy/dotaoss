@@ -55,8 +55,18 @@ impl World {
         let cooldown = self.ability_cooldown(entity, ability.id, ability.level);
         // Phase 1: Pre-effect Nether Ward zap — spend mana and resolve ward hits before the
         // spell effect fires; if the zap kills the caster, put on cooldown and abort (`C21`).
+        let plan = bota_core::cast_plan::cast_plan(def);
+        let edge = match plan.class {
+            bota_core::cast_plan::CastClass::AttackModifier => {
+                bota_core::cast_plan::At::AttackRelease
+            }
+            _ => bota_core::cast_plan::At::CastPoint,
+        };
         let mut pre_paid_mana = None;
-        if cost > 0 && !self.has_blood_magic(entity) && self.has_enemy_nether_ward_in_range(entity)
+        if plan.pays == edge
+            && cost > 0
+            && !self.has_blood_magic(entity)
+            && self.has_enemy_nether_ward_in_range(entity)
         {
             pre_paid_mana = Some(self.spend_mana(entity, Fixed::from_int(cost)));
             self.on_ability_mana_spent_glacial_guard(entity, cost);

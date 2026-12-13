@@ -779,9 +779,7 @@ fn default_pierces_immunity(
         }
         ModifierKind::Spell { ability, .. } => bota_core::ability_def(ability.id())
             .is_some_and(|d| d.pierces != bota_core::Pierces::No),
-        ModifierKind::Stunned
-        | ModifierKind::Rooted
-        | ModifierKind::Disarmed
+        ModifierKind::Marker { .. }
         | ModifierKind::Control { .. }
         | ModifierKind::AstralStepMark { .. }
         | ModifierKind::StatMod { .. }

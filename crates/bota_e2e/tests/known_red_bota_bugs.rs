@@ -213,7 +213,6 @@ fn bota_bug_ringmaster_tame_the_beasts_fear_sets_phased() {
 ///   30x/sec and draining ~22 Strength.
 /// - Root cause: `crates/bota_server/src/game/systems/ancient_apparition.rs:881-891,907-969`.
 #[test]
-#[ignore = "pv3 RED: W19 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_shallow_grave_ice_blast_shatter_bone_chill_stack_spam() {
     let (mut s, [dazzle, sven, aa]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_dazzle"))
@@ -694,7 +693,6 @@ fn bota_bug_void_spirit_dissimilate_status_flags() {
 /// - `bota`: omits `debuff_immune` and `muted`, and sets `invisible=true`.
 /// - Root cause: `crates/bota_server/src/game/systems/tusk.rs` + `stats.rs:3653`.
 #[test]
-#[ignore = "pv3 RED: W19 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_tusk_snowball_sets_debuff_immune_and_muted_not_invisible() {
     let (mut s, [tusk, axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_tusk"))

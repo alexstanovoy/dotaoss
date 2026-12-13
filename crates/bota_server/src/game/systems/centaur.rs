@@ -50,8 +50,25 @@ impl World {
         self.centaur.carts.iter().any(|c| c.passenger == unit)
     }
 
-    /// Q — Hoof Stomp: begins a 0.5s wind-up (allowing movement while disarmed) that detonates
-    /// at the caster's position for AoE Magical damage and Strong-dispellable stun.
+    /// Whether `unit`'s attack-immunity comes solely from riding Centaur's Hitch a Ride cart,
+    /// where the passenger remains able to attack normally (Dota 7.42a build 6997).
+    pub(crate) fn cart_only_ethereal(&self, unit: Entity) -> bool {
+        if !self.is_cart_passenger(unit) {
+            return false;
+        }
+        let immune = self.is_debuff_immune(unit);
+        !self.modifiers.get(unit).is_some_and(|mods| {
+            mods.working(immune).any(|held| {
+                held.kind.effect_id() != Ef::CENTAUR_CART
+                    && (held.kind.held_states().contains(bota_core::State::ETHEREAL)
+                        || crate::game::checked_item_modifier(held.kind)
+                            .is_some_and(|t| t.flags.has(ModFlags::ETHEREAL)))
+            })
+        })
+    }
+
+    /// Q — Hoof Stomp: begins a 0.5s wind-up (allowing movement without disarming; Dota 7.42a
+    /// build 6997) that pays its mana and detonates at the caster's position when the stomp lands.
     pub(crate) fn cast_hoof_stomp(&mut self, caster: Entity, level: usize) -> bool {
         let Some(side) = self.team.get(caster).copied() else {
             return false;
@@ -68,10 +85,13 @@ impl World {
             .lv_ticks(caster, &HOOF_STOMP_V.stun_duration, level)
             .max(1);
         let amp = self.outgoing_spell_amp_bp(Some(caster), Dk::Magical);
+        let mana_cost = self.ability_mana_cost(caster, Ab::HOOF_STOMP, (level + 1) as u8);
 
         self.apply_ability_stat_mod(
             caster,
-            Mk::state(Ef::HOOF_STOMP_WINDUP, ModFlags::DISARMED),
+            Mk::Marker {
+                effect: Ef::HOOF_STOMP_WINDUP,
+            },
             Some(caster),
             Ab::HOOF_STOMP,
             Some(u32::from(windup_ticks)),
@@ -89,6 +109,7 @@ impl World {
             damage,
             stun_ticks,
             damage_amp_bp: amp,
+            mana_cost,
         });
         true
     }
@@ -328,17 +349,20 @@ impl World {
     }
 
     /// Scepter — Work Horse: grants Centaur a self-only Stampede buff using Stampede's duration.
+    /// Its cooldown starts when [`Ef::CENTAUR_WORK_HORSE`] ends (Dota 7.42a build 6997).
     pub(crate) fn cast_work_horse(&mut self, caster: Entity) -> bool {
         let Some(side) = self.team.get(caster).copied() else {
             return false;
         };
-        if !self.alive(caster) {
+        if !self.alive(caster) || self.wears_effect(caster, Ef::CENTAUR_WORK_HORSE) {
             return false;
         }
         let duration = self.lv_ticks(caster, &WORK_HORSE_V.duration, 0).max(1);
         self.apply_ability_mod(
             caster,
-            Mk::state(Ef::CENTAUR_WORK_HORSE, ModFlags::NONE),
+            Mk::Marker {
+                effect: Ef::CENTAUR_WORK_HORSE,
+            },
             Some(caster),
             Ab::WORK_HORSE,
             Some(duration),
@@ -349,6 +373,30 @@ impl World {
             .max(1);
         self.start_stampede(caster, side, stampede_lvl, stampede_dur, true);
         true
+    }
+
+    /// Starts Work Horse's cooldown once its cart buff ends (except on hero reset/teardown).
+    pub(super) fn on_centaur_modifier_removed(
+        &mut self,
+        unit: Entity,
+        removed: &crate::game::Modifier,
+        reason: RemovalReason,
+    ) {
+        if removed.kind.effect_id() != Ef::CENTAUR_WORK_HORSE || reason == RemovalReason::Teardown {
+            return;
+        }
+        let Some((at, level)) = self.abilities.get(unit).and_then(|book| {
+            book.slots
+                .iter()
+                .enumerate()
+                .find_map(|(at, slot)| (slot.id == Ab::WORK_HORSE).then_some((at, slot.level)))
+        }) else {
+            return;
+        };
+        if level > 0 {
+            let cooldown = self.ability_cooldown(unit, Ab::WORK_HORSE, level);
+            self.set_ability_cooldown(unit, at, Ab::WORK_HORSE, Some(cooldown));
+        }
     }
 
     fn start_stampede(
@@ -420,10 +468,7 @@ impl World {
         for runner in runners {
             self.apply_ability_stat_mod(
                 runner,
-                Mk::state(
-                    Ef::CENTAUR_STAMPEDE,
-                    ModFlags::PHASED.and(ModFlags::UNSLOWABLE),
-                ),
+                Mk::state(Ef::CENTAUR_STAMPEDE, ModFlags::UNSLOWABLE),
                 Some(caster),
                 Ab::STAMPEDE,
                 Some(duration),
@@ -474,7 +519,7 @@ impl World {
 
         self.apply_ability_mod(
             ally,
-            Mk::stat_mod(Ef::CENTAUR_CART, ride, ModFlags::INVULNERABLE),
+            Mk::stat_mod(Ef::CENTAUR_CART, ride, ModFlags::NONE),
             Some(caster),
             Ab::CENTAUR_MOUNT,
             Some(duration),
@@ -566,6 +611,10 @@ impl World {
             self.remove_stat_modifiers_where(s.owner, RemovalReason::Consumed, |h| {
                 h.kind.effect_id() == Ef::HOOF_STOMP_WINDUP
             });
+            self.pay_deferred_cast_mana(s.owner, s.mana_cost);
+            if !self.alive(s.owner) {
+                continue;
+            }
             let Some(pos) = self.pos(s.owner) else {
                 continue;
             };

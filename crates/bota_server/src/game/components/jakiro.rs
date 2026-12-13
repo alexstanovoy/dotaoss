@@ -81,6 +81,8 @@ pub struct PendingDoubleTrouble {
     pub target: Entity,
     pub ticks_left: u16,
     pub damage_scale_bp: u16,
+    /// Ability slot index when a manual Liquid Frost cast rides this second head.
+    pub manual_liquid_ice: Option<u8>,
 }
 
 /// Match-scoped Jakiro runtime state. Emits zero bytes to `StateHash` when empty.
