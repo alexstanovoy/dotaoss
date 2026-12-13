@@ -227,10 +227,8 @@ fn bota_bug_scepter_enchant_totem_requires_a_targeted_order() {
 }
 
 /// Dota phases the first hero carried by Spear of Mars during the flight.
-/// `crates/bota_server/src/game/systems/mars.rs:570` applies only `STUNNED` to that hero.
 /// Rule class is forced-movement collision.
 #[test]
-#[ignore = "pv3 RED: W13 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_spear_of_mars_phases_the_hero_it_carries() {
     let (mut s, [mars, axe]) = TestServer::arena([
         Seat::rad(HeroId::MARS).learn(Ab::MARS_SPEAR, 1).passive(),

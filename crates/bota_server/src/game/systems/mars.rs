@@ -258,7 +258,7 @@ impl World {
             Mk::stat_mod(
                 Ef::MARS_BULWARK_ACTIVE,
                 self.laid_stat(Ef::MARS_BULWARK_ACTIVE, caster, level).delta,
-                ModFlags::DISARMED.and(ModFlags::PHASED),
+                ModFlags::NONE,
             ),
             Some(caster),
             Ab::BULWARK,
@@ -558,7 +558,9 @@ impl World {
                     sp.skewered.push(other);
                     self.apply_ability_mod(
                         other,
-                        Mk::state(Ef::MARS_SPEAR_IMPALE, ModFlags::STUNNED),
+                        Mk::Marker {
+                            effect: Ef::MARS_SPEAR_IMPALE,
+                        },
                         Some(sp.owner),
                         Ab::MARS_SPEAR,
                         None,
@@ -678,10 +680,9 @@ impl World {
             if impale && self.alive(v) {
                 self.apply_ability_mod(
                     v,
-                    Mk::state(
-                        Ef::MARS_SPEAR_STUN,
-                        ModFlags::STUNNED.and(ModFlags::REVEALED),
-                    ),
+                    Mk::Marker {
+                        effect: Ef::MARS_SPEAR_STUN,
+                    },
                     Some(sp.owner),
                     Ab::MARS_SPEAR,
                     Some(sp.stun_ticks),
