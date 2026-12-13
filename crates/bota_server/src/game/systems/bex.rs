@@ -272,10 +272,23 @@ impl World {
     /// Whether Bex's own kit (cone Shriek, Howling Mass rolling, or Eldritch Grasp pull)
     /// drives `unit`'s movement instead of ordinary walking.
     pub(crate) fn bex_owns_movement(&self, unit: Entity) -> bool {
-        self.bex.shrieks.iter().any(|s| s.caster == unit && !s.radial)
+        self.bex
+            .shrieks
+            .iter()
+            .any(|s| s.caster == unit && !s.radial)
             || self.bex.howling_masses.iter().any(|m| m.caster == unit)
             || self.bex.grasp_pulls.iter().any(|p| p.victim == unit)
             || self.has_effect(unit, Ef::BEX_MADNESS_DEBUFF)
+    }
+
+    pub(crate) fn bex_allows_cast_facing(&self, unit: Entity) -> bool {
+        self.bex.howling_masses.iter().any(|m| m.caster == unit)
+            && !self
+                .bex
+                .shrieks
+                .iter()
+                .any(|s| s.caster == unit && !s.radial)
+            && !self.has_effect(unit, Ef::BEX_MADNESS_DEBUFF)
     }
 
     pub(crate) fn is_bex_shrieking(&self, caster: Entity) -> bool {
@@ -351,7 +364,10 @@ impl World {
             || self.kind.get(victim) != Some(&UnitKind::Hero)
             || self.wears_illusion(victim)
             || self.is_debuff_immune(victim)
-            || self.stats.get(victim).is_some_and(|s| s.invulnerable || s.out_of_world)
+            || self
+                .stats
+                .get(victim)
+                .is_some_and(|s| s.invulnerable || s.out_of_world)
         {
             return;
         }
@@ -375,36 +391,42 @@ impl World {
             .max(1) as u16;
 
         let already_mad = self.has_effect(victim, Ef::BEX_MADNESS_DEBUFF);
-        let (new_milli, hit_cap) = if let Some(rec) = self
-            .bex
-            .madness
-            .iter_mut()
-            .find(|r| r.victim == victim)
-        {
-            rec.caster = caster;
-            rec.decay_delay_ticks = delay_ticks;
-            rec.decay_acc_ms = 0;
-            let before = rec.stacks_milli;
-            rec.stacks_milli = (rec.stacks_milli + amount_milli).min(max_milli);
-            (rec.stacks_milli, !already_mad && before < max_milli && rec.stacks_milli >= max_milli)
-        } else {
-            if self.bex.madness.len() >= MAX_MADNESS_RECORDS {
-                self.bex.madness.remove(0);
-            }
-            let capped = amount_milli.min(max_milli);
-            self.bex.madness.push(MadnessRecord {
-                victim,
-                caster,
-                stacks_milli: capped,
-                decay_delay_ticks: delay_ticks,
-                decay_acc_ms: 0,
-                mad_attack_cd: 0,
-            });
-            (capped, !already_mad && capped >= max_milli)
-        };
+        let (new_milli, hit_cap) =
+            if let Some(rec) = self.bex.madness.iter_mut().find(|r| r.victim == victim) {
+                rec.caster = caster;
+                rec.decay_delay_ticks = delay_ticks;
+                rec.decay_acc_ms = 0;
+                let before = rec.stacks_milli;
+                rec.stacks_milli = (rec.stacks_milli + amount_milli).min(max_milli);
+                (
+                    rec.stacks_milli,
+                    !already_mad && before < max_milli && rec.stacks_milli >= max_milli,
+                )
+            } else {
+                if self.bex.madness.len() >= MAX_MADNESS_RECORDS {
+                    self.bex.madness.remove(0);
+                }
+                let capped = amount_milli.min(max_milli);
+                self.bex.madness.push(MadnessRecord {
+                    victim,
+                    caster,
+                    stacks_milli: capped,
+                    decay_delay_ticks: delay_ticks,
+                    decay_acc_ms: 0,
+                    mad_attack_cd: 0,
+                });
+                (capped, !already_mad && capped >= max_milli)
+            };
 
-        let display_stacks = ((new_milli + 500) / 1000).clamp(1, max_stacks) as u16;
-        self.sync_madness_tracker_modifier(caster, victim, display_stacks, u32::from(delay_ticks));
+        let display_stacks = (new_milli / 1000).clamp(1, max_stacks) as u16;
+        // Keep the tracker modifier alive slightly past `delay_ticks` so `tick_bex_madness` drives
+        // smooth decay to 0 without the modifier expiring prematurely on the exact delay tick.
+        self.sync_madness_tracker_modifier(
+            caster,
+            victim,
+            display_stacks,
+            u32::from(delay_ticks) + 15,
+        );
 
         if hit_cap {
             self.trigger_madness_debuff(caster, victim);
@@ -457,13 +479,7 @@ impl World {
             orders.current = UnitOrder::Stand;
             orders.pending = None;
         }
-        self.apply_ability_stat_mod(
-            victim,
-            kind,
-            Some(caster),
-            Ab::BEX_MADNESS,
-            Some(dur_ticks),
-        );
+        self.apply_ability_stat_mod(victim, kind, Some(caster), Ab::BEX_MADNESS, Some(dur_ticks));
         self.ensure_stats(victim);
     }
 
@@ -509,7 +525,14 @@ impl World {
             let bonus_magic = self.lv_int(rec.caster, &BEX_MADNESS_V.bonus_magic_damage, 0);
             if bonus_magic > 0 && !self.is_debuff_immune(on) {
                 let amp = self.outgoing_spell_amp_bp(Some(rec.caster), Dk::Magical);
-                self.push_spell_hit(Some(rec.caster), Ab::BEX_MADNESS, on, bonus_magic, Dk::Magical, amp);
+                self.push_spell_hit(
+                    Some(rec.caster),
+                    Ab::BEX_MADNESS,
+                    on,
+                    bonus_magic,
+                    Dk::Magical,
+                    amp,
+                );
             }
             if on != by && !self.foes(by, on) {
                 let spread = self.lv_int(rec.caster, &BEX_MADNESS_V.victim_madness_on_hit, 0);
@@ -618,7 +641,11 @@ impl World {
             .lv_ticks(glob.caster, &BEX_COSMIC_HORRORS_V.root_duration, glob.lvl)
             .max(1);
         let per_enemy = self
-            .lv_int(glob.caster, &BEX_COSMIC_HORRORS_V.horrors_per_hero, glob.lvl)
+            .lv_int(
+                glob.caster,
+                &BEX_COSMIC_HORRORS_V.horrors_per_hero,
+                glob.lvl,
+            )
             .max(1);
         let overshoot = self.lv_int(
             glob.caster,
@@ -648,22 +675,24 @@ impl World {
         };
 
         for victim in victims {
-            let debuff_immune = self.is_debuff_immune(victim);
-            if !debuff_immune {
-                if dmg > 0 {
-                    self.push_spell_hit(
-                        Some(glob.caster),
-                        Ab::BEX_COSMIC_HORRORS,
-                        victim,
-                        dmg,
-                        Dk::Magical,
-                        amp,
-                    );
-                }
-                self.apply_bex_madness(glob.caster, victim, mad * 1000, false);
+            if dmg > 0 {
+                self.push_spell_hit(
+                    Some(glob.caster),
+                    Ab::BEX_COSMIC_HORRORS,
+                    victim,
+                    dmg,
+                    Dk::Magical,
+                    amp,
+                );
             }
-            let root_kind = Mk::stat_mod(Ef::BEX_COSMIC_HORRORS_ROOTED, StatDelta::ZERO, ModFlags::NONE);
-            let root_ticks = self.resisted_ticks_on(victim, Some(glob.caster), root_kind, root_base);
+            self.apply_bex_madness(glob.caster, victim, mad * 1000, false);
+            let root_kind = Mk::stat_mod(
+                Ef::BEX_COSMIC_HORRORS_ROOTED,
+                StatDelta::ZERO,
+                ModFlags::NONE,
+            );
+            let root_ticks =
+                self.resisted_ticks_on(victim, Some(glob.caster), root_kind, root_base);
             self.apply_ability_stat_mod(
                 victim,
                 root_kind,
@@ -690,16 +719,26 @@ impl World {
 
     fn sample_secondary_horror_delay(&self, caster: Entity, lvl: usize, ordinal: u16) -> u16 {
         let min_t = self
-            .lv_ticks(caster, &BEX_COSMIC_HORRORS_V.secondary_projectile_time_min, lvl)
+            .lv_ticks(
+                caster,
+                &BEX_COSMIC_HORRORS_V.secondary_projectile_time_min,
+                lvl,
+            )
             .max(1);
         let max_t = self
-            .lv_ticks(caster, &BEX_COSMIC_HORRORS_V.secondary_projectile_time_max, lvl)
+            .lv_ticks(
+                caster,
+                &BEX_COSMIC_HORRORS_V.secondary_projectile_time_max,
+                lvl,
+            )
             .max(min_t);
         if max_t == min_t {
             return min_t as u16;
         }
         let span = max_t - min_t + 1;
-        let mut stream = self.rng.for_spell_choice(wire_id(caster), self.tick, ordinal);
+        let mut stream = self
+            .rng
+            .for_spell_choice(wire_id(caster), self.tick, ordinal);
         (stream.below(span) + min_t) as u16
     }
 
@@ -722,10 +761,16 @@ impl World {
         let mut target_hp = self
             .lv_int(proj.caster, &BEX_COSMIC_HORRORS_V.horror_health, proj.lvl)
             .max(1);
-        let mut target_dmg_min =
-            self.lv_int(proj.caster, &BEX_COSMIC_HORRORS_V.horror_damage_min, proj.lvl);
-        let _target_dmg_max =
-            self.lv_int(proj.caster, &BEX_COSMIC_HORRORS_V.horror_damage_max, proj.lvl);
+        let mut target_dmg_min = self.lv_int(
+            proj.caster,
+            &BEX_COSMIC_HORRORS_V.horror_damage_min,
+            proj.lvl,
+        );
+        let _target_dmg_max = self.lv_int(
+            proj.caster,
+            &BEX_COSMIC_HORRORS_V.horror_damage_max,
+            proj.lvl,
+        );
         let target_ms = self.lv_int(proj.caster, &BEX_COSMIC_HORRORS_V.horror_speed, proj.lvl);
         let target_as = self.lv_int(
             proj.caster,
@@ -798,7 +843,11 @@ impl World {
             .laid_stat(Ef::BEX_COSMIC_HORROR_BEHAVIOR, proj.caster, proj.lvl)
             .delta;
         let behavior = Modifier::new(
-            Mk::stat_mod(Ef::BEX_COSMIC_HORROR_BEHAVIOR, behavior_delta, ModFlags::NONE),
+            Mk::stat_mod(
+                Ef::BEX_COSMIC_HORROR_BEHAVIOR,
+                behavior_delta,
+                ModFlags::NONE,
+            ),
             Some(proj.caster),
             Some(Inflictor::Ability(Ab::BEX_COSMIC_HORRORS)),
             None,
@@ -863,7 +912,8 @@ impl World {
             let deg = ((i * 180) + stream.below(90) as i32) % 360;
             let angle = angle_from_degrees(deg);
             let dest = clamp_to_map(point_ahead(origin, angle, rules::units(dist)));
-            let delay = self.sample_secondary_horror_delay(horror.caster, horror.lvl, 16 + i as u16);
+            let delay =
+                self.sample_secondary_horror_delay(horror.caster, horror.lvl, 16 + i as u16);
             self.queue_horror_spawn(HorrorSpawnProj {
                 caster: horror.caster,
                 lvl: horror.lvl,
@@ -917,14 +967,18 @@ impl World {
             Some(u32::from(total)),
         );
 
-        let latch_delta = self.laid_stat(Ef::BEX_ELDRITCH_GRASP_LATCH, caster, lvl).delta;
+        let latch_delta = self
+            .laid_stat(Ef::BEX_ELDRITCH_GRASP_LATCH, caster, lvl)
+            .delta;
         let latch_dur = u32::from(total) + 6; // +0.2s buffer matching Dota 7029 `dur=3.20`
         let mut victims: Vec<Entity> = self
             .entities
             .iter()
             .filter(|&u| {
                 self.valid_spell_hit_enemy(side, u, false)
-                    && self.pos(u).is_some_and(|p| p.within(ally_pos, tentacle_range))
+                    && self
+                        .pos(u)
+                        .is_some_and(|p| p.within(ally_pos, tentacle_range))
             })
             .take(MAX_GRASP_VICTIMS)
             .collect();
@@ -1008,7 +1062,6 @@ impl World {
             Ab::BEX_SHRIEK,
             Some(u32::from(total)),
         );
-        let cd_end_tick = self.swap_ability_slot_in(caster, Ab::BEX_SHRIEK, Ab::BEX_SHRIEK_STOP);
         if self.bex.shrieks.len() >= MAX_SHRIEKS {
             self.bex.shrieks.remove(0);
         }
@@ -1021,8 +1074,8 @@ impl World {
             elapsed: 0,
             total,
             waves_fired: 0,
-            swapped: true,
-            cd_end_tick,
+            swapped: false,
+            cd_end_tick: 0,
         });
         true
     }
@@ -1031,7 +1084,12 @@ impl World {
         if !self.is_bex_shrieking(caster) {
             return false;
         }
-        self.end_bex_shriek(caster);
+        // Remove the shriek buff immediately; `tick_bex_shrieks` runs after `cast_settle` in the
+        // same tick and swaps `BEX_SHRIEK_STOP -> BEX_SHRIEK` restoring `BEX_SHRIEK`'s cooldown
+        // without `cast_settle` overwriting it with `BEX_SHRIEK_STOP`'s 0.5s cooldown.
+        self.remove_modifiers_where(caster, RemovalReason::Expired, |m| {
+            matches!(m.kind.effect_id(), Ef::BEX_SHRIEK | Ef::BEX_SHRIEK_RADIAL)
+        });
         true
     }
 
@@ -1050,7 +1108,12 @@ impl World {
                 matches!(m.kind.effect_id(), Ef::BEX_SHRIEK | Ef::BEX_SHRIEK_RADIAL)
             });
             if s.swapped {
-                self.swap_ability_slot_out(caster, Ab::BEX_SHRIEK_STOP, Ab::BEX_SHRIEK, s.cd_end_tick);
+                self.swap_ability_slot_out(
+                    caster,
+                    Ab::BEX_SHRIEK_STOP,
+                    Ab::BEX_SHRIEK,
+                    s.cd_end_tick,
+                );
             }
         }
     }
@@ -1084,7 +1147,11 @@ impl World {
         // Apply transform modifier (0.5s) and main Howling Mass modifier (duration + 0.5s).
         self.apply_ability_stat_mod(
             caster,
-            Mk::stat_mod(Ef::BEX_HOWLING_MASS_TRANSFORM, StatDelta::ZERO, ModFlags::NONE),
+            Mk::stat_mod(
+                Ef::BEX_HOWLING_MASS_TRANSFORM,
+                StatDelta::ZERO,
+                ModFlags::NONE,
+            ),
             Some(caster),
             Ab::BEX_HOWLING_MASS,
             Some(u32::from(transform_ticks)),
@@ -1119,7 +1186,6 @@ impl World {
             );
         }
 
-        let cd_end_tick = self.swap_ability_slot_in(caster, Ab::BEX_HOWLING_MASS, Ab::BEX_ENGORGE);
         if self.bex.howling_masses.len() >= MAX_HOWLING_MASSES {
             self.bex.howling_masses.remove(0);
         }
@@ -1136,8 +1202,8 @@ impl World {
             vel_y_milli: 0,
             move_goal: None,
             last_pos: pos,
-            swapped: true,
-            cd_end_tick,
+            swapped: false,
+            cd_end_tick: 0,
         });
         true
     }
@@ -1212,6 +1278,7 @@ impl World {
             .iter()
             .filter(|&u| {
                 self.valid_spell_hit_enemy(side, u, false)
+                    && !self.is_debuff_immune(u)
                     && self.pos(u).is_some_and(|p| p.within(pos, radius))
             })
             .take(MAX_ENGORGE_VICTIMS)
@@ -1289,6 +1356,15 @@ impl World {
     }
 
     fn disgorge_bex_engorge(&mut self, caster: Entity) {
+        self.disgorge_bex_engorge_at(caster, None, false);
+    }
+
+    fn disgorge_bex_engorge_at(
+        &mut self,
+        caster: Entity,
+        origin_override: Option<Vec2>,
+        keep_caster_mod: bool,
+    ) {
         let mut active = Vec::new();
         self.bex.engorges.retain(|e| {
             if e.caster == caster {
@@ -1301,10 +1377,14 @@ impl World {
         if active.is_empty() {
             return;
         }
-        self.remove_modifiers_where(caster, RemovalReason::Expired, |m| {
-            m.kind.effect_id() == Ef::BEX_ENGORGE
-        });
-        let origin = self.pos(caster).unwrap_or(Vec2::ZERO);
+        if !keep_caster_mod {
+            self.remove_modifiers_where(caster, RemovalReason::Expired, |m| {
+                m.kind.effect_id() == Ef::BEX_ENGORGE
+            });
+        }
+        let origin = origin_override
+            .or_else(|| self.pos(caster))
+            .unwrap_or(Vec2::ZERO);
         for eng in active {
             let dmg = self.lv_int(caster, &BEX_ENGORGE_V.engorge_damage, eng.lvl);
             let mad = self.lv_int(caster, &BEX_ENGORGE_V.engorge_madness, eng.lvl);
@@ -1313,8 +1393,11 @@ impl World {
                 .max(1);
             let kb_dist = self.lv_int(caster, &BEX_ENGORGE_V.knockback_enemy_distance, eng.lvl);
             let _kb_height = self.lv_int(caster, &BEX_ENGORGE_V.knockback_enemy_height, eng.lvl);
-            let angle_var =
-                self.lv_int(caster, &BEX_ENGORGE_V.knockback_enemy_angle_variance, eng.lvl);
+            let angle_var = self.lv_int(
+                caster,
+                &BEX_ENGORGE_V.knockback_enemy_angle_variance,
+                eng.lvl,
+            );
             let mag_var_milli = self
                 .lv(caster, &BEX_ENGORGE_V.knockback_magnitude_variance, eng.lvl)
                 .0;
@@ -1345,8 +1428,8 @@ impl World {
                         .wrapping_add(angle_from_degrees(deg_off).brads),
                 };
                 let dist = if mag_var_milli > 0 {
-                    let pct = 1000 - mag_var_milli / 2
-                        + stream.below(mag_var_milli.max(1) as u32) as i32;
+                    let pct =
+                        1000 - mag_var_milli / 2 + stream.below(mag_var_milli.max(1) as u32) as i32;
                     (i64::from(kb_dist) * i64::from(pct) / 1000).max(50) as i32
                 } else {
                     kb_dist
@@ -1370,8 +1453,12 @@ impl World {
                         / i64::from(kb_resisted.max(1)))
                     .max(1) as i32,
                 );
-                let mut push =
-                    self.push_from(caster, Inflictor::Ability(Ab::BEX_ENGORGE), [origin, aim], speed);
+                let mut push = self.push_from(
+                    caster,
+                    Inflictor::Ability(Ab::BEX_ENGORGE),
+                    [origin, aim],
+                    speed,
+                );
                 push.kind = PushKind::Displace;
                 self.start_forced_motion(victim, push);
 
@@ -1400,18 +1487,19 @@ impl World {
         if !self.has_scepter(caster) {
             return false;
         }
-        let Some((from, to, _)) =
-            self.validate_point_cast(caster, Ab::BEX_TENDRIL, target, None)
+        let Some((from, to, _)) = self.validate_point_cast(caster, Ab::BEX_TENDRIL, target, None)
         else {
             return false;
         };
         let speed = self
             .lv_int(caster, &BEX_TENDRIL_V.spawn_projectile_speed, 0)
             .max(1);
-        let dist_units = (isqrt64((to - from).length_squared()) / i64::from(Fixed::from_int(1).raw)) as i32;
-        let ticks = ((i64::from(dist_units) * i64::from(rules::TICKS_PER_SECOND) + i64::from(speed) - 1)
-            / i64::from(speed))
-        .max(1) as u16;
+        let dist_units =
+            (isqrt64((to - from).length_squared()) / i64::from(Fixed::from_int(1).raw)) as i32;
+        let ticks =
+            ((i64::from(dist_units) * i64::from(rules::TICKS_PER_SECOND) + i64::from(speed) - 1)
+                / i64::from(speed))
+            .max(1) as u16;
         if self.bex.tendril_spawns.len() >= MAX_TENDRIL_SPAWNS {
             self.bex.tendril_spawns.remove(0);
         }
@@ -1430,10 +1518,7 @@ impl World {
         };
         let aim = match target {
             Target::Pos(p) => p,
-            Target::Unit(id) => self
-                .of_wire(id)
-                .and_then(|u| self.pos(u))
-                .unwrap_or(origin),
+            Target::Unit(id) => self.of_wire(id).and_then(|u| self.pos(u)).unwrap_or(origin),
             Target::Vector { start, .. } | Target::VectorUnit { end: start, .. } => start,
             Target::None => origin,
         };
@@ -1454,7 +1539,9 @@ impl World {
         let duration_ticks = self
             .lv_ticks(proj.caster, &BEX_TENDRIL_V.ability_duration, 0)
             .max(1);
-        let hp = self.lv_int(proj.caster, &BEX_TENDRIL_V.tentacle_health, 0).max(1);
+        let hp = self
+            .lv_int(proj.caster, &BEX_TENDRIL_V.tentacle_health, 0)
+            .max(1);
         let _hits_tooltip = self.lv_int(proj.caster, &BEX_TENDRIL_V.hits_to_destroy_tooltip, 0);
         let init_cd = self
             .lv_ticks(proj.caster, &BEX_TENDRIL_V.initial_cooldown, 0)
@@ -1462,7 +1549,10 @@ impl World {
 
         let side = self.team.get(proj.caster).copied().unwrap_or(Team::Radiant);
         let spot = self
-            .resolve_landing_as(crate::game::LandingBody::of_def(&BEX_TENDRIL_UNIT, side), proj.to)
+            .resolve_landing_as(
+                crate::game::LandingBody::of_def(&BEX_TENDRIL_UNIT, side),
+                proj.to,
+            )
             .at;
         let unit = self.spawn_timed_summon(
             proj.caster,
@@ -1553,7 +1643,8 @@ impl World {
 
         for victim in victims {
             if dmg > 0 {
-                self.push_spell_hit(Some(owner), Ab::BEX_TENDRIL_STRIKE, victim, dmg, Dk::Magical, amp);
+                // Dota 7.42a build 7029 attributes Tendril Strike damage to `bex_tendril`.
+                self.push_spell_hit(Some(owner), Ab::BEX_TENDRIL, victim, dmg, Dk::Magical, amp);
             }
             self.apply_bex_madness(owner, victim, mad * 1000, false);
             let slow_kind = Mk::stat_mod(Ef::BEX_TENDRIL_SLOW, slow_delta, ModFlags::NONE);
@@ -1603,7 +1694,9 @@ impl World {
                     .lv(rec.caster, &BEX_MADNESS_V.tick_interval, 0)
                     .0
                     .max(1);
-                let rate_per_sec = self.lv(rec.caster, &BEX_MADNESS_V.madness_recovery_rate, 0).0;
+                let rate_per_sec = self
+                    .lv(rec.caster, &BEX_MADNESS_V.madness_recovery_rate, 0)
+                    .0;
                 rec.decay_acc_ms = rec.decay_acc_ms.saturating_add(TICK_MS as u16);
                 let step_ms = tick_ms as u16;
                 while rec.decay_acc_ms >= step_ms && rec.stacks_milli > 0 {
@@ -1680,7 +1773,8 @@ impl World {
             if d2 > i64::from(attack_reach.raw) * i64::from(attack_reach.raw) {
                 // Chase allied hero at Mad movement speed.
                 let step = Fixed {
-                    raw: (i64::from(vstats.move_speed.raw) / i64::from(rules::TICKS_PER_SECOND)) as i32,
+                    raw: (i64::from(vstats.move_speed.raw) / i64::from(rules::TICKS_PER_SECOND))
+                        as i32,
                 };
                 let next = self.clamp_forced_step(victim, vpos, move_towards(vpos, ally_pos, step));
                 if let Some(t) = self.transform.get_mut(victim) {
@@ -1810,17 +1904,29 @@ impl World {
                         && self.foes(h.unit, t)
                         && self.can_see_of(h.unit, t)
                         && self.pos(t).is_some_and(|p| p.within(pos, search))
-                        && !self.stats.get(t).is_some_and(|s| s.invulnerable || s.out_of_world)
+                        && !self
+                            .stats
+                            .get(t)
+                            .is_some_and(|s| s.invulnerable || s.out_of_world)
                 })
                 .or_else(|| {
                     self.entities
                         .iter()
                         .filter(|&u| {
                             self.alive(u)
-                                && self.team.get(u).is_some_and(|&t| t != side && t != Team::Neutral)
+                                && self
+                                    .team
+                                    .get(u)
+                                    .is_some_and(|&t| t != side && t != Team::Neutral)
                                 && self.can_see_of(h.unit, u)
-                                && !self.stats.get(u).is_some_and(|s| s.invulnerable || s.out_of_world)
-                                && !matches!(self.kind.get(u), Some(UnitKind::Ward | UnitKind::Courier))
+                                && !self
+                                    .stats
+                                    .get(u)
+                                    .is_some_and(|s| s.invulnerable || s.out_of_world)
+                                && !matches!(
+                                    self.kind.get(u),
+                                    Some(UnitKind::Ward | UnitKind::Courier)
+                                )
                         })
                         .filter_map(|u| {
                             let up = self.pos(u)?;
@@ -1829,7 +1935,12 @@ impl World {
                             }
                             let tier = match self.kind.get(u) {
                                 Some(UnitKind::Hero) => 0u8,
-                                Some(UnitKind::Tower | UnitKind::Barracks | UnitKind::Ancient | UnitKind::Fountain) => 2u8,
+                                Some(
+                                    UnitKind::Tower
+                                    | UnitKind::Barracks
+                                    | UnitKind::Ancient
+                                    | UnitKind::Fountain,
+                                ) => 2u8,
                                 _ => 1u8,
                             };
                             Some((tier, up.distance_squared(pos), u))
@@ -1856,7 +1967,10 @@ impl World {
         let mut grasps = std::mem::take(&mut self.bex.grasps);
         let mut keep = Vec::new();
         for mut g in grasps.drain(..) {
-            if !self.alive(g.ally) || !self.has_effect(g.ally, Ef::BEX_ELDRITCH_GRASP) {
+            let expiring_now = g.elapsed.saturating_add(1) >= g.total;
+            if !self.alive(g.ally)
+                || (!expiring_now && !self.has_effect(g.ally, Ef::BEX_ELDRITCH_GRASP))
+            {
                 for v in &g.victims {
                     self.remove_modifiers_where(*v, RemovalReason::Expired, |m| {
                         m.kind.effect_id() == Ef::BEX_ELDRITCH_GRASP_LATCH
@@ -1883,8 +1997,10 @@ impl World {
                 for v in g.victims.drain(..) {
                     let valid = self.alive(v)
                         && self.has_effect(v, Ef::BEX_ELDRITCH_GRASP_LATCH)
-                        && !self.is_debuff_immune(v)
-                        && !self.stats.get(v).is_some_and(|s| s.invulnerable || s.out_of_world)
+                        && !self
+                            .stats
+                            .get(v)
+                            .is_some_and(|s| s.invulnerable || s.out_of_world)
                         && self.pos(v).is_some_and(|p| p.within(ally_pos, latch_range));
                     if valid {
                         still.push(v);
@@ -1903,7 +2019,11 @@ impl World {
                 .lv_int(g.caster, &BEX_ELDRITCH_GRASP_V.latch_tick_count, g.lvl)
                 .max(1) as u8;
             let first_delay = self
-                .lv_ticks(g.caster, &BEX_ELDRITCH_GRASP_V.latch_first_tick_delay, g.lvl)
+                .lv_ticks(
+                    g.caster,
+                    &BEX_ELDRITCH_GRASP_V.latch_first_tick_delay,
+                    g.lvl,
+                )
                 .max(1) as u16;
             if g.ticks_fired < tick_count {
                 let due_tick = first_delay
@@ -1913,14 +2033,15 @@ impl World {
                     g.ticks_fired += 1;
                     let dur_milli = self.lv(g.caster, &BEX_ELDRITCH_GRASP_V.duration, g.lvl).0;
                     let dps = self.lv_int(g.caster, &BEX_ELDRITCH_GRASP_V.damage_per_second, g.lvl);
-                    let mps = self.lv_int(g.caster, &BEX_ELDRITCH_GRASP_V.madness_per_second, g.lvl);
+                    let mps =
+                        self.lv_int(g.caster, &BEX_ELDRITCH_GRASP_V.madness_per_second, g.lvl);
                     let tick_dmg = (i64::from(dps) * i64::from(dur_milli)
                         / (1000 * i64::from(tick_count))) as i32;
                     let tick_mad_milli =
                         (i64::from(mps) * i64::from(dur_milli) / i64::from(tick_count)) as i32;
                     let amp = self.outgoing_spell_amp_bp(Some(g.caster), Dk::Magical);
                     for &v in &g.victims {
-                        if self.alive(v) && !self.is_debuff_immune(v) {
+                        if self.alive(v) {
                             if tick_dmg > 0 {
                                 self.push_spell_hit(
                                     Some(g.caster),
@@ -2028,7 +2149,9 @@ impl World {
                 self.remove_modifiers_where(p.victim, RemovalReason::Expired, |m| {
                     m.kind.effect_id() == Ef::BEX_ELDRITCH_GRASP_PULL
                 });
-                let clear = self.resolve_landing_as(self.landing_body(p.victim), next).at;
+                let clear = self
+                    .resolve_landing_as(self.landing_body(p.victim), next)
+                    .at;
                 self.place_unit(p.victim, clear, RelocationCause::Forced);
                 if arrived {
                     let pull_dmg = self.lv_int(p.caster, &BEX_ELDRITCH_GRASP_V.pull_damage, p.lvl);
@@ -2052,7 +2175,8 @@ impl World {
                             control: Control::Stun,
                             effect: Ef::STUNNED,
                         };
-                        let res = self.resisted_ticks_on(p.victim, Some(p.caster), stun_kind, stun_ticks);
+                        let res =
+                            self.resisted_ticks_on(p.victim, Some(p.caster), stun_kind, stun_ticks);
                         self.apply_ability_stat_mod(
                             p.victim,
                             stun_kind,
@@ -2073,6 +2197,12 @@ impl World {
         let shrieks = std::mem::take(&mut self.bex.shrieks);
         let mut keep = Vec::new();
         for mut s in shrieks {
+            if !s.swapped {
+                let cd_end_tick =
+                    self.swap_ability_slot_in(s.caster, Ab::BEX_SHRIEK, Ab::BEX_SHRIEK_STOP);
+                s.swapped = true;
+                s.cd_end_tick = cd_end_tick;
+            }
             let effect = if s.radial {
                 Ef::BEX_SHRIEK_RADIAL
             } else {
@@ -2120,9 +2250,9 @@ impl World {
                     }
                 }
                 let deg_per_sec = self.lv_int(s.caster, &BEX_SHRIEK_V.turn_rate, s.lvl).max(1);
-                let step_brads =
-                    (i64::from(deg_per_sec) * 65536 / (360 * i64::from(rules::TICKS_PER_SECOND)))
-                        .max(1) as u16;
+                let step_brads = (i64::from(deg_per_sec) * 65536
+                    / (360 * i64::from(rules::TICKS_PER_SECOND)))
+                .max(1) as u16;
                 s.facing = turn_towards(s.facing, s.desired_facing, step_brads);
                 if let Some(t) = self.transform.get_mut(s.caster) {
                     t.facing = s.facing;
@@ -2186,11 +2316,7 @@ impl World {
                         speed: self
                             .lv_int(s.caster, &BEX_SHRIEK_V.projectile_speed, s.lvl)
                             .max(1),
-                        start_w: self.lv_int(
-                            s.caster,
-                            &BEX_SHRIEK_V.projectile_width_start,
-                            s.lvl,
-                        ),
+                        start_w: self.lv_int(s.caster, &BEX_SHRIEK_V.projectile_width_start, s.lvl),
                         end_w: self
                             .widened_of(
                                 s.caster,
@@ -2242,7 +2368,11 @@ impl World {
                 continue;
             };
             if !w.radial && w.vision > 0 {
-                let tip = clamp_to_map(point_ahead(w.origin, w.facing, rules::units(w.dist_traveled)));
+                let tip = clamp_to_map(point_ahead(
+                    w.origin,
+                    w.facing,
+                    rules::units(w.dist_traveled),
+                ));
                 self.add_death_vision(side, tip, w.vision, w.vision, 2);
             }
 
@@ -2266,7 +2396,8 @@ impl World {
                         d >= inner - hull && d <= outer
                     } else {
                         let tip_prev = point_ahead(w.origin, w.facing, rules::units(prev));
-                        let tip_now = point_ahead(w.origin, w.facing, rules::units(w.dist_traveled));
+                        let tip_now =
+                            point_ahead(w.origin, w.facing, rules::units(w.dist_traveled));
                         let t = i64::from(w.dist_traveled);
                         let max_d = i64::from(w.max_dist.max(1));
                         let half_w = i64::from(w.start_w)
@@ -2284,7 +2415,14 @@ impl World {
                     w.hit.push(victim);
                 }
                 if w.damage > 0 {
-                    self.push_spell_hit(Some(w.caster), Ab::BEX_SHRIEK, victim, w.damage, Dk::Magical, amp);
+                    self.push_spell_hit(
+                        Some(w.caster),
+                        Ab::BEX_SHRIEK,
+                        victim,
+                        w.damage,
+                        Dk::Magical,
+                        amp,
+                    );
                 }
                 self.apply_bex_madness(w.caster, victim, w.madness_milli, false);
             }
@@ -2302,6 +2440,12 @@ impl World {
         let mut ended = Vec::new();
 
         for mut m in masses {
+            if !m.swapped {
+                let cd_end_tick =
+                    self.swap_ability_slot_in(m.caster, Ab::BEX_HOWLING_MASS, Ab::BEX_ENGORGE);
+                m.swapped = true;
+                m.cd_end_tick = cd_end_tick;
+            }
             if !self.alive(m.caster) || !self.has_effect(m.caster, Ef::BEX_HOWLING_MASS) {
                 ended.push(m);
                 continue;
@@ -2337,13 +2481,22 @@ impl World {
                     .min(self.lv_int(m.caster, &BEX_ENGORGE_V.break_distance, m.lvl)),
             );
             if !cur_pos.within(m.last_pos, break_dist) && self.is_bex_engorging(m.caster) {
-                self.disgorge_bex_engorge(m.caster);
+                // Dota 7.42a build 7029: relocating > `break_distance` (425u) ejects swallowed
+                // victims at the pre-relocation origin (`m.last_pos`) while keeping `BEX_ENGORGE`
+                // active on Bex for its remaining duration.
+                self.disgorge_bex_engorge_at(m.caster, Some(m.last_pos), true);
             }
 
-            // Rolling velocity physics with `constant_movement_force`, drag coefficients,
-            // `resistance_power`, `mass_while_engorging`, and `max_velocity`.
+            // Rolling velocity physics (Dota 7.42a build 7029):
+            // Howling Mass continuously accelerates forward under `constant_movement_force` even
+            // without a move order (quadratic drag `F_drag = 0.5 * C_d * v^2` caps coast speed at
+            // `sqrt(2 * F / C_d)` ≈ 316 u/s), and steers/pulls faster toward an active move goal up
+            // to `max_velocity` (550 u/s). Engorging raises mass (`mass_while_engorging`) and drag
+            // (`resistance_coefficient_while_engorging`).
             let engorging = self.is_bex_engorging(m.caster);
-            let max_vel = self.lv_int(m.caster, &BEX_HOWLING_MASS_V.max_velocity, m.lvl).max(1);
+            let max_vel = self
+                .lv_int(m.caster, &BEX_HOWLING_MASS_V.max_velocity, m.lvl)
+                .max(1);
             let force = self.lv_int(m.caster, &BEX_HOWLING_MASS_V.constant_movement_force, m.lvl);
             let res_coeff_milli = if engorging {
                 self.lv(
@@ -2353,9 +2506,12 @@ impl World {
                 )
                 .0
             } else {
-                self.lv(m.caster, &BEX_HOWLING_MASS_V.resistance_coefficient, m.lvl).0
+                self.lv(m.caster, &BEX_HOWLING_MASS_V.resistance_coefficient, m.lvl)
+                    .0
             };
-            let _res_pow = self.lv(m.caster, &BEX_HOWLING_MASS_V.resistance_power, m.lvl).0;
+            let res_pow_milli = self
+                .lv(m.caster, &BEX_HOWLING_MASS_V.resistance_power, m.lvl)
+                .0;
             let mass_milli = if engorging {
                 self.lv(m.caster, &BEX_HOWLING_MASS_V.mass_while_engorging, m.lvl)
                     .0
@@ -2366,29 +2522,57 @@ impl World {
 
             let mut vx = i64::from(m.vel_x_milli);
             let mut vy = i64::from(m.vel_y_milli);
-            if !self.held(m.caster) && !self.rooted(m.caster)
-                && let Some(goal) = m.move_goal
-            {
-                let dx = i64::from(goal.x.raw) - i64::from(cur_pos.x.raw);
-                let dy = i64::from(goal.y.raw) - i64::from(cur_pos.y.raw);
-                let d_raw = isqrt64(dx * dx + dy * dy);
-                if d_raw > i64::from(Fixed::from_int(16).raw) {
-                    // Accelerate in goal direction (scaled by mass when engorging).
+            if !self.held(m.caster) && !self.rooted(m.caster) {
+                let mut steered = false;
+                if let Some(goal) = m.move_goal {
+                    let dx = i64::from(goal.x.raw) - i64::from(cur_pos.x.raw);
+                    let dy = i64::from(goal.y.raw) - i64::from(cur_pos.y.raw);
+                    let d_raw = isqrt64(dx * dx + dy * dy);
+                    if d_raw > i64::from(Fixed::from_int(16).raw) {
+                        // Active steering adds tentacle spring traction toward the move goal.
+                        let drive_force = i64::from(force) * 3;
+                        let accel_milli = drive_force * 1000 * 1000
+                            / (i64::from(rules::TICKS_PER_SECOND) * i64::from(mass_milli));
+                        vx += accel_milli * dx / d_raw;
+                        vy += accel_milli * dy / d_raw;
+                        if let Some(t) = self.transform.get_mut(m.caster) {
+                            t.facing = facing_towards(cur_pos, goal);
+                        }
+                        steered = true;
+                    } else {
+                        m.move_goal = None;
+                    }
+                }
+                if !steered {
+                    let facing = self
+                        .transform
+                        .get(m.caster)
+                        .map_or(Angle::default(), |t| t.facing);
+                    let fwd = point_ahead(Vec2::ZERO, facing, rules::units(1000));
+                    let dx = i64::from(fwd.x.raw);
+                    let dy = i64::from(fwd.y.raw);
+                    let d_raw = isqrt64(dx * dx + dy * dy).max(1);
                     let accel_milli = i64::from(force) * 1000 * 1000
                         / (i64::from(rules::TICKS_PER_SECOND) * i64::from(mass_milli));
                     vx += accel_milli * dx / d_raw;
                     vy += accel_milli * dy / d_raw;
-                    if let Some(t) = self.transform.get_mut(m.caster) {
-                        t.facing = facing_towards(cur_pos, goal);
-                    }
-                } else {
-                    m.move_goal = None;
                 }
             }
-            // Apply drag damping (`resistance_coefficient` / `resistance_coefficient_while_engorging`).
-            let drag_factor = (1000 - res_coeff_milli.min(500)) as i64;
-            vx = vx * drag_factor / 1000;
-            vy = vy * drag_factor / 1000;
+            // Apply aerodynamic drag `F_drag = 0.5 * C_d * v^p` (`p = resistance_power`).
+            let speed_pre = isqrt64(vx * vx + vy * vy);
+            if speed_pre > 0 && res_coeff_milli > 0 {
+                let drag_force_milli = if res_pow_milli <= 1000 {
+                    i64::from(res_coeff_milli) * speed_pre / 2000
+                } else {
+                    i64::from(res_coeff_milli) * (speed_pre / 1000) * speed_pre / 2000
+                };
+                let drag_dv_milli = (drag_force_milli * 1000
+                    / (i64::from(rules::TICKS_PER_SECOND) * i64::from(mass_milli)))
+                .min(speed_pre);
+                let speed_post = speed_pre - drag_dv_milli;
+                vx = vx * speed_post / speed_pre;
+                vy = vy * speed_post / speed_pre;
+            }
             // Clamp to `max_velocity`.
             let speed_milli = isqrt64(vx * vx + vy * vy);
             let max_milli = i64::from(max_vel) * 1000;
@@ -2401,9 +2585,11 @@ impl World {
 
             let next_pos = if speed_milli > 0 && !self.held(m.caster) && !self.rooted(m.caster) {
                 let step_x = (vx * i64::from(Fixed::from_int(1).raw)
-                    / (1000 * i64::from(rules::TICKS_PER_SECOND))) as i32;
+                    / (1000 * i64::from(rules::TICKS_PER_SECOND)))
+                    as i32;
                 let step_y = (vy * i64::from(Fixed::from_int(1).raw)
-                    / (1000 * i64::from(rules::TICKS_PER_SECOND))) as i32;
+                    / (1000 * i64::from(rules::TICKS_PER_SECOND)))
+                    as i32;
                 let candidate = clamp_to_map(Vec2 {
                     x: Fixed {
                         raw: cur_pos.x.raw.saturating_add(step_x),
@@ -2471,8 +2657,11 @@ impl World {
             if m.shard_release_cd > 0 {
                 m.shard_release_cd -= 1;
             }
-            let threshold =
-                self.lv_int(m.caster, &BEX_HOWLING_MASS_V.horror_release_threshold, m.lvl);
+            let threshold = self.lv_int(
+                m.caster,
+                &BEX_HOWLING_MASS_V.horror_release_threshold,
+                m.lvl,
+            );
             let release_cd = self
                 .lv_ticks(m.caster, &BEX_HOWLING_MASS_V.horror_release_interval, m.lvl)
                 .max(1) as u16;
@@ -2675,10 +2864,18 @@ impl World {
     pub(crate) fn teardown_bex(&mut self, entity: Entity, full: bool) {
         self.end_bex_shriek(entity);
         self.end_bex_howling_mass(entity);
-        self.bex.madness.retain(|m| m.victim != entity && (!full || m.caster != entity));
-        self.bex.horrors.retain(|h| h.unit != entity && (!full || h.caster != entity));
-        self.bex.tendrils.retain(|t| t.unit != entity && (!full || t.caster != entity));
-        self.bex.grasp_pulls.retain(|p| p.victim != entity && p.ally != entity);
+        self.bex
+            .madness
+            .retain(|m| m.victim != entity && (!full || m.caster != entity));
+        self.bex
+            .horrors
+            .retain(|h| h.unit != entity && (!full || h.caster != entity));
+        self.bex
+            .tendrils
+            .retain(|t| t.unit != entity && (!full || t.caster != entity));
+        self.bex
+            .grasp_pulls
+            .retain(|p| p.victim != entity && p.ally != entity);
         for g in &mut self.bex.grasps {
             g.victims.retain(|&v| v != entity);
         }

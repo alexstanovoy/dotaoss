@@ -1783,6 +1783,7 @@ impl World {
             {
                 self.on_attack_landed_troll_warlord(by, on);
             }
+            self.on_attack_landed_bex(by, on);
             if !self.foes(by, on) {
                 self.consume_overpower_charge(by);
                 if self.structure(on)
@@ -1852,7 +1853,6 @@ impl World {
                 self.on_attack_landed_warlock(by, on, blow.dealt_damage.ceil());
                 self.on_attack_landed_visage(by, on, blow.dealt_damage.ceil());
                 self.on_attack_landed_largo(by, on, blow.dealt_damage);
-                self.on_attack_landed_bex(by, on);
                 self.on_attack_landed_wisp(by, on, blow.inflictor);
                 self.on_attack_landed_ogre_magi(by, on);
                 self.on_attack_landed_monkey_king(by, on, blow.stolen_damage);

@@ -455,6 +455,15 @@ impl World {
                 .and_then(|pending| self.cast_spot(entity, pending))
                 .map_or(Goal::Stand, Goal::Face);
         }
+        if self.bex_allows_cast_facing(entity) {
+            let aim = self
+                .pending_cast(entity)
+                .filter(|&cast| {
+                    self.acting_on(entity).is_none() && !self.ignores_cast_angle(entity, cast)
+                })
+                .and_then(|pending| self.cast_spot(entity, pending));
+            return aim.map_or(Goal::Stand, Goal::Face);
+        }
         if self.is_phoenix_diving(entity)
             || self.is_searing_swooping(entity)
             || self.is_phoenix_sun_raying(entity)
