@@ -12,8 +12,8 @@ use bota_proto::{
     Order, RulePreset, StatusFlags, Target, Team, UnitKind, Vec2,
 };
 use bota_testkit::{
-    ARENA_EAST, ARENA_WEST, DurationExt, Seat, TestServer, arena_east, arena_offset,
-    assert_fixed_near, dist_units, east, item, offset,
+    ARENA_EAST, ARENA_WEST, DurationExt, Seat, TestServer, arena_east, arena_offset, dist_units,
+    east, item, offset,
 };
 
 const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
@@ -74,7 +74,7 @@ fn stout_shield_melee_block_and_orb_of_corrosion_debuffs() {
     sc.hero(hero).hold();
     sc.expect_effect(target, EffectId(171));
     assert_eq!(sc.view(target).armor, arm0 - Fixed::from_int(2));
-    assert!((sc.view(target).move_speed.raw - ms0.mul_ratio(92, 100).raw).abs() <= 1);
+    assert_eq!(sc.view(target).move_speed, ms0.scale_pct(92));
     sc.hero(target).set_pools(25, 100);
     let healed = sc
         .measure(target, |s| {
@@ -162,10 +162,8 @@ fn black_king_bar_dispels_root_adds_mr_and_decays_9_8_7() {
                 .until_cast();
         }
         let rem = s.view(hero).effect_remaining(EffectId(173)).unwrap();
-        assert!(
-            rem.abs_diff(f64::from(want_s).s()) <= 150.ms(),
-            "step {i}: {rem:?}"
-        );
+        bota_testkit::Interval::ticks(&s, f64::from(want_s).s(), bota_testkit::Rounding::Ceil)
+            .assert_contains(rem, &format!("BKB use {i}"));
     }
 }
 
@@ -1198,17 +1196,15 @@ fn crimson_guard_aura_stacks_with_assault_cuirass_and_skips_lane_creeps() {
         s.view(sven).armor - ally_base >= Fixed::from_int(7)
             && s.unit_view(creep).armor - creep_base >= Fixed::from_int(5)
     });
-    assert_fixed_near(
+    assert_eq!(
         s.view(sven).armor - ally_base,
         Fixed::from_int(7),
-        Fixed::from_ratio(1, 1000),
-        "Crimson Guard (+2) + AC (+5) on allied hero",
+        "Crimson Guard (+2) + AC (+5) on allied hero"
     );
-    assert_fixed_near(
+    assert_eq!(
         s.unit_view(creep).armor - creep_base,
         Fixed::from_int(5),
-        Fixed::from_ratio(1, 1000),
-        "Crimson Guard skips lane creeps (+5 AC only)",
+        "Crimson Guard skips lane creeps (+5 AC only)"
     );
 }
 

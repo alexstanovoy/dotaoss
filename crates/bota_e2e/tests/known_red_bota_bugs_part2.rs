@@ -437,12 +437,20 @@ fn bota_bug_huskar_life_break_reflects_on_cast_instead_of_impact() {
     s.observe(axe).pos.assert_eq(arena_east(450));
     s.advance(600.ms());
     // Both finish at the target end, inside one impact radius of the cast target.
-    s.observe(huskar)
-        .pos
-        .assert_near(arena_east(450), Fixed::from_int(128));
-    s.observe(axe)
-        .pos
-        .assert_near(arena_east(450), Fixed::from_int(48));
+    s.observe(huskar).pos.assert_within(
+        arena_east(450),
+        bota_testkit::Interval::data(
+            "Life Break impact radius",
+            Fixed::ZERO..=Fixed::from_int(128),
+        ),
+    );
+    s.observe(axe).pos.assert_within(
+        arena_east(450),
+        bota_testkit::Interval::data(
+            "Life Break target clearance",
+            Fixed::ZERO..=Fixed::from_int(48),
+        ),
+    );
 }
 
 /// Lotus-reflected Oracle Fortune's End must channel rather than releasing at 0s.
@@ -642,8 +650,7 @@ fn bota_bug_grimstroke_soulbind_lion_mana_drain_drops_primary_target() {
 
     let obs = s.observe(axe);
     obs.mana.assert_le(560);
-    obs.move_speed
-        .assert_near(Fixed::from_ratio(2205, 10), Fixed::from_ratio(1, 1000));
+    obs.move_speed.assert_eq(Fixed::from_ratio(2205, 10));
 }
 
 /// Grimstroke Soulbind + Pudge Dismember must also pull the Soulbound secondary target.
@@ -688,13 +695,16 @@ fn bota_bug_grimstroke_soulbind_pudge_dismember_does_not_pull_secondary() {
     s.advance(1.s());
     // Pull 75 units/s. Thirty steps after release plus the release step
     // if the pull ran on it: x in [550 − 31 × 2.5, 550 − 30 × 2.5].
-    s.observe(sven).pos.assert_near(
+    s.observe(sven).pos.assert_within(
         arena_east(475)
             - bota_proto::Vec2 {
                 x: Fixed::from_ratio(5, 4),
                 y: Fixed::ZERO,
             },
-        Fixed::from_ratio(5, 4),
+        bota_testkit::Interval::data(
+            "30..=31 ticks of 75 u/s Dismember pull",
+            Fixed::ZERO..=Fixed::from_ratio(5, 4),
+        ),
     );
 }
 

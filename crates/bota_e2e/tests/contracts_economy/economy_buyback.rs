@@ -117,7 +117,7 @@ fn buyback_revives_at_fountain_with_full_pools_exact_gold_and_refuses_standing_o
         (s.player(rad).gold(), hero.hp, hero.mana),
         (0, hero.max_hp, hero.max_mana)
     );
-    s.expect_near(rad, start_pos, 300);
+    s.observe(rad).pos.assert_eq(start_pos);
 }
 
 #[test]

@@ -5,9 +5,7 @@ use bota_proto::{
     AbilityId as Ab, DamageKind, EffectId as Ef, HeroId, ItemId, ObjectiveKind, ObjectiveSet,
     RuneKind, StatusFlags, UnitKind,
 };
-use bota_testkit::{
-    ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, assert_duration_approx, item,
-};
+use bota_testkit::{ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, item};
 
 use crate::{arena, draft_arena, fx, passive_arena, pt};
 
@@ -228,7 +226,7 @@ fn diviners_deck_scepter_rotates_tarot_cards_and_card_returns_on_buyback() {
     let first = Ef::ORACLE_DECK_DEATH;
     let left_start = s.view(oracle).effect_remaining(first).unwrap();
     // On the 30 Hz tick grid the duration is exact.
-    assert_duration_approx(left_start, 90.s(), 0.ms(), "Diviner's Deck 90s");
+    assert_eq!(left_start, 90.s(), "Diviner's Deck 90s");
 
     s.hero(oracle).set_gold(10_000).suicide();
     assert!(!s.is_alive(oracle));

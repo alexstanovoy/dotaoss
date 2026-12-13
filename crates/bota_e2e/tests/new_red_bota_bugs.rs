@@ -46,7 +46,7 @@ fn bota_bug_duplicate_armlets_share_their_passive_armor_bonus() {
     ])
     .build();
     s.advance(166.ms());
-    s.observe(sven).armor.assert_near(fixed!(9), fixed!(0.001));
+    s.observe(sven).armor.assert_eq(fixed!(9));
 }
 
 /// Poison Touch's eight-second poison persists under status resistance rather than
@@ -185,12 +185,12 @@ fn skills_bota_bug_morph_copies_the_donors_base_movement_speed() {
     .build();
     s.observe(morph)
         .move_speed
-        .assert_near(fixed!(293.1), fixed!(0.001));
+        .assert_eq(Fixed::from_int(285) + Fixed::from_ratio(54 * 15, 100));
     s.hero(morph).cast_on(Ab::MORPH, sven).until_cast();
     s.advance(166.ms());
     s.observe(morph)
         .move_speed
-        .assert_near(fixed!(333.1), fixed!(0.001));
+        .assert_eq(Fixed::from_int(325) + Fixed::from_ratio(54 * 15, 100));
 }
 
 /// Geomancy's bonuses stack: each Meepo grants its terrain bonus to the other Meepos (Dota 7.42a build 6997).
@@ -210,10 +210,14 @@ fn skills_bota_bug_geomancy_shares_each_clones_dirt_bonus() {
     .build();
     let _clone = s.summoned(meepo, Ab::DIVIDED_WE_STAND, "npc_dota_hero_meepo", 0);
     s.advance(2.s());
-    // Exact Q16.16 rounding bound for 305 * 1.04 = 317.2 (±1 ULP = 1/65536).
+    // Exact Q16.16 ratio for 305 * 1.04 = 317.2.
     s.observe(meepo)
         .move_speed
-        .assert_near(fixed!(317.2), Fixed::from_ratio(1, 65536));
+        .assert_in(bota_testkit::Interval::ratio(
+            Fixed::from_int(305),
+            104,
+            100,
+        ));
 }
 
 /// Scepter Laser's Shrink Ray is suppressed by debuff immunity. Black King Bar adds
@@ -326,7 +330,7 @@ fn skills_bota_bug_shard_infest_uses_the_hosts_health_before_exiting() {
     s.hero(naix).cast_on(Ab::INFEST, host).until_cast();
     s.unit(host).hold();
     s.set_hp(host, 400);
-    s.observe(host).hp.assert_near(400, 0);
+    s.observe(host).hp.assert_eq(400);
     let before = s.checkpoint();
     // Consume has no cast point, cost or cooldown the oracle could see it take: the order is
     // checked in bota, and in Dota by the release that follows.
@@ -337,7 +341,7 @@ fn skills_bota_bug_shard_infest_uses_the_hosts_health_before_exiting() {
     s.wait_effect_end(sven, Ef::INFEST_DOT);
     s.observe_damage_since(before, sven)
         .by_ability(Ab::INFEST)
-        .assert_near(200, 0);
+        .assert_eq(200);
 }
 
 /// False Promise's ordinary allied-hero filter excludes invulnerable targets.
@@ -358,7 +362,7 @@ fn skills_bota_bug_false_promise_refuses_an_invulnerable_ally() {
     s.observe(oracle)
         .ability(Ab::FALSE_PROMISE)
         .cooldown
-        .assert_near(0.ms(), 0.ms());
+        .assert_eq(0.ms());
 }
 
 /// Scepter changes Supernova to a unit-target ability, including an explicit self target.
@@ -379,7 +383,7 @@ fn skills_bota_bug_scepter_supernova_requires_a_unit_target() {
     s.observe(phoenix)
         .ability(Ab::SUPERNOVA)
         .cooldown
-        .assert_near(0.ms(), 0.ms());
+        .assert_eq(0.ms());
 }
 
 /// Infest cannot select an invulnerable host, including an allied hero.
@@ -400,7 +404,7 @@ fn skills_bota_bug_infest_refuses_an_invulnerable_allied_host() {
     s.observe(naix)
         .ability(Ab::INFEST)
         .cooldown
-        .assert_near(0.ms(), 0.ms());
+        .assert_eq(0.ms());
 }
 
 /// Trance phases Troll only while it controls an eligible attack target.
@@ -433,7 +437,7 @@ fn drow_rangers_precision_aura_gives_her_the_agility_the_data_says() {
     // Dota shows it in her armor too: 26.64 agility / 6 = 4.44 (bota: 26 / 6 = 4.333).
     s.observe(drow)
         .armor
-        .assert_near(fixed!(4.44), fixed!(0.001));
+        .assert_ratio(2664, 600, "26.64 agility / 6");
     // One Q16.16 division can drop less than one low bit from the exact 26.64.
     let value = i64::from(s.view(drow).attributes.agility.raw) * 100;
     let exact = i64::from(Fixed::ONE.raw) * 2664;

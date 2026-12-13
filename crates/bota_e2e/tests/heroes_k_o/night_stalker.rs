@@ -9,7 +9,6 @@ use bota_proto::{
 };
 use bota_testkit::{
     ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, arena_offset,
-    assert_duration_approx, assert_fixed_near,
 };
 
 use crate::{cast_dmg, pudge_kit, rad};
@@ -57,11 +56,10 @@ fn night_stalker_l1_stats_and_hunter_in_the_night_day_vs_night_break_scepter_tal
             (Some(Fixed::from_int(1800)), 40)
         );
         // Fixed-point arithmetic gives the value exactly.
-        assert_fixed_near(
+        assert_eq!(
             night.move_speed,
             Fixed::from_ratio(3658, 10),
-            Fixed::ZERO,
-            "night MS = 295 * 1.24",
+            "night MS = 295 * 1.24"
         );
     }
 
@@ -76,11 +74,10 @@ fn night_stalker_l1_stats_and_hunter_in_the_night_day_vs_night_break_scepter_tal
     let pre_as = s.view(ns).attack_speed;
     s.hero(ns).scepter();
     // Fixed-point arithmetic gives the value exactly.
-    assert_fixed_near(
+    assert_eq!(
         s.view(ns).move_speed,
         Fixed::from_ratio(41005, 100),
-        Fixed::ZERO,
-        "Scepter night MS = 295 * 1.39",
+        "Scepter night MS = 295 * 1.39"
     );
     assert_eq!(s.view(ns).attack_speed - pre_as, 70);
 
@@ -88,11 +85,10 @@ fn night_stalker_l1_stats_and_hunter_in_the_night_day_vs_night_break_scepter_tal
     s.hero(ns).level(15).talent(TalentSlot(2));
     s.hero(foe).control(ns, ControlKind::Stun, 4.s());
     // On the 30 Hz tick grid the duration is exact.
-    assert_duration_approx(
+    assert_eq!(
         s.view(ns).effect_duration(Ef::STUNNED).expect("stun"),
         3200.ms(),
-        0.ms(),
-        "L15L grants 20% night status resistance (4.0s -> 3.2s)",
+        "L15L grants 20% night status resistance (4.0s -> 3.2s)"
     );
 }
 
@@ -134,11 +130,10 @@ fn void_day_vs_night_ministun_slow_bkb_linkens_shard_aoe_and_talent() {
         .cast_on(Ab::VOID, foe)
         .until_cast();
     // On the 30 Hz tick grid the duration is exact.
-    assert_duration_approx(
+    assert_eq!(
         s.view(ns).ability_cooldown_remaining(Ab::VOID),
         7.s(),
-        0.ms(),
-        "L10R reduces Void CD to 7s",
+        "L10R reduces Void CD to 7s"
     );
 
     // Shard AoE Void: hits BKB'd enemy for reduced Magical damage (no slow/stun) and does NOT trigger Lotus.
@@ -329,11 +324,10 @@ fn dark_ascension_forces_night_flying_bonus_damage_scepter_refresh_and_reset_tea
         .cast(Ab::DARK_ASCENSION)
         .until_cast();
     // On the 30 Hz tick grid the duration is exact.
-    assert_duration_approx(
+    assert_eq!(
         s.view(ns).ability_cooldown_remaining(Ab::DARK_ASCENSION),
         95.s(),
-        0.ms(),
-        "L25L reduces Dark Ascension CD to 95s",
+        "L25L reduces Dark Ascension CD to 95s"
     );
 
     s.hero(ns).reset_hero();
@@ -370,11 +364,10 @@ fn night_stalker_abilities_work_in_ability_draft_on_another_hero() {
     s.time_of_day(true);
     // At level 7, Hunter in the Night adds 24% + 2*2% = 28% MS (315 * 1.28 = 403.2).
     // Fixed-point arithmetic gives the value exactly.
-    assert_fixed_near(
+    assert_eq!(
         s.view(axe).move_speed,
         Fixed::from_ratio(4032, 10),
-        Fixed::ZERO,
-        "Hunter in the Night works on Axe in Ability Draft",
+        "Hunter in the Night works on Axe in Ability Draft"
     );
 
     assert_eq!(cast_dmg(&mut s, axe, Ab::VOID, foe, foe), [234]);

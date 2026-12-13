@@ -10,7 +10,7 @@ use bota_proto::{
 };
 use bota_testkit::{
     ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, SeatSpec, TestServer, UnitHandle,
-    arena_east, assert_duration_approx, dist_units, east, offset,
+    arena_east, dist_units, east, offset,
 };
 
 use super::support::{ab_hits, cast_on_hits, duel, fx, pduel, vs_pudge, wait_ab_hits};
@@ -68,11 +68,10 @@ fn crystal_nova_damage_slow_flying_vision_dispel_and_talents() {
         .refresh_hero(true, true);
     assert_eq!(cast_on_hits(&mut s, c, Ab::CRYSTAL_NOVA, fpos, foe), [409]);
     // On the 30 Hz tick grid the duration is exact.
-    assert_duration_approx(
+    assert_eq!(
         s.view(c).ability_cooldown_remaining(Ab::CRYSTAL_NOVA),
         3.5.s(),
-        0.ms(),
-        "L15L CD",
+        "L15L CD"
     );
 }
 
@@ -146,11 +145,10 @@ fn frostbite_root_disarm_true_sight_dot_creep_4x_and_talents() {
     s.hero(c).cast_on(Ab::FROSTBITE, foe).until_cast();
     assert_eq!(s.view(c).pos, ARENA_WEST);
     // On the 30 Hz tick grid the duration is exact.
-    assert_duration_approx(
+    assert_eq!(
         s.view(foe).effect_duration(Ef::FROSTBITE).unwrap(),
         4.s(),
-        0.ms(),
-        "L25R 4s",
+        "L25R 4s"
     );
 }
 

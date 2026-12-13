@@ -969,6 +969,7 @@ fn v2_action_result_measure_observe_until_and_causal_event_order() {
 fn v2_staging_cheats_controls_waits_and_expectations() {
     let (mut s, [sven, axe]) = TestServer::arena([
         Seat::rad(HeroId::SVEN)
+            .passive()
             .level(6)
             .skills(&[(AbilityId::STORM_BOLT, 1)]),
         Seat::dire(HeroId::AXE).east(300).passive(),
@@ -1006,7 +1007,9 @@ fn v2_staging_cheats_controls_waits_and_expectations() {
         },
         ARENA_WEST + Vec2::from_ints(0, 220),
     );
-    s.expect_near(creep, ARENA_WEST + Vec2::from_ints(0, 220), 60);
+    s.observe(creep)
+        .pos
+        .assert_eq(ARENA_WEST + Vec2::from_ints(0, 220));
     s.kill_credited(sven, creep);
     s.wait_gone(creep);
 
@@ -1034,7 +1037,7 @@ fn v2_staging_cheats_controls_waits_and_expectations() {
     let before_pos = s.view(sven).pos;
     s.grant_rune(sven, RuneKind::Haste);
     s.expect_effect(sven, EffectId::RUNE_HASTE);
-    s.expect_near(sven, before_pos, 40);
+    s.observe(sven).pos.assert_eq(before_pos);
 
     // expect_no_damage sanity.
     let quiet = s.checkpoint();
@@ -1103,5 +1106,57 @@ fn passive_suppresses_auto_attack_without_disarm_and_permits_explicit_attack() {
         s.view(sven).hp,
         sven_hp,
         "passive victim must not auto-retaliate"
+    );
+}
+
+#[test]
+fn quantized_durations_select_only_the_prescribed_match_frame() {
+    use bota_testkit::{Interval, Rounding};
+
+    let (s, _) = TestServer::arena_duel(HeroId::SVEN, HeroId::PUDGE);
+    let one = Duration::from_nanos(33_333_333);
+    let two = Duration::from_nanos(66_666_667);
+    for (mode, expected) in [
+        (Rounding::Floor, one),
+        (Rounding::HalfUp, two),
+        (Rounding::Ceil, two),
+    ] {
+        let half_frame = Interval::ticks(&s, 50.ms(), mode);
+        half_frame.assert_contains(expected, "1.5 frames");
+        assert!(!half_frame.contains(expected + Duration::from_nanos(1)));
+        let integral = Interval::ticks(&s, 1.s(), mode);
+        assert!(integral.contains(1.s()));
+        assert!(!integral.contains(1.s() - one));
+        assert!(!integral.contains(1.s() + one));
+    }
+}
+
+#[test]
+fn derived_intervals_reject_outside_endpoints_and_explain_the_inputs() {
+    use bota_testkit::{Interval, Observed};
+
+    assert!(!Interval::exact(0).contains(1));
+    let damage = Interval::whole_units("half a hit", Fixed::from_ratio(-7, 2));
+    assert!(damage.contains(-4) && damage.contains(-3));
+    assert!(!damage.contains(-5) && !damage.contains(-2));
+    assert!(!Interval::whole_units("whole", Fixed::ONE).contains(2));
+    let bounty = Interval::data("Greater Treant bounty", 18..=24);
+    assert!(bounty.contains(18) && bounty.contains(24));
+    assert!(!bounty.contains(17) && !bounty.contains(25));
+    let hits = Interval::proc_count(400, 50);
+    assert!(hits.contains(165) && hits.contains(235));
+    assert!(!hits.contains(164) && !hits.contains(236));
+    let error = std::panic::catch_unwind(|| {
+        Observed::plain(Fixed::from_int(12)).assert_in(Interval::ratio(
+            Fixed::from_int(10),
+            11,
+            10,
+        ));
+    })
+    .expect_err("wrong speed passed");
+    let message = error.downcast_ref::<String>().expect("assertion message");
+    assert!(
+        message.contains("Q16.16") && message.contains("11/10"),
+        "{message}"
     );
 }

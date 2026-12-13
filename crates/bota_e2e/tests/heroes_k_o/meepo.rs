@@ -10,7 +10,6 @@ use bota_proto::{
 };
 use bota_testkit::{
     ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, UnitHandle, arena_east, arena_offset,
-    assert_duration_approx,
 };
 
 use super::{
@@ -197,11 +196,10 @@ fn three_clones_mirror_the_b17_items_and_share_dagons_cooldown() {
     assert!(cd > 10.s());
     for &c in &clones {
         // On the 30 Hz tick grid the duration is exact.
-        assert_duration_approx(
+        assert_eq!(
             s.unit_view(c).item_cooldown(ItemId::DAGON),
             cd,
-            0.ms(),
-            "clone Dagon CD",
+            "clone Dagon CD"
         );
     }
 
@@ -340,12 +338,11 @@ fn the_shard_pick_up_spends_its_mana_and_cooldown_and_the_throw_keeps_to_its_ran
         .until_cast();
     assert_eq!(mp0 - s.view(meepo).mana, 40);
     // On the 30 Hz tick grid the duration is exact.
-    assert_duration_approx(
+    assert_eq!(
         s.view(meepo)
             .ability_cooldown_remaining(Ab::DIVIDED_WE_STAND),
         20.s(),
-        0.ms(),
-        "rank 2 Shard DWS CD",
+        "rank 2 Shard DWS CD"
     );
     s.expect_effect(carried, Ef::FLING_CARRIED);
     s.expect_status(carried, Sf::STUNNED);
@@ -746,7 +743,7 @@ fn poof_rejects_an_enemy_hero_illusion_owned_by_meepo() {
     let before = s.view(meepo).pos;
     let _ = s.hero(meepo).try_cast_on(Ab::POOF, copy);
     s.advance(2.s());
-    s.expect_near(meepo, before, 32);
+    s.observe(meepo).pos.assert_eq(before);
 }
 
 #[test]

@@ -53,7 +53,12 @@ fn bota_bug_abaddon_borrowed_time_passive_trigger_takes_triggering_hit() {
     s.observe(abaddon).disarmed.assert_false();
     // 690 magical at 25% + (19 + 17 × 2) / 800 resistance. Regen is
     // (1 + 65.2 × 0.1)/s over the setup and cast. Bound whole HP at both ends.
-    s.observe(abaddon).hp.assert_in(37..=38);
+    s.observe(abaddon)
+        .hp
+        .assert_in(bota_testkit::Interval::data(
+            "690 magical damage and setup/cast regen",
+            37..=38,
+        ));
 }
 
 /// [Track 1 / Hunter #8] Abaddon Borrowed Time active heal uses pre-mitigation damage.
@@ -93,12 +98,22 @@ fn bota_bug_abaddon_borrowed_time_heals_pre_mitigation_damage() {
     s.hero(slardar).cast(ab("slardar_slithereen_crush"));
     s.advance(0.6.s());
     // 300 initial + 300 Crush + (1 + 65.2 × 0.1) regen/s over 33–34 ticks.
-    s.observe(abaddon).hp.assert_in(608..=609);
+    s.observe(abaddon)
+        .hp
+        .assert_in(bota_testkit::Interval::data(
+            "300 initial + 300 Crush + 33-34 ticks regen",
+            608..=609,
+        ));
 
     s.hero(lina).cast_on(ab("lina_laguna_blade"), abaddon);
     s.advance(0.9.s());
     // Add 690 Laguna and another 28 ticks of regen, with whole-HP truncation.
-    s.observe(abaddon).hp.assert_in(1305..=1306);
+    s.observe(abaddon)
+        .hp
+        .assert_in(bota_testkit::Interval::data(
+            "690 Laguna + 28 ticks regen",
+            1305..=1306,
+        ));
 }
 
 /// Shapeshift stuns Lycan throughout its 1.1 s transformation.
@@ -476,10 +491,12 @@ fn bota_bug_venomous_gale_status_resist_compresses_dot_and_slow() {
     // +10% Sange and Yasha. Sample 51 ticks after damage. The damage listener
     // runs before or after the unit think, so the effect age is 51 or 52.
     let speed = |age: i32| Fixed::from_ratio(295 * (130 * 450 - 35 * (450 - age)), 45000);
-    let epsilon = Fixed::from_ratio(1, 1000);
     s.observe(sb)
         .move_speed
-        .assert_in(speed(51) - epsilon..=speed(52) + epsilon);
+        .assert_in(bota_testkit::Interval::data(
+            "Gale decay at tick 51..=52",
+            speed(51)..=speed(52),
+        ));
 }
 
 /// [Track 1 / batch4 p4_25 NEW] Ringmaster Wheel of Wonder knocks enemies sideways (perpendicular), NOT forward along its path.
@@ -540,11 +557,10 @@ fn bota_bug_pangolier_gyroshell_sets_forward_move_speed() {
     s.hero(pango).cast(ab("pangolier_gyroshell"));
     s.advance(1.5.s());
 
-    // Dota 7.42a build 6997 locks Rolling Thunder walk speed to 0.001 u/s;
-    // in Q16.16 fixed-point that is Fixed::from_ratio(1, 1000) (±1 ULP = 1/65536).
+    // Dota 7.42a build 6997 locks Rolling Thunder walk speed to 0.001 u/s.
     s.observe(pango)
         .move_speed
-        .assert_near(Fixed::from_ratio(1, 1000), Fixed::from_ratio(1, 65536));
+        .assert_eq(Fixed::from_ratio(1, 1000));
 }
 
 // =============================================================================
@@ -810,9 +826,7 @@ fn bota_bug_juggernaut_bladeform_hero_relative_timer() {
     // bota fires a global tick % 60 == 0 stack at t=2.0s, boosting MS above base.
     s.advance(1.0.s());
 
-    s.observe(jugg)
-        .move_speed
-        .assert_near(base_ms, Fixed::from_ratio(1, 1000));
+    s.observe(jugg).move_speed.assert_eq(base_ms);
 }
 
 /// Glimmer's secondary fade starts at spell release even during its initial fade.
@@ -1066,9 +1080,7 @@ fn bota_bug_mirana_moonlight_shadow_no_speed_bonus_during_fade() {
     s.advance(0.8.s());
 
     s.observe(mirana).invisible.assert_false();
-    s.observe(mirana)
-        .move_speed
-        .assert_near(base_ms, Fixed::from_ratio(1, 1000));
+    s.observe(mirana).move_speed.assert_eq(base_ms);
 }
 
 /// [Track 2 / Run #1 C0078] Undying Decay Strength steal pierces Debuff Immunity (BKB).

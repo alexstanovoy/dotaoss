@@ -7,7 +7,6 @@ use bota_proto::{
 };
 use bota_testkit::{
     ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, arena_offset,
-    assert_duration_approx,
 };
 
 /// Magical damage a level-1 Pudge takes from `raw`, accounting for 25% base + 16*0.125% = 27% MR.
@@ -63,7 +62,13 @@ fn fissure_damage_stun_push_wall_blocking_and_talents() {
         target_pos,
         "unit on Fissure line must be pushed aside"
     );
-    s.expect_near(foe, target_pos, rules::FISSURE_MAX_PUSH + 1);
+    s.observe(foe).pos.assert_within(
+        target_pos,
+        bota_testkit::Interval::data(
+            "Fissure fissure_max_distance_moved",
+            Fixed::ZERO..=Fixed::from_int(rules::FISSURE_MAX_PUSH),
+        ),
+    );
 
     // Basic dispel (Lotus Orb) does not remove Fissure stun; strong dispel (Aphotic Shield) does.
     s.hero(ally_disp)
@@ -127,11 +132,10 @@ fn fissure_shard_keeps_the_wall_cooldown_reduction_and_aftershock() {
         .until_cast();
     // Shard reduces Fissure L1 CD by 2s (18s -> 16s).
     // On the 30 Hz tick grid the duration is exact.
-    assert_duration_approx(
+    assert_eq!(
         s.view(es).ability_cooldown_remaining(Ab::FISSURE),
         16.s(),
-        0.ms(),
-        "Shard Fissure L1 CD must be 16s",
+        "Shard Fissure L1 CD must be 16s"
     );
     s.expect_no_effect(es, Ef::FISSURE_SHARD_PATHING);
 
@@ -160,11 +164,10 @@ fn enchant_totem_damage_range_no_true_strike_consumption_and_talents() {
     s.hero(es).cast(Ab::ENCHANT_TOTEM).until_cast();
     // L25L -1.5s CD: 5.0s -> 3.5s.
     // On the 30 Hz tick grid the duration is exact.
-    assert_duration_approx(
+    assert_eq!(
         s.view(es).ability_cooldown_remaining(Ab::ENCHANT_TOTEM),
         3.5.s(),
-        0.ms(),
-        "L25L Enchant Totem CD must be 3.5s",
+        "L25L Enchant Totem CD must be 3.5s"
     );
     // L4 (+400%) + L20L (+65%) = +465% base damage; +100 attack range = 250.
     assert_eq!(s.view(es).attack_damage, base_dmg + base_dmg * 465 / 100);
@@ -257,11 +260,10 @@ fn echo_slam_initial_plus_hero_and_creep_echoes_and_l25_cd() {
     s.hero(es).cast(Ab::ECHO_SLAM).until_cast();
     // L25R -50% Echo Slam CD: 125s -> 62.5s.
     // On the 30 Hz tick grid the duration is exact.
-    assert_duration_approx(
+    assert_eq!(
         s.view(es).ability_cooldown_remaining(Ab::ECHO_SLAM),
         62.5.s(),
-        0.ms(),
-        "L25R Echo Slam CD must be 62.5s",
+        "L25R Echo Slam CD must be 62.5s"
     );
     s.wait_for_no_projectiles(es, 2.s());
     assert_eq!(
@@ -355,7 +357,13 @@ fn fissure_push_next_to_cliff_never_shoves_unit_into_impassable_terrain() {
 
     s.hero(es).cast_on(Ab::FISSURE, placed).until_damage_on(foe);
     let after = s.view(foe).pos;
-    s.expect_near(foe, placed, rules::FISSURE_MAX_PUSH + 1);
+    s.observe(foe).pos.assert_within(
+        placed,
+        bota_testkit::Interval::data(
+            "Fissure fissure_max_distance_moved",
+            Fixed::ZERO..=Fixed::from_int(rules::FISSURE_MAX_PUSH),
+        ),
+    );
 
     // Wait for stun to expire and confirm foe is on walkable ground and can move away cleanly.
     s.wait_effect_end(foe, Ef::FISSURE_STUN);

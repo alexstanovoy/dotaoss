@@ -41,11 +41,10 @@ fn earthshock_hop_root_in_place_stun_interrupt_bkb_shard_l25_charges_and_refresh
     let hopped = dist_units(start_pos, s.view(ursa).pos);
     assert_eq!(hopped, 250);
     assert_eq!(hits, [190]);
-    assert_fixed_near(
+    assert_eq!(
         s.view(foe).move_speed,
         Fixed::from_int(168),
-        Fixed::ZERO,
-        "Earthshock -40% slow",
+        "Earthshock -40% slow"
     );
 
     // 7.42 BKB AoE magical damage (76) + Shard (+3 Fury Swipes stacks) + L25R (2 charges).

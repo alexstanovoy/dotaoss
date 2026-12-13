@@ -11,8 +11,7 @@ use bota_proto::{
     ItemId, Order, RejectReason, RuneKind, SlotId, StatusFlags, Target, Team, UnitKind, Vec2,
 };
 use bota_testkit::{
-    ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, UnitHandle, arena_east,
-    assert_duration_approx, dist_units, item,
+    ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, UnitHandle, arena_east, dist_units, item,
 };
 
 use super::spell_fx;
@@ -1204,7 +1203,7 @@ fn searing_swoop_flies_an_800_by_400_loop_in_1_9_seconds_and_lands_where_it_rose
         max_dy >= Fixed::from_int(175) && max_dy <= Fixed::from_int(215),
         "max_dy={max_dy:?}"
     );
-    s.expect_near(dragon, origin, 20);
+    s.observe(dragon).pos.assert_eq(origin);
 }
 
 #[test]
@@ -1266,7 +1265,7 @@ fn searing_swoop_burns_65_75_85_85_a_second_for_5_6_7_9_seconds() {
         .unwrap()
         .center;
     s.hero(dire).at(first_fire).stop();
-    s.expect_near(dire, first_fire, 150);
+    s.observe(dire).pos.assert_eq(first_fire);
     s.advance(8.s());
     let burns = s
         .events_for(rad)
@@ -1664,12 +1663,7 @@ fn wildkin_tornado_channels_10s_and_lingers_10s_after_stop_or_completion() {
             "Tornado still lingers at 9.9s after Stop"
         );
         s.wait_gone_within(tornado, 0.3.s());
-        assert_duration_approx(
-            s.game_time() - stopped,
-            10.s(),
-            100.ms(),
-            "post-stop linger",
-        );
+        assert_eq!(s.game_time() - stopped, 10.s(), "post-stop linger");
     }
     {
         let (mut s, wildkin, tornado) = summon_tornado();
@@ -1683,12 +1677,7 @@ fn wildkin_tornado_channels_10s_and_lingers_10s_after_stop_or_completion() {
             "Tornado lingers at 9.9s after completion"
         );
         s.wait_gone_within(tornado, 0.3.s());
-        assert_duration_approx(
-            s.game_time() - completed,
-            10.s(),
-            100.ms(),
-            "post-completion linger",
-        );
+        assert_eq!(s.game_time() - completed, 10.s(), "post-completion linger");
     }
 }
 

@@ -119,8 +119,8 @@ fn kraken_shell_passive_blocks_hero_and_half_vs_creep_and_breaks() {
     let taken_vanguard = swing(&mut s);
     // Both attacks subtract the same 75 block before positive armor, so their
     // difference cannot exceed Sven’s 2 damage roll spread.
-    let spread = s.view(foe).attack_damage_max - s.view(foe).attack_damage_min;
-    assert!((taken_with_shell - taken_vanguard).abs() <= spread);
+    let difference = bota_testkit::Interval::attack_difference(&s.view(foe));
+    difference.assert_contains(taken_with_shell - taken_vanguard, "independent attacks");
 
     // Break disables Kraken Shell block.
     s.hero(hero).drop_item(Item::VANGUARD, arena_east(-300));
@@ -444,8 +444,8 @@ fn silver_edge_break_disables_kraken_shell_until_immunity_suppresses_it() {
     let restored = swing(&mut s);
     // Both attacks subtract the same 75 block before positive armor, so their
     // difference cannot exceed Sven’s 2 damage roll spread.
-    let spread = s.view(foe).attack_damage_max - s.view(foe).attack_damage_min;
-    assert!((blocked - restored).abs() <= spread);
+    let difference = bota_testkit::Interval::attack_difference(&s.view(foe));
+    difference.assert_contains(blocked - restored, "independent attacks");
 }
 
 #[test]
@@ -590,7 +590,7 @@ fn tidehunter_dead_in_the_water_leashes_target_and_blocks_blink() {
     let pos0 = s.view(am).pos;
     let _ = s.hero(am).try_cast_on(Ab::ANTIMAGE_BLINK, east(pos0, 800));
     s.advance(0.6.s());
-    assert_eq!((s.view(am).pos.x - pos0.x).to_int().abs(), 0);
+    assert_eq!(s.view(am).pos, pos0);
 }
 
 #[test]

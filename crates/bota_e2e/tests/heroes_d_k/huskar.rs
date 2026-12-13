@@ -5,8 +5,7 @@ use bota_proto::{
     TalentSlot, UnitKind, Vec2,
 };
 use bota_testkit::{
-    ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, arena_offset,
-    assert_duration_approx, dist_units,
+    ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, arena_offset, dist_units,
 };
 
 fn huskar_duel(
@@ -246,11 +245,10 @@ fn life_break_dispel_scepter_range_taunt_bkb_pierce_and_cd_talent() {
 
     s.hero(huskar).cast_on(Ab::LIFE_BREAK, foe).until_cast();
     // On the 30 Hz tick grid the duration is exact.
-    assert_duration_approx(
+    assert_eq!(
         s.view(huskar).ability_cooldown_remaining(Ab::LIFE_BREAK),
         6.s(),
-        0.ms(),
-        "L20L -5s Life Break L3 CD must be 6s",
+        "L20L -5s Life Break L3 CD must be 6s"
     );
     s.expect_no_effect(huskar, Ef::STROKE_OF_FATE_SLOW);
     s.wait_effect(foe, Ef::HUSKAR_LIFE_BREAK_SLOW);

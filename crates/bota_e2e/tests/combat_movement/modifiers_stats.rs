@@ -674,9 +674,10 @@ fn applied_modifier_scales_damage_resist_status_resist_costs_cooldowns_and_pools
         .damaged(dire)
         .by_item(ItemId::DAGON)
         .total();
-    // +100% spell damage doubles the Dagon hit before resistance; each total is the product
-    // rounded, so twice the plain one is within one of the doubled one.
-    assert!((dagon_amped - dagon_plain * 2).abs() <= 1);
+    // Dagon 1 deals 400. Scale before mitigation, then round each packet up once.
+    let kept = 10_000 - s.view(dire).magic_resist_bp();
+    assert_eq!(dagon_plain, (400 * kept + 9999) / 10_000);
+    assert_eq!(dagon_amped, (800 * kept + 9999) / 10_000);
     assert!(mp0 - s.view(rad).mana <= 80);
     assert!(s.view(rad).item_cooldown(ItemId::DAGON) < 20.s());
 
@@ -718,7 +719,7 @@ fn applied_modifier_scales_damage_resist_status_resist_costs_cooldowns_and_pools
     assert!(s.view(rad).max_hp >= max_hp0 + 180);
     s.hero(rad).set_pools(50, 50).clear_modifiers(rad);
     // Half the health is kept as the maximum shrinks back: half the new maximum, rounded.
-    assert!((s.view(rad).hp * 2 - s.view(rad).max_hp).abs() <= 1);
+    assert_eq!(s.view(rad).hp, s.view(rad).max_hp / 2);
     s.hero(rad).set_pools(1, 1).apply_modifier(
         rad,
         ModifierSpec {

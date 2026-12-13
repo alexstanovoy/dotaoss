@@ -5,10 +5,7 @@ use bota_proto::{
     AbilityId as Ab, CreepTier, EffectId as Ef, EntityId, Fixed, HeroId, ItemId, RuneKind,
     StatusFlags as Sf, Team, UnitKind,
 };
-use bota_testkit::{
-    ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, assert_duration_approx,
-    assert_fixed_near,
-};
+use bota_testkit::{ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east};
 
 use crate::{ab_amounts, arena_facing, arena_passive, dire, passive_vs_pudge, rad};
 
@@ -124,11 +121,10 @@ fn hex_instant_cast_ms_120_controls_illusion_kill_linkens_and_talents() {
     assert_eq!(s.view(foe).move_speed, Fixed::from_int(180));
     s.hero(foe).item("item_yasha");
     // Fixed-point arithmetic gives the value exactly.
-    assert_fixed_near(
+    assert_eq!(
         s.view(foe).move_speed,
         Fixed::from_ratio(1908, 10),
-        Fixed::ZERO,
-        "190.8 MS",
+        "190.8 MS"
     );
     // L15 -2s Hex CD + L25 +250 AoE Hex destroys Manta illusions and hexes nearby foe2.
     s.wait_status_end(foe, Sf::HEXED);
@@ -140,11 +136,10 @@ fn hex_instant_cast_ms_120_controls_illusion_kill_linkens_and_talents() {
     let target_id = real_pudge_id(&s, lion, foe);
     s.hero(lion).cast_on(Ab::HEX, target_id).until_cast();
     // On the 30 Hz tick grid the duration is exact.
-    assert_duration_approx(
+    assert_eq!(
         s.view(lion).ability_cooldown_remaining(Ab::HEX),
         10.s(),
-        0.ms(),
-        "L15 Hex CD",
+        "L15 Hex CD"
     );
     assert_eq!(s.view(foe).allied_illusions_of(HeroId::PUDGE).count(), 0);
     s.expect_status(foe2, Sf::HEXED);
@@ -337,11 +332,10 @@ fn to_hell_and_back_debuff_amp_and_respawn_spell_amp() {
     s.wait_status_end(foe2, Sf::HEXED);
     s.hero(lion).refresh().cast_on(Ab::HEX, foe2).until_cast();
     // On the 30 Hz tick grid the duration is exact.
-    assert_duration_approx(
+    assert_eq!(
         s.view(foe2).effect_duration(Ef::LION_VOODOO).unwrap(),
         3.2.s(),
-        0.ms(),
-        "base Hex",
+        "base Hex"
     );
 
     // 2. Back From Hell: respawn grants buff, basic-dispellable by Nullifier, and cleared on kill.
@@ -374,15 +368,10 @@ fn earth_spike_deals_damage_after_half_second_air_time_while_stunning_immediatel
 
     s.wait_for_damage_on(lion, foe, 1.s());
     // On the 30 Hz tick grid the duration is exact.
-    assert_duration_approx(s.game_time() - impact_t, 0.5.s(), 0.ms(), "0.5s air time");
+    assert_eq!(s.game_time() - impact_t, 0.5.s(), "0.5s air time");
     s.wait_status_end(foe, Sf::STUNNED);
     // On the 30 Hz tick grid the duration is exact.
-    assert_duration_approx(
-        s.game_time() - impact_t,
-        1.3.s(),
-        0.ms(),
-        "total L1 stun is 1.3s",
-    );
+    assert_eq!(s.game_time() - impact_t, 1.3.s(), "total L1 stun is 1.3s");
 }
 
 #[test]

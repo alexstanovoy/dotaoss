@@ -242,7 +242,7 @@ impl<'a> UnitSnap<'a> {
             && ctx.active()
             && let Ok(mut rec) = ctx.recorder.try_borrow_mut()
         {
-            rec.record_ability_cd_read(ctx.tick, ctx.actor, ability, self.dur(cd).as_secs_f64());
+            rec.record_ability_cd_read(ctx.tick, ctx.actor, ability, self.dur(cd));
         }
         self.try_ability(ability)
             .is_some_and(|ab| ab.cooldown_left() == Ticks::ZERO)
@@ -261,7 +261,7 @@ impl<'a> UnitSnap<'a> {
             && ctx.active()
             && let Ok(mut rec) = ctx.recorder.try_borrow_mut()
         {
-            rec.record_ability_cd_read(ctx.tick, ctx.actor, ability, d.as_secs_f64());
+            rec.record_ability_cd_read(ctx.tick, ctx.actor, ability, d);
         }
         d
     }
@@ -332,7 +332,7 @@ impl<'a> UnitSnap<'a> {
                 .map(ItemView::cooldown_left)
                 .or_else(|| self.neutral_cd(id))
                 .unwrap_or(Ticks::ZERO);
-            rec.record_item_cd_read(ctx.tick, ctx.actor, id, self.dur(ticks).as_secs_f64());
+            rec.record_item_cd_read(ctx.tick, ctx.actor, id, self.dur(ticks));
         }
         ready
     }
@@ -357,7 +357,7 @@ impl<'a> UnitSnap<'a> {
             && ctx.active()
             && let Ok(mut rec) = ctx.recorder.try_borrow_mut()
         {
-            rec.record_item_cd_read(ctx.tick, ctx.actor, id, d.as_secs_f64());
+            rec.record_item_cd_read(ctx.tick, ctx.actor, id, d);
         }
         d
     }

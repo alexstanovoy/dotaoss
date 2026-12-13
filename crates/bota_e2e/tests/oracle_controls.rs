@@ -29,9 +29,7 @@ fn control_move_order_arrives_at_its_target() {
         .move_to(Vec2::from_ints(8400, 4084))
         .until_arrived_within(3.s());
     s.advance(500.ms());
-    s.observe(sven)
-        .pos
-        .assert_near(Vec2::from_ints(8400, 4084), fixed!(0.01));
+    s.observe(sven).pos.assert_eq(Vec2::from_ints(8400, 4084));
 }
 
 #[test]
@@ -102,9 +100,7 @@ fn control_blink_dagger_lands_on_its_point_and_starts_its_cooldown() {
     s.hero(sven)
         .use_item_on(Item::BLINK_DAGGER, east_of_base(900))
         .until_cast();
-    s.observe(sven)
-        .pos
-        .assert_near(east_of_base(900), fixed!(0.01));
+    s.observe(sven).pos.assert_eq(east_of_base(900));
     s.observe(sven)
         .item(Item::BLINK_DAGGER)
         .cooldown
@@ -169,12 +165,11 @@ fn control_move_speed_matches_distance_walked() {
     .build();
     s.hero(sven).move_to(east_of_base(900));
     s.advance(1.s());
-    s.observe(sven).pos.assert_near(
-        Vec2 {
-            x: fixed!(8735.833),
-            y: fixed!(4384),
+    s.observe(sven).pos.assert_eq(
+        BASE + Vec2 {
+            x: bota_proto::Fixed::from_ratio(325, 30).mul_ratio(31, 1),
+            y: fixed!(0),
         },
-        fixed!(0.01),
     );
 }
 

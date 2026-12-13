@@ -9,7 +9,6 @@ use bota_proto::{
 };
 use bota_testkit::{
     ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, arena_offset,
-    assert_duration_approx,
 };
 
 fn np_duel(lvl: u8, skills: &[(Ab, u8)], foe: HeroId, dx: i32) -> (TestServer, [SeatHandle; 2]) {
@@ -156,11 +155,10 @@ fn force_of_nature_summons_treants_talents_and_reset_hero() {
         .cast_on(Ab::FORCE_OF_NATURE, forest)
         .until_cast();
     // On the 30 Hz tick grid the duration is exact.
-    assert_duration_approx(
+    assert_eq!(
         s.view(np).ability_cooldown_remaining(Ab::FORCE_OF_NATURE),
         20.s(),
-        0.ms(),
-        "L10R sets L4 Nature's Call CD to 20s",
+        "L10R sets L4 Nature's Call CD to 20s"
     );
 
     let treants = s.summons_of(np);

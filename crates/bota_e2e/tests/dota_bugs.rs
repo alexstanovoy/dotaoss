@@ -404,7 +404,13 @@ fn dota_bug_nullifier_reduces_allied_hero_forced_movement() {
             "dota-742a-nullifier-allied-forced-move",
             "Nullifier reduces allied forced movement from hero abilities (~170u vs Dota 7.42a unreduced ~425u)",
         )
-        .assert_near(start, reduced + quantum);
+        .assert_within(
+            start,
+            bota_testkit::Interval::data(
+                "Firesnap Cookie 425 × 40% + Q16.16 step rounding",
+                Fixed::ZERO..=reduced + quantum,
+            ),
+        );
     s.observe(sven).pos.assert_outside(start, reduced - quantum);
 }
 

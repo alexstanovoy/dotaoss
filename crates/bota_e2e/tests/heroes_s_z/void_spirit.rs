@@ -36,11 +36,10 @@ fn void_spirit_spawn_stats_and_intrinsic_edge_innate() {
     let broken = s.view(vs);
     assert_eq!(s1_armor, broken.armor);
     assert_eq!(s1_mr, broken.magic_resist);
-    assert_fixed_near(
+    assert_eq!(
         s1_as - exact_attack_speed(broken.as_view()),
         Fixed::from_ratio(66, 10),
-        Fixed::ZERO,
-        "Intrinsic Edge AS bonus",
+        "Intrinsic Edge AS bonus"
     );
     assert_eq!(s1_dmg - broken.attack_damage_min, 5);
 }

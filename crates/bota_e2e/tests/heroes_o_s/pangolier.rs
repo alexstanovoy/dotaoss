@@ -3,7 +3,7 @@
 use bota_proto::{
     AbilityId as Ab, ControlKind, EffectId as Ef, Fixed, HeroId, ItemId, ModifierSpec, StatusFlags,
 };
-use bota_testkit::{ARENA_WEST, DurationExt, Seat, TestServer, arena_east, assert_duration_approx};
+use bota_testkit::{ARENA_WEST, DurationExt, Seat, TestServer, arena_east};
 
 use super::{arena, dmg_by, fx, passive_arena, pt};
 
@@ -295,20 +295,18 @@ fn pangolier_octarine_cdr_reduces_swashbuckle_shield_crash_and_gyroshell() {
         .cast_vector(Ab::SWASHBUCKLE, away, away + pt(200, 0))
         .until_cast();
     // On the 30 Hz tick grid the duration is exact.
-    assert_duration_approx(
+    assert_eq!(
         s.view(pango).ability_cooldown_remaining(Ab::SWASHBUCKLE),
         8.s(),
-        0.ms(),
-        "Octarine Swashbuckle CD",
+        "Octarine Swashbuckle CD"
     );
     s.advance(1.s());
     s.hero(pango).cast(Ab::SHIELD_CRASH).until_cast();
     // On the 30 Hz tick grid the duration is exact.
-    assert_duration_approx(
+    assert_eq!(
         s.view(pango).ability_cooldown_remaining(Ab::SHIELD_CRASH),
         4.8.s(),
-        0.ms(),
-        "Octarine Shield Crash CD",
+        "Octarine Shield Crash CD"
     );
     s.advance(1.s());
     s.hero(pango).cast(Ab::GYROSHELL).until_cast();

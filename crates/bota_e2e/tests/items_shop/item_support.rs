@@ -8,8 +8,8 @@ use bota_proto::{
     StatusFlags, Target, Team, UnitKind, Vec2,
 };
 use bota_testkit::{
-    ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, item, neutral_tier_of,
-    offset,
+    ARENA_WEST, DurationExt, Interval, Rounding, Seat, SeatHandle, TestServer, arena_east, item,
+    neutral_tier_of, offset,
 };
 
 fn support_arena() -> (TestServer, [SeatHandle; 3]) {
@@ -32,10 +32,12 @@ fn headdress_basilius_and_buckler_auras_linger_dedup_and_backpack() {
     let (ally_reg0, foe_reg0) = (s.view(ally).hp_regen, s.view(foe).hp_regen);
     s.hero(c).item("item_headdress");
     s.advance(100.ms());
-    assert!(((s.view(ally).hp_regen - ally_reg0).to_f32() - 2.0).abs() < 1e-3);
+    Interval::regen(&s, Fixed::from_int(2), Rounding::Floor)
+        .assert_contains(s.view(ally).hp_regen - ally_reg0, "passive regen");
     assert_eq!(s.view(foe).hp_regen, foe_reg0);
     s.hero(ally).at(arena_east(-2500));
-    assert!(((s.view(ally).hp_regen - ally_reg0).to_f32() - 2.0).abs() < 1e-3);
+    Interval::regen(&s, Fixed::from_int(2), Rounding::Floor)
+        .assert_contains(s.view(ally).hp_regen - ally_reg0, "passive regen");
     s.advance(0.6.s());
     assert_eq!(s.view(ally).hp_regen, ally_reg0);
 
@@ -44,7 +46,8 @@ fn headdress_basilius_and_buckler_auras_linger_dedup_and_backpack() {
     s2.hero(c2).item("item_ring_of_basilius");
     s2.advance(100.ms());
     let shared_mreg = s2.view(ally2).mana_regen;
-    assert!(((shared_mreg - mreg0).to_f32() - 1.0).abs() < 1e-3);
+    Interval::regen(&s2, Fixed::from_int(1), Rounding::Floor)
+        .assert_contains(shared_mreg - mreg0, "passive regen");
     s2.hero(c2).item("item_ring_of_basilius");
     s2.advance(100.ms());
     assert_eq!(s2.view(ally2).mana_regen, shared_mreg);
@@ -123,7 +126,8 @@ fn aura_aoe_expansion_with_shivas_and_vladmirs_offering_lifesteal() {
     assert_eq!(s.view(ally).hp_regen, reg0);
     s.hero(c).item("item_shivas_guard");
     s.advance(100.ms());
-    assert!(((s.view(ally).hp_regen - reg0).to_f32() - 2.0).abs() < 1e-3);
+    Interval::regen(&s, Fixed::from_int(2), Rounding::Floor)
+        .assert_contains(s.view(ally).hp_regen - reg0, "passive regen");
     s.hero(c).backpack("item_shivas_guard", 0);
     s.advance(0.6.s());
     assert_eq!(s.view(ally).hp_regen, reg0);
@@ -138,7 +142,8 @@ fn aura_aoe_expansion_with_shivas_and_vladmirs_offering_lifesteal() {
     sv.advance(100.ms());
     assert!(sv.view(ally_v).attack_damage > d0);
     assert_eq!(sv.view(ally_v).armor - ar0, Fixed::ONE);
-    assert!(((sv.view(ally_v).mana_regen - mr0).to_f32() - 1.0).abs() < 1e-3);
+    Interval::regen(&sv, Fixed::from_int(1), Rounding::Floor)
+        .assert_contains(sv.view(ally_v).mana_regen - mr0, "passive regen");
     let fpos = sv.view(foe_v).pos;
     sv.hero(ally_v).at(offset(fpos, -250, 0)).set_pools(25, 100);
     let hp0 = sv.view(ally_v).hp;
@@ -376,7 +381,7 @@ fn drums_and_boots_of_bearing_buffs_slow_immunity_and_shared_cooldown() {
     let (ms0, as0) = (s.view(ally).move_speed, s.view(ally).attack_speed);
     s.hero(c).use_item("item_ancient_janggo").until_cast();
     assert_eq!(s.view(ally).attack_speed - as0, 35);
-    assert!((s.view(ally).move_speed.raw - ms0.mul_ratio(113, 100).raw).abs() <= 1);
+    assert_eq!(s.view(ally).move_speed, ms0.scale_pct(113));
     s.advance(6.2.s());
     assert_eq!(s.view(ally).attack_speed, as0);
 
@@ -519,7 +524,7 @@ fn shivas_guard_wave_sr_halving_and_bkb_piercing_aura_and_damage() {
     s.hero(c).use_item("item_shivas_guard").until_cast();
     s.wait_for_effect(foe, shiva_slow, 3.s());
     assert!(s.view(foe).effect_remaining(shiva_slow).unwrap() <= 2.1.s());
-    assert!((s.view(foe).move_speed.raw - foe_ms0.mul_ratio(70, 100).raw).abs() <= 1);
+    assert_eq!(s.view(foe).move_speed, foe_ms0.scale_pct(70));
     s.advance(1.5.s());
     assert_eq!(
         s.events_for(c)
@@ -556,14 +561,16 @@ fn tranquil_boots_break_repair_illusions_and_stash_disassembly() {
     let base_reg = s.view(c).hp_regen;
     s.hero(c).item("item_tranquil_boots");
     let (ok_ms, ok_reg) = (s.view(c).move_speed, s.view(c).hp_regen);
-    // Rates kept per tick in fixed point: exact to under a thousandth.
-    assert!(((ok_reg - base_reg).to_f32() - 14.0).abs() < 1e-3);
+    // Tranquil Boots add 14 HP/s. The wire displays the truncated frame gain times 30.
+    Interval::regen(&s, Fixed::from_int(14), Rounding::Floor)
+        .assert_contains(ok_reg - base_reg, "passive regen");
 
     s.hero(f).damage_on(c, 40, DamageKind::Magical);
     assert_eq!(s.view(c).hp_regen, ok_reg);
     s.hero(f).attack(c).until_hit();
     s.hero(f).at(arena_east(1200)).hold();
-    assert!(((s.view(c).hp_regen - base_reg).to_f32() - 2.0).abs() < 1e-3);
+    Interval::regen(&s, Fixed::from_int(2), Rounding::Floor)
+        .assert_contains(s.view(c).hp_regen - base_reg, "passive regen");
     assert_eq!(ok_ms - s.view(c).move_speed, Fixed::from_int(25));
 
     s.hero(c).refresh();
@@ -950,13 +957,10 @@ fn crellas_crozier_accumulates_movement_speed_stolen_from_sven() {
     assert_eq!(s.view(axe).move_speed, Fixed::from_int(315));
     s.hero(axe).use_item("item_crellas_crozier");
     s.advance(170.ms());
-    assert!(
-        (s.view(axe).move_speed - Fixed::from_ratio(3339, 10)).abs() < Fixed::from_ratio(1, 1000)
-    );
+    // One 6% stack on activation and another a second later.
+    assert_eq!(s.view(axe).move_speed, Fixed::from_int(315).scale_pct(106));
     s.advance(1.s());
-    assert!(
-        (s.view(axe).move_speed - Fixed::from_ratio(3528, 10)).abs() < Fixed::from_ratio(1, 1000)
-    );
+    assert_eq!(s.view(axe).move_speed, Fixed::from_int(315).scale_pct(112));
 }
 
 #[test]

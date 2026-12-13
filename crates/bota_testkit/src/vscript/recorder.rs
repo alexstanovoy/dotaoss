@@ -802,6 +802,7 @@ impl ScenarioRecorder {
         actor_id: ActorRecId,
         kind: AssertionKind,
         expected_dota_bug: Option<DotaBugRef>,
+        derivation: Option<&str>,
     ) {
         if self.is_suppressed() || self.scenario.unsupported.is_some() {
             return;
@@ -816,6 +817,7 @@ impl ScenarioRecorder {
             id,
             actor,
             kind,
+            derivation: derivation.map(str::to_owned),
             expected_dota_bug,
         });
     }
@@ -843,6 +845,7 @@ impl ScenarioRecorder {
             id,
             actor,
             kind,
+            derivation: None,
             expected_dota_bug: None,
         });
     }
@@ -885,23 +888,18 @@ impl ScenarioRecorder {
                 },
             );
         }
-        let pos = Pos2::from_vec2(view.pos);
         self.push_assertion(
             current_tick,
             actor.clone(),
             "pos".into(),
-            AssertionKind::PosNear {
-                x: pos.x,
-                y: pos.y,
-                tol: crate::observe::POSITION_ROUNDING,
-            },
+            AssertionKind::PosEq { expected: view.pos },
         );
         self.push_assertion(
             current_tick,
             actor.clone(),
             "armor".into(),
             AssertionKind::ArmorEq {
-                expected: f64::from(view.armor.to_f32()),
+                expected: view.armor,
             },
         );
         self.push_assertion(
@@ -909,7 +907,7 @@ impl ScenarioRecorder {
             actor,
             "move_speed".into(),
             AssertionKind::MoveSpeedEq {
-                expected: f64::from(view.move_speed.to_f32()),
+                expected: view.move_speed,
             },
         );
     }
@@ -960,7 +958,7 @@ impl ScenarioRecorder {
         current_tick: u32,
         actor_id: ActorRecId,
         ability: AbilityId,
-        cd_secs: f64,
+        expected: std::time::Duration,
     ) {
         if self.is_suppressed() || self.scenario.unsupported.is_some() {
             return;
@@ -977,7 +975,7 @@ impl ScenarioRecorder {
             format!("ab_cd:{ak}"),
             AssertionKind::AbilityCooldownEq {
                 ability_key: ak.to_string(),
-                expected: cd_secs,
+                expected,
             },
         );
     }
@@ -1041,7 +1039,7 @@ impl ScenarioRecorder {
         current_tick: u32,
         actor_id: ActorRecId,
         item: ItemId,
-        cd_secs: f64,
+        expected: std::time::Duration,
     ) {
         if self.is_suppressed() || self.scenario.unsupported.is_some() {
             return;
@@ -1058,7 +1056,7 @@ impl ScenarioRecorder {
             format!("it_cd:{ik}"),
             AssertionKind::ItemCooldownEq {
                 item_key: ik.to_string(),
-                expected: cd_secs,
+                expected,
             },
         );
     }

@@ -1361,8 +1361,7 @@ fn serrated_shiv_deals_fixed_200_damage_to_roshan() {
                 .damaged(rosh)
                 .by_item("item_serrated_shiv")
                 .amounts()
-                .into_iter()
-                .any(|a| (a - expected).abs() <= 1)
+                .contains(&expected)
         },
     );
     let _ = neutral_craft_cost(4, 0);
@@ -1444,7 +1443,13 @@ fn madstone_bundle_is_collected_when_a_hero_walks_over_it() {
     s.wait_until(3.s(), "walking over Madstone Bundle collects it", |s| {
         !s.view_of(sven).loot.iter().any(|l| l.id == bundle_id)
     });
-    s.expect_near(sven, bundle_pos, 100);
+    s.observe(sven).pos.assert_within(
+        bundle_pos,
+        bota_testkit::Interval::data(
+            "Madstone Bundle auto_pickup_radius",
+            Fixed::ZERO..=Fixed::from_int(100),
+        ),
+    );
     let madstone = s
         .events_for(sven)
         .since(mark)
@@ -1517,17 +1522,12 @@ fn titanic_reduces_hyperstone_attack_speed_by_nine_percent() {
     };
     let normal = attack_speed_with("item_enhancement_mystical");
     let titanic = attack_speed_with("item_enhancement_titanic");
-    let expected = normal * Fixed::from_ratio(91, 100);
-    assert!(
-        (titanic.raw - expected.raw).abs() <= 256,
-        "Titanic must give 91% of control AS: normal={normal:?}, expected={expected:?}, got={titanic:?}"
-    );
+    assert_eq!(titanic, normal.scale_pct(91), "Titanic attack speed");
 }
 
 #[test]
-#[allow(clippy::float_arithmetic)]
 fn enhancement_tough_knockback_resist_is_not_double_applied_on_gust() {
-    let measure = |with_tough: bool| -> f64 {
+    let measure = |with_tough: bool| {
         let axe = if with_tough {
             Seat::dire(HeroId::AXE).east(150).neutral(
                 3,
@@ -1554,13 +1554,11 @@ fn enhancement_tough_knockback_resist_is_not_double_applied_on_gust() {
         s.hero(drow).cast_on(AbilityId::GUST, start).until_cast();
         s.wait_forced_move(axe);
         s.wait_forced_move_end(axe);
-        f64::from((s.view(axe).pos.x - start.x).raw) / f64::from(Fixed::ONE.raw)
+        s.view(axe).pos.x - start.x
     };
     let (clean, with_tough) = (measure(false), measure(true));
-    assert!(
-        clean >= 200.0 && (with_tough - clean * 0.60).abs() <= 1e-3,
-        "clean={clean}, tough={with_tough}"
-    );
+    assert!(clean >= Fixed::from_int(200));
+    assert_eq!(with_tough, clean.scale_pct(60));
 }
 
 #[test]

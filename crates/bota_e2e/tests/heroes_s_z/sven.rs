@@ -20,6 +20,16 @@ fn scepter_bolt_duel(dx: i32) -> (TestServer, [SeatHandle; 2]) {
     )
 }
 
+// The duel faces east. Storm Bolt stops short by both bounds plus the Scepter gap.
+fn scepter_landing(s: &TestServer, sven: SeatHandle, foe: SeatHandle) -> Vec2 {
+    let gap = Fixed::from_int(bota_core::rules::STORM_BOLT_SCEPTER_LANDING_MARGIN);
+    let target = s.view(foe);
+    Vec2 {
+        x: target.pos.x - target.bound - s.view(sven).bound - gap,
+        y: target.pos.y,
+    }
+}
+
 #[test]
 fn sven_wrath_of_god_scaling_from_level_1_to_25() {
     let (mut s, [hero, _foe]) = TestServer::arena_duel_facing(Hero::SVEN, Hero::PUDGE, 400);
@@ -157,7 +167,9 @@ fn storm_bolt_scepter_default_flies_invulnerable_with_bonus_damage() {
         .by(Ab::STORM_BOLT)
         .total();
     s.expect_no_effect(hero, Ef::STORMBOLT_HIDE);
-    s.expect_near(hero, s.view(foe).pos, 200);
+    s.observe(hero)
+        .pos
+        .assert_eq(scepter_landing(&s, hero, foe));
     // Scepter flight deals +180 bonus magical damage (320 + 180 = 500 -> > 234 plain).
     assert!(
         dmg > 300,
@@ -363,7 +375,7 @@ fn all_eight_sven_talents_apply_exact_742a_bonuses() {
 fn storm_bolt_alt_cast_releases_sven_when_target_dies_or_scepter_lost_mid_flight() {
     // 1. Target dies mid-flight -> releases Sven cleanly near last position with no leaked hide.
     let (mut s, [hero, foe]) = scepter_bolt_duel(740);
-    let last_pos = s.view(foe).pos;
+    let landing = scepter_landing(&s, hero, foe);
     s.hero(hero)
         .cast_on(Ab::STORM_BOLT, foe)
         .until_effect(hero, Ef::STORMBOLT_HIDE);
@@ -371,7 +383,7 @@ fn storm_bolt_alt_cast_releases_sven_when_target_dies_or_scepter_lost_mid_flight
     s.wait_death(foe);
     s.wait_effect_end(hero, Ef::STORMBOLT_HIDE);
     s.expect_no_status(hero, Sf::INVULNERABLE);
-    s.expect_near(hero, last_pos, 200);
+    s.observe(hero).pos.assert_eq(landing);
 
     // 2. Losing Scepter mid-flight immediately releases Sven cleanly.
     let (mut s2, [hero2, foe2]) = scepter_bolt_duel(740);

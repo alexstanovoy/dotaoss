@@ -9,7 +9,7 @@ use bota_proto::{
 };
 use bota_testkit::{
     ARENA_WEST, Checkpoint, DurationExt, Seat, SeatHandle, TestServer, UnitHandle, arena_east,
-    arena_offset, assert_duration_approx,
+    arena_offset,
 };
 
 fn sf_duel(lvl: u8, skills: &[(Ab, u8)], foe: HeroId, dx: i32) -> (TestServer, [SeatHandle; 2]) {
@@ -577,11 +577,10 @@ fn scepter_requiem_speed_cooldown_return_damage_and_heal() {
             .measure(sf, |s| {
                 s.hero(sf).cast(Ab::REQUIEM).until_cast();
                 // On the 30 Hz tick grid the duration is exact.
-                assert_duration_approx(
+                assert_eq!(
                     s.view(sf).ability_cooldown_remaining(Ab::REQUIEM),
                     90.s(),
-                    0.ms(),
-                    "Scepter L1 Requiem CD must be 90s",
+                    "Scepter L1 Requiem CD must be 90s"
                 );
                 s.advance(3.5.s());
             })
@@ -683,11 +682,10 @@ fn shard_shadowraze_reduces_cd_for_real_heroes_only_and_applies_stacking_slow_wi
     // 1 real hero + 2 illusions: Shard reduces 9s CD by exactly 2s -> 7s.
     s.hero(sf).cast(Ab::RAZE_NEAR).until_cast();
     // On the 30 Hz tick grid the duration is exact.
-    assert_duration_approx(
+    assert_eq!(
         s.view(sf).ability_cooldown_remaining(Ab::RAZE_NEAR),
         7.s(),
-        0.ms(),
-        "Shard CD reduction counts real heroes only (9s - 2s = 7s)",
+        "Shard CD reduction counts real heroes only (9s - 2s = 7s)"
     );
     assert_eq!(s.view(foe).move_speed.to_int(), 246);
 
@@ -1274,11 +1272,10 @@ fn shadow_fiend_r1_requiem_line_applies_1_2s_base_fear() {
         .cast(Ab::REQUIEM)
         .until_effect(axe, Ef::FEARED);
     // On the 30 Hz tick grid the duration is exact.
-    assert_duration_approx(
+    assert_eq!(
         s.view(axe).effect_duration(Ef::FEARED).expect("fear total"),
         1.2.s(),
-        0.ms(),
-        "first R1 Requiem line applies 1.2s fear",
+        "first R1 Requiem line applies 1.2s fear"
     );
 }
 

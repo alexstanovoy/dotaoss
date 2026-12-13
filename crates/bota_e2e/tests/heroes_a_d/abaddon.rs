@@ -618,7 +618,9 @@ fn withering_mist_cuts_a_heal_by_its_cut_at_the_wearers_missing_health() {
         .first()
         .int()
         + 1;
-    let cut = f64::from(least) + f64::from(most - least) / 2.0;
-    let heal = 85.0 * (100.0 - cut) / 100.0;
-    (before - s.observe(lina).hp).assert_near(-(heal.round() as i32), 1);
+    let heal = Fixed::from_int(85).mul_ratio(200 - least - most, 200);
+    (before - s.observe(lina).hp).assert_in(bota_testkit::Interval::whole_units(
+        "Faerie Fire after Withering Mist",
+        -heal,
+    ));
 }

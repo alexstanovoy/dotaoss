@@ -4,9 +4,7 @@ use bota_proto::{
     AbilityId as Ab, AbilitySlot, ControlKind, DamageKind, EffectId as Ef, Fixed, HeroId,
     Inflictor, ItemId, Order, RejectReason, StatusFlags as Sf, Target, Vec2,
 };
-use bota_testkit::{
-    ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, assert_duration_approx,
-};
+use bota_testkit::{ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east};
 
 use super::{ad_duel, ally, arena_passive, cast_dmg, dire, passive_vs_pudge, rad};
 
@@ -94,7 +92,16 @@ fn waveform_into_the_forest_lands_on_the_nearest_clear_spot() {
     s.wait_effect(morph, Ef::WAVEFORM);
     s.wait_effect_end(morph, Ef::WAVEFORM);
     assert_ne!(s.view(morph).pos, tree);
-    s.expect_near(morph, tree, 250);
+    s.observe(morph).pos.assert_within(
+        tree,
+        bota_testkit::Interval::data(
+            "planted tree plus hero hull, rounded up to a walk cell",
+            Fixed::ZERO
+                ..=Fixed::from_int(
+                    bota_core::rules::TREE_RADIUS + bota_core::rules::WALK_CELL_SIZE,
+                ),
+        ),
+    );
 }
 
 #[test]
@@ -326,11 +333,10 @@ fn the_morph_duration_talent_lengthens_the_form() {
         .cast_on(Ab::MORPH, sven)
         .until_cast();
     // On the 30 Hz tick grid the duration is exact.
-    assert_duration_approx(
+    assert_eq!(
         s.view(morph).effect_duration(Ef::MORPH).expect("Morph"),
         36.s(),
-        0.ms(),
-        "Morph duration talent adds +12s",
+        "Morph duration talent adds +12s"
     );
 }
 
@@ -848,10 +854,7 @@ fn bota_bug_waveform_ends_on_the_last_complete_step_inside_range() {
     s.wait_effect_end(morph, Ef::WAVEFORM);
     let steps = 700 * 30 / 1250;
     let x = ARENA_WEST.x + Fixed::from_ratio(1250, 30).mul_ratio(steps, 1);
-    // Each centred f32 addition around x=4096 can lose half of a 2^-11 unit.
-    s.observe(morph)
-        .pos
-        .assert_near(Vec2 { x, y: ARENA_WEST.y }, Fixed::from_ratio(steps, 4096));
+    s.observe(morph).pos.assert_eq(Vec2 { x, y: ARENA_WEST.y });
 }
 
 #[test]

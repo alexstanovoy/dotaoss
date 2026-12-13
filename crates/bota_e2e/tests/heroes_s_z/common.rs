@@ -6,7 +6,7 @@ pub(crate) use bota_proto::{
 };
 pub(crate) use bota_testkit::{
     ARENA_EAST, ARENA_WEST, DurationExt, IntoActor, Seat, SeatHandle, TestServer, UnitHandle,
-    arena_east, assert_fixed_near, dist_units, east,
+    arena_east, dist_units, east,
 };
 
 pub(crate) fn duel(rad: Seat, dire: Seat) -> (TestServer, [SeatHandle; 2]) {

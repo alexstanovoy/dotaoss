@@ -246,10 +246,7 @@ fn drow_multishot_allows_movement_at_sixty_five_percent_speed() {
 
     let snap = s.view(drow);
     assert!(snap.has_effect(EffectId::MULTISHOT_CHANNEL) && snap.pos != origin);
-    assert!(
-        (snap.move_speed.raw - (base_speed * Fixed::from_ratio(65, 100)).raw).abs()
-            <= Fixed::ONE.raw
-    );
+    assert_eq!(snap.move_speed, base_speed.scale_pct(65));
 }
 
 #[test]

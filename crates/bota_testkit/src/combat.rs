@@ -63,28 +63,6 @@ pub fn facing_gap_deg(from: Vec2, facing: Angle, toward: Vec2) -> f64 {
     f64::from(diff.min(diff.wrapping_neg())) * 360.0 / 65_536.0
 }
 
-#[track_caller]
-pub fn assert_duration_approx(
-    actual: Duration,
-    expected: Duration,
-    tolerance: Duration,
-    msg: &str,
-) {
-    let diff = actual.abs_diff(expected);
-    assert!(
-        diff <= tolerance,
-        "{msg}: expected {expected:?} +/- {tolerance:?}, got {actual:?} (diff {diff:?})"
-    );
-}
-
-#[track_caller]
-pub fn assert_fixed_near(actual: Fixed, expected: Fixed, tolerance: Fixed, msg: &str) {
-    assert!(
-        tolerance.raw >= 0 && actual.raw.abs_diff(expected.raw) <= tolerance.raw as u32,
-        "{msg}: expected {expected:?} +/- {tolerance:?}, got {actual:?}"
-    );
-}
-
 /// Observable black-box outcome of a single auto-attack recorded from wire events.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AttackOutcome {
@@ -96,10 +74,6 @@ pub struct AttackOutcome {
 
 /// Asserts that `outcomes` satisfies Dota 7.42a's PRD streak cap and empirical rate window.
 #[track_caller]
-#[allow(
-    clippy::float_arithmetic,
-    reason = "test-only statistical rate margin check"
-)]
 pub fn assert_dota_prd_runs(outcomes: &[bool], p_pct: u8, label: &str) {
     assert!(
         !outcomes.is_empty(),
@@ -123,14 +97,7 @@ pub fn assert_dota_prd_runs(outcomes: &[bool], p_pct: u8, label: &str) {
         "{label}: observed {worst_run} consecutive misses, exceeding PRD cap {max_misses} for {p_pct}%"
     );
     if outcomes.len() >= 40 {
-        let rate = hits as f64 / outcomes.len() as f64;
-        let expected = f64::from(p_pct) / 100.0;
-        let margin = (3.5 * (expected * (1.0 - expected) / outcomes.len() as f64).sqrt()).max(0.08);
-        assert!(
-            (rate - expected).abs() <= margin,
-            "{label}: empirical proc rate {rate:.3} ({hits}/{}) drifted beyond +/-{margin:.3} of {expected:.3}",
-            outcomes.len()
-        );
+        crate::Interval::proc_count(outcomes.len(), p_pct).assert_contains(hits, label);
     }
 }
 
@@ -773,20 +740,6 @@ fn collect_attack_outcome(
 mod margins {
     use super::*;
     use crate::Observed;
-
-    #[test]
-    fn opposite_fixed_extremes_exceed_even_the_largest_margin() {
-        let result = std::panic::catch_unwind(|| {
-            assert_fixed_near(Fixed::MAX, Fixed::MIN, Fixed::MAX, "opposite extremes");
-        });
-        let failure = result.expect_err("a saturated difference would accept this pair");
-        assert!(
-            failure
-                .downcast_ref::<String>()
-                .unwrap()
-                .contains("opposite extremes")
-        );
-    }
 
     #[test]
     fn a_derived_ratio_uses_the_requested_rounding_at_the_observable_precision() {

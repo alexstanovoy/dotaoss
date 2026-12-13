@@ -10,8 +10,7 @@ use bota_proto::{
     Order, RulePreset, StatusFlags, Target, Team, UnitKind, Vec2,
 };
 use bota_testkit::{
-    ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east,
-    assert_fixed_near, item, offset,
+    ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, item, offset,
 };
 
 const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
@@ -156,7 +155,7 @@ fn eye_of_skadi_stats_bkb_pierce_slow_and_heal_reduction() {
     s.expect_effect(foe, EffectId::SKADI_SLOW);
     // Skadi's -40% movement and -25 attack speed in percent: to one fixed-point step, and the
     // whole attack speed.
-    assert!((s.view(foe).move_speed.raw - ms0.mul_ratio(60, 100).raw).abs() <= 1);
+    assert_eq!(s.view(foe).move_speed, ms0.scale_pct(60));
     assert_eq!(s.view(foe).attack_speed, fas0 * 75 / 100);
 
     // -50% heal cut via Mekansm (250 -> 125).
@@ -284,8 +283,10 @@ fn mage_slayer_spell_amp_cut_six_physical_beats_and_lethality() {
         .cast_on(AbilityId::FINGER_OF_DEATH, sven)
         .until_hit_on(sven)
         .damage_on(sven);
-    // 60% of the unrounded clean hit, each total rounded: within one.
-    assert!((spell_cut - spell_clean * 60 / 100).abs() <= 1);
+    // Level-one Finger deals 570 before resistance. Apply the 40% cut before rounding.
+    let kept = 10_000 - s.view(sven).magic_resist_bp();
+    assert_eq!(spell_clean, (570 * kept + 9999) / 10_000);
+    assert_eq!(spell_cut, (570 * 60 / 100 * kept + 9999) / 10_000);
 
     s.advance(3.2.s());
     let ms_q = s
@@ -681,11 +682,10 @@ fn echo_sabre_does_not_apply_slow_on_missed_attack() {
     .build();
 
     s.hero(wr).cast(AbilityId::WINDRUN).until_cast();
-    assert_fixed_near(
+    assert_eq!(
         s.view(wr).evasion,
         Fixed::ONE,
-        Fixed::from_ratio(1, 1000),
-        "Windrun grants 100% evasion",
+        "Windrun grants 100% evasion"
     );
     let mark = s.checkpoint();
     s.hero(sven).attack(wr);
@@ -709,11 +709,10 @@ fn orb_of_corrosion_armor_reduction_does_not_stack_with_desolator() {
     .build();
     let base_armor = s.view(axe).armor;
     s.hero(sven).attack(axe).until_hit_on(axe);
-    assert_fixed_near(
+    assert_eq!(
         base_armor - s.view(axe).armor,
         Fixed::from_int(6),
-        Fixed::from_ratio(1, 1000),
-        "Orb of Corrosion must not stack with Desolator",
+        "Orb of Corrosion must not stack with Desolator"
     );
 }
 

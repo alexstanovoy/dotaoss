@@ -760,10 +760,6 @@ fn apply_ir_cheat(
     Ok(())
 }
 
-#[allow(
-    clippy::float_arithmetic,
-    reason = "exact Q16.16 Fixed -> f64 conversion for IR comparison"
-)]
 fn capture_bota_actor(
     server: &TestServer,
     viewer: crate::SeatHandle,
@@ -785,11 +781,9 @@ fn capture_bota_actor(
             mana: f64::from(u.mana),
             max_mana: f64::from(u.max_mana),
             pos: Pos2::from_vec2(u.pos),
-            armor: f64::from(u.armor.raw) / f64::from(1u32 << bota_proto::Fixed::FRAC_BITS),
-            magic_resist: f64::from(u.magic_resist.raw)
-                / f64::from(1u32 << bota_proto::Fixed::FRAC_BITS),
-            move_speed: f64::from(u.move_speed.raw)
-                / f64::from(1u32 << bota_proto::Fixed::FRAC_BITS),
+            armor: crate::observe::fixed_to_f64(u.armor),
+            magic_resist: crate::observe::fixed_to_f64(u.magic_resist),
+            move_speed: crate::observe::fixed_to_f64(u.move_speed),
             attack_damage_min: u.attack_damage_min,
             attack_damage_max: u.attack_damage_max,
             statuses: active_statuses(u),
@@ -821,11 +815,23 @@ fn active_statuses(u: UnitSnap<'_>) -> Vec<StatusFlagKind> {
         .collect()
 }
 
-#[allow(
-    clippy::float_arithmetic,
-    clippy::too_many_arguments,
-    reason = "assertion evaluation compares floating tolerances against observed bota state"
-)]
+fn compare<T: Copy + core::fmt::Debug + Ord>(
+    actual: Option<T>,
+    min: T,
+    max: T,
+) -> (bool, String, String) {
+    let expected = if min == max {
+        format!("{min:?}")
+    } else {
+        format!("{min:?}..={max:?}")
+    };
+    let Some(value) = actual else {
+        return (false, expected, "missing".into());
+    };
+    ((min..=max).contains(&value), expected, format!("{value:?}"))
+}
+
+#[allow(clippy::too_many_arguments)]
 fn eval_bota_assertion(
     server: &TestServer,
     viewer: crate::SeatHandle,
@@ -843,31 +849,29 @@ fn eval_bota_assertion(
         .ok_or_else(|| format!("unknown actor '{}'", a.actor))?;
     let snap = server.try_actor_view(aref);
     let (passed, expected, actual) = match &a.kind {
-        AssertionKind::HealthFractionNear { expected, tol } => {
-            let current = snap.as_ref().map_or(0.0, |u| {
+        AssertionKind::HealthFractionEq { expected } => {
+            let current = snap.as_ref().map(|u| {
                 if u.max_hp > 0 {
-                    f64::from(bota_proto::Fixed::from_ratio(u.hp, u.max_hp).to_f32())
+                    bota_proto::Fixed::from_ratio(u.hp, u.max_hp)
                 } else {
-                    0.0
+                    bota_proto::Fixed::ZERO
                 }
             });
-            (
-                (current - expected).abs() <= *tol,
-                format!("{expected} +/- {tol}"),
-                current.to_string(),
-            )
+            compare(current, *expected, *expected)
+        }
+        AssertionKind::HealthFractionRange { min, max } => {
+            let current = snap.as_ref().map(|u| {
+                if u.max_hp > 0 {
+                    bota_proto::Fixed::from_ratio(u.hp, u.max_hp)
+                } else {
+                    bota_proto::Fixed::ZERO
+                }
+            });
+            compare(current, *min, *max)
         }
         AssertionKind::HpEq { expected } => {
             let cur = snap.map_or(0, |u| u.hp);
             (cur == *expected, expected.to_string(), cur.to_string())
-        }
-        AssertionKind::HpNear { expected, tol } => {
-            let cur = snap.map_or(0, |u| u.hp);
-            (
-                (cur - *expected).abs() <= *tol,
-                format!("{expected} +/- {tol}"),
-                cur.to_string(),
-            )
         }
         AssertionKind::HpRange { min, max } => {
             let cur = snap.map_or(0, |u| u.hp);
@@ -926,14 +930,6 @@ fn eval_bota_assertion(
             let cur = snap.map_or(0, |u| u.mana);
             (cur == *expected, expected.to_string(), cur.to_string())
         }
-        AssertionKind::ManaNear { expected, tol } => {
-            let cur = snap.map_or(0, |u| u.mana);
-            (
-                (cur - *expected).abs() <= *tol,
-                format!("{expected} +/- {tol}"),
-                cur.to_string(),
-            )
-        }
         AssertionKind::ManaRange { min, max } => {
             let cur = snap.map_or(0, |u| u.mana);
             (
@@ -946,19 +942,29 @@ fn eval_bota_assertion(
             let cur = snap.is_some();
             (cur == *expected, expected.to_string(), cur.to_string())
         }
-        AssertionKind::PositionOutside { x, y, radius } => {
-            let d = snap.map_or(0.0, |u| {
-                let p = Pos2::from_vec2(u.pos);
-                (p.x - *x).hypot(p.y - *y)
-            });
-            (d > *radius, format!("dist > {radius}"), d.to_string())
+        AssertionKind::PositionOutside { center, radius } => {
+            let cur = snap.map(|u| u.pos);
+            (
+                cur.is_some_and(|p| !p.within(*center, *radius)),
+                format!("outside {radius:?} of {center:?}"),
+                format!("{cur:?}"),
+            )
         }
-        AssertionKind::PosNear { x, y, tol } => {
-            let d = snap.map_or(f64::INFINITY, |u| {
-                let p = Pos2::from_vec2(u.pos);
-                (p.x - *x).hypot(p.y - *y)
-            });
-            (d <= *tol, format!("dist <= {tol:.2}"), format!("{d:.2}"))
+        AssertionKind::PosEq { expected } => {
+            let cur = snap.map(|u| u.pos);
+            (
+                cur == Some(*expected),
+                format!("{expected:?}"),
+                format!("{cur:?}"),
+            )
+        }
+        AssertionKind::PosWithin { center, radius } => {
+            let cur = snap.map(|u| u.pos);
+            (
+                cur.is_some_and(|p| p.within(*center, *radius)),
+                format!("within {radius:?} of {center:?}"),
+                format!("{cur:?}"),
+            )
         }
         AssertionKind::StatusFlag { flag, expected } => {
             let cur = snap.is_some_and(|u| u.has_status(status_flag_bit(*flag)));
@@ -979,37 +985,25 @@ fn eval_bota_assertion(
         } => {
             let ab = resolve_ability_key(ability_key)
                 .ok_or_else(|| format!("unknown ability '{ability_key}'"))?;
-            let cur = snap.map_or(-1.0, |u| {
-                if u.try_ability(ab).is_some() {
-                    u.ability_cooldown_remaining(ab).as_secs_f64()
-                } else {
-                    -1.0
-                }
-            });
-            (
-                (cur - *expected).abs() <= 0.002,
-                format!("{expected:.3}"),
-                format!("{cur:.3}"),
+            compare(
+                snap.filter(|u| u.try_ability(ab).is_some())
+                    .map(|u| u.ability_cooldown_remaining(ab)),
+                *expected,
+                *expected,
             )
         }
-        AssertionKind::AbilityCooldownNear {
+        AssertionKind::AbilityCooldownRange {
             ability_key,
-            expected,
-            tol,
+            min,
+            max,
         } => {
             let ab = resolve_ability_key(ability_key)
                 .ok_or_else(|| format!("unknown ability '{ability_key}'"))?;
-            let cur = snap.map_or(-1.0, |u| {
-                if u.try_ability(ab).is_some() {
-                    u.ability_cooldown_remaining(ab).as_secs_f64()
-                } else {
-                    -1.0
-                }
-            });
-            (
-                (cur - *expected).abs() <= *tol,
-                format!("{expected:.3} +/- {tol:.3}"),
-                format!("{cur:.3}"),
+            compare(
+                snap.filter(|u| u.try_ability(ab).is_some())
+                    .map(|u| u.ability_cooldown_remaining(ab)),
+                *min,
+                *max,
             )
         }
         AssertionKind::AbilityChargesEq {
@@ -1039,26 +1033,12 @@ fn eval_bota_assertion(
         AssertionKind::ItemCooldownEq { item_key, expected } => {
             let it =
                 resolve_item_key(item_key).ok_or_else(|| format!("unknown item '{item_key}'"))?;
-            let cur = snap.map_or(-1.0, |u| u.item_cooldown(it).as_secs_f64());
-            (
-                (cur - *expected).abs() <= 0.002,
-                format!("{expected:.3}"),
-                format!("{cur:.3}"),
-            )
+            compare(snap.map(|u| u.item_cooldown(it)), *expected, *expected)
         }
-        AssertionKind::ItemCooldownNear {
-            item_key,
-            expected,
-            tol,
-        } => {
+        AssertionKind::ItemCooldownRange { item_key, min, max } => {
             let it =
                 resolve_item_key(item_key).ok_or_else(|| format!("unknown item '{item_key}'"))?;
-            let cur = snap.map_or(-1.0, |u| u.item_cooldown(it).as_secs_f64());
-            (
-                (cur - *expected).abs() <= *tol,
-                format!("{expected:.3} +/- {tol:.3}"),
-                format!("{cur:.3}"),
-            )
+            compare(snap.map(|u| u.item_cooldown(it)), *min, *max)
         }
         AssertionKind::ItemChargesEq { item_key, expected } => {
             let it =
@@ -1072,65 +1052,13 @@ fn eval_bota_assertion(
             let cur = snap.is_some_and(|u| u.has_item(it));
             (cur == *expected, expected.to_string(), cur.to_string())
         }
-        AssertionKind::ArmorEq { expected } => {
-            let cur = snap.map_or(-999.0, |u| {
-                f64::from(u.armor.raw) / f64::from(1u32 << bota_proto::Fixed::FRAC_BITS)
-            });
-            (
-                (cur - *expected).abs() <= 0.001,
-                format!("{expected:.4}"),
-                format!("{cur:.4}"),
-            )
-        }
-        AssertionKind::ArmorNear { expected, tol } => {
-            let cur = snap.map_or(-999.0, |u| {
-                f64::from(u.armor.raw) / f64::from(1u32 << bota_proto::Fixed::FRAC_BITS)
-            });
-            (
-                (cur - *expected).abs() <= *tol,
-                format!("{expected:.3} +/- {tol:.3}"),
-                format!("{cur:.3}"),
-            )
-        }
-        AssertionKind::ArmorRange { min, max } => {
-            let cur = snap.map_or(-999.0, |u| {
-                f64::from(u.armor.raw) / f64::from(1u32 << bota_proto::Fixed::FRAC_BITS)
-            });
-            (
-                cur >= *min && cur <= *max,
-                format!("[{min:.5}, {max:.5}]"),
-                format!("{cur:.5}"),
-            )
-        }
+        AssertionKind::ArmorEq { expected } => compare(snap.map(|u| u.armor), *expected, *expected),
+        AssertionKind::ArmorRange { min, max } => compare(snap.map(|u| u.armor), *min, *max),
         AssertionKind::MoveSpeedEq { expected } => {
-            let cur = snap.map_or(-1.0, |u| {
-                f64::from(u.move_speed.raw) / f64::from(1u32 << bota_proto::Fixed::FRAC_BITS)
-            });
-            (
-                (cur - *expected).abs() <= 0.001,
-                format!("{expected:.4}"),
-                format!("{cur:.4}"),
-            )
-        }
-        AssertionKind::MoveSpeedNear { expected, tol } => {
-            let cur = snap.map_or(-1.0, |u| {
-                f64::from(u.move_speed.raw) / f64::from(1u32 << bota_proto::Fixed::FRAC_BITS)
-            });
-            (
-                (cur - *expected).abs() <= *tol,
-                format!("{expected:.2} +/- {tol:.2}"),
-                format!("{cur:.2}"),
-            )
+            compare(snap.map(|u| u.move_speed), *expected, *expected)
         }
         AssertionKind::MoveSpeedRange { min, max } => {
-            let cur = snap.map_or(-1.0, |u| {
-                f64::from(u.move_speed.raw) / f64::from(1u32 << bota_proto::Fixed::FRAC_BITS)
-            });
-            (
-                cur >= *min && cur <= *max,
-                format!("[{min:.5}, {max:.5}]"),
-                format!("{cur:.5}"),
-            )
+            compare(snap.map(|u| u.move_speed), *min, *max)
         }
         AssertionKind::AttackDamageEq { expected } => {
             let cur = snap.map_or(-1, |u| u.attack_damage);
@@ -1212,7 +1140,10 @@ fn eval_bota_assertion(
         checkpoint: cp_label.to_string(),
         actor: a.actor.clone(),
         passed,
-        expected,
+        expected: match &a.derivation {
+            Some(source) => format!("{expected} from {source}"),
+            None => expected,
+        },
         actual,
         tick,
     })

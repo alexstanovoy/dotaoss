@@ -4,9 +4,7 @@ use bota_proto::{
     AbilityId as Ab, ControlKind, CreepTier, EffectId as Ef, Fixed, HeroId, Inflictor, ItemId,
     StatusFlags as Sf, TalentSlot, Team, UnitKind, Vec2,
 };
-use bota_testkit::{
-    ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, assert_duration_approx,
-};
+use bota_testkit::{ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east};
 
 use crate::{ab_amounts, arena_facing, arena_passive, passive_vs_pudge, rad, wait_ab_hit};
 
@@ -44,11 +42,10 @@ fn mirana_starstorm_primary_secondary_bkb_and_talents() {
     let bkb_mark = s.checkpoint();
     s.hero(mirana).cast(Ab::STARFALL).until_cast();
     // On the 30 Hz tick grid the duration is exact.
-    assert_duration_approx(
+    assert_eq!(
         s.view(mirana).ability_cooldown_remaining(Ab::STARFALL),
         10.s(),
-        0.ms(),
-        "L10R 10s CD",
+        "L10R 10s CD"
     );
     wait_ab_hit(&mut s, mirana, bkb_mark, foe, Ab::STARFALL, 2.s());
 }
@@ -190,12 +187,11 @@ fn mirana_moonlight_shadow_global_invis_fade_refade_talents_and_reset() {
     assert!(s.view(mirana).move_speed.to_int() == ms_before && s.view(mirana).evasion > ev_before);
     s.expect_no_status(mirana, Sf::INVISIBLE);
     // On the 30 Hz tick grid the duration is exact.
-    assert_duration_approx(
+    assert_eq!(
         s.view(mirana)
             .ability_cooldown_remaining(Ab::MOONLIGHT_SHADOW),
         70.s(),
-        0.ms(),
-        "L25L 70s CD",
+        "L25L 70s CD"
     );
 
     s.wait_status(mirana, Sf::INVISIBLE);

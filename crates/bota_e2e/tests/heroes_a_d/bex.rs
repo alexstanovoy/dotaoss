@@ -7,7 +7,9 @@
 use bota_proto::{
     AbilityId as Ab, DamageKind, EffectId as Ef, Fixed, HeroId, ItemId, TalentSlot, Team,
 };
-use bota_testkit::{ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, offset};
+use bota_testkit::{
+    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east, offset,
+};
 
 use super::support::fx;
 
@@ -77,11 +79,9 @@ fn bex_base_stats_level_1_and_per_level_growth() {
     // HP = 200 + 20*20 = 600, Mana = 75 + 26*12 = 387, Armor = -1 + 18/6 = 2.0, MS = 295, Dmg = 21..25 + 26 = 47..51.
     s.observe(bex).max_hp.assert_eq(600);
     s.observe(bex).max_mana.assert_eq(387);
-    s.observe(bex)
-        .armor
-        .assert_near(fx(2), Fixed::from_ratio(1, 10));
+    s.observe(bex).armor.assert_eq(fx(2));
     s.observe(bex).move_speed.assert_eq(fx(295));
-    s.observe(bex).attack_damage.assert_near(49, 2);
+    s.observe(bex).attack_damage.assert_eq(49);
     s.observe(bex).ability(Ab::BEX_TENDRIL).level.assert_eq(0);
 
     // L10 (+9 level-ups):
@@ -94,9 +94,9 @@ fn bex_base_stats_level_1_and_per_level_growth() {
     s.observe(bex).max_mana.assert_eq(771);
     s.observe(bex)
         .armor
-        .assert_near(Fixed::from_ratio(53, 10), Fixed::from_ratio(2, 10));
+        .assert_ratio(53, 10, "L10 Bex armor -1 + 37.8/6");
     s.observe(bex).move_speed.assert_eq(fx(295));
-    s.observe(bex).attack_damage.assert_near(81, 2);
+    s.observe(bex).attack_damage.assert_eq(81);
 }
 
 // =============================================================================
@@ -576,19 +576,19 @@ fn bex_madness_debuff_exact_states_stats_as_range_and_single_hit_formula() {
     // Exact +35% MS: 315 * 1.35 = 425.25!
     s.observe(axe)
         .move_speed
-        .assert_near(Fixed::from_ratio(42525, 100), fx(1));
+        .assert_eq(Fixed::from_ratio(42525, 100));
 
     // Measure full 2.5s Mad window: Axe stands still at east(220) attacking Lina from 550u (`attack_range_min=600`),
     // and with +150 AS (total ~270 AS -> ~0.63s/hit) lands 3-4 hits on Lina (~280..450 total damage vs 1-2 without +150 AS!).
     let m_ally = s.checkpoint();
     s.wait_for_effect_end(axe, Ef::BEX_MADNESS_DEBUFF, 3.s());
-    s.observe(axe).pos.assert_near(arena_east(220), fx(30));
+    s.observe(axe).pos.assert_eq(arena_east(220));
     s.observe(lina)
         .has_effect(Ef::BEX_MADNESS_TRACKER)
         .assert_true();
     s.observe_damage_since(m_ally, lina)
         .by_ability(Ab::BEX_MADNESS)
-        .assert_in(260..=450);
+        .assert_in(Interval::data("2.5s Mad window 3-4 hits damage", 260..=450));
 
     // 2. Ranged `+150 attack_range_bonus`: Lina (base 670 -> 820u!) hits allied Axe at 780u (`east(1000)`) without moving!
     let (mut sr, [bexr, linar, axer]) = TestServer::arena([
@@ -612,7 +612,7 @@ fn bex_madness_debuff_exact_states_stats_as_range_and_single_hit_formula() {
     .build();
     land_hits(&mut sr, bexr, linar, 13);
     sr.wait_for_effect(axer, Ef::BEX_MADNESS_TRACKER, 2.s());
-    sr.observe(linar).pos.assert_near(arena_east(220), fx(30));
+    sr.observe(linar).pos.assert_eq(arena_east(220));
 
     // 3. Exact single-hit damage formula (35% physical + bonus_magic `20 + 8 * bex_lvl`) across Bex levels & armor!
     //    Use `item_vitality_booster` (+250 HP, 0 STR/damage/armor/regen) so Axe keeps exact L1 stats
@@ -631,7 +631,10 @@ fn bex_madness_debuff_exact_states_stats_as_range_and_single_hit_formula() {
     sd1.advance(100.ms());
     sd1.observe_damage_since(m1, axed1)
         .by_ability(Ab::BEX_MADNESS)
-        .assert_in(34..=45);
+        .assert_in(Interval::data(
+            "L1 Bex Mad 1-hit (35% phys + 28 magic)",
+            34..=45,
+        ));
     sd1.observe_damage_since(m1, axed1).by_attack().assert_eq(0);
 
     //    - L10 Bex (`bonus_magic = 100` -> ~73 post-MR): total 1-hit = ~18 phys + ~73 magic = 85..=98!
@@ -649,7 +652,10 @@ fn bex_madness_debuff_exact_states_stats_as_range_and_single_hit_formula() {
     sd10.advance(100.ms());
     sd10.observe_damage_since(m10, axed10)
         .by_ability(Ab::BEX_MADNESS)
-        .assert_in(85..=98);
+        .assert_in(Interval::data(
+            "L10 Bex Mad 1-hit (35% phys + 100 magic)",
+            85..=98,
+        ));
     sd10.observe_damage_since(m10, axed10)
         .by_attack()
         .assert_eq(0);
@@ -673,7 +679,7 @@ fn bex_madness_debuff_exact_states_stats_as_range_and_single_hit_formula() {
     sda.advance(100.ms());
     sda.observe_damage_since(ma, axeda)
         .by_ability(Ab::BEX_MADNESS)
-        .assert_in(74..=84);
+        .assert_in(Interval::data("L10 Bex Mad 1-hit vs Platemail", 74..=84));
 }
 
 #[test]
@@ -737,10 +743,7 @@ fn bex_madness_buffer_boundary_creeps_kill_credit_and_bkb_during_mad() {
     land_hits(&mut s_out, bex_out, axe_out, 13);
     let m_out = s_out.checkpoint();
     s_out.wait_for_effect_end(axe_out, Ef::BEX_MADNESS_DEBUFF, 3.s());
-    s_out
-        .observe(axe_out)
-        .pos
-        .assert_near(arena_east(220), fx(25));
+    s_out.observe(axe_out).pos.assert_eq(arena_east(220));
     s_out
         .observe(lina_out)
         .has_effect(Ef::BEX_MADNESS_TRACKER)
@@ -1017,7 +1020,10 @@ fn bex_madness_l20r_magic_resist_debuff_and_l25l_duration_talents() {
     s.wait_for_effect(axe, Ef::BEX_COSMIC_HORRORS_ROOTED, 2.s());
     s.observe_damage_since(m0, axe)
         .by_ability(Ab::BEX_COSMIC_HORRORS)
-        .assert_in(85..=96);
+        .assert_in(Interval::data(
+            "R4 Cosmic Horrors 125 magical vs Axe MR",
+            85..=96,
+        ));
 
     // Apply exact 80 Madness stacks via full Shriek (+8 from first Q = 88 total stacks):
     // L20R drops MR by 88 * 0.2% = 17.6% multiplicative -> 125 * 0.7275 * 1.176 = 106.9 post-MR!
@@ -1034,7 +1040,10 @@ fn bex_madness_l20r_magic_resist_debuff_and_l25l_duration_talents() {
     s.advance(1.s());
     s.observe_damage_since(m1, axe)
         .by_ability(Ab::BEX_COSMIC_HORRORS)
-        .assert_in(102..=112);
+        .assert_in(Interval::data(
+            "R4 Cosmic Horrors vs L20R -17.6% MR",
+            102..=112,
+        ));
 
     // 2. L25L TalentSlot(6): +1.0s Mad debuff duration (2.5s -> 3.5s).
     let (mut s2, [bex2, axe2]) = bex_vs_axe(25, &[(Ab::BEX_SHRIEK, 4)], 350);
@@ -1072,11 +1081,11 @@ fn bex_cosmic_horrors_rank_scaling_damage_root_mana_cooldown_and_l10r_talent() {
     s.hero(bex)
         .cast_on(Ab::BEX_COSMIC_HORRORS, arena_east(500))
         .until_cast();
-    s.observe(bex).mana.assert_near(387 - 90, 3);
+    s.observe(bex).mana.assert_eq(387 - 90);
     s.observe(bex)
         .ability(Ab::BEX_COSMIC_HORRORS)
         .cooldown
-        .assert_near(16.s(), 0.2.s());
+        .assert_eq(16.s());
 
     // Projectile travel time is 0.75s: not yet rooted at 0.4s, rooted by 0.9s.
     s.advance(0.4.s());
@@ -1091,7 +1100,10 @@ fn bex_cosmic_horrors_rank_scaling_damage_root_mana_cooldown_and_l10r_talent() {
     // 50 magical vs L1 Axe (~26.8% MR) -> ~36-37 damage.
     s.observe_damage_since(m1, axe)
         .by_ability(Ab::BEX_COSMIC_HORRORS)
-        .assert_in(34..=39);
+        .assert_in(Interval::data(
+            "R1 Cosmic Horrors 50 magical vs Axe MR",
+            34..=39,
+        ));
     // R1 root lasts 1.0s -> gone by 1.2s.
     s.advance(1.2.s());
     s.observe(axe)
@@ -1105,16 +1117,19 @@ fn bex_cosmic_horrors_rank_scaling_damage_root_mana_cooldown_and_l10r_talent() {
     s4.hero(bex4)
         .cast_on(Ab::BEX_COSMIC_HORRORS, arena_east(500))
         .until_cast();
-    s4.observe(bex4).mana.assert_near(771 - 150, 5);
+    s4.observe(bex4).mana.assert_eq(771 - 150);
     s4.observe(bex4)
         .ability(Ab::BEX_COSMIC_HORRORS)
         .cooldown
-        .assert_near(14.s(), 0.2.s());
+        .assert_eq(14.s());
     s4.wait_for_effect(axe4, Ef::BEX_COSMIC_HORRORS_ROOTED, 1.5.s());
     // 125 magical vs L1 Axe (~26.8% MR) -> ~91 damage.
     s4.observe_damage_since(m4, axe4)
         .by_ability(Ab::BEX_COSMIC_HORRORS)
-        .assert_in(88..=94);
+        .assert_in(Interval::data(
+            "R4 Cosmic Horrors 125 magical vs Axe MR",
+            88..=94,
+        ));
     // R4 root lasts 2.5s: still rooted at 2.0s, gone by 2.8s.
     s4.advance(2.s());
     s4.observe(axe4)
@@ -1184,7 +1199,10 @@ fn bex_cosmic_horrors_root_basic_dispel_status_resist_and_min_range() {
         .assert_true();
     s4.observe_damage_since(m4, axe_in)
         .by_ability(Ab::BEX_COSMIC_HORRORS)
-        .assert_in(88..=95);
+        .assert_in(Interval::data(
+            "R4 Cosmic Horrors 125 magical vs Axe MR",
+            88..=95,
+        ));
     s4.observe(axe_out)
         .has_effect(Ef::BEX_COSMIC_HORRORS_ROOTED)
         .assert_false();
@@ -1255,21 +1273,31 @@ fn bex_cosmic_horrors_dynamic_resistance_share_magical_attacks_and_madness_on_hi
     // strictly below 80 which base 20% MR alone would take).
     // Bex buys Platemail (+10 armor -> ~14.2) & Cloak (+20% MR) -> Horror gains +5.0 armor (~8.1)
     // and higher shared MR (~37.9%, 100 magical -> ~62)!
-    s.observe(horror)
-        .armor
-        .assert_near(Fixed::from_ratio(31, 10), Fixed::from_ratio(5, 10));
+    s.observe(horror).armor.assert_in(Interval::data(
+        "1 base + 50% of L7 Bex armor (~4.2)",
+        Fixed::from_ratio(26, 10)..=Fixed::from_ratio(36, 10),
+    ));
     let m_mr1 = s.checkpoint();
     s.unit(horror).damage(100, DamageKind::Magical);
-    s.observe_damage_since(m_mr1, horror).assert_in(65..=72);
+    s.observe_damage_since(m_mr1, horror)
+        .assert_in(Interval::data(
+            "100 magical vs Horror shared MR (~32.4%)",
+            65..=72,
+        ));
 
     s.hero(bex).item("item_platemail").item("item_cloak");
     s.advance(200.ms());
-    s.observe(horror)
-        .armor
-        .assert_near(Fixed::from_ratio(81, 10), Fixed::from_ratio(5, 10));
+    s.observe(horror).armor.assert_in(Interval::data(
+        "1 base + 50% of L7 Bex + Platemail armor",
+        Fixed::from_ratio(76, 10)..=Fixed::from_ratio(86, 10),
+    ));
     let m_mr2 = s.checkpoint();
     s.unit(horror).damage(100, DamageKind::Magical);
-    s.observe_damage_since(m_mr2, horror).assert_in(58..=65);
+    s.observe_damage_since(m_mr2, horror)
+        .assert_in(Interval::data(
+            "100 magical vs Horror + Cloak shared MR",
+            58..=65,
+        ));
 
     // Clear initial impact Madness tracker so we prove Horror's own attacks deal exact Magical damage
     // (R4 34..38 raw -> ~24..28 post-MR on L1 Axe, unreduced by armor!) and apply Madness on hit!
@@ -1279,7 +1307,10 @@ fn bex_cosmic_horrors_dynamic_resistance_share_magical_attacks_and_madness_on_hi
     s.observe(axe)
         .has_effect(Ef::BEX_MADNESS_TRACKER)
         .assert_true();
-    s.observe_damage_since(mark, axe).assert_in(22..=30);
+    s.observe_damage_since(mark, axe).assert_in(Interval::data(
+        "R4 Horror attack 34..38 magical vs Axe MR",
+        22..=30,
+    ));
 }
 
 #[test]
@@ -1351,7 +1382,10 @@ fn bex_cosmic_horrors_lifetime_shard_extension_and_death_split_lesser_horrors() 
     let ml = ss.checkpoint();
     let hp_before_l0 = ss.observe(axes).hp;
     ss.wait_health_decrease(axes, hp_before_l0);
-    ss.observe_damage_since(ml, axes).assert_in(10..=16);
+    ss.observe_damage_since(ml, axes).assert_in(Interval::data(
+        "Lesser Horror attack 17..19 magical vs Axe MR",
+        10..=16,
+    ));
     // Inherited remaining lifetime (~13s left, not a fresh 19s): dead by 16s later.
     ss.advance(16.s());
     ss.observe(l0).alive.assert_false();
@@ -1369,11 +1403,11 @@ fn bex_eldritch_grasp_ranks_slow_dot_madness_pull_and_mana_cooldown() {
     s1.hero(bex1)
         .cast_on(Ab::BEX_ELDRITCH_GRASP, bex1)
         .until_cast();
-    s1.observe(bex1).mana.assert_near(387 - 80, 3);
+    s1.observe(bex1).mana.assert_eq(387 - 80);
     s1.observe(bex1)
         .ability(Ab::BEX_ELDRITCH_GRASP)
         .cooldown
-        .assert_near(26.s(), 0.2.s());
+        .assert_eq(26.s());
     s1.observe(bex1)
         .has_effect(Ef::BEX_ELDRITCH_GRASP)
         .assert_true();
@@ -1383,19 +1417,25 @@ fn bex_eldritch_grasp_ranks_slow_dot_madness_pull_and_mana_cooldown() {
     // Exact -25% slow on Axe (315 * 0.75 = 236.25).
     s1.observe(axe1)
         .move_speed
-        .assert_near(Fixed::from_ratio(23625, 100), fx(2));
+        .assert_eq(Fixed::from_ratio(23625, 100));
 
-    // After 3.0s, pull brings Axe within ~150u of Bex (tight ±40u), deals ~90 raw magical (~66 post-MR),
+    // After 3.0s, pull brings Axe within ~150u of Bex, deals ~90 raw magical (~66 post-MR),
     // and applies NO stun (Dota 7.42a build 7029 `stun_duration = 0` and `attackspeed_slow = 0` at all ranks).
     s1.advance(3.6.s());
-    s1.observe(axe1).pos.assert_near(arena_east(150), fx(40));
+    s1.observe(axe1).pos.assert_within(
+        arena_east(150),
+        Interval::data("Eldritch Grasp pull stop zone", Fixed::ZERO..=fx(40)),
+    );
     s1.observe(axe1).stunned.assert_false();
     s1.observe(axe1)
         .has_effect(Ef::BEX_MADNESS_TRACKER)
         .assert_true();
     s1.observe_damage_since(m1, axe1)
         .by_ability(Ab::BEX_ELDRITCH_GRASP)
-        .assert_in(60..=72);
+        .assert_in(Interval::data(
+            "R1 Eldritch Grasp 90 magical vs Axe MR",
+            60..=72,
+        ));
 
     // Rank 4: mana 110 (L7 Bex 639 -> 529), CD 14s, exact -40% slow (Axe 315 * 0.60 = 189),
     // DPS 25 (75 over 3s), pull_damage 150 (total 225 raw -> ~165 post-MR).
@@ -1404,18 +1444,24 @@ fn bex_eldritch_grasp_ranks_slow_dot_madness_pull_and_mana_cooldown() {
     s4.hero(bex4)
         .cast_on(Ab::BEX_ELDRITCH_GRASP, bex4)
         .until_cast();
-    s4.observe(bex4).mana.assert_near(639 - 110, 5);
+    s4.observe(bex4).mana.assert_eq(639 - 110);
     s4.observe(bex4)
         .ability(Ab::BEX_ELDRITCH_GRASP)
         .cooldown
-        .assert_near(14.s(), 0.2.s());
-    s4.observe(axe4).move_speed.assert_near(fx(189), fx(2));
+        .assert_eq(14.s());
+    s4.observe(axe4).move_speed.assert_eq(fx(189));
     s4.advance(3.8.s());
-    s4.observe(axe4).pos.assert_near(arena_east(150), fx(40));
+    s4.observe(axe4).pos.assert_within(
+        arena_east(150),
+        Interval::data("Eldritch Grasp pull stop zone", Fixed::ZERO..=fx(40)),
+    );
     s4.observe(axe4).stunned.assert_false();
     s4.observe_damage_since(m4, axe4)
         .by_ability(Ab::BEX_ELDRITCH_GRASP)
-        .assert_in(155..=175);
+        .assert_in(Interval::data(
+            "R4 Eldritch Grasp 225 magical vs Axe MR",
+            155..=175,
+        ));
 }
 
 #[test]
@@ -1501,7 +1547,10 @@ fn bex_eldritch_grasp_undispellable_bkb_and_ally_or_tendril_targets() {
         .has_effect(Ef::BEX_MADNESS_TRACKER)
         .assert_false();
     s.advance(3.4.s());
-    s.observe(axe).pos.assert_near(arena_east(600), fx(40));
+    s.observe(axe).pos.assert_within(
+        arena_east(600),
+        Interval::data("walk arrival at east(600)", Fixed::ZERO..=fx(40)),
+    );
     s.observe(axe)
         .has_effect(Ef::BEX_MADNESS_TRACKER)
         .assert_false();
@@ -1533,7 +1582,7 @@ fn bex_shriek_cone_waves_damage_madness_disarm_ranks_and_stop_subability() {
     s1.hero(bex1)
         .cast_on(Ab::BEX_SHRIEK, arena_east(400))
         .until_cast();
-    s1.observe(bex1).mana.assert_near(387 - 100, 3);
+    s1.observe(bex1).mana.assert_eq(387 - 100);
     s1.observe(bex1).has_effect(Ef::BEX_SHRIEK).assert_true();
     s1.observe(bex1).disarmed.assert_true();
     s1.advance(4.6.s());
@@ -1543,7 +1592,10 @@ fn bex_shriek_cone_waves_damage_madness_disarm_ranks_and_stop_subability() {
         .assert_true();
     s1.observe_damage_since(m1, axe1)
         .by_ability(Ab::BEX_SHRIEK)
-        .assert_in(140..=162);
+        .assert_in(Interval::data(
+            "R1 Shriek 20 waves magical vs Axe MR",
+            140..=162,
+        ));
 
     // Rank 4 full channel: 40/wave * 20 waves = 800 raw magical (~585 post-MR on L1 Axe, exact 4x R1!).
     let (mut s4f, [bex4f, axe4f]) = bex_passive_vs_axe(7, &[(Ab::BEX_SHRIEK, 4)], 400);
@@ -1555,7 +1607,10 @@ fn bex_shriek_cone_waves_damage_madness_disarm_ranks_and_stop_subability() {
     s4f.advance(4.6.s());
     s4f.observe_damage_since(m4f, axe4f)
         .by_ability(Ab::BEX_SHRIEK)
-        .assert_in(550..=615);
+        .assert_in(Interval::data(
+            "R4 Shriek 20 waves 800 magical vs Axe MR",
+            550..=615,
+        ));
 
     // Rank 4 stop sub-ability: mana 130 (L7 Bex 639 -> 509), CD 12s; `bex_shriek_stop` ends early and restores CD!
     let (mut s4, [bex4, axe4]) = bex_passive_vs_axe(7, &[(Ab::BEX_SHRIEK, 4)], 400);
@@ -1563,7 +1618,7 @@ fn bex_shriek_cone_waves_damage_madness_disarm_ranks_and_stop_subability() {
     s4.hero(bex4)
         .cast_on(Ab::BEX_SHRIEK, arena_east(400))
         .until_cast();
-    s4.observe(bex4).mana.assert_near(639 - 130, 5);
+    s4.observe(bex4).mana.assert_eq(639 - 130);
     s4.observe(bex4).has_effect(Ef::BEX_SHRIEK).assert_true();
     s4.advance(0.6.s());
     s4.hero(bex4).cast(Ab::BEX_SHRIEK_STOP).until_cast();
@@ -1572,7 +1627,10 @@ fn bex_shriek_cone_waves_damage_madness_disarm_ranks_and_stop_subability() {
     s4.observe(bex4)
         .ability(Ab::BEX_SHRIEK)
         .cooldown
-        .assert_near(11.3.s(), 0.6.s());
+        .assert_in(Interval::data(
+            "12s CD minus 0.7s elapsed",
+            10.7.s()..=11.9.s(),
+        ));
 }
 
 #[test]
@@ -1620,7 +1678,7 @@ fn bex_shriek_interrupted_by_stun_silence_and_bkb_blocked() {
     // 10 waves * 40 * (1 - ~0.27) * (1 - 0.60) = ~116 damage (vs ~290 without BKB), and 0 Madness!
     s3.observe_damage_since(m3, axe3)
         .by_ability(Ab::BEX_SHRIEK)
-        .assert_in(85..=145);
+        .assert_in(Interval::data("10 waves Shriek vs BKB 60% MR", 85..=145));
     s3.observe(axe3)
         .has_effect(Ef::BEX_MADNESS_TRACKER)
         .assert_false();
@@ -1661,7 +1719,7 @@ fn bex_shriek_radial_mode_during_howling_mass() {
         .assert_gt(180);
     s.observe_damage_since(mark, axe_west)
         .by_ability(Ab::BEX_SHRIEK)
-        .assert_in(80..=195);
+        .assert_in(Interval::data("Shriek after 180-deg cone turn", 80..=195));
 
     // 2. `radial_blast_radius = 550` inside vs outside boundary & zero radial penalty (`40/wave` raw -> ~29 post-MR):
     //    Root Bex at ARENA_WEST so distances are exact: `axe_in` at `east(420)` (<= 550u) takes full
@@ -1684,7 +1742,10 @@ fn bex_shriek_radial_mode_during_howling_mass() {
     // 8 radial pulses in 1.5s * 40 raw (~29.3 post-MR -> ~235-240 total, zero radial penalty!).
     sr.observe_damage_since(mr, axe_in)
         .by_ability(Ab::BEX_SHRIEK)
-        .assert_in(215..=255);
+        .assert_in(Interval::data(
+            "8 radial Shriek pulses vs Axe MR",
+            215..=255,
+        ));
     sr.observe_damage_since(mr, axe_out).assert_eq(0);
 }
 
@@ -1702,7 +1763,7 @@ fn bex_howling_mass_transform_barrier_ranks_chew_aura_and_l15l_talent() {
     let m = s.checkpoint();
 
     s.hero(bex).cast(Ab::BEX_HOWLING_MASS).until_cast();
-    s.observe(bex).mana.assert_near(603 - 200, 5);
+    s.observe(bex).mana.assert_eq(603 - 200);
     s.observe(bex)
         .has_effect(Ef::BEX_HOWLING_MASS_TRANSFORM)
         .assert_true();
@@ -1746,7 +1807,10 @@ fn bex_howling_mass_transform_barrier_ranks_chew_aura_and_l15l_talent() {
     s.observe(bex)
         .ability(Ab::BEX_HOWLING_MASS)
         .cooldown
-        .assert_near(97.5.s(), 1.5.s());
+        .assert_in(Interval::data(
+            "110s CD minus 12.5s R1 Howling Mass",
+            96.s()..=99.s(),
+        ));
 
     // Rank 3 + L15L TalentSlot(2) (-15s CD: 90s -> 75s) + 1800 all-damage barrier.
     let (mut s3, [bex3, _axe3]) = bex_passive_vs_axe(18, &[(Ab::BEX_HOWLING_MASS, 3)], 500);
@@ -1763,7 +1827,10 @@ fn bex_howling_mass_transform_barrier_ranks_chew_aura_and_l15l_talent() {
     s3.observe(bex3)
         .ability(Ab::BEX_HOWLING_MASS)
         .cooldown
-        .assert_near(60.5.s(), 1.5.s());
+        .assert_in(Interval::data(
+            "75s CD minus 14.5s R3 Howling Mass",
+            59.s()..=62.s(),
+        ));
 }
 
 #[test]
@@ -1810,7 +1877,10 @@ fn bex_howling_mass_chew_aura_exact_ranks_radius_and_madness_rate() {
         s.advance(1.05.s());
         s.observe_damage_since(m, axe_in)
             .by_ability(Ab::BEX_HOWLING_MASS)
-            .assert_in(dmg_min..=dmg_max);
+            .assert_in(Interval::data(
+                "Howling Mass 1s chew aura vs Axe MR",
+                dmg_min..=dmg_max,
+            ));
         s.observe(axe_in)
             .has_effect(Ef::BEX_MADNESS_TRACKER)
             .assert_true();
@@ -1864,19 +1934,37 @@ fn bex_howling_mass_rolling_physics_checkpoints_inertia_engorge_and_shard() {
     // Roll East from rest at ARENA_WEST; verify tentacle-pull ramp & 550 u/s terminal cruise at 0.5s, 1.0s, 1.5s!
     s.hero(bex).move_to(arena_east(2500));
     s.advance(0.5.s());
-    s.observe(bex).pos.assert_near(arena_east(105), fx(45));
+    s.observe(bex).pos.assert_within(
+        arena_east(105),
+        Interval::data("Howling Mass 0.5s acceleration ramp", Fixed::ZERO..=fx(45)),
+    );
     s.advance(0.5.s()); // 1.0s total (+275u at 550 u/s!)
-    s.observe(bex).pos.assert_near(arena_east(380), fx(45));
+    s.observe(bex).pos.assert_within(
+        arena_east(380),
+        Interval::data("Howling Mass 1.0s cruise envelope", Fixed::ZERO..=fx(45)),
+    );
     s.advance(0.5.s()); // 1.5s total
-    s.observe(bex).pos.assert_near(arena_east(645), fx(50));
+    s.observe(bex).pos.assert_within(
+        arena_east(645),
+        Interval::data("Howling Mass 1.5s cruise envelope", Fixed::ZERO..=fx(50)),
+    );
 
     // Issue 180-degree reversal West while cruising at +550 u/s East:
     // At +0.25s, inertia carries Bex FURTHER East (~+65u overshoot!), then smoothly reverses West at -550 u/s!
     s.hero(bex).move_to(arena_east(-2000));
     s.advance(0.25.s());
-    s.observe(bex).pos.assert_near(arena_east(705), fx(50));
+    s.observe(bex).pos.assert_within(
+        arena_east(705),
+        Interval::data("Howling Mass 0.25s inertia overshoot", Fixed::ZERO..=fx(50)),
+    );
     s.advance(1.s()); // 1.25s after reversal -> cleanly reversed West!
-    s.observe(bex).pos.assert_near(arena_east(255), fx(55));
+    s.observe(bex).pos.assert_within(
+        arena_east(255),
+        Interval::data(
+            "Howling Mass 1.25s reversal trajectory",
+            Fixed::ZERO..=fx(55),
+        ),
+    );
 
     // Shard retaliation: taking >= 300 barrier damage releases a Cosmic Horror!
     s.hero(bex).damage(350, DamageKind::Pure);
@@ -1898,7 +1986,10 @@ fn bex_howling_mass_rolling_physics_checkpoints_inertia_engorge_and_shard() {
     se.hero(bexe).move_to(arena_east(2500));
     se.advance(1.5.s());
     se.observe(bexe).has_effect(Ef::BEX_ENGORGE).assert_true();
-    se.observe(bexe).pos.assert_near(arena_east(300), fx(75));
+    se.observe(bexe).pos.assert_within(
+        arena_east(300),
+        Interval::data("Howling Mass heavy Engorge 1.5s roll", Fixed::ZERO..=fx(75)),
+    );
     // Wait for disgorge (2.0s) + 0.8s post-disgorge acceleration: covers ~400u in 1.3s!
     se.advance(1.3.s());
     se.observe(bexe).has_effect(Ef::BEX_ENGORGE).assert_false();
@@ -1915,7 +2006,10 @@ fn bex_howling_mass_phased_unit_passthrough_and_tree_destruction() {
     s.observe(bex).phased.assert_true();
     s.hero(bex).move_to(arena_east(800));
     s.advance(1.s());
-    s.observe(bex).pos.assert_near(arena_east(380), fx(60));
+    s.observe(bex).pos.assert_within(
+        arena_east(380),
+        Interval::data("Howling Mass 1.0s phased roll", Fixed::ZERO..=fx(60)),
+    );
 
     // 2. Tree destruction (`tree_destroy_radius = 250`): verify via Hoodwink Bushwhack (which ONLY stuns
     //    if an intact tree exists within 265u of cast point!):
@@ -2007,7 +2101,10 @@ fn bex_engorge_swallow_mass_extension_madness_pause_disgorge_and_l20l_talent() {
         .assert_true();
     s.observe_damage_since(m, axe)
         .by_ability(Ab::BEX_ENGORGE)
-        .assert_in(208..=230);
+        .assert_in(Interval::data(
+            "R3 Engorge 300 magical vs Axe MR",
+            208..=230,
+        ));
 
     // Verify Rank 1 Engorge disgorge damage (150 raw -> ~110 post-MR) & knockback displacement (>100u from origin)!
     let (mut sr1, [bex1, axe1]) = bex_passive_vs_axe(6, &[(Ab::BEX_HOWLING_MASS, 1)], 160);
@@ -2021,7 +2118,10 @@ fn bex_engorge_swallow_mass_extension_madness_pause_disgorge_and_l20l_talent() {
     sr1.advance(0.6.s()); // let 0.5s knockback arc land
     sr1.observe_damage_since(mr1, axe1)
         .by_ability(Ab::BEX_ENGORGE)
-        .assert_in(103..=117);
+        .assert_in(Interval::data(
+            "R1 Engorge 150 magical vs Axe MR",
+            103..=117,
+        ));
     sr1.observe(axe1).pos.assert_outside(ARENA_WEST, fx(120));
 
     // 2. L20L TalentSlot(4): +350 shield per swallowed enemy hero!
@@ -2080,11 +2180,11 @@ fn bex_tendril_scepter_grant_summon_pips_magic_immune_and_duration() {
     s.hero(bex)
         .cast_on(Ab::BEX_TENDRIL, arena_east(400))
         .until_cast();
-    s.observe(bex).mana.assert_near(855 - 250, 5);
+    s.observe(bex).mana.assert_eq(855 - 250);
     s.observe(bex)
         .ability(Ab::BEX_TENDRIL)
         .cooldown
-        .assert_near(60.s(), 0.3.s());
+        .assert_eq(60.s());
 
     let tendril = s.summoned(bex, Ab::BEX_TENDRIL, "npc_dota_bex_tendril", 0);
     s.observe(tendril).max_hp.assert_eq(60);
@@ -2175,7 +2275,10 @@ fn bex_tendril_strike_highest_madness_target_damage_madness_and_slow() {
     // 350 raw magical vs L1 Sven (~26.5% MR) -> ~255-260 post-MR (attributed to `bex_tendril` in Dota 7029)!
     s.observe_damage_since(m, sven_east)
         .by_ability(Ab::BEX_TENDRIL)
-        .assert_in(240..=270);
+        .assert_in(Interval::data(
+            "Tendril slam 350 magical vs Sven MR",
+            240..=270,
+        ));
     // Axe (0 Madness, opposite side) was NOT struck by the slam!
     s.observe_damage_since(m, axe_west).assert_eq(0);
 
@@ -2189,7 +2292,10 @@ fn bex_tendril_strike_highest_madness_target_damage_madness_and_slow() {
     s.advance(2.s());
     s.observe_damage_since(m, sven_east)
         .by_ability(Ab::BEX_TENDRIL)
-        .assert_in(485..=540);
+        .assert_in(Interval::data(
+            "Two Tendril slams 700 magical vs Sven MR",
+            485..=540,
+        ));
 
     // `strike_cast_range` / `attack_range` = 800u boundary:
     // - Enemy at 720u (<= 800u) from Tendril at east(400) -> struck (~255 post-MR).
@@ -2206,7 +2312,10 @@ fn bex_tendril_strike_highest_madness_target_damage_madness_and_slow() {
     sr_in
         .observe_damage_since(m_ri, axe_ri)
         .by_ability(Ab::BEX_TENDRIL)
-        .assert_in(240..=270);
+        .assert_in(Interval::data(
+            "Tendril slam 350 magical vs Axe MR",
+            240..=270,
+        ));
 
     let (mut sr_out, [bex_ro, axe_ro]) = bex_passive_vs_axe(12, &[], 1320);
     sr_out.hero(bex_ro).scepter();
@@ -2255,7 +2364,12 @@ fn bex_cosmic_horrors_empty_ground_zero_spawns_and_l25r_attack_speed() {
     let mb = s_base.checkpoint();
     s_base.advance(3.2.s());
     // Base AS 100 (BAT 1.5s): ~2 hits * ~27 post-MR = 50..=95 damage.
-    s_base.observe_damage_since(mb, axe_b).assert_in(40..=95);
+    s_base
+        .observe_damage_since(mb, axe_b)
+        .assert_in(Interval::data(
+            "Horror 3.2s attacks at base 100 AS",
+            40..=95,
+        ));
 
     let (mut s_tal, [bex_t, axe_t]) = bex_passive_vs_axe(25, &[(Ab::BEX_COSMIC_HORRORS, 4)], 400);
     s_tal.hero(axe_t).item(ItemId::HEART);
@@ -2336,12 +2450,12 @@ fn bex_shriek_turn_rate_rotates_cone_toward_move_order() {
     s.advance(1.s());
     // Still turning away from East -> 0 damage yet, and Bex stayed stationary!
     s.observe_damage_since(m0, axe).assert_eq(0);
-    s.observe(bex).pos.assert_near(ARENA_WEST, fx(25));
+    s.observe(bex).pos.assert_eq(ARENA_WEST);
 
     // After 3.7s total (still inside the 4.0s Shriek!), cone has swung 180 deg East and hit Axe
     // with Shriek + Madness while Bex stayed stationary at ARENA_WEST!
     s.advance(2.7.s());
-    s.observe(bex).pos.assert_near(ARENA_WEST, fx(25));
+    s.observe(bex).pos.assert_eq(ARENA_WEST);
     s.observe_damage_since(m0, axe)
         .by_ability(Ab::BEX_SHRIEK)
         .assert_gt(60);
@@ -2398,7 +2512,10 @@ fn bex_howling_mass_slow_immunity_engorge_break_and_madness_pause() {
     s2.observe(bex2).has_effect(Ef::BEX_ENGORGE).assert_true();
     // Ejected victim takes Rank 3 Engorge disgorge damage (200 raw -> ~145 post-MR) and stays near pre-blink origin!
     s2.observe_damage_since(m_eject, axe2).assert_gt(120);
-    s2.observe(axe2).pos.assert_near(ARENA_WEST, fx(350));
+    s2.observe(axe2).pos.assert_within(
+        ARENA_WEST,
+        Interval::data("Engorge knockback radius", Fixed::ZERO..=fx(350)),
+    );
 
     // 3. Engorge pauses active `modifier_bex_madness_debuff` duration (base 2.5s):
     //    Combine Eldritch Grasp + Cosmic Horrors + Howling Mass + Radial Shriek to trigger Mad

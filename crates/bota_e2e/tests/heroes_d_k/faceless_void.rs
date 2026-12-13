@@ -8,7 +8,7 @@ use bota_proto::{
 };
 use bota_testkit::{
     ARENA_EAST, ARENA_WEST, DurationExt, ScenarioBuilder, Seat, SeatHandle, SeatSpec, TestServer,
-    arena_east, arena_offset, assert_duration_approx, dist_units,
+    arena_east, arena_offset, dist_units,
 };
 
 fn fv_duel(lvl: u8, skills: &[(Ab, u8)], foe: HeroId, dx: i32) -> (TestServer, [SeatHandle; 2]) {
@@ -156,11 +156,10 @@ fn time_walk_dash_backtrack_scepter_reverse_and_talents() {
         .cast_on(Ab::TIME_WALK, ARENA_WEST)
         .until_cast();
     // On the 30 Hz tick grid the duration is exact.
-    assert_duration_approx(
+    assert_eq!(
         cd_base.saturating_sub(s.view(fv).ability_cooldown_remaining(Ab::TIME_WALK)),
         1.s(),
-        0.ms(),
-        "L20L reduces Time Walk CD by 1s",
+        "L20L reduces Time Walk CD by 1s"
     );
 
     // Scepter: Time Walk applies Time Lock in 325 AoE on landing and unlocks Reverse Time Walk.

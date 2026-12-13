@@ -140,14 +140,14 @@ fn assert_tower_tier_cadence(tier: u8, hp: i32, armor: i32, low: i32, high: i32)
     // 9/11 s apart, 37 shots fit in 30 s (the 37th after the first is due at 30.27 s).
     assert_eq!(shots.len() - 1, 36, "tier {tier}: got {}", shots.len() - 1);
     for (k, &(t, dmg)) in shots.iter().enumerate() {
-        let elapsed_ms = t.saturating_sub(first_t).as_millis() as i64;
-        let expected_ms = ((k as i64) * 9000 + 5) / 11;
-        // A shot lands on the first tick at or after its time on the 9/11 s schedule, and the
-        // first shot's own rounding shifts the rest: within one 33.3 ms tick either way, plus
-        // the millisecond rounding.
+        // The two shots are rounded independently onto the first available frame.
+        // Subtracting their times leaves floor or ceil of k × 9/11 s at 30 Hz.
+        let numerator = i32::try_from(k).unwrap() * 9 * 30;
+        let frames = bota_e2e::frames(t - first_t);
+        let schedule = numerator / 11..=(numerator + 10) / 11;
         assert!(
-            (elapsed_ms - expected_ms).abs() <= 34,
-            "tier {tier} shot {k}: {elapsed_ms}ms vs {expected_ms}ms"
+            schedule.contains(&frames),
+            "tier {tier} shot {k} at {frames} frames outside {schedule:?}"
         );
         if k < 15 {
             assert!(
@@ -351,7 +351,7 @@ fn fountain_fury_swipes_stacks_splash_and_twelve_second_expiry() {
     }
     for (&sp, &full) in splashes.iter().zip(&shots) {
         // A quarter of the unrounded shot; the shot and the splash each round to whole health.
-        assert!((sp - (full * 25) / 100).abs() <= 1);
+        assert_eq!(sp, (full + 3) / 4);
     }
     assert_eq!(
         s.unit_view(shot_u)

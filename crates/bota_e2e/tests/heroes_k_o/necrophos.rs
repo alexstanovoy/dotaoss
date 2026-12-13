@@ -7,10 +7,7 @@ use bota_proto::{
     AbilityId as Ab, ControlKind, DamageKind, EffectId as Ef, EventKind, Fixed, HeroId, Inflictor,
     ItemId, ItemSlot, Order, RejectReason, RulePreset, StatusFlags as Sf, Target, Vec2,
 };
-use bota_testkit::{
-    DurationExt, Seat, SeatHandle, TestServer, arena_east, arena_offset, assert_duration_approx,
-    assert_fixed_near,
-};
+use bota_testkit::{DurationExt, Seat, SeatHandle, TestServer, arena_east, arena_offset};
 
 use crate::{arena_passive, dire, passive_vs_pudge, rad, wait_ab_hit};
 
@@ -65,11 +62,10 @@ fn death_pulse_damages_enemies_heals_self_and_allies_and_talents() {
     let hp_before = s.view(necro).hp;
     s.hero(necro).cast(Ab::DEATH_PULSE).until_cast();
     // On the 30 Hz tick grid the duration is exact.
-    assert_duration_approx(
+    assert_eq!(
         s.view(necro).ability_cooldown_remaining(Ab::DEATH_PULSE),
         2500.ms(),
-        0.ms(),
-        "L25 talent reduces L4 Death Pulse CD to 2.5s",
+        "L25 talent reduces L4 Death Pulse CD to 2.5s"
     );
     assert_eq!(s.view(necro).hp - hp_before, 190);
 }
@@ -110,11 +106,10 @@ fn ghost_shroud_ethereal_restoration_amp_slow_aura_dispel_and_talents() {
         assert!(v.mana_regen > base_mp_regen + base_mp_regen / Fixed::from_int(2));
     }
     // Fixed-point arithmetic gives the value exactly.
-    assert_fixed_near(
+    assert_eq!(
         s.view(foe).move_speed,
         foe_base_ms.scale_pct(75),
-        Fixed::ZERO,
-        "Ghost Shroud -25% slow aura",
+        "Ghost Shroud -25% slow aura"
     );
 
     // L4 Death Pulse restores 130 * 1.75 = 227.5 under Ghost Shroud.
@@ -145,11 +140,10 @@ fn ghost_shroud_ethereal_restoration_amp_slow_aura_dispel_and_talents() {
     );
     s.advance(0.1.s());
     // Fixed-point arithmetic gives the value exactly.
-    assert_fixed_near(
+    assert_eq!(
         s.view(foe).move_speed,
         foe_ms_before_l15.scale_pct(60),
-        Fixed::ZERO,
-        "L15 Ghost Shroud slows by 40%",
+        "L15 Ghost Shroud slows by 40%"
     );
 }
 
@@ -304,13 +298,12 @@ fn sadist_innate_grants_stacking_regen_on_kills_4x_on_hero_breakable_and_l10_dur
     s.hero(necro).talent(Talent::SadistDuration);
     kill_kobold(&mut s, -50);
     // On the 30 Hz tick grid the duration is exact.
-    assert_duration_approx(
+    assert_eq!(
         s.view(necro)
             .effect_duration(Ef::NECROPHOS_SADIST_COUNTER)
             .expect("Sadist stack"),
         10.s(),
-        0.ms(),
-        "L10L extends Sadist duration to 10s",
+        "L10L extends Sadist duration to 10s"
     );
 }
 

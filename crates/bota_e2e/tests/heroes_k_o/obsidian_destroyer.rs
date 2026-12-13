@@ -4,9 +4,7 @@ use bota_proto::{
     AbilityId as Ab, Attribute, BarrierKind, DamageKind, EffectId as Ef, Fixed, HeroId, ItemId,
     StatusFlags as Sf, TalentSlot, Team, Vec2,
 };
-use bota_testkit::{
-    ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, assert_duration_approx,
-};
+use bota_testkit::{ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east};
 
 use crate::{arena_facing, arena_passive, cast_dmg, dire, passive_vs_pudge, rad, wait_ab_hit};
 
@@ -178,11 +176,10 @@ fn objurgation_passive_mana_active_barrier_scepter_auto_trigger_and_break() {
 
     s.hero(od).cast(Ab::OBJURGATION).until_cast();
     // On the 30 Hz tick grid the duration is exact.
-    assert_duration_approx(
+    assert_eq!(
         s.view(od).ability_cooldown_remaining(Ab::OBJURGATION),
         27.s(),
-        0.ms(),
-        "base L4 Objurgation CD is 27s",
+        "base L4 Objurgation CD is 27s"
     );
     s.expect_effect(od, Ef::OBJURGATION_BARRIER);
     let (hp_before, barrier_before) = (s.view(od).hp, s.view(od).barrier_of_kind(BarrierKind::All));
@@ -198,11 +195,10 @@ fn objurgation_passive_mana_active_barrier_scepter_auto_trigger_and_break() {
         .cast(Ab::OBJURGATION)
         .until_cast();
     // On the 30 Hz tick grid the duration is exact.
-    assert_duration_approx(
+    assert_eq!(
         s.view(od).ability_cooldown_remaining(Ab::OBJURGATION),
         20.s(),
-        0.ms(),
-        "L20R reduces Objurgation CD to 20s",
+        "L20R reduces Objurgation CD to 20s"
     );
 
     // Scepter auto-trigger: prevents threshold-crossing blow below 20% HP and grants barrier.
@@ -237,11 +233,10 @@ fn essence_flux_and_sanity_eclipse_scale_with_mana_diff_and_teardown_cleans_stat
     s.hero(od).talent(TalentSlot(6));
     let dmg = cast_dmg(&mut s, od, Ab::SANITY_ECLIPSE, foe_pos, foe)[0];
     // On the 30 Hz tick grid the duration is exact.
-    assert_duration_approx(
+    assert_eq!(
         s.view(od).ability_cooldown_remaining(Ab::SANITY_ECLIPSE),
         60.s(),
-        0.ms(),
-        "L25L reduces Sanity's Eclipse CD to 60s",
+        "L25L reduces Sanity's Eclipse CD to 60s"
     );
     assert!(dmg > 250);
 

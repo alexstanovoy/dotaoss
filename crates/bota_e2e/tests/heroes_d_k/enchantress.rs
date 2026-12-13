@@ -590,11 +590,9 @@ fn rabblerouser_excludes_enemy_dominated_neutrals() {
     s.hero(ench).break_passives(5.s());
     s.expect_status(ench, StatusFlags::BROKEN);
     let dmg_broken = hit(&mut s);
-    assert!(
-        // Independent rolls span at most the Kobold’s damage spread before positive armor.
-        (dmg_unbroken - dmg_broken).abs()
-            <= s.unit_view(neutral).attack_damage_max - s.unit_view(neutral).attack_damage_min,
-        "unbroken={dmg_unbroken}, broken={dmg_broken}"
+    bota_testkit::Interval::attack_difference(&s.unit_view(neutral)).assert_contains(
+        dmg_unbroken - dmg_broken,
+        "Kobold damage with and without Break",
     );
 }
 

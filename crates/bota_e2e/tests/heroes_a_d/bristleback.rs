@@ -2,7 +2,7 @@
 
 use bota_proto::{
     AbilityId as Ab, ControlKind, EffectId as Ef, HeroId, ItemId, StatusFlags, TalentSlot, Team,
-    UnitKind, Vec2,
+    Vec2,
 };
 use bota_testkit::{
     ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, arena_offset, east, offset,
@@ -156,17 +156,9 @@ fn bristleback_passive_rear_side_reduction_and_auto_quill_release() {
     assert!(ab_dmg(&s, b, mq, bane, Ab::QUILL_SPRAY) > 0);
 
     // Enemy Dire Mid T1 rear hit reduced ~40% vs front hit.
-    let tu = s
-        .view_of(b)
-        .units()
-        .find(|u| {
-            u.team == Team::Dire
-                && u.kind == UnitKind::Tower
-                && u.max_hp == 1800
-                && (u.pos.x - u.pos.y).abs() < fx(1500)
-        })
-        .unwrap();
-    let (tower, tpos) = (s.unit_handle(b, tu.id), tu.pos);
+    let tower = s.tower(b, Team::Dire, bota_core::rules::LANE_MID, 1);
+    let tpos = s.unit_view(tower).pos;
+    assert_eq!(s.unit_view(tower).max_hp, 1800);
     s.hero(b)
         .set_pools(100, 100)
         .at(offset(tpos, -260, -260))

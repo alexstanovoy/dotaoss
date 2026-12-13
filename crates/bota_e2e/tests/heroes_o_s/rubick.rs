@@ -83,7 +83,7 @@ fn rubick_layout_stats_telekinesis_enemy_ally_self_land_clamp_and_rank_reach() {
         .try_cast_on(Ab::TELEKINESIS, ally)
         .expect_rejected(RejectReason::WrongTargetKind);
 
-    // Enemy Telekinesis shows TELEKINESIS_LAND in slot 0 and clamps throw to ~375.
+    // Enemy Telekinesis shows TELEKINESIS_LAND in slot 0 and clamps throw to max_land_distance (375).
     let origin = s.view(foe).pos;
     s.hero(rubick)
         .cast_on(Ab::TELEKINESIS, foe)
@@ -95,8 +95,7 @@ fn rubick_layout_stats_telekinesis_enemy_ally_self_land_clamp_and_rank_reach() {
         .cast_on(Ab::TELEKINESIS_LAND, origin + pt(0, 2000))
         .until_cast();
     wait_telekinesis_end(&mut s, rubick, foe);
-    let dy = (s.view(foe).pos.y - origin.y).abs();
-    assert!(dy <= fx(385) && dy >= fx(350));
+    assert_eq!(s.view(foe).pos, origin + pt(0, 375));
     s.expect_no_effect(foe, Ef::TELEKINESIS_STUN);
 
     // Landing near another enemy stuns nearby enemy (not thrown foe).

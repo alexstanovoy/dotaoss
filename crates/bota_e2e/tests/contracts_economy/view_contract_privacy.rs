@@ -639,16 +639,20 @@ fn diagonal_move_direction_avoids_fixed_point_overflow() {
     s.advance(300.ms());
     let (before, t0) = (s.view(axe).pos, s.game_time());
     s.advance(500.ms());
-    let (elapsed_secs, after) = ((s.game_time() - t0).as_secs_f32(), s.view(axe).pos);
-    let (to_x, to_y) = (
-        rules::MAP_SIZE as f32 - before.x.to_f32(),
-        rules::MAP_SIZE as f32 - before.y.to_f32(),
+    let frames = bota_e2e::frames(s.game_time() - t0);
+    // Both axes take the same Q16.16 step, truncating 315 / (30 × sqrt(2)) once per frame.
+    let step = Fixed::from_ratio(315, 30);
+    let component = Fixed {
+        raw: (step.squared_raw() / 2).isqrt() as i32,
+    }
+    .mul_ratio(frames, 1);
+    assert_eq!(
+        s.view(axe).pos - before,
+        Vec2 {
+            x: component,
+            y: component
+        }
     );
-    let (len, dist) = (to_x.hypot(to_y), elapsed_secs * 315.0);
-    // 315 x 0.5 s along the line to the corner; 15 fixed-point steps and the f32 check round
-    // by well under a thousandth.
-    assert!(((after.x - before.x).to_f32() - dist * to_x / len).abs() < 1e-3);
-    assert!(((after.y - before.y).to_f32() - dist * to_y / len).abs() < 1e-3);
 }
 
 #[test]

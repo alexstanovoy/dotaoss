@@ -7,7 +7,7 @@ use bota_proto::{
 };
 use bota_testkit::{
     ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, SeatSpec, TeamView, TestServer,
-    UnitHandle, arena_east, arena_offset, assert_duration_approx, dist_units, east, offset,
+    UnitHandle, arena_east, arena_offset, dist_units, east, offset,
 };
 
 use crate::support::{ab_dmg, duel, fx, land_attack, pduel, vs_pudge, wait_ab_hits};
@@ -124,7 +124,7 @@ fn chaos_knight_chaos_bolt_inverse_scaling_bkb_linkens_shard_and_talents() {
         .until_cast();
     let cd1 = s.view(ck).ability_cooldown_remaining(Ab::CHAOS_BOLT);
     // On the 30 Hz tick grid the duration is exact.
-    assert_duration_approx(cd0.saturating_sub(cd1), 3.s(), 0.ms(), "L15 -3s CD");
+    assert_eq!(cd0.saturating_sub(cd1), 3.s(), "L15 -3s CD");
 }
 
 #[test]

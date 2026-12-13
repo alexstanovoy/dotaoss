@@ -8,7 +8,7 @@ use bota_proto::{
 };
 use bota_testkit::{
     ARENA_WEST, DurationExt, ScenarioBuilder, Seat, SeatHandle, SeatSpec, TestServer, arena_east,
-    arena_offset, assert_duration_approx,
+    arena_offset,
 };
 
 fn gyro_duel(lvl: u8, skills: &[(Ab, u8)], foe: HeroId, dx: i32) -> (TestServer, [SeatHandle; 2]) {
@@ -303,11 +303,10 @@ fn flak_cannon_charges_bkb_undispellable_and_talents() {
 
     s.hero(gyro).cast(Ab::FLAK_CANNON).until_cast();
     // On the 30 Hz tick grid the duration is exact.
-    assert_duration_approx(
+    assert_eq!(
         s.view(gyro).ability_cooldown_remaining(Ab::FLAK_CANNON),
         18.s(),
-        0.ms(),
-        "L25R -6s Flak CD (24s -> 18s)",
+        "L25R -6s Flak CD (24s -> 18s)"
     );
     // Undispellable (survives enemy Cyclone dispel).
     s.hero(foe1).use_item_on(ItemId::CYCLONE, gyro).until_cast();
@@ -397,11 +396,10 @@ fn call_down_cast_range_three_line_strikes_slow_dispel_and_cooldown_talent() {
         .cast_on(Ab::CALL_DOWN, arena_east(400))
         .until_cast();
     // On the 30 Hz tick grid the duration is exact.
-    assert_duration_approx(
+    assert_eq!(
         s.view(gyro).ability_cooldown_remaining(Ab::CALL_DOWN),
         45.s(),
-        0.ms(),
-        "L15L -10s Call Down L3 CD must be 45s",
+        "L15L -10s Call Down L3 CD must be 45s"
     );
 
     s.advance(2.1.s());

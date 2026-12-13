@@ -236,7 +236,7 @@ pub fn emit_bota_testkit_rust(scenario: &ScenarioIr, evidence: &OracleEvidence) 
                     }
                 }
                 for assertion in &cp.assertions {
-                    emit_rust_assertion(&mut out, assertion, tick_rate);
+                    emit_rust_assertion(&mut out, assertion);
                 }
             }
         }
@@ -467,14 +467,14 @@ fn scan_usage(scenario: &ScenarioIr) -> EmitUsage {
                             u.hp_snapshots
                                 .insert((from_checkpoint.clone(), a.actor.clone()));
                         }
-                        AssertionKind::HealthFractionNear { .. }
+                        AssertionKind::HealthFractionEq { .. }
+                        | AssertionKind::HealthFractionRange { .. }
                         | AssertionKind::PositionOutside { .. }
-                        | AssertionKind::PosNear { .. }
+                        | AssertionKind::PosEq { .. }
+                        | AssertionKind::PosWithin { .. }
                         | AssertionKind::ArmorEq { .. }
-                        | AssertionKind::ArmorNear { .. }
                         | AssertionKind::ArmorRange { .. }
                         | AssertionKind::MoveSpeedEq { .. }
-                        | AssertionKind::MoveSpeedNear { .. }
                         | AssertionKind::MoveSpeedRange { .. } => {
                             u.testkit_imports.insert("fixed");
                         }
@@ -482,7 +482,7 @@ fn scan_usage(scenario: &ScenarioIr) -> EmitUsage {
                             u.testkit_imports.insert("effect");
                         }
                         AssertionKind::AbilityCooldownEq { .. }
-                        | AssertionKind::AbilityCooldownNear { .. } => {
+                        | AssertionKind::AbilityCooldownRange { .. } => {
                             u.testkit_imports.insert("ability");
                             u.testkit_imports.insert("DurationExt");
                         }
@@ -491,7 +491,7 @@ fn scan_usage(scenario: &ScenarioIr) -> EmitUsage {
                             u.testkit_imports.insert("ability");
                         }
                         AssertionKind::ItemCooldownEq { .. }
-                        | AssertionKind::ItemCooldownNear { .. } => {
+                        | AssertionKind::ItemCooldownRange { .. } => {
                             u.testkit_imports.insert("DurationExt");
                         }
                         AssertionKind::DamageTakenEq {
@@ -1128,138 +1128,45 @@ fn bug_chain(bug: Option<&DotaBugRef>) -> String {
     }
 }
 
-/// Project an inclusive source constraint onto the values the observer can actually return.
-/// Find both boundaries on the lattice itself so a rounded endpoint never admits the next step.
-#[allow(
-    clippy::float_arithmetic,
-    reason = "the input scenario expresses this constraint in binary64"
-)]
-fn grid_interval(
-    first: i64,
-    last: i64,
-    expected: f64,
-    tolerance: f64,
-    value: impl Fn(i64) -> f64,
-    literal: impl Fn(i64) -> String,
-) -> Option<String> {
-    let boundary = |upper: bool| {
-        let (mut lo, mut hi) = (first, last + 1);
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            let delta = value(mid) - expected;
-            let before = if upper {
-                delta <= tolerance
-            } else {
-                delta < -tolerance
-            };
-            if before {
-                lo = mid + 1;
-            } else {
-                hi = mid;
-            }
-        }
-        lo
-    };
-    let (lo, hi) = (boundary(false), boundary(true) - 1);
-    if lo > hi || !expected.is_finite() || !tolerance.is_finite() {
-        return None;
-    }
-    if lo == hi {
-        Some(format!("assert_eq({})", literal(lo)))
-    } else {
-        Some(format!("assert_in({}..={})", literal(lo), literal(hi)))
-    }
-}
-
-fn cooldown_interval(expected: f64, tolerance: f64, rate: TickRate) -> Option<String> {
-    let seconds =
-        |ticks: i64| crate::ticks_to_duration(Ticks::new(ticks as u32), rate).as_secs_f64();
-    grid_interval(
-        0,
-        i64::from(u32::MAX),
-        expected,
-        tolerance,
-        seconds,
-        |ticks| format!("{}.s()", seconds(ticks)),
-    )
-}
-
-#[allow(
-    clippy::float_arithmetic,
-    reason = "Q16.16 values are exactly representable in binary64"
-)]
-fn fixed_interval(expected: f64, tolerance: f64) -> Option<String> {
-    let bounds = (i64::from(i32::MIN), i64::from(i32::MAX));
-    let value = |raw: i64| raw as f64 / f64::from(bota_proto::Fixed::ONE.raw);
-    grid_interval(bounds.0, bounds.1, expected, tolerance, value, |raw| {
-        rust_fixed(value(raw))
-    })
-}
-
-fn whole_interval(expected: i32, tolerance: i32) -> Option<String> {
-    match tolerance.cmp(&0) {
-        std::cmp::Ordering::Less => None,
-        std::cmp::Ordering::Equal => Some(format!("assert_eq({expected})")),
-        std::cmp::Ordering::Greater => Some(format!(
-            "assert_in({}..={})",
-            expected.saturating_sub(tolerance),
-            expected.saturating_add(tolerance)
-        )),
-    }
-}
-
-#[allow(
-    clippy::float_arithmetic,
-    reason = "round a source radius inward to Q16.16"
-)]
-fn floor_radius(radius: f64) -> String {
-    let scale = f64::from(bota_proto::Fixed::ONE.raw);
-    rust_fixed((radius * scale).floor() / scale)
-}
-
-fn emit_rust_assertion(out: &mut String, a: &AssertionIr, tick_rate: TickRate) {
+fn emit_rust_assertion(out: &mut String, a: &AssertionIr) {
     let var = sanitize_ident(&a.actor);
     let bug = bug_chain(a.expected_dota_bug.as_ref());
-    let interval = |out: &mut String, field: &str, lattice: &str, check: Option<String>| {
-        if let Some(check) = check {
-            let _ = writeln!(out, "    // {:?} projected onto {lattice}", a.id);
-            let _ = writeln!(out, "    s.observe({var}).{field}{bug}.{check};");
-        } else {
-            let error = format!("{} has no representable value on {lattice}", a.id);
-            let _ = writeln!(out, "    compile_error!({error:?});");
-        }
-    };
+    let source = a.derivation.as_deref().unwrap_or(&a.id);
     match &a.kind {
-        AssertionKind::HealthFractionNear { expected, tol } => {
-            interval(
+        AssertionKind::HealthFractionEq { expected } => {
+            let _ = writeln!(
                 out,
-                "health_fraction",
-                "Q16.16",
-                fixed_interval(*expected, *tol),
+                "    s.observe({var}).health_fraction{bug}.assert_eq({});",
+                rust_fixed(*expected)
+            );
+        }
+        AssertionKind::HealthFractionRange { min, max } => {
+            let _ = writeln!(
+                out,
+                "    s.observe({var}).health_fraction{bug}.assert_in(bota_testkit::Interval::data({source:?}, {}..={}));",
+                rust_fixed(*min),
+                rust_fixed(*max)
             );
         }
         AssertionKind::HpEq { expected } => {
             let _ = writeln!(out, "    s.observe({var}).hp{bug}.assert_eq({expected});");
         }
-        AssertionKind::HpNear { expected, tol } => {
-            interval(out, "hp", "whole points", whole_interval(*expected, *tol));
-        }
         AssertionKind::HpRange { min, max } => {
             let _ = writeln!(
                 out,
-                "    s.observe({var}).hp{bug}.assert_in({min}..={max});"
+                "    s.observe({var}).hp{bug}.assert_in(bota_testkit::Interval::data({source:?}, {min}..={max}));"
             );
         }
         AssertionKind::MaxHpRange { min, max } => {
             let _ = writeln!(
                 out,
-                "    s.observe({var}).max_hp{bug}.assert_in({min}..={max});"
+                "    s.observe({var}).max_hp{bug}.assert_in(bota_testkit::Interval::data({source:?}, {min}..={max}));"
             );
         }
         AssertionKind::MaxManaRange { min, max } => {
             let _ = writeln!(
                 out,
-                "    s.observe({var}).max_mana{bug}.assert_in({min}..={max});"
+                "    s.observe({var}).max_mana{bug}.assert_in(bota_testkit::Interval::data({source:?}, {min}..={max}));"
             );
         }
         AssertionKind::HpDeltaEq {
@@ -1280,19 +1187,16 @@ fn emit_rust_assertion(out: &mut String, a: &AssertionIr, tick_rate: TickRate) {
             let fc = sanitize_ident(from_checkpoint);
             let _ = writeln!(
                 out,
-                "    (s.observe({var}).hp - hp_{fc}_{var}.clone()){bug}.assert_in({min}..={max});"
+                "    (s.observe({var}).hp - hp_{fc}_{var}.clone()){bug}.assert_in(bota_testkit::Interval::data({source:?}, {min}..={max}));"
             );
         }
         AssertionKind::ManaEq { expected } => {
             let _ = writeln!(out, "    s.observe({var}).mana{bug}.assert_eq({expected});");
         }
-        AssertionKind::ManaNear { expected, tol } => {
-            interval(out, "mana", "whole points", whole_interval(*expected, *tol));
-        }
         AssertionKind::ManaRange { min, max } => {
             let _ = writeln!(
                 out,
-                "    s.observe({var}).mana{bug}.assert_in({min}..={max});"
+                "    s.observe({var}).mana{bug}.assert_in(bota_testkit::Interval::data({source:?}, {min}..={max}));"
             );
         }
         AssertionKind::Alive { expected } => {
@@ -1303,22 +1207,30 @@ fn emit_rust_assertion(out: &mut String, a: &AssertionIr, tick_rate: TickRate) {
             };
             let _ = writeln!(out, "    s.observe({var}).alive{bug}.{method}();");
         }
-        AssertionKind::PositionOutside { x, y, radius } => {
+        AssertionKind::PositionOutside { center, radius } => {
             let _ = writeln!(
                 out,
-                "    s.observe({var}).pos{bug}.assert_outside({}, {});",
-                rust_vec2(Pos2::new(*x, *y)),
+                "    s.observe({var}).pos{bug}.assert_outside(Vec2 {{ x: {}, y: {} }}, {});",
+                rust_fixed(center.x),
+                rust_fixed(center.y),
                 rust_fixed(*radius)
             );
         }
-        AssertionKind::PosNear { x, y, tol } => {
-            // The radius is a geometric threshold. Rounding it up would admit points outside the disk.
-            let radius = floor_radius(*tol);
+        AssertionKind::PosEq { expected } => {
             let _ = writeln!(
                 out,
-                "    s.observe({var}).pos{bug}.assert_near(Vec2 {{ x: {}, y: {} }}, {radius});",
-                rust_fixed(*x),
-                rust_fixed(*y)
+                "    s.observe({var}).pos{bug}.assert_eq(Vec2 {{ x: {}, y: {} }});",
+                rust_fixed(expected.x),
+                rust_fixed(expected.y)
+            );
+        }
+        AssertionKind::PosWithin { center, radius } => {
+            let _ = writeln!(
+                out,
+                "    s.observe({var}).pos{bug}.assert_within(Vec2 {{ x: {}, y: {} }}, bota_testkit::Interval::data({source:?}, fixed!(0)..={}));",
+                rust_fixed(center.x),
+                rust_fixed(center.y),
+                rust_fixed(*radius)
             );
         }
         AssertionKind::StatusFlag { flag, expected } => {
@@ -1351,19 +1263,19 @@ fn emit_rust_assertion(out: &mut String, a: &AssertionIr, tick_rate: TickRate) {
             let _ = writeln!(
                 out,
                 "    s.observe({var}).ability(ability({ability_key:?})).cooldown{bug}.assert_eq({});",
-                rust_secs(*expected)
+                rust_secs(expected.as_secs_f64())
             );
         }
-        AssertionKind::AbilityCooldownNear {
+        AssertionKind::AbilityCooldownRange {
             ability_key,
-            expected,
-            tol,
+            min,
+            max,
         } => {
-            interval(
+            let _ = writeln!(
                 out,
-                &format!("ability(ability({ability_key:?})).cooldown"),
-                "the cooldown tick grid",
-                cooldown_interval(*expected, *tol, tick_rate),
+                "    s.observe({var}).ability(ability({ability_key:?})).cooldown{bug}.assert_in(bota_testkit::Interval::data({source:?}, {}..={}));",
+                rust_secs(min.as_secs_f64()),
+                rust_secs(max.as_secs_f64())
             );
         }
         AssertionKind::AbilityChargesEq {
@@ -1388,19 +1300,15 @@ fn emit_rust_assertion(out: &mut String, a: &AssertionIr, tick_rate: TickRate) {
             let _ = writeln!(
                 out,
                 "    s.observe({var}).item({item_key:?}).cooldown{bug}.assert_eq({});",
-                rust_secs(*expected)
+                rust_secs(expected.as_secs_f64())
             );
         }
-        AssertionKind::ItemCooldownNear {
-            item_key,
-            expected,
-            tol,
-        } => {
-            interval(
+        AssertionKind::ItemCooldownRange { item_key, min, max } => {
+            let _ = writeln!(
                 out,
-                &format!("item({item_key:?}).cooldown"),
-                "the cooldown tick grid",
-                cooldown_interval(*expected, *tol, tick_rate),
+                "    s.observe({var}).item({item_key:?}).cooldown{bug}.assert_in(bota_testkit::Interval::data({source:?}, {}..={}));",
+                rust_secs(min.as_secs_f64()),
+                rust_secs(max.as_secs_f64())
             );
         }
         AssertionKind::ItemChargesEq { item_key, expected } => {
@@ -1427,13 +1335,10 @@ fn emit_rust_assertion(out: &mut String, a: &AssertionIr, tick_rate: TickRate) {
                 rust_fixed(*expected)
             );
         }
-        AssertionKind::ArmorNear { expected, tol } => {
-            interval(out, "armor", "Q16.16", fixed_interval(*expected, *tol));
-        }
         AssertionKind::ArmorRange { min, max } => {
             let _ = writeln!(
                 out,
-                "    s.observe({var}).armor{bug}.assert_in({}..={});",
+                "    s.observe({var}).armor{bug}.assert_in(bota_testkit::Interval::data({source:?}, {}..={}));",
                 rust_fixed(*min),
                 rust_fixed(*max)
             );
@@ -1445,13 +1350,10 @@ fn emit_rust_assertion(out: &mut String, a: &AssertionIr, tick_rate: TickRate) {
                 rust_fixed(*expected)
             );
         }
-        AssertionKind::MoveSpeedNear { expected, tol } => {
-            interval(out, "move_speed", "Q16.16", fixed_interval(*expected, *tol));
-        }
         AssertionKind::MoveSpeedRange { min, max } => {
             let _ = writeln!(
                 out,
-                "    s.observe({var}).move_speed{bug}.assert_in({}..={});",
+                "    s.observe({var}).move_speed{bug}.assert_in(bota_testkit::Interval::data({source:?}, {}..={}));",
                 rust_fixed(*min),
                 rust_fixed(*max)
             );
@@ -1465,7 +1367,7 @@ fn emit_rust_assertion(out: &mut String, a: &AssertionIr, tick_rate: TickRate) {
         AssertionKind::AttackDamageRange { min, max } => {
             let _ = writeln!(
                 out,
-                "    s.observe({var}).attack_damage{bug}.assert_in({min}..={max});"
+                "    s.observe({var}).attack_damage{bug}.assert_in(bota_testkit::Interval::data({source:?}, {min}..={max}));"
             );
         }
         AssertionKind::DamageTakenEq {
@@ -1487,7 +1389,10 @@ fn emit_rust_assertion(out: &mut String, a: &AssertionIr, tick_rate: TickRate) {
         } => {
             let chain =
                 rust_damage_chain(&var, window.as_deref(), *damage_kind, inflictor.as_deref());
-            let _ = writeln!(out, "    {chain}{bug}.assert_in({min}..={max});");
+            let _ = writeln!(
+                out,
+                "    {chain}{bug}.assert_in(bota_testkit::Interval::data({source:?}, {min}..={max}));"
+            );
         }
         AssertionKind::OrderRejected { .. } => {}
     }
@@ -1533,16 +1438,8 @@ pub fn hero_const_expr(hero_key: &str) -> String {
     format!("HeroId::{symbol}")
 }
 
-#[allow(
-    clippy::float_arithmetic,
-    reason = "exact fixed-point raw reconstruction from f64 IR values"
-)]
-fn rust_fixed(v: f64) -> String {
-    let scale = f64::from(1u32 << bota_proto::Fixed::FRAC_BITS);
-    let raw = (v * scale)
-        .round()
-        .clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32;
-    format!("fixed!({})", bota_proto::Fixed { raw }.shortest_decimal())
+fn rust_fixed(value: bota_proto::Fixed) -> String {
+    format!("fixed!({})", value.shortest_decimal())
 }
 
 const fn status_field_name(flag: StatusFlagKind) -> &'static str {
@@ -1564,10 +1461,15 @@ const fn status_field_name(flag: StatusFlagKind) -> &'static str {
 }
 
 fn rust_vec2(pos: Pos2) -> String {
+    let p = pos.to_vec2();
+    let (x, y) = (p.x.to_int(), p.y.to_int());
+    if p == bota_proto::Vec2::from_ints(x, y) {
+        return format!("Vec2::from_ints({x}, {y})");
+    }
     format!(
-        "Vec2::from_ints({}, {})",
-        pos.x.round() as i32,
-        pos.y.round() as i32
+        "Vec2 {{ x: bota_testkit::{}, y: bota_testkit::{} }}",
+        rust_fixed(p.x),
+        rust_fixed(p.y)
     )
 }
 
@@ -1639,9 +1541,7 @@ fn rust_ms(millis: u64) -> String {
 }
 
 fn rust_secs(secs: f64) -> String {
-    let formatted = format!("{secs:.3}");
-    let trimmed = formatted.trim_end_matches('0').trim_end_matches('.');
-    format!("{trimmed}.s()")
+    format!("{secs:?}.s()")
 }
 
 #[allow(
@@ -1665,33 +1565,41 @@ fn ability_learn_ranks(ability_key: &str, target_level: u8, hero_level: u8) -> u
 
 #[cfg(test)]
 mod margins {
+    use std::time::Duration;
+
+    use bota_proto::{Fixed, Vec2};
+
     use super::*;
 
     fn assertion(kind: AssertionKind) -> String {
         let mut rust = String::new();
-        emit_rust_assertion(
-            &mut rust,
-            &AssertionIr::new("source", "unit", kind),
-            TickRate::DOTA,
-        );
+        emit_rust_assertion(&mut rust, &AssertionIr::new("source", "unit", kind));
         rust
     }
 
     #[test]
-    fn a_sub_quantum_interval_emits_only_the_representable_value() {
-        let rust = assertion(AssertionKind::ArmorNear {
-            expected: 1.0,
-            tol: 0.000_001,
+    fn exact_armor_and_health_fraction_emit_typed_equalities() {
+        let armor = assertion(AssertionKind::ArmorEq {
+            expected: Fixed::from_int(1),
         });
-        assert!(rust.contains(".armor.assert_eq(fixed!(1))"), "{rust}");
+        assert!(armor.contains(".armor.assert_eq(fixed!(1))"), "{armor}");
+        let frac = assertion(AssertionKind::HealthFractionEq {
+            expected: Fixed::from_ratio(1, 2),
+        });
+        assert!(
+            frac.contains(".health_fraction.assert_eq(fixed!(0.5))"),
+            "{frac}"
+        );
     }
 
     #[test]
     fn fractional_distance_is_not_rounded_up_to_a_whole_unit() {
-        let rust = assertion(AssertionKind::PosNear {
-            x: 0.5,
-            y: -0.25,
-            tol: 0.125,
+        let rust = assertion(AssertionKind::PosWithin {
+            center: Vec2 {
+                x: Fixed::from_ratio(1, 2),
+                y: Fixed::from_ratio(-1, 4),
+            },
+            radius: Fixed::from_ratio(1, 8),
         });
         assert!(rust.contains("fixed!(0.5)"), "{rust}");
         assert!(rust.contains("fixed!(-0.25)"), "{rust}");
@@ -1699,22 +1607,24 @@ mod margins {
     }
 
     #[test]
-    fn one_twentieth_of_a_second_is_not_a_whole_tick_at_thirty_hz() {
+    fn ticks_to_ms_follows_the_declared_tick_rate() {
         let twenty = TickRate::new(20).expect("20 Hz is a valid tick rate");
-        assert_eq!(cooldown_interval(0.05, 0.0, TickRate::DOTA), None);
-        assert_eq!(
-            cooldown_interval(0.05, 0.0, twenty).as_deref(),
-            Some("assert_eq(0.05.s())")
-        );
+        assert_eq!(ticks_to_ms(1, TickRate::DOTA), 33);
+        assert_eq!(ticks_to_ms(1, twenty), 50);
     }
 
     #[test]
-    fn cooldown_endpoints_stay_on_the_declared_tick_grid() {
-        let rust = assertion(AssertionKind::ItemCooldownNear {
+    fn cooldown_ranges_preserve_their_typed_endpoints() {
+        let rust = assertion(AssertionKind::ItemCooldownRange {
             item_key: "item".into(),
-            expected: 0.1,
-            tol: 0.01,
+            min: Duration::from_millis(100),
+            max: Duration::from_millis(200),
         });
-        assert!(rust.contains(".cooldown.assert_eq(0.1.s())"), "{rust}");
+        assert!(
+            rust.contains(
+                ".cooldown.assert_in(bota_testkit::Interval::data(\"source\", 0.1.s()..=0.2.s()))"
+            ),
+            "{rust}"
+        );
     }
 }

@@ -6,7 +6,7 @@ use bota_proto::{
     AbilityId as Ab, ControlKind, DamageKind, EffectId as Ef, HeroId, Inflictor, ItemId,
     ModifierSpec, StatusFlags, TalentSlot, Team,
 };
-use bota_testkit::{ARENA_WEST, DurationExt, Seat, arena_east, assert_duration_approx};
+use bota_testkit::{ARENA_WEST, DurationExt, Seat, arena_east};
 
 use super::{
     RIVER, arena, assert_dmg_by, dmg_amounts_by, fx, passive_arena, pt, solo_mid, solo_mid_passive,
@@ -156,13 +156,12 @@ fn waning_rift_blink_damage_silence_bkb_and_talents() {
     assert!(log.damaged(foe).by(Ab::WANING_RIFT).total() >= 210);
     log.damaged(immune).by(Ab::WANING_RIFT).assert_any();
     // On the 30 Hz tick grid the duration is exact.
-    assert_duration_approx(
+    assert_eq!(
         s.view(puck).ability_cooldown_remaining(Ab::WANING_RIFT),
         10.s(),
-        0.ms(),
-        "L20R Waning Rift CD",
+        "L20R Waning Rift CD"
     );
-    s.expect_near(puck, arena_east(500), 80);
+    s.observe(puck).pos.assert_eq(arena_east(500));
     s.expect_status(foe, StatusFlags::SILENCED);
     s.expect_effect(immune, Ef::SILENCED);
     s.expect_no_status(immune, StatusFlags::SILENCED);
@@ -220,11 +219,10 @@ fn dream_coil_leash_break_scepter_rapid_fire_through_disarm_stun_status_resist_a
             .until_cast();
     });
     // On the 30 Hz tick grid the duration is exact.
-    assert_duration_approx(
+    assert_eq!(
         s.view(puck).ability_cooldown_remaining(Ab::DREAM_COIL),
         40.s(),
-        0.ms(),
-        "L25R Dream Coil CD",
+        "L25R Dream Coil CD"
     );
     s.expect_effect(foe, Ef::DREAM_COIL);
     s.expect_status(foe, StatusFlags::LEASHED);
@@ -261,11 +259,10 @@ fn dream_coil_leash_break_scepter_rapid_fire_through_disarm_stun_status_resist_a
         .cast_on(Ab::DREAM_COIL, arena_east(250))
         .until_cast();
     // On the 30 Hz tick grid the duration is exact.
-    assert_duration_approx(
+    assert_eq!(
         s2.view(foe2).effect_remaining(Ef::DREAM_COIL).unwrap(),
         5.s(),
-        0.ms(),
-        "50% status resist leaves L1 Dream Coil at its full 5s",
+        "50% status resist leaves L1 Dream Coil at its full 5s"
     );
     s2.hero(puck2).reset_hero();
     s2.expect_no_status(foe2, StatusFlags::LEASHED);

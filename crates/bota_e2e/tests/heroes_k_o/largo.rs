@@ -7,10 +7,7 @@ use bota_proto::{
     AbilityId as Ab, DamageKind, DraftedKit, EffectId as Ef, Fixed, HeroId, ItemId, RuneKind,
     SlotId, StatusFlags as Sf, TalentSlot, Team, Vec2,
 };
-use bota_testkit::{
-    ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east,
-    assert_duration_approx,
-};
+use bota_testkit::{ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east};
 
 use crate::{ab_amounts, passive_vs_pudge, pudge_kit, rad, wait_ab_hit};
 
@@ -225,11 +222,10 @@ fn self_cast_croak_of_genius_keeps_its_duration_when_largo_spends_mana() {
         .effect_remaining(Ef::LARGO_CROAK_OF_GENIUS_BUFF)
         .unwrap();
     // On the 30 Hz tick grid the duration is exact.
-    assert_duration_approx(
+    assert_eq!(
         rem1,
         rem0 - (s.game_time() - t0),
-        0.ms(),
-        "self-cast Croak keeps duration",
+        "self-cast Croak keeps duration"
     );
 }
 
@@ -440,11 +436,10 @@ fn catchy_lick_pulls_a_rune_over_three_tenths_of_a_second() {
             .is_none_or(|r| r.pos.within(s.view(largo).pos, Fixed::from_int(30)))
     });
     // On the 30 Hz tick grid the duration is exact.
-    assert_duration_approx(
+    assert_eq!(
         s.game_time() - after_cast,
         300.ms(),
-        0.ms(),
-        "rune pull lasts ~0.3s",
+        "rune pull lasts ~0.3s"
     );
     assert!(s.game_time() > cast_start);
 }

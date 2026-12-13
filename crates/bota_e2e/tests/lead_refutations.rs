@@ -48,9 +48,7 @@ fn wolf_bite_leaves_lycan_where_he_cast_it() {
     .build();
     s.hero(lycan).cast_on(Ab::WOLF_BITE, ally).until_cast();
     s.advance(500.ms());
-    s.observe(lycan)
-        .pos
-        .assert_near(arena_east(0), fixed!(0.01));
+    s.observe(lycan).pos.assert_eq(arena_east(0));
 }
 
 #[test]
@@ -89,9 +87,7 @@ fn radiant_base_spot_west_of_mid_tier_three_gets_tower_armor() {
     // Dota world (-3900, -3500): the tower aura's +5 armor applies there in Dota too.
     s.hero(pudge).at(Vec2::from_ints(4292, 4692));
     s.advance(1.s());
-    s.observe(pudge)
-        .armor
-        .assert_near(own + fixed!(5), fixed!(0.01));
+    s.observe(pudge).armor.assert_eq(own + fixed!(5));
 }
 
 #[test]
@@ -189,7 +185,11 @@ fn geomancy_gives_its_dirt_bonus_on_the_forest_floor() {
     s.advance(2.s());
     s.observe(meepo)
         .move_speed
-        .assert_near(fixed!(311.1), fixed!(0.001));
+        .assert_in(bota_testkit::Interval::ratio(
+            Fixed::from_int(305),
+            102,
+            100,
+        ));
 }
 
 /// Refutes the DOTA_BUG candidate that Dota 7.42a slides Crystal Clone past its hop: on ground
@@ -209,7 +209,7 @@ fn crystal_clone_slides_its_hop_distance() {
         .cast_on(Ab::CRYSTAL_CLONE, arena_east(600))
         .until_cast();
     s.advance(600.ms());
-    s.observe(cm).pos.assert_near(arena_east(275), fixed!(0.01));
+    s.observe(cm).pos.assert_eq(arena_east(275));
 }
 
 /// Refutes the DOTA_BUG pin that Dota 7.42a over-extends level-4 Split Earth's stun: Dota stuns for
@@ -322,7 +322,13 @@ fn largo_catchy_lick_overpulls_onto_caster() {
     // a grid cell (64), but it must stay in front of Largo outside his hull.
     let landing = s.observe(axe).pos;
     landing.assert_outside(ARENA_WEST, Fixed::from_int(24));
-    landing.assert_near(arena_east(25), Fixed::from_int(64));
+    landing.assert_within(
+        arena_east(25),
+        bota_testkit::Interval::data(
+            "adjacent clear GridNav cell",
+            Fixed::ZERO..=Fixed::from_int(64),
+        ),
+    );
 }
 
 /// Catalog case bota already matches: it passes in bota and in live Dota 7.42a (build 6997).
@@ -359,7 +365,7 @@ fn slardar_water_puddle_triggers_wandering_waters_speed() {
     s.observe(sven)
         .move_speed
         // Crush slows 35%, so 325 × 0.65 = 211.25.
-        .assert_near(Fixed::from_ratio(845, 4), Fixed::from_ratio(1, 1000));
+        .assert_eq(Fixed::from_ratio(845, 4));
 }
 
 /// Catalog case bota already matches: it passes in bota and in live Dota 7.42a (build 6997).
@@ -449,9 +455,7 @@ fn event_horizon_leaves_an_idle_enemy_facing_enigma_at_full_speed() {
     ])
     .build();
     s.advance(500.ms());
-    s.observe(sven)
-        .move_speed
-        .assert_near(fixed!(325), fixed!(0.001));
+    s.observe(sven).move_speed.assert_eq(fixed!(325));
 }
 
 /// The other half of the Event Horizon rule: an idle enemy facing away from Enigma is slowed by 6 %.
@@ -466,7 +470,5 @@ fn event_horizon_slows_an_idle_enemy_facing_away_from_enigma() {
     ])
     .build();
     s.advance(500.ms());
-    s.observe(sven)
-        .move_speed
-        .assert_near(fixed!(305.5), fixed!(0.001));
+    s.observe(sven).move_speed.assert_eq(fixed!(305.5));
 }

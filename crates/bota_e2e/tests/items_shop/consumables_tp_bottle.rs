@@ -10,8 +10,8 @@ use bota_proto::{
     UnitKind, Vec2,
 };
 use bota_testkit::{
-    ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, arena_offset,
-    item, offset,
+    ARENA_EAST, ARENA_WEST, DurationExt, Interval, Rounding, Seat, SeatHandle, TestServer,
+    arena_east, arena_offset, item, offset,
 };
 
 const RIVER: Vec2 = Vec2::from_ints(8700, 8800);
@@ -62,22 +62,16 @@ fn mango_regen_scaling_inactive_slots_and_consumption() {
         .at(ARENA_WEST);
     s.advance(3.2.s());
 
-    let per_charge = (s.view(hero).hp_regen - base_regen) / Fixed::from_int(2);
-    // 0.4 health a second a charge; regeneration is kept per tick in fixed point, so a sum of
-    // rates is exact to under a thousandth.
-    assert!((per_charge.to_f32() - 0.4).abs() < 1e-3);
+    // Each Mango supplies 0.4 HP/s, truncated once per frame.
+    let per_charge = Fixed::from_ratio(4, 10 * 30).mul_ratio(30, 1);
+    assert_eq!(s.view(hero).hp_regen - base_regen, per_charge + per_charge);
 
     s.hero(hero).set_pools(100, 10);
     let mp0 = s.view(hero).mana;
     s.hero(hero).use_item(ItemId::MANGO).until_cast();
     assert!(s.view(hero).mana >= mp0 + 99);
     assert_eq!(s.view(hero).item_charges(ItemId::MANGO), 1);
-    assert!(
-        (s.view(hero).hp_regen - (base_regen + per_charge))
-            .to_f32()
-            .abs()
-            < 0.05
-    );
+    assert_eq!(s.view(hero).hp_regen - base_regen, per_charge);
     s.hero(hero).use_item(ItemId::MANGO).until_cast();
     assert!(!s.view(hero).has_item(ItemId::MANGO));
     assert_eq!(s.view(hero).hp_regen, base_regen);
@@ -226,12 +220,14 @@ fn shared_tango_expiry_non_stacking_and_ally_salve_vs_clarity_rates() {
         .until_cast();
     s.hero(hero).use_item_on("item_clarity", hero).until_cast();
     s.hero(hero).use_item_on("item_clarity", ally).until_cast();
-    // Salve 30 health a second on the user (15 for an ally it is shared with: half), Clarity 6
-    // mana; rates kept per tick in fixed point are exact to under a thousandth.
-    assert!(((s.view(hero).hp_regen - h_h0).to_f32() - 30.0).abs() < 1e-3);
-    assert!(((s.view(ally).hp_regen - a_h0).to_f32() - 15.0).abs() < 1e-3);
-    assert!(((s.view(hero).mana_regen - h_m0).to_f32() - 6.0).abs() < 1e-3);
-    assert!(((s.view(ally).mana_regen - a_m0).to_f32() - 6.0).abs() < 1e-3);
+    // Drinks round up each frame so a full drink pays at least its advertised total.
+    Interval::regen(&s, Fixed::from_int(30), Rounding::Ceil)
+        .assert_contains(s.view(hero).hp_regen - h_h0, "Salve");
+    Interval::regen(&s, Fixed::from_int(15), Rounding::Ceil)
+        .assert_contains(s.view(ally).hp_regen - a_h0, "shared Salve");
+    let clarity = Interval::regen(&s, Fixed::from_int(6), Rounding::Ceil);
+    clarity.assert_contains(s.view(hero).mana_regen - h_m0, "Clarity");
+    clarity.assert_contains(s.view(ally).mana_regen - a_m0, "shared Clarity");
 }
 
 #[test]
@@ -298,11 +294,17 @@ fn bottle_buy_drink_cooldown_refresh_break_ally_350_fountain_and_courier() {
     assert!((400.ms()..=600.ms()).contains(&s.view(hero).item_cooldown(ItemId::BOTTLE)));
     s.expect_effect(hero, EffectId::BOTTLE_REGENERATION);
     s.advance(3.s());
-    let hp_gain = (s.view(hero).hp - hp0) as f32 - (bh * Fixed::from_int(3)).to_f32();
-    let mp_gain = (s.view(hero).mana - mp0) as f32 - (bm * Fixed::from_int(3)).to_f32();
-    // 110 health and 60 mana over the 2.7 s, beyond the base regeneration; each pool shows whole
-    // points, so each gain is within one of its value.
-    assert!((hp_gain - 110.0).abs() < 1.0 && (mp_gain - 60.0).abs() < 1.0);
+    // Independent whole-pool snapshots bracket the gain including base regeneration.
+    Interval::whole_units(
+        "Bottle 110 HP + 3 s regen",
+        Fixed::from_int(110) + bh.mul_ratio(3, 1),
+    )
+    .assert_contains(s.view(hero).hp - hp0, "Bottle health");
+    Interval::whole_units(
+        "Bottle 60 MP + 3 s regen",
+        Fixed::from_int(60) + bm.mul_ratio(3, 1),
+    )
+    .assert_contains(s.view(hero).mana - mp0, "Bottle mana");
 
     // Enemy hero spell breaks drink; neutral creep does not.
     s.hero(hero)
@@ -619,7 +621,7 @@ fn town_portal_start_charge_channel_queue_and_interrupts() {
             .is_some()
     );
     s.advance(200.ms());
-    s.expect_near(hero, post_blink, 150);
+    s.observe(hero).pos.assert_eq(post_blink);
     assert_eq!(s.view(hero).item_charges(ItemId::TOWN_PORTAL_SCROLL), 1);
     assert!(
         s.view(hero)
@@ -825,6 +827,8 @@ fn blood_grenade_projectile_burst_slow_dot_non_lethal_stock_and_boots_lace_stack
 #[test]
 fn tango_planted_tree_reach_drink_breaks_and_quelling_blade() {
     let (mut s, [hero, foe, _]) = ally_arena();
+    // Keep idle acquisition from walking Sven toward Pudge while equipping Tango.
+    s.set_seat_no_auto_attack(hero, true);
     let tree_spot = offset(ARENA_WEST, 0, 420);
     s.plant_tree(hero, tree_spot);
     s.hero(hero)
@@ -833,8 +837,9 @@ fn tango_planted_tree_reach_drink_breaks_and_quelling_blade() {
         .set_pools(30, 100)
         .use_item_on(ItemId::TANGO, tree_spot)
         .until_cast();
-    s.expect_near(hero, ARENA_WEST, 25);
+    s.observe(hero).pos.assert_eq(ARENA_WEST);
     s.expect_effect(hero, EffectId::TANGO_HEAL);
+    s.set_seat_no_auto_attack(hero, false);
 
     // Enemy hero attack breaks Salve & disables Blink for 3s, leaving Tango active.
     s.hero(hero)
