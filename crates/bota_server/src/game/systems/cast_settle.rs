@@ -113,6 +113,19 @@ impl World {
         paid
     }
 
+    /// Pays mana for a cast whose [`CastPlan`](bota_core::cast_plan::CastPlan) deferred payment
+    /// past its cast point (e.g. Hoof Stomp paying when the stomp lands).
+    pub(super) fn pay_deferred_cast_mana(&mut self, entity: Entity, cost: i32) -> Fixed {
+        if cost <= 0 || self.pay_blood_magic_cost(entity, cost) {
+            return Fixed::ZERO;
+        }
+        let spent = self.spend_mana(entity, Fixed::from_int(cost));
+        self.on_ability_mana_spent_glacial_guard(entity, cost);
+        self.on_mana_spent_nether_ward(entity, cost);
+        self.on_mana_spent_largo(entity, cost);
+        spent
+    }
+
     pub(super) fn set_ability_cooldown(
         &mut self,
         entity: Entity,

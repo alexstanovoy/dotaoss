@@ -179,6 +179,7 @@ impl World {
                     self.finish_magnetize(unit, source, reason == RemovalReason::Expired);
                 }
             }
+            EffectId::CENTAUR_WORK_HORSE => self.on_work_horse_ended(unit, reason),
             _ => {}
         }
     }

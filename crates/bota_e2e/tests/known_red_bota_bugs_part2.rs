@@ -1277,7 +1277,6 @@ fn bota_bug_snapfire_gobble_up_wrong_flags_and_stale_position() {
 /// - Root cause: `crates/bota_server/src/game/systems/centaur.rs:484`.
 /// - Bug class: Hero ability ModFlags omission.
 #[test]
-#[ignore = "pv3 RED: W19 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_centaur_work_horse_cart_missing_rooted_ethereal_phased() {
     let (mut s, [cent, sven, _axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_centaur"))

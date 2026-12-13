@@ -60,7 +60,6 @@ fn bota_bug_manta_style_stuns_the_caster_during_split() {
 /// after the cast, whose normal mana debit is at `crates/bota_server/src/game/systems/cast.rs:652`.
 /// Rule class is mana payment timing.
 #[test]
-#[ignore = "pv3 RED: W19 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_hoof_stomp_spends_mana_when_the_stomp_lands() {
     let (mut s, [centaur]) = TestServer::arena([Seat::rad(HeroId::CENTAUR)
         .learn(Ab::HOOF_STOMP, 1)
@@ -76,7 +75,6 @@ fn bota_bug_hoof_stomp_spends_mana_when_the_stomp_lands() {
 /// `crates/bota_server/src/game/systems/centaur.rs:72` applies a disarm throughout the windup.
 /// Rule class is windup status.
 #[test]
-#[ignore = "pv3 RED: W19 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_hoof_stomp_does_not_disarm_centaur_during_windup() {
     let (mut s, [centaur]) = TestServer::arena([Seat::rad(HeroId::CENTAUR)
         .learn(Ab::HOOF_STOMP, 1)
@@ -513,7 +511,6 @@ fn bota_bug_gorgons_grasp_waits_for_its_first_volley_to_land() {
 /// `crates/bota_server/src/game/systems/centaur.rs:358` returns to the normal cast cooldown
 /// path at the start of the cart. Rule class is cooldown start timing.
 #[test]
-#[ignore = "pv3 RED: W19 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_work_horse_starts_its_cooldown_when_the_cart_expires() {
     let (mut s, [centaur]) = TestServer::arena([Seat::rad(HeroId::CENTAUR)
         .level(6)

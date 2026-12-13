@@ -26,6 +26,7 @@ pub struct HoofStompWindup {
     pub damage: i32,
     pub stun_ticks: u32,
     pub damage_amp_bp: i32,
+    pub mana_cost: i32,
 }
 
 /// Active Stampede (or Work Horse self-Stampede) trample tracker.

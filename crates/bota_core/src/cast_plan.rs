@@ -69,6 +69,7 @@ pub struct CastPlan {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Row {
     Class(CastClass),
+    Pays(At),
     Cooldown(At),
     CooldownAtSpawn,
 }
@@ -77,6 +78,10 @@ enum Row {
 const DECLARED: &[(&str, Row)] = &[
     // Dota steps to the next stance without Brewed Up (verified live, 7.42a).
     ("brewmaster_drunken_brawler", Row::Class(CastClass::Stance)),
+    // Hoof Stomp starts its cooldown at windup and pays its mana when the stomp lands (Dota 7.42a build 6997).
+    ("centaur_hoof_stomp", Row::Pays(At::Never)),
+    // Work Horse starts its cooldown when the cart buff expires (Dota 7.42a build 6997).
+    ("centaur_work_horse", Row::Cooldown(At::Never)),
     // Its `AbilityCooldown` is the rush's: switching the rush off or on leaves it ready.
     ("phantom_lancer_phantom_edge", Row::Cooldown(At::Never)),
     // Dota spawns Undying with Ceaseless Dirge on its cooldown.
@@ -111,6 +116,7 @@ pub fn cast_plan(def: &AbilityDef) -> CastPlan {
                     ..plan_of(class)
                 };
             }
+            Row::Pays(at) => plan.pays = at,
             Row::Cooldown(at) => plan.cooldown = at,
             Row::CooldownAtSpawn => plan.cooldown_at_spawn = true,
         }
