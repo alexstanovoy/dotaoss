@@ -31,11 +31,11 @@ const ABILITY_IDS: &[AbilityId] = &[
     AbilityId::MARS_SPEAR,
     AbilityId::GODS_REBUKE,
     AbilityId::BULWARK,
-    AbilityId::DAUNTLESS,
     AbilityId::ARENA_OF_BLOOD,
+    AbilityId::DAUNTLESS,
 ];
 
-const ABILITIES: &[AbilityDef] = &[MARS_SPEAR, GODS_REBUKE, BULWARK, DAUNTLESS, ARENA_OF_BLOOD];
+const ABILITIES: &[AbilityDef] = &[MARS_SPEAR, GODS_REBUKE, BULWARK, ARENA_OF_BLOOD, DAUNTLESS];
 
 const EFFECTS: &[EffectDef] = &[
     effect!(debuff, MARS_SPEAR_IMPALE).with_states(crate::StateRow::always(

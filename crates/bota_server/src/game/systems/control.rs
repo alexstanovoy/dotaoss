@@ -23,6 +23,9 @@ impl World {
         self.taunted(unit)
             || self.duel_opponent(unit).is_some()
             || self.mesmerized_destination(unit).is_some()
+            || self.has_effect(unit, bota_proto::EffectId::BEX_MADNESS_DEBUFF)
+            || self.has_effect(unit, bota_proto::EffectId::BEX_COSMIC_HORROR_BEHAVIOR)
+            || self.has_effect(unit, bota_proto::EffectId::BEX_TENDRIL_BEHAVIOR)
     }
 
     #[must_use]

@@ -4,7 +4,7 @@
 //! do not edit by hand; a correction belongs in the tool's override list
 //! (`tools/import_map/src/overrides.rs`).
 //! Map package SHA-256: 342c92bdfe0506d567822fc1e0c83dd2bdee1a675d9dd4c29b36eac209009179.
-//! Read from client 6997 (Nov 25 2026).
+//! Read from client 7029 (Dec 11 2026).
 
 /// Binary ground, forest and vision blocker data of the hero demo map (BMAP v1).
 pub(crate) const DEMO_MAP_BYTES: &[u8] = include_bytes!("demo_map.bin");

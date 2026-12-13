@@ -269,6 +269,8 @@ pub(crate) struct ModifierExtra {
     pub move_speed_flat: Fixed,
     /// Additional slow resistance in basis points.
     pub slow_resist_bp: i16,
+    /// Additional magic resistance in basis points (positive resists, negative reduces).
+    pub magic_resist_bp: i16,
     /// Additional health regeneration per second.
     pub hp_regen: Fixed,
     /// What a damage barrier soaked as it was put on or last renewed, in whole points: the
@@ -288,6 +290,7 @@ impl ModifierExtra {
         attack_speed_flat: Fixed::ZERO,
         move_speed_flat: Fixed::ZERO,
         slow_resist_bp: 0,
+        magic_resist_bp: 0,
         hp_regen: Fixed::ZERO,
         barrier_maximum: 0,
         echo_stomp_sleep: None,
@@ -1949,6 +1952,10 @@ impl Modifier {
         if extra.barrier_maximum != 0 {
             fnv.u8(0xD3);
             extra.barrier_maximum.state_hash(fnv);
+        }
+        if extra.magic_resist_bp != 0 {
+            fnv.u8(0xD8);
+            extra.magic_resist_bp.state_hash(fnv);
         }
         if extra.runtime.is_some() {
             fnv.u8(0x5E);

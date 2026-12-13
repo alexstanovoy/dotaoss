@@ -23,6 +23,12 @@ const UNITS: &[(&str, &str)] = &[
         "ELDER_TITAN_ANCESTRAL_SPIRIT_UNIT",
         "npc_dota_elder_titan_ancestral_spirit",
     ),
+    ("BEX_COSMIC_HORROR_UNIT", "npc_dota_bex_cosmic_horror"),
+    (
+        "BEX_COSMIC_HORROR_LESSER_UNIT",
+        "npc_dota_bex_cosmic_horror_lesser",
+    ),
+    ("BEX_TENDRIL_UNIT", "npc_dota_bex_tendril"),
 ];
 
 pub fn table(dota: Option<&Path>) -> Result<String, String> {

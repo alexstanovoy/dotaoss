@@ -58,7 +58,7 @@ pub(crate) fn trm_to_bota_tree(trm_id: usize) -> Option<u32> {
     TRM_TO_BMAP_TREE.get(trm_id).map(|&idx| u32::from(idx))
 }
 
-/// Returns the world position of a Dota 7.42a tree index (`0..2394`), if in range.
+/// Returns the world position of a Dota 7.42a build 7029 tree index (`0..2405`), if in range.
 #[inline]
 pub(crate) fn trm_tree_pos(trm_id: usize) -> Option<Vec2> {
     let bota_idx = trm_to_bota_tree(trm_id)? as usize;

@@ -355,6 +355,9 @@ world_tables! {
         /// Active Frogstomp pools, Rhapsody stances, and Catchy Lick charges and rune pulls.
         /// Empty by default, contributing zero bytes to the world fingerprint when unset.
         pub largo: crate::game::LargoState = crate::game::LargoState::default();
+        /// Active Bex & Bogg runtime state (Madness, Cosmic Horrors, Eldritch Grasp,
+        /// Shriek, Howling Mass, Engorge, Tendrils). Zero bytes in StateHash when empty.
+        pub bex: crate::game::BexState = crate::game::BexState::default();
         /// Active Oracle runtime state (Fortune's End channels/bolts, Rain of Destiny,
         /// False Promise delay buffers, Diviner's Deck). Zero bytes in StateHash when empty.
         pub oracle: crate::game::OracleState = crate::game::OracleState::default();
@@ -1324,6 +1327,7 @@ impl World {
         self.clear_broodmother_state(entity, full);
         if matches!(reason, TeardownReason::Death) {
             self.on_death_techies(entity);
+            self.on_death_bex(entity);
         }
         self.teardown_techies(entity, full);
         self.teardown_tinker(entity, full);
@@ -1331,6 +1335,7 @@ impl World {
         self.cleanup_elder_titan_entity(entity, full);
         self.teardown_ringmaster(entity, full);
         self.teardown_largo(entity, full);
+        self.teardown_bex(entity, full);
         self.teardown_oracle(entity, full);
         self.teardown_wisp(entity, full);
         self.teardown_tricks(entity);
@@ -2452,6 +2457,7 @@ impl World {
         }
         self.on_damage_elder_titan(felt);
         self.on_damage_largo(felt);
+        self.on_damage_bex(felt);
         self.on_damage_oracle(felt);
         self.on_damage_wisp(felt);
         self.on_damage_visage(felt);

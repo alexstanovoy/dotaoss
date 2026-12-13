@@ -142,6 +142,10 @@ pub const POLICY: Policy = Policy {
             Fate::LeftOut(Reason::Presentation),
         ),
         ("Enabled", Fate::LeftOut(Reason::ModelledElsewhere)),
+        (
+            "ExperimentalEnabled",
+            Fate::LeftOut(Reason::ModelledElsewhere),
+        ),
         ("GameSoundsFile", Fate::LeftOut(Reason::Presentation)),
         ("GibTintColor", Fate::LeftOut(Reason::Presentation)),
         ("GibType", Fate::LeftOut(Reason::Presentation)),
@@ -227,7 +231,7 @@ fn from_base<'a>(base: &'a Kv, name: &str) -> Result<Option<&'a Kv>, String> {
 }
 
 /// The abilities a hero's units carry that no slot of the hero names: its summons' own.
-fn unslotted_abilities(hero: &str) -> &'static [&'static str] {
+pub(crate) fn unslotted_abilities(hero: &str) -> &'static [&'static str] {
     match hero {
         "npc_dota_hero_lycan" => &[
             "lycan_summon_wolves_hightail",
@@ -248,6 +252,7 @@ fn unslotted_abilities(hero: &str) -> &'static [&'static str] {
             "brewmaster_fire_phase",
             "brewmaster_primal_split_cancel",
         ],
+        "npc_dota_hero_bex" => &["bex_tendril_strike"],
         _ => &[],
     }
 }

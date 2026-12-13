@@ -44,6 +44,7 @@ pub mod axe;
 pub mod bane;
 pub mod batrider;
 pub mod beastmaster;
+pub mod bex;
 pub mod bloodseeker;
 pub mod bounty_hunter;
 pub mod brewmaster;
@@ -182,6 +183,7 @@ pub use antimage::ANTIMAGE;
 pub use arc_warden::ARC_WARDEN;
 pub use axe::{AXE, AXE_TALENTS, culling_blade_armor_bonus, one_man_army_strength};
 pub use beastmaster::{BEASTMASTER, RAPTOR_UNITS, RAZORBACK_UNITS, THUNDERHIDE_UNIT};
+pub use bex::{BEX, BEX_COSMIC_HORROR_LESSER_UNIT, BEX_COSMIC_HORROR_UNIT, BEX_TENDRIL_UNIT};
 pub use broodmother::{BROODMOTHER, SPIDERITE_UNIT, SPIDERLING_UNITS};
 pub use chaos_knight::CHAOS_KNIGHT;
 pub use death_prophet::{

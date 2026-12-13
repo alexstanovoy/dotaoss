@@ -164,6 +164,7 @@ impl World {
             return false;
         }
         self.wears_effect(attacker, Ef::PIERCE_THE_VEIL)
+            || self.wears_effect(attacker, Ef::BEX_COSMIC_HORROR_BEHAVIOR)
             || ((self.attack_immune(target) || self.attack_immune(attacker))
                 && self.can_attack_ethereal(attacker))
     }

@@ -184,9 +184,10 @@ impl World {
     ) -> bota_core::AbilityDef {
         let upgrades = self.effective_upgrades_of(caster);
         let book = self.abilities.get(caster);
-        bota_core::effective_targeting(def, upgrades, alt_cast, |key| {
+        let resolved = bota_core::effective_targeting(def, upgrades, alt_cast, |key| {
             book.is_some_and(|book| book.has_talent_key(key))
-        })
+        });
+        self.bex_effective_targeting(caster, resolved)
     }
 
     pub(crate) fn ability_cast_target(

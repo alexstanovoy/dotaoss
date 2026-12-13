@@ -43,9 +43,9 @@ const ABILITY_IDS: &[AbilityId] = &[
     AbilityId::CELESTIAL_HAMMER,
     AbilityId::LUMINOSITY,
     AbilityId::CONVERGE,
-    AbilityId::BREAK_OF_DAWN,
     AbilityId::SOLAR_GUARDIAN,
     AbilityId::DAWNBREAKER_LAND,
+    AbilityId::BREAK_OF_DAWN,
 ];
 
 const ABILITIES: &[AbilityDef] = &[
@@ -53,9 +53,9 @@ const ABILITIES: &[AbilityDef] = &[
     CELESTIAL_HAMMER,
     LUMINOSITY,
     CONVERGE,
-    BREAK_OF_DAWN,
     SOLAR_GUARDIAN,
     DAWNBREAKER_LAND,
+    BREAK_OF_DAWN,
 ];
 
 const EFFECTS: &[EffectDef] = &[

@@ -214,6 +214,7 @@ pub const POLICY: Policy = Policy {
         ("MaxUpgradeLevel", Fate::LeftOut(Reason::ModelledElsewhere)),
         ("Model", Fate::LeftOut(Reason::Presentation)),
         ("ModelAlternate", Fate::LeftOut(Reason::Presentation)),
+        ("ModelScale", Fate::LeftOut(Reason::Presentation)),
         (
             "ShouldNotSuggestMainGame",
             Fate::LeftOut(Reason::Presentation),

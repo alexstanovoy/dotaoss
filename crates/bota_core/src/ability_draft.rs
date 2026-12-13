@@ -289,6 +289,7 @@ pub const fn companion_actions(ability: AbilityId) -> &'static [AbilityId] {
             AbilityId::TELEKINESIS_LAND_SELF,
         ],
         AbilityId::SHODO_SAI => &[AbilityId::SHODO_SAI_PARRY_CANCEL],
+        AbilityId::BEX_SHRIEK => &[AbilityId::BEX_SHRIEK_STOP],
         _ => &[],
     }
 }
@@ -324,6 +325,7 @@ pub const fn draft_bundle(ability: AbilityId) -> &'static [AbilityId] {
         AbilityId::WHIRLING_AXES_RANGED => &[AbilityId::WHIRLING_AXES_MELEE],
         AbilityId::ENSNARE => &[AbilityId::REEL_IN_AD],
         AbilityId::REARM => &[AbilityId::KEEN_TELEPORT],
+        AbilityId::BEX_HOWLING_MASS => &[AbilityId::BEX_ENGORGE],
         _ => companion_actions(ability),
     }
 }
@@ -347,6 +349,8 @@ pub const fn linked_rank_parent(ability: AbilityId) -> Option<AbilityId> {
         AbilityId::ICARUS_DIVE_STOP => Some(AbilityId::ICARUS_DIVE),
         AbilityId::ICARUS_DIVE => Some(AbilityId::ICARUS_DIVE_STOP),
         AbilityId::TAME_THE_BEASTS_CRACK => Some(AbilityId::TAME_THE_BEASTS),
+        AbilityId::BEX_SHRIEK_STOP => Some(AbilityId::BEX_SHRIEK),
+        AbilityId::BEX_ENGORGE => Some(AbilityId::BEX_HOWLING_MASS),
         AbilityId::TELEKINESIS_LAND | AbilityId::TELEKINESIS_LAND_SELF => {
             Some(AbilityId::TELEKINESIS)
         }
@@ -403,6 +407,7 @@ pub const fn scepter_granted_ability(ability: AbilityId) -> Option<AbilityId> {
         AbilityId::PROXIMITY_MINES => Some(AbilityId::MINEFIELD_SIGN),
         AbilityId::SPIRIT_FORM => Some(AbilityId::WILL_O_WISP),
         AbilityId::FALSE_PROMISE => Some(AbilityId::DIVINERS_DECK),
+        AbilityId::BEX_HOWLING_MASS => Some(AbilityId::BEX_TENDRIL),
         AbilityId::MAGNETIZE => Some(AbilityId::PETRIFY),
         _ => None,
     }

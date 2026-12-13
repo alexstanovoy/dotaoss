@@ -627,6 +627,7 @@ paths = [
     "crates/bota_server/src/game/systems/elder_titan.rs",
     "crates/bota_server/src/game/systems/ringmaster.rs",
     "crates/bota_server/src/game/systems/largo.rs",
+    "crates/bota_server/src/game/systems/bex.rs",
     "crates/bota_server/src/game/systems/oracle.rs",
     "crates/bota_server/src/game/systems/wisp.rs",
     "crates/bota_server/src/game/systems/earth_spirit.rs",

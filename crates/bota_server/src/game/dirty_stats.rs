@@ -493,6 +493,7 @@ impl World {
             .chain(self.death_prophet.charges.iter().map(|charge| charge.owner))
             .chain(self.neutral_items_rt.broken_regalia.iter().copied())
             .chain(self.lone_druid.forms.iter().map(|form| form.druid))
+            .chain(self.bex.horrors.iter().map(|horror| horror.unit))
             .chain(
                 self.lairs
                     .iter()
@@ -567,6 +568,7 @@ impl World {
                     | EffectId::CORROSIVE_WEAPONRY
                     | EffectId::LYCAN_WOLF
                     | EffectId::INK_TRAIL_DEBUFF
+                    | EffectId::BEX_COSMIC_HORROR_BEHAVIOR
             )
             || bota_core::item_modifier(held.kind)
                 .is_some_and(|template| template.restoration.is_some());

@@ -129,6 +129,7 @@ pub(crate) const VALVE_HERO_KEYS: &[(i32, &str)] = &[
     (137, "npc_dota_hero_primal_beast"),
     (138, "npc_dota_hero_muerta"),
     (145, "npc_dota_hero_kez"),
+    (150, "npc_dota_hero_bex"),
     (155, "npc_dota_hero_largo"),
 ];
 

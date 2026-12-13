@@ -782,6 +782,11 @@ impl World {
                 return base_pct * (100 + hero_bonus_pct) / 100;
             }
         }
+        if bota_core::kind_def(to).structure
+            && self.wears_effect(attacker, bota_proto::EffectId::BEX_COSMIC_HORROR_BEHAVIOR)
+        {
+            return base_pct * self.bex_horror_building_damage_pct(attacker) / 100;
+        }
         base_pct
     }
 
@@ -1788,6 +1793,7 @@ impl World {
                 }
                 continue;
             }
+            self.on_attack_landed_bex(by, on);
             self.on_attack_landed_demonicon_warrior(by, on);
             if let Some(item) = blow.riders.echo_slow_item {
                 self.on_attack_landed_echo_sabre(by, on, item);
