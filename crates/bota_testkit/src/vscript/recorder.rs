@@ -13,8 +13,8 @@ use std::sync::OnceLock;
 
 use bota_core::DOTA_ID;
 use bota_proto::{
-    AbilityId, AbilitySlot, Cheat, EntityId, ItemId, ItemSlot, MapId, Order, RulePreset, Target,
-    Team, Tick, TickRate, UnitView, Vec2,
+    AbilityId, AbilitySlot, Cheat, EntityId, ItemId, ItemSlot, MapId, Order, RulePreset, RuneKind,
+    Target, Team, Tick, TickRate, UnitView, Vec2,
 };
 
 use super::catalog::{
@@ -54,6 +54,7 @@ pub fn export_dir() -> Option<&'static Path> {
 pub(crate) enum ActorRecId {
     Seat(u8),
     Unit(u16),
+    Rune(u16),
 }
 
 /// RAII guard suppressing observation recording during internal wait/staging loops.
@@ -82,7 +83,9 @@ pub(crate) struct ScenarioRecorder {
     last_tick: Tick,
     seat_actors: Vec<String>,
     unit_actors: Vec<(EntityId, String)>,
+    rune_actors: Vec<(EntityId, String)>,
     next_unit_idx: u16,
+    next_rune_idx: u16,
     next_assert_idx: u32,
     next_cp_idx: u32,
     seen_views: BTreeSet<(u32, String)>,
@@ -167,9 +170,11 @@ impl ScenarioRecorder {
             last_tick: Tick::ZERO,
             seat_actors,
             unit_actors: Vec::new(),
+            rune_actors: Vec::new(),
             spawn_ticks: Vec::new(),
             last_try_step: None,
             next_unit_idx: 0,
+            next_rune_idx: 0,
             next_assert_idx: 0,
             next_cp_idx: 0,
             seen_views: BTreeSet::new(),
@@ -313,6 +318,7 @@ impl ScenarioRecorder {
         match id {
             ActorRecId::Seat(s) => self.seat_actors.get(usize::from(s)).cloned(),
             ActorRecId::Unit(idx) => Some(format!("unit_{idx}")),
+            ActorRecId::Rune(idx) => Some(format!("rune_{idx}")),
         }
     }
 
@@ -327,9 +333,71 @@ impl ScenarioRecorder {
     }
 
     pub(crate) fn unit_rec_id(&self, entity: EntityId) -> Option<ActorRecId> {
-        let (_, name) = self.unit_actors.iter().find(|(e, _)| *e == entity)?;
-        let idx = name.strip_prefix("unit_")?.parse::<u16>().ok()?;
-        Some(ActorRecId::Unit(idx))
+        if let Some((_, name)) = self.unit_actors.iter().find(|(e, _)| *e == entity) {
+            let idx = name.strip_prefix("unit_")?.parse::<u16>().ok()?;
+            return Some(ActorRecId::Unit(idx));
+        }
+        let (_, name) = self.rune_actors.iter().find(|(e, _)| *e == entity)?;
+        let idx = name.strip_prefix("rune_")?.parse::<u16>().ok()?;
+        Some(ActorRecId::Rune(idx))
+    }
+
+    pub(crate) fn rune_name(&self, entity: EntityId) -> Option<&str> {
+        self.rune_actors
+            .iter()
+            .find(|(e, _)| *e == entity)
+            .map(|(_, name)| name.as_str())
+    }
+
+    pub(crate) fn record_spawn_rune(
+        &mut self,
+        current_tick: u32,
+        entity: EntityId,
+        kind: RuneKind,
+        at: Vec2,
+    ) {
+        if self.is_suppressed() || self.scenario.unsupported.is_some() {
+            return;
+        }
+        self.sync_ticks(current_tick);
+        let id = if let Some((_, existing)) = self.rune_actors.iter().find(|(e, _)| *e == entity) {
+            existing.clone()
+        } else {
+            let name = format!("rune_{}", self.next_rune_idx);
+            self.next_rune_idx = self.next_rune_idx.saturating_add(1);
+            self.rune_actors.push((entity, name.clone()));
+            name
+        };
+        let kind_key = rune_kind_key(kind).to_string();
+        self.scenario.steps.push(StepIr::Cheat {
+            op: CheatOpIr::SpawnRune {
+                id,
+                kind: kind_key,
+                pos: Pos2::from_vec2(at),
+            },
+        });
+    }
+
+    pub(crate) fn record_bind_courier(
+        &mut self,
+        current_tick: u32,
+        owner_seat: usize,
+        entity: EntityId,
+    ) {
+        if self.is_suppressed()
+            || self.scenario.unsupported.is_some()
+            || self.unit_actors.iter().any(|(e, _)| *e == entity)
+        {
+            return;
+        }
+        let Some(owner) = self.seat_name(owner_seat).map(str::to_string) else {
+            return;
+        };
+        self.sync_ticks(current_tick);
+        let actor = self.register_unit(entity);
+        self.scenario
+            .steps
+            .push(StepIr::BindCourier { actor, owner });
     }
 
     fn sync_ticks(&mut self, current_tick: u32) {
@@ -1270,7 +1338,11 @@ fn lower_order(
                 Target::None if is_toggle => Some(OrderIr::ToggleAbility { ability_key: ak }),
                 Target::None => Some(OrderIr::CastNoTarget { ability_key: ak }),
                 Target::Unit(id) => Some(OrderIr::CastTarget {
-                    ability_key: ak,
+                    ability_key: if ak == "courier_transfer_items" {
+                        "courier_transfer_items_to_other_player".to_string()
+                    } else {
+                        ak
+                    },
                     target: resolve_entity(id)?,
                 }),
                 Target::Pos(p) => Some(OrderIr::CastPoint {
@@ -1344,6 +1416,9 @@ fn lower_order(
             from_slot: from.0,
             to_slot: to.0,
         }),
+        Order::ToggleAuto { slot } => Some(OrderIr::ToggleAuto {
+            ability_key: ability_at(slot)?,
+        }),
         _ => None,
     }
 }
@@ -1383,5 +1458,34 @@ fn sanitize_filename(raw: &str) -> String {
         "scenario".to_string()
     } else {
         out
+    }
+}
+
+pub(crate) fn rune_kind_key(kind: RuneKind) -> &'static str {
+    match kind {
+        RuneKind::Water => "water",
+        RuneKind::Bounty => "bounty",
+        RuneKind::Haste => "haste",
+        RuneKind::AmplifyDamage => "amplify_damage",
+        RuneKind::Arcane => "arcane",
+        RuneKind::Regeneration => "regeneration",
+        RuneKind::Illusion => "illusion",
+        RuneKind::Invisibility => "invisibility",
+        RuneKind::Shield => "shield",
+    }
+}
+
+pub(crate) fn rune_kind_from_key(key: &str) -> Option<RuneKind> {
+    match key {
+        "water" => Some(RuneKind::Water),
+        "bounty" => Some(RuneKind::Bounty),
+        "haste" => Some(RuneKind::Haste),
+        "amplify_damage" => Some(RuneKind::AmplifyDamage),
+        "arcane" => Some(RuneKind::Arcane),
+        "regeneration" => Some(RuneKind::Regeneration),
+        "illusion" => Some(RuneKind::Illusion),
+        "invisibility" => Some(RuneKind::Invisibility),
+        "shield" => Some(RuneKind::Shield),
+        _ => None,
     }
 }

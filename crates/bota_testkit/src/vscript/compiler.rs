@@ -146,6 +146,10 @@ fn validate_scenario(scenario: &ScenarioIr) -> Result<(), CompileError> {
                 check_actor(&actors, owner)?;
                 actors.push(actor.as_str());
             }
+            StepIr::BindCourier { actor, owner } => {
+                check_actor(&actors, owner)?;
+                actors.push(actor.as_str());
+            }
             StepIr::Checkpoint(cp) => {
                 for a in &cp.capture_actors {
                     check_actor(&actors, a)?;
@@ -176,6 +180,7 @@ fn validate_scenario(scenario: &ScenarioIr) -> Result<(), CompileError> {
                 | WaitEventIr::ItemUsed { actor, .. }
                 | WaitEventIr::Arrived { actor, .. }
                 | WaitEventIr::HealthDecreased { actor, .. } => check_actor(&actors, actor)?,
+                WaitEventIr::RuneGone { rune } => check_actor(&actors, rune)?,
             },
             StepIr::AdvanceTicks { .. } => {}
         }
@@ -205,6 +210,7 @@ fn validate_order(actors: &[&str], order: &OrderIr) -> Result<(), CompileError> 
         | OrderIr::CastPoint { ability_key, .. }
         | OrderIr::CastVector { ability_key, .. }
         | OrderIr::ToggleAbility { ability_key }
+        | OrderIr::ToggleAuto { ability_key }
         | OrderIr::LearnAbility { ability_key } => {
             if resolve_ability_key(ability_key).is_none() {
                 return Err(CompileError::UnknownAbility(ability_key.clone()));
@@ -303,6 +309,10 @@ fn validate_cheat<'a>(actors: &mut Vec<&'a str>, op: &'a CheatOpIr) -> Result<()
         }
         CheatOpIr::SpawnUnit { unit } => {
             actors.push(unit.id.as_str());
+            Ok(())
+        }
+        CheatOpIr::SpawnRune { id, .. } => {
+            actors.push(id.as_str());
             Ok(())
         }
         CheatOpIr::PlantTree { .. }
@@ -415,7 +425,7 @@ local function safe_valid(u)
 end
 
 local function safe_alive(u)
-  return safe_valid(u) and u:IsAlive()
+  return safe_valid(u) and u.IsAlive ~= nil and u:IsAlive()
 end
 
 local function clear_auto_attributes(u)
@@ -469,7 +479,7 @@ local function read_statuses(u)
 end
 
 local function capture_actor(name, u, dmg_total)
-  if not safe_valid(u) then
+  if not safe_valid(u) or not u.IsAlive then
     return {
       actor = name, alive = false, hp = 0, max_hp = 0, mana = 0, max_mana = 0,
       pos = {x = 0, y = 0}, armor = 0, magic_resist = 0, move_speed = 0,
@@ -612,6 +622,7 @@ fn emit_scenario_body(out: &mut String, scenario: &ScenarioIr, options: &Vscript
     let _ = writeln!(out, "  local damage_windows = {{}}");
     let _ = writeln!(out, "  local damage_windows_by_infl = {{}}");
     let _ = writeln!(out, "  local checkpoint_hp = {{}}");
+    let _ = writeln!(out, "  local checkpoint_xp = {{}}");
     let _ = writeln!(out, "  local last_order_rejected = {{}}");
     let _ = writeln!(out, "  local pending_order_checks = {{}}");
     let _ = writeln!(out, "  local damage_hits = {{}}");
@@ -1007,6 +1018,7 @@ fn emit_scenario_body(out: &mut String, scenario: &ScenarioIr, options: &Vscript
                 owner,
                 ordinal,
             } => emit_illusion_binding(out, actor, owner, *ordinal),
+            StepIr::BindCourier { actor, owner } => emit_courier_binding(out, actor, owner),
         }
     }
     if options.settle_ticks > 0 {
@@ -1213,6 +1225,50 @@ fn emit_illusion_binding(out: &mut String, actor: &str, owner: &str, ordinal: u8
     );
 }
 
+fn emit_courier_binding(out: &mut String, actor: &str, owner: &str) {
+    let (actor, owner) = (lua_str(actor), lua_str(owner));
+    let _ = writeln!(
+        out,
+        "  steps[#steps + 1] = {{ kind = \"exec\", fn = function()"
+    );
+    let _ = writeln!(out, "    local owner = actors[{owner}]");
+    let _ = writeln!(
+        out,
+        "    if not safe_valid(owner) then error(\"courier owner missing\") end"
+    );
+    let _ = writeln!(out, "    local pid = owner:GetPlayerOwnerID()");
+    let _ = writeln!(out, "    local ctrl = owner:GetPlayerOwner()");
+    let _ = writeln!(
+        out,
+        "    local c = ctrl and ctrl:SpawnCourierAtPosition(owner:GetAbsOrigin()) or nil"
+    );
+    let _ = writeln!(
+        out,
+        "    if not safe_valid(c) then error(\"courier spawn failed\") end"
+    );
+    let _ = writeln!(out, "    c:SetControllableByPlayer(pid, true)");
+    let _ = writeln!(
+        out,
+        "    actors[{actor}] = c; ent_to_actor[c:entindex()] = {actor}; damage_taken[{actor}] = 0; spawned[#spawned + 1] = c"
+    );
+    let _ = writeln!(out, "  end }}");
+}
+
+fn lua_rune_const(kind: &str) -> &'static str {
+    match kind {
+        "amplify_damage" => "DOTA_RUNE_DOUBLEDAMAGE",
+        "haste" => "DOTA_RUNE_HASTE",
+        "illusion" => "DOTA_RUNE_ILLUSION",
+        "invisibility" => "DOTA_RUNE_INVISIBILITY",
+        "regeneration" => "DOTA_RUNE_REGENERATION",
+        "bounty" => "DOTA_RUNE_BOUNTY",
+        "arcane" => "DOTA_RUNE_ARCANE",
+        "water" => "DOTA_RUNE_WATER",
+        "shield" => "DOTA_RUNE_SHIELD",
+        _ => "DOTA_RUNE_HASTE",
+    }
+}
+
 fn emit_wait_step(out: &mut String, event: &WaitEventIr, max_ticks: u32, comments: bool) {
     if comments {
         let _ = writeln!(out, "  -- Causal wait (max {max_ticks}t): {event:?}");
@@ -1230,6 +1286,13 @@ fn emit_wait_step(out: &mut String, event: &WaitEventIr, max_ticks: u32, comment
             let _ = writeln!(
                 out,
                 "    done = function(ctx) local u = actors[{actor}]; local base = checkpoint_hp[{checkpoint}] and checkpoint_hp[{checkpoint}][{actor}]; if base == nil then error(\"missing HP snapshot\") end; return (safe_alive(u) and u:GetHealth() or 0) < base end,"
+            );
+        }
+        WaitEventIr::RuneGone { rune } => {
+            let r = lua_str(rune);
+            let _ = writeln!(
+                out,
+                "    done = function(ctx) return not safe_valid(actors[{r}]) end,"
             );
         }
         WaitEventIr::Damage { victim, inflictor } => {
@@ -1765,6 +1828,15 @@ fn emit_order(
                 "        ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_CAST_TOGGLE, AbilityIndex = ab:entindex(), Queue = false}})"
             );
         }
+        OrderIr::ToggleAuto { ability_key } => {
+            let ak = lua_str(ability_key);
+            let _ = writeln!(out, "        local ab = u:FindAbilityByName({ak})");
+            let _ = writeln!(out, "        obs = order_state(u, \"cast\", ab, nil)");
+            let _ = writeln!(
+                out,
+                "        ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_CAST_TOGGLE_AUTO, AbilityIndex = ab:entindex(), Queue = false}})"
+            );
+        }
         OrderIr::ToggleItem { item_key } => {
             let ik = lua_str(item_key);
             let _ = writeln!(out, "        local it = find_item_by_name(u, {ik})");
@@ -2073,6 +2145,15 @@ fn emit_cheat(out: &mut String, op: &CheatOpIr, comments: bool) {
                 duration_secs.max(1.0)
             );
         }
+        CheatOpIr::SpawnRune { id, kind, pos } => {
+            let rid = lua_str(id);
+            let rconst = lua_rune_const(kind);
+            let p = lua_vec(*pos);
+            let _ = writeln!(
+                out,
+                "    do local r = CreateRune({p}, {rconst}); if not safe_valid(r) then error(\"CreateRune failed\") end; actors[{rid}] = r; ent_to_actor[r:entindex()] = {rid}; spawned[#spawned + 1] = r end"
+            );
+        }
         CheatOpIr::DestroyUnit { actor } => {
             let a = lua_str(actor);
             let _ = writeln!(
@@ -2106,6 +2187,12 @@ fn emit_checkpoint(out: &mut String, cp: &CheckpointIr, comments: bool) {
         "      for k, u in pairs(actors) do hp_snap[k] = safe_alive(u) and u:GetHealth() or 0 end"
     );
     let _ = writeln!(out, "      checkpoint_hp[{lbl}] = hp_snap");
+    let _ = writeln!(out, "      local xp_snap = {{}}");
+    let _ = writeln!(
+        out,
+        "      for k, u in pairs(actors) do xp_snap[k] = (safe_valid(u) and u.GetCurrentXP ~= nil) and u:GetCurrentXP() or 0 end"
+    );
+    let _ = writeln!(out, "      checkpoint_xp[{lbl}] = xp_snap");
 
     if !cp.capture_actors.is_empty() {
         let _ = writeln!(out, "      local caps = {{}}");
@@ -2475,6 +2562,65 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
             let _ = writeln!(
                 out,
                 "        if last_order_rejected[{actor}] == nil then error(\"order outcome unavailable\") end; assert_bool({cp}, {aid}, {actor}, \"order_rejected\", last_order_rejected[{actor}] == true, {exp}{bug})"
+            );
+        }
+        AssertionKind::XpEq { expected } => {
+            let _ = writeln!(
+                out,
+                "        assert_range({cp}, {aid}, {actor}, \"xp\", (safe_valid(u) and u.GetCurrentXP) and u:GetCurrentXP() or 0, {}, {}{bug})",
+                expected - 2,
+                expected + 2
+            );
+        }
+        AssertionKind::XpRange { min, max } => {
+            let _ = writeln!(
+                out,
+                "        assert_range({cp}, {aid}, {actor}, \"xp\", (safe_valid(u) and u.GetCurrentXP) and u:GetCurrentXP() or 0, {}, {}{bug})",
+                min - 2,
+                max + 2
+            );
+        }
+        AssertionKind::XpDeltaEq {
+            from_checkpoint,
+            expected,
+        } => {
+            let fc = lua_str(from_checkpoint);
+            let _ = writeln!(
+                out,
+                "        local base = (checkpoint_xp[{fc}] and checkpoint_xp[{fc}][{actor}]) or 0; local cur = (safe_valid(u) and u.GetCurrentXP) and u:GetCurrentXP() or 0; assert_range({cp}, {aid}, {actor}, \"xp_delta\", cur - base, {}, {}{bug})",
+                expected - 2,
+                expected + 2
+            );
+        }
+        AssertionKind::XpDeltaRange {
+            from_checkpoint,
+            min,
+            max,
+        } => {
+            let fc = lua_str(from_checkpoint);
+            let _ = writeln!(
+                out,
+                "        local base = (checkpoint_xp[{fc}] and checkpoint_xp[{fc}][{actor}]) or 0; local cur = (safe_valid(u) and u.GetCurrentXP) and u:GetCurrentXP() or 0; assert_range({cp}, {aid}, {actor}, \"xp_delta\", cur - base, {}, {}{bug})",
+                min - 2,
+                max + 2
+            );
+        }
+        AssertionKind::AbilityOn {
+            ability_key,
+            expected,
+        } => {
+            let ak = lua_str(ability_key);
+            let exp = if *expected { "true" } else { "false" };
+            let _ = writeln!(
+                out,
+                "        local ab = safe_valid(u) and u:FindAbilityByName({ak}) or nil; local on = (ab ~= nil) and ((ab.GetToggleState and ab:GetToggleState()) or (ab.GetAutoCastState and ab:GetAutoCastState()) or false); assert_bool({cp}, {aid}, {actor}, \"ability_on.{ability_key}\", on, {exp}{bug})"
+            );
+        }
+        AssertionKind::RuneExists { expected } => {
+            let exp = if *expected { "true" } else { "false" };
+            let _ = writeln!(
+                out,
+                "        assert_bool({cp}, {aid}, {actor}, \"rune_exists\", safe_valid(u), {exp}{bug})"
             );
         }
     }

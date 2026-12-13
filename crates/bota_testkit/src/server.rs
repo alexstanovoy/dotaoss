@@ -19,7 +19,9 @@ use bota_server::local::LocalMatch;
 
 use crate::actor::{ActorCmd, SeatHandle, UnitHandle};
 use crate::diag::{format_duration, format_unit_summary, status_names};
-use crate::observe::{Observed, ObservedActor, ObservedDamage};
+use crate::observe::{
+    Observed, ObservedActor, ObservedDamage, ObservedMeta, OwnedRecCtx, PropKind,
+};
 use crate::view::{DeliveredEvent, EventLog, HeroSnap, PlayerSnap, TeamView, UnitRecCtx, UnitSnap};
 use crate::vscript::catalog::status_flag_from_bit;
 use crate::vscript::ir::{DotaBugRef, UnsupportedReason, WaitEventIr};
@@ -240,6 +242,128 @@ impl TestServer {
         victim: impl IntoActor,
     ) -> ObservedDamage<'_> {
         ObservedDamage::new(self, victim, Some(mark))
+    }
+
+    /// Observes whether a spawned ground rune `rune` currently exists in `viewer`'s world view.
+    #[must_use]
+    pub fn observe_rune_exists(&self, viewer: SeatHandle, rune: EntityId) -> Observed<bool> {
+        let tick = self.current_tick();
+        let present = self
+            .raw_view(viewer.index())
+            .runes
+            .iter()
+            .any(|r| r.id == rune);
+        let meta = self.recorder.as_ref().and_then(|rec| {
+            let rec_actor = rec.try_borrow().ok()?.unit_rec_id(rune)?;
+            Some(ObservedMeta {
+                actor: rec_actor,
+                prop: PropKind::RuneExists,
+                tick,
+                rec: Some(OwnedRecCtx {
+                    recorder: Rc::clone(rec),
+                    suppress: Rc::clone(&self.suppress_depth),
+                }),
+                dota_bug: None,
+            })
+        });
+        Observed::new(present, meta)
+    }
+
+    /// Spawns a ground rune of `kind` at `at` and returns its [`EntityId`], recording a
+    /// VScript-exportable `SpawnRune` step when exporting.
+    #[track_caller]
+    pub fn spawn_rune_at(&mut self, viewer: SeatHandle, kind: RuneKind, at: Vec2) -> EntityId {
+        let before: Vec<EntityId> = self
+            .raw_view(viewer.index())
+            .runes
+            .iter()
+            .map(|r| r.id)
+            .collect();
+        {
+            let depth = Rc::clone(&self.suppress_depth);
+            depth.set(depth.get().saturating_add(1));
+            let _guard = SuppressGuard::new(&depth);
+            self.cheat_raw(0, None, Cheat::SpawnRune { kind, at });
+            self.step_ticks(1);
+        }
+        let rune_id = self
+            .raw_view(viewer.index())
+            .runes
+            .iter()
+            .find(|r| r.kind == kind && !before.contains(&r.id))
+            .or_else(|| {
+                self.raw_view(viewer.index())
+                    .runes
+                    .iter()
+                    .find(|r| r.kind == kind && r.pos.within(at, Fixed::from_int(32)))
+            })
+            .unwrap_or_else(|| {
+                panic!("bota_testkit: SpawnRune({kind:?}, {at:?}) produced no visible rune")
+            })
+            .id;
+        if let Some(rec) = &self.recorder
+            && let Ok(mut r) = rec.try_borrow_mut()
+        {
+            r.record_spawn_rune(self.current_tick(), rune_id, kind, at);
+        }
+        rune_id
+    }
+
+    /// Causally waits until a spawned ground rune disappears (denied, taken, or expired).
+    #[track_caller]
+    pub fn wait_rune_gone(&mut self, viewer: SeatHandle, rune: EntityId, max: Duration) {
+        let tick_before = self.current_tick();
+        let max_ticks = duration_to_ticks_min1(max, self.tick_rate());
+        {
+            let depth = Rc::clone(&self.suppress_depth);
+            depth.set(depth.get().saturating_add(1));
+            let _guard = SuppressGuard::new(&depth);
+            let mut waited = 0u32;
+            while self
+                .raw_view(viewer.index())
+                .runes
+                .iter()
+                .any(|r| r.id == rune)
+            {
+                assert!(
+                    waited < max_ticks,
+                    "bota_testkit: timed out after {} waiting for rune {rune:?} to disappear",
+                    format_duration(max)
+                );
+                self.step_ticks(1);
+                waited += 1;
+            }
+        }
+        let tick_after = self.current_tick();
+        let rune_name = self
+            .recorder
+            .as_ref()
+            .and_then(|rec| rec.try_borrow().ok()?.rune_name(rune).map(str::to_string));
+        if let Some(rune_name) = rune_name {
+            self.record_causal_wait(
+                tick_before,
+                tick_after,
+                WaitEventIr::RuneGone { rune: rune_name },
+                max_ticks,
+            );
+        }
+    }
+
+    /// Binds `seat`'s personal courier as a VScript-tracked [`UnitHandle`].
+    #[track_caller]
+    #[must_use]
+    pub fn bind_courier(&mut self, seat: SeatHandle) -> UnitHandle {
+        let id = self.sessions[seat.index()]
+            .own_courier()
+            .unwrap_or_else(|| panic!("bota_testkit: seat {} has no courier", seat.seat))
+            .id;
+        let tick = self.current_tick();
+        if let Some(rec) = &self.recorder
+            && let Ok(mut r) = rec.try_borrow_mut()
+        {
+            r.record_bind_courier(tick, seat.index(), id);
+        }
+        UnitHandle::new(seat, id, false)
     }
 
     /// Notes a read made by the test itself (not by testkit's own helpers) outside the `observe`

@@ -88,6 +88,7 @@ impl ScenarioIr {
                 StepIr::WaitUntil { max_ticks, .. } => Some(*max_ticks),
                 StepIr::BindSummon { .. } => Some(90),
                 StepIr::BindIllusion { .. } => Some(30),
+                StepIr::BindCourier { .. } => Some(30),
                 _ => None,
             })
             .fold(0u32, u32::saturating_add)
@@ -462,6 +463,8 @@ pub enum WaitEventIr {
         actor: String,
         from_checkpoint: String,
     },
+    /// Wait until a spawned rune entity disappears (taken, denied, or expired).
+    RuneGone { rune: String },
 }
 
 /// One ordered timeline event in a [`ScenarioIr`].
@@ -500,6 +503,11 @@ pub enum StepIr {
         actor: String,
         owner: String,
         ordinal: u8,
+    },
+    /// Binds `owner`'s personal courier as `actor`.
+    BindCourier {
+        actor: String,
+        owner: String,
     },
 }
 
@@ -551,6 +559,9 @@ pub enum OrderIr {
         pos: Pos2,
     },
     ToggleAbility {
+        ability_key: String,
+    },
+    ToggleAuto {
         ability_key: String,
     },
     ToggleItem {
@@ -672,6 +683,11 @@ pub enum CheatOpIr {
     PlantTree {
         pos: Pos2,
         duration_secs: f64,
+    },
+    SpawnRune {
+        id: String,
+        kind: String,
+        pos: Pos2,
     },
     DestroyUnit {
         actor: String,
@@ -900,6 +916,29 @@ pub enum AssertionKind {
     HealthFractionRange {
         min: Fixed,
         max: Fixed,
+    },
+    XpEq {
+        expected: i32,
+    },
+    XpRange {
+        min: i32,
+        max: i32,
+    },
+    XpDeltaEq {
+        from_checkpoint: String,
+        expected: i32,
+    },
+    XpDeltaRange {
+        from_checkpoint: String,
+        min: i32,
+        max: i32,
+    },
+    AbilityOn {
+        ability_key: String,
+        expected: bool,
+    },
+    RuneExists {
+        expected: bool,
     },
 }
 

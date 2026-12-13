@@ -47,6 +47,13 @@ pub(crate) enum PropKind {
         from_checkpoint: String,
         negated: bool,
     },
+    Xp {
+        checkpoint_label: Option<String>,
+    },
+    XpDelta {
+        from_checkpoint: String,
+        negated: bool,
+    },
     Mana,
     MaxMana,
     Alive,
@@ -60,9 +67,11 @@ pub(crate) enum PropKind {
     AbilityLevel(String),
     AbilityCooldown(String),
     AbilityCharges(String),
+    AbilityOn(String),
     ItemHas(String),
     ItemCooldown(String),
     ItemCharges(String),
+    RuneExists,
     DamageTaken {
         window: Option<String>,
         damage_kind: Option<DamageKindIr>,
@@ -78,6 +87,8 @@ impl PropKind {
             Self::HealthFraction => "health_fraction".into(),
             Self::MaxHp => "max_hp".into(),
             Self::HpDelta { .. } => "hp_delta".into(),
+            Self::Xp { .. } => "xp".into(),
+            Self::XpDelta { .. } => "xp_delta".into(),
             Self::Mana => "mana".into(),
             Self::MaxMana => "max_mana".into(),
             Self::Alive => "alive".into(),
@@ -91,9 +102,11 @@ impl PropKind {
             Self::AbilityLevel(k) => format!("ability_level.{k}"),
             Self::AbilityCooldown(k) => format!("ability_cd.{k}"),
             Self::AbilityCharges(k) => format!("ability_charges.{k}"),
+            Self::AbilityOn(k) => format!("ability_on.{k}"),
             Self::ItemHas(k) => format!("has_item.{k}"),
             Self::ItemCooldown(k) => format!("item_cd.{k}"),
             Self::ItemCharges(k) => format!("item_charges.{k}"),
+            Self::RuneExists => "rune_exists".into(),
             Self::DamageTaken { inflictor, .. } => match inflictor {
                 Some(k) => format!("damage_taken.{k}"),
                 None => "damage_taken".into(),
@@ -396,6 +409,62 @@ impl Sub for Observed<i32> {
                 rec: r1.or(r2),
                 dota_bug: b1.or(b2),
             }),
+            (
+                Some(ObservedMeta {
+                    actor: a1,
+                    prop:
+                        PropKind::Xp {
+                            checkpoint_label: Some(cp1),
+                        },
+                    tick: t1,
+                    rec: r1,
+                    dota_bug: b1,
+                }),
+                Some(ObservedMeta {
+                    actor: a2,
+                    prop: PropKind::Xp { .. },
+                    tick: t2,
+                    rec: r2,
+                    dota_bug: b2,
+                }),
+            ) if a1 == a2 && t1 <= t2 => Some(ObservedMeta {
+                actor: a1,
+                prop: PropKind::XpDelta {
+                    from_checkpoint: cp1,
+                    negated: true,
+                },
+                tick: t2,
+                rec: r2.or(r1),
+                dota_bug: b1.or(b2),
+            }),
+            (
+                Some(ObservedMeta {
+                    actor: a1,
+                    prop: PropKind::Xp { .. },
+                    tick: t1,
+                    rec: r1,
+                    dota_bug: b1,
+                }),
+                Some(ObservedMeta {
+                    actor: a2,
+                    prop:
+                        PropKind::Xp {
+                            checkpoint_label: Some(cp2),
+                        },
+                    tick: t2,
+                    rec: r2,
+                    dota_bug: b2,
+                }),
+            ) if a1 == a2 && t1 > t2 => Some(ObservedMeta {
+                actor: a1,
+                prop: PropKind::XpDelta {
+                    from_checkpoint: cp2,
+                    negated: false,
+                },
+                tick: t1,
+                rec: r1.or(r2),
+                dota_bug: b1.or(b2),
+            }),
             (m1, m2) => m1.or(m2).map(|mut m| {
                 m.prop = PropKind::Plain("delta");
                 m
@@ -468,6 +537,14 @@ fn lower_i32_eq(prop: &PropKind, expected: i32) -> Option<AssertionKind> {
             from_checkpoint: from_checkpoint.clone(),
             expected: if *negated { -expected } else { expected },
         }),
+        PropKind::Xp { .. } => Some(AssertionKind::XpEq { expected }),
+        PropKind::XpDelta {
+            from_checkpoint,
+            negated,
+        } => Some(AssertionKind::XpDeltaEq {
+            from_checkpoint: from_checkpoint.clone(),
+            expected: if *negated { -expected } else { expected },
+        }),
         PropKind::Mana => Some(AssertionKind::ManaEq { expected }),
         PropKind::AttackDamage => Some(AssertionKind::AttackDamageEq { expected }),
         PropKind::DamageTaken {
@@ -495,6 +572,18 @@ fn lower_i32_range(prop: &PropKind, lo: i32, hi: i32) -> Option<AssertionKind> {
         } => {
             let (min, max) = if *negated { (-hi, -lo) } else { (lo, hi) };
             Some(AssertionKind::HpDeltaRange {
+                from_checkpoint: from_checkpoint.clone(),
+                min,
+                max,
+            })
+        }
+        PropKind::Xp { .. } => Some(AssertionKind::XpRange { min: lo, max: hi }),
+        PropKind::XpDelta {
+            from_checkpoint,
+            negated,
+        } => {
+            let (min, max) = if *negated { (-hi, -lo) } else { (lo, hi) };
+            Some(AssertionKind::XpDeltaRange {
                 from_checkpoint: from_checkpoint.clone(),
                 min,
                 max,
@@ -558,6 +647,11 @@ fn lower_bool_eq(prop: &PropKind, expected: bool) -> Option<AssertionKind> {
             item_key: key.clone(),
             expected,
         }),
+        PropKind::AbilityOn(key) => Some(AssertionKind::AbilityOn {
+            ability_key: key.clone(),
+            expected,
+        }),
+        PropKind::RuneExists => Some(AssertionKind::RuneExists { expected }),
         _ => None,
     }
 }
@@ -1286,6 +1380,7 @@ pub struct ObservedActor<'a> {
 
     pub alive: Observed<bool>,
     pub hp: Observed<i32>,
+    pub xp: Observed<i32>,
     pub max_hp: Observed<i32>,
     /// `hp / max_hp` as the client sees it (zero for a unit without health).
     pub health_fraction: Observed<Fixed>,
@@ -1330,6 +1425,14 @@ impl<'a> ObservedActor<'a> {
                 None
             }
         });
+
+        let xp = {
+            let _guard = server.suppress_vscript_recording();
+            match actor {
+                ActorRef::Seat(seat) => server.player(seat).xp,
+                ActorRef::Unit(_) => 0,
+            }
+        };
 
         let (alive, hp, max_hp, mana, max_mana, armor, move_speed, pos, attack_damage, status_bits) = {
             let _guard = server.suppress_vscript_recording();
@@ -1387,6 +1490,12 @@ impl<'a> ObservedActor<'a> {
             hp: Observed::new(
                 hp,
                 mk(PropKind::Hp {
+                    checkpoint_label: hp_cp.clone(),
+                }),
+            ),
+            xp: Observed::new(
+                xp,
+                mk(PropKind::Xp {
                     checkpoint_label: hp_cp,
                 }),
             ),
@@ -1468,24 +1577,26 @@ impl<'a> ObservedActor<'a> {
         let key = ability_key(ability)
             .unwrap_or("unknown_ability")
             .to_string();
-        let (level, cooldown, charges) =
+        let (level, cooldown, charges, on) =
             self.server
                 .try_actor_view(self.actor)
-                .map_or((0, Duration::ZERO, 0), |u| {
-                    if u.try_ability(ability).is_some() {
+                .map_or((0, Duration::ZERO, 0, false), |u| {
+                    if let Some(ab) = u.try_ability(ability) {
                         (
                             u.ability_level(ability).unwrap_or(0),
                             u.ability_cooldown_remaining(ability),
                             u.ability_charges(ability),
+                            ab.on,
                         )
                     } else {
-                        (0, Duration::ZERO, 0)
+                        (0, Duration::ZERO, 0, false)
                     }
                 });
         ObservedAbility {
             level: Observed::new(level, self.meta(PropKind::AbilityLevel(key.clone()))),
             cooldown: Observed::new(cooldown, self.meta(PropKind::AbilityCooldown(key.clone()))),
-            charges: Observed::new(charges, self.meta(PropKind::AbilityCharges(key))),
+            charges: Observed::new(charges, self.meta(PropKind::AbilityCharges(key.clone()))),
+            on: Observed::new(on, self.meta(PropKind::AbilityOn(key))),
         }
     }
 
@@ -1519,6 +1630,7 @@ pub struct ObservedAbility {
     pub level: Observed<u8>,
     pub cooldown: Observed<Duration>,
     pub charges: Observed<u8>,
+    pub on: Observed<bool>,
 }
 
 /// Observed item state returned by [`ObservedActor::item`].

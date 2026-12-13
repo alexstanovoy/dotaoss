@@ -206,6 +206,10 @@ pub fn emit_bota_testkit_rust(scenario: &ScenarioIr, evidence: &OracleEvidence) 
                 let (actor, owner) = (sanitize_ident(actor), sanitize_ident(owner));
                 let _ = writeln!(out, "    let {actor} = s.illusion({owner}, {ordinal});");
             }
+            StepIr::BindCourier { actor, owner } => {
+                let (actor, owner) = (sanitize_ident(actor), sanitize_ident(owner));
+                let _ = writeln!(out, "    let {actor} = s.bind_courier({owner});");
+            }
             StepIr::BindSummon {
                 actor,
                 owner,
@@ -236,7 +240,7 @@ pub fn emit_bota_testkit_rust(scenario: &ScenarioIr, evidence: &OracleEvidence) 
                     }
                 }
                 for assertion in &cp.assertions {
-                    emit_rust_assertion(&mut out, assertion);
+                    emit_rust_assertion(&mut out, viewer, assertion);
                 }
             }
         }
@@ -334,6 +338,10 @@ fn scan_usage(scenario: &ScenarioIr) -> EmitUsage {
                         u.hp_snapshots
                             .insert((from_checkpoint.clone(), actor.clone()));
                     }
+                    WaitEventIr::RuneGone { rune } => {
+                        mark_viewer(&mut u);
+                        u.used_actors.insert(rune.clone());
+                    }
                     WaitEventIr::Damage { victim, .. } => {
                         mark_viewer(&mut u);
                         u.used_actors.insert(victim.clone());
@@ -378,6 +386,7 @@ fn scan_usage(scenario: &ScenarioIr) -> EmitUsage {
                     | OrderIr::CastPoint { .. }
                     | OrderIr::CastVector { .. }
                     | OrderIr::ToggleAbility { .. }
+                    | OrderIr::ToggleAuto { .. }
                     | OrderIr::LearnAbility { .. } => {
                         u.testkit_imports.insert("ability");
                     }
@@ -438,7 +447,7 @@ fn scan_usage(scenario: &ScenarioIr) -> EmitUsage {
                     mark_viewer(&mut u);
                     u.used_actors.insert(actor.clone());
                 }
-                CheatOpIr::PlantTree { .. } => mark_viewer(&mut u),
+                CheatOpIr::PlantTree { .. } | CheatOpIr::SpawnRune { .. } => mark_viewer(&mut u),
                 CheatOpIr::SpawnUnit { unit } => {
                     mark_viewer(&mut u);
                     scan_unit_spawn(&mut u, unit);
@@ -450,7 +459,7 @@ fn scan_usage(scenario: &ScenarioIr) -> EmitUsage {
                 u.used_actors.insert(actor.clone());
                 u.used_actors.insert(owner.clone());
             }
-            StepIr::BindIllusion { actor, owner, .. } => {
+            StepIr::BindIllusion { actor, owner, .. } | StepIr::BindCourier { actor, owner } => {
                 u.used_actors.insert(actor.clone());
                 u.used_actors.insert(owner.clone());
             }
@@ -487,8 +496,12 @@ fn scan_usage(scenario: &ScenarioIr) -> EmitUsage {
                             u.testkit_imports.insert("DurationExt");
                         }
                         AssertionKind::AbilityChargesEq { .. }
-                        | AssertionKind::AbilityLevelEq { .. } => {
+                        | AssertionKind::AbilityLevelEq { .. }
+                        | AssertionKind::AbilityOn { .. } => {
                             u.testkit_imports.insert("ability");
+                        }
+                        AssertionKind::RuneExists { .. } => {
+                            mark_viewer(&mut u);
                         }
                         AssertionKind::ItemCooldownEq { .. }
                         | AssertionKind::ItemCooldownRange { .. } => {
@@ -725,6 +738,12 @@ fn emit_rust_order(
         }
         OrderIr::Hold => {
             let _ = writeln!(out, "    s.{actor_method}({actor}).hold();");
+        }
+        OrderIr::ToggleAuto { ability_key } => {
+            let _ = writeln!(
+                out,
+                "    s.{actor_method}({actor}).toggle_auto(ability({ability_key:?}));"
+            );
         }
         OrderIr::CastNoTarget { ability_key } | OrderIr::ToggleAbility { ability_key } => {
             if use_try {
@@ -1018,6 +1037,25 @@ fn emit_rust_cheat(out: &mut String, viewer: &str, op: &CheatOpIr, usage: &EmitU
         CheatOpIr::PlantTree { pos, .. } => {
             let _ = writeln!(out, "    s.plant_tree({viewer}, {});", rust_vec2(*pos));
         }
+        CheatOpIr::SpawnRune { id, kind, pos } => {
+            let ident = sanitize_ident(id);
+            let variant = match kind.as_str() {
+                "water" => "Water",
+                "bounty" => "Bounty",
+                "amplify_damage" => "AmplifyDamage",
+                "arcane" => "Arcane",
+                "regeneration" => "Regeneration",
+                "illusion" => "Illusion",
+                "invisibility" => "Invisibility",
+                "shield" => "Shield",
+                _ => "Haste",
+            };
+            let _ = writeln!(
+                out,
+                "    let {ident} = s.spawn_rune_at({viewer}, bota_proto::RuneKind::{variant}, {});",
+                rust_vec2(*pos)
+            );
+        }
         CheatOpIr::DestroyUnit { actor } => {
             let a = sanitize_ident(actor);
             let _ = writeln!(out, "    s.hero({viewer}).destroy({a});");
@@ -1108,6 +1146,14 @@ fn emit_rust_wait(out: &mut String, viewer: &str, event: &WaitEventIr, timeout_m
                 "    s.wait_health_decrease({actor}, hp_{checkpoint}_{actor}.clone());"
             );
         }
+        WaitEventIr::RuneGone { rune } => {
+            let r = sanitize_ident(rune);
+            let _ = writeln!(
+                out,
+                "    s.wait_rune_gone({viewer}, {r}, {});",
+                rust_ms(timeout_ms)
+            );
+        }
         WaitEventIr::Arrived { actor, pos, radius } => {
             let a = sanitize_ident(actor);
             let r = radius.ceil().max(1.0) as i32;
@@ -1128,7 +1174,7 @@ fn bug_chain(bug: Option<&DotaBugRef>) -> String {
     }
 }
 
-fn emit_rust_assertion(out: &mut String, a: &AssertionIr) {
+fn emit_rust_assertion(out: &mut String, viewer: &str, a: &AssertionIr) {
     let var = sanitize_ident(&a.actor);
     let bug = bug_chain(a.expected_dota_bug.as_ref());
     let source = a.derivation.as_deref().unwrap_or(&a.id);
@@ -1395,6 +1441,59 @@ fn emit_rust_assertion(out: &mut String, a: &AssertionIr) {
             );
         }
         AssertionKind::OrderRejected { .. } => {}
+        AssertionKind::XpEq { expected } => {
+            let _ = writeln!(out, "    s.observe({var}).xp{bug}.assert_eq({expected});");
+        }
+        AssertionKind::XpRange { min, max } => {
+            let _ = writeln!(
+                out,
+                "    s.observe({var}).xp{bug}.assert_in(bota_testkit::Interval::data({source:?}, {min}..={max}));"
+            );
+        }
+        AssertionKind::XpDeltaEq {
+            from_checkpoint,
+            expected,
+        } => {
+            let _ = writeln!(
+                out,
+                "    // XP delta from {from_checkpoint}: expected {expected}"
+            );
+        }
+        AssertionKind::XpDeltaRange {
+            from_checkpoint,
+            min,
+            max,
+        } => {
+            let _ = writeln!(
+                out,
+                "    // XP delta from {from_checkpoint}: expected {min}..={max}"
+            );
+        }
+        AssertionKind::AbilityOn {
+            ability_key,
+            expected,
+        } => {
+            let m = if *expected {
+                "assert_true"
+            } else {
+                "assert_false"
+            };
+            let _ = writeln!(
+                out,
+                "    s.observe({var}).ability(ability({ability_key:?})).on{bug}.{m}();"
+            );
+        }
+        AssertionKind::RuneExists { expected } => {
+            let m = if *expected {
+                "assert_true"
+            } else {
+                "assert_false"
+            };
+            let _ = writeln!(
+                out,
+                "    s.observe_rune_exists({viewer}, {var}){bug}.{m}();"
+            );
+        }
     }
 }
 
@@ -1573,7 +1672,11 @@ mod margins {
 
     fn assertion(kind: AssertionKind) -> String {
         let mut rust = String::new();
-        emit_rust_assertion(&mut rust, &AssertionIr::new("source", "unit", kind));
+        emit_rust_assertion(
+            &mut rust,
+            "viewer",
+            &AssertionIr::new("source", "unit", kind),
+        );
         rust
     }
 

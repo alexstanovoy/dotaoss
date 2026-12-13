@@ -192,6 +192,8 @@ pub fn run_in_bota(scenario: &ScenarioIr) -> Result<BotaRunResult, String> {
     let start_mark = server.checkpoint();
     let mut damage_windows: BTreeMap<String, Checkpoint> = BTreeMap::new();
     let mut checkpoint_hp: BTreeMap<String, BTreeMap<String, i32>> = BTreeMap::new();
+    let mut checkpoint_xp: BTreeMap<String, BTreeMap<String, i32>> = BTreeMap::new();
+    let mut runes: BTreeMap<String, bota_proto::EntityId> = BTreeMap::new();
     let mut last_order_rejected: BTreeMap<String, bool> = BTreeMap::new();
     let mut assertions = Vec::new();
     let mut captures = Vec::new();
@@ -210,6 +212,7 @@ pub fn run_in_bota(scenario: &ScenarioIr) -> Result<BotaRunResult, String> {
                     event,
                     (*max_ticks).max(1),
                     &actors,
+                    &runes,
                     &checkpoint_hp,
                 )?;
                 virtual_tick = virtual_tick.saturating_add(waited);
@@ -222,7 +225,7 @@ pub fn run_in_bota(scenario: &ScenarioIr) -> Result<BotaRunResult, String> {
                 let a = *actors
                     .get(actor)
                     .ok_or_else(|| format!("unknown actor '{actor}'"))?;
-                let rejected = apply_ir_order(&mut server, a, order, &actors)?;
+                let rejected = apply_ir_order(&mut server, a, order, &actors, &runes)?;
                 last_order_rejected.insert(actor.clone(), rejected);
                 if let Some(expected) = *expect_rejected {
                     assertions.push(AssertionOutcome {
@@ -237,7 +240,21 @@ pub fn run_in_bota(scenario: &ScenarioIr) -> Result<BotaRunResult, String> {
                 }
             }
             StepIr::Cheat { op } => {
-                apply_ir_cheat(&mut server, viewer, op, &mut actors, &mut damage_windows)?;
+                apply_ir_cheat(
+                    &mut server,
+                    viewer,
+                    op,
+                    &mut actors,
+                    &mut runes,
+                    &mut damage_windows,
+                )?;
+            }
+            StepIr::BindCourier { actor, owner } => {
+                let Some(ActorRef::Seat(seat)) = actors.get(owner).copied() else {
+                    return Err(format!("courier owner '{owner}' must be a hero seat"));
+                };
+                let unit = server.bind_courier(seat);
+                actors.insert(actor.clone(), ActorRef::Unit(unit));
             }
             StepIr::BindIllusion {
                 actor,
@@ -275,11 +292,18 @@ pub fn run_in_bota(scenario: &ScenarioIr) -> Result<BotaRunResult, String> {
             }
             StepIr::Checkpoint(cp) => {
                 let mut hp_map = BTreeMap::new();
+                let mut xp_map = BTreeMap::new();
                 for (name, &aref) in &actors {
                     let hp = server.try_actor_view(aref).map_or(0, |u| u.hp);
                     hp_map.insert(name.clone(), hp);
+                    let xp = match aref {
+                        ActorRef::Seat(s) => server.player(s).xp,
+                        ActorRef::Unit(_) => 0,
+                    };
+                    xp_map.insert(name.clone(), xp);
                 }
                 checkpoint_hp.insert(cp.label.clone(), hp_map);
+                checkpoint_xp.insert(cp.label.clone(), xp_map);
 
                 if !cp.capture_actors.is_empty() {
                     let mut actor_caps = Vec::with_capacity(cp.capture_actors.len());
@@ -306,7 +330,9 @@ pub fn run_in_bota(scenario: &ScenarioIr) -> Result<BotaRunResult, String> {
                         virtual_tick,
                         a,
                         &actors,
+                        &runes,
                         &checkpoint_hp,
+                        &checkpoint_xp,
                         &damage_windows,
                         &last_order_rejected,
                     )?;
@@ -369,6 +395,7 @@ fn apply_ir_order(
     actor: ActorRef,
     order: &OrderIr,
     actors: &BTreeMap<String, ActorRef>,
+    runes: &BTreeMap<String, bota_proto::EntityId>,
 ) -> Result<bool, String> {
     let resolve_actor = |name: &str| -> Result<ActorRef, String> {
         actors
@@ -379,12 +406,19 @@ fn apply_ir_order(
     let res = match order {
         OrderIr::MoveTo { pos } => server.actor(actor).try_move_to(pos.to_vec2()),
         OrderIr::AttackUnit { target } => {
-            let tgt = resolve_actor(target)?;
-            let Some(target) = try_resolve_actor_target(server, actor.controller().index(), tgt)
-            else {
-                return Ok(true);
-            };
-            server.actor(actor).try_order(Order::Attack { target })
+            if let Some(&rune_id) = runes.get(target) {
+                server.actor(actor).try_order(Order::Attack {
+                    target: Target::Unit(rune_id),
+                })
+            } else {
+                let tgt = resolve_actor(target)?;
+                let Some(target) =
+                    try_resolve_actor_target(server, actor.controller().index(), tgt)
+                else {
+                    return Ok(true);
+                };
+                server.actor(actor).try_order(Order::Attack { target })
+            }
         }
         OrderIr::AttackMove { pos } => server.actor(actor).try_order(Order::Attack {
             target: Target::Pos(pos.to_vec2()),
@@ -408,6 +442,17 @@ fn apply_ir_order(
                 slot,
                 target: Target::None,
             })
+        }
+        OrderIr::ToggleAuto { ability_key } => {
+            let ab = resolve_ability_key(ability_key)
+                .ok_or_else(|| format!("unknown ability '{ability_key}'"))?;
+            let Some(slot) = server
+                .try_actor_view(actor)
+                .and_then(|u| u.try_ability_slot(ab))
+            else {
+                return Ok(true);
+            };
+            server.actor(actor).try_order(Order::ToggleAuto { slot })
         }
         OrderIr::CastTarget {
             ability_key,
@@ -598,6 +643,7 @@ fn apply_ir_cheat(
     viewer: crate::SeatHandle,
     op: &CheatOpIr,
     actors: &mut BTreeMap<String, ActorRef>,
+    runes: &mut BTreeMap<String, bota_proto::EntityId>,
     damage_windows: &mut BTreeMap<String, Checkpoint>,
 ) -> Result<(), String> {
     let get = |actors: &BTreeMap<String, ActorRef>, name: &str| -> Result<ActorRef, String> {
@@ -746,6 +792,12 @@ fn apply_ir_cheat(
         CheatOpIr::PlantTree { pos, .. } => {
             server.plant_tree(viewer, pos.to_vec2());
         }
+        CheatOpIr::SpawnRune { id, kind, pos } => {
+            let rk = super::recorder::rune_kind_from_key(kind)
+                .ok_or_else(|| format!("unknown rune kind '{kind}'"))?;
+            let rune_id = server.spawn_rune_at(viewer, rk, pos.to_vec2());
+            runes.insert(id.clone(), rune_id);
+        }
         CheatOpIr::DestroyUnit { actor } => {
             let a = get(actors, actor)?;
             server.hero(viewer).destroy(a);
@@ -840,10 +892,31 @@ fn eval_bota_assertion(
     tick: u32,
     a: &AssertionIr,
     actors: &BTreeMap<String, ActorRef>,
+    runes: &BTreeMap<String, bota_proto::EntityId>,
     checkpoint_hp: &BTreeMap<String, BTreeMap<String, i32>>,
+    checkpoint_xp: &BTreeMap<String, BTreeMap<String, i32>>,
     damage_windows: &BTreeMap<String, Checkpoint>,
     last_order_rejected: &BTreeMap<String, bool>,
 ) -> Result<AssertionOutcome, String> {
+    if let AssertionKind::RuneExists { expected } = &a.kind {
+        let rune_id = *runes
+            .get(&a.actor)
+            .ok_or_else(|| format!("unknown rune '{}'", a.actor))?;
+        let cur = server
+            .raw_view(viewer.index())
+            .runes
+            .iter()
+            .any(|r| r.id == rune_id);
+        return Ok(AssertionOutcome {
+            id: a.id.clone(),
+            checkpoint: cp_label.to_string(),
+            actor: a.actor.clone(),
+            passed: cur == *expected,
+            expected: expected.to_string(),
+            actual: cur.to_string(),
+            tick,
+        });
+    }
     let aref = *actors
         .get(&a.actor)
         .ok_or_else(|| format!("unknown actor '{}'", a.actor))?;
@@ -1133,6 +1206,71 @@ fn eval_bota_assertion(
             let cur = last_order_rejected.get(&a.actor).copied().unwrap_or(false);
             (cur == *expected, expected.to_string(), cur.to_string())
         }
+        AssertionKind::XpEq { expected } => {
+            let cur = match aref {
+                ActorRef::Seat(s) => server.player(s).xp,
+                ActorRef::Unit(_) => 0,
+            };
+            (cur == *expected, expected.to_string(), cur.to_string())
+        }
+        AssertionKind::XpRange { min, max } => {
+            let cur = match aref {
+                ActorRef::Seat(s) => server.player(s).xp,
+                ActorRef::Unit(_) => 0,
+            };
+            (
+                cur >= *min && cur <= *max,
+                format!("[{min}, {max}]"),
+                cur.to_string(),
+            )
+        }
+        AssertionKind::XpDeltaEq {
+            from_checkpoint,
+            expected,
+        } => {
+            let base = checkpoint_xp
+                .get(from_checkpoint)
+                .and_then(|m| m.get(&a.actor))
+                .copied()
+                .unwrap_or(0);
+            let cur = match aref {
+                ActorRef::Seat(s) => server.player(s).xp,
+                ActorRef::Unit(_) => 0,
+            };
+            let delta = cur - base;
+            (delta == *expected, expected.to_string(), delta.to_string())
+        }
+        AssertionKind::XpDeltaRange {
+            from_checkpoint,
+            min,
+            max,
+        } => {
+            let base = checkpoint_xp
+                .get(from_checkpoint)
+                .and_then(|m| m.get(&a.actor))
+                .copied()
+                .unwrap_or(0);
+            let cur = match aref {
+                ActorRef::Seat(s) => server.player(s).xp,
+                ActorRef::Unit(_) => 0,
+            };
+            let delta = cur - base;
+            (
+                delta >= *min && delta <= *max,
+                format!("[{min}, {max}]"),
+                delta.to_string(),
+            )
+        }
+        AssertionKind::AbilityOn {
+            ability_key,
+            expected,
+        } => {
+            let ab = resolve_ability_key(ability_key)
+                .ok_or_else(|| format!("unknown ability '{ability_key}'"))?;
+            let cur = snap.and_then(|u| u.try_ability(ab)).is_some_and(|a| a.on);
+            (cur == *expected, expected.to_string(), cur.to_string())
+        }
+        AssertionKind::RuneExists { .. } => unreachable!("handled before actor lookup"),
     };
 
     Ok(AssertionOutcome {
@@ -1159,6 +1297,7 @@ fn run_bota_wait_until(
     event: &WaitEventIr,
     max_ticks: u32,
     actors: &BTreeMap<String, ActorRef>,
+    runes: &BTreeMap<String, bota_proto::EntityId>,
     checkpoint_hp: &BTreeMap<String, BTreeMap<String, i32>>,
 ) -> Result<u32, String> {
     let get = |name: &str| -> Result<ActorRef, String> {
@@ -1271,6 +1410,16 @@ fn run_bota_wait_until(
                     .and_then(|hp| hp.get(actor))
                     .ok_or_else(|| format!("missing HP snapshot {from_checkpoint}/{actor}"))?;
                 server.try_actor_view(get(actor)?).map_or(0, |u| u.hp) < *baseline
+            }
+            WaitEventIr::RuneGone { rune } => {
+                let rune_id = *runes
+                    .get(rune)
+                    .ok_or_else(|| format!("unknown wait rune '{rune}'"))?;
+                server
+                    .raw_view(viewer.index())
+                    .runes
+                    .iter()
+                    .all(|r| r.id != rune_id)
             }
             WaitEventIr::Arrived { actor, pos, radius } => {
                 let a = get(actor)?;
