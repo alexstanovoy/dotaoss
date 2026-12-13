@@ -568,6 +568,7 @@ impl<'a, 'data> Derivation<'a, 'data> {
     ) -> Self {
         let modifiers = cx.modifiers.get(entity);
         let (mut now, levels, steps) = base_stat_block(cx, entity, kind, modifiers);
+        apply_morph_attack_form(&mut now, cx.morph_forms, entity);
         if let Some(speed) = modifiers.and_then(|row| {
             row.active().find_map(|held| match held.kind {
                 ModifierKind::InfestHost {
@@ -588,7 +589,6 @@ impl<'a, 'data> Derivation<'a, 'data> {
         let in_dragon_form = wears_effect(modifiers, EffectId::ELDER_DRAGON_FORM);
         let in_troll_melee = wears_effect(modifiers, EffectId::TROLL_MELEE_STANCE);
         let mut bat = BatPlan::new(now.attack_time);
-        apply_morph_attack_form(&mut now, cx.morph_forms, entity);
         apply_attack_forms(
             &mut now,
             &mut bat,
@@ -2614,6 +2614,7 @@ fn apply_morph_attack_form(now: &mut Stats, forms: &[crate::game::MorphForm], en
         };
         now.projectile_speed = form.projectile_speed;
         now.attack_range = form.attack_range;
+        now.move_speed = form.move_speed;
     }
 }
 

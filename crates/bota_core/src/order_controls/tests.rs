@@ -76,7 +76,6 @@ const SOURCES: &[ControlSource] = control_sources! {
     "systems/huskar.rs" => Taunted 1, HUSKAR_LIFE_BREAK_TAUNT: F::TAUNTED;
     "systems/invoker_ticks.rs" => Cyclone 1, INVOKER_TORNADO: F::STUNNED;
     "systems/item_runtime/movement.rs" => Cyclone 1, CYCLONE: F::STUNNED, WIND_WAKER: F::STUNNED;
-    "systems/keeper_of_the_light.rs" => MUTED 1, WILL_O_WISP: F::MUTED;
     "systems/kez_ticks.rs" => MUTED 1, RAPTOR_DANCE: F::MUTED;
     "systems/legion_commander.rs" => MUTED 1, DUEL: F::MUTED;
     "systems/legion_commander.rs" => TAUNTED 1, DUEL: F::TAUNTED;

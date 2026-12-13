@@ -40,6 +40,14 @@ impl MoveRule {
         }
     }
 
+    /// Movement at most `speed`.
+    pub const fn limit(speed: i32) -> Self {
+        Self {
+            limit: Some(speed),
+            ..Self::NONE
+        }
+    }
+
     /// Both rules at once: the lowest absolute speed, the highest minimum and the lowest limit.
     pub fn and(self, other: Self) -> Self {
         fn least(a: Option<i32>, b: Option<i32>) -> Option<i32> {
@@ -65,10 +73,16 @@ impl MoveRule {
 /// of their [`StatDelta`](crate::StatDelta): Dota's modifiers with `MOVESPEED_ABSOLUTE`,
 /// `MOVESPEED_ABSOLUTE_MIN` or `MOVESPEED_LIMIT`, one row each. None hangs on the rank of what
 /// laid it.
-const EFFECT_MOVE_RULES: &[(EffectId, MoveRule)] = &[(
-    EffectId::CHRONOSPHERE_SELFBUFF,
-    MoveRule::absolute(crate::heroes::faceless_void::stats::CHRONOSPHERE_MOVE_SPEED),
-)];
+const EFFECT_MOVE_RULES: &[(EffectId, MoveRule)] = &[
+    (
+        EffectId::CHRONOSPHERE_SELFBUFF,
+        MoveRule::absolute(crate::heroes::faceless_void::stats::CHRONOSPHERE_MOVE_SPEED),
+    ),
+    (
+        EffectId::WILL_O_WISP,
+        MoveRule::limit(crate::heroes::keeper_of_the_light::stats::WILL_O_WISP_MOVE_SPEED),
+    ),
+];
 
 /// The rule `effect` lays on its wearer's movement speed: none for most.
 pub fn effect_move_rule(effect: EffectId) -> MoveRule {

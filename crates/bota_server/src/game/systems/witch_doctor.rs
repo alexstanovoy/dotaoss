@@ -842,13 +842,14 @@ impl World {
     }
 
     /// Casts Shard-granted Voodoo Switcheroo: hides & makes WD invulnerable for `2.5s` while
-    /// spawning a `-45` AS Death Ward at his position. Does nothing if Death Ward is unlearned.
+    /// spawning a `-45` AS Death Ward at his position. Without Death Ward learned, Dota 7.42a
+    /// build 6997 still settles mana and cooldown without hiding Witch Doctor or spawning a ward.
     pub(crate) fn cast_voodoo_switcheroo(&mut self, caster: Entity) -> bool {
-        if !self.alive(caster)
-            || !self.has_shard(caster)
-            || self.learned_index(caster, AbilityId::DEATH_WARD).is_none()
-        {
+        if !self.alive(caster) || !self.has_shard(caster) {
             return false;
+        }
+        if self.learned_index(caster, AbilityId::DEATH_WARD).is_none() {
+            return true;
         }
         let Some(pos) = self.pos(caster) else {
             return false;
@@ -1129,17 +1130,38 @@ impl World {
                 keep.push(b);
                 continue;
             }
-            let TrackingPayload::ParalyzingCask { bounce_range, .. } = b.payload else {
+            let TrackingPayload::ParalyzingCask {
+                bounce_range,
+                bounce_index,
+                ..
+            } = b.payload
+            else {
                 continue;
             };
-            let next = self
+            let mut candidates: Vec<Entity> = self
                 .area_targets(
                     AreaQuery::enemies(b.team, b.pos, rules::units(bounce_range), Pierce::NoBkb)
                         .seen_by(b.team),
                 )
                 .into_iter()
                 .filter(|&e| e != b.from_target)
-                .min_by_key(|&e| self.pos(e).map_or(i64::MAX, |p| p.distance_squared(b.pos)));
+                .collect();
+            candidates.sort_unstable_by_key(|&e| {
+                (
+                    self.pos(e).map_or(i64::MAX, |p| p.distance_squared(b.pos)),
+                    e.index(),
+                )
+            });
+            // Dota 7.42a build 6997: Paralyzing Cask picks its next bounce target uniformly at
+            // random among eligible enemies within bounce range (excluding the unit just struck).
+            let next = if candidates.is_empty() {
+                None
+            } else {
+                let pick = self
+                    .spell_choice(b.owner, u16::from(bounce_index))
+                    .below(candidates.len() as u32) as usize;
+                Some(candidates[pick])
+            };
             if let Some((target, to)) = next.and_then(|t| Some((t, self.pos(t)?))) {
                 let mut payload = b.payload;
                 if let TrackingPayload::ParalyzingCask {

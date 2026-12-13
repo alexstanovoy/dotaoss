@@ -71,7 +71,14 @@ fn waveform_carries_an_invulnerable_morphling_through_the_enemy() {
         .damaged(foe)
         .by_ability(Ab::WAVEFORM)
         .amounts();
-    assert!(s.view(morph).pos == to && amounts == [219]);
+    // Dota 7.42a build 6997: Waveform ends on the last complete step inside the 700-unit aim
+    // (`floor(700 * 30 / 1250) = 16` steps of `1250 / 30` units).
+    let expected = ARENA_WEST
+        + Vec2 {
+            x: Fixed::from_ratio(1250, 30).mul_ratio(16, 1),
+            y: Fixed::ZERO,
+        };
+    assert!(s.view(morph).pos == expected && amounts == [219]);
 }
 
 #[test]
@@ -343,19 +350,18 @@ fn a_drafted_morph_copies_onto_any_body() {
     );
 }
 
+/// Dota 7.42a build 6997 refuses Morph on an allied hero.
 #[test]
-fn morph_takes_an_allied_hero_too() {
+fn morph_refuses_an_allied_hero() {
     let (mut s, [morph, friend]) = TestServer::arena([
         rad(HeroId::MORPHLING, 18, &[(Ab::MORPH, 3)]),
         ally(HeroId::SVEN, 300, 12, SVEN_SKILLS),
     ])
     .passive()
     .build();
-    morph_into(&mut s, morph, friend);
-    assert_eq!(
-        s.view(morph).ability_bar()[..3],
-        [Ab::STORM_BOLT, Ab::GREAT_CLEAVE, Ab::WARCRY]
-    );
+    s.hero(morph)
+        .try_cast_on(Ab::MORPH, friend)
+        .expect_rejected(RejectReason::WrongTargetKind);
 }
 
 #[test]
@@ -424,7 +430,10 @@ fn scepter_does_not_echo_a_copied_point_target_spell() {
         let (mut s, [morph, foe, lina]) = arena_passive([
             rad(HeroId::MORPHLING, 18, &[(Ab::MORPH, 3)]),
             Seat::dire(HeroId::PUDGE).east(400),
-            rad(HeroId::LINA, 12, &[(Ab::DRAGON_SLAVE, 4)]).offset(0, 300),
+            Seat::dire(HeroId::LINA)
+                .offset(0, 300)
+                .level(12)
+                .learn(Ab::DRAGON_SLAVE, 4),
         ]);
         if scepter {
             s.hero(morph).scepter();
@@ -831,10 +840,9 @@ fn far_waveform() -> (TestServer, SeatHandle) {
 }
 
 /// Waveform moves for complete steps inside the cast range. At 1250 units/s and
-/// 700 range that is floor(700 * 30 / 1250) steps. Dota 7.42a also takes nine
+/// 700 range that is floor(700 * 30 / 1250) steps. Dota 7.42a build 6997 also takes nine
 /// steps for a 400-unit aim and thirteen for 570.
 #[test]
-#[ignore = "pv3 RED: open bota bug, Waveform overshoots its last complete step"]
 fn bota_bug_waveform_ends_on_the_last_complete_step_inside_range() {
     let (mut s, morph) = far_waveform();
     s.wait_effect_end(morph, Ef::WAVEFORM);

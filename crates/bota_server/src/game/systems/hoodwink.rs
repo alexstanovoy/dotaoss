@@ -567,7 +567,7 @@ impl World {
             lethal: true,
             since: self.tick,
             delta: bota_core::PeriodicStats::ZERO,
-            flags: ModFlags::STUNNED.and(ModFlags::ZERO_VISION),
+            flags: ModFlags::ZERO_VISION,
         };
 
         let Some(query) =
@@ -681,7 +681,7 @@ impl World {
                 Ef::HOODWINK_SCURRY_ACTIVE,
                 self.laid_stat(Ef::HOODWINK_SCURRY_ACTIVE, caster, idx)
                     .delta,
-                ModFlags::PHASED.and(ModFlags::TREE_WALKING),
+                ModFlags::TREE_WALKING,
             ),
             Some(caster),
             Ab::HOODWINK_SCURRY,
@@ -712,7 +712,7 @@ impl World {
             Mk::stat_mod(
                 Ef::HOODWINK_DECOY_INVIS,
                 self.laid_stat(Ef::HOODWINK_DECOY_INVIS, caster, 0).delta,
-                ModFlags::INVISIBLE.and(ModFlags::PHASED),
+                ModFlags::NONE,
             ),
             Some(caster),
             Ab::HOODWINK_DECOY,
@@ -1072,10 +1072,7 @@ impl World {
         });
         self.apply_ability_mod(
             caster,
-            Mk::state(
-                Ef::HOODWINK_SHARPSHOOTER_WINDUP,
-                ModFlags::DISARMED.and(ModFlags::PHASED),
-            ),
+            Mk::state(Ef::HOODWINK_SHARPSHOOTER_WINDUP, ModFlags::NONE),
             Some(caster),
             Ab::HOODWINK_SHARPSHOOTER,
             Some(u32::from(misfire).saturating_add(1)),
@@ -1206,7 +1203,7 @@ impl World {
             });
             self.apply_ability_mod(
                 charge.caster,
-                Mk::state(Ef::HOODWINK_SHARPSHOOTER_RECOIL, ModFlags::FLIES),
+                Mk::state(Ef::HOODWINK_SHARPSHOOTER_RECOIL, ModFlags::NONE),
                 Some(charge.caster),
                 Ab::HOODWINK_SHARPSHOOTER,
                 Some(u32::from(recoil_ticks).saturating_add(1)),
@@ -1303,7 +1300,7 @@ impl World {
                 move_speed_pct: -bolt.slow_pct,
                 ..StatDelta::ZERO
             },
-            ModFlags::BROKEN,
+            ModFlags::NONE,
         );
         self.apply_ability_mod(
             victim,

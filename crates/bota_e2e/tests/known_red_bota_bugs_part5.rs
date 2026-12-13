@@ -276,10 +276,8 @@ fn bota_bug_tether_does_not_slow_an_enemy_outside_the_beam() {
     s.observe(sven).move_speed.assert_eq(fixed!(325));
 }
 
-/// Dota refuses Morph on an allied hero. The target filter in
-/// `crates/bota_core/src/heroes/morphling/definition.rs:29` admits allied heroes.
+/// Morph refuses an allied hero in Dota 7.42a build 6997.
 #[test]
-#[ignore = "pv3 RED: W20 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_morph_refuses_allied_hero() {
     let (mut s, [morphling, axe]) = TestServer::arena([
         Seat::rad(HeroId::MORPHLING)

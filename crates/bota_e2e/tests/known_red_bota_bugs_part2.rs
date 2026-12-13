@@ -1408,14 +1408,8 @@ fn bota_bug_phantom_lancer_doppelganger_missing_stunned_and_ethereal() {
     obs.ethereal.assert_true();
 }
 
-/// Morphling Waveform must set `phased` while traveling.
-///
-/// - Dota `7.42a`: During Waveform, Morphling has `invulnerable=true, phased=true`.
-/// - `bota`: `morphling.rs:119` only sets `ModFlags::INVULNERABLE`, omitting `ModFlags::PHASED`.
-/// - Root cause: `crates/bota_server/src/game/systems/morphling.rs:119`.
-/// - Bug class: Hero ability ModFlags omission.
+/// Morphling Waveform sets `invulnerable` and `phased` while traveling (Dota 7.42a build 6997).
 #[test]
-#[ignore = "pv3 RED: W20 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_morphling_waveform_missing_phased() {
     let (mut s, [morph, _axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_morphling"))

@@ -109,6 +109,7 @@ pub const fn native_filter(def: &AbilityDef) -> NativeFilter {
         | AbilityId::BLINK_STRIKE
         | AbilityId::PHANTOM_STRIKE
         | AbilityId::FRIENDLY_SHADOW
+        | AbilityId::HOODWINK_HUNTERS_BOOMERANG
         | AbilityId::MARCI_BODYGUARD
         | AbilityId::MARCI_DISPOSE
         | AbilityId::MARCI_REBOUND => Native::Refuse,
@@ -136,6 +137,16 @@ pub const fn native_filter(def: &AbilityDef) -> NativeFilter {
             Native::Default
         },
         needs,
+    }
+}
+
+/// The active effect on the caster that blocks recasting `ability` while it runs (for example,
+/// Hoodwink's Scurry in Dota 7.42a build 6997 cannot spend another charge while its buff is live).
+#[must_use]
+pub const fn recast_blocking_effect(ability: AbilityId) -> Option<bota_proto::EffectId> {
+    match ability {
+        AbilityId::HOODWINK_SCURRY => Some(bota_proto::EffectId::HOODWINK_SCURRY_ACTIVE),
+        _ => None,
     }
 }
 

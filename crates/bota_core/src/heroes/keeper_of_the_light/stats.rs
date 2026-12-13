@@ -4,8 +4,13 @@ use super::data::{
     KEEPER_OF_THE_LIGHT_BLINDING_LIGHT_V as BLINDING_LIGHT,
     KEEPER_OF_THE_LIGHT_RADIANT_BIND_V as RADIANT_BIND,
     KEEPER_OF_THE_LIGHT_SPIRIT_FORM_V as SPIRIT_FORM,
+    KEEPER_OF_THE_LIGHT_WILL_O_WISP_V as WILL_O_WISP,
 };
 use crate::{EffectStat, Laying, StatDelta};
+
+/// Movement speed limit Will-O-Wisp imposes during hypnosis (`fixed_movement_speed` = 60,
+/// Dota 7.42a build 6997), applied through [`crate::move_speed::effect_move_rule`].
+pub const WILL_O_WISP_MOVE_SPEED: i32 = WILL_O_WISP.fixed_movement_speed.first().int();
 
 /// Blinding Light's miss chance.
 pub fn blinding_light(laying: &Laying<'_>) -> EffectStat {

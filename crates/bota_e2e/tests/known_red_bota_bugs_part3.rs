@@ -3,11 +3,8 @@
 use bota_proto::{AbilityId as Ab, EffectId as Ef, HeroId, Vec2, fixed};
 use bota_testkit::{DurationExt, Seat, TestServer, arena_east};
 
-/// Dota 7.42a phases an enemy while Bushwhack holds it. `bota` leaves collision enabled.
-/// `crates/bota_server/src/game/systems/hoodwink.rs:573` omits the phased flag from the trap.
-/// Bug class: disable state.
+/// Dota 7.42a build 6997 phases an enemy while Bushwhack holds it.
 #[test]
-#[ignore = "pv3 RED: W20 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_bushwhack_phases_trapped_enemy() {
     let (mut s, [hoodwink, pudge]) = TestServer::arena([
         Seat::rad(HeroId::HOODWINK)
