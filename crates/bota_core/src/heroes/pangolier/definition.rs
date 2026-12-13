@@ -42,20 +42,39 @@ pub const HERO_DEF: HeroDef = hero_def!(
 
 const EFFECTS: &[EffectDef] = &[
     effect!(dispellable_debuff, SWASHBUCKLE_SLOW).with_stat(stats::swashbuckle_slow),
-    effect!(buff, SHIELD_CRASH_JUMP),
+    effect!(buff, SHIELD_CRASH_JUMP).with_states(crate::StateRow::always(
+        crate::State::FLYING_MOVEMENT
+            .union(crate::State::PHASED)
+            .union(crate::State::STUNNED),
+    )),
     EffectDef {
         dispellable: true,
         strong_dispellable: true,
         ..effect!(buff, SHIELD_CRASH_BUFF)
     },
     effect!(dispellable_debuff, LUCKY_SHOT).with_stat(stats::lucky_shot),
-    effect!(buff, GYROSHELL).with_stat(stats::gyroshell),
+    effect!(buff, GYROSHELL)
+        .with_stat(stats::gyroshell)
+        .with_states(crate::StateRow::always(
+            crate::State::DEBUFF_IMMUNE
+                .union(crate::State::MAGIC_IMMUNE)
+                .union(crate::State::PHASED)
+                .union(crate::State::DISARMED),
+        )),
     EffectDef {
         strong_dispellable: true,
         per_source: true,
         ..effect!(debuff, GYROSHELL_STUNNED)
+            .with_states(crate::StateRow::always(crate::State::STUNNED))
     },
-    effect!(buff, ROLLUP).with_stat(stats::rollup),
+    effect!(buff, ROLLUP)
+        .with_stat(stats::rollup)
+        .with_states(crate::StateRow::always(
+            crate::State::DEBUFF_IMMUNE
+                .union(crate::State::MAGIC_IMMUNE)
+                .union(crate::State::DISARMED)
+                .union(crate::State::PHASED),
+        )),
     effect!(debuff, FORTUNE_FAVORS_THE_BOLD),
 ];
 

@@ -102,6 +102,9 @@ impl<'a, 'data> Derivation<'a, 'data> {
                 _ => {}
             }
         }
+        if self.working.has(EffectId::GYROSHELL) {
+            self.now.move_speed = Fixed::from_ratio(1, 1000);
+        }
         if super::super::phoenix::sun_ray_locks_move_speed(self.modifiers) {
             self.now.move_speed = Fixed::ZERO;
         }

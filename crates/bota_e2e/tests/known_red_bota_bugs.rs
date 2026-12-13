@@ -151,20 +151,15 @@ fn bota_bug_snapfire_mortimer_kisses_sets_phased() {
     s.observe(snap).phased.assert_true();
 }
 
-/// [Track 1 / Hunter #4] Pangolier Roll Up (Shard) sets `phased`.
-///
-/// - Dota `7.42a`: curled Roll Up grants `phased == true` alongside `debuff_immune` and `disarmed`.
-/// - `bota`: omits `ModFlags::PHASED`.
-/// - Root cause: `crates/bota_server/src/game/systems/pangolier.rs:515`.
+/// Pangolier Roll Up (Shard) sets `phased` alongside `debuff_immune` and `disarmed`
+/// (Dota 7.42a build 6997).
 #[test]
-#[ignore = "pv3 RED: W18 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_pangolier_rollup_sets_phased() {
     let (mut s, [pango, _axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_pangolier"))
             .level(18)
             .learn(ab("pangolier_gyroshell"), 3)
-            .shard()
-            .disarmed(),
+            .shard(),
         Seat::dire(hero("npc_dota_hero_axe"))
             .east(800)
             .level(18)
@@ -526,14 +521,9 @@ fn bota_bug_ringmaster_wheel_of_wonder_knocks_enemies_sideways_not_forward() {
     s.observe(axe).pos.assert_eq(arena_offset(150, 100));
 }
 
-/// [Track 1 / batch4 NEW] Pangolier Rolling Thunder zeroes walk move speed (`0.001`) while rolling via motion controller.
-///
-/// - Dota `7.42a`: once Rolling Thunder starts rolling, Pangolier's hero `move_speed` is locked to `0.001`
-///   while the motion controller drives roll speed at 550 u/s.
-/// - `bota`: `gyroshell_mod` leaves hero `move_speed` at base 300.
-/// - Root cause: `crates/bota_server/src/game/systems/pangolier.rs:579-590`.
+/// Pangolier Rolling Thunder locks walk move speed to `0.001` while rolling via its motion
+/// controller (Dota 7.42a build 6997).
 #[test]
-#[ignore = "pv3 RED: W18 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_pangolier_gyroshell_sets_forward_move_speed() {
     let (mut s, [pango, _axe]) = TestServer::arena([
         Seat::rad(hero("npc_dota_hero_pangolier"))

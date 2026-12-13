@@ -143,10 +143,8 @@ fn bota_bug_skeleton_walk_delays_phasing_until_invisibility() {
     s.observe(clinkz).phased.assert_false();
 }
 
-/// Dota stuns Pangolier during the Shield Crash jump. Its jump modifier in
-/// `crates/bota_server/src/game/systems/pangolier.rs:348` leaves the stun flag clear.
+/// Dota 7.42a build 6997 stuns and phases Pangolier during the Shield Crash jump.
 #[test]
-#[ignore = "pv3 RED: W18 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_shield_crash_stuns_pangolier_in_flight() {
     let (mut s, [pangolier]) = TestServer::arena([Seat::rad(HeroId::PANGOLIER)
         .learn(Ab::SHIELD_CRASH, 1)
@@ -417,10 +415,8 @@ fn bota_bug_friendly_shadow_invisibility_requires_learned_shadow_walk() {
     s.observe(axe).invisible.assert_false();
 }
 
-/// Dota stuns Pangolier through Swashbuckle's slashes. The state started in
-/// `crates/bota_server/src/game/systems/pangolier.rs:242` leaves the stun flag clear.
+/// Dota 7.42a build 6997 stuns Pangolier through Swashbuckle's slashes.
 #[test]
-#[ignore = "pv3 RED: W18 hero lane (layers of G-ARCH-1..8)"]
 fn bota_bug_swashbuckle_stuns_pangolier_while_slashing() {
     let (mut s, [pangolier, _sven]) = TestServer::arena([
         Seat::rad(HeroId::PANGOLIER)
