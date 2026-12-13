@@ -245,7 +245,6 @@ pub const BRISTLEBACK_BRISTLEBACK: AbilityData = AbilityData {
             )],
         ),
         V::plain("quill_release_interval", &[D::of("0.1")]),
-        V::plain_aoe("goo_radius", &[D::of("0")]),
         V::plain("activation_cooldown", &[D::of("24")]),
         V::plain("activation_manacost", &[D::of("125")]),
         V::plain("activation_delay", &[D::of("0.5")]),
@@ -277,8 +276,6 @@ pub struct BristlebackBristlebackValues {
     pub quill_release_threshold: Lv,
     /// `quill_release_interval`.
     pub quill_release_interval: Lv,
-    /// `goo_radius`.
-    pub goo_radius: Lv,
     /// `activation_cooldown`.
     pub activation_cooldown: Lv,
     /// `activation_manacost`.
@@ -322,19 +319,18 @@ pub const BRISTLEBACK_BRISTLEBACK_V: BristlebackBristlebackValues = BristlebackB
         &[R::talent(7, "special_bonus_unique_bristleback")],
     ),
     quill_release_interval: Lv::plain(&BRISTLEBACK_BRISTLEBACK.values[5]),
-    goo_radius: Lv::plain(&BRISTLEBACK_BRISTLEBACK.values[6]),
-    activation_cooldown: Lv::plain(&BRISTLEBACK_BRISTLEBACK.values[7]),
-    activation_manacost: Lv::plain(&BRISTLEBACK_BRISTLEBACK.values[8]),
-    activation_delay: Lv::plain(&BRISTLEBACK_BRISTLEBACK.values[9]),
-    activation_num_quill_sprays: Lv::plain(&BRISTLEBACK_BRISTLEBACK.values[10]),
-    activation_spray_interval: Lv::plain(&BRISTLEBACK_BRISTLEBACK.values[11]),
-    activation_angle: Lv::plain(&BRISTLEBACK_BRISTLEBACK.values[12]),
-    cast_range_bonus: Lv::plain(&BRISTLEBACK_BRISTLEBACK.values[13]),
-    activation_movement_speed_pct: Lv::plain(&BRISTLEBACK_BRISTLEBACK.values[14]),
-    activation_turn_rate_pct: Lv::plain(&BRISTLEBACK_BRISTLEBACK.values[15]),
-    activation_disable_turning: Lv::plain(&BRISTLEBACK_BRISTLEBACK.values[16]),
-    activation_ignore_cast_angle: Lv::plain(&BRISTLEBACK_BRISTLEBACK.values[17]),
-    activation_turn_rate: Lv::plain(&BRISTLEBACK_BRISTLEBACK.values[18]),
+    activation_cooldown: Lv::plain(&BRISTLEBACK_BRISTLEBACK.values[6]),
+    activation_manacost: Lv::plain(&BRISTLEBACK_BRISTLEBACK.values[7]),
+    activation_delay: Lv::plain(&BRISTLEBACK_BRISTLEBACK.values[8]),
+    activation_num_quill_sprays: Lv::plain(&BRISTLEBACK_BRISTLEBACK.values[9]),
+    activation_spray_interval: Lv::plain(&BRISTLEBACK_BRISTLEBACK.values[10]),
+    activation_angle: Lv::plain(&BRISTLEBACK_BRISTLEBACK.values[11]),
+    cast_range_bonus: Lv::plain(&BRISTLEBACK_BRISTLEBACK.values[12]),
+    activation_movement_speed_pct: Lv::plain(&BRISTLEBACK_BRISTLEBACK.values[13]),
+    activation_turn_rate_pct: Lv::plain(&BRISTLEBACK_BRISTLEBACK.values[14]),
+    activation_disable_turning: Lv::plain(&BRISTLEBACK_BRISTLEBACK.values[15]),
+    activation_ignore_cast_angle: Lv::plain(&BRISTLEBACK_BRISTLEBACK.values[16]),
+    activation_turn_rate: Lv::plain(&BRISTLEBACK_BRISTLEBACK.values[17]),
 };
 
 pub const BRISTLEBACK_HAIRBALL: AbilityData = AbilityData {
@@ -396,7 +392,6 @@ pub const BRISTLEBACK_WARPATH: AbilityData = AbilityData {
                 Bonus::Add(&[D::of("18")]),
             )],
         ),
-        V::plain("aspd_per_stack", &[D::of("0")]),
         V::plain(
             "move_speed_per_stack",
             &[D::of("2"), D::of("2.5"), D::of("3")],
@@ -412,8 +407,6 @@ pub const BRISTLEBACK_WARPATH: AbilityData = AbilityData {
 pub struct BristlebackWarpathValues {
     /// `damage_per_stack`.
     pub damage_per_stack: Lv,
-    /// `aspd_per_stack`.
-    pub aspd_per_stack: Lv,
     /// `move_speed_per_stack`.
     pub move_speed_per_stack: Lv,
     /// `stack_duration`.
@@ -428,10 +421,9 @@ pub const BRISTLEBACK_WARPATH_V: BristlebackWarpathValues = BristlebackWarpathVa
         &BRISTLEBACK_WARPATH.values[0],
         &[R::talent(6, "special_bonus_unique_bristleback_3")],
     ),
-    aspd_per_stack: Lv::plain(&BRISTLEBACK_WARPATH.values[1]),
-    move_speed_per_stack: Lv::plain(&BRISTLEBACK_WARPATH.values[2]),
-    stack_duration: Lv::plain(&BRISTLEBACK_WARPATH.values[3]),
-    max_stacks: Lv::plain(&BRISTLEBACK_WARPATH.values[4]),
+    move_speed_per_stack: Lv::plain(&BRISTLEBACK_WARPATH.values[1]),
+    stack_duration: Lv::plain(&BRISTLEBACK_WARPATH.values[2]),
+    max_stacks: Lv::plain(&BRISTLEBACK_WARPATH.values[3]),
 };
 
 pub const BRISTLEBACK_PRICKLY: AbilityData = AbilityData {

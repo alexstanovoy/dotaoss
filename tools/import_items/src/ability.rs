@@ -644,7 +644,7 @@ pub(crate) fn behavior_flags(text: &str) -> Result<Vec<&'static str>, String> {
 
 /// Parses an ability decimal in thousandths, allowing a trailing decimal point (`"0."`) or
 /// rounding 4–6 fractional digits half-away-from-zero to the nearest thousandth.
-fn ability_milli(text: &str) -> Result<Milli, String> {
+pub(crate) fn ability_milli(text: &str) -> Result<Milli, String> {
     if let Some(stripped) = text.strip_suffix('.')
         && !stripped.is_empty()
         && stripped
@@ -783,6 +783,11 @@ fn read_value(name: &str, value: &Kv, dropped_facets: &[String]) -> Result<Optio
         }
     }
     let levels = match levels {
+        Some(levels)
+            if skipped_dropped_facet && bonuses.is_empty() && levels.iter().all(|&m| m == 0) =>
+        {
+            return Ok(None);
+        }
         Some(levels) => levels,
         None if !bonuses.is_empty() => vec![0],
         None if skipped_dropped_facet => return Ok(None),
@@ -1112,6 +1117,48 @@ mod tests {
             let why = ability(refused).expect_err(refused);
             assert!(!why.is_empty(), "{refused}");
         }
+    }
+
+    /// Values whose only non-zero contribution comes from a deprecated facet are omitted rather
+    /// than emitting a dead all-zero entry, while live non-zero values and live upgrades stay.
+    #[test]
+    fn deprecated_facet_only_zero_keys_are_omitted_while_live_keys_are_emitted() {
+        let read = ability(
+            r#""AbilityValues" {
+                "facet_zero_single" { "value" "0" "special_bonus_facet_gone" "+50" }
+                "facet_zero_levels" { "value" "0 0 0 0" "special_bonus_facet_gone" "=10 =20 =30 =40" }
+                "facet_zero_decimal" { "value" "0.0" "special_bonus_facet_gone" "+0.2" }
+                "facet_missing_base" { "special_bonus_facet_gone" "+1" }
+                "facet_with_live_base" { "value" "100 150" "special_bonus_facet_gone" "+50" }
+                "facet_zero_with_live_shard" {
+                    "value" "0"
+                    "special_bonus_shard" "+20"
+                    "special_bonus_facet_gone" "+50"
+                }
+                "plain_zero_without_facet" { "value" "0" }
+            }"#,
+        )
+        .expect("parses cleanly");
+        let value = |name: &str| read.values.iter().find(|v| v.name == name).cloned();
+        assert_eq!(value("facet_zero_single"), None);
+        assert_eq!(value("facet_zero_levels"), None);
+        assert_eq!(value("facet_zero_decimal"), None);
+        assert_eq!(value("facet_missing_base"), None);
+        assert_eq!(
+            value("facet_with_live_base").map(|v| (v.levels, v.bonuses)),
+            Some((vec![100_000, 150_000], Vec::new()))
+        );
+        assert_eq!(
+            value("facet_zero_with_live_shard").map(|v| (v.levels, v.bonuses)),
+            Some((
+                vec![0],
+                vec![("special_bonus_shard".to_owned(), Bonus::Add(vec![20_000]))]
+            ))
+        );
+        assert_eq!(
+            value("plain_zero_without_facet").map(|v| v.levels),
+            Some(vec![0])
+        );
     }
 
     /// A patch that brings a key, a flag or a bonus this tool does not know fails the import.

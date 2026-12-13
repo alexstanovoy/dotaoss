@@ -419,8 +419,6 @@ pub const SLARDAR_AMPLIFY_DAMAGE: AbilityData = AbilityData {
             &[D::of("7")],
             &[("special_bonus_scepter", Bonus::Add(&[D::of("5")]))],
         ),
-        V::plain("has_self_buff", &[D::of("0")]),
-        V::plain("armor_pct", &[D::of("0")]),
     ],
     ..AbilityData::DEFAULT
 };
@@ -438,10 +436,6 @@ pub struct SlardarAmplifyDamageValues {
     pub puddle_radius: Lv,
     /// `puddle_duration`.
     pub puddle_duration: Lv,
-    /// `has_self_buff`.
-    pub has_self_buff: Lv,
-    /// `armor_pct`.
-    pub armor_pct: Lv,
 }
 
 /// The values of [`SLARDAR_AMPLIFY_DAMAGE`].
@@ -457,8 +451,6 @@ pub const SLARDAR_AMPLIFY_DAMAGE_V: SlardarAmplifyDamageValues = SlardarAmplifyD
     ),
     puddle_radius: Lv::new(&SLARDAR_AMPLIFY_DAMAGE.values[3], &[R::Scepter]),
     puddle_duration: Lv::new(&SLARDAR_AMPLIFY_DAMAGE.values[4], &[R::Scepter]),
-    has_self_buff: Lv::plain(&SLARDAR_AMPLIFY_DAMAGE.values[5]),
-    armor_pct: Lv::plain(&SLARDAR_AMPLIFY_DAMAGE.values[6]),
 };
 
 /// Every slotted ability row for `npc_dota_hero_slardar`.

@@ -141,8 +141,6 @@ pub const EARTHSHAKER_FISSURE: AbilityData = AbilityData {
         V::plain("free_pathing_application_radius", &[D::of("0")]),
         V::plain("fissure_max_distance_moved", &[D::of("300")]),
         V::plain("free_pathing_all_allies", &[D::of("0")]),
-        V::plain_aoe("echoes_radius", &[D::of("0")]),
-        V::plain("echoes_damage_multiplier", &[D::of("0")]),
     ],
     ..AbilityData::DEFAULT
 };
@@ -172,10 +170,6 @@ pub struct EarthshakerFissureValues {
     pub fissure_max_distance_moved: Lv,
     /// `free_pathing_all_allies`.
     pub free_pathing_all_allies: Lv,
-    /// `echoes_radius`.
-    pub echoes_radius: Lv,
-    /// `echoes_damage_multiplier`.
-    pub echoes_damage_multiplier: Lv,
 }
 
 /// The values of [`EARTHSHAKER_FISSURE`].
@@ -197,8 +191,6 @@ pub const EARTHSHAKER_FISSURE_V: EarthshakerFissureValues = EarthshakerFissureVa
     free_pathing_application_radius: Lv::plain(&EARTHSHAKER_FISSURE.values[8]),
     fissure_max_distance_moved: Lv::plain(&EARTHSHAKER_FISSURE.values[9]),
     free_pathing_all_allies: Lv::plain(&EARTHSHAKER_FISSURE.values[10]),
-    echoes_radius: Lv::plain(&EARTHSHAKER_FISSURE.values[11]),
-    echoes_damage_multiplier: Lv::plain(&EARTHSHAKER_FISSURE.values[12]),
 };
 
 pub const EARTHSHAKER_ENCHANT_TOTEM: AbilityData = AbilityData {

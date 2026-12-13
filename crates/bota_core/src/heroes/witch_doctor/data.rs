@@ -208,11 +208,6 @@ pub const WITCH_DOCTOR_VOODOO_RESTORATION: AbilityData = AbilityData {
             &[D::of("0.33"), D::of("0.33"), D::of("0.33"), D::of("0.33")],
         ),
         V::plain("does_heal_all_allies", &[D::of("1")]),
-        V::plain("does_damage", &[D::of("0")]),
-        V::plain(
-            "self_only_heal_percentage",
-            &[D::of("0"), D::of("0"), D::of("0"), D::of("0")],
-        ),
         V::with(
             "bonus_heal_percent",
             &[D::of("0")],
@@ -240,10 +235,6 @@ pub struct WitchDoctorVoodooRestorationValues {
     pub heal_interval: Lv,
     /// `does_heal_all_allies`.
     pub does_heal_all_allies: Lv,
-    /// `does_damage`.
-    pub does_damage: Lv,
-    /// `self_only_heal_percentage`.
-    pub self_only_heal_percentage: Lv,
     /// `bonus_heal_percent`.
     pub bonus_heal_percent: Lv,
 }
@@ -263,10 +254,8 @@ pub const WITCH_DOCTOR_VOODOO_RESTORATION_V: WitchDoctorVoodooRestorationValues 
         heal: Lv::plain(&WITCH_DOCTOR_VOODOO_RESTORATION.values[3]),
         heal_interval: Lv::plain(&WITCH_DOCTOR_VOODOO_RESTORATION.values[4]),
         does_heal_all_allies: Lv::plain(&WITCH_DOCTOR_VOODOO_RESTORATION.values[5]),
-        does_damage: Lv::plain(&WITCH_DOCTOR_VOODOO_RESTORATION.values[6]),
-        self_only_heal_percentage: Lv::plain(&WITCH_DOCTOR_VOODOO_RESTORATION.values[7]),
         bonus_heal_percent: Lv::new(
-            &WITCH_DOCTOR_VOODOO_RESTORATION.values[8],
+            &WITCH_DOCTOR_VOODOO_RESTORATION.values[6],
             &[R::talent(4, "special_bonus_unique_witch_doctor_2")],
         ),
     };

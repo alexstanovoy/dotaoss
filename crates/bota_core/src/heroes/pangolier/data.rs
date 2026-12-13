@@ -235,7 +235,6 @@ pub const PANGOLIER_SHIELD_CRASH: AbilityData = AbilityData {
         ),
         V::plain("duration", &[D::of("6")]),
         V::plain_aoe("radius", &[D::of("500")]),
-        V::plain("can_double_jump", &[D::of("0")]),
         V::with(
             "AbilityCooldown",
             &[D::of("15"), D::of("12"), D::of("9"), D::of("6")],
@@ -244,8 +243,6 @@ pub const PANGOLIER_SHIELD_CRASH: AbilityData = AbilityData {
                 Bonus::Add(&[D::of("-1.5")]),
             )],
         ),
-        V::plain("min_damage_increase_pct", &[D::of("0")]),
-        V::plain("max_damage_increase_pct", &[D::of("0")]),
         V::plain("max_barrier_increase_pct_tooltip", &[D::of("0")]),
         V::plain("jump_duration", &[D::of("0.4")]),
         V::plain("jump_duration_gyroshell", &[D::of("0.75")]),
@@ -270,14 +267,8 @@ pub struct PangolierShieldCrashValues {
     pub duration: Lv,
     /// `radius`.
     pub radius: Lv,
-    /// `can_double_jump`.
-    pub can_double_jump: Lv,
     /// `AbilityCooldown`.
     pub ability_cooldown: Lv,
-    /// `min_damage_increase_pct`.
-    pub min_damage_increase_pct: Lv,
-    /// `max_damage_increase_pct`.
-    pub max_damage_increase_pct: Lv,
     /// `max_barrier_increase_pct_tooltip`.
     pub max_barrier_increase_pct_tooltip: Lv,
     /// `jump_duration`.
@@ -307,23 +298,20 @@ pub const PANGOLIER_SHIELD_CRASH_V: PangolierShieldCrashValues = PangolierShield
     ),
     duration: Lv::plain(&PANGOLIER_SHIELD_CRASH.values[3]),
     radius: Lv::plain(&PANGOLIER_SHIELD_CRASH.values[4]),
-    can_double_jump: Lv::plain(&PANGOLIER_SHIELD_CRASH.values[5]),
     ability_cooldown: Lv::new(
-        &PANGOLIER_SHIELD_CRASH.values[6],
+        &PANGOLIER_SHIELD_CRASH.values[5],
         &[R::talent(
             4,
             "special_bonus_unique_pangolier_shield_crash_cooldown",
         )],
     ),
-    min_damage_increase_pct: Lv::plain(&PANGOLIER_SHIELD_CRASH.values[7]),
-    max_damage_increase_pct: Lv::plain(&PANGOLIER_SHIELD_CRASH.values[8]),
-    max_barrier_increase_pct_tooltip: Lv::plain(&PANGOLIER_SHIELD_CRASH.values[9]),
-    jump_duration: Lv::plain(&PANGOLIER_SHIELD_CRASH.values[10]),
-    jump_duration_gyroshell: Lv::plain(&PANGOLIER_SHIELD_CRASH.values[11]),
-    jump_height: Lv::plain(&PANGOLIER_SHIELD_CRASH.values[12]),
-    jump_height_gyroshell: Lv::plain(&PANGOLIER_SHIELD_CRASH.values[13]),
-    jump_horizontal_distance: Lv::plain(&PANGOLIER_SHIELD_CRASH.values[14]),
-    scepter_damage_outgoing_tooltip: Lv::plain(&PANGOLIER_SHIELD_CRASH.values[15]),
+    max_barrier_increase_pct_tooltip: Lv::plain(&PANGOLIER_SHIELD_CRASH.values[6]),
+    jump_duration: Lv::plain(&PANGOLIER_SHIELD_CRASH.values[7]),
+    jump_duration_gyroshell: Lv::plain(&PANGOLIER_SHIELD_CRASH.values[8]),
+    jump_height: Lv::plain(&PANGOLIER_SHIELD_CRASH.values[9]),
+    jump_height_gyroshell: Lv::plain(&PANGOLIER_SHIELD_CRASH.values[10]),
+    jump_horizontal_distance: Lv::plain(&PANGOLIER_SHIELD_CRASH.values[11]),
+    scepter_damage_outgoing_tooltip: Lv::plain(&PANGOLIER_SHIELD_CRASH.values[12]),
 };
 
 pub const PANGOLIER_LUCKY_SHOT: AbilityData = AbilityData {

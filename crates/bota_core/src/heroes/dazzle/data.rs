@@ -426,10 +426,7 @@ pub const DAZZLE_INNATE_WEAVE: AbilityData = AbilityData {
         ),
         V::plain("affects_allies", &[D::of("1")]),
         V::plain("affects_enemies", &[D::of("1")]),
-        V::plain("heal_amplification_pct", &[D::of("0")]),
         V::plain("ultimate_always_applies", &[D::of("0")]),
-        V::plain("ally_multiplier", &[D::of("0")]),
-        V::plain("enemy_multiplier", &[D::of("0")]),
     ],
     ..AbilityData::DEFAULT
 };
@@ -445,14 +442,8 @@ pub struct DazzleInnateWeaveValues {
     pub affects_allies: Lv,
     /// `affects_enemies`.
     pub affects_enemies: Lv,
-    /// `heal_amplification_pct`.
-    pub heal_amplification_pct: Lv,
     /// `ultimate_always_applies`.
     pub ultimate_always_applies: Lv,
-    /// `ally_multiplier`.
-    pub ally_multiplier: Lv,
-    /// `enemy_multiplier`.
-    pub enemy_multiplier: Lv,
 }
 
 /// The values of [`DAZZLE_INNATE_WEAVE`].
@@ -461,10 +452,7 @@ pub const DAZZLE_INNATE_WEAVE_V: DazzleInnateWeaveValues = DazzleInnateWeaveValu
     duration: Lv::new(&DAZZLE_INNATE_WEAVE.values[1], &[R::HeroLevel]),
     affects_allies: Lv::plain(&DAZZLE_INNATE_WEAVE.values[2]),
     affects_enemies: Lv::plain(&DAZZLE_INNATE_WEAVE.values[3]),
-    heal_amplification_pct: Lv::plain(&DAZZLE_INNATE_WEAVE.values[4]),
-    ultimate_always_applies: Lv::plain(&DAZZLE_INNATE_WEAVE.values[5]),
-    ally_multiplier: Lv::plain(&DAZZLE_INNATE_WEAVE.values[6]),
-    enemy_multiplier: Lv::plain(&DAZZLE_INNATE_WEAVE.values[7]),
+    ultimate_always_applies: Lv::plain(&DAZZLE_INNATE_WEAVE.values[4]),
 };
 
 pub const DAZZLE_NOTHL_PROJECTION: AbilityData = AbilityData {

@@ -364,8 +364,6 @@ pub const KUNKKA_X_MARKS_THE_SPOT: AbilityData = AbilityData {
         V::plain("fow_duration", &[D::of("5.94")]),
         V::plain("ally_ms", &[D::of("0")]),
         V::plain("ally_armor", &[D::of("0")]),
-        V::plain_aoe("rum_allies_radius", &[D::of("0")]),
-        V::plain("buff_duration", &[D::of("0")]),
         V::plain("movespeed_bonus", &[D::of("15")]),
         V::with(
             "ghostship_absorb",
@@ -394,10 +392,6 @@ pub struct KunkkaXMarksTheSpotValues {
     pub ally_ms: Lv,
     /// `ally_armor`.
     pub ally_armor: Lv,
-    /// `rum_allies_radius`.
-    pub rum_allies_radius: Lv,
-    /// `buff_duration`.
-    pub buff_duration: Lv,
     /// `movespeed_bonus`.
     pub movespeed_bonus: Lv,
     /// `ghostship_absorb`.
@@ -412,11 +406,9 @@ pub const KUNKKA_X_MARKS_THE_SPOT_V: KunkkaXMarksTheSpotValues = KunkkaXMarksThe
     fow_duration: Lv::plain(&KUNKKA_X_MARKS_THE_SPOT.values[3]),
     ally_ms: Lv::plain(&KUNKKA_X_MARKS_THE_SPOT.values[4]),
     ally_armor: Lv::plain(&KUNKKA_X_MARKS_THE_SPOT.values[5]),
-    rum_allies_radius: Lv::plain(&KUNKKA_X_MARKS_THE_SPOT.values[6]),
-    buff_duration: Lv::plain(&KUNKKA_X_MARKS_THE_SPOT.values[7]),
-    movespeed_bonus: Lv::plain(&KUNKKA_X_MARKS_THE_SPOT.values[8]),
+    movespeed_bonus: Lv::plain(&KUNKKA_X_MARKS_THE_SPOT.values[6]),
     ghostship_absorb: Lv::new(
-        &KUNKKA_X_MARKS_THE_SPOT.values[9],
+        &KUNKKA_X_MARKS_THE_SPOT.values[7],
         &[R::talent(R::NO_SLOT, "special_bonus_unique_kunkka_rum")],
     ),
 };

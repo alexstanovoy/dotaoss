@@ -17,6 +17,8 @@ pub enum Reason {
     ModelledElsewhere,
     /// A rule bota does not model yet.
     Unmodelled,
+    /// A deprecated or obsolete script key whose mechanic is no longer live in Dota 7.42a.
+    Retired,
 }
 
 /// What becomes of a key.
@@ -85,6 +87,7 @@ pub fn name(fate: Fate) -> &'static str {
         Fate::LeftOut(Reason::Presentation) => "left_out:presentation",
         Fate::LeftOut(Reason::ModelledElsewhere) => "left_out:modelled_elsewhere",
         Fate::LeftOut(Reason::Unmodelled) => "left_out:unmodelled",
+        Fate::LeftOut(Reason::Retired) => "left_out:retired",
     }
 }
 
@@ -98,6 +101,7 @@ mod tests {
             ("Read", Fate::Read),
             ("Shown", Fate::LeftOut(Reason::Presentation)),
             ("Gone", Fate::LeftOut(Reason::Unmodelled)),
+            ("Dead", Fate::LeftOut(Reason::Retired)),
         ],
     };
 
@@ -118,6 +122,10 @@ mod tests {
             admit(&POLICY, "thing_b", "Shown"),
             Ok(Fate::LeftOut(Reason::Presentation))
         );
+        assert_eq!(
+            admit(&POLICY, "thing_a", "Dead"),
+            Ok(Fate::LeftOut(Reason::Retired))
+        );
         let manifest = manifest("// build", &[&POLICY]);
         let rows: Vec<&str> = manifest
             .lines()
@@ -129,6 +137,7 @@ mod tests {
                 "test\tRead\tread\t2",
                 "test\tShown\tleft_out:presentation\t1",
                 "test\tGone\tleft_out:unmodelled\t0",
+                "test\tDead\tleft_out:retired\t1",
             ]
         );
     }

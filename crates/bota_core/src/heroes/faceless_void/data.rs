@@ -113,7 +113,6 @@ pub const FACELESS_VOID_TIME_WALK: AbilityData = AbilityData {
                 Bonus::Add(&[D::of("0.5")]),
             )],
         ),
-        V::plain("backtrack_time_walk_duration", &[D::of("0")]),
         V::plain("dodge_chance_pct", &[D::of("100")]),
         V::with_aoe(
             "radius",
@@ -135,8 +134,6 @@ pub struct FacelessVoidTimeWalkValues {
     pub ability_cooldown: Lv,
     /// `backtrack_duration`.
     pub backtrack_duration: Lv,
-    /// `backtrack_time_walk_duration`.
-    pub backtrack_time_walk_duration: Lv,
     /// `dodge_chance_pct`.
     pub dodge_chance_pct: Lv,
     /// `radius`.
@@ -158,9 +155,8 @@ pub const FACELESS_VOID_TIME_WALK_V: FacelessVoidTimeWalkValues = FacelessVoidTi
         &FACELESS_VOID_TIME_WALK.values[3],
         &[R::talent(0, "special_bonus_unique_faceless_void_7")],
     ),
-    backtrack_time_walk_duration: Lv::plain(&FACELESS_VOID_TIME_WALK.values[4]),
-    dodge_chance_pct: Lv::plain(&FACELESS_VOID_TIME_WALK.values[5]),
-    radius: Lv::new(&FACELESS_VOID_TIME_WALK.values[6], &[R::Scepter]),
+    dodge_chance_pct: Lv::plain(&FACELESS_VOID_TIME_WALK.values[4]),
+    radius: Lv::new(&FACELESS_VOID_TIME_WALK.values[5], &[R::Scepter]),
 };
 
 pub const FACELESS_VOID_TIME_DILATION: AbilityData = AbilityData {

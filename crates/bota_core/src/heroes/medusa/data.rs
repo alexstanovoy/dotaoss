@@ -433,13 +433,6 @@ pub const MEDUSA_MANA_SHIELD: AbilityData = AbilityData {
         V::plain("illusion_percentage", &[D::of("60")]),
         V::plain("absorption_pct", &[D::of("98")]),
         V::plain("aspd_increase_smoothness", &[D::of("0.015")]),
-        V::plain("aspd_increase_rate_pct", &[D::of("0")]),
-        V::plain("aspd_increase_max_tooltip", &[D::of("0")]),
-        V::plain("aspd_increase_buff_duration", &[D::of("0")]),
-        V::plain("aspd_increase_mana_cost_pct", &[D::of("0")]),
-        V::plain("aspd_increase_max_aspd_time", &[D::of("0")]),
-        V::plain("attack_buff_cooldown", &[D::of("0")]),
-        V::plain("min_duration", &[D::of("0")]),
     ],
     ..AbilityData::DEFAULT
 };
@@ -455,20 +448,6 @@ pub struct MedusaManaShieldValues {
     pub absorption_pct: Lv,
     /// `aspd_increase_smoothness`.
     pub aspd_increase_smoothness: Lv,
-    /// `aspd_increase_rate_pct`.
-    pub aspd_increase_rate_pct: Lv,
-    /// `aspd_increase_max_tooltip`.
-    pub aspd_increase_max_tooltip: Lv,
-    /// `aspd_increase_buff_duration`.
-    pub aspd_increase_buff_duration: Lv,
-    /// `aspd_increase_mana_cost_pct`.
-    pub aspd_increase_mana_cost_pct: Lv,
-    /// `aspd_increase_max_aspd_time`.
-    pub aspd_increase_max_aspd_time: Lv,
-    /// `attack_buff_cooldown`.
-    pub attack_buff_cooldown: Lv,
-    /// `min_duration`.
-    pub min_duration: Lv,
 }
 
 /// The values of [`MEDUSA_MANA_SHIELD`].
@@ -477,13 +456,6 @@ pub const MEDUSA_MANA_SHIELD_V: MedusaManaShieldValues = MedusaManaShieldValues 
     illusion_percentage: Lv::plain(&MEDUSA_MANA_SHIELD.values[1]),
     absorption_pct: Lv::plain(&MEDUSA_MANA_SHIELD.values[2]),
     aspd_increase_smoothness: Lv::plain(&MEDUSA_MANA_SHIELD.values[3]),
-    aspd_increase_rate_pct: Lv::plain(&MEDUSA_MANA_SHIELD.values[4]),
-    aspd_increase_max_tooltip: Lv::plain(&MEDUSA_MANA_SHIELD.values[5]),
-    aspd_increase_buff_duration: Lv::plain(&MEDUSA_MANA_SHIELD.values[6]),
-    aspd_increase_mana_cost_pct: Lv::plain(&MEDUSA_MANA_SHIELD.values[7]),
-    aspd_increase_max_aspd_time: Lv::plain(&MEDUSA_MANA_SHIELD.values[8]),
-    attack_buff_cooldown: Lv::plain(&MEDUSA_MANA_SHIELD.values[9]),
-    min_duration: Lv::plain(&MEDUSA_MANA_SHIELD.values[10]),
 };
 
 pub const MEDUSA_STONE_GAZE: AbilityData = AbilityData {

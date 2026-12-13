@@ -436,9 +436,6 @@ pub const OBSIDIAN_DESTROYER_SANITY_ECLIPSE: AbilityData = AbilityData {
         V::plain("cast_range", &[D::of("700")]),
         V::plain("damage_multiplier", &[D::of("0.35")]),
         V::plain("illusion_bonus_damage", &[D::of("0")]),
-        V::plain("debuff_duration", &[D::of("0")]),
-        V::plain("percentage_damage", &[D::of("0")]),
-        V::plain("percentage_heal", &[D::of("0")]),
         V::with(
             "AbilityCooldown",
             &[D::of("140"), D::of("130"), D::of("120")],
@@ -464,12 +461,6 @@ pub struct ObsidianDestroyerSanityEclipseValues {
     pub damage_multiplier: Lv,
     /// `illusion_bonus_damage`.
     pub illusion_bonus_damage: Lv,
-    /// `debuff_duration`.
-    pub debuff_duration: Lv,
-    /// `percentage_damage`.
-    pub percentage_damage: Lv,
-    /// `percentage_heal`.
-    pub percentage_heal: Lv,
     /// `AbilityCooldown`.
     pub ability_cooldown: Lv,
 }
@@ -482,11 +473,8 @@ pub const OBSIDIAN_DESTROYER_SANITY_ECLIPSE_V: ObsidianDestroyerSanityEclipseVal
         cast_range: Lv::plain(&OBSIDIAN_DESTROYER_SANITY_ECLIPSE.values[2]),
         damage_multiplier: Lv::plain(&OBSIDIAN_DESTROYER_SANITY_ECLIPSE.values[3]),
         illusion_bonus_damage: Lv::plain(&OBSIDIAN_DESTROYER_SANITY_ECLIPSE.values[4]),
-        debuff_duration: Lv::plain(&OBSIDIAN_DESTROYER_SANITY_ECLIPSE.values[5]),
-        percentage_damage: Lv::plain(&OBSIDIAN_DESTROYER_SANITY_ECLIPSE.values[6]),
-        percentage_heal: Lv::plain(&OBSIDIAN_DESTROYER_SANITY_ECLIPSE.values[7]),
         ability_cooldown: Lv::new(
-            &OBSIDIAN_DESTROYER_SANITY_ECLIPSE.values[8],
+            &OBSIDIAN_DESTROYER_SANITY_ECLIPSE.values[5],
             &[R::talent(6, "special_bonus_unique_outworld_devourer_5")],
         ),
     };

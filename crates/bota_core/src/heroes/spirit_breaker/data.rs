@@ -287,8 +287,6 @@ pub const SPIRIT_BREAKER_GREATER_BASH: AbilityData = AbilityData {
             )],
         ),
         V::plain("chance_pct", &[D::of("17")]),
-        V::plain("bonus_chance_pct", &[D::of("0")]),
-        V::plain("bonus_chance_duration", &[D::of("0")]),
         V::with(
             "damage",
             &[D::of("24"), D::of("28"), D::of("32"), D::of("36")],
@@ -361,10 +359,6 @@ pub struct SpiritBreakerGreaterBashValues {
     pub ability_cooldown: Lv,
     /// `chance_pct`.
     pub chance_pct: Lv,
-    /// `bonus_chance_pct`.
-    pub bonus_chance_pct: Lv,
-    /// `bonus_chance_duration`.
-    pub bonus_chance_duration: Lv,
     /// `damage`.
     pub damage: Lv,
     /// `duration`.
@@ -408,41 +402,39 @@ pub const SPIRIT_BREAKER_GREATER_BASH_V: SpiritBreakerGreaterBashValues =
             )],
         ),
         chance_pct: Lv::plain(&SPIRIT_BREAKER_GREATER_BASH.values[1]),
-        bonus_chance_pct: Lv::plain(&SPIRIT_BREAKER_GREATER_BASH.values[2]),
-        bonus_chance_duration: Lv::plain(&SPIRIT_BREAKER_GREATER_BASH.values[3]),
         damage: Lv::new(
-            &SPIRIT_BREAKER_GREATER_BASH.values[4],
+            &SPIRIT_BREAKER_GREATER_BASH.values[2],
             &[R::talent(7, "special_bonus_unique_spirit_breaker_3")],
         ),
-        duration: Lv::plain(&SPIRIT_BREAKER_GREATER_BASH.values[5]),
-        knockback_duration: Lv::plain(&SPIRIT_BREAKER_GREATER_BASH.values[6]),
-        cascading_bash_cooldown: Lv::new(&SPIRIT_BREAKER_GREATER_BASH.values[7], &[R::Scepter]),
+        duration: Lv::plain(&SPIRIT_BREAKER_GREATER_BASH.values[3]),
+        knockback_duration: Lv::plain(&SPIRIT_BREAKER_GREATER_BASH.values[4]),
+        cascading_bash_cooldown: Lv::new(&SPIRIT_BREAKER_GREATER_BASH.values[5], &[R::Scepter]),
         cascading_bashes_damage_multiplier: Lv::new(
-            &SPIRIT_BREAKER_GREATER_BASH.values[8],
+            &SPIRIT_BREAKER_GREATER_BASH.values[6],
             &[R::Scepter],
         ),
         cascading_bashes_creep_penalty: Lv::new(
-            &SPIRIT_BREAKER_GREATER_BASH.values[9],
+            &SPIRIT_BREAKER_GREATER_BASH.values[7],
             &[R::Scepter],
         ),
         cascading_bashes_nether_strike_additional_cooldown: Lv::new(
-            &SPIRIT_BREAKER_GREATER_BASH.values[10],
+            &SPIRIT_BREAKER_GREATER_BASH.values[8],
             &[R::Scepter],
         ),
         cascading_bashes_hero_hitbox: Lv::new(
-            &SPIRIT_BREAKER_GREATER_BASH.values[11],
+            &SPIRIT_BREAKER_GREATER_BASH.values[9],
             &[R::Scepter],
         ),
         cascading_bashes_creep_hitbox: Lv::new(
-            &SPIRIT_BREAKER_GREATER_BASH.values[12],
+            &SPIRIT_BREAKER_GREATER_BASH.values[10],
             &[R::Scepter],
         ),
-        knockback_distance: Lv::new(&SPIRIT_BREAKER_GREATER_BASH.values[13], &[R::Scepter]),
-        knockback_height: Lv::new(&SPIRIT_BREAKER_GREATER_BASH.values[14], &[R::Scepter]),
-        bonus_knockback_multiplier: Lv::new(&SPIRIT_BREAKER_GREATER_BASH.values[15], &[R::Scepter]),
-        bonus_movespeed_pct: Lv::plain(&SPIRIT_BREAKER_GREATER_BASH.values[16]),
-        movespeed_duration: Lv::plain(&SPIRIT_BREAKER_GREATER_BASH.values[17]),
-        creep_multiplier: Lv::plain(&SPIRIT_BREAKER_GREATER_BASH.values[18]),
+        knockback_distance: Lv::new(&SPIRIT_BREAKER_GREATER_BASH.values[11], &[R::Scepter]),
+        knockback_height: Lv::new(&SPIRIT_BREAKER_GREATER_BASH.values[12], &[R::Scepter]),
+        bonus_knockback_multiplier: Lv::new(&SPIRIT_BREAKER_GREATER_BASH.values[13], &[R::Scepter]),
+        bonus_movespeed_pct: Lv::plain(&SPIRIT_BREAKER_GREATER_BASH.values[14]),
+        movespeed_duration: Lv::plain(&SPIRIT_BREAKER_GREATER_BASH.values[15]),
+        creep_multiplier: Lv::plain(&SPIRIT_BREAKER_GREATER_BASH.values[16]),
     };
 
 pub const SPIRIT_BREAKER_PLANAR_POCKET: AbilityData = AbilityData {

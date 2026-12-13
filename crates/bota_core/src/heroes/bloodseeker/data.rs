@@ -248,10 +248,6 @@ pub const BLOODSEEKER_THIRST: AbilityData = AbilityData {
                 Bonus::Add(&[D::of("15")]),
             )],
         ),
-        V::plain("active_movement_speed", &[D::of("0")]),
-        V::plain("active_duration", &[D::of("0")]),
-        V::plain("inactive_penalty_pct", &[D::of("0")]),
-        V::plain("sanguivore_multiplier", &[D::of("0")]),
         V::plain("max_bonus_pct", &[D::of("25")]),
         V::plain("visibility_threshold_pct", &[D::of("25")]),
         V::plain("invis_threshold_pct", &[D::of("25")]),
@@ -267,14 +263,6 @@ pub struct BloodseekerThirstValues {
     pub min_bonus_pct: Lv,
     /// `bonus_movement_speed`.
     pub bonus_movement_speed: Lv,
-    /// `active_movement_speed`.
-    pub active_movement_speed: Lv,
-    /// `active_duration`.
-    pub active_duration: Lv,
-    /// `inactive_penalty_pct`.
-    pub inactive_penalty_pct: Lv,
-    /// `sanguivore_multiplier`.
-    pub sanguivore_multiplier: Lv,
     /// `max_bonus_pct`.
     pub max_bonus_pct: Lv,
     /// `visibility_threshold_pct`.
@@ -292,14 +280,10 @@ pub const BLOODSEEKER_THIRST_V: BloodseekerThirstValues = BloodseekerThirstValue
         &BLOODSEEKER_THIRST.values[1],
         &[R::talent(6, "special_bonus_unique_bloodseeker_4")],
     ),
-    active_movement_speed: Lv::plain(&BLOODSEEKER_THIRST.values[2]),
-    active_duration: Lv::plain(&BLOODSEEKER_THIRST.values[3]),
-    inactive_penalty_pct: Lv::plain(&BLOODSEEKER_THIRST.values[4]),
-    sanguivore_multiplier: Lv::plain(&BLOODSEEKER_THIRST.values[5]),
-    max_bonus_pct: Lv::plain(&BLOODSEEKER_THIRST.values[6]),
-    visibility_threshold_pct: Lv::plain(&BLOODSEEKER_THIRST.values[7]),
-    invis_threshold_pct: Lv::plain(&BLOODSEEKER_THIRST.values[8]),
-    linger_duration: Lv::plain(&BLOODSEEKER_THIRST.values[9]),
+    max_bonus_pct: Lv::plain(&BLOODSEEKER_THIRST.values[2]),
+    visibility_threshold_pct: Lv::plain(&BLOODSEEKER_THIRST.values[3]),
+    invis_threshold_pct: Lv::plain(&BLOODSEEKER_THIRST.values[4]),
+    linger_duration: Lv::plain(&BLOODSEEKER_THIRST.values[5]),
 };
 
 pub const BLOODSEEKER_SANGUIVORE: AbilityData = AbilityData {
@@ -435,8 +419,6 @@ pub const BLOODSEEKER_RUPTURE: AbilityData = AbilityData {
             &[("special_bonus_scepter", Bonus::Add(&[D::of("5")]))],
         ),
         V::plain("damage_cap_amount", &[D::of("200")]),
-        V::plain("knockback", &[D::of("0")]),
-        V::plain("knockback_duration", &[D::of("0")]),
         V::with(
             "AbilityCastRange",
             &[D::of("800")],
@@ -470,10 +452,6 @@ pub struct BloodseekerRuptureValues {
     pub hp_pct: Lv,
     /// `damage_cap_amount`.
     pub damage_cap_amount: Lv,
-    /// `knockback`.
-    pub knockback: Lv,
-    /// `knockback_duration`.
-    pub knockback_duration: Lv,
     /// `AbilityCastRange`.
     pub ability_cast_range: Lv,
     /// `AbilityCharges`.
@@ -488,14 +466,12 @@ pub const BLOODSEEKER_RUPTURE_V: BloodseekerRuptureValues = BloodseekerRuptureVa
     movement_damage_pct: Lv::plain(&BLOODSEEKER_RUPTURE.values[1]),
     hp_pct: Lv::new(&BLOODSEEKER_RUPTURE.values[2], &[R::Scepter]),
     damage_cap_amount: Lv::plain(&BLOODSEEKER_RUPTURE.values[3]),
-    knockback: Lv::plain(&BLOODSEEKER_RUPTURE.values[4]),
-    knockback_duration: Lv::plain(&BLOODSEEKER_RUPTURE.values[5]),
     ability_cast_range: Lv::new(
-        &BLOODSEEKER_RUPTURE.values[6],
+        &BLOODSEEKER_RUPTURE.values[4],
         &[R::talent(5, "special_bonus_unique_bloodseeker_3")],
     ),
-    ability_charges: Lv::new(&BLOODSEEKER_RUPTURE.values[7], &[R::Scepter]),
-    ability_cooldown: Lv::new(&BLOODSEEKER_RUPTURE.values[8], &[R::Scepter]),
+    ability_charges: Lv::new(&BLOODSEEKER_RUPTURE.values[5], &[R::Scepter]),
+    ability_cooldown: Lv::new(&BLOODSEEKER_RUPTURE.values[6], &[R::Scepter]),
 };
 
 /// Every slotted ability row for `npc_dota_hero_bloodseeker`.

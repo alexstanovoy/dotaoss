@@ -540,9 +540,6 @@ pub const MAGNATAUR_REVERSE_POLARITY: AbilityData = AbilityData {
     dispel: Dispel::Strong,
     values: &[
         V::plain_aoe("pull_radius", &[D::of("430")]),
-        V::plain_aoe("push_radius", &[D::of("0")]),
-        V::plain_aoe("max_knockback_distance", &[D::of("0")]),
-        V::plain("knockback_height", &[D::of("0")]),
         V::plain(
             "polarity_damage",
             &[D::of("100"), D::of("200"), D::of("300")],
@@ -552,7 +549,6 @@ pub const MAGNATAUR_REVERSE_POLARITY: AbilityData = AbilityData {
             &[D::of("2.5"), D::of("3"), D::of("3.5")],
             &[("special_bonus_unique_magnus_5", Bonus::Add(&[D::of("0.8")]))],
         ),
-        V::plain("pull_duration", &[D::of("0")]),
         V::with(
             "stat_buff_duration",
             &[D::of("0")],
@@ -578,18 +574,10 @@ pub const MAGNATAUR_REVERSE_POLARITY: AbilityData = AbilityData {
 pub struct MagnataurReversePolarityValues {
     /// `pull_radius`.
     pub pull_radius: Lv,
-    /// `push_radius`.
-    pub push_radius: Lv,
-    /// `max_knockback_distance`.
-    pub max_knockback_distance: Lv,
-    /// `knockback_height`.
-    pub knockback_height: Lv,
     /// `polarity_damage`.
     pub polarity_damage: Lv,
     /// `hero_stun_duration`.
     pub hero_stun_duration: Lv,
-    /// `pull_duration`.
-    pub pull_duration: Lv,
     /// `stat_buff_duration`.
     pub stat_buff_duration: Lv,
     /// `stats_per_stack`.
@@ -600,24 +588,20 @@ pub struct MagnataurReversePolarityValues {
 pub const MAGNATAUR_REVERSE_POLARITY_V: MagnataurReversePolarityValues =
     MagnataurReversePolarityValues {
         pull_radius: Lv::plain(&MAGNATAUR_REVERSE_POLARITY.values[0]),
-        push_radius: Lv::plain(&MAGNATAUR_REVERSE_POLARITY.values[1]),
-        max_knockback_distance: Lv::plain(&MAGNATAUR_REVERSE_POLARITY.values[2]),
-        knockback_height: Lv::plain(&MAGNATAUR_REVERSE_POLARITY.values[3]),
-        polarity_damage: Lv::plain(&MAGNATAUR_REVERSE_POLARITY.values[4]),
+        polarity_damage: Lv::plain(&MAGNATAUR_REVERSE_POLARITY.values[1]),
         hero_stun_duration: Lv::new(
-            &MAGNATAUR_REVERSE_POLARITY.values[5],
+            &MAGNATAUR_REVERSE_POLARITY.values[2],
             &[R::talent(6, "special_bonus_unique_magnus_5")],
         ),
-        pull_duration: Lv::plain(&MAGNATAUR_REVERSE_POLARITY.values[6]),
         stat_buff_duration: Lv::new(
-            &MAGNATAUR_REVERSE_POLARITY.values[7],
+            &MAGNATAUR_REVERSE_POLARITY.values[3],
             &[R::talent(
                 3,
                 "special_bonus_unique_magnus_reverse_polarity_stats",
             )],
         ),
         stats_per_stack: Lv::new(
-            &MAGNATAUR_REVERSE_POLARITY.values[8],
+            &MAGNATAUR_REVERSE_POLARITY.values[4],
             &[R::talent(
                 3,
                 "special_bonus_unique_magnus_reverse_polarity_stats",

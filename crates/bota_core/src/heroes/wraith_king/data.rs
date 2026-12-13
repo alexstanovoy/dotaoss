@@ -427,7 +427,6 @@ pub const SKELETON_KING_REINCARNATION: AbilityData = AbilityData {
         V::plain("movespeed", &[D::of("-75")]),
         V::plain("attackslow", &[D::of("-75")]),
         V::plain("slow_duration", &[D::of("4")]),
-        V::plain("clear_curse", &[D::of("0")]),
         V::plain(
             "shard_skeleton_count",
             &[D::of("2"), D::of("3"), D::of("4")],
@@ -462,8 +461,6 @@ pub struct SkeletonKingReincarnationValues {
     pub attackslow: Lv,
     /// `slow_duration`.
     pub slow_duration: Lv,
-    /// `clear_curse`.
-    pub clear_curse: Lv,
     /// `shard_skeleton_count`.
     pub shard_skeleton_count: Lv,
     /// `AbilityCooldown`.
@@ -480,11 +477,10 @@ pub const SKELETON_KING_REINCARNATION_V: SkeletonKingReincarnationValues =
         movespeed: Lv::plain(&SKELETON_KING_REINCARNATION.values[2]),
         attackslow: Lv::plain(&SKELETON_KING_REINCARNATION.values[3]),
         slow_duration: Lv::plain(&SKELETON_KING_REINCARNATION.values[4]),
-        clear_curse: Lv::plain(&SKELETON_KING_REINCARNATION.values[5]),
-        shard_skeleton_count: Lv::plain(&SKELETON_KING_REINCARNATION.values[6]),
-        ability_cooldown: Lv::new(&SKELETON_KING_REINCARNATION.values[7], &[R::Scepter]),
+        shard_skeleton_count: Lv::plain(&SKELETON_KING_REINCARNATION.values[5]),
+        ability_cooldown: Lv::new(&SKELETON_KING_REINCARNATION.values[6], &[R::Scepter]),
         trigger_wraithfire_blast: Lv::new(
-            &SKELETON_KING_REINCARNATION.values[8],
+            &SKELETON_KING_REINCARNATION.values[7],
             &[R::talent(6, "special_bonus_unique_wraith_king_4")],
         ),
     };

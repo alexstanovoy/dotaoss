@@ -112,8 +112,6 @@ pub const CLINKZ_STRAFE: AbilityData = AbilityData {
         ),
         V::plain_aoe("strafe_skeleton_radius", &[D::of("1200")]),
         V::plain("archer_attack_speed_pct", &[D::of("40")]),
-        V::plain("debuff_duration", &[D::of("0")]),
-        V::plain("blind_pct", &[D::of("0")]),
     ],
     ..AbilityData::DEFAULT
 };
@@ -133,10 +131,6 @@ pub struct ClinkzStrafeValues {
     pub strafe_skeleton_radius: Lv,
     /// `archer_attack_speed_pct`.
     pub archer_attack_speed_pct: Lv,
-    /// `debuff_duration`.
-    pub debuff_duration: Lv,
-    /// `blind_pct`.
-    pub blind_pct: Lv,
 }
 
 /// The values of [`CLINKZ_STRAFE`].
@@ -156,8 +150,6 @@ pub const CLINKZ_STRAFE_V: ClinkzStrafeValues = ClinkzStrafeValues {
     ),
     strafe_skeleton_radius: Lv::plain(&CLINKZ_STRAFE.values[4]),
     archer_attack_speed_pct: Lv::plain(&CLINKZ_STRAFE.values[5]),
-    debuff_duration: Lv::plain(&CLINKZ_STRAFE.values[6]),
-    blind_pct: Lv::plain(&CLINKZ_STRAFE.values[7]),
 };
 
 pub const CLINKZ_SEARING_ARROWS: AbilityData = AbilityData {

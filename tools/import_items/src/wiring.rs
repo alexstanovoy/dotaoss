@@ -3,7 +3,8 @@
 //! ability is unwired (read by no rule of the server, the client library or the core crate)
 //! beyond those of `unwired.txt`, a baseline that may only shrink, nor beyond the baseline of
 //! the reviewed base (`origin/main`, or the file `BOTA_UNWIRED_BASE_FILE` names). Known values
-//! still in the scripts after their gameplay was removed are listed in `RETIRED_VALUES`.
+//! still in the scripts after their gameplay was removed are listed in `RETIRED_VALUES`, and
+//! client-only tooltip/VFX/animation/Z-height keys are listed in `PRESENTATION_VALUES`.
 //!
 //! A value is wired by a read the scanner resolves to its row:
 //! - a field of its typed values, `ROW_V.field`, named directly, through a renamed import (in
@@ -1998,22 +1999,7 @@ fn scan_sources(
     (readers, wired)
 }
 
-/// Values still imported from the scripts for mechanics that Dota removed.
-const RETIRED_VALUES: &[&str] = &[
-    // 7.40 removed Shard Fissure walking. Build 6997 keeps its linger value
-    // with application radius zero and omits walking from the Shard tooltip.
-    "EARTHSHAKER_FISSURE_V.free_pathing_linger_duration",
-    // Build 6997 keeps tick_rate = 0.1 in KV, while live Dota 7.42a deals
-    // Black Hole damage on fixed 1.0s intervals rather than every 0.1s.
-    "ENIGMA_BLACK_HOLE_V.tick_rate",
-    // Live Dota 7.42a (build 6997) Ghoul Frenzy grants attack speed only
-    // (0% passive move speed); movement_speed_bonus is a deprecated KV leftover.
-    "LIFE_STEALER_GHOUL_FRENZY_V.movement_speed_bonus",
-    // Dota 7.42a build 6997 still ships these Death Seeker values but no longer
-    // uses the mechanic: the target stays corporeal and keeps its magic resistance.
-    "NECROLYTE_DEATH_SEEKER_V.ethereal_duration",
-    "NECROLYTE_DEATH_SEEKER_V.magic_resistance_reduction",
-];
+use crate::wiring_tables::{PRESENTATION_VALUES, RETIRED_VALUES};
 
 /// Every active value no hand source wires, as `ROW_V.field`, the files of `overrides` read as given.
 fn unwired_with(overrides: &BTreeMap<PathBuf, String>) -> BTreeSet<String> {
@@ -2030,6 +2016,12 @@ fn unwired_with(overrides: &BTreeMap<PathBuf, String>) -> BTreeSet<String> {
         assert!(
             unwired.remove(*retired),
             "retired value {retired} is absent from the import or has a live reader"
+        );
+    }
+    for presentation in PRESENTATION_VALUES {
+        assert!(
+            unwired.remove(*presentation),
+            "presentation value {presentation} is absent from the import or has a live reader"
         );
     }
     unwired
@@ -2442,6 +2434,28 @@ fn gate(
 }
 
 #[test]
+fn retired_and_presentation_tables_are_disjoint_and_unique() {
+    let mut retired = BTreeSet::new();
+    for &entry in RETIRED_VALUES {
+        assert!(
+            retired.insert(entry),
+            "duplicate RETIRED_VALUES entry: {entry}"
+        );
+    }
+    let mut presentation = BTreeSet::new();
+    for &entry in PRESENTATION_VALUES {
+        assert!(
+            presentation.insert(entry),
+            "duplicate PRESENTATION_VALUES entry: {entry}"
+        );
+        assert!(
+            !retired.contains(entry),
+            "entry listed in both RETIRED_VALUES and PRESENTATION_VALUES: {entry}"
+        );
+    }
+}
+
+#[test]
 fn no_value_is_unwired_beyond_the_baseline_and_the_baseline_only_shrinks() {
     let unwired = unwired_with(&BTreeMap::new());
     match gate(
@@ -2462,10 +2476,10 @@ fn no_value_is_unwired_beyond_the_baseline_and_the_baseline_only_shrinks() {
 fn a_write_during_the_frozen_bootstrap_fails_and_one_over_a_reviewed_base_passes_its_check() {
     let file = "crates/bota_server/src/game/systems/bane.rs";
     let read = "let tick_dmg = self.lv_int(caster, &BANE_ENFEEBLE_V.enfeeble_tick_damage, lvl);";
-    let heal = "let tick_dmg = self.lv_int(caster, &BANE_ENFEEBLE_V.enfeeble_tick_damage, lvl);\n        \
-                let _heal = self.lv_int(caster, &BANE_ENFEEBLE_V.enfeeble_heal_pct, lvl);";
-    let unwired = unwired_with(&mutated(file, read, heal));
-    let value = "BANE_ENFEEBLE_V.enfeeble_heal_pct";
+    let turn = "let tick_dmg = self.lv_int(caster, &BANE_ENFEEBLE_V.enfeeble_tick_damage, lvl);\n        \
+                let _turn = self.lv_int(caster, &BANE_NIGHTMARE_V.turn_rate, lvl);";
+    let unwired = unwired_with(&mutated(file, read, turn));
+    let value = "BANE_NIGHTMARE_V.turn_rate";
     let on_file = baseline();
     assert!(on_file.contains(value) && !unwired.contains(value));
     let frozen = Review {

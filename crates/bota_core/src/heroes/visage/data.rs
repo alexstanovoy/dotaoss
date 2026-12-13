@@ -558,7 +558,6 @@ pub const VISAGE_SUMMON_FAMILIARS: AbilityData = AbilityData {
             &[D::of("0")],
             &[("special_bonus_unique_visage_1", Bonus::Add(&[D::of("10")]))],
         ),
-        V::plain("in_formation", &[D::of("0")]),
         V::plain("back_distance", &[D::of("75")]),
         V::plain("side_distance", &[D::of("75")]),
         V::plain("return_distance", &[D::of("1200")]),
@@ -597,8 +596,6 @@ pub struct VisageSummonFamiliarsValues {
     pub armor_reduction_per_hit: Lv,
     /// `armor_reduction_duration`.
     pub armor_reduction_duration: Lv,
-    /// `in_formation`.
-    pub in_formation: Lv,
     /// `back_distance`.
     pub back_distance: Lv,
     /// `side_distance`.
@@ -659,14 +656,13 @@ pub const VISAGE_SUMMON_FAMILIARS_V: VisageSummonFamiliarsValues = VisageSummonF
         &VISAGE_SUMMON_FAMILIARS.values[11],
         &[R::talent(4, "special_bonus_unique_visage_1")],
     ),
-    in_formation: Lv::plain(&VISAGE_SUMMON_FAMILIARS.values[12]),
-    back_distance: Lv::plain(&VISAGE_SUMMON_FAMILIARS.values[13]),
-    side_distance: Lv::plain(&VISAGE_SUMMON_FAMILIARS.values[14]),
-    return_distance: Lv::plain(&VISAGE_SUMMON_FAMILIARS.values[15]),
-    recall_duration: Lv::plain(&VISAGE_SUMMON_FAMILIARS.values[16]),
-    max_distance: Lv::plain(&VISAGE_SUMMON_FAMILIARS.values[17]),
-    attack_range_buffer: Lv::plain(&VISAGE_SUMMON_FAMILIARS.values[18]),
-    additional_target_search_radius: Lv::plain(&VISAGE_SUMMON_FAMILIARS.values[19]),
+    back_distance: Lv::plain(&VISAGE_SUMMON_FAMILIARS.values[12]),
+    side_distance: Lv::plain(&VISAGE_SUMMON_FAMILIARS.values[13]),
+    return_distance: Lv::plain(&VISAGE_SUMMON_FAMILIARS.values[14]),
+    recall_duration: Lv::plain(&VISAGE_SUMMON_FAMILIARS.values[15]),
+    max_distance: Lv::plain(&VISAGE_SUMMON_FAMILIARS.values[16]),
+    attack_range_buffer: Lv::plain(&VISAGE_SUMMON_FAMILIARS.values[17]),
+    additional_target_search_radius: Lv::plain(&VISAGE_SUMMON_FAMILIARS.values[18]),
 };
 
 pub const VISAGE_SUMMON_FAMILIARS_STONE_FORM: AbilityData = AbilityData {

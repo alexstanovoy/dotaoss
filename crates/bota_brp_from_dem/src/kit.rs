@@ -3204,8 +3204,6 @@ impl ActiveStats {
                 delta.status_resist_pct =
                     value(&BATTLE_TRANCE.status_resistance, AbilityId::BATTLE_TRANCE).trunc()
                         as i16;
-                self.uncapped_attack_speed |=
-                    BATTLE_TRANCE.ignore_attack_speed_limit.first().int() != 0;
             }
             "modifier_troll_warlord_switch_stance" if !context.ranged => {
                 self.bat = Some(SWITCH_STANCE.base_attack_time.first().secs().0);

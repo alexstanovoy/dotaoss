@@ -490,7 +490,6 @@ pub const TERRORBLADE_SUNDER: AbilityData = AbilityData {
                 Bonus::Add(&[D::of("-25")]),
             )],
         ),
-        V::plain("ignore_minimum_pct_for_enemies", &[D::of("0")]),
         V::plain("ignore_minimum_pct_for_enemies_tooltip", &[D::of("1")]),
         V::with(
             "AbilityCooldown",
@@ -509,8 +508,6 @@ pub const TERRORBLADE_SUNDER: AbilityData = AbilityData {
 pub struct TerrorbladeSunderValues {
     /// `hit_point_minimum_pct`.
     pub hit_point_minimum_pct: Lv,
-    /// `ignore_minimum_pct_for_enemies`.
-    pub ignore_minimum_pct_for_enemies: Lv,
     /// `ignore_minimum_pct_for_enemies_tooltip`.
     pub ignore_minimum_pct_for_enemies_tooltip: Lv,
     /// `AbilityCooldown`.
@@ -526,10 +523,9 @@ pub const TERRORBLADE_SUNDER_V: TerrorbladeSunderValues = TerrorbladeSunderValue
             "special_bonus_unique_terrorblade_sunder_hp_threshold",
         )],
     ),
-    ignore_minimum_pct_for_enemies: Lv::plain(&TERRORBLADE_SUNDER.values[1]),
-    ignore_minimum_pct_for_enemies_tooltip: Lv::plain(&TERRORBLADE_SUNDER.values[2]),
+    ignore_minimum_pct_for_enemies_tooltip: Lv::plain(&TERRORBLADE_SUNDER.values[1]),
     ability_cooldown: Lv::new(
-        &TERRORBLADE_SUNDER.values[3],
+        &TERRORBLADE_SUNDER.values[2],
         &[R::talent(7, "special_bonus_unique_terrorblade")],
     ),
 };

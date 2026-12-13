@@ -232,7 +232,6 @@ pub const PUCK_WANING_RIFT: AbilityData = AbilityData {
                 Bonus::Add(&[D::of("350")]),
             )],
         ),
-        V::plain("push_pull_enabled", &[D::of("0")]),
         V::with(
             "AbilityCooldown",
             &[D::of("15"), D::of("14"), D::of("13"), D::of("12")],
@@ -253,8 +252,6 @@ pub struct PuckWaningRiftValues {
     pub damage: Lv,
     /// `max_distance`.
     pub max_distance: Lv,
-    /// `push_pull_enabled`.
-    pub push_pull_enabled: Lv,
     /// `AbilityCooldown`.
     pub ability_cooldown: Lv,
 }
@@ -277,9 +274,8 @@ pub const PUCK_WANING_RIFT_V: PuckWaningRiftValues = PuckWaningRiftValues {
         &PUCK_WANING_RIFT.values[3],
         &[R::talent(6, "special_bonus_unique_puck_rift_radius")],
     ),
-    push_pull_enabled: Lv::plain(&PUCK_WANING_RIFT.values[4]),
     ability_cooldown: Lv::new(
-        &PUCK_WANING_RIFT.values[5],
+        &PUCK_WANING_RIFT.values[4],
         &[R::talent(5, "special_bonus_unique_puck_2")],
     ),
 };

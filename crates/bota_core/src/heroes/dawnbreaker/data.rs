@@ -134,10 +134,6 @@ pub const DAWNBREAKER_FIRE_WREATH: AbilityData = AbilityData {
             &[D::of("0")],
             &[("special_bonus_shard", Bonus::Add(&[D::of("35")]))],
         ),
-        V::plain("movespeed_bonus_radius", &[D::of("0")]),
-        V::plain("movespeed_bonus_self_max", &[D::of("0")]),
-        V::plain("movespeed_bonus_ally_max", &[D::of("0")]),
-        V::plain("movespeed_bonus_duration", &[D::of("0")]),
         V::with(
             "immunity_resist",
             &[D::of("0")],
@@ -184,14 +180,6 @@ pub struct DawnbreakerFireWreathValues {
     pub shard_cast_point: Lv,
     /// `shard_movement_penalty`.
     pub shard_movement_penalty: Lv,
-    /// `movespeed_bonus_radius`.
-    pub movespeed_bonus_radius: Lv,
-    /// `movespeed_bonus_self_max`.
-    pub movespeed_bonus_self_max: Lv,
-    /// `movespeed_bonus_ally_max`.
-    pub movespeed_bonus_ally_max: Lv,
-    /// `movespeed_bonus_duration`.
-    pub movespeed_bonus_duration: Lv,
     /// `immunity_resist`.
     pub immunity_resist: Lv,
 }
@@ -227,11 +215,7 @@ pub const DAWNBREAKER_FIRE_WREATH_V: DawnbreakerFireWreathValues = DawnbreakerFi
     turn_rate: Lv::plain(&DAWNBREAKER_FIRE_WREATH.values[14]),
     shard_cast_point: Lv::plain(&DAWNBREAKER_FIRE_WREATH.values[15]),
     shard_movement_penalty: Lv::new(&DAWNBREAKER_FIRE_WREATH.values[16], &[R::Shard]),
-    movespeed_bonus_radius: Lv::plain(&DAWNBREAKER_FIRE_WREATH.values[17]),
-    movespeed_bonus_self_max: Lv::plain(&DAWNBREAKER_FIRE_WREATH.values[18]),
-    movespeed_bonus_ally_max: Lv::plain(&DAWNBREAKER_FIRE_WREATH.values[19]),
-    movespeed_bonus_duration: Lv::plain(&DAWNBREAKER_FIRE_WREATH.values[20]),
-    immunity_resist: Lv::new(&DAWNBREAKER_FIRE_WREATH.values[21], &[R::Shard]),
+    immunity_resist: Lv::new(&DAWNBREAKER_FIRE_WREATH.values[17], &[R::Shard]),
 };
 
 pub const DAWNBREAKER_CELESTIAL_HAMMER: AbilityData = AbilityData {
@@ -469,8 +453,6 @@ pub const DAWNBREAKER_LUMINOSITY: AbilityData = AbilityData {
         ),
         V::plain("proc_cooldown", &[D::of("0")]),
         V::plain("allied_healing_pct", &[D::of("50")]),
-        V::plain("cooldown_reduction", &[D::of("0")]),
-        V::plain("triggered_by_celestial_hammer", &[D::of("0")]),
     ],
     ..AbilityData::DEFAULT
 };
@@ -492,10 +474,6 @@ pub struct DawnbreakerLuminosityValues {
     pub proc_cooldown: Lv,
     /// `allied_healing_pct`.
     pub allied_healing_pct: Lv,
-    /// `cooldown_reduction`.
-    pub cooldown_reduction: Lv,
-    /// `triggered_by_celestial_hammer`.
-    pub triggered_by_celestial_hammer: Lv,
 }
 
 /// The values of [`DAWNBREAKER_LUMINOSITY`].
@@ -519,8 +497,6 @@ pub const DAWNBREAKER_LUMINOSITY_V: DawnbreakerLuminosityValues = DawnbreakerLum
     ),
     proc_cooldown: Lv::plain(&DAWNBREAKER_LUMINOSITY.values[5]),
     allied_healing_pct: Lv::plain(&DAWNBREAKER_LUMINOSITY.values[6]),
-    cooldown_reduction: Lv::plain(&DAWNBREAKER_LUMINOSITY.values[7]),
-    triggered_by_celestial_hammer: Lv::plain(&DAWNBREAKER_LUMINOSITY.values[8]),
 };
 
 pub const DAWNBREAKER_CONVERGE: AbilityData = AbilityData {

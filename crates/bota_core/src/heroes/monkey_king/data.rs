@@ -541,7 +541,6 @@ pub const MONKEY_KING_WUKONGS_COMMAND: AbilityData = AbilityData {
         V::plain("attack_speed_pct", &[D::of("0")]),
         V::plain("damage_pct", &[D::of("0")]),
         V::plain("duration", &[D::of("14")]),
-        V::plain("leadership_time_buffer", &[D::of("0")]),
         V::with(
             "cast_range",
             &[D::of("625")],
@@ -605,8 +604,6 @@ pub struct MonkeyKingWukongsCommandValues {
     pub damage_pct: Lv,
     /// `duration`.
     pub duration: Lv,
-    /// `leadership_time_buffer`.
-    pub leadership_time_buffer: Lv,
     /// `cast_range`.
     pub cast_range: Lv,
     /// `cast_range_scepter`.
@@ -642,16 +639,15 @@ pub const MONKEY_KING_WUKONGS_COMMAND_V: MonkeyKingWukongsCommandValues =
         attack_speed_pct: Lv::plain(&MONKEY_KING_WUKONGS_COMMAND.values[9]),
         damage_pct: Lv::plain(&MONKEY_KING_WUKONGS_COMMAND.values[10]),
         duration: Lv::plain(&MONKEY_KING_WUKONGS_COMMAND.values[11]),
-        leadership_time_buffer: Lv::plain(&MONKEY_KING_WUKONGS_COMMAND.values[12]),
         cast_range: Lv::new(
-            &MONKEY_KING_WUKONGS_COMMAND.values[13],
+            &MONKEY_KING_WUKONGS_COMMAND.values[12],
             &[R::talent(6, "special_bonus_unique_monkey_king_6")],
         ),
-        cast_range_scepter: Lv::new(&MONKEY_KING_WUKONGS_COMMAND.values[14], &[R::Scepter]),
-        outer_attack_buffer: Lv::plain(&MONKEY_KING_WUKONGS_COMMAND.values[15]),
-        cooldown_scepter: Lv::new(&MONKEY_KING_WUKONGS_COMMAND.values[16], &[R::Scepter]),
-        scepter_spawn_interval: Lv::new(&MONKEY_KING_WUKONGS_COMMAND.values[17], &[R::Scepter]),
-        scepter_spawn_duration: Lv::new(&MONKEY_KING_WUKONGS_COMMAND.values[18], &[R::Scepter]),
+        cast_range_scepter: Lv::new(&MONKEY_KING_WUKONGS_COMMAND.values[13], &[R::Scepter]),
+        outer_attack_buffer: Lv::plain(&MONKEY_KING_WUKONGS_COMMAND.values[14]),
+        cooldown_scepter: Lv::new(&MONKEY_KING_WUKONGS_COMMAND.values[15], &[R::Scepter]),
+        scepter_spawn_interval: Lv::new(&MONKEY_KING_WUKONGS_COMMAND.values[16], &[R::Scepter]),
+        scepter_spawn_duration: Lv::new(&MONKEY_KING_WUKONGS_COMMAND.values[17], &[R::Scepter]),
     };
 
 pub const MONKEY_KING_PRIMAL_SPRING_EARLY: AbilityData = AbilityData {

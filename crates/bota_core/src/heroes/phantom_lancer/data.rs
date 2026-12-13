@@ -271,7 +271,6 @@ pub const PHANTOM_LANCER_DOPPELWALK: AbilityData = AbilityData {
         V::plain("illusion_duration", &[D::of("8")]),
         V::plain("illusion_extended_duration", &[D::of("2")]),
         V::plain("illusion_2_amount", &[D::of("1")]),
-        V::plain("hp_missing_per_extra_illusion_pct", &[D::of("0")]),
         V::with(
             "AbilityCooldown",
             &[D::of("22"), D::of("18"), D::of("14"), D::of("10")],
@@ -315,8 +314,6 @@ pub struct PhantomLancerDoppelwalkValues {
     pub illusion_extended_duration: Lv,
     /// `illusion_2_amount`.
     pub illusion_2_amount: Lv,
-    /// `hp_missing_per_extra_illusion_pct`.
-    pub hp_missing_per_extra_illusion_pct: Lv,
     /// `AbilityCooldown`.
     pub ability_cooldown: Lv,
     /// `AbilityCastRange`.
@@ -336,13 +333,12 @@ pub const PHANTOM_LANCER_DOPPELWALK_V: PhantomLancerDoppelwalkValues =
         illusion_duration: Lv::plain(&PHANTOM_LANCER_DOPPELWALK.values[7]),
         illusion_extended_duration: Lv::plain(&PHANTOM_LANCER_DOPPELWALK.values[8]),
         illusion_2_amount: Lv::plain(&PHANTOM_LANCER_DOPPELWALK.values[9]),
-        hp_missing_per_extra_illusion_pct: Lv::plain(&PHANTOM_LANCER_DOPPELWALK.values[10]),
         ability_cooldown: Lv::new(
-            &PHANTOM_LANCER_DOPPELWALK.values[11],
+            &PHANTOM_LANCER_DOPPELWALK.values[10],
             &[R::talent(7, "special_bonus_unique_phantom_lancer_4")],
         ),
         ability_cast_range: Lv::new(
-            &PHANTOM_LANCER_DOPPELWALK.values[12],
+            &PHANTOM_LANCER_DOPPELWALK.values[11],
             &[R::talent(
                 0,
                 "special_bonus_unique_phantom_lancer_doppelwalk_cast_range",

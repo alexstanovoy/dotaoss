@@ -410,7 +410,6 @@ pub const LONE_DRUID_TRUE_FORM: AbilityData = AbilityData {
             )],
         ),
         V::plain("transformation_time", &[D::of("1.933")]),
-        V::plain("transform_bear", &[D::of("0")]),
         V::with(
             "bonus_slow_resistance",
             &[D::of("0")],
@@ -451,7 +450,7 @@ pub const LONE_DRUID_TRUE_FORM_V: LoneDruidTrueFormValues = LoneDruidTrueFormVal
     ),
     transformation_time: Lv::plain(&LONE_DRUID_TRUE_FORM.values[4]),
     bonus_slow_resistance: Lv::new(
-        &LONE_DRUID_TRUE_FORM.values[6],
+        &LONE_DRUID_TRUE_FORM.values[5],
         &[R::talent(7, "special_bonus_unique_lone_druid_8")],
     ),
 };

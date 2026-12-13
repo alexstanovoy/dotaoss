@@ -375,8 +375,6 @@ pub const URSA_ENRAGE: AbilityData = AbilityData {
         ),
         V::plain("duration", &[D::of("4"), D::of("4.5"), D::of("5")]),
         V::plain_aoe("aoe_radius", &[D::of("0")]),
-        V::plain("damage_increase", &[D::of("0")]),
-        V::plain("damage_increase_duration", &[D::of("0")]),
     ],
     ..AbilityData::DEFAULT
 };
@@ -394,10 +392,6 @@ pub struct UrsaEnrageValues {
     pub duration: Lv,
     /// `aoe_radius`.
     pub aoe_radius: Lv,
-    /// `damage_increase`.
-    pub damage_increase: Lv,
-    /// `damage_increase_duration`.
-    pub damage_increase_duration: Lv,
 }
 
 /// The values of [`URSA_ENRAGE`].
@@ -410,8 +404,6 @@ pub const URSA_ENRAGE_V: UrsaEnrageValues = UrsaEnrageValues {
     ),
     duration: Lv::plain(&URSA_ENRAGE.values[3]),
     aoe_radius: Lv::plain(&URSA_ENRAGE.values[4]),
-    damage_increase: Lv::plain(&URSA_ENRAGE.values[5]),
-    damage_increase_duration: Lv::plain(&URSA_ENRAGE.values[6]),
 };
 
 /// Every slotted ability row for `npc_dota_hero_ursa`.

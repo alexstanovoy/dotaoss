@@ -193,7 +193,6 @@ pub const BROODMOTHER_SPIN_WEB: AbilityData = AbilityData {
             )],
         ),
         V::plain("bonus_turn_rate", &[D::of("0.2")]),
-        V::plain("degen", &[D::of("0")]),
         V::with(
             "break_move_cap",
             &[D::of("0")],
@@ -225,8 +224,6 @@ pub struct BroodmotherSpinWebValues {
     pub ability_charge_restore_time: Lv,
     /// `bonus_turn_rate`.
     pub bonus_turn_rate: Lv,
-    /// `degen`.
-    pub degen: Lv,
     /// `break_move_cap`.
     pub break_move_cap: Lv,
     /// `AbilityCharges`.
@@ -247,12 +244,11 @@ pub const BROODMOTHER_SPIN_WEB_V: BroodmotherSpinWebValues = BroodmotherSpinWebV
         &[R::talent(5, "special_bonus_unique_broodmother_5")],
     ),
     bonus_turn_rate: Lv::plain(&BROODMOTHER_SPIN_WEB.values[5]),
-    degen: Lv::plain(&BROODMOTHER_SPIN_WEB.values[6]),
     break_move_cap: Lv::new(
-        &BROODMOTHER_SPIN_WEB.values[7],
+        &BROODMOTHER_SPIN_WEB.values[6],
         &[R::talent(6, "special_bonus_unique_broodmother_web_speed")],
     ),
-    ability_charges: Lv::plain(&BROODMOTHER_SPIN_WEB.values[8]),
+    ability_charges: Lv::plain(&BROODMOTHER_SPIN_WEB.values[7]),
 };
 
 pub const BROODMOTHER_INCAPACITATING_BITE: AbilityData = AbilityData {
