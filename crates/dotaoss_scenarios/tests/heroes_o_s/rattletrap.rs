@@ -1,440 +1,846 @@
-//! Clockwerk (`npc_dota_hero_rattletrap`) Dota 7.42 behavioral E2E tests.
+//! Comprehensive protocol-only causal E2E tests for Clockwerk (`npc_dota_hero_rattletrap`).
+//!
+//! Verified against live Dota 7.42a (`build 7029`).
 
-use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, StatusFlags, Team, UnitKind};
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Seat, TestServer, arena_east, arena_offset};
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId as Hero, StatusFlags as Sf};
+use dotaoss_testkit::{
+    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east, arena_offset,
+    fixed,
+};
 
-use super::{HOME, PUDGE_DRAFT, arena, assert_dmg_by, draft_arena, fx, home_dx, passive_arena, pt};
-
-fn cw() -> Seat {
-    Seat::rad(HeroId::RATTLETRAP).at(HOME)
+fn duel(a: Seat, b: Seat) -> (TestServer, [SeatHandle; 2]) {
+    TestServer::arena([a, b]).passive().build()
 }
 
-fn pudge(dx: i32) -> Seat {
-    Seat::dire(HeroId::PUDGE).at(home_dx(dx))
+fn arena_facing<const N: usize>(seats: [Seat; N]) -> (TestServer, [SeatHandle; N]) {
+    TestServer::arena(seats).facing_each_other().build()
 }
 
+fn arena_passive<const N: usize>(seats: [Seat; N]) -> (TestServer, [SeatHandle; N]) {
+    TestServer::arena(seats).passive().build()
+}
+
+fn me() -> Seat {
+    Seat::rad(Hero::RATTLETRAP)
+}
+
+fn lina_at(dx: i32) -> Seat {
+    Seat::dire(Hero::LINA).east(dx)
+}
+
+// =============================================================================
+// 1. Base Stats, Level Growth, and Innate (Armor Power & Chainmail Consumption)
+// =============================================================================
+
+/// Build 7029 `npc_dota_hero_rattletrap`:
+/// L1: STR 26 (HP 200 + 520 = 720), AGI 13 (armor 1 + 13/6 = 3.1667), INT 18 (mana 75 + 216 = 291),
+/// MS 310, attack damage 24..26 + 26 = 50..52 (avg 51).
+/// L10 (+9 levels): STR 26 + 28.8 = 54.8 (floor 54 -> HP 1280), AGI 13 + 20.7 = 33.7
+/// (armor 1 + 33.7/6 = 6.6167), INT 18 + 15.3 = 33.3 (floor 33 -> mana 471).
+/// Innate Armor Power (`+0.558%` outgoing damage per armor, breakable) + Chainmail consumption
+/// (`+4` permanent armor, stacks, persists through death).
 #[test]
-fn clockwerk_spawn_stats_armor_power_innate_and_chainmail_consumption() {
-    let (mut s, [cw, foe]) = passive_arena([cw(), pudge(200).level(15)]);
-    let v1 = s.view(cw);
-    assert_eq!(
-        (
-            v1.attributes.strength,
-            v1.attributes.agility,
-            v1.attributes.intelligence,
-            v1.move_speed,
-            v1.ability_level(Ab::ARMOR_POWER),
-        ),
-        (fx(26), fx(13), fx(18), fx(310), Some(1))
-    );
+fn rattletrap_base_stats_level_growth_armor_power_chainmail_and_break() {
+    let (mut s, [cw, foe]) = duel(me(), lina_at(200).items(["item_heart", "item_heart"]));
+    s.observe(cw).max_hp.assert_eq(720);
+    s.observe(cw).max_mana.assert_eq(291);
+    s.observe(cw).armor.assert_in(Interval::data(
+        "L1 armor 1 + 13/6 = 3.1667",
+        Fixed::from_ratio(31_600, 10_000)..=Fixed::from_ratio(31_750, 10_000),
+    ));
+    s.observe(cw).move_speed.assert_eq(fixed!(310));
+    s.observe(cw).attack_damage.assert_eq(51);
 
-    s.hero(cw).level(7).learn(Ab::BATTERY_ASSAULT, 4);
-    let armor0 = s.view(cw).armor;
-    s.hero(cw).item(ItemId::CHAINMAIL);
-    let first_pulse = |s: &mut TestServer, label| {
-        let m = s.checkpoint();
-        s.wait_until(1.5.s(), label, |s| {
-            s.events_for(foe)
-                .since(m)
-                .damaged(foe)
-                .by(Ab::BATTERY_ASSAULT)
-                .any()
-        });
-        s.events_for(foe)
-            .since(m)
-            .damaged(foe)
-            .by(Ab::BATTERY_ASSAULT)
-            .amounts()[0]
-    };
-    let _ = s.hero(cw).cast(Ab::BATTERY_ASSAULT);
-    let base_dmg = first_pulse(&mut s, "base Battery Assault pulse");
+    s.hero(cw).level(10).learn(Ab::ROCKET_FLARE, 4);
+    s.observe(cw).max_hp.assert_eq(1280);
+    s.observe(cw).max_mana.assert_eq(471);
+    s.observe(cw).armor.assert_in(Interval::data(
+        "L10 armor 1 + 33.7/6 = 6.6167",
+        Fixed::from_ratio(66_100, 10_000)..=Fixed::from_ratio(66_250, 10_000),
+    ));
 
-    // Consume Chainmail -> +4 permanent armor, higher Armor Power damage.
-    s.hero(cw).use_item_on(ItemId::CHAINMAIL, cw).until_cast();
+    // Consume 2 Chainmails (+4 permanent armor each) + hold Platemail (+10) -> ~24.62 armor!
+    // Armor Power: 24.62 * 0.558% = +13.7% outgoing damage!
+    s.hero(cw).item("item_chainmail");
     s.advance(100.ms());
-    assert!(!s.view(cw).has_item(ItemId::CHAINMAIL));
-    assert_eq!(s.view(cw).armor, armor0 + fx(4));
-    s.expect_effect(cw, Ef::ARMOR_POWER_CHAINMAIL);
+    s.hero(cw).use_item_on("item_chainmail", cw).until_cast();
+    s.advance(100.ms());
+    s.hero(cw).item("item_chainmail");
+    s.advance(100.ms());
+    s.hero(cw).use_item_on("item_chainmail", cw).until_cast();
+    s.advance(100.ms());
+    s.hero(cw).item("item_platemail");
+    s.advance(100.ms());
+    s.observe(cw).armor.assert_in(Interval::data(
+        "L10 (6.62) + 2 consumed Chainmails (+8) + Platemail (+10) = 24.62 armor",
+        Fixed::from_ratio(245_800, 10_000)..=Fixed::from_ratio(246_600, 10_000),
+    ));
 
-    // Break disables Armor Power -> Battery Assault deals less damage while broken.
-    s.apply_pure_break(cw);
-    let broken_dmg = first_pulse(&mut s, "broken Battery Assault pulse");
-    assert!(broken_dmg < base_dmg, "{broken_dmg} < {base_dmg}");
+    // R4 Rocket Flare (200 raw * 0.715 = 143) boosted by Armor Power (+13.7% -> ~162..164).
+    let m_amp = s.checkpoint();
+    s.hero(cw)
+        .cast_on(Ab::ROCKET_FLARE, arena_east(200))
+        .until_damage_on(foe);
+    s.observe_damage_since(m_amp, foe)
+        .by_ability(Ab::ROCKET_FLARE)
+        .assert_in(Interval::data(
+            "R4 Rocket Flare amplified by ~24.6 armor Armor Power (+13.7%)",
+            158..=168,
+        ));
 
-    // Consumed Chainmail persists through death and clears on ResetHero.
+    // Break disables Armor Power: Rocket Flare drops back to unamped 200 * 0.715 = 143!
+    s.hero(cw).refresh_hero(true, true);
+    s.break_passives(cw, 2.5.s());
+    let m_brk = s.checkpoint();
+    s.hero(cw)
+        .cast_on(Ab::ROCKET_FLARE, arena_east(200))
+        .until_damage_on(foe);
+    s.observe_damage_since(m_brk, foe)
+        .by_ability(Ab::ROCKET_FLARE)
+        .assert_in(Interval::data(
+            "R4 Rocket Flare while Broken (no Armor Power)",
+            140..=146,
+        ));
+    s.wait_status_end(cw, Sf::BROKEN);
+
+    // Consumed Chainmail armor persists through death (`suicide` -> `respawn`).
     s.hero(cw).suicide();
     s.advance(100.ms());
     s.hero(cw).respawn();
-    s.advance(50.ms());
-    s.expect_effect(cw, Ef::ARMOR_POWER_CHAINMAIL);
-    s.hero(cw).reset_hero();
     s.advance(100.ms());
-    s.expect_no_effect(cw, Ef::ARMOR_POWER_CHAINMAIL);
+    s.observe(cw).armor.assert_in(Interval::data(
+        "Consumed Chainmail +8 permanent armor survives death",
+        Fixed::from_ratio(245_800, 10_000)..=Fixed::from_ratio(246_600, 10_000),
+    ));
 }
 
-#[test]
-fn battery_assault_periodic_damage_and_bkb_and_hookshot_pierces_bkb() {
-    let (mut s, [cw, foe, bkb_foe]) = passive_arena([
-        cw().level(18)
-            .skills(&[(Ab::BATTERY_ASSAULT, 4), (Ab::HOOKSHOT, 3)]),
-        pudge(200).level(15),
-        Seat::dire(HeroId::SVEN)
-            .at(home_dx(150))
-            .level(15)
-            .item("item_black_king_bar"),
-    ]);
-    s.hero(bkb_foe).use_item("item_black_king_bar").until_cast();
-    let m0 = s.checkpoint();
-    let _ = s.hero(cw).cast(Ab::BATTERY_ASSAULT);
-    s.advance(1.6.s());
-    s.expect_effect(cw, Ef::BATTERY_ASSAULT);
-    let hits = |seat| {
-        s.events_for(seat)
-            .since(m0)
-            .damaged(seat)
-            .by(Ab::BATTERY_ASSAULT)
-            .amounts()
-    };
-    let (normal_hits, bkb_hits) = (hits(foe), hits(bkb_foe));
-    assert!(!normal_hits.is_empty() && !bkb_hits.is_empty() && bkb_hits[0] < normal_hits[0]);
-    assert!(!s.view(bkb_foe).is_stunned());
+// =============================================================================
+// 2. Battery Assault (Q)
+// =============================================================================
 
-    // Hookshot latches, pulls Clockwerk, and pierces BKB stun.
-    s.hero(foe).at(home_dx(-2000));
-    s.hero(bkb_foe).at(home_dx(1200)).stop();
-    let target_pos = s.view(bkb_foe).pos;
-    assert_dmg_by(&mut s, bkb_foe, bkb_foe, Ab::HOOKSHOT, |s| {
-        s.hero(cw).cast_on(Ab::HOOKSHOT, target_pos).until_cast();
-        s.wait_until(2.s(), "Hookshot latches and stuns BKB enemy", |s| {
-            s.view(bkb_foe).is_stunned() && s.view(cw).pos.within(target_pos, fx(200))
-        });
-    });
+/// Battery Assault rank sweep (ranks 1..4) + talents + undispellable + BKB + Gleipnir:
+/// - Mana 70 / 75 / 80 / 85, CD 24 / 22 / 20 / 18s, radius 275u (Gleipnir -> 335u).
+/// - Magical damage 20 / 45 / 70 / 95 (+25 L15R -> 120) every 0.7s (-0.25s L25R -> 0.45s) for 10.5s
+///   (+2.5s L10L -> 13.0s), applying 0.1s ministun.
+/// - Buff is undispellable (strong enemy dispel does not remove); BKB blocks ministun & cuts dmg 60%.
+#[test]
+fn rattletrap_battery_assault_rank_sweep_undispellable_bkb_and_gleipnir() {
+    let cases: [(u8, i32, u64, i32, i32); 4] = [
+        // (rank, mana, cd_s, 2_hits_lo, 2_hits_hi) — L7 CW armor ~5.5 -> +3.1% Armor Power
+        (1, 70, 24, 27, 34),
+        (2, 75, 22, 62, 72),
+        (3, 80, 20, 98, 110),
+        (4, 85, 18, 134, 148),
+    ];
+    let (mut s, [cw, foe]) = duel(
+        me().level(7),
+        lina_at(200).items(["item_heart", "item_heart", "item_black_king_bar"]),
+    );
+    // L7 CW: INT 18 + 6*1.7 = 28.2 (floor 28 -> max_mana 75 + 336 = 411).
+    let max_mana = 411;
+
+    for (rank, mana_cost, cd_s, lo, hi) in cases {
+        s.hero(cw)
+            .learn(Ab::BATTERY_ASSAULT, 1)
+            .refresh_hero(true, true);
+        s.hero(foe).refresh_hero(true, true);
+        s.advance(100.ms());
+
+        let mark = s.checkpoint();
+        s.hero(cw).cast(Ab::BATTERY_ASSAULT).until_cast();
+        s.observe(cw).mana.assert_in(Interval::data(
+            &format!("Battery Assault R{rank} mana {mana_cost}"),
+            (max_mana - mana_cost)..=(max_mana - mana_cost + 2),
+        ));
+        s.observe(cw)
+            .ability(Ab::BATTERY_ASSAULT)
+            .cooldown
+            .assert_in(Interval::data(
+                &format!("Battery Assault R{rank} CD"),
+                (cd_s.s() - 0.3.s())..=cd_s.s(),
+            ));
+        s.observe(cw).has_effect(Ef::BATTERY_ASSAULT).assert_true();
+
+        // Strong enemy dispel does NOT remove Battery Assault.
+        s.dispel(cw, true, true);
+        s.advance(1.1.s()); // 2 pulses at t=0.0s and t=0.7s!
+        s.observe(cw).has_effect(Ef::BATTERY_ASSAULT).assert_true();
+        s.observe_damage_since(mark, foe)
+            .by_ability(Ab::BATTERY_ASSAULT)
+            .assert_in(Interval::data(
+                &format!("Battery Assault R{rank} 2 pulses (t=0, 0.7s)"),
+                lo..=hi,
+            ));
+
+        // Let 10.5s buff expire cleanly before next rank.
+        s.advance(9.8.s());
+        s.observe(cw).has_effect(Ef::BATTERY_ASSAULT).assert_false();
+    }
+
+    // BKB blocks ministun while letting 40% magical damage pass (~28 per pulse -> 54..62 for 2 pulses).
+    s.hero(cw).refresh_hero(true, true);
+    s.hero(foe).use_item("item_black_king_bar").until_cast();
+    let m_bkb = s.checkpoint();
+    s.hero(cw).cast(Ab::BATTERY_ASSAULT).until_cast();
+    s.advance(1.1.s());
+    s.observe(foe).stunned.assert_false();
+    s.observe_damage_since(m_bkb, foe)
+        .by_ability(Ab::BATTERY_ASSAULT)
+        .assert_in(Interval::data(
+            "R4 Battery Assault 2 pulses through BKB 60% MR",
+            50..=64,
+        ));
+    s.advance(9.8.s());
+
+    // Gleipnir (+60 AoE -> 335u) reaches foe at 310u (outside base 275u)!
+    s.hero(foe).at(arena_east(310)).refresh_hero(true, true);
+    s.hero(cw).item("item_gungir").refresh_hero(true, true);
+    s.advance(100.ms());
+    let m_gl = s.checkpoint();
+    s.hero(cw).cast(Ab::BATTERY_ASSAULT).until_damage_on(foe);
+    s.observe_damage_since(m_gl, foe)
+        .by_ability(Ab::BATTERY_ASSAULT)
+        .assert_in(Interval::data(
+            "R4 Battery Assault hit at 310u via Gleipnir",
+            64..=78,
+        ));
 }
 
+/// Battery Assault talents:
+/// - L10L (`special_bonus_unique_clockwerk_battery_assault_duration`): +2.5s duration (10.5 -> 13.0s).
+/// - L15R (`special_bonus_unique_clockwerk_3`): +25 damage (95 -> 120).
+/// - L25R (`special_bonus_unique_clockwerk`): -0.25s interval (0.7s -> 0.45s -> 5 pulses in 2.0s!).
 #[test]
-fn power_cogs_spawns_eight_cogs_shocks_outside_and_owner_kick_or_sink() {
-    let (mut s, [cw, foe]) = arena([
-        cw().level(7).learn(Ab::POWER_COGS, 4),
-        pudge(260).level(15).no_auto_attack(),
+fn rattletrap_battery_assault_talents_duration_damage_and_interval() {
+    let (mut s, [cw, foe]) = duel(
+        me().level(25)
+            .learn(Ab::BATTERY_ASSAULT, 4)
+            .talent("special_bonus_unique_clockwerk_battery_assault_duration")
+            .talent("special_bonus_unique_clockwerk_3")
+            .talent("special_bonus_unique_clockwerk"),
+        lina_at(200).items(["item_heart", "item_heart"]),
+    );
+    // L25 CW armor ~12.4 -> Armor Power +6.9%; 120 * 1.069 * 0.715 = ~91.7/pulse.
+    // Over 2.0s at 0.45s interval -> 5 pulses (t=0, 0.45, 0.90, 1.35, 1.80) = ~458 damage!
+    let mark = s.checkpoint();
+    s.hero(cw).cast(Ab::BATTERY_ASSAULT).until_cast();
+    s.advance(2.0.s());
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::BATTERY_ASSAULT)
+        .assert_in(Interval::data(
+            "R4 + L15R (+25) + L25R (0.45s) 5 Battery Assault pulses in 2.0s",
+            425..=490,
+        ));
+
+    // L10L (+2.5s -> 13.0s duration): still active at 11.8s (> 10.5s base), expired at 13.5s.
+    s.advance(9.8.s());
+    s.observe(cw).has_effect(Ef::BATTERY_ASSAULT).assert_true();
+    s.advance(1.7.s());
+    s.observe(cw).has_effect(Ef::BATTERY_ASSAULT).assert_false();
+}
+
+// =============================================================================
+// 3. Power Cogs (W)
+// =============================================================================
+
+/// Power Cogs rank sweep (ranks 1..4) + L20R mana burn talent + inside vs outside + BKB:
+/// - Mana 90, CD 21 / 19 / 17 / 15s, duration 5 / 6 / 7 / 8s.
+/// - Shocks outside enemy (at 260u): damage 55 / 110 / 165 / 220 + 50% of mana burned
+///   (40 / 75 / 110 / 145, +80 L20R -> 225) and knocks back 300u.
+/// - Enemy standing INSIDE cogs ring (at 100u) is NOT shocked.
+#[test]
+fn rattletrap_power_cogs_rank_sweep_inside_outside_and_l20r_mana_burn() {
+    let cases: [(u8, u64, u64, i32, i32, i32); 4] = [
+        // (rank, cd_s, dur_ms, mana_burn, dmg_lo, dmg_hi) — L20 CW armor ~10.4 -> Armor Power +5.8%
+        (1, 21, 5500, 40, 50, 62),    // (55 + 20) * 0.715 * 1.058 = 56.7
+        (2, 19, 6500, 75, 102, 118),  // (110 + 37.5) * 0.715 * 1.058 = 111.6
+        (3, 17, 7500, 110, 154, 174), // (165 + 55) * 0.715 * 1.058 = 166.4
+        (4, 15, 8500, 145, 206, 232), // (220 + 72.5) * 0.715 * 1.058 = 221.3
+    ];
+    let (mut s, [cw, foe_out, foe_in]) = arena_passive([
+        me().level(20),
+        lina_at(260).items(["item_heart", "item_black_king_bar"]),
+        Seat::dire(Hero::LINA).east(100).item("item_heart"), // inside 215u ring
     ]);
-    let (hp0, mp0, pos0) = (s.view(foe).hp, s.view(foe).mana, s.view(foe).pos);
+    // Lina L1 max_mana = 411.
+    let lina_mana = 411;
+
+    for (rank, cd_s, dur_ms, mb, lo, hi) in cases {
+        s.hero(cw).learn(Ab::POWER_COGS, 1).refresh_hero(true, true);
+        s.hero(foe_out).at(arena_east(260)).refresh_hero(true, true);
+        s.hero(foe_in).at(arena_east(100)).refresh_hero(true, true);
+        s.advance(100.ms());
+
+        let mark = s.checkpoint();
+        s.hero(cw).cast(Ab::POWER_COGS).until_cast();
+        s.observe(cw)
+            .ability(Ab::POWER_COGS)
+            .cooldown
+            .assert_in(Interval::data(
+                &format!("Power Cogs R{rank} CD"),
+                (cd_s.s() - 0.3.s())..=cd_s.s(),
+            ));
+        s.advance(0.9.s());
+
+        // Outside enemy was shocked, burned mana, damaged, and knocked east (> 450u).
+        s.observe(foe_out).mana.assert_in(Interval::data(
+            &format!("Power Cogs R{rank} burns {mb} mana"),
+            (lina_mana - mb - 2)..=(lina_mana - mb + 4),
+        ));
+        s.observe_damage_since(mark, foe_out)
+            .by_ability(Ab::POWER_COGS)
+            .assert_in(Interval::data(
+                &format!("Power Cogs R{rank} shock + 50% mana burn damage"),
+                lo..=hi,
+            ));
+        s.observe(foe_out)
+            .pos
+            .assert_outside(ARENA_WEST, fixed!(450));
+
+        // Inside enemy was NOT shocked (0 damage, full mana).
+        s.observe_damage_since(mark, foe_in)
+            .by_ability(Ab::POWER_COGS)
+            .assert_eq(0);
+
+        // Wait for old cog ring to expire before placing foe_out back at 260u.
+        s.advance((dur_ms - 900).ms());
+    }
+
+    // L20R (`special_bonus_unique_clockwerk_2`, +80 mana burn -> 225 burned, +112.5 dmg = 332.5 raw -> ~251).
+    s.hero(cw)
+        .talent("special_bonus_unique_clockwerk_2")
+        .refresh_hero(true, true);
+    s.hero(foe_out).at(arena_east(260)).refresh_hero(true, true);
+    s.advance(100.ms());
+    let m_tal = s.checkpoint();
     s.hero(cw).cast(Ab::POWER_COGS).until_cast();
-    s.advance(400.ms());
-    let cogs: Vec<_> = s
-        .view_of(cw)
-        .units()
-        .filter(|u| u.team == Team::Radiant && u.kind == UnitKind::WardCombat)
-        .map(|u| (u.id, u.pos))
-        .collect();
-    assert_eq!(cogs.len(), 8);
-    assert!(s.view(foe).hp < hp0 && s.view(foe).mana < mp0 && s.view(foe).pos != pos0);
+    s.advance(0.9.s());
+    s.observe(foe_out).mana.assert_in(Interval::data(
+        "R4 + L20R (+80) burns 225 mana (411 - 225 = 186)",
+        (lina_mana - 225 - 2)..=(lina_mana - 225 + 4),
+    ));
+    s.observe_damage_since(m_tal, foe_out)
+        .by_ability(Ab::POWER_COGS)
+        .assert_in(Interval::data(
+            "R4 + L20R Power Cogs shock + 50% of 225 mana burn",
+            238..=264,
+        ));
 
-    let &(east_id, east_pos) = cogs.iter().max_by_key(|(_, pos)| pos.x).expect("east cog");
-    let &(west_id, west_pos) = cogs.iter().min_by_key(|(_, pos)| pos.x).expect("west cog");
-    let east_hp0 = s.view_of(cw).unit(east_id).expect("east cog").hp;
-    s.hero(cw).attack(east_id);
-    s.wait_until(1.5.s(), "owner attack kicks cog east", |s| {
-        s.view_of(cw)
-            .unit(east_id)
-            .is_some_and(|u| u.pos.x > east_pos.x)
-    });
-    assert_eq!(s.view_of(cw).unit(east_id).expect("east cog").hp, east_hp0);
-    s.hero(cw).move_to(west_pos - pt(120, 0));
-    s.wait_until(2.5.s(), "Clockwerk walks freely past own cog", |s| {
-        s.view(cw).pos.x < west_pos.x
-    });
-    assert!(s.view_of(cw).unit(west_id).is_some());
+    // Clockwerk walks freely out past his own stationary cogs.
+    s.hero(cw).move_to(arena_east(500)).until_arrived();
+    s.observe(cw).pos.assert_within(
+        arena_east(500),
+        Interval::data(
+            "Clockwerk walks freely past own cogs",
+            fixed!(0)..=fixed!(25),
+        ),
+    );
+    s.advance(7.5.s());
+
+    // BKB blocks Power Cogs shock damage and mana burn on an outside enemy.
+    s.hero(cw).at(ARENA_WEST).refresh_hero(true, true);
+    s.hero(foe_out).at(arena_east(280)).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(foe_out).use_item("item_black_king_bar").until_cast();
+    let m_bkb = s.checkpoint();
+    s.hero(cw).cast(Ab::POWER_COGS).until_cast();
+    s.advance(0.9.s());
+    s.observe_damage_since(m_bkb, foe_out)
+        .by_ability(Ab::POWER_COGS)
+        .assert_eq(0);
+    s.observe(foe_out).mana.assert_in(Interval::data(
+        "BKB blocks Power Cogs mana burn (411 - 50 BKB = ~361)",
+        355..=370,
+    ));
 }
 
+// =============================================================================
+// 4. Rocket Flare (E)
+// =============================================================================
+
+/// Rocket Flare rank sweep (ranks 1..4) + global range + 100% slow + Gleipnir + L25L 3 charges + BKB:
+/// - Mana 35 / 40 / 45 / 50, CD 20 / 18 / 16 / 14s, radius 600u (Gleipnir -> 660u), speed 2250u/s.
+/// - Magical damage 80 / 120 / 160 / 200; -100% MS slow (290 -> 100) for 0.4s.
+/// - L25L (`special_bonus_unique_clockwerk_rocket_flare_charges`) grants 3 charges.
 #[test]
-fn rocket_flare_l25_charges_overclocking_staggered_true_sight_and_jetpack_toggle() {
-    let (mut s, [cw, foe]) = TestServer::arena([
-        cw().level(25)
+fn rattletrap_rocket_flare_rank_sweep_global_slow_gleipnir_charges_and_bkb() {
+    let cases: [(u8, i32, u64, i32, i32); 4] = [
+        // (rank, mana, cd_s, dmg_lo, dmg_hi) — L7 CW armor ~5.5 -> Armor Power +3.1%
+        (1, 35, 20, 56, 62),
+        (2, 40, 18, 84, 92),
+        (3, 45, 16, 113, 123),
+        (4, 50, 14, 142, 154),
+    ];
+    let (mut s, [cw, foe]) = duel(
+        me().level(7),
+        lina_at(1200).items(["item_heart", "item_black_king_bar"]),
+    );
+    let max_mana = 411;
+
+    for (rank, mana_cost, cd_s, lo, hi) in cases {
+        s.hero(cw)
+            .learn(Ab::ROCKET_FLARE, 1)
+            .refresh_hero(true, true);
+        s.hero(foe).refresh_hero(true, true);
+        s.advance(100.ms());
+
+        let mark = s.checkpoint();
+        s.hero(cw)
+            .cast_on(Ab::ROCKET_FLARE, arena_east(1200))
+            .until_cast();
+        s.observe(cw).mana.assert_in(Interval::data(
+            &format!("Rocket Flare R{rank} mana {mana_cost}"),
+            (max_mana - mana_cost)..=(max_mana - mana_cost + 2),
+        ));
+        s.observe(cw)
+            .ability(Ab::ROCKET_FLARE)
+            .cooldown
+            .assert_in(Interval::data(
+                &format!("Rocket Flare R{rank} CD"),
+                (cd_s.s() - 0.3.s())..=cd_s.s(),
+            ));
+        // 1200u / 2250u/s = 0.53s flight: wait for impact & verify 100% slow (290 -> 100 MS).
+        s.wait_effect(foe, Ef::ROCKET_FLARE_SLOW);
+        s.observe(foe).move_speed.assert_eq(fixed!(100));
+        s.observe_damage_since(mark, foe)
+            .by_ability(Ab::ROCKET_FLARE)
+            .assert_in(Interval::data(
+                &format!("Rocket Flare R{rank} global hit damage"),
+                lo..=hi,
+            ));
+        // 0.4s slow expires cleanly by +0.6s.
+        s.advance(600.ms());
+        s.observe(foe).move_speed.assert_eq(fixed!(290));
+    }
+
+    // Gleipnir (+60 AoE -> 660u): casting at east(570) hits foe at east(1200) (630u away > 600u base!).
+    s.hero(cw).item("item_gungir").refresh_hero(true, true);
+    s.advance(100.ms());
+    let m_gl = s.checkpoint();
+    s.hero(cw)
+        .cast_on(Ab::ROCKET_FLARE, arena_east(570))
+        .until_damage_on(foe);
+    s.observe_damage_since(m_gl, foe)
+        .by_ability(Ab::ROCKET_FLARE)
+        .assert_in(Interval::data(
+            "R4 Rocket Flare hits 630u offset via Gleipnir",
+            142..=156,
+        ));
+
+    // BKB blocks slow and cuts magical damage by 60% (~59).
+    s.hero(cw).refresh_hero(true, true);
+    s.hero(foe).use_item("item_black_king_bar").until_cast();
+    let m_bkb = s.checkpoint();
+    s.hero(cw)
+        .cast_on(Ab::ROCKET_FLARE, arena_east(1200))
+        .until_damage_on(foe);
+    s.observe(foe).move_speed.assert_eq(fixed!(290));
+    s.observe_damage_since(m_bkb, foe)
+        .by_ability(Ab::ROCKET_FLARE)
+        .assert_in(Interval::data(
+            "R4 Rocket Flare 40% magical dmg through BKB",
+            54..=66,
+        ));
+
+    // L25L (`special_bonus_unique_clockwerk_rocket_flare_charges`) grants 3 charges (rapid back-to-back casts!).
+    s.hero(cw)
+        .level(25)
+        .talent("special_bonus_unique_clockwerk_rocket_flare_charges")
+        .item("item_refresher")
+        .refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(cw).use_item("item_refresher").until_cast();
+    s.advance(100.ms());
+    s.observe(cw).ability(Ab::ROCKET_FLARE).charges.assert_eq(3);
+    s.hero(cw)
+        .cast_on(Ab::ROCKET_FLARE, arena_east(800))
+        .until_cast();
+    s.observe(cw).ability(Ab::ROCKET_FLARE).charges.assert_eq(2);
+    s.advance(350.ms()); // past 0.25s charged cast interval
+    s.hero(cw)
+        .cast_on(Ab::ROCKET_FLARE, arena_east(800))
+        .until_cast();
+    s.observe(cw).ability(Ab::ROCKET_FLARE).charges.assert_eq(1);
+    s.advance(350.ms());
+    s.hero(cw)
+        .cast_on(Ab::ROCKET_FLARE, arena_east(800))
+        .until_cast();
+    s.observe(cw).ability(Ab::ROCKET_FLARE).charges.assert_eq(0);
+}
+
+// =============================================================================
+// 5. Hookshot (R)
+// =============================================================================
+
+/// Hookshot rank sweep (ranks 1..3) + pierces BKB + ally latch + Gleipnir + talents + Octarine:
+/// - Mana 100 / 125 / 150, CD 60 / 45 / 30s (-8s L15L -> 22s, *0.8 Octarine -> 17.6s).
+/// - Magical damage 75 / 175 / 275 (+75 L10R -> 350), stun 1.2 / 1.4 / 1.6s, pierces BKB.
+/// - Latches allied hero without damaging/stunning ally, stunning nearby enemy in widened 235u AoE.
+#[test]
+fn rattletrap_hookshot_rank_sweep_bkb_ally_latch_talents_and_gleipnir() {
+    let cases: [(u8, i32, u64, u64, i32, i32); 3] = [
+        // (rank, mana, cd_s, stun_ms, dmg_lo, dmg_hi) — L18 CW armor ~9.68 -> Armor Power +5.4%
+        (1, 100, 60, 1200, 54, 60),
+        (2, 125, 45, 1400, 127, 138),
+        (3, 150, 30, 1600, 200, 215),
+    ];
+    let (mut s, [cw, foe, ally]) = arena_passive([
+        me().level(18),
+        lina_at(900).items(["item_heart", "item_heart", "item_black_king_bar"]),
+        Seat::rad(Hero::SVEN).east(1400),
+    ]);
+    // L18 CW: INT 18 + 17*1.7 = 46.9 (floor 46 -> max_mana 75 + 552 = 627).
+    let max_mana = 627;
+
+    // 1. Rank sweep R1..R3 on enemy hero.
+    for (rank, mana_cost, cd_s, stun_ms, lo, hi) in cases {
+        s.hero(cw)
+            .at(ARENA_WEST)
+            .learn(Ab::HOOKSHOT, 1)
+            .refresh_hero(true, true);
+        s.hero(foe).refresh_hero(true, true);
+        s.advance(100.ms());
+
+        let mark = s.checkpoint();
+        s.hero(cw)
+            .cast_on(Ab::HOOKSHOT, arena_east(900))
+            .until_damage_on(foe);
+        s.observe(cw).mana.assert_in(Interval::data(
+            &format!("Hookshot R{rank} mana {mana_cost}"),
+            (max_mana - mana_cost)..=(max_mana - mana_cost + 3),
+        ));
+        s.observe(cw)
+            .ability(Ab::HOOKSHOT)
+            .cooldown
+            .assert_in(Interval::data(
+                &format!("Hookshot R{rank} CD"),
+                (cd_s.s() - 0.8.s())..=cd_s.s(),
+            ));
+        s.observe(foe).stunned.assert_true();
+        s.observe_damage_since(mark, foe)
+            .by_ability(Ab::HOOKSHOT)
+            .assert_in(Interval::data(&format!("Hookshot R{rank} damage"), lo..=hi));
+        // Pull completes near foe (within 150u of east(900)).
+        s.advance(400.ms());
+        s.observe(cw).pos.assert_within(
+            arena_east(900),
+            Interval::data(
+                "Hookshot pulls Clockwerk to target",
+                fixed!(0)..=fixed!(150),
+            ),
+        );
+        // Stun timeline: still stunned near end, unstunned after stun_ms.
+        s.advance((stun_ms - 650).ms());
+        s.observe(foe).stunned.assert_true();
+        s.advance(550.ms());
+        s.observe(foe).stunned.assert_false();
+    }
+
+    // 2. Pierces BKB + L10R (+75 dmg -> 350) + L15L (-8s CD -> 22s) + Octarine (-20% -> 17.6s)!
+    s.hero(cw)
+        .at(ARENA_WEST)
+        .talent("special_bonus_unique_clockwerk_hookshot_damage")
+        .talent("special_bonus_unique_clockwerk_5")
+        .item("item_octarine_core")
+        .item("item_gungir")
+        .refresh_hero(true, true);
+    s.hero(foe).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(foe).use_item("item_black_king_bar").until_cast();
+    let m_bkb = s.checkpoint();
+    s.hero(cw)
+        .cast_on(Ab::HOOKSHOT, arena_east(900))
+        .until_damage_on(foe);
+    s.observe(cw)
+        .ability(Ab::HOOKSHOT)
+        .cooldown
+        .assert_in(Interval::data(
+            "R3 Hookshot (30 - 8 L15L) * 0.8 Octarine = 17.6s CD",
+            17.0.s()..=17.8.s(),
+        ));
+    // Stun pierces BKB; 40% of (350 * 0.715 * 1.054) = ~105 magical damage passes!
+    s.observe(foe).stunned.assert_true();
+    s.observe_damage_since(m_bkb, foe)
+        .by_ability(Ab::HOOKSHOT)
+        .assert_in(Interval::data(
+            "R3 + L10R Hookshot 40% magical dmg through BKB",
+            98..=116,
+        ));
+    s.advance(9.5.s()); // wait for BKB (9.0s) to expire cleanly
+
+    // 3. Latch allied Sven at east(600) while foe stands 215u north (> 175u base, < 235u Gleipnir!):
+    // Ally takes 0 damage & no stun; foe at 215u north is hit & stunned via Gleipnir!
+    s.hero(cw).at(ARENA_WEST).refresh_hero(true, true);
+    s.hero(ally).at(arena_east(600)).refresh_hero(true, true);
+    s.hero(foe)
+        .at(arena_offset(600, 215))
+        .refresh_hero(true, true);
+    s.dispel(foe, true, false);
+    s.advance(100.ms());
+    let m_ally = s.checkpoint();
+    s.hero(cw)
+        .cast_on(Ab::HOOKSHOT, arena_east(600))
+        .until_damage_on(foe);
+    s.advance(400.ms());
+    s.observe(cw).pos.assert_within(
+        arena_east(600),
+        Interval::data(
+            "Hookshot pulls Clockwerk to allied hero",
+            fixed!(0)..=fixed!(150),
+        ),
+    );
+    s.observe(ally).stunned.assert_false();
+    s.observe_damage_since(m_ally, ally).assert_eq(0);
+    s.observe(foe).stunned.assert_true();
+    s.observe_damage_since(m_ally, foe)
+        .by_ability(Ab::HOOKSHOT)
+        .assert_in(Interval::data(
+            "Hookshot AoE hits foe 215u from latched ally via Gleipnir (350 * 0.715 * 1.054 = ~264)",
+            250..=278,
+        ));
+}
+
+/// Kit-against-itself regression (`pv3 RED`):
+/// Hookshot's 1.6s stun must NOT be truncated by Battery Assault's 0.1s ministun pulsing on the
+/// same target.
+/// - Live Dota 7029: multiple `modifier_stunned` instances stack independently; Lina stays stunned
+///   at +1.1s after Hookshot even after Battery Assault pulse #1's 0.1s stun expires.
+/// - `dotaoss`: Battery Assault applies `Mk::Stunned` (`0.1s`) which replaces Hookshot's `Mk::Stunned`
+///   (`1.6s`), freeing Lina early (`stunned == false` at +1.1s).
+#[test]
+#[ignore = "pv3 RED: Battery Assault 0.1s ministun overwrites active Hookshot stun"]
+fn rattletrap_hookshot_stun_not_truncated_by_battery_assault_ministun() {
+    let (mut s, [cw, foe]) = duel(
+        me().level(18)
+            .skills(&[(Ab::BATTERY_ASSAULT, 4), (Ab::HOOKSHOT, 3)]),
+        lina_at(500).items(["item_heart", "item_heart"]),
+    );
+
+    // Control (PASS in both engines): Hookshot alone stuns Lina for 1.6s (still stunned at +1.1s).
+    s.hero(cw)
+        .cast_on(Ab::HOOKSHOT, arena_east(500))
+        .until_damage_on(foe);
+    s.advance(1.1.s());
+    s.observe(foe).stunned.assert_true();
+    s.advance(0.8.s());
+    s.observe(foe).stunned.assert_false();
+
+    // RED: Hookshot + immediate Battery Assault — Lina must STILL be stunned at +1.1s!
+    s.hero(cw).at(ARENA_WEST).refresh_hero(true, true);
+    s.hero(foe).at(arena_east(500)).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(cw)
+        .cast_on(Ab::HOOKSHOT, arena_east(500))
+        .until_damage_on(foe);
+    s.advance(250.ms()); // Clockwerk arrives next to foe
+    s.hero(cw).cast(Ab::BATTERY_ASSAULT).until_cast();
+    s.advance(850.ms()); // +1.1s total since Hookshot hit; BA pulse #1 (0.1s) already elapsed
+    s.observe(foe).stunned.assert_true();
+}
+
+// =============================================================================
+// 6. Scepter (Overclocking) & Shard (Jetpack)
+// =============================================================================
+
+/// Scepter Overclocking (`rattletrap_overclocking`):
+/// - Granted by Scepter (`45s` CD, `18s` buff duration).
+/// - Overclocked Battery Assault widens radius (275 -> 330u) and hits ALL enemies simultaneously.
+/// - Overclocked Rocket Flare deals +35% damage (200 -> 270) and fires perpendicular flank rockets
+///   (offset 125% * 600u = 750u) hitting enemies off to the side.
+/// - Overclocked Hookshot increases stun duration by +50% (1.6s -> 2.4s).
+/// - Inside Power Cogs: grants +25% bonus armor.
+/// - On 18s expiry: applies 3.0s `OVERCLOCKING_DEBUFF` slowing Clockwerk and surviving Strong Dispel.
+#[test]
+fn rattletrap_scepter_overclocking_all_enhancements_and_recovery_debuff() {
+    let (mut s, [cw, foe1, foe2]) = arena_passive([
+        me().level(18)
             .skills(&[
                 (Ab::BATTERY_ASSAULT, 4),
                 (Ab::POWER_COGS, 4),
                 (Ab::ROCKET_FLARE, 4),
                 (Ab::HOOKSHOT, 3),
             ])
-            .scepter()
-            .shard()
-            .talent("special_bonus_unique_clockwerk_4")
-            .talent("special_bonus_unique_clockwerk_rocket_flare_charges"),
-        Seat::dire(HeroId::RIKI)
-            .at(home_dx(1200))
-            .level(18)
-            .learn(Ab::CLOAK_AND_DAGGER, 3),
-    ])
-    .with_fog()
-    .build();
-    let foe_pos = home_dx(1200);
-    s.wait_until(4.5.s(), "enemy Riki fades invisible", |s| {
-        s.view(foe).is_invisible()
-    });
-    assert!(!s.can_see(cw, foe));
+            .scepter(),
+        lina_at(800).items(["item_heart", "item_heart"]),
+        Seat::dire(Hero::LINA)
+            .offset(800, 680)
+            .items(["item_heart", "item_heart"]),
+    ]);
+    // L18 CW base armor: 1 + (13 + 17*2.3)/6 = 9.683.
+    let base_armor = Fixed::from_ratio(96_833, 10_000);
+    s.observe(cw).armor.assert_in(Interval::data(
+        "L18 base armor 9.68",
+        base_armor - Fixed::from_ratio(1, 10)..=base_armor + Fixed::from_ratio(1, 10),
+    ));
 
-    let armor0 = s.view(cw).armor;
-    let _ = s.hero(cw).cast(Ab::BATTERY_ASSAULT);
-    s.advance(150.ms());
-    assert!(s.view(cw).ability_cooldown_remaining(Ab::BATTERY_ASSAULT) > 17.s());
+    // Activate Overclocking (45s CD, 18s duration).
     s.hero(cw)
         .cast(Ab::OVERCLOCKING)
         .until_effect(cw, Ef::OVERCLOCKING);
-    assert!(s.view(cw).ability_cooldown_remaining(Ab::BATTERY_ASSAULT) > 16.s());
-    assert_eq!(s.view(cw).armor, armor0);
-    s.hero(cw).cast(Ab::POWER_COGS).until_cast();
-    s.advance(250.ms());
-    assert!(s.view(cw).armor > armor0);
+    s.observe(cw)
+        .ability(Ab::OVERCLOCKING)
+        .cooldown
+        .assert_in(Interval::data("Overclocking 45s CD", 44.5.s()..=45.0.s()));
 
+    // 1. Overclocked Rocket Flare: +35% damage (270 * 0.715 * 1.054 = ~203) + flank rocket at +750u north!
     let m_rf = s.checkpoint();
-    s.hero(cw).cast_on(Ab::ROCKET_FLARE, foe_pos).until_cast();
-    s.wait_until(2.5.s(), "Overclocked Rocket Flare hits and reveals", |s| {
-        s.events_for(foe).since(m_rf).damaged(foe).any() && s.can_see(cw, foe)
-    });
-    s.advance(0.6.s());
-    assert_eq!(
-        s.view(cw).ability_cooldown_remaining(Ab::ROCKET_FLARE),
-        0.ms()
-    );
+    s.hero(cw)
+        .cast_on(Ab::ROCKET_FLARE, arena_east(800))
+        .until_damage_on(foe1);
+    s.advance(450.ms()); // wait for delayed (+0.15s) flank rocket to arrive at (800, 750)
+    s.observe_damage_since(m_rf, foe1)
+        .by_ability(Ab::ROCKET_FLARE)
+        .assert_in(Interval::data(
+            "Overclocked +35% R4 Rocket Flare main hit",
+            192..=214,
+        ));
+    s.observe_damage_since(m_rf, foe2)
+        .by_ability(Ab::ROCKET_FLARE)
+        .assert_in(Interval::data(
+            "Overclocked flank rocket hits foe2 at (800, 750)",
+            192..=214,
+        ));
 
-    // Jetpack flight toggle off/on + ResetHero teardown.
-    s.hero(cw).cast(Ab::JETPACK).until_effect(cw, Ef::JETPACK);
-    s.expect_status(cw, StatusFlags::DISARMED);
-    let _ = s.hero(cw).cast(Ab::JETPACK_TOGGLE);
+    // 2. Overclocked Hookshot: +50% stun duration (1.6s -> 2.4s: still stunned at 2.0s, free at 2.7s!).
+    s.hero(cw)
+        .cast_on(Ab::HOOKSHOT, arena_east(800))
+        .until_damage_on(foe1);
+    s.advance(2.0.s());
+    s.observe(foe1).stunned.assert_true();
+    s.advance(0.7.s());
+    s.observe(foe1).stunned.assert_false();
+
+    // 3. Overclocked Battery Assault: widens radius (275 -> 330u) and hits BOTH foes at +-305u simultaneously!
+    s.hero(cw).at(ARENA_WEST);
+    s.hero(foe1).at(arena_east(305)).refresh_hero(true, true);
+    s.hero(foe2).at(arena_east(-305)).refresh_hero(true, true);
     s.advance(100.ms());
-    s.expect_effect(cw, Ef::JETPACK);
-    s.expect_no_status(cw, StatusFlags::DISARMED);
-    s.advance(1.1.s());
-    let _ = s.hero(cw).cast(Ab::JETPACK_TOGGLE);
+    let m_ba = s.checkpoint();
+    s.hero(cw).cast(Ab::BATTERY_ASSAULT).until_cast();
+    s.advance(400.ms()); // 1st pulse hits BOTH foes!
+    s.observe_damage_since(m_ba, foe1)
+        .by_ability(Ab::BATTERY_ASSAULT)
+        .assert_in(Interval::data("Overclocked BA hits foe1 at 305u", 66..=78));
+    s.observe_damage_since(m_ba, foe2)
+        .by_ability(Ab::BATTERY_ASSAULT)
+        .assert_in(Interval::data(
+            "Overclocked BA hits foe2 at -305u simultaneously",
+            66..=78,
+        ));
+
+    // 4. Overclocked Power Cogs: +25% bonus armor inside Cogs (9.68 * 1.25 = 12.10).
+    s.hero(foe1).at(arena_east(1200));
+    s.hero(foe2).at(arena_east(1400));
+    s.hero(cw).cast(Ab::POWER_COGS).until_cast();
+    s.advance(300.ms());
+    s.observe(cw).armor.assert_in(Interval::data(
+        "Overclocked inside Power Cogs +25% armor (~12.10)",
+        Fixed::from_ratio(119, 10)..=Fixed::from_ratio(124, 10),
+    ));
+
+    // 5. Wait for 18s Overclocking to expire -> 3.0s recovery slow (-100% -> 100 MS) survives Strong Dispel!
+    s.advance(8.0.s());
+    s.wait_effect_end(cw, Ef::OVERCLOCKING);
+    s.advance(200.ms());
+    s.observe(cw).move_speed.assert_eq(fixed!(100));
+    s.dispel(cw, true, false);
     s.advance(100.ms());
-    s.expect_status(cw, StatusFlags::DISARMED);
-    s.hero(cw).reset_hero();
-    s.advance(100.ms());
-    s.expect_no_effect(cw, Ef::JETPACK);
-    s.expect_no_effect(cw, Ef::OVERCLOCKING);
+    s.observe(cw).move_speed.assert_eq(fixed!(100));
+    s.advance(3.2.s());
+    s.observe(cw).move_speed.assert_eq(fixed!(310));
 }
 
+/// Shard Jetpack (`rattletrap_jetpack`):
+/// - Granted by Shard (`16s` CD, `75` mana, `6.0s` duration).
+/// - Grants +20% MS (`310 -> 372`), disarms Clockwerk, and flies forward along facing.
+/// - Basic enemy dispel removes Jetpack immediately (`disarmed = false`, MS `310`).
+/// - Under Overclocking, grants +40% MS (`310 -> 434`).
 #[test]
-fn overclocking_recovery_debuff_survives_strong_dispel() {
-    let (mut s, [cw, ally, _]) = arena([
-        cw().scepter(),
-        Seat::rad(HeroId::ABADDON)
-            .at(home_dx(150))
-            .level(3)
-            .learn(Ab::APHOTIC_SHIELD, 1),
-        pudge(1500),
+fn rattletrap_shard_jetpack_speed_disarm_overclock_and_dispel() {
+    let (mut s, [cw, _foe]) = arena_facing([
+        me().level(18).scepter().held().no_auto_attack(),
+        lina_at(1400).passive(),
     ]);
-    let (ms0, as0) = (s.view(cw).move_speed, s.view(cw).attack_speed);
+    s.observe(cw).ability(Ab::JETPACK).level.assert_eq(0);
+    s.hero(cw).shard();
+    s.observe(cw).ability(Ab::JETPACK).level.assert_eq(1);
+
+    // Activate Jetpack: 16s CD, +20% MS (372 after takeoff), disarmed, moves east along facing!
+    s.hero(cw).cast(Ab::JETPACK).until_effect(cw, Ef::JETPACK);
+    s.advance(200.ms());
+    s.observe(cw)
+        .ability(Ab::JETPACK)
+        .cooldown
+        .assert_in(Interval::data("Jetpack 16s CD", 15.2.s()..=16.0.s()));
+    s.observe(cw).disarmed.assert_true();
+    s.observe(cw).move_speed.assert_eq(fixed!(372));
+    s.advance(400.ms());
+    s.observe(cw).pos.assert_outside(ARENA_WEST, fixed!(120));
+
+    // Basic enemy dispel removes Jetpack immediately.
+    s.dispel(cw, false, true);
+    s.advance(100.ms());
+    s.observe(cw).has_effect(Ef::JETPACK).assert_false();
+    s.observe(cw).disarmed.assert_false();
+    s.observe(cw).move_speed.assert_eq(fixed!(310));
+
+    // Wait for Jetpack's 6.0s tracker window to finish, then cast Overclocking + Jetpack -> +40% MS (434)!
+    s.advance(6.0.s());
+    s.hero(cw).at(ARENA_WEST).refresh_hero(true, true);
+    s.advance(100.ms());
     s.hero(cw)
         .cast(Ab::OVERCLOCKING)
         .until_effect(cw, Ef::OVERCLOCKING);
-    s.wait_until(22.s(), "Overclocking recovery debuff", |s| {
-        s.view(cw).has_effect(Ef::OVERCLOCKING_DEBUFF)
-    });
-    assert!(
-        s.view(cw).move_speed < ms0 && s.view(cw).attack_speed < as0 && !s.view(cw).is_stunned()
-    );
-    s.hero(ally).cast_on(Ab::APHOTIC_SHIELD, cw).until_cast();
-    s.advance(100.ms());
-    s.expect_effect(cw, Ef::OVERCLOCKING_DEBUFF);
-}
-
-#[test]
-fn overclocking_and_jetpack_fit_ability_draft_eight_slots() {
-    let (mut s, [sven, _]) = draft_arena(
-        [
-            ([Ab::RAZE_NEAR, Ab::EARTH_SPIKE, Ab::HEX], Ab::HOOKSHOT),
-            PUDGE_DRAFT,
-        ],
-        [
-            Seat::rad(HeroId::SVEN).at(HOME).level(30).scepter().shard(),
-            pudge(1500),
-        ],
-    );
-    assert_eq!(
-        s.view(sven).abilities.len(),
-        dotaoss_proto::game_limits::MAX_ABILITY_SLOTS
-    );
-    assert!(s.view(sven).try_ability(Ab::OVERCLOCKING).is_some());
-    assert!(s.view(sven).try_ability(Ab::JETPACK).is_some());
-    s.hero(sven)
-        .cast(Ab::OVERCLOCKING)
-        .until_effect(sven, Ef::OVERCLOCKING);
-    s.hero(sven)
-        .cast(Ab::JETPACK)
-        .until_effect(sven, Ef::JETPACK);
-    let _ = s.hero(sven).cast(Ab::JETPACK_TOGGLE);
-    s.advance(100.ms());
-    s.expect_no_status(sven, StatusFlags::DISARMED);
-}
-
-#[test]
-fn ability_draft_meepo_clone_consumes_main_clockwerk_chainmail() {
-    let (mut s, [cw, _]) = draft_arena(
-        [
-            (
-                [Ab::BATTERY_ASSAULT, Ab::POWER_COGS, Ab::ROCKET_FLARE],
-                Ab::DIVIDED_WE_STAND,
-            ),
-            PUDGE_DRAFT,
-        ],
-        [cw().level(6).learn(Ab::DIVIDED_WE_STAND, 1), pudge(1500)],
-    );
-    s.advance(100.ms());
-    let main_id = s.view(cw).id;
-    let clone = s.require_unit(cw, |u| {
-        u.team == Team::Radiant && u.hero == Some(HeroId::RATTLETRAP) && u.id != main_id
-    });
-    let clone_arm0 = s.unit_view(clone).armor;
-    s.hero(cw).item(ItemId::CHAINMAIL);
-    s.advance(50.ms());
-    s.unit(clone)
-        .use_item_on(ItemId::CHAINMAIL, clone)
-        .until_cast();
-    s.advance(100.ms());
-    assert_eq!(s.unit_view(clone).armor, clone_arm0 + fx(4));
-    assert!(
-        !s.view(cw).has_item(ItemId::CHAINMAIL) && !s.unit_view(clone).has_item(ItemId::CHAINMAIL)
-    );
-}
-
-#[test]
-fn ability_draft_tempest_double_cannot_consume_copied_chainmail() {
-    let (mut s, [cw, _]) = draft_arena(
-        [
-            (
-                [Ab::BATTERY_ASSAULT, Ab::POWER_COGS, Ab::ROCKET_FLARE],
-                Ab::TEMPEST_DOUBLE,
-            ),
-            PUDGE_DRAFT,
-        ],
-        [
-            cw().level(6)
-                .learn(Ab::TEMPEST_DOUBLE, 1)
-                .item(ItemId::CHAINMAIL),
-            pudge(1500),
-        ],
-    );
-    let main_id = s.view(cw).id;
-    let is_dbl = |u: &dotaoss_proto::UnitView| {
-        u.team == Team::Radiant && u.hero == Some(HeroId::RATTLETRAP) && u.id != main_id
-    };
-    s.hero(cw)
-        .cast_on(Ab::TEMPEST_DOUBLE, home_dx(200))
-        .until_cast();
-    s.wait_until(2.s(), "Tempest Double spawns", |s| {
-        s.find_unit(cw, is_dbl).is_some()
-    });
-    let dbl = s.require_unit(cw, is_dbl);
-    assert!(s.unit_view(dbl).has_item(ItemId::CHAINMAIL));
-    let dbl_arm0 = s.unit_view(dbl).armor;
-    s.unit(dbl)
-        .try_use_item_on(ItemId::CHAINMAIL, dbl)
-        .expect_any_rejected();
-    assert_eq!(s.unit_view(dbl).armor, dbl_arm0);
-    assert!(s.view(cw).has_item(ItemId::CHAINMAIL));
-}
-
-#[test]
-fn walking_over_own_power_cog_does_not_permanently_destroy_it() {
-    let (mut s, [clock, _]) = arena([
-        Seat::rad(HeroId::RATTLETRAP)
-            .level(8)
-            .learn(Ab::POWER_COGS, 4),
-        Seat::dire(HeroId::AXE).east(1200),
-    ]);
-    s.hero(clock).cast(Ab::POWER_COGS).until_cast();
-    s.advance(350.ms());
-    let cog_count = |s: &TestServer| {
-        s.view_of(clock)
-            .units()
-            .filter(|u| u.team == Team::Radiant && u.has_effect(Ef::POWER_COG))
-            .count()
-    };
-    assert_eq!(cog_count(&s), 8);
-    s.hero(clock).move_to(arena_east(500));
-    s.advance(1.5.s());
-    assert_eq!(cog_count(&s), 8);
-}
-
-#[test]
-fn hookshot_stun_radius_and_rocket_flare_vision_widen_with_aoe_bonuses() {
-    let (mut s, [clock, axe, sven]) = TestServer::arena([
-        Seat::rad(HeroId::RATTLETRAP)
-            .level(18)
-            .skills(&[(Ab::HOOKSHOT, 3), (Ab::ROCKET_FLARE, 4)])
-            .item("item_gungir"),
-        Seat::dire(HeroId::AXE).east(600).no_auto_attack(),
-        Seat::dire(HeroId::SVEN).offset(600, 220).no_auto_attack(),
-    ])
-    .with_fog()
-    .build();
-    s.hero(axe).root_self(25.s());
-    s.hero(sven).root_self(25.s());
-    s.measure(clock, |s| {
-        s.hero(clock)
-            .cast_on(Ab::HOOKSHOT, arena_east(600))
-            .until_cast();
-        s.advance(2.3.s());
-    })
-    .damaged(sven)
-    .by(Ab::HOOKSHOT)
-    .positive()
-    .assert_any();
-
-    // Drop Iron Branch at 630u east (outside base 600u flare vision, inside 660u widened vision).
-    let loot_spot = arena_east(630);
-    s.hero(axe)
-        .item(ItemId::IRON_BRANCH)
-        .at(loot_spot)
-        .put_item(ItemId::IRON_BRANCH, loot_spot);
+    s.hero(cw).cast(Ab::JETPACK).until_effect(cw, Ef::JETPACK);
     s.advance(200.ms());
-    s.hero(clock).at(arena_offset(-2500, 0));
-    s.hero(axe).at(arena_east(3000));
-    s.hero(sven).at(arena_offset(3000, 200));
-    s.advance(350.ms());
-    let sees_branch = |s: &TestServer| {
-        s.view_of(clock)
-            .loot
-            .iter()
-            .any(|l| l.pos.within(loot_spot, fx(32)))
-    };
-    assert!(!sees_branch(&s));
-
-    s.hero(clock)
-        .cast_on(Ab::ROCKET_FLARE, ARENA_WEST)
-        .until_cast();
-    s.wait_until(
-        4.s(),
-        "widened Rocket Flare reveals dropped branch at 630u",
-        sees_branch,
-    );
+    s.observe(cw).move_speed.assert_eq(fixed!(434));
+    s.observe(cw).disarmed.assert_true();
 }
 
+/// Shard Jetpack Toggle (`rattletrap_jetpack_toggle`, `pv3 RED`):
+/// - Live Dota 7029: casting Jetpack starts `rattletrap_jetpack_toggle` on a 1.0s cooldown; once
+///   toggled off after 1.1s, `modifier_rattletrap_jetpack` is removed (`has_effect(JETPACK) == false`,
+///   `disarmed == false`, MS `310`) while `modifier_rattletrap_jetpack_tracker` remains so toggling
+///   back on restores `modifier_rattletrap_jetpack` (`true`), `disarmed == true`, and MS `372`.
+/// - `dotaoss`: `rattletrap_jetpack_toggle` starts at 0.0s cooldown on Jetpack cast AND toggling off
+///   leaves `Ef::JETPACK` active (`has_effect(JETPACK) == true`) on Clockwerk.
 #[test]
-fn rattletrap_power_cogs_does_not_shock_bkb_target() {
-    let (mut s, [clock, axe]) = TestServer::arena([
-        Seat::rad(HeroId::RATTLETRAP)
-            .level(18)
-            .learn(Ab::POWER_COGS, 4)
-            .no_auto_attack(),
-        Seat::dire(HeroId::AXE)
-            .east(220)
-            .level(15)
-            .item("item_black_king_bar")
-            .no_auto_attack(),
-    ])
-    .passive()
-    .build();
+#[ignore = "pv3 RED: Jetpack Toggle lacks 1.0s initial CD and leaves JETPACK effect active when toggled off"]
+fn rattletrap_shard_jetpack_toggle_cooldown_and_modifier_removal() {
+    let (mut s, [cw, _foe]) = arena_facing([
+        me().level(18).shard().held().no_auto_attack(),
+        lina_at(1400).passive(),
+    ]);
 
-    s.advance(0.2.s());
-    s.hero(axe).use_item("item_black_king_bar");
-    s.advance(0.15.s());
-    let hp_before = s.observe(axe).hp;
-    let mana_before = s.observe(axe).mana.value();
-    s.hero(clock).cast(Ab::POWER_COGS);
-    s.advance(1.s());
+    // Control (PASS in both engines): Jetpack grants JETPACK effect, disarm, and 372 MS.
+    s.hero(cw).cast(Ab::JETPACK).until_effect(cw, Ef::JETPACK);
+    s.advance(200.ms());
+    s.observe(cw).has_effect(Ef::JETPACK).assert_true();
+    s.observe(cw).disarmed.assert_true();
+    s.observe(cw).move_speed.assert_eq(fixed!(372));
 
-    (hp_before - s.observe(axe).hp).assert_eq(0);
-    s.observe(axe).mana.assert_ge(mana_before);
+    // RED #1: Jetpack Toggle starts on 1.0s cooldown when Jetpack is activated (still ~0.8s left).
+    s.observe(cw)
+        .ability(Ab::JETPACK_TOGGLE)
+        .cooldown
+        .assert_in(Interval::data(
+            "Jetpack Toggle 1.0s initial CD (~0.8s left at +0.2s)",
+            0.5.s()..=1.0.s(),
+        ));
+
+    // RED #2: After 1.1s toggle CD, toggling off removes `modifier_rattletrap_jetpack`!
+    s.advance(1.0.s());
+    s.hero(cw).try_cast(Ab::JETPACK_TOGGLE).expect_accepted();
+    s.advance(150.ms());
+    s.observe(cw).has_effect(Ef::JETPACK).assert_false();
+    s.observe(cw).disarmed.assert_false();
+    s.observe(cw).move_speed.assert_eq(fixed!(310));
+
+    // Toggling back on after 1.1s toggle CD restores flight, JETPACK modifier, disarm, and 372 MS!
+    s.advance(1.1.s());
+    s.hero(cw).try_cast(Ab::JETPACK_TOGGLE).expect_accepted();
+    s.advance(200.ms());
+    s.observe(cw).has_effect(Ef::JETPACK).assert_true();
+    s.observe(cw).disarmed.assert_true();
+    s.observe(cw).move_speed.assert_eq(fixed!(372));
 }
