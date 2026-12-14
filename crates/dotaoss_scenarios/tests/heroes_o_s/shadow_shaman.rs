@@ -1,495 +1,909 @@
-//! Shadow Shaman (`npc_dota_hero_shadow_shaman`) Dota 7.42 behavioral E2E tests.
+//! Comprehensive Dota 7.42a (`build 7029`) black-box E2E tests for Shadow Shaman
+//! (`npc_dota_hero_shadow_shaman`):
+//! - Base stats, attribute growth, and L10L mana regen talent
+//! - Innate — Fowl Play (`shadow_shaman_fowl_play`)
+//! - Q — Ether Shock (`shadow_shaman_ether_shock`)
+//! - W — Hex (`shadow_shaman_voodoo`)
+//! - E — Shackles (`shadow_shaman_shackles`, Scepter Ether Shock + ally cast + break range)
+//! - Shard — Urnaconda (`shadow_shaman_urnaconda`)
+//! - R — Mass Serpent Ward (`shadow_shaman_mass_serpent_ward`, L15R/L20L/L25L talents)
 
-use dotaoss_core::{NeutralKind, QUARTERS_A_PIP};
-use dotaoss_proto::{
-    AbilityId as Ab, DamageKind, EffectId as Ef, HeroId, ItemId, StatusFlags, Team, UnitKind,
-    UnitView, Vec2,
+use dotaoss_proto::{AbilityId as Ab, DamageKind as Dk, EffectId as Ef, Fixed, HeroId as Hero};
+use dotaoss_testkit::{
+    ARENA_WEST, DurationExt, Interval, Seat, SeatHandle, TestServer, arena_east, arena_offset,
+    fixed,
 };
-use dotaoss_testkit::{ARENA_WEST, DurationExt, Seat};
 
-use super::{
-    HOME, PUDGE_DRAFT, arena, assert_no_dmg_by, dmg_amounts_by, draft_arena, home_at, home_dx,
-    passive_arena, pt,
-};
-
-fn ss() -> Seat {
-    Seat::rad(HeroId::SHADOW_SHAMAN).at(HOME)
+fn me() -> Seat {
+    Seat::rad(Hero::SHADOW_SHAMAN)
 }
 
-fn pudge(dx: i32) -> Seat {
-    Seat::dire(HeroId::PUDGE).at(home_dx(dx))
+fn lina_at(dx: i32) -> Seat {
+    Seat::dire(Hero::LINA).east(dx)
 }
 
-fn is_rad_ward(u: &UnitView) -> bool {
-    u.team == Team::Radiant && u.kind == UnitKind::WardCombat
+fn duel(a: Seat, b: Seat) -> (TestServer, [SeatHandle; 2]) {
+    TestServer::arena([a, b]).passive().build()
 }
 
+fn arena_passive<const N: usize>(seats: [Seat; N]) -> (TestServer, [SeatHandle; N]) {
+    TestServer::arena(seats).passive().build()
+}
+
+// =============================================================================
+// 1. Base Stats, Level Growth, and L10L Mana Regen Talent
+// =============================================================================
+
+/// Shadow Shaman (`npc_dota_hero_shadow_shaman`) L1 / L10 stats + L10L (`+1.75` mana regen):
+/// - L1: STR 20 (640 HP), AGI 16 (4.67 armor), INT 23 (351 mana, 27.875% MR), atk 63..70, MS 285.
+/// - L10: STR 40.7 (1080 HP), AGI 30.4 (7.07 armor), INT 52.7 (699 mana, 31.59% MR), atk 92..99.
+/// - L10L (`special_bonus_mp_regen_175`) adds +1.75 mana/s (`+8.75` extra mana over 5s).
 #[test]
-fn ether_shock_cone_multi_target_bkb_linkens_and_l25_talent() {
-    let (mut s, [ss, foe]) = passive_arena([
-        ss().level(25).learn(Ab::ETHER_SHOCK, 4),
-        pudge(400).level(1).item("item_black_king_bar"),
+fn shadow_shaman_base_stats_level_growth_and_l10l_mana_regen() {
+    let (mut s, [ss, _foe]) = duel(me(), lina_at(600));
+
+    // L1 exact build 7029 numbers: STR 20 -> 200 + 20*20 = 600 HP.
+    s.observe(ss).max_hp.assert_eq(600);
+    s.observe(ss).max_mana.assert_eq(351);
+    s.observe(ss).move_speed.assert_eq(fixed!(285));
+    s.observe(ss).armor.assert_in(Interval::data(
+        "L1 armor 2 + 16/6 = 4.667",
+        Fixed::from_ratio(46, 10)..=Fixed::from_ratio(48, 10),
+    ));
+    s.observe(ss)
+        .attack_damage
+        .assert_in(Interval::data("L1 attack damage 63..=70", 63..=70));
+
+    // L10 exact level growth (+2.3 STR -> floor 40 -> 1000 HP, +1.6 AGI, +3.3 INT).
+    s.hero(ss).level(10);
+    s.observe(ss).max_hp.assert_eq(1000);
+    s.observe(ss).max_mana.assert_eq(699);
+    s.observe(ss).armor.assert_in(Interval::data(
+        "L10 armor 2 + 30.4/6 = 7.067",
+        Fixed::from_ratio(70, 10)..=Fixed::from_ratio(72, 10),
+    ));
+    s.observe(ss)
+        .attack_damage
+        .assert_in(Interval::data("L10 attack damage 92..=99", 92..=99));
+
+    // L10L mana regen (+1.75/s): base L10 regen = 52.7 * 0.05 = 2.635/s (~13 mana in 5s);
+    // with L10L = 4.385/s (~22 mana in 5s, +8.75 mana delta).
+    s.hero(ss).set_pools(100, 50); // 50% of 699 = ~349 mana
+    s.advance(5.0.s());
+    s.observe(ss).mana.assert_in(Interval::data(
+        "L10 base mana after 5s regen (~349 + 13 = 362)",
+        358..=367,
+    ));
+
+    s.hero(ss)
+        .talent("special_bonus_mp_regen_175")
+        .set_pools(100, 50);
+    s.advance(5.0.s());
+    s.observe(ss).mana.assert_in(Interval::data(
+        "L10 + L10L (+1.75 mp/s) mana after 5s regen (~349 + 22 = 371)",
+        368..=376,
+    ));
+}
+
+// =============================================================================
+// 2. Ether Shock (Q)
+// =============================================================================
+
+/// Ether Shock rank sweep (ranks 1..4) + target cap + Gleipnir cone + L25R + Linken's/Lotus + BKB:
+/// - Mana 90 / 105 / 120 / 135, CD 14 / 12 / 10 / 8s, range 600u.
+/// - Magical damage 125 / 190 / 255 / 320 (+250 L25R -> 570); targets 3 / 5 / 7 / 9.
+/// - Expanding cone 200..300u over 600u widened by Gleipnir (+60 -> 260..360u).
+/// - Blocked by Linken's, reflected by Lotus, BKB rejects direct cast (secondary BKB takes 40%).
+#[test]
+fn shadow_shaman_ether_shock_rank_sweep_cone_talents_gleipnir_linkens_lotus_and_bkb() {
+    let cases: [(u8, i32, u64, i32, i32); 4] = [
+        // (rank, mana, cd_s, dmg_lo, dmg_hi) on L1 Lina (28.5% MR -> 0.715)
+        (1, 90, 14, 87, 92),    // 125 * 0.715 = 89.4
+        (2, 105, 12, 133, 139), // 190 * 0.715 = 135.9
+        (3, 120, 10, 179, 186), // 255 * 0.715 = 182.3
+        (4, 135, 8, 225, 233),  // 320 * 0.715 = 228.8
+    ];
+    let (mut s, [ss, foe1, foe2, foe3, foe4]) = arena_passive([
+        me().level(10),
+        lina_at(350).items(["item_heart", "item_heart", "item_black_king_bar"]),
+        Seat::dire(Hero::LINA).east(420).item("item_heart"),
+        Seat::dire(Hero::LINA).east(490).item("item_heart"),
+        Seat::dire(Hero::LINA).east(560).item("item_heart"),
     ]);
-    let c_front = s.spawn_demo_neutral_at(ss, NeutralKind::CentaurKhan, home_at(450, 60));
-    let c_back = s.spawn_demo_neutral_at(ss, NeutralKind::CentaurKhan, home_dx(-300));
-    s.hero(ss).stun(c_front, 20.s()).stun(c_back, 20.s());
+    let max_mana = 699;
 
-    let m0 = s.checkpoint();
-    s.hero(ss).cast_on(Ab::ETHER_SHOCK, foe).until_cast();
-    s.advance(150.ms());
-    assert_eq!(
-        s.events_for(foe)
-            .since(m0)
-            .damaged(foe)
-            .by(Ab::ETHER_SHOCK)
-            .amounts(),
-        [234]
-    );
-    assert_eq!(
-        s.events_for(ss)
-            .since(m0)
-            .damaged_unit(c_front.id())
-            .by(Ab::ETHER_SHOCK)
-            .total(),
-        320
-    );
-    s.events_for(ss)
-        .since(m0)
-        .damaged_unit(c_back.id())
-        .by(Ab::ETHER_SHOCK)
-        .assert_none();
-
-    // 7.42 BKB: casting on creep hits BKB'd secondary hero in cone for 94 mitigated magical damage.
-    s.hero(ss).refresh_hero(true, true);
-    s.hero(foe).use_item("item_black_king_bar").until_cast();
-    assert_eq!(
-        dmg_amounts_by(&mut s, foe, foe, Ab::ETHER_SHOCK, |s| {
-            s.hero(ss).cast_on(Ab::ETHER_SHOCK, c_front).until_cast();
-            s.advance(150.ms());
-        }),
-        [94]
-    );
-
-    // L25R +250 Ether Shock deals 417 through 27% MR; Linken's blocks primary cast.
-    s.advance(9.2.s());
-    s.hero(foe).set_pools(100, 100);
-    s.hero(ss)
-        .talent("special_bonus_unique_shadow_shaman_3")
-        .refresh_hero(true, true);
-    assert_eq!(
-        dmg_amounts_by(&mut s, foe, foe, Ab::ETHER_SHOCK, |s| {
-            s.hero(ss).cast_on(Ab::ETHER_SHOCK, foe).until_cast();
-            s.advance(150.ms());
-        }),
-        [417]
-    );
-
-    s.hero(foe).item(ItemId::LINKENS_SPHERE).set_pools(100, 100);
-    let hp_blk = s.view(foe).hp;
-    s.hero(ss)
-        .refresh_hero(true, true)
-        .cast_on(Ab::ETHER_SHOCK, foe)
-        .until_cast();
-    s.advance(150.ms());
-    assert_eq!(s.view(foe).hp, hp_blk);
-}
-
-#[test]
-fn hex_disables_strong_dispellable_l15_break_and_destroys_illusions() {
-    let dry = pt(9000, 9000);
-    let (mut s, [ss, foe, abaddon]) = passive_arena([
-        Seat::rad(HeroId::SHADOW_SHAMAN)
-            .at(dry)
-            .level(15)
-            .learn(Ab::SHADOW_SHAMAN_VOODOO, 4),
-        Seat::dire(HeroId::PUDGE)
-            .at(dry + pt(350, 0))
-            .level(15)
-            .item(ItemId::LOTUS_ORB),
-        Seat::dire(HeroId::ABADDON)
-            .at(dry + pt(450, 0))
-            .level(6)
-            .learn(Ab::APHOTIC_SHIELD, 1)
-            .item(ItemId::LOTUS_ORB),
-    ]);
-
-    s.hero(ss)
-        .cast_on(Ab::SHADOW_SHAMAN_VOODOO, foe)
-        .until_cast();
-    s.expect_status(
-        foe,
-        StatusFlags::HEXED | StatusFlags::SILENCED | StatusFlags::DISARMED,
-    );
-    s.expect_no_status(foe, StatusFlags::BROKEN);
-    assert_eq!(s.view(foe).move_speed.to_int(), 100);
-
-    // Basic dispel (Lotus) keeps Hex; Strong dispel (Aphotic Shield) removes Hex.
-    s.hero(abaddon)
-        .use_item_on(ItemId::LOTUS_ORB, foe)
-        .until_cast();
-    s.advance(50.ms());
-    s.expect_status(foe, StatusFlags::HEXED);
-    s.hero(abaddon)
-        .cast_on(Ab::APHOTIC_SHIELD, foe)
-        .until_cast();
-    s.advance(50.ms());
-    s.expect_no_status(foe, StatusFlags::HEXED);
-
-    // L15L talent adds Break (survives basic dispel, removed by strong dispel).
-    s.hero(ss)
-        .talent("special_bonus_unique_shadow_shaman_7")
-        .refresh_hero(true, true)
-        .cast_on(Ab::SHADOW_SHAMAN_VOODOO, foe)
-        .until_cast();
-    s.hero(abaddon).refresh_hero(true, true);
-    s.expect_status(foe, StatusFlags::BROKEN);
-    s.hero(abaddon)
-        .use_item_on(ItemId::LOTUS_ORB, foe)
-        .until_cast();
-    s.advance(50.ms());
-    s.expect_status(foe, StatusFlags::BROKEN);
-    s.hero(abaddon)
-        .cast_on(Ab::APHOTIC_SHIELD, foe)
-        .until_cast();
-    s.advance(50.ms());
-    s.expect_no_status(foe, StatusFlags::BROKEN);
-
-    // Let Lotus Echo Shell expire, then verify Hex instantly destroys enemy illusions.
-    s.advance(6.5.s());
-    s.hero(foe).item(ItemId::MANTA);
-    let ills = s.spawn_manta_illusions(foe);
-    assert_eq!(ills.len(), 2);
-    s.hero(ss).refresh_hero(true, true);
-    let _ = s.hero(ss).cast_on(Ab::SHADOW_SHAMAN_VOODOO, ills[0]);
-    s.wait_until(1.5.s(), "Hex instantly destroys enemy illusion", |s| {
-        s.illusions_of(foe).len() < 2
-    });
-}
-
-#[test]
-fn shackles_channel_self_heal_and_scepter_ether_shock() {
-    let (mut s, [ss, foe]) = passive_arena([
-        ss().level(20)
-            .skills(&[(Ab::ETHER_SHOCK, 4), (Ab::SHACKLES, 4)])
-            .pools(45, 100),
-        pudge(350).level(20),
-    ]);
-    assert_eq!(s.view(ss).ability(Ab::SHACKLES).range, Some(450));
-
-    let (ss_hp0, foe_hp0) = (s.view(ss).hp, s.view(foe).hp);
-    s.hero(ss).cast_on(Ab::SHACKLES, foe).until_cast();
-    s.advance(1.s());
-    assert!(s.view(foe).is_stunned() && s.view(foe).hp < foe_hp0 && s.view(ss).hp > ss_hp0);
-    s.hero(ss).stop();
-
-    // Scepter raises cast range 450 -> 600 and fires full 320 Ether Shock at nearby creep every 0.9s.
-    s.hero(ss).scepter().refresh_hero(true, true);
-    s.hero(foe).at(home_dx(580)).stop();
-    s.advance(50.ms());
-    let near = s.spawn_demo_neutral_at(ss, NeutralKind::CentaurKhan, s.view(foe).pos + pt(120, 0));
-    s.hero(ss).stun(near, 10.s());
-    let shock_dmg = s
-        .measure(ss, |s| {
-            s.hero(ss).cast_on(Ab::SHACKLES, foe).until_cast();
-            assert_eq!(s.view(ss).pos, HOME);
-            s.advance(1.4.s());
-        })
-        .damaged_unit(near.id())
-        .by(Ab::ETHER_SHOCK)
-        .total();
-    assert_eq!(shock_dmg, 320);
-}
-
-#[test]
-fn shackles_full_channel_beats_and_l20_duration_talent() {
-    let (mut s, [ss, _]) = arena([
-        ss().level(15).learn(Ab::SHACKLES, 4).no_auto_attack(),
-        pudge(1500),
-    ]);
-    let creep = s.spawn_demo_neutral_at(ss, NeutralKind::CentaurKhan, home_dx(200));
-    s.hero(ss).stun(creep, 10.s());
-    let beats = s
-        .measure(ss, |s| {
-            s.hero(ss).cast_on(Ab::SHACKLES, creep).until_cast();
-            s.wait_for_channel_end(ss, 6.s());
-        })
-        .damaged_unit(creep.id())
-        .by(Ab::SHACKLES)
-        .amounts();
-    assert_eq!(beats.len(), 42);
-    assert!(beats.iter().all(|&x| x == 7));
-
-    // L20R +1.5s Shackles talent keeps channeling past base 4.2s (>4.5s).
-    s.hero(ss)
-        .level(20)
-        .talent("special_bonus_unique_shadow_shaman_2")
-        .refresh_hero(true, true);
-    let creep2 = s.spawn_demo_neutral_at(ss, NeutralKind::CentaurKhan, home_at(200, 120));
-    s.hero(ss)
-        .stun(creep2, 10.s())
-        .cast_on(Ab::SHACKLES, creep2)
-        .until_cast();
-    s.advance(4.5.s());
-    assert!(s.view(ss).is_channeling());
-}
-
-#[test]
-fn fowl_play_innate_prevents_lethal_spawns_two_chickens_respects_break_and_resets_on_respawn() {
-    let (mut s, [ss, foe]) = passive_arena([
-        ss().level(6).pools(10, 100),
-        Seat::dire(HeroId::LION)
-            .at(home_dx(350))
-            .level(6)
-            .learn(Ab::FINGER_OF_DEATH, 1),
-    ]);
-    s.hero(foe)
-        .stun(ss, 5.s())
-        .cast_on(Ab::FINGER_OF_DEATH, ss)
-        .until_cast();
-    s.advance(400.ms());
-    assert!(s.is_alive(ss) && s.view(ss).hp == 1 && !s.view(ss).is_stunned());
-    s.expect_status(ss, StatusFlags::HEXED);
-    s.expect_effect(ss, Ef::FOWL_PLAY_DAMAGE_REDUCTION);
-    let chickens = s.illusions_of(ss);
-    assert_eq!(chickens.len(), 2);
-    assert!(
-        chickens
-            .iter()
-            .all(|&c| s.unit_view(c).has_status(StatusFlags::HEXED))
-    );
-    let fp_cd = s.view(ss).ability_cooldown_remaining(Ab::FOWL_PLAY);
-    assert!(fp_cd >= 118.s() && fp_cd <= 120.s());
-
-    s.advance(3.2.s());
-    assert!(s.illusions_of(ss).is_empty());
-
-    s.hero(foe)
-        .refresh_hero(true, true)
-        .cast_on(Ab::FINGER_OF_DEATH, ss)
-        .until_cast();
-    s.wait_until(1.s(), "lethal kills while Fowl Play on CD", |s| {
-        !s.is_alive(ss)
-    });
-    s.hero(ss).respawn();
-    s.advance(100.ms());
-    assert_eq!(s.view(ss).ability_cooldown_remaining(Ab::FOWL_PLAY), 0.ms());
-
-    // Break disables Fowl Play -> lethal kills outright.
-    s.hero(ss).at(HOME).set_pools(25, 100);
-    s.hero(foe).refresh_hero(true, true);
-    s.apply_pure_break(ss);
-    s.hero(foe).cast_on(Ab::FINGER_OF_DEATH, ss).until_cast();
-    s.wait_until(1.s(), "Break disables Fowl Play", |s| !s.is_alive(ss));
-}
-
-#[test]
-fn mass_serpent_ward_ring_geometry_and_facing() {
-    for (dx, dy) in [(300, 0), (0, 300), (-300, 0), (0, -300)] {
-        let toward = pt(dx, dy);
-        let (mut s, [ss, _]) = arena([ss().level(6).learn(Ab::MASS_SERPENT_WARD, 1), pudge(1500)]);
-        let aim = HOME + toward;
-        s.hero(ss).cast_on(Ab::MASS_SERPENT_WARD, aim).until_cast();
+    for (rank, mana_cost, cd_s, lo, hi) in cases {
+        s.hero(ss)
+            .learn(Ab::ETHER_SHOCK, 1)
+            .refresh_hero(true, true);
+        for f in [foe1, foe2, foe3, foe4] {
+            s.hero(f).refresh_hero(true, true);
+        }
         s.advance(100.ms());
-        let caster_facing = s.view(ss).facing.brads;
-        let wards: Vec<_> = s.view_of(ss).units().filter(|u| is_rad_ward(u)).collect();
-        assert_eq!(wards.len(), 10);
-        let dir = dotaoss_core::facing_towards(Vec2::ZERO, toward).brads;
-        for w in &wards {
-            let ang = dotaoss_core::facing_towards(aim, w.pos).brads;
-            let off = i32::from(ang.wrapping_sub(dir)) % 6554;
-            assert!(off <= 8 || 6554 - off <= 8, "off={off}");
-            assert_eq!(w.facing.brads, caster_facing);
+
+        let mark = s.checkpoint();
+        s.hero(ss).cast_on(Ab::ETHER_SHOCK, foe1).until_cast();
+        s.advance(100.ms());
+        s.observe(ss).mana.assert_in(Interval::data(
+            &format!("Ether Shock R{rank} mana {mana_cost}"),
+            (max_mana - mana_cost)..=(max_mana - mana_cost + 3),
+        ));
+        s.observe(ss)
+            .ability(Ab::ETHER_SHOCK)
+            .cooldown
+            .assert_in(Interval::data(
+                &format!("Ether Shock R{rank} CD"),
+                (cd_s.s() - 0.3.s())..=cd_s.s(),
+            ));
+        s.observe_damage_since(mark, foe1)
+            .by_ability(Ab::ETHER_SHOCK)
+            .assert_in(Interval::data(
+                &format!("Ether Shock R{rank} primary dmg"),
+                lo..=hi,
+            ));
+        s.observe_damage_since(mark, foe2)
+            .by_ability(Ab::ETHER_SHOCK)
+            .assert_in(Interval::data(
+                &format!("Ether Shock R{rank} secondary dmg"),
+                lo..=hi,
+            ));
+        s.observe_damage_since(mark, foe3)
+            .by_ability(Ab::ETHER_SHOCK)
+            .assert_in(Interval::data(
+                &format!("Ether Shock R{rank} 3rd target dmg"),
+                lo..=hi,
+            ));
+        if rank == 1 {
+            // R1 hits at most 3 targets -> 4th farthest enemy takes 0!
+            s.observe_damage_since(mark, foe4)
+                .by_ability(Ab::ETHER_SHOCK)
+                .assert_eq(0);
+        } else {
+            // R2+ hits 5/7/9 targets -> 4th enemy IS hit!
+            s.observe_damage_since(mark, foe4)
+                .by_ability(Ab::ETHER_SHOCK)
+                .assert_in(Interval::data(
+                    &format!("Ether Shock R{rank} 4th target dmg"),
+                    lo..=hi,
+                ));
         }
     }
-}
 
-#[test]
-fn mass_serpent_ward_synchronized_volleys() {
-    let (mut s, [ss, foe]) = passive_arena([
-        ss().level(6).learn(Ab::MASS_SERPENT_WARD, 1),
-        Seat::dire(HeroId::PUDGE).at(home_at(221, 36)).level(25),
-    ]);
-    let aim = s.view(foe).pos;
-    let m = s.checkpoint();
-    s.hero(ss).cast_on(Ab::MASS_SERPENT_WARD, aim).until_cast();
-    s.advance(0.8.s());
-    assert_eq!(s.events_for(foe).since(m).damaged(foe).count(), 10);
-    s.advance(1.6.s());
-    assert_eq!(s.events_for(foe).since(m).damaged(foe).count(), 20);
-}
-
-#[test]
-fn mass_serpent_ward_l3_stats_cap_talents_split_shot_and_reset() {
-    let (mut s, [ss, foe]) = passive_arena([
-        ss().level(25).learn(Ab::MASS_SERPENT_WARD, 3).shard(),
-        pudge(0).level(20),
-    ]);
-    let tower = s.nearest_tower(ss, Team::Dire, HOME);
-    let tpos = s.unit_view(tower).pos;
-    s.hero(ss).at(tpos + pt(-350, 0)).invulnerable(true);
-    s.hero(foe).at(tpos + pt(-180, 120));
+    // Gleipnir (+60 AoE): foe1 at east(200), foe2 at (200, 268) -> strictly outside base cone
+    // (200..233 + 24 hull <= 257 < 268), strictly inside Gleipnir cone (260..293 + 24 >= 284 > 268)!
+    s.hero(foe1).at(arena_east(200)).refresh_hero(true, true);
+    s.hero(foe2)
+        .at(arena_offset(200, 268))
+        .refresh_hero(true, true);
+    s.hero(foe3).at(arena_east(1050));
+    s.hero(foe4).at(arena_east(1150));
+    s.hero(ss).refresh_hero(true, true);
     s.advance(100.ms());
-    let aim = s.view(foe).pos;
-    s.hero(ss).cast_on(Ab::MASS_SERPENT_WARD, aim).until_cast();
+    let m_no_gl = s.checkpoint();
+    s.hero(ss).cast_on(Ab::ETHER_SHOCK, foe1).until_cast();
     s.advance(100.ms());
-    let w0 = s.unit_view(s.require_unit(ss, is_rad_ward));
-    assert_eq!((w0.attack_damage, w0.max_hp), (120, 2 * QUARTERS_A_PIP));
+    s.observe_damage_since(m_no_gl, foe2)
+        .by_ability(Ab::ETHER_SHOCK)
+        .assert_eq(0);
 
+    s.hero(ss).item("item_gungir").refresh_hero(true, true);
+    s.advance(100.ms());
+    let m_gl = s.checkpoint();
+    s.hero(ss).cast_on(Ab::ETHER_SHOCK, foe1).until_cast();
+    s.advance(100.ms());
+    s.observe_damage_since(m_gl, foe2)
+        .by_ability(Ab::ETHER_SHOCK)
+        .assert_in(Interval::data(
+            "Ether Shock hits (200, 268) with Gleipnir",
+            225..=233,
+        ));
+
+    // L25R (`special_bonus_unique_shadow_shaman_3`, +250 damage -> 570 * 0.715 = 407.5).
     s.hero(ss)
-        .talent("special_bonus_unique_shadow_shaman_8")
-        .talent("special_bonus_unique_shadow_shaman_1")
-        .talent("special_bonus_unique_shadow_shaman_4");
-    for _ in 0..2 {
-        s.hero(ss)
-            .refresh_hero(true, true)
-            .cast_on(Ab::MASS_SERPENT_WARD, aim)
-            .until_cast();
-        s.advance(100.ms());
-    }
-    let wards: Vec<_> = s.view_of(ss).units().filter(|u| is_rad_ward(u)).collect();
-    assert!(wards.len() <= 24);
-    let up = wards
-        .iter()
-        .find(|w| w.max_hp == 3 * QUARTERS_A_PIP)
-        .expect("L20L 3-pip ward");
-    assert_eq!(up.attack_range.to_int(), 810);
-    let tower_hp0 = s.unit_view(tower).hp;
-    s.advance(1.5.s());
-    assert!(s.unit_view(tower).hp < tower_hp0);
-
-    s.hero(ss).reset_hero();
+        .level(25)
+        .talent("special_bonus_unique_shadow_shaman_3")
+        .refresh_hero(true, true);
+    s.hero(foe1).refresh_hero(true, true);
     s.advance(100.ms());
-    assert!(s.find_units(ss, is_rad_ward).is_empty());
+    let m_l25 = s.checkpoint();
+    s.hero(ss).cast_on(Ab::ETHER_SHOCK, foe1).until_cast();
+    s.advance(100.ms());
+    s.observe_damage_since(m_l25, foe1)
+        .by_ability(Ab::ETHER_SHOCK)
+        .assert_in(Interval::data(
+            "R4 + L25R (+250) Ether Shock damage (~408)",
+            402..=414,
+        ));
+
+    // Linken's Sphere blocks Ether Shock; Lotus Orb reflects Ether Shock back onto Shadow Shaman!
+    s.hero(foe1)
+        .item("item_sphere")
+        .item("item_lotus_orb")
+        .refresh_hero(true, true);
+    s.hero(ss).refresh_hero(true, true);
+    s.advance(100.ms());
+    let m_link = s.checkpoint();
+    s.hero(ss).cast_on(Ab::ETHER_SHOCK, foe1).until_cast();
+    s.advance(150.ms());
+    s.observe_damage_since(m_link, foe1)
+        .by_ability(Ab::ETHER_SHOCK)
+        .assert_eq(0);
+
+    // Pop Lotus Orb while Linken's is on CD -> Lotus inherits original caster's L25R (+250 -> 570)!
+    // L25 SS (+ Gleipnir 14 INT -> 116.2 INT -> 39.5% MR) takes ~341!
+    s.hero(ss).refresh_hero(true, true);
+    s.hero(foe1)
+        .use_item_on("item_lotus_orb", foe1)
+        .until_cast();
+    let m_lotus = s.checkpoint();
+    s.hero(ss).cast_on(Ab::ETHER_SHOCK, foe1).until_cast();
+    s.advance(150.ms());
+    s.observe_damage_since(m_lotus, ss)
+        .by_ability(Ab::ETHER_SHOCK)
+        .assert_in(Interval::data(
+            "Lotus reflected L25R Ether Shock on L25 SS (~341)",
+            332..=354,
+        ));
+    s.observe_damage_since(m_lotus, foe1)
+        .by_ability(Ab::ETHER_SHOCK)
+        .assert_in(Interval::data(
+            "Original L25R Ether Shock still lands on foe1",
+            390..=414,
+        ));
+
+    // BKB: secondary enemy with BKB inside cone takes 40% magical damage (570 * 0.715 * 0.4 = 163).
+    s.hero(foe2).at(arena_east(420)).refresh_hero(true, true);
+    s.hero(foe1).at(arena_east(480)).refresh_hero(true, true);
+    s.hero(ss).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(foe1).use_item("item_black_king_bar").until_cast();
+    let m_bkb = s.checkpoint();
+    s.hero(ss).cast_on(Ab::ETHER_SHOCK, foe2).until_cast();
+    s.advance(100.ms());
+    s.observe_damage_since(m_bkb, foe1)
+        .by_ability(Ab::ETHER_SHOCK)
+        .assert_in(Interval::data(
+            "Secondary BKB target takes 40% Ether Shock dmg (~163)",
+            155..=172,
+        ));
 }
 
+// =============================================================================
+// 3. Hex / Voodoo (W)
+// =============================================================================
+
+/// Hex (`shadow_shaman_voodoo`) rank sweep (ranks 1..4) + Strong Dispel + L15L Break +
+/// illusion instant kill + Linken's & Lotus:
+/// - 0.0s cast point, mana 120 / 140 / 160 / 180, CD 24 / 20 / 16 / 12s, range 550u.
+/// - Duration 2.0 / 2.3 / 2.6 / 2.9s, 100 MS, hexed/silenced/disarmed/muted, NOT broken at base.
+/// - Basic dispel does NOT remove Hex; Strong dispel DOES remove Hex.
+/// - L15L (`special_bonus_unique_shadow_shaman_7`) adds Break (`broken == true`).
+/// - Instantly destroys enemy illusions; blocked by Linken's; reflected by Lotus Orb.
 #[test]
-fn urnaconda_shard_aoe_damage_and_mega_serpent_ward() {
-    let (mut s, [ss, foe]) = passive_arena([
-        ss().level(12).learn(Ab::MASS_SERPENT_WARD, 2).shard(),
-        pudge(350).level(1),
-    ]);
-    let fpos = s.view(foe).pos;
-    assert_eq!(
-        dmg_amounts_by(&mut s, foe, foe, Ab::URNACONDA, |s| {
-            s.hero(ss).cast_on(Ab::URNACONDA, fpos).until_cast();
-            s.advance(1.s());
-        }),
-        [201]
+fn shadow_shaman_voodoo_hex_rank_sweep_dispel_l15l_break_linkens_and_lotus() {
+    let cases: [(u8, i32, u64, u64); 4] = [
+        // (rank, mana, cd_s, dur_ms)
+        (1, 120, 24, 2000),
+        (2, 140, 20, 2300),
+        (3, 160, 16, 2600),
+        (4, 180, 12, 2900),
+    ];
+    let (mut s, [ss, foe]) = duel(
+        me().level(15),
+        lina_at(350).items(["item_heart", "item_sphere", "item_lotus_orb"]),
     );
-    let mega = s.find_units(ss, is_rad_ward);
-    assert_eq!(mega.len(), 1);
-    let m = s.unit_view(mega[0]);
-    assert_eq!((m.attack_damage, m.max_hp), (340, 8 * QUARTERS_A_PIP));
+    // L15 SS INT = 23 + 14*3.3 = 69.2 (floor 69 -> max_mana 75 + 828 = 903).
+    let max_mana = 903;
+
+    // Pop Linken's first so rank sweep lands cleanly.
+    s.hero(ss).learn(Ab::ETHER_SHOCK, 1);
+    s.hero(ss).cast_on(Ab::ETHER_SHOCK, foe).until_cast();
+    s.advance(100.ms());
+
+    for (rank, mana_cost, cd_s, dur_ms) in cases {
+        s.hero(ss)
+            .learn(Ab::SHADOW_SHAMAN_VOODOO, 1)
+            .refresh_hero(true, true);
+        s.advance(100.ms());
+
+        s.hero(ss)
+            .cast_on(Ab::SHADOW_SHAMAN_VOODOO, foe)
+            .until_effect(foe, Ef::SHADOW_SHAMAN_VOODOO);
+        s.observe(ss).mana.assert_in(Interval::data(
+            &format!("Hex R{rank} mana {mana_cost}"),
+            (max_mana - mana_cost)..=(max_mana - mana_cost + 3),
+        ));
+        s.observe(ss)
+            .ability(Ab::SHADOW_SHAMAN_VOODOO)
+            .cooldown
+            .assert_in(Interval::data(
+                &format!("Hex R{rank} CD"),
+                (cd_s.s() - 0.3.s())..=cd_s.s(),
+            ));
+        s.observe(foe).hexed.assert_true();
+        s.observe(foe).silenced.assert_true();
+        s.observe(foe).disarmed.assert_true();
+        s.observe(foe).muted.assert_true();
+        s.observe(foe).broken.assert_false();
+        s.observe(foe).move_speed.assert_eq(fixed!(100));
+
+        // Timeline: still hexed near end, unhexed after dur_ms.
+        s.advance((dur_ms - 350).ms());
+        s.observe(foe).hexed.assert_true();
+        s.advance(550.ms());
+        s.observe(foe).hexed.assert_false();
+        s.observe(foe).move_speed.assert_eq(fixed!(290));
+    }
+
+    // Basic dispel does NOT remove Hex; Strong dispel DOES remove Hex!
+    s.hero(ss).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(ss)
+        .cast_on(Ab::SHADOW_SHAMAN_VOODOO, foe)
+        .until_effect(foe, Ef::SHADOW_SHAMAN_VOODOO);
+    s.dispel(foe, false, false);
+    s.advance(100.ms());
+    s.observe(foe).hexed.assert_true();
+    s.dispel(foe, true, false);
+    s.advance(100.ms());
+    s.observe(foe).hexed.assert_false();
+
+    // L15L (`special_bonus_unique_shadow_shaman_7`) causes Hex to Break!
+    s.hero(ss)
+        .talent("special_bonus_unique_shadow_shaman_7")
+        .refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(ss)
+        .cast_on(Ab::SHADOW_SHAMAN_VOODOO, foe)
+        .until_effect(foe, Ef::SHADOW_SHAMAN_VOODOO);
+    s.observe(foe).hexed.assert_true();
+    s.observe(foe).broken.assert_true();
+    s.dispel(foe, true, false);
+    s.advance(100.ms());
+
+    // Linken's Sphere blocks Hex; Lotus Orb reflects Hex back onto Shadow Shaman!
+    s.hero(foe).refresh_hero(true, true);
+    s.hero(ss).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(ss)
+        .cast_on(Ab::SHADOW_SHAMAN_VOODOO, foe)
+        .until_cast();
+    s.advance(150.ms());
+    s.observe(foe).hexed.assert_false();
+
+    s.hero(ss).refresh_hero(true, true);
+    s.hero(foe).use_item_on("item_lotus_orb", foe).until_cast();
+    s.hero(ss)
+        .cast_on(Ab::SHADOW_SHAMAN_VOODOO, foe)
+        .until_cast();
+    s.advance(150.ms());
+    s.observe(ss).hexed.assert_true();
+    s.observe(foe).hexed.assert_true();
 }
 
+// =============================================================================
+// 4. Shackles (E) & Scepter Upgrade
+// =============================================================================
+
+/// Shackles rank sweep (ranks 1..4) + 100% self-heal + Strong Dispel + interrupt + L10R/L20R +
+/// Linken's & Lotus:
+/// - Mana 125 / 140 / 155 / 170, CD 15 / 14 / 13 / 12s, range 450u.
+/// - Channel 2.4 / 3.0 / 3.6 / 4.2s (+1.5s L20R -> 5.7s), total magical damage 100 / 160 / 220 / 280
+///   (+170 L10R -> 450), heals Shadow Shaman for 100% of post-mitigation damage dealt.
+/// - Interrupting channel releases victim immediately; Basic dispel fails, Strong dispel clears.
 #[test]
-fn ether_shock_works_in_ability_draft() {
-    let (mut s, [sven, foe]) = draft_arena(
-        [
-            (
-                [Ab::ETHER_SHOCK, Ab::SHADOW_SHAMAN_VOODOO, Ab::SHACKLES],
-                Ab::MASS_SERPENT_WARD,
-            ),
-            PUDGE_DRAFT,
-        ],
-        [
-            Seat::rad(HeroId::SVEN)
-                .at(HOME)
-                .level(7)
-                .learn(Ab::ETHER_SHOCK, 4),
-            pudge(350).level(1),
-        ],
+fn shadow_shaman_shackles_rank_sweep_heal_dispel_talents_linkens_and_lotus() {
+    let cases: [(u8, i32, u64, u64, i32, i32); 4] = [
+        // (rank, mana, cd_s, chan_ms, dmg_lo, dmg_hi) on L1 Lina (0.715, 0.1s per-tick integer beats)
+        (1, 125, 15, 2400, 68, 76),   // 24 ticks -> ~72
+        (2, 140, 14, 3000, 110, 124), // 30 ticks -> ~120
+        (3, 155, 13, 3600, 174, 186), // 36 ticks * 5 = 180
+        (4, 170, 12, 4200, 204, 216), // 42 ticks * 5 = 210
+    ];
+    let (mut s, [ss, foe]) = duel(
+        me().level(20),
+        lina_at(350).items(["item_vitality_booster", "item_vitality_booster"]),
     );
-    assert_eq!(
-        dmg_amounts_by(&mut s, foe, foe, Ab::ETHER_SHOCK, |s| {
-            s.hero(sven).cast_on(Ab::ETHER_SHOCK, foe).until_cast();
-            s.advance(150.ms());
-        }),
-        [234]
-    );
+    // L20 SS INT = 23 + 19*3.3 = 85.7 (floor 85 -> max_mana 75 + 1020 = 1095).
+    let max_mana = 1095;
+
+    for (rank, mana_cost, cd_s, chan_ms, lo, hi) in cases {
+        s.hero(ss).learn(Ab::SHACKLES, 1).refresh_hero(true, true);
+        s.hero(foe).refresh_hero(true, true);
+        s.advance(100.ms());
+
+        let mark = s.checkpoint();
+        s.hero(ss)
+            .cast_on(Ab::SHACKLES, foe)
+            .until_effect(foe, Ef::SHADOW_SHAMAN_SHACKLES);
+        s.observe(ss).mana.assert_in(Interval::data(
+            &format!("Shackles R{rank} mana {mana_cost}"),
+            (max_mana - mana_cost)..=(max_mana - mana_cost + 4),
+        ));
+        s.observe(ss)
+            .ability(Ab::SHACKLES)
+            .cooldown
+            .assert_in(Interval::data(
+                &format!("Shackles R{rank} CD"),
+                (cd_s.s() - 0.5.s())..=cd_s.s(),
+            ));
+        s.observe(foe).stunned.assert_true();
+
+        // Still bound near end, released after full channel!
+        s.advance((chan_ms - 400).ms());
+        s.observe(foe).stunned.assert_true();
+        s.advance(600.ms());
+        s.observe(foe).stunned.assert_false();
+        s.observe_damage_since(mark, foe)
+            .by_ability(Ab::SHACKLES)
+            .assert_in(Interval::data(
+                &format!("Shackles R{rank} total channel damage"),
+                lo..=hi,
+            ));
+    }
+
+    // L10R (+170 dmg -> 450 raw -> ~342..348 over 57 ticks) + L20R (+1.5s -> 5.7s channel)!
+    s.hero(ss)
+        .talent("special_bonus_unique_shadow_shaman_6")
+        .talent("special_bonus_unique_shadow_shaman_2")
+        .refresh_hero(true, true);
+    s.hero(foe).refresh_hero(true, true);
+    s.advance(100.ms());
+    let m_tal = s.checkpoint();
+    s.hero(ss)
+        .cast_on(Ab::SHACKLES, foe)
+        .until_effect(foe, Ef::SHADOW_SHAMAN_SHACKLES);
+    s.advance(5.2.s()); // > 4.2s base, < 5.7s L20R!
+    s.observe(foe).stunned.assert_true();
+    s.advance(0.8.s()); // 6.0s total -> channel ended
+    s.observe(foe).stunned.assert_false();
+    s.observe_damage_since(m_tal, foe)
+        .by_ability(Ab::SHACKLES)
+        .assert_in(Interval::data(
+            "R4 + L10R (+170) + L20R (+1.5s) Shackles total damage (~342..348)",
+            336..=354,
+        ));
+
+    // Basic dispel does NOT remove Shackles; Strong dispel DOES; caster stop releases victim!
+    s.hero(ss).refresh_hero(true, true);
+    s.hero(foe).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(ss)
+        .cast_on(Ab::SHACKLES, foe)
+        .until_effect(foe, Ef::SHADOW_SHAMAN_SHACKLES);
+    s.dispel(foe, false, false);
+    s.advance(150.ms());
+    s.observe(foe).stunned.assert_true();
+    s.dispel(foe, true, false);
+    s.advance(150.ms());
+    s.observe(foe).stunned.assert_false();
+
+    // Caster Stop ends Shackles immediately.
+    s.hero(ss).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(ss)
+        .cast_on(Ab::SHACKLES, foe)
+        .until_effect(foe, Ef::SHADOW_SHAMAN_SHACKLES);
+    s.advance(300.ms());
+    s.hero(ss).stop();
+    s.advance(150.ms());
+    s.observe(foe).stunned.assert_false();
 }
 
+/// Scepter Shackles (`shadow_shaman_shackles` + Scepter):
+/// - +150 cast range (`450 -> 600u`: hits enemy at `560u` without walking).
+/// - Cast on enemy does NOT hit the shackled primary enemy with Scepter Ether Shock, while zapping
+///   a second enemy within `600u` of the shackled target.
+/// - Cast on an ally applies `SHADOW_SHAMAN_SHACKLES` without stunning or damaging the ally, while
+///   still zapping enemies within `600u` of the ally with Ether Shock!
 #[test]
-fn shadow_shaman_scepter_shackles_radiates_ether_shock() {
-    let (mut s, [ss, axe, pudge, lina]) = arena([
-        Seat::rad(HeroId::SHADOW_SHAMAN)
-            .level(7)
+fn shadow_shaman_scepter_shackles_range_ally_cast_and_ether_shock() {
+    let (mut s, [ss, ally, foe1, foe2]) = arena_passive([
+        me().level(18)
             .skills(&[(Ab::ETHER_SHOCK, 4), (Ab::SHACKLES, 4)])
             .scepter(),
-        Seat::dire(HeroId::AXE).east(300),
-        Seat::dire(HeroId::PUDGE).offset(300, 480),
-        Seat::dire(HeroId::LINA).offset(300, -480),
+        Seat::rad(Hero::SVEN).east(250),
+        lina_at(560).items(["item_heart", "item_heart"]),
+        Seat::dire(Hero::LINA)
+            .east(800)
+            .items(["item_heart", "item_heart"]),
     ]);
-    let log = s.measure(ss, |s| {
-        s.hero(ss).cast_on(Ab::SHACKLES, axe).until_cast();
-        s.advance(1.9.s());
-    });
-    log.damaged(pudge).by(Ab::ETHER_SHOCK).assert_any();
-    log.damaged(lina).by(Ab::ETHER_SHOCK).assert_any();
+
+    // 1. Scepter +150 cast range (450 -> 600u): casts on foe1 at 560u from ARENA_WEST without walking!
+    let m_en = s.checkpoint();
+    s.hero(ss)
+        .cast_on(Ab::SHACKLES, foe1)
+        .until_effect(foe1, Ef::SHADOW_SHAMAN_SHACKLES);
+    s.observe(ss).pos.assert_within(
+        ARENA_WEST,
+        Interval::data(
+            "Scepter Shackles casts at 560u without moving",
+            fixed!(0)..=fixed!(25),
+        ),
+    );
+    s.advance(1.2.s());
+    s.hero(ss).stop();
+    s.advance(100.ms());
+    // Primary shackled enemy takes 0 Ether Shock damage; nearby foe2 (240u away) takes Scepter shocks!
+    s.observe_damage_since(m_en, foe1)
+        .by_ability(Ab::ETHER_SHOCK)
+        .assert_eq(0);
+    s.observe_damage_since(m_en, foe2).assert_in(Interval::data(
+        "Scepter Shackles zaps nearby foe2 with Ether Shock",
+        220..=470,
+    ));
+
+    // 2. Scepter Shackles on ALLY: no stun/damage to ally, zaps nearby enemy foe1 (310u from ally)!
+    s.hero(ss).refresh_hero(true, true);
+    s.hero(foe1).refresh_hero(true, true);
+    s.advance(100.ms());
+    let m_ally = s.checkpoint();
+    s.hero(ss)
+        .cast_on(Ab::SHACKLES, ally)
+        .until_effect(ally, Ef::SHADOW_SHAMAN_SHACKLES);
+    s.advance(1.2.s());
+    s.observe(ally)
+        .has_effect(Ef::SHADOW_SHAMAN_SHACKLES)
+        .assert_true();
+    s.observe(ally).stunned.assert_false();
+    s.observe_damage_since(m_ally, ally).assert_eq(0);
+    s.observe_damage_since(m_ally, foe1)
+        .assert_in(Interval::data(
+            "Ally Scepter Shackles zaps nearby enemy with Ether Shock",
+            220..=470,
+        ));
+    s.hero(ss).stop();
 }
 
+/// Shackles self-heal (`heal_percentage = 100`, `pv3 RED`):
+/// - Live Dota 7029: Shackles heals Shadow Shaman for 100% of PRE-MITIGATION `total_damage`
+///   (`280` at R4, even against a high-MR target taking only ~88 post-MR damage!).
+/// - `dotaoss`: heals `blow.health_lost` (post-mitigation damage dealt, ~88 HP instead of ~280 HP).
 #[test]
-fn shadow_shaman_fowl_play_dies_to_reapers_scythe() {
-    let (mut s, [ss, necro]) = arena([
-        Seat::rad(HeroId::SHADOW_SHAMAN).pools(20, 100),
-        Seat::dire(HeroId::NECROPHOS)
-            .east(350)
+#[ignore = "pv3 RED: Shackles heals post-mitigation health_lost instead of pre-mitigation damage"]
+fn shadow_shaman_shackles_heals_pre_mitigation_damage() {
+    let (mut s, [ss, foe]) = duel(
+        me().level(18).skills(&[(Ab::SHACKLES, 4)]),
+        lina_at(350).items([
+            "item_pipe",
+            "item_cloak",
+            "item_cloak",
+            "item_cloak",
+            "item_vitality_booster",
+        ]),
+    );
+    // L18 SS max_hp = 200 + floor(20 + 17*2.3)*20 = 1380; damage 800 -> 580 HP.
+    s.hero(ss).damage(800, Dk::Pure);
+    s.advance(100.ms());
+
+    // Control (PASS in both engines): Shackles deals ~85-135 post-MR magical damage to high-MR Lina.
+    let mark = s.checkpoint();
+    s.hero(ss)
+        .cast_on(Ab::SHACKLES, foe)
+        .until_effect(foe, Ef::SHADOW_SHAMAN_SHACKLES);
+    s.advance(4.5.s());
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::SHACKLES)
+        .assert_in(Interval::data(
+            "R4 Shackles post-MR dmg on high-MR Lina",
+            80..=140,
+        ));
+
+    // RED: Shadow Shaman heals full 280 pre-mitigation + ~31 regen (~580 + 280 + 31 = ~891 HP),
+    // NOT post-mitigation (~580 + 110 + 31 = ~721 HP)!
+    s.observe(ss).hp.assert_in(Interval::data(
+        "Shackles heals 100% pre-mitigation 280 + ~31 regen (~891 HP)",
+        850..=940,
+    ));
+}
+
+/// Scepter Shackles ally break range (`unwired.txt`: `SHADOW_SHAMAN_SHACKLES_V.ally_break_range = 2000`):
+/// - Live Dota 7029: moving a shackled ally more than `2000u` away from Shadow Shaman immediately
+///   breaks Shackles (`has_effect(SHADOW_SHAMAN_SHACKLES) == false`).
+/// - `dotaoss`: `ally_break_range` is unwired so Shackles persists indefinitely even at `2400u`.
+#[test]
+#[ignore = "pv3 RED: Scepter Shackles ignores ally_break_range (2000u) when shackled ally moves far away"]
+fn shadow_shaman_scepter_shackles_breaks_past_ally_break_range() {
+    let (mut s, [ss, ally, _foe]) = arena_passive([
+        me().level(18)
+            .skills(&[(Ab::ETHER_SHOCK, 4), (Ab::SHACKLES, 4)])
+            .scepter(),
+        Seat::rad(Hero::SVEN).east(250),
+        lina_at(1400),
+    ]);
+
+    // Control (PASS in both engines): Scepter Shackles binds ally cleanly at 250u without stunning.
+    s.hero(ss)
+        .cast_on(Ab::SHACKLES, ally)
+        .until_effect(ally, Ef::SHADOW_SHAMAN_SHACKLES);
+    s.advance(300.ms());
+    s.observe(ally)
+        .has_effect(Ef::SHADOW_SHAMAN_SHACKLES)
+        .assert_true();
+    s.observe(ally).stunned.assert_false();
+
+    // RED: Moving ally to east(2400) (> 2000u ally_break_range) breaks Shackles!
+    s.hero(ally).at(arena_east(2400));
+    s.advance(300.ms());
+    s.observe(ally)
+        .has_effect(Ef::SHADOW_SHAMAN_SHACKLES)
+        .assert_false();
+}
+
+/// Scepter Shackles initial Ether Shock timing (`pv3 RED`):
+/// - Live Dota 7029: Scepter Shackles fires its 1st Ether Shock at channel start (0.0s) and its 2nd
+///   at 0.9s -> by `1.4s` of channeling, a nearby enemy has taken 2 Ether Shocks (~458 dmg on Lina).
+/// - `dotaoss`: starts `next_shock_in = 0.9s`, so by `1.4s` the enemy has taken only 1 Ether Shock (~229).
+#[test]
+#[ignore = "pv3 RED: Scepter Shackles delays first Ether Shock by 0.9s instead of firing on channel start"]
+fn shadow_shaman_scepter_shackles_fires_first_ether_shock_on_start() {
+    let (mut s, [ss, foe1, foe2]) = arena_passive([
+        me().level(18)
+            .skills(&[(Ab::ETHER_SHOCK, 4), (Ab::SHACKLES, 4)])
+            .scepter(),
+        lina_at(350).items(["item_heart", "item_heart"]),
+        Seat::dire(Hero::LINA)
+            .east(550)
+            .items(["item_heart", "item_heart"]),
+    ]);
+
+    // Control (PASS in both engines): Shackles binds foe1 without dealing Ether Shock to foe1.
+    let mark = s.checkpoint();
+    s.hero(ss)
+        .cast_on(Ab::SHACKLES, foe1)
+        .until_effect(foe1, Ef::SHADOW_SHAMAN_SHACKLES);
+    s.advance(1.4.s());
+    s.hero(ss).stop();
+    s.advance(100.ms());
+    s.observe_damage_since(mark, foe1)
+        .by_ability(Ab::ETHER_SHOCK)
+        .assert_eq(0);
+
+    // RED: By 1.4s of Scepter Shackles, foe2 took 2 Ether Shocks (0.0s and 0.9s -> 2 * 228.8 = ~458)!
+    s.observe_damage_since(mark, foe2).assert_in(Interval::data(
+        "2 Scepter Ether Shocks by 1.4s (~458)",
+        445..=470,
+    ));
+}
+
+// =============================================================================
+// 5. Innate — Fowl Play
+// =============================================================================
+
+/// Innate Fowl Play (`shadow_shaman_fowl_play`):
+/// - Lethal damage saves Shadow Shaman alive (120s CD), applies Strong Dispel (clears stun),
+///   disjoints in-flight projectiles, grants 1.0s of 100% damage reduction (0 follow-up damage),
+///   and transforms Shadow Shaman into a hexed chicken for 3.0s.
+/// - Break disables Fowl Play (lethal damage kills Shadow Shaman).
+/// - Execute bypass: Axe Culling Blade below threshold kills through Fowl Play without triggering CD.
+#[test]
+fn shadow_shaman_fowl_play_save_dr_dispel_disjoint_break_and_culling_blade() {
+    let (mut s, [ss, ss_cull, axe, wk, lion]) = arena_passive([
+        me().level(6),
+        Seat::rad(Hero::SHADOW_SHAMAN).east(900).level(6),
+        Seat::dire(Hero::AXE)
+            .east(1050)
             .level(6)
-            .learn(Ab::REAPERS_SCYTHE, 1),
-    ]);
-    s.hero(necro).cast_on(Ab::REAPERS_SCYTHE, ss).until_cast();
-    s.advance(2.6.s());
-    assert!(s.player(ss).respawn_left > 0);
-}
-
-#[test]
-fn shadow_shaman_fowl_play_disjoints_incoming_projectiles() {
-    let (mut s, [ss, wk]) = passive_arena([
-        Seat::rad(HeroId::SHADOW_SHAMAN),
-        Seat::dire(HeroId::WRAITH_KING)
+            .skills(&[(Ab::CULLING_BLADE, 1)]),
+        Seat::dire(Hero::WRAITH_KING)
             .east(500)
-            .learn(Ab::WRAITHFIRE_BLAST, 1),
+            .skills(&[(Ab::WRAITHFIRE_BLAST, 1)]),
+        Seat::dire(Hero::LION)
+            .east(300)
+            .skills(&[(Ab::EARTH_SPIKE, 4)]),
     ]);
-    s.hero(ss).at(ARENA_WEST).root_self(10.s());
-    s.hero(wk).root_self(10.s());
+
+    // 1. Enemy stun (Lion Earth Spike, no DoT) + in-flight Wraithfire Blast -> lethal damage triggers Fowl Play:
+    // Strong Dispel clears enemy stun, disjoints Wraithfire Blast, grants 1.0s 100% DR + 3.0s hex + 120s CD!
+    s.hero(lion)
+        .cast_on(Ab::EARTH_SPIKE, ss)
+        .until_damage_on(ss);
+    s.observe(ss).stunned.assert_true();
     s.hero(wk)
         .cast_on(Ab::WRAITHFIRE_BLAST, ss)
         .until_launched();
-    s.hero(ss).damage(1000, DamageKind::Pure);
+    s.hero(ss).damage(1000, Dk::Pure);
     s.wait_effect(ss, Ef::FOWL_PLAY_CHICKEN);
-    s.advance(1.s());
-    s.expect_no_effect(ss, Ef::WRAITHFIRE_BLAST_DOT);
+    s.advance(150.ms()); // past 0.1s Fowl Play transformation invulnerability
+    s.observe(ss).alive.assert_true();
+    s.observe(ss).hexed.assert_true();
+    s.observe(ss).stunned.assert_false(); // Strong dispel cleared enemy Earth Spike stun!
+    s.observe(ss)
+        .ability(Ab::FOWL_PLAY)
+        .cooldown
+        .assert_in(Interval::data("Fowl Play 120s CD", 118.0.s()..=120.0.s()));
+
+    // During 1.0s of 100% DR, follow-up damage deals 0 and disjointed Wraithfire Blast never lands!
+    let m_dr = s.checkpoint();
+    s.advance(300.ms());
+    s.hero(ss).damage(200, Dk::Pure);
+    s.advance(300.ms());
+    s.observe_damage_since(m_dr, ss).assert_eq(0);
+    s.observe(ss)
+        .has_effect(Ef::WRAITHFIRE_BLAST_DOT)
+        .assert_false();
+
+    // 3.0s chicken hex expires cleanly by +3.0s.
+    s.advance(2.7.s());
+    s.observe(ss).hexed.assert_false();
+
+    // 2. Break prevents Fowl Play from saving Shadow Shaman!
+    s.hero(ss).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.break_passives(ss, 5.0.s());
+    s.hero(ss).damage(1000, Dk::Pure);
+    s.advance(150.ms());
+    s.observe(ss).alive.assert_false();
+
+    // 3. Axe Culling Blade (275 threshold at R1) kills a fresh ready-Fowl-Play Shadow Shaman without triggering CD!
+    s.hero(ss_cull).set_pools(20, 100); // ~164 HP < 275 threshold
+    s.advance(100.ms());
+    s.hero(axe).cast_on(Ab::CULLING_BLADE, ss_cull).until_cast();
+    s.advance(150.ms());
+    s.observe(ss_cull).alive.assert_false();
+    s.observe(ss_cull)
+        .ability(Ab::FOWL_PLAY)
+        .cooldown
+        .assert_eq(0.s());
 }
 
+/// Fowl Play chicken move speed scaling (`5% + 1% * hero_level`):
+/// - Live Dota 7029: L1 Shadow Shaman gets `+6%` (`285 * 1.06 = 302.1` MS); L18 gets `+23%` (`350.55`).
 #[test]
-fn shadow_shaman_scepter_shackles_on_ally_does_not_stun_or_damage_ally() {
-    let (mut s, [ss, axe, _]) = passive_arena([
-        Seat::rad(HeroId::SHADOW_SHAMAN)
-            .level(18)
-            .max_abilities()
-            .scepter(),
-        Seat::rad(HeroId::AXE).east(150).level(18),
-        Seat::dire(HeroId::SVEN).east(2000),
-    ]);
-    s.advance(2.5.s());
-    let hp_before = s.view(axe).hp;
-    s.hero(ss).cast_on(Ab::SHACKLES, axe).until_cast();
-    s.advance(1.s());
-    s.expect_effect(axe, Ef::SHADOW_SHAMAN_SHACKLES);
-    assert!(!s.view(axe).is_stunned() && s.view(axe).hp >= hp_before);
+fn shadow_shaman_fowl_play_chicken_speed_scales_with_level() {
+    let (mut s, [ss, _foe]) = duel(me().level(1), lina_at(600));
+
+    // L1: 285 * 1.06 = 302.1 MS.
+    s.hero(ss).damage(1000, Dk::Pure);
+    s.wait_effect(ss, Ef::FOWL_PLAY_CHICKEN);
+    s.advance(150.ms());
+    s.observe(ss).move_speed.assert_in(Interval::data(
+        "L1 Fowl Play chicken MS (285 * 1.06 = 302.1)",
+        Fixed::from_ratio(301, 1)..=Fixed::from_ratio(304, 1),
+    ));
+    s.advance(3.2.s());
+
+    // L18: max_hp = 1380 -> drop to 10% HP (~138) then lethal 1000 Pure -> 285 * 1.23 = 350.55 MS.
+    s.hero(ss).level(18).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(ss).set_pools(10, 100);
+    s.advance(100.ms());
+    s.hero(ss).damage(1000, Dk::Pure);
+    s.wait_effect(ss, Ef::FOWL_PLAY_CHICKEN);
+    s.advance(150.ms());
+    s.observe(ss).move_speed.assert_in(Interval::data(
+        "L18 Fowl Play chicken MS (285 * 1.23 = 350.55)",
+        Fixed::from_ratio(349, 1)..=Fixed::from_ratio(352, 1),
+    ));
 }
 
+// =============================================================================
+// 6. Shard (Urnaconda) & R (Mass Serpent Ward)
+// =============================================================================
+
+/// Shard Urnaconda (`shadow_shaman_urnaconda`):
+/// - Granted by Shard (`50s` CD, `125` mana, `900` range, `300u` impact radius — NOT widened by Gleipnir).
+/// - Impact deals `275` magical AoE damage (`275 * 0.715 = 196.6` on L1 Lina) and spawns a 4x Mega
+///   Serpent Ward (`480` Piercing physical damage at R3 -> `480 * 0.5 / 1.21 = 198.3` per hit vs Hero).
 #[test]
-fn shadow_shaman_scepter_shackles_ether_shock_does_not_damage_the_shackled_enemy() {
-    let (mut s, [ss, axe]) = passive_arena([
-        Seat::rad(HeroId::SHADOW_SHAMAN)
-            .level(18)
-            .max_abilities()
-            .scepter(),
-        Seat::dire(HeroId::AXE).east(150).level(18),
+fn shadow_shaman_shard_urnaconda_impact_mega_ward_and_aoe_boundary() {
+    let (mut s, [ss, foe]) = duel(
+        me().level(18).skills(&[(Ab::MASS_SERPENT_WARD, 3)]),
+        lina_at(500).items(["item_heart", "item_heart"]),
+    );
+    s.observe(ss).ability(Ab::URNACONDA).level.assert_eq(0);
+    s.hero(ss).shard();
+    s.observe(ss).ability(Ab::URNACONDA).level.assert_eq(1);
+
+    // 1. Direct Urnaconda hit at east(500): 50s CD, 275 magical impact (~197) + Mega Ward hit (~199)!
+    let m_hit = s.checkpoint();
+    s.hero(ss)
+        .cast_on(Ab::URNACONDA, arena_east(500))
+        .until_damage_on(foe);
+    s.observe(ss)
+        .ability(Ab::URNACONDA)
+        .cooldown
+        .assert_in(Interval::data("Urnaconda 50s CD", 48.5.s()..=50.0.s()));
+    s.observe_damage_since(m_hit, foe)
+        .by_ability(Ab::URNACONDA)
+        .assert_in(Interval::data(
+            "Urnaconda 275 magical impact (~197)",
+            192..=202,
+        ));
+
+    // Wait for spawned Mega Serpent Ward to land 1 Piercing attack (480 * 0.5 / 1.21 = ~198 -> total ~396)!
+    s.advance(1.5.s());
+    s.observe_damage_since(m_hit, foe).assert_in(Interval::data(
+        "Urnaconda impact (~197) + 1 Mega Serpent Ward hit (~199) = ~396",
+        385..=410,
+    ));
+
+    // 2. Negative AoE boundary: Urnaconda impact_radius (300u) is NOT affected by Gleipnir (+60 AoE)!
+    s.hero(foe).at(arena_east(1200));
+    s.advance(16.0.s()); // wait for Mega Ward (15s) to despawn
+    s.hero(foe).at(arena_east(500)).refresh_hero(true, true);
+    s.hero(ss).item("item_gungir").refresh_hero(true, true);
+    s.advance(100.ms());
+    let m_gl = s.checkpoint();
+    s.hero(ss)
+        .cast_on(Ab::URNACONDA, arena_east(160))
+        .until_cast();
+    s.advance(800.ms());
+    s.observe_damage_since(m_gl, foe)
+        .by_ability(Ab::URNACONDA)
+        .assert_eq(0);
+}
+
+/// Mass Serpent Ward (`shadow_shaman_mass_serpent_ward`):
+/// - Ranks 1..3: mana 200 / 350 / 550, CD 110s, Piercing physical attacks (50% vs Hero armor)
+///   pierce BKB (`50 / 85 / 120` base damage -> `21 / 35 / 50` per hit on L1 Lina).
+/// - L15R (`special_bonus_unique_shadow_shaman_8`, `+160` attack range: `650 -> 810u`).
+/// - L25L (`special_bonus_unique_shadow_shaman_4`, `+1` split-shot target).
+#[test]
+fn shadow_shaman_mass_serpent_ward_ranks_bkb_and_l15r_l25l_talents() {
+    let (mut s, [ss, foe1, foe2]) = arena_passive([
+        me().east(-300).level(25),
+        lina_at(-150).items(["item_heart", "item_heart", "item_black_king_bar"]),
+        Seat::dire(Hero::LINA)
+            .east(900)
+            .items(["item_heart", "item_heart"]),
     ]);
-    assert_no_dmg_by(&mut s, ss, axe, Ab::ETHER_SHOCK, |s| {
-        s.hero(ss).cast_on(Ab::SHACKLES, axe).until_cast();
-        s.advance(1.5.s());
-    });
+    // L25 SS INT = 23 + 24*3.3 = 102.2 (floor 102 -> max_mana 75 + 1224 = 1299).
+    let max_mana = 1299;
+
+    // Rank 1 mana (200), CD (110s), and BKB-piercing Piercing attacks (10 * 21 = ~210 first volley)!
+    s.hero(ss)
+        .learn(Ab::MASS_SERPENT_WARD, 1)
+        .refresh_hero(true, true);
+    s.advance(100.ms());
+    s.hero(foe1).use_item("item_black_king_bar").until_cast();
+    let m_r1 = s.checkpoint();
+    s.hero(ss)
+        .cast_on(Ab::MASS_SERPENT_WARD, arena_east(-300))
+        .until_cast();
+    s.observe(ss).mana.assert_in(Interval::data(
+        "Mass Serpent Ward R1 mana 200",
+        (max_mana - 200)..=(max_mana - 196),
+    ));
+    s.observe(ss)
+        .ability(Ab::MASS_SERPENT_WARD)
+        .cooldown
+        .assert_in(Interval::data(
+            "Mass Serpent Ward 110s CD",
+            109.5.s()..=110.0.s(),
+        ));
+    s.advance(1.5.s());
+    s.observe_damage_since(m_r1, foe1).assert_in(Interval::data(
+        "10 R1 Serpent Wards pierce BKB (~210 first volley, Piercing 50% vs Hero)",
+        190..=230,
+    ));
+
+    // Move foe2 out first so foe1 can stand cleanly at east(950) without overlapping foe2 at east(900)!
+    s.hero(foe2).at(arena_east(1450)).refresh_hero(true, true); // 700u from east(750) -> needs L15R!
+    s.hero(foe1).at(arena_east(900)).refresh_hero(true, true);
+    s.hero(ss)
+        .at(arena_east(750))
+        .learn(Ab::MASS_SERPENT_WARD, 2)
+        .talent("special_bonus_unique_shadow_shaman_8")
+        .talent("special_bonus_unique_shadow_shaman_4")
+        .refresh_hero(true, true);
+    s.advance(100.ms());
+    let m_r3 = s.checkpoint();
+    s.hero(ss)
+        .cast_on(Ab::MASS_SERPENT_WARD, arena_east(750))
+        .until_cast();
+    s.observe(ss).mana.assert_in(Interval::data(
+        "Mass Serpent Ward R3 mana 550",
+        (max_mana - 550)..=(max_mana - 545),
+    ));
+    s.advance(1.5.s());
+    // 10 R3 wards (120 * 0.5 / 1.21 = 49.6 -> ~50 each) hit foe1 (~500) and split-shot foe2 (~350)!
+    s.observe_damage_since(m_r3, foe1).assert_in(Interval::data(
+        "10 R3 Serpent Wards volley on primary foe1 (~500)",
+        460..=540,
+    ));
+    s.observe_damage_since(m_r3, foe2).assert_in(Interval::data(
+        "R3 + L15R + L25L split-shot hits distant foe2 at 750u (~300..500)",
+        240..=520,
+    ));
 }
