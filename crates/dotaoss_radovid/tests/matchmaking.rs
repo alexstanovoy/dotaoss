@@ -915,7 +915,19 @@ fn a_finished_matchs_replay_is_served_only_by_a_service_that_keeps_replays() {
         };
         if keeping {
             assert_eq!(fetched, Ok(()));
-            assert_eq!(bytes[..4], [0x28, 0xb5, 0x2f, 0xfd], "a Zstandard stream");
+            assert_eq!(
+                bytes[..dotaoss_proto::PREAMBLE_LEN],
+                dotaoss_proto::encode_preamble(
+                    dotaoss_proto::REPLAY_PREAMBLE_MAGIC,
+                    dotaoss_core::BUILD_ID,
+                ),
+                "40-byte replay build preamble"
+            );
+            assert_eq!(
+                bytes[dotaoss_proto::PREAMBLE_LEN..dotaoss_proto::PREAMBLE_LEN + 4],
+                [0x28, 0xb5, 0x2f, 0xfd],
+                "a Zstandard stream after the build preamble"
+            );
             // The whole stream unpacks: the server finished the file before the service kept it.
             let mut frames = Vec::new();
             std::io::Read::read_to_end(
