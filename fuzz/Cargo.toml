@@ -71,3 +71,10 @@ path = "fuzz_targets/replay_meta.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "session_ingest"
+path = "fuzz_targets/session_ingest.rs"
+test = false
+doc = false
+bench = false

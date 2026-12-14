@@ -67,6 +67,8 @@ def main(path):
     for count in (2, 4, 8, 16):
         write("client_stream", f"spectator-{count}", b"\x00" + frames(messages[:count]))
         write("client_stream", f"seat-{count}", b"\x80" + frames(messages[:count]))
+        write("session_ingest", f"spectator-{count}", b"\x00" + frames(messages[:count]))
+        write("session_ingest", f"seat-{count}", b"\x01" + frames(messages[:count]))
         # The target puts this build's header in front of an even input.
         prefix = b"".join(struct.pack("<I", len(p)) + p for p in payloads[: 2 * count])
         write("client_replay", f"start-{count}", b"\x00" + prefix)
