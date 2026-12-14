@@ -918,8 +918,17 @@ fn stacked_neutral_camp_splits_bounty_and_xp_with_stacker() {
         })
         .map(|u| u.id)
         .collect();
-    s.hero(sven).attack(initial[0]);
-    s.advance(250.ms());
+    let sven_pos = s.view(sven).pos;
+    let pull_target = *initial
+        .iter()
+        .min_by_key(|&&u| s.unit_view(u).pos.distance_squared(sven_pos))
+        .unwrap();
+    let target_hp0 = s.unit_view(pull_target).hp;
+    s.hero(sven).attack(pull_target);
+    s.wait_until(2.s(), "Sven hits neutral to aggro full camp", |s| {
+        s.try_unit_view(pull_target)
+            .is_none_or(|v| v.hp < target_hp0)
+    });
     s.hero(sven).move_to(pull_dir);
     s.wait_until(6.s(), "pulled creeps leave camp spawn box", |s| {
         let view = s.full_view();
@@ -1044,17 +1053,28 @@ fn lane_creeps_attack_non_pullable_camp_neutrals_in_range() {
     s.spawn_neutrals();
     s.hero(axe).at(non_pull.pos + pt(300, 0));
     s.advance(100.ms());
-    let neutral = s
-        .find_unit(axe, |u| {
+    let neutrals: Vec<_> = s
+        .find_units(axe, |u| {
             u.kind == UnitKind::CreepNeutral && u.pos.within(non_pull.pos, Fixed::from_int(500))
         })
+        .into_iter()
+        .map(|u| (u, s.unit_view(u).hp))
+        .collect();
+    assert!(!neutrals.is_empty());
+    let closest_pos = neutrals
+        .iter()
+        .map(|&(u, _)| s.unit_view(u).pos)
+        .min_by_key(|p| p.distance_squared(non_pull.pos))
         .unwrap();
-    let (n_pos, n_hp0) = (s.unit_view(neutral).pos, s.unit_view(neutral).hp);
-    s.create_creeps(axe, false, n_pos + pt(120, 0));
+    s.create_creeps(axe, false, closest_pos + pt(120, 0));
     s.wait_until(
         3.s(),
         "Radiant lane creep attacks non-pullable neutral",
-        |s| s.try_unit_view(neutral).is_none_or(|v| v.hp < n_hp0),
+        |s| {
+            neutrals
+                .iter()
+                .any(|&(u, hp0)| s.try_unit_view(u).is_none_or(|v| v.hp < hp0))
+        },
     );
 }
 

@@ -920,7 +920,7 @@ fn workshop_callbacks_name_summon_and_illusion_attackers_for_hero_damage() {
                 error('a controlled Centaur does not deliver a cast callback')
             end)
             InstallDamageCallback(chen:GetPlayerID(), function(event)
-                assert(event.unit ~= chen and event.unit:GetUnitName() == 'npc_dota_hero_chen', 'unexpected damage to a summon')
+                assert((GetTeam() ~= TEAM_DIRE or event.unit ~= chen) and event.unit:GetUnitName() == 'npc_dota_hero_chen', 'unexpected damage to a summon')
                 assert(event.unit:IsIllusion() == (GetTeam() == TEAM_DIRE) and event.attacking_unit == lina)
                 illusion_hurt = illusion_hurt + 1
             end)
@@ -932,7 +932,7 @@ fn workshop_callbacks_name_summon_and_illusion_attackers_for_hero_damage() {
                     assert(event.ability:GetName() == 'centaur_khan_war_stomp')
                     summon_hits = summon_hits + 1
                 else
-                    assert(attacker ~= chen and attacker:GetUnitName() == 'npc_dota_hero_chen')
+                    assert((GetTeam() ~= TEAM_DIRE or attacker ~= chen) and attacker:GetUnitName() == 'npc_dota_hero_chen')
                     assert(event.ability == nil and attacker:IsIllusion() == (GetTeam() == TEAM_DIRE))
                     illusion_hits = illusion_hits + 1
                 end

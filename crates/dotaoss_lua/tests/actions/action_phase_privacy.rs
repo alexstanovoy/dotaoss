@@ -193,7 +193,19 @@ fn run(resist: i32) -> (Option<dotaoss_proto::ActionPhaseView>, Vec<Vec<u8>>) {
                 &[Cheat::AllVision { on: false }],
             );
             let rad_view = sessions[0].current().unwrap();
-            assert!(rad_view.unit(nid).is_none(), "neutral hidden from Radiant");
+            let target_pos = sessions[1]
+                .current()
+                .unwrap()
+                .unit(nid)
+                .expect("neutral alive in Dire view")
+                .pos;
+            assert!(
+                !rad_view
+                    .units
+                    .iter()
+                    .any(|u| u.neutral_creep.is_some() && u.pos == target_pos),
+                "neutral hidden from Radiant"
+            );
             assert!(
                 rad_view.unit(pudge_handle).is_some(),
                 "Pudge remains visible to Radiant"

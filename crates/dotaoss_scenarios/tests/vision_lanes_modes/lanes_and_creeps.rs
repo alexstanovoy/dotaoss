@@ -98,8 +98,14 @@ fn spawn_clash_pair(
     s.create_creeps(seat, false, rad_at);
     s.create_creeps(seat, true, dire_at);
     let (ours, theirs) = (
-        s.lane_creeps(seat, Team::Radiant)[0],
-        s.lane_creeps(seat, Team::Dire)[0],
+        s.lane_creeps(seat, Team::Radiant)
+            .into_iter()
+            .find(|&c| s.unit_view(c).kind == Uk::CreepMelee)
+            .expect("radiant melee creep"),
+        s.lane_creeps(seat, Team::Dire)
+            .into_iter()
+            .find(|&c| s.unit_view(c).kind == Uk::CreepMelee)
+            .expect("dire melee creep"),
     );
     keep_only_creep(s, seat, Team::Radiant, ours);
     keep_only_creep(s, seat, Team::Dire, theirs);

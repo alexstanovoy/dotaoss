@@ -570,19 +570,20 @@ fn helm_dominated_hosts_follow_hero_eligibility_and_keep_the_dominators_control(
         let (_, pos) = s.spawn_camp_neutral(ls, NeutralKind::Kobold);
         s.hero(ls).hold().at(pos + Vec2::from_ints(120, 0));
         s.hero(dom).hold().at(pos + Vec2::from_ints(180, 0));
-        let is_kobold = |u: &dotaoss_proto::UnitView| {
+        let host_dom = s.require_unit(dom, |u| {
             u.neutral_creep == Some(NeutralKind::Kobold.id())
                 && u.pos.within(pos, Fixed::from_int(80))
-        };
-        let (host_ls, host_dom) = (
-            s.require_unit(ls, is_kobold),
-            s.require_unit(dom, is_kobold),
-        );
+        });
 
         s.hero(dom)
             .use_item_on(ItemId::HELM_OF_THE_DOMINATOR, host_dom)
             .until_completed();
         assert_eq!(s.unit_view(host_dom).team, side);
+        let host_ls = s.require_unit(ls, |u| {
+            u.team == side
+                && u.neutral_creep == Some(NeutralKind::Kobold.id())
+                && u.pos.within(pos, Fixed::from_int(80))
+        });
 
         check_hero_eligible_host(&mut s, ls, host_ls, host_dom, side, pos);
         let hv = s.unit_view(host_dom);

@@ -363,6 +363,8 @@ fn milk_tests_the_controlled_killer_distance_before_the_corpse_heal_radius() {
     s.expect_no_effect(b, Ef::SPIDERS_MILK_HEAL);
 
     // 2. Killer >900, corpse <=900: no trigger.
+    // Park `sp_near` away from `near_c` so it cannot steal the kill while `sp_far` turns.
+    s.unit(sp_near).at(offset(base, 875, -80)).hold();
     s.wait_until(4.s(), "sp_far milk expires", |s| {
         !s.unit_view(sp_far).has_effect(Ef::SPIDERS_MILK_HEAL)
     });

@@ -530,15 +530,17 @@ fn deployed_turrets_stagger_the_first_three_missiles_from_one_drop() {
             == 3
     });
     let (launch_t, target) = (s.game_time(), s.view(axe).pos);
-    let mut turrets: Vec<_> = s
+    let mut turrets: Vec<Vec2> = s
         .view_of(tinker)
         .units()
         .filter(|u| {
             u.team == Team::Radiant && u.hero.is_none() && u.pos.within(drop, rules::units(150))
         })
-        .map(|u| (u.id, u.pos))
+        .map(|u| u.pos)
         .collect();
-    turrets.sort_by_key(|&(id, _)| id);
+    assert_eq!(turrets.len(), 3);
+    // Turrets deploy in ring order: East (+1, 0), North-West (-0.5, +0.866), South-West (-0.5, -0.866).
+    turrets.sort_by_key(|p| (-p.x.raw, -p.y.raw));
 
     s.wait_until(3.s(), "3 opening missiles land", |s| {
         s.events_for(tinker)
@@ -558,7 +560,7 @@ fn deployed_turrets_stagger_the_first_three_missiles_from_one_drop() {
         i64::from(Fixed::from_int(70 + 24).raw),
         i64::from(Fixed::from_int(45).raw),
     );
-    for (i, (&(_, at), &stagger_ms)) in turrets.iter().zip(&[0u64, 500, 1000]).enumerate() {
+    for (i, (&at, &stagger_ms)) in turrets.iter().zip(&[0u64, 500, 1000]).enumerate() {
         let dist = dotaoss_core::isqrt64(at.distance_squared(target));
         let flight_ticks = ((dist - contact).max(1) as u64).div_ceil(step as u64);
         let expected = launch_t
