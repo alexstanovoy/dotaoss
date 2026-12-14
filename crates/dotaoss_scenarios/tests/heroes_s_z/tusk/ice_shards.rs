@@ -165,6 +165,43 @@ fn ice_shards_wall_blocks_movement_and_expires_after_rank1_4s_duration() {
     );
 }
 
+/// Live Dota 7.42a (build 7029): the L25R pocket damage is one 110 tick a second, the first more
+/// than 1.2s after the shards' first hit (nothing at +1.0s, one `110 * 0.73 = 80.3` tick by +2.0s,
+/// six ticks by +6.9s; Dota reports `0 / 81 / 486`). `dotaoss` pulses 55 every 0.5s from the
+/// wall's spawn (`systems/tusk.rs`, `spawn_ice_shards_wall`: `interval = 15`): `82 / 164 / 574`.
+#[test]
+#[ignore = "pv3 RED: L25R Ice Shards pocket damage pulses 55/0.5s at once instead of 110/1s after ~1.2s"]
+fn ice_shards_l25_pocket_damage_ticks_once_a_second() {
+    let (mut s, [t, foe]) = duel(
+        me().level(25)
+            .learn(Ab::ICE_SHARDS, 4)
+            .talent("special_bonus_unique_tusk_shard_dps"),
+        target_pudge(300).items(["item_vitality_booster", "item_vitality_booster"]),
+    );
+    s.hero(t)
+        .cast_on(Ab::ICE_SHARDS, arena_east(450))
+        .until_damage_on(foe);
+    let mark = s.checkpoint();
+    s.advance(1.s());
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::ICE_SHARDS)
+        .assert_eq(0);
+    s.advance(1.s());
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::ICE_SHARDS)
+        .assert_in(Interval::data(
+            "1 tick: 110 * 0.73 = 80.3 (Dota 7029: 81)",
+            80..=81,
+        ));
+    s.advance(4.9.s());
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::ICE_SHARDS)
+        .assert_in(Interval::data(
+            "6 ticks: 6 * 110 * 0.73 = 481.8 (Dota 7029: 486)",
+            480..=487,
+        ));
+}
+
 #[test]
 fn ice_shards_l25_talent_deals_dps_and_50_pct_slow_and_bkb_suppresses_slow() {
     // L25R (`special_bonus_unique_tusk_shard_dps`): 50% move slow (280 -> 140 MS) and 110 DPS

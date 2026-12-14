@@ -54,9 +54,11 @@ fn walrus_kick_scepter_damage_knockback_air_stun_cost_and_spell_amp() {
         .assert_in(Interval::data("550 * 1.06 * 0.73 = 425.59", 425..=426));
 }
 
-/// Live Dota 7.42a (build 7029): Walrus Kick's 40% slow lasts 2.0s AFTER the 1.0s air stun
-/// (3.0s total from kick; still active with `ms == 168` at 2.3s, gone by 3.3s). `dotaoss`
-/// applies the 2.0s slow timer at cast (`systems/tusk.rs:343`), expiring at 2.0s.
+/// Live Dota 7.42a (build 7029): Walrus Kick's 40% slow is already on while airborne (`ms == 168`,
+/// `walrus_kick_scepter_damage_knockback_air_stun_cost_and_spell_amp`) and lasts 2.0s AFTER the
+/// 1.0s air stun, i.e. `air_time + slow_duration = 3.0s` from the kick (still active at 2.3s, gone
+/// by 3.3s). `dotaoss` lays it at cast for `slow_duration` only (`systems/tusk.rs:326, 343`),
+/// expiring at 2.0s.
 #[test]
 #[ignore = "pv3 RED: Walrus Kick 2s slow starts at cast instead of landing (expires at 2s instead of 3s)"]
 fn walrus_kick_slow_lasts_2s_after_landing_and_basic_dispel_removes_slow() {
@@ -181,6 +183,33 @@ fn walrus_kick_vector_targeting_and_landing_aoe_damage() {
             "landing AoE 550 * 0.73 = 401.5 on bystander",
             401..=402,
         ));
+}
+
+#[test]
+fn walrus_kick_landing_aoe_also_damages_creeps() {
+    // The 7029 tooltip says the landing deals damage to "all heroes within 250", yet a lane creep
+    // ~117u from the landing spot takes the full 550 (0% MR). Same vector alignment as
+    // `walrus_kick_vector_targeting_and_landing_aoe_damage`.
+    let land_spot = arena_offset(-608, 920);
+    let (mut s, [t, kicked]) = duel(
+        me().level(18).scepter(),
+        target_pudge(150).items(["item_vitality_booster", "item_vitality_booster"]),
+    );
+    let creep = s.spawn_demo_melee_creep(t, Team::Dire, arena_offset(-508, 980));
+    s.advance(100.ms());
+    let mark = s.checkpoint();
+    s.hero(t)
+        .cast_vector(Ab::WALRUS_KICK, kicked, land_spot)
+        .until_effect(kicked, Ef::TUSK_WALRUS_KICK_AIR);
+    s.wait_effect_end(kicked, Ef::TUSK_WALRUS_KICK_AIR);
+    s.advance(100.ms());
+    s.observe(kicked).pos.assert_within(
+        land_spot,
+        Interval::data("vector-kicked 1200u to land_spot", fixed!(0)..=fixed!(80)),
+    );
+    s.observe_damage_since(mark, creep)
+        .by_ability(Ab::WALRUS_KICK)
+        .assert_eq(550);
 }
 
 #[test]

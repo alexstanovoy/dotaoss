@@ -148,7 +148,8 @@ fn snowball_boards_ally_mid_roll_and_releases_on_impact() {
 }
 
 /// Live Dota 7.42a (build 7029): Tusk CAN cast Tag Team (`tusk_tag_team`) while winding up inside
-/// Snowball (`cd ~15s`). `dotaoss` blocks casting Tag Team during `TUSK_SNOWBALL_MOVEMENT` (`cd == 0`).
+/// Snowball (`cd ~15s`), and Ice Shards too (`snowball_allows_casting_ice_shards_while_inside`).
+/// `dotaoss` blocks every cast but Launch Snowball during `TUSK_SNOWBALL_MOVEMENT` (`cd == 0`).
 #[test]
 #[ignore = "pv3 RED: Tusk cannot cast Tag Team while inside Snowball"]
 fn snowball_allows_casting_tag_team_while_inside() {
@@ -166,6 +167,50 @@ fn snowball_allows_casting_tag_team_while_inside() {
         .ability(Ab::TAG_TEAM)
         .cooldown
         .assert_gt(14.s());
+}
+
+/// Live Dota 7.42a (build 7029): Tusk can cast Ice Shards (point target, 0.1s cast point) from
+/// inside the Snowball during its windup (`cd > 13s` at R4 14s), so the in-Snowball cast allowance is
+/// not limited to the IMMEDIATE Tag Team. `dotaoss` blocks the cast (`cd == 0`).
+#[test]
+#[ignore = "pv3 RED: Tusk cannot cast Ice Shards while inside Snowball"]
+fn snowball_allows_casting_ice_shards_while_inside() {
+    let (mut s, [t, foe]) = duel(
+        me().level(18)
+            .skills(&[(Ab::SNOWBALL, 4), (Ab::ICE_SHARDS, 4)]),
+        target_pudge(500),
+    );
+    s.hero(t)
+        .cast_on(Ab::SNOWBALL, foe)
+        .until_effect(t, Ef::TUSK_SNOWBALL_MOVEMENT);
+    s.hero(t)
+        .try_cast_on(Ab::ICE_SHARDS, arena_east(500))
+        .allow_rejected();
+    s.advance(300.ms());
+    s.observe(t)
+        .ability(Ab::ICE_SHARDS)
+        .cooldown
+        .assert_gt(13.s());
+}
+
+#[test]
+fn snowball_lotus_does_not_reflect_during_windup() {
+    // Unlike Linken's Sphere (blocks on cast), Lotus Orb waits for the Snowball's impact: 0.3s into
+    // the windup Tusk is rolling and the Lotus holder is not.
+    let (mut s, [t, foe]) = duel(
+        me().level(18).learn(Ab::SNOWBALL, 4),
+        target_pudge(350)
+            .level(18)
+            .items(["item_vitality_booster", "item_lotus_orb"]),
+    );
+    s.hero(foe).use_item_on("item_lotus_orb", foe).until_cast();
+    s.hero(t)
+        .cast_on(Ab::SNOWBALL, foe)
+        .until_effect(t, Ef::TUSK_SNOWBALL_MOVEMENT);
+    s.advance(300.ms());
+    s.observe(foe)
+        .has_effect(Ef::TUSK_SNOWBALL_MOVEMENT)
+        .assert_false();
 }
 
 #[test]

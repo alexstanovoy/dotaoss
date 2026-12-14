@@ -70,10 +70,11 @@ fn drinking_buddies_skips_pull_when_within_min_distance_250() {
     );
 }
 
-/// Live Dota 7.42a (build 7029): when Tusk and ally are > 250u apart (400u: 0 and -400, midpoint -200),
-/// Drinking Buddies pulls both symmetrically together to a 96u gap (Tusk at -152, Sven at -248).
-/// `dotaoss` subtracts `min_distance = 250` from the pull (`systems/tusk.rs:280`), stopping them 250u
-/// apart (Tusk at -75, Sven at -325).
+/// Live Dota 7.42a (build 7029): when Tusk and ally are > 250u apart, Drinking Buddies pulls both
+/// symmetrically to their midpoint, ending ~96u apart whatever the start distance: from 400u
+/// (0 and -400) Tusk ends at -152 and Sven at -248 (a probe from 800u ended at 448 and 352).
+/// `min_distance = 250` is only the no-pull threshold. `dotaoss` subtracts it from the pull
+/// (`systems/tusk.rs:280`), stopping them 250u apart (-75/-325; 525/275 from 800u).
 #[test]
 #[ignore = "pv3 RED: Drinking Buddies stops pull at 250u gap instead of pulling units together to 96u"]
 fn drinking_buddies_pulls_both_together_to_midpoint_when_beyond_250() {

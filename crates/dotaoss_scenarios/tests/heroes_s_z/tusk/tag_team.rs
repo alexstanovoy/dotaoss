@@ -197,7 +197,8 @@ fn tag_team_procs_for_allied_heroes_and_not_allied_lycan_wolves() {
 /// Immunity does not block physical damage: L12 Tusk + R4 Tag Team deals `(96 + 100) * 0.8264 = 162..163`
 /// to BKB L1 Lina while the 75% move slow is suppressed, `ms == 290`). `dotaoss` checks
 /// `blocks_instant_effect(v, false)` (`systems/tusk.rs:511, 938`), blocking the bonus physical damage
-/// (`~79` total).
+/// (`~79` total). Same root cause as `tag_team_aura_debuff_reaches_bkb_enemy`: the aura must mark
+/// debuff-immune enemies.
 #[test]
 #[ignore = "pv3 RED: Tag Team fails to deal bonus physical damage through BKB"]
 fn tag_team_bonus_physical_damage_pierces_bkb_while_slow_is_blocked() {
@@ -216,6 +217,55 @@ fn tag_team_bonus_physical_damage_pierces_bkb_while_slow_is_blocked() {
             158..=168,
         ));
     s.observe(lina).move_speed.assert_eq(fixed!(290));
+}
+
+/// Live Dota 7.42a (build 7029): the Tag Team aura lays `modifier_tusk_tag_team` on a BKB'd enemy
+/// inside its radius (only the 75% slow is blocked). `dotaoss` skips debuff-immune enemies when
+/// laying the aura (`systems/tusk.rs:938`, `blocks_instant_effect`).
+#[test]
+#[ignore = "pv3 RED: Tag Team aura skips debuff-immune enemies"]
+fn tag_team_aura_debuff_reaches_bkb_enemy() {
+    let (mut s, [t, lina]) = duel(
+        me().level(12).learn(Ab::TAG_TEAM, 4),
+        dire(Hero::LINA, 130).item("item_black_king_bar"),
+    );
+    s.hero(lina).use_item("item_black_king_bar").until_cast();
+    s.hero(t).cast(Ab::TAG_TEAM).until_cast();
+    s.advance(300.ms());
+    s.observe(lina).has_effect(Ef::TUSK_TAG_TEAM).assert_true();
+}
+
+/// Live Dota 7.42a (build 7029): Tag Team's `+100` joins the attack's damage BEFORE the critical
+/// strike, so Walrus PUNCH! R3 multiplies it: L18 Tusk on L1 Lina (3.5 armor, `* 0.82645`) deals
+/// `(118..122 + 120 + 100) * 3 * 0.82645 = 838..848` (Dota reports `848`). `dotaoss` lands the bonus
+/// as a separate uncritted hit (`systems/tusk.rs:536`, `on_attack_landed_tag_team`):
+/// `((118..122 + 120) * 3 + 100) * 0.82645 = 673..683`.
+#[test]
+#[ignore = "pv3 RED: Tag Team bonus damage is a separate hit instead of pre-crit attack damage"]
+fn tag_team_bonus_damage_is_multiplied_by_walrus_punch_crit() {
+    let (mut s, [t, foe]) = duel(
+        me().level(18)
+            .skills(&[(Ab::WALRUS_PUNCH, 3), (Ab::TAG_TEAM, 4)]),
+        dire(Hero::LINA, 120).items([
+            "item_vitality_booster",
+            "item_vitality_booster",
+            "item_vitality_booster",
+        ]),
+    );
+    s.hero(t)
+        .cast(Ab::TAG_TEAM)
+        .until_effect(foe, Ef::TUSK_TAG_TEAM);
+    let mark = s.checkpoint();
+    s.hero(t)
+        .cast_on(Ab::WALRUS_PUNCH, foe)
+        .until_effect(foe, Ef::TUSK_WALRUS_PUNCH_AIR)
+        .stop();
+    s.observe_damage_since(mark, foe)
+        .total()
+        .assert_in(Interval::data(
+            "(118..122 + 120 + 100) * 3 * 0.82645 = 838..848",
+            837..=849,
+        ));
 }
 
 #[test]
