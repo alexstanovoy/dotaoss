@@ -1,0 +1,790 @@
+//! Enchantress E (Nature's Attendants), D (Sproink Shard), F (Little Friends Scepter), and
+//! R (Untouchable) tests (build 7029).
+
+use dotaoss_core::NeutralKind;
+use dotaoss_proto::{
+    AbilityId as Ab, EffectId as Ef, HeroId, ItemId, StatusFlags, TalentSlot, Team, TickRate,
+};
+use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer, arena_east, offset};
+
+use super::{ench_passive_vs, ench_vs, fx};
+
+#[test]
+fn enchantress_natures_attendants_rank_sweep_timeline_and_duration() {
+    // Build 7029: mana 140, CD 35s, interval 0.5s, 9 wisps.
+    //   R1: 4 HP/s/wisp = 18/pulse, 7s; R2: 36/pulse, 9s; R3: 54/pulse, 11s; R4: 72/pulse, 13s.
+    let (mut s, [e, ally, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::ENCHANTRESS)
+            .level(10)
+            .held()
+            .no_auto_attack(),
+        Seat::rad(HeroId::PUGNA)
+            .east(150)
+            .level(1)
+            .items([
+                "item_vitality_booster",
+                "item_vitality_booster",
+                "item_vitality_booster",
+            ])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION).east(1200).held().no_auto_attack(),
+    ])
+    .build();
+    s.observe(e).max_mana.assert_eq(771);
+
+    // R1 timeline: +0.6s (1 pulse), +1.6s (3 pulses), +4.1s (8 pulses), ended by +7.8s.
+    s.hero(e)
+        .learn(Ab::NATURES_ATTENDANTS, 1)
+        .refresh_hero(true, true);
+    s.set_hp(ally, 100);
+    s.hero(e).cast(Ab::NATURES_ATTENDANTS).until_cast();
+    s.observe(e).mana.assert_eq(771 - 140);
+    s.observe(e)
+        .ability(Ab::NATURES_ATTENDANTS)
+        .cooldown
+        .assert_tick_deadline(35.s(), TickRate::DOTA, "Nature's Attendants CD");
+    s.observe(e)
+        .has_effect(Ef::NATURES_ATTENDANTS)
+        .assert_true();
+
+    s.advance(600.ms());
+    s.observe(ally).hp.assert_in(Interval::data(
+        "R1 Attendants +0.6s (1 pulse * 18 + ~1.3 regen)",
+        118..=121,
+    ));
+    s.advance(1.s());
+    s.observe(ally).hp.assert_in(Interval::data(
+        "R1 Attendants +1.6s (3 pulses * 18 + ~3.4 regen)",
+        156..=160,
+    ));
+    s.advance(2.5.s());
+    s.observe(ally).hp.assert_in(Interval::data(
+        "R1 Attendants +4.1s (8 pulses * 18 + ~8.8 regen)",
+        251..=256,
+    ));
+    s.advance(3.7.s());
+    s.observe(e)
+        .has_effect(Ef::NATURES_ATTENDANTS)
+        .assert_false();
+
+    // R2 (36/pulse, 9s), R3 (54/pulse, 11s), R4 (72/pulse, 13s): 2 pulses (+1.1s) and duration.
+    let checks: [(i32, i32, u64); 3] = [(72, 76, 9_000), (108, 113, 11_000), (144, 149, 13_000)];
+    for (lo, hi, dur_ms) in checks {
+        s.hero(e)
+            .learn(Ab::NATURES_ATTENDANTS, 1)
+            .refresh_hero(true, true);
+        s.set_hp(ally, 100);
+        s.hero(e).cast(Ab::NATURES_ATTENDANTS).until_cast();
+        s.advance(1.1.s());
+        s.observe(ally).hp.assert_in(Interval::data(
+            "Attendants 2 pulses + regen",
+            (100 + lo)..=(100 + hi),
+        ));
+        s.advance(std::time::Duration::from_millis(dur_ms - 1_400));
+        s.observe(e)
+            .has_effect(Ef::NATURES_ATTENDANTS)
+            .assert_true();
+        s.advance(1.s());
+        s.observe(e)
+            .has_effect(Ef::NATURES_ATTENDANTS)
+            .assert_false();
+    }
+}
+
+#[test]
+#[ignore = "pv3 RED: R1 Nature's Attendants fires 14 pulses (252 HP, ally=369) instead of 15 pulses (270 HP, ally=387) on live Dota 7029"]
+fn enchantress_natures_attendants_r1_fires_15_pulses_total() {
+    // Control at +0.6s (1 pulse = 18 + ~1.3 regen) passes in both engines.
+    // After R1 ends (+7.8s): live Dota 7029 has pulsed 15 times (15 * 18 = 270 + ~17 regen -> 385..=389),
+    // whereas DotaOSS stops at 14 pulses (252 + ~17 -> 369) because buff expires before 7.5s pulse.
+    let (mut s, [e, ally, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::ENCHANTRESS)
+            .level(10)
+            .skills(&[(Ab::NATURES_ATTENDANTS, 1)])
+            .held()
+            .no_auto_attack(),
+        Seat::rad(HeroId::PUGNA)
+            .east(150)
+            .level(1)
+            .items(["item_vitality_booster", "item_vitality_booster"])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION).east(1200).held().no_auto_attack(),
+    ])
+    .build();
+
+    s.set_hp(ally, 100);
+    s.hero(e).cast(Ab::NATURES_ATTENDANTS).until_cast();
+    s.advance(600.ms());
+    s.observe(ally)
+        .hp
+        .assert_in(Interval::data("R1 control pulse 1 (18 + regen)", 118..=121));
+
+    s.advance(7.2.s());
+    s.observe(e)
+        .has_effect(Ef::NATURES_ATTENDANTS)
+        .assert_false();
+    s.observe(ally).hp.assert_in(Interval::data(
+        "R1 total heal across 15 pulses (270 HP + ~16.8 regen)",
+        385..=389,
+    ));
+}
+
+#[test]
+fn enchantress_natures_attendants_talents_ms_heal_and_wisps() {
+    let (mut s, [e, ally, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::ENCHANTRESS)
+            .level(20)
+            .skills(&[(Ab::NATURES_ATTENDANTS, 4)])
+            .held()
+            .no_auto_attack(),
+        Seat::rad(HeroId::PUGNA)
+            .east(150)
+            .level(1)
+            .items([
+                "item_vitality_booster",
+                "item_vitality_booster",
+                "item_vitality_booster",
+            ])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION).east(1200).held().no_auto_attack(),
+    ])
+    .build();
+
+    s.hero(e).talent(TalentSlot(0)).talent(TalentSlot(2));
+    s.observe(e).move_speed.assert_eq(fx(320));
+    s.set_hp(ally, 100);
+    s.hero(e).cast(Ab::NATURES_ATTENDANTS).until_cast();
+    s.observe(e).move_speed.assert_eq(fx(350));
+    s.advance(600.ms());
+    s.observe(ally).hp.assert_in(Interval::data(
+        "L15L (+8 heal/s/wisp) 1 pulse = 108 + regen",
+        208..=211,
+    ));
+
+    s.advance(13.5.s());
+    s.observe(e)
+        .has_effect(Ef::NATURES_ATTENDANTS)
+        .assert_false();
+    s.observe(e).move_speed.assert_eq(fx(320));
+
+    s.hero(e).talent(TalentSlot(5)).refresh_hero(true, true);
+    s.set_hp(ally, 100);
+    s.hero(e).cast(Ab::NATURES_ATTENDANTS).until_cast();
+    s.advance(600.ms());
+    s.observe(ally).hp.assert_in(Interval::data(
+        "L15L + L20R (18 wisps * 12/pulse) 1 pulse = 216 + regen",
+        316..=319,
+    ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Refresher double-cast of Nature's Attendants replaces old cloud (174 HP) instead of stacking 2 clouds (244..=322 HP)"]
+fn enchantress_natures_attendants_refresher_stacks_independent_clouds() {
+    let (mut s, [e, ally, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::ENCHANTRESS)
+            .level(10)
+            .skills(&[(Ab::NATURES_ATTENDANTS, 4)])
+            .items(["item_refresher"])
+            .held()
+            .no_auto_attack(),
+        Seat::rad(HeroId::PUGNA)
+            .east(150)
+            .level(1)
+            .items([
+                "item_vitality_booster",
+                "item_vitality_booster",
+                "item_vitality_booster",
+            ])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION).east(1200).held().no_auto_attack(),
+    ])
+    .build();
+
+    s.set_hp(ally, 100);
+    s.hero(e).cast(Ab::NATURES_ATTENDANTS).until_cast();
+    s.advance(600.ms());
+    s.observe(ally).hp.assert_in(Interval::data(
+        "Single Attendants cast 1 pulse (72 + regen)",
+        172..=175,
+    ));
+
+    s.advance(13.5.s());
+    s.observe(e)
+        .has_effect(Ef::NATURES_ATTENDANTS)
+        .assert_false();
+    s.hero(e).refresh_hero(true, true);
+    s.set_hp(ally, 100);
+    s.hero(e).cast(Ab::NATURES_ATTENDANTS).until_cast();
+    s.hero(e).use_item("item_refresher").until_cast();
+    s.hero(e).cast(Ab::NATURES_ATTENDANTS).until_cast();
+    s.advance(600.ms());
+    s.observe(ally).hp.assert_in(Interval::data(
+        "Refresher double-cast stacks 2 independent Attendants clouds (>= 144 HP in 0.6s)",
+        244..=322,
+    ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Nature's Attendants stops healing when Enchantress dies instead of persisting on live Dota 7029"]
+fn enchantress_natures_attendants_persists_after_owner_death() {
+    let (mut s, [e, ally, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::ENCHANTRESS)
+            .level(10)
+            .skills(&[(Ab::NATURES_ATTENDANTS, 4)])
+            .held()
+            .no_auto_attack(),
+        Seat::rad(HeroId::PUGNA)
+            .east(150)
+            .level(1)
+            .items(["item_vitality_booster", "item_vitality_booster"])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION).east(1200).held().no_auto_attack(),
+    ])
+    .build();
+
+    s.set_hp(ally, 100);
+    s.hero(e).cast(Ab::NATURES_ATTENDANTS).until_cast();
+    s.advance(600.ms());
+    s.observe(ally).hp.assert_in(Interval::data(
+        "Alive Attendants control pulse (72)",
+        172..=175,
+    ));
+
+    s.hero(e).suicide();
+    s.wait_death(e);
+    s.set_hp(ally, 100);
+    s.advance(1.1.s());
+    s.observe(ally).hp.assert_in(Interval::data(
+        "Attendants persists after Enchantress death (2 pulses = 144 + regen)",
+        244..=249,
+    ));
+}
+
+#[test]
+fn enchantress_natures_attendants_radius_boundary_and_gleipnir_aoe() {
+    let (mut s, [e, ally, _foe]) = TestServer::arena([
+        Seat::rad(HeroId::ENCHANTRESS)
+            .level(10)
+            .skills(&[(Ab::NATURES_ATTENDANTS, 4)])
+            .held()
+            .no_auto_attack(),
+        Seat::rad(HeroId::PUGNA)
+            .east(310)
+            .level(1)
+            .items(["item_vitality_booster"])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION).east(1200).held().no_auto_attack(),
+    ])
+    .build();
+
+    s.set_hp(ally, 100);
+    s.hero(e).cast(Ab::NATURES_ATTENDANTS).until_cast();
+    s.advance(600.ms());
+    s.observe(ally).hp.assert_in(Interval::data(
+        "Outside 275u radius: no Attendants pulse",
+        100..=103,
+    ));
+
+    s.hero(ally).at(arena_east(250)).hold();
+    s.set_hp(ally, 100);
+    s.advance(600.ms());
+    s.observe(ally).hp.assert_in(Interval::data(
+        "Inside 250u radius: 1 Attendants pulse (72)",
+        172..=175,
+    ));
+
+    s.advance(13.s());
+    s.hero(e).item("item_gungir").refresh_hero(true, true);
+    s.hero(ally).at(arena_east(310)).hold();
+    s.set_hp(ally, 100);
+    s.hero(e).cast(Ab::NATURES_ATTENDANTS).until_cast();
+    s.advance(600.ms());
+    s.observe(ally).hp.assert_in(Interval::data(
+        "Gleipnir (+60 AoE -> 335u) heals ally at 310u",
+        172..=175,
+    ));
+}
+
+#[test]
+fn enchantress_natures_attendants_bkb_holy_locket_skadi_and_break() {
+    let (mut s, [e, ally, foe]) = TestServer::arena([
+        Seat::rad(HeroId::ENCHANTRESS)
+            .level(10)
+            .skills(&[(Ab::NATURES_ATTENDANTS, 4)])
+            .held()
+            .no_auto_attack(),
+        Seat::rad(HeroId::PUGNA)
+            .east(150)
+            .level(1)
+            .items([
+                "item_vitality_booster",
+                "item_vitality_booster",
+                "item_black_king_bar",
+            ])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(450)
+            .items(["item_skadi"])
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+
+    s.hero(ally).use_item("item_black_king_bar").until_cast();
+    s.set_hp(ally, 100);
+    s.hero(e).cast(Ab::NATURES_ATTENDANTS).until_cast();
+    s.advance(600.ms());
+    s.observe(ally).hp.assert_in(Interval::data(
+        "Attendants heals BKB ally (72 + regen)",
+        172..=175,
+    ));
+
+    s.hero(e).break_passives(3.s());
+    s.set_hp(ally, 100);
+    s.advance(600.ms());
+    s.observe(ally).hp.assert_in(Interval::data(
+        "Active Attendants continues pulsing under Break",
+        172..=175,
+    ));
+
+    s.wait_status_end(ally, StatusFlags::DEBUFF_IMMUNE);
+    s.hero(foe).attack(ally).until_hit_on(ally);
+    s.hero(foe).stop();
+    s.set_hp(ally, 100);
+    s.advance(600.ms());
+    s.observe(ally).hp.assert_in(Interval::data(
+        "Skadi (-50% restoration) halves R4 Attendants pulse (72 -> 36 + regen)",
+        135..=138,
+    ));
+
+    s.advance(8.s());
+    s.observe(e)
+        .has_effect(Ef::NATURES_ATTENDANTS)
+        .assert_false();
+    s.hero(e)
+        .item("item_holy_locket")
+        .refresh_hero(true, true)
+        .cast(Ab::NATURES_ATTENDANTS)
+        .until_cast();
+    s.set_hp(ally, 100);
+    s.advance(600.ms());
+    s.observe(ally).hp.assert_in(Interval::data(
+        "Holy Locket (+10% passive heal amp) boosts R4 Attendants pulse (72 -> 79.2 + regen)",
+        179..=183,
+    ));
+}
+
+#[test]
+fn enchantress_sproink_shard_distance_disjoint_and_two_free_impetus_spears() {
+    // Place foe1 at east(900) (500u < 575u attack range so Enchantress never walks forward!) and
+    // foe2 at east(1040) (640u > 575 base range, <= 675 Sproink bonus range).
+    // Backward 500u hop lands cleanly at east(-100) from east(400).
+    let (mut s, [e, foe1, foe2]) = TestServer::arena([
+        Seat::rad(HeroId::ENCHANTRESS)
+            .east(400)
+            .level(10)
+            .skills(&[(Ab::IMPETUS, 1)])
+            .shard()
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::VENGEFUL_SPIRIT)
+            .east(900)
+            .level(10)
+            .skills(&[(Ab::MAGIC_MISSILE, 4)])
+            .items([ItemId::HEART])
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::LION)
+            .east(1040)
+            .level(10)
+            .items([ItemId::HEART])
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+
+    s.hero(e).cast_on(Ab::IMPETUS, foe1).until_cast();
+    s.wait_for_damage_on(e, foe1, 1.5.s());
+    s.hero(e).stop();
+    s.observe(e).ability(Ab::IMPETUS).cooldown.assert_gt(0.s());
+
+    let m_vs = s.checkpoint();
+    let m_foe1 = s.checkpoint();
+    let m_foe2 = s.checkpoint();
+    s.hero(foe1).cast_on(Ab::MAGIC_MISSILE, e).until_cast();
+    s.hero(e).cast(Ab::BUNNY_HOP).until_cast();
+    s.observe(e)
+        .ability(Ab::BUNNY_HOP)
+        .cooldown
+        .assert_tick_deadline(10.s(), TickRate::DOTA, "Sproink cooldown 10s");
+
+    s.advance(1.5.s());
+    s.observe(e).pos.assert_within(
+        arena_east(-100),
+        Interval::data("Sproink 500u backward hop (400 -> -100)", fx(0)..=fx(25)),
+    );
+    s.observe_damage_since(m_vs, e)
+        .by_ability(Ab::MAGIC_MISSILE)
+        .assert_eq(0);
+    // foe1 at 900 -> 1000u separation (5% = 50); foe2 at 1040 -> 1140u separation (5% = 57).
+    s.observe_damage_since(m_foe1, foe1)
+        .by_ability(Ab::IMPETUS)
+        .assert_in(Interval::data(
+            "Sproink free R1 Impetus on foe1 (~1000u)",
+            48..=53,
+        ));
+    s.observe_damage_since(m_foe2, foe2)
+        .by_ability(Ab::IMPETUS)
+        .assert_in(Interval::data(
+            "Sproink free R1 Impetus on foe2 (~1140u)",
+            55..=60,
+        ));
+}
+
+#[test]
+fn enchantress_sproink_unlearned_impetus_mana_and_cyclone_interrupt() {
+    // Shadow Demon with Eul's Scepter (instant 0.0s cast point) at east(550) interrupts Sproink mid-hop.
+    let (mut s, [e, sd]) = TestServer::arena([
+        Seat::rad(HeroId::ENCHANTRESS)
+            .east(400)
+            .level(10)
+            .shard()
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::SHADOW_DEMON)
+            .east(550)
+            .level(10)
+            .items(["item_cyclone", "item_heart"])
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+
+    s.hero(e).attack(sd).until_hit_on(sd);
+    s.hero(e).stop();
+    s.hero(e).refresh_hero(true, true);
+    let m1 = s.checkpoint();
+    s.hero(e).cast(Ab::BUNNY_HOP).until_cast();
+    s.observe(e).mana.assert_eq(771 - 60);
+    s.advance(1.2.s());
+    s.observe_damage_since(m1, sd).by_attack().assert_gt(0);
+    s.observe_damage_since(m1, sd)
+        .by_ability(Ab::IMPETUS)
+        .assert_eq(0);
+
+    // Eul's Cyclone (instant cast) 50ms into 0.4s hop interrupts leap before reaching -100.
+    s.hero(e)
+        .at(arena_east(400))
+        .refresh_hero(true, true)
+        .hold();
+    s.hero(e).cast(Ab::BUNNY_HOP).until_cast();
+    s.advance(50.ms());
+    s.hero(sd).use_item_on("item_cyclone", e).until_cast();
+    s.advance(3.s());
+    s.observe(e).pos.assert_outside(arena_east(-100), fx(50));
+}
+
+#[test]
+fn enchantress_sproink_castable_while_rooted() {
+    // Sproink has no ROOT_DISABLES flag: casts & goes on 10s CD while rooted by Rod of Atos!
+    let (mut s, [e, sd]) = TestServer::arena([
+        Seat::rad(HeroId::ENCHANTRESS)
+            .east(400)
+            .level(10)
+            .shard()
+            .held()
+            .no_auto_attack(),
+        Seat::dire(HeroId::SHADOW_DEMON)
+            .east(900)
+            .level(10)
+            .items(["item_rod_of_atos", "item_heart"])
+            .held()
+            .no_auto_attack(),
+    ])
+    .build();
+
+    s.hero(e).attack(sd).until_hit_on(sd);
+    s.hero(e).stop();
+    s.hero(sd).use_item_on("item_rod_of_atos", e).until_cast();
+    s.advance(500.ms());
+    s.observe(e).rooted.assert_true();
+
+    s.hero(e).cast(Ab::BUNNY_HOP).until_cast();
+    s.observe(e)
+        .ability(Ab::BUNNY_HOP)
+        .cooldown
+        .assert_gt(0.s());
+}
+
+#[test]
+fn enchantress_little_friends_scepter_root_scaling_cap_and_self_attack() {
+    let (mut s, [e, foe]) = ench_passive_vs(HeroId::LION, 500, 12, &[(Ab::ENCHANT, 4)]);
+    s.hero(e).scepter();
+    s.hero(foe).level(15).item(ItemId::HEART);
+    s.observe(e).max_mana.assert_eq(867);
+
+    // 1. 0 creeps: root lasts 2.0s.
+    s.hero(e).cast_on(Ab::LITTLE_FRIENDS, foe).until_cast();
+    s.observe(e).mana.assert_eq(867 - 75);
+    s.observe(e)
+        .ability(Ab::LITTLE_FRIENDS)
+        .cooldown
+        .assert_tick_deadline(20.s(), TickRate::DOTA, "Little Friends CD");
+    s.observe(foe).rooted.assert_true();
+    s.advance(1700.ms());
+    s.observe(foe).rooted.assert_true();
+    s.advance(600.ms());
+    s.observe(foe).rooted.assert_false();
+
+    // 2. 2 enemy Dire creeps: root lasts 3.0s, enemy creeps attack own Dire hero, frenzy lasts 6.0s.
+    let c1 = s.spawn_demo_melee_creep(e, Team::Dire, arena_east(420));
+    let c2 = s.spawn_demo_melee_creep(e, Team::Dire, offset(arena_east(420), 0, 100));
+    s.unit(c1).hold();
+    s.unit(c2).hold();
+    s.hero(e).refresh_hero(true, true);
+    let m_hit = s.checkpoint();
+    s.hero(e).cast_on(Ab::LITTLE_FRIENDS, foe).until_cast();
+    s.observe(c1).has_effect(Ef::LITTLE_FRIENDS).assert_true();
+    s.wait_for_damage_on(e, foe, 2.s());
+    s.observe_damage_since(m_hit, foe).by_attack().assert_gt(0);
+
+    s.advance(3.2.s());
+    s.observe(foe).rooted.assert_false();
+    s.observe(c1).has_effect(Ef::LITTLE_FRIENDS).assert_true();
+    s.advance(3.5.s());
+    s.observe(c1).has_effect(Ef::LITTLE_FRIENDS).assert_false();
+    s.observe(c1).move_speed.assert_eq(fx(325));
+
+    // 3. 7 creeps (spread cleanly east of foe along clear corridor east(620..1020)) -> root capped at 5.0s.
+    for dx in [620, 720, 820, 920, 1020] {
+        let c = s.spawn_demo_melee_creep(e, Team::Radiant, arena_east(dx));
+        s.unit(c).hold();
+    }
+    s.hero(e).refresh_hero(true, true);
+    s.hero(e).cast_on(Ab::LITTLE_FRIENDS, foe).until_cast();
+    s.advance(4700.ms());
+    s.observe(foe).rooted.assert_true();
+    s.advance(600.ms());
+    s.observe(foe).rooted.assert_false();
+}
+
+#[test]
+#[ignore = "pv3 RED: Little Friends frenzy gives flat +100 MS (Satyr 370, creep 425) instead of +100% MS (Satyr 540, creep 550)"]
+fn enchantress_little_friends_frenzy_grants_100pct_move_speed() {
+    let (mut s, [e, foe]) = ench_passive_vs(HeroId::LION, 500, 12, &[(Ab::ENCHANT, 4)]);
+    s.hero(e).scepter();
+    let satyr = s.spawn_demo_neutral_at(e, NeutralKind::SatyrSoulstealer, arena_east(300));
+    let creep = s.spawn_demo_melee_creep(e, Team::Radiant, offset(arena_east(300), 0, 120));
+    s.unit(satyr).hold();
+    s.unit(creep).hold();
+
+    s.observe(satyr).move_speed.assert_eq(fx(270));
+    s.observe(creep).move_speed.assert_eq(fx(325));
+
+    s.hero(e).cast_on(Ab::LITTLE_FRIENDS, foe).until_cast();
+    s.observe(satyr)
+        .has_effect(Ef::LITTLE_FRIENDS)
+        .assert_true();
+    s.observe(creep)
+        .has_effect(Ef::LITTLE_FRIENDS)
+        .assert_true();
+    s.observe(satyr).move_speed.assert_eq(fx(540));
+    s.observe(creep).move_speed.assert_eq(fx(550));
+}
+
+#[test]
+fn enchantress_little_friends_gleipnir_radius_dispel_bkb_linkens_and_lotus() {
+    let (mut s, [e, foe]) = ench_passive_vs(HeroId::SVEN, 370, 12, &[(Ab::ENCHANT, 4)]);
+    s.hero(e).scepter();
+    s.hero(foe)
+        .item(ItemId::HEART)
+        .item("item_black_king_bar")
+        .item(ItemId::LINKENS_SPHERE)
+        .item(ItemId::LOTUS_ORB);
+
+    let far_creep = s.spawn_demo_melee_creep(e, Team::Radiant, arena_east(1600));
+    s.unit(far_creep).hold();
+
+    // 1. Linken's blocks Little Friends.
+    s.hero(e).cast_on(Ab::LITTLE_FRIENDS, foe).until_cast();
+    s.observe(foe)
+        .item(ItemId::LINKENS_SPHERE)
+        .cooldown
+        .assert_gt(0.s());
+    s.observe(foe).rooted.assert_false();
+
+    // 2. Without Gleipnir: far_creep at 1230u NOT frenzied; root undispellable by Lotus Basic dispel.
+    s.hero(e).refresh_hero(true, true);
+    s.hero(e).cast_on(Ab::LITTLE_FRIENDS, foe).until_cast();
+    s.observe(foe).rooted.assert_true();
+    s.observe(far_creep)
+        .has_effect(Ef::LITTLE_FRIENDS)
+        .assert_false();
+    s.hero(foe).use_item_on(ItemId::LOTUS_ORB, foe).until_cast();
+    s.observe(foe).rooted.assert_true();
+
+    // 3. Lotus Echo Shell reflects Little Friends onto Enchantress even when Sven has no Scepter!
+    s.hero(e).refresh_hero(true, true);
+    s.hero(e).cast_on(Ab::LITTLE_FRIENDS, foe).until_cast();
+    s.advance(100.ms());
+    s.observe(e)
+        .has_effect(Ef::LITTLE_FRIENDS_ROOT)
+        .assert_true();
+    s.observe(e).rooted.assert_true();
+    s.advance(6.2.s()); // Echo Shell & roots expire
+
+    // 4. With Gleipnir (+60 AoE -> 1260u): far_creep at 1230u IS frenzied!
+    s.hero(e).item("item_gungir").refresh_hero(true, true);
+    s.hero(e).cast_on(Ab::LITTLE_FRIENDS, foe).until_cast();
+    s.observe(far_creep)
+        .has_effect(Ef::LITTLE_FRIENDS)
+        .assert_true();
+    s.advance(2.5.s());
+
+    // 5. BKB blocks Little Friends.
+    s.hero(e).refresh_hero(true, true);
+    s.hero(foe).use_item("item_black_king_bar").until_cast();
+    s.hero(e)
+        .try_cast_on(Ab::LITTLE_FRIENDS, foe)
+        .allow_rejected();
+    s.advance(200.ms());
+    s.observe(foe).rooted.assert_false();
+}
+
+#[test]
+fn enchantress_untouchable_rank_sweep_l25_talent_and_applied_on_attack_start() {
+    let (mut s, [e, foe]) = ench_vs(HeroId::LION, 400, 25, &[]);
+    s.hero(e).item(ItemId::HEART);
+    s.hero(foe).item("item_moon_shard");
+
+    // 1. Applied on attack START (at +300ms while still winding up, before hit lands!).
+    s.hero(e).learn(Ab::UNTOUCHABLE, 3);
+    let m0 = s.checkpoint();
+    s.hero(foe).attack(e);
+    s.advance(300.ms());
+    s.observe(foe)
+        .has_effect(Ef::UNTOUCHABLE_SLOW)
+        .assert_true();
+    s.observe_damage_since(m0, e).by_attack().assert_eq(0);
+
+    // Let attack complete and verify Untouchable slow is active upon hit, then wait for expiry.
+    s.wait_for_damage_on(e, e, 2.5.s());
+    s.observe(foe)
+        .has_effect(Ef::UNTOUCHABLE_SLOW)
+        .assert_true();
+    s.hero(foe).stop();
+    s.advance(4.2.s());
+    s.observe(foe)
+        .has_effect(Ef::UNTOUCHABLE_SLOW)
+        .assert_false();
+
+    // 2. R3 (-210 AS) hits within 1.5s; R3 + L25L (-290 AS) has NOT hit at 1.5s, hits by 3.1s.
+    let m_r3 = s.checkpoint();
+    s.hero(foe).attack(e);
+    s.advance(1.5.s());
+    s.hero(foe).stop();
+    s.observe_damage_since(m_r3, e).by_attack().assert_gt(0);
+
+    s.advance(4.5.s());
+    s.hero(e).talent(TalentSlot(6));
+    let m_l25 = s.checkpoint();
+    s.hero(foe).attack(e);
+    s.advance(1.5.s());
+    s.observe_damage_since(m_l25, e).by_attack().assert_eq(0);
+    s.advance(1.6.s());
+    s.hero(foe).stop();
+    s.observe_damage_since(m_l25, e).by_attack().assert_gt(0);
+}
+
+#[test]
+#[ignore = "pv3 RED: cancelling an attack mid-windup keeps Untouchable slow in DotaOSS instead of removing it immediately like live Dota 7029"]
+fn enchantress_untouchable_removed_when_attacker_cancels_windup() {
+    // Control: while attacker is actively winding up (300ms into R3 slow), UNTOUCHABLE_SLOW == true.
+    // After cancelling with stop() before projectile launches: live Dota 7029 removes UNTOUCHABLE_SLOW
+    // immediately; DotaOSS keeps it for 4.0s.
+    let (mut s, [e, foe]) = ench_vs(HeroId::LION, 400, 18, &[(Ab::UNTOUCHABLE, 3)]);
+    s.hero(e).item(ItemId::HEART);
+    s.hero(foe).item("item_moon_shard");
+
+    s.hero(foe).attack(e);
+    s.advance(300.ms());
+    s.observe(foe)
+        .has_effect(Ef::UNTOUCHABLE_SLOW)
+        .assert_true();
+
+    s.hero(foe).stop();
+    s.advance(100.ms());
+    s.observe(foe)
+        .has_effect(Ef::UNTOUCHABLE_SLOW)
+        .assert_false();
+}
+
+#[test]
+fn enchantress_untouchable_pierces_bkb_basic_dispel_and_break() {
+    let (mut s, [e, foe]) = ench_vs(HeroId::LION, 400, 18, &[(Ab::UNTOUCHABLE, 3)]);
+    s.hero(e).item(ItemId::HEART);
+    s.hero(foe)
+        .item("item_moon_shard")
+        .item("item_black_king_bar")
+        .item(ItemId::LOTUS_ORB);
+
+    // 1. Pierces BKB!
+    s.hero(foe).use_item("item_black_king_bar").until_cast();
+    s.hero(foe).attack(e).until_hit_on(e);
+    s.observe(foe)
+        .has_effect(Ef::UNTOUCHABLE_SLOW)
+        .assert_true();
+
+    // 2. Basic dispel (Lotus self-cast) removes Untouchable slow immediately.
+    s.hero(foe).stop();
+    s.hero(foe).use_item_on(ItemId::LOTUS_ORB, foe).until_cast();
+    s.observe(foe)
+        .has_effect(Ef::UNTOUCHABLE_SLOW)
+        .assert_false();
+
+    // 3. Break disables Untouchable.
+    s.wait_status_end(foe, StatusFlags::DEBUFF_IMMUNE);
+    s.hero(e).break_passives(4.s());
+    s.advance(100.ms());
+    s.hero(foe).attack(e).until_hit_on(e);
+    s.hero(foe).stop();
+    s.observe(foe)
+        .has_effect(Ef::UNTOUCHABLE_SLOW)
+        .assert_false();
+}
+
+#[test]
+#[ignore = "pv3 RED: Enchantress Manta illusions apply Untouchable on live Dota 7029, skipped by wears_illusion check in DotaOSS"]
+fn enchantress_untouchable_applies_from_manta_illusion() {
+    let (mut s, [e, foe]) = ench_vs(HeroId::LION, 400, 18, &[(Ab::UNTOUCHABLE, 3)]);
+    s.hero(e).item(ItemId::HEART).item(ItemId::MANTA);
+
+    // Control: Broken real Enchantress does not apply Untouchable.
+    s.hero(e).break_passives(4.s());
+    s.advance(100.ms());
+    s.hero(foe).attack(e).until_hit_on(e);
+    s.hero(foe).stop();
+    s.observe(foe)
+        .has_effect(Ef::UNTOUCHABLE_SLOW)
+        .assert_false();
+
+    s.wait_status_end(e, StatusFlags::BROKEN);
+    s.hero(e).use_item(ItemId::MANTA).until_cast();
+    s.advance(200.ms());
+    let ill0 = s.illusion(e, 0);
+    let ill1 = s.illusion(e, 1);
+    s.hero(e).destroy(ill1);
+    s.unit(ill0).at(offset(arena_east(200), 0, 120)).hold();
+    s.hero(foe).attack(ill0).until_hit_on(ill0);
+    s.hero(foe).stop();
+    s.observe(foe)
+        .has_effect(Ef::UNTOUCHABLE_SLOW)
+        .assert_true();
+}
