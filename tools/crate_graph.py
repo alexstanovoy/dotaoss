@@ -20,7 +20,7 @@ NORMAL = {
     "world": {"core", "proto", "derive"},
     "replay": {"proto", "core"},
     "server": {"proto", "core", "wire", "world", "replay"},
-    "client": {"core", "proto"},
+    "client": {"core", "proto", "wire", "replay"},
     "bot": {"client", "core", "proto"},
     "lua": {"bot", "client", "core", "proto"},
     "gym": {"bot", "client", "world", "proto"},
@@ -30,10 +30,12 @@ NORMAL = {
     "scenarios": set(),
     "dev_features": set(),
 }
+OPTIONAL_NORMAL = {
+    "client": {"replay", "wire"},
+}
 DEV = {"scenarios": {"testkit"}, "gym": {"lua"}, "server": {"wire"}}
 # Remove each exception with the corresponding migration wave; stale entries fail the check.
 LEGACY = {
-    "client": {"replay", "wire"},
     "gym": {"core", "replay", "server"},
     "server": {"derive"},
     "testkit": {"client", "replay", "server"},
@@ -46,7 +48,7 @@ LEGACY_DEV = {
     "dem_convert": {"client", "replay"},
     "radovid": {"client", "core", "replay"},
 }
-CLIENT_DRIVERS = {"getrandom", "rustls", "tungstenite", "webpki-roots", "js-sys", "wasm-bindgen", "web-sys"}
+CLIENT_DRIVERS = {"socket2", "mio", "getrandom", "rustls", "tungstenite", "webpki-roots", "js-sys", "wasm-bindgen", "web-sys"}
 FORBIDDEN = {
     "wire": {"core", "world", "client", "replay", "server"},
     "replay": {"world", "wire", "client", "server"},
@@ -81,6 +83,12 @@ def declarations(package: dict) -> list[str]:
                 problems.append(f"{name} -> {dep} enables default features")
             if dep.removeprefix(PREFIX) not in allowed[kind]:
                 problems.append(f"{name} {kind} -> {dep}")
+            elif (
+                kind == "normal"
+                and dep.removeprefix(PREFIX) in OPTIONAL_NORMAL.get(root, ())
+                and not edge.get("optional")
+            ):
+                problems.append(f"{name} normal -> {dep} must be optional")
         elif kind == "normal":
             if (root == "proto" and dep not in {"serde", "postcard"}
                     or root == "client" and dep in CLIENT_DRIVERS):
@@ -134,42 +142,53 @@ def violations(root: str, features: set[str], packages: set[str]) -> set[str]:
     if root != "testkit":
         banned.add(PREFIX + "testkit")
     legacy_root = LEGACY.get(root, ())
-    client_pulls_wire = "wire" in LEGACY.get("client", ())
     if PREFIX + "client" in banned and "client" in legacy_root:
         banned.discard(PREFIX + "client")
     if PREFIX + "wire" in banned and (
-        root == "testkit" and ("server" in legacy_root or client_pulls_wire and "client" in legacy_root)
-        or root == "gym" and "simulation" in features and ("server" in legacy_root or client_pulls_wire)
+        root == "testkit" and "server" in legacy_root
+        or root == "gym" and "simulation" in features and "server" in legacy_root
     ):
         banned.discard(PREFIX + "wire")
+    if root == "wire":
+        if "server" not in features:
+            banned.add("socket2")
+        if not features.intersection({"native", "tokio", "websocket"}):
+            banned.add("getrandom")
+        if "tokio" not in features:
+            banned.update({"tokio", "mio"})
+        if not features.intersection({"websocket", "tokio"}):
+            banned.add("tungstenite")
+        if "web" not in features:
+            banned.add("web-sys")
     if root == "core":
         banned.update({"tokio", "mio", "socket2"})
     if root == "world":
         banned.update({"tokio", "getrandom"})
-    if root == "client" and "transport" not in features:
-        banned.update({"tokio", "web-sys"})
-        if not client_pulls_wire:
-            banned.update({PREFIX + "wire", "getrandom"})
+    if root == "client":
+        if "transport" not in features and "web" not in features:
+            banned.update({PREFIX + "wire", "socket2", "getrandom", "mio", "tokio", "web-sys", "miniz_oxide"})
+        elif "transport" not in features:
+            banned.update({"socket2", "getrandom", "mio", "tokio"})
+        elif "web" not in features:
+            banned.update({"web-sys", "socket2", "mio", "tokio"})
+        if "replay" not in features:
+            banned.update({PREFIX + "replay", "ruzstd"})
     if root == "bot" and "play" not in features:
-        banned.update({PREFIX + "world", PREFIX + "server", PREFIX + "gym"})
-        if not client_pulls_wire:
-            banned.add(PREFIX + "wire")
-    if root == "lua" and not features.intersection({"cli", "local-arena"}):
-        banned.update({PREFIX + "world", PREFIX + "server", PREFIX + "gym"})
-        if not client_pulls_wire:
-            banned.add(PREFIX + "wire")
+        banned.update({PREFIX + "world", PREFIX + "server", PREFIX + "gym", PREFIX + "wire", PREFIX + "replay", "socket2", "getrandom", "tokio", "ruzstd"})
+    if root == "lua" and not features.intersection({"native", "cli", "local-arena"}):
+        banned.update({PREFIX + "world", PREFIX + "server", PREFIX + "gym", PREFIX + "wire"})
     if root == "gym" and "simulation" not in features:
         banned.update({PREFIX + "replay", PREFIX + "server"})
     bad = packages & banned
     if root == "client" and "transport" not in features:
-        bad.update(f"{f} requires transport" for f in features & {"tokio", "web", "websocket"})
+        bad.update(f"{f} requires transport" for f in features & {"tokio", "websocket"})
     return bad
 
 
 def configurations(package: dict, target: str | None):
     # Default production invocation, then the full supported power set without defaults.
     yield []
-    excluded = {"default", "web"} if not target else {"default", "tokio", "websocket", "writer", "write", "native", "local-arena", "play", "cli"}
+    excluded = {"default", "web"} if not target else {"default", "server", "tokio", "websocket", "writer", "write", "native", "local-arena", "play", "cli"}
     names = sorted(package["features"].keys() - excluded)
     if len(names) > 8:
         raise ValueError(f"{package['name']}: define a bounded feature matrix")
@@ -200,7 +219,7 @@ def check() -> list[str]:
                              "-p", name, *platform, *args).splitlines()
                 if not tree or tree[0].split()[0] != name:
                     raise ValueError(f"{name}: no root in Cargo tree")
-                features = set(tree[0].split("\t")[1].split(","))
+                features = set(filter(None, tree[0].split("\t")[1].split(",")))
                 dependencies = {line.split()[0] for line in tree[1:] if line}
                 for bad in sorted(violations(root, features, dependencies)):
                     problems.append(f"{name} {target or 'native'} {' '.join(args) or 'default'}: {bad}")
