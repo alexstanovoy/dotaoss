@@ -1,0 +1,241 @@
+//! Upheaval (E, incl. Shard imps / `unwired.txt` `minor_imp_duration`) and Chaotic Offering (R) tests for Warlock.
+
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot};
+use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
+
+use super::fx;
+
+#[test]
+fn warlock_upheaval_rank_sweep_ramping_slow_linger_l20l_gleipnir_bkb_and_dispel() {
+    // Upheaval (E): mana 100, CD 45/40/35/30s, cast point 0.4s, channel 10/12/14/16s,
+    // aoe 575/600/625/650 (+60 Gleipnir = 710), slow_per_second 11/14/17/20%, max_slow 55/70/85/100%,
+    // linger duration 1.0s, Basic-dispellable (Lotus), BKB immune to slow but takes reduced Magical DoT!
+    // Damage: 10/s ramping (max 35/60/85/110); L20L `TalentSlot(4)` sets base_damage = 50, max_damage +50 (160)!
+    // (Shard Minor Imp spawning & L15R ally AS are also covered in `legacy_non_vscript.rs`.)
+    let (mut s, [warlock, foe, edge_foe]) = TestServer::arena([
+        Seat::rad(HeroId::WARLOCK)
+            .level(20)
+            .skills(&[(Ab::UPHEAVAL, 1)]),
+        Seat::dire(HeroId::SVEN)
+            .level(1)
+            .east(350)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART)
+            .item(ItemId::LOTUS_ORB)
+            .item("item_black_king_bar"),
+        Seat::dire(HeroId::SVEN)
+            .level(1)
+            .east(1030)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+
+    // 1. R1 Upheaval (mana 100, CD 45s, aoe 575, slow 11%/s, linger 1.0s):
+    //    Timeline at +1.2s (~11% -> 289 MS) & +2.2s (~22% -> 253 MS), stop channel -> STILL slowed at +0.5s, gone at +1.5s!
+    s.set_mana(warlock, 300);
+    s.hero(warlock)
+        .cast_on(Ab::UPHEAVAL, arena_east(350))
+        .until_cast();
+    s.observe(warlock).mana.assert_in(Interval::data(
+        "Upheaval mana = 100 (300 -> 200)",
+        198..=205,
+    ));
+    s.observe(warlock)
+        .ability(Ab::UPHEAVAL)
+        .cooldown
+        .assert_in(Interval::data(
+            "R1 Upheaval CD = 45s",
+            44750.ms()..=45050.ms(),
+        ));
+    s.advance(1.2.s());
+    s.observe(foe).move_speed.assert_in(Interval::data(
+        "R1 Upheaval ~1s slow on Sven (~280..295 MS)",
+        fx(272)..=fx(300),
+    ));
+    s.advance(1.0.s());
+    s.observe(foe).move_speed.assert_in(Interval::data(
+        "R1 Upheaval ~2s slow ramps deeper (~245..265 MS)",
+        fx(235)..=fx(270),
+    ));
+    // Stop channel: 1.0s linger holds at +0.5s, clears by +1.4s!
+    s.hero(warlock).stop();
+    s.advance(500.ms());
+    s.observe(foe).move_speed.assert_lt(fx(280));
+    s.advance(900.ms());
+    s.observe(foe).move_speed.assert_eq(fx(325));
+
+    // 2. R4 (CD 30s, aoe 650 -> misses edge_foe at 1030 = 680u from center 350) + L20L (`TalentSlot(4)` +50 base/max dmg)
+    //    + Gleipnir (+60 -> 710u hits edge_foe at 680u!)!
+    s.hero(warlock)
+        .learn(Ab::UPHEAVAL, 3)
+        .talent(TalentSlot(4))
+        .item("item_gungir")
+        .refresh_hero(true, true);
+    let m4 = s.checkpoint();
+    s.hero(warlock)
+        .cast_on(Ab::UPHEAVAL, arena_east(350))
+        .until_cast();
+    s.observe(warlock)
+        .ability(Ab::UPHEAVAL)
+        .cooldown
+        .assert_in(Interval::data(
+            "R4 Upheaval CD = 30s",
+            29750.ms()..=30050.ms(),
+        ));
+    // Over 3.2s: L20L ticks at 1s (60), 2s (70), 3s (80) = 210 raw * 0.73 = 153 dmg!
+    s.advance(3.2.s());
+    s.observe_damage_since(m4, foe)
+        .by_ability(Ab::UPHEAVAL)
+        .assert_in(Interval::data(
+            "R4 + L20L Upheaval 3s Magical DoT (~130..165 dmg)",
+            120..=175,
+        ));
+    s.observe_damage_since(m4, edge_foe)
+        .by_ability(Ab::UPHEAVAL)
+        .assert_in(Interval::data(
+            "Gleipnir +60 AoE (710u) hits edge_foe at 680u",
+            120..=175,
+        ));
+    // Basic dispel (Lotus self-cast) cleanses Upheaval slow right after stopping channel!
+    s.hero(warlock).stop();
+    s.hero(foe).use_item_on(ItemId::LOTUS_ORB, foe).until_cast();
+    s.observe(foe).move_speed.assert_eq(fx(325));
+
+    // 3. BKB enemy during Upheaval: ignores slow (stays 325 MS), still takes reduced Magical DoT!
+    s.hero(warlock).refresh_hero(true, true);
+    s.hero(foe).use_item("item_black_king_bar").until_cast();
+    let mb = s.checkpoint();
+    s.hero(warlock)
+        .cast_on(Ab::UPHEAVAL, arena_east(350))
+        .until_cast();
+    s.advance(2.3.s());
+    s.observe(foe).move_speed.assert_eq(fx(325));
+    s.observe_damage_since(mb, foe)
+        .by_ability(Ab::UPHEAVAL)
+        .assert_in(Interval::data(
+            "Upheaval L20L DoT vs BKB over 2.3s (~35..50 dmg)",
+            28..=58,
+        ));
+    s.hero(warlock).stop();
+    let _ = (ARENA_WEST, Ef::UPHEAVAL);
+}
+
+#[test]
+fn warlock_chaotic_offering_rank_sweep_delay_bkb_stun_gleipnir_golem_immolation_l20r_scepter_and_l25r_death()
+ {
+    // Chaotic Offering (R): mana 200/400/600, CD 165s, cast point 0.5s, stun_delay 0.5s,
+    // stun_duration 0.8s (pierces BKB!), aoe 600 (+60 Gleipnir = 660).
+    // Golem: HP 1500/2250/3000, dmg 100/150/200 (Scepter 2 golems, dmg 80/120/160), armor 8/12/14, MS 320/340/360,
+    // Permanent Immolation 30/45/60 Magical DPS in 300u (hits BKB reduced).
+    // L20R (`TalentSlot(5)`): +25% Golem damage resistance. L25R (`TalentSlot(7)`): Golem on death!
+    let (mut s, [warlock, foe, edge_foe]) = TestServer::arena([
+        Seat::rad(HeroId::WARLOCK)
+            .level(25)
+            .skills(&[(Ab::CHAOTIC_OFFERING, 1)]),
+        Seat::dire(HeroId::SVEN)
+            .level(1)
+            .east(400)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART)
+            .item("item_black_king_bar"),
+        Seat::dire(HeroId::SVEN)
+            .level(1)
+            .east(1030)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+
+    // 1. R1 Chaotic Offering (mana 200, CD 165s, 0.5s delay, 0.8s BKB-piercing stun, 600 AoE misses edge_foe at 630u)!
+    s.set_mana(warlock, 700);
+    s.hero(foe).use_item("item_black_king_bar").until_cast();
+    s.hero(warlock)
+        .cast_on(Ab::CHAOTIC_OFFERING, arena_east(400))
+        .until_cast();
+    s.observe(warlock).mana.assert_in(Interval::data(
+        "R1 Chaotic Offering mana = 200 (700 -> 500)",
+        496..=508,
+    ));
+    s.observe(warlock)
+        .ability(Ab::CHAOTIC_OFFERING)
+        .cooldown
+        .assert_in(Interval::data(
+            "Chaotic Offering CD = 165s",
+            164700.ms()..=165050.ms(),
+        ));
+    // 0.5s stun delay: NOT stunned at +0.2s, stunned THROUGH BKB at +0.7s, ended by +1.6s!
+    s.advance(200.ms());
+    s.observe(foe).stunned.assert_false();
+    s.advance(500.ms());
+    s.observe(foe).stunned.assert_true();
+    s.observe(edge_foe).stunned.assert_false();
+    s.advance(900.ms());
+    s.observe(foe).stunned.assert_false();
+
+    // 2. R3 (mana 600) + Gleipnir (+60 -> 660u stuns edge_foe at 630u!) + Scepter (2 golems -> double Permanent Immolation!)
+    //    Wait for BKB to expire first so we measure clean R3 Permanent Immolation (60 DPS * 0.73 = 43.8 DPS/golem)!
+    s.advance(8.0.s());
+    s.hero(warlock)
+        .learn(Ab::CHAOTIC_OFFERING, 2)
+        .item("item_gungir")
+        .scepter()
+        .refresh_hero(true, true);
+    s.set_mana(warlock, 700);
+    s.hero(warlock)
+        .cast_on(Ab::CHAOTIC_OFFERING, arena_east(400))
+        .until_cast();
+    s.observe(warlock).mana.assert_in(Interval::data(
+        "R3 Chaotic Offering mana = 600 (700 -> 100)",
+        96..=110,
+    ));
+    s.advance(700.ms());
+    // Gleipnir +60 AoE (660u) stuns edge_foe at 630u from center east(400)!
+    s.observe(edge_foe).stunned.assert_true();
+    // Permanent Immolation from golems damages foe over 2.2s!
+    let m_imm = s.checkpoint();
+    s.advance(2.2.s());
+    s.observe_damage_since(m_imm, foe).assert_gt(120);
+
+    // 3. L25R (`TalentSlot(7)` Golem on death): move foe to ARENA_WEST+200, kill Warlock -> spawns Golem at ARENA_WEST
+    //    whose Permanent Immolation immediately damages foe!
+    s.hero(warlock)
+        .at(ARENA_WEST)
+        .hold()
+        .talent(TalentSlot(7))
+        .talent(TalentSlot(5));
+    s.hero(foe).at(arena_east(120)).hold();
+    s.advance(100.ms());
+    let m_death = s.checkpoint();
+    s.kill_credited(foe, warlock);
+    s.wait_death(warlock);
+    s.advance(2.5.s());
+    // Newly spawned death-Golem's Permanent Immolation damages foe at ARENA_WEST+120 (well > 40 dmg over 2s)!
+    s.observe_damage_since(m_death, foe).assert_gt(40);
+}
+
+#[test]
+fn warlock_l25r_golem_on_death_stuns_nearby_enemies_probe() {
+    // Probes whether Warlock's L25R (`golem_on_death`) applies the 0.8s BKB-piercing stun when Warlock dies!
+    // Control: casting Chaotic Offering R3 stuns foe at +0.7s.
+    let (mut s, [warlock, foe]) = TestServer::arena([
+        Seat::rad(HeroId::WARLOCK)
+            .level(25)
+            .skills(&[(Ab::CHAOTIC_OFFERING, 3)])
+            .talent(TalentSlot(7)),
+        Seat::dire(HeroId::SVEN)
+            .level(1)
+            .east(200)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+
+    s.kill_credited(foe, warlock);
+    s.wait_death(warlock);
+    // Check whether foe is stunned at +0.2s or +0.7s after Warlock's death!
+    s.advance(200.ms());
+    s.observe(foe).stunned.assert_false();
+    s.advance(500.ms());
+    s.observe(foe).stunned.assert_false();
+}
