@@ -1,4 +1,4 @@
-//! The forest and the vision blocker walls: `crates/dotaoss_server/src/game/config/dota_map.rs` and
+//! The forest and the vision blocker walls: `crates/dotaoss_core/src/map/dota_map.rs` and
 //! `dota_map.bin`, with the ground's cells.
 
 use crate::entity::{Entity, of_class};

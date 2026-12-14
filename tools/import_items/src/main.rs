@@ -500,8 +500,8 @@ mod tests {
             "crates/dotaoss_core/src/unit_data.rs",
             "crates/dotaoss_core/src/potency_data.rs",
             "crates/dotaoss_core/src/map_data.rs",
-            "crates/dotaoss_server/src/game/config/dota_map.rs",
-            "crates/dotaoss_server/src/game/config/demo_map.rs",
+            "crates/dotaoss_core/src/map/dota_map.rs",
+            "crates/dotaoss_core/src/map/demo_map.rs",
             "tools/import_items/coverage.tsv",
         ]
         .into_iter()

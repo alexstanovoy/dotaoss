@@ -310,7 +310,7 @@ mod tests {
     fn dota_map_data_and_tree_crosswalk_are_bijective() {
         let map = map_data::dota_map_data();
         assert_eq!(map.trees.len(), map_data::world_tree_count());
-        assert!(!map.terrain_rle.is_empty());
+        assert!(!map.terrain.terrain_rle.is_empty());
         assert!(!map.opaque_cells.is_empty());
         let mut seen = vec![false; map.trees.len()];
         for trm_id in 0..map.trees.len() {

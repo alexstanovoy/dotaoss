@@ -38,7 +38,8 @@ fn baseline_path() -> PathBuf {
 }
 
 /// The source trees whose rules wire a value.
-const SOURCES: [&str; 3] = [
+const SOURCES: [&str; 4] = [
+    "crates/dotaoss_world/src",
     "crates/dotaoss_server/src",
     "crates/dotaoss_client/src",
     "crates/dotaoss_core/src",
@@ -87,7 +88,7 @@ struct Pin {
 /// What `imported(id, key)` rests on: itself, the definition of `id`, and the row lookup.
 const IMPORTED_PINS: [Pin; 4] = [
     Pin {
-        file: "crates/dotaoss_server/src/game/systems/applied.rs",
+        file: "crates/dotaoss_world/src/game/systems/applied.rs",
         function: "imported",
         body: 0x6983bbceb642c859,
     },
@@ -122,7 +123,7 @@ const STR_EQ_PIN: Pin = Pin {
 /// parameter of its function, which may be any ability's.
 const DYNAMIC: [Dynamic; 5] = [
     Dynamic {
-        file: "crates/dotaoss_server/src/game/systems/applied.rs",
+        file: "crates/dotaoss_world/src/game/systems/applied.rs",
         function: "ability_mana_cost",
         shape: "imported(id,\"AbilityManaCost\"){",
         key: "AbilityManaCost",
@@ -131,7 +132,7 @@ const DYNAMIC: [Dynamic; 5] = [
         helpers: &IMPORTED_PINS,
     },
     Dynamic {
-        file: "crates/dotaoss_server/src/game/systems/applied.rs",
+        file: "crates/dotaoss_world/src/game/systems/applied.rs",
         function: "ability_cooldown",
         shape: "imported(id,\"AbilityCooldown\"){",
         key: "AbilityCooldown",
@@ -147,7 +148,7 @@ const DYNAMIC: [Dynamic; 5] = [
         helpers: &IMPORTED_PINS,
     },
     Dynamic {
-        file: "crates/dotaoss_server/src/game/systems/applied.rs",
+        file: "crates/dotaoss_world/src/game/systems/applied.rs",
         function: "ability_duration",
         shape: "imported(id,\"AbilityChannelTime\"){",
         key: "AbilityChannelTime",
@@ -2474,7 +2475,7 @@ fn no_value_is_unwired_beyond_the_baseline_and_the_baseline_only_shrinks() {
 
 #[test]
 fn a_write_during_the_frozen_bootstrap_fails_and_one_over_a_reviewed_base_passes_its_check() {
-    let file = "crates/dotaoss_server/src/game/systems/bane.rs";
+    let file = "crates/dotaoss_world/src/game/systems/bane.rs";
     let read = "let tick_dmg = self.lv_int(caster, &BANE_ENFEEBLE_V.enfeeble_tick_damage, lvl);";
     let turn = "let tick_dmg = self.lv_int(caster, &BANE_ENFEEBLE_V.enfeeble_tick_damage, lvl);\n        \
                 let _turn = self.lv_int(caster, &BANE_NIGHTMARE_V.turn_rate, lvl);";
@@ -2573,7 +2574,7 @@ fn mutated(path: &str, from: &str, to: &str) -> BTreeMap<PathBuf, String> {
     BTreeMap::from([(path, text)])
 }
 
-const DRAGON_KNIGHT: &str = "crates/dotaoss_server/src/game/systems/dragon_knight.rs";
+const DRAGON_KNIGHT: &str = "crates/dotaoss_world/src/game/systems/dragon_knight.rs";
 const FORM_DURATION_READ: &str = "self.lv_ticks(dk, &d.duration, eff_lvl)";
 const FORM_DURATION: &str = "DRAGON_KNIGHT_ELDER_DRAGON_FORM_V.duration";
 
@@ -2619,7 +2620,7 @@ fn a_same_named_const_of_another_inline_module_lends_no_read() {
     assert!(unwired_with(&mutation).contains(FORM_DURATION));
 }
 
-const APPLIED: &str = "crates/dotaoss_server/src/game/systems/applied.rs";
+const APPLIED: &str = "crates/dotaoss_world/src/game/systems/applied.rs";
 const NOVA_COOLDOWN: &str = "CRYSTAL_MAIDEN_CRYSTAL_NOVA_V.ability_cooldown";
 
 #[test]
@@ -2650,7 +2651,7 @@ fn a_dynamic_reader_returning_early_for_other_abilities_reaches_no_other() {
 
 #[test]
 fn writing_the_baseline_refuses_a_read_deleted_meanwhile() {
-    let file = "crates/dotaoss_server/src/game/systems/bane.rs";
+    let file = "crates/dotaoss_world/src/game/systems/bane.rs";
     let read = "self.lv_int(caster, &BANE_BRAIN_SAP_V.brain_sap_damage, lvl)";
     let unwired = unwired_with(&mutated(file, read, "90"));
     let refused = next_baseline(BaselineMode::Write, &unwired, &baseline())
@@ -2664,7 +2665,7 @@ fn writing_the_baseline_refuses_a_read_deleted_meanwhile() {
 
 #[test]
 fn a_rebaselined_deletion_still_fails_against_the_reviewed_base() {
-    let file = "crates/dotaoss_server/src/game/systems/bane.rs";
+    let file = "crates/dotaoss_world/src/game/systems/bane.rs";
     let read = "self.lv_int(caster, &BANE_ENFEEBLE_V.enfeeble_tick_damage, lvl)";
     let unwired = unwired_with(&mutated(file, read, "0"));
     let rebaselined = next_baseline(BaselineMode::Rebaseline, &unwired, &baseline())
@@ -3039,7 +3040,7 @@ fn a_dynamic_readers_helper_narrowed_to_one_ability_unwires_the_rest() {
 
 #[test]
 fn a_rebaseline_with_no_reviewed_base_refuses_additions_unless_approved() {
-    let file = "crates/dotaoss_server/src/game/systems/bane.rs";
+    let file = "crates/dotaoss_world/src/game/systems/bane.rs";
     let read = "self.lv_int(caster, &BANE_BRAIN_SAP_V.shard_radius, lvl)";
     let unwired = unwired_with(&mutated(file, read, "0"));
     let rebaselined = next_baseline(BaselineMode::Rebaseline, &unwired, &baseline())

@@ -9,7 +9,7 @@ use crate::game::{DelayLine, Event, Handles, World};
 /// What one side sees of the world, in its own names, with the order delays it is told,
 /// written over an earlier view's storage. `handles` must have learned the world's
 /// disguises ([`Handles::learn_disguises`]), once a tick for every side told of it.
-pub(crate) fn write_side_view(
+pub fn write_side_view(
     world: &World,
     line: &DelayLine,
     handles: &mut Handles,
@@ -31,8 +31,7 @@ pub(crate) fn write_side_view(
 
 /// The orders of one seat taken on a tick, in the names of the side shown
 /// them.
-#[cfg_attr(any(not(feature = "server"), target_arch = "wasm32"), allow(dead_code))]
-pub(crate) fn seat_orders(
+pub fn seat_orders(
     taken: &[SlotOrder],
     seat: SlotId,
     (handles, team): (&mut Handles, Team),
@@ -48,7 +47,7 @@ pub(crate) fn seat_orders(
 }
 
 /// The events one side is told of on a tick, in its own names.
-pub(crate) fn side_events(
+pub fn side_events(
     events: &[Event],
     handles: &mut Handles,
     team: Team,
@@ -142,8 +141,7 @@ fn disguise_level_ups(
 /// The kinds of the events a side may see, clamped to [`dotaoss_proto::limits::MAX_EVENTS_PER_BATCH`].
 /// No side sees all of them; a dealer the side does not see is told as nobody (or drops an unseen
 /// `AbilityCast`), and a death's gold is told only to the side that earned it unless a hero fell.
-#[cfg_attr(any(not(feature = "server"), target_arch = "wasm32"), allow(dead_code))]
-pub(crate) fn visible_events(events: &[Event], viewing: Option<Team>) -> Vec<EventKind> {
+pub fn visible_events(events: &[Event], viewing: Option<Team>) -> Vec<EventKind> {
     let mut told = visible_events_raw(events, viewing);
     clamp_event_batch(&mut told);
     told
@@ -219,7 +217,7 @@ const fn event_priority(event: &EventKind) -> u8 {
 
 /// Caps `events` at [`dotaoss_proto::limits::MAX_EVENTS_PER_BATCH`], keeping higher-priority facts
 /// first while preserving chronological order among kept events.
-pub(crate) fn clamp_event_batch(events: &mut Vec<EventKind>) {
+pub fn clamp_event_batch(events: &mut Vec<EventKind>) {
     clamp_event_batch_to(events, dotaoss_proto::limits::MAX_EVENTS_PER_BATCH);
 }
 

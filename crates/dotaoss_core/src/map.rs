@@ -9,6 +9,11 @@
 //! match: where the buildings stand, where the lanes run and which camps the
 //! jungle holds. The forest and the ground are published with the match itself.
 
+mod demo_map;
+mod dota_map;
+mod terrain;
+pub use terrain::*;
+
 use dotaoss_proto::{
     HeroId, LaneKind, LaneSet, MapId, MatchRules, ObjectiveKind, ObjectiveSet, RulePreset, RuneSet,
     TickRate, UnitKind, Vec2,

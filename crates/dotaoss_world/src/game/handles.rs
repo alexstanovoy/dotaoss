@@ -152,7 +152,7 @@ impl Handles {
 
     /// Learns which heroes `world` shows disguised, for every side told of its tick:
     /// what disguises a hero is the world's, the same whichever side is told.
-    pub(crate) fn learn_disguises(&mut self, world: &World) {
+    pub fn learn_disguises(&mut self, world: &World) {
         disguises_into(world, &mut self.disguised);
         self.disguised_at = Some(world.tick);
     }

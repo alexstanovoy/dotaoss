@@ -46,6 +46,7 @@ LEGACY_DEV = {
     "gym": {"client", "server"},
     "lua": {"client", "server", "testkit"},
     "server": {"client", "replay"},
+    "world": {"client", "replay"},
     "dem_convert": {"client", "replay"},
     "radovid": {"client", "core", "replay"},
 }

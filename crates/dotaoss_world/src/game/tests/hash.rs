@@ -48,11 +48,11 @@ fn world_hash_changes_when_an_evasion_sequence_advances() {
 
 #[test]
 fn modifier_kind_hash_tags_do_not_collide() {
-    use std::collections::HashSet;
+    use std::collections::BTreeSet;
 
     use dotaoss_core::ModifierKind;
 
-    let mut tags = HashSet::new();
+    let mut tags = BTreeSet::new();
     for &(name, tag) in ModifierKind::HASH_TAG_TABLE {
         assert_ne!(tag, 0, "ModifierKind::{name} must have a non-zero hash tag");
         assert!(

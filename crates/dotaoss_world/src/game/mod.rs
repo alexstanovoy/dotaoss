@@ -19,7 +19,7 @@ mod match_world;
 mod owned_effect;
 mod owned_effect_records;
 mod path;
-pub(crate) mod perspective;
+pub mod perspective;
 mod project;
 mod rng;
 mod seat;

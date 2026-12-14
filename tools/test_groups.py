@@ -68,7 +68,7 @@ UNITTEST = "unittest"
 MAX_GROUPS = 30
 # These write reference data by hand; they are not regression contracts and never run in a gate.
 MANUAL_RECORDERS = {
-    ("dotaoss_server", "lib"): frozenset({
+    ("dotaoss_world", "lib"): frozenset({
         "game::tests::determinism::print_pins",
         "game::tests::determinism::print_blind_pins",
         "game::tests::stats::creep_bounty_fixture::capture_creep_bounty_fixture",
@@ -1460,7 +1460,16 @@ def check_feature_files(crates: dict[str, Crate], groups: list[Group], router: R
                           f"what only {','.join(build.features)} ({build.profile}) compiles is unknown")
         only = listed.sources - listings[plain].sources
         users = {g.name for g in groups if any(s.build == build for s in g.selectors)}
-        for path in sorted(only):
+        covered = set()
+        for other, other_listed in listings.items():
+            if other != build and other.crate == build.crate and other.profile == build.profile and set(other.features) < set(build.features):
+                other_users = {g.name for g in groups if any(s.build == other for s in g.selectors)}
+                if other_users:
+                    for path in other_listed.sources:
+                        routed = router.route(path)
+                        if routed is not None and not other_users.isdisjoint(routed[0]):
+                            covered.add(path)
+        for path in sorted(only - covered):
             routed = router.route(path)
             if routed is None or users.isdisjoint(routed[0]):
                 problems.append(f"{path}: only the {build.crate} build with {','.join(build.features)} ({build.profile}) compiles it, "

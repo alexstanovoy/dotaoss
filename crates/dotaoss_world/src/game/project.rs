@@ -48,7 +48,7 @@ impl World {
     /// What the snapshot of everything `full` cannot tell a side's replay: the hero each illusion
     /// images, which a unit of another seat may control, and the ability bar the other side is
     /// told of a unit when it is not the one the snapshot shows (that is its own side's).
-    pub(crate) fn side_facts(&self, full: &WorldView, scratch: &mut ProjectScratch) -> SideFacts {
+    pub fn side_facts(&self, full: &WorldView, scratch: &mut ProjectScratch) -> SideFacts {
         let mut facts = SideFacts {
             tick: full.tick,
             ..SideFacts::default()
@@ -98,7 +98,7 @@ impl World {
         view
     }
 
-    pub(crate) fn project_into(
+    pub fn project_into(
         &self,
         viewer: Option<Team>,
         view: &mut WorldView,
@@ -977,7 +977,7 @@ impl World {
 
     /// The hero an entity shows as: the one it is an illusion of, or
     /// itself.
-    pub(crate) fn shows_as(&self, entity: Entity) -> Entity {
+    pub fn shows_as(&self, entity: Entity) -> Entity {
         if self.modifiers.get(entity).is_some_and(|modifiers| {
             modifiers.active().any(|held| {
                 dotaoss_core::disclosure::public_illusion_effect(
@@ -1931,7 +1931,7 @@ type ProjectileFacts = (
 );
 
 #[derive(Clone, Default)]
-pub(crate) struct ProjectScratch {
+pub struct ProjectScratch {
     units: Vec<UnitBuffers>,
     ability_slots: Vec<usize>,
     /// The sheet each hero lends its illusions in the view being projected, by hero, in

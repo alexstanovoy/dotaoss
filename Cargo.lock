@@ -565,8 +565,10 @@ dependencies = [
  "libc",
  "miniz_oxide 0.9.1",
  "once_cell",
+ "ppv-lite86",
  "proc-macro2",
  "quote",
+ "rand_chacha",
  "rustix",
  "serde",
  "serde_json",
@@ -686,6 +688,7 @@ dependencies = [
  "dotaoss_proto",
  "dotaoss_replay",
  "dotaoss_wire",
+ "dotaoss_world",
  "futures-util",
  "getrandom 0.4.3",
  "proc-macro2",
@@ -733,6 +736,22 @@ dependencies = [
  "wasm-bindgen",
  "web-sys",
  "webpki-roots 1.0.11",
+]
+
+[[package]]
+name = "dotaoss_world"
+version = "0.1.0"
+dependencies = [
+ "dotaoss_client",
+ "dotaoss_core",
+ "dotaoss_derive",
+ "dotaoss_dev_features",
+ "dotaoss_proto",
+ "dotaoss_replay",
+ "proc-macro2",
+ "rand_chacha",
+ "rustc-hash",
+ "syn 2.0.119",
 ]
 
 [[package]]

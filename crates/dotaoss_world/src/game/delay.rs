@@ -176,7 +176,7 @@ impl DelayLine {
 
     /// Capture the connection identity on admission, before a later reconnect
     /// can replace the holder of this seat.
-    pub(crate) fn give_from(
+    pub fn give_from(
         &mut self,
         world: &World,
         mut cmd: Command,
@@ -322,7 +322,7 @@ impl DelayLine {
         self.delay_views(viewer).collect()
     }
 
-    pub(crate) fn delay_views(&self, viewer: Option<Team>) -> impl Iterator<Item = OrderDelayView> {
+    pub fn delay_views(&self, viewer: Option<Team>) -> impl Iterator<Item = OrderDelayView> {
         self.seats
             .iter()
             .filter(move |line| viewer.is_none_or(|team| team == line.team))

@@ -796,6 +796,7 @@ fn slow_workshop_draft_completes_picks_at_65_seconds_within_75_second_window() {
     let lobby = dotaoss_client::Lobby {
         me: None,
         slot: None,
+        rejoin: None,
         tick_rate: 30,
         mode: None,
         slots: lobby_slots,

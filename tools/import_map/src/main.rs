@@ -28,22 +28,22 @@ fn places_path() -> PathBuf {
 
 /// The generated ground, forest and blocker wrapper.
 fn ground_path() -> PathBuf {
-    repo().join("crates/dotaoss_server/src/game/config/dota_map.rs")
+    repo().join("crates/dotaoss_core/src/map/dota_map.rs")
 }
 
 /// The generated ground, forest and blocker binary blob.
 fn ground_bin_path() -> PathBuf {
-    repo().join("crates/dotaoss_server/src/game/config/dota_map.bin")
+    repo().join("crates/dotaoss_core/src/map/dota_map.bin")
 }
 
 /// The hero demo map's generated ground, forest and blocker wrapper.
 fn demo_ground_path() -> PathBuf {
-    repo().join("crates/dotaoss_server/src/game/config/demo_map.rs")
+    repo().join("crates/dotaoss_core/src/map/demo_map.rs")
 }
 
 /// The hero demo map's generated ground, forest and blocker binary blob.
 fn demo_ground_bin_path() -> PathBuf {
-    repo().join("crates/dotaoss_server/src/game/config/demo_map.bin")
+    repo().join("crates/dotaoss_core/src/map/demo_map.bin")
 }
 
 enum GeneratedContent {

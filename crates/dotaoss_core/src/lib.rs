@@ -77,7 +77,7 @@ mod item_support;
 mod item_table;
 mod lair;
 mod lotus;
-mod map;
+pub mod map;
 mod modifier;
 mod motion;
 pub mod move_speed;

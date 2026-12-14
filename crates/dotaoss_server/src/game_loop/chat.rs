@@ -357,26 +357,48 @@ mod tests {
     #[test]
     fn pinging_unseen_unit_charges_tactical_budget_before_visibility_check() {
         use crate::chat::SeatChat;
-        use crate::game::tests::support::{config, seat_hero};
-        use crate::game::{Handles, World};
+        use crate::game::{Handles, MatchConfig, World};
         use dotaoss_proto::{Audience, Body, EntityId, Line, Ping, PingAt, PingKind, Team};
 
-        let mut world = World::new();
-        let _rad = seat_hero(
-            &mut world,
-            0,
-            Team::Radiant,
-            dotaoss_proto::Vec2::from_ints(1000, 1000),
-        );
-        let _dire = seat_hero(
-            &mut world,
-            1,
-            Team::Dire,
-            dotaoss_proto::Vec2::from_ints(14000, 14000),
-        );
+        let cfg = MatchConfig {
+            starting_gold_lost: Vec::new(),
+            economy_events: Vec::new(),
+            match_id: 7,
+            stream: 7,
+            master_key: [3; 32],
+            picks: vec![
+                dotaoss_proto::Pick {
+                    slot: SlotId(0),
+                    team: Team::Radiant,
+                    hero: dotaoss_proto::HeroId::SHADOW_FIEND,
+                },
+                dotaoss_proto::Pick {
+                    slot: SlotId(1),
+                    team: Team::Dire,
+                    hero: dotaoss_proto::HeroId::SHADOW_FIEND,
+                },
+            ],
+            map: dotaoss_core::DOTA_ID,
+            rules: dotaoss_core::rules_for(
+                dotaoss_core::DOTA_ID,
+                dotaoss_proto::RulePreset::Default,
+            ),
+            mode: dotaoss_proto::TickMode::Lockstep,
+            ack_timeout_ticks: 30,
+            cheats: false,
+            spawn_modifiers: Vec::new(),
+            immortal_structures: false,
+            immortal_heroes: false,
+            neutral_items: false,
+            death_limit_override: None,
+            fixed_respawn_override: None,
+            skip_fountain_linger: false,
+            catalogue: dotaoss_core::Catalogue::FULL,
+        };
+        let mut world = World::for_match(&cfg, cfg.rng());
         world.tick = 10;
         world.settle();
-        let handles = Handles::new(&config(), &world);
+        let handles = Handles::new(&cfg, &world);
         let mut rates = SeatRates::default();
 
         let unseen_ping = Line {

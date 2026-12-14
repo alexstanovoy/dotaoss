@@ -162,8 +162,8 @@ impl Sources {
         for path in [
             "crates/dotaoss_core/src",
             "crates/dotaoss_proto/src",
-            "crates/dotaoss_server/src/game",
-            "crates/dotaoss_server/src/engine",
+            "crates/dotaoss_world/src/game",
+            "crates/dotaoss_world/src/engine",
         ] {
             std::fs::create_dir_all(root.join(path)).unwrap();
         }
@@ -181,8 +181,12 @@ impl Sources {
         sources.write("crates/dotaoss_proto/registry/wire.txt", "# test wire\n");
         sources.write("crates/dotaoss_proto/src/lib.rs", "mod ids;");
         sources.write("crates/dotaoss_proto/src/ids.rs", "");
-        sources.write("crates/dotaoss_server/src/game/mod.rs", "");
-        sources.write("crates/dotaoss_server/src/engine/mod.rs", "");
+        sources.write(
+            "crates/dotaoss_world/src/lib.rs",
+            "pub mod chat; pub mod engine; pub mod game; pub mod lobby; pub mod local; pub mod profile;",
+        );
+        sources.write("crates/dotaoss_world/src/game/mod.rs", "");
+        sources.write("crates/dotaoss_world/src/engine/mod.rs", "");
         sources.write("crates/dotaoss_wire/src/unpack.rs", "");
         sources.write("crates/dotaoss_wire/src/frame.rs", "");
         sources.write("crates/dotaoss_wire/src/server/deflate.rs", "");
@@ -250,13 +254,14 @@ fn review_module_graph_ignores_plumbing_tests_and_unreferenced_sources() {
     let initial = sources.identity();
     for path in [
         "crates/dotaoss_server/src/net/mod.rs",
-        "crates/dotaoss_server/src/chat.rs",
-        "crates/dotaoss_server/src/profile/mod.rs",
+        "crates/dotaoss_world/src/chat.rs",
+        "crates/dotaoss_world/src/local.rs",
+        "crates/dotaoss_world/src/profile/mod.rs",
         "crates/dotaoss_server/src/main.rs",
         "crates/dotaoss_server/src/spectators.rs",
-        "crates/dotaoss_server/src/lobby.rs",
-        "crates/dotaoss_server/src/game/tests/extra.rs",
-        "crates/dotaoss_server/src/game/unreferenced.rs",
+        "crates/dotaoss_world/src/lobby.rs",
+        "crates/dotaoss_world/src/game/tests/extra.rs",
+        "crates/dotaoss_world/src/game/unreferenced.rs",
         "crates/dotaoss_proto/src/codec.rs",
     ] {
         sources.write(path, "const UNRELATED: u8 = 1;");
@@ -266,14 +271,14 @@ fn review_module_graph_ignores_plumbing_tests_and_unreferenced_sources() {
             "{path} is not a simulation module"
         );
     }
-    sources.write("crates/dotaoss_server/src/game/mod.rs", "mod decision;");
+    sources.write("crates/dotaoss_world/src/game/mod.rs", "mod decision;");
     sources.write(
-        "crates/dotaoss_server/src/game/decision.rs",
+        "crates/dotaoss_world/src/game/decision.rs",
         "const RULE: u8 = 1;",
     );
     let bound = sources.identity();
     sources.write(
-        "crates/dotaoss_server/src/game/decision.rs",
+        "crates/dotaoss_world/src/game/decision.rs",
         "const RULE: u8 = 2;",
     );
     assert_ne!(sources.identity(), bound);
@@ -355,7 +360,7 @@ fn review_nested_names_do_not_inherit_root_module_exclusions() {
 fn documentation_in_audited_rule_declaration_macros_is_not_a_rule() {
     for (path, source) in [
         (
-            "crates/dotaoss_server/src/game/world.rs",
+            "crates/dotaoss_world/src/game/world.rs",
             "world_tables! { /// first\n pub struct World; state {} tables {} derived {} scratch {} }",
         ),
         (
@@ -408,17 +413,17 @@ fn new_deleted_server_sources_and_included_map_data_change_the_identity() {
             .contains("crates/dotaoss_core/map.bin")
     );
     let initial = sources.identity();
-    sources.write("crates/dotaoss_server/src/game/mod.rs", "mod new_system;");
+    sources.write("crates/dotaoss_world/src/game/mod.rs", "mod new_system;");
     sources.write(
-        "crates/dotaoss_server/src/game/new_system.rs",
+        "crates/dotaoss_world/src/game/new_system.rs",
         "const RULE: u8 = 1;",
     );
     assert_ne!(sources.identity(), initial);
-    sources.write("crates/dotaoss_server/src/game/mod.rs", "");
+    sources.write("crates/dotaoss_world/src/game/mod.rs", "");
     std::fs::remove_file(
         sources
             .0
-            .join("crates/dotaoss_server/src/game/new_system.rs"),
+            .join("crates/dotaoss_world/src/game/new_system.rs"),
     )
     .unwrap();
     assert_eq!(sources.identity(), initial);
@@ -433,7 +438,7 @@ fn source_discovery_ignores_tests_and_unrelated_client_files() {
     let initial = sources.identity();
     for path in [
         "crates/dotaoss_server/src/tests.rs",
-        "crates/dotaoss_server/src/game/tests/new.rs",
+        "crates/dotaoss_world/src/game/tests/new.rs",
         "crates/dotaoss_client/src/lib.rs",
     ] {
         sources.write(path, "not even Rust");
@@ -468,15 +473,15 @@ fn escaping_or_dynamic_includes_are_refused_before_reading_them() {
 #[test]
 fn symlinked_rule_inputs_are_refused() {
     let sources = Sources::new();
-    sources.write("crates/dotaoss_server/src/game/mod.rs", "mod rules;");
+    sources.write("crates/dotaoss_world/src/game/mod.rs", "mod rules;");
     std::os::unix::fs::symlink(
         "/outside",
-        sources.0.join("crates/dotaoss_server/src/game/rules.rs"),
+        sources.0.join("crates/dotaoss_world/src/game/rules.rs"),
     )
     .unwrap();
     assert_eq!(
         rules_source::identity(&sources.0).err().as_deref(),
-        Some("crates/dotaoss_server/src/game/rules.rs: rule inputs must not be symlinks")
+        Some("crates/dotaoss_world/src/game/rules.rs: rule inputs must not be symlinks")
     );
 }
 
@@ -726,29 +731,29 @@ fn included_binary_map_blobs_are_hashed_into_rules_identity() {
     assert!(
         identity
             .files
-            .contains("crates/dotaoss_server/src/game/config/dota_map.bin"),
+            .contains("crates/dotaoss_core/src/map/dota_map.bin"),
         "dota_map.bin must be part of the rules identity"
     );
     assert!(
         identity
             .files
-            .contains("crates/dotaoss_server/src/game/config/demo_map.bin"),
+            .contains("crates/dotaoss_core/src/map/demo_map.bin"),
         "demo_map.bin must be part of the rules identity"
     );
 
     let sources = Sources::new();
     sources.write(
-        "crates/dotaoss_server/src/game/mod.rs",
+        "crates/dotaoss_world/src/game/mod.rs",
         "pub const BLOB: &[u8] = include_bytes!(\"map.bin\");",
     );
     std::fs::write(
-        sources.0.join("crates/dotaoss_server/src/game/map.bin"),
+        sources.0.join("crates/dotaoss_world/src/game/map.bin"),
         b"BMAP\x01\x00",
     )
     .unwrap();
     let before = sources.identity();
     std::fs::write(
-        sources.0.join("crates/dotaoss_server/src/game/map.bin"),
+        sources.0.join("crates/dotaoss_world/src/game/map.bin"),
         b"BMAP\x01\x01",
     )
     .unwrap();
@@ -756,5 +761,13 @@ fn included_binary_map_blobs_are_hashed_into_rules_identity() {
         sources.identity(),
         before,
         "changing a byte in an included binary map blob must change the rules identity"
+    );
+    assert_eq!(
+        rules_source::hash_name("crates/dotaoss_server/src/game/world.rs"),
+        rules_source::hash_name("crates/dotaoss_world/src/game/world.rs"),
+    );
+    assert_eq!(
+        rules_source::hash_name("crates/dotaoss_world/src/game/world.rs"),
+        "world/game/world.rs",
     );
 }

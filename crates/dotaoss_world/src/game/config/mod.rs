@@ -1,20 +1,18 @@
 pub mod ability;
-mod demo_map;
-mod dota_map;
 mod economy_event;
 mod item;
-mod map_terrain;
 mod match_config;
 mod place;
 mod secrets;
 mod spawn_modifier;
 
 pub use ability::*;
-pub(crate) use demo_map::*;
-pub(crate) use dota_map::*;
+pub use dotaoss_core::map::{
+    BmapError, DEMO_MAP_BYTES, DOTA_MAP_BYTES, FowBlockerWall, MapBlobError, MapTerrain,
+    TERRAIN_CELLS, Terrain, decode_bmap, decode_map_blob, demo_terrain, dota_terrain, terrain_of,
+};
 pub use economy_event::*;
 pub use item::*;
-pub use map_terrain::*;
 pub use match_config::*;
 pub use place::*;
 pub use secrets::*;

@@ -266,7 +266,7 @@ impl Roster {
     }
 
     /// Applies a pick after checking that the hero is on the permitted roster.
-    pub(crate) fn pick(
+    pub fn pick(
         &mut self,
         player: PlayerId,
         hero: HeroId,
@@ -291,7 +291,7 @@ impl Roster {
         true
     }
 
-    pub(crate) fn set_ready(&mut self, player: PlayerId, ready: bool) -> bool {
+    pub fn set_ready(&mut self, player: PlayerId, ready: bool) -> bool {
         let Some(seat) = self.seat_of_mut(player).filter(|seat| seat.ready != ready) else {
             return false;
         };

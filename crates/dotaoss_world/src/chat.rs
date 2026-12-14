@@ -88,7 +88,7 @@ impl ChatOpts {
     }
 }
 
-pub(crate) const PING_BURST: u16 = 3;
+pub const PING_BURST: u16 = 3;
 const PING_REFILL_TICKS: u32 = 75;
 const PING_MATCH_LIMIT: u16 = 200;
 const PING_GRID: i32 = 128;
@@ -129,7 +129,6 @@ impl TickRate {
 
 #[derive(Clone, Copy, Default)]
 struct SeatRate {
-    #[cfg_attr(any(not(feature = "server"), target_arch = "wasm32"), allow(dead_code))]
     text: TickRate,
     tactical: TickRate,
     emitted: u16,
@@ -137,11 +136,10 @@ struct SeatRate {
 
 /// Admission state belongs to the match and survives socket replacement.
 #[derive(Clone, Default)]
-pub(crate) struct SeatRates([SeatRate; dotaoss_proto::limits::MAX_SEATS]);
+pub struct SeatRates([SeatRate; dotaoss_proto::limits::MAX_SEATS]);
 
 impl SeatRates {
-    #[cfg_attr(any(not(feature = "server"), target_arch = "wasm32"), allow(dead_code))]
-    pub(crate) fn take_text(&mut self, slot: SlotId, tick: u32) -> Result<(), SayRefusal> {
+    pub fn take_text(&mut self, slot: SlotId, tick: u32) -> Result<(), SayRefusal> {
         self.0
             .get_mut(usize::from(slot.0))
             .ok_or(SayRefusal::NotAllowed)?
@@ -150,7 +148,7 @@ impl SeatRates {
     }
 
     /// Returns the canonical line for the team and the translated line for replay.
-    pub(crate) fn tactical(
+    pub fn tactical(
         &mut self,
         mode: SeatChat,
         slot: SlotId,
@@ -197,7 +195,7 @@ impl SeatRates {
         Ok((line, recorded))
     }
 
-    pub(crate) fn take_tactical(&mut self, slot: SlotId, tick: u32) -> Result<(), SayRefusal> {
+    pub fn take_tactical(&mut self, slot: SlotId, tick: u32) -> Result<(), SayRefusal> {
         let rate = self
             .0
             .get_mut(usize::from(slot.0))

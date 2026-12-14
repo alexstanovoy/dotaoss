@@ -6,6 +6,7 @@ use std::cell::RefCell;
 use std::io::{self, Write};
 use std::marker::PhantomData;
 use std::rc::Rc;
+#[allow(clippy::disallowed_types)]
 use std::time::Instant;
 
 const PHASE_NAMES: [&str; 20] = [

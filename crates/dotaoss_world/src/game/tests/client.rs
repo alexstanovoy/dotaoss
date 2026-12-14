@@ -159,6 +159,7 @@ const FOLD_REPEATS: usize = 15;
 const LINEAR_RATIO: u32 = 5;
 
 /// What folding `view` into a copy of `session` costs.
+#[allow(clippy::disallowed_types)]
 fn cost(session: &ClientSession, view: WorldView) -> Duration {
     let mut copy = session.clone();
     let started = Instant::now();

@@ -725,9 +725,9 @@ world_tables! {
         pub(super) dirty_stats: crate::game::dirty_stats::DirtyStats = crate::game::dirty_stats::DirtyStats::default();
         pub(crate) building_tick_view: bool = false;
         /// Public match control state, maintained by the host while simulation is stopped.
-        pub(crate) pause: Option<dotaoss_proto::PauseView> = None;
+        pub pause: Option<dotaoss_proto::PauseView> = None;
         /// First debug pause requested during the current tick.
-        pub(crate) debug_pause_request: Option<SlotId> = None;
+        pub debug_pause_request: Option<SlotId> = None;
         /// The forest and the ground of [`World::map`].
         pub terrain: &'static crate::game::MapTerrain = crate::game::terrain_of(dotaoss_core::map_of(dotaoss_proto::MapId(0)));
         /// The ground as bodies meet it: what stands where, and the room a body

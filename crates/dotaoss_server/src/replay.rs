@@ -118,7 +118,35 @@ mod tests {
     /// the most effects a unit may, their fields drawn from a fixed xorshift sequence.
     fn incompressible_view() -> dotaoss_proto::WorldView {
         use dotaoss_proto::limits::{MAX_EFFECTS_PER_UNIT, MAX_VIEW_UNITS};
-        let (world, _) = crate::game::tests::support::match_hero();
+        let cfg = crate::game::MatchConfig {
+            starting_gold_lost: Vec::new(),
+            economy_events: Vec::new(),
+            match_id: 7,
+            stream: 7,
+            master_key: [3; 32],
+            picks: vec![dotaoss_proto::Pick {
+                slot: dotaoss_proto::SlotId(0),
+                team: dotaoss_proto::Team::Radiant,
+                hero: dotaoss_proto::HeroId::SHADOW_FIEND,
+            }],
+            map: dotaoss_core::DOTA_ID,
+            rules: dotaoss_core::rules_for(
+                dotaoss_core::DOTA_ID,
+                dotaoss_proto::RulePreset::Default,
+            ),
+            mode: dotaoss_proto::TickMode::Lockstep,
+            ack_timeout_ticks: 30,
+            cheats: false,
+            spawn_modifiers: Vec::new(),
+            immortal_structures: false,
+            immortal_heroes: false,
+            neutral_items: false,
+            death_limit_override: None,
+            fixed_respawn_override: None,
+            skip_fountain_linger: false,
+            catalogue: dotaoss_core::Catalogue::FULL,
+        };
+        let world = crate::game::World::for_match(&cfg, cfg.rng());
         let mut view = world.view_full();
         let template = view.units[0].clone();
         let mut state = 0x9e37_79b9_7f4a_7c15_u64;

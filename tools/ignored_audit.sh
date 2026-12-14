@@ -21,9 +21,9 @@ while IFS= read -r file; do
         crates/dotaoss_server/src/game_loop.rs) ;;                # group server_net: --include-ignored
         tools/import_items/src/main.rs|tools/import_items/src/wave_rules.rs) ;; # group import_items (tools/test_groups.toml): --include-ignored
         tools/import_map/src/main.rs) ;;                       # group import_map (tools/test_groups.toml): --include-ignored
-        crates/dotaoss_server/src/game/tests/determinism.rs) ;;   # print_pins, print_blind_pins: recorders (cargo test print_pins -- --ignored --nocapture)
+        crates/dotaoss_world/src/game/tests/determinism.rs) ;;   # print_pins, print_blind_pins: recorders (cargo test print_pins -- --ignored --nocapture)
         tools/import_items/src/neutral.rs|tools/import_items/src/boss.rs) ;;                # group import_items (tools/test_groups.toml): --include-ignored
-        crates/dotaoss_server/src/game/tests/fixtures/creep_bounty_fixture.rs)
+        crates/dotaoss_world/src/game/tests/fixtures/creep_bounty_fixture.rs)
             # Recorder requires the 638e52d3 rules. Install its test module in that source archive as its header describes.
             # From the extracted tree, with its tarball saved as base.tar:
             # DOTAOSS_BOUNTY_FIXTURE_BASE="$(git get-tar-commit-id < base.tar)" cargo test \

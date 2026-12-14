@@ -48,7 +48,7 @@ class RulesIdentityBuildTests(unittest.TestCase):
             self.git(tree, "add", ".")
             self.git(tree, "commit", "-qm", "Base rules")
 
-            server = tree / "crates/dotaoss_server/src/game/systems/illusion.rs"
+            server = tree / "crates/dotaoss_world/src/game/systems/illusion.rs"
             original = server.read_text()
             server.write_text(original + "\n// A comment, not a rule.\n")
             self.assertEqual(self.identity(tree), initial, "comments must not move BUILD_ID")
@@ -56,7 +56,7 @@ class RulesIdentityBuildTests(unittest.TestCase):
             self.assertEqual(self.identity(tree), initial, "pure lint attributes must not move BUILD_ID")
             server.write_text(original)
 
-            plumbing = tree / "crates/dotaoss_server/src/chat.rs"
+            plumbing = tree / "crates/dotaoss_world/src/chat.rs"
             plumbing_source = plumbing.read_text()
             plumbing.write_text(plumbing_source + "\nfn identity_transport_probe() {}\n")
             self.assertEqual(self.identity(tree), initial, "service plumbing is outside BUILD_ID")
@@ -176,7 +176,7 @@ class RulesIdentityBuildTests(unittest.TestCase):
     def make_tree(self, tree):
         for crate in ("dotaoss_core", "dotaoss_proto", "dotaoss_dev_features"):
             shutil.copytree(ROOT / "crates" / crate, tree / "crates" / crate)
-        shutil.copytree(ROOT / "crates/dotaoss_server/src", tree / "crates/dotaoss_server/src")
+        shutil.copytree(ROOT / "crates/dotaoss_world/src", tree / "crates/dotaoss_world/src")
         for codec_rel in (
             "crates/dotaoss_wire/src/unpack.rs",
             "crates/dotaoss_wire/src/frame.rs",

@@ -114,7 +114,7 @@ fn projected_controls_cover_server_producers() {
     assert_controls(stored, F::MUTED.and(F::DISARMED).and(F::ROOTED));
     assert!(!projected_order_controls(stored).has(F::STUNNED));
 
-    let game = Path::new(env!("CARGO_MANIFEST_DIR")).join("../dotaoss_server/src/game");
+    let game = Path::new(env!("CARGO_MANIFEST_DIR")).join("../dotaoss_world/src/game");
     let mut actual = BTreeMap::new();
     for path in source_files(&game) {
         let source = std::fs::read_to_string(&path).unwrap();

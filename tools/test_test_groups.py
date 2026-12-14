@@ -23,6 +23,7 @@ import test_groups  # noqa: E402
 CRATES, GROUPS, ROUTES = test_groups.load()
 ROUTER = test_groups.Router(CRATES, GROUPS, ROUTES)
 SERVER = "crates/dotaoss_server/src"
+WORLD = "crates/dotaoss_world/src"
 
 
 def groups_of(*paths):
@@ -46,24 +47,24 @@ class Routing(unittest.TestCase):
 
     def test_a_game_system_runs_its_group_the_pins_and_the_whole_matches_but_not_the_practice_map(self):
         self.assertEqual(
-            groups_of(f"{SERVER}/game/systems/walk.rs"),
+            groups_of(f"{WORLD}/game/systems/walk.rs"),
             {"game_movement", "game_determinism", "game_world", "import_items", "server_matches"},
         )
 
     def test_a_change_to_a_game_test_runs_no_whole_match(self):
         self.assertEqual(
-            groups_of(f"{SERVER}/game/systems/tests/actions.rs"),
+            groups_of(f"{WORLD}/game/systems/tests/actions.rs"),
             {"game_combat", "game_determinism", "import_items"},
         )
 
     def test_the_practice_map_runs_for_the_server_around_the_game_and_for_what_everything_shares(self):
         self.assertIn("server_practice", groups_of(f"{SERVER}/net/conn.rs"))
-        self.assertIn("server_practice", groups_of(f"{SERVER}/game/world.rs"))
+        self.assertIn("server_practice", groups_of(f"{WORLD}/game/world.rs"))
         self.assertIn("server_practice", groups_of("crates/dotaoss_core/src/lib.rs"))
 
     def test_a_game_test_file_runs_its_group_and_the_pins(self):
         self.assertEqual(
-            groups_of(f"{SERVER}/game/tests/runes.rs"),
+            groups_of(f"{WORLD}/game/tests/runes.rs"),
             {"game_objectives", "game_determinism", "import_items"},
         )
 
@@ -74,7 +75,7 @@ class Routing(unittest.TestCase):
             "lua",
             "gym",
         }
-        self.assertEqual(groups_of(f"{SERVER}/game/world.rs"), expected)
+        self.assertEqual(groups_of(f"{WORLD}/game/world.rs"), expected)
 
     def test_a_proto_change_runs_everything_built_on_it(self):
         # The importers are crates of their own that read the game files and link no DotaOSS crate.
@@ -118,9 +119,9 @@ class Routing(unittest.TestCase):
         self.assertTrue({"server_net", "server_launch", "server_transport"} <= groups_of("crates/dotaoss_server/tests/tls/cert.pem"))
 
     def test_waves_and_camps_run_the_practice_map(self):
-        self.assertIn("server_practice", groups_of(f"{SERVER}/game/systems/wave.rs"))
-        self.assertIn("server_practice", groups_of(f"{SERVER}/game/systems/jungle.rs"))
-        self.assertNotIn("server_practice", groups_of(f"{SERVER}/game/systems/walk.rs"))
+        self.assertIn("server_practice", groups_of(f"{WORLD}/game/systems/wave.rs"))
+        self.assertIn("server_practice", groups_of(f"{WORLD}/game/systems/jungle.rs"))
+        self.assertNotIn("server_practice", groups_of(f"{WORLD}/game/systems/walk.rs"))
 
     def test_globs_match_within_a_directory_with_one_star_and_across_with_two(self):
         self.assertTrue(test_groups.glob_regex("tools/*.sh").match("tools/gate.sh"))
@@ -136,13 +137,13 @@ class Selection(unittest.TestCase):
         self.assertFalse(test_groups.selects(selector, "test:solo", "game::tests::cast::a_cast_turns_first"))
 
     def test_a_test_is_written_in_the_file_its_module_path_leads_to(self):
-        listed = test_groups.Listed({}, {"lib": test_groups.ROOT / SERVER / "lib.rs"})
+        listed = test_groups.Listed({}, {"lib": test_groups.ROOT / WORLD / "lib.rs"})
         written = lambda name: str(test_groups.test_file(listed, "lib", name).relative_to(test_groups.ROOT))  # noqa: E731
-        self.assertEqual(written("game::tests::runes::a_rune_spawns"), f"{SERVER}/game/tests/runes.rs")
-        self.assertEqual(written("game::world::fingerprint::every_part_moves_it"), f"{SERVER}/game/world.rs")
+        self.assertEqual(written("game::tests::runes::a_rune_spawns"), f"{WORLD}/game/tests/runes.rs")
+        self.assertEqual(written("game::world::fingerprint::every_part_moves_it"), f"{WORLD}/game/world.rs")
         self.assertEqual(
             written("game::tests::base_blockers::channels::x"),
-            f"{SERVER}/game/tests/base_blockers/channels.rs",
+            f"{WORLD}/game/tests/base_blockers/channels.rs",
         )
 
     def test_the_scope_of_a_stamp_follows_the_base_and_the_selection(self):
@@ -162,7 +163,7 @@ class Partition(unittest.TestCase):
     BUILD = next(s.build for g in GROUPS if g.name == "game_movement" for s in g.selectors)
 
     def assess(self, groups, *names):
-        listed = test_groups.Listed({"lib": list(names)}, {"lib": test_groups.ROOT / SERVER / "lib.rs"})
+        listed = test_groups.Listed({"lib": list(names)}, {"lib": test_groups.ROOT / WORLD / "lib.rs"})
         return test_groups.assess(groups, ROUTER, {self.BUILD: listed})
 
     def group(self, name, *filters):
@@ -174,24 +175,24 @@ class Partition(unittest.TestCase):
     def test_a_test_in_two_groups_fails(self):
         groups = [self.group("game_movement", "game::tests::movement::"), self.group("game_combat", "::movement::")]
         problems = self.assess(groups, "game::tests::movement::a_walk")
-        self.assertIn("dotaoss_server lib game::tests::movement::a_walk: in 2 groups ['game_combat', 'game_movement'], must be in exactly one", problems)
+        self.assertIn("dotaoss_world lib game::tests::movement::a_walk: in 2 groups ['game_combat', 'game_movement'], must be in exactly one", problems)
 
     def test_a_test_in_no_group_fails(self):
         groups = [self.group("game_movement", "game::tests::movement::")]
         problems = self.assess(groups, "game::tests::movement::a_walk", "game::tests::new_system::a_rule")
-        self.assertEqual(problems, [f"dotaoss_server lib game::tests::new_system::a_rule: in no group (no group's `paths` name its file "
-                                    f"{SERVER}/game/tests/mod.rs: put the file in one group's `paths` and the test in that group's filters)"])
+        self.assertEqual(problems, [f"dotaoss_world lib game::tests::new_system::a_rule: in no group (no group's `paths` name its file "
+                                    f"{WORLD}/game/tests/mod.rs: put the file in one group's `paths` and the test in that group's filters)"])
 
     def test_a_test_in_no_group_is_told_where_it_goes(self):
         problems = self.assess([self.group("game_movement", "game::tests::movement::a_walk")], "game::tests::movement::a_walk",
                                "game::tests::movement::a_run")
-        self.assertEqual(problems, [f"dotaoss_server lib game::tests::movement::a_run: in no group (its file {SERVER}/game/tests/movement.rs "
+        self.assertEqual(problems, [f"dotaoss_world lib game::tests::movement::a_run: in no group (its file {WORLD}/game/tests/movement.rs "
                                     "is in the `paths` of group game_movement: add 'game::tests::movement::' to that group's filters "
-                                    "for dotaoss_server lib)"])
+                                    "for dotaoss_world lib)"])
 
     def test_a_test_whose_file_does_not_run_its_group_fails(self):
         problems = self.assess([self.group("game_lanes", "game::tests::movement::")], "game::tests::movement::a_walk")
-        self.assertEqual(problems, [f"{SERVER}/game/tests/movement.rs: holds game::tests::movement::a_walk of group game_lanes, but a change to it does not run that group"])
+        self.assertEqual(problems, [f"{WORLD}/game/tests/movement.rs: holds game::tests::movement::a_walk of group game_lanes, but a change to it does not run that group"])
 
     def test_a_filter_that_selects_nothing_fails(self):
         groups = [self.group("game_movement", "game::tests::movement::", "game::tests::gone::")]
@@ -238,37 +239,37 @@ class Placement(unittest.TestCase):
 class FeatureBuilds(unittest.TestCase):
     """Which builds a change lists, and the full check's proof that skipping the others is safe."""
 
-    SERVER_CRATES = {"dotaoss_server", "dotaoss_radovid"}
+    WORLD_CRATES = {"dotaoss_world", "dotaoss_server", "dotaoss_radovid"}
 
     def listed(self, *paths):
-        builds = test_groups.builds_to_list(CRATES, GROUPS, ROUTER, self.SERVER_CRATES, list(paths))
-        return {b.features for b in builds if b.crate == "dotaoss_server"}
+        builds = test_groups.builds_to_list(CRATES, GROUPS, ROUTER, self.WORLD_CRATES, list(paths))
+        return {b.features for b in builds if b.crate == "dotaoss_world"}
 
-    def test_a_game_change_lists_only_the_plain_server_build(self):
-        self.assertEqual(self.listed(f"{SERVER}/game/systems/walk.rs"), {("server", "websocket")})
+    def test_a_game_change_lists_only_the_plain_world_build(self):
+        self.assertEqual(self.listed(f"{WORLD}/game/systems/walk.rs"), {()})
 
     def test_a_change_to_the_profiler_lists_its_feature_build(self):
-        self.assertIn(("phase-profile", "server", "websocket"), self.listed(f"{SERVER}/profile/tests.rs"))
+        self.assertIn(("phase-profile",), self.listed(f"{WORLD}/profile/tests.rs"))
 
     def test_a_changed_file_that_names_the_feature_lists_its_build(self):
         scratch = tempfile.TemporaryDirectory()
         self.addCleanup(scratch.cleanup)
-        (Path(scratch.name) / f"{SERVER}/game/systems").mkdir(parents=True)
-        (Path(scratch.name) / f"{SERVER}/game/systems/walk.rs").write_text('#[cfg(feature = "phase-profile")]\n#[test]\nfn timed() {}\n')
+        (Path(scratch.name) / f"{WORLD}/game/systems").mkdir(parents=True)
+        (Path(scratch.name) / f"{WORLD}/game/systems/walk.rs").write_text('#[cfg(feature = "phase-profile")]\n#[test]\nfn timed() {}\n')
         root = test_groups.ROOT
         test_groups.ROOT = Path(scratch.name)
         self.addCleanup(setattr, test_groups, "ROOT", root)
-        self.assertIn(("phase-profile", "server", "websocket"), self.listed(f"{SERVER}/game/systems/walk.rs"))
+        self.assertIn(("phase-profile",), self.listed(f"{WORLD}/game/systems/walk.rs"))
 
     def test_a_file_only_a_feature_build_compiles_must_run_a_group_of_that_build(self):
-        plain = test_groups.plain_build(CRATES["dotaoss_server"])
+        plain = test_groups.plain_build(CRATES["dotaoss_world"])
         profiled = next(s.build for g in GROUPS if g.name == "server_profile" for s in g.selectors)
         listings = {
-            plain: test_groups.Listed({}, {}, sources={f"{SERVER}/lib.rs"}),
-            profiled: test_groups.Listed({}, {}, sources={f"{SERVER}/lib.rs", f"{SERVER}/profile/record.rs", f"{SERVER}/game/systems/walk.rs"}),
+            plain: test_groups.Listed({}, {}, sources={f"{WORLD}/lib.rs"}),
+            profiled: test_groups.Listed({}, {}, sources={f"{WORLD}/lib.rs", f"{WORLD}/profile/record.rs", f"{WORLD}/game/systems/walk.rs"}),
         }
         problems = test_groups.check_feature_files(CRATES, GROUPS, ROUTER, listings)
-        self.assertEqual(problems, [f"{SERVER}/game/systems/walk.rs: only the dotaoss_server build with phase-profile,server,websocket (test-release) "
+        self.assertEqual(problems, [f"{WORLD}/game/systems/walk.rs: only the dotaoss_world build with phase-profile (test-release) "
                                     "compiles it, but a change to it runs no group of that build (server_profile)"])
 
 
@@ -317,21 +318,21 @@ class Proofs(unittest.TestCase):
             test_groups.check_feature_files(CRATES, GROUPS, ROUTER, {profiled: test_groups.Listed({}, {}, sources=set())})
 
     def test_a_change_the_plain_build_does_not_compile_is_proved_on_the_other_builds(self):
-        plain = test_groups.plain_build(CRATES["dotaoss_server"])
-        walk = f"{SERVER}/game/systems/walk.rs"
+        plain = test_groups.plain_build(CRATES["dotaoss_world"])
+        walk = f"{WORLD}/game/systems/walk.rs"
         listed = []
 
         def fake_listing(crates, build):
             listed.append(build)
-            sources = {f"{SERVER}/lib.rs"} | ({walk} if build != plain else set())
+            sources = {f"{WORLD}/lib.rs"} | ({walk} if build != plain else set())
             return test_groups.Listed({}, {}, sources=sources)
 
         original = test_groups.list_build
         test_groups.list_build = fake_listing
         self.addCleanup(setattr, test_groups, "list_build", original)
-        problems = test_groups.check_tests(CRATES, GROUPS, ROUTER, {"dotaoss_server"}, [walk])
-        self.assertIn(("phase-profile", "server", "websocket"), {b.features for b in listed})
-        self.assertTrue(any(p.startswith(f"{walk}: only the dotaoss_server build with phase-profile") for p in problems), problems)
+        problems = test_groups.check_tests(CRATES, GROUPS, ROUTER, {"dotaoss_world"}, [walk])
+        self.assertIn(("phase-profile",), {b.features for b in listed})
+        self.assertTrue(any(p.startswith(f"{walk}: only the dotaoss_world build with phase-profile") for p in problems), problems)
 
     def test_a_history_of_values_that_are_no_count_is_as_none(self):
         root = self.scratch_root({"h.json": '{"text": {"seconds": "4", "cores": 1}, "less": {"seconds": -1, "cores": 1}, '
@@ -439,7 +440,10 @@ class SourceListing(unittest.TestCase):
         self.assertEqual(unexpanded, [])
         self.assertIn("net::tests::reserved::over_wss::a_seat_key_admits_only_so_many_spectators_at_once", tests["lib"])
         self.assertIn("bad_links::over_tcp::a_dropped_link_reconnects_to_the_same_seat_and_hero", tests["test:network_transport"])
-        self.assertIn("game::world::fingerprint::every_part_of_the_world_moves_the_fingerprint", tests["lib"])
+        world_listings, _, world_unexpanded = self.listing("dotaoss_world")
+        world_tests = world_listings[test_groups.plain_build(CRATES["dotaoss_world"])].tests
+        self.assertEqual(world_unexpanded, [])
+        self.assertIn("game::world::fingerprint::every_part_of_the_world_moves_the_fingerprint", world_tests["lib"])
 
     def test_a_new_test_module_is_in_no_group(self):
         lib = f"{SERVER}/lib.rs"
@@ -465,10 +469,10 @@ class SourceListing(unittest.TestCase):
         self.assertEqual(sorted(b.features for b, listed in listings.items() if "timed" in listed.tests["lib"]), [("phase-profile", "server", "websocket")])
 
     def test_the_files_a_feature_compiles_in_are_that_builds_alone(self):
-        listings, _, _ = self.listing("dotaoss_server")
-        plain = listings[test_groups.plain_build(CRATES["dotaoss_server"])].sources
+        listings, _, _ = self.listing("dotaoss_world")
+        plain = listings[test_groups.plain_build(CRATES["dotaoss_world"])].sources
         profiled = next(listed.sources for build, listed in listings.items() if "phase-profile" in build.features)
-        self.assertEqual(sorted(profiled - plain), [f"{SERVER}/profile/record.rs", f"{SERVER}/profile/tests.rs"])
+        self.assertEqual(sorted(profiled - plain), [f"{WORLD}/profile/record.rs", f"{WORLD}/profile/tests.rs"])
 
     def test_a_test_behind_a_cfg_it_cannot_evaluate_is_counted_not_placed(self):
         lib = "crates/dotaoss_core/src/lib.rs"
@@ -587,7 +591,7 @@ class Running(unittest.TestCase):
                      "game::tests::stats::creep_bounty_fixture::capture_creep_bounty_fixture"]
         contracts = ["game::tests::determinism::new_contract",
                      "game::tests::stats::upgraded_bounty_matches_the_previous_spawn_bounty_for_every_creep_and_step"]
-        listed = test_groups.Listed({"lib": recorders + contracts}, {"lib": test_groups.ROOT / SERVER / "lib.rs"},
+        listed = test_groups.Listed({"lib": recorders + contracts}, {"lib": test_groups.ROOT / WORLD / "lib.rs"},
                                     executables={"lib": Path("/test-binary")})
         target = test_groups.Target(build, "lib", (), (), ())
         run = test_groups.invocation(CRATES, listed, target, {"game_determinism", "game_abilities"}, {})
@@ -1053,17 +1057,17 @@ class FastIterationTest(unittest.TestCase):
                 )
             return test_groups.Listed(
                 tests={"lib": ["game::tests::kit_gates::sample", "game::tests::world::sample"]},
-                roots={"lib": test_groups.ROOT / "crates/dotaoss_server/src/lib.rs"},
-                executables={"lib": Path("/fake/target/deps/dotaoss_server-deadbeef")},
+                roots={"lib": test_groups.ROOT / "crates/dotaoss_world/src/lib.rs"},
+                executables={"lib": Path("/fake/target/deps/dotaoss_world-deadbeef")},
                 sources=set(),
             )
 
         with patch.object(test_groups, "list_build", side_effect=fake_list_build):
             runs = test_groups.invocations(CRATES, chosen, {"target_dir": "/fake/target"})
-        server_calls = [(b, doc) for b, doc in calls if b.crate == "dotaoss_server"]
+        world_calls = [(b, doc) for b, doc in calls if b.crate == "dotaoss_world"]
         derive_calls = [(b, doc) for b, doc in calls if b.crate == "dotaoss_derive"]
-        self.assertEqual(len(server_calls), 1, calls)
-        self.assertFalse(server_calls[0][1], "targeted non-doc invocations should not list doc tests")
+        self.assertEqual(len(world_calls), 1, calls)
+        self.assertFalse(world_calls[0][1], "targeted non-doc invocations should not list doc tests")
         self.assertEqual(len(derive_calls), 1, calls)
         self.assertTrue(derive_calls[0][1], "whole-crate invocations should still list doc tests")
         self.assertGreaterEqual(len(runs), 2)
@@ -1108,7 +1112,7 @@ class FastIterationTest(unittest.TestCase):
 
     def test_run_affected_fast_only_selects_the_fast_planned_groups(self):
         args = ["test_groups.py", "run", "--affected", "--base", "baseline", "--fast-only"]
-        moved = [f"{SERVER}/game/systems/walk.rs"]
+        moved = [f"{WORLD}/game/systems/walk.rs"]
         with (
             patch.object(sys, "argv", args),
             patch.dict(os.environ, clear=True),

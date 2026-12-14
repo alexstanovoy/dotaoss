@@ -3729,7 +3729,44 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use super::{draw_secrets, snapshot_frame};
-    use crate::game::tests::support::match_hero;
+
+    fn test_match_config(
+        map: dotaoss_proto::MapId,
+        preset: dotaoss_proto::RulePreset,
+    ) -> crate::game::MatchConfig {
+        crate::game::MatchConfig {
+            starting_gold_lost: Vec::new(),
+            economy_events: Vec::new(),
+            match_id: 7,
+            stream: 7,
+            master_key: [3; 32],
+            picks: vec![dotaoss_proto::Pick {
+                slot: dotaoss_proto::SlotId(0),
+                team: dotaoss_proto::Team::Radiant,
+                hero: HeroId::SHADOW_FIEND,
+            }],
+            map,
+            rules: dotaoss_core::rules_for(map, preset),
+            mode: dotaoss_proto::TickMode::Lockstep,
+            ack_timeout_ticks: 30,
+            cheats: false,
+            spawn_modifiers: Vec::new(),
+            immortal_structures: false,
+            immortal_heroes: false,
+            neutral_items: false,
+            death_limit_override: None,
+            fixed_respawn_override: None,
+            skip_fountain_linger: false,
+            catalogue: dotaoss_core::Catalogue::FULL,
+        }
+    }
+
+    fn match_hero() -> (crate::game::World, crate::game::Entity) {
+        let cfg = test_match_config(dotaoss_core::DOTA_ID, dotaoss_proto::RulePreset::Default);
+        let world = crate::game::World::for_match(&cfg, cfg.rng());
+        let hero = world.seats[0].unit.expect("radiant hero");
+        (world, hero)
+    }
 
     #[test]
     fn a_watcher_without_sight_never_enables_a_team_or_full_map_snapshot() {
@@ -3884,10 +3921,7 @@ mod tests {
                         hero,
                     })
                     .collect(),
-                ..crate::game::tests::support::config_with_rules(
-                    dotaoss_core::DOTA_ID,
-                    dotaoss_proto::RulePreset::SoloMid,
-                )
+                ..test_match_config(dotaoss_core::DOTA_ID, dotaoss_proto::RulePreset::SoloMid)
             };
             let mut world = crate::game::World::for_match(&cfg, cfg.rng());
             // Every ability learned from the start, so illusions stand from the first fights.
@@ -3898,7 +3932,11 @@ mod tests {
                 .collect::<Vec<_>>()
             {
                 for slot in 0..4 {
-                    crate::game::tests::support::set_level(&mut world, hero, slot, 1);
+                    if let Some(ab) = world.abilities.get_mut(hero)
+                        && let Some(entry) = ab.slots.get_mut(slot)
+                    {
+                        entry.level = 1;
+                    }
                 }
             }
             let handles = crate::game::Handles::new(&cfg, &world);

@@ -24,19 +24,16 @@ mod neutral_codegen;
 const PROTO_DIR: &str = "crates/dotaoss_proto";
 const PROTO_MODULE: &str = "crates/dotaoss_proto/src/lib.rs";
 const WIRE_LAYOUT: &str = "crates/dotaoss_proto/registry/wire.txt";
-const WORLD_SRC: &str = "crates/dotaoss_server/src/";
+const WORLD_SRC: &str = "crates/dotaoss_world/src/";
+const LEGACY_WORLD_SRC: &str = "crates/dotaoss_server/src/";
+const WORLD_LIB: &str = "crates/dotaoss_world/src/lib.rs";
 const IDS_MODULE: &str = "crates/dotaoss_proto/src/ids.rs";
 const HEROES_DIR: &str = "crates/dotaoss_core/src/heroes/";
 const HEROES_MODULE: &str = "crates/dotaoss_core/src/heroes/mod.rs";
 const NEUTRAL_ABILITIES: &str = "crates/dotaoss_core/src/ability_neutral.rs";
 const NEUTRAL_UNITS: &str = "crates/dotaoss_core/src/unit_neutral.rs";
 
-pub const SIM_ROOTS: [&str; 4] = [
-    "crates/dotaoss_core/src/lib.rs",
-    PROTO_MODULE,
-    "crates/dotaoss_server/src/game/mod.rs",
-    "crates/dotaoss_server/src/engine/mod.rs",
-];
+pub const SIM_ROOTS: [&str; 3] = ["crates/dotaoss_core/src/lib.rs", PROTO_MODULE, WORLD_LIB];
 const TRANSPORT_CODEC_FILES: &[&str] = &[
     "crates/dotaoss_wire/src/unpack.rs",
     "crates/dotaoss_wire/src/frame.rs",
@@ -170,6 +167,7 @@ pub fn identity(root: &Path) -> Result<Identity, String> {
     frame(&mut hash, WIRE_LAYOUT.as_bytes());
     frame(&mut hash, b"wire-layout");
     frame(&mut hash, &wire_layout);
+    let mut ordered: BTreeMap<(String, bool), (String, bool, Vec<u8>)> = BTreeMap::new();
     for ((name, rust), (raw, bytes)) in inputs {
         if rust && raw {
             raw_sources.insert(name.clone());
@@ -177,7 +175,11 @@ pub fn identity(root: &Path) -> Result<Identity, String> {
         if bytes.is_empty() {
             continue;
         }
-        frame(&mut hash, name.as_bytes());
+        let logical = hash_name(&name);
+        ordered.insert((logical, rust), (name, raw, bytes));
+    }
+    for ((logical, rust), (_name, raw, bytes)) in ordered {
+        frame(&mut hash, logical.as_bytes());
         frame(
             &mut hash,
             if !rust {
@@ -675,6 +677,13 @@ impl Normalize<'_> {
         {
             return false;
         }
+        if root_module
+            && self.name == WORLD_LIB
+            && let Some(name) = &module
+            && ["chat", "lobby", "local", "profile"].contains(&name.as_str())
+        {
+            return false;
+        }
         true
     }
 }
@@ -840,7 +849,7 @@ impl VisitMut for Normalize<'_> {
     }
 
     fn visit_path_mut(&mut self, path: &mut syn::Path) {
-        if self.name.starts_with(WORLD_SRC)
+        if is_sim_world_module(self.name)
             && path.segments.len() >= 2
             && path.segments[0].ident == "crate"
         {
@@ -855,8 +864,32 @@ impl VisitMut for Normalize<'_> {
     }
 }
 
+/// Canonical logical path used when framing `BUILD_ID`, so moving simulation
+/// sources between `crates/dotaoss_server/src/` and `crates/dotaoss_world/src/`
+/// does not alter the digest.
+pub(crate) fn hash_name(name: &str) -> String {
+    if let Some(rest) = name
+        .strip_prefix(WORLD_SRC)
+        .or_else(|| name.strip_prefix(LEGACY_WORLD_SRC))
+    {
+        format!("world/{rest}")
+    } else {
+        name.to_owned()
+    }
+}
+
+fn is_sim_world_module(name: &str) -> bool {
+    name.strip_prefix(WORLD_SRC)
+        .or_else(|| name.strip_prefix(LEGACY_WORLD_SRC))
+        .is_some_and(|rest| rest.starts_with("game/") || rest.starts_with("engine/"))
+}
+
 fn declaration_macro(source: &str, path: &syn::Path) -> bool {
-    (source.strip_prefix(WORLD_SRC) == Some("game/world.rs") && path_is(path, "world_tables"))
+    (source
+        .strip_prefix(WORLD_SRC)
+        .or_else(|| source.strip_prefix(LEGACY_WORLD_SRC))
+        == Some("game/world.rs")
+        && path_is(path, "world_tables"))
         || (source == "crates/dotaoss_proto/src/match_rule.rs" && path_is(path, "kind_set"))
 }
 

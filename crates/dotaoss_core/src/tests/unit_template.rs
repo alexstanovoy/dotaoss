@@ -106,10 +106,11 @@ fn definition_sources() -> Vec<std::path::PathBuf> {
     const MAX_DEPTH: usize = 8;
     let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let mut found = Vec::new();
-    let mut pending: Vec<(std::path::PathBuf, usize)> = ["dotaoss_core", "dotaoss_server"]
-        .iter()
-        .map(|name| (crates.join(name).join("src"), 0))
-        .collect();
+    let mut pending: Vec<(std::path::PathBuf, usize)> =
+        ["dotaoss_core", "dotaoss_world", "dotaoss_server"]
+            .iter()
+            .map(|name| (crates.join(name).join("src"), 0))
+            .collect();
     while let Some((dir, depth)) = pending.pop() {
         for entry in std::fs::read_dir(&dir).expect("a source directory") {
             let path = entry.expect("a directory entry").path();
