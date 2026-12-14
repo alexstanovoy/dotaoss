@@ -2213,6 +2213,79 @@ impl World {
         }
     }
 
+    #[cfg(test)]
+    pub(crate) fn extra_ordinary_sights_for_test(&self) -> Vec<dotaoss_core::vision::ExtraSight> {
+        let mut out: Vec<dotaoss_core::vision::ExtraSight> = self
+            .sight_sources
+            .ordinary
+            .areas
+            .iter()
+            .map(
+                |&(team, at, radius, flying)| dotaoss_core::vision::ExtraSight {
+                    team,
+                    at,
+                    radius,
+                    flying,
+                },
+            )
+            .collect();
+        for entity in self.entities.iter() {
+            let Some(crate::game::Exposure(cells)) = self.exposure.get(entity) else {
+                continue;
+            };
+            for (team, cell) in [Team::Radiant, Team::Dire, Team::Neutral, Team::Demo]
+                .into_iter()
+                .zip(cells)
+            {
+                if let Some(cell) = cell.filter(|cell| self.tick <= cell.until) {
+                    out.push(dotaoss_core::vision::ExtraSight {
+                        team,
+                        at: cell.at,
+                        radius: dotaoss_core::rules::STRIKE_REVEAL_RADIUS,
+                        flying: cell.flying,
+                    });
+                }
+            }
+        }
+        for viewer in &self.fow_viewers {
+            if viewer.until > self.tick && viewer.radius > 0 {
+                out.push(dotaoss_core::vision::ExtraSight {
+                    team: viewer.side,
+                    at: viewer.at,
+                    radius: viewer.radius,
+                    flying: viewer.flying,
+                });
+            }
+        }
+        for &(team, at, radius, _, flying, _, _) in &self.sight_sources.detection {
+            if radius > 0 {
+                out.push(dotaoss_core::vision::ExtraSight {
+                    team,
+                    at,
+                    radius,
+                    flying,
+                });
+            }
+        }
+        let night = self.time_of_day().night;
+        for dv in &self.death_visions.0 {
+            let radius = if night {
+                dv.night_radius
+            } else {
+                dv.day_radius
+            };
+            if dv.until > self.tick && radius > 0 {
+                out.push(dotaoss_core::vision::ExtraSight {
+                    team: dv.side,
+                    at: dv.at,
+                    radius,
+                    flying: false,
+                });
+            }
+        }
+        out
+    }
+
     /// Notes what each side's views show as the tick ended: the forest
     /// where its eyes reach, and the level of every hero they show, for its
     /// scoreboard. Read only by the views.

@@ -86,6 +86,13 @@ if has "$crates" dotaoss_client; then
         step test-client-default cargo test --profile test-release -p dotaoss_client --no-default-features --lib --quiet || exit 1
     fi
 fi
+if has "$crates" dotaoss_dem_convert; then
+    if [ "${PRECHECK_FAST:-1}" != 0 ]; then
+        step test-dem-convert-minimal env RUSTC_WRAPPER="" cargo test --profile test-fast -p dotaoss_dem_convert --no-default-features --quiet || exit 1
+    else
+        step test-dem-convert-minimal cargo test --profile test-release -p dotaoss_dem_convert --no-default-features --quiet || exit 1
+    fi
+fi
 # shellcheck disable=SC2086
 run_pending() { python3 tools/test_groups.py pending "${run_profile[@]}" $groups; }
 if [ -n "$groups" ]; then step pending run_pending || exit 1; fi

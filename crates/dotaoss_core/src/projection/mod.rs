@@ -33,7 +33,7 @@ pub use handles::{
 
 use engine::{
     EventProjectionCtx, LastRawSnapshot, ProjectedMeta, RawUnitMeta, SightOracle, StatefulMemory,
-    project_events_inner, project_heard, project_msg_for_team_with_view, project_view_inner,
+    project_events_inner, project_heard, project_msg_for_team_with_view, project_view_inner_into,
     sort_level_up_runs, unit_is_illusion,
 };
 
@@ -578,7 +578,8 @@ impl SideProjector {
         );
     }
 
-    /// Project a complete [`SpectatorRecord`] into `out` in place.
+    /// Project a complete [`SpectatorRecord`] into `out` in place, reusing `out.view`'s internal
+    /// buffers across ticks.
     ///
     /// Pass `sight: Some(s)` to reuse an already-computed tick [`Sight`] with zero extra LOS pass,
     /// or `sight: None` to compute geometric sight via this projector's internal [`SightCache`].
@@ -589,10 +590,9 @@ impl SideProjector {
         out: &mut SideRecord,
     ) -> Result<(), ProjectionError> {
         let facts = (record.side_facts.tick == record.view.tick).then_some(&record.side_facts);
-        let view = self.project_view_impl(&record.view, sight, facts)?;
+        self.project_view_into(&record.view, sight, facts, &mut out.view)?;
         out.tick = record.tick;
         out.team = self.team;
-        out.view = view;
         self.project_events_into(record.tick, &record.events, sight, &mut out.events);
         self.project_orders_into(&record.orders, &mut out.orders);
         Ok(())
@@ -666,27 +666,28 @@ impl SideProjector {
     #[must_use]
     pub fn project_view(&mut self, raw: &WorldView) -> WorldView {
         let facts = self.facts.take().filter(|facts| facts.tick == raw.tick);
-        match self.project_view_impl(raw, None, facts.as_ref()) {
-            Ok(view) => view,
+        let mut view = WorldView::default();
+        match self.project_view_into(raw, None, facts.as_ref(), &mut view) {
+            Ok(()) => view,
             Err(_) => {
                 // Only possible if a caller passes a malformed view exceeding wire limits;
                 // fall back cleanly to circular sight without panicking.
                 let prev_map = self.sight_map.take();
-                let view = self
-                    .project_view_impl(raw, None, facts.as_ref())
-                    .unwrap_or_default();
+                let mut fallback = WorldView::default();
+                let _res = self.project_view_into(raw, None, facts.as_ref(), &mut fallback);
                 self.sight_map = prev_map;
-                view
+                fallback
             }
         }
     }
 
-    fn project_view_impl(
+    fn project_view_into(
         &mut self,
         raw: &WorldView,
         precomputed: Option<&Sight>,
         facts: Option<&SideFacts>,
-    ) -> Result<WorldView, ProjectionError> {
+        out: &mut WorldView,
+    ) -> Result<(), ProjectionError> {
         if self.last_raw.is_none() && !self.founding_initialized && raw.tick <= 1 {
             self.handles.set_founding(raw_founding_bound(raw));
             self.founding_initialized = true;
@@ -742,28 +743,35 @@ impl SideProjector {
             prev_disguise_bodies: &self.curr_disguise_bodies,
             prev_teleports: self.last_raw.as_ref().map_or(&[], |last| &last.teleports),
         };
-        let (mut view, meta) =
-            project_view_inner(raw, self.team, effective_sight, ground, Some(state), facts);
+        let meta = project_view_inner_into(
+            raw,
+            self.team,
+            effective_sight,
+            ground,
+            Some(state),
+            facts,
+            out,
+        );
 
         self.curr_order_objects.clear();
         self.curr_order_objects
-            .extend(view.loot.iter().map(|item| item.id));
+            .extend(out.loot.iter().map(|item| item.id));
         self.curr_order_objects
-            .extend(view.runes.iter().map(|rune| rune.id));
+            .extend(out.runes.iter().map(|rune| rune.id));
         if raw.tick.is_multiple_of(SWEEP_TICKS) {
             self.handles
                 .sweep(clock, |entity| raw_has_entity(raw, entity));
         }
         self.update_disguises_and_unmask(raw, &meta, clock);
-        self.handles.rename(clock, |visit| view.visit_ids(visit));
-        for (skipped, runs) in view
+        self.handles.rename(clock, |visit| out.visit_ids(visit));
+        for (skipped, runs) in out
             .skipped_ticks
             .iter_mut()
             .zip(&meta.skipped_level_up_runs)
         {
             sort_level_up_runs(&mut skipped.events, runs);
         }
-        view.canonicalize_after_rename();
+        out.canonicalize_after_rename();
 
         // Advance raw tracking for subsequent Events / Orders on this tick and next tick.
         self.prev_raw_units = std::mem::take(&mut self.curr_raw_units);
@@ -788,7 +796,7 @@ impl SideProjector {
             self.prev_teleports = previous.teleports;
         }
 
-        Ok(view)
+        Ok(())
     }
 
     /// Project an event batch against the last projected snapshot and remap entity handles into

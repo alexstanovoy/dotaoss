@@ -264,14 +264,16 @@ impl ReplayWriter {
 
     /// Starts a compressed replay (and, when `trailer` is true, a standalone metadata sidecar) in
     /// memory, keeping 30-second seek keyframes intact. When `trailer` is false, metadata
-    /// recording is skipped.
+    /// recording is skipped (no embedded trailer and `ReplayBuffers::meta` is empty).
     pub fn buffered(max_bytes: Option<u64>, trailer: bool) -> std::io::Result<Self> {
         Self::buffered_with_keyframes(max_bytes, trailer, true)
     }
 
     /// Starts a compressed replay in memory with explicit control over both metadata (`trailer`)
-    /// and 30-second seek keyframe buffering (`keyframes`). Passing `keyframes = false` skips
-    /// `join` snapshot cloning and multi-frame splits for bulk streaming conversion.
+    /// and 30-second seek keyframe buffering (`keyframes`). When `trailer` is false, metadata
+    /// recording is skipped (no embedded trailer and `ReplayBuffers::meta` is empty). Passing
+    /// `keyframes = false` skips `join` snapshot cloning and multi-frame splits for bulk streaming
+    /// conversion.
     pub fn buffered_with_keyframes(
         max_bytes: Option<u64>,
         trailer: bool,

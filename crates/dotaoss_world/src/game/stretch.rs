@@ -86,20 +86,24 @@ const _: () = assert!(core::mem::size_of::<SeenEntry>() == 16);
 
 /// Fixed-width deterministic `u64 -> u32` lookup table for local pathfinding.
 ///
-/// Uses fixed 64-bit Fibonacci mixing (identical on 64-bit native and `wasm32`), never iterates,
-/// and clears in O(1) via generation stamps with zero steady-state heap allocations.
+/// Uses fixed 64-bit Fibonacci mixing taking the top `log2(cap)` bits (identical on 64-bit native
+/// and `wasm32`), never iterates, and clears in O(1) via generation stamps with zero steady-state
+/// heap allocations.
 #[derive(Clone, Default)]
 struct SeenTable {
     entries: Vec<SeenEntry>,
     mask: usize,
+    shift: u32,
     len: usize,
     epoch: u32,
 }
 
 impl SeenTable {
     #[inline]
-    const fn slot(key: u64, mask: usize) -> usize {
-        ((key.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 32) as usize) & mask
+    const fn slot(key: u64, shift: u32) -> usize {
+        // Take the top `log2(cap)` bits of the Fibonacci product so high-bit key fields (e.g.
+        // x-cell coordinates in bits 40+) spread across all slots at every table capacity.
+        (key.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> shift) as usize
     }
 
     #[inline]
@@ -125,7 +129,7 @@ impl SeenTable {
         if self.entries.is_empty() {
             return None;
         }
-        let mut idx = Self::slot(key, self.mask);
+        let mut idx = Self::slot(key, self.shift);
         loop {
             let entry = self.entries[idx];
             if entry.stamp != self.epoch {
@@ -143,7 +147,7 @@ impl SeenTable {
         if (self.len + 1) * 2 > self.entries.len() {
             self.grow();
         }
-        let mut idx = Self::slot(key, self.mask);
+        let mut idx = Self::slot(key, self.shift);
         loop {
             let entry = &mut self.entries[idx];
             if entry.stamp != self.epoch {
@@ -172,6 +176,7 @@ impl SeenTable {
             self.entries.len() * 2
         };
         let new_mask = new_cap - 1;
+        let new_shift = 64 - new_cap.trailing_zeros();
         let epoch = if self.epoch == 0 {
             self.epoch = 1;
             1
@@ -183,7 +188,7 @@ impl SeenTable {
             if entry.stamp != epoch {
                 continue;
             }
-            let mut idx = Self::slot(entry.key, new_mask);
+            let mut idx = Self::slot(entry.key, new_shift);
             while next[idx].stamp == epoch {
                 idx = (idx + 1) & new_mask;
             }
@@ -191,6 +196,7 @@ impl SeenTable {
         }
         self.entries = next;
         self.mask = new_mask;
+        self.shift = new_shift;
     }
 }
 
@@ -522,4 +528,28 @@ fn key_of(node: &Node) -> u64 {
 fn key_parts(pos: Vec2, heading: u32, t: u32) -> u64 {
     let cell = |v: Fixed| (v.to_int().max(0) / rules::LOCAL_KEY_CELL) as u64;
     (cell(pos.x) << 40) | (cell(pos.y) << 20) | (u64::from(heading / 2) << 8) | u64::from(t / PRIM)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeSet;
+
+    #[test]
+    fn seen_table_top_bit_hash_spreads_high_bit_x_cells() {
+        let mut table = SeenTable::default();
+        table.grow();
+        assert_eq!(table.entries.len(), 64);
+        let slots: BTreeSet<usize> = (0..64)
+            .map(|dx| {
+                let key = key_parts(Vec2::from_ints(dx * rules::LOCAL_KEY_CELL, 4096), 0, 0);
+                SeenTable::slot(key, table.shift)
+            })
+            .collect();
+        assert!(
+            slots.len() >= 40,
+            "high-bit x-cell keys collapsed into {} slots at cap 64",
+            slots.len()
+        );
+    }
 }

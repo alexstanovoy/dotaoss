@@ -1139,6 +1139,11 @@ impl Match {
     pub fn last_events(&self) -> &[Event] {
         &self.events
     }
+
+    #[cfg(test)]
+    pub(crate) fn extra_ordinary_sights_for_test(&self) -> Vec<dotaoss_core::vision::ExtraSight> {
+        self.world.extra_ordinary_sights_for_test()
+    }
 }
 
 #[cfg(test)]
@@ -1674,10 +1679,59 @@ mod tests {
         );
     }
 
+    fn sight_parity_grid(info: &MatchInfo, focus: &[Vec2]) -> Vec<Vec2> {
+        let mut pts = Vec::with_capacity(16 * 16 + focus.len() + 2);
+        pts.push(info.fountains[0]);
+        pts.push(info.fountains[1]);
+        pts.extend_from_slice(focus);
+        // 16x16 dense grid spanning the playable DOTA_ID terrain (lanes, river, cliffs, trees, pits).
+        for gx in 0..16i32 {
+            for gy in 0..16i32 {
+                let x = 1024 + gx * 1092;
+                let y = 1024 + gy * 1092;
+                pts.push(Vec2::from_ints(x, y));
+            }
+        }
+        pts
+    }
+
+    fn assert_world_sight_matches_core_grid(
+        m: &Match,
+        rec: &SpectatorRecord,
+        sight_map: &dotaoss_core::vision::SightMap,
+        cache: &mut dotaoss_core::vision::SightCache,
+        core_sight: &mut dotaoss_core::vision::Sight,
+        extra: &[dotaoss_core::vision::ExtraSight],
+        grid: &[Vec2],
+    ) {
+        use dotaoss_core::vision::{Sight as CoreSight, VisionFrame};
+        let frame = VisionFrame::from_view(&rec.view).with_extra_sights(extra);
+        CoreSight::compute_into(sight_map, rec.tick, &frame, cache, core_sight)
+            .expect("compute core sight");
+        let world_sight = m.sight();
+        let bound = Fixed::from_int(24);
+        for team in [Team::Radiant, Team::Dire] {
+            for &pt in grid {
+                assert_eq!(
+                    world_sight.lit(team, pt),
+                    core_sight.lit(team, pt),
+                    "lit mismatch at tick {} for {team:?} at {pt:?}",
+                    rec.tick.index()
+                );
+                assert_eq!(
+                    world_sight.true_sight(team, pt, bound),
+                    core_sight.true_sight(team, pt, bound),
+                    "true_sight mismatch at tick {} for {team:?} at {pt:?}",
+                    rec.tick.index()
+                );
+            }
+        }
+    }
+
     #[test]
     fn world_sight_matches_core_vision_sight_compute_into() {
         use dotaoss_core::match_info::MatchGeometry;
-        use dotaoss_core::vision::{Sight as CoreSight, SightCache, SightMap, VisionFrame};
+        use dotaoss_core::vision::{Sight as CoreSight, SightCache, SightMap};
 
         let setup = MatchSetup {
             map: DOTA_ID,
@@ -1697,40 +1751,48 @@ mod tests {
         let sight_map = SightMap::from_geometry(&geometry).expect("sight map");
         let mut cache = SightCache::new();
         let mut core_sight = CoreSight::default();
+        let grid = sight_parity_grid(
+            m.info(),
+            &[
+                Vec2::from_ints(9216, 9216),
+                Vec2::from_ints(7000, 7000),
+                Vec2::from_ints(11500, 11500),
+            ],
+        );
 
-        for _ in 0..30 {
-            let _ = m.step();
-        }
-        let rec = m.record().clone();
-        CoreSight::compute_into(
-            &sight_map,
-            rec.tick,
-            &VisionFrame::from_view(&rec.view),
-            &mut cache,
-            &mut core_sight,
-        )
-        .expect("compute core sight");
-        let world_sight = m.sight();
-        let samples = [
-            m.info().fountains[0],
-            m.info().fountains[1],
-            Vec2::from_ints(9216, 9216),
-            Vec2::from_ints(7000, 7000),
-            Vec2::from_ints(11500, 11500),
-        ];
-        for team in [Team::Radiant, Team::Dire] {
-            for pt in samples {
-                assert_eq!(
-                    world_sight.lit(team, pt),
-                    core_sight.lit(team, pt),
-                    "lit mismatch for {team:?} at {pt:?}"
-                );
-                assert_eq!(
-                    world_sight.true_sight(team, pt, Fixed::from_int(24)),
-                    core_sight.true_sight(team, pt, Fixed::from_int(24)),
-                    "true_sight mismatch for {team:?} at {pt:?}"
-                );
+        for step_idx in 0..=60u32 {
+            if step_idx == 2 {
+                for (slot, dest) in [
+                    (SlotId(0), Vec2::from_ints(9216, 9216)),
+                    (SlotId(5), Vec2::from_ints(9216, 9216)),
+                ] {
+                    m.submit(
+                        slot,
+                        1,
+                        Some(m.tick()),
+                        MatchCommand::Unit {
+                            unit: None,
+                            order: Order::Move {
+                                target: dotaoss_proto::Target::Pos(dest),
+                            },
+                            queue: false,
+                        },
+                    )
+                    .expect("submit move");
+                }
             }
+            let rec = m.record().clone();
+            let extra = m.extra_ordinary_sights_for_test();
+            assert_world_sight_matches_core_grid(
+                &m,
+                &rec,
+                &sight_map,
+                &mut cache,
+                &mut core_sight,
+                &extra,
+                &grid,
+            );
+            let _ = m.step();
         }
     }
 
@@ -1739,18 +1801,45 @@ mod tests {
         use dotaoss_core::match_info::MatchGeometry;
         use dotaoss_core::projection::SideProjector;
         use dotaoss_core::vision::{Sight as CoreSight, SightCache, SightMap, VisionFrame};
+        use dotaoss_proto::{
+            AbilityId, AbilitySlot, EffectId, ItemId, ItemSlot, StatusFlags, Target, UnitKind,
+        };
+
+        let picks: Vec<Pick> = [
+            HeroId::MONKEY_KING,    // Slot 0 (Radiant): Mischief
+            HeroId::TERRORBLADE,    // Slot 1 (Radiant): Conjure Image + Manta illusions
+            HeroId::LINA,           // Slot 2 (Radiant): Wards + Essence Distiller + Laguna/LSA
+            HeroId::BOUNTY_HUNTER,  // Slot 3 (Radiant): Shadow Walk invisibility
+            HeroId::AXE,            // Slot 4 (Radiant): frontline combat
+            HeroId::PHANTOM_LANCER, // Slot 5 (Dire): Manta illusions
+            HeroId::CRYSTAL_MAIDEN, // Slot 6 (Dire): Wards + Shadow Blade invisibility
+            HeroId::LION,           // Slot 7 (Dire): Earth Spike + Finger of Death
+            HeroId::VIPER,          // Slot 8 (Dire): Nethertoxin ground zone + frontline combat
+            HeroId::ZEUS,           // Slot 9 (Dire): early kill target to charge Distiller
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(i, hero)| Pick {
+            slot: SlotId(i as u8),
+            team: if i < 5 { Team::Radiant } else { Team::Dire },
+            hero,
+        })
+        .collect();
 
         let setup = MatchSetup {
             map: DOTA_ID,
             rules: rules_for(DOTA_ID, RulePreset::Default),
             mode: TickMode::Lockstep,
             ack_timeout_ticks: 30,
-            draft: DraftSetup::Fixed(five_vs_five_picks()),
+            draft: DraftSetup::Fixed(picks),
             delays: Vec::new(),
             starting_gold_lost: Vec::new(),
             neutral_items: false,
             catalogue: Catalogue::FULL,
-            sandbox: None,
+            sandbox: Some(Sandbox {
+                cheats: true,
+                ..Sandbox::default()
+            }),
             chat: SeatChat::Pings,
         };
         let mut m = Match::new(&setup, &MatchSecrets::from_seed(9001)).expect("match");
@@ -1758,8 +1847,10 @@ mod tests {
         let key = m.projection_key();
         let geometry = MatchGeometry::new(&info).expect("geometry");
         let sight_map = SightMap::from_geometry(&geometry).expect("sight map");
-        let mut cache = SightCache::new();
-        let mut core_sight = CoreSight::default();
+        let mut cache_plain = SightCache::new();
+        let mut core_sight_plain = CoreSight::default();
+        let mut cache_grid = SightCache::new();
+        let mut core_sight_grid = CoreSight::default();
 
         let mut proj_none = [
             SideProjector::new(Side::Radiant, &info, key).expect("rad proj"),
@@ -1778,45 +1869,513 @@ mod tests {
             SideRecord::empty(Team::Dire),
         ];
 
-        // Tick 0 and 45 subsequent ticks (crossing hero movement + creep/tower sight).
-        for step_idx in 0..=45u32 {
-            if step_idx == 5 {
-                m.submit(
-                    SlotId(0),
-                    1,
-                    Some(m.tick()),
-                    MatchCommand::Unit {
-                        unit: None,
-                        order: Order::Move {
-                            target: dotaoss_proto::Target::Pos(Vec2::from_ints(9216, 9216)),
+        let mid = Vec2::from_ints(9216, 9216);
+        let rad_obs_spot = Vec2::from_ints(9000, 9100);
+        let rad_sen_spot = Vec2::from_ints(9080, 9140);
+        let dire_obs_spot = Vec2::from_ints(9320, 9240);
+        let dire_sen_spot = Vec2::from_ints(9260, 9190);
+        let bottle_spot = Vec2::from_ints(9220, 9210);
+        let grid = sight_parity_grid(
+            &info,
+            &[
+                mid,
+                rad_obs_spot,
+                rad_sen_spot,
+                dire_obs_spot,
+                dire_sen_spot,
+                bottle_spot,
+                Vec2::from_ints(8750, 8800),
+                Vec2::from_ints(9650, 9600),
+            ],
+        );
+
+        let mut seqs = [0u32; 10];
+        let mut submit = |m: &mut Match, slot: SlotId, cmd: MatchCommand| {
+            let idx = slot.0 as usize;
+            seqs[idx] += 1;
+            m.submit(slot, seqs[idx], Some(m.tick()), cmd)
+                .expect("submit combat command");
+        };
+        let find_ability = |view: &WorldView, slot: SlotId, id: AbilityId| -> AbilitySlot {
+            let hero = view
+                .units
+                .iter()
+                .find(|u| u.owner == Some(slot) && u.kind == UnitKind::Hero && !u.is_illusion)
+                .expect("hero in view");
+            let idx = hero
+                .abilities
+                .iter()
+                .position(|a| a.id == id)
+                .unwrap_or_else(|| panic!("ability {id:?} on {slot:?}"));
+            AbilitySlot(idx as u8)
+        };
+        let find_item = |view: &WorldView, slot: SlotId, id: ItemId| -> ItemSlot {
+            let hero = view
+                .units
+                .iter()
+                .find(|u| u.owner == Some(slot) && u.kind == UnitKind::Hero && !u.is_illusion)
+                .expect("hero in view");
+            let idx = hero
+                .items
+                .iter()
+                .position(|it| it.as_ref().is_some_and(|i| i.id == id))
+                .unwrap_or_else(|| panic!("item {id:?} on {slot:?}"));
+            ItemSlot(idx as u8)
+        };
+        let hero_side_id = |view: &WorldView, slot: SlotId| -> Option<EntityId> {
+            view.units
+                .iter()
+                .find(|u| u.owner == Some(slot) && u.kind == UnitKind::Hero && !u.is_illusion)
+                .map(|u| u.id)
+        };
+
+        let mut saw_radiant_illusion = false;
+        let mut saw_dire_illusion = false;
+        let mut saw_mischief = false;
+        let mut saw_observer_ward = false;
+        let mut saw_sentry_ward = false;
+        let mut saw_invisible_hero = false;
+        let mut saw_distiller_ground_use = false;
+        let mut saw_distiller_debuff = false;
+        let mut saw_ground_zone = false;
+        let mut saw_hero_damage = false;
+        let mut saw_hero_death = false;
+
+        for step_idx in 0..=150u32 {
+            // Script a full 5v5 combat sequence exercising illusions, Mischief, Observer+Sentry
+            // wards, invisibility, ground zones, hero death, and Essence Distiller ground vision.
+            match step_idx {
+                1 => {
+                    submit(
+                        &mut m,
+                        SlotId(0),
+                        MatchCommand::Cheat {
+                            unit: None,
+                            cheat: Cheat::StartGame,
                         },
-                        queue: false,
-                    },
-                )
-                .expect("submit radiant move");
-                m.submit(
-                    SlotId(5),
-                    1,
-                    Some(m.tick()),
-                    MatchCommand::Unit {
-                        unit: None,
-                        order: Order::Move {
-                            target: dotaoss_proto::Target::Pos(Vec2::from_ints(9216, 9216)),
+                    );
+                    // Grant levels and items while heroes are still in their fountains so mid-tick
+                    // `LevelUp` visibility matches end-of-tick visibility before teleporting.
+                    for slot_idx in [0u8, 1, 2, 3, 4, 5, 6, 7, 8] {
+                        submit(
+                            &mut m,
+                            SlotId(slot_idx),
+                            MatchCommand::Cheat {
+                                unit: None,
+                                cheat: Cheat::Levels { count: 12 },
+                            },
+                        );
+                    }
+                    for (slot, item) in [
+                        (SlotId(1), ItemId::MANTA),
+                        (SlotId(2), ItemId::ESSENCE_DISTILLER),
+                        (SlotId(2), ItemId::OBSERVER_WARD),
+                        (SlotId(2), ItemId::DAGON),
+                        (SlotId(4), ItemId::SENTRY_WARD),
+                        (SlotId(5), ItemId::MANTA),
+                        (SlotId(6), ItemId::OBSERVER_WARD),
+                        (SlotId(6), ItemId::SHADOW_BLADE),
+                        (SlotId(8), ItemId::SENTRY_WARD),
+                    ] {
+                        submit(
+                            &mut m,
+                            slot,
+                            MatchCommand::Cheat {
+                                unit: None,
+                                cheat: Cheat::Item { item },
+                            },
+                        );
+                    }
+                }
+                2 => {
+                    let spots = [
+                        (SlotId(0), Vec2::from_ints(8800, 8950)), // Monkey King
+                        (SlotId(1), Vec2::from_ints(8850, 9100)), // Terrorblade
+                        (SlotId(2), Vec2::from_ints(8950, 9000)), // Lina
+                        (SlotId(3), Vec2::from_ints(8900, 9200)), // Bounty Hunter
+                        (SlotId(4), Vec2::from_ints(9050, 9050)), // Axe
+                        (SlotId(5), Vec2::from_ints(9500, 9350)), // Phantom Lancer
+                        (SlotId(6), Vec2::from_ints(9450, 9200)), // Crystal Maiden
+                        (SlotId(7), Vec2::from_ints(9550, 9250)), // Lion
+                        (SlotId(8), Vec2::from_ints(9400, 9150)), // Sven
+                        (SlotId(9), Vec2::from_ints(9150, 9050)), // Zeus (level 1 burst target)
+                    ];
+                    for (slot, at) in spots {
+                        submit(
+                            &mut m,
+                            slot,
+                            MatchCommand::Cheat {
+                                unit: None,
+                                cheat: Cheat::Teleport { at },
+                            },
+                        );
+                    }
+                }
+                3 => {
+                    let rec = m.record().clone();
+                    let tb_conjure = find_ability(&rec.view, SlotId(1), AbilityId::CONJURE_IMAGE);
+                    let lina_lsa =
+                        find_ability(&rec.view, SlotId(2), AbilityId::LIGHT_STRIKE_ARRAY);
+                    let lina_laguna = find_ability(&rec.view, SlotId(2), AbilityId::LAGUNA_BLADE);
+                    let bh_invis = find_ability(&rec.view, SlotId(3), AbilityId::SHADOW_WALK);
+                    let lion_spike = find_ability(&rec.view, SlotId(7), AbilityId::EARTH_SPIKE);
+                    let viper_toxin = find_ability(&rec.view, SlotId(8), AbilityId::NETHERTOXIN);
+                    for (slot, ab) in [
+                        (SlotId(1), tb_conjure),
+                        (SlotId(2), lina_lsa),
+                        (SlotId(2), lina_laguna),
+                        (SlotId(3), bh_invis),
+                        (SlotId(7), lion_spike),
+                        (SlotId(8), viper_toxin),
+                    ] {
+                        submit(
+                            &mut m,
+                            slot,
+                            MatchCommand::Unit {
+                                unit: None,
+                                order: Order::Learn { slot: ab },
+                                queue: false,
+                            },
+                        );
+                    }
+                }
+                5 => {
+                    // Lina casts Laguna Blade + Dagon on level-1 Zeus -> kills Zeus and grants
+                    // Essence Distiller charges to Lina.
+                    let rad_view = m.side(Side::Radiant).view.clone();
+                    let lina_laguna = find_ability(&rad_view, SlotId(2), AbilityId::LAGUNA_BLADE);
+                    let lina_dagon = find_item(&rad_view, SlotId(2), ItemId::DAGON);
+                    let zeus_id = hero_side_id(&rad_view, SlotId(9)).expect("visible Zeus");
+                    submit(
+                        &mut m,
+                        SlotId(2),
+                        MatchCommand::Unit {
+                            unit: None,
+                            order: Order::Cast {
+                                slot: lina_laguna,
+                                target: Target::Unit(zeus_id),
+                            },
+                            queue: false,
                         },
-                        queue: false,
-                    },
-                )
-                .expect("submit dire move");
+                    );
+                    submit(
+                        &mut m,
+                        SlotId(2),
+                        MatchCommand::Unit {
+                            unit: None,
+                            order: Order::Use {
+                                slot: lina_dagon,
+                                target: Target::Unit(zeus_id),
+                            },
+                            queue: true,
+                        },
+                    );
+                }
+                25 => {
+                    // After Zeus dies (charging Essence Distiller): cast Mischief, Conjure Image,
+                    // Manta on both sides, Shadow Walk, Shadow Blade, and plant Observer+Sentry wards.
+                    let rad_view = m.side(Side::Radiant).view.clone();
+                    let dire_view = m.side(Side::Dire).view.clone();
+                    let mk_mischief = find_ability(&rad_view, SlotId(0), AbilityId::MISCHIEF);
+                    let tb_conjure = find_ability(&rad_view, SlotId(1), AbilityId::CONJURE_IMAGE);
+                    let tb_manta = find_item(&rad_view, SlotId(1), ItemId::MANTA);
+                    let lina_obs = find_item(&rad_view, SlotId(2), ItemId::OBSERVER_WARD);
+                    let bh_invis = find_ability(&rad_view, SlotId(3), AbilityId::SHADOW_WALK);
+                    let pl_manta = find_item(&dire_view, SlotId(5), ItemId::MANTA);
+                    let cm_obs = find_item(&dire_view, SlotId(6), ItemId::OBSERVER_WARD);
+                    submit(
+                        &mut m,
+                        SlotId(0),
+                        MatchCommand::Unit {
+                            unit: None,
+                            order: Order::Cast {
+                                slot: mk_mischief,
+                                target: Target::None,
+                            },
+                            queue: false,
+                        },
+                    );
+                    submit(
+                        &mut m,
+                        SlotId(1),
+                        MatchCommand::Unit {
+                            unit: None,
+                            order: Order::Cast {
+                                slot: tb_conjure,
+                                target: Target::None,
+                            },
+                            queue: false,
+                        },
+                    );
+                    submit(
+                        &mut m,
+                        SlotId(1),
+                        MatchCommand::Unit {
+                            unit: None,
+                            order: Order::Use {
+                                slot: tb_manta,
+                                target: Target::None,
+                            },
+                            queue: true,
+                        },
+                    );
+                    submit(
+                        &mut m,
+                        SlotId(2),
+                        MatchCommand::Unit {
+                            unit: None,
+                            order: Order::Use {
+                                slot: lina_obs,
+                                target: Target::Pos(rad_obs_spot),
+                            },
+                            queue: false,
+                        },
+                    );
+                    submit(
+                        &mut m,
+                        SlotId(3),
+                        MatchCommand::Unit {
+                            unit: None,
+                            order: Order::Cast {
+                                slot: bh_invis,
+                                target: Target::None,
+                            },
+                            queue: false,
+                        },
+                    );
+                    submit(
+                        &mut m,
+                        SlotId(5),
+                        MatchCommand::Unit {
+                            unit: None,
+                            order: Order::Use {
+                                slot: pl_manta,
+                                target: Target::None,
+                            },
+                            queue: false,
+                        },
+                    );
+                    submit(
+                        &mut m,
+                        SlotId(6),
+                        MatchCommand::Unit {
+                            unit: None,
+                            order: Order::Use {
+                                slot: cm_obs,
+                                target: Target::Pos(dire_obs_spot),
+                            },
+                            queue: false,
+                        },
+                    );
+                }
+                35 => {
+                    // Plant Sentry Wards on both sides and activate Crystal Maiden's Shadow Blade.
+                    let rad_view = m.side(Side::Radiant).view.clone();
+                    let dire_view = m.side(Side::Dire).view.clone();
+                    let axe_sen = find_item(&rad_view, SlotId(4), ItemId::SENTRY_WARD);
+                    let sven_sen = find_item(&dire_view, SlotId(8), ItemId::SENTRY_WARD);
+                    let cm_sb = find_item(&dire_view, SlotId(6), ItemId::SHADOW_BLADE);
+                    submit(
+                        &mut m,
+                        SlotId(4),
+                        MatchCommand::Unit {
+                            unit: None,
+                            order: Order::Use {
+                                slot: axe_sen,
+                                target: Target::Pos(rad_sen_spot),
+                            },
+                            queue: false,
+                        },
+                    );
+                    submit(
+                        &mut m,
+                        SlotId(8),
+                        MatchCommand::Unit {
+                            unit: None,
+                            order: Order::Use {
+                                slot: sven_sen,
+                                target: Target::Pos(dire_sen_spot),
+                            },
+                            queue: false,
+                        },
+                    );
+                    submit(
+                        &mut m,
+                        SlotId(6),
+                        MatchCommand::Unit {
+                            unit: None,
+                            order: Order::Use {
+                                slot: cm_sb,
+                                target: Target::None,
+                            },
+                            queue: false,
+                        },
+                    );
+                }
+                45 => {
+                    // Drop Essence Distiller bottle at `bottle_spot` (within Lina's cast range)
+                    // and start mid-river combat engagement (LSA ground zone + Earth Spike + attacks).
+                    let rad_view = m.side(Side::Radiant).view.clone();
+                    let dire_view = m.side(Side::Dire).view.clone();
+                    let lina_distiller = find_item(&rad_view, SlotId(2), ItemId::ESSENCE_DISTILLER);
+                    let lina_lsa =
+                        find_ability(&rad_view, SlotId(2), AbilityId::LIGHT_STRIKE_ARRAY);
+                    let lion_spike = find_ability(&dire_view, SlotId(7), AbilityId::EARTH_SPIKE);
+                    let viper_toxin = find_ability(&dire_view, SlotId(8), AbilityId::NETHERTOXIN);
+                    submit(
+                        &mut m,
+                        SlotId(2),
+                        MatchCommand::Unit {
+                            unit: None,
+                            order: Order::Use {
+                                slot: lina_distiller,
+                                target: Target::Pos(bottle_spot),
+                            },
+                            queue: false,
+                        },
+                    );
+                    submit(
+                        &mut m,
+                        SlotId(2),
+                        MatchCommand::Unit {
+                            unit: None,
+                            order: Order::Cast {
+                                slot: lina_lsa,
+                                target: Target::Pos(Vec2::from_ints(9400, 9150)),
+                            },
+                            queue: true,
+                        },
+                    );
+                    submit(
+                        &mut m,
+                        SlotId(7),
+                        MatchCommand::Unit {
+                            unit: None,
+                            order: Order::Cast {
+                                slot: lion_spike,
+                                target: Target::Pos(Vec2::from_ints(9050, 9050)),
+                            },
+                            queue: false,
+                        },
+                    );
+                    submit(
+                        &mut m,
+                        SlotId(8),
+                        MatchCommand::Unit {
+                            unit: None,
+                            order: Order::Cast {
+                                slot: viper_toxin,
+                                target: Target::Pos(bottle_spot),
+                            },
+                            queue: false,
+                        },
+                    );
+                    // Send frontliners and heroes into active combat across the ward/bottle area.
+                    submit(
+                        &mut m,
+                        SlotId(8),
+                        MatchCommand::Unit {
+                            unit: None,
+                            order: Order::Attack {
+                                target: Target::Pos(bottle_spot),
+                            },
+                            queue: true,
+                        },
+                    );
+                    for (slot, dest) in [
+                        (SlotId(4), Vec2::from_ints(9400, 9150)),
+                        (SlotId(3), dire_sen_spot),
+                    ] {
+                        submit(
+                            &mut m,
+                            slot,
+                            MatchCommand::Unit {
+                                unit: None,
+                                order: Order::Attack {
+                                    target: Target::Pos(dest),
+                                },
+                                queue: false,
+                            },
+                        );
+                    }
+                }
+                _ => {}
             }
+
             let rec = m.record().clone();
+            // Record non-vacuous witnesses of all tested 5v5 combat mechanics.
+            for u in &rec.view.units {
+                if u.is_illusion {
+                    if u.team == Team::Radiant {
+                        saw_radiant_illusion = true;
+                    } else if u.team == Team::Dire {
+                        saw_dire_illusion = true;
+                    }
+                }
+                if u.kind == UnitKind::Hero
+                    && u.effects
+                        .iter()
+                        .any(|e| e.id == EffectId::MISCHIEF_TRANSFORM)
+                {
+                    saw_mischief = true;
+                }
+                if u.kind == UnitKind::Hero && (u.statuses.bits & StatusFlags::INVISIBLE) != 0 {
+                    saw_invisible_hero = true;
+                }
+                if u.kind == UnitKind::Ward && u.vision_radius.is_some_and(|r| r.raw > 0) {
+                    saw_observer_ward = true;
+                }
+                if u.kind == UnitKind::WardSentry && u.true_sight_radius.is_some_and(|r| r.raw > 0)
+                {
+                    saw_sentry_ward = true;
+                }
+                if u.effects
+                    .iter()
+                    .any(|e| e.id == EffectId::ESSENCE_DISTILLER_DAMAGE)
+                {
+                    saw_distiller_debuff = true;
+                }
+            }
+            if !rec.view.ground_zones.is_empty() {
+                saw_ground_zone = true;
+            }
+            for ev in &rec.events {
+                match ev {
+                    EventKind::ItemUsed {
+                        item: ItemId::ESSENCE_DISTILLER,
+                        at: Some(_),
+                        target: None,
+                        ..
+                    } => saw_distiller_ground_use = true,
+                    EventKind::Damaged { .. } => saw_hero_damage = true,
+                    EventKind::Died { .. } => saw_hero_death = true,
+                    _ => {}
+                }
+            }
+
+            // Per-tick dense-grid Sight parity check: World::sight() vs CoreSight::compute_into.
+            let world_extra = m.extra_ordinary_sights_for_test();
+            assert_world_sight_matches_core_grid(
+                &m,
+                &rec,
+                &sight_map,
+                &mut cache_grid,
+                &mut core_sight_grid,
+                &world_extra,
+                &grid,
+            );
+
+            // Plain precomputed sight intentionally omits `extra_sights` to prove
+            // `SideProjector::project_into(.., Some(sight), ..)` still honors Essence Distiller.
             CoreSight::compute_into(
                 &sight_map,
                 rec.tick,
                 &VisionFrame::from_view(&rec.view),
-                &mut cache,
-                &mut core_sight,
+                &mut cache_plain,
+                &mut core_sight_plain,
             )
             .expect("core sight");
+
             for side in Side::ALL {
                 let idx = side.index();
                 let live = Arc::clone(m.side(side));
@@ -1824,7 +2383,7 @@ mod tests {
                     .project_into(&rec, None, &mut out_none[idx])
                     .expect("project none");
                 proj_some[idx]
-                    .project_into(&rec, Some(&core_sight), &mut out_some[idx])
+                    .project_into(&rec, Some(&core_sight_plain), &mut out_some[idx])
                     .expect("project some");
                 assert_eq!(
                     out_none[idx], out_some[idx],
@@ -1847,5 +2406,29 @@ mod tests {
             }
             let _ = m.step();
         }
+
+        assert!(
+            saw_radiant_illusion,
+            "expected Radiant illusions in 5v5 window"
+        );
+        assert!(saw_dire_illusion, "expected Dire illusions in 5v5 window");
+        assert!(
+            saw_mischief,
+            "expected Monkey King Mischief disguise in 5v5 window"
+        );
+        assert!(saw_observer_ward, "expected Observer Ward in 5v5 window");
+        assert!(saw_sentry_ward, "expected Sentry Ward in 5v5 window");
+        assert!(saw_invisible_hero, "expected invisible hero in 5v5 window");
+        assert!(
+            saw_distiller_ground_use,
+            "expected Essence Distiller ground bottle drop in 5v5 window"
+        );
+        assert!(
+            saw_distiller_debuff,
+            "expected Essence Distiller ground bottle latch debuff in 5v5 window"
+        );
+        assert!(saw_ground_zone, "expected ground zone in 5v5 window");
+        assert!(saw_hero_damage, "expected hero combat damage in 5v5 window");
+        assert!(saw_hero_death, "expected hero death in 5v5 window");
     }
 }

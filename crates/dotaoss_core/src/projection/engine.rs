@@ -82,6 +82,7 @@ pub(super) enum SightOracle<'a> {
     Precomputed {
         sight: &'a Sight,
         team: Team,
+        extra: &'a [ExtraSight],
     },
     Geometric {
         ground: &'a SightGround,
@@ -108,7 +109,7 @@ impl<'a> SightOracle<'a> {
         extra: &'a [ExtraSight],
     ) -> Self {
         if let Some(sight) = precomputed {
-            return Self::Precomputed { sight, team };
+            return Self::Precomputed { sight, team, extra };
         }
         if let Some(ground) = ground {
             return Self::Geometric {
@@ -129,10 +130,10 @@ impl<'a> SightOracle<'a> {
         team: Team,
         precomputed: Option<&'a Sight>,
         ground: Option<&'a SightGround>,
-        extra: &[ExtraSight],
+        extra: &'a [ExtraSight],
     ) -> Self {
         if let Some(sight) = precomputed {
-            return Self::Precomputed { sight, team };
+            return Self::Precomputed { sight, team, extra };
         }
         if let (Some(ground), Some(base)) = (ground, &last.unit_viewers) {
             let mut viewers = base.clone();
@@ -216,7 +217,9 @@ impl<'a> SightOracle<'a> {
 
     fn sees_circle(&self, center: Vec2, radius: i32) -> bool {
         match self {
-            Self::Precomputed { sight, team } => sight.lit_circle(*team, center, radius),
+            Self::Precomputed { sight, team, extra } => {
+                sight.lit_circle_with_extra(*team, center, radius, extra)
+            }
             Self::Geometric {
                 ground,
                 raw,
@@ -393,7 +396,8 @@ pub fn project_view_for_team_with_sight(
     sight: Option<&SightGround>,
     facts: Option<&SideFacts>,
 ) -> WorldView {
-    let (view, _) = project_view_inner(src, team, None, sight, None, facts);
+    let mut view = WorldView::default();
+    let _ = project_view_inner_into(src, team, None, sight, None, facts, &mut view);
     view
 }
 
@@ -572,14 +576,15 @@ fn ability_in_bar(id: AbilityId) -> AbilityView {
     }
 }
 
-pub(super) fn project_view_inner(
+pub(super) fn project_view_inner_into(
     src: &WorldView,
     team: Team,
     precomputed: Option<&Sight>,
     sight: Option<&SightGround>,
     mut state: Option<StatefulMemory<'_>>,
     facts: Option<&SideFacts>,
-) -> (WorldView, ProjectedMeta) {
+    out: &mut WorldView,
+) -> ProjectedMeta {
     let extra_sights = state.as_ref().map_or(&[][..], |mem| mem.extra_sights);
     let oracle = SightOracle::from_view(src, team, precomputed, sight, extra_sights);
     let UnitVisibility {
@@ -595,81 +600,73 @@ pub(super) fn project_view_inner(
         disguising_illusion_slots,
         visible_disguise_illusions,
     } = unit_visibility(src, team, facts);
-    let units: Vec<UnitView> = src
-        .units
-        .iter()
-        .filter(|u| visible_units.contains(&u.id))
-        .cloned()
-        .collect();
-    let projectiles: Vec<ProjectileView> = src
-        .projectiles
-        .iter()
-        .filter(|p| p.seen_by.is_none_or(|s| s.by(team)))
-        .cloned()
-        .collect();
-    let loot: Vec<_> = src
-        .loot
-        .iter()
-        .filter(|l| l.seen_by.is_none_or(|s| s.by(team)))
-        .copied()
-        .collect();
-    let runes: Vec<_> = src
-        .runes
-        .iter()
-        .filter(|r| r.seen_by.is_none_or(|s| s.by(team)))
-        .copied()
-        .collect();
-    let mut v = WorldView {
-        tick: src.tick,
-        viewer: Some(team),
-        units,
-        projectiles,
-        players: src.players.clone(),
-        felled_trees: if state.is_some() {
-            Vec::new()
-        } else {
-            src.felled_trees.clone()
-        },
-        planted_trees: if state.is_some() {
-            Vec::new()
-        } else {
-            src.planted_trees.clone()
-        },
-        loot,
-        aggro: src.aggro.clone(),
-        order_delays: src.order_delays.clone(),
-        skipped_ticks: src.skipped_ticks.clone(),
-        stock: src
-            .stock
+
+    out.tick = src.tick;
+    out.viewer = Some(team);
+    out.units.clear();
+    out.units.extend(
+        src.units
             .iter()
-            .filter(|s| s.team == team)
-            .copied()
-            .collect(),
-        talents: src.talents.clone(),
-        teleports: src.teleports.clone(),
-        glyphs: src.glyphs.clone(),
-        clock: src.clock,
-        runes,
-        pools: src.pools.clone(),
-        lairs: src.lairs.clone(),
-        tethers: src
-            .tethers
+            .filter(|u| visible_units.contains(&u.id))
+            .cloned(),
+    );
+    out.projectiles.clear();
+    out.projectiles.extend(
+        src.projectiles
             .iter()
-            .filter(|t| t.viewer == team)
-            .cloned()
-            .collect(),
-        cheats: src.cheats,
-        predicted_power_rune: src.predicted_power_rune,
-        relocate_warnings: src.relocate_warnings.clone(),
-        ground_zones: src.ground_zones.clone(),
-        pause: src.pause,
-        planted_tree_states: if state.is_some() {
-            Vec::new()
-        } else {
-            src.planted_tree_states.clone()
-        },
-        time_of_day_override: src.time_of_day_override,
-    };
+            .filter(|p| p.seen_by.is_none_or(|s| s.by(team)))
+            .cloned(),
+    );
+    out.players.clone_from(&src.players);
+    out.felled_trees.clear();
+    if state.is_none() {
+        out.felled_trees.extend_from_slice(&src.felled_trees);
+    }
+    out.planted_trees.clear();
+    if state.is_none() {
+        out.planted_trees.extend_from_slice(&src.planted_trees);
+    }
+    out.loot.clear();
+    out.loot.extend(
+        src.loot
+            .iter()
+            .filter(|l| l.seen_by.is_none_or(|s| s.by(team)))
+            .copied(),
+    );
+    out.aggro.clone_from(&src.aggro);
+    out.order_delays.clone_from(&src.order_delays);
+    out.skipped_ticks.clone_from(&src.skipped_ticks);
+    out.stock.clear();
+    out.stock
+        .extend(src.stock.iter().filter(|s| s.team == team).copied());
+    out.talents.clone_from(&src.talents);
+    out.teleports.clone_from(&src.teleports);
+    out.glyphs.clone_from(&src.glyphs);
+    out.clock = src.clock;
+    out.runes.clear();
+    out.runes.extend(
+        src.runes
+            .iter()
+            .filter(|r| r.seen_by.is_none_or(|s| s.by(team)))
+            .copied(),
+    );
+    out.pools.clone_from(&src.pools);
+    out.lairs.clone_from(&src.lairs);
+    out.tethers.clear();
+    out.tethers
+        .extend(src.tethers.iter().filter(|t| t.viewer == team).cloned());
+    out.cheats = src.cheats;
+    out.predicted_power_rune = src.predicted_power_rune;
+    out.relocate_warnings.clone_from(&src.relocate_warnings);
+    out.ground_zones.clone_from(&src.ground_zones);
+    out.pause = src.pause;
+    out.planted_tree_states.clear();
+    if state.is_none() {
+        out.planted_tree_states
+            .extend_from_slice(&src.planted_tree_states);
+    }
+    out.time_of_day_override = src.time_of_day_override;
+    let v = out;
     for u in v.units.iter_mut().filter(|u| u.team != team) {
         // Consume on the bearer identifies a controlled creep, unlike a hero host.
         if u.effects
@@ -995,14 +992,15 @@ pub(super) fn project_view_inner(
                     })
             });
         }
-        v.felled_trees = mem.known_felled.iter().copied().collect();
+        v.felled_trees.clear();
+        v.felled_trees.extend(mem.known_felled.iter().copied());
         project_planted_trees(
             mem.known_planted,
             mem.known_planted_set,
             &src.planted_trees,
             |p| oracle.sees_point(p),
         );
-        v.planted_trees = mem.known_planted.clone();
+        v.planted_trees.clone_from(mem.known_planted);
 
         let raw_state_ids: BTreeSet<u32> = src.planted_tree_states.iter().map(|s| s.id).collect();
         for st in &src.planted_tree_states {
@@ -1021,7 +1019,9 @@ pub(super) fn project_view_inner(
             .retain(|id, st| raw_state_ids.contains(id) || !oracle.sees_point(st.pos));
         mem.planted_raw_to_local
             .retain(|id, _| mem.known_planted_states.contains_key(id));
-        v.planted_tree_states = mem.known_planted_states.values().copied().collect();
+        v.planted_tree_states.clear();
+        v.planted_tree_states
+            .extend(mem.known_planted_states.values().copied());
         v.planted_tree_states.sort_unstable_by_key(|st| st.id);
     } else {
         let trees = oracle.static_trees();
@@ -1192,20 +1192,17 @@ pub(super) fn project_view_inner(
         }
     }
 
-    (
-        v,
-        ProjectedMeta {
-            raw_unit_meta,
-            visible_units,
-            raw_disguise_groups,
-            raw_mischief_slots,
-            visible_mischief_units,
-            visible_disguise_illusions,
-            disguise_bodies,
-            disguised_heroes,
-            skipped_level_up_runs,
-        },
-    )
+    ProjectedMeta {
+        raw_unit_meta,
+        visible_units,
+        raw_disguise_groups,
+        raw_mischief_slots,
+        visible_mischief_units,
+        visible_disguise_illusions,
+        disguise_bodies,
+        disguised_heroes,
+        skipped_level_up_runs,
+    }
 }
 
 pub(super) struct EventProjectionCtx<'a> {
@@ -1253,11 +1250,19 @@ impl EventProjectionCtx<'_> {
                     .is_some_and(|prev| prev.contains(&id)))
     }
 
+    fn was_identified(&self, id: EntityId) -> bool {
+        self.was_visible(id)
+            && !self.disguise_bodies.contains(&id)
+            && !self
+                .prev_disguise_bodies
+                .is_some_and(|hidden| !self.raw_unit_meta.contains_key(&id) && hidden.contains(&id))
+    }
+
     fn knows_unit_event(&self, id: EntityId) -> bool {
         knows_unit_event(
             self.team,
             self.raw_meta(id).map(|meta| meta.team),
-            self.identifies(id),
+            self.was_visible(id),
         )
     }
 
@@ -1409,19 +1414,9 @@ pub(super) fn project_events_inner(
                     let dead_seated_hero = |s: EntityId| {
                         !ctx.raw_unit_meta.contains_key(&s) && ctx.scoreboard_units.contains(&s)
                     };
-                    if source.is_some_and(|s| {
-                        !dead_seated_hero(s)
-                            && (!ctx.visible_units.contains(&s) || ctx.disguise_bodies.contains(&s))
-                    }) {
-                        let hide_inflictor = source.is_some_and(|s| {
-                            !dead_seated_hero(s)
-                                && (!ctx.visible_units.contains(&s)
-                                    || ctx.visible_mischief_units.contains(&s))
-                        });
+                    if source.is_some_and(|s| !dead_seated_hero(s) && !ctx.was_visible(s)) {
                         *source = None;
-                        if hide_inflictor {
-                            *inflictor = None;
-                        }
+                        *inflictor = None;
                     }
                     true
                 }
@@ -1433,21 +1428,18 @@ pub(super) fn project_events_inner(
                     let dead_seated_hero = |s: EntityId| {
                         !ctx.raw_unit_meta.contains_key(&s) && ctx.scoreboard_units.contains(&s)
                     };
-                    if source.is_some_and(|s| {
-                        !dead_seated_hero(s)
-                            && (!ctx.visible_units.contains(&s) || ctx.disguise_bodies.contains(&s))
-                    }) {
+                    if source.is_some_and(|s| !dead_seated_hero(s) && !ctx.was_visible(s)) {
                         *source = None;
                     }
                     true
                 }
             }
             EventKind::AttackLaunched { attacker, target } => {
-                if !ctx.visible_units.contains(attacker) {
+                if !ctx.was_visible(*attacker) {
                     false
                 } else {
                     attack_target(target, |id| {
-                        ctx.visible_units.contains(&id) || ctx.visible_objects.contains(&id)
+                        ctx.was_visible(id) || ctx.visible_objects.contains(&id)
                     });
                     true
                 }
@@ -1455,14 +1447,7 @@ pub(super) fn project_events_inner(
             EventKind::ItemProc {
                 carrier, target, ..
             } => {
-                let sees = |id: EntityId| {
-                    ctx.is_own_unit(id)
-                        || (ctx.was_visible(id)
-                            && !ctx.disguise_bodies.contains(&id)
-                            && !ctx.prev_disguise_bodies.is_some_and(|hidden| {
-                                !ctx.raw_unit_meta.contains_key(&id) && hidden.contains(&id)
-                            }))
-                };
+                let sees = |id: EntityId| ctx.is_own_unit(id) || ctx.was_identified(id);
                 let show_carrier = carrier.is_some_and(sees);
                 let show_target = target.is_some_and(sees);
                 crate::visibility::redact_item_proc(carrier, target, show_carrier, show_target)
@@ -1487,7 +1472,7 @@ pub(super) fn project_events_inner(
                     at.map_or(target.is_none(), |point| {
                         ctx.oracle.sees_action_point(point)
                     }),
-                    target.map(|id| ctx.identifies(id)),
+                    target.map(|id| ctx.was_identified(id)),
                 );
                 redact_item_used(
                     caster,

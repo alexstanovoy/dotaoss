@@ -2245,17 +2245,55 @@ fn a1_disguised_enemy_damage_heal_and_miss_do_not_unmask_real_hero() {
             dire: true,
         },
     );
+    let fog_id = EntityId {
+        idx: 4,
+        generation: 1,
+    };
+    let fog_enemy = test_hero(
+        fog_id,
+        Team::Dire,
+        SlotId(6),
+        HeroId::AXE,
+        SeenBy {
+            radiant: false,
+            dire: true,
+        },
+    );
     let raw = WorldView {
         tick: 20,
         viewer: None,
-        units: vec![own, enemy_real, enemy_ill],
+        units: vec![own, enemy_real, enemy_ill, fog_enemy],
         players: vec![
             test_player(SlotId(0), Team::Radiant, HeroId::PUDGE, own_id),
             test_player(SlotId(5), Team::Dire, HeroId::LINA, enemy_id),
+            test_player(SlotId(6), Team::Dire, HeroId::AXE, fog_id),
         ],
         ..Default::default()
     };
-    assert_eq!(proj.project_view(&raw).tick, raw.tick);
+    let projected_view = proj.project_view(&raw);
+    assert_eq!(projected_view.tick, raw.tick);
+    // While the enemy hero and its disguising illusion are both visible, `PlayerView::unit`
+    // stays redacted so combat events carrying opaque side-local handles never unmask which
+    // visible body is the real hero (matching live `Match::side()` and Dota 7.42a damage callbacks).
+    assert_eq!(
+        projected_view.player(SlotId(5)).expect("dire player").unit,
+        None,
+        "disguised enemy seat unit must be hidden in PlayerView"
+    );
+    let enemy_alias = proj.remapped_id(enemy_id).expect("visible enemy alias");
+    let ill_alias = proj.remapped_id(ill_id).expect("visible illusion alias");
+    let own_alias = proj.remapped_id(own_id).expect("own alias");
+    assert_ne!(enemy_alias, enemy_id, "enemy alias must be opaque");
+    assert_ne!(ill_alias, ill_id, "illusion alias must be opaque");
+    assert!(
+        projected_view
+            .units
+            .iter()
+            .filter(|u| u.team == Team::Dire)
+            .all(|u| !u.is_illusion),
+        "disguising illusion must not be flagged as illusion to the enemy"
+    );
+
     let projected = proj.project_events(&[
         EventKind::Damaged {
             source: Some(enemy_id),
@@ -2277,46 +2315,63 @@ fn a1_disguised_enemy_damage_heal_and_miss_do_not_unmask_real_hero() {
             source: Some(enemy_id),
             target: own_id,
         },
-        // Events targeting the disguised enemy hero must be dropped so they cannot unmask it.
+        // Events targeting visible disguised bodies are delivered using their opaque side-local
+        // aliases (matching live `Match::side()` and Workshop damage callbacks).
         EventKind::Damaged {
             source: Some(own_id),
-            target: enemy_id,
+            target: ill_id,
             amount: 50,
             kind: dotaoss_proto::DamageKind::Magical,
             inflictor: Some(Inflictor::Ability(AbilityId::MEAT_HOOK)),
             removal: false,
             critical: false,
         },
-        EventKind::Healed {
-            source: Some(enemy_id),
-            target: enemy_id,
-            amount: 30,
-            mana: 0,
-            inflictor: None,
+        // Fogged enemy source must be scrubbed to None (with inflictor hidden), and events
+        // targeting a fogged enemy must be dropped.
+        EventKind::Damaged {
+            source: Some(fog_id),
+            target: own_id,
+            amount: 35,
+            kind: dotaoss_proto::DamageKind::Magical,
+            inflictor: Some(Inflictor::Ability(AbilityId::LIGHT_STRIKE_ARRAY)),
+            removal: false,
+            critical: false,
         },
-        EventKind::Missed {
+        EventKind::Damaged {
             source: Some(own_id),
-            target: enemy_id,
+            target: fog_id,
+            amount: 40,
+            kind: dotaoss_proto::DamageKind::Physical,
+            inflictor: None,
+            removal: false,
+            critical: false,
         },
     ]);
     assert_eq!(
         projected.len(),
-        3,
-        "events targeting disguised enemy must be dropped; events targeting own hero kept: {projected:?}"
+        5,
+        "visible body events kept with opaque aliases; fogged enemy target dropped: {projected:?}"
     );
-    for ev in &projected {
-        match ev {
-            EventKind::Damaged { source, .. }
-            | EventKind::Healed { source, .. }
-            | EventKind::Missed { source, .. } => {
-                assert_eq!(
-                    *source, None,
-                    "disguised enemy source must be scrubbed to None: {ev:?}"
-                );
-            }
-            other => panic!("unexpected event {other:?}"),
-        }
-    }
+    assert!(matches!(
+        projected[0],
+        EventKind::Damaged { source: Some(s), target, .. } if s == enemy_alias && target == own_alias
+    ));
+    assert!(matches!(
+        projected[1],
+        EventKind::Healed { source: Some(s), target, .. } if s == enemy_alias && target == own_alias
+    ));
+    assert!(matches!(
+        projected[2],
+        EventKind::Missed { source: Some(s), target } if s == enemy_alias && target == own_alias
+    ));
+    assert!(matches!(
+        projected[3],
+        EventKind::Damaged { source: Some(s), target, .. } if s == own_alias && target == ill_alias
+    ));
+    assert!(matches!(
+        projected[4],
+        EventKind::Damaged { source: None, target, inflictor: None, .. } if target == own_alias
+    ));
 }
 
 #[test]
@@ -4615,4 +4670,273 @@ fn fog_indistinguishability_hidden_enemy_mutations_leave_side_record_identical()
         dotaoss_proto::encode_frame_to_vec(&out_a.view).expect("encode a"),
         dotaoss_proto::encode_frame_to_vec(&out_b.view).expect("encode b"),
     );
+}
+
+#[test]
+fn project_into_precomputed_sight_preserves_essence_distiller_extra_sights() {
+    use crate::vision::{Sight, SightCache, SightMap, VisionFrame};
+
+    let info = flat_match_info();
+    let geometry = MatchGeometry::new(&info).expect("geometry");
+    let sight_map = SightMap::from_geometry(&geometry).expect("sight map");
+    let key = ProjectionKey::from_bytes([0x5Au8; 32]);
+
+    let rad_id = EntityId {
+        idx: 10,
+        generation: 1,
+    };
+    let dire_id = EntityId {
+        idx: 11,
+        generation: 1,
+    };
+    let rad_pos = Vec2::from_ints(2000, 2000);
+    let bottle_pos = Vec2::from_ints(7000, 7000);
+    let dire_pos = Vec2::from_ints(7050, 7000);
+
+    let mut rad_unit = test_hero(rad_id, Team::Radiant, SlotId(0), HeroId::AXE, SEEN_BY_BOTH);
+    rad_unit.pos = rad_pos;
+    rad_unit.vision_radius = Some(Fixed::from_int(800));
+    let mut dire_unit = test_hero(dire_id, Team::Dire, SlotId(1), HeroId::LINA, SEEN_BY_DIRE);
+    dire_unit.pos = dire_pos;
+    dire_unit.vision_radius = Some(Fixed::from_int(800));
+
+    let make_view = |tick: u32, extra_zone: bool| {
+        let mut view = WorldView {
+            tick,
+            viewer: None,
+            units: vec![rad_unit.clone(), dire_unit.clone()],
+            players: vec![
+                test_player(SlotId(0), Team::Radiant, HeroId::AXE, rad_id),
+                test_player(SlotId(1), Team::Dire, HeroId::LINA, dire_id),
+            ],
+            ..Default::default()
+        };
+        if extra_zone {
+            view.ground_zones.push(dotaoss_proto::GroundZoneView {
+                id: 1,
+                ability: AbilityId::LIGHT_STRIKE_ARRAY,
+                team: Team::Dire,
+                center: dire_pos,
+                radius: 200,
+                remaining_ticks: 30,
+                formation_ticks: 30,
+            });
+        }
+        view
+    };
+
+    // Tick 1: Radiant drops Essence Distiller at `bottle_pos` (far from Radiant hero).
+    let rec1 = SpectatorRecord {
+        tick: Tick::new(1),
+        view: make_view(1, false),
+        side_facts: SideFacts {
+            tick: 1,
+            ..Default::default()
+        },
+        events: vec![EventKind::ItemUsed {
+            caster: Some(rad_id),
+            item: ItemId::ESSENCE_DISTILLER,
+            at: Some(bottle_pos),
+            target: None,
+        }],
+        orders: Vec::new(),
+    };
+    // Tick 2: Dire casts a ground zone at `dire_pos` (inside the ground bottle's vision, outside
+    // Radiant hero's 800u vision).
+    let rec2 = SpectatorRecord {
+        tick: Tick::new(2),
+        view: make_view(2, true),
+        side_facts: SideFacts {
+            tick: 2,
+            ..Default::default()
+        },
+        events: vec![EventKind::AbilityCast {
+            caster: dire_id,
+            ability: AbilityId::LIGHT_STRIKE_ARRAY,
+            point: Some(dire_pos),
+            target: None,
+            facing: None,
+            level: Some(1),
+            audience: None,
+        }],
+        orders: Vec::new(),
+    };
+
+    let mut proj_none = SideProjector::new(Side::Radiant, &info, key).expect("none");
+    let mut proj_some = SideProjector::new(Side::Radiant, &info, key).expect("some");
+    let mut out_none = SideRecord::empty(Team::Radiant);
+    let mut out_some = SideRecord::empty(Team::Radiant);
+    let mut cache = SightCache::new();
+    let mut precomputed = Sight::default();
+
+    for rec in [&rec1, &rec2] {
+        // Precomputed sight intentionally omits `extra_sights` (matching a plain view-only compute).
+        Sight::compute_into(
+            &sight_map,
+            rec.tick,
+            &VisionFrame::from_view(&rec.view),
+            &mut cache,
+            &mut precomputed,
+        )
+        .expect("compute sight");
+        proj_none
+            .project_into(rec, None, &mut out_none)
+            .expect("project None");
+        proj_some
+            .project_into(rec, Some(&precomputed), &mut out_some)
+            .expect("project Some");
+        assert_eq!(
+            out_some,
+            out_none,
+            "Some(sight) and None must match on tick {} with active Essence Distiller",
+            rec.tick.index()
+        );
+    }
+
+    // Confirm the bottle actually revealed the ground zone (non-vacuous test).
+    assert!(
+        !out_some.view.ground_zones.is_empty(),
+        "Essence Distiller bottle vision must reveal the Dire ground zone on the Some(sight) path"
+    );
+
+    // P2 #10: `project_into` reuses `out.view` Vec allocations in place across ticks.
+    let cap_units = out_some.view.units.capacity();
+    let ptr_units = out_some.view.units.as_ptr();
+    assert!(cap_units >= 1);
+    let rec3 = SpectatorRecord {
+        tick: Tick::new(3),
+        view: make_view(3, true),
+        side_facts: SideFacts {
+            tick: 3,
+            ..Default::default()
+        },
+        events: Vec::new(),
+        orders: Vec::new(),
+    };
+    proj_some
+        .project_into(&rec3, Some(&precomputed), &mut out_some)
+        .expect("project tick 3");
+    assert_eq!(
+        out_some.view.units.as_ptr(),
+        ptr_units,
+        "project_into must reuse out.view.units buffer in place across ticks"
+    );
+}
+
+#[test]
+fn fatal_tick_damage_and_attack_on_visible_enemy_are_preserved_while_fogged_stay_hidden() {
+    let info = flat_match_info();
+    let key = ProjectionKey::from_bytes([0x3Cu8; 32]);
+    let rad_id = EntityId {
+        idx: 1,
+        generation: 1,
+    };
+    let seen_dire_id = EntityId {
+        idx: 2,
+        generation: 1,
+    };
+    let fog_dire_id = EntityId {
+        idx: 3,
+        generation: 1,
+    };
+    let rad_unit = test_hero(rad_id, Team::Radiant, SlotId(0), HeroId::LINA, SEEN_BY_BOTH);
+    let seen_dire = test_hero(
+        seen_dire_id,
+        Team::Dire,
+        SlotId(5),
+        HeroId::ZEUS,
+        SEEN_BY_BOTH,
+    );
+    let fog_dire = test_hero(
+        fog_dire_id,
+        Team::Dire,
+        SlotId(6),
+        HeroId::LION,
+        SEEN_BY_DIRE,
+    );
+    let players = vec![
+        test_player(SlotId(0), Team::Radiant, HeroId::LINA, rad_id),
+        test_player(SlotId(5), Team::Dire, HeroId::ZEUS, seen_dire_id),
+        test_player(SlotId(6), Team::Dire, HeroId::LION, fog_dire_id),
+    ];
+
+    let rec1 = SpectatorRecord {
+        tick: Tick::new(1),
+        view: WorldView {
+            tick: 1,
+            units: vec![rad_unit.clone(), seen_dire, fog_dire],
+            players: players.clone(),
+            ..Default::default()
+        },
+        side_facts: SideFacts {
+            tick: 1,
+            ..Default::default()
+        },
+        events: Vec::new(),
+        orders: Vec::new(),
+    };
+    // Tick 2: both Dire heroes died (removed from `view.units`). Radiant saw `seen_dire_id`
+    // on tick 1 so fatal AttackLaunched/Damaged on it must remain visible; `fog_dire_id` was
+    // never visible so its Damaged event stays hidden.
+    let rec2 = SpectatorRecord {
+        tick: Tick::new(2),
+        view: WorldView {
+            tick: 2,
+            units: vec![rad_unit],
+            players,
+            ..Default::default()
+        },
+        side_facts: SideFacts {
+            tick: 2,
+            ..Default::default()
+        },
+        events: vec![
+            EventKind::AttackLaunched {
+                attacker: rad_id,
+                target: Some(seen_dire_id),
+            },
+            EventKind::Damaged {
+                source: Some(rad_id),
+                target: seen_dire_id,
+                amount: 120,
+                kind: dotaoss_proto::DamageKind::Magical,
+                inflictor: Some(Inflictor::Ability(AbilityId::LAGUNA_BLADE)),
+                removal: false,
+                critical: false,
+            },
+            EventKind::Damaged {
+                source: Some(rad_id),
+                target: fog_dire_id,
+                amount: 120,
+                kind: dotaoss_proto::DamageKind::Magical,
+                inflictor: None,
+                removal: false,
+                critical: false,
+            },
+        ],
+        orders: Vec::new(),
+    };
+
+    let mut proj = SideProjector::new(Side::Radiant, &info, key).expect("proj");
+    let mut out = SideRecord::empty(Team::Radiant);
+    proj.project_into(&rec1, None, &mut out).expect("tick 1");
+    let seen_alias = proj
+        .remapped_id(seen_dire_id)
+        .expect("seen Dire hero alias");
+    proj.project_into(&rec2, None, &mut out).expect("tick 2");
+
+    assert_eq!(
+        out.events.len(),
+        2,
+        "only seen enemy events kept: {:?}",
+        out.events
+    );
+    assert!(matches!(
+        out.events[0],
+        EventKind::AttackLaunched { target: Some(t), .. } if t == seen_alias
+    ));
+    assert!(matches!(
+        out.events[1],
+        EventKind::Damaged { target, amount: 120, .. } if target == seen_alias
+    ));
 }

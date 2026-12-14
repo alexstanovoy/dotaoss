@@ -131,15 +131,19 @@ pub fn convert_file(
 }
 
 /// Converts a `.dem` or `.dem.zst` byte stream directly into an in-memory `.drp` byte buffer
-/// with zero disk spool and the currently linked `BUILD_ID`.
+/// with zero disk spool and the currently linked `BUILD_ID`, returning both [`ConvertStats`]
+/// (including `match_id` and `truncated`) and the compressed `.drp` bytes.
 ///
-/// When `options.trailer == false`, metadata recording and 30-second keyframe buffer cloning are
-/// skipped inside `ReplayWriter::buffered_with_keyframes`.
+/// Input reads are strictly capped at `options.max_input_bytes` (returning
+/// [`ConvertError::InputTooLarge`] if exceeded, including for empty or skippable Zstandard
+/// frames). When `options.trailer` is `false`, metadata recording and 30-second seek keyframe
+/// buffering are skipped inside [`ReplayWriter::buffered_with_keyframes`].
 pub fn convert_reader_buffered<R: Read>(
     reader: R,
     options: &ConvertOptions,
-) -> Result<Vec<u8>, ConvertError> {
-    let (_, writer) = convert_stream(reader, options, &mut || {
+) -> Result<(ConvertStats, Vec<u8>), ConvertError> {
+    let start = Instant::now();
+    let (mut stats, writer) = convert_stream(reader, options, &mut || {
         ReplayWriter::buffered_with_keyframes(
             options.max_drp_bytes,
             options.trailer,
@@ -154,14 +158,23 @@ pub fn convert_reader_buffered<R: Read>(
             source,
         })
     })?;
-    let (_, buffers) = writer.finish_buffered();
-    Ok(buffers
-        .expect("the converter created a buffered writer")
-        .replay)
+    let (written, buffers) = writer.finish_buffered();
+    record_output(&mut stats, written, start);
+    Ok((
+        stats,
+        buffers
+            .expect("the converter created a buffered writer")
+            .replay,
+    ))
 }
 
-/// Converts a file to the same compressed DRP and metadata bytes as the disk writer.
-/// The returned metadata is in memory regardless of `options.meta_path`.
+/// Converts a `.dem` or `.dem.zst` file into in-memory `.drp` and metadata buffers.
+///
+/// When `options.trailer` is `true`, `ReplayBuffers::replay` is byte-identical to [`convert_file`]
+/// (including 30-second seek keyframes and the embedded metadata trailer) and
+/// `ReplayBuffers::meta` holds the standalone metadata regardless of `options.meta_path`. When
+/// `options.trailer` is `false`, metadata recording and 30-second seek keyframe buffering are both
+/// skipped (`ReplayBuffers::meta` is empty).
 pub fn convert_buffered(
     input: &Path,
     options: &ConvertOptions,
@@ -269,6 +282,37 @@ fn record_output(stats: &mut ConvertStats, written: ReplayWriteStats, start: Ins
     stats.elapsed_ms = start.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
 }
 
+struct BoundedReader<R> {
+    reader: std::io::Take<R>,
+    count: u64,
+    limit: u64,
+}
+
+impl<R: Read> BoundedReader<R> {
+    fn new(reader: R, limit: u64) -> Self {
+        Self {
+            reader: reader.take(limit.saturating_add(1)),
+            count: 0,
+            limit,
+        }
+    }
+
+    fn exceeded(&self) -> bool {
+        self.count > self.limit
+    }
+}
+
+impl<R: Read> Read for BoundedReader<R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.reader.read(buf)?;
+        self.count += n as u64;
+        if self.count > self.limit {
+            return Err(std::io::Error::other("input exceeds max_input_bytes"));
+        }
+        Ok(n)
+    }
+}
+
 fn convert_stream<R: Read>(
     reader: R,
     options: &ConvertOptions,
@@ -277,16 +321,35 @@ fn convert_stream<R: Read>(
     #[cfg(feature = "viewer")]
     if let Some(receipt) = &options.dota_highlights {
         let mut input = HighlightInput::new(reader, options.max_input_bytes);
-        let converted = convert_encoded(&mut input, options, open_writer)?;
-        input.verify(receipt)?;
-        Ok(converted)
-    } else {
-        convert_encoded(reader, options, open_writer)
+        let converted = convert_encoded(&mut input, options, open_writer);
+        if input.exceeded() {
+            return Err(ConvertError::InputTooLarge {
+                size: input.count(),
+                limit: input.limit(),
+            });
+        }
+        let (mut stats, writer) = converted?;
+        stats.input_bytes = input.verify(receipt)?;
+        return Ok((stats, writer));
     }
     #[cfg(not(feature = "viewer"))]
-    {
-        convert_encoded(reader, options, open_writer)
+    if options.dota_highlights.is_some() {
+        return Err(ConvertError::Highlights(
+            "highlight receipts require the `viewer` feature".into(),
+        ));
     }
+
+    let mut bounded = BoundedReader::new(reader, options.max_input_bytes);
+    let converted = convert_encoded(&mut bounded, options, open_writer);
+    if bounded.exceeded() {
+        return Err(ConvertError::InputTooLarge {
+            size: bounded.count,
+            limit: bounded.limit,
+        });
+    }
+    let (mut stats, writer) = converted?;
+    stats.input_bytes = bounded.count;
+    Ok((stats, writer))
 }
 
 fn convert_encoded<R: Read>(

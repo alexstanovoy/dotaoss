@@ -1,25 +1,39 @@
 //! Replay seek destinations reported by the stock Dota client.
 
+#[cfg(feature = "viewer")]
 use std::collections::VecDeque;
+#[cfg(feature = "viewer")]
 use std::fs::File;
+#[cfg(feature = "viewer")]
 use std::io::{self, Read};
+#[cfg(feature = "viewer")]
 use std::path::Path;
 
+#[cfg(feature = "viewer")]
 use dotaoss_replay::limits::MAX_META_BYTES;
+#[cfg(feature = "viewer")]
 use dotaoss_replay::writer::ReplayWriter;
 use serde::Deserialize;
+#[cfg(feature = "viewer")]
 use sha2::{Digest, Sha256};
 
+#[cfg(feature = "viewer")]
 use crate::ConvertError;
 
+/// Observed seek destinations for a specific `.dem` / `.dem.zst` input stream.
+///
+/// Always present in [`crate::ConvertOptions`] so feature unification across a workspace cannot
+/// break struct literals; parsing and SHA-256 verification require the `viewer` feature.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(not(feature = "viewer"), allow(dead_code))]
 pub struct DotaHighlightReceipt {
     schema: u16,
     source_sha256: String,
     demo_ticks: Vec<u32>,
 }
 
+#[cfg(feature = "viewer")]
 impl DotaHighlightReceipt {
     pub fn open(path: &Path) -> Result<Self, ConvertError> {
         let mut bytes = Vec::new();
@@ -56,6 +70,7 @@ impl DotaHighlightReceipt {
 }
 
 /// Checks the original bytes, including their compression, while the converter reads them.
+#[cfg(feature = "viewer")]
 pub(crate) struct HighlightInput<R> {
     reader: io::Take<R>,
     digest: Sha256,
@@ -63,6 +78,7 @@ pub(crate) struct HighlightInput<R> {
     limit: u64,
 }
 
+#[cfg(feature = "viewer")]
 impl<R: Read> HighlightInput<R> {
     pub(crate) fn new(reader: R, limit: u64) -> Self {
         Self {
@@ -73,17 +89,30 @@ impl<R: Read> HighlightInput<R> {
         }
     }
 
-    pub(crate) fn verify(mut self, receipt: &DotaHighlightReceipt) -> Result<(), ConvertError> {
-        io::copy(&mut self, &mut io::sink()).map_err(|source| ConvertError::Io {
-            path: "<reader>".into(),
-            source,
-        })?;
+    pub(crate) fn count(&self) -> u64 {
+        self.count
+    }
+
+    pub(crate) fn limit(&self) -> u64 {
+        self.limit
+    }
+
+    pub(crate) fn exceeded(&self) -> bool {
+        self.count > self.limit
+    }
+
+    pub(crate) fn verify(mut self, receipt: &DotaHighlightReceipt) -> Result<u64, ConvertError> {
+        let copy_res = io::copy(&mut self, &mut io::sink());
         if self.count > self.limit {
             return Err(ConvertError::InputTooLarge {
                 size: self.count,
                 limit: self.limit,
             });
         }
+        copy_res.map_err(|source| ConvertError::Io {
+            path: "<reader>".into(),
+            source,
+        })?;
         let actual = hex_digest(&self.digest.finalize());
         if !actual.eq_ignore_ascii_case(&receipt.source_sha256) {
             return Err(ConvertError::Highlights(format!(
@@ -91,29 +120,36 @@ impl<R: Read> HighlightInput<R> {
                 receipt.source_sha256
             )));
         }
-        Ok(())
+        Ok(self.count)
     }
 }
 
+#[cfg(feature = "viewer")]
 fn hex_digest(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
+#[cfg(feature = "viewer")]
 impl<R: Read> Read for HighlightInput<R> {
     fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
         let count = self.reader.read(bytes)?;
         self.digest.update(&bytes[..count]);
         self.count += count as u64;
+        if self.count > self.limit {
+            return Err(io::Error::other("input exceeds max_input_bytes"));
+        }
         Ok(count)
     }
 }
 
 /// Uses the latest emitted snapshot at or before the witnessed demo seek.
+#[cfg(feature = "viewer")]
 pub(crate) struct HighlightIndex {
     pending: VecDeque<u32>,
     previous_tick: Option<u32>,
 }
 
+#[cfg(feature = "viewer")]
 impl HighlightIndex {
     pub(crate) fn new(receipt: Option<&DotaHighlightReceipt>) -> Self {
         Self {
@@ -146,7 +182,7 @@ impl HighlightIndex {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "viewer"))]
 mod tests {
     use super::*;
 

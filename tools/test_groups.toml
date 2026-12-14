@@ -419,6 +419,7 @@ paths = [
 ]
 tests = [{ crate = "dotaoss_world", target = "lib", filters = [
     "game::path::",
+    "game::stretch::tests::",
     "game::clearance::tests::",
     "game::ground::tests::",
     "game::forest::tests::",

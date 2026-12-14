@@ -31,14 +31,18 @@ pub struct SightLine {
 }
 
 impl SightLine {
+    /// Take the top 15 bits (`>> (64 - log2(CAPACITY))`) after avalanching so high-bit fields
+    /// (`from.y`, `to.y` in bits 32..64) spread evenly across all 32K slots.
     #[inline]
-    const fn slot(self, mask: usize) -> usize {
+    const fn slot(self) -> usize {
         let a = (self.from.x.raw as u32 as u64) | ((self.from.y.raw as u32 as u64) << 32);
         let b = (self.to.x.raw as u32 as u64) | ((self.to.y.raw as u32 as u64) << 32);
-        let mut mixed = a.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ b;
-        mixed = mixed.wrapping_add(self.tier as u64);
-        mixed = mixed.wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        ((mixed >> 32) as usize) & mask
+        let mut mixed = a.wrapping_mul(0x9E37_79B9_7F4A_7C15)
+            ^ b.wrapping_mul(0xBF58_476D_1CE4_E5B9)
+            ^ (self.tier as u64);
+        mixed ^= mixed >> 30;
+        mixed = mixed.wrapping_mul(0x94D0_49BB_1331_11EB);
+        (mixed >> SightLines::SHIFT) as usize
     }
 }
 
@@ -63,6 +67,7 @@ impl fmt::Debug for SightLines {
 impl SightLines {
     /// Fixed slot count of the direct-mapped raycast cache.
     pub const CAPACITY: usize = 1 << 15;
+    const SHIFT: u32 = 64 - Self::CAPACITY.trailing_zeros();
 
     #[cold]
     #[inline(never)]
@@ -99,11 +104,17 @@ impl SightLines {
         to: Vec2,
         block: &SightBlock,
     ) -> (bool, bool) {
+        debug_assert!(
+            self.block
+                .as_ref()
+                .is_some_and(|cached| cached.same_layout(block)),
+            "SightLines::use_block must be called with the active SightBlock before clear"
+        );
         if self.entries.is_empty() {
             self.allocate();
         }
         let line = SightLine { from, to, tier };
-        let index = line.slot(Self::CAPACITY - 1);
+        let index = line.slot();
         let slot = &mut self.entries[index];
         if let Some((cached, clear)) = *slot
             && cached == line
@@ -810,6 +821,46 @@ impl Sight {
             }
             Team::Demo => false,
         }
+    }
+
+    /// Whether `team` sees `(center, radius)` via this [`Sight`] or any additional non-unit
+    /// [`ExtraSight`] circle (e.g. an Essence Distiller ground bottle tracked by a projector).
+    pub(crate) fn lit_circle_with_extra(
+        &self,
+        team: Team,
+        center: Vec2,
+        radius: i32,
+        extra: &[ExtraSight],
+    ) -> bool {
+        if self.lit_circle(team, center, radius) {
+            return true;
+        }
+        if extra.is_empty() {
+            return false;
+        }
+        let max_vis = Fixed::from_int(crate::MAX_VISION);
+        extra.iter().any(|sight| {
+            let serves = match team {
+                Team::Radiant | Team::Dire => serves_team(sight.team, team, self.all_vision),
+                Team::Neutral => {
+                    serves_team(sight.team, Team::Radiant, self.all_vision)
+                        || serves_team(sight.team, Team::Dire, self.all_vision)
+                }
+                Team::Demo => false,
+            };
+            if sight.radius <= 0 || !serves {
+                return false;
+            }
+            let viewer = Viewer {
+                from: sight.at,
+                radius: Fixed::from_int(sight.radius).min(max_vis),
+                flying: sight.flying,
+                cone: None,
+            };
+            viewer.circle_probe(center, radius).is_some_and(|at| {
+                self.clear_from(viewer.from, self.tier(viewer.from), viewer.flying, at)
+            })
+        })
     }
 
     /// Whether `team` has True Sight covering a body of radius `bound` standing at `at`.
@@ -1963,5 +2014,40 @@ mod tests {
                 "SightCache block mismatch for felled={felled:?} planted={planted:?}"
             );
         }
+    }
+
+    #[test]
+    fn sight_line_slot_spreads_whole_unit_y_changes() {
+        use std::collections::BTreeSet;
+        let from_y_slots: BTreeSet<usize> = (0..256)
+            .map(|dy| {
+                SightLine {
+                    from: Vec2::from_ints(8000, 8000 + dy),
+                    to: Vec2::from_ints(8500, 8500),
+                    tier: 1,
+                }
+                .slot()
+            })
+            .collect();
+        let to_y_slots: BTreeSet<usize> = (0..256)
+            .map(|dy| {
+                SightLine {
+                    from: Vec2::from_ints(8000, 8000),
+                    to: Vec2::from_ints(8500, 8500 + dy),
+                    tier: 1,
+                }
+                .slot()
+            })
+            .collect();
+        assert!(
+            from_y_slots.len() >= 240,
+            "from.y slots collapsed: {}",
+            from_y_slots.len()
+        );
+        assert!(
+            to_y_slots.len() >= 240,
+            "to.y slots collapsed: {}",
+            to_y_slots.len()
+        );
     }
 }

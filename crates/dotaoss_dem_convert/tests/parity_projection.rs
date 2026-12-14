@@ -998,14 +998,30 @@ fn convert_reader_buffered_matches_file_and_skips_trailer_and_keyframes_when_dis
     // 1. `trailer: true` — in-memory reader output is byte-identical to `convert_buffered` and
     //    `convert_file`, carries the current `BUILD_ID`, and embeds an `Origin::DotaDem` trailer.
     let with_trailer = ConvertOptions {
+        max_input_bytes: dotaoss_dem_convert::DEFAULT_MAX_INPUT_BYTES,
+        max_unpacked_dem_bytes: dotaoss_dem_convert::DEFAULT_MAX_UNPACKED_DEM_BYTES,
+        max_drp_bytes: None,
+        max_ticks: dotaoss_dem_convert::DEFAULT_MAX_TICKS,
         trailer: true,
-        ..ConvertOptions::default()
+        meta_path: None,
+        anonymize_names: true,
+        dota_highlights: None,
     };
-    let reader_bytes =
+    let (reader_stats, reader_bytes) =
         convert_reader_buffered(Cursor::new(&dem), &with_trailer).expect("reader buffered");
-    let (_, file_buf) = convert_buffered(&dem_path, &with_trailer).expect("convert_buffered");
+    let (file_stats, file_buf) =
+        convert_buffered(&dem_path, &with_trailer).expect("convert_buffered");
     convert_file(&dem_path, &drp_path, &with_trailer).expect("convert_file");
     let disk_bytes = std::fs::read(&drp_path).expect("read disk drp");
+
+    assert!(!reader_stats.truncated);
+    assert_eq!(reader_stats.match_id, file_stats.match_id);
+    assert_eq!(reader_stats.input_bytes, dem.len() as u64);
+    assert_eq!(reader_stats.output_drp_bytes, reader_bytes.len() as u64);
+    assert_eq!(
+        reader_stats.output_unpacked_bytes,
+        file_stats.output_unpacked_bytes
+    );
 
     assert_eq!(
         decode_preamble(
@@ -1037,10 +1053,19 @@ fn convert_reader_buffered_matches_file_and_skips_trailer_and_keyframes_when_dis
         trailer: false,
         ..ConvertOptions::default()
     };
-    let fast_bytes =
+    let (fast_stats, fast_bytes) =
         convert_reader_buffered(Cursor::new(&dem), &no_trailer).expect("fast reader buffered");
-    let (_, fast_file_buf) = convert_buffered(&dem_path, &no_trailer).expect("fast buffered");
+    let (fast_file_stats, fast_file_buf) =
+        convert_buffered(&dem_path, &no_trailer).expect("fast buffered");
     assert_eq!(fast_bytes, fast_file_buf.replay);
+    assert!(
+        fast_file_buf.meta.is_empty(),
+        "trailer=false in buffered mode skips metadata recording"
+    );
+    assert!(!fast_stats.truncated);
+    assert_eq!(fast_stats.match_id, fast_file_stats.match_id);
+    assert_eq!(fast_stats.input_bytes, dem.len() as u64);
+    assert_eq!(fast_stats.output_drp_bytes, fast_bytes.len() as u64);
     assert_eq!(
         decode_preamble(
             fast_bytes[..PREAMBLE_LEN].try_into().expect("preamble len"),
@@ -1080,7 +1105,10 @@ fn minimal_and_viewer_builds_emit_identical_gameplay_stream() {
         trailer: false,
         ..ConvertOptions::default()
     };
-    let bytes = convert_reader_buffered(Cursor::new(&dem), &opts).expect("convert buffered");
+    let (stats, bytes) =
+        convert_reader_buffered(Cursor::new(&dem), &opts).expect("convert buffered");
+    assert!(!stats.truncated);
+    assert_eq!(stats.input_bytes, dem.len() as u64);
     let (records, keyframes) = decode_drp_bytes_and_validate(&bytes);
     assert_eq!(keyframes, 0);
 
@@ -1233,5 +1261,70 @@ fn minimal_and_viewer_builds_emit_identical_gameplay_stream() {
     assert_eq!(
         digest, EXPECTED_GAMEPLAY_DIGEST,
         "canonical gameplay stream digest must match identically under minimal and viewer builds (viewer_cameras={viewer_cameras})"
+    );
+}
+
+#[test]
+fn convert_reader_buffered_surfaces_truncation_and_match_id_in_stats() {
+    use dotaoss_dem_convert::{ConvertOptions, convert_reader_buffered};
+    use std::io::Cursor;
+
+    let dem = build_rich_buffered_test_demo();
+    let full_opts = ConvertOptions {
+        trailer: false,
+        ..ConvertOptions::default()
+    };
+    let (full_stats, full_bytes) =
+        convert_reader_buffered(Cursor::new(&dem), &full_opts).expect("full buffered");
+    assert!(!full_stats.truncated);
+    assert!(full_bytes.len() > 256);
+
+    // Cap output far below the full `.drp` size so ReplayWriter truncates mid-stream.
+    let capped_opts = ConvertOptions {
+        trailer: false,
+        max_drp_bytes: Some(256),
+        ..ConvertOptions::default()
+    };
+    let (capped_stats, capped_bytes) =
+        convert_reader_buffered(Cursor::new(&dem), &capped_opts).expect("capped buffered");
+    assert!(
+        capped_stats.truncated,
+        "convert_reader_buffered must surface ReplayWriter truncation via ConvertStats::truncated"
+    );
+    assert_eq!(capped_stats.match_id, full_stats.match_id);
+    assert_eq!(capped_stats.output_drp_bytes, capped_bytes.len() as u64);
+    assert!(capped_bytes.len() <= 256);
+}
+
+#[test]
+fn convert_reader_buffered_enforces_max_input_bytes_on_empty_zstd_frames() {
+    use dotaoss_dem_convert::{ConvertError, ConvertOptions, convert_reader_buffered};
+    use std::io::Cursor;
+
+    // Repeated valid empty Zstandard frames decompress to 0 unpacked bytes, so an unpacked-byte
+    // cap alone would never trip; the compressed-input `BoundedReader` must reject them.
+    let empty_frame = zstd::stream::encode_all(&[][..], 3).expect("encode empty zstd frame");
+    assert!(!empty_frame.is_empty());
+    let mut bomb = Vec::new();
+    while bomb.len() <= 1024 {
+        bomb.extend_from_slice(&empty_frame);
+    }
+
+    let opts = ConvertOptions {
+        max_input_bytes: 256,
+        trailer: false,
+        ..ConvertOptions::default()
+    };
+    let err = convert_reader_buffered(Cursor::new(&bomb), &opts)
+        .expect_err("compressed stream past max_input_bytes must fail");
+    assert!(
+        matches!(
+            err,
+            ConvertError::InputTooLarge {
+                size: 257,
+                limit: 256
+            }
+        ),
+        "expected InputTooLarge {{ size: 257, limit: 256 }}, got {err:?}"
     );
 }

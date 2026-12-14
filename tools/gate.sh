@@ -123,6 +123,7 @@ done
 # shellcheck disable=SC2086
 step_if '[ -n "$groups" ]' "no test group" test python3 tools/test_groups.py run $groups
 step_if 'has "$crates" dotaoss_client' "dotaoss_client and what it builds on are unchanged" test-client-default cargo test --profile test-release -p dotaoss_client --no-default-features --lib --quiet
+step_if 'has "$crates" dotaoss_dem_convert' "dotaoss_dem_convert and what it builds on are unchanged" test-dem-convert-minimal cargo test --profile test-release -p dotaoss_dem_convert --no-default-features --quiet
 # shellcheck disable=SC2086
 step_if '[ -n "$groups" ]' "no test group" pending-contracts python3 tools/test_groups.py pending $groups
 step deny cargo deny check
