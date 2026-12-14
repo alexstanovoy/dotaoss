@@ -1,0 +1,267 @@
+//! Section E: R — Fire Remnant (`ember_spirit_fire_remnant`) & D — Activate Fire Remnant
+//! (`ember_spirit_activate_fire_remnant`).
+
+use dotaoss_proto::{AbilityId as Ab, ControlKind, EffectId as Ef, HeroId, ItemId, TalentSlot};
+use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east, offset};
+
+use super::{ember_passive_vs_sven, fx, sven_l1_magic};
+
+#[test]
+fn fire_remnant_rank_sweep_charges_activate_mana_path_damage_and_root_block() {
+    // Ranks 1..3 (Dota 7.42a build 7029):
+    // Fire Remnant: 0 mana, 3 charges, 35s restore, 1400 cast range, 45s duration.
+    // Activate Fire Remnant: linked level 1..3, 100 / 125 / 150 mana, 100 / 185 / 270 Magical dmg,
+    // 450 explosion radius, 225 dash path radius, ROOT_DISABLES.
+    for (rank, mana_cost, raw_dmg) in [(1u8, 100, 100), (2, 125, 185), (3, 150, 270)] {
+        let (mut s, [ember, path_sven, end_pudge]) = TestServer::arena([
+            Seat::rad(HeroId::EMBER_SPIRIT)
+                .level(18)
+                .learn(Ab::FIRE_REMNANT, rank),
+            Seat::dire(HeroId::SVEN).east(450).item(ItemId::HEART),
+            Seat::dire(HeroId::PUDGE).east(900).item(ItemId::HEART),
+        ])
+        .passive()
+        .build();
+        s.observe(ember)
+            .ability(Ab::ACTIVATE_FIRE_REMNANT)
+            .level
+            .assert_eq(rank);
+        s.observe(ember)
+            .ability(Ab::FIRE_REMNANT)
+            .charges
+            .assert_eq(3);
+
+        // Send remnant to east(900) (~1.25s travel at 2.5*295 = 737.5 u/s), check 0 mana & 2 charges left!
+        s.hero(ember).set_vitals(None, Some(300));
+        s.hero(ember)
+            .cast_on(Ab::FIRE_REMNANT, arena_east(900))
+            .until_cast();
+        s.observe(ember)
+            .ability(Ab::FIRE_REMNANT)
+            .charges
+            .assert_eq(2);
+        s.advance(1.5.s());
+
+        // Activate Fire Remnant: spends 100 / 125 / 150 mana, damages path_sven along dash AND end_pudge at destination!
+        s.hero(ember).set_vitals(None, Some(300));
+        s.advance(100.ms());
+        let m = s.checkpoint();
+        s.hero(ember)
+            .cast_on(Ab::ACTIVATE_FIRE_REMNANT, arena_east(900))
+            .until_cast();
+        s.observe(ember).mana.assert_in(Interval::data(
+            "Activate Fire Remnant mana cost + regen",
+            (300 - mana_cost - 1)..=(300 - mana_cost + 3),
+        ));
+        s.advance(1.0.s());
+        s.observe(ember).pos.assert_within(
+            arena_east(900),
+            Interval::data("Ember lands at Fire Remnant", fx(0)..=fx(70)),
+        );
+        let exp = sven_l1_magic(raw_dmg);
+        s.observe_damage_since(m, path_sven)
+            .by_ability(Ab::ACTIVATE_FIRE_REMNANT)
+            .assert_in(Interval::data(
+                "Activate dash-path Magical dmg on Sven",
+                (exp - 3)..=(exp + 3),
+            ));
+        s.observe_damage_since(m, end_pudge)
+            .by_ability(Ab::ACTIVATE_FIRE_REMNANT)
+            .assert_in(Interval::data(
+                "Activate endpoint Magical dmg on Pudge",
+                (exp - 3)..=(exp + 3),
+            ));
+    }
+
+    // Root disables Activate Fire Remnant (`ROOT_DISABLES`)!
+    let (mut s2, [ember2, _sven2]) = ember_passive_vs_sven(6, &[(Ab::FIRE_REMNANT, 1)], 1200);
+    s2.hero(ember2)
+        .cast_on(Ab::FIRE_REMNANT, arena_east(600))
+        .until_cast();
+    s2.advance(1.1.s());
+    s2.hero(ember2).control(ember2, ControlKind::Root, 2.s());
+    s2.advance(100.ms());
+    s2.hero(ember2)
+        .try_cast_on(Ab::ACTIVATE_FIRE_REMNANT, arena_east(600))
+        .allow_rejected();
+    s2.advance(0.5.s());
+    s2.observe(ember2).pos.assert_eq(ARENA_WEST);
+}
+
+#[test]
+fn fire_remnant_routing_aimed_last_scepter_speed_range_and_l25l_restore() {
+    // 1. Multi-remnant routing: visits other remnants first and ends at the aimed remnant LAST!
+    //    Also tests Aghanim's Scepter (5 max charges, 3000 range, 2x remnant speed)!
+    let (mut s, [ember, foe_east, foe_west]) = TestServer::arena([
+        Seat::rad(HeroId::EMBER_SPIRIT)
+            .level(18)
+            .learn(Ab::FIRE_REMNANT, 3)
+            .scepter(),
+        Seat::dire(HeroId::SVEN).east(900).item(ItemId::HEART),
+        Seat::dire(HeroId::PUDGE).east(-300).item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.hero(ember).refresh_hero(true, true);
+    s.advance(100.ms());
+    s.observe(ember)
+        .ability(Ab::FIRE_REMNANT)
+        .charges
+        .assert_eq(5);
+
+    // Place remnant at east(900) and east(-300), aim Activate at east(-300):
+    // Even though east(-300) is closer, Ember visits east(900) FIRST and ends at east(-300) LAST!
+    s.hero(ember)
+        .cast_on(Ab::FIRE_REMNANT, arena_east(900))
+        .until_cast();
+    s.advance(0.6.s());
+    s.hero(ember)
+        .cast_on(Ab::FIRE_REMNANT, arena_east(-300))
+        .until_cast();
+    s.advance(0.8.s());
+
+    let m = s.checkpoint();
+    s.hero(ember)
+        .cast_on(Ab::ACTIVATE_FIRE_REMNANT, arena_east(-300))
+        .until_cast();
+    s.advance(2.0.s());
+    // Both enemies damaged (foe_east takes 2 * 197 = 394..396: leg 1 endpoint + leg 2 dash path)
+    // AND Ember ends at east(-300) (the aimed remnant)!
+    s.observe_damage_since(m, foe_east)
+        .by_ability(Ab::ACTIVATE_FIRE_REMNANT)
+        .assert_in(Interval::data(
+            "Visited far east(900) remnant first (endpoint + leg 2 path = 396)",
+            385..=405,
+        ));
+    s.observe_damage_since(m, foe_west)
+        .by_ability(Ab::ACTIVATE_FIRE_REMNANT)
+        .assert_in(Interval::data(
+            "Ended at aimed east(-300) remnant last",
+            190..=205,
+        ));
+    s.observe(ember).pos.assert_within(
+        arena_east(-300),
+        Interval::data("Ember finishes at aimed remnant east(-300)", fx(0)..=fx(70)),
+    );
+
+    // 2. L25L TalentSlot(6) (-12s charge restore time: 35s -> 23s)!
+    let (mut s2, [ember2, _sven2]) = ember_passive_vs_sven(25, &[(Ab::FIRE_REMNANT, 3)], 1200);
+    s2.hero(ember2).talent(TalentSlot(6));
+    s2.advance(100.ms());
+    for _ in 0..3 {
+        s2.hero(ember2)
+            .cast_on(Ab::FIRE_REMNANT, arena_east(200))
+            .until_cast();
+        s2.advance(0.6.s());
+    }
+    s2.observe(ember2)
+        .ability(Ab::FIRE_REMNANT)
+        .charges
+        .assert_eq(0);
+    // At ~20s after 1st cast (< 23s): still 0 charges; by ~25s (> 23s, < base 35s): 1 charge restored!
+    s2.advance(18.5.s());
+    s2.observe(ember2)
+        .ability(Ab::FIRE_REMNANT)
+        .charges
+        .assert_eq(0);
+    s2.advance(5.s());
+    s2.observe(ember2)
+        .ability(Ab::FIRE_REMNANT)
+        .charges
+        .assert_eq(1);
+}
+
+#[test]
+fn fire_remnant_scepter_activate_mana_cost_stays_150() {
+    // Verified on live Dota 7029: despite unused `scepter_mana_cost = 75` KV, R3 Activate Fire Remnant
+    // with Scepter still costs 150 mana (300 -> ~151 in both engines).
+    let (mut s, [ember, _sven]) = ember_passive_vs_sven(18, &[(Ab::FIRE_REMNANT, 3)], 1200);
+    s.hero(ember).scepter();
+    s.advance(100.ms());
+    s.hero(ember)
+        .cast_on(Ab::FIRE_REMNANT, arena_east(500))
+        .until_cast();
+    s.advance(0.8.s());
+    s.hero(ember).set_vitals(None, Some(300));
+    s.advance(100.ms());
+    s.hero(ember)
+        .cast_on(Ab::ACTIVATE_FIRE_REMNANT, arena_east(500))
+        .until_cast();
+    s.observe(ember).mana.assert_in(Interval::data(
+        "Scepter R3 Activate Fire Remnant costs 150 mana (~151)",
+        148..=154,
+    ));
+}
+
+#[test]
+fn fire_remnant_shard_charge_refund_real_hero_vs_illusion_and_death_remnant() {
+    // 1. Aghanim's Shard: killing real enemy hero within 400u refunds 1 Fire Remnant charge;
+    //    killing enemy illusion (TB Conjure Image) refunds 0 charges!
+    let (mut s, [ember, tb]) = TestServer::arena([
+        Seat::rad(HeroId::EMBER_SPIRIT)
+            .level(12)
+            .learn(Ab::FIRE_REMNANT, 2)
+            .shard(),
+        Seat::dire(HeroId::TERRORBLADE)
+            .east(250)
+            .level(7)
+            .learn(Ab::CONJURE_IMAGE, 4),
+    ])
+    .passive()
+    .build();
+    for _ in 0..3 {
+        s.hero(ember)
+            .cast_on(Ab::FIRE_REMNANT, arena_east(50))
+            .until_cast();
+        s.advance(0.6.s());
+    }
+    s.observe(ember)
+        .ability(Ab::FIRE_REMNANT)
+        .charges
+        .assert_eq(0);
+
+    // Spawn single TB illusion, kill it -> 0 charges refunded!
+    s.hero(tb).cast(Ab::CONJURE_IMAGE).until_cast();
+    s.advance(200.ms());
+    let illu = s.illusion(tb, 0);
+    s.unit(illu).at(arena_east(150)).hold();
+    s.hero(ember).destroy(illu);
+    s.wait_death(illu);
+    s.advance(100.ms());
+    s.observe(ember)
+        .ability(Ab::FIRE_REMNANT)
+        .charges
+        .assert_eq(0);
+
+    // Kill real enemy TB within 400u -> 1 charge refunded!
+    s.hero(tb).suicide();
+    s.wait_death(tb);
+    s.advance(100.ms());
+    s.observe(ember)
+        .ability(Ab::FIRE_REMNANT)
+        .charges
+        .assert_eq(1);
+
+    // 2. Shard drops a Fire Remnant on Ember's death -> respawned Ember can Activate back to death spot!
+    //    Fountain -> ARENA_WEST is ~11000u (~8.5s dash at 1300 u/s), so advance 10.5s!
+    let (mut s2, [ember2, _sven2]) = ember_passive_vs_sven(12, &[(Ab::FIRE_REMNANT, 2)], 1200);
+    s2.hero(ember2).shard();
+    s2.advance(100.ms());
+    s2.hero(ember2).suicide();
+    s2.wait_death(ember2);
+    s2.hero(ember2).respawn();
+    s2.advance(0.5.s());
+    s2.hero(ember2).set_vitals(None, Some(300));
+    s2.hero(ember2)
+        .cast_on(Ab::ACTIVATE_FIRE_REMNANT, ARENA_WEST)
+        .until_cast();
+    s2.advance(10.5.s());
+    s2.observe(ember2).pos.assert_within(
+        ARENA_WEST,
+        Interval::data(
+            "Respawned Ember activates Shard death remnant back to ARENA_WEST",
+            fx(0)..=fx(80),
+        ),
+    );
+    let _ = (Ef::FIRE_REMNANT_DASH, offset(ARENA_WEST, 0, 0));
+}
