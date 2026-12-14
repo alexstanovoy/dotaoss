@@ -1,7 +1,7 @@
 //! Glyph of Fortification and Scan E2E tests (verified against Dota 2 7.42a).
 
 use dotaoss_client::IssuedOrder;
-use dotaoss_client::order_legality::{UnknownReason, Verdict, scan_legality};
+use dotaoss_core::admission::{UnknownReason, Verdict, scan_legality};
 use dotaoss_core::{DOTA_ID, fountain_landing_aim, map_of, order_on_map, rules};
 use dotaoss_proto::{
     AbilityId as Ab, DamageKind, EffectId as Ef, EventKind, Fixed, HeroId, ItemId, Order,
@@ -331,9 +331,15 @@ fn scan_charges_schedule_shared_pool_dead_caster_spam_clamping_refresh_and_legal
         .build();
     let spot = Vec2::from_ints(8000, 8000);
     let check_parity = |s: &TestServer, seat, team: Team, want: Verdict| {
-        let client = scan_legality(s.session(seat).scan(team).as_ref());
+        let client = scan_legality(s.session(seat).scan_state(team));
+        let via_facts = s
+            .session(seat)
+            .admission_facts()
+            .expect("admission facts")
+            .admit(None, Order::Scan { at: spot }, false);
         let server = s.server_admission(seat, None, Order::Scan { at: spot }, false);
         assert_eq!(client, want);
+        assert_eq!(via_facts, want);
         match (client, server) {
             (Verdict::Legal, Ok(())) => {}
             (Verdict::Illegal(r1), Err(r2)) => assert_eq!(r1, r2),

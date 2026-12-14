@@ -1,8 +1,7 @@
 //! Private Madstone and crafting offers folded from events.
 
 use dotaoss_proto::{
-    EventKind, ItemView, MAX_SEATS, NeutralCraftingView, NeutralEquipmentView, SlotId, Team,
-    WorldView,
+    EventKind, MAX_SEATS, NeutralCraftingView, NeutralEquipmentView, SlotId, Team, WorldView,
 };
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -71,31 +70,7 @@ pub(crate) fn neutral_in_view(view: &WorldView, slot: SlotId) -> Option<NeutralE
 }
 
 /// Represents the equipped artifact in the inventory slot API.
-pub fn neutral_as_item(eq: NeutralEquipmentView, owner: SlotId) -> Option<ItemView> {
-    let def = dotaoss_core::item_def(eq.artifact)?;
-    Some(ItemView {
-        alternate_action: None,
-        id: eq.artifact,
-        // When the equipped Gris-Gris is used its only charge removes the artifact.
-        // The accumulated gold is a modifier counter, never an item charge.
-        charges: (eq.artifact == dotaoss_proto::ItemId::GRISGRIS).then_some(1),
-        cooldown_left: eq.cooldown_left,
-        mute_left: 0,
-        mode: None,
-        mana_cost: eq.mana_cost.unwrap_or(def.mana_cost),
-        range: def.cast_range,
-        aim: def.aim,
-        owner,
-        selling: eq.mana_cost.map(|_| false),
-        dispenser: None,
-        locked: eq.mana_cost.map(|_| false),
-        disassembly: None,
-        rune: None,
-        expires_in: None,
-        level: 1,
-        sell_price: None,
-    })
-}
+pub use dotaoss_core::admission::neutral_as_item;
 
 pub(crate) fn restated(event: &EventKind) -> bool {
     matches!(event, EventKind::NeutralCrafting(_))
@@ -105,11 +80,8 @@ pub(crate) fn restated(event: &EventKind) -> bool {
 mod tests {
     use dotaoss_proto::{EventKind, ItemId, NeutralCraftingView, NeutralEnchantmentView, SlotId};
 
-    use crate::{
-        ClientSession, MatchStatic, SessionOptions,
-        order_legality::{UnknownReason, Verdict},
-        session::tests::test_match_info,
-    };
+    use crate::{ClientSession, MatchStatic, SessionOptions, session::tests::test_match_info};
+    use dotaoss_core::admission::{UnknownReason, Verdict};
 
     #[test]
     fn can_craft_neutral_before_first_snapshot_is_unknown_even_after_crafting_event() {

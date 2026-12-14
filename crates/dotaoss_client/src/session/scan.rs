@@ -63,6 +63,27 @@ impl ScanFacts {
             },
         })
     }
+
+    /// Allocation-free Scan summary (`Copy`) for order admission.
+    pub(crate) fn state_of(
+        &self,
+        team: Team,
+        schedule: Schedule,
+        game_tick: u32,
+    ) -> Option<dotaoss_core::admission::ScanState> {
+        let index = side_index(team)?;
+        Some(match &self.told[index] {
+            Some(side) => {
+                let mut ledger = side.ledger;
+                ledger.catch_up(game_tick);
+                dotaoss_core::admission::ScanState::new(ledger, side.radars.len())
+            }
+            None => dotaoss_core::admission::ScanState::new(
+                ScanLedger::untouched(schedule, game_tick),
+                0,
+            ),
+        })
+    }
 }
 
 /// Whether the stream of `viewer` tells of the Scan of `team`: a player's own side's alone, a

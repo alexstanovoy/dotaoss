@@ -1,6 +1,6 @@
 //! Behavioral parity tests (wave 1: hero/neutral/item interactions; wave 2: vision, fog, replay).
 
-use dotaoss_client::order_legality::Verdict;
+use dotaoss_core::admission::Verdict;
 use dotaoss_core::{
     CampKind, DOTA_ID, NeutralAbility, NeutralKind, ROSHAN_DAY_PIT, ability_def, effect_def,
     item_by_key, map_of,

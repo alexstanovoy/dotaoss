@@ -31,6 +31,8 @@ pub struct MatchGeometry {
     opaque_cells: Vec<(u16, u16)>,
     terrain: Vec<u8>,
     catalogue: Catalogue,
+    cheats: bool,
+    neutral_items: bool,
 }
 
 impl MatchGeometry {
@@ -66,6 +68,8 @@ impl MatchGeometry {
             opaque_cells: info.opaque_cells.clone(),
             terrain: decode_terrain(info),
             catalogue,
+            cheats: info.cheats,
+            neutral_items: info.neutral_items,
         }))
     }
 
@@ -120,6 +124,16 @@ impl MatchGeometry {
 
     pub const fn catalogue(&self) -> Catalogue {
         self.catalogue
+    }
+
+    /// Whether the match honors cheat orders.
+    pub const fn cheats(&self) -> bool {
+        self.cheats
+    }
+
+    /// Whether neutral-item drops and crafting are enabled in this match.
+    pub const fn neutral_items(&self) -> bool {
+        self.neutral_items
     }
 }
 

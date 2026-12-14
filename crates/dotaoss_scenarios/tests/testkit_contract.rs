@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use dotaoss_client::IssuedOrder;
-use dotaoss_client::order_legality::Verdict;
+use dotaoss_core::admission::Verdict;
 use dotaoss_core::{NeutralKind, Talent, item_by_key};
 use dotaoss_proto::{
     AbilityId, AbilitySlot, Cheat, ControlKind, CreepTier, DamageKind, DemoUnit, EffectId,

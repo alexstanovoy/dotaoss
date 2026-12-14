@@ -1,6 +1,6 @@
 //! Causal, protocol-only E2E tests for Alchemist.
 
-use dotaoss_client::order_legality::Verdict;
+use dotaoss_core::admission::Verdict;
 use dotaoss_proto::{
     AbilityId as Ab, DamageKind, EffectId as Ef, HeroId, ItemId, ModifierSpec, Order, RejectReason,
     RuneKind, StatusFlags, TalentSlot, Target, Team,

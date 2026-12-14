@@ -1,6 +1,6 @@
 //! Client-vs-server wire order-legality parity suite.
 
-use dotaoss_client::order_legality::{UnknownReason, Verdict};
+use dotaoss_core::admission::{UnknownReason, Verdict};
 use dotaoss_core::{DEMO_ID, DOTA_ID, HEROES, fountain_pos, map_of, rules::DEMO_LANE_CORNERS};
 use dotaoss_proto::{
     AbilityId, AbilitySlot, Cheat, ControlKind, EffectId, HERO_ITEM_SLOTS, HeroId, ItemId,

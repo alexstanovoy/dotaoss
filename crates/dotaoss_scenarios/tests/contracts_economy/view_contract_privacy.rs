@@ -5,7 +5,7 @@
 
 use std::time::Duration;
 
-use dotaoss_client::order_legality::{OrderContext, UnknownReason, Verdict};
+use dotaoss_core::admission::{Facts, UnknownReason, Verdict};
 use dotaoss_core::projection::SideProjector;
 use dotaoss_core::{DOTA_ID, NeutralKind, RuneSpotKind, map_of, rules};
 use dotaoss_proto::{
@@ -1736,7 +1736,7 @@ fn legality_parity_returning_astral_spirit_and_pudge_swallow_hide() {
     let mut sess = s.session(et).clone();
     sess.ingest(ServerMsg::Snapshot { view }, &mut ()).unwrap();
     let sw_v = sess.current().unwrap();
-    let ctx = OrderContext::new(
+    let ctx = Facts::new(
         sw_v,
         sw_v.player(SlotId(et.index() as u8)).unwrap(),
         map_of(DOTA_ID),
@@ -1745,7 +1745,7 @@ fn legality_parity_returning_astral_spirit_and_pudge_swallow_hide() {
         true,
     );
     assert_eq!(
-        ctx.check(None, mv, false),
+        ctx.admit(None, mv, false),
         Verdict::Unknown(UnknownReason::HiddenState)
     );
 }

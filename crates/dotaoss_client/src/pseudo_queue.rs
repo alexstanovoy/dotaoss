@@ -3,13 +3,34 @@
 //! Exact for next-tick orders. Delayed input may meet a different cast; rejections and
 //! subsequent observations reconcile the record. Shift queues are told by UnitView instead.
 
+use dotaoss_core::admission::{Facts, UnknownReason, Verdict, admit, cast_def};
 use dotaoss_core::{order_halts as is_halt, order_is_cast as is_cast, rules::MAX_QUEUED_ORDERS};
 use dotaoss_proto::{
-    AbilityId, CastView, EntityId, ItemId, ItemSlot, ItemView, Order, StatusFlags, UnitView,
+    AbilityId, CastView, EntityId, ItemSlot, ItemView, Order, RejectReason, StatusFlags, UnitView,
 };
 
-use super::reservations::{item_in, order_mana_is_affordable_with_neutral};
+use crate::reservations::order_mana_is_affordable_with_neutral;
 use crate::{ControlledUnit, IssuedOrder};
+
+/// Adds complete, next-tick issued-order evidence for the selected body's pseudo-queue.
+/// Do not supply a ledger if input delay or another controller could make it incomplete.
+pub fn check_with_ledger(
+    facts: &Facts<'_>,
+    unit: Option<EntityId>,
+    order: Order,
+    queue: bool,
+    owed: &OwedOrders,
+) -> Verdict {
+    let verdict = admit(facts, unit, order, queue);
+    if verdict != Verdict::Unknown(UnknownReason::QueueState) {
+        return verdict;
+    }
+    if !queue && is_cast(order) && owed.casts_waiting() && owed.len() >= MAX_QUEUED_ORDERS {
+        Verdict::Illegal(RejectReason::QueueFull)
+    } else {
+        verdict
+    }
+}
 
 /// One order a body owes: its sequence, the order, and the cast point it shows once it is
 /// taken up, if it shows one.
@@ -351,54 +372,17 @@ const fn has_status(unit: &UnitView, flag: u32) -> bool {
     unit.statuses.bits & flag != 0
 }
 
-/// The ability or item definition a cast or use names on `body`.
-pub(super) fn cast_def(body: &UnitView, neutral: Option<ItemId>, order: Order) -> Option<CastDef> {
-    match order {
-        Order::Cast { slot, .. } => {
-            let id = body.abilities.get(usize::from(slot.0))?.id;
-            dotaoss_core::ability_def(id).map(|def| CastDef {
-                ability: Some(id),
-                immediate: def.immediate(),
-                ignores_channel: def.ignores_channel(),
-                point: def.point,
-            })
-        }
-        Order::Use { slot, .. } => {
-            let id = if slot == ItemSlot::NEUTRAL {
-                neutral?
-            } else {
-                item_in(body, slot)?.id
-            };
-            dotaoss_core::item_def(id).map(|def| CastDef {
-                ability: None,
-                immediate: def.immediate,
-                ignores_channel: def.ignores_channel,
-                point: def.point,
-            })
-        }
-        _ => None,
-    }
-}
-
-#[derive(Clone, Copy)]
-pub(super) struct CastDef {
-    ability: Option<AbilityId>,
-    pub(super) immediate: bool,
-    ignores_channel: bool,
-    point: u32,
-}
-
 #[cfg(test)]
-pub(super) mod tests {
+pub(crate) mod tests {
     use super::*;
-    use crate::order_legality::reservations::{
-        Reservations, item_in_with_neutral, order_mana_is_affordable_with_neutral,
-    };
+    use crate::reservations::{Reservations, order_mana_is_affordable_with_neutral};
+    use dotaoss_core::admission::item_in_with_neutral;
     use dotaoss_proto::{
-        AbilityView, Aim, Angle, Attributes, Fixed, HeroId, SlotId, Target, Team, UnitKind, Vec2,
+        AbilitySlot, AbilityView, Aim, Angle, Attributes, Fixed, HeroId, ItemSlot, SlotId, Target,
+        Team, UnitKind, Vec2,
     };
 
-    pub(in crate::order_legality) fn dummy_body(mana: i32, casting: bool) -> UnitView {
+    pub(crate) fn dummy_body(mana: i32, casting: bool) -> UnitView {
         UnitView {
             activity: Default::default(),
             objective_ready: None,
@@ -634,5 +618,52 @@ pub(super) mod tests {
         assert!(queue.waits(11), "summon order tracked independently");
         assert_eq!(queue.owed(ControlledUnit::Courier).len(), 1);
         assert_eq!(queue.owed(ControlledUnit::Unit(summon.id)).len(), 1);
+    }
+
+    #[test]
+    fn ledger_replaces_same_tick_orders_and_forgets_rejections() {
+        let mut unit = crate::session::tests::unit_row(1, UnitKind::Hero, 600);
+        unit.abilities.push(AbilityView {
+            alternate_action: None,
+            enabled: None,
+            visible: true,
+            id: AbilityId::MEAT_HOOK,
+            level: Some(1),
+            max_level: 4,
+            cooldown_left: 0,
+            mana_cost: Some(50),
+            range: Some(200),
+            aim: Aim::Own,
+            passive: false,
+            on: false,
+            learnable: None,
+            charges: 0,
+            charge_restore_left: 0,
+            courier_role: None,
+        });
+        unit.cast = Some(CastView {
+            ability: Some(AbilityId::MEAT_HOOK),
+            goes_off_in: 10,
+        });
+        let cast = IssuedOrder::hero(Order::Cast {
+            slot: AbilitySlot(0),
+            target: Target::Pos(unit.pos),
+        });
+        let mut ledger = PseudoQueue::default();
+        ledger.observe(Some(&unit), None);
+        ledger.give(1, cast, 10, &unit);
+        ledger.give(2, cast, 10, &unit);
+        assert!(
+            !ledger.waits(1),
+            "same-tick replacement must roll back the earlier issue"
+        );
+        assert!(ledger.waits(2));
+        assert_eq!(ledger.owed(ControlledUnit::Hero).len(), 1);
+        ledger.reject(2);
+        assert!(ledger.owed(ControlledUnit::Hero).is_empty());
+        ledger.give(3, cast, 11, &unit);
+        unit.hp = 0;
+        ledger.observe(Some(&unit), None);
+        assert!(!ledger.waits(3), "death clears the previous body's debt");
     }
 }

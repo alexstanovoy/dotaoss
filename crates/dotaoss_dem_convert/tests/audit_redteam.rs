@@ -12,9 +12,9 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use dotadem::{FieldOp, Handle};
-use dotaoss_client::order_legality::{OrderContext, UnknownReason, Verdict};
 use dotaoss_client::{ClientSession, MatchStatic, SessionOptions};
 use dotaoss_core::Catalogue;
+use dotaoss_core::admission::{Facts, UnknownReason, Verdict};
 use dotaoss_core::projection::SideProjector;
 use dotaoss_dem_convert::{ConvertOptions, convert_reader};
 use dotaoss_proto::{
@@ -1462,7 +1462,7 @@ fn red_dormant_monkey_king_wukong_soldiers_must_not_appear_as_live_units() {
 
 /// BUG-04 [P1]: Vengeful Spirit Aghanim's Scepter Vengeance Illusion carries
 /// `modifier_vengefulspirit_hybrid_special` in Dota 7.42a, which is not mapped to
-/// `EffectId::VENGEANCE_HYBRID`, causing `dotaoss_client::order_legality` to reject every spell
+/// `EffectId::VENGEANCE_HYBRID`, causing `dotaoss_core::admission` to reject every spell
 /// cast on the Aghs illusion as `Illegal(NotCastable)`.
 #[test]
 fn red_vengeful_spirit_aghs_hybrid_illusion_must_emit_vengeance_hybrid_effect() {
@@ -1534,7 +1534,7 @@ fn red_vengeful_spirit_aghs_hybrid_illusion_must_emit_vengeance_hybrid_effect() 
         .find(|u| u.team == Team::Dire)
         .expect("Dire target");
     let map = dotaoss_core::map_of(dotaoss_core::DOTA_ID);
-    let ctx = OrderContext::new(
+    let ctx = Facts::new(
         view,
         player,
         map,
@@ -1684,7 +1684,7 @@ fn red_synthesize_attribute_bonus_must_not_emit_illegal_order_without_skill_poin
     let prev = &replay.snapshots[0];
     let player = prev.player(SlotId(0)).expect("Radiant player");
     let map = dotaoss_core::map_of(dotaoss_core::DOTA_ID);
-    let ctx = OrderContext::new(
+    let ctx = Facts::new(
         prev,
         player,
         map,
@@ -2307,7 +2307,7 @@ fn red_rubick_stolen_tempest_double_is_clone_not_illusion_and_can_cast() {
         .find(|u| u.team == Team::Dire)
         .expect("Dire target");
     let map = dotaoss_core::map_of(dotaoss_core::DOTA_ID);
-    let ctx = OrderContext::new(
+    let ctx = Facts::new(
         view,
         player,
         map,

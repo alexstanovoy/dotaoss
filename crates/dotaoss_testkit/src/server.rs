@@ -6,10 +6,10 @@ use std::rc::Rc;
 use std::time::Duration;
 
 #[cfg(feature = "parity")]
-use dotaoss_client::order_legality::Verdict;
-#[cfg(feature = "parity")]
 use dotaoss_client::{AckPolicy, ClientSession, IssuedOrder, MatchStatic, SessionOptions};
 use dotaoss_core::NeutralKind;
+#[cfg(feature = "parity")]
+use dotaoss_core::admission::Verdict;
 use dotaoss_core::rules::MatchSchedule;
 use dotaoss_proto::{
     AbilityId, Cheat, CreepSide, DraftedKit, EffectId, EntityId, EventKind, Fixed, Heard, HeroId,
@@ -1820,9 +1820,9 @@ impl TestServer {
         let idx = seat.index();
         let verdict = self.sessions[idx]
             .session()
-            .order_context()
-            .expect("OrderContext")
-            .check(unit, order, queue);
+            .admission_facts()
+            .expect("Facts")
+            .admit(unit, order, queue);
         let admitted = self.server_admission(seat, unit, order, queue);
         let bad = match verdict {
             Verdict::Legal if admitted.is_err() => Some("Verdict::Legal but wire rejected"),

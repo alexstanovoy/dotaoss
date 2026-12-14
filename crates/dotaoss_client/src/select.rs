@@ -5,12 +5,12 @@ use crate::{ClientSession, IssuedOrder};
 
 /// Living bodies controlled by this seat, in snapshot order.
 pub fn driven(session: &ClientSession) -> impl Iterator<Item = &UnitView> {
-    session.order_context().into_iter().flat_map(|context| {
-        context
+    session.admission_facts().into_iter().flat_map(|facts| {
+        facts
             .view
             .units
             .iter()
-            .filter(move |unit| unit.hp > 0 && context.controls(unit))
+            .filter(move |unit| unit.hp > 0 && facts.controls(unit))
     })
 }
 

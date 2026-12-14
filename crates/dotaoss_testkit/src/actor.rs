@@ -6,7 +6,7 @@ use std::rc::{Rc, Weak};
 use std::time::Duration;
 
 #[cfg(feature = "parity")]
-use dotaoss_client::order_legality::Verdict;
+use dotaoss_core::admission::Verdict;
 use dotaoss_proto::{
     AbilityId, AbilitySlot, Cheat, ControlKind, DamageKind, DemoUnit, EffectId, EntityId,
     EventKind, Fixed, FlightEnd, HeroId, Inflictor, ItemId, ItemSlot, ModifierSpec, Order,
@@ -722,9 +722,9 @@ impl<'a> ActorCmd<'a> {
         self.server.note_raw_read(|| "client order legality".into());
         let verdict = self.server.sessions[self.seat.index()]
             .session()
-            .order_context()
-            .expect("OrderContext")
-            .check(uid, order, false);
+            .admission_facts()
+            .expect("Facts")
+            .admit(uid, order, false);
         let outcome = self.try_order(order);
         match verdict {
             Verdict::Legal => assert!(

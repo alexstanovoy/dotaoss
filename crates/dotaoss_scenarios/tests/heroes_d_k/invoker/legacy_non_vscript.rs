@@ -7,7 +7,7 @@
 //! `assert_order_parity`, `wtf`, `step_orders_raw`) that are outside `ScenarioRecorder`'s
 //! VScript exporter; they run in `dotaoss` tests to keep 100% legacy coverage intact.
 
-use dotaoss_client::order_legality::Verdict;
+use dotaoss_core::admission::Verdict;
 use dotaoss_core::{NeutralKind, SCEPTER_ITEM, SHARD_ITEM, rules};
 use dotaoss_proto::game_limits::MAX_ABILITY_SLOTS;
 use dotaoss_proto::{

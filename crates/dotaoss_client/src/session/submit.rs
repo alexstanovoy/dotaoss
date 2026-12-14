@@ -1,9 +1,10 @@
 //! Check one request against a seat's view and commit it only after enqueue.
 use core::fmt;
 
+use dotaoss_core::admission::{PendingOrder, Verdict, admit};
 use dotaoss_proto::{Order, OutgoingOrder, RejectReason, Tick};
 
-use super::{ClientSession, IssuedOrder, Verdict};
+use super::{ClientSession, IssuedOrder};
 
 /// Maximum ticks an order's declared `seen` snapshot may lag behind the session's latest tick.
 pub const MAX_SEEN_LAG: u32 = dotaoss_proto::limits::MAX_ORDER_DELAY_TICKS;
@@ -108,6 +109,15 @@ impl ClientSession {
             .record(seq, order, crate::ends_body(self, order))
             .map_err(|_| IssueError::SeqExhausted)?;
         self.confirmations.record(seq, seen);
+        self.pending
+            .bind_hero(self.own_player().and_then(|player| player.unit));
+        self.pending.push(PendingOrder {
+            seq,
+            seen,
+            unit: order.unit,
+            order: order.order,
+            queue: order.queue,
+        });
         if matches!(order.order, Order::Use { .. }) && !order.waits() {
             let bodies = self.item_bodies();
             self.item_uses.bind(bodies);
@@ -136,15 +146,13 @@ impl ReadySeat<'_> {
     }
 
     /// Only a proven refusal prevents issuance. The host settles hidden facts, and
-    /// `Verdict::Unknown` preserves its exact [`crate::order_legality::UnknownReason`].
+    /// `Verdict::Unknown` preserves its exact [`dotaoss_core::admission::UnknownReason`].
     pub fn check(&self, command: &IssuedOrder) -> Result<Verdict, IssueError> {
-        let context = self.session.order_context().ok_or(IssueError::NoBaseline)?;
-        Ok(match command.order {
-            Order::Scan { .. } => crate::order_legality::scan_legality(
-                self.session.scan(self.session.team()).as_ref(),
-            ),
-            _ => context.check(command.unit, command.order, command.queue),
-        })
+        let facts = self
+            .session
+            .admission_facts()
+            .ok_or(IssueError::NoBaseline)?;
+        Ok(admit(&facts, command.unit, command.order, command.queue))
     }
 
     fn validate_seen(&self, seen: Tick) -> Result<(), IssueError> {

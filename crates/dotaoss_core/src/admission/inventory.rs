@@ -1,19 +1,21 @@
-use super::readiness::{copied_bag, has_bag, has_hero_bag, illusion};
-use super::{OrderContext, UnknownReason, Verdict, item_in};
-use dotaoss_proto::{ItemId, ItemSlot, ItemView, RejectReason, Target, UnitKind, UnitView};
+//! Inventory, stash, put, and take admission over snapshot views.
 
-use dotaoss_core::{
-    BAG_SLOTS,
-    control::{Act, observed_control},
-    in_stash,
+use dotaoss_proto::{
+    EntityId, ItemId, ItemSlot, ItemView, Kit, RejectReason, SlotId, Target, UnitKind, UnitView,
 };
+
+use crate::control::{Act, observed_control};
+use crate::{BAG_SLOTS, OrderItemFacts, ShopAccess, SwapConditions, in_stash};
+
+use super::readiness::{copied_bag, has_bag, has_hero_bag, illusion, item_in};
+use super::{Facts, UnknownReason, Verdict};
 
 fn stash(slot: ItemSlot) -> bool {
     in_stash(usize::from(slot.0))
 }
 
-fn facts(item: &ItemView) -> dotaoss_core::OrderItemFacts {
-    dotaoss_core::OrderItemFacts {
+fn item_facts(item: &ItemView) -> OrderItemFacts {
+    OrderItemFacts {
         id: item.id,
         owner: item.owner,
         rune: item.rune.is_some(),
@@ -22,7 +24,7 @@ fn facts(item: &ItemView) -> dotaoss_core::OrderItemFacts {
     }
 }
 
-impl OrderContext<'_> {
+impl Facts<'_> {
     pub(super) fn inventory<'a>(&'a self, body: &'a UnitView) -> InventoryContext<'a> {
         let shops = self.shop_access_for(body);
         let copied = self.copied_bag_for(body);
@@ -37,35 +39,32 @@ impl OrderContext<'_> {
         .copying(copied)
     }
 
-    pub(super) fn stash_ejection(
-        &self,
-        named: Option<dotaoss_proto::EntityId>,
-        slot: ItemSlot,
-    ) -> Verdict {
+    pub(super) fn stash_ejection(&self, named: Option<EntityId>, slot: ItemSlot) -> Verdict {
         if named.is_some_and(|named| self.player.unit != Some(named)) {
             return Verdict::Illegal(RejectReason::NotYourUnit);
         }
         let at = usize::from(slot.0);
-        if !dotaoss_core::in_stash(at) {
+        if !in_stash(at) {
             return Verdict::Illegal(RejectReason::NotInBag);
         }
         let Some(stash) = self.player.stash.as_deref() else {
             return Verdict::Unknown(UnknownReason::HiddenState);
         };
-        let held = stash
-            .get(at - dotaoss_core::BAG_SLOTS)
-            .and_then(|slot| slot.as_ref());
-        dotaoss_core::stash_ejection_refusal(at, held.map(facts)).into()
+        let held = stash.get(at - BAG_SLOTS).and_then(|slot| slot.as_ref());
+        crate::stash_ejection_refusal(at, held.map(item_facts)).into()
     }
 
     pub(super) fn put(&self, body: &UnitView, slot: ItemSlot, target: Target) -> Verdict {
         if !observed_control(body).allows(Act::Transfer) {
             return Verdict::Illegal(RejectReason::Disabled);
         }
-        if let Err(reason) = dotaoss_core::put_item_refusal(
+        if usize::from(slot.0) == dotaoss_proto::NEUTRAL_SLOT {
+            return Verdict::Illegal(RejectReason::ItemRestricted);
+        }
+        if let Err(reason) = crate::put_item_refusal(
             usize::from(slot.0),
             copied_bag(self.view, body),
-            item_in(body, slot).map(facts),
+            item_in(body, slot).map(item_facts),
         ) {
             return Verdict::Illegal(reason);
         }
@@ -79,8 +78,8 @@ impl OrderContext<'_> {
                 if !self.seen(id) {
                     return Verdict::Illegal(RejectReason::UnknownTarget);
                 }
-                let mark = self.unit(id);
-                dotaoss_core::put_recipient_refusal(
+                let mark = self.seen_unit(id);
+                crate::put_recipient_refusal(
                     id == body.id,
                     mark.is_some_and(|mark| mark.team == self.player.team),
                     mark.zip(item_in(body, slot))
@@ -92,7 +91,7 @@ impl OrderContext<'_> {
     }
 
     pub(super) fn receives(&self, body: &UnitView, item: ItemId) -> bool {
-        dotaoss_core::may_receive_item(
+        crate::may_receive_item(
             has_bag(body) && !copied_bag(self.view, body),
             has_hero_bag(body),
             item,
@@ -102,7 +101,7 @@ impl OrderContext<'_> {
     pub(super) fn receives_stack(&self, body: &UnitView, item: &ItemView) -> bool {
         self.receives(body, item.id)
             || (item.id == ItemId::RAPIER
-                && item.owner != dotaoss_proto::SlotId(u8::MAX)
+                && item.owner != SlotId(u8::MAX)
                 && has_bag(body)
                 && !copied_bag(self.view, body)
                 && body.kind == UnitKind::Courier
@@ -119,10 +118,10 @@ impl OrderContext<'_> {
         if !self.seen(id) {
             return Verdict::Illegal(RejectReason::UnknownTarget);
         }
-        dotaoss_core::take_refusal(
-            self.rune(id).is_some(),
+        crate::take_refusal(
+            self.seen_rune(id).is_some(),
             body.kind == UnitKind::Hero && !illusion(body),
-            self.loot(id)
+            self.seen_loot(id)
                 .is_some_and(|loot| self.receives(body, loot.item)),
         )
         .into()
@@ -138,8 +137,8 @@ pub struct InventoryContext<'a> {
     town_portal: Option<&'a Option<ItemView>>,
     copied: bool,
     stash: Option<&'a [Option<ItemView>]>,
-    owner: dotaoss_proto::SlotId,
-    shops: dotaoss_core::ShopAccess,
+    owner: SlotId,
+    shops: ShopAccess,
     seat_dead: bool,
     fallen_hero: bool,
     dead_sellable_slots: Option<u32>,
@@ -148,11 +147,12 @@ pub struct InventoryContext<'a> {
 
 impl<'a> InventoryContext<'a> {
     /// `seat_dead` describes the seat's hero, even when this selected unit is a living courier.
+    #[must_use]
     pub fn new(
         unit: &'a UnitView,
         stash: Option<&'a [Option<ItemView>]>,
-        owner: dotaoss_proto::SlotId,
-        shops: dotaoss_core::ShopAccess,
+        owner: SlotId,
+        shops: ShopAccess,
         seat_dead: bool,
     ) -> Self {
         Self {
@@ -185,9 +185,9 @@ impl<'a> InventoryContext<'a> {
     }
 
     pub(super) fn fallen(
-        kit: &'a dotaoss_proto::Kit,
+        kit: &'a Kit,
         stash: Option<&'a [Option<ItemView>]>,
-        owner: dotaoss_proto::SlotId,
+        owner: SlotId,
     ) -> Self {
         Self {
             items: &kit.items,
@@ -195,7 +195,7 @@ impl<'a> InventoryContext<'a> {
             copied: false,
             stash,
             owner,
-            shops: Default::default(),
+            shops: ShopAccess::default(),
             seat_dead: true,
             fallen_hero: true,
             dead_sellable_slots: Some(kit.sellable_slots),
@@ -219,19 +219,22 @@ impl<'a> InventoryContext<'a> {
 
     pub fn switch(&self, slot: ItemSlot) -> Verdict {
         let held = self.held(slot).map(|item| item.id);
-        dotaoss_core::switch_refusal(usize::from(slot.0), held, self.copied).into()
+        crate::switch_refusal(usize::from(slot.0), held, self.copied).into()
     }
 
     pub fn swap(&self, from: ItemSlot, to: ItemSlot) -> Verdict {
+        if from == ItemSlot::NEUTRAL || to == ItemSlot::NEUTRAL {
+            return Verdict::Illegal(RejectReason::ItemRestricted);
+        }
         if self.unknown_stash(from) || self.unknown_stash(to) {
             return Verdict::Unknown(UnknownReason::HiddenState);
         }
-        dotaoss_core::swap_refusal(
+        crate::swap_refusal(
             usize::from(from.0),
             usize::from(to.0),
-            self.held(from).map(facts),
-            self.held(to).map(facts),
-            dotaoss_core::SwapConditions {
+            self.held(from).map(item_facts),
+            self.held(to).map(item_facts),
+            SwapConditions {
                 copied: self.copied,
                 stash_slots: self.stash.map_or(0, <[Option<ItemView>]>::len),
                 stash_access: self.respawning || self.shops.base,
@@ -242,6 +245,9 @@ impl<'a> InventoryContext<'a> {
     }
 
     pub fn sell(&self, slot: ItemSlot) -> Verdict {
+        if slot == ItemSlot::NEUTRAL {
+            return Verdict::Illegal(RejectReason::ItemRestricted);
+        }
         if self.unknown_stash(slot) {
             return Verdict::Unknown(UnknownReason::HiddenState);
         }
@@ -251,17 +257,17 @@ impl<'a> InventoryContext<'a> {
         let at_shop = self.shops.base
             || self.shops.secret
             || (self.fallen_hero && self.dead_sellable_slots.is_some_and(bit_sellable));
-        let checked: Verdict = dotaoss_core::sale_refusal(
+        let checked: Verdict = crate::sale_refusal(
             usize::from(slot.0),
             self.copied,
-            held.map(facts),
+            held.map(item_facts),
             self.owner,
             at_shop,
         )
         .into();
         let refund_unknown = checked == Verdict::Illegal(RejectReason::Unsellable)
             && held
-                .and_then(|item| dotaoss_core::item_def(item.id))
+                .and_then(|item| crate::item_def(item.id))
                 .is_some_and(|def| def.limits.initially_sellable);
         let charge_unknown = checked.is_legal()
             && held.is_some_and(|item| item.charges.is_some_and(|count| count > 0));
@@ -285,11 +291,14 @@ impl<'a> InventoryContext<'a> {
     }
 
     pub fn disassemble(&self, slot: ItemSlot) -> Verdict {
+        if slot == ItemSlot::NEUTRAL {
+            return Verdict::Illegal(RejectReason::ItemRestricted);
+        }
         let owned = self.owned_physical(slot);
         if !owned.is_legal() {
             return owned;
         }
-        dotaoss_core::disassembly_refusal(
+        crate::disassembly_refusal(
             stash(slot),
             self.seat_dead,
             self.shops.base,
@@ -317,10 +326,10 @@ impl<'a> InventoryContext<'a> {
         if self.unknown_stash(slot) {
             return Verdict::Unknown(UnknownReason::HiddenState);
         }
-        dotaoss_core::owned_item(
+        crate::owned_item(
             usize::from(slot.0),
             self.copied,
-            self.held(slot).map(facts),
+            self.held(slot).map(item_facts),
             self.owner,
         )
         .map(|_| ())

@@ -444,7 +444,7 @@ const fn is_standing(order: Order) -> bool {
     )
 }
 
-pub(crate) use crate::order_legality::item_in;
+pub(crate) use dotaoss_core::admission::item_in;
 
 /// Whether an order ends its body's standing move or attack by
 /// [`dotaoss_core::ends_standing_order`], reading the ability or item in the slot
@@ -547,7 +547,7 @@ mod tests {
 
     #[test]
     fn explicit_hero_item_orders_use_the_same_reported_waits_and_body_as_implicit_orders() {
-        use crate::order_legality::{Verdict, item_readiness};
+        use dotaoss_core::admission::{Verdict, item_readiness};
         use dotaoss_proto::RejectReason;
         let mut session = crate::ClientSession::seat(
             crate::MatchStatic::new(&crate::session::tests::test_match_info()).unwrap(),

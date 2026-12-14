@@ -11,9 +11,9 @@ use dotaoss_proto::{
     TalentSlot, Target, Team, UnitKind, UnitView, Vec2,
 };
 
-pub use crate::order_legality::Verdict as OrderLegality;
-use crate::order_legality::{OrderContext, UnknownReason, item_readiness, scan_legality};
 use crate::{ClientSession, IssuedOrder};
+pub use dotaoss_core::admission::Verdict as OrderLegality;
+use dotaoss_core::admission::{Facts, UnknownReason, admit, item_readiness};
 
 pub const CANDIDATE_SCHEMA_VERSION: u32 = 1;
 /// Allow a fallen hero in addition to all bodies the snapshot can carry.
@@ -157,8 +157,7 @@ pub struct ResolvedCandidate {
 }
 
 pub struct SeatCandidateTable<'a> {
-    context: OrderContext<'a>,
-    neutral_enabled: bool,
+    context: Facts<'a>,
     schema_version: u32,
     descriptor_digest: u64,
     seat: SlotId,
@@ -194,19 +193,23 @@ impl<'a> SeatCandidateTable<'a> {
         {
             return None;
         }
-        let context = OrderContext::new(
+        let context = Facts::new(
             view,
             player,
             session.map(),
             session.statics().metadata().rules,
             session.statics().catalogue(),
             session.statics().metadata().cheats,
+        )
+        .with_scan(session.scan_state(player.team))
+        .with_neutral(
+            session.statics().metadata().neutral_items,
+            session.my_neutral_crafting(),
         );
         if !context.bounded() {
             return None;
         }
-        let neutral_enabled = session.statics().metadata().neutral_items;
-        let controlled_bodies = bodies(&context, neutral_enabled, session.own_courier());
+        let controlled_bodies = bodies(&context, session.own_courier());
         assert!(controlled_bodies.len() <= MAX_CONTROLLED_BODIES);
         let active_body = match active {
             Some(id) => Some(
@@ -223,7 +226,6 @@ impl<'a> SeatCandidateTable<'a> {
         let seat_actions = seat_actions(session, &context);
         Some(Self {
             context,
-            neutral_enabled,
             schema_version: CANDIDATE_SCHEMA_VERSION,
             descriptor_digest: descriptor_digest(),
             seat,
@@ -329,7 +331,7 @@ impl<'a> SeatCandidateTable<'a> {
             CandidateOrder::Glyph => self.seat_actions.glyph,
             CandidateOrder::Scan(_) => self.seat_actions.scan,
             CandidateOrder::CraftNeutral(index) => self.seat_actions.neutral_craft[index].legality,
-            _ => check(&self.context, self.neutral_enabled, issued),
+            _ => check(&self.context, issued),
         };
         Some(ResolvedCandidate { issued, legality })
     }
@@ -434,16 +436,12 @@ fn has_effect(unit: &UnitView, effect: EffectId) -> bool {
     unit.effects.iter().any(|row| row.id == effect)
 }
 
-fn bodies(
-    context: &OrderContext<'_>,
-    neutral_enabled: bool,
-    courier: Option<&UnitView>,
-) -> Vec<BodyCandidate> {
+fn bodies(context: &Facts<'_>, courier: Option<&UnitView>) -> Vec<BodyCandidate> {
     let main = context.player.unit;
     let mut bodies = Vec::new();
     if let Some(id) = main {
         if let Some(hero) = context.view.unit(id) {
-            bodies.push(live_body(context, hero, neutral_enabled));
+            bodies.push(live_body(context, hero));
         } else if let Some(kit) = &context.player.kit {
             let neutral = kit
                 .neutral
@@ -461,7 +459,6 @@ fn bodies(
                     scroll: kit.town_portal.as_ref(),
                     neutral: neutral.as_ref(),
                 },
-                neutral_enabled,
             ));
         }
     }
@@ -470,7 +467,7 @@ fn bodies(
         context.controls(unit) && Some(unit.id) != main && !scripted_illusion(unit)
     };
     if let Some(unit) = courier.filter(owned) {
-        bodies.push(live_body(context, unit, neutral_enabled));
+        bodies.push(live_body(context, unit));
     }
     bodies.extend(
         context
@@ -479,7 +476,7 @@ fn bodies(
             .iter()
             .filter(owned)
             .filter(|unit| Some(unit.id) != courier_id)
-            .map(|unit| live_body(context, unit, neutral_enabled)),
+            .map(|unit| live_body(context, unit)),
     );
     bodies
 }
@@ -518,7 +515,7 @@ impl<'a> BodyKit<'a> {
     }
 }
 
-fn live_body(context: &OrderContext<'_>, unit: &UnitView, neutral_enabled: bool) -> BodyCandidate {
+fn live_body(context: &Facts<'_>, unit: &UnitView) -> BodyCandidate {
     let named = (Some(unit.id) != context.player.unit).then_some(unit.id);
     let neutral = unit
         .neutral
@@ -536,16 +533,10 @@ fn live_body(context: &OrderContext<'_>, unit: &UnitView, neutral_enabled: bool)
             scroll: unit.town_portal.as_ref(),
             neutral: neutral.as_ref(),
         },
-        neutral_enabled,
     )
 }
 
-fn body_row(
-    context: &OrderContext<'_>,
-    unit: Option<EntityId>,
-    kit: BodyKit<'_>,
-    neutral_enabled: bool,
-) -> BodyCandidate {
+fn body_row(context: &Facts<'_>, unit: Option<EntityId>, kit: BodyKit<'_>) -> BodyCandidate {
     let index = context
         .view
         .units
@@ -562,7 +553,6 @@ fn body_row(
     let check_order = |order| {
         check(
             context,
-            neutral_enabled,
             IssuedOrder {
                 unit,
                 order,
@@ -674,23 +664,16 @@ fn default_target(
     }
 }
 
-fn check(context: &OrderContext<'_>, neutral_enabled: bool, issued: IssuedOrder) -> OrderLegality {
-    if let Order::Use {
-        slot: ItemSlot::NEUTRAL,
-        target,
-    } = issued.order
-    {
-        return context.check_use_neutral(neutral_enabled, issued.unit, target, issued.queue);
-    }
-    context.check_bounded(issued.unit, issued.order, issued.queue)
+fn check(context: &Facts<'_>, issued: IssuedOrder) -> OrderLegality {
+    admit(context, issued.unit, issued.order, issued.queue)
 }
 
-fn shop_masks(context: &OrderContext<'_>) -> (ShopMask, ShopMask) {
+fn shop_masks(context: &Facts<'_>) -> (ShopMask, ShopMask) {
     let mut legal = [0; SHOP_BANK / 8];
     let mut unknown = [0; SHOP_BANK / 8];
     // Root recipes and quickbuy components use the same Buy order.
     for (index, &item) in shop_bank_items().iter().enumerate() {
-        match context.check_bounded(None, Order::Buy { item }, false) {
+        match admit(context, None, Order::Buy { item }, false) {
             OrderLegality::Legal => legal[index / 8] |= 1 << (index % 8),
             OrderLegality::Unknown(_) => unknown[index / 8] |= 1 << (index % 8),
             OrderLegality::Illegal(_) => (),
@@ -707,9 +690,9 @@ fn learn_order(choice: LearnChoice) -> Order {
     }
 }
 
-fn learning(context: &OrderContext<'_>, main: Option<&BodyCandidate>) -> Vec<LearnCandidate> {
+fn learning(context: &Facts<'_>, main: Option<&BodyCandidate>) -> Vec<LearnCandidate> {
     let mut rows = Vec::new();
-    let check = |choice| context.check_bounded(None, learn_order(choice), false);
+    let check = |choice| admit(context, None, learn_order(choice), false);
     if let Some(body) = main.filter(|body| Some(body.id) == context.player.unit) {
         let projected = context
             .view
@@ -752,7 +735,7 @@ fn learning(context: &OrderContext<'_>, main: Option<&BodyCandidate>) -> Vec<Lea
     rows
 }
 
-fn seat_actions(session: &ClientSession, context: &OrderContext<'_>) -> SeatActions {
+fn seat_actions(session: &ClientSession, context: &Facts<'_>) -> SeatActions {
     let mut neutral_craft = Vec::new();
     if let Some((_, artifacts, enchantments)) = session.my_neutral_offer() {
         for (artifact_index, &artifact) in artifacts.iter().enumerate() {
@@ -769,9 +752,9 @@ fn seat_actions(session: &ClientSession, context: &OrderContext<'_>) -> SeatActi
         }
     }
     SeatActions {
-        buyback: context.check_bounded(None, Order::Buyback, false),
-        glyph: context.check_bounded(None, Order::Glyph, false),
-        scan: scan_legality(session.scan(context.player.team).as_ref()),
+        buyback: admit(context, None, Order::Buyback, false),
+        glyph: admit(context, None, Order::Glyph, false),
+        scan: admit(context, None, Order::Scan { at: Vec2::ZERO }, false),
         neutral_craft,
     }
 }

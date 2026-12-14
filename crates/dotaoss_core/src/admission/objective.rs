@@ -11,14 +11,16 @@
 //! an allied hero (any Hero-kind body) channels it with no mana while both endpoints
 //! stand, and everything else follows or attacks it.
 
-use dotaoss_core::control::{Act, observed_control};
-use dotaoss_core::{AbilityDef, ModFlags, ability_def, ability_target_kind, cost_after, kind_def};
 use dotaoss_proto::{AbilityId, EffectId, ItemView, RejectReason, Team, UnitKind, UnitView};
+
+use crate::control::{Act, observed_control};
+use crate::{AbilityDef, ModFlags, ability_def, ability_target_kind, cost_after, kind_def};
 
 use super::readiness::{
     has_effect, illusion, mana_affordability, mana_for_costs, possible_control,
 };
-use super::{OrderContext, UnknownReason, Verdict};
+use super::rules::{CastConditions, cast_refusal};
+use super::{Facts, UnknownReason, Verdict};
 
 /// Whether a body holds the hidden interaction of an objective.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,7 +35,7 @@ enum Holder {
     Absent,
 }
 
-impl OrderContext<'_> {
+impl Facts<'_> {
     /// A move or attack at a seen unit: the objective interaction its kind names when
     /// the body holds it and may aim it there, otherwise a plain follow or attack, which
     /// navigation admits.
@@ -119,7 +121,7 @@ fn interaction_aims_at(body: &UnitView, mark: &UnitView, def: &AbilityDef) -> bo
 /// interaction (and for a gate's teleport), what bars the cast at all, then its mana.
 /// `rates_shown` says whether the body's own side's view is read, which alone is shown its
 /// mana cost rate.
-fn interaction_verdict(
+pub(super) fn interaction_verdict(
     body: &UnitView,
     def: &AbilityDef,
     cheats: bool,
@@ -141,21 +143,21 @@ fn first_refusal(earlier: Verdict, later: impl FnOnce() -> Verdict) -> Verdict {
 }
 
 /// `check_interaction` short of mana: the caster's control for an interaction (and for a
-/// warp's teleport), then what bars the cast at all ([`dotaoss_core::cast_refusal`]'s
+/// warp's teleport), then what bars the cast at all ([`cast_refusal`]'s
 /// illusion; a cooldown or level never bars a hidden interaction).
-fn cast_verdict(body: &UnitView, def: &AbilityDef) -> Verdict {
+pub(super) fn cast_verdict(body: &UnitView, def: &AbilityDef) -> Verdict {
     let control = observed_control(body);
     let warp = def.id == AbilityId::TWIN_GATE_WARP;
     if !control.allows(Act::Interact) || (warp && !control.allows_teleport()) {
         return Verdict::Illegal(RejectReason::Disabled);
     }
     first_refusal(hidden_control(body, def), || {
-        let cast = dotaoss_core::admission::CastConditions {
+        let cast = CastConditions {
             illusion: illusion(body) && !has_effect(body, EffectId::VENGEANCE_HYBRID),
             level: 1,
             ..Default::default()
         };
-        dotaoss_core::admission::cast_refusal(def, cast).map_or(Verdict::Legal, Verdict::Illegal)
+        cast_refusal(def, cast).map_or(Verdict::Legal, Verdict::Illegal)
     })
 }
 
@@ -179,7 +181,7 @@ fn hidden_control(body: &UnitView, def: &AbilityDef) -> Verdict {
 /// every cost is nothing, which a cost shown above nothing disproves. A unit of another
 /// side (one a cheat lets a seat drive) is shown no rate, and its cost stays unknown.
 fn interaction_mana(body: &UnitView, def: &AbilityDef, cheats: bool, rates_shown: bool) -> Verdict {
-    let base = dotaoss_core::ability_mana_cost(def.id, 1);
+    let base = crate::ability_mana_cost(def.id, 1);
     let mana = mana_for_costs(body);
     if base == 0 || mana == i32::MAX {
         return Verdict::Legal;
@@ -193,7 +195,7 @@ fn interaction_mana(body: &UnitView, def: &AbilityDef, cheats: bool, rates_shown
     }
     let rate = body
         .cast_rates
-        .map_or(dotaoss_core::rules::NOMINAL_BP, |(_, mana_rate)| mana_rate)
+        .map_or(crate::rules::NOMINAL_BP, |(_, mana_rate)| mana_rate)
         .max(1);
     match mana_affordability(mana, cost_after(base, rate)) {
         // A hidden cost reduction or a free cast can only lower the amount owed.
@@ -219,228 +221,4 @@ fn costs_shown(body: &UnitView) -> bool {
             .iter()
             .flatten()
             .any(|item: &ItemView| item.mana_cost > 0)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use dotaoss_proto::StatusFlags;
-
-    fn warp() -> &'static AbilityDef {
-        ability_def(AbilityId::TWIN_GATE_WARP).expect("Twin Gate warp")
-    }
-
-    fn lamp() -> &'static AbilityDef {
-        ability_def(AbilityId::LAMP_USE).expect("lamp")
-    }
-
-    fn body(mana: i32) -> UnitView {
-        let mut unit = super::super::pseudo_queue::tests::dummy_body(500, false);
-        unit.mana = mana;
-        unit.max_mana = mana.max(100);
-        unit
-    }
-
-    #[test]
-    fn warp_costs_the_twin_gate_mana_and_a_lamp_costs_nothing() {
-        assert_eq!(
-            dotaoss_core::ability_mana_cost(AbilityId::TWIN_GATE_WARP, 1),
-            dotaoss_core::WARP_MANA
-        );
-        assert_eq!(
-            interaction_verdict(&body(dotaoss_core::WARP_MANA), warp(), false, true),
-            Verdict::Legal
-        );
-        assert_eq!(
-            interaction_verdict(&body(dotaoss_core::WARP_MANA - 1), warp(), false, true),
-            Verdict::Illegal(RejectReason::NotEnoughMana)
-        );
-        assert_eq!(
-            interaction_verdict(&body(0), lamp(), false, true),
-            Verdict::Legal
-        );
-    }
-
-    #[test]
-    fn warp_mana_follows_the_shown_cost_rate() {
-        let mut unit = body(20);
-        unit.cast_rates = Some((
-            dotaoss_core::rules::NOMINAL_BP,
-            dotaoss_core::rules::NOMINAL_BP / 2,
-        ));
-        assert_eq!(
-            interaction_verdict(&unit, warp(), false, true),
-            Verdict::Legal
-        );
-        unit.cast_rates = Some((
-            dotaoss_core::rules::NOMINAL_BP,
-            dotaoss_core::rules::NOMINAL_BP * 2,
-        ));
-        unit.mana = 59;
-        assert_eq!(
-            interaction_verdict(&unit, warp(), false, true),
-            Verdict::Illegal(RejectReason::NotEnoughMana)
-        );
-    }
-
-    #[test]
-    fn short_warp_mana_is_unknown_with_cheats_unless_a_cost_is_shown() {
-        let unit = body(10);
-        assert_eq!(
-            interaction_verdict(&unit, warp(), true, true),
-            Verdict::Unknown(UnknownReason::HiddenState)
-        );
-        let mut costed = unit.clone();
-        costed.abilities.push(dotaoss_proto::AbilityView {
-            alternate_action: None,
-            enabled: None,
-            visible: true,
-            id: AbilityId::RAZE_NEAR,
-            level: Some(1),
-            max_level: 4,
-            cooldown_left: 0,
-            mana_cost: Some(75),
-            range: Some(0),
-            aim: dotaoss_proto::Aim::Own,
-            passive: false,
-            on: false,
-            learnable: Some(false),
-            charges: 0,
-            charge_restore_left: 0,
-            courier_role: None,
-        });
-        assert_eq!(
-            interaction_verdict(&costed, warp(), true, true),
-            Verdict::Illegal(RejectReason::NotEnoughMana)
-        );
-    }
-
-    #[test]
-    fn a_poolless_body_cannot_prove_a_free_warp() {
-        let mut unit = body(0);
-        unit.max_mana = 0;
-        assert_eq!(
-            interaction_verdict(&unit, warp(), false, true),
-            Verdict::Unknown(UnknownReason::RoundedMana)
-        );
-    }
-
-    #[test]
-    fn stun_fear_disables_every_interaction_and_root_only_the_warp() {
-        for (bits, lamp_verdict, warp_verdict) in [
-            (
-                StatusFlags::STUNNED,
-                RejectReason::Disabled,
-                RejectReason::Disabled,
-            ),
-            (
-                StatusFlags::FEARED,
-                RejectReason::Disabled,
-                RejectReason::Disabled,
-            ),
-        ] {
-            let mut unit = body(100);
-            unit.statuses.bits = bits;
-            assert_eq!(
-                interaction_verdict(&unit, lamp(), false, true),
-                Verdict::Illegal(lamp_verdict)
-            );
-            assert_eq!(
-                interaction_verdict(&unit, warp(), false, true),
-                Verdict::Illegal(warp_verdict)
-            );
-        }
-        let mut rooted = body(100);
-        rooted.statuses.bits = StatusFlags::ROOTED;
-        assert_eq!(
-            interaction_verdict(&rooted, lamp(), false, true),
-            Verdict::Legal
-        );
-        assert_eq!(
-            interaction_verdict(&rooted, warp(), false, true),
-            Verdict::Illegal(RejectReason::Disabled)
-        );
-    }
-
-    #[test]
-    fn silence_bars_no_interaction() {
-        let mut unit = body(100);
-        unit.statuses.bits = StatusFlags::SILENCED;
-        assert_eq!(
-            interaction_verdict(&unit, lamp(), false, true),
-            Verdict::Legal
-        );
-        assert_eq!(
-            interaction_verdict(&unit, warp(), false, true),
-            Verdict::Legal
-        );
-    }
-
-    #[test]
-    fn an_illusion_casts_no_interaction() {
-        let mut unit = body(100);
-        unit.effects.push(dotaoss_proto::EffectView {
-            effective_controls: 0,
-            id: EffectId::ILLUSION,
-            ticks_left: None,
-            stacks: None,
-            caster: None,
-            inflictor: None,
-            ticks_total: None,
-        });
-        assert_eq!(
-            interaction_verdict(&unit, lamp(), false, true),
-            Verdict::Illegal(RejectReason::NotCastable)
-        );
-    }
-
-    fn effect(id: EffectId) -> dotaoss_proto::EffectView {
-        dotaoss_proto::EffectView {
-            effective_controls: 0,
-            id,
-            ticks_left: None,
-            stacks: None,
-            caster: None,
-            inflictor: None,
-            ticks_total: None,
-        }
-    }
-
-    #[test]
-    fn a_possibly_hexed_or_supernova_illusion_leaves_its_refusal_unnamed() {
-        for hidden in [EffectId::LION_VOODOO, EffectId::SUPERNOVA_HIDING] {
-            let mut unit = body(100);
-            unit.effects.push(effect(EffectId::ILLUSION));
-            unit.effects.push(effect(hidden));
-            assert_eq!(
-                cast_verdict(&unit, warp()),
-                Verdict::Unknown(UnknownReason::HiddenState),
-                "{hidden:?}: the server may say Disabled before NotCastable"
-            );
-        }
-        let mut possibly_hexed_short = body(0);
-        possibly_hexed_short
-            .effects
-            .push(effect(EffectId::LION_VOODOO));
-        assert_eq!(
-            interaction_verdict(&possibly_hexed_short, warp(), false, true),
-            Verdict::Unknown(UnknownReason::HiddenState),
-            "nor does a later mana check name it"
-        );
-    }
-
-    #[test]
-    fn a_unit_of_another_side_has_no_shown_rate_so_its_warp_cost_is_unknown() {
-        for mana in [0, dotaoss_core::WARP_MANA, 10_000] {
-            assert_eq!(
-                interaction_verdict(&body(mana), warp(), true, false),
-                Verdict::Unknown(UnknownReason::HiddenState),
-                "mana {mana}"
-            );
-        }
-        assert_eq!(
-            interaction_verdict(&body(0), lamp(), true, false),
-            Verdict::Legal
-        );
-    }
 }

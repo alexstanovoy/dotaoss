@@ -4,11 +4,13 @@
 //! refusal. Resources may change before a queued order executes, so even true is no guarantee.
 
 use dotaoss_core::Spends;
+use dotaoss_core::admission::{
+    item_in_with_neutral, mana_affordability, mana_for_costs, neutral_as_item,
+};
 use dotaoss_core::rules::MAX_QUEUED_ORDERS;
 use dotaoss_proto::{AbilityId, ItemId, ItemSlot, ItemView, Order, UnitView};
 
-use super::mana_affordability;
-use super::pseudo_queue::OwedOrders;
+use crate::pseudo_queue::OwedOrders;
 
 /// A cast that goes off before what is given now, as it spends.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -302,28 +304,7 @@ fn fold_mana_step(
 }
 
 fn snapshot_neutral_item(unit: &UnitView) -> Option<ItemView> {
-    crate::session::neutral_as_item(unit.neutral?, unit.owner?)
-}
-
-pub fn item_in(unit: &UnitView, slot: ItemSlot) -> Option<&ItemView> {
-    if slot == ItemSlot::TOWN_PORTAL {
-        unit.town_portal.as_ref()
-    } else {
-        unit.items.get(usize::from(slot.0))?.as_ref()
-    }
-}
-
-/// Like [`item_in`], also resolving [`ItemSlot::NEUTRAL`] against the folded neutral slot view.
-pub fn item_in_with_neutral<'a>(
-    unit: &'a UnitView,
-    slot: ItemSlot,
-    neutral: Option<&'a ItemView>,
-) -> Option<&'a ItemView> {
-    if slot == ItemSlot::NEUTRAL {
-        neutral
-    } else {
-        item_in(unit, slot)
-    }
+    neutral_as_item(unit.neutral?, unit.owner?)
 }
 
 /// Whether one use of the item leaves nothing of it in its slot.
@@ -352,7 +333,7 @@ pub fn order_mana_is_affordable_with_neutral(
     order: Order,
 ) -> bool {
     let owing = Reservations::of_with_neutral(unit, owed, neutral);
-    let mana = super::readiness::mana_for_costs(unit);
+    let mana = mana_for_costs(unit);
     match order {
         Order::Cast { slot, .. } => {
             unit.abilities
@@ -456,10 +437,10 @@ mod tests {
 
     #[test]
     fn planting_iron_branch_ahead_reserves_proportional_mana_loss_for_tp() {
-        use super::super::pseudo_queue::PseudoQueue;
-        use super::super::pseudo_queue::tests::dummy_body;
         use super::{Reservations, order_mana_is_affordable};
         use crate::orders::{ControlledUnit, IssuedOrder};
+        use crate::pseudo_queue::PseudoQueue;
+        use crate::pseudo_queue::tests::dummy_body;
         use dotaoss_proto::{Aim, Order, Target, Vec2};
 
         let mut tp = a_stack(ItemId::TOWN_PORTAL_SCROLL);
@@ -514,10 +495,10 @@ mod tests {
 
     #[test]
     fn sequential_stat_mana_loss_two_branches_order_sensitivity_and_mana_deficit() {
-        use super::super::pseudo_queue::PseudoQueue;
-        use super::super::pseudo_queue::tests::dummy_body;
         use super::{Reservations, order_mana_is_affordable};
         use crate::orders::{ControlledUnit, IssuedOrder};
+        use crate::pseudo_queue::PseudoQueue;
+        use crate::pseudo_queue::tests::dummy_body;
         use dotaoss_proto::{Aim, Order, Target, Vec2};
 
         let mut tp = a_stack(ItemId::TOWN_PORTAL_SCROLL);
@@ -619,5 +600,72 @@ mod tests {
             res_branch_only.allows_use(body.mana, ItemSlot(2), &mango),
             "7.42a immediate Mango is usable behind 0-mana Iron Branches"
         );
+    }
+
+    #[test]
+    fn reservations_keep_pending_mana_and_item_slots_until_a_halt() {
+        use super::Reservations;
+        use crate::pseudo_queue::PseudoQueue;
+        use crate::{ControlledUnit, IssuedOrder};
+        use dotaoss_proto::{
+            AbilityId, AbilityView, Aim, CastView, ItemSlot, Order, Target, UnitKind,
+        };
+        let mut unit = crate::session::tests::unit_row(1, UnitKind::Hero, 600);
+        unit.abilities.push(AbilityView {
+            alternate_action: None,
+            enabled: None,
+            visible: true,
+            id: AbilityId::RAZE_NEAR,
+            level: Some(1),
+            max_level: 4,
+            cooldown_left: 0,
+            mana_cost: Some(100),
+            range: Some(200),
+            aim: Aim::Own,
+            passive: false,
+            on: false,
+            learnable: None,
+            charges: 0,
+            charge_restore_left: 0,
+            courier_role: None,
+        });
+        unit.cast = Some(CastView {
+            ability: Some(AbilityId::RAZE_NEAR),
+            goes_off_in: 10,
+        });
+        let mut ledger = PseudoQueue::default();
+        ledger.observe(Some(&unit), None);
+        ledger.give(
+            1,
+            IssuedOrder::hero(Order::Put {
+                slot: ItemSlot(2),
+                target: Target::None,
+            }),
+            1,
+            &unit,
+        );
+        let reserved = Reservations::of(&unit, ledger.owed(ControlledUnit::Hero));
+        assert!(reserved.names(2));
+        assert!(!reserved.allows_take());
+        assert!(!reserved.allows_cast(149, AbilityId::MEAT_HOOK, 50, true));
+        assert!(reserved.allows_cast(150, AbilityId::MEAT_HOOK, 50, true));
+        assert!(
+            !reserved.allows_cast(300, AbilityId::RAZE_NEAR, 100, false),
+            "the spell in hand is ahead of itself"
+        );
+        ledger.give(
+            2,
+            IssuedOrder::hero(Order::Move {
+                target: Target::None,
+            }),
+            2,
+            &unit,
+        );
+        unit.cast = None;
+        ledger.observe(Some(&unit), None);
+        let free = Reservations::of(&unit, ledger.owed(ControlledUnit::Hero));
+        assert!(!free.names(2));
+        assert!(free.allows_take());
+        assert!(free.allows_cast(50, AbilityId::MEAT_HOOK, 50, true));
     }
 }

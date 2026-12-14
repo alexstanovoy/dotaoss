@@ -5,7 +5,7 @@
 use std::time::Duration;
 
 use dotaoss_client::IssuedOrder;
-use dotaoss_client::order_legality::Verdict;
+use dotaoss_core::admission::Verdict;
 use dotaoss_core::{CampKind, DOTA_ID, NEUTRAL_CRAFTING, map_of, neutral_craft_cost, rules};
 use dotaoss_proto::{
     AbilityId, Cheat, DamageKind, EventKind, Fixed, HeroId, ItemId, ItemSlot, Order, RejectReason,

@@ -1,6 +1,7 @@
 use super::*;
 use crate::session::tests::{test_match_info, test_shop_zone, unit_row, view_at};
-use dotaoss_proto::{Fixed, Kit, SlotId, Vec2};
+use dotaoss_core::Berth;
+use dotaoss_proto::{Fixed, Kit, SlotId, UnitKind, Vec2};
 use std::sync::Arc;
 
 fn shop_statics(universal: bool) -> Arc<MatchStatic> {

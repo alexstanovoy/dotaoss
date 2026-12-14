@@ -24,7 +24,7 @@ pub enum CourierCommand {
 impl CourierCommand {
     /// Resolves an order for the living courier. A missing destination or unlearned
     /// ability yields `None`. Admission and cooldown can be checked with
-    /// [`ClientSession::order_context`].
+    /// [`ClientSession::admission_facts`].
     pub fn order(self, session: &ClientSession) -> Option<IssuedOrder> {
         let courier = session.own_courier().filter(|unit| unit.hp > 0)?;
         let order = if let Some((role, fallback_id)) = self.ability_role() {

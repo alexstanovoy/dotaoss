@@ -505,9 +505,7 @@ fn ability_view(
             castable: observed.then(|| {
                 alive
                     && unit.is_some_and(|unit| {
-                        fully_castable(dotaoss_client::order_legality::ability_readiness(
-                            unit, ability,
-                        ))
+                        fully_castable(dotaoss_core::admission::ability_readiness(unit, ability))
                     })
             }),
             learnable,
@@ -587,9 +585,7 @@ fn item_view(
         castable: observed.then(|| {
             alive
                 && unit.is_some_and(|unit| {
-                    fully_castable(dotaoss_client::order_legality::item_readiness(
-                        unit, slot, &item,
-                    ))
+                    fully_castable(dotaoss_core::admission::item_readiness(unit, slot, &item))
                 })
         }),
         learnable: false,

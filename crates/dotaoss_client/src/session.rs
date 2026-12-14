@@ -61,8 +61,10 @@ use crate::limits::{MAX_MESSAGES_WITHOUT_SNAPSHOT, MAX_RECENT_EVENTS};
 use crate::lobby::{Seated, check_match};
 use crate::match_static::{MatchStatic, seat_team};
 use crate::observer::{EventSource, Observer};
-use crate::order_legality::{OrderContext, UnknownReason, Verdict};
 use crate::orders::{IssuedOrder, OrderLedger};
+use dotaoss_core::admission::{
+    Facts, PendingOrders, ScanState, UnknownReason, Verdict, craft_neutral_legality,
+};
 use memory::BodyMemory;
 use missiles::Missiles;
 use tracks::{Owner, Tracks};
@@ -225,6 +227,7 @@ pub struct ClientSession {
     skipped_ticks: u32,
     ledger: OrderLedger,
     confirmations: confirmations::Confirmations,
+    pending: PendingOrders,
     item_uses: item_uses::ItemUses,
     pending_learning: Option<u32>,
     stream: StreamState,
@@ -294,6 +297,7 @@ impl ClientSession {
             skipped_ticks: 0,
             ledger: OrderLedger::default(),
             confirmations: confirmations::Confirmations::default(),
+            pending: PendingOrders::new(),
             item_uses: item_uses::ItemUses::default(),
             pending_learning: None,
             stream: StreamState::default(),
@@ -306,6 +310,7 @@ impl ClientSession {
 
     pub(crate) fn bind_connection(&mut self, player: dotaoss_proto::PlayerId) {
         if self.confirmations.bind(player) {
+            self.pending.clear();
             self.item_uses = Default::default();
             self.pending_learning = None;
         }
@@ -722,6 +727,7 @@ impl ClientSession {
         let bodies = self.item_bodies();
         self.item_uses.bind(bodies);
         self.ledger.bind_hero(bodies[0]);
+        self.pending.bind_hero(bodies[0]);
         let body_changed = self.owner.is_some() && body_before != self.own_body();
         if body_changed {
             self.ledger.clear(None);
@@ -733,6 +739,7 @@ impl ClientSession {
                 .and_then(|d| d.settled)
         });
         self.confirmations.snapshot(settled, tick);
+        self.pending.settle_through(self.confirmed_sequence());
         if self
             .pending_learning
             .is_some_and(|sequence| sequence <= self.confirmed_sequence())
@@ -775,6 +782,7 @@ impl ClientSession {
             self.pending_learning = None;
         }
         self.item_uses.reject(seq, reason);
+        self.pending.reject(seq);
         self.ledger.reject(seq);
         Ingested::Rejected { seq, reason }
     }
@@ -986,6 +994,22 @@ impl ClientSession {
         self.scan.of(team, schedule, self.current()?.game_tick())
     }
 
+    /// Allocation-free Scan summary for order admission.
+    pub fn scan_state(&self, team: Team) -> Option<ScanState> {
+        if !scan::may_know(self.viewer(), team) {
+            return None;
+        }
+        let schedule = dotaoss_core::rules::Schedule::of(self.statics.metadata().pregame_ticks);
+        self.scan
+            .state_of(team, schedule, self.current()?.game_tick())
+    }
+
+    /// Bounded in-flight orders issued by this seat and not yet settled or rejected.
+    #[inline]
+    pub fn pending_orders(&self) -> &PendingOrders {
+        &self.pending
+    }
+
     /// The latest match pause, which can change between simulation snapshots.
     pub fn pause(&self) -> Option<dotaoss_proto::PauseView> {
         match self.stream.pause_update {
@@ -1031,17 +1055,21 @@ impl ClientSession {
         self.current.as_ref()?.player(self.slot()?)
     }
 
-    /// A reusable order check for the seat's current snapshot.
-    pub fn order_context(&self) -> Option<OrderContext<'_>> {
+    /// Zero-allocation admission facts for the seat's current snapshot, including Scan,
+    /// neutral-item crafting, and in-flight [`PendingOrders`].
+    pub fn admission_facts(&self) -> Option<Facts<'_>> {
+        let player = self.own_player()?;
         Some(
-            OrderContext::new(
+            Facts::new(
                 self.current()?,
-                self.own_player()?,
+                player,
                 self.map(),
                 self.statics.metadata().rules,
                 self.statics.catalogue(),
                 self.statics.metadata().cheats,
             )
+            .with_pending(&self.pending)
+            .with_scan(self.scan_state(player.team))
             .with_neutral(
                 self.statics.metadata().neutral_items,
                 self.my_neutral_crafting(),
@@ -1248,16 +1276,16 @@ impl ClientSession {
         equipment.mana_cost.map(|_| equipment.active)
     }
 
-    /// Whether this seat may issue [`dotaoss_proto::Order::Use`] for [`dotaoss_proto::ItemSlot::NEUTRAL`] right now, using the
-    /// shared [`crate::order_legality::OrderContext`] and [`dotaoss_core`] item-use rules.
+    /// Whether this seat may issue [`dotaoss_proto::Order::Use`] for [`dotaoss_proto::ItemSlot::NEUTRAL`] right now, using
+    /// [`dotaoss_core::admission`].
     pub fn can_use_neutral(&self, target: dotaoss_proto::Target) -> Verdict {
         if !self.statics.metadata().neutral_items {
             return Verdict::Illegal(RejectReason::NeutralItemsDisabled);
         }
-        let Some(context) = self.order_context() else {
+        let Some(facts) = self.admission_facts() else {
             return Verdict::Unknown(UnknownReason::HiddenState);
         };
-        context.check_use_neutral(true, None, target, false)
+        facts.check_use_neutral(true, None, target, false)
     }
 
     /// Whether the seat's offer and the current match clock permit this choice.
@@ -1270,7 +1298,7 @@ impl ClientSession {
             return Verdict::Unknown(UnknownReason::HiddenState);
         };
         let schedule = dotaoss_core::rules::Schedule::of(facts.pregame_ticks);
-        crate::order_legality::craft_neutral_legality(
+        craft_neutral_legality(
             facts.neutral_items,
             dotaoss_core::neutral_game_seconds(view.game_tick(), schedule),
             self.my_neutral_crafting(),
@@ -1283,7 +1311,7 @@ impl ClientSession {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::order_legality::pseudo_queue::PseudoQueue;
+    use crate::pseudo_queue::PseudoQueue;
     use dotaoss_proto::{
         Angle, Attributes, CastView, EntityId, Fixed, HeroId, MapId, MatchInfo, ObjectiveSet,
         Order, Pick, PlayerView, RuneSet, SlotId, StatusFlags, Target, Team, TickMode, UnitKind,

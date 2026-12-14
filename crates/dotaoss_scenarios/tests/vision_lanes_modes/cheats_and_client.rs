@@ -1043,9 +1043,9 @@ fn client_session_chat_and_passive_slot_admission() {
     };
     assert!(
         !s2.session(sven)
-            .order_context()
+            .admission_facts()
             .unwrap()
-            .check(None, cast_storm, false)
+            .admit(None, cast_storm, false)
             .is_illegal()
     );
     assert_eq!(s2.server_admission(sven, None, cast_storm, false), Ok(()));
@@ -1059,6 +1059,6 @@ fn client_session_chat_and_passive_slot_admission() {
             },
             false,
         ),
-        dotaoss_client::order_legality::Verdict::Illegal(Rj::NotCastable)
+        dotaoss_core::admission::Verdict::Illegal(Rj::NotCastable)
     );
 }

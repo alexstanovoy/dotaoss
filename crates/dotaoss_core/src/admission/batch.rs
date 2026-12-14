@@ -1,19 +1,17 @@
-//! Prepared per-action target queries that amortize snapshot, readiness, and targeting setup
-//! across many candidate targets for the same `(body, action)` pair.
+//! Zero-allocation prepared per-action target queries that amortize snapshot, control, readiness,
+//! and targeting setup across many candidate targets for the same `(body, action)` pair.
 
-use dotaoss_core::{
-    AbilityDef, ItemDef, ItemTarget, ability_aimed_right,
-    control::{Act, observed_control},
-    item_def,
-};
 use dotaoss_proto::{
     AbilityId, AbilitySlot, Aim, EntityId, ItemId, ItemSlot, ItemView, Order, RejectReason, Target,
-    UnitKind, UnitView,
+    UnitKind, UnitView, Vec2,
 };
 
+use crate::control::{Act, observed_control};
+use crate::{AbilityDef, ItemDef, ItemTarget, ability_aimed_right, item_def};
+
+use super::readiness::{TargetingContext, item_in, neutral_as_item};
 use super::{
-    OrderContext, UnknownReason, Verdict, ally_block_verdict, command_control, item_in, readiness,
-    targeting,
+    Facts, UnknownReason, Verdict, ally_block_verdict, command_control, readiness, targeting,
 };
 
 /// A targeted action kind whose target-independent readiness and effective targeting definition
@@ -29,7 +27,8 @@ pub enum TargetQuery {
 }
 
 impl TargetQuery {
-    pub(super) const fn order(self, target: Target) -> Order {
+    #[must_use]
+    pub const fn order(self, target: Target) -> Order {
         match self {
             Self::Move => Order::Move { target },
             Self::Attack => Order::Attack { target },
@@ -41,16 +40,20 @@ impl TargetQuery {
     }
 }
 
-/// Target-independent state prepared once for one `(body, TargetQuery)` on an [`OrderContext`].
+/// Target-independent state prepared once for one `(body, TargetQuery)` on a [`Facts`] adapter.
 ///
-/// Produces admission verdicts matching [`OrderContext::check`] (with `queue = false`) while
-/// reusing body resolution, control checks, readiness, and effective ability/item definitions.
-pub struct PreparedTargetQuery<'ctx, 'a> {
-    ctx: &'ctx OrderContext<'a>,
+/// Produces exact admission verdicts matching [`super::admit`] (with `queue = false`) while
+/// reusing body resolution, control checks, readiness, and effective ability/item definitions
+/// with zero heap allocations.
+pub struct Prepared<'f, 'a> {
+    facts: &'f Facts<'a>,
     unit: Option<EntityId>,
     query: TargetQuery,
-    kind: PreparedKind<'ctx>,
+    kind: PreparedKind<'f>,
 }
+
+/// Alias kept for callers migrating from `PreparedTargetQuery`.
+pub type PreparedTargetQuery<'f, 'a> = Prepared<'f, 'a>;
 
 #[allow(
     clippy::large_enum_variant,
@@ -59,7 +62,7 @@ pub struct PreparedTargetQuery<'ctx, 'a> {
 enum PreparedKind<'a> {
     /// Every target resolves to the same verdict (or `Illegal` for all targets).
     Constant(Verdict),
-    /// Delegate directly to `OrderContext::check_bounded` (rare shared-owner or special cases).
+    /// Delegate directly to `Facts::admit_bounded` (rare shared-owner or special cases).
     Direct,
     Navigation {
         body: &'a UnitView,
@@ -71,7 +74,8 @@ enum PreparedKind<'a> {
     Cast {
         body: &'a UnitView,
         def: AbilityDef,
-        ready: Verdict,
+        blocked: Verdict,
+        mana: Verdict,
         prefix: Verdict,
         ally_nova_possible: bool,
         familiar_alt: bool,
@@ -83,8 +87,11 @@ enum PreparedKind<'a> {
         item: ItemView,
         def: &'static ItemDef,
         aim: Aim,
-        ready_non_give: Verdict,
-        ready_give: Verdict,
+        pre_non_give: Verdict,
+        mana_non_give: Verdict,
+        pre_give: Verdict,
+        mana_give: Verdict,
+        post_ctrl: Verdict,
         prefix: Verdict,
         accepts_unit: bool,
     },
@@ -100,29 +107,36 @@ enum PreparedKind<'a> {
     },
 }
 
-impl<'a> OrderContext<'a> {
+/// Prepares a target-independent query for `(unit, query)` on `facts` with zero heap allocations.
+#[must_use]
+pub fn prepare<'f, 'a>(
+    facts: &'f Facts<'a>,
+    unit: Option<EntityId>,
+    query: TargetQuery,
+) -> Prepared<'f, 'a> {
+    let kind = facts.build_prepared_query(unit, query);
+    Prepared {
+        facts,
+        unit,
+        query,
+        kind,
+    }
+}
+
+impl<'a> Facts<'a> {
     /// Prepares a target-independent query for `(unit, query)` so callers checking many targets
     /// (such as all visible units in a scene) avoid repeating body, control, readiness, and
     /// targeting setup per target.
-    pub fn prepare_target_query<'ctx>(
-        &'ctx self,
-        unit: Option<EntityId>,
-        query: TargetQuery,
-    ) -> PreparedTargetQuery<'ctx, 'a> {
-        let kind = self.build_prepared_query(unit, query);
-        PreparedTargetQuery {
-            ctx: self,
-            unit,
-            query,
-            kind,
-        }
+    #[must_use]
+    pub fn prepare<'f>(&'f self, unit: Option<EntityId>, query: TargetQuery) -> Prepared<'f, 'a> {
+        prepare(self, unit, query)
     }
 
-    fn build_prepared_query<'ctx>(
-        &'ctx self,
+    fn build_prepared_query<'f>(
+        &'f self,
         unit: Option<EntityId>,
         query: TargetQuery,
-    ) -> PreparedKind<'ctx> {
+    ) -> PreparedKind<'f> {
         if !self.bounded() {
             return PreparedKind::Constant(Verdict::Unknown(UnknownReason::MalformedView));
         }
@@ -139,7 +153,7 @@ impl<'a> OrderContext<'a> {
             return PreparedKind::Constant(self.dead(query.order(Target::None)));
         }
         let Some(body) = body else {
-            return PreparedKind::Constant(Verdict::Unknown(UnknownReason::HiddenState));
+            return PreparedKind::Constant(self.missing_body_verdict(unit));
         };
         if !self.controls(body) {
             return PreparedKind::Constant(
@@ -158,24 +172,35 @@ impl<'a> OrderContext<'a> {
         {
             return PreparedKind::Direct;
         }
-        let sample = query.order(Target::Pos(dotaoss_proto::Vec2::ZERO));
+        if let TargetQuery::Cast(slot) = query
+            && body
+                .abilities
+                .get(usize::from(slot.0))
+                .is_some_and(|ability| ability.id == AbilityId::EMPTY)
+        {
+            return PreparedKind::Constant(Verdict::Illegal(RejectReason::EmptySlot));
+        }
+        let sample = query.order(Target::Pos(Vec2::ZERO));
         let ctrl = command_control(body, sample);
         if ctrl.is_illegal() {
             return PreparedKind::Constant(ctrl);
         }
+        let pending = self
+            .pending
+            .pending_for_body(body, self.player.unit, sample, false);
         let queue_prefix = if body.cast.is_some() && self.waits_for_cast(body, sample) {
             Verdict::Unknown(UnknownReason::QueueState)
         } else {
             Verdict::Legal
         };
-        let prefix = queue_prefix.and(ctrl);
+        let prefix = queue_prefix.and(ctrl).and(pending);
 
         match query {
             TargetQuery::Move | TargetQuery::Attack => PreparedKind::Navigation {
                 body,
                 attack: matches!(query, TargetQuery::Attack),
                 prefix,
-                halt_prefix: ctrl,
+                halt_prefix: ctrl.and(pending),
                 attack_loot_verdict: self.attack_on_loot(body),
             },
             TargetQuery::Cast(slot) => self.prepare_cast(body, slot, prefix),
@@ -185,22 +210,22 @@ impl<'a> OrderContext<'a> {
         }
     }
 
-    fn prepare_cast<'ctx>(
-        &'ctx self,
-        body: &'ctx UnitView,
+    fn prepare_cast<'f>(
+        &'f self,
+        body: &'f UnitView,
         slot: AbilitySlot,
         prefix: Verdict,
-    ) -> PreparedKind<'ctx> {
+    ) -> PreparedKind<'f> {
         let Some(ability) = body.abilities.get(usize::from(slot.0)) else {
             return PreparedKind::Constant(Verdict::Illegal(RejectReason::EmptySlot));
         };
-        let Some(ready) = self.cast_readiness(body, slot, ability) else {
+        let Some((blocked, mana)) = self.cast_blocked_and_mana(body, slot, ability) else {
             return PreparedKind::Constant(
                 prefix.and(Verdict::Unknown(UnknownReason::HiddenState)),
             );
         };
-        if ready.is_illegal() {
-            return PreparedKind::Constant(ready);
+        if !blocked.is_legal() {
+            return PreparedKind::Constant(prefix.and(blocked));
         }
         // Keep rare custom-target spells on the exact canonical path.
         if matches!(
@@ -219,11 +244,11 @@ impl<'a> OrderContext<'a> {
         ) {
             return PreparedKind::Direct;
         }
-        let Some(base_def) = dotaoss_core::ability_def(ability.id) else {
-            return PreparedKind::Constant(prefix.and(ready));
+        let Some(base_def) = crate::ability_def(ability.id) else {
+            return PreparedKind::Constant(prefix.and(blocked).and(mana));
         };
-        let facts = crate::AbilityEvalContext::observed_for_targeting(body, self.view);
-        let def = facts.targeting(base_def, ability.on);
+        let eval = TargetingContext::observed(body, self.view);
+        let def = eval.targeting(base_def, ability.on);
         let ally_nova_possible = ability.id == AbilityId::SUPERNOVA;
         let familiar_alt = ability.id == AbilityId::STONE_FORM_SELF_CAST && ability.on;
         let dummy = EntityId {
@@ -235,13 +260,14 @@ impl<'a> OrderContext<'a> {
             &def,
             &Target::VectorUnit {
                 unit: dummy,
-                end: dotaoss_proto::Vec2::ZERO,
+                end: Vec2::ZERO,
             },
         );
         PreparedKind::Cast {
             body,
             def,
-            ready,
+            blocked,
+            mana,
             prefix,
             ally_nova_possible,
             familiar_alt,
@@ -250,14 +276,14 @@ impl<'a> OrderContext<'a> {
         }
     }
 
-    fn prepare_use<'ctx>(
-        &'ctx self,
-        body: &'ctx UnitView,
+    fn prepare_use<'f>(
+        &'f self,
+        body: &'f UnitView,
         slot: ItemSlot,
         prefix: Verdict,
-    ) -> PreparedKind<'ctx> {
+    ) -> PreparedKind<'f> {
         let at = usize::from(slot.0);
-        if !dotaoss_core::valid_item_slot(at) || dotaoss_core::in_stash(at) {
+        if !crate::valid_item_slot(at) || crate::in_stash(at) {
             return PreparedKind::Constant(Verdict::Illegal(RejectReason::WrongTargetKind));
         }
         let item = if slot == ItemSlot::NEUTRAL {
@@ -274,8 +300,7 @@ impl<'a> OrderContext<'a> {
                     prefix.and(Verdict::Unknown(UnknownReason::HiddenState)),
                 );
             }
-            let Some(item) =
-                crate::session::neutral_as_item(neutral, body.owner.unwrap_or(self.player.slot))
+            let Some(item) = neutral_as_item(neutral, body.owner.unwrap_or(self.player.slot))
             else {
                 return PreparedKind::Constant(
                     prefix.and(Verdict::Unknown(UnknownReason::HiddenState)),
@@ -286,7 +311,7 @@ impl<'a> OrderContext<'a> {
             let Some(item) = item_in(body, slot) else {
                 return PreparedKind::Constant(Verdict::Illegal(RejectReason::EmptySlot));
             };
-            if item.id == dotaoss_core::SCEPTER_ITEM {
+            if item.id == crate::SCEPTER_ITEM {
                 return PreparedKind::Direct;
             }
             *item
@@ -294,20 +319,27 @@ impl<'a> OrderContext<'a> {
         let Some(def) = item_def(item.id) else {
             return PreparedKind::Constant(Verdict::Illegal(RejectReason::EmptySlot));
         };
-        if dotaoss_core::can_use_item_slot(at, def) && self.item_muted_by_owner(body, &item) {
+        if !crate::can_use_item_slot(at, def) {
+            return PreparedKind::Constant(Verdict::Illegal(RejectReason::WrongTargetKind));
+        }
+        if self.item_muted_by_owner(body, &item) {
             return PreparedKind::Constant(Verdict::Illegal(RejectReason::ItemRestricted));
         }
-        let ready_non_give = readiness::item_ready(body, slot, &item, false);
-        let ready_give = if matches!(def.ally, Some(dotaoss_core::AllyUse::Give { .. })) {
-            readiness::item_ready(body, slot, &item, true)
+        let (pre_non_give, mana_non_give, post_ctrl) =
+            readiness::item_stages(body, slot, &item, false);
+        let (pre_give, mana_give) = if matches!(def.ally, Some(crate::AllyUse::Give { .. })) {
+            let (pre, mana, _) = readiness::item_stages(body, slot, &item, true);
+            (pre, mana)
         } else {
-            ready_non_give
+            (pre_non_give, mana_non_give)
         };
-        if ready_non_give.is_illegal() && ready_give.is_illegal() {
-            return PreparedKind::Constant(ready_non_give);
+        if pre_non_give.is_illegal() && pre_non_give == pre_give {
+            return PreparedKind::Constant(pre_non_give);
         }
         let Some(aim) = item.aim else {
-            return PreparedKind::Constant(prefix.and(ready_non_give));
+            return PreparedKind::Constant(
+                prefix.and(pre_non_give).and(mana_non_give).and(post_ctrl),
+            );
         };
         let dummy = EntityId {
             idx: 0,
@@ -315,34 +347,40 @@ impl<'a> OrderContext<'a> {
         };
         let accepts_unit = item.id == ItemId::CHAINMAIL
             || def.ally.is_some()
-            || !matches!(dotaoss_core::item_target(def, None), ItemTarget::Shape)
-            || dotaoss_core::item_aimed_right(def, aim, &Target::Unit(dummy));
+            || !matches!(crate::item_target(def, None), ItemTarget::Shape)
+            || crate::item_aimed_right(def, aim, &Target::Unit(dummy));
         PreparedKind::Use {
             body,
             item,
             def,
             aim,
-            ready_non_give,
-            ready_give,
+            pre_non_give,
+            mana_non_give,
+            pre_give,
+            mana_give,
+            post_ctrl,
             prefix,
             accepts_unit,
         }
     }
 
-    fn prepare_put<'ctx>(
-        &'ctx self,
-        body: &'ctx UnitView,
+    fn prepare_put<'f>(
+        &'f self,
+        body: &'f UnitView,
         slot: ItemSlot,
         prefix: Verdict,
-    ) -> PreparedKind<'ctx> {
+    ) -> PreparedKind<'f> {
         if !observed_control(body).allows(Act::Transfer) {
             return PreparedKind::Constant(Verdict::Illegal(RejectReason::Disabled));
         }
+        if usize::from(slot.0) == dotaoss_proto::NEUTRAL_SLOT {
+            return PreparedKind::Constant(Verdict::Illegal(RejectReason::ItemRestricted));
+        }
         let item = item_in(body, slot);
-        if let Err(reason) = dotaoss_core::put_item_refusal(
+        if let Err(reason) = crate::put_item_refusal(
             usize::from(slot.0),
             self.copied_bag_for(body),
-            item.map(|item| dotaoss_core::OrderItemFacts {
+            item.map(|item| crate::OrderItemFacts {
                 id: item.id,
                 owner: item.owner,
                 rune: item.rune.is_some(),
@@ -358,7 +396,7 @@ impl<'a> OrderContext<'a> {
         PreparedKind::Put { body, item, prefix }
     }
 
-    fn prepare_take<'ctx>(&'ctx self, body: &'ctx UnitView, prefix: Verdict) -> PreparedKind<'ctx> {
+    fn prepare_take<'f>(&'f self, body: &'f UnitView, prefix: Verdict) -> PreparedKind<'f> {
         if !observed_control(body).allows(Act::Transfer) {
             return PreparedKind::Constant(Verdict::Illegal(RejectReason::Disabled));
         }
@@ -370,7 +408,7 @@ impl<'a> OrderContext<'a> {
     }
 }
 
-impl<'ctx, 'a> PreparedTargetQuery<'ctx, 'a> {
+impl Prepared<'_, '_> {
     /// Returns `false` when every `Target::Unit(_)` is guaranteed `Verdict::Illegal(_)`.
     #[must_use]
     pub fn may_admit_unit(&self) -> bool {
@@ -402,14 +440,14 @@ impl<'ctx, 'a> PreparedTargetQuery<'ctx, 'a> {
         }
     }
 
-    /// Checks an arbitrary target with the same admission outcome as [`OrderContext::check`]
+    /// Checks an arbitrary target with the same admission outcome as [`super::admit`]
     /// (`queue = false`).
     pub fn check(&self, target: Target) -> Verdict {
         match &self.kind {
             PreparedKind::Constant(v) => *v,
             PreparedKind::Direct => {
-                self.ctx
-                    .check_bounded(self.unit, self.query.order(target), false)
+                self.facts
+                    .admit_bounded(self.unit, self.query.order(target), false)
             }
             PreparedKind::Navigation {
                 body,
@@ -427,17 +465,17 @@ impl<'ctx, 'a> PreparedTargetQuery<'ctx, 'a> {
                 let Target::Unit(id) = target else {
                     return *prefix;
                 };
-                if let Some(mark) = self.ctx.unit(id) {
-                    return prefix.and(self.ctx.objective_navigation(body, mark));
+                if let Some(mark) = self.facts.seen_unit(id) {
+                    return prefix.and(self.facts.objective_navigation(body, mark));
                 }
-                if self.ctx.loot(id).is_some() {
+                if self.facts.seen_loot(id).is_some() {
                     return if *attack {
                         prefix.and(*attack_loot_verdict)
                     } else {
                         *prefix
                     };
                 }
-                if self.ctx.rune(id).is_some() {
+                if self.facts.seen_rune(id).is_some() {
                     return *prefix;
                 }
                 Verdict::Illegal(RejectReason::UnknownTarget)
@@ -445,7 +483,8 @@ impl<'ctx, 'a> PreparedTargetQuery<'ctx, 'a> {
             PreparedKind::Cast {
                 body,
                 def,
-                ready,
+                blocked,
+                mana,
                 prefix,
                 ally_nova_possible,
                 familiar_alt,
@@ -457,22 +496,30 @@ impl<'ctx, 'a> PreparedTargetQuery<'ctx, 'a> {
                     return Verdict::Illegal(RejectReason::WrongTargetKind);
                 }
                 let (Target::Unit(id) | Target::VectorUnit { unit: id, .. }) = target else {
-                    return prefix.and(*ready);
+                    return prefix.and(*blocked).and(*mana);
                 };
-                if let Some(mark) = self.ctx.unit(id) {
+                if let Some(mark) = self.facts.seen_unit(id) {
+                    return prefix
+                        .and(self.facts.cast_unit_target(
+                            body, mark, def, ally_nova, fam_alt, *blocked, *mana,
+                        ));
+                }
+                if self.facts.seen_rune(id).is_some() {
                     return prefix.and(
-                        self.ctx
-                            .cast_unit_target(body, mark, def, ally_nova, fam_alt, *ready),
+                        blocked
+                            .and(Verdict::from_check(
+                                def.behavior.has(crate::Behavior::RUNE_TARGET),
+                                RejectReason::WrongTargetKind,
+                            ))
+                            .and(*mana),
                     );
                 }
-                if self.ctx.rune(id).is_some() {
-                    return prefix.and(ready.and(Verdict::from_check(
-                        def.behavior.has(dotaoss_core::Behavior::RUNE_TARGET),
-                        RejectReason::WrongTargetKind,
-                    )));
-                }
-                if self.ctx.loot(id).is_some() {
-                    return prefix.and(ready.and(Verdict::Unknown(UnknownReason::HiddenState)));
+                if self.facts.seen_loot(id).is_some() {
+                    return prefix.and(
+                        blocked
+                            .and(Verdict::Unknown(UnknownReason::HiddenState))
+                            .and(*mana),
+                    );
                 }
                 Verdict::Illegal(RejectReason::UnknownTarget)
             }
@@ -486,15 +533,15 @@ impl<'ctx, 'a> PreparedTargetQuery<'ctx, 'a> {
                 Target::None => *prefix,
                 Target::Pos(_) => prefix.and(Verdict::Unknown(UnknownReason::DynamicGround)),
                 Target::Unit(id) => {
-                    if !self.ctx.seen(id) {
+                    if !self.facts.seen(id) {
                         return Verdict::Illegal(RejectReason::UnknownTarget);
                     }
-                    let mark = self.ctx.unit(id);
+                    let mark = self.facts.seen_unit(id);
                     prefix.and(
-                        dotaoss_core::put_recipient_refusal(
+                        crate::put_recipient_refusal(
                             id == body.id,
-                            mark.is_some_and(|mark| mark.team == self.ctx.player.team),
-                            mark.is_some_and(|mark| self.ctx.receives_stack(mark, item)),
+                            mark.is_some_and(|mark| mark.team == self.facts.player.team),
+                            mark.is_some_and(|mark| self.facts.receives_stack(mark, item)),
                         )
                         .into(),
                     )
@@ -508,23 +555,21 @@ impl<'ctx, 'a> PreparedTargetQuery<'ctx, 'a> {
                 let Target::Unit(id) = target else {
                     return Verdict::Illegal(RejectReason::WrongTargetKind);
                 };
-                if let Some(loot) = self.ctx.loot(id) {
+                if let Some(loot) = self.facts.seen_loot(id) {
                     return prefix.and(
-                        dotaoss_core::take_refusal(
+                        crate::take_refusal(
                             false,
                             *can_take_rune,
-                            self.ctx.receives(body, loot.item),
+                            self.facts.receives(body, loot.item),
                         )
                         .into(),
                     );
                 }
-                if self.ctx.rune(id).is_some() {
-                    return prefix
-                        .and(dotaoss_core::take_refusal(true, *can_take_rune, false).into());
+                if self.facts.seen_rune(id).is_some() {
+                    return prefix.and(crate::take_refusal(true, *can_take_rune, false).into());
                 }
-                if self.ctx.unit(id).is_some() {
-                    return prefix
-                        .and(dotaoss_core::take_refusal(false, *can_take_rune, false).into());
+                if self.facts.seen_unit(id).is_some() {
+                    return prefix.and(crate::take_refusal(false, *can_take_rune, false).into());
                 }
                 Verdict::Illegal(RejectReason::UnknownTarget)
             }
@@ -532,21 +577,37 @@ impl<'ctx, 'a> PreparedTargetQuery<'ctx, 'a> {
     }
 
     /// Fast path for `Target::Unit(mark.id)` when `mark` is already a resolved `&UnitView` from
-    /// `self.ctx.view.units`, skipping `WorldView::unit` binary search.
+    /// `self.facts.view.units`, skipping `WorldView::unit` binary search.
     pub fn check_unit(&self, mark: &UnitView) -> Verdict {
+        if !self.facts.unit_visible_to_seat(mark) {
+            return match &self.kind {
+                PreparedKind::Constant(v) => *v,
+                PreparedKind::Direct => self.facts.admit_bounded(
+                    self.unit,
+                    self.query.order(Target::Unit(mark.id)),
+                    false,
+                ),
+                PreparedKind::Cast { accepts_unit, .. } if !*accepts_unit => {
+                    Verdict::Illegal(RejectReason::WrongTargetKind)
+                }
+                PreparedKind::Use { .. } => self.check_use(Target::Unit(mark.id), None),
+                _ => Verdict::Illegal(RejectReason::UnknownTarget),
+            };
+        }
         match &self.kind {
             PreparedKind::Constant(v) => *v,
             PreparedKind::Direct => {
-                self.ctx
-                    .check_bounded(self.unit, self.query.order(Target::Unit(mark.id)), false)
+                self.facts
+                    .admit_bounded(self.unit, self.query.order(Target::Unit(mark.id)), false)
             }
             PreparedKind::Navigation { body, prefix, .. } => {
-                prefix.and(self.ctx.objective_navigation(body, mark))
+                prefix.and(self.facts.objective_navigation(body, mark))
             }
             PreparedKind::Cast {
                 body,
                 def,
-                ready,
+                blocked,
+                mana,
                 prefix,
                 ally_nova_possible,
                 familiar_alt,
@@ -556,13 +617,14 @@ impl<'ctx, 'a> PreparedTargetQuery<'ctx, 'a> {
                 if !*accepts_unit {
                     return Verdict::Illegal(RejectReason::WrongTargetKind);
                 }
-                prefix.and(self.ctx.cast_unit_target(
+                prefix.and(self.facts.cast_unit_target(
                     body,
                     mark,
                     def,
                     *ally_nova_possible,
                     *familiar_alt,
-                    *ready,
+                    *blocked,
+                    *mana,
                 ))
             }
             PreparedKind::Use { accepts_unit, .. } => {
@@ -574,10 +636,10 @@ impl<'ctx, 'a> PreparedTargetQuery<'ctx, 'a> {
             PreparedKind::Put {
                 body, item, prefix, ..
             } => prefix.and(
-                dotaoss_core::put_recipient_refusal(
+                crate::put_recipient_refusal(
                     mark.id == body.id,
-                    mark.team == self.ctx.player.team,
-                    self.ctx.receives_stack(mark, item),
+                    mark.team == self.facts.player.team,
+                    self.facts.receives_stack(mark, item),
                 )
                 .into(),
             ),
@@ -585,16 +647,34 @@ impl<'ctx, 'a> PreparedTargetQuery<'ctx, 'a> {
                 can_take_rune,
                 prefix,
                 ..
-            } => prefix.and(dotaoss_core::take_refusal(false, *can_take_rune, false).into()),
+            } => prefix.and(crate::take_refusal(false, *can_take_rune, false).into()),
         }
     }
 
     /// Fast path for `Target::VectorUnit { unit: mark.id, end }` when `mark` is already a
-    /// resolved `&UnitView` from `self.ctx.view.units`.
-    pub fn check_vector_unit(&self, mark: &UnitView, end: dotaoss_proto::Vec2) -> Verdict {
+    /// resolved `&UnitView` from `self.facts.view.units`.
+    pub fn check_vector_unit(&self, mark: &UnitView, end: Vec2) -> Verdict {
+        if !self.facts.unit_visible_to_seat(mark) {
+            return match &self.kind {
+                PreparedKind::Constant(v) => *v,
+                PreparedKind::Direct => self.facts.admit_bounded(
+                    self.unit,
+                    self.query.order(Target::VectorUnit { unit: mark.id, end }),
+                    false,
+                ),
+                PreparedKind::Cast {
+                    accepts_vector_unit,
+                    ..
+                } if *accepts_vector_unit => Verdict::Illegal(RejectReason::UnknownTarget),
+                PreparedKind::Use { .. } => {
+                    self.check_use(Target::VectorUnit { unit: mark.id, end }, None)
+                }
+                _ => Verdict::Illegal(RejectReason::WrongTargetKind),
+            };
+        }
         match &self.kind {
             PreparedKind::Constant(v) => *v,
-            PreparedKind::Direct => self.ctx.check_bounded(
+            PreparedKind::Direct => self.facts.admit_bounded(
                 self.unit,
                 self.query.order(Target::VectorUnit { unit: mark.id, end }),
                 false,
@@ -602,7 +682,8 @@ impl<'ctx, 'a> PreparedTargetQuery<'ctx, 'a> {
             PreparedKind::Cast {
                 body,
                 def,
-                ready,
+                blocked,
+                mana,
                 prefix,
                 accepts_vector_unit,
                 ..
@@ -611,12 +692,14 @@ impl<'ctx, 'a> PreparedTargetQuery<'ctx, 'a> {
                     return Verdict::Illegal(RejectReason::WrongTargetKind);
                 }
                 prefix.and(
-                    self.ctx
-                        .cast_unit_target(body, mark, def, false, false, *ready),
+                    self.facts
+                        .cast_unit_target(body, mark, def, false, false, *blocked, *mana),
                 )
             }
+            PreparedKind::Use { .. } => {
+                self.check_use(Target::VectorUnit { unit: mark.id, end }, None)
+            }
             PreparedKind::Navigation { .. }
-            | PreparedKind::Use { .. }
             | PreparedKind::Put { .. }
             | PreparedKind::Take { .. } => Verdict::Illegal(RejectReason::WrongTargetKind),
         }
@@ -628,8 +711,11 @@ impl<'ctx, 'a> PreparedTargetQuery<'ctx, 'a> {
             item,
             def,
             aim,
-            ready_non_give,
-            ready_give,
+            pre_non_give,
+            mana_non_give,
+            pre_give,
+            mana_give,
+            post_ctrl,
             prefix,
             ..
         } = &self.kind
@@ -639,66 +725,84 @@ impl<'ctx, 'a> PreparedTargetQuery<'ctx, 'a> {
         let ally = def
             .ally
             .filter(|_| matches!(target, Target::Unit(id) if id != body.id));
-        let gives = matches!(ally, Some(dotaoss_core::AllyUse::Give { .. }));
-        let ready = if gives { *ready_give } else { *ready_non_give };
+        let gives = matches!(ally, Some(crate::AllyUse::Give { .. }));
+        let pre = if gives { *pre_give } else { *pre_non_give };
+        if pre.is_illegal() {
+            return pre;
+        }
+        let mana = if gives { *mana_give } else { *mana_non_give };
+        if (ally.is_some() || def.is_allied_unit_mend())
+            && resolved_mark.is_none()
+            && let Target::Unit(id) = target
+            && !self.facts.seen(id)
+        {
+            return Verdict::Illegal(RejectReason::UnknownTarget);
+        }
         if item.id == ItemId::CHAINMAIL && target != Target::Unit(body.id) {
             return Verdict::Illegal(RejectReason::WrongTargetKind);
         }
         let mark = match (resolved_mark, target) {
             (Some(mark), _) => Some(mark),
-            (None, Target::Unit(id)) => {
-                let unit = self.ctx.unit(id);
-                if unit.is_none() && self.ctx.loot(id).is_none() && self.ctx.rune(id).is_none() {
-                    return Verdict::Illegal(RejectReason::UnknownTarget);
-                }
-                unit
-            }
+            (None, Target::Unit(id)) => self.facts.seen_unit(id),
             (None, _) => None,
         };
-        let fits = match dotaoss_core::item_target(def, ally) {
+        let fits = match crate::item_target(def, ally) {
             ItemTarget::AlliedCombatant => mark.is_some_and(|mark| {
-                mark.team == body.team && mark.hp > 0 && dotaoss_core::is_mendable_unit(mark.kind)
+                mark.team == body.team && mark.hp > 0 && crate::is_mendable_unit(mark.kind)
             }),
             ItemTarget::Ally(ally) => mark.is_some_and(|mark| {
                 mark.id != body.id
                     && mark.team == body.team
                     && mark.hp > 0
-                    && dotaoss_core::takes_ally_use(ally, mark.kind, readiness::has_bag(mark))
+                    && crate::takes_ally_use(ally, mark.kind, readiness::has_bag(mark))
             }),
             ItemTarget::OwnPools => target == Target::None || target == Target::Unit(body.id),
             ItemTarget::Shape => {
-                dotaoss_core::item_aimed_right(def, *aim, &target)
-                    && mark.is_none_or(|mark| dotaoss_core::item_reaches_kind(def.id, mark.kind))
+                crate::item_aimed_right(def, *aim, &target)
+                    && mark.is_none_or(|mark| crate::item_reaches_kind(def.id, mark.kind))
             }
         };
         if !fits {
             return Verdict::Illegal(RejectReason::WrongTargetKind);
         }
-        let ready = mark.map_or(ready, |mark| {
-            ready
-                .and(ally_block_verdict(body, mark))
-                .and(targeting::item_unit_target(body, mark, def, gives))
+        if resolved_mark.is_none()
+            && let Target::Unit(id) | Target::VectorUnit { unit: id, .. } = target
+            && !self.facts.seen(id)
+        {
+            return Verdict::Illegal(RejectReason::UnknownTarget);
+        }
+        let omniscient = self.facts.is_omniscient();
+        let mut verdict = mark.map_or(pre, |mark| {
+            pre.and(ally_block_verdict(body, mark))
+                .and(targeting::item_unit_target(
+                    body, mark, def, gives, omniscient,
+                ))
         });
-        let ready = if def.mana_deficit {
+        if verdict.is_illegal() {
+            return verdict;
+        }
+        verdict = verdict.and(mana).and(*post_ctrl);
+        if verdict.is_illegal() {
+            return verdict;
+        }
+        if def.mana_deficit {
             let receiver = match target {
                 Target::Unit(id) if id != body.id => mark,
                 _ => Some(*body),
             };
-            ready.and(receiver.map_or(
+            verdict = verdict.and(receiver.map_or(
                 Verdict::Unknown(UnknownReason::HiddenState),
                 readiness::mana_deficit,
-            ))
-        } else {
-            ready
-        };
+            ));
+        }
         if *aim == Aim::Building {
             let destination = if def.scroll().is_some() {
-                self.ctx.scroll_target(body, target)
+                self.facts.scroll_target(body, target)
             } else {
                 Verdict::Illegal(RejectReason::WrongTargetKind)
             };
-            return prefix.and(ready.and(destination));
+            verdict = verdict.and(destination);
         }
-        prefix.and(ready)
+        prefix.and(verdict)
     }
 }

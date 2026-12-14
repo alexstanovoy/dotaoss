@@ -12,8 +12,8 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use dotadem::{FieldOp, Handle};
-use dotaoss_client::order_legality::Verdict;
 use dotaoss_client::{ClientSession, MatchStatic, SessionOptions};
+use dotaoss_core::admission::Verdict;
 use dotaoss_core::projection::SideProjector;
 use dotaoss_dem_convert::{ConvertOptions, convert_reader};
 use dotaoss_proto::{
@@ -1691,13 +1691,13 @@ pub fn convert_and_validate(dem_bytes: Vec<u8>) -> DecodedReplay {
             match &message {
                 ServerMsg::Snapshot { view } => team_snapshots[side].push(view.clone()),
                 ServerMsg::Orders { orders, .. } => {
-                    if let Some(context) = session.order_context() {
+                    if let Some(facts) = session.admission_facts() {
                         order_verdicts[side].extend(
                             orders
                                 .iter()
                                 .filter(|order| Some(order.slot) == session.slot())
                                 .map(|&order| {
-                                    (order, context.check(order.unit, order.order, order.queue))
+                                    (order, facts.admit(order.unit, order.order, order.queue))
                                 }),
                         );
                     }

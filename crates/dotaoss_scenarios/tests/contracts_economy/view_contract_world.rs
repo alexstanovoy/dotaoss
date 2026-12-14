@@ -6,7 +6,7 @@
 use std::time::Duration;
 
 use dotaoss_client::IssuedOrder;
-use dotaoss_client::order_legality::{UnknownReason, Verdict};
+use dotaoss_core::admission::{UnknownReason, Verdict};
 use dotaoss_core::{DOTA_ID, DOTA_TWIN_GATES, map_of, max_channel_ticks, rules};
 use dotaoss_proto::{
     AbilityId as Ab, AbilitySlot, Angle, ChannelView, Cheat, ControlKind as Ck, EffectId as Ef,

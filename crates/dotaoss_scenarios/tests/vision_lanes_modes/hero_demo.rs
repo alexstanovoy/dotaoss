@@ -2,7 +2,7 @@
 //! and Demo Panel command E2E tests (verified against Dota 2 7.42a).
 
 use dotaoss_client::IssuedOrder;
-use dotaoss_client::order_legality::Verdict;
+use dotaoss_core::admission::Verdict;
 use dotaoss_core::{
     DEMO_ID, DOTA_ID, NeutralKind, attackable_from, fountain_landing_aim, hero_starts, map_of,
     rules,

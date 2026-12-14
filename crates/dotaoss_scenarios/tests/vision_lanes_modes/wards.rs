@@ -1,7 +1,7 @@
 //! Observer & Sentry wards, Ward Dispenser stacking/switching, True Sight bounds,
 //! ward pip health, and Roshan's Banner E2E tests (verified against Dota 2 7.42a).
 
-use dotaoss_client::order_legality::Verdict;
+use dotaoss_core::admission::Verdict;
 use dotaoss_core::{
     DOTA_ID, OBSERVER_WARD, ROSHAN_DAY_PIT, ROSHAN_NIGHT_PIT, SENTRY_WARD, cell_is_walkable,
     fountain_landing_aim, map_of, rules,

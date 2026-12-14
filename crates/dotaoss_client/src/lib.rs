@@ -61,7 +61,11 @@ use session_bounds as limits;
 mod lobby;
 mod match_static;
 mod observer;
-pub mod order_legality;
+pub mod pseudo_queue;
+mod reservations;
+pub use reservations::{
+    Reservations, order_mana_is_affordable, order_mana_is_affordable_with_neutral,
+};
 mod orders;
 #[cfg(any(feature = "transport", feature = "web"))]
 use dotaoss_wire::ping;

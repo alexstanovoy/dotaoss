@@ -1,6 +1,6 @@
 //! End-to-end causal tests for Dark Seer.
 
-use dotaoss_client::order_legality::Verdict;
+use dotaoss_core::admission::Verdict;
 use dotaoss_core::{exact_attack_speed, rules};
 use dotaoss_proto::{
     AbilityId as Ab, AbilitySlot, ControlKind, EffectId as Ef, Fixed, HeroId, ItemId, Order,

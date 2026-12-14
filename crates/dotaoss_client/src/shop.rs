@@ -11,13 +11,13 @@ use core::fmt;
 use core::ops::Deref;
 
 use dotaoss_core::{
-    Berth, Catalogue, MAX_PURCHASE_TREE, PurchaseCarrier, PurchaseContext, Shelf, ShopAccess,
-    bounded_purchase_parts, hero_def, place_shop_purchase_into, purchase_pool, purchase_pool_iter,
-    purchase_stock_available, purchase_upgrade_restricted, shop_access, sold,
+    Catalogue, MAX_PURCHASE_TREE, PurchaseContext, ShopAccess, bounded_purchase_parts, parts_price,
+    purchase_pool, purchase_pool_iter, purchase_stock_available, purchase_upgrade_restricted, sold,
+    view_carriers, view_courier_items, view_place_parts, view_primary_of, view_purchase_carrier,
+    view_purchase_context,
 };
 use dotaoss_proto::{
-    Attribute, ItemId, ItemView, PlayerView, RejectReason, SlotId, Team, UnitKind, UnitView,
-    WorldView,
+    Attribute, ItemId, ItemView, PlayerView, RejectReason, SlotId, Team, UnitView, WorldView,
 };
 
 use crate::MatchStatic;
@@ -65,12 +65,12 @@ pub fn sold_items(catalogue: Catalogue) -> impl Iterator<Item = ItemId> {
 /// not marked for sale, in its hero's bag (the kit it carried while it lies dead), its stash and
 /// its courier, as the server buys. As in Dota, a purchase counts everything the player owns.
 pub fn held_items(view: &WorldView, p: &PlayerView) -> Vec<ItemId> {
-    let [hero, courier] = carriers(view, p);
+    let [hero, courier] = view_carriers(view, p);
     let bag = hero
         .map(|u| u.items.as_slice())
         .or_else(|| p.kit.as_ref().map(|kit| kit.items.as_slice()))
         .unwrap_or_default();
-    let courier = courier_items(courier, p).unwrap_or_default();
+    let courier = view_courier_items(courier, p).unwrap_or_default();
     purchase_pool(
         p.slot,
         bag.iter()
@@ -88,7 +88,7 @@ pub fn whole_price(item: ItemId) -> Option<i32> {
 
 /// The primary attribute of a seat's hero, which picks among an item's recipes of one price.
 pub fn primary_of(p: &PlayerView) -> Option<Attribute> {
-    hero_def(p.hero).and_then(|hero| hero.unit.primary)
+    view_primary_of(p)
 }
 
 /// The parts a buy order of `item` buys for a seat holding `held`: its cheapest recipe, the one set
@@ -100,10 +100,6 @@ pub use dotaoss_core::purchase_parts as missing_for;
 /// once, of its cheapest recipe.
 pub fn price_for(item: ItemId, held: &[ItemId], primary: Option<Attribute>) -> i32 {
     parts_price(&missing_for(item, held, primary))
-}
-
-fn parts_price(parts: &[ItemId]) -> i32 {
-    parts.iter().copied().filter_map(whole_price).sum()
 }
 
 /// The price after accounting for held components, followed by the whole item's price.
@@ -303,12 +299,12 @@ impl<'s> Buyer<'s> {
     #[must_use]
     pub fn for_view(view: &'s WorldView, seat: SlotId, statics: &'s MatchStatic) -> Option<Self> {
         let player = view.player(seat)?;
-        let [hero, courier] = carriers(view, player);
+        let [hero, courier] = view_carriers(view, player);
         let bag = hero
             .map(|u| u.items.as_slice())
             .or_else(|| player.kit.as_ref().map(|kit| kit.items.as_slice()))
             .unwrap_or_default();
-        let courier_bag = courier_items(courier, player).unwrap_or_default();
+        let courier_bag = view_courier_items(courier, player).unwrap_or_default();
         let town_portal = hero
             .and_then(|u| u.town_portal.as_ref())
             .or_else(|| player.kit.as_ref().and_then(|kit| kit.town_portal.as_ref()));
@@ -398,12 +394,12 @@ impl<'s> Buyer<'s> {
         if !self.owned_overflow {
             return self.owned[..self.owned_len].contains(&item);
         }
-        let [hero, courier] = carriers(self.view, self.player);
+        let [hero, courier] = view_carriers(self.view, self.player);
         let bag = hero
             .map(|u| u.items.as_slice())
             .or_else(|| self.player.kit.as_ref().map(|kit| kit.items.as_slice()))
             .unwrap_or_default();
-        let courier_bag = courier_items(courier, self.player).unwrap_or_default();
+        let courier_bag = view_courier_items(courier, self.player).unwrap_or_default();
         let town_portal = hero.and_then(|u| u.town_portal.as_ref()).or_else(|| {
             self.player
                 .kit
@@ -442,7 +438,7 @@ impl<'s> Buyer<'s> {
             self.player.upgrades,
             parts.as_slice(),
             affordable,
-            || place_parts(self.player, parts.as_slice(), &self.context),
+            || view_place_parts(self.player, parts.as_slice(), &self.context),
             || purchase_stock_available(parts.as_slice(), |part| self.stock_left(part)),
         ));
         let stock = self.stock_left(item);
@@ -483,10 +479,6 @@ fn purchase_parts(view: &WorldView, player: &PlayerView, item: ItemId) -> Vec<It
     missing_for(item, &held_items(view, player), primary_of(player))
 }
 
-pub(crate) fn purchase_cost(parts: &[ItemId], free: bool) -> i32 {
-    if free { 0 } else { parts_price(parts) }
-}
-
 /// Predicts whether the buyer can receive and pay for a purchase on this snapshot.
 pub fn purchase_availability(
     view: &WorldView,
@@ -514,7 +506,7 @@ pub(crate) fn purchase_availability_for_team(
         player.upgrades,
         &parts,
         affordable,
-        || place_parts(player, &parts, &purchase_context(view, player, statics)),
+        || view_place_parts(player, &parts, &purchase_context(view, player, statics)),
         || {
             purchase_stock_available(&parts, |part| {
                 view.stock
@@ -538,19 +530,7 @@ pub fn purchase_fits(
     item: ItemId,
 ) -> bool {
     let parts = purchase_parts(view, p, item);
-    place_parts(p, &parts, &purchase_context(view, p, statics)).is_ok()
-}
-
-pub(crate) fn place_parts(
-    player: &PlayerView,
-    parts: &[ItemId],
-    context: &PurchaseContext<'_, ItemView>,
-) -> Result<(), RejectReason> {
-    if player.stash.is_none() {
-        return Err(RejectReason::InventoryFull);
-    }
-    let mut berths = [Berth::Bag(0); dotaoss_core::MAX_PURCHASE_TREE];
-    place_shop_purchase_into(player.slot, parts, context, &mut berths).map(|_| ())
+    view_place_parts(p, &parts, &purchase_context(view, p, statics)).is_ok()
 }
 
 /// A living hero can reach the stash from either base. A hero in normal respawn
@@ -567,12 +547,12 @@ pub fn stash_accessible(view: &WorldView, player: &PlayerView, statics: &MatchSt
 
 /// Whether this living carrier physically reaches a home shop.
 pub fn unit_at_home_shop(unit: &UnitView, statics: &MatchStatic) -> bool {
-    purchase_carrier(unit, statics).is_some_and(|carrier| carrier.shops.base)
+    view_purchase_carrier(unit, statics).is_some_and(|carrier| carrier.shops.base)
 }
 
 /// Whether this living carrier physically reaches a secret shop.
 pub fn unit_at_secret_shop(unit: &UnitView, statics: &MatchStatic) -> bool {
-    purchase_carrier(unit, statics).is_some_and(|carrier| carrier.shops.secret)
+    view_purchase_carrier(unit, statics).is_some_and(|carrier| carrier.shops.secret)
 }
 
 /// Whether a living buyer or courier physically reaches a home shop.
@@ -605,115 +585,5 @@ pub fn purchase_context<'a>(
     player: &'a PlayerView,
     statics: &MatchStatic,
 ) -> PurchaseContext<'a, dotaoss_proto::ItemView> {
-    purchase_context_on(view, player, statics, statics.metadata().universal_shop)
-}
-
-pub(crate) fn purchase_context_on<'a>(
-    view: &'a WorldView,
-    player: &'a PlayerView,
-    geometry: &impl dotaoss_core::ShopGeometry,
-    universal_shop: bool,
-) -> PurchaseContext<'a, dotaoss_proto::ItemView> {
-    let [hero, courier] = carriers(view, player);
-    PurchaseContext {
-        hero: if player.respawn_left > 0 {
-            player.kit.as_ref().map(|kit| PurchaseCarrier {
-                bag: Shelf {
-                    slots: &kit.items,
-                    town_portal: Some(&kit.town_portal),
-                    combines: true,
-                },
-                shops: Default::default(),
-            })
-        } else {
-            hero.and_then(|unit| purchase_carrier(unit, geometry))
-        },
-        courier: match courier {
-            Some(unit) => purchase_carrier(unit, geometry),
-            // A dead courier keeps its bag and reaches no shop, as the server holds it.
-            None => player.courier_bag.as_deref().map(|slots| PurchaseCarrier {
-                bag: Shelf {
-                    slots,
-                    town_portal: None,
-                    combines: true,
-                },
-                shops: Default::default(),
-            }),
-        },
-        stash: Shelf {
-            slots: player.stash.as_deref().unwrap_or_default(),
-            town_portal: None,
-            combines: false,
-        },
-        universal_shop,
-        respawning: player.respawn_left > 0
-            && player.kit.as_ref().is_some_and(|kit| !kit.reincarnating),
-        shard_waits_for_choice: shard_waits_for_choice(hero, player),
-    }
-}
-
-/// Whether the hero's Shard offers numbered options, read off the abilities it shows: the hero's
-/// own body while it stands, the kit its seat is told of while it lies dead.
-fn shard_waits_for_choice(hero: Option<&UnitView>, player: &PlayerView) -> bool {
-    let offered = |abilities: &[dotaoss_proto::AbilityView]| {
-        dotaoss_core::numbered_upgrade_options_among(
-            abilities
-                .iter()
-                .take(dotaoss_proto::limits::MAX_ABILITY_SLOTS)
-                .map(|ability| ability.id),
-        ) > 0
-    };
-    match (hero, &player.kit) {
-        (Some(unit), _) => offered(&unit.abilities),
-        (None, Some(kit)) => offered(&kit.abilities),
-        (None, None) => false,
-    }
-}
-
-/// What the seat's courier carries: its unit's bag while it stands in the view, the bag its
-/// seat is told of while it lies dead ([`PlayerView::courier_bag`]).
-fn courier_items<'a>(
-    courier: Option<&'a UnitView>,
-    player: &'a PlayerView,
-) -> Option<&'a [Option<dotaoss_proto::ItemView>]> {
-    courier
-        .map(|unit| unit.items.as_slice())
-        .or(player.courier_bag.as_deref())
-}
-
-fn carriers<'a>(view: &'a WorldView, player: &PlayerView) -> [Option<&'a UnitView>; 2] {
-    [
-        player.unit.and_then(|id| view.unit(id)),
-        view.units
-            .iter()
-            .find(|unit| unit.kind == UnitKind::Courier && unit.owner == Some(player.slot)),
-    ]
-}
-
-pub(crate) fn purchase_carrier<'a>(
-    unit: &'a UnitView,
-    geometry: &impl dotaoss_core::ShopGeometry,
-) -> Option<PurchaseCarrier<'a, dotaoss_proto::ItemView>> {
-    if unit.hp <= 0 {
-        return None;
-    }
-    Some(PurchaseCarrier {
-        bag: Shelf {
-            slots: unit.items.as_slice(),
-            town_portal: (unit.kind == UnitKind::Hero).then_some(&unit.town_portal),
-            combines: true,
-        },
-        shops: carrier_access(unit, geometry),
-    })
-}
-
-pub(crate) fn carrier_access(
-    unit: &UnitView,
-    geometry: &impl dotaoss_core::ShopGeometry,
-) -> dotaoss_core::ShopAccess {
-    if unit.kind == UnitKind::Courier {
-        dotaoss_core::courier_shop_access(geometry, unit.pos, unit.bound)
-    } else {
-        shop_access(geometry, unit.pos, unit.bound)
-    }
+    view_purchase_context(view, player, statics, statics.metadata().universal_shop)
 }

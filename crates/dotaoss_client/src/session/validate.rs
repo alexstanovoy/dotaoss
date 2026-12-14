@@ -1166,7 +1166,8 @@ fn own_hero_claims(
             && Some(unit.id) != scoreboard
             && !(unit.team == owner.team
                 && (is_illusion(unit)
-                    || (unit.hero == Some(hero) && crate::order_legality::clone_body(view, unit))))
+                    || (unit.hero == Some(hero)
+                        && dotaoss_core::admission::clone_body(view, unit))))
         {
             return Err(SessionError::AmbiguousOwnHero {
                 scoreboard,

@@ -9,9 +9,9 @@ use dotaoss_client::bot_actions::{
     BotAction, BotActionEffect, BotActionMode, BotActionType, BotActions,
 };
 use dotaoss_client::courier::CourierCommand;
-use dotaoss_client::order_legality::{UnknownReason, Verdict};
 use dotaoss_client::shop::{PurchaseAvailability, purchase_availability};
 use dotaoss_client::{IssuedOrder, Seated, Transport, play};
+use dotaoss_core::admission::{UnknownReason, Verdict};
 use dotaoss_core::projection::{SideProjector, project_view_for_team};
 use dotaoss_core::{BAG_SLOTS, DOTA_ID, map_of};
 use dotaoss_proto::{

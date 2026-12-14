@@ -11,7 +11,7 @@ use dotaoss_proto::{DamageKind, StatusFlags, UnitKind, UnitView};
 
 use crate::memory::Snapshot;
 pub use crate::tactics::effective_hp;
-use dotaoss_client::order_legality::{UnknownReason, Verdict};
+use dotaoss_core::admission::{UnknownReason, Verdict};
 
 // This targetless boolean is a readiness hint. Unexposed body controls do not
 // permanently disable every handle capable of such a control; unproven resource
@@ -173,9 +173,8 @@ pub fn spell_damage(
         if available
             && projection.cadence != DamageCadence::Attack
             && !definition.passive
-            && (!fully_castable(dotaoss_client::order_legality::ability_readiness(
-                actor, ability,
-            )) || !budget_readiness(actor, mana, mana_cost).is_legal())
+            && (!fully_castable(dotaoss_core::admission::ability_readiness(actor, ability))
+                || !budget_readiness(actor, mana, mana_cost).is_legal())
         {
             continue;
         }
@@ -198,13 +197,9 @@ pub fn spell_damage(
 
 // Reservations are integer lower bounds, not new wire observations: a remainder of
 // one from a larger pool does not acquire the wire's fractional-one ambiguity.
-fn budget_readiness(
-    actor: &UnitView,
-    remaining: i32,
-    cost: i32,
-) -> dotaoss_client::order_legality::Verdict {
+fn budget_readiness(actor: &UnitView, remaining: i32, cost: i32) -> Verdict {
     let reserved = actor.mana.saturating_sub(remaining).max(0);
-    dotaoss_client::order_legality::mana_affordability(actor.mana, reserved.saturating_add(cost))
+    dotaoss_core::admission::mana_affordability(actor.mana, reserved.saturating_add(cost))
 }
 
 fn cast_count(
@@ -251,7 +246,7 @@ fn item_damage(
         .filter_map(|(slot, item)| {
             let item = item.as_ref()?;
             if available
-                && (!fully_castable(dotaoss_client::order_legality::item_readiness(
+                && (!fully_castable(dotaoss_core::admission::item_readiness(
                     actor,
                     dotaoss_proto::ItemSlot(slot as u8),
                     item,

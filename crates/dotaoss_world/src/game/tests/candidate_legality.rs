@@ -86,6 +86,8 @@ struct Counts {
     unknown: usize,
     false_legal: usize,
     false_illegal: usize,
+    reason_mismatch: usize,
+    prepared_mismatch: usize,
     examples: BTreeSet<String>,
 }
 
@@ -93,9 +95,44 @@ impl Counts {
     fn compare(
         &mut self,
         local: &LocalMatch,
+        facts: &dotaoss_core::admission::Facts<'_>,
         resolved: dotaoss_client::candidate_table::ResolvedCandidate,
     ) -> Option<Result<(), dotaoss_proto::RejectReason>> {
         let issued = resolved.issued;
+        if !issued.queue {
+            let query = match issued.order {
+                Order::Move { target } => {
+                    Some((dotaoss_core::admission::TargetQuery::Move, target))
+                }
+                Order::Attack { target } => {
+                    Some((dotaoss_core::admission::TargetQuery::Attack, target))
+                }
+                Order::Cast { slot, target } => {
+                    Some((dotaoss_core::admission::TargetQuery::Cast(slot), target))
+                }
+                Order::Use { slot, target } => {
+                    Some((dotaoss_core::admission::TargetQuery::Use(slot), target))
+                }
+                Order::Put { slot, target } => {
+                    Some((dotaoss_core::admission::TargetQuery::Put(slot), target))
+                }
+                Order::Take { target } => {
+                    Some((dotaoss_core::admission::TargetQuery::Take, target))
+                }
+                _ => None,
+            };
+            if let Some((query, target)) = query {
+                let prepared =
+                    dotaoss_core::admission::prepare(facts, issued.unit, query).check(target);
+                if prepared != resolved.legality {
+                    self.prepared_mismatch += 1;
+                    self.examples.insert(format!(
+                        "prepared mismatch {query:?} {target:?}: prepared={prepared:?} admit={:?}",
+                        resolved.legality
+                    ));
+                }
+            }
+        }
         let mut order = issued.order;
         let behind = |id: EntityId| wire_id(local.entity_named(0, id).expect("projected handle"));
         let named = issued.unit.map(behind);
@@ -113,10 +150,19 @@ impl Counts {
                 self.false_legal += usize::from(admission.is_err());
                 admission.is_ok()
             }
-            OrderLegality::Illegal(_) => {
+            OrderLegality::Illegal(reason) => {
                 self.illegal += 1;
-                self.false_illegal += usize::from(admission.is_ok());
-                admission.is_err()
+                match admission {
+                    Ok(()) => {
+                        self.false_illegal += 1;
+                        false
+                    }
+                    Err(server_reason) if server_reason != reason => {
+                        self.reason_mismatch += 1;
+                        false
+                    }
+                    Err(_) => true,
+                }
             }
             OrderLegality::Unknown(_) => {
                 self.unknown += 1;
@@ -143,6 +189,7 @@ fn differential_admission_from_projected_seat_candidates() {
             };
             let mut local = scenario(hero, state, bits);
             let session = session_of(&mut local);
+            let facts = session.admission_facts().expect("admission facts");
             let table = SeatCandidateTable::from_session(&session).expect("authorized table");
             assert_projection(&session, &table, state);
             let mut compare = |candidate, expected| {
@@ -151,7 +198,7 @@ fn differential_admission_from_projected_seat_candidates() {
                     if !queue && let Some(expected) = expected {
                         assert_eq!(resolved.legality, expected, "{candidate:?}");
                     }
-                    if let Some(admission) = counts.compare(&local, resolved) {
+                    if let Some(admission) = counts.compare(&local, &facts, resolved) {
                         let shape = order_shape(&table, candidate, resolved.issued.order);
                         counts.examples.insert(format!(
                             "hero={hero:?} state={state:?} queue={queue} {shape}: {:?} vs {admission:?}",
@@ -165,7 +212,7 @@ fn differential_admission_from_projected_seat_candidates() {
         }
     }
     println!(
-        "states_tested={} orders_checked={} legal_count={} illegal_count={} unknown_count={} false_legal={} false_illegal={} queued={}",
+        "states_tested={} orders_checked={} legal_count={} illegal_count={} unknown_count={} false_legal={} false_illegal={} reason_mismatch={} prepared_mismatch={} queued={}",
         counts.states,
         counts.orders,
         counts.legal,
@@ -173,11 +220,18 @@ fn differential_admission_from_projected_seat_candidates() {
         counts.unknown,
         counts.false_legal,
         counts.false_illegal,
+        counts.reason_mismatch,
+        counts.prepared_mismatch,
         counts.queued,
     );
     assert_eq!(
-        (counts.false_legal, counts.false_illegal),
-        (0, 0),
+        (
+            counts.false_legal,
+            counts.false_illegal,
+            counts.reason_mismatch,
+            counts.prepared_mismatch,
+        ),
+        (0, 0, 0, 0),
         "{}",
         counts
             .examples
@@ -894,15 +948,15 @@ fn client_and_server(
     parity: &mut Parity,
     order: Order,
 ) -> (
-    dotaoss_client::order_legality::Verdict,
+    dotaoss_core::admission::Verdict,
     Result<(), dotaoss_proto::RejectReason>,
 ) {
     let local = &mut parity.local;
     let session = session_from(local, &parity.info);
     let client = session
-        .order_context()
-        .expect("seat context")
-        .check(None, order, false);
+        .admission_facts()
+        .expect("seat admission facts")
+        .admit(None, order, false);
     let mut server_order = order;
     server_order.visit_ids(&mut |id| *id = wire_id(local.entity_named(0, *id).expect("handle")));
     (
@@ -920,7 +974,7 @@ fn a_second_moon_shard_is_buyable_after_consuming_one_on_client_and_server() {
     let moon = dotaoss_core::item_by_key("item_moon_shard").expect("moon shard");
     let (client, server) = client_and_server(&mut local, Order::Buy { item: moon });
     assert_eq!(server, Ok(()));
-    assert_eq!(client, dotaoss_client::order_legality::Verdict::Legal);
+    assert_eq!(client, dotaoss_core::admission::Verdict::Legal);
 }
 
 #[test]
@@ -943,7 +997,7 @@ fn a_gem_bought_into_the_stash_moves_out_and_back_in_at_the_shop() {
     };
     let (client, server) = client_and_server(&mut local, out);
     assert_eq!(server, Ok(()));
-    assert_eq!(client, dotaoss_client::order_legality::Verdict::Legal);
+    assert_eq!(client, dotaoss_core::admission::Verdict::Legal);
     let world = local.world_mut();
     assert!(world.move_item(SEAT, hero, dotaoss_core::BAG_SLOTS, 0));
     assert_eq!(world.held_in_bag(hero, 0).map(|s| s.id), Some(gem));
@@ -957,7 +1011,7 @@ fn a_gem_bought_into_the_stash_moves_out_and_back_in_at_the_shop() {
         Ok(()),
         "the stash that took the bought Gem takes it back"
     );
-    assert_eq!(client, dotaoss_client::order_legality::Verdict::Legal);
+    assert_eq!(client, dotaoss_core::admission::Verdict::Legal);
     let world = local.world_mut();
     assert!(world.move_item(SEAT, hero, 0, dotaoss_core::BAG_SLOTS));
     assert_eq!(world.seats[0].stash.slots[0].map(|s| s.id), Some(gem));
@@ -978,9 +1032,7 @@ fn the_backpack_still_refuses_a_gem_on_client_and_server() {
     assert_eq!(server, Err(dotaoss_proto::RejectReason::ItemRestricted));
     assert_eq!(
         client,
-        dotaoss_client::order_legality::Verdict::Illegal(
-            dotaoss_proto::RejectReason::ItemRestricted
-        )
+        dotaoss_core::admission::Verdict::Illegal(dotaoss_proto::RejectReason::ItemRestricted)
     );
 }
 
@@ -1046,7 +1098,7 @@ fn use_on(
     local: &mut Parity,
     on: Entity,
 ) -> (
-    dotaoss_client::order_legality::Verdict,
+    dotaoss_core::admission::Verdict,
     Result<(), dotaoss_proto::RejectReason>,
 ) {
     // The seat is told of everything first, so each body has its handle.
@@ -1063,7 +1115,7 @@ fn use_on(
 
 #[test]
 fn salve_and_clarity_reach_allied_heroes_alone_on_client_and_server() {
-    use dotaoss_client::order_legality::Verdict;
+    use dotaoss_core::admission::Verdict;
     use dotaoss_proto::RejectReason::WrongTargetKind;
     for item in [ItemId::HEALING_SALVE, ItemId::CLARITY] {
         let (mut local, [hero, ally, creep, courier]) = beside_allies(item);
@@ -1093,7 +1145,7 @@ fn salve_and_clarity_reach_allied_heroes_alone_on_client_and_server() {
 
 #[test]
 fn shadow_amulet_fades_allied_heroes_alone_on_client_and_server() {
-    use dotaoss_client::order_legality::Verdict;
+    use dotaoss_core::admission::Verdict;
     use dotaoss_proto::RejectReason::WrongTargetKind;
     let (mut local, [hero, ally, creep, courier]) = beside_allies(ItemId::SHADOW_AMULET);
     for on in [creep, courier] {
@@ -1247,4 +1299,395 @@ fn a_craft_from_a_view_before_the_last_craft_cannot_spend_the_next_offer() {
         local.world().neutral_crafting.seats[0].madstone,
         after_first.madstone
     );
+}
+
+#[test]
+fn admission_spectator_record_completeness_and_exactness_contract() {
+    use crate::chat::SeatChat;
+    use crate::game::OrderDelay;
+    use crate::session::Match;
+    use dotaoss_core::admission::{Facts, TargetQuery, UnknownReason, Verdict, admit, prepare};
+    use dotaoss_core::match_info::MatchGeometry;
+    use dotaoss_proto::{AbilitySlot, Pick, TalentSlot, Target};
+
+    let mut cfg = mid_config();
+    cfg.cheats = true;
+    cfg.neutral_items = false;
+    cfg.picks = vec![
+        Pick {
+            slot: SlotId(0),
+            team: Team::Radiant,
+            hero: HeroId::LINA,
+        },
+        Pick {
+            slot: SlotId(1),
+            team: Team::Radiant,
+            hero: HeroId::ABADDON,
+        },
+        Pick {
+            slot: SlotId(2),
+            team: Team::Dire,
+            hero: HeroId::LION,
+        },
+        Pick {
+            slot: SlotId(3),
+            team: Team::Dire,
+            hero: HeroId::PUDGE,
+        },
+    ];
+    let mut m = Match::from_config(&cfg, &[OrderDelay::NONE; 4], SeatChat::Pings).expect("match");
+    let geometry = MatchGeometry::new(m.info()).expect("geometry");
+
+    // Step 1 tick so initial units and sight settle.
+    let _ = m.step();
+
+    let assert_spectator_phase = |m: &mut Match, label: &str| {
+        let mut checked = 0usize;
+        let mut legal = 0usize;
+        let mut illegal = 0usize;
+        let record = m.record().clone();
+        for seat in [SlotId(0), SlotId(1), SlotId(2), SlotId(3)] {
+            let facts = Facts::from_spectator(&record, seat, &geometry).expect("spectator facts");
+            let player = record.view.player(seat).expect("player");
+            let hero_id = player.unit;
+            let fountain = dotaoss_core::fountain_pos(facts.map, player.team);
+
+            let mut orders: Vec<(Option<EntityId>, Order, bool)> = vec![
+                (
+                    None,
+                    Order::Move {
+                        target: Target::None,
+                    },
+                    false,
+                ),
+                (
+                    None,
+                    Order::Move {
+                        target: Target::Pos(fountain),
+                    },
+                    false,
+                ),
+                (
+                    None,
+                    Order::Move {
+                        target: Target::Pos(fountain),
+                    },
+                    true,
+                ),
+                (
+                    None,
+                    Order::Attack {
+                        target: Target::None,
+                    },
+                    false,
+                ),
+                (
+                    None,
+                    Order::Attack {
+                        target: Target::Pos(fountain),
+                    },
+                    false,
+                ),
+                (None, Order::Glyph, false),
+                (None, Order::Buyback, false),
+                (None, Order::Scan { at: fountain }, false),
+                (
+                    None,
+                    Order::CraftNeutral {
+                        artifact: 0,
+                        enchantment: 0,
+                    },
+                    false,
+                ),
+                (None, Order::LearnAttributeBonus, false),
+            ];
+            let hud_slots = hero_id
+                .and_then(|id| record.view.unit(id))
+                .map_or(0, |unit| unit.abilities.len());
+            for slot in 0..6u8 {
+                orders.push((
+                    None,
+                    Order::Learn {
+                        slot: AbilitySlot(slot),
+                    },
+                    false,
+                ));
+                orders.push((
+                    None,
+                    Order::Cast {
+                        slot: AbilitySlot(slot),
+                        target: Target::None,
+                    },
+                    false,
+                ));
+                orders.push((
+                    None,
+                    Order::Cast {
+                        slot: AbilitySlot(slot),
+                        target: Target::Pos(fountain),
+                    },
+                    false,
+                ));
+            }
+            for slot in (0..hud_slots as u8).chain([100]) {
+                orders.push((
+                    None,
+                    Order::ToggleAuto {
+                        slot: AbilitySlot(slot),
+                    },
+                    false,
+                ));
+                orders.push((
+                    None,
+                    Order::ConsumeEdda {
+                        slot: AbilitySlot(slot),
+                    },
+                    false,
+                ));
+            }
+            for talent in 0..TalentSlot::COUNT {
+                orders.push((
+                    None,
+                    Order::LearnTalent {
+                        talent: TalentSlot(talent),
+                    },
+                    false,
+                ));
+            }
+            for item in dotaoss_core::Catalogue::FULL.sold_items() {
+                orders.push((None, Order::Buy { item }, false));
+            }
+            for slot in [
+                ItemSlot(0),
+                ItemSlot(1),
+                ItemSlot(6),
+                ItemSlot::TOWN_PORTAL,
+                ItemSlot::NEUTRAL,
+            ] {
+                orders.push((
+                    None,
+                    Order::Use {
+                        slot,
+                        target: Target::None,
+                    },
+                    false,
+                ));
+                orders.push((None, Order::Disassemble { slot }, false));
+                orders.push((None, Order::SetCombineLock { slot, locked: true }, false));
+                orders.push((
+                    None,
+                    Order::Swap {
+                        from: slot,
+                        to: ItemSlot(1),
+                    },
+                    false,
+                ));
+                orders.push((
+                    None,
+                    Order::Put {
+                        slot,
+                        target: Target::None,
+                    },
+                    false,
+                ));
+            }
+            for target_unit in &record.view.units {
+                let visible = target_unit.seen_by.is_none_or(|seen| seen.by(player.team));
+                orders.push((
+                    None,
+                    Order::Move {
+                        target: Target::Unit(target_unit.id),
+                    },
+                    false,
+                ));
+                orders.push((
+                    None,
+                    Order::Attack {
+                        target: Target::Unit(target_unit.id),
+                    },
+                    false,
+                ));
+                orders.push((
+                    None,
+                    Order::Take {
+                        target: Target::Unit(target_unit.id),
+                    },
+                    false,
+                ));
+                // Self/ally unit-targeted casts and fogged enemy targets must never yield Unknown.
+                if !visible || target_unit.team == player.team {
+                    for slot in 0..4u8 {
+                        orders.push((
+                            None,
+                            Order::Cast {
+                                slot: AbilitySlot(slot),
+                                target: Target::Unit(target_unit.id),
+                            },
+                            false,
+                        ));
+                    }
+                    orders.push((
+                        None,
+                        Order::Use {
+                            slot: ItemSlot(0),
+                            target: Target::Unit(target_unit.id),
+                        },
+                        false,
+                    ));
+                    orders.push((
+                        None,
+                        Order::Put {
+                            slot: ItemSlot(0),
+                            target: Target::Unit(target_unit.id),
+                        },
+                        false,
+                    ));
+                }
+            }
+
+            // Verify every view-observable order class has 0 Unknowns and matches server exactly.
+            for (unit, order, queue) in orders {
+                let verdict = admit(&facts, unit, order, queue);
+                let expected: Verdict = m.world.check_order(seat, unit, &order, queue).into();
+                // Skip PurchaseHistory on fresh-sold items (not carried by SpectatorRecord)
+                // and DynamicGround on TP scroll `Target::None` outside fountain.
+                if matches!(
+                    verdict,
+                    Verdict::Unknown(UnknownReason::PurchaseHistory | UnknownReason::DynamicGround)
+                ) {
+                    continue;
+                }
+                assert!(
+                    !matches!(verdict, Verdict::Unknown(_)),
+                    "phase={label} seat={seat:?} order={order:?} queue={queue}: SpectatorRecord returned {verdict:?} (server={expected:?})"
+                );
+                assert_eq!(
+                    verdict, expected,
+                    "phase={label} seat={seat:?} order={order:?} queue={queue}: exactness mismatch"
+                );
+                checked += 1;
+                if verdict.is_legal() {
+                    legal += 1;
+                } else {
+                    illegal += 1;
+                }
+            }
+
+            // Also verify Prepared::check_unit matches admit for every unit (visible & fogged).
+            if hero_id.is_some() {
+                for query in [
+                    TargetQuery::Move,
+                    TargetQuery::Attack,
+                    TargetQuery::Cast(AbilitySlot(0)),
+                    TargetQuery::Cast(AbilitySlot(1)),
+                    TargetQuery::Use(ItemSlot(0)),
+                    TargetQuery::Put(ItemSlot(0)),
+                    TargetQuery::Take,
+                ] {
+                    let prep = prepare(&facts, None, query);
+                    for mark in &record.view.units {
+                        assert_eq!(
+                            prep.check_unit(mark),
+                            admit(&facts, None, query.order(Target::Unit(mark.id)), false),
+                            "phase={label} seat={seat:?} query={query:?} mark={:?}",
+                            mark.id
+                        );
+                    }
+                }
+            }
+        }
+        assert!(
+            checked > 500 && legal > 0 && illegal > 0,
+            "phase={label}: expected non-trivial coverage (checked={checked}, legal={legal}, illegal={illegal})"
+        );
+    };
+
+    // Phase 1: pregame (Scan 0 charges, fogged enemies, starting gold 600, shop at fountain).
+    assert_spectator_phase(&mut m, "pregame");
+
+    // Phase 2: post-horn with Scan charges, learned spells, active items, nearby ally & visible foe.
+    let rad_hero = m.world.seats[0].unit.expect("lina");
+    let rad_ally = m.world.seats[1].unit.expect("abaddon");
+    let dire_hero = m.world.seats[2].unit.expect("lion");
+    let dire_pudge = m.world.seats[3].unit.expect("pudge");
+    m.world.cheat(
+        SlotId(0),
+        None,
+        Cheat::SetGameTime { seconds: 120 },
+        &mut Vec::new(),
+    );
+    m.world.transform.get_mut(rad_hero).unwrap().pos = Vec2::from_ints(7_000, 7_000);
+    m.world.transform.get_mut(rad_ally).unwrap().pos = Vec2::from_ints(7_120, 7_000);
+    m.world.transform.get_mut(dire_hero).unwrap().pos = Vec2::from_ints(7_250, 7_000);
+    // Keep Dire Pudge deep in Dire fountain (fogged to Radiant).
+    for (idx, e) in [rad_hero, rad_ally, dire_hero, dire_pudge]
+        .into_iter()
+        .enumerate()
+    {
+        m.world.seats[idx].gold = 5_000;
+        let bag = m.world.inventory.get_mut(e).unwrap();
+        bag.slots[0] = ItemStack::bought(ItemId::BLINK_DAGGER, SlotId(idx as u8), m.world.tick);
+        bag.slots[1] = ItemStack::bought(ItemId::MANGO, SlotId(idx as u8), m.world.tick);
+        m.world.cheat(
+            SlotId(idx as u8),
+            Some(e),
+            Cheat::Levels { count: 10 },
+            &mut Vec::new(),
+        );
+        if let Some(book) = m.world.abilities.get_mut(e) {
+            for ab in &mut book.slots {
+                ab.level = 1;
+            }
+        }
+    }
+    m.world.settle();
+    m.invalidate_projections();
+    let _ = m.step();
+    assert_spectator_phase(&mut m, "midgame_combat");
+
+    // Verify hostile spell on visible Dire hero yields HostilitySight (shows vs can_see),
+    // while the same spell on fogged Dire Pudge yields exact Illegal(UnknownTarget).
+    let rec = m.record().clone();
+    let lina_facts = Facts::from_spectator(&rec, SlotId(0), &geometry).expect("lina facts");
+    let visible_lion = wire_id(dire_hero);
+    let fogged_pudge = wire_id(dire_pudge);
+    let laguna_slot = rec
+        .view
+        .unit(wire_id(rad_hero))
+        .unwrap()
+        .abilities
+        .iter()
+        .position(|a| a.id == AbilityId::LAGUNA_BLADE)
+        .expect("Laguna Blade") as u8;
+    assert_eq!(
+        admit(
+            &lina_facts,
+            None,
+            Order::Cast {
+                slot: AbilitySlot(laguna_slot),
+                target: Target::Unit(visible_lion),
+            },
+            false,
+        ),
+        Verdict::Unknown(UnknownReason::HostilitySight)
+    );
+    assert_eq!(
+        admit(
+            &lina_facts,
+            None,
+            Order::Cast {
+                slot: AbilitySlot(laguna_slot),
+                target: Target::Unit(fogged_pudge),
+            },
+            false,
+        ),
+        Verdict::Illegal(dotaoss_proto::RejectReason::UnknownTarget)
+    );
+
+    // Phase 3: kill Radiant Lina -> verify dead-hero buyback / buy / swap / glyph / scan parity.
+    m.world.kill_by_hp_removal(dire_hero, rad_hero);
+    m.world.settle();
+    m.invalidate_projections();
+    let _ = m.step();
+    assert_spectator_phase(&mut m, "dead_hero");
 }

@@ -9,9 +9,10 @@ use dotaoss_core::{
     Strike, TalentTree, Throe, at_level, rules,
 };
 use dotaoss_proto::{
-    AbilityId, DamageKind, EffectId, HeroId, HeroUpgrades, PlayerView, TalentView, Talents,
-    UnitKind, UnitView, WorldView,
+    AbilityId, DamageKind, EffectId, HeroId, HeroUpgrades, Talents, UnitKind, UnitView, WorldView,
 };
+
+pub use dotaoss_core::admission::OwnerUpgrades;
 
 /// Hero context for evaluating ability bonuses (hero level, Aghanim's Scepter/Shard, talents,
 /// and Area of Effect bonus).
@@ -62,7 +63,7 @@ impl AbilityEvalContext<'_> {
 
     /// Builds the subset of [`Self::from_unit`] used by [`Self::targeting`], avoiding item bonus
     /// summation for callers that do not evaluate numeric radius values.
-    pub(crate) fn from_unit_for_targeting(actor: &UnitView) -> Self {
+    fn from_unit_for_targeting(actor: &UnitView) -> Self {
         let talent_tree = actor
             .hero
             .and_then(dotaoss_core::hero_def)
@@ -70,7 +71,7 @@ impl AbilityEvalContext<'_> {
         let talent_keys = actor.hero.and_then(dotaoss_core::hero_talent_keys);
         Self {
             hero_level: actor.level,
-            scepter: crate::order_legality::carries_scepter(actor),
+            scepter: dotaoss_core::admission::carries_scepter(actor),
             shard: false,
             scepter_option: 0,
             shard_option: 0,
@@ -90,15 +91,6 @@ impl AbilityEvalContext<'_> {
     /// upgrades stay unknown: only what its unit shows (a carried Scepter) counts.
     pub fn observed(actor: &UnitView, view: &WorldView) -> Self {
         Self::from_unit(actor).with_owner(OwnerUpgrades::of(actor, &view.players, &view.talents))
-    }
-
-    /// Like [`Self::observed`], skipping `aoe_bonus` calculation for targeting-only queries.
-    pub(crate) fn observed_for_targeting(actor: &UnitView, view: &WorldView) -> Self {
-        Self::from_unit_for_targeting(actor).with_owner(OwnerUpgrades::of(
-            actor,
-            &view.players,
-            &view.talents,
-        ))
     }
 
     /// Applies what is known of the owner's upgrades and talents.
@@ -152,41 +144,6 @@ impl AbilityEvalContext<'_> {
                 dotaoss_core::has_talent_key_in(keys, self.learned_talents, key)
             })
             || self.extra_bonus_keys.contains(&key)
-    }
-}
-
-/// What a view tells of the upgrades of the hero a unit is (its illusions and clones included),
-/// read from the seat it belongs to. Each fact is absent where the view withholds it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct OwnerUpgrades {
-    /// Whether a Scepter is in effect: [`PlayerView::scepter_active`], own side only.
-    pub scepter_active: Option<bool>,
-    /// The consumed upgrades: [`PlayerView::upgrades`], own side only.
-    pub upgrades: Option<HeroUpgrades>,
-    /// The learned talents, from the view's talent table.
-    pub talents: Option<Talents>,
-}
-
-impl OwnerUpgrades {
-    /// The facts of the seat whose hero `actor` is; none for a summon, a creep or a ward.
-    pub fn of(actor: &UnitView, players: &[PlayerView], talents: &[TalentView]) -> Self {
-        let Some(owner) = actor.owner else {
-            return Self::default();
-        };
-        let Some(player) = players
-            .iter()
-            .find(|player| player.slot == owner && actor.hero == Some(player.hero))
-        else {
-            return Self::default();
-        };
-        Self {
-            scepter_active: player.scepter_active,
-            upgrades: player.upgrades,
-            talents: talents
-                .iter()
-                .find(|talent| talent.slot == owner)
-                .map(|talent| talent.learned),
-        }
     }
 }
 

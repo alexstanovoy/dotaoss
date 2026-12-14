@@ -3,7 +3,7 @@
 mod parity_support;
 
 use dotadem::Handle;
-use dotaoss_client::order_legality::Verdict;
+use dotaoss_core::admission::Verdict;
 use dotaoss_proto::{Order, RejectReason};
 use parity_support::*;
 

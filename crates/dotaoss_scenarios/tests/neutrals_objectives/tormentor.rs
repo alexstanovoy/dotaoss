@@ -3,7 +3,7 @@
 use std::cell::RefCell;
 use std::time::Duration;
 
-use dotaoss_client::order_legality::Verdict;
+use dotaoss_core::admission::Verdict;
 use dotaoss_core::{
     TORMENTOR_DAY_CHASM, TORMENTOR_NIGHT_CHASM, rules, tormentor_reflect_permille,
     tormentor_shield_cap_fixed,

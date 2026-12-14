@@ -335,8 +335,8 @@ fn only_a_seat_with_a_snapshot_in_an_open_match_can_submit() {
 
 #[test]
 fn refusal_and_failed_enqueue_leave_the_next_order_number_available() {
-    use crate::order_legality::{UnknownReason, Verdict};
     use crate::{ClientSession, IssueError, IssuedOrder, MatchStatic, SubmitError};
+    use dotaoss_core::admission::{UnknownReason, Verdict};
     use dotaoss_proto::{Order, RejectReason, Target, Tick};
     let statics = MatchStatic::new(&test_match_info()).unwrap();
     let mut player =
@@ -911,4 +911,140 @@ fn fuzz_session_ingest_seeds_decode_and_ingest_cleanly() {
             "{name}: seed must establish a live session"
         );
     }
+}
+
+#[test]
+fn pending_orders_lifecycle_tracks_conflicts_rejections_settlement_and_reconnect() {
+    use crate::{ClientSession, IssuedOrder, MatchStatic};
+    use dotaoss_core::admission::{UnknownReason, Verdict, admit};
+    use dotaoss_proto::{
+        GlyphView, Order, OrderDelayView, OrderSettlement, PlayerId, RejectReason, Target, Team,
+        Tick,
+    };
+
+    let statics = MatchStatic::new(&test_match_info()).expect("statics");
+    let mut session =
+        ClientSession::seat(statics, SlotId(0), None, SessionOptions::default()).expect("seat");
+    session.bind_connection(PlayerId(7));
+
+    let fountain = session.map().fountains[0];
+    let make_view = |tick: u32, ready_after: u32, settled: Option<OrderSettlement>| {
+        let mut hero = unit_row(1, UnitKind::Hero, 600);
+        hero.pos = fountain;
+        let mut view = view_at(tick, vec![hero]);
+        view.players[0].gold = Some(1_000);
+        view.glyphs.push(GlyphView {
+            team: Team::Radiant,
+            active_for: 0,
+            ready_after: Some(ready_after),
+            charges: Some(1),
+        });
+        if settled.is_some() {
+            view.order_delays.push(OrderDelayView {
+                slot: SlotId(0),
+                ticks: 0,
+                settled,
+            });
+        }
+        view
+    };
+
+    session
+        .ingest_snapshot(make_view(1, 0, None), &mut ())
+        .expect("snap 1");
+    session.ingest_events(1, &[], &mut ()).expect("events 1");
+    assert!(session.pending_orders().is_empty());
+
+    // Ready Glyph is Legal before issuance.
+    let facts = session.admission_facts().expect("facts");
+    assert_eq!(admit(&facts, None, Order::Glyph, false), Verdict::Legal);
+
+    // Issue Glyph: pending_orders records seq 1; conflicting Glyph becomes Unknown(QueueState),
+    // yet ReadySeat::issue does not refuse Unknown so the host can arbitrate.
+    let mut sent = Vec::new();
+    let seq1 = session
+        .seated()
+        .expect("seated")
+        .issue(IssuedOrder::hero(Order::Glyph), Tick::new(1), |o| {
+            sent.push(*o);
+            Ok::<_, ()>(())
+        })
+        .expect("issue glyph");
+    assert_eq!(seq1, 1);
+    assert_eq!(session.pending_orders().len(), 1);
+    assert_eq!(
+        session
+            .seated()
+            .expect("seated")
+            .check(&IssuedOrder::hero(Order::Glyph)),
+        Ok(Verdict::Unknown(UnknownReason::QueueState))
+    );
+
+    // Proven refusal (empty slot) is NEVER downgraded to QueueState by pending orders.
+    let empty_use = IssuedOrder::hero(Order::Use {
+        slot: dotaoss_proto::ItemSlot(0),
+        target: Target::None,
+    });
+    assert_eq!(
+        session.seated().expect("seated").check(&empty_use),
+        Ok(Verdict::Illegal(RejectReason::EmptySlot))
+    );
+
+    // Server rejection removes seq 1 immediately and restores Legal.
+    session.ingest_rejection(seq1, RejectReason::OnCooldown);
+    assert!(session.pending_orders().is_empty());
+    assert_eq!(
+        session
+            .seated()
+            .expect("seated")
+            .check(&IssuedOrder::hero(Order::Glyph)),
+        Ok(Verdict::Legal)
+    );
+
+    // Issue seq 2 and settle it via OrderSettlement on tick 2 -> pending clears.
+    let seq2 = session
+        .seated()
+        .expect("seated")
+        .issue(IssuedOrder::hero(Order::Glyph), Tick::new(1), |o| {
+            sent.push(*o);
+            Ok::<_, ()>(())
+        })
+        .expect("issue glyph 2");
+    assert_eq!(session.pending_orders().len(), 1);
+    session
+        .ingest_snapshot(
+            make_view(
+                2,
+                0,
+                Some(OrderSettlement {
+                    connection: Some(PlayerId(7)),
+                    sequence: seq2,
+                    seen: Some(1),
+                    tick: 2,
+                }),
+            ),
+            &mut (),
+        )
+        .expect("snap 2");
+    session.ingest_events(2, &[], &mut ()).expect("events 2");
+    assert!(
+        session.pending_orders().is_empty(),
+        "settled order must be cleared from pending_orders"
+    );
+
+    // Reconnect (new PlayerId) clears unconfirmed pending orders.
+    let _seq3 = session
+        .seated()
+        .expect("seated")
+        .issue(IssuedOrder::hero(Order::Glyph), Tick::new(2), |o| {
+            sent.push(*o);
+            Ok::<_, ()>(())
+        })
+        .expect("issue glyph 3");
+    assert_eq!(session.pending_orders().len(), 1);
+    session.bind_connection(PlayerId(8));
+    assert!(
+        session.pending_orders().is_empty(),
+        "reconnect must clear stale pending_orders"
+    );
 }
