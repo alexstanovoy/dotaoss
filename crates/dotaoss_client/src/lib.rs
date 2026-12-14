@@ -87,8 +87,7 @@ pub use unit_queries::*;
 mod source;
 pub use ability_read::*;
 pub use chat::*;
-#[cfg(feature = "replay")]
-pub use dotaoss_replay::project::project_view_for_team;
+pub use dotaoss_core::projection::project_view_for_team;
 #[cfg(feature = "replay")]
 pub use dotaoss_replay::reader::{
     MAX_REPLAY_FILE_BYTES, MAX_REPLAY_WINDOW, ReplayPlayer, ReplayStatus,
@@ -100,16 +99,7 @@ pub fn unit_definition(
     map: &dotaoss_core::MapDef,
     unit: &dotaoss_proto::UnitView,
 ) -> Option<&'static dotaoss_core::UnitDef> {
-    dotaoss_core::unit_definition(
-        map,
-        dotaoss_core::UnitIdentity {
-            kind: unit.kind,
-            hero: unit.hero,
-            neutral: unit.neutral_creep,
-            team: unit.team,
-            pos: unit.pos,
-        },
-    )
+    dotaoss_core::unit_definition_of_view(map, unit)
 }
 pub use lair::*;
 pub use lasthit::*;
@@ -122,8 +112,7 @@ pub use seat::*;
 pub use session::*;
 pub use shop::*;
 /// Sight over a live or replay session's ground and forest.
-#[cfg(feature = "replay")]
-pub type SightGround = dotaoss_replay::sight::SightGround<MatchStatic>;
+pub type SightGround = dotaoss_core::vision::SightGround<MatchStatic>;
 
 #[cfg(all(target_arch = "wasm32", feature = "web"))]
 pub use connection::web::WebSocketLink;

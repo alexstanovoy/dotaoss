@@ -8,8 +8,9 @@
 //! records a replay holds, in the server while the match runs, or in any tool over a replay of
 //! the same wire; the [`trailer`] carries it inside a replay without a record of its own.
 //!
-//! Team perspective projection works with decoded snapshots. Enable `reader` for streaming
-//! playback and metadata recovery on native and wasm32 targets, or `writer` for native recording.
+//! Team perspective projection lives in `dotaoss_core::projection`. Enable `reader` for
+//! streaming playback and metadata recovery on native and wasm32 targets, or `writer` for native
+//! recording.
 
 #![forbid(unsafe_code)]
 #![deny(
@@ -21,15 +22,10 @@
 
 pub mod keyframes;
 pub mod limits;
-pub mod match_info;
 pub mod meta;
-pub mod project;
 #[cfg(feature = "reader")]
 pub mod reader;
-pub mod sight;
 pub mod trailer;
-mod unit_definition;
-pub use unit_definition::unit_definition;
 #[cfg(all(feature = "writer", not(target_arch = "wasm32")))]
 pub mod writer;
 

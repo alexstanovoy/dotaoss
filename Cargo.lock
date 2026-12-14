@@ -645,6 +645,7 @@ dependencies = [
  "js-sys",
  "radovid",
  "radovid_client",
+ "radovid_proto",
  "tokio",
 ]
 
@@ -656,7 +657,6 @@ dependencies = [
  "dotaoss_dev_features",
  "dotaoss_proto",
  "quote",
- "radovid_proto",
  "ruzstd",
  "serde",
  "serde-reflection",
@@ -748,7 +748,6 @@ dependencies = [
  "dotaoss_derive",
  "dotaoss_dev_features",
  "dotaoss_proto",
- "dotaoss_replay",
  "proc-macro2",
  "rand_chacha",
  "syn 2.0.119",

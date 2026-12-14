@@ -33,11 +33,10 @@ pub const MAX_RECENT_EVENTS: usize = 64;
 /// Largest accepted manual health or mana restoration report, in whole pool units.
 pub const MAX_RESTORATION_REPORT: i32 = 1_000_000;
 
-#[cfg(feature = "replay")]
 const _: () = {
-    assert!(MAX_SHOP_ITEMS == dotaoss_replay::match_info::MAX_SHOP_ITEMS);
-    assert!(MAX_RECIPE_TREE == dotaoss_replay::match_info::MAX_RECIPE_TREE);
-    assert!(MAX_TERRAIN_AXIS == dotaoss_replay::match_info::MAX_TERRAIN_AXIS);
+    assert!(MAX_SHOP_ITEMS == dotaoss_core::match_info::MAX_SHOP_ITEMS);
+    assert!(MAX_RECIPE_TREE == dotaoss_core::match_info::MAX_RECIPE_TREE);
+    assert!(MAX_TERRAIN_AXIS == dotaoss_core::match_info::MAX_TERRAIN_AXIS);
 };
 
 #[cfg(any(feature = "transport", feature = "web"))]

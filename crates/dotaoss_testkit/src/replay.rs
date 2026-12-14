@@ -8,11 +8,12 @@ use std::io::Read as _;
 #[cfg(feature = "parity")]
 use std::time::Duration;
 
+#[cfg(feature = "parity")]
+use dotaoss_core::projection::SideProjector;
 use dotaoss_proto::{EntityId, WorldView};
 #[cfg(feature = "parity")]
 use dotaoss_proto::{FrameReader, ReplayRecord, ServerMsg, Team, Tick, encode_frame_to_vec};
-#[cfg(feature = "parity")]
-use dotaoss_replay::{project::TeamProjector, reader::UnpackedReplay, writer::ReplayWriter};
+use dotaoss_replay::{reader::UnpackedReplay, writer::ReplayWriter};
 
 #[cfg(feature = "parity")]
 use crate::diag::format_duration;
@@ -134,13 +135,13 @@ impl TestServer {
         out
     }
 
-    /// Projects all recorded [`ReplayRecord`]s for `team` via [`TeamProjector`] and returns every
+    /// Projects all recorded [`ReplayRecord`]s for `team` via [`SideProjector`] and returns every
     /// projected [`DeliveredEvent`] with monotonic sequence numbers and simulation timestamps.
     #[track_caller]
     pub fn project_replay_events(&mut self, team: Team) -> Vec<DeliveredEvent> {
         let rate = self.tick_rate();
         let records = self.replay_records();
-        let mut projector = TeamProjector::new(team);
+        let mut projector = SideProjector::for_replay(team);
         let mut out = Vec::new();
         for record in &records {
             if let Some(ServerMsg::Events { tick, events }) = projector.project_record(record) {
@@ -162,10 +163,10 @@ impl TestServer {
         self.require_recorded("replay parity");
         self.recorded_tape.extend(self.local.take_records());
         let start_rec = ReplayRecord::Msg(self.match_start.clone());
-        let mut projectors: Vec<(Team, TeamProjector, BTreeMap<Tick, WorldView>)> = teams
+        let mut projectors: Vec<(Team, SideProjector, BTreeMap<Tick, WorldView>)> = teams
             .iter()
             .map(|&team| {
-                let mut projector = TeamProjector::new(team);
+                let mut projector = SideProjector::for_replay(team);
                 assert!(
                     projector.project_record(&start_rec).is_some(),
                     "MatchStart must project into team view"
@@ -194,7 +195,7 @@ impl TestServer {
     }
 
     /// Round-trips all recorded [`ReplayRecord`]s through wire framing and projects them for
-    /// `team` via [`TeamProjector`], keyed by elapsed simulation [`Duration`].
+    /// `team` via [`SideProjector`], keyed by elapsed simulation [`Duration`].
     #[track_caller]
     pub fn project_replay_views(&mut self, team: Team) -> BTreeMap<Duration, WorldView> {
         let rate = self.tick_rate();
@@ -294,7 +295,7 @@ impl TestServer {
         }
     }
 
-    /// Asserts that `team`'s live snapshots and wire-framed [`TeamProjector`] replay snapshots
+    /// Asserts that `team`'s live snapshots and wire-framed [`SideProjector`] replay snapshots
     /// match (full [`WorldView`], handle-normalized) across every frame since `mark`.
     #[track_caller]
     pub fn assert_replay_parity_since(&mut self, team: Team, mark: Checkpoint) {

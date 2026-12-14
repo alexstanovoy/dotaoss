@@ -1217,7 +1217,7 @@ fn a_converted_replay_names_its_teams_and_a_live_one_does_not() {
 
 #[test]
 fn match_setup_refuses_rates_outside_the_game_grid_before_terrain_decode() {
-    use crate::match_info::{MatchGeometry, MatchInfoError};
+    use dotaoss_core::match_info::{MatchGeometry, MatchInfoError};
     let mut info = keyframe_match_info();
     for hz in [9, 241] {
         info.tick_rate = hz;

@@ -8,12 +8,7 @@ use dotaoss_proto::{
     ShopZoneView, SlotId, Team, TickMode, Vec2, WorldView,
 };
 
-#[cfg(not(feature = "replay"))]
-mod geometry;
-#[cfg(feature = "replay")]
-use dotaoss_replay::match_info::{MatchGeometry, MatchInfoError};
-#[cfg(not(feature = "replay"))]
-use geometry::MatchGeometry;
+use dotaoss_core::match_info::{MatchGeometry, MatchInfoError};
 
 use crate::limits::MAX_SEATS;
 use crate::session::SessionError;
@@ -39,7 +34,6 @@ impl RawExtent {
         }
     }
 
-    #[cfg(feature = "replay")]
     const fn from_bounds(minimum: i64, maximum: i64) -> Self {
         Self { minimum, maximum }
     }
@@ -174,7 +168,6 @@ impl MatchStatic {
     }
 
     /// The validated geometry shared with a replay projector.
-    #[cfg(feature = "replay")]
     pub const fn geometry(&self) -> &Arc<MatchGeometry> {
         &self.geometry
     }
@@ -271,7 +264,6 @@ impl MatchStatic {
     }
 }
 
-#[cfg(feature = "replay")]
 impl AsRef<MatchGeometry> for MatchStatic {
     fn as_ref(&self) -> &MatchGeometry {
         &self.geometry
@@ -309,7 +301,6 @@ pub fn check_limit(field: &'static str, actual: usize, limit: usize) -> Result<(
     Ok(())
 }
 
-#[cfg(feature = "replay")]
 impl From<MatchInfoError> for SessionError {
     fn from(error: MatchInfoError) -> Self {
         match error {

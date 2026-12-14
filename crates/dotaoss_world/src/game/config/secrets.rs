@@ -63,7 +63,11 @@ impl MatchSecrets {
     /// Derive a 256-bit side-projection key on a dedicated stream independent of gameplay RNG.
     pub fn projection_key_bytes(&self) -> [u8; 32] {
         let mut out = [0u8; 32];
-        key_stream(self.master_key, PROJECTION_STREAM).fill_bytes(&mut out);
+        key_stream(
+            self.master_key,
+            PROJECTION_STREAM ^ self.stream.rotate_left(17),
+        )
+        .fill_bytes(&mut out);
         out
     }
 

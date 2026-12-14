@@ -245,7 +245,7 @@ pub(crate) fn shown(world: &World, side: Option<Team>, unit: Entity) -> UnitView
 pub(crate) fn replay_view(world: &World, team: Team) -> WorldView {
     let raw = world.view_full();
     let facts = world.side_facts(&raw, &mut ProjectScratch::default());
-    dotaoss_replay::project::project_view_for_team(&raw, team, Some(&facts))
+    dotaoss_core::projection::project_view_for_team(&raw, team, Some(&facts))
 }
 
 /// Who an entity is mid-swing at, if it is mid-swing at all.

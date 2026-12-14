@@ -1,17 +1,18 @@
-//! Match setup shared by replay projection and live sessions.
+//! Match setup shared by replay projection, vision, and live sessions.
 
 use std::fmt;
 use std::sync::Arc;
 
-use dotaoss_core::{Catalogue, CellGrid, cell_tier, rules};
 use dotaoss_proto::limits::{
     MAX_OPAQUE_CELLS, MAX_SEATS, MAX_SHOP_COMPONENTS, MAX_SHOP_RECIPES, MAX_STATIC_TREES,
     MAX_TERRAIN_RUNS,
 };
 use dotaoss_proto::{Fixed, ItemId, MapId, MatchInfo, MatchRules, Pick, ShopEntry, TickRate, Vec2};
 
+use crate::{Catalogue, CellGrid, cell_tier, rules};
+
 /// Maximum number of shop entries, one for each item there is.
-pub const MAX_SHOP_ITEMS: usize = dotaoss_core::ITEMS.len();
+pub const MAX_SHOP_ITEMS: usize = crate::ITEMS.len();
 /// Most items in the first recipe tree, including the item itself.
 pub const MAX_RECIPE_TREE: usize = 64;
 /// Maximum terrain axis accepted from match metadata.
@@ -39,15 +40,14 @@ impl MatchGeometry {
             if info.tick_rate == 0 {
                 return MatchInfoError::ZeroTickRate;
             }
-            MatchInfoError::RuleOutOfRange(dotaoss_core::RuleBoundError {
+            MatchInfoError::RuleOutOfRange(crate::RuleBoundError {
                 field: "tick_rate",
                 value: i64::from(info.tick_rate),
                 min: i64::from(TickRate::MIN),
                 max: i64::from(TickRate::MAX),
             })
         })?;
-        dotaoss_core::validate_map_id(info.map)
-            .map_err(|_| MatchInfoError::UnsupportedMap(info.map))?;
+        crate::validate_map_id(info.map).map_err(|_| MatchInfoError::UnsupportedMap(info.map))?;
         if info.picks.is_empty() || info.picks.len() > MAX_SEATS {
             return Err(MatchInfoError::SeatCount(info.picks.len()));
         }
@@ -151,7 +151,7 @@ pub enum MatchInfoError {
         bits: u16,
     },
     Stream(&'static str),
-    RuleOutOfRange(dotaoss_core::RuleBoundError),
+    RuleOutOfRange(crate::RuleBoundError),
     TerrainAxis(u32),
     ZeroTerrainRun(usize),
     TerrainCoverage {
@@ -348,7 +348,7 @@ fn validate_static_inputs(
     check_limit("MatchInfo.shop", info.shop.len(), MAX_SHOP_ITEMS)?;
     validate_shop_zones(info)?;
     let catalogue =
-        dotaoss_core::Catalogue::first(info.catalogue).ok_or(MatchInfoError::OtherCatalogue {
+        crate::Catalogue::first(info.catalogue).ok_or(MatchInfoError::OtherCatalogue {
             told: info.catalogue,
         })?;
     if let Some(entry) = info.shop.iter().find(|entry| !catalogue.holds(entry.id)) {
@@ -375,7 +375,7 @@ fn validate_static_inputs(
             return Err(MatchInfoError::UnknownRuleKinds { field, bits });
         }
     }
-    let map = dotaoss_core::map_of(info.map);
+    let map = crate::map_of(info.map);
     if !info
         .rules
         .wave_lanes
@@ -461,12 +461,12 @@ fn validate_shop_zones(info: &MatchInfo) -> Result<(), MatchInfoError> {
             shop.corners.iter().copied(),
             RawExtent::map(info.terrain_cells),
         )?;
-        if !dotaoss_core::shop_zone_is_convex(&shop.corners) {
+        if !crate::shop_zone_is_convex(&shop.corners) {
             return Err(MatchInfoError::Stream(
                 "shop zone must be a convex counter-clockwise polygon",
             ));
         }
-        if !dotaoss_core::shop_zone_touches(&shop.corners, shop.pos, Fixed::ZERO) {
+        if !crate::shop_zone_touches(&shop.corners, shop.pos, Fixed::ZERO) {
             return Err(MatchInfoError::Stream(
                 "shopkeeper must be inside its shop zone",
             ));

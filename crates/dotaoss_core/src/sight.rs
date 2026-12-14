@@ -13,7 +13,7 @@ use dotaoss_proto::{Angle, EffectId, Fixed, StatusFlags, Team, UnitView, Vec2};
 use crate::{CellGrid, MapDef, PitZone, UnitIdentity, rules};
 
 /// The forward sector of a directional source of ordinary sight.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SightCone {
     facing: Angle,
     half_width: u16,

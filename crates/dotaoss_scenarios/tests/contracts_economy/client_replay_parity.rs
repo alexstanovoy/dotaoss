@@ -12,6 +12,7 @@ use dotaoss_client::courier::CourierCommand;
 use dotaoss_client::order_legality::{UnknownReason, Verdict};
 use dotaoss_client::shop::{PurchaseAvailability, purchase_availability};
 use dotaoss_client::{IssuedOrder, Seated, Transport, play};
+use dotaoss_core::projection::{SideProjector, project_view_for_team};
 use dotaoss_core::{BAG_SLOTS, DOTA_ID, map_of};
 use dotaoss_proto::{
     AbilityId as Ab, AbilitySlot, Audience, Body, ClientMsg, EffectId as Ef, EventKind, Fixed,
@@ -20,7 +21,6 @@ use dotaoss_proto::{
     TickMode, UnitKind as Uk, UpgradeKind, Vec2, WorldView,
 };
 use dotaoss_replay::meta::{self, MetaRecord, stat};
-use dotaoss_replay::project::{TeamProjector, project_view_for_team};
 use dotaoss_replay::reader::meta_of_replay;
 use dotaoss_testkit::{
     ARENA_WEST, Checkpoint, DurationExt, Seat, SeatHandle, SeatedBuilder, TestServer, arena_east,
@@ -933,7 +933,7 @@ fn replay_team_projector_preserves_orders_recorded_before_same_tick_snapshot() {
         },
     );
     let tick = spec.tick;
-    let mut projector = TeamProjector::new(Team::Radiant);
+    let mut projector = SideProjector::for_replay(Team::Radiant);
     assert!(
         projector
             .project_record(&ReplayRecord::Msg(ServerMsg::MatchStart {
@@ -1223,7 +1223,7 @@ fn replay_team_projector_preserves_team_ping_on_visible_dropped_loot() {
         )
     };
     assert!(heard.iter().any(|h| is_unit_ping(&h.line.body)));
-    let mut proj = TeamProjector::new(Team::Radiant);
+    let mut proj = SideProjector::for_replay(Team::Radiant);
     assert!(s.replay_records().into_iter().any(|rec| matches!(
         proj.project_record(&rec),
         Some(ServerMsg::Heard(Heard { line, .. })) if is_unit_ping(&line.body)

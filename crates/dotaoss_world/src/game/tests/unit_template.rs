@@ -216,7 +216,7 @@ fn replayed_view(
 ) -> dotaoss_proto::WorldView {
     let raw = world.view_full();
     let facts = world.side_facts(&raw, &mut crate::game::project::ProjectScratch::default());
-    let mut projector = dotaoss_replay::project::TeamProjector::new(team);
+    let mut projector = dotaoss_core::projection::SideProjector::for_replay(team);
     assert!(
         projector
             .project_record(&dotaoss_proto::ReplayRecord::SideFacts(facts))

@@ -6,6 +6,7 @@
 use std::time::Duration;
 
 use dotaoss_client::order_legality::{OrderContext, UnknownReason, Verdict};
+use dotaoss_core::projection::SideProjector;
 use dotaoss_core::{DOTA_ID, NeutralKind, RuneSpotKind, map_of, rules};
 use dotaoss_proto::{
     AbilityId as Ab, AbilitySlot, ActivityFlags, AggroView, Cheat, ControlKind as Ck, DamageKind,
@@ -13,7 +14,6 @@ use dotaoss_proto::{
     Order, RejectReason as Rj, RulePreset, RuneKind, ServerMsg, SlotId, StatusFlags as Sf,
     TalentSlot, Target, Team, UnitKind as Uk, UpgradeKind, Vec2, WorldView, encode_frame_to_vec,
 };
-use dotaoss_replay::project::TeamProjector;
 use dotaoss_testkit::{
     ARENA_WEST, Checkpoint, DurationExt, ScenarioBuilder, Seat, SeatHandle, TestServer, arena_east,
     item, neutral_tier_of, offset,
@@ -586,7 +586,7 @@ fn fow_byte_identity_monkey_king_mischief_including_reentry() {
             .any(|(id, ready)| *id == unit.id && ready.ability(slot));
         let returned_bytes = snapshot_bytes(&s, dire);
         let tick = s.view_of(dire).tick;
-        let mut projector = TeamProjector::new(Team::Dire);
+        let mut projector = SideProjector::for_replay(Team::Dire);
         let mut replay_id = None;
         let mut replay_ready = false;
         for record in s.replay_records() {

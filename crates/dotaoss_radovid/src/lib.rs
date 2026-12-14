@@ -59,3 +59,90 @@ pub use tls::Tls;
 pub use web::web_link;
 
 const _: () = assert!(proto::MAX_VERSION_LEN == dotaoss_proto::MAX_VERSION_LEN);
+
+#[cfg(test)]
+mod matchmaker_identity_parity_tests {
+    fn check_parity(value: &str) {
+        assert_eq!(
+            dotaoss_replay::meta::public_matchmaker(value),
+            radovid_proto::public_matchmaker(value),
+            "{value}"
+        );
+        assert_eq!(
+            dotaoss_replay::meta::shareable_matchmaker_identity(value),
+            radovid_proto::shareable_matchmaker_identity(value),
+            "{value}"
+        );
+    }
+
+    #[test]
+    fn service_identity_matches_radovid_for_authorities_ports_and_paths() {
+        assert_eq!(
+            dotaoss_replay::meta::MAX_MATCHMAKER_BYTES,
+            radovid_proto::MAX_MATCHMAKER_BYTES
+        );
+        for host in [
+            "EXAMPLE.org",
+            "dns",
+            "-edge.example",
+            "service.internal",
+            "local.example",
+            "0x7f.0.0.1",
+            "127.0.0.1.nip.io",
+            "008.1.1.1",
+            "127.0.0.1",
+            "8.8.8.8",
+            "255.255.255.255",
+            "100.64.1.1",
+            "198.19.1.1",
+            "224.0.0.1",
+            "[::]",
+            "[::1]",
+            "[fc00::1]",
+            "[fe80::1]",
+            "[ff00::1]",
+            "[::ffff:192.168.1.2]",
+            "[::7f00:1]",
+            "[64:ff9b::7f00:1]",
+            "[2002:7f00:1::]",
+            "[2001:0:808:808:0:0:80ff:fffe]",
+            "[2001:0:7f00:1:0:0:f7f7:f7f7]",
+            "[2606:4700:4700::1111]",
+            "[::1",
+            "::1",
+            "[::1].example",
+            "a..b",
+            "",
+        ] {
+            for port in [
+                "", ":80", ":443", ":65535", ":65536", ":0", ":", ":+443", ":{port}",
+            ] {
+                for path in [
+                    "",
+                    "/",
+                    "/p/control///",
+                    "//",
+                    "/a//b",
+                    "/q?x",
+                    "/a#b",
+                    "/@u",
+                    "/\\",
+                    "/é",
+                ] {
+                    check_parity(&format!("WSS://{host}{port}{path}"));
+                    check_parity(&format!("ws://{host}{port}{path}"));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn service_identity_matches_radovid_at_input_and_canonical_length_bounds() {
+        for label in [63, 64, 247] {
+            check_parity(&format!("wss://{}.example", "a".repeat(label)));
+        }
+        for length in 490..=513 {
+            check_parity(&format!("wss://example.org/{}", "p".repeat(length)));
+        }
+    }
+}

@@ -1,10 +1,10 @@
 //! End-to-end causal tests for Bane.
 
+use dotaoss_core::projection::SideProjector;
 use dotaoss_proto::{
     AbilityId as Ab, DamageKind, DraftedKit, EffectId as Ef, EventKind, Fixed, HeroId, Inflictor,
     ItemId, ObjectiveKind, ObjectiveSet, ServerMsg, SlotId, TalentSlot, Team, Vec2,
 };
-use dotaoss_replay::project::TeamProjector;
 use dotaoss_testkit::{
     ARENA_EAST, ARENA_WEST, DurationExt, Seat, SeatHandle, TestServer, arena_east, arena_offset,
     dist_units, east, offset,
@@ -594,7 +594,8 @@ fn bane_enfeeble_application_damage_and_lethal_brain_sap_team_replay() {
         .amounts();
     assert_eq!(live.len(), 1);
 
-    let (mut proj, mut r_axe, mut r_dmg) = (TeamProjector::new(Team::Dire), None, Vec::new());
+    let (mut proj, mut r_axe, mut r_dmg) =
+        (SideProjector::for_replay(Team::Dire), None, Vec::new());
     for rec in sl.replay_records() {
         match proj.project_record(&rec) {
             Some(ServerMsg::Snapshot { view }) => {

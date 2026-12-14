@@ -54,8 +54,8 @@ fn a_reader_can_be_sent_to_a_worker_and_stops_at_the_requested_tick() {
 fn a_seat_accepts_projected_snapshots_and_events_from_replay() {
     use crate::session::tests::unit_row;
     use crate::{ClientSession, MatchStatic, SessionOptions};
+    use dotaoss_core::projection::SideProjector;
     use dotaoss_proto::{HeroId, SlotId, Team, UnitKind};
-    use dotaoss_replay::project::TeamProjector;
 
     let info = test_match_info();
     let statics = MatchStatic::new(&info).expect("valid statics");
@@ -66,7 +66,7 @@ fn a_seat_accepts_projected_snapshots_and_events_from_replay() {
         SessionOptions::default(),
     )
     .expect("seat session");
-    let mut projector = TeamProjector::new(Team::Radiant);
+    let mut projector = SideProjector::for_replay(Team::Radiant);
     assert!(
         projector
             .project_record(&ReplayRecord::Msg(ServerMsg::MatchStart { info }))

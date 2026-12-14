@@ -26,9 +26,8 @@ rand_chacha = { version = "=0.10.0", default-features = false }
 
 [dev-dependencies]
 criterion = { workspace = true }
-dotaoss_client = { workspace = true, features = ["replay"] }
+dotaoss_client = { workspace = true }
 dotaoss_dev_features.workspace = true
-dotaoss_replay = { workspace = true, features = ["reader", "writer"] }
 proc-macro2 = { workspace = true, features = ["span-locations"] }
 syn.workspace = true
 

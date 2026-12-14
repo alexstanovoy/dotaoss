@@ -1,0 +1,1835 @@
+//! Shared cached vision engine for simulation, replay projection, clients, and converters.
+//!
+//! [`SightMap`] holds static terrain tiers, fog-blocker walls, and boss pit volumes for a map.
+//! [`SightCache`] maintains the 32K direct-mapped [`SightLines`] raycast cache and incrementally
+//! updated forest [`SightBlock`]. [`Sight::compute_into`] prepares per-team viewers into reusable
+//! buffers with zero steady-state heap allocations.
+
+use std::fmt;
+use std::sync::{Arc, OnceLock};
+
+use dotaoss_proto::{
+    EntityId, EventKind, Fixed, ItemId, MapId, MatchRules, RulePreset, StatusFlags, Team, Tick,
+    UnitKind, UnitView, Vec2, WorldView,
+};
+
+use crate::match_info::{MatchGeometry, cell_xy};
+use crate::{CellGrid, MapDef, PitZone, SightBlock, SightCone, cell_tier, rules};
+
+/// Number of 64-bit words needed to store one visibility bit per map cell.
+pub const LIT_WORDS: usize = rules::GRID_CELLS * rules::GRID_CELLS / 64;
+
+/// Visibility ray endpoints for [`SightLines`].
+///
+/// Visibility clips depend on exact endpoints and viewer elevation tier. Range, detection,
+/// and hiding can change while a line stays the same and are checked on every pass.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SightLine {
+    pub from: Vec2,
+    pub to: Vec2,
+    pub tier: u8,
+}
+
+impl SightLine {
+    #[inline]
+    const fn slot(self, mask: usize) -> usize {
+        let mut mixed = (self.from.x.raw as u32 as u64) | ((self.from.y.raw as u32 as u64) << 32);
+        mixed = mixed.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        mixed ^= (self.to.x.raw as u32 as u64) | ((self.to.y.raw as u32 as u64) << 32);
+        mixed = mixed.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        mixed ^= self.tier as u64;
+        mixed ^= mixed >> 30;
+        mixed = mixed.wrapping_mul(0x94D0_49BB_1331_11EB);
+        mixed ^= mixed >> 27;
+        ((mixed as u32) as usize) & mask
+    }
+}
+
+/// 32K direct-mapped deterministic raycast cache shared by the simulation and replay vision.
+///
+/// Direct-mapped so moving targets never grow the cache, and invalidated automatically whenever
+/// the underlying [`SightBlock`] floor changes.
+#[derive(Clone, Default)]
+pub struct SightLines {
+    block: Option<SightBlock>,
+    entries: Vec<Option<(SightLine, bool)>>,
+    hits: usize,
+}
+
+impl fmt::Debug for SightLines {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SightLines")
+            .field("allocated", &!self.entries.is_empty())
+            .field("hits", &self.hits)
+            .finish()
+    }
+}
+
+impl SightLines {
+    /// Fixed slot count of the direct-mapped raycast cache.
+    pub const CAPACITY: usize = 1 << 15;
+
+    /// Ensure the cache corresponds to `block`'s immutable floor layout, clearing cached entries
+    /// only when a tree or wall changed.
+    #[inline]
+    pub fn use_block(&mut self, block: &SightBlock) {
+        if self
+            .block
+            .as_ref()
+            .is_none_or(|old| !old.same_layout(block))
+        {
+            self.block = Some(block.clone());
+            self.entries.fill(None);
+        }
+    }
+
+    /// Cached ground-sight line check matching [`SightBlock::clear`].
+    #[inline]
+    pub fn clear(&mut self, from: Vec2, tier: u8, to: Vec2, block: &SightBlock) -> bool {
+        if self.entries.is_empty() {
+            self.entries.resize(Self::CAPACITY, None);
+        }
+        let line = SightLine { from, to, tier };
+        let index = line.slot(Self::CAPACITY - 1);
+        if let Some((cached, clear)) = self.entries[index]
+            && cached == line
+        {
+            self.hits = self.hits.saturating_add(1);
+            return clear;
+        }
+        let clear = block.clear(line.from, line.tier, line.to);
+        self.entries[index] = Some((line, clear));
+        clear
+    }
+
+    /// Total cache hits recorded since creation (diagnostics & tests).
+    #[inline]
+    pub const fn hits(&self) -> usize {
+        self.hits
+    }
+}
+
+/// Why static sight map construction or frame computation failed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SightError {
+    UnsupportedMap(MapId),
+    InvalidGridSize { actual: u32, expected: usize },
+    TooManyFelledTrees { actual: usize, limit: usize },
+    TooManyPlantedTrees { actual: usize, limit: usize },
+}
+
+impl fmt::Display for SightError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match *self {
+            Self::UnsupportedMap(map) => write!(f, "unsupported map id {}", map.0),
+            Self::InvalidGridSize { actual, expected } => {
+                write!(f, "terrain axis {actual} does not match grid {expected}")
+            }
+            Self::TooManyFelledTrees { actual, limit } => {
+                write!(f, "felled_trees has {actual} entries; limit is {limit}")
+            }
+            Self::TooManyPlantedTrees { actual, limit } => {
+                write!(f, "planted_trees has {actual} entries; limit is {limit}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for SightError {}
+
+/// Static terrain tiers, fog-blocker walls, starting trees, and boss pit volumes for one map.
+#[derive(Clone, Debug)]
+pub struct SightMap {
+    map: MapId,
+    pits: &'static [PitZone],
+    terrain: SightBlock,
+    cells: Arc<[u8]>,
+    terrain_cells: u32,
+    trees: Arc<[Vec2]>,
+    rules: MatchRules,
+    schedule: rules::MatchSchedule,
+}
+
+impl SightMap {
+    /// Look up the embedded static [`SightMap`] for a validated [`MapId`].
+    pub fn of(map: MapId) -> Option<&'static SightMap> {
+        if map == crate::DOTA_ID {
+            Some(dota_sight_map())
+        } else if map == crate::DEMO_ID {
+            Some(demo_sight_map())
+        } else {
+            None
+        }
+    }
+
+    /// Build a [`SightMap`] from a validated [`MatchGeometry`] opener.
+    pub fn from_geometry(geometry: &MatchGeometry) -> Result<Self, SightError> {
+        if geometry.terrain_cells() as usize != rules::GRID_CELLS {
+            return Err(SightError::InvalidGridSize {
+                actual: geometry.terrain_cells(),
+                expected: rules::GRID_CELLS,
+            });
+        }
+        let map_def = crate::validate_map_id(geometry.map())
+            .map_err(|_| SightError::UnsupportedMap(geometry.map()))?;
+        let mut walls = CellGrid::open();
+        for &(x, y) in geometry.opaque_cells() {
+            walls.close_cell(usize::from(x), usize::from(y));
+        }
+        let terrain = SightBlock::of_terrain(&|at| geometry.ground_tier(at), &walls);
+        Ok(Self {
+            map: geometry.map(),
+            pits: map_def.boss_zones,
+            terrain,
+            cells: Arc::from(geometry.terrain()),
+            terrain_cells: geometry.terrain_cells(),
+            trees: Arc::from(geometry.trees()),
+            rules: *geometry.rules(),
+            schedule: geometry.schedule(),
+        })
+    }
+
+    fn from_embedded(map: MapId, preset: RulePreset) -> Option<Self> {
+        let map_def = crate::validate_map_id(map).ok()?;
+        let baked = crate::Terrain::of(map)?;
+        let walls = baked.fow_walls();
+        let terrain = SightBlock::of_terrain(&|at| baked.tier(at), &walls);
+        let match_rules = crate::rules_for(map, preset);
+        let schedule =
+            rules::MatchSchedule::new(&match_rules, dotaoss_proto::TickRate::DOTA).ok()?;
+        Some(Self {
+            map,
+            pits: map_def.boss_zones,
+            terrain,
+            cells: Arc::from(baked.cells.as_ref()),
+            terrain_cells: rules::GRID_CELLS as u32,
+            trees: Arc::from(baked.tree_positions()),
+            rules: match_rules,
+            schedule,
+        })
+    }
+
+    #[inline]
+    pub const fn map(&self) -> MapId {
+        self.map
+    }
+
+    #[inline]
+    pub const fn pits(&self) -> &'static [PitZone] {
+        self.pits
+    }
+
+    #[inline]
+    pub const fn terrain_block(&self) -> &SightBlock {
+        &self.terrain
+    }
+
+    #[inline]
+    pub fn tier(&self, at: Vec2) -> u8 {
+        tier_at(&self.cells, self.terrain_cells as usize, at)
+    }
+
+    #[inline]
+    pub fn trees(&self) -> &[Vec2] {
+        &self.trees
+    }
+
+    #[inline]
+    pub const fn rules(&self) -> &MatchRules {
+        &self.rules
+    }
+
+    #[inline]
+    pub const fn schedule(&self) -> rules::MatchSchedule {
+        self.schedule
+    }
+}
+
+fn dota_sight_map() -> &'static SightMap {
+    static MAP: OnceLock<SightMap> = OnceLock::new();
+    MAP.get_or_init(|| {
+        SightMap::from_embedded(crate::DOTA_ID, RulePreset::Default)
+            .expect("embedded dota map is valid")
+    })
+}
+
+fn demo_sight_map() -> &'static SightMap {
+    static MAP: OnceLock<SightMap> = OnceLock::new();
+    MAP.get_or_init(|| {
+        SightMap::from_embedded(crate::DEMO_ID, RulePreset::HeroDemo)
+            .expect("embedded demo map is valid")
+    })
+}
+
+#[inline]
+fn tier_at(cells: &[u8], axis: usize, at: Vec2) -> u8 {
+    cell_xy(axis, at)
+        .and_then(|(x, y)| cells.get(y * axis + x))
+        .map_or(0, |&cell| cell_tier(cell))
+}
+
+/// Non-unit ordinary sight circle (e.g. a dormant Essence Distiller bottle on the ground).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ExtraSight {
+    pub team: Team,
+    pub at: Vec2,
+    pub radius: i32,
+    pub flying: bool,
+}
+
+const MAX_GROUND_DISTILLERS: usize = 32;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct GroundDistillerSight {
+    team: Team,
+    at: Vec2,
+    ticks_left: u32,
+    latched: bool,
+    latch_range: i32,
+    latch_vision: i32,
+    linger_ticks: u32,
+    last_tick: u32,
+}
+
+/// Stateful tracker for dormant Essence Distiller ground bottles reconstructed from recorded
+/// `EventKind::ItemUsed` events (zero wire or `SideFacts` change).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct GroundDistillerTracker {
+    bottles: Vec<GroundDistillerSight>,
+}
+
+impl GroundDistillerTracker {
+    pub fn clear(&mut self) {
+        self.bottles.clear();
+    }
+
+    pub fn observe_events(
+        &mut self,
+        events: &[EventKind],
+        tick: u32,
+        mut team_of: impl FnMut(EntityId) -> Option<Team>,
+    ) {
+        let Some(spec) =
+            crate::item_def(ItemId::ESSENCE_DISTILLER).and_then(|def| match def.effect {
+                crate::UseSpec::SoulRelease(spec)
+                    if spec.ground_duration_ticks > 0 && spec.latch_vision > 0 =>
+                {
+                    Some(spec)
+                }
+                _ => None,
+            })
+        else {
+            return;
+        };
+        for event in events {
+            let EventKind::ItemUsed {
+                caster: Some(caster),
+                item: ItemId::ESSENCE_DISTILLER,
+                at: Some(spot),
+                target: None,
+            } = *event
+            else {
+                continue;
+            };
+            let Some(team) = team_of(caster) else {
+                continue;
+            };
+            if self.bottles.len() >= MAX_GROUND_DISTILLERS {
+                self.bottles.remove(0);
+            }
+            self.bottles.push(GroundDistillerSight {
+                team,
+                at: crate::clamp_to_map(spot),
+                ticks_left: spec.ground_duration_ticks,
+                latched: false,
+                latch_range: spec.latch_range,
+                latch_vision: spec.latch_vision,
+                linger_ticks: spec.linger_vision_ticks,
+                last_tick: tick,
+            });
+        }
+    }
+
+    pub fn advance(&mut self, raw: &WorldView, is_illusion: impl Fn(&UnitView) -> bool) {
+        self.bottles.retain_mut(|bottle| {
+            let Some(delta) = raw.tick.checked_sub(bottle.last_tick) else {
+                return false;
+            };
+            bottle.last_tick = raw.tick;
+            if delta == 0 {
+                return bottle.ticks_left > 0;
+            }
+            if delta > 1 && !bottle.latched {
+                return false;
+            }
+            bottle.ticks_left = bottle.ticks_left.saturating_sub(delta);
+            if bottle.ticks_left == 0 {
+                return false;
+            }
+            if !bottle.latched {
+                let reach = rules::units(bottle.latch_range);
+                let latched = raw.units.iter().any(|u| {
+                    u.team == bottle.team.enemy()
+                        && u.kind == UnitKind::Hero
+                        && !is_illusion(u)
+                        && u.hp > 0
+                        && u.has_world_body()
+                        && u.statuses.bits & (StatusFlags::INVULNERABLE | StatusFlags::OUT_OF_GAME)
+                            == 0
+                        && u.pos.within(bottle.at, reach)
+                });
+                if latched {
+                    bottle.latched = true;
+                    bottle.ticks_left = bottle.linger_ticks;
+                }
+            }
+            bottle.ticks_left > 0
+        });
+    }
+
+    pub fn extra_sights(&self) -> Vec<ExtraSight> {
+        self.bottles
+            .iter()
+            .filter(|bottle| bottle.ticks_left > 0 && bottle.latch_vision > 0)
+            .map(|bottle| ExtraSight {
+                team: bottle.team,
+                at: bottle.at,
+                radius: bottle.latch_vision,
+                flying: false,
+            })
+            .collect()
+    }
+}
+
+/// Inputs required to compute one tick's [`Sight`] via [`Sight::compute_into`].
+#[derive(Clone, Copy, Debug)]
+pub struct VisionFrame<'a> {
+    pub units: &'a [UnitView],
+    pub felled_trees: &'a [u32],
+    pub planted_trees: &'a [Vec2],
+    pub all_vision: bool,
+    pub extra_sights: &'a [ExtraSight],
+}
+
+impl<'a> VisionFrame<'a> {
+    /// Borrow vision inputs directly from an authoritative or received [`WorldView`].
+    pub fn from_view(view: &'a WorldView) -> Self {
+        Self {
+            units: &view.units,
+            felled_trees: &view.felled_trees,
+            planted_trees: &view.planted_trees,
+            all_vision: view.cheats.is_some_and(|c| c.all_vision),
+            extra_sights: &[],
+        }
+    }
+
+    /// Attach non-unit temporary sight circles (e.g. dormant Essence Distiller ground bottles).
+    #[must_use]
+    pub const fn with_extra_sights(mut self, extra_sights: &'a [ExtraSight]) -> Self {
+        self.extra_sights = extra_sights;
+        self
+    }
+}
+
+#[derive(Clone, Debug)]
+struct CachedForest {
+    terrain: SightBlock,
+    block: SightBlock,
+    felled: Vec<u32>,
+    planted: Vec<Vec2>,
+    down: Vec<bool>,
+    old_down: Vec<bool>,
+    changed_rooted: Vec<Vec2>,
+    changed_planted: Vec<Vec2>,
+}
+
+/// Reusable vision cache holding the 32K direct-mapped [`SightLines`] raycast cache and
+/// dirty-checked incremental [`SightBlock`] forest state.
+#[derive(Clone, Debug, Default)]
+pub struct SightCache {
+    lines: SightLines,
+    forest: Option<CachedForest>,
+}
+
+impl SightCache {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    #[inline]
+    pub fn block(&self) -> Option<&SightBlock> {
+        self.forest.as_ref().map(|forest| &forest.block)
+    }
+
+    #[inline]
+    pub fn lines_mut(&mut self) -> &mut SightLines {
+        &mut self.lines
+    }
+
+    /// Ensure the cached [`SightBlock`] matches `felled` and `planted` over `map`, using
+    /// incremental [`SightBlock::relay_trees`] when at most 32 trees changed and performing zero
+    /// work when the forest is unchanged.
+    pub fn refresh_block(
+        &mut self,
+        map: &SightMap,
+        felled: &[u32],
+        planted: &[Vec2],
+    ) -> Result<&SightBlock, SightError> {
+        if felled.len() > dotaoss_proto::limits::MAX_STATIC_TREES {
+            return Err(SightError::TooManyFelledTrees {
+                actual: felled.len(),
+                limit: dotaoss_proto::limits::MAX_STATIC_TREES,
+            });
+        }
+        if planted.len() > dotaoss_proto::limits::MAX_PLANTED_TREES {
+            return Err(SightError::TooManyPlantedTrees {
+                actual: planted.len(),
+                limit: dotaoss_proto::limits::MAX_PLANTED_TREES,
+            });
+        }
+        let reuse = self
+            .forest
+            .as_ref()
+            .is_some_and(|cached| cached.terrain.same_layout(&map.terrain));
+        let cached = if reuse {
+            let cached = match self.forest.as_mut() {
+                Some(cached) => cached,
+                None => return Err(SightError::UnsupportedMap(map.map)),
+            };
+            if cached.felled != felled || cached.planted != planted {
+                update_cached_forest(cached, map, felled, planted);
+            }
+            cached
+        } else {
+            let mut down = vec![false; map.trees.len()];
+            for &index in felled {
+                if let Some(slot) = down.get_mut(index as usize) {
+                    *slot = true;
+                }
+            }
+            let standing = map
+                .trees
+                .iter()
+                .zip(&down)
+                .filter(|(_, is_down)| !**is_down)
+                .map(|(at, _)| *at);
+            let block =
+                map.terrain
+                    .with_trees(&|at| map.tier(at), standing, planted.iter().copied());
+            self.forest.insert(CachedForest {
+                terrain: map.terrain.clone(),
+                block,
+                felled: felled.to_vec(),
+                planted: planted.to_vec(),
+                down,
+                old_down: vec![false; map.trees.len()],
+                changed_rooted: Vec::new(),
+                changed_planted: Vec::new(),
+            })
+        };
+        self.lines.use_block(&cached.block);
+        Ok(&cached.block)
+    }
+}
+
+fn update_cached_forest(
+    cached: &mut CachedForest,
+    map: &SightMap,
+    felled: &[u32],
+    planted: &[Vec2],
+) {
+    let trees = &map.trees;
+    cached.down.resize(trees.len(), false);
+    cached.down.fill(false);
+    for &index in felled {
+        if let Some(slot) = cached.down.get_mut(index as usize) {
+            *slot = true;
+        }
+    }
+    cached.old_down.resize(trees.len(), false);
+    cached.old_down.fill(false);
+    for &index in &cached.felled {
+        if let Some(slot) = cached.old_down.get_mut(index as usize) {
+            *slot = true;
+        }
+    }
+    cached.changed_rooted.clear();
+    for (idx, (&was, &now)) in cached.old_down.iter().zip(&cached.down).enumerate() {
+        if was != now {
+            cached.changed_rooted.push(trees[idx]);
+        }
+    }
+    cached.changed_planted.clear();
+    for &p in &cached.planted {
+        if !planted.contains(&p) {
+            cached.changed_planted.push(p);
+        }
+    }
+    for &p in planted {
+        if !cached.planted.contains(&p) {
+            cached.changed_planted.push(p);
+        }
+    }
+    if cached.changed_rooted.len() + cached.changed_planted.len() <= 32 {
+        let reach = i64::from(crate::TREE_SIGHT_SHARE_REACH) << Fixed::FRAC_BITS;
+        let changed_rooted = &cached.changed_rooted;
+        let changed_planted = &cached.changed_planted;
+        let nearby = |pos: Vec2| {
+            changed_rooted
+                .iter()
+                .chain(changed_planted)
+                .any(|&changed| {
+                    (i64::from(pos.x.raw) - i64::from(changed.x.raw)).abs() <= reach
+                        && (i64::from(pos.y.raw) - i64::from(changed.y.raw)).abs() <= reach
+                })
+        };
+        let nearby_standing = trees
+            .iter()
+            .zip(&cached.down)
+            .filter(|&(&at, &is_down)| !is_down && nearby(at))
+            .map(|(&at, _)| at);
+        let nearby_planted = planted.iter().copied().filter(|&at| nearby(at));
+        cached.block.relay_trees(
+            &cached.terrain,
+            &|at| map.tier(at),
+            (changed_rooted, changed_planted),
+            nearby_standing,
+            nearby_planted,
+        );
+    } else {
+        let standing = trees
+            .iter()
+            .zip(&cached.down)
+            .filter(|(_, is_down)| !**is_down)
+            .map(|(at, _)| *at);
+        cached.block =
+            cached
+                .terrain
+                .with_trees(&|at| map.tier(at), standing, planted.iter().copied());
+    }
+    cached.felled.clear();
+    cached.felled.extend_from_slice(felled);
+    cached.planted.clear();
+    cached.planted.extend_from_slice(planted);
+}
+
+#[derive(Clone, Copy, Debug)]
+struct TrueSightViewer {
+    from: Vec2,
+    radius: Fixed,
+}
+
+/// Prepared tick-stamped visibility state for both playable teams (`Radiant` and `Dire`).
+///
+/// Compute or refresh in place via [`Sight::compute_into`] to reuse viewer buffers with zero
+/// steady-state heap allocations.
+#[derive(Clone, Debug)]
+pub struct Sight {
+    tick: Tick,
+    map: MapId,
+    all_vision: bool,
+    pits: &'static [PitZone],
+    terrain_cells: u32,
+    cells: Arc<[u8]>,
+    trees: Arc<[Vec2]>,
+    schedule: rules::MatchSchedule,
+    block: SightBlock,
+    viewers: [SightViewers; 2],
+    true_viewers: [Vec<TrueSightViewer>; 2],
+}
+
+impl Default for Sight {
+    fn default() -> Self {
+        let map = dota_sight_map();
+        Self {
+            tick: Tick::ZERO,
+            map: map.map,
+            all_vision: false,
+            pits: map.pits,
+            terrain_cells: map.terrain_cells,
+            cells: Arc::clone(&map.cells),
+            trees: Arc::clone(&map.trees),
+            schedule: map.schedule,
+            block: map.terrain.clone(),
+            viewers: [SightViewers::default(), SightViewers::default()],
+            true_viewers: [Vec::new(), Vec::new()],
+        }
+    }
+}
+
+impl Sight {
+    /// Compute per-team ground sight and true sight for `tick` into `out`, reusing `out`'s
+    /// internal viewer vectors and `cache`'s incrementally updated [`SightBlock`].
+    pub fn compute_into(
+        map: &SightMap,
+        tick: Tick,
+        frame: &VisionFrame<'_>,
+        cache: &mut SightCache,
+        out: &mut Sight,
+    ) -> Result<(), SightError> {
+        let block = cache.refresh_block(map, frame.felled_trees, frame.planted_trees)?;
+        out.tick = tick;
+        out.map = map.map;
+        out.all_vision = frame.all_vision;
+        out.pits = map.pits;
+        out.terrain_cells = map.terrain_cells;
+        if !Arc::ptr_eq(&out.cells, &map.cells) {
+            out.cells = Arc::clone(&map.cells);
+        }
+        if !Arc::ptr_eq(&out.trees, &map.trees) {
+            out.trees = Arc::clone(&map.trees);
+        }
+        out.schedule = map.schedule;
+        if !out.block.same_layout(block) {
+            out.block = block.clone();
+        }
+        let map_def = crate::map_of(map.map);
+        let max_vis = Fixed::from_int(crate::MAX_VISION);
+        for (idx, team) in [Team::Radiant, Team::Dire].into_iter().enumerate() {
+            let side_viewers = &mut out.viewers[idx];
+            side_viewers.viewers.clear();
+            side_viewers.max_radius = 0;
+            for viewer in unit_viewers(
+                frame.units.iter(),
+                team,
+                frame.all_vision,
+                map_def,
+                &map.rules,
+            ) {
+                side_viewers.max_radius = side_viewers.max_radius.max(viewer.radius.raw);
+                side_viewers.viewers.push(viewer);
+            }
+            for sight in frame.extra_sights {
+                if sight.radius > 0 && serves_team(sight.team, team, frame.all_vision) {
+                    let radius = Fixed::from_int(sight.radius).min(max_vis);
+                    side_viewers.max_radius = side_viewers.max_radius.max(radius.raw);
+                    side_viewers.viewers.push(Viewer {
+                        from: sight.at,
+                        radius,
+                        flying: sight.flying,
+                        cone: None,
+                    });
+                }
+            }
+            side_viewers
+                .viewers
+                .sort_unstable_by_key(|viewer| viewer.from.x.raw);
+
+            let side_true = &mut out.true_viewers[idx];
+            side_true.clear();
+            for unit in frame
+                .units
+                .iter()
+                .take(dotaoss_proto::limits::MAX_VIEW_UNITS)
+            {
+                if unit.team == team
+                    && let Some(radius) = unit.true_sight_radius
+                    && radius > Fixed::ZERO
+                {
+                    side_true.push(TrueSightViewer {
+                        from: unit.pos,
+                        radius: radius.min(max_vis),
+                    });
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Append extra non-unit sight circles to an already-computed tick [`Sight`] (e.g. a ground
+    /// bottle dropped by an event on the same tick).
+    pub(crate) fn add_extra_sights(&mut self, extra_sights: &[ExtraSight]) {
+        if extra_sights.is_empty() {
+            return;
+        }
+        let max_vis = Fixed::from_int(crate::MAX_VISION);
+        for (idx, team) in [Team::Radiant, Team::Dire].into_iter().enumerate() {
+            let side_viewers = &mut self.viewers[idx];
+            let before = side_viewers.viewers.len();
+            for sight in extra_sights {
+                if sight.radius > 0 && serves_team(sight.team, team, self.all_vision) {
+                    let radius = Fixed::from_int(sight.radius).min(max_vis);
+                    side_viewers.max_radius = side_viewers.max_radius.max(radius.raw);
+                    side_viewers.viewers.push(Viewer {
+                        from: sight.at,
+                        radius,
+                        flying: sight.flying,
+                        cone: None,
+                    });
+                }
+            }
+            if side_viewers.viewers.len() != before {
+                side_viewers
+                    .viewers
+                    .sort_unstable_by_key(|viewer| viewer.from.x.raw);
+            }
+        }
+    }
+
+    #[inline]
+    pub const fn tick(&self) -> Tick {
+        self.tick
+    }
+
+    #[inline]
+    pub const fn block(&self) -> &SightBlock {
+        &self.block
+    }
+
+    #[inline]
+    pub fn trees(&self) -> &[Vec2] {
+        &self.trees
+    }
+
+    #[inline]
+    pub const fn schedule(&self) -> rules::MatchSchedule {
+        self.schedule
+    }
+
+    /// Whether `team` has ground vision of `at`.
+    #[inline]
+    pub fn lit(&self, team: Team, at: Vec2) -> bool {
+        self.lit_circle(team, at, 0)
+    }
+
+    /// Whether `team` sees the nearest point of a circle `(center, radius)`.
+    pub fn lit_circle(&self, team: Team, center: Vec2, radius: i32) -> bool {
+        match team {
+            Team::Radiant => self.sees_with_viewers(&self.viewers[0], center, radius),
+            Team::Dire => self.sees_with_viewers(&self.viewers[1], center, radius),
+            Team::Neutral => {
+                self.sees_with_viewers(&self.viewers[0], center, radius)
+                    || self.sees_with_viewers(&self.viewers[1], center, radius)
+            }
+            Team::Demo => false,
+        }
+    }
+
+    /// Whether `team` has True Sight covering a body of radius `bound` standing at `at`.
+    pub fn true_sight(&self, team: Team, at: Vec2, bound: Fixed) -> bool {
+        let check = |viewers: &[TrueSightViewer]| {
+            viewers
+                .iter()
+                .any(|viewer| viewer.from.within(at, viewer.radius + bound))
+        };
+        match team {
+            Team::Radiant => check(&self.true_viewers[0]),
+            Team::Dire => check(&self.true_viewers[1]),
+            Team::Neutral => check(&self.true_viewers[0]) || check(&self.true_viewers[1]),
+            Team::Demo => false,
+        }
+    }
+
+    /// Whether `team` sees an opposing/neutral body standing at `at` with collision bound
+    /// `bound` and `statuses`.
+    pub fn sees(&self, team: Team, at: Vec2, bound: Fixed, statuses: StatusFlags) -> bool {
+        if statuses.bits & (StatusFlags::HIDDEN_BODY | StatusFlags::TRUESIGHT_IMMUNE) != 0 {
+            return false;
+        }
+        if !self.lit(team, at) {
+            return false;
+        }
+        if statuses.bits & StatusFlags::INVISIBLE != 0 {
+            return self.true_sight(team, at, bound);
+        }
+        true
+    }
+
+    /// Marks in `lit`, one bit per cell row-major from the south-west, every cell `team` sees.
+    pub fn lit_bits(&self, team: Team, lit: &mut [u64]) {
+        if lit.len() != LIT_WORDS {
+            return;
+        }
+        lit.fill(0);
+        let Some(idx) = crate::side_index(team) else {
+            return;
+        };
+        let last = rules::GRID_CELLS - 1;
+        for &viewer in &self.viewers[idx].viewers {
+            let Some((cx, cy)) = CellGrid::cell_of(viewer.from) else {
+                continue;
+            };
+            let reach = (viewer.radius.to_int() / rules::GRID_CELL_SIZE + 1) as usize;
+            let tier = self.tier(viewer.from);
+            for y in cy.saturating_sub(reach)..=(cy + reach).min(last) {
+                let row = y * rules::GRID_CELLS;
+                for x in cx.saturating_sub(reach)..=(cx + reach).min(last) {
+                    let index = row + x;
+                    let word = &mut lit[index >> 6];
+                    let mask = 1u64 << (index & 63);
+                    if *word & mask == 0
+                        && self.sees_from(viewer, tier, CellGrid::cell_center((x, y)))
+                    {
+                        *word |= mask;
+                    }
+                }
+            }
+        }
+    }
+
+    /// Marks in `lit`, one bool per cell row-major from the south-west, every cell `team` sees.
+    pub fn lit_cells(&self, team: Team, lit: &mut [bool]) {
+        if lit.len() != rules::GRID_CELLS * rules::GRID_CELLS {
+            return;
+        }
+        lit.fill(false);
+        let Some(idx) = crate::side_index(team) else {
+            return;
+        };
+        let last = rules::GRID_CELLS - 1;
+        for &viewer in &self.viewers[idx].viewers {
+            let Some((cx, cy)) = CellGrid::cell_of(viewer.from) else {
+                continue;
+            };
+            let reach = (viewer.radius.to_int() / rules::GRID_CELL_SIZE + 1) as usize;
+            let tier = self.tier(viewer.from);
+            for y in cy.saturating_sub(reach)..=(cy + reach).min(last) {
+                for x in cx.saturating_sub(reach)..=(cx + reach).min(last) {
+                    let slot = &mut lit[y * rules::GRID_CELLS + x];
+                    if !*slot {
+                        *slot = self.sees_from(viewer, tier, CellGrid::cell_center((x, y)));
+                    }
+                }
+            }
+        }
+    }
+
+    #[inline]
+    fn tier(&self, at: Vec2) -> u8 {
+        tier_at(&self.cells, self.terrain_cells as usize, at)
+    }
+
+    fn sees_with_viewers(&self, eyes: &SightViewers, center: Vec2, radius: i32) -> bool {
+        let reach = i64::from(eyes.max_radius) + (i64::from(radius.max(0)) << Fixed::FRAC_BITS);
+        let x = i64::from(center.x.raw);
+        let first = eyes
+            .viewers
+            .partition_point(|viewer| i64::from(viewer.from.x.raw) < x - reach);
+        eyes.viewers[first..]
+            .iter()
+            .take_while(|viewer| i64::from(viewer.from.x.raw) <= x + reach)
+            .any(|viewer| {
+                viewer.circle_probe(center, radius).is_some_and(|at| {
+                    self.clear_from(viewer.from, self.tier(viewer.from), viewer.flying, at)
+                })
+            })
+    }
+
+    #[inline]
+    fn sees_from(&self, viewer: Viewer, tier: u8, at: Vec2) -> bool {
+        viewer.circle_probe(at, 0).is_some()
+            && self.clear_from(viewer.from, tier, viewer.flying, at)
+    }
+
+    #[inline]
+    fn clear_from(&self, from: Vec2, tier: u8, flying: bool, at: Vec2) -> bool {
+        crate::pit_sight_clear(self.pits, from, at)
+            && (flying || (self.tier(at) <= tier && self.block.clear(from, tier, at)))
+    }
+}
+
+/// The ground and the forest sight is worked over, as of one snapshot.
+///
+/// Sight lines of the stream's own side only: the flight of a scroll's
+/// landing and the circle a strike shows are not on the wire.
+#[derive(Clone, Debug)]
+pub struct SightGround<G = MatchGeometry> {
+    statics: Arc<G>,
+    terrain: SightBlock,
+    block: SightBlock,
+    /// The map trees felled when the forest was laid, by index.
+    felled: Vec<u32>,
+    /// The trees put up by items when the forest was laid.
+    planted: Vec<Vec2>,
+}
+
+impl<G: AsRef<MatchGeometry>> SightGround<G> {
+    /// Refresh a received-forest cache during view preparation, not inside script callbacks.
+    /// Reuses the static terrain+walls [`SightBlock`] and incrementally relays tree cells when
+    /// only a small set of trees changed; no unit or hidden world state.
+    pub fn refresh_forest(
+        cache: &mut Option<Self>,
+        statics: &Arc<G>,
+        felled: &[u32],
+        planted: &[Vec2],
+    ) {
+        if let Some(ground) = cache.as_mut()
+            && Arc::ptr_eq(&ground.statics, statics)
+        {
+            if ground.fits_forest(felled, planted) {
+                return;
+            }
+            if felled.len() > dotaoss_proto::limits::MAX_STATIC_TREES
+                || planted.len() > dotaoss_proto::limits::MAX_PLANTED_TREES
+            {
+                *cache = None;
+                return;
+            }
+            ground.update_forest(felled, planted);
+            return;
+        }
+        *cache = Self::lay_forest(statics, felled, planted);
+    }
+
+    fn update_forest(&mut self, felled: &[u32], planted: &[Vec2]) {
+        let geometry = self.statics.as_ref().as_ref();
+        let trees = geometry.trees();
+        let mut down = vec![false; trees.len()];
+        for &index in felled {
+            if let Some(slot) = down.get_mut(index as usize) {
+                *slot = true;
+            }
+        }
+        let mut old_down = vec![false; trees.len()];
+        for &index in &self.felled {
+            if let Some(slot) = old_down.get_mut(index as usize) {
+                *slot = true;
+            }
+        }
+        let mut changed_rooted = Vec::new();
+        for (idx, (&was, &now)) in old_down.iter().zip(&down).enumerate() {
+            if was != now {
+                changed_rooted.push(trees[idx]);
+            }
+        }
+        let mut changed_planted = Vec::new();
+        for &p in &self.planted {
+            if !planted.contains(&p) {
+                changed_planted.push(p);
+            }
+        }
+        for &p in planted {
+            if !self.planted.contains(&p) {
+                changed_planted.push(p);
+            }
+        }
+        if changed_rooted.len() + changed_planted.len() <= 32 {
+            let reach = i64::from(crate::TREE_SIGHT_SHARE_REACH) << Fixed::FRAC_BITS;
+            let nearby = |pos: Vec2| {
+                changed_rooted
+                    .iter()
+                    .chain(&changed_planted)
+                    .any(|&changed| {
+                        (i64::from(pos.x.raw) - i64::from(changed.x.raw)).abs() <= reach
+                            && (i64::from(pos.y.raw) - i64::from(changed.y.raw)).abs() <= reach
+                    })
+            };
+            let nearby_standing = trees
+                .iter()
+                .zip(&down)
+                .filter(|&(&at, &is_down)| !is_down && nearby(at))
+                .map(|(&at, _)| at);
+            let nearby_planted = planted.iter().copied().filter(|&at| nearby(at));
+            self.block.relay_trees(
+                &self.terrain,
+                &|at| geometry.ground_tier(at),
+                (&changed_rooted, &changed_planted),
+                nearby_standing,
+                nearby_planted,
+            );
+        } else {
+            let standing = trees
+                .iter()
+                .zip(&down)
+                .filter(|(_, down)| !**down)
+                .map(|(at, _)| *at);
+            self.block = self.terrain.with_trees(
+                &|at| geometry.ground_tier(at),
+                standing,
+                planted.iter().copied(),
+            );
+        }
+        self.felled.clear();
+        self.felled.extend_from_slice(felled);
+        self.planted.clear();
+        self.planted.extend_from_slice(planted);
+    }
+
+    /// The ground with the forest as `view` tells it; the map's own forest
+    /// untouched without a view. Absent for a match on a grid of another
+    /// size than the sight rule's.
+    pub fn lay(statics: &Arc<G>, view: Option<&WorldView>) -> Option<Self> {
+        if statics.as_ref().as_ref().terrain_cells() as usize != rules::GRID_CELLS {
+            return None;
+        }
+        let (felled, planted) = view.map_or((Vec::new(), Vec::new()), |view| {
+            (view.felled_trees.clone(), view.planted_trees.clone())
+        });
+        Self::lay_forest(statics, &felled, &planted)
+    }
+
+    /// O(GRID_CELLS² + static trees + planted trees); build once per received forest.
+    /// Only the receiving seat's forest changes belong in these slices.
+    pub fn lay_forest(statics: &Arc<G>, felled: &[u32], planted: &[Vec2]) -> Option<Self> {
+        let geometry = statics.as_ref().as_ref();
+        if geometry.terrain_cells() as usize != rules::GRID_CELLS
+            || felled.len() > dotaoss_proto::limits::MAX_STATIC_TREES
+            || planted.len() > dotaoss_proto::limits::MAX_PLANTED_TREES
+        {
+            return None;
+        }
+        let mut walls = CellGrid::open();
+        for &(x, y) in geometry.opaque_cells() {
+            walls.close_cell(usize::from(x), usize::from(y));
+        }
+        let mut down = vec![false; geometry.trees().len()];
+        for &index in felled {
+            if let Some(down) = down.get_mut(index as usize) {
+                *down = true;
+            }
+        }
+        let standing = geometry
+            .trees()
+            .iter()
+            .zip(&down)
+            .filter(|(_, down)| !**down)
+            .map(|(at, _)| *at);
+        let terrain = SightBlock::of_terrain(&|at| geometry.ground_tier(at), &walls);
+        let block = terrain.with_trees(
+            &|at| geometry.ground_tier(at),
+            standing,
+            planted.iter().copied(),
+        );
+        Some(Self {
+            statics: Arc::clone(statics),
+            terrain,
+            block,
+            felled: felled.to_vec(),
+            planted: planted.to_vec(),
+        })
+    }
+
+    /// Whether the forest laid is the one `view` tells.
+    pub fn fits(&self, view: &WorldView) -> bool {
+        self.fits_forest(&view.felled_trees, &view.planted_trees)
+    }
+
+    pub fn fits_forest(&self, felled: &[u32], planted: &[Vec2]) -> bool {
+        self.felled == felled && self.planted == planted
+    }
+
+    /// Number of 64-bit words needed to store one visibility bit per map cell.
+    pub const LIT_WORDS: usize = LIT_WORDS;
+
+    /// Marks in `lit`, one bit per cell row-major from the south-west, every cell `team` sees
+    /// through the given visible units and map vision grants. Leaves `lit` unchanged if its length
+    /// is not [`Self::LIT_WORDS`].
+    pub fn lit_units<'a>(
+        &self,
+        units: impl Iterator<Item = &'a UnitView> + 'a,
+        team: Team,
+        lit: &mut [u64],
+    ) {
+        self.lit_units_with_all_vision(units, team, false, lit);
+    }
+
+    fn lit_units_with_all_vision<'a>(
+        &self,
+        units: impl Iterator<Item = &'a UnitView> + 'a,
+        team: Team,
+        all_vision: bool,
+        lit: &mut [u64],
+    ) {
+        if lit.len() != Self::LIT_WORDS {
+            return;
+        }
+        lit.fill(0);
+        let geometry = self.geometry();
+        let last = rules::GRID_CELLS - 1;
+        for viewer in unit_viewers(
+            units,
+            team,
+            all_vision,
+            crate::map_of(geometry.map()),
+            geometry.rules(),
+        ) {
+            let Some((cx, cy)) = CellGrid::cell_of(viewer.from) else {
+                continue;
+            };
+            let reach = (viewer.radius.to_int() / rules::GRID_CELL_SIZE + 1) as usize;
+            let tier = geometry.ground_tier(viewer.from);
+            for y in cy.saturating_sub(reach)..=(cy + reach).min(last) {
+                let row = y * rules::GRID_CELLS;
+                for x in cx.saturating_sub(reach)..=(cx + reach).min(last) {
+                    let index = row + x;
+                    let word = &mut lit[index >> 6];
+                    let mask = 1u64 << (index & 63);
+                    if *word & mask == 0
+                        && self.sees_from(viewer, tier, CellGrid::cell_center((x, y)))
+                    {
+                        *word |= mask;
+                    }
+                }
+            }
+        }
+    }
+
+    /// Reads one point from a visibility bitgrid filled by [`Self::lit_units`].
+    #[must_use]
+    pub fn bit_at(lit: &[u64], at: Vec2) -> bool {
+        if lit.len() != Self::LIT_WORDS {
+            return false;
+        }
+        let Some((cx, cy)) = CellGrid::cell_of(at) else {
+            return false;
+        };
+        let index = cy * rules::GRID_CELLS + cx;
+        lit[index >> 6] & (1u64 << (index & 63)) != 0
+    }
+
+    /// Marks in `lit`, one entry per cell row-major from the south-west,
+    /// every cell `team` sees through units and grants in `view`. Leaves `lit` as it is
+    /// when it is not one entry per cell.
+    pub fn lit(&self, view: &WorldView, team: Team, lit: &mut [bool]) {
+        if lit.len() != rules::GRID_CELLS * rules::GRID_CELLS {
+            return;
+        }
+        lit.fill(false);
+        let geometry = self.geometry();
+        let all_vision = view.cheats.is_some_and(|c| c.all_vision);
+        for viewer in viewers(
+            view,
+            team,
+            all_vision,
+            crate::map_of(geometry.map()),
+            geometry.rules(),
+        ) {
+            let Some((cx, cy)) = CellGrid::cell_of(viewer.from) else {
+                continue;
+            };
+            let reach = (viewer.radius.to_int() / rules::GRID_CELL_SIZE + 1) as usize;
+            let tier = geometry.ground_tier(viewer.from);
+            let last = rules::GRID_CELLS - 1;
+            for y in cy.saturating_sub(reach)..=(cy + reach).min(last) {
+                for x in cx.saturating_sub(reach)..=(cx + reach).min(last) {
+                    let slot = &mut lit[y * rules::GRID_CELLS + x];
+                    if !*slot {
+                        *slot = self.sees_from(viewer, tier, CellGrid::cell_center((x, y)));
+                    }
+                }
+            }
+        }
+    }
+
+    /// Whether `team` sees a point through units and grants in `view`.
+    pub fn sees(&self, view: &WorldView, team: Team, at: Vec2) -> bool {
+        self.sees_circle(view, team, at, 0)
+    }
+
+    /// Whether the sight of a viewer reaches the nearest part of a circular effect.
+    pub(crate) fn sees_circle(
+        &self,
+        view: &WorldView,
+        team: Team,
+        center: Vec2,
+        radius: i32,
+    ) -> bool {
+        let all_vision = view.cheats.is_some_and(|c| c.all_vision);
+        self.sees_units_with_all_vision(view.units.iter(), team, all_vision, center, radius)
+    }
+
+    pub(crate) fn prepare_viewers_with_extra(
+        &self,
+        view: &WorldView,
+        team: Team,
+        extra: &[ExtraSight],
+    ) -> SightViewers {
+        let mut base = self.prepare_unit_viewers(view, team);
+        if !extra.is_empty() {
+            let all_vision = view.cheats.is_some_and(|c| c.all_vision);
+            Self::extend_viewers_with_extra(&mut base, team, all_vision, extra);
+        }
+        base
+    }
+
+    pub(crate) fn prepare_unit_viewers(&self, view: &WorldView, team: Team) -> SightViewers {
+        let geometry = self.geometry();
+        let all_vision = view.cheats.is_some_and(|c| c.all_vision);
+        let mut viewers: Vec<_> = viewers(
+            view,
+            team,
+            all_vision,
+            crate::map_of(geometry.map()),
+            geometry.rules(),
+        )
+        .collect();
+        let max_radius = viewers
+            .iter()
+            .map(|viewer| viewer.radius.raw)
+            .max()
+            .unwrap_or(0);
+        viewers.sort_unstable_by_key(|viewer| viewer.from.x.raw);
+        SightViewers {
+            viewers,
+            max_radius,
+        }
+    }
+
+    pub(crate) fn extend_viewers_with_extra(
+        eyes: &mut SightViewers,
+        team: Team,
+        all_vision: bool,
+        extra: &[ExtraSight],
+    ) {
+        let max_vis = Fixed::from_int(crate::MAX_VISION);
+        let before = eyes.viewers.len();
+        for sight in extra {
+            if sight.radius > 0 && serves_team(sight.team, team, all_vision) {
+                let radius = Fixed::from_int(sight.radius).min(max_vis);
+                eyes.max_radius = eyes.max_radius.max(radius.raw);
+                eyes.viewers.push(Viewer {
+                    from: sight.at,
+                    radius,
+                    flying: sight.flying,
+                    cone: None,
+                });
+            }
+        }
+        if eyes.viewers.len() != before {
+            eyes.viewers
+                .sort_unstable_by_key(|viewer| viewer.from.x.raw);
+        }
+    }
+
+    pub(crate) fn sees_with_viewers(&self, eyes: &SightViewers, center: Vec2, radius: i32) -> bool {
+        let reach = i64::from(eyes.max_radius) + (i64::from(radius.max(0)) << Fixed::FRAC_BITS);
+        let x = i64::from(center.x.raw);
+        let first = eyes
+            .viewers
+            .partition_point(|viewer| i64::from(viewer.from.x.raw) < x - reach);
+        let geometry = self.geometry();
+        eyes.viewers[first..]
+            .iter()
+            .take_while(|viewer| i64::from(viewer.from.x.raw) <= x + reach)
+            .any(|viewer| {
+                viewer.circle_probe(center, radius).is_some_and(|at| {
+                    self.clear_from(
+                        viewer.from,
+                        geometry.ground_tier(viewer.from),
+                        viewer.flying,
+                        at,
+                    )
+                })
+            })
+    }
+
+    /// O(visible units × maximum sight ray length), bounded by the view and grid limits.
+    pub fn sees_units<'a>(
+        &self,
+        units: impl Iterator<Item = &'a UnitView> + 'a,
+        team: Team,
+        at: Vec2,
+    ) -> bool {
+        self.sees_units_with_all_vision(units, team, false, at, 0)
+    }
+
+    fn sees_units_with_all_vision<'a>(
+        &self,
+        units: impl Iterator<Item = &'a UnitView> + 'a,
+        team: Team,
+        all_vision: bool,
+        center: Vec2,
+        radius: i32,
+    ) -> bool {
+        let geometry = self.geometry();
+        unit_viewers(
+            units,
+            team,
+            all_vision,
+            crate::map_of(geometry.map()),
+            geometry.rules(),
+        )
+        .any(|viewer| {
+            viewer.circle_probe(center, radius).is_some_and(|at| {
+                self.clear_from(
+                    viewer.from,
+                    geometry.ground_tier(viewer.from),
+                    viewer.flying,
+                    at,
+                )
+            })
+        })
+    }
+
+    /// The server's rule for one viewer and one point: inside its vision,
+    /// on ground no higher than its own (unless flying vision), along a line nothing stops.
+    fn sees_from(&self, viewer: Viewer, tier: u8, at: Vec2) -> bool {
+        viewer.circle_probe(at, 0).is_some()
+            && self.clear_from(viewer.from, tier, viewer.flying, at)
+    }
+
+    fn clear_from(&self, from: Vec2, tier: u8, flying: bool, at: Vec2) -> bool {
+        let geometry = self.geometry();
+        crate::pit_sight_clear(crate::map_of(geometry.map()).boss_zones, from, at)
+            && (flying || (geometry.ground_tier(at) <= tier && self.block.clear(from, tier, at)))
+    }
+
+    /// The static match metadata backing this sight ground.
+    pub(crate) fn geometry(&self) -> &MatchGeometry {
+        self.statics.as_ref().as_ref()
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct SightViewers {
+    viewers: Vec<Viewer>,
+    max_radius: i32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Viewer {
+    from: Vec2,
+    radius: Fixed,
+    flying: bool,
+    cone: Option<SightCone>,
+}
+
+impl Viewer {
+    fn circle_probe(self, center: Vec2, radius: i32) -> Option<Vec2> {
+        crate::circle_sight_probe(self.from, self.radius, center, radius)
+            .filter(|&at| SightCone::permits(self.cone, self.from, at))
+    }
+}
+
+/// Whether the authorized view reports flying vision for this body.
+fn unit_has_flying_vision(unit: &UnitView) -> bool {
+    unit.statuses.bits & StatusFlags::FLYING_VISION != 0
+}
+
+fn viewers<'a>(
+    view: &'a WorldView,
+    team: Team,
+    all_vision: bool,
+    map: &'a MapDef,
+    rules: &MatchRules,
+) -> impl Iterator<Item = Viewer> + 'a {
+    unit_viewers(view.units.iter(), team, all_vision, map, rules)
+}
+
+fn serves_team(side: Team, viewer: Team, all_vision: bool) -> bool {
+    side == viewer
+        || (all_vision && viewer != Team::Neutral && matches!(side, Team::Radiant | Team::Dire))
+}
+
+fn unit_viewers<'a>(
+    units: impl Iterator<Item = &'a UnitView> + 'a,
+    team: Team,
+    all_vision: bool,
+    map: &'a MapDef,
+    rules: &MatchRules,
+) -> impl Iterator<Item = Viewer> + 'a {
+    let blockers = crate::active_base_blockers(map, rules);
+    let max_vis = Fixed::from_int(crate::MAX_VISION);
+    units
+        .take(dotaoss_proto::limits::MAX_VIEW_UNITS)
+        .flat_map(move |unit| {
+            let pit_blind = crate::unit_definition_of_view(map, unit)
+                .is_some_and(|def| def.pit_blind)
+                || unit.kind == UnitKind::Courier;
+            let own = if serves_team(unit.team, team, all_vision) {
+                let rad = crate::pit_vision(
+                    unit.vision_radius.unwrap_or(Fixed::ZERO),
+                    pit_blind,
+                    unit.pos,
+                    map.boss_zones,
+                )
+                .min(max_vis);
+                (rad > Fixed::ZERO).then(|| Viewer {
+                    from: unit.pos,
+                    radius: rad,
+                    flying: unit_has_flying_vision(unit),
+                    cone: SightCone::from_unit(unit),
+                })
+            } else {
+                None
+            };
+            let grant = unit
+                .vision_grant
+                .filter(|(side, _)| serves_team(*side, team, all_vision))
+                .map(|(_, rad)| rad.min(max_vis))
+                .filter(|&rad| rad > Fixed::ZERO)
+                .map(|radius| Viewer {
+                    from: unit.pos,
+                    radius,
+                    flying: false,
+                    cone: None,
+                });
+            own.into_iter().chain(grant)
+        })
+        .chain(
+            blockers
+                .iter()
+                .filter(move |blocker| serves_team(blocker.team, team, all_vision))
+                .map(|blocker| Viewer {
+                    from: blocker.at,
+                    radius: Fixed::from_int(crate::BASE_BLOCKER_VISION),
+                    flying: false,
+                    cone: None,
+                }),
+        )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use dotaoss_proto::{
+        Angle, Attributes, CheatSwitches, EntityId, HeroId, MapId, MatchInfo, ObjectiveSet, Pick,
+        RulePreset, RuneSet, SlotId, StatusFlags, TickMode, UnitKind, UnitView,
+    };
+
+    fn cliff_statics() -> Arc<MatchGeometry> {
+        let mut cells = vec![0x80u8; rules::GRID_CELLS * rules::GRID_CELLS];
+        for y in 0..rules::GRID_CELLS {
+            for x in (rules::GRID_CELLS / 2)..rules::GRID_CELLS {
+                cells[y * rules::GRID_CELLS + x] = 0x82;
+            }
+        }
+        let mut rle = Vec::new();
+        let mut i = 0;
+        while i < cells.len() {
+            let v = cells[i];
+            let mut run = 1u16;
+            while i + usize::from(run) < cells.len()
+                && cells[i + usize::from(run)] == v
+                && run < u16::MAX
+            {
+                run += 1;
+            }
+            rle.push((run, v));
+            i += usize::from(run);
+        }
+        let info = MatchInfo {
+            match_id: 1,
+            map: MapId(0),
+            tick_rate: 30,
+            trees: Vec::new(),
+            terrain_cells: rules::GRID_CELLS as u32,
+            terrain_rle: rle,
+            opaque_cells: Vec::new(),
+            mode: TickMode::Lockstep,
+            picks: vec![
+                Pick {
+                    slot: SlotId(0),
+                    team: Team::Radiant,
+                    hero: HeroId::NIGHT_STALKER,
+                },
+                Pick {
+                    slot: SlotId(1),
+                    team: Team::Dire,
+                    hero: HeroId::PUDGE,
+                },
+            ],
+            shop: Vec::new(),
+            fountains: [Vec2::ZERO; 2],
+            secret_shops: Vec::new(),
+            neutral_items: false,
+            cheats: true,
+            catalogue: crate::Catalogue::FULL.items(),
+            rules: dotaoss_proto::MatchRules {
+                pregame_ticks: 0,
+                shop_range: 0,
+                objectives: ObjectiveSet::NONE,
+                runes: RuneSet::NONE,
+                universal_shop: false,
+                ..crate::rules_for(MapId(0), RulePreset::SoloMid)
+            },
+        };
+        MatchGeometry::new(&info).expect("valid match geometry")
+    }
+
+    fn unit_at(id: u32, team: Team, pos: Vec2, vision: i32) -> UnitView {
+        UnitView {
+            activity: Default::default(),
+            objective_ready: None,
+            deny: None,
+            barriers: Vec::new(),
+            id: EntityId {
+                idx: id,
+                generation: 1,
+            },
+            kind: UnitKind::Hero,
+            team,
+            pos,
+            facing: Angle::default(),
+            hp: 600,
+            max_hp: 600,
+            mana: 300,
+            max_mana: 300,
+            move_speed: Fixed::from_int(300),
+            attack_damage: 50,
+            attack_damage_min: 50,
+            attack_damage_max: 50,
+            hp_regen: Fixed::ZERO,
+            mana_regen: Fixed::ZERO,
+            attack_range: Fixed::from_int(150),
+            attack_time: 1700,
+            attack_point: 300,
+            attack_speed: 100,
+            attack_speed_fraction: 0,
+            armor: Fixed::ZERO,
+            magic_resist: Fixed::ZERO,
+            status_resist: Fixed::ZERO,
+            evasion: Fixed::ZERO,
+            collision: Fixed::from_int(24),
+            bound: Fixed::from_int(24),
+            vision_radius: Some(Fixed::from_int(vision)),
+            true_sight_radius: Some(Fixed::ZERO),
+            statuses: StatusFlags::default(),
+            attributes: Attributes::ZERO,
+            primary: None,
+            hero: Some(HeroId::NIGHT_STALKER),
+            owner: Some(SlotId(0)),
+            level: 6,
+            abilities: Vec::new(),
+            items: Vec::new(),
+            effects: Vec::new(),
+            town_portal: None,
+            neutral_creep: None,
+            cast: None,
+            queue: Vec::new(),
+            seen_by: None,
+            hit_health: None,
+            vision_grant: None,
+            cast_rates: None,
+            gathering: None,
+            lit_for: None,
+            forced: None,
+            channel: None,
+            creep_tier: None,
+            action_phase: None,
+            ability_layout_epoch: 0,
+            active_item: None,
+            controllable_by: None,
+            is_illusion: false,
+            model_team_override: None,
+            neutral: None,
+            control_host: None,
+            template: None,
+            summoned_by: None,
+        }
+    }
+
+    #[test]
+    fn flying_vision_sees_uphill_and_all_vision_unions_both_sides() {
+        let statics = cliff_statics();
+        let low = CellGrid::cell_center((rules::GRID_CELLS / 2 - 2, rules::GRID_CELLS / 2));
+        let high = CellGrid::cell_center((rules::GRID_CELLS / 2 + 2, rules::GRID_CELLS / 2));
+        let far_dire = CellGrid::cell_center((rules::GRID_CELLS - 32, rules::GRID_CELLS / 2));
+        assert!(statics.ground_tier(low) < statics.ground_tier(high));
+
+        let ground = SightGround::lay(&statics, None).expect("sight ground");
+        let sight_map = SightMap::from_geometry(&statics).expect("sight map");
+        let mut cache = SightCache::new();
+        let mut sight = Sight::default();
+
+        let mut rad = unit_at(1, Team::Radiant, low, 1000);
+        let mut view = WorldView {
+            tick: 1,
+            units: vec![rad.clone()],
+            ..Default::default()
+        };
+        assert!(!ground.sees(&view, Team::Radiant, high));
+        Sight::compute_into(
+            &sight_map,
+            Tick::new(1),
+            &VisionFrame::from_view(&view),
+            &mut cache,
+            &mut sight,
+        )
+        .expect("compute");
+        assert!(!sight.lit(Team::Radiant, high));
+
+        rad.statuses.bits |= StatusFlags::FLYING_VISION;
+        view.units[0] = rad;
+        assert!(ground.sees(&view, Team::Radiant, high));
+        Sight::compute_into(
+            &sight_map,
+            Tick::new(2),
+            &VisionFrame::from_view(&view),
+            &mut cache,
+            &mut sight,
+        )
+        .expect("compute");
+        assert!(sight.lit(Team::Radiant, high));
+
+        let dire = unit_at(2, Team::Dire, far_dire, 800);
+        view.units.push(dire);
+        assert!(!ground.sees(&view, Team::Radiant, far_dire));
+        view.cheats = Some(CheatSwitches {
+            all_vision: true,
+            creeps: true,
+            free_spells: false,
+            towers: true,
+        });
+        assert!(ground.sees(&view, Team::Radiant, far_dire));
+        Sight::compute_into(
+            &sight_map,
+            Tick::new(3),
+            &VisionFrame::from_view(&view),
+            &mut cache,
+            &mut sight,
+        )
+        .expect("compute");
+        assert!(sight.lit(Team::Radiant, far_dire));
+    }
+
+    #[test]
+    fn sight_compute_into_checks_true_sight_and_invisibility() {
+        let map = SightMap::of(crate::DOTA_ID).expect("dota sight map");
+        let spot = crate::map_of(crate::DOTA_ID).fountains[0];
+        let nearby = Vec2::from_ints(spot.x.to_int() + 180, spot.y.to_int() + 180);
+        let outside_true_sight = Vec2::from_ints(spot.x.to_int() + 450, spot.y.to_int() + 450);
+        let mut rad = unit_at(1, Team::Radiant, spot, 1000);
+        rad.true_sight_radius = Some(Fixed::from_int(300));
+        let view = WorldView {
+            tick: 5,
+            units: vec![rad],
+            ..Default::default()
+        };
+        let mut cache = SightCache::new();
+        let mut sight = Sight::default();
+        Sight::compute_into(
+            map,
+            Tick::new(5),
+            &VisionFrame::from_view(&view),
+            &mut cache,
+            &mut sight,
+        )
+        .expect("compute");
+        assert_eq!(sight.tick(), Tick::new(5));
+        assert!(sight.lit(Team::Radiant, nearby));
+        assert!(sight.true_sight(Team::Radiant, nearby, Fixed::from_int(24)));
+        assert!(sight.sees(
+            Team::Radiant,
+            nearby,
+            Fixed::from_int(24),
+            StatusFlags {
+                bits: StatusFlags::INVISIBLE
+            }
+        ));
+        assert!(!sight.sees(
+            Team::Radiant,
+            outside_true_sight,
+            Fixed::from_int(24),
+            StatusFlags {
+                bits: StatusFlags::INVISIBLE
+            }
+        ));
+        assert!(!sight.sees(
+            Team::Radiant,
+            nearby,
+            Fixed::from_int(24),
+            StatusFlags {
+                bits: StatusFlags::INVISIBLE | StatusFlags::TRUESIGHT_IMMUNE
+            }
+        ));
+    }
+
+    #[test]
+    fn prepared_viewers_match_full_sight_queries_at_point_and_circle_boundaries() {
+        let statics = cliff_statics();
+        let ground = SightGround::lay(&statics, None).expect("sight ground");
+        let mut view = WorldView {
+            units: vec![
+                unit_at(1, Team::Radiant, Vec2::from_ints(9000, 9000), 300),
+                unit_at(2, Team::Dire, Vec2::from_ints(9500, 9000), 1000),
+                unit_at(3, Team::Neutral, Vec2::from_ints(9750, 9050), 0),
+            ],
+            ..Default::default()
+        };
+        view.units[2].vision_grant = Some((Team::Radiant, Fixed::from_int(250)));
+        for team in [Team::Radiant, Team::Dire, Team::Neutral] {
+            let eyes = ground.prepare_viewers_with_extra(&view, team, &[]);
+            for x in (8600..=10200).step_by(25) {
+                for y in [8700, 9000, 9300] {
+                    for radius in [-10, 0, 200, 400, i32::MAX] {
+                        let point = Vec2::from_ints(x, y);
+                        assert_eq!(
+                            ground.sees_with_viewers(&eyes, point, radius),
+                            ground.sees_circle(&view, team, point, radius),
+                            "{team:?} {point:?} radius {radius}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn incremental_refresh_forest_matches_full_lay_forest_exactly() {
+        let mut info = MatchInfo {
+            match_id: 2,
+            map: MapId(0),
+            tick_rate: 30,
+            trees: vec![
+                Vec2::from_ints(8000, 8000),
+                Vec2::from_ints(8128, 8000),
+                Vec2::from_ints(8256, 8000),
+                Vec2::from_ints(9500, 9500),
+            ],
+            terrain_cells: rules::GRID_CELLS as u32,
+            terrain_rle: Vec::new(),
+            opaque_cells: vec![(120, 120)],
+            mode: TickMode::Lockstep,
+            picks: vec![
+                Pick {
+                    slot: SlotId(0),
+                    team: Team::Radiant,
+                    hero: HeroId::NIGHT_STALKER,
+                },
+                Pick {
+                    slot: SlotId(1),
+                    team: Team::Dire,
+                    hero: HeroId::PUDGE,
+                },
+            ],
+            shop: Vec::new(),
+            fountains: [Vec2::ZERO; 2],
+            secret_shops: Vec::new(),
+            neutral_items: false,
+            cheats: false,
+            catalogue: crate::Catalogue::FULL.items(),
+            rules: crate::rules_for(MapId(0), RulePreset::SoloMid),
+        };
+        let total_cells = rules::GRID_CELLS * rules::GRID_CELLS;
+        let mut rle = Vec::new();
+        let mut remaining = total_cells;
+        while remaining > 0 {
+            let chunk = remaining.min(usize::from(u16::MAX));
+            rle.push((chunk as u16, 0x80u8));
+            remaining -= chunk;
+        }
+        info.terrain_rle = rle;
+        let statics = MatchGeometry::new(&info).expect("geometry");
+        let sight_map = SightMap::from_geometry(&statics).expect("sight map");
+        let mut ground_cache = None;
+        let mut sight_cache = SightCache::new();
+        let steps: &[(&[u32], &[Vec2])] = &[
+            (&[], &[]),
+            (&[1], &[]),
+            (&[0, 1], &[Vec2::from_ints(8128, 8064)]),
+            (
+                &[0],
+                &[Vec2::from_ints(8128, 8064), Vec2::from_ints(9500, 9564)],
+            ),
+            (&[2, 3], &[]),
+            (&[], &[]),
+        ];
+        for &(felled, planted) in steps {
+            SightGround::refresh_forest(&mut ground_cache, &statics, felled, planted);
+            let incremental = ground_cache.as_ref().expect("cached");
+            let full = SightGround::lay_forest(&statics, felled, planted).expect("full");
+            assert_eq!(
+                incremental.block, full.block,
+                "felled={felled:?} planted={planted:?}"
+            );
+            let cached_block = sight_cache
+                .refresh_block(&sight_map, felled, planted)
+                .expect("refresh block");
+            assert_eq!(
+                *cached_block, full.block,
+                "SightCache block mismatch for felled={felled:?} planted={planted:?}"
+            );
+        }
+    }
+}

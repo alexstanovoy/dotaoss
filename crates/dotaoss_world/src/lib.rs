@@ -27,8 +27,8 @@ pub use crate::game::{
 };
 pub use session::{
     DraftSetup, HostFact, Match, MatchCommand, MatchSetup, NoSuchSeat, Outcome, Phase,
-    ProjectorState, Sandbox, SetupError, Side, SideRecord, Sight, SpectatorRecord, StepReport,
-    SubmitError, WorldHash,
+    ProjectionKey, ProjectorState, Sandbox, SetupError, Side, SideRecord, Sight, SpectatorRecord,
+    StepReport, SubmitError, WorldHash,
 };
 
 /// Unstable raw ECS access strictly for external harnesses migrating off direct `World` reads.

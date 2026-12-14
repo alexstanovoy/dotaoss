@@ -1,6 +1,6 @@
 //! Body catalogue queries from public unit identity and map data.
 use crate::{MapDef, UnitDef};
-use dotaoss_proto::{Fixed, HeroId, NeutralId, Team, UnitKind, Vec2};
+use dotaoss_proto::{Fixed, HeroId, NeutralId, Team, UnitKind, UnitView, Vec2};
 
 /// Identity data sufficient to select a catalogue body; no mutable world state is read.
 #[derive(Clone, Copy, Debug)]
@@ -48,6 +48,20 @@ pub fn unit_definition(map: &MapDef, unit: UnitIdentity) -> Option<&'static Unit
         UnitKind::Roshan => &crate::ROSHAN,
         _ => return None,
     })
+}
+
+/// The catalogue body underlying a received [`UnitView`], before temporary stat changes.
+pub fn unit_definition_of_view(map: &MapDef, unit: &UnitView) -> Option<&'static UnitDef> {
+    unit_definition(
+        map,
+        UnitIdentity {
+            kind: unit.kind,
+            hero: unit.hero,
+            neutral: unit.neutral_creep,
+            team: unit.team,
+            pos: unit.pos,
+        },
+    )
 }
 
 /// Half the base attack-damage interval, including half-integer variances. O(1).

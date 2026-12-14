@@ -14,12 +14,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use dotadem::{FieldOp, Handle};
 use dotaoss_client::order_legality::Verdict;
 use dotaoss_client::{ClientSession, MatchStatic, SessionOptions};
+use dotaoss_core::projection::SideProjector;
 use dotaoss_dem_convert::{ConvertOptions, convert_reader};
 use dotaoss_proto::{
     EventKind, FrameReader, PauseView, ReplayRecord, ServerMsg, SideFacts, SlotId, SlotOrder, Team,
     WorldView,
 };
-use dotaoss_replay::project::TeamProjector;
 use dotaoss_replay::reader::UnpackedReplay;
 
 pub const DEM_STOP: u32 = 0;
@@ -1651,8 +1651,8 @@ pub fn convert_and_validate(dem_bytes: Vec<u8>) -> DecodedReplay {
 
     let mut full_session: Option<ClientSession> = None;
     let mut projectors = [
-        TeamProjector::new(Team::Radiant),
-        TeamProjector::new(Team::Dire),
+        SideProjector::for_replay(Team::Radiant),
+        SideProjector::for_replay(Team::Dire),
     ];
     let mut team_sessions: Option<[ClientSession; 2]> = None;
 

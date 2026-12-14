@@ -10,10 +10,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use dotaoss_core::Catalogue;
 use dotaoss_core::admission::Verdict;
+pub use dotaoss_core::projection::{
+    ProjectionKey, ProjectorState, Side, SideRecord, SpectatorRecord,
+};
 use dotaoss_proto::{
     Cheat, DraftedKit, EntityId, EventKind, Fixed, GameTick, Heard, Line, MapId, MatchInfo,
-    MatchRules, MatchStats, Order, PauseView, Pick, PlayerId, RejectReason, SayRefusal, SideFacts,
-    SlotId, SlotOrder, Speaker, Team, Tick, TickMode, Vec2, WorkshopCastabilityView, WorldView,
+    MatchRules, MatchStats, Order, PauseView, Pick, PlayerId, RejectReason, SayRefusal, SlotId,
+    SlotOrder, Speaker, Team, Tick, TickMode, Vec2, WorkshopCastabilityView, WorldView,
 };
 
 use crate::chat::{SeatChat, SeatRates};
@@ -28,62 +31,6 @@ use crate::game::{
     SpawnModifier, World, prepare_recycled_view,
 };
 
-/// Playable team side (`Radiant` or `Dire`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Side {
-    Radiant,
-    Dire,
-}
-
-impl Side {
-    /// Both playable sides in canonical `[Radiant, Dire]` order.
-    pub const ALL: [Side; 2] = [Side::Radiant, Side::Dire];
-
-    /// Dense `0..2` index (`Radiant = 0`, `Dire = 1`).
-    #[inline]
-    pub const fn index(self) -> usize {
-        match self {
-            Side::Radiant => 0,
-            Side::Dire => 1,
-        }
-    }
-
-    /// Corresponding protocol [`Team`].
-    #[inline]
-    pub const fn team(self) -> Team {
-        match self {
-            Side::Radiant => Team::Radiant,
-            Side::Dire => Team::Dire,
-        }
-    }
-
-    /// Convert a playable [`Team`] into a [`Side`].
-    #[inline]
-    pub const fn from_team(team: Team) -> Option<Self> {
-        match team {
-            Team::Radiant => Some(Side::Radiant),
-            Team::Dire => Some(Side::Dire),
-            Team::Neutral | Team::Demo => None,
-        }
-    }
-
-    /// The opposing playable side.
-    #[inline]
-    pub const fn enemy(self) -> Self {
-        match self {
-            Side::Radiant => Side::Dire,
-            Side::Dire => Side::Radiant,
-        }
-    }
-}
-
-impl From<Side> for Team {
-    #[inline]
-    fn from(side: Side) -> Self {
-        side.team()
-    }
-}
-
 /// 64-bit deterministic hash of the authoritative simulation state.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct WorldHash(pub u64);
@@ -94,15 +41,6 @@ static NEXT_POOL_OWNER: AtomicU64 = AtomicU64::new(1);
 
 fn next_pool_owner() -> u64 {
     NEXT_POOL_OWNER.fetch_add(1, Ordering::Relaxed)
-}
-
-/// Read-only counters describing one side's alias projector state.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ProjectorState {
-    pub team: Side,
-    pub next_handle: u32,
-    pub known_handles: usize,
-    pub disguised_heroes: usize,
 }
 
 /// Terminal match outcome once a winner is decided.
@@ -120,40 +58,6 @@ pub enum Phase {
     Playing,
     Paused { by: Option<SlotId> },
     Over(Outcome),
-}
-
-/// Complete omniscient tick record for spectators and replay writers, reused in place.
-#[derive(Clone, Debug, Default)]
-pub struct SpectatorRecord {
-    pub tick: Tick,
-    pub view: WorldView,
-    pub side_facts: SideFacts,
-    pub events: Vec<EventKind>,
-    pub orders: Vec<SlotOrder>,
-}
-
-/// Fog-filtered, handle-aliased tick record for one side, recycled via `Arc`.
-#[derive(Clone, Debug)]
-pub struct SideRecord {
-    pool_owner: u64,
-    pub tick: Tick,
-    pub team: Team,
-    pub view: WorldView,
-    pub events: Vec<EventKind>,
-    pub orders: Vec<SlotOrder>,
-}
-
-impl SideRecord {
-    fn empty(pool_owner: u64, team: Team) -> Self {
-        Self {
-            pool_owner,
-            tick: Tick::ZERO,
-            team,
-            view: WorldView::default(),
-            events: Vec::new(),
-            orders: Vec::new(),
-        }
-    }
 }
 
 /// Sandbox / test-only overrides attached to a [`MatchSetup`].
@@ -457,8 +361,8 @@ impl Clone for Match {
             spectator: SpectatorRecord::default(),
             spectator_tick: None,
             sides: [
-                Arc::new(SideRecord::empty(pool_owner, Team::Radiant)),
-                Arc::new(SideRecord::empty(pool_owner, Team::Dire)),
+                Arc::new(SideRecord::with_pool_owner(pool_owner, Team::Radiant)),
+                Arc::new(SideRecord::with_pool_owner(pool_owner, Team::Dire)),
             ],
             spare_sides: [None, None],
             side_ticks: [None, None],
@@ -561,8 +465,8 @@ impl Match {
             spectator: SpectatorRecord::default(),
             spectator_tick: None,
             sides: [
-                Arc::new(SideRecord::empty(pool_owner, Team::Radiant)),
-                Arc::new(SideRecord::empty(pool_owner, Team::Dire)),
+                Arc::new(SideRecord::with_pool_owner(pool_owner, Team::Radiant)),
+                Arc::new(SideRecord::with_pool_owner(pool_owner, Team::Dire)),
             ],
             spare_sides: [None, None],
             side_ticks: [None, None],
@@ -685,22 +589,20 @@ impl Match {
         })
     }
 
+    /// Independent 256-bit key seeding this match's per-side handle projectors.
+    #[inline]
+    pub const fn projection_key(&self) -> ProjectionKey {
+        self.handles.key()
+    }
+
     /// Read-only snapshots of both sides' handle alias projectors (`[Radiant, Dire]`).
     pub fn projector_states(&self) -> [ProjectorState; 2] {
-        let snaps = self.handles.side_snapshots();
         [
-            ProjectorState {
-                team: Side::Radiant,
-                next_handle: snaps[0].1,
-                known_handles: snaps[0].2,
-                disguised_heroes: snaps[0].3,
-            },
-            ProjectorState {
-                team: Side::Dire,
-                next_handle: snaps[1].1,
-                known_handles: snaps[1].2,
-                disguised_heroes: snaps[1].3,
-            },
+            ProjectorState::from_side_handles(
+                Side::Radiant,
+                self.handles.side_handles(Side::Radiant),
+            ),
+            ProjectorState::from_side_handles(Side::Dire, self.handles.side_handles(Side::Dire)),
         ]
     }
 
@@ -963,7 +865,7 @@ impl Match {
                 replaced = true;
             }
             let record = Arc::make_mut(&mut self.sides[idx]);
-            record.pool_owner = self.pool_owner;
+            record.tag_pool_owner(self.pool_owner);
             record.tick = Tick::new(tick);
             record.team = team.team();
             if !prepare_recycled_view(&mut record.view) {
@@ -1029,7 +931,7 @@ impl Match {
         if let Some(record) = Arc::get_mut(&mut self.sides[idx]) {
             record.view = view;
         } else {
-            let mut fresh = SideRecord::empty(self.pool_owner, team.team());
+            let mut fresh = SideRecord::with_pool_owner(self.pool_owner, team.team());
             fresh.view = view;
             self.sides[idx] = Arc::new(fresh);
         }
@@ -1171,7 +1073,7 @@ impl Match {
     /// Foreign records (from another or cloned [`Match`]), still-shared `Arc`s, and oversized
     /// views are ignored cleanly.
     pub fn recycle_side(&mut self, mut record: Arc<SideRecord>) {
-        if record.pool_owner != self.pool_owner {
+        if record.pool_owner() != self.pool_owner {
             return;
         }
         let Some(side) = Side::from_team(record.team) else {
@@ -1770,5 +1672,180 @@ mod tests {
             !rendered.contains(&0x1234_5678_9ABC_DEF0_u64.to_string()),
             "stream secret leaked: {rendered}"
         );
+    }
+
+    #[test]
+    fn world_sight_matches_core_vision_sight_compute_into() {
+        use dotaoss_core::match_info::MatchGeometry;
+        use dotaoss_core::vision::{Sight as CoreSight, SightCache, SightMap, VisionFrame};
+
+        let setup = MatchSetup {
+            map: DOTA_ID,
+            rules: rules_for(DOTA_ID, RulePreset::Default),
+            mode: TickMode::Lockstep,
+            ack_timeout_ticks: 30,
+            draft: DraftSetup::Fixed(five_vs_five_picks()),
+            delays: Vec::new(),
+            starting_gold_lost: Vec::new(),
+            neutral_items: false,
+            catalogue: Catalogue::FULL,
+            sandbox: None,
+            chat: SeatChat::Pings,
+        };
+        let mut m = Match::new(&setup, &MatchSecrets::from_seed(31337)).expect("match");
+        let geometry = MatchGeometry::new(m.info()).expect("geometry");
+        let sight_map = SightMap::from_geometry(&geometry).expect("sight map");
+        let mut cache = SightCache::new();
+        let mut core_sight = CoreSight::default();
+
+        for _ in 0..30 {
+            let _ = m.step();
+        }
+        let rec = m.record().clone();
+        CoreSight::compute_into(
+            &sight_map,
+            rec.tick,
+            &VisionFrame::from_view(&rec.view),
+            &mut cache,
+            &mut core_sight,
+        )
+        .expect("compute core sight");
+        let world_sight = m.sight();
+        let samples = [
+            m.info().fountains[0],
+            m.info().fountains[1],
+            Vec2::from_ints(9216, 9216),
+            Vec2::from_ints(7000, 7000),
+            Vec2::from_ints(11500, 11500),
+        ];
+        for team in [Team::Radiant, Team::Dire] {
+            for pt in samples {
+                assert_eq!(
+                    world_sight.lit(team, pt),
+                    core_sight.lit(team, pt),
+                    "lit mismatch for {team:?} at {pt:?}"
+                );
+                assert_eq!(
+                    world_sight.true_sight(team, pt, Fixed::from_int(24)),
+                    core_sight.true_sight(team, pt, Fixed::from_int(24)),
+                    "true_sight mismatch for {team:?} at {pt:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn live_match_side_matches_side_projector_byte_for_byte() {
+        use dotaoss_core::match_info::MatchGeometry;
+        use dotaoss_core::projection::SideProjector;
+        use dotaoss_core::vision::{Sight as CoreSight, SightCache, SightMap, VisionFrame};
+
+        let setup = MatchSetup {
+            map: DOTA_ID,
+            rules: rules_for(DOTA_ID, RulePreset::Default),
+            mode: TickMode::Lockstep,
+            ack_timeout_ticks: 30,
+            draft: DraftSetup::Fixed(five_vs_five_picks()),
+            delays: Vec::new(),
+            starting_gold_lost: Vec::new(),
+            neutral_items: false,
+            catalogue: Catalogue::FULL,
+            sandbox: None,
+            chat: SeatChat::Pings,
+        };
+        let mut m = Match::new(&setup, &MatchSecrets::from_seed(9001)).expect("match");
+        let info = m.info().clone();
+        let key = m.projection_key();
+        let geometry = MatchGeometry::new(&info).expect("geometry");
+        let sight_map = SightMap::from_geometry(&geometry).expect("sight map");
+        let mut cache = SightCache::new();
+        let mut core_sight = CoreSight::default();
+
+        let mut proj_none = [
+            SideProjector::new(Side::Radiant, &info, key).expect("rad proj"),
+            SideProjector::new(Side::Dire, &info, key).expect("dire proj"),
+        ];
+        let mut proj_some = [
+            SideProjector::new(Side::Radiant, &info, key).expect("rad proj some"),
+            SideProjector::new(Side::Dire, &info, key).expect("dire proj some"),
+        ];
+        let mut out_none = [
+            SideRecord::empty(Team::Radiant),
+            SideRecord::empty(Team::Dire),
+        ];
+        let mut out_some = [
+            SideRecord::empty(Team::Radiant),
+            SideRecord::empty(Team::Dire),
+        ];
+
+        // Tick 0 and 45 subsequent ticks (crossing hero movement + creep/tower sight).
+        for step_idx in 0..=45u32 {
+            if step_idx == 5 {
+                m.submit(
+                    SlotId(0),
+                    1,
+                    Some(m.tick()),
+                    MatchCommand::Unit {
+                        unit: None,
+                        order: Order::Move {
+                            target: dotaoss_proto::Target::Pos(Vec2::from_ints(9216, 9216)),
+                        },
+                        queue: false,
+                    },
+                )
+                .expect("submit radiant move");
+                m.submit(
+                    SlotId(5),
+                    1,
+                    Some(m.tick()),
+                    MatchCommand::Unit {
+                        unit: None,
+                        order: Order::Move {
+                            target: dotaoss_proto::Target::Pos(Vec2::from_ints(9216, 9216)),
+                        },
+                        queue: false,
+                    },
+                )
+                .expect("submit dire move");
+            }
+            let rec = m.record().clone();
+            CoreSight::compute_into(
+                &sight_map,
+                rec.tick,
+                &VisionFrame::from_view(&rec.view),
+                &mut cache,
+                &mut core_sight,
+            )
+            .expect("core sight");
+            for side in Side::ALL {
+                let idx = side.index();
+                let live = Arc::clone(m.side(side));
+                proj_none[idx]
+                    .project_into(&rec, None, &mut out_none[idx])
+                    .expect("project none");
+                proj_some[idx]
+                    .project_into(&rec, Some(&core_sight), &mut out_some[idx])
+                    .expect("project some");
+                assert_eq!(
+                    out_none[idx], out_some[idx],
+                    "sight:None vs sight:Some mismatch at tick {step_idx} for {side:?}"
+                );
+                assert_eq!(
+                    dotaoss_proto::encode_frame_to_vec(&live.view).expect("encode live"),
+                    dotaoss_proto::encode_frame_to_vec(&out_none[idx].view).expect("encode proj"),
+                    "live Match::side vs SideProjector view mismatch at tick {step_idx} for {side:?}"
+                );
+                assert_eq!(
+                    live.events, out_none[idx].events,
+                    "live vs SideProjector events mismatch at tick {step_idx} for {side:?}"
+                );
+                assert_eq!(
+                    live.orders, out_none[idx].orders,
+                    "live vs SideProjector orders mismatch at tick {step_idx} for {side:?}"
+                );
+                m.recycle_side(live);
+            }
+            let _ = m.step();
+        }
     }
 }

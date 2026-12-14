@@ -2,14 +2,15 @@
 mod matchmaker;
 
 use super::{Meta, MetaRecord};
-use matchmaker::shareable_matchmaker_identity;
 use serde::{
     Deserializer,
     de::{self, SeqAccess, Visitor},
 };
 use std::fmt;
 
-pub use matchmaker::{MAX_MATCHMAKER_BYTES, public_matchmaker, shareable_matchmaker};
+pub use matchmaker::{
+    MAX_MATCHMAKER_BYTES, public_matchmaker, shareable_matchmaker, shareable_matchmaker_identity,
+};
 pub const MAX_PROFILE_SEATS: usize = 10;
 
 /// A validated snapshot. Absence of this record means unknown; a missing maker means local.

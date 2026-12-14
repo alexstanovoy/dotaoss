@@ -40,6 +40,7 @@ dotaoss_client = { workspace = true, features = ["replay"] }   # as the client c
 dotaoss_dev_features.workspace = true
 dotaoss_core = { workspace = true }
 dotaoss_replay = { workspace = true, features = ["reader"] }
+radovid_proto = { workspace = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 # The real service and runtime, for the end-to-end matchmaking tests (`--features e2e`).

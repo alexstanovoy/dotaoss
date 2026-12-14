@@ -3,12 +3,12 @@
 use std::time::Duration;
 
 use dotaoss_core::NeutralKind;
+use dotaoss_core::projection::SideProjector;
 use dotaoss_proto::{
     AbilityId as Ab, ControlKind, DamageKind, EffectId as Ef, EventKind, Fixed, HeroId, Inflictor,
     ItemId, Order, RejectReason, ServerMsg, SlotId, StatusFlags as Sf, TalentSlot, Target, Team,
     UnitKind, UnitTemplateId, Vec2,
 };
-use dotaoss_replay::project::TeamProjector;
 use dotaoss_testkit::{
     ARENA_WEST, Checkpoint, DurationExt, Seat, SeatHandle, TestServer, arena_east, arena_offset,
 };
@@ -713,7 +713,7 @@ fn mischief_disguise_hides_aggro_in_replay_and_level_up_live() {
         |k| matches!(k, EventKind::LevelUp { unit, .. } if *unit == mk_rad_id),
     );
 
-    let mut projector = TeamProjector::new(Team::Radiant);
+    let mut projector = SideProjector::for_replay(Team::Radiant);
     let leaked_aggro = s.replay_records().into_iter().any(|record| {
         let Some(ServerMsg::Snapshot { view }) = projector.project_record(&record) else {
             return false;

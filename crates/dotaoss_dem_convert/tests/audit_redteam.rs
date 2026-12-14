@@ -15,12 +15,12 @@ use dotadem::{FieldOp, Handle};
 use dotaoss_client::order_legality::{OrderContext, UnknownReason, Verdict};
 use dotaoss_client::{ClientSession, MatchStatic, SessionOptions};
 use dotaoss_core::Catalogue;
+use dotaoss_core::projection::SideProjector;
 use dotaoss_dem_convert::{ConvertOptions, convert_reader};
 use dotaoss_proto::{
     AbilityId, AbilitySlot, Aim, EffectId, EventKind, FrameReader, HeroId, MatchInfo, Order,
     ReplayRecord, ServerMsg, SlotId, SlotOrder, StatusFlags, Target, Team, UnitKind, WorldView,
 };
-use dotaoss_replay::project::TeamProjector;
 use dotaoss_replay::reader::UnpackedReplay;
 
 // =============================================================================
@@ -1359,7 +1359,7 @@ fn red_doom_and_duel_must_not_reveal_invisible_enemies_without_true_sight() {
             "fixture must mark target invisible"
         );
         let seen_by_rad = wr.seen_by.expect("seen_by present").radiant;
-        let mut rad_proj = TeamProjector::new(Team::Radiant);
+        let mut rad_proj = SideProjector::for_replay(Team::Radiant);
         let projected = match rad_proj.project_record(&ReplayRecord::Msg(ServerMsg::Snapshot {
             view: view.clone(),
         })) {
@@ -2287,7 +2287,7 @@ fn red_rubick_stolen_tempest_double_is_clone_not_illusion_and_can_cast() {
     )
     .expect("seat session");
     let mut rad_proj =
-        TeamProjector::with_statics(Team::Radiant, std::sync::Arc::clone(statics.geometry()));
+        SideProjector::with_statics(Team::Radiant, std::sync::Arc::clone(statics.geometry()));
     let mut msgs = Vec::new();
     rad_proj.project_record_into(
         &ReplayRecord::Msg(ServerMsg::Snapshot { view: view.clone() }),

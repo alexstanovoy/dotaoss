@@ -1,5 +1,6 @@
 //! Working out who sees what.
 
+use dotaoss_core::vision::SightLines;
 use dotaoss_core::{CellGrid, ModifierKind, SightBlock, SightCone, kind_def, rules};
 use dotaoss_proto::{Fixed, SlotId, Target, Team, UnitKind, Vec2};
 
@@ -147,79 +148,6 @@ pub struct SightScratch {
     verify_trace: bool,
 }
 
-/// Visibility clips depend on exact endpoints. Range, detection and hiding
-/// can change while a line stays the same and are checked on every pass.
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct SightLine {
-    from: Vec2,
-    to: Vec2,
-    tier: u8,
-}
-
-impl SightLine {
-    #[inline]
-    const fn slot(self, mask: usize) -> usize {
-        let mut mixed = (self.from.x.raw as u32 as u64) | ((self.from.y.raw as u32 as u64) << 32);
-        mixed = mixed.wrapping_mul(0x9E37_79B9_7F4A_7C15);
-        mixed ^= (self.to.x.raw as u32 as u64) | ((self.to.y.raw as u32 as u64) << 32);
-        mixed = mixed.wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        mixed ^= self.tier as u64;
-        mixed ^= mixed >> 30;
-        mixed = mixed.wrapping_mul(0x94D0_49BB_1331_11EB);
-        mixed ^= mixed >> 27;
-        ((mixed as u32) as usize) & mask
-    }
-}
-
-#[derive(Clone, Default)]
-struct SightLines {
-    block: Option<SightBlock>,
-    // Direct-mapped so new moving targets cannot grow the cache.
-    entries: Vec<Option<(SightLine, bool)>>,
-    #[cfg(test)]
-    hits: usize,
-}
-
-impl SightLines {
-    const CAPACITY: usize = 1 << 15;
-
-    fn use_block(&mut self, block: &SightBlock) {
-        if self
-            .block
-            .as_ref()
-            .is_none_or(|old| !old.same_layout(block))
-        {
-            self.block = Some(block.clone());
-            self.entries.fill(None);
-        }
-    }
-
-    fn clear(&mut self, viewer: SightViewer, to: Vec2, block: &SightBlock) -> bool {
-        if self.entries.is_empty() {
-            self.entries.resize(Self::CAPACITY, None);
-        }
-        let line = SightLine {
-            from: viewer.from,
-            to,
-            tier: viewer.tier,
-        };
-        let index = line.slot(Self::CAPACITY - 1);
-        let slot = &mut self.entries[index];
-        if let Some((cached, clear)) = *slot
-            && cached == line
-        {
-            #[cfg(test)]
-            {
-                self.hits += 1;
-            }
-            return clear;
-        }
-        let clear = block.clear(line.from, line.tier, line.to);
-        *slot = Some((line, clear));
-        clear
-    }
-}
-
 /// One entity judged afresh against the eyes of the last pass.
 #[derive(Clone, Copy)]
 struct Judged {
@@ -246,7 +174,7 @@ impl SightScratch {
 
     #[cfg(test)]
     pub(crate) fn cached_line_hits(&self) -> usize {
-        self.lines.hits
+        self.lines.hits()
     }
 }
 
@@ -619,7 +547,9 @@ impl SightScratch {
             .iter()
             .copied()
             .filter(|&viewer| eligible(viewer))
-            .any(|viewer| viewer.flying || self.lines.clear(viewer, at, sight_block));
+            .any(|viewer| {
+                viewer.flying || self.lines.clear(viewer.from, viewer.tier, at, sight_block)
+            });
         #[cfg(test)]
         if self.verify_trace {
             let fresh = self
@@ -767,7 +697,7 @@ impl SightScratch {
                 {
                     continue;
                 }
-                if viewer.flying || self.lines.clear(viewer, at, sight_block) {
+                if viewer.flying || self.lines.clear(viewer.from, viewer.tier, at, sight_block) {
                     seen.add(viewer.side);
                     seen.add(Team::Neutral);
                 }

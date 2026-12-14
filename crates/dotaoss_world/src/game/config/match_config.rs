@@ -202,6 +202,16 @@ impl std::fmt::Debug for MatchConfig {
 }
 
 impl MatchConfig {
+    /// Derive this match's independent 256-bit side-projection key (decoupled from gameplay RNG).
+    pub fn projection_key(&self) -> dotaoss_core::projection::ProjectionKey {
+        let secrets = crate::game::MatchSecrets {
+            master_key: self.master_key,
+            stream: self.stream,
+            match_id: self.match_id,
+        };
+        dotaoss_core::projection::ProjectionKey::from_bytes(secrets.projection_key_bytes())
+    }
+
     /// Whether neutral item crafting and Madstone are enabled by default for `map` and `preset`:
     /// enabled for standard Dota (`DOTA_ID` + `RulePreset::Default` or `RulePreset::CaptainsMode`).
     pub fn default_neutral_items(map: MapId, preset: dotaoss_proto::RulePreset) -> bool {

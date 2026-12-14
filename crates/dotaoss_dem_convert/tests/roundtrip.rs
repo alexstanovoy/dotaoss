@@ -17,12 +17,12 @@ use dotaoss_proto::{
     SlotId, SlotOrder, StatusFlags, Team, UnitKind, WorldView,
 };
 
-use dotaoss_replay::match_info::MatchGeometry;
-use dotaoss_replay::project::{TeamProjector, project_view_for_team};
+use dotaoss_core::match_info::MatchGeometry;
+use dotaoss_core::projection::{SideProjector, project_view_for_team};
 use dotaoss_replay::reader::{ReplayPlayer, UnpackedReplay, meta_of_replay};
 
 /// Projects a fogless snapshot through an existing projector.
-fn projected_snapshot(projector: &mut TeamProjector, view: &WorldView) -> WorldView {
+fn projected_snapshot(projector: &mut SideProjector, view: &WorldView) -> WorldView {
     let record = ReplayRecord::Msg(ServerMsg::Snapshot { view: view.clone() });
     match projector.project_record(&record) {
         Some(ServerMsg::Snapshot { view }) => view,
@@ -45,8 +45,8 @@ fn validate_drp_end_to_end(drp_path: &Path, standalone_meta: Option<&Path>) {
     let mut session: Option<ClientSession> = None;
     let mut team_spectators: Option<[ClientSession; 2]> = None;
     let mut seat_sessions: Vec<(Team, ClientSession)> = Vec::new();
-    let mut rad_proj: Option<TeamProjector> = None;
-    let mut dire_proj: Option<TeamProjector> = None;
+    let mut rad_proj: Option<SideProjector> = None;
+    let mut dire_proj: Option<SideProjector> = None;
     let mut prev_team_enemy_level: [BTreeMap<SlotId, u8>; 2] = [BTreeMap::new(), BTreeMap::new()];
     let mut match_start_seen = false;
     let mut match_over_seen = false;
@@ -137,11 +137,11 @@ fn validate_drp_end_to_end(drp_path: &Path, standalone_meta: Option<&Path>) {
                             .expect("ClientSession::seat must accept every roster seat");
                             seat_sessions.push((pick.team, seat_sess));
                         }
-                        rad_proj = Some(TeamProjector::with_statics(
+                        rad_proj = Some(SideProjector::with_statics(
                             Team::Radiant,
                             Arc::clone(statics.geometry()),
                         ));
-                        dire_proj = Some(TeamProjector::with_statics(
+                        dire_proj = Some(SideProjector::with_statics(
                             Team::Dire,
                             Arc::clone(statics.geometry()),
                         ));
@@ -1735,7 +1735,7 @@ fn real_terrorblade_manta_and_conjure_image_lifetimes_stay_distinct() {
         idx: 2577,
         generation: 1,
     };
-    let mut projector = TeamProjector::new(Team::Radiant);
+    let mut projector = SideProjector::for_replay(Team::Radiant);
     let mut saw_manta_birth = false;
     while !playback.finished() {
         for msg in playback.read_messages_through(u32::MAX) {
