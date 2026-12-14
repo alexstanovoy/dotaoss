@@ -191,7 +191,7 @@ fn a_counter_version_replay_is_refused_with_the_existing_error() {
     ]);
     let bytes = encode_frame_to_vec(&ReplayRecord::Header(ReplayHeader::new(recorded))).unwrap();
     let mut player = ReplayPlayer::from_reader(std::io::Cursor::new(bytes));
-    assert!(player.poll(0.0).is_empty());
+    assert!(player.read_messages_through(0).is_empty());
     let error = player
         .error()
         .expect("incompatible rules are refused before playback");

@@ -203,9 +203,8 @@ fn around(theirs: &dyn std::fmt::Debug, mine: &dyn std::fmt::Debug) -> (String, 
 fn plays_to_its_end(path: &Path) -> Result<(), String> {
     let mut player =
         ReplayPlayer::load(path).map_err(|error| format!("{}: {error}", path.display()))?;
-    player.advance_ticks(1e9);
     for _ in 0..100_000 {
-        player.poll(0.0);
+        player.read_messages_through(u32::MAX);
         if let Some(error) = player.error() {
             return Err(format!("{}: {error}", path.display()));
         }

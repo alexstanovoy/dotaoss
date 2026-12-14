@@ -24,11 +24,10 @@ fn dem_conversion_caps_buffered_pregame_snapshots_in_playback() {
     player
         .require_current_wire()
         .expect("set exact wire policy");
-    player.advance_ticks(f64::from(u32::MAX));
     let mut snapshots = 0;
     for _ in 0..1_000 {
         snapshots += player
-            .poll(0.0)
+            .read_messages_through(u32::MAX)
             .iter()
             .filter(|message| matches!(message, ServerMsg::Snapshot { .. }))
             .count();

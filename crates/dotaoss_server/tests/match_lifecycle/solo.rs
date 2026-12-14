@@ -462,10 +462,9 @@ fn a_match_leaves_its_metadata_in_a_file_and_in_its_replay_and_the_recorder_writ
     // The player of this build plays a replay with the trailer to its end, as it plays one
     // without.
     let mut player = dotaoss_replay::reader::ReplayPlayer::load(&left.replay).expect("opens");
-    player.advance_ticks(1.0e9);
     let mut played = 0;
     while !player.finished() && player.error().is_none() && played < 10_000_000 {
-        played += player.poll(0.0).len();
+        played += player.read_messages_through(u32::MAX).len();
     }
     assert!(player.error().is_none(), "{:?}", player.error());
     assert!(player.finished() && played > 0);

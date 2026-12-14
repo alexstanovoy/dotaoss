@@ -1286,7 +1286,7 @@ fn played_messages(mut player: dotaoss_replay::reader::ReplayPlayer) -> Vec<Serv
             "replay error: {:?}",
             player.error()
         );
-        messages.extend(player.poll(60.0));
+        messages.extend(player.read_messages_through(u32::MAX));
     }
     panic!("the replay did not end");
 }

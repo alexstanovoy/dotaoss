@@ -652,7 +652,7 @@ fn validate_drp_end_to_end(drp_path: &Path, standalone_meta: Option<&Path>) {
         if player.finished() || player.error().is_some() {
             break;
         }
-        let _ = player.poll(10_000.0);
+        player.read_messages_through(u32::MAX);
     }
     assert!(
         player.error().is_none(),
@@ -1188,8 +1188,7 @@ fn sha256(path: &Path) -> String {
 
 fn round_four_witness(match_id: &str, test: &str) -> Option<(AuditDirectory, ReplayPlayer)> {
     let (work, output, _) = convert_round_four_witness(match_id, test)?;
-    let mut playback = ReplayPlayer::load(&output).expect("load replay witness");
-    playback.advance_ticks(f64::from(u32::MAX));
+    let playback = ReplayPlayer::load(&output).expect("load replay witness");
     Some((work, playback))
 }
 
@@ -1261,7 +1260,7 @@ fn real_dauntless_shows_only_while_enemy_heroes_outnumber_mars() {
     };
     let (mut alive, mut shown) = (0u32, 0u32);
     while !playback.finished() {
-        for msg in playback.poll(0.0) {
+        for msg in playback.read_messages_through(u32::MAX) {
             let ServerMsg::Snapshot { view } = msg else {
                 continue;
             };
@@ -1295,7 +1294,7 @@ fn real_round_two_lens_extends_shadow_demons_disruption_range() {
         return;
     };
     while !playback.finished() {
-        for msg in playback.poll(0.0) {
+        for msg in playback.read_messages_through(u32::MAX) {
             let ServerMsg::Snapshot { view } = msg else {
                 continue;
             };
@@ -1334,7 +1333,7 @@ fn real_round_two_spirit_bear_uses_stats_from_its_own_inventory() {
         return;
     };
     while !playback.finished() {
-        for msg in playback.poll(0.0) {
+        for msg in playback.read_messages_through(u32::MAX) {
             let ServerMsg::Snapshot { view } = msg else {
                 continue;
             };
@@ -1366,7 +1365,7 @@ fn real_round_two_hoodwink_acorn_tree_is_distinct_from_an_ordinary_tree() {
         return;
     };
     while !playback.finished() {
-        for msg in playback.poll(0.0) {
+        for msg in playback.read_messages_through(u32::MAX) {
             if let ServerMsg::Snapshot { view } = msg
                 && view
                     .planted_tree_states
@@ -1437,7 +1436,7 @@ fn source_stock_watchers_attack_points_misses_runes_shrines_and_gates_are_export
     let mut snapshots = [false; 2];
     while !playback.finished() {
         assert!(playback.error().is_none(), "{:?}", playback.error());
-        for msg in playback.poll(0.0) {
+        for msg in playback.read_messages_through(u32::MAX) {
             match msg {
                 ServerMsg::Snapshot { view } => {
                     if view.tick == 2700 {
@@ -1510,7 +1509,7 @@ fn source_public_loot_banner_roar_and_cancelled_teleport_are_exported() {
         let mut denied_while_dead = false;
         while !playback.finished() {
             assert!(playback.error().is_none(), "{:?}", playback.error());
-            for msg in playback.poll(0.0) {
+            for msg in playback.read_messages_through(u32::MAX) {
                 let (tick, events) = match msg {
                     ServerMsg::Snapshot { view } if name == "banner-witness" => {
                         if let Some(banner) = view.units.iter().find(|u| {
@@ -1597,7 +1596,7 @@ fn real_scan_looks_each_second_and_expires_after_240_game_ticks() {
     let mut scan = None;
     let mut looks = Vec::new();
     while !playback.finished() {
-        for msg in playback.poll(0.0) {
+        for msg in playback.read_messages_through(u32::MAX) {
             let batches = match msg {
                 ServerMsg::Events { tick, events } => {
                     vec![dotaoss_proto::SkippedTick { tick, events }]
@@ -1654,7 +1653,7 @@ fn real_rune_pickup_names_the_seat_hero_and_per_hero_bounty_once() {
     let mut hero = None;
     let mut pick = Vec::new();
     while !playback.finished() {
-        for msg in playback.poll(0.0) {
+        for msg in playback.read_messages_through(u32::MAX) {
             match msg {
                 ServerMsg::Snapshot { view } => {
                     if view.tick > 2710 {
@@ -1708,7 +1707,7 @@ fn real_location_ping_keeps_the_player_team_and_map_point() {
         },
     };
     while !playback.finished() {
-        for msg in playback.poll(0.0) {
+        for msg in playback.read_messages_through(u32::MAX) {
             match msg {
                 ServerMsg::Heard(heard) if heard.line == expected.line => {
                     assert_eq!(heard, expected);
@@ -1739,7 +1738,7 @@ fn real_terrorblade_manta_and_conjure_image_lifetimes_stay_distinct() {
     let mut projector = TeamProjector::new(Team::Radiant);
     let mut saw_manta_birth = false;
     while !playback.finished() {
-        for msg in playback.poll(0.0) {
+        for msg in playback.read_messages_through(u32::MAX) {
             match msg {
                 ServerMsg::MatchStart { info } => {
                     projector.set_statics(MatchGeometry::new(&info).unwrap())
@@ -1811,7 +1810,7 @@ fn real_sale_marks_only_emit_sell_for_the_living_carrier() {
     let mut morphling = None;
     let mut observed = Vec::new();
     while !playback.finished() {
-        for msg in playback.poll(0.0) {
+        for msg in playback.read_messages_through(u32::MAX) {
             match msg {
                 ServerMsg::MatchStart { info } => {
                     morphling = info
@@ -1933,7 +1932,7 @@ fn real_terminal_pause_keeps_the_ancient_destroyed_at_the_freeze_boundary() {
     const DEATH_TICK: u32 = 80_484;
     let (mut paused, mut resumed, mut ancient) = (false, false, None);
     while !playback.finished() {
-        for message in playback.poll(0.0) {
+        for message in playback.read_messages_through(u32::MAX) {
             match message {
                 ServerMsg::PauseChanged {
                     tick: FROZEN_TICK,
@@ -2007,7 +2006,7 @@ fn real_pause_boundary_preserves_a_hero_death_after_earlier_pauses() {
 fn hero_deaths_of(playback: &mut ReplayPlayer, victim: u32) -> Vec<(u32, Option<u32>)> {
     let mut deaths = Vec::new();
     while !playback.finished() {
-        for message in playback.poll(0.0) {
+        for message in playback.read_messages_through(u32::MAX) {
             let ServerMsg::Events { tick, events } = message else {
                 continue;
             };
@@ -2062,7 +2061,7 @@ fn real_barracks_destroyed_at_the_freeze_boundary_is_kept_once() {
     };
     let mut barracks = Vec::new();
     while !playback.finished() {
-        for message in playback.poll(0.0) {
+        for message in playback.read_messages_through(u32::MAX) {
             let ServerMsg::Events { tick, events } = message else {
                 continue;
             };
@@ -2117,7 +2116,7 @@ fn assert_pause_boundary_death(
     let mut deaths = 0;
     let mut at_boundary = None;
     while !playback.finished() {
-        for message in playback.poll(0.0) {
+        for message in playback.read_messages_through(u32::MAX) {
             let ServerMsg::Events { tick, events } = message else {
                 continue;
             };

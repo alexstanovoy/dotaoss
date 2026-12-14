@@ -128,8 +128,7 @@ fn run(
         draft_frames: Vec::new(),
     };
     while !player.finished() {
-        player.advance_ticks(f64::from(u32::MAX));
-        for message in player.poll(0.0) {
+        for message in player.read_messages_through(u32::MAX) {
             run.ingest(message, &mut orders)?;
         }
         if let Some(error) = player.error() {

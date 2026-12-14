@@ -177,7 +177,7 @@ mod tests {
             if player.finished() || player.error().is_some() {
                 break;
             }
-            let _ = player.poll(1_000.0);
+            player.read_messages_through(u32::MAX);
         }
         let read = (player.finished(), player.error().map(ToString::to_string));
         std::fs::remove_file(&path).expect("remove fixture");

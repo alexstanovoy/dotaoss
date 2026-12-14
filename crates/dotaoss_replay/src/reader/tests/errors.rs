@@ -38,14 +38,12 @@ fn assert_failed(bytes: Vec<u8>, check: impl FnOnce(&io::Error)) {
     let (reader, read, calls) = counted(bytes, 1);
     let mut player = ReplayPlayer::from_reader(reader);
 
-    assert!(player.poll(0.0).is_empty());
+    assert!(player.read_messages_through(0).is_empty());
     check(player.error().expect("invalid input must be reported"));
     assert!(!player.finished());
-    assert!(player.paused);
     assert_eq!(player.status(), crate::reader::ReplayStatus::Error);
     let before = (read.load(Ordering::Relaxed), calls.load(Ordering::Relaxed));
-    player.advance_ticks(1.0);
-    assert!(player.poll(1.0).is_empty());
+    assert!(player.read_messages_through(1).is_empty());
     assert_eq!(
         (read.load(Ordering::Relaxed), calls.load(Ordering::Relaxed)),
         before,
@@ -149,12 +147,15 @@ fn deferred_failure_preserves_prior_messages_and_reports_record_and_offset() {
     let offset = bytes.len();
     bytes.extend_from_slice(&[1, 0]);
     let mut player = ReplayPlayer::from_reader(Cursor::new(bytes));
-    assert_eq!(player.poll(0.0).len(), 1);
-    assert!(player.error().is_none());
+    let messages = player.read_messages_through(0);
 
-    let messages = player.poll(0.0);
-
-    assert_eq!(messages, vec![super::fixtures::message(event)]);
+    assert_eq!(
+        messages,
+        vec![
+            super::fixtures::message(snapshot(0)),
+            super::fixtures::message(event)
+        ]
+    );
     let error = player.error().unwrap();
     assert_eq!(error.kind(), io::ErrorKind::UnexpectedEof);
     assert_eq!(
@@ -170,16 +171,12 @@ fn deferred_failure_preserves_prior_messages_and_reports_record_and_offset() {
 fn clean_eof_is_terminal_and_is_not_an_error() {
     let (reader, bytes, calls) = counted(wire(&[snapshot(0)]), 1);
     let mut player = ReplayPlayer::from_reader(reader);
-    assert_eq!(player.poll(0.0).len(), 1);
-    assert!(!player.finished(), "EOF is checked on a subsequent poll");
-
-    assert!(player.poll(0.0).is_empty());
-
+    assert_eq!(player.read_messages_through(0).len(), 1);
     assert!(player.finished());
     assert!(player.error().is_none());
     assert_eq!(player.status(), crate::reader::ReplayStatus::Finished);
     let before = (bytes.load(Ordering::Relaxed), calls.load(Ordering::Relaxed));
-    assert!(player.poll(60.0).is_empty());
+    assert!(player.read_messages_through(u32::MAX).is_empty());
     assert_eq!(
         (bytes.load(Ordering::Relaxed), calls.load(Ordering::Relaxed)),
         before
@@ -213,13 +210,13 @@ fn repeated_interruptions_yield_at_the_read_budget_and_resume() {
     };
     let mut player = ReplayPlayer::from_reader(reader);
 
-    assert!(player.poll(60.0).is_empty());
+    assert!(player.read_messages_through(0).is_empty());
 
     assert_eq!(calls.load(Ordering::Relaxed), MAX_READS_PER_POLL);
     assert_eq!(player.bytes_read(), 0);
     assert!(player.error().is_none());
     assert_eq!(player.status(), crate::reader::ReplayStatus::Loading);
-    assert_eq!(player.poll(60.0).len(), 1);
+    assert_eq!(player.read_messages_through(0).len(), 1);
 }
 
 #[test]
@@ -228,7 +225,7 @@ fn reader_failure_keeps_the_io_kind_and_context() {
     reader.limit = 2;
     let mut player = ReplayPlayer::from_reader(reader);
 
-    assert!(player.poll(0.0).is_empty());
+    assert!(player.read_messages_through(0).is_empty());
 
     let error = player.error().unwrap();
     assert_eq!(error.kind(), io::ErrorKind::Other);
@@ -250,7 +247,7 @@ fn a_replay_of_an_admitted_earlier_wire_plays() {
         assert_ne!(earlier, WIRE_FINGERPRINT);
         let header = ReplayRecord::Header(ReplayHeader::new(earlier));
         let mut player = ReplayPlayer::from_reader(Cursor::new(frames(&[header, snapshot(0)])));
-        let messages = player.poll(0.0);
+        let messages = player.read_messages_through(0);
         assert!(player.error().is_none(), "{:?}", player.error());
         assert!(matches!(&messages[..], [ServerMsg::Snapshot { view }] if view.tick == 0));
     }
@@ -369,7 +366,7 @@ fn uncompressed_replays_are_capped_at_the_file_size_ceiling() {
     let (stream, pulled) = plain_replay_of_len(ceiling);
     let mut player = ReplayPlayer::from_reader(stream);
     while !player.finished() && player.error().is_none() {
-        let _ = player.poll(0.0);
+        player.read_messages_through(u32::MAX);
     }
     assert!(
         player.error().is_none(),
@@ -384,7 +381,7 @@ fn uncompressed_replays_are_capped_at_the_file_size_ceiling() {
         let (stream, pulled) = plain_replay_of_len(over);
         let mut player = ReplayPlayer::from_reader(stream);
         while !player.finished() && player.error().is_none() {
-            let _ = player.poll(0.0);
+            player.read_messages_through(u32::MAX);
         }
         let error = player
             .error()
@@ -424,9 +421,11 @@ fn side_facts_past_a_bound_are_refused_naming_their_record_and_offset() {
         let offset = bytes.len();
         bytes.extend(frames(&[record]));
         let mut player = ReplayPlayer::from_reader(Cursor::new(bytes));
-        assert_eq!(player.poll(0.0).len(), 1, "the snapshot before the {what}");
-        assert!(player.error().is_none(), "the snapshot is told first");
-        assert!(player.poll(0.0).is_empty());
+        assert_eq!(
+            player.read_messages_through(0).len(),
+            1,
+            "the snapshot before the {what}"
+        );
         let error = player
             .error()
             .expect("an oversized record must be reported");

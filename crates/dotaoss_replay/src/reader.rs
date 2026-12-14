@@ -1,15 +1,10 @@
 //! Read bounded batches of `.drp` records in file order.
-#![allow(
-    clippy::float_arithmetic,
-    reason = "playback time and the legacy speed setting use fractional ticks"
-)]
 
 #[cfg(not(target_arch = "wasm32"))]
 use std::fs::File;
 use std::io::{self, BufReader, Chain, Cursor, Read, Seek, SeekFrom};
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::Path;
-use std::time::Duration;
 
 use dotaoss_core::WIRE_FINGERPRINT;
 use dotaoss_proto::{
@@ -184,11 +179,10 @@ pub enum ReplayStatus {
     Finished,
     Loading,
     CatchingUp,
-    Paused,
     Playing,
 }
 
-/// Feeds bounded batches of recorded messages out on the recorded clock.
+/// Feeds bounded batches of recorded messages out through caller-supplied integer ticks.
 ///
 /// Snapshots, side facts, camera samples and orders wait for their ticks. Messages between them
 /// retain file order. Order records become [`ServerMsg::Orders`], line records
@@ -199,21 +193,13 @@ pub struct ReplayPlayer {
     error: Option<io::Error>,
     eof: bool,
     started: bool,
-    discard_dt: bool,
     catching_up: bool,
-    clock_ticks: f64,
-    tick_rate: f64,
     cameras: [Option<ReplayCamera>; MAX_SEATS],
     /// Records of a keyframe's join set still to pass over: a player that read the frames
     /// before it holds what they tell.
     skip: u32,
     /// Whether the player started at a keyframe whose record it has not met yet.
     expect_keyframe: bool,
-    /// Whether elapsed time is kept off the clock; records already due still
-    /// come out.
-    pub paused: bool,
-    /// Positive, finite clock multiplier: 1.0 is the recorded pace.
-    pub speed: f32,
 }
 
 impl ReplayPlayer {
@@ -250,15 +236,10 @@ impl ReplayPlayer {
             error: None,
             eof: false,
             started: false,
-            discard_dt: false,
             catching_up: false,
-            clock_ticks: 0.0,
-            tick_rate: 30.0,
             cameras: [None; MAX_SEATS],
             skip: 0,
             expect_keyframe: false,
-            paused: false,
-            speed: 1.0,
         }
     }
 
@@ -320,67 +301,6 @@ impl ReplayPlayer {
         Ok(())
     }
 
-    /// Advances elapsed seconds and performs at most one batch of replay work.
-    ///
-    /// Call once per GUI frame. Loading, the first snapshot's render interval,
-    /// and budget-limited catch-up do not add elapsed time to the clock.
-    /// Already decoded messages are returned even if a later record fails.
-    ///
-    /// This is the fogless stream, for a viewer of the whole map. A team's view is made from
-    /// [`Self::poll_played`] through [`crate::project::TeamProjector::project_record`], which has the side facts.
-    pub fn poll(&mut self, dt: f32) -> Vec<ServerMsg> {
-        messages_of(self.poll_seconds(f64::from(dt)))
-    }
-
-    /// Like [`Self::poll`], with the side facts and camera records needed for projection.
-    pub fn poll_played(&mut self, elapsed: Duration) -> Vec<ReplayRecord> {
-        self.poll_seconds(elapsed.as_secs_f64())
-    }
-
-    fn poll_seconds(&mut self, dt: f64) -> Vec<ReplayRecord> {
-        if self.eof || self.error.is_some() {
-            return Vec::new();
-        }
-        if self.started && !self.discard_dt && !self.paused && !self.catching_up {
-            let dt = if dt.is_finite() && dt > 0.0 { dt } else { 0.0 };
-            let speed = if self.speed.is_finite() && self.speed > 0.0 {
-                self.speed
-            } else {
-                1.0
-            };
-            self.advance_ticks(dt * f64::from(speed) * self.tick_rate);
-        }
-        self.discard_dt = false;
-        let loading = !self.started;
-        let through = if loading {
-            u32::MAX
-        } else {
-            self.clock_ticks as u32
-        };
-        let batch = self.read_batch(through, loading);
-        for record in &batch {
-            match record {
-                ReplayRecord::Msg(ServerMsg::MatchStart { info }) => {
-                    self.tick_rate = f64::from(info.tick_rate.max(1));
-                }
-                ReplayRecord::Msg(ServerMsg::Snapshot { view }) if loading => {
-                    self.discard_dt = true;
-                    self.advance_ticks(f64::from(view.tick));
-                }
-                _ => {}
-            }
-        }
-        batch
-    }
-
-    /// Queues a forward clock jump in ticks, paused or not; performs no I/O.
-    pub fn advance_ticks(&mut self, ticks: f64) {
-        if !ticks.is_finite() || ticks <= 0.0 {
-            return;
-        }
-        self.clock_ticks = (self.clock_ticks + ticks).min(f64::from(u32::MAX));
-    }
-
     /// Whether clean EOF was reached after all records were played.
     pub fn finished(&self) -> bool {
         self.eof
@@ -407,8 +327,6 @@ impl ReplayPlayer {
             ReplayStatus::Loading
         } else if self.catching_up {
             ReplayStatus::CatchingUp
-        } else if self.paused {
-            ReplayStatus::Paused
         } else {
             ReplayStatus::Playing
         }
@@ -424,10 +342,6 @@ impl ReplayPlayer {
     /// reads. Side facts and cameras retain their positions in the stream.
     /// A later error leaves earlier records in the returned batch.
     pub fn read_through(&mut self, through: u32) -> Vec<ReplayRecord> {
-        self.read_batch(through, false)
-    }
-
-    fn read_batch(&mut self, through: u32, stop_at_first_snapshot: bool) -> Vec<ReplayRecord> {
         if self.eof || self.error.is_some() {
             return Vec::new();
         }
@@ -452,7 +366,6 @@ impl ReplayPlayer {
                         return due;
                     }
                     Err(error) => {
-                        self.paused = true;
                         self.error = Some(error);
                         return due;
                     }
@@ -470,7 +383,6 @@ impl ReplayPlayer {
                 continue;
             }
             if self.expect_keyframe {
-                self.paused = true;
                 self.error = Some(io::Error::new(
                     io::ErrorKind::InvalidData,
                     "the replay holds no keyframe at the offset it was opened at",
@@ -512,7 +424,6 @@ impl ReplayPlayer {
                 }
                 ReplayRecord::Camera { tick, slot, view } => {
                     let Some(camera) = self.cameras.get_mut(usize::from(slot.0)) else {
-                        self.paused = true;
                         self.error = Some(io::Error::new(
                             io::ErrorKind::InvalidData,
                             format!("replay camera at tick {tick} names invalid seat {}", slot.0),
@@ -529,14 +440,10 @@ impl ReplayPlayer {
                 | ReplayRecord::SeatName { .. }
                 | ReplayRecord::Keyframe { .. } => continue,
             };
-            let first_snapshot = !self.started && matches!(message, ServerMsg::Snapshot { .. });
-            if first_snapshot {
+            if !self.started && matches!(message, ServerMsg::Snapshot { .. }) {
                 self.started = true;
             }
             due.push(ReplayRecord::Msg(message));
-            if stop_at_first_snapshot && first_snapshot {
-                return due;
-            }
         }
         self.catching_up = true;
         due

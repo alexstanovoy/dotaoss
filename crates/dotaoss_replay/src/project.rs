@@ -2437,7 +2437,7 @@ impl TeamProjector {
     }
 
     /// Projects one record of a replay in sequence, the one way a stream comes into a team's view:
-    /// the records of `ReplayPlayer::poll_played` or of a
+    /// the records of `ReplayPlayer::read_through` or of a
     /// replay file, in file order. A message, an order batch or a line heard is projected
     /// (initializing geometry on `MatchStart`, projecting `Snapshot`, `Events` and `Orders` with
     /// stateful fog memory and per-team handle remapping); side facts are taken into what the next
