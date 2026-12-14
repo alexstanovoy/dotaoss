@@ -381,9 +381,11 @@ fn fortunes_end_linkens_blocks_on_impact_not_cast() {
 }
 
 /// Live Dota 7.42a (build 7029): Lotus Orb does NOT reflect Fortune's End during Oracle's
-/// channel; it reflects on projectile impact, starts a channel on the reflector, and pops
-/// Oracle's Linken's when the reflected bolt arrives. `dotaoss` sets `BlockTiming::Cast`
-/// (`oracle/definition.rs:6`), reflecting immediately on cast start.
+/// channel; it reflects on projectile impact (~0.55s), the reflected copy channels its full 2.5s on
+/// the Lotus holder, and its bolt pops Oracle's Linken's at ~3.3s. Oracle's Linken's is still ready
+/// at 1.5s and at 3.0s, which rules out both a reflection at cast and an instant reflected bolt.
+/// `dotaoss` sets `BlockTiming::Cast` (`oracle/definition.rs:6`) and fires the reflected bolt at
+/// once: Oracle's Linken's is on cooldown from the cast.
 #[test]
 #[ignore = "pv3 RED: Fortune's End Lotus Orb reflects on cast instead of projectile impact"]
 fn fortunes_end_lotus_reflects_on_impact_channels_and_pops_casters_linkens() {
@@ -402,12 +404,23 @@ fn fortunes_end_lotus_reflects_on_impact_channels_and_pops_casters_linkens() {
         .cooldown
         .assert_eq(0.s());
 
-    // Release bolt: hits foe (roots foe) and reflects; reflected Fortune's End channels for 2.5s
-    // and then pops Oracle's Linken's on arrival.
+    // Release bolt (t = 0.3s): it roots the foe on impact (~0.55s) and is reflected there.
     s.hero(oracle).stop();
     s.wait_effect(foe, Ef::ORACLE_FORTUNES_END);
     s.observe(foe).rooted.assert_true();
-    s.advance(3.s());
+    // t ~ 1.5s and t ~ 3.0s: the reflected copy is still channeling.
+    s.advance(950.ms());
+    s.observe(oracle)
+        .item(ItemId::LINKENS_SPHERE)
+        .cooldown
+        .assert_eq(0.s());
+    s.advance(1500.ms());
+    s.observe(oracle)
+        .item(ItemId::LINKENS_SPHERE)
+        .cooldown
+        .assert_eq(0.s());
+    // t ~ 3.8s: the reflected bolt has arrived and Oracle's Linken's blocked it.
+    s.advance(800.ms());
     s.observe(oracle)
         .item(ItemId::LINKENS_SPHERE)
         .cooldown
@@ -556,6 +569,22 @@ fn fortunes_end_dispels_ethereal_before_damage_and_snapshots_level_at_cast() {
             "snapshotted rank 1: 100 * 0.715 = 71.5",
             71..=72,
         ));
+}
+
+#[test]
+fn fortunes_end_releases_bolt_when_oracle_dies_mid_channel() {
+    // Oracle dying 0.5s into the channel still releases the bolt: the foe is rooted and takes
+    // 280 * 0.715 = 200.2.
+    let (mut s, [oracle, foe]) = duel(oracle_base(10).learn(Ab::FORTUNES_END, 4), lina_foe(300));
+    let mark = s.checkpoint();
+    s.hero(oracle).cast_on(Ab::FORTUNES_END, foe).until_cast();
+    s.advance(500.ms());
+    s.hero(oracle).suicide();
+    s.advance(800.ms());
+    s.observe(foe).rooted.assert_true();
+    s.observe_damage_since(mark, foe)
+        .by_ability(Ab::FORTUNES_END)
+        .assert_in(Interval::data("280 * 0.715 = 200.2", 200..=201));
 }
 
 #[test]

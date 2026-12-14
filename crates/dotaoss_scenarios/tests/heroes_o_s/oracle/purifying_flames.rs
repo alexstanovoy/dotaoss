@@ -60,6 +60,64 @@ fn purifying_flames_rank_sweep_damage_mana_cooldown_and_heal() {
 }
 
 #[test]
+fn purifying_flames_hot_heals_4_5_every_tenth_of_a_second() {
+    // R4 HoT: 45 HP/s in 0.1s ticks of 4.5 on a Fate's Edict'd allied creep (0 damage, 0.5 HP/s
+    // regen). Dota's tick phase against the observed cast frame shifts by up to a frame between
+    // runs (1 tick by frame 2 in one run, none by frame 3 in another), so each read admits the
+    // one tick that may or may not have landed. A once-a-second lump of 45 would read 100 at 0.17s.
+    let (mut s, [oracle, _foe]) = duel(
+        oracle_base(10).skills(&[(Ab::FATES_EDICT, 4), (Ab::PURIFYING_FLAMES, 4)]),
+        lina_foe(1200),
+    );
+    let creep = s.spawn_demo_melee_creep(oracle, Team::Radiant, arena_east(200));
+    s.advance(100.ms());
+    s.hero(oracle).cast_on(Ab::FATES_EDICT, creep).until_cast();
+    s.set_hp(creep, 100);
+    s.hero(oracle)
+        .cast_on(Ab::PURIFYING_FLAMES, creep)
+        .until_cast();
+    s.observe_unit(creep).hp.assert_eq(100);
+    s.advance(150.ms());
+    s.observe_unit(creep)
+        .hp
+        .assert_in(Interval::data("1-2 ticks of 4.5 by 0.17s", 104..=109));
+    s.advance(900.ms());
+    s.observe_unit(creep)
+        .hp
+        .assert_in(Interval::data("10-11 ticks by 1.07s", 145..=150));
+    s.advance(2.s());
+    s.observe_unit(creep)
+        .hp
+        .assert_in(Interval::data("30-31 ticks by 3.07s", 236..=241));
+}
+
+#[test]
+fn purifying_flames_hot_continues_after_oracle_dies() {
+    // Same creep schedule as `purifying_flames_hot_heals_4_5_every_tenth_of_a_second`, with Oracle
+    // dead right after the cast: 10-11 ticks by frame 32. (The `suicide` cheat costs dotaoss a
+    // tick the VScript export does not, so dotaoss reads frame 33, on its 11th tick: 150.)
+    let (mut s, [oracle, _foe]) = duel(
+        oracle_base(10).skills(&[(Ab::FATES_EDICT, 4), (Ab::PURIFYING_FLAMES, 4)]),
+        lina_foe(1200),
+    );
+    let creep = s.spawn_demo_melee_creep(oracle, Team::Radiant, arena_east(200));
+    s.advance(100.ms());
+    s.hero(oracle).cast_on(Ab::FATES_EDICT, creep).until_cast();
+    s.set_hp(creep, 100);
+    s.hero(oracle)
+        .cast_on(Ab::PURIFYING_FLAMES, creep)
+        .until_cast();
+    s.hero(oracle).suicide();
+    s.advance(1050.ms());
+    s.observe_unit(creep)
+        .has_effect(Ef::ORACLE_PURIFYING_FLAMES)
+        .assert_true();
+    s.observe_unit(creep)
+        .hp
+        .assert_in(Interval::data("10-11 HoT ticks", 145..=150));
+}
+
+#[test]
 fn purifying_flames_non_lethal_on_ally_and_lethal_on_enemy() {
     let (mut s, [oracle, ally, foe]) = trio(
         oracle_base(10).learn(Ab::PURIFYING_FLAMES, 4),
