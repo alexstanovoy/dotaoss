@@ -744,9 +744,11 @@ fn attacking_allied_observer_ward_does_not_deaggro_tower() {
     let axe_id = s.view(axe).id;
     assert_eq!(s.aggro_target(axe, dt1), Some(axe_id));
     let ward = s.observer_wards(axe, Team::Radiant)[0];
-    let _ = s.hero(axe).try_order(Order::Attack {
-        target: Target::Unit(ward.id()),
-    });
+    s.hero(axe)
+        .try_order(Order::Attack {
+            target: Target::Unit(ward.id()),
+        })
+        .allow_rejected();
     s.advance(200.ms());
     assert_eq!(
         s.aggro_target(axe, dt1),

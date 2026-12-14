@@ -26,8 +26,14 @@ fn cargo_target_dir() -> PathBuf {
 struct Server(Child);
 impl Drop for Server {
     fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
+        if let Err(err) = self.0.kill()
+            && err.kind() != std::io::ErrorKind::InvalidInput
+        {
+            eprintln!("failed to kill child server: {err}");
+        }
+        if let Err(err) = self.0.wait() {
+            eprintln!("failed to wait on child server: {err}");
+        }
     }
 }
 
@@ -71,7 +77,8 @@ fn the_previous_build_is_refused_with_the_exact_wire_mismatch_text() {
                 address = value.split_whitespace().next().map(str::to_owned);
             }
             if line == "READY" {
-                let _ = send.send(address.expect("address before readiness"));
+                send.send(address.expect("address before readiness"))
+                    .expect("test awaits server readiness");
                 break;
             }
         }

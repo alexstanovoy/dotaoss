@@ -1649,7 +1649,10 @@ fn legality_parity_5v5_live_batch() {
                 });
             }
             for order in orders {
-                let _ = s.assert_order_parity(seat, None, order);
+                assert_ne!(
+                    s.assert_order_parity(seat, None, order),
+                    Verdict::Unknown(UnknownReason::MalformedView)
+                );
             }
         }
     }
@@ -1777,9 +1780,11 @@ fn legality_parity_duel_with_berserkers_call_allows_overwhelming_odds() {
         .until_effect(p, Ef::BERSERKERS_CALL);
     assert_move_disabled(&s, p);
     s.hero(lc).cast_on(Ab::DUEL, p).until_effect(lc, Ef::DUEL);
-    let _ = s
-        .hero(lc)
-        .check_cast_parity(Ab::OVERWHELMING_ODDS, Target::None);
+    assert_eq!(
+        s.hero(lc)
+            .check_cast_parity(Ab::OVERWHELMING_ODDS, Target::None),
+        Verdict::Unknown(UnknownReason::HiddenState)
+    );
 }
 
 #[test]

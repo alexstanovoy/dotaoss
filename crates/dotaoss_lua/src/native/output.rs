@@ -57,7 +57,14 @@ impl Write for AtomicOutput {
 impl Drop for AtomicOutput {
     fn drop(&mut self) {
         drop(self.file.take());
-        let _ = std::fs::remove_file(&self.temporary);
+        if let Err(err) = std::fs::remove_file(&self.temporary)
+            && err.kind() != std::io::ErrorKind::NotFound
+        {
+            eprintln!(
+                "dotaoss_lua: failed to remove temporary file {}: {err}",
+                self.temporary.display()
+            );
+        }
     }
 }
 #[cfg(test)]

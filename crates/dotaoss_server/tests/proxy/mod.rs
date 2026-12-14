@@ -131,11 +131,17 @@ fn connect(
     lines: &Arc<Mutex<[Line; 2]>>,
 ) {
     for stream in [&client, &upstream] {
-        let _ = stream.set_nodelay(true);
-        let _ = stream.set_read_timeout(Some(POLL));
+        if let Err(err) = stream.set_nodelay(true) {
+            eprintln!("test proxy: set_nodelay failed: {err}");
+        }
+        if let Err(err) = stream.set_read_timeout(Some(POLL)) {
+            eprintln!("test proxy: set_read_timeout failed: {err}");
+        }
         // A fixed, small receive buffer: a stalled pump's backpressure reaches the sender within
         // a few snapshots, however large the kernel would let the buffer grow.
-        let _ = socket2::SockRef::from(stream).set_recv_buffer_size(RECV_BUFFER);
+        if let Err(err) = socket2::SockRef::from(stream).set_recv_buffer_size(RECV_BUFFER) {
+            eprintln!("test proxy: set_recv_buffer_size failed: {err}");
+        }
     }
     let ends = [
         (Dir::Up, client.try_clone(), upstream.try_clone()),
@@ -176,7 +182,16 @@ fn pump(dir: Dir, from: TcpStream, to: TcpStream, pipe: Arc<Pipe>, lines: Arc<Mu
             let (bytes, due) = match carried {
                 Carried::Bytes(bytes, due) => (bytes, due),
                 Carried::Closed => {
-                    let _ = to.shutdown(Shutdown::Write);
+                    if let Err(err) = to.shutdown(Shutdown::Write)
+                        && !matches!(
+                            err.kind(),
+                            ErrorKind::NotConnected
+                                | ErrorKind::BrokenPipe
+                                | ErrorKind::ConnectionReset
+                        )
+                    {
+                        eprintln!("test proxy: shutdown(Write) failed: {err}");
+                    }
                     return;
                 }
             };
@@ -211,6 +226,10 @@ fn read_side(
         }
         let n = match from.read(&mut buf) {
             Ok(0) => {
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "writer half may already have stopped after reset"
+                )]
                 let _ = tx.send(Carried::Closed);
                 return;
             }
@@ -258,7 +277,14 @@ fn wait_until(pipe: &Pipe, dir: Dir, due: Instant) -> bool {
 
 /// Lets go of one end so that, once every handle is gone, the peer is reset.
 fn abandon(stream: &TcpStream) {
-    let _ = socket2::SockRef::from(stream).set_linger(Some(Duration::ZERO));
+    if let Err(err) = socket2::SockRef::from(stream).set_linger(Some(Duration::ZERO))
+        && !matches!(
+            err.kind(),
+            ErrorKind::NotConnected | ErrorKind::InvalidInput
+        )
+    {
+        eprintln!("test proxy: set_linger(0) failed: {err}");
+    }
 }
 
 /// The next number of a xorshift stream.

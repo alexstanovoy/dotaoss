@@ -246,7 +246,7 @@ mod tests {
                     &mut unpacked,
                 )
                 .expect("closed stream unpacks cleanly");
-                let _ = std::fs::remove_file(&path);
+                std::fs::remove_file(&path).expect("remove temp replay");
                 assert!(!unpacked.is_empty());
             }
         }

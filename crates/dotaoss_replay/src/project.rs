@@ -2808,7 +2808,7 @@ mod tests {
             ..Default::default()
         };
         let mut projector = TeamProjector::new(Team::Radiant);
-        let _ = projector.project_view(&raw);
+        assert_eq!(projector.project_view(&raw).tick, raw.tick);
         raw.tick += 1;
         raw.units[0].seen_by.as_mut().unwrap().radiant = false;
         raw.units.push(copy);
@@ -3875,7 +3875,7 @@ mod tests {
             },
         };
         let mut proj = TeamProjector::new(Team::Radiant);
-        let _ = proj.project_msg(&ServerMsg::MatchStart { info });
+        assert!(proj.project_msg(&ServerMsg::MatchStart { info }).is_some());
 
         let own_raw = EntityId {
             idx: 100,
@@ -4255,7 +4255,7 @@ mod tests {
         let mut raw_ended = raw_seen;
         raw_ended.tick += 1;
         raw_ended.teleports.clear();
-        let _ = proj.project_view(&raw_ended);
+        assert_eq!(proj.project_view(&raw_ended).tick, raw_ended.tick);
         let cancelled = EventKind::Teleported {
             slot: SlotId(5),
             landed: false,
@@ -4267,11 +4267,11 @@ mod tests {
 
         raw_ended.tick += 1;
         raw_ended.teleports.push(tp);
-        let _ = proj.project_view(&raw_ended);
+        assert_eq!(proj.project_view(&raw_ended).tick, raw_ended.tick);
         raw_ended.tick += 1;
         raw_ended.teleports.clear();
         raw_ended.units.retain(|unit| unit.id != ward_id);
-        let _ = proj.project_view(&raw_ended);
+        assert_eq!(proj.project_view(&raw_ended).tick, raw_ended.tick);
         assert!(
             proj.project_events(&[cancelled]).is_empty(),
             "an earlier sighting must not disclose a cancellation once the landing is fogged"
@@ -4606,7 +4606,7 @@ mod tests {
             players: vec![pl0.clone(), pl5.clone()],
             ..Default::default()
         };
-        let _ = proj.project_view(&raw3);
+        assert_eq!(proj.project_view(&raw3).tick, raw3.tick);
         let mk_lv = proj.project_events(&[EventKind::LevelUp {
             unit: real_id,
             level: 9,
@@ -4648,7 +4648,7 @@ mod tests {
                 ],
                 ..Default::default()
             };
-            let _ = proj.project_view(&snap);
+            assert_eq!(proj.project_view(&snap).tick, snap.tick);
             let lr = proj.remapped_id(r_id).unwrap().idx;
             let la = proj.remapped_id(i1_id).unwrap().idx;
             let lb = proj.remapped_id(i2_id).unwrap().idx;
@@ -4734,7 +4734,7 @@ mod tests {
             players: vec![test_player(SlotId(0), Team::Radiant, HeroId::PUDGE, own_id)],
             ..Default::default()
         };
-        let _ = proj.project_view(&raw);
+        assert_eq!(proj.project_view(&raw).tick, raw.tick);
         let died = proj.project_events(&[EventKind::Died {
             unit: refl_id,
             killer: None,
@@ -4808,7 +4808,7 @@ mod tests {
             ],
             ..Default::default()
         };
-        let _ = proj.project_view(&raw);
+        assert_eq!(proj.project_view(&raw).tick, raw.tick);
         let projected = proj.project_events(&[
             EventKind::Damaged {
                 source: Some(enemy_id),
@@ -5075,10 +5075,10 @@ mod tests {
             },
         });
         let mut opponent = TeamProjector::new(Team::Dire);
-        let _ = opponent.project_view(&raw);
+        assert_eq!(opponent.project_view(&raw).tick, raw.tick);
         assert_eq!(opponent.project_msg(&ping), None);
         let mut teammate = TeamProjector::new(Team::Radiant);
-        let _ = teammate.project_view(&raw);
+        assert_eq!(teammate.project_view(&raw).tick, raw.tick);
         assert_eq!(teammate.project_msg(&ping), Some(ping));
     }
 
@@ -5110,7 +5110,7 @@ mod tests {
             },
         });
         let mut projector = TeamProjector::new(Team::Radiant);
-        let _ = projector.project_view(&raw);
+        assert_eq!(projector.project_view(&raw).tick, raw.tick);
         assert_eq!(projector.project_msg(&ping), None);
         assert_eq!(
             project_msg_for_team_with_view(&ping, Some(&raw), Team::Radiant),
@@ -5224,7 +5224,7 @@ mod tests {
             queue: true,
         };
         let mut projector = TeamProjector::new(Team::Radiant);
-        let _ = projector.project_view(&raw);
+        assert_eq!(projector.project_view(&raw).tick, raw.tick);
         assert!(projector.project_orders(&[attack(target)]).is_empty());
         assert_eq!(projector.remapped_id(target), None);
 
@@ -5241,7 +5241,7 @@ mod tests {
         assert_eq!(projector.remapped_id(replacement), None);
 
         raw.units[0].seen_by.as_mut().unwrap().radiant = false;
-        let _ = projector.project_view(&raw);
+        assert_eq!(projector.project_view(&raw).tick, raw.tick);
         assert!(projector.project_orders(&[attack(target)]).is_empty());
     }
 
@@ -5263,7 +5263,7 @@ mod tests {
             players: vec![player],
             ..WorldView::default()
         };
-        let _ = projector.project_view(&frame);
+        assert_eq!(projector.project_view(&frame).tick, frame.tick);
         let rune = EntityId {
             idx: 9,
             generation: 4,
@@ -5464,13 +5464,13 @@ mod tests {
     fn item_cast_uses_previous_sight_only_when_the_item_breaks_invisibility() {
         let mut view = event_sight_fixture();
         let mut projector = TeamProjector::new(Team::Radiant);
-        let _ = projector.project_view(&view);
+        assert_eq!(projector.project_view(&view).tick, view.tick);
         let caster = view.units[1].id;
         let fog = view.units[2].pos;
         view.tick += 1;
         view.units[1].pos = fog;
         view.units[1].seen_by.as_mut().unwrap().radiant = false;
-        let _ = projector.project_view(&view);
+        assert_eq!(projector.project_view(&view).tick, view.tick);
 
         let blink = EventKind::ItemUsed {
             caster: Some(caster),
@@ -5590,7 +5590,7 @@ mod tests {
         let mut projector = TeamProjector::new(Team::Radiant);
         assert!(projector.project_view(&view).projectiles.is_empty());
         view.projectiles.clear();
-        let _ = projector.project_view(&view);
+        assert_eq!(projector.project_view(&view).tick, view.tick);
 
         let inflictor = Inflictor::Ability(AbilityId::MAGIC_MISSILE);
         let reported = EventKind::Landed {
@@ -6341,7 +6341,7 @@ mod tests {
             ],
             ..Default::default()
         };
-        let _ = proj.project_view(&raw);
+        assert_eq!(proj.project_view(&raw).tick, raw.tick);
         let aim = Vec2::from_ints(2000, 2000);
         let projected = proj.project_events(&[EventKind::ItemUsed {
             caster: Some(own_id),
@@ -6457,7 +6457,12 @@ mod tests {
     fn side_facts_hold_for_one_snapshot_only() {
         let mut projector = TeamProjector::new(Team::Radiant);
         projector.note_side_facts(&images(100, &[(5, 3)]));
-        let _ = projector.project_view(&phantasm_of_an_ally(100, SEEN_BY_BOTH, SEEN_BY_BOTH));
+        assert_eq!(
+            projector
+                .project_view(&phantasm_of_an_ally(100, SEEN_BY_BOTH, SEEN_BY_BOTH))
+                .tick,
+            100
+        );
         let next = projector.project_view(&phantasm_of_an_ally(100, SEEN_BY_BOTH, SEEN_BY_BOTH));
         assert_eq!(axe_owners(&next), [SlotId(2), SlotId(2), SlotId(3)]);
     }

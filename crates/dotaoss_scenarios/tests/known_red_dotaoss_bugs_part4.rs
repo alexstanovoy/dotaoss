@@ -209,7 +209,7 @@ fn dotaoss_bug_scepter_enchant_totem_requires_a_targeted_order() {
         .scepter()
         .passive()])
     .build();
-    let _ = s.hero(shaker).try_cast(Ab::ENCHANT_TOTEM);
+    s.hero(shaker).try_cast(Ab::ENCHANT_TOTEM).allow_rejected();
     s.advance(800.ms());
     s.observe(shaker)
         .ability(Ab::ENCHANT_TOTEM)
@@ -348,7 +348,9 @@ fn dotaoss_bug_walrus_punch_spends_mana_after_the_attack_windup() {
 fn dotaoss_bug_switcheroo_starts_cooldown_without_death_ward_learned() {
     let (mut s, [doctor]) =
         TestServer::arena([Seat::rad(HeroId::WITCH_DOCTOR).shard().passive()]).build();
-    let _ = s.hero(doctor).try_cast(Ab::VOODOO_SWITCHEROO);
+    s.hero(doctor)
+        .try_cast(Ab::VOODOO_SWITCHEROO)
+        .allow_rejected();
     s.advance(400.ms());
     s.observe(doctor)
         .ability(Ab::VOODOO_SWITCHEROO)
@@ -387,9 +389,9 @@ fn dotaoss_bug_paralyzing_cask_can_bounce_beyond_the_nearest_enemy() {
 fn dotaoss_bug_hunters_boomerang_rejects_the_caster_as_a_unit_target() {
     let (mut s, [hoodwink]) =
         TestServer::arena([Seat::rad(HeroId::HOODWINK).shard().passive()]).build();
-    let _ = s
-        .hero(hoodwink)
-        .try_cast_on(Ab::HOODWINK_HUNTERS_BOOMERANG, hoodwink);
+    s.hero(hoodwink)
+        .try_cast_on(Ab::HOODWINK_HUNTERS_BOOMERANG, hoodwink)
+        .allow_rejected();
     s.advance(550.ms());
     s.observe(hoodwink)
         .ability(Ab::HOODWINK_HUNTERS_BOOMERANG)
@@ -420,7 +422,9 @@ fn dotaoss_bug_death_seeker_can_target_necrophos_himself() {
         .shard()
         .passive()])
     .build();
-    let _ = s.hero(necro).try_cast_on(Ab::DEATH_SEEKER, necro);
+    s.hero(necro)
+        .try_cast_on(Ab::DEATH_SEEKER, necro)
+        .allow_rejected();
     s.advance(700.ms());
     s.observe(necro)
         .ability(Ab::DEATH_SEEKER)
@@ -527,7 +531,9 @@ fn dotaoss_bug_aphotic_shield_can_target_a_debuff_immune_ally() {
     .build();
     s.hero(axe).use_item("item_black_king_bar").until_cast();
     s.observe(axe).debuff_immune.assert_true();
-    let _ = s.hero(abaddon).try_cast_on(Ab::APHOTIC_SHIELD, axe);
+    s.hero(abaddon)
+        .try_cast_on(Ab::APHOTIC_SHIELD, axe)
+        .allow_rejected();
     s.advance(500.ms());
     s.observe(abaddon)
         .ability(Ab::APHOTIC_SHIELD)
@@ -545,7 +551,7 @@ fn dotaoss_bug_sproink_can_cast_while_enchantress_is_rooted() {
     s.hero(enchantress)
         .control(enchantress, ControlKind::Root, 3.s());
     s.observe(enchantress).rooted.assert_true();
-    let _ = s.hero(enchantress).try_cast(Ab::BUNNY_HOP);
+    s.hero(enchantress).try_cast(Ab::BUNNY_HOP).allow_rejected();
     s.advance(500.ms());
     s.observe(enchantress)
         .ability(Ab::BUNNY_HOP)
@@ -563,7 +569,9 @@ fn dotaoss_bug_scurry_preserves_the_second_charge_on_an_immediate_recast() {
     .build();
     s.hero(hoodwink).cast(Ab::HOODWINK_SCURRY).until_cast();
     s.advance(100.ms());
-    let _ = s.hero(hoodwink).try_cast(Ab::HOODWINK_SCURRY);
+    s.hero(hoodwink)
+        .try_cast(Ab::HOODWINK_SCURRY)
+        .allow_rejected();
     s.advance(100.ms());
     s.observe(hoodwink)
         .ability(Ab::HOODWINK_SCURRY)
@@ -583,7 +591,9 @@ fn dotaoss_bug_sharpshooter_phases_hoodwink_during_recoil() {
         .cast_on(Ab::HOODWINK_SHARPSHOOTER, arena_east(500))
         .until_cast();
     s.observe(hoodwink).disarmed.assert_true();
-    let _ = s.hero(hoodwink).try_cast(Ab::HOODWINK_SHARPSHOOTER_RELEASE);
+    s.hero(hoodwink)
+        .try_cast(Ab::HOODWINK_SHARPSHOOTER_RELEASE)
+        .allow_rejected();
     s.advance(166.ms());
     let recoil = s.observe(hoodwink);
     recoil.disarmed.assert_false();
@@ -615,7 +625,9 @@ fn dotaoss_bug_mjollnir_cannot_apply_static_charge_to_an_invulnerable_ally() {
     .build();
     s.hero(ally).invulnerable(true);
     s.observe(ally).invulnerable.assert_true();
-    let _ = s.hero(holder).try_use_item_on("item_mjollnir", ally);
+    s.hero(holder)
+        .try_use_item_on("item_mjollnir", ally)
+        .allow_rejected();
     s.advance(300.ms());
     s.observe(holder)
         .item("item_mjollnir")
@@ -643,7 +655,9 @@ fn dotaoss_bug_psychic_headband_can_target_a_debuff_immune_enemy() {
     .build();
     s.hero(enemy).use_item("item_black_king_bar").until_cast();
     s.observe(enemy).debuff_immune.assert_true();
-    let _ = s.hero(holder).try_use_item_on(headband, enemy);
+    s.hero(holder)
+        .try_use_item_on(headband, enemy)
+        .allow_rejected();
     s.advance(300.ms());
     s.observe(holder).item(headband).cooldown.assert_gt(0.s());
     s.observe(enemy).pos.assert_eq(arena_east(150));
@@ -667,7 +681,9 @@ fn dotaoss_bug_holy_locket_can_spend_a_charge_on_an_allied_illusion() {
         .item("item_holy_locket")
         .charges
         .assert_eq(1);
-    let _ = s.hero(holder).try_use_item_on("item_holy_locket", illusion);
+    s.hero(holder)
+        .try_use_item_on("item_holy_locket", illusion)
+        .allow_rejected();
     s.advance(300.ms());
     s.observe(holder)
         .item("item_holy_locket")
@@ -685,7 +701,7 @@ fn dotaoss_bug_toggling_phantom_rush_does_not_start_its_cooldown() {
         .learn(Ab::PHANTOM_RUSH, 1)
         .passive()])
     .build();
-    let _ = s.hero(lancer).try_cast(Ab::PHANTOM_RUSH);
+    s.hero(lancer).try_cast(Ab::PHANTOM_RUSH).allow_rejected();
     s.advance(300.ms());
     s.observe(lancer)
         .ability(Ab::PHANTOM_RUSH)
@@ -704,9 +720,9 @@ fn dotaoss_bug_tricks_of_the_trade_is_unavailable_while_riki_is_rooted() {
     .build();
     s.hero(riki).control(riki, ControlKind::Root, 3.s());
     s.observe(riki).rooted.assert_true();
-    let _ = s
-        .hero(riki)
-        .try_cast_on(Ab::TRICKS_OF_THE_TRADE, arena_east(200));
+    s.hero(riki)
+        .try_cast_on(Ab::TRICKS_OF_THE_TRADE, arena_east(200))
+        .allow_rejected();
     s.advance(700.ms());
     s.observe(riki)
         .ability(Ab::TRICKS_OF_THE_TRADE)
@@ -746,7 +762,9 @@ fn dotaoss_bug_bodyguard_refuses_an_allied_illusion() {
     s.hero(ally).use_item("item_manta").until_cast();
     s.advance(400.ms());
     let illusion = s.illusion(ally, 0);
-    let _ = s.hero(marci).try_cast_on(Ab::MARCI_BODYGUARD, illusion);
+    s.hero(marci)
+        .try_cast_on(Ab::MARCI_BODYGUARD, illusion)
+        .allow_rejected();
     s.advance(600.ms());
     s.observe(marci)
         .ability(Ab::MARCI_BODYGUARD)

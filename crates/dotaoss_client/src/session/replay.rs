@@ -65,7 +65,11 @@ fn a_seat_accepts_projected_snapshots_and_events_from_replay() {
     )
     .expect("seat session");
     let mut projector = TeamProjector::new(Team::Radiant);
-    let _ = projector.project_record(&ReplayRecord::Msg(ServerMsg::MatchStart { info }));
+    assert!(
+        projector
+            .project_record(&ReplayRecord::Msg(ServerMsg::MatchStart { info }))
+            .is_some()
+    );
 
     let hero = unit_row(1, UnitKind::Hero, 600);
     for tick in 1..=3 {

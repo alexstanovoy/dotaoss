@@ -840,5 +840,5 @@ fn live_tcp_prepare_team_lobby_completes_captains_mode_draft_and_plays_match() {
     drop(dire_links);
     drop(rad_worker);
     drop(dire_worker);
-    let _ = server.join().expect("server thread exited cleanly");
+    assert!(server.join().expect("server thread exited cleanly").is_ok());
 }

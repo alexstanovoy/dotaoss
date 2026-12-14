@@ -310,7 +310,9 @@ fn lycan_wolf_bite_turns_ally_into_a_pack_hunter_and_reset_ends_it() {
 
     // Wolf Bite only applies to allied heroes (not enemies, not self).
     for target in [foe, lycan] {
-        let _ = s.hero(lycan).try_cast_on(Ab::WOLF_BITE, target);
+        s.hero(lycan)
+            .try_cast_on(Ab::WOLF_BITE, target)
+            .allow_rejected();
         s.advance(0.4.s());
         s.expect_no_effect(target, Ef::WOLF_BITE);
     }

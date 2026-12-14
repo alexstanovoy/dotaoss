@@ -401,10 +401,13 @@ fn nullifier_vs_bkb_friendly_force_staff_and_cyclone() {
     let n_slot = s.view(c).slot_of("item_nullifier").unwrap();
     let v_ent = s.entity_of(c, v).unwrap();
     // A Cycloned unit is invulnerable: the order is refused (Dota's default target rule).
-    let _ = s.hero(c).refresh_hero(true, true).try_order(Order::Use {
-        slot: n_slot,
-        target: Target::Unit(v_ent),
-    });
+    s.hero(c)
+        .refresh_hero(true, true)
+        .try_order(Order::Use {
+            slot: n_slot,
+            target: Target::Unit(v_ent),
+        })
+        .allow_rejected();
     s.advance(150.ms());
     assert_eq!(s.view(c).item_cooldown("item_nullifier"), Duration::ZERO);
     s.expect_no_effect(v, EffectId::NULLIFIER_MUTE);
@@ -858,7 +861,9 @@ fn force_staff_pushes_rooted_target_but_not_non_bkb_pounce_leash() {
     .build();
     s2.hero(slark).cast(AbilityId::POUNCE);
     s2.wait_for_status(axe, StatusFlags::LEASHED, 1.s());
-    let _ = s2.hero(axe).try_use_item_on(ItemId::FORCE_STAFF, axe);
+    s2.hero(axe)
+        .try_use_item_on(ItemId::FORCE_STAFF, axe)
+        .allow_rejected();
     s2.advance(850.ms());
     s2.expect_status(axe, StatusFlags::LEASHED);
 }
@@ -884,7 +889,9 @@ fn harpoon_tree_pull_does_not_move_rooted_caster() {
         .until_cast();
     s.wait_for_status(sven, StatusFlags::ROOTED, 1.s());
     let start = s.view(sven).pos;
-    let _ = s.hero(sven).try_use_item_on(ItemId::HARPOON, tree_pos);
+    s.hero(sven)
+        .try_use_item_on(ItemId::HARPOON, tree_pos)
+        .allow_rejected();
     s.advance(850.ms());
     assert_eq!(dist_units(start, s.view(sven).pos), 0);
     assert!(!s.view(sven).item_ready(ItemId::HARPOON));

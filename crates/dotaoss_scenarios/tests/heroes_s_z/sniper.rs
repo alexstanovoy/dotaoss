@@ -379,9 +379,9 @@ fn refresher_restores_ability_charges_and_keeps_shared_item_cooldowns() {
     assert_eq!(s.view(hero).ability_charges(Ab::SHRAPNEL), 0);
 
     // Put Town Portal Scroll on cooldown by starting & cancelling TP.
-    let _ = s
-        .hero(hero)
-        .try_use_item_on(Item::TOWN_PORTAL_SCROLL, arena_east(-2000));
+    s.hero(hero)
+        .try_use_item_on(Item::TOWN_PORTAL_SCROLL, arena_east(-2000))
+        .allow_rejected();
     s.advance(100.ms());
     s.hero(hero).stop();
     let tp_cd_before = s.view(hero).item_cooldown(Item::TOWN_PORTAL_SCROLL);

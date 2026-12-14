@@ -228,7 +228,9 @@ fn hammer_of_purity_pure_damage_slow_heal_break_and_talents() {
     s.hero(omni).refresh().toggle_auto(Ab::HAMMER_OF_PURITY);
     s.apply_pure_break(omni);
     assert_no_dmg_by(&mut s, omni, foe, Ab::HAMMER_OF_PURITY, |s| {
-        let _ = s.hero(omni).try_cast_on(Ab::HAMMER_OF_PURITY, foe);
+        s.hero(omni)
+            .try_cast_on(Ab::HAMMER_OF_PURITY, foe)
+            .allow_rejected();
         s.advance(0.8.s());
     });
     assert!(s.view(omni).ability_ready(Ab::HAMMER_OF_PURITY));

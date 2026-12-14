@@ -34,25 +34,27 @@ pub fn emit_dotaoss_testkit_rust(scenario: &ScenarioIr, evidence: &OracleEvidenc
     let mut out = String::with_capacity(4096);
     let fn_name = sanitize_ident(&scenario.name);
 
-    let _ = writeln!(
+    writeln!(
         out,
         "//! Auto-emitted regression test verified against Dota {}.",
         evidence.dota_build
-    );
+    )
+    .expect("write to String");
     if let Some(seed) = evidence.seed {
-        let _ = writeln!(out, "//! Fuzzer seed: {seed}");
+        writeln!(out, "//! Fuzzer seed: {seed}").expect("write to String");
     }
     if !evidence.summary.is_empty() {
-        let _ = writeln!(out, "//! Summary: {}", evidence.summary);
+        writeln!(out, "//! Summary: {}", evidence.summary).expect("write to String");
     }
     for diff in &evidence.diffs {
-        let _ = writeln!(
+        writeln!(
             out,
             "//! Discrepancy @{} [{}] {}: DotaOSS={} vs dota={}",
             diff.checkpoint, diff.actor, diff.property, diff.dotaoss_value, diff.dota_value
-        );
+        )
+        .expect("write to String");
     }
-    let _ = writeln!(out);
+    writeln!(out).expect("write to String");
 
     if !usage.core_imports.is_empty() {
         emit_use_line(&mut out, "dotaoss_core", &usage.core_imports);
@@ -63,9 +65,9 @@ pub fn emit_dotaoss_testkit_rust(scenario: &ScenarioIr, evidence: &OracleEvidenc
     if !usage.testkit_imports.is_empty() {
         emit_use_line(&mut out, "dotaoss_testkit", &usage.testkit_imports);
     }
-    let _ = writeln!(out);
-    let _ = writeln!(out, "#[test]");
-    let _ = writeln!(out, "fn {fn_name}() {{");
+    writeln!(out).expect("write to String");
+    writeln!(out, "#[test]").expect("write to String");
+    writeln!(out, "fn {fn_name}() {{").expect("write to String");
 
     let hero_bindings: Vec<String> = scenario
         .setup
@@ -89,41 +91,44 @@ pub fn emit_dotaoss_testkit_rust(scenario: &ScenarioIr, evidence: &OracleEvidenc
 
     let needs_mut = scenario_needs_mut(scenario);
     let srv_binding = if needs_mut { "mut s" } else { "s" };
-    let _ = writeln!(
+    writeln!(
         out,
         "    let ({srv_binding}, [{}]) = ScenarioBuilder::new()",
         hero_bindings.join(", ")
-    );
-    let _ = writeln!(out, "        .seed({})", scenario.setup.seed);
-    let _ = writeln!(out, "        .all_vision({})", scenario.setup.all_vision);
+    )
+    .expect("write to String");
+    writeln!(out, "        .seed({})", scenario.setup.seed).expect("write to String");
+    writeln!(out, "        .all_vision({})", scenario.setup.all_vision).expect("write to String");
     if scenario.setup.disable_creeps {
-        let _ = writeln!(out, "        .no_creeps()");
+        writeln!(out, "        .no_creeps()").expect("write to String");
     }
     if scenario.setup.wtf {
-        let _ = writeln!(out, "        .wtf(true)");
+        writeln!(out, "        .wtf(true)").expect("write to String");
     }
     if let Some(night) = scenario.setup.night {
-        let _ = writeln!(out, "        .{}()", if night { "night" } else { "day" });
+        writeln!(out, "        .{}()", if night { "night" } else { "day" })
+            .expect("write to String");
     }
     if let Some(bug) = &scenario.expected_dota_bug {
-        let _ = writeln!(
+        writeln!(
             out,
             "        .expect_dota_bug({:?}, {:?})",
             bug.id, bug.reason
-        );
+        )
+        .expect("write to String");
     }
-    let _ = writeln!(out, "        .neutral_items(true)");
-    let _ = writeln!(out, "        .immortal_structures(true)");
-    let _ = writeln!(out, "        .seats([");
+    writeln!(out, "        .neutral_items(true)").expect("write to String");
+    writeln!(out, "        .immortal_structures(true)").expect("write to String");
+    writeln!(out, "        .seats([").expect("write to String");
     for h in &scenario.setup.heroes {
         emit_seat_spec(&mut out, h);
     }
-    let _ = writeln!(out, "        ])");
-    let _ = writeln!(out, "        .build();");
+    writeln!(out, "        ])").expect("write to String");
+    writeln!(out, "        .build();").expect("write to String");
 
     for (h, var) in scenario.setup.heroes.iter().zip(&hero_vars) {
         if let Some(rel_gold) = h.reliable_gold {
-            let _ = writeln!(out, "    s.hero({var}).reliable_gold({rel_gold});");
+            writeln!(out, "    s.hero({var}).reliable_gold({rel_gold});").expect("write to String");
         }
         for m in &h.modifiers {
             match *m {
@@ -131,22 +136,25 @@ pub fn emit_dotaoss_testkit_rust(scenario: &ScenarioIr, evidence: &OracleEvidenc
                     control,
                     duration_secs,
                 } => {
-                    let _ = writeln!(
+                    writeln!(
                         out,
                         "    s.hero({var}).control({var}, ControlKind::{}, {});",
                         control_variant(control),
                         rust_secs(duration_secs)
-                    );
+                    )
+                    .expect("write to String");
                 }
                 ModifierSetupIr::SpellImmunity { duration_secs } => {
-                    let _ = writeln!(
+                    writeln!(
                         out,
                         "    s.hero({var}).spell_immune({});",
                         rust_secs(duration_secs)
-                    );
+                    )
+                    .expect("write to String");
                 }
                 ModifierSetupIr::Invulnerable => {
-                    let _ = writeln!(out, "    s.hero({var}).invulnerable(true);");
+                    writeln!(out, "    s.hero({var}).invulnerable(true);")
+                        .expect("write to String");
                 }
                 ModifierSetupIr::RawModifier { .. } => {}
             }
@@ -158,20 +166,21 @@ pub fn emit_dotaoss_testkit_rust(scenario: &ScenarioIr, evidence: &OracleEvidenc
         emit_rust_unit_spawn(&mut out, viewer, unit, &usage.used_actors);
     }
     for tree in &scenario.setup.trees {
-        let _ = writeln!(out, "    s.plant_tree({viewer}, {});", rust_vec2(tree.pos));
+        writeln!(out, "    s.plant_tree({viewer}, {});", rust_vec2(tree.pos))
+            .expect("write to String");
     }
     if needs_mut {
-        let _ = writeln!(out, "    s.clear_events();");
+        writeln!(out, "    s.clear_events();").expect("write to String");
     }
     if usage.uses_start_mark {
-        let _ = writeln!(out, "    let start_mark = s.checkpoint();");
+        writeln!(out, "    let start_mark = s.checkpoint();").expect("write to String");
     }
 
     for step in &scenario.steps {
         match step {
             StepIr::AdvanceTicks { ticks } => {
                 let millis = ticks_to_ms(*ticks, tick_rate);
-                let _ = writeln!(out, "    s.advance({});", rust_ms(millis));
+                writeln!(out, "    s.advance({});", rust_ms(millis)).expect("write to String");
             }
             StepIr::WaitUntil { event, max_ticks } => {
                 let millis = ticks_to_ms(*max_ticks, tick_rate);
@@ -204,11 +213,13 @@ pub fn emit_dotaoss_testkit_rust(scenario: &ScenarioIr, evidence: &OracleEvidenc
                 ordinal,
             } => {
                 let (actor, owner) = (sanitize_ident(actor), sanitize_ident(owner));
-                let _ = writeln!(out, "    let {actor} = s.illusion({owner}, {ordinal});");
+                writeln!(out, "    let {actor} = s.illusion({owner}, {ordinal});")
+                    .expect("write to String");
             }
             StepIr::BindCourier { actor, owner } => {
                 let (actor, owner) = (sanitize_ident(actor), sanitize_ident(owner));
-                let _ = writeln!(out, "    let {actor} = s.bind_courier({owner});");
+                writeln!(out, "    let {actor} = s.bind_courier({owner});")
+                    .expect("write to String");
             }
             StepIr::BindSummon {
                 actor,
@@ -218,10 +229,10 @@ pub fn emit_dotaoss_testkit_rust(scenario: &ScenarioIr, evidence: &OracleEvidenc
                 ordinal,
             } => {
                 let (actor, owner) = (sanitize_ident(actor), sanitize_ident(owner));
-                let _ = writeln!(
+                writeln!(
                     out,
                     "    let {actor} = s.summoned({owner}, ability({ability_key:?}), {unit_key:?}, {ordinal});"
-                );
+                ).expect("write to String");
             }
             StepIr::Checkpoint(cp) => {
                 if !cp.assertions.is_empty()
@@ -230,13 +241,14 @@ pub fn emit_dotaoss_testkit_rust(scenario: &ScenarioIr, evidence: &OracleEvidenc
                         .iter()
                         .any(|(label, _)| label == &cp.label)
                 {
-                    let _ = writeln!(out, "    // Checkpoint: {}", cp.label);
+                    writeln!(out, "    // Checkpoint: {}", cp.label).expect("write to String");
                 }
                 let cp_var = sanitize_ident(&cp.label);
                 for (label, actor_id) in &usage.hp_snapshots {
                     if label == &cp.label {
                         let var = sanitize_ident(actor_id);
-                        let _ = writeln!(out, "    let hp_{cp_var}_{var} = s.observe({var}).hp;");
+                        writeln!(out, "    let hp_{cp_var}_{var} = s.observe({var}).hp;")
+                            .expect("write to String");
                     }
                 }
                 for assertion in &cp.assertions {
@@ -246,17 +258,17 @@ pub fn emit_dotaoss_testkit_rust(scenario: &ScenarioIr, evidence: &OracleEvidenc
         }
     }
 
-    let _ = writeln!(out, "}}");
+    writeln!(out, "}}").expect("write to String");
     out
 }
 
 fn emit_use_line(out: &mut String, crate_name: &str, items: &BTreeSet<&'static str>) {
     if items.len() == 1 {
         let only = items.iter().next().expect("non-empty set");
-        let _ = writeln!(out, "use {crate_name}::{only};");
+        writeln!(out, "use {crate_name}::{only};").expect("write to String");
     } else {
         let joined: Vec<&str> = items.iter().copied().collect();
-        let _ = writeln!(out, "use {crate_name}::{{{}}};", joined.join(", "));
+        writeln!(out, "use {crate_name}::{{{}}};", joined.join(", ")).expect("write to String");
     }
 }
 
@@ -592,31 +604,32 @@ fn emit_rust_unit_spawn(
                 CreepTierIr::Super => "CreepTier::Super",
                 CreepTierIr::Mega => "CreepTier::Mega",
             };
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    let {binding} = s.spawn_unit({viewer}, {team}, DemoUnit::LaneCreep {{ kind: {kind}, tier: {tier} }}, {pos});"
-            );
+            ).expect("write to String");
         }
         SpawnUnitKindIr::Neutral { unit_key } => {
             if let Some(kind) = resolve_neutral_key(unit_key) {
-                let _ = writeln!(
+                writeln!(
                     out,
                     "    let {binding} = s.spawn_demo_neutral_at({viewer}, NeutralKind::{kind:?}, {pos});"
-                );
+                ).expect("write to String");
             }
         }
         SpawnUnitKindIr::TargetDummy => {
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    let {binding} = s.spawn_demo_dummy_at({viewer}, {pos});"
-            );
+            )
+            .expect("write to String");
         }
     }
     if let Some(hp) = u.hp {
-        let _ = writeln!(out, "    s.set_unit_hp({var}, {hp});");
+        writeln!(out, "    s.set_unit_hp({var}, {hp});").expect("write to String");
     }
     if let Some(mana) = u.mana {
-        let _ = writeln!(out, "    s.set_mana({var}, {mana});");
+        writeln!(out, "    s.set_mana({var}, {mana});").expect("write to String");
     }
 }
 
@@ -625,69 +638,70 @@ fn emit_seat_spec(out: &mut String, h: &HeroSetupIr) {
         TeamIr::Radiant => "Seat::rad",
         TeamIr::Dire | TeamIr::Neutral => "Seat::dire",
     };
-    let _ = write!(
+    write!(
         out,
         "            {ctor}({}).at({})",
         hero_const_expr(&h.hero_key),
         rust_vec2(h.pos)
-    );
+    )
+    .expect("write to String");
     if h.level > 1 {
-        let _ = write!(out, ".level({})", h.level);
+        write!(out, ".level({})", h.level).expect("write to String");
     }
     if h.max_abilities {
-        let _ = write!(out, ".max_abilities()");
+        write!(out, ".max_abilities()").expect("write to String");
     }
     for ab in &h.abilities {
         let ranks = ability_learn_ranks(&ab.ability_key, ab.level, h.level);
         if ranks > 0 {
-            let _ = write!(out, ".learn(ability({:?}), {ranks})", ab.ability_key);
+            write!(out, ".learn(ability({:?}), {ranks})", ab.ability_key).expect("write to String");
         }
     }
     for tal in &h.talents {
-        let _ = write!(out, ".talent({tal:?})");
+        write!(out, ".talent({tal:?})").expect("write to String");
     }
     for it in &h.items {
-        let _ = write!(out, ".item({it:?})");
+        write!(out, ".item({it:?})").expect("write to String");
     }
     if h.shard {
-        let _ = write!(out, ".shard()");
+        write!(out, ".shard()").expect("write to String");
     }
     if h.scepter {
-        let _ = write!(out, ".scepter()");
+        write!(out, ".scepter()").expect("write to String");
     }
     if let Some(g) = h.gold {
-        let _ = write!(out, ".gold({g})");
+        write!(out, ".gold({g})").expect("write to String");
     }
     if let Some(deg) = h.facing_deg {
-        let _ = write!(out, ".facing({})", rust_vec2(facing_target(h.pos, deg)));
+        write!(out, ".facing({})", rust_vec2(facing_target(h.pos, deg))).expect("write to String");
     }
     if let (Some(hp_pct), Some(mp_pct)) = (h.hp_pct, h.mana_pct) {
-        let _ = write!(out, ".pools({hp_pct}, {mp_pct})");
+        write!(out, ".pools({hp_pct}, {mp_pct})").expect("write to String");
     } else if let Some(hp_pct) = h.hp_pct {
-        let _ = write!(out, ".pools({hp_pct}, 100)");
+        write!(out, ".pools({hp_pct}, 100)").expect("write to String");
     } else if let Some(mp_pct) = h.mana_pct {
-        let _ = write!(out, ".pools(100, {mp_pct})");
+        write!(out, ".pools(100, {mp_pct})").expect("write to String");
     }
     if let Some(hp) = h.hp {
-        let _ = write!(out, ".hp({hp})");
+        write!(out, ".hp({hp})").expect("write to String");
     }
     if let Some(mana) = h.mana {
-        let _ = write!(out, ".mana({mana})");
+        write!(out, ".mana({mana})").expect("write to String");
     }
     if h.no_auto_attack && h.held && !h.disarmed {
-        let _ = write!(out, ".passive()");
+        write!(out, ".passive()").expect("write to String");
     } else {
         if h.no_auto_attack {
-            let _ = write!(out, ".no_auto_attack()");
+            write!(out, ".no_auto_attack()").expect("write to String");
         }
         if h.disarmed {
-            let _ = write!(out, ".disarmed()");
+            write!(out, ".disarmed()").expect("write to String");
         }
         if h.held {
-            let _ = write!(out, ".held()");
+            write!(out, ".held()").expect("write to String");
         }
     }
-    let _ = writeln!(out, ",");
+    writeln!(out, ",").expect("write to String");
 }
 
 fn emit_rust_order(
@@ -709,53 +723,58 @@ fn emit_rust_order(
     match order {
         OrderIr::MoveTo { pos } => {
             if use_try {
-                let _ = writeln!(
+                writeln!(
                     out,
                     "    {prefix}s.{actor_method}({actor}).try_move_to({}){suffix}",
                     rust_vec2(*pos)
-                );
+                )
+                .expect("write to String");
             } else {
-                let _ = writeln!(
+                writeln!(
                     out,
                     "    s.{actor_method}({actor}).move_to({});",
                     rust_vec2(*pos)
-                );
+                )
+                .expect("write to String");
             }
         }
         OrderIr::AttackUnit { target } => {
             let t = sanitize_ident(target);
-            let _ = writeln!(out, "    s.{actor_method}({actor}).attack({t});");
+            writeln!(out, "    s.{actor_method}({actor}).attack({t});").expect("write to String");
         }
         OrderIr::AttackMove { pos } => {
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    s.{actor_method}({actor}).attack({});",
                 rust_vec2(*pos)
-            );
+            )
+            .expect("write to String");
         }
         OrderIr::Stop => {
-            let _ = writeln!(out, "    s.{actor_method}({actor}).stop();");
+            writeln!(out, "    s.{actor_method}({actor}).stop();").expect("write to String");
         }
         OrderIr::Hold => {
-            let _ = writeln!(out, "    s.{actor_method}({actor}).hold();");
+            writeln!(out, "    s.{actor_method}({actor}).hold();").expect("write to String");
         }
         OrderIr::ToggleAuto { ability_key } => {
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    s.{actor_method}({actor}).toggle_auto(ability({ability_key:?}));"
-            );
+            )
+            .expect("write to String");
         }
         OrderIr::CastNoTarget { ability_key } | OrderIr::ToggleAbility { ability_key } => {
             if use_try {
-                let _ = writeln!(
+                writeln!(
                     out,
                     "    {prefix}s.{actor_method}({actor}).try_cast(ability({ability_key:?})){suffix}"
-                );
+                ).expect("write to String");
             } else {
-                let _ = writeln!(
+                writeln!(
                     out,
                     "    s.{actor_method}({actor}).cast(ability({ability_key:?}));"
-                );
+                )
+                .expect("write to String");
             }
         }
         OrderIr::CastTarget {
@@ -764,30 +783,32 @@ fn emit_rust_order(
         } => {
             let t = sanitize_ident(target);
             if use_try {
-                let _ = writeln!(
+                writeln!(
                     out,
                     "    {prefix}s.{actor_method}({actor}).try_cast_on(ability({ability_key:?}), {t}){suffix}"
-                );
+                ).expect("write to String");
             } else {
-                let _ = writeln!(
+                writeln!(
                     out,
                     "    s.{actor_method}({actor}).cast_on(ability({ability_key:?}), {t});"
-                );
+                )
+                .expect("write to String");
             }
         }
         OrderIr::CastPoint { ability_key, pos } => {
             if use_try {
-                let _ = writeln!(
+                writeln!(
                     out,
                     "    {prefix}s.{actor_method}({actor}).try_cast_on(ability({ability_key:?}), {}){suffix}",
                     rust_vec2(*pos)
-                );
+                ).expect("write to String");
             } else {
-                let _ = writeln!(
+                writeln!(
                     out,
                     "    s.{actor_method}({actor}).cast_on(ability({ability_key:?}), {});",
                     rust_vec2(*pos)
-                );
+                )
+                .expect("write to String");
             }
         }
         OrderIr::CastVector {
@@ -795,12 +816,13 @@ fn emit_rust_order(
             start,
             end,
         } => {
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    s.{actor_method}({actor}).cast_vector(ability({ability_key:?}), {}, {});",
                 rust_vec2(*start),
                 rust_vec2(*end)
-            );
+            )
+            .expect("write to String");
         }
         OrderIr::CastVectorUnit {
             ability_key,
@@ -808,85 +830,96 @@ fn emit_rust_order(
             end,
         } => {
             let t = sanitize_ident(target);
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    s.{actor_method}({actor}).cast_vector(ability({ability_key:?}), {t}, {});",
                 rust_vec2(*end)
-            );
+            )
+            .expect("write to String");
         }
         OrderIr::UseItemNoTarget { item_key } | OrderIr::ToggleItem { item_key } => {
             if use_try {
-                let _ = writeln!(
+                writeln!(
                     out,
                     "    {prefix}s.{actor_method}({actor}).try_use_item({item_key:?}){suffix}"
-                );
+                )
+                .expect("write to String");
             } else {
-                let _ = writeln!(out, "    s.{actor_method}({actor}).use_item({item_key:?});");
+                writeln!(out, "    s.{actor_method}({actor}).use_item({item_key:?});")
+                    .expect("write to String");
             }
         }
         OrderIr::UseItemTarget { item_key, target } => {
             let t = sanitize_ident(target);
             if use_try {
-                let _ = writeln!(
+                writeln!(
                     out,
                     "    {prefix}s.{actor_method}({actor}).try_use_item_on({item_key:?}, {t}){suffix}"
-                );
+                ).expect("write to String");
             } else {
-                let _ = writeln!(
+                writeln!(
                     out,
                     "    s.{actor_method}({actor}).use_item_on({item_key:?}, {t});"
-                );
+                )
+                .expect("write to String");
             }
         }
         OrderIr::UseItemPoint { item_key, pos } => {
             if use_try {
-                let _ = writeln!(
+                writeln!(
                     out,
                     "    {prefix}s.{actor_method}({actor}).try_use_item_on({item_key:?}, {}){suffix}",
                     rust_vec2(*pos)
-                );
+                ).expect("write to String");
             } else {
-                let _ = writeln!(
+                writeln!(
                     out,
                     "    s.{actor_method}({actor}).use_item_on({item_key:?}, {});",
                     rust_vec2(*pos)
-                );
+                )
+                .expect("write to String");
             }
         }
         OrderIr::LearnAbility { ability_key } => {
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    s.{actor_method}({actor}).learn_ability_order(ability({ability_key:?}));"
-            );
+            )
+            .expect("write to String");
         }
         OrderIr::LearnTalent { talent_key } => {
-            let _ = writeln!(out, "    s.{actor_method}({actor}).talent({talent_key:?});");
+            writeln!(out, "    s.{actor_method}({actor}).talent({talent_key:?});")
+                .expect("write to String");
         }
         OrderIr::BuyItem { item_key } => {
-            let _ = writeln!(out, "    s.{actor_method}({actor}).buy({item_key:?});");
+            writeln!(out, "    s.{actor_method}({actor}).buy({item_key:?});")
+                .expect("write to String");
         }
         OrderIr::SellItem { item_key } => {
-            let _ = writeln!(out, "    s.{actor_method}({actor}).sell({item_key:?});");
+            writeln!(out, "    s.{actor_method}({actor}).sell({item_key:?});")
+                .expect("write to String");
         }
         OrderIr::DropItem { item_key, pos } => {
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    s.{actor_method}({actor}).drop_item({item_key:?}, {});",
                 rust_vec2(*pos)
-            );
+            )
+            .expect("write to String");
         }
         OrderIr::SwapItems { from_slot, to_slot } => {
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    s.{actor_method}({actor}).move_item(ItemSlot({from_slot}), ItemSlot({to_slot}));"
-            );
+            ).expect("write to String");
         }
         OrderIr::GiveItem { item_key, target } => {
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    s.{actor_method}({actor}).put_item({item_key:?}, {});",
                 sanitize_ident(target)
-            );
+            )
+            .expect("write to String");
         }
     }
 }
@@ -903,7 +936,7 @@ fn emit_rust_cheat(out: &mut String, viewer: &str, op: &CheatOpIr, usage: &EmitU
         CheatOpIr::SetVitals { actor, hp, mana } => {
             let a = sanitize_ident(actor);
             let m = method_of(actor);
-            let _ = writeln!(out, "    s.{m}({a}).set_vitals({hp:?}, {mana:?});");
+            writeln!(out, "    s.{m}({a}).set_vitals({hp:?}, {mana:?});").expect("write to String");
         }
         CheatOpIr::SetPools {
             actor,
@@ -912,17 +945,19 @@ fn emit_rust_cheat(out: &mut String, viewer: &str, op: &CheatOpIr, usage: &EmitU
         } => {
             let a = sanitize_ident(actor);
             let m = method_of(actor);
-            let _ = writeln!(out, "    s.{m}({a}).set_pools({hp_pct}, {mana_pct});");
+            writeln!(out, "    s.{m}({a}).set_pools({hp_pct}, {mana_pct});")
+                .expect("write to String");
         }
         CheatOpIr::SetFacing { actor, toward } => {
             let a = sanitize_ident(actor);
             let m = method_of(actor);
-            let _ = writeln!(out, "    s.{m}({a}).face_toward({});", rust_vec2(*toward));
+            writeln!(out, "    s.{m}({a}).face_toward({});", rust_vec2(*toward))
+                .expect("write to String");
         }
         CheatOpIr::Teleport { actor, pos } => {
             let a = sanitize_ident(actor);
             let m = method_of(actor);
-            let _ = writeln!(out, "    s.{m}({a}).at({});", rust_vec2(*pos));
+            writeln!(out, "    s.{m}({a}).at({});", rust_vec2(*pos)).expect("write to String");
         }
         CheatOpIr::Dispel {
             actor,
@@ -931,7 +966,7 @@ fn emit_rust_cheat(out: &mut String, viewer: &str, op: &CheatOpIr, usage: &EmitU
         } => {
             let a = sanitize_ident(actor);
             let m = method_of(actor);
-            let _ = writeln!(out, "    s.{m}({a}).dispel({strong}, {buffs});");
+            writeln!(out, "    s.{m}({a}).dispel({strong}, {buffs});").expect("write to String");
         }
         CheatOpIr::Hit {
             attacker,
@@ -944,11 +979,12 @@ fn emit_rust_cheat(out: &mut String, viewer: &str, op: &CheatOpIr, usage: &EmitU
             let a = attacker
                 .as_deref()
                 .map_or_else(|| t.clone(), sanitize_ident);
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    s.hit({a}, {t}, {amount}, DamageKind::{});",
                 damage_variant(*kind)
-            );
+            )
+            .expect("write to String");
         }
         CheatOpIr::ResetCooldowns {
             actor,
@@ -956,7 +992,8 @@ fn emit_rust_cheat(out: &mut String, viewer: &str, op: &CheatOpIr, usage: &EmitU
         } => {
             let a = sanitize_ident(actor);
             let m = method_of(actor);
-            let _ = writeln!(out, "    s.{m}({a}).refresh_hero(true, {restore_vitals});");
+            writeln!(out, "    s.{m}({a}).refresh_hero(true, {restore_vitals});")
+                .expect("write to String");
         }
         CheatOpIr::ApplyControl {
             caster,
@@ -968,12 +1005,13 @@ fn emit_rust_cheat(out: &mut String, viewer: &str, op: &CheatOpIr, usage: &EmitU
             let c_id = caster.as_deref().unwrap_or(target);
             let c = sanitize_ident(c_id);
             let m = method_of(c_id);
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    s.{m}({c}).control({t}, ControlKind::{}, {});",
                 control_variant(*control),
                 rust_secs(*duration_secs)
-            );
+            )
+            .expect("write to String");
         }
         CheatOpIr::ApplySpellImmunity {
             caster,
@@ -984,58 +1022,62 @@ fn emit_rust_cheat(out: &mut String, viewer: &str, op: &CheatOpIr, usage: &EmitU
             let c_id = caster.as_deref().unwrap_or(target);
             let c = sanitize_ident(c_id);
             let m = method_of(c_id);
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    s.{m}({c}).spell_immune_on({t}, {});",
                 rust_secs(*duration_secs)
-            );
+            )
+            .expect("write to String");
         }
         CheatOpIr::GrantItem { actor, item_key } => {
             let a = sanitize_ident(actor);
             let m = method_of(actor);
-            let _ = writeln!(out, "    s.{m}({a}).item({item_key:?});");
+            writeln!(out, "    s.{m}({a}).item({item_key:?});").expect("write to String");
         }
         CheatOpIr::GrantUpgrade { actor, scepter } => {
             let a = sanitize_ident(actor);
             let m = method_of(actor);
             let upgrade = if *scepter { "scepter" } else { "shard" };
-            let _ = writeln!(out, "    s.{m}({a}).{upgrade}();");
+            writeln!(out, "    s.{m}({a}).{upgrade}();").expect("write to String");
         }
         CheatOpIr::LevelUp { actor, levels } => {
             let a = sanitize_ident(actor);
             let m = method_of(actor);
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    s.{m}({a}).cheat(Cheat::Levels {{ count: {levels} }});"
-            );
+            )
+            .expect("write to String");
         }
         CheatOpIr::LearnAbilityCheat { actor, ability_key } => {
             let a = sanitize_ident(actor);
             let m = method_of(actor);
-            let _ = writeln!(out, "    s.{m}({a}).learn(ability({ability_key:?}), 1);");
+            writeln!(out, "    s.{m}({a}).learn(ability({ability_key:?}), 1);")
+                .expect("write to String");
         }
         CheatOpIr::MaxAbilities { actor } => {
             let a = sanitize_ident(actor);
             let m = method_of(actor);
-            let _ = writeln!(out, "    s.{m}({a}).max_abilities();");
+            writeln!(out, "    s.{m}({a}).max_abilities();").expect("write to String");
         }
         CheatOpIr::Suicide { actor } => {
             let a = sanitize_ident(actor);
             let m = method_of(actor);
-            let _ = writeln!(out, "    s.{m}({a}).suicide();");
+            writeln!(out, "    s.{m}({a}).suicide();").expect("write to String");
         }
         CheatOpIr::Respawn { actor } => {
             let a = sanitize_ident(actor);
             let m = method_of(actor);
-            let _ = writeln!(out, "    s.{m}({a}).respawn();");
+            writeln!(out, "    s.{m}({a}).respawn();").expect("write to String");
         }
         CheatOpIr::Invulnerable { actor, on } => {
             let a = sanitize_ident(actor);
             let m = method_of(actor);
-            let _ = writeln!(out, "    s.{m}({a}).invulnerable({on});");
+            writeln!(out, "    s.{m}({a}).invulnerable({on});").expect("write to String");
         }
         CheatOpIr::PlantTree { pos, .. } => {
-            let _ = writeln!(out, "    s.plant_tree({viewer}, {});", rust_vec2(*pos));
+            writeln!(out, "    s.plant_tree({viewer}, {});", rust_vec2(*pos))
+                .expect("write to String");
         }
         CheatOpIr::SpawnRune { id, kind, pos } => {
             let ident = sanitize_ident(id);
@@ -1050,23 +1092,23 @@ fn emit_rust_cheat(out: &mut String, viewer: &str, op: &CheatOpIr, usage: &EmitU
                 "shield" => "Shield",
                 _ => "Haste",
             };
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    let {ident} = s.spawn_rune_at({viewer}, dotaoss_proto::RuneKind::{variant}, {});",
                 rust_vec2(*pos)
-            );
+            ).expect("write to String");
         }
         CheatOpIr::DestroyUnit { actor } => {
             let a = sanitize_ident(actor);
-            let _ = writeln!(out, "    s.hero({viewer}).destroy({a});");
+            writeln!(out, "    s.hero({viewer}).destroy({a});").expect("write to String");
         }
         CheatOpIr::TimeOfDay { night } => {
-            let _ = writeln!(out, "    s.time_of_day({night});");
+            writeln!(out, "    s.time_of_day({night});").expect("write to String");
         }
         CheatOpIr::MarkDamageWindow { label } => {
             if usage.used_damage_windows.contains(label) {
                 let w = sanitize_ident(label);
-                let _ = writeln!(out, "    let mark_{w} = s.checkpoint();");
+                writeln!(out, "    let mark_{w} = s.checkpoint();").expect("write to String");
             }
         }
         CheatOpIr::SpawnUnit { unit } => {
@@ -1079,11 +1121,12 @@ fn emit_rust_wait(out: &mut String, viewer: &str, event: &WaitEventIr, timeout_m
     match event {
         WaitEventIr::Damage { victim, .. } => {
             let v = sanitize_ident(victim);
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    s.wait_for_damage_on({viewer}, {v}, {});",
                 rust_ms(timeout_ms)
-            );
+            )
+            .expect("write to String");
         }
         WaitEventIr::Status {
             actor,
@@ -1097,7 +1140,8 @@ fn emit_rust_wait(out: &mut String, viewer: &str, event: &WaitEventIr, timeout_m
             } else {
                 "wait_for_status_end"
             };
-            let _ = writeln!(out, "    s.{method}({a}, {bits}, {});", rust_ms(timeout_ms));
+            writeln!(out, "    s.{method}({a}, {bits}, {});", rust_ms(timeout_ms))
+                .expect("write to String");
         }
         WaitEventIr::Effect {
             actor,
@@ -1110,59 +1154,63 @@ fn emit_rust_wait(out: &mut String, viewer: &str, event: &WaitEventIr, timeout_m
             } else {
                 "wait_for_effect_end"
             };
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    s.{method}({a}, effect({effect_key:?}), {});",
                 rust_ms(timeout_ms)
-            );
+            )
+            .expect("write to String");
         }
         WaitEventIr::Death { actor } => {
             let a = sanitize_ident(actor);
-            let _ = writeln!(out, "    s.wait_for_death({a}, {});", rust_ms(timeout_ms));
+            writeln!(out, "    s.wait_for_death({a}, {});", rust_ms(timeout_ms))
+                .expect("write to String");
         }
         WaitEventIr::CastComplete { actor, ability_key } => {
             let a = sanitize_ident(actor);
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    s.wait_until({}, \"cast {ability_key}\", |srv| srv.observe({a}).ability(ability({ability_key:?})).cooldown.value() > 0.ms());",
                 rust_ms(timeout_ms)
-            );
+            ).expect("write to String");
         }
         WaitEventIr::ItemUsed { actor, item_key } => {
             let a = sanitize_ident(actor);
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    s.wait_until({}, \"item {item_key}\", |srv| !srv.observe({a}).item({item_key:?}).has.value() || srv.observe({a}).item({item_key:?}).cooldown.value() > 0.ms());",
                 rust_ms(timeout_ms)
-            );
+            ).expect("write to String");
         }
         WaitEventIr::HealthDecreased {
             actor,
             from_checkpoint,
         } => {
             let (actor, checkpoint) = (sanitize_ident(actor), sanitize_ident(from_checkpoint));
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    s.wait_health_decrease({actor}, hp_{checkpoint}_{actor}.clone());"
-            );
+            )
+            .expect("write to String");
         }
         WaitEventIr::RuneGone { rune } => {
             let r = sanitize_ident(rune);
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    s.wait_rune_gone({viewer}, {r}, {});",
                 rust_ms(timeout_ms)
-            );
+            )
+            .expect("write to String");
         }
         WaitEventIr::Arrived { actor, pos, radius } => {
             let a = sanitize_ident(actor);
             let r = radius.ceil().max(1.0) as i32;
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    s.wait_until({}, \"arrived\", |srv| srv.observe({a}).pos.value().within({}, fixed!({r})));",
                 rust_ms(timeout_ms),
                 rust_vec2(*pos)
-            );
+            ).expect("write to String");
         }
     }
 }
@@ -1180,50 +1228,53 @@ fn emit_rust_assertion(out: &mut String, viewer: &str, a: &AssertionIr) {
     let source = a.derivation.as_deref().unwrap_or(&a.id);
     match &a.kind {
         AssertionKind::HealthFractionEq { expected } => {
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    s.observe({var}).health_fraction{bug}.assert_eq({});",
                 rust_fixed(*expected)
-            );
+            )
+            .expect("write to String");
         }
         AssertionKind::HealthFractionRange { min, max } => {
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    s.observe({var}).health_fraction{bug}.assert_in(dotaoss_testkit::Interval::data({source:?}, {}..={}));",
                 rust_fixed(*min),
                 rust_fixed(*max)
-            );
+            ).expect("write to String");
         }
         AssertionKind::HpEq { expected } => {
-            let _ = writeln!(out, "    s.observe({var}).hp{bug}.assert_eq({expected});");
+            writeln!(out, "    s.observe({var}).hp{bug}.assert_eq({expected});")
+                .expect("write to String");
         }
         AssertionKind::HpRange { min, max } => {
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    s.observe({var}).hp{bug}.assert_in(dotaoss_testkit::Interval::data({source:?}, {min}..={max}));"
-            );
+            ).expect("write to String");
         }
         AssertionKind::MaxHpRange { min, max } => {
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    s.observe({var}).max_hp{bug}.assert_in(dotaoss_testkit::Interval::data({source:?}, {min}..={max}));"
-            );
+            ).expect("write to String");
         }
         AssertionKind::MaxManaRange { min, max } => {
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    s.observe({var}).max_mana{bug}.assert_in(dotaoss_testkit::Interval::data({source:?}, {min}..={max}));"
-            );
+            ).expect("write to String");
         }
         AssertionKind::HpDeltaEq {
             from_checkpoint,
             expected,
         } => {
             let fc = sanitize_ident(from_checkpoint);
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    (s.observe({var}).hp - hp_{fc}_{var}.clone()){bug}.assert_eq({expected});"
-            );
+            )
+            .expect("write to String");
         }
         AssertionKind::HpDeltaRange {
             from_checkpoint,
@@ -1231,19 +1282,20 @@ fn emit_rust_assertion(out: &mut String, viewer: &str, a: &AssertionIr) {
             max,
         } => {
             let fc = sanitize_ident(from_checkpoint);
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    (s.observe({var}).hp - hp_{fc}_{var}.clone()){bug}.assert_in(dotaoss_testkit::Interval::data({source:?}, {min}..={max}));"
-            );
+            ).expect("write to String");
         }
         AssertionKind::ManaEq { expected } => {
-            let _ = writeln!(out, "    s.observe({var}).mana{bug}.assert_eq({expected});");
+            writeln!(out, "    s.observe({var}).mana{bug}.assert_eq({expected});")
+                .expect("write to String");
         }
         AssertionKind::ManaRange { min, max } => {
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    s.observe({var}).mana{bug}.assert_in(dotaoss_testkit::Interval::data({source:?}, {min}..={max}));"
-            );
+            ).expect("write to String");
         }
         AssertionKind::Alive { expected } => {
             let method = if *expected {
@@ -1251,33 +1303,35 @@ fn emit_rust_assertion(out: &mut String, viewer: &str, a: &AssertionIr) {
             } else {
                 "assert_false"
             };
-            let _ = writeln!(out, "    s.observe({var}).alive{bug}.{method}();");
+            writeln!(out, "    s.observe({var}).alive{bug}.{method}();").expect("write to String");
         }
         AssertionKind::PositionOutside { center, radius } => {
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    s.observe({var}).pos{bug}.assert_outside(Vec2 {{ x: {}, y: {} }}, {});",
                 rust_fixed(center.x),
                 rust_fixed(center.y),
                 rust_fixed(*radius)
-            );
+            )
+            .expect("write to String");
         }
         AssertionKind::PosEq { expected } => {
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    s.observe({var}).pos{bug}.assert_eq(Vec2 {{ x: {}, y: {} }});",
                 rust_fixed(expected.x),
                 rust_fixed(expected.y)
-            );
+            )
+            .expect("write to String");
         }
         AssertionKind::PosWithin { center, radius } => {
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    s.observe({var}).pos{bug}.assert_within(Vec2 {{ x: {}, y: {} }}, dotaoss_testkit::Interval::data({source:?}, fixed!(0)..={}));",
                 rust_fixed(center.x),
                 rust_fixed(center.y),
                 rust_fixed(*radius)
-            );
+            ).expect("write to String");
         }
         AssertionKind::StatusFlag { flag, expected } => {
             let field = status_field_name(*flag);
@@ -1286,7 +1340,8 @@ fn emit_rust_assertion(out: &mut String, viewer: &str, a: &AssertionIr) {
             } else {
                 "assert_false"
             };
-            let _ = writeln!(out, "    s.observe({var}).{field}{bug}.{method}();");
+            writeln!(out, "    s.observe({var}).{field}{bug}.{method}();")
+                .expect("write to String");
         }
         AssertionKind::HasEffect {
             effect_key,
@@ -1297,71 +1352,74 @@ fn emit_rust_assertion(out: &mut String, viewer: &str, a: &AssertionIr) {
             } else {
                 "assert_false"
             };
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    s.observe({var}).has_effect(effect({effect_key:?})){bug}.{method}();"
-            );
+            )
+            .expect("write to String");
         }
         AssertionKind::AbilityCooldownEq {
             ability_key,
             expected,
         } => {
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    s.observe({var}).ability(ability({ability_key:?})).cooldown{bug}.assert_eq({});",
                 rust_secs(expected.as_secs_f64())
-            );
+            ).expect("write to String");
         }
         AssertionKind::AbilityCooldownRange {
             ability_key,
             min,
             max,
         } => {
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    s.observe({var}).ability(ability({ability_key:?})).cooldown{bug}.assert_in(dotaoss_testkit::Interval::data({source:?}, {}..={}));",
                 rust_secs(min.as_secs_f64()),
                 rust_secs(max.as_secs_f64())
-            );
+            ).expect("write to String");
         }
         AssertionKind::AbilityChargesEq {
             ability_key,
             expected,
         } => {
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    s.observe({var}).ability(ability({ability_key:?})).charges{bug}.assert_eq({expected});"
-            );
+            ).expect("write to String");
         }
         AssertionKind::AbilityLevelEq {
             ability_key,
             expected,
         } => {
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    s.observe({var}).ability(ability({ability_key:?})).level{bug}.assert_eq({expected});"
-            );
+            ).expect("write to String");
         }
         AssertionKind::ItemCooldownEq { item_key, expected } => {
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    s.observe({var}).item({item_key:?}).cooldown{bug}.assert_eq({});",
                 rust_secs(expected.as_secs_f64())
-            );
+            )
+            .expect("write to String");
         }
         AssertionKind::ItemCooldownRange { item_key, min, max } => {
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    s.observe({var}).item({item_key:?}).cooldown{bug}.assert_in(dotaoss_testkit::Interval::data({source:?}, {}..={}));",
                 rust_secs(min.as_secs_f64()),
                 rust_secs(max.as_secs_f64())
-            );
+            ).expect("write to String");
         }
         AssertionKind::ItemChargesEq { item_key, expected } => {
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    s.observe({var}).item({item_key:?}).charges{bug}.assert_eq({expected});"
-            );
+            )
+            .expect("write to String");
         }
         AssertionKind::HasItem { item_key, expected } => {
             let method = if *expected {
@@ -1369,52 +1427,56 @@ fn emit_rust_assertion(out: &mut String, viewer: &str, a: &AssertionIr) {
             } else {
                 "assert_false"
             };
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    s.observe({var}).item({item_key:?}).has{bug}.{method}();"
-            );
+            )
+            .expect("write to String");
         }
         AssertionKind::ArmorEq { expected } => {
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    s.observe({var}).armor{bug}.assert_eq({});",
                 rust_fixed(*expected)
-            );
+            )
+            .expect("write to String");
         }
         AssertionKind::ArmorRange { min, max } => {
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    s.observe({var}).armor{bug}.assert_in(dotaoss_testkit::Interval::data({source:?}, {}..={}));",
                 rust_fixed(*min),
                 rust_fixed(*max)
-            );
+            ).expect("write to String");
         }
         AssertionKind::MoveSpeedEq { expected } => {
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    s.observe({var}).move_speed{bug}.assert_eq({});",
                 rust_fixed(*expected)
-            );
+            )
+            .expect("write to String");
         }
         AssertionKind::MoveSpeedRange { min, max } => {
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    s.observe({var}).move_speed{bug}.assert_in(dotaoss_testkit::Interval::data({source:?}, {}..={}));",
                 rust_fixed(*min),
                 rust_fixed(*max)
-            );
+            ).expect("write to String");
         }
         AssertionKind::AttackDamageEq { expected } => {
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    s.observe({var}).attack_damage{bug}.assert_eq({expected});"
-            );
+            )
+            .expect("write to String");
         }
         AssertionKind::AttackDamageRange { min, max } => {
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    s.observe({var}).attack_damage{bug}.assert_in(dotaoss_testkit::Interval::data({source:?}, {min}..={max}));"
-            );
+            ).expect("write to String");
         }
         AssertionKind::DamageTakenEq {
             window,
@@ -1424,7 +1486,7 @@ fn emit_rust_assertion(out: &mut String, viewer: &str, a: &AssertionIr) {
         } => {
             let chain =
                 rust_damage_chain(&var, window.as_deref(), *damage_kind, inflictor.as_deref());
-            let _ = writeln!(out, "    {chain}{bug}.assert_eq({expected});");
+            writeln!(out, "    {chain}{bug}.assert_eq({expected});").expect("write to String");
         }
         AssertionKind::DamageTakenRange {
             window,
@@ -1435,39 +1497,42 @@ fn emit_rust_assertion(out: &mut String, viewer: &str, a: &AssertionIr) {
         } => {
             let chain =
                 rust_damage_chain(&var, window.as_deref(), *damage_kind, inflictor.as_deref());
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    {chain}{bug}.assert_in(dotaoss_testkit::Interval::data({source:?}, {min}..={max}));"
-            );
+            ).expect("write to String");
         }
         AssertionKind::OrderRejected { .. } => {}
         AssertionKind::XpEq { expected } => {
-            let _ = writeln!(out, "    s.observe({var}).xp{bug}.assert_eq({expected});");
+            writeln!(out, "    s.observe({var}).xp{bug}.assert_eq({expected});")
+                .expect("write to String");
         }
         AssertionKind::XpRange { min, max } => {
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    s.observe({var}).xp{bug}.assert_in(dotaoss_testkit::Interval::data({source:?}, {min}..={max}));"
-            );
+            ).expect("write to String");
         }
         AssertionKind::XpDeltaEq {
             from_checkpoint,
             expected,
         } => {
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    // XP delta from {from_checkpoint}: expected {expected}"
-            );
+            )
+            .expect("write to String");
         }
         AssertionKind::XpDeltaRange {
             from_checkpoint,
             min,
             max,
         } => {
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    // XP delta from {from_checkpoint}: expected {min}..={max}"
-            );
+            )
+            .expect("write to String");
         }
         AssertionKind::AbilityOn {
             ability_key,
@@ -1478,10 +1543,11 @@ fn emit_rust_assertion(out: &mut String, viewer: &str, a: &AssertionIr) {
             } else {
                 "assert_false"
             };
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    s.observe({var}).ability(ability({ability_key:?})).on{bug}.{m}();"
-            );
+            )
+            .expect("write to String");
         }
         AssertionKind::RuneExists { expected } => {
             let m = if *expected {
@@ -1489,10 +1555,11 @@ fn emit_rust_assertion(out: &mut String, viewer: &str, a: &AssertionIr) {
             } else {
                 "assert_false"
             };
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    s.observe_rune_exists({viewer}, {var}){bug}.{m}();"
-            );
+            )
+            .expect("write to String");
         }
     }
 }

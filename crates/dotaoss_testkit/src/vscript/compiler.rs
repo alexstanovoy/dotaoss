@@ -344,24 +344,25 @@ fn lua_vec(pos: Pos2) -> String {
 }
 
 fn emit_header(out: &mut String, scenario: &ScenarioIr) {
-    let _ = writeln!(out, "-- Auto-generated Dota 7.42a VScript oracle scenario");
-    let _ = writeln!(out, "-- Scenario: {}", scenario.name);
+    writeln!(out, "-- Auto-generated Dota 7.42a VScript oracle scenario").expect("write to String");
+    writeln!(out, "-- Scenario: {}", scenario.name).expect("write to String");
     if let Some(src) = &scenario.source {
-        let _ = writeln!(out, "-- Source: {src}");
+        writeln!(out, "-- Source: {src}").expect("write to String");
     }
-    let _ = writeln!(
+    writeln!(
         out,
         "-- Schema v{} | Heroes: {} | Steps: {} | Assertions: {}",
         scenario.schema_version,
         scenario.setup.heroes.len(),
         scenario.steps.len(),
         scenario.assertion_count()
-    );
-    let _ = writeln!(out);
+    )
+    .expect("write to String");
+    writeln!(out).expect("write to String");
 }
 
 fn emit_runtime_helpers(out: &mut String) {
-    let _ = writeln!(out, "local MAP_HALF = {MAP_HALF:.1}");
+    writeln!(out, "local MAP_HALF = {MAP_HALF:.1}").expect("write to String");
     out.push_str(
         r#"
 local function json_escape(s)
@@ -612,65 +613,69 @@ const SETUP_SETTLE_TICKS: u32 = 1;
 
 fn emit_scenario_body(out: &mut String, scenario: &ScenarioIr, options: &VscriptOptions) {
     let sc_name = lua_str(&scenario.name);
-    let _ = writeln!(out, "local function run_scenario(on_done)");
-    let _ = writeln!(out, "  local scenario_name = {sc_name}");
-    let _ = writeln!(out, "  local actors = {{}}");
-    let _ = writeln!(out, "  local spawned = {{}}");
-    let _ = writeln!(out, "  local temp_trees = {{}}");
-    let _ = writeln!(out, "  local damage_taken = {{}}");
-    let _ = writeln!(out, "  local damage_taken_by_infl = {{}}");
-    let _ = writeln!(out, "  local damage_windows = {{}}");
-    let _ = writeln!(out, "  local damage_windows_by_infl = {{}}");
-    let _ = writeln!(out, "  local checkpoint_hp = {{}}");
-    let _ = writeln!(out, "  local checkpoint_xp = {{}}");
-    let _ = writeln!(out, "  local last_order_rejected = {{}}");
-    let _ = writeln!(out, "  local pending_order_checks = {{}}");
-    let _ = writeln!(out, "  local damage_hits = {{}}");
-    let _ = writeln!(out, "  local damage_hits_by_infl = {{}}");
-    let _ = writeln!(out, "  local damage_windows_hits = {{}}");
-    let _ = writeln!(out, "  local damage_windows_hits_by_infl = {{}}");
-    let _ = writeln!(out, "  local pre_cast_snap = {{}}");
-    let _ = writeln!(out, "  local pre_item_snap = {{}}");
-    let _ = writeln!(out, "  local pre_dmg_snap = nil");
-    let _ = writeln!(out, "  local pre_dmg_infl_snap = nil");
-    let _ = writeln!(out, "  local function snap_pre_order_dmg()");
-    let _ = writeln!(
+    writeln!(out, "local function run_scenario(on_done)").expect("write to String");
+    writeln!(out, "  local scenario_name = {sc_name}").expect("write to String");
+    writeln!(out, "  local actors = {{}}").expect("write to String");
+    writeln!(out, "  local spawned = {{}}").expect("write to String");
+    writeln!(out, "  local temp_trees = {{}}").expect("write to String");
+    writeln!(out, "  local damage_taken = {{}}").expect("write to String");
+    writeln!(out, "  local damage_taken_by_infl = {{}}").expect("write to String");
+    writeln!(out, "  local damage_windows = {{}}").expect("write to String");
+    writeln!(out, "  local damage_windows_by_infl = {{}}").expect("write to String");
+    writeln!(out, "  local checkpoint_hp = {{}}").expect("write to String");
+    writeln!(out, "  local checkpoint_xp = {{}}").expect("write to String");
+    writeln!(out, "  local last_order_rejected = {{}}").expect("write to String");
+    writeln!(out, "  local pending_order_checks = {{}}").expect("write to String");
+    writeln!(out, "  local damage_hits = {{}}").expect("write to String");
+    writeln!(out, "  local damage_hits_by_infl = {{}}").expect("write to String");
+    writeln!(out, "  local damage_windows_hits = {{}}").expect("write to String");
+    writeln!(out, "  local damage_windows_hits_by_infl = {{}}").expect("write to String");
+    writeln!(out, "  local pre_cast_snap = {{}}").expect("write to String");
+    writeln!(out, "  local pre_item_snap = {{}}").expect("write to String");
+    writeln!(out, "  local pre_dmg_snap = nil").expect("write to String");
+    writeln!(out, "  local pre_dmg_infl_snap = nil").expect("write to String");
+    writeln!(out, "  local function snap_pre_order_dmg()").expect("write to String");
+    writeln!(
         out,
         "    local dt = {{}}; for k, v in pairs(damage_taken) do dt[k] = v end"
-    );
-    let _ = writeln!(
+    )
+    .expect("write to String");
+    writeln!(
         out,
         "    local di = {{}}; for k, m in pairs(damage_taken_by_infl) do local c = {{}}; for ik, iv in pairs(m) do c[ik] = iv end; di[k] = c end"
-    );
-    let _ = writeln!(out, "    pre_dmg_snap = dt; pre_dmg_infl_snap = di");
-    let _ = writeln!(out, "  end");
-    let _ = writeln!(out, "  local ent_to_actor = {{}}");
-    let _ = writeln!(
+    ).expect("write to String");
+    writeln!(out, "    pre_dmg_snap = dt; pre_dmg_infl_snap = di").expect("write to String");
+    writeln!(out, "  end").expect("write to String");
+    writeln!(out, "  local ent_to_actor = {{}}").expect("write to String");
+    writeln!(
         out,
         "  local expected_checks = {}",
         scenario.assertion_count()
-    );
-    let _ = writeln!(out, "  local raw_read_count = {}", scenario.raw_reads.len());
-    let _ = writeln!(out, "  local assertions_total = 0");
-    let _ = writeln!(out, "  local assertions_passed = 0");
-    let _ = writeln!(out, "  local assertions_failed = 0");
-    let _ = writeln!(out, "  local assertions_xfail = 0");
-    let _ = writeln!(out, "  local assertions_xpass = 0");
+    )
+    .expect("write to String");
+    writeln!(out, "  local raw_read_count = {}", scenario.raw_reads.len())
+        .expect("write to String");
+    writeln!(out, "  local assertions_total = 0").expect("write to String");
+    writeln!(out, "  local assertions_passed = 0").expect("write to String");
+    writeln!(out, "  local assertions_failed = 0").expect("write to String");
+    writeln!(out, "  local assertions_xfail = 0").expect("write to String");
+    writeln!(out, "  local assertions_xpass = 0").expect("write to String");
     if let Some(bug) = &scenario.expected_dota_bug {
-        let _ = writeln!(
+        writeln!(
             out,
             "  local scenario_dota_bug = {{ id = {}, reason = {} }}",
             lua_str(&bug.id),
             lua_str(&bug.reason)
-        );
+        )
+        .expect("write to String");
     } else {
-        let _ = writeln!(out, "  local scenario_dota_bug = nil");
+        writeln!(out, "  local scenario_dota_bug = nil").expect("write to String");
     }
-    let _ = writeln!(out, "  local fatal_error = nil");
+    writeln!(out, "  local fatal_error = nil").expect("write to String");
     let hz = dotaoss_proto::TickRate::DOTA.per_second();
-    let _ = writeln!(out, "  local tick_duration = 1.0 / {hz}.0");
-    let _ = writeln!(out, "  local current_tick = 0");
-    let _ = writeln!(out, "  local anchor = {}", lua_vec(scenario.setup.anchor));
+    writeln!(out, "  local tick_duration = 1.0 / {hz}.0").expect("write to String");
+    writeln!(out, "  local current_tick = 0").expect("write to String");
+    writeln!(out, "  local anchor = {}", lua_vec(scenario.setup.anchor)).expect("write to String");
 
     // Snapshot pre-existing entities around arena so cleanup only removes entities spawned during this scenario.
     out.push_str(
@@ -870,36 +875,41 @@ fn emit_scenario_body(out: &mut String, scenario: &ScenarioIr, options: &Vscript
     // and a thinker that thinks before the units lands every order in the same tick of the
     // units' movement in every run. A thinker given a higher index (an index an earlier case
     // freed is reused) is reported, the run's timing may then be a tick off.
-    let _ = writeln!(
+    writeln!(
         out,
         "  local thinker = SpawnEntityFromTableSynchronous(\"info_target\", {{targetname = \"oracle_thinker\"}})"
-    );
-    let _ = writeln!(out, "  local setup_ok, setup_err = pcall(function()");
-    let _ = writeln!(
+    ).expect("write to String");
+    writeln!(out, "  local setup_ok, setup_err = pcall(function()").expect("write to String");
+    writeln!(
         out,
         "    if GridNav and GridNav.RegrowAllTrees then GridNav:RegrowAllTrees() end"
-    );
+    )
+    .expect("write to String");
     if scenario.setup.heroes.iter().any(|h| h.no_auto_attack) {
-        let _ = writeln!(
+        writeln!(
             out,
             "    Convars:SetInt(\"dota_player_units_auto_attack_mode\", 0)"
-        );
-        let _ = writeln!(
+        )
+        .expect("write to String");
+        writeln!(
             out,
             "    Convars:SetInt(\"dota_player_units_auto_attack_after_spell\", 0)"
-        );
+        )
+        .expect("write to String");
     }
     if scenario.setup.all_vision {
         let dur_secs = (scenario.total_ticks() / u32::from(hz)).max(1) + 30;
         let r = options.vision_radius;
-        let _ = writeln!(
+        writeln!(
             out,
             "    AddFOWViewer(DOTA_TEAM_GOODGUYS, anchor, {r}, {dur_secs}, false)"
-        );
-        let _ = writeln!(
+        )
+        .expect("write to String");
+        writeln!(
             out,
             "    AddFOWViewer(DOTA_TEAM_BADGUYS, anchor, {r}, {dur_secs}, false)"
-        );
+        )
+        .expect("write to String");
     }
     // Unconditionally reset time of day (day = 0.25 unless night == Some(true)) so prior
     // night cases in a batch never bleed into later daytime scenarios.
@@ -908,7 +918,7 @@ fn emit_scenario_body(out: &mut String, scenario: &ScenarioIr, options: &Vscript
     } else {
         "0.25"
     };
-    let _ = writeln!(out, "    GameRules:SetTimeOfDay({tod})");
+    writeln!(out, "    GameRules:SetTimeOfDay({tod})").expect("write to String");
     let mut rad_slot = 0usize;
     let mut dire_slot = 0usize;
     for hero in &scenario.setup.heroes {
@@ -933,14 +943,14 @@ fn emit_scenario_body(out: &mut String, scenario: &ScenarioIr, options: &Vscript
         emit_unit_setup(out, unit, "    ");
     }
     for tree in &scenario.setup.trees {
-        let _ = writeln!(
+        writeln!(
             out,
             "    do local t = CreateTempTree({}, {:.2}); if t then temp_trees[#temp_trees + 1] = t end end",
             lua_vec(tree.pos),
             tree.duration_secs.max(1.0)
-        );
+        ).expect("write to String");
     }
-    let _ = writeln!(out, "  end)");
+    writeln!(out, "  end)").expect("write to String");
     out.push_str(
         r#"  if not setup_ok then
     fatal_error = "setup: " .. tostring(setup_err)
@@ -958,21 +968,23 @@ fn emit_scenario_body(out: &mut String, scenario: &ScenarioIr, options: &Vscript
     );
 
     // Compile scenario steps into a causal event-driven step machine (zero fixed magic padding).
-    let _ = writeln!(out, "  local steps = {{}}");
+    writeln!(out, "  local steps = {{}}").expect("write to String");
     // Dota 7.42a loses the first tick of an order given on the first frame after a unit is
     // created (a walk ends one tick short): one tick passes between setup and the first step.
-    let _ = writeln!(
+    writeln!(
         out,
         "  steps[#steps + 1] = {{ kind = \"advance\", ticks = {SETUP_SETTLE_TICKS} }}"
-    );
+    )
+    .expect("write to String");
     for step in &scenario.steps {
         match step {
             StepIr::AdvanceTicks { ticks } => {
                 if *ticks > 0 {
-                    let _ = writeln!(
+                    writeln!(
                         out,
                         "  steps[#steps + 1] = {{ kind = \"advance\", ticks = {ticks} }}"
-                    );
+                    )
+                    .expect("write to String");
                 }
             }
             StepIr::WaitUntil { event, max_ticks } => {
@@ -983,28 +995,31 @@ fn emit_scenario_body(out: &mut String, scenario: &ScenarioIr, options: &Vscript
                 order,
                 expect_rejected,
             } => {
-                let _ = writeln!(
+                writeln!(
                     out,
                     "  steps[#steps + 1] = {{ kind = \"exec\", fn = function()"
-                );
+                )
+                .expect("write to String");
                 emit_order(out, actor, order, *expect_rejected, options.comments);
-                let _ = writeln!(out, "  end }}");
+                writeln!(out, "  end }}").expect("write to String");
             }
             StepIr::Cheat { op } => {
-                let _ = writeln!(
+                writeln!(
                     out,
                     "  steps[#steps + 1] = {{ kind = \"exec\", fn = function()"
-                );
+                )
+                .expect("write to String");
                 emit_cheat(out, op, options.comments);
-                let _ = writeln!(out, "  end }}");
+                writeln!(out, "  end }}").expect("write to String");
             }
             StepIr::Checkpoint(cp) => {
-                let _ = writeln!(
+                writeln!(
                     out,
                     "  steps[#steps + 1] = {{ kind = \"exec\", fn = function()"
-                );
+                )
+                .expect("write to String");
                 emit_checkpoint(out, cp, options.comments);
-                let _ = writeln!(out, "  end }}");
+                writeln!(out, "  end }}").expect("write to String");
             }
             StepIr::BindSummon {
                 actor,
@@ -1022,11 +1037,12 @@ fn emit_scenario_body(out: &mut String, scenario: &ScenarioIr, options: &Vscript
         }
     }
     if options.settle_ticks > 0 {
-        let _ = writeln!(
+        writeln!(
             out,
             "  steps[#steps + 1] = {{ kind = \"advance\", ticks = {} }}",
             options.settle_ticks
-        );
+        )
+        .expect("write to String");
     }
 
     out.push_str(
@@ -1148,40 +1164,43 @@ end
 fn emit_summon_binding(out: &mut String, actor: &str, owner: &str, unit_key: &str, ordinal: u8) {
     let (actor, owner, key) = (lua_str(actor), lua_str(owner), lua_str(unit_key));
     let index = u16::from(ordinal) + 1;
-    let _ = writeln!(
+    writeln!(
         out,
         "  steps[#steps + 1] = {{ kind = \"wait\", max_ticks = 90,"
-    );
-    let _ = writeln!(out, "    done = function(ctx)");
-    let _ = writeln!(out, "      local owner = actors[{owner}]");
-    let _ = writeln!(out, "      local matches = {{}}");
-    let _ = writeln!(
+    )
+    .expect("write to String");
+    writeln!(out, "    done = function(ctx)").expect("write to String");
+    writeln!(out, "      local owner = actors[{owner}]").expect("write to String");
+    writeln!(out, "      local matches = {{}}").expect("write to String");
+    writeln!(
         out,
         "      for _, u in ipairs(FindUnitsInRadius(owner:GetTeamNumber(), owner:GetAbsOrigin(), nil, FIND_UNITS_EVERYWHERE, DOTA_UNIT_TARGET_TEAM_FRIENDLY, DOTA_UNIT_TARGET_ALL, DOTA_UNIT_TARGET_FLAG_INVULNERABLE + DOTA_UNIT_TARGET_FLAG_OUT_OF_WORLD, FIND_ANY_ORDER, false)) do"
-    );
-    let _ = writeln!(
+    ).expect("write to String");
+    writeln!(
         out,
         "        if u ~= owner and u:GetUnitName() == {key} and (u:GetOwnerEntity() == owner or u:GetPlayerOwnerID() == owner:GetPlayerOwnerID()) then matches[#matches + 1] = u end"
-    );
-    let _ = writeln!(out, "      end");
-    let _ = writeln!(
+    ).expect("write to String");
+    writeln!(out, "      end").expect("write to String");
+    writeln!(
         out,
         "      table.sort(matches, function(a, b) return a:entindex() < b:entindex() end)"
-    );
-    let _ = writeln!(
+    )
+    .expect("write to String");
+    writeln!(
         out,
         "      local u = matches[{index}]; if not safe_alive(u) then return false end"
-    );
-    let _ = writeln!(
+    )
+    .expect("write to String");
+    writeln!(
         out,
         "      actors[{actor}] = u; ent_to_actor[u:entindex()] = {actor}; damage_taken[{actor}] = 0; spawned[#spawned + 1] = u"
-    );
-    let _ = writeln!(out, "      return true");
-    let _ = writeln!(out, "    end }}");
-    let _ = writeln!(
+    ).expect("write to String");
+    writeln!(out, "      return true").expect("write to String");
+    writeln!(out, "    end }}").expect("write to String");
+    writeln!(
         out,
         "  steps[#steps + 1] = {{ kind = \"exec\", fn = function() if not safe_alive(actors[{actor}]) then error(\"owned summon binding failed: \" .. {key}) end end }}"
-    );
+    ).expect("write to String");
 }
 
 /// Binds the `ordinal`-th (by entity index) live illusion of `owner`'s hero, waiting up to 30
@@ -1189,69 +1208,76 @@ fn emit_summon_binding(out: &mut String, actor: &str, owner: &str, unit_key: &st
 fn emit_illusion_binding(out: &mut String, actor: &str, owner: &str, ordinal: u8) {
     let (actor, owner) = (lua_str(actor), lua_str(owner));
     let index = u16::from(ordinal) + 1;
-    let _ = writeln!(
+    writeln!(
         out,
         "  steps[#steps + 1] = {{ kind = \"wait\", max_ticks = 30,"
-    );
-    let _ = writeln!(out, "    done = function(ctx)");
-    let _ = writeln!(out, "      local owner = actors[{owner}]");
-    let _ = writeln!(out, "      local matches = {{}}");
-    let _ = writeln!(
+    )
+    .expect("write to String");
+    writeln!(out, "    done = function(ctx)").expect("write to String");
+    writeln!(out, "      local owner = actors[{owner}]").expect("write to String");
+    writeln!(out, "      local matches = {{}}").expect("write to String");
+    writeln!(
         out,
         "      for _, u in ipairs(FindUnitsInRadius(owner:GetTeamNumber(), owner:GetAbsOrigin(), nil, FIND_UNITS_EVERYWHERE, DOTA_UNIT_TARGET_TEAM_FRIENDLY, DOTA_UNIT_TARGET_ALL, DOTA_UNIT_TARGET_FLAG_INVULNERABLE + DOTA_UNIT_TARGET_FLAG_OUT_OF_WORLD, FIND_ANY_ORDER, false)) do"
-    );
-    let _ = writeln!(
+    ).expect("write to String");
+    writeln!(
         out,
         "        if u ~= owner and u:IsIllusion() and u:GetUnitName() == owner:GetUnitName() and u:GetPlayerOwnerID() == owner:GetPlayerOwnerID() then matches[#matches + 1] = u end"
-    );
-    let _ = writeln!(out, "      end");
-    let _ = writeln!(
+    ).expect("write to String");
+    writeln!(out, "      end").expect("write to String");
+    writeln!(
         out,
         "      table.sort(matches, function(a, b) return a:entindex() < b:entindex() end)"
-    );
-    let _ = writeln!(
+    )
+    .expect("write to String");
+    writeln!(
         out,
         "      local u = matches[{index}]; if not safe_alive(u) then return false end"
-    );
-    let _ = writeln!(
+    )
+    .expect("write to String");
+    writeln!(
         out,
         "      actors[{actor}] = u; ent_to_actor[u:entindex()] = {actor}; damage_taken[{actor}] = 0; spawned[#spawned + 1] = u"
-    );
-    let _ = writeln!(out, "      return true");
-    let _ = writeln!(out, "    end }}");
-    let _ = writeln!(
+    ).expect("write to String");
+    writeln!(out, "      return true").expect("write to String");
+    writeln!(out, "    end }}").expect("write to String");
+    writeln!(
         out,
         "  steps[#steps + 1] = {{ kind = \"exec\", fn = function() if not safe_alive(actors[{actor}]) then error(\"illusion binding failed\") end end }}"
-    );
+    ).expect("write to String");
 }
 
 fn emit_courier_binding(out: &mut String, actor: &str, owner: &str) {
     let (actor, owner) = (lua_str(actor), lua_str(owner));
-    let _ = writeln!(
+    writeln!(
         out,
         "  steps[#steps + 1] = {{ kind = \"exec\", fn = function()"
-    );
-    let _ = writeln!(out, "    local owner = actors[{owner}]");
-    let _ = writeln!(
+    )
+    .expect("write to String");
+    writeln!(out, "    local owner = actors[{owner}]").expect("write to String");
+    writeln!(
         out,
         "    if not safe_valid(owner) then error(\"courier owner missing\") end"
-    );
-    let _ = writeln!(out, "    local pid = owner:GetPlayerOwnerID()");
-    let _ = writeln!(out, "    local ctrl = owner:GetPlayerOwner()");
-    let _ = writeln!(
+    )
+    .expect("write to String");
+    writeln!(out, "    local pid = owner:GetPlayerOwnerID()").expect("write to String");
+    writeln!(out, "    local ctrl = owner:GetPlayerOwner()").expect("write to String");
+    writeln!(
         out,
         "    local c = ctrl and ctrl:SpawnCourierAtPosition(owner:GetAbsOrigin()) or nil"
-    );
-    let _ = writeln!(
+    )
+    .expect("write to String");
+    writeln!(
         out,
         "    if not safe_valid(c) then error(\"courier spawn failed\") end"
-    );
-    let _ = writeln!(out, "    c:SetControllableByPlayer(pid, true)");
-    let _ = writeln!(
+    )
+    .expect("write to String");
+    writeln!(out, "    c:SetControllableByPlayer(pid, true)").expect("write to String");
+    writeln!(
         out,
         "    actors[{actor}] = c; ent_to_actor[c:entindex()] = {actor}; damage_taken[{actor}] = 0; spawned[#spawned + 1] = c"
-    );
-    let _ = writeln!(out, "  end }}");
+    ).expect("write to String");
+    writeln!(out, "  end }}").expect("write to String");
 }
 
 fn lua_rune_const(kind: &str) -> &'static str {
@@ -1271,51 +1297,54 @@ fn lua_rune_const(kind: &str) -> &'static str {
 
 fn emit_wait_step(out: &mut String, event: &WaitEventIr, max_ticks: u32, comments: bool) {
     if comments {
-        let _ = writeln!(out, "  -- Causal wait (max {max_ticks}t): {event:?}");
+        writeln!(out, "  -- Causal wait (max {max_ticks}t): {event:?}").expect("write to String");
     }
-    let _ = writeln!(
+    writeln!(
         out,
         "  steps[#steps + 1] = {{ kind = \"wait\", max_ticks = {max_ticks},"
-    );
+    )
+    .expect("write to String");
     match event {
         WaitEventIr::HealthDecreased {
             actor,
             from_checkpoint,
         } => {
             let (actor, checkpoint) = (lua_str(actor), lua_str(from_checkpoint));
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    done = function(ctx) local u = actors[{actor}]; local base = checkpoint_hp[{checkpoint}] and checkpoint_hp[{checkpoint}][{actor}]; if base == nil then error(\"missing HP snapshot\") end; return (safe_alive(u) and u:GetHealth() or 0) < base end,"
-            );
+            ).expect("write to String");
         }
         WaitEventIr::RuneGone { rune } => {
             let r = lua_str(rune);
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    done = function(ctx) return not safe_valid(actors[{r}]) end,"
-            );
+            )
+            .expect("write to String");
         }
         WaitEventIr::Damage { victim, inflictor } => {
             let v = lua_str(victim);
             if let Some(ik) = inflictor {
                 let ikl = lua_str(ik);
-                let _ = writeln!(
+                writeln!(
                     out,
                     "    init = function(ctx) if pre_dmg_infl_snap ~= nil then ctx.base = (pre_dmg_infl_snap[{v}] and pre_dmg_infl_snap[{v}][{ikl}]) or 0; pre_dmg_infl_snap = nil; pre_dmg_snap = nil else ctx.base = (damage_taken_by_infl[{v}] and damage_taken_by_infl[{v}][{ikl}]) or 0 end end,"
-                );
-                let _ = writeln!(
+                ).expect("write to String");
+                writeln!(
                     out,
                     "    done = function(ctx) local cur = (damage_taken_by_infl[{v}] and damage_taken_by_infl[{v}][{ikl}]) or 0; return cur > ctx.base end,"
-                );
+                ).expect("write to String");
             } else {
-                let _ = writeln!(
+                writeln!(
                     out,
                     "    init = function(ctx) if pre_dmg_snap ~= nil then ctx.base = pre_dmg_snap[{v}] or 0; pre_dmg_snap = nil; pre_dmg_infl_snap = nil else ctx.base = damage_taken[{v}] or 0 end end,"
-                );
-                let _ = writeln!(
+                ).expect("write to String");
+                writeln!(
                     out,
                     "    done = function(ctx) return (damage_taken[{v}] or 0) > ctx.base end,"
-                );
+                )
+                .expect("write to String");
             }
         }
         WaitEventIr::Status {
@@ -1326,10 +1355,10 @@ fn emit_wait_step(out: &mut String, event: &WaitEventIr, max_ticks: u32, comment
             let a = lua_str(actor);
             let expr = dota_status_expr(*flag);
             let exp = if *expected { "true" } else { "false" };
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    done = function() local u = actors[{a}]; local cur = (safe_alive(u) and ({expr})) and true or false; return cur == {exp} end,"
-            );
+            ).expect("write to String");
         }
         WaitEventIr::Effect {
             actor,
@@ -1339,53 +1368,54 @@ fn emit_wait_step(out: &mut String, event: &WaitEventIr, max_ticks: u32, comment
             let a = lua_str(actor);
             let ek = lua_str(effect_key);
             let exp = if *expected { "true" } else { "false" };
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    done = function() local u = actors[{a}]; local cur = (safe_alive(u) and u:HasModifier({ek})) and true or false; return cur == {exp} end,"
-            );
+            ).expect("write to String");
         }
         WaitEventIr::Death { actor } => {
             let a = lua_str(actor);
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    done = function() return not safe_alive(actors[{a}]) end,"
-            );
+            )
+            .expect("write to String");
         }
         WaitEventIr::CastComplete { actor, ability_key } => {
             let a = lua_str(actor);
             let ak = lua_str(ability_key);
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    init = function(ctx) local u = actors[{a}]; local ab = safe_valid(u) and u:FindAbilityByName({ak}) or nil; local sk = {a} .. \":\" .. {ak}; local sn = pre_cast_snap[sk]; pre_cast_snap[sk] = nil; ctx.base_cd = sn and sn.cd or (ab and ab:GetCooldownTimeRemaining() or 0); ctx.base_mana = sn and sn.mana or (safe_alive(u) and u:GetMana() or 0); ctx.saw_phase = false end,"
-            );
-            let _ = writeln!(
+            ).expect("write to String");
+            writeln!(
                 out,
                 "    done = function(ctx) local u = actors[{a}]; if not safe_valid(u) then return false end; local ab = u:FindAbilityByName({ak}); if not ab then return false end; if ab:IsInAbilityPhase() then ctx.saw_phase = true end; if ab:GetCooldownTimeRemaining() > ctx.base_cd + 0.05 then return true end; if ctx.saw_phase and not ab:IsInAbilityPhase() and not u:IsChanneling() then return true end; if u:GetMana() < ctx.base_mana - 1 then return true end; return false end,"
-            );
+            ).expect("write to String");
         }
         WaitEventIr::ItemUsed { actor, item_key } => {
             let a = lua_str(actor);
             let ik = lua_str(item_key);
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    init = function(ctx) local u = actors[{a}]; local it = find_item_by_name(u, {ik}); local sk = {a} .. \":\" .. {ik}; local sn = pre_item_snap[sk]; pre_item_snap[sk] = nil; if sn ~= nil then ctx.existed = sn.existed; ctx.base_cd = sn.cd; ctx.base_ch = sn.ch else ctx.existed = (it ~= nil); ctx.base_cd = it and it:GetCooldownTimeRemaining() or 0; ctx.base_ch = it and it:GetCurrentCharges() or 0 end end,"
-            );
-            let _ = writeln!(
+            ).expect("write to String");
+            writeln!(
                 out,
                 "    done = function(ctx) local u = actors[{a}]; if not safe_valid(u) then return false end; local it = find_item_by_name(u, {ik}); if ctx.existed and it == nil then return true end; if it and (it:GetCooldownTimeRemaining() > ctx.base_cd + 0.05 or it:GetCurrentCharges() < ctx.base_ch) then return true end; return false end,"
-            );
+            ).expect("write to String");
         }
         WaitEventIr::Arrived { actor, pos, radius } => {
             let a = lua_str(actor);
             let target = lua_vec(*pos);
             let r = *radius;
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    done = function() local u = actors[{a}]; if not safe_alive(u) then return false end; local d = u:GetAbsOrigin() - {target}; d.z = 0; return d:Length2D() <= {r:.3} end,"
-            );
+            ).expect("write to String");
         }
     }
-    let _ = writeln!(out, "  }}");
+    writeln!(out, "  }}").expect("write to String");
 }
 
 fn emit_hero_setup(out: &mut String, h: &HeroSetupIr, team_slot: usize, comments: bool) {
@@ -1394,71 +1424,76 @@ fn emit_hero_setup(out: &mut String, h: &HeroSetupIr, team_slot: usize, comments
     let team = dota_team_const(h.team);
     let pos = lua_vec(h.pos);
     if comments {
-        let _ = writeln!(
+        writeln!(
             out,
             "    -- Hero {} ({}, lvl {}, {:?})",
             h.id, h.hero_key, h.level, h.team
-        );
+        )
+        .expect("write to String");
     }
-    let _ = writeln!(out, "    do");
-    let _ = writeln!(out, "      local p = {pos}");
-    let _ = writeln!(
+    writeln!(out, "    do").expect("write to String");
+    writeln!(out, "      local p = {pos}").expect("write to String");
+    writeln!(
         out,
         "      local owner = ensure_seat_owner({team}, {team_slot})"
-    );
-    let _ = writeln!(
+    )
+    .expect("write to String");
+    writeln!(
         out,
         "      local u = CreateUnitByName({key}, p, true, nil, owner, {team})"
-    );
-    let _ = writeln!(out, "      spawned[#spawned + 1] = u");
-    let _ = writeln!(out, "      place_exact({id}, u, p)");
-    let _ = writeln!(out, "      u:SetIdleAcquire(false)");
-    let _ = writeln!(out, "      actors[{id}] = u");
-    let _ = writeln!(out, "      ent_to_actor[u:entindex()] = {id}");
-    let _ = writeln!(out, "      damage_taken[{id}] = 0");
+    )
+    .expect("write to String");
+    writeln!(out, "      spawned[#spawned + 1] = u").expect("write to String");
+    writeln!(out, "      place_exact({id}, u, p)").expect("write to String");
+    writeln!(out, "      u:SetIdleAcquire(false)").expect("write to String");
+    writeln!(out, "      actors[{id}] = u").expect("write to String");
+    writeln!(out, "      ent_to_actor[u:entindex()] = {id}").expect("write to String");
+    writeln!(out, "      damage_taken[{id}] = 0").expect("write to String");
     if h.level > 1 {
-        let _ = writeln!(
+        writeln!(
             out,
             "      while u:GetLevel() < {} do u:HeroLevelUp(false) end",
             h.level
-        );
-        let _ = writeln!(out, "      clear_auto_attributes(u)");
+        )
+        .expect("write to String");
+        writeln!(out, "      clear_auto_attributes(u)").expect("write to String");
     }
     if h.max_abilities {
-        let _ = writeln!(
+        writeln!(
             out,
             "      do local spent = 0; for i = 0, u:GetAbilityCount() - 1 do local a = u:GetAbilityByIndex(i); if a and not string.find(a:GetAbilityName(), \"special_bonus_\") and a:GetMaxLevel() > 0 then local hid = a:IsHidden(); a:SetLevel(a:GetMaxLevel()); if not hid and a:GetMaxLevel() > 1 then spent = spent + a:GetMaxLevel() end end end; local attr = u:FindAbilityByName(\"special_bonus_attributes\"); if attr then local want = math.min(attr:GetMaxLevel(), math.max(0, u:GetLevel() - spent)); if want > 0 then attr:SetLevel(want) end end end"
-        );
+        ).expect("write to String");
     }
     if h.attribute_bonus > 0 {
-        let _ = writeln!(
+        writeln!(
             out,
             "      do local attr = u:FindAbilityByName(\"special_bonus_attributes\"); if attr then attr:SetLevel(math.min(attr:GetMaxLevel(), {})) end end",
             h.attribute_bonus
-        );
+        ).expect("write to String");
     }
     for ab in &h.abilities {
         let ak = lua_str(&ab.ability_key);
-        let _ = writeln!(
+        writeln!(
             out,
             "      do local a = u:FindAbilityByName({ak}); if a then if u.UpgradeAbility then local guard = 0; while a:GetLevel() < {} and guard < 16 do guard = guard + 1; local before = a:GetLevel(); u:UpgradeAbility(a); if a:GetLevel() == before then break end end end; if a:GetLevel() < {} then a:SetLevel({}) end end end",
             ab.level, ab.level, ab.level
-        );
+        ).expect("write to String");
     }
     for tal in &h.talents {
         let tk = lua_str(tal);
-        let _ = writeln!(
+        writeln!(
             out,
             "      do local t = u:FindAbilityByName({tk}); if t then t:SetLevel(1) end end"
-        );
+        )
+        .expect("write to String");
     }
     for it in &h.items {
         let ik = lua_str(it);
-        let _ = writeln!(out, "      u:AddItemByName({ik})");
+        writeln!(out, "      u:AddItemByName({ik})").expect("write to String");
     }
     if let Some(n) = &h.neutral_item {
         let ak = lua_str(&n.artifact_key);
-        let _ = writeln!(out, "      u:AddItemByName({ak})");
+        writeln!(out, "      u:AddItemByName({ak})").expect("write to String");
         let enchantment = match &n.enchantment_key {
             Some(key) => resolve_item_key(key).and_then(|item| {
                 dotaoss_core::neutral_enchantment_level(n.tier, item)
@@ -1475,57 +1510,64 @@ fn emit_hero_setup(out: &mut String, h: &HeroSetupIr, team_slot: usize, comments
             let level = enchantment.level;
             // Intrinsic modifiers cache their values when attached; changing the level after
             // AddItemByName leaves the first-level bonuses active.
-            let _ = writeln!(
+            writeln!(
                 out,
                 "      do local enchantment = CreateItem({key}, u, u); if enchantment then enchantment:SetLevel({level}); u:AddItem(enchantment) end end"
-            );
+            ).expect("write to String");
         }
     }
     if h.shard {
-        let _ = writeln!(out, "      u:AddItemByName(\"item_aghanims_shard\")");
+        writeln!(out, "      u:AddItemByName(\"item_aghanims_shard\")").expect("write to String");
     }
     if h.scepter {
-        let _ = writeln!(out, "      u:AddItemByName(\"item_ultimate_scepter_2\")");
+        writeln!(out, "      u:AddItemByName(\"item_ultimate_scepter_2\")")
+            .expect("write to String");
     }
-    let _ = writeln!(
+    writeln!(
         out,
         "      if u.CalculateStatBonus then u:CalculateStatBonus(true) end"
-    );
+    )
+    .expect("write to String");
     if h.held {
-        let _ = writeln!(out, "      u:Hold()");
+        writeln!(out, "      u:Hold()").expect("write to String");
     }
     if let Some(deg) = h.facing_deg {
         let (fx, fy) = deg_to_forward_xy(deg);
-        let _ = writeln!(out, "      u:SetForwardVector(Vector({fx:.5}, {fy:.5}, 0))");
+        writeln!(out, "      u:SetForwardVector(Vector({fx:.5}, {fy:.5}, 0))")
+            .expect("write to String");
     }
     // Restore full vitals after leveling/items before applying explicit vitals overrides.
-    let _ = writeln!(out, "      u:SetHealth(u:GetMaxHealth())");
-    let _ = writeln!(out, "      u:SetMana(u:GetMaxMana())");
+    writeln!(out, "      u:SetHealth(u:GetMaxHealth())").expect("write to String");
+    writeln!(out, "      u:SetMana(u:GetMaxMana())").expect("write to String");
     if let Some(hp_pct) = h.hp_pct {
-        let _ = writeln!(
+        writeln!(
             out,
             "      u:SetHealth(math.max(1, math.floor(u:GetMaxHealth() * {hp_pct} / 100)))"
-        );
+        )
+        .expect("write to String");
     }
     if let Some(mp_pct) = h.mana_pct {
-        let _ = writeln!(
+        writeln!(
             out,
             "      u:SetMana(math.floor(u:GetMaxMana() * {mp_pct} / 100))"
-        );
+        )
+        .expect("write to String");
     }
     if let Some(hp) = h.hp {
-        let _ = writeln!(
+        writeln!(
             out,
             "      u:SetHealth(math.max(1, math.min({hp}, u:GetMaxHealth())))"
-        );
+        )
+        .expect("write to String");
     }
     if let Some(mp) = h.mana {
-        let _ = writeln!(
+        writeln!(
             out,
             "      u:SetMana(math.max(0, math.min({mp}, u:GetMaxMana())))"
-        );
+        )
+        .expect("write to String");
     }
-    let _ = writeln!(out, "    end");
+    writeln!(out, "    end").expect("write to String");
 }
 
 fn emit_hero_post_modifiers(out: &mut String, h: &HeroSetupIr, all_heroes: &[HeroSetupIr]) {
@@ -1537,18 +1579,19 @@ fn emit_hero_post_modifiers(out: &mut String, h: &HeroSetupIr, all_heroes: &[Her
         .iter()
         .find(|other| other.team != h.team)
         .map(|other| lua_str(&other.id));
-    let _ = writeln!(out, "    do");
-    let _ = writeln!(out, "      local u = actors[{id}]");
+    writeln!(out, "    do").expect("write to String");
+    writeln!(out, "      local u = actors[{id}]").expect("write to String");
     if let Some(eid) = enemy_id {
-        let _ = writeln!(out, "      local foe = actors[{eid}] or u");
+        writeln!(out, "      local foe = actors[{eid}] or u").expect("write to String");
     } else {
-        let _ = writeln!(out, "      local foe = u");
+        writeln!(out, "      local foe = u").expect("write to String");
     }
     if h.disarmed {
-        let _ = writeln!(
+        writeln!(
             out,
             "      u:AddNewModifier(foe, nil, \"modifier_disarmed\", {{duration = 600.0}})"
-        );
+        )
+        .expect("write to String");
     }
     for m in &h.modifiers {
         match m {
@@ -1557,36 +1600,38 @@ fn emit_hero_post_modifiers(out: &mut String, h: &HeroSetupIr, all_heroes: &[Her
                 duration_secs,
             } => {
                 let mname = lua_str(dota_control_modifier(*control));
-                let _ = writeln!(
+                writeln!(
                     out,
                     "      u:AddNewModifier(foe, nil, {mname}, {{duration = {duration_secs:.3}}})"
-                );
+                )
+                .expect("write to String");
             }
             ModifierSetupIr::SpellImmunity { duration_secs } => {
-                let _ = writeln!(
+                writeln!(
                     out,
                     "      u:AddNewModifier(u, nil, \"modifier_black_king_bar_immune\", {{duration = {duration_secs:.3}}})"
-                );
+                ).expect("write to String");
             }
             ModifierSetupIr::Invulnerable => {
-                let _ = writeln!(
+                writeln!(
                     out,
                     "      u:AddNewModifier(u, nil, \"modifier_invulnerable\", {{duration = 600.0}})"
-                );
+                ).expect("write to String");
             }
             ModifierSetupIr::RawModifier {
                 modifier_key,
                 duration_secs,
             } => {
                 let mname = lua_str(modifier_key);
-                let _ = writeln!(
+                writeln!(
                     out,
                     "      u:AddNewModifier(foe, nil, {mname}, {{duration = {duration_secs:.3}}})"
-                );
+                )
+                .expect("write to String");
             }
         }
     }
-    let _ = writeln!(out, "    end");
+    writeln!(out, "    end").expect("write to String");
 }
 
 fn emit_unit_setup(out: &mut String, u: &UnitSetupIr, indent: &str) {
@@ -1594,31 +1639,34 @@ fn emit_unit_setup(out: &mut String, u: &UnitSetupIr, indent: &str) {
     let unit_name = lua_str(&dota_spawn_unit_name(&u.unit, u.team));
     let team = dota_team_const(u.team);
     let pos = lua_vec(u.pos);
-    let _ = writeln!(out, "{indent}do");
-    let _ = writeln!(out, "{indent}  local p = {pos}");
-    let _ = writeln!(
+    writeln!(out, "{indent}do").expect("write to String");
+    writeln!(out, "{indent}  local p = {pos}").expect("write to String");
+    writeln!(
         out,
         "{indent}  local u = CreateUnitByName({unit_name}, p, true, nil, nil, {team})"
-    );
-    let _ = writeln!(out, "{indent}  spawned[#spawned + 1] = u");
-    let _ = writeln!(out, "{indent}  place_exact({id}, u, p)");
-    let _ = writeln!(out, "{indent}  u:SetIdleAcquire(false)");
+    )
+    .expect("write to String");
+    writeln!(out, "{indent}  spawned[#spawned + 1] = u").expect("write to String");
+    writeln!(out, "{indent}  place_exact({id}, u, p)").expect("write to String");
+    writeln!(out, "{indent}  u:SetIdleAcquire(false)").expect("write to String");
     if let Some(hp) = u.hp {
-        let _ = writeln!(
+        writeln!(
             out,
             "{indent}  u:SetHealth(math.max(1, math.min({hp}, u:GetMaxHealth())))"
-        );
+        )
+        .expect("write to String");
     }
     if let Some(mp) = u.mana {
-        let _ = writeln!(
+        writeln!(
             out,
             "{indent}  u:SetMana(math.max(0, math.min({mp}, u:GetMaxMana())))"
-        );
+        )
+        .expect("write to String");
     }
-    let _ = writeln!(out, "{indent}  actors[{id}] = u");
-    let _ = writeln!(out, "{indent}  ent_to_actor[u:entindex()] = {id}");
-    let _ = writeln!(out, "{indent}  damage_taken[{id}] = 0");
-    let _ = writeln!(out, "{indent}end");
+    writeln!(out, "{indent}  actors[{id}] = u").expect("write to String");
+    writeln!(out, "{indent}  ent_to_actor[u:entindex()] = {id}").expect("write to String");
+    writeln!(out, "{indent}  damage_taken[{id}] = 0").expect("write to String");
+    writeln!(out, "{indent}end").expect("write to String");
 }
 
 fn emit_order(
@@ -1630,67 +1678,72 @@ fn emit_order(
 ) {
     let a = lua_str(actor);
     if comments {
-        let _ = writeln!(out, "    -- Order({actor}): {order:?}");
+        writeln!(out, "    -- Order({actor}): {order:?}").expect("write to String");
     }
-    let _ = writeln!(out, "    do");
-    let _ = writeln!(out, "      local u = actors[{a}]");
-    let _ = writeln!(
+    writeln!(out, "    do").expect("write to String");
+    writeln!(out, "      local u = actors[{a}]").expect("write to String");
+    writeln!(
         out,
         r#"      if not safe_valid(u) then error("order actor unavailable") end"#
-    );
-    let _ = writeln!(out, "      last_order_rejected[{a}] = nil");
-    let _ = writeln!(out, "        snap_pre_order_dmg()");
-    let _ = writeln!(out, "        local obs = nil");
+    )
+    .expect("write to String");
+    writeln!(out, "      last_order_rejected[{a}] = nil").expect("write to String");
+    writeln!(out, "        snap_pre_order_dmg()").expect("write to String");
+    writeln!(out, "        local obs = nil").expect("write to String");
     match order {
         OrderIr::MoveTo { pos } => {
             let p = lua_vec(*pos);
-            let _ = writeln!(out, "        obs = order_state(u, \"move\", nil, nil)");
-            let _ = writeln!(
+            writeln!(out, "        obs = order_state(u, \"move\", nil, nil)")
+                .expect("write to String");
+            writeln!(
                 out,
                 "        ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_MOVE_TO_POSITION, Position = {p}, Queue = false}})"
-            );
+            ).expect("write to String");
         }
         OrderIr::AttackUnit { target } => {
             let t = lua_str(target);
-            let _ = writeln!(out, "        local tgt = actors[{t}]");
-            let _ = writeln!(out, "        obs = order_state(u, \"attack\", nil, nil)");
-            let _ = writeln!(
+            writeln!(out, "        local tgt = actors[{t}]").expect("write to String");
+            writeln!(out, "        obs = order_state(u, \"attack\", nil, nil)")
+                .expect("write to String");
+            writeln!(
                 out,
                 "        if not safe_valid(tgt) then error(\"missing order target\") end; ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_ATTACK_TARGET, TargetIndex = tgt:entindex(), Queue = false}})"
-            );
+            ).expect("write to String");
         }
         OrderIr::AttackMove { pos } => {
             let p = lua_vec(*pos);
-            let _ = writeln!(out, "        obs = order_state(u, \"attack\", nil, nil)");
-            let _ = writeln!(
+            writeln!(out, "        obs = order_state(u, \"attack\", nil, nil)")
+                .expect("write to String");
+            writeln!(
                 out,
                 "        ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_ATTACK_MOVE, Position = {p}, Queue = false}})"
-            );
+            ).expect("write to String");
         }
         OrderIr::Stop => {
-            let _ = writeln!(
+            writeln!(
                 out,
                 "        ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_STOP, Queue = false}})"
-            );
+            ).expect("write to String");
         }
         OrderIr::Hold => {
-            let _ = writeln!(
+            writeln!(
                 out,
                 "        ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_HOLD_POSITION, Queue = false}})"
-            );
+            ).expect("write to String");
         }
         OrderIr::CastNoTarget { ability_key } => {
             let ak = lua_str(ability_key);
-            let _ = writeln!(out, "        local ab = u:FindAbilityByName({ak})");
-            let _ = writeln!(
+            writeln!(out, "        local ab = u:FindAbilityByName({ak})").expect("write to String");
+            writeln!(
                 out,
                 "        pre_cast_snap[{a} .. \":\" .. {ak}] = {{ cd = ab and ab:GetCooldownTimeRemaining() or 0, mana = safe_alive(u) and u:GetMana() or 0 }}"
-            );
-            let _ = writeln!(out, "        obs = order_state(u, \"cast\", ab, nil)");
-            let _ = writeln!(
+            ).expect("write to String");
+            writeln!(out, "        obs = order_state(u, \"cast\", ab, nil)")
+                .expect("write to String");
+            writeln!(
                 out,
                 "        ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_CAST_NO_TARGET, AbilityIndex = ab:entindex(), Queue = false}})"
-            );
+            ).expect("write to String");
         }
         OrderIr::CastTarget {
             ability_key,
@@ -1698,40 +1751,42 @@ fn emit_order(
         } => {
             let ak = lua_str(ability_key);
             let t = lua_str(target);
-            let _ = writeln!(out, "        local ab = u:FindAbilityByName({ak})");
-            let _ = writeln!(
+            writeln!(out, "        local ab = u:FindAbilityByName({ak})").expect("write to String");
+            writeln!(
                 out,
                 "        pre_cast_snap[{a} .. \":\" .. {ak}] = {{ cd = ab and ab:GetCooldownTimeRemaining() or 0, mana = safe_alive(u) and u:GetMana() or 0 }}"
-            );
-            let _ = writeln!(out, "        local tgt = actors[{t}]");
-            let _ = writeln!(out, "        obs = order_state(u, \"cast\", ab, nil)");
-            let _ = writeln!(
+            ).expect("write to String");
+            writeln!(out, "        local tgt = actors[{t}]").expect("write to String");
+            writeln!(out, "        obs = order_state(u, \"cast\", ab, nil)")
+                .expect("write to String");
+            writeln!(
                 out,
                 "        if not safe_valid(tgt) then error(\"missing order target\") end; ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_CAST_TARGET, TargetIndex = tgt:entindex(), AbilityIndex = ab:entindex(), Queue = false}})"
-            );
+            ).expect("write to String");
         }
         OrderIr::CastPoint { ability_key, pos } => {
             let ak = lua_str(ability_key);
             let p = lua_vec(*pos);
-            let _ = writeln!(out, "        local ab = u:FindAbilityByName({ak})");
-            let _ = writeln!(
+            writeln!(out, "        local ab = u:FindAbilityByName({ak})").expect("write to String");
+            writeln!(
                 out,
                 "        pre_cast_snap[{a} .. \":\" .. {ak}] = {{ cd = ab and ab:GetCooldownTimeRemaining() or 0, mana = safe_alive(u) and u:GetMana() or 0 }}"
-            );
-            let _ = writeln!(out, "        obs = order_state(u, \"cast\", ab, nil)");
+            ).expect("write to String");
+            writeln!(out, "        obs = order_state(u, \"cast\", ab, nil)")
+                .expect("write to String");
             // An ability that targets trees is cast on the tree at the point, as a player clicks it.
-            let _ = writeln!(
+            writeln!(
                 out,
                 "        local tree = nil; if math.floor(ab:GetAbilityTargetType() / DOTA_UNIT_TARGET_TREE) % 2 == 1 then for _, t in ipairs(GridNav:GetAllTreesAroundPoint({p}, 64, true)) do if tree == nil or (t:GetAbsOrigin() - {p}):Length2D() < (tree:GetAbsOrigin() - {p}):Length2D() then tree = t end end end"
-            );
-            let _ = writeln!(
+            ).expect("write to String");
+            writeln!(
                 out,
                 "        if tree then ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_CAST_TARGET_TREE, TargetIndex = GetTreeIdForEntityIndex(tree:entindex()), AbilityIndex = ab:entindex(), Queue = false}})"
-            );
-            let _ = writeln!(
+            ).expect("write to String");
+            writeln!(
                 out,
                 "        else ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_CAST_POSITION, Position = {p}, AbilityIndex = ab:entindex(), Queue = false}}) end"
-            );
+            ).expect("write to String");
         }
         OrderIr::CastVector {
             ability_key,
@@ -1741,16 +1796,17 @@ fn emit_order(
             let ak = lua_str(ability_key);
             let ps = lua_vec(*start);
             let pe = lua_vec(*end);
-            let _ = writeln!(out, "        local ab = u:FindAbilityByName({ak})");
-            let _ = writeln!(
+            writeln!(out, "        local ab = u:FindAbilityByName({ak})").expect("write to String");
+            writeln!(
                 out,
                 "        pre_cast_snap[{a} .. \":\" .. {ak}] = {{ cd = ab and ab:GetCooldownTimeRemaining() or 0, mana = safe_alive(u) and u:GetMana() or 0 }}"
-            );
-            let _ = writeln!(out, "        obs = order_state(u, \"cast\", ab, nil)");
-            let _ = writeln!(
+            ).expect("write to String");
+            writeln!(out, "        obs = order_state(u, \"cast\", ab, nil)")
+                .expect("write to String");
+            writeln!(
                 out,
                 "        ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_VECTOR_TARGET_POSITION, Position = {pe}, AbilityIndex = ab:entindex(), Queue = false}}); ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_CAST_POSITION, Position = {ps}, AbilityIndex = ab:entindex(), Queue = false}})"
-            );
+            ).expect("write to String");
         }
         OrderIr::CastVectorUnit {
             ability_key,
@@ -1760,17 +1816,18 @@ fn emit_order(
             let ak = lua_str(ability_key);
             let t = lua_str(target);
             let pe = lua_vec(*end);
-            let _ = writeln!(out, "        local ab = u:FindAbilityByName({ak})");
-            let _ = writeln!(
+            writeln!(out, "        local ab = u:FindAbilityByName({ak})").expect("write to String");
+            writeln!(
                 out,
                 "        pre_cast_snap[{a} .. \":\" .. {ak}] = {{ cd = ab and ab:GetCooldownTimeRemaining() or 0, mana = safe_alive(u) and u:GetMana() or 0 }}"
-            );
-            let _ = writeln!(out, "        local tgt = actors[{t}]");
-            let _ = writeln!(out, "        obs = order_state(u, \"cast\", ab, nil)");
-            let _ = writeln!(
+            ).expect("write to String");
+            writeln!(out, "        local tgt = actors[{t}]").expect("write to String");
+            writeln!(out, "        obs = order_state(u, \"cast\", ab, nil)")
+                .expect("write to String");
+            writeln!(
                 out,
                 "        if not safe_valid(tgt) then error(\"missing order target\") end; ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_VECTOR_TARGET_POSITION, Position = {pe}, AbilityIndex = ab:entindex(), Queue = false}}); ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_CAST_TARGET, TargetIndex = tgt:entindex(), AbilityIndex = ab:entindex(), Queue = false}})"
-            );
+            ).expect("write to String");
         }
         OrderIr::UseItemNoTarget { item_key } => {
             let ik = lua_str(item_key);
@@ -1779,143 +1836,164 @@ fn emit_order(
             } else {
                 "DOTA_UNIT_ORDER_CAST_NO_TARGET"
             };
-            let _ = writeln!(out, "        local it = find_item_by_name(u, {ik})");
-            let _ = writeln!(
+            writeln!(out, "        local it = find_item_by_name(u, {ik})")
+                .expect("write to String");
+            writeln!(
                 out,
                 "        pre_item_snap[{a} .. \":\" .. {ik}] = {{ existed = (it ~= nil), cd = it and it:GetCooldownTimeRemaining() or 0, ch = it and it:GetCurrentCharges() or 0 }}"
-            );
-            let _ = writeln!(out, "        obs = order_state(u, \"item\", it, nil)");
-            let _ = writeln!(
+            ).expect("write to String");
+            writeln!(out, "        obs = order_state(u, \"item\", it, nil)")
+                .expect("write to String");
+            writeln!(
                 out,
                 "        ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = {order_type}, AbilityIndex = it:entindex(), Queue = false}})"
-            );
+            ).expect("write to String");
         }
         OrderIr::UseItemTarget { item_key, target } => {
             let ik = lua_str(item_key);
             let t = lua_str(target);
-            let _ = writeln!(out, "        local it = find_item_by_name(u, {ik})");
-            let _ = writeln!(
+            writeln!(out, "        local it = find_item_by_name(u, {ik})")
+                .expect("write to String");
+            writeln!(
                 out,
                 "        pre_item_snap[{a} .. \":\" .. {ik}] = {{ existed = (it ~= nil), cd = it and it:GetCooldownTimeRemaining() or 0, ch = it and it:GetCurrentCharges() or 0 }}"
-            );
-            let _ = writeln!(out, "        local tgt = actors[{t}]");
-            let _ = writeln!(out, "        obs = order_state(u, \"item\", it, nil)");
-            let _ = writeln!(
+            ).expect("write to String");
+            writeln!(out, "        local tgt = actors[{t}]").expect("write to String");
+            writeln!(out, "        obs = order_state(u, \"item\", it, nil)")
+                .expect("write to String");
+            writeln!(
                 out,
                 "        if not safe_valid(tgt) then error(\"missing order target\") end; ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_CAST_TARGET, TargetIndex = tgt:entindex(), AbilityIndex = it:entindex(), Queue = false}})"
-            );
+            ).expect("write to String");
         }
         OrderIr::UseItemPoint { item_key, pos } => {
             let ik = lua_str(item_key);
             let p = lua_vec(*pos);
-            let _ = writeln!(out, "        local it = find_item_by_name(u, {ik})");
-            let _ = writeln!(
+            writeln!(out, "        local it = find_item_by_name(u, {ik})")
+                .expect("write to String");
+            writeln!(
                 out,
                 "        pre_item_snap[{a} .. \":\" .. {ik}] = {{ existed = (it ~= nil), cd = it and it:GetCooldownTimeRemaining() or 0, ch = it and it:GetCurrentCharges() or 0 }}"
-            );
-            let _ = writeln!(out, "        obs = order_state(u, \"item\", it, nil)");
-            let _ = writeln!(
+            ).expect("write to String");
+            writeln!(out, "        obs = order_state(u, \"item\", it, nil)")
+                .expect("write to String");
+            writeln!(
                 out,
                 "        ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_CAST_POSITION, Position = {p}, AbilityIndex = it:entindex(), Queue = false}})"
-            );
+            ).expect("write to String");
         }
         OrderIr::ToggleAbility { ability_key } => {
             let ak = lua_str(ability_key);
-            let _ = writeln!(out, "        local ab = u:FindAbilityByName({ak})");
-            let _ = writeln!(out, "        obs = order_state(u, \"cast\", ab, nil)");
-            let _ = writeln!(
+            writeln!(out, "        local ab = u:FindAbilityByName({ak})").expect("write to String");
+            writeln!(out, "        obs = order_state(u, \"cast\", ab, nil)")
+                .expect("write to String");
+            writeln!(
                 out,
                 "        ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_CAST_TOGGLE, AbilityIndex = ab:entindex(), Queue = false}})"
-            );
+            ).expect("write to String");
         }
         OrderIr::ToggleAuto { ability_key } => {
             let ak = lua_str(ability_key);
-            let _ = writeln!(out, "        local ab = u:FindAbilityByName({ak})");
-            let _ = writeln!(out, "        obs = order_state(u, \"cast\", ab, nil)");
-            let _ = writeln!(
+            writeln!(out, "        local ab = u:FindAbilityByName({ak})").expect("write to String");
+            writeln!(out, "        obs = order_state(u, \"cast\", ab, nil)")
+                .expect("write to String");
+            writeln!(
                 out,
                 "        ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_CAST_TOGGLE_AUTO, AbilityIndex = ab:entindex(), Queue = false}})"
-            );
+            ).expect("write to String");
         }
         OrderIr::ToggleItem { item_key } => {
             let ik = lua_str(item_key);
-            let _ = writeln!(out, "        local it = find_item_by_name(u, {ik})");
-            let _ = writeln!(
+            writeln!(out, "        local it = find_item_by_name(u, {ik})")
+                .expect("write to String");
+            writeln!(
                 out,
                 "        pre_item_snap[{a} .. \":\" .. {ik}] = {{ existed = (it ~= nil), cd = it and it:GetCooldownTimeRemaining() or 0, ch = it and it:GetCurrentCharges() or 0 }}"
-            );
-            let _ = writeln!(out, "        obs = order_state(u, \"item\", it, nil)");
-            let _ = writeln!(
+            ).expect("write to String");
+            writeln!(out, "        obs = order_state(u, \"item\", it, nil)")
+                .expect("write to String");
+            writeln!(
                 out,
                 "        ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_CAST_TOGGLE, AbilityIndex = it:entindex(), Queue = false}})"
-            );
+            ).expect("write to String");
         }
         OrderIr::LearnAbility { ability_key } => {
             let ak = lua_str(ability_key);
-            let _ = writeln!(out, "        local ab = u:FindAbilityByName({ak})");
-            let _ = writeln!(out, "        obs = order_state(u, \"learn\", ab, nil)");
-            let _ = writeln!(
+            writeln!(out, "        local ab = u:FindAbilityByName({ak})").expect("write to String");
+            writeln!(out, "        obs = order_state(u, \"learn\", ab, nil)")
+                .expect("write to String");
+            writeln!(
                 out,
                 "        ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_TRAIN_ABILITY, AbilityIndex = ab:entindex(), PlayerID = u:GetPlayerOwnerID(), Queue = false}})"
-            );
+            ).expect("write to String");
         }
         OrderIr::LearnTalent { talent_key } => {
             let tk = lua_str(talent_key);
-            let _ = writeln!(out, "        local t = u:FindAbilityByName({tk})");
-            let _ = writeln!(out, "        obs = order_state(u, \"learn\", t, nil)");
-            let _ = writeln!(
+            writeln!(out, "        local t = u:FindAbilityByName({tk})").expect("write to String");
+            writeln!(out, "        obs = order_state(u, \"learn\", t, nil)")
+                .expect("write to String");
+            writeln!(
                 out,
                 "        ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_TRAIN_ABILITY, AbilityIndex = t:entindex(), PlayerID = u:GetPlayerOwnerID(), Queue = false}})"
-            );
+            ).expect("write to String");
         }
         OrderIr::BuyItem { item_key } => {
             // Dota's purchase order takes a numeric item id VScript cannot look up by name: the
             // purchase is the order's rule instead, gold for the item's cost.
             let ik = lua_str(item_key);
-            let _ = writeln!(out, "        obs = order_state(u, \"buy\", nil, {ik})");
-            let _ = writeln!(
+            writeln!(out, "        obs = order_state(u, \"buy\", nil, {ik})")
+                .expect("write to String");
+            writeln!(
                 out,
                 "        local cost = GetItemCost({ik}); local pid = u:GetPlayerOwnerID(); if pid >= 0 and PlayerResource:GetGold(pid) >= cost then PlayerResource:SpendGold(pid, cost, DOTA_ModifyGold_PurchaseItem); u:AddItemByName({ik}) end"
-            );
+            ).expect("write to String");
         }
         OrderIr::SellItem { item_key } => {
             let ik = lua_str(item_key);
-            let _ = writeln!(out, "        local it = find_item_by_name(u, {ik})");
-            let _ = writeln!(out, "        obs = order_state(u, \"sell\", it, {ik})");
-            let _ = writeln!(
+            writeln!(out, "        local it = find_item_by_name(u, {ik})")
+                .expect("write to String");
+            writeln!(out, "        obs = order_state(u, \"sell\", it, {ik})")
+                .expect("write to String");
+            writeln!(
                 out,
                 "        ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_SELL_ITEM, AbilityIndex = it:entindex(), PlayerID = u:GetPlayerOwnerID(), Queue = false}})"
-            );
+            ).expect("write to String");
         }
         OrderIr::DropItem { item_key, pos } => {
             let ik = lua_str(item_key);
             let p = lua_vec(*pos);
-            let _ = writeln!(out, "        local it = find_item_by_name(u, {ik})");
-            let _ = writeln!(out, "        obs = order_state(u, \"drop\", it, {ik})");
-            let _ = writeln!(
+            writeln!(out, "        local it = find_item_by_name(u, {ik})")
+                .expect("write to String");
+            writeln!(out, "        obs = order_state(u, \"drop\", it, {ik})")
+                .expect("write to String");
+            writeln!(
                 out,
                 "        ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_DROP_ITEM, AbilityIndex = it:entindex(), Position = {p}, PlayerID = u:GetPlayerOwnerID(), Queue = false}})"
-            );
+            ).expect("write to String");
         }
         OrderIr::GiveItem { item_key, target } => {
             let (ik, t) = (lua_str(item_key), lua_str(target));
-            let _ = writeln!(
+            writeln!(
                 out,
                 "        local it, tgt = find_item_by_name(u, {ik}), actors[{t}]"
-            );
-            let _ = writeln!(out, "        obs = order_state(u, \"drop\", it, {ik})");
-            let _ = writeln!(
+            )
+            .expect("write to String");
+            writeln!(out, "        obs = order_state(u, \"drop\", it, {ik})")
+                .expect("write to String");
+            writeln!(
                 out,
                 "        if not safe_valid(tgt) then error(\"missing order target\") end; ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_GIVE_ITEM, TargetIndex = tgt:entindex(), AbilityIndex = it:entindex(), PlayerID = u:GetPlayerOwnerID(), Queue = false}})"
-            );
+            ).expect("write to String");
         }
         OrderIr::SwapItems { from_slot, to_slot } => {
-            let _ = writeln!(out, "        local it = u:GetItemInSlot({from_slot})");
-            let _ = writeln!(out, "        obs = order_state(u, \"swap\", it, nil)");
-            let _ = writeln!(
+            writeln!(out, "        local it = u:GetItemInSlot({from_slot})")
+                .expect("write to String");
+            writeln!(out, "        obs = order_state(u, \"swap\", it, nil)")
+                .expect("write to String");
+            writeln!(
                 out,
                 "        ExecuteOrderFromTable({{UnitIndex = u:entindex(), OrderType = DOTA_UNIT_ORDER_MOVE_ITEM, AbilityIndex = it:entindex(), TargetIndex = {to_slot}, PlayerID = u:GetPlayerOwnerID(), Queue = false}})"
-            );
+            ).expect("write to String");
         }
     }
     // Dota answers an order on the unit's next think.
@@ -1924,34 +2002,37 @@ fn emit_order(
         Some(false) => "false",
         None => "nil",
     };
-    let _ = writeln!(
+    writeln!(
         out,
         "        if obs ~= nil then pending_order_checks[#pending_order_checks + 1] = {{ actor = {a}, unit = u, obs = obs, due = current_tick + 1, expect_rejected = {exp_lua} }} end"
-    );
-    let _ = writeln!(out, "    end");
+    ).expect("write to String");
+    writeln!(out, "    end").expect("write to String");
 }
 
 fn emit_cheat(out: &mut String, op: &CheatOpIr, comments: bool) {
     if comments {
-        let _ = writeln!(out, "    -- Cheat: {op:?}");
+        writeln!(out, "    -- Cheat: {op:?}").expect("write to String");
     }
     match op {
         CheatOpIr::SetVitals { actor, hp, mana } => {
             let a = lua_str(actor);
-            let _ = writeln!(out, "    do local u = actors[{a}]; if safe_alive(u) then");
+            writeln!(out, "    do local u = actors[{a}]; if safe_alive(u) then")
+                .expect("write to String");
             if let Some(h) = hp {
-                let _ = writeln!(
+                writeln!(
                     out,
                     "      u:SetHealth(math.max(1, math.min({h}, u:GetMaxHealth())))"
-                );
+                )
+                .expect("write to String");
             }
             if let Some(m) = mana {
-                let _ = writeln!(
+                writeln!(
                     out,
                     "      u:SetMana(math.max(0, math.min({m}, u:GetMaxMana())))"
-                );
+                )
+                .expect("write to String");
             }
-            let _ = writeln!(out, "    end end");
+            writeln!(out, "    end end").expect("write to String");
         }
         CheatOpIr::SetPools {
             actor,
@@ -1959,26 +2040,26 @@ fn emit_cheat(out: &mut String, op: &CheatOpIr, comments: bool) {
             mana_pct,
         } => {
             let a = lua_str(actor);
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    do local u = actors[{a}]; if safe_alive(u) then u:SetHealth(math.max(1, math.floor(u:GetMaxHealth() * {hp_pct} / 100))); u:SetMana(math.floor(u:GetMaxMana() * {mana_pct} / 100)) end end"
-            );
+            ).expect("write to String");
         }
         CheatOpIr::SetFacing { actor, toward } => {
             let a = lua_str(actor);
             let p = lua_vec(*toward);
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    do local u = actors[{a}]; if safe_alive(u) then local d = ({p} - u:GetAbsOrigin()); d.z = 0; if d:Length2D() > 0.01 then u:SetForwardVector(d:Normalized()) end end end"
-            );
+            ).expect("write to String");
         }
         CheatOpIr::Teleport { actor, pos } => {
             let a = lua_str(actor);
             let p = lua_vec(*pos);
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    do local u = actors[{a}]; if safe_alive(u) then place_exact({a}, u, {p}) end end"
-            );
+            ).expect("write to String");
         }
         CheatOpIr::Dispel {
             actor,
@@ -1989,10 +2070,10 @@ fn emit_cheat(out: &mut String, op: &CheatOpIr, comments: bool) {
             let rb = if *buffs { "true" } else { "false" };
             let rd = if *buffs { "false" } else { "true" };
             let rs = if *strong { "true" } else { "false" };
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    do local u = actors[{a}]; if safe_alive(u) then u:Purge({rb}, {rd}, false, {rs}, {rs}) end end"
-            );
+            ).expect("write to String");
         }
         CheatOpIr::Hit {
             attacker,
@@ -2007,32 +2088,33 @@ fn emit_cheat(out: &mut String, op: &CheatOpIr, comments: bool) {
                 |a| format!("actors[{}]", lua_str(a)),
             );
             let dt = dota_damage_type_const(*kind);
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    do local v = actors[{t}]; local atk = {atk_expr}; if safe_alive(v) and safe_valid(atk) then ApplyDamage({{victim = v, attacker = atk, damage = {amount}, damage_type = {dt}, damage_flags = DOTA_DAMAGE_FLAG_NONE}}) end end"
-            );
+            ).expect("write to String");
         }
         CheatOpIr::ResetCooldowns {
             actor,
             restore_vitals,
         } => {
             let a = lua_str(actor);
-            let _ = writeln!(out, "    do local u = actors[{a}]; if safe_valid(u) then");
-            let _ = writeln!(
+            writeln!(out, "    do local u = actors[{a}]; if safe_valid(u) then")
+                .expect("write to String");
+            writeln!(
                 out,
                 "      for i = 0, u:GetAbilityCount() - 1 do local ab = u:GetAbilityByIndex(i); if ab then ab:EndCooldown() end end"
-            );
-            let _ = writeln!(
+            ).expect("write to String");
+            writeln!(
                 out,
                 "      for slot = 0, 16 do local it = u:GetItemInSlot(slot); if it then it:EndCooldown() end end"
-            );
+            ).expect("write to String");
             if *restore_vitals {
-                let _ = writeln!(
+                writeln!(
                     out,
                     "      if u:IsAlive() then u:SetHealth(u:GetMaxHealth()); u:SetMana(u:GetMaxMana()) end"
-                );
+                ).expect("write to String");
             }
-            let _ = writeln!(out, "    end end");
+            writeln!(out, "    end end").expect("write to String");
         }
         CheatOpIr::ApplyControl {
             caster,
@@ -2046,10 +2128,10 @@ fn emit_cheat(out: &mut String, op: &CheatOpIr, comments: bool) {
                 |c| format!("actors[{}]", lua_str(c)),
             );
             let mname = lua_str(dota_control_modifier(*control));
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    do local v = actors[{t}]; local c = {c_expr}; if safe_alive(v) then v:AddNewModifier(c, nil, {mname}, {{duration = {duration_secs:.3}}}) end end"
-            );
+            ).expect("write to String");
         }
         CheatOpIr::ApplySpellImmunity {
             caster,
@@ -2061,18 +2143,19 @@ fn emit_cheat(out: &mut String, op: &CheatOpIr, comments: bool) {
                 || format!("actors[{t}]"),
                 |c| format!("actors[{}]", lua_str(c)),
             );
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    do local v = actors[{t}]; local c = {c_expr}; if safe_alive(v) then v:AddNewModifier(c, nil, \"modifier_black_king_bar_immune\", {{duration = {duration_secs:.3}}}) end end"
-            );
+            ).expect("write to String");
         }
         CheatOpIr::GrantItem { actor, item_key } => {
             let a = lua_str(actor);
             let ik = lua_str(item_key);
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    do local u = actors[{a}]; if safe_valid(u) then u:AddItemByName({ik}) end end"
-            );
+            )
+            .expect("write to String");
         }
         CheatOpIr::GrantUpgrade { actor, scepter } => {
             let a = lua_str(actor);
@@ -2081,96 +2164,98 @@ fn emit_cheat(out: &mut String, op: &CheatOpIr, comments: bool) {
             } else {
                 "item_aghanims_shard"
             };
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    do local u = actors[{a}]; if safe_valid(u) then u:AddItemByName(\"{item}\") end end"
-            );
+            ).expect("write to String");
         }
         CheatOpIr::LevelUp { actor, levels } => {
             let a = lua_str(actor);
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    do local u = actors[{a}]; if safe_valid(u) then for _ = 1, {levels} do u:HeroLevelUp(false) end; clear_auto_attributes(u) end end"
-            );
+            ).expect("write to String");
         }
         CheatOpIr::LearnAbilityCheat { actor, ability_key } => {
             let a = lua_str(actor);
             let ak = lua_str(ability_key);
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    do local u = actors[{a}]; if safe_valid(u) then local ab = u:FindAbilityByName({ak}); if ab and ab:GetLevel() < ab:GetMaxLevel() then ab:SetLevel(ab:GetLevel() + 1) end end end"
-            );
+            ).expect("write to String");
         }
         CheatOpIr::MaxAbilities { actor } => {
             let a = lua_str(actor);
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    do local u = actors[{a}]; if safe_valid(u) then local spent = 0; for i = 0, u:GetAbilityCount() - 1 do local ab = u:GetAbilityByIndex(i); if ab and not string.find(ab:GetAbilityName(), \"special_bonus_\") and ab:GetMaxLevel() > 0 then local hid = ab:IsHidden(); ab:SetLevel(ab:GetMaxLevel()); if not hid and ab:GetMaxLevel() > 1 then spent = spent + ab:GetMaxLevel() end end end; local attr = u:FindAbilityByName(\"special_bonus_attributes\"); if attr then local want = math.min(attr:GetMaxLevel(), math.max(0, u:GetLevel() - spent)); if want > 0 then attr:SetLevel(want) end end; if u.CalculateStatBonus then u:CalculateStatBonus(true) end end end"
-            );
+            ).expect("write to String");
         }
         CheatOpIr::Suicide { actor } => {
             let a = lua_str(actor);
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    do local u = actors[{a}]; if safe_alive(u) then u:Kill(nil, u) end end"
-            );
+            )
+            .expect("write to String");
         }
         CheatOpIr::Respawn { actor } => {
             let a = lua_str(actor);
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    do local u = actors[{a}]; if safe_valid(u) and not u:IsAlive() then u:RespawnHero(false, false) end end"
-            );
+            ).expect("write to String");
         }
         CheatOpIr::Invulnerable { actor, on } => {
             let a = lua_str(actor);
             if *on {
-                let _ = writeln!(
+                writeln!(
                     out,
                     "    do local u = actors[{a}]; if safe_alive(u) then u:AddNewModifier(u, nil, \"modifier_invulnerable\", {{duration = 600.0}}) end end"
-                );
+                ).expect("write to String");
             } else {
-                let _ = writeln!(
+                writeln!(
                     out,
                     "    do local u = actors[{a}]; if safe_valid(u) then u:RemoveModifierByName(\"modifier_invulnerable\") end end"
-                );
+                ).expect("write to String");
             }
         }
         CheatOpIr::SpawnUnit { unit } => emit_unit_setup(out, unit, "    "),
         CheatOpIr::PlantTree { pos, duration_secs } => {
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    do local t = CreateTempTree({}, {:.2}); if t then temp_trees[#temp_trees + 1] = t end end",
                 lua_vec(*pos),
                 duration_secs.max(1.0)
-            );
+            ).expect("write to String");
         }
         CheatOpIr::SpawnRune { id, kind, pos } => {
             let rid = lua_str(id);
             let rconst = lua_rune_const(kind);
             let p = lua_vec(*pos);
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    do local r = CreateRune({p}, {rconst}); if not safe_valid(r) then error(\"CreateRune failed\") end; actors[{rid}] = r; ent_to_actor[r:entindex()] = {rid}; spawned[#spawned + 1] = r end"
-            );
+            ).expect("write to String");
         }
         CheatOpIr::DestroyUnit { actor } => {
             let a = lua_str(actor);
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    do local u = actors[{a}]; if safe_alive(u) then u:ForceKill(false) end end"
-            );
+            )
+            .expect("write to String");
         }
         CheatOpIr::TimeOfDay { night } => {
             let tod = if *night { "0.75" } else { "0.25" };
-            let _ = writeln!(out, "    GameRules:SetTimeOfDay({tod})");
+            writeln!(out, "    GameRules:SetTimeOfDay({tod})").expect("write to String");
         }
         CheatOpIr::MarkDamageWindow { label } => {
             let lbl = lua_str(label);
-            let _ = writeln!(
+            writeln!(
                 out,
                 "    do local snap = {{}}; for k, v in pairs(damage_taken) do snap[k] = v end; damage_windows[{lbl}] = snap; local is = {{}}; for ak, mp in pairs(damage_taken_by_infl) do local cp = {{}}; for ik, iv in pairs(mp) do cp[ik] = iv end; is[ak] = cp end; damage_windows_by_infl[{lbl}] = is; local hs = {{}}; for k, v in pairs(damage_hits) do hs[k] = v end; damage_windows_hits[{lbl}] = hs; local his = {{}}; for ak, mp in pairs(damage_hits_by_infl) do local cp = {{}}; for ik, iv in pairs(mp) do cp[ik] = iv end; his[ak] = cp end; damage_windows_hits_by_infl[{lbl}] = his end"
-            );
+            ).expect("write to String");
         }
     }
 }
@@ -2178,41 +2263,43 @@ fn emit_cheat(out: &mut String, op: &CheatOpIr, comments: bool) {
 fn emit_checkpoint(out: &mut String, cp: &CheckpointIr, comments: bool) {
     let lbl = lua_str(&cp.label);
     if comments {
-        let _ = writeln!(out, "    -- Checkpoint {}", cp.label);
+        writeln!(out, "    -- Checkpoint {}", cp.label).expect("write to String");
     }
-    let _ = writeln!(out, "    do");
-    let _ = writeln!(out, "      local hp_snap = {{}}");
-    let _ = writeln!(
+    writeln!(out, "    do").expect("write to String");
+    writeln!(out, "      local hp_snap = {{}}").expect("write to String");
+    writeln!(
         out,
         "      for k, u in pairs(actors) do hp_snap[k] = safe_alive(u) and u:GetHealth() or 0 end"
-    );
-    let _ = writeln!(out, "      checkpoint_hp[{lbl}] = hp_snap");
-    let _ = writeln!(out, "      local xp_snap = {{}}");
-    let _ = writeln!(
+    )
+    .expect("write to String");
+    writeln!(out, "      checkpoint_hp[{lbl}] = hp_snap").expect("write to String");
+    writeln!(out, "      local xp_snap = {{}}").expect("write to String");
+    writeln!(
         out,
         "      for k, u in pairs(actors) do xp_snap[k] = (safe_valid(u) and u.GetCurrentXP ~= nil) and u:GetCurrentXP() or 0 end"
-    );
-    let _ = writeln!(out, "      checkpoint_xp[{lbl}] = xp_snap");
+    ).expect("write to String");
+    writeln!(out, "      checkpoint_xp[{lbl}] = xp_snap").expect("write to String");
 
     if !cp.capture_actors.is_empty() {
-        let _ = writeln!(out, "      local caps = {{}}");
+        writeln!(out, "      local caps = {{}}").expect("write to String");
         for actor in &cp.capture_actors {
             let a = lua_str(actor);
-            let _ = writeln!(
+            writeln!(
                 out,
                 "      caps[#caps + 1] = capture_actor({a}, actors[{a}], damage_taken[{a}])"
-            );
+            )
+            .expect("write to String");
         }
-        let _ = writeln!(
+        writeln!(
             out,
             "      emit_json(\"ORACLE_JSON\", {{type = \"capture\", scenario = scenario_name, checkpoint = {lbl}, tick = current_tick, actors = caps}})"
-        );
+        ).expect("write to String");
     }
 
     for assertion in &cp.assertions {
         emit_assertion(out, &cp.label, assertion);
     }
-    let _ = writeln!(out, "    end");
+    writeln!(out, "    end").expect("write to String");
 }
 
 fn lua_bug_args(bug: Option<&DotaBugRef>) -> String {
@@ -2231,73 +2318,74 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
         if bug.is_empty() {
             bug.push_str(", nil, nil");
         }
-        let _ = write!(bug, ", {}", lua_str(source));
+        write!(bug, ", {}", lua_str(source)).expect("write to String");
     }
-    let _ = writeln!(out, "      do local u = actors[{actor}]");
+    writeln!(out, "      do local u = actors[{actor}]").expect("write to String");
     match &a.kind {
         AssertionKind::HealthFractionEq { expected } => {
             let expected = fixed_to_f64(*expected);
-            let _ = writeln!(
+            writeln!(
                 out,
                 "        local fraction = safe_valid(u) and u:GetMaxHealth() > 0 and u:GetHealth() / u:GetMaxHealth() or 0"
-            );
-            let _ = writeln!(
+            ).expect("write to String");
+            writeln!(
                 out,
                 "        assert_stat({cp}, {aid}, {actor}, \"health_fraction\", fraction, {expected}{bug})"
-            );
+            ).expect("write to String");
         }
         AssertionKind::HealthFractionRange { min, max } => {
             let (min, max) = (fixed_to_f64(*min), fixed_to_f64(*max));
-            let _ = writeln!(
+            writeln!(
                 out,
                 "        local fraction = safe_valid(u) and u:GetMaxHealth() > 0 and u:GetHealth() / u:GetMaxHealth() or 0"
-            );
-            let _ = writeln!(
+            ).expect("write to String");
+            writeln!(
                 out,
                 "        assert_range({cp}, {aid}, {actor}, \"health_fraction\", fraction, {min}, {max}{bug})"
-            );
+            ).expect("write to String");
         }
         AssertionKind::HpEq { expected } => {
-            let _ = writeln!(
+            writeln!(
                 out,
                 "        assert_whole({cp}, {aid}, {actor}, \"hp\", safe_alive(u) and u:GetHealth() or 0, {expected}{bug})"
-            );
+            ).expect("write to String");
         }
         AssertionKind::HpRange { min, max } => {
-            let _ = writeln!(
+            writeln!(
                 out,
                 "        assert_range({cp}, {aid}, {actor}, \"hp\", safe_alive(u) and u:GetHealth() or 0, {min}, {max}{bug})"
-            );
+            ).expect("write to String");
         }
         AssertionKind::MaxHpRange { min, max } => {
-            let _ = writeln!(
+            writeln!(
                 out,
                 "        assert_range({cp}, {aid}, {actor}, \"max_hp\", safe_valid(u) and u:GetMaxHealth() or 0, {min}, {max}{bug})"
-            );
+            ).expect("write to String");
         }
         AssertionKind::MaxManaRange { min, max } => {
-            let _ = writeln!(
+            writeln!(
                 out,
                 "        assert_range({cp}, {aid}, {actor}, \"max_mana\", safe_valid(u) and math.floor(u:GetMaxMana()) or 0, {min}, {max}{bug})"
-            );
+            ).expect("write to String");
         }
         AssertionKind::HpDeltaEq {
             from_checkpoint,
             expected,
         } => {
             let fc = lua_str(from_checkpoint);
-            let _ = writeln!(
+            writeln!(
                 out,
                 "        local base_hp = (checkpoint_hp[{fc}] and checkpoint_hp[{fc}][{actor}]) or 0"
-            );
-            let _ = writeln!(
+            ).expect("write to String");
+            writeln!(
                 out,
                 "        local cur_hp = safe_alive(u) and u:GetHealth() or 0"
-            );
-            let _ = writeln!(
+            )
+            .expect("write to String");
+            writeln!(
                 out,
                 "        assert_whole({cp}, {aid}, {actor}, \"hp_delta\", cur_hp - base_hp, {expected}{bug})"
-            );
+            ).expect("write to String");
         }
         AssertionKind::HpDeltaRange {
             from_checkpoint,
@@ -2305,45 +2393,47 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
             max,
         } => {
             let fc = lua_str(from_checkpoint);
-            let _ = writeln!(
+            writeln!(
                 out,
                 "        local base_hp = (checkpoint_hp[{fc}] and checkpoint_hp[{fc}][{actor}]) or 0"
-            );
-            let _ = writeln!(
+            ).expect("write to String");
+            writeln!(
                 out,
                 "        local cur_hp = safe_alive(u) and u:GetHealth() or 0"
-            );
-            let _ = writeln!(
+            )
+            .expect("write to String");
+            writeln!(
                 out,
                 "        assert_range({cp}, {aid}, {actor}, \"hp_delta\", cur_hp - base_hp, {min}, {max}{bug})"
-            );
+            ).expect("write to String");
         }
         AssertionKind::ManaEq { expected } => {
-            let _ = writeln!(
+            writeln!(
                 out,
                 "        assert_whole({cp}, {aid}, {actor}, \"mana\", safe_alive(u) and u:GetMana() or 0, {expected}{bug})"
-            );
+            ).expect("write to String");
         }
         AssertionKind::ManaRange { min, max } => {
-            let _ = writeln!(
+            writeln!(
                 out,
                 "        assert_range({cp}, {aid}, {actor}, \"mana\", safe_alive(u) and u:GetMana() or 0, {min}, {max}{bug})"
-            );
+            ).expect("write to String");
         }
         AssertionKind::Alive { expected } => {
             let exp = if *expected { "true" } else { "false" };
-            let _ = writeln!(
+            writeln!(
                 out,
                 "        assert_bool({cp}, {aid}, {actor}, \"alive\", safe_alive(u), {exp}{bug})"
-            );
+            )
+            .expect("write to String");
         }
         AssertionKind::PositionOutside { center, radius } => {
             let target = lua_vec(Pos2::from_vec2(*center));
             let radius = fixed_to_f64(*radius);
-            let _ = writeln!(
+            writeln!(
                 out,
                 "        assert_bool({cp}, {aid}, {actor}, \"outside\", safe_valid(u) and (u:GetAbsOrigin() - {target}):Length2D() > {radius}, true{bug})"
-            );
+            ).expect("write to String");
         }
         AssertionKind::PosEq { expected: center } | AssertionKind::PosWithin { center, .. } => {
             let tol = match a.kind {
@@ -2351,23 +2441,24 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
                 _ => crate::observe::POSITION_ROUNDING,
             };
             let target = lua_vec(Pos2::from_vec2(*center));
-            let _ = writeln!(
+            writeln!(
                 out,
                 "        local d = 999999; if safe_valid(u) then local v = u:GetAbsOrigin() - {target}; v.z = 0; d = v:Length2D() end"
-            );
-            let _ = writeln!(
+            ).expect("write to String");
+            writeln!(
                 out,
                 "        assert_range({cp}, {aid}, {actor}, \"pos_dist\", d, 0, {tol}{bug})"
-            );
+            )
+            .expect("write to String");
         }
         AssertionKind::StatusFlag { flag, expected } => {
             let exp = if *expected { "true" } else { "false" };
             let fname = status_prop_name(*flag);
             let expr = dota_status_expr(*flag);
-            let _ = writeln!(
+            writeln!(
                 out,
                 "        assert_bool({cp}, {aid}, {actor}, \"status.{fname}\", safe_alive(u) and ({expr}) or false, {exp}{bug})"
-            );
+            ).expect("write to String");
         }
         AssertionKind::HasEffect {
             effect_key,
@@ -2376,10 +2467,10 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
             let ek = lua_str(effect_key);
             let prop = lua_str(&format!("effect.{effect_key}"));
             let exp = if *expected { "true" } else { "false" };
-            let _ = writeln!(
+            writeln!(
                 out,
                 "        assert_bool({cp}, {aid}, {actor}, {prop}, safe_alive(u) and u:HasModifier({ek}) or false, {exp}{bug})"
-            );
+            ).expect("write to String");
         }
         AssertionKind::AbilityCooldownEq {
             ability_key,
@@ -2388,14 +2479,15 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
             let expected = expected.as_secs_f64();
             let ak = lua_str(ability_key);
             let prop = lua_str(&format!("ability_cd.{ability_key}"));
-            let _ = writeln!(
+            writeln!(
                 out,
                 "        local ab = safe_valid(u) and u:FindAbilityByName({ak}) or nil"
-            );
-            let _ = writeln!(
+            )
+            .expect("write to String");
+            writeln!(
                 out,
                 "        assert_cooldown({cp}, {aid}, {actor}, {prop}, ab and ab:GetCooldownTimeRemaining() or -1, {expected}{bug})"
-            );
+            ).expect("write to String");
         }
         AssertionKind::AbilityCooldownRange {
             ability_key,
@@ -2405,14 +2497,15 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
             let (min, max) = (min.as_secs_f64(), max.as_secs_f64());
             let ak = lua_str(ability_key);
             let prop = lua_str(&format!("ability_cd.{ability_key}"));
-            let _ = writeln!(
+            writeln!(
                 out,
                 "        local ab = safe_valid(u) and u:FindAbilityByName({ak}) or nil"
-            );
-            let _ = writeln!(
+            )
+            .expect("write to String");
+            writeln!(
                 out,
                 "        assert_range({cp}, {aid}, {actor}, {prop}, ab and ab:GetCooldownTimeRemaining() or -1, {min}, {max}{bug})"
-            );
+            ).expect("write to String");
         }
         AssertionKind::AbilityChargesEq {
             ability_key,
@@ -2420,14 +2513,15 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
         } => {
             let ak = lua_str(ability_key);
             let prop = lua_str(&format!("ability_charges.{ability_key}"));
-            let _ = writeln!(
+            writeln!(
                 out,
                 "        local ab = safe_valid(u) and u:FindAbilityByName({ak}) or nil"
-            );
-            let _ = writeln!(
+            )
+            .expect("write to String");
+            writeln!(
                 out,
                 "        assert_eq({cp}, {aid}, {actor}, {prop}, ab and ab:GetCurrentAbilityCharges() or -1, {expected}{bug})"
-            );
+            ).expect("write to String");
         }
         AssertionKind::AbilityLevelEq {
             ability_key,
@@ -2435,100 +2529,106 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
         } => {
             let ak = lua_str(ability_key);
             let prop = lua_str(&format!("ability_level.{ability_key}"));
-            let _ = writeln!(
+            writeln!(
                 out,
                 "        local ab = safe_valid(u) and u:FindAbilityByName({ak}) or nil"
-            );
-            let _ = writeln!(
+            )
+            .expect("write to String");
+            writeln!(
                 out,
                 "        assert_eq({cp}, {aid}, {actor}, {prop}, ab and ab:GetLevel() or 0, {expected}{bug})"
-            );
+            ).expect("write to String");
         }
         AssertionKind::ItemCooldownEq { item_key, expected } => {
             let expected = expected.as_secs_f64();
             let ik = lua_str(item_key);
             let prop = lua_str(&format!("item_cd.{item_key}"));
-            let _ = writeln!(out, "        local it = find_item_by_name(u, {ik})");
-            let _ = writeln!(
+            writeln!(out, "        local it = find_item_by_name(u, {ik})")
+                .expect("write to String");
+            writeln!(
                 out,
                 "        assert_cooldown({cp}, {aid}, {actor}, {prop}, it and it:GetCooldownTimeRemaining() or -1, {expected}{bug})"
-            );
+            ).expect("write to String");
         }
         AssertionKind::ItemCooldownRange { item_key, min, max } => {
             let (min, max) = (min.as_secs_f64(), max.as_secs_f64());
             let ik = lua_str(item_key);
             let prop = lua_str(&format!("item_cd.{item_key}"));
-            let _ = writeln!(out, "        local it = find_item_by_name(u, {ik})");
-            let _ = writeln!(
+            writeln!(out, "        local it = find_item_by_name(u, {ik})")
+                .expect("write to String");
+            writeln!(
                 out,
                 "        assert_range({cp}, {aid}, {actor}, {prop}, it and it:GetCooldownTimeRemaining() or -1, {min}, {max}{bug})"
-            );
+            ).expect("write to String");
         }
         AssertionKind::ItemChargesEq { item_key, expected } => {
             let ik = lua_str(item_key);
             let prop = lua_str(&format!("item_charges.{item_key}"));
-            let _ = writeln!(out, "        local it = find_item_by_name(u, {ik})");
-            let _ = writeln!(
+            writeln!(out, "        local it = find_item_by_name(u, {ik})")
+                .expect("write to String");
+            writeln!(
                 out,
                 "        assert_eq({cp}, {aid}, {actor}, {prop}, it and it:GetCurrentCharges() or -1, {expected}{bug})"
-            );
+            ).expect("write to String");
         }
         AssertionKind::HasItem { item_key, expected } => {
             let ik = lua_str(item_key);
             let prop = lua_str(&format!("has_item.{item_key}"));
             let exp = if *expected { "true" } else { "false" };
-            let _ = writeln!(
+            writeln!(
                 out,
                 "        assert_bool({cp}, {aid}, {actor}, {prop}, find_item_by_name(u, {ik}) ~= nil, {exp}{bug})"
-            );
+            ).expect("write to String");
         }
         AssertionKind::ArmorEq { expected } => {
             let expected = fixed_to_f64(*expected);
-            let _ = writeln!(
+            writeln!(
                 out,
                 "        assert_stat({cp}, {aid}, {actor}, \"armor\", safe_valid(u) and u:GetPhysicalArmorValue(false) or -999, {expected}{bug})"
-            );
+            ).expect("write to String");
         }
         AssertionKind::ArmorRange { min, max } => {
             let (min, max) = (fixed_to_f64(*min), fixed_to_f64(*max));
-            let _ = writeln!(
+            writeln!(
                 out,
                 "        assert_range({cp}, {aid}, {actor}, \"armor\", safe_valid(u) and u:GetPhysicalArmorValue(false) or -999, {min}, {max}{bug})"
-            );
+            ).expect("write to String");
         }
         AssertionKind::MoveSpeedEq { expected } => {
             let expected = fixed_to_f64(*expected);
-            let _ = writeln!(
+            writeln!(
                 out,
                 "        assert_stat({cp}, {aid}, {actor}, \"move_speed\", safe_valid(u) and u:GetIdealSpeed() or -1, {expected}{bug})"
-            );
+            ).expect("write to String");
         }
         AssertionKind::MoveSpeedRange { min, max } => {
             let (min, max) = (fixed_to_f64(*min), fixed_to_f64(*max));
-            let _ = writeln!(
+            writeln!(
                 out,
                 "        assert_range({cp}, {aid}, {actor}, \"move_speed\", safe_valid(u) and u:GetIdealSpeed() or -1, {min}, {max}{bug})"
-            );
+            ).expect("write to String");
         }
         AssertionKind::AttackDamageEq { expected } => {
-            let _ = writeln!(
+            writeln!(
                 out,
                 "        local avg = safe_valid(u) and u:GetAverageTrueAttackDamage(nil) or -1"
-            );
-            let _ = writeln!(
+            )
+            .expect("write to String");
+            writeln!(
                 out,
                 "        assert_whole({cp}, {aid}, {actor}, \"attack_damage\", avg, {expected}{bug})"
-            );
+            ).expect("write to String");
         }
         AssertionKind::AttackDamageRange { min, max } => {
-            let _ = writeln!(
+            writeln!(
                 out,
                 "        local avg = safe_valid(u) and u:GetAverageTrueAttackDamage(nil) or -1"
-            );
-            let _ = writeln!(
+            )
+            .expect("write to String");
+            writeln!(
                 out,
                 "        assert_range({cp}, {aid}, {actor}, \"attack_damage\", avg, {min}, {max}{bug})"
-            );
+            ).expect("write to String");
         }
         AssertionKind::DamageTakenEq {
             window,
@@ -2538,10 +2638,10 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
         } => {
             let prop = damage_prop_lua(damage_kind.as_ref(), inflictor.as_deref());
             emit_damage_dealt_lua(out, &actor, window.as_deref(), inflictor.as_deref());
-            let _ = writeln!(
+            writeln!(
                 out,
                 "        local step = ({expected} == 0 or dealt == 0) and 0 or damage_rounding(hits)\n        assert_range({cp}, {aid}, {actor}, {prop}, dealt, {expected} - step, {expected} + step{bug})"
-            );
+            ).expect("write to String");
         }
         AssertionKind::DamageTakenRange {
             window,
@@ -2552,45 +2652,46 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
         } => {
             let prop = damage_prop_lua(damage_kind.as_ref(), inflictor.as_deref());
             emit_damage_dealt_lua(out, &actor, window.as_deref(), inflictor.as_deref());
-            let _ = writeln!(
+            writeln!(
                 out,
                 "        assert_range({cp}, {aid}, {actor}, {prop}, dealt, {min}, {max}{bug})"
-            );
+            )
+            .expect("write to String");
         }
         AssertionKind::OrderRejected { expected } => {
             let exp = if *expected { "true" } else { "false" };
-            let _ = writeln!(
+            writeln!(
                 out,
                 "        if last_order_rejected[{actor}] == nil then error(\"order outcome unavailable\") end; assert_bool({cp}, {aid}, {actor}, \"order_rejected\", last_order_rejected[{actor}] == true, {exp}{bug})"
-            );
+            ).expect("write to String");
         }
         AssertionKind::XpEq { expected } => {
-            let _ = writeln!(
+            writeln!(
                 out,
                 "        assert_range({cp}, {aid}, {actor}, \"xp\", (safe_valid(u) and u.GetCurrentXP) and u:GetCurrentXP() or 0, {}, {}{bug})",
                 expected - 2,
                 expected + 2
-            );
+            ).expect("write to String");
         }
         AssertionKind::XpRange { min, max } => {
-            let _ = writeln!(
+            writeln!(
                 out,
                 "        assert_range({cp}, {aid}, {actor}, \"xp\", (safe_valid(u) and u.GetCurrentXP) and u:GetCurrentXP() or 0, {}, {}{bug})",
                 min - 2,
                 max + 2
-            );
+            ).expect("write to String");
         }
         AssertionKind::XpDeltaEq {
             from_checkpoint,
             expected,
         } => {
             let fc = lua_str(from_checkpoint);
-            let _ = writeln!(
+            writeln!(
                 out,
                 "        local base = (checkpoint_xp[{fc}] and checkpoint_xp[{fc}][{actor}]) or 0; local cur = (safe_valid(u) and u.GetCurrentXP) and u:GetCurrentXP() or 0; assert_range({cp}, {aid}, {actor}, \"xp_delta\", cur - base, {}, {}{bug})",
                 expected - 2,
                 expected + 2
-            );
+            ).expect("write to String");
         }
         AssertionKind::XpDeltaRange {
             from_checkpoint,
@@ -2598,12 +2699,12 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
             max,
         } => {
             let fc = lua_str(from_checkpoint);
-            let _ = writeln!(
+            writeln!(
                 out,
                 "        local base = (checkpoint_xp[{fc}] and checkpoint_xp[{fc}][{actor}]) or 0; local cur = (safe_valid(u) and u.GetCurrentXP) and u:GetCurrentXP() or 0; assert_range({cp}, {aid}, {actor}, \"xp_delta\", cur - base, {}, {}{bug})",
                 min - 2,
                 max + 2
-            );
+            ).expect("write to String");
         }
         AssertionKind::AbilityOn {
             ability_key,
@@ -2611,20 +2712,20 @@ fn emit_assertion(out: &mut String, cp_label: &str, a: &AssertionIr) {
         } => {
             let ak = lua_str(ability_key);
             let exp = if *expected { "true" } else { "false" };
-            let _ = writeln!(
+            writeln!(
                 out,
                 "        local ab = safe_valid(u) and u:FindAbilityByName({ak}) or nil; local on = (ab ~= nil) and ((ab.GetToggleState and ab:GetToggleState()) or (ab.GetAutoCastState and ab:GetAutoCastState()) or false); assert_bool({cp}, {aid}, {actor}, \"ability_on.{ability_key}\", on, {exp}{bug})"
-            );
+            ).expect("write to String");
         }
         AssertionKind::RuneExists { expected } => {
             let exp = if *expected { "true" } else { "false" };
-            let _ = writeln!(
+            writeln!(
                 out,
                 "        assert_bool({cp}, {aid}, {actor}, \"rune_exists\", safe_valid(u), {exp}{bug})"
-            );
+            ).expect("write to String");
         }
     }
-    let _ = writeln!(out, "      end");
+    writeln!(out, "      end").expect("write to String");
 }
 
 fn damage_prop_lua(damage_kind: Option<&DamageKindIr>, inflictor: Option<&str>) -> String {
@@ -2653,10 +2754,10 @@ fn emit_damage_dealt_lua(
                 format!("((damage_windows_by_infl[{wl}] and damage_windows_by_infl[{wl}][{actor_lua}] and damage_windows_by_infl[{wl}][{actor_lua}][{ikl}]) or 0)")
             },
         );
-        let _ = writeln!(
+        writeln!(
             out,
             "        local cur = (damage_taken_by_infl[{actor_lua}] and damage_taken_by_infl[{actor_lua}][{ikl}]) or 0"
-        );
+        ).expect("write to String");
         let hits_base = window.map_or_else(
             || "0".to_string(),
             |w| {
@@ -2664,14 +2765,15 @@ fn emit_damage_dealt_lua(
                 format!("((damage_windows_hits_by_infl[{wl}] and damage_windows_hits_by_infl[{wl}][{actor_lua}] and damage_windows_hits_by_infl[{wl}][{actor_lua}][{ikl}]) or 0)")
             },
         );
-        let _ = writeln!(
+        writeln!(
             out,
             "        local dealt = math.floor((cur - {base}) + 0.5)"
-        );
-        let _ = writeln!(
+        )
+        .expect("write to String");
+        writeln!(
             out,
             "        local hits = ((damage_hits_by_infl[{actor_lua}] and damage_hits_by_infl[{actor_lua}][{ikl}]) or 0) - {hits_base}"
-        );
+        ).expect("write to String");
     } else {
         let base = window.map_or_else(
             || "0".to_string(),
@@ -2689,14 +2791,16 @@ fn emit_damage_dealt_lua(
                 )
             },
         );
-        let _ = writeln!(
+        writeln!(
             out,
             "        local dealt = math.floor(((damage_taken[{actor_lua}] or 0) - {base}) + 0.5)"
-        );
-        let _ = writeln!(
+        )
+        .expect("write to String");
+        writeln!(
             out,
             "        local hits = (damage_hits[{actor_lua}] or 0) - {hits_base}"
-        );
+        )
+        .expect("write to String");
     }
 }
 
@@ -2720,10 +2824,10 @@ const fn status_prop_name(flag: StatusFlagKind) -> &'static str {
 
 fn emit_footer(out: &mut String, scenario: &ScenarioIr) {
     let sc_name = lua_str(&scenario.name);
-    let _ = writeln!(out);
-    let _ = writeln!(out, "if _G.ORACLE_BATCH_MODE then");
-    let _ = writeln!(out, "  return {{ name = {sc_name}, run = run_scenario }}");
-    let _ = writeln!(out, "else");
-    let _ = writeln!(out, "  run_scenario(function() end)");
-    let _ = writeln!(out, "end");
+    writeln!(out).expect("write to String");
+    writeln!(out, "if _G.ORACLE_BATCH_MODE then").expect("write to String");
+    writeln!(out, "  return {{ name = {sc_name}, run = run_scenario }}").expect("write to String");
+    writeln!(out, "else").expect("write to String");
+    writeln!(out, "  run_scenario(function() end)").expect("write to String");
+    writeln!(out, "end").expect("write to String");
 }

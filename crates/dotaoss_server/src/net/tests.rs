@@ -121,12 +121,16 @@ impl TestClient {
                 if msg == ServerMsg::Ping {
                     self.send(&ClientMsg::Pong);
                 } else if let Some(found) = pick(msg) {
-                    let _ = self.stream.set_read_timeout(prev);
+                    self.stream
+                        .set_read_timeout(prev)
+                        .expect("restore read timeout");
                     return found;
                 }
             }
             let Some(left) = limit.checked_sub(started.elapsed()) else {
-                let _ = self.stream.set_read_timeout(prev);
+                self.stream
+                    .set_read_timeout(prev)
+                    .expect("restore read timeout");
                 panic!("{what} within {limit:?}");
             };
             self.stream
@@ -134,7 +138,9 @@ impl TestClient {
                 .expect("set timeout");
             match self.stream.read(&mut buf) {
                 Ok(0) => {
-                    let _ = self.stream.set_read_timeout(prev);
+                    self.stream
+                        .set_read_timeout(prev)
+                        .expect("restore read timeout");
                     panic!("server hung up while awaiting: {what}");
                 }
                 Ok(n) => self.reader.push(&buf[..n]),
@@ -144,11 +150,15 @@ impl TestClient {
                         std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
                     ) =>
                 {
-                    let _ = self.stream.set_read_timeout(prev);
+                    self.stream
+                        .set_read_timeout(prev)
+                        .expect("restore read timeout");
                     panic!("{what} within {limit:?}");
                 }
                 Err(error) => {
-                    let _ = self.stream.set_read_timeout(prev);
+                    self.stream
+                        .set_read_timeout(prev)
+                        .expect("restore read timeout");
                     panic!("read failed while awaiting {what}: {error}");
                 }
             }
@@ -288,6 +298,10 @@ fn start_ending_server(opts: ServerOpts) -> RunningServer {
             // A test that does not wait for the end only sees a reset connection.
             eprintln!("test server did not run: {error}");
         }
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "tests that do not await server exit drop RunningServer::ended"
+        )]
         let _ = done.send(result);
     });
     RunningServer { addr, ended }
@@ -601,7 +615,9 @@ fn a_realtime_match_reaches_two_clients() {
     drop(c2);
     server.end();
     let bytes = read_replay(&replay_path).expect("the replay is finished");
-    let _ = std::fs::remove_file(&replay_path);
+    if let Err(err) = std::fs::remove_file(&replay_path) {
+        assert_eq!(err.kind(), std::io::ErrorKind::NotFound, "{err}");
+    }
     let mut reader = FrameReader::new();
     reader.push(&bytes);
     assert_eq!(
@@ -697,8 +713,8 @@ fn a_stranger_that_never_says_hello_is_let_go_and_frees_its_place() {
         assert!(started.elapsed() < HANG_GUARD, "the stranger is kept");
         stranger.reader.push(&buf[..n]);
         while let Some(msg) = stranger.reader.next_message().expect("decode") {
-            if msg == ServerMsg::Ping {
-                let _ = stranger.stream.write_all(&pong);
+            if msg == ServerMsg::Ping && stranger.stream.write_all(&pong).is_err() {
+                break;
             }
         }
     }
@@ -724,8 +740,8 @@ fn a_stranger_let_go_that_talks_on_is_cut_off() {
         assert!(started.elapsed() < HANG_GUARD, "the stranger is kept");
         stranger.reader.push(&buf[..n]);
         while let Some(msg) = stranger.reader.next_message().expect("decode") {
-            if msg == ServerMsg::Ping {
-                let _ = stranger.stream.write_all(&pong);
+            if msg == ServerMsg::Ping && stranger.stream.write_all(&pong).is_err() {
+                break;
             }
         }
     }
@@ -755,10 +771,18 @@ impl crate::net::FrameSink for RecordingSink {
     }
 
     fn hang_up(&mut self) {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "test may drop receiver before writer exits"
+        )]
         let _ = self.0.send(SinkCall::HangUp);
     }
 
     fn shut_read(&mut self) {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "test may drop receiver before writer exits"
+        )]
         let _ = self.0.send(SinkCall::ShutRead);
     }
 }
@@ -785,6 +809,10 @@ impl Parting {
         let (done, ended) = mpsc::channel();
         thread::spawn(move || {
             outbox.run_writer(Box::new(RecordingSink(calls)));
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "test may drop ended receiver before writer exits"
+            )]
             let _ = done.send(());
         });
         Parting { calls: told, ended }

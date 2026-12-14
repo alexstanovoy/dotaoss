@@ -366,7 +366,7 @@ fn ursa_scepter_enrage_is_castable_while_taunted() {
     .build();
 
     s.hero(axe).cast(Ab::BERSERKERS_CALL).until_cast();
-    let _ = s.hero(ursa).try_cast(Ab::URSA_ENRAGE);
+    s.hero(ursa).try_cast(Ab::URSA_ENRAGE).allow_rejected();
     assert!(
         s.view(ursa)
             .has_effect_from(Inflictor::Ability(Ab::URSA_ENRAGE))

@@ -861,7 +861,7 @@ fn lifestealer_scepter_infest_cannot_enter_debuff_immune_enemy_hero() {
     .passive()
     .build();
     s.activate_bkb(axe);
-    let _ = s.hero(ls).try_cast_on(Ab::INFEST, axe);
+    s.hero(ls).try_cast_on(Ab::INFEST, axe).allow_rejected();
     s.advance(0.5.s());
     s.expect_no_effect(ls, Ef::INFEST);
     s.expect_no_effect(axe, Ef::INFEST_EFFECT);

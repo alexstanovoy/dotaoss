@@ -312,6 +312,10 @@ fn close<E: Episode>(receiver: &Mutex<Receiver<Envelope<'_, E>>>, state: &State)
 }
 
 fn serve_terminal<E: Episode>(envelope: Envelope<'_, E>) {
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "driver may already have dropped its reply channel during terminal shutdown"
+    )]
     let _ = envelope
         .reply
         .send((envelope.position, Err(Failure::Undisposed)));
@@ -342,6 +346,10 @@ impl<E: Episode> Answer<E> {
         if let Some(reply) = self.reply.take() {
             // A driver that failed no longer reads its replies; what it would have read is
             // dropped here, inside the worker's catch.
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "driver may already have dropped its reply channel; undelivered value drops under catch_unwind"
+            )]
             let _ = reply.send((self.position, done));
         }
     }
@@ -350,6 +358,10 @@ impl<E: Episode> Answer<E> {
 impl<E: Episode> Drop for Answer<E> {
     fn drop(&mut self) {
         if let Some(reply) = self.reply.take() {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "driver may already have dropped its reply channel before worker unwind"
+            )]
             let _ = reply.send((self.position, Err(Failure::Panicked)));
         }
     }

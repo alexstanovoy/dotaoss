@@ -480,10 +480,12 @@ fn omnislash_refuses_blade_fury_and_tp_allows_ward_bkb_phase_and_queues_move() {
             && !s.view(jugg).item_ready("item_black_king_bar")
     );
 
-    let _ = s
-        .hero(jugg)
-        .try_use_item_on("item_blink", arena_offset(0, 400));
-    let _ = s.hero(jugg).try_use_item_on(ItemId::FORCE_STAFF, jugg);
+    s.hero(jugg)
+        .try_use_item_on("item_blink", arena_offset(0, 400))
+        .allow_rejected();
+    s.hero(jugg)
+        .try_use_item_on(ItemId::FORCE_STAFF, jugg)
+        .allow_rejected();
     s.advance(150.ms());
     assert!(s.view(jugg).item_ready("item_blink") && s.view(jugg).item_ready(ItemId::FORCE_STAFF));
 

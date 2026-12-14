@@ -498,7 +498,9 @@ fn force_staff_spends_mana_and_exact_cooldown_with_zero_displacement_while_captu
     assert_eq!(torm_pos(&s), NW);
 
     for key in ["item_hand_of_midas", "item_helm_of_the_overlord"] {
-        let _ = s.hero(clinkz).try_use_item_on(key, Target::Unit(tid_c));
+        s.hero(clinkz)
+            .try_use_item_on(key, Target::Unit(tid_c))
+            .allow_rejected();
         s.advance(0.3.s());
         assert_eq!(full_tormentor(&s).unwrap().team, Team::Neutral, "{key}");
         assert_eq!(
@@ -508,9 +510,9 @@ fn force_staff_spends_mana_and_exact_cooldown_with_zero_displacement_while_captu
         );
     }
     let ench_tid = viewer_tormentor_id(&s, ench);
-    let _ = s
-        .hero(ench)
-        .try_cast_on(AbilityId::ENCHANT, Target::Unit(ench_tid));
+    s.hero(ench)
+        .try_cast_on(AbilityId::ENCHANT, Target::Unit(ench_tid))
+        .allow_rejected();
     s.advance(0.3.s());
     assert_eq!(full_tormentor(&s).unwrap().team, Team::Neutral);
     s.hero(clinkz)

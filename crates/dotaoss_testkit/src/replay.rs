@@ -150,7 +150,10 @@ impl TestServer {
             .iter()
             .map(|&team| {
                 let mut projector = TeamProjector::new(team);
-                let _ = projector.project_record(&start_rec);
+                assert!(
+                    projector.project_record(&start_rec).is_some(),
+                    "MatchStart must project into team view"
+                );
                 (team, projector, BTreeMap::new())
             })
             .collect();

@@ -153,8 +153,24 @@ mod adapter {
         fn abort(&self) {
             self.aborted.store(true, Ordering::SeqCst);
             for socket in [&self.client, &self.upstream] {
-                let _ = socket2::SockRef::from(socket).set_linger(Some(Duration::ZERO));
-                let _ = socket.shutdown(std::net::Shutdown::Read);
+                if let Err(err) = socket2::SockRef::from(socket).set_linger(Some(Duration::ZERO))
+                    && !matches!(
+                        err.kind(),
+                        std::io::ErrorKind::NotConnected | std::io::ErrorKind::InvalidInput
+                    )
+                {
+                    eprintln!("test ws bridge: set_linger(0) failed: {err}");
+                }
+                if let Err(err) = socket.shutdown(std::net::Shutdown::Read)
+                    && !matches!(
+                        err.kind(),
+                        std::io::ErrorKind::NotConnected
+                            | std::io::ErrorKind::BrokenPipe
+                            | std::io::ErrorKind::ConnectionReset
+                    )
+                {
+                    eprintln!("test ws bridge: shutdown(Read) failed: {err}");
+                }
             }
         }
 
@@ -169,11 +185,15 @@ mod adapter {
 
     async fn carry(client: TcpStream, target: String, tls: Option<TlsConnector>) {
         let Ok(upstream) = TcpStream::connect(&target).await else {
-            let _ = socket2::SockRef::from(&client).set_linger(Some(Duration::ZERO));
+            if let Err(err) = socket2::SockRef::from(&client).set_linger(Some(Duration::ZERO)) {
+                eprintln!("test ws bridge: client set_linger(0) failed: {err}");
+            }
             return;
         };
         for stream in [&client, &upstream] {
-            let _ = stream.set_nodelay(true);
+            if let Err(err) = stream.set_nodelay(true) {
+                eprintln!("test ws bridge: set_nodelay failed: {err}");
+            }
         }
         let ends = Arc::new(Ends {
             client: dup(&client),
@@ -207,7 +227,9 @@ mod adapter {
         let (to_server, from_server) = ws.split();
         let up = tokio::spawn(up(from_client, to_server, Arc::clone(&ends)));
         down(from_server, to_client, &ends).await;
-        let _ = up.await;
+        if let Err(err) = up.await {
+            eprintln!("test ws bridge: upstream task failed: {err}");
+        }
     }
 
     /// Client to server: every frame as one binary message.
@@ -223,7 +245,9 @@ mod adapter {
         loop {
             let n = match from.read(&mut buf).await {
                 Ok(0) if !ends.aborted() => {
-                    let _ = to.close().await;
+                    if let Err(err) = to.close().await {
+                        eprintln!("test ws bridge: close failed: {err}");
+                    }
                     return;
                 }
                 Ok(n) if n > 0 => n,
@@ -249,7 +273,16 @@ mod adapter {
         S: AsyncRead + AsyncWrite + Unpin,
     {
         if pass_down(from, &mut to).await && !ends.aborted() {
-            let _ = to.shutdown().await;
+            if let Err(err) = to.shutdown().await
+                && !matches!(
+                    err.kind(),
+                    std::io::ErrorKind::NotConnected
+                        | std::io::ErrorKind::BrokenPipe
+                        | std::io::ErrorKind::ConnectionReset
+                )
+            {
+                eprintln!("test ws bridge: shutdown failed: {err}");
+            }
         } else {
             ends.abort();
             // Dropped, the half would send a FIN ahead of the reset.

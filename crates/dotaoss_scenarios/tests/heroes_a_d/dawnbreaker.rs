@@ -316,7 +316,9 @@ fn dawnbreaker_starbreaker_cannot_be_cast_while_hammer_is_out() {
     s.hero(d)
         .cast_on(Ab::CELESTIAL_HAMMER, arena_east(950))
         .until_cast();
-    let _ = s.hero(d).try_cast_on(Ab::STARBREAKER, arena_east(200));
+    s.hero(d)
+        .try_cast_on(Ab::STARBREAKER, arena_east(200))
+        .allow_rejected();
     s.advance(0.4.s());
     s.expect_no_effect(d, Ef::STARBREAKER_CASTER);
     assert_eq!(s.view(d).ability_cooldown_remaining(Ab::STARBREAKER), 0.s());
@@ -335,7 +337,9 @@ fn dawnbreaker_shard_starbreaker_blocks_celestial_hammer_during_combo() {
         .shard()
         .cast_on(Ab::STARBREAKER, arena_east(200))
         .until_effect(d, Ef::STARBREAKER_CASTER);
-    let _ = s.hero(d).try_cast_on(Ab::CELESTIAL_HAMMER, arena_east(500));
+    s.hero(d)
+        .try_cast_on(Ab::CELESTIAL_HAMMER, arena_east(500))
+        .allow_rejected();
     s.advance(0.3.s());
     assert_eq!(
         s.view(d).ability_cooldown_remaining(Ab::CELESTIAL_HAMMER),

@@ -985,7 +985,7 @@ mod tests {
         let stats = writer.finish_with_stats();
         assert!(stats.truncated);
         let unpacked = unpack_zstd_prefix(&path);
-        let _ = std::fs::remove_file(&path);
+        std::fs::remove_file(&path).expect("remove temp replay");
         assert_eq!(unpacked.len() as u64, header_bytes + event_len);
         assert_eq!(stats.unpacked_bytes, header_bytes + event_len);
     }
@@ -1015,7 +1015,7 @@ mod tests {
         let trailer =
             crate::trailer::find(&mut File::open(&path).expect("file")).expect("trailer scan");
         let unpacked = unpack_zstd_prefix(&path);
-        let _ = std::fs::remove_file(&path);
+        std::fs::remove_file(&path).expect("remove temp replay");
         assert!(trailer.is_none(), "oversized trailer must be omitted");
         assert!(!unpacked.is_empty());
     }
@@ -1138,7 +1138,7 @@ mod tests {
             "rejected snapshot must not appear in sidecar meta"
         );
 
-        let _ = std::fs::remove_file(&drp);
-        let _ = std::fs::remove_file(&meta);
+        std::fs::remove_file(&drp).expect("remove temp drp");
+        std::fs::remove_file(&meta).expect("remove temp meta");
     }
 }

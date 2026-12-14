@@ -92,7 +92,10 @@ fn lobby_of_ten_starts_with_the_seated(
         );
     }
     drop(seated);
-    let _ = server.join();
+    server
+        .join()
+        .expect("server thread")
+        .expect("server exited cleanly");
 }
 
 #[test]

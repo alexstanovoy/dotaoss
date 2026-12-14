@@ -1621,7 +1621,11 @@ pub struct DecodedReplay {
 struct TempDrp(PathBuf);
 impl Drop for TempDrp {
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
+        if let Err(err) = std::fs::remove_file(&self.0)
+            && err.kind() != std::io::ErrorKind::NotFound
+        {
+            eprintln!("failed to remove temp file {}: {err}", self.0.display());
+        }
     }
 }
 

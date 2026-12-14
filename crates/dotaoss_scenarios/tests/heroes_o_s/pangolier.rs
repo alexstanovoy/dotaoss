@@ -334,7 +334,9 @@ fn pangolier_rollup_movement_combo_and_hostile_root() {
     ]);
     s.hero(pango).cast(Ab::ROLLUP).until_cast();
     let locked_pos = s.view(pango).pos;
-    let _ = s.hero(pango).try_move_to(locked_pos + pt(400, 0));
+    s.hero(pango)
+        .try_move_to(locked_pos + pt(400, 0))
+        .allow_rejected();
     s.advance(400.ms());
     assert_eq!(s.view(pango).pos, locked_pos, "Roll Up is immobile");
 

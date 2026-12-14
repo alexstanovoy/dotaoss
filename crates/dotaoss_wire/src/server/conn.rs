@@ -131,8 +131,16 @@ impl Drop for HelloWindow {
 
 fn close_unwelcomed(socket: &Mutex<Option<TcpStream>>) {
     let socket = socket.lock().expect("connection socket lock").take();
-    if let Some(socket) = socket {
-        let _ = socket.shutdown(Shutdown::Both);
+    if let Some(socket) = socket
+        && let Err(err) = socket.shutdown(Shutdown::Both)
+        && !matches!(
+            err.kind(),
+            std::io::ErrorKind::NotConnected
+                | std::io::ErrorKind::BrokenPipe
+                | std::io::ErrorKind::ConnectionReset
+        )
+    {
+        eprintln!("dotaoss_wire: shutdown of unwelcomed socket failed: {err}");
     }
 }
 
@@ -393,8 +401,24 @@ impl Connection {
         self.budget.close();
         let socket = self.socket.lock().expect("connection socket lock");
         if let Some(socket) = socket.as_ref() {
-            let _ = socket2::SockRef::from(socket).set_linger(Some(Duration::ZERO));
-            let _ = socket.shutdown(Shutdown::Read);
+            if let Err(err) = socket2::SockRef::from(socket).set_linger(Some(Duration::ZERO))
+                && !matches!(
+                    err.kind(),
+                    std::io::ErrorKind::NotConnected | std::io::ErrorKind::InvalidInput
+                )
+            {
+                eprintln!("dotaoss_wire: set_linger(0) failed during abort: {err}");
+            }
+            if let Err(err) = socket.shutdown(Shutdown::Read)
+                && !matches!(
+                    err.kind(),
+                    std::io::ErrorKind::NotConnected
+                        | std::io::ErrorKind::BrokenPipe
+                        | std::io::ErrorKind::ConnectionReset
+                )
+            {
+                eprintln!("dotaoss_wire: shutdown(Read) failed during abort: {err}");
+            }
         }
         self.outbox.abort();
     }
@@ -526,6 +550,10 @@ fn read_loop(mut source: Box<dyn FrameSource>, events: Sender<NetEvent>, mut rec
             Err(end) => break end,
         }
     };
+    #[expect(
+        clippy::let_underscore_must_use,
+        reason = "server event loop may already have exited and dropped its receiver"
+    )]
     let _ = events.send(receiver.end(end));
 }
 

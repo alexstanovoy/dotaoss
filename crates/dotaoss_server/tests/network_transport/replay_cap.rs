@@ -61,7 +61,7 @@ fn a_replay_over_its_cap_is_closed_whole_and_the_match_is_played_on() {
         &mut bytes,
     )
     .expect("a stream closed whole unpacks to its end");
-    let _ = std::fs::remove_file(&path);
+    std::fs::remove_file(&path).expect("remove temp replay_cap file");
     let mut reader = FrameReader::new();
     reader.push(&bytes);
     let (mut records, mut over) = (0, false);

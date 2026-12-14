@@ -588,7 +588,9 @@ fn tidehunter_dead_in_the_water_leashes_target_and_blocks_blink() {
         .cast_on(Ab::DEAD_IN_THE_WATER, am)
         .until_effect(am, Ef::TIDEHUNTER_DEAD_IN_THE_WATER);
     let pos0 = s.view(am).pos;
-    let _ = s.hero(am).try_cast_on(Ab::ANTIMAGE_BLINK, east(pos0, 800));
+    s.hero(am)
+        .try_cast_on(Ab::ANTIMAGE_BLINK, east(pos0, 800))
+        .allow_rejected();
     s.advance(0.6.s());
     assert_eq!(s.view(am).pos, pos0);
 }

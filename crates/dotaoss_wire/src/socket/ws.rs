@@ -235,8 +235,16 @@ impl FrameSink for WsFrames {
     }
 
     fn abort(&mut self) {
-        if let Some(stream) = socket(&self.ws) {
-            let _ = stream.shutdown(std::net::Shutdown::Both);
+        if let Some(stream) = socket(&self.ws)
+            && let Err(err) = stream.shutdown(std::net::Shutdown::Both)
+            && !matches!(
+                err.kind(),
+                std::io::ErrorKind::NotConnected
+                    | std::io::ErrorKind::BrokenPipe
+                    | std::io::ErrorKind::ConnectionReset
+            )
+        {
+            eprintln!("dotaoss_wire: ws abort shutdown failed: {err}");
         }
     }
 }

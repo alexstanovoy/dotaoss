@@ -529,7 +529,9 @@ fn lion_mana_drain_rejects_zero_mana_melee_creeps() {
         arena_east(250),
     );
     assert_eq!(s.unit_view(creep).max_mana, 0);
-    let _ = s.hero(lion).try_cast_on(Ab::MANA_DRAIN, creep);
+    s.hero(lion)
+        .try_cast_on(Ab::MANA_DRAIN, creep)
+        .allow_rejected();
     s.advance(0.5.s());
     s.expect_no_effect(creep, Ef::LION_MANA_DRAIN);
     assert_eq!(

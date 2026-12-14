@@ -72,7 +72,16 @@ impl FrameSink for TcpStream {
     }
 
     fn abort(&mut self) {
-        let _ = self.shutdown(Shutdown::Both);
+        if let Err(err) = self.shutdown(Shutdown::Both)
+            && !matches!(
+                err.kind(),
+                std::io::ErrorKind::NotConnected
+                    | std::io::ErrorKind::BrokenPipe
+                    | std::io::ErrorKind::ConnectionReset
+            )
+        {
+            eprintln!("dotaoss_wire: tcp abort shutdown failed: {err}");
+        }
     }
 }
 

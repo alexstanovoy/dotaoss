@@ -53,7 +53,9 @@ fn a_seat_that_leaves_during_the_picks_cancels_the_match() {
     let address = listener.local_addr().expect("bound").to_string();
     let (ended, end) = std::sync::mpsc::channel();
     thread::spawn(move || {
-        let _ = ended.send(run(listener, opts()));
+        ended
+            .send(run(listener, opts()))
+            .expect("test awaits server end");
     });
     let (leaver, stayer) = (SeatKey([1; 32]), SeatKey([2; 32]));
     let mut stays = sit(&address, "stays", stayer);

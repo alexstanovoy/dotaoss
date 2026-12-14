@@ -808,7 +808,11 @@ struct TempDrp(PathBuf);
 
 impl Drop for TempDrp {
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
+        if let Err(err) = std::fs::remove_file(&self.0)
+            && err.kind() != std::io::ErrorKind::NotFound
+        {
+            eprintln!("failed to remove temp file {}: {err}", self.0.display());
+        }
     }
 }
 
@@ -2129,8 +2133,12 @@ fn converted_drp_carries_origin_dota_dem_in_trailer_and_sibling_meta() {
             ))
     );
 
-    let _ = std::fs::remove_file(&drp_path);
-    let _ = std::fs::remove_file(&meta_path);
+    if let Err(err) = std::fs::remove_file(&drp_path) {
+        assert_eq!(err.kind(), std::io::ErrorKind::NotFound, "{err}");
+    }
+    if let Err(err) = std::fs::remove_file(&meta_path) {
+        assert_eq!(err.kind(), std::io::ErrorKind::NotFound, "{err}");
+    }
 }
 
 // =============================================================================

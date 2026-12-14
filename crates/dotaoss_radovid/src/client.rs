@@ -30,6 +30,10 @@ fn subscribe(
         fn wake(self: Arc<Self>) {
             // One pending wake covers the entire queue. Registration also wakes once,
             // closing the gap between the last empty poll and installing the waker.
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "capacity-1 wake channel: Full means a wake is already pending, Disconnected means waiter dropped"
+            )]
             let _ = self.0.try_send(());
             if let Some(waker) = &self.1 {
                 waker.wake_by_ref();
@@ -548,6 +552,10 @@ mod tests {
         struct Notify(mpsc::Sender<()>);
         impl Wake for Notify {
             fn wake(self: Arc<Self>) {
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "test waker receiver may drop after asserting readiness"
+                )]
                 let _ = self.0.send(());
             }
         }

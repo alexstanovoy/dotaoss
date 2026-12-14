@@ -933,9 +933,13 @@ fn replay_team_projector_preserves_orders_recorded_before_same_tick_snapshot() {
     );
     let tick = spec.tick;
     let mut projector = TeamProjector::new(Team::Radiant);
-    let _ = projector.project_record(&ReplayRecord::Msg(ServerMsg::MatchStart {
-        info: start_info,
-    }));
+    assert!(
+        projector
+            .project_record(&ReplayRecord::Msg(ServerMsg::MatchStart {
+                info: start_info,
+            }))
+            .is_some()
+    );
     let mut out = Vec::new();
     for rec in [
         ReplayRecord::Orders {

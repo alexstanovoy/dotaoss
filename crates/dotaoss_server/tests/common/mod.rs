@@ -123,7 +123,9 @@ pub fn serve(opts: ServerOpts) -> (String, thread::JoinHandle<()>) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
     let address = listener.local_addr().expect("bound").to_string();
     let server = thread::spawn(move || {
-        let _ = run(listener, opts);
+        if let Err(err) = run(listener, opts) {
+            eprintln!("test server stopped with error: {err}");
+        }
     });
     (address, server)
 }

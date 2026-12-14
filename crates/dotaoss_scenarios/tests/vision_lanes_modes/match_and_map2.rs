@@ -1222,9 +1222,11 @@ fn roshan_scepter_auto_consumes_on_full_bag_and_stays_dropped_when_blessed() {
     assert!(s.view_of(r).loot.iter().all(|l| l.id != loot1));
 
     let loot2 = drop_and_find(&mut s);
-    let _ = s.hero(r).try_order(Order::Take {
-        target: Target::Unit(loot2),
-    });
+    s.hero(r)
+        .try_order(Order::Take {
+            target: Target::Unit(loot2),
+        })
+        .allow_rejected();
     s.advance(500.ms());
     assert!(s.view_of(r).loot.iter().any(|l| l.id == loot2));
 }

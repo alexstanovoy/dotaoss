@@ -141,7 +141,7 @@ fn play_ended_by(outside: Outside, moves: &Moves) -> (Seen, MatchEnd, Vec<Replay
         .expect("the server thread")
         .expect("a clean end");
     let records = replay_records(&path);
-    let _ = std::fs::remove_file(&path);
+    std::fs::remove_file(&path).expect("remove temp time_limit file");
     (seen, end, records)
 }
 
@@ -333,6 +333,10 @@ fn abort_reason_within(mut link: Link, within: Duration) -> Option<AbortReason> 
     thread::spawn(move || {
         while let Ok(Some(msg)) = link.recv() {
             if let ServerMsg::MatchAborted { reason, .. } = msg {
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "waiter may have timed out before abort arrived"
+                )]
                 let _ = tx.send(reason);
                 return;
             }
@@ -445,8 +449,13 @@ fn a_seat_that_heard_the_match_aborted_does_not_dial_again_when_its_line_is_rese
     line.reset();
     // The client goes on talking (it acknowledges what it saw) into a line that is gone.
     for _ in 0..5 {
-        let _ = link.send(&ClientMsg::Ack { tick: 1 });
-        let _ = link.recv();
+        if let Err(err) = link.send(&ClientMsg::Ack { tick: 1 }) {
+            assert_ne!(err.kind(), std::io::ErrorKind::InvalidInput);
+        }
+        assert!(
+            !matches!(link.recv(), Ok(Some(_))),
+            "reset line after MatchAborted must not deliver another message"
+        );
     }
     assert_eq!(line.accepted(), 1, "no second connection was made");
 }

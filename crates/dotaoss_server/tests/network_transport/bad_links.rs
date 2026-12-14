@@ -75,9 +75,27 @@ fn relay(client: TcpStream, upstream: TcpStream, cut: Option<Receiver<()>>) {
             let reset = cut.is_some();
             scope.spawn(move || {
                 let (mut from, mut to) = (from, to);
-                let _ = io::copy(&mut from, &mut to);
-                if !reset {
-                    let _ = to.shutdown(Shutdown::Write);
+                if let Err(err) = io::copy(&mut from, &mut to)
+                    && !matches!(
+                        err.kind(),
+                        io::ErrorKind::ConnectionReset
+                            | io::ErrorKind::BrokenPipe
+                            | io::ErrorKind::NotConnected
+                            | io::ErrorKind::UnexpectedEof
+                    )
+                {
+                    eprintln!("bad_links proxy copy ended: {err}");
+                }
+                if !reset
+                    && let Err(err) = to.shutdown(Shutdown::Write)
+                    && !matches!(
+                        err.kind(),
+                        io::ErrorKind::NotConnected
+                            | io::ErrorKind::BrokenPipe
+                            | io::ErrorKind::ConnectionReset
+                    )
+                {
+                    eprintln!("bad_links proxy shutdown failed: {err}");
                 }
             });
         }
@@ -132,6 +150,10 @@ fn reset_match(wire: Wire, threaded: bool) {
     let (finished, done) = mpsc::channel();
     let worker = thread::spawn(move || {
         play_through_reset(wire, threaded);
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "watchdog receiver may already have timed out"
+        )]
         let _ = finished.send(());
     });
     assert_ne!(

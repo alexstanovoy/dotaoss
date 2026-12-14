@@ -77,6 +77,7 @@ zstd = { version = "0.14.3", default-features = false }
 
 [workspace.lints.clippy]
 float_arithmetic = "deny"
+let_underscore_must_use = "deny"
 
 [profile.dev.build-override]
 opt-level = 3

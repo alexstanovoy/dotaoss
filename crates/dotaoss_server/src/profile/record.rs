@@ -106,8 +106,11 @@ impl Recorder {
 
 impl Drop for Recorder {
     fn drop(&mut self) {
-        if self.samples.iter().any(|sample| sample[0] != 0) {
-            let _ = self.emit();
+        if self.samples.iter().any(|sample| sample[0] != 0)
+            && let Err(err) = self.emit()
+            && err.kind() != io::ErrorKind::BrokenPipe
+        {
+            eprintln!("dotaoss-phase-profile: failed to emit profile: {err}");
         }
     }
 }

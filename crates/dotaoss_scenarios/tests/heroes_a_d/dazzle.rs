@@ -462,7 +462,7 @@ fn through_the_realm_cannot_pull_dazzles_rooted_body() {
     });
     s.hero(d).control(body, ControlKind::Root, 4.s());
     assert!(s.unit_view(body).has_status(StatusFlags::ROOTED));
-    let _ = s.hero(d).try_cast(Ab::THROUGH_THE_REALM);
+    s.hero(d).try_cast(Ab::THROUGH_THE_REALM).allow_rejected();
     s.advance(0.4.s());
     assert!(
         s.unit_view(body)

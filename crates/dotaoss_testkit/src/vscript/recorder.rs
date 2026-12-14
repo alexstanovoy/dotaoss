@@ -1235,31 +1235,58 @@ impl ScenarioRecorder {
         let stem = sanitize_filename(&self.scenario.name);
         if self.scenario.unsupported.is_some() {
             let path = self.export_dir.join(format!("{stem}.unsupported.json"));
-            if let Ok(json) = serde_json::to_string_pretty(&self.scenario) {
-                let _ = fs::write(path, json);
+            if let Ok(json) = serde_json::to_string_pretty(&self.scenario)
+                && let Err(err) = fs::write(&path, json)
+            {
+                eprintln!("dotaoss_testkit: failed to write {}: {err}", path.display());
             }
             return;
         }
 
         // Write ScenarioIr JSON + compiled Dota 7.42a VScript Lua.
         let json_path = self.export_dir.join(format!("{stem}.scenario.json"));
-        if let Ok(json) = serde_json::to_string_pretty(&self.scenario) {
-            let _ = fs::write(json_path, json);
+        if let Ok(json) = serde_json::to_string_pretty(&self.scenario)
+            && let Err(err) = fs::write(&json_path, json)
+        {
+            eprintln!(
+                "dotaoss_testkit: failed to write {}: {err}",
+                json_path.display()
+            );
         }
         match compile_to_vscript(&self.scenario, &VscriptOptions::default()) {
             Ok(lua) => {
                 let lua_path = self.export_dir.join(format!("{stem}.lua"));
-                if fs::write(lua_path, lua).is_ok() {
-                    // A supported re-export supersedes this scenario's earlier marker.
-                    let _ =
-                        fs::remove_file(self.export_dir.join(format!("{stem}.unsupported.json")));
+                match fs::write(&lua_path, lua) {
+                    Ok(()) => {
+                        // A supported re-export supersedes this scenario's earlier marker.
+                        let marker = self.export_dir.join(format!("{stem}.unsupported.json"));
+                        if let Err(err) = fs::remove_file(&marker)
+                            && err.kind() != std::io::ErrorKind::NotFound
+                        {
+                            eprintln!(
+                                "dotaoss_testkit: failed to remove stale {}: {err}",
+                                marker.display()
+                            );
+                        }
+                    }
+                    Err(err) => {
+                        eprintln!(
+                            "dotaoss_testkit: failed to write {}: {err}",
+                            lua_path.display()
+                        );
+                    }
                 }
             }
             Err(err) => {
                 self.scenario.unsupported = Some(UnsupportedReason::Other(err.to_string()));
                 let path = self.export_dir.join(format!("{stem}.unsupported.json"));
-                if let Ok(json) = serde_json::to_string_pretty(&self.scenario) {
-                    let _ = fs::write(path, json);
+                if let Ok(json) = serde_json::to_string_pretty(&self.scenario)
+                    && let Err(write_err) = fs::write(&path, json)
+                {
+                    eprintln!(
+                        "dotaoss_testkit: failed to write {}: {write_err}",
+                        path.display()
+                    );
                 }
             }
         }

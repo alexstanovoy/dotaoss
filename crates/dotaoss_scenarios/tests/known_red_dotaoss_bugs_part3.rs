@@ -300,7 +300,7 @@ fn dotaoss_bug_eclipse_casts_without_lucent_beam() {
     ])
     .build();
     s.observe(luna).ability(Ab::LUCENT_BEAM).level.assert_eq(0);
-    let _ = s.hero(luna).try_cast(Ab::ECLIPSE);
+    s.hero(luna).try_cast(Ab::ECLIPSE).allow_rejected();
     s.advance(1.s());
     s.observe(luna).mana.assert_lt(300);
 }

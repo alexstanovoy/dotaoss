@@ -221,10 +221,14 @@ impl NativeTeam {
                         }
                     }
                     Ok(Err(error)) => {
-                        let _ = ready.send(Err(error));
+                        if ready.send(Err(error)).is_err() {
+                            eprintln!("dotaoss_lua: startup listener closed before receiving worker setup error");
+                        }
                     }
                     Err(_) => {
-                        let _ = ready.send(Err(NativeError::Panicked));
+                        if ready.send(Err(NativeError::Panicked)).is_err() {
+                            eprintln!("dotaoss_lua: startup listener closed before receiving worker panic");
+                        }
                     }
                 }
             })

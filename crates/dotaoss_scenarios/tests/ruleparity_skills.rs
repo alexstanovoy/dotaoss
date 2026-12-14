@@ -577,7 +577,7 @@ fn skills_extra_scepter_infest_refuses_a_debuff_immune_enemy() {
     ])
     .build();
     s.hero(sven).use_item("item_black_king_bar").until_cast();
-    let _ = s.hero(naix).try_cast_on(Ab::INFEST, sven);
+    s.hero(naix).try_cast_on(Ab::INFEST, sven).allow_rejected();
     s.advance(500.ms());
     s.observe(naix)
         .ability(Ab::INFEST)
@@ -964,7 +964,7 @@ fn skills_edges_infest_refuses_an_enemy_hero_without_scepter() {
         Seat::dire(HeroId::SVEN).east(100).passive(),
     ])
     .build();
-    let _ = s.hero(naix).try_cast_on(Ab::INFEST, sven);
+    s.hero(naix).try_cast_on(Ab::INFEST, sven).allow_rejected();
     s.advance(1.s());
     s.observe(naix).invulnerable.assert_false();
     s.observe(naix)

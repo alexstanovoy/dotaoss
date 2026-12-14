@@ -327,7 +327,9 @@ fn the_shard_pick_up_spends_its_mana_and_cooldown_and_the_throw_keeps_to_its_ran
     let carried = meepo_clones(&s, meepo)[0];
     s.unit(carried).at(arena_east(80)).hold();
 
-    let _ = s.hero(meepo).try_cast_on(Ab::DIVIDED_WE_STAND, carried);
+    s.hero(meepo)
+        .try_cast_on(Ab::DIVIDED_WE_STAND, carried)
+        .allow_rejected();
     s.advance(0.15.s());
     s.expect_no_effect(carried, Ef::FLING_CARRIED);
 
@@ -745,7 +747,7 @@ fn poof_rejects_an_enemy_hero_illusion_owned_by_meepo() {
     s.unit(copy).at(arena_east(-1200)).hold();
 
     let before = s.view(meepo).pos;
-    let _ = s.hero(meepo).try_cast_on(Ab::POOF, copy);
+    s.hero(meepo).try_cast_on(Ab::POOF, copy).allow_rejected();
     s.advance(2.s());
     s.observe(meepo).pos.assert_eq(before);
 }
@@ -768,7 +770,9 @@ fn drafted_poof_can_land_at_an_allied_creep_exactly_two_thousand_units_away() {
     s.hero(meepo).control(enemy, ControlKind::Root, 15.s());
     s.unit(far).at(far_pos).hold();
 
-    let _ = s.hero(meepo).try_cast_on(Ab::POOF, far_pos);
+    s.hero(meepo)
+        .try_cast_on(Ab::POOF, far_pos)
+        .allow_rejected();
     s.advance(0.15.s());
     assert_eq!(s.view(meepo).pos, from);
 
@@ -780,7 +784,7 @@ fn drafted_poof_can_land_at_an_allied_creep_exactly_two_thousand_units_away() {
     s.hero(foe).control(manta[0], ControlKind::Root, 15.s());
     s.hero(meepo).at(from).hold();
     for bad in [manta[0], far, enemy] {
-        let _ = s.hero(meepo).try_cast_on(Ab::POOF, bad);
+        s.hero(meepo).try_cast_on(Ab::POOF, bad).allow_rejected();
         s.advance(0.15.s());
         assert_eq!(s.view(meepo).pos, from);
     }
@@ -1043,7 +1047,9 @@ fn meepo_clone_cannot_reuse_disperser_while_the_main_item_is_cooling_down() {
         .until_cast_within(1.s());
     assert!(s.view(meepo).item_cooldown(ItemId::DISPERSER) > Duration::ZERO);
     s.measure(meepo, |s| {
-        let _ = s.unit(clone).try_use_item_on(ItemId::DISPERSER, clone);
+        s.unit(clone)
+            .try_use_item_on(ItemId::DISPERSER, clone)
+            .allow_rejected();
         s.advance(0.4.s());
     })
     .item_uses()

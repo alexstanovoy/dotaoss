@@ -483,11 +483,15 @@ struct TempOutputGuard {
 
 impl Drop for TempOutputGuard {
     fn drop(&mut self) {
-        if let Some(p) = self.drp.take() {
-            let _ = std::fs::remove_file(p);
-        }
-        if let Some(p) = self.meta.take() {
-            let _ = std::fs::remove_file(p);
+        for path in [self.drp.take(), self.meta.take()].into_iter().flatten() {
+            if let Err(err) = std::fs::remove_file(&path)
+                && err.kind() != std::io::ErrorKind::NotFound
+            {
+                eprintln!(
+                    "dotaoss_dem_convert: failed to remove temporary file {}: {err}",
+                    path.display()
+                );
+            }
         }
     }
 }
@@ -9488,7 +9492,7 @@ mod tests {
             }
             reader.push(&chunk[..n]);
         }
-        let _ = std::fs::remove_file(&path);
+        std::fs::remove_file(&path).expect("remove temp drp");
         assert_eq!(pauses.len(), 2, "must flush both pause entry and exit");
         assert_eq!(pauses[0].1.resume_countdown_ticks, 0);
         assert_eq!(

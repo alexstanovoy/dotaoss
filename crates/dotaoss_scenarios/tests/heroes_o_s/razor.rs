@@ -399,7 +399,9 @@ fn refresher_shard_cannot_let_razor_relink_a_hero_he_is_still_draining() {
         Duration::ZERO
     );
     s.measure(razor, |s| {
-        let _ = s.hero(razor).try_cast_on(Ab::STATIC_LINK, axe);
+        s.hero(razor)
+            .try_cast_on(Ab::STATIC_LINK, axe)
+            .allow_rejected();
         s.advance(0.67.s());
     })
     .casts()

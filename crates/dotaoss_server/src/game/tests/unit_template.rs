@@ -217,7 +217,11 @@ fn replayed_view(
     let raw = world.view_full();
     let facts = world.side_facts(&raw, &mut crate::game::project::ProjectScratch::default());
     let mut projector = dotaoss_replay::project::TeamProjector::new(team);
-    let _ = projector.project_record(&dotaoss_proto::ReplayRecord::SideFacts(facts));
+    assert!(
+        projector
+            .project_record(&dotaoss_proto::ReplayRecord::SideFacts(facts))
+            .is_none()
+    );
     match projector.project_record(&dotaoss_proto::ReplayRecord::Msg(
         dotaoss_proto::ServerMsg::Snapshot { view: raw },
     )) {

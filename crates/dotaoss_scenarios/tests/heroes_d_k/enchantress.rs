@@ -601,14 +601,18 @@ fn enchant_rejects_overlevel_and_immune_creeps_before_spell_block() {
     let (mut s, [ench, _]) = ench_duel(7, &[(Ab::ENCHANT, 1)], HeroId::PUDGE, 900);
     // Satyr Hellcaller is level 6 (> rank-1 cap 4).
     let satyr = s.spawn_demo_neutral_at(ench, NeutralKind::SatyrHellcaller, arena_east(350));
-    let _ = s.hero(ench).try_cast_on(Ab::ENCHANT, satyr);
+    s.hero(ench)
+        .try_cast_on(Ab::ENCHANT, satyr)
+        .allow_rejected();
     s.advance(500.ms());
     assert_ne!(s.unit_view(satyr).team, Team::Radiant);
 
     // At rank 4, Spell Immunity still refuses Enchant without spending cooldown.
     s.hero(ench).skills(&[(Ab::ENCHANT, 3)]);
     s.unit(satyr).spell_immune(2.s());
-    let _ = s.hero(ench).try_cast_on(Ab::ENCHANT, satyr);
+    s.hero(ench)
+        .try_cast_on(Ab::ENCHANT, satyr)
+        .allow_rejected();
     s.advance(500.ms());
     assert_ne!(s.unit_view(satyr).team, Team::Radiant);
     assert!(s.view(ench).ability_ready(Ab::ENCHANT));
@@ -700,12 +704,12 @@ fn dominate_and_persuade_reject_creep_heroes_and_enforce_full_hotd_overlord_cont
         arena_east(260),
     );
     // Helm of the Overlord refuses creep-hero and siege creep.
-    let _ = s
-        .hero(ench)
-        .try_use_item_on(ItemId::HELM_OF_THE_OVERLORD, bear);
-    let _ = s
-        .hero(ench)
-        .try_use_item_on(ItemId::HELM_OF_THE_OVERLORD, siege);
+    s.hero(ench)
+        .try_use_item_on(ItemId::HELM_OF_THE_OVERLORD, bear)
+        .allow_rejected();
+    s.hero(ench)
+        .try_use_item_on(ItemId::HELM_OF_THE_OVERLORD, siege)
+        .allow_rejected();
     s.advance(200.ms());
     assert_eq!(
         (s.unit_view(bear).team, s.unit_view(siege).team),

@@ -219,8 +219,10 @@ impl Outside {
 
     /// Tells the end to whoever asked to be told; a listener that is gone is no matter.
     pub(crate) fn tell(&self, end: &MatchEnd) {
-        if let Some(told) = &self.told {
-            let _ = told.send(end.clone());
+        if let Some(told) = &self.told
+            && told.send(end.clone()).is_err()
+        {
+            eprintln!("dotaoss_server: match-end listener closed before completion");
         }
     }
 
@@ -340,7 +342,12 @@ mod tests {
     fn only_a_warning_that_went_out_is_caught_up_with() {
         let mut watch = limited(600, 300);
         assert_eq!(watch.warned_remaining(), None, "nothing was said yet");
-        let _ = watch.ask(secs(300));
+        assert_eq!(
+            watch.ask(secs(300)),
+            Ask::Warn {
+                remaining: secs(300)
+            }
+        );
         assert!(
             watch
                 .warned_remaining()
@@ -377,7 +384,12 @@ mod tests {
             watch.look_again_in(Duration::from_millis(299_900)),
             Some(Duration::from_millis(100))
         );
-        let _ = watch.ask(secs(300));
+        assert_eq!(
+            watch.ask(secs(300)),
+            Ask::Warn {
+                remaining: secs(300)
+            }
+        );
         assert_eq!(
             watch.look_again_in(Duration::from_millis(599_950)),
             Some(Duration::from_millis(50))

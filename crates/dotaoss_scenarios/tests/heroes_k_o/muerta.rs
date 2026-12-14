@@ -149,9 +149,11 @@ fn pierce_the_veil_dispel_ethereal_magical_attacks_and_supernatural_innate() {
     s.break_passives(muerta, 4.s());
     let foe_id = s.view(foe).id;
     s.measure(muerta, |s| {
-        let _ = s.hero(muerta).try_order(Order::Attack {
-            target: Target::Unit(foe_id),
-        });
+        s.hero(muerta)
+            .try_order(Order::Attack {
+                target: Target::Unit(foe_id),
+            })
+            .allow_rejected();
         s.advance(1.s());
     })
     .damaged(foe)
@@ -411,9 +413,11 @@ fn muerta_pierce_the_veil_prevents_attacks_on_buildings() {
         .cast(Ab::PIERCE_THE_VEIL)
         .until_effect(muerta, Ef::PIERCE_THE_VEIL);
     s.measure(muerta, |s| {
-        let _ = s.hero(muerta).try_order(Order::Attack {
-            target: Target::Unit(tower.id()),
-        });
+        s.hero(muerta)
+            .try_order(Order::Attack {
+                target: Target::Unit(tower.id()),
+            })
+            .allow_rejected();
         s.advance(1.2.s());
     })
     .attack_launched()
@@ -440,9 +444,11 @@ fn muerta_ethereal_attack_requires_pierce_the_veil_and_works_while_ethereal() {
         .until_effect(axe, Ef::GHOST_FORM);
     let axe_id = s.entity_of(muerta, axe).unwrap();
     s.measure(muerta, |s| {
-        let _ = s.hero(muerta).try_order(Order::Attack {
-            target: Target::Unit(axe_id),
-        });
+        s.hero(muerta)
+            .try_order(Order::Attack {
+                target: Target::Unit(axe_id),
+            })
+            .allow_rejected();
         s.advance(2.s());
     })
     .damaged(axe)
@@ -458,9 +464,11 @@ fn muerta_ethereal_attack_requires_pierce_the_veil_and_works_while_ethereal() {
         .use_item(ItemId::GHOST_SCEPTER)
         .until_effect(muerta, Ef::GHOST_FORM);
     let mark = s.checkpoint();
-    let _ = s.hero(muerta).try_order(Order::Attack {
-        target: Target::Unit(axe_id),
-    });
+    s.hero(muerta)
+        .try_order(Order::Attack {
+            target: Target::Unit(axe_id),
+        })
+        .allow_rejected();
     s.wait_until(2.s(), "ethereal Muerta lands magical attack", |s| {
         s.events_for(muerta)
             .since(mark)

@@ -223,9 +223,9 @@ fn ball_lightning_rejects_an_invulnerable_unit_target() {
     let start_pos = s.view(hero).pos;
     let foe_id = s.entity_of(hero, foe).unwrap();
     s.measure(hero, |s| {
-        let _ = s
-            .hero(hero)
-            .try_cast_on(Ab::BALL_LIGHTNING, Target::Unit(foe_id));
+        s.hero(hero)
+            .try_cast_on(Ab::BALL_LIGHTNING, Target::Unit(foe_id))
+            .allow_rejected();
         s.advance(200.ms());
     })
     .casts()

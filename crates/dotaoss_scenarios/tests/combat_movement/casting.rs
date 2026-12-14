@@ -459,7 +459,9 @@ fn cyclone_projects_forced_height_and_is_dispelled_by_enemy_nullifier() {
     assert!(forced.phase == ForcedPhase::Airborne && forced.height > Fixed::ZERO);
     s.measure(rad, |s| {
         // Dota refuses a unit order at an invulnerable unit unless its data reaches one.
-        let _ = s.hero(rad).try_use_item_on(ItemId::DAGON, dire);
+        s.hero(rad)
+            .try_use_item_on(ItemId::DAGON, dire)
+            .allow_rejected();
         s.advance(150.ms());
     })
     .damaged(dire)

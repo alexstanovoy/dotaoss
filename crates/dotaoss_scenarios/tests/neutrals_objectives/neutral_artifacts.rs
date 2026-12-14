@@ -1470,7 +1470,7 @@ fn foragers_kit_grants_no_gold_or_cooldown_without_nearby_tree() {
         .expect("open spot without trees");
     s.hero(lina).at(open).stop();
     let gold0 = s.player(lina).gold();
-    let _ = try_use_neutral(&mut s, lina, Target::None);
+    try_use_neutral(&mut s, lina, Target::None).allow_rejected();
     s.advance(100.ms());
     assert_eq!(s.player(lina).gold() - gold0, 0);
     assert_eq!(s.view(lina).item_cooldown(kit), Duration::ZERO);

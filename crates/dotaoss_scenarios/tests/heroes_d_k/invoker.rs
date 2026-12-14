@@ -2,6 +2,7 @@
 //! orbs, Invoke HUD & cooldown rules, all 10 invoked spells, Scepter/Shard numbered upgrades,
 //! talents, Ability Draft, Rubick Spell Steal snapshot, and client-server legality parity.
 
+use dotaoss_client::order_legality::Verdict;
 use dotaoss_core::{NeutralKind, SCEPTER_ITEM, SHARD_ITEM, rules};
 use dotaoss_proto::game_limits::MAX_ABILITY_SLOTS;
 use dotaoss_proto::{
@@ -448,7 +449,7 @@ fn forge_spirit_replace_armor_melt_and_alacrity_parity() {
         slot: s.view(inv).ability_slot(Ab::ALACRITY),
         target: Target::Unit(spirit.id()),
     };
-    let _ = s.assert_order_parity(inv, None, alac_order);
+    assert_eq!(s.assert_order_parity(inv, None, alac_order), Verdict::Legal);
     s.hero(inv).order(alac_order);
     s.advance(150.ms());
     assert_eq!(s.unit_view(spirit).attack_speed - spirit_as0, 82);
@@ -476,7 +477,10 @@ fn invoker_scepter_and_shard_purchase_choice_validation_and_non_invoker_rejectio
         option: 1,
     };
     for ord in [choose_s1, choose_sh1] {
-        let _ = s.assert_order_parity(inv, None, ord);
+        assert_eq!(
+            s.assert_order_parity(inv, None, ord),
+            Verdict::Illegal(RejectReason::NoUpgradeToChoose)
+        );
         s.hero(inv)
             .try_order(ord)
             .expect_rejected(RejectReason::NoUpgradeToChoose);
@@ -486,8 +490,11 @@ fn invoker_scepter_and_shard_purchase_choice_validation_and_non_invoker_rejectio
     s.hero(inv).buy(SHARD_ITEM);
     assert!(s.view(inv).has_item(SHARD_ITEM) && !s.player(inv).upgrades.unwrap().shard);
     assert_eq!(s.player(inv).upgrades.unwrap().shard_option, 0);
-    let _ = s.assert_order_parity(inv, None, choose_sh1);
-    let _ = s.assert_order_parity(inv, None, Order::Buy { item: SHARD_ITEM });
+    assert_eq!(s.assert_order_parity(inv, None, choose_sh1), Verdict::Legal);
+    assert_eq!(
+        s.assert_order_parity(inv, None, Order::Buy { item: SHARD_ITEM }),
+        Verdict::Illegal(RejectReason::ItemRestricted)
+    );
     s.hero(inv)
         .try_order(Order::Buy { item: SHARD_ITEM })
         .expect_rejected(RejectReason::ItemRestricted);
@@ -520,7 +527,10 @@ fn invoker_scepter_and_shard_purchase_choice_validation_and_non_invoker_rejectio
         orb_rows(&s, inv),
         [(Some(7), 8), (Some(7), 8), (Some(8), 9)]
     );
-    let _ = s.assert_order_parity(inv, None, choose_s1);
+    assert_eq!(
+        s.assert_order_parity(inv, None, choose_s1),
+        Verdict::Illegal(RejectReason::NoUpgradeToChoose)
+    );
     for ord in [choose_s1, choose_sh1] {
         s.hero(inv)
             .try_order(ord)

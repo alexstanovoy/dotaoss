@@ -320,7 +320,9 @@ fn devour_respects_neutral_creep_level_cap_and_helm_dominated_protection() {
     let kobold = s.spawn_demo_neutral_at(doom, NeutralKind::Kobold, arena_east(180));
 
     // Rank-1 Devour (cap 4) refuses level-5 Centaur Conqueror.
-    let _ = s.hero(doom).try_cast_on(Ab::DEVOUR, centaur);
+    s.hero(doom)
+        .try_cast_on(Ab::DEVOUR, centaur)
+        .allow_rejected();
     s.advance(0.6.s());
     assert!(s.try_unit_view(centaur).is_some() && s.view(doom).ability_ready(Ab::DEVOUR));
 
@@ -330,7 +332,9 @@ fn devour_respects_neutral_creep_level_cap_and_helm_dominated_protection() {
     s.wait_until(1.s(), "foe dominates kobold", |s| {
         s.unit_view(kobold).team == Team::Dire
     });
-    let _ = s.hero(doom).try_cast_on(Ab::DEVOUR, kobold);
+    s.hero(doom)
+        .try_cast_on(Ab::DEVOUR, kobold)
+        .allow_rejected();
     s.advance(0.6.s());
     assert!(s.try_unit_view(kobold).is_some() && s.view(doom).ability_ready(Ab::DEVOUR));
 }
@@ -343,7 +347,9 @@ fn devour_with_shard_still_enforces_ordinary_neutral_creep_level_cap() {
     let kobold = s.spawn_demo_neutral_at(doom, NeutralKind::Kobold, arena_east(180));
     let dragon = s.spawn_demo_neutral_at(doom, NeutralKind::BlackDragon, arena_east(210));
 
-    let _ = s.hero(doom).try_cast_on(Ab::DEVOUR, centaur);
+    s.hero(doom)
+        .try_cast_on(Ab::DEVOUR, centaur)
+        .allow_rejected();
     s.advance(0.6.s());
     assert!(s.try_unit_view(centaur).is_some() && s.view(doom).ability_ready(Ab::DEVOUR));
 

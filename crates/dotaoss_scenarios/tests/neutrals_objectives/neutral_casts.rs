@@ -2022,9 +2022,11 @@ fn dominated_harpy_scout_is_disarmed_while_take_off_is_active() {
     s.hero(lina).at(spos + Vec2::from_ints(130, 0));
     let lina_id = s.entity_of(axe, lina).unwrap();
     let ev = s.measure(axe, |s| {
-        let _ = s.unit(dom).try_order(Order::Attack {
-            target: Target::Unit(lina_id),
-        });
+        s.unit(dom)
+            .try_order(Order::Attack {
+                target: Target::Unit(lina_id),
+            })
+            .allow_rejected();
         s.advance(1.s());
     });
     ev.attack_launched().by(dom).on(lina).assert_none();
@@ -2247,9 +2249,9 @@ fn froglet_mage_water_bubble_cannot_target_debuff_immune_ally() {
         .at(DRY)
         .use_item("item_black_king_bar")
         .until_cast();
-    let _ = s
-        .unit(frog)
-        .try_cast_on(NeutralAbility::WaterBubbleSmall.id(), axe);
+    s.unit(frog)
+        .try_cast_on(NeutralAbility::WaterBubbleSmall.id(), axe)
+        .allow_rejected();
     s.advance(600.ms());
     s.expect_no_effect(axe, WATER_BUBBLE_EFFECT);
 }

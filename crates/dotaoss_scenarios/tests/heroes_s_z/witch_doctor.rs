@@ -37,7 +37,7 @@ fn witch_doctor_base_stats_l10_hp_and_grisgris_lifecycle() {
             to: ItemSlot(6),
         },
     ] {
-        let _ = s.hero(wd).try_order(bad);
+        s.hero(wd).try_order(bad).allow_rejected();
         assert_eq!(s.view(wd).neutral.map(|n| n.artifact), Some(Item::GRISGRIS));
     }
 
@@ -394,7 +394,7 @@ fn death_ward_pure_bkb_true_strike_scepter_bounce_no_lifesteal_kill_credit_and_s
     sw.hero(wdw).shard().refresh_hero(true, true);
     assert_eq!(sw.view(wdw).ability_level(Ab::DEATH_WARD), Some(0));
     assert_no_dmg(&mut sw, foew, foew, |s| {
-        let _ = s.hero(wdw).try_cast(Ab::VOODOO_SWITCHEROO);
+        s.hero(wdw).try_cast(Ab::VOODOO_SWITCHEROO).allow_rejected();
         s.advance(2.5.s());
     });
     sw.expect_no_effect(wdw, Ef::VOODOO_SWITCHEROO);

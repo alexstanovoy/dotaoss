@@ -8,7 +8,7 @@
 mod support;
 
 #[cfg(feature = "native")]
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 #[cfg(feature = "native")]
 use std::path::Path;
 use std::time::Instant;
@@ -1515,7 +1515,6 @@ fn run_deep_audit(label: &str, rad_dir: &Path, dire_dir: &Path, max_ticks: u32, 
             );
         }
     }
-    let _ = BTreeSet::<u32>::new();
     let _ = RejectReason::HeroAlive;
     let _ = ItemSlot::NEUTRAL;
     let _ = MatchStatic::new;

@@ -145,7 +145,7 @@ fn ward_placement_rejected_in_exclusions_and_unwalkable_terrain() {
         ] {
             s.hero(rad).at(offset(excl, 50, 0));
             let before = s.view_of(rad).units.len();
-            let _ = s.hero(rad).try_use_item_on(it, excl);
+            s.hero(rad).try_use_item_on(it, excl).allow_rejected();
             s.advance(100.ms());
             assert!(
                 s.view_of(rad).units.len() == before && s.view(rad).has_item(it),
@@ -176,7 +176,7 @@ fn ward_placement_rejected_in_exclusions_and_unwalkable_terrain() {
         .expect("closed ground beside open ground");
     s.hero(rad).at(stand);
     let before = s.sentry_wards(rad, Team::Radiant).len();
-    let _ = s.hero(rad).try_use_item_on(SEN, wall);
+    s.hero(rad).try_use_item_on(SEN, wall).allow_rejected();
     s.advance(150.ms());
     assert_eq!(s.sentry_wards(rad, Team::Radiant).len(), before);
 }
@@ -519,7 +519,7 @@ fn ward_dispenser_half_second_cd_and_observer_double_click_guard() {
     plant(&mut s2, h2, DISP, first);
     s2.advance(800.ms());
     let before = s2.observer_wards(h2, Team::Radiant).len();
-    let _ = s2.hero(h2).try_use_item_on(DISP, near);
+    s2.hero(h2).try_use_item_on(DISP, near).allow_rejected();
     s2.advance(50.ms());
     assert_eq!(s2.observer_wards(h2, Team::Radiant).len(), before);
     s2.advance(250.ms());
@@ -706,7 +706,7 @@ fn sentry_ward_blocks_a_second_allied_sentry_within_300_units_for_one_second() {
     let (p1, p2) = (arena_offset(150, 0), arena_offset(20, 0));
     plant(&mut s, sven, SEN, p1);
     assert_eq!(s.sentry_wards(sven, Team::Radiant).len(), 1);
-    let _ = s.hero(luna).try_use_item_on(SEN, p2);
+    s.hero(luna).try_use_item_on(SEN, p2).allow_rejected();
     s.advance(100.ms());
     assert_eq!(
         (
@@ -756,7 +756,9 @@ fn observer_ward_blocks_second_allied_ward_within_300_units_and_1_second() {
     .seed(44)
     .build();
     plant(&mut s, lion, OBS, offset(RIVER, 200, 0));
-    let _ = s.hero(axe).try_use_item_on(OBS, offset(RIVER, 250, 0));
+    s.hero(axe)
+        .try_use_item_on(OBS, offset(RIVER, 250, 0))
+        .allow_rejected();
     s.advance(100.ms());
     assert_eq!(s.observer_wards(lion, Team::Radiant).len(), 1);
 }

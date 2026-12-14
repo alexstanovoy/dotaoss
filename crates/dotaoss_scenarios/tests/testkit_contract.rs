@@ -623,30 +623,33 @@ fn replay_parity_and_spectator_and_simultaneous_seat_orders_and_wire_legality() 
 #[test]
 #[should_panic(expected = "cannot be combined with `.cheats(false)`")]
 fn builder_rejects_cheat_dependent_setup_when_cheats_disabled() {
-    let _ = TestServer::builder()
+    let _built = TestServer::builder()
         .cheats(false)
         .no_creeps()
         .seats([SeatSpec::radiant(HeroId::SVEN)])
         .build();
+    panic!("builder unexpectedly succeeded without cheats");
 }
 
 #[test]
 #[should_panic(expected = "cannot be combined with `.cheats(false)`")]
 fn builder_rejects_seat_position_when_cheats_disabled() {
-    let _ = TestServer::builder()
+    let _built = TestServer::builder()
         .cheats(false)
         .seats([SeatSpec::radiant(HeroId::SVEN).at(ARENA_WEST)])
         .build();
+    panic!("builder unexpectedly succeeded without cheats");
 }
 
 #[test]
 #[should_panic(expected = "cannot be combined with `.cheats(false)`")]
 fn builder_rejects_game_time_when_cheats_disabled() {
-    let _ = TestServer::builder()
+    let _built = TestServer::builder()
         .cheats(false)
         .at_game_time(60)
         .seats([SeatSpec::radiant(HeroId::SVEN)])
         .build();
+    panic!("builder unexpectedly succeeded without cheats");
 }
 
 #[test]
@@ -664,9 +667,9 @@ fn neutral_equip_and_dedicated_tp_and_neutral_slots_work_over_wire() {
 
     assert!(s.view(axe).try_item(ItemId::TOWN_PORTAL_SCROLL).is_some());
     assert!(s.view(axe).has_item(ItemId::TOWN_PORTAL_SCROLL));
-    let _ = s
-        .hero(axe)
-        .try_use_item_on(ItemId::TOWN_PORTAL_SCROLL, ARENA_WEST);
+    s.hero(axe)
+        .try_use_item_on(ItemId::TOWN_PORTAL_SCROLL, ARENA_WEST)
+        .allow_rejected();
 
     s.hero(axe).equip_neutral(tier, target, None, false);
     s.hero(lina).equip_neutral(tier, target, None, false);
@@ -771,7 +774,10 @@ fn event_log_damaged_panics_for_unseen_victim() {
         .no_creeps()
         .seats([SeatSpec::radiant(HeroId::LINA), SeatSpec::dire(HeroId::AXE)])
         .build();
-    let _ = s.events_for(lina).damaged(axe).any();
+    panic!(
+        "expected panic for unseen victim, got {}",
+        s.events_for(lina).damaged(axe).any()
+    );
 }
 
 #[test]
@@ -1061,7 +1067,7 @@ fn duration_ext_postfix_constructors_are_exact_and_non_negative() {
 #[test]
 #[should_panic(expected = "finite non-negative duration")]
 fn duration_ext_rejects_negative_float_seconds() {
-    let _ = (-0.5).s();
+    panic!("expected panic for negative seconds, got {:?}", (-0.5).s());
 }
 
 #[test]

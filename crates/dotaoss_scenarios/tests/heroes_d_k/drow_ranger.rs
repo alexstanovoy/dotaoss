@@ -67,7 +67,9 @@ fn frost_arrows_manual_cast_slows_and_rejects_attack_immune_targets() {
     s.hero(foe).use_item("item_ghost").until_cast();
     s.expect_status(foe, StatusFlags::ETHEREAL);
     let mark2 = s.checkpoint();
-    let _ = s.hero(drow).try_cast_on(Ab::FROST_ARROWS, foe);
+    s.hero(drow)
+        .try_cast_on(Ab::FROST_ARROWS, foe)
+        .allow_rejected();
     s.advance(0.6.s());
     s.expect_no_damage(drow, mark2, foe);
 }

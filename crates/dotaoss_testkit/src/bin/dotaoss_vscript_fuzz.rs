@@ -465,16 +465,31 @@ fn cmd_fuzz(args: &[String]) -> Result<(), String> {
                             let sc_file = mismatches_dir.join(format!("{stem}.scenario.json"));
                             let ev_file = mismatches_dir.join(format!("{stem}.evidence.json"));
                             let rs_file = mismatches_dir.join(format!("{stem}.rs"));
-                            let _ = fs::write(
+                            if let Err(err) = fs::write(
                                 &sc_file,
                                 serde_json::to_string_pretty(&shrunk).unwrap_or_default(),
-                            );
-                            let _ = fs::write(
+                            ) {
+                                eprintln!(
+                                    "dotaoss_vscript_fuzz: failed to write {}: {err}",
+                                    sc_file.display()
+                                );
+                            }
+                            if let Err(err) = fs::write(
                                 &ev_file,
                                 serde_json::to_string_pretty(&evidence).unwrap_or_default(),
-                            );
+                            ) {
+                                eprintln!(
+                                    "dotaoss_vscript_fuzz: failed to write {}: {err}",
+                                    ev_file.display()
+                                );
+                            }
                             let rust_src = emit_dotaoss_testkit_rust(&shrunk, &evidence);
-                            let _ = fs::write(&rs_file, rust_src);
+                            if let Err(err) = fs::write(&rs_file, rust_src) {
+                                eprintln!(
+                                    "dotaoss_vscript_fuzz: failed to write {}: {err}",
+                                    rs_file.display()
+                                );
+                            }
                             mismatch_files.push(rs_file.display().to_string());
                         }
                     }

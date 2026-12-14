@@ -758,7 +758,7 @@ fn truncated_streams_and_size_caps_fail_cleanly() {
     std::fs::write(&big_in, vec![0u8; 64]).expect("write temp");
     let err = convert_file(&big_in, &out, &opts).expect_err("oversized file must fail");
     assert!(err.to_string().contains("exceeds limit"));
-    let _ = std::fs::remove_file(&big_in);
+    std::fs::remove_file(&big_in).expect("remove temp input");
 
     // Random fuzz bytes never panic.
     let mut state = 0x517c_c1b7_2722_0a95u64;
@@ -770,7 +770,9 @@ fn truncated_streams_and_size_caps_fail_cleanly() {
         }
         assert!(convert_reader(Cursor::new(buf), &out, &ConvertOptions::default()).is_err());
     }
-    let _ = std::fs::remove_file(&out);
+    if let Err(err) = std::fs::remove_file(&out) {
+        assert_eq!(err.kind(), std::io::ErrorKind::NotFound, "{err}");
+    }
 }
 
 #[test]
@@ -1131,7 +1133,9 @@ fn project_view_for_team_redacts_enemy_cooldowns_mutes_and_private_state() {
 #[test]
 fn convert_reader_error_leaves_no_partial_drp_or_meta_file() {
     let dir = std::env::temp_dir().join(format!("dotaoss-atomic-err-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    if let Err(err) = std::fs::remove_dir_all(&dir) {
+        assert_eq!(err.kind(), std::io::ErrorKind::NotFound, "{err}");
+    }
     std::fs::create_dir_all(&dir).expect("create temp dir");
     let out = dir.join("should_not_exist.drp");
     let meta = dir.join("should_not_exist.meta");
@@ -1156,14 +1160,18 @@ fn convert_reader_error_leaves_no_partial_drp_or_meta_file() {
         "failed conversion must not leave partial .meta file at {}",
         meta.display()
     );
-    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::remove_dir_all(&dir).expect("remove temp dir");
 }
 
 struct AuditDirectory(PathBuf);
 
 impl Drop for AuditDirectory {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        if let Err(err) = std::fs::remove_dir_all(&self.0)
+            && err.kind() != std::io::ErrorKind::NotFound
+        {
+            eprintln!("failed to remove temp dir {}: {err}", self.0.display());
+        }
     }
 }
 

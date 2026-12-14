@@ -618,7 +618,9 @@ fn undying_bite_does_not_slow_debuff_immune_enemy() {
     s.hero(axe).use_item("item_black_king_bar").until_cast();
     s.expect_status(axe, Sf::MAGIC_IMMUNE);
     let ms0 = s.view(axe).move_speed;
-    let _ = s.hero(undying).try_cast_on(Ab::UNDYING_BITE, axe);
+    s.hero(undying)
+        .try_cast_on(Ab::UNDYING_BITE, axe)
+        .allow_rejected();
     s.advance(0.5.s());
     assert_eq!(s.view(axe).move_speed, ms0);
 }

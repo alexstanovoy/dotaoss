@@ -532,7 +532,9 @@ fn wisp_tether_latch_pulls_out_of_root_and_leash() {
         .until_cast();
     s.wait_for_status(io, Sf::ROOTED, 1.s());
     let before = s.view(io).pos;
-    let _ = s.hero(io).try_cast_on(Ab::WISP_TETHER, sven);
+    s.hero(io)
+        .try_cast_on(Ab::WISP_TETHER, sven)
+        .allow_rejected();
     s.advance(850.ms());
     assert_eq!(dist_units(s.view(io).pos, before), 0);
 }

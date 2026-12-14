@@ -711,6 +711,10 @@ fn read_on(
         match shared.reconnect(endpoint, cause) {
             Ok(fresh) => stream = Some(fresh),
             Err(error) => {
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "client receiver may already have been dropped before reconnect error"
+                )]
                 let _ = tx.send((Err(error), 0));
                 break;
             }

@@ -60,9 +60,13 @@ fn flood(
                     continue;
                 };
                 dialled.fetch_add(1, Ordering::Relaxed);
-                let _ = stream.set_read_timeout(Some(Duration::from_millis(100)));
-                if let Stall::Upgraded = stall {
-                    let _ = stream.write_all(UPGRADE);
+                stream
+                    .set_read_timeout(Some(Duration::from_millis(100)))
+                    .expect("set read timeout");
+                if let Stall::Upgraded = stall
+                    && stream.write_all(UPGRADE).is_err()
+                {
+                    continue;
                 }
                 let mut buf = [0u8; 4096];
                 while !stop.load(Ordering::Relaxed) {
@@ -222,7 +226,9 @@ fn refused_flood(addr: SocketAddr, threads: usize) -> (Arc<AtomicBool>, Counts) 
                 else {
                     continue;
                 };
-                let _ = stream.set_read_timeout(Some(Duration::from_millis(100)));
+                stream
+                    .set_read_timeout(Some(Duration::from_millis(100)))
+                    .expect("set read timeout");
                 if stream.write_all(&hello).is_err() {
                     continue;
                 }

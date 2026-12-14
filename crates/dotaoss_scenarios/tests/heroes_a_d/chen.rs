@@ -832,7 +832,7 @@ fn chen_anointed_zealot_is_immune_to_creep_instakills_and_transfers_immunity() {
     s.observe(c1).ability(Ab::MARTYRDOM).level.assert_eq(1);
 
     // Anointed Zealot is a creep-hero: Devour, Midas, HotD, Enchant and Death Pact all refuse it.
-    let _ = s.hero(doom).try_cast_on(Ab::DEVOUR, c1);
+    s.hero(doom).try_cast_on(Ab::DEVOUR, c1).allow_rejected();
     s.advance(0.35.s());
     s.observe(c1).alive.assert_true();
     s.observe(doom)
@@ -840,13 +840,15 @@ fn chen_anointed_zealot_is_immune_to_creep_instakills_and_transfers_immunity() {
         .cooldown
         .assert_eq(0.s());
 
-    let _ = s.hero(doom).try_use_item_on(ItemId::HAND_OF_MIDAS, c1);
+    s.hero(doom)
+        .try_use_item_on(ItemId::HAND_OF_MIDAS, c1)
+        .allow_rejected();
     s.advance(0.35.s());
     s.observe(c1).alive.assert_true();
 
-    let _ = s
-        .hero(doom)
-        .try_use_item_on(ItemId::HELM_OF_THE_DOMINATOR, c1);
+    s.hero(doom)
+        .try_use_item_on(ItemId::HELM_OF_THE_DOMINATOR, c1)
+        .allow_rejected();
     s.advance(0.35.s());
     s.observe(c1).alive.assert_true();
     s.observe(doom)
@@ -854,7 +856,7 @@ fn chen_anointed_zealot_is_immune_to_creep_instakills_and_transfers_immunity() {
         .cooldown
         .assert_eq(0.s());
 
-    let _ = s.hero(ench).try_cast_on(Ab::ENCHANT, c1);
+    s.hero(ench).try_cast_on(Ab::ENCHANT, c1).allow_rejected();
     s.advance(0.35.s());
     s.observe(c1).has_effect(Ef::ENCHANT_SLOW).assert_false();
     s.observe(ench)
@@ -862,7 +864,9 @@ fn chen_anointed_zealot_is_immune_to_creep_instakills_and_transfers_immunity() {
         .cooldown
         .assert_eq(0.s());
 
-    let _ = s.hero(clinkz).try_cast_on(Ab::DEATH_PACT, c1);
+    s.hero(clinkz)
+        .try_cast_on(Ab::DEATH_PACT, c1)
+        .allow_rejected();
     s.advance(0.35.s());
     s.observe(c1).alive.assert_true();
     s.observe(clinkz)
@@ -883,7 +887,9 @@ fn chen_anointed_zealot_is_immune_to_creep_instakills_and_transfers_immunity() {
         .cooldown
         .assert_gt(0.s());
 
-    let _ = s.hero(clinkz).try_cast_on(Ab::DEATH_PACT, c2);
+    s.hero(clinkz)
+        .try_cast_on(Ab::DEATH_PACT, c2)
+        .allow_rejected();
     s.advance(0.35.s());
     s.observe(c2).alive.assert_true();
     s.observe(clinkz)

@@ -160,7 +160,9 @@ fn a_turn_that_starts_initializing_during_a_wait_does_not_count_toward_retiremen
             run_with_reply_hook(&mut lua, input, output, |_| {
                 if !std::mem::replace(&mut held, true) {
                     entered.send(()).expect("initialized");
-                    let _ = blocked.recv_timeout(HANG_GUARD);
+                    blocked
+                        .recv_timeout(HANG_GUARD)
+                        .expect("released after stall");
                 }
             });
         })

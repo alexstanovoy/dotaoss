@@ -27,6 +27,10 @@ fn wake_events(link: &Net) -> mpsc::Receiver<()> {
     struct Notify(mpsc::Sender<()>);
     impl Wake for Notify {
         fn wake(self: Arc<Self>) {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "test waker may fire after receiver is dropped"
+            )]
             let _ = self.0.send(());
         }
     }
@@ -471,7 +475,9 @@ fn a_link_opens_to_a_wss_server_named_by_an_ipv6_address() {
             rustls::ServerConnection::new(Arc::new(server_config)).expect("a connection");
         let stream = rustls::StreamOwned::new(connection, tcp);
         let socket = tungstenite::accept(stream).map_err(|error| error.to_string());
-        let _ = finished.recv_timeout(Duration::from_secs(10));
+        finished
+            .recv_timeout(Duration::from_secs(10))
+            .expect("client finished handshake test");
         socket.map(|_| ())
     });
     let tls = crate::TlsConfig::trust_pem(cert_pem).expect("the certificate is trusted");

@@ -132,7 +132,7 @@ fn solo_mid_ended_by(decider: Decider) -> (Vec<ReplayRecord>, MatchEnd) {
     };
     assert_eq!(outcome.winner, winner, "{outcome:?}");
     let records = records(&replay);
-    let _ = std::fs::remove_file(&replay);
+    std::fs::remove_file(&replay).expect("remove temp victory replay");
     (records, end)
 }
 
@@ -374,8 +374,14 @@ struct Binary {
 
 impl Drop for Binary {
     fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        if let Err(err) = self.child.kill()
+            && err.kind() != std::io::ErrorKind::InvalidInput
+        {
+            eprintln!("failed to kill child server: {err}");
+        }
+        if let Err(err) = self.child.wait() {
+            eprintln!("failed to wait on child server: {err}");
+        }
     }
 }
 

@@ -169,7 +169,7 @@ fn setup_dire_at_radiant_outpost<const N: usize>(
 
 fn light_watcher(s: &mut TestServer, seat: SeatHandle, watcher_pos: Vec2) -> bool {
     let wid = unit_at(s, seat, UnitKind::Watcher, watcher_pos);
-    let _ = s.hero(seat).try_order(click_order(wid));
+    s.hero(seat).try_order(click_order(wid)).allow_rejected();
     let began = s.wait_until_opt(1.s(), |s| s.view(seat).has_status(StatusFlags::CHANNELLING));
     if began {
         s.wait_for_status_end(seat, StatusFlags::CHANNELLING, 2.s());
@@ -186,7 +186,7 @@ fn an_outpost_is_captured_by_a_six_second_channel_once_a_tier_two_tower_has_fall
     let (mut s, [_, dire], pos) = setup_dire_at_radiant_outpost([Team::Radiant, Team::Dire], false);
     assert_eq!(outpost_team(&s, pos), Team::Radiant);
     let oid = unit_at(&s, dire, UnitKind::Outpost, pos);
-    let _ = s.hero(dire).try_order(click_order(oid));
+    s.hero(dire).try_order(click_order(oid)).allow_rejected();
     s.advance(7.s());
     assert_eq!(outpost_team(&s, pos), Team::Radiant);
 
@@ -283,7 +283,7 @@ fn the_home_side_retakes_its_outpost_with_no_tower_down() {
     s.hero(rad).order(click_order(r_op));
     wait_outpost_team(&mut s, pos, Team::Radiant, "Radiant retakes Outpost");
 
-    let _ = s.hero(rad).try_order(click_order(r_op));
+    s.hero(rad).try_order(click_order(r_op)).allow_rejected();
     s.advance(0.2.s());
     s.expect_no_status(rad, StatusFlags::CHANNELLING);
 }

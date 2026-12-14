@@ -1344,7 +1344,9 @@ fn dotaoss_bug_all_vision_does_not_allow_targeting_invisible_enemy() {
     let pudge_mp0 = s.observe(pudge).mana.into_inner();
     // Radiant's view no longer shows Axe, so the order names his handle as Dire knows it.
     let axe_id = s.entity_of(axe, axe).expect("Axe's own side sees him");
-    let _ = s.hero(pudge).try_cast_on(ab("pudge_dismember"), axe_id);
+    s.hero(pudge)
+        .try_cast_on(ab("pudge_dismember"), axe_id)
+        .allow_rejected();
     s.advance(0.6.s());
 
     // Dota 7.42a: Pudge cannot target invisible Axe (Dismember fails, Axe not stunned, mana unchanged).

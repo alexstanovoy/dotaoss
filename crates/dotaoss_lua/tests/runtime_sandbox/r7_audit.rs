@@ -200,7 +200,7 @@ fn r7_ability_points_subtracts_learned_talents_and_hits_zero_at_level_30() {
             &mut sessions[0],
             IssuedOrder::hero(Order::LearnAttributeBonus),
         ) {
-            let _ = local.step(&[&[order], &[]]);
+            local.step(&[&[order], &[]]).expect("step attribute bonus");
             support::advance_sessions(&mut local, &mut sessions, 1);
         }
     }

@@ -360,7 +360,9 @@ fn skills_dotaoss_bug_false_promise_refuses_an_invulnerable_ally() {
     .build();
     s.hero(ally).invulnerable(true);
     s.observe(ally).invulnerable.assert_true();
-    let _ = s.hero(oracle).try_cast_on(Ab::FALSE_PROMISE, ally);
+    s.hero(oracle)
+        .try_cast_on(Ab::FALSE_PROMISE, ally)
+        .allow_rejected();
     s.advance(1.s());
     s.observe(oracle)
         .ability(Ab::FALSE_PROMISE)
@@ -381,7 +383,7 @@ fn skills_dotaoss_bug_scepter_supernova_requires_a_unit_target() {
         Seat::dire(HeroId::SVEN).east(1500).passive(),
     ])
     .build();
-    let _ = s.hero(phoenix).try_cast(Ab::SUPERNOVA);
+    s.hero(phoenix).try_cast(Ab::SUPERNOVA).allow_rejected();
     s.advance(1.s());
     s.observe(phoenix)
         .ability(Ab::SUPERNOVA)
@@ -402,7 +404,7 @@ fn skills_dotaoss_bug_infest_refuses_an_invulnerable_allied_host() {
     .build();
     s.hero(ally).invulnerable(true);
     s.observe(ally).invulnerable.assert_true();
-    let _ = s.hero(naix).try_cast_on(Ab::INFEST, ally);
+    s.hero(naix).try_cast_on(Ab::INFEST, ally).allow_rejected();
     s.advance(1.s());
     s.observe(naix)
         .ability(Ab::INFEST)

@@ -423,7 +423,7 @@ fn clinkz_death_pact_rejects_a_level_six_ancient_within_the_rank_cap() {
     let (_, dpos) = s.spawn_camp_neutral(c, NeutralKind::BlackDragon);
     s.hero(c).at(east(dpos, 220)).stop();
     let did = camp_neutral_id(&s, c, NeutralKind::BlackDragon, dpos);
-    let _ = s.hero(c).try_cast_on(Ab::DEATH_PACT, did);
+    s.hero(c).try_cast_on(Ab::DEATH_PACT, did).allow_rejected();
     s.advance(700.ms());
     assert!(s.view_of(c).unit(did).is_some_and(|u| u.hp > 0));
 }
@@ -463,7 +463,9 @@ fn clinkz_death_pact_rejects_a_helm_dominated_harpy_creep_hero() {
         .find(|u| u.team == Team::Dire && u.neutral_creep == Some(NeutralKind::HarpyStorm.id()))
         .unwrap()
         .id;
-    let _ = s.hero(c).try_cast_on(Ab::DEATH_PACT, h_clk);
+    s.hero(c)
+        .try_cast_on(Ab::DEATH_PACT, h_clk)
+        .allow_rejected();
     s.advance(500.ms());
     assert!(s.view_of(c).unit(h_clk).is_some_and(|u| u.hp > 0));
 }

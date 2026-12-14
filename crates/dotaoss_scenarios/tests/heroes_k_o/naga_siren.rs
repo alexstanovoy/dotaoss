@@ -166,7 +166,7 @@ fn naga_siren_reel_in_pulls_ensnared_enemy_and_talent_speed() {
         }
 
         // Cannot channel Reel In when no enemy is ensnared.
-        let _ = s.hero(naga).try_cast(Ab::REEL_IN);
+        s.hero(naga).try_cast(Ab::REEL_IN).allow_rejected();
         s.advance(0.15.s());
         assert!(s.view(naga).channel.is_none());
 
@@ -543,7 +543,7 @@ fn naga_siren_reel_in_rejects_foreign_nets_and_stops_pull_at_terrain() {
 
     s.hero(ally).cast_on(Ab::ENSNARE, foe).until_cast();
     s.wait_status(foe, Sf::ROOTED);
-    let _ = s.hero(naga).try_cast(Ab::REEL_IN);
+    s.hero(naga).try_cast(Ab::REEL_IN).allow_rejected();
     s.advance(0.2.s());
     assert!(s.view(naga).channel.is_none());
 

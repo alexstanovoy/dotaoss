@@ -139,9 +139,9 @@ fn dotaoss_bug_rock_throw_casts_at_nearby_aim_points() {
     ])
     .build();
     let before = s.checkpoint();
-    let _ = s
-        .hero(primal_beast)
-        .try_cast_on(Ab::ROCK_THROW, arena_east(450));
+    s.hero(primal_beast)
+        .try_cast_on(Ab::ROCK_THROW, arena_east(450))
+        .allow_rejected();
     s.advance(2.1.s());
     s.observe_damage_since(before, foe)
         .by_ability(Ab::ROCK_THROW)
@@ -315,7 +315,9 @@ fn dotaoss_bug_famango_accepts_an_explicit_self_target() {
         Seat::dire(HeroId::SVEN).east(145).passive(),
     ])
     .build();
-    let _ = s.hero(axe).try_use_item_on("item_famango", axe);
+    s.hero(axe)
+        .try_use_item_on("item_famango", axe)
+        .allow_rejected();
     s.advance(166.ms());
     s.observe(axe).item("item_famango").has.assert_false();
 }
@@ -335,11 +337,13 @@ fn dotaoss_bug_sticky_snare_can_be_placed_without_a_web() {
             .passive(),
     ])
     .build();
-    let _ = s.hero(broodmother).try_cast_vector(
-        Ab::STICKY_SNARE,
-        origin + Vec2::from_ints(145, 0),
-        origin + Vec2::from_ints(410, 0),
-    );
+    s.hero(broodmother)
+        .try_cast_vector(
+            Ab::STICKY_SNARE,
+            origin + Vec2::from_ints(145, 0),
+            origin + Vec2::from_ints(410, 0),
+        )
+        .allow_rejected();
     s.advance(600.ms());
     s.observe(broodmother)
         .ability(Ab::STICKY_SNARE)
@@ -360,7 +364,9 @@ fn dotaoss_bug_shallow_grave_rejects_an_invulnerable_ally() {
     .build();
     s.hero(ally).invulnerable(true);
     s.observe(ally).invulnerable.assert_true();
-    let _ = s.hero(dazzle).try_cast_on(Ab::SHALLOW_GRAVE, ally);
+    s.hero(dazzle)
+        .try_cast_on(Ab::SHALLOW_GRAVE, ally)
+        .allow_rejected();
     s.advance(600.ms());
     s.observe(dazzle)
         .ability(Ab::SHALLOW_GRAVE)
@@ -384,7 +390,9 @@ fn dotaoss_bug_euls_accepts_a_debuff_immune_enemy_target() {
     .build();
     s.hero(foe).use_item("item_black_king_bar").until_cast();
     s.observe(foe).debuff_immune.assert_true();
-    let _ = s.hero(axe).try_use_item_on("item_cyclone", foe);
+    s.hero(axe)
+        .try_use_item_on("item_cyclone", foe)
+        .allow_rejected();
     s.advance(250.ms());
     // Spending Eul's 175 mana takes Axe below 100 mana even with regeneration.
     s.observe(axe).mana.assert_lt(100);
@@ -452,7 +460,9 @@ fn dotaoss_bug_reality_rift_casts_against_a_debuff_immune_target() {
     s.hero(lifestealer)
         .cast(Ab::RAGE)
         .until_effect(lifestealer, Ef::RAGE);
-    let _ = s.hero(knight).try_cast_on(Ab::REALITY_RIFT, lifestealer);
+    s.hero(knight)
+        .try_cast_on(Ab::REALITY_RIFT, lifestealer)
+        .allow_rejected();
     s.advance(500.ms());
     s.observe(knight)
         .ability(Ab::REALITY_RIFT)
@@ -475,9 +485,9 @@ fn dotaoss_bug_planar_pocket_buffs_the_caster_against_debuff_immunity() {
     s.hero(lifestealer)
         .cast(Ab::RAGE)
         .until_effect(lifestealer, Ef::RAGE);
-    let _ = s
-        .hero(spirit_breaker)
-        .try_cast_on(Ab::PLANAR_POCKET, lifestealer);
+    s.hero(spirit_breaker)
+        .try_cast_on(Ab::PLANAR_POCKET, lifestealer)
+        .allow_rejected();
     s.advance(500.ms());
     let before = s.checkpoint();
     s.hit(lifestealer, spirit_breaker, 200, DamageKind::Magical);
@@ -534,7 +544,7 @@ fn dotaoss_bug_invoke_starts_cooldown_with_no_orbs() {
         Seat::dire(HeroId::SVEN).east(600).passive(),
     ])
     .build();
-    let _ = s.hero(invoker).try_cast(Ab::INVOKE);
+    s.hero(invoker).try_cast(Ab::INVOKE).allow_rejected();
     s.advance(233.ms());
     s.observe(invoker)
         .ability(Ab::INVOKE)
@@ -606,7 +616,9 @@ fn dotaoss_bug_mind_flare_refuses_a_creep_without_a_mana_pool() {
     let creep = s.spawn_demo_melee_creep(nyx, dotaoss_proto::Team::Dire, arena_east(145));
     // Dota lets an order target a unit a cheat spawned only from the next tick on.
     s.advance(33.ms());
-    let _ = s.hero(nyx).try_cast_on(Ab::MIND_FLARE, creep);
+    s.hero(nyx)
+        .try_cast_on(Ab::MIND_FLARE, creep)
+        .allow_rejected();
     s.advance(650.ms());
     s.observe(nyx)
         .ability(Ab::MIND_FLARE)
@@ -631,7 +643,9 @@ fn dotaoss_bug_spell_steal_checks_donor_history_before_spell_block() {
     ])
     .build();
     s.observe(sven).item("item_sphere").has.assert_true();
-    let _ = s.hero(rubick).try_cast_on(Ab::SPELL_STEAL, sven);
+    s.hero(rubick)
+        .try_cast_on(Ab::SPELL_STEAL, sven)
+        .allow_rejected();
     s.advance(500.ms());
     s.observe(sven)
         .item("item_sphere")
@@ -660,7 +674,9 @@ fn dotaoss_bug_scepter_shadow_strike_requires_a_point_order() {
         .cooldown
         .assert_gt(0.ms());
     s.hero(queen).refresh_hero(true, true);
-    let _ = s.hero(queen).try_cast_on(Ab::SHADOW_STRIKE, sven);
+    s.hero(queen)
+        .try_cast_on(Ab::SHADOW_STRIKE, sven)
+        .allow_rejected();
     s.advance(500.ms());
     s.observe(queen)
         .ability(Ab::SHADOW_STRIKE)

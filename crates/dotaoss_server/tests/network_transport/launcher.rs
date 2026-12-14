@@ -30,8 +30,14 @@ struct Server {
 
 impl Drop for Server {
     fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        if let Err(err) = self.child.kill()
+            && err.kind() != std::io::ErrorKind::InvalidInput
+        {
+            eprintln!("failed to kill child server: {err}");
+        }
+        if let Err(err) = self.child.wait() {
+            eprintln!("failed to wait on child server: {err}");
+        }
     }
 }
 
@@ -59,6 +65,10 @@ fn lines_of(pipe: impl Read + Send + 'static) -> (mpsc::Receiver<String>, mpsc::
                 return;
             }
         }
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "test may drop stdout_closed receiver once finished"
+        )]
         let _ = closed.send(());
     });
     (rx, eof)
@@ -264,7 +274,7 @@ fn truncated_replay_under_limit(version: &str) {
     let size = std::fs::metadata(&path).expect("the replay").len();
     assert!(size <= u64::from(limit_kib) << 10, "{size} bytes");
     let records = replay_records(&path);
-    let _ = std::fs::remove_file(&path);
+    std::fs::remove_file(&path).expect("remove temp launcher file");
     assert!(matches!(records[0], ReplayRecord::Header(_)));
     assert!(
         !records

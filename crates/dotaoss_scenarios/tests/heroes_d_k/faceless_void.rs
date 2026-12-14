@@ -776,7 +776,9 @@ fn force_staff_cannot_push_unit_inside_chronosphere() {
     s.expect_no_effect(lion, Ef::CHRONOSPHERE_FREEZE);
 
     let pos0 = s.view(sven).pos;
-    let _ = s.hero(lion).try_use_item_on(ItemId::FORCE_STAFF, sven);
+    s.hero(lion)
+        .try_use_item_on(ItemId::FORCE_STAFF, sven)
+        .allow_rejected();
     s.advance(0.7.s());
     assert_eq!(dist_units(s.view(sven).pos, pos0), 0);
 }

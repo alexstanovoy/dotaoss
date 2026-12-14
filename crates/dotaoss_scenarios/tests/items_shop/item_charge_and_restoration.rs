@@ -293,7 +293,9 @@ fn holy_locket_amplifies_heals_recharges_and_accepts_illusions_but_not_cycloned_
     s.expect_effect(ally, EffectId::CYCLONE);
     let charges0 = s.view(l_hero).item_charges("item_holy_locket");
     assert!(charges0 > 0);
-    let _ = s.hero(l_hero).try_use_item_on("item_holy_locket", ally);
+    s.hero(l_hero)
+        .try_use_item_on("item_holy_locket", ally)
+        .allow_rejected();
     s.advance(300.ms());
     assert_eq!(s.view(l_hero).item_charges("item_holy_locket"), charges0);
     s.expect_no_effect(ally, EffectId::HOLY_LOCKET_BUFF);
@@ -601,7 +603,9 @@ fn urn_of_shadows_refuses_debuff_immune_enemy_without_spending_charge() {
 
     s.hero(axe).use_item("item_black_king_bar").until_cast();
     s.expect_status(axe, StatusFlags::MAGIC_IMMUNE);
-    let _ = s.hero(lion).try_use_item_on(ItemId::URN_OF_SHADOWS, axe);
+    s.hero(lion)
+        .try_use_item_on(ItemId::URN_OF_SHADOWS, axe)
+        .allow_rejected();
     assert_eq!(
         s.view(lion).item_charges(ItemId::URN_OF_SHADOWS),
         charges_before

@@ -144,6 +144,9 @@ impl TryOrder {
             self.rejected
         );
     }
+    /// Explicitly accepts either admission or rejection without asserting either,
+    /// for scenarios that assert the observable post-condition instead of wire-time refusal.
+    pub fn allow_rejected(self) {}
 }
 
 /// Scoped causal capture returned by [`OrderReceipt::until_hit_on`] and `capture_*` waiters.

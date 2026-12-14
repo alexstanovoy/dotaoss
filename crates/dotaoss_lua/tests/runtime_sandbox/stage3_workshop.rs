@@ -218,7 +218,7 @@ fn finite_mode_desires_clamp_and_nan_leaves_other_workshop_modes_eligible() {
     cfg.deterministic = true;
     let bank = load_modules(&dir, None, cfg.limits).unwrap();
     let mut lua = NativeTeam::new(cfg, bank).unwrap();
-    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::remove_dir_all(&dir).expect("remove temp workshop dir");
     let (mut local, mut sessions) = support::local(&[Team::Radiant, Team::Dire]);
     let first = lua.think(&sessions[0]).expect("clamped turn");
     support::assert_ran_clean(&first);
@@ -338,7 +338,7 @@ fn prepared_seat_modules_share_tables_and_the_first_bot_capture() {
     let mut team = NativeTeam::new(cfg, bank).unwrap();
     let (_, sessions) = support::local(&[Team::Radiant, Team::Dire, Team::Radiant]);
     let turn = team.think(&sessions[0]).unwrap();
-    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::remove_dir_all(&dir).expect("remove temp workshop dir");
     support::assert_ran_clean(&turn);
     assert_eq!(turn.bots.len(), 2);
     assert!(turn.bots.iter().all(|b| b.orders.len() == 1));

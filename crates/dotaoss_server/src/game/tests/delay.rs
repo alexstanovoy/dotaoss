@@ -109,14 +109,20 @@ fn an_order_that_no_longer_holds_on_its_tick_is_refused_then() {
     let boots = Order::Buy {
         item: ItemId::BOOTS,
     };
+    let mut released = 0usize;
     let mut refused = Vec::new();
     for seq in 0..3 {
         if seq < 2 {
             let given = line.give(&world, hero_order(seq, boots), Some(world.tick));
             assert_eq!(given, Ok(()), "the gold for one pair is there when given");
         }
-        let _ = line.advance(&mut world, &mut refused);
+        let (commands, _) = line.advance(&mut world, &mut refused);
+        released += commands.iter().filter(|cmd| cmd.order == boots).count();
     }
+    assert_eq!(
+        released, 2,
+        "both delayed orders were released on their due ticks"
+    );
     assert_eq!(
         refused,
         vec![RefusedOrder {

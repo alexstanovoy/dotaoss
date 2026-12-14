@@ -107,12 +107,15 @@ fn a_seat_that_left_for_good_has_no_orders_applied_after_its_departure() {
             };
             // The scripted decisions keep ordering the hero too, so the replay holds the seat's
             // orders from before its departure.
-            let _ = play(&mut transport, seated, &mut (), |session| {
-                let enemy = fountain_pos(session.map(), session.enemy());
-                Some(IssuedOrder::hero(Order::Attack {
-                    target: Target::Pos(enemy),
-                }))
-            });
+            assert!(matches!(
+                play(&mut transport, seated, &mut (), |session| {
+                    let enemy = fountain_pos(session.map(), session.enemy());
+                    Some(IssuedOrder::hero(Order::Attack {
+                        target: Target::Pos(enemy),
+                    }))
+                }),
+                Ok(_) | Err(dotaoss_client::PlayError::Closed | dotaoss_client::PlayError::Io(_))
+            ));
             transport.injected
         })
     };
@@ -145,7 +148,10 @@ fn a_seat_that_left_for_good_has_no_orders_applied_after_its_departure() {
                 link,
                 leave_at: 240,
             };
-            let _ = play(&mut leaving, seated, &mut (), |_| Vec::new());
+            assert!(matches!(
+                play(&mut leaving, seated, &mut (), |_| Vec::new()),
+                Ok(_) | Err(dotaoss_client::PlayError::Closed | dotaoss_client::PlayError::Io(_))
+            ));
         })
     };
     let injected = host.join().expect("the host thread");

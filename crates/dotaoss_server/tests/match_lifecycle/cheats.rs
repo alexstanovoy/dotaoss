@@ -197,7 +197,7 @@ fn probe_departed_hero_orders(
                 refusals.push(reason);
                 waiting = false;
                 if refusals.len() == orders.len() {
-                    let _ = done_tx.send(());
+                    done_tx.send(()).expect("notify main probe thread");
                 }
             }
             Ingested::TickComplete { .. } => {
@@ -228,8 +228,10 @@ fn probe_departed_hero_orders(
                         waiting = true;
                     }
                 }
-                if let Some(tick) = session.end_turn() {
-                    let _ = link.send(&ClientMsg::Ack { tick });
+                if let Some(tick) = session.end_turn()
+                    && link.send(&ClientMsg::Ack { tick }).is_err()
+                {
+                    break;
                 }
             }
             Ingested::Over { .. } | Ingested::Aborted { .. } => break,
@@ -255,11 +257,13 @@ fn spawn_leaver(address: String) -> thread::JoinHandle<()> {
             let Ok(Some(msg)) = link.recv() else { break };
             if let Ingested::TickComplete { .. } = seat.ingest(msg, &mut ()).expect("sound") {
                 ticks += 1;
-                if let Some(tick) = seat.session_mut().and_then(|s| s.end_turn()) {
-                    let _ = link.send(&ClientMsg::Ack { tick });
+                if let Some(tick) = seat.session_mut().and_then(|s| s.end_turn())
+                    && link.send(&ClientMsg::Ack { tick }).is_err()
+                {
+                    break;
                 }
                 if ticks == 2 {
-                    let _ = link.send(&ClientMsg::LeaveGame);
+                    link.send(&ClientMsg::LeaveGame).expect("send LeaveGame");
                     break;
                 }
             }
@@ -376,7 +380,7 @@ fn a_departed_players_hero_stays_uncontrollable_and_unremovable_with_cheats_on()
                         .and_then(|p| p.unit)
                         .expect("departed");
                     if !forwarded {
-                        let _ = departed_tx.send(());
+                        departed_tx.send(()).expect("notify enemy probe thread");
                         forwarded = true;
                     }
                     send_order(&mut link, session, Some(departed_hero), orders[sent]);
@@ -403,7 +407,7 @@ fn a_departed_players_hero_stays_uncontrollable_and_unremovable_with_cheats_on()
         view.player(SlotId(1)).is_some_and(|p| p.respawn_left == 0),
         "departed player's hero stayed in the match and alive"
     );
-    let _ = link.send(&ClientMsg::LeaveGame);
+    link.send(&ClientMsg::LeaveGame).expect("send LeaveGame");
     drop(link);
     leaver.join().expect("leaver thread");
     let enemy_refusals = enemy.join().expect("enemy thread");

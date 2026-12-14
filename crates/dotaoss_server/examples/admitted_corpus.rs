@@ -32,12 +32,13 @@ fn main() {
     let dir = Path::new(&dir);
     let catalogue = Catalogue::FULL;
     let mut manifest = String::new();
-    let _ = writeln!(
+    writeln!(
         manifest,
         "wire {}\nitems {}\ncommit {commit}",
         dotaoss_proto::fingerprint_to_hex(dotaoss_core::WIRE_FINGERPRINT),
         catalogue.items()
-    );
+    )
+    .expect("write to String");
     let mut held = BTreeSet::new();
     let mut used = BTreeSet::new();
     let mut struck = BTreeSet::new();
@@ -50,13 +51,14 @@ fn main() {
             let frame = dotaoss_proto::encode_frame_to_vec(record).expect("a record encodes");
             scenarios::fold(&mut records, &frame);
         }
-        let _ = writeln!(
+        writeln!(
             manifest,
             "scenario {name} records {} {records:016x} world {:016x} views {:016x}",
             played.records.len(),
             played.world,
             played.views
-        );
+        )
+        .expect("write to String");
         for (item, reason) in &played.refused {
             eprintln!(
                 "admitted_corpus: {name}: a use of item {} was refused: {reason:?}",
@@ -118,7 +120,7 @@ fn missing(
             ),
         ];
         for (gap, _) in gaps.into_iter().filter(|(_, missing)| *missing) {
-            let _ = write!(missing, " {gap} {}", def.key);
+            write!(missing, " {gap} {}", def.key).expect("write to String");
         }
     }
     missing

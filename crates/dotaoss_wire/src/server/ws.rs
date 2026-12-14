@@ -398,6 +398,10 @@ async fn open_timed(
     tokio::time::timeout(HANDSHAKE_DEADLINE, async {
         #[cfg(test)]
         if let Some(started) = held {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "test hook observer may have timed out and dropped its receiver"
+            )]
             let _ = started.send(());
             return open(tcp, tls, logs).await;
         }
@@ -422,10 +426,14 @@ async fn open(
     logs: LogBudget,
 ) -> io::Result<Box<dyn FrameStream>> {
     // Either failure only costs latency, as on the TCP port.
-    let _ = tcp.set_nodelay(true);
+    if let Err(err) = tcp.set_nodelay(true) {
+        eprintln!("dotaoss_wire: ws set_nodelay(true) failed: {err}");
+    }
     let socket = {
         let socket = socket2::SockRef::from(&tcp);
-        let _ = socket.set_send_buffer_size(SEND_BUFFER_BYTES);
+        if let Err(err) = socket.set_send_buffer_size(SEND_BUFFER_BYTES) {
+            eprintln!("dotaoss_wire: ws set_send_buffer_size failed: {err}");
+        }
         StdTcpStream::from(socket.try_clone()?)
     };
     match tls {
@@ -863,14 +871,32 @@ async fn write_side<S>(
                 if send(&mut sink, Message::Ping(Bytes::new()), idle_timeout, &log).await {
                     continue;
                 }
-                let _ = socket.shutdown(Shutdown::Read);
+                if let Err(err) = socket.shutdown(Shutdown::Read)
+                    && !matches!(
+                        err.kind(),
+                        io::ErrorKind::NotConnected
+                            | io::ErrorKind::BrokenPipe
+                            | io::ErrorKind::ConnectionReset
+                    )
+                {
+                    eprintln!("dotaoss_wire: ws shutdown(Read) failed after ping error: {err}");
+                }
                 break;
             }
         };
         match next {
             Some(Outbound::Frame(frame)) => {
                 if !send(&mut sink, Message::Binary(frame), idle_timeout, &log).await {
-                    let _ = socket.shutdown(Shutdown::Read);
+                    if let Err(err) = socket.shutdown(Shutdown::Read)
+                        && !matches!(
+                            err.kind(),
+                            io::ErrorKind::NotConnected
+                                | io::ErrorKind::BrokenPipe
+                                | io::ErrorKind::ConnectionReset
+                        )
+                    {
+                        eprintln!("dotaoss_wire: ws shutdown(Read) failed after send error: {err}");
+                    }
                     break;
                 }
             }
@@ -880,6 +906,10 @@ async fn write_side<S>(
                     reason: "game transport idle".into(),
                 }));
                 let _ = within(Some(CLOSE_GRACE), sink.send(close)).await;
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "idle close caller may have stopped waiting for confirmation"
+                )]
                 let _ = sent.send(());
                 break;
             }
@@ -968,12 +998,24 @@ impl FrameSink for WsSink {
     /// are with the kernel.
     fn hang_up(&mut self) {
         if self.outbound.blocking_send(Outbound::HangUp).is_ok() {
-            let _ = self.finished.recv();
+            debug_assert!(
+                self.finished.recv().is_err(),
+                "writer drops done sender without sending values"
+            );
         }
     }
 
     fn shut_read(&mut self) {
-        let _ = self.socket.shutdown(Shutdown::Read);
+        if let Err(err) = self.socket.shutdown(Shutdown::Read)
+            && !matches!(
+                err.kind(),
+                io::ErrorKind::NotConnected
+                    | io::ErrorKind::BrokenPipe
+                    | io::ErrorKind::ConnectionReset
+            )
+        {
+            eprintln!("dotaoss_wire: ws shut_read failed: {err}");
+        }
     }
 }
 
@@ -1031,7 +1073,9 @@ fn a_websocket_writer_ends_after_the_socket_is_aborted_without_an_idle_timer() {
     thread::scope(|scope| {
         let (finish, done) = oneshot::channel();
         let waiter = scope.spawn(move || {
-            let _ = finish.send(finished.recv_timeout(Duration::from_secs(5)));
+            finish
+                .send(finished.recv_timeout(Duration::from_secs(5)))
+                .expect("receiver still waiting for writer finish");
         });
         assert_eq!(
             runtime.block_on(done).expect("writer result"),
@@ -1061,7 +1105,7 @@ fn excessive_websocket_ping_flood_trips_flood_breach() {
         }
         // Keep the socket open until the server reports the Flood breach so automatic Pong
         // writes do not fail with BrokenPipe before the ping burst is read.
-        let _ = done_rx.recv();
+        done_rx.recv().expect("test signals peer teardown");
         drop(ws);
     });
     let (socket, _) = listener.accept().expect("connected");
@@ -1086,13 +1130,14 @@ fn excessive_websocket_ping_flood_trips_flood_breach() {
     let result = thread::scope(|scope| {
         let (tx, rx) = oneshot::channel();
         let reader = scope.spawn(move || {
-            let _ = tx.send(source.next_frame());
+            tx.send(source.next_frame())
+                .expect("test receiver awaits reader outcome");
         });
         let outcome = runtime.block_on(rx).expect("reader outcome");
         reader.join().expect("reader finished");
         outcome
     });
-    let _ = done_tx.send(());
+    done_tx.send(()).expect("peer thread still waiting");
     peer.join().expect("peer finished");
     assert_eq!(result, Err(ReadEnd::Breach(Breach::Flood)));
 }

@@ -229,7 +229,7 @@ fn centaur_work_horse_and_hitch_a_ride_cart_and_teardown() {
     s.expect_effect(unmounted, Ef::LION_VOODOO);
 
     let p0 = s.view(c).pos;
-    let _ = s.hero(ally).try_move_to(east(p0, 800));
+    s.hero(ally).try_move_to(east(p0, 800)).allow_rejected();
     s.hero(c).move_to(east(p0, -300));
     s.advance(0.65.s());
     assert!(s.view(c).pos.x < p0.x && dist_units(s.view(ally).pos, s.view(c).pos) <= 120);

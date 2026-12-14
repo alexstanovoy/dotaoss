@@ -317,7 +317,9 @@ fn lasso_against_a_banished_or_motion_immune_victim_leaves_no_tether() {
         .use_item_on(ItemId::DAGON, roshan)
         .until_cast();
     s2.advance(100.ms());
-    let _ = s2.hero(b2).try_cast_on(Ab::FLAMING_LASSO, roshan);
+    s2.hero(b2)
+        .try_cast_on(Ab::FLAMING_LASSO, roshan)
+        .allow_rejected();
     s2.advance(0.5.s());
     s2.expect_no_effect(roshan, Ef::FLAMING_LASSO);
     assert!(!s2.view(b2).is_disarmed());

@@ -20,6 +20,10 @@ impl FrameSource for WatchedSource {
 }
 impl Drop for WatchedSource {
     fn drop(&mut self) {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "test drop notifier may fire after the test dropped its receiver"
+        )]
         let _ = self.1.send(());
     }
 }
@@ -242,11 +246,15 @@ fn closing_a_connection_while_its_reader_waits_ends_the_reader_and_leaves_no_slo
     // Every way a connection ends must wake its parked reader while the shared queue stays full.
     closed.close();
     matched.close_and_wait();
-    let _ = matched_peer.shutdown(std::net::Shutdown::Write);
+    matched_peer
+        .shutdown(std::net::Shutdown::Write)
+        .expect("shutdown matched peer write half");
     // Mimics Server::let_go for a greeted peer (close then drop without keeping in parting).
     dropped.close();
     drop(dropped);
-    let _ = dropped_peer.shutdown(std::net::Shutdown::Write);
+    dropped_peer
+        .shutdown(std::net::Shutdown::Write)
+        .expect("shutdown dropped peer write half");
 
     closed_done
         .recv_timeout(HANG_GUARD)

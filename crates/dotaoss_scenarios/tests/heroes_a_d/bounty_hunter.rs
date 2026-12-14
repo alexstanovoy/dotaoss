@@ -351,7 +351,7 @@ fn manual_jinada_waits_for_the_previous_attack_cycle() {
     s.hero(b).attack(foe).until_hit_on(foe);
     let g0 = s.player(b).gold();
     s.hero(b).learn(Ab::JINADA, 1);
-    let _ = s.hero(b).try_cast_on(Ab::JINADA, foe);
+    s.hero(b).try_cast_on(Ab::JINADA, foe).allow_rejected();
     s.advance(150.ms());
     assert_eq!(s.player(b).gold(), g0);
     assert!(s.view(b).ability_ready(Ab::JINADA));

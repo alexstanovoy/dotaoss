@@ -507,7 +507,9 @@ fn force_staff_breaks_slark_pounce_leash() {
         .until_effect(axe, Ef::POUNCE_LEASH);
 
     let pos0 = s.view(axe).pos;
-    let _ = s.hero(axe).try_use_item_on(Item::FORCE_STAFF, axe);
+    s.hero(axe)
+        .try_use_item_on(Item::FORCE_STAFF, axe)
+        .allow_rejected();
     s.advance(0.1.s());
     s.expect_effect(axe, Ef::POUNCE_LEASH);
     assert!(

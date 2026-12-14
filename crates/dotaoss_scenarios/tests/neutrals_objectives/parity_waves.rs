@@ -492,7 +492,9 @@ fn night_stalker_shard_void_requires_a_unit_at_the_area_center() {
         .use_item("item_aghanims_shard_roshan")
         .until_cast_within(1.s());
     assert!(s.player(ns).has_shard());
-    let _ = s.hero(ns).try_cast_on(AbilityId::VOID, east(180));
+    s.hero(ns)
+        .try_cast_on(AbilityId::VOID, east(180))
+        .allow_rejected();
     s.advance(600.ms());
     assert!(s.view(ns).ability_ready(AbilityId::VOID));
 }
@@ -793,10 +795,12 @@ fn psychic_headband_cannot_push_allied_courier() {
     let courier = s.courier(lina).unwrap();
     s.unit(courier).at(east(180));
     let (before, cid) = (s.unit_view(courier).pos, s.unit_view(courier).id);
-    let _ = s.hero(lina).try_order(Order::Use {
-        slot: ItemSlot::NEUTRAL,
-        target: Target::Unit(cid),
-    });
+    s.hero(lina)
+        .try_order(Order::Use {
+            slot: ItemSlot::NEUTRAL,
+            target: Target::Unit(cid),
+        })
+        .allow_rejected();
     s.advance(1.s());
     assert_eq!(s.unit_view(courier).pos, before);
 }
@@ -947,7 +951,9 @@ fn rooted_dominated_ogre_seal_cannot_cast_seal_flop() {
 
     let before = s.unit_view(seal).pos;
     let ev = s.measure(tide, |s| {
-        let _ = s.unit(seal).try_cast(NeutralAbility::SealFlop.id());
+        s.unit(seal)
+            .try_cast(NeutralAbility::SealFlop.id())
+            .allow_rejected();
         s.advance(1.s());
     });
     ev.casts()
@@ -1005,7 +1011,10 @@ fn swift_blink_cast_toward_the_teams_fountain_moves_closer_to_fountain() {
         slot,
         target: Target::Pos(home),
     };
-    assert_eq!(s.assert_exact_parity(axe, None, order, false), Verdict::Legal);
+    assert_eq!(
+        s.assert_exact_parity(axe, None, order, false),
+        Verdict::Legal
+    );
     s.hero(axe).order(order);
     s.advance(400.ms());
     assert!(home.distance_squared(s.view(axe).pos) < home.distance_squared(from));

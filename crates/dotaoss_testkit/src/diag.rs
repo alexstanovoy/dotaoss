@@ -60,7 +60,7 @@ pub(crate) fn format_unit_summary(unit: &UnitView) -> String {
 
 fn write_unit_summary(out: &mut String, label: &str, unit: &UnitView) {
     let statuses = status_names(unit.statuses);
-    let _ = writeln!(
+    writeln!(
         out,
         "  {label}: pos=({},{}) facing={} hp={}/{} mana={}/{} ms={}",
         unit.pos.x.to_int(),
@@ -71,19 +71,21 @@ fn write_unit_summary(out: &mut String, label: &str, unit: &UnitView) {
         unit.mana,
         unit.max_mana,
         unit.move_speed.to_int(),
-    );
-    let _ = writeln!(
+    )
+    .expect("write to String");
+    writeln!(
         out,
         "    statuses={statuses:?} phase={:?} cast={:?} channel={:?} active_item={:?} queue={:?}",
         unit.action_phase, unit.cast, unit.channel, unit.active_item, unit.queue,
-    );
+    )
+    .expect("write to String");
     if !unit.effects.is_empty() {
         let effects: Vec<_> = unit
             .effects
             .iter()
             .map(|e| format!("{:?}(left={:?},stacks={:?})", e.id, e.ticks_left, e.stacks))
             .collect();
-        let _ = writeln!(out, "    effects=[{}]", effects.join(", "));
+        writeln!(out, "    effects=[{}]", effects.join(", ")).expect("write to String");
     }
 }
 
@@ -98,12 +100,13 @@ impl TestServer {
         since_time: Duration,
     ) -> String {
         let mut out = String::new();
-        let _ = writeln!(
+        writeln!(
             out,
             "dotaoss_testkit failure at t={} (clock={}s): {reason}",
             format_duration(self.game_time()),
             self.clock_secs(),
-        );
+        )
+        .expect("write to String");
         for seat in 0..self.seat_count() {
             let marker = if focus_seat == Some(seat) { "*" } else { " " };
             let label = format!(
@@ -116,7 +119,8 @@ impl TestServer {
                 let respawn = self
                     .own_player_view(seat)
                     .map_or(0, |player| player.respawn_left);
-                let _ = writeln!(out, "  {label}: <not on map, respawn_left={respawn}>");
+                writeln!(out, "  {label}: <not on map, respawn_left={respawn}>")
+                    .expect("write to String");
             }
         }
         if let (Some(seat), Some(unit_id)) = (focus_seat, focus_unit)
@@ -138,9 +142,10 @@ impl TestServer {
             })
             .collect();
         if !rejected_lines.is_empty() {
-            let _ = writeln!(out, "  rejections since t={}:", format_duration(since_time));
+            writeln!(out, "  rejections since t={}:", format_duration(since_time))
+                .expect("write to String");
             for line in rejected_lines.iter().rev().take(8).rev() {
-                let _ = writeln!(out, "    {line}");
+                writeln!(out, "    {line}").expect("write to String");
             }
         }
         let event_seat = focus_seat.unwrap_or(0);
@@ -151,18 +156,20 @@ impl TestServer {
             .take(12)
             .collect();
         if !recent.is_empty() {
-            let _ = writeln!(
+            writeln!(
                 out,
                 "  recent events (seat={event_seat}, since {since_seq}, up to 12):"
-            );
+            )
+            .expect("write to String");
             for ev in recent.into_iter().rev() {
-                let _ = writeln!(
+                writeln!(
                     out,
                     "    [{} t={}] {:?}",
                     ev.seq,
                     format_duration(ev.time),
                     ev.kind
-                );
+                )
+                .expect("write to String");
             }
         }
         out
@@ -173,28 +180,30 @@ impl TestServer {
         let mut out = String::new();
         let events = &self.events[seat.index()];
         let slice = &events[events.partition_point(|ev| ev.seq < since)..];
-        let _ = writeln!(
+        writeln!(
             out,
             "causal event trace for seat {} ({:?}, {} events since {since}):",
             seat.seat,
             seat.hero,
             slice.len()
-        );
+        )
+        .expect("write to String");
         if slice.is_empty() {
-            let _ = writeln!(out, "  <no events>");
+            writeln!(out, "  <no events>").expect("write to String");
         } else {
             let skip = slice.len().saturating_sub(24);
             if skip > 0 {
-                let _ = writeln!(out, "  ... ({skip} earlier events omitted)");
+                writeln!(out, "  ... ({skip} earlier events omitted)").expect("write to String");
             }
             for ev in &slice[skip..] {
-                let _ = writeln!(
+                writeln!(
                     out,
                     "  [{} t={}] {:?}",
                     ev.seq,
                     format_duration(ev.time),
                     ev.kind
-                );
+                )
+                .expect("write to String");
             }
         }
         out

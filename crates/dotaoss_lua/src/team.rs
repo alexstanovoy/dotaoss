@@ -738,6 +738,10 @@ impl LuaTeam {
         })();
         if result.is_err() {
             for root in roots {
+                #[expect(
+                    clippy::let_underscore_must_use,
+                    reason = "preserving the original script load error during best-effort root rollback"
+                )]
                 let _ = self.lua.unpin(root);
             }
         }

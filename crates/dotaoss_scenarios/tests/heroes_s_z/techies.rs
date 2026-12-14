@@ -182,9 +182,9 @@ fn techies_proximity_mines_charges_spacing_detonation_and_scepter_sign() {
         .count();
     let charges0 = s.view(hero).ability(Ab::PROXIMITY_MINES).charges;
     s.advance(350.ms());
-    let _ = s
-        .hero(hero)
-        .try_cast_on(Ab::PROXIMITY_MINES, Target::Pos(p_too_close));
+    s.hero(hero)
+        .try_cast_on(Ab::PROXIMITY_MINES, Target::Pos(p_too_close))
+        .allow_rejected();
     s.advance(0.5.s());
     assert_eq!(
         s.view(hero)

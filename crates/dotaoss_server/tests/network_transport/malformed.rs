@@ -31,8 +31,14 @@ struct Server {
 
 impl Drop for Server {
     fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        if let Err(err) = self.child.kill()
+            && err.kind() != std::io::ErrorKind::InvalidInput
+        {
+            eprintln!("failed to kill child server: {err}");
+        }
+        if let Err(err) = self.child.wait() {
+            eprintln!("failed to wait on child server: {err}");
+        }
     }
 }
 
@@ -237,7 +243,16 @@ fn a_flooding_peer_is_cut_off_alone(wire: Wire) {
         "and the failure is said: {line}"
     );
     assert_cut_off(&mut leaving);
-    let _ = leaving.shutdown(std::net::Shutdown::Both);
+    if let Err(err) = leaving.shutdown(std::net::Shutdown::Both)
+        && !matches!(
+            err.kind(),
+            std::io::ErrorKind::NotConnected
+                | std::io::ErrorKind::BrokenPipe
+                | std::io::ErrorKind::ConnectionReset
+        )
+    {
+        panic!("unexpected shutdown error: {err}");
+    }
     flooding.join().expect("the flood sender stopped");
 
     let mut again = connect(&server);

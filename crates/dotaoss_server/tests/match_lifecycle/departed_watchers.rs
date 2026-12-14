@@ -96,7 +96,10 @@ fn a_key_locked_watcher_of_a_seat_that_left_for_good_gets_no_more_of_its_team_vi
             )
             .expect("a seat");
             let mut leaving = LeaveAndHangUp { link, leave_at: 60 };
-            let _ = play(&mut leaving, seated, &mut (), |_| Vec::new());
+            assert!(matches!(
+                play(&mut leaving, seated, &mut (), |_| Vec::new()),
+                Ok(_) | Err(dotaoss_client::PlayError::Closed | dotaoss_client::PlayError::Io(_))
+            ));
         })
     };
     let friend = {
@@ -128,7 +131,10 @@ fn a_key_locked_watcher_of_a_seat_that_left_for_good_gets_no_more_of_its_team_vi
                 link,
                 leave_at: 240,
             };
-            let _ = play(&mut leaving, seated, &mut (), |_| Vec::new());
+            assert!(matches!(
+                play(&mut leaving, seated, &mut (), |_| Vec::new()),
+                Ok(_) | Err(dotaoss_client::PlayError::Closed | dotaoss_client::PlayError::Io(_))
+            ));
         })
     };
     host.join().expect("the host thread");

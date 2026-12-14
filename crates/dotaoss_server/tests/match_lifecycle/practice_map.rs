@@ -63,19 +63,22 @@ fn spawn_player(
             crate::common::join_seat(&address, "practice", hero, None).expect("a practice seat");
         let mut decisions = 0u32;
         let mut stop = StopWhen(done);
-        let _ = play(&mut link, seated, &mut stop, move |_: &ClientSession| {
-            decisions += 1;
-            let order = match (decisions, walk_to) {
-                (1, _) => Order::Cheat {
-                    cheat: Cheat::StartGame,
-                },
-                (2, Some(pos)) => Order::Move {
-                    target: Target::Pos(pos),
-                },
-                _ => return Vec::new(),
-            };
-            vec![IssuedOrder::hero(order)]
-        });
+        assert!(matches!(
+            play(&mut link, seated, &mut stop, move |_: &ClientSession| {
+                decisions += 1;
+                let order = match (decisions, walk_to) {
+                    (1, _) => Order::Cheat {
+                        cheat: Cheat::StartGame,
+                    },
+                    (2, Some(pos)) => Order::Move {
+                        target: Target::Pos(pos),
+                    },
+                    _ => return Vec::new(),
+                };
+                vec![IssuedOrder::hero(order)]
+            }),
+            Err(dotaoss_client::PlayError::Observer(()))
+        ));
     })
 }
 
@@ -149,7 +152,11 @@ fn a_practice_match_has_waves_on_all_three_lanes_and_stocked_camps() {
     }
     done.store(true, Ordering::Relaxed);
     drop(watcher);
-    let _ = (player.join(), server.join());
+    player.join().expect("player thread");
+    server
+        .join()
+        .expect("server thread")
+        .expect("server exited cleanly");
     assert!(
         lanes.iter().all(|count| *count > 0),
         "waves on top, mid and bottom: {lanes:?}"
@@ -206,7 +213,11 @@ fn pudge_can_be_picked_and_walks_in_a_practice_match() {
     }
     done.store(true, Ordering::Relaxed);
     drop(watcher);
-    let _ = (player.join(), server.join());
+    player.join().expect("player thread");
+    server
+        .join()
+        .expect("server thread")
+        .expect("server exited cleanly");
     assert_eq!(seated, Some(HeroId::PUDGE), "the scoreboard names Pudge");
     assert!(moved > 300 * 300, "Pudge walked: {moved}");
 }

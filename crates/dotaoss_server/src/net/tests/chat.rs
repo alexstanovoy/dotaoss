@@ -207,7 +207,7 @@ fn a_team_line_reaches_its_side_only_and_the_replay_keeps_every_seat_line() {
             _ => None,
         })
         .collect();
-    let _ = std::fs::remove_file(&path);
+    std::fs::remove_file(&path).expect("remove temp chat replay");
     assert_eq!(texts(&kept), [LOBBY_TEXT, TEAM_TEXT, ALL_TEXT]);
     assert_eq!(kept[0].tick, None, "said in the lobby");
     assert_eq!(kept[1].line.to, Audience::Team);
@@ -463,7 +463,7 @@ fn a_ping_reaches_the_speakers_side_at_what_it_sees_and_the_replay_names_it_trul
         })
         .filter(|heard| matches!(heard.line.body, Body::Ping(_)))
         .collect();
-    let _ = std::fs::remove_file(&path);
+    std::fs::remove_file(&path).expect("remove temp chat replay");
     assert_eq!(kept.len(), 2);
     let Body::Ping(Ping {
         at: PingAt::Unit(named),
@@ -511,7 +511,7 @@ fn team_pings_are_omitted_from_replay_when_replay_team_is_false() {
         })
         .filter(|heard| matches!(heard.line.body, Body::Ping(_)))
         .collect();
-    let _ = std::fs::remove_file(&path);
+    std::fs::remove_file(&path).expect("remove temp chat replay");
     assert!(
         kept.is_empty(),
         "replay_team = false must omit team pings from .drp: {kept:?}"
@@ -610,5 +610,5 @@ fn delayed_spectator_chat_defense_keeps_team_lines_private_after_view_as() {
     );
     drop((radiant, dire, keyed, open));
     server.end();
-    let _ = std::fs::remove_file(&path);
+    std::fs::remove_file(&path).expect("remove temp chat replay");
 }

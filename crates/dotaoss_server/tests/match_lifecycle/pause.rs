@@ -92,7 +92,8 @@ fn pause_enforces_3min_early_ban_and_5s_enemy_unpause_lock_without_disconnect() 
     let mut buf = [0u8; 4096];
     let deadline = Instant::now() + Duration::from_millis(800);
     while Instant::now() < deadline {
-        let _ = c0.set_read_timeout(Some(Duration::from_millis(100)));
+        c0.set_read_timeout(Some(Duration::from_millis(100)))
+            .expect("set read timeout");
         if let Ok(n) = c0.read(&mut buf)
             && n > 0
         {
@@ -111,7 +112,7 @@ fn pause_enforces_3min_early_ban_and_5s_enemy_unpause_lock_without_disconnect() 
 
     drop(c0);
     drop(c1);
-    let _ = server.join();
+    server.join().expect("server thread exited cleanly");
 
     assert!(
         paused_notice.is_none(),
@@ -166,7 +167,7 @@ fn dummy_seat_does_not_bypass_early_pause_ban() {
         }
     }
     drop(client);
-    let _ = server_handle.join();
+    server_handle.join().expect("server thread exited cleanly");
 
     assert!(
         !paused,

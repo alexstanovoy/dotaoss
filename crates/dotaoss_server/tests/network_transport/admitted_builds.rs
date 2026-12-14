@@ -107,8 +107,14 @@ impl EarlierServer {
 
 impl Drop for EarlierServer {
     fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        if let Err(err) = self.child.kill()
+            && err.kind() != std::io::ErrorKind::InvalidInput
+        {
+            eprintln!("failed to kill child server: {err}");
+        }
+        if let Err(err) = self.child.wait() {
+            eprintln!("failed to wait on child server: {err}");
+        }
     }
 }
 
@@ -126,7 +132,9 @@ fn serve() -> String {
         ..crate::common::server_opts()
     };
     thread::spawn(move || {
-        let _ = run(listener, opts);
+        if let Err(err) = run(listener, opts) {
+            eprintln!("admitted_builds test server stopped: {err}");
+        }
     });
     address
 }

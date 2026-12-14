@@ -38,7 +38,9 @@ fn earth_spirit_l1_stats_stone_caller_charges_cap_and_innate_buff() {
     assert_eq!(s.view(es).ability_charges(Ab::STONE_CALLER), 0);
     assert!(s.view(es).attack_damage < full_damage);
 
-    let _ = s.hero(es).try_cast_on(Ab::STONE_CALLER, ARENA_WEST);
+    s.hero(es)
+        .try_cast_on(Ab::STONE_CALLER, ARENA_WEST)
+        .allow_rejected();
     assert_eq!(s.view(es).ability_charges(Ab::STONE_CALLER), 0);
 
     // After 18s, 1 charge restores and can be cast.
@@ -377,7 +379,9 @@ fn geomagnetic_grip_refuses_and_cannot_extract_duelist() {
         .until_effect(ally, Ef::EARTH_SPIRIT_PETRIFIED)
         .try_cast_on(Ab::GEOMAGNETIC_GRIP, ally)
         .expect_rejected(RejectReason::WrongTargetKind);
-    let _ = s.hero(es).try_cast_on(Ab::GEOMAGNETIC_GRIP, duel_pos);
+    s.hero(es)
+        .try_cast_on(Ab::GEOMAGNETIC_GRIP, duel_pos)
+        .allow_rejected();
     s.assert_stays(150.ms(), "petrified duelist stays in place", |s| {
         s.view(ally).pos == duel_pos
     });
@@ -464,7 +468,9 @@ fn geomagnetic_grip_leaves_an_earthbound_ally_in_place() {
         .cast_on(Ab::EARTHBIND, ally_pos)
         .until_effect(ally, Ef::EARTHBIND);
     let rooted_at = s.view(ally).pos;
-    let _ = s.hero(es).try_cast_on(Ab::GEOMAGNETIC_GRIP, ally);
+    s.hero(es)
+        .try_cast_on(Ab::GEOMAGNETIC_GRIP, ally)
+        .allow_rejected();
     s.advance(0.5.s());
     s.expect_effect(ally, Ef::EARTHBIND);
     assert_eq!(s.view(ally).pos, rooted_at);

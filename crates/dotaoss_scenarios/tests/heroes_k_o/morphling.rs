@@ -159,7 +159,9 @@ fn attribute_shift_moves_points_shifts_health_one_to_one_and_stops_at_one() {
 fn only_aghanims_shard_lets_a_stunned_morphling_start_a_shift() {
     let (mut s, [morph, foe]) = morph_duel(2000);
     s.hero(foe).control(morph, ControlKind::Stun, 4.s());
-    let _ = s.hero(morph).try_cast(Ab::ATTRIBUTE_SHIFT_AGI);
+    s.hero(morph)
+        .try_cast(Ab::ATTRIBUTE_SHIFT_AGI)
+        .allow_rejected();
     s.advance(0.1.s());
     s.expect_no_effect(morph, Ef::ATTRIBUTE_SHIFT_AGI);
 

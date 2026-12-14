@@ -365,7 +365,9 @@ fn ogre_magi_bloodlust_rejects_invulnerable_hero() {
     s.hero(axe)
         .use_item_on(ItemId::CYCLONE, axe)
         .until_effect(axe, Ef::CYCLONE);
-    let _ = s.hero(ogre).try_cast_on(Ab::BLOODLUST, axe);
+    s.hero(ogre)
+        .try_cast_on(Ab::BLOODLUST, axe)
+        .allow_rejected();
     s.advance(1.s());
     s.expect_no_effect(axe, Ef::BLOODLUST);
 }

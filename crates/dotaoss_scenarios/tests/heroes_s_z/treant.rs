@@ -44,7 +44,7 @@ fn guise_ignores_grasp_vines_and_lingers_one_second_outside_trees() {
         .until_cast();
     s.advance(0.85.s());
     assert_eq!(s.view(hero).move_speed.to_int(), 280);
-    let _ = s.hero(hero).try_cast(Ab::NATURES_GUISE);
+    s.hero(hero).try_cast(Ab::NATURES_GUISE).allow_rejected();
     s.advance(0.1.s());
     assert!(!s.view(hero).is_invisible());
 

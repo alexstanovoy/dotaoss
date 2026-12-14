@@ -69,7 +69,7 @@ fn alone_on(map: MapId, rules: dotaoss_proto::RulePreset) -> (dotaoss_client::Ou
         }
     })
     .expect("the match is played to its end");
-    let _ = server.join();
+    server.join().expect("server thread").expect("server ran");
     (outcome, decisions)
 }
 
@@ -469,6 +469,6 @@ fn a_match_leaves_its_metadata_in_a_file_and_in_its_replay_and_the_recorder_writ
     assert!(player.error().is_none(), "{:?}", player.error());
     assert!(player.finished() && played > 0);
     for path in [&left.replay, &left.meta] {
-        let _ = std::fs::remove_file(path);
+        std::fs::remove_file(path).expect("remove temp replay");
     }
 }

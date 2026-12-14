@@ -234,7 +234,7 @@ fn a_client_built_before_newer_items_plays_without_them_and_its_replay_plays_her
     );
     server.join().expect("the server ends");
     let records = replay_records(&path);
-    let _ = std::fs::remove_file(&path);
+    std::fs::remove_file(&path).expect("remove temp catalogue replay");
     let ticks = play_replay(&records).expect("the replay of the older catalogue plays here");
     assert!(
         ticks >= seen,
@@ -276,7 +276,7 @@ fn a_client_whose_items_differ_is_refused() {
     let (mut client, _) = other_build(&address, older().prefix()).expect("seated");
     client.send(&ClientMsg::LeaveGame).expect("left");
     server.join().expect("the server ends");
-    let _ = std::fs::remove_file(&path);
+    std::fs::remove_file(&path).expect("remove temp catalogue replay");
 }
 
 /// A client of this build sitting down with one of an older build: before the start its lobby
@@ -299,7 +299,9 @@ fn a_client_sharing_a_match_with_an_older_one_offers_only_the_items_both_hold() 
         (client, seated)
     };
     let elder = thread::spawn(move || {
-        let _ = dotaoss_client::play(&mut older_client, older_seated, &mut (), |_| Vec::new());
+        assert!(
+            dotaoss_client::play(&mut older_client, older_seated, &mut (), |_| Vec::new()).is_ok()
+        );
     });
     let mut seat = Seat::new(seated, SessionOptions::default());
     let mut ticks = 0;
@@ -331,5 +333,5 @@ fn a_client_sharing_a_match_with_an_older_one_offers_only_the_items_both_hold() 
     link.send(&ClientMsg::LeaveGame).expect("left");
     server.join().expect("the server ends");
     elder.join().expect("the older client ends");
-    let _ = std::fs::remove_file(&path);
+    std::fs::remove_file(&path).expect("remove temp catalogue replay");
 }

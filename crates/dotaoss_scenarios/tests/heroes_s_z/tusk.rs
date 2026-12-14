@@ -241,9 +241,9 @@ fn walrus_punch_rejects_ethereal_target_and_respects_attack_cooldown() {
 
     let hp0 = s.view(foe).hp;
     let foe_id = s.entity_of(hero, foe).unwrap();
-    let _ = s
-        .hero(hero)
-        .try_cast_on(Ab::WALRUS_PUNCH, Target::Unit(foe_id));
+    s.hero(hero)
+        .try_cast_on(Ab::WALRUS_PUNCH, Target::Unit(foe_id))
+        .allow_rejected();
     s.advance(200.ms());
     assert_eq!(s.view(foe).hp, hp0);
     s.expect_no_effect(foe, Ef::TUSK_WALRUS_PUNCH_AIR);

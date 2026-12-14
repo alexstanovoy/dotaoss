@@ -197,6 +197,10 @@ fn one_late_reply_is_discarded_without_retiring_the_worker() {
             return;
         }
         if let Ok(fresh) = input.recv_timeout(HANG_GUARD) {
+            #[expect(
+                clippy::let_underscore_must_use,
+                reason = "test may drop replies receiver after validating fresh turn"
+            )]
             let _ = output.send(Ok(marker_turn(fresh.snapshot.tick)));
         }
     });
@@ -258,6 +262,10 @@ fn consecutive_late_ticks_retire_a_still_busy_worker_without_queueing_more_work(
     let worker = thread::spawn(move || {
         let request = input.recv().expect("request");
         blocked.recv_timeout(HANG_GUARD).expect("release");
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "test drops native team after retiring without reading the late reply"
+        )]
         let _ = output.send(Ok(marker_turn(request.snapshot.tick)));
         assert!(
             input.try_recv().is_err(),

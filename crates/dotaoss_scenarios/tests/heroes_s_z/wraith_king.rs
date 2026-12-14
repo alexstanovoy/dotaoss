@@ -146,7 +146,7 @@ fn bone_guard_charges_break_skeleton_reincarnation_invis_and_l20_min_spawn() {
     let count_skels = |s: &TestServer| summons(s, wk, Ab::BONE_GUARD).len();
     let before_zero = count_skels(&s);
     s.hero(wk).refresh_hero(true, true);
-    let _ = s.hero(wk).try_cast(Ab::BONE_GUARD);
+    s.hero(wk).try_cast(Ab::BONE_GUARD).allow_rejected();
     s.advance(0.3.s());
     assert_eq!(count_skels(&s), before_zero);
     s.hero(wk)

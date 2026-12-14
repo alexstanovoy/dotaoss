@@ -634,9 +634,9 @@ fn pit_branches_cannot_plant_a_tree_inside_either_pit_or_spend_a_charge() {
             .item(ItemId::IRON_BRANCH)
             .stop();
         let trees0 = s.full_view().planted_trees.len();
-        let _ = s
-            .hero(rad)
-            .try_use_item_on(ItemId::IRON_BRANCH, pit + pt(100, 0));
+        s.hero(rad)
+            .try_use_item_on(ItemId::IRON_BRANCH, pit + pt(100, 0))
+            .allow_rejected();
         s.advance(200.ms());
         assert_eq!(s.full_view().planted_trees.len(), trees0);
         assert!(s.view(rad).has_item(ItemId::IRON_BRANCH));

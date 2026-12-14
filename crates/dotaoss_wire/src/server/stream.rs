@@ -118,8 +118,12 @@ impl FrameStream for TcpStream {
         let stream = *self;
         // Either failure only costs latency: Nagle's delay, or the kernel's default buffer, with
         // which the peer lags longer before it is skipped ahead.
-        let _ = stream.set_nodelay(true);
-        let _ = socket2::SockRef::from(&stream).set_send_buffer_size(SEND_BUFFER_BYTES);
+        if let Err(err) = stream.set_nodelay(true) {
+            eprintln!("dotaoss_wire: set_nodelay(true) failed: {err}");
+        }
+        if let Err(err) = socket2::SockRef::from(&stream).set_send_buffer_size(SEND_BUFFER_BYTES) {
+            eprintln!("dotaoss_wire: set_send_buffer_size failed: {err}");
+        }
         stream.set_read_timeout(idle_timeout)?;
         stream.set_write_timeout(idle_timeout)?;
         Ok(Split {
@@ -153,10 +157,28 @@ impl FrameSink for TcpStream {
     }
 
     fn hang_up(&mut self) {
-        let _ = self.shutdown(Shutdown::Write);
+        if let Err(err) = self.shutdown(Shutdown::Write)
+            && !matches!(
+                err.kind(),
+                io::ErrorKind::NotConnected
+                    | io::ErrorKind::BrokenPipe
+                    | io::ErrorKind::ConnectionReset
+            )
+        {
+            eprintln!("dotaoss_wire: shutdown(Write) failed: {err}");
+        }
     }
 
     fn shut_read(&mut self) {
-        let _ = self.shutdown(Shutdown::Read);
+        if let Err(err) = self.shutdown(Shutdown::Read)
+            && !matches!(
+                err.kind(),
+                io::ErrorKind::NotConnected
+                    | io::ErrorKind::BrokenPipe
+                    | io::ErrorKind::ConnectionReset
+            )
+        {
+            eprintln!("dotaoss_wire: shutdown(Read) failed: {err}");
+        }
     }
 }

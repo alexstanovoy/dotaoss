@@ -216,7 +216,11 @@ impl Drop for Env {
         if let Some(service) = self.service.take() {
             self.runtime.block_on(service.shutdown());
         }
-        let _ = std::fs::remove_dir_all(&self.dir);
+        if let Err(err) = std::fs::remove_dir_all(&self.dir)
+            && err.kind() != std::io::ErrorKind::NotFound
+        {
+            eprintln!("failed to remove temp dir {}: {err}", self.dir.display());
+        }
     }
 }
 

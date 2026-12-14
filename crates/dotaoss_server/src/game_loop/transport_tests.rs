@@ -460,6 +460,10 @@ impl FrameSource for ControlledSource {
                 }
                 Read::Advance(by, advanced) => {
                     self.silent_for += by;
+                    #[expect(
+                        clippy::let_underscore_must_use,
+                        reason = "test driver may have dropped the notification channel on teardown"
+                    )]
                     let _ = advanced.send(());
                     if self.idle.is_some_and(|idle| self.silent_for >= idle) {
                         return Err(ReadEnd::Gone);

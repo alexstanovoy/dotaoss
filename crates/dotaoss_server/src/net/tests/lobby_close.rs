@@ -19,6 +19,10 @@ fn a_leave_queued_behind_the_last_readiness_cancels_the_match_instead_of_forfeit
         ..Default::default()
     };
     thread::spawn(move || {
+        #[expect(
+            clippy::let_underscore_must_use,
+            reason = "test may drop receiver before hooked server exits"
+        )]
         let _ = done.send(run_hooked(listener, realtime(11), hooks));
     });
     let (_ready, _) = join_as_bot(addr, "ready");

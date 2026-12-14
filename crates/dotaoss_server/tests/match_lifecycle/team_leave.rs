@@ -104,7 +104,10 @@ fn friend_dropping_then_back(address: &str, back: &Sender<()>) -> (Team, u32) {
         drop_at: 30,
     };
     // Ends when the link drops itself: the connection goes with it.
-    let _ = play(&mut dropping, seated, &mut (), |_| Vec::new());
+    assert!(matches!(
+        play(&mut dropping, seated, &mut (), |_| Vec::new()),
+        Ok(_) | Err(dotaoss_client::PlayError::Closed | dotaoss_client::PlayError::Io(_))
+    ));
     drop(dropping);
     let started = std::time::Instant::now();
     loop {
@@ -255,7 +258,7 @@ fn a_match_runs_on_for_a_teammate_after_a_seat_leaves_for_good() {
             .collect::<Vec<_>>()
     );
     for path in [&meta, &replay] {
-        let _ = std::fs::remove_file(path);
+        std::fs::remove_file(path).expect("remove temp team_leave file");
     }
 }
 
@@ -300,7 +303,9 @@ fn a_match_everyone_dropped_ends_once_it_was_empty_long_enough() {
     opts.meta = Some(meta.clone());
     let (ended, end) = std::sync::mpsc::channel();
     thread::spawn(move || {
-        let _ = ended.send(run(listener, opts));
+        ended
+            .send(run(listener, opts))
+            .expect("test awaits server end");
     });
     let players: Vec<_> = [(1, "host"), (2, "friend"), (3, "enemy")]
         .into_iter()
@@ -317,7 +322,11 @@ fn a_match_everyone_dropped_ends_once_it_was_empty_long_enough() {
                 .expect("a seat");
                 let mut dropping = Dropping { link, drop_at: 30 };
                 // Ends when the link drops itself: the connection goes with it.
-                let _ = play(&mut dropping, seated, &mut (), |_| Vec::new());
+                assert!(matches!(
+                    play(&mut dropping, seated, &mut (), |_| Vec::new()),
+                    Ok(_)
+                        | Err(dotaoss_client::PlayError::Closed | dotaoss_client::PlayError::Io(_))
+                ));
             })
         })
         .collect();
@@ -338,7 +347,7 @@ fn a_match_everyone_dropped_ends_once_it_was_empty_long_enough() {
     );
     let recorded = dotaoss_replay::meta::decode(&std::fs::read(&meta).expect("metadata"))
         .expect("read metadata");
-    let _ = std::fs::remove_file(&meta);
+    std::fs::remove_file(&meta).expect("remove temp meta");
     assert!(!recorded.complete);
     assert!(
         !recorded

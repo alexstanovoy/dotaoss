@@ -763,7 +763,9 @@ fn stash_to_bag_and_backpack_swaps_and_catalogue_buy_smoke() {
     s.set_game_time(20 * 60);
     s.hero(hero).set_gold(1_000_000);
     for id in 0..ITEMS.len() as u16 {
-        let _ = s.hero(hero).try_order(Order::Buy { item: ItemId(id) });
+        s.hero(hero)
+            .try_order(Order::Buy { item: ItemId(id) })
+            .allow_rejected();
     }
 }
 
@@ -1862,10 +1864,12 @@ fn dropped_cheese_exits_net_worth_and_hexed_hero_cannot_drop_items() {
         .cast_on(AbilityId::HEX, axe)
         .until_effect(axe, EffectId::LION_VOODOO);
     let br_slot = s.view(axe).slot_of(ItemId::IRON_BRANCH).unwrap();
-    let _ = s.hero(axe).try_order(Order::Put {
-        slot: br_slot,
-        target: Target::Pos(arena_east(-40)),
-    });
+    s.hero(axe)
+        .try_order(Order::Put {
+            slot: br_slot,
+            target: Target::Pos(arena_east(-40)),
+        })
+        .allow_rejected();
     s.advance(200.ms());
     assert!(s.view(axe).has_item(ItemId::IRON_BRANCH));
 }

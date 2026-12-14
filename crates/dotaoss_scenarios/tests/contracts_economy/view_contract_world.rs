@@ -674,7 +674,9 @@ fn forced_motion_targeted_hero_abilities_and_cyclone_validate() {
                 end: offset(MID, 600, 0),
             },
         };
-        let _ = s.hero(c).try_order(Order::Cast { slot, target });
+        s.hero(c)
+            .try_order(Order::Cast { slot, target })
+            .allow_rejected();
         record_forced_for(&mut s, 1.5.s(), &mut seen);
     }
     let (mut s, [lion, axe]) = prep_forced_duel(HeroId::LION);
@@ -1053,7 +1055,10 @@ fn dream_coil_leash(s: &mut TestServer, puck: SeatHandle, victim: SeatHandle, ga
     let t = Target::Unit(gate);
     s.wait_until(3.s(), "Dream Coil leashes without stun", |srv| {
         for order in [Order::Attack { target: t }, Order::Move { target: t }] {
-            let _ = srv.assert_order_parity(victim, None, order);
+            assert_ne!(
+                srv.assert_order_parity(victim, None, order),
+                Verdict::Unknown(UnknownReason::MalformedView)
+            );
         }
         let u = srv.view(victim);
         u.has_effect(Ef::DREAM_COIL) && !u.is_stunned()

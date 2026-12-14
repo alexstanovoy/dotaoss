@@ -93,7 +93,10 @@ fn host_leaves_then_asks_again(address: &str) -> Verdict {
     )
     .expect("a seat");
     let mut leaving = LeaveAndHangUp { link, leave_at: 60 };
-    let _ = play(&mut leaving, seated, &mut (), |_| Vec::new());
+    assert!(matches!(
+        play(&mut leaving, seated, &mut (), |_| Vec::new()),
+        Ok(_) | Err(dotaoss_client::PlayError::Closed | dotaoss_client::PlayError::Io(_))
+    ));
     drop(leaving);
     let started = Instant::now();
     loop {
@@ -161,7 +164,10 @@ fn a_seat_whose_holder_left_for_good_is_not_taken_back_with_its_key() {
                 link,
                 leave_at: 240,
             };
-            let _ = play(&mut leaving, seated, &mut (), |_| Vec::new());
+            assert!(matches!(
+                play(&mut leaving, seated, &mut (), |_| Vec::new()),
+                Ok(_) | Err(dotaoss_client::PlayError::Closed | dotaoss_client::PlayError::Io(_))
+            ));
         })
     };
     let verdict = host.join().expect("the host thread");
@@ -223,7 +229,10 @@ fn a_departure_after_the_replay_cap_is_in_the_metadata_the_result_reports() {
             leave_at: 900,
             sent: false,
         };
-        let _ = play(&mut leaving, seated, &mut (), |_| Vec::new());
+        assert!(matches!(
+            play(&mut leaving, seated, &mut (), |_| Vec::new()),
+            Ok(_) | Err(dotaoss_client::PlayError::Closed | dotaoss_client::PlayError::Io(_))
+        ));
         let end = server.join().expect("the server").expect("it ran");
         let MatchEnd::Over {
             report,
@@ -335,7 +344,10 @@ fn public_profile_provenance_survives_full_and_capped_replays_without_seat_secre
                 leave_at: 900,
                 sent: false,
             };
-            let _ = play(&mut leaving, seated, &mut (), |_| Vec::new());
+            assert!(matches!(
+                play(&mut leaving, seated, &mut (), |_| Vec::new()),
+                Ok(_) | Err(dotaoss_client::PlayError::Closed | dotaoss_client::PlayError::Io(_))
+            ));
             let end = server
                 .join()
                 .expect("server thread")

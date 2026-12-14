@@ -259,7 +259,9 @@ fn spell_steal_orb_jaunt_scepter_slots_replacement_flight_death_and_expiry() {
     ]);
 
     // 1. Stealing from a hero who cast nothing refuses cleanly (no cooldown spent).
-    let _ = s.hero(rubick).try_cast_on(Ab::SPELL_STEAL, sf);
+    s.hero(rubick)
+        .try_cast_on(Ab::SPELL_STEAL, sf)
+        .allow_rejected();
     s.advance(1.s());
     assert_eq!(
         (
@@ -558,19 +560,19 @@ fn spell_steal_ignores_lotus_and_counterspell_and_refuses_duplicate_or_structura
     s.hero(am)
         .cast(Ab::COUNTERSPELL)
         .until_effect(am, Ef::COUNTERSPELL);
-    let _ = s
-        .hero(rubick)
+    s.hero(rubick)
         .refresh_hero(true, true)
-        .try_cast_on(Ab::SPELL_STEAL, am);
+        .try_cast_on(Ab::SPELL_STEAL, am)
+        .allow_rejected();
     s.advance(1.s());
     assert!(s.illusions_of(am).is_empty());
 
     // 3. Invoker Quas orb is never stolen; Invoked Sun Strike scales with donor Exort 7.
     s.hero(invoker).cast(Ab::QUAS).until_cast();
-    let _ = s
-        .hero(rubick)
+    s.hero(rubick)
         .refresh_hero(true, true)
-        .try_cast_on(Ab::SPELL_STEAL, invoker);
+        .try_cast_on(Ab::SPELL_STEAL, invoker)
+        .allow_rejected();
     s.advance(1.s());
     assert!(s.view(rubick).try_ability(Ab::QUAS).is_none());
     for _ in 0..3 {
@@ -602,10 +604,10 @@ fn spell_steal_ignores_lotus_and_counterspell_and_refuses_duplicate_or_structura
     assert!(ss_dmg >= 415);
 
     // 4. Meepo Divided We Stand cannot be stolen.
-    let _ = s
-        .hero(rubick)
+    s.hero(rubick)
         .refresh_hero(true, true)
-        .try_cast_on(Ab::SPELL_STEAL, meepo);
+        .try_cast_on(Ab::SPELL_STEAL, meepo)
+        .allow_rejected();
     s.advance(1.s());
     assert!(s.view(rubick).try_ability(Ab::DIVIDED_WE_STAND).is_none());
 }

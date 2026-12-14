@@ -316,7 +316,7 @@ fn captains_mode_full_network_draft_enforces_742a_rules_and_enters_live_match() 
     }
 
     drop(clients);
-    let _ = server.join().expect("server thread exited cleanly");
+    assert!(server.join().expect("server thread exited cleanly").is_ok());
 }
 
 #[test]
@@ -374,5 +374,5 @@ fn captains_mode_timeouts_auto_captain_skip_ban_random_pick_and_auto_assign() {
     }
 
     drop(clients);
-    let _ = server.join().expect("server thread exited cleanly");
+    assert!(server.join().expect("server thread exited cleanly").is_ok());
 }

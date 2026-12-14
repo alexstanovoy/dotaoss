@@ -284,7 +284,9 @@ fn dotaoss_bug_morph_refuses_allied_hero() {
     ])
     .build();
     s.observe(morphling).ability(Ab::MORPH).level.assert_eq(1);
-    let _ = s.hero(morphling).try_cast_on(Ab::MORPH, axe);
+    s.hero(morphling)
+        .try_cast_on(Ab::MORPH, axe)
+        .allow_rejected();
     s.advance(800.ms());
     s.observe(morphling).mana.assert_ge(200);
 }
@@ -302,7 +304,9 @@ fn dotaoss_bug_friendly_shadow_refuses_its_caster() {
         .ability(Ab::FRIENDLY_SHADOW)
         .level
         .assert_eq(1);
-    let _ = s.hero(bounty).try_cast_on(Ab::FRIENDLY_SHADOW, bounty);
+    s.hero(bounty)
+        .try_cast_on(Ab::FRIENDLY_SHADOW, bounty)
+        .allow_rejected();
     s.advance(800.ms());
     s.observe(bounty).mana.assert_ge(200);
 }
@@ -342,7 +346,9 @@ fn dotaoss_bug_wind_waker_casts_on_debuff_immune_enemy() {
     ])
     .build();
     s.hero(sven).use_item("item_black_king_bar").until_cast();
-    let _ = s.hero(kunkka).try_use_item_on("item_wind_waker", sven);
+    s.hero(kunkka)
+        .try_use_item_on("item_wind_waker", sven)
+        .allow_rejected();
     s.advance(250.ms());
     s.observe(sven).debuff_immune.assert_true();
     s.observe(sven).invulnerable.assert_false();
@@ -384,7 +390,9 @@ fn dotaoss_bug_kazurai_katana_spends_mana_after_its_windup() {
         .ability(Ab::KAZURAI_KATANA)
         .level
         .assert_eq(1);
-    let _ = s.hero(kez).try_cast_on(Ab::KAZURAI_KATANA, sven);
+    s.hero(kez)
+        .try_cast_on(Ab::KAZURAI_KATANA, sven)
+        .allow_rejected();
     s.advance(200.ms());
     s.observe(kez).mana.assert_ge(200);
 }
@@ -438,7 +446,9 @@ fn dotaoss_bug_relocate_can_begin_while_io_is_rooted() {
     s.hero(io).control(io, ControlKind::Root, 6.s());
     s.advance(66.ms());
     s.observe(io).rooted.assert_true();
-    let _ = s.hero(io).try_cast_on(Ab::WISP_RELOCATE, arena_east(130));
+    s.hero(io)
+        .try_cast_on(Ab::WISP_RELOCATE, arena_east(130))
+        .allow_rejected();
     s.advance(200.ms());
     s.observe(io).mana.assert_lt(300);
 }

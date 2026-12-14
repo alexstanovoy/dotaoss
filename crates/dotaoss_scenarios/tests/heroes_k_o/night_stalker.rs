@@ -252,12 +252,16 @@ fn midnight_feast_devours_creep_heals_on_attack_and_respects_break() {
     let creep = s.spawn_demo_melee_creep(ns, Team::Dire, arena_offset(0, 120));
     let ancient = s.spawn_demo_neutral_at(ns, NeutralKind::BlackDragon, arena_offset(0, -120));
     s.hero(ns).disarm_self(10.s());
-    let _ = s.hero(ns).try_cast_on(Ab::MIDNIGHT_FEAST, creep);
+    s.hero(ns)
+        .try_cast_on(Ab::MIDNIGHT_FEAST, creep)
+        .allow_rejected();
     s.advance(0.15.s());
     assert!(s.try_unit_view(creep).is_some());
 
     s.time_of_day(true);
-    let _ = s.hero(ns).try_cast_on(Ab::MIDNIGHT_FEAST, ancient);
+    s.hero(ns)
+        .try_cast_on(Ab::MIDNIGHT_FEAST, ancient)
+        .allow_rejected();
     s.advance(0.15.s());
     assert!(s.try_unit_view(ancient).is_some());
 

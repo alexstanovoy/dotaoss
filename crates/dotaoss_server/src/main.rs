@@ -337,7 +337,9 @@ fn main() -> ExitCode {
     });
     let served = serve(args, told);
     // Every end told has been printed once the server has let go of its side of the channel.
-    let _ = printer.join();
+    if let Err(panic) = printer.join() {
+        eprintln!("dotaoss_server: result printer thread panicked: {panic:?}");
+    }
     match served {
         Ok(end) => ExitCode::from(departure(&end, result_version).1),
         Err(error) => {

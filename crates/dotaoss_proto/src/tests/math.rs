@@ -418,35 +418,53 @@ fn shortest_decimal_round_trips_bit_for_bit_across_all_fractions_and_edges() {
 #[test]
 #[should_panic(expected = "out of Q16.16 range")]
 fn fixed_literal_rejects_positive_overflow() {
-    let _ = Fixed::__from_decimal_literal(false, "32768");
+    panic!(
+        "unexpected value: {:?}",
+        Fixed::__from_decimal_literal(false, "32768")
+    );
 }
 
 #[test]
 #[should_panic(expected = "out of Q16.16 range")]
 fn fixed_literal_rejects_rounding_overflow() {
-    let _ = Fixed::__from_decimal_literal(false, "32767.999995");
+    panic!(
+        "unexpected value: {:?}",
+        Fixed::__from_decimal_literal(false, "32767.999995")
+    );
 }
 
 #[test]
 #[should_panic(expected = "out of Q16.16 range")]
 fn fixed_literal_rejects_negative_overflow() {
-    let _ = Fixed::__from_decimal_literal(true, "32768.0001");
+    panic!(
+        "unexpected value: {:?}",
+        Fixed::__from_decimal_literal(true, "32768.0001")
+    );
 }
 
 #[test]
 #[should_panic(expected = "unsuffixed decimal numeric literal")]
 fn fixed_literal_rejects_string_or_suffix() {
-    let _ = Fixed::__from_decimal_literal(false, "1.5f64");
+    panic!(
+        "unexpected value: {:?}",
+        Fixed::__from_decimal_literal(false, "1.5f64")
+    );
 }
 
 #[test]
 #[should_panic(expected = "malformed decimal literal")]
 fn fixed_literal_rejects_multiple_dots() {
-    let _ = Fixed::__from_decimal_literal(false, "1.2.3");
+    panic!(
+        "unexpected value: {:?}",
+        Fixed::__from_decimal_literal(false, "1.2.3")
+    );
 }
 
 #[test]
 #[should_panic(expected = "expected at least one digit after '.'")]
 fn fixed_literal_rejects_trailing_dot() {
-    let _ = Fixed::__from_decimal_literal(false, "1.");
+    panic!(
+        "unexpected value: {:?}",
+        Fixed::__from_decimal_literal(false, "1.")
+    );
 }

@@ -378,11 +378,15 @@ fn dark_willow_shadow_realm_blocks_ally_ability_and_item_targeting() {
     s.hero(d)
         .cast(Ab::SHADOW_REALM)
         .until_effect(d, Ef::SHADOW_REALM_BUFF);
-    let _ = s.hero(lich).try_cast_on(Ab::FROST_SHIELD, d);
+    s.hero(lich)
+        .try_cast_on(Ab::FROST_SHIELD, d)
+        .allow_rejected();
     s.advance(0.5.s());
     s.expect_no_effect(d, Ef::LICH_FROST_SHIELD);
 
-    let _ = s.hero(lich).try_use_item_on("item_glimmer_cape", d);
+    s.hero(lich)
+        .try_use_item_on("item_glimmer_cape", d)
+        .allow_rejected();
     s.advance(200.ms());
     s.expect_no_effect(d, Ef::GLIMMER_CAPE_FADE);
     s.hero(d)

@@ -384,7 +384,9 @@ fn return_is_refused_for_three_seconds_after_an_enemy_hero_hurt_the_bear() {
 
     s.hero(foe).attack(bear).until_hit().hold();
     s.unit(bear).at(arena_east(2500)).hold();
-    let _ = s.unit(bear).try_cast(Ab::SPIRIT_BEAR_RETURN);
+    s.unit(bear)
+        .try_cast(Ab::SPIRIT_BEAR_RETURN)
+        .allow_rejected();
     s.advance(0.3.s());
     assert!(!s.unit_view(bear).is_channeling());
     s.advance(3.s());
@@ -1766,7 +1768,7 @@ fn spirit_bear_fetch_roots_damages_drags_enemy_toward_druid_and_orders_attack() 
         .assert_gt(28.s());
 
     // Manual move order away from Lone Druid is ignored while Fetch drags toward Lone Druid.
-    let _ = s.unit(bear).try_move_to(arena_east(1200));
+    s.unit(bear).try_move_to(arena_east(1200)).allow_rejected();
     s.wait_effect_end(foe, Ef::SPIRIT_BEAR_FETCH);
 
     s.observe(bear)
@@ -1810,7 +1812,9 @@ fn spirit_bear_fetch_drags_and_roots_ally_without_damage_and_refuses_druid() {
     s.advance(0.15.s());
 
     // Fetch refuses Lone Druid himself.
-    let _ = s.unit(bear).try_cast_on(Ab::SPIRIT_BEAR_FETCH, druid);
+    s.unit(bear)
+        .try_cast_on(Ab::SPIRIT_BEAR_FETCH, druid)
+        .allow_rejected();
     s.advance(0.35.s());
     s.observe(bear)
         .ability(Ab::SPIRIT_BEAR_FETCH)
@@ -1884,7 +1888,9 @@ fn spirit_bear_fetch_respects_basic_dispel_break_distance_linkens_bkb_and_bear_s
     s.wait_status(foe, Sf::DEBUFF_IMMUNE);
     s.unit(bear).refresh_hero(true, true);
     let m_bkb = s.checkpoint();
-    let _ = s.unit(bear).try_cast_on(Ab::SPIRIT_BEAR_FETCH, foe);
+    s.unit(bear)
+        .try_cast_on(Ab::SPIRIT_BEAR_FETCH, foe)
+        .allow_rejected();
     s.advance(0.35.s());
     s.observe(foe)
         .has_effect(Ef::SPIRIT_BEAR_FETCH)

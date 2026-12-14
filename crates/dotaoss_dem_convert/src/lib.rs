@@ -134,8 +134,18 @@ pub fn convert_batch(
             .map(|(inp, out)| {
                 if let Some(parent) = out.parent()
                     && !parent.as_os_str().is_empty()
+                    && let Err(err) = std::fs::create_dir_all(parent)
                 {
-                    let _ = std::fs::create_dir_all(parent);
+                    return BatchFileResult {
+                        input: inp.display().to_string(),
+                        output: out.display().to_string(),
+                        ok: false,
+                        error: Some(format!(
+                            "failed to create output directory {}: {err}",
+                            parent.display()
+                        )),
+                        stats: None,
+                    };
                 }
                 let mut opts = options.convert.clone();
                 opts.meta_path = options.write_meta.then(|| out.with_extension("meta"));
@@ -362,7 +372,9 @@ mod tests {
         let bad_zst = vec![0x28, 0xB5, 0x2F, 0xFD, 0x00, 0x01, 0x02, 0x03];
         assert!(convert_reader(std::io::Cursor::new(bad_zst), &out, &opts).is_err());
 
-        let _ = std::fs::remove_file(&out);
+        if let Err(err) = std::fs::remove_file(&out) {
+            assert_eq!(err.kind(), std::io::ErrorKind::NotFound, "{err}");
+        }
     }
 
     #[test]

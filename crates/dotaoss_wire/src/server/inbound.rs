@@ -292,12 +292,14 @@ impl PeerBudget {
     /// Promotes a greeted non-seat peer (spectator or referee) from its one-frame handshake slot
     /// onto the shared unseated queue. Never demotes a seated peer.
     pub(super) fn greet(&self) {
-        let _ = self.standing.compare_exchange(
+        if let Err(actual) = self.standing.compare_exchange(
             Standing::Handshake as u8,
             Standing::Unseated as u8,
             Ordering::AcqRel,
             Ordering::Acquire,
-        );
+        ) {
+            debug_assert_ne!(actual, Standing::Handshake as u8);
+        }
         drop(self.shares.lock());
         self.shares.freed.notify_all();
     }
