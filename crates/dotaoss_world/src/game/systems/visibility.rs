@@ -143,9 +143,37 @@ pub struct SightScratch {
     /// Whether the last pass shared each side's sight with the other (`-allvision`), as the
     /// table it wrote holds it: the cheat may be turned off or on after the pass.
     pub(crate) pass_shared: bool,
-    lines: SightLines,
+    lines: WorldSightLines,
     #[cfg(test)]
     verify_trace: bool,
+}
+
+#[derive(Clone, Default)]
+struct WorldSightLines {
+    inner: SightLines,
+    #[cfg(test)]
+    hits: usize,
+}
+
+impl WorldSightLines {
+    #[inline]
+    fn use_block(&mut self, block: &SightBlock) {
+        self.inner.use_block(block);
+    }
+
+    #[inline]
+    fn clear(&mut self, viewer: SightViewer, to: Vec2, block: &SightBlock) -> bool {
+        let (clear, hit) = self
+            .inner
+            .clear_with_hit(viewer.from, viewer.tier, to, block);
+        #[cfg(test)]
+        if hit {
+            self.hits += 1;
+        }
+        #[cfg(not(test))]
+        let _ = hit;
+        clear
+    }
 }
 
 /// One entity judged afresh against the eyes of the last pass.
@@ -174,7 +202,7 @@ impl SightScratch {
 
     #[cfg(test)]
     pub(crate) fn cached_line_hits(&self) -> usize {
-        self.lines.hits()
+        self.lines.hits
     }
 }
 
@@ -547,9 +575,7 @@ impl SightScratch {
             .iter()
             .copied()
             .filter(|&viewer| eligible(viewer))
-            .any(|viewer| {
-                viewer.flying || self.lines.clear(viewer.from, viewer.tier, at, sight_block)
-            });
+            .any(|viewer| viewer.flying || self.lines.clear(viewer, at, sight_block));
         #[cfg(test)]
         if self.verify_trace {
             let fresh = self
@@ -697,7 +723,7 @@ impl SightScratch {
                 {
                     continue;
                 }
-                if viewer.flying || self.lines.clear(viewer.from, viewer.tier, at, sight_block) {
+                if viewer.flying || self.lines.clear(viewer, at, sight_block) {
                     seen.add(viewer.side);
                     seen.add(Team::Neutral);
                 }

@@ -33,15 +33,12 @@ pub struct SightLine {
 impl SightLine {
     #[inline]
     const fn slot(self, mask: usize) -> usize {
-        let mut mixed = (self.from.x.raw as u32 as u64) | ((self.from.y.raw as u32 as u64) << 32);
-        mixed = mixed.wrapping_mul(0x9E37_79B9_7F4A_7C15);
-        mixed ^= (self.to.x.raw as u32 as u64) | ((self.to.y.raw as u32 as u64) << 32);
+        let a = (self.from.x.raw as u32 as u64) | ((self.from.y.raw as u32 as u64) << 32);
+        let b = (self.to.x.raw as u32 as u64) | ((self.to.y.raw as u32 as u64) << 32);
+        let mut mixed = a.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ b;
+        mixed = mixed.wrapping_add(self.tier as u64);
         mixed = mixed.wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        mixed ^= self.tier as u64;
-        mixed ^= mixed >> 30;
-        mixed = mixed.wrapping_mul(0x94D0_49BB_1331_11EB);
-        mixed ^= mixed >> 27;
-        ((mixed as u32) as usize) & mask
+        ((mixed >> 32) as usize) & mask
     }
 }
 
@@ -53,14 +50,12 @@ impl SightLine {
 pub struct SightLines {
     block: Option<SightBlock>,
     entries: Vec<Option<(SightLine, bool)>>,
-    hits: usize,
 }
 
 impl fmt::Debug for SightLines {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("SightLines")
             .field("allocated", &!self.entries.is_empty())
-            .field("hits", &self.hits)
             .finish()
     }
 }
@@ -68,6 +63,12 @@ impl fmt::Debug for SightLines {
 impl SightLines {
     /// Fixed slot count of the direct-mapped raycast cache.
     pub const CAPACITY: usize = 1 << 15;
+
+    #[cold]
+    #[inline(never)]
+    fn allocate(&mut self) {
+        self.entries.resize(Self::CAPACITY, None);
+    }
 
     /// Ensure the cache corresponds to `block`'s immutable floor layout, clearing cached entries
     /// only when a tree or wall changed.
@@ -86,26 +87,32 @@ impl SightLines {
     /// Cached ground-sight line check matching [`SightBlock::clear`].
     #[inline]
     pub fn clear(&mut self, from: Vec2, tier: u8, to: Vec2, block: &SightBlock) -> bool {
+        self.clear_with_hit(from, tier, to, block).0
+    }
+
+    /// Like [`Self::clear`], also returning whether the answer came from the cache.
+    #[inline]
+    pub fn clear_with_hit(
+        &mut self,
+        from: Vec2,
+        tier: u8,
+        to: Vec2,
+        block: &SightBlock,
+    ) -> (bool, bool) {
         if self.entries.is_empty() {
-            self.entries.resize(Self::CAPACITY, None);
+            self.allocate();
         }
         let line = SightLine { from, to, tier };
         let index = line.slot(Self::CAPACITY - 1);
-        if let Some((cached, clear)) = self.entries[index]
+        let slot = &mut self.entries[index];
+        if let Some((cached, clear)) = *slot
             && cached == line
         {
-            self.hits = self.hits.saturating_add(1);
-            return clear;
+            return (clear, true);
         }
         let clear = block.clear(line.from, line.tier, line.to);
-        self.entries[index] = Some((line, clear));
-        clear
-    }
-
-    /// Total cache hits recorded since creation (diagnostics & tests).
-    #[inline]
-    pub const fn hits(&self) -> usize {
-        self.hits
+        *slot = Some((line, clear));
+        (clear, false)
     }
 }
 

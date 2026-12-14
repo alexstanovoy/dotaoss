@@ -75,13 +75,22 @@ struct Node {
     left: u32,
 }
 
+#[derive(Clone, Copy, Default)]
+struct SeenEntry {
+    key: u64,
+    value: u32,
+    stamp: u32,
+}
+
+const _: () = assert!(core::mem::size_of::<SeenEntry>() == 16);
+
 /// Fixed-width deterministic `u64 -> u32` lookup table for local pathfinding.
 ///
-/// Uses fixed 64-bit mixing (identical on 64-bit native and `wasm32`), never iterates,
+/// Uses fixed 64-bit Fibonacci mixing (identical on 64-bit native and `wasm32`), never iterates,
 /// and clears in O(1) via generation stamps with zero steady-state heap allocations.
 #[derive(Clone, Default)]
 struct SeenTable {
-    entries: Vec<(u32, u64, u32)>,
+    entries: Vec<SeenEntry>,
     mask: usize,
     len: usize,
     epoch: u32,
@@ -89,22 +98,25 @@ struct SeenTable {
 
 impl SeenTable {
     #[inline]
-    fn slot(key: u64, mask: usize) -> usize {
-        let mut mixed = key.wrapping_mul(0x9E37_79B9_7F4A_7C15);
-        mixed ^= mixed >> 30;
-        mixed = mixed.wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        mixed ^= mixed >> 27;
-        ((mixed as u32) as usize) & mask
+    const fn slot(key: u64, mask: usize) -> usize {
+        ((key.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 32) as usize) & mask
     }
 
+    #[inline]
     fn clear(&mut self) {
         self.len = 0;
         self.epoch = self.epoch.wrapping_add(1);
         if self.epoch == 0 {
-            self.epoch = 1;
-            for entry in &mut self.entries {
-                entry.0 = 0;
-            }
+            self.reset_epoch();
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn reset_epoch(&mut self) {
+        self.epoch = 1;
+        for entry in &mut self.entries {
+            entry.stamp = 0;
         }
     }
 
@@ -115,37 +127,44 @@ impl SeenTable {
         }
         let mut idx = Self::slot(key, self.mask);
         loop {
-            let (stamp, stored, value) = self.entries[idx];
-            if stamp != self.epoch {
+            let entry = self.entries[idx];
+            if entry.stamp != self.epoch {
                 return None;
             }
-            if stored == key {
-                return Some(value);
+            if entry.key == key {
+                return Some(entry.value);
             }
             idx = (idx + 1) & self.mask;
         }
     }
 
+    #[inline]
     fn insert(&mut self, key: u64, value: u32) {
-        if self.entries.is_empty() || (self.len + 1) * 2 > self.entries.len() {
+        if (self.len + 1) * 2 > self.entries.len() {
             self.grow();
         }
         let mut idx = Self::slot(key, self.mask);
         loop {
             let entry = &mut self.entries[idx];
-            if entry.0 != self.epoch {
-                *entry = (self.epoch, key, value);
+            if entry.stamp != self.epoch {
+                *entry = SeenEntry {
+                    key,
+                    value,
+                    stamp: self.epoch,
+                };
                 self.len += 1;
                 return;
             }
-            if entry.1 == key {
-                entry.2 = value;
+            if entry.key == key {
+                entry.value = value;
                 return;
             }
             idx = (idx + 1) & self.mask;
         }
     }
 
+    #[cold]
+    #[inline(never)]
     fn grow(&mut self) {
         let new_cap = if self.entries.is_empty() {
             64
@@ -159,16 +178,16 @@ impl SeenTable {
         } else {
             self.epoch
         };
-        let mut next = vec![(0u32, 0u64, 0u32); new_cap];
-        for &(stamp, key, value) in &self.entries {
-            if stamp != epoch {
+        let mut next = vec![SeenEntry::default(); new_cap];
+        for &entry in &self.entries {
+            if entry.stamp != epoch {
                 continue;
             }
-            let mut idx = Self::slot(key, new_mask);
-            while next[idx].0 == epoch {
+            let mut idx = Self::slot(entry.key, new_mask);
+            while next[idx].stamp == epoch {
                 idx = (idx + 1) & new_mask;
             }
-            next[idx] = (epoch, key, value);
+            next[idx] = entry;
         }
         self.entries = next;
         self.mask = new_mask;
