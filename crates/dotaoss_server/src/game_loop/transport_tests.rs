@@ -182,8 +182,7 @@ impl Match {
                 .is_none()
         );
         self.server
-            .advance_match_tick(&mut self.game, &mut self.inbox, &mut self.replay)
-            .expect("test tick should not panic");
+            .advance_match_tick(&mut self.game, &mut self.inbox, &mut self.replay);
         assert_eq!(self.game.tick().index(), next);
     }
 

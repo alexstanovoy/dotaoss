@@ -1059,14 +1059,17 @@ class FastIterationTest(unittest.TestCase):
                 tests={
                     "lib": ["game::tests::kit_gates::sample", "game::tests::world::sample"],
                     "test:steady_state_alloc": ["steady_state_step_allocates_nothing"],
+                    "test:laning_alloc_budget": ["post_horn_laning_window_stays_within_alloc_budget"],
                 },
                 roots={
                     "lib": test_groups.ROOT / "crates/dotaoss_world/src/lib.rs",
                     "test:steady_state_alloc": test_groups.ROOT / "crates/dotaoss_world/tests/steady_state_alloc.rs",
+                    "test:laning_alloc_budget": test_groups.ROOT / "crates/dotaoss_world/tests/laning_alloc_budget.rs",
                 },
                 executables={
                     "lib": Path("/fake/target/deps/dotaoss_world-deadbeef"),
                     "test:steady_state_alloc": Path("/fake/target/deps/steady_state_alloc-deadbeef"),
+                    "test:laning_alloc_budget": Path("/fake/target/deps/laning_alloc_budget-deadbeef"),
                 },
                 sources=set(),
             )
@@ -1099,7 +1102,7 @@ class FastIterationTest(unittest.TestCase):
         )
         self.assertEqual(
             by_name["game_determinism"].commands,
-            [["cargo", "test", "--profile", "test-fast", "-q", "-p", "dotaoss_world", "--bench", "dummy", "--", "--test"]],
+            [["cargo", "test", "--profile", "test-fast", "-q", "-p", "dotaoss_world", "--features", "bench", "--bench", "dummy", "--", "--test"]],
         )
 
     def test_heavy_group_classification_splits_fast_unit_groups_from_slow_setup_groups(self):

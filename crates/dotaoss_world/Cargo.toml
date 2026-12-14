@@ -12,6 +12,7 @@ categories.workspace = true
 
 [features]
 default = []
+bench = []
 phase-profile = []
 # Unstable raw ECS access for external harnesses migrating onto Match.
 # Forbidden for every workspace crate (enforced by tools/crate_graph.py).
@@ -36,6 +37,7 @@ syn.workspace = true
 name = "dummy"
 path = "benches/dummy/main.rs"
 harness = false
+required-features = ["bench"]
 
 [lints]
 workspace = true

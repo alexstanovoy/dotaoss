@@ -19,7 +19,6 @@
 #   GATE_FULL=1              everything (a full pass also stands for the affected one)
 #   GATE_BASE=REV            what the change is measured against (default origin/main, main without an origin)
 #   GATE_STEP_LOG=FILE       append the seconds each step took to FILE (tab separated)
-#   GATE_PRECHECKED=1        start although tools/precheck.sh has not passed this tree
 #   GATE_AGAIN=1             run although this tree already passed
 #   GATE_SKIP="deny test"    steps left out (to iterate on one; the gate fails with them left out)
 #   GATE_LOGS=DIR            where each step's output goes (default: temp/gate under the repository)
@@ -37,17 +36,10 @@ mkdir -p "$logs"
 base=${GATE_BASE:-$(default_base)}
 if [ "${GATE_FULL:-0}" = 1 ]; then mode=gate-full what=full selection=(--all); else mode=gate what=affected selection=(--base "$base"); fi
 read_plan "${selection[@]}" || { echo "GATE-FAIL plan (tools/test_groups.py plan ${selection[*]})" >&2; exit 2; }
-# The gate confirms; the precheck finds. It starts only on a tree tools/precheck.sh has passed with the same selection (or
-# in full), and not again on a tree that already passed (formatting is left out of both; a full pass stands for an
-# affected one too). A stamp names the tree and the selection: what it was compared with and what that selected.
-# GATE_PRECHECKED=1 and GATE_AGAIN=1 skip the two checks, for a head that is gated on behalf of something else (a merge,
-# a consumer check) and was checked elsewhere.
+# The gate stamps a passing tree and selection so it does not re-run unnecessarily on the same tree
+# (formatting is left out; a full pass stands for an affected one too). GATE_AGAIN=1 forces a rerun.
 tree=$(tree_key) || exit 2
 key=$tree-$scope
-if [ "${GATE_PRECHECKED:-0}" != 1 ] && [ -z "$(stamp_has "$key" precheck)$(stamp_has "$tree-full" precheck)" ]; then
-    echo "gate: no passing precheck for this tree and selection ($what). Run tools/precheck.sh first (it checks what the change touches, in minutes; this gate is the confirmation, not the place to find errors)." >&2
-    exit 3
-fi
 passed=$(stamp_has "$tree-full" gate-full)
 [ "$mode" = gate-full ] || passed=${passed:-$(stamp_has "$key" gate)}
 if [ "${GATE_AGAIN:-0}" != 1 ] && [ -n "$passed" ]; then

@@ -763,11 +763,11 @@ fn included_binary_map_blobs_are_hashed_into_rules_identity() {
         "changing a byte in an included binary map blob must change the rules identity"
     );
     assert_eq!(
-        rules_source::hash_name("crates/dotaoss_server/src/game/world.rs"),
-        rules_source::hash_name("crates/dotaoss_world/src/game/world.rs"),
-    );
-    assert_eq!(
         rules_source::hash_name("crates/dotaoss_world/src/game/world.rs"),
         "world/game/world.rs",
+    );
+    assert_eq!(
+        rules_source::hash_name("crates/dotaoss_server/src/game_loop.rs"),
+        "crates/dotaoss_server/src/game_loop.rs",
     );
 }

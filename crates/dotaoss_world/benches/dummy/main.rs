@@ -2,7 +2,7 @@
 //! under them, measured with criterion.
 //!
 //! ```text
-//! cargo bench -p dotaoss_world --bench dummy
+//! cargo bench -p dotaoss_world --features bench --bench dummy
 //! ```
 
 use std::hint::black_box;

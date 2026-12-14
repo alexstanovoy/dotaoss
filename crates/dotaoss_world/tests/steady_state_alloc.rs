@@ -1,6 +1,10 @@
 //! Verifies that a warmed-up 5v5 [`dotaoss_world::Match`] executes 300 steady-state ticks
-//! (stepping, omniscient spectator projection, both team side projections, and `recycle_side`)
-//! with **zero** heap allocations.
+//! (stepping, omniscient spectator projection, both team side projections with castability,
+//! and retained-`Arc` double-buffered `recycle_side`) with **zero** heap allocations.
+//!
+//! Holding the previous tick's `Arc<SideRecord>` across `step()` + `project_side()` forces
+//! `Arc::strong_count > 1` so `project_side()` exercises the real `spare_sides` double-buffer
+//! swap path instead of returning early via `Arc::ptr_eq`.
 //!
 //! Keeps strictly ONE `#[test]` in this integration binary because `#[global_allocator]`
 //! counts process-wide allocations.
@@ -12,7 +16,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use dotaoss_core::{Catalogue, DOTA_ID, rules_for};
 use dotaoss_proto::{HeroId, Order, Pick, RulePreset, SlotId, Target, Team, TickMode, Vec2};
 use dotaoss_world::chat::SeatChat;
-use dotaoss_world::{DraftSetup, Match, MatchCommand, MatchSecrets, MatchSetup, Side};
+use dotaoss_world::{DraftSetup, Match, MatchCommand, MatchSecrets, MatchSetup, Side, SideRecord};
 
 struct CountingAlloc {
     allocs: AtomicUsize,
@@ -111,19 +115,26 @@ fn steady_state_step_allocates_nothing() {
         .expect("move order accepted");
     }
 
-    // Warm up through initial spawns, movement routes, and projection buffer high-water marks.
+    // Warm up through initial spawns, movement routes, and BOTH double-buffered SideRecord slots
+    // per team (holding tick N-1's Arc while tick N projects so the spare slot is populated and
+    // exercised every tick).
+    let mut held: [Option<Arc<SideRecord>>; 2] = [None, None];
     for _ in 0..300 {
         let _ = game.step();
         let _ = game.record();
-        let rad = Arc::clone(game.side(Side::Radiant));
-        let dire = Arc::clone(game.side(Side::Dire));
-        game.recycle_side(rad);
-        game.recycle_side(dire);
+        for side in Side::ALL {
+            let next = Arc::clone(game.project_side(side, true).0);
+            if let Some(prev) = held[side.index()].replace(next) {
+                game.recycle_side(prev);
+            }
+        }
     }
 
-    // Measure 300 steady-state 5v5 ticks (10 seconds of live simulation + full & side projections).
+    // Measure 300 steady-state 5v5 ticks holding the previous tick's Arc<SideRecord> across
+    // step() + project_side() so every tick performs a real spare double-buffer swap.
     ALLOC.allocs.store(0, Ordering::SeqCst);
     let mut seen_units = 0usize;
+    let mut ptr_swaps = 0usize;
     for _ in 0..300 {
         let report = game.step();
         seen_units = seen_units.wrapping_add(report.rejected.len());
@@ -131,20 +142,32 @@ fn steady_state_step_allocates_nothing() {
         let rec = game.record();
         seen_units = seen_units.wrapping_add(rec.view.units.len());
 
-        let rad = Arc::clone(game.side(Side::Radiant));
-        seen_units = seen_units.wrapping_add(rad.view.units.len());
-
-        let dire = Arc::clone(game.side(Side::Dire));
-        seen_units = seen_units.wrapping_add(dire.view.units.len());
-
-        game.recycle_side(rad);
-        game.recycle_side(dire);
+        for side in Side::ALL {
+            let (side_rec, bot_cast, _) = game.project_side(side, true);
+            seen_units = seen_units.wrapping_add(side_rec.view.units.len());
+            if let Some(cast) = bot_cast {
+                seen_units = seen_units.wrapping_add(cast.units.len());
+            }
+            let next = Arc::clone(side_rec);
+            if let Some(prev) = held[side.index()].replace(next) {
+                // Previous tick's Arc must be a distinct allocation from the newly projected Arc,
+                // proving double-buffering (not Arc::ptr_eq early return) ran on every tick.
+                if !Arc::ptr_eq(&prev, held[side.index()].as_ref().expect("held")) {
+                    ptr_swaps += 1;
+                }
+                game.recycle_side(prev);
+            }
+        }
     }
     let allocs = ALLOC.allocs.load(Ordering::SeqCst);
 
     assert!(seen_units > 0, "sanity check: projections produced units");
     assert_eq!(
+        ptr_swaps, 600,
+        "every tick on both sides must swap double-buffered SideRecord Arcs"
+    );
+    assert_eq!(
         allocs, 0,
-        "300 steady-state 5v5 ticks (step + record + side[Radiant/Dire] + recycle_side) performed {allocs} heap allocations"
+        "300 steady-state 5v5 double-buffered ticks performed {allocs} heap allocations"
     );
 }

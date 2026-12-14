@@ -159,39 +159,36 @@ sys.exit(int('FLOW_SMOKE_FAILS' in os.environ))
         for script in ("precheck", "gate"):
             self.refused(script, 2, "FAIL plan", FLOW_FUZZ="unknown")
 
-    def test_the_gate_starts_only_after_a_precheck_and_runs_once_per_tree(self):
-        self.refused("gate", 3, "no passing precheck")
-        self.passes("precheck")
+    def test_the_gate_starts_directly_and_runs_once_per_tree(self):
         self.assertIn("GATE-OK (affected: 1 groups)", self.passes("gate").stdout)
         self.refused("gate", 3, "already passed")
 
-    def test_an_affected_precheck_does_not_admit_a_full_gate(self):
-        self.passes("precheck")
-        self.refused("gate", 3, "no passing precheck", GATE_FULL="1")
+    def test_an_affected_gate_pass_does_not_stand_for_a_full_gate(self):
+        self.passes("gate")
+        self.assertIn("GATE-OK (full: 1 groups)", self.passes("gate", GATE_FULL="1").stdout)
 
-    def test_a_full_precheck_admits_both_gates_and_a_full_pass_stands_for_an_affected_one(self):
-        self.passes("precheck", PRECHECK_ALL="1")
+    def test_a_full_gate_pass_stands_for_an_affected_one(self):
         self.assertIn("GATE-OK (full: 1 groups)", self.passes("gate", GATE_FULL="1").stdout)
         self.refused("gate", 3, "already passed")
 
     def test_a_change_that_selects_everything_is_a_full_check(self):
-        self.passes("precheck", FLOW_SCOPE="full")
-        self.passes("gate", GATE_FULL="1")
+        self.passes("gate", FLOW_SCOPE="full")
+        self.refused("gate", 3, "already passed", FLOW_SCOPE="full")
 
-    def test_a_precheck_of_another_selection_does_not_admit_the_gate(self):
-        self.passes("precheck")
-        self.refused("gate", 3, "no passing precheck", FLOW_GROUPS="core server")
+    def test_a_gate_pass_of_another_selection_does_not_stand_for_a_different_selection(self):
+        self.passes("gate")
+        self.passes("gate", FLOW_GROUPS="core server")
 
-    def test_a_new_merge_base_needs_a_new_precheck(self):
-        self.passes("precheck")
+    def test_a_new_merge_base_invalidates_the_gate_stamp(self):
+        self.passes("gate")
         self.git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "--allow-empty", "-qm", "later")
         self.git("update-ref", "refs/remotes/origin/main", "HEAD")
-        self.refused("gate", 3, "no passing precheck")
+        self.passes("gate")
 
-    def test_a_change_to_rust_outside_the_crates_needs_a_new_precheck(self):
-        self.passes("precheck")
+    def test_a_change_to_rust_outside_the_crates_invalidates_the_gate_stamp(self):
+        self.passes("gate")
         self.write("tools/import_items/src/main.rs", "fn main() { todo!() }\n")
-        self.refused("gate", 3, "no passing precheck")
+        self.passes("gate")
 
     def test_any_step_left_out_fails_the_gate_and_stamps_nothing(self):
         self.passes("precheck")
@@ -233,7 +230,7 @@ sys.exit(int('FLOW_SMOKE_FAILS' in os.environ))
         self.assertEqual(self.fuzz_checks(), ["fuzz.sh check"])
         self.passes("precheck", FLOW_FUZZ="0", PRECHECK_ALL="1")
         self.trace.write_text("")
-        self.assertIn("fuzz-check: not affected", self.passes("gate", FLOW_FUZZ="0", GATE_AGAIN="1", GATE_PRECHECKED="1").stdout)
+        self.assertIn("fuzz-check: not affected", self.passes("gate", FLOW_FUZZ="0", GATE_AGAIN="1").stdout)
         self.assertEqual(self.fuzz_checks(), [])
 
     def traced(self, prefix):
@@ -304,9 +301,9 @@ sys.exit(int('FLOW_SMOKE_FAILS' in os.environ))
         self.passes("precheck")
         self.git("-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qam", "words")
         self.trace.write_text("")
-        self.assertIn("GATE-OK (documents only", self.passes("gate", GATE_PRECHECKED="1").stdout)
+        self.assertIn("GATE-OK (documents only", self.passes("gate").stdout)
         self.assertNotIn("test_groups check", self.trace.read_text())
-        self.refused("gate", 3, "already passed", GATE_PRECHECKED="1")
+        self.refused("gate", 3, "already passed")
 
     def test_the_precheck_uses_source_level_group_check_and_the_gate_keeps_the_full_check(self):
         self.passes("precheck")

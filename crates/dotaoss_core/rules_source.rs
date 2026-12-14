@@ -25,7 +25,6 @@ const PROTO_DIR: &str = "crates/dotaoss_proto";
 const PROTO_MODULE: &str = "crates/dotaoss_proto/src/lib.rs";
 const WIRE_LAYOUT: &str = "crates/dotaoss_proto/registry/wire.txt";
 const WORLD_SRC: &str = "crates/dotaoss_world/src/";
-const LEGACY_WORLD_SRC: &str = "crates/dotaoss_server/src/";
 const WORLD_LIB: &str = "crates/dotaoss_world/src/lib.rs";
 const IDS_MODULE: &str = "crates/dotaoss_proto/src/ids.rs";
 const HEROES_DIR: &str = "crates/dotaoss_core/src/heroes/";
@@ -176,7 +175,13 @@ pub fn identity(root: &Path) -> Result<Identity, String> {
             continue;
         }
         let logical = hash_name(&name);
-        ordered.insert((logical, rust), (name, raw, bytes));
+        if let Some((prev, _, _)) =
+            ordered.insert((logical.clone(), rust), (name.clone(), raw, bytes))
+        {
+            return Err(format!(
+                "duplicate rule identity key `{logical}` from `{prev}` and `{name}`"
+            ));
+        }
     }
     for ((logical, rust), (_name, raw, bytes)) in ordered {
         frame(&mut hash, logical.as_bytes());
@@ -864,14 +869,9 @@ impl VisitMut for Normalize<'_> {
     }
 }
 
-/// Canonical logical path used when framing `BUILD_ID`, so moving simulation
-/// sources between `crates/dotaoss_server/src/` and `crates/dotaoss_world/src/`
-/// does not alter the digest.
+/// Canonical logical path used when framing `BUILD_ID`.
 pub(crate) fn hash_name(name: &str) -> String {
-    if let Some(rest) = name
-        .strip_prefix(WORLD_SRC)
-        .or_else(|| name.strip_prefix(LEGACY_WORLD_SRC))
-    {
+    if let Some(rest) = name.strip_prefix(WORLD_SRC) {
         format!("world/{rest}")
     } else {
         name.to_owned()
@@ -880,16 +880,11 @@ pub(crate) fn hash_name(name: &str) -> String {
 
 fn is_sim_world_module(name: &str) -> bool {
     name.strip_prefix(WORLD_SRC)
-        .or_else(|| name.strip_prefix(LEGACY_WORLD_SRC))
         .is_some_and(|rest| rest.starts_with("game/") || rest.starts_with("engine/"))
 }
 
 fn declaration_macro(source: &str, path: &syn::Path) -> bool {
-    (source
-        .strip_prefix(WORLD_SRC)
-        .or_else(|| source.strip_prefix(LEGACY_WORLD_SRC))
-        == Some("game/world.rs")
-        && path_is(path, "world_tables"))
+    (source.strip_prefix(WORLD_SRC) == Some("game/world.rs") && path_is(path, "world_tables"))
         || (source == "crates/dotaoss_proto/src/match_rule.rs" && path_is(path, "kind_set"))
 }
 

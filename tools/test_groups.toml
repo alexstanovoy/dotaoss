@@ -333,6 +333,7 @@ paths = [
     "crates/dotaoss_world/src/game/components/tests/protocol.rs",
     "crates/dotaoss_world/src/session.rs",
     "crates/dotaoss_world/tests/steady_state_alloc.rs",
+    "crates/dotaoss_world/tests/laning_alloc_budget.rs",
 ]
 # Runtime source changes also run the source ratchet in this group.
 also_paths = [
@@ -365,7 +366,7 @@ tests = [{ crate = "dotaoss_world", target = "lib", filters = [
     "game::components::tests::protocol::",
     "game::components::modifiers::size_tests::",
     "session::tests::",
-] }, { crate = "dotaoss_world", target = "test:steady_state_alloc" }, { crate = "dotaoss_derive" }]
+] }, { crate = "dotaoss_world", target = "test:steady_state_alloc" }, { crate = "dotaoss_world", target = "test:laning_alloc_budget" }, { crate = "dotaoss_derive" }]
 
 [[group]]
 name = "game_determinism"
@@ -385,7 +386,7 @@ tests = [
     { crate = "dotaoss_world", target = "lib", filters = ["game::tests::determinism::"] },
 ]
 # the bench's digest checks (criterion's --test mode), on the product build
-commands = [["cargo", "bench", "-q", "-p", "dotaoss_world", "--bench", "dummy", "--", "--test"]]
+commands = [["cargo", "bench", "-q", "-p", "dotaoss_world", "--features", "bench", "--bench", "dummy", "--", "--test"]]
 
 [[group]]
 name = "game_movement"

@@ -29,7 +29,7 @@ use crate::replay::ReplayWriter;
 use crate::spectators::{DelayedFeed, HeldTick, MAX_DELAY_SECS, Spectators, sight};
 use dotaoss_world::{
     HostFact, Match as WorldMatch, MatchCommand, MatchConfig, MatchSecrets, OrderDelay,
-    RefusedOrder, Side, SubmitError, clamp_event_batch, tree_positions,
+    RefusedOrder, Side, SubmitError, clamp_event_batch,
 };
 
 mod chat;
@@ -540,6 +540,10 @@ fn configured_server(
             .clamp(Duration::from_nanos(1), HELLO_DEADLINE),
         #[cfg(test)]
         panic_at_tick: None,
+        #[cfg(test)]
+        panic_on_setup: false,
+        #[cfg(test)]
+        panic_on_receive_order: false,
     }
 }
 
@@ -558,6 +562,7 @@ enum MemoryPhase {
         abandon: Option<Instant>,
     },
     Playing(Box<Running>),
+    PendingEnd(MatchEnd),
     Finished,
 }
 
@@ -609,7 +614,10 @@ impl MemoryHost {
     }
 
     pub fn connect(&mut self) -> std::io::Result<PlayerId> {
-        if matches!(self.phase, MemoryPhase::Finished) {
+        if matches!(
+            self.phase,
+            MemoryPhase::Finished | MemoryPhase::PendingEnd(_)
+        ) {
             return Err(std::io::ErrorKind::NotConnected.into());
         }
         if self.peers.len() >= crate::net::MAX_PENDING_CONNECTIONS {
@@ -635,13 +643,20 @@ impl MemoryHost {
         let Some(link) = self.peers.get_mut(&peer) else {
             return false;
         };
-        if matches!(self.phase, MemoryPhase::Finished) || self.server.conn(peer).is_none() {
+        if matches!(
+            self.phase,
+            MemoryPhase::Finished | MemoryPhase::PendingEnd(_)
+        ) || self.server.conn(peer).is_none()
+        {
             return false;
         }
         if let Some(event) = link.server.receive(self.server.clock.now(), input) {
             self.event(event);
         }
-        self.server.conn(peer).is_some()
+        !matches!(
+            self.phase,
+            MemoryPhase::Finished | MemoryPhase::PendingEnd(_)
+        ) && self.server.conn(peer).is_some()
     }
 
     /// Poll a reply without advancing time. Drain any final replies after
@@ -667,18 +682,36 @@ impl MemoryHost {
     }
 
     fn event(&mut self, event: NetEvent) {
-        match &mut self.phase {
-            MemoryPhase::Lobby { .. } => self.server.hear_in_lobby(event),
-            MemoryPhase::Playing(running) => {
-                self.server.match_event(
-                    event,
-                    &mut running.game,
-                    &running.cfg,
-                    &mut running.inbox,
-                    &mut running.replay,
-                );
+        let panicked = match &mut self.phase {
+            MemoryPhase::Lobby { .. } => {
+                self.server.hear_in_lobby(event);
+                None
             }
-            MemoryPhase::Finished => {}
+            MemoryPhase::Playing(running) => {
+                let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    self.server.match_event(
+                        event,
+                        &mut running.game,
+                        &running.cfg,
+                        &mut running.inbox,
+                        &mut running.replay,
+                    );
+                }));
+                match res {
+                    Ok(()) => None,
+                    Err(payload) => {
+                        let msg = panic_payload_message(&*payload);
+                        eprintln!("dotaoss_server: ERROR: match event panicked: {msg}");
+                        let end = self.server.abort_panicked_match(&mut running.replay, true);
+                        self.server.close_all();
+                        Some(end)
+                    }
+                }
+            }
+            MemoryPhase::PendingEnd(_) | MemoryPhase::Finished => None,
+        };
+        if let Some(end) = panicked {
+            self.phase = MemoryPhase::PendingEnd(end);
         }
     }
 
@@ -693,6 +726,16 @@ impl MemoryHost {
     #[cfg(test)]
     pub(crate) fn inject_panic_at_tick(&mut self, tick: u32) {
         self.server.panic_at_tick = Some(tick);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn inject_panic_on_setup(&mut self) {
+        self.server.panic_on_setup = true;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn inject_panic_on_receive_order(&mut self) {
+        self.server.panic_on_receive_order = true;
     }
 
     /// Process due connection deadlines and at most one lobby transition
@@ -731,7 +774,7 @@ impl MemoryHost {
                         Ok(result) => result?,
                         Err(msg) => {
                             eprintln!("dotaoss_server: ERROR: match setup panicked: {msg}");
-                            let end = self.server.abort_panicked_match(&mut replay);
+                            let end = self.server.abort_panicked_match(&mut replay, false);
                             self.server.close_all();
                             self.phase = MemoryPhase::Finished;
                             return Ok(Some(end));
@@ -752,7 +795,7 @@ impl MemoryHost {
             }
             MemoryPhase::Playing(running) => {
                 running.pace.now = Some(now);
-                let Some(end) = self.server.tick_turn(
+                let Some(end) = self.server.tick_turn_guarded(
                     &running.cfg,
                     &mut running.game,
                     &mut running.replay,
@@ -764,6 +807,14 @@ impl MemoryHost {
                 };
                 self.server.close_all();
                 end
+            }
+            MemoryPhase::PendingEnd(_) => {
+                let MemoryPhase::PendingEnd(end) =
+                    std::mem::replace(&mut self.phase, MemoryPhase::Finished)
+                else {
+                    unreachable!("matched PendingEnd")
+                };
+                return Ok(Some(end));
             }
             MemoryPhase::Finished => return Err(std::io::ErrorKind::NotConnected.into()),
         };
@@ -783,7 +834,7 @@ fn match_roster(opts: &ServerOpts) -> Roster {
 /// The map and its trees, as whoever joins before the match starts is told them.
 fn scenery(map: MapId) -> ServerMsg {
     let map_def = dotaoss_core::map_of(map);
-    let trees = tree_positions(map_def, dotaoss_core::map::terrain_of(map_def));
+    let trees = dotaoss_core::map::terrain_of(map_def).tree_positions();
     assert!(
         trees.len() <= dotaoss_proto::limits::MAX_STATIC_TREES,
         "the map holds {} trees, more than the wire carries ({})",
@@ -1112,6 +1163,10 @@ struct Server {
     hello_deadline: Duration,
     #[cfg(test)]
     panic_at_tick: Option<u32>,
+    #[cfg(test)]
+    panic_on_setup: bool,
+    #[cfg(test)]
+    panic_on_receive_order: bool,
     referees: Vec<PlayerId>,
     rx: Receiver<NetEvent>,
     /// Cloned into every connection's reader thread; keeps `rx` open.
@@ -2535,7 +2590,7 @@ impl Server {
             }
             Err(msg) => {
                 eprintln!("dotaoss_server: ERROR: match setup panicked: {msg}");
-                self.abort_panicked_match(&mut replay)
+                self.abort_panicked_match(&mut replay, false)
             }
         };
         let replay_truncated = replay.finish();
@@ -2569,6 +2624,10 @@ impl Server {
     }
 
     fn create_match(&self, cfg: &mut MatchConfig) -> std::io::Result<WorldMatch> {
+        #[cfg(test)]
+        if self.panic_on_setup {
+            panic!("simulated match setup panic");
+        }
         let result = if self.ability_draft {
             WorldMatch::from_ability_draft(cfg, &self.opts.order_delays, self.opts.chat.seats)
         } else {
@@ -2624,8 +2683,32 @@ impl Server {
     ) -> MatchEnd {
         let mut state = TurnState::default();
         loop {
-            if let Some(end) = self.tick_turn(cfg, game, replay, pace, inbox, &mut state) {
+            if let Some(end) = self.tick_turn_guarded(cfg, game, replay, pace, inbox, &mut state) {
                 return end;
+            }
+        }
+    }
+
+    /// Runs one full match turn (input intake, order/chat admission, abandon handling,
+    /// stepping, tick publication, and finish/abort stats) under a single panic guard so an
+    /// unexpected panic aborts only this match with [`AbortReason::Internal`].
+    fn tick_turn_guarded(
+        &mut self,
+        cfg: &MatchConfig,
+        game: &mut WorldMatch,
+        replay: &mut ReplayWriter,
+        pace: &mut Pace,
+        inbox: &mut Inbox,
+        state: &mut TurnState,
+    ) -> Option<MatchEnd> {
+        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            self.tick_turn(cfg, game, replay, pace, inbox, state)
+        })) {
+            Ok(end) => end,
+            Err(payload) => {
+                let msg = panic_payload_message(&*payload);
+                eprintln!("dotaoss_server: ERROR: match turn panicked: {msg}");
+                Some(self.abort_panicked_match(replay, true))
             }
         }
     }
@@ -2683,9 +2766,8 @@ impl Server {
             game.host(HostFact::Abandoned(left.slot));
         }
         state.applied_leaves = self.left.len();
-        if !paused && let Err(msg) = self.advance_match_tick(game, inbox, replay) {
-            eprintln!("dotaoss_server: ERROR: match tick panicked: {msg}");
-            return Some(self.abort_panicked_match(replay));
+        if !paused {
+            self.advance_match_tick(game, inbox, replay);
         }
         let decided = game
             .victor()
@@ -2699,20 +2781,13 @@ impl Server {
         game: &mut WorldMatch,
         inbox: &mut Inbox,
         replay: &mut ReplayWriter,
-    ) -> Result<(), String> {
+    ) {
         let before = game.tick().index();
         #[cfg(test)]
-        let panic_target = self.panic_at_tick;
-        let stepped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            #[cfg(test)]
-            if panic_target == Some(before + 1) {
-                panic!("simulated match step panic at tick {}", before + 1);
-            }
-            let _ = game.step();
-        }));
-        if let Err(payload) = stepped {
-            return Err(panic_payload_message(&*payload).to_owned());
+        if self.panic_at_tick == Some(before + 1) {
+            panic!("simulated match step panic at tick {}", before + 1);
         }
+        let _ = game.step();
         let after = game.tick().index();
         for seat in &mut self.roster.seats {
             if let Some((team, hero)) = game.seat_info(seat.slot) {
@@ -2729,17 +2804,11 @@ impl Server {
                 orders: taken.clone(),
             });
         }
-        if after != before {
-            let published = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                self.publish_tick(game, &mut inbox.acks, &taken, replay)
-            }));
-            match published {
-                Ok(Some(held)) => self.feed_late(held),
-                Ok(None) => {}
-                Err(payload) => return Err(panic_payload_message(&*payload).to_owned()),
-            }
+        if after != before
+            && let Some(held) = self.publish_tick(game, &mut inbox.acks, &taken, replay)
+        {
+            self.feed_late(held);
         }
-        Ok(())
     }
 
     fn finish_match(
@@ -2830,15 +2899,20 @@ impl Server {
         }
     }
 
-    /// Aborts only this match after an unexpected panic inside match setup or stepping without
-    /// querying potentially inconsistent simulation state.
-    fn abort_panicked_match(&mut self, replay: &mut ReplayWriter) -> MatchEnd {
+    /// Aborts only this match after an unexpected panic inside match setup or a match turn
+    /// without querying potentially inconsistent simulation state.
+    ///
+    /// Only writes `MatchAborted` to the replay when `match_started` is true (so a setup panic
+    /// never leaves an orphan `MatchAborted` in a replay that never received `MatchStart`).
+    fn abort_panicked_match(&mut self, replay: &mut ReplayWriter, match_started: bool) -> MatchEnd {
         let reason = AbortReason::Internal;
         let aborted = ServerMsg::MatchAborted {
             reason,
             stats: None,
         };
-        replay.record(&ReplayRecord::Msg(aborted.clone()));
+        if match_started {
+            replay.record(&ReplayRecord::Msg(aborted.clone()));
+        }
         self.show_late_the_end();
         self.broadcast(&aborted);
         MatchEnd::Aborted {
@@ -3462,6 +3536,10 @@ impl Server {
         let Some(seat) = self.roster.seat_of(id) else {
             return;
         };
+        #[cfg(test)]
+        if self.panic_on_receive_order {
+            panic!("simulated receive_order panic");
+        }
         let slot = seat.slot;
         if inbox.pause.active.is_some()
             || order == dotaoss_proto::Order::DebugPause && seat.role != Some(Role::Bot)
@@ -4088,7 +4166,7 @@ mod tests {
     /// before its snapshot, and nothing on the ticks none does.
     #[test]
     fn the_served_recorder_writes_side_facts_before_the_snapshots_of_ticks_with_an_illusion() {
-        use dotaoss_proto::{FrameReader, ReplayRecord};
+        use dotaoss_proto::ReplayRecord;
         use std::io::Read;
 
         let mut skirmish = Skirmish5v5::new();
@@ -4105,7 +4183,7 @@ mod tests {
         let mut unpacked = dotaoss_replay::reader::UnpackedReplay::new(std::io::Cursor::new(
             buffers.expect("buffers").replay,
         ));
-        let mut reader = FrameReader::new();
+        let mut reader = dotaoss_proto::FrameReader::new();
         let mut chunk = vec![0u8; 64 * 1024];
         let mut recorded = Vec::new();
         let mut facts_of = None;
@@ -4202,7 +4280,7 @@ mod tests {
     #[test]
     fn lockstep_unpause_after_long_pause_refreshes_deadline_and_waits_for_acks() {
         use dotaoss_proto::{
-            ClientMsg, FrameReader, Order, Role, SeatKey, SlotId, Target, Team, TickMode, Vec2,
+            ClientMsg, Order, Role, SeatKey, SlotId, Target, Team, TickMode, Vec2,
         };
 
         let opts = super::ServerOpts {
@@ -4253,9 +4331,7 @@ mod tests {
         let (mut pace, mut inbox) = server.begin_match(&cfg, &mut replay);
 
         // Advance to tick 1 with neither seat having acknowledged tick 1 yet.
-        server
-            .advance_match_tick(&mut game, &mut inbox, &mut replay)
-            .expect("tick 1");
+        server.advance_match_tick(&mut game, &mut inbox, &mut replay);
         assert_eq!(game.tick().index(), 1);
         assert!(!server.all_acked(game.tick().index(), &inbox.acks));
 
@@ -4350,7 +4426,7 @@ mod tests {
         let mut unpacked = dotaoss_replay::reader::UnpackedReplay::new(std::io::Cursor::new(
             buffers.expect("replay buffers").replay,
         ));
-        let mut reader = FrameReader::new();
+        let mut reader = dotaoss_proto::FrameReader::new();
         let mut chunk = vec![0u8; 64 * 1024];
         let mut tick2_order_applied = false;
         let mut join = dotaoss_replay::keyframes::JoinSkip::default();
@@ -4508,6 +4584,362 @@ mod tests {
         assert!(
             saw_tick5,
             "sibling match must publish tick 5 snapshot cleanly"
+        );
+    }
+
+    #[test]
+    fn receive_order_panic_aborts_only_affected_match_with_internal() {
+        use dotaoss_proto::{AbortReason, ClientMsg, Order, Role, SeatKey, Target, Team, TickMode};
+
+        let make_host = |seed: u64| {
+            let mut opts = crate::net::tests::realtime(5);
+            opts.mode = TickMode::Realtime;
+            opts.players = 2;
+            opts.seed = Some(seed);
+            opts.reserved = vec![
+                crate::lobby::ReservedSeat {
+                    key: SeatKey([seed as u8; 32]),
+                    name: "r".to_owned(),
+                    team: Team::Radiant,
+                    kind: None,
+                    version: crate::lobby::VersionSource::Client,
+                },
+                crate::lobby::ReservedSeat {
+                    key: SeatKey([seed as u8 + 100; 32]),
+                    name: "d".to_owned(),
+                    team: Team::Dire,
+                    kind: None,
+                    version: crate::lobby::VersionSource::Client,
+                },
+            ];
+            let mut host = super::MemoryHost::new(opts).expect("memory host");
+            let mut peers = Vec::new();
+            for key_byte in [seed as u8, seed as u8 + 100] {
+                let peer = host.connect().expect("connect");
+                let mut preamble = dotaoss_proto::encode_preamble(
+                    dotaoss_proto::WIRE_PREAMBLE_MAGIC,
+                    dotaoss_core::BUILD_ID,
+                )
+                .to_vec();
+                preamble.extend(
+                    dotaoss_proto::encode_frame_to_vec(&ClientMsg::hello(
+                        Role::Player,
+                        "p",
+                        Some(SeatKey([key_byte; 32])),
+                    ))
+                    .expect("hello"),
+                );
+                preamble.extend(
+                    dotaoss_proto::encode_frame_to_vec(&ClientMsg::PickHero {
+                        hero: HeroId::SHADOW_FIEND,
+                    })
+                    .expect("pick"),
+                );
+                preamble.extend(
+                    dotaoss_proto::encode_frame_to_vec(&ClientMsg::SetReady(true)).expect("ready"),
+                );
+                let mut slice = preamble.as_slice();
+                while !slice.is_empty() {
+                    assert!(host.input(peer, &mut slice));
+                }
+                peers.push(peer);
+            }
+            assert!(
+                host.advance(Duration::ZERO)
+                    .expect("lobby advance")
+                    .is_none()
+            );
+            (host, peers)
+        };
+
+        // Case 1: MemoryHost live order-intake panic aborts only the affected match.
+        let (mut panicking, panic_peers) = make_host(11);
+        let (mut sibling, _sibling_peers) = make_host(12);
+        let tick_dt = Duration::from_millis(200);
+        assert!(panicking.advance(tick_dt).expect("tick 1").is_none());
+        assert!(sibling.advance(tick_dt).expect("sibling tick 1").is_none());
+
+        panicking.inject_panic_on_receive_order();
+        let order_frame = dotaoss_proto::encode_frame_to_vec(&ClientMsg::Order {
+            seq: 1,
+            unit: None,
+            order: Order::Move {
+                target: Target::Pos(dotaoss_proto::Vec2::ZERO),
+            },
+            seen: Some(1),
+            queue: false,
+        })
+        .expect("order frame");
+        let mut slice = order_frame.as_slice();
+        assert!(
+            !panicking.input(panic_peers[0], &mut slice),
+            "panicking order intake must close the match cleanly without unwinding"
+        );
+        let end = panicking
+            .advance(tick_dt)
+            .expect("pending internal end")
+            .expect("match ended");
+        assert!(matches!(
+            end,
+            super::MatchEnd::Aborted {
+                reason: AbortReason::Internal,
+                report: None,
+                ..
+            }
+        ));
+        let mut saw_abort = false;
+        while let Ok(Some(msg)) = panicking.recv(panic_peers[0]) {
+            if matches!(
+                msg,
+                ServerMsg::MatchAborted {
+                    reason: AbortReason::Internal,
+                    stats: None,
+                }
+            ) {
+                saw_abort = true;
+            }
+        }
+        assert!(saw_abort, "client must receive MatchAborted(Internal)");
+        assert!(sibling.advance(tick_dt).expect("sibling tick 2").is_none());
+        assert_eq!(sibling.tick(), Some(2));
+
+        // Case 2: Real Server::run_ticks -> gather_input -> match_event -> receive_order panic.
+        let mut opts = crate::net::tests::realtime(5);
+        opts.mode = TickMode::Lockstep;
+        opts.players = 2;
+        opts.seed = Some(13);
+        opts.reserved = vec![
+            crate::lobby::ReservedSeat {
+                key: SeatKey([21; 32]),
+                name: "r".to_owned(),
+                team: Team::Radiant,
+                kind: None,
+                version: crate::lobby::VersionSource::Client,
+            },
+            crate::lobby::ReservedSeat {
+                key: SeatKey([22; 32]),
+                name: "d".to_owned(),
+                team: Team::Dire,
+                kind: None,
+                version: crate::lobby::VersionSource::Client,
+            },
+        ];
+        let secrets = draw_secrets(opts.seed, None).expect("secrets");
+        let (tx, rx) = super::channel();
+        let mut server = super::configured_server(
+            opts,
+            secrets,
+            super::ReplayWriter::disabled(),
+            (tx.clone(), rx),
+            super::Outside::default(),
+            super::AdmissionDeadlines::default(),
+            super::TestHooks::default(),
+        );
+        let ids = [SeatKey([21; 32]), SeatKey([22; 32])].map(|key| {
+            let id = server.allocate_player_id().expect("player id");
+            let conn = super::Connection::without_writer(id, &server.connection_terms());
+            server.conns.push(conn);
+            for msg in [
+                ClientMsg::hello(Role::Player, "p", Some(key)),
+                ClientMsg::PickHero {
+                    hero: HeroId::SHADOW_FIEND,
+                },
+                ClientMsg::SetReady(true),
+            ] {
+                let event = server.conn(id).expect("conn").test_input(msg);
+                server.hear_in_lobby(event);
+            }
+            id
+        });
+        assert!(server.run_pick_clock(server.clock.now()));
+        let super::Lobby::Match(cfg) = server.close_lobby() else {
+            panic!("both seats are ready");
+        };
+        let mut game = super::WorldMatch::from_config(&cfg, &[], crate::chat::SeatChat::Pings)
+            .expect("valid match");
+        let mut replay =
+            super::ReplayWriter::buffered(None, false).expect("buffered replay writer");
+        let (mut pace, mut inbox) = server.begin_match(&cfg, &mut replay);
+        server.panic_on_receive_order = true;
+        let event = server
+            .conn(ids[0])
+            .expect("conn")
+            .test_input(ClientMsg::Order {
+                seq: 1,
+                unit: None,
+                order: Order::Move {
+                    target: Target::Pos(dotaoss_proto::Vec2::ZERO),
+                },
+                seen: Some(0),
+                queue: false,
+            });
+        tx.send(event).expect("send order event");
+        let end = server.run_ticks(&cfg, &mut game, &mut replay, &mut pace, &mut inbox);
+        assert!(matches!(
+            end,
+            super::MatchEnd::Aborted {
+                reason: AbortReason::Internal,
+                report: None,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn setup_panic_aborts_with_internal_and_leaves_no_orphan_replay_abort() {
+        use dotaoss_proto::{AbortReason, ClientMsg, Role, SeatKey, Team, TickMode};
+
+        // Case 1: MemoryHost setup panic returns MatchEnd::Aborted(Internal, None).
+        let mut opts = crate::net::tests::realtime(5);
+        opts.mode = TickMode::Realtime;
+        opts.players = 2;
+        opts.seed = Some(31);
+        opts.reserved = vec![
+            crate::lobby::ReservedSeat {
+                key: SeatKey([31; 32]),
+                name: "r".to_owned(),
+                team: Team::Radiant,
+                kind: None,
+                version: crate::lobby::VersionSource::Client,
+            },
+            crate::lobby::ReservedSeat {
+                key: SeatKey([32; 32]),
+                name: "d".to_owned(),
+                team: Team::Dire,
+                kind: None,
+                version: crate::lobby::VersionSource::Client,
+            },
+        ];
+        let mut host = super::MemoryHost::new(opts.clone()).expect("memory host");
+        host.inject_panic_on_setup();
+        let mut peers = Vec::new();
+        for key_byte in [31u8, 32u8] {
+            let peer = host.connect().expect("connect");
+            let mut preamble = dotaoss_proto::encode_preamble(
+                dotaoss_proto::WIRE_PREAMBLE_MAGIC,
+                dotaoss_core::BUILD_ID,
+            )
+            .to_vec();
+            preamble.extend(
+                dotaoss_proto::encode_frame_to_vec(&ClientMsg::hello(
+                    Role::Player,
+                    "p",
+                    Some(SeatKey([key_byte; 32])),
+                ))
+                .expect("hello"),
+            );
+            preamble.extend(
+                dotaoss_proto::encode_frame_to_vec(&ClientMsg::PickHero {
+                    hero: HeroId::SHADOW_FIEND,
+                })
+                .expect("pick"),
+            );
+            preamble.extend(
+                dotaoss_proto::encode_frame_to_vec(&ClientMsg::SetReady(true)).expect("ready"),
+            );
+            let mut slice = preamble.as_slice();
+            while !slice.is_empty() {
+                assert!(host.input(peer, &mut slice));
+            }
+            peers.push(peer);
+        }
+        let end = host
+            .advance(Duration::ZERO)
+            .expect("setup panic must be caught")
+            .expect("setup panic terminates match");
+        assert!(matches!(
+            end,
+            super::MatchEnd::Aborted {
+                reason: AbortReason::Internal,
+                report: None,
+                ..
+            }
+        ));
+        let mut saw_abort = false;
+        while let Ok(Some(msg)) = host.recv(peers[0]) {
+            if matches!(
+                msg,
+                ServerMsg::MatchAborted {
+                    reason: AbortReason::Internal,
+                    stats: None,
+                }
+            ) {
+                saw_abort = true;
+            }
+        }
+        assert!(saw_abort, "peer must be told MatchAborted(Internal)");
+
+        // Case 2: Real Server::match_phase setup panic writes NO MatchAborted to replay
+        // because MatchStart was never written.
+        let dir = std::env::temp_dir();
+        let replay_path = dir.join(format!(
+            "dotaoss-setup-panic-replay-{}.drp",
+            std::process::id()
+        ));
+        let replay = super::ReplayWriter::open(Some(&replay_path), None, None, false)
+            .expect("open replay file");
+        let secrets = draw_secrets(opts.seed, None).expect("secrets");
+        let (tx, rx) = super::channel();
+        let mut server = super::configured_server(
+            opts,
+            secrets,
+            replay,
+            (tx, rx),
+            super::Outside::default(),
+            super::AdmissionDeadlines::default(),
+            super::TestHooks::default(),
+        );
+        for key in [SeatKey([31; 32]), SeatKey([32; 32])] {
+            let id = server.allocate_player_id().expect("player id");
+            let conn = super::Connection::without_writer(id, &server.connection_terms());
+            server.conns.push(conn);
+            for msg in [
+                ClientMsg::hello(Role::Player, "p", Some(key)),
+                ClientMsg::PickHero {
+                    hero: HeroId::SHADOW_FIEND,
+                },
+                ClientMsg::SetReady(true),
+            ] {
+                let event = server.conn(id).expect("conn").test_input(msg);
+                server.hear_in_lobby(event);
+            }
+        }
+        assert!(server.run_pick_clock(server.clock.now()));
+        let super::Lobby::Match(cfg) = server.close_lobby() else {
+            panic!("both seats ready");
+        };
+        server.panic_on_setup = true;
+        let end = server.match_phase(*cfg).expect("setup panic caught");
+        assert!(matches!(
+            end,
+            super::MatchEnd::Aborted {
+                reason: AbortReason::Internal,
+                report: None,
+                ..
+            }
+        ));
+        let bytes = std::fs::read(&replay_path).expect("read replay file");
+        std::fs::remove_file(&replay_path).expect("remove temp replay");
+        let mut unpacked = dotaoss_replay::reader::UnpackedReplay::new(std::io::Cursor::new(bytes));
+        let mut reader = dotaoss_proto::FrameReader::new();
+        let mut chunk = vec![0u8; 4096];
+        let mut records = Vec::new();
+        loop {
+            while let Some(rec) = reader
+                .next_message::<dotaoss_proto::ReplayRecord>()
+                .expect("valid replay record")
+            {
+                records.push(rec);
+            }
+            let read = std::io::Read::read(&mut unpacked, &mut chunk).expect("read unpacked");
+            if read == 0 {
+                break;
+            }
+            reader.push(&chunk[..read]).expect("push");
+        }
+        assert!(
+            records.is_empty(),
+            "setup panic before MatchStart must not emit orphan MatchAborted into replay, got {records:?}"
         );
     }
 }

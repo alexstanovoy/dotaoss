@@ -10,11 +10,7 @@ use crate::game::{Clearance, MapTerrain, Obstacles, Planner};
 
 /// Every tree on the map: its full authored forest from the map package.
 pub fn tree_positions(_map: &dotaoss_core::MapDef, terrain: &MapTerrain) -> Vec<Vec2> {
-    terrain
-        .trees
-        .iter()
-        .map(|&(x, y)| Vec2::from_ints(i32::from(x), i32::from(y)))
-        .collect()
+    terrain.tree_positions()
 }
 
 /// The walked route of every lane, both sides, indexed by team then lane,

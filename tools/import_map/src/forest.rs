@@ -121,7 +121,7 @@ pub fn wrapper(names: &Names, source: &str, build: &str) -> String {
 }
 
 /// Encode ground RLE runs, trees and vision blocker polylines into the little-endian `BMAP` v1
-/// binary format read by `dotaoss_server`.
+/// binary format read by `dotaoss_core::map`.
 pub fn encode_binary(
     runs: &[(u16, u8)],
     trees: &[(i16, i16)],

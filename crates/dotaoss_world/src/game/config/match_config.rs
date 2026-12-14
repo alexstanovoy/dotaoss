@@ -122,7 +122,7 @@ impl std::error::Error for MatchConfigError {}
 ///
 /// [`MatchConfig::info`] is the part a participant may see; the rest never
 /// leaves the server.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct MatchConfig {
     /// Identifies this match in logs and replay files. A label only: no
     /// randomness is derived from it.
@@ -173,6 +173,32 @@ pub struct MatchConfig {
     /// lingering fountain aura immediately instead of requiring 90+ linger ticks. Always `false`
     /// in production and never serialized on the wire.
     pub skip_fountain_linger: bool,
+}
+
+impl std::fmt::Debug for MatchConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MatchConfig")
+            .field("match_id", &self.match_id)
+            .field("master_key", &"[redacted]")
+            .field("stream", &"[redacted]")
+            .field("picks", &self.picks)
+            .field("map", &self.map)
+            .field("mode", &self.mode)
+            .field("ack_timeout_ticks", &self.ack_timeout_ticks)
+            .field("cheats", &self.cheats)
+            .field("spawn_modifiers", &self.spawn_modifiers)
+            .field("immortal_structures", &self.immortal_structures)
+            .field("immortal_heroes", &self.immortal_heroes)
+            .field("starting_gold_lost", &self.starting_gold_lost)
+            .field("rules", &self.rules)
+            .field("catalogue", &self.catalogue)
+            .field("economy_events", &self.economy_events)
+            .field("neutral_items", &self.neutral_items)
+            .field("death_limit_override", &self.death_limit_override)
+            .field("fixed_respawn_override", &self.fixed_respawn_override)
+            .field("skip_fountain_linger", &self.skip_fountain_linger)
+            .finish()
+    }
 }
 
 impl MatchConfig {

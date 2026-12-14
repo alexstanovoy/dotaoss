@@ -7,6 +7,7 @@
 
 #![forbid(unsafe_code)]
 
+#[cfg(any(feature = "bench", test))]
 #[doc(hidden)]
 pub mod bench_support;
 pub mod chat;
@@ -22,12 +23,12 @@ pub use crate::game::{
     Command, EconomyEvent, EconomyEventError, Event, EventVisibility, HeroVisionAudit,
     MAX_DEATH_LIMIT_OVERRIDE, MatchConfig, MatchConfigError, MatchSecrets, ModifierDuration,
     OrderDelay, OrderDelayError, RefusedOrder, SpawnCategory, SpawnModifier, SpawnModifierError,
-    SpawnSelector, SpawnTarget, check_match_rules, check_order_delays, tree_positions,
+    SpawnSelector, SpawnTarget, check_match_rules, check_order_delays,
 };
 pub use session::{
     DraftSetup, HostFact, Match, MatchCommand, MatchSetup, NoSuchSeat, Outcome, Phase,
-    ProjectionKey, ProjectorState, Sandbox, SetupError, Side, SideRecord, Sight, SpectatorRecord,
-    StepReport, SubmitError, WorldHash,
+    ProjectorState, Sandbox, SetupError, Side, SideRecord, Sight, SpectatorRecord, StepReport,
+    SubmitError, WorldHash,
 };
 
 /// Unstable raw ECS access strictly for external harnesses migrating off direct `World` reads.
@@ -35,7 +36,7 @@ pub use session::{
 /// Forbidden for every `dotaoss_*` workspace crate (enforced by `tools/crate_graph.py`).
 #[cfg(feature = "unstable")]
 pub mod unstable {
-    pub use crate::game::{Entity, HeroVisionAudit, ItemStack, World, wire_id};
+    pub use crate::game::*;
     pub use dotaoss_core::ModifierKind;
 
     impl crate::Match {

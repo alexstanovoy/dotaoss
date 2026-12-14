@@ -31,6 +31,9 @@ const EXIT_ABANDONED: u8 = 3;
 /// read the `aborted` field of the result line (no result is printed then): a failure to it, which
 /// rates nothing either.
 const EXIT_ABORTED: u8 = 4;
+/// The exit code of a match ended by an internal simulation panic: never reported as abandoned
+/// (`EXIT_ABANDONED`) and never emitted as a `RESULT` line so the launcher records it as a crash.
+const EXIT_INTERNAL: u8 = 5;
 
 /// Connections held at once unless the command line says otherwise.
 const DEFAULT_MAX_CONNECTIONS: usize = 64;
@@ -414,6 +417,9 @@ fn aborted_departure(
     result_version: u16,
 ) -> (Vec<String>, u8) {
     let told = format!("ABORTED reason={}", aborted_word(reason));
+    if reason == AbortReason::Internal {
+        return (vec![told], EXIT_INTERNAL);
+    }
     let Some(report) = report else {
         return (vec![told], EXIT_ABANDONED);
     };
@@ -441,6 +447,11 @@ fn aborted_line(
     report: &dotaoss_proto::MatchReport,
     replay_truncated: bool,
 ) -> String {
+    debug_assert_ne!(
+        reason,
+        AbortReason::Internal,
+        "internal panics never emit a RESULT line"
+    );
     let (duration_ms, hex) = report_fields(report);
     let truncated = if replay_truncated {
         " replay=truncated"
@@ -1010,6 +1021,19 @@ mod aborted_tests {
             (lines, code),
             (vec!["ABORTED reason=stopped".to_owned()], 3)
         );
+    }
+
+    #[test]
+    fn internal_abort_exits_with_code_5_and_never_emits_result_line() {
+        for (rep, version) in [(None, 3), (Some(report()), 3), (Some(report()), 1)] {
+            let (lines, code) =
+                aborted_departure(AbortReason::Internal, rep.as_ref(), false, version);
+            assert_eq!(
+                (lines, code),
+                (vec!["ABORTED reason=internal".to_owned()], EXIT_INTERNAL),
+                "AbortReason::Internal must exit with EXIT_INTERNAL (5) and emit no RESULT line"
+            );
+        }
     }
 
     #[test]

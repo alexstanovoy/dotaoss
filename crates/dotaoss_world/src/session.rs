@@ -6,6 +6,7 @@
 
 use core::fmt;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use dotaoss_core::Catalogue;
 use dotaoss_core::admission::Verdict;
@@ -87,26 +88,12 @@ impl From<Side> for Team {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct WorldHash(pub u64);
 
-/// Independent 256-bit key for side projection handle aliasing (redacted [`fmt::Debug`]).
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub struct ProjectionKey([u8; 32]);
+/// Process-local monotonic tag identifying which [`Match`] instance owns a recycled [`SideRecord`].
+/// Never enters simulation state or hashes.
+static NEXT_POOL_OWNER: AtomicU64 = AtomicU64::new(1);
 
-impl ProjectionKey {
-    /// Construct a projection key from raw bytes.
-    pub const fn from_bytes(bytes: [u8; 32]) -> Self {
-        Self(bytes)
-    }
-
-    /// Raw key bytes.
-    pub const fn as_bytes(&self) -> &[u8; 32] {
-        &self.0
-    }
-}
-
-impl fmt::Debug for ProjectionKey {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("ProjectionKey([redacted])")
-    }
+fn next_pool_owner() -> u64 {
+    NEXT_POOL_OWNER.fetch_add(1, Ordering::Relaxed)
 }
 
 /// Read-only counters describing one side's alias projector state.
@@ -148,6 +135,7 @@ pub struct SpectatorRecord {
 /// Fog-filtered, handle-aliased tick record for one side, recycled via `Arc`.
 #[derive(Clone, Debug)]
 pub struct SideRecord {
+    pool_owner: u64,
     pub tick: Tick,
     pub team: Team,
     pub view: WorldView,
@@ -156,8 +144,9 @@ pub struct SideRecord {
 }
 
 impl SideRecord {
-    fn empty(team: Team) -> Self {
+    fn empty(pool_owner: u64, team: Team) -> Self {
         Self {
+            pool_owner,
             tick: Tick::ZERO,
             team,
             view: WorldView::default(),
@@ -407,11 +396,10 @@ impl Sight<'_> {
 ///
 /// Owns the authoritative simulation [`World`], order [`DelayLine`], per-side alias
 /// [`Handles`], chat rate limits, and recycled spectator/side projection buffers.
-#[derive(Clone)]
 pub struct Match {
     pub(crate) world: Box<World>,
     info: MatchInfo,
-    projection_key: ProjectionKey,
+    pool_owner: u64,
     line: DelayLine,
     handles: Handles,
     chat_mode: SeatChat,
@@ -440,6 +428,47 @@ pub struct Match {
     castability_ticks: [Option<u32>; 2],
 }
 
+impl Clone for Match {
+    fn clone(&self) -> Self {
+        let pool_owner = next_pool_owner();
+        let empty_cast = |team| WorkshopCastabilityView {
+            tick: 0,
+            team,
+            units: Vec::new(),
+        };
+        Self {
+            world: self.world.clone(),
+            info: self.info.clone(),
+            pool_owner,
+            line: self.line.clone(),
+            handles: self.handles.clone(),
+            chat_mode: self.chat_mode,
+            chat_rates: self.chat_rates.clone(),
+            seats: self.seats.clone(),
+            released: self.released.clone(),
+            recorded_cmds: self.recorded_cmds.clone(),
+            recorded_slot_orders: self.recorded_slot_orders.clone(),
+            events: self.events.clone(),
+            refused: self.refused.clone(),
+            heard: self.heard.clone(),
+            pending_heard: self.pending_heard.clone(),
+            projection: ProjectScratch::default(),
+            side_events_scratch: SideEventsScratch::default(),
+            spectator: SpectatorRecord::default(),
+            spectator_tick: None,
+            sides: [
+                Arc::new(SideRecord::empty(pool_owner, Team::Radiant)),
+                Arc::new(SideRecord::empty(pool_owner, Team::Dire)),
+            ],
+            spare_sides: [None, None],
+            side_ticks: [None, None],
+            raw_castability: [empty_cast(Team::Radiant), empty_cast(Team::Dire)],
+            castability: [empty_cast(Team::Radiant), empty_cast(Team::Dire)],
+            castability_ticks: [None, None],
+        }
+    }
+}
+
 impl Match {
     /// Construct a new match at tick 0 without panicking on invalid configuration.
     pub fn new(setup: &MatchSetup, secrets: &MatchSecrets) -> Result<Self, SetupError> {
@@ -452,13 +481,7 @@ impl Match {
                 World::new_ability_draft(&cfg, kits).map_err(SetupError::Config)?
             }
         };
-        Self::from_parts(
-            &cfg,
-            world,
-            &setup.delays,
-            setup.chat,
-            ProjectionKey::from_bytes(secrets.projection_key_bytes()),
-        )
+        Self::from_parts(&cfg, world, &setup.delays, setup.chat)
     }
 
     /// Construct a match directly from a [`MatchConfig`] without panicking on invalid configuration.
@@ -468,14 +491,7 @@ impl Match {
         chat: SeatChat,
     ) -> Result<Self, SetupError> {
         let world = World::try_for_match(cfg, cfg.rng()).map_err(SetupError::Config)?;
-        let secrets = MatchSecrets::of_key(cfg.master_key);
-        Self::from_parts(
-            cfg,
-            world,
-            delays,
-            chat,
-            ProjectionKey::from_bytes(secrets.projection_key_bytes()),
-        )
+        Self::from_parts(cfg, world, delays, chat)
     }
 
     /// Construct an Ability Draft match from a [`MatchConfig`], resolving drafted kits and
@@ -489,14 +505,7 @@ impl Match {
         let kits = crate::game::apply_auto_ability_draft(cfg)
             .map_err(|msg| SetupError::AbilityDraft(msg.to_owned()))?;
         let world = World::new_ability_draft(cfg, &kits).map_err(SetupError::Config)?;
-        let secrets = MatchSecrets::of_key(cfg.master_key);
-        Self::from_parts(
-            cfg,
-            world,
-            delays,
-            chat,
-            ProjectionKey::from_bytes(secrets.projection_key_bytes()),
-        )
+        Self::from_parts(cfg, world, delays, chat)
     }
 
     fn from_parts(
@@ -504,12 +513,12 @@ impl Match {
         world: World,
         delays: &[OrderDelay],
         chat_mode: SeatChat,
-        projection_key: ProjectionKey,
     ) -> Result<Self, SetupError> {
         let line = DelayLine::new(cfg, delays).map_err(SetupError::Delay)?;
         let mut handles = Handles::new(cfg, &world);
         handles.learn_disguises(&world);
         let info = cfg.info();
+        let pool_owner = next_pool_owner();
         let seats = cfg
             .picks
             .iter()
@@ -523,7 +532,7 @@ impl Match {
         Ok(Self {
             world: Box::new(world),
             info,
-            projection_key,
+            pool_owner,
             line,
             handles,
             chat_mode,
@@ -541,8 +550,8 @@ impl Match {
             spectator: SpectatorRecord::default(),
             spectator_tick: None,
             sides: [
-                Arc::new(SideRecord::empty(Team::Radiant)),
-                Arc::new(SideRecord::empty(Team::Dire)),
+                Arc::new(SideRecord::empty(pool_owner, Team::Radiant)),
+                Arc::new(SideRecord::empty(pool_owner, Team::Dire)),
             ],
             spare_sides: [None, None],
             side_ticks: [None, None],
@@ -657,12 +666,6 @@ impl Match {
             tick: self.tick(),
             stats: self.world.match_stats(),
         })
-    }
-
-    /// Independent projection key derived on a dedicated RNG stream.
-    #[inline]
-    pub fn projection_key(&self) -> ProjectionKey {
-        self.projection_key
     }
 
     /// Read-only snapshots of both sides' handle alias projectors (`[Radiant, Dire]`).
@@ -818,7 +821,9 @@ impl Match {
         }
     }
 
-    /// Advance the match by one tick, reusing all internal buffers (0 steady-state heap allocations).
+    /// Advance the match by one tick, reusing internal step and projection buffers
+    /// (zero steady-state heap allocations in non-projectile ticks; bounded `ProjectileLaunched`
+    /// event boxing remains until the wire/event layout cleanup).
     pub fn step(&mut self) -> StepReport<'_> {
         self.refused.clear();
         self.heard.clear();
@@ -876,12 +881,14 @@ impl Match {
         }
     }
 
-    /// Lazy, tick-stamped, zero-alloc omniscient spectator/replay record for the current tick.
+    /// Lazy, tick-stamped, buffer-reusing omniscient spectator/replay record for the current tick.
     pub fn record(&mut self) -> &SpectatorRecord {
         let tick = self.world.tick;
         if self.spectator_tick != Some(tick) {
             self.spectator.tick = Tick::new(tick);
-            prepare_recycled_view(&mut self.spectator.view);
+            if !prepare_recycled_view(&mut self.spectator.view) {
+                self.spectator.view = WorldView::default();
+            }
             self.world
                 .project_into(None, &mut self.spectator.view, &mut self.projection, None);
             self.spectator
@@ -927,16 +934,22 @@ impl Match {
         let need_side = self.side_ticks[idx] != Some(tick);
         let need_cast = observe_castability && self.castability_ticks[idx] != Some(tick);
         if need_side || need_cast {
-            if Arc::strong_count(&self.sides[idx]) > 1
-                && let Some(spare) = self.spare_sides[idx].take()
-                && Arc::strong_count(&spare) == 1
-            {
-                self.sides[idx] = spare;
+            let mut replaced = false;
+            if Arc::strong_count(&self.sides[idx]) > 1 {
+                if let Some(spare) = self.spare_sides[idx].take()
+                    && Arc::strong_count(&spare) == 1
+                {
+                    self.sides[idx] = spare;
+                }
+                replaced = true;
             }
             let record = Arc::make_mut(&mut self.sides[idx]);
+            record.pool_owner = self.pool_owner;
             record.tick = Tick::new(tick);
             record.team = team.team();
-            prepare_recycled_view(&mut record.view);
+            if !prepare_recycled_view(&mut record.view) {
+                record.view = WorldView::default();
+            }
             write_side_view_into(
                 &self.world,
                 &self.line,
@@ -956,7 +969,7 @@ impl Match {
                 self.castability[idx].remap(|id| self.handles.name_of(team.team(), id));
                 self.castability_ticks[idx] = Some(tick);
             }
-            if need_side {
+            if need_side || replaced {
                 side_events_into(
                     &self.events,
                     &mut self.handles,
@@ -985,7 +998,13 @@ impl Match {
     }
 
     /// Return a cloned `Arc<SideRecord>` so future [`Self::side`] calls reuse its buffers.
-    pub fn recycle_side(&mut self, record: Arc<SideRecord>) {
+    ///
+    /// Foreign records (from another or cloned [`Match`]), still-shared `Arc`s, and oversized
+    /// views are ignored cleanly.
+    pub fn recycle_side(&mut self, mut record: Arc<SideRecord>) {
+        if record.pool_owner != self.pool_owner {
+            return;
+        }
         let Some(side) = Side::from_team(record.team) else {
             return;
         };
@@ -994,7 +1013,12 @@ impl Match {
             drop(record);
             return;
         }
-        if Arc::strong_count(&record) == 1 && self.spare_sides[idx].is_none() {
+        if self.spare_sides[idx].is_none()
+            && let Some(inner) = Arc::get_mut(&mut record)
+            && prepare_recycled_view(&mut inner.view)
+        {
+            inner.events.clear();
+            inner.orders.clear();
             self.spare_sides[idx] = Some(record);
         }
     }
@@ -1142,5 +1166,440 @@ mod tests {
         let fountains = dotaoss_core::map_of(DOTA_ID).fountains;
         assert!(m.sight().lit(Team::Radiant, fountains[0]));
         assert!(!m.sight().lit(Team::Radiant, fountains[1]));
+    }
+
+    #[test]
+    fn castability_after_side_clone_and_recycle_preserves_tick_events_and_orders() {
+        use dotaoss_proto::ItemId;
+
+        let setup = MatchSetup {
+            map: DOTA_ID,
+            rules: rules_for(DOTA_ID, RulePreset::Default),
+            mode: TickMode::Lockstep,
+            ack_timeout_ticks: 30,
+            draft: DraftSetup::Fixed(five_vs_five_picks()),
+            delays: Vec::new(),
+            starting_gold_lost: Vec::new(),
+            neutral_items: false,
+            catalogue: Catalogue::FULL,
+            sandbox: None,
+            chat: SeatChat::Pings,
+        };
+        let mut m = Match::new(&setup, &MatchSecrets::from_seed(99)).expect("valid setup");
+
+        // Tick 1: Radiant slot 0 buys an Iron Branch so tick 1 carries distinct orders & events.
+        m.submit(
+            SlotId(0),
+            1,
+            Some(m.tick()),
+            MatchCommand::Unit {
+                unit: None,
+                order: Order::Buy {
+                    item: ItemId::IRON_BRANCH,
+                },
+                queue: false,
+            },
+        )
+        .expect("buy branch");
+        let _ = m.step();
+        let prev = Arc::clone(m.side(Side::Radiant));
+        let prev_events = prev.events.clone();
+        let prev_orders = prev.orders.clone();
+        assert!(!prev_events.is_empty(), "tick 1 must produce events");
+        assert!(!prev_orders.is_empty(), "tick 1 must produce orders");
+
+        // Tick 2: Radiant slot 0 buys a Healing Salve so tick 2 has distinct orders & events.
+        m.submit(
+            SlotId(0),
+            2,
+            Some(m.tick()),
+            MatchCommand::Unit {
+                unit: None,
+                order: Order::Buy {
+                    item: ItemId::HEALING_SALVE,
+                },
+                queue: false,
+            },
+        )
+        .expect("buy salve");
+        let _ = m.step();
+        let cur = Arc::clone(m.side(Side::Radiant));
+        assert_ne!(
+            cur.events, prev_events,
+            "tick 2 events must differ from tick 1"
+        );
+        assert_ne!(
+            cur.orders, prev_orders,
+            "tick 2 orders must differ from tick 1"
+        );
+
+        // Recycle tick 1's Arc while tick 2's Arc is still held, then query castability(Radiant).
+        // `project_side` swaps `prev` out of `spare_sides` and must rewrite events & orders too.
+        m.recycle_side(prev);
+        let _ = m.castability(Side::Radiant);
+        let after = m.side(Side::Radiant);
+        assert_eq!(after.tick, cur.tick);
+        assert_eq!(after.view, cur.view);
+        assert_eq!(
+            after.events, cur.events,
+            "castability() after spare swap must preserve tick 2 events"
+        );
+        assert_eq!(
+            after.orders, cur.orders,
+            "castability() after spare swap must preserve tick 2 orders"
+        );
+    }
+
+    #[test]
+    fn recycle_side_rejects_foreign_and_cloned_match_records() {
+        let setup = MatchSetup {
+            map: DOTA_ID,
+            rules: rules_for(DOTA_ID, RulePreset::Default),
+            mode: TickMode::Lockstep,
+            ack_timeout_ticks: 30,
+            draft: DraftSetup::Fixed(five_vs_five_picks()),
+            delays: Vec::new(),
+            starting_gold_lost: Vec::new(),
+            neutral_items: false,
+            catalogue: Catalogue::FULL,
+            sandbox: None,
+            chat: SeatChat::Pings,
+        };
+        let mut m1 = Match::new(&setup, &MatchSecrets::from_seed(1)).expect("m1");
+        let mut m2 = Match::new(&setup, &MatchSecrets::from_seed(2)).expect("m2");
+        let mut m3 = m1.clone();
+        let _ = m1.step();
+        let _ = m2.step();
+        let _ = m3.step();
+
+        let from_m2 = Arc::clone(m2.side(Side::Radiant));
+        let from_m3 = Arc::clone(m3.side(Side::Radiant));
+        // Step m2 and m3 again so strong_count on `from_m2`/`from_m3` drops to 1.
+        let _ = m2.step();
+        let _ = m2.side(Side::Radiant);
+        let _ = m3.step();
+        let _ = m3.side(Side::Radiant);
+        // Drop m2/m3 so `from_m2`/`from_m3` are guaranteed unshared.
+        drop(m2);
+        drop(m3);
+
+        m1.recycle_side(from_m2);
+        assert!(
+            m1.spare_sides[Side::Radiant.index()].is_none(),
+            "foreign Match's SideRecord must be rejected"
+        );
+        m1.recycle_side(from_m3);
+        assert!(
+            m1.spare_sides[Side::Radiant.index()].is_none(),
+            "cloned Match's SideRecord must be rejected"
+        );
+
+        // Same-match unshared SideRecord from an earlier tick IS admitted into spare_sides.
+        let from_m1_t1 = Arc::clone(m1.side(Side::Radiant));
+        let _ = m1.step();
+        let _ = m1.side(Side::Radiant);
+        assert_eq!(Arc::strong_count(&from_m1_t1), 1);
+        m1.recycle_side(from_m1_t1);
+        assert!(
+            m1.spare_sides[Side::Radiant.index()].is_some(),
+            "same-match unshared SideRecord must be admitted"
+        );
+    }
+
+    #[test]
+    fn match_and_local_match_agree_per_tick() {
+        use crate::local::{LocalMatch, LocalMessage};
+        use dotaoss_proto::{AbilitySlot, ItemId, OutgoingOrder, ReplayRecord, ServerMsg, Target};
+
+        let picks = vec![
+            Pick {
+                slot: SlotId(0),
+                team: Team::Radiant,
+                hero: HeroId::SHADOW_FIEND,
+            },
+            Pick {
+                slot: SlotId(1),
+                team: Team::Dire,
+                hero: HeroId::QUEEN_OF_PAIN,
+            },
+        ];
+        let secrets = MatchSecrets::from_seed(0xC0DE_4242);
+        let cfg = MatchConfig {
+            match_id: secrets.match_id,
+            master_key: secrets.master_key,
+            stream: secrets.stream,
+            picks,
+            map: DOTA_ID,
+            rules: rules_for(DOTA_ID, RulePreset::SoloMid),
+            mode: TickMode::Lockstep,
+            ack_timeout_ticks: 30,
+            cheats: false,
+            spawn_modifiers: Vec::new(),
+            immortal_structures: false,
+            immortal_heroes: false,
+            neutral_items: true,
+            starting_gold_lost: Vec::new(),
+            economy_events: Vec::new(),
+            catalogue: Catalogue::FULL,
+            death_limit_override: None,
+            fixed_respawn_override: None,
+            skip_fountain_linger: false,
+        };
+        let delays = [OrderDelay { base: 2, jitter: 1 }, OrderDelay::NONE];
+
+        let (mut local, opening) =
+            LocalMatch::new_shared(&cfg, &delays, true).expect("local match");
+        let mut machine =
+            Match::from_config(&cfg, &delays, SeatChat::Pings).expect("match machine");
+
+        let extract_stream = |stream: &[LocalMessage]| {
+            let mut snap = None;
+            let mut evts = None;
+            let mut cast = None;
+            for msg in stream {
+                match msg {
+                    LocalMessage::Snapshot(v) => snap = Some(v.as_ref().clone()),
+                    LocalMessage::Events { events, .. } => evts = Some(events.clone()),
+                    LocalMessage::Wire(w) => {
+                        if let ServerMsg::WorkshopCastability(c) = w.as_ref() {
+                            cast = Some(c.clone());
+                        }
+                    }
+                }
+            }
+            (snap.expect("snapshot"), evts.expect("events"), cast)
+        };
+
+        let check_tick = |machine: &mut Match,
+                          local: &mut LocalMatch,
+                          streams: &[Vec<LocalMessage>],
+                          expected_orders: Option<&[Command]>| {
+            let tick = machine.tick().index();
+            assert_eq!(tick, local.tick(), "tick index diverged");
+            assert_eq!(
+                machine.hash().0,
+                local.hash(),
+                "world hash diverged at tick {tick}"
+            );
+
+            if let Some(cmds) = expected_orders {
+                let local_slot_orders: Vec<SlotOrder> = cmds.iter().map(Command::told).collect();
+                assert_eq!(
+                    machine.last_taken_orders(),
+                    local_slot_orders.as_slice(),
+                    "taken orders diverged at tick {tick}"
+                );
+            }
+
+            let mut match_tape = Vec::new();
+            match_tape.push(ReplayRecord::Orders {
+                tick,
+                orders: machine.last_taken_orders().to_vec(),
+            });
+            let (full_view, side_facts) = {
+                let rec = machine.record();
+                (rec.view.clone(), rec.side_facts.clone())
+            };
+            if !side_facts.is_empty() {
+                match_tape.push(ReplayRecord::SideFacts(side_facts));
+            }
+            match_tape.push(ReplayRecord::Msg(ServerMsg::Snapshot { view: full_view }));
+
+            let mut raw_casts = Vec::new();
+            for (seat_idx, side) in [(0usize, Side::Radiant), (1usize, Side::Dire)] {
+                let (local_view, local_events, local_cast) = extract_stream(&streams[seat_idx]);
+                let (side_rec, bot_cast, raw_cast) = machine.project_side(side, true);
+                assert_eq!(
+                    side_rec.view, local_view,
+                    "{side:?} side view diverged at tick {tick}"
+                );
+                assert_eq!(
+                    side_rec.events, local_events,
+                    "{side:?} side events diverged at tick {tick}"
+                );
+                assert_eq!(
+                    bot_cast.cloned(),
+                    local_cast,
+                    "{side:?} castability diverged at tick {tick}"
+                );
+                if let Some(raw) = raw_cast {
+                    raw_casts.push(raw.clone());
+                }
+            }
+            for raw in raw_casts {
+                match_tape.push(ReplayRecord::Msg(ServerMsg::WorkshopCastability(raw)));
+            }
+            let mut wire_events = Vec::new();
+            machine.replay_events_into(&mut wire_events);
+            if !wire_events.is_empty() {
+                match_tape.push(ReplayRecord::Msg(ServerMsg::Events {
+                    tick,
+                    events: wire_events,
+                }));
+            }
+            if let Some(outcome) = machine.outcome() {
+                match_tape.push(ReplayRecord::Msg(ServerMsg::MatchOver {
+                    winner: outcome.winner.expect("winner"),
+                    stats: outcome.stats,
+                }));
+            }
+            let local_tape = local.take_records();
+            assert_eq!(
+                match_tape, local_tape,
+                "replay tape diverged at tick {tick}"
+            );
+        };
+
+        // Tick 1 (LocalMatch::new_shared advances tick 0 -> 1 during construction).
+        let _ = machine.step();
+        check_tick(&mut machine, &mut local, &opening, None);
+
+        // Drive past the SoloMid horn with real orders (buy, learn, move, attack-move).
+        let target_ticks = machine.horn_tick() + 120;
+        let mut seq = [0u32; 2];
+        for step_idx in 2..=target_ticks {
+            let mut rad_orders = Vec::new();
+            let mut dire_orders = Vec::new();
+            let seen = machine.tick().index();
+            if step_idx == 2 {
+                seq[0] += 1;
+                rad_orders.push(OutgoingOrder {
+                    seq: seq[0],
+                    unit: None,
+                    order: Order::Buy {
+                        item: ItemId::IRON_BRANCH,
+                    },
+                    queue: false,
+                    seen,
+                });
+                seq[1] += 1;
+                dire_orders.push(OutgoingOrder {
+                    seq: seq[1],
+                    unit: None,
+                    order: Order::Buy {
+                        item: ItemId::FAERIE_FIRE,
+                    },
+                    queue: false,
+                    seen,
+                });
+            } else if step_idx == 5 {
+                seq[0] += 1;
+                rad_orders.push(OutgoingOrder {
+                    seq: seq[0],
+                    unit: None,
+                    order: Order::Learn {
+                        slot: AbilitySlot(0),
+                    },
+                    queue: false,
+                    seen,
+                });
+                seq[1] += 1;
+                dire_orders.push(OutgoingOrder {
+                    seq: seq[1],
+                    unit: None,
+                    order: Order::Learn {
+                        slot: AbilitySlot(0),
+                    },
+                    queue: false,
+                    seen,
+                });
+            } else if step_idx == 10 || step_idx == machine.horn_tick() + 30 {
+                seq[0] += 1;
+                rad_orders.push(OutgoingOrder {
+                    seq: seq[0],
+                    unit: None,
+                    order: Order::Attack {
+                        target: Target::Pos(Vec2::from_ints(-200, -200)),
+                    },
+                    queue: false,
+                    seen,
+                });
+                seq[1] += 1;
+                dire_orders.push(OutgoingOrder {
+                    seq: seq[1],
+                    unit: None,
+                    order: Order::Attack {
+                        target: Target::Pos(Vec2::from_ints(200, 200)),
+                    },
+                    queue: false,
+                    seen,
+                });
+            } else if step_idx == 20 {
+                seq[0] += 1;
+                rad_orders.push(OutgoingOrder {
+                    seq: seq[0],
+                    unit: None,
+                    order: Order::Move {
+                        target: Target::Pos(Vec2::from_ints(-800, -800)),
+                    },
+                    queue: false,
+                    seen,
+                });
+            }
+
+            for (slot_idx, orders) in [(0u8, &rad_orders), (1u8, &dire_orders)] {
+                for o in orders {
+                    machine
+                        .submit(
+                            SlotId(slot_idx),
+                            o.seq,
+                            Some(Tick::new(o.seen)),
+                            MatchCommand::Unit {
+                                unit: o.unit,
+                                order: o.order,
+                                queue: o.queue,
+                            },
+                        )
+                        .expect("match submit");
+                }
+            }
+            let _ = machine.step();
+            let local_step = local
+                .step_shared(&[rad_orders.as_slice(), dire_orders.as_slice()], &[])
+                .expect("local step");
+            check_tick(
+                &mut machine,
+                &mut local,
+                &local_step.streams,
+                Some(&local_step.orders),
+            );
+            local.recycle_streams(local_step.streams);
+        }
+    }
+
+    #[test]
+    fn match_config_debug_redacts_master_key_and_stream() {
+        let cfg = MatchConfig {
+            match_id: 42,
+            master_key: [0xAB; 32],
+            stream: 0x1234_5678_9ABC_DEF0,
+            picks: Vec::new(),
+            map: DOTA_ID,
+            rules: rules_for(DOTA_ID, RulePreset::Default),
+            mode: TickMode::Lockstep,
+            ack_timeout_ticks: 30,
+            cheats: false,
+            spawn_modifiers: Vec::new(),
+            immortal_structures: false,
+            immortal_heroes: false,
+            neutral_items: false,
+            starting_gold_lost: Vec::new(),
+            economy_events: Vec::new(),
+            catalogue: Catalogue::FULL,
+            death_limit_override: None,
+            fixed_respawn_override: None,
+            skip_fountain_linger: false,
+        };
+        let rendered = format!("{cfg:?}");
+        assert!(rendered.contains("master_key: \"[redacted]\""));
+        assert!(rendered.contains("stream: \"[redacted]\""));
+        assert!(
+            !rendered.contains("171"),
+            "master_key byte leaked: {rendered}"
+        );
+        assert!(
+            !rendered.contains(&0x1234_5678_9ABC_DEF0_u64.to_string()),
+            "stream secret leaked: {rendered}"
+        );
     }
 }

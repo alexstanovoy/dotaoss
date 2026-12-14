@@ -96,9 +96,6 @@ opt-level = 3
 codegen-units = 1
 overflow-checks = true
 
-[profile.release.package.dotaoss_world]
-codegen-units = 1
-
 [profile.release.package."*"]
 overflow-checks = false
 
