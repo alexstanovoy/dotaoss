@@ -6,5 +6,5 @@
 //! Map package SHA-256: 5676956ce31bae0a6041dd3fc85cc43d2120e077933c77e047fd888e5223f63c.
 //! Read from client 7029 (Dec 11 2026).
 
-/// Binary ground, forest and vision blocker data of the Dota map (BMAP v1).
+/// Binary ground, forest and vision blocker data of the Dota map (DMAP v1).
 pub(crate) const DOTA_MAP_BYTES: &[u8] = include_bytes!("dota_map.bin");

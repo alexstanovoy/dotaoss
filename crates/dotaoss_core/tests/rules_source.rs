@@ -748,13 +748,13 @@ fn included_binary_map_blobs_are_hashed_into_rules_identity() {
     );
     std::fs::write(
         sources.0.join("crates/dotaoss_world/src/game/map.bin"),
-        b"BMAP\x01\x00",
+        b"DMAP\x01\x00",
     )
     .unwrap();
     let before = sources.identity();
     std::fs::write(
         sources.0.join("crates/dotaoss_world/src/game/map.bin"),
-        b"BMAP\x01\x01",
+        b"DMAP\x01\x01",
     )
     .unwrap();
     assert_ne!(

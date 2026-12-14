@@ -668,12 +668,12 @@ fn malformed_map_blobs_are_rejected_without_panicking() {
         Err(MapBlobError::BadMagic)
     );
     assert_eq!(
-        decode_map_blob(b"BMAP\x02\x00", 0),
+        decode_map_blob(b"DMAP\x02\x00", 0),
         Err(MapBlobError::UnsupportedVersion(2))
     );
 
     // Oversized count is rejected before any allocation.
-    let mut huge_count = Vec::from(&b"BMAP\x01\x00"[..]);
+    let mut huge_count = Vec::from(&b"DMAP\x01\x00"[..]);
     huge_count.extend_from_slice(&u32::MAX.to_le_bytes());
     assert_eq!(
         decode_map_blob(&huge_count, 0),
@@ -681,7 +681,7 @@ fn malformed_map_blobs_are_rejected_without_panicking() {
     );
 
     // Truncated valid blob at every byte boundary is rejected cleanly.
-    let mut valid = Vec::from(&b"BMAP\x01\x00"[..]);
+    let mut valid = Vec::from(&b"DMAP\x01\x00"[..]);
     valid.extend_from_slice(&2u32.to_le_bytes()); // 2 RLE runs covering 288 * 288 = 82,944 cells
     valid.extend_from_slice(&65_535u16.to_le_bytes());
     valid.push(0x81);
@@ -705,7 +705,7 @@ fn malformed_map_blobs_are_rejected_without_panicking() {
     }
 
     // Zero-length RLE run is rejected.
-    let mut zero_run = Vec::from(&b"BMAP\x01\x00"[..]);
+    let mut zero_run = Vec::from(&b"DMAP\x01\x00"[..]);
     zero_run.extend_from_slice(&1u32.to_le_bytes());
     zero_run.extend_from_slice(&0u16.to_le_bytes());
     zero_run.push(0x81);
@@ -715,7 +715,7 @@ fn malformed_map_blobs_are_rejected_without_panicking() {
     );
 
     // Under-coverage and over-coverage of the 288 * 288 grid are rejected.
-    let mut under = Vec::from(&b"BMAP\x01\x00"[..]);
+    let mut under = Vec::from(&b"DMAP\x01\x00"[..]);
     under.extend_from_slice(&1u32.to_le_bytes());
     under.extend_from_slice(&4u16.to_le_bytes());
     under.push(0x81);
@@ -724,7 +724,7 @@ fn malformed_map_blobs_are_rejected_without_panicking() {
         Err(MapBlobError::InvalidTerrainCoverage)
     );
 
-    let mut over = Vec::from(&b"BMAP\x01\x00"[..]);
+    let mut over = Vec::from(&b"DMAP\x01\x00"[..]);
     over.extend_from_slice(&2u32.to_le_bytes());
     over.extend_from_slice(&65_535u16.to_le_bytes());
     over.push(0x81);
@@ -736,7 +736,7 @@ fn malformed_map_blobs_are_rejected_without_panicking() {
     );
 
     // Cumulative wall-point budget across multiple walls is enforced.
-    let mut many_wall_pts = Vec::from(&b"BMAP\x01\x00"[..]);
+    let mut many_wall_pts = Vec::from(&b"DMAP\x01\x00"[..]);
     many_wall_pts.extend_from_slice(&2u32.to_le_bytes());
     many_wall_pts.extend_from_slice(&65_535u16.to_le_bytes());
     many_wall_pts.push(0x81);

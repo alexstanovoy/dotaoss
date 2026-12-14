@@ -16,8 +16,8 @@ pub const DEMO_MAP_BYTES: &[u8] = super::demo_map::DEMO_MAP_BYTES;
 /// Cells per terrain axis: the layout of [`crate::rules::GRID_CELLS`].
 pub const TERRAIN_CELLS: usize = rules::GRID_CELLS;
 
-const BMAP_MAGIC: &[u8; 4] = b"BMAP";
-const BMAP_VERSION: u16 = 1;
+const DMAP_MAGIC: &[u8; 4] = b"DMAP";
+const DMAP_VERSION: u16 = 1;
 const MAX_RLE_RUNS: usize = TERRAIN_CELLS * TERRAIN_CELLS;
 const MAX_TREES: usize = 8_192;
 const MAX_WALLS: usize = 4_096;
@@ -120,9 +120,9 @@ impl Terrain {
     }
 }
 
-/// Failure decoding a binary `BMAP` map terrain blob.
+/// Failure decoding a binary `DMAP` map terrain blob.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum BmapError {
+pub enum MapError {
     BadMagic,
     UnsupportedVersion(u16),
     UnexpectedEof,
@@ -132,10 +132,10 @@ pub enum BmapError {
     TrailingBytes,
 }
 
-/// Alias for [`BmapError`].
-pub type MapBlobError = BmapError;
+/// Alias for [`MapError`].
+pub type MapBlobError = MapError;
 
-impl fmt::Display for BmapError {
+impl fmt::Display for MapError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match *self {
             Self::BadMagic => f.write_str("invalid map blob magic"),
@@ -151,7 +151,7 @@ impl fmt::Display for BmapError {
     }
 }
 
-impl std::error::Error for BmapError {}
+impl std::error::Error for MapError {}
 
 struct Reader<'a> {
     bytes: &'a [u8],
@@ -167,49 +167,49 @@ impl<'a> Reader<'a> {
         self.bytes.len().saturating_sub(self.offset)
     }
 
-    fn read_exact<const N: usize>(&mut self) -> Result<[u8; N], BmapError> {
-        let end = self.offset.checked_add(N).ok_or(BmapError::UnexpectedEof)?;
+    fn read_exact<const N: usize>(&mut self) -> Result<[u8; N], MapError> {
+        let end = self.offset.checked_add(N).ok_or(MapError::UnexpectedEof)?;
         let slice = self
             .bytes
             .get(self.offset..end)
-            .ok_or(BmapError::UnexpectedEof)?;
+            .ok_or(MapError::UnexpectedEof)?;
         let mut out = [0u8; N];
         out.copy_from_slice(slice);
         self.offset = end;
         Ok(out)
     }
 
-    fn read_u8(&mut self) -> Result<u8, BmapError> {
+    fn read_u8(&mut self) -> Result<u8, MapError> {
         Ok(self.read_exact::<1>()?[0])
     }
 
-    fn read_u16(&mut self) -> Result<u16, BmapError> {
+    fn read_u16(&mut self) -> Result<u16, MapError> {
         Ok(u16::from_le_bytes(self.read_exact::<2>()?))
     }
 
-    fn read_i16(&mut self) -> Result<i16, BmapError> {
+    fn read_i16(&mut self) -> Result<i16, MapError> {
         Ok(i16::from_le_bytes(self.read_exact::<2>()?))
     }
 
-    fn read_u32(&mut self) -> Result<u32, BmapError> {
+    fn read_u32(&mut self) -> Result<u32, MapError> {
         Ok(u32::from_le_bytes(self.read_exact::<4>()?))
     }
 
-    fn read_count(&mut self, max: usize, entry_bytes: usize) -> Result<usize, BmapError> {
-        let count = usize::try_from(self.read_u32()?).map_err(|_| BmapError::CountTooLarge)?;
+    fn read_count(&mut self, max: usize, entry_bytes: usize) -> Result<usize, MapError> {
+        let count = usize::try_from(self.read_u32()?).map_err(|_| MapError::CountTooLarge)?;
         if count > max {
-            return Err(BmapError::CountTooLarge);
+            return Err(MapError::CountTooLarge);
         }
         let needed = count
             .checked_mul(entry_bytes)
-            .ok_or(BmapError::CountTooLarge)?;
+            .ok_or(MapError::CountTooLarge)?;
         if needed > self.remaining() {
-            return Err(BmapError::UnexpectedEof);
+            return Err(MapError::UnexpectedEof);
         }
         Ok(count)
     }
 
-    fn read_points(&mut self, max: usize) -> Result<Box<[(i16, i16)]>, BmapError> {
+    fn read_points(&mut self, max: usize) -> Result<Box<[(i16, i16)]>, MapError> {
         let len = self.read_count(max, 4)?;
         let mut points = Vec::with_capacity(len);
         for _ in 0..len {
@@ -221,20 +221,20 @@ impl<'a> Reader<'a> {
     }
 }
 
-/// Decode a little-endian `BMAP` v1 binary terrain blob with zero lane-clear radius.
-pub fn decode_bmap(bytes: &[u8]) -> Result<Terrain, BmapError> {
+/// Decode a little-endian `DMAP` v1 binary terrain blob with zero lane-clear radius.
+pub fn decode_map(bytes: &[u8]) -> Result<Terrain, MapError> {
     decode_map_blob(bytes, 0)
 }
 
-/// Decode a little-endian `BMAP` v1 binary terrain blob with an explicit `lane_clear` radius.
-pub fn decode_map_blob(bytes: &[u8], lane_clear: i32) -> Result<Terrain, BmapError> {
+/// Decode a little-endian `DMAP` v1 binary terrain blob with an explicit `lane_clear` radius.
+pub fn decode_map_blob(bytes: &[u8], lane_clear: i32) -> Result<Terrain, MapError> {
     let mut reader = Reader::new(bytes);
-    if &reader.read_exact::<4>()? != BMAP_MAGIC {
-        return Err(BmapError::BadMagic);
+    if &reader.read_exact::<4>()? != DMAP_MAGIC {
+        return Err(MapError::BadMagic);
     }
     let version = reader.read_u16()?;
-    if version != BMAP_VERSION {
-        return Err(BmapError::UnsupportedVersion(version));
+    if version != DMAP_VERSION {
+        return Err(MapError::UnsupportedVersion(version));
     }
 
     let rle_len = reader.read_count(MAX_RLE_RUNS, 3)?;
@@ -245,17 +245,17 @@ pub fn decode_map_blob(bytes: &[u8], lane_clear: i32) -> Result<Terrain, BmapErr
         let run = reader.read_u16()?;
         let cell = reader.read_u8()?;
         if run == 0 {
-            return Err(BmapError::ZeroTerrainRun);
+            return Err(MapError::ZeroTerrainRun);
         }
         covered = covered
             .checked_add(usize::from(run))
             .filter(|&n| n <= MAX_RLE_RUNS)
-            .ok_or(BmapError::InvalidTerrainCoverage)?;
+            .ok_or(MapError::InvalidTerrainCoverage)?;
         terrain_rle.push((run, cell));
         cells.resize(covered, cell);
     }
     if covered != MAX_RLE_RUNS {
-        return Err(BmapError::InvalidTerrainCoverage);
+        return Err(MapError::InvalidTerrainCoverage);
     }
 
     let trees = reader.read_points(MAX_TREES)?;
@@ -270,7 +270,7 @@ pub fn decode_map_blob(bytes: &[u8], lane_clear: i32) -> Result<Terrain, BmapErr
     }
 
     if reader.remaining() != 0 {
-        return Err(BmapError::TrailingBytes);
+        return Err(MapError::TrailingBytes);
     }
 
     Ok(Terrain {

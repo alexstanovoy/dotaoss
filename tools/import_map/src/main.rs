@@ -297,15 +297,15 @@ mod tests {
     }
 
     #[test]
-    fn binary_encoding_matches_bmap_v1_layout_and_committed_blobs_have_valid_header() {
+    fn binary_encoding_matches_dmap_v1_layout_and_committed_blobs_have_valid_header() {
         let blob = crate::forest::encode_binary(
             &[(65_535, 0x84), (17_409, 0x03)],
             &[(-128, 256)],
             &[("wall_a".to_owned(), vec![(10, -20), (30, 40)])],
         )
-        .expect("encode BMAP v1");
+        .expect("encode DMAP v1");
         let mut expected = Vec::new();
-        expected.extend_from_slice(b"BMAP");
+        expected.extend_from_slice(b"DMAP");
         expected.extend_from_slice(&1u16.to_le_bytes());
         expected.extend_from_slice(&2u32.to_le_bytes());
         expected.extend_from_slice(&65_535u16.to_le_bytes());
@@ -326,8 +326,8 @@ mod tests {
         for path in [crate::ground_bin_path(), crate::demo_ground_bin_path()] {
             let bytes = std::fs::read(&path).expect("committed map blob");
             assert!(
-                bytes.starts_with(b"BMAP\x01\x00"),
-                "{path:?} must begin with BMAP v1 header"
+                bytes.starts_with(b"DMAP\x01\x00"),
+                "{path:?} must begin with DMAP v1 header"
             );
         }
     }

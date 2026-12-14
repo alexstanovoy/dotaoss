@@ -5,8 +5,8 @@ use crate::entity::{Entity, of_class};
 use crate::frame::{on_map, whole};
 use crate::install::Map;
 
-const BMAP_MAGIC: &[u8; 4] = b"BMAP";
-const BMAP_VERSION: u16 = 1;
+const DMAP_MAGIC: &[u8; 4] = b"DMAP";
+const DMAP_VERSION: u16 = 1;
 
 /// What a map's generated files are called.
 pub struct Names {
@@ -114,13 +114,13 @@ pub fn wrapper(names: &Names, source: &str, build: &str) -> String {
         build,
     );
     out.push_str(&format!(
-        "\n/// Binary ground, forest and vision blocker data of the {map} (BMAP v1).\n\
+        "\n/// Binary ground, forest and vision blocker data of the {map} (DMAP v1).\n\
          pub(crate) const {bytes_const}: &[u8] = include_bytes!({bin_file:?});\n"
     ));
     out
 }
 
-/// Encode ground RLE runs, trees and vision blocker polylines into the little-endian `BMAP` v1
+/// Encode ground RLE runs, trees and vision blocker polylines into the little-endian `DMAP` v1
 /// binary format read by `dotaoss_core::map`.
 pub fn encode_binary(
     runs: &[(u16, u8)],
@@ -168,8 +168,8 @@ pub fn encode_binary(
     let capacity =
         18 + runs.len() * 3 + trees.len() * 4 + blockers.len() * 4 + total_wall_points * 4;
     let mut out = Vec::with_capacity(capacity);
-    out.extend_from_slice(BMAP_MAGIC);
-    out.extend_from_slice(&BMAP_VERSION.to_le_bytes());
+    out.extend_from_slice(DMAP_MAGIC);
+    out.extend_from_slice(&DMAP_VERSION.to_le_bytes());
 
     let push_len = |out: &mut Vec<u8>, len: usize| {
         out.extend_from_slice(&(len as u32).to_le_bytes());

@@ -8,7 +8,7 @@ use dotaoss_core::vision::SightMap;
 use dotaoss_core::{MapDef, rules};
 use dotaoss_proto::{MatchInfo, Pick, ShopZoneView, Team, TickMode, UnitKind, Vec2};
 
-use crate::tree_crosswalk::{TRM_TO_BMAP_TREE, WORLD_TREE_COUNT};
+use crate::tree_crosswalk::{TRM_TO_MAP_TREE, WORLD_TREE_COUNT};
 
 /// Decoded static terrain, forest, and opaque fog-blocker cells of the Dota map.
 pub(crate) struct DotaMapData {
@@ -51,7 +51,7 @@ pub(crate) fn dota_map_data() -> &'static DotaMapData {
 /// to its index in [`MatchInfo::trees`].
 #[inline]
 pub(crate) fn trm_to_dotaoss_tree(trm_id: usize) -> Option<u32> {
-    TRM_TO_BMAP_TREE.get(trm_id).map(|&idx| u32::from(idx))
+    TRM_TO_MAP_TREE.get(trm_id).map(|&idx| u32::from(idx))
 }
 
 /// Returns the world position of a Dota 7.42a build 7029 tree index (`0..2405`), if in range.
