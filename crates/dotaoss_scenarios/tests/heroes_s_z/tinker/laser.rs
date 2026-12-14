@@ -1,0 +1,183 @@
+//! Section B: Q — Laser (`tinker_laser`).
+
+use std::time::Duration;
+
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot};
+use dotaoss_testkit::{DurationExt, Interval, Seat, TestServer};
+
+use super::tinker_passive_vs;
+
+#[test]
+fn laser_rank_sweep_mana_cd_pure_damage_and_100pct_blind_duration() {
+    // Ranks 1..4 (Dota 7.42a build 7029):
+    // Mana = 95 / 105 / 115 / 125, CD = 19 / 18 / 17 / 16s,
+    // laser_damage = 75 / 150 / 225 / 300 Pure, blind duration = 3.0 / 3.5 / 4.0 / 4.5s (100% miss!).
+    for (rank, mana_cost, cd_s, pure_dmg, blind_ms) in [
+        (1u8, 95, 19u64, 75, 3000u64),
+        (2, 105, 18, 150, 3500),
+        (3, 115, 17, 225, 4000),
+        (4, 125, 16, 300, 4500),
+    ] {
+        let (mut s, [tinker, sven]) = tinker_passive_vs(7, &[(Ab::LASER, rank)], HeroId::SVEN, 140);
+        s.hero(tinker).set_vitals(None, Some(250));
+        s.advance(100.ms());
+
+        let m = s.checkpoint();
+        s.hero(tinker).cast_on(Ab::LASER, sven).until_cast();
+        s.observe(tinker).mana.assert_in(Interval::data(
+            "Laser rank mana cost",
+            (250 - mana_cost - 2)..=(250 - mana_cost + 3),
+        ));
+        s.observe(tinker)
+            .ability(Ab::LASER)
+            .cooldown
+            .assert_in(Interval::data(
+                "Laser rank CD right after cast",
+                Duration::from_secs(cd_s - 1)..=Duration::from_secs(cd_s),
+            ));
+        s.advance(100.ms());
+        s.observe_damage_since(m, sven)
+            .by_ability(Ab::LASER)
+            .assert_eq(pure_dmg);
+        s.observe(sven)
+            .has_effect(Ef::TINKER_LASER_BLIND)
+            .assert_true();
+
+        // 100% blind causes Sven's melee attacks to deal 0 damage!
+        let m_miss = s.checkpoint();
+        s.hero(sven).attack(tinker);
+        s.advance(1.2.s());
+        s.hero(sven).hold();
+        s.observe_damage_since(m_miss, tinker)
+            .by_attack()
+            .assert_eq(0);
+
+        // Blind still active 0.3s before end, cleared 0.35s after!
+        s.advance(Duration::from_millis(blind_ms - 1600));
+        s.observe(sven)
+            .has_effect(Ef::TINKER_LASER_BLIND)
+            .assert_true();
+        s.advance(650.ms());
+        s.observe(sven)
+            .has_effect(Ef::TINKER_LASER_BLIND)
+            .assert_false();
+    }
+}
+
+#[test]
+fn laser_talents_l15l_l25r_splash_scepter_shrink_ray_dispel_linkens_lotus_and_bkb() {
+    // 1. L15L TalentSlot(2) (+50 Pure -> 350) + Kaya (+6% -> 371 Pure) + L25R TalentSlot(7) (300u AoE splash)
+    //    + Scepter Shrink Ray (-9% max HP per hit, stacks to -18%, cleared by Basic dispel)
+    //    + BKB blocks Shrink Ray & blind!
+    let (mut s, [tinker, pudge, splash_sven]) = TestServer::arena([
+        Seat::rad(HeroId::TINKER)
+            .level(25)
+            .learn(Ab::LASER, 4)
+            .scepter()
+            .item("item_kaya")
+            .item(ItemId::LINKENS_SPHERE),
+        Seat::dire(HeroId::PUDGE)
+            .east(300)
+            .level(18)
+            .item("item_black_king_bar")
+            .item(ItemId::LOTUS_ORB),
+        Seat::dire(HeroId::SVEN)
+            .east(550) // 250u from Pudge -> inside L25R 300u splash radius!
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s.hero(tinker).talent(TalentSlot(2)).talent(TalentSlot(7));
+    s.advance(100.ms());
+    // L18 Pudge STR = 25 + 17*3.0 = 76 -> max_hp = 200 + 76*20? Let's observe baseline max_hp via -9% / -18% ratio!
+    // L18 Pudge max_hp = 1720 (or 1720 + BKB 200 = 1920): 1920 * 0.91 = 1747, 1920 * 0.82 = 1574!
+    let m1 = s.checkpoint();
+    s.hero(tinker).cast_on(Ab::LASER, pudge).until_cast();
+    s.advance(100.ms());
+    // 350 * 1.06 = 371 Pure on BOTH Pudge and splash_sven!
+    s.observe_damage_since(m1, pudge)
+        .by_ability(Ab::LASER)
+        .assert_in(Interval::data(
+            "L15L+Kaya Laser deals 371 Pure on primary",
+            369..=373,
+        ));
+    s.observe_damage_since(m1, splash_sven)
+        .by_ability(Ab::LASER)
+        .assert_in(Interval::data(
+            "L25R 300u splash deals 371 Pure on nearby Sven",
+            369..=373,
+        ));
+    s.observe(pudge).max_hp.assert_in(Interval::data(
+        "1st Shrink Ray cuts L18+BKB Pudge max HP by 9% (~1747)",
+        1720..=1780,
+    ));
+
+    // 2nd Scepter Laser stacks Shrink Ray to -18% max HP (~1574); Basic dispel restores full max HP (~1920)!
+    s.hero(tinker)
+        .refresh_hero(true, true)
+        .cast_on(Ab::LASER, pudge)
+        .until_cast();
+    s.advance(100.ms());
+    s.observe(pudge).max_hp.assert_in(Interval::data(
+        "2nd Shrink Ray stacks to -18% max HP (~1574)",
+        1545..=1610,
+    ));
+    s.hero(pudge).dispel(false, false);
+    s.advance(100.ms());
+    s.observe(pudge).max_hp.assert_in(Interval::data(
+        "Basic dispel restores full max HP (~1920)",
+        1900..=1950,
+    ));
+
+    // Lotus Orb reflection is absorbed by Tinker's Linken's Sphere (0 dmg on Tinker, Linken's popped)!
+    s.hero(tinker).refresh_hero(true, true);
+    s.hero(pudge)
+        .use_item_on(ItemId::LOTUS_ORB, pudge)
+        .until_cast();
+    s.advance(100.ms());
+    let m_lot = s.checkpoint();
+    s.hero(tinker).cast_on(Ab::LASER, pudge).until_cast();
+    s.advance(200.ms());
+    s.observe_damage_since(m_lot, tinker).assert_eq(0);
+    s.observe(tinker)
+        .item(ItemId::LINKENS_SPHERE)
+        .cooldown
+        .assert_in(Interval::data(
+            "Tinker Linken's absorbs Lotus-reflected Laser",
+            4.s()..=14.s(),
+        ));
+
+    // BKB prevents Shrink Ray (and blind) from applying!
+    s.advance(6.5.s());
+    s.hero(pudge).dispel(false, false);
+    s.hero(tinker).refresh_hero(true, true);
+    s.hero(pudge).use_item("item_black_king_bar").until_cast();
+    s.advance(100.ms());
+    s.hero(tinker)
+        .try_cast_on(Ab::LASER, pudge)
+        .allow_rejected();
+    s.advance(0.6.s());
+    s.observe(pudge).max_hp.assert_in(Interval::data(
+        "BKB prevents Shrink Ray max HP reduction (~1920)",
+        1900..=1950,
+    ));
+
+    // Linken's Sphere blocks Laser completely!
+    let (mut s2, [tinker2, sven2]) = TestServer::arena([
+        Seat::rad(HeroId::TINKER).level(7).learn(Ab::LASER, 4),
+        Seat::dire(HeroId::SVEN)
+            .east(300)
+            .item(ItemId::LINKENS_SPHERE),
+    ])
+    .passive()
+    .build();
+    let m_lk = s2.checkpoint();
+    s2.hero(tinker2).cast_on(Ab::LASER, sven2).until_cast();
+    s2.advance(100.ms());
+    s2.observe_damage_since(m_lk, sven2)
+        .by_ability(Ab::LASER)
+        .assert_eq(0);
+    s2.observe(sven2)
+        .has_effect(Ef::TINKER_LASER_BLIND)
+        .assert_false();
+}

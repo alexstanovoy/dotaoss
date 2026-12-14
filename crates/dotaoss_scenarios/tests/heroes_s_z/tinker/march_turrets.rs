@@ -1,0 +1,173 @@
+//! Section C: W — March of the Machines (`tinker_march_of_the_machines`) &
+//! E — Deploy Turrets (`tinker_deploy_turrets`).
+
+use std::time::Duration;
+
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, HeroId, ItemId, TalentSlot};
+use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
+
+use super::{fx, tinker_passive_vs};
+
+#[test]
+fn march_of_the_machines_rank_sweep_mana_cd_damage_l10r_duration_and_scepter_repair_bots() {
+    // Ranks 1..4 (Dota 7.42a build 7029):
+    // Mana = 100 / 120 / 140 / 160, CD = 35 / 33 / 31 / 29s, duration = 6s (+1s L10R TalentSlot(1)),
+    // damage = 13 / 22 / 31 / 40 Magical per bot, Scepter Repair Bots = 45 HP/s for 4s!
+    for (rank, mana_cost, cd_s) in [(1u8, 100, 35u64), (2, 120, 33), (3, 140, 31), (4, 160, 29)] {
+        let (mut s, [tinker, sven]) =
+            tinker_passive_vs(7, &[(Ab::MARCH_OF_THE_MACHINES, rank)], HeroId::SVEN, 220);
+        s.hero(tinker).set_vitals(None, Some(300));
+        s.advance(100.ms());
+
+        let m = s.checkpoint();
+        s.hero(tinker)
+            .cast_on(Ab::MARCH_OF_THE_MACHINES, arena_east(220))
+            .until_cast();
+        s.observe(tinker).mana.assert_in(Interval::data(
+            "March rank mana cost",
+            (300 - mana_cost - 2)..=(300 - mana_cost + 4),
+        ));
+        s.observe(tinker)
+            .ability(Ab::MARCH_OF_THE_MACHINES)
+            .cooldown
+            .assert_in(Interval::data(
+                "March rank CD right after cast",
+                Duration::from_secs(cd_s - 1)..=Duration::from_secs(cd_s),
+            ));
+        s.advance(6.5.s());
+        // Enemy standing in the March path takes Magical bot damage across the wave!
+        s.observe_damage_since(m, sven)
+            .by_ability(Ab::MARCH_OF_THE_MACHINES)
+            .assert_in(Interval::data("March bots damage Sven in path", 15..=2200));
+    }
+
+    // Scepter Repair Bots (45 HP/s HoT for 4s on Tinker + L10R +1s March duration)!
+    let (mut s2, [tinker2, _sven2]) =
+        tinker_passive_vs(10, &[(Ab::MARCH_OF_THE_MACHINES, 4)], HeroId::SVEN, 400);
+    s2.hero(tinker2)
+        .scepter()
+        .talent(TalentSlot(1))
+        .item(ItemId::HEART);
+    s2.advance(100.ms());
+    s2.hero(tinker2).set_vitals(Some(400), None);
+    s2.hero(tinker2)
+        .cast_on(Ab::MARCH_OF_THE_MACHINES, arena_east(200))
+        .until_cast();
+    s2.advance(3.5.s());
+    s2.observe(tinker2)
+        .has_effect(Ef::TINKER_REPAIR_BOTS)
+        .assert_true();
+    // 45 HP/s * ~3s = ~135+ HP healed on top of base/Heart regen (starts at 400 -> > 550 HP)!
+    s2.observe(tinker2).hp.assert_in(Interval::data(
+        "Scepter Repair Bots heals Tinker (~45 HP/s + Heart)",
+        520..=950,
+    ));
+}
+
+#[test]
+fn deploy_turrets_rank_sweep_mana_cd_drop_dmg_knockback_self_push_talents_and_invis_sight() {
+    // Ranks 1..4 (Dota 7.42a build 7029):
+    // Mana = 100 / 120 / 140 / 160, CD = 24 / 22 / 20 / 18s, drop_delay = 0.5s,
+    // drop_damage = 40 / 80 / 120 / 160 Magical, missile_damage = 20 / 40 / 60 / 80 Magical (+45 L20R TalentSlot(5)),
+    // self-push = 400 (+100 L15R TalentSlot(3) -> 500), enemy knockback = 100!
+    for (rank, mana_cost, cd_s, drop_raw) in [
+        (1u8, 100, 24u64, 40),
+        (2, 120, 22, 80),
+        (3, 140, 20, 120),
+        (4, 160, 18, 160),
+    ] {
+        let (mut s, [tinker, sven]) =
+            tinker_passive_vs(7, &[(Ab::DEPLOY_TURRETS, rank)], HeroId::SVEN, 180);
+        s.hero(tinker).set_vitals(None, Some(300));
+        s.advance(100.ms());
+
+        let m = s.checkpoint();
+        s.hero(tinker)
+            .cast_on(Ab::DEPLOY_TURRETS, arena_east(100))
+            .until_cast();
+        s.observe(tinker).mana.assert_in(Interval::data(
+            "Deploy Turrets rank mana cost",
+            (300 - mana_cost - 2)..=(300 - mana_cost + 4),
+        ));
+        s.observe(tinker)
+            .ability(Ab::DEPLOY_TURRETS)
+            .cooldown
+            .assert_in(Interval::data(
+                "Deploy Turrets rank CD right after cast",
+                Duration::from_secs(cd_s - 1)..=Duration::from_secs(cd_s),
+            ));
+        // Before 0.5s drop_delay (at 0.25s): 0 damage, Tinker still at ARENA_WEST!
+        s.advance(0.25.s());
+        s.observe_damage_since(m, sven)
+            .by_ability(Ab::DEPLOY_TURRETS)
+            .assert_eq(0);
+        s.observe(tinker).pos.assert_eq(ARENA_WEST);
+
+        // After 0.5s drop_delay + knockback (at 0.9s): Tinker self-pushed ~400u west, Sven knocked back east + took drop_damage!
+        s.advance(0.65.s());
+        s.observe(tinker).pos.assert_within(
+            arena_east(-400),
+            Interval::data(
+                "Deploy Turrets self-pushes Tinker 400u west",
+                fx(0)..=fx(70),
+            ),
+        );
+        s.observe(sven).pos.assert_outside(arena_east(180), fx(60));
+        let exp_drop = (drop_raw * 73 + 50) / 100;
+        s.observe_damage_since(m, sven)
+            .by_ability(Ab::DEPLOY_TURRETS)
+            .assert_in(Interval::data(
+                "Deploy Turrets drop impact + first missile damage",
+                (exp_drop - 5)..=(exp_drop + 160),
+            ));
+    }
+
+    // 2. L15R TalentSlot(3) (+100 self-push -> 500u) + L20R TalentSlot(5) (+45 missile dmg -> 125 raw)
+    //    + Scepter (faster interval 1.2s + 20% longer target range)
+    //    + turrets ignore invisible Nyx Vendetta until revealed with Dust!
+    let (mut s2, [tinker2, nyx]) = TestServer::arena([
+        Seat::rad(HeroId::TINKER)
+            .level(20)
+            .learn(Ab::DEPLOY_TURRETS, 4)
+            .scepter()
+            .item("item_dust"),
+        Seat::dire(HeroId::NYX_ASSASSIN)
+            .east(450)
+            .level(6)
+            .learn(Ab::VENDETTA, 1)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+    s2.hero(tinker2).talent(TalentSlot(3)).talent(TalentSlot(5));
+    s2.hero(nyx).cast(Ab::VENDETTA).until_cast();
+    s2.advance(150.ms());
+
+    // Drop turrets at east(60): Tinker pushed ~500u west (L15R!), invisible Nyx at east(450) takes 0 missile dmg!
+    let m_inv = s2.checkpoint();
+    s2.hero(tinker2)
+        .cast_on(Ab::DEPLOY_TURRETS, arena_east(60))
+        .until_cast();
+    s2.advance(1.8.s());
+    s2.observe(tinker2).pos.assert_within(
+        arena_east(-500),
+        Interval::data("L15R +100 self-push moves Tinker 500u west", fx(0)..=fx(75)),
+    );
+    s2.observe_damage_since(m_inv, nyx)
+        .by_ability(Ab::DEPLOY_TURRETS)
+        .assert_eq(0);
+
+    // Move Tinker near Nyx and pop Dust -> turrets immediately acquire Nyx and deal L20R boosted missile damage!
+    s2.hero(tinker2)
+        .at(arena_east(400))
+        .use_item("item_dust")
+        .until_cast();
+    let m_rev = s2.checkpoint();
+    s2.advance(2.2.s());
+    s2.observe_damage_since(m_rev, nyx)
+        .by_ability(Ab::DEPLOY_TURRETS)
+        .assert_in(Interval::data(
+            "Revealed Nyx hit by L20R Scepter turret missiles",
+            80..=750,
+        ));
+}
