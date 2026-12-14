@@ -60,7 +60,7 @@ fn thundergods_wrath_hits_all_enemy_heroes_globally() {
     s.hero(z).cast(Ab::THUNDERGODS_WRATH).until_damage_on(foe2);
     s.observe_damage_since(mark, ld)
         .by_ability(Ab::THUNDERGODS_WRATH)
-        .assert_gt(350);
+        .assert_eq(416);
     s.observe_damage_since(mark, foe2)
         .by_ability(Ab::THUNDERGODS_WRATH)
         .assert_in(Interval::data("575 * 0.73 = 419.75", 419..=420));
@@ -114,7 +114,7 @@ fn thundergods_wrath_reveals_and_damages_invisible_heroes() {
     s.hero(z).cast(Ab::THUNDERGODS_WRATH).until_damage_on(pudge);
     s.observe_damage_since(mark, riki)
         .by_ability(Ab::THUNDERGODS_WRATH)
-        .assert_gt(400);
+        .assert_eq(464);
     s.observe_damage_since(mark, pudge)
         .by_ability(Ab::THUNDERGODS_WRATH)
         .assert_in(Interval::data("640 * 0.73 = 467.2", 467..=468));

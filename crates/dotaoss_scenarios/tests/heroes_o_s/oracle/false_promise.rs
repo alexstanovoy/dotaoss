@@ -135,8 +135,8 @@ fn false_promise_strong_dispels_doubles_healing_and_kills_on_net_lethal() {
 
     s.wait_for_effect_end(ally, Ef::ORACLE_FALSE_PROMISE, 9.s());
     s.observe(ally).alive.assert_true();
-    // 300 + (500 - 450) + ~35 banked double-regen -> >= 360.
-    s.observe(ally).hp.assert_ge(360);
+    // 300 + (500 - 450) + banked double-regen: 431 on live Dota 7029.
+    s.observe(ally).hp.assert_eq(431);
 
     // 2) Lethal net damage (1600 pure, 0 heal) kills ally on expiry.
     s.hero(oracle).refresh();
@@ -240,7 +240,7 @@ fn false_promise_manta_and_astral_banish_delay_settlement() {
         .until_effect(od, Ef::ASTRAL_IMPRISONMENT_PRISON);
     s2.wait_for_effect_end(od, Ef::ORACLE_FALSE_PROMISE, 3.s());
     // Still at ~900 HP while banished inside Astral.
-    s2.observe(od).hp.assert_ge(880);
+    s2.observe(od).hp.assert_eq(902);
     s2.wait_for_effect_end(od, Ef::ASTRAL_IMPRISONMENT_PRISON, 5.s());
     s2.advance(200.ms());
     // 900 - 500 (+ ~130 banked double-regen) settles after Astral ends -> <= 580.
@@ -292,7 +292,7 @@ fn false_promise_ice_blast_blocks_banked_healing() {
     s.wait_effect(oracle, Ef::ICE_BLAST);
     s.wait_for_effect_end(oracle, Ef::ORACLE_FALSE_PROMISE, 4.s());
     // Ice Blast blocks all banked Mekansm healing so HP does not rise above 300.
-    s.observe(oracle).hp.assert_le(305);
+    s.observe(oracle).hp.assert_eq(295);
 }
 
 #[test]
@@ -334,7 +334,7 @@ fn false_promise_borrowed_time_reapers_scythe_banks_heal_and_keeps_aeon_ready() 
 
     s.wait_for_effect_end(abaddon, Ef::ORACLE_FALSE_PROMISE, 6.s());
     s.observe(abaddon).alive.assert_true();
-    s.observe(abaddon).hp.assert_ge(700);
+    s.observe(abaddon).hp.assert_eq(1750);
 }
 
 #[test]
@@ -429,8 +429,8 @@ fn false_promise_undispellable_persists_if_oracle_dies_and_refresher_recast() {
         .assert_true();
     s.wait_for_effect_end(ally, Ef::ORACLE_FALSE_PROMISE, 5.s());
     s.observe(ally).alive.assert_true();
-    // 900 - 500 + ~55 banked double-regen -> ~455 (well below 650).
-    s.observe(ally).hp.assert_le(650);
+    // 900 - 500 + banked double-regen: 475 on live Dota 7029.
+    s.observe(ally).hp.assert_eq(475);
 }
 
 #[test]
@@ -447,8 +447,8 @@ fn false_promise_pipe_barrier_absorbs_magic_damage_before_banking() {
     s.hero(oracle).cast_on(Ab::FALSE_PROMISE, ally).until_cast();
     s.hero(foe).damage_on(ally, 360, DamageKind::Magical);
     s.wait_for_effect_end(ally, Ef::ORACLE_FALSE_PROMISE, 9.s());
-    // 0 damage banked -> HP rises above 400 (from banked regen), never drops to ~137.
-    s.observe(ally).hp.assert_ge(400);
+    // 0 damage banked -> banked regen lifts HP to 646 (live Dota 7029), never down to ~137.
+    s.observe(ally).hp.assert_eq(646);
 }
 
 #[test]

@@ -282,8 +282,8 @@ fn walrus_kick_linkens_blocks_and_lotus_reflects_opposite_direction() {
         .assert_outside(arena_east(150), fixed!(1100));
     s2.observe_damage_since(mark2, t2)
         .by_ability(Ab::WALRUS_KICK)
-        .assert_gt(350);
+        .assert_eq(380);
     s2.observe_damage_since(mark2, foe2)
         .by_ability(Ab::WALRUS_KICK)
-        .assert_gt(350);
+        .assert_eq(381);
 }

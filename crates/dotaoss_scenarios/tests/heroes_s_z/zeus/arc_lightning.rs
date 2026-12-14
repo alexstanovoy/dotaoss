@@ -250,7 +250,7 @@ fn arc_lightning_lotus_reflects_back_and_bounces_to_zeus_ally() {
     s.advance(0.6.s());
     s.observe_damage_since(mark, z)
         .by_ability(Ab::ARC_LIGHTNING)
-        .assert_gt(100);
+        .assert_eq(123);
     s.observe_damage_since(mark, ally)
         .by_ability(Ab::ARC_LIGHTNING)
         .assert_in(Interval::data("180 * 0.73 = 131.4", 131..=132));

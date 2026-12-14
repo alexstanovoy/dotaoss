@@ -66,6 +66,8 @@ fn rain_of_destiny_heals_allies_damages_enemies_and_shifts_heal_amp() {
     s.wait_effect(ally, Ef::ORACLE_RAIN_OF_DESTINY);
     s.wait_effect(foe, Ef::ORACLE_RAIN_OF_DESTINY);
     s.advance(1500.ms());
+    // Loose: Dota 7029 ticks once more (ally 273, foe 44; dotaoss 245, 22), the pv3 RED
+    // `rain_of_destiny_ticks_immediately_on_cast_and_deals_eleven_ticks`.
     s.observe(ally).hp.assert_ge(230);
     s.observe_damage_since(foe_mark, foe)
         .by_ability(Ab::RAIN_OF_DESTINY)
@@ -145,6 +147,7 @@ fn rain_of_destiny_bkb_ally_receives_aura_and_heal() {
         .has_effect(Ef::ORACLE_RAIN_OF_DESTINY)
         .assert_true();
     // 200 + at least 1 heal tick (~34.5) + regen -> >= 235 (without Rain heal, only ~204 regen).
+    // Loose: Dota 7029 shows 271 (one more tick) vs dotaoss 237, the cast-time-tick pv3 RED.
     s.observe(ally).hp.assert_ge(235);
 }
 
@@ -175,7 +178,7 @@ fn rain_of_destiny_bkb_enemy_takes_reduced_damage_and_cast_range_and_death_persi
     s.advance(2500.ms());
     s.observe_damage_since(after_death, foe)
         .by_ability(Ab::RAIN_OF_DESTINY)
-        .assert_ge(15);
+        .assert_eq(27);
 
     // 3) Out of cast range (800 > 650) while rooted fails.
     let (mut s2, [oracle2, _]) = duel(oracle_base(10).shard(), lina_foe(600));

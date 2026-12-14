@@ -89,7 +89,10 @@ fn nimbus_inherits_l20_ministun_static_field_and_bolt_level_up_mid_cloud() {
         .assert_in(Interval::data("R1: 140 * 0.73 = 102.2", 102..=103));
     s.observe_damage_since(mark1, foe)
         .by_ability(Ab::STATIC_FIELD)
-        .assert_gt(40);
+        .assert_in(Interval::data(
+            "cast-time strike reads HP before its bolt: 4.45% * 1700 * 0.73 = 55.22 (Dota 7029: 56)",
+            55..=56,
+        ));
     s.advance(250.ms()); // t=0.55s > 0.35s base ministun -> proves L20L inherited!
     s.observe(foe).stunned.assert_true();
 

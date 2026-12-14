@@ -209,7 +209,7 @@ fn heavenly_jump_disabled_by_root_and_leash_and_does_not_disjoint_projectiles() 
     s.wait_for_damage_on(z, z, 3.s());
     s.observe_damage_since(mark, z)
         .by_ability(Ab::MAGIC_MISSILE)
-        .assert_gt(200);
+        .assert_eq(232);
     s.observe(z).stunned.assert_true();
 
     // Leash (Slark Pounce) disables Heavenly Jump too.

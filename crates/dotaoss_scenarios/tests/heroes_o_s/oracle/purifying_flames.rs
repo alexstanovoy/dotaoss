@@ -130,12 +130,15 @@ fn purifying_flames_non_lethal_on_ally_and_lethal_on_enemy() {
         .cast_on(Ab::PURIFYING_FLAMES, ally)
         .until_cast();
     s.observe(ally).alive.assert_true();
-    s.observe(ally).hp.assert_ge(1);
+    s.observe(ally).hp.assert_eq(1);
     s.observe(ally)
         .has_effect(Ef::ORACLE_PURIFYING_FLAMES)
         .assert_true();
     s.advance(4.s());
-    s.observe(ally).hp.assert_ge(160);
+    // 1 + 4.5 per HoT tick + ~12 regen; Dota's tick phase admits tick 40 or not (189 / 194).
+    s.observe(ally)
+        .hp
+        .assert_in(Interval::data("1 + 39-40 HoT ticks + regen", 188..=194));
 
     // Low-HP enemy dies immediately to Purifying Flames.
     s.hero(oracle).refresh();
@@ -381,7 +384,7 @@ fn purifying_flames_linkens_lotus_range_and_negative_controls() {
         .until_cast();
     s.observe_damage_since(m_ref, oracle)
         .by_ability(Ab::PURIFYING_FLAMES)
-        .assert_ge(200);
+        .assert_eq(244);
     s.observe(oracle)
         .has_effect(Ef::ORACLE_PURIFYING_FLAMES)
         .assert_true();

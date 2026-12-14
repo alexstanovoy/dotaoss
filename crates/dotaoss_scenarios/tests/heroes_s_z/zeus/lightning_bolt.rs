@@ -111,7 +111,7 @@ fn lightning_bolt_unit_cast_triggers_linkens_and_lotus() {
         .assert_eq(0);
     s.observe_damage_since(mark, z)
         .by_ability(Ab::LIGHTNING_BOLT)
-        .assert_gt(200);
+        .assert_eq(260);
     s.observe(z).stunned.assert_true();
 }
 
@@ -140,7 +140,7 @@ fn lightning_bolt_ground_cast_snapping_to_hero_triggers_linkens_and_lotus() {
         .assert_eq(0);
     s.observe_damage_since(mark, z)
         .by_ability(Ab::LIGHTNING_BOLT)
-        .assert_gt(200);
+        .assert_eq(260);
 }
 
 #[test]

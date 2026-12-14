@@ -260,7 +260,7 @@ fn fortunes_end_basic_dispels_enemy_buffs_allied_debuffs_and_splashes_from_ally(
     s.observe(foe).ethereal.assert_false();
     s.observe_damage_since(mark, foe)
         .by_ability(Ab::FORTUNES_END)
-        .assert_ge(180);
+        .assert_eq(198);
 
     // 2) Cast on ally next to enemy: Basic Dispels Void from ally (0 ally dmg) AND splashes onto enemy.
     s.advance(1.s());
@@ -283,7 +283,7 @@ fn fortunes_end_basic_dispels_enemy_buffs_allied_debuffs_and_splashes_from_ally(
     s.observe(ally).rooted.assert_false();
     s.observe_damage_since(foe_mark, foe)
         .by_ability(Ab::FORTUNES_END)
-        .assert_ge(180);
+        .assert_eq(198);
     s.observe(foe).rooted.assert_true();
 }
 

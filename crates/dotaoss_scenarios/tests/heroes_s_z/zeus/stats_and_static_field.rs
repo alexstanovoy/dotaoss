@@ -251,9 +251,11 @@ fn static_field_does_not_proc_on_item_casts() {
     );
     let mark = s.checkpoint();
     s.hero(z).use_item_on("item_dagon", foe).until_cast();
+    // Dota may not show the Dagon damage on the cast frame itself (read 0 once, 292 otherwise).
+    s.advance(100.ms());
     s.observe_damage_since(mark, foe)
         .by_item("item_dagon")
-        .assert_gt(200);
+        .assert_eq(292);
     s.observe_damage_since(mark, foe)
         .by_ability(Ab::STATIC_FIELD)
         .assert_eq(0);
