@@ -1,10 +1,7 @@
 //! Working out who sees what.
 
-use std::hash::BuildHasher;
-
 use dotaoss_core::{CellGrid, ModifierKind, SightBlock, SightCone, kind_def, rules};
 use dotaoss_proto::{Fixed, SlotId, Target, Team, UnitKind, Vec2};
-use rustc_hash::FxBuildHasher;
 
 use crate::engine::{Fnv, Specimen, StateHash};
 use crate::game::{
@@ -152,11 +149,26 @@ pub struct SightScratch {
 
 /// Visibility clips depend on exact endpoints. Range, detection and hiding
 /// can change while a line stays the same and are checked on every pass.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 struct SightLine {
     from: Vec2,
     to: Vec2,
     tier: u8,
+}
+
+impl SightLine {
+    #[inline]
+    const fn slot(self, mask: usize) -> usize {
+        let mut mixed = (self.from.x.raw as u32 as u64) | ((self.from.y.raw as u32 as u64) << 32);
+        mixed = mixed.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        mixed ^= (self.to.x.raw as u32 as u64) | ((self.to.y.raw as u32 as u64) << 32);
+        mixed = mixed.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        mixed ^= self.tier as u64;
+        mixed ^= mixed >> 30;
+        mixed = mixed.wrapping_mul(0x94D0_49BB_1331_11EB);
+        mixed ^= mixed >> 27;
+        ((mixed as u32) as usize) & mask
+    }
 }
 
 #[derive(Clone, Default)]
@@ -191,7 +203,7 @@ impl SightLines {
             to,
             tier: viewer.tier,
         };
-        let index = FxBuildHasher.hash_one(line) as usize & (Self::CAPACITY - 1);
+        let index = line.slot(Self::CAPACITY - 1);
         let slot = &mut self.entries[index];
         if let Some((cached, clear)) = *slot
             && cached == line

@@ -13,7 +13,9 @@ pub(crate) struct SideEventsScratch {
     runs: Vec<core::ops::Range<usize>>,
 }
 
-/// Like [`write_side_view`], reusing `workshop` storage in place when provided.
+/// What one side sees of the world, in its own names, with the order delays it is told,
+/// written over an earlier view's storage. `handles` must have learned the world's
+/// disguises ([`Handles::learn_disguises`]), once a tick for every side told of it.
 pub(crate) fn write_side_view_into(
     world: &World,
     line: &DelayLine,
@@ -31,27 +33,6 @@ pub(crate) fn write_side_view_into(
     world.project_into(Some(team), view, scratch, workshop);
     view.order_delays.extend(line.delay_views(Some(team)));
     handles.tell_view_as_learned(world, view);
-}
-
-/// What one side sees of the world, in its own names, with the order delays it is told,
-/// written over an earlier view's storage. `handles` must have learned the world's
-/// disguises ([`Handles::learn_disguises`]), once a tick for every side told of it.
-pub fn write_side_view(
-    world: &World,
-    line: &DelayLine,
-    handles: &mut Handles,
-    team: Team,
-    view: &mut WorldView,
-    scratch: &mut ProjectScratch,
-    observe_castability: bool,
-) -> Option<WorkshopCastabilityView> {
-    let mut workshop = observe_castability.then(|| WorkshopCastabilityView {
-        tick: world.tick,
-        team,
-        units: Vec::new(),
-    });
-    write_side_view_into(world, line, handles, team, view, scratch, workshop.as_mut());
-    workshop.filter(|workshop| !workshop.units.is_empty())
 }
 
 /// The orders of one seat taken on a tick, written into `out` in the names of the side shown them.
@@ -107,19 +88,6 @@ pub(crate) fn side_events_into(
             _ => unreachable!("a run holds level ups alone"),
         });
     }
-}
-
-/// The events one side is told of on a tick, in its own names.
-pub fn side_events(
-    events: &[Event],
-    handles: &mut Handles,
-    team: Team,
-    tick: u32,
-) -> Vec<EventKind> {
-    let mut scratch = SideEventsScratch::default();
-    let mut out = Vec::new();
-    side_events_into(events, handles, team, tick, &mut scratch, &mut out);
-    out
 }
 
 /// Clears physical handles on `EventKind::Died` and `EventKind::ItemProc` for any body in an

@@ -23,7 +23,6 @@ dotaoss_core = { workspace = true }
 dotaoss_derive = { workspace = true }
 dotaoss_proto = { workspace = true }
 rand_chacha = { version = "=0.10.0", default-features = false }
-rustc-hash = { version = "2.1.3", default-features = false, features = ["std"] }
 
 [dev-dependencies]
 criterion = { workspace = true }

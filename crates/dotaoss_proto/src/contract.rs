@@ -741,8 +741,8 @@
 //! after the welcome compressed). From then on the server sends
 //! everything but chat as [`ServerMsg::Compressed`] parts: one DEFLATE
 //! stream (RFC 1951, raw, its 32 KiB window) per connection whose bytes are
-//! the frames the connection would carry plainly, flushed after each message
-//! or tick, so every part ends on a frame's end and unpacks at once. Chat
+//! the frames the connection would carry plainly, flushed after each wire
+//! frame, so every part carries one whole frame and unpacks at once. Chat
 //! ([`ServerMsg::Heard`]) is never compressed: a line an enemy chose must not
 //! share a window with a side's own state, or the size of what follows
 //! would tell whether it guessed some of it. A client refuses a part that

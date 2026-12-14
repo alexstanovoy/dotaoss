@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import tomllib
 
 ROOT = Path(__file__).resolve().parents[1]
 PREFIX = "dotaoss_"
@@ -24,7 +25,7 @@ NORMAL = {
     "client": {"core", "proto", "wire", "replay"},
     "bot": {"client", "core", "proto"},
     "lua": {"bot", "client", "core", "proto"},
-    "gym": {"bot", "client", "world", "proto"},
+    "gym": {"bot", "client", "core", "world", "proto"},
     "dem_convert": {"core", "proto", "replay"},
     "radovid": {"client", "core", "proto"},
     "testkit": {"world", "core", "proto", "client", "replay", "server", "wire"},
@@ -38,7 +39,7 @@ OPTIONAL_NORMAL = {
 DEV = {"scenarios": {"testkit"}, "gym": {"lua"}, "server": {"wire"}}
 # Remove each exception with the corresponding migration wave; stale entries fail the check.
 LEGACY = {
-    "gym": {"core", "replay"},
+    "gym": {"replay"},
 }
 LEGACY_DEV = {
     "scenarios": {"client", "core", "proto", "replay"},
@@ -239,6 +240,53 @@ def cargo(*args: str) -> str:
     return subprocess.check_output(["cargo", *args, "--locked", "--offline"], cwd=ROOT, text=True, timeout=60)
 
 
+def fuzz_unstable_violations(label: str, manifest: dict) -> list[str]:
+    """Ensure standalone fuzz manifests never enable `dotaoss_world/unstable`."""
+    world_pkg = PREFIX + "world"
+    dep_tables = []
+    for section in ("dependencies", "dev-dependencies", "build-dependencies"):
+        if isinstance(manifest.get(section), dict):
+            dep_tables.append(manifest[section])
+    for target_cfg in manifest.get("target", {}).values():
+        if not isinstance(target_cfg, dict):
+            continue
+        for section in ("dependencies", "dev-dependencies", "build-dependencies"):
+            if isinstance(target_cfg.get(section), dict):
+                dep_tables.append(target_cfg[section])
+
+    problems = []
+    aliases = set()
+    for table in dep_tables:
+        for alias, spec in sorted(table.items()):
+            if not isinstance(spec, dict):
+                continue
+            pkg = spec.get("package", alias)
+            if pkg != world_pkg:
+                continue
+            aliases.add(alias)
+            if "unstable" in spec.get("features", ()):
+                problems.append(f"{label} -> {world_pkg} enables forbidden unstable feature")
+    forwarded = {f"{alias}/unstable" for alias in aliases} | {f"{alias}?/unstable" for alias in aliases}
+    if forwarded:
+        for items in manifest.get("features", {}).values():
+            if isinstance(items, list) and forwarded.intersection(items):
+                problems.append(f"{label} -> {world_pkg} enables forbidden unstable feature")
+                break
+    return problems
+
+
+def check_fuzz_manifests(root: Path = ROOT) -> list[str]:
+    problems = []
+    candidates = [root / "fuzz" / "Cargo.toml", *sorted((root / "crates").glob("*/fuzz/Cargo.toml"))]
+    for path in candidates:
+        if not path.is_file():
+            continue
+        label = path.relative_to(root).as_posix()
+        manifest = tomllib.loads(path.read_text(encoding="utf-8"))
+        problems.extend(fuzz_unstable_violations(label, manifest))
+    return problems
+
+
 def check() -> list[str]:
     packages = json.loads(cargo("metadata", "--format-version", "1", "--no-deps"))["packages"]
     problems = []
@@ -260,6 +308,7 @@ def check() -> list[str]:
                 for bad in sorted(violations(root, features, dependencies)):
                     problems.append(f"{name} {target or 'native'} {' '.join(args) or 'default'}: {bad}")
     problems.extend(stale_legacy(packages))
+    problems.extend(check_fuzz_manifests())
     return problems
 
 

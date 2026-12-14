@@ -1,5 +1,7 @@
 //! Quantization of black-box measurements shared by the E2E suites.
 
+#![forbid(unsafe_code)]
+
 use std::time::Duration;
 
 /// Recover an integral interval between observations on the 30 Hz grid. Each endpoint

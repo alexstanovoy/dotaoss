@@ -504,7 +504,18 @@ impl Match {
         cfg.validate().map_err(SetupError::Config)?;
         let kits = crate::game::apply_auto_ability_draft(cfg)
             .map_err(|msg| SetupError::AbilityDraft(msg.to_owned()))?;
-        let world = World::new_ability_draft(cfg, &kits).map_err(SetupError::Config)?;
+        Self::from_ability_draft_kits(cfg, &kits, delays, chat)
+    }
+
+    /// Construct an Ability Draft match from an explicit [`MatchConfig`] and drafted kits.
+    pub(crate) fn from_ability_draft_kits(
+        cfg: &MatchConfig,
+        kits: &[DraftedKit],
+        delays: &[OrderDelay],
+        chat: SeatChat,
+    ) -> Result<Self, SetupError> {
+        cfg.validate().map_err(SetupError::Config)?;
+        let world = World::new_ability_draft(cfg, kits).map_err(SetupError::Config)?;
         Self::from_parts(cfg, world, delays, chat)
     }
 
@@ -601,6 +612,12 @@ impl Match {
         &self.recorded_slot_orders
     }
 
+    /// Raw authoritative commands released on the most recent [`Self::step`].
+    #[inline]
+    pub(crate) fn last_commands(&self) -> &[Command] {
+        &self.recorded_cmds
+    }
+
     /// Orders refused during the most recent [`Self::step`].
     #[inline]
     pub fn last_refused(&self) -> &[RefusedOrder] {
@@ -689,10 +706,12 @@ impl Match {
 
     /// Look up the team of a seated slot.
     pub fn seat_team(&self, seat: SlotId) -> Option<Team> {
-        self.seats
-            .iter()
-            .find(|&&(slot, _)| slot == seat)
-            .map(|&(_, team)| team)
+        self.world.seat(seat).map(|held| held.team).or_else(|| {
+            self.seats
+                .iter()
+                .find(|&&(slot, _)| slot == seat)
+                .map(|&(_, team)| team)
+        })
     }
 
     /// Whether `seat` is an occupied seat in this match.
@@ -978,10 +997,16 @@ impl Match {
                     &mut self.side_events_scratch,
                     &mut record.events,
                 );
+                let world = &self.world;
                 let seats = &self.seats;
                 side_orders_into(
                     &self.recorded_slot_orders,
-                    |slot| seats.iter().find(|&&(s, _)| s == slot).map(|&(_, t)| t),
+                    |slot| {
+                        world
+                            .seat(slot)
+                            .map(|held| held.team)
+                            .or_else(|| seats.iter().find(|&&(s, _)| s == slot).map(|&(_, t)| t))
+                    },
                     (&mut self.handles, team.team()),
                     tick,
                     &mut record.orders,
@@ -995,6 +1020,150 @@ impl Match {
             has_cast.then_some(&self.castability[idx]),
             has_cast.then_some(&self.raw_castability[idx]),
         )
+    }
+
+    /// Swap a recycled `WorldView` buffer into `team`'s active `SideRecord` slot before
+    /// projecting, invalidating that side's cached tick so the next projection writes into it.
+    pub(crate) fn replace_side_view(&mut self, team: Side, view: WorldView) {
+        let idx = team.index();
+        if let Some(record) = Arc::get_mut(&mut self.sides[idx]) {
+            record.view = view;
+        } else {
+            let mut fresh = SideRecord::empty(self.pool_owner, team.team());
+            fresh.view = view;
+            self.sides[idx] = Arc::new(fresh);
+        }
+        self.side_ticks[idx] = None;
+        self.castability_ticks[idx] = None;
+    }
+
+    /// Move the projected `WorldView` out of `team`'s active `SideRecord` slot without cloning,
+    /// invalidating that side's cache so any later `side()` call projects afresh.
+    pub(crate) fn take_side_view(&mut self, team: Side) -> WorldView {
+        let idx = team.index();
+        self.side_ticks[idx] = None;
+        if let Some(record) = Arc::get_mut(&mut self.sides[idx]) {
+            core::mem::take(&mut record.view)
+        } else {
+            self.sides[idx].view.clone()
+        }
+    }
+
+    /// Project only `team`'s view (and optional castability) without running event/order handle
+    /// renaming — used by [`crate::local::LocalMatch::restate`] after out-of-band world edits.
+    pub(crate) fn project_side_view_only(
+        &mut self,
+        team: Side,
+        mut view: WorldView,
+    ) -> (WorldView, Option<WorkshopCastabilityView>) {
+        let idx = team.index();
+        if !prepare_recycled_view(&mut view) {
+            view = WorldView::default();
+        }
+        write_side_view_into(
+            &self.world,
+            &self.line,
+            &mut self.handles,
+            team.team(),
+            &mut view,
+            &mut self.projection,
+            Some(&mut self.raw_castability[idx]),
+        );
+        let workshop = (!self.raw_castability[idx].units.is_empty()).then(|| {
+            let mut local = self.raw_castability[idx].clone();
+            local.remap(|id| self.handles.name_of(team.team(), id));
+            local
+        });
+        (view, workshop)
+    }
+
+    /// Project a non-playable team (`Team::Neutral` / `Team::Demo`) view and optional events.
+    pub(crate) fn project_other_team(
+        &mut self,
+        team: Team,
+        with_events: bool,
+    ) -> (WorldView, Vec<EventKind>) {
+        let mut view = WorldView::default();
+        write_side_view_into(
+            &self.world,
+            &self.line,
+            &mut self.handles,
+            team,
+            &mut view,
+            &mut self.projection,
+            None,
+        );
+        let mut events = Vec::new();
+        if with_events {
+            side_events_into(
+                &self.events,
+                &mut self.handles,
+                team,
+                self.world.tick,
+                &mut self.side_events_scratch,
+                &mut events,
+            );
+        }
+        (view, events)
+    }
+
+    /// Re-learn disguises and invalidate cached tick projections after external world mutation.
+    pub(crate) fn invalidate_projections(&mut self) {
+        self.handles.learn_disguises(&self.world);
+        self.spectator_tick = None;
+        self.side_ticks = [None, None];
+        self.castability_ticks = [None, None];
+    }
+
+    /// Side-projected handle `team` knows authoritative `world_id` by, once told of it.
+    pub(crate) fn handle_of_wire(&self, team: Team, world_id: EntityId) -> Option<EntityId> {
+        self.handles.name_of(team, world_id)
+    }
+
+    /// Authoritative wire [`EntityId`] named by `team`'s projected `handle`, while it still stands.
+    pub(crate) fn wire_named(&self, team: Team, handle: EntityId) -> Option<EntityId> {
+        let order = Order::Move {
+            target: dotaoss_proto::Target::None,
+        };
+        let (named, _) = self.handles.heard(team, Some(handle), order);
+        self.world.of_wire(named?).map(crate::game::wire_id)
+    }
+
+    /// Authoritative [`crate::game::Entity`] named by `team`'s projected `handle`, while it stands.
+    #[cfg(any(test, feature = "unstable"))]
+    pub(crate) fn entity_named(&self, team: Team, handle: EntityId) -> Option<crate::game::Entity> {
+        let order = Order::Move {
+            target: dotaoss_proto::Target::None,
+        };
+        let (named, _) = self.handles.heard(team, Some(handle), order);
+        self.world.of_wire(named?)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn pooled_units(&self) -> usize {
+        self.projection.pooled_units()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn give_and_advance_for_test(&mut self, cmd: Command, seen: u32) {
+        self.line
+            .give(&self.world, cmd, Some(seen))
+            .expect("admitted test command");
+        self.refused.clear();
+        self.line.advance_into(
+            &mut self.world,
+            &mut self.refused,
+            &mut self.released,
+            &mut self.recorded_cmds,
+            &mut self.events,
+        );
+        self.recorded_slot_orders.clear();
+        self.recorded_slot_orders
+            .extend(self.recorded_cmds.iter().map(Command::told));
+        self.handles.learn_disguises(&self.world);
+        self.spectator_tick = None;
+        self.side_ticks = [None, None];
+        self.castability_ticks = [None, None];
     }
 
     /// Return a cloned `Arc<SideRecord>` so future [`Self::side`] calls reuse its buffers.

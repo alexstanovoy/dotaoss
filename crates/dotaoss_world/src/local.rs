@@ -9,18 +9,15 @@ use core::fmt;
 use std::sync::Arc;
 
 use dotaoss_proto::{
-    EventKind, Heard, Line, OutgoingOrder, ReplayRecord, ServerMsg, SlotId, Speaker, Team,
-    WorkshopCastabilityView, WorldView,
+    EventKind, Heard, Line, OutgoingOrder, PauseView, RejectReason, ReplayRecord, ServerMsg,
+    SlotId, Speaker, Team, Tick, WorkshopCastabilityView, WorldView,
 };
 
-use crate::chat::{SeatChat, SeatRates};
+use crate::chat::SeatChat;
+use crate::game::{Command, Event, MatchConfig, OrderDelay, prepare_recycled_view};
 #[cfg(any(test, feature = "unstable"))]
-use crate::game::Entity;
-use crate::game::perspective::{side_events, write_side_view};
-use crate::game::{
-    Command, DelayLine, Event, Handles, MatchConfig, OrderDelay, ProjectScratch, RefusedOrder,
-    World, prepare_recycled_view,
-};
+use crate::game::{Entity, World};
+use crate::session::{HostFact, Match, MatchCommand, Side, SubmitError};
 
 mod lobby;
 pub use lobby::LocalLobby;
@@ -77,23 +74,19 @@ impl fmt::Display for LocalError {
 impl std::error::Error for LocalError {}
 
 /// A synchronous lockstep match, seats in slot order.
+///
+/// Thin lockstep wrapper around [`Match`]: drives seat streams from [`Match::project_side`] and
+/// the optional replay tape from [`Match::record`] so local and served matches run one host state
+/// machine.
 #[derive(Clone)]
 pub struct LocalMatch {
-    world: Box<World>,
+    machine: Match,
     tick_limit: Option<u32>,
-    chat: SeatRates,
     seats: Vec<SlotId>,
     /// The side each seat sees as, in seat order.
     teams: Vec<Team>,
-    /// Every seat's orders on their way to the world.
-    line: DelayLine,
-    /// Orders refused on the tick they came due; drained every step.
-    refused: Vec<RefusedOrder>,
-    /// What each side calls the entities it is told of.
-    handles: Handles,
     /// Snapshot storage returned by the consumer, indexed by viewer.
     snapshots: [WorldView; 2],
-    projection: ProjectScratch,
     streams: Vec<Vec<LocalMessage>>,
     /// The records of every tick so far that a server's replay would hold, until
     /// [`Self::take_records`]; absent unless the match was made by
@@ -237,41 +230,47 @@ impl LocalMatch {
         delays: &[OrderDelay],
         recorded: bool,
     ) -> Result<(Self, Vec<Vec<LocalMessage>>), LocalError> {
-        let refused = |error: &dyn fmt::Display| LocalError::Config {
+        let mut machine = match kits {
+            Some(kits) => Match::from_ability_draft_kits(cfg, kits, delays, SeatChat::Pings),
+            None => Match::from_config(cfg, delays, SeatChat::Pings),
+        }
+        .map_err(|error| LocalError::Config {
             message: error.to_string(),
+        })?;
+        let before = machine.tick().index();
+        let _ = machine.step();
+        let start = ServerMsg::MatchStart {
+            info: machine.info().clone(),
         };
-        cfg.validate().map_err(|e| refused(&e))?;
-        let line = DelayLine::new(cfg, delays).map_err(|e| refused(&e))?;
-        let mut world = match kits {
-            Some(kits) => Box::new(World::new_ability_draft(cfg, kits).map_err(|e| refused(&e))?),
-            None => Box::new(World::for_match(cfg, cfg.rng())),
-        };
-        let handles = Handles::new(cfg, &world);
-        let before = world.tick;
-        let events = world.advance_trusted(&[]);
         let mut local = Self {
-            world,
+            machine,
             tick_limit: None,
-            chat: SeatRates::default(),
             seats: cfg.picks.iter().map(|pick| pick.slot).collect(),
             teams: cfg.picks.iter().map(|pick| pick.team).collect(),
-            line,
-            refused: Vec::with_capacity(cfg.picks.len()),
-            handles,
             snapshots: Default::default(),
-            projection: ProjectScratch::default(),
             streams: Vec::new(),
             tape: recorded.then(Vec::new),
         };
-        let start = ServerMsg::MatchStart { info: cfg.info() };
         let mut streams = local
             .seats
             .iter()
             .map(|_| vec![LocalMessage::wire(start.clone())])
             .collect::<Vec<_>>();
-        let workshop = local.publish(&mut streams, &events);
-        local.record_tick(before, &[], &events, workshop);
+        let workshop = local.publish(&mut streams, true);
+        local.record_tick(before, workshop);
         Ok((local, streams))
+    }
+
+    /// Borrow the underlying host-agnostic [`Match`] state machine.
+    #[inline]
+    pub fn machine(&self) -> &Match {
+        &self.machine
+    }
+
+    /// Mutably borrow the underlying host-agnostic [`Match`] state machine.
+    #[inline]
+    pub fn machine_mut(&mut self) -> &mut Match {
+        &mut self.machine
     }
 
     /// Sets a training cutoff in simulation ticks. Ordinary local matches start uncapped.
@@ -288,7 +287,7 @@ impl LocalMatch {
 
     /// Whether training reached its cutoff without a native outcome.
     pub fn is_limited(&self) -> bool {
-        self.world.victor().is_none() && self.tick_limit.is_some_and(|limit| self.tick() >= limit)
+        self.machine.victor().is_none() && self.tick_limit.is_some_and(|limit| self.tick() >= limit)
     }
 
     /// Gives each seat's orders, in the order given, to the lines, advances
@@ -326,7 +325,7 @@ impl LocalMatch {
         orders: &[&[OutgoingOrder]],
         lines: &[&[Line]],
     ) -> Result<LocalSharedStep, LocalError> {
-        if self.world.victor().is_some() {
+        if self.machine.victor().is_some() {
             return Err(LocalError::MatchOver);
         }
         if orders.len() != self.seats.len() {
@@ -364,12 +363,12 @@ impl LocalMatch {
             streams = orders.iter().map(|_| Vec::with_capacity(4)).collect();
         }
         self.publish_lines(&mut streams, lines);
-        if self.world.pause.is_some() {
+        if self.machine.pause().is_some() {
             for (stream, batch) in streams.iter_mut().zip(orders) {
                 stream.extend(batch.iter().map(|order| {
                     LocalMessage::wire(ServerMsg::OrderRejected {
                         seq: order.seq,
-                        reason: dotaoss_proto::RejectReason::NotReady,
+                        reason: RejectReason::NotReady,
                     })
                 }));
             }
@@ -380,16 +379,16 @@ impl LocalMatch {
             });
         }
         self.give_orders(&mut streams, orders);
-        let before = self.world.tick;
-        let (commands, events) = self.line.advance(&mut self.world, &mut self.refused);
-        if let Some(slot) = self.world.debug_pause_request.take() {
-            self.world.pause = Some(dotaoss_proto::PauseView {
+        let before = self.machine.tick().index();
+        let _ = self.machine.step();
+        if let Some(slot) = self.machine.take_debug_pause_request() {
+            self.machine.host(HostFact::SetPause(Some(PauseView {
                 paused_by: Some(slot),
                 resume_countdown_ticks: 0,
                 unpause_locked_ticks: 0,
-            });
+            })));
         }
-        for refusal in self.refused.drain(..) {
+        for refusal in self.machine.last_refused() {
             let seat = self
                 .seats
                 .iter()
@@ -400,23 +399,23 @@ impl LocalMatch {
                 reason: refusal.reason,
             }));
         }
-        let workshop = if self.world.tick != before {
-            self.publish(&mut streams, &events)
+        let workshop = if self.machine.tick().index() != before {
+            self.publish(&mut streams, true)
         } else {
             self.publish_over(&mut streams);
             Vec::new()
         };
-        self.record_tick(before, &commands, &events, workshop);
+        self.record_tick(before, workshop);
         Ok(LocalSharedStep {
             streams,
-            events,
-            orders: commands,
+            events: self.machine.last_events().to_vec(),
+            orders: self.machine.last_commands().to_vec(),
         })
     }
 
     /// Resumes an in-process simulation paused by a Workshop bot. Its next step advances again.
     pub fn resume_debug_pause(&mut self) {
-        self.world.pause = None;
+        self.machine.host(HostFact::SetPause(None));
     }
 
     /// Consumes finished seat streams and makes unshared snapshot storage available
@@ -451,18 +450,18 @@ impl LocalMatch {
     }
 
     fn give_orders(&mut self, streams: &mut [Vec<LocalMessage>], orders: &[&[OutgoingOrder]]) {
-        let seats = streams.iter_mut().zip(self.seats.iter().zip(&self.teams));
-        for ((stream, (&slot, &team)), given) in seats.zip(orders) {
+        for ((stream, &slot), given) in streams.iter_mut().zip(&self.seats).zip(orders) {
             for order in given.iter() {
-                let (unit, order_given) = self.handles.heard(team, order.unit, order.order);
-                let cmd = Command {
+                if let Err(SubmitError::Order(reason)) = self.machine.submit(
                     slot,
-                    unit,
-                    order: order_given,
-                    queue: order.queue,
-                    seq: order.seq,
-                };
-                if let Err(reason) = self.line.give(&self.world, cmd, Some(order.seen)) {
+                    order.seq,
+                    Some(Tick::new(order.seen)),
+                    MatchCommand::Unit {
+                        unit: order.unit,
+                        order: order.order,
+                        queue: order.queue,
+                    },
+                ) {
                     stream.push(LocalMessage::wire(ServerMsg::OrderRejected {
                         seq: order.seq,
                         reason,
@@ -473,18 +472,14 @@ impl LocalMatch {
     }
 
     fn publish_lines(&mut self, streams: &mut [Vec<LocalMessage>], lines: &[&[Line]]) {
-        let tick = Some(self.world.tick);
+        let tick = Some(self.machine.tick().index());
         for (seat, batch) in lines.iter().enumerate() {
             let (slot, team) = (self.seats[seat], self.teams[seat]);
             for line in *batch {
-                match self.chat.tactical(
-                    SeatChat::Pings,
-                    slot,
-                    team,
-                    &self.world,
-                    &self.handles,
-                    line,
-                ) {
+                match self
+                    .machine
+                    .admit_tactical(SeatChat::Pings, slot, team, line)
+                {
                     Ok((line, recorded)) => {
                         let from = Speaker::Seat(slot);
                         let message = ServerMsg::Heard(Heard {
@@ -528,7 +523,7 @@ impl LocalMatch {
     /// applying `ModifierKind::Disarmed`. Explicit attack orders, taunts, and duels still attack.
     pub fn set_seat_no_auto_attack(&mut self, seat: usize, disabled: bool) {
         if let Some(slot) = self.seats.get(seat).copied()
-            && let Some(held) = self.world.seats.iter_mut().find(|s| s.slot == slot)
+            && let Some(held) = self.machine.world.seats.iter_mut().find(|s| s.slot == slot)
         {
             held.no_auto_attack = disabled;
         }
@@ -536,32 +531,32 @@ impl LocalMatch {
 
     /// The tick the world stands on.
     pub fn tick(&self) -> u32 {
-        self.world.tick
+        self.machine.tick().index()
     }
 
     /// Deterministic hash of the authoritative world state.
     pub fn hash(&self) -> u64 {
-        self.world.hash()
+        self.machine.hash().0
     }
 
     /// Live scoreboard statistics across every seat.
     pub fn stats(&self) -> dotaoss_proto::MatchStats {
-        self.world.match_stats()
+        self.machine.stats()
     }
 
     /// Omniscient snapshot of the whole map.
     pub fn full_view(&self) -> WorldView {
-        self.world.view_full()
+        self.machine.world.view_full()
     }
 
     /// Winner of the match once finished (`Team::Neutral` is a draw).
     pub fn victor(&self) -> Option<Team> {
-        self.world.victor()
+        self.machine.victor()
     }
 
     /// Simulation tick of the match horn (pregame end).
     pub fn horn_tick(&self) -> u32 {
-        self.world.schedule().horn
+        self.machine.horn_tick()
     }
 
     /// Authoritative wire [`dotaoss_proto::EntityId`] of the hero `seat` plays, while it stands.
@@ -576,7 +571,7 @@ impl LocalMatch {
         world_id: dotaoss_proto::EntityId,
     ) -> Option<dotaoss_proto::EntityId> {
         let team = *self.teams.get(seat)?;
-        self.handles.name_of(team, world_id)
+        self.machine.handle_of_wire(team, world_id)
     }
 
     /// Authoritative wire [`dotaoss_proto::EntityId`] named by `seat`'s projected `handle`,
@@ -587,16 +582,13 @@ impl LocalMatch {
         handle: dotaoss_proto::EntityId,
     ) -> Option<dotaoss_proto::EntityId> {
         let team = *self.teams.get(seat)?;
-        let order = dotaoss_proto::Order::Move {
-            target: dotaoss_proto::Target::None,
-        };
-        let (named, _) = self.handles.heard(team, Some(handle), order);
-        self.world.of_wire(named?).map(crate::game::wire_id)
+        self.machine.wire_named(team, handle)
     }
 
     fn seat_hero(&self, seat: usize) -> Option<crate::game::Entity> {
         let slot = *self.seats.get(seat)?;
-        self.world
+        self.machine
+            .world
             .seats
             .iter()
             .find(|held| held.slot == slot)
@@ -606,29 +598,26 @@ impl LocalMatch {
     #[cfg(any(test, feature = "unstable"))]
     fn seat_handle_of(&self, seat: usize, entity: Entity) -> Option<dotaoss_proto::EntityId> {
         let team = *self.teams.get(seat)?;
-        self.handles.name_of(team, crate::game::wire_id(entity))
+        self.machine
+            .handle_of_wire(team, crate::game::wire_id(entity))
     }
 
     #[cfg(any(test, feature = "unstable"))]
     fn seat_entity_named(&self, seat: usize, handle: dotaoss_proto::EntityId) -> Option<Entity> {
         let team = *self.teams.get(seat)?;
-        let order = dotaoss_proto::Order::Move {
-            target: dotaoss_proto::Target::None,
-        };
-        let (named, _) = self.handles.heard(team, Some(handle), order);
-        self.world.of_wire(named?)
+        self.machine.entity_named(team, handle)
     }
 
     /// The world, for an external unstable harness to read.
     #[cfg(feature = "unstable")]
-    pub const fn world(&self) -> &World {
-        &self.world
+    pub fn world(&self) -> &World {
+        self.machine.world()
     }
 
     /// The world, for an external unstable harness to arrange before the next step.
     #[cfg(feature = "unstable")]
-    pub const fn world_mut(&mut self) -> &mut World {
-        &mut self.world
+    pub fn world_mut(&mut self) -> &mut World {
+        self.machine.world_mut()
     }
 
     /// The hero a seat plays, while it stands.
@@ -650,13 +639,13 @@ impl LocalMatch {
     }
 
     #[cfg(all(test, not(feature = "unstable")))]
-    pub(crate) const fn world(&self) -> &World {
-        &self.world
+    pub(crate) fn world(&self) -> &World {
+        &self.machine.world
     }
 
     #[cfg(all(test, not(feature = "unstable")))]
-    pub(crate) const fn world_mut(&mut self) -> &mut World {
-        &mut self.world
+    pub(crate) fn world_mut(&mut self) -> &mut World {
+        &mut self.machine.world
     }
 
     #[cfg(all(test, not(feature = "unstable")))]
@@ -681,108 +670,103 @@ impl LocalMatch {
     /// Each seat's snapshot of the current tick with no events, as after a
     /// scenario rearranged the world.
     pub fn restate(&mut self) -> Vec<Vec<ServerMsg>> {
+        self.machine.invalidate_projections();
         let mut streams = self
             .seats
             .iter()
             .map(|_| Vec::with_capacity(3))
             .collect::<Vec<_>>();
-        self.publish(&mut streams, &[]);
+        self.publish(&mut streams, false);
         wire_streams(streams)
     }
 
-    /// Keeps the finished tick for the replay, as the server's loop records it.
-    fn record_tick(
-        &mut self,
-        before: u32,
-        commands: &[Command],
-        events: &[Event],
-        workshop: Vec<WorkshopCastabilityView>,
-    ) {
+    /// Keeps the finished tick for the replay from [`Match::record`], matching the server's tape.
+    fn record_tick(&mut self, before: u32, workshop: Vec<WorkshopCastabilityView>) {
         let Some(tape) = self.tape.as_mut() else {
             return;
         };
-        let tick = self.world.tick;
-        if tick != before || !commands.is_empty() {
+        let tick = self.machine.tick().index();
+        let orders = self.machine.last_taken_orders();
+        if tick != before || !orders.is_empty() {
             tape.push(ReplayRecord::Orders {
                 tick,
-                orders: commands.iter().map(Command::told).collect(),
+                orders: orders.to_vec(),
             });
         }
         if tick != before {
-            let mut full = self.world.view_full();
-            full.order_delays = self.line.views(None);
-            let facts = self.world.side_facts(&full, &mut self.projection);
-            if !facts.is_empty() {
-                tape.push(ReplayRecord::SideFacts(facts));
+            let rec = self.machine.record();
+            if !rec.side_facts.is_empty() {
+                tape.push(ReplayRecord::SideFacts(rec.side_facts.clone()));
             }
-            tape.push(ReplayRecord::Msg(ServerMsg::Snapshot { view: full }));
+            tape.push(ReplayRecord::Msg(ServerMsg::Snapshot {
+                view: rec.view.clone(),
+            }));
             tape.extend(
                 workshop
                     .into_iter()
                     .map(|view| ReplayRecord::Msg(ServerMsg::WorkshopCastability(view))),
             );
-            if !events.is_empty() {
-                let mut wire_events: Vec<EventKind> =
-                    events.iter().map(|event| event.kind()).collect();
-                crate::game::perspective::clamp_event_batch(&mut wire_events);
+            if !rec.events.is_empty() {
                 tape.push(ReplayRecord::Msg(ServerMsg::Events {
                     tick,
-                    events: wire_events,
+                    events: rec.events.clone(),
                 }));
             }
         }
-        if let Some(winner) = self.world.victor() {
+        if let Some(outcome) = self.machine.outcome() {
             tape.push(ReplayRecord::Msg(ServerMsg::MatchOver {
-                winner,
-                stats: self.world.match_stats(),
+                winner: outcome.winner.expect("outcome carries a winner"),
+                stats: outcome.stats,
             }));
         }
     }
 
     /// Appends the finished tick. Every seat of a side is told the same view and events,
-    /// projected once in that side's names.
+    /// projected once through [`Match::project_side`] in that side's names.
     fn publish(
         &mut self,
         streams: &mut [Vec<LocalMessage>],
-        events: &[Event],
+        with_events: bool,
     ) -> Vec<WorkshopCastabilityView> {
         for (slot, team) in self.seats.iter().zip(&mut self.teams) {
-            if let Some(seat) = self.world.seat(*slot) {
-                *team = seat.team;
+            if let Some(actual) = self.machine.seat_team(*slot) {
+                *team = actual;
             }
         }
-        let tick = self.world.tick;
-        self.handles.learn_disguises(&self.world);
+        let tick = self.machine.tick().index();
         let mut told = [None, None, None];
         let mut recorded = Vec::new();
         for (stream, &team) in streams.iter_mut().zip(&self.teams) {
-            let side = dotaoss_core::side_index(team);
-            let (view, events, workshop) = told[side.unwrap_or(2)].get_or_insert_with(|| {
-                let mut view = side
-                    .map(|side| core::mem::take(&mut self.snapshots[side]))
-                    .unwrap_or_default();
-                let observation = write_side_view(
-                    &self.world,
-                    &self.line,
-                    &mut self.handles,
-                    team,
-                    &mut view,
-                    &mut self.projection,
-                    side.is_some(),
-                );
-                let workshop = observation.as_ref().map(|raw| {
-                    let mut local = raw.clone();
-                    local.remap(|id| self.handles.name_of(team, id));
-                    ServerMsg::WorkshopCastability(local)
-                });
-                if self.tape.is_some() {
-                    recorded.extend(observation);
+            let side = Side::from_team(team);
+            let slot = side.map_or(2, Side::index);
+            let (view, events, workshop) = told[slot].get_or_insert_with(|| match side {
+                Some(side) => {
+                    let recycled = core::mem::take(&mut self.snapshots[side.index()]);
+                    if with_events {
+                        self.machine.replace_side_view(side, recycled);
+                        let (side_rec, bot_cast, raw_cast) = self.machine.project_side(side, true);
+                        let events = side_rec.events.clone();
+                        let workshop = bot_cast.cloned().map(ServerMsg::WorkshopCastability);
+                        if self.tape.is_some()
+                            && let Some(raw) = raw_cast
+                        {
+                            recorded.push(raw.clone());
+                        }
+                        let view = self.machine.take_side_view(side);
+                        (Arc::new(view), events, workshop)
+                    } else {
+                        let (view, bot_cast) = self.machine.project_side_view_only(side, recycled);
+                        (
+                            Arc::new(view),
+                            Vec::new(),
+                            bot_cast.map(ServerMsg::WorkshopCastability),
+                        )
+                    }
                 }
-                (
-                    Arc::new(view),
-                    side_events(events, &mut self.handles, team, tick),
-                    workshop,
-                )
+                None => {
+                    let (view, events) = self.machine.project_other_team(team, with_events);
+                    (Arc::new(view), events, None)
+                }
             });
             stream.push(LocalMessage::Snapshot(Arc::clone(view)));
             if let Some(workshop) = workshop {
@@ -798,10 +782,10 @@ impl LocalMatch {
     }
 
     fn publish_over(&self, streams: &mut [Vec<LocalMessage>]) {
-        if let Some(winner) = self.world.victor() {
+        if let Some(outcome) = self.machine.outcome() {
             let over = ServerMsg::MatchOver {
-                winner,
-                stats: self.world.match_stats(),
+                winner: outcome.winner.expect("outcome carries a winner"),
+                stats: outcome.stats,
             };
             for stream in streams {
                 stream.push(LocalMessage::wire(over.clone()));
@@ -839,7 +823,7 @@ mod tests {
 
         let cfg = crate::game::tests::support::config();
         let (mut game, _) = LocalMatch::new_shared(&cfg, &[], false).unwrap();
-        let mut unit = game.world.view_full().units.remove(0);
+        let mut unit = game.world().view_full().units.remove(0);
         unit.queue.push(Order::Move {
             target: dotaoss_proto::Target::None,
         });
@@ -855,7 +839,7 @@ mod tests {
                 recycle_view(&mut game, view);
                 assert_eq!(game.snapshots[0].units.len(), admitted);
                 drop(game.step_shared(&[&[]], &[]).unwrap());
-                *count = game.projection.pooled_units();
+                *count = game.machine.pooled_units();
             }
 
             assert!(
@@ -871,7 +855,7 @@ mod tests {
 
         let cfg = crate::game::tests::support::config();
         let (mut game, _) = LocalMatch::new_shared(&cfg, &[], false).unwrap();
-        let mut unit = game.world.view_full().units.remove(0);
+        let mut unit = game.world().view_full().units.remove(0);
         unit.queue = Vec::with_capacity(MAX_QUEUED_ORDERS + 1);
         for (viewer, units) in [
             (Team::Radiant, Vec::with_capacity(MAX_VIEW_UNITS + 1)),
@@ -896,7 +880,7 @@ mod tests {
             SkippedTick, Target, Vec2,
         };
 
-        let mut view = game.world.view_full();
+        let mut view = game.world().view_full();
         let item = crate::game::ItemStack::bought(ItemId::CIRCLET, SlotId(0), 0).unwrap();
         let item = crate::game::item_view(&item, dotaoss_core::rules::NOMINAL_BP, &[], 0);
         view.tick = u32::MAX;
@@ -957,7 +941,7 @@ mod tests {
         let (mut recycled, opening) = LocalMatch::new_shared(&cfg, &[], false).unwrap();
         let mut fresh = recycled.clone();
         let orders: [&[OutgoingOrder]; 2] = [&[]; 2];
-        let full = fresh.world.view_full();
+        let full = fresh.world().view_full();
         for stream in &opening {
             assert!(seat_snapshot(stream).units.len() < full.units.len());
         }
@@ -1049,21 +1033,21 @@ mod tests {
             queue: false,
             seq: 42,
         };
-        let gold = game.world.seats[0].gold;
+        let gold = game.world().seats[0].gold;
         let seen = game.tick();
-        game.line
-            .give(&game.world, purchase, Some(seen))
-            .expect("admitted purchase");
-        let (commands, events) = game.line.advance(&mut game.world, &mut game.refused);
-        assert!(game.refused.is_empty());
-        assert!(game.world.seats[0].gold < gold, "the purchase was applied");
-        assert_eq!(commands.len(), 1);
+        game.machine.give_and_advance_for_test(purchase, seen);
+        assert!(game.machine.last_refused().is_empty());
+        assert!(
+            game.world().seats[0].gold < gold,
+            "the purchase was applied"
+        );
+        assert_eq!(game.machine.last_commands().len(), 1);
         // An applied batch remains on tape if recording finds the world already complete.
         let tick = game.tick();
-        game.world.winner = Some(Team::Neutral);
-        assert!(game.world.step().is_empty());
+        game.world_mut().winner = Some(Team::Neutral);
+        assert!(game.world_mut().step().is_empty());
         assert_eq!(game.tick(), tick);
-        game.record_tick(tick, &commands, &events, Vec::new());
+        game.record_tick(tick, Vec::new());
         let records = game.take_records();
         assert!(
             matches!(

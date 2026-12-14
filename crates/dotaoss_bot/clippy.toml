@@ -3,6 +3,9 @@
 disallowed-types = [
     { path = "std::collections::HashMap", reason = "iteration order is not deterministic; use a BTreeMap, sorted Vec or array" },
     { path = "std::collections::HashSet", reason = "iteration order is not deterministic; use a BTreeSet, sorted Vec or bit set" },
+    { path = "rustc_hash::FxHashMap", reason = "FxHasher depends on pointer width (64-bit native vs wasm32); use BTreeMap or sorted Vec" },
+    { path = "rustc_hash::FxHashSet", reason = "FxHasher depends on pointer width (64-bit native vs wasm32); use BTreeSet or sorted Vec" },
+    { path = "rustc_hash::FxBuildHasher", reason = "FxHasher depends on pointer width (64-bit native vs wasm32)" },
     { path = "std::time::Instant", reason = "bot logic must not read the wall clock; take injected time or drive via client session" },
     { path = "std::time::SystemTime", reason = "bot logic must not read the wall clock; take injected time or drive via client session" },
 ]

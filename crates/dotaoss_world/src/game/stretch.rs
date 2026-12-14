@@ -16,7 +16,6 @@ use dotaoss_core::{
     facing_gap, facing_towards, heading_of, isqrt64, move_towards, point_along, rules, stall_ticks,
 };
 use dotaoss_proto::{Angle, Fixed, Vec2};
-use rustc_hash::FxHashMap;
 
 use crate::game::Obstacles;
 
@@ -76,6 +75,106 @@ struct Node {
     left: u32,
 }
 
+/// Fixed-width deterministic `u64 -> u32` lookup table for local pathfinding.
+///
+/// Uses fixed 64-bit mixing (identical on 64-bit native and `wasm32`), never iterates,
+/// and clears in O(1) via generation stamps with zero steady-state heap allocations.
+#[derive(Clone, Default)]
+struct SeenTable {
+    entries: Vec<(u32, u64, u32)>,
+    mask: usize,
+    len: usize,
+    epoch: u32,
+}
+
+impl SeenTable {
+    #[inline]
+    fn slot(key: u64, mask: usize) -> usize {
+        let mut mixed = key.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        mixed ^= mixed >> 30;
+        mixed = mixed.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        mixed ^= mixed >> 27;
+        ((mixed as u32) as usize) & mask
+    }
+
+    fn clear(&mut self) {
+        self.len = 0;
+        self.epoch = self.epoch.wrapping_add(1);
+        if self.epoch == 0 {
+            self.epoch = 1;
+            for entry in &mut self.entries {
+                entry.0 = 0;
+            }
+        }
+    }
+
+    #[inline]
+    fn get(&self, key: u64) -> Option<u32> {
+        if self.entries.is_empty() {
+            return None;
+        }
+        let mut idx = Self::slot(key, self.mask);
+        loop {
+            let (stamp, stored, value) = self.entries[idx];
+            if stamp != self.epoch {
+                return None;
+            }
+            if stored == key {
+                return Some(value);
+            }
+            idx = (idx + 1) & self.mask;
+        }
+    }
+
+    fn insert(&mut self, key: u64, value: u32) {
+        if self.entries.is_empty() || (self.len + 1) * 2 > self.entries.len() {
+            self.grow();
+        }
+        let mut idx = Self::slot(key, self.mask);
+        loop {
+            let entry = &mut self.entries[idx];
+            if entry.0 != self.epoch {
+                *entry = (self.epoch, key, value);
+                self.len += 1;
+                return;
+            }
+            if entry.1 == key {
+                entry.2 = value;
+                return;
+            }
+            idx = (idx + 1) & self.mask;
+        }
+    }
+
+    fn grow(&mut self) {
+        let new_cap = if self.entries.is_empty() {
+            64
+        } else {
+            self.entries.len() * 2
+        };
+        let new_mask = new_cap - 1;
+        let epoch = if self.epoch == 0 {
+            self.epoch = 1;
+            1
+        } else {
+            self.epoch
+        };
+        let mut next = vec![(0u32, 0u64, 0u32); new_cap];
+        for &(stamp, key, value) in &self.entries {
+            if stamp != epoch {
+                continue;
+            }
+            let mut idx = Self::slot(key, new_mask);
+            while next[idx].0 == epoch {
+                idx = (idx + 1) & new_mask;
+            }
+            next[idx] = (epoch, key, value);
+        }
+        self.entries = next;
+        self.mask = new_mask;
+    }
+}
+
 /// The scratch a local search works in, kept between searches.
 #[derive(Clone, Default)]
 pub struct LocalScratch {
@@ -87,7 +186,7 @@ pub struct LocalScratch {
     /// turns taken, the state.
     heap: BinaryHeap<Reverse<(u32, i64, u32, u32)>>,
     /// The best state at each spot, heading and stretch of time.
-    seen: FxHashMap<u64, u32>,
+    seen: SeenTable,
     /// The offset of each tick of a stretch along each of the headings,
     /// heading by heading.
     offsets: Vec<Vec2>,
@@ -181,7 +280,7 @@ pub(crate) fn plan_local_into(
     let mut expanded = 0;
     while let Some(Reverse((_, _, _, index))) = scratch.heap.pop() {
         let node = scratch.nodes[index as usize];
-        if scratch.seen.get(&key_of(&node)) != Some(&index) {
+        if scratch.seen.get(key_of(&node)) != Some(index) {
             continue; // a way to the same state that was beaten since
         }
         if node.pos.within(ask.goal, ask.arrive) {
@@ -321,8 +420,8 @@ fn worth(scratch: &LocalScratch, pos: Vec2, heading: u32, t: u32) -> bool {
     let key = key_parts(pos, heading, t);
     scratch
         .seen
-        .get(&key)
-        .is_none_or(|&had| scratch.nodes[had as usize].t > t)
+        .get(key)
+        .is_none_or(|had| scratch.nodes[had as usize].t > t)
 }
 
 /// Adds the state the stretch in `scratch.steps` ends in.

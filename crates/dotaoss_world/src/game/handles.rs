@@ -22,9 +22,10 @@
 //! once more, so the name its side's seat is told again for it says nothing
 //! of which body it was.
 
+use std::collections::BTreeMap;
+
 use dotaoss_core::rules::TICKS_PER_SECOND;
 use dotaoss_proto::{EntityId, EventKind, Order, SlotOrder, Team, WorldView};
-use rustc_hash::FxHashMap;
 
 use crate::game::{MatchConfig, Stream, World};
 
@@ -77,9 +78,9 @@ struct Names {
     team: Team,
     /// The name of every simulation handle the side was told of, kept until
     /// its entity is gone and [`KEPT_TICKS`] passed without telling.
-    given: FxHashMap<EntityId, Given>,
+    given: BTreeMap<EntityId, Given>,
     /// The simulation handle behind every name in `given`.
-    behind: FxHashMap<u32, EntityId>,
+    behind: BTreeMap<u32, EntityId>,
     next: u32,
     /// Orders the names first given on one tick.
     order: Stream,
@@ -88,7 +89,7 @@ struct Names {
     /// The other side's heroes that were masked when the side was last told a view.
     masked: Vec<MaskedHero>,
     /// Visible disguising illusions per opposing hero as of the tick last told.
-    visible_disguise_illusions: FxHashMap<EntityId, Vec<EntityId>>,
+    visible_disguise_illusions: Vec<(EntityId, Vec<EntityId>)>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -116,13 +117,13 @@ impl Handles {
         let rng = cfg.rng();
         let side = |team| Names {
             team,
-            given: FxHashMap::default(),
-            behind: FxHashMap::default(),
+            given: BTreeMap::new(),
+            behind: BTreeMap::new(),
             next: 0,
             order: rng.for_handles(team),
             fresh: Vec::new(),
             masked: Vec::new(),
-            visible_disguise_illusions: FxHashMap::default(),
+            visible_disguise_illusions: Vec::new(),
         };
         let founding = world
             .entities
@@ -225,8 +226,13 @@ impl Handles {
     /// told: none for a hero without visible disguising illusions or of the side's own.
     pub fn illusions_of(&self, team: Team, hero: EntityId) -> &[EntityId] {
         self.side(team)
-            .and_then(|side| side.visible_disguise_illusions.get(&hero))
-            .map_or(&[], Vec::as_slice)
+            .and_then(|side| {
+                side.visible_disguise_illusions
+                    .iter()
+                    .find(|(h, _)| *h == hero)
+                    .map(|(_, illusions)| illusions.as_slice())
+            })
+            .unwrap_or(&[])
     }
 
     /// Whether `hero` is an opposing hero disguised by Mischief as of the tick last told.
@@ -379,7 +385,7 @@ impl Names {
             let sees_illusion = !visible_illusions.is_empty();
             if sees_illusion {
                 self.visible_disguise_illusions
-                    .insert(disguise.hero, visible_illusions);
+                    .push((disguise.hero, visible_illusions));
             }
             let prev_illusion = prev.is_some_and(|m| m.illusion_exposed);
             let prev_mischief = prev.is_some_and(|m| m.mischief_exposed);

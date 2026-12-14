@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 use dotaoss_client::{Net, Seated, join_seat};
 use dotaoss_lua::{
     BotSeat, SCRIPT_LIMITS,

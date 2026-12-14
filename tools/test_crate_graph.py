@@ -259,5 +259,36 @@ class CrateGraph(unittest.TestCase):
         self.assertIn("stale LEGACY edge: dotaoss_server normal -> dotaoss_derive (not triggered)", problems)
         self.assertIn("stale LEGACY_DEV edge: dotaoss_server dev -> dotaoss_replay (not triggered)", problems)
 
+    def test_fuzz_manifests_cannot_enable_dotaoss_world_unstable(self):
+        direct = {
+            "dependencies": {
+                "dotaoss_world": {"path": "../crates/dotaoss_world", "features": ["unstable"]},
+            }
+        }
+        self.assertIn(
+            "fuzz/Cargo.toml -> dotaoss_world enables forbidden unstable feature",
+            graph.fuzz_unstable_violations("fuzz/Cargo.toml", direct),
+        )
+        renamed = {
+            "target": {
+                "cfg(unix)": {
+                    "dependencies": {
+                        "sim": {"package": "dotaoss_world", "path": "../crates/dotaoss_world"},
+                    }
+                }
+            },
+            "features": {"peek": ["sim?/unstable"]},
+        }
+        self.assertIn(
+            "fuzz/Cargo.toml -> dotaoss_world enables forbidden unstable feature",
+            graph.fuzz_unstable_violations("fuzz/Cargo.toml", renamed),
+        )
+        clean = {
+            "dependencies": {
+                "dotaoss_world": {"path": "../crates/dotaoss_world"},
+            }
+        }
+        self.assertEqual(graph.fuzz_unstable_violations("fuzz/Cargo.toml", clean), [])
+
     def test_archived_or_unknown_workspace_members_must_be_reviewed(self):
         self.assertTrue(graph.declarations(dict(name="dotaoss_future", dependencies=[], features={})))

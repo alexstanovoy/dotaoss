@@ -17,6 +17,8 @@
 //! Without `--dota`, `DOTAOSS_DOTA_PATH` names the install (a `dota 2 beta` folder), else the first
 //! Steam library's is read; the tests read the same one.
 
+#![forbid(unsafe_code)]
+
 mod ability;
 mod boss;
 mod coverage;

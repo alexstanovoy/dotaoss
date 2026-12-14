@@ -1,6 +1,8 @@
 //! Shared Dota 2 install resolution, main-package VPK reading, build metadata, and `rustfmt`
 //! formatting for `tools/import_items` and `tools/import_map`.
 
+#![forbid(unsafe_code)]
+
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};

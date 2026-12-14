@@ -4,6 +4,8 @@
 //! then `DOTAOSS_DOTA_PATH`, then the first available library. `--check` verifies the
 //! install's build, the package fingerprints and the generated tables without writing them.
 
+#![forbid(unsafe_code)]
+
 mod emit;
 mod entity;
 mod forest;

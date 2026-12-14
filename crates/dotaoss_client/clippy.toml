@@ -6,6 +6,9 @@ allow-panic-in-tests = true
 disallowed-types = [
     { path = "std::collections::HashMap", reason = "iteration order is not deterministic; use a sorted Vec or an array" },
     { path = "std::collections::HashSet", reason = "iteration order is not deterministic; use a sorted Vec or a bit set" },
+    { path = "rustc_hash::FxHashMap", reason = "FxHasher depends on pointer width (64-bit native vs wasm32); use BTreeMap or sorted Vec" },
+    { path = "rustc_hash::FxHashSet", reason = "FxHasher depends on pointer width (64-bit native vs wasm32); use BTreeSet or sorted Vec" },
+    { path = "rustc_hash::FxBuildHasher", reason = "FxHasher depends on pointer width (64-bit native vs wasm32)" },
     { path = "std::time::Instant", reason = "client state must not depend on the clock; take the elapsed time as an argument" },
     { path = "std::time::SystemTime", reason = "client state must not depend on the clock; take the time as an argument" },
 ]

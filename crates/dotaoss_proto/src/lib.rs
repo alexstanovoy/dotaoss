@@ -5,6 +5,8 @@
 //! needed to read what crosses the wire. What the server promises about the
 //! exchange beyond the types is the [`contract`].
 
+#![forbid(unsafe_code)]
+
 pub mod ability_draft;
 mod attrs;
 mod bounded;
@@ -32,11 +34,11 @@ mod talents;
 mod time;
 mod unpack {
     use crate::{LEN_PREFIX, MAX_PAYLOAD_LEN};
-    /// Most bytes one [`ServerMsg::Compressed`](crate::ServerMsg::Compressed) part may unpack to: what the
-    /// server flushes at once is one message or one tick, a snapshot and its
-    /// events, each a frame of at most [`MAX_PAYLOAD_LEN`]. A part that unpacks
-    /// to more is a bomb, and the stream is refused.
-    pub const MAX_UNPACKED_PART_LEN: usize = 2 * (LEN_PREFIX + MAX_PAYLOAD_LEN);
+    /// Most bytes one [`ServerMsg::Compressed`](crate::ServerMsg::Compressed) part may unpack to:
+    /// `Deflater::pack` emits one frame-aligned compressed part per wire frame, each frame at most
+    /// [`LEN_PREFIX`] + [`MAX_PAYLOAD_LEN`] bytes. A part that unpacks to more is a bomb, and the
+    /// stream is refused.
+    pub const MAX_UNPACKED_PART_LEN: usize = LEN_PREFIX + MAX_PAYLOAD_LEN;
 }
 mod view;
 
