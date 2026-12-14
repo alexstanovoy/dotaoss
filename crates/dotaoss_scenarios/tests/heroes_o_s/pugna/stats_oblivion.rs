@@ -1,0 +1,186 @@
+//! Base stats, level growth, L10L HP talent, and Oblivion Savant innate + Scepter tests for Pugna.
+
+use dotaoss_proto::{AbilityId as Ab, EffectId as Ef, Fixed, HeroId, ItemId, TalentSlot};
+use dotaoss_testkit::{ARENA_WEST, DurationExt, Interval, Seat, TestServer, arena_east};
+
+use super::fx;
+
+#[test]
+fn pugna_base_stats_growth_l10l_hp_and_oblivion_savant_channel_and_scepter_recast() {
+    // Pugna 7.42a (Intelligence): STR 19 (+2.0), AGI 16 (+1.5), INT 29 (+4.5), base armor 0,
+    // dmg 21..28 (L1 avg 24.5 + 29 = 53.5), MS 325, range 600.
+    // L1:  HP 200+380=580,  Mana 75+348=423,  Armor 0+16/6=2.667.
+    // L11: STR 39 (HP 980), AGI 31 (5.167),   INT 74 (Mana 963).
+    // L21: STR 59 (HP 1380), AGI 46 (7.667),  INT 119 (Mana 1503).
+    // L10L (`TalentSlot(0)`): +200 HP (1380 -> 1580).
+    // Oblivion Savant innate: allows casting spells & non-channeled items during Life Drain without breaking channel!
+    // Scepter: grants 2 Oblivion Savant charges (0.25s recast_min_cooldown) allowing immediate recast of spells on CD!
+    let (mut s, [pugna, foe]) = TestServer::arena([
+        Seat::rad(HeroId::PUGNA).level(1).at(ARENA_WEST),
+        Seat::dire(HeroId::SVEN)
+            .level(1)
+            .east(350)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART),
+    ])
+    .passive()
+    .build();
+
+    s.advance(100.ms());
+    s.observe(pugna).max_hp.assert_eq(580);
+    s.observe(pugna).max_mana.assert_eq(423);
+    s.observe(pugna).move_speed.assert_eq(fx(325));
+    s.observe(pugna).armor.assert_in(Interval::data(
+        "L1 Pugna armor 0 + 16/6 = 2.667",
+        Fixed::from_ratio(264, 100)..=Fixed::from_ratio(270, 100),
+    ));
+    s.observe(pugna)
+        .attack_damage
+        .assert_in(Interval::data("L1 Pugna avg dmg 24.5 + 29 = 53.5", 50..=57));
+
+    // Exact L11 & L21 growth + L10L (+200 HP)!
+    s.hero(pugna).level(11);
+    s.advance(100.ms());
+    s.observe(pugna).max_hp.assert_eq(980);
+    s.observe(pugna).max_mana.assert_eq(963);
+    s.observe(pugna).armor.assert_in(Interval::data(
+        "L11 Pugna armor 31/6 = 5.167",
+        Fixed::from_ratio(514, 100)..=Fixed::from_ratio(520, 100),
+    ));
+
+    s.hero(pugna).level(21);
+    s.advance(100.ms());
+    s.observe(pugna).max_hp.assert_eq(1380);
+    s.observe(pugna).max_mana.assert_eq(1503);
+    s.hero(pugna).talent(TalentSlot(0));
+    s.advance(100.ms());
+    s.observe(pugna).max_hp.assert_eq(1580);
+
+    // Oblivion Savant: cast Nether Blast + Clarity DURING Life Drain without breaking Life Drain channel!
+    s.hero(pugna)
+        .learn(Ab::NETHER_BLAST, 4)
+        .learn(Ab::LIFE_DRAIN, 3)
+        .item(ItemId::CLARITY)
+        .refresh_hero(true, true);
+    s.set_hp(pugna, 600);
+    let m_ch = s.checkpoint();
+    s.hero(pugna).cast_on(Ab::LIFE_DRAIN, foe).until_cast();
+    s.advance(200.ms());
+    s.hero(pugna)
+        .cast_on(Ab::NETHER_BLAST, arena_east(350))
+        .until_cast();
+    s.hero(pugna)
+        .use_item_on(ItemId::CLARITY, pugna)
+        .until_cast();
+    s.advance(1.2.s());
+    // Both Nether Blast AND Life Drain dealt damage (channel was NOT interrupted)!
+    s.observe_damage_since(m_ch, foe)
+        .by_ability(Ab::NETHER_BLAST)
+        .assert_in(Interval::data(
+            "Nether Blast cast during Life Drain deals 234 dmg",
+            231..=237,
+        ));
+    s.observe_damage_since(m_ch, foe)
+        .by_ability(Ab::LIFE_DRAIN)
+        .assert_gt(200);
+    s.observe(foe)
+        .has_effect(Ef::PUGNA_LIFE_DRAIN)
+        .assert_true();
+    s.hero(pugna).stop();
+
+    // Scepter Oblivion Savant: 2 recast charges allow recasting Nether Blast after 0.25s while on CD!
+    s.hero(pugna).scepter().refresh_hero(true, true);
+    s.advance(100.ms());
+    let m_scep = s.checkpoint();
+    s.hero(pugna)
+        .cast_on(Ab::NETHER_BLAST, arena_east(350))
+        .until_cast();
+    s.advance(350.ms());
+    // Nether Blast is still on ~4.6s CD, yet Scepter Oblivion Savant allows an immediate 2nd cast!
+    s.hero(pugna)
+        .cast_on(Ab::NETHER_BLAST, arena_east(350))
+        .until_cast();
+    s.advance(1.2.s());
+    s.observe_damage_since(m_scep, foe)
+        .by_ability(Ab::NETHER_BLAST)
+        .assert_in(Interval::data(
+            "Scepter Oblivion Savant double Nether Blast deals 2 * 234 = 468 dmg",
+            462..=474,
+        ));
+}
+
+#[test]
+#[ignore = "pv3 RED: Oblivion Savant innate reports level 0 instead of 1 at spawn"]
+fn pugna_oblivion_savant_innate_reports_level_1_at_spawn() {
+    // Confirmed pv3 RED against live Dota 7029 (2/2 PASS in /tmp/pugna_v1_report.json):
+    // Live Dota 7029 reports `ability(Ab::OBLIVION_SAVANT).level == 1` at L1 spawn; dotaoss reports 0.
+    let (mut s, [pugna, _]) = TestServer::arena([
+        Seat::rad(HeroId::PUGNA).level(1),
+        Seat::dire(HeroId::SVEN).level(1).east(600),
+    ])
+    .passive()
+    .build();
+
+    s.advance(100.ms());
+    s.observe(pugna).max_hp.assert_eq(580);
+    s.observe(pugna)
+        .ability(Ab::OBLIVION_SAVANT)
+        .level
+        .assert_eq(1);
+}
+
+#[test]
+#[ignore = "pv3 RED: Break wrongly disables unbreakable Oblivion Savant"]
+fn pugna_oblivion_savant_break_interaction_probe() {
+    // Confirmed pv3 RED against live Dota 7029 (3/3 PASS in /tmp/pugna_v1_report.json):
+    // KV `pugna_oblivion_savant` does NOT declare `IsBreakable = 1`, and live Dota 7029 keeps
+    // Life Drain channeling when Pugna casts Nether Blast while Broken by Nyx Vendetta.
+    // dotaoss (`is_channelling_oblivion_drain`) wrongly gates on `!self.broken(unit)`, cancelling Life Drain.
+    // Control: unbroken Pugna casts Nether Blast during Life Drain and keeps Life Drain active.
+    let (mut s, [pugna, foe, nyx]) = TestServer::arena([
+        Seat::rad(HeroId::PUGNA)
+            .level(12)
+            .skills(&[(Ab::NETHER_BLAST, 4), (Ab::LIFE_DRAIN, 2)]),
+        Seat::dire(HeroId::SVEN)
+            .level(1)
+            .east(350)
+            .item(ItemId::HEART)
+            .item(ItemId::HEART),
+        Seat::dire(HeroId::NYX_ASSASSIN)
+            .level(6)
+            .offset(0, 140)
+            .skills(&[(Ab::VENDETTA, 1)]),
+    ])
+    .passive()
+    .build();
+
+    // Control (unbroken): casting Nether Blast during Life Drain keeps Life Drain active!
+    s.hero(pugna).cast_on(Ab::LIFE_DRAIN, foe).until_cast();
+    s.advance(200.ms());
+    s.hero(pugna)
+        .cast_on(Ab::NETHER_BLAST, arena_east(350))
+        .until_cast();
+    s.advance(300.ms());
+    s.observe(foe)
+        .has_effect(Ef::PUGNA_LIFE_DRAIN)
+        .assert_true();
+    s.hero(pugna).stop();
+    s.advance(1.0.s());
+
+    // Under Break (Nyx Vendetta, 4s): start Life Drain, cast Nether Blast -> does Life Drain keep going or cancel?
+    s.hero(pugna).refresh_hero(true, true);
+    s.hero(nyx).cast(Ab::VENDETTA).until_cast();
+    s.hero(nyx).attack(pugna).until_hit_on(pugna);
+    s.hero(nyx).stop();
+    s.observe(pugna).broken.assert_true();
+    s.hero(pugna).cast_on(Ab::LIFE_DRAIN, foe).until_cast();
+    s.advance(200.ms());
+    s.hero(pugna)
+        .cast_on(Ab::NETHER_BLAST, arena_east(350))
+        .until_cast();
+    s.advance(300.ms());
+    // Probe hypothesis: Oblivion Savant is NOT breakable -> Life Drain stays active under Break!
+    s.observe(foe)
+        .has_effect(Ef::PUGNA_LIFE_DRAIN)
+        .assert_true();
+}
