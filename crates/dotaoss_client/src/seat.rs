@@ -213,6 +213,9 @@ impl Seat {
                 slot: Some(slot), ..
             } => {
                 crate::session::validate_slot_in_bounds(slot)?;
+                if let Some(entry) = self.seat_identities.get_mut(usize::from(slot.0)) {
+                    *entry = None;
+                }
             }
             ServerMsg::ParticipantLeft { slot: None, .. }
             | ServerMsg::Orders { .. }
@@ -313,12 +316,13 @@ impl Seat {
 
     fn sync_lobby_identities(&mut self, slots: &[LobbySlot]) {
         for slot in slots {
-            if slot.name.is_empty() {
-                continue;
-            }
             let Some(entry) = self.seat_identities.get_mut(usize::from(slot.slot.0)) else {
                 continue;
             };
+            if slot.name.is_empty() {
+                *entry = None;
+                continue;
+            }
             let bot = slot.role == Some(Role::Bot);
             let version = entry
                 .as_ref()

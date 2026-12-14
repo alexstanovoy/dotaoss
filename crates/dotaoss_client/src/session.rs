@@ -371,6 +371,9 @@ impl ClientSession {
             ServerMsg::ParticipantLeft { slot, .. } => {
                 if let Some(slot) = slot {
                     validate::roster_slot(&self.statics, slot)?;
+                    if let Some(entry) = self.seat_identities.get_mut(usize::from(slot.0)) {
+                        *entry = None;
+                    }
                 }
                 Ok(Ingested::Passed(Box::new(msg)))
             }
@@ -535,12 +538,16 @@ impl ClientSession {
 
     fn sync_lobby_identities(&mut self, slots: &[LobbySlot]) {
         for slot in slots {
-            if slot.name.is_empty() || self.statics.pick(slot.slot).is_none() {
+            if self.statics.pick(slot.slot).is_none() {
                 continue;
             }
             let Some(entry) = self.seat_identities.get_mut(usize::from(slot.slot.0)) else {
                 continue;
             };
+            if slot.name.is_empty() {
+                *entry = None;
+                continue;
+            }
             let bot = slot.role == Some(Role::Bot);
             let version = entry
                 .as_ref()

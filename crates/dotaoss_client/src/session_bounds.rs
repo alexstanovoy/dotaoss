@@ -32,6 +32,20 @@ pub const OWN_ITEM_SLOTS: usize = HERO_ITEM_SLOTS + STASH_ITEM_SLOTS + COURIER_I
 pub const MAX_RECENT_EVENTS: usize = 64;
 /// Largest accepted manual health or mana restoration report, in whole pool units.
 pub const MAX_RESTORATION_REPORT: i32 = 1_000_000;
+
+#[cfg(feature = "replay")]
+const _: () = {
+    assert!(MAX_SHOP_ITEMS == dotaoss_replay::match_info::MAX_SHOP_ITEMS);
+    assert!(MAX_RECIPE_TREE == dotaoss_replay::match_info::MAX_RECIPE_TREE);
+    assert!(MAX_TERRAIN_AXIS == dotaoss_replay::match_info::MAX_TERRAIN_AXIS);
+};
+
+#[cfg(any(feature = "transport", feature = "web"))]
+const _: () = {
+    assert!(MAX_TRACKED_ENTITIES == dotaoss_wire::limits::MAX_TRACKED_ENTITIES);
+    assert!(PROJECTILE_MAP_MARGIN == dotaoss_wire::limits::PROJECTILE_MAP_MARGIN);
+    assert!(MAX_MESSAGES_WITHOUT_SNAPSHOT == dotaoss_wire::limits::MAX_MESSAGES_WITHOUT_SNAPSHOT);
+};
 // What the data fixes stays within what the protocol and the client allow, so
 // that growing the data past a bound fails the build, not a match.
 const _: () = {

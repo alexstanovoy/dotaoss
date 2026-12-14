@@ -308,3 +308,15 @@ fn a_seat_quotes_remaining_parts_on_the_current_view_only() {
     assert!(!next.access.base);
     assert!(!next.owned);
 }
+
+#[test]
+fn buyer_for_view_returns_none_on_held_overflow() {
+    let statics = shop_statics(false);
+    let mut view = shop_view();
+    view.units[0].items = vec![Some(boots()); crate::OWN_ITEM_SLOTS + 1];
+    view.players[0].unit = Some(view.units[0].id);
+    assert!(Buyer::for_view(&view, SlotId(0), &statics).is_none());
+
+    view.units[0].items.pop();
+    assert!(Buyer::for_view(&view, SlotId(0), &statics).is_some());
+}

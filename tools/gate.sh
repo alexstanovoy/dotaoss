@@ -114,6 +114,7 @@ run_steps() { # the lines of lint_steps or wasm_steps (tools/steps.sh) on stdin:
 }
 
 step ignored-audit tools/ignored_audit.sh
+step debug-assert-audit python3 tools/debug_assert_audit.py
 step crate-graph python3 tools/crate_graph.py
 step feature-forks python3 tools/feature_forks.py
 # shellcheck disable=SC2086
@@ -129,6 +130,7 @@ for importer in import_items import_map; do
 done
 # shellcheck disable=SC2086
 step_if '[ -n "$groups" ]' "no test group" test python3 tools/test_groups.py run $groups
+step_if 'has "$crates" dotaoss_client' "dotaoss_client and what it builds on are unchanged" test-client-default cargo test --profile test-release -p dotaoss_client --no-default-features --lib --quiet
 # shellcheck disable=SC2086
 step_if '[ -n "$groups" ]' "no test group" pending-contracts python3 tools/test_groups.py pending $groups
 step deny cargo deny check

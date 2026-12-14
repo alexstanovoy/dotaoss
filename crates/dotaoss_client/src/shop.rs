@@ -279,7 +279,6 @@ pub struct Buyer<'s> {
     context: PurchaseContext<'s, ItemView>,
     held: [ItemId; crate::OWN_ITEM_SLOTS],
     held_len: usize,
-    held_overflow: bool,
     owned: [ItemId; crate::OWN_ITEM_SLOTS + 1],
     owned_len: usize,
     owned_overflow: bool,
@@ -291,14 +290,16 @@ pub struct Buyer<'s> {
 
 impl<'s> Buyer<'s> {
     /// Builds a buyer context for the session's own seated player on its current snapshot.
-    /// Returns `None` for a spectator or before the first snapshot.
+    /// Returns `None` for a spectator, before the first snapshot, or if the player's held
+    /// items overflow [`crate::OWN_ITEM_SLOTS`].
     #[must_use]
     pub fn of(session: &'s crate::ClientSession) -> Option<Self> {
         Self::for_view(session.current()?, session.slot()?, session.statics())
     }
 
     /// Builds a buyer context for `seat` on any snapshot `view`, supporting interpolated
-    /// earlier snapshots and inspected spectator seats.
+    /// earlier snapshots and inspected spectator seats. Returns `None` if `seat` is absent
+    /// or its held items overflow [`crate::OWN_ITEM_SLOTS`].
     #[must_use]
     pub fn for_view(view: &'s WorldView, seat: SlotId, statics: &'s MatchStatic) -> Option<Self> {
         let player = view.player(seat)?;
@@ -314,7 +315,6 @@ impl<'s> Buyer<'s> {
 
         let mut held = [ItemId(0); crate::OWN_ITEM_SLOTS];
         let mut held_len = 0;
-        let mut held_overflow = false;
         for id in purchase_pool_iter(
             player.slot,
             bag.iter()
@@ -322,13 +322,9 @@ impl<'s> Buyer<'s> {
                 .chain(courier_bag)
                 .flatten(),
         ) {
-            if let Some(slot) = held.get_mut(held_len) {
-                *slot = id;
-                held_len += 1;
-            } else {
-                held_overflow = true;
-                break;
-            }
+            let slot = held.get_mut(held_len)?;
+            *slot = id;
+            held_len += 1;
         }
 
         let mut owned = [ItemId(0); crate::OWN_ITEM_SLOTS + 1];
@@ -365,7 +361,6 @@ impl<'s> Buyer<'s> {
             context,
             held,
             held_len,
-            held_overflow,
             owned,
             owned_len,
             owned_overflow,
@@ -431,9 +426,6 @@ impl<'s> Buyer<'s> {
     pub fn quote(&self, item: ItemId) -> Option<Quote> {
         let catalogue = self.statics.catalogue();
         let def = catalogue.sold(item)?;
-        if self.held_overflow {
-            return None;
-        }
         let plan = bounded_purchase_parts::<{ crate::OWN_ITEM_SLOTS }>(
             item,
             &self.held[..self.held_len],

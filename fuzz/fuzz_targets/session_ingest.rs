@@ -1,62 +1,17 @@
-//! Arbitrary `ServerMsg` sequences fed directly into an initialized `ClientSession::ingest`,
-//! exercising seated and spectator ingestion, `SeatIdentity` tracking, zero-alloc `shop::Buyer`,
-//! and `ReadySeat::{check, issue}` with arbitrary `seen` ticks without panicking.
+//! Arbitrary `ServerMsg` sequences fed through `Seat::ingest` into `ClientSession`,
+//! exercising seated and spectator ingestion, `MatchStart`-driven `MatchStatic` construction,
+//! `SeatIdentity` tracking, zero-alloc `shop::Buyer`, and `ReadySeat::{check, issue}` with
+//! arbitrary `seen` ticks without panicking.
 #![no_main]
 
 use core::hint::black_box;
-use std::sync::{Arc, OnceLock};
 
 use dotaoss_client::shop::Buyer;
-use dotaoss_client::{AckPolicy, ClientSession, IssuedOrder, MatchStatic, SessionOptions};
-use dotaoss_core::{Catalogue, rules_for};
+use dotaoss_client::{AckPolicy, ClientSession, IssuedOrder, Seat, Seated, SessionOptions};
 use dotaoss_proto::{
-    HeroId, ItemId, MapId, MatchInfo, MatchRules, ObjectiveSet, Order, Pick, RulePreset, RuneSet,
-    ServerMsg, SlotId, Target, Team, Tick, TickMode, Vec2, decode_payload,
+    ItemId, Order, PlayerId, ServerMsg, SlotId, Target, Tick, TickMode, Vec2, decode_payload,
 };
 use libfuzzer_sys::fuzz_target;
-
-fn statics(cheats: bool) -> Arc<MatchStatic> {
-    static PLAIN: OnceLock<Arc<MatchStatic>> = OnceLock::new();
-    static CHEATS: OnceLock<Arc<MatchStatic>> = OnceLock::new();
-    let cell = if cheats { &CHEATS } else { &PLAIN };
-    Arc::clone(cell.get_or_init(|| {
-        let mut rules = rules_for(MapId(0), RulePreset::SoloMid);
-        rules.pregame_ticks = 0;
-        rules.shop_range = 200;
-        rules.objectives = ObjectiveSet::NONE;
-        rules.runes = RuneSet::NONE;
-        let info = MatchInfo {
-            match_id: 1,
-            map: MapId(0),
-            tick_rate: 30,
-            trees: Vec::new(),
-            terrain_cells: 128,
-            terrain_rle: vec![(16_384, 0x80)],
-            opaque_cells: Vec::new(),
-            mode: TickMode::Lockstep,
-            picks: vec![
-                Pick {
-                    slot: SlotId(0),
-                    team: Team::Radiant,
-                    hero: HeroId::PUDGE,
-                },
-                Pick {
-                    slot: SlotId(1),
-                    team: Team::Dire,
-                    hero: HeroId::SHADOW_FIEND,
-                },
-            ],
-            shop: Vec::new(),
-            fountains: [Vec2::from_ints(2200, 2600), Vec2::from_ints(15_500, 15_500)],
-            secret_shops: Vec::new(),
-            neutral_items: false,
-            cheats,
-            catalogue: Catalogue::FULL.prefix(),
-            rules: MatchRules { ..rules },
-        };
-        MatchStatic::new(&info).expect("valid fuzz match info")
-    }))
-}
 
 fn probe(session: &mut ClientSession, salt: u8) {
     black_box(session.seat_identity(SlotId(0)));
@@ -118,20 +73,36 @@ fuzz_target!(|data: &[u8]| {
         ack,
         ..SessionOptions::default()
     };
-    let statics = statics(mode & 16 != 0);
-    let mut session = if mode & 1 == 0 {
-        ClientSession::spectator(statics, options)
+    let mut seat = if mode & 1 == 0 {
+        Seat::watching(options)
     } else {
-        let hero = (mode & 2 != 0).then_some(HeroId::PUDGE);
-        ClientSession::seat(statics, SlotId(0), hero, options).expect("slot 0 is in roster")
+        let tick_mode = if mode & 2 != 0 {
+            TickMode::Realtime
+        } else {
+            TickMode::Lockstep
+        };
+        Seat::new(
+            Seated {
+                player: PlayerId(1),
+                slot: SlotId((mode >> 4) & 0x0f),
+                tick_rate: 30,
+                mode: tick_mode,
+                hero: None,
+            },
+            options,
+        )
     };
 
     for (index, frame) in dotaoss_fuzz::frames(rest).enumerate() {
         let Ok(msg) = decode_payload::<ServerMsg>(frame) else {
             continue;
         };
-        let failed = session.ingest(msg, &mut ()).is_err();
-        probe(&mut session, mode.wrapping_add(index as u8));
+        let failed = seat.ingest(msg, &mut ()).is_err();
+        black_box(seat.seat_identity(SlotId(0)));
+        black_box(seat.seat_identity(SlotId(1)));
+        if let Some(session) = seat.session_mut() {
+            probe(session, mode.wrapping_add(index as u8));
+        }
         if failed {
             break;
         }

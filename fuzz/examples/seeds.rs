@@ -34,6 +34,7 @@ fn order(seq: u32, order: Order) -> ClientMsg {
 fn main() {
     profile_seeds();
     neutral_order_seeds();
+    session_ingest_seeds();
     let at = |x: i32, y: i32| {
         Target::Pos(Vec2 {
             x: Fixed { raw: x << 16 },
@@ -324,5 +325,116 @@ fn profile_seeds() {
         ),
     ] {
         std::fs::write(dir.join(name), [vec![0], head.clone(), tail].concat()).expect("seed");
+    }
+}
+
+/// Seat-projected stream seeds for `session_ingest` produced from a real `LocalMatch` so
+/// `MatchStart`, fogged snapshots, `SeatIdentity`, `Buyer`, `seated()`, `check()`, and `issue()`
+/// are genuinely exercised by both fuzz campaigns and `fuzz_smoke.py`.
+fn session_ingest_seeds() {
+    use dotaoss_core::{Catalogue, DEMO_ID, rules_for};
+    use dotaoss_proto::{
+        CataloguePrefix, LobbySlot, Pick, PickPhase, RulePreset, SeatIdentity, ServerMsg, Team,
+        TickMode,
+    };
+    use dotaoss_server::game::{MatchConfig, OrderDelay};
+    use dotaoss_server::local::LocalMatch;
+
+    let mut rules = rules_for(DEMO_ID, RulePreset::HeroDemo);
+    rules.pregame_ticks = 0;
+    let cfg = MatchConfig {
+        starting_gold_lost: Vec::new(),
+        economy_events: Vec::new(),
+        match_id: 1,
+        master_key: [9; 32],
+        stream: 1,
+        picks: vec![
+            Pick {
+                slot: SlotId(0),
+                team: Team::Radiant,
+                hero: HeroId::SHADOW_FIEND,
+            },
+            Pick {
+                slot: SlotId(1),
+                team: Team::Dire,
+                hero: HeroId::PUDGE,
+            },
+        ],
+        map: DEMO_ID,
+        mode: TickMode::Lockstep,
+        ack_timeout_ticks: 150,
+        cheats: true,
+        spawn_modifiers: Vec::new(),
+        immortal_structures: false,
+        immortal_heroes: false,
+        neutral_items: false,
+        death_limit_override: None,
+        fixed_respawn_override: None,
+        skip_fountain_linger: false,
+        rules,
+        catalogue: Catalogue::FULL,
+    };
+    let (mut local, opening) =
+        LocalMatch::new(&cfg, &[OrderDelay::NONE, OrderDelay::NONE]).expect("valid local match");
+    let mut stream = vec![
+        ServerMsg::LobbyState {
+            slots: vec![
+                LobbySlot {
+                    slot: SlotId(0),
+                    team: Team::Radiant,
+                    name: "Alice".into(),
+                    role: Some(Role::Player),
+                    hero: Some(HeroId::SHADOW_FIEND),
+                    ready: true,
+                },
+                LobbySlot {
+                    slot: SlotId(1),
+                    team: Team::Dire,
+                    name: "BotOne".into(),
+                    role: Some(Role::Bot),
+                    hero: Some(HeroId::PUDGE),
+                    ready: true,
+                },
+            ],
+            same_heroes: false,
+            pick: PickPhase::Waiting,
+            heroes: Vec::new(),
+            catalogue: CataloguePrefix {
+                items: 0,
+                digest: 0,
+            },
+        },
+        ServerMsg::SeatIdentity(SeatIdentity {
+            slot: SlotId(0),
+            name: "Alice".into(),
+            bot: false,
+            version: Some("v1".into()),
+        }),
+    ];
+    stream.extend(opening[0].iter().cloned());
+    if let Ok(step) = local.step(&[&[], &[]]) {
+        stream.extend(step[0].iter().cloned());
+    }
+
+    let mut payload = Vec::new();
+    for msg in &stream {
+        let body = &encode_frame_to_vec(msg).expect("encodes")[4..];
+        let len = u16::try_from(body.len()).expect("demo match frame fits u16");
+        payload.extend_from_slice(&len.to_le_bytes());
+        payload.extend_from_slice(body);
+    }
+
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    for dir in [
+        root.join("corpus/session_ingest"),
+        root.join("seeds/session_ingest"),
+    ] {
+        std::fs::create_dir_all(&dir).expect("session_ingest seed dir");
+        for (name, mode) in [("seed-seat", 0x01_u8), ("seed-spectator", 0x00_u8)] {
+            let mut bytes = Vec::with_capacity(1 + payload.len());
+            bytes.push(mode);
+            bytes.extend_from_slice(&payload);
+            std::fs::write(dir.join(name), bytes).expect("write session_ingest seed");
+        }
     }
 }

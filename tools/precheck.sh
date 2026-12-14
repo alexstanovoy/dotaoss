@@ -57,6 +57,7 @@ echo "precheck: crates ${crates:-none}; groups ${groups:-none}; fuzz targets $([
 
 run_steps < <(lint_steps "$crates") || exit 1
 # shellcheck disable=SC2086
+step debug-assert-audit python3 tools/debug_assert_audit.py || exit 1
 step crate-graph python3 tools/crate_graph.py || exit 1
 step feature-forks python3 tools/feature_forks.py || exit 1
 step test-groups python3 tools/test_groups.py check --no-build "${selection[@]}" || exit 1
@@ -78,6 +79,13 @@ run_groups() { # the groups that failed last time first, then the rest
     rm -f "$record"
 }
 if [ -n "$groups" ]; then step test run_groups || exit 1; fi
+if has "$crates" dotaoss_client; then
+    if [ "${PRECHECK_FAST:-1}" != 0 ]; then
+        step test-client-default env RUSTC_WRAPPER="" cargo test --profile test-fast -p dotaoss_client --no-default-features --lib --quiet || exit 1
+    else
+        step test-client-default cargo test --profile test-release -p dotaoss_client --no-default-features --lib --quiet || exit 1
+    fi
+fi
 # shellcheck disable=SC2086
 run_pending() { python3 tools/test_groups.py pending "${run_profile[@]}" $groups; }
 if [ -n "$groups" ]; then step pending run_pending || exit 1; fi

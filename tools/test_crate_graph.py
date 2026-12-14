@@ -18,8 +18,36 @@ class CrateGraph(unittest.TestCase):
         package = self.package("core", "dotaoss_proto", req="^0.1", uses_default_features=True)
         self.assertIn("dotaoss_core -> dotaoss_proto requires an exact version", graph.declarations(package))
         self.assertIn("dotaoss_core -> dotaoss_proto enables default features", graph.declarations(package))
+        explicit_default = self.package("core", "dotaoss_proto", req="=0.1.0", uses_default_features=False)
+        explicit_default["dependencies"][0]["features"] = ["default"]
+        self.assertIn("dotaoss_core -> dotaoss_proto enables default features", graph.declarations(explicit_default))
+        forwarded_default = self.package("core", "dotaoss_proto", req="=0.1.0", uses_default_features=False)
+        forwarded_default["features"]["extra"] = ["dotaoss_proto/default"]
+        self.assertIn("dotaoss_core -> dotaoss_proto enables default features", graph.declarations(forwarded_default))
         pinned = self.package("core", "dotaoss_proto", req="=0.1.0", uses_default_features=False)
         self.assertEqual(graph.declarations(pinned), [])
+
+    def test_library_crates_must_keep_empty_default_features(self):
+        for root in ("proto", "core", "wire", "replay", "client", "bot", "lua"):
+            package = dict(name=graph.PREFIX + root, features={"default": ["extra"]}, dependencies=[])
+            self.assertIn(f"{graph.PREFIX}{root} must keep default = []", graph.declarations(package))
+
+    def test_product_feature_cannot_enable_dev_only_dependency(self):
+        package = self.package("server", "dotaoss_client", kind="dev")
+        package["features"]["websocket"] = ["dotaoss_client/websocket"]
+        self.assertIn(
+            "dotaoss_server feature websocket enables dev-only dependency dotaoss_client",
+            graph.declarations(package),
+        )
+        both = self.package("server", "dotaoss_wire", optional=True)
+        both["dependencies"].append(dict(name="dotaoss_wire", kind="dev", req="=0.1.0", uses_default_features=False, features=[]))
+        both["features"]["server"] = ["dep:dotaoss_wire"]
+        self.assertEqual(graph.declarations(both), [])
+        # A crate-local feature may share its name with a dev-only dependency without enabling it.
+        same_name = self.package("radovid", "radovid", kind="dev", req="^0.1")
+        same_name["features"]["radovid"] = []
+        same_name["features"]["native"] = ["radovid"]
+        self.assertEqual(graph.declarations(same_name), [])
 
     def test_an_optional_target_edge_is_checked_under_its_package_name(self):
         package = self.package("wire", "dotaoss_core", rename="rules", optional=True, target="cfg(unix)")
@@ -30,16 +58,12 @@ class CrateGraph(unittest.TestCase):
             problems = graph.declarations(self.package("core", "dotaoss_dev_features", kind))
             self.assertEqual(bool(problems), kind != "dev")
 
-    def test_mint_cannot_be_forwarded_by_alias_or_requested_by_a_test(self):
-        package = self.package("client", "dotaoss_proto", rename="schema")
-        package["features"]["extra"] = ["schema?/mint"]
-        self.assertIn("dotaoss_client requests proto/mint", graph.declarations(package))
-        package = self.package("client", "dotaoss_proto", kind="dev")
-        package["dependencies"][0]["features"] = ["mint"]
-        self.assertIn("dotaoss_client requests proto/mint", graph.declarations(package))
+    def test_radovid_is_checked_for_browser_builds(self):
+        self.assertIn("radovid", graph.BROWSER)
 
     def test_runtime_closure_and_feature_implications(self):
-        self.assertEqual(graph.violations("core", set(), {"dotaoss_proto", "tokio"}), {"tokio"})
+        self.assertEqual(graph.violations("core", set(), {"dotaoss_proto", "tokio", "getrandom"}), {"tokio", "getrandom"})
+        self.assertEqual(graph.violations("replay", set(), {"tokio", "socket2", "getrandom"}), {"tokio", "socket2", "getrandom"})
         self.assertEqual(graph.violations("world", set(), {"getrandom", "dotaoss_testkit"}), {"getrandom", "dotaoss_testkit"})
         self.assertEqual(
             graph.violations(
@@ -116,8 +140,11 @@ class CrateGraph(unittest.TestCase):
         self.assertEqual(graph.declarations(self.package("client", "dotaoss_replay", optional=True)), [])
         self.assertEqual(graph.violations("gym", set(), {"dotaoss_wire", "dotaoss_server"}), {"dotaoss_wire", "dotaoss_server"})
         self.assertEqual(graph.violations("bot", set(), {"dotaoss_server", "dotaoss_gym", "dotaoss_wire", "dotaoss_replay"}), {"dotaoss_server", "dotaoss_gym", "dotaoss_wire", "dotaoss_replay"})
-        self.assertEqual(graph.violations("lua", set(), {"dotaoss_wire"}), {"dotaoss_wire"})
-        self.assertEqual(graph.violations("lua", {"native"}, {"dotaoss_wire"}), set())
+        self.assertEqual(
+            graph.violations("lua", set(), {"dotaoss_wire", "heatel", "heatel_dota", "socket2", "getrandom", "tokio"}),
+            {"dotaoss_wire", "heatel", "heatel_dota", "socket2", "getrandom", "tokio"},
+        )
+        self.assertEqual(graph.violations("lua", {"native"}, {"dotaoss_wire", "heatel", "getrandom"}), set())
         self.assertIn("dotaoss_lua normal -> dotaoss_server", graph.declarations(self.package("lua", "dotaoss_server")))
         self.assertEqual(graph.violations("proto", set(), {"miniz_oxide"}), set())
         self.assertIn("dotaoss_proto normal -> miniz_oxide", graph.declarations(self.package("proto", "miniz_oxide")))

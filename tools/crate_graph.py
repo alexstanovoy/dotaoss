@@ -11,7 +11,8 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 PREFIX = "dotaoss_"
 WEB = "wasm32-unknown-unknown"
-BROWSER = {"proto", "core", "world", "client", "wire", "replay", "bot", "lua"}
+BROWSER = {"proto", "core", "world", "client", "wire", "replay", "bot", "lua", "radovid"}
+EMPTY_DEFAULT = {"proto", "core", "wire", "replay", "client", "bot", "lua"}
 NORMAL = {
     "proto": set(),
     "wire": {"proto"},
@@ -73,13 +74,42 @@ def declarations(package: dict) -> list[str]:
         "build": set(),
     }
     problems = []
+    if root in EMPTY_DEFAULT and package["features"].get("default"):
+        problems.append(f"{name} must keep default = []")
+    normal_aliases = {
+        edge.get("rename") or edge["name"]
+        for edge in package["dependencies"]
+        if (edge["kind"] or "normal") == "normal"
+    }
+    dev_only = {
+        edge.get("rename") or edge["name"]
+        for edge in package["dependencies"]
+        if edge["kind"] == "dev"
+    } - normal_aliases
+    own_features = set(package["features"])
+    for feature, items in sorted(package["features"].items()):
+        for item in items:
+            if item.startswith("dep:") or "/" in item:
+                target = item.removeprefix("dep:").split("/", 1)[0].removesuffix("?")
+            elif item not in own_features:
+                target = item
+            else:
+                continue
+            if target in dev_only:
+                problems.append(f"{name} feature {feature} enables dev-only dependency {target}")
     for edge in package["dependencies"]:
         kind = edge["kind"] or "normal"
         dep = edge["name"]
         if dep.startswith(PREFIX):
             if not re.fullmatch(r"=\d+\.\d+\.\d+(-[\w.-]+)?", edge["req"]):
                 problems.append(f"{name} -> {dep} requires an exact version")
-            if edge["uses_default_features"]:
+            alias = edge.get("rename") or dep
+            forwarded_default = {f"{alias}/default", f"{alias}?/default"}
+            if (
+                edge["uses_default_features"]
+                or "default" in edge["features"]
+                or any(forwarded_default.intersection(f) for f in package["features"].values())
+            ):
                 problems.append(f"{name} -> {dep} enables default features")
             if dep.removeprefix(PREFIX) not in allowed[kind]:
                 problems.append(f"{name} {kind} -> {dep}")
@@ -93,11 +123,6 @@ def declarations(package: dict) -> list[str]:
             if (root == "proto" and dep not in {"serde", "postcard"}
                     or root == "client" and dep in CLIENT_DRIVERS):
                 problems.append(f"{name} normal -> {dep}")
-        if dep == PREFIX + "proto" and root not in {"core", "world"}:
-            alias = edge.get("rename") or dep
-            forwarded = {f"{alias}/mint", f"{alias}?/mint"}
-            if "mint" in edge["features"] or any(forwarded.intersection(f) for f in package["features"].values()):
-                problems.append(f"{name} requests proto/mint")
     return problems
 
 
@@ -161,7 +186,9 @@ def violations(root: str, features: set[str], packages: set[str]) -> set[str]:
         if "web" not in features:
             banned.add("web-sys")
     if root == "core":
-        banned.update({"tokio", "mio", "socket2"})
+        banned.update({"tokio", "mio", "socket2", "getrandom"})
+    if root == "replay":
+        banned.update({"tokio", "socket2", "getrandom"})
     if root == "world":
         banned.update({"tokio", "getrandom"})
     if root == "client":
@@ -175,8 +202,8 @@ def violations(root: str, features: set[str], packages: set[str]) -> set[str]:
             banned.update({PREFIX + "replay", "ruzstd"})
     if root == "bot" and "play" not in features:
         banned.update({PREFIX + "world", PREFIX + "server", PREFIX + "gym", PREFIX + "wire", PREFIX + "replay", "socket2", "getrandom", "tokio", "ruzstd"})
-    if root == "lua" and not features.intersection({"native", "cli", "local-arena"}):
-        banned.update({PREFIX + "world", PREFIX + "server", PREFIX + "gym", PREFIX + "wire"})
+    if root == "lua" and not features.intersection({"native", "local-arena"}):
+        banned.update({PREFIX + "world", PREFIX + "server", PREFIX + "gym", PREFIX + "wire", "heatel", "heatel_dota", "socket2", "getrandom", "tokio"})
     if root == "gym" and "simulation" not in features:
         banned.update({PREFIX + "replay", PREFIX + "server"})
     bad = packages & banned
@@ -188,7 +215,7 @@ def violations(root: str, features: set[str], packages: set[str]) -> set[str]:
 def configurations(package: dict, target: str | None):
     # Default production invocation, then the full supported power set without defaults.
     yield []
-    excluded = {"default", "web"} if not target else {"default", "server", "tokio", "websocket", "writer", "write", "native", "local-arena", "play", "cli"}
+    excluded = {"default", "web"} if not target else {"default", "server", "tokio", "websocket", "writer", "native", "local-arena", "play", "e2e"}
     names = sorted(package["features"].keys() - excluded)
     if len(names) > 8:
         raise ValueError(f"{package['name']}: define a bounded feature matrix")

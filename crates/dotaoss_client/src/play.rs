@@ -120,8 +120,9 @@ where
             return Ok(outcome);
         }
         let session = stream.session_mut().expect("a tick comes after the start");
-        let unsent = take_turn(transport, session, &mut decide)?;
+        let (unsent, refused) = take_turn(transport, session, &mut decide)?;
         stream.withheld(unsent);
+        stream.refused(refused);
     }
 }
 
@@ -165,6 +166,10 @@ impl TurnStream {
 
     pub fn withheld(&mut self, count: u32) {
         self.unsent = self.unsent.saturating_add(count);
+    }
+
+    pub fn refused(&mut self, count: u32) {
+        self.rejections = self.rejections.saturating_add(count);
     }
 
     /// Stop at a decision boundary or the final outcome. A recorder receives the
@@ -231,16 +236,18 @@ impl TurnStream {
 }
 
 /// Sends what the bot decided on the tick, then the acknowledgement, and
-/// says how many hero orders it held back for a dead hero.
+/// says how many hero orders it held back for a dead hero and how many were
+/// refused locally before hitting the wire.
 fn take_turn<E, I: IntoIterator<Item = IssuedOrder>>(
     transport: &mut impl Transport,
     session: &mut ClientSession,
     decide: &mut impl FnMut(&ClientSession) -> I,
-) -> Result<u32, PlayError<E>> {
+) -> Result<(u32, u32), PlayError<E>> {
     let hero_down = session.own_hero().is_none();
     let own_hero_id = session.own_player().and_then(|player| player.unit);
     let retained_body = own_hero_id.is_some();
     let mut unsent = 0u32;
+    let mut refused = 0u32;
     for order in decide(session) {
         if hero_down
             && (order.unit.is_none() || order.unit == own_hero_id)
@@ -254,23 +261,43 @@ fn take_turn<E, I: IntoIterator<Item = IssuedOrder>>(
         }
         let mut seat = session.seated().map_err(issue_to_play_error)?;
         let seen = seat.latest();
-        seat.issue(order, seen, |outgoing| transport.send(&outgoing.message()))
-            .map_err(|error| match error {
-                SubmitError::Enqueue(err) => PlayError::Io(err),
-                SubmitError::Issue(err) => issue_to_play_error(err),
-            })?;
+        match seat.issue(order, seen, |outgoing| transport.send(&outgoing.message())) {
+            Ok(_) => {}
+            Err(SubmitError::Issue(IssueError::Refused(_))) => {
+                refused = refused.saturating_add(1);
+                continue;
+            }
+            Err(SubmitError::Issue(IssueError::TooManyPending)) => break,
+            Err(SubmitError::Enqueue(err)) => return Err(PlayError::Io(err)),
+            Err(SubmitError::Issue(err)) => return Err(issue_to_play_error(err)),
+        }
     }
     if let Some(tick) = session.end_turn() {
         transport.send(&ClientMsg::Ack { tick })?;
     }
-    Ok(unsent)
+    Ok((unsent, refused))
 }
 
 fn issue_to_play_error<E>(error: IssueError) -> PlayError<E> {
     match error {
         IssueError::NoBaseline => PlayError::Session(SessionError::NoSnapshot),
         IssueError::SeqExhausted => PlayError::Session(SessionError::SequenceExhausted),
-        other => PlayError::Io(std::io::Error::other(other.to_string())),
+        IssueError::NotSeated => PlayError::Session(SessionError::Stream(
+            "cannot issue orders without an assigned seat",
+        )),
+        IssueError::Ended => PlayError::Session(SessionError::Stream(
+            "cannot issue orders after the match ended",
+        )),
+        IssueError::FutureSeen { .. } => PlayError::Session(SessionError::Stream(
+            "order seen tick is ahead of latest snapshot",
+        )),
+        IssueError::StaleSeen { .. } => {
+            PlayError::Session(SessionError::Stream("order seen tick lags latest snapshot"))
+        }
+        IssueError::TooManyPending => PlayError::Session(SessionError::Stream(
+            "too many unconfirmed orders in flight",
+        )),
+        IssueError::Refused(reason) => PlayError::Session(SessionError::Refused(reason)),
     }
 }
 
@@ -420,5 +447,136 @@ mod tests {
             vec![ClientMsg::Unpause],
             "play must send Unpause once when unlocked and no countdown is active"
         );
+    }
+
+    #[test]
+    fn play_survives_locally_refused_order_and_continues_to_match_over() {
+        use crate::session::tests::{test_match_info, unit_row, view_at};
+        use dotaoss_proto::{ItemSlot, Order, Target, UnitKind};
+
+        let mut hero = unit_row(1, UnitKind::Hero, 600);
+        hero.owner = Some(SlotId(0));
+        let mut view = view_at(1, vec![hero]);
+        view.viewer = Some(Team::Radiant);
+        view.players[0].unit = Some(view.units[0].id);
+
+        let info = test_match_info();
+        let hero_id = info.picks[0].hero;
+        let mut transport = ScriptedTransport {
+            inbound: VecDeque::from([
+                ServerMsg::MatchStart { info },
+                ServerMsg::Snapshot { view },
+                ServerMsg::Events {
+                    tick: 1,
+                    events: Vec::new(),
+                },
+                ServerMsg::MatchOver {
+                    winner: Team::Radiant,
+                    stats: MatchStats {
+                        duration: 1,
+                        leaves: Vec::new(),
+                        slots: Vec::new(),
+                    },
+                },
+            ]),
+            outbound: Vec::new(),
+        };
+        let seated = Seated {
+            player: PlayerId(1),
+            slot: SlotId(0),
+            tick_rate: 30,
+            mode: TickMode::Lockstep,
+            hero: Some(hero_id),
+        };
+        let illegal = IssuedOrder::hero(Order::Use {
+            slot: ItemSlot(0),
+            target: Target::None,
+        });
+        let legal = IssuedOrder::hero(Order::Move {
+            target: Target::None,
+        });
+        let outcome = play(&mut transport, seated, &mut (), |_| [illegal, legal])
+            .expect("refused order must not abort play");
+        assert_eq!(outcome.winner, Team::Radiant);
+        assert_eq!(outcome.rejections, 1);
+        assert_eq!(
+            transport
+                .outbound
+                .iter()
+                .filter(|msg| matches!(msg, ClientMsg::Order { .. }))
+                .count(),
+            1,
+            "only the legal order should reach the wire"
+        );
+        assert!(matches!(
+            transport.outbound.last(),
+            Some(ClientMsg::Ack { tick: 1 })
+        ));
+    }
+
+    #[test]
+    fn play_stops_turn_on_too_many_pending_and_maps_issue_errors_to_session() {
+        use crate::session::tests::{test_match_info, unit_row, view_at};
+        use dotaoss_proto::{Fixed, Order, Target, UnitKind};
+
+        let mut hero = unit_row(1, UnitKind::Hero, 600);
+        hero.owner = Some(SlotId(0));
+        let mut view = view_at(1, vec![hero]);
+        view.viewer = Some(Team::Radiant);
+        view.players[0].unit = Some(view.units[0].id);
+
+        let info = test_match_info();
+        let hero_id = info.picks[0].hero;
+        let mut transport = ScriptedTransport {
+            inbound: VecDeque::from([
+                ServerMsg::MatchStart { info },
+                ServerMsg::Snapshot { view },
+                ServerMsg::Events {
+                    tick: 1,
+                    events: Vec::new(),
+                },
+                ServerMsg::MatchOver {
+                    winner: Team::Radiant,
+                    stats: MatchStats {
+                        duration: 1,
+                        leaves: Vec::new(),
+                        slots: Vec::new(),
+                    },
+                },
+            ]),
+            outbound: Vec::new(),
+        };
+        let seated = Seated {
+            player: PlayerId(1),
+            slot: SlotId(0),
+            tick_rate: 30,
+            mode: TickMode::Lockstep,
+            hero: Some(hero_id),
+        };
+        let pending_cap = (dotaoss_proto::MAX_ORDER_DELAY_TICKS as usize + 1)
+            * dotaoss_proto::MAX_ORDERS_PER_TICK;
+        let burst: Vec<IssuedOrder> = (0..(pending_cap + 4))
+            .map(|i| {
+                IssuedOrder::hero(Order::Move {
+                    target: Target::Pos(Vec2 {
+                        x: Fixed::from_int(i as i32 + 1),
+                        y: Fixed::from_int(1),
+                    }),
+                })
+            })
+            .collect();
+        let outcome = play(&mut transport, seated, &mut (), |_| burst.clone())
+            .expect("TooManyPending must end the turn cleanly, not abort the match");
+        assert_eq!(outcome.winner, Team::Radiant);
+        let sent = transport
+            .outbound
+            .iter()
+            .filter(|msg| matches!(msg, ClientMsg::Order { .. }))
+            .count();
+        assert_eq!(sent, pending_cap);
+        assert!(matches!(
+            issue_to_play_error::<Infallible>(IssueError::NotSeated),
+            PlayError::Session(_)
+        ));
     }
 }

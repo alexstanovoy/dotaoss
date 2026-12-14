@@ -788,8 +788,9 @@ impl CaptainsModeDraft {
                     seat.hero = next.next();
                 }
             }
-            debug_assert!(
-                next.next().is_none(),
+            debug_assert_eq!(
+                next.len(),
+                0,
                 "drafted team pool must match unassigned seat count"
             );
         }

@@ -20,7 +20,7 @@ dotaoss_client = { workspace = true, features = ["websocket"] }
 dotaoss_core.workspace = true
 dotaoss_proto.workspace = true
 dotaoss_replay = { workspace = true, features = ["reader", "writer"] }
-dotaoss_server = { workspace = true, features = ["default", "websocket"] }
+dotaoss_server = { workspace = true, features = ["websocket"] }
 serde.workspace = true
 serde_json.workspace = true
 

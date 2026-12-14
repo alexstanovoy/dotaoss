@@ -624,11 +624,25 @@ fn issue_sends_and_records_exact_seen() {
 
 #[test]
 fn session_tracks_seat_identity() {
-    use dotaoss_proto::{CataloguePrefix, LobbySlot, PickPhase, Role, SeatIdentity};
+    use dotaoss_proto::{
+        CataloguePrefix, LobbySlot, PickPhase, PlayerId, Role, SeatIdentity, TickMode,
+    };
 
+    let lobby_msg = |slots| ServerMsg::LobbyState {
+        slots,
+        same_heroes: false,
+        pick: PickPhase::Waiting,
+        heroes: Vec::new(),
+        catalogue: CataloguePrefix {
+            items: 0,
+            digest: 0,
+        },
+    };
+
+    // 1. Watching (spectator) seat: pre-start LobbyState, SeatIdentity, vacated slot, post-start updates & departures.
     let mut seat = Seat::watching(SessionOptions::default());
-    let lobby_before = ServerMsg::LobbyState {
-        slots: vec![
+    seat.ingest(
+        lobby_msg(vec![
             LobbySlot {
                 slot: SlotId(0),
                 team: Team::Radiant,
@@ -645,16 +659,55 @@ fn session_tracks_seat_identity() {
                 hero: None,
                 ready: true,
             },
-        ],
-        same_heroes: false,
-        pick: PickPhase::Waiting,
-        heroes: Vec::new(),
-        catalogue: CataloguePrefix {
-            items: 0,
-            digest: 0,
-        },
-    };
-    seat.ingest(lobby_before, &mut ()).unwrap();
+            LobbySlot {
+                slot: SlotId(2),
+                team: Team::Radiant,
+                name: "Transient".into(),
+                role: Some(Role::Player),
+                hero: None,
+                ready: false,
+            },
+        ]),
+        &mut (),
+    )
+    .unwrap();
+    assert_eq!(
+        seat.seat_identity(SlotId(2)).map(|id| id.name.as_str()),
+        Some("Transient")
+    );
+    // An empty-name LobbySlot clears a vacated pre-start seat while preserving occupied seats.
+    seat.ingest(
+        lobby_msg(vec![
+            LobbySlot {
+                slot: SlotId(0),
+                team: Team::Radiant,
+                name: "Alice".into(),
+                role: Some(Role::Player),
+                hero: None,
+                ready: true,
+            },
+            LobbySlot {
+                slot: SlotId(1),
+                team: Team::Dire,
+                name: "BotOne".into(),
+                role: Some(Role::Bot),
+                hero: None,
+                ready: true,
+            },
+            LobbySlot {
+                slot: SlotId(2),
+                team: Team::Radiant,
+                name: String::new(),
+                role: None,
+                hero: None,
+                ready: false,
+            },
+        ]),
+        &mut (),
+    )
+    .unwrap();
+    assert_eq!(seat.seat_identity(SlotId(2)), None);
+
     let bot_id = SeatIdentity {
         slot: SlotId(1),
         name: "BotOne".into(),
@@ -671,7 +724,7 @@ fn session_tracks_seat_identity() {
         team: Team::Dire,
         hero: dotaoss_proto::HeroId::SHADOW_FIEND,
     });
-    seat.ingest(ServerMsg::MatchStart { info }, &mut ())
+    seat.ingest(ServerMsg::MatchStart { info: info.clone() }, &mut ())
         .unwrap();
     let session = seat.session_mut().unwrap();
     assert_eq!(
@@ -699,23 +752,120 @@ fn session_tracks_seat_identity() {
     assert_eq!(session.seat_identity(SlotId(0)), Some(&updated_alice));
 
     // A matching post-start LobbyState preserves the already-announced version.
-    let lobby_after = ServerMsg::LobbyState {
-        slots: vec![LobbySlot {
-            slot: SlotId(0),
-            team: Team::Radiant,
-            name: "Alice".into(),
-            role: Some(Role::Player),
-            hero: None,
-            ready: true,
-        }],
-        same_heroes: false,
-        pick: PickPhase::Waiting,
-        heroes: Vec::new(),
-        catalogue: CataloguePrefix {
-            items: 0,
-            digest: 0,
-        },
-    };
-    session.ingest(lobby_after, &mut ()).unwrap();
+    session
+        .ingest(
+            lobby_msg(vec![LobbySlot {
+                slot: SlotId(0),
+                team: Team::Radiant,
+                name: "Alice".into(),
+                role: Some(Role::Player),
+                hero: None,
+                ready: true,
+            }]),
+            &mut (),
+        )
+        .unwrap();
     assert_eq!(session.seat_identity(SlotId(0)), Some(&updated_alice));
+
+    // ParticipantLeft and empty-name post-start LobbySlot clear vacated identities.
+    session
+        .ingest(
+            ServerMsg::ParticipantLeft {
+                player_id: PlayerId(2),
+                slot: Some(SlotId(1)),
+            },
+            &mut (),
+        )
+        .unwrap();
+    assert_eq!(session.seat_identity(SlotId(1)), None);
+    session
+        .ingest(
+            lobby_msg(vec![LobbySlot {
+                slot: SlotId(0),
+                team: Team::Radiant,
+                name: String::new(),
+                role: None,
+                hero: None,
+                ready: false,
+            }]),
+            &mut (),
+        )
+        .unwrap();
+    assert_eq!(session.seat_identity(SlotId(0)), None);
+
+    // 2. Seated client: identity survives reconnect (Welcome + MatchStart -> Resumed)
+    // and refreshes on re-announced SeatIdentity after ParticipantLeft.
+    let seated = crate::Seated {
+        player: PlayerId(1),
+        slot: SlotId(0),
+        tick_rate: 30,
+        mode: TickMode::Lockstep,
+        hero: Some(info.picks[0].hero),
+    };
+    let mut seated_stream = Seat::new(seated, SessionOptions::default());
+    seated_stream
+        .ingest(
+            lobby_msg(vec![
+                LobbySlot {
+                    slot: SlotId(0),
+                    team: Team::Radiant,
+                    name: "Alice".into(),
+                    role: Some(Role::Player),
+                    hero: None,
+                    ready: true,
+                },
+                LobbySlot {
+                    slot: SlotId(1),
+                    team: Team::Dire,
+                    name: "BotOne".into(),
+                    role: Some(Role::Bot),
+                    hero: None,
+                    ready: true,
+                },
+            ]),
+            &mut (),
+        )
+        .unwrap();
+    seated_stream
+        .ingest(ServerMsg::SeatIdentity(updated_alice.clone()), &mut ())
+        .unwrap();
+    seated_stream
+        .ingest(ServerMsg::MatchStart { info: info.clone() }, &mut ())
+        .unwrap();
+    assert_eq!(seated_stream.seat_identity(SlotId(0)), Some(&updated_alice));
+
+    // Peer departs, then client reconnects on a fresh Welcome + MatchStart.
+    seated_stream
+        .ingest(
+            ServerMsg::ParticipantLeft {
+                player_id: PlayerId(2),
+                slot: Some(SlotId(1)),
+            },
+            &mut (),
+        )
+        .unwrap();
+    assert_eq!(seated_stream.seat_identity(SlotId(1)), None);
+    seated_stream
+        .ingest(
+            ServerMsg::Welcome {
+                player_id: PlayerId(3),
+                slot: Some(SlotId(0)),
+                tick_rate: 30,
+                mode: TickMode::Lockstep,
+            },
+            &mut (),
+        )
+        .unwrap();
+    assert!(matches!(
+        seated_stream
+            .ingest(ServerMsg::MatchStart { info }, &mut ())
+            .unwrap(),
+        crate::Ingested::Resumed { .. }
+    ));
+    assert_eq!(seated_stream.seat_identity(SlotId(0)), Some(&updated_alice));
+    assert_eq!(seated_stream.seat_identity(SlotId(1)), None);
+    seated_stream
+        .ingest(ServerMsg::SeatIdentity(bot_id.clone()), &mut ())
+        .unwrap();
+    assert_eq!(seated_stream.seat_identity(SlotId(1)), Some(&bot_id));
 }

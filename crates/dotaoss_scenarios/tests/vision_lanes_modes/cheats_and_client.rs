@@ -991,8 +991,8 @@ fn client_inbox_does_not_fold_events_across_spectator_viewer_switch() {
 }
 
 #[test]
-fn client_session_chat_dead_flag_and_passive_slot_admission() {
-    // 1. dead flag matches respawn_left, not unit visibility, and Session ingests Heard for both.
+fn client_session_chat_and_passive_slot_admission() {
+    // 1. Session ingests Heard for both a dead ally (respawn_left > 0) and an alive fogged enemy.
     let (mut s, [rad, _]) = TestServer::arena([
         Seat::rad(HeroId::AXE),
         Seat::dire(HeroId::AXE).at(arena_east(4000)),

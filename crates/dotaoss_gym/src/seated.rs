@@ -148,18 +148,17 @@ impl<A: Access> Seated<A> {
                 len: self.orders[seat].len() + 1,
             });
         }
-        let mut seat_ref = self.sessions[seat]
+        let (sessions, orders) = (&mut self.sessions, &mut self.orders);
+        let mut seat_ref = sessions[seat]
             .seated()
             .map_err(|e| session_error(seat, e))?;
         let seen = seat_ref.latest();
-        let mut sent = None;
         let seq = seat_ref
             .issue_unchecked(order, seen, |outgoing| {
-                sent = Some(*outgoing);
+                orders[seat].push(*outgoing);
                 Ok::<_, core::convert::Infallible>(())
             })
             .map_err(|e| session_error(seat, e))?;
-        self.orders[seat].push(sent.expect("enqueue accepted the order"));
         Ok(seq)
     }
 
@@ -336,14 +335,13 @@ impl<A: Access> Seated<A> {
                 if delivery(session, order) == Delivery::Send {
                     let mut seat_ref = session.seated().map_err(|e| session_error(seat, e))?;
                     let seen = seat_ref.latest();
-                    let mut sent = None;
+                    let orders = &mut self.orders[seat];
                     seat_ref
                         .issue_unchecked(order, seen, |outgoing| {
-                            sent = Some(*outgoing);
+                            orders.push(*outgoing);
                             Ok::<_, core::convert::Infallible>(())
                         })
                         .map_err(|e| session_error(seat, e))?;
-                    self.orders[seat].push(sent.expect("enqueue accepted the order"));
                 }
             }
         }

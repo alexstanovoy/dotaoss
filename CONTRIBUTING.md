@@ -52,7 +52,7 @@ Before opening a pull request, ensure the following pass cleanly:
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo clippy -p dotaoss_lua --all-targets --all-features -- -D warnings
-cargo clippy -p dotaoss_client --all-targets --features ui -- -D warnings
+cargo clippy -p dotaoss_client --no-default-features --all-targets -- -D warnings
 python3 tools/test_groups.py check --all
 python3 tools/feature_forks.py
 tools/ignored_audit.sh

@@ -998,8 +998,9 @@ impl FrameSink for WsSink {
     /// are with the kernel.
     fn hang_up(&mut self) {
         if self.outbound.blocking_send(Outbound::HangUp).is_ok() {
+            let ended = self.finished.recv();
             debug_assert!(
-                self.finished.recv().is_err(),
+                ended.is_err(),
                 "writer drops done sender without sending values"
             );
         }

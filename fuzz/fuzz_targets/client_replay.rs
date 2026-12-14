@@ -28,11 +28,8 @@ fuzz_target!(|data: &[u8]| {
     bytes.extend_from_slice(data);
     let mut player = ReplayPlayer::from_reader(std::io::Cursor::new(bytes));
     let mut seat = Seat::watching(SessionOptions::default());
-    for batch in 0..BATCHES {
-        let through = u32::try_from(batch)
-            .unwrap_or(u32::MAX)
-            .saturating_mul(16);
-        for message in player.read_messages_through(through) {
+    for _ in 0..BATCHES {
+        for message in player.read_messages_through(u32::MAX) {
             if seat.ingest(message, &mut ()).is_err() {
                 return;
             }
