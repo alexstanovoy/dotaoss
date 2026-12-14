@@ -38,6 +38,8 @@ lint_steps() { # crates
         "cargo clippy$packages --all-targets -- -D warnings" \
         clippy-client-default "$(needed "$crates" dotaoss_client)" "dotaoss_client $unchanged" \
         "cargo clippy -p dotaoss_client --no-default-features --all-targets -- -D warnings" \
+        clippy-dem-convert-minimal "$(needed "$crates" dotaoss_dem_convert)" "dotaoss_dem_convert $unchanged" \
+        "cargo clippy -p dotaoss_dem_convert --no-default-features --all-targets -- -D warnings" \
         clippy-radovid "$(needed "$crates" dotaoss_radovid)" "dotaoss_radovid $unchanged" \
         "cargo clippy -p dotaoss_radovid --all-targets --features e2e -- -D warnings" \
         clippy-lua "$(needed "$crates" dotaoss_lua)" "dotaoss_lua $unchanged" \

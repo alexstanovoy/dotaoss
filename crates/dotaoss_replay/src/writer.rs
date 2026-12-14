@@ -206,6 +206,8 @@ pub struct ReplayWriter {
     /// A keyframe due after the records of this tick: it starts with the first record of a
     /// later tick, so every record of its tick stays before it.
     keyframe_due: Option<Tick>,
+    /// Whether to buffer join state and split Zstandard frames for 30-second seek keyframes.
+    emit_keyframes: bool,
 }
 
 impl ReplayWriter {
@@ -257,18 +259,33 @@ impl ReplayWriter {
             })
             .transpose()?;
         let meta = meta.map(|path| MetaTarget::File(path.to_owned()));
-        Self::with_output(replay, max_bytes, meta, trailer, profiles)
+        Self::with_output(replay, max_bytes, meta, trailer, true, true, profiles)
     }
 
-    /// Starts a compressed replay and a standalone metadata sidecar in memory.
-    /// Uses the same size limits, framing and compression as a file recording.
+    /// Starts a compressed replay (and, when `trailer` is true, a standalone metadata sidecar) in
+    /// memory, keeping 30-second seek keyframes intact. When `trailer` is false, metadata
+    /// recording is skipped.
     pub fn buffered(max_bytes: Option<u64>, trailer: bool) -> std::io::Result<Self> {
+        Self::buffered_with_keyframes(max_bytes, trailer, true)
+    }
+
+    /// Starts a compressed replay in memory with explicit control over both metadata (`trailer`)
+    /// and 30-second seek keyframe buffering (`keyframes`). Passing `keyframes = false` skips
+    /// `join` snapshot cloning and multi-frame splits for bulk streaming conversion.
+    pub fn buffered_with_keyframes(
+        max_bytes: Option<u64>,
+        trailer: bool,
+        keyframes: bool,
+    ) -> std::io::Result<Self> {
         let (replay, meta) = (SharedBytes::default(), SharedBytes::default());
+        let meta_target = trailer.then(|| MetaTarget::Memory(meta.clone()));
         let mut writer = Self::with_output(
             Some(Output::Memory(replay.clone())),
             max_bytes,
-            Some(MetaTarget::Memory(meta.clone())),
+            meta_target,
             trailer,
+            trailer,
+            keyframes,
             None,
         )?;
         writer.buffers = Some((replay, meta));
@@ -280,6 +297,8 @@ impl ReplayWriter {
         max_bytes: Option<u64>,
         meta: Option<MetaTarget>,
         trailer: bool,
+        record_meta: bool,
+        emit_keyframes: bool,
         profiles: Option<Profiles>,
     ) -> std::io::Result<Self> {
         let mut writer = ReplayWriter::disabled();
@@ -306,13 +325,14 @@ impl ReplayWriter {
                 max
             };
         }
-        if has_replay || meta.is_some() {
+        if (record_meta && has_replay) || meta.is_some() {
             writer.meta = Some(Meta {
                 recorder: Recorder::new(),
                 target: meta,
             });
         }
         writer.trailer = trailer && has_replay;
+        writer.emit_keyframes = emit_keyframes && has_replay;
         Ok(writer)
     }
 
@@ -336,6 +356,7 @@ impl ReplayWriter {
             tick_rate: None,
             next_keyframe: None,
             keyframe_due: None,
+            emit_keyframes: false,
         }
     }
 
@@ -422,7 +443,9 @@ impl ReplayWriter {
             }
             self.tick_rate = Some(rate);
         }
-        if let Some(tick) = record.step_tick() {
+        if self.emit_keyframes
+            && let Some(tick) = record.step_tick()
+        {
             self.keyframe_before(tick);
         }
         let step = self.write(record);
@@ -434,7 +457,7 @@ impl ReplayWriter {
         if let WriteStep::Written(written) = step {
             let recorded = written.is_ok();
             self.after_write(written);
-            if !recorded {
+            if !recorded || !self.emit_keyframes {
                 return;
             }
             if let ReplayRecord::Msg(ServerMsg::Snapshot { view }) = record {
@@ -449,7 +472,9 @@ impl ReplayWriter {
     /// Appends a snapshot: the frame it was encoded to, written without encoding it again (the
     /// bytes [`ReplayWriter::record`] would write for it), and the view the recorder reads.
     pub fn record_snapshot(&mut self, view: &WorldView, frame: &[u8]) {
-        self.keyframe_before(view.tick());
+        if self.emit_keyframes {
+            self.keyframe_before(view.tick());
+        }
         let step = self.record_msg_frame(frame);
         if !matches!(step, WriteStep::Rejected)
             && let Some(meta) = self.meta.as_mut()
@@ -459,7 +484,10 @@ impl ReplayWriter {
         if let WriteStep::Written(written) = step {
             let recorded = written.is_ok();
             self.after_write(written);
-            if recorded && let Some((head, payload)) = msg_record_frame(frame) {
+            if recorded
+                && self.emit_keyframes
+                && let Some((head, payload)) = msg_record_frame(frame)
+            {
                 self.join.observe_snapshot([&head[..], payload].concat());
                 self.schedule_keyframe(view.tick());
             }
@@ -1164,5 +1192,111 @@ mod tests {
 
         std::fs::remove_file(&drp).expect("remove temp drp");
         std::fs::remove_file(&meta).expect("remove temp meta");
+    }
+
+    #[test]
+    fn buffered_without_trailer_skips_meta_and_keyframes_while_preserving_stream() {
+        use std::io::{Cursor, Read};
+
+        let decode_all = |bytes: &[u8]| -> Vec<ReplayRecord> {
+            let mut cursor = Cursor::new(bytes);
+            let mut preamble = [0u8; dotaoss_proto::PREAMBLE_LEN];
+            cursor.read_exact(&mut preamble).expect("preamble");
+            assert_eq!(
+                preamble,
+                encode_preamble(REPLAY_PREAMBLE_MAGIC, dotaoss_core::BUILD_ID)
+            );
+            let mut decoder = zstd::stream::read::Decoder::new(cursor).expect("zstd decoder");
+            let mut raw = Vec::new();
+            decoder.read_to_end(&mut raw).expect("decompress");
+            let mut frames = dotaoss_proto::FrameReader::new();
+            frames.push(&raw).expect("push frames");
+            let mut records = Vec::new();
+            while let Some(rec) = frames
+                .next_message::<ReplayRecord>()
+                .expect("decode record")
+            {
+                records.push(rec);
+            }
+            records
+        };
+
+        // `buffered(None, false)` skips metadata recording while preserving 30s seek keyframes.
+        let mut with_kf = ReplayWriter::buffered(None, false).expect("buffered with keyframes");
+        assert!(
+            with_kf.meta.is_none(),
+            "no meta recorder when trailer=false"
+        );
+        assert!(
+            with_kf.emit_keyframes,
+            "buffered(None, false) keeps 30s seek keyframes enabled"
+        );
+        with_kf.record(&ReplayRecord::Msg(ServerMsg::MatchStart {
+            info: match_info(),
+        }));
+        for tick in [0, 30, 900, 930, 1800] {
+            with_kf.record(&ReplayRecord::Msg(ServerMsg::Snapshot {
+                view: WorldView {
+                    tick,
+                    ..WorldView::default()
+                },
+            }));
+        }
+        let (stats, kf_buffers) = with_kf.finish_buffered();
+        assert!(!stats.truncated);
+        let kf_buffers = kf_buffers.expect("buffers");
+        assert!(kf_buffers.meta.is_empty());
+        let kf_records = decode_all(&kf_buffers.replay);
+        assert!(
+            kf_records
+                .iter()
+                .any(|rec| matches!(rec, ReplayRecord::Keyframe { .. })),
+            "buffered(None, false) still emits seek keyframes"
+        );
+
+        // `buffered_with_keyframes(None, false, false)` skips both metadata and 30s keyframes.
+        let mut writer = ReplayWriter::buffered_with_keyframes(None, false, false)
+            .expect("buffered no-trailer no-keyframes");
+        assert!(writer.meta.is_none(), "no meta recorder when trailer=false");
+        assert!(
+            !writer.emit_keyframes,
+            "keyframes disabled when keyframes=false"
+        );
+        writer.record(&ReplayRecord::Msg(ServerMsg::MatchStart {
+            info: match_info(),
+        }));
+        for tick in [0, 30, 900, 930, 1800] {
+            writer.record(&ReplayRecord::Msg(ServerMsg::Snapshot {
+                view: WorldView {
+                    tick,
+                    ..WorldView::default()
+                },
+            }));
+        }
+        let (stats, buffers) = writer.finish_buffered();
+        assert!(!stats.truncated);
+        let buffers = buffers.expect("buffers");
+        assert!(buffers.meta.is_empty(), "meta buffer stays empty");
+        assert!(
+            crate::trailer::find(&mut Cursor::new(&buffers.replay))
+                .expect("trailer scan")
+                .is_none(),
+            "no trailer appended"
+        );
+        let records = decode_all(&buffers.replay);
+        assert!(
+            records
+                .iter()
+                .all(|rec| !matches!(rec, ReplayRecord::Keyframe { .. })),
+            "keyframes skipped when keyframes=false"
+        );
+        let ticks: Vec<u32> = records
+            .iter()
+            .filter_map(|rec| match rec {
+                ReplayRecord::Msg(ServerMsg::Snapshot { view }) => Some(view.tick),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(ticks, vec![0, 30, 900, 930, 1800]);
     }
 }

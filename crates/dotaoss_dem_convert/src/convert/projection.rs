@@ -3,11 +3,13 @@
 //! summon attribution, action phases, derived animation activity, and spatial cast events.
 
 use dotaoss_core::{UnitIdentity, disclosure::own_side_ability_swap, rules};
+#[cfg(feature = "viewer")]
+use dotaoss_proto::ActivityView;
 use dotaoss_proto::{
-    AbilityId, ActionPhaseView, ActivityView, CastView, ChannelView, DenyEligibility, EffectId,
-    EffectView, EntityId, EventKind, Fixed, ForcedPhase, ForcedView, GatheringView, HeroId,
-    Inflictor, ItemId, NeutralId, ObjectiveReadiness, SceneAudience, SeenBy, StatusFlags, Team,
-    UnitActionPhase, UnitKind, UnitTemplateId, UnitView, Vec2, WorldView,
+    AbilityId, ActionPhaseView, CastView, ChannelView, DenyEligibility, EffectId, EffectView,
+    EntityId, EventKind, Fixed, ForcedPhase, ForcedView, GatheringView, HeroId, Inflictor, ItemId,
+    NeutralId, ObjectiveReadiness, SceneAudience, SeenBy, StatusFlags, Team, UnitActionPhase,
+    UnitKind, UnitTemplateId, UnitView, Vec2, WorldView,
 };
 use rustc_hash::FxHashMap;
 
@@ -490,6 +492,7 @@ impl ActionPhaseTracker {
 }
 
 /// Derives `UnitView::activity` matching `dotaoss_server::World::project_activity`.
+#[cfg(feature = "viewer")]
 #[allow(clippy::too_many_arguments)]
 pub(super) fn derive_unit_activity(
     kind: UnitKind,

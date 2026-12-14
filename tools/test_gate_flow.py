@@ -155,6 +155,19 @@ sys.exit(int('FLOW_SMOKE_FAILS' in os.environ))
             self.traced("cargo test"),
         )
 
+    def test_minimal_dem_convert_is_linted_when_dem_convert_changes(self):
+        self.passes("precheck", FLOW_CRATES="dotaoss_dem_convert")
+        self.assertIn(
+            "cargo clippy -p dotaoss_dem_convert --no-default-features --all-targets -- -D warnings",
+            self.traced("cargo clippy"),
+        )
+        self.trace.write_text("")
+        self.passes("gate", FLOW_CRATES="dotaoss_dem_convert")
+        self.assertIn(
+            "cargo clippy -p dotaoss_dem_convert --no-default-features --all-targets -- -D warnings",
+            self.traced("cargo clippy"),
+        )
+
     def test_both_scripts_refuse_an_invalid_plan_before_stamping(self):
         for script in ("precheck", "gate"):
             self.refused(script, 2, "FAIL plan", FLOW_FUZZ="unknown")

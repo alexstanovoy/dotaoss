@@ -1,15 +1,17 @@
 //! Deterministic synthetic `.dem` -> `.drp` projection parity tests verified through
-//! `dotaoss_client` (`ClientSession`) and `dotaoss_replay` (`TeamProjector`).
+//! `dotaoss_client` (`ClientSession`) and `dotaoss_core::projection` (`SideProjector`).
 
 #![forbid(unsafe_code)]
 
 mod parity_support;
 
 use dotadem::Handle;
+#[cfg(feature = "viewer")]
+use dotaoss_proto::ActivityFlags;
 use dotaoss_proto::{
-    AbilityId, ActivityFlags, ActivityView, AlternateAction, DenyEligibility, EntityId, EventKind,
-    Inflictor, ItemId, ItemSlot, ObjectiveReadiness, ReplayRecord, ServerMsg, SlotId, Team,
-    UnitActionPhase, UnitTemplateId,
+    AbilityId, ActivityView, AlternateAction, DenyEligibility, EntityId, EventKind, Inflictor,
+    ItemId, ItemSlot, ObjectiveReadiness, ReplayRecord, ServerMsg, SlotId, Team, UnitActionPhase,
+    UnitTemplateId,
 };
 use parity_support::*;
 
@@ -485,14 +487,22 @@ fn unit_action_phase_active_item_and_activity_reflect_combat_and_movement() {
         lina.action_phase.map(|p| p.phase),
         Some(UnitActionPhase::Channel)
     );
-    assert_ne!(lina.activity.modifiers.bits & ActivityFlags::FLYING, 0);
-    assert_ne!(lina.activity, ActivityView::default());
+    #[cfg(feature = "viewer")]
+    {
+        assert_ne!(lina.activity.modifiers.bits & ActivityFlags::FLYING, 0);
+        assert_ne!(lina.activity, ActivityView::default());
+    }
+    #[cfg(not(feature = "viewer"))]
+    assert_eq!(lina.activity, ActivityView::default());
 
     assert_eq!(
         am.action_phase.map(|p| p.phase),
         Some(UnitActionPhase::AttackWindup)
     );
+    #[cfg(feature = "viewer")]
     assert_ne!(am.activity, ActivityView::default());
+    #[cfg(not(feature = "viewer"))]
+    assert_eq!(am.activity, ActivityView::default());
 }
 
 #[test]
@@ -778,5 +788,450 @@ fn ability_cast_event_populates_spatial_details_and_pause_tracks_pauser() {
         replay.pauses[1].1.paused_by,
         Some(SlotId(0)),
         "pause resume must preserve paused_by"
+    );
+}
+
+fn build_rich_buffered_test_demo() -> Vec<u8> {
+    let mut m = SyntheticMatch::new(CLS_HERO_ANTIMAGE, CLS_HERO_LINA);
+    let lsa_ent = m.add_entity_name("lina_light_strike_array");
+    let ward_ent = m.add_entity_name("npc_dota_venomancer_plague_ward_3");
+    let am_cl = m.add_combat_log_name("npc_dota_hero_antimage");
+    let lina_cl = m.add_combat_log_name("npc_dota_hero_lina");
+    let lsa_cl = m.add_combat_log_name("lina_light_strike_array");
+    let blink_cl = m.add_combat_log_name("item_blink");
+
+    m.rad_hero.pos = (0.0, 0.0);
+    m.rad_hero.network_activity = 1503;
+    m.dire_hero.pos = (400.0, 0.0);
+    m.abilities.push(AbilitySpec::new(50, lsa_ent, 2));
+    m.dire_hero.abilities = vec![Handle::new(50, 1).raw()];
+
+    // Tick 1 (server_tick 3000): Lina deals damage to AM.
+    let dmg = pb_msg(&[
+        pb_varint(1, 0), // DAMAGE
+        pb_varint(2, u64::from(am_cl)),
+        pb_varint(4, u64::from(lina_cl)),
+        pb_varint(6, u64::from(lsa_cl)),
+        pb_varint(8, 1),
+        pb_varint(10, 1),
+        pb_varint(13, 250),
+        pb_f32(15, 100.0),
+        pb_varint(28, TEAM_DIRE as u64),
+        pb_varint(29, TEAM_RADIANT as u64),
+        pb_varint(49, 2), // MAGICAL
+    ]);
+    m.tick1_msgs.push((DOTA_UM_COMBAT_LOG_DATA_HLTV, dmg));
+
+    // Tick 2 (server_tick 3002): Dire Lina casts Light Strike Array + AM blinks + summon spawns.
+    let cast_ord = encode_order_cast_pos(6, 11, 50, 100.0, 0.0);
+    let cl_lsa = encode_combat_log_ability(lina_cl, None, lsa_cl, TEAM_DIRE as u32, false, 100.06);
+    let cl_blink = pb_msg(&[
+        pb_varint(1, 6), // ITEM
+        pb_varint(4, u64::from(am_cl)),
+        pb_varint(6, u64::from(blink_cl)),
+        pb_varint(8, 1),
+        pb_f32(15, 100.06),
+        pb_varint(28, TEAM_RADIANT as u64),
+    ]);
+    let mut ward = NpcSpec::new(25, CLS_PLAGUE_WARD, TEAM_RADIANT, (200.0, 100.0));
+    ward.name_idx = Some(ward_ent);
+    m.extra_ticks.push(ExtraTick {
+        server_tick: 3002,
+        ops: vec![
+            DeltaEnt::Create(25, CLS_PLAGUE_WARD, ward.fields()),
+            DeltaEnt::Update(10, pos_updates(1100.0, 0.0)),
+        ],
+        msgs: vec![
+            (DOTA_UM_SPECTATOR_UNIT_ORDERS, cast_ord),
+            (DOTA_UM_COMBAT_LOG_DATA_HLTV, cl_lsa),
+            (DOTA_UM_COMBAT_LOG_DATA_HLTV, cl_blink),
+        ],
+    });
+
+    // Tick 3 (server_tick 3004): AM dies to Lina (triggers Died + viewer DeathPose & DeathRecap).
+    let cl_death = pb_msg(&[
+        pb_varint(1, 4), // DEATH
+        pb_varint(2, u64::from(am_cl)),
+        pb_varint(4, u64::from(lina_cl)),
+        pb_varint(6, u64::from(lsa_cl)),
+        pb_varint(8, 1),
+        pb_varint(10, 1),
+        pb_f32(15, 100.13),
+        pb_varint(28, TEAM_DIRE as u64),
+        pb_varint(29, TEAM_RADIANT as u64),
+    ]);
+    m.extra_ticks.push(ExtraTick {
+        server_tick: 3004,
+        ops: vec![
+            DeltaEnt::Update(
+                10,
+                vec![
+                    (HERO_LIFE_STATE, Val::I32(2)),
+                    (HERO_HP, Val::I32(0)),
+                    (HERO_RESPAWN_TIME, Val::F32(120.0)),
+                ],
+            ),
+            DeltaEnt::Update(2, vec![(&[1, 0, 4], Val::I32(20))]),
+        ],
+        msgs: vec![(DOTA_UM_COMBAT_LOG_DATA_HLTV, cl_death)],
+    });
+
+    // Tick 4 (server_tick 3960, +32s later): crosses the 30-second keyframe interval.
+    m.extra_ticks.push(ExtraTick {
+        server_tick: 3960,
+        ops: vec![
+            DeltaEnt::Update(
+                10,
+                vec![
+                    (HERO_LIFE_STATE, Val::I32(0)),
+                    (HERO_HP, Val::I32(1000)),
+                    (HERO_RESPAWN_TIME, Val::F32(0.0)),
+                ],
+            ),
+            DeltaEnt::Update(2, vec![(&[1, 0, 4], Val::I32(0))]),
+        ],
+        msgs: Vec::new(),
+    });
+
+    m.build()
+}
+
+fn decode_drp_bytes_and_validate(bytes: &[u8]) -> (Vec<ReplayRecord>, usize) {
+    use dotaoss_client::{ClientSession, MatchStatic, SessionOptions};
+    use dotaoss_core::projection::SideProjector;
+    use dotaoss_proto::FrameReader;
+    use dotaoss_replay::reader::UnpackedReplay;
+    use std::io::{Cursor, Read};
+
+    let mut unpacked = UnpackedReplay::new(Cursor::new(bytes.to_vec()));
+    let mut reader = FrameReader::new();
+    let mut chunk = vec![0u8; 64 * 1024];
+    let mut full_session: Option<ClientSession> = None;
+    let mut projectors = [
+        SideProjector::for_replay(Team::Radiant),
+        SideProjector::for_replay(Team::Dire),
+    ];
+    let mut team_sessions: Option<[ClientSession; 2]> = None;
+    let mut join = dotaoss_replay::keyframes::JoinSkip::default();
+    let mut records = Vec::new();
+    let mut keyframes = 0usize;
+
+    loop {
+        let Some(record) = reader
+            .next_message::<ReplayRecord>()
+            .expect("decode record")
+        else {
+            let limit = chunk.len().min(reader.remaining_room());
+            let n = unpacked.read(&mut chunk[..limit]).expect("decompress");
+            if n == 0 {
+                assert!(reader.is_empty(), "trailing partial frame");
+                break;
+            }
+            reader.push(&chunk[..n]).expect("push");
+            continue;
+        };
+        if matches!(record, ReplayRecord::Keyframe { .. }) {
+            keyframes += 1;
+        }
+        if !join.admits(&record) {
+            continue;
+        }
+        records.push(record.clone());
+
+        for (side, projector) in projectors.iter_mut().enumerate() {
+            let Some(message) = projector.project_record(&record) else {
+                continue;
+            };
+            if let Some(sessions) = team_sessions.as_mut() {
+                sessions[side]
+                    .ingest(message, &mut ())
+                    .expect("team ClientSession must validate");
+            }
+        }
+        if let ReplayRecord::Msg(msg) = record {
+            if let ServerMsg::MatchStart { ref info } = msg {
+                let st = MatchStatic::new(info).expect("MatchStatic");
+                let dire_slot = st
+                    .roster()
+                    .iter()
+                    .find(|p| p.team == Team::Dire)
+                    .expect("dire pick")
+                    .slot;
+                full_session = Some(ClientSession::spectator(
+                    st.clone(),
+                    SessionOptions::default(),
+                ));
+                team_sessions = Some([
+                    ClientSession::seat(st.clone(), SlotId(0), None, SessionOptions::default())
+                        .expect("rad seat"),
+                    ClientSession::seat(st, dire_slot, None, SessionOptions::default())
+                        .expect("dire seat"),
+                ]);
+            } else if let Some(s) = full_session.as_mut() {
+                s.ingest(msg, &mut ())
+                    .expect("full ClientSession must validate");
+            }
+        }
+    }
+
+    (records, keyframes)
+}
+
+#[test]
+fn convert_reader_buffered_matches_file_and_skips_trailer_and_keyframes_when_disabled() {
+    use dotaoss_dem_convert::{
+        ConvertOptions, convert_buffered, convert_file, convert_reader_buffered,
+    };
+    use dotaoss_proto::{PREAMBLE_LEN, REPLAY_PREAMBLE_MAGIC, decode_preamble};
+    use std::io::Cursor;
+
+    let dem = build_rich_buffered_test_demo();
+    let dir = std::env::temp_dir().join(format!(
+        "dotaoss-buffered-reader-test-{}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&dir).expect("create temp dir");
+    let dem_path = dir.join("sample.dem");
+    let drp_path = dir.join("sample.drp");
+    std::fs::write(&dem_path, &dem).expect("write dem");
+
+    // 1. `trailer: true` — in-memory reader output is byte-identical to `convert_buffered` and
+    //    `convert_file`, carries the current `BUILD_ID`, and embeds an `Origin::DotaDem` trailer.
+    let with_trailer = ConvertOptions {
+        trailer: true,
+        ..ConvertOptions::default()
+    };
+    let reader_bytes =
+        convert_reader_buffered(Cursor::new(&dem), &with_trailer).expect("reader buffered");
+    let (_, file_buf) = convert_buffered(&dem_path, &with_trailer).expect("convert_buffered");
+    convert_file(&dem_path, &drp_path, &with_trailer).expect("convert_file");
+    let disk_bytes = std::fs::read(&drp_path).expect("read disk drp");
+
+    assert_eq!(
+        decode_preamble(
+            reader_bytes[..PREAMBLE_LEN]
+                .try_into()
+                .expect("preamble len"),
+            REPLAY_PREAMBLE_MAGIC,
+        ),
+        Ok(dotaoss_core::BUILD_ID),
+        "buffered replay must carry current BUILD_ID preamble"
+    );
+    assert_eq!(reader_bytes, file_buf.replay);
+    assert_eq!(reader_bytes, disk_bytes);
+
+    let trailer = dotaoss_replay::trailer::find(&mut Cursor::new(&reader_bytes))
+        .expect("scan trailer")
+        .expect("embedded trailer");
+    let meta = dotaoss_replay::meta::decode(&trailer).expect("decode trailer meta");
+    assert_eq!(meta.origin, dotaoss_replay::meta::Origin::DotaDem);
+    let (_, keyframes_with_trailer) = decode_drp_bytes_and_validate(&reader_bytes);
+    assert!(
+        keyframes_with_trailer >= 1,
+        "spanning >30s with trailer=true must emit at least one join keyframe"
+    );
+
+    // 2. `trailer: false` — skips embedded trailer and 30s keyframe buffer cloning while
+    //    producing a valid `.drp` stream accepted by UnpackedReplay + SideProjector + ClientSession.
+    let no_trailer = ConvertOptions {
+        trailer: false,
+        ..ConvertOptions::default()
+    };
+    let fast_bytes =
+        convert_reader_buffered(Cursor::new(&dem), &no_trailer).expect("fast reader buffered");
+    let (_, fast_file_buf) = convert_buffered(&dem_path, &no_trailer).expect("fast buffered");
+    assert_eq!(fast_bytes, fast_file_buf.replay);
+    assert_eq!(
+        decode_preamble(
+            fast_bytes[..PREAMBLE_LEN].try_into().expect("preamble len"),
+            REPLAY_PREAMBLE_MAGIC,
+        ),
+        Ok(dotaoss_core::BUILD_ID)
+    );
+    assert!(
+        dotaoss_replay::trailer::find(&mut Cursor::new(&fast_bytes))
+            .expect("scan fast trailer")
+            .is_none(),
+        "trailer=false must omit the embedded trailer"
+    );
+    let (records, keyframes_no_trailer) = decode_drp_bytes_and_validate(&fast_bytes);
+    assert_eq!(
+        keyframes_no_trailer, 0,
+        "trailer=false in buffered mode must skip 30s keyframe emission"
+    );
+    assert!(
+        records
+            .iter()
+            .any(|r| matches!(r, ReplayRecord::Msg(ServerMsg::Snapshot { .. }))),
+        "buffered stream without trailer must still contain validated snapshots"
+    );
+
+    std::fs::remove_dir_all(&dir).expect("cleanup temp dir");
+}
+
+#[test]
+fn minimal_and_viewer_builds_emit_identical_gameplay_stream() {
+    use dotaoss_dem_convert::{ConvertOptions, convert_reader_buffered};
+    use sha2::{Digest, Sha256};
+    use std::io::Cursor;
+
+    let dem = build_rich_buffered_test_demo();
+    let opts = ConvertOptions {
+        trailer: false,
+        ..ConvertOptions::default()
+    };
+    let bytes = convert_reader_buffered(Cursor::new(&dem), &opts).expect("convert buffered");
+    let (records, keyframes) = decode_drp_bytes_and_validate(&bytes);
+    assert_eq!(keyframes, 0);
+
+    let is_viewer_only_event = |ev: &EventKind| {
+        matches!(
+            ev,
+            EventKind::ItemProc { .. }
+                | EventKind::UnitSpawned { .. }
+                | EventKind::UnitRespawned { .. }
+                | EventKind::UnitDeathPose { .. }
+                | EventKind::PositionDiscontinuity { .. }
+        )
+    };
+
+    let mut viewer_cameras = 0usize;
+    let mut viewer_events = 0usize;
+    let mut viewer_activities = 0usize;
+    let mut viewer_recaps = 0usize;
+    let mut gameplay_snapshots = 0usize;
+    let mut gameplay_orders = 0usize;
+    let mut gameplay_damaged = 0usize;
+    let mut gameplay_died = 0usize;
+    let mut gameplay_casts = 0usize;
+
+    let mut hasher = Sha256::new();
+    let mut buf = Vec::new();
+    for record in records {
+        match record {
+            ReplayRecord::Camera { .. } => {
+                viewer_cameras += 1;
+                continue;
+            }
+            ReplayRecord::Orders { ref orders, .. } => {
+                gameplay_orders += orders.len();
+                buf.clear();
+                dotaoss_proto::encode_frame(&record, &mut buf).expect("encode orders");
+                hasher.update(&buf);
+            }
+            ReplayRecord::Msg(ServerMsg::Snapshot { mut view }) => {
+                gameplay_snapshots += 1;
+                for unit in &mut view.units {
+                    if unit.activity != ActivityView::default() {
+                        viewer_activities += 1;
+                        unit.activity = ActivityView::default();
+                    }
+                }
+                for player in &mut view.players {
+                    if let Some(kit) = player.kit.as_mut()
+                        && kit.recap.take().is_some()
+                    {
+                        viewer_recaps += 1;
+                    }
+                }
+                buf.clear();
+                dotaoss_proto::encode_frame(
+                    &ReplayRecord::Msg(ServerMsg::Snapshot { view }),
+                    &mut buf,
+                )
+                .expect("encode canonical snapshot");
+                hasher.update(&buf);
+            }
+            ReplayRecord::Msg(ServerMsg::Events { tick, events }) => {
+                let mut gameplay_evs = Vec::with_capacity(events.len());
+                for ev in events {
+                    if is_viewer_only_event(&ev) {
+                        viewer_events += 1;
+                        continue;
+                    }
+                    match ev {
+                        EventKind::Damaged { .. } => gameplay_damaged += 1,
+                        EventKind::Died { .. } => gameplay_died += 1,
+                        EventKind::AbilityCast { .. } => gameplay_casts += 1,
+                        _ => {}
+                    }
+                    gameplay_evs.push(ev);
+                }
+                if !gameplay_evs.is_empty() {
+                    buf.clear();
+                    dotaoss_proto::encode_frame(
+                        &ReplayRecord::Msg(ServerMsg::Events {
+                            tick,
+                            events: gameplay_evs,
+                        }),
+                        &mut buf,
+                    )
+                    .expect("encode canonical events");
+                    hasher.update(&buf);
+                }
+            }
+            other => {
+                buf.clear();
+                dotaoss_proto::encode_frame(&other, &mut buf).expect("encode gameplay record");
+                hasher.update(&buf);
+            }
+        }
+    }
+
+    assert!(gameplay_snapshots >= 4, "must emit snapshots across ticks");
+    assert!(gameplay_orders >= 1, "must emit gameplay orders");
+    assert!(gameplay_damaged >= 1, "must emit gameplay Damaged events");
+    assert!(gameplay_died >= 1, "must emit gameplay Died events");
+    assert!(gameplay_casts >= 1, "must emit gameplay AbilityCast events");
+
+    #[cfg(feature = "viewer")]
+    {
+        assert!(
+            viewer_activities > 0,
+            "viewer build must emit non-default unit activity"
+        );
+        assert!(
+            viewer_events >= 3,
+            "viewer build must emit UnitSpawned/PositionDiscontinuity/UnitDeathPose, got {viewer_events}"
+        );
+        assert!(
+            viewer_recaps >= 1,
+            "viewer build must populate dead-hero death recap"
+        );
+    }
+
+    #[cfg(not(feature = "viewer"))]
+    {
+        assert_eq!(
+            viewer_cameras, 0,
+            "minimal build must emit zero Camera records"
+        );
+        assert_eq!(
+            viewer_events, 0,
+            "minimal build must emit zero viewer-only events"
+        );
+        assert_eq!(
+            viewer_activities, 0,
+            "minimal build must leave UnitView::activity defaulted"
+        );
+        assert_eq!(
+            viewer_recaps, 0,
+            "minimal build must leave dead-hero Kit::recap None"
+        );
+    }
+
+    // Pinned canonical SHA-256 over `(MatchStart, Orders, SideFacts, WorldView [without
+    // activity/recap], gameplay Events, MatchOver)` — guarantees `--no-default-features` and
+    // `feature = "viewer"` emit bit-identical gameplay streams!
+    let digest: String = hasher
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    const EXPECTED_GAMEPLAY_DIGEST: &str =
+        "586a2fe35df68e1e6e6485b92b24d00ad135779def03b847f6e67cee1e5ced51";
+    assert_eq!(
+        digest, EXPECTED_GAMEPLAY_DIGEST,
+        "canonical gameplay stream digest must match identically under minimal and viewer builds (viewer_cameras={viewer_cameras})"
     );
 }

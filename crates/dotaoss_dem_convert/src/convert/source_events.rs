@@ -1,5 +1,6 @@
 //! Events reported by Source user messages and by transitions in replicated state.
 
+#[cfg(feature = "viewer")]
 use super::item_procs::ItemProcs;
 use super::*;
 use dotadem::kinds::overhead_alerts;
@@ -88,6 +89,7 @@ pub(super) struct SourceEvents {
     announcements: Vec<Announcement>,
     launches: Vec<AttackLaunch>,
     misses: Vec<MissAlert>,
+    #[cfg(feature = "viewer")]
     pub(super) item_procs: ItemProcs,
     prev_runes: Vec<RuneView>,
     removed_runes: Vec<(u32, RuneView)>,
@@ -104,6 +106,7 @@ impl SourceEvents {
         self.announcements.clear();
         self.launches.clear();
         self.misses.clear();
+        #[cfg(feature = "viewer")]
         self.item_procs.clear_pending();
     }
 

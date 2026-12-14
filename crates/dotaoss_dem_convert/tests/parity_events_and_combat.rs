@@ -7,10 +7,9 @@
 mod parity_support;
 
 use dotadem::Handle;
-use dotaoss_proto::{
-    AbilityId, EventKind, Fixed, FlightEnd, ForcedPhase, HeroId, Inflictor, ItemId, RecapAttacker,
-    RelocationCause, SlotId, UnitKind, UnitTemplateId, Vec2,
-};
+use dotaoss_proto::{AbilityId, EventKind, Fixed, FlightEnd, ForcedPhase, UnitTemplateId, Vec2};
+#[cfg(feature = "viewer")]
+use dotaoss_proto::{HeroId, Inflictor, ItemId, RecapAttacker, RelocationCause, SlotId, UnitKind};
 use parity_support::*;
 
 #[test]
@@ -95,6 +94,7 @@ fn melee_attack_emits_attack_launched_from_last_attack_time() {
     );
 }
 
+#[cfg(feature = "viewer")]
 #[test]
 fn instant_position_jump_emits_position_discontinuity() {
     let mut m = SyntheticMatch::new(CLS_HERO_ANTIMAGE, CLS_HERO_LINA);
@@ -205,6 +205,7 @@ fn tracking_and_linear_projectiles_emit_launched_and_ended_events() {
     assert_eq!(ended, launched[1..]);
 }
 
+#[cfg(feature = "viewer")]
 #[test]
 fn unit_lifecycle_emits_spawned_death_pose_and_respawned_events() {
     let mut m = SyntheticMatch::new(CLS_HERO_ANTIMAGE, CLS_HERO_LINA);
@@ -334,6 +335,7 @@ fn cyclone_and_force_staff_populate_unit_forced_view() {
     assert_eq!(lina_forced.height, Fixed::ZERO);
 }
 
+#[cfg(feature = "viewer")]
 #[test]
 fn dead_hero_kit_populates_validated_death_recap() {
     let mut m = SyntheticMatch::new(CLS_HERO_ANTIMAGE, CLS_HERO_LINA);

@@ -216,6 +216,11 @@ def violations(root: str, features: set[str], packages: set[str]) -> set[str]:
                 banned.update({PREFIX + "replay", "ruzstd"})
         if "host" not in features:
             banned.update({PREFIX + "server", PREFIX + "wire", "socket2", "tokio", "mio", "getrandom"})
+    if root == "dem_convert":
+        if "cli" not in features:
+            banned.add("clap")
+        if "viewer" not in features:
+            banned.update({"serde_json", "sha2", "clap"})
     bad = packages & banned
     if root == "client" and "transport" not in features:
         bad.update(f"{f} requires transport" for f in features & {"tokio", "websocket"})

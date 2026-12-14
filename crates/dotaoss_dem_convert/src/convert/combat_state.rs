@@ -2,28 +2,38 @@
 //! and position discontinuities, hero death recaps, recent cast points, and priority
 //! event batch clamping.
 
+#[cfg(feature = "viewer")]
 use std::cmp::Reverse;
+#[cfg(feature = "viewer")]
 use std::collections::{BTreeSet, VecDeque};
 
+#[cfg(feature = "viewer")]
 use dotadem::CombatLogEntry;
+#[cfg(feature = "viewer")]
 use dotadem::combat_log::CombatLogNames;
+#[cfg(feature = "viewer")]
 use dotadem::kinds::combat_log;
 use dotaoss_core::rules;
 use dotaoss_proto::game_limits::MAX_TETHERS;
 use dotaoss_proto::limits::MAX_EVENTS_PER_BATCH;
 use dotaoss_proto::{
-    AbilityId, AggroView, Angle, DamageKind, DeathRecap, EntityId, EventKind, Fixed, HeroId,
-    Inflictor, ItemId, MAX_RECAP_ENTRIES, MAX_RECAP_ROWS, Order, RECAP_WINDOW_TICKS, RecapAttacker,
-    RecapEntry, RecapKiller, RecapRow, RelocationCause, SceneAudience, SeenBy, SlotId, SlotOrder,
-    SwingView, Target, Team, TetherHead, TetherSpan, TetherView, UnitActionPhase, UnitKind,
-    UnitView, Vec2, WorldView,
+    AbilityId, AggroView, Angle, DamageKind, EntityId, EventKind, Fixed, Inflictor, Order, SeenBy,
+    SlotOrder, SwingView, Target, Team, TetherHead, TetherSpan, TetherView, UnitActionPhase,
+    UnitKind, UnitView, Vec2, WorldView,
+};
+#[cfg(feature = "viewer")]
+use dotaoss_proto::{
+    DeathRecap, HeroId, ItemId, MAX_RECAP_ENTRIES, MAX_RECAP_ROWS, RECAP_WINDOW_TICKS,
+    RecapAttacker, RecapEntry, RecapKiller, RecapRow, RelocationCause, SceneAudience, SlotId,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
 
+#[cfg(feature = "viewer")]
 use crate::catalogue::catalogue;
 
 const AGGRO_STALE_TICKS: u32 = 90;
 const CAST_POINT_STALE_TICKS: u32 = 60;
+#[cfg(feature = "viewer")]
 const MAX_LEDGER_BLOWS: usize = 4_096;
 
 #[derive(Clone, Copy)]
@@ -308,528 +318,540 @@ fn nearest_melee_target(view: &WorldView, attacker: &UnitView) -> Option<EntityI
     best.map(|(_, id)| id)
 }
 
-#[derive(Clone, Copy)]
-struct PrevUnit {
-    pos: Vec2,
-    facing: Angle,
-    seen_by: SeenBy,
-    kind: UnitKind,
-    present: bool,
-}
+#[cfg(feature = "viewer")]
+mod viewer_trackers {
+    use super::*;
 
-/// Emits `PositionDiscontinuity`, `UnitSpawned`, `UnitRespawned`, and `UnitDeathPose`
-/// events from consecutive snapshots and combat events.
-#[derive(Default)]
-pub(super) struct LifecycleAndJumpTracker {
-    initialized: bool,
-    prev_units: FxHashMap<EntityId, PrevUnit>,
-    dead_heroes: FxHashSet<EntityId>,
-}
+    #[derive(Clone, Copy)]
+    struct PrevUnit {
+        pos: Vec2,
+        facing: Angle,
+        seen_by: SeenBy,
+        kind: UnitKind,
+        present: bool,
+    }
 
-impl LifecycleAndJumpTracker {
-    #[allow(
-        clippy::float_arithmetic,
-        reason = "computing unit displacement distance across tick delta for jump detection"
-    )]
-    pub(super) fn step(
-        &mut self,
-        view: &WorldView,
-        dt_secs: f64,
-        still_alive: impl Fn(EntityId) -> bool,
-        events: &mut Vec<EventKind>,
-    ) {
-        let mut next_units: FxHashMap<EntityId, PrevUnit> =
-            FxHashMap::with_capacity_and_hasher(view.units.len(), Default::default());
-        for u in &view.units {
-            next_units.insert(
-                u.id,
-                PrevUnit {
-                    pos: u.pos,
-                    facing: u.facing,
-                    seen_by: u.seen_by.unwrap_or(SeenBy {
-                        radiant: true,
-                        dire: true,
-                    }),
-                    kind: u.kind,
-                    present: true,
-                },
-            );
-        }
+    /// Emits `PositionDiscontinuity`, `UnitSpawned`, `UnitRespawned`, and `UnitDeathPose`
+    /// events from consecutive snapshots and combat events.
+    #[derive(Default)]
+    pub(crate) struct LifecycleAndJumpTracker {
+        initialized: bool,
+        prev_units: FxHashMap<EntityId, PrevUnit>,
+        dead_heroes: FxHashSet<EntityId>,
+    }
 
-        // Record dead seated heroes so their subsequent return emits `UnitRespawned`.
-        let mut currently_dead_heroes: FxHashSet<EntityId> = FxHashSet::default();
-        for player in &view.players {
-            if player.respawn_left > 0
-                && let Some(uid) = player.unit
-            {
-                currently_dead_heroes.insert(uid);
+    impl LifecycleAndJumpTracker {
+        #[allow(
+            clippy::float_arithmetic,
+            reason = "computing unit displacement distance across tick delta for jump detection"
+        )]
+        pub(crate) fn step(
+            &mut self,
+            view: &WorldView,
+            dt_secs: f64,
+            still_alive: impl Fn(EntityId) -> bool,
+            events: &mut Vec<EventKind>,
+        ) {
+            let mut next_units: FxHashMap<EntityId, PrevUnit> =
+                FxHashMap::with_capacity_and_hasher(view.units.len(), Default::default());
+            for u in &view.units {
+                next_units.insert(
+                    u.id,
+                    PrevUnit {
+                        pos: u.pos,
+                        facing: u.facing,
+                        seen_by: u.seen_by.unwrap_or(SeenBy {
+                            radiant: true,
+                            dire: true,
+                        }),
+                        kind: u.kind,
+                        present: true,
+                    },
+                );
             }
-        }
 
-        if !self.initialized {
-            self.initialized = true;
-            self.prev_units = next_units;
-            self.dead_heroes.extend(currently_dead_heroes);
-            return;
-        }
-
-        let explicit_causes = collect_relocation_causes(view, events);
-        let mut emitted = Vec::new();
-        let jump_threshold = (2500.0 * dt_secs.max(0.033)).max(350.0);
-
-        // 1. Jumps, spawns, and respawns for live units.
-        for unit in &view.units {
-            let visible = unit.seen_by.unwrap_or(SeenBy {
-                radiant: true,
-                dire: true,
-            });
-            if let Some(prev) = self.prev_units.get(&unit.id) {
-                if !prev.present {
-                    continue;
+            // Record dead seated heroes so their subsequent return emits `UnitRespawned`.
+            let mut currently_dead_heroes: FxHashSet<EntityId> = FxHashSet::default();
+            for player in &view.players {
+                if player.respawn_left > 0
+                    && let Some(uid) = player.unit
+                {
+                    currently_dead_heroes.insert(uid);
                 }
-                let dx = f64::from(unit.pos.x.raw - prev.pos.x.raw) / 65536.0;
-                let dy = f64::from(unit.pos.y.raw - prev.pos.y.raw) / 65536.0;
-                let dist = dx.hypot(dy);
-                if let Some(&(cause, inflictor)) = explicit_causes.get(&unit.id) {
-                    if dist >= 100.0 {
+            }
+
+            if !self.initialized {
+                self.initialized = true;
+                self.prev_units = next_units;
+                self.dead_heroes.extend(currently_dead_heroes);
+                return;
+            }
+
+            let explicit_causes = collect_relocation_causes(view, events);
+            let mut emitted = Vec::new();
+            let jump_threshold = (2500.0 * dt_secs.max(0.033)).max(350.0);
+
+            // 1. Jumps, spawns, and respawns for live units.
+            for unit in &view.units {
+                let visible = unit.seen_by.unwrap_or(SeenBy {
+                    radiant: true,
+                    dire: true,
+                });
+                if let Some(prev) = self.prev_units.get(&unit.id) {
+                    if !prev.present {
+                        continue;
+                    }
+                    let dx = f64::from(unit.pos.x.raw - prev.pos.x.raw) / 65536.0;
+                    let dy = f64::from(unit.pos.y.raw - prev.pos.y.raw) / 65536.0;
+                    let dist = dx.hypot(dy);
+                    if let Some(&(cause, inflictor)) = explicit_causes.get(&unit.id) {
+                        if dist >= 100.0 {
+                            emitted.push(EventKind::PositionDiscontinuity {
+                                entity: unit.id,
+                                from: Some(prev.pos),
+                                to: Some(unit.pos),
+                                cause,
+                                inflictor,
+                            });
+                        }
+                    } else if dist > jump_threshold {
+                        let cause = if dist > 2000.0 {
+                            RelocationCause::Teleport
+                        } else {
+                            RelocationCause::Forced
+                        };
                         emitted.push(EventKind::PositionDiscontinuity {
                             entity: unit.id,
                             from: Some(prev.pos),
                             to: Some(unit.pos),
                             cause,
-                            inflictor,
+                            inflictor: None,
                         });
                     }
-                } else if dist > jump_threshold {
-                    let cause = if dist > 2000.0 {
-                        RelocationCause::Teleport
-                    } else {
-                        RelocationCause::Forced
-                    };
-                    emitted.push(EventKind::PositionDiscontinuity {
-                        entity: unit.id,
-                        from: Some(prev.pos),
-                        to: Some(unit.pos),
-                        cause,
-                        inflictor: None,
+                } else if self.dead_heroes.remove(&unit.id) {
+                    emitted.push(EventKind::UnitRespawned {
+                        unit: unit.id,
+                        at: unit.pos,
+                        facing: unit.facing,
+                        audience: Some(SceneAudience {
+                            event: visible,
+                            ..SceneAudience::default()
+                        }),
                     });
-                }
-            } else if self.dead_heroes.remove(&unit.id) {
-                emitted.push(EventKind::UnitRespawned {
-                    unit: unit.id,
-                    at: unit.pos,
-                    facing: unit.facing,
-                    audience: Some(SceneAudience {
-                        event: visible,
-                        ..SceneAudience::default()
-                    }),
-                });
-            } else {
-                // Newly spawned unit (respecting illusion privacy matching `dotaoss_server`).
-                let event_seen = if unit.is_illusion {
-                    SeenBy {
-                        radiant: unit.team == Team::Radiant,
-                        dire: unit.team == Team::Dire,
-                    }
                 } else {
-                    visible
-                };
-                let source_unit = unit
-                    .summoned_by
-                    .and(unit.owner)
-                    .and_then(|slot| view.player(slot))
-                    .and_then(|p| p.unit)
-                    .filter(|&id| id != unit.id);
-                let source_seen = source_unit
-                    .and_then(|id| view.unit(id))
-                    .and_then(|u| u.seen_by)
-                    .unwrap_or_default();
-                emitted.push(EventKind::UnitSpawned {
-                    unit: unit.id,
-                    kind: unit.kind,
-                    hero: unit.hero,
-                    source: source_unit.map(Box::new),
-                    inflictor: unit.summoned_by,
-                    at: unit.pos,
-                    facing: unit.facing,
-                    audience: Some(SceneAudience {
-                        event: event_seen,
-                        source: source_seen,
-                        ..SceneAudience::default()
-                    }),
-                });
-            }
-        }
-
-        // 2. Deaths (UnitDeathPose) for units that disappeared from `view.units`.
-        let died_ids: BTreeSet<EntityId> = events
-            .iter()
-            .filter_map(|ev| match *ev {
-                EventKind::Died { unit, .. } | EventKind::StructureDestroyed { unit, .. } => {
-                    Some(unit)
-                }
-                _ => None,
-            })
-            .collect();
-        for (&eid, &prev) in &self.prev_units {
-            if next_units.contains_key(&eid) {
-                continue;
-            }
-            let reported_dead = currently_dead_heroes.contains(&eid) || died_ids.contains(&eid);
-            if !reported_dead && still_alive(eid) {
-                next_units.insert(
-                    eid,
-                    PrevUnit {
-                        present: false,
-                        ..prev
-                    },
-                );
-            } else if prev.present && (reported_dead || prev.kind != UnitKind::Hero) {
-                emitted.push(EventKind::UnitDeathPose {
-                    unit: eid,
-                    at: prev.pos,
-                    facing: prev.facing,
-                    audience: Some(SceneAudience {
-                        event: prev.seen_by,
-                        ..SceneAudience::default()
-                    }),
-                });
-            }
-        }
-
-        self.dead_heroes.extend(currently_dead_heroes);
-        self.prev_units = next_units;
-        events.extend(emitted);
-    }
-}
-
-fn collect_relocation_causes(
-    view: &WorldView,
-    events: &[EventKind],
-) -> FxHashMap<EntityId, (RelocationCause, Option<Inflictor>)> {
-    let mut map = FxHashMap::default();
-    for ev in events {
-        match *ev {
-            EventKind::Teleported { slot, .. } => {
-                if let Some(uid) = view.player(slot).and_then(|p| p.unit) {
-                    map.insert(
-                        uid,
-                        (
-                            RelocationCause::Teleport,
-                            Some(Inflictor::Item(ItemId::TOWN_PORTAL_SCROLL)),
-                        ),
-                    );
-                }
-            }
-            EventKind::GateWarped {
-                unit: Some(uid), ..
-            } => {
-                map.insert(uid, (RelocationCause::Teleport, None));
-            }
-            EventKind::ItemUsed {
-                caster: Some(uid),
-                item,
-                ..
-            } if matches!(
-                item,
-                ItemId::BLINK_DAGGER
-                    | ItemId::OVERWHELMING_BLINK
-                    | ItemId::ARCANE_BLINK
-                    | ItemId::SWIFT_BLINK
-            ) =>
-            {
-                map.insert(uid, (RelocationCause::Blink, Some(Inflictor::Item(item))));
-            }
-            EventKind::AbilityCast {
-                caster, ability, ..
-            } => {
-                let cause = match ability {
-                    AbilityId::ANTIMAGE_BLINK
-                    | AbilityId::QOP_BLINK
-                    | AbilityId::PHANTOM_STRIKE
-                    | AbilityId::BLINK_STRIKE
-                    | AbilityId::TIME_LAPSE
-                    | AbilityId::REALITY
-                    | AbilityId::ASTRAL_STEP => Some(RelocationCause::Blink),
-                    AbilityId::TELEPORTATION
-                    | AbilityId::WISP_RELOCATE
-                    | AbilityId::DARK_PORTAL => Some(RelocationCause::Teleport),
-                    AbilityId::NETHER_SWAP => Some(RelocationCause::Swap),
-                    _ => None,
-                };
-                if let Some(c) = cause {
-                    map.insert(caster, (c, Some(Inflictor::Ability(ability))));
-                }
-            }
-            _ => {}
-        }
-    }
-    map
-}
-
-#[derive(Clone, Copy)]
-struct LedgerBlow {
-    tick: u32,
-    attacker: RecapAttacker,
-    inflictor: Option<Inflictor>,
-    kind: DamageKind,
-    amount: i32,
-}
-
-#[derive(Default)]
-struct SeatDamageLedger {
-    blows: VecDeque<LedgerBlow>,
-    frozen_recap: Option<DeathRecap>,
-}
-
-impl SeatDamageLedger {
-    fn record(&mut self, blow: LedgerBlow) {
-        while self
-            .blows
-            .front()
-            .is_some_and(|old| blow.tick.saturating_sub(old.tick) > RECAP_WINDOW_TICKS)
-        {
-            self.blows.pop_front();
-        }
-        if self.blows.len() == MAX_LEDGER_BLOWS {
-            self.blows.pop_front();
-        }
-        self.blows.push_back(blow);
-    }
-
-    fn build_recap(&self, fell_at: u32, killer: RecapKiller) -> DeathRecap {
-        let mut recap = DeathRecap {
-            fell_at,
-            killer,
-            rows: Vec::new(),
-            physical: 0,
-            magical: 0,
-            pure: 0,
-            total: 0,
-        };
-        let mut sources: Vec<(RecapAttacker, i32, i32, Vec<RecapEntry>)> = Vec::new();
-        for blow in self
-            .blows
-            .iter()
-            .filter(|b| fell_at.saturating_sub(b.tick) <= RECAP_WINDOW_TICKS)
-        {
-            match blow.kind {
-                DamageKind::Physical => recap.physical = recap.physical.saturating_add(blow.amount),
-                DamageKind::Magical => recap.magical = recap.magical.saturating_add(blow.amount),
-                DamageKind::Pure => recap.pure = recap.pure.saturating_add(blow.amount),
-            }
-            recap.total = recap.total.saturating_add(blow.amount);
-
-            let idx = match sources.iter().position(|(a, _, _, _)| *a == blow.attacker) {
-                Some(i) => i,
-                None => {
-                    sources.push((blow.attacker, 0, 0, Vec::new()));
-                    sources.len() - 1
-                }
-            };
-            let (_, total, attack, entries) = &mut sources[idx];
-            *total = total.saturating_add(blow.amount);
-            match blow.inflictor {
-                Some(src @ (Inflictor::Ability(_) | Inflictor::Item(_))) => {
-                    if let Some(entry) = entries.iter_mut().find(|e| e.source == src) {
-                        entry.damage = entry.damage.saturating_add(blow.amount);
+                    // Newly spawned unit (respecting illusion privacy matching `dotaoss_server`).
+                    let event_seen = if unit.is_illusion {
+                        SeenBy {
+                            radiant: unit.team == Team::Radiant,
+                            dire: unit.team == Team::Dire,
+                        }
                     } else {
-                        entries.push(RecapEntry {
-                            source: src,
-                            damage: blow.amount,
-                        });
-                    }
-                }
-                _ => {
-                    *attack = attack.saturating_add(blow.amount);
+                        visible
+                    };
+                    let source_unit = unit
+                        .summoned_by
+                        .and(unit.owner)
+                        .and_then(|slot| view.player(slot))
+                        .and_then(|p| p.unit)
+                        .filter(|&id| id != unit.id);
+                    let source_seen = source_unit
+                        .and_then(|id| view.unit(id))
+                        .and_then(|u| u.seen_by)
+                        .unwrap_or_default();
+                    emitted.push(EventKind::UnitSpawned {
+                        unit: unit.id,
+                        kind: unit.kind,
+                        hero: unit.hero,
+                        source: source_unit.map(Box::new),
+                        inflictor: unit.summoned_by,
+                        at: unit.pos,
+                        facing: unit.facing,
+                        audience: Some(SceneAudience {
+                            event: event_seen,
+                            source: source_seen,
+                            ..SceneAudience::default()
+                        }),
+                    });
                 }
             }
-        }
-        if sources.len() > MAX_RECAP_ROWS {
-            sources.retain(|(a, _, _, _)| matches!(a, RecapAttacker::Hero(_)));
-        }
-        sources.sort_by_key(|(_, total, _, _)| Reverse(*total));
-        sources.truncate(MAX_RECAP_ROWS);
-        recap.rows = sources
-            .into_iter()
-            .map(|(attacker, total, attack, mut entries)| {
-                entries.sort_by_key(|e| Reverse(e.damage));
-                entries.truncate(MAX_RECAP_ENTRIES);
-                RecapRow {
-                    attacker,
-                    attack,
-                    entries,
-                    total,
-                }
-            })
-            .collect();
-        recap
-    }
-}
 
-/// Tracks per-seat combat-log damage ledgers and produces spec-compliant `Kit::recap`
-/// entries for fallen heroes (matching `dotaoss_server::game::death_recap`).
-#[derive(Default)]
-pub(super) struct RecapTracker {
-    by_slot: FxHashMap<SlotId, SeatDamageLedger>,
-}
-
-impl RecapTracker {
-    pub(super) fn observe_combat_entries(
-        &mut self,
-        tick: u32,
-        entries: &[CombatLogEntry<'_>],
-        names: &CombatLogNames<'_>,
-        hero_by_key: &FxHashMap<String, (SlotId, HeroId)>,
-        hero_levels: &FxHashMap<SlotId, u8>,
-    ) {
-        let cat = catalogue();
-        for entry in entries {
-            let Some(kind) = entry.kind else {
-                continue;
-            };
-            let target_name = names.get(entry.target_name);
-            let Some((target_slot, _)) = target_name
-                .filter(|_| entry.is_target_illusion != Some(true))
-                .and_then(|n| hero_by_key.get(n).copied())
-            else {
-                continue;
-            };
-            let attacker_name = names.get(entry.attacker_name);
-            let damage_source_name = names.get(entry.damage_source_name);
-            let attacker_info = resolve_recap_attacker(
-                attacker_name,
-                damage_source_name,
-                entry.is_attacker_hero == Some(true),
-                entry.is_attacker_illusion == Some(true),
-                hero_by_key,
-            );
-
-            match kind.raw() {
-                combat_log::DAMAGE => {
-                    let amount = entry.value.unwrap_or(0).min(i32::MAX as u32) as i32;
-                    if amount <= 0 {
-                        continue;
+            // 2. Deaths (UnitDeathPose) for units that disappeared from `view.units`.
+            let died_ids: BTreeSet<EntityId> = events
+                .iter()
+                .filter_map(|ev| match *ev {
+                    EventKind::Died { unit, .. } | EventKind::StructureDestroyed { unit, .. } => {
+                        Some(unit)
                     }
-                    let Some((attacker, _)) = attacker_info else {
-                        continue;
-                    };
-                    let dmg_kind = match entry.damage_type.unwrap_or(1) {
-                        2 => DamageKind::Magical,
-                        4 => DamageKind::Pure,
-                        _ => DamageKind::Physical,
-                    };
-                    let inflictor = names.get(entry.inflictor_name).and_then(|name| {
-                        cat.item_by_key(name)
-                            .map(Inflictor::Item)
-                            .or_else(|| cat.ability_by_key(name).map(Inflictor::Ability))
-                    });
-                    self.by_slot
-                        .entry(target_slot)
-                        .or_default()
-                        .record(LedgerBlow {
-                            tick,
-                            attacker,
-                            inflictor,
-                            kind: dmg_kind,
-                            amount,
-                        });
+                    _ => None,
+                })
+                .collect();
+            for (&eid, &prev) in &self.prev_units {
+                if next_units.contains_key(&eid) {
+                    continue;
                 }
-                combat_log::DEATH if entry.will_reincarnate != Some(true) => {
-                    let ledger = self.by_slot.entry(target_slot).or_default();
-                    ledger.frozen_recap = attacker_info.map(|(attacker, player)| {
-                        let level = player
-                            .and_then(|slot| hero_levels.get(&slot).copied())
-                            .unwrap_or(0);
-                        ledger.build_recap(
-                            tick,
-                            RecapKiller {
-                                attacker,
-                                player,
-                                level,
-                            },
-                        )
+                let reported_dead = currently_dead_heroes.contains(&eid) || died_ids.contains(&eid);
+                if !reported_dead && still_alive(eid) {
+                    next_units.insert(
+                        eid,
+                        PrevUnit {
+                            present: false,
+                            ..prev
+                        },
+                    );
+                } else if prev.present && (reported_dead || prev.kind != UnitKind::Hero) {
+                    emitted.push(EventKind::UnitDeathPose {
+                        unit: eid,
+                        at: prev.pos,
+                        facing: prev.facing,
+                        audience: Some(SceneAudience {
+                            event: prev.seen_by,
+                            ..SceneAudience::default()
+                        }),
                     });
-                    ledger.blows.clear();
+                }
+            }
+
+            self.dead_heroes.extend(currently_dead_heroes);
+            self.prev_units = next_units;
+            events.extend(emitted);
+        }
+    }
+
+    fn collect_relocation_causes(
+        view: &WorldView,
+        events: &[EventKind],
+    ) -> FxHashMap<EntityId, (RelocationCause, Option<Inflictor>)> {
+        let mut map = FxHashMap::default();
+        for ev in events {
+            match *ev {
+                EventKind::Teleported { slot, .. } => {
+                    if let Some(uid) = view.player(slot).and_then(|p| p.unit) {
+                        map.insert(
+                            uid,
+                            (
+                                RelocationCause::Teleport,
+                                Some(Inflictor::Item(ItemId::TOWN_PORTAL_SCROLL)),
+                            ),
+                        );
+                    }
+                }
+                EventKind::GateWarped {
+                    unit: Some(uid), ..
+                } => {
+                    map.insert(uid, (RelocationCause::Teleport, None));
+                }
+                EventKind::ItemUsed {
+                    caster: Some(uid),
+                    item,
+                    ..
+                } if matches!(
+                    item,
+                    ItemId::BLINK_DAGGER
+                        | ItemId::OVERWHELMING_BLINK
+                        | ItemId::ARCANE_BLINK
+                        | ItemId::SWIFT_BLINK
+                ) =>
+                {
+                    map.insert(uid, (RelocationCause::Blink, Some(Inflictor::Item(item))));
+                }
+                EventKind::AbilityCast {
+                    caster, ability, ..
+                } => {
+                    let cause = match ability {
+                        AbilityId::ANTIMAGE_BLINK
+                        | AbilityId::QOP_BLINK
+                        | AbilityId::PHANTOM_STRIKE
+                        | AbilityId::BLINK_STRIKE
+                        | AbilityId::TIME_LAPSE
+                        | AbilityId::REALITY
+                        | AbilityId::ASTRAL_STEP => Some(RelocationCause::Blink),
+                        AbilityId::TELEPORTATION
+                        | AbilityId::WISP_RELOCATE
+                        | AbilityId::DARK_PORTAL => Some(RelocationCause::Teleport),
+                        AbilityId::NETHER_SWAP => Some(RelocationCause::Swap),
+                        _ => None,
+                    };
+                    if let Some(c) = cause {
+                        map.insert(caster, (c, Some(Inflictor::Ability(ability))));
+                    }
                 }
                 _ => {}
             }
         }
+        map
     }
 
-    /// Attaches the last confirmed death recap while the seat's hero is dead.
-    pub(super) fn attach_to_players(&mut self, view: &mut WorldView) {
-        for player in &mut view.players {
-            let ledger = self.by_slot.entry(player.slot).or_default();
-            if player.respawn_left == 0 {
-                ledger.frozen_recap = None;
+    #[derive(Clone, Copy)]
+    struct LedgerBlow {
+        tick: u32,
+        attacker: RecapAttacker,
+        inflictor: Option<Inflictor>,
+        kind: DamageKind,
+        amount: i32,
+    }
+
+    #[derive(Default)]
+    struct SeatDamageLedger {
+        blows: VecDeque<LedgerBlow>,
+        frozen_recap: Option<DeathRecap>,
+    }
+
+    impl SeatDamageLedger {
+        fn record(&mut self, blow: LedgerBlow) {
+            while self
+                .blows
+                .front()
+                .is_some_and(|old| blow.tick.saturating_sub(old.tick) > RECAP_WINDOW_TICKS)
+            {
+                self.blows.pop_front();
             }
-            if let Some(kit) = &mut player.kit {
-                kit.recap = (!kit.reincarnating)
-                    .then(|| ledger.frozen_recap.clone())
-                    .flatten();
+            if self.blows.len() == MAX_LEDGER_BLOWS {
+                self.blows.pop_front();
+            }
+            self.blows.push_back(blow);
+        }
+
+        fn build_recap(&self, fell_at: u32, killer: RecapKiller) -> DeathRecap {
+            let mut recap = DeathRecap {
+                fell_at,
+                killer,
+                rows: Vec::new(),
+                physical: 0,
+                magical: 0,
+                pure: 0,
+                total: 0,
+            };
+            let mut sources: Vec<(RecapAttacker, i32, i32, Vec<RecapEntry>)> = Vec::new();
+            for blow in self
+                .blows
+                .iter()
+                .filter(|b| fell_at.saturating_sub(b.tick) <= RECAP_WINDOW_TICKS)
+            {
+                match blow.kind {
+                    DamageKind::Physical => {
+                        recap.physical = recap.physical.saturating_add(blow.amount)
+                    }
+                    DamageKind::Magical => {
+                        recap.magical = recap.magical.saturating_add(blow.amount)
+                    }
+                    DamageKind::Pure => recap.pure = recap.pure.saturating_add(blow.amount),
+                }
+                recap.total = recap.total.saturating_add(blow.amount);
+
+                let idx = match sources.iter().position(|(a, _, _, _)| *a == blow.attacker) {
+                    Some(i) => i,
+                    None => {
+                        sources.push((blow.attacker, 0, 0, Vec::new()));
+                        sources.len() - 1
+                    }
+                };
+                let (_, total, attack, entries) = &mut sources[idx];
+                *total = total.saturating_add(blow.amount);
+                match blow.inflictor {
+                    Some(src @ (Inflictor::Ability(_) | Inflictor::Item(_))) => {
+                        if let Some(entry) = entries.iter_mut().find(|e| e.source == src) {
+                            entry.damage = entry.damage.saturating_add(blow.amount);
+                        } else {
+                            entries.push(RecapEntry {
+                                source: src,
+                                damage: blow.amount,
+                            });
+                        }
+                    }
+                    _ => {
+                        *attack = attack.saturating_add(blow.amount);
+                    }
+                }
+            }
+            if sources.len() > MAX_RECAP_ROWS {
+                sources.retain(|(a, _, _, _)| matches!(a, RecapAttacker::Hero(_)));
+            }
+            sources.sort_by_key(|(_, total, _, _)| Reverse(*total));
+            sources.truncate(MAX_RECAP_ROWS);
+            recap.rows = sources
+                .into_iter()
+                .map(|(attacker, total, attack, mut entries)| {
+                    entries.sort_by_key(|e| Reverse(e.damage));
+                    entries.truncate(MAX_RECAP_ENTRIES);
+                    RecapRow {
+                        attacker,
+                        attack,
+                        entries,
+                        total,
+                    }
+                })
+                .collect();
+            recap
+        }
+    }
+
+    /// Tracks per-seat combat-log damage ledgers and produces spec-compliant `Kit::recap`
+    /// entries for fallen heroes (matching `dotaoss_server::game::death_recap`).
+    #[derive(Default)]
+    pub(crate) struct RecapTracker {
+        by_slot: FxHashMap<SlotId, SeatDamageLedger>,
+    }
+
+    impl RecapTracker {
+        pub(crate) fn observe_combat_entries(
+            &mut self,
+            tick: u32,
+            entries: &[CombatLogEntry<'_>],
+            names: &CombatLogNames<'_>,
+            hero_by_key: &FxHashMap<String, (SlotId, HeroId)>,
+            hero_levels: &FxHashMap<SlotId, u8>,
+        ) {
+            let cat = catalogue();
+            for entry in entries {
+                let Some(kind) = entry.kind else {
+                    continue;
+                };
+                let target_name = names.get(entry.target_name);
+                let Some((target_slot, _)) = target_name
+                    .filter(|_| entry.is_target_illusion != Some(true))
+                    .and_then(|n| hero_by_key.get(n).copied())
+                else {
+                    continue;
+                };
+                let attacker_name = names.get(entry.attacker_name);
+                let damage_source_name = names.get(entry.damage_source_name);
+                let attacker_info = resolve_recap_attacker(
+                    attacker_name,
+                    damage_source_name,
+                    entry.is_attacker_hero == Some(true),
+                    entry.is_attacker_illusion == Some(true),
+                    hero_by_key,
+                );
+
+                match kind.raw() {
+                    combat_log::DAMAGE => {
+                        let amount = entry.value.unwrap_or(0).min(i32::MAX as u32) as i32;
+                        if amount <= 0 {
+                            continue;
+                        }
+                        let Some((attacker, _)) = attacker_info else {
+                            continue;
+                        };
+                        let dmg_kind = match entry.damage_type.unwrap_or(1) {
+                            2 => DamageKind::Magical,
+                            4 => DamageKind::Pure,
+                            _ => DamageKind::Physical,
+                        };
+                        let inflictor = names.get(entry.inflictor_name).and_then(|name| {
+                            cat.item_by_key(name)
+                                .map(Inflictor::Item)
+                                .or_else(|| cat.ability_by_key(name).map(Inflictor::Ability))
+                        });
+                        self.by_slot
+                            .entry(target_slot)
+                            .or_default()
+                            .record(LedgerBlow {
+                                tick,
+                                attacker,
+                                inflictor,
+                                kind: dmg_kind,
+                                amount,
+                            });
+                    }
+                    combat_log::DEATH if entry.will_reincarnate != Some(true) => {
+                        let ledger = self.by_slot.entry(target_slot).or_default();
+                        ledger.frozen_recap = attacker_info.map(|(attacker, player)| {
+                            let level = player
+                                .and_then(|slot| hero_levels.get(&slot).copied())
+                                .unwrap_or(0);
+                            ledger.build_recap(
+                                tick,
+                                RecapKiller {
+                                    attacker,
+                                    player,
+                                    level,
+                                },
+                            )
+                        });
+                        ledger.blows.clear();
+                    }
+                    _ => {}
+                }
+            }
+        }
+
+        /// Attaches the last confirmed death recap while the seat's hero is dead.
+        pub(crate) fn attach_to_players(&mut self, view: &mut WorldView) {
+            for player in &mut view.players {
+                let ledger = self.by_slot.entry(player.slot).or_default();
+                if player.respawn_left == 0 {
+                    ledger.frozen_recap = None;
+                }
+                if let Some(kit) = &mut player.kit {
+                    kit.recap = (!kit.reincarnating)
+                        .then(|| ledger.frozen_recap.clone())
+                        .flatten();
+                }
             }
         }
     }
-}
 
-fn resolve_recap_attacker(
-    attacker_name: Option<&str>,
-    damage_source_name: Option<&str>,
-    is_attacker_hero: bool,
-    is_attacker_illusion: bool,
-    hero_by_key: &FxHashMap<String, (SlotId, HeroId)>,
-) -> Option<(RecapAttacker, Option<SlotId>)> {
-    let cat = catalogue();
-    if let Some(name) = attacker_name {
-        if let Some(&(slot, hid)) = hero_by_key.get(name) {
+    fn resolve_recap_attacker(
+        attacker_name: Option<&str>,
+        damage_source_name: Option<&str>,
+        is_attacker_hero: bool,
+        is_attacker_illusion: bool,
+        hero_by_key: &FxHashMap<String, (SlotId, HeroId)>,
+    ) -> Option<(RecapAttacker, Option<SlotId>)> {
+        let cat = catalogue();
+        if let Some(name) = attacker_name {
+            if let Some(&(slot, hid)) = hero_by_key.get(name) {
+                return Some((RecapAttacker::Hero(hid), Some(slot)));
+            }
+            if let Some(hid) = cat.hero_by_name(name) {
+                return Some((RecapAttacker::Hero(hid), None));
+            }
+        }
+        if (is_attacker_hero || is_attacker_illusion)
+            && let Some(name) = damage_source_name
+            && let Some(&(slot, hid)) = hero_by_key.get(name)
+        {
             return Some((RecapAttacker::Hero(hid), Some(slot)));
         }
-        if let Some(hid) = cat.hero_by_name(name) {
-            return Some((RecapAttacker::Hero(hid), None));
-        }
+        let name = attacker_name?;
+        let kind = if name.contains("tower") {
+            UnitKind::Tower
+        } else if name.contains("fountain") {
+            UnitKind::Fountain
+        } else if name.contains("roshan") {
+            UnitKind::Roshan
+        } else if name.contains("miniboss") {
+            UnitKind::Tormentor
+        } else if name.contains("neutral") {
+            UnitKind::CreepNeutral
+        } else if name.contains("siege") {
+            UnitKind::CreepSiege
+        } else if name.contains("ranged") {
+            UnitKind::CreepRanged
+        } else if name.contains("creep") {
+            UnitKind::CreepMelee
+        } else {
+            UnitKind::Summon
+        };
+        let neutral = (kind == UnitKind::CreepNeutral)
+            .then(|| cat.neutral_by_key(name))
+            .flatten();
+        let owner = damage_source_name
+            .and_then(|n| hero_by_key.get(n))
+            .map(|&(slot, _)| slot);
+        Some((
+            RecapAttacker::Unit {
+                kind,
+                neutral,
+                tier: None,
+            },
+            owner,
+        ))
     }
-    if (is_attacker_hero || is_attacker_illusion)
-        && let Some(name) = damage_source_name
-        && let Some(&(slot, hid)) = hero_by_key.get(name)
-    {
-        return Some((RecapAttacker::Hero(hid), Some(slot)));
-    }
-    let name = attacker_name?;
-    let kind = if name.contains("tower") {
-        UnitKind::Tower
-    } else if name.contains("fountain") {
-        UnitKind::Fountain
-    } else if name.contains("roshan") {
-        UnitKind::Roshan
-    } else if name.contains("miniboss") {
-        UnitKind::Tormentor
-    } else if name.contains("neutral") {
-        UnitKind::CreepNeutral
-    } else if name.contains("siege") {
-        UnitKind::CreepSiege
-    } else if name.contains("ranged") {
-        UnitKind::CreepRanged
-    } else if name.contains("creep") {
-        UnitKind::CreepMelee
-    } else {
-        UnitKind::Summon
-    };
-    let neutral = (kind == UnitKind::CreepNeutral)
-        .then(|| cat.neutral_by_key(name))
-        .flatten();
-    let owner = damage_source_name
-        .and_then(|n| hero_by_key.get(n))
-        .map(|&(slot, _)| slot);
-    Some((
-        RecapAttacker::Unit {
-            kind,
-            neutral,
-            tier: None,
-        },
-        owner,
-    ))
 }
+
+#[cfg(feature = "viewer")]
+pub(super) use viewer_trackers::{LifecycleAndJumpTracker, RecapTracker};
 
 /// Remembers each unit's most recent point/vector `Order::Cast` so `EventKind::AbilityCast`
 /// can recover the cast point when Source 2's CombatLog omits `location_x`/`location_y`.
@@ -1252,7 +1274,7 @@ impl MeatHookTetherTracker {
                         reaches_head: true,
                     }]
                 } else {
-                    super::tether_visibility::visible_spans(
+                    dotaoss_core::vision::visible_tether_spans(
                         owner.pos,
                         hook.head,
                         sees_source,

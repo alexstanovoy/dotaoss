@@ -201,6 +201,7 @@ fn a_living_units_network_leave_and_return_emit_no_death_or_spawn() {
     )));
 }
 
+#[cfg(feature = "viewer")]
 #[test]
 fn reincarnation_does_not_attach_a_death_recap() {
     let mut demo = SyntheticMatch::new(CLS_HERO_ANTIMAGE, CLS_HERO_LINA);
@@ -245,6 +246,7 @@ fn missing_kill_evidence_does_not_invent_a_self_kill_recap() {
     assert!(kit.recap.is_none());
 }
 
+#[cfg(feature = "viewer")]
 #[test]
 fn the_next_death_recap_excludes_damage_from_the_previous_life() {
     let mut demo = SyntheticMatch::new(CLS_HERO_ANTIMAGE, CLS_HERO_LINA);

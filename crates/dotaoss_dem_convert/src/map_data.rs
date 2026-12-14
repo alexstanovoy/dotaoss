@@ -4,7 +4,8 @@
 use std::sync::OnceLock;
 
 use dotaoss_core::map::{TERRAIN_CELLS, Terrain};
-use dotaoss_core::{MapDef, SightBlock, rules};
+use dotaoss_core::vision::SightMap;
+use dotaoss_core::{MapDef, rules};
 use dotaoss_proto::{MatchInfo, Pick, ShopZoneView, Team, TickMode, UnitKind, Vec2};
 
 use crate::tree_crosswalk::{TRM_TO_BMAP_TREE, WORLD_TREE_COUNT};
@@ -12,10 +13,9 @@ use crate::tree_crosswalk::{TRM_TO_BMAP_TREE, WORLD_TREE_COUNT};
 /// Decoded static terrain, forest, and opaque fog-blocker cells of the Dota map.
 pub(crate) struct DotaMapData {
     pub terrain: &'static Terrain,
+    pub sight_map: &'static SightMap,
     pub trees: Vec<Vec2>,
     pub opaque_cells: Vec<(u16, u16)>,
-    pub base_sight_terrain: SightBlock,
-    pub initial_sight_block: SightBlock,
 }
 
 impl DotaMapData {
@@ -34,19 +34,15 @@ pub(crate) fn dota_map_data() -> &'static DotaMapData {
     DATA.get_or_init(|| {
         let terrain =
             Terrain::of(dotaoss_core::DOTA_ID).expect("embedded dota terrain is registered");
+        let sight_map =
+            SightMap::of(dotaoss_core::DOTA_ID).expect("embedded dota sight map is registered");
         let trees = terrain.tree_positions();
-        let grid = terrain.fow_walls();
         let opaque_cells = terrain.fow_wall_cells();
-        let tier_at = |at: Vec2| terrain.tier(at);
-        let base_sight_terrain = SightBlock::of_terrain(&tier_at, &grid);
-        let initial_sight_block =
-            base_sight_terrain.with_trees(&tier_at, trees.iter().copied(), []);
         DotaMapData {
             terrain,
+            sight_map,
             trees,
             opaque_cells,
-            base_sight_terrain,
-            initial_sight_block,
         }
     })
 }

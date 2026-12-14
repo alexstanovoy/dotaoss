@@ -11,12 +11,14 @@
 
 #![forbid(unsafe_code)]
 
+#[cfg(feature = "viewer")]
 mod camera;
 mod catalogue;
 mod combat_units;
 mod convert;
 mod events;
 mod fields;
+#[cfg(feature = "viewer")]
 mod highlights;
 mod kit;
 mod map_data;
@@ -35,7 +37,8 @@ use std::time::Instant;
 use rayon::prelude::*;
 use thiserror::Error;
 
-pub use convert::{convert_buffered, convert_file, convert_reader};
+pub use convert::{convert_buffered, convert_file, convert_reader, convert_reader_buffered};
+#[cfg(feature = "viewer")]
 pub use highlights::DotaHighlightReceipt;
 pub use stats::{BatchFileResult, BatchReport, ConvertStats, OrderCoverage, VisibilityStats};
 
@@ -64,6 +67,7 @@ pub struct ConvertOptions {
     /// Replace player display names with anonymous team/seat labels (default `true`).
     pub anonymize_names: bool,
     /// Optional seek destinations witnessed in Dota for these exact input bytes.
+    #[cfg(feature = "viewer")]
     pub dota_highlights: Option<DotaHighlightReceipt>,
 }
 
@@ -77,6 +81,7 @@ impl Default for ConvertOptions {
             trailer: true,
             meta_path: None,
             anonymize_names: true,
+            #[cfg(feature = "viewer")]
             dota_highlights: None,
         }
     }

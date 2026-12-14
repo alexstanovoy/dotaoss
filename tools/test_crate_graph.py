@@ -250,6 +250,18 @@ class CrateGraph(unittest.TestCase):
         self.assertIn("dotaoss_lua normal -> dotaoss_server", graph.declarations(self.package("lua", "dotaoss_server")))
         self.assertEqual(graph.violations("proto", set(), {"miniz_oxide"}), set())
         self.assertIn("dotaoss_proto normal -> miniz_oxide", graph.declarations(self.package("proto", "miniz_oxide")))
+        self.assertEqual(
+            graph.violations("dem_convert", set(), {"clap", "serde_json", "sha2", "dotaoss_core"}),
+            {"clap", "serde_json", "sha2"},
+        )
+        self.assertEqual(
+            graph.violations("dem_convert", {"viewer"}, {"clap", "serde_json", "sha2"}),
+            {"clap"},
+        )
+        self.assertEqual(
+            graph.violations("dem_convert", {"viewer", "cli"}, {"clap", "serde_json", "sha2"}),
+            set(),
+        )
 
     def test_stale_legacy_entries_fail(self):
         packages = [self.package("server", "dotaoss_core")]

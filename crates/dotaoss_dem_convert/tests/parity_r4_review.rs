@@ -317,6 +317,7 @@ fn a_pooled_lane_creep_is_in_no_view_before_it_is_drawn() {
     );
 }
 
+#[cfg(feature = "viewer")]
 #[test]
 fn a_pooled_lane_creep_is_announced_where_and_when_it_is_drawn() {
     let replay = pooled_creep_replay();
